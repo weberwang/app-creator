@@ -521,7 +521,7 @@ V3 完成[动画清单和方案确认](../../app-domain-toolkit/references/frame
 <a id="mode-threejs-game-3d-modeling--threejs-游戏-3d-几何建模"></a>
 ### three.js 游戏 3D 几何建模
 
-把已确定的视觉与玩法规格交接为可复查的正式静态几何；按当前 Work Item 将其交付为 three.js 运行模型，或仅作为明确要求烘焙装饰背景的源文件。选择 Blender 时阅读[Blender MCP 建模流程](./mcp-modeling-workflow.md)；本地模型复用或项目授权且可用的生成 API 按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)执行。涉及下游使用或修改时阅读[模型交接](./model-handoff.md)；登记资源、安排阶段证据或进入运行接入时阅读[工作流接入](./workflow-integration.md)。
+把已确定的视觉与玩法规格交接为可复查的正式静态几何；按当前 Work Item 将其交付为 three.js 运行模型，或仅作为明确要求烘焙装饰背景的源文件。按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定来源，选择直接建模时阅读[Blender MCP 建模流程](./mcp-modeling-workflow.md)。涉及下游使用或修改时阅读[模型交接](./model-handoff.md)；登记资源、安排阶段证据或进入运行接入时阅读[工作流接入](./workflow-integration.md)。
 
 范围、资源路径、执行权限、状态和风险门由唯一控制面 [app-workflow-control](../../app-workflow-control/SKILL.md) 约束。本技能可提议、审查，并在当前 WorkItem（工作项）范围内修改；完成后回到控制面提交实际文件与证据，不另建或复制控制状态。本技能与[三维模型与关卡管线](#mode-threejs-game-model-pipeline)共用当前 Work Item、资源清单和 V1–V5 阶段；V1 确认模块方案，V2 确认空间方案、适用状态及本轮二维元素设计，V3 按三维空间确定模型单元、来源及规格，V4 按模块任务分类交付正式模型或烘焙源并核验，运行模型在 V5 验证 GLB 的真实消费。
 
@@ -530,7 +530,7 @@ V3 完成[动画清单和方案确认](../../app-domain-toolkit/references/frame
 
 - 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/modeling-production.md#冻结模型简报)。
 - 几何、拓扑、UV、材质槽结构和适用的 LOD 网格由本技能负责。PBR 贴图由 `app-3d-texturing` 负责，骨架及动作交对应能力，模型管线负责资源导入和运行消费。
-- 正式模型按 [app-3d-modeling](../../app-3d-modeling/SKILL.md) 选择本地复用、授权且可用的生成 API 或 Blender；选用 Blender 时按其实时 MCP 能力制作。主代理负责规格、任务包、集成和最终验证。只有明确需要生成或编辑图片时才调用 `image_generator`。
+- 正式模型按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)执行，直接建模按 Blender MCP 实际能力制作。主代理负责规格、任务包、集成和最终验证。只有明确需要生成或编辑图片时才调用 `image_generator`。
 - 源 `.blend` 保持只读；所有建模修改写入获准路径中的版本化派生文件。同一 `.blend`、MCP 会话和目标导出路径保持单一写者，修改与保存按顺序执行。使用 Blender MCP 前实时发现可用工具和参数，不假定固定命令、API 或导出能力。
 
 目标使用正式模型但不改几何时，走现有模型管线的资源接入或优化流程；本技能只在当前 Work Item 明确包含几何生产或修改时承担建模职责。

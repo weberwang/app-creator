@@ -72,7 +72,7 @@
 
 正式 2D 骨骼资产交付按[控制面门禁](../../unity-domain-contracts/references/rigging-delivery-gate.md)冻结当前角色身份、候选修订、实际必需回归和五岗位负责人。工程与角色回归双证据不齐或失败时阻断交玩法；总控将 `repairs` 分配给原实施单元所有者，独立 QA 复验后再放行。普通返修不自动 RETURN、不扩大范围；跨界或上游事实失效再按原机制裁决。
 
-3D 资源按[3D 生产流程](../../unity-development-workflow/references/3d-asset-workflow.md)确定模型来源并分配贴图、绑定和动画生产者；模型可按实际能力选择本地复用、授权且可用的生成 API 或 Blender，贴图、绑定和动画按各自原生合同执行。角色按[共同交接](../../unity-development-workflow/references/3d-character-handoff.md)与 [Unity 导入合同](../../unity-development-workflow/references/3d-character-unity-import.md)规划模型/骨架/动作来源、材质/LOD、Avatar、根运动和事件接口。V4 可交付资源级角色 Prefab 与资产验证，V5 验收实际场景和玩法轨迹；不用 2D 专用 `riggingDelivery` 或检查器代替 3D 证据，普通本地制作不追加工具选择审批。
+3D 资源按[3D 生产流程](../../unity-development-workflow/references/3d-asset-workflow.md)确定模型来源与制作路线，并分配贴图、绑定和动画生产者。角色按[共同交接](../../unity-development-workflow/references/3d-character-handoff.md)与 [Unity 导入合同](../../unity-development-workflow/references/3d-character-unity-import.md)规划模型/骨架/动作来源、材质/LOD、Avatar、根运动和事件接口。V4 可交付资源级角色 Prefab 与资产验证，V5 验收实际场景和玩法轨迹；不用 2D 专用 `riggingDelivery` 或检查器代替 3D 证据，普通本地制作不追加工具选择审批。
 <!-- native-source:unity-game-production:end -->
 
 
@@ -491,7 +491,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-modeling--unity-游戏-3d-模型制作"></a>
 ### Unity 游戏 3D 模型制作
 
-按 [app-3d-modeling](../../app-3d-modeling/SKILL.md) 选择本地模型复用、项目授权且可用的生成 API 或 Blender 制作，并交付可追溯的正式模型。选择 Blender 时按 [Blender MCP 建模流程](./mcp-modeling-workflow.md) 执行。PBR 贴图仍按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)和[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)制作。资产接入负责人通过 [@Unity](plugin://unity@openai-curated-remote) 负责导入器、Material/Renderer、资源级 Prefab、LODGroup 和运行验证。
+按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定制作路线并交付可追溯的正式模型。选择直接建模时按 [Blender MCP 建模流程](./mcp-modeling-workflow.md) 执行。PBR 贴图交接、制作或修整按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)和[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)执行。资产接入负责人通过 [@Unity](plugin://unity@openai-curated-remote) 负责导入器、Material/Renderer、资源级 Prefab、LODGroup 和运行验证。
 
 <a id="mode-unity-game-3d-modeling--输入与边界"></a>
 #### 输入与边界
@@ -507,7 +507,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 
 1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/modeling-production.md#检查-blender-工作区)。
 2. 选择 Blender 制作模型时，在 Blender MCP 中完成结构、拓扑、法线、UV、LOD、碰撞代理和版本化导出；PBR 贴图固定由 Blender MCP 按[生产级贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)制作。低模、模块化、风格化资产同样执行生产标准。
-3. 本地模型或项目授权且可用的生成 API 模型可按实际许可及规格交接；核对轮廓、结构、拓扑、源与输出版本，并按目标格式回读。选择 Blender 的任务缺少所需能力时保持 `BLOCKED`；其他来源分别核对其实际能力，不能以来源名称替代质量和 Unity 导入验证。
+3. 本地复用模型和经过 Blender 优化的 Meshy 模型按实际许可及规格交接。各路线均核对轮廓、结构、拓扑、源与输出版本并按目标格式回读。所选路线缺少必要能力时，受影响的任务保持 `BLOCKED`。
 4. Blender MCP 属于本地 DCC MCP；工具名与参数以当前发现为准。仅暴露脚本执行时，逐项核实所需 Blender API 与实际结果，不能把“能运行 Python”视为全部建模能力就绪。
 5. 建模方提交导出回读。资产接入负责人按 `unity:unity-cli` 选择唯一 Editor、核实格式支持，并通过 AssetDatabase 或项目 Pipeline 导入模型及贴图，回传实际结果。
 6. Blender 自检与 Unity 技术验证分别记录；视觉显示由用户人工检查截图并确认，不自动分析截图或据此宣称通过。未经用户明确要求，不启动 Standalone/Player 或真机验收。
@@ -532,7 +532,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-modeling--安全与写入规则"></a>
 #### 安全与写入规则
 
-- 模型生成 API 仅在项目实际具备能力和相应授权时选择；上传、付费等外部操作按现有授权边界处理，真实输入、版本、输出和许可须可追溯。
+- Meshy 仅在项目实际具备能力和相应授权时选择。上传、付费等外部操作按现有授权边界处理，真实输入、版本、输出和许可须可追溯。
 - Blender MCP 若支持任意代码执行，沿用 DCC 脚本边界：执行前展示并取得用户确认，已有精确脚本授权可复用。脚本只允许 Blender API、数学与网格操作，以及批准路径内的 `.blend` 保存、模型导出和证据输出；禁止操作系统命令、网络、环境变量、凭据、任意文件读取和动态导入。
 - 原始来源只读，修改写入版本化派生文件；同一 DCC 源、模型资源 ID、Unity 项目和导出目标同时只允许一个写代理。
 - 覆盖、删除、重建 UV、改变顶点顺序或蒙皮信息前建立检查点并取得确认。

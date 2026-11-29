@@ -2,7 +2,7 @@
 
 3D 模型、UV、PBR、LOD、Collider、Rig、蒙皮、动画制作与 Prefab 均嵌入 V1-V5。
 
-模型来源可按项目实际能力选择本地复用、授权且可用的生成 API 或 Blender 制作，选择 Blender 时模型几何通过 Blender MCP 完成。生产级模型符合目标风格、轮廓、使用距离、拓扑与性能预算，并不要求所有资产都采用高模或写实风格；贴图按[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)制作，并通过[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)衔接。建模拥有几何、UV、法线、槽位结构与模型导出；贴图使用版本化派生 `.blend` 完成材质节点、绘制、烘焙、通道打包和贴图导出，不得暗改网格、UV 或槽位。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证。
+模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。生产级模型符合目标风格、轮廓、使用距离、拓扑与性能预算，并不要求所有资产都采用高模或写实风格；贴图按[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)制作，并通过[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)衔接。建模拥有几何、UV、法线、槽位结构与模型导出；贴图使用版本化派生 `.blend` 完成材质节点、绘制、烘焙、通道打包和贴图导出，不得暗改网格、UV 或槽位。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证。
 
 1. **V1 空间与需求**：规划完整模块空间、规则、状态、进度及验收，按风险选择[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与白模验证。必要时记录角色尺度、镜头、碰撞及空间确认。
 2. **V2 视觉目标**：基于第 4 阶段确认的全局方向与 V1 方案生成并确认本模块全部适用状态和进度的视觉设计，明确模型目标外观及必要参考。
@@ -12,7 +12,7 @@
 
 ## Blender MCP 生产级建模工序
 
-选择 Blender 制作模型时执行本节，本地复用和授权且可用的生成 API 按[模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)处理。
+选用 Blender MCP 直接建模时执行本节，Meshy 生成与优化按[公共流程](../../app-3d-modeling/SKILL.md#meshy-生成与优化)处理。
 
 1. 先检查可复用的 Blender 进程和 Blender MCP 实例，再核对当前工具能力与参数、活动 `.blend`、对象和 Collection、单位/轴向、源文件及导出路径、未保存状态和文件占用；只有确认没有可复用实例后才按已授权流程启动新进程。写入只触及实施包授权的对象与路径。贴图仍按其 Blender MCP 流程制作。
 2. 依据已确认的视觉方向和模型规格分析结构、比例、轮廓、观看距离、交互/变形需求，以及拓扑、材质槽、LOD 和碰撞预算。

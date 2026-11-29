@@ -1,6 +1,6 @@
 # Blender 模型生产合同
 
-选择 Blender 制作时，在当前 Work Item 内按本合同交接按需参考、正式几何、PBR/AI 贴图和人工审查，沿用现有 V1–V5 与实施包。本地模型复用和项目授权且可用的生成 API 按 [3D 建模技能](../../app-3d-modeling/SKILL.md#模型来源与交接)执行。贴图生产交 `app-3d-texturing`。模型管线负责交付物导入、已有 LOD 切换、加载及生命周期。
+按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)选用 Blender MCP 直接建模时，在当前 Work Item 内按本合同交接按需参考、正式几何、PBR/AI 贴图和人工审查，沿用现有 V1–V5 与实施包。贴图生产交 `app-3d-texturing`。模型管线负责交付物导入、已有 LOD 切换、加载及生命周期。
 
 ## 需求与分工
 
