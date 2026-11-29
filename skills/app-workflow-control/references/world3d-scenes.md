@@ -37,7 +37,7 @@ HUD 沿用已有界面目标。非 HUD 的二维内容可在同一 V2 清单用 
 
 提供世界预览且有常驻 HUD 时，同一清单用 `hudSourceRef:{path,sha256}` 固定共用的可编辑界面源或独立设计图层，每项 `hudTargetId` 引用当前 `visual.hud.targets` 中与状态、视口对应的目标。同状态同视口的不同机位复用同一个 HUD 目标；适配和显隐沿用已确认的规则。无世界预览时可省略预览绑定；无常驻 HUD 时省略 HUD 来源及目标。预览由用户核对实际层序、锚点、样式和界面内容；控制器核对身份、坐标与文件摘要。
 
-V3 从确认的同一空间依据及已有视图按对象和组团拆分模型。V4 可复用符合规格的本地资产、使用项目授权且可用的模型生成 API，或通过 Blender 创建。选用 Meshy 时，先准备本批共用的全局视觉参考图，再生成并保存模型候选，按规格优化并导出。参考图随 V4 模型制作记录归档，沿用已确认的全局方向。各来源统一执行模型规格核对、目标引擎导入与消费验证。[Meshy 生成与优化](../../app-3d-modeling/SKILL.md#meshy-生成与优化) · [模型生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)
+V3 从确认的同一空间依据及已有视图按对象和组团拆分模型。V4 可复用符合规格的本地资产、使用项目授权且可用的模型生成 API，或通过 Blender 创建。选用 Meshy 时，共用的全局视觉参考图须经用户确认后才提交模型生成任务，参考图和确认随 V4 模型制作记录归档。游戏正式接入使用经过 Blender 优化、导出及回读验证的模型。各来源统一执行模型规格核对、目标引擎导入与消费验证。[Meshy 生成与优化](../../app-3d-modeling/SKILL.md#meshy-生成与优化) · [模型生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)
 
 <a id="persistent-hud"></a>
 
