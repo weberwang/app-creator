@@ -19,6 +19,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 | 任务 | 入口 |
 | --- | --- |
+| 编写或修改代码 | `light` 和 `standard` 任务均在动手编写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation) |
 | 选型、接入和运行 | [技术方案选型](references/professional-conventions.md#solution-selection)、[工具能力核实](../app-domain-toolkit/references/tool-capability-verification.md)、[复用实例与运行验证](../app-quality-review/references/runtime-validation.md) |
 | 新客户端或启动链路 | [客户端初始化](references/workflow.md#client-initialization)、适用的[系统启动屏](../app-domain-toolkit/references/system-launch-screen.md) |
 | 新增或调整可见内容 | [市场与竞品调研](references/professional-conventions.md#product-market-research)、[全局基线和 V1–V5](references/workflow.md#对象闭环)、[增量显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)、[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点) |
