@@ -34,7 +34,7 @@
 
 视觉来源在 Unity 中只允许 `IMAGE_ASSET`、`UNITY_NATIVE`、`REUSE`、`MODEL_3D`、`MATERIAL`、`VFX`。文字沿用统一 JSON，默认先评估 UniText，并按[完整还原标准](visual-decomposition-routes.md#完整还原的判断标准)确定原生、图片或待验证，非文字的静态特色外观默认独立生产资产；`UNITY_NATIVE` 必须持有文本、动态数据、布局、基础几何、进度、粒子或 Shader 的资格证据。`REUSE` 记录精确 GUID、源路径、实际 Importer 设置和消费节点。单区域禁止使用 `COMPOSITE` 或整屏截图来源；`assemblyAnalysis.fullScreenCapture` 必须为 `false`。
 
-基础几何资格按[路线边界](./visual-decomposition-routes.md)限制在 UI/布局、技术占位、碰撞及非模型资产的原生渲染用途；新增正式可见 3D 模型必须走 `MODEL_3D` 和 Blender MCP，不能用 `UNITY_NATIVE` 绕过。3D 贴图、绑定、动画同样走[3D 流程](./3d-asset-workflow.md)，角色与 Unity 导入使用该流程引用的共同交接。
+基础几何资格按[路线边界](./visual-decomposition-routes.md)限制在 UI/布局、技术占位、碰撞及非模型资产的原生渲染用途；新增正式可见 3D 模型必须走 `MODEL_3D` 并按[3D 流程](./3d-asset-workflow.md)选择来源，不能用 `UNITY_NATIVE` 绕过。新制网格经用户确认后制作贴图，绑定、动画、角色与 Unity 导入使用该流程引用的共同交接。
 
 ## 场景与显示层
 

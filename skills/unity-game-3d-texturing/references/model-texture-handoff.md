@@ -1,6 +1,6 @@
 # 建模与贴图交接
 
-模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。贴图制作使用 Blender MCP，沿用既有 Work Item、Implementation Package、资源 ID 与 V1-V5/F2/F3。进入贴图制作时，按实际格式读取模型，建立版本化派生 `.blend` 并回读网格、UV、法线和材质槽，记录派生关系与真实来源；原始模型保持只读。此清单是两角色的共同交接依据：建模角色提交真实产物，贴图角色只读核对并记录实际接收的来源。
+模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。新制网格由用户确认具体版本后，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)选择 Meshy 或 Blender 分析后使用生图工具，沿用既有 Work Item、Implementation Package、资源 ID 与 V1-V5/F2/F3。进入 Blender 贴图工序时，按实际格式读取模型，建立版本化派生 `.blend` 并回读网格、UV、法线和材质槽，记录派生关系与真实来源；原始模型保持只读。此清单是两角色的共同交接依据：建模角色提交真实产物，贴图角色只读核对并记录实际接收的来源。
 
 存在角色绑定或动作时，另读[3D 角色共同交接](../../unity-development-workflow/references/3d-character-handoff.md)。建模负责几何/UV/法线/槽位和静态源；绑定负责骨架/权重与角色蒙皮模型导出，动画负责同骨架的动作文件。贴图保持所有这些结构只读，使用共同约定的参考网格/姿态烘焙，不用当前播放帧的变形结果替代烘焙基准；Unity 角色导入按[角色导入合同](../../unity-development-workflow/references/3d-character-unity-import.md)执行。
 

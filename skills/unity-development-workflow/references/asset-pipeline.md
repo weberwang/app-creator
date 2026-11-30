@@ -10,7 +10,7 @@
 
 公共资源执行[登记与使用规则](./shared-asset-usage.md)：复用前查项目唯一总表，生产者提交独立事实，指定单写者在当前资源交接时合并登记；实际消费关系保存在各场景/显示层拆解和装配合同，同一资源只登记一次，不为每个使用点复制资产。
 
-3D 网格、PBR 贴图、绑定和动作按[3D 生产流程](./3d-asset-workflow.md)路由到四个 Blender MCP 技能，不能按普通图片生成、去背景或图片导入任务处理。静态资源按模型/贴图交接，角色按[共同交接](./3d-character-handoff.md)与[Unity 导入合同](./3d-character-unity-import.md)消费真实网格、骨架和动画。
+3D 网格、PBR 贴图、绑定和动作按[3D 生产流程](./3d-asset-workflow.md)路由到各专业能力。新制网格经用户确认后，贴图可选 Meshy 或 Blender 分析后使用生图工具，再按实际模型映射及验证。静态资源按模型/贴图交接，角色按[共同交接](./3d-character-handoff.md)与[Unity 导入合同](./3d-character-unity-import.md)消费真实网格、骨架和动画。
 
 `UNITY_NATIVE` 的基础几何资格不授权创建正式可见 3D 模型；它只覆盖 UI/布局、技术占位、碰撞和实际原生渲染载体等非模型生产用途，按[来源路线边界](./visual-decomposition-routes.md#色彩填充路线判定)记录。正式模型新增用 `MODEL_3D`，复用用有真实来源的 `REUSE`，不能因简单造型改走 Unity 体块拼搭。
 

@@ -491,14 +491,14 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-modeling--unity-游戏-3d-模型制作"></a>
 ### Unity 游戏 3D 模型制作
 
-按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定制作路线并交付可追溯的正式模型。选择直接建模时按 [Blender MCP 建模流程](./mcp-modeling-workflow.md) 执行。PBR 贴图交接、制作或修整按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)和[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)执行。资产接入负责人通过 [@Unity](plugin://unity@openai-curated-remote) 负责导入器、Material/Renderer、资源级 Prefab、LODGroup 和运行验证。
+按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定制作路线并交付可追溯的正式模型。选择直接建模时按 [Blender MCP 建模流程](./mcp-modeling-workflow.md)执行。新制网格由用户确认具体版本后，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)选择 Meshy 或 Blender 分析后使用生图工具。本地制作按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)和[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)执行；Meshy 路线读 [Meshy 贴图交接](../../app-3d-texturing/references/meshy-pbr.md)。资产接入负责人通过 [@Unity](plugin://unity@openai-curated-remote) 负责导入器、Material/Renderer、资源级 Prefab、LODGroup 和运行验证。
 
 <a id="mode-unity-game-3d-modeling--输入与边界"></a>
 #### 输入与边界
 
 - 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/modeling-production.md#冻结模型简报)。
 - 缺少模型规格、所选来源所需能力、明确的源和输出范围、唯一 Unity 项目目标或修改授权时，可先输出带假设标记的只读规格建议，但受影响写入保持 `BLOCKED`。选择 Blender 时核查可用 MCP 与 `.blend` 源。
-- 模型来源按当前项目实际能力及授权选择；贴图仍按其 Blender MCP 原生流程执行。模型 brief 和轮廓/交互边界在阶段 5 的 V1 启动时按需集中 Grilling；后续具体变化沿已有变更决定处理，授权范围内的细化与返修继续执行。
+- 模型来源按当前项目实际能力及授权选择；新制网格确认后按用户选择的贴图路线执行。模型 brief 和轮廓/交互边界在阶段 5 的 V1 启动时按需集中 Grilling；后续具体变化沿已有变更决定处理，授权范围内的细化与返修继续执行。
 - 本角色拥有几何、拓扑、法线、UV 版本冻结、材质槽结构、LOD、Collider 和静态模型导出；角色的骨架/蒙皮模型由绑定角色导出。`$app-3d-texturing` 在版本化派生 `.blend` 中拥有材质节点、绘制、烘焙、通道打包和贴图导出。Unity 仅负责导入器、Material/Renderer、资源级 Prefab 和运行验证；最终验证交给 `$app-quality-review`。
 - 绑定与动画按[角色共同交接](../../unity-development-workflow/references/3d-character-handoff.md)交给 [`$app-character-rigging`](#mode-unity-game-3d-rigging) 和 [`$app-animation`](#mode-unity-game-3d-animation)。本角色准备关节拓扑、BlendShape 目标几何和静态源，绑定负责角色骨架/权重和蒙皮模型导出，动画负责动作与逐 Clip 导出；不负责 PBR 纹理、绑定动画或最终 QA 放行，VFX 另行分工。
 
@@ -506,7 +506,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 #### Blender MCP 与 Unity 路由
 
 1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/modeling-production.md#检查-blender-工作区)。
-2. 选择 Blender 制作模型时，在 Blender MCP 中完成结构、拓扑、法线、UV、LOD、碰撞代理和版本化导出；PBR 贴图固定由 Blender MCP 按[生产级贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)制作。低模、模块化、风格化资产同样执行生产标准。
+2. 选择 Blender 制作模型时，在 Blender MCP 中完成结构、拓扑、法线、UV、LOD、碰撞代理和版本化导出；新制网格经用户确认后按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)执行。低模、模块化、风格化资产同样执行生产标准。
 3. 本地复用模型和经过 Blender 优化的 Meshy 模型按实际许可及规格交接。各路线均核对轮廓、结构、拓扑、源与输出版本并按目标格式回读。所选路线缺少必要能力时，受影响的任务保持 `BLOCKED`。
 4. Blender MCP 属于本地 DCC MCP；工具名与参数以当前发现为准。仅暴露脚本执行时，逐项核实所需 Blender API 与实际结果，不能把“能运行 Python”视为全部建模能力就绪。
 5. 建模方提交导出回读。资产接入负责人按 `unity:unity-cli` 选择唯一 Editor、核实格式支持，并通过 AssetDatabase 或项目 Pipeline 导入模型及贴图，回传实际结果。
@@ -520,7 +520,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 4. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/modeling-production.md#核对表面与性能预算)。
 5. 记录实际来源、版本、授权、参数、源文件及派生关系并回读导出结果。选择 Blender 时保存版本化 `.blend` 与可复现模型配方，在独立导出副本上处理修改器、三角化和轴向。
 6. Unity 资产接入负责人接收导出物并回读实际导入器（适用时为 ModelImporter）、比例、轴向、Pivot、法线、材质槽、LODGroup、Collider、Prefab 引用和 Console。正式场景接入仍在 V5。
-7. 按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)交付 UV、槽位、适用的高低模/Cage、法线/三角化策略和各 LOD 用图信息；贴图返修涉及网格、UV 或槽位时由建模角色修复并按依赖范围复验。输出转台、线框、UV、碰撞、LOD 与目标场景截图及人工检查要点；技术自检后交给纹理角色或独立 QA，不自批。用户确认显示效果前保持视觉待验收。
+7. 按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)交付 UV、槽位、适用的高低模/Cage、法线/三角化策略和各 LOD 用图信息；贴图返修涉及网格、UV 或槽位时由建模角色修复并按依赖范围复验。输出转台、线框、UV、碰撞、LOD 与目标场景截图及人工检查要点；技术自检后交用户确认实际网格版本，确认后交纹理角色或独立 QA，不自批。用户确认显示效果前保持视觉待验收。
 
 <a id="mode-unity-game-3d-modeling--生产质量底线"></a>
 #### 生产质量底线
@@ -552,32 +552,38 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-texturing--unity-游戏-3d-纹理贴图"></a>
 ### Unity 游戏 3D 纹理贴图
 
-把已批准的 Visual Bible 转为绑定实际模型/UV 来源的生产级 PBR 纹理集与 URP 材质。先按[建模与贴图交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)接收模型，再读 [Blender MCP 生产级 PBR 流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)。纹理制作、烘焙、绘制、通道处理与导出统一使用 Blender MCP；[@Unity](plugin://unity@openai-curated-remote) 负责 TextureImporter、Material、Renderer/Prefab 接入与运行验证。
+把已批准的 Visual Bible 转为绑定实际模型/UV 来源的生产级 PBR 纹理集与 URP 材质。新制模型先取得用户对网格版本的确认，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)选择 Meshy 或 Blender 分析后使用生图工具。按[建模与贴图交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)接收模型并读取 [Blender MCP 生产级 PBR 流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)；Meshy 路线读取 [Meshy 贴图交接](../../app-3d-texturing/references/meshy-pbr.md)，核对模型和贴图对应关系及通道。[@Unity](plugin://unity@openai-curated-remote) 负责 TextureImporter、Material、Renderer/Prefab 接入与运行验证。
 
 <a id="mode-unity-game-3d-texturing--输入与职责"></a>
 #### 输入与职责
+
+以下模型交接要求适用于本地 Blender 路线。Meshy 生成可能返回新的 UV 与材质槽，按[外部重贴图交接](../../app-3d-texturing/references/meshy-pbr.md)核对关联并由建模负责人处理网格交接；适用的骨骼、LOD 和 Unity 导入要求仍须核对。
 
 - 要求 Visual Bible、模型交接中的 `.blend` 与运行时低模、实际模型/UV 来源、材质槽映射、法线/切线与三角化策略、按需高模/Cage、LOD 用图策略、观看距离、纹理预算、透明需求、目标 Shader、许可与唯一 Unity 项目目标。
 - 建模角色拥有几何、拓扑、UV、法线、材质槽结构与导出网格；本角色只读校验。发现 UV、法线、材质槽或顶点顺序问题时退回 `$app-3d-modeling`，不静默修改；在纹理派生文件中仅制作材质、图像、节点与向既有槽位赋材质。
 - 角色按[四角色共同交接](../../unity-development-workflow/references/3d-character-handoff.md)对接绑定和动画：绑定交付带骨架/蒙皮的角色模型，动画交付同骨架 Clips；本角色只读骨架、权重、形态通道和动作，在约定的参考姿态/网格上烘焙，不能把当前动画姿态误作烘焙基准。保留 UV、槽位与各 LOD 用图，变形中的表面问题区分几何、权重和贴图归属后退修。
 - 负责烘焙、PBR 主通道、URP 打包、TextureImporter、Material、自检与交接；最终 QA 由独立角色执行。
-- Blender MCP 是已确定的制作路线，不为工具选择重复请求确认。纹理 brief、材质外观和透明方案在阶段 5 的 V1 启动时按需集中 Grilling；后续具体变化沿已有变更决定处理，授权内的制作与返修继续执行。
+- 按用户选择的 Meshy 或 Blender 分析加生图路线制作，沿用已获得的授权和对应交接流程。纹理 brief、材质外观和透明方案在阶段 5 的 V1 启动时按需集中 Grilling；后续具体变化沿已有变更决定处理，授权内的制作与返修继续执行。
 
 <a id="mode-unity-game-3d-texturing--blender-mcp-与-unity-路由"></a>
 #### Blender MCP 与 Unity 路由
 
+以下 Blender 制作步骤适用于本地路线。Meshy 路线按[外部重贴图交接](../../app-3d-texturing/references/meshy-pbr.md)生成并检查模型与贴图，再执行本节第 4、5 步的 Unity 接入和验证。
+
 1. 先检查可复用的 Blender 实例与 MCP 连接，核对版本、活动文件、对象、未保存状态、外链图像、写入所有权及输出根。只有确认没有可复用实例后才考虑启动，不重置用户场景。
 2. Blender MCP 属于本地 DCC MCP；按实际工具 Schema 核实网格/UV 只读检查、材质节点、绘制、烘焙、图像数据、通道打包、保存与导出能力。脚本接口须逐项验证所需 Blender API，不能用“可执行 Python”替代能力证据。
-3. 所有正式纹理在 Blender MCP 内制作、烘焙、修整并导出；程序节点与绘制可结合，已有合法贴图可作输入。禁止回退到 Unity 程序贴图生成、外部图像生成供应商或独立图像脚本作为生产路线；缺少必要能力保持 `BLOCKED`。
+3. Blender 路线先分析模型并交生图工具生成贴图素材，再在 Blender MCP 按实际 UV 映射或投射烘焙、修整并导出正式纹理；程序节点与绘制可结合，已有合法贴图可作输入。缺少必要能力时报告受影响步骤。
 4. 按 `unity:unity-cli` 发现唯一 Unity 项目、实际导入/材质命令与参数，并确认 Editor 稳定；Unity 只消费已导出的纹理和通道，不替代 Blender 制作或烘焙。
 5. 源纹理、Blender 预览与 Unity 材质分别验证；截图由用户人工检查，技术参数或成功执行命令不能代替显示验收。
 
 <a id="mode-unity-game-3d-texturing--纹理小循环"></a>
 #### 纹理小循环
 
+以下是 Blender 本地制作循环。Meshy 重贴图根据[对应交接](../../app-3d-texturing/references/meshy-pbr.md)处理生成的 UV 与贴图，再执行本节第 6、7 步。
+
 1. 接收建模交付，按交接清单只读核对几何、UV、材质槽、高低模、法线/切线、蒙皮与 BlendShape；缺输入或结构不合格即退回建模，不能在贴图阶段重展 UV 或改变网格。
 2. 冻结目标 Shader 的通道消费、纹理集/分辨率/位深、Texel Density、Padding、透明与内存预算，建立材质分区、表面尺度和参考标杆。
-3. 在 Blender 的版本化纹理派生文件中建立可编辑节点、蒙版和图像，完成代表材质；按需在实际低模上进行高低模投射或程序材质烘焙，配置选择、活动目标、Cage/射线、采样与膨胀边。
+3. 在 Blender 分析确认网格的结构、UV、接缝和材质区域，将实际布局与必要视图交生图工具生成贴图素材。在版本化纹理派生文件中映射图像或投射到目标 UV，建立可编辑节点和蒙版并完成代表材质；按需进行高低模投射或程序材质烘焙，配置选择、活动目标、Cage/射线、采样与膨胀边。
 4. 按目标通道集合制作 BaseColor、Tangent-space Normal、Metallic、Roughness、AO，以及按需的 Emission、Height、Opacity；Metallic 等数据与 Curvature、Thickness、ID 辅助图按实际验证的 Blender 方法提取，不能假定为内建烘焙类型。恒定通道可使用明确的 Shader 标量，不生成无用途的图像。
 5. 处理投射遗漏、接缝、拉伸、细节尺度与透明边缘，保留独立主通道，在 Blender MCP 内由 Roughness 计算 Smoothness 并按目标 URP Shader 打包。保存节点、绘制图和所有依赖，不用预览截图或只存于内存的图像交付。
 6. 回读实际导出文件，验证尺寸、通道、位深、颜色/数据语义、实际输出位置和打包数值；在 Unity 中配置 sRGB、NormalMap、MipMap、Streaming、压缩、平台覆盖与 Material 属性，回读实际映射与资源级 Prefab 引用。
@@ -594,14 +600,14 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 #### 安全与视觉约束
 
 - 参考按已批准 Visual Bible 与许可使用；截图仅作参考或供用户人工验收，不自动分析截图或据此判定通过。
-- 本流程不调用外部生成供应商、不上传项目文件、不付费生成；需要改变路线时由用户明确变更范围。
+- 外部生成、模型上传及付费按用户已授权的范围执行，具体模型、费用和重试边界以当前 Meshy 工具合同为准。
 - Blender MCP 的任意代码执行沿用 DCC 边界：执行前展示并取得用户确认，已有精确脚本授权可复用。只允许 Blender API、数学、图像和只读网格操作，以及批准路径内的输入读取、派生 `.blend` 保存、烘焙和图像导出；禁止操作系统命令、网络、环境变量、凭据、任意文件读取和动态导入。
 - 原始模型只读，纹理和 lookdev 写入版本化派生文件；同一模型/材质资源和 Unity 项目同时只允许一个写代理。
 
 <a id="mode-unity-game-3d-texturing--交付"></a>
 #### 交付
 
-交付版本化纹理 `.blend`、可编辑节点/蒙版/绘制图与依赖、按需烘焙中间图、独立主通道、URP 打包图、Material、TextureImporter 记录、实际模型/UV 来源及槽位/LOD 映射、配方、许可、技术结果与用户视觉确认状态。验收以实际贴图及材质满足用户要求为准；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间贴图不因此一律要求计算 SHA，公共冻结目标与确认引用仍按控制器合同核对内容摘要。缺模型交接、Blender 能力、烘焙方法、Unity 环境或必要证据时逐项记录 `BLOCKED`，不得推断 `PASS`；模型调整后的返修按[交接与变更范围](../../unity-game-3d-texturing/references/model-texture-handoff.md)执行。
+交付实际来源的可编辑文件及依赖、按需烘焙中间图、独立主通道、URP 打包图、Material、TextureImporter 记录、实际模型/UV 来源及槽位/LOD 映射、配方、许可、技术结果与用户视觉确认状态。本地 Blender 路线交付版本化纹理 `.blend` 和可编辑节点/蒙版/绘制图；Meshy 路线保留服务实际提供的源和生成记录。验收以实际贴图及材质满足用户要求为准；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间贴图不因此一律要求计算 SHA，公共冻结目标与确认引用仍按控制器合同核对内容摘要。缺所选路线必要能力、Unity 环境或证据时逐项记录 `BLOCKED`，不得推断 `PASS`；模型调整后的返修按[交接与变更范围](../../unity-game-3d-texturing/references/model-texture-handoff.md)执行。
 <!-- native-source:unity-game-3d-texturing:end -->
 
 
@@ -778,7 +784,7 @@ Sprite 导入与 uGUI Canvas 按[默认像素单位](assets-and-ui.md#默认像�
 
 公共字体、贴图、材质、图标、九宫格和 Prefab 遵守[公共资源登记与使用](../../unity-development-workflow/references/shared-asset-usage.md)：V3 先查库，合格资源按真实身份复用；V4 提交独立生产/导入事实，由指定单写者同步总表，交付各场景的消费绑定，不重复生产或私改共享源。
 
-生产级 3D 模型与 PBR 贴图分别交给 `$app-3d-modeling` 和 `$app-3d-texturing`；3D 绑定与动作分别交给 [`$app-character-rigging`](#mode-unity-game-3d-rigging)、[`$app-animation`](#mode-unity-game-3d-animation)，四者固定通过 Blender MCP 源生产，按[3D 生产流程](../../unity-development-workflow/references/3d-asset-workflow.md)和角色交接接入。本角色不把这些产物转为图片生成任务，也不从效果图裁切贴图。现有 Spine 角色仅换皮且 Bone、Slot、Attachment、Mesh、约束与动画固定时交给 `$app-spine-reskin`。美术 brief 和 V5 体验验收遵循[美术质量合同](../../unity-development-workflow/references/art-quality-contract.md)：主题、受众、玩法可读、观看舒适、美术完成度逐项通过。动画与反馈事件交给 [`$app-feedback`](#mode-unity-game-juice) 协调；具体资产生产者按[动画意图合同](../../unity-development-workflow/references/animation-intent-contract.md)明确。
+生产级 3D 模型与 PBR 贴图分别交给 `$app-3d-modeling` 和 `$app-3d-texturing`；3D 绑定与动作分别交给 [`$app-character-rigging`](#mode-unity-game-3d-rigging)、[`$app-animation`](#mode-unity-game-3d-animation)，按所选路线、[3D 生产流程](../../unity-development-workflow/references/3d-asset-workflow.md)和角色交接接入。用户确认新制网格后，贴图角色按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)选择 Meshy 或 Blender 分析后使用生图工具，按实际 UV 映射或烘焙。本角色不直接从效果图裁切贴图。现有 Spine 角色仅换皮且 Bone、Slot、Attachment、Mesh、约束与动画固定时交给 `$app-spine-reskin`。美术 brief 和 V5 体验验收遵循[美术质量合同](../../unity-development-workflow/references/art-quality-contract.md)：主题、受众、玩法可读、观看舒适、美术完成度逐项通过。动画与反馈事件交给 [`$app-feedback`](#mode-unity-game-juice) 协调；具体资产生产者按[动画意图合同](../../unity-development-workflow/references/animation-intent-contract.md)明确。
 
 Unity 原生 2D 骨骼角色交给 [`$app-character-rigging`](#mode-unity-game-2d-rigging)；本角色消费其已确认的视角与拆件合同，独立生产部件、遮挡补全和连接区，不直接裁切完整效果图充当 Sprite。交付稳定部件 ID、视角/方向、画布与 Pivot、角色局部位置、层叠、源图位置、导入规格和资源身份；骨架、网格、权重与动画由骨骼角色负责，图片生成或编辑委派给图片子代理。
 

@@ -37,7 +37,7 @@ HUD 沿用已有界面目标。非 HUD 的二维内容可在同一 V2 清单用 
 
 提供世界预览且有常驻 HUD 时，同一清单用 `hudSourceRef:{path,sha256}` 固定共用的可编辑界面源或独立设计图层，每项 `hudTargetId` 引用当前 `visual.hud.targets` 中与状态、视口对应的目标。同状态同视口的不同机位复用同一个 HUD 目标；适配和显隐沿用已确认的规则。无世界预览时可省略预览绑定；无常驻 HUD 时省略 HUD 来源及目标。预览由用户核对实际层序、锚点、样式和界面内容；控制器核对身份、坐标与文件摘要。
 
-V3 从确认的同一空间依据及已有视图按对象和组团拆分模型。符合规格的本地资产可直接复用。需要新制外部网格时，在 V3 选择 Meshy 生成或 Blender MCP 直接建模，由 V4 执行。两条路线均先准备[建模参考图](../../app-3d-modeling/SKILL.md#建模参考图)，随 V4 模型制作记录归档。Meshy 生成任务须在用户确认参考图后提交，确认一并归档。游戏正式接入使用经过 Blender 优化、导出及回读验证的 Meshy 模型。各来源统一执行模型规格核对、目标引擎导入与消费验证。[模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接) · [模型生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)
+V3 从确认的同一空间依据及已有视图按对象和组团拆分模型。符合规格的本地资产可直接复用。需要新制外部网格时，在 V3 选择 Meshy 生成或 Blender MCP 直接建模，由 V4 执行。两条路线均先准备[建模参考图](../../app-3d-modeling/SKILL.md#建模参考图)，随 V4 模型制作记录归档。Meshy 生成任务须在用户确认参考图后提交，确认一并归档。V4 对新制资产先交付经修整、导出和回读的无贴图网格，记录用户确认的资产版本，再按需进入[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)。参考图确认只覆盖生成几何的依据。各来源统一执行模型规格核对、目标引擎导入与消费验证。[模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接) · [模型生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)
 
 <a id="persistent-hud"></a>
 

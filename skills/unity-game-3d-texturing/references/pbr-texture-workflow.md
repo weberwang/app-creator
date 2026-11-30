@@ -1,6 +1,6 @@
 # Blender MCP 生产级 PBR 流程
 
-纹理材质设计、节点与绘制、烘焙、修整、通道打包和图像导出统一在 Blender MCP 内完成。Unity 插件只负责导入、运行时 Material 和 Renderer/Prefab 接入及验证；不得回退到 Unity 程序贴图、外部生成供应商或独立图像脚本生产正式贴图。
+先取得用户对当前网格版本的确认，再按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)选择 Meshy 或 Blender 分析模型后使用生图工具。Blender 路线将生成图像导入实际模型，按需映射或投射烘焙，再在 Blender MCP 中修整、打包通道并导出。Unity 插件负责导入、运行时 Material 和 Renderer/Prefab 接入及验证。Meshy 路线按[外部贴图交接](../../app-3d-texturing/references/meshy-pbr.md)处理生成结果。
 
 ## 接收模型与能力发现
 
