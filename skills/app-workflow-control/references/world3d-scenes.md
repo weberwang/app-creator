@@ -4,6 +4,8 @@
 
 ## 工作项与依据
 
+执行当前三维场景阶段时，若普通 `status` 或 `check` 返回 `metadata.sceneWorkflow`，读取它指向的技能章节。执行范围、阻断、返工和阶段转换仍以当前工作项为准。
+
 沿用 V1–V5、F0–F4、实施包、命令结果和 Evidence Manifest。V1 确认完整模块方案并按风险选择空间验证，V2 生成并确认模块适用空间、状态及进度设计，V3 按确认版交接。三维设计使用 `visual.domainEvidenceRef:{path,sha256}` 指向[三维场景合同](../schemas/world3d-scene.schema.json)，正式候选使用非空 `visual.candidateId`。此路线按适用规格表达状态和进度。
 
 合同绑定当前项目、技术栈、工作项、场景、候选、阶段及 `scopeIds`，每份源、规格、审查、人工消息和运行材料使用项目内真实非空文件及 SHA-256。以[场景模板](../templates/world3d-scene.json)理解字段，不能把占位路径、摘要或 APPROVED 当成实际证据。范围绑定生产总范围时，`scopeIds` 对应其中的 `targetIds`，最终集成仍须完整覆盖。

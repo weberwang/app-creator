@@ -31,6 +31,7 @@ import { freezeSampleResult } from './production-samples.mjs';
 import { functionCoverageOrigins } from './integration-system-sources.mjs';
 import { freezeModulePlan, assertModuleStage, assertFoundationDesignPack, assertFrozenModulePlan, freezeModuleRuntime, assertModuleRuntime } from './module-stages.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
+import { inspectStatusRoutes } from './status-routes.mjs';
 import { assertGameProjectReady, freezeGameGrilling, inspectGameProject, isGameProject } from './game-project.mjs';
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
 function moduleStage(repo, work, options) {
@@ -992,11 +993,10 @@ async function advanceVisualLocked({ repo, workItem, to }) {
   await atomicWriteJson(repo, workItem, work);
   return response({ status: 'PASS', work, changed: true, metadata: { archivedStage: archive.visualStage, archivePath } });
 }
-
 /** status 与 check 共用只读诊断，不执行工作命令也不改 JSON。 */
 export function inspect({ repo, workItem, check = false }) {
   const work = loadWork(repo, workItem);
   const result = inspectWork(repo, work, { strict: check });
   const imageRoutes = readImageRoutePolicy(repo, work);
-  return response({ ...result, work, metadata: { mode: check ? 'check' : 'status', ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}) } });
+  return response({ ...result, work, metadata: { mode: check ? 'check' : 'status', ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
 }

@@ -197,7 +197,7 @@ V1 明确本批规则、操作、空间与镜头风险。所有真实 `world-3d`
 
 大场景按[本批可玩范围与交接](readable-functional-prototype.md#大场景本批可玩范围与交接)规划本批区域、路径、连接及状态；可按风险验证代表区域。第 4 阶段确认全局方向，V2 生成并确认全部适用模块视图、状态和进度，V3 交接共享部件与消费位置，V4 准备资源，V5 实现并验收当前组合及区域衔接。
 
-3D 场景的代表路径贯穿白模、资源首件、正式组合和跨区回归，按[可玩路径推进](../../app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)核对本轮风险、各阶段实际证据和玩家可观察结果。
+第 5 阶段进入或恢复 `world-3d` 场景工作项时，当前栈已安装 `app-3d-scene-workflow` 就按当前 V1–V5 读取其对应章节（`SKILL.md#stage-v1` 至 `#stage-v5`），在原工作项内执行并回填证据。3D 场景的代表路径贯穿白模、资源首件、正式组合和跨区回归，按[可玩路径推进](../../app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)核对本轮风险、各阶段实际证据和玩家可观察结果。
 
 ## 对象闭环
 

@@ -1,0 +1,6 @@
+interface:
+  display_name: "三维场景搭建与首件制作"
+  short_description: "从可玩白模走查到首件建模、材质贴图和正式场景替换复验"
+  default_prompt: "使用 $app-3d-scene-workflow，从当前项目已有的场景或资产开始，按本轮范围完成搭建与验证。"
+policy:
+  allow_implicit_invocation: true
