@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { createDotnetFixtureEnv } from './helpers/dotnet-fixture.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -24,7 +25,7 @@ test('TapTap Unity 具名 SDK 独立编译与离线行为', (t) => {
     cpSync(join(source, name), join(root, 'sdk', name), { recursive: true });
   const result = spawnSync('dotnet', ['run', '--project', 'TapTapFixture.csproj', '--configuration', 'Release'], {
     cwd: root, encoding: 'utf8', timeout: 120000, windowsHide: true,
-    env: { ...process.env, DOTNET_CLI_HOME: join(root, '.dotnet'), DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', NUGET_PACKAGES: join(root, '.nuget') },
+    env: createDotnetFixtureEnv(root),
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
@@ -54,7 +55,7 @@ for (const login of [false, true]) {
     writeFileSync(join(root, 'Program.cs'), '/// <summary>验证单模块编译。</summary>\npublic static class Program { /// <summary>运行编译结果。</summary>\npublic static void Main() { } }');
     const result = spawnSync('dotnet', ['build', 'TapTapFixture.csproj', '--configuration', 'Release'], {
       cwd: root, encoding: 'utf8', timeout: 120000, windowsHide: true,
-      env: { ...process.env, DOTNET_CLI_HOME: join(root, '.dotnet'), DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', NUGET_PACKAGES: join(root, '.nuget') },
+      env: createDotnetFixtureEnv(root),
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);

@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { createDotnetFixtureEnv } from './helpers/dotnet-fixture.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -115,7 +116,7 @@ test('Unity 具名渠道能力直接调用、隔离和保留规则', (t) => {
     encoding: 'utf8',
     timeout: 120000,
     windowsHide: true,
-    env: { ...process.env, DOTNET_CLI_HOME: join(root, '.dotnet'), DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', NUGET_PACKAGES: join(root, '.nuget') },
+    env: createDotnetFixtureEnv(root),
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
@@ -140,7 +141,7 @@ for (const channel of ['APP_CREATOR_WECHAT_SDK', 'APP_CREATOR_CRAZYGAMES_SDK']) 
     writeFileSync(join(root, 'Program.cs'), 'using System; namespace UnityEditor { public class MenuItem : Attribute { public MenuItem(string value) {} } public static class AssetDatabase { public static void Refresh() {} } } public static class Program { public static void Main() {} }');
     const result = spawnSync('dotnet', ['build', 'ChannelSdkFixture.csproj', '--configuration', 'Release', '--nologo'], {
       cwd: root, encoding: 'utf8', timeout: 120000, windowsHide: true,
-      env: { ...process.env, DOTNET_CLI_HOME: join(root, '.dotnet'), DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', NUGET_PACKAGES: join(root, '.nuget') },
+      env: createDotnetFixtureEnv(root),
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
