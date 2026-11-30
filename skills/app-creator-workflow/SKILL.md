@@ -28,6 +28,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 | 编辑器、导航和加载 | [编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md#编辑器优先)、[事件持久绑定](../app-domain-toolkit/references/editor-display-authoring.md#editor-event-binding)、[布局脚本止于 V4](../app-domain-toolkit/references/editor-display-authoring.md#layout-script-stop-after-v4)、[统一加载](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载) |
 | 游戏策划、音频与反馈 | [核心循环验证](references/workflow.md#optional-core-gameplay-check)、[固定游戏架构](references/game-architecture.md)、[游戏特点识别与专项验证](../app-domain-toolkit/references/game-characteristics.md)、[广告与反馈](references/domain-production.md#游戏策划中的广告与反馈)、[游戏音效](../app-audio/references/sfx-production.md#design)、[App 音频](../app-domain-toolkit/references/app-audio.md) |
 | 性能、资源和清理 | [性能优化](../app-domain-toolkit/references/performance-optimization.md)、[素材来源与消费者](../app-asset-workflow/references/asset-provenance.md)、[产物清理](../app-artifact-cleanup/references/project-cleanup.md) |
+| 已有静态 GLB 明确需要减面或生成 LOD 网格 | 仅此时读取已安装的 `app-meshoptimize/SKILL.md` |
 | SDK、渠道及发布 | [SDK 选择](../app-release/references/channel-sdk-selection.md)、[渠道接入](../app-release/references/channel-platform-integration.md)、[隐私与 SDK 解耦](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md#隐私流程与-sdk-解耦)、[独立发布任务](references/workflow.md#独立的发布任务) |
 | 栈专用协作或 Git 提交 | [技术栈专项参考](references/workflow.md#stack-specific-references)、[本地工具目录](references/workflow.md#本地工具目录与项目范围)、[提交范围](references/workflow.md#工作流记录与提交范围) |
 

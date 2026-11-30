@@ -1,0 +1,6 @@
+interface:
+  display_name: "静态 GLB 减面"
+  short_description: "按指定三角形保留比例生成静态 GLB 的多档 LOD 并核对实际面数"
+  default_prompt: "使用 $app-meshoptimize 将已有静态 GLB 按指定比例减面，交付各档模型和实际面数。"
+policy:
+  allow_implicit_invocation: false

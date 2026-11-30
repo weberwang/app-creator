@@ -8,6 +8,7 @@
     "node": ">=22.20.0"
   },
   "bin": {
+    "meshoptimize": "./packages/meshoptimize/cli.mjs",
     "app-creator-skills": "packages/installer/github-npx-install.mjs",
     "app-workflow": "./skills/app-workflow-control/scripts/workflow-control.mjs",
     "cocos-normalize-image": "./skills/cocos-domain-contracts/scripts/visual-image-normalization.mjs",
@@ -41,6 +42,7 @@
   "files": [
     "install.mjs",
     "packages/cli",
+    "packages/meshoptimize",
     "skills",
     "tests",
     "README.md",

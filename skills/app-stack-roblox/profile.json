@@ -70,6 +70,7 @@
     "app-ui-layout",
     "app-asset-workflow",
     "app-3d-modeling",
+    "app-meshoptimize",
     "app-3d-texturing",
     "app-animation",
     "app-character-rigging",
