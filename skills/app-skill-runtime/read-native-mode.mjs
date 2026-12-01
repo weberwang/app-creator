@@ -8,7 +8,7 @@ import { isDirectEntry } from './direct-entry.mjs';
 
 const DEFAULT_SKILLS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STACKS = new Set(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox']);
-const COMMON_ROOTS = ['app-creator-workflow', 'app-workflow-control', 'app-asset-workflow', 'grilling', 'app-domain-toolkit', 'app-skill-runtime'];
+const COMMON_ROOTS = ['app-creator-workflow', 'app-workflow-control', 'app-asset-workflow', 'app-image-optimization', 'grilling', 'app-domain-toolkit', 'app-skill-runtime'];
 const SAFE_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 /** 逐级拒绝链接和目录越界，防止资料路径借 Junction 读入技能安装范围外的文件。 */

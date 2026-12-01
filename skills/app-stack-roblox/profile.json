@@ -78,7 +78,8 @@
     "app-3d-asset-pipeline",
     "app-quality-review",
     "app-release",
-    "app-artifact-cleanup"
+    "app-artifact-cleanup",
+    "app-image-optimization"
   ],
   "nativeAdapters": [
     {

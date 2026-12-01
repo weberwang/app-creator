@@ -31,9 +31,10 @@ function makeRepository({ extraFiles = [], overrides = {} } = {}) {
     },
   };
   addText('packages/installer/catalog.json', JSON.stringify(catalog));
-  for (const name of ['app-creator-workflow', 'app-workflow-control', 'grilling', 'app-asset-workflow', 'app-feedback', 'app-stack-unity', 'app-stack-flutter']) {
+  for (const name of ['app-creator-workflow', 'app-workflow-control', 'grilling', 'app-asset-workflow', 'app-image-optimization', 'app-feedback', 'app-stack-unity', 'app-stack-flutter']) {
     addText(`skills/${name}/SKILL.md`, `# ${name}\n`);
   }
+  addText('skills/app-image-optimization/scripts/compress.mjs', 'export const fixture = true;\n');
   for (const name of ['app-domain-toolkit', 'app-skill-runtime', 'unity-native', 'flutter-native']) {
     addText(`skills/${name}/${name === 'app-skill-runtime' ? 'direct-entry.mjs' : 'README.md'}`, `resource ${name}\n`);
   }
@@ -120,9 +121,11 @@ test('远程按栈下载固定提交闭包，热缓存重跑零载荷请求，�
   assert.ok(first.changed);
   assert.ok(firstTransport.requests.filter((request) => request.url.hostname === 'raw.githubusercontent.com').every((request) => request.url.pathname.split('/')[3] === REVISION));
   assert.ok(rawPaths(firstTransport.requests).includes('skills/app-stack-unity/SKILL.md'));
+  assert.ok(rawPaths(firstTransport.requests).includes('skills/app-image-optimization/scripts/compress.mjs'));
   assert.ok(!rawPaths(firstTransport.requests).some((path) => path.startsWith('skills/app-stack-flutter/')));
   assert.ok(!rawPaths(firstTransport.requests).some((path) => path.startsWith('skills/flutter-native/')));
   assert.ok(existsSync(join(project, '.agents', 'skills', 'app-stack-unity', 'SKILL.md')));
+  assert.equal(readFileSync(join(project, '.agents', 'skills', 'app-image-optimization', 'scripts', 'compress.mjs'), 'utf8'), 'export const fixture = true;\n');
   assert.ok(!existsSync(join(project, '.agents', 'skills', 'app-stack-flutter')));
 
   const warmTransport = fakeGitHub(repo);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { installSkills, SOURCE_ROOT, STACKS } from '../packages/installer/install-project-skills.mjs';
+import { COMMON_SKILLS, installSkills, SOURCE_ROOT, STACKS } from '../packages/installer/install-project-skills.mjs';
 import { extractMarkdownSection } from '../skills/app-skill-runtime/native-contracts.mjs';
 
 /** 评估样本集与覆盖类型。 */
@@ -27,6 +27,10 @@ function validateCases() {
     assert.equal(new Set(stacks).size, stacks.length, `${id} 的安装技术栈有重复`);
     if (kind === 'none') {
       assert.deepEqual([stack, mode, primary, required], [null, 'direct', null, []], `${id} 应直接处理`);
+    } else if (stack === null) {
+      // 独立素材任务可使用已安装的公共技能，无需为素材推断引擎。
+      assert.equal(mode, 'direct');
+      assert.ok([primary, ...required].every((name) => COMMON_SKILLS.includes(name)), `${id} 需要公共能力`);
     } else {
       assert.ok(stacks.includes(stack), `${id} 的目标栈须已安装`);
       assert.ok(['light', 'standard'].includes(mode) && primary, `${id} 缺少编排模式或主能力`);
@@ -54,7 +58,12 @@ function checkRoutingEntry(root) {
 
 /** 从安装目录读取能力并解析当前栈的原生章节，防止源码环境掩盖交付缺失。 */
 async function checkInstalledCapabilities(root, { stack, primary, required }) {
-  if (!stack) return;
+  if (!stack) {
+    for (const capability of [primary, ...required].filter(Boolean)) {
+      assert.ok(existsSync(join(root, capability, 'SKILL.md')), `缺少已安装的公共技能 ${capability}`);
+    }
+    return;
+  }
   const profile = JSON.parse(readFileSync(join(root, `app-stack-${stack}/profile.json`), 'utf8'));
   const { loadNativeMode } = await import(pathToFileURL(join(root, 'app-skill-runtime/read-native-mode.mjs')).href);
   for (const capability of [primary, ...required]) {

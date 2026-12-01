@@ -80,6 +80,14 @@
     "expected": {"stack": "phaser", "mode": "standard", "primary": "app-gameplay-development", "required": [], "excluded": ["app-feedback"]}
   },
   {
+    "id": "compress-loose-images",
+    "kind": "direct",
+    "stacks": ["nodejs"],
+    "evidence": "工作区装有 Node.js 项目技能。用户指定的是一份独立素材目录，只有图片，没有工程文件。",
+    "prompt": "压缩这个文件夹里的 PNG，接受调色板减色。给我候选图和压缩前后的大小，保留原图。",
+    "expected": {"stack": null, "mode": "direct", "primary": "app-image-optimization", "required": [], "excluded": ["app-project-foundation"]}
+  },
+  {
     "id": "threejs-entry-stutter",
     "kind": "near-miss",
     "stacks": ["threejs"],

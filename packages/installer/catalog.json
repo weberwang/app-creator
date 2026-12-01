@@ -20,7 +20,8 @@
         "app-spine-reskin",
         "app-ui-layout",
         "app-artifact-cleanup",
-        "app-asset-workflow"
+        "app-asset-workflow",
+        "app-image-optimization"
       ],
       "nativeAdapters": [
         {
@@ -545,7 +546,8 @@
         "app-project-foundation",
         "app-ui-code-sketch",
         "app-asset-workflow",
-        "app-creator-workflow"
+        "app-creator-workflow",
+        "app-image-optimization"
       ],
       "nativeAdapters": [
         {
@@ -651,7 +653,8 @@
         "app-runtime-plugins",
         "app-quality-review",
         "app-release",
-        "app-artifact-cleanup"
+        "app-artifact-cleanup",
+        "app-image-optimization"
       ],
       "nativeAdapters": [
         {
@@ -734,7 +737,8 @@
         "app-runtime-plugins",
         "app-quality-review",
         "app-release",
-        "app-artifact-cleanup"
+        "app-artifact-cleanup",
+        "app-image-optimization"
       ],
       "nativeAdapters": [
         {
@@ -802,7 +806,8 @@
         "app-runtime-plugins",
         "app-quality-review",
         "app-release",
-        "app-artifact-cleanup"
+        "app-artifact-cleanup",
+        "app-image-optimization"
       ],
       "nativeAdapters": [
         {
@@ -898,7 +903,8 @@
         "app-3d-asset-pipeline",
         "app-quality-review",
         "app-release",
-        "app-artifact-cleanup"
+        "app-artifact-cleanup",
+        "app-image-optimization"
       ],
       "nativeAdapters": [
         {"sourceSkill":"roblox-workflow","capability":"app-creator-workflow","path":"skills/app-stack-roblox/references/native-contracts.md","section":"mode-roblox-workflow"},

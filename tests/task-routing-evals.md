@@ -1,6 +1,6 @@
 # 工作流路由评估
 
-[路由用例](fixtures/task-routing-cases.json)保存真实提问风格的请求、项目线索，以及预期技术栈、编排模式和能力。`primary` 是主责，`required` 是必须协作的能力，`excluded` 是本任务应避开的能力。`stack: null` 表示概念查询可以直接回答，无需决定实施栈。
+[路由用例](fixtures/task-routing-cases.json)保存真实提问风格的请求、项目线索，以及预期技术栈、编排模式和能力。`primary` 是主责，`required` 是必须协作的能力，`excluded` 是本任务应避开的能力。`stack: null` 表示任务可直接处理，例如回答概念问题，或使用公共技能压缩独立文件。
 
 `node --test tests/task-routing-evals.test.mjs` 离线检查用例覆盖、期望一致性及临时项目安装结果。它用安装后的读取器核对所需能力和原生章节；自然语言的选择由下面的独立评估记录。
 

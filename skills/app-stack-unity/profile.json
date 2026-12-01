@@ -94,7 +94,8 @@
     "app-spine-reskin",
     "app-ui-layout",
     "app-artifact-cleanup",
-    "app-asset-workflow"
+    "app-asset-workflow",
+    "app-image-optimization"
   ],
   "nativeAdapters": [
     {

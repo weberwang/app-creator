@@ -83,7 +83,8 @@
     "app-runtime-plugins",
     "app-quality-review",
     "app-release",
-    "app-artifact-cleanup"
+    "app-artifact-cleanup",
+    "app-image-optimization"
   ],
   "nativeAdapters": [
     {

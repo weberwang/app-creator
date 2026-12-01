@@ -32,7 +32,7 @@
   },
   "resourceDirectories": ["app-domain-toolkit", "expo-domain-contracts"],
   "sharedCapabilities": ["reference-architecture-sdk-initialization", "ui-copy-principles"],
-  "capabilitySkills": ["app-creator-workflow", "app-product-planning", "app-architecture", "app-project-foundation", "app-ui-layout", "app-asset-workflow", "app-feedback", "app-runtime-plugins", "app-quality-review", "app-release", "app-artifact-cleanup"],
+  "capabilitySkills": ["app-creator-workflow", "app-product-planning", "app-architecture", "app-project-foundation", "app-ui-layout", "app-asset-workflow", "app-feedback", "app-runtime-plugins", "app-quality-review", "app-release", "app-artifact-cleanup", "app-image-optimization"],
   "nativeAdapters": [
     {"sourceSkill":"expo-workflow","capability":"app-creator-workflow","path":"skills/app-stack-expo/references/native-contracts.md","section":"mode-expo-workflow"},
     {"sourceSkill":"expo-product-planning","capability":"app-product-planning","path":"skills/app-stack-expo/references/native-contracts.md","section":"mode-expo-product-planning"},

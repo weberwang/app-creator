@@ -1,6 +1,6 @@
 interface:
   display_name: "图片优化"
-  short_description: "仅在用户明确请求图片优化时，按实际尺寸与平台预算处理位图和图集。"
-  default_prompt: "使用 $app-image-optimization，按已确认的技术栈完成当前图片优化任务并交付可验证结果。"
+  short_description: "按需离线压缩任意目录的图片，保留原图并比较候选文件的大小。"
+  default_prompt: "使用 $app-image-optimization 压缩我指定的图片，保留原件并列出每张图节省的字节数。"
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true

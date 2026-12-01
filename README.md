@@ -198,7 +198,9 @@ Unity 运行时文本及国际化默认使用 [UniText](skills/unity-development
 | 图片优化与项目清理 | `$app-image-optimization`、`$app-artifact-cleanup` |
 | 质量审核与发布 | `$app-quality-review`、`$app-release` |
 
-图片优化仅在用户明确请求时执行。其余能力按任务和所选技术栈调用。原生模式读取器默认展开当前模式、直接引用的章节及清单要求的必读资料；其他公共参考可用 `--reference '<路径[#章节]>'` 按需读取。
+图片压缩是所有安装组合的公共能力。明确要求“压缩这个文件夹里的图片”即可生成独立候选，保留原件。支持静态 PNG、JPEG 和 WebP。在本仓库可运行 `npm exec --offline -- image-compress "./photos" --recursive --output "./candidates"`。在普通素材目录中也可通过脚本绝对路径调用。[命令与报告说明](skills/app-image-optimization/SKILL.md#独立压缩图片)
+
+其余能力按任务和所选技术栈调用。原生模式读取器默认展开当前模式、直接引用的章节及清单要求的必读资料；其他公共参考可用 `--reference '<路径[#章节]>'` 按需读取。
 
 ## 仓库维护
 

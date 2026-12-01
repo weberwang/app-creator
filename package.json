@@ -8,6 +8,7 @@
     "node": ">=22.20.0"
   },
   "bin": {
+    "image-compress": "./skills/app-image-optimization/scripts/compress.mjs",
     "meshoptimize": "./packages/meshoptimize/cli.mjs",
     "app-creator-skills": "packages/installer/github-npx-install.mjs",
     "app-workflow": "./skills/app-workflow-control/scripts/workflow-control.mjs",

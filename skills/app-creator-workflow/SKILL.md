@@ -7,6 +7,8 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 ## 进入任务
 
+只要求压缩指定图片或素材目录时，直接进入[通用图片压缩](../app-image-optimization/SKILL.md)。普通文件任务可在任意目录完成；还需接入项目时再核对技术栈及实际消费者。
+
 1. 先核对项目约束、已有状态、实际技术栈与可复用进程。以入口、依赖、工程配置或已连接的编辑器为依据；通用文件名不足以判断技术栈。多栈项目按接口和模块拆分工作项；信号冲突时按[技术栈证据](references/task-routing.md#stack-evidence)核对目标模块。仅在用户明确要求时创建分支或 worktree。
 2. 按[任务编排](references/workflow.md#按任务选择编排)选择直接处理、`light` 或 `standard`。事实查询、纯文案、注释及独立模型任务直接处理。单个无视觉的本地工程修复适用轻量模式，正式项目功能、视觉或跨模块任务按实际[七阶段](references/workflow.md#七阶段)推进。
 3. 按[最小约定](references/output-files.md#每项任务的最小约定)明确目标、涉及路径及验收。按[增量变化影响](references/professional-conventions.md#incremental-change-impact)追踪消费者和需要重验的范围，复用有效记录。[grilling](../grilling/SKILL.md) 按七阶段规定的时机与次数进行，待决期间先继续独立工作。

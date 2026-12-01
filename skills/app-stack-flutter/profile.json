@@ -94,7 +94,8 @@
     "app-project-foundation",
     "app-ui-code-sketch",
     "app-asset-workflow",
-    "app-creator-workflow"
+    "app-creator-workflow",
+    "app-image-optimization"
   ],
   "nativeAdapters": [
     {
