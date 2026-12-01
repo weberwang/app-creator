@@ -1,0 +1,6 @@
+interface:
+  display_name: "疑难缺陷诊断"
+  short_description: "建立可区分故障的反馈，定位难复现问题并复验修复。"
+  default_prompt: "使用 $app-diagnosing-bugs 诊断当前故障，记录复现条件、依据及修复验证结果。"
+policy:
+  allow_implicit_invocation: true

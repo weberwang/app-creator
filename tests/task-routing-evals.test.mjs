@@ -67,8 +67,10 @@ async function checkInstalledCapabilities(root, { stack, primary, required }) {
   const profile = JSON.parse(readFileSync(join(root, `app-stack-${stack}/profile.json`), 'utf8'));
   const { loadNativeMode } = await import(pathToFileURL(join(root, 'app-skill-runtime/read-native-mode.mjs')).href);
   for (const capability of [primary, ...required]) {
-    assert.ok(profile.capabilitySkills.includes(capability), `${stack} 未声明能力 ${capability}`);
     assert.ok(existsSync(join(root, capability, 'SKILL.md')), `缺少已安装技能 ${capability}`);
+    // 按源清单区分跨栈方法，避免安装产物漏发适配文件时误跳过原生模式检查。
+    if (COMMON_SKILLS.includes(capability) && !existsSync(join(SOURCE_ROOT, 'skills', capability, 'native-adapters.json'))) continue;
+    assert.ok(profile.capabilitySkills.includes(capability), `${stack} 未声明能力 ${capability}`);
     const manifest = JSON.parse(readFileSync(join(root, capability, 'native-adapters.json'), 'utf8'));
     const modes = manifest.adapters[stack];
     assert.ok(modes?.length, `${stack}/${capability} 缺少原生模式`);

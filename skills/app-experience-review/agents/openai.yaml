@@ -1,0 +1,6 @@
+interface:
+  display_name: "玩家与用户体验方案审查"
+  short_description: "推演游戏或应用的关键体验，提出具体改善建议及验证方法。"
+  default_prompt: "使用 $app-experience-review，从实际用户路径审查当前方案，说明发现、取舍和验证方法，并将已选决定交接到现有工作流。"
+policy:
+  allow_implicit_invocation: true

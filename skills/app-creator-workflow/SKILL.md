@@ -9,7 +9,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 只要求压缩指定图片或素材目录时，直接进入[通用图片压缩](../app-image-optimization/SKILL.md)。普通文件任务可在任意目录完成；还需接入项目时再核对技术栈及实际消费者。
 
-1. 先核对项目约束、已有状态、实际技术栈与可复用进程。以入口、依赖、工程配置或已连接的编辑器为依据；通用文件名不足以判断技术栈。多栈项目按接口和模块拆分工作项；信号冲突时按[技术栈证据](references/task-routing.md#stack-evidence)核对目标模块。仅在用户明确要求时创建分支或 worktree。
+1. 先核对项目约束、已有状态、实际技术栈与可复用进程。以入口、依赖、工程配置或已连接的编辑器为依据；通用文件名不足以判断技术栈。多栈项目按接口和模块拆分工作项；信号冲突时按[技术栈证据](references/task-routing.md#stack-evidence)核对目标模块。在当前 checkout 按文件或编辑器保持单写者；仅在用户明确授权时创建分支或 worktree。
 2. 按[任务编排](references/workflow.md#按任务选择编排)选择直接处理、`light` 或 `standard`。事实查询、纯文案、注释及独立模型任务直接处理。单个无视觉的本地工程修复适用轻量模式，正式项目功能、视觉或跨模块任务按实际[七阶段](references/workflow.md#七阶段)推进。
 3. 按[最小约定](references/output-files.md#每项任务的最小约定)明确目标、涉及路径及验收。按[增量变化影响](references/professional-conventions.md#incremental-change-impact)追踪消费者和需要重验的范围，复用有效记录。[grilling](../grilling/SKILL.md) 按七阶段规定的时机与次数进行，待决期间先继续独立工作。
 4. 纳入控制器的工作以 [app-workflow-control](../app-workflow-control/SKILL.md) 为唯一状态、门禁和证据来源。按[系统与模块覆盖](references/system-module-coverage.md)核对本批需求、规则、依赖和验收，通过 `plan --spec` 冻结计划，实施后用 `record --report` 登记真实结果。新项目先贯通[首个正式功能切片](references/workflow.md#功能切片与跨对象依赖)，共享配置和编辑器保留唯一写者。
@@ -21,6 +21,9 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 | 任务 | 入口 |
 | --- | --- |
+| 阶段 5 制定模块方案 | 先按[模块方案拆解](references/workflow.md#module-composition)对照本批实例，明确共用与可替换部分、制作边界及验收，再集中澄清影响交付的取舍 |
+| 核心体验已成形、V1 模块方案收尾或独立评审体验 | 用[体验方案审查](../app-experience-review/SKILL.md)推演一段实际经历，决定保留、调整或做最小试验，再交给下一阶段 |
+| 根因未明且难复现、跨模块、修复后复发，或相对已知基线出现性能回退 | 用[疑难缺陷诊断](../app-diagnosing-bugs/SKILL.md)区分复现条件和候选原因；稳定路径的常规性能采样由质量审核负责 |
 | 编写或修改代码 | `light` 和 `standard` 任务均在动手编写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation) |
 | 选型、接入和运行 | [技术方案选型](references/professional-conventions.md#solution-selection)、[工具能力核实](../app-domain-toolkit/references/tool-capability-verification.md)、[复用实例与运行验证](../app-quality-review/references/runtime-validation.md) |
 | 新客户端或启动链路 | [客户端初始化](references/workflow.md#client-initialization)、适用的[系统启动屏](../app-domain-toolkit/references/system-launch-screen.md) |

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createGitHubSource, gitBlobSha, normalizeRepository } from '../install.mjs';
 import { installRemoteSkills, runRemoteInstaller } from '../packages/installer/remote-install/install.mjs';
+import { CORE_SKILLS } from '../packages/installer/capability-map.mjs';
 
 const REPOSITORY = 'example/app-creator-skills';
 const BRANCH = 'feature/stack-install';
@@ -31,7 +32,7 @@ function makeRepository({ extraFiles = [], overrides = {} } = {}) {
     },
   };
   addText('packages/installer/catalog.json', JSON.stringify(catalog));
-  for (const name of ['app-creator-workflow', 'app-workflow-control', 'grilling', 'app-asset-workflow', 'app-image-optimization', 'app-feedback', 'app-stack-unity', 'app-stack-flutter']) {
+  for (const name of [...CORE_SKILLS, 'app-feedback', 'app-stack-unity', 'app-stack-flutter']) {
     addText(`skills/${name}/SKILL.md`, `# ${name}\n`);
   }
   addText('skills/app-image-optimization/scripts/compress.mjs', 'export const fixture = true;\n');

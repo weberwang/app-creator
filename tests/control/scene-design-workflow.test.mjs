@@ -8,6 +8,7 @@ import test from 'node:test';
 import { advanceVisual, initializeWork, inspect, refreshFunctionBaseline, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { validateWork } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { validateWorld2DDesign } from '../../skills/app-workflow-control/scripts/runtime/scene-design-contract.mjs';
+import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
 import { reuseVisualReviews } from '../../skills/app-workflow-control/scripts/runtime/visual-reuse.mjs';
 import { minimalPng, validManifest } from '../../skills/cocos-game-asset-integration/scripts/visual-manifest-test-fixtures.mjs';
 import { fixtureLayoutDocument } from '../../skills/cocos-domain-contracts/scripts/v2-layout-source-test-fixtures.mjs';
@@ -76,6 +77,7 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
     ['world3d', 'threejs', 'SCENE', 'world-3d', 'world-3d'],
     ['game-ui', 'cocos', 'SCENE', 'game-ui', undefined],
     ['app-page', 'flutter', 'PAGE', undefined, undefined],
+    ['service-module', 'nodejs', 'MODULE', undefined, undefined],
   ]) await t.test(id, async () => {
     const result = await initializeWork({ repo, args: { id, stack, type, objective: '核对 V1 设计任务分流',
       'object-id': `${id}-object`, ...(route && { 'design-route': route }) } });
@@ -85,6 +87,7 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
     for (const output of [result, inspect({ repo, workItem }), inspect({ repo, workItem, check: true })]) {
       assert.deepEqual(output.metadata.sceneDesignTask, task);
       assert.equal(output.next.filter((step) => step.includes('场景／关卡设计')).length, expected ? 1 : 0);
+      assert.equal(output.next.filter((step) => step.includes('#module-composition')).length, 1);
     }
     if (id === 'world2d') {
       // F0 尚未完成时，安全运行仍可提示在 V1 核对设计任务的适用性。
@@ -95,6 +98,21 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
     }
     assert.deepEqual(await readWork(repo, workItem), before);
   });
+});
+
+test('模块拆解提示仅覆盖正式方案阶段，恢复或后续状态不重复发起', () => {
+  const work = {
+    stack: 'cocos', stageId: 'scene-production', workItemType: 'SCENE', workflowMode: 'standard',
+    globalState: 'INTAKE', visual: { stage: 'V1', designRoute: 'world-2d' },
+  };
+  const hasComposition = (candidate) => response({ status: 'PASS', work: candidate }).next.some((step) => step.includes('#module-composition'));
+  for (const state of ['INTAKE', 'BASELINE', 'PROPOSAL']) assert.equal(hasComposition({ ...work, globalState: state }), true);
+  for (const state of ['REVIEW', 'IMPLEMENTING', 'VALIDATING', 'PASSED', 'BLOCKED', 'RETURN', 'COMPLETE']) {
+    assert.equal(hasComposition({ ...work, globalState: state }), false);
+  }
+  assert.equal(hasComposition({ ...work, visual: { ...work.visual, stage: 'V2' } }), false);
+  assert.equal(hasComposition({ ...work, workflowMode: 'light' }), false);
+  assert.equal(hasComposition({ ...work, stageId: 'foundation-engineering', workItemType: 'FOUNDATION' }), false);
 });
 
 test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {
@@ -109,6 +127,9 @@ test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继�
   await prepareFormalVisualFixture(f);
   const enteredV2 = await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V2' });
   assert.equal(enteredV2.metadata.sceneDesignTask, undefined);
+  // 新会话可能只看到 V2 的只读状态，也应知道出稿前去哪里找已有体验结论。
+  assert.ok(enteredV2.next.some((step) => step.includes('$app-experience-review')));
+  assert.ok(inspect({ repo: f.repo, workItem: f.workPath }).next.some((step) => step.includes('$app-experience-review')));
   await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /review|审查|确认/i);
   await f.approve({ reviewOnly: true });
   await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /approval|确认/i);
@@ -120,6 +141,7 @@ test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继�
   assert.equal(snapshot.evidenceRoot, f.evidenceRoot);
   await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /目标|target|范围/);
   await confirmSceneDesign(f);
+  assert.ok(!inspect({ repo: f.repo, workItem: f.workPath }).next.some((step) => step.includes('$app-experience-review')));
   await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' });
   work = await readWork(f.repo, f.workPath);
   const archive = await readWork(f.repo, work.visual.versionDesignSnapshotRef.path);

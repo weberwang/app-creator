@@ -9,6 +9,8 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 使用可复现的证据发现并归类质量问题，区分工程正确性、用户体验和性能风险，清楚标出未验证部分。
 
+偶发、难复现、跨模块、性能回归或修复后复发且原因不明的问题，按[疑难缺陷诊断](../app-diagnosing-bugs/SKILL.md)建立可区分故障的反馈、定位首次偏离并同条件复验；原因明确的缺陷沿现有修复流程处理。
+
 需要实际运行或试玩时，按[运行验证与试玩执行](references/runtime-validation.md)核对候选与可复用实例，执行受影响路径、采集真实证据，并在成功或异常后释放本任务会话和输入。游戏、App 及无界面服务分别使用实际宿主与检查方式；状态、交互及人工视觉／体验结论分开记录。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
@@ -33,6 +35,7 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 2. 先跑最小冒烟和关键路径，再扩展边界/状态组合；自动化用例引用已有测试、断言及原始结果，手工检查或缺陷复现才补充必要前置、步骤、预期与实际，不逐条抄写通过用例。涉及素材分批接入时按[代表性接入与分批协作](../app-asset-workflow/SKILL.md#代表性接入与分批协作)检查，V4 样本试接不代替 V5 正式组合按适用范围的完整回归。游戏任务按[QA 用例映射](../app-domain-toolkit/references/game-characteristics.md#qa)追踪特点、规则来源、功能/对象和验证结果，复用 V1 专项证据，在 V5 与最终集成重验实际受影响组合及完整游玩周期；不对普通应用或服务器套用游戏检查。
 3. 性能检查按[性能预算、定位与优化复验](../app-domain-toolkit/references/performance-optimization.md)选取相关指标，记录源／资源快照、设备、构建及采样模式、场景／负载、缓存条件、预热、采样窗口和原始数据；与基线及预算同条件比较，分别覆盖适用的冷／热路径、首次／缓存命中与反复进出，不凭一次波动或平均 FPS 推断改善。优化后检查成本转移、副作用和功能回归，区分目标达成、相对改善、无可辨收益、退化与未验证。
 4. 按[架构模块契约](../app-creator-workflow/references/professional-conventions.md#architecture-module-contracts)审查实际改动的退化及必要局部重构；将发现按影响、频率、可绕过性和证据可信度分级，并按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)分开记录观察事实、推测根因与建议修复。
+   需要审查实现时，先固定本次基线、被审版本及实际改动范围，包括纳入本工作项的未提交改动。对同一范围分别核对 F1 需求符合性和 F2 领域及工程质量：从原始需求、有效决定与验收反查遗漏和错误，再从实际新增或改变的对外行为反查来源及超出范围的行为；质量侧检查项目规范、领域要求、职责边界与回归风险。关联具体需求与代码位置，分别给出结论；需求来源缺失或基线无法确定时标明未验证并继续可执行的检查。测试、运行输出和用户视觉／体验确认继续分别按 F3 与人工结论记录。
 5. 按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)核对重构前的行为保护与永久回归测试，只复验失败或受实际影响的区域及必要回归；环境、输入或快照失效时重新检查相关通道，新增副作用时扩展覆盖。游戏从 V1 进入正式组合或调整规则、资源、时基等内容时，按[回归清单](../app-domain-toolkit/references/game-characteristics.md#regression)关联实际变化、用例、可复用证据及当前重验结果。
 6. 按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)引用已有验证结果，只补失败、阻断、未运行、环境限制和剩余风险，不另建 QA 汇总报告，不替用户宣告体验验收。游戏内容和体验调整按[关卡与试玩规范](../app-domain-toolkit/references/game-content-playtesting.md#playtest)保留必要观察、人工反馈和调整后的复验引用；区分模型/求解器覆盖与真实游玩结论。
 

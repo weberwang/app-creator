@@ -19,6 +19,13 @@ function sceneDesignTask(work) {
   return { stage: 'V1', workItemId: work.workItemId, objectId: visual.objectId, designRoute: visual.designRoute };
 }
 
+/** 只在正式模块的方案阶段提示拆解，避免把后续验收或局部修复当作新方案。 */
+function needsModuleComposition(work) {
+  if (work?.stageId !== 'scene-production' || work.workflowMode === 'light'
+    || !['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState)) return false;
+  return work.workItemType === 'MODULE' || (['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(work.workItemType) && work.visual?.stage === 'V1');
+}
+
 /** 将控制状态压缩为一行，并保留返工、阻断与完成等实际状态。 */
 function progress(work, status) {
   const index = STAGES.indexOf(work.stageId);
@@ -36,12 +43,23 @@ function progress(work, status) {
 /** 产出供 CLI 和工具稳定解析的结果，同时保留当前生产批次身份。 */
 export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {} }) {
   const task = sceneDesignTask(work);
+  const composition = needsModuleComposition(work)
+    ? ['按 skills/app-creator-workflow/references/workflow.md#module-composition 拆解模块构成、共用与可替换部分；复用已有决定，仅对影响实现或验收的未决取舍按需集中拷问。']
+    : [];
+  // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
+  const visual = work?.visual;
+  const reviewExperience = work?.stageId === 'scene-production' && visual?.modulePlanRef?.path
+    && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)
+    && (visual.stage === 'V1' || (visual.stage === 'V2' && work.globalState === 'PROPOSAL' && !visual.moduleDesignRef));
+  const review = reviewExperience
+    ? ['正式出稿前核对本批体验结论；已有适用结果直接交接，缺失时使用 $app-experience-review 推演。范围或规则变更沿原流程处理。']
+    : [];
   return {
     status,
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。', ...next] : next,
+    next: [...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []), ...composition, ...review, ...next],
     metadata: {
       workflowView: work ? {
         phaseId: work.stageId, phaseLabel: GAME_STACKS.includes(work.stack)

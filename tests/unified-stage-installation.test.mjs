@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installSkills, STACKS } from '../packages/installer/install-project-skills.mjs';
 
@@ -14,6 +14,10 @@ for (const stack of STACKS) test(`${stack} 单栈安装保留功能集成及对�
   installSkills({ projectRoot: project, stacks: [stack] });
   const skills = join(project, '.agents', 'skills');
   const shared = [
+    'app-experience-review/SKILL.md',
+    'app-experience-review/agents/openai.yaml',
+    'app-diagnosing-bugs/SKILL.md',
+    'app-diagnosing-bugs/agents/openai.yaml',
     'app-workflow-control/SKILL.md',
     'app-workflow-control/schemas/work-item.schema.json',
     'app-workflow-control/schemas/human-review.schema.json',
@@ -43,6 +47,13 @@ for (const stack of STACKS) test(`${stack} 单栈安装保留功能集成及对�
       ? ['unity-domain-contracts/scripts/unity-contract-validation.mjs', 'unity-domain-contracts/scripts/runtime/visible-contract.mjs']
       : [`${stack}-domain-contracts/scripts/scene-reconstruction-contract.mjs`, `${stack}-domain-contracts/scripts/visual-confirmation-authority.mjs`, `${web[stack]}-game-asset-integration/scripts/validate_visual_manifest.mjs`];
   for (const relative of [...shared, ...native]) assert.ok(existsSync(join(skills, ...relative.split('/'))), `${stack} 缺少 ${relative}`);
+  // 公共技能的文档在各栈会分别安装，检查其直接引用，防止源仓中其他栈的文件掩盖断链。
+  for (const name of ['app-experience-review', 'app-diagnosing-bugs']) {
+    const entry = join(skills, name, 'SKILL.md');
+    for (const [, target] of readFileSync(entry, 'utf8').matchAll(/\]\((\.\.?\/[^)#]+)(?:#[^)]+)?\)/g)) {
+      assert.ok(existsSync(resolve(dirname(entry), target)), `${stack}/${name} 缺少引用 ${target}`);
+    }
+  }
   if (web[stack]) {
     // 实际导入安装产物，核对收敛后的共享实现随当前单栈一起分发。
     const domain = join(skills, `${stack}-domain-contracts`, 'scripts');

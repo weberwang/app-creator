@@ -1,5 +1,21 @@
 [
   {
+    "id": "phaser-module-experience",
+    "kind": "near-miss",
+    "stacks": ["phaser"],
+    "evidence": "Phaser 解谜模块的 V1 方案已列出线索与操作，目前没有运行故障。",
+    "prompt": "正式出稿前，从第一次解题的玩家角度看看这段方案哪里值得改，先别制作素材。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-experience-review", "required": [], "excluded": ["app-diagnosing-bugs", "app-asset-workflow"]}
+  },
+  {
+    "id": "unity-save-recurrence",
+    "kind": "near-miss",
+    "stacks": ["unity"],
+    "evidence": "Unity 工程已有离线存档夹具，回档问题只在场景切换后偶发，上次修改没有解决。",
+    "prompt": "先弄清奖励在哪一步重复写入，再用能暴露原故障的方式验证修复。",
+    "expected": {"stack": "unity", "mode": "standard", "primary": "app-diagnosing-bugs", "required": [], "excluded": ["app-experience-review"]}
+  },
+  {
     "id": "unity-pause-input",
     "kind": "near-miss",
     "stacks": ["unity"],
@@ -93,7 +109,7 @@
     "stacks": ["threejs"],
     "evidence": "目标是使用 Three.js 渲染器的游戏，场景进出会加载多个资源组。",
     "prompt": "第一次进关卡卡一下，返回再进就好了。用可比较的冷、热路径数据查瓶颈并修复，给出修改前后的证据。",
-    "expected": {"stack": "threejs", "mode": "standard", "primary": "app-quality-review", "required": [], "excluded": ["app-image-optimization"]}
+    "expected": {"stack": "threejs", "mode": "standard", "primary": "app-quality-review", "required": [], "excluded": ["app-image-optimization", "app-diagnosing-bugs"]}
   },
   {
     "id": "direct-question",

@@ -36,6 +36,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 ## V1 确认方案
 
+执行者先按[阶段 5 模块方案拆解](../../app-creator-workflow/references/workflow.md#module-composition)明确当前对象及变体的组成。将确定的复用方式、可替换部分和例外写入相关条目的 `description`，将可观察的组合结果写入 `acceptance`，跨模块前置归入 `dependencies`。制作时共用模型或部件只影响资源交接；涉及运行时机制同时生效及裁决时，才写入下述 `rules.combinations`。
+
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
 
 `visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
@@ -51,6 +53,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 对照本轮玩法、内容、配置和产品资料补齐上述内容；`rules.openQuestions` 可记录尚待澄清的问题。V1 启动时将会影响实现或验收的取舍按需集中做一次 grilling，决定写回产品资料和方案；之后出现的新问题按具体变更和用户决定处理。清空已解决问题后记录 F0、F1 并进入 V2。所有 3D 世界场景须在 V1 建立或复用有效白模，再推进 V2。2D 直接使用正式工程、平面布局与功能用例，禁止白模。控制器检查引用、覆盖和结构，规则含义及产品来源是否完整仍由执行者结合项目事实核对。
 
 ## V2 生成并确认模块稿
+
+V1 方案成形至 V2 出稿前，按[体验方案审查](../../app-experience-review/SKILL.md)把本批体验判断写回已有模块方案或交接说明。已冻结方案的规则如需改变，走现有变更路径；未改变规则的表现建议随模块稿交接。此处复用既有确认与证据。
 
 V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
 

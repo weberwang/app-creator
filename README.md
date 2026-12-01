@@ -197,6 +197,8 @@ Unity 运行时文本及国际化默认使用 [UniText](skills/unity-development
 | 广告与运行时插件 | `$app-ad-integration`、`$app-runtime-plugins` |
 | 图片优化与项目清理 | `$app-image-optimization`、`$app-artifact-cleanup` |
 | 质量审核与发布 | `$app-quality-review`、`$app-release` |
+| 从玩家或用户角度推演体验方案 | [`$app-experience-review`](skills/app-experience-review/SKILL.md)，用于核心循环、V1 收尾或独立评审 |
+| 复现偶发问题、跨模块故障与性能退化 | [`$app-diagnosing-bugs`](skills/app-diagnosing-bugs/SKILL.md)，定位故障后按相同条件复验 |
 
 图片压缩是所有安装组合的公共能力。明确要求“压缩这个文件夹里的图片”即可生成独立候选，保留原件。支持静态 PNG、JPEG 和 WebP。在本仓库可运行 `npm exec --offline -- image-compress "./photos" --recursive --output "./candidates"`。在普通素材目录中也可通过脚本绝对路径调用。[命令与报告说明](skills/app-image-optimization/SKILL.md#独立压缩图片)
 
