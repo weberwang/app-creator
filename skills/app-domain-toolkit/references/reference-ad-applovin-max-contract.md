@@ -24,13 +24,7 @@
 
 ## 固定聚合网络与别名
 
-> 适用技术栈：cocos、phaser、threejs。
-
-本合同固定聚合 AppLovin、Google AdMob、Mintegral、Pangle、Unity Ads、DT Exchange（Fyber）和 Verve Group（PubNative）。`canonical` 用于代码和遥测的稳定分类；控制台显示名、adapter 名称和区域要求必须按 AppLovin 当前页面核对。
-
-> 适用技术栈：cocos、phaser、threejs。
-
-固定集合不代表每个平台、国家或广告格式都一定有填充。适配器在 Android 与 iOS 的可用性、支持的竞价方式、SDK 要求和区域限制必须分别从官方当前文档核对并记录；缺少支持证据时，将该平台/网络标为 `not-supported`，不能用自定义网络假装已接入。
+MAX 按[共同媒体清单](mobile-ad-mediation-networks.md#共同媒体清单)接入与 AdMob 方案相同的七家媒体。使用清单中的 MAX 接入方式及稳定标识，并按[共同验证要求](mobile-ad-mediation-networks.md#按平台实施和验证)记录各平台、广告格式和地区的实际支持及测试结果。
 
 ## 非个性化广告请求
 
@@ -52,7 +46,7 @@ MAX 控制台负责以下外部配置，由账号/变现责任人执行并留存
 
 > 适用技术栈：cocos、phaser、threejs。
 
-2. 在 `Mediation > Manage > Networks` 连接并启用固定七项渠道，填写各渠道要求的账号、API key、placement 或应用信息；把渠道加入对应 waterfall，并按需启用 bidding/auto-CPM。
+2. 在 `Mediation > Manage > Networks` 配置共同清单中的适用媒体，填写各渠道要求的账号、API key、placement 或应用信息，并按各媒体支持的方式接入竞价或 waterfall。
 
 > 适用技术栈：cocos、phaser、threejs。
 

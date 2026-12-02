@@ -35,9 +35,9 @@ node .agents/skills/app-domain-toolkit/scripts/sdk/install-mobile-sdks.mjs --pro
 
 `--engine` 支持 `unity|cocos|phaser|threejs`；`--ad-provider` 必须指定 `admob|max`。默认输出遵循各引擎源码目录，可用 `--output` 指定工程内业务子目录。Cocos 原生源另放 `native/mobile-sdks`，可用 `--native-output` 调整。脚本拒绝越界、链接、元数据目录及不同内容覆盖；重复执行相同安装不重写。维护仓库内把 `.agents/skills/` 换为 `skills/`。
 
-3. 按已确认清单与引擎 README 安装真实供应商 SDK；使用整包工具时核对其生成的 `installed-sdk-selection.json`，选用广告时再加入所选聚合的网络 adapter，完成 Gradle / Xcode / Unity 配置。脚本只复制自有源码与入口，不自动安装包、不修改原生宿主、不写控制台。Cocos 只复制所选原生 provider；Unity 只启用对应编译符号；Capacitor 入口只加载所选广告插件。
+3. 按已确认清单与引擎 README 安装真实供应商 SDK。使用整包工具时核对其生成的 `installed-sdk-selection.json`。选用广告时，按[共同媒体清单](mobile-ad-mediation-networks.md#共同媒体清单)将七家媒体接入所选聚合，补齐官方媒体适配器、内建广告源和 Gradle / Xcode / Unity 配置。脚本只交付自有源码、入口与顶层依赖清单，原生媒体依赖及后台配置按所选路线落实。Cocos 只复制所选原生 provider；Unity 只启用对应编译符号；Capacitor 入口只加载所选广告插件。
 4. 唯一应用入口注入真实配置和已有授权策略，分别启动所需 SDK；业务调用明确的统计、异常、归因或广告方法，不从场景重建 SDK、不散布厂商 API。原生宿主重建与释放按对应 README 处理。
-5. 先做模块测试和实际供应商依赖编译，再按项目明确授权执行平台验收。记录依赖锁定版本、adapter、宿主配置及未验证项；测试替身通过不代表真实 SDK、原生构建或真机验收通过。
+5. 先做模块测试和实际供应商依赖编译，再按项目明确授权执行平台验收。选用广告时按[平台实施和验证要求](mobile-ad-mediation-networks.md#按平台实施和验证)逐项记录媒体结果。分别记录测试替身、真实 SDK 编译和平台验收的实际覆盖。
 
 ## 已封装能力
 
@@ -60,6 +60,6 @@ Capacitor 路线使用 Capawesome Firebase 8.x 社区原生插件、官方 AppsF
 
 Firebase 必须在进程启动前按官方原生配置关闭尚未获准的自动采集，核对持久化设置优先级；运行时关闭会立即阻止本封装的手动上报，自动采集实际生效时间遵循 SDK，可能需要下次启动。不能宣称撤回了此前数据或立即停止全部后台行为。复用[SDK 独立初始化与隐私策略](reference-architecture-sdk-initialization.md)，不自动创建隐私页面。
 
-AdMob 按[AdMob 聚合约定](reference-ad-admob-contract.md)，MAX 按[MAX 聚合合同](reference-ad-applovin-max-contract.md)；固定七网络仅属于 MAX 路线。MAX 内的 Google AdMob adapter 是聚合网络，不是同时启动第二个顶层聚合。各网络的非个性化、未成年人、授权及初始化预加载条件需要逐项核实；布尔配置是项目已完成前置的证据输入，不替代真实原生配置。
+AdMob 按[AdMob 聚合约定](reference-ad-admob-contract.md)，MAX 按[MAX 聚合合同](reference-ad-applovin-max-contract.md)。两者共用[媒体适配规范](mobile-ad-mediation-networks.md)，分别使用本方案的适配器或内建广告源。各网络的非个性化、未成年人、授权及初始化预加载条件需要逐项核实，布尔配置用于记录项目已完成的原生前置。
 
 官方核对入口：[Firebase Unity](https://firebase.google.com/docs/unity/setup)、[Crashlytics Unity](https://firebase.google.com/docs/crashlytics/unity/get-started)、[AdMob Unity](https://developers.google.com/admob/unity/quick-start)、[MAX Unity](https://github.com/AppLovin/AppLovin-MAX-Unity-Plugin)、[AppsFlyer Unity](https://github.com/AppsFlyerSDK/appsflyer-unity-plugin)、[AppsFlyer Capacitor API](https://github.com/AppsFlyerSDK/appsflyer-capacitor-plugin/blob/main/docs/API.md)、[Capawesome Analytics](https://capawesome.io/docs/sdks/capacitor/firebase/analytics/)、[Capawesome Crashlytics](https://capawesome.io/docs/sdks/capacitor/firebase/crashlytics/)、[AdMob Capacitor](https://github.com/capacitor-community/admob)、[MAX Cordova](https://github.com/AppLovin/AppLovin-MAX-Cordova)。核对版本不是持续有效保证，项目接入时以锁定依赖与官方源码复核。

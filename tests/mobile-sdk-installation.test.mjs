@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { installSkills } from '../packages/installer/install-project-skills.mjs';
 import { installMobileSdks, planMobileSdkInstallation } from '../skills/app-domain-toolkit/scripts/sdk/install-mobile-sdks.mjs';
+import { extractMarkdownSection } from '../skills/app-skill-runtime/native-contracts.mjs';
 
 /** 创建独占临时项目并校验清理目标，防止误删其他目录。 */
 function projectFor(t) {
@@ -82,9 +83,19 @@ for (const engine of ['unity', 'cocos', 'phaser', 'threejs']) {
     installSkills({ projectRoot, stacks: [engine] });
     const installedScript = join(projectRoot, '.agents/skills/app-domain-toolkit/scripts/sdk/install-mobile-sdks.mjs');
     assert.ok(existsSync(installedScript));
-    const guide = join(projectRoot, '.agents/skills/app-domain-toolkit/references/mobile-sdk-integration.md');
+    const references = join(projectRoot, '.agents/skills/app-domain-toolkit/references');
+    const guide = join(references, 'mobile-sdk-integration.md');
     assert.match(readFileSync(guide, 'utf8'), /AdMob 与 AppLovin MAX/);
     assert.match(readFileSync(join(projectRoot, '.agents/skills/app-architecture/SKILL.md'), 'utf8'), /mobile-sdk-integration\.md/);
+    // 从两份已分发的方案合同解析清单链接，保证单栈安装也能找到同一个媒体来源。
+    for (const name of ['reference-ad-admob-contract.md', 'reference-ad-applovin-max-contract.md']) {
+      const contract = readFileSync(join(references, name), 'utf8');
+      const link = contract.match(/\]\(([^)#]*mobile-ad-mediation-networks\.md)#([^)]*)\)/);
+      assert.ok(link, `${name} 必须指向共同媒体清单`);
+      const target = resolve(references, link[1]);
+      assert.equal(target, join(references, 'mobile-ad-mediation-networks.md'));
+      assert.ok(extractMarkdownSection(readFileSync(target, 'utf8'), link[2]).trim());
+    }
     const installed = await import(pathToFileURL(installedScript).href);
     const result = installed.installMobileSdks({ projectRoot, engine, adProvider: 'admob' });
     assert.ok(result.changed);

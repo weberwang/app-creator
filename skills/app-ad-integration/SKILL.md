@@ -26,7 +26,9 @@ description: "规划游戏与应用广告位，初期通过统一接口模拟成
 
 广告属于当前[渠道 SDK 集中选择](../app-release/references/channel-sdk-selection.md)的一部分；将适用广告格式、供应商、依赖和互斥合并进实际版本清单，复用用户已有明确决定。待选项未确认时只准备方案，不安装／复制广告 SDK 或接初始化与业务；确认后与其他已选 SDK 统一安排接入，运行时仍独立初始化。
 
-TapTap 广告统一采用用户已确定的 Dirichlet 聚合，按[引擎与宿主适配路线](../app-release/references/taptap-ad-integration.md)接入真实聚合 SDK 或受支持的 Tap 小游戏媒体接口，材料按[广告开通](../app-release/references/taptap-materials-policy.md)核实；H5／星火／制造的平台接口存在不代表已支持聚合。无需再询问聚合方案，也不为 TapTap 广告改用 AdMob／MAX 或套用 MAX 固定七网络；不把 Tap 小游戏代码当已实现的 APK 聚合桥接。缺少宿主支持、非个性化配置或授权依据时限制受影响请求，继续独立工作。
+Android/iOS 选择 AdMob 或 AppLovin MAX 后，将[共同媒体清单](../app-domain-toolkit/references/mobile-ad-mediation-networks.md#共同媒体清单)中的七家媒体全部纳入所选方案的实施清单。按所选聚合接入官方媒体适配器或内建广告源，并逐平台核对依赖、后台配置、非个性化请求和测试证据。
+
+TapTap 广告统一采用用户已确定的 Dirichlet 聚合，按[引擎与宿主适配路线](../app-release/references/taptap-ad-integration.md)接入真实聚合 SDK 或受支持的 Tap 小游戏媒体接口，材料按[广告开通](../app-release/references/taptap-materials-policy.md)核实；H5／星火／制造的平台接口存在不代表已支持聚合。无需再询问聚合方案，媒体按 Dirichlet 官方支持和已确认范围接入；不把 Tap 小游戏代码当已实现的 APK 聚合桥接。缺少宿主支持、非个性化配置或授权依据时限制受影响请求，继续独立工作。
 
 广告 SDK 必须按工程实际引擎和导出目标获取并使用：先复用已安装的匹配依赖，缺少时由实施代理下载／安装对应官方 SDK 或引擎插件，再接本引擎接口并以真实依赖编译。TapTap 的具体下载映射见[按引擎获取官方 SDK](../app-release/references/taptap-ad-integration.md#按引擎下载并使用官方-sdk)；复制工作流封装不等于下载或安装厂商 SDK，不以只交链接作为接入完成。
 

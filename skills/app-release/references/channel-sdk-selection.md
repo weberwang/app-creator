@@ -31,7 +31,7 @@
 
 Google Play 与 App Store 的 AdMob／MAX、Firebase 和 AppsFlyer 是两条发行路线的复用代码，共用按引擎维护的实现；商店原生能力是否已有实现分别标注。用户已明确暂缓的能力保持暂缓，不因目录列出或本规范调整自动恢复；项目后续明确变更范围时再更新对应选择和缺口。
 
-TapTap 广告方案已统一确定为 [Dirichlet／TapADN 聚合](taptap-ad-integration.md)，不再展示聚合／非聚合、AdMob／MAX 供用户重选。按引擎、实际宿主与广告格式确认所需依赖和代码覆盖；可用聚合网络以当前官方支持、后台与已确认范围为准，不套用 MAX 固定七网络。该方案选择不自动启用其他 SDK、开通媒体、签约或授权真实广告请求。
+TapTap 广告方案已统一确定为 [Dirichlet／TapADN 聚合](taptap-ad-integration.md)。按引擎、实际宿主与广告格式确认所需依赖和代码覆盖，可用聚合网络以 Dirichlet 当前官方支持、后台与已确认范围为准。其他 SDK、媒体开通、签约和真实广告请求按各自授权处理。
 
 ## 多选清单与确认记录
 
@@ -62,7 +62,7 @@ SDK 选择范围：本批渠道、终端、宿主／阶段、引擎／语言
 
 ## 依赖与互斥
 
-- 同一原生产物只启用一个顶层广告聚合：TapTap 使用已确定的 Dirichlet 聚合；采用 Google Play／App Store 移动聚合路线时 AdMob／MAX 是互斥组选项。MAX 内的 AdMob 等聚合网络是所选方案依赖，不作为第二套顶层广告 SDK 勾选；平台禁止第三方广告时不展示这些无效候选。
+- 同一原生产物只启用一个顶层广告聚合。TapTap 使用已确定的 Dirichlet 聚合。Google Play／App Store 的 AdMob 与 MAX 互斥，两种选项都列出[共同媒体清单](../../app-domain-toolkit/references/mobile-ad-mediation-networks.md#共同媒体清单)作为必要依赖，并展示目标平台已知限制。平台允许第三方广告时才展示对应选项。
 - Firebase Analytics、Firebase Crashlytics 和 AppsFlyer 按用途分别选择；不能一次勾选 Firebase 就默认启用全部产品，也不能因发布 Google Play／App Store 自动选择。TapDB 与已有分析／归因可以按实际方案共存，但须展示重复事件、数据用途与消费者处理方式，不凭厂商名称设虚假互斥。
 - 登录、实名、存档、好友、排行、支付等依赖按所选宿主的真实合同展开；TapTap 登录是部分 Tap 服务的依赖，不等于所有渠道统一强制登录。开通、账号认证、应用配置和运行时 API 不混为一个勾选项。
 - 官方支持、当前主体／应用可开通、工作流复用代码和项目真实验证分别核实。只有文档的能力标“需实现”；官方支持未知的标“待核实”，不得展示成已可直接接入。明确暂缓项在本轮不可自动激活。

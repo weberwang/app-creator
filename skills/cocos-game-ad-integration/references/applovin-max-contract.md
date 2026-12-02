@@ -13,19 +13,7 @@
 
 ## 固定聚合网络与别名
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ad-applovin-max-contract.md#固定聚合网络与别名)。
-
-| canonical | MAX/控制台常见名称 | 别名与注意事项 |
-| --- | --- | --- |
-| `applovin` | AppLovin / AppLovin Exchange 或 AppLovin Bidding | MAX 自有需求；不另接一个“AppLovin adapter”来代替 SDK 初始化。 |
-| `admob` | Google Bidding and Google AdMob | Google AdMob 是同一项固定渠道；不要把 Google Ad Manager 误加入本次集合。 |
-| `mintegral` | Mintegral | 以官方 MAX Mintegral adapter 与当前隐私说明为准。 |
-| `pangle` | Pangle | ByteDance 相关名称可能出现在 SDK/adapter 资料中；国家、地区、商店和流量限制必须按官方当前要求逐项配置，不预设地区规则。 |
-| `unity` | Unity Ads | 使用 MAX 的 Unity Ads adapter，不把 Unity 游戏插件或 Unity 引擎依赖带入 Cocos 项目。 |
-| `dt-exchange` | DT Exchange | Fyber 是历史/常用别名；本合同只计为一个渠道，不重复接入。 |
-| `verve` | Verve | PubNative、HyBid 是历史/产品别名；本合同只计为一个渠道。 |
-
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ad-applovin-max-contract.md#固定聚合网络与别名)。
+按[共同媒体清单](../../app-domain-toolkit/references/mobile-ad-mediation-networks.md#共同媒体清单)接入所列 MAX 广告源，实施与验收见[MAX 公共合同](../../app-domain-toolkit/references/reference-ad-applovin-max-contract.md#固定聚合网络与别名)。
 
 ## 三方职责分离
 

@@ -1,6 +1,6 @@
 # TapTap 广告按引擎与宿主接入
 
-已选择 TapTap 广告时，统一采用用户已确定的 [Dirichlet 聚合](https://ssp.dirichlet.cn/docs/dirichlet/)，无需再次询问聚合方案。确认实际引擎、目标宿主、广告形式、后台主体与广告位，按下表接线并核对当前官方聚合 SDK、后台配置及所需网络依赖。其他 SDK 的选择仍按原有范围确认；TapTap 广告不自动改用 AdMob／MAX 或套用 MAX 的固定七网络。[广告开通材料](taptap-materials-policy.md)和[渠道隐私与商业规范](channel-platform-integration.md#隐私与商业能力)继续适用。
+已选择 TapTap 广告时，统一采用用户已确定的 [Dirichlet 聚合](https://ssp.dirichlet.cn/docs/dirichlet/)，无需再次询问聚合方案。确认实际引擎、目标宿主、广告形式、后台主体与广告位，按下表接线并核对当前官方聚合 SDK、后台配置及所需网络依赖。其他 SDK 的选择仍按原有范围确认；TapTap 广告媒体按 Dirichlet 官方支持和已确认范围选用。[广告开通材料](taptap-materials-policy.md)和[渠道隐私与商业规范](channel-platform-integration.md#隐私与商业能力)继续适用。
 
 可复用代码、按引擎安装器、固定官方 SDK 下载器和调用方式见[实际代码接入](taptap-ads-usage.md)。Unity 原生直接使用官方 Unity 聚合 C# SDK；Cocos／Phaser／Three.js 原生复用已交付的 Android 聚合核心与各自宿主桥，不为已有官方 Unity 包另造原生广告桥。
 
