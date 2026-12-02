@@ -38,6 +38,10 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 执行者先按[阶段 5 模块方案拆解](../../app-creator-workflow/references/workflow.md#module-composition)明确当前对象及变体的组成。将确定的复用方式、可替换部分和例外写入相关条目的 `description`，将可观察的组合结果写入 `acceptance`，跨模块前置归入 `dependencies`。制作时共用模型或部件只影响资源交接；涉及运行时机制同时生效及裁决时，才写入下述 `rules.combinations`。
 
+拆解业务行为时，将模块职责、公开入口、输入输出与依赖方向写入相关条目。反推数据层后，用正常路径和关键失败路径核对权威状态写入者、失败恢复责任及可观察结果，把公开验收入口和预期写回同一方案的 `acceptance` 和 `command`。仍影响交付的取舍沿用 `rules.openQuestions`。
+
+本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)用多状态文字草图交用户确认或修改，复用仍有效的已确认范围。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
+
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
 
 `visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。

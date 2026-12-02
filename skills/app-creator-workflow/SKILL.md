@@ -21,7 +21,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 | 任务 | 入口 |
 | --- | --- |
-| 阶段 5 制定模块方案 | V1 先确定模块目的和业务行为，再反推全部适用[数据对象、属性及影响](references/workflow.md#module-data-layer)，双向及跨模块核对后按[模块核心定稿](references/workflow.md#module-core-decisions)。影响下游的核心取舍有疑问时向用户拷问并写回方案 |
+| 阶段 5 制定模块方案 | V1 先定目的、业务行为、[职责与契约](references/workflow.md#module-core-decisions)。有新增或变化的可见交互时，用[多状态文字草图](references/workflow.md#v1-display-requirements)交用户确认或修改，再反推[数据层](references/workflow.md#module-data-layer)并核对显示承载、状态归属、恢复和验收。尚有核心取舍时向用户拷问 |
 | 核心体验已成形、V1 草案已成形且尚待定稿，或独立评审体验 | 用[体验方案审查](../app-experience-review/SKILL.md)推演一段实际经历。核心改动和必要的试验在 V1 收口，表现细化交给 V2 |
 | 根因未明且难复现、跨模块、修复后复发，或相对已知基线出现性能回退 | 用[疑难缺陷诊断](../app-diagnosing-bugs/SKILL.md)区分复现条件和候选原因；稳定路径的常规性能采样由质量审核负责 |
 | 编写或修改代码 | `light` 和 `standard` 任务均在动手编写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation) |

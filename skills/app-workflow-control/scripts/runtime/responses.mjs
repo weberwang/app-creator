@@ -43,9 +43,14 @@ function progress(work, status) {
 /** 产出供 CLI 和工具稳定解析的结果，同时保留当前生产批次身份。 */
 export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {} }) {
   const task = sceneDesignTask(work);
-  const composition = needsModuleComposition(work)
-    ? ['按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再反推数据对象、属性及影响，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。']
-    : [];
+  const composition = [];
+  if (needsModuleComposition(work)) {
+    composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再反推数据对象、属性及影响，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
+    // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
+    if (work.visual?.stage === 'V1') {
+      composition.push('新增或变化的可见交互按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 用多状态文字草图交用户确认或修改，再定稿依赖的数据和显示方案。');
+    }
+  }
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
   const visual = work?.visual;
   const reviewExperience = work?.stageId === 'scene-production' && visual?.modulePlanRef?.path

@@ -77,10 +77,12 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
     ['world3d', 'threejs', 'SCENE', 'world-3d', 'world-3d'],
     ['game-ui', 'cocos', 'SCENE', 'game-ui', undefined],
     ['app-page', 'flutter', 'PAGE', undefined, undefined],
+    ['result-popup', 'cocos', 'DISPLAY_LAYER', undefined, undefined],
     ['service-module', 'nodejs', 'MODULE', undefined, undefined],
   ]) await t.test(id, async () => {
     const result = await initializeWork({ repo, args: { id, stack, type, objective: '核对 V1 设计任务分流',
-      'object-id': `${id}-object`, ...(route && { 'design-route': route }) } });
+      'object-id': `${id}-object`, ...(route && { 'design-route': route }),
+      ...(type === 'DISPLAY_LAYER' && { 'host-id': 'game-ui-object', 'layer-type': 'modal' }) } });
     const task = expected && { stage: 'V1', workItemId: id, objectId: `${id}-object`, designRoute: expected };
     const workItem = result.metadata.workItemPath;
     const before = await readWork(repo, workItem);
@@ -88,6 +90,8 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
       assert.deepEqual(output.metadata.sceneDesignTask, task);
       assert.equal(output.next.filter((step) => step.includes('场景／关卡设计')).length, expected ? 1 : 0);
       assert.equal(output.next.filter((step) => step.includes('#module-composition')).length, 1);
+      // 非视觉服务沿调用方契约推进，无需准备显示草图。
+      assert.equal(output.next.filter((step) => step.includes('#v1-display-requirements')).length, type === 'MODULE' ? 0 : 1);
     }
     if (id === 'world2d') {
       // F0 尚未完成时，安全运行仍可提示在 V1 核对设计任务的适用性。
@@ -111,6 +115,8 @@ test('模块拆解提示仅覆盖正式方案阶段，恢复或后续状态不�
     assert.equal(hasComposition({ ...work, globalState: state }), false);
   }
   assert.equal(hasComposition({ ...work, visual: { ...work.visual, stage: 'V2' } }), false);
+  assert.equal(response({ status: 'PASS', work: { ...work, visual: { ...work.visual, stage: 'V2' } } }).next
+    .some((step) => step.includes('#v1-display-requirements')), false);
   assert.equal(hasComposition({ ...work, workflowMode: 'light' }), false);
   assert.equal(hasComposition({ ...work, stageId: 'foundation-engineering', workItemType: 'FOUNDATION' }), false);
 });
