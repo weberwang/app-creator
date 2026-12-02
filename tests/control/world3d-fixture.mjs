@@ -147,6 +147,7 @@ function attachModelSpec(fixture) {
   if (fixture.modelSpecRef) return;
   fixture.modelSpecRef = fixture.write('spec/world-models.json', {
     ...fixture.context, units: 'm', models: [{ assetId: 'building-a', dimensions: [3, 4, 5], pivot: [0, 0, 0], interfaces: [{ id: 'door', position: [0, 0, 2] }] }],
+    modelingRoutes: [{ assetId: 'building-a', route: 'blender', userMessageRef: 'test-only://modeling-route' }],
   });
 }
 

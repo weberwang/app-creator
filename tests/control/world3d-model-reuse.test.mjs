@@ -42,11 +42,17 @@ function bindReuse(f, sourceRef) {
 }
 
 /** 后批控制记录与原记录分离，实际模型和方向仍消费同一份源。 */
-async function reuseFixture(t, existing, productionRisk = 'low') {
+async function reuseFixture(t, existing, productionRisk = 'low', route) {
   const source = existing ?? await completedSource();
   const f = currentFixture(t, source, productionRisk);
   f.directionRef = source.fixture.directionRef;
   f.baselineRef = source.fixture.baselineRef;
+  if (route) {
+    const v3 = attachWorld3DPhase(f, 'V3');
+    const spec = f.read(v3.modelSpecRef);
+    spec.modelingRoutes[0].route = route;
+    f.modelSpecRef = f.write('spec/chosen-model-route.json', spec);
+  }
   attachWorld3DPhase(f, 'V4');
   delete f.contract.sampleRef;
   delete f.sampleRef;
@@ -73,6 +79,13 @@ test('同场景空间增量可复用常规导入和消费证据，当前 V5 仍�
   delete contract.formalRunRef;
   f.work.visual.domainEvidenceRef = f.write('spec/missing-current-run.json', contract);
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)), /formalRunRef|SHA|路径/);
+});
+
+test('历史 Blender 模型仅能按既有资产或兼容原路线复用，不能当作 Meshy 产物', async (t) => {
+  const { f: reused } = await reuseFixture(t, undefined, 'low', 'existing');
+  assert.doesNotThrow(() => validateWorld3DStage(reused.repo, reused.work, 'V4', syntheticCallbacks(reused)));
+  const { f: meshy } = await reuseFixture(t, undefined, 'low', 'meshy');
+  assert.throws(() => validateWorld3DStage(meshy.repo, meshy.work, 'V4', syntheticCallbacks(meshy)), /hand-authored.*建模路线 meshy/);
 });
 
 test('真实控制器当前批 V4 至 V5 接受模型复用，当前资源证据仍不可省略', async (t) => {

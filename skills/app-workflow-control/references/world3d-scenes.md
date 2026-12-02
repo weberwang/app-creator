@@ -39,7 +39,11 @@ HUD 沿用已有界面目标。非 HUD 的二维内容可在同一 V2 清单用 
 
 提供世界预览且有常驻 HUD 时，同一清单用 `hudSourceRef:{path,sha256}` 固定共用的可编辑界面源或独立设计图层，每项 `hudTargetId` 引用当前 `visual.hud.targets` 中与状态、视口对应的目标。同状态同视口的不同机位复用同一个 HUD 目标；适配和显隐沿用已确认的规则。无世界预览时可省略预览绑定；无常驻 HUD 时省略 HUD 来源及目标。预览由用户核对实际层序、锚点、样式和界面内容；控制器核对身份、坐标与文件摘要。
 
-V3 从确认的同一空间依据及已有视图按对象和组团拆分模型。符合规格的本地资产可直接复用。需要新制外部网格时，在 V3 选择 Meshy 生成或 Blender MCP 直接建模，由 V4 执行。两条路线均先准备[建模参考图](../../app-3d-modeling/SKILL.md#建模参考图)，随 V4 模型制作记录归档。Meshy 生成任务须在用户确认参考图后提交，确认一并归档。V4 对新制资产先交付经修整、导出和回读的无贴图网格，记录用户确认的资产版本，再按需进入[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)。参考图确认只覆盖生成几何的依据。各来源统一执行模型规格核对、目标引擎导入与消费验证。[模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接) · [模型生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)
+V3 从确认的空间依据及已有视图按对象和组团拆分模型，区分符合规格的复用资产、本栈原生资产和新制外部网格。新制外部网格沿用覆盖当前资产的用户路线决定；尚未选择时，集中说明 Meshy 生成与 Blender MCP 直接建模的推荐及影响，取得用户答复，将路线、适用范围和决定来源写入已有 V3 模型规格与实施包。V4 制作前回读该决定，选择未定或工具受阻时依[模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)处理，变更路线须由用户决定并按既有返修更新 V3。Meshy 原始生成网格可用 Blender 修整与导出，贴图工具的选择不改变新制网格来源。两条新制路线均先准备[建模参考图](../../app-3d-modeling/SKILL.md#建模参考图)，随 V4 模型制作记录归档。Meshy 生成任务须在用户确认参考图后提交，确认一并归档。V4 对新制资产先交付经修整、导出和回读的无贴图网格，记录用户确认的资产版本，再按需进入[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)。各来源统一执行模型规格核对、目标引擎导入与消费验证。[模型生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)
+
+V3 `modelSpecRef` 指向的规格文件顶层填写 `modelingRoutes: [{assetId, route, userMessageRef?}]`，与 `models` 中的资产一一对应。`route` 为 `existing`（已有或授权资产）、`native`（目标栈原生制作）、`meshy`（Meshy 生成）或 `blender`（Blender MCP 直接建模）。`meshy` 与 `blender` 的 `userMessageRef` 指向用户选择该资产路线的真实消息。既有答复仍覆盖该资产时直接引用。V3 冻结后，V4 规划读取该规格。
+
+V4 资源评审用实际 `sourceKind` 对照路线。`existing` 对应已有或授权资产，`native` 与 `blender` 对应 `hand-authored`，`meshy` 对应 `ai-generated`。Meshy 的 `generationRecord` JSON 绑定当前 `assetId`、`provider: "meshy"` 及 `originalOutputRef:{path,sha256}`。资源条目的 `sourceRef` 和 `sourceSha256` 指向这份原始网格，`output` 和 `outputSha256` 指向修整后导入的成品。按 `existing` 路线并通过 `modelReuseRef` 精确复用时，可保留历史来源类别。V5 回读已冻结的 V4 模型资料。Meshy 参考图确认、上传及积分授权沿用现有流程。
 
 <a id="persistent-hud"></a>
 

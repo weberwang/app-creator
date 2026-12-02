@@ -59,12 +59,17 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const review = reviewExperience
     ? ['核对 V1 冻结前的体验结论；缺失时使用 $app-experience-review 推演。核心规则、数据或制作方式仍有疑问时，在 V1 确认后再出稿。']
     : [];
+  // 恢复 V4 执行时也先读取冻结的逐模型路线，避免按当前可用工具自行切换。
+  const modelProduction = visual?.stage === 'V4' && visual.designRoute === 'world-3d'
+    && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING'].includes(work.globalState)
+    ? ['调用建模工具前按 skills/app-3d-scene-workflow/SKILL.md#stage-v4 回读 V3 冻结的逐模型路线。未获选择或指定工具无法执行时，暂停相关新制模型并交用户决定。']
+    : [];
   return {
     status,
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: [...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []), ...composition, ...review, ...next],
+    next: [...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []), ...composition, ...review, ...modelProduction, ...next],
     metadata: {
       workflowView: work ? {
         phaseId: work.stageId, phaseLabel: GAME_STACKS.includes(work.stack)

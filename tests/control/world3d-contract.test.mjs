@@ -175,6 +175,53 @@ test('V3 使用真实模型规格，不要求图片目标或两项拆图确认',
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3'), /合同|路径|SHA/);
 });
 
+test('V3 模型规格覆盖每个模型，外部建模路线必须记录用户选择', (t) => {
+  const f = createWorld3DFixture(t);
+  const contract = attachWorld3DPhase(f, 'V3');
+  const spec = f.read(contract.modelSpecRef);
+  for (const [modelingRoutes, expected] of [
+    [undefined, /逐件登记制作路线/],
+    [[{ assetId: 'other', route: 'existing' }], /不属于当前模型规格/],
+    [[{ assetId: 'building-a', route: 'blender' }], /用户选择来源/],
+    [[{ assetId: 'building-a', route: 'meshy' }], /用户选择来源/],
+    [[{ assetId: 'building-a', route: 'native' }], null],
+  ]) {
+    rebind(f, { ...contract, modelSpecRef: f.write('mutations/modeling-routes.json', { ...spec, modelingRoutes }) });
+    const check = () => validateWorld3DStage(f.repo, f.work, 'V3');
+    if (expected) assert.throws(check, expected);
+    else assert.doesNotThrow(check);
+  }
+});
+
+test('V4 选择 Meshy 后拒绝直接建模，只验收保留 Meshy 生成记录的模型', (t) => {
+  const f = createWorld3DFixture(t);
+  const v3 = attachWorld3DPhase(f, 'V3');
+  const spec = f.read(v3.modelSpecRef);
+  spec.modelingRoutes[0].route = 'meshy';
+  // 在 V4 构造冻结基线之前写好用户选定的路线。
+  f.modelSpecRef = f.write('spec/meshy-models.json', spec);
+  attachWorld3DPhase(f, 'V4');
+  assert.doesNotThrow(() => validateWorld3DProductionBasis(f.repo, f.work));
+  const check = () => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f));
+  assert.throws(check, /hand-authored.*建模路线 meshy/);
+
+  const review = f.read(f.assetReviewRef);
+  const originalOutputRef = { path: f.model.sourceRef, sha256: f.model.sourceSha256 };
+  const record = { provider: 'meshy', assetId: f.model.assetId, originalOutputRef };
+  for (const [changes, expected] of [
+    [{ provider: 'other' }, /Meshy 生成记录须标明/],
+    [{ assetId: 'other-model' }, /生成记录未绑定当前资产/],
+    [{ originalOutputRef: { path: f.model.output, sha256: f.model.outputSha256 } }, /原始网格与资源评审来源不一致/],
+    [{}, null],
+  ]) {
+    const generation = f.write('mutations/generation.json', { ...record, ...changes });
+    review.assets[0] = { ...f.model, sourceKind: 'ai-generated', generationRecord: generation.path, generationRecordSha256: generation.sha256 };
+    f.work.assetReviewRef = f.write('mutations/meshy-review.json', review);
+    if (expected) assert.throws(check, expected);
+    else assert.doesNotThrow(check);
+  }
+});
+
 test('低风险 V4 无需首件，仍执行工程证据门和逐模型导入、消费者校验', (t) => {
   const f = createWorld3DFixture(t);
   attachWorld3DPhase(f, 'V4');

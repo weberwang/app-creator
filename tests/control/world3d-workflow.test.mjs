@@ -348,7 +348,9 @@ test('三维场景逐张确认独立二维稿后才能从 V3 进入 V4', async (
 
 test('V3 高风险规格推进后不能通过重绑 V4 封套降级风险或更换模型规格', async (t) => {
   const fixture = createWorld3DFixture(t, { stack: 'unity', productionRisk: 'high' });
-  const { repo, work } = await prepareWorld3DStage(t, 'V4', { fixture });
+  const { repo, work, workPath } = await prepareWorld3DStage(t, 'V4', { fixture });
+  // 接手 V4 时从只读入口重新取得已冻结路线，避免实施者自行选择建模工具。
+  assert.ok(inspect({ repo, workItem: workPath }).next.some((step) => step.includes('回读 V3 冻结的逐模型路线')));
   const archive = fixture.read(work.visual.modelProductionBasisRef);
   assert.equal(archive.visualStage, 'V3');
   const original = fixture.read(archive.world3dModelProductionBasis.domainEvidenceRef);
@@ -356,7 +358,9 @@ test('V3 高风险规格推进后不能通过重绑 V4 封套降级风险或更�
   assert.doesNotThrow(() => validateWorld3DProductionBasis(repo, work));
   work.visual.domainEvidenceRef = fixture.write('spec/downgraded-world-v4.json', { ...original, stage: 'V4', productionRisk: 'low' });
   assert.throws(() => validateWorld3DProductionBasis(repo, work), /生产风险.*V3/);
-  const alternative = fixture.write('spec/other-models.json', fixture.read(original.modelSpecRef));
+  const changedSpec = fixture.read(original.modelSpecRef);
+  changedSpec.modelingRoutes[0].route = 'meshy';
+  const alternative = fixture.write('spec/other-models.json', changedSpec);
   work.visual.domainEvidenceRef = fixture.write('spec/changed-models-v4.json', { ...original, stage: 'V4', modelSpecRef: alternative });
   assert.throws(() => validateWorld3DProductionBasis(repo, work), /模型规格.*V3/);
 });

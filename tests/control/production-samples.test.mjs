@@ -133,6 +133,14 @@ test('低风险模型正常导入，高风险不能把扩批写成无依赖普�
   assert.throws(() => validateSamplePlan(low.repo, low.work, low.pack), /低风险导入/);
   low.write(low.modelSpecRef.path, '计划前原地替换规格');
   assert.throws(() => validateSamplePlan(low.repo, low.work, normal), /模型规格.*内容已变化/);
+  // 已在 V4 的低风险任务也可能仍持有缺少路线的冻结规格。
+  const missing = createWorld3DFixture(t, { productionRisk: 'low' });
+  const v3 = attachWorld3DPhase(missing, 'V3');
+  const spec = missing.read(v3.modelSpecRef);
+  delete spec.modelingRoutes;
+  missing.modelSpecRef = missing.write('spec/no-modeling-routes.json', spec);
+  attachWorld3DPhase(missing, 'V4');
+  assert.throws(() => validateSamplePlan(missing.repo, missing.work, normal), /逐件登记制作路线/);
   const high = fixture(t);
   assert.throws(() => validateSamplePlan(high.repo, high.work, normal), /高风险模型批次需要一个/);
   assert.throws(() => validateSamplePlan(high.repo, high.work, { ...high.pack, executionUnits: [high.unit, ...normal.executionUnits] }), /须声明首件或扩批依赖/);

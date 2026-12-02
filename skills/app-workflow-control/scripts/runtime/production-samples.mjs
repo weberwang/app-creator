@@ -4,7 +4,7 @@ import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from 
 import { rawEvidence, runRecord, withinEvidenceRoot } from './scene-design-contract.mjs';
 import { validateSceneCoverageRecord, validateSceneReviewRecord } from './multi-visual-contract.mjs';
 import { validateSceneReuseCoverage, validateSceneReuseReview } from './visual-reuse-binding.mjs';
-import { isWorld3D, readWorld3DProductionEnvelope, validateWorld3DProductionBasis, world3dFile } from './world3d-contract.mjs';
+import { isWorld3D, readWorld3DProductionEnvelope, validateWorld3DModelingRoutes, validateWorld3DProductionBasis } from './world3d-contract.mjs';
 import { isWorldHudReturn } from './world3d-hud.mjs';
 import { world3DModelReuse } from './world3d-model-reuse.mjs';
 import { assertWorld3DModelProductionBasis } from './world3d-production-basis.mjs';
@@ -119,10 +119,10 @@ export function validateSamplePlan(repo, work, pack, { validateGlobalBaseline } 
   if (isWorld3D(work) && work.visual.stage === 'V4' && !declared.length) {
     const contract = readWorld3DProductionEnvelope(repo, work);
     if (contract.productionRisk === 'low' && contract.modelReuseRef === undefined) {
-      // 普通导入计划只需核对冻结分类，完整的空间、引擎和资源证据仍由阶段验收执行。
+      // 普通导入计划核对冻结分类及路线，完整的空间、引擎和资源证据仍由阶段验收执行。
       insist(['V3', 'V4'].includes(contract.stage), '模型生产必须绑定 V3 或 V4 封套');
       assertWorld3DModelProductionBasis(repo, work, contract);
-      world3dFile(repo, contract.modelSpecRef, 'V3 模型规格', work);
+      validateWorld3DModelingRoutes(repo, work, contract);
       return;
     }
   }

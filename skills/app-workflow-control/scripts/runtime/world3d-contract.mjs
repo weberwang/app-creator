@@ -243,13 +243,60 @@ function approval(repo, work, ref, options) {
   return validateSceneApproval(repo, work, ref, options);
 }
 
-/** 确定模型清单、物理尺寸和局部连接接口，作为实际资产替换依据。 */
-function modelSpec(repo, work, contract, units) {
+/** V3 每件模型绑定来源路线，外部新制网格绑定真实用户选择。 */
+function readModelingRoutes(spec, stage) {
+  if (stage === 'V5' && spec.modelingRoutes === undefined) return new Map();
+  const { models, modelingRoutes } = spec;
+  insist(Array.isArray(modelingRoutes) && modelingRoutes.length === models.length, '模型规格 modelingRoutes 必须逐件登记制作路线');
+  identifiers(modelingRoutes.map((item) => item?.assetId), '模型制作路线 assetId');
+  const modelIds = new Set(models.map(({ assetId }) => assetId));
+  for (const { assetId, route, userMessageRef } of modelingRoutes) {
+    insist(modelIds.has(assetId), `${assetId} 建模路线不属于当前模型规格`);
+    insist(['existing', 'native', 'meshy', 'blender'].includes(route), `${assetId} 缺少有效建模路线`);
+    if (route === 'meshy' || route === 'blender') text(userMessageRef, `${assetId} 建模路线的用户选择来源`);
+  }
+  return new Map(modelingRoutes.map(({ assetId, route }) => [assetId, route]));
+}
+
+/** V4 核对交付来源，Meshy 网格用 Blender 修整时仍沿用原始生成记录。 */
+function assertModelingRouteEvidence(repo, work, route, asset) {
+  const { assetId, sourceKind } = asset;
+  const matches = {
+    existing: ['existing', 'licensed'],
+    native: ['hand-authored'],
+    meshy: ['ai-generated'],
+    blender: ['hand-authored'],
+  };
+  insist(matches[route].includes(sourceKind), `${assetId} 实际来源 ${sourceKind} 与已确认的建模路线 ${route} 不一致`);
+  if (route === 'meshy') {
+    const ref = { path: asset.generationRecord, sha256: asset.generationRecordSha256 };
+    const record = frozenJson(repo, ref, `${assetId} Meshy 生成记录`, work);
+    insist(record?.provider === 'meshy', `${assetId} Meshy 生成记录须标明 provider: meshy`);
+    insist(record.assetId === assetId, `${assetId} Meshy 生成记录未绑定当前资产`);
+    world3dFile(repo, record.originalOutputRef, `${assetId} Meshy 原始网格`, work);
+    const source = { path: asset.sourceRef, sha256: asset.sourceSha256 };
+    insist(sameRef(repo, record.originalOutputRef, source), `${assetId} Meshy 原始网格与资源评审来源不一致`);
+  }
+}
+
+/** 冻结规格的模型身份同时供 V4 普通计划、首件及正式验收使用。 */
+function readWorld3DModelSpec(repo, work, contract) {
   const spec = frozenJson(repo, contract.modelSpecRef, '模型规格', work);
   identity(spec, work, '模型规格');
-  insist(spec.units === units, '模型规格与场景单位不一致');
   insist(Array.isArray(spec.models) && spec.models.length > 0, '模型规格必须包含正式模型');
   identifiers(spec.models.map((model) => model?.assetId), '模型规格 assetId');
+  return spec;
+}
+
+/** 普通 V4 计划也必须核对逐件路线，空间和工程证据由正式阶段核验。 */
+export function validateWorld3DModelingRoutes(repo, work, contract) {
+  readModelingRoutes(readWorld3DModelSpec(repo, work, contract), 'V4');
+}
+
+/** 确定模型清单、物理尺寸和局部连接接口，作为实际资产替换依据。 */
+function modelSpec(repo, work, contract, units) {
+  const spec = readWorld3DModelSpec(repo, work, contract);
+  insist(spec.units === units, '模型规格与场景单位不一致');
   for (const model of spec.models) {
     vector(model.dimensions, `${model.assetId}.dimensions`, true);
     vector(model.pivot, `${model.assetId}.pivot`);
@@ -388,8 +435,9 @@ function validateWorld3DUpstream(repo, work, contract, stage) {
       stage: 'V2', purpose: 'visual-direction', subjectRef: contract.directionRef, basisRefs: [contract.spaceApprovalRef],
     });
   }
-  const models = STAGES.indexOf(stage) >= 2 ? modelSpec(repo, work, contract, spatial.units).models : undefined;
-  return { spatial, models };
+  if (STAGES.indexOf(stage) < 2) return { spatial };
+  const spec = modelSpec(repo, work, contract, spatial.units);
+  return { spatial, models: spec.models, modelingRoutes: readModelingRoutes(spec, stage) };
 }
 
 /** V4 规划沿用 V3 世界依据，资源完成前也能区分本批模型风险。 */
@@ -420,7 +468,7 @@ export function validateWorld3DStage(repo, work, stage, { validateEvidence, vali
 /** 维持各阶段真实来源，同时只为上游白模和试接使用其冻结字节。 */
 function validateWorld3DStageInContext(repo, work, stage, { validateEvidence, validateAssetReview }) {
   const contract = readWorld3DContract(repo, work, stage);
-  const { models } = validateWorld3DUpstream(repo, work, contract, stage);
+  const { models, modelingRoutes } = validateWorld3DUpstream(repo, work, contract, stage);
   let assets;
   if (STAGES.indexOf(stage) >= 3) {
     if (contract.productionRisk !== undefined) assertWorld3DModelProductionBasis(repo, work, contract);
@@ -430,12 +478,15 @@ function validateWorld3DStageInContext(repo, work, stage, { validateEvidence, va
     insist(reviewed && Array.isArray(reviewed.assets), '缺少实际资源评审');
     const { root, review } = modelEvidenceRoot(repo, work);
     insist(sameOptionalRef(repo, review.modelSampleRef, contract.sampleRef), '资源评审未绑定当前首件证据');
-    if (contract.modelReuseRef !== undefined) world3DModelReuse(repo, work);
+    const reused = contract.modelReuseRef !== undefined && world3DModelReuse(repo, work);
     assets = reviewed.assets;
     for (const model of models) {
       const matches = assets.filter((item) => item?.assetId === model.assetId && item.assetType === 'model');
       insist(matches.length === 1, `${model.assetId} 缺少唯一模型验收`);
       validateWorld3DModel(repo, work, matches[0]);
+      // 精确复用允许保留原来源类别；明确的新制路线仍须与历史来源一致。
+      const route = modelingRoutes.get(model.assetId);
+      if (route && !(reused && route === 'existing')) assertModelingRouteEvidence(repo, work, route, matches[0]);
     }
     if (contract.sampleRef !== undefined) {
       if (stage === 'V5' || (isWorldHudReturn(work) && work.visual.modelBaselineRef)) withWorld3DFileSnapshots(repo, work, { stages: ['V4'] }, () => sampleRecord(repo, work, contract, models, assets, root));
