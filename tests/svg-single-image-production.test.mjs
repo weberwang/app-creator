@@ -197,7 +197,7 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
   });
 }
 
-test('单栈安装使用已安装的统一工具依赖执行 SVG 转换', async (t) => {
+test('单栈安装使用已安装的统一工具依赖执行 SVG 转换与透明边界检查', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'installed-svg-production-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await installSkills({ projectRoot: root, stacks: ['cocos'] });
@@ -214,4 +214,9 @@ test('单栈安装使用已安装的统一工具依赖执行 SVG 转换', async 
     '--width', '64', '--height', '96', '--alpha', 'transparent', '--source-review', reviewRef.path], { cwd: root, encoding: 'utf8', windowsHide: true });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).output_file, 'icon.png');
+  // 以已安装的命令检查 SVG 路线的实际交付文件，确认有多余留边时不能通过。
+  const paddingScript = join(base, 'app-domain-toolkit', 'scripts', 'image', 'formal-image-padding.mjs');
+  const paddingCheck = spawnSync(process.execPath, [paddingScript, '--source', 'icon.png'], { cwd: root, encoding: 'utf8', windowsHide: true });
+  assert.equal(paddingCheck.status, 1);
+  assert.match(paddingCheck.stderr, /多余的全透明留边/);
 });
