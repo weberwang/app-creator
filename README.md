@@ -150,7 +150,7 @@ Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务�
 
 3D 世界沿[同一条可玩路径](skills/app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)交接白模、资源首件和正式组合，按风险验证并分批复查受影响的邻区连接。
 
-V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过白模、空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都先生成建模参考图。选择 Meshy 时，由用户确认参考图后提交模型生成，先交付无贴图网格，生成后的修整可使用 Blender。路线需变更时由用户决定并更新 V3。两条路线都在用户确认具体网格版本后才开始贴图，可选 Meshy 重贴图，或由 Blender 分析网格与 UV、生图工具生成纹理，再回 Blender 贴合或烘焙。[贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
+V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过白模、空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都先生成建模参考图。选择 Meshy 时，由用户确认参考图后提交模型生成，先交付无贴图网格，生成后的修整可使用 Blender。建模路线需变更时由用户决定并更新 V3。需要生成纹理时，由用户为当前资产选择 Meshy 重贴图或本地生图，在确认具体网格版本后执行。选择本地生图时，由 Blender 提供实际 UV 和材质分区，候选生成后在 Blender 校准、贴合或烘焙。[贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
 
 跨设计稿出现的相同元素按[共享设计来源](skills/app-asset-workflow/references/asset-provenance.md#shared-design-elements)沿用同一有效设计与固定空间关系，视角及已定义状态可以变化；改版时核对受影响稿件、资源和消费者，复用现有确认与回归，不逐稿重新设计或增加逐元素审批。
 

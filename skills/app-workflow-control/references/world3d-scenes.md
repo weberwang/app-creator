@@ -43,6 +43,8 @@ V3 从确认的空间依据及已有视图按对象和组团拆分模型，区�
 
 V3 `modelSpecRef` 指向的规格文件顶层填写 `modelingRoutes: [{assetId, route, userMessageRef?}]`，与 `models` 中的资产一一对应。`route` 为 `existing`（已有或授权资产）、`native`（目标栈原生制作）、`meshy`（Meshy 生成）或 `blender`（Blender MCP 直接建模）。`meshy` 与 `blender` 的 `userMessageRef` 指向用户选择该资产路线的真实消息。既有答复仍覆盖该资产时直接引用。V3 冻结后，V4 规划读取该规格。
 
+V4 需要生成纹理时，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)执行用户选择的 Meshy 重贴图或本地生图。在现有贴图制作记录中关联资产 ID、已确认网格版本、所选路线和用户决定来源，生成前回读。资产只需网格、平涂或复用既有贴图时，按本轮交付范围处理。
+
 V4 资源评审用实际 `sourceKind` 对照路线。`existing` 对应已有或授权资产，`native` 与 `blender` 对应 `hand-authored`，`meshy` 对应 `ai-generated`。Meshy 的 `generationRecord` JSON 绑定当前 `assetId`、`provider: "meshy"` 及 `originalOutputRef:{path,sha256}`。资源条目的 `sourceRef` 和 `sourceSha256` 指向这份原始网格，`output` 和 `outputSha256` 指向修整后导入的成品。按 `existing` 路线并通过 `modelReuseRef` 精确复用时，可保留历史来源类别。V5 回读已冻结的 V4 模型资料。Meshy 参考图确认、上传及积分授权沿用现有流程。
 
 <a id="persistent-hud"></a>
