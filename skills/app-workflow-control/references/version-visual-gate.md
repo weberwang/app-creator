@@ -40,7 +40,13 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
 
-`visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
+`visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
+
+方案顶层必需 `dataLayer`，通过 `records` 登记本模块实际读取、产生、修改和传递的数据对象。每条包含唯一 `id`、非空文本 `meaning`（业务含义）、`identity`（同一对象如何识别，单例可如实说明）、`source`、`owner`、`access`、`persistence`、`lifecycle`，分别说明来源、唯一权威所有者、读写入口及联动、是否持久化与存放位置、初始化至清理及适用恢复。每条 `verification: {kind,id}` 引用本方案 `entries` 中已有条目，将对象行为关联 V1 验收。
+
+每个对象的 `fields` 是非空逐属性数组。每条有唯一 `id`，并用非空文本 `meaning`、`type`、`constraints`、`update` 分别说明属性含义、类型、取值约束及适用的缺失或默认含义、来源和写入时机。只读或派生属性也说明来源和变化时机。每条属性的非空 `impacts` 数组逐项记录 `{kind,id,effect}`；`kind` 和 `id` 指向本方案已有 `entries`，或使用 `kind: "dependency"` 且 `id` 精确对应 `dependencies` 中的字符串，`effect` 描述可观察结果或对消费者的影响。执行者从行为反查数据、从属性反查规则及消费者，并核对跨模块身份、语义和时机；改变业务结果的属性须有适用验收关联。字段按实际设计登记，无需预设数据库或强制持久化。
+
+确实没有数据时使用 `dataLayer: {records: [], noDataReason: "具体说明"}`，说明本模块为何不读取、不维护也不传递数据。以阶段 3 全局架构为依据核对本模块数据边界，先查已有规格、代码和决定；影响本批行为、范围或实现的未决取舍按[决策拷问](../../grilling/SKILL.md)向用户提出选项、推荐与影响，并记入 `rules.openQuestions`。未得到用户回答不能把取舍视为已定，独立工作可继续；决定明确后更新数据合同和相关验收。
 
 `kind` 包括 `element`、`function`、`state`、`step`、`transition`、`progress`。属于当前模块的 UI、精灵、地块、二维背景与反馈等设计要素逐项用 `element` 登记，常驻或静态要素可独立于流程登记。`function` 登记 `trigger` 与 `resolution`，`transition` 登记 `fromStateId`、`toStateId` 和 `trigger`。每条流程登记实际适用的状态转换和进度，独立模式可以分别定义起点。生产总范围内本对象本批的状态、步骤和转换沿用原有 ID。
 
@@ -50,11 +56,11 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 `rules.combinations` 登记流程中机制组合的适用触发及裁决，每条记录 `id`、`functionIds`、`trigger`、`resolution` 以及指向该流程内 V1 条目的 `verification: {kind,id}`。逐对核对同一流程的机制是否能同时生效，以及结果、互斥、相互独立或优先级。若流程含三个及以上机制，`simultaneousGroups` 列出会共同触发的机制 ID 组，每组引用覆盖整体裁决的组合规则；已确认无此类组合时用空数组。单机制流程的组合清单可为空。正常、异常、暂停恢复、数据归属和玩家感知按实际需求归入流程、规则与可验证预期。
 
-对照本轮玩法、内容、配置和产品资料补齐上述内容；`rules.openQuestions` 可记录尚待澄清的问题。V1 启动时将会影响实现或验收的取舍按需集中做一次 grilling，决定写回产品资料和方案；之后出现的新问题按具体变更和用户决定处理。清空已解决问题后记录 F0、F1 并进入 V2。所有 3D 世界场景须在 V1 建立或复用有效白模，再推进 V2。2D 直接使用正式工程、平面布局与功能用例，禁止白模。控制器检查引用、覆盖和结构，规则含义及产品来源是否完整仍由执行者结合项目事实核对。
+对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1 并进入 V2。所有 3D 世界场景须在 V1 建立或复用有效白模，再推进 V2。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
 
 ## V2 生成并确认模块稿
 
-V1 方案成形至 V2 出稿前，按[体验方案审查](../../app-experience-review/SKILL.md)把本批体验判断写回已有模块方案或交接说明。已冻结方案的规则如需改变，走现有变更路径；未改变规则的表现建议随模块稿交接。此处复用既有确认与证据。
+V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方案的遗漏，按现有变更路径返回受影响的 V1 范围。已接受的表现建议随模块稿交接。
 
 V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
 

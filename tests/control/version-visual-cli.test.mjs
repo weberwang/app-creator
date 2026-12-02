@@ -193,27 +193,58 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
   assert.notEqual(attempt.status, 0, '同流程机制缺少组合裁决必须阻断 V2');
   assert.match(attempt.output, /缺少机制 .* 的组合规则/);
 
-  const question = '处理中是否允许重复提交？';
+  const missingDataLayer = structuredClone(plan);
+  delete missingDataLayer.dataLayer;
+  await putJson(repo, 'spec/module-plan.json', missingDataLayer);
+  work.visual.modulePlanRef = await frozenReview(repo, 'spec/module-plan.json');
+  await putJson(repo, workPath, work);
+  attempt = visualStage(repo, workPath, 'V2');
+  assert.notEqual(attempt.status, 0, '没有数据层，已通过的范围门也不能推进 V2');
+  assert.match(attempt.output, /数据层.*向用户拷问/);
+  assert.equal((await readWork(repo, workPath)).visual.stage, 'V1');
+
+  const question = '处理中的提交状态由谁持有，重新打开页面后是否保留？';
+  const submission = {
+    id: 'submission', meaning: '一次表单提交的可见进度', identity: '每个打开的表单实例持有一个状态对象',
+    fields: [{
+      id: 'status', meaning: '提交是否进行中', type: '枚举', constraints: '仅 ready 或 working，初始为 ready',
+      update: '表单提交入口写入 working，处理结束恢复 ready', impacts: [],
+    }],
+    source: '当前表单提交事件',
+    owner: '待确认', access: '提交入口写入，表单及反馈读取',
+    persistence: '待确认', lifecycle: '开始提交时进入 working，处理结束后恢复 ready',
+    verification: { kind: 'state', id: 'working' },
+  };
+  plan.dataLayer = { records: [submission] };
   await putJson(repo, 'spec/module-plan.json', { ...plan, rules: { ...plan.rules, openQuestions: [question] } });
   work.visual.modulePlanRef = await frozenReview(repo, 'spec/module-plan.json');
   const grillingPath = 'spec/pending-grilling.json';
   await putJson(repo, grillingPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, status: 'OPEN',
-    decisions: [{ question, impact: '影响状态转换', options: ['允许', '禁止'], recommendation: '禁止' }],
+    decisions: [{ question, impact: '影响数据所有权和重开行为', options: ['当前表单持有且重开清零', '共享状态持有且重开保留'], recommendation: '当前表单持有且重开清零' }],
   });
   work.grillingRef = { path: grillingPath };
   await putJson(repo, workPath, work);
   attempt = visualStage(repo, workPath, 'V2');
   assert.notEqual(attempt.status, 0, '未决业务拷问必须阻断 V2');
   assert.match(attempt.output, /未决拷问/);
-  const answer = { question, answer: '处理中忽略重复提交', userMessageRef: 'test://submit-decision' };
+  const answer = { question, answer: '当前表单持有且重开清零', userMessageRef: 'test://submit-decision' };
   await putJson(repo, grillingPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, status: 'CLOSED', userMessageRef: answer.userMessageRef, decisions: [answer],
   });
   attempt = visualStage(repo, workPath, 'V2');
   assert.notEqual(attempt.status, 0, '关闭 grilling 后仍须回填方案');
   assert.match(attempt.output, /V1 存在未决规则/);
-  plan.entries.find((entry) => entry.kind === 'function').resolution = answer.answer;
+  submission.owner = '当前表单的状态控制器';
+  submission.persistence = '仅表单生命周期内保留，重新打开时初始化为 ready';
+  await putJson(repo, 'spec/module-plan.json', plan);
+  work.visual.modulePlanRef = await frozenReview(repo, 'spec/module-plan.json');
+  await putJson(repo, workPath, work);
+  attempt = visualStage(repo, workPath, 'V2');
+  assert.notEqual(attempt.status, 0);
+  assert.match(attempt.output, /status.*必须登记具体影响/);
+  assert.equal((await readWork(repo, workPath)).visual.stage, 'V1');
+  submission.fields[0].impacts.push({ kind: 'state', id: 'working', effect: '显示处理中并取消再次提交能力' });
   await putJson(repo, 'spec/module-plan.json', plan);
   work.visual.modulePlanRef = await frozenReview(repo, 'spec/module-plan.json');
   await putJson(repo, workPath, work);

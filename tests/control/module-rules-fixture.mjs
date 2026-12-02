@@ -27,7 +27,10 @@ export function withModuleRules(plan) {
     verification: { kind: 'function', id: functionIds[0] },
   }] : [];
   return {
+    purpose: '验证本轮模块的正式行为和阶段交接。',
     ...plan, entries,
+    // 这些夹具验证流程与视觉交接，业务数据合同由专门用例覆盖。
+    dataLayer: plan.dataLayer ?? { records: [], noDataReason: '合成方案只演示视觉和流程交接，未引入业务数据。' },
     rules: {
       flows: [{
         id: 'fixture-flow', functionIds, stateIds, initialStateIds, stepIds: ids('step'),

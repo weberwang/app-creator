@@ -22,7 +22,7 @@ function gameStageNext(work) {
   if (work.globalState === 'COMPLETE') return '按技术方案进入阶段 4';
   if (work.stageId === PROJECT_STAGES[0]) return '人工确认玩法题材构想后完成一次 Grilling，再提交 game-stage';
   if (work.stageId === PROJECT_STAGES[1]) return '取得当前 Game Loop 的人工确认后提交 game-stage';
-  return '登记本栈固定模板并提交技术方案';
+  return '确定模块接口、全局数据权威、公共宿主和验证交接，登记本栈模板并提交技术方案';
 }
 
 /** 只检查已提交的上游事实，游戏 PROJECT 不使用生产工作项的工程门。 */

@@ -21,8 +21,8 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 | 任务 | 入口 |
 | --- | --- |
-| 阶段 5 制定模块方案 | 先按[模块方案拆解](references/workflow.md#module-composition)对照本批实例，明确共用与可替换部分、制作边界及验收，再集中澄清影响交付的取舍 |
-| 核心体验已成形、V1 模块方案收尾或独立评审体验 | 用[体验方案审查](../app-experience-review/SKILL.md)推演一段实际经历，决定保留、调整或做最小试验，再交给下一阶段 |
+| 阶段 5 制定模块方案 | V1 先确定模块目的和业务行为，再反推全部适用[数据对象、属性及影响](references/workflow.md#module-data-layer)，双向及跨模块核对后按[模块核心定稿](references/workflow.md#module-core-decisions)。影响下游的核心取舍有疑问时向用户拷问并写回方案 |
+| 核心体验已成形、V1 草案已成形且尚待定稿，或独立评审体验 | 用[体验方案审查](../app-experience-review/SKILL.md)推演一段实际经历。核心改动和必要的试验在 V1 收口，表现细化交给 V2 |
 | 根因未明且难复现、跨模块、修复后复发，或相对已知基线出现性能回退 | 用[疑难缺陷诊断](../app-diagnosing-bugs/SKILL.md)区分复现条件和候选原因；稳定路径的常规性能采样由质量审核负责 |
 | 编写或修改代码 | `light` 和 `standard` 任务均在动手编写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation) |
 | 选型、接入和运行 | [技术方案选型](references/professional-conventions.md#solution-selection)、[工具能力核实](../app-domain-toolkit/references/tool-capability-verification.md)、[复用实例与运行验证](../app-quality-review/references/runtime-validation.md) |

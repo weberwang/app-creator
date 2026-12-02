@@ -2,7 +2,7 @@ import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { assertRunnableCommand } from './runnable-command.mjs';
 import { getWorkSource } from './work-source.mjs';
-import { assertResolvedModuleRules } from './module-plan-rules.mjs';
+import { assertModuleDomain, assertResolvedModuleRules } from './module-plan-rules.mjs';
 
 // 二维要素独立登记并沿用现有验收字段，避免只靠流程或状态名称推断画面内容。
 const kinds = ['element', 'function', 'state', 'step', 'transition', 'progress'];
@@ -43,12 +43,13 @@ export function readModulePlan(repo, work) {
   }
   const production = validateProductionScope(repo, work);
   if (production) assertProductionPlanCoverage(repo, work, entries, production);
-  // 规则在 V1 冻结时核对，后续阶段按已冻结的方案身份验收。
+  // 规则和数据层在 V1 冻结时核对，后续阶段按已冻结的方案身份验收。
   if (work.visual.stage === 'V1') {
     const boundaryStates = new Set([...(production?.states.values() ?? [])]
       .filter((state) => state.objectId !== work.visual.objectId).map((state) => state.stateId));
     assertResolvedModuleRules(plan.rules, entries, boundaryStates);
     if (production) assertProductionFlowScope(work, plan.rules.flows, production);
+    assertModuleDomain(plan, entries);
   }
   return plan;
 }

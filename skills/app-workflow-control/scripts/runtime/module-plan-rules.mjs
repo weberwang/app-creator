@@ -16,8 +16,84 @@ function hasText(value) {
 
 /** 明确待定规则使用原有拷问流程，已有依据直接记录规则。 */
 function requireRuleText(value, label) {
-  if (!hasText(value) || /^(?:(?:待定|未定|不明确|待明确|待确认|待澄清|待补充|待填写)(?:$|[：:。\s])|(?:TBD|TODO|N\/?A)(?:$|\b)|<[^>]+>$)/i.test(value.trim())) {
+  if (!hasText(value) || /^(?:(?:待定|未定|不明确|待明确|待确定|待(?:用户)?确认|未确认|尚未决定|待澄清|待补充|待填写)(?:$|[：:。\s])|(?:TBD|TODO|N\/?A)(?:$|\b)|PENDING(?:\s+CONFIRMATION)?$|<[^>]+>$)/i.test(value.trim())) {
     throw new WorkflowError(`${label} 尚未明确，须在 V1 做 grilling 并补齐方案`, 'V1_GRILLING_REQUIRED');
+  }
+}
+
+/** 核对原有条目的类别和标识，防止组合键相同但指向错误类别。 */
+function referencesEntry(reference, entries) {
+  const { kind, id } = reference ?? {};
+  if (!hasText(kind) || !hasText(id)) return false;
+  const entry = entries.get(`${kind}:${id}`);
+  return entry?.kind === kind && entry.id === id;
+}
+
+/** 每个属性说明写入规则，并把影响关联到当前行为或已登记的跨模块依赖。 */
+function assertRecordFields(record, entries, dependencies) {
+  if (!Array.isArray(record.fields) || !record.fields.length) {
+    throw new WorkflowError(`V1 数据对象 ${record.id} 必须逐项登记 fields 属性清单`, 'V1_GRILLING_REQUIRED');
+  }
+  const fieldIds = new Set();
+  for (const field of record.fields) {
+    requireRuleText(field?.id, `V1 数据对象 ${record.id} 的属性标识`);
+    const id = field.id.trim();
+    const label = `V1 数据属性 ${record.id}.${id}`;
+    if (fieldIds.has(id)) throw new WorkflowError(`${label} 的标识重复`);
+    fieldIds.add(id);
+    requireRuleText(field.meaning, `${label} 的含义`);
+    requireRuleText(field.type, `${label} 的类型`);
+    requireRuleText(field.constraints, `${label} 的取值约束`);
+    requireRuleText(field.update, `${label} 的来源或更新时机`);
+    if (!Array.isArray(field.impacts) || !field.impacts.length) {
+      throw new WorkflowError(`${label} 必须登记具体影响`, 'V1_GRILLING_REQUIRED');
+    }
+    for (const impact of field.impacts) {
+      const knownTarget = impact?.kind === 'dependency'
+        ? dependencies.has(impact.id)
+        : referencesEntry(impact, entries);
+      if (!knownTarget) throw new WorkflowError(`${label} 的影响必须引用已登记的方案条目或依赖`, 'V1_GRILLING_REQUIRED');
+      requireRuleText(impact.effect, `${label} 的影响结果`);
+    }
+  }
+}
+
+/** 冻结 V1 前核对模块目的、对象归属、逐属性影响及验收引用。 */
+export function assertModuleDomain(plan, entries) {
+  requireRuleText(plan.purpose, 'V1 模块目的');
+  const { dataLayer } = plan;
+  if (!Array.isArray(dataLayer?.records)) {
+    throw new WorkflowError('V1 模块数据层必须登记 dataLayer.records；有疑问先向用户拷问', 'V1_GRILLING_REQUIRED');
+  }
+  if (!dataLayer.records.length) {
+    requireRuleText(dataLayer.noDataReason, 'V1 模块没有适用数据的依据');
+    return;
+  }
+  if (dataLayer.noDataReason !== undefined) {
+    throw new WorkflowError('已登记数据项的 V1 模块不能同时声明没有适用数据');
+  }
+  const dependencies = new Set(plan.dependencies);
+  const ids = new Set();
+  for (const record of dataLayer.records) {
+    requireRuleText(record?.id, 'V1 模块数据项标识');
+    const recordId = record.id.trim();
+    if (ids.has(recordId)) throw new WorkflowError(`V1 模块数据项标识重复：${recordId}`);
+    ids.add(recordId);
+    for (const [key, label] of Object.entries({
+      meaning: '业务含义',
+      identity: '身份识别方式',
+      source: '来源',
+      owner: '权威所有者',
+      access: '读写入口',
+      persistence: '持久化方式',
+      lifecycle: '生命周期',
+    })) {
+      requireRuleText(record[key], `V1 数据项 ${record.id} 的${label}`);
+    }
+    assertRecordFields(record, entries, dependencies);
+    if (!referencesEntry(record.verification, entries)) {
+      throw new WorkflowError(`V1 数据项 ${record.id} 缺少已登记的验收条目`, 'V1_GRILLING_REQUIRED');
+    }
   }
 }
 

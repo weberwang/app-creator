@@ -44,7 +44,7 @@ function progress(work, status) {
 export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {} }) {
   const task = sceneDesignTask(work);
   const composition = needsModuleComposition(work)
-    ? ['按 skills/app-creator-workflow/references/workflow.md#module-composition 拆解模块构成、共用与可替换部分；复用已有决定，仅对影响实现或验收的未决取舍按需集中拷问。']
+    ? ['按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再反推数据对象、属性及影响，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。']
     : [];
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
   const visual = work?.visual;
@@ -52,7 +52,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)
     && (visual.stage === 'V1' || (visual.stage === 'V2' && work.globalState === 'PROPOSAL' && !visual.moduleDesignRef));
   const review = reviewExperience
-    ? ['正式出稿前核对本批体验结论；已有适用结果直接交接，缺失时使用 $app-experience-review 推演。范围或规则变更沿原流程处理。']
+    ? ['核对 V1 冻结前的体验结论；缺失时使用 $app-experience-review 推演。核心规则、数据或制作方式仍有疑问时，在 V1 确认后再出稿。']
     : [];
   return {
     status,

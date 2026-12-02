@@ -1,6 +1,6 @@
 # 从零游戏的阶段记录
 
-`init --type PROJECT --stack <游戏栈> --id <ID> --objective <构想>` 从阶段 1 启动。已建工程的局部任务按实际阶段选择工作项类型。从零项目的阶段 1–3 沿用同一个 PROJECT。阶段 1 的玩法题材构想确认后做一次 Grilling，阶段 2 只验证 Game Loop 并由人工确认，阶段 3 注册[固定工程与显示树模板](../../app-creator-workflow/references/game-architecture.md)。
+`init --type PROJECT --stack <游戏栈> --id <ID> --objective <构想>` 从阶段 1 启动。已建工程的局部任务按实际阶段选择工作项类型。从零项目的阶段 1–3 沿用同一个 PROJECT。阶段 1 的玩法题材构想确认后做一次 Grilling，阶段 2 只验证 Game Loop 并由人工确认，阶段 3 完成[游戏技术方案与下游交接](../../app-creator-workflow/references/game-architecture.md#stage-3-technical-plan)，登记固定架构模板。
 
 `game-stage --work-item <PROJECT路径> --spec <阶段记录.json>` 一次提交当前阶段。三份记录均填写 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和数字 `stage`。文件引用为 `{path, sha256}`，路径相对项目根，摘要取实际非空文件。人工确认写 `{decision: "APPROVED", targetRef, userMessageRef, userText}`，保留真实答复原文。
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | 1 | `conceptRef` 最终构想、`approval` 初次人工确认、`grillingRef` 同一工作项的 CLOSED 决定记录、`grillingAfterUserMessageRef` 绑定初次决定。构想实质变化时加 `finalApproval` 指向最终构想。 |
 | 2 | `productRef` 产品定义、`prototypeRef` 可玩原型入口或候选文件、`gameLoop` 的 `start/action/resolution/feedback/result`，适用时记录重试或继续，`approval` 指向当前原型。 |
-| 3 | `architectureRef` 实际技术方案、`templateVersion` 和发行模板文件的 `templateSha256`。技术方案列出所需模块、接口、状态所有者和挂载关系。 |
+| 3 | `architectureRef` 引用走查完成的技术方案，另填 `templateVersion` 和发行模板文件的 `templateSha256`。模块、接口、数据权威、运行与显示、风险、预算和交接均记录在方案文件。 |
 
 等待必要确认时可用 `transition --to BLOCKED --reason <实际影响项>`。确认齐备后提交阶段记录。若后续变化使结论失效，用 `game-stage --return-to <1|2|3> --reason <实际原因>` 撤销受影响阶段及下游引用，保留原文件。
 

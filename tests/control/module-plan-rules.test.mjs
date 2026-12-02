@@ -18,6 +18,21 @@ function fixture(t) {
   });
   const plan = {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
+    purpose: '允许进入一次操作流程并在重试时恢复初始状态。',
+    dataLayer: {
+      records: [{
+        id: 'session-status', meaning: '本次操作会话的工作状态', identity: '当前操作会话只有一条记录',
+        fields: [{
+          id: 'status', meaning: '当前流程是否已启动', type: '枚举', constraints: '仅 ready 或 active，初始为 ready',
+          update: '有效输入后置为 active，重试时恢复 ready',
+          impacts: [{ kind: 'transition', id: 'start', effect: 'ready 时允许启动，启动后进入 active' }],
+        }],
+        source: '本模块输入与重试操作',
+        owner: '本模块状态机', access: '动作和恢复入口写入，当前流程读取',
+        persistence: '仅保留在内存', lifecycle: '进入时初始化，重试时复位，退出时释放',
+        verification: { kind: 'state', id: 'ready' },
+      }],
+    },
     entries: [
       entry('function', 'action', { trigger: '收到有效输入', resolution: '更新局部状态' }),
       entry('function', 'recovery', { trigger: '进入可恢复状态后请求重新开始', resolution: '恢复初始状态' }),
@@ -69,6 +84,9 @@ test('没有进度指标的多步骤玩法及各自独立的初始模式可以�
   f.plan.entries = f.plan.entries.filter((entry) => !['transition', 'progress'].includes(entry.kind));
   const first = f.plan.rules.flows[0];
   Object.assign(first, { stateIds: ['ready'], transitionIds: [], progressIds: [] });
+  f.plan.dataLayer.records[0].fields[0].impacts = [
+    { kind: 'state', id: 'ready', effect: '进入练习流程前显示可开始状态' },
+  ];
   f.plan.rules.flows.push({ ...first, id: 'practice', stateIds: ['active'], initialStateIds: ['active'] });
   assert.deepEqual(f.read(), f.plan);
 });
@@ -138,6 +156,64 @@ test('未决事项和待定裁决明确提示 V1 grilling', (t) => {
   f.plan.entries.find((entry) => entry.kind === 'state').acceptance = '进入初始状态后输入可用';
   f.plan.entries[0].trigger = 'TBD';
   assert.throws(f.read, { code: 'V1_GRILLING_REQUIRED' });
+});
+
+test('数据层必须明确权威所有者、持久化与验收，只有确无数据时可说明依据', (t) => {
+  const f = fixture(t);
+  const dataLayer = f.plan.dataLayer;
+  delete f.plan.dataLayer;
+  assert.throws(f.read, { code: 'V1_GRILLING_REQUIRED' });
+  f.plan.dataLayer = dataLayer;
+  const [record] = dataLayer.records;
+  const owner = record.owner;
+  for (const placeholder of ['待用户确认：状态是否由服务器持有', '待确定', 'pending']) {
+    record.owner = placeholder;
+    assert.throws(f.read, /权威所有者.*grilling/);
+  }
+  record.owner = owner;
+  const persistence = record.persistence;
+  delete record.persistence;
+  assert.throws(f.read, /持久化方式.*grilling/);
+  record.persistence = persistence;
+  dataLayer.records.push({ ...record });
+  assert.throws(f.read, /数据项标识重复/);
+  dataLayer.records.pop();
+  record.verification.id = 'missing';
+  assert.throws(f.read, /缺少已登记的验收条目/);
+  record.verification.kind = { toString: null };
+  assert.throws(f.read, /缺少已登记的验收条目/);
+  f.plan.dataLayer = { records: [] };
+  assert.throws(f.read, { code: 'V1_GRILLING_REQUIRED' });
+  f.plan.dataLayer.noDataReason = '仅固定装饰，无输入、读取或运行状态。';
+  assert.deepEqual(f.read(), f.plan);
+});
+
+test('模块目的和逐属性影响必须可追溯到现有行为或已登记依赖', (t) => {
+  const f = fixture(t);
+  const purpose = f.plan.purpose;
+  f.plan.purpose = '待确定';
+  assert.throws(f.read, /模块目的.*grilling/);
+  f.plan.purpose = purpose;
+
+  const record = f.plan.dataLayer.records[0];
+  const fields = record.fields;
+  record.fields = 'status 为 ready 或 active';
+  assert.throws(f.read, /逐项登记 fields 属性清单/);
+  record.fields = [...fields, { ...fields[0] }];
+  assert.throws(f.read, /属性.*标识重复/);
+  record.fields = fields;
+  const [field] = fields;
+  delete field.constraints;
+  assert.throws(f.read, /取值约束.*grilling/);
+  field.constraints = '仅 ready 或 active，初始为 ready';
+  field.impacts = [];
+  assert.throws(f.read, /必须登记具体影响/);
+  field.impacts = [{ kind: 'state', id: 'missing', effect: '显示等待提示' }];
+  assert.throws(f.read, /影响必须引用已登记/);
+  field.impacts = [{ kind: 'dependency', id: 'session-display', effect: 'active 时显示运行提示' }];
+  assert.throws(f.read, /影响必须引用已登记/);
+  f.plan.dependencies.push('session-display');
+  assert.deepEqual(f.read(), f.plan);
 });
 
 test('版本生产范围核对跨对象状态端点，并保留业务路径的步骤顺序及回环', (t) => {

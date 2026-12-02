@@ -130,7 +130,7 @@ Roblox 项目由 Studio 内置 MCP 执行场景、脚本及试玩操作。通过
 
 从零游戏按“玩法与题材立项 → 产品定义 → 制作技术方案 → 基础工程与架构实现 → 模块实现与体验整合 → 跨模块集成 → 模块集成与整体验收”推进。已确认的产品需求与本批范围决定交付，用户规划多个版本时再关联实际版本。发布按单独明确委托办理。详见[七阶段](skills/app-creator-workflow/references/workflow.md#七阶段)。
 
-从零游戏在第 2 阶段用最小可玩原型完成[核心循环验证](skills/app-creator-workflow/references/workflow.md#optional-core-gameplay-check)，由人工确认实际原型与循环范围。第 3 阶段采用所选技术栈的[固定架构模板](skills/app-creator-workflow/references/game-architecture.md)，第 4 阶段落地并核对结构与接口；编译和打包由后续需要构建产物的工作项安排。
+从零游戏在第 2 阶段用最小可玩原型完成[核心循环验证](skills/app-creator-workflow/references/workflow.md#optional-core-gameplay-check)，由人工确认实际原型与循环范围。第 3 阶段据此制作[游戏技术方案](skills/app-creator-workflow/references/game-architecture.md#stage-3-technical-plan)，明确模块接口、共享状态归属、公共宿主和验证方式。第 4 阶段落地并核对结构与接口，编译和打包由后续需要构建产物的工作项安排。
 
 Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务、INTEGRATION 验证当前模块组合。架构覆盖传输、业务、数据访问、外部适配与装配。详见 [Node.js 架构](skills/app-stack-nodejs/references/architecture.md)。
 
