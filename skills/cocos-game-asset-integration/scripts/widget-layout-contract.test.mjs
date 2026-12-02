@@ -26,14 +26,19 @@ function fixture({ group = false, sibling = false, driver, owner = "SELF", stret
       parent_element_id: id === "panel" ? "viewport" : "panel", empty_container: false,
       semantic_grouping: { kind: id === "panel" ? "component" : "part", rationale: "底板承载按钮内容，广告角标独立停靠" },
       ui_layout: {
-        grouping_basis: ["POSITION"], layout_owner: id === "icon" ? owner : "SELF", size_policy: "FIXED",
+        // 可伸缩的父级让子项走相对停靠，固定尺寸的直接父子会保留本地偏移。
+        grouping_basis: ["POSITION"], layout_owner: id === "icon" ? owner : "SELF",
+        size_policy: id === "panel" ? "STRETCH" : "FIXED",
         overflow_policy: "KEEP_VISIBLE", safe_area_policy: "INSIDE_SAFE_AREA", interaction_policy: "NONE",
         ...(id === "icon" && driver ? { position_driver: driver } : {}),
         ...(id === "icon" && fallback ? { widget_fallback: fallback } : {}),
         ...(id === "icon" && stretch ? { widget_stretch_axes: ["horizontal"] } : {}),
         ...(id === "text" ? { position_reference_id: "icon" } : {}),
       },
-      ...(id === "panel" ? { render_kind: "sprite", nine_slice: { mode: "not-applicable", reason: "固定底板保持原尺寸" } } : {}),
+      ...(id === "panel" ? { render_kind: "sprite", nine_slice: {
+        mode: "stretch", reason: "底板宽度变化时保留边角",
+        source_size: { width: 160, height: 80 }, borders: { left: 8, right: 8, top: 8, bottom: 8 },
+      } } : {}),
     }],
   })));
   const alignmentDecisions = new Map(elements.map((element) => [element.element_id, {
@@ -50,8 +55,9 @@ test("真实布局入口派生Widget、严格中心与独立角标，并保持�
   const { nodes, facts } = fixture();
   assert.equal(nodes.length, 3);
   const [panel, icon, badge] = nodes;
-  for (const node of nodes) {
-    assert.equal(node.layout_execution.position_driver, node === panel ? "SHARED" : "WIDGET");
+  assert.equal(panel.layout_execution.position_driver, "SHARED");
+  for (const node of [icon, badge]) {
+    assert.equal(node.layout_execution.position_driver, "WIDGET");
     assert.equal(node.layout_execution.size_driver, "SPRITE_RAW");
     assert.deepEqual(node.sprite_geometry, { type: "SIMPLE", size_mode: "RAW", content_size: null });
   }
