@@ -1,11 +1,13 @@
 ---
 name: app-release
-description: "为游戏或应用准备可追溯候选版本，核对第三方配置及正式环境，组织商店文案和展示素材，并通过 TapTap CLI 处理已选渠道的资料、包体、测试与运营任务。"
+description: "为游戏或应用准备可追溯候选版本，核对第三方配置及正式环境，组织商店素材，接入 YouTube Playables 游戏大本营等分发渠道，或用 TapTap CLI 管理发布与运营。"
 ---
 
 # 候选交付与发布准备
 
-目标包含 CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 时，先按[渠道平台接入](references/channel-platform-integration.md)核对已选宿主、地区、应用身份、引擎路线及实际能力，再只读取对应平台专项。需求期安排渠道确认、基础工程打通最小产物、功能期完成适配、最终集成逐渠道验证；发布准备核对当前候选与资料，不把上传／提审／审核通过当作上线。
+目标包含 YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 时，先按[渠道平台接入](references/channel-platform-integration.md)核对已选宿主、地区、应用身份、引擎路线及实际能力，再只读取对应平台专项。需求期安排渠道确认、基础工程打通最小产物、功能期完成适配、最终集成逐渠道验证。发布准备核对当前候选与资料，分别记录上传、提审、审核结果和上线。
+
+YouTube Playables 按[游戏大本营专项](references/channel-platforms/youtube-playables.md)准备专用 Web 导出、SDK 生命周期接线、ZIP、Test Suite 验证、缩略图和 IARC 分级。开发者门户按已授权的步骤处理上传、提审和发布。
 
 SDK 统一遵守[必须项与可选多选确认](references/channel-sdk-selection.md)：规格期集中展示所有已选渠道的必接依据、可选能力和依赖／材料／代码缺口，等待用户确认整套范围后再统一接入。发布准备核对实际依赖与该确认一致；已有明确选择沿用，未回复不代选，渠道确定不等于选择全部 SDK。
 

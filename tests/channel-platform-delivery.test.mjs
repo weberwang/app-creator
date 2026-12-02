@@ -11,8 +11,11 @@ import { extractMarkdownSection, markdownProse } from '../skills/app-skill-runti
 const COMMON = 'app-release/references/channel-platform-integration.md';
 /** 选择规范必须在已安装项目独立可用，不能只在维护仓库中可见。 */
 const SDK_SELECTION = 'app-release/references/channel-sdk-selection.md';
-const PLATFORMS = ['crazygames', 'wechat-minigame', 'douyin-minigame', 'taptap', 'google-play', 'app-store']
+/** 发布平台专项通过公共技能安装，在对应引擎中按需加载。 */
+const PLATFORMS = ['youtube-playables', 'crazygames', 'wechat-minigame', 'douyin-minigame', 'taptap', 'google-play', 'app-store']
   .map((name) => `app-release/references/channel-platforms/${name}.md`);
+/** Playables 专项只在有明确 Web 接入路线的引擎原生模式中注册。 */
+const PLAYABLES_STACKS = new Set(['unity', 'cocos', 'phaser', 'threejs', 'flutter']);
 /** TapTap 运行时与材料规范必须随单栈分发，链接不能只在维护仓库成立。 */
 const TAPTAP_REFERENCES = ['taptap-runtime-integration.md', 'taptap-materials-policy.md', 'channel-sdk-reuse.md', 'taptap-ad-integration.md', 'taptap-ads-usage.md', 'taptap-release-preparation.md']
   .map((name) => `app-release/references/${name}`);
@@ -82,6 +85,9 @@ for (const stack of STACKS) {
       assert.equal(selection?.available, true, `${stack} 无法发现 SDK 多选确认规范`);
       assert.equal(selection.kind, 'public-reference');
       assert.ok(!loaded.documents.some((entry) => entry.path === SDK_SELECTION), '未进入 SDK 选择时不自动展开完整规范');
+      const playables = loaded.resources.find((entry) => entry.path === 'app-release/references/channel-platforms/youtube-playables.md');
+      assert.equal(playables?.kind, PLAYABLES_STACKS.has(stack) ? 'public-reference' : undefined);
+      assert.equal(Boolean(playables?.available), PLAYABLES_STACKS.has(stack));
       // 管理端资料跨栈分发不代表这些栈都具备 TapTap 客户端发布能力。
       const taptap = loaded.resources.find((entry) => entry.path === 'app-release/references/channel-platforms/taptap.md');
       assert.equal(taptap?.available, true, `${stack} 的 TapTap CLI 专项不可发现`);

@@ -1,6 +1,6 @@
 # 渠道平台接入
 
-用于已选择 CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 的游戏／应用。渠道是分发宿主或商店，不等于引擎技术栈、操作系统或广告聚合网络；同一项目可有多个渠道候选，但不默认全部接入。沿用七阶段、现有 MODULE／INTEGRATION／RELEASE 和[任务最小约定](../../app-creator-workflow/references/output-files.md#每项任务的最小约定)，不增加状态机、审批层或控制器字段。
+用于已选择 YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 的游戏／应用。渠道是分发宿主或商店，不等于引擎技术栈、操作系统或广告聚合网络；同一项目可有多个渠道候选，但不默认全部接入。沿用七阶段、现有 MODULE／INTEGRATION／RELEASE 和[任务最小约定](../../app-creator-workflow/references/output-files.md#每项任务的最小约定)，不增加状态机、审批层或控制器字段。
 
 ## 确认渠道与实现路线
 
@@ -10,6 +10,7 @@
 
 | 渠道 | 交付与宿主 | 按需读取 |
 | --- | --- | --- |
+| YouTube Playables | 平台托管的独立 Web 候选，ZIP 通过开发者门户提交 | [YouTube Playables](channel-platforms/youtube-playables.md) |
 | CrazyGames | 平台承载的 Web 游戏，区分 Basic Launch 与 Full Launch | [CrazyGames](channel-platforms/crazygames.md) |
 | 微信小游戏 | 微信小游戏工程及其实际宿主，不是普通网页或小程序页面工程 | [微信小游戏](channel-platforms/wechat-minigame.md) |
 | 抖音小游戏 | 对应小游戏工程、接入宿主及适用引擎路线 | [抖音小游戏](channel-platforms/douyin-minigame.md) |
@@ -56,6 +57,8 @@ TapTap 渠道后台以[官方 CLI](https://developer.taptap.cn/v3/cli/)为实现
 
 在现有 TDD 记录支持范围、识别依据、配置来源和唯一装配入口；QA 覆盖同一产物在各支持宿主的识别、所选 SDK、未选 SDK 未加载、普通 Web、未知／冲突环境、重复初始化和加载失败，并分别记录产物身份与实际宿主，不为识别机制新增工作流字段。
 
+YouTube Playables 使用专用 Web 输出，在入口 HTML 中先于游戏代码加载官方 SDK。唯一装配入口复核 `ytgame.IN_PLAYABLES_ENV`，Playables 产物只包含该渠道允许的资源与能力。[YouTube Playables 构建与接线](channel-platforms/youtube-playables.md#构建与-sdk-接线)
+
 ## 能力适配与 SDK 边界
 
 接入过程按[工具与能力核实](../../app-domain-toolkit/references/tool-capability-verification.md)分别证明指导资料、工具连接、实际操作和真实结果；Skill、开发工具或依赖已下载，不等于已有广告桥接、专用导出器或业务能力通过。候选准备按[实际构建输出绑定](release-readiness.md#实际构建输出与候选绑定)选择当前导出产物，避免旧包参与宿主验证。
@@ -90,6 +93,8 @@ TapTap 渠道后台以[官方 CLI](https://developer.taptap.cn/v3/cli/)为实现
 - **交接与验收**：TDD 和实施包必须记录当前引擎的能力接口路径、每个已选渠道的独立实现路径、SDK 管理文件、唯一选择入口及平台识别依据。定向验证检查文件与依赖边界，并覆盖各支持平台选中正确实现、未选 SDK 未加载、业务经统一接口调用、不支持结果及失败隔离；测试替身和真实宿主结果分别记录。
 
 ## 隐私与商业能力
+
+YouTube Playables 的游戏内广告只通过 YouTube SDK 请求，选用的广告格式按门户要求配置。Playables 构建不得包含站外变现、第三方广告 SDK 或外部个人数据采集。[YouTube Playables 生命周期与可选能力](channel-platforms/youtube-playables.md#生命周期与可选能力)
 
 TapTap 广告统一采用 [Dirichlet／TapADN 聚合方案](https://ssp.dirichlet.cn/docs/dirichlet/)，按[引擎与宿主适配](taptap-ad-integration.md)接入 Unity 官方聚合插件、小游戏接口或各引擎真实原生桥接；不再将非聚合作为候选。宿主尚无已证实的聚合路线时记录缺口，不自动替换供应商。原生内购、小游戏虚拟支付和买断／DLC 仍按[运行时专项](taptap-runtime-integration.md)及[材料政策](taptap-materials-policy.md)核实。下文 AdMob／MAX 二选一仅适用于实际采用该移动原生聚合方案的项目，不取代 TapTap 已确认路线；TapDB 与已有分析／归因也按实际消费者避免重复采集和上报。
 

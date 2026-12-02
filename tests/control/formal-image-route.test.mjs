@@ -54,6 +54,38 @@ test('直接生图路线拒绝 SVG，评审中的明确 SVG 源同样受约束',
   assert.doesNotThrow(() => assertFormalImageReviewRoute(repo, work, { ...asset, sourceKind: 'existing' }));
 });
 
+test('按素材选型允许同一模块混用 SVG 与直接生图，同一资源的路线必须一致', async (t) => {
+  const { repo, work } = await fixture(t, 'per-asset');
+  const mixed = manifest('authored-raster', { svg: true });
+  const illustration = manifest('image-generation');
+  const asset = illustration.assets[0];
+  const region = illustration.coverage_audit.regions[0];
+  asset.id = 'illustration';
+  asset.source_file = 'art/illustration.png';
+  asset.output_file = 'assets/illustration.png';
+  region.id = 'illustration-region';
+  Object.assign(region.expected_assets[0], {
+    asset_id: asset.id, source_file: asset.source_file, runtime_file: asset.output_file,
+  });
+  mixed.coverage_audit.regions.push(region);
+  mixed.assets.push(asset);
+  for (const stage of ['V3', 'V4', 'V5']) {
+    assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, mixed, stage));
+  }
+  assert.doesNotThrow(() => assertFormalImageReviewRoute(repo, work, {
+    assetType: 'image', assetId: 'icon', sourceKind: 'hand-authored', sourceRef: 'art/icon.svg',
+  }));
+
+  const svg = mixed.coverage_audit.regions[0].expected_assets[0];
+  delete svg.svg_source_file;
+  assert.throws(() => assertFormalImageManifestRoute(repo, work, mixed, 'V3'), /icon.*缺少.*svg_source_file/);
+  svg.svg_source_file = 'art/icon.svg';
+  const iconAsset = mixed.assets[0];
+  iconAsset.production_method = 'image-generation';
+  iconAsset.image_generation_required = true;
+  assert.throws(() => assertFormalImageManifestRoute(repo, work, mixed, 'V4'), /icon.*制作路线冲突/);
+});
+
 test('复用、提供资源、帧动画和文字资源沿原有专用合同', async (t) => {
   const { repo, work } = await fixture(t, 'svg-to-png');
   for (const options of [{ origin: 'provided' }, { origin: 'existing' }, { route: 'frame-animation' }]) {

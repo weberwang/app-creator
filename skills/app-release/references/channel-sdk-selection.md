@@ -1,6 +1,6 @@
 # 渠道 SDK 分类、选择与统一接入
 
-适用于已选择 CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 的项目。从[渠道接入](channel-platform-integration.md)确认真实宿主、地区、终端、上线阶段和引擎后，先完成本页选择，再接入 SDK。能力清单在现有 GDD／PRD、TDD 或实施包维护，不新增控制器状态、审批层或统一 SDK 管理器。
+适用于已选择 YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 的项目。从[渠道接入](channel-platform-integration.md)确认真实宿主、地区、终端、上线阶段和引擎后，先完成本页选择，再接入 SDK。能力清单在现有 GDD／PRD、TDD 或实施包维护，不新增控制器状态、审批层或统一 SDK 管理器。
 
 ## 分类与执行顺序
 
@@ -21,6 +21,7 @@
 
 | 渠道／形态 | 必须实现或条件触发后必须实现 | 提供多选的能力 | 复用代码与缺口 |
 | --- | --- | --- | --- |
+| YouTube Playables | SDK 在游戏代码之前加载，按实际画面上报就绪，接线宿主暂停／恢复与静音。应保留玩家进度的游戏必须接平台云存档 | 成绩上报、YouTube 插页广告、用户主动选择的激励广告 | [Cocos／Phaser／Three.js TypeScript 与 Unity／Flutter Web 路线](channel-sdk-reuse.md#youtube-playables)，按[专项](channel-platforms/youtube-playables.md)核对平台限制 |
 | CrazyGames | Basic 的 SDK 可选且不开放变现；Full 按[官方接入要求](https://docs.crazygames.com/requirements/intro/)接 SDK、GameplayStart 及适用广告；已有账号／进度、多人玩法触发的账号与联机要求一并纳入必接 | Basic 阶段适用 SDK；未被当前阶段或已选玩法强制的存档、邀请、广告格式等额外能力；购买须有平台资格 | [TypeScript／Unity 代码](channel-sdk-reuse.md)；能力与阶段限制见[专项](channel-platforms/crazygames.md) |
 | 微信小游戏 | 真实小游戏适配、必要前后台事件及实际调用涉及的隐私前置；选择账号后才接临时凭证与服务端会话，选择支付／广告后其完整流程成为必接 | 登录、平台广告格式、支付、分享／邀请、关系链、云存储／排行、客服／订阅及统计等实际支持项 | [TypeScript／Unity 代码](channel-sdk-reuse.md)，按[专项](channel-platforms/wechat-minigame.md)核对主体与终端 |
 | 抖音小游戏 | 真实小游戏适配、生命周期和适用合规要求；登录／支付／广告按实际已选功能和平台合同转为必接，不因存在 `tt` 就全部调用 | 登录、平台广告格式、支付、分享、排行／社交、客服／订阅及平台提供的运营能力 | 当前主要是[接入规范](channel-platforms/douyin-minigame.md)，尚无随工作流分发的专属可复用实现，需明确预计实现工作 |

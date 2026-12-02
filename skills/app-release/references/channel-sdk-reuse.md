@@ -74,6 +74,12 @@ const payment = await channel.api.payGameItem(serverSignedOrder);
 
 CrazyGames 的对应业务使用 `channel.api.user.login()`、`channel.api.ad.showRewardedAd()`、`channel.api.store.purchase(itemId)`。两段示例分别属于所选渠道，不在同一渠道上混用。SDK 返回的广告、按钮等对象由业务持有者按其具体 `off...`／`destroy` 方法释放；渠道销毁不等于自动取消所有业务操作。
 
+## YouTube Playables
+
+Cocos Creator、Phaser、Three.js 的 Web 游戏使用同一套强类型 SDK v1 封装，并通过本引擎渠道选择器装配。现有安装脚本复制共享的 `youtube-playables/` 和当前引擎入口。专用 HTML 入口必须在游戏代码之前加载官方 SDK，选择器直接核实已加载的 SDK。生命周期、云存档、成绩和广告按适用要求与已选能力接线。
+
+Unity WebGL 和 Flutter Web 参考 Google 官方示例，分别验证 C# 桥接与 Dart Web 集成的实际能力覆盖。[YouTube Playables 构建与 SDK 接线](channel-platforms/youtube-playables.md#构建与-sdk-接线)
+
 ## 官方来源与覆盖清单
 
 资料核对日期为 2026-11-13。版本、方法、源摘要、纳入范围和引擎差异分别保存在[微信 TS 清单](../assets/channel-sdks/typescript/wechat/surface.json)、[CrazyGames TS 清单](../assets/channel-sdks/typescript/crazygames/api-manifest.json)及 [Unity 清单](../assets/channel-sdks/unity/Generated/sdk-bindings-manifest.json)。未文档化 SDK 内部处理器不伪装成稳定公开接口，缺少官方引擎绑定的方法明确记缺口，不制造成功实现。

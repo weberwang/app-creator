@@ -109,6 +109,12 @@
       "onDemand": true
     },
     {
+      "id": "youtube-playables",
+      "path": "references/channel-platforms/youtube-playables.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter"],
+      "onDemand": true
+    },
+    {
       "id": "taptap-cli",
       "path": "references/channel-platforms/taptap.md",
       "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],

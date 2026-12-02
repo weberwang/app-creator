@@ -33,7 +33,7 @@ V3 从 V2 已确认目标出发，关联适用设计项、状态、真实父子�
 
 第 4 阶段代表稿、V2 模块稿和局部改稿按工作流初始化冻结的[生图执行方式](references/image-generation.md)执行。默认使用通过预检的本机 Codex，预检未通过时在初始化选择宿主工具或提示词回传。调用前按工作流确定最终路径，获得真实原图后进入已有人工选稿。
 
-阶段 5 的正式静态单图在合格素材复用评估后，按初始化冻结的[单图路线与 SVG 还原](../app-domain-toolkit/references/svg-single-image-reconstruction.md)生产。默认以已确认设计稿为唯一视觉标准重绘 SVG，只还原稿中可见的细节。完成源稿后交用户人工确认，确认该版本后再导出 PNG。初始化可明确指定直接生图。V3 在现有生产清单记录每个唯一部件和必要状态的冻结路线，两条路线共用[正式静态单图交付规范](../app-domain-toolkit/references/svg-single-image-reconstruction.md#正式静态单图共同交付规范)，V4 按同一视觉目标和尺寸交付并完成适用图文接入，V5 检查正式运行组合。
+阶段 5 的正式 2D 静态单图先评估复用，再按[正式单图选型](../app-domain-toolkit/references/svg-single-image-reconstruction.md)逐素材判断表达难度，选择 SVG 重绘转 PNG 或直接生图。已明确冻结统一路线的项目沿用其决定。V3 在现有生产清单记录每个唯一部件及必要状态的路线与理由。V4 按同一视觉目标和尺寸制作并完成图文接入，V5 检查正式运行组合。
 
 Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素的编辑器还原](../app-domain-toolkit/references/editor-display-authoring.md)，同步交付正式可编辑源及适用的动态预览。
 
@@ -48,7 +48,7 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 3. **明确资产角色**：游戏实际采用图片视觉目标时按[多张场景设计稿](references/multi-image-scene-design.md)和适用拆解／布局确认处理；3D 世界模型按已确认场景与[生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)记录制作和替换规格，游戏 UI 保持原有设计、拆解与布局规则。非游戏 App 从 V2 已选 Figma 节点提取原生实现、独立／共享素材、消费者、状态、尺寸、背景及适用处理规格；稿内信息明确时不再机械绘图或重复确认。交互元素不能烘成背景，独立插画、照片、角色等按需制作。
    按[稳定机制与内容装配](../app-creator-workflow/references/readable-functional-prototype.md#mechanism-content-assembly)交接可变内容的表现资源、可复用模板、必要状态与布局约束，消费已有机制和数据接口，不把代表稿实例固化为所有关卡或数据的场景节点树；固定制作部分仍按正式源实现。运行时创建不等于程序绘制，也不意味着每个实例都生产独立资源。按[动态元素](../app-domain-toolkit/references/editor-display-authoring.md#动态元素)交接正式模板或生成配置及真实挂载点，实际渲染与资源生产仍采用本栈已有路线。
    按[代表性设计稿与完整内容范围](references/multi-image-scene-design.md#代表性设计稿与完整内容范围)核对图中实际出现的内容与本批交付所需的全部类别／状态，沿用现有资源清单记录复用依据及待补项；图内拆解完整不等于产品物品完整覆盖。未画出的内容不编造图片事实，后续按差异分批补齐，不为全部物品重新制作整套场景稿或新增必填表。
-4. **按风险安排接入验证**：V3 交接完成后，在 V4 按[代表性接入与分批协作](#代表性接入与分批协作)处理适用样本。3D 世界低风险批次正常制作与导入，高风险批次先验证首件或复用有效证据，再扩展依赖批次。初始化冻结直接生图并使用生图工具时，遵守适用的 image_generator 委派和工具规则，工具缺失时记录阻塞并按该路线恢复。初始化冻结 SVG 路线时，按[SVG 还原规范](../app-domain-toolkit/references/svg-single-image-reconstruction.md)完成矢量源，交用户人工确认，再离线转换。付费生成、购买素材或发布不因工具可用而自动授权。
+4. **按风险安排接入验证**：V3 交接完成后，在 V4 按[代表性接入与分批协作](#代表性接入与分批协作)处理适用样本。3D 世界低风险批次正常制作与导入，高风险批次先验证首件或复用有效证据，再扩展依赖批次。素材选用直接生图时，遵守适用的 image_generator 委派和工具规则，工具缺失时记录阻塞并按该路线恢复。素材选用 SVG 路线时，按[SVG 还原规范](../app-domain-toolkit/references/svg-single-image-reconstruction.md)完成矢量源，交用户人工确认，再离线转换。付费生成、购买素材或发布不因工具可用而自动授权。
    大场景接入消费 V1 已验证的[本批可玩范围与接口](../app-creator-workflow/references/readable-functional-prototype.md#大场景本批可玩范围与交接)，高风险首件覆盖连接口、尺度、镜头／遮挡或动态内容配置等适用风险；后续按同一场景源和已明确接口分批替换，不等全部区域资产完成才接入，也不把单个模块合格当作邻区衔接或整场景通过。
 5. **受控生产与返修**：用已选样本、紧凑提示词与同一制作规格保持系列一致性；代码与资产按已明确的接口分批推进，每批及时接入检查，不等全部素材完成才开始组件实现。先按[审阅与返修](references/art-review.md)判断信息结构、空间语义及视觉语言是否有共同原因，再确定修订范围并保留有效的已确认事实；不靠删个别词、换色、叠形容词或随机重抽图掩盖问题。
 6. **技术检查与原生导入**：静态透明素材先按[逐轮确认](references/transparency-rounds.md)取得实际候选的人工采用。按[正式位图尺寸](references/technical-processing.md#正式位图尺寸)从实际用途确定正式输出尺寸，将生成大图归一化为交付成品，再复制到运行目录并导入；不得直接导入工具默认大画布后靠运行缩小处理。正式透明单图在导入前对实际 PNG 执行[透明成品边界检查](../app-domain-toolkit/references/svg-single-image-reconstruction.md#透明成品边界检查)。V4 实际解码格式、尺寸与 Alpha，精确核对正式尺寸，检查边缘、有效内容边界、切片/帧序、来源许可、预算和正式加载路径。再按所选 `app-stack-*` 执行原生导入并回读；不能用文件存在代替资源可加载。

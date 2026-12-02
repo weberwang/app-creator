@@ -116,7 +116,7 @@ V1 确认模块方案并按风险选择 2D、3D 的[实现分流](game-design-ex
 
 ## V3 拆解确认与生产方案
 
-对需要独立生产的正式静态单图，按[单图共同交付规范](svg-single-image-reconstruction.md#正式静态单图共同交付规范)逐个唯一 component × required state 登记初始化冻结的路线、视觉目标、消费者尺寸、独立输出及实际状态。复用同一部件的 placements 共用该资源。需要代表性样本时先明确范围，再沿冻结路线和当前确认流程验证。
+对需要独立生产的正式静态单图，按[单图共同交付规范](svg-single-image-reconstruction.md#正式静态单图共同交付规范)逐个唯一 component × required state 按项目策略确定并登记素材路线、视觉目标、消费者尺寸、独立输出及实际状态。复用同一部件的 placements 共用该资源。需要代表性样本时先明确范围，再沿冻结路线和当前确认流程验证。
 
 图片拆解与布局的下列工件约束适用于相应图片目标及当前控制器实际要求；3D 世界的模型依据与替换交接按[生产交接](game-design-exploration.md#production-handoff)执行。若当前栈仍要求 V3 图片工件和人工确认，按真实合同提供可追溯依据；不能借模型路线跳过机器门、提前生成单体资产或伪造通过，缺少适用路线时按[工具边界](game-design-exploration.md#tooling-boundary)保留阻断。
 
@@ -200,7 +200,7 @@ V3 阶段 B 的唯一生成入口还必须在 PNG 输出目录同步写入 `layo
 
 ## V4 正式资源生产与资源级验收
 
-按 V3 登记的初始化冻结路线生产。两条路线按[共同交付规范](svg-single-image-reconstruction.md#正式静态单图共同交付规范)对照同一视觉目标、尺寸、背景及消费者完成成品检查和人工审阅。直接生图沿用下方批量生成和透明处理合同。SVG 重绘按[制作及转换规范](svg-single-image-reconstruction.md)完成源稿，交用户人工确认后逐个部件输出独立 PNG，保留 SVG、确认与转换记录，再参加同一批资源检查、图文正式接入和人工图像审阅。
+按 V3 逐素材登记的路线生产。两条路线按[共同交付规范](svg-single-image-reconstruction.md#正式静态单图共同交付规范)对照同一视觉目标、尺寸、背景及消费者完成成品检查和人工审阅。直接生图沿用下方批量生成和透明处理合同。SVG 重绘按[制作及转换规范](svg-single-image-reconstruction.md)完成源稿，交用户人工确认后逐个部件输出独立 PNG，保留 SVG、确认与转换记录，再参加同一批资源检查、图文正式接入和人工图像审阅。
 
 > 适用技术栈：cocos、phaser、threejs。
 

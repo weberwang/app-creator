@@ -35,7 +35,7 @@ function excluded(row, asset, textPaths) {
   return paths.some((path) => textPaths.has(path));
 }
 
-/** V3 到 V5 的新制单图按初始化路线执行，详细文件和转换证据沿用原有 SVG 合同。 */
+/** V3 到 V5 的新制单图核对实际制作方式，允许按素材选型或继承明确的项目路线。 */
 export function assertFormalImageManifestRoute(repo, work, manifest, stage) {
   if (!['V3', 'V4', 'V5'].includes(stage)) return;
   const policy = readImageRoutePolicy(repo, work);
@@ -48,6 +48,7 @@ export function assertFormalImageManifestRoute(repo, work, manifest, stage) {
     ...(Array.isArray(manifest?.assets) ? manifest.assets : []),
   ];
   const textPaths = textResourcePaths(manifest);
+  const methodsByAsset = new Map();
   for (const row of rows) {
     const method = field(row, 'production_method');
     const origin = field(row, 'production_origin');
@@ -55,30 +56,31 @@ export function assertFormalImageManifestRoute(repo, work, manifest, stage) {
     const list = Array.isArray(expected) ? expected : [];
     const owner = field(row, 'owner_type');
     if (owner && owner !== 'fixed-production-visual') continue;
-    if (method === 'image-generation' || field(row, 'image_generation_required') === true) {
-      // 区域可能同时引用已提供资源，逐项排除后才对本批新制内容应用路线。
-      const entries = list.length ? list : [row];
-      if (policy.formalImageMethod === 'svg-to-png'
-        && entries.some((item) => {
-          const id = item.asset_id ?? item.assetId ?? item.id;
-          const asset = assets.get(id);
-          const isText = [item.source_file, item.sourceFile, item.runtime_file, item.runtimeFile].some((path) => textPaths.has(path));
-          return !isText && !excluded(row, asset, textPaths);
-        })) {
-        throw new WorkflowError(`[${stage}] 正式单图已冻结 SVG 转 PNG，不能改用直接生图`);
-      }
-    }
-    if (origin !== 'independent-production' || method !== 'authored-raster' || field(row, 'delivery_kind') !== 'raster-image') continue;
-    for (const item of list) {
+    const imageGeneration = method === 'image-generation' || field(row, 'image_generation_required') === true;
+    const authoredRaster = origin === 'independent-production' && method === 'authored-raster'
+      && field(row, 'delivery_kind') === 'raster-image';
+    if (!imageGeneration && !authoredRaster) continue;
+    // 区域可能同时引用已提供资源，逐项排除后才核对本批新制内容。
+    for (const item of list.length || !imageGeneration ? list : [row]) {
       const id = item.asset_id ?? item.assetId ?? item.id;
       const asset = assets.get(id);
       if (excluded(row, asset, textPaths) || [item.source_file, item.sourceFile, item.runtime_file, item.runtimeFile].some((path) => textPaths.has(path))) continue;
-      const svg = item.svg_source_file;
-      if (policy.formalImageMethod === 'svg-to-png' && (typeof svg !== 'string' || !svg.trim())) {
-        throw new WorkflowError(`[${stage}] 正式单图 ${id ?? '(缺少资源 ID)'} 缺少冻结路线要求的 svg_source_file`);
+      if (imageGeneration && policy.formalImageMethod === 'svg-to-png') {
+        throw new WorkflowError(`[${stage}] 正式单图已冻结 SVG 转 PNG，不能改用直接生图`);
       }
-      if (policy.formalImageMethod === 'direct-image-generation') {
+      if (authoredRaster && policy.formalImageMethod === 'direct-image-generation') {
         throw new WorkflowError(`[${stage}] 正式单图 ${id ?? '(缺少资源 ID)'} 已冻结直接生图，须使用 image-generation 生产合同`);
+      }
+      if (policy.formalImageMethod === 'per-asset') {
+        // 同一素材可被多个区域引用，区域计划与实际资产必须沿用同一路线。
+        const chosen = imageGeneration ? 'direct-image-generation' : 'svg-to-png';
+        if ((authoredRaster && imageGeneration) || (methodsByAsset.has(id) && methodsByAsset.get(id) !== chosen)) {
+          throw new WorkflowError(`[${stage}] 正式单图 ${id ?? '(缺少资源 ID)'} 的制作路线冲突`);
+        }
+        if (typeof id === 'string' && id.trim()) methodsByAsset.set(id, chosen);
+      }
+      if (authoredRaster && (typeof item.svg_source_file !== 'string' || !item.svg_source_file.trim())) {
+        throw new WorkflowError(`[${stage}] 正式单图 ${id ?? '(缺少资源 ID)'} 缺少 SVG 路线要求的 svg_source_file`);
       }
     }
   }

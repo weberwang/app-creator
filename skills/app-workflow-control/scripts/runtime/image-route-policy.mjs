@@ -8,8 +8,8 @@ import { GAME_STACKS } from './constants.mjs';
 
 /** 初始化界面和控制器共用的路线取值。 */
 export const DESIGN_IMAGE_METHODS = Object.freeze(['codex', 'host-tool', 'prompt-handoff']);
-/** 正式静态单图采用的生产路线。 */
-export const FORMAL_IMAGE_METHODS = Object.freeze(['svg-to-png', 'direct-image-generation']);
+/** 正式静态单图可逐素材确定路线，也可沿用显式冻结的统一方式。 */
+export const FORMAL_IMAGE_METHODS = Object.freeze(['per-asset', 'svg-to-png', 'direct-image-generation']);
 
 /** 使用项目和技术栈定位唯一策略，不把用户输入拼成文件路径。 */
 function policyPath(projectId, stack) {
@@ -97,7 +97,9 @@ export async function withInitializedImageRoutes(repo, work, args, { workflowEnt
     return saveWork();
   }
   if (design !== undefined && !DESIGN_IMAGE_METHODS.includes(design)) throw new WorkflowError('--design-image-method 只接受 codex、host-tool 或 prompt-handoff');
-  if (formal !== undefined && !FORMAL_IMAGE_METHODS.includes(formal)) throw new WorkflowError('--formal-image-method 只接受 svg-to-png 或 direct-image-generation');
+  if (formal !== undefined && !FORMAL_IMAGE_METHODS.includes(formal)) {
+    throw new WorkflowError('--formal-image-method 只接受 per-asset、svg-to-png 或 direct-image-generation');
+  }
   const path = policyPath(work.projectId, work.stack);
   const target = repoPath(repo, path, '图片路线记录');
   const initialize = choosing || ((workflowEntry || work.workItemType === 'PROJECT') && needsImageChoice(work));
@@ -116,7 +118,7 @@ export async function withInitializedImageRoutes(repo, work, args, { workflowEnt
     const policy = {
       schemaVersion: '1.0', projectId: work.projectId, stack: work.stack,
       frozenByWorkItemId: work.workItemId, frozenByWorkItemPath: repoPath(repo, workPath).relative,
-      designImageMethod: design ?? 'codex', formalImageMethod: formal ?? 'svg-to-png',
+      designImageMethod: design ?? 'codex', formalImageMethod: formal ?? 'per-asset',
     };
     await atomicWriteJson(repo, path, policy);
     try {

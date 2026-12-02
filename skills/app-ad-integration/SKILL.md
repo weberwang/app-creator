@@ -13,6 +13,7 @@ description: "规划游戏与应用广告位，初期通过统一接口模拟成
 
 - 已确认的版本范围、目标平台、广告格式、点位、触发时机、奖励或权益、不可用时的继续路径及本版模拟／真实接入决定。
 - 真实广告纳入后续版本时，再核实目标渠道、隐私同意、地区要求和测试广告标识。移动原生聚合路线在 AdMob 与 AppLovin MAX 中显式二选一；TapTap、CrazyGames、微信／抖音小游戏按对应平台能力与已确认路线接入。
+- YouTube Playables 的游戏内广告走官方 SDK 与门户的格式开关，按自然过渡点和玩家主动选择分别接入插页、激励广告。[YouTube Playables 广告接线](../app-release/references/channel-platforms/youtube-playables.md#生命周期与可选能力)
 
 ## 共用操作步骤
 

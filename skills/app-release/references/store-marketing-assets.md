@@ -72,6 +72,8 @@
 
 ## 官方要求入口
 
+- YouTube Playables 的多比例缩略图、元数据与分级资料按[渠道专项](channel-platforms/youtube-playables.md#检查候选与提交)核对。
+
 - [Google Play 预览素材](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en)：截图、Feature graphic、真实内容及各展示位适用要求。
 - [App Store 产品页](https://developer.apple.com/app-store/product-page/)：截图主旨、展示顺序与本地化；[截图规格](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)用于执行时核对目标设备；[预览制作](https://developer.apple.com/app-store/app-previews/)与[预览规格](https://developer.apple.com/help/app-store-connect/reference/app-information/app-preview-specifications/)用于核对设备采集、时长与导出要求。
 - CrazyGames 的填写项、封面和预览视频槽位按[渠道专项](channel-platforms/crazygames.md#填写稿与展示素材)核对。

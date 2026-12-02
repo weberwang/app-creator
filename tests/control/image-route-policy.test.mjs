@@ -19,14 +19,14 @@ async function fixture(t) {
   return { repo, first, next };
 }
 
-test('首次初始化预检通过时默认冻结 Codex 和 SVG，后续只继承且不重新预检', async (t) => {
+test('首次初始化预检通过时默认冻结 Codex 和按素材选型，后续只继承且不重新预检', async (t) => {
   const { repo, first, next } = await fixture(t);
   let probeCount = 0;
   const created = await initializeWork({ repo, args: first, workflowEntry: true, probeCodex: () => { probeCount++; return true; } });
   const firstWork = loadWork(repo, created.metadata.workItemPath);
   assert.equal(probeCount, 1);
   assert.equal(created.metadata.imageRoutes.designImageMethod, 'codex');
-  assert.equal(created.metadata.imageRoutes.formalImageMethod, 'svg-to-png');
+  assert.equal(created.metadata.imageRoutes.formalImageMethod, 'per-asset');
   const inherited = await initializeWork({ repo, args: next, workflowEntry: true, probeCodex: () => assert.fail('继承不再预检') });
   const nextWork = loadWork(repo, inherited.metadata.workItemPath);
   assert.deepEqual(nextWork.imageRoutesRef, firstWork.imageRoutesRef);
@@ -66,7 +66,7 @@ test('CLI 允许首次明确路线，视觉推进命令不接收重选参数', a
     '--objective', '验证独立图片工作项', '--design-image-method', 'prompt-handoff'], { encoding: 'utf8', windowsHide: true });
   assert.equal(first.status, 0, first.stderr || first.stdout);
   const result = JSON.parse(first.stdout);
-  assert.equal(result.metadata.imageRoutes.formalImageMethod, 'svg-to-png');
+  assert.equal(result.metadata.imageRoutes.formalImageMethod, 'per-asset');
   const next = spawnSync(process.execPath, [cli, 'visual-stage', '--repo', repo, '--work-item', result.metadata.workItemPath,
     '--to', 'V2', '--design-image-method', 'host-tool'], { encoding: 'utf8', windowsHide: true });
   assert.notEqual(next.status, 0);

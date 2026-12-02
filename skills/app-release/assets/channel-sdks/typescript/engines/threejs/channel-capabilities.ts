@@ -2,6 +2,7 @@ import type { ChannelCapabilities as SharedChannelCapabilities } from '../../con
 import type { WechatApi } from '../../wechat/api';
 import type { CrazyGamesApi } from '../../crazygames/api';
 import type { TaptapApi } from '../../taptap/api';
+import type { YoutubePlayablesApi } from '../../youtube-playables/api';
 
 /** Three.js 项目中的微信渠道专属能力接口。 */
 export interface WechatCapabilities extends SharedChannelCapabilities<WechatApi> { readonly platform: 'wechat-minigame' }
@@ -9,5 +10,7 @@ export interface WechatCapabilities extends SharedChannelCapabilities<WechatApi>
 export interface CrazyGamesCapabilities extends SharedChannelCapabilities<CrazyGamesApi> { readonly platform: 'crazygames' }
 /** Three.js 项目中的 Tap 小游戏专属能力接口。 */
 export interface TaptapCapabilities extends SharedChannelCapabilities<TaptapApi> { readonly platform: 'taptap-minigame' }
+/** Three.js 项目中的 YouTube Playables 专属能力接口。 */
+export interface YoutubePlayablesCapabilities extends SharedChannelCapabilities<YoutubePlayablesApi> { readonly platform: 'youtube-playables' }
 /** 入口识别平台后将对应的明确能力接口注入业务。 */
-export type ChannelCapabilities = WechatCapabilities | CrazyGamesCapabilities | TaptapCapabilities;
+export type ChannelCapabilities = WechatCapabilities | CrazyGamesCapabilities | TaptapCapabilities | YoutubePlayablesCapabilities;

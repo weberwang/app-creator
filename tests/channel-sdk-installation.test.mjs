@@ -36,6 +36,10 @@ for (const engine of ['unity', 'cocos', 'phaser', 'threejs', 'nodejs']) {
       const name = relative(first.destination, file.target).replaceAll('\\', '/');
       assert.ok(!name.startsWith('engines/') || name.startsWith(`engines/${engine}/`), '不能把其他引擎接线混入正式工程');
     }
+    if (['cocos', 'phaser', 'threejs'].includes(engine)) {
+      assert.ok(existsSync(join(first.destination, 'youtube-playables/api.ts')));
+      assert.ok(existsSync(join(first.destination, `engines/${engine}/youtube-playables-channel.ts`)));
+    }
     assert.equal(installed.installChannelSdks({ projectRoot: root, engine }).changed, false);
   });
 }

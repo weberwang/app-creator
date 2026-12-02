@@ -13,7 +13,9 @@
 - **按需处理音频**：非游戏客户端按[App 音频工作流](skills/app-domain-toolkit/references/app-audio.md)区分提示、播放、录音／语音和平台通知，无需求则跳过；游戏按[音效生产流程](skills/app-audio/references/sfx-production.md)设计与制作适用素材。分别记录文件技术、实际运行与用户听感，不默认增加声音或后台能力。
 - **组织跨场景功能**：明确导航框架、主页、共享路由和弹窗的职责，复用共享实现并验证实际组合。
 - **持续交付**：支持局部修复、功能增量、质量审核、项目整理和发布准备，保留继续工作所需的有效记录。
-- **接入渠道**：按已选目标执行 [CrazyGames、微信／抖音小游戏、TapTap 及移动商店接入](skills/app-release/references/channel-platform-integration.md)，区分平台 SDK、原生构建、合规资料与实际上线；TapTap 的[运行时能力与语言代码复用](skills/app-release/references/taptap-runtime-integration.md)覆盖 Unity C#、三引擎 Tap 小游戏 TypeScript 和 Node.js 协议，按[材料与政策](skills/app-release/references/taptap-materials-policy.md)核查前置；[官方 CLI](skills/app-release/references/channel-platforms/taptap.md)管理资料、包体、审核、测试及运营。
+- **接入渠道**。按选定目标核对 SDK、构建、资料与上线要求，覆盖 YouTube Playables、CrazyGames、微信／抖音小游戏、TapTap 及移动商店。[渠道接入规范](skills/app-release/references/channel-platform-integration.md)
+- **发布 YouTube Playables**。准备 Web SDK、ZIP、Test Suite 验证与开发者门户提审资料。[YouTube Playables 接入与发布](skills/app-release/references/channel-platforms/youtube-playables.md)
+- **发布与运营 TapTap**。运行时覆盖 Unity C#、三引擎 Tap 小游戏 TypeScript 和 Node.js 协议。通过官方 CLI 管理资料、包体、审核、测试及运营。[运行时与代码复用](skills/app-release/references/taptap-runtime-integration.md) · [材料与政策](skills/app-release/references/taptap-materials-policy.md) · [官方 CLI](skills/app-release/references/channel-platforms/taptap.md)
 - **选择 SDK**：所有渠道先[列必接项、集中多选并等待确认](skills/app-release/references/channel-sdk-selection.md)，再按引擎／语言统一复用代码接入；已有明确选择直接沿用，广告聚合互斥、必要依赖与材料一并说明，未确认不默认安装或接线。
 
 这是技能、工具和工作流集合。引擎、SDK、素材工具及实际运行环境按所选技术栈另行准备；安装技能后，再由助手检查当前任务所需的环境。
@@ -150,13 +152,15 @@ Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务�
 
 3D 世界沿[同一条可玩路径](skills/app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)交接白模、资源首件和正式组合，按风险验证并分批复查受影响的邻区连接。
 
-V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过白模、空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都先生成建模参考图。选择 Meshy 时，由用户确认参考图后提交模型生成，先交付无贴图网格，生成后的修整可使用 Blender。建模路线需变更时由用户决定并更新 V3。需要生成纹理时，由用户为当前资产选择 Meshy 重贴图或本地生图，在确认具体网格版本后执行。选择本地生图时，由 Blender 提供实际 UV 和材质分区，候选生成后在 Blender 校准、贴合或烘焙。[贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
+V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过白模、空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都在建模前按模型复杂度生成多视图参考。选择 Meshy 时，由用户确认多视图后提交模型生成，可在 Blender 检查顶点、三角面和造型并按需修整，随后交付无贴图网格。建模路线需变更时由用户决定并更新 V3。需要生成纹理时，由用户为当前资产选择 Meshy 重贴图或本地生图，在确认具体网格版本后执行。选择本地生图时，由 Blender 提供实际 UV 和材质分区，候选生成后在 Blender 校准、贴合或烘焙。[网格检查与修整](skills/app-3d-modeling/SKILL.md#meshy-生成与优化) · [贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
 
 跨设计稿出现的相同元素按[共享设计来源](skills/app-asset-workflow/references/asset-provenance.md#shared-design-elements)沿用同一有效设计与固定空间关系，视角及已定义状态可以变化；改版时核对受影响稿件、资源和消费者，复用现有确认与回归，不逐稿重新设计或增加逐元素审批。
 
 App 多页面在第 4 阶段以代表页建立并冻结共同视觉基线。实际模块在 V2 制作覆盖本轮全部适用状态和进度的设计稿，后续沿同一确认版本推进。详见[多页面推进顺序](skills/app-domain-toolkit/references/incremental-production.md#多页面推进顺序)。
 
 跨场景功能先验证跳转、参数、状态与返回等行为，再支持相关对象的视觉工作；不要求目的地先完成 V5。导航共享机制、常驻框架、主页内容和瞬态显示层按实际职责划分，最终在正式组合中重跑完整路径。详见[功能范围与跨对象依赖](skills/app-workflow-control/references/function-dependencies.md)。
+
+正式 2D 静态单图在 V3 按素材及状态选择制作方式。规则几何与精确边缘用 SVG 重绘，复杂插画、纹理和光影用生图工具。项目已明确冻结统一路线时沿用该决定，V4 按确认稿和逐素材计划制作。[正式单图选型](skills/app-domain-toolkit/references/svg-single-image-reconstruction.md)
 
 后续增量可复用同项目、技术栈及对象中仍有效的视觉确认，仅重做受影响的部分。功能代码变化时按实际范围回归，未变化的共享来源继续复用；数组重排和安全的等价路径不会要求改写合同证据。详见[完整工作流](skills/app-creator-workflow/references/workflow.md)。
 

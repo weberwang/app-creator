@@ -15,7 +15,9 @@ description: "为已支持的游戏、应用、ESP32 GUI 或 Node.js 服务器�
 
 产品规格列有初期广告时，只接统一接口及成功替身，所有调用返回模拟成功。实际广告 SDK 只在已规划该能力的后续目标版本中接入。渠道可选项和原生前置只按本版实际能力核对，详见[归因与广告](../app-creator-workflow/references/workflow.md#归因与广告)。
 
-已选 CrazyGames、微信／抖音小游戏、TapTap、Google Play 或 App Store 时，按[渠道接入任务](../app-release/references/channel-platform-integration.md#接入任务与完成条件)验证最小目标产物、配置、统一平台识别与 SDK 选择／初始化入口；同一导出方案支持多宿主时复用产物，仅加载实际选中 SDK，未知／冲突环境不猜选。TapTap 管理任务先核实官方 CLI、账号及应用上下文，CLI 可用性和真实产物运行分别验证。优先暴露引擎适配和宿主差异，不将本地构建等同于真实宿主或商店验证。
+已选 YouTube Playables、CrazyGames、微信／抖音小游戏、TapTap、Google Play 或 App Store 时，按[渠道接入任务](../app-release/references/channel-platform-integration.md#接入任务与完成条件)验证最小目标产物、配置、统一平台识别与 SDK 选择／初始化入口；同一导出方案支持多宿主时复用产物，仅加载实际选中 SDK，未知／冲突环境不猜选。TapTap 管理任务先核实官方 CLI、账号及应用上下文，CLI 可用性和真实产物运行分别验证。优先暴露引擎适配和宿主差异，不将本地构建等同于真实宿主或商店验证。
+
+YouTube Playables 在基础工程先打通专用 Web 导出及 HTML 的 SDK 加载顺序，按当前引擎接入具名能力与实际交互就绪节点。[YouTube Playables 构建与接线](../app-release/references/channel-platforms/youtube-playables.md#构建与-sdk-接线)
 
 按[渠道 SDK 集中选择](../app-release/references/channel-sdk-selection.md)先核实必接摘要、可选多选及依赖约束已实际确认；有待选项时，继续只读盘点和不依赖选择的基础工程，暂停本批必接及可选 SDK 的依赖安装、源码复制、初始化与业务接线。范围完整或无适用可选项时，复用已有确认，按依赖顺序统一接入并验证实际所选 SDK。
 

@@ -64,6 +64,117 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+/** 构造最小的 Playables 宿主，默认留在普通网页环境。 */
+function playablesSdk(overrides = {}) {
+  return {
+    IN_PLAYABLES_ENV: false,
+    SDK_VERSION: '1.0.0',
+    game: { firstFrameReady() {}, gameReady() {} },
+    system: {
+      isAudioEnabled: () => false,
+      onAudioEnabledChange: () => () => {},
+      onPause: () => () => {},
+      onResume: () => () => {},
+    },
+    ...overrides,
+  };
+}
+
+/** 从专用 Web 构建入口显式选择 Playables。 */
+function playablesSelection(youtube = {}) {
+  return { supportedPlatforms: ['youtube-playables'], youtube: { candidate: true, timeoutMs: 100, ...youtube } };
+}
+
+test('Playables 由各栈入口选中，初始化时读取已加载的官方全局变量', { skip: reason }, async (t) => {
+  const sdk = playablesSdk({ IN_PLAYABLES_ENV: true });
+  Object.defineProperty(globalThis, 'ytgame', { configurable: true, value: sdk });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'ytgame'); });
+  for (const engine of ['cocos', 'phaser', 'threejs']) {
+    const { createChannelSelector } = load(`./engines/${engine}/select-channel.js`);
+    const { YoutubePlayablesChannel } = load(`./engines/${engine}/youtube-playables-channel.js`);
+    const selector = createChannelSelector();
+    const options = playablesSelection();
+    const channel = selector.select(options);
+    assert.ok(channel instanceof YoutubePlayablesChannel);
+    assert.equal(channel.state, 'idle');
+    await channel.initialize();
+    assert.equal(channel.api.inPlayablesEnvironment, true);
+    assert.equal(channel.api.sdkVersion, sdk.SDK_VERSION);
+    assert.equal(selector.select(options), channel);
+    const { system } = channel.api;
+    selector.dispose();
+    assert.throws(() => system.isAudioEnabled(), /已释放/);
+  }
+});
+
+test('Playables 检查候选冲突、宿主标识和 SDK 接口，并区分本地测试', { skip: reason }, async () => {
+  const { createChannelSelector } = load('./select-channel.js');
+  const getYoutubeSdk = () => playablesSdk();
+  const options = playablesSelection({ getYoutubeSdk });
+  const selector = createChannelSelector();
+  assert.throws(() => selector.select({ ...options, crazygames: { candidate: true } }), /冲突/);
+  assert.throws(() => selector.select({ ...options, supportedPlatforms: [] }), /不支持/);
+  await assert.rejects(selector.select(options).initialize(), /环境不可用/);
+  for (const [getSdk, message] of [
+    [() => undefined, /SDK 不可用/],
+    [() => ({ IN_PLAYABLES_ENV: true }), /缺少必需接口/],
+  ]) {
+    const channel = createChannelSelector().select(playablesSelection({ getYoutubeSdk: getSdk }));
+    await assert.rejects(channel.initialize(), message);
+  }
+  const local = createChannelSelector().select(playablesSelection({ getYoutubeSdk, allowLocalTesting: true }));
+  await local.initialize();
+  assert.equal(local.api.inPlayablesEnvironment, false);
+});
+
+test('Playables 保留官方回调、奖励结果与失败，并阻止在存档读取成功前写入', { skip: reason }, async () => {
+  const { createChannelSelector } = load('./select-channel.js');
+  const calls = [];
+  const pending = deferred();
+  const sdk = playablesSdk({ IN_PLAYABLES_ENV: true });
+  const unavailable = new Error('API_UNAVAILABLE');
+  sdk.game = {
+    firstFrameReady() { calls.push('首帧'); },
+    gameReady() { calls.push('可玩'); },
+    loadData: () => pending.promise,
+    saveData: async (data) => { calls.push(data); },
+  };
+  const unsubscribe = () => { calls.push('注销'); };
+  const onPause = () => { calls.push('暂停'); };
+  sdk.system.onPause = (callback) => {
+    assert.equal(callback, onPause);
+    callback();
+    return unsubscribe;
+  };
+  sdk.engagement = { sendScore: async (score) => { calls.push(score); } };
+  sdk.ads = {
+    requestRewardedAd: async (rewardId) => rewardId === 'bonus',
+    requestInterstitialAd: async () => { throw unavailable; },
+  };
+  const channel = createChannelSelector().select(playablesSelection({ getYoutubeSdk: () => sdk }));
+  await channel.initialize();
+  const { game, system, engagement, ads } = channel.api;
+  assert.throws(() => game.gameReady(), /首帧/);
+  game.firstFrameReady();
+  game.gameReady();
+  assert.equal(system.onPause(onPause), unsubscribe);
+  unsubscribe();
+  await assert.rejects(game.saveData('提前写入'), /读取云存档/);
+  const firstLoad = game.loadData();
+  await assert.rejects(game.saveData('读取中写入'), /读取云存档/);
+  pending.reject(unavailable);
+  await assert.rejects(firstLoad, { message: unavailable.message });
+  await assert.rejects(game.saveData('读取失败后写入'), /读取云存档/);
+  sdk.game.loadData = async () => '';
+  assert.equal(await game.loadData(), '');
+  await game.saveData('已保存');
+  await engagement.sendScore({ value: 48 });
+  assert.equal(await ads.requestRewardedAd('bonus'), true);
+  assert.equal(await ads.requestRewardedAd('skipped'), false);
+  await assert.rejects(ads.requestInterstitialAd(), { message: unavailable.message });
+  assert.deepEqual(calls, ['首帧', '可玩', '暂停', '注销', '已保存', { value: 48 }]);
+});
+
 /** 构造仅用于本地测试的微信宿主选择参数。 */
 function wechatSelection(sdk) {
   return { supportedPlatforms: ['wechat-minigame'], wechat: { timeoutMs: 100, verifiedMinigame: true, getWechatSdk: () => sdk } };
