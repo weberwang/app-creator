@@ -25,7 +25,7 @@ description: "在游戏与应用的模块实现中设计和验证交互反馈，
 
 V1 在模块方案中确定需求、事件、受影响状态、进度、反馈和验收，必要时验证高风险机制。V2 基于全局方向将视觉目标、反馈时序、广告位及适用文案纳入覆盖本模块全部适用状态和进度的设计稿，用户确认后由 V3 拆解。V4 准备资源，V5 实现并验证完整组合。动态观感与手感由人工确认。
 
-从本批流程按需选用[常见反馈模式](references/interaction-feedback.md#common-feedback-patterns)，优先核对游戏场景与 HUD 的收集／消耗联动、弹窗开关，以及主要操作、等待和恢复是否有清楚的反馈。复用公共组件和现有模块记录。
+V1 草图前按[从功能状态推导反馈](references/interaction-feedback.md#feature-feedback-design)核对用户操作和系统主动变化，补齐会改变判断的持续状态和一次性反馈。再按需选用[常见反馈模式](references/interaction-feedback.md#common-feedback-patterns)，复用公共组件和现有模块记录。
 
 只有目标冲突、规则改变、预算或视觉方向等实质取舍仍未决，或既有阶段要求真实用户确认时才请求用户决定；不重复询问已有授权覆盖的常规实现选择。
 
