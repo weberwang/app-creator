@@ -18,6 +18,8 @@
 
 阶段 4 通过实际文件或原生编辑器回读收集 `architecture-structure` 证据。报告提供 `schemaVersion`、`workItemId`、`stack`、`templateVersion`、实测 `entryPoints` 和后到前的 `layers: [{id, mount, nativePath}]`。`mount` 引用模板职责，`nativePath` 记录实际对象路径，使用 `/` 分隔。同一屏幕宿主下的固定节点名为 `HudLayer`、`PopupLayer`、`ToastLayer`、`LoadingLayer`，弹窗层另记实测 `childCount: 0`。用 `nativeSourceRef` 绑定正式场景、显示宿主源码、Place 或原生结构导出文件。必需层齐全，未使用的可选层可省略。报告位于当前 `evidenceRoot`。
 
+同一基础工程的验收记录须附上适用的[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)回读结果。实际配置来自保存后的正式文件或原生编辑器，记录分辨率与视口、默认镜头、物理等设置的来源、实测值及与技术方案的差异。
+
 阶段 5 在 V1 冻结模板挂载点和 Grilling 决定，V3 在所挂层内细化结构。V5 的 `architecture-mount` 使用同次原生回读，记录 `schemaVersion`、`workItemId`、`stack`、`hostId`、`layer`、`nativePath` 和 `nativeSourceRef`。内容层回读必须属于本栈模板的 `ContentRoot`，屏幕层回读必须指向固定层中的实际对象。Roblox 的阶段 4 回读已保存的 `StarterGui`，V5 回读客户端 `PlayerGui`。
 
 阶段 7 的跨模块用例通过现有系统覆盖映射关联已完成的同基线阶段 6 批次。涉及多个显示对象的用例直接核对，单一显示对象内实际跨模块的用例在范围中记 `crossModule: true`。其余单对象用例沿用阶段 5 的正式证据。
