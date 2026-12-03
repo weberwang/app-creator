@@ -45,7 +45,8 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 
 1. 判断工作模式：新产品定义读取目标用户与问题；既有产品策划读取GDD/规则和当前任务，只打开相关章节；明确的市场验证任务额外识别待验证的市场假设。
 2. 按[策划范围与验收约定](../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)区分已确认事实、证据、假设和未决事项；记录本次变化的用户目标与触发场景，不改写既有已确认设计。
-   新产品或内容体验有变化时，执行[必要元素设计与氛围设计](#essential-elements-and-atmosphere)，从具体路径补齐用户未点名的内容。
+   新产品或涉及商业化、经济、权益或相邻入口的增量，先按[阶段 2 盈利模式选择](../app-creator-workflow/references/domain-production.md#stage-2-monetization-choice)收集或复用用户决定，再推演它如何改变免费体验、用户路径和验收。
+   新产品或内容体验有变化时，执行[必要元素设计与氛围设计](#essential-elements-and-atmosphere)，并按[全路径功能探索](../app-experience-review/SKILL.md#whole-journey-exploration)主动检查局前、局内、局后和回访等适用环节的能力与入口，把选定功能的规则、入口和验收路径写入当前规格。新建或实质改变关键任务节点时，再用[功能方案探索](../app-experience-review/SKILL.md#functional-design-exploration)明确结果、可用操作和后续路径，供 V1 复用。
    用当前机制的具体情景与边界反例检验含糊概念、状态和规则：写清触发、可见结果与后续动作，识别会改变内容、生产或验收的差异。事实由执行者调查，确需用户选择时按[决策拷问](../grilling/SKILL.md)带推荐和下游影响澄清；将已确认结论写回现有规格。
 3. 为目标变化写出可观察结果。仅在相关时描述应用关键任务流或游戏核心循环，不为局部功能增量重写无关产品循环。游戏新项目或机制变化按[游戏特点识别](../app-domain-toolkit/references/game-characteristics.md#identify)在现有 GDD 中关联实际特点、规则、风险与验收预期，交接 V1 优先验证项及 QA 用例；混合类型按机制组合，既有事实直接复用。
    有可见内容时按[共同体验与视觉依据](../app-asset-workflow/references/interface-intent.md#design-basis)在本批已有规格中补齐用户行为、压力、适用状态及约束，核实已有能力与遗漏冲突；说明关键方案如何服务主任务及其代价，形成可执行视觉方向和制作输入。源事实、代理选择与待验证假设分开；默认自行完成有依据的设计判断，实质范围、成本或体验取舍才澄清，不把基础设计问题交给用户发现。
