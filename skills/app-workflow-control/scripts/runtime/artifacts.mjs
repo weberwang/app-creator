@@ -3,6 +3,7 @@ import { assertGameProjectReady, assertGameArchitectureStructure, assertGameGril
 import { existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { assertModuleRuntimeCoverage, readModulePlan } from './module-plan.mjs';
+import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
 import { moduleDesignInputRefs, supplementalDecompositionReferencePaths } from './module-design-targets.mjs';
 import { assertModuleDesignDecisions, moduleDesignDecisionPaths } from './grilling-design.mjs';
 import { assertSupplementalDecompositionReviews } from './module-visual-design.mjs';
@@ -177,6 +178,8 @@ export function collectWorkReferencePaths(work, repo) {
   collect(work.visual?.integrationEvidenceRef);
   collect(work.visual?.functionBaselineRef);
   collect(work.visual?.modulePlanRef);
+  collect(work.visual?.levelAssemblyRef);
+  collect(work.visual?.levelAssemblySnapshotRef);
   collect(work.visual?.moduleDesignRef);
   collect(work.visual?.moduleDesignReviewRef);
   collect(work.visual?.moduleRuntimeRef);
@@ -542,7 +545,10 @@ export function assertGates(work, gates) {
 }
 
 /** 视觉人工确认按唯一对象与阶段绑定，V3 拆解和布局必须分别确认。 */
-export function assertVisualReview(repo, work, stage) {
+export function assertVisualReview(repo, work, stage, { historical = false } = {}) {
+  if (['V3', 'V5'].includes(stage) && work.visual?.levelAssemblyRequired) {
+    assertLevelAssemblyHandoff(repo, work, readModulePlan(repo, work, { historical }), { historical, verifyOutputs: stage === 'V5' });
+  }
   if (!work.visual) return;
   if (['V3', 'V4', 'V5'].includes(stage)) assertSupplementalDecompositionReviews(repo, work, validateHumanReview);
   if (isWorld2D(work)) validateWorld2DDesign(repo, work, { requireConfirmation: true });
@@ -642,12 +648,12 @@ function verifySingleVisualFile(repo, identity, label) {
 }
 
 /** 根据当前门禁判定产品质量和证据是否允许完成。 */
-export function assertReadyToPass(repo, work) {
-  return withWorld3DModelReuse(() => assertReadyToPassInContext(repo, work));
+export function assertReadyToPass(repo, work, { historical = false } = {}) {
+  return withWorld3DModelReuse(() => assertReadyToPassInContext(repo, work, { historical }));
 }
 
 /** 同一次只读门禁共享模型来源核验；后续迁移仍重新读取来源及证据。 */
-function assertReadyToPassInContext(repo, work) {
+function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
   assertVisualReuse(repo, work);
   if (work.visual?.stage === 'V1') {
     assertGates(work, ['F0', 'F1', 'F2', 'F3']);
@@ -660,7 +666,7 @@ function assertReadyToPassInContext(repo, work) {
   if (work.visual && ['V2', 'V3'].includes(work.visual.stage)) {
     assertGates(work, ['F0', 'F1']);
     if (work.visual.stage === 'V2') assertVisualReview(repo, work, 'V2');
-    if (work.visual.stage === 'V3') assertVisualReview(repo, work, 'V3');
+    if (work.visual.stage === 'V3') assertVisualReview(repo, work, 'V3', { historical });
     validateGlobalBaseline(repo, work, { required: true });
     return;
   }
@@ -671,13 +677,13 @@ function assertReadyToPassInContext(repo, work) {
   } else {
     const { manifest } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: Boolean(work.visual) });
     validateProductionBatchEvidence(repo, work, manifest);
-    if (work.visual) assertVisualReview(repo, work, 'V5');
+    if (work.visual) assertVisualReview(repo, work, 'V5', { historical });
   }
   validateGlobalBaseline(repo, work);
 }
 
 /** 最终整项关闭必须完成所有用户可见对象的 V5 展示与人工验收。 */
-export function assertFinalCompletion(repo, work) {
+export function assertFinalCompletion(repo, work, { historical = false } = {}) {
   if (isDesignProposal(work)) {
     if (work.visual.stage !== 'V2') throw new WorkflowError('仅设计提案只允许在 V2 完成，不代表工程或 V5 通过');
     assertGates(work, ['F0', 'F1']);
@@ -686,7 +692,7 @@ export function assertFinalCompletion(repo, work) {
     return;
   }
   if (work.visual && work.visual.stage !== 'V5') throw new WorkflowError('最终关闭前，可见 PAGE/SCENE/DISPLAY_LAYER 必须到达 V5');
-  assertReadyToPass(repo, work);
+  assertReadyToPass(repo, work, { historical });
   if (work.workItemType === 'RELEASE') {
     if (work.releaseIntent === 'prepare') assertReleasePreparation(repo, work);
     else if (work.releaseIntent === 'publish') assertReleaseResult(repo, work);

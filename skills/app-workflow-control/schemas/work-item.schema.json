@@ -447,6 +447,9 @@
           "type": "string",
           "minLength": 1
         },
+        "levelAssemblyRequired": { "const": true },
+        "levelAssemblyRef": { "$ref": "#/$defs/visualFileIdentity" },
+        "levelAssemblySnapshotRef": { "$ref": "#/$defs/visualFileIdentity" },
         "candidateId": {
           "type": "string",
           "minLength": 1

@@ -38,6 +38,8 @@
 | App 的同一反馈事件触发两次 | `app-feedback` 核对反馈事件与生命周期 | 仅声音播放或录音问题读取[App 音频](../../app-domain-toolkit/references/app-audio.md)，导航或业务状态问题回到实际所有者 |
 | 继续游戏恢复错误、失败后需要恢复存档、动态镜头跟随或切换异常 | `app-gameplay-development` 负责当前游戏的存档或镜头行为 | 按玩法入口选读对应专项，测试复现或独立审查需要时使用 `app-quality-review` |
 | NPC 巡逻与追击、分支对话结算、手柄重绑、高速穿透或可复现随机内容 | `app-gameplay-development` 按[玩法机制专项](../../app-gameplay-development/references/mechanism-validation.md)验证规则、状态与生命周期 | 改变波次、掉落或产消公式时协作 `app-game-balance`；关卡出口和种子回放沿用[内容验证](../../app-domain-toolkit/references/game-content-playtesting.md) |
+| 新搭 2D／3D 关卡，或调整部件、路线、碰撞和装配方式 | 2D 关卡由 `app-gameplay-development` 组织；贯通 3D 白模、试接与正式替换时使用 `app-3d-scene-workflow`。先按[关卡装配方案](../../app-domain-toolkit/references/level-assembly.md)确定正式入口、代表关及复用部件 | 有新美术资源时协作 `app-asset-workflow` |
+| 使用既有部件和规则增加关卡布局或正式配置 | `app-gameplay-development` 按[关卡内容生产](../../app-domain-toolkit/references/game-content-playtesting.md)验新关的路线、引用和组合 | 实际出现素材缺口时才加入素材生产；是否进入场景阶段以本轮是否需要新空间或视觉交付为准 |
 | 例行性能核查，或冷启动等稳定路径需要建立基线、测量预算和定位瓶颈 | `app-quality-review` 组织可比较的性能采样 | 相对已知正常基线出现退化、难复现或修后反复时，转疑难诊断，沿用 QA 采样条件 |
 | 3D 场景白模、可玩路径与首件资产接入，或跨参考图、建模、贴图和引擎的连续制作 | 当前技术栈已安装时，读取 `app-3d-scene-workflow/SKILL.md`，续作从已有产物继续 | 独立建模、贴图和导入按各自专项处理，按实际范围衔接 |
 | 已有静态 GLB，明确要求减面或生成一档、多档 LOD 网格 | 读取已安装的 `app-meshoptimize/SKILL.md`，按保留比例生成模型 | 只有需要引擎接入时才进入本栈资源流程。已有 LOD 只需配置切换距离时，直接走本栈资源流程 |

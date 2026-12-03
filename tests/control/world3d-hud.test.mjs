@@ -477,6 +477,8 @@ for (const scenario of ['V5', 'V3', 'firstV2', 'firstV4']) test(`公共控制器
   work = await readWork(f.repo, workPath);
   const modelBaseline = structuredClone(work.visual.modelBaselineRef);
   const modelReview = structuredClone(work.assetReviewRef);
+  const levelAssemblyRef = structuredClone(work.visual.levelAssemblyRef);
+  const levelAssemblySnapshotRef = structuredClone(work.visual.levelAssemblySnapshotRef);
   const previousHud = structuredClone(work.visual.hud);
   const archived = f.read(modelBaseline);
   assert.ok(archived.world3dHudAssets?.targets?.length);
@@ -492,8 +494,17 @@ for (const scenario of ['V5', 'V3', 'firstV2', 'firstV4']) test(`公共控制器
     work.gateStatus.F2 = 'PASS';
     await putJson(f.repo, workPath, work);
     await transitionWork({ repo: f.repo, workItem: workPath, to: 'REVIEW', args: { 'return-resolution': '重新确认 HUD 布局' } });
+    work = await readWork(f.repo, workPath);
+    const modifiedAssembly = structuredClone(f.read(levelAssemblyRef));
+    modifiedAssembly.placements.push({ placementId: 'unapproved-change', partId: 'walkway' });
+    work.visual.levelAssemblyRef = f.write('spec/changed-during-hud-return.json', modifiedAssembly);
+    await putJson(f.repo, workPath, work);
+    await assert.rejects(advanceVisual({ repo: f.repo, workItem: workPath, to: 'V4' }), /关卡装配交接已变化/);
+    work.visual.levelAssemblyRef = levelAssemblyRef;
+    await putJson(f.repo, workPath, work);
     await advanceVisual({ repo: f.repo, workItem: workPath, to: 'V4' });
     work = await readWork(f.repo, workPath);
+    assert.deepEqual(work.visual.levelAssemblySnapshotRef, levelAssemblySnapshotRef);
     attachWorld3DPhase(f, 'V4', work);
     attachUnityHudDomain(f, work, 'V4');
     await putJson(f.repo, workPath, work);
@@ -549,6 +560,8 @@ test('工作项 schema 仅允许 3D 世界声明 HUD，不要求前期完成目�
     const invalid = structuredClone(work);
     invalid.visual.designRoute = route;
     invalid.visual.targets = [];
+    // 换成纯界面时取消世界专用装配标记，以单独验证 HUD 的路线限制。
+    if (route === 'game-ui') delete invalid.visual.levelAssemblyRequired;
     assert.equal(validate(invalid), false, route);
     assert.throws(() => validateWork(invalid, { repo: f.repo }), /world-3d/);
   }

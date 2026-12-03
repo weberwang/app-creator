@@ -104,7 +104,7 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
       stage: 'V1',
       // 游戏场景默认按二维世界处理；纯 UI 必须显式分类，避免靠遗漏声明绕过空间前置。
       ...(type === 'SCENE'
-        ? { designRoute: args['design-route'] ?? 'world-2d', ...(args['design-intent'] !== undefined ? { designIntent: args['design-intent'] } : {}) }
+        ? { designRoute: args['design-route'] ?? 'world-2d', ...(!args['design-route'] || ['world-2d', 'world-3d'].includes(args['design-route']) ? { levelAssemblyRequired: true } : {}), ...(args['design-intent'] !== undefined ? { designIntent: args['design-intent'] } : {}) }
         : ['flutter', 'expo'].includes(stack) || args['design-route'] || args['design-intent']
           ? { designRoute: args['design-route'] ?? 'figma-app', designIntent: args['design-intent'] ?? 'implementation', designSource: args['design-source'] === 'figma-direct' ? { kind: 'figma-direct', userMessageRef: args['design-source-message'], scope: args['design-source-scope'] } : { kind: 'imagegen' } } : {}),
       ...(type === 'DISPLAY_LAYER' ? { hostId: args['host-id'], layerType: args['layer-type'] } : {}),

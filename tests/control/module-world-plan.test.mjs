@@ -61,6 +61,8 @@ test('三维模块须在 V1 提交白模，白模运行可按风险省略', asyn
   const workPath = initialized.metadata.workItemPath;
   let work = await readWork(repo, workPath);
   const plan = withModuleRules({ schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
+    levelAssembly: { scope: 'assembly', assemblySource: 'editor', entryPath: 'src/game/level.ts',
+      representativeLevelId: 'first-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
     entries: ['function', 'state', 'step'].map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
       acceptance: '满足方案', requirementId: 'world-requirement', command: 'node --version' })) });
   const planRef = f.write('spec/module-plan.json', plan);

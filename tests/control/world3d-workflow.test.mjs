@@ -12,7 +12,7 @@ import { reuseVisualReviews } from '../../skills/app-workflow-control/scripts/ru
 import { validateWorld3DProductionBasis, validateWorld3DStage } from '../../skills/app-workflow-control/scripts/runtime/world3d-contract.mjs';
 import { bindEvidence, bindImplementation, frozenReview, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
 import { attachWorld3DPhase, attachWorld3DPreflight, createWorld3DFixture, syntheticCallbacks } from './world3d-fixture.mjs';
-import { attachWorldModuleDesign, prepareWorld3DStage, prepareWorldModule } from './world3d-completed-fixture.mjs';
+import { attachLevelAssembly, attachWorldModuleDesign, prepareWorld3DStage, prepareWorldModule } from './world3d-completed-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
 
@@ -122,6 +122,9 @@ function switchRoute(f, work, targetWorld) {
     work.globalVisualBaselineRef = f.baselineRef;
   } else {
     work.visual.designRoute = 'game-ui';
+    delete work.visual.levelAssemblyRequired;
+    delete work.visual.levelAssemblyRef;
+    delete work.visual.levelAssemblySnapshotRef;
     delete work.visual.domainEvidenceRef;
     delete work.visual.modelProductionBasisRef;
     delete work.visual.candidateId;
@@ -531,6 +534,7 @@ for (const destination of ['V2', 'V4']) {
     plan.entries.find((entry) => entry.kind === 'state').id = 'ready';
     plan.entries.find((entry) => entry.kind === 'step').id = 'walk';
     work.visual.modulePlanRef = f.write('spec/production-module-plan.json', withModuleRules(plan));
+    attachLevelAssembly(f, work);
     await putJson(context.repo, context.workPath, work);
     await runWorldEngineering(context, 'V1');
     work = await readWork(context.repo, context.workPath);

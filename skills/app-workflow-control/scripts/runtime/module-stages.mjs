@@ -4,10 +4,43 @@ import { readModulePlan, samePlanRef } from './module-plan.mjs';
 import { assertFoundationVisual } from './foundation-visual.mjs';
 import { assertModuleDraftUnchanged, assertModuleVisualDesign } from './module-visual-design.mjs';
 import { assertFunctionSnapshotFiles } from './function-baseline-files.mjs';
-import { freezeWorld3DModuleBlockout } from './world3d-contract.mjs';
-import { assertFrozenWorldHud } from './world3d-hud.mjs';
+import { freezeWorld3DModuleBlockout, isWorld3D, world3dModelArchiveEvidenceRoot } from './world3d-contract.mjs';
+import { assertFrozenWorldHud, captureWorldHudAssets, isWorldHudReturn } from './world3d-hud.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { validateVisualResearch } from './visual-research.mjs';
+import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
+
+/** 沿用阶段归档固定视觉与模型依据，V3 同时固定真实关卡部件交接。 */
+export async function archiveModuleVisual(repo, work, to, fileDigest) {
+  const archive = {
+    visualStage: work.visual.stage, implementationPackageRef: work.implementationPackageRef,
+    evidenceRef: work.evidenceRef, planningRef: work.planningRef ?? null, revision: work.revision,
+    ...(to === 'V4' && work.visual.levelAssemblyRef && {
+      levelAssemblyRef: work.visual.levelAssemblyRef,
+      levelAssemblyWorkItemId: work.workItemId,
+      levelAssemblyObjectId: work.visual.objectId,
+    }),
+  };
+  if (to === 'V3') archive.versionVisualSnapshot = structuredClone(work);
+  if (isWorld3D(work) && work.visual.stage === 'V3' && !(isWorldHudReturn(work) && work.visual.modelProductionBasisRef)) {
+    archive.world3dModelProductionBasis = { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId, domainEvidenceRef: work.visual.domainEvidenceRef };
+  }
+  if (isWorld3D(work) && work.visual.stage === 'V4') {
+    archive.world3dModelBaseline = { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId, evidenceRoot: world3dModelArchiveEvidenceRoot(repo, work), assetReviewRef: work.assetReviewRef, domainEvidenceRef: work.visual.domainEvidenceRef, snapshotVersion: '1.0' };
+    archive.world3dHudAssets = captureWorldHudAssets(work);
+  }
+  const archivePath = `${work.evidenceRoot}/archive-${work.visual.stage}-${work.revision + 1}.json`;
+  if (work.implementationPackageRef || work.evidenceRef || archive.world3dModelProductionBasis || archive.versionVisualSnapshot || archive.levelAssemblyRef) {
+    await atomicWriteJson(repo, archivePath, archive);
+  }
+  if (archive.world3dModelProductionBasis) work.visual.modelProductionBasisRef = fileDigest(repo, archivePath);
+  if (archive.world3dModelBaseline) work.visual.modelBaselineRef = fileDigest(repo, archivePath);
+  if (to === 'V3') work.visual.versionDesignSnapshotRef = fileDigest(repo, archivePath);
+  if (archive.levelAssemblyRef && !(isWorldHudReturn(work) && work.visual.levelAssemblySnapshotRef)) {
+    work.visual.levelAssemblySnapshotRef = fileDigest(repo, archivePath);
+  }
+  return archivePath;
+}
 
 /** 冻结 V1 方案而非运行结果，后续仍可沿既有功能基线字段引用工作范围。 */
 export async function freezeModulePlan(repo, work, fileDigest) {
@@ -22,6 +55,7 @@ export async function freezeModulePlan(repo, work, fileDigest) {
     workItemType: work.workItemType,
     objectId: work.visual.objectId,
     designRoute: work.visual.designRoute,
+    ...(work.visual.levelAssemblyRequired && { levelAssemblyRequired: true }),
     hostId: work.visual.hostId,
     layerType: work.visual.layerType,
     ...(work.gameProjectRef && { gameProjectRef: work.gameProjectRef, gameMount: work.gameMount }),
@@ -82,8 +116,8 @@ export function assertFoundationDesignPack(repo, work, pack) {
 }
 
 /** 视图复用与推进共享计划身份检查，宿主、技术栈或批次变化均需重新确认。 */
-export function assertFrozenModulePlan(repo, work, snapshot) {
-  const plan = readModulePlan(repo, work);
+export function assertFrozenModulePlan(repo, work, snapshot, { historical = false } = {}) {
+  const plan = readModulePlan(repo, work, { historical });
   const frozenPlan = snapshot ?? readJson(repo, productionIdentity(repo, work.visual.functionBaselineRef, 'V1 模块方案冻结记录'), 'V1 模块方案冻结记录');
   const scopeChanged = (frozenPlan?.productionScopeRef || work.productionScopeRef)
     && !samePlanRef(repo, frozenPlan?.productionScopeRef, work.productionScopeRef);
@@ -93,6 +127,7 @@ export function assertFrozenModulePlan(repo, work, snapshot) {
     || frozenPlan.workItemId !== work.workItemId || frozenPlan.projectId !== work.projectId
     || frozenPlan.stack !== work.stack || frozenPlan.workItemType !== work.workItemType
     || frozenPlan.objectId !== work.visual.objectId || frozenPlan.designRoute !== work.visual.designRoute
+    || Boolean(frozenPlan.levelAssemblyRequired) !== Boolean(work.visual.levelAssemblyRequired)
     || frozenPlan.hostId !== work.visual.hostId || frozenPlan.layerType !== work.visual.layerType
     || frozenPlan.gameMount !== work.gameMount || grillingChanged
     || ((frozenPlan.gameProjectRef || work.gameProjectRef) && !samePlanRef(repo, frozenPlan.gameProjectRef, work.gameProjectRef))
@@ -105,7 +140,7 @@ export function assertFrozenModulePlan(repo, work, snapshot) {
 }
 
 /** 校验 V1 冻结、当前全局方向和当前验收阶段的正式模块稿。 */
-export function assertModuleStage(repo, work, { loadWork, validateGlobalBaseline, assertVisualReview, verifyFoundation }, { enteringV2 = false, confirmingV2 = false } = {}) {
+export function assertModuleStage(repo, work, { loadWork, validateGlobalBaseline, assertVisualReview, verifyFoundation }, { enteringV2 = false, confirmingV2 = false, historical = false } = {}) {
   if (isDesignProposal(work)) {
     if (!enteringV2 && work.visual.stage !== 'V2') return;
     // 候选尚未生成时可直接冻结调研，不提前要求已经选定的全局基线。
@@ -115,7 +150,7 @@ export function assertModuleStage(repo, work, { loadWork, validateGlobalBaseline
   const source = assertFoundationVisual(repo, work, { loadWork, validateGlobalBaseline });
   if (source && work.workItemType !== 'FOUNDATION') verifyFoundation(repo, source.foundation);
   if (enteringV2 || work.workItemType === 'FOUNDATION') return;
-  const plan = assertFrozenModulePlan(repo, work);
+  const plan = assertFrozenModulePlan(repo, work, undefined, { historical });
   if (work.visual.stage === 'V2') {
     if (confirmingV2) {
       assertVisualReview(repo, work, 'V2');
@@ -140,4 +175,5 @@ export function assertModuleStage(repo, work, { loadWork, validateGlobalBaseline
   assertModuleVisualDesign(repo, frozen, plan);
   // V3 刚进入时尚未编写新阶段封套，沿用 V2 封套可通过本检查，继续推进时再由 V3 原生门核对。
   assertModuleDraftUnchanged(repo, frozen, work);
+  if (['V4', 'V5'].includes(work.visual.stage)) assertLevelAssemblyHandoff(repo, work, plan, { historical });
 }

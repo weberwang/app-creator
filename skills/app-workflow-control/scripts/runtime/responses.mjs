@@ -59,6 +59,15 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const review = reviewExperience
     ? ['核对 V1 冻结前的体验结论；缺失时使用 $app-experience-review 推演。核心规则、数据或制作方式仍有疑问时，在 V1 确认后再出稿。']
     : [];
+  // 接手世界场景时先提示装配方案，避免直接从确认稿逐个生成资源。
+  const assembly = visual?.levelAssemblyRequired === true
+    && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)
+    ? ({
+      V1: ['按 skills/app-domain-toolkit/references/level-assembly.md 在 V1 模块方案定装配来源、代表关卡和所需部件。沿用装配时写明已有入口和依据。'],
+      V3: ['先读取 V1 冻结的关卡装配方案，决定各部件的复用、制作与正式消费者，再对照 V2 确认稿交接外观和状态。'],
+      V5: ['有装配变化时，从正式入口验收代表关卡，再按实际装配方式改变一项有效组合，复验部件、碰撞和交互。'],
+    }[visual.stage] ?? [])
+    : [];
   // 恢复 V4 执行时也先读取冻结的逐模型路线，避免按当前可用工具自行切换。
   const modelProduction = visual?.stage === 'V4' && visual.designRoute === 'world-3d'
     && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING'].includes(work.globalState)
@@ -69,7 +78,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: [...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []), ...composition, ...review, ...modelProduction, ...next],
+    next: [...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []), ...composition, ...assembly, ...review, ...modelProduction, ...next],
     metadata: {
       workflowView: work ? {
         phaseId: work.stageId, phaseLabel: GAME_STACKS.includes(work.stack)

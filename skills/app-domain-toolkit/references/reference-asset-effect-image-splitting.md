@@ -28,6 +28,8 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 ## 状态先行与拆解粒度
 
+游戏世界的适用合成栅格区域先读取已冻结的[关卡装配方案与 V3 交接](level-assembly.md#v3-handoff)，从玩法用途决定部件、复用关系及需求缺口，再对照 V2 实际画面完成本路线的区域和状态分析。原子部件的资源身份可由多个画面实例引用；按关卡需求重复摆放由正式场景或数据负责。
+
 > 适用技术栈：cocos、phaser、threejs。
 
 在任何框选、裁切或生成式位图生产之前，必须先为每个固定视觉 region 写完 `state_analysis`：`phase=before-component-splitting`、`status=complete`，并逐项记录 `default`、`selected`、`active`、`disabled`、`pressed`、`hover`、`victory`、`defeat`、`paused`。实际存在的状态写 `requirement=required`；确实不适用的状态写 `requirement=not-applicable` 和具体 `reason`，不能只写 `default`。分析记录还必须记录 `evidence`、实际目标文件、`analysis_id` 和 `completed_at`，且 `completed_at` 必须严格早于 `component_inventory.created_at`（相等也失败）；文件校验核对实际分析证据和目标内容，摘要缺失或变化不使拆解合同失效。

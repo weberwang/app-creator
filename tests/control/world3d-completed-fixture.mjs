@@ -24,6 +24,19 @@ export function worldViewFixture(fixture, scopeIds, hud, suffix = '') {
   return { worldViews, ...(target && { hudSourceRef: target.referenceTarget }) };
 }
 
+/** 将当前 V1 真实方案绑定到合成装配交接，允许多个位置复用同一部件。 */
+export function attachLevelAssembly(fixture, work) {
+  if (!work.visual.levelAssemblyRequired) return;
+  // 合成工程文件只验证路径约束，不代表真实模型已导入或运行。
+  fixture.write('src/game/level.ts', '// 合成关卡正式入口\n');
+  fixture.write('assets/walkway.glb', '合成关卡资源');
+  work.visual.levelAssemblyRef = fixture.write('spec/level-assembly.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, modulePlanRef: work.visual.modulePlanRef,
+    bindings: [{ partId: 'walkway', assetId: 'walkway-art', source: 'produce', resourcePath: 'assets/walkway.glb', consumerPath: 'src/game/level.ts' }],
+    placements: [{ placementId: 'left', partId: 'walkway' }, { placementId: 'right', partId: 'walkway' }],
+  });
+}
+
 /** 按正式入口建立全局方向和 V1 模块方案，供三维生命周期用例复用。 */
 export async function prepareWorldModule(fixture, work, additionalBaselines = []) {
   const blockoutRun = fixture.read(fixture.contract.blockoutRunRef);
@@ -39,9 +52,12 @@ export async function prepareWorldModule(fixture, work, additionalBaselines = []
   const kinds = ['function', 'state', 'step', ...(additionalBaselines.length ? ['transition'] : [])];
   work.visual.modulePlanRef = fixture.write('spec/module-plan.json', withModuleRules({
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
+    levelAssembly: { scope: 'assembly', assemblySource: 'editor', entryPath: 'src/game/level.ts',
+      representativeLevelId: 'fixture-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
     entries: kinds.map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
       acceptance: '满足方案', requirementId: 'fixture-requirement-1', command: 'node --version' })),
   }));
+  attachLevelAssembly(fixture, work);
 }
 
 /** 让 V2 的状态与步骤覆盖每个实际确认的世界或 HUD 稿件。 */
@@ -157,8 +173,12 @@ async function buildWorld3D(t, { stack = 'unity', fixture: existingFixture, befo
   const entries = ['function', 'state', 'step'].map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
     acceptance: '满足方案', requirementId: 'fixture-requirement-1', command: 'node --version' }));
   const planRef = fixture.write('spec/module-plan.json', withModuleRules({ schemaVersion: '1.0', workItemId: work.workItemId,
-    objectId: work.visual.objectId, dependencies: [], entries }));
+    objectId: work.visual.objectId, dependencies: [], entries,
+    levelAssembly: { scope: 'assembly', assemblySource: 'editor', entryPath: 'src/game/level.ts',
+      representativeLevelId: 'fixture-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
+  }));
   work.visual.modulePlanRef = planRef;
+  attachLevelAssembly(fixture, work);
   await putJson(context.repo, context.workPath, work);
   await runWorld3DEngineering(context, 'V1', typeof v1UnitPaths === 'function' ? v1UnitPaths({ fixture, context, work }) : v1UnitPaths);
   work = await readWork(context.repo, context.workPath);

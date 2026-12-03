@@ -184,10 +184,11 @@ test('远程安装 Roblox 固定提交闭包且不下载其他游戏栈', async 
   const remote = fakeRemoteRepository();
   const options = { projectRoot: project, stacks: ['roblox'], repo: REPOSITORY, ref: 'main', cacheRoot: cache, env: {}, fetchImpl: remote.fetchImpl };
   const preview = await installRemoteSkills({ ...options, dryRun: true });
+  const version = JSON.parse(readFileSync(join(SOURCE_ROOT, 'skills/app-creator-workflow/workflow-version.json'), 'utf8')).releases.at(-1).version;
   assert.equal(preview.changed, false);
   assert.equal(preview.remote.payloadDownloaded, 0);
   assert.deepEqual(remote.requests, ['packages/installer/catalog.json', 'skills/app-creator-workflow/workflow-version.json']);
-  assert.equal(preview.workflow.targetVersion, '1.0.0');
+  assert.equal(preview.workflow.targetVersion, version);
   assert.equal(existsSync(join(project, '.agents')), false);
   // 使用独立远程引导入口，验证其自己的栈枚举及下载后的完整安装闭包。
   const installed = await runRemoteBootstrap([project, '--repo', REPOSITORY, '--ref', 'main', '--stack', 'roblox'], {

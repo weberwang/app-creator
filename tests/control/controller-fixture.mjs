@@ -125,6 +125,9 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
 
   const planPath = `${prefix}/module-plan.json`;
   const plan = withModuleRules({ schemaVersion: '1.0', workItemId: target.workItemId, objectId: target.visual.objectId,
+    ...(target.visual.levelAssemblyRequired ? { levelAssembly: { scope: 'assembly', assemblySource: 'editor',
+      entryPath: 'assets/level.ts', representativeLevelId: 'fixture-level',
+      parts: [{ partId: 'wall', kind: 'reusable', purpose: '限制通行', constraints: '保持碰撞边界' }] } } : {}),
     ...(target.workItemType === 'DISPLAY_LAYER' ? { hostId: target.visual.hostId } : {}),
     dependencies: [], entries: [['function', 'open'], ['state', 'ready'], ['step', 'enter']].map(([kind, id]) => ({
       kind, id, description: `测试 ${kind} ${id}`, acceptance: '满足约定结果', requirementId: 'fixture-requirement-1', command: 'node --version',

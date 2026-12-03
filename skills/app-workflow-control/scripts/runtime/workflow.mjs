@@ -23,14 +23,15 @@ import { inspectExecution, validateExecutionState } from './execution-state.mjs'
 import { assertFunctionSnapshotFiles } from './function-baseline-files.mjs';
 import { invalidateSingleDomainEvidence } from './visual-domain-invalidation.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
-import { isWorld3D, validateWorld3DDesignPreflight, world3dModelArchiveEvidenceRoot } from './world3d-contract.mjs';
+import { isWorld3D, validateWorld3DDesignPreflight } from './world3d-contract.mjs';
 import { invalidateWorld3DEvidence, invalidateWorld3DVisual, assertFunctionDesignRoute } from './world3d-lifecycle.mjs';
 import { isWorld2D, validateWorld2DDesign, freezeWorld2DDesign, assertFrozenWorld2DDesign, invalidateSceneDesign } from './scene-design-contract.mjs';
-import { captureWorldHudAssets, isWorldHudReturn } from './world3d-hud.mjs';
+import { isWorldHudReturn } from './world3d-hud.mjs';
 import { freezeSampleResult } from './production-samples.mjs';
 import { functionCoverageOrigins } from './integration-system-sources.mjs';
-import { freezeModulePlan, assertModuleStage, assertFoundationDesignPack, assertFrozenModulePlan, freezeModuleRuntime, assertModuleRuntime } from './module-stages.mjs';
+import { freezeModulePlan, assertModuleStage, assertFoundationDesignPack, assertFrozenModulePlan, freezeModuleRuntime, assertModuleRuntime, archiveModuleVisual } from './module-stages.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
+import { invalidateLevelAssembly } from './level-assembly.mjs';
 import { inspectStatusRoutes } from './status-routes.mjs';
 import { assertGameProjectReady, freezeGameGrilling, inspectGameProject, isGameProject } from './game-project.mjs';
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
@@ -125,7 +126,7 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
   try {
     assertTransitionInputs(repo, work, work.globalState);
     if (checkFunctionBaseline) assertFunctionBaseline(repo, work, { historical });
-    if (work.globalState !== 'RETURN' && ((work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work);
+    if (work.globalState !== 'RETURN' && ((work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work, { historical });
   } catch (error) {
     blocking.push(error.message);
   }
@@ -159,8 +160,8 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
   }
   if (['VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING', 'COMPLETE'].includes(work.globalState)) {
     try {
-      if (work.globalState === 'COMPLETE') assertFinalCompletion(repo, work);
-      else assertReadyToPass(repo, work);
+      if (work.globalState === 'COMPLETE') assertFinalCompletion(repo, work, { historical });
+      else assertReadyToPass(repo, work, { historical });
     } catch (error) { blocking.push(error.message); }
   }
   if (['PASSED', 'INTEGRATING', 'COMPLETE'].includes(work.globalState)) {
@@ -406,6 +407,7 @@ async function enterReturn({ repo, workItem, work, from, args }) {
   }
   invalidateReturnGates(work, affected, returnState);
   invalidateReturnVisual(repo, work, affected, invalidatedRefs);
+  invalidateLevelAssembly(work, invalidatedRefs, affected);
   if (work.visual?.moduleRuntimeRef?.path) {
     invalidatedRefs.push({ path: work.visual.moduleRuntimeRef.path, state: 'V5' });
     delete work.visual.moduleRuntimeRef;
@@ -699,7 +701,7 @@ function assertFunctionBaselineInContext(repo, work, { historical = false } = {}
   assertFunctionDesignRoute(work, snapshot);
   if (snapshot.schemaVersion !== VERSION || snapshot.workItemId !== work.workItemId || snapshot.projectId !== work.projectId || snapshot.stack !== work.stack || snapshot.objectId !== work.visual.objectId) throw new WorkflowError('功能基线工作项、项目或对象身份错绑');
   if (snapshot.mode === 'module-plan') {
-    assertFrozenModulePlan(repo, work, snapshot);
+    assertFrozenModulePlan(repo, work, snapshot, { historical });
     assertModuleRuntime(repo, work, { historical });
     if (work.visual.stage === 'V5' && (work.visual.functionDependencies ?? []).length) validateFeatureDependencies(repo, work, historical ? (root, source) => inspectFunctionSource(root, source, { historical: true }) : inspectFunctionSource);
     return;
@@ -954,26 +956,11 @@ async function advanceVisualLocked({ repo, workItem, to }) {
     if (isWorld3D(work)) withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V4'] }, () => {});
   }
   const previousState = work.globalState;
-  const archive = { visualStage: work.visual.stage, implementationPackageRef: work.implementationPackageRef, evidenceRef: work.evidenceRef, planningRef: work.planningRef ?? null, revision: work.revision };
-  if (to === 'V3') archive.versionVisualSnapshot = structuredClone(work);
-  if (isWorld3D(work) && work.visual.stage === 'V3' && !(isWorldHudReturn(work) && work.visual.modelProductionBasisRef)) {
-    // 在 V3 推进时固定已确认的制作依据，避免后续改写风险或模型规格绕过首件依赖。
-    archive.world3dModelProductionBasis = { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId, domainEvidenceRef: work.visual.domainEvidenceRef };
-  }
-  if (isWorld3D(work) && work.visual.stage === 'V4') {
-    // 复用现有阶段归档冻结试接来源，V5 不能重绑资源评审来绕过 V4 工程验证。
-    archive.world3dModelBaseline = { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId, evidenceRoot: world3dModelArchiveEvidenceRoot(repo, work), assetReviewRef: work.assetReviewRef, domainEvidenceRef: work.visual.domainEvidenceRef, snapshotVersion: '1.0' };
-    archive.world3dHudAssets = captureWorldHudAssets(work);
-  }
-  const archivePath = `${work.evidenceRoot}/archive-${work.visual.stage}-${work.revision + 1}.json`;
-  if (work.implementationPackageRef || work.evidenceRef || archive.world3dModelProductionBasis || archive.versionVisualSnapshot) await atomicWriteJson(repo, archivePath, archive);
-  if (archive.world3dModelProductionBasis) work.visual.modelProductionBasisRef = fileDigest(repo, archivePath);
-  if (archive.world3dModelBaseline) work.visual.modelBaselineRef = fileDigest(repo, archivePath);
+  const archivePath = await archiveModuleVisual(repo, work, to, fileDigest);
   if (work.implementationPackageRef?.path) (work.invalidatedRefs ??= []).push({ path: work.implementationPackageRef.path, state: work.visual.stage });
   if (work.evidenceRef?.path) (work.invalidatedRefs ??= []).push({ path: work.evidenceRef.path, state: work.visual.stage });
   if (work.planningRef?.path) (work.invalidatedRefs ??= []).push({ path: work.planningRef.path, state: work.visual.stage });
   work.visual.stage = to;
-  if (to === 'V3') work.visual.versionDesignSnapshotRef = fileDigest(repo, archivePath);
   if (functionBaselineRef) work.visual.functionBaselineRef = functionBaselineRef;
   work.implementationPackageRef = null;
   work.evidenceRef = null;
@@ -989,9 +976,9 @@ async function advanceVisualLocked({ repo, workItem, to }) {
   }
   work.revision += 1;
   work.transitionHistory ??= [];
-  work.transitionHistory.push({ from: `${previousState}/${archive.visualStage}`, to: `${work.globalState}/${to}`, revision: work.revision });
+  work.transitionHistory.push({ from: `${previousState}/${VISUAL_STAGES[currentIndex]}`, to: `${work.globalState}/${to}`, revision: work.revision });
   await atomicWriteJson(repo, workItem, work);
-  return response({ status: 'PASS', work, changed: true, metadata: { archivedStage: archive.visualStage, archivePath } });
+  return response({ status: 'PASS', work, changed: true, metadata: { archivedStage: VISUAL_STAGES[currentIndex], archivePath } });
 }
 /** status 与 check 共用只读诊断，不执行工作命令也不改 JSON。 */
 export function inspect({ repo, workItem, check = false }) {

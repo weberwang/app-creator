@@ -159,6 +159,8 @@ async function withTemporaryProject(t, action) {
 }
 
 const repositoryFixture = createRepositoryFixture();
+/** 远程引导应报告请求快照中实际打包的工作流版本。 */
+const fixtureWorkflowVersion = JSON.parse(repositoryFixture.blobs.get('skills/app-creator-workflow/workflow-version.json')).releases.at(-1).version;
 
 /** 独立远程引导覆盖真实 Expo 清单与领域资源，不下载未选择的其他技术栈。 */
 test('独立 bootstrap 可离线安装 Expo 及其领域合同', async (t) => {
@@ -166,7 +168,7 @@ test('独立 bootstrap 可离线安装 Expo 及其领域合同', async (t) => {
     const { fetchImpl, requests } = createFakeFetch(repositoryFixture);
     const result = await runRemoteBootstrap([project, '--repo', REPOSITORY, '--ref', 'main', '--stack', 'expo'], { fetchImpl, cacheRoot, env: {} });
     assert.deepEqual(result.remote.stacks, ['expo']);
-    assert.equal(result.workflow.targetVersion, '1.0.0');
+    assert.equal(result.workflow.targetVersion, fixtureWorkflowVersion);
     assert.equal(result.workflow.status, 'first-install');
     assert.deepEqual(result.remote.selectedDirectories, expectedRootsFor(['expo']));
     const paths = requests.filter((request) => request.kind === 'raw').map((request) => request.path);
@@ -278,7 +280,7 @@ test('dry-run 仅下载引擎和目录元数据，不取技能载荷或写入项
     assert.equal(result.remote.dryRun, true);
     assert.equal(result.remote.payloadDownloaded, 0);
     assert.equal(result.remote.metrics.metadataDownloaded, 2);
-    assert.equal(result.workflow.targetVersion, '1.0.0');
+    assert.equal(result.workflow.targetVersion, fixtureWorkflowVersion);
     assert.ok(!existsSync(join(project, '.agents')));
     assert.ok(BOOTSTRAP_PATHS.every((path) => rawPaths.includes(path)));
     assert.ok(rawPaths.includes('packages/installer/catalog.json'));

@@ -75,6 +75,8 @@ async function checkInstalledCapabilities(root, { stack, primary, required, nati
     // 按源清单区分跨栈方法，避免安装产物漏发适配文件时误跳过原生模式检查。
     if (COMMON_SKILLS.includes(capability) && !existsSync(join(SOURCE_ROOT, 'skills', capability, 'native-adapters.json'))) continue;
     assert.ok(profile.capabilitySkills.includes(capability), `${stack} 未声明能力 ${capability}`);
+    // 3D 场景工作流在自身入口按步骤交接给已选择的栈，无需原生模式读取器。
+    if (capability === 'app-3d-scene-workflow') continue;
     const manifest = JSON.parse(readFileSync(join(root, capability, 'native-adapters.json'), 'utf8'));
     const modes = manifest.adapters[stack];
     assert.ok(modes?.length, `${stack}/${capability} 缺少原生模式`);

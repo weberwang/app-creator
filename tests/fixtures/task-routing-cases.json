@@ -163,5 +163,23 @@
     "prompt": "帮我做好 itch.io 离线预检和频道清单，暂时不要上传。",
     "expected": {"stack": "phaser", "mode": "standard", "primary": "app-release", "required": [], "excluded": ["app-project-foundation"]},
     "installedFiles": ["app-release/references/channel-platforms/itchio.md", "app-release/scripts/channel-candidate-inventory.mjs"]
+  },
+  {
+    "id": "unity-modular-first-level",
+    "kind": "combo",
+    "stacks": ["unity"],
+    "evidence": "已确认 Unity 三维游戏要建立第一批可复用的墙、坡道和门洞。需要制作首批新模型，并用同一个编辑器工程验证首关和拼接变式。",
+    "prompt": "先按跑跳和开门机制定首关装配方案，再从代表设计稿整理所需部件，贯通白模、正式资源及关卡试接。",
+    "expected": {"stack": "unity", "mode": "standard", "primary": "app-3d-scene-workflow", "required": ["app-asset-workflow"], "excluded": ["app-ui-layout"]},
+    "installedFiles": ["app-domain-toolkit/references/level-assembly.md", "app-workflow-control/scripts/runtime/level-assembly.mjs"]
+  },
+  {
+    "id": "phaser-add-level-data",
+    "kind": "near-miss",
+    "stacks": ["phaser"],
+    "evidence": "Phaser 游戏已用固定机制和可编辑配置加载关卡，第二关所需平台、机关和美术部件全部存在，也已确定第二关布局。",
+    "prompt": "使用现有部件和配置增加第二关，在正式入口验证路径、机关以及完成后能重试。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-gameplay-development", "required": [], "excluded": ["app-asset-workflow", "app-ui-layout"]},
+    "installedFiles": ["app-domain-toolkit/references/game-content-playtesting.md", "app-domain-toolkit/references/level-assembly.md"]
   }
 ]

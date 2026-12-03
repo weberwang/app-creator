@@ -3,6 +3,7 @@ import { productionIdentity, validateProductionScope } from './production-scope.
 import { assertRunnableCommand } from './runnable-command.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { assertModuleDomain, assertResolvedModuleRules } from './module-plan-rules.mjs';
+import { validateLevelAssemblyPlan } from './level-assembly.mjs';
 
 // 二维要素独立登记并沿用现有验收字段，避免只靠流程或状态名称推断画面内容。
 const kinds = ['element', 'function', 'state', 'step', 'transition', 'progress'];
@@ -14,9 +15,10 @@ export function samePlanRef(repo, left, right) {
 }
 
 /** 按明确的小合同读取计划，完整性以本轮范围及每项可验证的验收结果为准。 */
-export function readModulePlan(repo, work) {
+export function readModulePlan(repo, work, { historical = false } = {}) {
   const path = productionIdentity(repo, work.visual.modulePlanRef, 'V1 模块方案');
   const plan = readJson(repo, path, 'V1 模块方案');
+  validateLevelAssemblyPlan(repo, work, plan, { historical });
   if (plan?.schemaVersion !== '1.0' || plan.workItemId !== work.workItemId || plan.objectId !== work.visual.objectId
     || (work.workItemType === 'DISPLAY_LAYER' && plan.hostId !== work.visual.hostId)) {
     throw new WorkflowError('V1 模块方案未绑定当前工作项、对象或宿主');
