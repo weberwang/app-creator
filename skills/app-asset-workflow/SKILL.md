@@ -39,6 +39,8 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 
 ## 生产闭环
 
+V4 同批交付多张正式 PNG 或用户独立要求核对位图规格时，按[素材批检与人工预览](references/technical-processing.md#raster-batch-review)从现有素材规格生成逐项技术结果。来源和授权按[资源来源记录](references/asset-provenance.md#source-rights)沿正式文件维护。
+
 移动平台原生系统启动屏按[系统启动屏制作与交付](../app-domain-toolkit/references/system-launch-screen.md#制作输入与资源交付)在基础工程范围完成设计依据、图标和背景制作、平台资源导出及原生配置接入，画面交用户人工检查。制作源与平台变体沿用现有资源清单，具体执行采用该规范的原生启动屏任务。
 
 任务仅制作商店展示截图或宣传图时，转到[商店素材制作](../app-release/references/store-marketing-assets.md)，复用已确认品牌及游戏视觉；下述运行时对象的 V2/V3、技术导入与 V5 装配不作为宣传图制作步骤。实际游戏截图须真实采集，原图与营销加工图分开，不把宣传图注册为运行资源；修改游戏本身时仍走对应对象流程。

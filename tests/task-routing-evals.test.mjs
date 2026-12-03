@@ -54,10 +54,14 @@ function checkRoutingEntry(root) {
     assert.ok(entry.includes(`(references/task-routing.md#${section})`), `统一入口缺少路由链接 ${section}`);
     assert.ok(extractMarkdownSection(routing, section).trim(), `路由参考缺少目标章节 ${section}`);
   }
+  for (const reference of ['game-production-extensions', 'other-game-engines']) {
+    assert.ok(entry.includes(`(references/${reference}.md)`), `统一入口缺少按需参考 ${reference}`);
+    assert.ok(existsSync(join(root, 'app-creator-workflow/references', `${reference}.md`)), `未分发 ${reference}`);
+  }
 }
 
 /** 从安装目录读取能力并解析当前栈的原生章节，防止源码环境掩盖交付缺失。 */
-async function checkInstalledCapabilities(root, { stack, primary, required }) {
+async function checkInstalledCapabilities(root, { stack, primary, required, nativeReference }) {
   if (!stack) {
     for (const capability of [primary, ...required].filter(Boolean)) {
       assert.ok(existsSync(join(root, capability, 'SKILL.md')), `缺少已安装的公共技能 ${capability}`);
@@ -77,6 +81,10 @@ async function checkInstalledCapabilities(root, { stack, primary, required }) {
     for (const { sourceSkill } of modes) {
       const result = loadNativeMode({ stack, capability, sourceSkill, skillsRoot: root });
       assert.equal(result.sourceSkill, sourceSkill);
+      if (capability === primary && nativeReference) {
+        assert.ok(result.resources.some(({ path, available }) => path === nativeReference && available),
+          `${stack}/${capability} 原生模式缺少可读取的 ${nativeReference}`);
+      }
     }
   }
 }
@@ -91,7 +99,7 @@ test('自然语言路由用例可从目标安装组合读取', async (t) => {
     rmSync(tempRoot, { recursive: true, force: true });
   });
   const installations = new Map();
-  for (const { id, stacks, expected } of cases) {
+  for (const { id, stacks, expected, installedFiles = [] } of cases) {
     await t.test(id, async () => {
       const key = [...stacks].sort().join('-');
       if (!installations.has(key)) {
@@ -101,7 +109,26 @@ test('自然语言路由用例可从目标安装组合读取', async (t) => {
         checkRoutingEntry(destination);
         installations.set(key, destination);
       }
-      await checkInstalledCapabilities(installations.get(key), expected);
+      const installedRoot = installations.get(key);
+      await checkInstalledCapabilities(installedRoot, expected);
+      for (const path of installedFiles) {
+        assert.ok(existsSync(join(installedRoot, path)), `${id} 未分发 ${path}`);
+      }
     });
+  }
+});
+
+test('游戏开发技能对照含 79 项与路由器，且当前落点确实存在', () => {
+  const mapping = new URL('../docs/gamedev-skill-integration.md', import.meta.url);
+  const rows = Array.from(readFileSync(mapping, 'utf8').matchAll(
+    /^\| \[`([^\x60]+)`\]\(https:\/\/github\.com\/gamedev-skills\/awesome-gamedev-agent-skills\/blob\/[a-f0-9]{40}\/[^)]+\/SKILL\.md\) \| ([^|]+) \| \[[^\]]+\]\((\.\.\/skills\/[^)]+)\) \|$/gm,
+  ));
+  assert.equal(rows.length, 80);
+  assert.equal(new Set(rows.map(([, id]) => id)).size, 80);
+  assert.equal(rows.filter(([, , type]) => type === '按需参考').length, 28);
+  for (const [, id, , target] of rows) {
+    const file = new URL(target, mapping);
+    file.hash = '';
+    assert.ok(existsSync(file), `${id} 对照引用缺失 ${target}`);
   }
 });

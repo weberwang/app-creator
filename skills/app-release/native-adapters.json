@@ -115,6 +115,18 @@
       "onDemand": true
     },
     {
+      "id": "steam",
+      "path": "references/channel-platforms/steam.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo"],
+      "onDemand": true
+    },
+    {
+      "id": "itchio",
+      "path": "references/channel-platforms/itchio.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo"],
+      "onDemand": true
+    },
+    {
       "id": "taptap-cli",
       "path": "references/channel-platforms/taptap.md",
       "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],

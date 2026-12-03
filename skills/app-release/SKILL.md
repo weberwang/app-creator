@@ -5,7 +5,7 @@ description: "为游戏或应用准备可追溯候选版本，核对第三方配
 
 # 候选交付与发布准备
 
-目标包含 YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 时，先按[渠道平台接入](references/channel-platform-integration.md)核对已选宿主、地区、应用身份、引擎路线及实际能力，再只读取对应平台专项。需求期安排渠道确认、基础工程打通最小产物、功能期完成适配、最终集成逐渠道验证。发布准备核对当前候选与资料，分别记录上传、提审、审核结果和上线。
+目标包含 Steam、itch.io、YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 时，先按[渠道平台接入](references/channel-platform-integration.md)核对已选宿主、地区、应用身份、引擎路线及实际能力，再只读取对应平台专项。需求期安排渠道确认、基础工程打通最小产物、功能期完成适配、最终集成逐渠道验证。发布准备核对当前候选与资料，分别记录上传、提审、审核结果和上线。
 
 YouTube Playables 按[游戏大本营专项](references/channel-platforms/youtube-playables.md)准备专用 Web 导出、SDK 生命周期接线、ZIP、Test Suite 验证、缩略图和 IARC 分级。开发者门户按已授权的步骤处理上传、提审和发布。
 

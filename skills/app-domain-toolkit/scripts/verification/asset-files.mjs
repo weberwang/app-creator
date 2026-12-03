@@ -11,7 +11,7 @@ const LIMITATIONS = [
 ];
 
 /** 区分外部资源标识与非法本地路径，不把远程地址误报为本地缺失。 */
-function isExternal(value) {
+export function isExternal(value) {
   return /^(?:[a-z][a-z0-9+.-]*:\/\/|data:)/i.test(value);
 }
 
@@ -53,8 +53,8 @@ function parseConsumers(values, tasks) {
   return bindings;
 }
 
-/** 读取原有单素材规格并核对显式文件和消费者，不变更任何输入文件。 */
-export function inspectAssetFiles(repo, taskPaths, consumerValues = []) {
+/** 读取批次使用的原有素材规格，避免不同检查对空条目和重复身份作出不同结论。 */
+export function readAssetTasks(repo, taskPaths) {
   if (!Array.isArray(taskPaths) || !taskPaths.length) throw new Error('至少提供一个 --task');
   const tasks = new Map();
   for (const taskPath of taskPaths) {
@@ -66,6 +66,12 @@ export function inspectAssetFiles(repo, taskPaths, consumerValues = []) {
     if (tasks.has(task.assetId)) throw new Error(`素材 assetId 重复：${task.assetId}`);
     tasks.set(task.assetId, { task, taskPath });
   }
+  return tasks;
+}
+
+/** 读取原有单素材规格并核对显式文件和消费者，不变更任何输入文件。 */
+export function inspectAssetFiles(repo, taskPaths, consumerValues = []) {
+  const tasks = readAssetTasks(repo, taskPaths);
   const bindings = parseConsumers(consumerValues, tasks);
   const assets = [];
   for (const [assetId, { task, taskPath }] of tasks) {

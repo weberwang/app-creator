@@ -1,6 +1,6 @@
 # 渠道平台接入
 
-用于已选择 YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 的游戏／应用。渠道是分发宿主或商店，不等于引擎技术栈、操作系统或广告聚合网络；同一项目可有多个渠道候选，但不默认全部接入。沿用七阶段、现有 MODULE／INTEGRATION／RELEASE 和[任务最小约定](../../app-creator-workflow/references/output-files.md#每项任务的最小约定)，不增加状态机、审批层或控制器字段。
+用于已选择 Steam、itch.io、YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 的游戏／应用。渠道是分发宿主或商店，不等于引擎技术栈、操作系统或广告聚合网络；同一项目可有多个渠道候选，但不默认全部接入。沿用七阶段、现有 MODULE／INTEGRATION／RELEASE 和[任务最小约定](../../app-creator-workflow/references/output-files.md#每项任务的最小约定)，不增加状态机、审批层或控制器字段。
 
 ## 确认渠道与实现路线
 
@@ -10,6 +10,8 @@
 
 | 渠道 | 交付与宿主 | 按需读取 |
 | --- | --- | --- |
+| Steam | 按实际目标桌面系统准备可分发候选及 depot | [Steam](channel-platforms/steam.md) |
+| itch.io | 根据已选页面准备桌面、Android 或 HTML 候选 | [itch.io](channel-platforms/itchio.md) |
 | YouTube Playables | 平台托管的独立 Web 候选，ZIP 通过开发者门户提交 | [YouTube Playables](channel-platforms/youtube-playables.md) |
 | CrazyGames | 平台承载的 Web 游戏，区分 Basic Launch 与 Full Launch | [CrazyGames](channel-platforms/crazygames.md) |
 | 微信小游戏 | 微信小游戏工程及其实际宿主，不是普通网页或小程序页面工程 | [微信小游戏](channel-platforms/wechat-minigame.md) |

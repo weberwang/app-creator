@@ -8,6 +8,8 @@
 
 第 2 阶段定义新产品、扩展主题内容或调整核心体验时，按[必要元素设计与氛围设计](../../app-product-planning/SKILL.md#essential-elements-and-atmosphere)推演用户路径，再将选用项纳入产品规格。
 
+有硬截止时间的游戏项目，把[限时范围与候选检查](game-production-extensions.md#game-jam)纳入立项及实施计划；单一体验假设用[问题原型](game-production-extensions.md#prototype-fast)辅助第 2 阶段或 V1 的现有验证。功能调整后在既有资料里[同步游戏设计](game-production-extensions.md#game-docs)和证据引用。
+
 | 阶段 | 产出 | 推进条件 | Grilling 时机 |
 | --- | --- | --- | --- |
 | 1. 玩法与题材立项 `commercial-initiation` | 游戏玩法、题材及核心吸引力构想；成本估算由独立商业或制作管理流程处理 | 人工确认构想并完成一次 Grilling；实质改变构想时复核变化部分 | 人工确认构想后固定一次 |
@@ -119,6 +121,7 @@ Unity、Cocos、Phaser、Three.js 的 Android/iOS 按[移动 SDK 复用](../../a
 | 任务 | 入口与状态 | 必须保留 |
 | --- | --- | --- |
 | 事实查询、纯文案或注释 | 直接完成，通常无需 Work Item | 本次差异检查和真实交付说明 |
+| 独立核对已列规格的 PNG 批次 | 直接调用[素材批检](../../app-asset-workflow/references/technical-processing.md#raster-batch-review) | 既有规格、逐项技术结果及按需人工预览 |
 | 独立生成或制作三维模型 | 直接调用 `$app-3d-modeling` 的独立模型任务入口，无需先进入场景阶段 | 模型简报、适用人工确认、实际产物及回读结果 |
 | 单个本地工程修复 | `init --mode light --type MODULE`，从 REVIEW 开始 | F0范围、F1验收、F2方案质量、F3工程证据，且仅一个独立执行单元 |
 | 普通功能、视觉、跨模块或完整项目 | 默认 `standard`，从 INTAKE 开始 | 现有阶段、质量门、原生专业规范及必要人工确认 |

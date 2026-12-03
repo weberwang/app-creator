@@ -6,7 +6,7 @@
 
 在目标工程根目录执行，维护仓库使用 `skills/` 替换 `.agents/skills/`；先预检已有内容，再安装。以下例子是 Unity 原生目标，Cocos／Phaser／Three.js 将 `--engine` 换为实际引擎：
 
-Unity 接入需要 [UniTask 依赖与程序集配置](../../app-stack-unity/references/engineering.md#unity-async)。预览会列出包版本与来源，源码安装器检查目标工程声明。
+Unity 接入需要读取所安装 Unity 栈的 `app-stack-unity/references/engineering.md` 中 `unity-async` 章节，核对 UniTask 依赖与程序集配置。预览会列出包版本与来源，源码安装器检查目标工程声明。
 
 ```sh
 node .agents/skills/app-release/scripts/install-taptap-ads.mjs --project . --engine unity --target native --dry-run

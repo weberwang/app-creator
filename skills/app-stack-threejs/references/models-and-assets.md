@@ -6,6 +6,8 @@
 
 优先使用 GLTFLoader。只有模型确有需要时登记 Draco、meshopt 或 KTX2 loader，包含 decoder/transcoder 运行部署文件、地址、缓存、CSP 与动态恢复能力。核对 glTF 内部 Scene、节点、纹理和材质槽实际名字与资产登记，网络文件和加载器成功不证明模型结构、质感或完整动画达标。
 
+优化 GLB 时按[模型消费者结构回读](glb-consumer-contract.md)比较优化前后正式消费者依赖的名称、挂点、层级、动画和材质槽。
+
 角色使用 `SkeletonUtils.clone` 创建独立 Skeleton/SkinnedMesh 场景实例，并由具体实例拥有 AnimationMixer、Action 和角色状态。停用时停止并移除 Action、清掉 mixer root 缓存。动画 bounds、姿势、旋转碰撞和物理边界分别验证。
 
 ## PBR 与内存

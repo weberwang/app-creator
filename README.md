@@ -13,12 +13,12 @@
 - **按需处理音频**：非游戏客户端按[App 音频工作流](skills/app-domain-toolkit/references/app-audio.md)区分提示、播放、录音／语音和平台通知，无需求则跳过；游戏按[音效生产流程](skills/app-audio/references/sfx-production.md)设计与制作适用素材。分别记录文件技术、实际运行与用户听感，不默认增加声音或后台能力。
 - **组织跨场景功能**：明确导航框架、主页、共享路由和弹窗的职责，复用共享实现并验证实际组合。
 - **持续交付**：支持局部修复、功能增量、质量审核、项目整理和发布准备，保留继续工作所需的有效记录。
-- **接入渠道**。按选定目标核对 SDK、构建、资料与上线要求，覆盖 YouTube Playables、CrazyGames、微信／抖音小游戏、TapTap 及移动商店。[渠道接入规范](skills/app-release/references/channel-platform-integration.md)
+- **接入渠道**。按选定目标核对 SDK、构建、资料与上线要求，覆盖 Steam、itch.io、YouTube Playables、CrazyGames、微信／抖音小游戏、TapTap 及移动商店。[渠道接入规范](skills/app-release/references/channel-platform-integration.md)
 - **发布 YouTube Playables**。准备 Web SDK、ZIP、Test Suite 验证与开发者门户提审资料。[YouTube Playables 接入与发布](skills/app-release/references/channel-platforms/youtube-playables.md)
 - **发布与运营 TapTap**。运行时覆盖 Unity C#、三引擎 Tap 小游戏 TypeScript 和 Node.js 协议。通过官方 CLI 管理资料、包体、审核、测试及运营。[运行时与代码复用](skills/app-release/references/taptap-runtime-integration.md) · [材料与政策](skills/app-release/references/taptap-materials-policy.md) · [官方 CLI](skills/app-release/references/channel-platforms/taptap.md)
 - **选择 SDK**：所有渠道先[列必接项、集中多选并等待确认](skills/app-release/references/channel-sdk-selection.md)，再按引擎／语言统一复用代码接入；已有明确选择直接沿用，广告聚合互斥、必要依赖与材料一并说明，未确认不默认安装或接线。
 
-这是技能、工具和工作流集合。引擎、SDK、素材工具及实际运行环境按所选技术栈另行准备；安装技能后，再由助手检查当前任务所需的环境。
+这是技能、工具和工作流集合。引擎、SDK、素材工具及实际运行环境按所选技术栈另行准备；安装技能后，再由助手检查当前任务所需的环境。游戏专项按需求读取，包括素材批检、NPC 与对话、包体归因及 GLB 结构回读。上游逐项去向和当前适用范围见[游戏技能对照](docs/gamedev-skill-integration.md)。
 
 ### 离线生成模型 LOD
 

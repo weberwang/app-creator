@@ -845,7 +845,7 @@ setBannerVisibility(slotId, visible): Promise<BannerVisibilityResult> // 展示�
 
 V5 为人工视觉验收提供相同相机、光照、时间与游戏状态的检查要点，并检查移动、碰撞、动画、切场景/重进和失败恢复；未实际执行的项目标记未验证。需要截图或检查图时提供给用户人工检查，只有用户明确要求自动视觉验证时才自动分析截图，真机运行验收须另有明确授权。记录实际取得的 renderer.info、加载时间与退出后的资源基线。资产处理工具按项目选择；不得自动上传素材或申请外部付费生成。
 
-参考：[glTF 官方加载器](https://threejs.org/docs/pages/GLTFLoader.html)、[资源释放](https://threejs.org/manual/pages/cleanup.html)、[插件接入](#mode-threejs-game-plugins)。
+参考：[glTF 官方加载器](https://threejs.org/docs/pages/GLTFLoader.html)、[资源释放](https://threejs.org/manual/pages/cleanup.html)、[插件接入](#mode-threejs-game-plugins)。优化正式 GLB 后按[GLB 消费者合同](./glb-consumer-contract.md)核对挂点、层级、动画和材质。
 
 静态 GLB 资产验收命令见 [`validate-model.mjs`](../scripts/validate-model.mjs)，清单范例见 [`model-manifest.example.json`](./model-manifest.example.json)：`node .agents/skills/app-stack-threejs/scripts/validate-model.mjs --repo <项目目录> --manifest <模型清单.json>`。将实际命令写入实施单元的 `acceptanceCommands`；`asset.sceneId` 是需唯一匹配的 glTF 内部 `scene.name`，游戏场景归属另由资源条目的 `scene_id` 记录。
 

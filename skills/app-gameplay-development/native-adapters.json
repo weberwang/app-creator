@@ -49,6 +49,12 @@
   },
   "sharedWorkflows": [
     {
+      "id": "mechanism-validation",
+      "path": "references/mechanism-validation.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],
+      "onDemand": true
+    },
+    {
       "id": "game-design-exploration",
       "path": "../app-domain-toolkit/references/game-design-exploration.md",
       "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],

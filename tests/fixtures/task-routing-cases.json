@@ -118,5 +118,50 @@
     "evidence": "对话发生在一个安装了 Unity 技能的工程中。",
     "prompt": "一句话解释场景和预制体的区别，我只想了解概念，不用改项目。",
     "expected": {"stack": null, "mode": "direct", "primary": null, "required": [], "excluded": ["app-gameplay-development", "app-project-foundation"]}
+  },
+  {
+    "id": "raster-batch-qa",
+    "kind": "near-miss",
+    "stacks": ["cocos"],
+    "evidence": "本轮只提供三份素材规格及项目内 PNG，不更改运行资源。",
+    "prompt": "核对这批正式 PNG 的尺寸、裁切边界和透明度，给我一页预览供人工确认。",
+    "expected": {"stack": null, "mode": "direct", "primary": "app-asset-workflow", "required": [], "excluded": ["app-image-optimization"]},
+    "installedFiles": ["app-domain-toolkit/scripts/image/asset-raster-batch.mjs", "app-asset-workflow/references/technical-processing.md"]
+  },
+  {
+    "id": "unity-player-size-attribution",
+    "kind": "near-miss",
+    "stacks": ["unity"],
+    "evidence": "有同次构建的 Unity Editor 日志和交付包，下载体积超预算；本轮是包体调查。",
+    "prompt": "根据这次打包资料找出主要占用并区分报表尺寸和实际交付包尺寸。",
+    "expected": {"stack": "unity", "mode": "standard", "primary": "app-quality-review", "required": [], "excluded": ["app-image-optimization", "app-release"], "nativeReference": "app-stack-unity/references/unity-build-size.md"},
+    "installedFiles": ["app-stack-unity/scripts/build-size-report.mjs", "app-stack-unity/references/unity-build-size.md"]
+  },
+  {
+    "id": "threejs-optimized-attachment",
+    "kind": "near-miss",
+    "stacks": ["threejs"],
+    "evidence": "项目模型经优化后仍可加载，但运行时通过名称查找的手部挂点消失。",
+    "prompt": "用优化前后的两个 GLB 核对挂点、层级和动画，再用正式模型加载入口查实际引用。",
+    "expected": {"stack": "threejs", "mode": "standard", "primary": "app-3d-asset-pipeline", "required": [], "excluded": ["app-meshoptimize"], "nativeReference": "app-stack-threejs/references/glb-consumer-contract.md"},
+    "installedFiles": ["app-stack-threejs/scripts/glb-contract.mjs", "app-stack-threejs/references/glb-consumer-contract.md"]
+  },
+  {
+    "id": "roblox-patrol-interruption",
+    "kind": "near-miss",
+    "stacks": ["roblox"],
+    "evidence": "Roblox Place 的敌人角色已有正式行为树和导航。",
+    "prompt": "修复巡逻动作被追击抢占后没有退出的问题，验证再进巡逻不会沿用旧路线。",
+    "expected": {"stack": "roblox", "mode": "light", "primary": "app-gameplay-development", "required": [], "excluded": ["app-feedback"]},
+    "installedFiles": ["app-gameplay-development/references/mechanism-validation.md"]
+  },
+  {
+    "id": "phaser-itch-release-preflight",
+    "kind": "near-miss",
+    "stacks": ["phaser"],
+    "evidence": "Phaser Web 候选与既有 itch.io 页面已定位，明确只核对当前包。",
+    "prompt": "帮我做好 itch.io 离线预检和频道清单，暂时不要上传。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-release", "required": [], "excluded": ["app-project-foundation"]},
+    "installedFiles": ["app-release/references/channel-platforms/itchio.md", "app-release/scripts/channel-candidate-inventory.mjs"]
   }
 ]

@@ -29,6 +29,8 @@ V1 按本轮产品规格及实际玩法、模式、内容和配置确定全部�
 
 涉及对应机制时按需读[平台跳跃调参](references/gameplay-specialties.md#jump-tuning)、[存档写入与恢复](references/gameplay-specialties.md#save-recovery)或[动态镜头](references/gameplay-specialties.md#dynamic-camera)。
 
+NPC 决策与寻路、分支对话、动作输入、物理及类型专项按需读取[玩法机制与验证](references/mechanism-validation.md)。随机关卡、波次和长周期经济的工具选择继续使用[内容生产检查](../app-domain-toolkit/references/game-content-playtesting.md#tools)。
+
 Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素的编辑器还原](../app-domain-toolkit/references/editor-display-authoring.md)，同步交付正式可编辑源及适用的动态预览。
 
 ## 关键边界

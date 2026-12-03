@@ -12,7 +12,7 @@ const COMMON = 'app-release/references/channel-platform-integration.md';
 /** 选择规范必须在已安装项目独立可用，不能只在维护仓库中可见。 */
 const SDK_SELECTION = 'app-release/references/channel-sdk-selection.md';
 /** 发布平台专项通过公共技能安装，在对应引擎中按需加载。 */
-const PLATFORMS = ['youtube-playables', 'crazygames', 'wechat-minigame', 'douyin-minigame', 'taptap', 'google-play', 'app-store']
+const PLATFORMS = ['steam', 'itchio', 'youtube-playables', 'crazygames', 'wechat-minigame', 'douyin-minigame', 'taptap', 'google-play', 'app-store']
   .map((name) => `app-release/references/channel-platforms/${name}.md`);
 /** Playables 专项只在有明确 Web 接入路线的引擎原生模式中注册。 */
 const PLAYABLES_STACKS = new Set(['unity', 'cocos', 'phaser', 'threejs', 'flutter']);
@@ -88,6 +88,13 @@ for (const stack of STACKS) {
       const playables = loaded.resources.find((entry) => entry.path === 'app-release/references/channel-platforms/youtube-playables.md');
       assert.equal(playables?.kind, PLAYABLES_STACKS.has(stack) ? 'public-reference' : undefined);
       assert.equal(Boolean(playables?.available), PLAYABLES_STACKS.has(stack));
+      // 客户端栈可发现专项，实际能否发行仍由所选宿主及候选决定。
+      for (const channel of ['steam', 'itchio']) {
+        const reference = loaded.resources.find((entry) => entry.path === `app-release/references/channel-platforms/${channel}.md`);
+        const supported = ['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'expo'].includes(stack);
+        assert.equal(Boolean(reference?.available), supported, `${stack} 的 ${channel} 专项发现结果不符`);
+        assert.ok(!loaded.documents.some((entry) => entry.path === reference?.path), '渠道专项应按需加载');
+      }
       // 管理端资料跨栈分发不代表这些栈都具备 TapTap 客户端发布能力。
       const taptap = loaded.resources.find((entry) => entry.path === 'app-release/references/channel-platforms/taptap.md');
       assert.equal(taptap?.available, true, `${stack} 的 TapTap CLI 专项不可发现`);

@@ -49,4 +49,15 @@ Unity 2D 和 3D 项目的动态玩法镜头统一使用 Unity 官方包 **Cinema
 - 实际 Console、编译/域重载、PlayMode/测试和构建证据分别记录；无证据时标明未运行。完整模板按项目事实选择，不对每项改动强制整个 Unity 项目构建。
 - 未获单独明确授权不启动真机、Standalone/Player、不上传、不签名、不发布、不清理正在使用的资源。
 
+## 玩法与构建的按需复验
+
+| 改动 | 只检查实际命中的原生边界 |
+| --- | --- |
+| C# 生命周期与配置资产 | 验证启用、禁用和场景重入时订阅次数一致，初始化依赖可重复建立。共享 `ScriptableObject` 配置与每个实例的运行状态分别记录；要写运行值时明确复制或独立状态的生命周期。 |
+| 输入与物理 | 先回读当前 Input Handling、Input Action Map、物理步长和碰撞层。验证菜单与玩法切换只留一条输入路径；用相同输入序列复查暂停恢复、缓冲消费、高速穿透及支持帧率下的结果。 |
+| 动画、Tilemap 和导航 | 每项读取实际组件、包和项目配置。动画测状态打断和重新进入，Tilemap 测渲染与碰撞在改动帧的实际更新，导航测部分或不可达路径、重规划频率和实例回收。 |
+| 构建、裁剪和资源 | 回读已选择的 Build Profile、目标场景列表、编译后端、裁剪级别与 Addressables 内容。用正式构建结果核对场景、反射路径和资源能实际进入候选；涉及体积时读[包体归因](unity-build-size.md)。 |
+
+引擎例程参考[上游 Unity 专项](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/93d39af/skills/unity)，保留现有项目真实版本及[验证与依赖](verification.md)。
+
 来源：`skills/app-stack-unity/references/native-contracts.md#mode-unity-game-architecture`、`unity-development-workflow/references/project-discovery.md`、`unity-development-workflow/references/project-structure.md`。

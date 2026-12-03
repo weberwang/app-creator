@@ -34,6 +34,7 @@ description: "设计与验证应用和游戏界面的信息层级、操作、反
    按[显示结构约定](../app-domain-toolkit/references/reference-domain-display-ownership.md#公共显示结构约定)把布局树落实到本栈实际节点、Widget 或 DOM，区分显示挂载、功能归属与渲染顺序。V3 先按[节点最小化](../app-domain-toolkit/references/reference-domain-display-ownership.md#节点最小化)判断同一操作的视觉与交互能否共用节点，再按[随动与父子关系](../app-domain-toolkit/references/reference-domain-display-ownership.md#随动与父子关系)为确需分开的元素确定父级。V5 按确认结构还原并验证移动后的相对位置与命中。
 3. Unity 文本及国际化按 [UniText 与 JSON 配置](../unity-development-workflow/references/text-and-localization.md)检查安装并实施，异常时由用户选择修复或回退 TMP。Cocos、Phaser、Three.js 按[静态文本的可见表现](../app-domain-toolkit/references/ui-copy-principles.md#静态文本的可见表现)选择位图字体或独立文字图片，Flutter、Expo 使用各自本栈原生文本规范。按[文本宽度、缩放与换行](references/relative-layout.md#文本宽度缩放与换行)保持确认的阅读尺寸与断行，声明适配策略。读取当前栈原生模式引用的 `references/text-layout.md`，核实所选路线的排版能力，再落实断点、安全区、多语言、阅读尺寸放大和最小交互尺寸。
 4. 用真实内容及适用的最短、最长、空、错误和加载状态，按[布局与空间](../app-asset-workflow/references/interface-intent.md#layout-space)核对父子边界、内容撑高、滚动、层序与命中；覆盖适用的窄短屏、大字、安全区、键盘、焦点及状态变化。视觉优先级和设计截图默认交用户人工检查，未经明确授权不自动分析截图。
+   游戏支持键盘或手柄时，按真正的焦点树检查打开、关闭、页面切换和当前条目移除。焦点应落在可执行且滚动可见的控件，关闭浮层后应回到有效入口，鼠标与手柄交替操作时保留可恢复的焦点。HUD 的数值和状态由权威事件或现有绑定更新，并验证初次进入能正确回读当前状态。
 5. 在目标运行环境先核对同条件的设计目标、正式源值与运行值，再检查适用视口和内容适配及触控/鼠标/键盘导航；按[有界复核](../app-asset-workflow/references/interface-intent.md#bounded-review)推演主要任务和一个适用的高压或异常情境。分别记录可证实的结构、工程与待人工判断事项，修复偏差来源，不对单张截图加偏移或隐式改变设计目标。
 6. 交付本次受影响的布局规则、验证结果和需用户人工判断的视觉点；有效的断点／内容矩阵、导航顺序和运行验证矩阵直接引用。仅断点、内容适配、导航或输入发生实际变化时补充对应范围，不为局部修改重建无关矩阵。
 

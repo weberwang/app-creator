@@ -12,4 +12,6 @@
 
 按源文件和服务分辨率之外确认当前 Vite base、public 路径、decoder URL、透明边界和打包片段。引擎与基础模块按需使用 TypeScript 检查、相关单测、Vite build 及被工作项声明的场景/显存验证。
 
+涉及渲染器、着色器或灯光时，先从目标模块的锁文件和实际宿主核对 Three.js 版本、渲染器、可用的材质入口及目标浏览器。定位发黑或偏色时，在同一模型、镜头和曝光下分步核对 geometry、材质、颜色纹理及数据纹理、环境光照和色调映射；阴影问题同时查看光源类型、范围、相机边界和实际绘制开销。自定义着色器明确坐标空间、uniform 的单位和时间所有者，并在实际后端编译及执行受影响变体；记录编译错误或降级行为，把正式场景表现交给用户人工确认。引擎范例及常见诊断见[上游 Web 引擎专项](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/93d39af/skills/web-engines)与[着色器专项](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/93d39af/skills/disciplines/shader-programming)。
+
 来源：`skills/threejs-game-architecture/references/production-build.md`、`skills/threejs-game-asset-integration/references/art-quality-contract.md`、`skills/app-stack-threejs/references/native-contracts.md#mode-threejs-game-model-pipeline`。

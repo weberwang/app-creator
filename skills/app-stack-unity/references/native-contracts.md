@@ -290,7 +290,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-qa-performance--unity-测试与性能"></a>
 ### Unity 测试与性能
 
-证据优先于主观结论。设备档位、帧率、内存、GC、Draw Call、加载或包体上限未经用户批准时，只报告实测数据与决策缺口。
+证据优先于主观结论。设备档位、帧率、内存、GC、Draw Call、加载或包体上限未经用户批准时，只报告实测数据与决策缺口。分析 Unity 交付包体时，按[包体归因](./unity-build-size.md)核对同一候选的构建日志和交付文件。
 
 <a id="mode-unity-game-qa-performance--输入与决策"></a>
 #### 输入与决策

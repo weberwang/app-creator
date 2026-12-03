@@ -7,7 +7,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 ## 进入任务
 
-只要求压缩指定图片或素材目录时，直接进入[通用图片压缩](../app-image-optimization/SKILL.md)。普通文件任务可在任意目录完成；还需接入项目时再核对技术栈及实际消费者。
+只要求压缩指定图片或素材目录时，直接进入[通用图片压缩](../app-image-optimization/SKILL.md)。只核对已列规格的正式 PNG 时，直接用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。普通文件任务可在任意目录完成；还需接入项目时再核对技术栈及实际消费者。
 
 1. 先核对项目约束、已有状态、实际技术栈与可复用进程。以入口、依赖、工程配置或已连接的编辑器为依据；通用文件名不足以判断技术栈。多栈项目按接口和模块拆分工作项；信号冲突时按[技术栈证据](references/task-routing.md#stack-evidence)核对目标模块。在当前 checkout 按文件或编辑器保持单写者；仅在用户明确授权时创建分支或 worktree。
 2. 按[任务编排](references/workflow.md#按任务选择编排)选择直接处理、`light` 或 `standard`。事实查询、纯文案、注释及独立模型任务直接处理。单个无视觉的本地工程修复适用轻量模式，正式项目功能、视觉或跨模块任务按实际[七阶段](references/workflow.md#七阶段)推进。
@@ -34,11 +34,14 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 | 编辑器、导航和加载 | [编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md#编辑器优先)、[事件持久绑定](../app-domain-toolkit/references/editor-display-authoring.md#editor-event-binding)、[初始布局只写入一次](../app-domain-toolkit/references/editor-display-authoring.md#layout-script-stop-after-v4)、[统一加载](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载) |
 | 游戏策划、音频与反馈 | [核心循环验证](references/workflow.md#optional-core-gameplay-check)、[固定游戏架构](references/game-architecture.md)、[游戏特点识别与专项验证](../app-domain-toolkit/references/game-characteristics.md)、[广告与反馈](references/domain-production.md#游戏策划中的广告与反馈)、[游戏音效](../app-audio/references/sfx-production.md#design)、[App 音频](../app-domain-toolkit/references/app-audio.md) |
 | 性能、资源和清理 | [性能优化](../app-domain-toolkit/references/performance-optimization.md)、[素材来源与消费者](../app-asset-workflow/references/asset-provenance.md)、[产物清理](../app-artifact-cleanup/references/project-cleanup.md) |
+| 限时游戏、单一问题原型、游戏设计维护 | [游戏原型与设计维护](references/game-production-extensions.md)，只读对应章节 |
 | 已有静态 GLB 明确需要减面或生成 LOD 网格 | 仅此时读取已安装的 `app-meshoptimize/SKILL.md` |
 | SDK、渠道及发布 | [SDK 选择](../app-release/references/channel-sdk-selection.md)、[渠道接入](../app-release/references/channel-platform-integration.md)、[隐私与 SDK 解耦](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md#隐私流程与-sdk-解耦)、[独立发布任务](references/workflow.md#独立的发布任务) |
 | 栈专用协作或 Git 提交 | [技术栈专项参考](references/workflow.md#stack-specific-references)、[本地工具目录](references/workflow.md#本地工具目录与项目范围)、[提交范围](references/workflow.md#工作流记录与提交范围) |
 
 按实际项目选择 `app-stack-unity`、`app-stack-roblox`、`app-stack-cocos`、`app-stack-phaser`、`app-stack-threejs`、`app-stack-flutter`、`app-stack-expo`、`app-stack-esp32` 或 `app-stack-nodejs`。Node.js 指实际服务端进程，七阶段使用非视觉合同；ESP32 指设备自带屏幕 GUI。按所选技术栈核对运行入口、工具与验证范围。
+
+本轮实际使用其他游戏引擎时，按[引擎参考入口](references/other-game-engines.md)查其资料及验证边界。
 
 ## 交接与状态
 

@@ -32,3 +32,19 @@ V3 从真实消费者确定正式尺寸，SVG 重绘和直接生图按同一份[
 - Flutter：pubspec 资产登记、逻辑/像素密度、Image 约束、缓存和真实 Widget 消费者。
 
 源仓库中的其他图集、模型和布局工具并未自动打包进本技能；需要时按技术规范及当前项目能力选用，不能调用不存在的旧工作流命令。
+
+<a id="raster-batch-review"></a>
+
+## 素材批检与人工预览
+
+V4 用已有 `asset-task.json` 和目标引擎正式消费的 PNG 做批检。重复传入本批的 `--task`；`runtimeSize` 使用规格中的正式像素宽高，`background` 按已确定的透明或保留底色填写 `transparent` 或 `retained`。已冻结边界时继续使用 `designBasis.effectiveContentBounds` 的 `x/y/width/height` 和 `transparentInsets` 的 `top/right/bottom/left` 像素值。可见内容边界按 Alpha ≥ 4 计算。像素画只在有明确限色规格时以 `--max-colors assetId=上限` 指定，按非全透明的 RGBA 色数核对。
+
+```powershell
+node .agents/skills/app-domain-toolkit/scripts/image/asset-raster-batch.mjs --repo . --task docs/coin-asset.json --task docs/door-asset.json --max-colors coin=16 --preview docs/v4-assets.html
+```
+
+省略 `--preview` 时仅输出 JSON。需要预览时指定项目内现有目录下的新 HTML 路径。预览将正式 PNG 缩略图、文件名、资产身份与技术结果放在同一页，交用户核对。像素画在正式宿主用整数缩放、最近邻采样核对清晰度。需要连续平铺的纹理按实际相机比例检查代表性重复拼接。动画图集和九宫格按各自冻结规格核对帧、锚点及保护区域。
+
+退出码为 0／`PASS`、1／`FAIL`、2／`NOT_RUN`。全透明、应透明但完全不透、错尺寸和已声明边界或色数超限是明确失败；未知授权依据、缺少已确定规格、远程或其他格式素材保留未验证。工具支持现有解码器可读的 8 位非隔行 PNG，单个失败不省略其他素材结果。原生导入、图集锚点、资源加载和画面效果继续按实际宿主核对。
+
+批检与预览方法参考[上游 Create Game Assets](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/93d39af/skills/disciplines/create-game-assets)。
