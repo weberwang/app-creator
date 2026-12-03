@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { isDirectEntry } from '../../../app-skill-runtime/direct-entry.mjs';
 import { unitySourceOutput } from '../../../app-skill-runtime/unity-source-output.mjs';
+import { requireUnitySdkAsyncPackage, unitySdkAsyncPackage, unitySdkAsyncSource } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
 /** 资源随 app-domain-toolkit 安装，脱离维护仓库也可执行。 */
 const SOURCE = fileURLToPath(new URL('../../assets/mobile-sdks/', import.meta.url));
@@ -102,7 +103,7 @@ export function createInstalledMobileSdks(config: Omit<MobileSdkConfig, 'platfor
 }
 
 /** 写入前检查全部目标；不同内容拒绝覆盖，避免半更新工程。 */
-export function planMobileSdkInstallation({ projectRoot, engine, adProvider, output, nativeOutput = 'native/mobile-sdks' }) {
+export function planMobileSdkInstallation({ projectRoot, engine, adProvider, output, nativeOutput = 'native/mobile-sdks', dryRun }) {
   if (!Object.hasOwn(OUTPUTS, engine)) throw new Error('引擎必须为 unity/cocos/phaser/threejs');
   if (!['admob', 'max'].includes(adProvider)) throw new Error('广告聚合必须显式二选一：admob|max');
   const project = resolve(projectRoot);
@@ -122,7 +123,13 @@ export function planMobileSdkInstallation({ projectRoot, engine, adProvider, out
     return { ...file, target };
   });
   if (!entries.length) throw new Error('缺少当前引擎 SDK 实现');
-  entries.push({ source: null, name: 'installed-sdk-selection.json', target: join(targetRoot, 'installed-sdk-selection.json'), contents: Buffer.from(JSON.stringify({ engine, adProvider, nativeOutput: nativeRoot ? relative(project, nativeRoot).split(sep).join('/') : undefined, dependencies: ['phaser', 'threejs'].includes(engine) ? dependencies(adProvider) : undefined }, null, 2) + '\n') });
+  const unityPackage = engine === 'unity' ? unitySdkAsyncPackage : undefined;
+  entries.push({ source: null, name: 'installed-sdk-selection.json', target: join(targetRoot, 'installed-sdk-selection.json'), contents: Buffer.from(JSON.stringify({ engine, adProvider, nativeOutput: nativeRoot ? relative(project, nativeRoot).split(sep).join('/') : undefined, dependencies: ['phaser', 'threejs'].includes(engine) ? dependencies(adProvider) : undefined, unityPackage }, null, 2) + '\n') });
+  if (unityPackage) {
+    requireUnitySdkAsyncPackage(project, dryRun);
+    const { name, source, output } = unitySdkAsyncSource(project, targetRoot);
+    entries.push({ name, source, target: resolve(project, output), contents: readFileSync(source) });
+  }
   if (engine !== 'unity') entries.push({ source: null, name: 'installed-mobile-sdks.ts', target: join(targetRoot, 'installed-mobile-sdks.ts'), contents: Buffer.from(entry(engine, adProvider)) });
   const seen = new Set();
   for (const file of entries) {
@@ -137,7 +144,7 @@ export function planMobileSdkInstallation({ projectRoot, engine, adProvider, out
     if (existsSync(file.target) && (!lstatSync(file.target).isFile() || !readFileSync(file.target).equals(file.contents))) throw new Error(`SDK 文件已存在且不同：${relative(project, file.target)}`);
     file.action = existsSync(file.target) ? 'skip' : 'install';
   }
-  return { project, engine, adProvider, destination: targetRoot, nativeDestination: nativeRoot, files: entries };
+  return { project, engine, adProvider, destination: targetRoot, nativeDestination: nativeRoot, files: entries, unityPackage };
 }
 
 /** 只创建预检通过的新文件，失败时仅回收本次写入的文件。 */
@@ -171,6 +178,6 @@ function argumentsFrom(args) {
 if (isDirectEntry(import.meta.url)) {
   try {
     const plan = installMobileSdks(argumentsFrom(process.argv.slice(2)));
-    console.log(JSON.stringify({ engine: plan.engine, adProvider: plan.adProvider, destination: plan.destination, nativeDestination: plan.nativeDestination, changed: plan.changed, files: plan.files.length }));
+    console.log(JSON.stringify({ engine: plan.engine, adProvider: plan.adProvider, destination: plan.destination, nativeDestination: plan.nativeDestination, changed: plan.changed, files: plan.files.length, unityPackage: plan.unityPackage }));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

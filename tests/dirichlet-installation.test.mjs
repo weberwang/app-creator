@@ -11,6 +11,8 @@ import { installSkills } from '../packages/installer/install-project-skills.mjs'
 import { installTapTapAds, planTapTapAdsInstallation } from '../skills/app-release/scripts/install-taptap-ads.mjs';
 import { downloadTapTapAdSdk, planTapTapAdSdkDownload } from '../skills/app-release/scripts/download-taptap-ads-sdk.mjs';
 import { installMobileSdks } from '../skills/app-domain-toolkit/scripts/sdk/install-mobile-sdks.mjs';
+import { installChannelSdks } from '../skills/app-release/scripts/install-channel-sdks.mjs';
+import { copyUniTaskFixture } from './helpers/dotnet-fixture.mjs';
 
 /** 创建独占临时工程，仅在绝对父目录和前缀核实后递归清理。 */
 function project(t) {
@@ -120,23 +122,52 @@ test('错误下载、响应失败与摘要不符均不留下 SDK 或临时半包
 });
 
 for (const order of ['mobile-first', 'taptap-first']) {
-  test(`Unity 两种安装顺序均复用公共契约，不重复引入聚合类：${order}`, (t) => {
+  test(`Unity 两种安装顺序均复用公共契约与异步源码：${order}`, (t) => {
     const root = project(t);
     const installMobile = () => installMobileSdks({ projectRoot: root, engine: 'unity', adProvider: 'admob' });
     const installTap = () => installTapTapAds({ projectRoot: root, engine: 'unity', target: 'native' });
-    if (order === 'mobile-first') { installMobile(); installTap(); }
-    else { installTap(); installMobile(); }
+    const installChannel = () => installChannelSdks({ projectRoot: root, engine: 'unity' });
+    if (order === 'mobile-first') { installMobile(); installTap(); installChannel(); }
+    else { installChannel(); installTap(); installMobile(); }
     const files = recursiveFiles(join(root, 'Assets'));
-    for (const name of ['MobileSdkContracts.cs', 'SdkInitialization.cs', 'DirichletManager.cs', 'DirichletAds.cs']) {
+    for (const name of ['MobileSdkContracts.cs', 'SdkInitialization.cs', 'DirichletManager.cs', 'DirichletAds.cs', 'UnitySdkAsync.cs']) {
       assert.equal(files.filter((file) => basename(file) === name).length, 1, `同一 Unity 工程不能重复定义 ${name}`);
     }
     // 在同一个 C# 工程编译两次安装后的共享类型，覆盖重复命名空间定义问题。
+    copyUniTaskFixture(root);
     const projectFile = join(root, 'SharedTypes.csproj');
-    writeFileSync(projectFile, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup><Compile Include="Assets/**/MobileSdkContracts.cs;Assets/**/SdkInitialization.cs;Assets/**/Dirichlet*.cs" /></ItemGroup></Project>');
+    writeFileSync(projectFile, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup><Compile Include="UniTaskStub.cs;Assets/**/UnitySdkAsync.cs;Assets/**/MobileSdkContracts.cs;Assets/**/SdkInitialization.cs;Assets/**/Dirichlet*.cs;Assets/**/ChannelBase.cs;Assets/**/IChannelCapabilities.cs" /></ItemGroup></Project>');
     const result = spawnSync('dotnet', ['build', projectFile, '--nologo', '-v:q'], { encoding: 'utf8', timeout: 120000 });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}\n${result.error ?? ''}`);
   });
 }
+
+test('Unity 安装预览声明 UniTask，实装检查项目依赖且保留清单', (t) => {
+  const root = project(t);
+  const manifest = join(root, 'Packages', 'manifest.json');
+  mkdirSync(dirname(manifest), { recursive: true });
+  writeFileSync(manifest, '{"dependencies":{}}');
+  const installers = [
+    (options) => installMobileSdks({ ...options, adProvider: 'admob' }),
+    (options) => installChannelSdks(options),
+    (options) => installTapTapAds({ ...options, target: 'native' }),
+  ];
+  const options = { projectRoot: root, engine: 'unity' };
+  const sharedTargets = [];
+  for (const install of installers) {
+    const preview = install({ ...options, dryRun: true });
+    assert.equal(preview.unityPackage.id, 'com.cysharp.unitask');
+    assert.match(preview.unityPackage.source, /#2\.5\.11$/);
+    sharedTargets.push(preview.files.find(({ target }) => basename(target) === 'UnitySdkAsync.cs').target);
+    assert.throws(() => install(options), /请先用 Unity Package Manager/);
+  }
+  assert.equal(new Set(sharedTargets).size, 1, '三个独立计划应使用同一个共享源码路径');
+  assert.equal(existsSync(join(root, 'Assets')), false);
+  const withDependency = JSON.stringify({ dependencies: { 'com.cysharp.unitask': '2.5.11' } });
+  writeFileSync(manifest, withDependency);
+  for (const install of installers) assert.equal(install(options).changed, true);
+  assert.equal(readFileSync(manifest, 'utf8'), withDependency);
+});
 
 test('磁盘写入部分字节后失败时，回收当前半文件与此前本次新建文件', (t) => {
   const root = project(t);

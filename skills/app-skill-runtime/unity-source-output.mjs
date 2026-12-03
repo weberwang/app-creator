@@ -19,8 +19,9 @@ function assemblyScope(project, file) {
   let current = dirname(resolve(project, file));
   while (current !== project) {
     if (existsSync(current)) {
-      const definitions = readdirSync(current).filter((name) => name.endsWith('.asmdef') || name.endsWith('.asmref')).sort();
-      if (definitions.length) return definitions.map((name) => join(current, name)).join('|');
+      const stat = lstatSync(current);
+      if (stat.isSymbolicLink()) throw new Error('Unity 源码目录不能包含符号链接');
+      if (stat.isDirectory() && readdirSync(current).some((name) => name.endsWith('.asmdef') || name.endsWith('.asmref'))) return current;
     }
     const parent = dirname(current);
     if (parent === current) break;
@@ -30,15 +31,19 @@ function assemblyScope(project, file) {
 }
 
 /** 相同文件复用原位置，已有差异或多份定义必须先审查，不能再创建第三份。 */
-export function unitySourceOutput({ projectRoot, source, name, output }) {
+export function unitySourceOutput({ projectRoot, source, name, output, sharedDirectory }) {
   const project = resolve(projectRoot);
   const assets = join(project, 'Assets');
-  if (!existsSync(assets)) return output;
-  if (lstatSync(assets).isSymbolicLink() || !lstatSync(assets).isDirectory()) throw new Error('Unity Assets 必须是普通目录');
+  const hasAssets = existsSync(assets);
+  if (hasAssets && (lstatSync(assets).isSymbolicLink() || !lstatSync(assets).isDirectory())) throw new Error('Unity Assets 必须是普通目录');
+  const scope = assemblyScope(project, output);
+  // 共享辅助源码使用同一程序集内的固定路径，避免并行安装时在各模块目录创建副本。
+  const proposed = sharedDirectory ? join(scope || resolve(project, sharedDirectory), name) : output;
+  if (!hasAssets) return proposed;
   const files = matches(assets, name);
   if (files.length > 1) throw new Error(`Unity 源码已重复，先消除类型冲突：${name}`);
-  if (!files.length) return output;
+  if (!files.length) return assemblyScope(project, proposed) === scope ? proposed : join(assets, name);
   if (!readFileSync(files[0]).equals(readFileSync(source))) throw new Error(`Unity 源码已存在且不同，先审查共享实现：${name}`);
-  if (assemblyScope(project, files[0]) !== assemblyScope(project, output)) throw new Error(`Unity 共享源码与实现必须处于同一程序集，请调整输出目录：${name}`);
+  if (assemblyScope(project, files[0]) !== scope) throw new Error(`Unity 共享源码与实现必须处于同一程序集，请调整输出目录：${name}`);
   return relative(project, files[0]);
 }

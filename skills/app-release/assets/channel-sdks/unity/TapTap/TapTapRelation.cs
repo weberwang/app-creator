@@ -1,5 +1,8 @@
 #if APP_CREATOR_TAPTAP_CORE && APP_CREATOR_TAPTAP_RELATION
 using System;
+using System.Threading;
+using AppCreator.UnitySdk;
+using Cysharp.Threading.Tasks;
 using TapSDK.Relation;
 
 namespace AppCreator.ChannelSdk
@@ -18,9 +21,22 @@ namespace AppCreator.ChannelSdk
         /// <summary>打开 TapTap 用户资料。</summary>
         public void ShowTapUserProfile(string openId, string unionId) { ensureReady(); TapTapRelation.ShowTapUserProfile(openId, unionId); }
         /// <summary>读取新粉丝数量。</summary>
-        public void GetNewFansCount(Action<int> callback) { ensureReady(); TapTapRelation.GetNewFansCount(callback); }
+        public UniTask<int> GetNewFansCountAsync(CancellationToken cancellationToken = default) =>
+            WaitForRelationCountAsync(TapTapRelation.GetNewFansCount, cancellationToken);
         /// <summary>读取未读消息数量。</summary>
-        public void GetUnreadMessageCount(Action<int> callback) { ensureReady(); TapTapRelation.GetUnreadMessageCount(callback); }
+        public UniTask<int> GetUnreadMessageCountAsync(CancellationToken cancellationToken = default) =>
+            WaitForRelationCountAsync(TapTapRelation.GetUnreadMessageCount, cancellationToken);
+
+        /// <summary>查询完成后再次核对渠道句柄和授权，避免旧请求向新生命周期交付结果。</summary>
+        private async UniTask<int> WaitForRelationCountAsync(Action<Action<int>> start, CancellationToken cancellationToken)
+        {
+            await UniTask.SwitchToMainThread();
+            cancellationToken.ThrowIfCancellationRequested();
+            ensureReady();
+            int result = await UnitySdkAsync.FromCallbackAsync<int>((success, _) => start(success), owner.CallbackTimeout, cancellationToken);
+            ensureReady();
+            return result;
+        }
         /// <summary>注册关系事件回调。</summary>
         public void RegisterRelationCallback(ITapTapRelationCallback callback) { ensureReady(); TapTapRelation.RegisterRelationCallback(callback); }
         /// <summary>移除原关系事件回调。</summary>

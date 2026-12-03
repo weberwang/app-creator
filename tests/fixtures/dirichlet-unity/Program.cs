@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Cysharp.Threading.Tasks;
 using AppCreator.MobileSdk;
 using Dirichlet.Mediation;
 
@@ -11,6 +12,8 @@ internal static class Program
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     /// <summary>同步观察测试任务。</summary>
     private static void Wait(Task task) => task.GetAwaiter().GetResult();
+    /// <summary>同步观察离线 UniTask 替身的结果。</summary>
+    private static void Wait(UniTask task) => task.AsTask().GetAwaiter().GetResult();
     /// <summary>创建代表实际请求权限的策略。</summary>
     private static AdPolicy Policy(bool allowed = true) => new AdPolicy(true, allowed, true, false);
     /// <summary>创建同一媒体的新管理器。</summary>
@@ -18,11 +21,10 @@ internal static class Program
     /// <summary>模拟一次真实激励加载成功。</summary>
     private static DirichletRewardVideoAd LoadReward(DirichletManager manager)
     {
-        AdLoad? status = null;
-        manager.LoadRewarded(value => status = value);
+        var status = manager.LoadRewardedAsync().AsTask();
         var ad = new DirichletRewardVideoAd();
         DirichletAdManager.Native.RewardLoaded(ad);
-        Check(status == AdLoad.Loaded && DirichletAdManager.Native.RewardRequest.SpaceId == 33, "激励必须由真实加载回调及数字广告位就绪");
+        Check(status.GetAwaiter().GetResult() == AdLoad.Loaded && DirichletAdManager.Native.RewardRequest.SpaceId == 33, "激励必须由真实加载回调及数字广告位就绪");
         return ad;
     }
     /// <summary>执行授权、初始化、对象生命周期和奖励去重场景。</summary>
@@ -43,12 +45,12 @@ internal static class Program
         Check(DirichletSdk.Calls == 0, "JNI 失败不能初始化");
         UnityEngine.AndroidJavaClass.Fail = false;
 #endif
-        Task first = manager.InitializeAsync();
-        Task duplicate = manager.InitializeAsync();
-        Check(ReferenceEquals(first, duplicate) && DirichletSdk.Calls == 1, "相同实例的初始化应复用");
+        Task first = manager.InitializeAsync().AsTask();
+        Task duplicate = manager.InitializeAsync().AsTask();
+        Check(DirichletSdk.Calls == 1, "相同实例的初始化应复用");
         Check(DirichletSdk.Config.MediaId == 42 && !DirichletSdk.Config.Debug && !DirichletSdk.Config.Idfa && !DirichletSdk.Config.Shake, "按明确媒体配置初始化且默认关闭可选采集");
         manager.UpdatePolicy(Policy(false));
-        DirichletSdk.Complete(); Wait(first);
+        DirichletSdk.Complete(); Wait(first); Wait(duplicate);
         Check(manager.State == SdkState.Restricted && privacyCalls > 0, "初始化迟到回调不能覆盖已撤回的授权");
         manager.UpdatePolicy(Policy());
         Check(manager.State == SdkState.Ready, "真实初始化成功且恢复授权后才能就绪");
@@ -64,13 +66,12 @@ internal static class Program
         Check(privacyCalls == beforeCompetition, "拒绝其他所有者前不得修改全局隐私配置");
         competing.Dispose();
 
-        int interstitialListeners = 0;
-        manager.LoadInterstitial(_ => { interstitialListeners++; throw new Exception("业务错误"); });
-        manager.LoadInterstitial(value => { Check(value == AdLoad.Loaded, "插屏结果"); interstitialListeners++; });
+        var firstInterstitial = manager.LoadInterstitialAsync().AsTask();
+        var secondInterstitial = manager.LoadInterstitialAsync().AsTask();
         Check(DirichletAdManager.Native.InterstitialLoads == 1 && DirichletAdManager.Native.InterstitialRequest.SpaceId == 22, "相同广告位共享在途加载");
         var interstitial = new DirichletInterstitialAd();
         DirichletAdManager.Native.InterstitialLoaded(interstitial);
-        Check(interstitialListeners == 2, "一个业务回调异常不能影响其他监听");
+        Check(firstInterstitial.GetAwaiter().GetResult() == AdLoad.Loaded && secondInterstitial.GetAwaiter().GetResult() == AdLoad.Loaded, "共享加载应分别完成各等待者");
         var reward = LoadReward(manager);
         int interstitialCloses = 0;
         Check(manager.ShowInterstitial(value => { Check(value == AdEnd.Closed, "插屏关闭"); interstitialCloses++; }), "已加载插屏可展示");
@@ -90,11 +91,10 @@ internal static class Program
         rejected.Verify(true);
         Check(granted == 0 && rejectedCloses == 1 && rejected.Destroyed, "同步奖励不能绕过未受理结果");
 
-        AdLoad? revoked = null;
-        manager.LoadRewarded(value => revoked = value);
+        var revoked = manager.LoadRewardedAsync().AsTask();
         var obsoleteCallback = DirichletAdManager.Native.RewardLoaded;
         manager.UpdatePolicy(Policy(false));
-        Check(revoked == AdLoad.Failed && !manager.ShowRewarded("revoked", (_, _) => granted++, (_, _) => { }), "撤回策略立即限制业务");
+        Check(revoked.GetAwaiter().GetResult() == AdLoad.Failed && !manager.ShowRewarded("revoked", (_, _) => granted++, (_, _) => { }), "撤回策略立即限制业务");
         manager.UpdatePolicy(Policy());
         var stale = new DirichletRewardVideoAd(); obsoleteCallback(stale);
         Check(stale.Destroyed && !manager.ShowRewarded("stale", (_, _) => granted++, (_, _) => { }), "旧加载完成不能恢复就绪");

@@ -22,6 +22,17 @@
 
 <a id="unity-camera-control"></a>
 
+<a id="unity-async"></a>
+## UniTask 优先与回调契约
+
+- Unity 运行时内部的异步方法、可等待回调和帧调度统一优先用 `UniTask`／`UniTask<T>`。项目定义的异步回调用 `Func<CancellationToken, UniTask>` 或有返回值的泛型形式，并由所有者等待。只有厂商签名、接口契约或非 Unity 执行环境要求其他类型时，在该边界保留原签名并转换到内部 UniTask。同步 API 保留同步。事件入口有 `void` 签名约束时，调用返回 UniTask 的方法并用 `.Forget(...)` 观察异常。
+- 一次性外部回调使用 `UniTaskCompletionSource<T>` 适配。先建立尝试身份和终态仲裁再调用 SDK，允许同步回调。适配器只发布一个结果，解绑或取消句柄就绪前不得唤醒调用方。旧回调可以收尾自身持有的资源，不能改写另一尝试或已经终止的业务状态。持续事件保留订阅和解绑，按需提供明确缓冲及退出策略的异步流。
+- `CancellationToken` 沿调用链传递，按调用方、启用周期、对象或应用生命周期确定所有权。取消单个共享等待者时，其他等待者和厂商原生操作继续。支持终止的操作应调用底层取消接口，否则保留原生待决事实。超时独立报告，明确游戏时间或实时时间，及时清理计时器和取消注册。SDK 初始化仍按模块独立投递。
+- 回调与取消可能来自工作线程，完成源会同步运行续体。Unity 状态更新、厂商线程绑定的操作和对外发布前显式回到主线程，锁内只更新所持状态。真正需要下一帧时使用 `NextFrame`，场景加载遵循原生等待时序。使用 Entities 或自定义 PlayerLoop 时核查 UniTask 注入及实际使用的阶段。
+- 普通 UniTask 实例只消费一次。共享在途初始化使用 `UniTaskCompletionSource`，或缓存已完成的业务结果。预期取消、超时和真实异常分别处理，调用方能观察每次失败。
+- 移动 SDK、渠道 SDK 和 TapTap 原生广告交付模板依赖 `com.cysharp.unitask`。使用 Unity Package Manager 加入 [Cysharp UniTask 2.5.11](https://github.com/Cysharp/UniTask/tree/2.5.11/src/UniTask/Assets/Plugins/UniTask)，已有项目按当前锁定版本和实际编译结果核实，使用自定义程序集时需配置 UniTask 引用，并使三个模板共享同一套异步辅助源码。
+- 涉及回调适配的实现，验收同步回调、重复与迟到回调、调用方取消与超时竞态、主线程续跑、终态与清理次数。使用真实 UniTask 的 Play Mode 验证 PlayerLoop 行为，并区分厂商替身与真实宿主的证据。
+
 ## Unity 原生镜头控制
 
 Unity 2D 和 3D 项目的动态玩法镜头统一使用 Unity 官方包 **Cinemachine**（`com.unity.cinemachine`）。在首次实现动态镜头前，通过 Unity Package Manager 核实并使用与目标 Editor 兼容的版本，将实际解析版本纳入工程依赖。只需固定机位的场景可直接配置 Unity `Camera`。[Unity 官方包说明](https://github.com/Unity-Technologies/com.unity.cinemachine/blob/main/appcollector.yaml)

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using AppCreator.ChannelSdk;
 using AppCreator.ChannelSdk.Editor;
@@ -39,12 +40,17 @@ public static class Program
         var repeated = selector.Select(true, true, true, false, timeout);
         Check(ReferenceEquals(wx, repeated), "同一配置复用渠道");
         Throws<InvalidOperationException>(() => selector.Select(true, true, false, true, timeout));
-        Task first = wx.InitializeAsync();
-        Check(ReferenceEquals(first, repeated.InitializeAsync()), "重复调用复用初始化任务");
+        Task first = wx.InitializeAsync().AsTask();
+        Task second = repeated.InitializeAsync().AsTask();
+        using var cancellation = new CancellationTokenSource();
+        Task canceled = repeated.InitializeAsync(cancellation.Token).AsTask();
+        cancellation.Cancel();
+        await ThrowsAsync<OperationCanceledException>(canceled);
         Check(WeChatWASM.WX.InitializeCount == 1, "只调用一次官方初始化");
         Throws<InvalidOperationException>(() => { var ignored = wx.Wechat; });
         WeChatWASM.WX.Callback(200);
         await first;
+        await second;
         var capabilities = wx.Wechat;
         var login = new WeChatWASM.LoginOption();
         capabilities.Login(login);
@@ -72,13 +78,13 @@ public static class Program
         Throws<InvalidOperationException>(() => ad.Load());
 
         var waiting = new WechatMinigameChannel(true, TimeSpan.FromMilliseconds(20));
-        Task late = waiting.InitializeAsync();
+        Task late = waiting.InitializeAsync().AsTask();
         Action<int> old = WeChatWASM.WX.Callback;
         await ThrowsAsync<TimeoutException>(late);
-        Throws<InvalidOperationException>(() => waiting.InitializeAsync());
+        await ThrowsAsync<InvalidOperationException>(waiting.InitializeAsync().AsTask());
         old(200);
         Check(waiting.State == ChannelState.TimedOut, "迟到结果不能伪装成功");
-        Task retry = waiting.InitializeAsync();
+        Task retry = waiting.InitializeAsync().AsTask();
         var next = WeChatWASM.WX.Callback;
         old(200);
         Check(waiting.State == ChannelState.Initializing, "旧回调不能完成新初始化");
@@ -88,7 +94,7 @@ public static class Program
 
         var pendingSelector = new ChannelSelector();
         IChannelCapabilities pending = pendingSelector.Select(true, false, true, false, timeout);
-        Task pendingTask = pending.InitializeAsync();
+        Task pendingTask = pending.InitializeAsync().AsTask();
         Action<int> pendingCallback = WeChatWASM.WX.Callback;
         Throws<InvalidOperationException>(() => pendingSelector.Release());
         pending.Dispose();
@@ -99,7 +105,7 @@ public static class Program
         pendingSelector.Dispose();
 
         var crazy = selector.Select(true, true, false, true, timeout);
-        Task crazyInit = crazy.InitializeAsync();
+        Task crazyInit = crazy.InitializeAsync().AsTask();
         CrazyGames.CrazySDK.Callback();
         await crazyInit;
         var cg = crazy.CrazyGames;
@@ -119,7 +125,7 @@ public static class Program
         Throws<InvalidOperationException>(() => cg.Game.GameplayStart());
         selector.Dispose();
         var unverified = new WechatMinigameChannel(false, timeout);
-        await ThrowsAsync<InvalidOperationException>(unverified.InitializeAsync());
+        await ThrowsAsync<InvalidOperationException>(unverified.InitializeAsync().AsTask());
         ChannelSdkLinkerGenerator.Generate();
         string xml = File.ReadAllText("Assets/AppCreatorChannelSdkGenerated/link.xml");
         Check(xml.Contains("ChannelSdkFixture") && xml.Contains("preserve=\"all\""), "绑定实际 SDK 程序集");

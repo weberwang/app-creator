@@ -2,6 +2,8 @@ using System;
 
 namespace UnityEngine
 {
+    /// <summary>模拟 Unity 错误日志入口。</summary>
+    public static class Debug { public static void LogException(Exception error) { } }
     /// <summary>记录 Android 实际使用的 JNI 类、方法与非个性化参数。</summary>
     public sealed class AndroidJavaClass : IDisposable
     {

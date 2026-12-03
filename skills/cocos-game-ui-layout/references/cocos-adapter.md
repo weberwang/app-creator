@@ -29,6 +29,7 @@
 - 普通固定视觉图片派生 `sprite_geometry={type:'SIMPLE',size_mode:'RAW',content_size:null}`，使用 `Sprite.Type.SIMPLE` 与 `Sprite.SizeMode.RAW`。绑定正式 SpriteFrame 后，由 Sprite 使用该帧完整未裁切原尺寸；这里的原尺寸是正式运行时 SpriteFrame 尺寸，既不是父框尺寸，也不是生成器尚未归一化的 `raw_source_file` 尺寸。计划字段 `content_size` 固定为 `null`，不携带宽高，运行时不对该图片执行 `UITransform.contentSize` 写入；也不得通过 `setContentSize(...)`、双边拉伸 Widget 或 Layout 自动调整子项尺寸把图片改为自定义尺寸。该图片即使同时是底板容器、拥有图标和文字子项，也保留 RAW 图片身份与原尺寸计划。
 - 只有 V3/V4 已冻结采用九宫格的图片派生 `sprite_geometry={type:'SLICED',size_mode:'CUSTOM',content_size:{width:目标宽,height:目标高}}`，使用 `Sprite.Type.SLICED` 与 `Sprite.SizeMode.CUSTOM`，按冻结目标显示框设置 `UITransform.contentSize`，并使用已确认的 SpriteFrame 切片边界。局部 scale 保持 1，完整规则见[九宫格 UI](../../cocos-game-asset-integration/references/nine-slice-ui.md)。
 - 纯结构容器、文字和命中区域没有 Sprite 尺寸计划；`element_type=container` 且 `render_kind=sprite` 的底板节点仍按自己的 RAW 或已冻结九宫格图片身份声明计划。父布局容器、裁切框和交互命中区域仍按各自合同设置尺寸。普通图片不接受 `STRETCH`/`FLEX` 尺寸策略。需要更大命中区域时调整交互父节点，不放大普通图片。布局 bounds、父级 bounds 和定位参照 bounds 只表达几何关系，不构成改写图片原尺寸的指令。
+- 如果底板 PNG 在导入前已裁切，RAW 使用裁后正式源帧的原尺寸。按[裁后 HUD 图片](../../app-ui-layout/references/relative-layout.md#裁后-hud-图片)回读生效 SpriteFrame 的身份、`rect`、`originalSize` 与图片节点的 `UITransform.contentSize`，同时检查底板调整前后的前景中心。
 
 父子分组尺寸不得传递成普通图片尺寸。`parent_target_bounds` 记录实际父框，`reference_target_bounds` 记录用于锚点/偏移的位置参照框；两者都不能覆盖 RAW SpriteFrame 原尺寸。显式定位参照可以是兄弟或祖先节点，但只影响定位计算，不改变图片 `sprite_geometry`。父 Node 的 `scale` 会作用于所有子项，所以不要通过缩放底板根来单独改底板尺寸；普通底板继续 RAW，布局父级与子项尺寸独立管理。九宫格底板通过自身 `UITransform.contentSize` 更新 CUSTOM 显示框，改变该尺寸本身不会按比例缩放其图标或文字子项，子项位置/间距由布局入口重新计算。
 

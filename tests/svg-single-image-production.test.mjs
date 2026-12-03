@@ -218,5 +218,5 @@ test('单栈安装使用已安装的统一工具依赖执行 SVG 转换与透明
   const paddingScript = join(base, 'app-domain-toolkit', 'scripts', 'image', 'formal-image-padding.mjs');
   const paddingCheck = spawnSync(process.execPath, [paddingScript, '--source', 'icon.png'], { cwd: root, encoding: 'utf8', windowsHide: true });
   assert.equal(paddingCheck.status, 1);
-  assert.match(paddingCheck.stderr, /多余的全透明留边/);
+  assert.match(paddingCheck.stderr, /多余的透明留边或低 Alpha 残点/);
 });

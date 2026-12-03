@@ -264,10 +264,28 @@ export function createDomLayoutBinding(element, options = {}) {
     const sourceWidth = element.naturalWidth;
     const sourceHeight = element.naturalHeight;
     if (!(sourceWidth > 0 && sourceHeight > 0)) return null;
-    const boxWidth = element.clientWidth ?? element.offsetWidth;
-    const boxHeight = element.clientHeight ?? element.offsetHeight;
-    if (!(boxWidth > 0 && boxHeight > 0)) return null;
     const style = computedStyle(element);
+    const cssPixels = /^(?:\d+(?:\.\d+)?|\.\d+)px$/;
+    /** 浏览器计算样式以像素返回内边距和边框，未提供的属性按零处理。 */
+    function pixels(property) {
+      const value = String(style?.[property] ?? "").trim();
+      if (value === "" || value === "0") return 0;
+      if (!cssPixels.test(value)) throw new TypeError(`DOM ${layoutNodeId} 的 ${property} 必须是可核实的 CSS 像素`);
+      return Number.parseFloat(value);
+    }
+    /** 优先读取亚像素 CSS 尺寸，避免从整数 DOM 读数扣除小数内边距导致图片框漂移。 */
+    function contentDimension(axis, clientSize, offsetSize, start, end) {
+      const size = String(style?.[axis] ?? "").trim();
+      const computedSize = cssPixels.test(size) ? Number.parseFloat(size) : undefined;
+      if (computedSize !== undefined && style.boxSizing !== "border-box") return computedSize;
+      const padding = pixels(`padding${start}`) + pixels(`padding${end}`);
+      if (computedSize === undefined && Number.isFinite(clientSize)) return clientSize - padding;
+      const border = pixels(`border${start}Width`) + pixels(`border${end}Width`);
+      return (computedSize ?? offsetSize) - padding - border;
+    }
+    const boxWidth = contentDimension("width", element.clientWidth, element.offsetWidth, "Left", "Right");
+    const boxHeight = contentDimension("height", element.clientHeight, element.offsetHeight, "Top", "Bottom");
+    if (!(boxWidth > 0 && boxHeight > 0)) return null;
     const fit = style?.objectFit ?? "fill";
     let displayWidth = boxWidth;
     let displayHeight = boxHeight;
@@ -284,9 +302,12 @@ export function createDomLayoutBinding(element, options = {}) {
     return {
       source_size: { width: sourceWidth, height: sourceHeight },
       source_size_kind: "browser-intrinsic",
+      // currentSrc 对应浏览器从 src/srcset/picture 中实际选中的资源。
+      ...(isNonEmptyString(element.currentSrc) ? { source_id: element.currentSrc } : {}),
       // naturalWidth/naturalHeight 已由浏览器按图片密度解释为 CSS 内在尺寸。
       source_logical_size: toLayoutSize({ width: sourceWidth, height: sourceHeight }, "DOM image.source_logical_size"),
       effective_scale: transformScale,
+      content_box_size: { width: boxWidth * transformScale, height: boxHeight * transformScale },
       display_size: { width: displayWidth * transformScale, height: displayHeight * transformScale },
     };
   }
@@ -333,11 +354,13 @@ export function createDomLayoutBinding(element, options = {}) {
         image = {
           source_size: cloneValue(rawImage.source_size),
           ...(rawImage.source_size_kind === undefined ? {} : { source_size_kind: rawImage.source_size_kind }),
+          ...(isNonEmptyString(rawImage.source_id) ? { source_id: rawImage.source_id } : {}),
           ...(rawImage.effective_scale === undefined ? {} : { effective_scale: rawImage.effective_scale }),
           ...(rawImage.slice_scale === undefined ? {} : { slice_scale: rawImage.slice_scale }),
           ...(rawImage.slice_borders === undefined ? {} : { slice_borders: cloneValue(rawImage.slice_borders) }),
           ...(rawImage.display_borders === undefined ? {} : { display_borders: cloneValue(rawImage.display_borders) }),
           ...(rawImage.source_logical_size === undefined ? {} : { source_logical_size: cloneValue(rawImage.source_logical_size) }),
+          ...(rawImage.content_box_size === undefined ? {} : { content_box_size: toLayoutSize(rawImage.content_box_size, "DOM image.content_box_size") }),
           display_size: toLayoutSize(rawImage.display_size, "DOM image.display_size"),
         };
       }

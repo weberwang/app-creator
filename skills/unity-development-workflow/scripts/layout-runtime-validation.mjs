@@ -416,6 +416,15 @@ function validateImageSnapshot(node, image, sizingMode, errors, rectTransformSiz
   if (typeof image.hasBorder !== "boolean" || typeof image.preserveAspect !== "boolean") {
     errors.push(`节点 ${node.id} 的 Image.hasBorder 与 preserveAspect 必须是布尔值。`);
   }
+  if (active && node.renderKind === "SPRITE" && ["Simple", "Filled"].includes(image.type)
+    && image.preserveAspect === true && source && local) {
+    // 按实际生效的 Sprite.rect 比较比例，使用相对误差容纳 Unity 浮点尺寸的舍入。
+    const actualProduct = local.width * source.height;
+    const expectedProduct = local.height * source.width;
+    if (Math.abs(actualProduct - expectedProduct) > EPSILON * Math.max(actualProduct, expectedProduct)) {
+      errors.push(`节点 ${node.id} 启用 Image.preserveAspect 时，Image.localSize 显示框的宽高比必须与实际 Sprite.sourceSize 一致。`);
+    }
+  }
   if (!Array.isArray(image.border) || image.border.length !== 4 || image.border.some((value) => !Number.isFinite(value) || value < 0)) {
     errors.push(`节点 ${node.id} 的 Image.border 必须是 left,bottom,right,top 四个有限非负值。`);
   }

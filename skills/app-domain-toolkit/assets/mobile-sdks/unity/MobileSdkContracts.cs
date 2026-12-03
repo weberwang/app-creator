@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using System.Threading.Tasks;
+using AppCreator.UnitySdk;
+using Cysharp.Threading.Tasks;
 
 namespace AppCreator.MobileSdk
 {
@@ -68,15 +69,15 @@ namespace AppCreator.MobileSdk
         /// <summary>当前初始化是否仍在厂商 SDK 内运行。</summary>
         bool InitializationPending { get; }
         /// <summary>仅初始化当前选中的聚合 SDK。</summary>
-        Task InitializeAsync();
+        UniTask InitializeAsync(CancellationToken cancellationToken = default);
         /// <summary>应用已有的授权策略发生变化后更新请求门。</summary>
         void UpdatePolicy(AdPolicy policy);
         /// <summary>后台预加载插屏；失败不阻塞游戏。</summary>
-        void LoadInterstitial(Action<AdLoad> completed);
+        UniTask<AdLoad> LoadInterstitialAsync(CancellationToken cancellationToken = default);
         /// <summary>仅在已加载时发起展示，关闭与失败均明确通知。</summary>
         bool ShowInterstitial(Action<AdEnd> ended);
         /// <summary>后台预加载激励广告。</summary>
-        void LoadRewarded(Action<AdLoad> completed);
+        UniTask<AdLoad> LoadRewardedAsync(CancellationToken cancellationToken = default);
         /// <summary>用户主动触发时展示；奖励与关闭分别通知。</summary>
         bool ShowRewarded(string requestId, Action<string, AdReward> rewarded, Action<string, AdEnd> ended);
         /// <summary>按需创建横幅，确认布局后显示。</summary>
@@ -85,6 +86,30 @@ namespace AppCreator.MobileSdk
         void HideBanner();
         /// <summary>释放当前横幅，离开页面无需保留原生视图。</summary>
         void DestroyBanner();
+    }
+
+    /// <summary>将共享的广告加载回调变成可独立取消的等待。</summary>
+    internal static class MobileAdLoading
+    {
+        /// <summary>取消或超时后移除调用方监听，原生加载仍可服务其他调用方。</summary>
+        internal static async UniTask<AdLoad> WaitAsync(Action<Action<AdLoad>> start,
+            Action<Action<AdLoad>> remove, int timeoutMilliseconds, CancellationToken cancellationToken)
+        {
+            Action<AdLoad> callback = null;
+            try
+            {
+                return await UnitySdkAsync.FromCallbackAsync<AdLoad>((resolve, reject) =>
+                {
+                    callback = resolve;
+                    start(callback);
+                }, TimeSpan.FromMilliseconds(timeoutMilliseconds), cancellationToken);
+            }
+            finally
+            {
+                await UniTask.SwitchToMainThread();
+                if (callback != null) remove(callback);
+            }
+        }
     }
 
     /// <summary>统计事件的强类型参数，不需要业务导入 Firebase 类型。</summary>

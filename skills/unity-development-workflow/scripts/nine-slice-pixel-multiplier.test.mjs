@@ -245,3 +245,32 @@ for (const [system, key, field] of [['UGUI', 'image', 'pixelsPerUnitMultiplier']
     assert.match(validateUiLayoutRuntime(plan, report).join('\n'), /九宫格实际显示框没有正尺寸中心/);
   });
 }
+
+test('普通 uGUI Sprite 启用等比显示时，实际显示框应匹配生效 Sprite 比例', () => {
+  for (const imageType of ['Simple', 'Filled']) {
+    const { plan, report, snapshot } = runtimeFixture('UGUI', false);
+    snapshot.image.type = imageType;
+    snapshot.image.preserveAspect = true;
+    snapshot.image.sourceSize = { width: 160, height: 64 };
+    snapshot.image.nativeSize = { width: 160, height: 64 };
+    assert.deepEqual(validateUiLayoutRuntime(plan, report), []);
+
+    snapshot.image.sourceSize = { width: 48, height: 48 };
+    snapshot.image.nativeSize = { width: 48, height: 48 };
+    assert.match(validateUiLayoutRuntime(plan, report).join('\n'), /preserveAspect.*显示框的宽高比.*Sprite\.sourceSize/);
+
+    snapshot.image.preserveAspect = false;
+    assert.deepEqual(validateUiLayoutRuntime(plan, report), []);
+  }
+});
+
+test('屏幕背景和九宫格沿用各自的显示框规则', () => {
+  const background = runtimeFixture('UGUI', false);
+  background.plan.nodes[0].renderKind = 'BACKGROUND';
+  background.snapshot.image.preserveAspect = true;
+  assert.deepEqual(validateUiLayoutRuntime(background.plan, background.report), []);
+
+  const sliced = runtimeFixture('UGUI');
+  sliced.snapshot.image.preserveAspect = true;
+  assert.deepEqual(validateUiLayoutRuntime(sliced.plan, sliced.report), []);
+});

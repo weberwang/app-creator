@@ -1,5 +1,6 @@
 using System;
-using System.Threading.Tasks;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 
 namespace AppCreator.ChannelSdk
 {
@@ -23,7 +24,7 @@ namespace AppCreator.ChannelSdk
         TapTapSdk TapTap { get; }
 #endif
         /// <summary>只请求本渠道的初始化，重复调用复用当前任务。</summary>
-        Task InitializeAsync();
+        UniTask InitializeAsync(CancellationToken cancellationToken = default);
     }
 
     /// <summary>单个渠道 SDK 的初始化状态。</summary>

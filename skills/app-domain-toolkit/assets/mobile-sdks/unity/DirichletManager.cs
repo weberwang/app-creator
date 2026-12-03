@@ -1,7 +1,8 @@
 #if APP_CREATOR_DIRICHLET_SDK
 using System;
 using System.Globalization;
-using System.Threading.Tasks;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using Dirichlet.Mediation;
 #if UNITY_ANDROID && !UNITY_EDITOR
 using UnityEngine;
@@ -19,6 +20,7 @@ namespace AppCreator.MobileSdk
         private const int PendingRewardLimit = 128;
         private readonly MainThread thread = new MainThread();
         private readonly SdkInitialization initialization;
+        private readonly int timeoutMilliseconds;
         private readonly DirichletIdentity identity;
         private readonly AdUnits units;
         private readonly Func<bool> applyNetworkPrivacy;
@@ -53,6 +55,7 @@ namespace AppCreator.MobileSdk
             this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
             this.applyNetworkPrivacy = applyNetworkPrivacy ?? throw new ArgumentNullException(nameof(applyNetworkPrivacy));
             initialization = new SdkInitialization(timeoutMilliseconds);
+            this.timeoutMilliseconds = timeoutMilliseconds;
             identity = new DirichletIdentity(mediaId, mediaName, mediaKey, allowIdfa, shakeEnabled);
         }
 
@@ -89,7 +92,7 @@ namespace AppCreator.MobileSdk
         }
 
         /// <summary>按官方 C# API 初始化唯一聚合实例，并隔离超时与其他媒体配置。</summary>
-        public Task InitializeAsync()
+        public UniTask InitializeAsync(CancellationToken cancellationToken = default)
         {
             thread.Require(); MobilePlatform.Require();
             lock (OwnerGate) CheckOwner();
@@ -100,10 +103,20 @@ namespace AppCreator.MobileSdk
                 {
                     CheckOwner();
                     owner = this;
-                    if (DirichletSdk.IsInitialized) return Task.CompletedTask;
+                    if (DirichletSdk.IsInitialized) return UniTask.CompletedTask;
                 }
 
-                var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var completion = new UniTaskCompletionSource();
+                int received = 0;
+                // 去重后回到主线程检查原生状态，避免后台回调触碰 Unity SDK。
+                async UniTask Finish(bool success)
+                {
+                    await UniTask.SwitchToMainThread();
+                    if (!success || !DirichletSdk.IsInitialized)
+                    { completion.TrySetException(new InvalidOperationException("聚合广告 SDK 初始化未成功。")); return; }
+                    lock (OwnerGate) initializedIdentity = identity;
+                    completion.TrySetResult();
+                }
                 var config = new DirichletAdConfig.Builder().WithMediaId(identity.MediaId)
                     .WithMediaName(identity.MediaName).WithMediaKey(identity.MediaKey).EnableDebug(false)
                     .AllowIDFAAccess(identity.AllowIdfa).ShakeEnabled(identity.ShakeEnabled).Build();
@@ -111,15 +124,20 @@ namespace AppCreator.MobileSdk
                 {
                     DirichletSdk.Init(config, result =>
                     {
-                        if (result == null || !result.Success || !DirichletSdk.IsInitialized)
-                        { completion.TrySetException(new InvalidOperationException("聚合广告 SDK 初始化未成功。")); return; }
-                        lock (OwnerGate) initializedIdentity = identity;
-                        completion.TrySetResult(true);
-                    }, error => completion.TrySetException(new InvalidOperationException("聚合广告 SDK 初始化失败。")));
+                        if (Interlocked.Exchange(ref received, 1) == 0)
+                            Finish(result != null && result.Success).Forget(error => completion.TrySetException(error));
+                    }, error => {
+                        if (Interlocked.Exchange(ref received, 1) == 0)
+                            Finish(false).Forget(failure => completion.TrySetException(failure));
+                    });
                 }
-                catch { completion.TrySetException(new InvalidOperationException("聚合广告 SDK 初始化失败。")); }
+                catch
+                {
+                    if (Interlocked.Exchange(ref received, 1) == 0)
+                        completion.TrySetException(new InvalidOperationException("聚合广告 SDK 初始化失败。"));
+                }
                 return completion.Task;
-            });
+            }, cancellationToken);
         }
 
         /// <summary>在设置任何全局隐私参数前确认唯一所有者及现有媒体身份。</summary>

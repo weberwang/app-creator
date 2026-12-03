@@ -25,19 +25,24 @@ SVG 路线在转换前按下述规则取得源稿确认并保存源文件与转�
 
 ### 透明成品边界检查
 
-有效边界包括所有 Alpha 大于零的像素。只裁掉外缘整行或整列 Alpha 为零的像素，保留内部镂空、抗锯齿、半透明边缘以及确认稿中的阴影和辉光。使用冻结规格规定的四边像素值，未规定时为零。冻结九宫格按原源帧与切片坐标检查，规格冲突时修正制作源或回 V3 更新规格。
+使用 8 位 Alpha ≥ 4 的像素确定主体包围盒，默认向四边各扩 1 像素，最多扩至源图或已标定的切片边界。裁切框内的 RGBA 原样保留，包括内部镂空和半透明抗锯齿。柔边、阴影和辉光可按资源调低阈值或增加留边。冻结九宫格按原源帧与切片坐标检查，规格冲突时修正制作源或回 V3 更新规格。
 
 - **直接生图**在实际提示词中要求完整主体和确认效果尽量贴合画布边界。取得真实 Alpha 后先裁，再等比归一化。裁后比例与冻结规格冲突时，返修构图或更新规格，再重新检查成品。
 - **SVG 转 PNG**在送审前收紧 SVG 画布，保留效果范围。对确认源稿导出的 PNG 做只读检查。外边距不符时修正 SVG，再按现有源稿确认和导出流程处理，保证成品可由确认源稿复算。
 
-从项目根目录运行同一个工具，输入为 8 位非隔行 PNG。直接生图路线可先裁出独立处理件，两条路线都对最终待导入 PNG 执行检查。首次需要裁切且尚未安装工具依赖时，执行 `npm ci --prefix .agents/skills/app-skill-runtime`。
+从项目根目录运行同一个工具，输入为 8 位非隔行 PNG。直接生图路线可先裁出独立处理件，两条路线都对最终待导入 PNG 执行检查。
 
 ```sh
 node .agents/skills/app-domain-toolkit/scripts/image/formal-image-padding.mjs --source Artifacts/subject-alpha.png --output Artifacts/subject-trimmed.png
 node .agents/skills/app-domain-toolkit/scripts/image/formal-image-padding.mjs --source assets/subject.png
+node .agents/skills/app-domain-toolkit/scripts/image/formal-image-padding.mjs --source Artifacts/atlas.png --slice 0,0,128,64 --alpha-threshold 2 --padding 3,2,3,2 --output Artifacts/panel.png
 ```
 
-显式保留留边时使用 `--padding 左,上,右,下`，按当前处理文件的实际像素填写，成品检查使用冻结的最终像素值。裁切命令只写新的 PNG 文件，检查命令只读取 PNG，有超额或不足时返回失败并列出实测值。该像素检查与人工视觉审阅分别记录。
+用 `--alpha-threshold` 为当前资源指定 1～255 的整数阈值，用 `--padding 左,上,右,下` 指定留边。省略 `--output` 时执行只读检查，默认允许每边实际留边为 0 或 1 像素，显式传入 `--padding` 则逐边核对冻结的实际像素值。完全透明或没有达到阈值的像素时返回错误。该像素检查与人工视觉审阅分别记录。
+
+处理图集时，每个已标定的切片分别调用一次，`--slice 左,上,宽,高` 使用图集左上角坐标，成品分别另存。保留区域沿非零 Alpha 像素连到切片外时（含对角接触），命令会指出该切片无法完整隔离，应改用独立素材。裁切命令保留源图，也禁止覆盖已有成品。输出 JSON 的 `crop` 是原图坐标，`sourceSize` 为原图尺寸，`width` 和 `height` 为成品尺寸，`bounds` 为成品内的主体包围盒，`padding` 为成品四边到主体的实际像素距离。
+
+成品接入 HUD 后，按[裁后 HUD 图片](../../app-ui-layout/references/relative-layout.md#裁后-hud-图片)核对当前技术栈实际使用的源帧、显示框和底板前景中心。
 
 ## SVG 还原与质量要求
 

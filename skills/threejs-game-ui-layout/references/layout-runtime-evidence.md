@@ -28,6 +28,8 @@ HUD 由项目侧实现同样形状的 `readSnapshot()`，从实际 `Object3D`、
 
 `image.source_size` 是采集器读取的图片内在尺寸；默认 DOM IMG 的 `naturalWidth/naturalHeight` 可能已由浏览器密度校正，标为 `source_size_kind: browser-intrinsic`，不能冒充原始文件像素。需核对冻结原始像素或九宫格源帧时，项目必须通过 `readImage` 读取真实源文件或资源元数据，并标记 `source_size_kind: resource-pixels`。`image.source_logical_size` 是按实际资源密度和坐标映射取得的源帧逻辑尺寸，默认 DOM IMG 使用浏览器密度校正的 `naturalWidth/naturalHeight` 经 `cssToLayout` 换算，自定义 `readImage` 和 HUD 必须提供实际值，缺失不能通过。默认 IMG 读取器不支持非单位 CSS `zoom`；出现时由项目提供可证明实际变换的 `readImage`。`image.display_size` 是包含元素及祖先等比变换缩放的图片内容尺寸（cover 裁切前），`local_size` 是节点自身未变换布局尺寸，`layout_bounds` 是屏幕布局矩形，可能已经包含 transform 造成的 AABB 变化。普通图须保持源帧逻辑尺寸；屏幕背景允许等比 `cover-v1`，只有冻结九宫格允许内容按切片扩展，并继续校验源帧尺寸。背景 frame 的 viewport 尺寸不能当作素材源尺寸；背景 cover、UV 与裁切沿用[满幅背景合同](../../threejs-game-asset-integration/references/full-bleed-background.md)。
 
+默认 IMG 读取器另记 `image.source_id`（浏览器实际选中的 `currentSrc`）和 `image.content_box_size`（去除内边距和边框后的图片框，经实际变换与坐标映射）。普通等比图片会核对该框与源图比例，避免 `contain` 在框内再次引入留白。自定义读取器用于裁后 HUD 时也应回读实际资源或子帧标识和适配前的图片框。使用 Canvas 宿主的 HUD 以实际绘制路径的目标框为准。具体接入与前景中心核对见[裁后 HUD 图片](../../app-ui-layout/references/relative-layout.md#裁后-hud-图片)。
+
 九宫格运行数据还须提供 `image.effective_scale`，证明本体及祖先未整体缩放；只有切片显示框可变化。默认 IMG 读取器从实际 CSS 变换读取该值，自定义 `readImage` 与 HUD 须从实际运行变换采集，缺失不得视为单位变换。静态字段检查不能证明回调真实采集，正式运行仍须核实数据来源。
 
 对每个适用状态，分别运行当前工作项确认范围内可能使该皮肤显示框最窄和最矮的条件；两个条件可不同。各条件重新调用 `collectLayoutRuntimeSnapshots`，用 `validateLayoutRuntimeSnapshots` 核验完整同批快照并分别保存场景、状态、候选、视口、revision、条件和结果。响应式证据的视口矩形或 `keyUiRects` 不包含完整切片读数，不能代替这些采集。缺少任一最小条件的真实回读时，九宫格最小显示尺寸保持未验证。

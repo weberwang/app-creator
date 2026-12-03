@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { copyUniTaskFixture } from './helpers/dotnet-fixture.mjs';
 
 const managed = process.env.UNITY_ENGINE_MANAGED;
 const cases = [
@@ -16,6 +17,7 @@ for (const item of cases) {
 test(`真实 TapADN Unity ${item.platform} ${item.version} 官方源码编译适配器`, { skip: item.source && managed && existsSync(item.source) && existsSync(managed) ? false : '未提供官方源码和 Unity 程序集路径' }, () => {
   const directory = mkdtempSync(join(tmpdir(), 'dirichlet-unity-real-'));
   try {
+    copyUniTaskFixture(directory);
     const unity = resolve('skills/app-domain-toolkit/assets/mobile-sdks/unity');
     for (const file of ['MobileSdkContracts.cs', 'SdkInitialization.cs', 'DirichletManager.cs', 'DirichletAds.cs']) {
       cpSync(join(unity, file), join(directory, file));

@@ -73,6 +73,7 @@ V2 在现有设计稿和设计记录中明确玩家任务、信息顺序、动�
 - 弹窗与 Toast 按[公共设计顺序](../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗公共设计方案)在全局视觉设计稿冻结后，先确定所需弹窗公共方案、再设计 Toast。统一公共外壳、字体、色彩、间距、动效及适配规则，业务结构按需变体；复用公共组件，各自验证实际宿主组合。
 - 所有 UI 元素采用[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)。UI 内部遵循[相对布局与定位](references/relative-layout.md)；弹窗、浮窗和 Toast 仅本体允许独立定位，内部 UI 仍必须相对布局。世界物件和地面区域按其世界空间归属定位，世界空间 UI 的本体按实际对象或地面锚定，不把位置相关提示一律改为屏幕 HUD；其内部控件仍遵循适用的相对布局。
 - 游戏普通屏幕 UI 必须落实[双轴停靠或原生容器排布](references/relative-layout.md#游戏-ui-的停靠与原生机制)；原生能表达时使用原生机制，位置与尺寸分别确定控制者，并核对正式源与运行属性。
+- 裁后的 HUD 图片按[裁后 HUD 图片](references/relative-layout.md#裁后-hud-图片)回读当前栈的实际资源与显示框，等比显示时核对源帧比例，调整底板时核对文字和图标中心。
 - 九宫格必须以紧凑小图（源帧宽高不大于目标显示框与最小显示尺寸）通过切片拉伸放大，禁止为满足显示尺寸生产大图再缩小（包括禁止源帧大于显示框、拉高 PPU 或缩放节点／祖先）；九宫格图片的像素倍率／切片缩放必须严格固定为数字 `1`，不得通过配置、预算或额外缩放覆盖；按[图片尺寸](references/relative-layout.md#图片尺寸)核对真实组件，固定角边保持 1 倍，仅以切片规则改变显示框。
 - Unity/Creator/Web UI、Flutter Widget 与 Expo React Native 的布局系统并不相同；只使用当前栈匹配的原生适配模式。
 - 非游戏 App 按[Figma App 设计流程](references/figma-app-design.md)从已选可编辑节点提取真实父子、布局参照、状态及适配；已表达清楚的信息不重画一套图或重复审批。逐项映射设计与实际消费者，抽象结构框图不足以证明还原；已有组件须证明当前结构、样式和状态符合目标。Flutter 的 `usability` 仍须还原布局、层级、形状、排版和视觉特征，完整像素级矩阵仅按 `exact` 要求执行。

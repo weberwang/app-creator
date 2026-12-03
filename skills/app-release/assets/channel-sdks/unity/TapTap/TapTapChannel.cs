@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Cysharp.Threading.Tasks;
 using TapSDK.Core;
 
 namespace AppCreator.ChannelSdk
@@ -146,8 +147,19 @@ namespace AppCreator.ChannelSdk
             private void Finish(Exception error)
             {
                 if (Interlocked.Exchange(ref finished, 1) != 0) return;
-                try { TapTapSDK.RemoveInitCallback(this); }
-                finally { complete(error); }
+                // 厂商可同步或从工作线程回调，订阅完成后在主线程解除监听。
+                UniTask.Post(() =>
+                {
+                    try { TapTapSDK.RemoveInitCallback(this); }
+                    catch (Exception cleanupError)
+                    {
+                        // 即便初始化已超时或销毁也要记录解绑失败；finished 防止残留监听影响新所有者。
+                        UnityEngine.Debug.LogError("TapTap 初始化回调解绑失败，错误类型：" + cleanupError.GetType().Name);
+                        complete(error ?? cleanupError);
+                        return;
+                    }
+                    complete(error);
+                });
             }
         }
     }

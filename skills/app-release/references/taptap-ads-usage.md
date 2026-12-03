@@ -6,6 +6,8 @@
 
 在目标工程根目录执行，维护仓库使用 `skills/` 替换 `.agents/skills/`；先预检已有内容，再安装。以下例子是 Unity 原生目标，Cocos／Phaser／Three.js 将 `--engine` 换为实际引擎：
 
+Unity 接入需要 [UniTask 依赖与程序集配置](../../app-stack-unity/references/engineering.md#unity-async)。预览会列出包版本与来源，源码安装器检查目标工程声明。
+
 ```sh
 node .agents/skills/app-release/scripts/install-taptap-ads.mjs --project . --engine unity --target native --dry-run
 node .agents/skills/app-release/scripts/install-taptap-ads.mjs --project . --engine unity --target native
@@ -31,6 +33,11 @@ Unity 已有移动 SDK 代码时复用相同内容的公共契约，两个安装
 唯一应用入口构造 `DirichletManager`，向业务注入现有 `IMobileAds`。媒体配置和广告位使用目标应用真实值；`applyNetworkPrivacy` 必须执行已启用网络的真实非个性化配置并返回实际结果，不能传入固定返回 `true` 的空函数。Android 封装还会在初始化和请求前调用官方聚合非个性化设置；iOS 的实际隐私机制须由项目落实，不把 Android 开关套用过去。
 
 ```csharp
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+
 // configuration 与 privacy 来自项目已核实的配置和授权所有者。
 IMobileAds ads = new DirichletManager(
     configuration.MediaId, configuration.MediaName, configuration.MediaKey,
@@ -38,13 +45,19 @@ IMobileAds ads = new DirichletManager(
     new AdUnits(configuration.BannerId, configuration.InterstitialId, configuration.RewardedId),
     privacy.CurrentAdPolicy, privacy.ApplyDirichletNetworkPrivacy);
 // 此任务由 SDK 所有者观察；先等真实初始化，再投递广告预加载。
-async Task PrepareRewardedAsync()
+async UniTask PrepareRewardedAsync(CancellationToken token)
 {
-    await ads.InitializeAsync();
-    ads.LoadRewarded(result => rewardAvailability.Update(result));
+    await ads.InitializeAsync(token);
+    var result = await ads.LoadRewardedAsync(token);
+    token.ThrowIfCancellationRequested();
+    rewardAvailability.Update(result);
 }
-// 独立投递并观察 preparation 的异常，首帧和玩法不等待它。
-var preparation = PrepareRewardedAsync();
+// 独立投递，应用作用域取消属于预期结果。
+PrepareRewardedAsync(ownerCancellationToken).Forget(error =>
+{
+    if (!(error is OperationCanceledException && ownerCancellationToken.IsCancellationRequested))
+        Debug.LogException(error);
+});
 ```
 
 初始化真实完成后才投递加载；示例中的加载应由初始化成功分支调用，未就绪立即回退而非挂起游戏。展示使用 `ShowRewarded(requestId, rewarded, ended)`／`ShowInterstitial(ended)`，没有已加载广告时立即返回 `false`。只有官方 `RewardVerified.IsVerified` 的有效奖励通知进入原请求的幂等结算，`ended` 只恢复展示相关状态。策略变化调用 `UpdatePolicy`，离开应用作用域调用 `Dispose`；已受理展示保留原对象，关闭后到达的可信奖励仍按原 `requestId` 交付。

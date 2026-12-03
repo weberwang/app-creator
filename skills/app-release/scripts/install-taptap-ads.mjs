@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectEntry } from '../../app-skill-runtime/direct-entry.mjs';
 import { unitySourceOutput } from '../../app-skill-runtime/unity-source-output.mjs';
+import { requireUnitySdkAsyncPackage, unitySdkAsyncPackage, unitySdkAsyncSource } from '../../app-skill-runtime/unity-sdk-async.mjs';
 import { applyCopies, planCopies, projectOutput } from './taptap-project-files.mjs';
 import { planChannelSdkInstallation } from './install-channel-sdks.mjs';
 
@@ -25,7 +26,7 @@ function collect(directory, root = directory) {
 }
 
 /** 在实际下载厂商包之前预检全部自有源码目标，缺失资源或冲突不产生部分安装。 */
-export function planTapTapAdsInstallation({ projectRoot, engine, target, platform = 'android', output, nativeOutput }) {
+export function planTapTapAdsInstallation({ projectRoot, engine, target, platform = 'android', output, nativeOutput, dryRun }) {
   if (!Object.hasOwn(OUTPUTS, engine)) throw new Error('引擎必须为 unity/cocos/phaser/threejs');
   if (!['native', 'minigame'].includes(target)) throw new Error('必须明确 target=native|minigame');
   if (target === 'minigame') {
@@ -40,6 +41,7 @@ export function planTapTapAdsInstallation({ projectRoot, engine, target, platfor
   /** 把明确依赖保持在相同相对目录，安装后不引用 .agents 或其他引擎代码。 */
   const add = (name) => entries.push({ source: join(MOBILE, name), output: join(destination, name) });
   if (engine === 'unity') {
+    requireUnitySdkAsyncPackage(resolve(projectRoot), dryRun);
     for (const name of ['MobileSdkContracts.cs', 'SdkInitialization.cs']) {
       const source = join(MOBILE, 'unity', name);
       entries.push({ source, output: unitySourceOutput({ projectRoot, source, name, output: join(destination, name) }) });
@@ -65,8 +67,9 @@ export function planTapTapAdsInstallation({ projectRoot, engine, target, platfor
     for (const entry of native) entries.push({ source: entry.source, output: join(nativeDestination, entry.name) });
   }
   entries.push({ source: join(MOBILE, 'dirichlet/source-manifest.json'), output: join(destination, 'dirichlet-source-manifest.json') });
+  if (engine === 'unity') entries.push(unitySdkAsyncSource(projectRoot, destination));
   const files = planCopies(projectRoot, entries);
-  return { engine, target, platform, destination: resolve(projectRoot, destination), files, officialSdk: engine === 'unity' ? 'Unity 官方聚合包；APP_CREATOR_DIRICHLET_SDK' : 'Android 官方聚合 AAR 与当前宿主插件' };
+  return { engine, target, platform, destination: resolve(projectRoot, destination), files, unityPackage: engine === 'unity' ? unitySdkAsyncPackage : undefined, officialSdk: engine === 'unity' ? 'Unity 官方聚合包；APP_CREATOR_DIRICHLET_SDK' : 'Android 官方聚合 AAR 与当前宿主插件' };
 }
 
 /** 重复安装相同内容无副作用，已有自有修改需要先审查，不静默替换。 */
@@ -93,6 +96,6 @@ function parseArgs(args) {
 if (isDirectEntry(import.meta.url)) {
   try {
     const plan = installTapTapAds(parseArgs(process.argv.slice(2)));
-    console.log(JSON.stringify({ engine: plan.engine, target: plan.target, platform: plan.platform, destination: plan.destination, changed: plan.changed, files: plan.files.length, officialSdk: plan.officialSdk, officialSdkInstallation: 'not-checked' }));
+    console.log(JSON.stringify({ engine: plan.engine, target: plan.target, platform: plan.platform, destination: plan.destination, changed: plan.changed, files: plan.files.length, unityPackage: plan.unityPackage, officialSdk: plan.officialSdk, officialSdkInstallation: 'not-checked' }));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

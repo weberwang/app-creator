@@ -37,11 +37,11 @@ public static class Program
         Throws<InvalidOperationException>(() => selector.Select(false, false, false, false, false, true, TimeSpan.FromSeconds(1), options));
         var channel = selector.Select(false, false, true, false, false, true, TimeSpan.FromSeconds(1), options);
         Check(ReferenceEquals(channel, selector.Select(false, false, true, false, false, true, TimeSpan.FromSeconds(1), options)), "同配置必须复用渠道");
-        await ThrowsAsync<InvalidOperationException>(channel.InitializeAsync());
+        await ThrowsAsync<InvalidOperationException>(channel.InitializeAsync().AsTask());
         Check(TapTapSDK.Calls == 0, "未授权不得初始化 SDK");
         consent = true;
-        Task first = channel.InitializeAsync();
-        Check(ReferenceEquals(first, channel.InitializeAsync()), "重复初始化必须复用当前任务");
+        Task first = channel.InitializeAsync().AsTask();
+        Task second = channel.InitializeAsync().AsTask();
         Check(TapTapSDK.Calls == 1 && TapTapSDK.Options.clientId == "app-a", "必须使用配置快照且只调用一次");
         Check(((TapTapEventOptions)TapTapSDK.Modules[0]).enableTapTapEvent == false, "未选统计时必须关闭自动统计");
         Throws<InvalidOperationException>(() => { var unused = channel.TapTap; });
@@ -49,6 +49,7 @@ public static class Program
         callback.OnInitSuccess();
         callback.OnInitSuccess();
         await first;
+        await second;
         Check(channel.State == ChannelState.Ready && TapTapSDK.Callback == null, "仅真实完成回调可使渠道就绪");
         var api = channel.TapTap;
         string[] scopes = { "basic_info" };
@@ -94,7 +95,7 @@ public static class Program
         var analyticsOptions = new TapTapConfiguration(core, () => true, () => true, () => analyticsAllowed,
             new TapTapEventOptions { enableTapTapEvent = true });
         var analyticsChannel = selector.Select(false, false, true, false, false, true, TimeSpan.FromSeconds(1), analyticsOptions);
-        await ThrowsAsync<InvalidOperationException>(analyticsChannel.InitializeAsync());
+        await ThrowsAsync<InvalidOperationException>(analyticsChannel.InitializeAsync().AsTask());
         Check(TapTapSDK.Calls == 1, "旧会话异步收尾结束前禁止新实例初始化");
         TapSDK.OnlineBattle.TapTapOnlineBattle.DisconnectCompletion.SetResult(true);
         await disconnect;
@@ -102,9 +103,9 @@ public static class Program
         Task analyticsInit = null;
         for (int attempt = 0; attempt < 100; attempt++)
         {
-            analyticsInit = analyticsChannel.InitializeAsync();
-            if (!analyticsInit.IsFaulted) break;
+            analyticsInit = analyticsChannel.InitializeAsync().AsTask();
             await Task.Delay(1);
+            if (TapTapSDK.Callback != null && !analyticsInit.IsFaulted) break;
         }
         Check(analyticsInit != null && !analyticsInit.IsFaulted, "异步收尾完成后应允许新实例初始化");
         TapTapSDK.Callback.OnInitSuccess();
@@ -124,14 +125,16 @@ public static class Program
 
         // 超时并不取消原生初始化：旧回调前禁止重试，迟到成功也不能复活旧句柄。
         var shortChannel = selector.Select(false, false, true, false, false, true, TimeSpan.FromMilliseconds(20), options);
-        var timed = shortChannel.InitializeAsync();
+        var timed = shortChannel.InitializeAsync().AsTask();
         var late = TapTapSDK.Callback;
         await ThrowsAsync<TimeoutException>(timed);
-        Throws<InvalidOperationException>(() => shortChannel.InitializeAsync());
+        await ThrowsAsync<InvalidOperationException>(shortChannel.InitializeAsync().AsTask());
         Throws<InvalidOperationException>(() => selector.Release());
         late.OnInitSuccess();
+        // 官方回调解绑由下一次投递执行，完成前不能重启初始化。
+        for (int attempt = 0; attempt < 100 && TapTapSDK.Callback != null; attempt++) await Task.Delay(1);
         Check(shortChannel.State == ChannelState.TimedOut, "超时后的迟到成功不能改变状态");
-        var retry = shortChannel.InitializeAsync();
+        var retry = shortChannel.InitializeAsync().AsTask();
         TapTapSDK.Callback.OnInitFail(7, "private vendor message");
         await ThrowsAsync<InvalidOperationException>(retry);
         Check(shortChannel.State == ChannelState.Failed, "官方失败必须保持失败");
@@ -140,11 +143,12 @@ public static class Program
         // 注册回调抛错时官方初始化仍可能进行，不能将其误认为已结束。
         TapTapSDK.ThrowOnRegister = true;
         var uncertain = selector.Select(false, false, true, false, false, true, TimeSpan.FromMilliseconds(20), options);
-        var uncertainTask = uncertain.InitializeAsync();
+        var uncertainTask = uncertain.InitializeAsync().AsTask();
         var uncertainCallback = TapTapSDK.Callback;
         await ThrowsAsync<TimeoutException>(uncertainTask);
-        Throws<InvalidOperationException>(() => uncertain.InitializeAsync());
+        await ThrowsAsync<InvalidOperationException>(uncertain.InitializeAsync().AsTask());
         uncertainCallback.OnInitSuccess();
+        for (int attempt = 0; attempt < 100 && TapTapSDK.Callback != null; attempt++) await Task.Delay(1);
         Check(uncertain.State == ChannelState.TimedOut, "回调注册状态未知时不能伪造成功");
         TapTapSDK.ThrowOnRegister = false;
         selector.Release();

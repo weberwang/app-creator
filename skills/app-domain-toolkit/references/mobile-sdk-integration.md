@@ -35,6 +35,8 @@ node .agents/skills/app-domain-toolkit/scripts/sdk/install-mobile-sdks.mjs --pro
 
 `--engine` 支持 `unity|cocos|phaser|threejs`；`--ad-provider` 必须指定 `admob|max`。默认输出遵循各引擎源码目录，可用 `--output` 指定工程内业务子目录。Cocos 原生源另放 `native/mobile-sdks`，可用 `--native-output` 调整。脚本拒绝越界、链接、元数据目录及不同内容覆盖；重复执行相同安装不重写。维护仓库内把 `.agents/skills/` 换为 `skills/`。
 
+Unity 预览会列出 UniTask 依赖。把模板接入目标工程时，先按 [Unity 工程规范](../../app-stack-unity/references/engineering.md#unity-async)配置包依赖，再实际复制源码。
+
 3. 按已确认清单与引擎 README 安装真实供应商 SDK。使用整包工具时核对其生成的 `installed-sdk-selection.json`。选用广告时，按[共同媒体清单](mobile-ad-mediation-networks.md#共同媒体清单)将七家媒体接入所选聚合，补齐官方媒体适配器、内建广告源和 Gradle / Xcode / Unity 配置。脚本只交付自有源码、入口与顶层依赖清单，原生媒体依赖及后台配置按所选路线落实。Cocos 只复制所选原生 provider；Unity 只启用对应编译符号；Capacitor 入口只加载所选广告插件。
 4. 唯一应用入口注入真实配置和已有授权策略，分别启动所需 SDK；业务调用明确的统计、异常、归因或广告方法，不从场景重建 SDK、不散布厂商 API。原生宿主重建与释放按对应 README 处理。
 5. 先做模块测试和实际供应商依赖编译，再按项目明确授权执行平台验收。选用广告时按[平台实施和验证要求](mobile-ad-mediation-networks.md#按平台实施和验证)逐项记录媒体结果。分别记录测试替身、真实 SDK 编译和平台验收的实际覆盖。

@@ -4,6 +4,7 @@ import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { copyUniTaskFixture } from './helpers/dotnet-fixture.mjs';
 
 /** 在独立临时目录编译真实适配器，以替身驱动官方 SDK 的成功与异常回调。 */
 for (const platform of ['Android', 'iOS']) {
@@ -11,6 +12,7 @@ for (const platform of ['Android', 'iOS']) {
     const directory = mkdtempSync(join(tmpdir(), 'dirichlet-unity-'));
     try {
       cpSync(resolve('tests/fixtures/dirichlet-unity'), directory, { recursive: true });
+      copyUniTaskFixture(directory);
       const unity = resolve('skills/app-domain-toolkit/assets/mobile-sdks/unity');
       for (const file of ['MobileSdkContracts.cs', 'SdkInitialization.cs', 'DirichletManager.cs', 'DirichletAds.cs']) {
         cpSync(join(unity, file), join(directory, file));

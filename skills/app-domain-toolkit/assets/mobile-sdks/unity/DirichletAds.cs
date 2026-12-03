@@ -1,6 +1,8 @@
 #if APP_CREATOR_DIRICHLET_SDK
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using Dirichlet.Mediation;
 
 namespace AppCreator.MobileSdk
@@ -81,7 +83,11 @@ namespace AppCreator.MobileSdk
         }
 
         /// <summary>仅对真实就绪且策略允许的实例后台加载插屏。</summary>
-        public void LoadInterstitial(Action<AdLoad> completed)
+        public UniTask<AdLoad> LoadInterstitialAsync(CancellationToken cancellationToken = default)
+        { thread.Require(); return MobileAdLoading.WaitAsync(LoadInterstitial, callback => interstitialLoading?.Waiters.Remove(callback), timeoutMilliseconds, cancellationToken); }
+
+        /// <summary>调用原生插屏加载并合并监听。</summary>
+        private void LoadInterstitial(Action<AdLoad> completed)
         {
             thread.Require();
             if (!CanRequest()) { Notify(() => completed?.Invoke(AdLoad.Failed)); return; }
@@ -93,19 +99,37 @@ namespace AppCreator.MobileSdk
             var attempt = new LoadAttempt<DirichletInterstitialAd>(policyGeneration);
             if (completed != null) attempt.Waiters.Add(completed);
             interstitialLoading = attempt;
+            object callbackGate = new object();
+            bool received = false;
+            DirichletInterstitialAd firstAd = null;
             try
             {
                 loader.LoadInterstitialAd(Request(units.Interstitial), ad =>
                 {
-                    if (attempt.Done) { if (!ReferenceEquals(ad, attempt.Returned)) Destroy(ad); return; }
-                    attempt.Done = true; attempt.Returned = ad;
-                    if (ReferenceEquals(interstitialLoading, attempt)) interstitialLoading = null;
-                    bool valid = !disposed && attempt.Generation == policyGeneration && CanRequest() && Ready(ad);
-                    if (valid) interstitial = ad; else Destroy(ad);
-                    NotifyWaiters(attempt, valid ? AdLoad.Loaded : AdLoad.Failed);
-                }, error => FailInterstitialLoad(attempt));
+                    bool first;
+                    lock (callbackGate) { first = !received; if (first) { received = true; firstAd = ad; } }
+                    DispatchAsync(() =>
+                    {
+                        // 回调线程与同步异常可能竞争，重复结果只处理额外的原生对象。
+                        if (!first) { if (!ReferenceEquals(ad, firstAd) && !ReferenceEquals(ad, interstitial)) Destroy(ad); return; }
+                        if (attempt.Done) { if (!ReferenceEquals(ad, attempt.Returned)) Destroy(ad); return; }
+                        attempt.Done = true; attempt.Returned = ad;
+                        if (ReferenceEquals(interstitialLoading, attempt)) interstitialLoading = null;
+                        bool valid = !disposed && attempt.Generation == policyGeneration && CanRequest() && Ready(ad);
+                        if (valid) interstitial = ad; else Destroy(ad);
+                        NotifyWaiters(attempt, valid ? AdLoad.Loaded : AdLoad.Failed);
+                    }).Forget(UnityEngine.Debug.LogException);
+                }, error => {
+                    bool first;
+                    lock (callbackGate) { first = !received; received = true; }
+                    if (first) DispatchAsync(() => FailInterstitialLoad(attempt)).Forget(UnityEngine.Debug.LogException);
+                });
             }
-            catch { FailInterstitialLoad(attempt); }
+            catch {
+                bool first;
+                lock (callbackGate) { first = !received; received = true; }
+                if (first) FailInterstitialLoad(attempt);
+            }
         }
 
         /// <summary>加载失败仅结束该次尝试，不清除新代次的状态。</summary>
@@ -152,7 +176,11 @@ namespace AppCreator.MobileSdk
         }
 
         /// <summary>后台加载激励广告并合并同代次加载请求。</summary>
-        public void LoadRewarded(Action<AdLoad> completed)
+        public UniTask<AdLoad> LoadRewardedAsync(CancellationToken cancellationToken = default)
+        { thread.Require(); return MobileAdLoading.WaitAsync(LoadRewarded, callback => rewardLoading?.Waiters.Remove(callback), timeoutMilliseconds, cancellationToken); }
+
+        /// <summary>调用原生激励加载并合并监听。</summary>
+        private void LoadRewarded(Action<AdLoad> completed)
         {
             thread.Require();
             if (!CanRequest()) { Notify(() => completed?.Invoke(AdLoad.Failed)); return; }
@@ -164,19 +192,36 @@ namespace AppCreator.MobileSdk
             var attempt = new LoadAttempt<DirichletRewardVideoAd>(policyGeneration);
             if (completed != null) attempt.Waiters.Add(completed);
             rewardLoading = attempt;
+            object callbackGate = new object();
+            bool received = false;
+            DirichletRewardVideoAd firstAd = null;
             try
             {
                 loader.LoadRewardVideoAd(Request(units.Rewarded), ad =>
                 {
-                    if (attempt.Done) { if (!ReferenceEquals(ad, attempt.Returned)) Destroy(ad); return; }
-                    attempt.Done = true; attempt.Returned = ad;
-                    if (ReferenceEquals(rewardLoading, attempt)) rewardLoading = null;
-                    bool valid = !disposed && attempt.Generation == policyGeneration && CanRequest() && Ready(ad);
-                    if (valid) rewarded = ad; else Destroy(ad);
-                    NotifyWaiters(attempt, valid ? AdLoad.Loaded : AdLoad.Failed);
-                }, error => FailRewardLoad(attempt));
+                    bool first;
+                    lock (callbackGate) { first = !received; if (first) { received = true; firstAd = ad; } }
+                    DispatchAsync(() =>
+                    {
+                        if (!first) { if (!ReferenceEquals(ad, firstAd) && !ReferenceEquals(ad, rewarded)) Destroy(ad); return; }
+                        if (attempt.Done) { if (!ReferenceEquals(ad, attempt.Returned)) Destroy(ad); return; }
+                        attempt.Done = true; attempt.Returned = ad;
+                        if (ReferenceEquals(rewardLoading, attempt)) rewardLoading = null;
+                        bool valid = !disposed && attempt.Generation == policyGeneration && CanRequest() && Ready(ad);
+                        if (valid) rewarded = ad; else Destroy(ad);
+                        NotifyWaiters(attempt, valid ? AdLoad.Loaded : AdLoad.Failed);
+                    }).Forget(UnityEngine.Debug.LogException);
+                }, error => {
+                    bool first;
+                    lock (callbackGate) { first = !received; received = true; }
+                    if (first) DispatchAsync(() => FailRewardLoad(attempt)).Forget(UnityEngine.Debug.LogException);
+                });
             }
-            catch { FailRewardLoad(attempt); }
+            catch {
+                bool first;
+                lock (callbackGate) { first = !received; received = true; }
+                if (first) FailRewardLoad(attempt);
+            }
         }
 
         /// <summary>只失败当前激励加载，不伪造广告就绪。</summary>
@@ -187,6 +232,10 @@ namespace AppCreator.MobileSdk
             if (ReferenceEquals(rewardLoading, attempt)) rewardLoading = null;
             NotifyWaiters(attempt, AdLoad.Failed);
         }
+
+        /// <summary>厂商回调先切回主线程，再访问原生广告和共享监听。</summary>
+        private static async UniTask DispatchAsync(Action callback)
+        { await UniTask.SwitchToMainThread(); callback(); }
 
         /// <summary>即时发起已加载激励；原始广告对象持有唯一请求身份和真实奖励回调。</summary>
         public bool ShowRewarded(string requestId, Action<string, AdReward> reward, Action<string, AdEnd> ended)

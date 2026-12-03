@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectEntry } from '../../app-skill-runtime/direct-entry.mjs';
+import { requireUnitySdkAsyncPackage, unitySdkAsyncPackage, unitySdkAsyncSource } from '../../app-skill-runtime/unity-sdk-async.mjs';
 
 /** 相对于已安装技能定位源码，不依赖维护仓库或调用时的工作目录。 */
 const ASSETS = fileURLToPath(new URL('../assets/channel-sdks/', import.meta.url));
@@ -44,7 +45,7 @@ function sourceFiles(root, engine, current = root) {
 }
 
 /** 写入前一次性核对引擎、范围和全部冲突；相同源码可重复接入，已有修改不会被覆盖。 */
-export function planChannelSdkInstallation({ projectRoot, engine, output }) {
+export function planChannelSdkInstallation({ projectRoot, engine, output, dryRun }) {
   if (!Object.hasOwn(OUTPUTS, engine)) throw new Error('引擎必须为 unity/cocos/phaser/threejs/nodejs');
   const project = resolve(projectRoot);
   assertNoLinks(project);
@@ -56,8 +57,14 @@ export function planChannelSdkInstallation({ projectRoot, engine, output }) {
   assertNoLinks(destination);
   // 服务端密钥协议不得进入客户端源码，Node.js 使用独立资源树。
   const sourceRoot = engine === 'nodejs' ? join(ASSETS, 'nodejs', 'taptap') : join(ASSETS, engine === 'unity' ? 'unity' : 'typescript');
-  const files = sourceFiles(sourceRoot, engine).map(({ name, source }) => {
-    const target = join(destination, name);
+  const unityPackage = engine === 'unity' ? unitySdkAsyncPackage : undefined;
+  const entries = sourceFiles(sourceRoot, engine);
+  if (unityPackage) {
+    requireUnitySdkAsyncPackage(project, dryRun);
+    entries.push(unitySdkAsyncSource(project, destination));
+  }
+  const files = entries.map(({ name, source, output: sharedOutput }) => {
+    const target = sharedOutput ? resolve(project, sharedOutput) : join(destination, name);
     assertNoLinks(target);
     const contents = readFileSync(source);
     if (existsSync(target)) {
@@ -74,7 +81,7 @@ export function planChannelSdkInstallation({ projectRoot, engine, output }) {
     return { source, target, contents, action: 'install' };
   });
   if (!files.length) throw new Error('缺少已声明的渠道源码资源');
-  return { project, engine, destination, files };
+  return { project, engine, destination, files, unityPackage };
 }
 
 /** 只创建预检通过的新文件；失败时仅回收本次创建的文件，保留用户内容。 */
@@ -115,7 +122,7 @@ function parseArgs(args) {
 if (isDirectEntry(import.meta.url)) {
   try {
     const plan = installChannelSdks(parseArgs(process.argv.slice(2)));
-    console.log(JSON.stringify({ engine: plan.engine, destination: plan.destination, changed: plan.changed, installed: plan.files.filter((file) => file.action === 'install').length, skipped: plan.files.filter((file) => file.action === 'skip').length }));
+    console.log(JSON.stringify({ engine: plan.engine, destination: plan.destination, changed: plan.changed, installed: plan.files.filter((file) => file.action === 'install').length, skipped: plan.files.filter((file) => file.action === 'skip').length, unityPackage: plan.unityPackage }));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

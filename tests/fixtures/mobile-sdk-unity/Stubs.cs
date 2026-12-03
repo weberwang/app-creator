@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 
 namespace UnityEngine {
     public class MonoBehaviour { }
+    /// <summary>模拟 Unity 错误日志入口。</summary>
+    public static class Debug { public static void LogException(Exception error) { } }
 }
 namespace Firebase {
     public enum DependencyStatus { Available, Unavailable }
@@ -87,7 +89,8 @@ namespace GoogleMobileAds.Api {
 #endif
 #if APP_CREATOR_MAX_SDK
 public static class MaxSdkBase {
-    public class SdkConfiguration { } public class AdInfo { public string Placement; } public class ErrorInfo { }
+    public class SdkConfiguration { } public class AdInfo { public string Placement; } public class ErrorInfo { public ErrorCode Code; }
+    public enum ErrorCode { Unspecified = -1, FullscreenAdAlreadyLoading = -26 }
     public struct Reward { public string Label; public double Amount; }
     public enum AdViewPosition { TopCenter, BottomCenter }
     public class AdViewConfiguration { public AdViewConfiguration(AdViewPosition p) { } }
@@ -100,6 +103,8 @@ public static class MaxSdkCallbacks {
         public static event Action<string,MaxSdkBase.ErrorInfo> OnAdLoadFailedEvent;
         public static event Action<string,MaxSdkBase.ErrorInfo,MaxSdkBase.AdInfo> OnAdDisplayFailedEvent;
         public static void Loaded(string id) => OnAdLoadedEvent?.Invoke(id, new MaxSdkBase.AdInfo());
+        /// <summary>按指定错误码触发插屏失败事件。</summary>
+        public static void Failed(string id, MaxSdkBase.ErrorCode code) => OnAdLoadFailedEvent?.Invoke(id, new MaxSdkBase.ErrorInfo { Code = code });
         public static void Closed(string id, string token) => OnAdHiddenEvent?.Invoke(id, new MaxSdkBase.AdInfo { Placement = token });
     }
     public static class Rewarded {
@@ -108,6 +113,8 @@ public static class MaxSdkCallbacks {
         public static event Action<string,MaxSdkBase.ErrorInfo,MaxSdkBase.AdInfo> OnAdDisplayFailedEvent;
         public static event Action<string,MaxSdkBase.Reward,MaxSdkBase.AdInfo> OnAdReceivedRewardEvent;
         public static void Loaded(string id) => OnAdLoadedEvent?.Invoke(id, new MaxSdkBase.AdInfo());
+        /// <summary>按指定错误码触发激励失败事件。</summary>
+        public static void Failed(string id, MaxSdkBase.ErrorCode code) => OnAdLoadFailedEvent?.Invoke(id, new MaxSdkBase.ErrorInfo { Code = code });
         public static void Closed(string id, string token) => OnAdHiddenEvent?.Invoke(id, new MaxSdkBase.AdInfo { Placement = token });
         public static void Earned(string id, string token) => OnAdReceivedRewardEvent?.Invoke(id, new MaxSdkBase.Reward { Label = "coin", Amount = 1 }, new MaxSdkBase.AdInfo { Placement = token });
     }
@@ -118,11 +125,25 @@ public static class MaxSdkCallbacks {
 }
 public static class MaxSdk {
     public static string Key, Placement; public static void SetSdkKey(string k) { Key = k; }
-    public static void SetHasUserConsent(bool v) { } public static bool IsUserConsentSet() => false;
-    public static bool IsInitialized() => false; public static void InitializeSdk() => MaxSdkCallbacks.Initialized();
-    public static void LoadInterstitial(string id) => MaxSdkCallbacks.Interstitial.Loaded(id); public static bool IsInterstitialReady(string id) => true; public static void ShowInterstitial(string id, string placement) { Placement = placement; }
-    public static void LoadRewardedAd(string id) => MaxSdkCallbacks.Rewarded.Loaded(id);
-    public static bool IsRewardedAdReady(string id) => true; public static void ShowRewardedAd(string id, string placement) { Placement = placement; }
+    /// <summary>允许测试记录授权写入，并在写入时检查管理器状态。</summary>
+    public static bool? Consent;
+    public static Action<bool> ConsentChanged;
+    public static void SetHasUserConsent(bool v) { Consent = v; ConsentChanged?.Invoke(v); }
+    public static bool IsUserConsentSet() => false;
+    /// <summary>默认同步完成，测试可延迟厂商初始化通知。</summary>
+    public static Action Initialize = MaxSdkCallbacks.Initialized;
+    public static bool IsInitialized() => false; public static void InitializeSdk() => Initialize();
+    /// <summary>允许 PlayMode 用例延后原生完成信号，离线用例默认同步回调。</summary>
+    public static bool InterstitialReady, RewardedReady;
+    public static Action<string> InterstitialLoad = id => { InterstitialReady = true; MaxSdkCallbacks.Interstitial.Loaded(id); };
+    public static Action<string> RewardedLoad = id => { RewardedReady = true; MaxSdkCallbacks.Rewarded.Loaded(id); };
+    /// <summary>模拟发起厂商加载，回调时机由测试决定。</summary>
+    public static void LoadInterstitial(string id) => InterstitialLoad(id);
+    public static bool IsInterstitialReady(string id) => InterstitialReady;
+    public static void ShowInterstitial(string id, string placement) { Placement = placement; InterstitialReady = false; }
+    public static void LoadRewardedAd(string id) => RewardedLoad(id);
+    public static bool IsRewardedAdReady(string id) => RewardedReady;
+    public static void ShowRewardedAd(string id, string placement) { Placement = placement; RewardedReady = false; }
     public static void CreateBanner(string id, MaxSdkBase.AdViewConfiguration c) { } public static void ShowBanner(string id) { }
     public static void HideBanner(string id) { } public static void DestroyBanner(string id) { }
 }

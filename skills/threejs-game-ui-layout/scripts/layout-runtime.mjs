@@ -122,6 +122,16 @@ function validateImageSnapshot(node, snapshot, plan, errors, label) {
     // 源纹理像素须先由实际资源密度换算，不能直接与布局逻辑坐标比较。
     if (!isSize(image.source_logical_size)) errors.push(`${label}.image.source_logical_size 必须是实际源帧逻辑尺寸`);
     else if (isSize(image.display_size) && (Math.abs(image.source_logical_size.width - image.display_size.width) > BOUNDS_EPSILON || Math.abs(image.source_logical_size.height - image.display_size.height) > BOUNDS_EPSILON)) errors.push(`${label}.image.display_size 必须保持源帧逻辑尺寸`);
+    // 内容框来自 IMG 的有效绘制区域，宿主 local_size 可能包含边框、内边距或整个画布。
+    if (image.content_box_size !== undefined) {
+      if (!isSize(image.content_box_size)) errors.push(`${label}.image.content_box_size 必须是实际正尺寸`);
+      else if (isSize(image.source_size)) {
+        const expectedWidth = image.content_box_size.height * image.source_size.width / image.source_size.height;
+        if (Math.abs(image.content_box_size.width - expectedWidth) > CENTER_TOLERANCE) {
+          errors.push(`${label}.image.content_box_size 显示框必须保持 source_size 宽高比`);
+        }
+      }
+    }
   }
   if (isSize(image.source_size) && isSize(image.display_size) && plan.image_mode === "PRESERVE_ASPECT") {
     // 以半个逻辑像素作为量化余量，避免把设备像素舍入误判为图像拉伸。

@@ -1,5 +1,6 @@
 using System;
-using System.Threading.Tasks;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 
 namespace AppCreator.MobileSdk
 {
@@ -94,17 +95,17 @@ namespace AppCreator.MobileSdk
         public void Start(Action<string, Exception> failed)
         {
             thread.Require(); if (disposed) throw new ObjectDisposedException(nameof(MobileSdkRuntime));
-            Launch("ads", Ads.InitializeAsync, failed);
+            Launch("ads", () => Ads.InitializeAsync(), failed).Forget();
 #if APP_CREATOR_FIREBASE_SDK
-            Launch("analytics", Analytics.InitializeAsync, failed);
-            Launch("crashlytics", Crashlytics.InitializeAsync, failed);
+            Launch("analytics", () => Analytics.InitializeAsync(), failed).Forget();
+            Launch("crashlytics", () => Crashlytics.InitializeAsync(), failed).Forget();
 #endif
 #if APP_CREATOR_APPSFLYER_SDK
-            Launch("appsflyer", Attribution.InitializeAsync, failed);
+            Launch("appsflyer", () => Attribution.InitializeAsync(), failed).Forget();
 #endif
         }
         /// <summary>独立观察异步错误，避免某 SDK 失败阻塞其他启动。</summary>
-        private static async void Launch(string name, Func<Task> start, Action<string, Exception> failed)
+        private static async UniTask Launch(string name, Func<UniTask> start, Action<string, Exception> failed)
         {
             try { await start(); }
             catch (Exception error) {

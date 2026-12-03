@@ -149,6 +149,18 @@ test("PNG 解码器拒绝超过 IHDR 扫描线长度的解压数据", () => {
   );
 });
 
+test("裁切保留 RGB 和灰度 PNG 的透明键及透明像素色值", () => {
+  for (const [channels, colorType, pixels, key] of [
+    [3, 2, [0, 0, 0, 12, 34, 56, 240, 40, 50], [12, 34, 56]],
+    [1, 0, [0, 34, 240], [34]],
+  ]) {
+    const source = encodePngWithTransparency(3, 1, channels, colorType, Buffer.from(pixels), key);
+    const image = decodePngRgba(source, { includeCrop: true });
+    const crop = image.encodeCrop({ left: 1, top: 0, width: 2, height: 1 });
+    assert.deepEqual(decodePngRgba(crop), { width: 2, height: 1, pixels: image.pixels.subarray(4) });
+  }
+});
+
 test("严格纯色模式输出透明 PNG、记录和深浅底预览", async () => {
   const root = await mkdtemp(join(tmpdir(), "unity-background-removal-"));
   try {

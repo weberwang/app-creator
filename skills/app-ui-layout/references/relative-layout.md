@@ -105,6 +105,50 @@ Expo、ESP32 的 V5 运行上下文通过 `textReadbackRef` 引用同次构建�
 
 V5 从真实渲染节点核对源帧、四边切片、倍率和实际显示框。使用冻结的最小显示条件覆盖每个轴；若最窄与最矮来自不同状态或视口，分别核对其实际样本。显示框宽须严格大于左边加右边，显示框高须严格大于上边加下边，且两轴均不得小于源帧尺寸（禁止大图缩小）。引擎没有独立倍率属性时，从实际固定角边与源像素的对应关系以及节点变换证明使用 1 倍。几何测量容差只用于坐标换算，独立倍率仍逐值严格比较。缺少必要读数时保留未验证。
 
+### 裁后 HUD 图片
+
+当裁后的透明 PNG 用于 HUD、状态条、图标或带独立文字与图标的普通底板时，在现有资源登记和布局证据中核对实际显示组件绑定的资源身份、源帧像素尺寸和图片显示框。图集以实际生效的子帧为准；导入器若恢复了裁前画布，要一并重验实际逻辑源帧。启用等比适配时，把图片框的宽高比调整到裁后源帧的宽高比，避免 `contain`、`Fit` 或类似模式在矩形内再次产生留白。图片框取适配前承载图像的内容框。外层容器、适配后实际绘制区域和点击热区分别沿用其自身约束。九宫格和整屏装饰背景按各自的尺寸规则处理。
+
+调整底板尺寸时，从同一视口、界面状态与稳定 HUD 根坐标中记录调整前后文字、图标的中心。通过原生锚点、对齐或容器维持中心，同时保留已确认的停靠和命中约束。每个受影响的密度变体和显示状态使用对应的正式 PNG 与组件读数。纯 Node.js 服务端的界面检查由实际前端技术栈执行。
+
+| 技术栈 | 从实际使用的组件或渲染节点回读 |
+| --- | --- |
+| Unity | uGUI 回读生效 `Sprite`、`Sprite.rect`、`RectTransform` 图片框和 `preserveAspect`。UI Toolkit 从实际 `VisualElement` 回读生效图片和内容框。 |
+| Cocos Creator | 从生效 `SpriteFrame` 回读身份、`rect` 与 `originalSize`，再核对 `UITransform.contentSize`。普通 `SIMPLE/RAW` 图片使用裁后导入原尺寸，重新打包后仍核对图集 trim 元数据。 |
+| Phaser | 从实际对象读取纹理键、`Frame` 身份、裁切区与逻辑原始尺寸，并检查图片对象的显示尺寸及缩放。打包帧带 trim 时同时核对实际逻辑画布，容器逻辑框单独记录。 |
+| Three.js | DOM `img` 从 `currentSrc`、内在尺寸、实际资源元数据和 CSS 图片内容框回读。Canvas HUD 从实际纹理或子帧及适配前的 HUD 绘制目标框回读。 |
+| Roblox | 从运行态 `ImageLabel` 或 `ImageButton` 读取当前状态生效的图片 ID、加载状态、`ImageRectOffset`／`ImageRectSize`、`ScaleType` 和 `AbsoluteSize`。整图模式按该 ID 追溯实际上传源的像素尺寸。[原生图片属性](https://create.roblox.com/docs/reference/engine/classes/ImageLabel) |
+| Flutter | 从实际解析的 `ImageProvider` 变体及已用于显示的 `ImageInfo` 回读像素与密度，核对该图片自身的 `RenderBox` 和适配模式。[Flutter ImageInfo](https://api.flutter.dev/flutter/painting/ImageInfo-class.html) |
+| Expo | 按已选的 React Native `Image` 或 `expo-image` 实现回读实际加载并显示的资源、像素尺寸、图片自身的 `onLayout` 框和适配模式。按组件文档区分逻辑尺寸、源像素和密度变体。[React Native Image](https://reactnative.dev/docs/image) · [Expo Image](https://docs.expo.dev/versions/latest/sdk/image/) |
+| ESP32 / LVGL | 按实际 LVGL 版本和图片源类型，从运行组件绑定的描述符或解码器信息回读转换产物像素，并检查图片对象的内容框和图像变换。已有同源主机模拟可提供对应环境的读数，设备验证沿用现有授权。 |
+
+复用本栈现有采集。有原生读数时，可从项目根目录执行以下只读命令核对裁后 PNG 和运行数据，尤其适用于布局采集器尚未内置普通图片校验的栈。
+
+```sh
+node .agents/skills/app-ui-layout/scripts/cropped-hud-layout.mjs --image assets/hud/panel.png --evidence Artifacts/hud-layout.json
+```
+
+`expectedAssetId` 和 `expectedImagePath` 取自同一份正式资源绑定，后者为项目内裁后 PNG 路径。`actual.assetId` 来自生效的图片组件。图集使用能唯一识别纹理和子帧的同一记录格式。`sourceSize` 是实际显示使用的源帧像素尺寸，`displaySize` 为等比适配前的图片内容框，`preserveAspect` 为实际生效的显示模式。调整带独立文字或图标的底板时，`foreground.before` 与 `foreground.after` 使用同一 `context`（视口、状态及坐标空间）和同一组前景节点的稳定 ID。命令允许的宽高比相对误差为 `0.0001`，中心读数每轴允许半个布局单位的量化误差。
+
+```json
+{
+  "expectedAssetId": "hud/panel",
+  "expectedImagePath": "assets/hud/panel.png",
+  "actual": {
+    "assetId": "hud/panel",
+    "sourceSize": { "width": 240, "height": 96 },
+    "displaySize": { "width": 120, "height": 48 },
+    "preserveAspect": true
+  },
+  "foreground": {
+    "before": { "context": "portrait/default/hud-root", "centers": [{ "id": "score-text", "x": 84, "y": 40 }] },
+    "after": { "context": "portrait/default/hud-root", "centers": [{ "id": "score-text", "x": 84, "y": 40 }] }
+  }
+}
+```
+
+缺少运行读数时，保留未验证状态。实际截图由用户检查。
+
 ## 背景与宽高适配
 
 屏幕空间装饰背景允许等比放大或缩小，统一使用 `cover-v1`：`scale=max(目标宽/源宽,目标高/源高)`，两轴使用同一个比例；按焦点与目标落点计算偏移，并限制在 `[目标尺寸-显示尺寸,0]`，避免露边。目标是完整可见视口，背景不受安全区缩小；安全区仅约束关键 UI。裁切不能带走文字、交互和玩法信息。背景独立于前景布局，不能通过缩放背景父级带动按钮和图标。九宫格皮肤仍使用切片规则，世界空间环境使用原生相机合同。

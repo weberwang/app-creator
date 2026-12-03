@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { cpSync } from 'node:fs';
 
 /** 将 .NET 缓存留在临时工程内，并禁止首次运行把临时工具目录写入用户 PATH。 */
 export function createDotnetFixtureEnv(root) {
@@ -10,4 +11,10 @@ export function createDotnetFixtureEnv(root) {
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1',
     NUGET_PACKAGES: join(root, '.nuget'),
   };
+}
+
+/** 临时测试工程共用生产适配器和离线替身，替身不验证 PlayerLoop。 */
+export function copyUniTaskFixture(root) {
+  cpSync(resolve('tests/fixtures/unity-sdk-async-dotnet/UniTaskStub.cs'), join(root, 'UniTaskStub.cs'));
+  cpSync(resolve('skills/app-skill-runtime/unity/UnitySdkAsync.cs'), join(root, 'UnitySdkAsync.cs'));
 }

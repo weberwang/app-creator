@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { createDotnetFixtureEnv } from './helpers/dotnet-fixture.mjs';
+import { createDotnetFixtureEnv, copyUniTaskFixture } from './helpers/dotnet-fixture.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -20,6 +20,7 @@ test('TapTap Unity 具名 SDK 独立编译与离线行为', (t) => {
     rmSync(actual, { recursive: true, force: true });
   });
   cpSync(join(repo, 'tests/fixtures/taptap-unity'), root, { recursive: true });
+  copyUniTaskFixture(root);
   const source = join(repo, 'skills/app-release/assets/channel-sdks/unity');
   for (const name of ['ChannelBase.cs', 'ChannelSelector.cs', 'IChannelCapabilities.cs', 'WechatMinigameChannel.cs', 'CrazyGamesChannel.cs', 'TapTap'])
     cpSync(join(source, name), join(root, 'sdk', name), { recursive: true });
@@ -43,6 +44,7 @@ for (const login of [false, true]) {
       rmSync(actual, { recursive: true, force: true });
     });
     cpSync(join(repo, 'tests/fixtures/taptap-unity'), root, { recursive: true });
+    copyUniTaskFixture(root);
     const source = join(repo, 'skills/app-release/assets/channel-sdks/unity');
     for (const name of ['ChannelBase.cs', 'ChannelSelector.cs', 'IChannelCapabilities.cs', 'WechatMinigameChannel.cs', 'CrazyGamesChannel.cs', 'TapTap'])
       cpSync(join(source, name), join(root, 'sdk', name), { recursive: true });

@@ -1,6 +1,7 @@
 #if APP_CREATOR_FIREBASE_SDK
 using System;
-using System.Threading.Tasks;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using Firebase.Crashlytics;
 
 namespace AppCreator.MobileSdk
@@ -21,7 +22,7 @@ namespace AppCreator.MobileSdk
         /// <summary>初始化是否仍在 SDK 中进行。</summary>
         internal bool Pending => initialization.Pending;
         /// <summary>依赖检查完成后独立设置异常采集状态。</summary>
-        public Task InitializeAsync()
+        public UniTask InitializeAsync(CancellationToken cancellationToken = default)
         {
             thread.Require(); MobilePlatform.Require();
             if (!initializationAllowed) { initialization.Restrict(); throw new InvalidOperationException("Firebase 初始化授权前置未满足。"); }
@@ -30,7 +31,7 @@ namespace AppCreator.MobileSdk
                 if (initialization.State == SdkState.Disposed || initialization.State == SdkState.TimedOut) throw new ObjectDisposedException(nameof(FirebaseCrashlyticsManager));
                 if (!initializationAllowed) throw new InvalidOperationException("Firebase 初始化授权已撤回。");
                 Crashlytics.IsCrashlyticsCollectionEnabled = collectionEnabled;
-            });
+            }, cancellationToken);
         }
         /// <summary>更新初始化授权；撤回时同时关闭本模块采集。</summary>
         public void SetInitializationAllowed(bool allowed)
@@ -51,7 +52,7 @@ namespace AppCreator.MobileSdk
         /// <summary>设置业务已授权的脱敏用户标识。</summary>
         public void SetUserId(string id) { RequireCollection(); Crashlytics.SetUserId(id); }
         /// <summary>停止本管理器的后续业务调用。</summary>
-        public void Dispose() { initialization.Dispose(); }
+        public void Dispose() { thread.Require(); initialization.Dispose(); }
     }
 }
 #endif

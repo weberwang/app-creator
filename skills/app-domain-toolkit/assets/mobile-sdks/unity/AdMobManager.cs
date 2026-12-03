@@ -1,7 +1,8 @@
 #if APP_CREATOR_ADMOB_SDK
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using GoogleMobileAds.Api;
 using GoogleMobileAds.Common;
 
@@ -12,6 +13,7 @@ namespace AppCreator.MobileSdk
     {
         private readonly MainThread thread;
         private readonly SdkInitialization initialization;
+        private readonly int timeoutMilliseconds;
         private readonly AdUnits units;
         private AdPolicy policy;
         private BannerView banner;
@@ -33,26 +35,42 @@ namespace AppCreator.MobileSdk
 
         /// <summary>只保存配置，不在构造期间初始化 SDK 或请求广告。</summary>
         internal AdMobManager(MainThread thread, int timeoutMilliseconds, AdUnits units, AdPolicy policy)
-        { this.thread = thread; initialization = new SdkInitialization(timeoutMilliseconds); this.units = units; this.policy = policy; }
+        { this.thread = thread; this.timeoutMilliseconds = timeoutMilliseconds; initialization = new SdkInitialization(timeoutMilliseconds); this.units = units; this.policy = policy; }
         /// <summary>当前聚合 SDK 的真实状态。</summary>
         public SdkState State => initialization.State;
         /// <summary>厂商初始化是否仍在进行。</summary>
         public bool InitializationPending => initialization.Pending;
 
         /// <summary>所有可能由 SDK 初始化触发的请求必须先满足项目已核实的策略。</summary>
-        public Task InitializeAsync()
+        public UniTask InitializeAsync(CancellationToken cancellationToken = default)
         {
             thread.Require(); MobilePlatform.Require();
-            if (units == null || policy == null) return initialization.Start(() => throw new InvalidOperationException("AdMob 广告位或策略未配置。"));
+            if (units == null || policy == null) return initialization.Start(() => throw new InvalidOperationException("AdMob 广告位或策略未配置。"), cancellationToken);
             if (!policy.InitializationAllowed || !policy.NonPersonalizedNetworksConfigured) { initialization.Restrict(); throw new InvalidOperationException("AdMob 初始化前置或广告源非个性化配置未满足。"); }
             return initialization.Start(() => {
-                var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                MobileAds.Initialize(status => MobileAdsEventExecutor.ExecuteInUpdate(() => {
-                    if (status == null) completion.TrySetException(new InvalidOperationException("AdMob 未返回初始化状态。"));
-                    else completion.TrySetResult(true);
-                }));
+                var completion = new UniTaskCompletionSource();
+                int received = 0;
+                try
+                {
+                    MobileAds.Initialize(status => {
+                        // 回调和启动异常竞争同一个终态，厂商重复通知不能重入状态机。
+                        if (Interlocked.Exchange(ref received, 1) != 0) return;
+                        try
+                        {
+                            MobileAdsEventExecutor.ExecuteInUpdate(() => {
+                                if (status == null) completion.TrySetException(new InvalidOperationException("AdMob 未返回初始化状态。"));
+                                else completion.TrySetResult();
+                            });
+                        }
+                        catch (Exception error) { completion.TrySetException(error); }
+                    });
+                }
+                catch (Exception error)
+                {
+                    if (Interlocked.Exchange(ref received, 1) == 0) completion.TrySetException(error);
+                }
                 return completion.Task;
-            });
+            }, cancellationToken);
         }
 
         /// <summary>根据最新授权策略丢弃尚未展示的旧模式广告。</summary>
@@ -74,7 +92,11 @@ namespace AppCreator.MobileSdk
         private static string Unit(string value) => !string.IsNullOrWhiteSpace(value) ? value : throw new InvalidOperationException("当前平台广告位未配置。");
 
         /// <summary>按当前授权后台加载插屏，重复加载共享一次在途请求。</summary>
-        public void LoadInterstitial(Action<AdLoad> completed)
+        public UniTask<AdLoad> LoadInterstitialAsync(CancellationToken cancellationToken = default)
+        { thread.Require(); return MobileAdLoading.WaitAsync(LoadInterstitial, callback => interstitialListeners.Remove(callback), timeoutMilliseconds, cancellationToken); }
+
+        /// <summary>加载插屏并合并厂商请求。</summary>
+        private void LoadInterstitial(Action<AdLoad> completed)
         {
             RequireRequest();
             if (interstitial != null && interstitial.CanShowAd()) { completed?.Invoke(AdLoad.Loaded); return; }
@@ -82,16 +104,33 @@ namespace AppCreator.MobileSdk
             if (interstitialLoading) return;
             interstitialLoading = true;
             int attempt = policyGeneration;
+            object callbackGate = new object();
+            bool received = false;
+            InterstitialAd firstAd = null;
             try {
-                InterstitialAd.Load(Unit(units.Interstitial), Request(), (ad, error) => MobileAdsEventExecutor.ExecuteInUpdate(() => {
-                    interstitialLoading = false;
-                    if (disposed || attempt != policyGeneration || !CanRequest()) { ad?.Destroy(); Notify(interstitialListeners, AdLoad.Failed); return; }
-                    interstitial?.Destroy();
-                    interstitial = error == null ? ad : null;
-                    if (error != null) ad?.Destroy();
-                    Notify(interstitialListeners, interstitial != null ? AdLoad.Loaded : AdLoad.Failed);
-                }));
-            } catch { interstitialLoading = false; Notify(interstitialListeners, AdLoad.Failed); }
+                InterstitialAd.Load(Unit(units.Interstitial), Request(), (ad, error) => {
+                    bool first;
+                    lock (callbackGate)
+                    {
+                        first = !received;
+                        if (first) { received = true; firstAd = ad; }
+                    }
+                    MobileAdsEventExecutor.ExecuteInUpdate(() => {
+                        // 重复回调不可清空下一批监听，也不可销毁第一次已交付的对象。
+                        if (!first) { if (!ReferenceEquals(ad, firstAd) && !ReferenceEquals(ad, interstitial)) ad?.Destroy(); return; }
+                        interstitialLoading = false;
+                        if (disposed || attempt != policyGeneration || !CanRequest()) { ad?.Destroy(); Notify(interstitialListeners, AdLoad.Failed); return; }
+                        interstitial?.Destroy();
+                        interstitial = error == null ? ad : null;
+                        if (error != null) ad?.Destroy();
+                        Notify(interstitialListeners, interstitial != null ? AdLoad.Loaded : AdLoad.Failed);
+                    });
+                });
+            } catch {
+                bool fail;
+                lock (callbackGate) { fail = !received; received = true; }
+                if (fail) { interstitialLoading = false; Notify(interstitialListeners, AdLoad.Failed); }
+            }
         }
 
         /// <summary>展示已加载的插屏；没有填充时立即返回 false。</summary>
@@ -112,7 +151,11 @@ namespace AppCreator.MobileSdk
         }
 
         /// <summary>按当前授权后台加载激励广告。</summary>
-        public void LoadRewarded(Action<AdLoad> completed)
+        public UniTask<AdLoad> LoadRewardedAsync(CancellationToken cancellationToken = default)
+        { thread.Require(); return MobileAdLoading.WaitAsync(LoadRewarded, callback => rewardedListeners.Remove(callback), timeoutMilliseconds, cancellationToken); }
+
+        /// <summary>加载激励并合并厂商请求。</summary>
+        private void LoadRewarded(Action<AdLoad> completed)
         {
             RequireRequest();
             if (rewarded != null && rewarded.CanShowAd()) { completed?.Invoke(AdLoad.Loaded); return; }
@@ -120,16 +163,32 @@ namespace AppCreator.MobileSdk
             if (rewardedLoading) return;
             rewardedLoading = true;
             int attempt = policyGeneration;
+            object callbackGate = new object();
+            bool received = false;
+            RewardedAd firstAd = null;
             try {
-                RewardedAd.Load(Unit(units.Rewarded), Request(), (ad, error) => MobileAdsEventExecutor.ExecuteInUpdate(() => {
-                    rewardedLoading = false;
-                    if (disposed || attempt != policyGeneration || !CanRequest()) { ad?.Destroy(); Notify(rewardedListeners, AdLoad.Failed); return; }
-                    rewarded?.Destroy();
-                    rewarded = error == null ? ad : null;
-                    if (error != null) ad?.Destroy();
-                    Notify(rewardedListeners, rewarded != null ? AdLoad.Loaded : AdLoad.Failed);
-                }));
-            } catch { rewardedLoading = false; Notify(rewardedListeners, AdLoad.Failed); }
+                RewardedAd.Load(Unit(units.Rewarded), Request(), (ad, error) => {
+                    bool first;
+                    lock (callbackGate)
+                    {
+                        first = !received;
+                        if (first) { received = true; firstAd = ad; }
+                    }
+                    MobileAdsEventExecutor.ExecuteInUpdate(() => {
+                        if (!first) { if (!ReferenceEquals(ad, firstAd) && !ReferenceEquals(ad, rewarded)) ad?.Destroy(); return; }
+                        rewardedLoading = false;
+                        if (disposed || attempt != policyGeneration || !CanRequest()) { ad?.Destroy(); Notify(rewardedListeners, AdLoad.Failed); return; }
+                        rewarded?.Destroy();
+                        rewarded = error == null ? ad : null;
+                        if (error != null) ad?.Destroy();
+                        Notify(rewardedListeners, rewarded != null ? AdLoad.Loaded : AdLoad.Failed);
+                    });
+                });
+            } catch {
+                bool fail;
+                lock (callbackGate) { fail = !received; received = true; }
+                if (fail) { rewardedLoading = false; Notify(rewardedListeners, AdLoad.Failed); }
+            }
         }
 
         /// <summary>奖励和关闭使用不同信号；广告关闭后仍保留该实例以接收可信迟到奖励。</summary>
@@ -209,7 +268,7 @@ namespace AppCreator.MobileSdk
             interstitial?.Destroy(); interstitial = null; rewarded?.Destroy(); rewarded = null;
             foreach (RewardedAd ad in pendingRewards) ad.Destroy();
             pendingRewards.Clear();
-            interstitialListeners.Clear(); rewardedListeners.Clear();
+            Notify(interstitialListeners, AdLoad.Failed); Notify(rewardedListeners, AdLoad.Failed);
         }
     }
 }

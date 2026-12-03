@@ -6,9 +6,28 @@ import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { createDotnetFixtureEnv } from './helpers/dotnet-fixture.mjs';
+import { createDotnetFixtureEnv, copyUniTaskFixture } from './helpers/dotnet-fixture.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
+
+/** 验证共享回调适配器的同步和竞争终态，PlayerLoop 由 Unity 测试另行验证。 */
+test('Unity 异步适配器离线回调竞态', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'app-creator-unitask-'));
+  t.after(() => {
+    const actual = realpathSync(root);
+    assert.equal(dirname(actual), realpathSync(tmpdir()));
+    assert.ok(basename(actual).startsWith('app-creator-unitask-'));
+    rmSync(actual, { recursive: true, force: true });
+  });
+  cpSync(join(repo, 'tests/fixtures/unity-sdk-async-dotnet'), root, { recursive: true });
+  copyUniTaskFixture(root);
+  const result = spawnSync('dotnet', ['run', '--project', 'Fixture.csproj', '--configuration', 'Release'], {
+    cwd: root, encoding: 'utf8', timeout: 120000, windowsHide: true, env: createDotnetFixtureEnv(root),
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /CALLBACK_PASS/);
+});
 
 /** 在临时工程生成 SDK 测试替身，只实现测试所需状态，不包含厂商运行时代码。 */
 function createSdkStubs(root) {
@@ -109,6 +128,7 @@ test('Unity 具名渠道能力直接调用、隔离和保留规则', (t) => {
     rmSync(actual, { recursive: true, force: true });
   });
   cpSync(join(repo, 'tests/fixtures/channel-sdk-unity'), root, { recursive: true });
+  copyUniTaskFixture(root);
   cpSync(join(repo, 'skills/app-release/assets/channel-sdks/unity'), join(root, 'sdk'), { recursive: true });
   createSdkStubs(root);
   const result = spawnSync('dotnet', ['run', '--project', 'ChannelSdkFixture.csproj', '--configuration', 'Release'], {
@@ -134,6 +154,7 @@ for (const channel of ['APP_CREATOR_WECHAT_SDK', 'APP_CREATOR_CRAZYGAMES_SDK']) 
       rmSync(actual, { recursive: true, force: true });
     });
     cpSync(join(repo, 'tests/fixtures/channel-sdk-unity'), root, { recursive: true });
+    copyUniTaskFixture(root);
     cpSync(join(repo, 'skills/app-release/assets/channel-sdks/unity'), join(root, 'sdk'), { recursive: true });
     createSdkStubs(root);
     const project = join(root, 'ChannelSdkFixture.csproj');

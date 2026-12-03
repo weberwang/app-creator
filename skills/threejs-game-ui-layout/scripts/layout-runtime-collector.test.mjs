@@ -49,6 +49,9 @@ function imageDomBinding({
   height = 50,
   naturalWidth = 100,
   naturalHeight = 50,
+  padding = 0,
+  border = 0,
+  computedSize = {},
 } = {}) {
   const styleByElement = new Map();
   const parent = { isConnected: true, parentElement: null };
@@ -60,11 +63,13 @@ function imageDomBinding({
     naturalHeight,
     clientWidth: width,
     clientHeight: height,
-    offsetWidth: width,
-    offsetHeight: height,
+    offsetWidth: width + border * 2,
+    offsetHeight: height + border * 2,
     getBoundingClientRect: () => ({ x: 0, y: 0, width: 100, height: 100 }),
   };
-  styleByElement.set(element, { display: "block", visibility: "visible", objectFit: "contain", transform: elementTransform, zoom: elementZoom });
+  styleByElement.set(element, { display: "block", visibility: "visible", objectFit: "contain", transform: elementTransform, zoom: elementZoom,
+    paddingLeft: `${padding}px`, paddingRight: `${padding}px`, paddingTop: `${padding}px`, paddingBottom: `${padding}px`,
+    borderLeftWidth: `${border}px`, borderRightWidth: `${border}px`, borderTopWidth: `${border}px`, borderBottomWidth: `${border}px`, ...computedSize });
   styleByElement.set(parent, { display: "block", visibility: "visible", transform: parentTransform, zoom: parentZoom });
   return createDomLayoutBinding(element, {
     layout_node_id: "image",
@@ -119,6 +124,8 @@ test("DOM adapter 读取实际 AABB、未变换局部尺寸、图像内容和动
     parentElement: parent,
     naturalWidth: 120,
     naturalHeight: 60,
+    src: 'https://example.test/panel.png',
+    currentSrc: 'https://example.test/panel@2x.png',
     clientWidth: 20,
     clientHeight: 10,
     offsetWidth: 20,
@@ -145,7 +152,9 @@ test("DOM adapter 读取实际 AABB、未变换局部尺寸、图像内容和动
   assert.deepEqual(snapshot.image.source_size, { width: 120, height: 60 });
   assert.deepEqual(snapshot.image.source_logical_size, { width: 60, height: 30 });
   assert.equal(snapshot.image.source_size_kind, "browser-intrinsic");
+  assert.equal(snapshot.image.source_id, 'https://example.test/panel@2x.png');
   assert.deepEqual(snapshot.image.display_size, { width: 10, height: 5 });
+  assert.deepEqual(snapshot.image.content_box_size, { width: 10, height: 5 });
   assert.deepEqual(snapshot.position_writers, ["SHARED"]);
 
   const collected = collectLayoutRuntimeSnapshots([
@@ -202,7 +211,26 @@ test("默认 IMG 适配器允许旋转与累计等比缩放并记录变换后的
   assert.deepEqual(snapshot.image.source_size, { width: 100, height: 50 });
   assert.equal(snapshot.image.effective_scale, 2);
   assert.deepEqual(snapshot.image.display_size, { width: 100, height: 50 });
+  assert.deepEqual(snapshot.image.content_box_size, { width: 100, height: 100 });
   assert.deepEqual(snapshot.local_size, { width: 50, height: 50 });
+});
+
+test("默认 IMG 在计算显示框前排除 padding 和 border", () => {
+  const snapshot = imageDomBinding({ width: 120, height: 70, padding: 10, border: 3 }).readSnapshot();
+  assert.deepEqual(snapshot.local_size, { width: 126, height: 76 });
+  assert.deepEqual(snapshot.image.content_box_size, { width: 100, height: 50 });
+  assert.deepEqual(snapshot.image.display_size, { width: 100, height: 50 });
+});
+
+test("默认 IMG 使用 CSS 亚像素尺寸以避免从整数盒扣除小数内边距", () => {
+  for (const computedSize of [
+    { width: "100px", height: "50px", boxSizing: "content-box" },
+    { width: "106.2px", height: "56.2px", boxSizing: "border-box" },
+  ]) {
+    const snapshot = imageDomBinding({ padding: 0.1, border: 3, computedSize }).readSnapshot();
+    assert.deepEqual(snapshot.image.content_box_size, { width: 100, height: 50 });
+    assert.deepEqual(snapshot.image.display_size, { width: 100, height: 50 });
+  }
 });
 
 test("DOM adapter 通过祖先可见性和挂载状态标记卸载节点，保留空父参照与空几何", () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deriveLayoutExecutionPlans } from "./layout-execution.mjs";
 import { validateLayoutRuntimeSnapshots } from "./layout-runtime.mjs";
+import { collectLayoutRuntimeSnapshots, createDomLayoutBinding } from "./layout-runtime-collector.mjs";
 
 const VIEWPORT = { x: 0, y: 0, width: 200, height: 100 };
 const SAFE_AREA = { x: 0, y: 10, width: 200, height: 80 };
@@ -347,6 +348,40 @@ test("普通图片验证真实源内容比例而不把 local_size 或变换后 A
   assert(errors.some((message) => message.includes("必须保持 source_size 宽高比")));
 });
 
+test("DOM 采集到的图片内容框须匹配源图比例", () => {
+  const picture = node("picture", { render_kind: "sprite", owner_type: "fixed-production-visual", target_bounds: { x: 0, y: 0, width: 140, height: 50 } });
+  picture.ui_layout.renderer = "DOM";
+  const result = geometryFor([picture]);
+  const plan = result.nodes[0].layout_execution;
+  const parent = { isConnected: true, parentElement: null };
+  const image = { tagName: "IMG", isConnected: true, parentElement: parent, naturalWidth: 100, naturalHeight: 50,
+    clientWidth: 140, clientHeight: 50, offsetWidth: 140, offsetHeight: 50,
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: image.offsetWidth, height: image.offsetHeight }) };
+  const style = { display: "block", visibility: "visible", objectFit: "contain" };
+  const binding = createDomLayoutBinding(image, {
+    layout_node_id: "picture", cssToLayout: (rect) => rect,
+    readParentLayoutNodeId: () => "viewport", readReferenceId: () => "viewport",
+    readPositionWriters: () => [plan.position_driver], readSizeWriters: () => [plan.size_driver],
+    getComputedStyle: () => style,
+  });
+  /** 实际采集补充同一个元素的原生布局属性，交给现有批次入口。 */
+  function capture() {
+    return collectLayoutRuntimeSnapshots([{ layout_node_id: "picture", readSnapshot: () => ({ ...binding.readSnapshot(),
+      dom_layout: { parent_id: "viewport", containing_block_id: "viewport", position: "absolute", parent_display: "block",
+        inset: { left: "0px", top: "0px", right: "auto", bottom: "auto" } } }) }], () => result.geometry.runtime_batch);
+  }
+  const wide = capture();
+  assert.deepEqual(snapshotOf(wide, "picture").image.display_size, { width: 100, height: 50 });
+  assert.match(validateLayoutRuntimeSnapshots(result.nodes, wide).join("\n"), /content_box_size 显示框必须保持 source_size 宽高比/);
+
+  image.clientWidth = 120;
+  image.clientHeight = 70;
+  image.offsetWidth = 126;
+  image.offsetHeight = 76;
+  Object.assign(style, { paddingLeft: "10px", paddingRight: "10px", paddingTop: "10px", paddingBottom: "10px" });
+  assert.deepEqual(validateLayoutRuntimeSnapshots(result.nodes, capture()), []);
+});
+
 test("冻结九宫格可非比例显示，但源像素必须绑定冻结 source_size", () => {
   const panel = node("panel", {
     element_type: "container", role: "panel-frame", render_kind: "sprite", owner_type: "fixed-production-visual",
@@ -354,6 +389,7 @@ test("冻结九宫格可非比例显示，但源像素必须绑定冻结 source_
     target_bounds: { x: 0, y: 0, width: 130, height: 90 },
   });
   const result = geometryFor([panel]);
+  snapshotOf(result.geometry, "panel").image.content_box_size = { width: 130, height: 90 };
   assert.deepEqual(validateLayoutRuntimeSnapshots(result.nodes, result.geometry), []);
   snapshotOf(result.geometry, "panel").image.effective_scale = 2;
   assert(validateLayoutRuntimeSnapshots(result.nodes, result.geometry).some((message) => message.includes("九宫格本体及祖先未整体缩放")));
@@ -378,6 +414,7 @@ test("明确屏幕装饰背景允许等比 cover，普通图片不能借比例�
   const image = snapshotOf(result.geometry, "backdrop").image;
   image.source_logical_size = { width: 20, height: 10 };
   image.display_size = { width: 40, height: 20 };
+  image.content_box_size = { width: 40, height: 40 };
   assert.deepEqual(validateLayoutRuntimeSnapshots(result.nodes, result.geometry), []);
   result.nodes[0].role = "button";
   assert(validateLayoutRuntimeSnapshots(result.nodes, result.geometry).some((message) => message.includes("必须保持源帧逻辑尺寸")));

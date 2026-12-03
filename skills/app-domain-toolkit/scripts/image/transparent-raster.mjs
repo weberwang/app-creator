@@ -3,12 +3,18 @@ import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { decodePngRgba, encodePngRgba } from "../../../app-asset-workflow/scripts/png-raster.mjs";
 
-/** 将 alpha<255 的像素视为透明信息，兼容纯透明与半透明边缘。 */
-export function inspectTransparencyPixels(image) {
+/** 统计指定区域的透明度，Alpha 阈值只约束原图坐标下的主体包围盒。 */
+export function inspectTransparencyPixels(image, { alphaThreshold = 1, region } = {}) {
   if (!image || typeof image !== "object" || !Number.isInteger(image.width) || image.width <= 0
     || !Number.isInteger(image.height) || image.height <= 0 || !Buffer.isBuffer(image.pixels)
     || image.pixels.length !== image.width * image.height * 4) {
     throw new TypeError("image 必须包含正整数宽高和匹配尺寸的 RGBA Buffer");
+  }
+  const { left, top, width, height } = region ?? { left: 0, top: 0, width: image.width, height: image.height };
+  if (!Number.isInteger(alphaThreshold) || alphaThreshold < 1 || alphaThreshold > 255
+    || ![left, top, width, height].every(Number.isSafeInteger) || left < 0 || top < 0 || width <= 0 || height <= 0
+    || left + width > image.width || top + height > image.height) {
+    throw new RangeError("Alpha 阈值或透明度检查区域无效");
   }
 
   let transparentPixels = 0;
@@ -18,18 +24,18 @@ export function inspectTransparencyPixels(image) {
   let minY = image.height;
   let maxX = -1;
   let maxY = -1;
-  for (let index = 0; index < image.width * image.height; index += 1) {
-    const alpha = image.pixels[index * 4 + 3];
-    if (alpha < 255) transparentPixels += 1;
-    if (alpha > 0 && alpha < 255) partialAlphaPixels += 1;
-    if (alpha === 0) continue;
-    visiblePixels += 1;
-    const x = index % image.width;
-    const y = Math.floor(index / image.width);
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
+  for (let y = top; y < top + height; y += 1) {
+    for (let x = left; x < left + width; x += 1) {
+      const alpha = image.pixels[(y * image.width + x) * 4 + 3];
+      if (alpha < 255) transparentPixels += 1;
+      if (alpha > 0) visiblePixels += 1;
+      if (alpha > 0 && alpha < 255) partialAlphaPixels += 1;
+      if (alpha < alphaThreshold) continue;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
   }
 
   return {

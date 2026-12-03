@@ -1,7 +1,9 @@
 using System;
 using System.Linq;
 using System.Reflection;
-using System.Threading.Tasks;
+using System.Threading;
+using AppCreator.UnitySdk;
+using Cysharp.Threading.Tasks;
 
 namespace AppCreator.ChannelSdk
 {
@@ -10,11 +12,16 @@ namespace AppCreator.ChannelSdk
     {
         private readonly object gate = new object();
         private readonly TimeSpan timeout;
-        private TaskCompletionSource<bool> current;
+        private UniTaskCompletionSource current;
+        private CancellationTokenSource timeoutCancellation;
         private ChannelState state = ChannelState.Created;
         private bool sdkRequestPending;
         private int generation;
         private int activeAttempt;
+        private bool starting;
+        private bool sdkStarted;
+        private bool callbackSeen;
+        private Exception synchronousResult;
 
         /// <summary>创建渠道，不触发 SDK 加载或调用。</summary>
         protected ChannelBase(TimeSpan timeout)
@@ -62,33 +69,78 @@ namespace AppCreator.ChannelSdk
 #endif
 
         /// <summary>按官方 SDK 回调独立初始化，超时不代表真实成功。</summary>
-        public Task InitializeAsync()
+        public async UniTask InitializeAsync(CancellationToken cancellationToken = default)
         {
-            TaskCompletionSource<bool> completion;
-            int attempt;
+            await UniTask.SwitchToMainThread();
+            cancellationToken.ThrowIfCancellationRequested();
+            UniTaskCompletionSource completion;
+            int attempt = 0;
+            CancellationTokenSource timer = null;
             lock (gate)
             {
                 if (state == ChannelState.Disposed) throw new ObjectDisposedException(Platform);
-                if (state == ChannelState.Ready) return Task.CompletedTask;
-                if (state == ChannelState.Initializing) return current.Task;
-                // 超时不等于 SDK 已终止；未收到旧回调前不能再次并发初始化。
-                if (sdkRequestPending) throw new InvalidOperationException("先前的 SDK 初始化仍未结束，暂不能重试。");
-                completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                current = completion;
-                attempt = ++generation;
-                activeAttempt = attempt;
-                state = ChannelState.Initializing;
-                sdkRequestPending = true;
+                if (state == ChannelState.Ready) return;
+                if (state == ChannelState.Initializing) completion = current;
+                else
+                {
+                    // 超时和单个等待方取消均不能证明厂商操作已终止。
+                    if (sdkRequestPending) throw new InvalidOperationException("先前的 SDK 初始化仍未结束，暂不能重试。");
+                    completion = current = new UniTaskCompletionSource();
+                    timer = timeoutCancellation = new CancellationTokenSource();
+                    attempt = ++generation;
+                    activeAttempt = attempt;
+                    state = ChannelState.Initializing;
+                    sdkRequestPending = true;
+                    starting = true;
+                    sdkStarted = false;
+                    callbackSeen = false;
+                    synchronousResult = null;
+                }
             }
 
-            try
+            if (attempt != 0)
             {
-                Type root = ResolveRoot();
-                StartSdk(root, error => Complete(attempt, error));
-                _ = WatchTimeoutAsync(attempt, completion);
+                WatchTimeoutAsync(attempt, timer).Forget();
+                bool resolve;
+                lock (gate)
+                {
+                    resolve = state == ChannelState.Initializing && generation == attempt;
+                    if (!resolve && activeAttempt == attempt) { starting = false; sdkRequestPending = false; }
+                }
+                if (!resolve)
+                {
+                    await UnitySdkAsync.WaitAsync(completion.Task, cancellationToken);
+                    return;
+                }
+                try
+                {
+                    Type root = ResolveRoot();
+                    bool launch;
+                    lock (gate)
+                    {
+                        // 授权或类型检查可能同步释放渠道，必须在真正启动前再次检查。
+                        launch = state == ChannelState.Initializing && generation == attempt;
+                        if (launch) sdkStarted = true;
+                        else if (activeAttempt == attempt) sdkRequestPending = false;
+                    }
+                    if (launch) StartSdk(root, error => ReceiveResult(attempt, error));
+                }
+                catch (Exception error) { ReceiveResult(attempt, Unwrap(error)); }
+                finally
+                {
+                    Exception result = null;
+                    bool received;
+                    lock (gate)
+                    {
+                        starting = false;
+                        received = callbackSeen;
+                        if (received) result = synchronousResult;
+                    }
+                    // 厂商可能在 StartSdk 内同步回调；等注册动作全部返回后再向调用方发布。
+                    if (received) CompleteAsync(attempt, result).Forget();
+                }
             }
-            catch (Exception error) { Complete(attempt, Unwrap(error)); }
-            return completion.Task;
+            await UnitySdkAsync.WaitAsync(completion.Task, cancellationToken);
         }
 
         /// <summary>由渠道文件定位官方根类型。</summary>
@@ -123,31 +175,75 @@ namespace AppCreator.ChannelSdk
         }
 
         /// <summary>仅当前尝试的真实回调可改变结果。</summary>
-        private void Complete(int attempt, Exception error)
+        private void ReceiveResult(int attempt, Exception error)
         {
+            lock (gate)
+            {
+                if (attempt != activeAttempt || callbackSeen) return;
+                callbackSeen = true;
+                if (starting) { synchronousResult = error; return; }
+            }
+            CompleteAsync(attempt, error).Forget();
+        }
+
+        /// <summary>厂商回调可能来自工作线程，状态和业务续体统一回到主线程。</summary>
+        private async UniTask CompleteAsync(int attempt, Exception error)
+        {
+            await UniTask.SwitchToMainThread();
+            UniTaskCompletionSource completion = null;
+            CancellationTokenSource timer = null;
             lock (gate)
             {
                 if (attempt != activeAttempt) return;
                 sdkRequestPending = false;
                 if (attempt != generation || state != ChannelState.Initializing) return;
-                if (error != null) { state = ChannelState.Failed; current.TrySetException(error); }
-                else { state = ChannelState.Ready; current.TrySetResult(true); }
+                state = error == null ? ChannelState.Ready : ChannelState.Failed;
+                completion = current;
+                timer = timeoutCancellation;
+                // Delay 默认在 PlayerLoop 轮询取消，锁内取消与计时器释放串行且不会立即运行续体。
+                timer.Cancel();
             }
+            // 投递完成通知，避免调用方续体在选择器或厂商回调的锁中重入。
+            UniTask.Post(() => { if (error == null) completion.TrySetResult(); else completion.TrySetException(error); });
         }
 
         /// <summary>供唯一选择器避免在旧官方初始化仍运行时创建第二套管理器。</summary>
         internal bool InitializationPending { get { lock (gate) return sdkRequestPending; } }
+        /// <summary>使用渠道配置的超时限制一次性业务回调。</summary>
+        internal TimeSpan CallbackTimeout => timeout;
 
         /// <summary>到期只限制此 SDK，并使迟到完成结果不能改写状态。</summary>
-        private async Task WatchTimeoutAsync(int attempt, TaskCompletionSource<bool> completion)
+        private async UniTask WatchTimeoutAsync(int attempt, CancellationTokenSource timer)
         {
-            await Task.WhenAny(completion.Task, Task.Delay(timeout)).ConfigureAwait(false);
-            lock (gate)
+            try
             {
-                if (attempt != generation || state != ChannelState.Initializing) return;
-                state = ChannelState.TimedOut;
-                completion.TrySetException(new TimeoutException("SDK 初始化超时，状态未确认。"));
+                bool canceled = await UniTask.Delay(timeout, DelayType.Realtime, cancellationToken: timer.Token).SuppressCancellationThrow();
+                if (canceled) return;
+                UniTaskCompletionSource completion;
+                lock (gate)
+                {
+                    if (attempt != generation || state != ChannelState.Initializing) return;
+                    state = ChannelState.TimedOut;
+                    completion = current;
+                }
+                UniTask.Post(() => completion.TrySetException(new TimeoutException("SDK 初始化超时，状态未确认。")));
             }
+            catch (Exception error)
+            {
+                UniTaskCompletionSource completion = null;
+                lock (gate)
+                {
+                    if (attempt == activeAttempt && !sdkStarted) sdkRequestPending = false;
+                    if (attempt == generation && (state == ChannelState.Initializing || state == ChannelState.TimedOut))
+                    {
+                        state = ChannelState.Failed;
+                        completion = current;
+                    }
+                }
+                // 此处已在主线程，PlayerLoop 创建失败时不能再次依赖 Post 传递异常。
+                completion?.TrySetException(error);
+            }
+            finally { lock (gate) timer.Dispose(); }
         }
 
         /// <summary>阻止未就绪或销毁后的 SDK 操作。</summary>
@@ -166,13 +262,26 @@ namespace AppCreator.ChannelSdk
         /// <summary>使当前任务和已发出的全部句柄失效。</summary>
         public void Dispose()
         {
+            UniTaskCompletionSource completion;
+            CancellationTokenSource timer;
             lock (gate)
             {
                 if (state == ChannelState.Disposed) return;
+                completion = state == ChannelState.Initializing ? current : null;
+                timer = state == ChannelState.Initializing ? timeoutCancellation : null;
                 state = ChannelState.Disposed;
                 generation++;
-                current?.TrySetException(new ObjectDisposedException(Platform));
+                // 与监视器的 finally 持同一把锁，避免并发取消和释放。
+                timer?.Cancel();
             }
+            if (completion != null) DisposePendingAsync(completion).Forget();
+        }
+
+        /// <summary>释放可以从工作线程请求，等待终态在主线程发布。</summary>
+        private async UniTask DisposePendingAsync(UniTaskCompletionSource completion)
+        {
+            await UniTask.SwitchToMainThread();
+            UniTask.Post(() => completion.TrySetException(new ObjectDisposedException(Platform)));
         }
     }
 }

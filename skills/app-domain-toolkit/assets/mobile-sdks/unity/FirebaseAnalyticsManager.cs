@@ -1,7 +1,8 @@
 #if APP_CREATOR_FIREBASE_SDK
 using System;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using Firebase.Analytics;
 
 namespace AppCreator.MobileSdk
@@ -23,7 +24,7 @@ namespace AppCreator.MobileSdk
         /// <summary>初始化是否仍在厂商 SDK 内运行。</summary>
         internal bool Pending => initialization.Pending;
         /// <summary>按真实依赖初始化统计并应用项目授权策略。</summary>
-        public Task InitializeAsync()
+        public UniTask InitializeAsync(CancellationToken cancellationToken = default)
         {
             thread.Require(); MobilePlatform.Require();
             if (!initializationAllowed) { initialization.Restrict(); throw new InvalidOperationException("Firebase 初始化授权前置未满足。"); }
@@ -32,7 +33,7 @@ namespace AppCreator.MobileSdk
                 if (initialization.State == SdkState.Disposed || initialization.State == SdkState.TimedOut) throw new ObjectDisposedException(nameof(FirebaseAnalyticsManager));
                 if (!initializationAllowed) throw new InvalidOperationException("Firebase 初始化授权已撤回。");
                 FirebaseAnalytics.SetAnalyticsCollectionEnabled(collectionEnabled);
-            });
+            }, cancellationToken);
         }
         /// <summary>更新初始化授权；撤回时同时关闭本模块采集。</summary>
         public void SetInitializationAllowed(bool allowed)
@@ -65,7 +66,7 @@ namespace AppCreator.MobileSdk
         public void SetUserId(string id)
         { thread.Require(); initialization.RequireReady(); if (!collectionEnabled) throw new InvalidOperationException("统计采集当前受限。"); FirebaseAnalytics.SetUserId(id); }
         /// <summary>停止本管理器的后续业务调用。</summary>
-        public void Dispose() { initialization.Dispose(); }
+        public void Dispose() { thread.Require(); initialization.Dispose(); }
     }
 }
 #endif

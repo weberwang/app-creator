@@ -13,6 +13,8 @@ import { createRobloxVisualFixture } from './helpers/roblox-fixture.mjs';
 const STACKS = ['unity', 'cocos', 'phaser', 'threejs', 'roblox', 'flutter', 'expo', 'esp32'];
 const POLICY = 'app-ui-layout/scripts/relative-layout-policy.cjs';
 const NINE_SLICE = 'app-ui-layout/scripts/nine-slice-runtime.cjs';
+/** 跨栈裁后 HUD 校验，通过单栈安装证明共享 PNG 依赖可解析。 */
+const CROPPED_HUD = 'app-ui-layout/scripts/cropped-hud-layout.mjs';
 
 /** 安装后的导入必须从临时项目解析，不能偷偷使用维护目录的原生模块。 */
 async function importInstalled(skills, path) {
@@ -32,6 +34,8 @@ for (const stack of STACKS) {
     const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
     assert.equal(digest(join(skills, POLICY)), digest(join(SOURCE_ROOT, 'skills', POLICY)));
     assert.equal(digest(join(skills, NINE_SLICE)), digest(join(SOURCE_ROOT, 'skills', NINE_SLICE)));
+    const croppedHud = await importInstalled(skills, CROPPED_HUD);
+    assert.equal(typeof croppedHud.validateCroppedHudLayout, 'function');
     for (const other of STACKS.filter((item) => item !== stack)) assert.ok(!existsSync(join(skills, `app-stack-${other}`)));
 
     if (stack === 'expo' || stack === 'esp32') {

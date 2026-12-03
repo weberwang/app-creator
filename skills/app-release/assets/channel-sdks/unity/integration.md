@@ -1,5 +1,7 @@
 # Unity 渠道 SDK 复用
 
+先在 Unity Package Manager 通过 Git URL 添加 `https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#2.5.11`，再复制模板。`InitializeAsync(CancellationToken)` 返回 UniTask，重复调用共享厂商初始化，取消令牌只撤销本次等待。厂商规定的持续事件继续按原订阅合同管理。
+
 TapTap 使用本目录 `TapTap/` 下的自有具名封装，详见[运行时与材料前置](../../../references/taptap-runtime-integration.md)及 `TapTap/source-manifest.json`。锁定官方 TapSDK 4.11.1 提交 `a241d3bd89530b4590936e0065a06d765097cb32`，从官方 UPM 源按需引入 Core、Login 和实际模块，例如 `https://github.com/taptap/tapsdk-unity-dist.git?path=/Core#4.11.1` 和 `https://github.com/taptap/tapsdk-unity-dist.git?path=/Login#4.11.1`；其他模块的具体包路径以官方集成指南和来源清单为准。
 
 启用 `APP_CREATOR_TAPTAP_CORE`，再只为已安装且实际使用的模块配置来源清单中的 `APP_CREATOR_TAPTAP_*` 符号。组合根使用 `TapTapConfiguration` 和 `ChannelSelector.Select` 的 TapTap 重载；用户同意隐私后请求初始化，实际 ready 来自官方初始化结果回调，不能把 `Init` 返回当成功。TapSDK 静态初始化由本入口唯一持有；别处已启动官方 SDK 时先消除双入口，不通过自造就绪状态强行接管。

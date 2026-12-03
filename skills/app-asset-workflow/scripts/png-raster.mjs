@@ -6,6 +6,8 @@ const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const MAX_PNG_DIMENSION = 16_384;
 /** 单张输入允许的最大像素数，约束 RGBA 与解压缓冲区上限。 */
 const MAX_PNG_PIXELS = 67_108_864;
+/** 裁切时保留与坐标无关的色彩信息、调色板和透明度表。 */
+const CROP_SOURCE_CHUNKS = new Set(["PLTE", "tRNS", "iCCP", "sRGB", "gAMA", "cHRM", "cICP", "sBIT"]);
 
 /** 预计算 CRC 表，保证 PNG 编解码无需外部依赖。 */
 const CRC_TABLE = Array.from({ length: 256 }, (_, value) => {
@@ -40,8 +42,8 @@ function paeth(left, up, upperLeft) {
   return leftDistance <= upDistance && leftDistance <= upperLeftDistance ? left : upDistance <= upperLeftDistance ? up : upperLeft;
 }
 
-/** 解码 8 位非隔行 PNG，并统一输出 RGBA 像素。 */
-export function decodePngRgba(bytes) {
+/** 解码 8 位非隔行 PNG；需要裁切时同时保留编码所需的源通道。 */
+export function decodePngRgba(bytes, { includeCrop = false } = {}) {
   if (!Buffer.isBuffer(bytes) || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) throw new Error("输入必须是 PNG");
   let offset = 8;
   let header = null;
@@ -52,6 +54,7 @@ export function decodePngRgba(bytes) {
   let sawEnd = false;
   let sawImageData = false;
   let chunkCount = 0;
+  const sourceChunks = [];
 
   while (offset < bytes.length) {
     if (offset + 12 > bytes.length) throw new Error("PNG chunk 不完整");
@@ -66,6 +69,7 @@ export function decodePngRgba(bytes) {
     const expectedCrc = bytes.readUInt32BE(dataEnd);
     const actualCrc = crc32(Buffer.concat([Buffer.from(type), data]));
     if (expectedCrc !== actualCrc) throw new Error(`PNG ${type} CRC 无效`);
+    if (includeCrop && CROP_SOURCE_CHUNKS.has(type)) sourceChunks.push(bytes.subarray(offset, dataEnd + 4));
 
     if (type === "IHDR") {
       if (sawHeader || length !== 13) throw new Error("PNG 必须只有一个合法 IHDR");
@@ -171,25 +175,42 @@ export function decodePngRgba(bytes) {
       pixels[target + 3] = transparency?.[paletteIndex] ?? 255;
     }
   }
-  return { width: header.width, height: header.height, pixels };
+  const image = { width: header.width, height: header.height, pixels };
+  if (includeCrop) {
+    /** 用原始通道值和色彩配置编码裁切框，避免透明 RGB 或 ICC 转换造成的像素变化。 */
+    image.encodeCrop = (crop) => {
+      const { left, top, width, height } = crop;
+      if (![left, top, width, height].every(Number.isSafeInteger) || left < 0 || top < 0 || width <= 0 || height <= 0
+        || left + width > header.width || top + height > header.height) throw new Error("PNG 裁切框超出源图范围");
+      return encodePngRows(rows, rowBytes, channels, header.colorType, sourceChunks, crop);
+    };
+  }
+  return image;
 }
 
 /** 编码稳定的 8 位 RGBA PNG，不改变输入尺寸。 */
 export function encodePngRgba(width, height, pixels) {
   if (!(width > 0) || !(height > 0) || !Buffer.isBuffer(pixels) || pixels.length !== width * height * 4) throw new Error("RGBA 像素尺寸无效");
-  const raw = Buffer.alloc(height * (width * 4 + 1));
+  return encodePngRows(pixels, width * 4, 4, 6, [], { left: 0, top: 0, width, height });
+}
+
+/** 按源通道直接复制每一行的矩形片段，以无过滤的扫描行编码。 */
+function encodePngRows(rows, rowBytes, channels, colorType, chunks, { left, top, width, height }) {
+  const scanlineBytes = width * channels + 1;
+  const raw = Buffer.alloc(height * scanlineBytes);
   for (let y = 0; y < height; y += 1) {
-    raw[y * (width * 4 + 1)] = 0;
-    pixels.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+    const start = (top + y) * rowBytes + left * channels;
+    rows.copy(raw, y * scanlineBytes + 1, start, start + width * channels);
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8;
-  ihdr[9] = 6;
+  ihdr[9] = colorType;
   return Buffer.concat([
     PNG_SIGNATURE,
     pngChunk("IHDR", ihdr),
+    ...chunks,
     pngChunk("IDAT", deflateSync(raw, { level: 9 })),
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
