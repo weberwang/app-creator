@@ -23,6 +23,8 @@ const BOOTSTRAP_FILES = [
   'packages/installer/install-project-skills.mjs',
   'packages/installer/skill-catalog.mjs',
   'packages/installer/capability-map.mjs',
+  'packages/installer/workflow-version.mjs',
+  'packages/installer/workflow-upgrade-records.mjs',
   'skills/app-skill-runtime/direct-entry.mjs',
   'skills/app-skill-runtime/native-contracts.mjs',
 ];
@@ -184,7 +186,8 @@ test('远程安装 Roblox 固定提交闭包且不下载其他游戏栈', async 
   const preview = await installRemoteSkills({ ...options, dryRun: true });
   assert.equal(preview.changed, false);
   assert.equal(preview.remote.payloadDownloaded, 0);
-  assert.deepEqual(remote.requests, ['packages/installer/catalog.json']);
+  assert.deepEqual(remote.requests, ['packages/installer/catalog.json', 'skills/app-creator-workflow/workflow-version.json']);
+  assert.equal(preview.workflow.targetVersion, '1.0.0');
   assert.equal(existsSync(join(project, '.agents')), false);
   // 使用独立远程引导入口，验证其自己的栈枚举及下载后的完整安装闭包。
   const installed = await runRemoteBootstrap([project, '--repo', REPOSITORY, '--ref', 'main', '--stack', 'roblox'], {

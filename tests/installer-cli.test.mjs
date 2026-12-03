@@ -1,6 +1,6 @@
 /** 验证用户从真实命令行选择技术栈，防止默认全装或追加栈覆盖公共内容。 */
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -53,14 +53,68 @@ test('CLI 可先装 Flutter 再追加 Unity，同版本重复执行无变更', (
   const repeatedReport = JSON.parse(repeated.stdout);
   assert.equal(repeatedReport.changed, false);
   assert.deepEqual(repeatedReport.installed, []);
+  assert.equal(repeatedReport.workflow.status, 'same-version');
+  assert.equal(repeatedReport.workflow.upgradePrompt, null);
   assert.ok(repeatedReport.skipped.includes('grilling'));
   const appended = invoke(t, ['--stack', 'unity'], first.project);
   assert.equal(appended.status, 0, appended.stderr);
   const appendedReport = JSON.parse(appended.stdout);
   assert.ok(appendedReport.installed.includes('app-stack-unity'));
   assert.ok(appendedReport.skipped.includes('grilling'));
+  assert.equal(appendedReport.workflow.status, 'same-version');
+  assert.equal(appendedReport.workflow.upgradePrompt, null);
   assert.ok(existsSync(join(first.project, '.agents/skills/app-stack-flutter/SKILL.md')));
   assert.ok(existsSync(join(first.project, '.agents/skills/app-stack-unity/SKILL.md')));
+});
+
+test('本地升级报告前后版本、真实记录路径及提示词，预演与安装均保留项目记录', (t) => {
+  const project = mkdtempSync(join(tmpdir(), 'app-creator-version-cli-'));
+  t.after(() => {
+    assert.equal(dirname(project), tmpdir());
+    assert.ok(project.split(/[\\/]/).at(-1).startsWith('app-creator-version-cli-'));
+    rmSync(project, { recursive: true, force: true });
+  });
+  const installed = join(project, '.agents', 'skills', 'app-creator-workflow');
+  mkdirSync(installed, { recursive: true });
+  writeFileSync(join(installed, 'SKILL.md'), '# 旧工作流');
+  const oldVersionPath = join(installed, 'workflow-version.json');
+  const records = join(project, '.workflow-control', 'work-items');
+  mkdirSync(records, { recursive: true });
+  mkdirSync(join(project, 'docs'));
+  writeFileSync(join(project, 'docs', 'plan.json'), '{}');
+  const workPath = join(records, 'module.json');
+  const work = JSON.stringify({ workItemId: 'module', globalState: 'REVIEW', planningRef: { path: 'docs/plan.json' } });
+  writeFileSync(workPath, work);
+  const argumentsForUpgrade = ['--stack', 'flutter', '--replace'];
+  const legacy = invoke(t, [...argumentsForUpgrade, '--dry-run'], project);
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.equal(JSON.parse(legacy.stdout).workflow.status, 'unversioned-upgrade');
+  const oldManifest = JSON.stringify({ releases: [{ version: '0.9.0', recordChanges: [] }] });
+  writeFileSync(oldVersionPath, oldManifest);
+  const preview = invoke(t, [...argumentsForUpgrade, '--dry-run'], project);
+  assert.equal(preview.status, 0, preview.stderr);
+  const previewReport = JSON.parse(preview.stdout).workflow;
+  assert.equal(previewReport.dryRun, true);
+  assert.equal(previewReport.status, 'upgrade');
+  assert.equal(previewReport.previousVersion, '0.9.0');
+  assert.equal(readFileSync(oldVersionPath, 'utf8'), oldManifest);
+  const applied = invoke(t, argumentsForUpgrade, project);
+  assert.equal(applied.status, 0, applied.stderr);
+  const report = JSON.parse(applied.stdout).workflow;
+  assert.equal(report.targetVersion, previewReport.targetVersion);
+  assert.equal(report.dryRun, false);
+  assert.match(report.upgradePrompt, /\.workflow-control\/work-items\/module\.json/);
+  assert.ok(report.workItems[0].references.some(({ path }) => path === 'docs/plan.json'));
+  assert.ok(report.changedSkills.some(({ path, action }) => path.endsWith('/app-creator-workflow') && action === 'replace'));
+  assert.equal(readFileSync(workPath, 'utf8'), work);
+  assert.equal(readFileSync(join(project, 'docs', 'plan.json'), 'utf8'), '{}');
+  assert.equal(JSON.parse(readFileSync(oldVersionPath, 'utf8')).releases.at(-1).version, report.targetVersion);
+  const newer = JSON.stringify({ releases: [{ version: '99.0.0', recordChanges: [] }] });
+  writeFileSync(oldVersionPath, newer);
+  const downgrade = invoke(t, [...argumentsForUpgrade, '--dry-run'], project);
+  assert.equal(downgrade.status, 0, downgrade.stderr);
+  assert.equal(JSON.parse(downgrade.stdout).workflow.status, 'downgrade');
+  assert.equal(readFileSync(oldVersionPath, 'utf8'), newer);
 });
 
 /** 远程分支同样先校验选择，参数错误不能提前访问网络或创建项目安装目录。 */

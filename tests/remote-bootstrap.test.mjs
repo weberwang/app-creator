@@ -19,6 +19,8 @@ const BOOTSTRAP_PATHS = Object.freeze([
   'packages/installer/install-project-skills.mjs',
   'packages/installer/skill-catalog.mjs',
   'packages/installer/capability-map.mjs',
+  'packages/installer/workflow-version.mjs',
+  'packages/installer/workflow-upgrade-records.mjs',
   'skills/app-skill-runtime/direct-entry.mjs',
   'skills/app-skill-runtime/native-contracts.mjs',
 ]);
@@ -164,6 +166,8 @@ test('独立 bootstrap 可离线安装 Expo 及其领域合同', async (t) => {
     const { fetchImpl, requests } = createFakeFetch(repositoryFixture);
     const result = await runRemoteBootstrap([project, '--repo', REPOSITORY, '--ref', 'main', '--stack', 'expo'], { fetchImpl, cacheRoot, env: {} });
     assert.deepEqual(result.remote.stacks, ['expo']);
+    assert.equal(result.workflow.targetVersion, '1.0.0');
+    assert.equal(result.workflow.status, 'first-install');
     assert.deepEqual(result.remote.selectedDirectories, expectedRootsFor(['expo']));
     const paths = requests.filter((request) => request.kind === 'raw').map((request) => request.path);
     assertRawRequestsStayWithinSelection(paths, expectedRootsFor(['expo']));
@@ -273,11 +277,13 @@ test('dry-run 仅下载引擎和目录元数据，不取技能载荷或写入项
     assert.equal(result.changed, false);
     assert.equal(result.remote.dryRun, true);
     assert.equal(result.remote.payloadDownloaded, 0);
-    assert.equal(result.remote.metrics.metadataDownloaded, 1);
+    assert.equal(result.remote.metrics.metadataDownloaded, 2);
+    assert.equal(result.workflow.targetVersion, '1.0.0');
     assert.ok(!existsSync(join(project, '.agents')));
     assert.ok(BOOTSTRAP_PATHS.every((path) => rawPaths.includes(path)));
     assert.ok(rawPaths.includes('packages/installer/catalog.json'));
-    assert.ok(rawPaths.every((path) => !path.startsWith('skills/') || BOOTSTRAP_PATHS.includes(path)));
+    assert.ok(rawPaths.every((path) => !path.startsWith('skills/') || BOOTSTRAP_PATHS.includes(path)
+      || path === 'skills/app-creator-workflow/workflow-version.json'));
     assertRawRequestsStayWithinSelection(rawPaths, expectedRootsFor(['unity']));
   });
 });

@@ -19,7 +19,8 @@ test('GitHub 包内载荷按调用目录预览并安装指定技术栈', async (
   const preview = await runGitHubNpxInstaller(['flutter', '--dry-run'], f);
   assert.equal(preview.changed, false);
   assert.equal(existsSync(join(f.cwd, '.agents')), false);
-  assert.match(f.output.at(-1), /预览完成/);
+  assert.match(f.output[0], /预览完成/);
+  assert.match(f.output.at(-1), /工作流版本预演.*首次安装/);
   const result = await runGitHubNpxInstaller(['flutter'], f);
   assert.equal(result.changed, true);
   assert.equal(existsSync(join(f.cwd, '.agents', 'skills', 'app-stack-flutter', 'SKILL.md')), true);
@@ -42,6 +43,8 @@ test('GitHub 包默认覆盖旧文件且不保留备份', async (t) => {
   assert.equal(result.changed, true);
   assert.equal(result.backup, null);
   assert.equal(result.entries.find((entry) => entry.name === 'grilling').action, 'replace');
+  assert.equal(result.workflow.status, 'same-version-refresh');
+  assert.match(f.output.at(-1), /升级提示词/);
   assert.equal(existsSync(oldFile), false);
   assert.equal(readFileSync(join(unrelated, 'SKILL.md'), 'utf8'), '无关技能');
   assert.deepEqual(readdirSync(join(f.cwd, '.agents')), ['skills']);
@@ -49,6 +52,7 @@ test('GitHub 包默认覆盖旧文件且不保留备份', async (t) => {
   assert.equal(repeated.changed, false);
   assert.equal(repeated.backup, null);
   assert.ok(repeated.entries.every((entry) => entry.action === 'skip'));
+  assert.equal(repeated.workflow.upgradePrompt, null);
   assert.deepEqual(readdirSync(join(f.cwd, '.agents')), ['skills']);
 });
 

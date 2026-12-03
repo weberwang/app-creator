@@ -85,6 +85,8 @@ node packages/installer/install-project-skills.mjs ../my-app --stack flutter
 
 本地安装遇到不同内容时使用 `--replace` 更新，并保留旧目录到 `.agents/skills-backups/`。
 
+工作流版本随安装目录保存，当前版本见[工作流发布记录](skills/app-creator-workflow/workflow-version.json)。用最新安装入口升级项目的当前技术栈。若手持旧的单文件 `install.mjs`，先换用当前版启动器。结果会显示前后版本、实际替换的技能目录、需复核的工作项和关联资料。复制终端的「升级提示词」交给项目助手，按列出的文件逐项确认修改、沿用或待确认。JSON 安装入口在 `workflow` 字段提供这些信息，`--dry-run` 只预演。详见[工作流记录升级](skills/app-creator-workflow/references/workflow-upgrade.md)。
+
 `.agents/` 是项目根的本地工具目录，不纳入 Git、业务变更快照或发布包。安装器会幂等合并根 `.gitignore` 的 `/.agents/`，dry-run 不写文件；已跟踪的旧文件需在明确要求下仅移出 Git 索引并保留本地，安装器不自动修改索引。技能仍可从原位置读取和运行，业务记录保存在 `.workflow-control/` 等正式目录，不能放进 `.agents/` 隐藏；本仓库维护的 `skills/` 源码仍正常跟踪。
 
 ## 开始第一个项目

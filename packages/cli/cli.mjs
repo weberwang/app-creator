@@ -155,6 +155,33 @@ function writeInstallSummary(io, result, selectedStacks) {
   io.write(`安装完成：${selectedStacks.join('、')}；目标 ${destination}；新增 ${added} 项、更新 ${updated} 项、跳过 ${skipped} 项。`);
 }
 
+/** 人读输出同时展示版本、需要核对的实际路径与可直接复制的升级提示词。 */
+function writeWorkflowSummary(io, workflow) {
+  if (!workflow) return;
+  const target = workflow.targetVersion ?? '未登记';
+  const labels = {
+    'first-install': '首次安装', upgrade: '升级', downgrade: '降级',
+    'unversioned-upgrade': '旧安装未登记版本', 'unversioned-source': '目标未登记版本',
+    'same-version': '版本相同', 'same-version-refresh': '同版本内容更新',
+  };
+  const version = workflow.status === 'first-install' ? target : `${workflow.previousVersion ?? '未登记'} → ${target}`;
+  io.write(`工作流版本${workflow.dryRun ? '预演' : ''}：${version}（${labels[workflow.status] ?? workflow.status}）。`);
+  if (!workflow.reviewRequired) return;
+  const replaced = workflow.changedSkills.filter(({ action }) => action === 'replace').map(({ path }) => path);
+  if (replaced.length) io.write(`${workflow.dryRun ? '计划替换' : '已替换'}的技能目录：${replaced.join('、')}。`);
+  io.write('需要核对的工作流记录（发现实际差异时修改）：');
+  const active = workflow.workItems.filter(({ scope }) => scope === 'active');
+  if (!active.length) io.write('- 未发现标准目录下的进行中工作项，请核对项目自定义记录位置。');
+  for (const { path, state, references } of active) {
+    io.write(`- ${path}（${state}）`);
+    for (const ref of references) io.write(`  - ${ref.path}（${ref.kind}）`);
+  }
+  const history = workflow.workItems.length - active.length;
+  if (history) io.write(`历史工作项 ${history} 项，保留原记录并按需核对引用。`);
+  for (const { path, reason } of workflow.issues) io.write(`- 待确认 ${path}：${reason}`);
+  io.write(`升级提示词${workflow.dryRun ? '（实际安装后使用）' : ''}：\n${workflow.upgradePrompt}`);
+}
+
 /** 选择技术栈并把规范化参数交给共享远程安装器。 */
 export async function runNpxInstaller(argv = process.argv.slice(2), runtime = {}) {
   const io = runtime.io ?? createDefaultIO();
@@ -189,6 +216,7 @@ export async function runNpxInstaller(argv = process.argv.slice(2), runtime = {}
   const bootstrap = runtime.bootstrap ?? (await import('./generated/bootstrap.mjs')).runRemoteBootstrap;
   const result = await bootstrap(bootstrapArgs, { env: runtime.env ?? process.env });
   writeInstallSummary(io, result, parsed.stacks);
+  writeWorkflowSummary(io, result?.workflow);
   return result;
 }
 

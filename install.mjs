@@ -25,6 +25,11 @@ const BOOTSTRAP_FILES = Object.freeze([
   'skills/app-skill-runtime/direct-entry.mjs',
   'skills/app-skill-runtime/native-contracts.mjs',
 ]);
+/** 版本功能出现之后才会提供这些模块，固定至无版本的提交时继续沿用该提交的安装代码。 */
+const WORKFLOW_BOOTSTRAP_FILES = Object.freeze([
+  'packages/installer/workflow-version.mjs',
+  'packages/installer/workflow-upgrade-records.mjs',
+]);
 const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox']);
 
 /** 规范并校验仓库坐标，只接受 GitHub 上的明确仓库地址。 */
@@ -273,7 +278,11 @@ export async function runRemoteBootstrap(argv = process.argv.slice(2), runtime =
   const temporaryRoot = await createBootstrapDirectory();
   const payloadFiles = [];
   try {
-    for (const path of BOOTSTRAP_FILES) {
+    const bootstrapFiles = [
+      ...BOOTSTRAP_FILES,
+      ...WORKFLOW_BOOTSTRAP_FILES.filter((path) => source.entries.has(path)),
+    ];
+    for (const path of bootstrapFiles) {
       const entry = source.findBlob(path);
       payloadFiles.push({ path, entry });
     }
@@ -289,7 +298,7 @@ export async function runRemoteBootstrap(argv = process.argv.slice(2), runtime =
     return await remoteModule.installRemoteSkills({
       ...options, repo: source.repo, ref: source.ref, cacheRoot: source.cacheRoot,
       fetchImpl: runtime.fetchImpl ?? globalThis.fetch, env: runtime.env ?? process.env,
-      sourceSnapshot: source, bootstrapFiles: BOOTSTRAP_FILES,
+      sourceSnapshot: source, bootstrapFiles,
     });
   } finally {
     removePrivateBootstrapDirectory(temporaryRoot);
@@ -395,6 +404,7 @@ if (invokedFile === fileURLToPath(import.meta.url)) {
       skills: result.entries.filter((entry) => entry.kind === 'skill').map((entry) => entry.name),
       resources: result.entries.filter((entry) => entry.kind === 'resource').map((entry) => entry.name),
       destination: result.destination, backup: result.backup, dryRun: result.remote.dryRun,
+      workflow: result.workflow,
     }, null, 2));
   }).catch((error) => {
     console.error(JSON.stringify({ status: 'FAIL', error: error.message }));

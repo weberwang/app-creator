@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CORE_SKILLS } from '../capability-map.mjs';
 import { installSkills, STACKS } from '../install-project-skills.mjs';
+import { describeWorkflowInstallation, MAX_VERSION_BYTES, parseWorkflowRelease, WORKFLOW_VERSION_PATH } from '../workflow-version.mjs';
 import { createGitHubSource, normalizeRepository } from '../../../install.mjs';
 
 const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -251,8 +252,16 @@ export async function installRemoteSkills({ projectRoot = process.cwd(), stacks,
 
   if (dryRun) {
     const entries = buildPlannedEntries(roots, catalog, selectedStacks, project);
+    const versionPath = `skills/${WORKFLOW_VERSION_PATH}`;
+    let target = null;
+    if (snapshot.entries.has(versionPath)) {
+      const versionBlob = snapshot.findBlob(versionPath);
+      if (versionBlob.size > MAX_VERSION_BYTES) throw new Error('远程工作流版本文件超过大小上限');
+      target = parseWorkflowRelease(await snapshot.getBlob(versionBlob, { allowNetwork: true, metadataFile: true, persistMetadata: false }));
+    }
     return {
       project, destination: skillsBase, entries, changed: false, backup: null,
+      workflow: describeWorkflowInstallation({ project, destination: skillsBase, entries, target, dryRun: true, changesKnown: false }),
       remote: {
         repository, revision: snapshot.revision, ref: snapshot.ref, stacks: selectedStacks,
         selectedDirectories: roots, selectedFileCount: selectedFiles.length + 1,
@@ -322,6 +331,7 @@ export async function runRemoteInstaller(argv = process.argv.slice(2), bootstrap
     resources: result.entries.filter((entry) => entry.kind === 'resource').map((entry) => entry.name),
     destination: result.destination, backup: result.backup,
     dryRun: result.remote.dryRun,
+    workflow: result.workflow,
   }, null, 2));
   return result;
 }

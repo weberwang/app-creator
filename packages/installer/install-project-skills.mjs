@@ -8,6 +8,7 @@ import { isDirectEntry } from '../../skills/app-skill-runtime/direct-entry.mjs';
 import { stackPayloads } from './skill-catalog.mjs';
 import { CORE_SKILLS } from './capability-map.mjs';
 import { sameInstallationContents } from './installation-content.mjs';
+import { describeWorkflowInstallation, readWorkflowRelease } from './workflow-version.mjs';
 
 /** 当前分发包根目录，安装不依赖源仓库所在磁盘。 */
 export const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -107,7 +108,7 @@ function applyProjectIgnore(project) {
 }
 
 /** 构造完全只读的安装计划，任何冲突在写入前一次性报告。 */
-export function planInstallation({ projectRoot, stacks, replace = false, sourceRoot = SOURCE_ROOT }) {
+export function planInstallation({ projectRoot, stacks, replace = false, dryRun = false, sourceRoot = SOURCE_ROOT }) {
   if (!Array.isArray(stacks) || stacks.length === 0 || stacks.some((stack) => !STACKS.includes(stack))) throw new Error(`必须选择有效技术栈：${STACKS.join('/')}/all`);
   const project = resolve(projectRoot);
   assertNoLinks(project);
@@ -139,7 +140,9 @@ export function planInstallation({ projectRoot, stacks, replace = false, sourceR
     if (action === 'conflict') throw new Error(`技能已存在：${name}；检查后使用 --replace 更新并保留备份`);
     return { name, kind, stack, source, target, existed, action };
   });
-  return { project, destination, entries, replace };
+  const target = readWorkflowRelease(join(sourceRoot, 'skills'));
+  const workflow = describeWorkflowInstallation({ project, destination, entries, target, dryRun });
+  return { project, destination, entries, replace, workflow };
 }
 
 /** 安装前完整暂存，替换失败时恢复旧目录；按调用方选择是否保留成功更新的旧目录。 */
@@ -194,6 +197,10 @@ function applyInstallation(plan, { retainBackup }) {
     for (const entry of changes) {
       const stagedEntry = join(staged, entry.name);
       cpSync(entry.source, stagedEntry, { recursive: true, errorOnExist: true, force: false });
+      if (entry.name === 'app-creator-workflow'
+        && (readWorkflowRelease(staged)?.version ?? null) !== plan.workflow.targetVersion) {
+        throw new Error('源工作流版本在暂存期间发生变化，请重新安装');
+      }
       const runtimeDependencies = join(entry.target, 'node_modules');
       let runtimeDependenciesMetadata;
       if (entry.name === 'app-skill-runtime' && entry.action === 'replace') {
@@ -293,6 +300,7 @@ export async function runInstaller(argv = process.argv.slice(2)) {
     updated: result.entries.filter((entry) => entry.action === 'replace').map((entry) => entry.name),
     skipped: result.entries.filter((entry) => entry.action === 'skip').map((entry) => entry.name),
     destination: result.destination, backup: result.backup,
+    workflow: result.workflow,
     toolDependencies: { installed: false, command: `npm ci --prefix "${join(result.destination, 'app-skill-runtime')}"`, note: '仅当需要运行专业Node工具时安装一次；安装器不自动联网。' },
   }, null, 2));
 }

@@ -35,6 +35,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 | 游戏策划、音频与反馈 | [核心循环验证](references/workflow.md#optional-core-gameplay-check)、[固定游戏架构](references/game-architecture.md)、[游戏特点识别与专项验证](../app-domain-toolkit/references/game-characteristics.md)、[广告与反馈](references/domain-production.md#游戏策划中的广告与反馈)、[游戏音效](../app-audio/references/sfx-production.md#design)、[App 音频](../app-domain-toolkit/references/app-audio.md) |
 | 性能、资源和清理 | [性能优化](../app-domain-toolkit/references/performance-optimization.md)、[素材来源与消费者](../app-asset-workflow/references/asset-provenance.md)、[产物清理](../app-artifact-cleanup/references/project-cleanup.md) |
 | 限时游戏、单一问题原型、游戏设计维护 | [游戏原型与设计维护](references/game-production-extensions.md)，只读对应章节 |
+| 安装或升级后核对已有项目记录 | [工作流版本与项目记录升级](references/workflow-upgrade.md)，先读取实际安装报告和现有工作项 |
 | 已有静态 GLB 明确需要减面或生成 LOD 网格 | 仅此时读取已安装的 `app-meshoptimize/SKILL.md` |
 | SDK、渠道及发布 | [SDK 选择](../app-release/references/channel-sdk-selection.md)、[渠道接入](../app-release/references/channel-platform-integration.md)、[隐私与 SDK 解耦](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md#隐私流程与-sdk-解耦)、[独立发布任务](references/workflow.md#独立的发布任务) |
 | 栈专用协作或 Git 提交 | [技术栈专项参考](references/workflow.md#stack-specific-references)、[本地工具目录](references/workflow.md#本地工具目录与项目范围)、[提交范围](references/workflow.md#工作流记录与提交范围) |

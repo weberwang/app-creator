@@ -109,6 +109,110 @@ function installFixture(projectRoot, cacheRoot, repository, options = {}) {
   });
 }
 
+/** 用上游发布清单模拟不同工作流版本，保留固定提交的 Git blob 校验。 */
+function versionedRepository(version, extraReleases = []) {
+  const releases = [
+    { version: '1.0.0', recordChanges: [{ area: '当前工作项', action: '核对阶段和引用' }] },
+    ...extraReleases,
+  ];
+  assert.equal(releases.at(-1).version, version);
+  return makeRepository({ extraFiles: [{
+    path: 'skills/app-creator-workflow/workflow-version.json',
+    bytes: JSON.stringify({ releases }),
+  }] });
+}
+
+test('远程版本预演只下载同一提交的清单及版本信息，不写项目或缓存', async (t) => {
+  const root = testDirectory(t);
+  const project = join(root, 'project');
+  const cache = join(root, 'cache');
+  mkdirSync(project);
+  const repo = versionedRepository('1.0.0');
+  const transport = fakeGitHub(repo);
+  const result = await installFixture(project, cache, repo, { fetchImpl: transport.fetchImpl, dryRun: true });
+  assert.equal(result.remote.dryRun, true);
+  assert.equal(result.remote.payloadDownloaded, 0);
+  assert.equal(result.workflow.targetVersion, '1.0.0');
+  assert.equal(result.workflow.previousVersion, null);
+  assert.equal(result.workflow.status, 'first-install');
+  assert.equal(result.workflow.dryRun, true);
+  assert.deepEqual(rawPaths(transport.requests).sort(), [
+    'packages/installer/catalog.json',
+    'skills/app-creator-workflow/workflow-version.json',
+  ]);
+  assert.equal(existsSync(join(project, '.agents')), false);
+  assert.equal(existsSync(cache), false);
+});
+
+test('远程升级提示工作项和累计版本变化，实际安装保留记录及幂等重试', async (t) => {
+  const root = testDirectory(t);
+  const project = join(root, 'project');
+  const cache = join(root, 'cache');
+  mkdirSync(project);
+  const original = versionedRepository('1.0.0');
+  const updated = versionedRepository('1.2.0', [
+    { version: '1.1.0', recordChanges: [{ area: '实施计划', action: '核对现有计划' }] },
+    { version: '1.2.0', recordChanges: [{ area: '验收记录', action: '核对验证结果' }] },
+  ]);
+  const first = await installFixture(project, cache, original, { fetchImpl: fakeGitHub(original).fetchImpl });
+  assert.equal(first.workflow.status, 'first-install');
+  assert.equal(first.workflow.reviewRequired, false);
+  const recordDirectory = join(project, '.workflow-control', 'work-items');
+  mkdirSync(recordDirectory, { recursive: true });
+  const recordPath = join(recordDirectory, 'feature.json');
+  const record = JSON.stringify({ workItemId: 'feature', globalState: 'REVIEW' });
+  writeFileSync(recordPath, record);
+
+  const previewTransport = fakeGitHub(updated);
+  const preview = await installFixture(project, join(root, 'preview-cache'), updated, {
+    fetchImpl: previewTransport.fetchImpl, dryRun: true,
+  });
+  assert.equal(preview.workflow.status, 'upgrade');
+  assert.equal(preview.workflow.previousVersion, '1.0.0');
+  assert.equal(preview.workflow.targetVersion, '1.2.0');
+  assert.equal(preview.workflow.reviewRequired, true);
+  assert.equal(preview.workflow.changesKnown, false);
+  assert.deepEqual(preview.workflow.recordChanges.map(({ version }) => version), ['1.1.0', '1.2.0']);
+  assert.equal(preview.workflow.workItems[0].path, '.workflow-control/work-items/feature.json');
+  assert.match(preview.workflow.upgradePrompt, /feature\.json/);
+  assert.equal(readFileSync(recordPath, 'utf8'), record);
+  assert.equal(JSON.parse(readFileSync(join(project, '.agents', 'skills', 'app-creator-workflow', 'workflow-version.json'))).releases.at(-1).version, '1.0.0');
+  assert.equal(existsSync(join(root, 'preview-cache')), false);
+
+  const actual = await installFixture(project, cache, updated, { fetchImpl: fakeGitHub(updated).fetchImpl });
+  assert.equal(actual.workflow.status, 'upgrade');
+  assert.equal(actual.workflow.previousVersion, '1.0.0');
+  assert.equal(actual.workflow.targetVersion, '1.2.0');
+  assert.equal(actual.workflow.dryRun, false);
+  assert.equal(actual.workflow.changesKnown, true);
+  assert.equal(actual.workflow.reviewRequired, true);
+  assert.match(actual.workflow.upgradePrompt, /实施计划/);
+  assert.equal(readFileSync(recordPath, 'utf8'), record);
+  const repeated = await installFixture(project, cache, updated, { fetchImpl: fakeGitHub(updated).fetchImpl });
+  assert.equal(repeated.workflow.status, 'same-version');
+  assert.equal(repeated.workflow.upgradePrompt, null);
+  assert.equal(repeated.changed, false);
+});
+
+test('远程更新旧版工作流时明确旧版本未知并提供升级提示', async (t) => {
+  const root = testDirectory(t);
+  const project = join(root, 'project');
+  const cache = join(root, 'cache');
+  mkdirSync(project);
+  const old = makeRepository();
+  const updated = versionedRepository('1.1.0', [
+    { version: '1.1.0', recordChanges: [{ area: '实施计划', action: '核对现有计划' }] },
+  ]);
+  await installFixture(project, cache, old, { fetchImpl: fakeGitHub(old).fetchImpl });
+  const result = await installFixture(project, cache, updated, { fetchImpl: fakeGitHub(updated).fetchImpl });
+  assert.equal(result.workflow.status, 'unversioned-upgrade');
+  assert.equal(result.workflow.previousVersion, null);
+  assert.equal(result.workflow.targetVersion, '1.1.0');
+  assert.equal(result.workflow.reviewRequired, true);
+  assert.deepEqual(result.workflow.recordChanges.map(({ version }) => version), ['1.0.0', '1.1.0']);
+  assert.match(result.workflow.upgradePrompt, /未登记.*待核对/);
+});
+
 test('远程按栈下载固定提交闭包，热缓存重跑零载荷请求，追加栈只补缺失文件', async (t) => {
   const root = testDirectory(t);
   const project = join(root, 'project');
