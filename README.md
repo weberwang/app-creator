@@ -6,7 +6,7 @@ App 制作工坊是 Codex 插件，提供从立项、产品定义、架构和功
 
 ## 本地安装 Codex 插件
 
-需要 Git、Node.js 22.20.0 或更高版本、npm 和 Codex。已有源码仓库时，直接打开仓库根目录。首次获取源码可运行：
+需要 Git、npm 和 Codex。工坊本地构建和工作流支持 Node.js 20.11.0 起的 20.x 版本，也支持 Node.js 21.2.0 及以上版本。已有源码仓库时，直接打开仓库根目录。首次获取源码时运行以下命令。
 
 ```sh
 git clone https://github.com/weberwang/app-creator.git
@@ -40,7 +40,7 @@ codex plugin add app-creator-workshop@app-creator
 ```text
 请帮我从 https://github.com/weberwang/app-creator.git 获取「App 制作工坊」源码并在本机安装。若本机已有该仓库，核对远端地址后复用，并保留未提交改动。否则将仓库克隆到用户目录下独立的 app-creator 文件夹，保留该目录供本地市场使用。若目录已被其他项目占用，另选空目录。
 
-进入这份源码的根目录，检查 Node.js 是否达到 22.20.0、npm 是否可用，再运行 npm ci 和 npm run build:codex-plugin。核对生成的插件清单和本地市场路径，然后从源码根目录运行 codex plugin marketplace add .。
+进入这份源码的根目录，检查 Node.js 和 npm 是否可用。Node.js 需要 20.11.0 起的 20.x 版本，或 21.2.0 及以上版本。再运行 npm ci 和 npm run build:codex-plugin。核对生成的插件清单和本地市场路径，然后从源码根目录运行 codex plugin marketplace add .。
 
 先检查 codex plugin --help。如果支持 add，请安装 app-creator-workshop@app-creator，并验证安装结果。如果命令行只能注册市场，请告诉我如何在 Codex 桌面端从 App Creator 来源安装「App 制作工坊」。保留当前项目文件和工作流记录，最后告诉我源码路径、安装结果和还需要我操作的步骤。
 ```
@@ -91,7 +91,7 @@ node packages/meshoptimize/cli.mjs tree.glb --keep 100%,50%,20% --out ./lods
 | ESP32 | ESP32 自带屏幕的嵌入式 GUI 固件 | [app-stack-esp32](skills/app-stack-esp32/SKILL.md) |
 | Node.js | API 服务器、后台任务与消息消费者 | [app-stack-nodejs](skills/app-stack-nodejs/SKILL.md) |
 
-按实际项目选择一个或多个栈。专业能力的适用范围以对应入口及原生规范为准。
+按实际项目选择一个或多个栈。专业能力的适用范围以对应入口及原生规范为准。使用 Three.js 模板构建游戏时，需要 Node.js 20.19.0 起的 20.x 版本，或 Node.js 22.12.0 及以上版本。[Three.js 项目模板](skills/threejs-game-runtime/assets/starter/package.json)
 
 ## 开始第一个项目
 

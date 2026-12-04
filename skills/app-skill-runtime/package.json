@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "所有专业技能共用的 Node 工具依赖，不是流程控制器",
-  "engines": { "node": ">=22.20.0" },
+  "engines": { "node": "^20.11.0 || >=21.2.0" },
   "dependencies": {
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
