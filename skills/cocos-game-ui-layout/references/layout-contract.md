@@ -10,7 +10,7 @@ effect-image 的独立 UI 合同根对象仅有五个字段：`schema_version`�
 
 V3 effect-image 的分组、父子关系、定位参照、`ui_layout`、尺寸与 RAW/九宫格计划、双轴停靠、严格/参考居中、组合成员及 `layout_execution` 统一保存在同批 `layout-nodes.json`。场景合同的 `layout_decomposition.layout_source` 仅写 `nodes_file` 引用，例如 `{"nodes_file":"docs/v2/layout-nodes.json"}`；该路径是后续还原直接消费的唯一布局事实源。`layout_binding`、`layout_annotation` 与 `layout_annotation_confirmation` 只记录业务身份和确认/展示证据；`layout_source.nodes_file` 必须逐字匹配 annotation 与 confirmation 的 `layout_nodes_file`，并与所读文件一致。
 
-Stage A proposal 是已经确认的历史输入；Stage B 的 `automatic-layout-decision/1.0` 是布局生成输入。生成器依据二者生成唯一 `layout-nodes.json`，后续 V4/V5 直接读取它，不再复制节点树到 UI 合同或 scene contract。分组或父子关系确需改变时，按原 Stage A 修改、重生成并重新确认；不在 PNG、review、运行快照或布局摘要中另造事实，也不把 Stage B 布局修订回写 proposal。PNG、`review.html` 和派生展示/运行快照都是只读投影，不是第二份手工事实。
+Stage A proposal 是已经确认的历史输入；Stage B 的 `automatic-layout-decision/1.0` 是布局生成输入。生成器依据二者生成唯一 `layout-nodes.json`，后续 V4/V5 直接读取它，不再复制节点树到 UI 合同或 scene contract。分组或父子关系确需改变时，按原 Stage A 修改、重生成并重新确认；不在 PNG、review、运行快照或布局摘要中另造事实，也不把 Stage B 布局修订回写 proposal。布局 PNG 和派生展示／运行快照都是只读投影，不是第二份手工事实。
 
 以上引用链不改变已有布局要求：简单底板可同时作为图片和父容器；仅有独立职责时才增加纯结构容器。九点停靠与九宫格拉伸分开，center 默认严格居中，参考中心偏移须说明理由，图文组合按 union bounds 布局；普通图片 `UITransform.contentSize` 保持 SpriteFrame RAW 原尺寸，仅冻结九宫格可使用 CUSTOM 目标尺寸。具体节点规则见[节点组织规则](./layout-hierarchy.md)、[居中策略与组合定位](./center-alignment.md)和[Widget 定位策略](./widget-layout.md)。
 
@@ -40,7 +40,7 @@ V3 严格串行：阶段 A 从冻结事实生成拆解 PNG 与技术 JSON，按�
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v3-串行拆解与布局标注)。
 
-布局 PNG 生成时必须在 `--output` 所在的同一候选目录同步产出唯一的 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；需要交互对照时通过 `--interactive-review` 额外生成同批自包含 `review.html`。该同批节点文件被场景合同的 `layout_source.nodes_file` 直接引用；`layout_binding`、`layout_annotation`、确认记录只保存文件/业务身份和人工确认依据，且它们的 `layout_nodes_file` 必须与 `layout_source.nodes_file` 一致。PNG、`review.html` 和从节点文件派生的快照只读展示，不可另行编辑事实或回写 Stage A proposal；用户提出布局修订时更新 Stage B decision 并重生成全套输出。审阅页不能建立第二套坐标或关系规则；详情见[离线布局审阅产物](./layout-review-artifacts.md)。
+布局 PNG 生成时必须在 `--output` 所在的同一候选目录同步产出唯一的 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；在工坊布局审阅卡片中送审同批 PNG。该同批节点文件被场景合同的 `layout_source.nodes_file` 直接引用；`layout_binding`、`layout_annotation`、确认记录只保存文件/业务身份和人工确认依据，且它们的 `layout_nodes_file` 必须与 `layout_source.nodes_file` 一致。布局 PNG 和从节点文件派生的快照只读展示，不可另行编辑事实或回写 Stage A proposal；用户提出布局修订时更新 Stage B decision 并重生成全套输出。卡片关联同批实际节点、决策和布局图；详情见[布局卡片与工件](./layout-review-artifacts.md)。
 
 阶段 B 先依据明确设计参数、用户已确认标注或经明确授权的自动截图分析结果，结合确认后的 `proposal.decomposition_elements`，按该列表逐项产出唯一的 `automatic-layout-decision/1.0` JSON：每个元素必须显式给出 `horizontal_alignment=left|center|right` 和 `vertical_alignment=top|center|bottom`。未经明确授权不得分析截图；事实不足时标记待定并集中澄清，不得按几何距离猜测。选为 center 的轴可声明同级 `center_alignment`；普通 center 轴缺省按 `strict` 解释，组员受 leader 的 `member_ids` 控制时继承组策略。输入 decision 字节保持原样，规范化策略写入生成节点；允许偏移必须显式选择 `reference` 并填写理由。图标与文字需作为整体居中时，在 leader 的 `center_alignment.member_ids` 声明成员，按[居中策略与组合定位](./center-alignment.md)派生目标位置。随后使用 `scripts/generate_layout_annotation.mjs` 生成布局 PNG；命令必须显式传入 manifest、project root、scene/state、输出路径、拆解确认 ID 和 `--layout-decision-file`；摘要参数不再必填。生成器拒绝缺失决策、非法枚举、元素漏绑、新增伪造、调序、越界或跨场景输入，不会按测量结果兜底猜测对齐，也不会生成多个布局候选或新的视觉参考图。
 

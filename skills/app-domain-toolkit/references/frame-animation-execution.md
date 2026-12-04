@@ -37,11 +37,13 @@
 
 ## 完整流程
 
+阶段 5 的源视频和动画方案沿[工坊审阅卡片](../../app-workflow-control/references/stage5-review-cards.md)收集人工决定。V4 正式帧序列通过独立[帧动画卡片](../../app-workflow-control/references/stage5-review-cards.md#v4-frame-animation-review)播放、编辑、导出和确认。对声音与实时交互的检查引用正式宿主及其运行证据。
+
 ### Cocos Creator 3.x 通用帧动画制作（cocos、phaser、threejs）
 
 使用统一生产流程，按用途选择制作、优化和人工验收规则，按动作选定[生图或视频抽帧](#source-route-selection)。最终动画以游戏要求和视觉基线为准，资源沿当前 Work Item 交付。
 
-V4 如需逐帧对齐、重排或生成紧凑图集，将已产出的图集报告或已确认 PNG 清单送入 [V4 帧动画调试器](frame-atlas-editor.md)。打包自动裁剪透明边缘并按引擎能力选择排版方向。以导出回读核对帧序和显示位置，用目标引擎适配器消费紧凑图集，沿工作项保留 V4 的正式文件验证和人工视觉结论。
+V4 将已产出的图集报告或已确认 PNG 清单送入 [V4 帧动画审阅](frame-atlas-editor.md)。以导出回读核对帧序和显示位置，把图集、运行时清单和同批目标引擎适配器一起导入游戏，沿工作项保留实际消费关系、正式文件验证和人工视觉结论。
 
 ### 游戏时间轴与交付追溯
 

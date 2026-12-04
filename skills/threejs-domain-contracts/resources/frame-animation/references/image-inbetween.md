@@ -73,7 +73,7 @@ node <skill-dir>/scripts/images-to-atlas.mjs `
   --runtime-kind public --deployment-base /game/ --no-remove-background
 ```
 
-此例假设源画布 768×768、底部语义根为 `(384,767)`；尺寸和根点必须取当前设计值。图片命令的相对来源和输出路径均以 `--project-root` 为基准。打包从来源清单读取 FPS/loop，不能另用 CLI 覆盖，不支持独立逐帧时长。`--output-report` 可指定报告路径；仅需要动画播放时通过 `--output-preview` 显式指定 HTML 路径，默认不生成网页；输出默认拒绝覆盖，修订时使用新候选路径。区域、等比缩放、Alpha 和内容矩形/锚点变换复用视频工具语义。运行加载需显式绑定 `runtime-kind`：public 根据 `project-root` 内的图集路径和 `deployment-base` 推导 URL；module-import 通过 `importer` 与精确相对 `specifier` 生成静态 `?url` 导入。`runtime-url` 只能核对已推导地址，不能独立提供来猜测路径。未绑定时可打包，但报告不生成 Three.js 加载合同，不能进入 accepted。
+此例假设源画布 768×768、底部语义根为 `(384,767)`；尺寸和根点必须取当前设计值。图片命令的相对来源和输出路径均以 `--project-root` 为基准。打包从来源清单读取 FPS/loop，不能另用 CLI 覆盖，不支持独立逐帧时长。`--output-report` 可指定报告路径；阶段 5 用工坊卡片审阅动画播放预览，关联正式图集和报告；输出默认拒绝覆盖，修订时使用新候选路径。区域、等比缩放、Alpha 和内容矩形/锚点变换复用视频工具语义。运行加载需显式绑定 `runtime-kind`：public 根据 `project-root` 内的图集路径和 `deployment-base` 推导 URL；module-import 通过 `importer` 与精确相对 `specifier` 生成静态 `?url` 导入。`runtime-url` 只能核对已推导地址，不能独立提供来猜测路径。未绑定时可打包，但报告不生成 Three.js 加载合同，不能进入 accepted。
 
 图片报告使用 `threejs-image-atlas/1`，绑定来源清单路径、每帧实际图与记录，SHA 仅可选追踪、游戏时点、cell 和 ThreeJS 配置；不用 `video_path/source_timestamp`。accepted 使用 `threejs-image-atlas-workflow/1`：
 

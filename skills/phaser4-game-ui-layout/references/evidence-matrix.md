@@ -18,4 +18,4 @@
 
 ## 本栈配套资料
 
-- [离线布局审阅产物](./layout-review-artifacts.md)
+- [布局卡片与工件](./layout-review-artifacts.md)

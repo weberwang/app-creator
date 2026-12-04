@@ -67,7 +67,7 @@
 
 视频发生剪辑或重定时时，`source_video` 绑定实际用于抽帧的派生视频，报告保留实际输入路径；原始视频身份、剪辑命令/配置与时间映射另存设计证据，不新增未经工具支持的 manifest 字段。SHA 可记录用于追踪，但无论缺失、错误或陈旧都不阻断文件验收。结构校验器不会自动执行上述人工节奏检查。
 
-视频路线每个动画的 `asset.frame_animation` 绑定提示词、真实视频、自己的报告和 spritesheet 路径；需要动画播放时通过 `--output-preview` 生成并绑定预览；SHA 字段及预览 meta 仅供可选追踪。共享输入时，提示词和视频绑定可以相同，区域与独立图集不能混用。文件门实际读取各工件并核对路径、区域位置与宽高、真实显示画布边界、FPS、帧数、输出 cell、去背景配置、PNG 图集尺寸和 Three.js 帧范围。图集必须位于 `asset.runtime_outputs`，`spritesheet.runtime_binding.file` 必须等于图集路径，报告的 `artifacts.sheet.file` 也必须与之相同。public 绑定从 `public/assets/<owner>/...` 和 `deployment_base` 推导 `runtime_url`，并要求报告加载 URL 精确一致；module-import 绑定要求报告包含对应的静态 `?url` 导入并以 `loadAsync(atlasUrl)` 加载。未绑定的工具报告仍可表示打包成功（`status: PASS`），但 `runtime_binding`、`runtime_url`、`threejs` 为空，不能用于 accepted 工作流。路径映射和 snippet 合同不启动 HTTP 服务，也不证明生产部署或浏览器实际加载；提供播放预览时必须是可读 HTML。
+视频路线每个动画的 `asset.frame_animation` 绑定提示词、真实视频、自己的报告和 spritesheet 路径；需要人工核对播放时，用工坊卡片展示动图并绑定正式图集和报告；SHA 字段及预览 meta 仅供可选追踪。共享输入时，提示词和视频绑定可以相同，区域与独立图集不能混用。文件门实际读取各工件并核对路径、区域位置与宽高、真实显示画布边界、FPS、帧数、输出 cell、去背景配置、PNG 图集尺寸和 Three.js 帧范围。图集必须位于 `asset.runtime_outputs`，`spritesheet.runtime_binding.file` 必须等于图集路径，报告的 `artifacts.sheet.file` 也必须与之相同。public 绑定从 `public/assets/<owner>/...` 和 `deployment_base` 推导 `runtime_url`，并要求报告加载 URL 精确一致；module-import 绑定要求报告包含对应的静态 `?url` 导入并以 `loadAsync(atlasUrl)` 加载。未绑定的工具报告仍可表示打包成功（`status: PASS`），但 `runtime_binding`、`runtime_url`、`threejs` 为空，不能用于 accepted 工作流。路径映射和 snippet 合同不启动 HTTP 服务，也不证明生产部署或浏览器实际加载；提供播放预览时必须是可读 HTML。
 
 视频合同使用 `threejs-video-atlas-workflow/1`；SHA 字段如有仅供追踪，省略也有效。示例：
 

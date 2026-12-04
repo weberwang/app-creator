@@ -1,37 +1,18 @@
-# 离线布局审阅产物
+# 布局卡片与工件
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#离线布局审阅产物)。
+本栈的 V3 布局工件和送审顺序使用[通用布局卡片规则](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)。先在工坊确认拆解图，再根据本栈冻结的布局决策生成标注图，通过独立的 `layout` 卡片收集确认或修改意见。
 
 ## 生成目录与产物
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#生成目录与产物)。
+每批包含 `layout.png`、唯一 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`。使用独立候选目录。布局 PNG 提供可复核的编号、父子框和说明，节点 JSON 保存唯一布局事实。
 
-| 文件 | 用途与最低内容 |
-| --- | --- |
-| `layout.png` | `layout-annotation/png/1` 标准布局标注图，继续作为机器验收和可下载的静态证据；在冻结参考图上叠加父子框、编号和右栏说明。 |
-| `layout-nodes.json` | 本批实际节点快照，按已确认 `decomposition_elements` 原顺序保存真实父级、独立定位参照、目标 bounds、对齐、中心策略、偏移、锚点、层级和中文显示名；审阅页直接消费它。 |
-| `layout-decision.json` | 本批实际消费的 `automatic-layout-decision/1.0` 决策字节及其 ID；不能让页面或节点快照另行推导对齐结果。 |
-| `review.html`（仅交互对照时生成） | 通用、自包含、可直接用本地浏览器打开的审阅页；嵌入本批冻结参考图和节点数据，并提供基于内嵌 data URL/原始字节的产物入口。 |
-| `generation-result.json` | 记录 `layout.png`、两份布局 JSON 及按需生成的 `review.html` 的相对路径、真实文件 SHA，以及上游绑定摘要；自身 SHA 只由 stdout 返回，避免自引用。 |
+## 送审卡片
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#生成目录与产物)。
-
-## 审阅页模板
-
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#审阅页模板)。
-
-- 节点选择分别高亮当前节点、真实父级和定位参照，并用独立图例说明颜色。节点卡片展示真实父级、定位参照、水平左/中/右对齐、垂直上/中/下对齐、中心策略、双轴偏移、位置和尺寸。根节点明确显示“无上级”。
-- 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#审阅页模板)。
+按[通用卡片清单](../../app-workflow-control/references/stage5-review-cards.md)提供布局标注图，并关联冻结参考、节点、决策及生成结果。需要解释父子关系时，在条目说明中指出图号、父级、定位参照和双轴对齐。在同一批证据中记录对应的视口、安全区、明确的溢出或文字适配要求。
 
 ## 数据和安全边界
 
-审阅页不建立坐标、父子关系、对齐规则或名称数据的副本。它只读取同批 `layout-nodes.json` 和生成结果绑定的冻结参考图；布局节点的 `target_bounds`、`parent_target_bounds`、`relative_position`、`axis_alignment`、`self_anchor`、`reference_anchor` 和 `offset` 是唯一事实来源。布局 PNG 仍由确定性渲染器生成并接受现有的 PNG 魔数、尺寸、metadata、节点、编号和像素检查。
-
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#数据和安全边界)。
-
-- 每个节点的真实父级与定位参照必须存在，允许的根只能是 `viewport` 或 `safe-area`；父级边与参照边联合后不能自引用、成环或跨 scene/state。使用安全区时必须由 proposal 绑定的决策提供同批实际唯一矩形；viewport 始终保留完整画布 bounds。父框越界例外必须有 `visual_overflow.reason`，但节点仍必须位于稳定根边界内。
-- 确认门必须从实际绑定 proposal 与 layout-decision 重新推导目标 bounds、中心策略和父/参照几何，再核对 HTML、JSON 和 PNG；不能信任这些产物自报的 bounds 或生成节点。还须核对功能分组、真实父级与定位参照；三种产物彼此一致不能替代对上游事实的重算。
-- 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#数据和安全边界)。
+按[本栈布局合同](layout-contract.md)校验节点身份、边界、父子及对齐关系。用户要求修改时更新负责该事实的上游工件，重新生成后送审。图中布局关系及候选状态都与当前实际工件绑定。
 
 ## 身份绑定与独立确认
 
@@ -39,11 +20,11 @@
 
 | 身份 | 必须绑定 |
 | --- | --- |
-| 上游参考与拆解 | 冻结参考图/`target_sha256`、`scene_id`、`state_id`、拆解确认 ID、实际 proposal 文件；页面不能显示一个参考图而绑定另一张图。 |
+| 上游参考与拆解 | 冻结参考图/`target_sha256`、`scene_id`、`state_id`、拆解确认 ID、实际 proposal 文件；卡片展示及工件关联须使用同一参考图。 |
 | 布局决策 | `layout_decision_file`、`layout_decision_id`；`layout_decision_sha256` 可省略；决策逐元素覆盖 proposal 确认元素，并是重算节点对齐、center_alignment 与实际 safe-area bounds 的唯一来源。 |
 | 标准标注图 | `layout_annotation_file`、`layout_annotation_sha256`、尺寸、metadata SHA 和 `layout_annotation_identity_sha256`。 |
-| 节点快照 | `layout_nodes_file`；页面和下载必须指向本批实际节点内容，`layout_nodes_sha256` 可省略。 |
-| 审阅页（按需） | 提供交互审阅页时绑定并核验 `layout_review_file` 及其关联的参考、决策、节点和 PNG；`layout_review_sha256`、`layout_review_identity_sha256` 可作为可选摘要记录。 |
+| 节点快照 | `layout_nodes_file`；卡片关联本批实际节点内容，`layout_nodes_sha256` 可省略。 |
+| 历史 HTML | 仅对已有引用核验 `layout_review_file` 与实际工件的绑定。 |
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#身份绑定与独立确认)。
 

@@ -81,7 +81,7 @@ V3 继续严格按现有串行确认顺序执行：先生成人工可修改的�
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v3-组织事实)。
 
-这些字段作为 V3 人工确认事实，必须在拆解、生成唯一布局源及离线审阅资料中保持一致。`position_driver`、`size_driver` 和 `widget_stretch_axes` 同样属于布局身份；生成的 `layout_execution` 从这些事实派生，不能人工另写一组相互竞争的 Widget 属性。位置和尺寸可分别由不同驱动器管理，但每个实际属性在同一时段只能有一个写入者。Widget 负责定位、共享布局或当前节点 Layout 负责尺寸时，须先算出尺寸，再调用 `updateAlignment()`；父级 Layout 排布子项时，子项位置必须归 Layout。V5 从 Creator 实际组件采集配置快照，不能用计划字段自证运行结果，详见 [Widget 运行快照](./widget-runtime-evidence.md)。
+这些字段作为 V3 人工确认事实，必须在拆解、生成唯一布局源及工坊审阅卡片所引用的实际工件中保持一致。`position_driver`、`size_driver` 和 `widget_stretch_axes` 同样属于布局身份；生成的 `layout_execution` 从这些事实派生，不能人工另写一组相互竞争的 Widget 属性。位置和尺寸可分别由不同驱动器管理，但每个实际属性在同一时段只能有一个写入者。Widget 负责定位、共享布局或当前节点 Layout 负责尺寸时，须先算出尺寸，再调用 `updateAlignment()`；父级 Layout 排布子项时，子项位置必须归 Layout。V5 从 Creator 实际组件采集配置快照，不能用计划字段自证运行结果，详见 [Widget 运行快照](./widget-runtime-evidence.md)。
 
 ## Cocos 组件例子
 

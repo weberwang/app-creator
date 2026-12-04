@@ -6,7 +6,7 @@
 | --- | --- | --- | --- | --- |
 | UI/图标与字体 `ui-icon-font` | Figma/SVG/矢量源、字体工程、九宫格源图 | SVG 或 PNG/WebP、字体子集、九宫格与布局配置 | 像素密度、透明边缘、图标语法、字体授权、文本安全区、停靠关系 | 纹理尺寸、九宫格数量、Draw Call |
 | 像素美术 `pixel-art` | Aseprite/PSD 分层源、调色板 | PNG/WebP、图集与帧数据 | 整数缩放、最近邻采样、调色板、帧边界、像素抖动 | 图集、帧数、纹理内存、采样模式 |
-| 通用逐帧动画 [`frame-animation`](../../app-stack-threejs/references/native-contracts.md#mode-threejs-frame-animation) | 动画清单、时间轴与尺寸/区域计划，生图补帧或视频抽帧的来源、选用依据及复用记录 | 独立 PNG 图集、JSON 报告；需要动画播放时通过 `--output-preview` 生成网页预览，并维护 ThreeJS 合同 | V3 清点并确认动作方案，按[来源路线选择](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)二选一并记录依据；V4 复用有效来源或沿选定路线生成素材，按原流程人工验收视频输入或图片关键帧，输出及播放不超过 24 FPS；V5 接入 Three.js 并验收 | 区域像素预算、FPS、帧数、生成调用数、图集尺寸、纹理内存 |
+| 通用逐帧动画 [`frame-animation`](../../app-stack-threejs/references/native-contracts.md#mode-threejs-frame-animation) | 动画清单、时间轴与尺寸/区域计划，生图补帧或视频抽帧的来源、选用依据及复用记录 | 独立 PNG 图集、JSON 报告；阶段 5 用工坊审阅卡片展示播放预览，并维护 ThreeJS 合同 | V3 清点并确认动作方案，按[来源路线选择](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)二选一并记录依据；V4 复用有效来源或沿选定路线生成素材，按原流程人工验收视频输入或图片关键帧，输出及播放不超过 24 FPS；V5 接入 Three.js 并验收 | 区域像素预算、FPS、帧数、生成调用数、图集尺寸、纹理内存 |
 | 3D 骨骼模型动画 `skinned-model-animation` | Blender/FBX/glTF 工程、骨骼和动画源 | GLB/glTF、`SkinnedMesh`、骨骼及动画 clips | 蒙皮权重、骨架映射、clip 切换、根运动、包围盒、`AnimationMixer` 生命周期 | 骨骼/clip 数、纹理、采样、CPU/GPU 成本 |
 | 地图数据与图块环境 `scene-tilemap` | Tiled/LDtk 工程、tileset 源图或项目关卡数据 | 地图/碰撞/对象层数据及项目自建的分块 `Mesh`/对象 | 接缝、碰撞语义、对象层、坐标系、分块加载；three.js 本身不提供 Tilemap 类型 | 图块/图集、地图数据、可见层、Draw Call |
 | VFX/粒子/Shader `vfx-particle-shader` | 粒子配置、shader 源码、噪声/遮罩源图 | 配置、GLSL、纹理 | 动态时序、混合模式、降级、遮挡、色觉差异、设备兼容 | 粒子峰值、过绘、纹理、Draw Call、GPU 时间 |

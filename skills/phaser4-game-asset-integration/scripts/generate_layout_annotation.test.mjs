@@ -3,13 +3,11 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Script } from "node:vm";
 import test from "node:test";
 import { computeRegionDefinitionSha256 } from "./effect_image_annotation_core.mjs";
 import { decodePngRgba, encodePngRgba } from "./effect_image_raster.mjs";
 import { computeVisualAnnotationIdentitySha256, computeVisualAnnotationMetadataSha256, computeVisualConfirmationSha256, computeVisualUserMessageSha256 } from "../../phaser-domain-contracts/scripts/visual-decomposition-confirmation.mjs";
 import { AUTOMATIC_LAYOUT_DECISION_METHOD, AUTOMATIC_LAYOUT_DECISION_SCHEMA } from "./automatic-layout-decision.mjs";
-import { readLayoutReviewPayload } from "./layout_review_page.mjs";
 import { main } from "./generate_layout_annotation.mjs";
 
 /** 计算测试文件的标准 SHA。 */
@@ -70,19 +68,19 @@ test("拆解未人工 accepted 时阻断布局生成，确认摘要缺失或陈�
   const pending = await fixture(); pending.record.status = "pending"; await writeFile(join(pending.root, pending.manifestFile), JSON.stringify(pending.manifest)); assert.equal(await main(pending.args()), 1);
   const staleDigest = await fixture(); staleDigest.record.confirmation_sha256 = `sha256:${"f".repeat(64)}`; await writeFile(join(staleDigest.root, staleDigest.manifestFile), JSON.stringify(staleDigest.manifest)); assert.equal(await main(staleDigest.args()), 0);
 });
-test("完整 Stage A 文件链生成五件产物且重复输入可复现", async () => {
+test("完整 Stage A 文件链生成四件产物且重复输入可复现", async () => {
   const value = await fixture();
   const originalReference = await readFile(join(value.root, "reference.png"));
   /** 执行一次生成并捕获 stdout 中对 generation-result 自身的外部 SHA。 */
   async function runGeneration() {
     const logs = []; const originalLog = console.log; console.log = (...args) => logs.push(args.join(" "));
-    try { assert.equal(await main([...value.args(), "--interactive-review"]), 0); } finally { console.log = originalLog; }
+    try { assert.equal(await main(value.args()), 0); } finally { console.log = originalLog; }
     return JSON.parse(logs.at(-1));
   }
   const firstStdout = await runGeneration();
   const generationPath = join(value.root, firstStdout.generation_result_file);
   const generationBytes = await readFile(generationPath); const result = JSON.parse(generationBytes.toString("utf8"));
-  const artifacts = ["layout_annotation_file", "layout_nodes_file", "layout_decision_file", "layout_review_file"];
+  const artifacts = ["layout_annotation_file", "layout_nodes_file", "layout_decision_file"];
   const artifactBytes = new Map();
   for (const fileField of artifacts) { const bytes = await readFile(join(value.root, result[fileField])); artifactBytes.set(fileField, bytes); assert(bytes.length > 0, `${fileField} 应实际生成`); }
   const decoded = decodePngRgba(artifactBytes.get("layout_annotation_file"));
@@ -101,7 +99,7 @@ test("完整 Stage A 文件链生成五件产物且重复输入可复现", async
   assert(decoded.metadata.visible_rows.filter((row) => row.marker_id === "L02").map((row) => row.text).join("").includes("停靠="));
   assert(decoded.metadata.visible_rows.some((row) => row.marker_id === "R01" && row.text.includes("无上级")));
   assert(!decoded.metadata.nodes.some((node) => node.layout_node_id === "ignored-manifest-node"));
-  const nodesDocument = JSON.parse(artifactBytes.get("layout_nodes_file").toString("utf8")); const reviewPayload = readLayoutReviewPayload(artifactBytes.get("layout_review_file").toString("utf8")); assert.deepEqual(reviewPayload.nodesDocument, nodesDocument, "HTML 必须展示同一份 layout-nodes.json"); assert.deepEqual(JSON.parse(artifactBytes.get("layout_decision_file").toString("utf8")), value.layoutDecision, "layout-decision.json 必须保留输入决策内容"); assert.deepEqual(await readFile(join(value.root, "reference.png")), originalReference, "布局阶段不得改写视觉参考图");
+  assert.deepEqual(JSON.parse(artifactBytes.get("layout_decision_file").toString("utf8")), value.layoutDecision, "layout-decision.json 必须保留输入决策内容"); assert.deepEqual(await readFile(join(value.root, "reference.png")), originalReference, "布局阶段不得改写视觉参考图");
   const firstFiles = new Map(); for (const fileField of artifacts) firstFiles.set(fileField, Buffer.from(artifactBytes.get(fileField))); firstFiles.set("generation_result_file", Buffer.from(generationBytes));
   const secondStdout = await runGeneration(); const secondResultBytes = await readFile(join(value.root, secondStdout.generation_result_file)); assert.deepEqual(secondResultBytes, firstFiles.get("generation_result_file"), "相同输入应生成相同 generation-result"); for (const fileField of artifacts) assert.deepEqual(await readFile(join(value.root, result[fileField])), firstFiles.get(fileField), `${fileField} 应保持确定性`);
 });
@@ -112,11 +110,9 @@ test("完整生成链保留兄弟定位参照、非根溢出和显式小安全�
     button.horizontal_alignment = "center";
     button.center_alignment = { horizontal: { mode: "reference", offset: 7, reason: "按钮视觉中心略偏向右侧" } };
   });
-  assert.equal(await main([...value.args(), "--interactive-review"]), 0);
+  assert.equal(await main(value.args()), 0);
   const annotation = decodePngRgba(await readFile(join(value.root, "evidence/v2/layout.png"))).metadata;
   const nodesDocument = JSON.parse(await readFile(join(value.root, "evidence/v2/layout-nodes.json"), "utf8"));
-  const reviewHtml = await readFile(join(value.root, "evidence/v2/review.html"), "utf8");
-  const payload = readLayoutReviewPayload(reviewHtml);
   const button = nodesDocument.layout_nodes.find((node) => node.layout_node_id === "button-element");
   const badge = nodesDocument.layout_nodes.find((node) => node.layout_node_id === "badge-element");
   assert.equal(button.parent_layout_node_id, "panel-element");
@@ -131,13 +127,8 @@ test("完整生成链保留兄弟定位参照、非根溢出和显式小安全�
   assert.equal(button.relative_position.left, 6, "相对距离继续使用实际父级" );
   assert.deepEqual(badge.visual_overflow, { reason: "角标绘制在卡片右沿之外" });
   assert.deepEqual(nodesDocument.root_nodes.find((rootNode) => rootNode.layout_node_id === "safe-area").target_bounds, { x: 0, y: 10, width: 180, height: 90 });
-  assert.deepEqual(payload.nodesDocument, nodesDocument);
   assert.equal(annotation.nodes.find((node) => node.layout_node_id === "button-element").reference_id, "icon-element");
-  assert.match(reviewHtml, /独立定位参照/);
-  assert.match(reviewHtml, /突出父框的原因/);
-  const inlineScripts = [...reviewHtml.matchAll(/<script\b(?![^>]*\btype="application\/json")[^>]*>([\s\S]*?)<\/script>/giu)];
-  assert(inlineScripts.length > 0, "审阅页应包含交互脚本" );
-  for (const [, source] of inlineScripts) assert.doesNotThrow(() => new Script(source), "模板脚本必须可语法编译" );
+  await assert.rejects(readFile(join(value.root, "evidence/v2/review.html")), { code: "ENOENT" });
 });
 
 test("生成链将图文组整体居中、传播参照位移并保留相对布局和受控动画计划", async () => {
@@ -217,4 +208,19 @@ test("默认静态布局只写 PNG 和事实，不创建审阅 HTML", async () =
   assert.equal(Object.hasOwn(result, "layout_review_sha256"), false);
   await assert.rejects(readFile(join(value.root, "evidence/v2/review.html")), { code: "ENOENT" });
   for (const field of ["layout_annotation_file", "layout_nodes_file", "layout_decision_file"]) assert.ok((await readFile(join(value.root, result[field]))).length > 0);
+});
+
+test("旧交互审阅参数提示使用工坊且不生成 HTML", async () => {
+  const value = await fixture();
+  const messages = [];
+  const originalError = console.error;
+  console.error = (message) => messages.push(String(message));
+  try {
+    assert.equal(await main([...value.args(), "--interactive-review"]), 1);
+  } finally {
+    console.error = originalError;
+  }
+  assert.match(messages.join("\n"), /阶段 5 审阅卡片/);
+  await assert.rejects(readFile(join(value.root, "evidence/v2/review.html")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(value.root, "evidence/v2/generation-result.json")), { code: "ENOENT" });
 });

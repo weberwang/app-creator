@@ -26,7 +26,7 @@
 | `docs/game-feel.md`（按需） | 当前任务需要独立记录动态反馈意图、事件语义或组合规则时使用；也可复用 GDD/视觉设计文档，不是默认工件或机器必需字段，参考[汁水感设计指南](../../phaser4-game-juice/references/design-guide.md) |
 | `docs/asset-license-register.md` | 资源/音频来源、授权与发布资格 |
 | `docs/visual-assets.json` | 含场景或 shared 归属的视觉资源机器清单，不驱动全局状态 |
-| `docs/confirmed/scenes/<scene-id>/<artifact-id>/<version>/`（显示层使用 `display-layers/<displayLayerId>`） | 同批 `layout.png`、`layout-nodes.json`、`layout-decision.json`、`generation-result.json`，需要交互对照时另生成离线 `review.html`；在展示前固定引用路径，审阅页规则见[离线布局审阅产物](../../phaser4-game-ui-layout/references/layout-review-artifacts.md) |
+| `docs/confirmed/scenes/<scene-id>/<artifact-id>/<version>/`（显示层使用 `display-layers/<displayLayerId>`） | 同批 `layout.png`、`layout-nodes.json`、`layout-decision.json`、`generation-result.json`，在工坊布局卡片中审阅同批 PNG；在展示前固定引用路径，卡片及证据规则见[布局卡片与工件](../../phaser4-game-ui-layout/references/layout-review-artifacts.md) |
 | `docs/qa-plan.md` | 测试策略，不得自填通过状态 |
 | `docs/platform-matrix.md` | 分层平台证据；不自动触发真机 |
 | `docs/release-checklist.md` | 独立发布工作项的候选清单，不是发布授权 |

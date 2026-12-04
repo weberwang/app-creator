@@ -19,7 +19,7 @@
 
 ## 本栈配套资料
 
-- [离线布局审阅产物](./layout-review-artifacts.md)
+- [布局卡片与工件](./layout-review-artifacts.md)
 - [节点组织规则](./layout-hierarchy.md)
 - [控制面不可绕过约束](../../app-workflow-control/SKILL.md#不可绕过约束)
 - [实际完成情况](../../threejs-domain-contracts/references/control-model.md#按实际完成情况验收)

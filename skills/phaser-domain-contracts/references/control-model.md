@@ -56,6 +56,6 @@ effect-image 的布局拆解沿用串行确认：proposal 按原序冻结拆解�
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#实施顺序状态硬门)。
 
-控制面读取 V2 布局候选目录的实际布局 PNG、节点 JSON、决策 JSON 和生成结果；如提供交互审阅页，另核验其真实文件及绑定，并把 `layout_nodes_file` 与 PNG、决策、拆解确认、proposal、target、scene/state 身份逐项复核。`review.html` 仅是候选审阅展示，不能改变状态或替代标准布局 PNG、F2 机器门；缺父节点、成环、越界、顺序/身份漂移或必要文件不可读取均拒绝。字段和页面约束见[离线布局审阅产物](../../phaser4-game-ui-layout/references/layout-review-artifacts.md)。
+控制面读取 V2 布局候选目录的实际布局 PNG、节点 JSON、决策 JSON 和生成结果；若历史记录已经引用 HTML，另核验其真实文件及绑定，并把 `layout_nodes_file` 与 PNG、决策、拆解确认、proposal、target、scene/state 身份逐项复核。`review.html` 仅是候选审阅展示，不能改变状态或替代标准布局 PNG、F2 机器门；缺父节点、成环、越界、顺序/身份漂移或必要文件不可读取均拒绝。字段和页面约束见[布局卡片与工件](../../phaser4-game-ui-layout/references/layout-review-artifacts.md)。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#实施顺序状态硬门)。

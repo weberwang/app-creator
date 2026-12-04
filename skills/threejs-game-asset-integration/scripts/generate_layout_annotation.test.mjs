@@ -8,7 +8,6 @@ import { computeRegionDefinitionSha256 } from "./effect_image_annotation_core.mj
 import { decodePngRgba, encodePngRgba } from "./effect_image_raster.mjs";
 import { computeVisualAnnotationIdentitySha256, computeVisualAnnotationMetadataSha256, computeVisualConfirmationSha256, computeVisualUserMessageSha256 } from "../../threejs-domain-contracts/scripts/visual-decomposition-confirmation.mjs";
 import { AUTOMATIC_LAYOUT_DECISION_METHOD, AUTOMATIC_LAYOUT_DECISION_SCHEMA } from "./automatic-layout-decision.mjs";
-import { readLayoutReviewPayload } from "./layout_review_page.mjs";
 import { main } from "./generate_layout_annotation.mjs";
 
 /** 计算测试文件的标准 SHA。 */
@@ -40,24 +39,24 @@ test("拆解未人工 accepted 时阻断布局生成，确认摘要缺失或陈�
   const pending = await fixture(); pending.record.status = "pending"; await writeFile(join(pending.root, pending.manifestFile), JSON.stringify(pending.manifest)); assert.equal(await main(pending.args()), 1);
   const staleDigest = await fixture(); staleDigest.record.confirmation_sha256 = `sha256:${"f".repeat(64)}`; await writeFile(join(staleDigest.root, staleDigest.manifestFile), JSON.stringify(staleDigest.manifest)); assert.equal(await main(staleDigest.args()), 0);
 });
-test("完整 Stage A 文件链生成五件产物且重复输入可复现", async () => {
+test("完整 Stage A 文件链生成四件产物且重复输入可复现", async () => {
   const value = await fixture();
   const originalReference = await readFile(join(value.root, "reference.png"));
   /** 执行一次生成并捕获 stdout 中对 generation-result 自身的外部 SHA。 */
   async function runGeneration() {
     const logs = []; const originalLog = console.log; console.log = (...args) => logs.push(args.join(" "));
-    try { assert.equal(await main([...value.args(), "--interactive-review"]), 0); } finally { console.log = originalLog; }
+    try { assert.equal(await main(value.args()), 0); } finally { console.log = originalLog; }
     return JSON.parse(logs.at(-1));
   }
   const firstStdout = await runGeneration();
   const generationPath = join(value.root, firstStdout.generation_result_file);
   const generationBytes = await readFile(generationPath); const result = JSON.parse(generationBytes.toString("utf8"));
-  const artifacts = ["layout_annotation_file", "layout_nodes_file", "layout_decision_file", "layout_review_file"];
+  const artifacts = ["layout_annotation_file", "layout_nodes_file", "layout_decision_file"];
   const artifactBytes = new Map();
   for (const fileField of artifacts) { const bytes = await readFile(join(value.root, result[fileField])); artifactBytes.set(fileField, bytes); assert(bytes.length > 0, `${fileField} 应实际生成`); }
   const decoded = decodePngRgba(artifactBytes.get("layout_annotation_file"));
   assert.equal(decoded.metadata.decomposition_confirmation_id, value.record.confirmation_id); assert.equal(decoded.metadata.target_sha256, value.targetSha); assert.deepEqual(decoded.metadata.nodes.filter((node) => !node.is_root_container).map((node) => node.element_id), value.elements.map((element) => element.element_id)); assert.deepEqual(decoded.metadata.nodes.find((node) => node.element_id === "button-element").axis_alignment, { horizontal: "center", vertical: "center" }); assert.deepEqual(decoded.metadata.nodes.map((node) => ({ marker_id: node.marker_id, parent_marker_id: node.parent_marker_id, is_root_container: node.is_root_container })), [{ marker_id: "L01", parent_marker_id: "R01", is_root_container: false }, { marker_id: "L02", parent_marker_id: "L01", is_root_container: false }, { marker_id: "R01", parent_marker_id: null, is_root_container: true }]); assert(decoded.metadata.visible_rows.filter((row) => row.marker_id === "L01").map((row) => row.text).join("").includes("停靠=")); assert(decoded.metadata.visible_rows.filter((row) => row.marker_id === "L02").map((row) => row.text).join("").includes("停靠=")); assert(decoded.metadata.visible_rows.some((row) => row.marker_id === "R01" && row.text.includes("无上级"))); assert(!decoded.metadata.nodes.some((node) => node.layout_node_id === "ignored-manifest-node"));
-  const nodesDocument = JSON.parse(artifactBytes.get("layout_nodes_file").toString("utf8")); const reviewPayload = readLayoutReviewPayload(artifactBytes.get("layout_review_file").toString("utf8")); assert.deepEqual(reviewPayload.nodesDocument, nodesDocument, "HTML 必须展示同一份 layout-nodes.json"); assert.deepEqual(JSON.parse(artifactBytes.get("layout_decision_file").toString("utf8")), value.layoutDecision, "layout-decision.json 必须保留输入决策内容"); assert.deepEqual(await readFile(join(value.root, "reference.png")), originalReference, "布局阶段不得改写视觉参考图");
+  assert.deepEqual(JSON.parse(artifactBytes.get("layout_decision_file").toString("utf8")), value.layoutDecision, "layout-decision.json 必须保留输入决策内容"); assert.deepEqual(await readFile(join(value.root, "reference.png")), originalReference, "布局阶段不得改写视觉参考图");
   const firstFiles = new Map(); for (const fileField of artifacts) firstFiles.set(fileField, Buffer.from(artifactBytes.get(fileField))); firstFiles.set("generation_result_file", Buffer.from(generationBytes));
   const secondStdout = await runGeneration(); const secondResultBytes = await readFile(join(value.root, secondStdout.generation_result_file)); assert.deepEqual(secondResultBytes, firstFiles.get("generation_result_file"), "相同输入应生成相同 generation-result"); for (const fileField of artifacts) assert.deepEqual(await readFile(join(value.root, result[fileField])), firstFiles.get(fileField), `${fileField} 应保持确定性`);
 });
@@ -75,4 +74,19 @@ test("默认静态布局只写 PNG 和事实，不创建审阅 HTML", async () =
   assert.equal(Object.hasOwn(result, "layout_review_sha256"), false);
   await assert.rejects(readFile(join(value.root, "evidence/v2/review.html")), { code: "ENOENT" });
   for (const field of ["layout_annotation_file", "layout_nodes_file", "layout_decision_file"]) assert.ok((await readFile(join(value.root, result[field]))).length > 0);
+});
+
+test("旧交互审阅参数提示使用工坊且不生成 HTML", async () => {
+  const value = await fixture();
+  const messages = [];
+  const originalError = console.error;
+  console.error = (message) => messages.push(String(message));
+  try {
+    assert.equal(await main([...value.args(), "--interactive-review"]), 1);
+  } finally {
+    console.error = originalError;
+  }
+  assert.match(messages.join("\n"), /阶段 5 审阅卡片/);
+  await assert.rejects(readFile(join(value.root, "evidence/v2/review.html")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(value.root, "evidence/v2/generation-result.json")), { code: "ENOENT" });
 });

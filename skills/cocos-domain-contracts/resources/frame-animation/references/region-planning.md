@@ -58,7 +58,7 @@ node <skill-dir>/scripts/video-to-atlas.mjs `
 
 > 通用工作流步骤见[完整规范](../../../../app-domain-toolkit/references/frame-reference-region-planning.md#按区域抽帧)。
 
-当前 `--fps` 同时控制抽样和 `AnimationClip` 采样，示例数值不代表类型默认节奏；游戏时间先按 [action-timing.md](./action-timing.md)整理。`--no-loop` 对应描述清单中的单次 `Normal` 播放；结束保持、组合和事件按现有 Creator 动画合同记录，不能只改报告来伪造工具能力。未指定 `--region` 时处理整幅画布。`--output-report` 可指定报告路径；仅需要动画播放时通过 `--output-preview` 显式指定 HTML 路径，默认不生成网页。上方命令将图集作为普通静态 Creator 资源使用，因此输出在 `assets/animations/`，省略 `--creator-resource-path`，报告的 `cc.texture` 也不生成该字段。
+当前 `--fps` 同时控制抽样和 `AnimationClip` 采样，示例数值不代表类型默认节奏；游戏时间先按 [action-timing.md](./action-timing.md)整理。`--no-loop` 对应描述清单中的单次 `Normal` 播放；结束保持、组合和事件按现有 Creator 动画合同记录，不能只改报告来伪造工具能力。未指定 `--region` 时处理整幅画布。`--output-report` 可指定报告路径；阶段 5 用工坊卡片审阅动画播放预览，关联正式图集和报告。上方命令将图集作为普通静态 Creator 资源使用，因此输出在 `assets/animations/`，省略 `--creator-resource-path`，报告的 `cc.texture` 也不生成该字段。
 
 只有明确按路径使用 `resources.load/loadDir` 时，才将图集写入 `assets/resources/` 并显式提供 `--creator-resource-path`；例如 `assets/resources/animations/impact-burst.png` 对应 `--creator-resource-path animations/impact-burst`。两者必须严格匹配，资源清单与报告 `cc.texture.creator_resource_path` 也须一致；路径在 `resources/` 外却提供 key、`resources/` 内缺少 key，或按文件名/目录自动补 key 都属于无效声明。Asset Bundle 动态加载不使用这条 `resources/` 路径规则，普通目录策略见[项目目录规范](../../../../cocos-game-architecture/references/project-structure.md#资源与引用)。帧图集通过 `spritesheet.creator_resource_path` 已足以声明动态用途，不重复添加 `resource_loading`。
 

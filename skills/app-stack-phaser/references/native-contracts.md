@@ -420,7 +420,7 @@ Work Item 范围、实施结果、证据门、验证与用户确认统一按[当
 2. 按[动作分析规则](../../phaser-domain-contracts/resources/frame-animation/references/action-timing.md#动作分析与时间轴)和[玩法与意图设计方法](../../phaser-domain-contracts/resources/frame-animation/references/intent-driven-design.md)，从玩法目的、表现意图与已有时间约束内部推导行为边界、阶段与运动依据、衔接/循环及节奏取舍，并记录建议时间轴、事件时点、关键姿态意图、尺寸推理和逐阶段检查点。视频同时推导 768p/2K 区域排布、条数、整组消耗与推荐方案。只对确实缺失且无法推导的玩法事件、时长或行为权限提问，并只暂停受影响动作的设计；完成的方案仍须交用户确认后才能制作。不制作灰盒或可播放几何示意。
 3. 方案完成后，先按[设计理念说明](../../phaser-domain-contracts/resources/frame-animation/references/intent-driven-design.md#方案完成后阐述设计理念)向用户说明目标感受、动作依据、节奏取舍与观看重点，并暂停等待用户明确确认当前动作方案；收到确认后，才按“表演过程与当前参数＋类型规则＋身份与资源要求”编写正式提示词，在已有授权范围内制作真实候选或预览。视频按[分辨率与合批比较](../../phaser-domain-contracts/resources/frame-animation/references/region-planning.md#视频条数与消耗比较)选择 768p 或 2K：先最少条数覆盖全部动作，再在该条数下选整组消耗最少者，同等条件优先 768p；图片按[图片分辨率约定](../../phaser-domain-contracts/resources/frame-animation/references/region-planning.md#图片分辨率约定)处理。首次素材交付直接展示真实视频候选/预览或真实图片首帧及关键帧，并附与设计理念对应的简短检查点。用户确认实际素材时可同时接受该素材所表达的时序，不另行确认文字复述。无现有生成授权时遵守外部操作边界，不把路线选择视为授权。
 4. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/frame-animation-execution.md#完整流程)。
-5. 视频按固定区域抽帧，图片按真实来源清单打包；两者共用背景处理、等比缩放、固定 cell/锚点、独立图集和报告；需要动画播放时通过 `--output-preview` 指定 HTML 预览路径。依据当前类型反馈局部修帧，保留已有修图成果及来源身份，更新图集、报告及实际生成的预览和 SHA。缺陷修复不默认替换整组来源。
+5. 视频按固定区域抽帧，图片按真实来源清单打包；两者共用背景处理、等比缩放、固定 cell/锚点、独立图集和报告；需要人工核对播放时，用工坊卡片展示与实际图集对应的动图。依据当前类型反馈局部修帧，保留已有修图成果及来源身份，更新图集、报告及实际生成的预览和 SHA。缺陷修复不默认替换整组来源。
 6. 用真实完整帧序列按内部设计工件中的逐阶段检查点人工检查表现意图、节奏、连续性、事件及单次/循环/终态和外部动作衔接，记录具体偏差与用户结论。同目标的局部纠错直接返修并展示前后对照；目标感受、核心动作方案、玩法语义或来源路线实质改变时须重新确认，不重新索取已有生成授权。保存分类规则、玩法与意图推导、真实候选审阅、时间映射与最终人工验收证据，按[工作流接入合同](../../phaser-domain-contracts/resources/frame-animation/references/workflow-integration.md)提交资源，再回到控制面完成 Phaser 接入和运行验证。
 
 <a id="mode-phaser4-frame-animation--动作设计与真实素材确认"></a>
@@ -614,7 +614,7 @@ V3 同时派生位置与尺寸各自唯一控制者的执行计划；V5 按[Phas
 正式场景的布局校准与关键几何验收读取[布局校准与参考还原](../../phaser4-game-ui-layout/references/layout-calibration.md)。V5 直接消费冻结 V3 布局与 V4 正式资源，在实际 Phaser Scene 中调整并复验受影响范围；布局矩形与素材可见边界分别检查，不能用可用性通过代替参考还原。
 
 1. 读取项目的 GDD/TDD、当前候选、总控审核漏斗和适用视觉阶段；确定稳定 UI ID、坐标空间、参照物、状态与平台输入。
-2. 复制 schema 1.2.0 [合同模板](../../phaser4-game-ui-layout/assets/ui-layout-contract-template.yaml)。普通布局使用 `not-applicable` 并保持 `layout_nodes: []`；冻结视觉目标先用 `frozen-target/specified`。同时冻结上述根级视口/DPR/Camera/Input/性能字段，禁止使用旧 `targets.scale` 字段绕过新门禁。V3 先按位置依赖建立父子、按共同信息建立同级分组，代理内部维护完整技术 JSON 和 `decomposition_elements`，直接展示编号拆解图供人工确认；屏幕 UI 的 `ui_layout` 职责字段也保留在技术合同中。拆解图确认后依据明确设计参数、用户已确认标注或经明确授权的自动截图分析结果生成逐元素 `left/center/right × top/center/bottom` 决策；未经明确授权不得分析截图，事实不足时标记待定并集中澄清，不得按几何距离猜测。再由同一入口同步生成布局 PNG、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`，需要交互对照时通过 `--interactive-review` 生成同批离线 `review.html`，用户直接检查最终布局图（需要交互对照时可使用同批审阅页）并独立确认。无需先后确认文字提案或技术记录。随后登记由已确认元素和视觉决策共同推导的非空 `layout_nodes` 与关键对齐合同。
+2. 复制 schema 1.2.0 [合同模板](../../phaser4-game-ui-layout/assets/ui-layout-contract-template.yaml)。普通布局使用 `not-applicable` 并保持 `layout_nodes: []`；冻结视觉目标先用 `frozen-target/specified`。同时冻结上述根级视口/DPR/Camera/Input/性能字段，禁止使用旧 `targets.scale` 字段绕过新门禁。V3 先按位置依赖建立父子、按共同信息建立同级分组，代理内部维护完整技术 JSON 和 `decomposition_elements`，直接展示编号拆解图供人工确认；屏幕 UI 的 `ui_layout` 职责字段也保留在技术合同中。拆解图确认后依据明确设计参数、用户已确认标注或经明确授权的自动截图分析结果生成逐元素 `left/center/right × top/center/bottom` 决策；未经明确授权不得分析截图，事实不足时标记待定并集中澄清，不得按几何距离猜测。再由同一入口同步生成布局 PNG、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`，在工坊布局审阅卡片中送审同批 PNG，用户直接检查最终布局图并独立确认。无需先后确认文字提案或技术记录。随后登记由已确认元素和视觉决策共同推导的非空 `layout_nodes` 与关键对齐合同。
 3. V4 正式资源验收后直接进入 V5：按[正式场景视觉还原与校准](../../phaser4-game-asset-integration/references/visual-alignment-authoring.md)在正式 Scene 中消费 V3 节点与布局合同、V4 验收资源，接入实际交互、动态数据和 required state。坐标、尺寸和响应式调整写入正式布局配置；冻结的 V3 节点结构仍按上游合同管理。具体 Phaser 视口、Camera、输入与幂等重排规则见[Phaser 适配参考](../../phaser4-game-ui-layout/references/phaser-adapter.md)。
 4. specified 阶段运行结构检查 `node scripts/validate_ui_layout_contract.mjs <contract>`；verified 正式验收必须运行 `node scripts/validate_ui_layout_contract.mjs <contract> --check-files --project-root .`，读取冻结原图并检查目标/运行/parity 证据文件。
 5. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/ui-layout.md#完整流程)。
@@ -916,7 +916,7 @@ V3 拆解先遵守[功能语义分组约束](../../phaser4-game-ui-layout/refere
 - [响应式视觉验证](../../phaser4-game-qa-performance/references/responsive-visual-validation.md)
 - [满幅背景](../../phaser4-game-asset-integration/references/full-bleed-background.md)
 - [九宫格 UI](../../phaser4-game-asset-integration/references/nine-slice-ui.md)
-- [`离线布局审阅产物`](../../phaser4-game-ui-layout/references/layout-review-artifacts.md)
+- [`布局卡片与工件`](../../phaser4-game-ui-layout/references/layout-review-artifacts.md)
 - [控制模型](../../phaser-domain-contracts/references/control-model.md)
 - [全局视觉控制](../../phaser4-game-asset-integration/references/global-visual-control.md)
 - [视觉还原](../../phaser4-game-asset-integration/references/visual-reconstruction.md)

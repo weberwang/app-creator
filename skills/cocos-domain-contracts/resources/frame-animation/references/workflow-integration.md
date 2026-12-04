@@ -46,7 +46,7 @@
 
 > 通用工作流步骤见[完整规范](../../../../app-domain-toolkit/references/frame-reference-workflow-integration.md#accepted-资源文件门)。
 
-视频路线每个动画的 `asset.frame_animation` 绑定提示词、真实视频、自己的报告和 spritesheet 路径；需要动画播放时通过 `--output-preview` 生成并绑定预览；SHA 仅可选追踪。共享输入时，提示词和视频绑定可以相同，区域与独立图集不能混用。文件门读取实际视频，核对区域位置与宽高、真实显示画布边界、FPS、帧数、输出 cell、去背景配置、图集尺寸与 Creator 帧范围。图集 PNG 默认放在 `assets/animations/` 等普通资源目录，并登记在 `asset.runtime_outputs`；该字段记录产物位置，不声明加载方式。只有图集明确通过 `resources.load/loadDir` 按路径动态加载时，才将文件放入 `assets/resources/` 并填写 `spritesheet.creator_resource_path`。此值与报告 `cc.texture.creator_resource_path` 同时出现且必须一致，都是相对 `assets/resources/` 的无扩展名路径，例如 `animations/mechanism-open`；静态 UUID 引用图集时省略两处字段。报告 `cc` 只描述预期的 `SpriteFrame`、`UITransform` 和 `AnimationClip` 关系，不证明 Creator 资产已经创建；不得根据文件名或目录自动补造动态加载 key。
+视频路线每个动画的 `asset.frame_animation` 绑定提示词、真实视频、自己的报告和 spritesheet 路径；需要人工核对播放时，用工坊卡片展示动图并绑定正式图集和报告；SHA 仅可选追踪。共享输入时，提示词和视频绑定可以相同，区域与独立图集不能混用。文件门读取实际视频，核对区域位置与宽高、真实显示画布边界、FPS、帧数、输出 cell、去背景配置、图集尺寸与 Creator 帧范围。图集 PNG 默认放在 `assets/animations/` 等普通资源目录，并登记在 `asset.runtime_outputs`；该字段记录产物位置，不声明加载方式。只有图集明确通过 `resources.load/loadDir` 按路径动态加载时，才将文件放入 `assets/resources/` 并填写 `spritesheet.creator_resource_path`。此值与报告 `cc.texture.creator_resource_path` 同时出现且必须一致，都是相对 `assets/resources/` 的无扩展名路径，例如 `animations/mechanism-open`；静态 UUID 引用图集时省略两处字段。报告 `cc` 只描述预期的 `SpriteFrame`、`UITransform` 和 `AnimationClip` 关系，不证明 Creator 资产已经创建；不得根据文件名或目录自动补造动态加载 key。
 
 视频的 accepted 合同使用 `cocos-video-atlas-workflow/1`，其 `quality_report` 指向外层 schema `cocos-video-atlas/2`，报告中的 `cc` 使用 `cocos-creator-frame-atlas/2`。以下为 accepted 字段示例：
 

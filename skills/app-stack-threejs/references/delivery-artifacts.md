@@ -24,7 +24,7 @@
 | `docs/visual-assets.json` | 含场景或 shared 归属的视觉资源机器清单，不驱动全局状态 |
 | 3D 模型当前工作项的源、运行资产与交接报告 | [建模交接](./model-handoff.md)包含版本化 `.blend`、自包含 GLB、实际 UV/槽位/LOD/碰撞及导出回读；源放 `assets-source/<owner>/<asset-id>/<version>/`，运行资源放 `public/assets/<owner>/`。模型清单、静态报告、Blender 专项报告和人工结论分别保留并由实施单元实际证据引用，不另造全局工件或阶段 |
 | `docs/confirmed/<owner>/<artifact-id>/<version>/` | 已确认非运行设计成果的交付归档；确认依据仍引用原有实际送审文件与控制记录 |
-| 场景 V3 布局候选目录 | 同批 `layout.png`、`layout-nodes.json`、`layout-decision.json`、`generation-result.json`，需要交互对照时另生成离线 `review.html` 及真实 SHA；审阅页规则见[离线布局审阅产物](../../threejs-game-ui-layout/references/layout-review-artifacts.md) |
+| 场景 V3 布局候选目录 | 同批 `layout.png`、`layout-nodes.json`、`layout-decision.json`、`generation-result.json`，在工坊布局卡片中审阅同批 PNG 及真实 SHA；卡片及证据规则见[布局卡片与工件](../../threejs-game-ui-layout/references/layout-review-artifacts.md) |
 | `docs/qa-plan.md` | 测试策略，不得自填通过状态 |
 | `docs/platform-matrix.md` | 分层平台证据；不自动触发真机 |
 | `docs/release-checklist.md` | 独立发布工作项的候选清单，不是发布授权 |

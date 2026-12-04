@@ -46,7 +46,7 @@
 
 ## V4 正式资源生产与资源级验收
 
-V4 只完成正式资源生产和资源级验收，不要求正式 Scene 功能代码或组合运行轨迹。验收通过后，V5 直接读取 V3 已确认的布局和 V4 已验收资源，在正式 ThreeJS Scene 中实现、校准和验收画面。离线 `review.html` 与 V3 目标节点保持只读。
+V4 只完成正式资源生产和资源级验收，不要求正式 Scene 功能代码或组合运行轨迹。验收通过后，V5 直接读取 V3 已确认的布局和 V4 已验收资源，在正式 ThreeJS Scene 中实现、校准和验收画面。V3 已确认的布局工件保持冻结。
 
 1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-visual-production-pipeline.md#v4-正式资源生产与资源级验收)。
 
@@ -95,7 +95,7 @@ V4 只完成正式资源生产和资源级验收，不要求正式 Scene 功能�
 - [帧动画合同](../../app-stack-threejs/references/native-contracts.md#mode-threejs-frame-animation)
 - [图片递归补帧规则](../../threejs-domain-contracts/resources/frame-animation/references/image-inbetween.md)
 - [正式图片生成后的共享与复用](./asset-production-routes.md#正式图片生成后的共享与复用)
-- [离线布局审阅产物](../../threejs-game-ui-layout/references/layout-review-artifacts.md)
+- [布局卡片与工件](../../threejs-game-ui-layout/references/layout-review-artifacts.md)
 - [完整拆解与视觉显著性](./asset-production-routes.md#完整拆解与视觉显著性)
 - [程序还原资格与位图回退](./asset-production-routes.md#程序还原资格与位图回退)
 - [文字路线判定](../../threejs-game-ui-layout/references/layout-contract.md#文字路线判定)

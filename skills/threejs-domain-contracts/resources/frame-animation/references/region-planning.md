@@ -81,7 +81,7 @@ node <skill-dir>/scripts/video-to-atlas.mjs `
 
 > 通用工作流步骤见[完整规范](../../../../app-domain-toolkit/references/frame-reference-region-planning.md#按区域抽帧)。
 
-当前 `--fps` 同时控制抽样和播放，示例数值不代表类型默认节奏；游戏时间先按 [action-timing.md](./action-timing.md)整理。`--no-loop` 用于计划中的单次播放；结束保持、组合和事件按现有运行时合同记录，不能只改报告来伪造工具能力。未指定 `--region` 时处理整幅画布。`--output-report` 可指定报告路径；仅需要动画播放时通过 `--output-preview` 显式指定 HTML 路径，默认不生成网页。
+当前 `--fps` 同时控制抽样和播放，示例数值不代表类型默认节奏；游戏时间先按 [action-timing.md](./action-timing.md)整理。`--no-loop` 用于计划中的单次播放；结束保持、组合和事件按现有运行时合同记录，不能只改报告来伪造工具能力。未指定 `--region` 时处理整幅画布。`--output-report` 可指定报告路径；阶段 5 用工坊卡片审阅动画播放预览，关联正式图集和报告。
 
 运行加载示例必须显式绑定项目内资源：public 产物使用 `--project-root`、`--runtime-kind public` 和 `--deployment-base /`（或实际部署前缀，如 `/game/`）；模块资源使用 `--runtime-kind module-import`、`--importer` 和 `--specifier`。工具从图集文件路径推导 URL/导入表达式，不根据文件名猜地址。`--runtime-url` 仅可作为与推导值比较的核对参数，单独提供会报错。未绑定时仍可打包并生成预览与 PASS 报告，但 `runtime_binding`、`runtime_url`、`threejs` 均为空；这只表示打包成功，不能提交 accepted。accepted 文件门要求绑定、报告与 `asset.runtime_outputs` 一致。
 

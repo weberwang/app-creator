@@ -46,7 +46,7 @@
 
 > 通用工作流步骤见[完整规范](../../../../app-domain-toolkit/references/frame-reference-workflow-integration.md#accepted-资源文件门)。
 
-视频路线每个动画的 `asset.frame_animation` 绑定提示词、真实视频、自己的报告和 spritesheet 路径；需要动画播放时通过 `--output-preview` 生成并绑定预览；SHA 仅可选追踪。共享输入时，提示词和视频绑定可以相同，区域与独立图集不能混用。文件门读取实际视频，核对区域位置与宽高、真实显示画布边界、FPS、帧数、输出 cell、去背景配置、图集尺寸与 Phaser 帧范围。图集必须位于 `asset.runtime_outputs`，`spritesheet.runtime_url` 与报告的 `phaser.preload.url` 相同。
+视频路线每个动画的 `asset.frame_animation` 绑定提示词、真实视频、自己的报告和 spritesheet 路径；需要人工核对播放时，用工坊卡片展示动图并绑定正式图集和报告；SHA 仅可选追踪。共享输入时，提示词和视频绑定可以相同，区域与独立图集不能混用。文件门读取实际视频，核对区域位置与宽高、真实显示画布边界、FPS、帧数、输出 cell、去背景配置、图集尺寸与 Phaser 帧范围。图集必须位于 `asset.runtime_outputs`，`spritesheet.runtime_url` 与报告的 `phaser.preload.url` 相同。
 
 视频合同使用 `phaser4-video-atlas-workflow/1`，必需字段示例：
 

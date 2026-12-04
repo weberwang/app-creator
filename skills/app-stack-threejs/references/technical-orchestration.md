@@ -26,7 +26,7 @@ description: three.js 游戏领域编排角色；在全局控制面已建立 Wor
 
 效果图还原和正式 Scene 接入属于当前场景 Work Item；常驻 HUD 随场景闭环。modal/popup 等弹窗按[独立工作项规则](../../threejs-domain-contracts/references/control-model.md#弹窗工作项与场景解耦)另建 DISPLAY_LAYER Work Item，独立提交宿主上下文、组件/状态、布局合同和运行态证据，不影响大厅或其他宿主场景验收。
 
-场景 V3 的布局交付必须同时提供标准布局 PNG、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；需要交互对照时通过 `--interactive-review` 额外生成同批自包含 `review.html`，并在独立布局确认及场景根计划中关联同批参考、拆解、决策、节点、PNG 及按需生成的实际审阅页。屏幕 UI 还按[ThreeJS UI 节点组织](../../threejs-game-ui-layout/references/layout-hierarchy.md)在 V2 定义根层级，在 V3 确认父级职责与 `ui_layout` 字段，在 V5 正式场景中检查职责、输入、裁切边界及视口变化下的运行结果。编排只引用[离线布局审阅产物](../../threejs-game-ui-layout/references/layout-review-artifacts.md)的通用规则，不为场景手写审阅页；页面候选状态不等于人工确认。
+场景 V3 的布局交付必须同时提供标准布局 PNG、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；在工坊布局审阅卡片中送审同批 PNG，并在独立布局确认及场景根计划中关联同批参考、拆解、决策、节点、PNG 和审阅卡片决定。屏幕 UI 还按[ThreeJS UI 节点组织](../../threejs-game-ui-layout/references/layout-hierarchy.md)在 V2 定义根层级，在 V3 确认父级职责与 `ui_layout` 字段，在 V5 正式场景中检查职责、输入、裁切边界及视口变化下的运行结果。编排只引用[布局卡片与工件](../../threejs-game-ui-layout/references/layout-review-artifacts.md)的通用规则，使用工坊卡片收集人工决定；卡片决定关联实际候选及工件摘要。
 
 ## 汁水感与动态反馈路由
 

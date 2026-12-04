@@ -68,11 +68,11 @@ F2 机器证据核对文件、结构、绑定和实际参数，不能单独给�
 
 ### 场景还原合同（effect-image 强制）（phaser、threejs）
 
-foundation-only 基础实施完成后，V1 确认完整模块方案、状态、进度与验收，白模按[实现分流](game-design-exploration.md#implementation-routes)及风险选择。第 4 阶段确认全局方向；V2 基于该方向和模块方案生成或接收 scene master/reference target、宿主上下文效果图、参考身份、对比条件、视觉事实与还原草案，覆盖全部适用状态和进度并取得用户确认。V3 保持“拆解图确认 → 布局图确认”的串行硬门：阶段 A 在内部完成状态分析、组件/placement、生产路线、技术 JSON 与 `decomposition_elements`，直接展示按确认顺序编号的拆解 PNG，只请用户看图确认；技术记录供代理和机器门使用，不另行要求阅读或确认。阶段 B 在拆解图确认后自动生成逐元素对齐决策、布局 PNG，直接请用户检查并确认；需要交互对照时使用 `--interactive-review` 生成并检查同批 `review.html`；无需先提交文字布局方案。用户发现图中真实歧义时再澄清。布局只在冻结原图上叠加父子框与说明，不重新生成或替换视觉参考图，也不提供多个布局方案。
+foundation-only 基础实施完成后，V1 确认完整模块方案、状态、进度与验收，白模按[实现分流](game-design-exploration.md#implementation-routes)及风险选择。第 4 阶段确认全局方向；V2 基于该方向和模块方案生成或接收 scene master/reference target、宿主上下文效果图、参考身份、对比条件、视觉事实与还原草案，覆盖全部适用状态和进度并取得用户确认。V3 保持“拆解图确认 → 布局图确认”的串行硬门：阶段 A 在内部完成状态分析、组件/placement、生产路线、技术 JSON 与 `decomposition_elements`，直接展示按确认顺序编号的拆解 PNG，只请用户看图确认；技术记录供代理和机器门使用，不另行要求阅读或确认。阶段 B 在拆解图确认后自动生成逐元素对齐决策、布局 PNG，直接请用户检查并确认；在工坊布局审阅卡片中送审同批 PNG；无需先提交文字布局方案。用户发现图中真实歧义时再澄清。布局只在冻结原图上叠加父子框与说明，不重新生成或替换视觉参考图，也不提供多个布局方案。
 
 ### 场景还原合同（effect-image 强制）（phaser、threejs）
 
-布局生成的标准交付除 PNG 外必须包含同一候选目录的 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；需要交互对照时通过 `--interactive-review` 额外生成同批自包含 `review.html`。布局审阅页只用于可读的人工作业，不能替代拆解确认、独立布局确认或 PNG/F2 机器门；其模板、真实文件与业务绑定、候选状态和离线边界见 “离线布局审阅产物”（见本栈配套资料）。
+布局生成的标准交付除 PNG 外必须包含同一候选目录的 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；在工坊布局审阅卡片中送审同批 PNG。布局卡片收集独立布局决定，拆解确认及 PNG／F2 机器门另按各自合同登记；卡片的真实文件与业务绑定、候选状态和证据边界见 “布局卡片与工件”（见本栈配套资料）。
 
 ### 场景还原合同（effect-image 强制）（phaser、threejs）
 
@@ -80,4 +80,4 @@ V3 拆解 UI 底板、按钮皮肤和框体时，必须按可观察固定角边�
 
 ### 视觉确认边界（phaser、threejs）
 
-实际采用图片还原目标的场景 Work Item 沿 V1→V2→V3→V4→V5，在 V3 依次完成拆解图确认和布局图确认，冻结还原方案。用户面对的是编号拆解 PNG 与布局 PNG（需要交互对照时可使用同批 `review.html`）；技术 JSON、提案和决策文件在后台用于机器校验和身份绑定，不构成额外文字确认门。`visual-decomposition-confirmation/1.0` 绑定 annotation/proposal/decision SHA、target、V3 candidate、diff、baseline、全部编号和用户原文；已确认的目标或方案发生实质变化时重新确认受影响部分，普通运行态布局微调不重开 V3。V3 拆解图、技术 JSON、合同回对、coverage 和结构化机器检查必须齐全，布局确认另行绑定最终布局图与决策文件。V4 资源验收和 V5 正式场景的代表性完整画面及关键可用性证据绑定当前身份；overlay、diff 和完整逐区域精确 fidelity 仅在 exact 模式强制。根节点 PASS、布尔值、AI reviewer 字段或旧 `human_review` 均不能代替两次 V3 图像确认。`world-3d` 依[无图场景合同](../../app-workflow-control/references/world3d-scenes.md)交接模型规格与运行证据，不以此段生成图片或新增批准。
+实际采用图片还原目标的场景 Work Item 沿 V1→V2→V3→V4→V5，在 V3 依次完成拆解图确认和布局图确认，冻结还原方案。用户面对的是编号拆解 PNG 与布局 PNG；技术 JSON、提案和决策文件在后台用于机器校验和身份绑定，不构成额外文字确认门。`visual-decomposition-confirmation/1.0` 绑定 annotation/proposal/decision SHA、target、V3 candidate、diff、baseline、全部编号和用户原文；已确认的目标或方案发生实质变化时重新确认受影响部分，普通运行态布局微调不重开 V3。V3 拆解图、技术 JSON、合同回对、coverage 和结构化机器检查必须齐全，布局确认另行绑定最终布局图与决策文件。V4 资源验收和 V5 正式场景的代表性完整画面及关键可用性证据绑定当前身份；overlay、diff 和完整逐区域精确 fidelity 仅在 exact 模式强制。根节点 PASS、布尔值、AI reviewer 字段或旧 `human_review` 均不能代替两次 V3 图像确认。`world-3d` 依[无图场景合同](../../app-workflow-control/references/world3d-scenes.md)交接模型规格与运行证据，不以此段生成图片或新增批准。

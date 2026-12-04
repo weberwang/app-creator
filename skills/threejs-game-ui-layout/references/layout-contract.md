@@ -89,4 +89,4 @@ V5 的实际文案、字体与完整排版快照、动态输入用例、图片�
 - [布局校准](./layout-calibration.md)
 - [游戏内文案](./game-copy.md)
 - [`装饰性满幅背景`](../../threejs-game-asset-integration/references/full-bleed-background.md)
-- [离线布局审阅产物](./layout-review-artifacts.md)
+- [布局卡片与工件](./layout-review-artifacts.md)

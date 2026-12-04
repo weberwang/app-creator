@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
@@ -43,7 +43,7 @@ function run(root, args) {
   return { code: result.status, body: JSON.parse(result.stdout) };
 }
 
-test('批检沿用现有规格与正式文件，预览转义名称且拒绝覆盖', (t) => {
+test('批检沿用正式文件，旧网页预览参数提示使用工坊', (t) => {
   const root = fixture(t);
   writeAsset(root, 'icon', [VISIBLE, CLEAR], {
     assetId: 'armor<script>',
@@ -53,20 +53,19 @@ test('批检沿用现有规格与正式文件，预览转义名称且拒绝覆�
     },
   });
   writeAsset(root, 'badge', [VISIBLE, [0, 0, 0, 0]], { route: 'vector' });
-  const args = ['--task', 'icon.json', '--task', 'badge.json', '--max-colors', 'armor<script>=1', '--preview', 'batch.html'];
+  const args = ['--task', 'icon.json', '--task', 'badge.json', '--max-colors', 'armor<script>=1'];
   const result = run(root, args);
   assert.equal(result.code, 0);
   assert.equal(result.body.status, 'PASS');
   assert.deepEqual(result.body.assets.map((asset) => asset.status), ['PASS', 'PASS']);
   assert.equal(result.body.assets[0].palette.count, 1);
   assert.match(result.body.assets[0].runtime.sha256, /^[a-f0-9]{64}$/);
-  const preview = readFileSync(join(root, 'batch.html'), 'utf8');
-  assert.match(preview, /armor&lt;script&gt;/);
-  assert.match(preview, /icon\.png/);
-  assert.match(preview, /data:image\/png;base64,/);
-  assert.doesNotMatch(preview, /<script>/);
-  assert.equal(run(root, args).code, 1);
-  assert.equal(readFileSync(join(root, 'batch.html'), 'utf8'), preview);
+  assert.equal(result.body.preview, null);
+  assert.equal(result.body.assets[0].runtime.path, 'icon.png');
+  const oldPreview = run(root, [...args, '--preview', 'batch.html']);
+  assert.equal(oldPreview.code, 1);
+  assert.match(oldPreview.body.error, /阶段 5 审阅卡片/);
+  assert.equal(existsSync(join(root, 'batch.html')), false);
 });
 
 test('错尺寸、全透明、全不透明与超色数各自生成失败证据', (t) => {

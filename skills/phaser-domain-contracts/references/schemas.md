@@ -28,7 +28,7 @@
 
 正式可见视觉集成的 `visualStageEvidenceRefs` 必须为适用的 V3、V4、V5 阶段提供 `path`，由控制面读取实际文件并核对业务归属；内联对象、根 `PASS`、布尔值、说明文字和 Ledger 文本不能满足依赖。V3 引用必须是冻结且 COMPLETE 的 `phaser4-scene-v2-reconstruction-plan/1.0`，绑定拆解图、技术 JSON、布局、coverage、生产方案和人工确认；V4 引用绑定正式资产验收及 `visualManifestFile`；V5 引用绑定实际运行候选、正式 Scene 消费和运行证据。摘要仅可选追踪。旧式方向审批不能被 V4/V5/F2 的重复人工记录替代。
 
-V3 布局候选的机器引用必须覆盖同一候选目录的 `layout.png`、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；需要交互对照时通过 `--interactive-review` 生成同批 `review.html`。布局/确认/decision/receipt 统一使用 `layout_nodes_file`（仅提供交互审阅页时还须统一绑定并核验 `layout_review_file`），并与布局 PNG 的文件及业务标识、决策文件/ID、拆解确认、proposal、target、scene/state 逐项一致；控制面读取实际文件核对内容与业务归属，不能以页面元数据或根 PASS 代替。字段、候选状态、离线模板和自引用规避见[离线布局审阅产物](../../phaser4-game-ui-layout/references/layout-review-artifacts.md)。
+V3 布局候选的机器引用必须覆盖同一候选目录的 `layout.png`、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；在工坊布局审阅卡片中送审同批 PNG。布局/确认/decision/receipt 统一使用 `layout_nodes_file`（仅校验已引用的历史 HTML 时还须统一绑定并核验 `layout_review_file`），并与布局 PNG 的文件及业务标识、决策文件/ID、拆解确认、proposal、target、scene/state 逐项一致；控制面读取实际文件核对内容与业务归属，不能以页面元数据或根 PASS 代替。字段、候选状态、卡片与自引用规避见[布局卡片与工件](../../phaser4-game-ui-layout/references/layout-review-artifacts.md)。
 
 公共记录路径见[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)。
 

@@ -14,7 +14,7 @@
 
 - 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-orchestration-visual-quality-gate.md#路径)。
 
-每个 V3 布局候选目录必须包含同批标准 PNG、节点 JSON、决策 JSON 和生成结果 JSON；需要交互对照时通过 `--interactive-review` 生成的页面按确认元素顺序展示真实参考图及同坐标父子高亮，但只属于候选审阅，不写入确认或业务状态。独立布局 confirmation、decision 和 receipt 必须绑定 `layout_nodes_file`、业务标识以及原有布局和上游身份字段；仅提供交互审阅页时绑定并核验 `layout_review_file`。具体模板和文件门见[离线布局审阅产物](../../threejs-game-ui-layout/references/layout-review-artifacts.md)。
+每个 V3 布局候选目录必须包含同批标准 PNG、节点 JSON、决策 JSON 和生成结果 JSON；布局卡片按确认元素顺序展示同批布局图和关联的节点说明，人工决定通过卡片记录。独立布局 confirmation、decision 和 receipt 必须绑定 `layout_nodes_file`、业务标识以及原有布局和上游身份字段；仅校验已引用的历史 HTML 时绑定并核验 `layout_review_file`。具体模板和文件门见[布局卡片与工件](../../threejs-game-ui-layout/references/layout-review-artifacts.md)。
 
 ## 统一门
 

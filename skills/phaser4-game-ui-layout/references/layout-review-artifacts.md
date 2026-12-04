@@ -1,37 +1,18 @@
-# 离线布局审阅产物
+# 布局卡片与工件
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#离线布局审阅产物)。
+本栈的 V3 布局工件和送审顺序使用[通用布局卡片规则](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)。先在工坊确认拆解图，再根据本栈冻结的布局决策生成标注图，通过独立的 `layout` 卡片收集确认或修改意见。
 
 ## 生成目录与产物
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#生成目录与产物)。
+每批包含 `layout.png`、唯一 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`。使用独立候选目录。布局 PNG 提供可复核的编号、父子框和说明，节点 JSON 保存唯一布局事实。
 
-| 文件 | 用途与最低内容 |
-| --- | --- |
-| `layout.png` | `layout-annotation/png/1` 标准布局标注图，继续作为机器验收和可下载的静态证据；在冻结参考图上叠加父子框、编号和右栏说明。 |
-| `layout-nodes.json` | 本批实际节点快照，按已确认 `decomposition_elements` 原顺序保存父子关系、坐标、尺寸、对齐、偏移、锚点、层级和中文显示名；审阅页直接消费它。 |
-| `layout-decision.json` | 本批实际消费的 `automatic-layout-decision/1.0` 决策字节及其 ID；不能让页面或节点快照另行推导对齐结果。 |
-| `review.html`（仅交互对照时生成） | 通用、自包含、可直接用本地浏览器打开的审阅页；嵌入本批冻结参考图和节点数据，并提供基于内嵌 data URL/原始字节的产物入口。 |
-| `generation-result.json` | 记录 `layout.png`、两份布局 JSON 及按需生成的 `review.html` 的相对路径、真实文件 SHA，以及上游绑定摘要；自身 SHA 只由 stdout 返回，避免自引用。 |
+## 送审卡片
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#生成目录与产物)。
-
-## 审阅页模板
-
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#审阅页模板)。
-
-- 节点选择显示当前节点、真实父级与有效定位参照，父级和参照不同时分别标识；卡片展示功能归属、参照、双轴对齐、偏移、位置、尺寸与溢出理由。根节点明确显示“无上级”，不得将同级定位参照误标为父级。
-- 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#审阅页模板)。
+按[通用卡片清单](../../app-workflow-control/references/stage5-review-cards.md)提供布局标注图，并关联冻结参考、节点、决策及生成结果。需要解释父子关系时，在条目说明中指出图号、父级、定位参照和双轴对齐。在同一批证据中记录对应的视口、安全区、明确的溢出或文字适配要求。
 
 ## 数据和安全边界
 
-审阅页不建立坐标、父子关系、对齐规则或名称数据的副本。它只读取同批节点和冻结参考图；`target_bounds`、父框、参照框、相对距离、对齐、锚点及偏移是唯一事实来源。布局 PNG 继续由确定性渲染器生成，机器检查格式、尺寸、元数据、节点与编号一致性；这些检查不代替人工检查图片显示效果。
-
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#数据和安全边界)。
-
-- 每个节点的父级与有效参照必须存在且上下文一致，允许的根只有 `viewport`/`safe-area`；父边与参照边合并后不能成环。父框、参照框、相对距离、显式溢出、viewport 与安全区边界分别校验。
-- 必须读取已绑定 proposal 的实际拆解元素，核对功能分组及父级继承；仅让 HTML、JSON 和 PNG 互相一致不够，因为三者可能共同使用了错误分组。`semantic_grouping` 的类别、理由或父级漂移不得复用旧拆解确认，缺失归属不能用最小包含容器补齐。
-- 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#数据和安全边界)。
+按[本栈布局合同](layout-contract.md)校验节点身份、边界、父子及对齐关系。用户要求修改时更新负责该事实的上游工件，重新生成后送审。图中布局关系及候选状态都与当前实际工件绑定。
 
 ## 身份绑定与独立确认
 

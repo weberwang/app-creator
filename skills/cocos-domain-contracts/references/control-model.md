@@ -56,6 +56,6 @@ effect-image V4 必须在 `combination_preacceptance.layout_geometry.component_s
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#实施顺序状态硬门)。
 
-控制面读取 V2 布局候选目录的实际布局 PNG、节点 JSON、决策 JSON 和生成结果；如提供交互审阅页，另核验其真实文件及绑定，并把 `layout_nodes_file` 与 scene contract 的 `layout_source.nodes_file`、PNG、decision、拆解确认、proposal、target、scene/state 身份逐项复核；annotation 与布局确认也必须指向同一个 `layout_nodes_file`。唯一 `layout-nodes.json` 是后续分组、父子、定位参照和执行策略的来源；`review.html`、PNG 与派生快照只展示它，不能改变状态或替代标准布局 PNG、F2 机器门。缺父节点、成环、越界、顺序/身份漂移、事实副本冲突或必要文件不可读取均拒绝。字段和页面约束见[离线布局审阅产物](../../cocos-game-ui-layout/references/layout-review-artifacts.md)。
+控制面读取 V2 布局候选目录的实际布局 PNG、节点 JSON、决策 JSON 和生成结果；若历史记录已经引用 HTML，另核验其真实文件及绑定，并把 `layout_nodes_file` 与 scene contract 的 `layout_source.nodes_file`、PNG、decision、拆解确认、proposal、target、scene/state 身份逐项复核；annotation 与布局确认也必须指向同一个 `layout_nodes_file`。唯一 `layout-nodes.json` 是后续分组、父子、定位参照和执行策略的来源；`review.html`、PNG 与派生快照只展示它，不能改变状态或替代标准布局 PNG、F2 机器门。缺父节点、成环、越界、顺序/身份漂移、事实副本冲突或必要文件不可读取均拒绝。字段和页面约束见[布局卡片与工件](../../cocos-game-ui-layout/references/layout-review-artifacts.md)。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#实施顺序状态硬门)。

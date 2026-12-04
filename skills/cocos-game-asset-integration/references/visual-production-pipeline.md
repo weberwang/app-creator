@@ -29,7 +29,7 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-visual-production-pipeline.md#v3-拆解确认与生产方案)。
 
-V3 布局必须后置于拆解图确认：阶段 A 先由冻结原图、区域和组件事实生成拆解图及技术 JSON，并明确按确认顺序排列的 `decomposition_elements`；只有图中内容或分组需要更正时，用户才通过指出具体图号提出修改，代理更新 Stage A proposal、重出图片并重新确认。默认不先给文字提案，也不要求用户查看技术 JSON。只有 `visual-decomposition-confirmation/1.0` 通过后，智能布局才结合原图构图、视觉重心和元素语义，为每个确认元素按原顺序生成唯一的 `left/center/right × top/center/bottom` 对齐决策，并为 center 轴解释规范化 `center_alignment`；普通中心轴默认 strict，受 leader 的 `member_ids` 控制时组员继承组策略。Stage A proposal 是历史确认输入，Stage B `automatic-layout-decision/1.0` 是布局生成输入；decision 文件保留原字节，规范化结果写入唯一的同批 `layout-nodes.json`。显式 reference 偏移必须带理由。图文整体居中由 leader 指定 `member_ids`，单图标居中不包含独立广告角标。中心策略可平移节点或整组；父级或定位参照的整体位移也沿关系传播到依赖节点，非 center 轴同样保持原有相对间距。所有位置均在 layout-nodes 中派生，proposal 原 bounds、元素尺寸、身份和顺序保持不变；细则见[居中策略与组合定位](../../cocos-game-ui-layout/references/center-alignment.md)。几何测量不得替代该视觉判断。scene contract 的 `layout_decomposition.layout_source.nodes_file` 直接引用此唯一节点文件，`layout_binding`、annotation 与 confirmation 只保存身份/证据，annotation/confirmation 的 `layout_nodes_file` 必须与 source 路径一致。布局生成器只消费确认 proposal 和 Stage B decision，按原顺序推导节点，不能读取另一份预存 `layout_nodes` 或生成新的视觉参考图、多个布局候选。PNG、`review.html` 和派生快照只读展示，不是第二份手工事实且不得回写 proposal；用户要求布局关系变化时更新 Stage B decision 并重新生成，父子/分组变化则按原 Stage A 规则重新确认。两次确认仍分别是人工确认，且不得合并或跳过。
+V3 布局必须后置于拆解图确认：阶段 A 先由冻结原图、区域和组件事实生成拆解图及技术 JSON，并明确按确认顺序排列的 `decomposition_elements`；只有图中内容或分组需要更正时，用户才通过指出具体图号提出修改，代理更新 Stage A proposal、重出图片并重新确认。默认不先给文字提案，也不要求用户查看技术 JSON。只有 `visual-decomposition-confirmation/1.0` 通过后，智能布局才结合原图构图、视觉重心和元素语义，为每个确认元素按原顺序生成唯一的 `left/center/right × top/center/bottom` 对齐决策，并为 center 轴解释规范化 `center_alignment`；普通中心轴默认 strict，受 leader 的 `member_ids` 控制时组员继承组策略。Stage A proposal 是历史确认输入，Stage B `automatic-layout-decision/1.0` 是布局生成输入；decision 文件保留原字节，规范化结果写入唯一的同批 `layout-nodes.json`。显式 reference 偏移必须带理由。图文整体居中由 leader 指定 `member_ids`，单图标居中不包含独立广告角标。中心策略可平移节点或整组；父级或定位参照的整体位移也沿关系传播到依赖节点，非 center 轴同样保持原有相对间距。所有位置均在 layout-nodes 中派生，proposal 原 bounds、元素尺寸、身份和顺序保持不变；细则见[居中策略与组合定位](../../cocos-game-ui-layout/references/center-alignment.md)。几何测量不得替代该视觉判断。scene contract 的 `layout_decomposition.layout_source.nodes_file` 直接引用此唯一节点文件，`layout_binding`、annotation 与 confirmation 只保存身份/证据，annotation/confirmation 的 `layout_nodes_file` 必须与 source 路径一致。布局生成器只消费确认 proposal 和 Stage B decision，按原顺序推导节点，不能读取另一份预存 `layout_nodes` 或生成新的视觉参考图、多个布局候选。布局 PNG 和派生快照只读展示，不是第二份手工事实且不得回写 proposal；用户要求布局关系变化时更新 Stage B decision 并重新生成，父子/分组变化则按原 Stage A 规则重新确认。两次确认仍分别是人工确认，且不得合并或跳过。
 
 布局图的每个框必须与右栏共用唯一短编号，并注明父编号，保持确认元素原序；编号避让只能调整标注，不得改变元素布局。右栏逐节点说明自身相对上级的双轴停靠、中心策略、组合成员、锚点与偏移，父容器、空容器同样必填，根明确无上级。底板 Sprite 兼任组件根时显示为一个节点并保留图片身份；额外纯结构容器显示 `independent_container_reason`。九点停靠表示水平/垂直位置关系，不等同于图片九宫格切片。技术 ID 和四边距离仅辅助追溯；长说明必须换行且完整可见，不能用被裁切的文本或元数据完整标记代替可读图。详细规则见 [UI 布局合同](../../cocos-game-ui-layout/references/layout-contract.md#v3-串行拆解与布局标注)。
 
@@ -43,11 +43,11 @@ V3 布局必须后置于拆解图确认：阶段 A 先由冻结原图、区域�
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-visual-production-pipeline.md#v3-拆解确认与生产方案)。
 
-V3 阶段 B 的唯一生成入口还必须在 PNG 输出目录同步写入唯一 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；需要交互对照时通过 `--interactive-review` 额外生成同批自包含 `review.html`。scene contract 的 `layout_decomposition.layout_source.nodes_file` 必须指向这份同批 `layout-nodes.json`；annotation 和 confirmation 的 `layout_nodes_file` 必须与之匹配。审阅页直接消费同批参考图/唯一节点数据，使用同一坐标映射展示当前与父节点关系；其余候选状态、离线约束、名称回退及实际文件规则见[离线布局审阅产物](../../cocos-game-ui-layout/references/layout-review-artifacts.md)。这些 PNG/review/派生展示快照只服务于可读审阅，不能成为第二份布局事实或回写 proposal，也不能替代标准 PNG、F2 机器门或 V5 证据。
+V3 阶段 B 的唯一生成入口还必须在 PNG 输出目录同步写入唯一 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；在工坊布局审阅卡片中送审同批 PNG。scene contract 的 `layout_decomposition.layout_source.nodes_file` 必须指向这份同批 `layout-nodes.json`；annotation 和 confirmation 的 `layout_nodes_file` 必须与之匹配。审阅页直接消费同批参考图/唯一节点数据，使用同一坐标映射展示当前与父节点关系；其余候选状态、离线约束、名称回退及实际文件规则见[布局卡片与工件](../../cocos-game-ui-layout/references/layout-review-artifacts.md)。这些 PNG/review/派生展示快照只服务于可读审阅，不能成为第二份布局事实或回写 proposal，也不能替代标准 PNG、F2 机器门或 V5 证据。
 
 ## V4 正式资源生产与资源级验收
 
-V4 只完成正式资源生产和资源级验收，不要求正式 Scene 功能代码或组合运行轨迹。验收通过后，V5 直接读取 V3 已确认的布局和 V4 已验收资源，在正式 Cocos Scene 中实现、校准和验收画面。离线 `review.html` 与 V3 目标节点保持只读。
+V4 只完成正式资源生产和资源级验收，不要求正式 Scene 功能代码或组合运行轨迹。验收通过后，V5 直接读取 V3 已确认的布局和 V4 已验收资源，在正式 Cocos Scene 中实现、校准和验收画面。V3 已确认的布局工件保持冻结。
 
 1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-visual-production-pipeline.md#v4-正式资源生产与资源级验收)。
 

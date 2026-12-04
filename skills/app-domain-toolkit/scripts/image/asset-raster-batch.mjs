@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { basename, extname, resolve } from 'node:path';
-import { decodePngRgba, encodePngRgba } from '../../../app-asset-workflow/scripts/png-raster.mjs';
+import { readFileSync } from 'node:fs';
+import { extname, resolve } from 'node:path';
+import { decodePngRgba } from '../../../app-asset-workflow/scripts/png-raster.mjs';
 import { isDirectEntry } from '../../../app-skill-runtime/direct-entry.mjs';
 import { isExternal, readAssetTasks } from '../verification/asset-files.mjs';
 import { checkedPath, inspectFile, parseFlags } from '../verification/file-identities.mjs';
@@ -32,7 +32,7 @@ function matchesPixels(expected, actual, keys) {
 }
 
 /** 从正式文件字节计算指标，项目声明的来源文本只记录有无，避免泄露外部凭证。 */
-function inspectRaster(repo, { task, taskPath }, limit, includePreview) {
+function inspectRaster(repo, { task, taskPath }, limit) {
   const { assetId, route, runtimePath, runtimeSize, background, designBasis, licenseAndSource } = task;
   const reportedSource = typeof licenseAndSource === 'string' ? licenseAndSource.trim() : '';
   const provenance = reportedSource && !['待核实', '未知'].includes(reportedSource)
@@ -83,7 +83,7 @@ function inspectRaster(repo, { task, taskPath }, limit, includePreview) {
       status: failures.length ? 'FAIL' : gaps.length ? 'NOT_RUN' : 'PASS',
       findings: [...failures, ...gaps],
     });
-    return { entry, preview: includePreview ? makeThumbnail(image) : null };
+    return { entry };
   } catch (error) {
     entry.status = 'FAIL';
     entry.findings.push(error.message);
@@ -91,57 +91,10 @@ function inspectRaster(repo, { task, taskPath }, limit, includePreview) {
   }
 }
 
-/** 大图按最近邻降低预览体积，小图以整数倍放大，保留原图用于实际验收。 */
-function makeThumbnail({ width, height, pixels }) {
-  const edge = Math.max(width, height);
-  const scale = edge > 192 ? 192 / edge : Math.max(1, Math.floor(192 / edge));
-  const viewWidth = Math.max(1, Math.floor(width * scale));
-  const viewHeight = Math.max(1, Math.floor(height * scale));
-  const output = Buffer.alloc(viewWidth * viewHeight * 4);
-  for (let y = 0; y < viewHeight; y += 1) {
-    for (let x = 0; x < viewWidth; x += 1) {
-      const source = (Math.floor(y * height / viewHeight) * width + Math.floor(x * width / viewWidth)) * 4;
-      pixels.copy(output, (y * viewWidth + x) * 4, source, source + 4);
-    }
-  }
-  return encodePngRgba(viewWidth, viewHeight, output).toString('base64');
-}
-
-/** 预览仅包含静态文本和本次解码后重新编码的 PNG，不使用外链或脚本。 */
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character]);
-}
-
-/** 写入显式指定的新 HTML 文件，避免覆盖源、正式图片和已有检查结果。 */
-function writePreview(repo, path, entries) {
-  const target = checkedPath(repo, path, '批次预览');
-  if (extname(target.relative).toLowerCase() !== '.html') throw new Error('批次预览必须是 HTML 文件');
-  const cards = entries.map(({ entry, preview }) => {
-    const label = entry.runtime ? basename(entry.runtime.path) : entry.assetId;
-    const image = preview ? `<img src="data:image/png;base64,${preview}" alt="">` : '';
-    return `<article><figure>${image}</figure><strong>${escapeHtml(label)}</strong><p>${escapeHtml(entry.assetId)} · ${entry.status}</p></article>`;
-  });
-  writeFileSync(target.absolute, `<!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
-<title>素材批次预览</title>
-<style>
-body { font: 15px system-ui; margin: 24px; background: #f1f3f5; color: #24282d; }
-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; }
-article { padding: 10px; background: white; overflow-wrap: anywhere; }
-figure { margin: 0 0 10px; min-height: 192px; display: grid; place-items: center; background: repeating-conic-gradient(#ececec 0 25%, #bfc1c4 0 50%) 0 / 16px 16px; }
-img { max-width: 100%; image-rendering: pixelated; }
-p { margin: 5px 0; }
-</style>
-<h1>素材批次预览</h1><p>对照文件和缩略图。请在目标引擎和实际尺寸下确认显示效果。</p>
-<main>${cards.join('\n')}</main></html>`, { flag: 'wx' });
-  return target.relative;
-}
-
 /** 读入已选素材规格与逐素材色数预算，按失败优先汇总成可采集的结构化证据。 */
 export function inspectAssetRasterBatch(repo, taskPaths, { limits = [], previewPath } = {}) {
+  // 审阅卡片直接读取正式 PNG 和批检结果，避免生成另一份网页投影。
+  if (previewPath !== undefined) throw new Error('素材审阅请使用 App 制作工坊的阶段 5 审阅卡片');
   const tasks = readAssetTasks(repo, taskPaths);
   const budgets = new Map();
   for (const option of limits) {
@@ -152,15 +105,14 @@ export function inspectAssetRasterBatch(repo, taskPaths, { limits = [], previewP
     }
     budgets.set(match[1], value);
   }
-  const entries = Array.from(tasks, ([assetId, record]) => inspectRaster(repo, record, budgets.get(assetId), Boolean(previewPath)));
+  const entries = Array.from(tasks, ([assetId, record]) => inspectRaster(repo, record, budgets.get(assetId)));
   const assets = entries.map(({ entry }) => entry);
   const statuses = new Set(assets.map(({ status }) => status));
   const status = statuses.has('FAIL') ? 'FAIL' : statuses.has('NOT_RUN') ? 'NOT_RUN' : 'PASS';
-  const preview = previewPath ? writePreview(repo, previewPath, entries) : null;
-  return { schemaVersion: 'asset-raster-batch-v1', status, assets, preview, limitations: LIMITATIONS };
+  return { schemaVersion: 'asset-raster-batch-v1', status, assets, preview: null, limitations: LIMITATIONS };
 }
 
-/** 将批检实际结果输出到标准输出，预览只在显式指定时写入。 */
+/** 将批检实际结果输出到标准输出，供审阅卡片引用。 */
 function main(tokens) {
   try {
     const flags = parseFlags(tokens, { single: ['repo', 'preview'], repeat: ['task', 'max-colors'] });
