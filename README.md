@@ -1,6 +1,6 @@
 # 游戏与应用技能工作流
 
-为 AI 编程助手提供从立项、产品定义、架构和功能实现到模块集成与整体验收的七阶段工作流。支持 Unity、Cocos Creator、Phaser、Three.js、Roblox、Flutter、Expo、ESP32 设备 GUI 和 Node.js，可按项目技术栈安装到 `.agents/skills/`。
+为 Codex 提供从立项、产品定义、架构和功能实现到模块集成与整体验收的七阶段工作流。一个插件包含统一入口、九个技术栈、流程控制器和数据实体审阅面板。也可以按项目技术栈将技能安装到 `.agents/skills/`，供其他支持项目技能的编程助手使用。
 
 你可以用自然语言描述想做的游戏、应用或服务器，由统一入口组织产品、架构、玩法、视觉、资源和测试。可见对象共用 V1–V5，各技术栈沿用自身工程规则。Node.js 无界面服务器使用非视觉模块和集成流程。
 
@@ -48,7 +48,29 @@ node packages/meshoptimize/cli.mjs tree.glb --keep 100%,50%,20% --out ./lods
 
 按实际项目选择一个或多个栈。专业能力的适用范围以对应入口及原生规范为准。
 
-## 安装到项目
+## 安装 Codex 插件
+
+需要 **Node.js >= 22.20**。克隆本仓库后，在仓库根目录构建本地插件。
+
+```powershell
+npm run build:codex-plugin
+```
+
+使用 Codex 打开本仓库，在插件中启用「App 制作工坊」。工坊首页按横向流水线展示当前工作目录的七个研发阶段。点击阶段可预览该阶段已登记的方案、图片或其他交付文件。
+
+在目标项目的 Codex 聊天调用 `$app-creator-workshop:app-creator-workflow`，说明要做的功能和实际技术栈。插件已包含技能和共享 Node 依赖。各技术栈的引擎、SDK 和外部工具按项目准备。
+
+插件的市场标识为 `app-creator-workshop@app-creator-skills`。阶段 5 的人工审阅在 Codex 的工坊卡片完成。V1 可在卡片内编辑数据实体。V2 草图、正式稿、V3 拆解与布局、V4 资产与试装、V5 运行验收均可在卡片内确认或提交修改意见。详见[阶段 5 审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)。
+
+### 扩展原生功能
+
+- 在 [MCP 清单](packages/codex-plugin/mcp.json) 的 `mcpServers` 中登记新能力。各能力可拥有自己的 stdio 服务，运行入口和面板资源随所属技能一起打包。
+- 需要 Codex 内嵌面板时，通过 [工坊入口](skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs) 挂载，按 [实体查看工具](skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs) 的方式添加当前目录内的只读功能。
+- 在 `skills/` 增加或更新技能，修改 [插件清单](packages/codex-plugin/plugin.json) 中的版本，再重新运行构建命令。通过真实 MCP 工具调用验证新功能和现有入口。
+
+构建被强制中止后，如果构建锁仍在，先核对锁中记录的 PID。确认构建进程已退出后，可以删除 `.agents/plugins/.app-creator-build.lock` 并重新构建。
+
+## 独立安装项目技能
 
 需要 **Node.js >= 22.20** 和 **Git**。推荐在目标项目根目录直接通过 npx 从 GitHub 安装，无需等待 npm 包发布或手动克隆仓库：
 
@@ -87,7 +109,7 @@ node packages/installer/install-project-skills.mjs ../my-app --stack flutter
 
 工作流版本随安装目录保存，当前版本见[工作流发布记录](skills/app-creator-workflow/workflow-version.json)。用最新安装入口升级项目的当前技术栈。若手持旧的单文件 `install.mjs`，先换用当前版启动器。结果会显示前后版本、实际替换的技能目录、需复核的工作项和关联资料。复制终端的「升级提示词」交给项目助手，按列出的文件逐项确认修改、沿用或待确认。JSON 安装入口在 `workflow` 字段提供这些信息，`--dry-run` 只预演。详见[工作流记录升级](skills/app-creator-workflow/references/workflow-upgrade.md)。
 
-`.agents/` 是项目根的本地工具目录，不纳入 Git、业务变更快照或发布包。安装器会幂等合并根 `.gitignore` 的 `/.agents/`，dry-run 不写文件；已跟踪的旧文件需在明确要求下仅移出 Git 索引并保留本地，安装器不自动修改索引。技能仍可从原位置读取和运行，业务记录保存在 `.workflow-control/` 等正式目录，不能放进 `.agents/` 隐藏；本仓库维护的 `skills/` 源码仍正常跟踪。
+`.agents/` 在目标项目中用于保存本地工具。安装器会幂等合并根 `.gitignore` 的 `/.agents/`，dry-run 不写文件；已跟踪的旧文件需在明确要求下仅移出 Git 索引并保留本地，安装器不自动修改索引。业务记录保存在 `.workflow-control/` 等正式目录。本仓库跟踪 `.agents/plugins/marketplace.json` 以注册插件，插件成品由构建命令生成。
 
 ## 开始第一个项目
 
@@ -134,13 +156,13 @@ Roblox 项目由 Studio 内置 MCP 执行场景、脚本及试玩操作。通过
 
 从零游戏按“玩法与题材立项 → 产品定义 → 制作技术方案 → 基础工程与架构实现 → 模块实现与体验整合 → 跨模块集成 → 模块集成与整体验收”推进。已确认的产品需求与本批范围决定交付，用户规划多个版本时再关联实际版本。发布按单独明确委托办理。详见[七阶段](skills/app-creator-workflow/references/workflow.md#七阶段)。
 
-从零游戏在第 2 阶段用最小可玩原型完成[核心循环验证](skills/app-creator-workflow/references/workflow.md#optional-core-gameplay-check)，由人工确认实际原型与循环范围。第 3 阶段据此制作[游戏技术方案](skills/app-creator-workflow/references/game-architecture.md#stage-3-technical-plan)，明确模块接口、共享状态归属、公共宿主和验证方式。第 4 阶段落地并核对结构与接口，编译和打包由后续需要构建产物的工作项安排。
+从零游戏在第 1 阶段用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-1-concept-review)确认玩法与题材构想，再进行一次 Grilling。第 2 阶段用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-2-product-review)选择本版盈利模式，并在实际试玩最小原型后确认核心循环。第 3 阶段据此走查游戏技术方案，再用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)确认方案和固定模板版本。第 4 阶段落地并核对结构与接口，编译和打包由后续需要构建产物的工作项安排。
 
 Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务、INTEGRATION 验证当前模块组合。架构覆盖传输、业务、数据访问、外部适配与装配。详见 [Node.js 架构](skills/app-stack-nodejs/references/architecture.md)。
 
 | 阶段 | 主要成果 |
 | --- | --- |
-| V1 确认模块方案 | 明确本轮范围、业务规则、流程、交互状态和进度、依赖及验收条件 |
+| V1 确认模块方案 | 详细设计模块，明确业务规则、流程、状态和验收条件。为本轮全部数据实体展示 [Codex 审阅卡片](skills/app-creator-workflow/references/module-entity-review.md)，处理完属性变更并逐项确认后继续 |
 | V2 制作并确认模块稿 | 沿用第 4 阶段全局视觉方向，展示 V1 确认的当前模块全部适用要素、状态、步骤、转换和进度，供 V3 拆解交接 |
 | V3 拆解与布局 | 拆解 V2 确认的同一稿件。3D 交接模型与材质接口，图片／UI 保留适用拆解与布局确认，Figma 提取原生结构 |
 | V4 实施准备 | 准备资源、共享组件、接口和测试数据，按风险开展首件或技术验证 |
@@ -160,7 +182,7 @@ V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张�
 
 跨设计稿出现的相同元素按[共享设计来源](skills/app-asset-workflow/references/asset-provenance.md#shared-design-elements)沿用同一有效设计与固定空间关系，视角及已定义状态可以变化；改版时核对受影响稿件、资源和消费者，复用现有确认与回归，不逐稿重新设计或增加逐元素审批。
 
-App 多页面在第 4 阶段以代表页建立并冻结共同视觉基线。实际模块在 V2 制作覆盖本轮全部适用状态和进度的设计稿，后续沿同一确认版本推进。详见[多页面推进顺序](skills/app-domain-toolkit/references/incremental-production.md#多页面推进顺序)。
+第 4 阶段用全局视觉设计稿建立并冻结共同视觉基线，App 多页面可用代表页表达。游戏全局视觉出稿前在[风格卡片](skills/app-workflow-control/references/stage4-style-review.md)查看本次推荐、理由和全部带图预设，并确认采用的风格。V1 数据实体审阅有修改时返回调整方案并重新审阅，无修改后进入 V2。V2 依据 V1 方案、数据实体和全局基线完成文字设计方案和布局草图，用 Codex 卡片展示，由用户在卡片内确认或提交修改意见。确认当前版本并通过出稿检查后制作正式稿，再用正式稿卡片送审。详见[草图与显示实体审阅](skills/app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)及[多页面推进顺序](skills/app-domain-toolkit/references/incremental-production.md#多页面推进顺序)。
 
 跨场景功能先验证跳转、参数、状态与返回等行为，再支持相关对象的视觉工作；不要求目的地先完成 V5。导航共享机制、常驻框架、主页内容和瞬态显示层按实际职责划分，最终在正式组合中重跑完整路径。详见[功能范围与跨对象依赖](skills/app-workflow-control/references/function-dependencies.md)。
 

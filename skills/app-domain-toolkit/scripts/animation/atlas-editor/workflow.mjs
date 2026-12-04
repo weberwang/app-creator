@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { readFile, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import sharp from "../../../../app-skill-runtime/sharp.mjs";
 import { compileAtlas, PROJECT_SCHEMA, TARGETS, validateAtlasManifest, validateFrameSources, validateProject } from "./core.mjs";
 
 const TARGET_BY_PREFIX = { cocos: "cocos", phaser4: "phaser", threejs: "threejs" };
@@ -21,6 +20,7 @@ export async function withinProject(root, file) {
 
 /** 解码并检查真实 PNG，输出标准 8 位 RGBA 供打包器和读回共用。 */
 export async function decodePng(bytes, width, height) {
+  const { default: sharp } = await import("../../../../app-skill-runtime/sharp.mjs");
   const image = sharp(bytes, { limitInputPixels: 64 * 1024 * 1024 });
   const metadata = await image.metadata();
   if (metadata.format !== "png" || (metadata.pages ?? 1) !== 1
@@ -32,7 +32,8 @@ export async function decodePng(bytes, width, height) {
 }
 
 /** 用固定参数编码 PNG，网页正式导出和 CLI 复建共用同一路径。 */
-export function encodePng({ width, height, data }) {
+export async function encodePng({ width, height, data }) {
+  const { default: sharp } = await import("../../../../app-skill-runtime/sharp.mjs");
   return sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
 }
 
@@ -43,6 +44,10 @@ export async function loadSourceSequence(options) {
   const source = JSON.parse(bytes);
   if (source?.schema !== "frame-atlas-source/1" || !Array.isArray(source.frames)) throw new Error("需要 frame-atlas-source/1 帧序列清单");
   const { canvas, anchor, name, fps, loop } = source;
+  // 逐帧来源整体受限，避免大量同尺寸图片在解码时耗尽内存。
+  if (source.frames.length * (canvas?.width ?? 0) * (canvas?.height ?? 0) > 64 * 1024 * 1024) {
+    throw new Error("帧序列总像素超出内存上限");
+  }
   const project = validateProject({
     schema: PROJECT_SCHEMA, name, fps, loop, canvas, anchor, origin: { sourceSha256: digest(bytes) },
     settings: { padding: 1, maxSize: 2048, target: options.target ?? "unity" },
@@ -107,7 +112,7 @@ export async function loadWorkflow(options) {
   return { project, images };
 }
 
-/** 允许重排与偏移，锁定来源身份、各帧时长和公共播放参数。 */
+/** 允许选择帧、重排与偏移，锁定来源身份、各帧时长和公共播放参数。 */
 export function bindWorkflowProject(project, sourceProject) {
   validateProject(project);
   /** 提取 V4 输入确定的公共配置。 */
@@ -115,7 +120,9 @@ export function bindWorkflowProject(project, sourceProject) {
   if (!isDeepStrictEqual(header(project), header(sourceProject))) {
     throw new Error("工程配置的来源、公共锚点或播放参数与 V4 输入不一致");
   }
-  validateFrameSources(project.frames, sourceProject.frames, { lockDuration: true });
+  // 导出时携带的适配器必须与来源审阅选择的目标引擎一致。
+  if (project.settings.target !== sourceProject.settings.target) throw new Error("图集目标引擎与 V4 输入不一致");
+  validateFrameSources(project.frames, sourceProject.frames, { lockDuration: true, allowSubset: true });
   return project;
 }
 

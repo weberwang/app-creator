@@ -472,6 +472,16 @@
         "modulePlanRef": {
           "$ref": "#/$defs/visualFileIdentity"
         },
+        "displayPlanDraftRef": {
+          "$ref": "#/$defs/visualFileIdentity"
+        },
+        "displayPlanDraftRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "displayPlanReviewRef": {
+          "$ref": "#/$defs/visualFileIdentity"
+        },
         "moduleDesignRef": {
           "$ref": "#/$defs/visualFileIdentity"
         },

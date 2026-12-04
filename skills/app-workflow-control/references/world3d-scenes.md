@@ -33,7 +33,7 @@ V2 用白模、空间规格、相机路径及适用状态规格表达三维空�
 
 HUD 沿用已有界面目标。非 HUD 的二维内容可在同一 V2 清单用 `scene2dDesignRefs` 按实际张数登记 `{path,sha256}`，无需声明相机或 HUD 目标。同一稿能清楚覆盖 HUD 和其他二维元素时，可以按各自用途引用同一文件。控制器要求 V1 的每项 `element` 绑定 HUD 或 `scene2dDesignRefs` 中的已确认目标，也核对每张已确认二维稿是否有模块条目引用。整组稿件由既有 V2 用户确认覆盖，实际设计表达由用户核对。
 
-需要世界上下文预览时，可在 `visual.moduleDesignRef` 对应的清单登记 `worldViews`；各项声明唯一 `viewId`、当前场景内的 `scopeIds`、三维 `camera.position` 与 `camera.target`、`stateId`、实际 `viewport:{width,height}` 和世界层设计稿 `designRef:{path,sha256}`。不需要预览时可省略 `worldViews`。已登记的视图沿用当前 `SCENE`、白模与全局方向，用户对整份 `moduleDesignRef` 的 V2 确认可覆盖这些视图及原有状态、步骤、转换与进度。
+需要制作世界上下文预览时，先完成[V2 显示实体审阅](version-visual-gate.md#v2-生成并确认模块稿)。可在 `visual.moduleDesignRef` 对应的清单登记 `worldViews`，各项声明唯一 `viewId`、当前场景内的 `scopeIds`、三维 `camera.position` 与 `camera.target`、`stateId`、实际 `viewport:{width,height}` 和世界层设计稿 `designRef:{path,sha256}`。不需要预览时可省略 `worldViews`。已登记的视图沿用当前 `SCENE`、白模与全局方向，用户对整份 `moduleDesignRef` 的 V2 确认可覆盖这些视图及原有状态、步骤、转换与进度。
 
 白模向 V2 交接已确认的尺度、路线、碰撞、镜头等空间与功能约束。世界预览和二维稿按全局视觉方向独立设计，V1 白模截图及临时外观禁止作为出稿参考。[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)
 

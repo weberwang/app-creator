@@ -24,7 +24,7 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 
-调研完成后，按[调研后汇报全局视觉方案](../../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)向用户总结推荐方案并询问是否需要补充或调整。根据答复制作代表稿或预览，再交用户确认并冻结。
+调研完成后，游戏用[风格审阅卡片](stage4-style-review.md)展示本次推荐和带图预设，确认实际选择后执行 `check-global-visual-draft` 并按已选方向出稿。非游戏项目按[调研后汇报全局视觉方案](../../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)收集反馈。代表稿或预览完成后交用户确认并冻结。
 
 游戏图片基线按[阶段 4 游戏美术方向](../../app-asset-workflow/references/game-art-direction.md)先交一张推荐稿，按需补对照。用户确认所选实际稿的五项视觉质量后可冻结。以三层风格规格和两套提示词示例交接 V2。
 
@@ -35,6 +35,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 仅设计的 Figma 提案在选稿前用 `visual.visualResearchRef` 绑定同样的调研清单，也可以沿用已绑定的有效全局基线。提案尚未绑定基线时，控制器仍会校验调研清单所声明的 `basisRef` 的文件身份。进入 V2 及执行受保护的 Figma 写入前都要核对调研。
 
 基础工程 Work Item 完成原有工程验收。其 `foundationVisualRef: {path,sha256}` 指向 JSON，字段为 `schemaVersion: "1.0"`、`projectId`、`stack`、`foundationWorkItemPath` 及 `baselines`。各基线记录 `{route,ref:{path,sha256}}`。路线取 `image`、`figma-app` 或 `world-3d`，直接 Figma 条目保留已获授权的 `designSource`。各路线使用既有基线合同，记录用户对代表稿及全局方向的确认，并将清单的准确路径与摘要纳入基础工程的 `systemCoverage.modules[].designRefs`。正式模块绑定同一个 `foundationVisualRef` 和当前路线对应的 `globalVisualBaselineRef`。
+
+阶段 5 的用户选稿、确认和修改意见统一使用[工坊审阅卡片](stage5-review-cards.md)。
 
 ## V1 确认方案
 
@@ -47,6 +49,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
 
 `visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
+
+按[V1 数据实体逐项确认](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。在 Codex 聊天中为每个实体展示可编辑的属性网格，用户在卡片内确认或提交新增、修改、删除。有修改时返回详细设计并调整受影响的方案，重新展示审阅；全部实体确认、请求处理完成且用户本轮没有继续提出修改后，由用户提交「最终确认」封存。有数据实体时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。确实无数据实体时，使用数据层的 `noDataReason` 说明原因。
 
 方案顶层必需 `dataLayer`，通过 `records` 登记本模块实际读取、产生、修改和传递的数据对象。每条包含唯一 `id`、非空文本 `meaning`（业务含义）、`identity`（同一对象如何识别，单例可如实说明）、`source`、`owner`、`access`、`persistence`、`lifecycle`，分别说明来源、唯一权威所有者、读写入口及联动、是否持久化与存放位置、初始化至清理及适用恢复。每条 `verification: {kind,id}` 引用本方案 `entries` 中已有条目，将对象行为关联 V1 验收。
 
@@ -68,6 +72,14 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方案的遗漏，按现有变更路径返回受影响的 V1 范围。已接受的表现建议随模块稿交接。
 
+先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前模块的文字设计方案和各状态的低保真布局草图。调用工坊的 `show_v2_sketch_review`，在 Codex 聊天中展示草图、显示实体及其属性。用户点击确认或在卡片内提交修改意见。收到修改意见后调整方案并重新展示对应版本。涉及数据实体或业务规则变化时返回 V1 重新确认，再更新 V2。完成本轮人工确认后才检查并启动正式出稿。出稿后用 `show_stage5_review` 的 `formal-design` 卡片请用户确认实际视觉稿。
+
+正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`globalVisualBaselineRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出显示实体及属性。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。每次修改方案后重新展示并以新的真实用户决定绑定当前版本。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
+
+草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。按实际状态分别展示布局。卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`。当前草图版本和真实用户决定由项目执行者在插件之外登记。草图如通过 `visual.displayPlanDraftRef` 登记，需同时更新 `visual.displayPlanDraftRevision`。确认的草图与当前文字方案须一致，出稿仍以 `check-visual-draft` 的检查结果为准。
+
+只交付空间规格的 `world-3d` 场景沿用无图空间合同。制作场景视角稿、HUD 或二维内容时，先审阅适用的显示实体。已有正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
+
 V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
 
 `modulePlanRef` 提供 V1 的功能和覆盖依据。出稿按[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)独立设计，V1 草稿、线框、原型截图和临时视觉规则不得用作 V2 参考或底稿。3D 白模按场景合同提供已确认的空间与功能约束。
@@ -81,6 +93,8 @@ V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于�
 `visual.moduleDesignReviewRef` 指向用户确认的记录，字段为 `schemaVersion: "1.0"`、`workItemId`、`stage: "V2"`、`decision: "approved"`、真实 `userMessageRef` 和与清单一致的 `subjectRef: {path,sha256}`。连续进度可用关键帧和变化规则表达，重复表现可引用共享规格。控制器进入 V3 前逐项核对冻结方案和已确认稿件，遗漏、重复、越界或未登记用途的目标均阻断推进。通过后固定 V2 快照，V3–V5 核对同一版本。设计表达及实际预览由用户人工核对。
 
 ## 实现、验收与返工
+
+需要拆解和布局的 V3 目标使用[两张独立的审阅卡片](stage5-review-cards.md#v3-layout-review)。先确认编号拆解，再从已确认的版本生成布局送审。父子关系、停靠和尺寸改动先由布局卡片登记，再更新相应工件；影响已确认拆解事实的改动按原门禁重新确认受影响部分。
 
 按[初始布局只写入一次](../../app-domain-toolkit/references/editor-display-authoring.md#layout-script-stop-after-v4)逐目标检查初始化记录。首次写入并保存回读后，该目标立即停用布局写入脚本。V4 验收时复核重复执行会跳过写入、自动调用已解除；V5 和返工均在正式布局源中增量修改。
 

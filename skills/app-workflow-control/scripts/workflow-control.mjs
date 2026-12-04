@@ -5,11 +5,12 @@ import { isDirectEntry } from '../../app-skill-runtime/direct-entry.mjs';
 import { GAME_STACKS, GATES, STACKS, TRANSITIONS, VISUAL_STAGES } from './runtime/constants.mjs';
 import { repoPath, WorkflowError } from './runtime/io.mjs';
 import { loadProfile, requireOneOf, requireText } from './runtime/validation.mjs';
-import { advanceVisual, checkProtectedAction, completeUnit, initializeWork, inspect, loadWork, refreshFunctionBaseline, response, transitionWork } from './runtime/workflow.mjs';
+import { advanceVisual, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, refreshFunctionBaseline, response, transitionWork } from './runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from './runtime/records.mjs';
 import { reuseVisualReviews } from './runtime/visual-reuse.mjs';
 import { workflowMode } from './runtime/task-policy.mjs';
 import { advanceGameStage, gameArchitectureTemplate, isGameProject } from './runtime/game-project.mjs';
+import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 
 /** CLI 每个命令允许的参数，用于尽早拒绝拼错和越权操作。 */
 const OPTIONS = Object.freeze({
@@ -22,6 +23,8 @@ const OPTIONS = Object.freeze({
   'reuse-visual': ['repo', 'work-item', 'source-work-item', 'impact', 'reason', 'target-ids'],
   'refresh-function-baseline': ['repo', 'work-item', 'spec'],
   'check-action': ['repo', 'work-item', 'action-id', 'effect', 'target'],
+  'check-visual-draft': ['repo', 'work-item'],
+  'check-global-visual-draft': ['repo', 'work-item', 'proposal'],
   lint: ['repo'],
 });
 
@@ -74,6 +77,11 @@ export async function main(argv = process.argv.slice(2)) {
   if (command === 'check-action') {
     for (const name of ['action-id', 'effect', 'target']) requireText(args[name], `--${name}`);
     return output(checkProtectedAction({ repo, workItem: args['work-item'], actionId: args['action-id'], effect: args.effect, target: args.target }), true);
+  }
+  if (command === 'check-visual-draft') return output(checkVisualDraft({ repo, workItem: args['work-item'] }), true);
+  if (command === 'check-global-visual-draft') {
+    requireText(args.proposal, '--proposal');
+    return output(checkStage4StyleDraft({ repo, workItem: args['work-item'], proposalPath: args.proposal }), true);
   }
   if (command === 'status' || command === 'check') {
     if (args.progress !== undefined && args.progress !== true) throw new WorkflowError('--progress 不接受参数值');

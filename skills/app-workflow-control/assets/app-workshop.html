@@ -1,0 +1,365 @@
+<style>
+  #app-workshop {
+    --workshop-line: color-mix(in srgb, CanvasText 15%, transparent);
+    --workshop-muted: color-mix(in srgb, CanvasText 62%, Canvas);
+    --workshop-soft: color-mix(in srgb, CanvasText 5%, Canvas);
+    --workshop-accent: #4479d6;
+    color: CanvasText;
+    font-family: system-ui, sans-serif;
+    line-height: 1.5;
+    margin: 0 auto;
+    max-width: 1100px;
+    min-width: 0;
+    padding: 24px;
+  }
+  #app-workshop[hidden], #app-workshop [hidden] { display: none !important; }
+  #app-workshop * { box-sizing: border-box; }
+  #app-workshop h1, #app-workshop h2, #app-workshop h3, #app-workshop p { margin: 0; }
+  #app-workshop .workshop-head, #app-workshop .workshop-current-top {
+    align-items: center;
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+  }
+  #app-workshop h1 { font-size: 1.4rem; letter-spacing: -.02em; }
+  #app-workshop h2 { font-size: 1rem; }
+  #app-workshop h3 { font-size: .95rem; }
+  #app-workshop .workshop-muted { color: var(--workshop-muted); font-size: .875rem; }
+  #app-workshop button, #app-workshop select {
+    background: Canvas;
+    border: 1px solid var(--workshop-line);
+    border-radius: 7px;
+    color: CanvasText;
+    font: inherit;
+    min-height: 36px;
+    padding: 7px 10px;
+  }
+  #app-workshop button { cursor: pointer; }
+  #app-workshop button:hover:not(:disabled) { background: var(--workshop-soft); }
+  #app-workshop button:disabled { cursor: wait; opacity: .55; }
+  #app-workshop button:focus-visible, #app-workshop select:focus-visible {
+    outline: 2px solid var(--workshop-accent);
+    outline-offset: 3px;
+  }
+  #app-workshop .workshop-notice { color: var(--workshop-muted); font-size: .875rem; margin-top: 8px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-notice.is-error { color: #bb4351; }
+  #app-workshop .workshop-current, #app-workshop .workshop-preview {
+    border: 1px solid var(--workshop-line);
+    border-radius: 12px;
+    margin-top: 20px;
+    min-width: 0;
+    padding: 18px;
+  }
+  #app-workshop .workshop-current-name { font-size: 1.05rem; font-weight: 650; margin-top: 5px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-current-meta { color: var(--workshop-muted); display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .875rem; margin-top: 4px; }
+  #app-workshop .workshop-pill { background: var(--workshop-soft); border-radius: 999px; font-size: .8rem; padding: 4px 10px; white-space: nowrap; }
+  #app-workshop .workshop-selector { margin-top: 12px; max-width: 360px; }
+  #app-workshop .workshop-selector label { display: block; font-size: .8rem; margin-bottom: 4px; }
+  #app-workshop .workshop-selector select { width: 100%; }
+  #app-workshop .workshop-blocking { border-left: 3px solid #bc7937; font-size: .875rem; margin: 12px 0 0; padding-left: 12px; }
+  #app-workshop .workshop-section { margin-top: 28px; min-width: 0; }
+  #app-workshop .workshop-flow-scroll { max-width: 100%; overflow-x: auto; padding: 10px 2px 14px; }
+  #app-workshop .workshop-stage-list {
+    display: flex;
+    list-style: none;
+    margin: 0;
+    min-width: max-content;
+    padding: 0;
+  }
+  #app-workshop .workshop-stage { display: flex; flex: 0 0 152px; position: relative; }
+  #app-workshop .workshop-stage:not(:last-child)::after {
+    background: var(--workshop-line);
+    content: '';
+    height: 2px;
+    left: calc(50% + 19px);
+    position: absolute;
+    right: calc(-50% + 19px);
+    top: 20px;
+  }
+  #app-workshop .workshop-stage-button {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+    padding: 3px 8px 8px;
+    position: relative;
+    text-align: center;
+    z-index: 1;
+  }
+  #app-workshop .workshop-stage-number {
+    align-items: center;
+    background: Canvas;
+    border: 2px solid var(--workshop-line);
+    border-radius: 50%;
+    display: flex;
+    font-size: .85rem;
+    font-weight: 700;
+    height: 36px;
+    justify-content: center;
+    width: 36px;
+  }
+  #app-workshop .workshop-stage-button[aria-pressed="true"] .workshop-stage-number {
+    background: var(--workshop-accent);
+    border-color: var(--workshop-accent);
+    color: white;
+  }
+  #app-workshop .workshop-stage.is-completed .workshop-stage-number { border-color: #448b70; }
+  #app-workshop .workshop-stage.is-blocked .workshop-stage-number { border-color: #bc7937; }
+  #app-workshop .workshop-stage-label { font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
+  #app-workshop .workshop-stage-status { color: var(--workshop-muted); font-size: .75rem; }
+  #app-workshop .workshop-preview-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+  #app-workshop .workshop-preview-content { display: grid; gap: 12px; margin-top: 14px; min-width: 0; }
+  #app-workshop .workshop-output { background: var(--workshop-soft); border: 1px solid var(--workshop-line); border-radius: 8px; min-width: 0; padding: 12px; }
+  #app-workshop .workshop-output-path { color: var(--workshop-muted); font-size: .8rem; margin-top: 4px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-output-text { font: inherit; font-size: .875rem; margin: 10px 0 0; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #app-workshop .workshop-output-image { display: block; height: auto; margin-top: 10px; max-height: 480px; max-width: 100%; object-fit: contain; }
+  #app-workshop .workshop-warning-list { color: var(--workshop-muted); font-size: .85rem; margin: 10px 0 0; padding-left: 20px; }
+  @media (max-width: 520px) {
+    #app-workshop { padding: 16px; }
+    #app-workshop .workshop-stage { flex-basis: 135px; }
+    #app-workshop .workshop-current-top { align-items: flex-start; flex-wrap: wrap; }
+  }
+</style>
+<main id="app-workshop" hidden>
+  <div class="workshop-head">
+    <h1>App 制作工坊</h1>
+    <button id="workshop-refresh" type="button">刷新</button>
+  </div>
+  <p id="workshop-notice" class="workshop-notice" role="status" aria-live="polite"></p>
+  <section class="workshop-current" aria-labelledby="workshop-current-title">
+    <div class="workshop-current-top">
+      <div>
+        <h2 id="workshop-current-title">当前工作项</h2>
+        <p id="workshop-current-name" class="workshop-current-name" hidden></p>
+        <div id="workshop-current-meta" class="workshop-current-meta"></div>
+      </div>
+      <span id="workshop-current-state" class="workshop-pill" hidden></span>
+    </div>
+    <p id="workshop-current-empty" class="workshop-muted">当前目录尚未登记工作项。</p>
+    <div id="workshop-select-label" class="workshop-selector" hidden>
+      <label for="workshop-select">选择工作项</label>
+      <select id="workshop-select"></select>
+    </div>
+    <ul id="workshop-blocking" class="workshop-blocking" hidden></ul>
+    <ul id="workshop-warnings" class="workshop-warning-list" hidden></ul>
+  </section>
+  <section class="workshop-section" aria-labelledby="workshop-flow-title">
+    <h2 id="workshop-flow-title">研发流程</h2>
+    <div class="workshop-flow-scroll" tabindex="0" aria-label="研发流程，可横向滚动">
+      <ol id="workshop-stages" class="workshop-stage-list"></ol>
+    </div>
+    <section id="workshop-preview" class="workshop-preview" aria-labelledby="workshop-preview-title">
+      <div class="workshop-preview-head">
+        <h3 id="workshop-preview-title">阶段输出</h3>
+        <span id="workshop-preview-status" class="workshop-muted" role="status" aria-live="polite">选择阶段查看输出</span>
+      </div>
+      <div id="workshop-preview-content" class="workshop-preview-content"></div>
+    </section>
+  </section>
+</main>
+<script>
+  /** 工坊通过当前工作目录读取工作项和阶段输出。 */
+  function createAppWorkshop({ callTool }) {
+    const root = document.getElementById('app-workshop');
+    const elements = {
+      notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
+      selectLabel: document.getElementById('workshop-select-label'), select: document.getElementById('workshop-select'),
+      warnings: document.getElementById('workshop-warnings'),
+      currentName: document.getElementById('workshop-current-name'), currentMeta: document.getElementById('workshop-current-meta'),
+      currentState: document.getElementById('workshop-current-state'), empty: document.getElementById('workshop-current-empty'),
+      blocking: document.getElementById('workshop-blocking'), stages: document.getElementById('workshop-stages'),
+      previewTitle: document.getElementById('workshop-preview-title'), previewStatus: document.getElementById('workshop-preview-status'),
+      previewContent: document.getElementById('workshop-preview-content'),
+    };
+    const statusLabels = { current: '当前阶段', completed: '已完成', active: '进行中', blocked: '受阻', pending: '尚无记录' };
+    const stageButtons = new Map();
+    let currentData = null;
+    let selectedStageId = '';
+    let fixedItem = '';
+    let requestVersion = 0;
+    let previewVersion = 0;
+    let started = false;
+
+    /** 项目内容仅通过纯文本写入界面。 */
+    function makeElement(tag, className, value) {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      if (value !== undefined && value !== null) element.textContent = String(value);
+      return element;
+    }
+
+    /** 在列表中展示记录中的阻断与读取提示。 */
+    function renderTextList(element, values) {
+      element.replaceChildren();
+      const items = Array.isArray(values) ? values : [];
+      for (const value of items) {
+        const text = typeof value === 'string' ? value : value?.message || value?.reason || value?.description;
+        if (text) element.append(makeElement('li', '', text));
+      }
+      element.hidden = element.childElementCount === 0;
+    }
+
+    /** 渲染可通过鼠标或键盘选择的阶段节点。 */
+    function renderStages() {
+      elements.stages.replaceChildren();
+      stageButtons.clear();
+      for (const stage of currentData?.stages || []) {
+        const item = makeElement('li', `workshop-stage is-${stage.status || 'pending'}`);
+        const button = makeElement('button', 'workshop-stage-button');
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(selectedStageId === stage.id));
+        button.setAttribute('aria-label', `${stage.label}，${statusLabels[stage.status] || '状态未登记'}`);
+        button.append(makeElement('span', 'workshop-stage-number', stage.number));
+        button.append(makeElement('span', 'workshop-stage-label', stage.label));
+        button.append(makeElement('span', 'workshop-stage-status', statusLabels[stage.status] || stage.statusLabel || '状态未登记'));
+        button.addEventListener('click', () => { void selectStage(stage.id); });
+        stageButtons.set(stage.id, button);
+        item.append(button);
+        elements.stages.append(item);
+      }
+    }
+
+    /** 按已选阶段展示已登记文件，图片数据只接受允许的内嵌格式。 */
+    function renderOutputs(data) {
+      elements.previewContent.replaceChildren();
+      const outputs = Array.isArray(data?.outputs) ? data.outputs : [];
+      for (const output of outputs) {
+        const card = makeElement('article', 'workshop-output');
+        card.append(makeElement('h3', '', output.title || '输出文件'));
+        if (output.path) card.append(makeElement('p', 'workshop-output-path', output.path));
+        if (output.kind === 'text' && typeof output.text === 'string') {
+          card.append(makeElement('pre', 'workshop-output-text', output.text));
+          if (output.truncated) card.append(makeElement('p', 'workshop-muted', '内容较长，当前显示部分内容。'));
+        }
+        if (output.kind === 'image' && typeof output.imageData === 'string'
+          && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(output.imageData)) {
+          const image = makeElement('img', 'workshop-output-image');
+          image.src = output.imageData;
+          image.alt = output.title || '阶段输出图片';
+          card.append(image);
+        }
+        elements.previewContent.append(card);
+      }
+      const unavailable = Number.isSafeInteger(data?.unavailableCount) && data.unavailableCount > 0 ? data.unavailableCount : 0;
+      elements.previewStatus.textContent = outputs.length
+        ? (unavailable ? `另有 ${unavailable} 项输出无法读取` : `共 ${outputs.length} 项输出`)
+        : (data?.workspaceUnavailable ? '当前会话未提供项目目录'
+          : unavailable ? `没有可预览的输出，${unavailable} 项无法读取` : '该阶段暂无已登记输出');
+    }
+
+    /** 使用请求序号避免快速切换时旧响应覆盖当前预览。 */
+    async function selectStage(stageId) {
+      const stage = currentData?.stages?.find((item) => item.id === stageId);
+      if (!stage) return;
+      selectedStageId = stageId;
+      const version = ++previewVersion;
+      elements.previewTitle.textContent = stage.label;
+      elements.previewStatus.textContent = '正在读取输出…';
+      elements.previewContent.replaceChildren();
+      // 更新已有按钮的选择状态，保留键盘焦点和横向滚动位置。
+      for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
+      try {
+        const args = { stageId };
+        const workItemPath = fixedItem || currentData.current?.path;
+        if (workItemPath) args.workItemPath = workItemPath;
+        const data = await callTool('read_app_workshop_stage', args);
+        if (version !== previewVersion) return;
+        if (data?.stageId !== stageId) throw new Error('阶段输出与所选阶段不一致。');
+        renderOutputs(data);
+      } catch (error) {
+        if (version !== previewVersion) return;
+        elements.previewStatus.textContent = error.message || '阶段输出读取失败，请重试。';
+      }
+    }
+
+    /** 只展示当前工作项信息，工作项选择使用服务端已有路径。 */
+    function render(data) {
+      currentData = data;
+      const items = Array.isArray(data.workItems) ? data.workItems : [];
+      const current = data.current;
+      elements.select.replaceChildren();
+      for (const item of items) {
+        const option = makeElement('option', '', item.title || item.id || '工作项');
+        option.value = item.path;
+        option.selected = item.path === current?.path;
+        elements.select.append(option);
+      }
+      elements.selectLabel.hidden = items.length < 2;
+      renderTextList(elements.warnings, data.warnings);
+      elements.currentName.hidden = !current;
+      elements.currentState.hidden = !current;
+      elements.empty.hidden = Boolean(current);
+      elements.empty.textContent = data.workspaceUnavailable ? '当前会话未提供项目目录。' : '当前项目尚未登记工作项。';
+      elements.currentMeta.replaceChildren();
+      if (current) {
+        elements.currentName.textContent = current.title || current.id || '当前工作项';
+        elements.currentState.textContent = current.stateLabel || current.state || '状态未登记';
+        if (current.stageLabel) elements.currentMeta.append(makeElement('span', '', current.stageLabel));
+        if (current.visualStage) elements.currentMeta.append(makeElement('span', '', current.visualStage));
+      }
+      renderTextList(elements.blocking, current?.blocking);
+      if (!data.stages?.some((stage) => stage.id === selectedStageId)) selectedStageId = '';
+      renderStages();
+    }
+
+    /** 刷新时失效旧的预览请求，避免跨工作项显示过期输出。 */
+    async function refresh(workItemPath = fixedItem) {
+      const version = ++requestVersion;
+      previewVersion += 1;
+      elements.previewContent.replaceChildren();
+      elements.previewStatus.textContent = '正在读取工作流…';
+      elements.refresh.disabled = true;
+      elements.notice.classList.remove('is-error');
+      elements.notice.textContent = '正在读取工作流…';
+      try {
+        const args = {};
+        if (workItemPath) args.workItemPath = workItemPath;
+        const data = await callTool('read_app_workshop', args);
+        if (version !== requestVersion) return;
+        fixedItem = workItemPath;
+        render(data);
+        elements.notice.textContent = '';
+        if (selectedStageId) void selectStage(selectedStageId);
+        else elements.previewStatus.textContent = '选择阶段查看输出';
+      } catch (error) {
+        if (version === requestVersion) {
+          elements.notice.textContent = error.message || '工坊暂时无法读取，请重试。';
+          elements.notice.classList.add('is-error');
+        }
+      } finally {
+        if (version === requestVersion) elements.refresh.disabled = false;
+      }
+    }
+
+    elements.refresh.addEventListener('click', () => { void refresh(); });
+    elements.select.addEventListener('change', () => { void refresh(elements.select.value); });
+    return {
+      /** 首次打开时读取当前工作目录。 */
+      show() {
+        root.hidden = false;
+        if (!started) {
+          started = true;
+          void refresh();
+        }
+      },
+      /** 面板切换后忽略仍在途的读取。 */
+      hide() {
+        root.hidden = true;
+        requestVersion += 1;
+        previewVersion += 1;
+        elements.refresh.disabled = false;
+        started = false;
+      },
+      /** 工坊连接失败时保留明确提示。 */
+      showError(message) {
+        root.hidden = false;
+        elements.notice.textContent = message || '工坊暂时无法读取，请重试。';
+        elements.notice.classList.add('is-error');
+      },
+    };
+  }
+</script>

@@ -26,18 +26,22 @@ function needsModuleComposition(work) {
   return work.workItemType === 'MODULE' || (['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(work.workItemType) && work.visual?.stage === 'V1');
 }
 
-/** 将控制状态压缩为一行，并保留返工、阻断与完成等实际状态。 */
+/** 工坊和控制器命令共享状态文案，当前诊断优先显示阻断。 */
+export function workflowStateLabel(globalState, status) {
+  return status === 'BLOCKED' || globalState === 'BLOCKED' ? '阻断' : ({
+    INTAKE: '进行中', BASELINE: '进行中', PROPOSAL: '进行中', REVIEW: '审查中',
+    IMPLEMENTING: '进行中', VALIDATING: '验证中', PASSED: '已通过', INTEGRATING: '集成中',
+    RETURN: '返工中', COMPLETE: '已完成', RELEASE_APPROVAL_REQUIRED: '待确认', RELEASING: '进行中',
+  }[globalState] ?? '未登记');
+}
+
+/** 将控制状态和实际阶段压缩为一行。 */
 function progress(work, status) {
   const index = STAGES.indexOf(work.stageId);
   if (index < 0 && work.stageId !== 'release') return '进度 未登记';
   const phase = work.stageId === 'release' ? '发布' : String(index + 1);
   const visual = work.visual?.stage ? `/${work.visual.stage}` : '';
-  const state = status === 'BLOCKED' || work.globalState === 'BLOCKED' ? '阻断' : ({
-    INTAKE: '进行中', BASELINE: '进行中', PROPOSAL: '进行中', REVIEW: '审查中',
-    IMPLEMENTING: '进行中', VALIDATING: '验证中', PASSED: '已通过', INTEGRATING: '集成中',
-    RETURN: '返工中', COMPLETE: '已完成', RELEASE_APPROVAL_REQUIRED: '待确认', RELEASING: '进行中',
-  }[work.globalState] ?? '未登记');
-  return `进度 ${phase}${visual}·${state}`;
+  return `进度 ${phase}${visual}·${workflowStateLabel(work.globalState, status)}`;
 }
 
 /** 产出供 CLI 和工具稳定解析的结果，同时保留当前生产批次身份。 */
@@ -49,6 +53,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
       composition.push('新增或变化的可见交互按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 用多状态文字草图交用户确认或修改，再定稿依赖的数据和显示方案。');
+      composition.push('完成模块详细设计后，按 skills/app-creator-workflow/references/module-entity-review.md 为 dataLayer.records 的每个数据实体输出 Codex 审阅面板链接。有修改时回到详细设计，调整关联方案并重新审阅；用户确认本轮无需修改后冻结 V1。确无数据实体时说明原因。');
     }
   }
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
@@ -59,6 +64,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const review = reviewExperience
     ? ['核对 V1 冻结前的体验结论；缺失时使用 $app-experience-review 推演。核心规则、数据或制作方式仍有疑问时，在 V1 确认后再出稿。']
     : [];
+  if (reviewExperience && visual.stage === 'V2') {
+    review.push('需要视觉稿时，依据 V1 方案和数据实体先做文字设计，再交用户审阅显示实体及属性。有修改就重做设计并重新审阅。出稿前运行 check-visual-draft。');
+  }
   // 接手世界场景时先提示装配方案，避免直接从确认稿逐个生成资源。
   const assembly = visual?.levelAssemblyRequired === true
     && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)

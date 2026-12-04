@@ -4,6 +4,7 @@ import { assertRunnableCommand } from './runnable-command.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { assertModuleDomain, assertResolvedModuleRules } from './module-plan-rules.mjs';
 import { validateLevelAssemblyPlan } from './level-assembly.mjs';
+import { assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
 
 // 二维要素独立登记并沿用现有验收字段，避免只靠流程或状态名称推断画面内容。
 const kinds = ['element', 'function', 'state', 'step', 'transition', 'progress'];
@@ -52,6 +53,7 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
     assertResolvedModuleRules(plan.rules, entries, boundaryStates);
     if (production) assertProductionFlowScope(work, plan.rules.flows, production);
     assertModuleDomain(plan, entries);
+    assertFinalizedModuleEntityReview(plan);
   }
   return plan;
 }

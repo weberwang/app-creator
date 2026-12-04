@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs';
+import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
+
+/** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
+async function setup(t, { type = 'PAGE', stack } = {}) {
+  const { repo, workPath } = await createFixture({ type, ...(stack && { stack }) });
+  const savedTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(async () => {
+    if (savedTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = savedTokens;
+    await rm(repo, { recursive: true, force: true });
+  });
+  // init 建立工作项后尚在接收状态，卡片测试从送审所处的方案状态开始。
+  const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
+  await putJson(repo, workPath, work);
+  const manifestPath = 'approval/input.json';
+  const imagePath = 'approval/screen.png';
+  const image = syntheticDesignPng('审阅项');
+  await mkdir(dirname(join(repo, imagePath)), { recursive: true });
+  await writeFile(join(repo, imagePath), image);
+  const reportPath = await put(repo, 'approval/report.txt', '测试仅提供实际文件作为证据');
+  const manifest = {
+    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
+    reviewId: 'module', title: '模块方案', mode: 'all',
+    items: [{ id: 'main', title: '实际画面', description: '检查状态入口', image: await frozenReview(repo, imagePath),
+      artifacts: [await frozenReview(repo, reportPath)] }],
+  };
+  /** 同一组工具以项目当前工作目录解析路径。 */
+  const call = (name, args = { workItemPath: workPath, manifestPath }) => callStage5ReviewTool(repo, name, args);
+  /** 同一审阅标识可以对应不同送审版本。 */
+  const save = (patch = {}, path = manifestPath) => putJson(repo, path, { ...manifest, ...patch });
+  await save();
+  return { repo, work, workPath, reportPath, manifestPath, manifest, image, call, save };
+}
+
+test('通用卡片在适用阶段送审，用户决定不会推进工作项', async (t) => {
+  const { repo, work, workPath, call, save } = await setup(t);
+  const stageKinds = {
+    V1: ['module-plan', 'display-requirements', 'blockout'], V2: ['formal-design'],
+    V4: ['asset-review', 'integration-review'], V5: ['runtime-acceptance'],
+  };
+  for (const [stage, kinds] of Object.entries(stageKinds)) {
+    await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage } });
+    for (const kind of kinds) {
+      await save({ stage, kind });
+      const opened = await call(kind === 'asset-review' ? 'show_v4_asset_review' : 'show_stage5_review');
+      assert.equal(opened.decision, 'PENDING');
+      assert.equal(opened.stage, stage);
+      assert.equal(opened.kind, kind);
+      await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED' }), /填写修改意见/);
+      const decided = await call('submit_stage5_review', { token: opened.token, decision: 'REJECTED', feedback: '请修订对应条目' });
+      assert.equal(decided.decision, 'REJECTED');
+      assert.match(decided.userMessageRef, /^codex-panel:/);
+      const state = call('read_stage5_review');
+      assert.equal(state.feedback, '请修订对应条目');
+      assert.equal(state.token, undefined);
+      assert.equal((await readWork(repo, workPath)).visual.stage, stage);
+    }
+  }
+  await save({ stage: 'V3', kind: 'decomposition' });
+  await assert.rejects(call('show_stage5_review'), /当前视觉阶段/);
+});
+
+test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效', async (t) => {
+  const { repo, work, workPath, reportPath, manifest, image, call, save } = await setup(t);
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });
+  const variant = { stage: 'V2', kind: 'formal-design', mode: 'select-one', items: [
+    ...manifest.items, { id: 'alt', title: '另一候选', description: '核对新布局' },
+  ] };
+  await save(variant);
+  const initial = await call('show_stage5_review');
+  const preview = call('read_stage5_review_image', { token: initial.token, itemId: 'main' });
+  assert.equal(preview.mimeType, 'image/png');
+  assert.deepEqual(Buffer.from(preview.data, 'base64'), image);
+  await assert.rejects(call('submit_stage5_review', { token: initial.token, decision: 'APPROVED' }), /选择一个审阅项/);
+  await save({ ...variant, title: '修订选稿' });
+  const current = await call('show_stage5_review');
+  const decide = { decision: 'APPROVED', selectedId: 'alt' };
+  await assert.rejects(call('submit_stage5_review', { token: initial.token, ...decide }), /变化/);
+  const approved = await call('submit_stage5_review', { token: current.token, ...decide });
+  assert.equal(approved.selectedId, decide.selectedId);
+  assert.deepEqual(approved.decisionRef, await frozenReview(repo, approved.decisionRef.path));
+  const receipt = JSON.parse(await readFile(join(repo, approved.decisionRef.path), 'utf8'));
+  assert.equal(receipt.userMessageRef, approved.userMessageRef);
+  assert.ok(Number.isFinite(Date.parse(receipt.submittedAt)));
+  assert.deepEqual((await call('submit_stage5_review', { token: current.token, ...decide })).decisionRef, approved.decisionRef);
+  await save(variant);
+  const reopened = await call('show_stage5_review');
+  assert.equal(reopened.decision, 'PENDING');
+  await assert.rejects(call('submit_stage5_review', { token: initial.token, ...decide }), /版本已变化/);
+  await put(repo, reportPath, '证据已变化');
+  await assert.rejects(call('submit_stage5_review', { token: reopened.token, ...decide }), /产物内容已变化/);
+});
+
+test('无视觉模块可审阅方案，但不会获得可见对象的正式稿入口', async (t) => {
+  const { call, save } = await setup(t, { type: 'MODULE' });
+  assert.equal((await call('show_stage5_review')).kind, 'module-plan');
+  await save({ stage: 'V2', kind: 'formal-design' });
+  await assert.rejects(call('show_stage5_review'), /无视觉模块当前状态/);
+});
+
+test('V4 通过同一卡片提供实际 GIF 文件', async (t) => {
+  const { repo, work, workPath, manifest, call, save } = await setup(t);
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V4' } });
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  const path = 'approval/animation.gif';
+  await writeFile(join(repo, path), gif);
+  await save({ stage: 'V4', kind: 'asset-review', items: [{ ...manifest.items[0], image: await frozenReview(repo, path) }] });
+  const card = await call('show_v4_asset_review');
+  assert.deepEqual(call('read_stage5_review_image', { token: card.token, itemId: 'main' }), {
+    mimeType: 'image/gif', data: gif.toString('base64'),
+  });
+});
+
+/** 构造 GLB 容器，供实际 MCP 预览路径检查类型和嵌入来源。 */
+function glb(data) {
+  const json = JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], ...data });
+  const bytes = Buffer.from(json.padEnd(Math.ceil(Buffer.byteLength(json) / 4) * 4, ' '));
+  const header = Buffer.alloc(20);
+  header.write('glTF', 0, 'ascii');
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(header.length + bytes.length, 8);
+  header.writeUInt32LE(bytes.length, 12);
+  header.write('JSON', 16, 'ascii');
+  return Buffer.concat([header, bytes]);
+}
+
+test('V4 逐项绑定实际模型和原图尺寸，外部资源不能作为模型预览', async (t) => {
+  const { repo, work, workPath, manifest, call, save } = await setup(t);
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V4' } });
+  await writeFile(join(repo, 'approval/card.glb'), glb({}));
+  await writeFile(join(repo, 'approval/thumbnail.png'), syntheticDesignPng('预览', 39, 84));
+  const assets = { stage: 'V4', kind: 'asset-review', items: [
+    { ...manifest.items[0], imagePreview: await frozenReview(repo, 'approval/thumbnail.png') },
+    { id: 'character', title: '正式模型', model: await frozenReview(repo, 'approval/card.glb') },
+  ] };
+  await save(assets);
+  await assert.rejects(call('show_stage5_review'), /使用 V4 正式资产卡片/);
+  const card = await call('show_v4_asset_review');
+  assert.deepEqual(card.items[0].imageDimensions, { width: 390, height: 844 });
+  assert.equal(card.items[1].hasModel, true);
+  const model = call('read_stage5_review_model', { token: card.token, itemId: 'character' });
+  assert.deepEqual(model, { mimeType: 'model/gltf-binary', data: glb({}).toString('base64') });
+  await writeFile(join(repo, 'approval/card.glb'), glb({ images: [{ uri: 'https://example.invalid/image.png' }] }));
+  assert.throws(() => call('read_stage5_review_model', { token: card.token, itemId: 'character' }), /内容已变化/);
+  assets.items[1].model = await frozenReview(repo, 'approval/card.glb');
+  await save(assets);
+  await assert.rejects(call('show_v4_asset_review'), /不能使用外部 URI/);
+});
+
+test('V4 帧动画卡片确认本轮实际导出并带目标适配器，旧导出不能提交', async (t) => {
+  const { repo, work, workPath, call, save } = await setup(t, { type: 'SCENE', stack: 'threejs' });
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V4', targets: [{ targetId: 'scene-view' }] } });
+  const frames = [];
+  for (const [index, value] of [120, 200].entries()) {
+    const path = `approval/frame-${index}.png`;
+    const pixels = Buffer.alloc(8 * 8 * 4);
+    pixels.set([value, 10, 5, 255], (2 * 8 + 3) * 4);
+    await writeFile(join(repo, path), await encodePng({ width: 8, height: 8, data: pixels }));
+    frames.push({ file: path, sha256: `sha256:${(await frozenReview(repo, path)).sha256}` });
+  }
+  await putJson(repo, 'approval/source.json', { schema: 'frame-atlas-source/1', name: 'walk', fps: 12, loop: true,
+    canvas: { width: 8, height: 8 }, anchor: { x: 4, y: 7 }, frames });
+  const animation = { sourceKind: 'source', source: await frozenReview(repo, 'approval/source.json'), target: 'threejs' };
+  await save({ stage: 'V4', kind: 'frame-animation', animation: { ...animation, target: 'unity' } });
+  await assert.rejects(call('show_v4_frame_animation_review'), /匹配当前工作项的目标引擎/);
+  await save({ stage: 'V4', kind: 'frame-animation', animation });
+  const card = await call('show_v4_frame_animation_review');
+  assert.equal(card.animation.frames.length, 2);
+  const frame = await call('read_v4_animation_frame', { token: card.token, frameId: 'frame-1' });
+  assert.equal(frame.mimeType, 'image/png');
+  const approve = (exportRef) => call('submit_stage5_review', { token: card.token, decision: 'APPROVED', ...(exportRef && { exportRef }) });
+  await assert.rejects(approve(), /先导出/);
+  const edits = { frames: [{ id: 'frame-1', x: 2, y: -1 }], allowRotation: true };
+  const first = await call('export_v4_animation_atlas', { token: card.token, edits });
+  const second = await call('export_v4_animation_atlas', { token: card.token, edits });
+  assert.equal(second.frameCount, 1);
+  assert.ok(second.files.some(({ path }) => path.endsWith('/adapter/threejs/frame-atlas.mjs')));
+  await assert.rejects(approve(first.exportRef), /先导出当前/);
+  const reopened = await call('show_v4_frame_animation_review');
+  assert.deepEqual(reopened.exported.edits, edits);
+  const actual = await approve(second.exportRef);
+  assert.deepEqual(actual.exportRef, second.exportRef);
+  assert.equal((await call('read_stage5_review')).decision, 'APPROVED');
+  await assert.rejects(call('export_v4_animation_atlas', { token: card.token, edits }), /仅待审阅/);
+  const adapter = second.files.find(({ path }) => path.endsWith('/adapter/threejs/frame-atlas.mjs'));
+  await writeFile(join(repo, adapter.path), '适配器已修改');
+  await assert.rejects(call('read_stage5_review'), /导出文件内容已变化/);
+  await assert.rejects(call('show_v4_frame_animation_review'), /导出文件内容已变化/);
+});
+
+test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解修订失效', async (t) => {
+  const { repo, work, workPath, manifestPath, call, save } = await setup(t);
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V3' } });
+  const canvas = { width: 600, height: 400 };
+  const elements = [
+    { id: 'panel', number: '01', title: '面板', bounds: { x: 10, y: 10, width: 300, height: 200 } },
+    { id: 'label', number: '02', title: '标题' },
+    { id: 'decoration', number: '03', title: '装饰' },
+  ];
+  const decomposition = { stage: 'V3', kind: 'decomposition', reviewId: 'main' };
+  const layout = { stage: 'V3', kind: 'layout', reviewId: 'main' };
+  const layoutPath = 'approval/layout.json';
+  const layoutArgs = { workItemPath: workPath, manifestPath: layoutPath };
+  const positioned = { anchorMin: [0.5, 0.5], anchorMax: [0.5, 0.5], pivot: [0.5, 0.5], anchoredPosition: [0, 0] };
+  const nodes = [
+    { id: 'panel', title: '面板', parentId: null, ...positioned, sizeDelta: [300, 200] },
+    { id: 'label', title: '标题', parentId: 'panel', ...positioned, sizeDelta: [100, 30] },
+  ];
+  await save({ ...decomposition, v3: { canvas, elements } });
+  await assert.rejects(call('show_stage5_review'), /专用审阅卡片/);
+  const initial = await call('show_v3_decomposition_review');
+  const changes = [
+    { id: 'panel', action: 'edit', description: '面板仅包含标题与内容', bounds: { x: 14, y: 12, width: 320, height: 200 } },
+    { id: 'decoration', action: 'delete' },
+  ];
+  /** 两张卡都绑定当前真实清单和上游审阅版本。 */
+  const saveLayout = async (extra = {}) => save({ ...layout, ...extra,
+    v3: { canvas, nodes, decompositionReview: await frozenReview(repo, manifestPath) } }, layoutPath);
+  await saveLayout();
+  await assert.rejects(call('show_v3_layout_review', layoutArgs), /先确认当前拆解/);
+  await assert.rejects(call('submit_stage5_review', { token: initial.token, decision: 'APPROVED', changes }), /先提交修改/);
+  // 直接经过 MCP 入口校验结构化数组，覆盖卡片在真实宿主中的调用方式。
+  const server = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
+  const input = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'submit_stage5_review',
+      arguments: { token: initial.token, decision: 'REJECTED', changes } } },
+  ].map((message) => JSON.stringify(message)).join('\n') + '\n';
+  const replies = execFileSync(process.execPath, [server], { cwd: repo, input, encoding: 'utf8' })
+    .trim().split('\n').map((line) => JSON.parse(line));
+  const result = replies.find(({ id }) => id === 2).result;
+  assert.equal(result.isError, undefined, JSON.stringify(result));
+  const returned = result.structuredContent;
+  assert.deepEqual(returned.changes, changes);
+  assert.deepEqual(call('read_stage5_review').changes, changes);
+  const updated = [{ ...elements[0], description: changes[0].description, bounds: changes[0].bounds }, elements[1]];
+  await save({ ...decomposition, v3: { canvas, elements: updated } });
+  await assert.rejects(call('submit_stage5_review', { token: initial.token, decision: 'APPROVED' }), /已变化/);
+  const reviewed = await call('show_v3_decomposition_review');
+  const approved = await call('submit_stage5_review', { token: reviewed.token, decision: 'APPROVED' });
+  await saveLayout({ reviewId: 'other-target' });
+  await assert.rejects(call('show_v3_layout_review', layoutArgs), /同一审阅范围/);
+  await save({ ...layout, v3: { canvas, nodes: [...nodes, { ...nodes[1], id: 'decoration' }],
+    decompositionReview: await frozenReview(repo, manifestPath) } }, layoutPath);
+  await assert.rejects(call('show_v3_layout_review', layoutArgs), /一一对应/);
+  await saveLayout();
+  const editable = await call('show_v3_layout_review', layoutArgs);
+  const adjustment = { id: 'label', action: 'layout', parentId: null,
+    anchorMin: [0, 1], anchorMax: [1, 1], pivot: [0.5, 1], anchoredPosition: [0, -12], sizeDelta: [-24, 30] };
+  const decision = await call('submit_stage5_review', { token: editable.token, decision: 'REJECTED', changes: [adjustment] });
+  assert.deepEqual(decision.changes, [adjustment]);
+  const receipt = JSON.parse(await readFile(join(repo, decision.decisionRef.path), 'utf8'));
+  assert.deepEqual(receipt.decompositionDecisionRef, approved.decisionRef);
+  assert.equal(call('read_stage5_review').decision, 'APPROVED');
+  // 布局版本改号并保留实际修改参数，从独立卡片确认返工后的版本。
+  const { action: _action, ...adjustedNode } = adjustment;
+  await save({ ...layout, title: '调整后的正式布局', v3: { canvas, nodes: [nodes[0], { ...nodes[1], ...adjustedNode }],
+    decompositionReview: await frozenReview(repo, manifestPath) } }, layoutPath);
+  const revised = await call('show_v3_layout_review', layoutArgs);
+  const layoutApproved = await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' });
+  assert.equal(layoutApproved.decision, 'APPROVED');
+  await save({ ...decomposition, title: '后续拆解变化', v3: { canvas, elements: updated } });
+  await call('show_v3_decomposition_review');
+  await assert.rejects(call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' }), /拆解清单已变化/);
+  assert.equal((await readWork(repo, workPath)).visual.stage, 'V3');
+});

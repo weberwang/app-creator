@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>立项构想审阅</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    main { max-width: 760px; margin: auto; padding: 20px; }
+    h1 { margin: 0 0 14px; font-size: 1.2rem; }
+    .concept { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid GrayText; border-radius: 6px; padding: 14px; }
+    fieldset { border: 1px solid GrayText; border-radius: 6px; margin: 14px 0; padding: 10px; }
+    fieldset label { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-weight: 400; }
+    .prototype { overflow-wrap: anywhere; }
+    .status { color: GrayText; margin: 14px 0 4px; }
+    .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
+    .notice.error { color: #a5001d; }
+    @media (prefers-color-scheme: dark) { .notice.error { color: #ffabb7; } }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    button, textarea { font: inherit; color: CanvasText; background: Canvas; }
+    textarea { display: block; width: 100%; min-height: 5rem; resize: vertical; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    @media (max-width: 500px) { main { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p id="connection" class="notice" role="status">正在连接 Codex…</p>
+    <article id="review" hidden>
+      <h1 id="title">立项构想审阅</h1>
+      <div id="concept" class="concept"></div>
+      <p id="prototype" class="prototype" hidden></p>
+      <fieldset id="options" hidden>
+        <legend>选择本版盈利模式</legend>
+        <div id="option-list"></div>
+      </fieldset>
+      <p id="status" class="status"></p>
+      <p id="notice" class="notice" role="status" aria-live="polite"></p>
+      <label for="feedback">修改说明</label>
+      <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
+      <div class="actions">
+        <button id="approve" type="button">确认立项构想</button>
+        <button id="reject" type="button">提交修改意见</button>
+        <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+      </div>
+    </article>
+  </main>
+  <script>
+    'use strict';
+
+    const elements = {
+      connection: document.getElementById('connection'), review: document.getElementById('review'),
+      title: document.getElementById('title'), concept: document.getElementById('concept'),
+      status: document.getElementById('status'), notice: document.getElementById('notice'),
+      feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
+      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+      prototype: document.getElementById('prototype'), options: document.getElementById('options'),
+      optionList: document.getElementById('option-list'),
+    };
+    const pendingCalls = new Map();
+    let sequence = 0;
+    let snapshot = null;
+    let busy = false;
+    let selectedId = null;
+
+    /** 不同阶段的文件引用都需绑定路径和内容摘要。 */
+    function validRef(ref) {
+      return typeof ref?.path === 'string' && typeof ref?.sha256 === 'string';
+    }
+
+    /** 文件身份相同才能将提交结果回填至当前卡片。 */
+    function sameRef(left, right) {
+      return validRef(left) && validRef(right) && left.path === right.path && left.sha256 === right.sha256;
+    }
+
+    /** 将宿主响应绑定到对应请求，超时后允许用户重试。 */
+    function request(method, params) {
+      const id = ++sequence;
+      return new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          pendingCalls.delete(id);
+          reject(new Error('操作超时，请重试。'));
+        }, 30000);
+        pendingCalls.set(id, { resolve, reject, timeout });
+        window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+      });
+    }
+
+    /** 已完成的决定可重新打开，待审阅时必须有提交令牌。 */
+    function validSnapshot(value) {
+      if (!value || typeof value.title !== 'string' || !['PENDING', 'APPROVED', 'REJECTED'].includes(value.decision)
+        || (value.decision === 'PENDING' && typeof value.token !== 'string')
+        || (value.decision !== 'PENDING' && typeof value.decisionRef?.path !== 'string')) return false;
+      if (!value.reviewKind) return typeof value.conceptText === 'string' && validRef(value.conceptRef);
+      if (!['monetization', 'core-loop', 'technical-plan'].includes(value.reviewKind)
+        || typeof value.reviewText !== 'string' || !validRef(value.reviewRef)) return false;
+      if (value.reviewKind === 'core-loop') return validRef(value.prototypeRef);
+      if (value.reviewKind === 'technical-plan') {
+        return typeof value.templateVersion === 'string' && Boolean(value.templateVersion.trim())
+          && /^[a-f0-9]{64}$/.test(value.templateSha256 ?? '');
+      }
+      if (!Array.isArray(value.options) || value.options.length !== 4
+        || value.options.some((item) => typeof item?.id !== 'string' || !item.id || typeof item?.label !== 'string' || !item.label)
+        || new Set(value.options.map((item) => item.id)).size !== value.options.length) return false;
+      return value.decision !== 'APPROVED' || value.options.some((item) => item.id === value.selectedId);
+    }
+
+    /** 审阅结束后锁定输入，并提供用户主动交接的入口。 */
+    function render() {
+      if (!snapshot) return;
+      const complete = snapshot.decision !== 'PENDING';
+      elements.connection.hidden = true;
+      elements.review.hidden = false;
+      elements.title.textContent = snapshot.title;
+      elements.concept.textContent = snapshot.reviewKind ? snapshot.reviewText : snapshot.conceptText;
+      const monetization = snapshot.reviewKind === 'monetization';
+      const coreLoop = snapshot.reviewKind === 'core-loop';
+      const technicalPlan = snapshot.reviewKind === 'technical-plan';
+      elements.options.hidden = !monetization;
+      elements.prototype.hidden = !coreLoop && !technicalPlan;
+      elements.prototype.textContent = coreLoop ? `请先实际试玩原型，再确认核心循环。原型：${snapshot.prototypeRef.path}`
+        : technicalPlan ? `架构模板版本：${snapshot.templateVersion}` : '';
+      elements.approve.textContent = monetization ? '确认盈利模式' : coreLoop ? '确认核心循环'
+        : technicalPlan ? '确认技术方案' : '确认立项构想';
+      elements.status.textContent = snapshot.decision === 'APPROVED'
+        ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。' : '立项构想已确认。')
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
+      elements.feedback.disabled = busy || complete;
+      elements.approve.disabled = busy || complete || (monetization && !selectedId);
+      elements.reject.disabled = busy || complete;
+      elements.handoff.hidden = !complete;
+      elements.handoff.disabled = busy;
+      // 提交前暂时禁用选项，防止等待响应期间改变用户选择。
+      for (const label of elements.optionList.children) {
+        const input = label.firstChild;
+        input.disabled = busy || complete;
+        input.checked = input.value === selectedId;
+      }
+      if (complete) elements.feedback.value = snapshot.feedback || '';
+    }
+
+    /** 只接受首份有效结果，外部文本作为纯文本展示。 */
+    function openResult(result) {
+      if (snapshot) return;
+      const next = result?.structuredContent;
+      if (result?.isError || !validSnapshot(next)) {
+        elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取立项构想，请重新打开。';
+        return;
+      }
+      snapshot = next;
+      selectedId = next.selectedId || null;
+      elements.optionList.replaceChildren();
+      if (next.reviewKind === 'monetization') {
+        for (const option of next.options) {
+          const label = document.createElement('label');
+          const input = document.createElement('input');
+          input.type = 'radio';
+          input.name = 'monetization';
+          input.value = option.id;
+          input.addEventListener('change', () => {
+            if (busy || snapshot.decision !== 'PENDING') return;
+            selectedId = option.id;
+            render();
+          });
+          const text = document.createElement('span');
+          text.textContent = option.label;
+          label.append(input, text);
+          elements.optionList.append(label);
+        }
+      }
+      render();
+    }
+
+    /** 确认或修改意见仅由用户点击提交，失败时保留输入。 */
+    async function submit(decision) {
+      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+      const feedback = elements.feedback.value.trim();
+      if (decision === 'REJECTED' && !feedback) {
+        elements.notice.textContent = '请填写修改说明。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      if (decision === 'APPROVED' && feedback) {
+        elements.notice.textContent = '请提交修改意见，或清空说明后确认。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      if (decision === 'APPROVED' && snapshot.reviewKind === 'monetization' && !selectedId) {
+        elements.notice.textContent = '请先选择盈利模式。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
+      render();
+      try {
+        const result = await request('tools/call', {
+          name: snapshot.reviewKind === 'technical-plan' ? 'submit_stage3_review'
+            : snapshot.reviewKind ? 'submit_stage2_review' : 'submit_stage1_concept_review',
+          arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
+            ...(decision === 'APPROVED' && snapshot.reviewKind === 'monetization' ? { selectedId } : {}) },
+        });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
+        const next = result?.structuredContent;
+        const matchesTarget = snapshot.reviewKind
+          ? next?.reviewKind === snapshot.reviewKind && sameRef(next.reviewRef, snapshot.reviewRef)
+            && next.reviewText === snapshot.reviewText
+            && (snapshot.reviewKind !== 'core-loop' || sameRef(next.prototypeRef, snapshot.prototypeRef))
+            && (snapshot.reviewKind !== 'technical-plan'
+              || (next.templateVersion === snapshot.templateVersion && next.templateSha256 === snapshot.templateSha256))
+            && (snapshot.reviewKind !== 'monetization'
+              || (JSON.stringify(next.options) === JSON.stringify(snapshot.options)
+                && (decision !== 'APPROVED' || next.selectedId === selectedId)))
+          : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
+        if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== decision || !matchesTarget) {
+          throw new Error('服务返回的审阅结果无法读取。');
+        }
+        snapshot = next;
+        elements.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改意见。';
+      } catch (error) {
+        elements.notice.textContent = error.message;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 用户主动将已保存决定交给 Codex，卡片本身不推进阶段。 */
+    async function handoff() {
+      if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+      busy = true;
+      render();
+      try {
+        const subject = snapshot.reviewKind === 'technical-plan' ? '阶段 3 技术方案'
+          : snapshot.reviewKind ? '阶段 2 产品定义' : '阶段 1 立项构想';
+        const text = `$app-creator-workshop:app-workflow-control 请读取${subject}审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        elements.notice.textContent = '已请求 Codex 继续处理。';
+        elements.notice.classList.toggle('error', false);
+      } catch (error) {
+        elements.notice.textContent = `审阅已保存，通知未送达：${error.message}`;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 仅处理宿主发来的审阅结果及对应请求的响应。 */
+    function receive(event) {
+      if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+      const message = event.data;
+      if (message.id !== undefined && !message.method) {
+        const pending = pendingCalls.get(message.id);
+        if (!pending) return;
+        pendingCalls.delete(message.id);
+        window.clearTimeout(pending.timeout);
+        if (message.error) pending.reject(new Error(message.error.message || '操作失败。'));
+        else pending.resolve(message.result);
+      } else if (message.method === 'ui/notifications/tool-result') {
+        openResult(message.params);
+      }
+    }
+
+    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
+    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    elements.handoff.addEventListener('click', () => { void handoff(); });
+    window.addEventListener('message', receive);
+
+    /** 先与宿主建立连接，再等待实际审阅数据。 */
+    async function initialize() {
+      try {
+        await request('ui/initialize', {
+          protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.4.2' }, appCapabilities: {},
+        });
+        window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+        if (!snapshot) elements.connection.textContent = '正在等待立项构想…';
+      } catch (error) {
+        elements.connection.textContent = `无法连接 Codex：${error.message}`;
+      }
+    }
+    void initialize();
+  </script>
+</body>
+</html>

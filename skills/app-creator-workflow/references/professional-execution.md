@@ -40,7 +40,7 @@
 
 ## 唯一公共 CLI
 
-从已安装技能的目标仓库根目录调用 `.agents/skills/app-workflow-control/scripts/workflow-control.mjs`。命令和参数以脚本 `OPTIONS` 为准；下面只列当前支持入口。在维护 `app-creator-skills` 仓库源码时，才将示例中的 `.agents/skills/` 前缀替换为 `skills/`：
+从目标仓库根目录运行控制器。将示例中的 `.agents/skills/` 替换为已加载的技能根目录，Codex 插件从插件的 `skills/` 中运行，源码仓库从仓库的 `skills/` 中运行。命令和参数以脚本 `OPTIONS` 为准。
 
 ```text
 node .agents/skills/app-workflow-control/scripts/workflow-control.mjs init --repo <项目路径> --stack <unity|cocos|phaser|threejs|flutter|expo|esp32|nodejs|roblox> --id <ID> --type <类型> --objective <目标>

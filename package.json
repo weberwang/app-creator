@@ -35,6 +35,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=4",
     "install:skills": "node packages/installer/install-project-skills.mjs",
+    "build:codex-plugin": "node packages/codex-plugin/build.mjs",
     "build:npx": "node packages/installer/build-npx-package.mjs",
     "pack:npx": "npm pack ./packages/cli",
     "remove:background": "node skills/app-asset-workflow/scripts/remove-background-local.mjs",
@@ -43,6 +44,7 @@
   "files": [
     "install.mjs",
     "packages/cli",
+    "packages/codex-plugin",
     "packages/meshoptimize",
     "skills",
     "tests",
@@ -55,5 +57,9 @@
     "ajv-formats": "3.0.1",
     "sharp": "0.35.3",
     "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
   }
 }

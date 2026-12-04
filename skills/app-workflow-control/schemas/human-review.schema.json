@@ -40,6 +40,16 @@
         "properties": {"stage": {"const": "V4"}},
         "required": ["workItemId", "candidateId", "targetRef", "targetSha256"]
       }
+    },
+    {
+      "if": {
+        "properties": {"purpose": {"const": "display-plan"}},
+        "required": ["purpose"]
+      },
+      "then": {
+        "properties": {"stage": {"const": "V2"}},
+        "required": ["workItemId", "targetRef", "targetSha256"]
+      }
     }
   ],
   "properties": {
@@ -65,6 +75,7 @@
       "enum": [
         "visual-baseline",
         "target",
+        "display-plan",
         "decomposition",
         "layout",
         "representative-sample",
@@ -145,6 +156,11 @@
     "userMessageRef": {
       "type": "string",
       "minLength": 1
+    },
+    "feedback": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
     },
     "rebuildAuthorization": {
       "type": "object",

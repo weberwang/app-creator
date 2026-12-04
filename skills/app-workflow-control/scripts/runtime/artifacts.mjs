@@ -178,6 +178,12 @@ export function collectWorkReferencePaths(work, repo) {
   collect(work.visual?.integrationEvidenceRef);
   collect(work.visual?.functionBaselineRef);
   collect(work.visual?.modulePlanRef);
+  collect(work.visual?.displayPlanDraftRef);
+  collect(work.visual?.displayPlanReviewRef);
+  if (repo && work.visual?.displayPlanReviewRef?.path) {
+    const review = readJson(repo, work.visual.displayPlanReviewRef.path, 'V2 显示清单确认');
+    collect({ path: review.targetRef });
+  }
   collect(work.visual?.levelAssemblyRef);
   collect(work.visual?.levelAssemblySnapshotRef);
   collect(work.visual?.moduleDesignRef);

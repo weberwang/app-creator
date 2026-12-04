@@ -75,6 +75,27 @@ export async function frozenReview(repo, path) {
   return { path, sha256: createHash('sha256').update(await readFile(resolve(repo, ...path.split('/')))).digest('hex') };
 }
 
+/** 在隔离夹具中绑定显示方案与模拟人工确认，供视觉阶段合同测试使用。 */
+export async function confirmDisplayPlanFixture(repo, work) {
+  const prefix = `fixtures/${work.workItemId}/display-plan`;
+  const planPath = `${prefix}.json`;
+  await putJson(repo, planPath, {
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
+    modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    designSummary: '依据模块方案设计显示状态与布局',
+    entities: [{ id: 'status', name: '状态', fields: [{ id: 'label', name: '标签', type: 'string', meaning: '当前状态' }] }],
+  });
+  const target = await frozenReview(repo, planPath);
+  const reviewPath = `${prefix}-review.json`;
+  await putJson(repo, reviewPath, {
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
+    stage: 'V2', purpose: 'display-plan', decision: 'APPROVED',
+    userMessageRef: 'test-only://display-plan', targetRef: target.path, targetSha256: target.sha256,
+  });
+  work.visual.displayPlanReviewRef = await frozenReview(repo, reviewPath);
+  return { planPath, reviewPath };
+}
+
 /** 为隔离项目建立经真实控制器完成的全局视觉来源和本轮模块方案。 */
 export async function prepareFormalVisualFixture({ repo, workPath }) {
   let target = await readWork(repo, workPath);

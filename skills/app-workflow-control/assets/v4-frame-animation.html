@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>帧动画审阅</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: CanvasText; background: Canvas; }
+    main { max-width: 1120px; margin: auto; padding: 18px; }
+    h1 { font-size: 1.2rem; margin: 0; }
+    h2 { font-size: 1rem; margin: 0 0 8px; }
+    p { margin: 7px 0; }
+    button, input, textarea { font: inherit; color: CanvasText; background: Canvas; }
+    button, input, textarea { border: 1px solid GrayText; border-radius: 4px; padding: 6px; }
+    button { cursor: pointer; }
+    button:disabled, input:disabled, textarea:disabled { opacity: .55; cursor: default; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    textarea { width: 100%; min-height: 70px; resize: vertical; }
+    .muted { color: GrayText; }
+    .columns { display: grid; grid-template-columns: minmax(220px, .9fr) minmax(260px, 1.3fr); gap: 12px; margin-top: 14px; }
+    .box { min-width: 0; padding: 12px; border: 1px solid GrayText; border-radius: 6px; }
+    .frames { display: grid; gap: 5px; max-height: 420px; overflow: auto; }
+    .frame { display: flex; align-items: center; gap: 4px; }
+    .frame .frame-name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+    .frame .frame-name[aria-current="true"] { outline: 2px solid Highlight; }
+    .frame input { flex: none; width: 18px; height: 18px; padding: 0; }
+    .frame button { flex: none; }
+    .preview { position: relative; width: min(100%, 460px); margin: 8px auto; overflow: hidden; border: 1px solid GrayText;
+      background-color: #ddd; background-image: conic-gradient(#bbb 25%, transparent 0 50%, #bbb 0 75%, transparent 0);
+      background-size: 20px 20px; touch-action: none; }
+    .preview img { position: absolute; width: 100%; height: 100%; max-width: none; object-fit: fill; user-select: none; touch-action: none; cursor: move; }
+    .preview img:disabled { cursor: default; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .fields label, .fields input { display: block; width: 100%; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .notice { min-height: 1.5em; overflow-wrap: anywhere; }
+    .files { max-height: 120px; overflow: auto; overflow-wrap: anywhere; padding-left: 20px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 650px) { main { padding: 12px; } .columns { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <p id="connection" role="status" class="notice">正在连接 Codex…</p>
+  <article id="review" hidden>
+    <h1 id="title">帧动画审阅</h1>
+    <p id="meta" class="muted"></p>
+    <div class="columns">
+      <section class="box">
+        <h2>帧顺序</h2>
+        <p class="muted">勾选参与导出的帧，拖动或使用按钮调整顺序。</p>
+        <div id="frames" class="frames"></div>
+      </section>
+      <section class="box">
+        <h2 id="frame-title">当前帧</h2>
+        <p id="image-status" class="muted" role="status"></p>
+        <div id="preview" class="preview" aria-label="动画画布"><img id="image" alt="当前帧" draggable="false"></div>
+        <button id="image-retry" type="button" hidden>重新加载图片</button>
+        <div class="actions"><button id="play" type="button">播放已选帧</button></div>
+        <div class="fields">
+          <label>水平偏移 X <input id="offset-x" type="number" step="1"></label>
+          <label>垂直偏移 Y <input id="offset-y" type="number" step="1"></label>
+        </div>
+        <p class="muted">拖动帧图片或输入偏移。偏移以像素计，向右和向下为正。</p>
+        <p id="offset-warning" class="muted" hidden>画面偏移可能超出画布，超出画布的像素仍会导出。</p>
+      </section>
+    </div>
+    <p>导出时自动裁剪透明边缘，保留各帧偏移和播放时序。</p>
+    <label id="rotation-label"><input id="rotation" type="checkbox"> 允许图集帧旋转排布</label>
+    <p id="rotation-help" class="muted"></p>
+    <div class="actions"><button id="export" type="button">导出图集</button></div>
+    <p id="export-status" class="notice" role="status"></p>
+    <ul id="export-files" class="files"></ul>
+    <p id="status" class="muted"></p>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <label for="feedback">修改意见</label>
+    <textarea id="feedback" maxlength="4000" placeholder="需要返工时填写修改意见"></textarea>
+    <div class="actions">
+      <button id="approve" type="button">确认已导出图集</button>
+      <button id="reject" type="button">提交修改意见</button>
+      <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+    </div>
+  </article>
+</main>
+<script>
+'use strict';
+const ids = ['connection', 'review', 'title', 'meta', 'frames', 'frame-title', 'image-status', 'preview', 'image', 'image-retry',
+  'play', 'offset-x', 'offset-y', 'offset-warning', 'rotation-label', 'rotation', 'rotation-help', 'export', 'export-status', 'export-files',
+  'status', 'notice', 'feedback', 'approve', 'reject', 'handoff'];
+const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+const pending = new Map();
+const images = new Map();
+const imageLoads = new Map();
+let sequence = 0;
+let snapshot;
+let frames = [];
+let activeId;
+let busy = false;
+let dragId;
+let pointer;
+let imageVersion = 0;
+let retryFrameId;
+let playing = false;
+let playTimer;
+let playbackVersion = 0;
+let exported;
+let exportKey;
+
+/** 请求统一经过宿主通信，失败时保留当前帧草稿。 */
+function request(method, params) {
+  const id = ++sequence;
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      pending.delete(id);
+      reject(new Error('操作超时，请重试。'));
+    }, 30000);
+    pending.set(id, { resolve, reject, timeout });
+    window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+  });
+}
+
+/** 用户提供的名称、反馈和文件路径只作为文本写入界面。 */
+function make(tag, value) {
+  const node = document.createElement(tag);
+  if (value !== undefined) node.textContent = value;
+  return node;
+}
+
+/** 导出只包含勾选帧，帧列表顺序决定最终播放顺序。 */
+function edits() {
+  return {
+    frames: frames.filter((frame) => frame.selected).map(({ id, x, y }) => ({ id, x, y })),
+    allowRotation: Boolean(snapshot.animation.rotationSupported && el.rotation.checked),
+  };
+}
+
+/** 草稿任何有效变化都要求重新导出，避免确认旧图集。 */
+function invalidateExport() {
+  exported = undefined;
+  exportKey = undefined;
+  el['export-status'].textContent = '帧内容已调整，请重新导出。';
+  el['export-files'].replaceChildren();
+}
+
+/** 已确认或提交返工后禁止继续修改审阅结果。 */
+function editable() {
+  return !busy && snapshot?.decision === 'PENDING';
+}
+
+/** 控件状态由当前决定、草稿与导出结果共同决定。 */
+function status() {
+  const complete = snapshot.decision !== 'PENDING';
+  const ready = exported && exportKey === JSON.stringify(edits());
+  el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认图集。'
+    : snapshot.decision === 'REJECTED' ? '修改意见已提交。'
+      : ready ? '已导出当前帧内容，可以确认。' : '调整帧后导出图集，再确认。';
+  el.approve.disabled = busy || complete || !ready;
+  el.reject.disabled = busy || complete;
+  el.export.disabled = busy || complete || !frames.some((frame) => frame.selected);
+  el.feedback.disabled = busy || complete;
+  el.rotation.disabled = busy || complete || !snapshot.animation.rotationSupported;
+  el['offset-x'].disabled = busy || complete;
+  el['offset-y'].disabled = busy || complete;
+  el.handoff.hidden = !complete;
+  el.handoff.disabled = busy;
+}
+
+/** 显示实际图集文件及随包提供的引擎适配器。 */
+function showExport() {
+  el['export-files'].replaceChildren();
+  if (!exported) return;
+  el['export-status'].textContent = `已导出 ${exported.frameCount} 帧，旋转排布 ${exported.rotatedCount} 帧。已包含 ${exported.target} 适配器。导出记录 ${exported.exportRef.path}`;
+  for (const file of exported.files || []) el['export-files'].append(make('li', file.path));
+}
+
+/** 确保只接受宿主返回的位图数据。 */
+function imageSource(result) {
+  if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '帧图片读取失败。');
+  const image = result?.content?.find((item) => item.type === 'image');
+  if (!image || image.mimeType !== 'image/png' || typeof image.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) {
+    throw new Error('帧图片数据无法读取。');
+  }
+  return `data:image/png;base64,${image.data}`;
+}
+
+/** 共享读取和解码结果，避免首次播放与当前帧加载产生重复请求。 */
+async function frameSource(frame) {
+  if (images.has(frame.id)) return images.get(frame.id);
+  if (imageLoads.has(frame.id)) return imageLoads.get(frame.id);
+  const loading = (async () => {
+    const result = await request('tools/call', { name: 'read_v4_animation_frame', arguments: { token: snapshot.token, frameId: frame.id } });
+    const source = imageSource(result);
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    images.set(frame.id, source);
+    return source;
+  })();
+  imageLoads.set(frame.id, loading);
+  try {
+    return await loading;
+  } finally {
+    imageLoads.delete(frame.id);
+  }
+}
+
+/** 只显示当前帧，较早的异步响应不能覆盖用户刚选择的帧。 */
+async function loadImage(frame) {
+  const version = ++imageVersion;
+  el['image-status'].textContent = '正在读取帧图片…';
+  el['image-retry'].hidden = true;
+  try {
+    const source = await frameSource(frame);
+    if (version !== imageVersion || activeId !== frame.id) return;
+    el.image.src = source;
+    el['image-status'].textContent = '';
+    retryFrameId = undefined;
+  } catch (error) {
+    if (version !== imageVersion || activeId !== frame.id) return;
+    el['image-status'].textContent = error.message;
+    retryFrameId = frame.id;
+    el['image-retry'].hidden = false;
+  }
+}
+
+/** 计算偏移预览时使用原始画布尺寸，避免展示缩放改变数据。 */
+function showFrame() {
+  const frame = frames.find((item) => item.id === activeId);
+  if (!frame) return;
+  el['frame-title'].textContent = frame.name;
+  el.image.alt = frame.name;
+  el['offset-x'].value = String(frame.x);
+  el['offset-y'].value = String(frame.y);
+  el.image.style.left = `${100 * frame.x / snapshot.animation.canvas.width}%`;
+  el.image.style.top = `${100 * frame.y / snapshot.animation.canvas.height}%`;
+  el['offset-warning'].hidden = frame.x === 0 && frame.y === 0;
+}
+
+/** 停止计时器后保留当前所见帧。 */
+function stopPlayback() {
+  const wasPlaying = playing;
+  playing = false;
+  playbackVersion += 1;
+  if (playTimer !== undefined) window.clearTimeout(playTimer);
+  playTimer = undefined;
+  el.play.textContent = '播放已选帧';
+  if (wasPlaying) {
+    el['image-status'].textContent = '';
+    // 暂停发生在首帧返回之前时，继续显示用户当前选择的帧。
+    const frame = frames.find((item) => item.id === activeId);
+    if (frame && !images.has(frame.id)) void loadImage(frame);
+  }
+}
+
+/** 手动选帧或播放切帧复用同一预览与缓存。 */
+function selectFrame(id) {
+  const frame = frames.find((item) => item.id === id);
+  if (!frame) return;
+  activeId = id;
+  // 目标帧尚在读取时清空旧画面，防止误认为已看到新帧。
+  el.image.src = '';
+  renderFrames();
+  showFrame();
+  void loadImage(frame);
+}
+
+/** 每帧完成读取和解码后才开始计时，缓慢的宿主响应不会跳帧。 */
+async function playFrame(frame, version) {
+  el['image-status'].textContent = '正在读取帧图片…';
+  el['image-retry'].hidden = true;
+  try {
+    const source = await frameSource(frame);
+    if (!playing || version !== playbackVersion) return;
+    activeId = frame.id;
+    el.image.src = source;
+    el['image-status'].textContent = '';
+    retryFrameId = undefined;
+    renderFrames();
+    showFrame();
+    playTimer = window.setTimeout(() => advancePlayback(version), frame.durationMs);
+  } catch (error) {
+    if (!playing || version !== playbackVersion) return;
+    stopPlayback();
+    el['image-status'].textContent = error.message || '帧图片解码失败。';
+    retryFrameId = frame.id;
+    el['image-retry'].hidden = false;
+  }
+}
+
+/** 逐帧等待各自时长，非循环动画停在最后一帧。 */
+function advancePlayback(version) {
+  if (!playing || version !== playbackVersion) return;
+  const selected = frames.filter((frame) => frame.selected);
+  if (!selected.length) return stopPlayback();
+  const current = selected.findIndex((frame) => frame.id === activeId);
+  const next = current < 0 ? selected[0] : selected[current + 1] ?? (snapshot.animation.loop ? selected[0] : undefined);
+  if (!next) return stopPlayback();
+  void playFrame(next, version);
+}
+
+/** 调整顺序时将拖动帧放在目标帧之前。 */
+function moveBefore(id, targetId) {
+  if (!editable() || id === targetId) return;
+  const from = frames.findIndex((frame) => frame.id === id);
+  const to = frames.findIndex((frame) => frame.id === targetId);
+  if (from < 0 || to < 0) return;
+  stopPlayback();
+  const [item] = frames.splice(from, 1);
+  frames.splice(frames.findIndex((frame) => frame.id === targetId), 0, item);
+  invalidateExport();
+  renderFrames();
+  status();
+}
+
+/** 渲染可勾选、拖放及键盘调整的帧列表。 */
+function renderFrames() {
+  el.frames.replaceChildren();
+  frames.forEach((frame, index) => {
+    const row = make('div');
+    row.className = 'frame';
+    const choice = make('input');
+    choice.type = 'checkbox';
+    choice.checked = frame.selected;
+    choice.disabled = !editable();
+    choice.setAttribute('aria-label', `导出 ${frame.name}`);
+    choice.addEventListener('change', () => {
+      if (!editable()) return;
+      frame.selected = choice.checked;
+      stopPlayback();
+      invalidateExport();
+      status();
+    });
+    const button = make('button', frame.name);
+    button.type = 'button';
+    button.className = 'frame-name';
+    button.draggable = editable();
+    button.setAttribute('aria-current', String(frame.id === activeId));
+    button.setAttribute('data-id', frame.id);
+    button.addEventListener('click', () => { stopPlayback(); selectFrame(frame.id); });
+    button.addEventListener('dragstart', (event) => {
+      if (!editable()) return;
+      dragId = frame.id;
+      event.dataTransfer?.setData('text/plain', frame.id);
+    });
+    button.addEventListener('dragend', () => { dragId = undefined; });
+    button.addEventListener('dragover', (event) => { if (dragId && editable()) event.preventDefault(); });
+    button.addEventListener('drop', (event) => {
+      event.preventDefault();
+      if (dragId) moveBefore(dragId, frame.id);
+      dragId = undefined;
+    });
+    const previous = make('button', '↑');
+    previous.type = 'button';
+    previous.disabled = !editable() || index === 0;
+    previous.setAttribute('aria-label', `上移 ${frame.name}`);
+    previous.addEventListener('click', () => { if (index > 0) moveBefore(frame.id, frames[index - 1].id); });
+    const next = make('button', '↓');
+    next.type = 'button';
+    next.disabled = !editable() || index === frames.length - 1;
+    next.setAttribute('aria-label', `下移 ${frame.name}`);
+    next.addEventListener('click', () => { if (index + 1 < frames.length) moveBefore(frames[index + 1].id, frame.id); });
+    row.append(choice, button, previous, next);
+    el.frames.append(row);
+  });
+}
+
+/** 打开结果只绑定一次，避免宿主后续通知覆盖编辑草稿。 */
+function openResult(result) {
+  if (snapshot) return;
+  const next = result?.structuredContent;
+  const animation = next?.animation;
+  if (result?.isError || typeof next?.token !== 'string' || next.stage !== 'V4' || next.kind !== 'frame-animation'
+    || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision) || !Array.isArray(animation?.frames) || !animation.frames.length
+    || !(animation.canvas?.width > 0) || !(animation.canvas?.height > 0)) {
+    el.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取帧动画，请重新打开。';
+    return;
+  }
+  snapshot = next;
+  frames = animation.frames.map((frame) => ({ ...frame, x: frame.offset.x, y: frame.offset.y, selected: true }));
+  if (next.exported?.edits) {
+    const byId = new Map(frames.map((frame) => [frame.id, frame]));
+    const chosen = next.exported.edits.frames.map(({ id, x, y }) => {
+      const frame = byId.get(id);
+      if (!frame) return null;
+      byId.delete(id);
+      return { ...frame, x, y, selected: true };
+    }).filter(Boolean);
+    frames = [...chosen, ...[...byId.values()].map((frame) => ({ ...frame, selected: false }))];
+    el.rotation.checked = Boolean(animation.rotationSupported && next.exported.edits.allowRotation);
+    exported = next.exported;
+    exportKey = JSON.stringify(edits());
+  }
+  activeId = frames[0].id;
+  el.title.textContent = next.title || animation.name;
+  el.meta.textContent = `${animation.name} · ${animation.canvas.width} × ${animation.canvas.height} · ${animation.fps} FPS · ${animation.target}`;
+  el.preview.style.aspectRatio = `${animation.canvas.width} / ${animation.canvas.height}`;
+  el['rotation-label'].hidden = !animation.rotationSupported;
+  el['rotation-help'].textContent = animation.rotationSupported ? '旋转排布由对应适配器恢复原始方向。' : '当前引擎使用原始方向排布。';
+  el.connection.hidden = true;
+  el.review.hidden = false;
+  if (next.feedback) el.feedback.value = next.feedback;
+  showExport();
+  renderFrames();
+  showFrame();
+  status();
+  void loadImage(frames[0]);
+}
+
+/** 更新单轴偏移，不重建输入以保留键盘焦点。 */
+function changeOffset(axis, input) {
+  if (!editable()) return;
+  stopPlayback();
+  const frame = frames.find((item) => item.id === activeId);
+  const value = Number(input.value);
+  if (!input.value.trim() || !Number.isFinite(value) || Math.abs(value) > 10000000) {
+    el.notice.textContent = '请输入有效的偏移值。';
+    input.value = String(frame[axis]);
+    return;
+  }
+  if (frame[axis] !== value) {
+    frame[axis] = value;
+    invalidateExport();
+  }
+  el.notice.textContent = '';
+  showFrame();
+  status();
+}
+
+/** 导出绑定本轮帧顺序、偏移与旋转开关。 */
+async function exportAtlas() {
+  if (!editable()) return;
+  const draft = edits();
+  if (!draft.frames.length) {
+    el.notice.textContent = '至少选择一帧。';
+    return;
+  }
+  stopPlayback();
+  busy = true;
+  status();
+  renderFrames();
+  try {
+    const result = await request('tools/call', { name: 'export_v4_animation_atlas', arguments: { token: snapshot.token, edits: draft } });
+    if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '导出失败，请重试。');
+    const value = result?.structuredContent;
+    if (!value?.exportRef?.path || !value?.exportRef?.sha256 || !Array.isArray(value.files)) throw new Error('导出结果无法读取。');
+    exported = value;
+    exportKey = JSON.stringify(draft);
+    showExport();
+    el.notice.textContent = '图集已导出。';
+  } catch (error) { el.notice.textContent = error.message; }
+  finally { busy = false; renderFrames(); status(); }
+}
+
+/** 确认需绑定实际导出，返工意见由用户明确提交。 */
+async function submit(decision) {
+  if (!editable()) return;
+  const feedback = el.feedback.value.trim();
+  if (decision === 'APPROVED' && (!exported || exportKey !== JSON.stringify(edits()))) {
+    el.notice.textContent = '请先导出当前帧内容。';
+    return;
+  }
+  if (decision === 'APPROVED' && feedback) {
+    el.notice.textContent = '请提交修改意见，或清空意见后确认。';
+    return;
+  }
+  if (decision === 'REJECTED' && !feedback) {
+    el.notice.textContent = '请填写修改意见。';
+    return;
+  }
+  stopPlayback();
+  busy = true;
+  renderFrames();
+  status();
+  try {
+    const result = await request('tools/call', { name: 'submit_stage5_review', arguments: {
+      token: snapshot.token, decision, ...(decision === 'APPROVED' ? { exportRef: exported.exportRef } : { feedback }),
+    } });
+    if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
+    const next = result?.structuredContent;
+    if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('审阅结果无法读取。');
+    snapshot = { ...snapshot, ...next, animation: next.animation || snapshot.animation };
+    el.notice.textContent = decision === 'APPROVED' ? '已保存图集确认。' : '已保存修改意见。';
+  } catch (error) { el.notice.textContent = error.message; }
+  finally { busy = false; renderFrames(); status(); }
+}
+
+/** 用户主动通知 Codex 处理真实审阅记录和导出结果。 */
+async function handoff() {
+  if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+  busy = true;
+  status();
+  try {
+    const text = `$app-creator-workshop:app-workflow-control 请读取 V4 帧动画审阅结果并继续处理。审阅记录 ${snapshot.decisionRef?.path || ''}`;
+    const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+    if (result?.isError) throw new Error('通知未送达。');
+    el.notice.textContent = '已请求 Codex 继续处理。';
+  } catch (error) { el.notice.textContent = `审阅已保存，通知未送达：${error.message}`; }
+  finally { busy = false; status(); }
+}
+
+/** 限制输入消息来源与请求响应编号。 */
+function receive(event) {
+  if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+  const message = event.data;
+  if (message.id !== undefined && !message.method) {
+    const call = pending.get(message.id);
+    if (!call) return;
+    pending.delete(message.id);
+    window.clearTimeout(call.timeout);
+    if (message.error) call.reject(new Error(message.error.message || '操作失败。'));
+    else call.resolve(message.result);
+  } else if (message.method === 'ui/notifications/tool-result') openResult(message.params);
+}
+
+el['offset-x'].addEventListener('change', () => changeOffset('x', el['offset-x']));
+el['offset-y'].addEventListener('change', () => changeOffset('y', el['offset-y']));
+el.rotation.addEventListener('change', () => { if (editable()) { invalidateExport(); status(); } });
+el.play.addEventListener('click', () => {
+  if (playing) return stopPlayback();
+  if (!frames.some((frame) => frame.selected)) { el.notice.textContent = '至少选择一帧。'; return; }
+  playing = true;
+  el.play.textContent = '暂停';
+  const current = frames.find((frame) => frame.id === activeId && frame.selected);
+  // 作废当前手动读取的显示回调，播放期间由同一加载请求继续等待。
+  imageVersion += 1;
+  const version = ++playbackVersion;
+  void playFrame(current || frames.find((frame) => frame.selected), version);
+});
+el.preview.addEventListener('pointerdown', (event) => {
+  if (!editable() || event.button !== 0) return;
+  stopPlayback();
+  const frame = frames.find((item) => item.id === activeId);
+  const rect = el.preview.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: frame.x, originY: frame.y,
+    width: rect.width, height: rect.height, frameId: frame.id };
+  el.preview.setPointerCapture?.(event.pointerId);
+  event.preventDefault();
+});
+el.preview.addEventListener('pointermove', (event) => {
+  if (!pointer || !editable() || event.pointerId !== pointer.id || activeId !== pointer.frameId) return;
+  const frame = frames.find((item) => item.id === activeId);
+  const x = Math.round(pointer.originX + (event.clientX - pointer.x) * snapshot.animation.canvas.width / pointer.width);
+  const y = Math.round(pointer.originY + (event.clientY - pointer.y) * snapshot.animation.canvas.height / pointer.height);
+  if (Math.abs(x) > 10000000 || Math.abs(y) > 10000000 || (x === frame.x && y === frame.y)) return;
+  frame.x = x;
+  frame.y = y;
+  invalidateExport();
+  showFrame();
+  status();
+});
+el.preview.addEventListener('pointerup', () => { pointer = undefined; });
+el.preview.addEventListener('pointercancel', () => { pointer = undefined; });
+el['image-retry'].addEventListener('click', () => {
+  const frame = frames.find((item) => item.id === (retryFrameId ?? activeId));
+  if (frame) selectFrame(frame.id);
+});
+el.export.addEventListener('click', () => { void exportAtlas(); });
+el.approve.addEventListener('click', () => { void submit('APPROVED'); });
+el.reject.addEventListener('click', () => { void submit('REJECTED'); });
+el.handoff.addEventListener('click', () => { void handoff(); });
+window.addEventListener('message', receive);
+
+/** 完成 MCP Apps 握手后等待对应工具结果。 */
+async function initialize() {
+  try {
+    await request('ui/initialize', { protocolVersion: '2026-01-26',
+      appInfo: { name: 'App 制作工坊', version: '2.6.0' }, appCapabilities: {} });
+    window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+    if (!snapshot) el.connection.textContent = '正在等待审阅内容…';
+  } catch (error) { el.connection.textContent = `无法连接 Codex：${error.message}`; }
+}
+void initialize();
+</script>
+</body>
+</html>

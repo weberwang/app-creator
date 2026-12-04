@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { readModulePlan } from '../../skills/app-workflow-control/scripts/runtime/module-plan.mjs';
+import { withModuleEntityReview } from './module-rules-fixture.mjs';
 
 /** 创建具备机制裁决、可达状态和循环步骤的方案，直接使用与 V1 推进相同的校验。 */
 function fixture(t) {
@@ -59,12 +60,39 @@ function fixture(t) {
     return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
   }
   /** 通过公开读取入口触发与 V1 冻结一致的校验。 */
-  function read() {
-    work.visual.modulePlanRef = freeze('plan.json', plan);
-    return readModulePlan(repo, work);
+  function read(current = withModuleEntityReview(plan)) {
+    work.visual.modulePlanRef = freeze('plan.json', current);
+    const { entityReview, ...validated } = readModulePlan(repo, work);
+    return validated;
   }
   return { work, plan, entry, freeze, read };
 }
+
+test('V1 缺少任一数据实体的确认或尚有修改和新增时不能冻结', (t) => {
+  const f = fixture(t);
+  assert.throws(() => f.read(f.plan), /缺少绑定当前模块的实体审阅记录/);
+  const current = withModuleEntityReview(f.plan);
+  current.entityReview.confirmations = current.entityReview.confirmations.filter(({ key }) => key !== 'record:session-status');
+  assert.throws(() => f.read(current), /尚未全部确认.*record:session-status/);
+  const pending = withModuleEntityReview(f.plan);
+  pending.entityReview.requests.push({ operation: 'add', status: 'pending' });
+  assert.throws(() => f.read(pending), /仍有待处理的实体修改或新增/);
+  const changed = withModuleEntityReview(f.plan);
+  changed.dataLayer = structuredClone(changed.dataLayer);
+  changed.dataLayer.records[0].meaning = '保存重试次数的会话记录';
+  assert.throws(() => f.read(changed), /尚未全部确认.*record:session-status/);
+  const unfinalized = withModuleEntityReview(f.plan);
+  delete unfinalized.entityReview.finalizationDecisionRef;
+  assert.throws(() => f.read(unfinalized), /缺少有效的最终确认/);
+  const staleFinalization = withModuleEntityReview(changed);
+  staleFinalization.entityReview.finalizationDataSha256 = current.entityReview.finalizationDataSha256;
+  assert.throws(() => f.read(staleFinalization), /缺少有效的最终确认/);
+
+  const presentation = withModuleEntityReview(f.plan);
+  presentation.entries = presentation.entries.map((entry) => entry.id === 'current' ? { ...entry, description: '重试时保留本轮进度' } : entry);
+  assert.doesNotThrow(() => f.read(presentation), '显示要素变化不要求重审数据实体');
+  assert.deepEqual(f.read(), f.plan);
+});
 
 test('可执行的机制、状态、流程和组合规则使用同一合同，单机制无需组合', (t) => {
   const f = fixture(t);
@@ -176,7 +204,7 @@ test('数据层必须明确权威所有者、持久化与验收，只有确无�
   assert.throws(f.read, /持久化方式.*grilling/);
   record.persistence = persistence;
   dataLayer.records.push({ ...record });
-  assert.throws(f.read, /数据项标识重复/);
+  assert.throws(() => f.read(f.plan), /数据项标识重复/);
   dataLayer.records.pop();
   record.verification.id = 'missing';
   assert.throws(f.read, /缺少已登记的验收条目/);
@@ -185,7 +213,7 @@ test('数据层必须明确权威所有者、持久化与验收，只有确无�
   f.plan.dataLayer = { records: [] };
   assert.throws(f.read, { code: 'V1_GRILLING_REQUIRED' });
   f.plan.dataLayer.noDataReason = '仅固定装饰，无输入、读取或运行状态。';
-  assert.deepEqual(f.read(), f.plan);
+  assert.deepEqual(f.read(f.plan), f.plan, '无数据实体的模块无需创建审阅记录');
 });
 
 test('模块目的和逐属性影响必须可追溯到现有行为或已登记依赖', (t) => {

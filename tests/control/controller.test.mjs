@@ -20,7 +20,7 @@ import { collectIntegrationSystemSources } from '../../skills/app-workflow-contr
 import { coverageMappings } from './integration-coverage-fixture.mjs';
 import { moduleDesignItems } from './module-rules-fixture.mjs';
 
-import { createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, submitPassingUnits, bindEvidence, runEngineeringStage, readyForRelease, approveRelease, prepareFormalVisualFixture } from './controller-fixture.mjs';
+import { confirmDisplayPlanFixture, createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, submitPassingUnits, bindEvidence, runEngineeringStage, readyForRelease, approveRelease, prepareFormalVisualFixture } from './controller-fixture.mjs';
 
 const cliPath = resolve('skills/app-workflow-control/scripts/workflow-control.mjs');
 const qualityDimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'];
@@ -50,6 +50,9 @@ test('V1 方案完整且基础视觉就绪后进入 V2，方案变更阻断后�
     effects: ['external-write'], target: 'figma:file123', userMessageRef: 'test://figma-approval',
   } };
   work.gateStatus.F2 = work.gateStatus.F4 = 'PASS';
+  await putJson(fixture.repo, fixture.workPath, work);
+  assert.throws(() => checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:file123' }), /显示实体|显示清单/);
+  await confirmDisplayPlanFixture(fixture.repo, work);
   await putJson(fixture.repo, fixture.workPath, work);
   assert.equal(checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:file123' }).status, 'PASS');
   assert.throws(() => checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:other' }), /不匹配/);
@@ -462,9 +465,10 @@ test('模拟阶段材料与人工记录驱动 PAGE 从 V1 到 V5 的控制器闭
   await putJson(fixture.repo, 'visual/home-domain-v2.json', { ...domain, visualStage: 'V2' });
   work.visual.domainEvidenceRef = await frozenReview(fixture.repo, 'visual/home-domain-v2.json');
   const targetRef = await frozenReview(fixture.repo, target);
+  await confirmDisplayPlanFixture(fixture.repo, work);
   const moduleDesignPath = 'visual/home-module-design.json';
   await putJson(fixture.repo, moduleDesignPath, { schemaVersion: '1.0', workItemId: work.workItemId,
-    modulePlanRef: work.visual.modulePlanRef, baselineRef: work.globalVisualBaselineRef,
+    modulePlanRef: work.visual.modulePlanRef, baselineRef: work.globalVisualBaselineRef, displayPlanReviewRef: work.visual.displayPlanReviewRef,
     entries: moduleDesignItems(plan).map((entry) => ({ ...entry, targetRef, designRef: domain.figmaDesignRef })) });
   work.visual.moduleDesignRef = await frozenReview(fixture.repo, moduleDesignPath);
   const moduleReviewPath = 'visual/home-module-review.json';
@@ -674,9 +678,10 @@ test('SCENE V2 推进必须逐目标验证真实领域合同及各自确认', as
     userMessageRef: 'user://later', decisions: [{ question: '重新拷问', answer: '新增决定', userMessageRef: 'user://later' }] });
   await putJson(fixture.repo, fixture.workPath, { ...missing, gameGrillingRef: undefined, grillingRef: { path: laterGrilling } });
   await assert.rejects(advanceVisual({ repo: fixture.repo, workItem: fixture.workPath, to: 'V3' }), /模块方案已变化/);
+  await confirmDisplayPlanFixture(fixture.repo, missing);
   const moduleDesignPath = 'docs/scene-module-design.json';
   await putJson(fixture.repo, moduleDesignPath, { schemaVersion: '1.0', workItemId: missing.workItemId,
-    modulePlanRef: missing.visual.modulePlanRef, baselineRef: missing.globalVisualBaselineRef,
+    modulePlanRef: missing.visual.modulePlanRef, baselineRef: missing.globalVisualBaselineRef, displayPlanReviewRef: missing.visual.displayPlanReviewRef,
     entries: moduleDesignItems(plan).map((entry) => ({ ...entry, targetRef: referenceTarget })) });
   missing.visual.moduleDesignRef = await frozenReview(fixture.repo, moduleDesignPath);
   const moduleReviewPath = 'docs/scene-module-review.json';

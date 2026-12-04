@@ -7,11 +7,11 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { initializeWork, completeUnit, inspectFunctionSource, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertModuleRuntimeCoverage } from '../../skills/app-workflow-control/scripts/runtime/module-plan.mjs';
-import { createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, bindEvidence } from './controller-fixture.mjs';
+import { confirmDisplayPlanFixture, createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, bindEvidence } from './controller-fixture.mjs';
 import { attachFigmaBaselineFixture } from './figma-app-fixture.mjs';
 import { writeSingleDomainFixture } from './single-domain-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
-import { moduleDesignItems, withModuleRules } from './module-rules-fixture.mjs';
+import { moduleDesignItems, withModuleEntityReview, withModuleRules } from './module-rules-fixture.mjs';
 
 const cliPath = resolve('skills/app-workflow-control/scripts/workflow-control.mjs');
 const dimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'];
@@ -19,6 +19,12 @@ const dimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfor
 /** 使用 CLI 命令推进，保留错误输出以检查实际阻断原因。 */
 function visualStage(repo, workPath, target) {
   const result = spawnSync(process.execPath, [cliPath, 'visual-stage', '--repo', repo, '--work-item', workPath, '--to', target], { encoding: 'utf8', windowsHide: true });
+  return { status: result.status, output: result.stdout + result.stderr };
+}
+
+/** 经公开 CLI 检查当前文字设计和显示实体是否允许出稿。 */
+function checkVisualDraft(repo, workPath) {
+  const result = spawnSync(process.execPath, [cliPath, 'check-visual-draft', '--repo', repo, '--work-item', workPath], { encoding: 'utf8', windowsHide: true });
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
@@ -111,6 +117,7 @@ async function bindPlan(repo, workPath, names = {}) {
 /** 生成与原生 Figma 领域合同相连的模块稿及 V2 用户确认。 */
 async function makeV2(repo, workPath, plan) {
   const work = await readWork(repo, workPath);
+  await confirmDisplayPlanFixture(repo, work);
   work.visual.candidateId = 'direction-a';
   const targetPath = await put(repo, 'assets/visual/module.png', syntheticDesignPng('module'));
   const reviewPath = 'visual/module-target-review.json';
@@ -128,7 +135,7 @@ async function makeV2(repo, workPath, plan) {
   work.visual.domainEvidenceRef = await frozenReview(repo, 'visual/module-domain-v2.json');
   const targetRef = await frozenReview(repo, targetPath);
   const design = { schemaVersion: '1.0', workItemId: work.workItemId,
-    modulePlanRef: work.visual.modulePlanRef, baselineRef: work.globalVisualBaselineRef,
+    modulePlanRef: work.visual.modulePlanRef, baselineRef: work.globalVisualBaselineRef, displayPlanReviewRef: work.visual.displayPlanReviewRef,
     entries: moduleDesignItems(plan).map((entry) => ({
       kind: entry.kind, id: entry.id, targetRef, designRef: domain.figmaDesignRef,
     })) };
@@ -142,7 +149,7 @@ async function makeV2(repo, workPath, plan) {
     await putJson(repo, workPath, work);
   }
   await saveDesign();
-  return { design, saveDesign, decompositionRef };
+  return { design, saveDesign, decompositionRef, designWork: work };
 }
 
 test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收', async (t) => {
@@ -249,13 +256,58 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
   work.visual.modulePlanRef = await frozenReview(repo, 'spec/module-plan.json');
   await putJson(repo, workPath, work);
   attempt = visualStage(repo, workPath, 'V2');
+  assert.notEqual(attempt.status, 0, '新增的领域实体确认前维持 V1');
+  assert.match(attempt.output, /尚未全部确认.*record:submission/);
+  assert.equal((await readWork(repo, workPath)).visual.stage, 'V1');
+
+  plan.entityReview = withModuleEntityReview(plan).entityReview;
+  await putJson(repo, 'spec/module-plan.json', plan);
+  work.visual.modulePlanRef = await frozenReview(repo, 'spec/module-plan.json');
+  await putJson(repo, workPath, work);
+  attempt = visualStage(repo, workPath, 'V2');
   assert.equal(attempt.status, 0, attempt.output);
   work = await readWork(repo, workPath);
   assert.equal(work.visual.stage, 'V2');
   assert.equal(work.evidenceRef, null);
   assert.equal(work.implementationPackageRef, null);
 
-  const { design, saveDesign, decompositionRef } = await makeV2(repo, workPath, plan);
+  // 出图前必须审阅当前显示内容，拒绝或方案变更均不能沿用旧确认。
+  assert.notEqual(checkVisualDraft(repo, workPath).status, 0);
+  assert.notEqual(visualStage(repo, workPath, 'V3').status, 0);
+  const display = await confirmDisplayPlanFixture(repo, work);
+  await putJson(repo, workPath, work);
+  const review = await readWork(repo, display.reviewPath);
+  await putJson(repo, display.reviewPath, { ...review, decision: 'REJECTED' });
+  work.visual.displayPlanReviewRef = await frozenReview(repo, display.reviewPath);
+  await putJson(repo, workPath, work);
+  assert.notEqual(checkVisualDraft(repo, workPath).status, 0);
+  await putJson(repo, display.reviewPath, review);
+  work.visual.displayPlanReviewRef = await frozenReview(repo, display.reviewPath);
+  await putJson(repo, workPath, work);
+  assert.equal(checkVisualDraft(repo, workPath).status, 0);
+  const displayPlan = await readWork(repo, display.planPath);
+  displayPlan.entities[0].fields[0].meaning = '修改后的当前状态';
+  await putJson(repo, display.planPath, displayPlan);
+  assert.notEqual(checkVisualDraft(repo, workPath).status, 0);
+  review.targetSha256 = (await frozenReview(repo, display.planPath)).sha256;
+  await putJson(repo, display.reviewPath, review);
+  work.visual.displayPlanReviewRef = await frozenReview(repo, display.reviewPath);
+  await putJson(repo, workPath, work);
+  assert.equal(checkVisualDraft(repo, workPath).status, 0);
+  assert.notEqual(visualStage(repo, workPath, 'V3').status, 0, '显示方案确认不能代替视觉稿确认');
+
+  const { design, saveDesign, decompositionRef, designWork } = await makeV2(repo, workPath, plan);
+  // 更新文字方案并重新确认后，旧视觉稿须重新关联新确认并接受人工确认。
+  const revisedDisplay = await readWork(repo, display.planPath);
+  revisedDisplay.designSummary = '按反馈调整状态与布局';
+  await putJson(repo, display.planPath, revisedDisplay);
+  review.targetSha256 = (await frozenReview(repo, display.planPath)).sha256;
+  await putJson(repo, display.reviewPath, review);
+  designWork.visual.displayPlanReviewRef = await frozenReview(repo, display.reviewPath);
+  await putJson(repo, workPath, designWork);
+  assert.notEqual(visualStage(repo, workPath, 'V3').status, 0, '旧视觉稿不能绑定新版显示方案');
+  design.displayPlanReviewRef = designWork.visual.displayPlanReviewRef;
+  await saveDesign();
   // 每类条目分别缺失时即使用户确认了当前清单，也不得创建 V3 归档或修改阶段。
   const fullEntries = design.entries;
   for (const kind of ['element', 'function', 'state', 'step', 'transition', 'progress', 'flow']) {

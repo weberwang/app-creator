@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>App 制作工坊</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: CanvasText; background: Canvas; }
+    main { max-width: 1100px; margin: auto; padding: 20px; }
+    header, .actions, .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header { justify-content: space-between; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 1.25rem; }
+    h2 { font-size: 1.05rem; }
+    section { margin-top: 22px; }
+    .meta { color: GrayText; margin-top: 6px; }
+    .notice { min-height: 1.5em; margin-top: 10px; overflow-wrap: anywhere; }
+    .error { color: #a5001d; }
+    @media (prefers-color-scheme: dark) { .error { color: #ffabb7; } }
+    .table-scroll { margin-top: 10px; overflow: auto; max-height: 52vh; border: 1px solid GrayText; }
+    table { border-collapse: collapse; table-layout: fixed; width: 780px; }
+    col.name { width: 150px; }
+    col.type { width: 120px; }
+    col.meaning { width: 350px; }
+    col.operations { width: 160px; }
+    th, td { text-align: left; vertical-align: top; border: 1px solid GrayText; padding: 8px; overflow-wrap: anywhere; }
+    thead th { position: sticky; top: 0; z-index: 1; background: Canvas; }
+    td.meaning { white-space: pre-wrap; }
+    button, textarea { font: inherit; color: CanvasText; background: Canvas; }
+    button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; }
+    button:disabled { opacity: 0.55; }
+    textarea { width: 100%; resize: vertical; min-height: 5rem; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .field-note { display: block; color: GrayText; margin-top: 6px; white-space: pre-wrap; }
+    .add-form { margin-top: 10px; }
+    .add-form .actions { margin-top: 8px; }
+    .final { border-top: 1px solid GrayText; padding-top: 16px; }
+    @media (max-width: 600px) { main { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <p id="connection-status" class="notice" role="status">正在连接 Codex…</p>
+  <!-- APP_WORKSHOP_VIEW -->
+  <main id="entity-review" hidden>
+    <header>
+      <h1 id="entity-name">数据实体审阅</h1>
+      <div class="actions">
+        <button id="refresh" type="button">刷新状态</button>
+      </div>
+    </header>
+    <p id="summary" class="meta">正在连接 Codex…</p>
+    <p id="entity-description"></p>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <section id="details" hidden>
+      <h2>数据属性</h2>
+      <div class="table-scroll" tabindex="0" aria-label="数据属性表，可横向滚动">
+        <table>
+          <colgroup><col class="name"><col class="type"><col class="meaning"><col class="operations"></colgroup>
+          <thead><tr><th scope="col">属性名</th><th scope="col">类型</th><th scope="col">说明</th><th scope="col">操作</th></tr></thead>
+          <tbody id="fields"></tbody>
+        </table>
+      </div>
+      <p id="empty-fields" class="meta" hidden>当前实体没有属性。</p>
+      <div id="pending-additions" aria-live="polite"></div>
+      <form id="add-form" class="add-form">
+        <label for="add-description">新增属性说明</label>
+        <textarea id="add-description" placeholder="用自然语言描述需要新增的属性"></textarea>
+        <div class="actions">
+          <button id="add-button" type="submit">新增属性</button>
+          <button id="add-current" type="button" hidden>基于当前版本继续</button>
+        </div>
+        <p id="add-note" class="meta"></p>
+      </form>
+      <div class="actions">
+        <button id="handoff" type="button" hidden>交给 Codex 回写</button>
+        <button id="confirm" type="button">确认当前实体</button>
+      </div>
+    </section>
+    <section id="final-section" class="final" hidden>
+      <button id="finalize" type="button">最终确认</button>
+      <p id="final-note" class="meta"></p>
+    </section>
+  </main>
+  <script>
+    'use strict';
+
+    const fileView = /* ENTITY_FILE_VIEW */ false;
+    /** 每个实体审阅界面有独立的状态和草稿。 */
+    const elements = {
+      panel: document.getElementById('entity-review'),
+      connection: document.getElementById('connection-status'),
+      name: document.getElementById('entity-name'), summary: document.getElementById('summary'),
+      description: document.getElementById('entity-description'), notice: document.getElementById('notice'),
+      refresh: document.getElementById('refresh'), details: document.getElementById('details'),
+      fields: document.getElementById('fields'), emptyFields: document.getElementById('empty-fields'),
+      pendingAdditions: document.getElementById('pending-additions'), addForm: document.getElementById('add-form'),
+      addDescription: document.getElementById('add-description'), addButton: document.getElementById('add-button'),
+      addCurrent: document.getElementById('add-current'), addNote: document.getElementById('add-note'),
+      handoff: document.getElementById('handoff'), confirm: document.getElementById('confirm'),
+      finalSection: document.getElementById('final-section'), finalize: document.getElementById('finalize'),
+      finalNote: document.getElementById('final-note'),
+    };
+    const pendingCalls = new Map();
+    const fieldDrafts = new Map();
+    const addDrafts = new Map();
+    let nextId = 0;
+    let selectedToken = null;
+    let currentState = null;
+    let editingKey = null;
+    let busy = false;
+    let readGeneration = 0;
+    let fileResourceUri = null;
+
+    /** 向宿主发送一条 MCP Apps 消息。 */
+    function send(message) {
+      window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+    }
+
+    /** 关联请求与答复，超时后让用户可以重试。 */
+    function request(method, params) {
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          pendingCalls.delete(id);
+          reject(new Error('操作超时，请刷新后重试。'));
+        }, 30000);
+        pendingCalls.set(id, { resolve, reject, timeout });
+        send({ id, method, params });
+      });
+    }
+
+    /** 显示操作反馈，所有外部文本均作为纯文本处理。 */
+    function showNotice(message, isError = false) {
+      elements.notice.textContent = message;
+      elements.notice.classList.toggle('error', isError);
+    }
+
+    /** 调用宿主代理的 MCP 工具，保留可读的服务端错误。 */
+    async function callTool(name, args) {
+      const result = await request('tools/call', { name, arguments: args });
+      if (result?.isError) {
+        throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。');
+      }
+      if (!result?.structuredContent || typeof result.structuredContent !== 'object') {
+        throw new Error('服务返回的数据无法读取。');
+      }
+      return result.structuredContent;
+    }
+
+    /** 通过宿主读取当前标签对应的文件，只接受本插件生成的令牌格式。 */
+    async function readEntityFile() {
+      if (!fileResourceUri || elements.refresh.disabled) return;
+      elements.refresh.disabled = true;
+      elements.summary.textContent = '正在读取数据实体…';
+      showNotice('');
+      try {
+        const result = await request('resources/read', {
+          uri: fileResourceUri, _meta: { 'openai/resource': { representation: 'text' } },
+        });
+        const text = result?.contents?.find((item) => typeof item?.text === 'string')?.text;
+        let token;
+        try {
+          token = JSON.parse(text)?.token;
+        } catch {
+          // 文件内容无法解析时使用同一个可操作的提示。
+        }
+        if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(token)) {
+          throw new Error('实体文件无法识别，请在当前模块重新生成实体链接。');
+        }
+        selectedToken = token;
+        await refreshState();
+      } catch (error) {
+        elements.summary.textContent = '未能读取数据实体。';
+        showNotice(error.message, true);
+      } finally {
+        elements.refresh.disabled = false;
+      }
+    }
+
+    /** Codex 为每个打开的文件提供独立资源地址，重复通知仍使用当前标签。 */
+    function openEntityFile(file) {
+      if (selectedToken || fileResourceUri || typeof file?.resourceUri !== 'string' || !file.resourceUri) return;
+      fileResourceUri = file.resourceUri;
+      elements.connection.hidden = true;
+      elements.panel.hidden = false;
+      elements.refresh.disabled = false;
+      void readEntityFile();
+    }
+
+    /** 工具结果自带实体快照，首屏无需读取文件或重复请求服务。 */
+    function openEntityResult(result) {
+      // 一个实例只审阅首个实体，避免后续通知覆盖用户正在编辑的内容。
+      if (selectedToken || fileResourceUri) return;
+      const state = result?.structuredContent;
+      const token = state?.token;
+      const validToken = typeof token === 'string' && /^[A-Za-z0-9_-]{32}$/.test(token);
+      const validState = state?.entity && typeof state.entity === 'object'
+        && typeof state.entity.sha256 === 'string' && typeof state.planSha256 === 'string';
+      elements.connection.hidden = true;
+      elements.panel.hidden = false;
+      if (result?.isError || !validToken || !validState) {
+        elements.refresh.disabled = true;
+        elements.summary.textContent = '未能读取数据实体。';
+        showNotice(result?.content?.find((item) => item.type === 'text')?.text || '实体信息无法读取，请重新打开实体。', true);
+        return;
+      }
+      selectedToken = token;
+      currentState = state;
+      elements.refresh.disabled = false;
+      showNotice('');
+      render();
+    }
+
+    /** 重新读取实体，并忽略切换或较新请求之后才返回的旧数据。 */
+    async function refreshState() {
+      if (!selectedToken) return;
+      const token = selectedToken;
+      const generation = ++readGeneration;
+      elements.refresh.disabled = true;
+      try {
+        const state = await callTool('read_v1_entity_panel', { token });
+        if (token !== selectedToken || generation !== readGeneration) return;
+        currentState = state;
+        showNotice('');
+        render();
+      } catch (error) {
+        if (token === selectedToken && generation === readGeneration) {
+          if (!currentState) elements.summary.textContent = '未能读取数据实体。';
+          showNotice(error.message, true);
+        }
+      } finally {
+        if (token === selectedToken && generation === readGeneration) elements.refresh.disabled = false;
+      }
+    }
+
+    /** 唯一标识编辑草稿，避免在实体之间串用说明。 */
+    function draftKey(token, fieldId) {
+      return JSON.stringify([token, fieldId]);
+    }
+
+    /** 构造带属性名的按钮，方便键盘和读屏操作。 */
+    function fieldButton(label, name, disabled, onClick) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.setAttribute('aria-label', `${label}属性 ${name}`);
+      button.disabled = disabled;
+      button.addEventListener('click', onClick);
+      return button;
+    }
+
+    /** 提交用户点击的操作，失败时保留草稿和原有数据。 */
+    async function submitAction(action, extra = {}, onSuccess = () => {}) {
+      if (busy || !currentState || !selectedToken) return;
+      const token = selectedToken;
+      const { planSha256, entity } = currentState;
+      busy = true;
+      render();
+      try {
+        const state = await callTool('submit_v1_entity_panel', {
+          token, planSha256, sha256: entity.sha256, action, ...extra,
+        });
+        if (token !== selectedToken) return;
+        onSuccess();
+        currentState = state;
+        readGeneration += 1;
+        elements.refresh.disabled = false;
+        const messages = {
+          confirm: '当前实体已确认。', finalize: '已完成最终确认。',
+          edit_field: '属性修改已提交，等待 Codex 回写。',
+          delete_field: '属性删除已提交，等待 Codex 回写。',
+          add_field: '新增属性已提交，等待 Codex 回写。',
+        };
+        showNotice(messages[action] || '操作已提交。');
+      } catch (error) {
+        if (token === selectedToken) showNotice(error.message, true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 在表中展示实际数据和待回写请求，独立管理各行草稿。 */
+    function renderFields(entity, finalized) {
+      const fields = Array.isArray(entity.fields) ? entity.fields : [];
+      const changes = Array.isArray(entity.pendingFieldChanges) ? entity.pendingFieldChanges : [];
+      elements.fields.replaceChildren();
+      elements.emptyFields.hidden = fields.length > 0;
+      for (const field of fields) {
+        const row = document.createElement('tr');
+        const name = document.createElement('th');
+        name.scope = 'row';
+        name.textContent = field.name || field.id;
+        const type = document.createElement('td');
+        type.textContent = field.type || '未填写';
+        const meaning = document.createElement('td');
+        meaning.className = 'meaning';
+        const actions = document.createElement('td');
+        const group = document.createElement('div');
+        group.className = 'row-actions';
+        const change = changes.find((item) => item.fieldId === field.id);
+        const key = draftKey(selectedToken, field.id);
+        const draft = fieldDrafts.get(key);
+        const stale = Boolean(draft && draft.sha256 !== entity.sha256);
+        const disabled = busy || finalized || Boolean(change);
+        if (editingKey === key && draft) {
+          const input = document.createElement('textarea');
+          input.setAttribute('aria-label', `${field.name || field.id}的说明`);
+          input.value = draft.description;
+          input.disabled = disabled;
+          input.addEventListener('input', () => { draft.description = input.value; });
+          meaning.append(input);
+          if (stale) {
+            const note = document.createElement('span');
+            note.className = 'field-note';
+            note.textContent = '实体已更新，请核对后基于当前版本继续编辑。';
+            meaning.append(note);
+            group.append(fieldButton('使用当前版本', field.name || field.id, disabled, () => {
+              draft.sha256 = entity.sha256;
+              render();
+            }));
+          }
+          group.append(fieldButton('保存', field.name || field.id, disabled || stale, () => {
+            if (!draft.description.trim()) return showNotice('属性说明不能为空。', true);
+            void submitAction('edit_field', { fieldId: field.id, description: draft.description }, () => {
+              fieldDrafts.delete(key);
+              if (editingKey === key) editingKey = null;
+            });
+          }));
+          group.append(fieldButton('取消', field.name || field.id, busy, () => {
+            fieldDrafts.delete(key);
+            editingKey = null;
+            render();
+          }));
+        } else {
+          meaning.textContent = field.meaning || '未填写';
+          group.append(fieldButton('修改', field.name || field.id, disabled, () => {
+            if (!fieldDrafts.has(key)) fieldDrafts.set(key, { description: field.meaning || '', sha256: entity.sha256 });
+            editingKey = key;
+            render();
+          }));
+          group.append(fieldButton('删除', field.name || field.id, disabled, () => {
+            void submitAction('delete_field', { fieldId: field.id });
+          }));
+        }
+        if (change) {
+          const note = document.createElement('span');
+          note.className = 'field-note';
+          note.textContent = change.action === 'delete' ? '删除待回写' : `修改待回写：${change.description || ''}`;
+          meaning.append(note);
+        }
+        actions.append(group);
+        row.append(name, type, meaning, actions);
+        elements.fields.append(row);
+      }
+      elements.pendingAdditions.replaceChildren();
+      for (const addition of changes.filter((item) => item.action === 'add')) {
+        const note = document.createElement('p');
+        note.className = 'meta';
+        note.textContent = `新增待回写：${addition.description}`;
+        elements.pendingAdditions.append(note);
+      }
+      const draft = addDrafts.get(selectedToken);
+      const stale = Boolean(draft && draft.sha256 !== entity.sha256);
+      elements.addDescription.value = draft?.description || '';
+      elements.addDescription.disabled = busy || finalized;
+      elements.addButton.disabled = busy || finalized || stale;
+      elements.addCurrent.hidden = !stale || finalized;
+      elements.addCurrent.disabled = busy;
+      elements.addNote.textContent = stale ? '实体已更新，请核对后基于当前版本继续新增。' : '';
+    }
+
+    /** 按当前状态更新表格、待回写提示和最终确认入口。 */
+    function render() {
+      const entity = currentState?.entity;
+      elements.details.hidden = !entity;
+      elements.finalSection.hidden = !entity;
+      if (!entity) {
+        elements.name.textContent = '数据实体审阅';
+        elements.description.textContent = '';
+        elements.summary.textContent = selectedToken ? '正在读取数据实体…' : '请从实体链接打开审阅面板。';
+        return;
+      }
+      const finalized = Boolean(currentState.finalizedAt);
+      const pendingCount = Number(currentState.pendingCount) || 0;
+      const statusLabels = { pending: '待确认', confirmed: '已确认', 'change-requested': '等待回写' };
+      elements.name.textContent = entity.name || entity.key;
+      elements.description.textContent = entity.description || '';
+      elements.summary.textContent = `${currentState.scopeName || '当前模块'} · ${finalized ? '已封存' : statusLabels[entity.status] || '待确认'}`;
+      renderFields(entity, finalized);
+      elements.handoff.hidden = pendingCount === 0 || finalized;
+      elements.handoff.disabled = busy;
+      elements.confirm.disabled = busy || finalized || entity.status === 'change-requested';
+      elements.finalize.disabled = busy || finalized || !currentState.canFinalize;
+      elements.finalNote.textContent = finalized ? '当前方案已完成最终确认。'
+        : currentState.canFinalize ? '所有实体已确认，可以提交最终确认。'
+          : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
+            : '请先确认本模块全部数据实体。';
+    }
+
+    /** 向当前 Codex 对话发送用户主动请求，保留已提交的待回写记录。 */
+    async function requestHandoff() {
+      if (!selectedToken || busy) return;
+      const token = selectedToken;
+      busy = true;
+      render();
+      try {
+        const result = await request('ui/message', { role: 'user', content: [{
+          type: 'text', text: `$app-creator-workshop:app-creator-workflow 请按 V1 数据实体审阅流程处理卡片中的待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。令牌 ${token}`,
+        }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达');
+        if (token === selectedToken) showNotice('已请求 Codex 处理。完成后可刷新状态。');
+      } catch (error) {
+        if (token === selectedToken) showNotice(`提交已保留，未能通知 Codex：${error.message}`, true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 接收宿主的协议答复和审阅入口通知，忽略其他来源的消息。 */
+    function receive(event) {
+      if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+      const message = event.data;
+      if (message.id !== undefined && !message.method) {
+        const pending = pendingCalls.get(message.id);
+        if (!pending) return;
+        pendingCalls.delete(message.id);
+        window.clearTimeout(pending.timeout);
+        if (message.error) pending.reject(new Error(message.error.message || '操作未完成。'));
+        else pending.resolve(message.result);
+      } else if (fileView && message.method === 'ui/notifications/tool-input') {
+        openEntityFile(message.params?.arguments?.file);
+      } else if (fileView && message.method === 'ui/notifications/tool-result') {
+        openEntityResult(message.params);
+      }
+    }
+
+    elements.refresh.addEventListener('click', () => {
+      if (selectedToken) void refreshState();
+      else void readEntityFile();
+    });
+    elements.addDescription.addEventListener('input', () => {
+      if (!currentState || !selectedToken) return;
+      const draft = addDrafts.get(selectedToken) || { sha256: currentState.entity.sha256 };
+      draft.description = elements.addDescription.value;
+      addDrafts.set(selectedToken, draft);
+    });
+    elements.addCurrent.addEventListener('click', () => {
+      const draft = addDrafts.get(selectedToken);
+      if (draft && currentState) draft.sha256 = currentState.entity.sha256;
+      render();
+    });
+    elements.addForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const draft = addDrafts.get(selectedToken);
+      if (!draft?.description?.trim()) return showNotice('请填写新增属性说明。', true);
+      if (draft.sha256 !== currentState?.entity.sha256) return showNotice('实体已更新，请先核对当前版本。', true);
+      const token = selectedToken;
+      void submitAction('add_field', { description: draft.description }, () => { addDrafts.delete(token); });
+    });
+    elements.confirm.addEventListener('click', () => { void submitAction('confirm'); });
+    elements.finalize.addEventListener('click', () => { void submitAction('finalize'); });
+    elements.handoff.addEventListener('click', () => { void requestHandoff(); });
+    window.addEventListener('message', receive);
+
+    /** 工坊菜单显示首页，实体审阅界面等待宿主传入文件或工具结果。 */
+    async function initialize() {
+      try {
+        await request('ui/initialize', {
+          protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.3.0' },
+          appCapabilities: {},
+        });
+        send({ method: 'ui/notifications/initialized', params: {} });
+        if (fileView) {
+          elements.connection.textContent = '正在等待 Codex 加载实体…';
+        } else {
+          elements.connection.hidden = true;
+          createAppWorkshop({ callTool }).show();
+        }
+      } catch (error) {
+        elements.connection.hidden = false;
+        elements.connection.textContent = `无法连接 Codex：${error.message}`;
+      }
+    }
+
+    void initialize();
+  </script>
+</body>
+</html>

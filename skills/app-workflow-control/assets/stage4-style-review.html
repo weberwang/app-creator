@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>全局视觉风格审阅</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    main { max-width: 980px; margin: auto; padding: 22px; }
+    h1 { margin: 0 0 16px; font-size: 1.3rem; }
+    h2 { margin: 0 0 5px; font-size: 1rem; }
+    p { overflow-wrap: anywhere; }
+    .recommendation { border: 1px solid GrayText; border-radius: 9px; padding: 15px 18px; }
+    .recommendation p { margin: 4px 0 0; white-space: pre-wrap; }
+    fieldset { border: 0; padding: 0; margin: 24px 0 0; min-width: 0; }
+    legend { padding: 0; margin-bottom: 12px; font-weight: 700; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
+    .style-option { display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
+    .style-option input { position: absolute; opacity: 0; }
+    .style-frame { display: block; border: 2px solid transparent; border-radius: 9px; overflow: hidden; background: color-mix(in srgb, CanvasText 8%, Canvas); }
+    .style-option input:checked + .style-frame { border-color: Highlight; }
+    .style-option input:focus-visible + .style-frame { outline: 3px solid Highlight; outline-offset: 3px; }
+    .style-image { display: block; width: 100%; aspect-ratio: 600 / 338; object-fit: cover; }
+    .style-name { display: block; font-weight: 650; margin: 7px 2px 0; }
+    .style-description { display: block; font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
+    .style-source { display: block; font-size: .77rem; color: GrayText; margin: 4px 2px 0; }
+    .style-option input:disabled ~ .style-name, .style-option input:disabled ~ .style-description { opacity: .75; }
+    .status { color: GrayText; margin: 18px 0 4px; }
+    .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
+    .notice.error { color: #a5001d; }
+    @media (prefers-color-scheme: dark) { .notice.error { color: #ffabb7; } }
+    .feedback-label { display: block; font-weight: 600; margin-bottom: 6px; }
+    button, textarea { font: inherit; color: CanvasText; background: Canvas; }
+    textarea { display: block; width: 100%; min-height: 5rem; resize: vertical; border: 1px solid GrayText; border-radius: 5px; padding: 8px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    button { border: 1px solid GrayText; border-radius: 5px; padding: 7px 12px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    @media (max-width: 480px) {
+      main { padding: 14px; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p id="connection" class="notice" role="status">正在连接 Codex…</p>
+    <article id="review" hidden>
+      <h1 id="title">全局视觉风格审阅</h1>
+      <section class="recommendation" aria-labelledby="recommendation-title">
+        <h2 id="recommendation-title">推荐风格</h2>
+        <strong id="recommended"></strong>
+        <p id="reason"></p>
+      </section>
+      <fieldset>
+        <legend>选择全局视觉风格</legend>
+        <div id="style-grid" class="grid"></div>
+      </fieldset>
+      <p id="status" class="status"></p>
+      <p id="notice" class="notice" role="status" aria-live="polite"></p>
+      <label class="feedback-label" for="feedback">修改说明</label>
+      <textarea id="feedback" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
+      <div class="actions">
+        <button id="approve" type="button">确认风格</button>
+        <button id="reject" type="button">提交修改意见</button>
+        <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+      </div>
+    </article>
+  </main>
+  <script>
+    'use strict';
+
+    const elements = {
+      connection: document.getElementById('connection'), review: document.getElementById('review'),
+      title: document.getElementById('title'), recommended: document.getElementById('recommended'),
+      reason: document.getElementById('reason'), grid: document.getElementById('style-grid'),
+      status: document.getElementById('status'), notice: document.getElementById('notice'),
+      feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
+      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+    };
+    const pendingCalls = new Map();
+    let sequence = 0;
+    let snapshot = null;
+    let selectedId = null;
+    let busy = false;
+
+    /** 验证方案引用，避免把另一份方案的决定显示为本次结果。 */
+    function validRef(ref) {
+      return typeof ref?.path === 'string' && Boolean(ref.path.trim()) && /^[a-f0-9]{64}$/.test(ref.sha256 ?? '');
+    }
+
+    /** 一次请求只接收相同编号的宿主响应，超时后可重试。 */
+    function request(method, params) {
+      const id = ++sequence;
+      return new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          pendingCalls.delete(id);
+          reject(new Error('操作超时，请重试。'));
+        }, 30000);
+        pendingCalls.set(id, { resolve, reject, timeout });
+        window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+      });
+    }
+
+    /** 冻结全部风格及参考图片，已提交的结果必须指向当前方案。 */
+    function validSnapshot(value) {
+      if (!value || value.reviewKind !== 'global-style' || typeof value.title !== 'string'
+        || typeof value.reason !== 'string' || !value.reason.trim() || !validRef(value.reviewRef)
+        || !['PENDING', 'APPROVED', 'REJECTED'].includes(value.decision)
+        || (value.decision === 'PENDING' && typeof value.token !== 'string')
+        || (value.decision !== 'PENDING' && !validRef(value.decisionRef))
+        || !Array.isArray(value.presets) || value.presets.length !== 12) return false;
+      const ids = new Set();
+      for (const preset of value.presets) {
+        if (!preset || typeof preset.id !== 'string' || !preset.id.trim()
+          || typeof preset.label !== 'string' || !preset.label.trim()
+          || typeof preset.description !== 'string' || !preset.description.trim()
+          || typeof preset.referenceTitle !== 'string' || !preset.referenceTitle.trim()
+          || !/^https:\/\/shared\.akamai\.steamstatic\.com\/store_item_assets\/steam\/apps\/.+\.jpg$/i.test(preset.imageUrl ?? '')) return false;
+        ids.add(preset.id);
+      }
+      return ids.size === 12 && ids.has(value.recommendedId)
+        && (value.decision !== 'APPROVED' || ids.has(value.selectedId));
+    }
+
+    /** 渲染已选状态，用户提交后锁定输入并开放主动交接。 */
+    function render() {
+      if (!snapshot) return;
+      const complete = snapshot.decision !== 'PENDING';
+      elements.connection.hidden = true;
+      elements.review.hidden = false;
+      elements.title.textContent = snapshot.title;
+      elements.recommended.textContent = snapshot.presets.find((preset) => preset.id === snapshot.recommendedId).label;
+      elements.reason.textContent = snapshot.reason;
+      elements.status.textContent = snapshot.decision === 'APPROVED' ? '风格已确认。'
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择风格并确认。';
+      elements.feedback.disabled = busy || complete;
+      elements.approve.disabled = busy || complete || !selectedId;
+      elements.reject.disabled = busy || complete;
+      elements.handoff.hidden = !complete;
+      elements.handoff.disabled = busy;
+      for (const label of elements.grid.children) {
+        const input = label.firstChild;
+        input.disabled = busy || complete;
+        input.checked = input.value === selectedId;
+      }
+      if (complete) elements.feedback.value = snapshot.feedback || '';
+    }
+
+    /** 每项从同一图集中读取固定网格区域，文本作为普通文本呈现。 */
+    function createStyleOption(preset) {
+      const label = document.createElement('label');
+      label.className = 'style-option';
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'game-style';
+      input.value = preset.id;
+      input.addEventListener('change', () => {
+        if (busy || snapshot.decision !== 'PENDING') return;
+        selectedId = preset.id;
+        render();
+      });
+      const frame = document.createElement('span');
+      frame.className = 'style-frame';
+      const picture = document.createElement('img');
+      picture.className = 'style-image';
+      picture.alt = `${preset.referenceTitle} 的风格参考图`;
+      picture.loading = 'lazy';
+      picture.referrerPolicy = 'no-referrer';
+      picture.src = preset.imageUrl;
+      frame.append(picture);
+      const name = document.createElement('span');
+      name.className = 'style-name';
+      name.textContent = preset.label;
+      const description = document.createElement('span');
+      description.className = 'style-description';
+      description.textContent = preset.description;
+      const source = document.createElement('span');
+      source.className = 'style-source';
+      source.textContent = `参考作品：${preset.referenceTitle}`;
+      label.append(input, frame, name, description, source);
+      return label;
+    }
+
+    /** 绑定首份合法快照，展示推荐及全部预设。 */
+    function openResult(result) {
+      if (snapshot) return;
+      const next = result?.structuredContent;
+      if (result?.isError || !validSnapshot(next)) {
+        elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取风格方案，请重新打开。';
+        return;
+      }
+      snapshot = next;
+      selectedId = next.selectedId || next.recommendedId;
+      elements.grid.replaceChildren(...next.presets.map(createStyleOption));
+      render();
+    }
+
+    /** 接收决定时复核令牌、方案、推荐、理由和完整预设列表。 */
+    async function submit(decision) {
+      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+      const feedback = elements.feedback.value.trim();
+      if (decision === 'REJECTED' && !feedback) {
+        elements.notice.textContent = '请填写修改说明。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      if (decision === 'APPROVED' && feedback) {
+        elements.notice.textContent = '请提交修改意见，或清空说明后确认。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
+      render();
+      try {
+        const result = await request('tools/call', {
+          name: 'submit_stage4_style_review',
+          arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
+            ...(decision === 'APPROVED' ? { selectedId } : {}) },
+        });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
+        const next = result?.structuredContent;
+        const matches = validSnapshot(next) && next.token === snapshot.token && next.decision === decision
+          && next.reviewRef.path === snapshot.reviewRef.path && next.reviewRef.sha256 === snapshot.reviewRef.sha256
+          && next.recommendedId === snapshot.recommendedId && next.reason === snapshot.reason
+          && JSON.stringify(next.presets) === JSON.stringify(snapshot.presets)
+          && (decision !== 'APPROVED' || next.selectedId === selectedId);
+        if (!matches) throw new Error('服务返回的审阅结果与当前方案不一致。');
+        snapshot = next;
+        elements.notice.textContent = decision === 'APPROVED' ? '已保存风格确认。' : '已保存修改意见。';
+      } catch (error) {
+        elements.notice.textContent = error.message;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 仅由用户主动通知 Codex 读取已经保存的决定。 */
+    async function handoff() {
+      if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+      busy = true;
+      render();
+      try {
+        const text = `$app-creator-workshop:app-workflow-control 请读取阶段 4 全局风格审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        elements.notice.textContent = '已请求 Codex 继续处理。';
+        elements.notice.classList.toggle('error', false);
+      } catch (error) {
+        elements.notice.textContent = `审阅已保存，通知未送达：${error.message}`;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 只接收父宿主发来的通知及当前请求的响应。 */
+    function receive(event) {
+      if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+      const message = event.data;
+      if (message.id !== undefined && !message.method) {
+        const pending = pendingCalls.get(message.id);
+        if (!pending) return;
+        pendingCalls.delete(message.id);
+        window.clearTimeout(pending.timeout);
+        if (message.error) pending.reject(new Error(message.error.message || '操作失败。'));
+        else pending.resolve(message.result);
+      } else if (message.method === 'ui/notifications/tool-result') {
+        openResult(message.params);
+      }
+    }
+
+    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
+    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    elements.handoff.addEventListener('click', () => { void handoff(); });
+    window.addEventListener('message', receive);
+
+    /** 和宿主建立连接后等待实际审阅内容。 */
+    async function initialize() {
+      try {
+        await request('ui/initialize', {
+          protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.6.2' }, appCapabilities: {},
+        });
+        window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+        if (!snapshot) elements.connection.textContent = '正在等待风格方案…';
+      } catch (error) {
+        elements.connection.textContent = `无法连接 Codex：${error.message}`;
+      }
+    }
+    void initialize();
+  </script>
+</body>
+</html>

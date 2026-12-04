@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { GAME_STACKS, STAGES, VERSION } from './constants.mjs';
+import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stackProfileLocation, WorkflowError } from './io.mjs';
 import { response } from './responses.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -20,19 +20,20 @@ export function isGameProject(work) {
 /** 为进度查询提供当前游戏阶段的下一步，无需探测或构建工程。 */
 function gameStageNext(work) {
   if (work.globalState === 'COMPLETE') return '按技术方案进入阶段 4';
-  if (work.stageId === PROJECT_STAGES[0]) return '人工确认玩法题材构想后完成一次 Grilling，再提交 game-stage';
-  if (work.stageId === PROJECT_STAGES[1]) return '取得当前 Game Loop 的人工确认后提交 game-stage';
-  return '确定模块接口、全局数据权威、公共宿主和验证交接，登记本栈模板并提交技术方案';
+  if (work.stageId === PROJECT_STAGES[0]) return '用 show_stage1_concept_review 展示玩法题材构想，用户确认后完成一次 Grilling，再提交 game-stage';
+  if (work.stageId === PROJECT_STAGES[1]) return '用 show_stage2_review 收集本版盈利模式选择和当前核心循环试玩确认，再提交 game-stage';
+  return '走查模块接口、全局数据权威、公共宿主和验证交接，用 show_stage3_review 送审确认，再提交 game-stage';
 }
 
 /** 只检查已提交的上游事实，游戏 PROJECT 不使用生产工作项的工程门。 */
 export function inspectGameProject(repo, work) {
   const blocking = [];
+  const completedStageIds = [];
   const completed = work.globalState === 'COMPLETE';
-  try { checkCompletedStages(repo, work, completed ? 3 : PROJECT_STAGES.indexOf(work.stageId)); }
+  try { checkCompletedStages(repo, work, completed ? 3 : PROJECT_STAGES.indexOf(work.stageId), completedStageIds); }
   catch (error) { blocking.push(error.message); }
   if (work.globalState === 'BLOCKED' && work.blockedRecord?.reason) blocking.push(work.blockedRecord.reason);
-  return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, next: [gameStageNext(work)], activeBatch: null };
+  return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, next: [gameStageNext(work)], activeBatch: null, completedStageIds };
 }
 
 /** 载入本栈唯一交付模板及其摘要，防止同名模板实际内容漂移。 */
@@ -82,6 +83,45 @@ function checkApproval(repo, approval, target, label) {
   }
 }
 
+/** 工坊确认额外复核实际决定文件，防止复制其他阶段、稿件或原型的答复。 */
+function checkCardApproval(repo, work, approval, target, label, { stage, directory, kind }) {
+  checkApproval(repo, approval, target, label);
+  if (!approval.cardDecisionRef && !approval.userMessageRef.startsWith('codex-panel:')) return;
+  const cardLabel = `${label}的工坊卡片决定`;
+  const ref = checkRef(repo, approval.cardDecisionRef, cardLabel);
+  const prefix = `${repoPath(repo, work.evidenceRoot).relative}/${directory}/`;
+  const record = decode(ref.content, cardLabel);
+  if (!ref.path.startsWith(prefix) || record?.schemaVersion !== VERSION || record.stage !== stage || record.kind !== kind
+    || record.workItemId !== work.workItemId || record.projectId !== work.projectId || record.stack !== work.stack
+    || record.decision !== 'APPROVED' || record.userMessageRef !== approval.userMessageRef || record.userText !== approval.userText
+    || !record.userMessageRef.startsWith('codex-panel:')
+    || record.targetRef?.path !== target.path || record.targetRef?.sha256 !== target.sha256) {
+    throw new WorkflowError(`${cardLabel}与当前审阅对象或人工确认不匹配`);
+  }
+  return record;
+}
+
+/** 阶段 2 校验试玩目标与说明，盈利选择单独核对实际选中的模式。 */
+function checkProductApprovals(repo, work, spec, prototype) {
+  const card = { stage: 2, directory: 'stage2-reviews' };
+  const loop = checkCardApproval(repo, work, spec.approval, prototype, 'Game Loop 人工验收', { ...card, kind: 'core-loop' });
+  if (loop) {
+    const brief = checkRef(repo, spec.approval.reviewRef, '核心循环审阅说明');
+    if (loop.reviewRef?.path !== brief.path || loop.reviewRef?.sha256 !== brief.sha256) {
+      throw new WorkflowError('核心循环卡片决定未绑定同一份试玩说明');
+    }
+  }
+  if (spec.monetizationReview !== undefined) {
+    const approval = spec.monetizationReview;
+    const brief = checkRef(repo, approval?.targetRef, '盈利模式审阅方案');
+    const decision = checkCardApproval(repo, work, approval, brief, '盈利模式确认', { ...card, kind: 'monetization' });
+    if (!decision || decision.selectedId !== approval.selectedId
+      || !STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === decision.selectedId)) {
+      throw new WorkflowError('盈利模式未绑定用户在卡片中实际选择的选项');
+    }
+  }
+}
+
 /** 分阶段核实立项、核心循环和技术方案交接证据。 */
 function checkStageSpec(repo, work, phase, spec) {
   if (spec?.schemaVersion !== VERSION || spec.workItemId !== work.workItemId || spec.projectId !== work.projectId ||
@@ -89,8 +129,9 @@ function checkStageSpec(repo, work, phase, spec) {
   if (phase === 1) {
     const concept = checkRef(repo, spec.conceptRef, '已确定的玩法题材构想');
     const initial = checkRef(repo, spec.approval?.targetRef, '初次人工确认的立项构想');
-    checkApproval(repo, spec.approval, initial, '立项人工确认');
-    if (initial.path !== concept.path || initial.sha256 !== concept.sha256) checkApproval(repo, spec.finalApproval, concept, '立项变更复核');
+    const card = { stage: 1, directory: 'stage1-concept-reviews' };
+    checkCardApproval(repo, work, spec.approval, initial, '立项人工确认', card);
+    if (initial.path !== concept.path || initial.sha256 !== concept.sha256) checkCardApproval(repo, work, spec.finalApproval, concept, '立项变更复核', card);
     const round = checkRef(repo, spec.grillingRef, '阶段 1 Grilling');
     const grilling = decode(round.content, '阶段 1 Grilling');
     if (spec.grillingAfterUserMessageRef !== spec.approval.userMessageRef || grilling?.schemaVersion !== VERSION ||
@@ -107,21 +148,32 @@ function checkStageSpec(repo, work, phase, spec) {
     if (!['start', 'action', 'resolution', 'feedback', 'result'].every((key) => typeof spec.gameLoop?.[key] === 'string' && spec.gameLoop[key].trim())) {
       throw new WorkflowError('Game Loop 须记录开始、动作、判定、反馈和结果');
     }
-    checkApproval(repo, spec.approval, prototype, 'Game Loop 人工验收');
+    checkProductApprovals(repo, work, spec, prototype);
   } else {
-    checkRef(repo, spec.architectureRef, '项目架构方案');
+    const architecture = checkRef(repo, spec.architectureRef, '项目架构方案');
     const { template, sha256 } = gameArchitectureTemplate(repo, work.stack);
     if (spec.templateVersion !== template.templateVersion || spec.templateSha256 !== sha256) {
       throw new WorkflowError('阶段 3 必须绑定当前技术栈的固定架构模板版本及 SHA-256');
+    }
+    if (spec.approval !== undefined) {
+      const card = checkCardApproval(repo, work, spec.approval, architecture, '技术方案人工确认',
+        { stage: 3, directory: 'stage3-reviews', kind: 'technical-plan' });
+      if (card && (card.basis?.templateVersion !== spec.templateVersion || card.basis?.templateSha256 !== spec.templateSha256)) {
+        throw new WorkflowError('技术方案卡片决定与当前固定架构模板不匹配');
+      }
+      if (card && card.basis.productStageSha256 !== work.gameStageRefs[2].sha256) {
+        throw new WorkflowError('技术方案卡片决定未绑定当前阶段 2 产品基线');
+      }
     }
   }
 }
 
 /** 复验保存过的阶段记录及其来源，失效时要求退回受影响阶段。 */
-function checkCompletedStages(repo, work, count) {
+function checkCompletedStages(repo, work, count, completedStageIds) {
   for (let phase = 1; phase <= count; phase += 1) {
     const ref = checkRef(repo, work.gameStageRefs?.[phase], `第 ${phase} 阶段记录`);
     checkStageSpec(repo, work, phase, decode(ref.content, `第 ${phase} 阶段记录`));
+    completedStageIds?.push(PROJECT_STAGES[phase - 1]);
   }
 }
 
@@ -143,7 +195,10 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
       requireFile(repo, specPath, '阶段记录');
       const file = repoPath(repo, specPath, '阶段记录');
       const bytes = readFileSync(file.absolute);
-      checkStageSpec(repo, work, phase, decode(bytes, '阶段记录'));
+      const spec = decode(bytes, '阶段记录');
+      // 审阅作为本次进入阶段 4 的条件，读取已完成记录时按其已登记的证据核对。
+      if (phase === 3 && !spec?.approval) throw new WorkflowError('阶段 3 必须取得当前技术方案的人工确认');
+      checkStageSpec(repo, work, phase, spec);
       work.gameStageRefs[phase] = { path: file.relative, sha256: digest(bytes) };
       work.stageId = PROJECT_STAGES[phase] ?? work.stageId;
       work.globalState = phase === PROJECT_STAGES.length ? 'COMPLETE' : 'INTAKE';

@@ -5,6 +5,13 @@ export const STAGES = Object.freeze([
   'commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering',
   'scene-production', 'cross-module-integration', 'global-integration-validation',
 ]);
+/** 阶段 2 盈利模式卡片选项，与产品定义中的四种模式一致。 */
+export const STAGE2_MONETIZATION_OPTIONS = Object.freeze([
+  { id: 'iap', label: '内购' },
+  { id: 'ads', label: '广告' },
+  { id: 'hybrid', label: '混合' },
+  { id: 'none', label: '本版暂无商业化' },
+]);
 /** 发布是独立授权的工作项，不属于默认研发阶段。 */
 export const WORK_STAGES = Object.freeze([...STAGES, 'release']);
 /** 工作项类型覆盖游戏场景、应用页面及瞬态显示层。 */

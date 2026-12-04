@@ -9,6 +9,7 @@ import { assertFrozenWorldHud, captureWorldHudAssets, isWorldHudReturn } from '.
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { validateVisualResearch } from './visual-research.mjs';
 import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
+import { assertDisplayPlanReview, needsDisplayPlanReview } from './display-plan-review.mjs';
 
 /** 沿用阶段归档固定视觉与模型依据，V3 同时固定真实关卡部件交接。 */
 export async function archiveModuleVisual(repo, work, to, fileDigest) {
@@ -140,7 +141,9 @@ export function assertFrozenModulePlan(repo, work, snapshot, { historical = fals
 }
 
 /** 校验 V1 冻结、当前全局方向和当前验收阶段的正式模块稿。 */
-export function assertModuleStage(repo, work, { loadWork, validateGlobalBaseline, assertVisualReview, verifyFoundation }, { enteringV2 = false, confirmingV2 = false, historical = false } = {}) {
+export function assertModuleStage(repo, work, {
+  loadWork, validateGlobalBaseline, assertVisualReview, validateHumanReview, verifyFoundation,
+}, { enteringV2 = false, draftingV2 = false, confirmingV2 = false, historical = false } = {}) {
   if (isDesignProposal(work)) {
     if (!enteringV2 && work.visual.stage !== 'V2') return;
     // 候选尚未生成时可直接冻结调研，不提前要求已经选定的全局基线。
@@ -154,7 +157,10 @@ export function assertModuleStage(repo, work, { loadWork, validateGlobalBaseline
   if (work.visual.stage === 'V2') {
     if (confirmingV2) {
       assertVisualReview(repo, work, 'V2');
-      assertModuleVisualDesign(repo, work, plan);
+      assertConfirmedDesign(repo, work, plan, validateHumanReview);
+    } else if (draftingV2 || work.visual.displayPlanDraftRef || work.visual.displayPlanReviewRef) {
+      // 主动申请出稿时，即使是无图空间路线，也须先确认本次要制作的二维表现。
+      assertDisplayPlanReview(repo, work, validateHumanReview);
     }
     return;
   }
@@ -167,13 +173,30 @@ export function assertModuleStage(repo, work, { loadWork, validateGlobalBaseline
     || !samePlanRef(repo, frozen.foundationVisualRef, work.foundationVisualRef)
     || !samePlanRef(repo, frozen.globalVisualBaselineRef, work.globalVisualBaselineRef)
     || !samePlanRef(repo, frozen.visual.modulePlanRef, work.visual.modulePlanRef)
+    || ((frozen.visual.displayPlanDraftRef || work.visual.displayPlanDraftRef)
+      && (frozen.visual.displayPlanDraftRevision !== work.visual.displayPlanDraftRevision
+        || !samePlanRef(repo, frozen.visual.displayPlanDraftRef, work.visual.displayPlanDraftRef)))
+    || ((frozen.visual.displayPlanReviewRef || work.visual.displayPlanReviewRef)
+      && !samePlanRef(repo, frozen.visual.displayPlanReviewRef, work.visual.displayPlanReviewRef))
     || !samePlanRef(repo, frozen.visual.moduleDesignRef, work.visual.moduleDesignRef)
     || !samePlanRef(repo, frozen.visual.moduleDesignReviewRef, work.visual.moduleDesignReviewRef)) {
     throw new WorkflowError('模块视觉稿或其确认已变化，须返回 V2');
   }
   assertVisualReview(repo, frozen, 'V2');
-  assertModuleVisualDesign(repo, frozen, plan);
+  assertConfirmedDesign(repo, frozen, plan, validateHumanReview);
   // V3 刚进入时尚未编写新阶段封套，沿用 V2 封套可通过本检查，继续推进时再由 V3 原生门核对。
   assertModuleDraftUnchanged(repo, frozen, work);
   if (['V4', 'V5'].includes(work.visual.stage)) assertLevelAssemblyHandoff(repo, work, plan, { historical });
+}
+
+/** 归档和后续验收同时核对已确认文字方案及其正式视觉稿。 */
+function assertConfirmedDesign(repo, work, plan, validateHumanReview) {
+  const design = assertModuleVisualDesign(repo, work, plan);
+  if (work.visual.displayPlanDraftRef || work.visual.displayPlanReviewRef || needsDisplayPlanReview(work, plan, design)) {
+    assertDisplayPlanReview(repo, work, validateHumanReview);
+    // 旧稿的人工确认只覆盖它实际依据的文字方案版本。
+    if (!samePlanRef(repo, design.displayPlanReviewRef, work.visual.displayPlanReviewRef)) {
+      throw new WorkflowError('V2 正式视觉稿未绑定当前显示清单确认，须按现行方案出稿并重新确认');
+    }
+  }
 }

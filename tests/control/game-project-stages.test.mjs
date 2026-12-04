@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
+import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { bindImplementation, submitPassingUnits } from './controller-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
@@ -38,6 +40,12 @@ function passed(result) {
 
 test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并持续有效', async (t) => {
   const { repo, call } = fixture(t);
+  const previousTokens = process.env.STAGE3_REVIEW_TOKENS_DIR;
+  process.env.STAGE3_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(() => {
+    if (previousTokens === undefined) delete process.env.STAGE3_REVIEW_TOKENS_DIR;
+    else process.env.STAGE3_REVIEW_TOKENS_DIR = previousTokens;
+  });
   const initial = ['--stack', 'phaser', '--type', 'PROJECT', '--id', 'game', '--objective', '玩法题材'];
   const standalone = passed(call('init', '--stack', 'phaser', '--type', 'MODULE', '--id', 'standalone', '--objective', '登记项目之前的独立任务'));
   assert.notEqual(call('init', ...initial, '--stage', 'requirements-scope').status, 0);
@@ -60,6 +68,10 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.notEqual(submit('same-message', { ...kickoff, approval: { ...approval, userMessageRef: 'user:grilling' },
     grillingAfterUserMessageRef: 'user:grilling' }).status, 0);
   assert.match(passed(submit('kickoff', { ...kickoff, grillingAfterUserMessageRef: approval.userMessageRef })).metadata.progress, /^进度 2·/);
+  const workshop = readAppWorkshop(repo, { workItemPath: projectPath });
+  assert.equal(workshop.current.stageId, 'requirements-scope');
+  assert.equal(workshop.stages[0].status, 'completed');
+  assert.equal(workshop.stages[1].status, 'current');
 
   const prototypeRef = write(repo, 'prototype.mjs', '游玩原型入口');
   const definition = {
@@ -76,9 +88,38 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   })).metadata.progress, /^进度 3·/);
 
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
-  const architecture = { stage: 3, architectureRef: write(repo, 'docs/architecture.md', '采矿模块、撤离接口及显示挂载'), templateVersion: template.templateVersion, templateSha256: sha256 };
-  assert.notEqual(submit('wrong-template', { ...architecture, templateVersion: 'unity-game-1.0' }).status, 0);
-  assert.equal(passed(submit('architecture', architecture)).metadata.progress, '进度 3·已完成');
+  const architecturePath = 'docs/architecture.md';
+  const architectureTarget = { workItemPath: projectPath, architecturePath };
+  const draft = write(repo, architecturePath, '采矿模块、撤离接口及显示挂载');
+  const architecture = { stage: 3, architectureRef: draft, templateVersion: template.templateVersion, templateSha256: sha256 };
+  assert.match(submit('unapproved-architecture', architecture).stderr, /人工确认/);
+  const card = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
+  assert.deepEqual(card.reviewRef, draft);
+  assert.equal(card.templateVersion, template.templateVersion);
+  assert.equal(card.templateSha256, sha256);
+  const feedback = await callStage3ReviewTool(repo, 'submit_stage3_review', {
+    token: card.token, decision: 'REJECTED', feedback: '补充撤离失败后的恢复规则',
+  });
+  assert.equal(feedback.feedback, '补充撤离失败后的恢复规则');
+  architecture.architectureRef = write(repo, architecturePath, '采矿模块、撤离接口、显示挂载和撤离失败恢复规则');
+  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
+
+  /** 模拟卡片确认并通过只读入口回读可提交的阶段证据。 */
+  async function confirmArchitecture() {
+    const pending = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
+    await callStage3ReviewTool(repo, 'submit_stage3_review', { token: pending.token, decision: 'APPROVED' });
+    return callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget);
+  }
+
+  const confirmed = await confirmArchitecture();
+  const accepted = { ...architecture, approval: confirmed.approval };
+  assert.match(submit('wrong-template', { ...accepted, templateVersion: 'unity-game-1.0' }).stderr, /模板版本/);
+  const receipt = JSON.parse(readFileSync(join(repo, confirmed.decisionRef.path), 'utf8'));
+  const wrongReceipt = write(repo, confirmed.decisionRef.path.replace(/[^/]+$/, 'wrong-template.json'),
+    { ...receipt, basis: { ...receipt.basis, templateSha256: '0'.repeat(64) } });
+  assert.match(submit('wrong-receipt', { ...accepted, approval: { ...accepted.approval, cardDecisionRef: wrongReceipt } }).stderr,
+    /卡片决定与当前固定架构模板不匹配/);
+  assert.equal(passed(submit('architecture', accepted)).metadata.progress, '进度 3·已完成');
   assert.equal(passed(call('check', ...shared)).metadata.progress, '进度 3·已完成');
   const compactProgress = call('status', ...shared, '--progress');
   assert.equal(compactProgress.status, 0);
@@ -135,6 +176,9 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const rolledBack = passed(call('game-stage', ...shared, '--return-to', '2', '--reason', '核心循环变更'));
   assert.equal(rolledBack.metadata.progress, '进度 2·返工中');
   assert.deepEqual(Object.keys(loadWork(repo, projectPath).gameStageRefs), ['1']);
+  const reopened = readAppWorkshop(repo, { workItemPath: projectPath });
+  assert.equal(reopened.stages[0].status, 'completed');
+  assert.equal(reopened.stages[2].status, 'pending');
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 3 方案尚未完成/);
   assert.match(call('visual-stage', '--work-item', module, '--to', 'V2').stderr, /技术方案|阶段 3/);
   assert.match(call('reuse-visual', '--work-item', module, '--source-work-item', standalone.metadata.workItemPath,
@@ -149,7 +193,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const changedPrototype = write(repo, 'prototype-v2.mjs', '新的可玩候选');
   passed(submit('new-product', { ...definition, prototypeRef: changedPrototype,
     approval: { ...approval, targetRef: changedPrototype, userMessageRef: 'user:loop-v2' } }));
-  passed(submit('architecture', architecture));
+  assert.match(submit('old-architecture-approval', accepted).stderr, /当前阶段 2 产品基线/);
+  passed(submit('architecture-v2', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 1–3 基线已变更/);
 });
 

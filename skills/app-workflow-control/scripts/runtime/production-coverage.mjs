@@ -75,7 +75,8 @@ function reservedEvidencePaths(repo, work) {
   for (const dependency of work.productionDependencies ?? []) add(dependency.workItemRef?.path);
   for (const path of collectSampleControlReferences(repo, work)) add(path);
   const visual = work.visual;
-  for (const key of ['coverageRef', 'integrationEvidenceRef', 'functionBaselineRef', 'modulePlanRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'moduleRuntimeRef', 'versionDesignSnapshotRef', 'modelBaselineRef', 'modelProductionBasisRef', 'sceneDesignRef', 'domainEvidenceRef', 'levelAssemblyRef', 'levelAssemblySnapshotRef']) add(visual?.[key]?.path);
+  for (const key of ['coverageRef', 'integrationEvidenceRef', 'functionBaselineRef', 'modulePlanRef', 'displayPlanDraftRef', 'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'moduleRuntimeRef', 'versionDesignSnapshotRef', 'modelBaselineRef', 'modelProductionBasisRef', 'sceneDesignRef', 'domainEvidenceRef', 'levelAssemblyRef', 'levelAssemblySnapshotRef']) add(visual?.[key]?.path);
+  if (visual?.displayPlanReviewRef?.path) add(readJson(repo, visual.displayPlanReviewRef.path, 'V2 显示清单确认').targetRef);
   const versionVisual = work.productionScopeRef ? validateProductionScope(repo, work)?.scope.versionVisual : null;
   if (versionVisual) {
     versionVisual.workItemPaths.forEach(add);

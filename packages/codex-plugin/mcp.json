@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "app-creator-workshop": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/skills/app-workflow-control/scripts/module-entity-review-mcp.mjs"]
+    }
+  }
+}

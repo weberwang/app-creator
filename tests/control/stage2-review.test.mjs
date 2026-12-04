@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { advanceGameStage } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
+import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
+import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
+import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+
+/** 在隔离项目通过阶段 1，生成真实可校验的阶段 2 工件。 */
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'stage2-project-review-'));
+  const repo = join(root, 'project');
+  await mkdir(repo);
+  const original = process.env.STAGE2_REVIEW_TOKENS_DIR;
+  process.env.STAGE2_REVIEW_TOKENS_DIR = join(root, 'tokens');
+  t.after(async () => {
+    if (original === undefined) delete process.env.STAGE2_REVIEW_TOKENS_DIR;
+    else process.env.STAGE2_REVIEW_TOKENS_DIR = original;
+    await rm(root, { recursive: true, force: true });
+  });
+  const { metadata: { workItemPath } } = await initializeWork({
+    repo, args: { id: 'game', type: 'PROJECT', stack: 'phaser', objective: '设计轨道采矿' },
+  });
+
+  /** 按流程记录使用实际文件路径和冻结摘要。 */
+  async function put(path, value) {
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    await mkdir(dirname(join(repo, path)), { recursive: true });
+    await writeFile(join(repo, path), text);
+    return { path, sha256: createHash('sha256').update(text).digest('hex') };
+  }
+
+  /** 使用正常阶段推进路径检查卡片决定是否足以放行。 */
+  async function advance(stage, spec) {
+    const { path: specPath } = await put(`stages/${stage}.json`, {
+      schemaVersion: '1.0', workItemId: 'game', projectId: 'default-project', stack: 'phaser', stage, ...spec,
+    });
+    return advanceGameStage({ repo, workItem: workItemPath, specPath, loadWork });
+  }
+
+  const conceptRef = await put('docs/concept.md', '收集矿石并在风暴前返回飞船。');
+  const grillingRef = await put('stages/grilling.json', {
+    schemaVersion: '1.0', workItemId: 'game', status: 'CLOSED', userMessageRef: 'user:grilling',
+    decisions: [{ question: '在哪结束？', answer: '返回船舱', userMessageRef: 'user:grilling' }],
+  });
+  await advance(1, { conceptRef, grillingRef, grillingAfterUserMessageRef: 'user:concept',
+    approval: { decision: 'APPROVED', targetRef: conceptRef, userMessageRef: 'user:concept', userText: '确认构想' } });
+  const coreBrief = await put('docs/core.md', '启动原型，采矿达到目标后返回船舱，观察结算反馈。');
+  const prototype = await put('prototype/start.html', '<title>轨道采矿原型</title>');
+  const monetizationBrief = await put('docs/monetization.md', '本版推荐暂无商业化，以完整免费循环验证核心体验。');
+  const core = { kind: 'core-loop', briefPath: coreBrief.path, prototypePath: prototype.path };
+  const monetization = { kind: 'monetization', briefPath: monetizationBrief.path };
+  return { repo, workItemPath, put, advance, core, monetization, coreBrief, prototype,
+    /** 展示新卡或只读回看当前稿。 */
+    card: (target, name = SHOW_STAGE2_REVIEW) => callStage2ReviewTool(repo, name, { workItemPath, ...target }),
+    /** 模拟卡片用户提交，业务凭据由持久层生成。 */
+    submit: (card, args) => callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, ...args }),
+  };
+}
+
+test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片失效', async (t) => {
+  const { repo, workItemPath, card, submit, put, core, monetization, prototype } = await fixture(t);
+  await assert.rejects(card({ ...core, prototypePath: undefined }), /须提供原型路径/);
+  const modeCard = await card(monetization);
+  assert.deepEqual(modeCard.options.map(({ id }) => id), ['iap', 'ads', 'hybrid', 'none']);
+  const loopCard = await card(core);
+  assert.deepEqual(loopCard.prototypeRef, prototype);
+  assert.equal(loopCard.options, undefined);
+  await transitionWork({ repo, workItem: workItemPath, to: 'BLOCKED', args: { reason: '等待两项审阅' } });
+  await assert.rejects(submit(modeCard, { decision: 'APPROVED' }), /选择有效的盈利模式/);
+  await assert.rejects(submit(loopCard, { decision: 'APPROVED', selectedId: 'none' }), /不接受盈利模式选项/);
+  const selected = await submit(modeCard, { decision: 'APPROVED', selectedId: 'none' });
+  assert.equal(selected.selectedId, 'none');
+  assert.equal(selected.approval.userText, '确认盈利模式：本版暂无商业化');
+  assert.equal((await card(core, 'read_stage2_review')).decision, 'PENDING');
+  await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' }), /已有审阅决定/);
+
+  await put(prototype.path, '<title>轨道采矿原型修订版</title>');
+  await assert.rejects(submit(loopCard, { decision: 'APPROVED' }), /原型或轮次已变化/);
+  const revised = await card(core);
+  const rejected = await submit(revised, { decision: 'REJECTED', feedback: '补充结算提示' });
+  assert.equal(rejected.feedback, '补充结算提示');
+  assert.equal(rejected.approval, undefined);
+  assert.deepEqual((await card(monetization, 'read_stage2_review')).approval, selected.approval);
+});
+
+test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利模式凭据', async (t) => {
+  const { card, submit, put, advance, core, monetization, coreBrief, prototype } = await fixture(t);
+  const mode = await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'ads' });
+  const loop = await submit(await card(core), { decision: 'APPROVED' });
+  const spec = {
+    productRef: await put('docs/product.md', '本版为广告模式，核心循环免费。'),
+    prototypeRef: prototype,
+    gameLoop: { start: '进入矿区', action: '收集矿石', resolution: '返回船舱', feedback: '显示结算', result: '矿石入库' },
+    approval: loop.approval,
+    monetizationReview: mode.approval,
+  };
+  assert.deepEqual(loop.approval.reviewRef, coreBrief);
+  await assert.rejects(advance(2, { ...spec, monetizationReview: { ...mode.approval, selectedId: 'none' } }), /实际选择/);
+  await assert.rejects(advance(2, { ...spec, approval: { ...loop.approval, cardDecisionRef: mode.decisionRef } }), /卡片决定.*不匹配/);
+  await put(core.briefPath, '修改后的试玩说明');
+  await assert.rejects(advance(2, spec), /审阅说明.*SHA-256/);
+  const updated = await submit(await card(core), { decision: 'APPROVED' });
+  const done = await advance(2, { ...spec, approval: updated.approval });
+  assert.match(done.metadata.progress, /^进度 3·/);
+  await assert.rejects(card(core), /不处于游戏产品定义阶段/);
+});

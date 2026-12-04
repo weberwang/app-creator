@@ -66,6 +66,18 @@ export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
   const targets = [contract.directionRef, contract.spatialSpecRef];
   if (work.visual.hud?.targets?.length) targets.push(work.visual.hud.targets[0].referenceTarget);
   const plan = fixture.read(work.visual.modulePlanRef);
+  // 二维稿和 HUD 复用同一份合成显示清单，纯空间场景也允许携带该确认。
+  const displayPlan = fixture.write(`spec/display-plan${suffix}.json`, {
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
+    modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    designSummary: '根据模块和空间设计显示内容',
+    entities: [{ id: 'hud', name: '显示状态', fields: [{ id: 'label', name: '标签', type: 'string', meaning: '当前状态' }] }],
+  });
+  work.visual.displayPlanReviewRef = fixture.write(`reviews/display-plan${suffix}.json`, {
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
+    stage: 'V2', purpose: 'display-plan', decision: 'APPROVED',
+    userMessageRef: 'test-only://display-plan', targetRef: displayPlan.path, targetSha256: displayPlan.sha256,
+  });
   const designEntries = plan.entries.filter((entry) => ['state', 'step', 'transition', 'progress'].includes(entry.kind));
   const entries = targets.map((targetRef, index) => ({
     kind: designEntries[index].kind, id: designEntries[index].id, targetRef,
@@ -80,7 +92,7 @@ export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
   }
   work.visual.moduleDesignRef = fixture.write(`spec/module-design${suffix}.json`, {
     schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.visual.modulePlanRef,
-    baselineRef: work.globalVisualBaselineRef, entries,
+    baselineRef: work.globalVisualBaselineRef, displayPlanReviewRef: work.visual.displayPlanReviewRef, entries,
     ...worldViewFixture(fixture, contract.scopeIds, work.visual.hud, suffix),
   });
   work.visual.moduleDesignReviewRef = fixture.write(`reviews/module-design${suffix}.json`, {

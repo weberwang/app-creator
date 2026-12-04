@@ -1,0 +1,522 @@
+#!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline';
+import {
+  inspectEntityReview,
+  inspectEntityReviewForFinalization,
+  recordEntityDecision,
+  resolveEntityDecision,
+  finalizeEntityReview,
+} from './runtime/module-entity-review-store.mjs';
+import { formatEntityGrid } from './runtime/module-entity-review-grid.mjs';
+import { entityPanelTools, callEntityPanelTool, ENTITY_PANEL_UI, SHOW_ENTITY_TOOL } from './runtime/module-entity-panel-tools.mjs';
+import { appWorkshopTools, appWorkshopResources, readAppWorkshopResource, callAppWorkshopTool, READ_WORKSHOP_STAGE } from './runtime/app-workshop-tools.mjs';
+import { readEntityPanelLink } from './runtime/module-entity-panel-links.mjs';
+import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, stage1ConceptReviewTools, STAGE1_CONCEPT_REVIEW_UI } from './runtime/stage1-concept-review-tools.mjs';
+import { callStage2ReviewTool, SHOW_STAGE2_REVIEW, stage2ReviewTools, STAGE2_REVIEW_UI } from './runtime/stage2-review-tools.mjs';
+import { callStage3ReviewTool, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REVIEW_UI } from './runtime/stage3-review-tools.mjs';
+import { callStage4StyleReviewTool, SHOW_STAGE4_STYLE_REVIEW, stage4StyleReviewTools, STAGE4_STYLE_REVIEW_UI } from './runtime/stage4-style-review-tools.mjs';
+import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
+import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
+
+/** 可被 MCP 客户端调用的数据实体审阅操作。 */
+const TOOL = Object.freeze({
+  list: 'list_v1_entities',
+  decide: 'request_v1_entity_decision',
+  resolve: 'resolve_v1_entity_decision',
+  finalize: 'finalize_v1_entity_review',
+});
+
+/** 一项用户决定对应一次原生表单，避免由模型填写用户意见。 */
+const ACTION = Object.freeze({
+  review: 'review', confirm: 'confirm', editEntity: 'edit_entity', addEntity: 'add_entity',
+  editField: 'edit_field', deleteField: 'delete_field', addField: 'add_field',
+});
+
+/** 原生审阅表单的操作选项由用户从实体的当前快照中选择。 */
+const REVIEW_OPERATIONS = new Map([
+  ['新增属性', ACTION.addField],
+  ['修改数据项', ACTION.editField],
+  ['删除数据项', ACTION.deleteField],
+  ['确认当前实体', ACTION.confirm],
+]);
+const NO_FIELD = '无需选择数据项';
+
+const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-11-25']);
+const repo = process.cwd();
+const pendingRequests = new Map();
+const activeCalls = new Map();
+let clientCapabilities = {};
+let initialized = false;
+let nextRequestId = 0;
+
+/** 工具参数只接受相对项目路径，路径边界由存储层再次检查。 */
+const paths = {
+  planPath: { type: 'string', description: '项目内 V1 模块方案的相对路径。' },
+  reviewPath: { type: 'string', description: '项目内当前轮审阅记录的相对路径。' },
+};
+const commonRequired = ['planPath', 'reviewPath'];
+const linkToken = { type: 'string', pattern: '^[A-Za-z0-9_-]{32}$', description: 'Codex 内嵌审阅面板提供的实体链接令牌。' };
+
+/** 构造明确且不允许额外字段的 MCP 输入合同。 */
+function schema(properties, required, { supportsLink = false } = {}) {
+  return {
+    type: 'object', properties: { ...paths, ...(supportsLink && { linkToken }), ...properties },
+    required: supportsLink ? required : [...commonRequired, ...required], additionalProperties: false,
+  };
+}
+
+/** 列表展示及后续按钮使用同一组实际工具，不提供自行写入确认的入口。 */
+const tools = [
+  {
+    name: TOOL.list,
+    title: '查看 V1 数据实体',
+    description: '用方案路径和审阅路径读取模块，或用 linkToken 读取面板所指实体及待回写请求。',
+    inputSchema: schema({}, [], { supportsLink: true }),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: TOOL.decide,
+    title: '确认或修改数据实体',
+    description: '打开包含新增、逐项修改、删除和确认的 Codex 原生表单。常规审阅使用 review 动作。',
+    inputSchema: schema({
+      action: { type: 'string', enum: Object.values(ACTION) },
+      planSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      key: { type: 'string', description: '当前实体的稳定标识。' },
+      sha256: { type: 'string', pattern: '^[a-f0-9]{64}$', description: '用户看到的实体版本摘要。' },
+      fieldId: { type: 'string', description: '修改或删除时的属性标识。' },
+    }, ['action', 'planSha256']),
+  },
+  {
+    name: TOOL.resolve,
+    title: '登记数据实体反馈的回写结果',
+    description: '按数据反馈重新调整模块设计和受影响内容后，用方案路径和审阅路径或 linkToken 登记回写。随后交用户重新审阅。新增属性还须提供新增字段标识。',
+    inputSchema: schema({
+      requestId: { type: 'string' },
+      keys: { type: 'array', items: { type: 'string' }, minItems: 1 },
+      fieldIds: { type: 'array', items: { type: 'string' }, minItems: 1 },
+    }, ['requestId', 'keys'], { supportsLink: true }),
+  },
+  {
+    name: TOOL.finalize,
+    title: '冻结已确认的数据实体',
+    description: '核对所有实体和修改请求，并在 Codex 原生表单取得最终确认后封存。',
+    inputSchema: schema({}, []),
+  },
+  ...appWorkshopTools,
+  ...entityPanelTools,
+  ...stage1ConceptReviewTools,
+  ...stage2ReviewTools,
+  ...stage3ReviewTools,
+  ...stage4StyleReviewTools,
+  ...v2SketchReviewTools,
+  ...stage5ReviewTools,
+];
+
+/** 用单行 JSON-RPC 传送消息，stdout 保持 MCP 协议专用。 */
+function send(message) {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+}
+
+/** 将存储层状态同时交给客户端和模型，便于继续对照实际定义。 */
+function result(value, text = JSON.stringify(value)) {
+  const structuredContent = value && typeof value === 'object' && !Array.isArray(value) ? value : { value };
+  return { content: [{ type: 'text', text }], structuredContent };
+}
+
+/** 展示实际属性的固定网格，原生表单使用纯文本。 */
+function entityText(entity) {
+  const details = (entity.attributes ?? []).map(({ name, value }) => `${name}：${typeof value === 'string' ? value : JSON.stringify(value)}`);
+  return [`实体：${entity.name}`, `说明：${entity.description}`, ...details, '', formatEntityGrid(entity)].join('\n');
+}
+
+/** 对话以等宽文本呈现网格，工具数据仍提供全部实体的结构化状态。 */
+function stateText(state) {
+  const stateLabels = { confirmed: '已确认', pending: '待确认', 'change-requested': '等待回写' };
+  const sections = state.entities.map((entity) =>
+    `${entity.name}（${stateLabels[entity.status] ?? entity.status}）\n${entity.description}\n\n\`\`\`text\n${formatEntityGrid(entity)}\n\`\`\``);
+  return sections.length ? sections.join('\n\n') : '当前模块没有数据实体。';
+}
+
+/** 限制模型输入为所声明的参数，防止伪造用户表单字段。 */
+function validateArguments(name, args) {
+  const definition = tools.find((tool) => tool.name === name);
+  if (!definition) throw new Error(`未知工具：${name}`);
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具参数必须为对象');
+  for (const key of Object.keys(args)) {
+    if (!Object.hasOwn(definition.inputSchema.properties, key)) throw new Error(`不支持的参数：${key}`);
+  }
+  for (const key of definition.inputSchema.required ?? []) {
+    if (!(key in args)) throw new Error(`缺少参数：${key}`);
+  }
+  for (const [key, value] of Object.entries(args)) {
+    const property = definition.inputSchema.properties[key];
+    if (property.type === 'string' && (typeof value !== 'string' || !value.trim())) throw new Error(`${key} 必须是非空文本`);
+    if (property.type === 'array') {
+      if (!Array.isArray(value) || value.length < (property.minItems ?? 0)) throw new Error(`${key} 必须是有效数组`);
+      if (property.items?.type === 'string' && value.some((item) => typeof item !== 'string' || !item.trim())) {
+        throw new Error(`${key} 必须是非空文本数组`);
+      }
+    }
+    if (property.pattern && !new RegExp(property.pattern).test(value)) throw new Error(`${key} 格式无效`);
+    if (property.enum && !property.enum.includes(value)) throw new Error(`${key} 不受支持`);
+  }
+}
+
+/** 面板所在聊天可能没有项目工作路径，允许用实际链接恢复该实体的授权范围。 */
+async function toolTarget(args) {
+  if (args.linkToken) {
+    if (args.planPath || args.reviewPath) throw new Error('链接令牌不可与方案路径混用');
+    const binding = await readEntityPanelLink(args.linkToken);
+    return { workspace: binding.repo, target: binding.target, binding };
+  }
+  if (!args.planPath || !args.reviewPath) throw new Error('请提供方案路径和审阅路径，或提供已生成的实体链接令牌');
+  return { workspace: repo, target: { planPath: args.planPath, reviewPath: args.reviewPath } };
+}
+
+/** 链接授权的查看和回写只覆盖对应实体，普通工作流继续按模块处理。 */
+function restrictLinkedState(state, binding) {
+  if (!binding) return state;
+  const entities = state.entities.filter(({ key }) => key === binding.key);
+  if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId || !entities.length) {
+    throw new Error('实体或模块身份已变化，请重新生成审阅链接');
+  }
+  const pendingRequests = state.pendingRequests.filter(({ key }) => key === binding.key);
+  return { ...state, entities, pendingRequests, pendingAdditions: 0, pendingModifications: pendingRequests.length };
+}
+
+/** 发起 MCP 客户端请求，客户端取消时同步撤销尚未返回的原生表单。 */
+function askClient(method, params, signal) {
+  if (signal.aborted) return Promise.reject(new Error('请求已取消'));
+  const id = `entity-review-${++nextRequestId}`;
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      if (!pendingRequests.delete(id)) return;
+      send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: '调用已取消' } });
+      reject(new Error('请求已取消'));
+    };
+    const finish = (fn, value) => {
+      signal.removeEventListener('abort', abort);
+      fn(value);
+    };
+    pendingRequests.set(id, {
+      resolve: (value) => finish(resolve, value),
+      reject: (error) => finish(reject, error),
+    });
+    signal.addEventListener('abort', abort, { once: true });
+    send({ jsonrpc: '2.0', id, method, params });
+  });
+}
+
+/** 根据决策类型检查实体和字段，避免同名对象或过期目标被误操作。 */
+function decisionContext(state, args) {
+  if (state.planSha256 !== args.planSha256) throw new Error('模块方案已变化，请重新查看实体');
+  if (args.action === ACTION.addEntity) {
+    if (args.key || args.sha256 || args.fieldId) throw new Error('新增实体不能指定已有实体或属性');
+    return {};
+  }
+  if (!args.key || !args.sha256) throw new Error('该操作需要实体标识及其版本摘要');
+  const entity = state.entities.find((item) => item.key === args.key);
+  if (!entity || entity.sha256 !== args.sha256) throw new Error('数据实体已变化，请重新查看实体');
+  if ([ACTION.editField, ACTION.deleteField].includes(args.action)) {
+    if (!args.fieldId) throw new Error('该操作需要属性标识');
+    const field = entity.fields.find((item) => item.id === args.fieldId);
+    if (!field) throw new Error('属性不存在，请重新查看实体');
+    return { entity, field };
+  }
+  if (args.fieldId) throw new Error('该操作不接受属性标识');
+  return { entity };
+}
+
+/** 用可读字段名和稳定标识生成数据项选项，重名属性也能分别操作。 */
+function fieldChoices(entity) {
+  // 行号保证选项唯一，字段名和标识中包含括号时也不会拼出相同的键。
+  return new Map(entity.fields.map(({ id, name }, index) => [`${index + 1}. ${name || id}（${id}）`, id]));
+}
+
+/** 同一张原生表单提供新增输入、数据项操作和本实体确认。 */
+function entityReviewForm(entity) {
+  const choices = fieldChoices(entity);
+  const operations = [...REVIEW_OPERATIONS.keys()].filter((name) => choices.size
+    || ![ACTION.editField, ACTION.deleteField].includes(REVIEW_OPERATIONS.get(name)));
+  return {
+    mode: 'form',
+    message: `请选择操作。新增属性时填写说明；修改或删除时选择数据项。\n\n${entityText(entity)}`,
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        operation: { type: 'string', title: '操作', enum: operations },
+        ...(choices.size && { field: { type: 'string', title: '数据项', enum: [NO_FIELD, ...choices.keys()], default: NO_FIELD } }),
+        description: { type: 'string', title: '新增或修改说明', description: '新增或修改属性时填写自然语言。' },
+      },
+      required: ['operation'],
+    },
+  };
+}
+
+/** 将菜单提交转成既有单项决定，操作目标来自真实表单答复。 */
+function selectedReviewAction(args, response, entity) {
+  const content = acceptedContent(response);
+  if (!content) return null;
+  const action = REVIEW_OPERATIONS.get(content.operation);
+  if (!action) throw new Error('请选择有效的审阅操作');
+  const fieldId = fieldChoices(entity).get(content.field);
+  const usesField = [ACTION.editField, ACTION.deleteField].includes(action);
+  if (usesField && !fieldId) throw new Error('请选择要操作的数据项');
+  if (!usesField && fieldId) throw new Error('请选择「无需选择数据项」后提交');
+  // 用户已经输入的说明不能因误选确认或删除而被悄悄丢弃。
+  if ([ACTION.confirm, ACTION.deleteField].includes(action) && typeof content.description === 'string' && content.description.trim()) {
+    throw new Error('请用新增或修改操作提交已填写的说明');
+  }
+  return {
+    args: { ...args, action, ...(usesField && { fieldId }) },
+    response: { action: response.action, content: { description: content.description, confirm: true } },
+  };
+}
+
+/** 按操作生成简单原生表单，实际名称、类型和说明来自当前实体版本。 */
+function decisionForm(args, context) {
+  const { entity, field } = context;
+  if (args.action === ACTION.review) return entityReviewForm(entity);
+  const descriptions = {
+    [ACTION.confirm]: '请确认以下数据实体。',
+    [ACTION.editEntity]: '请填写修改后的实体说明。',
+    [ACTION.addEntity]: '请用自然语言说明要新增的数据实体。',
+    [ACTION.editField]: `请修改属性「${field?.name ?? ''}」的说明。可以在说明中提出类型、名称或约束的调整。`,
+    [ACTION.deleteField]: `请确认删除属性「${field?.name ?? ''}」。`,
+    [ACTION.addField]: '请用自然语言说明要新增的属性。',
+  };
+  const confirmation = args.action === ACTION.confirm || args.action === ACTION.deleteField;
+  const properties = confirmation
+    ? { confirm: { type: 'boolean', title: '确认', description: '勾选后提交本次决定。', default: false } }
+    : { description: {
+      type: 'string', title: '说明', description: '使用自然语言填写。', minLength: 1,
+      ...((args.action === ACTION.editEntity || args.action === ACTION.editField)
+        && { default: args.action === ACTION.editEntity ? entity.description : field.meaning }),
+    } };
+  return {
+    mode: 'form',
+    message: `${descriptions[args.action]}${entity ? `\n\n${entityText(entity)}` : ''}`,
+    requestedSchema: { type: 'object', properties, required: [confirmation ? 'confirm' : 'description'] },
+  };
+}
+
+/** 只接受来自宿主的有效表单返回，取消和拒绝保持当前审阅状态。 */
+function acceptedContent(response) {
+  if (!response || !['accept', 'decline', 'cancel'].includes(response.action)) throw new Error('用户表单响应无效');
+  if (response.action !== 'accept') return null;
+  const content = response.content;
+  if (!content || typeof content !== 'object' || Array.isArray(content)) throw new Error('用户表单内容无效');
+  return content;
+}
+
+/** 将真实表单响应转换为存储层接受的用户决定，拒绝无效或隐式确认。 */
+function decisionInput(args, response, context) {
+  const content = acceptedContent(response);
+  if (!content) return null;
+  const confirmation = args.action === ACTION.confirm || args.action === ACTION.deleteField;
+  if (confirmation && content.confirm !== true) throw new Error('用户尚未勾选确认');
+  if (!confirmation && (typeof content.description !== 'string' || !content.description.trim())) throw new Error('用户说明不能为空');
+  if (args.action === ACTION.editEntity
+    && content.description.replace(/\r\n?/g, '\n') === context.entity.description.replace(/\r\n?/g, '\n')) {
+    throw new Error('实体说明尚未修改');
+  }
+  const common = { planSha256: args.planSha256 };
+  if (args.action === ACTION.addEntity) return { ...common, description: content.description };
+  const base = { ...common, key: args.key, sha256: args.sha256 };
+  if (args.action === ACTION.confirm) return { ...base, description: context.entity.description };
+  if (args.action === ACTION.editEntity) return { ...base, description: content.description };
+  if (args.action === ACTION.editField) return { ...base, fieldChange: { action: 'edit', fieldId: args.fieldId, description: content.description } };
+  if (args.action === ACTION.deleteField) return { ...base, fieldChange: { action: 'delete', fieldId: args.fieldId } };
+  return { ...base, fieldChange: { action: 'add', description: content.description } };
+}
+
+/** 同一能力检查用于逐项审阅和最终确认。 */
+function requireNativeForm() {
+  if (!Object.hasOwn(clientCapabilities, 'elicitation')) {
+    throw new Error('MCP_CLIENT_ELICITATION_UNAVAILABLE：当前 Codex 客户端未提供原生表单');
+  }
+}
+
+/** 先核对当前快照，再等待用户通过宿主原生表单作出真实决定。 */
+async function requestDecision(target, args, signal) {
+  requireNativeForm();
+  const state = await inspectEntityReview(repo, target);
+  const context = decisionContext(state, args);
+  const response = await askClient('elicitation/create', decisionForm(args, context), signal);
+  if (signal.aborted) throw new Error('请求已取消');
+  const selected = args.action === ACTION.review ? selectedReviewAction(args, response, context.entity) : { args, response };
+  const input = selected && decisionInput(selected.args, selected.response, context);
+  if (!input) return result({ decision: response.action, recorded: false }, '用户取消或拒绝了本次操作。');
+  // 实际记录前重新核对版本，表单展示后发生修改时由用户重新审阅。
+  const current = await inspectEntityReview(repo, target);
+  decisionContext(current, args);
+  if (signal.aborted) throw new Error('请求已取消');
+  const reference = `codex-elicitation:${randomUUID()}`;
+  return result(await recordEntityDecision(repo, target, input, reference, { signal }));
+}
+
+/** 全部数据项就绪后显示独立的最终确认表单，真实提交后才封存。 */
+async function requestFinalization(target, signal) {
+  requireNativeForm();
+  const state = await inspectEntityReviewForFinalization(repo, target);
+  const response = await askClient('elicitation/create', {
+    mode: 'form',
+    message: `当前模块的 ${state.entities.length} 个数据实体已审阅。请最终确认并封存 V1。`,
+    requestedSchema: {
+      type: 'object',
+      properties: { confirm: { type: 'boolean', title: '最终确认', description: '勾选后提交，封存当前方案。', default: false } },
+      required: ['confirm'],
+    },
+  }, signal);
+  if (signal.aborted) throw new Error('请求已取消');
+  const content = acceptedContent(response);
+  if (!content) return result({ decision: response.action, recorded: false }, '当前方案保持待最终确认。');
+  if (content.confirm !== true) throw new Error('请勾选最终确认后提交');
+  return result(await finalizeEntityReview(repo, target, {
+    planSha256: state.planSha256, decisionRef: `codex-elicitation:${randomUUID()}`,
+  }, { signal }));
+}
+
+/** 工具入口将原生表单和存储层组合，不改变既有工作流的阶段门。 */
+async function callTool(name, args, signal) {
+  validateArguments(name, args);
+  if (stage1ConceptReviewTools.some((tool) => tool.name === name)) {
+    const value = await callStage1ConceptReviewTool(repo, name, args, signal);
+    if (name === SHOW_STAGE1_CONCEPT_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE1_CONCEPT_REVIEW_UI } };
+    return result(value);
+  }
+  if (stage2ReviewTools.some((tool) => tool.name === name)) {
+    const value = await callStage2ReviewTool(repo, name, args, signal);
+    if (name === SHOW_STAGE2_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE2_REVIEW_UI } };
+    return result(value);
+  }
+  if (stage3ReviewTools.some((tool) => tool.name === name)) {
+    const value = await callStage3ReviewTool(repo, name, args, signal);
+    if (name === SHOW_STAGE3_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE3_REVIEW_UI } };
+    return result(value);
+  }
+  if (stage4StyleReviewTools.some((tool) => tool.name === name)) {
+    const value = await callStage4StyleReviewTool(repo, name, args, signal);
+    if (name === SHOW_STAGE4_STYLE_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE4_STYLE_REVIEW_UI } };
+    return result(value);
+  }
+  if (stage5ReviewTools.some((tool) => tool.name === name)) {
+    const value = await callStage5ReviewTool(repo, name, args, signal);
+    const resource = stage5ReviewResource(name);
+    if (resource) return { ...result(value, value.title), _meta: { ui: resource } };
+    // 卡片按需读取图片，原始字节单独通过 MCP 图片内容返回。
+    if (name === 'read_stage5_review_image' || name === 'read_v4_animation_frame') return { content: [{ type: 'image', ...value }] };
+    if (name === 'read_stage5_review_model') return result(value, '已读取正式模型预览');
+    return result(value);
+  }
+  if (v2SketchReviewTools.some((tool) => tool.name === name)) {
+    const value = await callV2SketchReviewTool(repo, name, args, signal);
+    if (name === SHOW_V2_SKETCH_REVIEW) return { ...result(value, value.title), _meta: { ui: V2_SKETCH_REVIEW_UI } };
+    return result(value);
+  }
+  if (appWorkshopTools.some((tool) => tool.name === name)) {
+    const value = await callAppWorkshopTool(repo, name, args);
+    // 预览内容由面板读取结构化结果，避免把图片字节重复放进文本消息。
+    return result(value, name === READ_WORKSHOP_STAGE ? '已读取阶段输出。' : undefined);
+  }
+  if (entityPanelTools.some((tool) => tool.name === name)) {
+    const value = await callEntityPanelTool(repo, name, args, signal);
+    if (name === SHOW_ENTITY_TOOL) {
+      // 界面资源随成功结果返回，宿主重新打开工具结果时仍能定位审阅资源。
+      return { ...result(value, value.entity.name), _meta: { ui: ENTITY_PANEL_UI } };
+    }
+    if (value.url) {
+      const label = value.label.replace(/[\\[\]]/g, '\\$&').replace(/[\r\n]/g, ' ');
+      return result(value, `[${label}](<${value.url}>)`);
+    }
+    return result(value);
+  }
+  const { workspace, target, binding } = await toolTarget(args);
+  if (name === TOOL.list) {
+    const state = restrictLinkedState(await inspectEntityReview(workspace, target), binding);
+    return result(state, stateText(state));
+  }
+  if (name === TOOL.decide) return requestDecision(target, args, signal);
+  if (name === TOOL.resolve) {
+    if (binding) {
+      const state = restrictLinkedState(await inspectEntityReview(workspace, target), binding);
+      if (!state.pendingRequests.some(({ id }) => id === args.requestId) || args.keys.some((key) => key !== binding.key)) {
+        throw new Error('链接仅可结清该实体自己的回写请求');
+      }
+    }
+    return result(restrictLinkedState(await resolveEntityDecision(workspace, target, {
+      requestId: args.requestId, keys: args.keys, fieldIds: args.fieldIds,
+    }), binding));
+  }
+  return requestFinalization(target, signal);
+}
+
+/** 处理客户端请求及其取消通知，用户表单响应可与其他消息并发到达。 */
+async function dispatch(message) {
+  if (message?.jsonrpc !== '2.0' || typeof message !== 'object') return;
+  if (!message.method && message.id !== undefined) {
+    const pending = pendingRequests.get(message.id);
+    if (!pending) return;
+    pendingRequests.delete(message.id);
+    if (message.error) pending.reject(new Error(message.error.message || '客户端表单请求失败'));
+    else pending.resolve(message.result);
+    return;
+  }
+  if (message.method === 'notifications/cancelled') {
+    activeCalls.get(message.params?.requestId)?.abort();
+    return;
+  }
+  if (message.id === undefined) return;
+  const id = message.id;
+  try {
+    if (message.method === 'initialize') {
+      if (initialized) throw new Error('MCP 连接已初始化');
+      clientCapabilities = message.params?.capabilities ?? {};
+      initialized = true;
+      const requested = message.params?.protocolVersion;
+      send({ jsonrpc: '2.0', id, result: {
+        protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
+        capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
+        serverInfo: { name: 'app-creator-workshop', version: '2.0.0' },
+        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏全局视觉出稿前使用 show_stage4_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
+      } });
+      return;
+    }
+    if (!initialized) throw new Error('MCP 连接尚未初始化');
+    if (message.method === 'ping') return send({ jsonrpc: '2.0', id, result: {} });
+    if (message.method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools } });
+    if (message.method === 'resources/list') return send({ jsonrpc: '2.0', id, result: { resources: appWorkshopResources } });
+    if (message.method === 'resources/templates/list') return send({ jsonrpc: '2.0', id, result: { resourceTemplates: [] } });
+    if (message.method === 'resources/read') {
+      return send({ jsonrpc: '2.0', id, result: await readAppWorkshopResource(message.params?.uri) });
+    }
+    if (message.method !== 'tools/call') return send({ jsonrpc: '2.0', id, error: { code: -32601, message: '方法不存在' } });
+    if (activeCalls.has(id)) throw new Error('请求标识正在使用');
+    const controller = new AbortController();
+    activeCalls.set(id, controller);
+    try {
+      const value = await callTool(message.params?.name, message.params?.arguments ?? {}, controller.signal);
+      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: value });
+    } catch (error) {
+      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: error.message }] } });
+    } finally {
+      activeCalls.delete(id);
+    }
+  } catch (error) {
+    send({ jsonrpc: '2.0', id, error: { code: -32600, message: error.message } });
+  }
+}
+
+/** stdio 消息以换行分隔；单条非法消息不能终止后续有效请求。 */
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+input.on('line', (line) => {
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON 解析失败' } });
+    return;
+  }
+  void dispatch(message);
+});

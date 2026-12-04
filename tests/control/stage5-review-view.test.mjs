@@ -1,0 +1,383 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { createContext, runInContext } from 'node:vm';
+
+/** 建立隔离的宿主和最小 DOM，用实际卡片脚本验证消息行为。 */
+async function panel(viewerFactory) {
+  const nodes = new Map();
+  const requests = [];
+  let listener;
+
+  /** 为卡片使用的 DOM 操作提供测试对象。 */
+  function element() {
+    const handlers = new Map();
+    const attributes = new Map();
+    const classes = new Set();
+    return {
+      children: [], hidden: false, value: '', disabled: false, checked: false,
+      classList: { toggle(name, active) { if (active) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
+      setAttribute(name, value) { attributes.set(name, value); },
+      getAttribute(name) { return attributes.get(name); },
+      removeAttribute(name) { delete this[name]; attributes.delete(name); },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      addEventListener(name, callback) { handlers.set(name, callback); },
+      dispatch(name) { handlers.get(name)?.({ preventDefault() {} }); },
+    };
+  }
+
+  /** 固定元素在同一页面中按标识复用。 */
+  function getNode(id) {
+    if (!nodes.has(id)) {
+      const node = element();
+      // 模拟 HTML 初始 hidden 属性，使消息来源验证覆盖真实挂载前状态。
+      node.hidden = ['review', 'image-frame', 'image-actions', 'image-retry', 'selection-label', 'handoff'].includes(id);
+      nodes.set(id, node);
+    }
+    return nodes.get(id);
+  }
+
+  const parent = { postMessage(message) { requests.push(message); } };
+  const context = createContext({
+    document: { getElementById: getNode, createElement: element },
+    window: { parent, createV4ModelViewer: viewerFactory, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
+  });
+  const html = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
+  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
+
+  /** 等待消息回调和 Promise 结果完成。 */
+  async function deliver(message, source = parent) {
+    listener({ source, data: { jsonrpc: '2.0', ...message } });
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  await deliver({ id: requests.at(-1).id, result: {} });
+  return { getNode, requests, deliver, current: () => requests.at(-1) };
+}
+
+/** 构造包含多张候选的审阅快照。 */
+function sample(overrides = {}) {
+  return {
+    token: 'a'.repeat(32), title: '首页设计审阅', stage: 'V2', kind: 'formal-design', mode: 'select-one',
+    decision: 'PENDING', items: [
+      { id: 'one', title: '方案一', description: '主要显示报名表单', hasImage: true, artifacts: [{ path: 'design/a.png', sha256: 'b'.repeat(64) }] },
+      { id: 'two', title: '方案二', description: '主要显示活动信息', hasImage: true },
+    ],
+    ...overrides,
+  };
+}
+
+/** 把展示工具的结果作为真实宿主通知发送。 */
+async function open(instance, state = sample(), source) {
+  await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
+}
+
+test('按需加载图片，较早图片响应不会覆盖新条目', async () => {
+  const instance = await panel();
+  await open(instance);
+  const first = instance.current();
+  assert.equal(first.params.name, 'read_stage5_review_image');
+  assert.equal(first.params.arguments.itemId, 'one');
+  assert.equal(instance.getNode('item-title').textContent, '方案一');
+  assert.equal(instance.getNode('artifacts').children[0].textContent, 'design/a.png');
+  assert.equal(instance.getNode('approve').disabled, true);
+  instance.getNode('item-nav').children[1].dispatch('click');
+  const second = instance.current();
+  assert.equal(second.params.arguments.itemId, 'two');
+  await instance.deliver({ id: second.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  assert.equal(instance.getNode('image').src, 'data:image/png;base64,AQID');
+  await instance.deliver({ id: first.id, result: { content: [{ type: 'image', mimeType: 'image/jpeg', data: 'BAUG' }] } });
+  assert.equal(instance.getNode('item-title').textContent, '方案二');
+  assert.equal(instance.getNode('image').src, 'data:image/png;base64,AQID');
+  instance.getNode('image-size').dispatch('click');
+  assert.equal(instance.getNode('image-frame').classList.contains('original'), true);
+});
+
+test('图片解码后显示实际像素尺寸并保留原尺寸切换', async () => {
+  const instance = await panel();
+  await open(instance, sample({ items: [{ id: 'one', title: '图片', hasImage: true }] }));
+  const request = instance.current();
+  await instance.deliver({ id: request.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  const image = instance.getNode('image');
+  image.naturalWidth = 1024;
+  image.naturalHeight = 768;
+  image.dispatch('load');
+  assert.equal(instance.getNode('image-dimensions').textContent, '尺寸 1024 × 768 px');
+  assert.equal(instance.getNode('image-dimensions').hidden, false);
+  instance.getNode('image-size').dispatch('click');
+  assert.equal(instance.getNode('image-frame').classList.contains('original'), true);
+});
+
+test('缩略预览单独标注正式图片的真实尺寸和预览尺寸', async () => {
+  const instance = await panel();
+  await open(instance, sample({ items: [{
+    id: 'one', title: '正式图片', hasImage: true, imageDimensions: { width: 4096, height: 2048 },
+  }] }));
+  const request = instance.current();
+  await instance.deliver({ id: request.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  const image = instance.getNode('image');
+  image.naturalWidth = 1024;
+  image.naturalHeight = 512;
+  image.dispatch('load');
+  assert.equal(instance.getNode('image-dimensions').textContent, '尺寸 4096 × 2048 px，预览 1024 × 512 px');
+  assert.equal(instance.getNode('image-size').textContent, '查看预览原始尺寸');
+  instance.getNode('image-size').dispatch('click');
+  instance.getNode('image-size').dispatch('click');
+  assert.equal(instance.getNode('image-size').textContent, '查看预览原始尺寸');
+});
+
+test('模型从宿主按需读取，重置视角并在切换条目时释放资源', async () => {
+  const states = [];
+  const instance = await panel(() => {
+    const state = { loaded: '', disposed: false, resets: 0 };
+    states.push(state);
+    return {
+      async load(data) { state.loaded = data; },
+      reset() { state.resets += 1; },
+      dispose() { state.disposed = true; },
+    };
+  });
+  await open(instance, sample({ stage: 'V4', mode: 'all', items: [
+    { id: 'model', title: '模型', hasModel: true },
+    { id: 'image', title: '图片', hasImage: true },
+  ] }));
+  const model = instance.current();
+  assert.equal(model.params.name, 'read_stage5_review_model');
+  assert.equal(model.params.arguments.itemId, 'model');
+  await instance.deliver({ id: model.id, result: { structuredContent: { mimeType: 'model/gltf-binary', data: 'AQID' } } });
+  assert.equal(states[0].loaded, 'AQID');
+  assert.equal(instance.getNode('model-frame').hidden, false);
+  instance.getNode('model-reset').dispatch('click');
+  assert.equal(states[0].resets, 1);
+  instance.getNode('item-nav').children[1].dispatch('click');
+  assert.equal(states[0].disposed, true);
+  assert.equal(instance.getNode('model-frame').hidden, true);
+});
+
+test('切换条目后忽略旧模型响应，错误可重试', async () => {
+  let created = 0;
+  const instance = await panel(() => {
+    created += 1;
+    return { async load() {}, reset() {}, dispose() {} };
+  });
+  await open(instance, sample({ items: [
+    { id: 'first', title: '第一项', hasModel: true },
+    { id: 'second', title: '第二项', hasModel: true },
+  ] }));
+  const first = instance.current();
+  instance.getNode('item-nav').children[1].dispatch('click');
+  const second = instance.current();
+  await instance.deliver({ id: first.id, result: { structuredContent: { mimeType: 'model/gltf-binary', data: 'AQID' } } });
+  assert.equal(created, 0);
+  await instance.deliver({ id: second.id, result: { isError: true, content: [{ type: 'text', text: '文件已变化' }] } });
+  assert.match(instance.getNode('model-status').textContent, /文件已变化/);
+  assert.equal(instance.getNode('model-retry').hidden, false);
+  instance.getNode('model-retry').dispatch('click');
+  const retry = instance.current();
+  await instance.deliver({ id: retry.id, result: { structuredContent: { mimeType: 'model/gltf-binary', data: 'BAUG' } } });
+  assert.equal(created, 1);
+  assert.equal(instance.getNode('model-retry').hidden, true);
+});
+
+test('GLB 内嵌缓冲与贴图直接解码，复用纹理来源并释放图片', async () => {
+  const savedWindow = globalThis.window;
+  const savedBitmap = globalThis.createImageBitmap;
+  let closeCount = 0;
+  const image = { close() { closeCount += 1; } };
+  const decoded = [];
+  globalThis.window = {};
+  globalThis.createImageBitmap = async (blob, options) => {
+    decoded.push({ type: blob.type, bytes: [...new Uint8Array(await blob.arrayBuffer())], options });
+    return image;
+  };
+  try {
+    const { configureEmbeddedResources } = await import('../../skills/app-workflow-control/assets/v4-model-viewer.js');
+    let factory;
+    const session = configureEmbeddedResources({ register(fn) { factory = fn; } });
+    const parser = {
+      json: { buffers: [{ uri: 'data:application/octet-stream;base64,AQID' }], images: [
+        { bufferView: 0, mimeType: 'image/png' },
+        { uri: 'data:image/jpeg;base64,BAUG' },
+      ] },
+      loadBuffer() { throw new Error('不应调用默认网络加载器'); },
+      async getDependency(type, index) {
+        assert.equal(type, 'bufferView');
+        assert.equal(index, 0);
+        return new Uint8Array([7, 8, 9]).buffer;
+      },
+    };
+    const plugin = factory(parser);
+    assert.deepEqual([...new Uint8Array(await parser.loadBuffer(0))], [1, 2, 3]);
+    await plugin.beforeRoot();
+    assert.equal(decoded.length, 2);
+    assert.deepEqual(decoded.map((entry) => [entry.type, entry.bytes]), [
+      ['image/png', [7, 8, 9]], ['image/jpeg', [4, 5, 6]],
+    ]);
+    assert.equal(decoded[0].options.colorSpaceConversion, 'none');
+    assert.equal((await parser.loadImageSource(0)).image, image);
+    assert.equal((await parser.loadImageSource(0)).image, image);
+    assert.equal(decoded.length, 2);
+    session.dispose();
+    assert.equal(closeCount, 1);
+  } finally {
+    globalThis.window = savedWindow;
+    globalThis.createImageBitmap = savedBitmap;
+  }
+});
+
+test('GLB 元数据拒绝外部文件和缺失解码器的压缩格式', async () => {
+  const savedWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const { validateGlb } = await import('../../skills/app-workflow-control/assets/v4-model-viewer.js');
+    /** 按 GLB 头和 JSON 块构造需检查的最小模型。 */
+    function glb(document) {
+      const json = Buffer.from(JSON.stringify(document));
+      const padded = Buffer.alloc(Math.ceil(json.length / 4) * 4, 0x20);
+      json.copy(padded);
+      const bytes = Buffer.alloc(20 + padded.length);
+      bytes.writeUInt32LE(0x46546c67, 0);
+      bytes.writeUInt32LE(2, 4);
+      bytes.writeUInt32LE(bytes.length, 8);
+      bytes.writeUInt32LE(padded.length, 12);
+      bytes.writeUInt32LE(0x4e4f534a, 16);
+      padded.copy(bytes, 20);
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
+    }
+    assert.doesNotThrow(() => validateGlb(glb({ asset: { version: '2.0' }, images: [{ uri: 'data:image/png;base64,AA==' }] })));
+    assert.throws(() => validateGlb(glb({ images: [{ uri: '../texture.png' }] })), /外部资源/);
+    assert.throws(() => validateGlb(glb({ extensionsRequired: ['KHR_draco_mesh_compression'] })), /不支持/);
+  } finally {
+    globalThis.window = savedWindow;
+  }
+});
+
+test('贴图解码失败时阻断模型预览，避免静默显示无贴图模型', async () => {
+  const savedWindow = globalThis.window;
+  const savedBitmap = globalThis.createImageBitmap;
+  globalThis.window = {};
+  globalThis.createImageBitmap = async () => { throw new Error('无效图片'); };
+  try {
+    const { configureEmbeddedResources } = await import('../../skills/app-workflow-control/assets/v4-model-viewer.js');
+    let factory;
+    const session = configureEmbeddedResources({ register(fn) { factory = fn; } });
+    const parser = {
+      json: { buffers: [], images: [{ uri: 'data:image/png;base64,AQID' }] },
+      loadBuffer() {}, getDependency() {},
+    };
+    await assert.rejects(factory(parser).beforeRoot(), /无效图片/);
+    session.dispose();
+  } finally {
+    globalThis.window = savedWindow;
+    globalThis.createImageBitmap = savedBitmap;
+  }
+});
+
+test('实际 GLTFLoader 解析带内嵌贴图的 GLB 时无需网络', async () => {
+  const savedWindow = globalThis.window;
+  const savedBitmap = globalThis.createImageBitmap;
+  const savedFetch = globalThis.fetch;
+  globalThis.window = {};
+  globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+  globalThis.fetch = () => { throw new Error('禁止联网'); };
+  try {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const { configureEmbeddedResources } = await import('../../skills/app-workflow-control/assets/v4-model-viewer.js');
+    const loader = new GLTFLoader();
+    const resources = configureEmbeddedResources(loader);
+    const positions = Buffer.alloc(36);
+    [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((value, index) => positions.writeFloatLE(value, index * 4));
+    const pixels = Buffer.from('89504e470d0a1a0a', 'hex');
+    const binary = Buffer.concat([positions, pixels]);
+    const gltf = {
+      asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+      buffers: [{ byteLength: binary.length }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.length },
+        { buffer: 0, byteOffset: positions.length, byteLength: pixels.length }],
+      images: [{ bufferView: 1, mimeType: 'image/png' }], textures: [{ source: 0 }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    };
+    const document = Buffer.from(JSON.stringify(gltf));
+    const paddedDocument = Buffer.alloc(Math.ceil(document.length / 4) * 4, 0x20);
+    document.copy(paddedDocument);
+    const binaryPadded = Buffer.alloc(Math.ceil(binary.length / 4) * 4);
+    binary.copy(binaryPadded);
+    const glb = Buffer.alloc(12 + 8 + paddedDocument.length + 8 + binaryPadded.length);
+    glb.writeUInt32LE(0x46546c67, 0);
+    glb.writeUInt32LE(2, 4);
+    glb.writeUInt32LE(glb.length, 8);
+    glb.writeUInt32LE(paddedDocument.length, 12);
+    glb.writeUInt32LE(0x4e4f534a, 16);
+    paddedDocument.copy(glb, 20);
+    const offset = 20 + paddedDocument.length;
+    glb.writeUInt32LE(binaryPadded.length, offset);
+    glb.writeUInt32LE(0x004e4942, offset + 4);
+    binaryPadded.copy(glb, offset + 8);
+    const result = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.length), '');
+    assert.ok(result.scene.children[0].material.map);
+    resources.dispose();
+  } finally {
+    globalThis.window = savedWindow;
+    globalThis.createImageBitmap = savedBitmap;
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test('显式选择候选后提交确认，完成后不重复提交', async () => {
+  const instance = await panel();
+  await open(instance, sample({ items: [{ id: 'one', title: '方案一', hasImage: false }] }));
+  assert.equal(instance.getNode('approve').disabled, true);
+  instance.getNode('selection').dispatch('change');
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
+  const submitted = instance.current();
+  assert.equal(submitted.params.name, 'submit_stage5_review');
+  assert.equal(submitted.params.arguments.selectedId, 'one');
+  const approved = sample({ items: [{ id: 'one', title: '方案一', hasImage: false }], decision: 'APPROVED', selectedId: 'one' });
+  await instance.deliver({ id: submitted.id, result: { structuredContent: approved } });
+  assert.match(instance.getNode('status').textContent, /已确认/);
+  assert.equal(instance.getNode('approve').disabled, true);
+  assert.equal(instance.getNode('handoff').hidden, false);
+  const count = instance.requests.length;
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.requests.length, count);
+});
+
+test('修改意见必填，提交失败后保留并允许重试', async () => {
+  const instance = await panel();
+  await open(instance, sample({ mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }] }));
+  instance.getNode('reject').dispatch('click');
+  assert.match(instance.getNode('notice').textContent, /填写修改说明/);
+  instance.getNode('feedback').value = '请调整标题位置';
+  instance.getNode('reject').dispatch('click');
+  const first = instance.current();
+  assert.equal(first.params.arguments.feedback, '请调整标题位置');
+  await instance.deliver({ id: first.id, error: { message: '请重试' } });
+  assert.equal(instance.getNode('feedback').value, '请调整标题位置');
+  instance.getNode('reject').dispatch('click');
+  const retried = instance.current();
+  await instance.deliver({ id: retried.id, result: { structuredContent: sample({
+    mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }], decision: 'REJECTED', feedback: '请调整标题位置',
+  }) } });
+  assert.match(instance.getNode('status').textContent, /等待调整/);
+});
+
+test('拒绝伪造来源及不受支持的图片格式，图片可以重试', async () => {
+  const instance = await panel();
+  await open(instance, sample(), {});
+  assert.notEqual(instance.getNode('review').hidden, false);
+  await open(instance);
+  const initial = instance.current();
+  await instance.deliver({ id: initial.id, result: { content: [{ type: 'image', mimeType: 'image/svg+xml', data: 'AQID' }] } });
+  assert.match(instance.getNode('image-status').textContent, /无法读取/);
+  assert.equal(instance.getNode('image-retry').hidden, false);
+  instance.getNode('image-retry').dispatch('click');
+  const retry = instance.current();
+  await instance.deliver({ id: retry.id, result: { content: [{ type: 'image', mimeType: 'image/gif', data: 'BAUG' }] } });
+  assert.equal(instance.getNode('image').src, 'data:image/gif;base64,BAUG');
+  await open(instance, sample({ title: '其他审阅' }));
+  assert.equal(instance.getNode('title').textContent, '首页设计审阅');
+});

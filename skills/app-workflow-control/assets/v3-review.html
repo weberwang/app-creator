@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V3 审阅</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    main { max-width: 1180px; margin: auto; padding: 18px; }
+    h1 { font-size: 1.2rem; margin: 0; }
+    h2 { font-size: 1rem; margin: 0 0 8px; }
+    p { margin: 6px 0; }
+    button, input, textarea, select { font: inherit; color: CanvasText; background: Canvas; }
+    button, input, textarea, select { border: 1px solid GrayText; border-radius: 4px; padding: 6px; }
+    button { cursor: pointer; }
+    button:disabled, input:disabled, textarea:disabled, select:disabled { opacity: .55; cursor: default; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    textarea { width: 100%; min-height: 76px; resize: vertical; }
+    label { display: block; margin: 8px 0; }
+    .muted { color: GrayText; }
+    .notice { min-height: 1.5em; overflow-wrap: anywhere; }
+    .error { color: #b12b42; }
+    @media (prefers-color-scheme: dark) { .error { color: #ffabb7; } }
+    .columns { display: grid; grid-template-columns: minmax(190px, .8fr) minmax(260px, 1.4fr); gap: 12px; margin-top: 12px; }
+    .box { min-width: 0; padding: 12px; border: 1px solid GrayText; border-radius: 6px; }
+    .entries { display: grid; gap: 4px; }
+    .entry { display: flex; align-items: center; gap: 4px; }
+    .entry button { text-align: left; flex: 1; overflow-wrap: anywhere; }
+    .entry button[aria-current="true"] { outline: 2px solid Highlight; }
+    .entry.deleted { opacity: .6; text-decoration: line-through; }
+    .drop-root { width: 100%; text-align: left; margin-bottom: 5px; }
+    .detail { margin-top: 12px; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+    .fields input, .fields select { width: 100%; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    .item-nav { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
+    .item-nav button { white-space: nowrap; }
+    .item-nav button[aria-current="true"] { outline: 2px solid Highlight; }
+    .item-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .artifacts { padding-left: 20px; overflow-wrap: anywhere; }
+    .image-frame { max-height: 45vh; overflow: auto; border: 1px solid GrayText; text-align: center; margin: 8px 0; }
+    .image-frame img { max-width: 100%; height: auto; vertical-align: middle; }
+    .image-frame.original img { max-width: none; }
+    .canvas { width: 100%; position: relative; overflow: hidden; border: 1px solid GrayText; background: color-mix(in srgb, CanvasText 5%, Canvas); }
+    .rect { position: absolute; border: 1px solid Highlight; background: color-mix(in srgb, Highlight 12%, transparent); overflow: hidden; cursor: pointer; }
+    .rect.selected { border: 2px solid Highlight; background: color-mix(in srgb, Highlight 24%, transparent); }
+    .rect span { position: absolute; top: 0; left: 0; font-size: 11px; white-space: nowrap; padding: 1px 3px; background: Canvas; color: CanvasText; }
+    [hidden] { display: none !important; }
+    @media (max-width: 650px) { main { padding: 12px; } .columns { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <p id="connection" class="notice" role="status">正在连接 Codex…</p>
+  <article id="review" hidden>
+    <h1 id="title">V3 审阅</h1>
+    <p id="subtitle" class="muted"></p>
+    <nav id="item-nav" class="item-nav" aria-label="审阅材料"></nav>
+    <p id="item-title"></p>
+    <p id="item-description" class="item-description"></p>
+    <ul id="artifacts" class="artifacts"></ul>
+    <p id="image-status" class="muted" role="status"></p>
+    <div id="image-frame" class="image-frame" hidden><img id="image" alt="当前审阅原图"></div>
+    <div class="actions">
+      <button id="image-size" type="button" hidden>查看原始尺寸</button>
+      <button id="image-retry" type="button" hidden>重新加载图片</button>
+    </div>
+    <div class="columns">
+      <section class="box" aria-labelledby="list-title">
+        <h2 id="list-title"></h2>
+        <p id="tree-tip" class="muted" hidden>拖动节点到目标节点调整父子关系，也可选择父级。</p>
+        <button id="root-drop" class="drop-root" type="button" hidden>放在根画布</button>
+        <div id="entries" class="entries"></div>
+      </section>
+      <section class="box">
+        <div id="preview-section" hidden>
+          <h2 id="preview-title">布局预览</h2>
+          <p id="preview-help" class="muted">按父级的锚点、枢轴、位置和尺寸实时计算。</p>
+          <div id="canvas" class="canvas" aria-label="布局预览"></div>
+        </div>
+        <div id="detail" class="detail">
+          <h2 id="detail-title"></h2>
+          <div id="decomposition-detail" hidden>
+            <label for="description">拆解说明</label>
+            <textarea id="description" maxlength="4000"></textarea>
+            <div id="bounds-fields" class="fields"></div>
+            <p id="bounds-help" class="muted"></p>
+            <button id="delete" type="button">删除此编号</button>
+          </div>
+          <div id="layout-detail" hidden>
+            <label for="parent">父级</label>
+            <select id="parent"></select>
+            <label for="preset">锚点预设</label>
+            <select id="preset">
+              <option value="custom">自定义</option>
+              <option value="top-left">左上</option><option value="top-center">顶部居中</option><option value="top-right">右上</option>
+              <option value="middle-left">左侧居中</option><option value="center">居中</option><option value="middle-right">右侧居中</option>
+              <option value="bottom-left">左下</option><option value="bottom-center">底部居中</option><option value="bottom-right">右下</option>
+              <option value="stretch-horizontal">水平拉伸</option><option value="stretch-vertical">垂直拉伸</option><option value="stretch">双向拉伸</option>
+            </select>
+            <div id="fields" class="fields"></div>
+            <p id="size-help" class="muted"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+    <p id="status" class="muted"></p>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <label for="feedback">补充修改意见</label>
+    <textarea id="feedback" maxlength="4000" placeholder="说明其他需要调整的内容"></textarea>
+    <div class="actions">
+      <button id="approve" type="button">确认审阅</button>
+      <button id="reject" type="button">提交修改</button>
+      <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+    </div>
+  </article>
+</main>
+<script>
+'use strict';
+const ids = ['connection', 'review', 'title', 'subtitle', 'item-nav', 'item-title', 'item-description', 'artifacts',
+  'image-status', 'image-frame', 'image', 'image-size', 'image-retry',
+  'list-title', 'tree-tip', 'root-drop', 'entries', 'preview-section', 'preview-title', 'preview-help', 'canvas', 'detail-title', 'decomposition-detail',
+  'description', 'bounds-fields', 'bounds-help', 'delete', 'layout-detail', 'parent', 'preset', 'fields', 'size-help', 'status', 'notice', 'feedback',
+  'approve', 'reject', 'handoff'];
+const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+const pending = new Map();
+const images = new Map();
+const presets = {
+  'top-left': [[0, 1], [0, 1]], 'top-center': [[.5, 1], [.5, 1]], 'top-right': [[1, 1], [1, 1]],
+  'middle-left': [[0, .5], [0, .5]], center: [[.5, .5], [.5, .5]], 'middle-right': [[1, .5], [1, .5]],
+  'bottom-left': [[0, 0], [0, 0]], 'bottom-center': [[.5, 0], [.5, 0]], 'bottom-right': [[1, 0], [1, 0]],
+  'stretch-horizontal': [[0, .5], [1, .5]], 'stretch-vertical': [[.5, 0], [.5, 1]], stretch: [[0, 0], [1, 1]],
+};
+const fields = [
+  ['anchorMin', '锚点最小', 0, 'X'], ['anchorMin', '锚点最小', 1, 'Y'],
+  ['anchorMax', '锚点最大', 0, 'X'], ['anchorMax', '锚点最大', 1, 'Y'],
+  ['pivot', '枢轴', 0, 'X'], ['pivot', '枢轴', 1, 'Y'],
+  ['anchoredPosition', '位置', 0, 'X'], ['anchoredPosition', '位置', 1, 'Y'],
+  ['sizeDelta', '尺寸差', 0, '宽'], ['sizeDelta', '尺寸差', 1, '高'],
+];
+let sequence = 0;
+let snapshot = null;
+let original = null;
+let draft = null;
+let selected = null;
+let busy = false;
+let dragged = null;
+let activeItemId = null;
+let imageRequest = 0;
+
+/** 宿主请求超时后保留草稿，用户可以重新提交。 */
+function request(method, params) {
+  const id = ++sequence;
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => { pending.delete(id); reject(new Error('操作超时，请重试。')); }, 30000);
+    pending.set(id, { resolve, reject, timeout });
+    window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+  });
+}
+
+/** 所有来自工作项的内容均通过文本节点展示。 */
+function make(tag, value) {
+  const element = document.createElement(tag);
+  if (value !== undefined) element.textContent = value;
+  return element;
+}
+
+/** 汇总当前草稿与送审快照的差异，避免确认时遗漏未提交的调整。 */
+function changes() {
+  if (!draft) return [];
+  if (snapshot.kind === 'decomposition') return draft.flatMap((entry, index) => {
+    const old = original[index];
+    if (entry.deleted) return [{ id: entry.id, action: 'delete' }];
+    const descriptionChanged = entry.description !== old.description;
+    const boundsChanged = JSON.stringify(entry.bounds) !== JSON.stringify(old.bounds);
+    return descriptionChanged || boundsChanged ? [{ id: entry.id, action: 'edit',
+      ...(descriptionChanged ? { description: entry.description } : {}), ...(boundsChanged ? { bounds: entry.bounds } : {}) }] : [];
+  });
+  return draft.flatMap((node, index) => {
+    const { id, parentId, anchorMin, anchorMax, pivot, anchoredPosition, sizeDelta } = node;
+    const data = { id, parentId, anchorMin, anchorMax, pivot, anchoredPosition, sizeDelta };
+    const old = original[index];
+    const before = { id: old.id, parentId: old.parentId, anchorMin: old.anchorMin, anchorMax: old.anchorMax,
+      pivot: old.pivot, anchoredPosition: old.anchoredPosition, sizeDelta: old.sizeDelta };
+    return JSON.stringify(data) === JSON.stringify(before) ? [] : [{ ...data, action: 'layout' }];
+  });
+}
+
+/** 确认只针对未编辑的版本，修改需先返回工作流重新生成。 */
+function status() {
+  const complete = snapshot.decision !== 'PENDING';
+  const changed = changes().length > 0 || el.feedback.value.trim().length > 0;
+  el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认当前版本。'
+    : snapshot.decision === 'REJECTED' ? '已提交修改，等待调整后重新审阅。'
+      : changed ? '存在待提交修改。' : '等待审阅。';
+  el.approve.disabled = busy || complete || changed;
+  el.reject.disabled = busy || complete;
+  el.feedback.disabled = busy || complete;
+  el.handoff.hidden = !complete;
+  el.handoff.disabled = busy;
+}
+
+/** 追踪祖先以拒绝拖放到自身或后代造成环。 */
+function mayParent(nodeId, parentId) {
+  let cursor = parentId;
+  const seen = new Set();
+  while (cursor !== null) {
+    if (cursor === nodeId || seen.has(cursor)) return false;
+    seen.add(cursor);
+    const node = draft.find((item) => item.id === cursor);
+    if (!node) return false;
+    cursor = node.parentId;
+  }
+  return true;
+}
+
+/** 父级修改统一由拖放和键盘可操作的选择器调用。 */
+function setParent(nodeId, parentId) {
+  const node = draft.find((item) => item.id === nodeId);
+  if (!node || !mayParent(nodeId, parentId)) {
+    el.notice.textContent = '不能将节点放到自身或其子节点。';
+    return;
+  }
+  node.parentId = parentId;
+  el.notice.textContent = '';
+  render();
+}
+
+/** 当前审阅材料的图片由卡片令牌读取，过时响应不得覆盖新选择。 */
+async function loadImage(item) {
+  const version = ++imageRequest;
+  if (!item) return;
+  el['image-frame'].hidden = true;
+  el['image-size'].hidden = true;
+  el['image-retry'].hidden = true;
+  if (!item.hasImage) {
+    el['image-status'].textContent = '';
+    return;
+  }
+  el['image-status'].textContent = '正在读取原图…';
+  try {
+    let source = images.get(item.id);
+    if (!source) {
+      const result = await request('tools/call', { name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: item.id } });
+      if (result?.isError) throw new Error(result.content?.find((entry) => entry.type === 'text')?.text || '图片读取失败。');
+      const image = result?.content?.find((entry) => entry.type === 'image');
+      if (!image || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mimeType)
+        || typeof image.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) throw new Error('图片数据无法读取。');
+      source = `data:${image.mimeType};base64,${image.data}`;
+      images.set(item.id, source);
+    }
+    if (version !== imageRequest || activeItemId !== item.id) return;
+    el.image.src = source;
+    el.image.alt = item.title;
+    el['image-frame'].hidden = false;
+    el['image-size'].hidden = false;
+    el['image-retry'].hidden = true;
+    el['image-status'].textContent = '';
+  } catch (error) {
+    if (version !== imageRequest || activeItemId !== item.id) return;
+    el['image-status'].textContent = error.message;
+    el['image-retry'].hidden = false;
+  }
+}
+
+/** 材料切换只改变展示，拆解与布局草稿及用户输入保持原样。 */
+function selectItem(itemId) {
+  const item = snapshot.items.find((entry) => entry.id === itemId);
+  if (!item) return;
+  activeItemId = item.id;
+  el['item-nav'].replaceChildren();
+  for (const entry of snapshot.items) {
+    const button = make('button', entry.title);
+    button.type = 'button';
+    button.setAttribute('aria-current', String(entry.id === item.id));
+    button.addEventListener('click', () => selectItem(entry.id));
+    el['item-nav'].append(button);
+  }
+  el['item-title'].textContent = item.title;
+  el['item-description'].textContent = item.description || '';
+  el.artifacts.replaceChildren();
+  for (const artifact of item.artifacts || []) el.artifacts.append(make('li', artifact.path));
+  el.artifacts.hidden = !item.artifacts?.length;
+  el['image-frame'].classList.toggle('original', false);
+  el['image-size'].textContent = '查看原始尺寸';
+  void loadImage(item);
+}
+
+/** 按当前父级绘制层级列表，拖放数据只接受本卡片启动的拖动。 */
+function renderEntries() {
+  el.entries.replaceChildren();
+  const complete = busy || snapshot.decision !== 'PENDING';
+  const append = (entry, depth) => {
+    const row = make('div');
+    row.className = 'entry' + (entry.deleted ? ' deleted' : '');
+    row.style.marginLeft = `${Math.min(depth, 8) * 14}px`;
+    const button = make('button', snapshot.kind === 'decomposition' ? `${entry.number}  ${entry.title}` : entry.title);
+    button.type = 'button';
+    button.setAttribute('aria-current', String(entry.id === selected));
+    button.setAttribute('data-id', entry.id);
+    button.addEventListener('click', () => { selected = entry.id; render(); });
+    if (snapshot.kind === 'layout' && !complete) {
+      button.draggable = true;
+      button.addEventListener('dragstart', (event) => {
+        dragged = entry.id;
+        event.dataTransfer?.setData('text/plain', entry.id);
+      });
+      button.addEventListener('dragend', () => { dragged = null; });
+      button.addEventListener('dragover', (event) => { if (dragged && mayParent(dragged, entry.id)) event.preventDefault(); });
+      button.addEventListener('drop', (event) => {
+        event.preventDefault();
+        if (dragged) setParent(dragged, entry.id);
+        dragged = null;
+      });
+    }
+    row.append(button);
+    el.entries.append(row);
+  };
+  if (snapshot.kind === 'decomposition') draft.forEach((entry) => append(entry, 0));
+  else {
+    const visit = (parentId, depth) => {
+      for (const node of draft.filter((entry) => entry.parentId === parentId)) {
+        append(node, depth);
+        visit(node.id, depth + 1);
+      }
+    };
+    visit(null, 0);
+  }
+}
+
+/** 用 Unity RectTransform 的锚点与枢轴计算相对父级矩形。 */
+function rectangles() {
+  const result = new Map();
+  const root = { x: 0, y: 0, width: snapshot.v3.canvas.width, height: snapshot.v3.canvas.height };
+  const visit = (parentId, parent) => {
+    for (const node of draft.filter((entry) => entry.parentId === parentId)) {
+      const width = (node.anchorMax[0] - node.anchorMin[0]) * parent.width + node.sizeDelta[0];
+      const height = (node.anchorMax[1] - node.anchorMin[1]) * parent.height + node.sizeDelta[1];
+      const x = parent.x + parent.width * (node.anchorMin[0] + (node.anchorMax[0] - node.anchorMin[0]) * node.pivot[0])
+        + node.anchoredPosition[0] - node.pivot[0] * width;
+      const y = parent.y + parent.height * (node.anchorMin[1] + (node.anchorMax[1] - node.anchorMin[1]) * node.pivot[1])
+        + node.anchoredPosition[1] - node.pivot[1] * height;
+      const rect = { x, y, width, height };
+      result.set(node.id, rect);
+      visit(node.id, rect);
+    }
+  };
+  visit(null, root);
+  return { root, result };
+}
+
+/** 布局预览按原始画布比例排列，可直接选择任意节点。 */
+function renderCanvas() {
+  if (snapshot.kind === 'decomposition') {
+    const canvas = snapshot.v3.canvas;
+    el.canvas.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
+    el.canvas.replaceChildren();
+    for (const item of draft) {
+      if (!item.bounds || item.deleted) continue;
+      const box = make('button');
+      box.type = 'button';
+      box.className = 'rect' + (item.id === selected ? ' selected' : '');
+      box.style.left = `${100 * item.bounds.x / canvas.width}%`;
+      box.style.top = `${100 * item.bounds.y / canvas.height}%`;
+      box.style.width = `${100 * item.bounds.width / canvas.width}%`;
+      box.style.height = `${100 * item.bounds.height / canvas.height}%`;
+      box.setAttribute('aria-label', `${item.number} ${item.title}`);
+      box.append(make('span', item.number));
+      box.addEventListener('click', () => { selected = item.id; render(); });
+      el.canvas.append(box);
+    }
+    return;
+  }
+  const { root, result } = rectangles();
+  el.canvas.style.aspectRatio = `${root.width} / ${root.height}`;
+  el.canvas.replaceChildren();
+  for (const node of draft) {
+    const rect = result.get(node.id);
+    if (!rect) continue;
+    const box = make('button');
+    box.type = 'button';
+    box.className = 'rect' + (node.id === selected ? ' selected' : '');
+    box.style.left = `${100 * rect.x / root.width}%`;
+    box.style.top = `${100 * (root.height - rect.y - rect.height) / root.height}%`;
+    box.style.width = `${100 * Math.max(0, rect.width) / root.width}%`;
+    box.style.height = `${100 * Math.max(0, rect.height) / root.height}%`;
+    box.setAttribute('aria-label', node.title);
+    box.append(make('span', node.title));
+    box.addEventListener('click', () => { selected = node.id; render(); });
+    el.canvas.append(box);
+  }
+  return result;
+}
+
+/** 逐轴显示并更新定位参数，同时阻止无效数字与倒置锚点。 */
+function renderFields(node, complete) {
+  el.fields.replaceChildren();
+  for (const [key, label, axis, axisLabel] of fields) {
+    const wrapper = make('label', `${label} ${axisLabel}`);
+    const input = make('input');
+    input.type = 'number';
+    input.step = key === 'anchorMin' || key === 'anchorMax' || key === 'pivot' ? '0.01' : '1';
+    input.value = String(node[key][axis]);
+    input.disabled = complete;
+    input.setAttribute('aria-label', `${label} ${axisLabel}`);
+    input.setAttribute('data-field', `${key}.${axis}`);
+    input.addEventListener('change', () => {
+      if (busy || snapshot.decision !== 'PENDING') return;
+      const value = Number(input.value);
+      const normalized = key === 'anchorMin' || key === 'anchorMax' || key === 'pivot';
+      if (!input.value.trim() || !Number.isFinite(value) || (normalized && (value < 0 || value > 1))
+        || (key === 'anchorMin' && value > node.anchorMax[axis]) || (key === 'anchorMax' && value < node.anchorMin[axis])) {
+        el.notice.textContent = '请输入有效数值，锚点和枢轴须在 0 至 1 之间且最小值不大于最大值。';
+        input.value = String(node[key][axis]);
+        return;
+      }
+      node[key][axis] = value;
+      el.notice.textContent = '';
+      // 数值提交时只刷新预览，保留当前输入与键盘焦点。
+      showLayoutGeometry(node, renderCanvas().get(node.id));
+      status();
+    });
+    wrapper.append(input);
+    el.fields.append(wrapper);
+  }
+}
+
+/** 根据当前参数同步预设名称和计算尺寸，保留输入控件。 */
+function showLayoutGeometry(node, rect) {
+  el.preset.value = Object.entries(presets).find(([, value]) =>
+    JSON.stringify(value) === JSON.stringify([node.anchorMin, node.anchorMax]))?.[0] || 'custom';
+  el['size-help'].textContent = rect
+    ? `实际尺寸 ${rect.width.toFixed(1)} × ${rect.height.toFixed(1)}。拉伸轴的尺寸差相对父级锚点范围计算。`
+    : '尺寸差在拉伸时相对父级锚点范围计算。';
+}
+
+/** 切换拆解项或布局节点时按当前草稿填充编辑区。 */
+function renderDetail() {
+  const item = draft.find((entry) => entry.id === selected);
+  const complete = busy || snapshot.decision !== 'PENDING';
+  if (!item) return;
+  el['detail-title'].textContent = snapshot.kind === 'decomposition' ? `${item.number}  ${item.title}` : item.title;
+  if (snapshot.kind === 'decomposition') {
+    el.description.value = item.description;
+    el.description.disabled = complete || item.deleted;
+    el.delete.textContent = item.deleted ? '撤销删除' : '删除此编号';
+    el.delete.disabled = complete;
+    el['bounds-fields'].replaceChildren();
+    el['bounds-help'].textContent = item.bounds ? '区域以画布左上角为原点，单位为逻辑像素。' : '';
+    if (item.bounds) {
+      for (const [key, label] of [['x', 'X'], ['y', 'Y'], ['width', '宽度'], ['height', '高度']]) {
+        const wrapper = make('label', label);
+        const input = make('input');
+        input.type = 'number';
+        input.step = '1';
+        input.value = String(item.bounds[key]);
+        input.disabled = complete || item.deleted;
+        input.setAttribute('aria-label', `拆解区域 ${label}`);
+        input.setAttribute('data-field', `bounds.${key}`);
+        input.addEventListener('change', () => {
+          if (busy || snapshot.decision !== 'PENDING' || item.deleted) return;
+          const value = Number(input.value);
+          const next = { ...item.bounds, [key]: value };
+          const canvas = snapshot.v3.canvas;
+          if (!input.value.trim() || !Number.isFinite(value) || next.x < 0 || next.y < 0 || next.width <= 0
+            || next.height <= 0 || next.x + next.width > canvas.width || next.y + next.height > canvas.height) {
+            el.notice.textContent = '拆解区域必须位于画布内，宽高须大于零。';
+            input.value = String(item.bounds[key]);
+            return;
+          }
+          item.bounds = next;
+          el.notice.textContent = '';
+          renderCanvas();
+          status();
+        });
+        wrapper.append(input);
+        el['bounds-fields'].append(wrapper);
+      }
+    }
+    return;
+  }
+  el.parent.replaceChildren();
+  const root = make('option', '根画布');
+  root.value = '';
+  el.parent.append(root);
+  for (const candidate of draft) {
+    if (!mayParent(item.id, candidate.id)) continue;
+    const option = make('option', candidate.title);
+    option.value = candidate.id;
+    el.parent.append(option);
+  }
+  el.parent.value = item.parentId ?? '';
+  el.parent.disabled = complete;
+  el.preset.disabled = complete;
+  renderFields(item, complete);
+  showLayoutGeometry(item, rectangles().result.get(item.id));
+}
+
+/** 同步树、预览、选中项和操作状态。 */
+function render() {
+  renderEntries();
+  if (snapshot.kind === 'layout' || !el['preview-section'].hidden) renderCanvas();
+  renderDetail();
+  status();
+}
+
+/** 建立当前快照和独立草稿，忽略后续替换消息。 */
+function openResult(result) {
+  if (snapshot) return;
+  const next = result?.structuredContent;
+  const entries = next?.kind === 'decomposition' ? next.v3?.elements : next?.v3?.nodes;
+  if (result?.isError || typeof next?.token !== 'string' || next.stage !== 'V3'
+    || !['decomposition', 'layout'].includes(next.kind) || !Array.isArray(entries)
+    || !Array.isArray(next.items) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)
+    || (next.kind === 'layout' && (!next.v3.canvas || next.v3.canvas.width <= 0 || next.v3.canvas.height <= 0))) {
+    el.connection.textContent = '无法读取 V3 审阅内容，请重新打开。';
+    return;
+  }
+  snapshot = next;
+  original = JSON.parse(JSON.stringify(entries));
+  draft = JSON.parse(JSON.stringify(entries));
+  if (next.kind === 'decomposition') {
+    original.forEach((entry) => { entry.description ??= ''; });
+    draft.forEach((entry) => { entry.description ??= ''; entry.deleted = false; });
+  }
+  // 重开已提交的卡片时恢复用户看到的修改，继续以原始快照计算差异。
+  for (const change of next.changes || []) {
+    const item = draft.find((entry) => entry.id === change.id);
+    if (!item) continue;
+    if (next.kind === 'decomposition' && change.action === 'delete') item.deleted = true;
+    if (next.kind === 'decomposition' && change.action === 'edit') {
+      if (change.description !== undefined) item.description = change.description;
+      if (change.bounds !== undefined) item.bounds = { ...change.bounds };
+    }
+    if (next.kind === 'layout' && change.action === 'layout') {
+      for (const key of ['parentId', 'anchorMin', 'anchorMax', 'pivot', 'anchoredPosition', 'sizeDelta']) {
+        item[key] = Array.isArray(change[key]) ? [...change[key]] : change[key];
+      }
+    }
+  }
+  selected = draft[0]?.id ?? null;
+  el.title.textContent = next.title || 'V3 审阅';
+  el.subtitle.textContent = next.kind === 'decomposition' ? '第一次审阅 · 拆解' : '第二次审阅 · 布局';
+  el['list-title'].textContent = next.kind === 'decomposition' ? '拆解编号' : '布局层级';
+  el['decomposition-detail'].hidden = next.kind !== 'decomposition' || !draft.length;
+  el['layout-detail'].hidden = next.kind !== 'layout' || !draft.length;
+  if (!draft.length) el['detail-title'].textContent = next.v3.noElementsReason || '当前画布没有需要布局的节点。';
+  el['preview-section'].hidden = next.kind !== 'layout' && !next.v3.canvas;
+  el['preview-title'].textContent = next.kind === 'layout' ? '布局预览' : '拆解区域';
+  el['preview-help'].textContent = next.kind === 'layout' ? '按父级的锚点、枢轴、位置和尺寸实时计算。' : '显示各编号在画布中的范围。';
+  el['tree-tip'].hidden = next.kind !== 'layout' || !draft.length;
+  el['root-drop'].hidden = next.kind !== 'layout' || !draft.length;
+  el.connection.hidden = true;
+  el.review.hidden = false;
+  if (next.feedback) el.feedback.value = next.feedback;
+  render();
+  if (next.items.length) selectItem(next.items.find((entry) => entry.hasImage)?.id || next.items[0].id);
+}
+
+/** 按用户点击提交决定，失败时保留所有修改。 */
+async function submit(decision) {
+  if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+  const edits = changes();
+  const feedback = el.feedback.value.trim();
+  if (decision === 'APPROVED' && (edits.length || feedback)) {
+    el.notice.textContent = '请先提交修改，调整后重新确认。';
+    return;
+  }
+  if (decision === 'REJECTED' && !edits.length && !feedback) {
+    el.notice.textContent = '请修改具体内容或填写修改意见。';
+    return;
+  }
+  busy = true;
+  render();
+  try {
+    const result = await request('tools/call', { name: 'submit_stage5_review',
+      arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}), ...(edits.length ? { changes: edits } : {}) } });
+    if (result?.isError) throw new Error(result.content?.find((entry) => entry.type === 'text')?.text || '提交失败，请重试。');
+    const next = result?.structuredContent;
+    if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
+    snapshot = next;
+    el.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改，请交给 Codex 处理。';
+  } catch (error) { el.notice.textContent = error.message; }
+  finally { busy = false; render(); }
+}
+
+/** 用户主动通知 Codex 读取已经持久化的决定。 */
+async function handoff() {
+  if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+  busy = true;
+  status();
+  try {
+    const text = `$app-creator-workshop:app-workflow-control 请读取 V3 审阅决定并继续处理。审阅记录 ${snapshot.decisionRef?.path || ''}`;
+    const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+    if (result?.isError) throw new Error('通知未送达。');
+    el.notice.textContent = '已请求 Codex 继续处理。';
+  } catch (error) { el.notice.textContent = `审阅已保存，通知未送达：${error.message}`; }
+  finally { busy = false; status(); }
+}
+
+/** 只接收宿主响应，阻止外部窗口替换已加载的审阅。 */
+function receive(event) {
+  if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+  const message = event.data;
+  if (message.id !== undefined && !message.method) {
+    const call = pending.get(message.id);
+    if (!call) return;
+    pending.delete(message.id);
+    window.clearTimeout(call.timeout);
+    if (message.error) call.reject(new Error(message.error.message || '操作失败。'));
+    else call.resolve(message.result);
+  } else if (message.method === 'ui/notifications/tool-result') openResult(message.params);
+}
+
+el.description.addEventListener('input', () => {
+  const item = draft?.find((entry) => entry.id === selected);
+  if (!item || busy || snapshot.decision !== 'PENDING' || item.deleted) return;
+  item.description = el.description.value;
+  status();
+});
+el.delete.addEventListener('click', () => {
+  const item = draft?.find((entry) => entry.id === selected);
+  if (!item || busy || snapshot.decision !== 'PENDING') return;
+  item.deleted = !item.deleted;
+  render();
+});
+el.parent.addEventListener('change', () => { if (!busy && snapshot.decision === 'PENDING') setParent(selected, el.parent.value || null); });
+el.preset.addEventListener('change', () => {
+  const item = draft?.find((entry) => entry.id === selected);
+  const preset = presets[el.preset.value];
+  if (!item || !preset || busy || snapshot.decision !== 'PENDING') return;
+  item.anchorMin = [...preset[0]];
+  item.anchorMax = [...preset[1]];
+  render();
+});
+el['root-drop'].addEventListener('dragover', (event) => { if (dragged) event.preventDefault(); });
+el['root-drop'].addEventListener('drop', (event) => {
+  event.preventDefault();
+  if (dragged) setParent(dragged, null);
+  dragged = null;
+});
+el['image-size'].addEventListener('click', () => {
+  const originalSize = el['image-size'].textContent !== '适应卡片';
+  el['image-frame'].classList.toggle('original', originalSize);
+  el['image-size'].textContent = originalSize ? '适应卡片' : '查看原始尺寸';
+});
+el['image-retry'].addEventListener('click', () => {
+  const item = snapshot?.items.find((entry) => entry.id === activeItemId);
+  if (item) void loadImage(item);
+});
+el.feedback.addEventListener('input', status);
+el.approve.addEventListener('click', () => { void submit('APPROVED'); });
+el.reject.addEventListener('click', () => { void submit('REJECTED'); });
+el.handoff.addEventListener('click', () => { void handoff(); });
+window.addEventListener('message', receive);
+
+/** 完成 MCP Apps 握手后等待工具结果。 */
+async function initialize() {
+  try {
+    await request('ui/initialize', { protocolVersion: '2026-01-26',
+      appInfo: { name: 'App 制作工坊', version: '2.6.0' }, appCapabilities: {} });
+    window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+    if (!snapshot) el.connection.textContent = '正在等待审阅内容…';
+  } catch (error) { el.connection.textContent = `无法连接 Codex：${error.message}`; }
+}
+void initialize();
+</script>
+</body>
+</html>

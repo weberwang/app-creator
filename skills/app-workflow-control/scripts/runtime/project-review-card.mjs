@@ -1,0 +1,251 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { STAGES, VERSION } from './constants.mjs';
+import { isGameProject } from './game-project.mjs';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
+import { withWorkLock } from './work-lock.mjs';
+import { loadWork } from './workflow.mjs';
+
+const TOKEN = /^[A-Za-z0-9_-]{32}$/;
+const DECISIONS = ['APPROVED', 'REJECTED'];
+const MAX_TEXT_BYTES = 64 * 1024;
+const MAX_FEEDBACK_LENGTH = 4000;
+
+/** 展示和读取由模型触发，决定只能由卡片以对应令牌提交。 */
+export function projectReviewTools({ show, read, submit, ui, title, description, fields, required, options }) {
+  const targetSchema = {
+    type: 'object',
+    required: ['workItemPath', ...required],
+    additionalProperties: false,
+    properties: {
+      projectPath: { type: 'string', description: '项目绝对路径，缺省使用当前工作目录。' },
+      workItemPath: { type: 'string', description: '当前阶段游戏工作项的项目相对路径。' },
+      ...fields,
+    },
+  };
+  return [
+    { name: show, title: `展示${title}`, description, inputSchema: targetSchema, _meta: { ui } },
+    { name: read, title: `读取${title}结果`, description: '读取当前卡片的用户决定，确认时返回可用于 game-stage 的 approval。',
+      inputSchema: targetSchema, annotations: { readOnlyHint: true } },
+    { name: submit, title: `提交${title}决定`, description: '记录用户在卡片中提交的确认或修改意见。',
+      inputSchema: {
+        type: 'object', required: ['token', 'decision'], additionalProperties: false,
+        properties: {
+          token: { type: 'string', pattern: TOKEN.source },
+          decision: { type: 'string', enum: DECISIONS },
+          feedback: { type: 'string', maxLength: MAX_FEEDBACK_LENGTH },
+          ...(options ? { selectedId: { type: 'string',
+            ...(Array.isArray(options) ? { enum: options.map(({ id }) => id) } : {}) } } : {}),
+        },
+      }, _meta: { ui: { visibility: ['app'] } } },
+  ];
+}
+
+/** 使用实际文件字节计算绑定身份。 */
+function digest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** 用普通目录建立项目根身份，后续所有工件路径均限制在根内。 */
+function projectRoot(path) {
+  if (typeof path !== 'string' || !isAbsolute(path) || !existsSync(path) || !lstatSync(path).isDirectory()) {
+    throw new WorkflowError('项目路径必须为存在的绝对目录');
+  }
+  return realpathSync(path);
+}
+
+/** 原文和原型引用都来自同一次文件读取，只有需要在卡片展示的文本受字数限制。 */
+function reviewFile(root, file, label, asText = false) {
+  const path = requireFile(root, file, label);
+  const { absolute } = repoPath(root, path);
+  if (asText && lstatSync(absolute).size > MAX_TEXT_BYTES) throw new WorkflowError(`${label}须小于或等于 64 KiB`);
+  const bytes = readFileSync(absolute);
+  if (!bytes.length) throw new WorkflowError(`${label}不能为空`);
+  const ref = { path, sha256: digest(bytes) };
+  if (!asText) return { ref };
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new WorkflowError(`${label}必须使用 UTF-8 文本`);
+  }
+  if (!text.trim() || text.includes('\0') || bytes.length > MAX_TEXT_BYTES) {
+    throw new WorkflowError(`${label}必须为非空 UTF-8 文本，且不超过 64 KiB`);
+  }
+  return { ref, text };
+}
+
+/** 比较文件引用的规范化路径和版本摘要，缺失引用只与缺失匹配。 */
+function sameRef(left, right) {
+  return left?.path === right?.path && left?.sha256 === right?.sha256;
+}
+
+/** 核对各阶段登记的固定依据，避免复用旧基线上的审阅。 */
+function sameBasis(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** 按阶段、审阅类别和工作项划分独立轮次。 */
+function loadTarget(config, root, workItemPath, args) {
+  const work = loadWork(root, workItemPath);
+  if (!(config.acceptsWork ?? isGameProject)(work) || work.stageId !== STAGES[config.stage - 1] || work.globalState === 'COMPLETE') {
+    throw new WorkflowError(config.stageError);
+  }
+  const layout = config.variant(args, { root, work });
+  const { ref, text } = reviewFile(root, args[config.fileField], layout.label, true);
+  const variant = { ...layout, ...config.prepare?.({ root, work, text }) };
+  const prototypeRef = variant.prototype ? reviewFile(root, args.prototypePath, '可玩原型').ref : undefined;
+  // BLOCKED 记录等待用户动作，仍沿用进入等待前的审阅轮次。
+  const revision = config.reviewRevision?.(work) ?? (work.revision - Number(work.globalState === 'BLOCKED'));
+  const directory = `${repoPath(root, work.evidenceRoot).relative}/${config.directory}`;
+  const workKey = digest(fileIdentityKey(root, workItemPath));
+  const key = variant.kind ? `${variant.kind}-${workKey}` : workKey;
+  return { root, workItemPath, title: work.objective, text, ref, prototypeRef, variant, refField: config.refField,
+    workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory,
+    slotPath: `${directory}/active-${key}.json` };
+}
+
+/** 校验当前稿件、适用的原型或模板，以及工作项修订号。 */
+function readSlot(target) {
+  if (!existsSync(repoPath(target.root, target.slotPath).absolute)) return null;
+  const slot = readJson(target.root, target.slotPath, '审阅状态');
+  if (slot?.schemaVersion !== VERSION || typeof slot.generation !== 'string') throw new WorkflowError('审阅状态无效');
+  return slot.workItemId === target.workItemId && slot.projectId === target.projectId && slot.stack === target.stack
+    && slot.revision === target.revision && sameRef(slot[target.refField], target.ref)
+    && sameRef(slot.prototypeRef, target.prototypeRef) && sameBasis(slot.basis, target.variant.basis) ? slot : null;
+}
+
+/** 将令牌保存在本机用户目录，项目中的状态只保存轮次标识。 */
+function tokenFile(config, token) {
+  if (typeof token !== 'string' || !TOKEN.test(token)) throw new WorkflowError('审阅令牌格式无效');
+  const configured = process.env[config.tokenEnv];
+  const directory = configured ?? join(homedir(), '.codex', 'plugins', 'data', 'app-creator-skills', config.tokenDirectory);
+  if (!isAbsolute(directory)) throw new WorkflowError('审阅令牌目录必须为绝对路径');
+  const root = configured === undefined ? homedir() : dirname(resolve(directory));
+  const path = relative(root, join(directory, `${token}.json`)).replaceAll('\\', '/');
+  return { root, path: repoPath(root, path, '审阅令牌').relative };
+}
+
+/** 单选卡由真实选项生成确认文本，普通确认仍使用实际按钮文字。 */
+function choiceText(variant, decision, selectedId) {
+  if (variant.options && decision === 'APPROVED') {
+    const option = variant.options.find(({ id }) => id === selectedId);
+    const label = variant.optionLabel ?? '盈利模式';
+    if (!option) throw new WorkflowError(`请先选择有效的${label}`);
+    return `确认${label}：${option.label}`;
+  }
+  if (selectedId !== undefined) throw new WorkflowError(`此决定不接受${variant.optionLabel ?? '盈利模式'}选项`);
+  return variant.confirmText;
+}
+
+/** 返回与当前轮次及实际工件绑定的用户决定。 */
+function panelState(config, target, slot, token) {
+  const value = { title: target.title, ...config.present(target), decision: 'PENDING', ...(token ? { token } : {}) };
+  if (!slot?.decisionRef) return value;
+  const { path, sha256 } = slot.decisionRef;
+  const file = requireFile(target.root, path, '卡片审阅决定');
+  const bytes = readFileSync(repoPath(target.root, file).absolute);
+  if (digest(bytes) !== sha256) throw new WorkflowError('卡片审阅决定已变化');
+  const record = JSON.parse(bytes);
+  const approvedText = choiceText(target.variant, record.decision, record.selectedId);
+  if (record.schemaVersion !== VERSION || record.stage !== config.stage || record.kind !== target.variant.kind
+    || record.generation !== slot.generation || record.workItemId !== target.workItemId
+    || record.projectId !== target.projectId || record.stack !== target.stack
+    || !sameRef(record.targetRef, target.prototypeRef ?? target.ref)
+    || !sameRef(record.reviewRef, target.prototypeRef ? target.ref : undefined)
+    || !sameBasis(record.basis, target.variant.basis)
+    || !DECISIONS.includes(record.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')
+    || (record.decision === 'APPROVED' ? record.userText !== approvedText : !record.userText?.trim())) {
+    throw new WorkflowError('卡片审阅决定与当前稿件或原型不匹配');
+  }
+  const { decision, targetRef, userMessageRef, userText, reviewRef, selectedId } = record;
+  const decisionRef = { path: file, sha256 };
+  const approval = { decision, targetRef, userMessageRef, userText, cardDecisionRef: decisionRef,
+    ...(reviewRef ? { reviewRef } : {}), ...(selectedId ? { selectedId } : {}) };
+  return { ...value, decision, userMessageRef, decisionRef, ...(selectedId ? { selectedId } : {}),
+    ...(decision === 'APPROVED' ? { approval } : { feedback: userText }) };
+}
+
+/** 当前稿件已获决定时直接显示结果，稿件变化后登记新的审阅轮次。 */
+async function show(config, root, workItemPath, args, signal) {
+  return withWorkLock(root, workItemPath, async () => {
+    signal?.throwIfAborted();
+    const target = loadTarget(config, root, workItemPath, args);
+    let slot = readSlot(target);
+    if (!slot) {
+      const { workItemId, projectId, stack, revision, ref, prototypeRef, variant } = target;
+      slot = { schemaVersion: VERSION, workItemId, projectId, stack, revision, [config.refField]: ref,
+        ...(prototypeRef ? { prototypeRef } : {}), ...(variant.basis ? { basis: variant.basis } : {}), generation: randomUUID() };
+      await atomicWriteJson(root, target.slotPath, slot);
+    }
+    if (slot.decisionRef) return panelState(config, target, slot);
+    const token = randomBytes(24).toString('base64url');
+    const file = tokenFile(config, token);
+    // 将已核验的输入绑定到令牌，提交入口不接受任何文件路径和确认原文。
+    const binding = { root, workItemPath, [config.fileField]: target.ref.path, generation: slot.generation,
+      ...(target.variant.kind ? { kind: target.variant.kind } : {}),
+      ...(target.prototypeRef ? { prototypePath: target.prototypeRef.path } : {}) };
+    await atomicWriteJson(file.root, file.path, binding);
+    return panelState(config, target, slot, token);
+  });
+}
+
+/** 轮次只结案一次，重复提交相同决定时返回已有记录。 */
+async function submit(config, { token, decision, feedback, selectedId }, signal) {
+  if (!DECISIONS.includes(decision)) throw new WorkflowError('审阅决定无效');
+  if (feedback !== undefined && (typeof feedback !== 'string' || feedback.length > MAX_FEEDBACK_LENGTH)) {
+    throw new WorkflowError('修改意见须为最多 4000 字的文本');
+  }
+  const note = feedback?.trim();
+  if (decision === 'REJECTED' && !note) throw new WorkflowError('请填写修改意见');
+  if (decision === 'APPROVED' && note) throw new WorkflowError('请提交修改意见，或清空后确认');
+  const file = tokenFile(config, token);
+  const binding = readJson(file.root, file.path, '卡片审阅令牌');
+  const root = projectRoot(binding.root);
+  return withWorkLock(root, binding.workItemPath, async () => {
+    signal?.throwIfAborted();
+    const target = loadTarget(config, root, binding.workItemPath, binding);
+    const slot = readSlot(target);
+    if (!slot || slot.generation !== binding.generation) {
+      const scope = target.variant.staleScope ?? (target.variant.basis ? '技术方案、固定模板或轮次' : '审阅稿件、原型或轮次');
+      throw new WorkflowError(`${scope}已变化，请重新打开卡片`);
+    }
+    const approvedText = choiceText(target.variant, decision, selectedId);
+    if (slot.decisionRef) {
+      const existing = panelState(config, target, slot, token);
+      if (existing.decision !== decision || existing.feedback !== (note || undefined) || existing.selectedId !== selectedId) {
+        throw new WorkflowError('此轮已有审阅决定，请展示修订后的内容');
+      }
+      return existing;
+    }
+    const { workItemId, projectId, stack, variant, ref, prototypeRef } = target;
+    const record = { schemaVersion: VERSION, stage: config.stage, ...(variant.kind ? { kind: variant.kind } : {}),
+      workItemId, projectId, stack, generation: slot.generation, targetRef: prototypeRef ?? ref,
+      ...(prototypeRef ? { reviewRef: ref } : {}), ...(variant.basis ? { basis: variant.basis } : {}), ...(selectedId ? { selectedId } : {}),
+      decision, userMessageRef: `codex-panel:${randomUUID()}`, userText: decision === 'APPROVED' ? approvedText : note };
+    const path = `${target.directory}/decision-${randomUUID()}.json`;
+    await atomicWriteJson(root, path, record);
+    signal?.throwIfAborted();
+    // 绑定决定前再次读取所有审阅依据，避免保存期间被替换的文件沿用旧确认。
+    const current = loadTarget(config, root, binding.workItemPath, binding);
+    if (readSlot(current)?.generation !== slot.generation) throw new WorkflowError('审阅依据已变化，请重新打开卡片');
+    slot.decisionRef = { path, sha256: digest(readFileSync(repoPath(root, path).absolute)) };
+    await atomicWriteJson(root, target.slotPath, slot);
+    return panelState(config, current, slot, token);
+  });
+}
+
+/** 按配置调用阶段工具，读取路径不创建锁、令牌或审阅文件。 */
+export function callProjectReviewTool(config, repo, name, args, signal) {
+  if (name === config.submit) return submit(config, args, signal);
+  const root = projectRoot(args.projectPath ?? repo);
+  const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
+  if (name === config.show) return show(config, root, workItemPath, args, signal);
+  if (name === config.read) {
+    const target = loadTarget(config, root, workItemPath, args);
+    return panelState(config, target, readSlot(target));
+  }
+  throw new WorkflowError('未知项目审阅工具');
+}

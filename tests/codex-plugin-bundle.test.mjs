@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Script } from 'node:vm';
+import test from 'node:test';
+import { buildCodexPlugin } from '../packages/codex-plugin/build.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+
+/** 读取真实清单与控制器输出。 */
+function readJson(path) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+/** 将源码放入独立目录，模拟插件与目标项目分别安装。 */
+function createFixture(t) {
+  const tempRoot = resolve(tmpdir());
+  const temp = mkdtempSync(join(tempRoot, 'app-creator-codex-plugin-'));
+  t.after(() => {
+    assert.ok(temp.startsWith(join(tempRoot, 'app-creator-codex-plugin-')));
+    rmSync(temp, { recursive: true, force: true });
+  });
+  const source = join(temp, 'source');
+  const project = join(temp, 'project');
+  mkdirSync(join(source, 'packages', 'codex-plugin'), { recursive: true });
+  mkdirSync(project);
+  cpSync(join(root, 'skills'), join(source, 'skills'), {
+    recursive: true,
+    filter: (path) => !/[\\/]node_modules$/.test(path),
+  });
+  for (const file of ['plugin.json', 'mcp.json']) {
+    cpSync(join(root, 'packages', 'codex-plugin', file), join(source, 'packages', 'codex-plugin', file));
+  }
+  cpSync(join(root, 'packages', 'codex-plugin', 'assets'), join(source, 'packages', 'codex-plugin', 'assets'), { recursive: true });
+  for (const path of ['.git', 'output', 'node_modules', 'skills/app-workflow-control/node_modules']) {
+    const directory = join(source, path);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, 'local-only.txt'), '本地文件');
+  }
+  return { source, project };
+}
+
+test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目调用', { timeout: 60000 }, (t) => {
+  const { source, project } = createFixture(t);
+  const { output } = buildCodexPlugin({
+    root: source,
+    /** CI 使用锁文件检查代替联网安装，共享依赖由正式构建命令准备。 */
+    installRuntime(runtimePath) {
+      assert.ok(readJson(join(runtimePath, 'package-lock.json')).packages['node_modules/ajv']);
+    },
+  });
+  const market = readJson(join(root, '.agents/plugins/marketplace.json'));
+  const manifest = readJson(join(output, 'plugin.json'));
+  const [registered] = market.plugins;
+  assert.equal(market.plugins.length, 1);
+  assert.equal(`${manifest.name}@${market.name}`, 'app-creator-workshop@app-creator-skills');
+  assert.equal(registered.name, manifest.name);
+  assert.equal(resolve(source, registered.source.path), output);
+  const presentation = manifest.extensions['com.openai'].interface;
+  assert.equal(presentation.displayName, 'App 制作工坊');
+  assert.equal(presentation.composerIcon, './skills/app-workflow-control/assets/workshop-sidebar-icon.png');
+  assert.equal(presentation.logo, './assets/workshop-icon.png');
+  const sideIcon = readFileSync(join(output, presentation.composerIcon));
+  assert.deepEqual(sideIcon, readFileSync(join(source, presentation.composerIcon)));
+  assert.deepEqual(
+    readFileSync(join(output, presentation.logo)),
+    readFileSync(join(source, 'packages', 'codex-plugin', presentation.logo)),
+  );
+  assert.ok(manifest.extensions['com.openai'].requires_local_executor);
+  assert.deepEqual(readdirSync(join(output, 'skills')), readdirSync(join(source, 'skills')));
+  for (const directory of ['.git', 'output', 'node_modules', 'skills/app-workflow-control/node_modules']) {
+    assert.equal(existsSync(join(output, directory)), false);
+  }
+  for (const name of ['app-creator-workflow', 'app-workflow-control']) {
+    assert.ok(existsSync(join(output, 'skills', name, 'SKILL.md')), name);
+  }
+  assert.ok(existsSync(join(output, 'skills/app-creator-workflow/references/module-entity-review.md')));
+  for (const stack of ['unity', 'cocos', 'phaser', 'threejs', 'roblox', 'flutter', 'expo', 'esp32', 'nodejs']) {
+    assert.ok(existsSync(join(output, 'skills', `app-stack-${stack}`, 'profile.json')), stack);
+  }
+
+  const controller = join(output, 'skills/app-workflow-control/scripts/workflow-control.mjs');
+  /** 在没有项目技能的目录中运行包内控制器，读取其 JSON 响应。 */
+  const run = (args) => JSON.parse(execFileSync(process.execPath, [controller, ...args, '--repo', project], {
+    cwd: project, encoding: 'utf8',
+  }));
+  const initialized = run([
+    'init', '--stack', 'unity', '--id', 'scene', '--type', 'SCENE', '--objective', '验证插件场景入口',
+    '--design-route', 'world-3d',
+  ]);
+  const { metadata } = run(['status', '--work-item', initialized.metadata.workItemPath]);
+  assert.deepEqual(metadata.sceneWorkflow, {
+    path: join(output, 'skills/app-3d-scene-workflow/SKILL.md'), stage: 'V1', anchor: 'stage-v1',
+  });
+  assert.equal(existsSync(join(project, '.agents', 'skills')), false);
+
+  const { mcpServers } = readJson(join(output, 'mcp.json'));
+  const server = mcpServers['app-creator-workshop'];
+  assert.equal(server.type, 'stdio');
+  assert.deepEqual(manifest.extensions['com.openai'].interface.capabilities, ['Interactive', 'Read', 'Write']);
+  const args = server.args.map((arg) => arg.replace('${PLUGIN_ROOT}', output));
+  const requests = [
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {} } },
+    { id: 2, method: 'tools/list' },
+    { id: 3, method: 'resources/read', params: { uri: 'ui://app-workshop/workshop.html' } },
+    { id: 4, method: 'tools/call', params: { name: 'read_app_workshop', arguments: {} } },
+    { id: 5, method: 'resources/read', params: { uri: 'ui://app-workshop/entity-file.html' } },
+    { id: 6, method: 'tools/call', params: { name: 'read_app_workshop', arguments: { projectPath: source } } },
+    { id: 7, method: 'resources/read', params: { uri: 'ui://app-workshop/v2-sketch-review.html' } },
+    { id: 8, method: 'resources/read', params: { uri: 'ui://app-workshop/stage5-review.html' } },
+    { id: 9, method: 'resources/read', params: { uri: 'ui://app-workshop/stage2-review.html' } },
+    { id: 10, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { stageId: 'commercial-initiation' } } },
+    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v3-review.html' } },
+    { id: 12, method: 'resources/read', params: { uri: 'ui://app-workshop/stage3-review.html' } },
+    { id: 13, method: 'resources/read', params: { uri: 'ui://app-workshop/stage4-style-review.html' } },
+    { id: 14, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-asset-review.html' } },
+    { id: 15, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-frame-animation.html' } },
+  ];
+  const input = requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
+  const replies = execFileSync(process.execPath, args, { cwd: project, input, encoding: 'utf8' })
+    .trim().split('\n').map((line) => JSON.parse(line));
+  const tools = replies.find(({ id }) => id === 2).result.tools;
+  const globalEntries = tools.filter((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global'));
+  assert.deepEqual(globalEntries.map(({ name }) => name), ['open_app_workshop']);
+  const fileEntry = tools.find(({ name }) => name === 'open_v1_entity_file');
+  assert.deepEqual(fileEntry._meta['openai/ui'].entrypoints, [{ type: 'file', extensions: ['.appentity'] }]);
+  const cardViewer = tools.find(({ name }) => name === 'show_v1_entity');
+  assert.deepEqual(cardViewer._meta.ui, { resourceUri: 'ui://app-workshop/entity-file.html' });
+  const sketchCard = tools.find(({ name }) => name === 'show_v2_sketch_review');
+  assert.deepEqual(sketchCard._meta.ui, { resourceUri: 'ui://app-workshop/v2-sketch-review.html' });
+  for (const name of ['submit_v1_entity_panel', 'submit_v2_sketch_review', 'submit_stage5_review', 'read_stage5_review_image']) {
+    assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
+  }
+  const stage5Card = tools.find(({ name }) => name === 'show_stage5_review');
+  assert.equal(stage5Card._meta.ui.resourceUri, 'ui://app-workshop/stage5-review.html');
+  assert.equal(tools.find(({ name }) => name === 'show_v4_asset_review')._meta.ui.resourceUri, 'ui://app-workshop/v4-asset-review.html');
+  assert.equal(tools.find(({ name }) => name === 'show_v4_frame_animation_review')._meta.ui.resourceUri, 'ui://app-workshop/v4-frame-animation.html');
+  for (const name of ['read_stage5_review_model', 'read_v4_animation_frame', 'export_v4_animation_atlas']) {
+    assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
+  }
+  for (const name of ['show_v3_decomposition_review', 'show_v3_layout_review']) {
+    assert.equal(tools.find((item) => item.name === name)._meta.ui.resourceUri, 'ui://app-workshop/v3-review.html');
+  }
+  const stage2Card = tools.find(({ name }) => name === 'show_stage2_review');
+  assert.equal(stage2Card._meta.ui.resourceUri, 'ui://app-workshop/stage2-review.html');
+  assert.equal(tools.find(({ name }) => name === 'read_stage2_review').annotations.readOnlyHint, true);
+  assert.deepEqual(tools.find(({ name }) => name === 'submit_stage2_review')._meta.ui.visibility, ['app']);
+  const stage3Card = tools.find(({ name }) => name === 'show_stage3_review');
+  assert.equal(stage3Card._meta.ui.resourceUri, 'ui://app-workshop/stage3-review.html');
+  assert.equal(tools.find(({ name }) => name === 'read_stage3_review').annotations.readOnlyHint, true);
+  assert.deepEqual(tools.find(({ name }) => name === 'submit_stage3_review')._meta.ui.visibility, ['app']);
+  const stage4Card = tools.find(({ name }) => name === 'show_stage4_style_review');
+  assert.equal(stage4Card._meta.ui.resourceUri, 'ui://app-workshop/stage4-style-review.html');
+  assert.equal(tools.find(({ name }) => name === 'read_stage4_style_review').annotations.readOnlyHint, true);
+  assert.deepEqual(tools.find(({ name }) => name === 'submit_stage4_style_review')._meta.ui.visibility, ['app']);
+  assert.equal(replies.find(({ id }) => id === 6).result.isError, true);
+  assert.equal(tools.find(({ name }) => name === 'read_app_workshop_stage').annotations.readOnlyHint, true);
+  const sidebarMask = readFileSync(join(output, 'skills/app-workflow-control/assets/workshop-sidebar-mask.png'));
+  assert.notDeepEqual(sidebarMask, sideIcon);
+  assert.deepEqual(globalEntries[0].icons, [{
+    src: `data:image/png;base64,${sidebarMask.toString('base64')}`, mimeType: 'image/png', sizes: ['128x128'],
+  }]);
+  const [resource] = replies.find(({ id }) => id === 3).result.contents;
+  assert.equal(resource.mimeType, 'text/html;profile=mcp-app');
+  assert.match(resource.text, /read_app_workshop/);
+  assert.match(resource.text, /read_app_workshop_stage/);
+  assert.match(resource.text, /App 制作工坊/);
+  assert.match(resource.text, /const fileView = false;/);
+  const [fileResource] = replies.find(({ id }) => id === 5).result.contents;
+  assert.equal(fileResource.mimeType, resource.mimeType);
+  assert.match(fileResource.text, /const fileView = true;/);
+  assert.match(fileResource.text, /ui\/notifications\/tool-result/);
+  const [sketchResource] = replies.find(({ id }) => id === 7).result.contents;
+  assert.equal(sketchResource.uri, sketchCard._meta.ui.resourceUri);
+  assert.equal(sketchResource.mimeType, resource.mimeType);
+  assert.match(sketchResource.text, /submit_v2_sketch_review/);
+  const [stage5Resource] = replies.find(({ id }) => id === 8).result.contents;
+  assert.equal(stage5Resource.uri, stage5Card._meta.ui.resourceUri);
+  assert.equal(stage5Resource.mimeType, resource.mimeType);
+  assert.match(stage5Resource.text, /submit_stage5_review/);
+  const [stage2Resource] = replies.find(({ id }) => id === 9).result.contents;
+  assert.equal(stage2Resource.uri, stage2Card._meta.ui.resourceUri);
+  assert.equal(stage2Resource.mimeType, resource.mimeType);
+  assert.match(stage2Resource.text, /submit_stage2_review/);
+  const [v3Resource] = replies.find(({ id }) => id === 11).result.contents;
+  assert.equal(v3Resource.mimeType, resource.mimeType);
+  assert.match(v3Resource.text, /submit_stage5_review/);
+  const [stage3Resource] = replies.find(({ id }) => id === 12).result.contents;
+  assert.equal(stage3Resource.uri, stage3Card._meta.ui.resourceUri);
+  assert.equal(stage3Resource.mimeType, resource.mimeType);
+  assert.match(stage3Resource.text, /submit_stage3_review/);
+  const [stage4Resource] = replies.find(({ id }) => id === 13).result.contents;
+  assert.equal(stage4Resource.uri, stage4Card._meta.ui.resourceUri);
+  assert.equal(stage4Resource.mimeType, resource.mimeType);
+  assert.match(stage4Resource.text, /submit_stage4_style_review/);
+  assert.deepEqual(stage4Resource._meta.ui.csp.resourceDomains, ['https://shared.akamai.steamstatic.com']);
+  const styleCatalog = readJson(join(output, 'skills/app-workflow-control/assets/game-style-presets.json'));
+  assert.equal(new Set(styleCatalog.presets.map(({ imageUrl }) => imageUrl)).size, 12);
+  const [v4Asset] = replies.find(({ id }) => id === 14).result.contents;
+  const [v4FrameAnimation] = replies.find(({ id }) => id === 15).result.contents;
+  assert.match(v4Asset.text, /Permission is hereby granted/);
+  assert.doesNotMatch(v4Asset.text, /\/\* V4_MODEL_VIEWER \*\//);
+  assert.match(v4Asset.text, /read_stage5_review_model/);
+  assert.match(v4FrameAnimation.text, /export_v4_animation_atlas/);
+  for (const view of [resource, fileResource, sketchResource, stage5Resource, stage2Resource, v3Resource,
+    stage3Resource, stage4Resource, v4Asset, v4FrameAnimation]) {
+    for (const [, script] of view.text.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script);
+  }
+  const workshopResult = replies.find(({ id }) => id === 4).result;
+  assert.ok(!workshopResult.isError, JSON.stringify(workshopResult));
+  const workshop = workshopResult.structuredContent;
+  assert.equal(workshop.current.path, initialized.metadata.workItemPath);
+  assert.equal(workshop.stages.length, 7);
+  const stagePreview = replies.find(({ id }) => id === 10).result.structuredContent;
+  assert.equal(stagePreview.stageId, 'commercial-initiation');
+  assert.deepEqual(stagePreview.outputs, []);
+  const unbound = execFileSync(process.execPath, args, {
+    cwd: output, input, encoding: 'utf8', env: { ...process.env, PLUGIN_ROOT: output },
+  }).trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(unbound.find(({ id }) => id === 4).result.structuredContent.workspaceUnavailable, true);
+
+  const configPath = join(source, 'packages/codex-plugin/plugin.json');
+  writeFileSync(configPath, JSON.stringify({ ...manifest, version: '9.9.9' }));
+  const parent = join(source, '.agents', 'plugins');
+  const lock = join(parent, '.app-creator-build.lock');
+  assert.throws(() => buildCodexPlugin({
+    root: source,
+    /** 模拟正式安装依赖中途失败。 */
+    installRuntime() {
+      assert.equal(readFileSync(lock, 'utf8').trim(), String(process.pid));
+      assert.throws(() => buildCodexPlugin({ root: source }), new RegExp(`PID ${process.pid}`));
+      throw new Error('模拟依赖安装失败');
+    },
+  }), /模拟依赖安装失败/);
+  assert.deepEqual(readJson(join(output, 'plugin.json')), manifest);
+  assert.equal(existsSync(lock), false);
+  assert.ok(!readdirSync(parent).some((name) => name.startsWith('.app-creator-build-')));
+});

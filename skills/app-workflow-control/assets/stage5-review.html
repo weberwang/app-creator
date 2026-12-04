@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阶段 5 审阅</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    main { max-width: 1000px; margin: auto; padding: 20px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 1.2rem; }
+    h2 { font-size: 1rem; }
+    .meta { color: GrayText; margin-top: 6px; overflow-wrap: anywhere; }
+    .notice { min-height: 1.5em; margin: 10px 0; overflow-wrap: anywhere; }
+    .error { color: #a5001d; }
+    @media (prefers-color-scheme: dark) { .error { color: #ffabb7; } }
+    .item-nav { display: flex; gap: 6px; overflow-x: auto; padding: 12px 0; }
+    button, textarea { font: inherit; color: CanvasText; background: Canvas; }
+    button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    button[aria-current="true"] { border-color: Highlight; outline: 1px solid Highlight; }
+    button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    .item-nav button { white-space: nowrap; }
+    .item { border: 1px solid GrayText; border-radius: 6px; padding: 12px; min-width: 0; }
+    .description { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; }
+    .image-frame { overflow: auto; max-height: 65vh; margin-top: 10px; border: 1px solid GrayText; text-align: center; }
+    .image-frame img { max-width: 100%; height: auto; vertical-align: middle; }
+    .image-frame.original img { max-width: none; }
+    .image-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .model-frame { height: min(60vh, 420px); min-height: 240px; margin-top: 10px; border: 1px solid GrayText; }
+    .model-frame canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .model-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .artifacts { padding-left: 20px; overflow-wrap: anywhere; }
+    label { display: block; font-weight: 600; margin: 16px 0 6px; }
+    .selection { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+    textarea { width: 100%; min-height: 5rem; resize: vertical; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 500px) { main { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p id="connection" class="notice" role="status">正在连接 Codex…</p>
+    <article id="review" hidden>
+      <h1 id="title">阶段 5 审阅</h1>
+      <p id="stage" class="meta"></p>
+      <nav id="item-nav" class="item-nav" aria-label="审阅项"></nav>
+      <section class="item" aria-labelledby="item-title">
+        <h2 id="item-title"></h2>
+        <p id="item-description" class="description"></p>
+        <p id="image-status" class="meta" role="status"></p>
+        <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
+        <p id="image-dimensions" class="meta" hidden></p>
+        <div id="image-actions" class="image-actions" hidden>
+          <button id="image-size" type="button">查看原始尺寸</button>
+          <button id="image-retry" type="button" hidden>重新加载图片</button>
+        </div>
+        <p id="model-status" class="meta" role="status"></p>
+        <div id="model-frame" class="model-frame" hidden><canvas id="model-canvas" aria-label="三维模型预览"></canvas></div>
+        <div id="model-actions" class="model-actions" hidden>
+          <button id="model-reset" type="button">重置视角</button>
+          <button id="model-retry" type="button" hidden>重新加载模型</button>
+          <span>拖动旋转，滚轮缩放</span>
+        </div>
+        <ul id="artifacts" class="artifacts"></ul>
+        <label id="selection-label" class="selection" hidden>
+          <input id="selection" type="radio" name="selected-item">选择此项
+        </label>
+      </section>
+      <p id="status" class="meta"></p>
+      <p id="notice" class="notice" role="status" aria-live="polite"></p>
+      <label for="feedback">修改说明</label>
+      <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
+      <div class="actions">
+        <button id="approve" type="button">确认审阅</button>
+        <button id="reject" type="button">提交修改意见</button>
+        <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+      </div>
+    </article>
+  </main>
+  <script>
+    'use strict';
+    /* V4_MODEL_VIEWER */
+
+    const elements = {
+      connection: document.getElementById('connection'), review: document.getElementById('review'),
+      title: document.getElementById('title'), stage: document.getElementById('stage'),
+      itemNav: document.getElementById('item-nav'), itemTitle: document.getElementById('item-title'),
+      description: document.getElementById('item-description'), imageStatus: document.getElementById('image-status'),
+      imageFrame: document.getElementById('image-frame'), image: document.getElementById('image'),
+      imageActions: document.getElementById('image-actions'), imageSize: document.getElementById('image-size'),
+      imageRetry: document.getElementById('image-retry'), artifacts: document.getElementById('artifacts'),
+      imageDimensions: document.getElementById('image-dimensions'),
+      modelFrame: document.getElementById('model-frame'), modelCanvas: document.getElementById('model-canvas'),
+      modelStatus: document.getElementById('model-status'), modelActions: document.getElementById('model-actions'),
+      modelReset: document.getElementById('model-reset'), modelRetry: document.getElementById('model-retry'),
+      selectionLabel: document.getElementById('selection-label'), selection: document.getElementById('selection'),
+      status: document.getElementById('status'), notice: document.getElementById('notice'),
+      feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
+      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+    };
+    const pending = new Map();
+    const images = new Map();
+    let sequence = 0;
+    let snapshot = null;
+    let activeItemId = null;
+    let selectedItemId = null;
+    let imageRequest = 0;
+    let modelRequest = 0;
+    let modelViewer = null;
+    let busy = false;
+
+    /** 通过宿主发送请求，超时后保留输入并允许用户重试。 */
+    function request(method, params) {
+      const id = ++sequence;
+      return new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          pending.delete(id);
+          reject(new Error('操作超时，请重试。'));
+        }, 30000);
+        pending.set(id, { resolve, reject, timeout });
+        window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+      });
+    }
+
+    /** 外部文字始终按文本呈现，避免审阅内容影响界面结构。 */
+    function make(tag, className, value) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (value !== undefined && value !== null) node.textContent = String(value);
+      return node;
+    }
+
+    /** 对审阅者展示具体的当前状态和操作是否可用。 */
+    function renderStatus() {
+      const complete = snapshot.decision !== 'PENDING';
+      elements.status.textContent = snapshot.decision === 'APPROVED' ? '审阅已确认。'
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
+      elements.feedback.disabled = busy || complete;
+      elements.approve.disabled = busy || complete || (snapshot.mode === 'select-one' && !selectedItemId);
+      elements.reject.disabled = busy || complete;
+      elements.selection.disabled = busy || complete;
+      elements.handoff.hidden = !complete;
+      elements.handoff.disabled = busy;
+      if (complete) elements.feedback.value = snapshot.feedback || '';
+    }
+
+    /** 切换条目只更新导航和明细，保留输入与已选定的方案。 */
+    function renderItem() {
+      const item = snapshot.items.find((entry) => entry.id === activeItemId);
+      if (!item) return;
+      elements.itemNav.replaceChildren();
+      for (const entry of snapshot.items) {
+        const button = make('button', '', entry.title);
+        button.type = 'button';
+        button.setAttribute('aria-current', String(entry.id === item.id));
+        button.addEventListener('click', () => activate(entry.id));
+        elements.itemNav.append(button);
+      }
+      elements.itemTitle.textContent = item.title;
+      elements.description.textContent = item.description || '';
+      elements.artifacts.replaceChildren();
+      for (const artifact of item.artifacts || []) elements.artifacts.append(make('li', '', artifact.path));
+      elements.artifacts.hidden = !item.artifacts?.length;
+      elements.selectionLabel.hidden = snapshot.mode !== 'select-one';
+      elements.selection.checked = item.id === selectedItemId;
+      elements.imageFrame.hidden = true;
+      elements.imageActions.hidden = !item.hasImage;
+      elements.imageRetry.hidden = true;
+      elements.imageStatus.textContent = '';
+      elements.imageDimensions.hidden = true;
+      elements.imageDimensions.textContent = '';
+      elements.modelFrame.hidden = true;
+      elements.modelActions.hidden = !item.hasModel;
+      elements.modelRetry.hidden = true;
+      elements.modelStatus.textContent = '';
+      if (modelViewer) {
+        modelViewer.dispose();
+        modelViewer = null;
+      }
+      elements.image.alt = item.title;
+      elements.image.removeAttribute('src');
+      elements.imageFrame.classList.toggle('original', false);
+      elements.imageSize.textContent = '查看原始尺寸';
+      renderStatus();
+    }
+
+    /** 只接受项目内工具返回的安全图像类型和 Base64 字节。 */
+    function imageData(result) {
+      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '图片加载失败。');
+      const image = result?.content?.find((item) => item.type === 'image');
+      if (!image || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mimeType)
+        || typeof image.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) {
+        throw new Error('图片数据无法读取。');
+      }
+      return `data:${image.mimeType};base64,${image.data}`;
+    }
+
+    /** 每次只请求当前图片，较早响应不能覆盖用户刚切换的条目。 */
+    async function loadImage(item) {
+      const version = ++imageRequest;
+      if (!item.hasImage) return;
+      elements.imageStatus.textContent = '正在读取图片…';
+      try {
+        let source = images.get(item.id);
+        if (!source) {
+          const result = await request('tools/call', {
+            name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: item.id },
+          });
+          source = imageData(result);
+          images.set(item.id, source);
+        }
+        if (version !== imageRequest || activeItemId !== item.id) return;
+        elements.image.src = source;
+        elements.imageFrame.hidden = false;
+        elements.imageRetry.hidden = true;
+        elements.imageStatus.textContent = '';
+      } catch (error) {
+        if (version !== imageRequest || activeItemId !== item.id) return;
+        elements.imageStatus.textContent = error.message;
+        elements.imageRetry.hidden = false;
+      }
+    }
+
+    /** 模型字节通过当前卡片令牌读取，切换条目后丢弃旧响应。 */
+    async function loadModel(item) {
+      const version = ++modelRequest;
+      if (!item.hasModel) return;
+      elements.modelStatus.textContent = '正在读取模型…';
+      try {
+        const result = await request('tools/call', {
+          name: 'read_stage5_review_model', arguments: { token: snapshot.token, itemId: item.id },
+        });
+        if (result?.isError) throw new Error(result.content?.find((entry) => entry.type === 'text')?.text || '模型加载失败。');
+        const model = result?.structuredContent;
+        if (model?.mimeType !== 'model/gltf-binary' || typeof model.data !== 'string'
+          || !/^[A-Za-z0-9+/]+={0,2}$/.test(model.data)) throw new Error('模型数据无法读取。');
+        if (version !== modelRequest || activeItemId !== item.id) return;
+        if (typeof window.createV4ModelViewer !== 'function') throw new Error('模型预览组件不可用。');
+        elements.modelFrame.hidden = false;
+        const viewer = window.createV4ModelViewer(elements.modelCanvas);
+        modelViewer = viewer;
+        await viewer.load(model.data);
+        if (version !== modelRequest || activeItemId !== item.id) {
+          viewer.dispose();
+          if (modelViewer === viewer) modelViewer = null;
+          return;
+        }
+        elements.modelRetry.hidden = true;
+        elements.modelStatus.textContent = '模型预览已加载。';
+      } catch (error) {
+        if (version !== modelRequest || activeItemId !== item.id) return;
+        if (modelViewer) modelViewer.dispose();
+        modelViewer = null;
+        elements.modelFrame.hidden = true;
+        elements.modelStatus.textContent = error.message;
+        elements.modelRetry.hidden = false;
+      }
+    }
+
+    /** 导航只切换查看对象，选中用于确认的对象需要用户明确操作。 */
+    function activate(id) {
+      const item = snapshot.items.find((entry) => entry.id === id);
+      if (!item) return;
+      activeItemId = id;
+      renderItem();
+      void loadImage(item);
+      void loadModel(item);
+    }
+
+    /** 每个卡片绑定第一份有效结果，后续消息不能覆盖审阅草稿。 */
+    function openResult(result) {
+      if (snapshot) return;
+      const next = result?.structuredContent;
+      const validItems = Array.isArray(next?.items) && next.items.length > 0
+        && next.items.every((item) => typeof item?.id === 'string' && typeof item?.title === 'string');
+      if (result?.isError || typeof next?.token !== 'string' || !validItems
+        || !['all', 'select-one'].includes(next.mode) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)) {
+        elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取审阅内容，请重新打开。';
+        return;
+      }
+      snapshot = next;
+      selectedItemId = next.selectedId || null;
+      elements.title.textContent = next.title || '阶段 5 审阅';
+      elements.stage.textContent = next.stage || '';
+      elements.connection.hidden = true;
+      elements.review.hidden = false;
+      activate(next.items[0].id);
+    }
+
+    /** 真实按钮操作才会提交审阅，失败时保留当前意见及选项。 */
+    async function submit(decision) {
+      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+      const feedback = elements.feedback.value.trim();
+      if (decision === 'REJECTED' && !feedback) {
+        elements.notice.textContent = '请填写修改说明。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      if (decision === 'APPROVED' && feedback) {
+        elements.notice.textContent = '请提交修改意见，或清空说明后确认。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      if (decision === 'APPROVED' && snapshot.mode === 'select-one' && !selectedItemId) {
+        elements.notice.textContent = '请先选择一项。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
+      renderStatus();
+      try {
+        const result = await request('tools/call', {
+          name: 'submit_stage5_review',
+          arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
+            ...(decision === 'APPROVED' && selectedItemId ? { selectedId: selectedItemId } : {}) },
+        });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
+        const next = result?.structuredContent;
+        if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
+        snapshot = next;
+        elements.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改意见。';
+      } catch (error) {
+        elements.notice.textContent = error.message;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        renderStatus();
+      }
+    }
+
+    /** 用户主动通知对话继续处理已经持久化的决定。 */
+    async function handoff() {
+      if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+      busy = true;
+      renderStatus();
+      try {
+        const decisionPath = snapshot.decisionRef?.path || '';
+        const text = `$app-creator-workshop:app-workflow-control 请读取阶段 5 审阅决定并继续处理。审阅记录 ${decisionPath}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        elements.notice.textContent = '已请求 Codex 继续处理。';
+        elements.notice.classList.toggle('error', false);
+      } catch (error) {
+        elements.notice.textContent = `审阅已保存，通知未送达：${error.message}`;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        renderStatus();
+      }
+    }
+
+    /** 接收宿主响应并忽略其他来源的消息。 */
+    function receive(event) {
+      if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+      const message = event.data;
+      if (message.id !== undefined && !message.method) {
+        const call = pending.get(message.id);
+        if (!call) return;
+        pending.delete(message.id);
+        window.clearTimeout(call.timeout);
+        if (message.error) call.reject(new Error(message.error.message || '操作失败。'));
+        else call.resolve(message.result);
+      } else if (message.method === 'ui/notifications/tool-result') {
+        openResult(message.params);
+      }
+    }
+
+    elements.selection.addEventListener('change', () => {
+      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+      selectedItemId = activeItemId;
+      renderStatus();
+    });
+    elements.imageSize.addEventListener('click', () => {
+      const original = !elements.imageFrame.classList.contains('original');
+      elements.imageFrame.classList.toggle('original', original);
+      const item = snapshot?.items.find((entry) => entry.id === activeItemId);
+      const previewDiffers = item?.imageDimensions && (item.imageDimensions.width !== elements.image.naturalWidth
+        || item.imageDimensions.height !== elements.image.naturalHeight);
+      elements.imageSize.textContent = original ? '适应卡片' : previewDiffers ? '查看预览原始尺寸' : '查看原始尺寸';
+    });
+    elements.imageRetry.addEventListener('click', () => {
+      const item = snapshot?.items.find((entry) => entry.id === activeItemId);
+      if (item) void loadImage(item);
+    });
+    elements.image.addEventListener('load', () => {
+      if (!elements.image.naturalWidth || !elements.image.naturalHeight || elements.imageFrame.hidden) return;
+      const item = snapshot?.items.find((entry) => entry.id === activeItemId);
+      const width = item?.imageDimensions?.width ?? elements.image.naturalWidth;
+      const height = item?.imageDimensions?.height ?? elements.image.naturalHeight;
+      const previewDiffers = width !== elements.image.naturalWidth || height !== elements.image.naturalHeight;
+      elements.imageDimensions.textContent = `尺寸 ${width} × ${height} px`
+        + (previewDiffers ? `，预览 ${elements.image.naturalWidth} × ${elements.image.naturalHeight} px` : '');
+      if (previewDiffers) elements.imageSize.textContent = '查看预览原始尺寸';
+      elements.imageDimensions.hidden = false;
+    });
+    elements.image.addEventListener('error', () => {
+      elements.imageDimensions.hidden = true;
+      elements.imageStatus.textContent = '图片无法解码，请重新加载。';
+      elements.imageRetry.hidden = false;
+    });
+    elements.modelReset.addEventListener('click', () => modelViewer?.reset());
+    elements.modelRetry.addEventListener('click', () => {
+      const item = snapshot?.items.find((entry) => entry.id === activeItemId);
+      if (item) void loadModel(item);
+    });
+    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
+    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    elements.handoff.addEventListener('click', () => { void handoff(); });
+    window.addEventListener('message', receive);
+
+    /** 宿主握手完成后等待展示工具传入审阅快照。 */
+    async function initialize() {
+      try {
+        await request('ui/initialize', {
+          protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.5.0' }, appCapabilities: {},
+        });
+        window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+        if (!snapshot) elements.connection.textContent = '正在等待审阅内容…';
+      } catch (error) {
+        elements.connection.textContent = `无法连接 Codex：${error.message}`;
+      }
+    }
+
+    void initialize();
+  </script>
+</body>
+</html>

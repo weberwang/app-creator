@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V2 草图审阅</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    main { max-width: 1000px; margin: auto; padding: 20px; }
+    h1 { font-size: 1.2rem; margin: 0; }
+    h2 { font-size: 1rem; margin: 18px 0 8px; }
+    h3, p { margin: 0; }
+    h3 { font-size: .95rem; }
+    .summary, .meta { color: GrayText; margin-top: 6px; overflow-wrap: anywhere; }
+    .notice { min-height: 1.5em; margin: 10px 0; overflow-wrap: anywhere; }
+    .notice.error { color: #a5001d; }
+    @media (prefers-color-scheme: dark) { .notice.error { color: #ffabb7; } }
+    .sketches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+    .sketch { border: 1px solid GrayText; border-radius: 6px; padding: 12px; min-width: 0; }
+    .canvas { position: relative; width: 100%; aspect-ratio: 4 / 3; margin: 10px auto 0; border: 1px solid GrayText; background: color-mix(in srgb, CanvasText 4%, Canvas); overflow: hidden; }
+    .region { position: absolute; border: 1px solid CanvasText; background: color-mix(in srgb, CanvasText 8%, Canvas); overflow: hidden; }
+    .region-number { display: inline-block; background: Canvas; color: CanvasText; font-size: .75rem; font-weight: 700; padding: 0 4px; }
+    .region-list { margin: 10px 0 0; padding-left: 25px; overflow-wrap: anywhere; }
+    details { border: 1px solid GrayText; border-radius: 6px; padding: 10px; margin-top: 10px; }
+    summary { cursor: pointer; font-weight: 600; }
+    .table-scroll { overflow-x: auto; margin-top: 8px; }
+    table { border-collapse: collapse; width: 100%; min-width: 480px; }
+    th, td { border: 1px solid GrayText; text-align: left; vertical-align: top; padding: 6px 8px; overflow-wrap: anywhere; }
+    button, textarea { font: inherit; color: CanvasText; background: Canvas; }
+    button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    textarea { width: 100%; min-height: 5rem; resize: vertical; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    @media (max-width: 500px) { main { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p id="connection" class="notice" role="status">正在连接 Codex…</p>
+    <article id="review" hidden>
+      <h1 id="title">V2 草图审阅</h1>
+      <p id="summary" class="summary"></p>
+      <h2>草图与状态</h2>
+      <div id="sketches" class="sketches"></div>
+      <p id="empty-sketches" class="meta" hidden>当前没有草图。</p>
+      <details id="entities-section">
+        <summary>显示实体与属性</summary>
+        <div id="entities"></div>
+      </details>
+      <h2>审阅意见</h2>
+      <p id="status" class="meta"></p>
+      <p id="notice" class="notice" role="status" aria-live="polite"></p>
+      <label for="feedback">修改说明</label>
+      <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
+      <div class="actions">
+        <button id="approve" type="button">确认草图</button>
+        <button id="reject" type="button">提交修改意见</button>
+      </div>
+    </article>
+  </main>
+  <script>
+    'use strict';
+
+    const elements = {
+      connection: document.getElementById('connection'), review: document.getElementById('review'),
+      title: document.getElementById('title'), summary: document.getElementById('summary'),
+      sketches: document.getElementById('sketches'), empty: document.getElementById('empty-sketches'),
+      entitiesSection: document.getElementById('entities-section'), entities: document.getElementById('entities'),
+      status: document.getElementById('status'), notice: document.getElementById('notice'),
+      feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
+      reject: document.getElementById('reject'),
+    };
+    const pendingCalls = new Map();
+    let sequence = 0;
+    let snapshot = null;
+    let busy = false;
+
+    /** 关联宿主响应并限制等待时间，失败后保留修改意见以便重试。 */
+    function request(method, params) {
+      const id = ++sequence;
+      return new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          pendingCalls.delete(id);
+          reject(new Error('操作超时，请重试。'));
+        }, 30000);
+        pendingCalls.set(id, { resolve, reject, timeout });
+        window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+      });
+    }
+
+    /** 外部文字只经 textContent 注入，防止设计文字被当作界面代码。 */
+    function make(tag, className, value) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (value !== undefined && value !== null) node.textContent = String(value);
+      return node;
+    }
+
+    /** 图中只放编号，图例保留完整名称以处理重叠和较小区域。 */
+    function renderSketch(sketch) {
+      const section = make('section', 'sketch');
+      section.append(make('h3', '', sketch.name || sketch.id));
+      if (sketch.state) section.append(make('p', 'meta', sketch.state));
+      const canvas = make('div', 'canvas');
+      canvas.setAttribute('aria-hidden', 'true');
+      // 手机竖屏按原视口比例预览，并限制在卡片内的最大绘制高度。
+      const { width, height } = sketch.viewport || {};
+      if (Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0) {
+        canvas.style.aspectRatio = `${width} / ${height}`;
+        canvas.style.maxWidth = `${Math.max(1, Math.round(480 * width / height))}px`;
+      }
+      const list = make('ol', 'region-list');
+      for (const [index, region] of (sketch.regions || []).entries()) {
+        const box = make('div', 'region');
+        box.style.left = `${region.x}%`;
+        box.style.top = `${region.y}%`;
+        box.style.width = `${region.width}%`;
+        box.style.height = `${region.height}%`;
+        box.append(make('span', 'region-number', index + 1));
+        canvas.append(box);
+        list.append(make('li', '', region.label));
+      }
+      section.append(canvas, list);
+      return section;
+    }
+
+    /** 属性表随实体分组展示，给布局审阅提供对应的显示内容。 */
+    function renderEntity(entity) {
+      const section = make('section', 'entity');
+      section.append(make('h3', '', entity.name || entity.id));
+      const scroll = make('div', 'table-scroll');
+      const table = make('table');
+      const head = make('thead');
+      const headerRow = make('tr');
+      for (const label of ['属性名', '类型', '说明']) {
+        const header = make('th', '', label);
+        header.setAttribute('scope', 'col');
+        headerRow.append(header);
+      }
+      head.append(headerRow);
+      const body = make('tbody');
+      for (const field of entity.fields || []) {
+        const row = make('tr');
+        for (const value of [field.name || field.id, field.type, field.meaning]) row.append(make('td', '', value));
+        body.append(row);
+      }
+      table.append(head, body);
+      scroll.append(table);
+      section.append(scroll);
+      return section;
+    }
+
+    /** 依据当前决定更新操作状态，审核结束后防止重复提交。 */
+    function render() {
+      if (!snapshot) return;
+      elements.connection.hidden = true;
+      elements.review.hidden = false;
+      elements.title.textContent = snapshot.title || 'V2 草图审阅';
+      elements.summary.textContent = snapshot.designSummary || '';
+      elements.sketches.replaceChildren();
+      for (const sketch of snapshot.sketches || []) elements.sketches.append(renderSketch(sketch));
+      elements.empty.hidden = Boolean(snapshot.sketches?.length);
+      elements.entities.replaceChildren();
+      for (const entity of snapshot.entities || []) elements.entities.append(renderEntity(entity));
+      elements.entitiesSection.hidden = !snapshot.entities?.length;
+      const complete = snapshot.decision !== 'PENDING';
+      elements.status.textContent = snapshot.decision === 'APPROVED' ? '草图已确认。'
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
+      elements.feedback.disabled = busy || complete;
+      elements.approve.disabled = busy || complete;
+      elements.reject.disabled = busy || complete;
+      if (complete) elements.feedback.value = snapshot.feedback || '';
+    }
+
+    /** 页面只采用首份有效工具结果，避免后续通知覆盖用户正在输入的意见。 */
+    function openResult(result) {
+      if (snapshot) return;
+      const next = result?.structuredContent;
+      if (result?.isError || typeof next?.token !== 'string' || !Array.isArray(next.sketches)
+        || !Array.isArray(next.entities) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)) {
+        elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取草图，请重新打开。';
+        return;
+      }
+      snapshot = next;
+      render();
+    }
+
+    /** 只有用户点击才登记决定，修改意见在提交失败后仍留在输入框。 */
+    async function submit(decision) {
+      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+      const feedback = elements.feedback.value.trim();
+      if (decision === 'REJECTED' && !feedback) {
+        elements.notice.textContent = '请填写修改说明。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      if (decision === 'APPROVED' && feedback) {
+        elements.notice.textContent = '请先提交修改意见，或清空说明后确认。';
+        elements.notice.classList.toggle('error', true);
+        return;
+      }
+      busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
+      render();
+      try {
+        const result = await request('tools/call', {
+          name: 'submit_v2_sketch_review',
+          arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}) },
+        });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
+        const next = result?.structuredContent;
+        if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
+        snapshot = next;
+        elements.notice.textContent = decision === 'APPROVED' ? '已保存草图确认。' : '已保存修改意见。';
+      } catch (error) {
+        elements.notice.textContent = error.message;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 限定消息来自宿主，并将响应与对应请求匹配。 */
+    function receive(event) {
+      if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+      const message = event.data;
+      if (message.id !== undefined && !message.method) {
+        const pending = pendingCalls.get(message.id);
+        if (!pending) return;
+        pendingCalls.delete(message.id);
+        window.clearTimeout(pending.timeout);
+        if (message.error) pending.reject(new Error(message.error.message || '操作失败。'));
+        else pending.resolve(message.result);
+      } else if (message.method === 'ui/notifications/tool-result') {
+        openResult(message.params);
+      }
+    }
+
+    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
+    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    window.addEventListener('message', receive);
+
+    /** 挂载后等待宿主提供当前工具结果。 */
+    async function initialize() {
+      try {
+        await request('ui/initialize', {
+          protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.4.2' }, appCapabilities: {},
+        });
+        window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+        if (!snapshot) elements.connection.textContent = '正在等待草图…';
+      } catch (error) {
+        elements.connection.textContent = `无法连接 Codex：${error.message}`;
+      }
+    }
+
+    void initialize();
+  </script>
+</body>
+</html>

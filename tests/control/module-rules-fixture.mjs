@@ -1,3 +1,21 @@
+import { entityReviewScopeSha256, moduleReviewEntities } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review.mjs';
+
+/** 为专测其他门禁的合成方案提供匹配当前实体定义的确认夹具。 */
+export function withModuleEntityReview(plan) {
+  const { workItemId, objectId } = plan;
+  return {
+    ...plan,
+    entityReview: {
+      schemaVersion: '1.0', workItemId, objectId, requests: [],
+      finalizedAt: '2026-01-01T00:00:00.000Z', finalizationDecisionRef: 'codex-elicitation:synthetic-test',
+      finalizationDataSha256: entityReviewScopeSha256(plan),
+      confirmations: [...moduleReviewEntities(plan).values()].map(({ key, sha256 }) => ({
+        key, sha256, decisionRef: `test-only://entity-review/${encodeURIComponent(key)}`,
+      })),
+    },
+  };
+}
+
 /** 为测试方案补齐覆盖所有条目的流程和明确的组合规则。 */
 export function withModuleRules(plan) {
   const entries = plan.entries.map((entry) => ({ ...entry }));
@@ -26,7 +44,7 @@ export function withModuleRules(plan) {
     resolution: '各机制按约定独立结算',
     verification: { kind: 'function', id: functionIds[0] },
   }] : [];
-  return {
+  return withModuleEntityReview({
     purpose: '验证本轮模块的正式行为和阶段交接。',
     ...plan, entries,
     // 这些夹具验证流程与视觉交接，业务数据合同由专门用例覆盖。
@@ -41,7 +59,7 @@ export function withModuleRules(plan) {
       combinations,
       openQuestions: [],
     },
-  };
+  });
 }
 
 /** 将模块方案条目与实际流程统一转换为设计清单的覆盖标识。 */

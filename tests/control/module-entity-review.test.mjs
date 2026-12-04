@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { assertFinalizedModuleEntityReview } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review.mjs';
+import { finalizeEntityReview, inspectEntityReview, recordEntityDecision, resolveEntityDecision } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
+import { initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+
+const sourceRoot = fileURLToPath(new URL('../../', import.meta.url));
+const entry = resolve(sourceRoot, 'skills/app-workflow-control/scripts/module-entity-review-mcp.mjs');
+
+/** 使用隔离令牌目录启动短生命周期 MCP 连接。 */
+function request(cwd, messages) {
+  const initialize = { method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {} } };
+  const input = [initialize, ...messages].map((message, id) =>
+    JSON.stringify({ jsonrpc: '2.0', id, ...message })).join('\n') + '\n';
+  const output = execFileSync(process.execPath, [entry], {
+    cwd, input, encoding: 'utf8', timeout: 10000,
+    env: { ...process.env, V1_ENTITY_REVIEW_LINKS_DIR: join(dirname(cwd), 'tokens') },
+  });
+  const replies = new Map(output.trim().split('\n').map((line) => {
+    const packet = JSON.parse(line);
+    return [packet.id, packet.result ?? packet.error];
+  }));
+  assert.equal(replies.get(0).serverInfo.name, 'app-creator-workshop');
+  return messages.map((_, index) => replies.get(index + 1));
+}
+
+/** 组装公开 MCP 工具调用，测试使用和宿主相同的路径。 */
+function tool(name, args = {}) {
+  return { method: 'tools/call', params: { name, arguments: args } };
+}
+
+/** 隔离当前工作目录和同级项目，覆盖完整路径与真实目录跳转。 */
+async function workspaces(t) {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-readonly-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const repo = await mkdtemp(join(root, 'current-'));
+  const other = await mkdtemp(join(root, 'outside-'));
+  return { repo, other };
+}
+
+/** 构造用于只读展示及插件外登记的 V1 实体。 */
+function registrationPlan() {
+  return {
+    schemaVersion: '1.0', workItemId: 'registration', objectId: 'form', purpose: '处理报名',
+    dataLayer: {
+      records: [{ id: 'registration', name: '报名记录', meaning: '记录提交情况',
+        fields: [{ id: 'status', name: '状态', type: '字符串', meaning: '当前提交状态' }] }],
+    },
+  };
+}
+
+/** 读取成功工具结果，失败时显示返回的诊断。 */
+function success(result) {
+  assert.ok(result && !result.isError, JSON.stringify(result));
+  return result.structuredContent;
+}
+
+test('插件展示 V1 交互卡片并限制项目内路径', { timeout: 15000 }, async (t) => {
+  const { repo, other } = await workspaces(t);
+  const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
+  const plan = JSON.stringify(registrationPlan());
+  await writeFile(join(repo, target.planPath), plan);
+  await writeFile(join(other, 'plan.json'), plan.replace('报名记录', '外部项目数据'));
+  await writeFile(join(repo, 'broken.json'), '不应回显的流程外内容');
+  await symlink(other, join(repo, 'outside'), 'junction');
+
+  const [{ tools }, list, card, ...rejected] = request(repo, [
+    { method: 'tools/list' },
+    tool('list_v1_entities', target),
+    tool('show_v1_entity', { ...target, key: 'record:registration' }),
+    ...['outside/plan.json', '../plan.json', join(other, 'plan.json'), 'broken.json']
+      .map((planPath) => tool('list_v1_entities', { ...target, planPath })),
+    tool('list_v1_entities', { ...target, reviewPath: 'outside/plan.json' }),
+    tool('show_v1_entity', { linkToken: 'a'.repeat(32) }),
+  ]);
+  assert.deepEqual(tools.find(({ name }) => name === 'submit_v1_entity_panel')._meta.ui.visibility, ['app']);
+  assert.deepEqual(success(list).entities.map(({ name }) => name), ['报名记录']);
+  assert.equal(success(card).entity.fields[0].name, '状态');
+  assert.equal(card._meta.ui.resourceUri, 'ui://app-workshop/entity-file.html');
+  assert.match(card.structuredContent.token, /^[A-Za-z0-9_-]{32}$/);
+  for (const result of rejected) {
+    assert.equal(result.isError, true);
+    assert.doesNotMatch(result.content[0].text, /外部项目数据|不应回显的流程外内容/);
+  }
+  assert.equal(await readFile(join(repo, target.planPath), 'utf8'), plan);
+  assert.deepEqual((await readdir(repo)).sort(), ['broken.json', 'outside', 'plan.json']);
+});
+
+test('卡片动作通过 MCP 写入数据属性请求和用户确认', { timeout: 15000 }, async (t) => {
+  const { repo } = await workspaces(t);
+  const actions = [
+    { action: 'edit_field', fieldId: 'status', description: '加入处理中状态' },
+    { action: 'delete_field', fieldId: 'status' },
+    { action: 'add_field', description: '记录报名时间' },
+    { action: 'confirm' },
+  ];
+  for (const args of actions) {
+    const target = { planPath: `${args.action}.json`, reviewPath: `evidence/${args.action}.json` };
+    await writeFile(join(repo, target.planPath), JSON.stringify(registrationPlan()));
+    const card = success(request(repo, [tool('show_v1_entity', { ...target, key: 'record:registration' })])[0]);
+    const outcome = success(request(repo, [tool('submit_v1_entity_panel', {
+      token: card.token, planSha256: card.planSha256, sha256: card.entity.sha256, ...args,
+    })])[0]);
+    if (args.action === 'confirm') {
+      assert.equal(outcome.entity.status, 'confirmed');
+      const receipt = JSON.parse(await readFile(join(repo, target.reviewPath), 'utf8'));
+      assert.match(receipt.confirmations[0].decisionRef, /^codex-panel:/);
+    } else {
+      assert.equal(outcome.entity.status, 'change-requested');
+      assert.equal(outcome.pendingCount, 1);
+      const state = inspectEntityReview(repo, target);
+      assert.equal(state.pendingRequests[0].fieldChange.action, args.action.replace('_field', ''));
+    }
+  }
+});
+
+test('在插件外登记聊天决定、回写并复核 V1 最终确认', async (t) => {
+  const { repo } = await workspaces(t);
+  const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
+  const file = join(repo, target.planPath);
+  const plan = registrationPlan();
+  await writeFile(file, JSON.stringify(plan));
+  const previous = inspectEntityReview(repo, target);
+  const [entity] = previous.entities;
+  await recordEntityDecision(repo, target, {
+    planSha256: previous.planSha256, key: entity.key, sha256: entity.sha256,
+    fieldChange: { action: 'edit', fieldId: 'status', description: '加入处理中的状态' },
+  }, 'codex-panel:test-change');
+  const state = inspectEntityReview(repo, target);
+  const [change] = state.pendingRequests;
+  await assert.rejects(() => finalizeEntityReview(repo, target, {
+    planSha256: state.planSha256, decisionRef: 'codex-panel:test-early',
+  }), /待处理/);
+  const resolution = { requestId: change.id, keys: [entity.key] };
+  await assert.rejects(() => resolveEntityDecision(repo, target, resolution), /尚未写回/);
+  plan.dataLayer.records[0].fields[0].meaning = '待提交、处理中或已提交';
+  plan.purpose = '处理报名及处理中状态';
+  await writeFile(file, JSON.stringify(plan));
+  const revised = await resolveEntityDecision(repo, target, resolution);
+  const [current] = revised.entities;
+  await recordEntityDecision(repo, target, {
+    planSha256: revised.planSha256, key: current.key, sha256: current.sha256, description: current.description,
+  }, 'codex-panel:test-entity-confirm');
+  const sealed = await finalizeEntityReview(repo, target, { planSha256: revised.planSha256, decisionRef: 'codex-panel:test-finalize' });
+  assert.ok(sealed.finalizedAt);
+  const frozen = JSON.parse(await readFile(file, 'utf8'));
+  assert.doesNotThrow(() => assertFinalizedModuleEntityReview(frozen));
+  await writeFile(file, JSON.stringify({ ...frozen, purpose: '再次变化' }));
+  assert.equal(inspectEntityReview(repo, target).finalizedAt, null);
+});
+
+test('工坊切换已登记工作项并显示阻断', { timeout: 15000 }, async (t) => {
+  const { repo, other } = await workspaces(t);
+  const empty = success(request(repo, [tool('read_app_workshop')])[0]);
+  assert.equal(empty.project.path, await realpath(repo));
+  assert.equal(empty.current, null);
+  assert.ok(empty.stages.every(({ status }) => status === 'pending'));
+  assert.deepEqual(empty.visualStages.map(({ id }) => id), ['V1', 'V2', 'V3', 'V4', 'V5']);
+
+  const launch = await initializeWork({ repo, args: { id: 'launch', stack: 'flutter', type: 'PROJECT', objective: '明确产品目标', 'project-id': 'app-a' } });
+  const page = await initializeWork({ repo, args: { id: 'registration', stack: 'flutter', type: 'PAGE', objective: '制作报名模块', 'project-id': 'app-a' } });
+  const path = page.metadata.workItemPath;
+  await writeFile(join(repo, '.workflow-control/work-items/damaged.json'), '{');
+  await writeFile(join(repo, 'private.json'), '不应回显的内容');
+  await transitionWork({ repo, workItem: path, to: 'BLOCKED', args: { reason: '等待数据范围确认' } });
+
+  const before = await readFile(join(repo, path), 'utf8');
+  const [selected, firstStage, ...rejected] = request(repo, [
+    tool('read_app_workshop', { workItemPath: path }),
+    tool('read_app_workshop', { workItemPath: launch.metadata.workItemPath }),
+    tool('read_app_workshop', { projectPath: other }),
+    tool('read_app_workshop', { workItemPath: join(other, path) }),
+    tool('read_app_workshop', { workItemPath: 'private.json' }),
+  ]);
+  const result = success(selected);
+  assert.equal(result.selection, 'selected');
+  assert.equal(result.current.id, 'registration');
+  assert.equal(result.current.visualStage, 'V1');
+  assert.equal(result.current.state, 'BLOCKED');
+  assert.deepEqual(result.current.blocking, ['等待数据范围确认']);
+  assert.ok(result.warnings.some((warning) => warning.includes('damaged.json')));
+  assert.equal(success(firstStage).current.stageId, 'commercial-initiation');
+  assert.ok(rejected.every(({ isError }) => isError));
+  assert.match(rejected.at(-1).content[0].text, /工作项无法读取/);
+  assert.doesNotMatch(rejected.at(-1).content[0].text, /不应回显的内容/);
+  assert.equal(await readFile(join(repo, path), 'utf8'), before);
+});

@@ -8,3 +8,8 @@ packages/cli/generated/
 /docs/*
 !/docs/gamedev-skill-integration.md
 /.agents/
+!/.agents/
+/.agents/*
+!/.agents/plugins/
+/.agents/plugins/*
+!/.agents/plugins/marketplace.json

@@ -5,6 +5,10 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 # 游戏与应用统一编排
 
+## 定位技能与项目
+
+从当前加载的 `app-creator-workflow/SKILL.md` 往上两级取得实际技能根目录。通过 Codex 插件使用时，这是插件里的 `skills/`；通过独立安装器使用时，这是目标项目的 `.agents/skills/`。跨技能引用按该根目录定位，文档示例里的 `.agents/skills/` 前缀也替换为该目录。以目标项目为工作目录执行工具，支持 `--repo`、`--project-root` 的命令传入目标项目路径。工作项、方案和验收证据保存在目标项目。
+
 ## 进入任务
 
 只要求压缩指定图片或素材目录时，直接进入[通用图片压缩](../app-image-optimization/SKILL.md)。只核对已列规格的正式 PNG 时，直接用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。普通文件任务可在任意目录完成；还需接入项目时再核对技术栈及实际消费者。
@@ -21,7 +25,8 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 | 任务 | 入口 |
 | --- | --- |
-| 阶段 5 制定模块方案 | V1 先定目的、业务行为、[职责与契约](references/workflow.md#module-core-decisions)。有新增或变化的可见交互时，用[多状态文字草图](references/workflow.md#v1-display-requirements)交用户确认或修改，再反推[数据层](references/workflow.md#module-data-layer)并核对显示承载、状态归属、恢复和验收。尚有核心取舍时向用户拷问 |
+| 阶段 5 提交用户审阅 | 用[工坊审阅卡片](../app-workflow-control/references/stage5-review-cards.md)展示需要确认、选稿或反馈的交付物，读取用户在卡片中的实际决定 |
+| 阶段 5 制定模块方案 | V1 先详细设计模块，明确目的、业务行为和[职责与契约](references/workflow.md#module-core-decisions)。新增或变化的可见交互用[多状态文字草图](references/workflow.md#v1-display-requirements)明确需求，再反推[数据层](references/workflow.md#module-data-layer)。列出本轮全部数据实体并[用工坊卡片逐项确认](references/module-entity-review.md)，处理完新增和修改后才继续 |
 | 核心体验已成形、V1 草案已成形且尚待定稿，或独立评审体验 | 用[体验方案审查](../app-experience-review/SKILL.md)推演一段实际经历。核心改动和必要的试验在 V1 收口，表现细化交给 V2 |
 | 根因未明且难复现、跨模块、修复后复发，或相对已知基线出现性能回退 | 用[疑难缺陷诊断](../app-diagnosing-bugs/SKILL.md)区分复现条件和候选原因；稳定路径的常规性能采样由质量审核负责 |
 | 编写或修改代码 | `light` 和 `standard` 任务均在动手编写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation) |
@@ -54,7 +59,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 <!-- capability-route:start -->
 ## 技术栈原生能力路由
 
-按当前任务选定公共能力，通过其 `native-adapters.json` 的 `when` 选择当前栈模式。运行 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> <公共能力> [sourceSkill]`，多模式时必须指定 `sourceSkill`。默认返回本栈原生章节、链接指定的公共片段、清单要求的必读资料及按需引用；其余参考根据实际影响读取，可重复传入 `--reference <路径[#章节]>` 展开当前模式列出的公共参考。维护本仓时将 `.agents/skills/` 换为 `skills/`。
+按当前任务选定公共能力，通过其 `native-adapters.json` 的 `when` 选择当前栈模式。运行 `node "<技能根目录>/app-skill-runtime/read-native-mode.mjs" <技术栈> <公共能力> [sourceSkill]`，多模式时必须指定 `sourceSkill`。默认返回本栈原生章节、链接指定的公共片段、清单要求的必读资料及按需引用；其余参考根据实际影响读取，可重复传入 `--reference <路径[#章节]>` 展开当前模式列出的公共参考。
 
 只有选中的模式适用。未声明当前栈时沿该栈规范处理；已声明且选中的必需资料缺失时报告阻断。
 <!-- capability-route:end -->

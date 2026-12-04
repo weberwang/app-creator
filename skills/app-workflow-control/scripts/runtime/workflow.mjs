@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { PROTECTED_ACTIONS, STAGES, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
-import { assertFinalCompletion, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, assertVisualReview, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
+import { assertFinalCompletion, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, assertVisualReview, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateHumanReview, validateUnitResult, verifyFoundation } from './artifacts.mjs';
 import { validateFinalIntegration, validateIntegrationScope } from './final-integration.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { captureWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
@@ -37,7 +37,7 @@ import { assertGameProjectReady, freezeGameGrilling, inspectGameProject, isGameP
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
 function moduleStage(repo, work, options) {
   if (work.workItemType !== 'FOUNDATION' && !work.visual) return;
-  assertModuleStage(repo, work, { loadWork, validateGlobalBaseline, assertVisualReview, verifyFoundation }, options);
+  assertModuleStage(repo, work, { loadWork, validateGlobalBaseline, assertVisualReview, validateHumanReview, verifyFoundation }, options);
 }
 /** 将项目内工作项读入并验证栈 profile 与路径合同。 */
 export function loadWork(repo, file) {
@@ -60,11 +60,11 @@ export function checkProtectedAction({ repo, workItem, actionId, effect, target 
   // BLOCKED/RETURN 不能以保留的旧批准绕过工作项恢复要求。
   const figmaTarget = isFigmaApp(work) && work.visual.stage === 'V2' && effect === 'external-write' && /^figma:(?:new:)?[A-Za-z0-9_-]+$/.test(target);
   const figmaEditing = figmaTarget && ['PROPOSAL', 'REVIEW'].includes(work.globalState);
-  if (figmaEditing) moduleStage(repo, work);
   // 设计阶段只允许既有精确授权的 Figma 写入；设备、付费和发布仍沿原有执行边界。
   if (!figmaEditing && !['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASING'].includes(work.globalState)) {
     throw new WorkflowError('当前工作项尚未到达可执行受保护动作的阶段', 'ACTION_NOT_READY');
   }
+  if (figmaTarget) moduleStage(repo, work, { draftingV2: true });
   if (effect === 'publish' && (work.workItemType !== 'RELEASE' || work.globalState !== 'RELEASING')) {
     throw new WorkflowError('发布动作只能在 RELEASE 的 RELEASING 阶段执行', 'ACTION_NOT_READY');
   }
@@ -75,6 +75,15 @@ export function checkProtectedAction({ repo, workItem, actionId, effect, target 
   assertGates(work, ['F4']);
   if (effect === 'publish') assertReleaseExecutionReady(repo, work);
   return response({ status: 'PASS', work, changed: false, metadata: { actionId, effect, target } });
+}
+
+/** 只读核对当前工作项能否开始制作 V2 正式视觉稿。 */
+export function checkVisualDraft({ repo, workItem }) {
+  const work = loadWork(repo, workItem);
+  if (work.visual?.stage !== 'V2' || !['PROPOSAL', 'REVIEW'].includes(work.globalState)) throw new WorkflowError('当前工作项未处于可出稿的 V2 阶段');
+  assertNoOpenGrilling(repo, work);
+  moduleStage(repo, work, { draftingV2: true });
+  return response({ status: 'PASS', work });
 }
 
 /** 批准等待期间准备证据仍可能失效，实际发布前重新核对工程门及全部已完成单元。 */
@@ -413,7 +422,7 @@ async function enterReturn({ repo, workItem, work, from, args }) {
     delete work.visual.moduleRuntimeRef;
   }
   if (work.visual && ['V1', 'V2'].includes(work.visual.stage)) {
-    for (const name of ['moduleDesignRef', 'moduleDesignReviewRef', 'versionDesignSnapshotRef']) {
+    for (const name of ['displayPlanDraftRevision', 'displayPlanDraftRef', 'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'versionDesignSnapshotRef']) {
       if (work.visual[name]?.path) invalidatedRefs.push({ path: work.visual[name].path, state: work.visual.stage });
       delete work.visual[name];
     }

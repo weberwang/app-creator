@@ -28,6 +28,8 @@ export function validateProject(project) {
   const settings = project.settings;
   requireValue(TARGETS.includes(settings?.target) && integer(settings.maxSize, 1)
     && settings.maxSize <= 8192 && integer(settings.padding) && settings.padding <= 16, "图集设置");
+  requireValue(settings.allowRotation === undefined || typeof settings.allowRotation === "boolean", "旋转设置");
+  requireValue(!settings.allowRotation || ROTATING_TARGETS.has(settings.target), "当前引擎不支持旋转图集");
   requireValue(Array.isArray(project.frames) && project.frames.length > 0, "帧列表");
   const ids = new Set();
   let elapsedSamples = 0;
@@ -45,10 +47,10 @@ export function validateProject(project) {
   return project;
 }
 
-/** 按稳定帧 ID 核对来源，允许排序变更而不允许替换、增加或删除素材。 */
-export function validateFrameSources(frames, originalFrames, { lockDuration = false } = {}) {
+/** 按稳定帧 ID 核对来源，可按调用方指定允许选择原始帧的子集。 */
+export function validateFrameSources(frames, originalFrames, { lockDuration = false, allowSubset = false } = {}) {
   const sourceById = new Map(originalFrames.map((frame) => [frame.id, frame]));
-  requireValue(frames.length === sourceById.size, "帧来源数量不匹配");
+  requireValue(allowSubset ? frames.length > 0 && frames.length <= sourceById.size : frames.length === sourceById.size, "帧来源数量不匹配");
   for (const frame of frames) {
     const source = sourceById.get(frame.id);
     requireValue(source && source.source === frame.source && source.width === frame.width && source.height === frame.height
@@ -127,9 +129,10 @@ function occupy(page, slot) {
 }
 
 /** 按尺寸排序以减少空隙，输出帧顺序仍保持原时间轴。 */
-function packFrames(frames, { maxSize, padding, target }) {
+function packFrames(frames, { maxSize, padding, target, allowRotation: requestedRotation }) {
   const pages = [];
-  const allowRotation = ROTATING_TARGETS.has(target);
+  // 未指定时保留既有引擎默认值；用户可明确关闭受支持引擎的旋转。
+  const allowRotation = ROTATING_TARGETS.has(target) && requestedRotation !== false;
   // 使用固定 ID 消解尺寸并列，仅修改播放顺序时图集布局可以复用。
   const ordered = [...frames].sort((a, b) =>
     Math.max(b.bounds.width, b.bounds.height) - Math.max(a.bounds.width, a.bounds.height)

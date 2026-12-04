@@ -1,0 +1,155 @@
+import { readFile } from 'node:fs/promises';
+import { readAppWorkshop } from './app-workshop-state.mjs';
+import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
+import { STAGE1_CONCEPT_REVIEW_UI } from './stage1-concept-review-tools.mjs';
+import { STAGE2_REVIEW_UI } from './stage2-review-tools.mjs';
+import { STAGE3_REVIEW_UI } from './stage3-review-tools.mjs';
+import { STAGE4_STYLE_IMAGE_ORIGIN, STAGE4_STYLE_REVIEW_UI } from './stage4-style-review-tools.mjs';
+import { V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
+import { STAGE5_REVIEW_UI, V3_REVIEW_UI, V4_ASSET_UI, V4_ANIMATION_UI } from './stage5-review-tools.mjs';
+
+/** 工坊菜单和原生文件查看器各自拥有独立的 Codex 入口。 */
+export const APP_WORKSHOP_TOOL = 'open_app_workshop';
+export const APP_WORKSHOP_URI = 'ui://app-workshop/workshop.html';
+export const ENTITY_FILE_URI = 'ui://app-workshop/entity-file.html';
+export const ENTITY_FILE_TOOL = 'open_v1_entity_file';
+export const ENTITY_FILE_EXTENSION = '.appentity';
+const READ_WORKSHOP = 'read_app_workshop';
+export const READ_WORKSHOP_STAGE = 'read_app_workshop_stage';
+const MIME_TYPE = 'text/html;profile=mcp-app';
+
+/** Codex 的侧栏会将工具图标转为主题色，单色蒙版完整保留流程图形的透明轮廓。 */
+const sidebarIcon = await readFile(new URL('../../assets/workshop-sidebar-mask.png', import.meta.url));
+
+/** 首页读取仅面向 Codex 面板，工作项和项目都由控制器解析。 */
+export const appWorkshopTools = [
+  {
+    name: APP_WORKSHOP_TOOL,
+    title: 'App 制作工坊',
+    description: '打开 App 制作工坊，查看七个研发阶段、当前工作项及实际状态。',
+    icons: [{ src: `data:image/png;base64,${sidebarIcon.toString('base64')}`, mimeType: 'image/png', sizes: ['128x128'] }],
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    _meta: {
+      ui: { resourceUri: APP_WORKSHOP_URI, visibility: ['app'] },
+      'openai/ui': { entrypoints: [{ type: 'global' }] },
+    },
+  },
+  {
+    name: ENTITY_FILE_TOOL,
+    title: '数据实体审阅',
+    description: '在当前 Codex 标签页中查看和修改 V1 数据实体。',
+    inputSchema: {
+      type: 'object', required: ['file'],
+      properties: {
+        file: {
+          type: 'object', required: ['name', 'resourceUri'],
+          properties: { name: { type: 'string' }, resourceUri: { type: 'string' } },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    _meta: {
+      ui: { resourceUri: ENTITY_FILE_URI, visibility: ['app'] },
+      'openai/ui': { entrypoints: [{ type: 'file', extensions: [ENTITY_FILE_EXTENSION] }] },
+    },
+  },
+  {
+    name: READ_WORKSHOP,
+    title: '读取 App 研发流程',
+    description: '读取项目实际工作项及七个研发阶段的状态。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workItemPath: { type: 'string', description: '需要展示的项目内工作项相对路径。' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: READ_WORKSHOP_STAGE,
+    title: '读取阶段输出',
+    description: '只读预览当前工作目录中指定阶段已登记的输出。',
+    inputSchema: {
+      type: 'object', required: ['stageId'], additionalProperties: false,
+      properties: {
+        stageId: { type: 'string', enum: ['commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering', 'scene-production', 'cross-module-integration', 'global-integration-validation'] },
+        workItemPath: { type: 'string', description: '当前目录中的工作项相对路径。' },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+];
+
+/** 工坊提供立项构想、实体、草图及模块审阅资源，供 Codex 挂载工具结果。 */
+export const appWorkshopResources = [
+  { uri: APP_WORKSHOP_URI, name: 'App 制作工坊', mimeType: MIME_TYPE },
+  { uri: ENTITY_FILE_URI, name: '数据实体审阅', mimeType: MIME_TYPE },
+  { uri: STAGE1_CONCEPT_REVIEW_UI.resourceUri, name: '阶段 1 立项构想审阅', mimeType: MIME_TYPE },
+  { uri: STAGE2_REVIEW_UI.resourceUri, name: '阶段 2 产品定义审阅', mimeType: MIME_TYPE },
+  { uri: STAGE3_REVIEW_UI.resourceUri, name: '阶段 3 技术方案审阅', mimeType: MIME_TYPE },
+  { uri: STAGE4_STYLE_REVIEW_UI.resourceUri, name: '阶段 4 全局视觉风格审阅', mimeType: MIME_TYPE },
+  { uri: V2_SKETCH_REVIEW_UI.resourceUri, name: 'V2 草图审阅', mimeType: MIME_TYPE },
+  { uri: STAGE5_REVIEW_UI.resourceUri, name: '阶段 5 审阅', mimeType: MIME_TYPE },
+  { uri: V3_REVIEW_UI.resourceUri, name: 'V3 拆解与布局审阅', mimeType: MIME_TYPE },
+  { uri: V4_ASSET_UI.resourceUri, name: 'V4 正式资产审阅', mimeType: MIME_TYPE },
+  { uri: V4_ANIMATION_UI.resourceUri, name: 'V4 帧动画审阅', mimeType: MIME_TYPE },
+];
+
+/** 资源地址决定启动模式，避免文件标签短暂请求或显示工坊首页。 */
+export async function readAppWorkshopResource(uri) {
+  if (uri === STAGE4_STYLE_REVIEW_UI.resourceUri) {
+    const text = await readFile(new URL('../../assets/stage4-style-review.html', import.meta.url), 'utf8');
+    // 授权范围仅包括卡片实际使用的公共商店图像域。
+    const ui = { prefersBorder: true, csp: { resourceDomains: [STAGE4_STYLE_IMAGE_ORIGIN] } };
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui } }] };
+  }
+  if ([STAGE1_CONCEPT_REVIEW_UI.resourceUri, STAGE2_REVIEW_UI.resourceUri, STAGE3_REVIEW_UI.resourceUri].includes(uri)) {
+    const text = await readFile(new URL('../../assets/stage1-concept-review.html', import.meta.url), 'utf8');
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
+  if (uri === STAGE5_REVIEW_UI.resourceUri) {
+    const text = await readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8');
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
+  if (uri === V4_ASSET_UI.resourceUri) {
+    const [card, viewer] = await Promise.all([
+      readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/v4-model-viewer.bundle.js', import.meta.url), 'utf8'),
+    ]);
+    // 内嵌浏览器构建产物时避免字符串内容提前关闭宿主脚本元素。
+    const text = card.replace('/* V4_MODEL_VIEWER */', () => viewer.replace(/<\/script/gi, '<\\/script'));
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
+  if (uri === V4_ANIMATION_UI.resourceUri) {
+    const text = await readFile(new URL('../../assets/v4-frame-animation.html', import.meta.url), 'utf8');
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
+  if (uri === V3_REVIEW_UI.resourceUri) {
+    const text = await readFile(new URL('../../assets/v3-review.html', import.meta.url), 'utf8');
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
+  if (uri === V2_SKETCH_REVIEW_UI.resourceUri) {
+    const text = await readFile(new URL('../../assets/v2-sketch-review.html', import.meta.url), 'utf8');
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
+  if (uri !== APP_WORKSHOP_URI && uri !== ENTITY_FILE_URI) throw new Error('未知的 App 制作工坊资源');
+  const [shell, dashboard] = await Promise.all([
+    readFile(new URL('../../assets/entity-review-panel.html', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/app-workshop.html', import.meta.url), 'utf8'),
+  ]);
+  const text = shell.replace('<!-- APP_WORKSHOP_VIEW -->', () => dashboard)
+    .replace('/* ENTITY_FILE_VIEW */ false', String(uri === ENTITY_FILE_URI));
+  return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+}
+
+/** 挂载入口时由界面读取数据，工具本身无需读取或修改工作区文件。 */
+export function callAppWorkshopTool(repo, name, args) {
+  if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(repo, args);
+  return name === READ_WORKSHOP ? readAppWorkshop(repo, args) : {};
+}
