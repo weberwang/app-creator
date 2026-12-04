@@ -66,11 +66,11 @@ export function assertModuleDomain(plan, entries) {
     throw new WorkflowError('V1 模块数据层必须登记 dataLayer.records；有疑问先向用户拷问', 'V1_GRILLING_REQUIRED');
   }
   if (!dataLayer.records.length) {
-    requireRuleText(dataLayer.noDataReason, 'V1 模块没有适用数据的依据');
+    requireRuleText(dataLayer.noDataReason, 'V1 本轮无需登记数据实体的依据');
     return;
   }
   if (dataLayer.noDataReason !== undefined) {
-    throw new WorkflowError('已登记数据项的 V1 模块不能同时声明没有适用数据');
+    throw new WorkflowError('已登记数据实体的 V1 模块不能同时填写 noDataReason');
   }
   const dependencies = new Set(plan.dependencies);
   const ids = new Set();

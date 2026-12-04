@@ -50,13 +50,13 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 `visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
 
-按[V1 数据实体逐项确认](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。在 Codex 聊天中为每个实体展示可编辑的属性网格，用户在卡片内确认或提交新增、修改、删除。有修改时返回详细设计并调整受影响的方案，重新展示审阅；全部实体确认、请求处理完成且用户本轮没有继续提出修改后，由用户提交「最终确认」封存。有数据实体时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。确实无数据实体时，使用数据层的 `noDataReason` 说明原因。
+按[V1 数据实体逐项确认](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。在 Codex 聊天中为每个实体展示可编辑的属性网格，用户在卡片内确认或提交新增、修改、删除。有修改时返回详细设计并调整受影响的方案，重新展示审阅；全部实体确认、请求处理完成且用户本轮没有继续提出修改后，由用户提交「最终确认」封存。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。
 
-方案顶层必需 `dataLayer`，通过 `records` 登记本模块实际读取、产生、修改和传递的数据对象。每条包含唯一 `id`、非空文本 `meaning`（业务含义）、`identity`（同一对象如何识别，单例可如实说明）、`source`、`owner`、`access`、`persistence`、`lifecycle`，分别说明来源、唯一权威所有者、读写入口及联动、是否持久化与存放位置、初始化至清理及适用恢复。每条 `verification: {kind,id}` 引用本方案 `entries` 中已有条目，将对象行为关联 V1 验收。
+方案顶层必需 `dataLayer`，通过 `records` 登记本轮新增或变更的实体定义。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)先考虑复用现有实体、归入现有实体的字段或按需计算，确需独立建模才新增实体。每条包含唯一 `id`、非空文本 `meaning`（业务含义）、`identity`（同一对象如何识别，单例可如实说明）、`source`、`owner`、`access`、`persistence`、`lifecycle`，分别说明来源、唯一权威所有者、读写入口及联动、是否持久化与存放位置、初始化至清理及适用恢复。每条 `verification: {kind,id}` 引用本方案 `entries` 中已有条目，将对象行为关联 V1 验收。
 
 每个对象的 `fields` 是非空逐属性数组。每条有唯一 `id`，并用非空文本 `meaning`、`type`、`constraints`、`update` 分别说明属性含义、类型、取值约束及适用的缺失或默认含义、来源和写入时机。只读或派生属性也说明来源和变化时机。每条属性的非空 `impacts` 数组逐项记录 `{kind,id,effect}`；`kind` 和 `id` 指向本方案已有 `entries`，或使用 `kind: "dependency"` 且 `id` 精确对应 `dependencies` 中的字符串，`effect` 描述可观察结果或对消费者的影响。执行者从行为反查数据、从属性反查规则及消费者，并核对跨模块身份、语义和时机；改变业务结果的属性须有适用验收关联。字段按实际设计登记，无需预设数据库或强制持久化。
 
-确实没有数据时使用 `dataLayer: {records: [], noDataReason: "具体说明"}`，说明本模块为何不读取、不维护也不传递数据。以阶段 3 全局架构为依据核对本模块数据边界，先查已有规格、代码和决定；影响本批行为、范围或实现的未决取舍按[决策拷问](../../grilling/SKILL.md)向用户提出选项、推荐与影响，并记入 `rules.openQuestions`。未得到用户回答不能把取舍视为已定，独立工作可继续；决定明确后更新数据合同和相关验收。
+本轮没有需登记的实体定义时使用 `dataLayer: {records: [], noDataReason: "具体说明"}`，说明数据需求如何通过复用或计算满足，或说明本模块确实没有数据需求。以阶段 3 全局架构为依据核对本模块数据边界，先查已有规格、代码和决定；影响本批行为、范围或实现的未决取舍按[决策拷问](../../grilling/SKILL.md)向用户提出选项、推荐与影响，并记入 `rules.openQuestions`。未得到用户回答不能把取舍视为已定，独立工作可继续；决定明确后更新数据合同和相关验收。
 
 `kind` 包括 `element`、`function`、`state`、`step`、`transition`、`progress`。属于当前模块的 UI、精灵、地块、二维背景与反馈等设计要素逐项用 `element` 登记，常驻或静态要素可独立于流程登记。`function` 登记 `trigger` 与 `resolution`，`transition` 登记 `fromStateId`、`toStateId` 和 `trigger`。每条流程登记实际适用的状态转换和进度，独立模式可以分别定义起点。生产总范围内本对象本批的状态、步骤和转换沿用原有 ID。
 

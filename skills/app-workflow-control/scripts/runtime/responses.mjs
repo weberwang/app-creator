@@ -49,11 +49,11 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const task = sceneDesignTask(work);
   const composition = [];
   if (needsModuleComposition(work)) {
-    composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再反推数据对象、属性及影响，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
+    composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再按 #module-data-layer 检查能否复用现有实体、归入现有实体的字段或按需计算。确需独立建模才新增实体并说明理由，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
       composition.push('新增或变化的可见交互按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 用多状态文字草图交用户确认或修改，再定稿依赖的数据和显示方案。');
-      composition.push('完成模块详细设计后，按 skills/app-creator-workflow/references/module-entity-review.md 为 dataLayer.records 的每个数据实体输出 Codex 审阅面板链接。有修改时回到详细设计，调整关联方案并重新审阅；用户确认本轮无需修改后冻结 V1。确无数据实体时说明原因。');
+      composition.push('将本轮新增或变更的实体定义登记到 dataLayer.records，按 skills/app-creator-workflow/references/module-entity-review.md 逐项送审。没有需登记的实体定义时将 records 留空，填写 noDataReason 并继续 V1 的其他检查。有修改时回到详细设计，调整关联方案并重新审阅；有实体送审时由用户最终确认后冻结 V1。');
     }
   }
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。

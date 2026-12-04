@@ -27,7 +27,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 | --- | --- |
 | 在项目聊天中打开当前项目的工作流 | 调用 `show_app_workshop`，以聊天当前项目的本地绝对根目录作为 `projectPath`，展示 `.workflow-control/` 中的工作项。 |
 | 阶段 5 提交用户审阅 | 用[工坊审阅卡片](../app-workflow-control/references/stage5-review-cards.md)展示需要确认、选稿或反馈的交付物，读取用户在卡片中的实际决定 |
-| 阶段 5 制定模块方案 | V1 先详细设计模块，明确目的、业务行为和[职责与契约](references/workflow.md#module-core-decisions)。新增或变化的可见交互用[多状态文字草图](references/workflow.md#v1-display-requirements)明确需求，再反推[数据层](references/workflow.md#module-data-layer)。列出本轮全部数据实体并[用工坊卡片逐项确认](references/module-entity-review.md)，处理完新增和修改后才继续 |
+| 阶段 5 制定模块方案 | V1 先详细设计模块，明确目的、业务行为和[职责与契约](references/workflow.md#module-core-decisions)。新增或变化的可见交互用[多状态文字草图](references/workflow.md#v1-display-requirements)明确需求。反推[数据层](references/workflow.md#module-data-layer)时，先检查复用现有实体、归入现有实体的字段或按需计算，确需独立建模才新增实体。[用工坊卡片逐项确认](references/module-entity-review.md)本轮新增或变更的实体定义，处理完反馈后继续；本轮没有需登记的实体时留空并说明原因 |
 | 核心体验已成形、V1 草案已成形且尚待定稿，或独立评审体验 | 用[体验方案审查](../app-experience-review/SKILL.md)推演一段实际经历。核心改动和必要的试验在 V1 收口，表现细化交给 V2 |
 | 根因未明且难复现、跨模块、修复后复发，或相对已知基线出现性能回退 | 用[疑难缺陷诊断](../app-diagnosing-bugs/SKILL.md)区分复现条件和候选原因；稳定路径的常规性能采样由质量审核负责 |
 | 编写或修改代码 | `light` 和 `standard` 任务均在动手编写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation) |
