@@ -15,7 +15,7 @@ import { readEntityPanelLink } from './runtime/module-entity-panel-links.mjs';
 import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, stage1ConceptReviewTools, STAGE1_CONCEPT_REVIEW_UI } from './runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW, stage2ReviewTools, STAGE2_REVIEW_UI } from './runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REVIEW_UI } from './runtime/stage3-review-tools.mjs';
-import { callStage4StyleReviewTool, SHOW_STAGE4_STYLE_REVIEW, stage4StyleReviewTools, STAGE4_STYLE_REVIEW_UI } from './runtime/stage4-style-review-tools.mjs';
+import { callStage4StyleReviewTool, stage4StyleReviewResource, stage4StyleReviewTools } from './runtime/stage4-style-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
 import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
 
@@ -398,7 +398,8 @@ async function callTool(name, args, signal) {
   }
   if (stage4StyleReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage4StyleReviewTool(repo, name, args, signal);
-    if (name === SHOW_STAGE4_STYLE_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE4_STYLE_REVIEW_UI } };
+    const ui = stage4StyleReviewResource(name);
+    if (ui) return { ...result(value, value.title), _meta: { ui } };
     return result(value);
   }
   if (stage5ReviewTools.some((tool) => tool.name === name)) {
@@ -479,7 +480,7 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: '2.0.0' },
-        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏全局视觉出稿前使用 show_stage4_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
+        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏全局视觉风格使用 show_stage4_style_review，非游戏 App 全局视觉风格使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;
     }

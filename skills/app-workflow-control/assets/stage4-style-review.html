@@ -22,11 +22,24 @@
     .style-frame { display: block; border: 2px solid transparent; border-radius: 9px; overflow: hidden; background: color-mix(in srgb, CanvasText 8%, Canvas); }
     .style-option input:checked + .style-frame { border-color: Highlight; }
     .style-option input:focus-visible + .style-frame { outline: 3px solid Highlight; outline-offset: 3px; }
-    .style-image { display: block; width: 100%; aspect-ratio: 600 / 338; object-fit: cover; }
+    .style-image { display: block; width: 100%; aspect-ratio: 1; background-image: var(--style-atlas); background-size: var(--style-atlas-size); background-repeat: no-repeat; }
     .style-name { display: block; font-weight: 650; margin: 7px 2px 0; }
     .style-description { display: block; font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
-    .style-source { display: block; font-size: .77rem; color: GrayText; margin: 4px 2px 0; }
     .style-option input:disabled ~ .style-name, .style-option input:disabled ~ .style-description { opacity: .75; }
+    .palette-option { display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
+    .palette-option input { position: absolute; opacity: 0; }
+    .palette-frame { border: 2px solid transparent; border-radius: 9px; overflow: hidden; }
+    .palette-option input:checked + .palette-frame { border-color: Highlight; }
+    .palette-option input:focus-visible + .palette-frame { outline: 3px solid Highlight; outline-offset: 3px; }
+    .palette-preview { display: block; min-height: 112px; padding: 12px; background: var(--background); color: var(--text); }
+    .preview-top { display: flex; align-items: center; justify-content: space-between; font-size: .75rem; font-weight: 700; }
+    .preview-badge { background: var(--accent); color: var(--background); border-radius: 8px; padding: 2px 6px; }
+    .preview-content { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 9px; background: var(--surface); border-radius: 7px; font-size: .7rem; }
+    .preview-action { background: var(--primary); color: var(--on-primary); border-radius: 5px; padding: 4px 7px; }
+    .palette-swatches { display: flex; height: 18px; }
+    .palette-swatches span { flex: 1; }
+    .palette-name { font-weight: 650; margin: 7px 2px 0; }
+    .palette-description { font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
     .status { color: GrayText; margin: 18px 0 4px; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
     .notice.error { color: #a5001d; }
@@ -57,12 +70,22 @@
         <legend>选择全局视觉风格</legend>
         <div id="style-grid" class="grid"></div>
       </fieldset>
+      <fieldset>
+        <legend>选择配色方案</legend>
+        <section class="recommendation" aria-labelledby="palette-recommendation-title">
+          <h2 id="palette-recommendation-title">推荐配色</h2>
+          <strong id="recommended-palette"></strong>
+          <p id="palette-reason"></p>
+        </section>
+        <div id="palette-grid" class="grid"></div>
+        <div class="actions"><button id="random-palette" type="button">随机配色</button></div>
+      </fieldset>
       <p id="status" class="status"></p>
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
       <label class="feedback-label" for="feedback">修改说明</label>
       <textarea id="feedback" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
       <div class="actions">
-        <button id="approve" type="button">确认风格</button>
+        <button id="approve" type="button">确认风格和配色</button>
         <button id="reject" type="button">提交修改意见</button>
         <button id="handoff" type="button" hidden>交给 Codex 处理</button>
       </div>
@@ -71,6 +94,12 @@
   <script>
     'use strict';
 
+    // 宿主按资源入口注入图集及工具，避免把一个类型的决定提交到另一个类型。
+    const view = /* STAGE4_STYLE_VIEW */ null;
+    const viewValid = Boolean(view)
+      && ((view.columns === 4 && view.rows === 3 && view.submitTool === 'submit_stage4_style_review')
+        || (view.columns === 3 && view.rows === 3 && view.submitTool === 'submit_stage4_app_style_review'))
+      && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(view.atlasDataUrl ?? '');
     const elements = {
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), recommended: document.getElementById('recommended'),
@@ -78,12 +107,16 @@
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
       reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+      recommendedPalette: document.getElementById('recommended-palette'), paletteReason: document.getElementById('palette-reason'),
+      paletteGrid: document.getElementById('palette-grid'), randomPalette: document.getElementById('random-palette'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
     let selectedId = null;
+    let selectedPaletteId = null;
     let busy = false;
+    let waitingForPalette = false;
 
     /** 验证方案引用，避免把另一份方案的决定显示为本次结果。 */
     function validRef(ref) {
@@ -103,25 +136,46 @@
       });
     }
 
-    /** 冻结全部风格及参考图片，已提交的结果必须指向当前方案。 */
+    /** 核对全部风格和图集格子，已提交的结果须指向当前方案。 */
     function validSnapshot(value) {
       if (!value || value.reviewKind !== 'global-style' || typeof value.title !== 'string'
         || typeof value.reason !== 'string' || !value.reason.trim() || !validRef(value.reviewRef)
+        || typeof value.projectPath !== 'string' || !value.projectPath.trim()
+        || typeof value.workItemPath !== 'string' || !value.workItemPath.trim()
+        || typeof value.paletteReason !== 'string' || !value.paletteReason.trim()
         || !['PENDING', 'APPROVED', 'REJECTED'].includes(value.decision)
         || (value.decision === 'PENDING' && typeof value.token !== 'string')
         || (value.decision !== 'PENDING' && !validRef(value.decisionRef))
-        || !Array.isArray(value.presets) || value.presets.length !== 12) return false;
+        || !viewValid || !Array.isArray(value.presets) || value.presets.length !== view.columns * view.rows) return false;
       const ids = new Set();
+      const cells = new Set();
       for (const preset of value.presets) {
-        if (!preset || typeof preset.id !== 'string' || !preset.id.trim()
+        if (!preset || typeof preset.id !== 'string' || !preset.id.trim() || preset.id.includes(':')
           || typeof preset.label !== 'string' || !preset.label.trim()
           || typeof preset.description !== 'string' || !preset.description.trim()
-          || typeof preset.referenceTitle !== 'string' || !preset.referenceTitle.trim()
-          || !/^https:\/\/shared\.akamai\.steamstatic\.com\/store_item_assets\/steam\/apps\/.+\.jpg$/i.test(preset.imageUrl ?? '')) return false;
+          || !Number.isInteger(preset.column) || preset.column < 0 || preset.column >= view.columns
+          || !Number.isInteger(preset.row) || preset.row < 0 || preset.row >= view.rows) return false;
         ids.add(preset.id);
+        cells.add(`${preset.column},${preset.row}`);
       }
-      return ids.size === 12 && ids.has(value.recommendedId)
-        && (value.decision !== 'APPROVED' || ids.has(value.selectedId));
+      if (ids.size !== value.presets.length || cells.size !== value.presets.length || !ids.has(value.recommendedId)
+        || !Array.isArray(value.palettes) || !value.palettes.length) return false;
+      const paletteIds = new Set();
+      for (const palette of value.palettes) {
+        if (!palette || typeof palette.id !== 'string' || !palette.id.trim() || palette.id.includes(':')
+          || typeof palette.label !== 'string' || !palette.label.trim()
+          || typeof palette.description !== 'string' || !palette.description.trim()
+          || (palette.styleId !== undefined && !ids.has(palette.styleId))
+          || !palette.colors || !['background', 'surface', 'text', 'primary', 'onPrimary', 'accent']
+            .every((key) => /^#[0-9a-fA-F]{6}$/.test(palette.colors[key] ?? ''))) return false;
+        paletteIds.add(palette.id);
+      }
+      const available = (styleId, paletteId) => value.palettes.some((palette) => palette.id === paletteId
+        && (!palette.styleId || palette.styleId === styleId));
+      if (paletteIds.size !== value.palettes.length || !available(value.recommendedId, value.recommendedPaletteId)) return false;
+      if (value.previewChoice && (!ids.has(value.previewChoice.styleId)
+        || !available(value.previewChoice.styleId, value.previewChoice.paletteId))) return false;
+      return value.decision !== 'APPROVED' || (ids.has(value.selectedId) && available(value.selectedId, value.selectedPaletteId));
     }
 
     /** 渲染已选状态，用户提交后锁定输入并开放主动交接。 */
@@ -133,17 +187,25 @@
       elements.title.textContent = snapshot.title;
       elements.recommended.textContent = snapshot.presets.find((preset) => preset.id === snapshot.recommendedId).label;
       elements.reason.textContent = snapshot.reason;
-      elements.status.textContent = snapshot.decision === 'APPROVED' ? '风格已确认。'
-        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择风格并确认。';
+      elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
+      elements.paletteReason.textContent = snapshot.paletteReason;
+      elements.status.textContent = snapshot.decision === 'APPROVED' ? '风格和配色已确认。'
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择风格和配色并确认。';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || !selectedId;
+      elements.approve.disabled = busy || complete || !selectedId || !selectedPaletteId;
       elements.reject.disabled = busy || complete;
+      elements.randomPalette.disabled = busy || complete || waitingForPalette;
       elements.handoff.hidden = !complete;
       elements.handoff.disabled = busy;
       for (const label of elements.grid.children) {
         const input = label.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedId;
+      }
+      for (const label of elements.paletteGrid.children) {
+        const input = label.firstChild;
+        input.disabled = busy || complete;
+        input.checked = input.value === selectedPaletteId;
       }
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
@@ -154,21 +216,25 @@
       label.className = 'style-option';
       const input = document.createElement('input');
       input.type = 'radio';
-      input.name = 'game-style';
+      input.name = 'global-style';
       input.value = preset.id;
       input.addEventListener('change', () => {
         if (busy || snapshot.decision !== 'PENDING') return;
         selectedId = preset.id;
+        const options = availablePalettes();
+        if (!options.some((palette) => palette.id === selectedPaletteId)) {
+          selectedPaletteId = options.some((palette) => palette.id === snapshot.recommendedPaletteId)
+            ? snapshot.recommendedPaletteId : options[0]?.id;
+        }
+        renderPalettes();
         render();
       });
       const frame = document.createElement('span');
       frame.className = 'style-frame';
-      const picture = document.createElement('img');
+      const picture = document.createElement('span');
       picture.className = 'style-image';
-      picture.alt = `${preset.referenceTitle} 的风格参考图`;
-      picture.loading = 'lazy';
-      picture.referrerPolicy = 'no-referrer';
-      picture.src = preset.imageUrl;
+      picture.setAttribute('aria-hidden', 'true');
+      picture.style.backgroundPosition = `${preset.column * 100 / (view.columns - 1)}% ${preset.row * 100 / (view.rows - 1)}%`;
       frame.append(picture);
       const name = document.createElement('span');
       name.className = 'style-name';
@@ -176,11 +242,76 @@
       const description = document.createElement('span');
       description.className = 'style-description';
       description.textContent = preset.description;
-      const source = document.createElement('span');
-      source.className = 'style-source';
-      source.textContent = `参考作品：${preset.referenceTitle}`;
-      label.append(input, frame, name, description, source);
+      label.append(input, frame, name, description);
       return label;
+    }
+
+    /** 仅展示通用预设以及属于当前风格的 AI 候选。 */
+    function availablePalettes() {
+      return snapshot.palettes.filter((palette) => !palette.styleId || palette.styleId === selectedId);
+    }
+
+    /** 在固定示例上展示颜色职责，避免把色块误认为实际设计稿。 */
+    function createPaletteOption(palette) {
+      const label = document.createElement('label');
+      label.className = 'palette-option';
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'global-palette';
+      input.value = palette.id;
+      input.addEventListener('change', () => {
+        if (busy || snapshot.decision !== 'PENDING') return;
+        selectedPaletteId = palette.id;
+        render();
+      });
+      const frame = document.createElement('span');
+      frame.className = 'palette-frame';
+      const preview = document.createElement('span');
+      preview.className = 'palette-preview';
+      preview.setAttribute('aria-hidden', 'true');
+      for (const key of ['background', 'surface', 'text', 'primary', 'onPrimary', 'accent']) {
+        const name = key === 'onPrimary' ? 'on-primary' : key;
+        preview.style.setProperty(`--${name}`, palette.colors[key]);
+      }
+      const top = document.createElement('span');
+      top.className = 'preview-top';
+      const title = document.createElement('span');
+      title.textContent = view.columns === 4 ? '冒险旅程' : '今日活动';
+      const badge = document.createElement('span');
+      badge.className = 'preview-badge';
+      badge.textContent = view.columns === 4 ? '体力' : '今日';
+      top.append(title, badge);
+      const content = document.createElement('span');
+      content.className = 'preview-content';
+      const description = document.createElement('span');
+      description.textContent = view.columns === 4 ? '探索新区域' : '城市活动';
+      const action = document.createElement('span');
+      action.className = 'preview-action';
+      action.textContent = view.columns === 4 ? '出发' : '查看';
+      content.append(description, action);
+      preview.append(top, content);
+      const swatches = document.createElement('span');
+      swatches.className = 'palette-swatches';
+      swatches.setAttribute('aria-hidden', 'true');
+      for (const key of ['background', 'surface', 'text', 'primary', 'accent']) {
+        const swatch = document.createElement('span');
+        swatch.style.backgroundColor = palette.colors[key];
+        swatches.append(swatch);
+      }
+      frame.append(preview, swatches);
+      const name = document.createElement('span');
+      name.className = 'palette-name';
+      name.textContent = palette.label;
+      const detail = document.createElement('span');
+      detail.className = 'palette-description';
+      detail.textContent = palette.description;
+      label.append(input, frame, name, detail);
+      return label;
+    }
+
+    /** 风格变更后同步重建可用配色选项。 */
+    function renderPalettes() {
+      elements.paletteGrid.replaceChildren(...availablePalettes().map(createPaletteOption));
     }
 
     /** 绑定首份合法快照，展示推荐及全部预设。 */
@@ -192,8 +323,13 @@
         return;
       }
       snapshot = next;
-      selectedId = next.selectedId || next.recommendedId;
+      selectedId = next.selectedId || next.previewChoice?.styleId || next.recommendedId;
+      selectedPaletteId = next.selectedPaletteId || next.previewChoice?.paletteId || next.recommendedPaletteId;
+      // 整个网格共享一份图集字节，按预设所属行列设置裁取尺寸。
+      elements.grid.style.setProperty('--style-atlas', `url("${view.atlasDataUrl}")`);
+      elements.grid.style.setProperty('--style-atlas-size', `${view.columns * 100}% ${view.rows * 100}%`);
       elements.grid.replaceChildren(...next.presets.map(createStyleOption));
+      renderPalettes();
       render();
     }
 
@@ -217,22 +353,51 @@
       render();
       try {
         const result = await request('tools/call', {
-          name: 'submit_stage4_style_review',
+          name: view.submitTool,
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
-            ...(decision === 'APPROVED' ? { selectedId } : {}) },
+            ...(decision === 'APPROVED' ? { selectedId: `${selectedId}:${selectedPaletteId}` } : {}) },
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
         const matches = validSnapshot(next) && next.token === snapshot.token && next.decision === decision
           && next.reviewRef.path === snapshot.reviewRef.path && next.reviewRef.sha256 === snapshot.reviewRef.sha256
           && next.recommendedId === snapshot.recommendedId && next.reason === snapshot.reason
+          && next.projectPath === snapshot.projectPath && next.workItemPath === snapshot.workItemPath
+          && next.recommendedPaletteId === snapshot.recommendedPaletteId && next.paletteReason === snapshot.paletteReason
           && JSON.stringify(next.presets) === JSON.stringify(snapshot.presets)
-          && (decision !== 'APPROVED' || next.selectedId === selectedId);
+          && JSON.stringify(next.palettes) === JSON.stringify(snapshot.palettes)
+          && (decision !== 'APPROVED' || (next.selectedId === selectedId && next.selectedPaletteId === selectedPaletteId));
         if (!matches) throw new Error('服务返回的审阅结果与当前方案不一致。');
         snapshot = next;
-        elements.notice.textContent = decision === 'APPROVED' ? '已保存风格确认。' : '已保存修改意见。';
+        elements.notice.textContent = decision === 'APPROVED' ? '已保存风格和配色确认。' : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 用户主动请求当前 Codex 基于当前选择追加一个候选，并重新打开审阅卡片。 */
+    async function requestRandomPalette() {
+      if (!snapshot || busy || waitingForPalette || snapshot.decision !== 'PENDING') return;
+      busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
+      render();
+      try {
+        const context = { projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
+          proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
+          styleId: selectedId, paletteId: selectedPaletteId };
+        const showTool = view.columns === 4 ? 'show_stage4_style_review' : 'show_stage4_app_style_review';
+        const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 ${showTool} 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
+        waitingForPalette = true;
+        elements.notice.textContent = '已请求 Codex 生成新配色，请等待更新后的卡片。';
+      } catch (error) {
+        elements.notice.textContent = `配色请求未送达，请重试。${error.message}`;
         elements.notice.classList.toggle('error', true);
       } finally {
         busy = false;
@@ -279,6 +444,7 @@
     elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
     elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
     elements.handoff.addEventListener('click', () => { void handoff(); });
+    elements.randomPalette.addEventListener('click', () => { void requestRandomPalette(); });
     window.addEventListener('message', receive);
 
     /** 和宿主建立连接后等待实际审阅内容。 */

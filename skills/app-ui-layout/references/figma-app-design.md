@@ -28,6 +28,8 @@
 
 ## 方向探索与选定
 
+阶段 4 可从 [App 风格预设](../../app-workflow-control/assets/app-style-presets.json)选择一个主要方向。通过[App 风格审阅卡片](../../app-workflow-control/references/stage4-style-review.md)对照同一示例页面的九种本地参考图。把实际确认的预设 ID 写入视觉 brief，结合目标平台细化色彩、字体、布局和组件，再制作本项目的代表页。
+
 第 4 阶段默认先分析、按初始化冻结的设计稿生成方式制作代表页效果图、由用户选定并忠实重建可编辑 Figma，仅作为共同视觉基线。V2 依据 V1 模块方案和该基线制作本模块的页面及显示层稿，覆盖全部适用状态和进度，按状态、尺寸、语言和文字倍率核对模块覆盖，并由用户确认。用户明确要求比较多个方向时按其数量制作。
 
 设计分析形成已有 brief／交付任务书：目标用户、主要任务、真实内容、关键状态 `keyStates`、平台和输入约束 `platformConstraints`；按[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)形成有理由的层级、可读性及一致性方向，分清业务硬约束、视觉方向与探索空间。实际发送的提示词执行[实机运行画面约束](../../app-asset-workflow/references/style-and-production.md#runtime-view-image)，只呈现目标设备视口内的真实页面状态、内容和可操作界面。布局、字体、配色、比例、组件形态和留白由生成模型探索，代理不先把估计的视觉答案写成硬约束。已确认品牌、真实平台限制和用户明确指定的样式仍须遵守。

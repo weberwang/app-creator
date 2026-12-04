@@ -118,9 +118,11 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 13, method: 'resources/read', params: { uri: 'ui://app-workshop/stage4-style-review.html' } },
     { id: 14, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-asset-review.html' } },
     { id: 15, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-frame-animation.html' } },
+    { id: 16, method: 'resources/read', params: { uri: 'ui://app-workshop/stage4-app-style-review.html' } },
   ];
   const input = requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
-  const replies = execFileSync(process.execPath, args, { cwd: project, input, encoding: 'utf8' })
+  // 输出包含本地图集，给 base64 字节留出空间。
+  const replies = execFileSync(process.execPath, args, { cwd: project, input, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
     .trim().split('\n').map((line) => JSON.parse(line));
   const tools = replies.find(({ id }) => id === 2).result.tools;
   const globalEntries = tools.filter((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global'));
@@ -156,6 +158,9 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(stage4Card._meta.ui.resourceUri, 'ui://app-workshop/stage4-style-review.html');
   assert.equal(tools.find(({ name }) => name === 'read_stage4_style_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage4_style_review')._meta.ui.visibility, ['app']);
+  const stage4AppCard = tools.find(({ name }) => name === 'show_stage4_app_style_review');
+  assert.equal(stage4AppCard._meta.ui.resourceUri, 'ui://app-workshop/stage4-app-style-review.html');
+  assert.deepEqual(tools.find(({ name }) => name === 'submit_stage4_app_style_review')._meta.ui.visibility, ['app']);
   assert.equal(replies.find(({ id }) => id === 6).result.isError, true);
   assert.equal(tools.find(({ name }) => name === 'read_app_workshop_stage').annotations.readOnlyHint, true);
   const sidebarMask = readFileSync(join(output, 'skills/app-workflow-control/assets/workshop-sidebar-mask.png'));
@@ -196,9 +201,26 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(stage4Resource.uri, stage4Card._meta.ui.resourceUri);
   assert.equal(stage4Resource.mimeType, resource.mimeType);
   assert.match(stage4Resource.text, /submit_stage4_style_review/);
-  assert.deepEqual(stage4Resource._meta.ui.csp.resourceDomains, ['https://shared.akamai.steamstatic.com']);
+  assert.equal(stage4Resource._meta.ui.csp?.resourceDomains, undefined);
+  const [, atlas] = /data:image\/webp;base64,([A-Za-z0-9+/=]+)/.exec(stage4Resource.text) ?? [];
+  assert.ok(atlas);
+  assert.deepEqual(Buffer.from(atlas, 'base64'), readFileSync(join(output, 'skills/app-workflow-control/assets/game-style-references.webp')));
   const styleCatalog = readJson(join(output, 'skills/app-workflow-control/assets/game-style-presets.json'));
-  assert.equal(new Set(styleCatalog.presets.map(({ imageUrl }) => imageUrl)).size, 12);
+  assert.equal(styleCatalog.presets.length, 12);
+  const appPresets = readJson(join(output, 'skills/app-workflow-control/assets/app-style-presets.json')).presets;
+  assert.equal(new Set(appPresets.map(({ id }) => id)).size, 9);
+  const colorPresetsPath = 'skills/app-workflow-control/assets/stage4-palette-presets.json';
+  assert.deepEqual(readJson(join(output, colorPresetsPath)), readJson(join(source, colorPresetsPath)));
+  assert.match(stage4Resource.text, /id="random-palette"/);
+  const [stage4AppResource] = replies.find(({ id }) => id === 16).result.contents;
+  assert.equal(stage4AppResource.uri, stage4AppCard._meta.ui.resourceUri);
+  assert.equal(stage4AppResource.mimeType, resource.mimeType);
+  assert.equal(stage4AppResource._meta.ui.csp?.resourceDomains, undefined);
+  assert.match(stage4AppResource.text, /"submitTool":"submit_stage4_app_style_review"/);
+  assert.match(stage4AppResource.text, /id="palette-grid"/);
+  const [, appAtlas] = /data:image\/webp;base64,([A-Za-z0-9+/=]+)/.exec(stage4AppResource.text) ?? [];
+  assert.ok(appAtlas);
+  assert.deepEqual(Buffer.from(appAtlas, 'base64'), readFileSync(join(output, 'skills/app-workflow-control/assets/app-style-references.webp')));
   const [v4Asset] = replies.find(({ id }) => id === 14).result.contents;
   const [v4FrameAnimation] = replies.find(({ id }) => id === 15).result.contents;
   assert.match(v4Asset.text, /Permission is hereby granted/);
@@ -206,7 +228,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(v4Asset.text, /read_stage5_review_model/);
   assert.match(v4FrameAnimation.text, /export_v4_animation_atlas/);
   for (const view of [resource, fileResource, sketchResource, stage5Resource, stage2Resource, v3Resource,
-    stage3Resource, stage4Resource, v4Asset, v4FrameAnimation]) {
+    stage3Resource, stage4Resource, stage4AppResource, v4Asset, v4FrameAnimation]) {
     for (const [, script] of view.text.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script);
   }
   const workshopResult = replies.find(({ id }) => id === 4).result;
@@ -217,8 +239,11 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const stagePreview = replies.find(({ id }) => id === 10).result.structuredContent;
   assert.equal(stagePreview.stageId, 'commercial-initiation');
   assert.deepEqual(stagePreview.outputs, []);
+  // 未绑定项目的断言只需初始化和首页查询，无需再次读取各阶段的媒体资源。
+  const unboundInput = requests.filter(({ id }) => id === 1 || id === 4)
+    .map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
   const unbound = execFileSync(process.execPath, args, {
-    cwd: output, input, encoding: 'utf8', env: { ...process.env, PLUGIN_ROOT: output },
+    cwd: output, input: unboundInput, encoding: 'utf8', env: { ...process.env, PLUGIN_ROOT: output },
   }).trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(unbound.find(({ id }) => id === 4).result.structuredContent.workspaceUnavailable, true);
 

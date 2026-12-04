@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "1.0",
+  "game": [
+    {
+      "id": "forest-gold", "label": "林地琥珀", "description": "墨绿地景搭配琥珀色交互，适合探索与采集。",
+      "source": { "title": "Apollo · AdamCYounis", "url": "https://lospec.com/palette-list/apollo" },
+      "colors": { "background": "#19332D", "surface": "#25562E", "text": "#EBEDE9", "primary": "#E8C170", "onPrimary": "#19332D", "accent": "#A8CA58" }
+    },
+    {
+      "id": "arcade-neon", "label": "霓虹街机", "description": "深紫承托亮青和桃红，适合节奏、竞速和电子街机。",
+      "source": { "title": "ENDESGA 32 · ENDESGA", "url": "https://lospec.com/palette-list/endesga-32" },
+      "colors": { "background": "#181425", "surface": "#262B44", "text": "#FFFFFF", "primary": "#2CE8F5", "onPrimary": "#181425", "accent": "#F6757A" }
+    },
+    {
+      "id": "retro-earth", "label": "复古大地", "description": "褐色与沙黄形成暖调层次，适合遗迹、沙漠和复古冒险。",
+      "source": { "title": "DawnBringer 16 · DawnBringer", "url": "https://lospec.com/palette-list/dawnbringer-16" },
+      "colors": { "background": "#140C1C", "surface": "#442434", "text": "#DEEED6", "primary": "#DAD45E", "onPrimary": "#140C1C", "accent": "#D27D2C" }
+    },
+    {
+      "id": "candy-sky", "label": "糖果晴空", "description": "晴空蓝、奶白和蜜桃色搭配，适合休闲解谜与轻松冒险。",
+      "source": { "title": "Sweetie 16 · GrafxKid", "url": "https://lospec.com/palette-list/sweetie-16" },
+      "colors": { "background": "#73EFF7", "surface": "#F4F4F4", "text": "#1A1C2C", "primary": "#29366F", "onPrimary": "#F4F4F4", "accent": "#EF7D57" }
+    },
+    {
+      "id": "harbor-night", "label": "深海月夜", "description": "海军蓝、有雾感的浅蓝和青绿，适合航海与太空探索。",
+      "source": { "title": "Apollo · AdamCYounis", "url": "https://lospec.com/palette-list/apollo" },
+      "colors": { "background": "#172038", "surface": "#253A5E", "text": "#EBEDE9", "primary": "#A4DDDB", "onPrimary": "#172038", "accent": "#73BED3" }
+    },
+    {
+      "id": "canyon-sunset", "label": "赤岩落日", "description": "沙岩底色搭配深砖红和余晖橙，适合西部、荒原与探险。",
+      "source": { "title": "ENDESGA 32 · ENDESGA", "url": "https://lospec.com/palette-list/endesga-32" },
+      "colors": { "background": "#EAD4AA", "surface": "#E8B796", "text": "#3E2731", "primary": "#733E39", "onPrimary": "#FFFFFF", "accent": "#F77622" }
+    }
+  ],
+  "app": [
+    {
+      "id": "clear-blue", "label": "清爽蓝", "description": "浅蓝底和清晰的蓝色按钮，适合工具、日程与业务入口。",
+      "source": { "title": "Radix Colors · Blue / Slate", "url": "https://www.radix-ui.com/colors/docs/palette-composition/scales" },
+      "colors": { "background": "#F4FAFF", "surface": "#FFFFFF", "text": "#113264", "primary": "#0D74CE", "onPrimary": "#FFFFFF", "accent": "#5EB1EF" }
+    },
+    {
+      "id": "calm-teal", "label": "静谧青绿", "description": "低饱和浅底搭配深青按钮，适合习惯、健康和记录工具。",
+      "source": { "title": "Radix Colors · Teal / Sage", "url": "https://www.radix-ui.com/colors/docs/palette-composition/scales" },
+      "colors": { "background": "#F3FBF9", "surface": "#FFFFFF", "text": "#0D3D38", "primary": "#006B5D", "onPrimary": "#FFFFFF", "accent": "#53B9AB" }
+    },
+    {
+      "id": "earth-olive", "label": "植物橄榄", "description": "带灰度的绿和米白，适合环保、生活方式与内容浏览。",
+      "source": { "title": "Radix Colors · Olive / Grass", "url": "https://www.radix-ui.com/colors/docs/palette-composition/scales" },
+      "colors": { "background": "#F4F6F1", "surface": "#FDFEFB", "text": "#283824", "primary": "#3B6233", "onPrimary": "#FFFFFF", "accent": "#A2B785" }
+    },
+    {
+      "id": "warm-sand", "label": "暖砂陶土", "description": "暖白与陶土棕，适合城市活动、生活服务和编辑式界面。",
+      "source": { "title": "Radix Colors · Sand / Bronze", "url": "https://www.radix-ui.com/colors/docs/palette-composition/scales" },
+      "colors": { "background": "#F7F3ED", "surface": "#FFFDF8", "text": "#392D24", "primary": "#8D503A", "onPrimary": "#FFFFFF", "accent": "#DAA57F" }
+    },
+    {
+      "id": "orchid-plum", "label": "柔雾梅紫", "description": "浅紫底和深梅色形成层次，适合创意、学习与文化内容。",
+      "source": { "title": "Radix Colors · Plum / Mauve", "url": "https://www.radix-ui.com/colors/docs/palette-composition/scales" },
+      "colors": { "background": "#FFF8FF", "surface": "#FFFFFF", "text": "#53195D", "primary": "#79358A", "onPrimary": "#FFFFFF", "accent": "#CF91D8" }
+    },
+    {
+      "id": "midnight-indigo", "label": "午夜靛蓝", "description": "深冷灰底与明亮靛蓝，适合暗色数据面板和专业工具。",
+      "source": { "title": "Radix Colors · Indigo Dark / Slate Dark", "url": "https://www.radix-ui.com/colors/docs/palette-composition/scales" },
+      "colors": { "background": "#11131F", "surface": "#1B1F31", "text": "#E0E6FF", "primary": "#9EB1FF", "onPrimary": "#151B3D", "accent": "#7B91F4" }
+    }
+  ]
+}

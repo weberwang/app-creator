@@ -2,7 +2,7 @@
 
 适用于第 4 阶段全局代表稿、V2 模块稿及这些图稿的修订。先按[生成前约束](style-and-production.md#生成前约束)形成实际提示词，逐张写明用途、可见内容、状态、画幅、参考图编号及各自用途。游戏图片路线按产物使用[原画模板](game-art-direction.md#原画生图模板)或[五段 UI 生图模板](game-art-direction.md#ui-生图模板)，整屏稿按模板交接说明合并。按[全局视觉规则](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#game-visual-freeze)先出推荐稿、按需对照并人工选择。
 
-阶段 4 游戏全局视觉代表稿或预览在调用生图之前，先完成[风格卡片审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。采用用户实际选择的预设和当前视觉 brief 编写出稿提示词。
+阶段 4 游戏全局视觉代表稿或预览在调用生图之前，先完成[风格与配色审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。采用用户实际选择的风格、配色和当前视觉 brief 编写出稿提示词。
 
 正式模块在 V2 的文字方案和显示实体清单经用户确认无需修改后，运行 `check-visual-draft --work-item <路径>`。确认通过后再启动 Codex 生图、提交宿主工具或交付出图提示词。显示方案有变化时，先[重新设计并审阅](../../app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)，再按当前版本出图。
 

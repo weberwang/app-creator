@@ -4,7 +4,7 @@ import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
 import { STAGE1_CONCEPT_REVIEW_UI } from './stage1-concept-review-tools.mjs';
 import { STAGE2_REVIEW_UI } from './stage2-review-tools.mjs';
 import { STAGE3_REVIEW_UI } from './stage3-review-tools.mjs';
-import { STAGE4_STYLE_IMAGE_ORIGIN, STAGE4_STYLE_REVIEW_UI } from './stage4-style-review-tools.mjs';
+import { readStage4StyleReviewView, STAGE4_APP_STYLE_REVIEW_UI, STAGE4_STYLE_REVIEW_UI } from './stage4-style-review-tools.mjs';
 import { V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
 import { STAGE5_REVIEW_UI, V3_REVIEW_UI, V4_ASSET_UI, V4_ANIMATION_UI } from './stage5-review-tools.mjs';
 
@@ -94,6 +94,7 @@ export const appWorkshopResources = [
   { uri: STAGE2_REVIEW_UI.resourceUri, name: '阶段 2 产品定义审阅', mimeType: MIME_TYPE },
   { uri: STAGE3_REVIEW_UI.resourceUri, name: '阶段 3 技术方案审阅', mimeType: MIME_TYPE },
   { uri: STAGE4_STYLE_REVIEW_UI.resourceUri, name: '阶段 4 全局视觉风格审阅', mimeType: MIME_TYPE },
+  { uri: STAGE4_APP_STYLE_REVIEW_UI.resourceUri, name: '阶段 4 非游戏 App 风格审阅', mimeType: MIME_TYPE },
   { uri: V2_SKETCH_REVIEW_UI.resourceUri, name: 'V2 草图审阅', mimeType: MIME_TYPE },
   { uri: STAGE5_REVIEW_UI.resourceUri, name: '阶段 5 审阅', mimeType: MIME_TYPE },
   { uri: V3_REVIEW_UI.resourceUri, name: 'V3 拆解与布局审阅', mimeType: MIME_TYPE },
@@ -103,11 +104,12 @@ export const appWorkshopResources = [
 
 /** 资源地址决定启动模式，避免文件标签短暂请求或显示工坊首页。 */
 export async function readAppWorkshopResource(uri) {
-  if (uri === STAGE4_STYLE_REVIEW_UI.resourceUri) {
-    const text = await readFile(new URL('../../assets/stage4-style-review.html', import.meta.url), 'utf8');
-    // 授权范围仅包括卡片实际使用的公共商店图像域。
-    const ui = { prefersBorder: true, csp: { resourceDomains: [STAGE4_STYLE_IMAGE_ORIGIN] } };
-    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui } }] };
+  const styleView = readStage4StyleReviewView(uri);
+  if (styleView) {
+    const shell = await readFile(new URL('../../assets/stage4-style-review.html', import.meta.url), 'utf8');
+    // 图集随卡片资源传输一次，所有预设共享本地图像字节。
+    const text = shell.replace('/* STAGE4_STYLE_VIEW */ null', () => JSON.stringify(styleView));
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if ([STAGE1_CONCEPT_REVIEW_UI.resourceUri, STAGE2_REVIEW_UI.resourceUri, STAGE3_REVIEW_UI.resourceUri].includes(uri)) {
     const text = await readFile(new URL('../../assets/stage1-concept-review.html', import.meta.url), 'utf8');

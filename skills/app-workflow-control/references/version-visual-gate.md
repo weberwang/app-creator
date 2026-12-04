@@ -24,7 +24,7 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 
-调研完成后，游戏用[风格审阅卡片](stage4-style-review.md)展示本次推荐和带图预设，确认实际选择后执行 `check-global-visual-draft` 并按已选方向出稿。非游戏项目按[调研后汇报全局视觉方案](../../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)收集反馈。代表稿或预览完成后交用户确认并冻结。
+调研完成后，游戏和有显示界面的非游戏 App 用各自的[风格与配色审阅卡片](stage4-style-review.md)展示本次推荐和带图预设，确认两项实际选择后执行 `check-global-visual-draft` 并按已选风格和色值出稿。代表稿或预览完成后交用户确认并冻结。
 
 游戏图片基线按[阶段 4 游戏美术方向](../../app-asset-workflow/references/game-art-direction.md)先交一张推荐稿，按需补对照。用户确认所选实际稿的五项视觉质量后可冻结。以三层风格规格和两套提示词示例交接 V2。
 

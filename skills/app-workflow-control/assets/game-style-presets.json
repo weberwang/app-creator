@@ -1,17 +1,17 @@
 {
   "schemaVersion": "1.0",
   "presets": [
-    {"id":"pixel-art","label":"像素美术","description":"用清晰像素网格、色阶和剪影塑造角色与地形。","referenceTitle":"Stardew Valley","referenceUrl":"https://store.steampowered.com/app/413150/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/ss_b887651a93b0525739049eb4194f633de2df75be.600x338.jpg"},
-    {"id":"vector-flat","label":"扁平矢量","description":"以干净的线面、色块和留白突出目标与交互。","referenceTitle":"Mini Metro","referenceUrl":"https://store.steampowered.com/app/287980/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/287980/ss_c7bc5df7e606504709e9f53ff9c7584ac4c01b18.600x338.jpg"},
-    {"id":"hand-painted","label":"手绘厚涂","description":"用可见笔触、层叠色彩和明暗塑造体积与氛围。","referenceTitle":"Bastion","referenceUrl":"https://store.steampowered.com/app/107100/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/107100/ss_12e48f86f7429da252c6895ad337b0ac38560244.600x338.jpg"},
-    {"id":"watercolor","label":"水彩手绘","description":"透明叠色与纸面颗粒形成柔和的过渡和边缘。","referenceTitle":"GRIS","referenceUrl":"https://store.steampowered.com/app/683320/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/683320/ss_4fa618f5a2141d48a05716d43598a260235b0aaa.600x338.jpg"},
-    {"id":"ink-wash","label":"水墨","description":"用墨色浓淡、晕染与留白分层表现空间。","referenceTitle":"Okami HD","referenceUrl":"https://store.steampowered.com/app/587620/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/587620/ss_3da8f9bf08227a90ecf03819f391a49ba18d521a.600x338.jpg"},
-    {"id":"papercraft","label":"剪纸拼贴","description":"用纸片轮廓、材质纤维和层叠阴影组织画面。","referenceTitle":"Papetura","referenceUrl":"https://store.steampowered.com/app/593640/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/593640/ss_1da4605df1fa4143f3864c0b0a0bf0b0fb591414.600x338.jpg"},
-    {"id":"anime-cel","label":"日式赛璐璐","description":"清楚的线稿与硬边阴影让角色轮廓和动作易读。","referenceTitle":"GUILTY GEAR -STRIVE-","referenceUrl":"https://store.steampowered.com/app/1384160/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1384160/ss_0f29aebacb81b972782382dbf4c0079f0d37b330.600x338.jpg"},
-    {"id":"low-poly","label":"低多边形 3D","description":"用显露的几何平面和概括体块建立空间。","referenceTitle":"A Short Hike","referenceUrl":"https://store.steampowered.com/app/1055540/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1055540/ss_f2123fea859e299736a3e99d130238c784d53e75.600x338.jpg"},
-    {"id":"voxel","label":"体素 3D","description":"用离散立方体表现可堆叠、可拆解的块状世界。","referenceTitle":"Teardown","referenceUrl":"https://store.steampowered.com/app/1167630/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1167630/ss_b140eeaf8e489dfa4451411ae23c28a0ecb26729.600x338.jpg"},
-    {"id":"stylized-3d","label":"卡通 3D","description":"夸张的体块、圆润边缘和简化材质突出角色特征。","referenceTitle":"A Hat in Time","referenceUrl":"https://store.steampowered.com/app/253230/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/253230/ss_eb442a7301b8a0d8e94c4064575ebe68d77deb12.600x338.jpg"},
-    {"id":"semi-realistic","label":"半写实","description":"保留可信的尺度和材质，用艺术化形体与光影突出重点。","referenceTitle":"The Long Dark","referenceUrl":"https://store.steampowered.com/app/305620/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/305620/ss_05c7f5d1b2ec2b2a1cf4ca2aa1ff609c7542f6b5.600x338.jpg"},
-    {"id":"photoreal","label":"拟真","description":"用真实尺度、物理材质和自然光照表现可信环境。","referenceTitle":"Forza Horizon 5","referenceUrl":"https://store.steampowered.com/app/1551360/","imageUrl":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1551360/ss_cf56e25a0290556ba83229eb0ab370d10be0407c.600x338.jpg"}
+    {"id":"pixel-art","label":"像素美术","description":"用清晰像素网格、色阶和剪影塑造角色与地形。"},
+    {"id":"vector-flat","label":"扁平矢量","description":"以干净的线面、色块和留白突出目标与交互。"},
+    {"id":"hand-painted","label":"手绘厚涂","description":"用可见笔触、层叠色彩和明暗塑造体积与氛围。"},
+    {"id":"watercolor","label":"水彩手绘","description":"透明叠色与纸面颗粒形成柔和的过渡和边缘。"},
+    {"id":"ink-wash","label":"水墨","description":"用墨色浓淡、晕染与留白分层表现空间。"},
+    {"id":"papercraft","label":"剪纸拼贴","description":"用纸片轮廓、材质纤维和层叠阴影组织画面。"},
+    {"id":"anime-cel","label":"日式赛璐璐","description":"清楚的线稿与硬边阴影让角色轮廓和动作易读。"},
+    {"id":"low-poly","label":"低多边形 3D","description":"用显露的几何平面和概括体块建立空间。"},
+    {"id":"voxel","label":"体素 3D","description":"用离散立方体表现可堆叠、可拆解的块状世界。"},
+    {"id":"stylized-3d","label":"卡通 3D","description":"夸张的体块、圆润边缘和简化材质突出角色特征。"},
+    {"id":"semi-realistic","label":"半写实","description":"保留可信的尺度和材质，用艺术化形体与光影突出重点。"},
+    {"id":"photoreal","label":"拟真","description":"用真实尺度、物理材质和自然光照表现可信环境。"}
   ]
 }

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callStage4StyleReviewTool, checkStage4StyleDraft, SHOW_STAGE4_STYLE_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
+import { callStage4StyleReviewTool, checkStage4StyleDraft, SHOW_STAGE4_APP_STYLE_REVIEW, SHOW_STAGE4_STYLE_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 
@@ -17,11 +17,14 @@ async function fixture(t, stack = 'phaser') {
   const root = await mkdtemp(join(tmpdir(), 'stage4-style-review-'));
   const repo = join(root, 'project');
   await mkdir(repo);
-  const previous = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
-  process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = join(root, 'tokens');
+  const tokens = ['STAGE4_STYLE_REVIEW_TOKENS_DIR', 'STAGE4_APP_STYLE_REVIEW_TOKENS_DIR'];
+  const previous = tokens.map((name) => process.env[name]);
+  tokens.forEach((name, index) => { process.env[name] = join(root, `tokens-${index}`); });
   t.after(async () => {
-    if (previous === undefined) delete process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
-    else process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = previous;
+    tokens.forEach((name, index) => {
+      if (previous[index] === undefined) delete process.env[name];
+      else process.env[name] = previous[index];
+    });
     await rm(root, { recursive: true, force: true });
   });
   const { metadata: { workItemPath } } = await initializeWork({ repo,
@@ -44,7 +47,8 @@ async function fixture(t, stack = 'phaser') {
   });
   const proposalPath = 'docs/style.json';
   const proposal = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack, visualResearchRef,
-    recommendedId: 'pixel-art', reason: '使用清晰的像素剪影区分采集道具和林间背景。' };
+    recommendedId: 'pixel-art', reason: '使用清晰的像素剪影区分采集道具和林间背景。',
+    recommendedPaletteId: 'forest-gold', paletteReason: '琥珀色可突出可拾取的目标。' };
   await put(proposalPath, proposal);
   return { repo, work, workItemPath, proposal, proposalPath, put,
     /** 用正常工具路径展示和只读查询。 */
@@ -62,29 +66,36 @@ test('阶段 4 展示完整带图预设，出稿按实际选择并绑定当前�
   assert.equal(pending.recommendedId, proposal.recommendedId);
   assert.equal(pending.reason, proposal.reason);
   assert.equal(pending.presets.length, 12);
-  assert.equal(new Set(pending.presets.map(({ imageUrl }) => imageUrl)).size, 12);
-  assert.ok(pending.presets.every(({ imageUrl, referenceUrl }) => imageUrl.endsWith('.jpg')
-    && referenceUrl.startsWith('https://store.steampowered.com/app/')));
+  assert.equal(new Set(pending.presets.map(({ column, row }) => `${column},${row}`)).size, 12);
+  assert.ok(pending.presets.every(({ imageUrl }) => imageUrl === undefined));
   assert.equal(pending.presets.at(-1).id, 'photoreal');
+  assert.equal(pending.recommendedPaletteId, 'forest-gold');
+  assert.equal(pending.palettes.length, 6);
+  assert.ok(pending.palettes.every(({ source }) => source.url.startsWith('https://lospec.com/palette-list/')));
   assert.throws(gate, /未获确认/);
   await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'unknown' }), /有效的全局视觉风格/);
 
   const work = loadWork(repo, workItemPath);
   await put(workItemPath, { ...work, gateStatus: { ...work.gateStatus, F0: 'PASS' } });
   await transitionWork({ repo, workItem: workItemPath, to: 'BASELINE', args: {} });
-  const approved = await submit(pending, { decision: 'APPROVED', selectedId: 'papercraft' });
+  const chosen = { decision: 'APPROVED', selectedId: 'papercraft:retro-earth' };
+  const approved = await submit(pending, chosen);
   assert.equal(approved.selectedId, 'papercraft');
+  assert.equal(approved.selectedPaletteId, 'retro-earth');
+  assert.deepEqual((await submit(pending, chosen)).decisionRef, approved.decisionRef);
   assert.equal(approved.recommendedId, 'pixel-art');
   assert.deepEqual(gate().metadata.decisionRef, approved.decisionRef);
   assert.equal(gate().metadata.style.label, '剪纸拼贴');
+  assert.equal(gate().metadata.palette.colors.primary, '#DAD45E');
   const command = spawnSync(process.execPath, [CLI, 'check-global-visual-draft', '--repo', repo,
     '--work-item', workItemPath, '--proposal', proposalPath], { encoding: 'utf8', windowsHide: true });
   assert.equal(command.status, 0, command.stderr);
   assert.equal(JSON.parse(command.stdout).metadata.style.id, 'papercraft');
+  assert.equal(JSON.parse(command.stdout).metadata.palette.id, 'retro-earth');
 
   await put(proposalPath, { ...proposal, reason: '修订方案后补充 UI 在目标视口中的可读性要求。' });
   assert.throws(gate, /未获确认/);
-  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'papercraft' }), /审阅轮次已变化/);
+  await assert.rejects(submit(pending, chosen), /审阅轮次已变化/);
   const updated = await card();
   await assert.rejects(submit(updated, { decision: 'REJECTED' }), /填写修改意见/);
   const rejected = await submit(updated, { decision: 'REJECTED', feedback: '保留高对比道具' });
@@ -103,4 +114,54 @@ test('推荐必须来自预设并关联当前游戏工程的调研', async (t) =
 test('非游戏基础工程无法发起游戏全局风格审阅', async (t) => {
   const { card } = await fixture(t, 'flutter');
   await assert.rejects(card(), /不处于游戏基础工程/);
+});
+
+test('非游戏 App 用自己的九格预设和实际选择进行阶段 4 出稿检查', async (t) => {
+  const { repo, proposal, proposalPath, put, card, gate } = await fixture(t, 'flutter');
+  await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /必须选自预设/);
+  await put(proposalPath, { ...proposal, recommendedId: 'platform-native', reason: '首页需要熟悉的搜索、活动列表和导航。',
+    recommendedPaletteId: 'clear-blue', paletteReason: '蓝色按钮可突出添加活动入口。' });
+  const pending = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
+  assert.equal(pending.recommendedId, 'platform-native');
+  assert.equal(pending.presets.length, 9);
+  assert.equal(pending.palettes.length, 6);
+  assert.ok(pending.palettes.every(({ source }) => source.url.startsWith('https://www.radix-ui.com/')));
+  assert.deepEqual({ column: pending.presets.at(-1).column, row: pending.presets.at(-1).row }, { column: 2, row: 2 });
+  assert.throws(gate, /未获确认/);
+  const selected = await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
+    token: pending.token, decision: 'APPROVED', selectedId: 'editorial:warm-sand',
+  });
+  assert.deepEqual((await card('read_stage4_app_style_review')).decisionRef, selected.decisionRef);
+  assert.equal(gate().metadata.style.id, 'editorial');
+  assert.equal(gate().metadata.palette.id, 'warm-sand');
+  assert.ok(gate().metadata.style.visual.typography);
+});
+
+test('AI 候选随新方案展示，仅能与发起请求时的风格一同确认', async (t) => {
+  const { proposal, proposalPath, put, card, submit, gate } = await fixture(t);
+  const original = await card();
+  const candidate = { id: 'ai-copper-mist', styleId: 'papercraft', label: '铜绿晨雾', description: '用铜金色突出道具。',
+    colors: { background: '#203630', surface: '#30453B', text: '#FFEFDF', primary: '#FFB65F', onPrimary: '#241A16', accent: '#64BCAA' } };
+  const generatedProposal = { ...proposal, generatedPalettes: [candidate],
+    previewChoice: { styleId: candidate.styleId, paletteId: candidate.id } };
+  await put(proposalPath, generatedProposal);
+  const updated = await card();
+  assert.equal(updated.recommendedPaletteId, 'forest-gold');
+  assert.deepEqual(updated.previewChoice, generatedProposal.previewChoice);
+  assert.deepEqual(updated.palettes.at(-1), candidate);
+  await assert.rejects(submit(original, { decision: 'APPROVED', selectedId: 'pixel-art:forest-gold' }), /审阅轮次已变化/);
+  await assert.rejects(submit(updated, { decision: 'APPROVED', selectedId: `pixel-art:${candidate.id}` }), /有效的全局视觉风格与配色组合/);
+  await submit(updated, { decision: 'APPROVED', selectedId: `papercraft:${candidate.id}` });
+  assert.deepEqual(gate().metadata.palette, candidate);
+
+  await put(proposalPath, { ...generatedProposal, generatedPalettes: [{ ...candidate, colors: { ...candidate.colors, text: '#203630' } }] });
+  await assert.rejects(card(), /对比度/);
+  await put(proposalPath, { ...generatedProposal, generatedPalettes: [{ ...candidate, colors: original.palettes[0].colors }] });
+  await assert.rejects(card(), /色值组合重复/);
+});
+
+test('无界面服务沿用原工程流程', async (t) => {
+  const { card, gate } = await fixture(t, 'nodejs');
+  await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /不处于非游戏 App 基础工程/);
+  assert.throws(gate, /没有全局视觉风格审阅/);
 });
