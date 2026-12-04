@@ -1,8 +1,39 @@
-# 游戏与应用技能工作流
+# App 制作工坊
 
-为 AI 编程助手提供从立项、产品定义、架构和功能实现到模块集成与整体验收的七阶段工作流。支持 Unity、Cocos Creator、Phaser、Three.js、Roblox、Flutter、Expo、ESP32 设备 GUI 和 Node.js，可按项目技术栈安装到 `.agents/skills/`。
+App 制作工坊是 Codex 插件，提供从立项、产品定义、架构和功能实现到模块集成与整体验收的七阶段工作流。支持 Unity、Cocos Creator、Phaser、Three.js、Roblox、Flutter、Expo、ESP32 设备 GUI 和 Node.js。
 
 你可以用自然语言描述想做的游戏、应用或服务器，由统一入口组织产品、架构、玩法、视觉、资源和测试。可见对象共用 V1–V5，各技术栈沿用自身工程规则。Node.js 无界面服务器使用非视觉模块和集成流程。
+
+## 安装 Codex 插件
+
+需要 Git、Node.js 22.20.0 或更高版本，以及支持 `codex plugin add` 的 Codex CLI。插件运行时通过本机 Node.js 启动，发布包预置 Windows、macOS 和 Linux 的 Sharp 原生运行依赖。
+
+`codex-plugin-v2.0.1` 标签可用后，在终端从 GitHub 安装。
+
+```powershell
+codex plugin marketplace add weberwang/app-creator --ref codex-plugin-v2.0.1
+codex plugin add app-creator-workshop@app-creator-skills
+```
+
+如果 Windows 的 Git 报 `Filename too long`，用下列 PowerShell 命令重试安装。长路径设置仅在此子进程内生效。
+
+```powershell
+pwsh -NoProfile -Command {
+    $env:GIT_CONFIG_COUNT = '1'
+    $env:GIT_CONFIG_KEY_0 = 'core.longpaths'
+    $env:GIT_CONFIG_VALUE_0 = 'true'
+    codex plugin marketplace add weberwang/app-creator --ref codex-plugin-v2.0.1
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    codex plugin add app-creator-workshop@app-creator-skills
+    exit $LASTEXITCODE
+}
+```
+
+用 `codex plugin list --marketplace app-creator-skills` 确认已安装。若之前注册了同名本地市场，先用 `codex plugin marketplace list` 检查来源，执行 `codex plugin marketplace remove app-creator-skills` 移除旧市场配置，再运行以上安装命令。
+
+安装命令固定到发布标签。升级到新的发布版本时，移除当前市场配置，将上述 `--ref` 替换为新版本标签并重新执行安装命令。
+
+安装后，用 Codex 打开目标项目，在聊天中调用 `$app-creator-workshop:app-creator-workflow`。从旧版迁移时也使用此入口，已有的 `.workflow-control/` 工作流记录可继续使用。
 
 ## 能做什么
 
@@ -18,11 +49,11 @@
 - **发布与运营 TapTap**。运行时覆盖 Unity C#、三引擎 Tap 小游戏 TypeScript 和 Node.js 协议。通过官方 CLI 管理资料、包体、审核、测试及运营。[运行时与代码复用](skills/app-release/references/taptap-runtime-integration.md) · [材料与政策](skills/app-release/references/taptap-materials-policy.md) · [官方 CLI](skills/app-release/references/channel-platforms/taptap.md)
 - **选择 SDK**：所有渠道先[列必接项、集中多选并等待确认](skills/app-release/references/channel-sdk-selection.md)，再按引擎／语言统一复用代码接入；已有明确选择直接沿用，广告聚合互斥、必要依赖与材料一并说明，未确认不默认安装或接线。
 
-这是技能、工具和工作流集合。引擎、SDK、素材工具及实际运行环境按所选技术栈另行准备；安装技能后，再由助手检查当前任务所需的环境。游戏专项按需求读取，包括素材批检、NPC 与对话、包体归因及 GLB 结构回读。上游逐项去向和当前适用范围见[游戏技能对照](docs/gamedev-skill-integration.md)。
+这是技能、工具和工作流集合。引擎、SDK、素材工具及实际运行环境按所选技术栈另行准备；安装插件后，由助手检查当前任务所需的环境。游戏专项按需求读取，包括素材批检、NPC 与对话、包体归因及 GLB 结构回读。上游逐项去向和当前适用范围见[游戏技能对照](docs/gamedev-skill-integration.md)。
 
 ### 离线生成模型 LOD
 
-Unity、Cocos、Three.js 和 Roblox 工作流随项目安装 `app-meshoptimize`，默认不加载。可以说“把这份静态 GLB 减面，生成保留 50% 和 20% 的两档 LOD”，也可以显式调用 `$app-meshoptimize`。在本仓库根目录也可直接运行 CLI，只需 Node.js 标准库。
+Unity、Cocos、Three.js 和 Roblox 工作流可按需调用插件内置的 `app-meshoptimize`。可以说“把这份静态 GLB 减面，生成保留 50% 和 20% 的两档 LOD”，也可以显式调用 `$app-creator-workshop:app-meshoptimize`。在本仓库根目录也可直接运行 CLI，只需 Node.js 标准库。
 
 ```powershell
 node packages/meshoptimize/cli.mjs tree.glb --keep 100%,50%,20% --out ./lods
@@ -48,73 +79,32 @@ node packages/meshoptimize/cli.mjs tree.glb --keep 100%,50%,20% --out ./lods
 
 按实际项目选择一个或多个栈。专业能力的适用范围以对应入口及原生规范为准。
 
-## 安装到项目
-
-需要 **Node.js >= 22.20** 和 **Git**。推荐在目标项目根目录直接通过 npx 从 GitHub 安装，无需等待 npm 包发布或手动克隆仓库：
-
-```powershell
-# 交互选择技术栈
-npx github:weberwang/app-creator-skills
-
-# 或直接指定技术栈
-npx github:weberwang/app-creator-skills flutter
-npx github:weberwang/app-creator-skills expo
-npx github:weberwang/app-creator-skills roblox
-npx github:weberwang/app-creator-skills esp32
-npx github:weberwang/app-creator-skills nodejs
-npx github:weberwang/app-creator-skills unity,cocos
-```
-
-安装到当前项目的 `.agents/skills/`，仅写入所选栈与公共依赖。只有显式选择 `all` 才安装全部九栈；非交互环境须指定技术栈。
-
-私有 GitHub 仓库需要先配置 Git 的访问凭证。npx 会取得仓库包及其 Node 依赖，再从包内技能安装，不再通过 GitHub API 重复下载。需要固定版本时使用 `npx 'github:weberwang/app-creator-skills#提交SHA' flutter`，安装内容与该提交一致。npm 包发布后也可使用 `npx app-creator-skills flutter`。
-
-需要运行专业 Node 工具时，在目标项目安装一次共享依赖：
-
-```powershell
-npm ci --prefix .agents/skills/app-skill-runtime
-```
-
-常用选项：`--dir ../my-app` 指定目标项目，`--dry-run` 预览。远程及 npx 安装默认覆盖所选安装目录中的不同内容，无需 `--replace`，成功后不保留旧目录备份；相同内容跳过，无关技能不受影响。安装中途失败时恢复旧目录。显式提供 `--repo <owner/repo>` 或 `--ref <提交SHA>` 时改从 GitHub API 获取指定来源，私库 API 访问需通过 `GITHUB_TOKEN` 或 `GH_TOKEN` 提供 Contents 只读权限。
-
-**本地安装备选**：在技能仓库根目录执行：
-
-```powershell
-node packages/installer/install-project-skills.mjs ../my-app --stack flutter
-```
-
-本地安装遇到不同内容时使用 `--replace` 更新，并保留旧目录到 `.agents/skills-backups/`。
-
-工作流版本随安装目录保存，当前版本见[工作流发布记录](skills/app-creator-workflow/workflow-version.json)。用最新安装入口升级项目的当前技术栈。若手持旧的单文件 `install.mjs`，先换用当前版启动器。结果会显示前后版本、实际替换的技能目录、需复核的工作项和关联资料。复制终端的「升级提示词」交给项目助手，按列出的文件逐项确认修改、沿用或待确认。JSON 安装入口在 `workflow` 字段提供这些信息，`--dry-run` 只预演。详见[工作流记录升级](skills/app-creator-workflow/references/workflow-upgrade.md)。
-
-`.agents/` 是项目根的本地工具目录，不纳入 Git、业务变更快照或发布包。安装器会幂等合并根 `.gitignore` 的 `/.agents/`，dry-run 不写文件；已跟踪的旧文件需在明确要求下仅移出 Git 索引并保留本地，安装器不自动修改索引。技能仍可从原位置读取和运行，业务记录保存在 `.workflow-control/` 等正式目录，不能放进 `.agents/` 隐藏；本仓库维护的 `skills/` 源码仍正常跟踪。
-
 ## 开始第一个项目
 
-在目标项目中打开能够读取项目技能的 AI 编程助手，使用统一入口，并说明产品目标与平台。例如：
+在目标项目的 Codex 聊天中调用工坊入口，说明产品目标与平台。
 
 ```text
-使用 $app-creator-workflow 开始一个 Flutter 习惯打卡应用。
+使用 $app-creator-workshop:app-creator-workflow 开始一个 Flutter 习惯打卡应用。
 目标平台是 Android 和 iOS，先实现习惯列表、每日打卡和历史记录。
 先梳理需求和功能范围，再建立工程并验证核心流程。
 2D 游戏使用平面布局和正式工程验证，功能明确后再进入正式视觉设计。
 ```
 
 ```text
-使用 $app-creator-workflow 开始一个 Phaser 2D 游戏。
+使用 $app-creator-workshop:app-creator-workflow 开始一个 Phaser 2D 游戏。
 先实现大厅进入关卡、完成关卡、结算和返回大厅的完整流程。
 先验证玩法与跨场景状态传递，再设计正式场景和资源。
 ```
 
 ```text
-使用 $app-creator-workflow 开始一个 ESP32 自带屏幕的 GUI 项目。
+使用 $app-creator-workshop:app-creator-workflow 开始一个 ESP32 自带屏幕的 GUI 项目。
 先确认芯片、开发板、屏幕、输入方式和资源预算，评估 ESP-IDF + LVGL。
 先验证功能、导航和状态，再推进正式界面与字库、图片导入。
 先完成本地构建与可用的主机验证；真机运行和烧录另行授权。
 ```
 
 ```text
-使用 $app-creator-workflow 开始一个 Node.js 订单 API 服务器。
+使用 $app-creator-workshop:app-creator-workflow 开始一个 Node.js 订单 API 服务器。
 先明确接口、业务模块、权限、数据一致性和部署约束，再选择框架与数据库。
 先完成隔离测试与模块集成；不创建页面、设计稿或视觉验收。
 真实数据库迁移和生产部署另行授权。
@@ -127,7 +117,7 @@ Roblox 项目由 Studio 内置 MCP 执行场景、脚本及试玩操作。通过
 也可以从已有项目中的具体任务开始：
 
 ```text
-使用 $app-creator-workflow 修复当前项目的返回导航问题，保留未受影响的界面设计。
+使用 $app-creator-workshop:app-creator-workflow 修复当前项目的返回导航问题，保留未受影响的界面设计。
 ```
 
 ## 项目如何推进
@@ -190,23 +180,23 @@ Unity 运行时文本及国际化默认使用 [UniText](skills/unity-development
 
 ## 按任务使用专业能力
 
-通常从 `$app-creator-workflow` 开始，也可直接指定已知能力：
+通常从 `$app-creator-workshop:app-creator-workflow` 开始，也可直接指定已知能力：
 
 | 任务 | 能力入口 |
 | --- | --- |
-| 需求、架构与工程基础 | `$app-product-planning`、`$app-architecture`、`$app-project-foundation` |
-| 玩法与数值 | `$app-gameplay-development`、`$app-game-balance` |
-| 音频（按需） | 游戏专项使用 `$app-audio`；非游戏客户端读取[App 音频工作流](skills/app-domain-toolkit/references/app-audio.md)，按当前栈实际能力实施 |
-| 视觉目标、素材与布局 | `$app-asset-workflow`、`$app-ui-layout` |
-| 可选代码草图 | `$app-ui-code-sketch` |
-| 动画、角色绑定与 Spine | `$app-animation`、`$app-character-rigging`、`$app-spine-reskin` |
-| 三维模型、贴图与资源管线 | `$app-3d-modeling`、`$app-3d-texturing`、`$app-3d-asset-pipeline`。只制作模型时可直接走[独立模型任务](skills/app-3d-modeling/SKILL.md#独立模型任务)，无需先进入场景 V3。 |
-| 交互反馈 | `$app-feedback` |
-| 广告与运行时插件 | `$app-ad-integration`、`$app-runtime-plugins` |
-| 图片优化与项目清理 | `$app-image-optimization`、`$app-artifact-cleanup` |
-| 质量审核与发布 | `$app-quality-review`、`$app-release` |
-| 从玩家或用户角度推演体验方案 | [`$app-experience-review`](skills/app-experience-review/SKILL.md)，用于核心循环、V1 收尾或独立评审 |
-| 复现偶发问题、跨模块故障与性能退化 | [`$app-diagnosing-bugs`](skills/app-diagnosing-bugs/SKILL.md)，定位故障后按相同条件复验 |
+| 需求、架构与工程基础 | `$app-creator-workshop:app-product-planning`、`$app-creator-workshop:app-architecture`、`$app-creator-workshop:app-project-foundation` |
+| 玩法与数值 | `$app-creator-workshop:app-gameplay-development`、`$app-creator-workshop:app-game-balance` |
+| 音频（按需） | 游戏专项使用 `$app-creator-workshop:app-audio`；非游戏客户端读取[App 音频工作流](skills/app-domain-toolkit/references/app-audio.md)，按当前栈实际能力实施 |
+| 视觉目标、素材与布局 | `$app-creator-workshop:app-asset-workflow`、`$app-creator-workshop:app-ui-layout` |
+| 可选代码草图 | `$app-creator-workshop:app-ui-code-sketch` |
+| 动画、角色绑定与 Spine | `$app-creator-workshop:app-animation`、`$app-creator-workshop:app-character-rigging`、`$app-creator-workshop:app-spine-reskin` |
+| 三维模型、贴图与资源管线 | `$app-creator-workshop:app-3d-modeling`、`$app-creator-workshop:app-3d-texturing`、`$app-creator-workshop:app-3d-asset-pipeline`。只制作模型时可直接走[独立模型任务](skills/app-3d-modeling/SKILL.md#独立模型任务)，无需先进入场景 V3。 |
+| 交互反馈 | `$app-creator-workshop:app-feedback` |
+| 广告与运行时插件 | `$app-creator-workshop:app-ad-integration`、`$app-creator-workshop:app-runtime-plugins` |
+| 图片优化与项目清理 | `$app-creator-workshop:app-image-optimization`、`$app-creator-workshop:app-artifact-cleanup` |
+| 质量审核与发布 | `$app-creator-workshop:app-quality-review`、`$app-creator-workshop:app-release` |
+| 从玩家或用户角度推演体验方案 | [`$app-creator-workshop:app-experience-review`](skills/app-experience-review/SKILL.md)，用于核心循环、V1 收尾或独立评审 |
+| 复现偶发问题、跨模块故障与性能退化 | [`$app-creator-workshop:app-diagnosing-bugs`](skills/app-diagnosing-bugs/SKILL.md)，定位故障后按相同条件复验 |
 
 图片压缩是所有安装组合的公共能力。明确要求“压缩这个文件夹里的图片”即可生成独立候选，保留原件。支持静态 PNG、JPEG 和 WebP。在本仓库可运行 `npm exec --offline -- image-compress "./photos" --recursive --output "./candidates"`。在普通素材目录中也可通过脚本绝对路径调用。[命令与报告说明](skills/app-image-optimization/SKILL.md#独立压缩图片)
 
@@ -225,7 +215,5 @@ npm run test:flutter-layout
 维护技术栈或任务路由时，参照[工作流路由评估](tests/task-routing-evals.md)复验安装后的引用与代理选择。
 
 Windows 并发测试若出现 `Unable to deserialize cloned data due to invalid or unsupported version`，保留失败日志并核对实际 `process.execPath` 与版本；本机曾在 Node 24.14.1 遇到该问题，上游有[相同报告](https://github.com/nodejs/node/issues/64061)及[修复追踪](https://github.com/nodejs/node/issues/65934)。可用已带修复的 Node 补丁版本重新执行原测试命令与并发数，本次使用已有 Node 24.22.1；父进程和子进程须使用同一版本，`npm.cmd` 可能选择自身目录旁的旧 Node。使用所选 Node 的绝对路径运行实际 `npm-cli.js` 并在本次进程 PATH 前置其目录即可，不要求改系统配置；独立文件复验不能代替完整测试，不删测、吞错或自动重试到通过。
-
-发布轻量安装包前使用 `npm run build:npx` 和 `npm run pack:npx`；根包保持私有，用于完整源码维护。
 
 进一步阅读：[公共专业约定](skills/app-creator-workflow/references/professional-conventions.md)、[完整工作流](skills/app-creator-workflow/references/workflow.md)。
