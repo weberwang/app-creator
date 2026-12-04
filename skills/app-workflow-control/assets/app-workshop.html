@@ -162,8 +162,8 @@
   </section>
 </main>
 <script>
-  /** 对话工坊始终使用打开时绑定的项目，全局首页由服务端解析默认目录。 */
-  function createAppWorkshop({ callTool, projectPath }) {
+  /** 使用工具返回的快照挂载项目工坊，所有后续请求沿用同一项目。 */
+  function mountProjectWorkshop({ callTool, projectPath, snapshot }) {
     const root = document.getElementById('app-workshop');
     const elements = {
       notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
@@ -179,10 +179,9 @@
     const stageButtons = new Map();
     let currentData = null;
     let selectedStageId = '';
-    let fixedItem = '';
+    let fixedItem = snapshot.selection === 'selected' ? snapshot.current.path : '';
     let requestVersion = 0;
     let previewVersion = 0;
-    let started = false;
 
     /** 项目内容仅通过纯文本写入界面。 */
     function makeElement(tag, className, value) {
@@ -247,8 +246,7 @@
       const unavailable = Number.isSafeInteger(data?.unavailableCount) && data.unavailableCount > 0 ? data.unavailableCount : 0;
       elements.previewStatus.textContent = outputs.length
         ? (unavailable ? `另有 ${unavailable} 项输出无法读取` : `共 ${outputs.length} 项输出`)
-        : (data?.workspaceUnavailable ? '当前会话未提供项目目录'
-          : unavailable ? `没有可预览的输出，${unavailable} 项无法读取` : '该阶段暂无已登记输出');
+        : (unavailable ? `没有可预览的输出，${unavailable} 项无法读取` : '该阶段暂无已登记输出');
     }
 
     /** 使用请求序号避免快速切换时旧响应覆盖当前预览。 */
@@ -263,7 +261,7 @@
       // 更新已有按钮的选择状态，保留键盘焦点和横向滚动位置。
       for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
       try {
-        const args = { stageId, ...(projectPath && { projectPath }) };
+        const args = { stageId, projectPath };
         const workItemPath = fixedItem || currentData.current?.path;
         if (workItemPath) args.workItemPath = workItemPath;
         const data = await callTool('read_app_workshop_stage', args);
@@ -293,7 +291,6 @@
       elements.currentName.hidden = !current;
       elements.currentState.hidden = !current;
       elements.empty.hidden = Boolean(current);
-      elements.empty.textContent = data.workspaceUnavailable ? '当前会话未提供项目目录。' : '当前项目尚未登记工作项。';
       elements.currentMeta.replaceChildren();
       if (current) {
         elements.currentName.textContent = current.title || current.id || '当前工作项';
@@ -316,7 +313,7 @@
       elements.notice.classList.remove('is-error');
       elements.notice.textContent = '正在读取工作流…';
       try {
-        const args = projectPath ? { projectPath } : {};
+        const args = { projectPath };
         if (workItemPath) args.workItemPath = workItemPath;
         const data = await callTool('read_app_workshop', args);
         if (version !== requestVersion) return;
@@ -337,34 +334,7 @@
 
     elements.refresh.addEventListener('click', () => { void refresh(); });
     elements.select.addEventListener('change', () => { void refresh(elements.select.value); });
-    return {
-      /** 对话入口直接显示工具结果；全局入口首次打开时再读取。 */
-      show(snapshot) {
-        root.hidden = false;
-        if (!started) {
-          started = true;
-          if (snapshot) {
-            fixedItem = snapshot.selection === 'selected' ? snapshot.current.path : '';
-            render(snapshot);
-          } else {
-            void refresh();
-          }
-        }
-      },
-      /** 面板切换后忽略仍在途的读取。 */
-      hide() {
-        root.hidden = true;
-        requestVersion += 1;
-        previewVersion += 1;
-        elements.refresh.disabled = false;
-        started = false;
-      },
-      /** 工坊连接失败时保留明确提示。 */
-      showError(message) {
-        root.hidden = false;
-        elements.notice.textContent = message || '工坊暂时无法读取，请重试。';
-        elements.notice.classList.add('is-error');
-      },
-    };
+    render(snapshot);
+    root.hidden = false;
   }
 </script>

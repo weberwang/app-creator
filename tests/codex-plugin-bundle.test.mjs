@@ -107,14 +107,14 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const requests = [
     { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {} } },
     { id: 2, method: 'tools/list' },
-    { id: 3, method: 'resources/read', params: { uri: 'ui://app-workshop/workshop.html' } },
-    { id: 4, method: 'tools/call', params: { name: 'read_app_workshop', arguments: {} } },
+    { id: 3, method: 'resources/list' },
+    { id: 4, method: 'tools/call', params: { name: 'read_app_workshop', arguments: { projectPath: project } } },
     { id: 5, method: 'resources/read', params: { uri: 'ui://app-workshop/entity-file.html' } },
     { id: 6, method: 'tools/call', params: { name: 'show_app_workshop', arguments: { projectPath: project } } },
     { id: 7, method: 'resources/read', params: { uri: 'ui://app-workshop/v2-sketch-review.html' } },
     { id: 8, method: 'resources/read', params: { uri: 'ui://app-workshop/stage5-review.html' } },
     { id: 9, method: 'resources/read', params: { uri: 'ui://app-workshop/stage2-review.html' } },
-    { id: 10, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { stageId: 'commercial-initiation' } } },
+    { id: 10, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { projectPath: project, stageId: 'commercial-initiation' } } },
     { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v3-review.html' } },
     { id: 12, method: 'resources/read', params: { uri: 'ui://app-workshop/stage3-review.html' } },
     { id: 13, method: 'resources/read', params: { uri: 'ui://app-workshop/stage4-style-review.html' } },
@@ -122,6 +122,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 15, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-frame-animation.html' } },
     { id: 16, method: 'resources/read', params: { uri: 'ui://app-workshop/stage4-app-style-review.html' } },
     { id: 17, method: 'resources/read', params: { uri: 'ui://app-workshop/project-workshop.html' } },
+    { id: 18, method: 'resources/read', params: { uri: 'ui://app-workshop/workshop.html' } },
+    { id: 19, method: 'tools/call', params: { name: 'open_app_workshop', arguments: {} } },
   ];
   const input = requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
   // 输出包含本地图集，给 base64 字节留出空间。
@@ -131,7 +133,11 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(replies.find(({ id }) => id === 1).result.serverInfo.version, manifest.version);
   const tools = replies.find(({ id }) => id === 2).result.tools;
   const globalEntries = tools.filter((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global'));
-  assert.deepEqual(globalEntries.map(({ name }) => name), ['open_app_workshop']);
+  assert.deepEqual(globalEntries, []);
+  assert.equal(tools.find(({ name }) => name === 'open_app_workshop'), undefined);
+  assert.ok(!replies.find(({ id }) => id === 3).result.resources.some(({ uri }) => uri === 'ui://app-workshop/workshop.html'));
+  assert.ok(replies.find(({ id }) => id === 18).error);
+  assert.equal(replies.find(({ id }) => id === 19).result.isError, true);
   const projectWorkshop = tools.find(({ name }) => name === 'show_app_workshop');
   assert.deepEqual(projectWorkshop.inputSchema.required, ['projectPath']);
   assert.equal(projectWorkshop.annotations.readOnlyHint, true);
@@ -176,12 +182,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(projectResource.uri, projectWorkshop._meta.ui.resourceUri);
   assert.match(projectResource.text, /const projectView = true;/);
   assert.equal(tools.find(({ name }) => name === 'read_app_workshop_stage').annotations.readOnlyHint, true);
-  const sidebarMask = readFileSync(join(output, 'skills/app-workflow-control/assets/workshop-sidebar-mask.png'));
-  assert.notDeepEqual(sidebarMask, sideIcon);
-  assert.deepEqual(globalEntries[0].icons, [{
-    src: `data:image/png;base64,${sidebarMask.toString('base64')}`, mimeType: 'image/png', sizes: ['128x128'],
-  }]);
-  const [resource] = replies.find(({ id }) => id === 3).result.contents;
+  assert.equal(existsSync(join(output, 'skills/app-workflow-control/assets/workshop-sidebar-mask.png')), false);
+  const resource = projectResource;
   assert.equal(resource.mimeType, 'text/html;profile=mcp-app');
   assert.match(resource.text, /read_app_workshop/);
   assert.match(resource.text, /read_app_workshop_stage/);
@@ -252,13 +254,13 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const stagePreview = replies.find(({ id }) => id === 10).result.structuredContent;
   assert.equal(stagePreview.stageId, 'commercial-initiation');
   assert.deepEqual(stagePreview.outputs, []);
-  // 未绑定项目的断言只需初始化和首页查询，无需再次读取各阶段的媒体资源。
-  const unboundInput = requests.filter(({ id }) => id === 1 || id === 4)
+  // 缺少项目路径时不能读取插件目录对应的工作流。
+  const unboundInput = [requests[0], { id: 4, method: 'tools/call', params: { name: 'read_app_workshop', arguments: {} } }]
     .map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
   const unbound = execFileSync(process.execPath, args, {
     cwd: output, input: unboundInput, encoding: 'utf8', env: { ...process.env, PLUGIN_ROOT: output },
   }).trim().split('\n').map((line) => JSON.parse(line));
-  assert.equal(unbound.find(({ id }) => id === 4).result.structuredContent.workspaceUnavailable, true);
+  assert.equal(unbound.find(({ id }) => id === 4).result.isError, true);
 
   const configPath = join(source, 'packages/codex-plugin/plugin.json');
   writeFileSync(configPath, JSON.stringify({ ...manifest, version: '9.9.9' }));

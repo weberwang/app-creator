@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
-import { APP_WORKSHOP_URI, ENTITY_FILE_URI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { PROJECT_WORKSHOP_UI, ENTITY_FILE_URI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
 /** 使用隔离 DOM 和宿主消息执行实际资源脚本。 */
 async function createPanel(uri) {
@@ -20,7 +20,8 @@ async function createPanel(uri) {
       get childElementCount() { return this.children.length; },
       setAttribute(name, value) { this.attributes.set(name, String(value)); },
       addEventListener(type, handler) { handlers.set(type, handler); },
-      dispatch(type) { handlers.get(type)?.({ preventDefault() {} }); },
+      focus() { this.focused = true; },
+      dispatch(type, event = {}) { if (!this.disabled) handlers.get(type)?.({ preventDefault() {}, ...event }); },
     };
   }
 
@@ -114,14 +115,11 @@ function panelText(node) {
   return [node.textContent ?? '', ...node.children.map(panelText)].join(' ');
 }
 
-test('工坊首页自动读取当前目录，点击阶段节点仅展示当前选中的输出', async () => {
-  const panel = await createPanel(APP_WORKSHOP_URI);
+test('项目面板点击阶段节点，仅展示当前选中的输出', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
   await panel.deliver({ id: panel.current().id, result: {} });
-  const initial = panel.current();
-  assert.equal(initial.params.name, 'read_app_workshop');
-  assert.deepEqual(Object.keys(initial.params.arguments), []);
   const current = { path: '.workflow-control/work-items/example.json', title: '当前报名模块', stageId: 'requirements-scope' };
-  await panel.deliver({ id: initial.id, result: { structuredContent: {
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: {
     project: { name: '无需展示的项目名', path: 'E:/project' }, workItems: [current], current, visualStages: [],
     stages: [
       { id: 'commercial-initiation', number: 1, label: '商业立项', status: 'completed' },
@@ -147,7 +145,7 @@ test('工坊首页自动读取当前目录，点击阶段节点仅展示当前�
   assert.equal(second.params.name, 'read_app_workshop_stage');
   assert.equal(second.params.arguments.stageId, 'requirements-scope');
   assert.equal(second.params.arguments.workItemPath, current.path);
-  assert.equal(second.params.arguments.projectPath, undefined);
+  assert.equal(second.params.arguments.projectPath, 'E:/project');
   assert.equal(buttons(panel.getNode('workshop-stages'))[1], stageButtons[1]);
   assert.equal(stageButtons[1].attributes.get('aria-pressed'), 'true');
   await panel.deliver({ id: second.id, result: { structuredContent: {
@@ -238,4 +236,97 @@ test('实体卡片允许逐项修改、删除、新增和确认', async () => {
   await finalize.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: finalState } });
   finalize.getNode('finalize').dispatch('click');
   assert.equal(finalize.current().params.arguments.action, 'finalize');
+});
+
+test('模块标签包含全部实体，各自保留草稿和确认，最后可提交模块封存', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const { entity, ...snapshot } = entityState('报名记录');
+  const registration = { ...entity, status: 'pending', pendingFieldChanges: [] };
+  const checkIn = {
+    ...registration, key: 'record:check-in', name: '签到记录', sha256: 'e'.repeat(64),
+    fields: [{ ...registration.fields[0], meaning: '签到记录的状态' }],
+  };
+  const initial = { ...snapshot, pendingCount: 0, canFinalize: false, entities: [registration, checkIn] };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
+  const tabs = panel.getNode('entity-tabs');
+  const [registrationTab, checkInTab] = tabs.children;
+  const finalButton = panel.getNode('finalize');
+  assert.deepEqual(Array.from(tabs.children, (tab) => tab.children[0].textContent), ['报名记录', '签到记录']);
+  assert.equal(registrationTab.attributes.get('aria-selected'), 'true');
+  assert.equal(finalButton.disabled, true);
+
+  /** 两个实体共用字段 ID 时，切换标签仍保留各自的输入和编辑状态。 */
+  const firstRow = () => panel.getNode('fields').children[0].children;
+  firstRow()[3].children[0].children[0].dispatch('click');
+  const input = firstRow()[2].children[0];
+  input.value = '报名状态草稿';
+  input.dispatch('input');
+  tabs.dispatch('keydown', { key: 'ArrowRight' });
+  assert.equal(checkInTab.focused, true);
+  assert.equal(checkInTab.attributes.get('aria-selected'), 'true');
+  assert.equal(firstRow()[2].textContent, '签到记录的状态');
+  panel.getNode('confirm').dispatch('click');
+  const confirmCheckIn = panel.current();
+  assert.equal(confirmCheckIn.params.arguments.key, checkIn.key);
+  assert.equal(confirmCheckIn.params.arguments.sha256, checkIn.sha256);
+
+  const checkInConfirmed = { ...checkIn, status: 'confirmed' };
+  const partial = { ...initial, entities: [registration, checkInConfirmed] };
+  await panel.deliver({ id: confirmCheckIn.id, result: { structuredContent: partial } });
+  assert.equal(checkInTab.children[1].textContent, '已确认');
+  assert.equal(finalButton.disabled, true);
+  registrationTab.dispatch('click');
+  assert.equal(firstRow()[2].children[0].value, '报名状态草稿');
+  firstRow()[3].children[0].children[0].dispatch('click');
+  const edit = panel.current();
+  assert.equal(edit.params.arguments.key, registration.key);
+  assert.equal(edit.params.arguments.description, '报名状态草稿');
+  const waiting = { ...registration, status: 'change-requested' };
+  await panel.deliver({ id: edit.id, result: { structuredContent: { ...partial, pendingCount: 1, entities: [waiting, checkInConfirmed] } } });
+  assert.equal(registrationTab.children[1].textContent, '等待回写');
+  assert.equal(finalButton.disabled, true);
+
+  panel.getNode('refresh').dispatch('click');
+  const refreshed = { ...registration, sha256: 'f'.repeat(64) };
+  const updated = { ...partial, planSha256: '9'.repeat(64), entities: [refreshed, checkInConfirmed] };
+  await panel.deliver({ id: panel.current().id, result: { structuredContent: updated } });
+  panel.getNode('confirm').dispatch('click');
+  const confirmRegistration = panel.current();
+  assert.equal(confirmRegistration.params.arguments.key, refreshed.key);
+  assert.equal(confirmRegistration.params.arguments.sha256, refreshed.sha256);
+  const confirmed = { ...updated, canFinalize: true, entities: [{ ...refreshed, status: 'confirmed' }, checkInConfirmed] };
+  await panel.deliver({ id: confirmRegistration.id, result: { structuredContent: confirmed } });
+  assert.equal(finalButton.disabled, false);
+
+  const addition = panel.getNode('add-description');
+  addition.value = '待补的报名属性';
+  addition.dispatch('input');
+  checkInTab.dispatch('click');
+  assert.match(registrationTab.children[1].textContent, /有草稿/);
+  assert.equal(finalButton.disabled, true);
+  registrationTab.dispatch('click');
+  panel.getNode('add-clear').dispatch('click');
+  checkInTab.dispatch('click');
+  assert.equal(finalButton.disabled, false);
+  finalButton.dispatch('click');
+  const finalization = panel.current();
+  assert.deepEqual({ ...finalization.params.arguments }, { token: initial.token, planSha256: updated.planSha256, action: 'finalize' });
+  await panel.deliver({ id: finalization.id, result: {
+    structuredContent: { ...confirmed, canFinalize: false, finalizedAt: '2026-12-04T00:00:00.000Z' },
+  } });
+  assert.match(panel.getNode('summary').textContent, /已封存/);
+});
+
+test('有审阅历史的模块清空实体后仍能在卡片内完成最终确认', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const { entity, ...snapshot } = entityState('报名记录');
+  const empty = { ...snapshot, pendingCount: 0, canFinalize: true, entities: [] };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: empty } });
+  assert.equal(panel.getNode('entity-tabs').hidden, true);
+  assert.equal(panel.getNode('details').hidden, true);
+  assert.equal(panel.getNode('final-section').hidden, false);
+  panel.getNode('finalize').dispatch('click');
+  assert.deepEqual({ ...panel.current().params.arguments }, { token: empty.token, planSha256: empty.planSha256, action: 'finalize' });
 });

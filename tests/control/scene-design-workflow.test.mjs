@@ -90,6 +90,7 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
       assert.deepEqual(output.metadata.sceneDesignTask, task);
       assert.equal(output.next.filter((step) => step.includes('场景／关卡设计')).length, expected ? 1 : 0);
       assert.equal(output.next.filter((step) => step.includes('#module-composition')).length, 1);
+      assert.equal(output.next.filter((step) => step.includes('#v1-review-deduplication')).length, 1);
       // 非视觉服务沿调用方契约推进，无需准备显示草图。
       assert.equal(output.next.filter((step) => step.includes('#v1-display-requirements')).length, type === 'MODULE' ? 0 : 1);
     }
@@ -119,6 +120,14 @@ test('模块拆解提示仅覆盖正式方案阶段，恢复或后续状态不�
     .some((step) => step.includes('#v1-display-requirements')), false);
   assert.equal(hasComposition({ ...work, workflowMode: 'light' }), false);
   assert.equal(hasComposition({ ...work, stageId: 'foundation-engineering', workItemType: 'FOUNDATION' }), false);
+  // 接手审查中的 V1 仍按差异送审，后续阶段和轻量流程无需增加这一步。
+  const review = { ...work, globalState: 'REVIEW' };
+  const reviewGuidance = (candidate) => response({ status: 'PASS', work: candidate }).next
+    .filter((step) => step.includes('#v1-review-deduplication'));
+  assert.equal(reviewGuidance(review).length, 1);
+  assert.match(reviewGuidance(review)[0], /只提交新增、实质变更或缺少有效确认的内容/);
+  assert.equal(reviewGuidance({ ...review, workflowMode: 'light' }).length, 0);
+  assert.equal(reviewGuidance({ ...review, visual: { ...review.visual, stage: 'V2' } }).length, 0);
 });
 
 test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {

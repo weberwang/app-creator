@@ -86,6 +86,7 @@ function stateOf(session) {
     workItemId: plan.workItemId,
     objectId: plan.objectId,
     planSha256,
+    hasReview: session.exists || plan.entityReview !== undefined,
     pendingRequests: pending,
     finalizedAt: currentFinalizedAt(plan, review),
     entities: [...entities.values()].map((entity) => {
@@ -263,8 +264,19 @@ export function recordEntityDecision(repo, target, input, decisionRef, { signal 
 }
 
 /** 在真实方案回写后结清对应的新增、修改或删除请求。 */
-export function resolveEntityDecision(repo, target, input) {
+export function resolveEntityDecision(repo, target, input, { binding } = {}) {
   return withReviewLock(repo, target, async (paths, session) => {
+    // 令牌授权与待处理请求必须在同一锁内复核，避免排队期间方案身份变化。
+    if (binding && (session.plan.workItemId !== binding.workItemId || session.plan.objectId !== binding.objectId)) {
+      throw new WorkflowError('模块身份已变化，请重新生成审阅链接');
+    }
+    if (binding?.key) {
+      const request = session.review.requests.find((item) => item.id === input.requestId && item.status === STATUS.pending);
+      if (!session.entities.has(binding.key) || request?.key !== binding.key
+        || !Array.isArray(input.keys) || input.keys.some((key) => key !== binding.key)) {
+        throw new WorkflowError('链接仅可结清该实体自己的回写请求');
+      }
+    }
     if (session.review.finalizedAt) throw new WorkflowError('审阅已封存');
     resolveRequest(session, input);
     await atomicWriteJson(repo, paths.review, session.review);

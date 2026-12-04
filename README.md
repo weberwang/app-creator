@@ -47,7 +47,7 @@ codex plugin add app-creator-workshop@app-creator
 
 安装后，用 Codex 打开目标项目，在聊天中调用 `$app-creator-workshop:app-creator-workflow`。从旧版迁移时，确认新市场中的插件可用后，可以移除旧插件和旧市场注册。已有的 `.workflow-control/` 工作流记录可继续使用。
 
-在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从该项目的 `.workflow-control/` 读取工作项，并在聊天中展示七个研发阶段。左侧的全局工坊入口也可以打开原有首页。点击阶段节点可只读预览已登记的方案、图片和其他交付文件。阶段 5 的人工审阅通过工坊卡片进行，支持编辑 V1 数据实体、确认结果或提交修改意见。[阶段 5 审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
+在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从该项目的 `.workflow-control/` 读取工作项，并在聊天中展示七个研发阶段。点击阶段节点可只读预览已登记的方案、图片和其他交付文件。阶段 5 的人工审阅通过工坊卡片进行，支持编辑 V1 数据实体、确认结果或提交修改意见。[阶段 5 审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
 
 ## 能做什么
 
@@ -144,7 +144,7 @@ Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务�
 
 | 阶段 | 主要成果 |
 | --- | --- |
-| V1 确认模块方案 | 详细设计模块，明确业务规则、流程、状态和验收条件。优先复用现有实体、归入现有实体的字段或按需计算，确需独立建模才新增实体。本轮新增或变更的实体定义用 [Codex 审阅卡片](skills/app-creator-workflow/references/module-entity-review.md)逐项确认；没有需登记的实体时留空并说明原因 |
+| V1 确认模块方案 | 详细设计模块，明确业务规则、流程、状态和验收条件。优先复用现有实体、归入现有实体的字段或按需计算，确需独立建模才新增实体。用一张 [Codex 审阅卡片](skills/app-creator-workflow/references/module-entity-review.md)按标签展示全部已登记实体，分别确认后再提交模块最终确认。没有需登记的实体时留空并说明原因 |
 | V2 制作并确认模块稿 | 沿用第 4 阶段全局视觉方向，展示 V1 确认的当前模块全部适用要素、状态、步骤、转换和进度，供 V3 拆解交接 |
 | V3 拆解与布局 | 拆解 V2 确认的同一稿件。3D 交接模型与材质接口，图片／UI 保留适用拆解与布局确认，Figma 提取原生结构 |
 | V4 实施准备 | 准备资源、共享组件、接口和测试数据，按风险开展首件或技术验证 |

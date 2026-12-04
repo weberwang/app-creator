@@ -11,9 +11,7 @@ import { readStage4StyleReviewView, STAGE4_APP_STYLE_REVIEW_UI, STAGE4_STYLE_REV
 import { V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
 import { STAGE5_REVIEW_UI, V3_REVIEW_UI, V4_ASSET_UI, V4_ANIMATION_UI } from './stage5-review-tools.mjs';
 
-/** 工坊菜单和原生文件查看器各自拥有独立的 Codex 入口。 */
-export const APP_WORKSHOP_TOOL = 'open_app_workshop';
-export const APP_WORKSHOP_URI = 'ui://app-workshop/workshop.html';
+/** 工坊在项目聊天中打开，实体也可以从原生文件进入。 */
 export const SHOW_APP_WORKSHOP = 'show_app_workshop';
 export const PROJECT_WORKSHOP_UI = { resourceUri: 'ui://app-workshop/project-workshop.html' };
 export const ENTITY_FILE_URI = 'ui://app-workshop/entity-file.html';
@@ -25,23 +23,8 @@ const MIME_TYPE = 'text/html;profile=mcp-app';
 const projectPathInput = { type: 'string', description: '当前 Codex 项目的本地绝对目录。' };
 const workItemPathInput = { type: 'string', description: '需要展示的项目内工作项相对路径。' };
 
-/** Codex 的侧栏会将工具图标转为主题色，单色蒙版完整保留流程图形的透明轮廓。 */
-const sidebarIcon = await readFile(new URL('../../assets/workshop-sidebar-mask.png', import.meta.url));
-
-/** 聊天中打开项目工坊，全局入口和面板的后续查询沿用原有工具。 */
+/** 项目工坊的首次打开、刷新和预览都接收明确的项目目录。 */
 export const appWorkshopTools = [
-  {
-    name: APP_WORKSHOP_TOOL,
-    title: 'App 制作工坊',
-    description: '打开 App 制作工坊，查看七个研发阶段、当前工作项及实际状态。',
-    icons: [{ src: `data:image/png;base64,${sidebarIcon.toString('base64')}`, mimeType: 'image/png', sizes: ['128x128'] }],
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    annotations: { readOnlyHint: true },
-    _meta: {
-      ui: { resourceUri: APP_WORKSHOP_URI, visibility: ['app'] },
-      'openai/ui': { entrypoints: [{ type: 'global' }] },
-    },
-  },
   {
     name: SHOW_APP_WORKSHOP,
     title: '打开当前项目的工作流',
@@ -79,7 +62,7 @@ export const appWorkshopTools = [
     title: '读取 App 研发流程',
     description: '读取项目实际工作项及七个研发阶段的状态。',
     inputSchema: {
-      type: 'object',
+      type: 'object', required: ['projectPath'],
       properties: { projectPath: projectPathInput, workItemPath: workItemPathInput },
       additionalProperties: false,
     },
@@ -91,7 +74,7 @@ export const appWorkshopTools = [
     title: '读取阶段输出',
     description: '只读预览工坊当前项目中指定阶段已登记的输出。',
     inputSchema: {
-      type: 'object', required: ['stageId'], additionalProperties: false,
+      type: 'object', required: ['projectPath', 'stageId'], additionalProperties: false,
       properties: {
         stageId: { type: 'string', enum: ['commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering', 'scene-production', 'cross-module-integration', 'global-integration-validation'] },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
@@ -104,7 +87,6 @@ export const appWorkshopTools = [
 
 /** 工坊提供立项构想、实体、草图及模块审阅资源，供 Codex 挂载工具结果。 */
 export const appWorkshopResources = [
-  { uri: APP_WORKSHOP_URI, name: 'App 制作工坊', mimeType: MIME_TYPE },
   { uri: PROJECT_WORKSHOP_UI.resourceUri, name: '当前项目的工作流', mimeType: MIME_TYPE },
   { uri: ENTITY_FILE_URI, name: '数据实体审阅', mimeType: MIME_TYPE },
   { uri: STAGE1_CONCEPT_REVIEW_UI.resourceUri, name: '阶段 1 立项构想审阅', mimeType: MIME_TYPE },
@@ -119,7 +101,7 @@ export const appWorkshopResources = [
   { uri: V4_ANIMATION_UI.resourceUri, name: 'V4 帧动画审阅', mimeType: MIME_TYPE },
 ];
 
-/** 资源地址决定启动模式，避免文件标签短暂请求或显示工坊首页。 */
+/** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
 export async function readAppWorkshopResource(uri) {
   const styleView = readStage4StyleReviewView(uri);
   if (styleView) {
@@ -158,7 +140,7 @@ export async function readAppWorkshopResource(uri) {
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   const projectView = uri === PROJECT_WORKSHOP_UI.resourceUri;
-  if (!projectView && uri !== APP_WORKSHOP_URI && uri !== ENTITY_FILE_URI) throw new Error('未知的 App 制作工坊资源');
+  if (!projectView && uri !== ENTITY_FILE_URI) throw new Error('未知的 App 制作工坊资源');
   const [shell, dashboard] = await Promise.all([
     readFile(new URL('../../assets/entity-review-panel.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/app-workshop.html', import.meta.url), 'utf8'),
@@ -180,10 +162,10 @@ function workshopProject(projectPath) {
   return projectPath;
 }
 
-/** 各入口复用同一读取逻辑，工作项和阶段引用仍由控制器限制在项目内。 */
-export function callAppWorkshopTool(repo, name, { projectPath, ...args } = {}) {
-  if (name === APP_WORKSHOP_TOOL || name === ENTITY_FILE_TOOL) return {};
-  const root = name === SHOW_APP_WORKSHOP || projectPath !== undefined ? workshopProject(projectPath) : repo;
+/** 项目工具统一校验显式传入的目录，避免读取服务进程所在的其他项目。 */
+export function callAppWorkshopTool(name, { projectPath, ...args } = {}) {
+  if (name === ENTITY_FILE_TOOL) return {};
+  const root = workshopProject(projectPath);
   if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);
   return readAppWorkshop(root, args);
 }

@@ -65,15 +65,6 @@ function hasGameStageRecord(repo, work, number) {
   }
 }
 
-/** 区分真正的空项目与宿主仅提供插件安装目录的情况。 */
-function isPluginDirectory(repo) {
-  try {
-    return Boolean(process.env.PLUGIN_ROOT && realpathSync(process.env.PLUGIN_ROOT) === repo);
-  } catch {
-    return false;
-  }
-}
-
 /** 显式路径也走控制器相同的项目边界检查。 */
 function itemSnapshot(repo, path) {
   const target = repoPath(repo, path, '工作项路径');
@@ -120,9 +111,8 @@ function stageStatus(stageId, current, items) {
 }
 
 /** 读取指定项目的实际工作项和诊断，不修改任何工作流记录。 */
-export function readAppWorkshop(defaultRepo, { projectPath, workItemPath } = {}) {
-  if (projectPath !== undefined) throw new WorkflowError('工坊只读取当前工作目录');
-  const repo = realpathSync(defaultRepo);
+export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
+  const repo = realpathSync(projectRoot);
   const warnings = [];
   const paths = findWorkItems(repo, warnings);
   // 自定义路径必须显式选择，并由控制器校验边界和内容。
@@ -151,6 +141,5 @@ export function readAppWorkshop(defaultRepo, { projectPath, workItemPath } = {})
   const visualStages = VISUAL_STAGES.map((id) => ({ id, label: VISUAL_DETAILS[id][0], summary: VISUAL_DETAILS[id][1] }));
   return {
     project: { name: basename(repo), path: repo }, stages, visualStages, workItems: items, current, selection, warnings,
-    workspaceUnavailable: !current && isPluginDirectory(repo),
   };
 }

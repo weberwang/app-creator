@@ -125,18 +125,18 @@ function entityPanelContext(repo, target, key) {
   if (typeof repo !== 'string' || !isAbsolute(repo) || !existsSync(repo) || !lstatSync(repo).isDirectory()) {
     throw new WorkflowError('实体链接必须绑定实际项目根目录');
   }
-  if (typeof key !== 'string' || !key.trim()) throw new WorkflowError('实体链接缺少实体标识');
+  if (key !== undefined && (typeof key !== 'string' || !key.trim())) throw new WorkflowError('实体链接缺少实体标识');
   const projectRoot = realpathSync(repo);
   const state = inspectEntityReview(projectRoot, target);
   const entity = state.entities.find((item) => item.key === key);
-  if (!entity) throw new WorkflowError('当前模块方案不存在该数据实体');
+  if (key !== undefined && !entity) throw new WorkflowError('当前模块方案不存在该数据实体');
   const record = {
     schemaVersion: '1.0', repo: projectRoot,
     target: {
       planPath: repoPath(projectRoot, target.planPath, 'V1 模块方案').relative,
       reviewPath: repoPath(projectRoot, target.reviewPath, '数据实体审阅记录').relative,
     },
-    key, workItemId: state.workItemId, objectId: state.objectId,
+    ...(key !== undefined && { key }), workItemId: state.workItemId, objectId: state.objectId,
   };
   return { entity, record, state };
 }
@@ -199,7 +199,7 @@ export function readEntityPanelLink(token) {
     throw new WorkflowError('实体链接记录无法读取');
   }
   if (record?.schemaVersion !== '1.0' || typeof record.repo !== 'string' || !isAbsolute(record.repo)
-    || typeof record.key !== 'string' || !record.key.trim()
+    || (record.key !== undefined && (typeof record.key !== 'string' || !record.key.trim()))
     || typeof record.workItemId !== 'string' || !record.workItemId.trim()
     || typeof record.objectId !== 'string' || !record.objectId.trim()
     || !record.target || typeof record.target.planPath !== 'string' || typeof record.target.reviewPath !== 'string') {
@@ -207,7 +207,7 @@ export function readEntityPanelLink(token) {
   }
   const state = inspectEntityReview(record.repo, record.target);
   if (state.workItemId !== record.workItemId || state.objectId !== record.objectId
-    || !state.entities.some((entity) => entity.key === record.key)) {
+    || (record.key !== undefined && !state.entities.some((entity) => entity.key === record.key))) {
     throw new WorkflowError('实体链接所绑定的项目、工作项或数据实体已变化');
   }
   return {

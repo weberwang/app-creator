@@ -16,6 +16,12 @@
     h2 { font-size: 1.05rem; }
     section { margin-top: 22px; }
     .meta { color: GrayText; margin-top: 6px; }
+    .entity-tabs { margin-top: 16px; padding: 2px 3px 0; overflow-x: auto; border-bottom: 1px solid GrayText; }
+    .entity-tabs:not([hidden]) { display: flex; gap: 4px; }
+    .entity-tab { flex: none; max-width: 16rem; text-align: left; border: 0; border-bottom: 3px solid transparent; border-radius: 3px 3px 0 0; }
+    .entity-tab[aria-selected="true"] { border-bottom-color: Highlight; font-weight: 600; }
+    .entity-tab-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .entity-tab-status { display: block; color: GrayText; font-size: 0.8rem; font-weight: 400; }
     .notice { min-height: 1.5em; margin-top: 10px; overflow-wrap: anywhere; }
     .error { color: #a5001d; }
     @media (prefers-color-scheme: dark) { .error { color: #ffabb7; } }
@@ -51,10 +57,11 @@
       </div>
     </header>
     <p id="summary" class="meta">正在连接 Codex…</p>
-    <p id="entity-description"></p>
+    <div id="entity-tabs" class="entity-tabs" role="tablist" aria-label="模块数据实体" hidden></div>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <section id="details" hidden>
       <h2>数据属性</h2>
+      <p id="entity-description"></p>
       <div class="table-scroll" tabindex="0" aria-label="数据属性表，可横向滚动">
         <table>
           <colgroup><col class="name"><col class="type"><col class="meaning"><col class="operations"></colgroup>
@@ -69,17 +76,20 @@
         <textarea id="add-description" placeholder="用自然语言描述需要新增的属性"></textarea>
         <div class="actions">
           <button id="add-button" type="submit">新增属性</button>
+          <button id="add-clear" type="button" hidden>清除草稿</button>
           <button id="add-current" type="button" hidden>基于当前版本继续</button>
         </div>
         <p id="add-note" class="meta"></p>
       </form>
       <div class="actions">
-        <button id="handoff" type="button" hidden>交给 Codex 回写</button>
         <button id="confirm" type="button">确认当前实体</button>
       </div>
     </section>
     <section id="final-section" class="final" hidden>
-      <button id="finalize" type="button">最终确认</button>
+      <div class="actions">
+        <button id="handoff" type="button" hidden>交给 Codex 回写</button>
+        <button id="finalize" type="button">最终确认</button>
+      </div>
       <p id="final-note" class="meta"></p>
     </section>
   </main>
@@ -88,28 +98,31 @@
 
     const fileView = /* ENTITY_FILE_VIEW */ false;
     const projectView = /* PROJECT_WORKSHOP_VIEW */ false;
-    /** 每个实体审阅界面有独立的状态和草稿。 */
+    /** 审阅界面由模块共享，每个实体的草稿和操作独立。 */
     const elements = {
       panel: document.getElementById('entity-review'),
       connection: document.getElementById('connection-status'),
       name: document.getElementById('entity-name'), summary: document.getElementById('summary'),
       description: document.getElementById('entity-description'), notice: document.getElementById('notice'),
-      refresh: document.getElementById('refresh'), details: document.getElementById('details'),
+      refresh: document.getElementById('refresh'), tabs: document.getElementById('entity-tabs'), details: document.getElementById('details'),
       fields: document.getElementById('fields'), emptyFields: document.getElementById('empty-fields'),
       pendingAdditions: document.getElementById('pending-additions'), addForm: document.getElementById('add-form'),
       addDescription: document.getElementById('add-description'), addButton: document.getElementById('add-button'),
-      addCurrent: document.getElementById('add-current'), addNote: document.getElementById('add-note'),
+      addClear: document.getElementById('add-clear'), addCurrent: document.getElementById('add-current'), addNote: document.getElementById('add-note'),
       handoff: document.getElementById('handoff'), confirm: document.getElementById('confirm'),
       finalSection: document.getElementById('final-section'), finalize: document.getElementById('finalize'),
       finalNote: document.getElementById('final-note'),
     };
     const pendingCalls = new Map();
     const fieldDrafts = new Map();
+    const editingFields = new Map();
     const addDrafts = new Map();
+    const tabButtons = new Map();
+    const statusLabels = { pending: '待确认', confirmed: '已确认', 'change-requested': '等待回写' };
     let nextId = 0;
     let selectedToken = null;
     let currentState = null;
-    let editingKey = null;
+    let selectedKey = null;
     let busy = false;
     let readGeneration = 0;
     let fileResourceUri = null;
@@ -191,15 +204,15 @@
       void readEntityFile();
     }
 
-    /** 工具结果自带实体快照，首屏无需读取文件或重复请求服务。 */
+    /** 工具结果自带审阅快照，首屏无需读取文件或重复请求服务。 */
     function openEntityResult(result) {
-      // 一个实例只审阅首个实体，避免后续通知覆盖用户正在编辑的内容。
+      // 一个实例只绑定首个审阅令牌，避免后续通知覆盖用户正在编辑的模块。
       if (selectedToken || fileResourceUri) return;
       const state = result?.structuredContent;
       const token = state?.token;
       const validToken = typeof token === 'string' && /^[A-Za-z0-9_-]{32}$/.test(token);
-      const validState = state?.entity && typeof state.entity === 'object'
-        && typeof state.entity.sha256 === 'string' && typeof state.planSha256 === 'string';
+      const validState = typeof state?.planSha256 === 'string'
+        && (Array.isArray(state.entities) || typeof state.entity?.sha256 === 'string');
       elements.connection.hidden = true;
       elements.panel.hidden = false;
       if (result?.isError || !validToken || !validState) {
@@ -209,22 +222,36 @@
         return;
       }
       selectedToken = token;
-      currentState = state;
+      acceptState(state);
       elements.refresh.disabled = false;
       showNotice('');
       render();
     }
 
-    /** 重新读取实体，并忽略切换或较新请求之后才返回的旧数据。 */
+    /** 刷新或提交后保留当前标签；实体已移除时切到第一项。 */
+    function acceptState(state) {
+      currentState = state;
+      if (Array.isArray(state.entities) && !state.entities.some(({ key }) => key === selectedKey)) {
+        selectedKey = state.entities[0]?.key || null;
+      }
+    }
+
+    /** 模块面板用标签定位实体；从实体文件打开时沿用链接绑定的实体。 */
+    function selectedEntity() {
+      if (Array.isArray(currentState?.entities)) return currentState.entities.find(({ key }) => key === selectedKey);
+      return currentState?.entity;
+    }
+
+    /** 重新读取模块，并忽略较新请求之后才返回的旧数据。 */
     async function refreshState() {
-      if (!selectedToken) return;
+      if (!selectedToken || busy) return;
       const token = selectedToken;
       const generation = ++readGeneration;
       elements.refresh.disabled = true;
       try {
         const state = await callTool('read_v1_entity_panel', { token });
         if (token !== selectedToken || generation !== readGeneration) return;
-        currentState = state;
+        acceptState(state);
         showNotice('');
         render();
       } catch (error) {
@@ -238,8 +265,8 @@
     }
 
     /** 唯一标识编辑草稿，避免在实体之间串用说明。 */
-    function draftKey(token, fieldId) {
-      return JSON.stringify([token, fieldId]);
+    function draftKey(entityKey, fieldId) {
+      return JSON.stringify([entityKey, fieldId]);
     }
 
     /** 构造带属性名的按钮，方便键盘和读屏操作。 */
@@ -257,16 +284,22 @@
     async function submitAction(action, extra = {}, onSuccess = () => {}) {
       if (busy || !currentState || !selectedToken) return;
       const token = selectedToken;
-      const { planSha256, entity } = currentState;
+      const { planSha256, entities, canFinalize } = currentState;
+      const entity = selectedEntity();
+      const modulePanel = Array.isArray(entities);
+      if (action === 'finalize' ? !canFinalize || elements.finalize.disabled : !entity) return;
+      // 最终确认只绑定模块方案摘要，其余操作还必须绑定所选实体及其摘要。
+      const target = modulePanel && action === 'finalize' ? {}
+        : { ...(modulePanel ? { key: entity.key } : {}), sha256: entity.sha256 };
       busy = true;
       render();
       try {
         const state = await callTool('submit_v1_entity_panel', {
-          token, planSha256, sha256: entity.sha256, action, ...extra,
+          token, planSha256, action, ...target, ...extra,
         });
         if (token !== selectedToken) return;
         onSuccess();
-        currentState = state;
+        acceptState(state);
         readGeneration += 1;
         elements.refresh.disabled = false;
         const messages = {
@@ -303,16 +336,19 @@
         const group = document.createElement('div');
         group.className = 'row-actions';
         const change = changes.find((item) => item.fieldId === field.id);
-        const key = draftKey(selectedToken, field.id);
+        const key = draftKey(entity.key, field.id);
         const draft = fieldDrafts.get(key);
         const stale = Boolean(draft && draft.sha256 !== entity.sha256);
         const disabled = busy || finalized || Boolean(change);
-        if (editingKey === key && draft) {
+        if (editingFields.get(entity.key) === field.id && draft) {
           const input = document.createElement('textarea');
           input.setAttribute('aria-label', `${field.name || field.id}的说明`);
           input.value = draft.description;
           input.disabled = disabled;
-          input.addEventListener('input', () => { draft.description = input.value; });
+          input.addEventListener('input', () => {
+            draft.description = input.value;
+            renderReviewActions();
+          });
           meaning.append(input);
           if (stale) {
             const note = document.createElement('span');
@@ -321,6 +357,7 @@
             meaning.append(note);
             group.append(fieldButton('使用当前版本', field.name || field.id, disabled, () => {
               draft.sha256 = entity.sha256;
+              draft.original = field.meaning || '';
               render();
             }));
           }
@@ -328,19 +365,28 @@
             if (!draft.description.trim()) return showNotice('属性说明不能为空。', true);
             void submitAction('edit_field', { fieldId: field.id, description: draft.description }, () => {
               fieldDrafts.delete(key);
-              if (editingKey === key) editingKey = null;
+              editingFields.delete(entity.key);
             });
           }));
           group.append(fieldButton('取消', field.name || field.id, busy, () => {
             fieldDrafts.delete(key);
-            editingKey = null;
+            editingFields.delete(entity.key);
             render();
           }));
         } else {
           meaning.textContent = field.meaning || '未填写';
+          if (draft && draft.description !== draft.original) {
+            const note = document.createElement('span');
+            note.className = 'field-note';
+            note.textContent = '有未提交草稿';
+            meaning.append(note);
+          }
           group.append(fieldButton('修改', field.name || field.id, disabled, () => {
-            if (!fieldDrafts.has(key)) fieldDrafts.set(key, { description: field.meaning || '', sha256: entity.sha256 });
-            editingKey = key;
+            if (!fieldDrafts.has(key)) {
+              const original = field.meaning || '';
+              fieldDrafts.set(key, { original, description: original, sha256: entity.sha256 });
+            }
+            editingFields.set(entity.key, field.id);
             render();
           }));
           group.append(fieldButton('删除', field.name || field.id, disabled, () => {
@@ -364,7 +410,7 @@
         note.textContent = `新增待回写：${addition.description}`;
         elements.pendingAdditions.append(note);
       }
-      const draft = addDrafts.get(selectedToken);
+      const draft = addDrafts.get(entity.key);
       const stale = Boolean(draft && draft.sha256 !== entity.sha256);
       elements.addDescription.value = draft?.description || '';
       elements.addDescription.disabled = busy || finalized;
@@ -374,32 +420,107 @@
       elements.addNote.textContent = stale ? '实体已更新，请核对后基于当前版本继续新增。' : '';
     }
 
-    /** 按当前状态更新表格、待回写提示和最终确认入口。 */
+    /** 切换标签只改变当前实体，未提交草稿仍保存在原实体下。 */
+    function selectTab(key) {
+      if (busy || !tabButtons.has(key)) return;
+      selectedKey = key;
+      showNotice('');
+      render();
+      tabButtons.get(key)?.focus();
+    }
+
+    /** 保持同一批标签节点稳定，刷新时更新审阅状态并保留当前焦点。 */
+    function renderTabs(entities, finalized, draftKeys) {
+      elements.tabs.hidden = entities.length === 0;
+      if (elements.tabs.children.length !== entities.length
+        || entities.some(({ key }, index) => elements.tabs.children[index] !== tabButtons.get(key))) {
+        tabButtons.clear();
+        const buttons = entities.map(({ key }, index) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.id = `entity-tab-${index}`;
+          button.className = 'entity-tab';
+          button.setAttribute('role', 'tab');
+          button.setAttribute('aria-controls', 'details');
+          button.addEventListener('click', () => selectTab(key));
+          const name = document.createElement('span');
+          name.className = 'entity-tab-name';
+          const status = document.createElement('span');
+          status.className = 'entity-tab-status';
+          button.append(name, status);
+          tabButtons.set(key, button);
+          return button;
+        });
+        elements.tabs.replaceChildren(...buttons);
+      }
+      for (const entity of entities) {
+        const button = tabButtons.get(entity.key);
+        const selected = entity.key === selectedKey;
+        button.setAttribute('aria-selected', String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        button.children[0].textContent = entity.name || entity.key;
+        const status = finalized ? '已封存' : statusLabels[entity.status] || '待确认';
+        button.children[1].textContent = draftKeys.has(entity.key) ? `${status} · 有草稿` : status;
+        if (selected) elements.details.setAttribute('aria-labelledby', button.id);
+      }
+      if (entities.length) {
+        elements.details.setAttribute('role', 'tabpanel');
+        elements.details.tabIndex = 0;
+      }
+    }
+
+    /** 只检查仍存在的实体及字段，避免回写删除后残留草稿阻断封存。 */
+    function hasEntityDraft(entity) {
+      return Boolean(addDrafts.get(entity.key)?.description.trim()) || entity.fields?.some((field) => {
+        const draft = fieldDrafts.get(draftKey(entity.key, field.id));
+        return draft && draft.description !== draft.original;
+      });
+    }
+
+    /** 输入时仅更新审阅状态与按钮，保留正在编辑的输入框和光标。 */
+    function renderReviewActions() {
+      const { entities, entity, canFinalize, finalizedAt } = currentState;
+      const pendingCount = Number(currentState.pendingCount) || 0;
+      const finalized = Boolean(finalizedAt);
+      const all = entities || (entity ? [entity] : []);
+      const draftKeys = new Set(finalized ? [] : all.filter(hasEntityDraft).map(({ key }) => key));
+      renderTabs(entities || [], finalized, draftKeys);
+      elements.addClear.hidden = finalized || !addDrafts.get(selectedEntity()?.key)?.description;
+      elements.addClear.disabled = busy;
+      elements.handoff.hidden = pendingCount === 0 || finalized;
+      elements.handoff.disabled = busy;
+      elements.finalize.disabled = busy || finalized || !canFinalize || draftKeys.size > 0;
+      elements.finalNote.textContent = finalized ? '当前方案已完成最终确认。'
+        : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
+          : draftKeys.size ? '请先保存或清除未提交的属性草稿。'
+            : canFinalize ? '可以提交模块最终确认。'
+              : all.length ? '请先确认本模块全部数据实体。' : '当前模块没有需审阅的数据实体。';
+    }
+
+    /** 按当前实体更新属性区，按完整模块状态更新最终确认入口。 */
     function render() {
-      const entity = currentState?.entity;
+      const entity = selectedEntity();
+      const entities = currentState?.entities;
+      const modulePanel = Array.isArray(entities);
+      const finalized = Boolean(currentState?.finalizedAt);
       elements.details.hidden = !entity;
-      elements.finalSection.hidden = !entity;
-      if (!entity) {
-        elements.name.textContent = '数据实体审阅';
-        elements.description.textContent = '';
+      elements.finalSection.hidden = !currentState;
+      if (!currentState) {
         elements.summary.textContent = selectedToken ? '正在读取数据实体…' : '请从实体链接打开审阅面板。';
         return;
       }
-      const finalized = Boolean(currentState.finalizedAt);
-      const pendingCount = Number(currentState.pendingCount) || 0;
-      const statusLabels = { pending: '待确认', confirmed: '已确认', 'change-requested': '等待回写' };
-      elements.name.textContent = entity.name || entity.key;
-      elements.description.textContent = entity.description || '';
-      elements.summary.textContent = `${currentState.scopeName || '当前模块'} · ${finalized ? '已封存' : statusLabels[entity.status] || '待确认'}`;
-      renderFields(entity, finalized);
-      elements.handoff.hidden = pendingCount === 0 || finalized;
-      elements.handoff.disabled = busy;
-      elements.confirm.disabled = busy || finalized || entity.status === 'change-requested';
-      elements.finalize.disabled = busy || finalized || !currentState.canFinalize;
-      elements.finalNote.textContent = finalized ? '当前方案已完成最终确认。'
-        : currentState.canFinalize ? '所有实体已确认，可以提交最终确认。'
-          : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
-            : '请先确认本模块全部数据实体。';
+      const scopeName = currentState.scopeName || '当前模块';
+      const status = modulePanel ? `已确认 ${entities.filter(({ status }) => status === 'confirmed').length}/${entities.length}`
+        : statusLabels[entity?.status] || '待确认';
+      elements.name.textContent = modulePanel ? '数据实体审阅' : entity?.name || entity?.key || '数据实体审阅';
+      elements.summary.textContent = `${scopeName} · ${finalized ? '已封存' : status}`;
+      if (entity) {
+        elements.description.textContent = entity.description || '';
+        renderFields(entity, finalized);
+        elements.confirm.disabled = busy || finalized || entity.status !== 'pending';
+        elements.confirm.textContent = entity.status === 'confirmed' ? '当前实体已确认' : '确认当前实体';
+      }
+      renderReviewActions();
     }
 
     /** 向当前 Codex 对话发送用户主动请求，保留已提交的待回写记录。 */
@@ -434,7 +555,7 @@
       }
       projectWorkshopOpened = true;
       elements.connection.hidden = true;
-      createAppWorkshop({ callTool, projectPath }).show(snapshot);
+      mountProjectWorkshop({ callTool, projectPath, snapshot });
     }
 
     /** 接收宿主的协议答复和审阅入口通知，忽略其他来源的消息。 */
@@ -461,31 +582,52 @@
       if (selectedToken) void refreshState();
       else void readEntityFile();
     });
+    // 使用方向键和首尾键切换标签，Tab 键只停在当前实体上。
+    elements.tabs.addEventListener('keydown', (event) => {
+      const entities = currentState?.entities;
+      if (busy || !entities?.length) return;
+      const index = entities.findIndex(({ key }) => key === selectedKey);
+      const offsets = { ArrowLeft: -1, ArrowRight: 1 };
+      let next = offsets[event.key] === undefined ? -1 : (index + offsets[event.key] + entities.length) % entities.length;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = entities.length - 1;
+      if (next < 0) return;
+      event.preventDefault();
+      selectTab(entities[next].key);
+    });
     elements.addDescription.addEventListener('input', () => {
-      if (!currentState || !selectedToken) return;
-      const draft = addDrafts.get(selectedToken) || { sha256: currentState.entity.sha256 };
+      const entity = selectedEntity();
+      if (!entity) return;
+      const draft = addDrafts.get(entity.key) || { sha256: entity.sha256 };
       draft.description = elements.addDescription.value;
-      addDrafts.set(selectedToken, draft);
+      addDrafts.set(entity.key, draft);
+      renderReviewActions();
+    });
+    elements.addClear.addEventListener('click', () => {
+      addDrafts.delete(selectedEntity()?.key);
+      render();
     });
     elements.addCurrent.addEventListener('click', () => {
-      const draft = addDrafts.get(selectedToken);
-      if (draft && currentState) draft.sha256 = currentState.entity.sha256;
+      const entity = selectedEntity();
+      const draft = addDrafts.get(entity?.key);
+      if (draft) draft.sha256 = entity.sha256;
       render();
     });
     elements.addForm.addEventListener('submit', (event) => {
       event.preventDefault();
-      const draft = addDrafts.get(selectedToken);
+      const entity = selectedEntity();
+      if (!entity) return;
+      const draft = addDrafts.get(entity.key);
       if (!draft?.description?.trim()) return showNotice('请填写新增属性说明。', true);
-      if (draft.sha256 !== currentState?.entity.sha256) return showNotice('实体已更新，请先核对当前版本。', true);
-      const token = selectedToken;
-      void submitAction('add_field', { description: draft.description }, () => { addDrafts.delete(token); });
+      if (draft.sha256 !== entity.sha256) return showNotice('实体已更新，请先核对当前版本。', true);
+      void submitAction('add_field', { description: draft.description }, () => { addDrafts.delete(entity.key); });
     });
     elements.confirm.addEventListener('click', () => { void submitAction('confirm'); });
     elements.finalize.addEventListener('click', () => { void submitAction('finalize'); });
     elements.handoff.addEventListener('click', () => { void requestHandoff(); });
     window.addEventListener('message', receive);
 
-    /** 全局入口直接加载；文件与项目入口等待宿主传入各自的打开参数。 */
+    /** 文件与项目界面都等待宿主通知，首屏直接使用各自的上下文。 */
     async function initialize() {
       try {
         await request('ui/initialize', {
@@ -495,11 +637,8 @@
         send({ method: 'ui/notifications/initialized', params: {} });
         if (fileView) {
           elements.connection.textContent = '正在等待 Codex 加载实体…';
-        } else if (projectView) {
-          if (!projectWorkshopOpened) elements.connection.textContent = '正在等待 Codex 加载项目工作流…';
-        } else {
-          elements.connection.hidden = true;
-          createAppWorkshop({ callTool }).show();
+        } else if (projectView && !projectWorkshopOpened) {
+          elements.connection.textContent = '正在等待 Codex 加载项目工作流…';
         }
       } catch (error) {
         elements.connection.hidden = false;

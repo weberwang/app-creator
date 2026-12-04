@@ -11,9 +11,9 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
 
-/** 经首页工具入口查询实际工作项已登记的阶段输出。 */
+/** 经项目工具入口查询实际工作项已登记的阶段输出。 */
 function preview(repo, stageId, workItemPath) {
-  return callAppWorkshopTool(repo, 'read_app_workshop_stage', { stageId, workItemPath });
+  return callAppWorkshopTool('read_app_workshop_stage', { projectPath: repo, stageId, workItemPath });
 }
 
 test('阶段输出预览读取当前项目登记的方案和图片，跳过已失效和越界引用', async (t) => {
@@ -77,7 +77,7 @@ test('同一个游戏项目推进后，阶段一仍可预览已冻结的立项�
 
   const result = await preview(repo, 'commercial-initiation', workPath);
   assert.ok(result.outputs.some((entry) => entry.path === concept && entry.text.includes('城市运送构想')));
-  const overview = () => callAppWorkshopTool(repo, 'read_app_workshop', { workItemPath: workPath });
+  const overview = () => callAppWorkshopTool('read_app_workshop', { projectPath: repo, workItemPath: workPath });
   assert.equal((await overview()).stages[0].status, 'completed');
   await put(repo, stageRecord, '{}');
   assert.equal((await overview()).stages[0].status, 'pending');
@@ -142,6 +142,7 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
     { id: 9, method: 'tools/call', params: show(join(second.repo, 'missing')) },
     { id: 10, method: 'tools/call', params: show('relative-project') },
     { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/project-workshop.html' } },
+    { id: 12, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { stageId: 'scene-production' } } },
   ];
   // 服务进程启动目录属于第一个项目，入口显式传入第二个项目以检查项目隔离。
   const processResult = spawnSync(process.execPath, [MCP], {
@@ -156,9 +157,11 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   }));
 
   const tools = replies.get(2).tools;
-  const global = tools.find(({ name }) => name === 'open_app_workshop');
-  assert.deepEqual(global._meta['openai/ui'].entrypoints, [{ type: 'global' }]);
+  assert.equal(tools.find(({ name }) => name === 'open_app_workshop'), undefined);
+  assert.ok(!tools.some((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global')));
   const entry = tools.find(({ name }) => name === 'show_app_workshop');
+  assert.ok(tools.find(({ name }) => name === 'read_app_workshop').inputSchema.required.includes('projectPath'));
+  assert.ok(tools.find(({ name }) => name === 'read_app_workshop_stage').inputSchema.required.includes('projectPath'));
   assert.equal(entry.title, '打开当前项目的工作流');
   assert.ok(entry.inputSchema.required.includes('projectPath'));
   assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
@@ -166,8 +169,9 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
   assert.deepEqual(replies.get(4).structuredContent.workItems.map(({ id }) => id), ['second-project']);
   assert.ok(replies.get(5).structuredContent.outputs.some(({ path, text }) => path === plan && text.includes('第二项目')));
-  assert.deepEqual(replies.get(6).structuredContent.workItems.map(({ id }) => id), ['first-project']);
+  assert.equal(replies.get(6).isError, true);
   assert.deepEqual(replies.get(7).structuredContent.workItems.map(({ id }) => id), ['first-project']);
   for (const id of [8, 9, 10]) assert.equal(replies.get(id).isError, true, `请求 ${id} 应被拒绝`);
+  assert.equal(replies.get(12).isError, true);
   assert.match(replies.get(11).contents[0].text, /read_app_workshop_stage/);
 });

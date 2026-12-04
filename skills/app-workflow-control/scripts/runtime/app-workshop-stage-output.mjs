@@ -67,7 +67,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
   const root = realpathSync(repo);
   const dashboard = readAppWorkshop(root, { workItemPath });
   const current = dashboard.current;
-  if (!current) return { stageId, outputs: [], unavailableCount: 0, workspaceUnavailable: dashboard.workspaceUnavailable };
+  if (!current) return { stageId, outputs: [], unavailableCount: 0 };
   const outputs = [];
   const seen = new Set();
   let unavailableCount = 0;
