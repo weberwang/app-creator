@@ -479,7 +479,7 @@ async function dispatch(message) {
       send({ jsonrpc: '2.0', id, result: {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
-        serverInfo: { name: 'app-creator-workshop', version: '2.0.0' },
+        serverInfo: { name: 'app-creator-workshop', version: '2.0.1' },
         instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏全局视觉风格使用 show_stage4_style_review，非游戏 App 全局视觉风格使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;

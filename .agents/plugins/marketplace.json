@@ -1,7 +1,7 @@
 {
-  "name": "app-creator-skills",
+  "name": "app-creator",
   "interface": {
-    "displayName": "App Creator Skills"
+    "displayName": "App Creator"
   },
   "plugins": [
     {

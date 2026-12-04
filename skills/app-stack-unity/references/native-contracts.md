@@ -741,7 +741,7 @@ V1-V5 是场景与资源生产阶段；A0-A6 只表示动作风险。F2 记录�
 <a id="mode-unity-artifact-cleanup--unity-整理清理原生适配"></a>
 ### Unity 整理清理原生适配
 
-> 本规范为 app-creator-skills 仓库新增，Unity 源仓库没有该整理清理技能；由唯一公共入口 [`app-artifact-cleanup`](../../app-artifact-cleanup/SKILL.md) 按需调用。
+> 本规范为 app-creator 仓库新增，Unity 源仓库没有该整理清理技能；由唯一公共入口 [`app-artifact-cleanup`](../../app-artifact-cleanup/SKILL.md) 按需调用。
 
 先遵循[公共执行协议](../../app-creator-workflow/references/professional-execution.md)，再应用[项目整理与产物清理规范](../../app-artifact-cleanup/references/project-cleanup.md)。公共规则负责分类、引用盘点和清单；此适配规定 Unity 资源身份与 Editor 边界。
 

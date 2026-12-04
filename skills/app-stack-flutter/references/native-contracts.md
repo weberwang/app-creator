@@ -137,7 +137,7 @@ Explicitly address applicable account lifecycle, privacy-sensitive data, payment
 <a id="mode-flutter-feedback--flutter-原生适配交互反馈"></a>
 ### Flutter 原生适配：交互反馈
 
-> 本文件是 app-creator-skills 仓库新增的 Flutter 原生适配，不是五个源仓库保留的原生 Skill，也不新增独立 `SKILL.md` 入口。它由统一的 [`app-feedback`](../../app-feedback/SKILL.md) 能力入口按需调用。
+> 本文件是 app-creator 仓库新增的 Flutter 原生适配，不是五个源仓库保留的原生 Skill，也不新增独立 `SKILL.md` 入口。它由统一的 [`app-feedback`](../../app-feedback/SKILL.md) 能力入口按需调用。
 
 先遵守[公共执行协议](../../app-creator-workflow/references/professional-execution.md)，再将[游戏与应用共用的交互反馈规范](../../app-feedback/references/interaction-feedback.md)应用到 Flutter 项目。本文件只规定 Flutter 的实现映射；产品语义、事件矩阵、通道预算与异步真实性原则以共用规范为准。
 
@@ -388,7 +388,7 @@ UI 布局与位置统一遵循[公共相对布局规范](../../app-ui-layout/ref
 <a id="mode-flutter-artifact-cleanup--flutter-整理清理原生适配"></a>
 ### Flutter 整理清理原生适配
 
-> 本规范为 app-creator-skills 仓库新增，Flutter 源仓库没有该整理清理技能；由唯一公共入口 [`app-artifact-cleanup`](../../app-artifact-cleanup/SKILL.md) 按需调用。
+> 本规范为 app-creator 仓库新增，Flutter 源仓库没有该整理清理技能；由唯一公共入口 [`app-artifact-cleanup`](../../app-artifact-cleanup/SKILL.md) 按需调用。
 
 先遵循[公共执行协议](../../app-creator-workflow/references/professional-execution.md)，再应用[项目整理与产物清理规范](../../app-artifact-cleanup/references/project-cleanup.md)。公共规则负责分类、引用盘点和清单；此适配规定 Flutter 资源声明、生成文件和打包边界。
 

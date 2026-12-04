@@ -56,10 +56,12 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const manifest = readJson(join(output, 'plugin.json'));
   const [registered] = market.plugins;
   assert.equal(market.plugins.length, 1);
-  assert.equal(`${manifest.name}@${market.name}`, 'app-creator-workshop@app-creator-skills');
+  assert.equal(`${manifest.name}@${market.name}`, 'app-creator-workshop@app-creator');
+  assert.equal(market.interface.displayName, 'App Creator');
   assert.equal(registered.name, manifest.name);
   assert.equal(resolve(source, registered.source.path), output);
   const presentation = manifest.extensions['com.openai'].interface;
+  assert.equal(presentation.developerName, 'App Creator');
   assert.equal(presentation.displayName, 'App 制作工坊');
   assert.equal(presentation.composerIcon, './skills/app-workflow-control/assets/workshop-sidebar-icon.png');
   assert.equal(presentation.logo, './assets/workshop-icon.png');
@@ -124,6 +126,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   // 输出包含本地图集，给 base64 字节留出空间。
   const replies = execFileSync(process.execPath, args, { cwd: project, input, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
     .trim().split('\n').map((line) => JSON.parse(line));
+  // 发布版本应同时出现在 Codex 安装清单和运行时握手中。
+  assert.equal(replies.find(({ id }) => id === 1).result.serverInfo.version, manifest.version);
   const tools = replies.find(({ id }) => id === 2).result.tools;
   const globalEntries = tools.filter((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global'));
   assert.deepEqual(globalEntries.map(({ name }) => name), ['open_app_workshop']);

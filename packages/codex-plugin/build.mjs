@@ -80,7 +80,7 @@ function findNpmCli() {
 /** 在暂存包内按锁文件安装共享依赖，失败不会影响已安装的插件成品。 */
 function installDependencies(runtimePath) {
   const command = spawnSync(process.execPath, [
-    findNpmCli(), 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund',
+    findNpmCli(), 'ci', '--omit=dev', '--ignore-scripts', '--no-bin-links', '--no-audit', '--no-fund',
   ], { cwd: runtimePath, stdio: 'inherit' });
   if (command.error) throw command.error;
   if (command.status !== 0) throw new Error(`插件依赖安装失败，退出码：${command.status}`);
@@ -180,7 +180,7 @@ export function buildCodexPlugin({ root = ROOT, installRuntime = installDependen
   }
 }
 
-/** 命令入口只支持仓库固定输出路径，测试通过函数参数使用独立临时根目录。 */
+/** 命令入口使用仓库固定输出路径，构建当前机器可安装的本地插件。 */
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     if (process.argv.length !== 2) throw new Error('插件构建命令不接受路径或其他参数');
