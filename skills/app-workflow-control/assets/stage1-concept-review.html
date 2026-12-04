@@ -12,7 +12,6 @@
     h1 { margin: 0 0 14px; font-size: 1.2rem; }
     .concept { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid GrayText; border-radius: 6px; padding: 14px; }
     fieldset { border: 1px solid GrayText; border-radius: 6px; margin: 14px 0; padding: 10px; }
-    fieldset label { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-weight: 400; }
     .prototype { overflow-wrap: anywhere; }
     .status { color: GrayText; margin: 14px 0 4px; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
@@ -36,7 +35,10 @@
       <p id="prototype" class="prototype" hidden></p>
       <fieldset id="options" hidden>
         <legend>选择本版盈利模式</legend>
-        <div id="option-list"></div>
+        <div id="option-list" aria-label="盈利模式"></div>
+        <div id="option-panel">
+          <div id="option-actions"></div>
+        </div>
       </fieldset>
       <p id="status" class="status"></p>
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
@@ -49,6 +51,7 @@
       </div>
     </article>
   </main>
+  <!-- WORKSHOP_REVIEW_TABS -->
   <script>
     'use strict';
 
@@ -66,6 +69,22 @@
     let snapshot = null;
     let busy = false;
     let selectedId = null;
+    let activeId = null;
+    const tabs = createWorkshopReviewTabs({ list: elements.optionList, panel: document.getElementById('option-panel'),
+      onSelect(id) {
+        activeId = id;
+        if (!busy && snapshot?.decision === 'PENDING') selectedId = id;
+        render();
+      },
+    });
+    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('option-actions'), callTool: callTabTool, onChange: render });
+
+    /** 按宿主协议保存当前盈利模式的独立操作。 */
+    async function callTabTool(name, args) {
+      const result = await request('tools/call', { name, arguments: args });
+      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '保存失败');
+      return result?.structuredContent;
+    }
 
     /** 不同阶段的文件引用都需绑定路径和内容摘要。 */
     function validRef(ref) {
@@ -124,22 +143,22 @@
       elements.prototype.hidden = !coreLoop && !technicalPlan;
       elements.prototype.textContent = coreLoop ? `请先实际试玩原型，再确认核心循环。原型：${snapshot.prototypeRef.path}`
         : technicalPlan ? `架构模板版本：${snapshot.templateVersion}` : '';
-      elements.approve.textContent = monetization ? '确认盈利模式' : coreLoop ? '确认核心循环'
+      const active = snapshot.options?.find(({ id }) => id === activeId);
+      tabEdits.render(snapshot.tabReview, active, busy || complete);
+      tabs.render((snapshot.options || []).map((item) => ({
+        ...item, status: tabEdits.status(item.id) || (item.id === selectedId ? '已选择' : undefined),
+      })), activeId);
+      const hasSavedEdits = Boolean(tabEdits.feedback());
+      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : monetization ? '确认盈利模式' : coreLoop ? '确认核心循环'
         : technicalPlan ? '确认技术方案' : '确认立项构想';
       elements.status.textContent = snapshot.decision === 'APPROVED'
         ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。' : '立项构想已确认。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || (monetization && !selectedId);
-      elements.reject.disabled = busy || complete;
+      elements.approve.disabled = busy || complete || tabEdits.pending() || (monetization && !selectedId && !hasSavedEdits);
+      elements.reject.disabled = busy || complete || tabEdits.pending();
       elements.handoff.hidden = !complete;
       elements.handoff.disabled = busy;
-      // 提交前暂时禁用选项，防止等待响应期间改变用户选择。
-      for (const label of elements.optionList.children) {
-        const input = label.firstChild;
-        input.disabled = busy || complete;
-        input.checked = input.value === selectedId;
-      }
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
@@ -153,32 +172,16 @@
       }
       snapshot = next;
       selectedId = next.selectedId || null;
-      elements.optionList.replaceChildren();
-      if (next.reviewKind === 'monetization') {
-        for (const option of next.options) {
-          const label = document.createElement('label');
-          const input = document.createElement('input');
-          input.type = 'radio';
-          input.name = 'monetization';
-          input.value = option.id;
-          input.addEventListener('change', () => {
-            if (busy || snapshot.decision !== 'PENDING') return;
-            selectedId = option.id;
-            render();
-          });
-          const text = document.createElement('span');
-          text.textContent = option.label;
-          label.append(input, text);
-          elements.optionList.append(label);
-        }
-      }
+      activeId = selectedId || next.options?.[0]?.id || null;
       render();
     }
 
     /** 确认或修改意见仅由用户点击提交，失败时保留输入。 */
     async function submit(decision) {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
-      const feedback = elements.feedback.value.trim();
+      if (!snapshot || busy || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
+      const savedFeedback = tabEdits.feedback();
+      if (savedFeedback) decision = 'REJECTED';
+      const feedback = [elements.feedback.value.trim(), savedFeedback].filter(Boolean).join('\n');
       if (decision === 'REJECTED' && !feedback) {
         elements.notice.textContent = '请填写修改说明。';
         elements.notice.classList.toggle('error', true);

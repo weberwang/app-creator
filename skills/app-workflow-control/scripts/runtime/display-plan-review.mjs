@@ -5,11 +5,14 @@ import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { requireText } from './validation.mjs';
 
-/** 三维空间规格沿用空间合同，场景视角稿、HUD 和二维设计需要显示清单。 */
-export function needsDisplayPlanReview(work, plan, design) {
-  return work.visual.designRoute !== 'world-3d' || Boolean(work.visual.hud?.scopeIds?.length)
-    || plan.entries.some(({ kind }) => kind === 'element')
-    || Boolean(design.scene2dDesignRefs?.length || design.worldViews?.length);
+/** 根据当前草图中不同的可见状态决定是否需要人工审阅。 */
+export function needsDisplayPlanReview(repo, work, { requiresDraft = true } = {}) {
+  const draft = work.visual.displayPlanDraftRef;
+  if (!draft && !requiresDraft) return false;
+  if (!draft) throw new WorkflowError('V2 需要先登记状态草图，以判断是否需要多状态审阅', 'V2_DISPLAY_PLAN_REVIEW_REQUIRED');
+  const { ref, plan } = readDisplayPlanForReview(repo, work, draft.path);
+  if (!samePlanRef(repo, ref, draft)) throw new WorkflowError('V2 状态草图已变化，请重新登记');
+  return new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
 }
 
 /** 校验清单标识互不重复，显示属性允许与业务数据使用不同的结构。 */

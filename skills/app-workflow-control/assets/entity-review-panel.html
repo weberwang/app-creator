@@ -62,6 +62,19 @@
     <section id="details" hidden>
       <h2>数据属性</h2>
       <p id="entity-description"></p>
+      <div id="entity-actions" class="actions" hidden>
+        <button id="entity-edit" type="button">修改实体</button>
+        <button id="entity-delete" type="button">删除实体</button>
+      </div>
+      <div id="entity-editor" class="add-form" hidden>
+        <label for="entity-edit-description">实体修改说明</label>
+        <textarea id="entity-edit-description"></textarea>
+        <div class="actions">
+          <button id="entity-save" type="button">保存实体修改</button>
+          <button id="entity-cancel" type="button">取消</button>
+        </div>
+      </div>
+      <p id="entity-change-note" class="field-note" aria-live="polite"></p>
       <div class="table-scroll" tabindex="0" aria-label="数据属性表，可横向滚动">
         <table>
           <colgroup><col class="name"><col class="type"><col class="meaning"><col class="operations"></colgroup>
@@ -104,6 +117,10 @@
       connection: document.getElementById('connection-status'),
       name: document.getElementById('entity-name'), summary: document.getElementById('summary'),
       description: document.getElementById('entity-description'), notice: document.getElementById('notice'),
+      entityActions: document.getElementById('entity-actions'), entityEdit: document.getElementById('entity-edit'),
+      entityDelete: document.getElementById('entity-delete'), entityEditor: document.getElementById('entity-editor'),
+      entityEditDescription: document.getElementById('entity-edit-description'), entitySave: document.getElementById('entity-save'),
+      entityCancel: document.getElementById('entity-cancel'), entityChangeNote: document.getElementById('entity-change-note'),
       refresh: document.getElementById('refresh'), tabs: document.getElementById('entity-tabs'), details: document.getElementById('details'),
       fields: document.getElementById('fields'), emptyFields: document.getElementById('empty-fields'),
       pendingAdditions: document.getElementById('pending-additions'), addForm: document.getElementById('add-form'),
@@ -117,6 +134,7 @@
     const fieldDrafts = new Map();
     const editingFields = new Map();
     const addDrafts = new Map();
+    const entityDrafts = new Map();
     const tabButtons = new Map();
     const statusLabels = { pending: '待确认', confirmed: '已确认', 'change-requested': '等待回写' };
     let nextId = 0;
@@ -307,6 +325,8 @@
           edit_field: '属性修改已提交，等待 Codex 回写。',
           delete_field: '属性删除已提交，等待 Codex 回写。',
           add_field: '新增属性已提交，等待 Codex 回写。',
+          edit_entity: '实体修改已提交，等待 Codex 回写。',
+          delete_entity: '实体删除已提交，等待 Codex 回写。',
         };
         showNotice(messages[action] || '操作已提交。');
       } catch (error) {
@@ -339,7 +359,7 @@
         const key = draftKey(entity.key, field.id);
         const draft = fieldDrafts.get(key);
         const stale = Boolean(draft && draft.sha256 !== entity.sha256);
-        const disabled = busy || finalized || Boolean(change);
+        const disabled = busy || finalized || Boolean(change) || Boolean(entity.pendingEntityChange);
         if (editingFields.get(entity.key) === field.id && draft) {
           const input = document.createElement('textarea');
           input.setAttribute('aria-label', `${field.name || field.id}的说明`);
@@ -413,8 +433,8 @@
       const draft = addDrafts.get(entity.key);
       const stale = Boolean(draft && draft.sha256 !== entity.sha256);
       elements.addDescription.value = draft?.description || '';
-      elements.addDescription.disabled = busy || finalized;
-      elements.addButton.disabled = busy || finalized || stale;
+      elements.addDescription.disabled = busy || finalized || Boolean(entity.pendingEntityChange);
+      elements.addButton.disabled = busy || finalized || stale || Boolean(entity.pendingEntityChange);
       elements.addCurrent.hidden = !stale || finalized;
       elements.addCurrent.disabled = busy;
       elements.addNote.textContent = stale ? '实体已更新，请核对后基于当前版本继续新增。' : '';
@@ -471,7 +491,9 @@
 
     /** 只检查仍存在的实体及字段，避免回写删除后残留草稿阻断封存。 */
     function hasEntityDraft(entity) {
-      return Boolean(addDrafts.get(entity.key)?.description.trim()) || entity.fields?.some((field) => {
+      const entityDraft = entityDrafts.get(entity.key);
+      return Boolean(entityDraft && entityDraft.description !== entityDraft.original)
+        || Boolean(addDrafts.get(entity.key)?.description.trim()) || entity.fields?.some((field) => {
         const draft = fieldDrafts.get(draftKey(entity.key, field.id));
         return draft && draft.description !== draft.original;
       });
@@ -484,6 +506,11 @@
       const finalized = Boolean(finalizedAt);
       const all = entities || (entity ? [entity] : []);
       const draftKeys = new Set(finalized ? [] : all.filter(hasEntityDraft).map(({ key }) => key));
+      const selected = selectedEntity();
+      if (selected) {
+        elements.confirm.disabled = busy || finalized || selected.status !== 'pending' || draftKeys.has(selected.key);
+        elements.entityDelete.disabled = busy || finalized || selected.status === 'change-requested' || draftKeys.has(selected.key);
+      }
       renderTabs(entities || [], finalized, draftKeys);
       elements.addClear.hidden = finalized || !addDrafts.get(selectedEntity()?.key)?.description;
       elements.addClear.disabled = busy;
@@ -492,7 +519,7 @@
       elements.finalize.disabled = busy || finalized || !canFinalize || draftKeys.size > 0;
       elements.finalNote.textContent = finalized ? '当前方案已完成最终确认。'
         : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
-          : draftKeys.size ? '请先保存或清除未提交的属性草稿。'
+            : draftKeys.size ? '请先保存或清除未提交的草稿。'
             : canFinalize ? '可以提交模块最终确认。'
               : all.length ? '请先确认本模块全部数据实体。' : '当前模块没有需审阅的数据实体。';
     }
@@ -516,8 +543,22 @@
       elements.summary.textContent = `${scopeName} · ${finalized ? '已封存' : status}`;
       if (entity) {
         elements.description.textContent = entity.description || '';
+        const draft = entityDrafts.get(entity.key);
+        const pending = entity.pendingEntityChange;
+        const disabled = busy || finalized || entity.status === 'change-requested';
+        elements.entityActions.hidden = !modulePanel;
+        elements.entityEdit.disabled = disabled;
+        elements.entityDelete.disabled = disabled || hasEntityDraft(entity);
+        elements.entityEditor.hidden = !modulePanel || !draft;
+        elements.entityEditDescription.value = draft?.description || '';
+        elements.entityEditDescription.disabled = busy || finalized;
+        elements.entitySave.disabled = busy || finalized || Boolean(draft && draft.sha256 !== entity.sha256);
+        elements.entityCancel.disabled = busy;
+        elements.entityChangeNote.textContent = pending?.operation === 'delete' ? '实体删除待回写'
+          : pending ? `实体修改待回写：${pending.description || ''}`
+            : draft && draft.sha256 !== entity.sha256 ? '实体已更新，请取消草稿后重新编辑。' : '';
         renderFields(entity, finalized);
-        elements.confirm.disabled = busy || finalized || entity.status !== 'pending';
+        elements.confirm.disabled = busy || finalized || entity.status !== 'pending' || hasEntityDraft(entity);
         elements.confirm.textContent = entity.status === 'confirmed' ? '当前实体已确认' : '确认当前实体';
       }
       renderReviewActions();
@@ -582,6 +623,31 @@
       if (selectedToken) void refreshState();
       else void readEntityFile();
     });
+    elements.entityEdit.addEventListener('click', () => {
+      const entity = selectedEntity();
+      if (!entity || busy) return;
+      if (!entityDrafts.has(entity.key)) entityDrafts.set(entity.key, { original: entity.description || '', description: entity.description || '', sha256: entity.sha256 });
+      render();
+    });
+    elements.entityEditDescription.addEventListener('input', () => {
+      const draft = entityDrafts.get(selectedEntity()?.key);
+      if (!draft) return;
+      draft.description = elements.entityEditDescription.value;
+      renderReviewActions();
+    });
+    elements.entityCancel.addEventListener('click', () => {
+      entityDrafts.delete(selectedEntity()?.key);
+      render();
+    });
+    elements.entitySave.addEventListener('click', () => {
+      const entity = selectedEntity();
+      const draft = entityDrafts.get(entity?.key);
+      if (!draft?.description.trim()) return showNotice('请填写实体修改说明。', true);
+      if (draft.description === draft.original) return showNotice('实体说明尚未修改。', true);
+      if (draft.sha256 !== entity.sha256) return showNotice('实体已更新，请取消草稿后重新编辑。', true);
+      void submitAction('edit_entity', { description: draft.description }, () => { entityDrafts.delete(entity.key); });
+    });
+    elements.entityDelete.addEventListener('click', () => { void submitAction('delete_entity'); });
     // 使用方向键和首尾键切换标签，Tab 键只停在当前实体上。
     elements.tabs.addEventListener('keydown', (event) => {
       const entities = currentState?.entities;

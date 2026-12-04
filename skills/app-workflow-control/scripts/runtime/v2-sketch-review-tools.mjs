@@ -20,7 +20,7 @@ export const v2SketchReviewTools = [
   {
     name: SHOW_V2_SKETCH_REVIEW,
     title: '展示 V2 草图审阅',
-    description: '在 Codex 中展示正式生图前的 V2 草图和显示实体，等待用户确认或提出修改。',
+    description: '在 Codex 中展示正式生图前的 V2 显示状态草图，等待用户确认或提出修改。',
     inputSchema: {
       type: 'object', required: ['workItemPath', 'planPath'], additionalProperties: false,
       properties: {
@@ -121,10 +121,11 @@ function activeDecision(repo, work, binding) {
 
 /** 将当前真实设计投影到卡片，避免泄露工作区文件系统路径。 */
 function panelState(token, work, plan, review) {
+  const needsReview = new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
   return {
     token, title: work.objective, designSummary: plan.designSummary,
-    sketches: plan.sketches, entities: plan.entities,
-    decision: review?.decision ?? 'PENDING',
+    sketches: plan.sketches, reviewVersion: work.visual.displayPlanDraftRevision,
+    decision: needsReview ? review?.decision ?? 'PENDING' : 'NOT_REQUIRED',
     ...(review?.feedback ? { feedback: review.feedback } : {}),
   };
 }
@@ -212,6 +213,7 @@ async function submit(args, signal) {
       throw new WorkflowError('草图审阅轮次或版本已变化，请重新展示当前草图');
     }
     const { ref, plan } = readDisplayPlanForReview(root, work, binding.planRef.path);
+    if (new Set(plan.sketches.map(({ state }) => state.trim())).size < 2) throw new WorkflowError('单状态显示对象无需审阅');
     if (!samePlanRef(root, ref, binding.planRef)) throw new WorkflowError('草图已更新，请重新展示后审阅');
     const existing = activeDecision(root, work, binding);
     if (existing) {

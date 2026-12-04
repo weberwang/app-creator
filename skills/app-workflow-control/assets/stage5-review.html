@@ -47,8 +47,8 @@
     <article id="review" hidden>
       <h1 id="title">阶段 5 审阅</h1>
       <p id="stage" class="meta"></p>
-      <nav id="item-nav" class="item-nav" aria-label="审阅项"></nav>
-      <section class="item" aria-labelledby="item-title">
+      <nav id="item-nav" class="item-nav" role="tablist" aria-label="审阅项"></nav>
+      <section id="item-panel" class="item" aria-labelledby="item-title">
         <h2 id="item-title"></h2>
         <p id="item-description" class="description"></p>
         <p id="image-status" class="meta" role="status"></p>
@@ -69,6 +69,7 @@
         <label id="selection-label" class="selection" hidden>
           <input id="selection" type="radio" name="selected-item">选择此项
         </label>
+        <div id="tab-actions"></div>
       </section>
       <p id="status" class="meta"></p>
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
@@ -81,6 +82,7 @@
       </div>
     </article>
   </main>
+  <!-- WORKSHOP_REVIEW_TABS -->
   <script>
     'use strict';
     /* V4_MODEL_VIEWER */
@@ -113,6 +115,24 @@
     let modelViewer = null;
     let busy = false;
 
+    /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
+    async function callTool(name, args) {
+      const result = await request('tools/call', { name, arguments: args });
+      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作失败。');
+      return result.structuredContent;
+    }
+    const tabs = createWorkshopReviewTabs({ list: elements.itemNav, panel: document.getElementById('item-panel'), onSelect: activate });
+    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: renderTabActions });
+
+    /** 保存操作时只刷新标签和操作区，避免重新加载图片或模型。 */
+    function renderTabActions() {
+      const item = snapshot.items.find((entry) => entry.id === activeItemId);
+      if (!item) return;
+      tabs.render(snapshot.items.map((entry) => ({ id: entry.id, label: entry.title, status: tabEdits.status(entry.id) })), item.id);
+      tabEdits.render(snapshot.tabReview, { id: item.id, label: item.title }, busy || snapshot.decision !== 'PENDING');
+      renderStatus();
+    }
+
     /** 通过宿主发送请求，超时后保留输入并允许用户重试。 */
     function request(method, params) {
       const id = ++sequence;
@@ -140,8 +160,10 @@
       elements.status.textContent = snapshot.decision === 'APPROVED' ? '审阅已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || (snapshot.mode === 'select-one' && !selectedItemId);
-      elements.reject.disabled = busy || complete;
+      const savedFeedback = tabEdits.feedback();
+      elements.approve.textContent = savedFeedback ? '提交审阅结果' : '确认审阅';
+      elements.approve.disabled = busy || complete || tabEdits.pending() || (!savedFeedback && snapshot.mode === 'select-one' && !selectedItemId);
+      elements.reject.disabled = busy || complete || tabEdits.pending();
       elements.selection.disabled = busy || complete;
       elements.handoff.hidden = !complete;
       elements.handoff.disabled = busy;
@@ -152,14 +174,7 @@
     function renderItem() {
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
       if (!item) return;
-      elements.itemNav.replaceChildren();
-      for (const entry of snapshot.items) {
-        const button = make('button', '', entry.title);
-        button.type = 'button';
-        button.setAttribute('aria-current', String(entry.id === item.id));
-        button.addEventListener('click', () => activate(entry.id));
-        elements.itemNav.append(button);
-      }
+      renderTabActions();
       elements.itemTitle.textContent = item.title;
       elements.description.textContent = item.description || '';
       elements.artifacts.replaceChildren();
@@ -294,7 +309,10 @@
     /** 真实按钮操作才会提交审阅，失败时保留当前意见及选项。 */
     async function submit(decision) {
       if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
-      const feedback = elements.feedback.value.trim();
+      if (tabEdits.pending()) return;
+      const savedFeedback = tabEdits.feedback();
+      if (decision === 'APPROVED' && savedFeedback) decision = 'REJECTED';
+      const feedback = [savedFeedback, elements.feedback.value.trim()].filter(Boolean).join('\n\n');
       if (decision === 'REJECTED' && !feedback) {
         elements.notice.textContent = '请填写修改说明。';
         elements.notice.classList.toggle('error', true);

@@ -5,7 +5,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, assertModuleEntityReview, entityReviewDesignSha256, entityReviewScopeSha256, hasEntityConfirmation, isEntityReviewDecisionRef, moduleReviewEntities } from './module-entity-review.mjs';
 
 /** 决议、属性动作与待处理状态沿用模块方案中的机器值。 */
-const OPERATION = Object.freeze({ confirm: 'confirm', modify: 'modify', add: 'add' });
+const OPERATION = Object.freeze({ confirm: 'confirm', modify: 'modify', add: 'add', delete: 'delete' });
 const STATUS = Object.freeze({ pending: 'pending', applied: 'applied', confirmed: 'confirmed', changed: 'change-requested' });
 const FIELD_ACTION = Object.freeze({ edit: 'edit', delete: 'delete', add: 'add' });
 
@@ -90,15 +90,16 @@ function stateOf(session) {
     pendingRequests: pending,
     finalizedAt: currentFinalizedAt(plan, review),
     entities: [...entities.values()].map((entity) => {
-      const changes = pending.filter((request) => request.operation === OPERATION.modify && request.key === entity.key);
+      const changes = pending.filter((request) => [OPERATION.modify, OPERATION.delete].includes(request.operation) && request.key === entity.key);
       return {
         ...entity,
         pendingFieldChanges: changes.flatMap(({ fieldChange }) => fieldChange ? [fieldChange] : []),
+        pendingEntityChange: changes.find((request) => !request.fieldChange) ?? null,
         status: changes.length ? STATUS.changed : hasEntityConfirmation(review, entity) ? STATUS.confirmed : STATUS.pending,
       };
     }),
     pendingAdditions: pending.filter((request) => request.operation === OPERATION.add).length,
-    pendingModifications: pending.filter((request) => request.operation === OPERATION.modify).length,
+    pendingModifications: pending.filter((request) => [OPERATION.modify, OPERATION.delete].includes(request.operation)).length,
   };
 }
 
@@ -144,6 +145,23 @@ function submitReview(session, input, decisionRef) {
   const entity = entities.get(key);
   if (!entity || entity.sha256 !== input.sha256) throw new Error('实体已变更，请刷新后重新确认');
   const pending = review.requests.filter((item) => item.status === STATUS.pending && item.operation === OPERATION.modify && item.key === key);
+  if (review.requests.some((item) => item.status === STATUS.pending && item.operation === OPERATION.delete && item.key === key)) {
+    throw new Error('该实体的删除请求正在处理');
+  }
+  if (pending.some((request) => request.entityChange)) throw new Error('该实体的修改请求正在处理');
+  if (input.deleteEntity) {
+    if (pending.length) throw new Error('请先处理该实体已有的修改请求');
+    review.requests.push({ id: randomUUID(), operation: OPERATION.delete, key, sha256: entity.sha256,
+      status: STATUS.pending, submittedAt: new Date().toISOString() });
+    return OPERATION.delete;
+  }
+  if (input.editEntity) {
+    const description = requireText(input.description, '实体修改说明');
+    if (pending.length) throw new Error('请先处理该实体已有的修改请求');
+    review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key, sha256: entity.sha256,
+      entityChange: true, description, status: STATUS.pending, submittedAt: new Date().toISOString() });
+    return OPERATION.modify;
+  }
   if (input.fieldChange !== undefined) {
     const change = submitFieldChange(entity, input.fieldChange, pending);
     review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key, sha256: entity.sha256,
@@ -204,8 +222,13 @@ function resolveRequest(session, input) {
     // 属性和实体说明可独立排队，其他字段变化不能结清实体说明请求。
     if (request.fieldChange) {
       assertFieldChangeApplied(entity, request, input.fieldIds, review.requests);
-    } else if (normalizeLineEndings(entity.description) === request.previousDescription) {
+    } else if (!request.entityChange && normalizeLineEndings(entity.description) === request.previousDescription) {
       throw new Error('实体说明尚未写回');
+    }
+  } else if (request.operation === OPERATION.delete) {
+    // 删除只在原实体真正移除时结清，其他实体的确认保持有效。
+    if (input.keys.length !== 1 || input.keys[0] !== request.key || entities.has(request.key)) {
+      throw new Error('指定实体尚未删除');
     }
   } else if (request.operation === OPERATION.add) {
     if (!Array.isArray(request.previousKeys) || input.keys.some((key) => !entities.has(key) || request.previousKeys.includes(key))) {

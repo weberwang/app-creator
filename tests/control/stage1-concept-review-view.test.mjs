@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
+import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
 /** 在隔离宿主中运行实际卡片脚本，记录用户触发的消息。 */
 async function panel() {
@@ -15,7 +15,8 @@ async function panel() {
     return {
       hidden: false, value: '', disabled: false, checked: false, textContent: '', children: [],
       get firstChild() { return this.children[0]; },
-      classList: { toggle() {} },
+      classList: { toggle() {}, add() {} },
+      setAttribute(name, value) { this[name] = value; },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, callback) { handlers.set(name, callback); },
@@ -38,7 +39,7 @@ async function panel() {
     document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
   });
-  const html = await readFile(new URL('../../skills/app-workflow-control/assets/stage1-concept-review.html', import.meta.url), 'utf8');
+  const { contents: [{ text: html }] } = await readAppWorkshopResource('ui://app-workshop/stage1-concept-review.html');
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 模拟宿主响应并等待异步处理完成。 */
@@ -141,8 +142,8 @@ test('盈利模式必须明确选择，确认结果保留选项并由用户主�
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.getNode('options').hidden, false);
   assert.equal(instance.getNode('concept').textContent, '推荐广告，优先在自然间隙展示。');
-  const input = instance.getNode('option-list').children[1].firstChild;
-  input.dispatch('change');
+  const tab = instance.getNode('option-list').children[1];
+  tab.dispatch('click');
   assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
   const submitted = instance.current();
@@ -153,8 +154,8 @@ test('盈利模式必须明确选择，确认结果保留选项并由用户主�
     decision: 'APPROVED', selectedId: 'ads', decisionRef,
   }) } });
   assert.match(instance.getNode('status').textContent, /盈利模式已确认/);
-  assert.equal(input.checked, true);
-  assert.equal(input.disabled, true);
+  assert.equal(tab['aria-selected'], 'true');
+  assert.equal(instance.getNode('approve').disabled, true);
   instance.getNode('handoff').dispatch('click');
   assert.match(instance.current().params.content[0].text, /阶段 2/);
   assert.match(instance.current().params.content[0].text, /reviews\/mode.json/);

@@ -21,6 +21,7 @@ import { callStage3ReviewTool, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REV
 import { callStage4StyleReviewTool, stage4StyleReviewResource, stage4StyleReviewTools } from './runtime/stage4-style-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
 import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
+import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 
 /** 可被 MCP 客户端调用的数据实体审阅操作。 */
 const TOOL = Object.freeze({
@@ -108,6 +109,7 @@ const tools = [
   },
   ...appWorkshopTools,
   ...entityPanelTools,
+  ...workshopReviewTabTools,
   ...stage1ConceptReviewTools,
   ...stage2ReviewTools,
   ...stage3ReviewTools,
@@ -388,6 +390,13 @@ async function requestFinalization(target, signal) {
 /** 工具入口将原生表单和存储层组合，不改变既有工作流的阶段门。 */
 async function callTool(name, args, signal) {
   validateArguments(name, args);
+  if (name.startsWith('submit_')) return withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal));
+  return dispatchTool(name, args, signal);
+}
+
+/** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
+async function dispatchTool(name, args, signal) {
+  if (workshopReviewTabTools.some((tool) => tool.name === name)) return result(await saveWorkshopReviewTab(args, signal));
   if (stage1ConceptReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage1ConceptReviewTool(repo, name, args, signal);
     if (name === SHOW_STAGE1_CONCEPT_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE1_CONCEPT_REVIEW_UI } };
@@ -395,7 +404,7 @@ async function callTool(name, args, signal) {
   }
   if (stage2ReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage2ReviewTool(repo, name, args, signal);
-    if (name === SHOW_STAGE2_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE2_REVIEW_UI } };
+    if (name === SHOW_STAGE2_REVIEW) return reviewTabResult(name, args, value, STAGE2_REVIEW_UI);
     return result(value);
   }
   if (stage3ReviewTools.some((tool) => tool.name === name)) {
@@ -406,13 +415,13 @@ async function callTool(name, args, signal) {
   if (stage4StyleReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage4StyleReviewTool(repo, name, args, signal);
     const ui = stage4StyleReviewResource(name);
-    if (ui) return { ...result(value, value.title), _meta: { ui } };
+    if (ui) return reviewTabResult(name, args, value, ui);
     return result(value);
   }
   if (stage5ReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage5ReviewTool(repo, name, args, signal);
     const resource = stage5ReviewResource(name);
-    if (resource) return { ...result(value, value.title), _meta: { ui: resource } };
+    if (resource) return reviewTabResult(name, args, value, resource);
     // 卡片按需读取图片，原始字节单独通过 MCP 图片内容返回。
     if (name === 'read_stage5_review_image' || name === 'read_v4_animation_frame') return { content: [{ type: 'image', ...value }] };
     if (name === 'read_stage5_review_model') return result(value, '已读取正式模型预览');
@@ -420,7 +429,7 @@ async function callTool(name, args, signal) {
   }
   if (v2SketchReviewTools.some((tool) => tool.name === name)) {
     const value = await callV2SketchReviewTool(repo, name, args, signal);
-    if (name === SHOW_V2_SKETCH_REVIEW) return { ...result(value, value.title), _meta: { ui: V2_SKETCH_REVIEW_UI } };
+    if (name === SHOW_V2_SKETCH_REVIEW) return reviewTabResult(name, args, value, V2_SKETCH_REVIEW_UI);
     return result(value);
   }
   if (appWorkshopTools.some((tool) => tool.name === name)) {
@@ -429,8 +438,8 @@ async function callTool(name, args, signal) {
       return { ...result(value, `已打开 ${value.project.name} 的工作流，共 ${value.workItems.length} 个工作项。`),
         _meta: { ui: PROJECT_WORKSHOP_UI } };
     }
-    // 预览内容由面板读取结构化结果，避免把图片字节重复放进文本消息。
-    return result(value, name === READ_WORKSHOP_STAGE ? '已读取阶段输出。' : undefined);
+    // Markdown 正文由面板读取结构化结果，聊天只返回操作状态。
+    return result(value, name === READ_WORKSHOP_STAGE ? '已读取阶段 Markdown 文档。' : undefined);
   }
   if (entityPanelTools.some((tool) => tool.name === name)) {
     const value = await callEntityPanelTool(repo, name, args, signal);
@@ -464,6 +473,13 @@ async function callTool(name, args, signal) {
   return requestFinalization(target, signal);
 }
 
+/** 标签草稿绑定实际工作区、审阅入口与源稿快照。 */
+async function reviewTabResult(name, args, value, ui) {
+  const target = Object.fromEntries(Object.entries(args).sort(([left], [right]) => left.localeCompare(right)));
+  const snapshot = await attachWorkshopReviewTabs(value, [repo, name, target]);
+  return { ...result(snapshot, value.title), _meta: { ui } };
+}
+
 /** 处理客户端请求及其取消通知，用户表单响应可与其他消息并发到达。 */
 async function dispatch(message) {
   if (message?.jsonrpc !== '2.0' || typeof message !== 'object') return;
@@ -490,7 +506,7 @@ async function dispatch(message) {
       send({ jsonrpc: '2.0', id, result: {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
-        serverInfo: { name: 'app-creator-workshop', version: '2.1.2' },
+        serverInfo: { name: 'app-creator-workshop', version: '2.1.3' },
         instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏全局视觉风格使用 show_stage4_style_review，非游戏 App 全局视觉风格使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;

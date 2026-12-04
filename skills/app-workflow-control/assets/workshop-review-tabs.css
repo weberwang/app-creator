@@ -1,0 +1,11 @@
+.workshop-review-tabs:not([hidden]) { display: flex; gap: 4px; overflow-x: auto; padding: 3px 3px 1px; border-bottom: 1px solid GrayText; }
+.workshop-review-tabs button { flex: 0 0 auto; max-width: 20rem; padding: 6px 10px; border: 0; border-bottom: 3px solid transparent; text-align: left; }
+.workshop-review-tabs button[aria-selected="true"] { border-bottom-color: Highlight; font-weight: 600; }
+.workshop-review-tabs button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workshop-review-tabs button small { display: block; color: GrayText; }
+.workshop-review-tab-actions { margin-block: 8px; }
+.workshop-review-tab-actions:not([hidden]) { display: flex; flex-direction: column; }
+.workshop-review-tab-actions .tab-action-subject { order: -1; }
+.workshop-review-tab-actions .tab-action-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.workshop-review-tab-actions textarea { width: 100%; min-height: 4em; margin-block: 6px; }
+.workshop-review-tab-actions .tab-action-status { white-space: pre-wrap; overflow-wrap: anywhere; }

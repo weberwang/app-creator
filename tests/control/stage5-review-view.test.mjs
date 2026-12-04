@@ -16,7 +16,7 @@ async function panel(viewerFactory) {
     const classes = new Set();
     return {
       children: [], hidden: false, value: '', disabled: false, checked: false,
-      classList: { toggle(name, active) { if (active) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
+      classList: { add(name) { classes.add(name); }, toggle(name, active) { if (active) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
       setAttribute(name, value) { attributes.set(name, value); },
       getAttribute(name) { return attributes.get(name); },
       removeAttribute(name) { delete this[name]; attributes.delete(name); },
@@ -43,7 +43,9 @@ async function panel(viewerFactory) {
     document: { getElementById: getNode, createElement: element },
     window: { parent, createV4ModelViewer: viewerFactory, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
   });
-  const html = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
+  const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
+  const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 等待消息回调和 Promise 结果完成。 */
@@ -92,6 +94,40 @@ test('按需加载图片，较早图片响应不会覆盖新条目', async () =>
   assert.equal(instance.getNode('image').src, 'data:image/png;base64,AQID');
   instance.getNode('image-size').dispatch('click');
   assert.equal(instance.getNode('image-frame').classList.contains('original'), true);
+});
+
+test('并列审阅项独立保存修改与删除后统一提交', async () => {
+  const instance = await panel();
+  const state = sample({ mode: 'all', tabReview: { token: 't'.repeat(32), edits: [] }, items: [
+    { id: 'one', title: '状态一' }, { id: 'two', title: '状态二' },
+  ] });
+  await open(instance, state);
+  const actions = instance.getNode('tab-actions');
+  actions.children[0].children[0].dispatch('click');
+  const input = actions.children[1].children[0];
+  input.value = '调整等待状态文案';
+  input.dispatch('input');
+  assert.equal(instance.getNode('approve').disabled, true);
+  actions.children[1].children[1].children[0].dispatch('click');
+  const firstCall = instance.current();
+  assert.equal(firstCall.params.name, 'save_workshop_review_tab');
+  assert.equal(firstCall.params.arguments.id, 'one');
+  const edit = { id: 'one', label: '状态一', operation: 'edit', description: '调整等待状态文案' };
+  await instance.deliver({ id: firstCall.id, result: { structuredContent: { token: state.tabReview.token, edits: [edit] } } });
+  instance.getNode('item-nav').children[1].dispatch('click');
+  actions.children[0].children[1].dispatch('click');
+  const secondCall = instance.current();
+  assert.equal(secondCall.params.arguments.id, 'two');
+  assert.equal(secondCall.params.arguments.operation, 'delete');
+  const deleted = { id: 'two', label: '状态二', operation: 'delete' };
+  await instance.deliver({ id: secondCall.id, result: { structuredContent: { token: state.tabReview.token, edits: [edit, deleted] } } });
+  assert.equal(instance.getNode('approve').textContent, '提交审阅结果');
+  instance.getNode('approve').dispatch('click');
+  const submit = instance.current();
+  assert.equal(submit.params.name, 'submit_stage5_review');
+  assert.equal(submit.params.arguments.decision, 'REJECTED');
+  assert.match(submit.params.arguments.feedback, /调整等待状态文案/);
+  assert.match(submit.params.arguments.feedback, /删除.*状态二/);
 });
 
 test('图片解码后显示实际像素尺寸并保留原尺寸切换', async () => {

@@ -51,7 +51,7 @@ test('V1 方案完整且基础视觉就绪后进入 V2，方案变更阻断后�
   } };
   work.gateStatus.F2 = work.gateStatus.F4 = 'PASS';
   await putJson(fixture.repo, fixture.workPath, work);
-  assert.throws(() => checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:file123' }), /显示实体|显示清单/);
+  assert.throws(() => checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:file123' }), /状态草图/);
   await confirmDisplayPlanFixture(fixture.repo, work);
   await putJson(fixture.repo, fixture.workPath, work);
   assert.equal(checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:file123' }).status, 'PASS');

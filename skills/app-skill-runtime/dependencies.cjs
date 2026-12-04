@@ -2,7 +2,7 @@
 const { createRequire } = require('node:module');
 const { dirname } = require('node:path');
 /** 允许的工具依赖与子入口，防止意外消费未声明的全局模块。 */
-const TOOL_PACKAGES = new Set(['sharp', 'yaml', 'ajv', 'ajv/dist/2020.js', 'ajv-formats']);
+const TOOL_PACKAGES = new Set(['sharp', 'yaml', 'ajv', 'ajv/dist/2020.js', 'ajv-formats', 'markdown-it']);
 /** 模块解析锚定当前资源包，源码测试也可使用仓库根已安装的依赖。 */
 const requireTool = createRequire(__filename);
 

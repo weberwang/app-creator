@@ -5,15 +5,14 @@ import { TextDecoder } from 'node:util';
 import { STAGES } from './constants.mjs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { readAppWorkshop } from './app-workshop-state.mjs';
+import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
 const MAX_READ = 8 * 1024 * 1024;
-const MAX_IMAGE = 2 * 1024 * 1024;
 const MAX_TEXT = 48 * 1024;
 const MAX_TOTAL = 4 * 1024 * 1024;
 const MAX_OUTPUTS = 30;
-const TEXT_EXTENSIONS = new Set(['.md', '.txt', '.json', '.yaml', '.yml', '.csv', '.tsv', '.log', '.html', '.svg']);
-const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown']);
 
 /** 限定读取项目内普通文件，冻结引用变化后不展示旧版本。 */
 function readReference(repo, ref, invalidated) {
@@ -24,8 +23,8 @@ function readReference(repo, ref, invalidated) {
     if (invalidated.has(fileIdentityKey(repo, path.relative))) return null;
     const stat = lstatSync(path.absolute);
     if (!stat.isFile() || stat.isSymbolicLink()) return null;
-    // 无摘要的大文件保留路径入口；无法核验摘要的大文件不视为有效引用。
-    if (stat.size > MAX_READ) return value.sha256 === undefined ? { path: path.relative, bytes: null } : null;
+    // 无法完整核验大文件，跳过该引用以维持读取预算。
+    if (stat.size > MAX_READ) return null;
     const bytes = readFileSync(path.absolute);
     if (value.sha256 !== undefined && (!/^[a-f0-9]{64}$/.test(value.sha256)
       || createHash('sha256').update(bytes).digest('hex') !== value.sha256)) return null;
@@ -33,14 +32,6 @@ function readReference(repo, ref, invalidated) {
   } catch {
     return null;
   }
-}
-
-/** 识别安全预览的图片字节，避免文件扩展名冒充图片。 */
-function imageMatches(extension, bytes) {
-  if (extension === '.png') return bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
-  if (extension === '.jpg' || extension === '.jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  return extension === '.webp' && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
-    && bytes.subarray(8, 12).toString('ascii') === 'WEBP';
 }
 
 /** 只解析关联当前工作项的 JSON 清单，避免跨对象引用成为当前阶段输出。 */
@@ -74,8 +65,12 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
   let total = 0;
   let readCount = 0;
 
-  /** 向预览添加指定产物；不支持的格式保留项目相对路径。 */
+  /** 清单只用于定位关联文件，阶段预览只输出 Markdown。 */
   function add(ref, title, invalidated, work, phase) {
+    const path = typeof ref === 'string' ? ref : ref?.path;
+    if (typeof path !== 'string') return null;
+    const extension = extname(path).toLowerCase();
+    if (!MARKDOWN_EXTENSIONS.has(extension) && extension !== '.json') return null;
     // 重复和超量引用也消耗读取预算，防止畸形清单放大磁盘访问。
     if (readCount++ >= MAX_OUTPUTS * 3 || outputs.length >= MAX_OUTPUTS) { unavailableCount += 1; return null; }
     const file = readReference(root, ref, invalidated);
@@ -85,29 +80,29 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     const key = fileIdentityKey(root, file.path);
     if (seen.has(key)) return null;
     seen.add(key);
-    const extension = extname(file.path).toLowerCase();
-    const item = { title, path: file.path, kind: 'file' };
-    const imageSize = file.bytes ? 4 * Math.ceil(file.bytes.length / 3) : 0;
-    if (file.bytes && IMAGE_TYPES[extension] && file.bytes.length <= MAX_IMAGE && imageMatches(extension, file.bytes)
-      && total + imageSize <= MAX_TOTAL) {
-      item.kind = 'image';
-      item.imageData = `data:${IMAGE_TYPES[extension]};base64,${file.bytes.toString('base64')}`;
-      total += imageSize;
-    } else if (file.bytes && TEXT_EXTENSIONS.has(extension) && total < MAX_TOTAL
-      && (extension !== '.json' || file.bytes.length <= MAX_TEXT)) {
+    if (extension === '.json') return manifest;
+    let limit = Math.min(MAX_TEXT, file.bytes.length);
+    do {
+      const truncated = limit < file.bytes.length;
+      let decoded;
       try {
-        const limit = Math.min(MAX_TEXT, MAX_TOTAL - total);
-        const prefix = file.bytes.subarray(0, limit);
-        const truncated = prefix.length < file.bytes.length;
-        // 只在截断时忽略末尾残缺的 UTF-8 字符，保留之前的正文。
-        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(prefix, { stream: truncated });
-        item.kind = 'text';
-        item.text = decoded;
-        item.truncated = truncated;
-        total += prefix.length;
-      } catch { /* 不完整或非 UTF-8 内容保留文件条目。 */ }
-    }
-    outputs.push(item);
+        // 截断时允许末尾残缺的 UTF-8 字符，避免错误替换前面的正文。
+        decoded = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes.subarray(0, limit), { stream: truncated });
+      } catch {
+        unavailableCount += 1;
+        return null;
+      }
+      const html = renderWorkshopMarkdown(decoded);
+      const size = Buffer.byteLength(html, 'utf8');
+      if (total + size <= MAX_TOTAL) {
+        outputs.push({ title, path: file.path, kind: 'markdown', html, truncated });
+        total += size;
+        return null;
+      }
+      // HTML 转义和标记会膨胀，缩短源内容后重新渲染以保持有效结构。
+      limit = Math.floor(limit / 2);
+    } while (limit > 0);
+    unavailableCount += 1;
     return manifest;
   }
 

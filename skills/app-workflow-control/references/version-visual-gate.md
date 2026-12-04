@@ -44,7 +44,7 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 拆解业务行为时，将模块职责、公开入口、输入输出与依赖方向写入相关条目。反推数据层后，用正常路径和关键失败路径核对权威状态写入者、失败恢复责任及可观察结果，把公开验收入口和预期写回同一方案的 `acceptance` 和 `command`。仍影响交付的取舍沿用 `rules.openQuestions`。
 
-本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)用多状态文字草图交用户确认或修改，复用仍有效的已确认范围。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
+本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)审阅同一显示对象的多状态文字草图，单状态需求直接登记。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
 
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
 
@@ -72,13 +72,13 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方案的遗漏，按现有变更路径返回受影响的 V1 范围。已接受的表现建议随模块稿交接。
 
-先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前模块的文字设计方案和各状态的低保真布局草图。调用工坊的 `show_v2_sketch_review`，在 Codex 聊天中展示草图、显示实体及其属性。用户点击确认或在卡片内提交修改意见。收到修改意见后调整方案并重新展示对应版本。涉及数据实体或业务规则变化时返回 V1 重新确认，再更新 V2。完成本轮人工确认后才检查并启动正式出稿。出稿后用 `show_stage5_review` 的 `formal-design` 卡片请用户确认实际视觉稿。
+先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_v2_sketch_review` 登记本轮草图。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态只登记草图并通过出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_stage5_review` 的 `formal-design` 卡片确认实际视觉稿。
 
-正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`globalVisualBaselineRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出显示实体及属性。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。每次修改方案后重新展示并以新的真实用户决定绑定当前版本。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
+多状态正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`globalVisualBaselineRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出生产所需的显示定义。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。多状态正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
 
-草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。按实际状态分别展示布局。卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`。当前草图版本和真实用户决定由项目执行者在插件之外登记。草图如通过 `visual.displayPlanDraftRef` 登记，需同时更新 `visual.displayPlanDraftRevision`。确认的草图与当前文字方案须一致，出稿仍以 `check-visual-draft` 的检查结果为准。
+草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。同一可见状态的多张草图使用相同的 `state`，核对已确认的可见状态都有对应草图。卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`，登记 `visual.displayPlanDraftRef` 和 `visual.displayPlanDraftRevision`。出稿以 `check-visual-draft` 的检查结果为准。
 
-只交付空间规格的 `world-3d` 场景沿用无图空间合同。制作场景视角稿、HUD 或二维内容时，先审阅适用的显示实体。已有正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
+只交付空间规格的 `world-3d` 场景沿用无图空间合同。制作场景视角稿、HUD 或二维内容时，登记适用的状态草图。已有正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
 
 V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
 

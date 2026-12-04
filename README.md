@@ -47,7 +47,7 @@ codex plugin add app-creator-workshop@app-creator
 
 安装后，用 Codex 打开目标项目，在聊天中调用 `$app-creator-workshop:app-creator-workflow`。从旧版迁移时，确认新市场中的插件可用后，可以移除旧插件和旧市场注册。已有的 `.workflow-control/` 工作流记录可继续使用。
 
-在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从该项目的 `.workflow-control/` 读取工作项，并在聊天中展示七个研发阶段。点击阶段节点可只读预览已登记的方案、图片和其他交付文件。阶段 5 的人工审阅通过工坊卡片进行，支持编辑 V1 数据实体、确认结果或提交修改意见。[阶段 5 审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
+在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从该项目的 `.workflow-control/` 读取工作项，并在聊天中展示七个研发阶段。点击阶段节点可查看该阶段已登记的 Markdown 文档，正文按 Markdown 格式渲染。阶段 5 的人工审阅通过工坊卡片进行，支持编辑 V1 数据实体、确认结果或提交修改意见。[阶段 5 审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
 
 ## 能做什么
 
@@ -164,7 +164,7 @@ V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张�
 
 跨设计稿出现的相同元素按[共享设计来源](skills/app-asset-workflow/references/asset-provenance.md#shared-design-elements)沿用同一有效设计与固定空间关系，视角及已定义状态可以变化；改版时核对受影响稿件、资源和消费者，复用现有确认与回归，不逐稿重新设计或增加逐元素审批。
 
-第 4 阶段用全局视觉设计稿建立并冻结共同视觉基线，App 多页面可用代表页表达。游戏和有界面的非游戏 App 在全局视觉出稿前打开[风格与配色审阅卡片](skills/app-workflow-control/references/stage4-style-review.md)，查看推荐、理由和本地预设，确认采用的风格与配色。V1 数据实体审阅有修改时返回调整方案并重新审阅，无修改后进入 V2。V2 依据 V1 方案、数据实体和全局基线完成文字设计方案和布局草图，用 Codex 卡片展示，由用户在卡片内确认或提交修改意见。确认当前版本并通过出稿检查后制作正式稿，再用正式稿卡片送审。详见[草图与显示实体审阅](skills/app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)及[多页面推进顺序](skills/app-domain-toolkit/references/incremental-production.md#多页面推进顺序)。
+第 4 阶段用全局视觉设计稿建立并冻结共同视觉基线，App 多页面可用代表页表达。游戏和有界面的非游戏 App 在全局视觉出稿前打开[风格与配色审阅卡片](skills/app-workflow-control/references/stage4-style-review.md)，查看推荐、理由和本地预设，确认采用的风格与配色。V1 数据实体审阅有修改时返回调整方案并重新审阅。V2 依据 V1 方案、数据实体和全局基线登记文字设计方案和草图。有多个可见状态的显示对象用标签逐项审阅，单状态直接做出稿检查。正式稿制作后另行送审。详见[草图与多状态审阅](skills/app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)及[多页面推进顺序](skills/app-domain-toolkit/references/incremental-production.md#多页面推进顺序)。
 
 跨场景功能先验证跳转、参数、状态与返回等行为，再支持相关对象的视觉工作；不要求目的地先完成 V5。导航共享机制、常驻框架、主页内容和瞬态显示层按实际职责划分，最终在正式组合中重跑完整路径。详见[功能范围与跨对象依赖](skills/app-workflow-control/references/function-dependencies.md)。
 

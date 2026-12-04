@@ -142,7 +142,7 @@ function choiceText(variant, decision, selectedId) {
 
 /** 返回与当前轮次及实际工件绑定的用户决定。 */
 function panelState(config, target, slot, token) {
-  const value = { title: target.title, ...config.present(target), decision: 'PENDING', ...(token ? { token } : {}) };
+  const value = { title: target.title, ...config.present(target), decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
   if (!slot?.decisionRef) return value;
   const { path, sha256 } = slot.decisionRef;
   const file = requireFile(target.root, path, '卡片审阅决定');

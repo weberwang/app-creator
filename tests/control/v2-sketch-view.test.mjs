@@ -15,7 +15,7 @@ async function createPanel() {
     const classes = new Set();
     return {
       children: [], hidden: false, value: '', style: {},
-      classList: { toggle(name, active) { if (active) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
+      classList: { add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, toggle(name, active) { if (active) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       setAttribute() {},
@@ -40,6 +40,8 @@ async function createPanel() {
     },
   });
   const html = await readFile(new URL('../../skills/app-workflow-control/assets/v2-sketch-review.html', import.meta.url), 'utf8');
+  const tabs = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
+  runInContext(tabs, context);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 传入宿主消息后等待异步回调，保证检查的是最终界面状态。 */
@@ -62,7 +64,7 @@ function sample(decision = 'PENDING', feedback = '') {
         { label: '报名表单', x: 10, y: 10, width: 80, height: 60 },
         { label: '提交按钮', x: 30, y: 55, width: 40, height: 10 },
       ],
-    }],
+    }, { id: 'loading', name: '提交中', state: '提交中', regions: [{ label: '进度', x: 5, y: 5, width: 90, height: 90 }] }],
     entities: [{ id: 'registration', name: '报名记录', fields: [{ id: 'name', name: '姓名', type: '文本', meaning: '报名人姓名' }] }],
   };
 }
@@ -72,7 +74,7 @@ async function open(panel, state = sample(), source) {
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
 }
 
-test('工具结果展示草图及对应图例、显示实体和属性', async () => {
+test('工具结果展示状态草图及对应图例', async () => {
   const panel = await createPanel();
   await open(panel);
   assert.equal(panel.getNode('review').hidden, false);
@@ -83,9 +85,9 @@ test('工具结果展示草图及对应图例、显示实体和属性', async ()
   assert.equal(sketch[2].children[0].style.left, '10%');
   assert.equal(sketch[2].children[1].style.width, '40%');
   assert.deepEqual(sketch[3].children.map((item) => item.textContent), ['报名表单', '提交按钮']);
-  const entity = panel.getNode('entities').children[0].children;
-  assert.equal(entity[0].textContent, '报名记录');
-  assert.deepEqual(entity[1].children[0].children[1].children[0].children.map((cell) => cell.textContent), ['姓名', '文本', '报名人姓名']);
+  assert.equal(panel.getNode('sketch-tabs').children.length, 2);
+  panel.getNode('sketch-tabs').children[1].dispatch('click');
+  assert.equal(panel.getNode('sketches').children[0].children[0].textContent, '提交中');
 });
 
 test('已登记的确认和修改意见展示并锁定操作', async () => {
@@ -133,4 +135,35 @@ test('外部来源和重复结果不能替换当前草图', async () => {
   await open(panel);
   await open(panel, { ...sample(), title: '其他草图' });
   assert.equal(panel.getNode('title').textContent, '报名页面草图');
+});
+
+test('每个状态的修改或删除可单独保存并在统一提交时带上', async () => {
+  const panel = await createPanel();
+  const state = { ...sample(), tabReview: { token: 'a'.repeat(32), edits: [] } };
+  await open(panel, state);
+  const actions = panel.getNode('tab-actions');
+  actions.children[0].children[0].dispatch('click');
+  const input = actions.children[1].children[0];
+  input.value = '改为可编辑的表单';
+  input.dispatch('input');
+  assert.equal(panel.getNode('approve').disabled, true);
+  actions.children[1].children[1].children[0].dispatch('click');
+  let request = panel.currentRequest();
+  assert.equal(request.params.name, 'save_workshop_review_tab');
+  assert.equal(request.params.arguments.id, 'ready');
+  const first = { id: 'ready', label: '表单待提交', operation: 'edit', description: '改为可编辑的表单' };
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [first] } } });
+  panel.getNode('sketch-tabs').children[1].dispatch('click');
+  actions.children[0].children[1].dispatch('click');
+  request = panel.currentRequest();
+  assert.equal(request.params.arguments.id, 'loading');
+  assert.equal(request.params.arguments.operation, 'delete');
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token,
+    edits: [first, { id: 'loading', label: '提交中', operation: 'delete' }] } } });
+  panel.getNode('approve').dispatch('click');
+  request = panel.currentRequest();
+  assert.equal(request.params.name, 'submit_v2_sketch_review');
+  assert.equal(request.params.arguments.decision, 'REJECTED');
+  assert.match(request.params.arguments.feedback, /改为可编辑的表单/);
+  assert.match(request.params.arguments.feedback, /删除「提交中」/);
 });

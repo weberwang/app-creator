@@ -72,7 +72,7 @@ export const appWorkshopTools = [
   {
     name: READ_WORKSHOP_STAGE,
     title: '读取阶段输出',
-    description: '只读预览工坊当前项目中指定阶段已登记的输出。',
+    description: '只读查看工坊当前项目中指定阶段已登记的 Markdown 文档。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'stageId'], additionalProperties: false,
       properties: {
@@ -103,6 +103,20 @@ export const appWorkshopResources = [
 
 /** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
 export async function readAppWorkshopResource(uri) {
+  const result = await readWorkshopView(uri);
+  const [content] = result.contents;
+  const marker = '<!-- WORKSHOP_REVIEW_TABS -->';
+  if (!content.text.includes(marker)) return result;
+  const [style, script] = await Promise.all([
+    readFile(new URL('../../assets/workshop-review-tabs.css', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
+  ]);
+  content.text = content.text.replace(marker, () => `<style>${style}</style><script>${script}</script>`);
+  return result;
+}
+
+/** 读取卡片自身资源，通用标签仅按卡片中的显式注入点加载。 */
+async function readWorkshopView(uri) {
   const styleView = readStage4StyleReviewView(uri);
   if (styleView) {
     const shell = await readFile(new URL('../../assets/stage4-style-review.html', import.meta.url), 'utf8');

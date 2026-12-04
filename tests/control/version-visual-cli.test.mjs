@@ -291,6 +291,7 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
   assert.notEqual(checkVisualDraft(repo, workPath).status, 0);
   review.targetSha256 = (await frozenReview(repo, display.planPath)).sha256;
   await putJson(repo, display.reviewPath, review);
+  work.visual.displayPlanDraftRef = await frozenReview(repo, display.planPath);
   work.visual.displayPlanReviewRef = await frozenReview(repo, display.reviewPath);
   await putJson(repo, workPath, work);
   assert.equal(checkVisualDraft(repo, workPath).status, 0);
@@ -303,6 +304,7 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
   await putJson(repo, display.planPath, revisedDisplay);
   review.targetSha256 = (await frozenReview(repo, display.planPath)).sha256;
   await putJson(repo, display.reviewPath, review);
+  designWork.visual.displayPlanDraftRef = await frozenReview(repo, display.planPath);
   designWork.visual.displayPlanReviewRef = await frozenReview(repo, display.reviewPath);
   await putJson(repo, workPath, designWork);
   assert.notEqual(visualStage(repo, workPath, 'V3').status, 0, '旧视觉稿不能绑定新版显示方案');

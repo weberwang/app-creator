@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 import { PROJECT_WORKSHOP_UI, ENTITY_FILE_URI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-markdown.mjs';
 
 /** 使用隔离 DOM 和宿主消息执行实际资源脚本。 */
 async function createPanel(uri) {
@@ -115,7 +116,7 @@ function panelText(node) {
   return [node.textContent ?? '', ...node.children.map(panelText)].join(' ');
 }
 
-test('项目面板点击阶段节点，仅展示当前选中的输出', async () => {
+test('项目面板只渲染当前阶段的 Markdown，较晚的旧响应不会覆盖预览', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
   await panel.deliver({ id: panel.current().id, result: {} });
   const current = { path: '.workflow-control/work-items/example.json', title: '当前报名模块', stageId: 'requirements-scope' };
@@ -150,15 +151,36 @@ test('项目面板点击阶段节点，仅展示当前选中的输出', async ()
   assert.equal(stageButtons[1].attributes.get('aria-pressed'), 'true');
   await panel.deliver({ id: second.id, result: { structuredContent: {
     stageId: 'requirements-scope',
-    outputs: [{ title: '需求清单', path: 'spec/requirements.md', kind: 'text', text: '第二阶段已登记的输出' }],
+    outputs: [
+      { title: '需求清单', path: 'spec/requirements.md', kind: 'markdown', html: renderWorkshopMarkdown('# 已登记的需求\n\n**范围**') },
+      { title: '技术记录', path: 'spec/record.json', kind: 'text', text: '机器记录正文' },
+    ],
   } } });
   await panel.deliver({ id: first.id, result: { structuredContent: {
     stageId: 'commercial-initiation',
-    outputs: [{ title: '立项方案', path: 'spec/concept.md', kind: 'text', text: '晚到的第一阶段输出' }],
+    outputs: [{ title: '立项方案', path: 'spec/concept.md', kind: 'markdown', html: renderWorkshopMarkdown('# 晚到的第一阶段输出') }],
   } } });
-  const rendered = Array.from(panel.nodes.values()).map(panelText).join(' ');
-  assert.match(rendered, /第二阶段已登记的输出/);
-  assert.doesNotMatch(rendered, /晚到的第一阶段输出/);
+  const cards = panel.getNode('workshop-preview-content').children;
+  assert.equal(cards.length, 1);
+  assert.match(panelText(cards[0]), /需求清单/);
+  const markdown = cards[0].children.find((node) => node.className === 'workshop-output-markdown');
+  assert.match(markdown.innerHTML, /<h1>已登记的需求<\/h1>/);
+  assert.match(markdown.innerHTML, /<strong>范围<\/strong>/);
+});
+
+test('Markdown 预览渲染表格和代码，并将文档中的原始标签和图片保留为文字', () => {
+  const html = renderWorkshopMarkdown([
+    '| 步骤 | 状态 |', '| --- | --- |', '| 设计 | 已完成 |', '',
+    '```js', 'const count = 1;', '```', '',
+    '<script>项目文档文本</script>', '', '![示意图](https://example.test/image.png)', '',
+    '[同项目](./spec.md) · [参考](https://example.test/spec)',
+  ].join('\n'));
+  assert.match(html, /<table>/);
+  assert.match(html, /<pre><code class="language-js">/);
+  assert.match(html, /&lt;script&gt;项目文档文本&lt;\/script&gt;/);
+  assert.match(html, /<p>示意图<\/p>/);
+  assert.doesNotMatch(html, /<script|<img|href="\.\/spec\.md"/);
+  assert.match(html, /href="https:\/\/example\.test\/spec" target="_blank" rel="noopener noreferrer"/);
 });
 
 test('聊天面板渲染宿主项目，刷新、切换工作项和预览时沿用项目路径', async () => {
@@ -329,4 +351,35 @@ test('有审阅历史的模块清空实体后仍能在卡片内完成最终确�
   assert.equal(panel.getNode('final-section').hidden, false);
   panel.getNode('finalize').dispatch('click');
   assert.deepEqual({ ...panel.current().params.arguments }, { token: empty.token, planSha256: empty.planSha256, action: 'finalize' });
+});
+
+test('实体标签的修改和删除分别提交当前实体', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const { entity, ...snapshot } = entityState('报名记录');
+  const first = { ...entity, status: 'pending', pendingFieldChanges: [] };
+  const second = { ...first, key: 'record:payment', name: '支付记录', sha256: 'e'.repeat(64) };
+  const initial = { ...snapshot, pendingCount: 0, canFinalize: false, entities: [first, second] };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
+  panel.getNode('entity-edit').dispatch('click');
+  const input = panel.getNode('entity-edit-description');
+  input.value = '调整报名范围';
+  input.dispatch('input');
+  assert.equal(panel.getNode('confirm').disabled, true);
+  panel.getNode('entity-tabs').children[1].dispatch('click');
+  panel.getNode('entity-delete').dispatch('click');
+  let action = panel.current();
+  assert.equal(action.params.arguments.action, 'delete_entity');
+  assert.equal(action.params.arguments.key, second.key);
+  await panel.deliver({ id: action.id, result: { structuredContent: {
+    ...initial, pendingCount: 1, entities: [first, { ...second, status: 'change-requested', pendingEntityChange: { operation: 'delete' } }],
+  } } });
+  assert.match(panel.getNode('entity-change-note').textContent, /删除待回写/);
+  panel.getNode('entity-tabs').children[0].dispatch('click');
+  assert.equal(input.value, '调整报名范围');
+  panel.getNode('entity-save').dispatch('click');
+  action = panel.current();
+  assert.equal(action.params.arguments.action, 'edit_entity');
+  assert.equal(action.params.arguments.key, first.key);
+  assert.equal(action.params.arguments.description, '调整报名范围');
 });

@@ -72,7 +72,11 @@ export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
     modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
     designSummary: '根据模块和空间设计显示内容',
     entities: [{ id: 'hud', name: '显示状态', fields: [{ id: 'label', name: '标签', type: 'string', meaning: '当前状态' }] }],
+    sketches: [{ id: 'ready', name: '场景准备', state: '场景准备', regions: [{ label: '场景', x: 0, y: 0, width: 100, height: 100 }] },
+      { id: 'working', name: '场景进行', state: '场景进行', regions: [{ label: '场景', x: 0, y: 0, width: 100, height: 100 }] }],
   });
+  work.visual.displayPlanDraftRef = displayPlan;
+  work.visual.displayPlanDraftRevision = work.revision + 1;
   work.visual.displayPlanReviewRef = fixture.write(`reviews/display-plan${suffix}.json`, {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
     stage: 'V2', purpose: 'display-plan', decision: 'APPROVED',

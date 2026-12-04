@@ -60,7 +60,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   if (composingModule) {
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
-      composition.push('新增或变化的可见交互按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 用多状态文字草图交用户确认或修改，再定稿依赖的数据和显示方案。');
+      composition.push('按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 核对同一显示对象的可见状态。多状态用文字草图按状态送审，单状态需求直接写进方案。');
       composition.push('按 skills/app-creator-workflow/references/module-entity-review.md 登记实体定义，调用一次 show_v1_entity 打开模块审阅卡片，按标签查看全部实体并分别确认。有修改时调整关联方案并在同一面板复核。没有需登记或保留的实体定义时将 records 留空并填写 noDataReason；需要封存时由用户最终确认。');
     }
   }
@@ -73,7 +73,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     ? ['核对 V1 冻结前的体验结论；缺失时使用 $app-experience-review 推演。核心规则、数据或制作方式仍有疑问时，在 V1 确认后再出稿。']
     : [];
   if (reviewExperience && visual.stage === 'V2') {
-    review.push('需要视觉稿时，依据 V1 方案和数据实体先做文字设计，再交用户审阅显示实体及属性。有修改就重做设计并重新审阅。出稿前运行 check-visual-draft。');
+    review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_v2_sketch_review 登记实际状态草图。多状态按标签送审，单状态可直接检查。出稿前运行 check-visual-draft。');
   }
   // 接手世界场景时先提示装配方案，避免直接从确认稿逐个生成资源。
   const assembly = visual?.levelAssemblyRequired === true

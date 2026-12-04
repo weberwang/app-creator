@@ -84,6 +84,8 @@ export async function confirmDisplayPlanFixture(repo, work) {
     modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
     designSummary: '依据模块方案设计显示状态与布局',
     entities: [{ id: 'status', name: '状态', fields: [{ id: 'label', name: '标签', type: 'string', meaning: '当前状态' }] }],
+    sketches: [{ id: 'ready', name: '准备', state: '准备', regions: [{ label: '内容', x: 0, y: 0, width: 100, height: 100 }] },
+      { id: 'working', name: '处理中', state: '处理中', regions: [{ label: '进度', x: 0, y: 0, width: 100, height: 100 }] }],
   });
   const target = await frozenReview(repo, planPath);
   const reviewPath = `${prefix}-review.json`;
@@ -93,6 +95,8 @@ export async function confirmDisplayPlanFixture(repo, work) {
     userMessageRef: 'test-only://display-plan', targetRef: target.path, targetSha256: target.sha256,
   });
   work.visual.displayPlanReviewRef = await frozenReview(repo, reviewPath);
+  work.visual.displayPlanDraftRef = target;
+  work.visual.displayPlanDraftRevision = work.revision + 1;
   return { planPath, reviewPath };
 }
 

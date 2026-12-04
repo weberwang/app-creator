@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_v1_entity`，卡片内用标签页展示全部实体 |
 | V1 | 模块方案、多状态显示需求及适用白模 | `show_stage5_review`，类型 `module-plan`、`display-requirements`、`blockout` |
-| V2 | 正式出稿前的布局草图及显示实体 | `show_v2_sketch_review` |
+| V2 | 正式出稿前的多状态布局草图，单状态只登记 | `show_v2_sketch_review` |
 | V2 | 正式效果图、Figma 候选和适用的场景方向稿 | `show_stage5_review`，类型 `formal-design` |
 | V3 | 第一次审阅，调整或删除编号拆解项 | `show_v3_decomposition_review`，类型 `decomposition` |
 | V3 | 第二次审阅，调整布局树、相对停靠和尺寸 | `show_v3_layout_review`，类型 `layout` |
@@ -18,6 +18,8 @@
 V3 拆解图与布局图分两张卡依次审阅。适用的原生交接与补充样本随所对应的卡片一并提交。对已有确认且无变化的范围，按原合同继续复用。Figma 节点、模型、录屏等需要专用工具查看的来源仍以真实工件及其上下文交付，在卡片中呈现对应截图、关键帧和检查点，并关联源工件。控制器的工程检查、运行证据、正式人工验收和尚未决定的事项各自记录。
 
 V1 按[送审前去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)整理送审清单。模块方案和显示需求卡片的 `items` 只列本次待确认事项，附带理解变化所需的上下文，`artifacts` 关联当前完整方案和适用的原决定。没有待确认差异时沿用有效确认。
+
+工坊各阶段的并列审阅项在同一张卡片内用横向滚动标签组织。切换标签后可分别保存修改说明、标记删除或撤销该项已保存操作，最后统一提交卡片。修改和删除先保存为本轮待回写的意见，执行者按已有合同调整工件并送审新版本。未保存草稿应先保存或取消。单项审阅沿用整卡操作。父子布局保留树结构，帧序列保留时间轴。
 
 ## 提交清单
 

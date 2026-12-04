@@ -330,7 +330,7 @@ function currentDecision(binding, slot) {
 function panelState(binding, content, slot, token) {
   const decision = currentDecision(binding, slot);
   return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind,
-    mode: content.manifest.mode, items: content.items, decision: decision?.decision ?? 'PENDING',
+    mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
     ...(content.v3 ? { v3: content.v3 } : {}),
     ...(decision?.feedback ? { feedback: decision.feedback } : {}),
     ...(decision?.selectedId ? { selectedId: decision.selectedId } : {}),

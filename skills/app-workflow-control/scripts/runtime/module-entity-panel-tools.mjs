@@ -14,7 +14,7 @@ export const SHOW_ENTITY_TOOL = 'show_v1_entity';
 export const ENTITY_PANEL_UI = { resourceUri: ENTITY_FILE_URI };
 
 /** 面板操作对应已存在的 V1 审阅和回写流程。 */
-const ACTION = Object.freeze({ confirm: 'confirm', edit: 'edit_field', delete: 'delete_field', add: 'add_field', finalize: 'finalize' });
+const ACTION = Object.freeze({ confirm: 'confirm', edit: 'edit_field', delete: 'delete_field', add: 'add_field', editEntity: 'edit_entity', deleteEntity: 'delete_entity', finalize: 'finalize' });
 const token = { type: 'string', pattern: '^[A-Za-z0-9_-]{32}$' };
 const sha = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 const string = { type: 'string' };
@@ -91,6 +91,8 @@ function panelDecision(args, entity) {
   const { action, planSha256, sha256, fieldId, description } = args;
   const base = { planSha256, sha256, key: entity.key };
   if (action === ACTION.confirm) return { ...base, description: entity.description };
+  if (action === ACTION.editEntity) return { ...base, description, editEntity: true };
+  if (action === ACTION.deleteEntity) return { ...base, deleteEntity: true };
   if (action === ACTION.delete) return { ...base, fieldChange: { action: 'delete', fieldId } };
   if (action === ACTION.edit) return { ...base, fieldChange: { action: 'edit', fieldId, description } };
   return { ...base, fieldChange: { action: 'add', description } };

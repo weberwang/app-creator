@@ -23,11 +23,6 @@
     .region { position: absolute; border: 1px solid CanvasText; background: color-mix(in srgb, CanvasText 8%, Canvas); overflow: hidden; }
     .region-number { display: inline-block; background: Canvas; color: CanvasText; font-size: .75rem; font-weight: 700; padding: 0 4px; }
     .region-list { margin: 10px 0 0; padding-left: 25px; overflow-wrap: anywhere; }
-    details { border: 1px solid GrayText; border-radius: 6px; padding: 10px; margin-top: 10px; }
-    summary { cursor: pointer; font-weight: 600; }
-    .table-scroll { overflow-x: auto; margin-top: 8px; }
-    table { border-collapse: collapse; width: 100%; min-width: 480px; }
-    th, td { border: 1px solid GrayText; text-align: left; vertical-align: top; padding: 6px 8px; overflow-wrap: anywhere; }
     button, textarea { font: inherit; color: CanvasText; background: Canvas; }
     button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
     button:disabled { opacity: .55; cursor: default; }
@@ -44,12 +39,10 @@
       <h1 id="title">V2 草图审阅</h1>
       <p id="summary" class="summary"></p>
       <h2>草图与状态</h2>
+      <div id="sketch-tabs" role="tablist" aria-label="显示状态"></div>
       <div id="sketches" class="sketches"></div>
       <p id="empty-sketches" class="meta" hidden>当前没有草图。</p>
-      <details id="entities-section">
-        <summary>显示实体与属性</summary>
-        <div id="entities"></div>
-      </details>
+      <div id="tab-actions"></div>
       <h2>审阅意见</h2>
       <p id="status" class="meta"></p>
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
@@ -61,14 +54,14 @@
       </div>
     </article>
   </main>
+  <!-- WORKSHOP_REVIEW_TABS -->
   <script>
     'use strict';
 
     const elements = {
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), summary: document.getElementById('summary'),
-      sketches: document.getElementById('sketches'), empty: document.getElementById('empty-sketches'),
-      entitiesSection: document.getElementById('entities-section'), entities: document.getElementById('entities'),
+      tabs: document.getElementById('sketch-tabs'), sketches: document.getElementById('sketches'), empty: document.getElementById('empty-sketches'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
       reject: document.getElementById('reject'),
@@ -77,6 +70,32 @@
     let sequence = 0;
     let snapshot = null;
     let busy = false;
+    let selectedId = null;
+
+    /** 同一显示状态的多个画面放在同一个标签下。 */
+    function stateGroups() {
+      const groups = new Map();
+      for (const sketch of snapshot?.sketches || []) {
+        const key = sketch.state.trim();
+        if (!groups.has(key)) groups.set(key, { id: sketch.id, label: key, sketches: [] });
+        groups.get(key).sketches.push(sketch);
+      }
+      return [...groups.values()];
+    }
+
+    /** 宿主工具结果只向卡片交付结构化审阅状态。 */
+    async function callTool(name, args) {
+      const result = await request('tools/call', { name, arguments: args });
+      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。');
+      if (!result?.structuredContent) throw new Error('服务返回的数据无法读取。');
+      return result.structuredContent;
+    }
+
+    const tabs = createWorkshopReviewTabs({ list: elements.tabs, panel: elements.sketches, onSelect(id) {
+      selectedId = id;
+      render();
+    } });
+    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: render });
 
     /** 关联宿主响应并限制等待时间，失败后保留修改意见以便重试。 */
     function request(method, params) {
@@ -127,32 +146,6 @@
       return section;
     }
 
-    /** 属性表随实体分组展示，给布局审阅提供对应的显示内容。 */
-    function renderEntity(entity) {
-      const section = make('section', 'entity');
-      section.append(make('h3', '', entity.name || entity.id));
-      const scroll = make('div', 'table-scroll');
-      const table = make('table');
-      const head = make('thead');
-      const headerRow = make('tr');
-      for (const label of ['属性名', '类型', '说明']) {
-        const header = make('th', '', label);
-        header.setAttribute('scope', 'col');
-        headerRow.append(header);
-      }
-      head.append(headerRow);
-      const body = make('tbody');
-      for (const field of entity.fields || []) {
-        const row = make('tr');
-        for (const value of [field.name || field.id, field.type, field.meaning]) row.append(make('td', '', value));
-        body.append(row);
-      }
-      table.append(head, body);
-      scroll.append(table);
-      section.append(scroll);
-      return section;
-    }
-
     /** 依据当前决定更新操作状态，审核结束后防止重复提交。 */
     function render() {
       if (!snapshot) return;
@@ -160,18 +153,25 @@
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title || 'V2 草图审阅';
       elements.summary.textContent = snapshot.designSummary || '';
-      elements.sketches.replaceChildren();
-      for (const sketch of snapshot.sketches || []) elements.sketches.append(renderSketch(sketch));
-      elements.empty.hidden = Boolean(snapshot.sketches?.length);
-      elements.entities.replaceChildren();
-      for (const entity of snapshot.entities || []) elements.entities.append(renderEntity(entity));
-      elements.entitiesSection.hidden = !snapshot.entities?.length;
+      const groups = stateGroups();
+      if (!groups.some(({ id }) => id === selectedId)) selectedId = groups[0]?.id || null;
+      const active = groups.find(({ id }) => id === selectedId);
       const complete = snapshot.decision !== 'PENDING';
-      elements.status.textContent = snapshot.decision === 'APPROVED' ? '草图已确认。'
+      tabEdits.render(snapshot.tabReview, active && { id: active.id, label: active.label }, busy || complete);
+      tabs.render(groups.length > 1 ? groups.map(({ id, label }) => ({ id, label, status: tabEdits.status(id) })) : [], selectedId);
+      elements.sketches.replaceChildren();
+      for (const sketch of active?.sketches || []) elements.sketches.append(renderSketch(sketch));
+      elements.empty.hidden = Boolean(groups.length);
+      elements.status.textContent = snapshot.decision === 'NOT_REQUIRED' ? '当前只有一个显示状态，无需状态审阅。'
+        : snapshot.decision === 'APPROVED' ? '草图已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete;
+      elements.approve.disabled = busy || complete || tabEdits.pending();
+      elements.approve.textContent = tabEdits.feedback() ? '提交审阅结果' : '确认草图';
       elements.reject.disabled = busy || complete;
+      elements.reject.hidden = snapshot.decision === 'NOT_REQUIRED';
+      elements.approve.hidden = snapshot.decision === 'NOT_REQUIRED';
+      elements.feedback.hidden = snapshot.decision === 'NOT_REQUIRED';
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
@@ -180,7 +180,7 @@
       if (snapshot) return;
       const next = result?.structuredContent;
       if (result?.isError || typeof next?.token !== 'string' || !Array.isArray(next.sketches)
-        || !Array.isArray(next.entities) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)) {
+        || !['PENDING', 'APPROVED', 'REJECTED', 'NOT_REQUIRED'].includes(next.decision)) {
         elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取草图，请重新打开。';
         return;
       }
@@ -191,7 +191,13 @@
     /** 只有用户点击才登记决定，修改意见在提交失败后仍留在输入框。 */
     async function submit(decision) {
       if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
-      const feedback = elements.feedback.value.trim();
+      if (tabEdits.pending()) {
+        elements.notice.textContent = '请先保存或取消当前状态的修改。';
+        return;
+      }
+      const tabFeedback = tabEdits.feedback();
+      const feedback = [tabFeedback, elements.feedback.value.trim()].filter(Boolean).join('\n');
+      if (decision === 'APPROVED' && tabFeedback) decision = 'REJECTED';
       if (decision === 'REJECTED' && !feedback) {
         elements.notice.textContent = '请填写修改说明。';
         elements.notice.classList.toggle('error', true);

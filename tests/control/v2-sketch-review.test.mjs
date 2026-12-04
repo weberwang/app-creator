@@ -26,7 +26,8 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
     modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
     designSummary: '显示报名表单和提交入口',
     sketches: [{ id: 'ready', name: '报名页', state: '可提交', viewport: { width: 390, height: 844 },
-      regions: [{ label: '报名表单', x: 5, y: 10, width: 90, height: 65 }] }],
+      regions: [{ label: '报名表单', x: 5, y: 10, width: 90, height: 65 }] },
+    { id: 'loading', name: '提交中', state: '提交中', regions: [{ label: '进度', x: 20, y: 20, width: 60, height: 20 }] }],
     entities: [{ id: 'form', name: '报名表单', fields: [{ id: 'name', name: '姓名', type: '文本', meaning: '显示填写的姓名' }] }],
   };
   await putJson(repo, planPath, plan);
@@ -58,6 +59,37 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   const receipt = JSON.parse(await readFile(join(repo, current.visual.displayPlanReviewRef.path), 'utf8'));
   assert.match(receipt.userMessageRef, /^codex-panel:/);
   await putJson(repo, planPath, { ...plan, designSummary: '再次修改' });
-  assert.throws(gate, /内容已变化/);
+  assert.throws(gate, /草图已变化/);
   await assert.rejects(submit(revised.token, 'APPROVED'), /更新|变化/);
+});
+
+test('单一显示状态无需人工审阅，相同状态的多张草图仍计为一个状态', { timeout: 90000 }, async (t) => {
+  const { repo, workPath: workItemPath } = await createFixture({ type: 'PAGE', id: 'single-display-state' });
+  const tokens = await mkdtemp(join(tmpdir(), 'v2-single-state-tokens-'));
+  const previous = process.env.V2_SKETCH_REVIEW_TOKENS_DIR;
+  process.env.V2_SKETCH_REVIEW_TOKENS_DIR = tokens;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.V2_SKETCH_REVIEW_TOKENS_DIR;
+    else process.env.V2_SKETCH_REVIEW_TOKENS_DIR = previous;
+    await Promise.all([rm(repo, { recursive: true, force: true }), rm(tokens, { recursive: true, force: true })]);
+  });
+  await prepareFormalVisualFixture({ repo, workPath: workItemPath });
+  await advanceVisual({ repo, workItem: workItemPath, to: 'V2' });
+  const work = await readWork(repo, workItemPath);
+  const planPath = 'fixtures/single-state-sketch.json';
+  const sketch = { id: 'ready', name: '初始状态', state: '可提交', regions: [{ label: '表单', x: 5, y: 5, width: 90, height: 90 }] };
+  const plan = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
+    modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    designSummary: '展示表单', sketches: [sketch, { ...sketch, id: 'ready-detail', name: '同状态细节' }],
+    entities: [], noDisplayEntitiesReason: '复用现有数据' };
+  await putJson(repo, planPath, plan);
+  const shown = await callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });
+  assert.equal(shown.decision, 'NOT_REQUIRED');
+  assert.equal(checkVisualDraft({ repo, workItem: workItemPath }).status, 'PASS');
+  await assert.rejects(callV2SketchReviewTool(repo, 'submit_v2_sketch_review', { token: shown.token, decision: 'APPROVED' }), /无需审阅/);
+  await putJson(repo, planPath, { ...plan, sketches: [...plan.sketches, { ...sketch, id: 'failure', state: '失败' }] });
+  assert.throws(() => checkVisualDraft({ repo, workItem: workItemPath }), /草图已变化/);
+  const updated = await callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });
+  assert.equal(updated.decision, 'PENDING');
+  assert.throws(() => checkVisualDraft({ repo, workItem: workItemPath }), /人工确认/);
 });

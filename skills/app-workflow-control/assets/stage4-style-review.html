@@ -40,6 +40,8 @@
     .palette-swatches span { flex: 1; }
     .palette-name { font-weight: 650; margin: 7px 2px 0; }
     .palette-description { font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
+    #style-grid, #palette-grid { display: block; margin-top: 8px; max-width: 360px; }
+    .style-option[hidden], .palette-option[hidden] { display: none; }
     .status { color: GrayText; margin: 18px 0 4px; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
     .notice.error { color: #a5001d; }
@@ -68,6 +70,7 @@
       </section>
       <fieldset>
         <legend>选择全局视觉风格</legend>
+        <div id="style-tabs" aria-label="视觉风格"></div>
         <div id="style-grid" class="grid"></div>
       </fieldset>
       <fieldset>
@@ -77,9 +80,11 @@
           <strong id="recommended-palette"></strong>
           <p id="palette-reason"></p>
         </section>
+        <div id="palette-tabs" aria-label="配色方案"></div>
         <div id="palette-grid" class="grid"></div>
         <div class="actions"><button id="random-palette" type="button">随机配色</button></div>
       </fieldset>
+      <div id="style-tab-actions"></div>
       <p id="status" class="status"></p>
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
       <label class="feedback-label" for="feedback">修改说明</label>
@@ -91,6 +96,7 @@
       </div>
     </article>
   </main>
+  <!-- WORKSHOP_REVIEW_TABS -->
   <script>
     'use strict';
 
@@ -117,6 +123,39 @@
     let selectedPaletteId = null;
     let busy = false;
     let waitingForPalette = false;
+    let activeGroup = 'style';
+    const styleTabs = createWorkshopReviewTabs({ list: document.getElementById('style-tabs'), panel: elements.grid, onSelect: selectStyle });
+    const paletteTabs = createWorkshopReviewTabs({ list: document.getElementById('palette-tabs'), panel: elements.paletteGrid, onSelect: selectPalette });
+    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('style-tab-actions'), callTool: callTabTool, onChange: render });
+
+    /** 按宿主协议保存当前风格或配色的独立操作。 */
+    async function callTabTool(name, args) {
+      const result = await request('tools/call', { name, arguments: args });
+      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '保存失败');
+      return result?.structuredContent;
+    }
+
+    /** 风格切换仅影响该风格适用的候选配色，之前保存的操作仍保留。 */
+    function selectStyle(id) {
+      if (busy || !snapshot) return;
+      selectedId = id;
+      activeGroup = 'style';
+      const options = availablePalettes();
+      if (!options.some((palette) => palette.id === selectedPaletteId)) {
+        selectedPaletteId = options.some((palette) => palette.id === snapshot.recommendedPaletteId)
+          ? snapshot.recommendedPaletteId : options[0]?.id;
+      }
+      renderPalettes();
+      render();
+    }
+
+    /** 配色标签只切换当前预览和配色选择。 */
+    function selectPalette(id) {
+      if (busy || !snapshot) return;
+      selectedPaletteId = id;
+      activeGroup = 'palette';
+      render();
+    }
 
     /** 验证方案引用，避免把另一份方案的决定显示为本次结果。 */
     function validRef(ref) {
@@ -191,21 +230,31 @@
       elements.paletteReason.textContent = snapshot.paletteReason;
       elements.status.textContent = snapshot.decision === 'APPROVED' ? '风格和配色已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择风格和配色并确认。';
+      const palettes = availablePalettes();
+      const group = activeGroup === 'palette' && palettes.length > 1 ? 'palette' : 'style';
+      const active = (group === 'palette' ? palettes : snapshot.presets).find(({ id }) => id === (group === 'palette' ? selectedPaletteId : selectedId));
+      tabEdits.render(snapshot.tabReview, active && { id: `${group}:${active.id}`, label: active.label }, busy || complete);
+      styleTabs.render(snapshot.presets.map((item) => ({ ...item, status: tabEdits.status(`style:${item.id}`) })), selectedId);
+      paletteTabs.render(palettes.map((item) => ({ ...item, status: tabEdits.status(`palette:${item.id}`) })), selectedPaletteId);
+      const hasSavedEdits = Boolean(tabEdits.feedback());
+      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : '确认风格和配色';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || !selectedId || !selectedPaletteId;
-      elements.reject.disabled = busy || complete;
-      elements.randomPalette.disabled = busy || complete || waitingForPalette;
+      elements.approve.disabled = busy || complete || tabEdits.pending() || (!hasSavedEdits && (!selectedId || !selectedPaletteId));
+      elements.reject.disabled = busy || complete || tabEdits.pending();
+      elements.randomPalette.disabled = busy || complete || waitingForPalette || tabEdits.pending() || hasSavedEdits;
       elements.handoff.hidden = !complete;
       elements.handoff.disabled = busy;
       for (const label of elements.grid.children) {
         const input = label.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedId;
+        label.hidden = !input.checked;
       }
       for (const label of elements.paletteGrid.children) {
         const input = label.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedPaletteId;
+        label.hidden = !input.checked;
       }
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
@@ -218,17 +267,7 @@
       input.type = 'radio';
       input.name = 'global-style';
       input.value = preset.id;
-      input.addEventListener('change', () => {
-        if (busy || snapshot.decision !== 'PENDING') return;
-        selectedId = preset.id;
-        const options = availablePalettes();
-        if (!options.some((palette) => palette.id === selectedPaletteId)) {
-          selectedPaletteId = options.some((palette) => palette.id === snapshot.recommendedPaletteId)
-            ? snapshot.recommendedPaletteId : options[0]?.id;
-        }
-        renderPalettes();
-        render();
-      });
+      input.addEventListener('change', () => selectStyle(preset.id));
       const frame = document.createElement('span');
       frame.className = 'style-frame';
       const picture = document.createElement('span');
@@ -259,11 +298,7 @@
       input.type = 'radio';
       input.name = 'global-palette';
       input.value = palette.id;
-      input.addEventListener('change', () => {
-        if (busy || snapshot.decision !== 'PENDING') return;
-        selectedPaletteId = palette.id;
-        render();
-      });
+      input.addEventListener('change', () => selectPalette(palette.id));
       const frame = document.createElement('span');
       frame.className = 'palette-frame';
       const preview = document.createElement('span');
@@ -335,8 +370,10 @@
 
     /** 接收决定时复核令牌、方案、推荐、理由和完整预设列表。 */
     async function submit(decision) {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
-      const feedback = elements.feedback.value.trim();
+      if (!snapshot || busy || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
+      const savedFeedback = tabEdits.feedback();
+      if (savedFeedback) decision = 'REJECTED';
+      const feedback = [elements.feedback.value.trim(), savedFeedback].filter(Boolean).join('\n');
       if (decision === 'REJECTED' && !feedback) {
         elements.notice.textContent = '请填写修改说明。';
         elements.notice.classList.toggle('error', true);

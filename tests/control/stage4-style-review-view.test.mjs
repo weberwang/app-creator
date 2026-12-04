@@ -17,7 +17,7 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
       children: [], textContent: '', value: '', hidden: false, disabled: false, checked: false,
       style: { setProperty(name, value) { this[name] = value; } },
       get firstChild() { return this.children[0]; },
-      classList: { toggle() {} },
+      classList: { toggle() {}, add() {} },
       setAttribute(name, value) { this[name] = value; },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
@@ -37,7 +37,11 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
     document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
   });
-  const html = (await readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8'))
+  const [shell, tabs] = await Promise.all([
+    readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8'),
+    readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
+  ]);
+  const html = shell.replace('<!-- WORKSHOP_REVIEW_TABS -->', () => `<script>${tabs}</script>`)
     .replace('/* STAGE4_STYLE_VIEW */ null', JSON.stringify(view));
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
@@ -78,6 +82,30 @@ function sample(overrides = {}) {
 async function open(instance, state = sample()) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
 }
+
+test('风格和配色标签分别保存操作，统一提交时保留两组意见', async () => {
+  const instance = await panel();
+  const token = 'b'.repeat(32);
+  await open(instance, sample({ tabReview: { token, edits: [] } }));
+  const actions = instance.getNode('style-tab-actions');
+  instance.getNode('style-tabs').children[5].dispatch('click');
+  assert.equal(instance.getNode('style-grid').children[5].hidden, false);
+  assert.equal(instance.getNode('style-grid').children[2].hidden, true);
+  actions.children[0].children[1].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, 'style:style-5');
+  const styleDelete = { id: 'style:style-5', label: '风格 5', operation: 'delete' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [styleDelete] } } });
+
+  instance.getNode('palette-tabs').children[1].dispatch('click');
+  actions.children[0].children[1].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, 'palette:palette-2');
+  const paletteDelete = { id: 'palette:palette-2', label: '明快色', operation: 'delete' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [styleDelete, paletteDelete] } } });
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.decision, 'REJECTED');
+  assert.match(instance.current().params.arguments.feedback, /删除「风格 5」\[style:style-5\]/);
+  assert.match(instance.current().params.arguments.feedback, /删除「明快色」\[palette:palette-2\]/);
+});
 
 test('展示推荐及所有图片预设，用户可换选并主动确认交接', async () => {
   const instance = await panel();

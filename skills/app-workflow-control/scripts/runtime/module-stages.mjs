@@ -159,8 +159,8 @@ export function assertModuleStage(repo, work, {
       assertVisualReview(repo, work, 'V2');
       assertConfirmedDesign(repo, work, plan, validateHumanReview);
     } else if (draftingV2 || work.visual.displayPlanDraftRef || work.visual.displayPlanReviewRef) {
-      // 主动申请出稿时，即使是无图空间路线，也须先确认本次要制作的二维表现。
-      assertDisplayPlanReview(repo, work, validateHumanReview);
+      // 草图先登记真实状态；只有多状态显示对象需要额外人工确认。
+      if (needsDisplayPlanReview(repo, work)) assertDisplayPlanReview(repo, work, validateHumanReview);
     }
     return;
   }
@@ -192,7 +192,10 @@ export function assertModuleStage(repo, work, {
 /** 归档和后续验收同时核对已确认文字方案及其正式视觉稿。 */
 function assertConfirmedDesign(repo, work, plan, validateHumanReview) {
   const design = assertModuleVisualDesign(repo, work, plan);
-  if (work.visual.displayPlanDraftRef || work.visual.displayPlanReviewRef || needsDisplayPlanReview(work, plan, design)) {
+  // 纯空间规格继续由三维合同确认；带二维或镜头画面的工作项才要求状态草图。
+  const requiresDraft = work.visual.designRoute !== 'world-3d' || Boolean(work.visual.hud?.scopeIds?.length)
+    || plan.entries.some(({ kind }) => kind === 'element') || Boolean(design.scene2dDesignRefs?.length || design.worldViews?.length);
+  if (needsDisplayPlanReview(repo, work, { requiresDraft })) {
     assertDisplayPlanReview(repo, work, validateHumanReview);
     // 旧稿的人工确认只覆盖它实际依据的文字方案版本。
     if (!samePlanRef(repo, design.displayPlanReviewRef, work.visual.displayPlanReviewRef)) {

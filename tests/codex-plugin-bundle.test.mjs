@@ -50,6 +50,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     /** CI 使用锁文件检查代替联网安装，共享依赖由正式构建命令准备。 */
     installRuntime(runtimePath) {
       assert.ok(readJson(join(runtimePath, 'package-lock.json')).packages['node_modules/ajv']);
+      assert.ok(readJson(join(runtimePath, 'package-lock.json')).packages['node_modules/markdown-it']);
     },
   });
   const market = readJson(join(root, '.agents/plugins/marketplace.json'));

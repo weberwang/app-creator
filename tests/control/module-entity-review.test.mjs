@@ -177,6 +177,40 @@ test('模块令牌保留所有实体的待回写请求，单实体令牌不能�
   assert.equal(resolved.entities.length, 2);
 });
 
+test('实体级修改和删除独立入队并在回写后结清', { timeout: 15000 }, async (t) => {
+  const { repo } = await workspaces(t);
+  const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
+  const plan = registrationPlan();
+  plan.dataLayer.records.push({ id: 'payment', name: '支付记录', meaning: '付款情况',
+    fields: [{ id: 'amount', name: '金额', type: '数字', meaning: '支付金额' }] });
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  const card = success(request(repo, [tool('show_v1_entity', target)])[0]);
+  const submit = (state, entity, action, extra = {}) => request(repo, [tool('submit_v1_entity_panel', {
+    token: card.token, planSha256: state.planSha256, sha256: entity.sha256, key: entity.key, action, ...extra,
+  })])[0];
+  let state = success(submit(card, card.entities[1], 'confirm'));
+  state = success(submit(state, state.entities[0], 'edit_entity', { description: '记录报名与审核情况' }));
+  assert.equal(state.entities[0].pendingEntityChange.description, '记录报名与审核情况');
+  assert.equal(state.entities[1].status, 'confirmed');
+  let pending = success(request(repo, [tool('list_v1_entities', { linkToken: card.token })])[0]).pendingRequests[0];
+  assert.equal(request(repo, [tool('resolve_v1_entity_decision', { linkToken: card.token, requestId: pending.id, keys: [pending.key] })])[0].isError, true);
+  plan.dataLayer.records[0].meaning = '记录报名与审核情况';
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  success(request(repo, [tool('resolve_v1_entity_decision', { linkToken: card.token, requestId: pending.id, keys: [pending.key] })])[0]);
+  state = success(request(repo, [tool('read_v1_entity_panel', { token: card.token })])[0]);
+  state = success(submit(state, state.entities[0], 'delete_entity'));
+  assert.equal(state.entities[0].pendingEntityChange.operation, 'delete');
+  assert.equal(state.canFinalize, false);
+  pending = success(request(repo, [tool('list_v1_entities', { linkToken: card.token })])[0]).pendingRequests[0];
+  assert.equal(request(repo, [tool('resolve_v1_entity_decision', { linkToken: card.token, requestId: pending.id, keys: [pending.key] })])[0].isError, true);
+  plan.dataLayer.records.shift();
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  success(request(repo, [tool('resolve_v1_entity_decision', { linkToken: card.token, requestId: pending.id, keys: [pending.key] })])[0]);
+  state = success(request(repo, [tool('read_v1_entity_panel', { token: card.token })])[0]);
+  assert.equal(state.entities[0].status, 'confirmed');
+  assert.equal(state.canFinalize, true);
+});
+
 test('模块实体全部删除后仍可对已有审阅记录最终确认', { timeout: 15000 }, async (t) => {
   const { repo } = await workspaces(t);
   const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
