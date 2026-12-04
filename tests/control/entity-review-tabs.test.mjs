@@ -163,6 +163,38 @@ test('工坊首页自动读取当前目录，点击阶段节点仅展示当前�
   assert.doesNotMatch(rendered, /晚到的第一阶段输出/);
 });
 
+test('聊天面板渲染宿主项目，刷新、切换工作项和预览时沿用项目路径', async () => {
+  const panel = await createPanel('ui://app-workshop/project-workshop.html');
+  const first = { path: '.workflow-control/work-items/first.json', id: 'first', title: '第一个模块', stageId: 'scene-production' };
+  const second = { path: '.workflow-control/work-items/second.json', id: 'second', title: '第二个模块', stageId: 'scene-production' };
+  const dashboard = {
+    project: { name: '目标项目', path: 'E:/projects/target' }, workItems: [first, second], current: first,
+    visualStages: [], warnings: [], stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }],
+  };
+  await panel.deliver({ id: panel.current().id, result: {} });
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  assert.match(panel.getNode('workshop-current-name').textContent, /第一个模块/);
+
+  panel.getNode('workshop-refresh').dispatch('click');
+  let request = panel.current();
+  assert.equal(request.params.name, 'read_app_workshop');
+  assert.equal(request.params.arguments.projectPath, dashboard.project.path);
+  await panel.deliver({ id: request.id, result: { structuredContent: dashboard } });
+
+  panel.getNode('workshop-select').value = second.path;
+  panel.getNode('workshop-select').dispatch('change');
+  request = panel.current();
+  assert.equal(request.params.arguments.projectPath, dashboard.project.path);
+  assert.equal(request.params.arguments.workItemPath, second.path);
+  await panel.deliver({ id: request.id, result: { structuredContent: { ...dashboard, current: second } } });
+
+  panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  request = panel.current();
+  assert.equal(request.params.name, 'read_app_workshop_stage');
+  assert.equal(request.params.arguments.projectPath, dashboard.project.path);
+  assert.equal(request.params.arguments.workItemPath, second.path);
+});
+
 test('实体卡片允许逐项修改、删除、新增和确认', async () => {
   /** 每个操作使用独立快照，避免模拟回写掩盖按钮提交内容。 */
   async function ready() {

@@ -110,7 +110,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 3, method: 'resources/read', params: { uri: 'ui://app-workshop/workshop.html' } },
     { id: 4, method: 'tools/call', params: { name: 'read_app_workshop', arguments: {} } },
     { id: 5, method: 'resources/read', params: { uri: 'ui://app-workshop/entity-file.html' } },
-    { id: 6, method: 'tools/call', params: { name: 'read_app_workshop', arguments: { projectPath: source } } },
+    { id: 6, method: 'tools/call', params: { name: 'show_app_workshop', arguments: { projectPath: project } } },
     { id: 7, method: 'resources/read', params: { uri: 'ui://app-workshop/v2-sketch-review.html' } },
     { id: 8, method: 'resources/read', params: { uri: 'ui://app-workshop/stage5-review.html' } },
     { id: 9, method: 'resources/read', params: { uri: 'ui://app-workshop/stage2-review.html' } },
@@ -121,6 +121,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 14, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-asset-review.html' } },
     { id: 15, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-frame-animation.html' } },
     { id: 16, method: 'resources/read', params: { uri: 'ui://app-workshop/stage4-app-style-review.html' } },
+    { id: 17, method: 'resources/read', params: { uri: 'ui://app-workshop/project-workshop.html' } },
   ];
   const input = requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
   // 输出包含本地图集，给 base64 字节留出空间。
@@ -131,6 +132,9 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const tools = replies.find(({ id }) => id === 2).result.tools;
   const globalEntries = tools.filter((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global'));
   assert.deepEqual(globalEntries.map(({ name }) => name), ['open_app_workshop']);
+  const projectWorkshop = tools.find(({ name }) => name === 'show_app_workshop');
+  assert.deepEqual(projectWorkshop.inputSchema.required, ['projectPath']);
+  assert.equal(projectWorkshop.annotations.readOnlyHint, true);
   const fileEntry = tools.find(({ name }) => name === 'open_v1_entity_file');
   assert.deepEqual(fileEntry._meta['openai/ui'].entrypoints, [{ type: 'file', extensions: ['.appentity'] }]);
   const cardViewer = tools.find(({ name }) => name === 'show_v1_entity');
@@ -165,7 +169,12 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const stage4AppCard = tools.find(({ name }) => name === 'show_stage4_app_style_review');
   assert.equal(stage4AppCard._meta.ui.resourceUri, 'ui://app-workshop/stage4-app-style-review.html');
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage4_app_style_review')._meta.ui.visibility, ['app']);
-  assert.equal(replies.find(({ id }) => id === 6).result.isError, true);
+  const projectResult = replies.find(({ id }) => id === 6).result;
+  assert.deepEqual(projectResult._meta.ui, projectWorkshop._meta.ui);
+  assert.deepEqual(projectResult.structuredContent.workItems.map(({ id }) => id), ['scene']);
+  const [projectResource] = replies.find(({ id }) => id === 17).result.contents;
+  assert.equal(projectResource.uri, projectWorkshop._meta.ui.resourceUri);
+  assert.match(projectResource.text, /const projectView = true;/);
   assert.equal(tools.find(({ name }) => name === 'read_app_workshop_stage').annotations.readOnlyHint, true);
   const sidebarMask = readFileSync(join(output, 'skills/app-workflow-control/assets/workshop-sidebar-mask.png'));
   assert.notDeepEqual(sidebarMask, sideIcon);

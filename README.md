@@ -47,7 +47,7 @@ codex plugin add app-creator-workshop@app-creator
 
 安装后，用 Codex 打开目标项目，在聊天中调用 `$app-creator-workshop:app-creator-workflow`。从旧版迁移时，确认新市场中的插件可用后，可以移除旧插件和旧市场注册。已有的 `.workflow-control/` 工作流记录可继续使用。
 
-在 Codex 桌面版打开「App 制作工坊」，首页按横向流水线展示当前工作目录的七个研发阶段。点击阶段节点可只读预览已登记的方案、图片和其他交付文件。阶段 5 的人工审阅通过工坊卡片进行，支持编辑 V1 数据实体、确认结果或提交修改意见。[阶段 5 审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
+在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从该项目的 `.workflow-control/` 读取工作项，并在聊天中展示七个研发阶段。左侧的全局工坊入口也可以打开原有首页。点击阶段节点可只读预览已登记的方案、图片和其他交付文件。阶段 5 的人工审阅通过工坊卡片进行，支持编辑 V1 数据实体、确认结果或提交修改意见。[阶段 5 审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
 
 ## 能做什么
 

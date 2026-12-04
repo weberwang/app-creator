@@ -87,6 +87,7 @@
     'use strict';
 
     const fileView = /* ENTITY_FILE_VIEW */ false;
+    const projectView = /* PROJECT_WORKSHOP_VIEW */ false;
     /** 每个实体审阅界面有独立的状态和草稿。 */
     const elements = {
       panel: document.getElementById('entity-review'),
@@ -112,6 +113,7 @@
     let busy = false;
     let readGeneration = 0;
     let fileResourceUri = null;
+    let projectWorkshopOpened = false;
 
     /** 向宿主发送一条 MCP Apps 消息。 */
     function send(message) {
@@ -420,6 +422,21 @@
       }
     }
 
+    /** 项目面板只接收本次工具结果中的目录，后续消息不改变绑定。 */
+    function openProjectWorkshop(result) {
+      if (projectWorkshopOpened) return;
+      const snapshot = result?.structuredContent;
+      const projectPath = snapshot?.project?.path;
+      if (typeof projectPath !== 'string' || !projectPath || !Array.isArray(snapshot.workItems)
+        || !Array.isArray(snapshot.stages)) {
+        elements.connection.textContent = '未能读取项目工作流，请从项目聊天重新打开。';
+        return;
+      }
+      projectWorkshopOpened = true;
+      elements.connection.hidden = true;
+      createAppWorkshop({ callTool, projectPath }).show(snapshot);
+    }
+
     /** 接收宿主的协议答复和审阅入口通知，忽略其他来源的消息。 */
     function receive(event) {
       if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
@@ -435,6 +452,8 @@
         openEntityFile(message.params?.arguments?.file);
       } else if (fileView && message.method === 'ui/notifications/tool-result') {
         openEntityResult(message.params);
+      } else if (projectView && message.method === 'ui/notifications/tool-result') {
+        openProjectWorkshop(message.params);
       }
     }
 
@@ -466,7 +485,7 @@
     elements.handoff.addEventListener('click', () => { void requestHandoff(); });
     window.addEventListener('message', receive);
 
-    /** 工坊菜单显示首页，实体审阅界面等待宿主传入文件或工具结果。 */
+    /** 全局入口直接加载；文件与项目入口等待宿主传入各自的打开参数。 */
     async function initialize() {
       try {
         await request('ui/initialize', {
@@ -476,6 +495,8 @@
         send({ method: 'ui/notifications/initialized', params: {} });
         if (fileView) {
           elements.connection.textContent = '正在等待 Codex 加载实体…';
+        } else if (projectView) {
+          if (!projectWorkshopOpened) elements.connection.textContent = '正在等待 Codex 加载项目工作流…';
         } else {
           elements.connection.hidden = true;
           createAppWorkshop({ callTool }).show();

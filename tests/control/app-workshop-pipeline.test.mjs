@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { appWorkshopTools, callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+
+const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
 
 /** 经首页工具入口查询实际工作项已登记的阶段输出。 */
 function preview(repo, stageId, workItemPath) {
@@ -109,4 +113,61 @@ test('基础工程和整体验收只在对应的阶段节点展示登记产物',
   const final = await preview(repo, 'global-integration-validation', integrationPath);
   assert.ok(final.outputs.some(({ path, text }) => path === report && text.includes('最终验收记录')));
   assert.ok(!final.outputs.some(({ path }) => path === template));
+});
+
+test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一项目', async (t) => {
+  const first = await createFixture({ type: 'PAGE', id: 'first-project' });
+  const second = await createFixture({ type: 'PAGE', id: 'second-project' });
+  t.after(() => Promise.all([first.repo, second.repo].map((repo) => rm(repo, { recursive: true, force: true }))));
+
+  const work = await readWork(second.repo, second.workPath);
+  const plan = await put(second.repo, 'spec/second-plan.md', '第二项目的模块方案');
+  work.visual.modulePlanRef = await frozenReview(second.repo, plan);
+  await putJson(second.repo, second.workPath, work);
+
+  const show = (projectPath, workItemPath) => ({ name: 'show_app_workshop', arguments: {
+    projectPath, ...(workItemPath ? { workItemPath } : {}),
+  } });
+  const requests = [
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+    { id: 2, method: 'tools/list' },
+    { id: 3, method: 'tools/call', params: show(second.repo) },
+    { id: 4, method: 'tools/call', params: { name: 'read_app_workshop', arguments: { projectPath: second.repo } } },
+    { id: 5, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: {
+      projectPath: second.repo, workItemPath: second.workPath, stageId: 'scene-production',
+    } } },
+    { id: 6, method: 'tools/call', params: { name: 'read_app_workshop', arguments: {} } },
+    { id: 7, method: 'tools/call', params: show(first.repo) },
+    { id: 8, method: 'tools/call', params: show(second.repo, '../outside.json') },
+    { id: 9, method: 'tools/call', params: show(join(second.repo, 'missing')) },
+    { id: 10, method: 'tools/call', params: show('relative-project') },
+    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/project-workshop.html' } },
+  ];
+  // 服务进程启动目录属于第一个项目，入口显式传入第二个项目以检查项目隔离。
+  const processResult = spawnSync(process.execPath, [MCP], {
+    cwd: first.repo, encoding: 'utf8', windowsHide: true, timeout: 15000,
+    input: `${requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n')}\n`,
+  });
+  assert.equal(processResult.status, 0, processResult.error?.message || processResult.stderr);
+  const replies = new Map(processResult.stdout.trim().split(/\r?\n/).map((line) => {
+    const { id, result, error } = JSON.parse(line);
+    assert.ifError(error);
+    return [id, result];
+  }));
+
+  const tools = replies.get(2).tools;
+  const global = tools.find(({ name }) => name === 'open_app_workshop');
+  assert.deepEqual(global._meta['openai/ui'].entrypoints, [{ type: 'global' }]);
+  const entry = tools.find(({ name }) => name === 'show_app_workshop');
+  assert.equal(entry.title, '打开当前项目的工作流');
+  assert.ok(entry.inputSchema.required.includes('projectPath'));
+  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
+  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
+  assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
+  assert.deepEqual(replies.get(4).structuredContent.workItems.map(({ id }) => id), ['second-project']);
+  assert.ok(replies.get(5).structuredContent.outputs.some(({ path, text }) => path === plan && text.includes('第二项目')));
+  assert.deepEqual(replies.get(6).structuredContent.workItems.map(({ id }) => id), ['first-project']);
+  assert.deepEqual(replies.get(7).structuredContent.workItems.map(({ id }) => id), ['first-project']);
+  for (const id of [8, 9, 10]) assert.equal(replies.get(id).isError, true, `请求 ${id} 应被拒绝`);
+  assert.match(replies.get(11).contents[0].text, /read_app_workshop_stage/);
 });

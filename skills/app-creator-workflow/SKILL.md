@@ -25,6 +25,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 
 | 任务 | 入口 |
 | --- | --- |
+| 在项目聊天中打开当前项目的工作流 | 调用 `show_app_workshop`，以聊天当前项目的本地绝对根目录作为 `projectPath`，展示 `.workflow-control/` 中的工作项。 |
 | 阶段 5 提交用户审阅 | 用[工坊审阅卡片](../app-workflow-control/references/stage5-review-cards.md)展示需要确认、选稿或反馈的交付物，读取用户在卡片中的实际决定 |
 | 阶段 5 制定模块方案 | V1 先详细设计模块，明确目的、业务行为和[职责与契约](references/workflow.md#module-core-decisions)。新增或变化的可见交互用[多状态文字草图](references/workflow.md#v1-display-requirements)明确需求，再反推[数据层](references/workflow.md#module-data-layer)。列出本轮全部数据实体并[用工坊卡片逐项确认](references/module-entity-review.md)，处理完新增和修改后才继续 |
 | 核心体验已成形、V1 草案已成形且尚待定稿，或独立评审体验 | 用[体验方案审查](../app-experience-review/SKILL.md)推演一段实际经历。核心改动和必要的试验在 V1 收口，表现细化交给 V2 |

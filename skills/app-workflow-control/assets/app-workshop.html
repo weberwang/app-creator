@@ -162,8 +162,8 @@
   </section>
 </main>
 <script>
-  /** 工坊通过当前工作目录读取工作项和阶段输出。 */
-  function createAppWorkshop({ callTool }) {
+  /** 对话工坊始终使用打开时绑定的项目，全局首页由服务端解析默认目录。 */
+  function createAppWorkshop({ callTool, projectPath }) {
     const root = document.getElementById('app-workshop');
     const elements = {
       notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
@@ -263,7 +263,7 @@
       // 更新已有按钮的选择状态，保留键盘焦点和横向滚动位置。
       for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
       try {
-        const args = { stageId };
+        const args = { stageId, ...(projectPath && { projectPath }) };
         const workItemPath = fixedItem || currentData.current?.path;
         if (workItemPath) args.workItemPath = workItemPath;
         const data = await callTool('read_app_workshop_stage', args);
@@ -316,7 +316,7 @@
       elements.notice.classList.remove('is-error');
       elements.notice.textContent = '正在读取工作流…';
       try {
-        const args = {};
+        const args = projectPath ? { projectPath } : {};
         if (workItemPath) args.workItemPath = workItemPath;
         const data = await callTool('read_app_workshop', args);
         if (version !== requestVersion) return;
@@ -338,12 +338,17 @@
     elements.refresh.addEventListener('click', () => { void refresh(); });
     elements.select.addEventListener('change', () => { void refresh(elements.select.value); });
     return {
-      /** 首次打开时读取当前工作目录。 */
-      show() {
+      /** 对话入口直接显示工具结果；全局入口首次打开时再读取。 */
+      show(snapshot) {
         root.hidden = false;
         if (!started) {
           started = true;
-          void refresh();
+          if (snapshot) {
+            fixedItem = snapshot.selection === 'selected' ? snapshot.current.path : '';
+            render(snapshot);
+          } else {
+            void refresh();
+          }
         }
       },
       /** 面板切换后忽略仍在途的读取。 */

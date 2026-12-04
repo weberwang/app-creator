@@ -170,7 +170,7 @@ test('工坊切换已登记工作项并显示阻断', { timeout: 15000 }, async 
   await transitionWork({ repo, workItem: path, to: 'BLOCKED', args: { reason: '等待数据范围确认' } });
 
   const before = await readFile(join(repo, path), 'utf8');
-  const [selected, firstStage, ...rejected] = request(repo, [
+  const [selected, firstStage, otherProject, ...rejected] = request(repo, [
     tool('read_app_workshop', { workItemPath: path }),
     tool('read_app_workshop', { workItemPath: launch.metadata.workItemPath }),
     tool('read_app_workshop', { projectPath: other }),
@@ -185,6 +185,8 @@ test('工坊切换已登记工作项并显示阻断', { timeout: 15000 }, async 
   assert.deepEqual(result.current.blocking, ['等待数据范围确认']);
   assert.ok(result.warnings.some((warning) => warning.includes('damaged.json')));
   assert.equal(success(firstStage).current.stageId, 'commercial-initiation');
+  assert.equal(success(otherProject).project.path, await realpath(other));
+  assert.equal(success(otherProject).current, null);
   assert.ok(rejected.every(({ isError }) => isError));
   assert.match(rejected.at(-1).content[0].text, /工作项无法读取/);
   assert.doesNotMatch(rejected.at(-1).content[0].text, /不应回显的内容/);

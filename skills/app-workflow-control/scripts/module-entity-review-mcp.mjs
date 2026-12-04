@@ -10,7 +10,10 @@ import {
 } from './runtime/module-entity-review-store.mjs';
 import { formatEntityGrid } from './runtime/module-entity-review-grid.mjs';
 import { entityPanelTools, callEntityPanelTool, ENTITY_PANEL_UI, SHOW_ENTITY_TOOL } from './runtime/module-entity-panel-tools.mjs';
-import { appWorkshopTools, appWorkshopResources, readAppWorkshopResource, callAppWorkshopTool, READ_WORKSHOP_STAGE } from './runtime/app-workshop-tools.mjs';
+import {
+  appWorkshopTools, appWorkshopResources, readAppWorkshopResource, callAppWorkshopTool,
+  PROJECT_WORKSHOP_UI, READ_WORKSHOP_STAGE, SHOW_APP_WORKSHOP,
+} from './runtime/app-workshop-tools.mjs';
 import { readEntityPanelLink } from './runtime/module-entity-panel-links.mjs';
 import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, stage1ConceptReviewTools, STAGE1_CONCEPT_REVIEW_UI } from './runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW, stage2ReviewTools, STAGE2_REVIEW_UI } from './runtime/stage2-review-tools.mjs';
@@ -418,6 +421,10 @@ async function callTool(name, args, signal) {
   }
   if (appWorkshopTools.some((tool) => tool.name === name)) {
     const value = await callAppWorkshopTool(repo, name, args);
+    if (name === SHOW_APP_WORKSHOP) {
+      return { ...result(value, `已打开 ${value.project.name} 的工作流，共 ${value.workItems.length} 个工作项。`),
+        _meta: { ui: PROJECT_WORKSHOP_UI } };
+    }
     // 预览内容由面板读取结构化结果，避免把图片字节重复放进文本消息。
     return result(value, name === READ_WORKSHOP_STAGE ? '已读取阶段输出。' : undefined);
   }
@@ -479,7 +486,7 @@ async function dispatch(message) {
       send({ jsonrpc: '2.0', id, result: {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
-        serverInfo: { name: 'app-creator-workshop', version: '2.0.1' },
+        serverInfo: { name: 'app-creator-workshop', version: '2.1.0' },
         instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏全局视觉风格使用 show_stage4_style_review，非游戏 App 全局视觉风格使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;
