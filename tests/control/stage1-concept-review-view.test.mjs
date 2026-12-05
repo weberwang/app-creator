@@ -413,3 +413,38 @@ test('技术方案展示模板版本，提交结果必须绑定同一方案和�
   assert.match(instance.current().params.content[0].text, /阶段 3 技术方案/);
   assert.match(instance.current().params.content[0].text, /reviews\/architecture.json/);
 });
+
+test('旧技术方案卡可回读同一轮已保存的实体删除并自动交接', async () => {
+  const instance = await panel();
+  const token = 't'.repeat(32);
+  const entity = { id: 'global-entity:progress', title: '玩家进度', description: '**记录**进度', children: [] };
+  const deletion = { id: entity.id, label: entity.title, operation: 'delete' };
+  const plan = {
+    title: '阶段 3 技术方案', reviewKind: 'technical-plan', reviewText: '# 技术方案\n全局实体草案',
+    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
+    templateVersion: 'phaser-1.0', templateSha256: 'b'.repeat(64),
+    globalEntities: [entity], token, decision: 'PENDING', reviewVersion: 'same-round',
+    tabReview: { token, edits: [deletion] },
+  };
+  await open(instance, plan);
+  const saved = {
+    ...plan, decision: 'REJECTED', feedback: '删除「玩家进度」[global-entity:progress]',
+    decisionRef: { path: 'reviews/architecture.json', sha256: 'c'.repeat(64) },
+    globalEntities: [{ ...entity, descriptionHtml: '<p><strong>记录</strong>进度</p>' }],
+    reviewBodyHtml: '<h1>技术方案</h1><p>全局实体草案</p>',
+  };
+  // 拒绝分流仍须匹配原审阅轮次和实际提交的修改意见。
+  for (const mismatched of [{ ...saved, reviewVersion: 'different-round' }, { ...saved, feedback: '其他意见' }]) {
+    instance.getNode('approve').dispatch('click');
+    const submission = instance.current();
+    assert.equal(submission.params.arguments.feedback, saved.feedback);
+    await instance.deliver({ id: submission.id, result: { structuredContent: mismatched } });
+    assert.match(instance.getNode('notice').textContent, /无法读取/u);
+    assert.equal(instance.current().method, 'tools/call');
+  }
+  instance.getNode('approve').dispatch('click');
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: saved } });
+  assert.equal(instance.getNode('submitted-feedback').textContent, saved.feedback);
+  assert.equal(instance.current().method, 'ui/message');
+  assert.match(instance.current().params.content[0].text, /reviews\/architecture.json/u);
+});

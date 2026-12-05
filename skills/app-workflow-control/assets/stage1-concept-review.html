@@ -448,11 +448,10 @@
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
-        const matchesStructure = JSON.stringify(next?.items) === JSON.stringify(snapshot.items)
-          && JSON.stringify(next?.globalEntities) === JSON.stringify(snapshot.globalEntities)
-          && next?.reviewOverview === snapshot.reviewOverview && next?.reviewBodyHtml === snapshot.reviewBodyHtml;
+        // 轮次绑定源稿和草案，Markdown 渲染和章节结构可以随插件升级变化。
+        const matchesRound = next?.reviewVersion === snapshot.reviewVersion && next?.reviewKind === snapshot.reviewKind;
         const matchesTarget = snapshot.reviewKind
-          ? next?.reviewKind === snapshot.reviewKind && sameRef(next.reviewRef, snapshot.reviewRef)
+          ? sameRef(next?.reviewRef, snapshot.reviewRef)
             && next.reviewText === snapshot.reviewText
             && (snapshot.reviewKind !== 'core-loop' || sameRef(next.prototypeRef, snapshot.prototypeRef))
             && (snapshot.reviewKind !== 'technical-plan'
@@ -461,7 +460,9 @@
               || (JSON.stringify(next.options) === JSON.stringify(snapshot.options)
                 && (decision !== 'APPROVED' || next.selectedId === selectedId)))
           : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
-        if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== decision || !matchesTarget || !matchesStructure) {
+        const matchesFeedback = decision !== 'REJECTED' || next?.feedback === feedback.trim();
+        if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== decision
+          || !matchesRound || !matchesTarget || !matchesFeedback) {
           throw new Error('服务返回的审阅结果无法读取。');
         }
         snapshot = next;
