@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { callStage4StyleReviewTool, checkStage4StyleDraft, SHOW_STAGE4_APP_STYLE_REVIEW, SHOW_STAGE4_STYLE_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 
 const CLI = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
 
@@ -110,6 +112,31 @@ test('阶段 4 展示完整带图预设，出稿按实际选择并绑定当前�
   const rejected = await submit(updated, { decision: 'REJECTED', feedback: '保留高对比道具' });
   assert.equal(rejected.feedback, '保留高对比道具');
   assert.throws(gate, /未获确认/);
+});
+
+test('重置全局视觉审阅后旧令牌失效且出稿门恢复等待确认', async (t) => {
+  const { repo, workItemPath, card, submit, gate } = await fixture(t);
+  const initial = await card();
+  const choice = { decision: 'APPROVED', selectedId: 'papercraft:world-interaction:retro-earth' };
+  const approved = await submit(initial, choice);
+  assert.equal(gate().status, 'PASS');
+  const work = loadWork(repo, workItemPath);
+  const row = listProjectWorkshopReviewResults(repo, workItemPath, work)[0];
+  assert.equal(row.decision, 'APPROVED');
+  assert.equal(row.resettable, true);
+  await withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, row));
+  assert.throws(gate, /未获确认/);
+  await assert.rejects(submit(initial, choice), /轮次/);
+  assert.equal(JSON.parse(await readFile(join(repo, approved.decisionRef.path), 'utf8')).decision, 'APPROVED');
+  const fresh = await card();
+  await submit(fresh, choice);
+  assert.equal(gate().status, 'PASS');
+  const oldRoot = work.evidenceRoot;
+  const returned = { ...work, evidenceRoot: `${oldRoot}-return-1`, returnRecord: { evidenceRoot: oldRoot }, globalState: 'RETURN' };
+  const historical = listProjectWorkshopReviewResults(repo, workItemPath, returned);
+  assert.equal(historical.length, 1);
+  assert.equal(historical[0].decision, 'APPROVED');
+  assert.equal(historical[0].resettable, false);
 });
 
 test('推荐必须来自预设并关联当前游戏工程的调研', async (t) => {

@@ -4,13 +4,28 @@ import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { after, before } from 'node:test';
 import { appWorkshopTools, callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { bindImplementation, createFixture, frozenReview, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
 import { completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
+
+let resetPreviewDirectory;
+const originalResetPreviewDirectory = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+
+// 重置预览令牌写入临时插件目录，测试不会污染本机插件状态。
+before(async () => {
+  resetPreviewDirectory = await mkdtemp(join(tmpdir(), 'workshop-reset-previews-'));
+  process.env.WORKSHOP_RESET_PREVIEWS_DIR = resetPreviewDirectory;
+});
+
+after(async () => {
+  if (originalResetPreviewDirectory === undefined) delete process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+  else process.env.WORKSHOP_RESET_PREVIEWS_DIR = originalResetPreviewDirectory;
+  await rm(resetPreviewDirectory, { recursive: true, force: true });
+});
 
 /** 经项目工具入口查询实际工作项已登记的阶段输出。 */
 function preview(repo, stageId, workItemPath) {
@@ -21,6 +36,96 @@ function preview(repo, stageId, workItemPath) {
 function resetTool(repo, operation, args) {
   return callAppWorkshopTool(`${operation}_app_workshop_reset`, { projectPath: repo, ...args });
 }
+
+test('阶段 5 的 V 阶段只读取指定模块的对应材料并安全展示图片', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'home-preview' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const second = await initializeWork({ repo, args: {
+    id: 'settings-preview', stack: 'flutter', type: 'PAGE', objective: '设置页面',
+  } });
+  const work = await readWork(repo, workPath);
+  const other = await readWork(repo, second.metadata.workItemPath);
+  for (const [item, label] of [[work, '首页'], [other, '设置']]) {
+    item.visual.stage = 'V4';
+    item.globalState = 'REVIEW';
+    const plan = await putJson(repo, `preview/${item.workItemId}-plan.json`, {
+      workItemId: item.workItemId, purpose: `${label} 方案`, description: '<script>alert(1)</script>',
+    });
+    const target = await put(repo, `preview/${item.workItemId}-design.png`, syntheticDesignPng(label, 32, 32));
+    const design = await putJson(repo, `preview/${item.workItemId}-design.json`, {
+      workItemId: item.workItemId, entries: [{ id: 'view', targetRef: await frozenReview(repo, target) }],
+    });
+    const assets = await put(repo, `preview/${item.workItemId}-assets.md`, `${label} 资源审阅`);
+    item.visual.modulePlanRef = await frozenReview(repo, plan);
+    item.visual.moduleDesignRef = await frozenReview(repo, design);
+    item.assetReviewRef = await frozenReview(repo, assets);
+    await putJson(repo, item === work ? workPath : second.metadata.workItemPath, item);
+  }
+  const read = (path, visualStage) => callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'scene-production', workItemPath: path, visualStage,
+  });
+  const v1 = read(workPath, 'V1');
+  assert.equal(v1.workItemPath, workPath);
+  assert.equal(v1.visualStage, 'V1');
+  assert.deepEqual(v1.outputs.map(({ path }) => path), ['preview/home-preview-plan.json']);
+  assert.match(v1.outputs[0].html, /首页 方案/);
+  assert.match(v1.outputs[0].html, /&lt;script&gt;/);
+  const v2 = read(workPath, 'V2');
+  assert.deepEqual(v2.outputs.map(({ path }) => path), ['preview/home-preview-design.json', 'preview/home-preview-design.png']);
+  assert.match(v2.outputs[1].imageData, /^data:image\/png;base64,/);
+  assert.deepEqual(read(second.metadata.workItemPath, 'V2').outputs.map(({ path }) => path),
+    ['preview/settings-preview-design.json', 'preview/settings-preview-design.png']);
+  assert.deepEqual(read(workPath, 'V4').outputs.map(({ path }) => path), ['preview/home-preview-assets.md']);
+  assert.deepEqual(read(workPath, 'V5').outputs, []);
+  assert.throws(() => callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'foundation-engineering', workItemPath: workPath, visualStage: 'V2',
+  }), /视觉阶段预览/);
+  const originalDesign = work.visual.moduleDesignRef;
+  work.invalidatedRefs = [{ path: originalDesign.path, state: 'V2' }];
+  await putJson(repo, workPath, work);
+  assert.deepEqual(read(workPath, 'V2').outputs, []);
+});
+
+test('阶段 5 非视觉模块直接展示已登记的实施方案', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'MODULE', id: 'api-preview' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const plan = await putJson(repo, 'preview/api-plan.json', { workItemId: work.workItemId, title: '接口实施方案' });
+  work.planningRef = await frozenReview(repo, plan);
+  await putJson(repo, workPath, work);
+  const result = preview(repo, 'scene-production', workPath);
+  assert.equal(result.workItemPath, workPath);
+  assert.equal(result.visualStage, undefined);
+  assert.ok(result.outputs.some(({ path, html }) => path === plan && html.includes('接口实施方案')));
+});
+
+test('游戏多目标场景按阶段预览关联资源并跳过失效和损坏图片', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'SCENE', stack: 'phaser', id: 'scene-preview' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  work.visual.stage = 'V4';
+  const first = await put(repo, 'preview/scene-first.png', syntheticDesignPng('one', 32, 32));
+  const second = await put(repo, 'preview/scene-second.png', syntheticDesignPng('two', 32, 32));
+  const asset = await put(repo, 'preview/scene-asset.png', syntheticDesignPng('asset', 32, 32));
+  const assetReview = await putJson(repo, 'preview/scene-assets.json', {
+    workItemId: work.workItemId, objectId: work.visual.objectId, assets: [
+      { assetId: 'enemy', assetType: 'image', output: asset, outputSha256: (await frozenReview(repo, asset)).sha256 },
+    ],
+  });
+  work.visual.targets = [
+    { targetId: 'one', referenceTarget: await frozenReview(repo, first), assetReviewRef: await frozenReview(repo, assetReview), reviews: {} },
+    { targetId: 'two', referenceTarget: await frozenReview(repo, second), reviews: {} },
+  ];
+  work.invalidatedRefs = [{ path: second, state: 'V2' }];
+  await putJson(repo, workPath, work);
+  const read = (visualStage) => callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'scene-production', workItemPath: workPath, visualStage,
+  });
+  assert.deepEqual(read('V2').outputs.map(({ path }) => path), [first]);
+  assert.deepEqual(read('V4').outputs.map(({ path }) => path), [assetReview, asset]);
+  await put(repo, asset, '伪造的图片');
+  assert.deepEqual(read('V4').outputs.map(({ path }) => path), [assetReview]);
+});
 
 test('任务阶段重置先预览、默认保留文件，并拒绝过期或跨项目确认', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'reset-check' });
@@ -374,6 +479,12 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   const applyReset = tools.find(({ name }) => name === 'apply_app_workshop_reset');
   assert.equal(applyReset.annotations.destructiveHint, true);
   assert.deepEqual(applyReset._meta.ui.visibility, ['app']);
+  const previewReviewReset = tools.find(({ name }) => name === 'preview_app_workshop_review_reset');
+  assert.equal(previewReviewReset.annotations.readOnlyHint, true);
+  assert.ok(previewReviewReset.inputSchema.required.includes('reviewId'));
+  const applyReviewReset = tools.find(({ name }) => name === 'apply_app_workshop_review_reset');
+  assert.equal(applyReviewReset.annotations.destructiveHint, true);
+  assert.deepEqual(applyReviewReset._meta.ui.visibility, ['app']);
   assert.equal(entry.title, '打开当前项目的工作流');
   assert.ok(entry.inputSchema.required.includes('projectPath'));
   assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
@@ -386,5 +497,5 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   for (const id of [8, 9, 10]) assert.equal(replies.get(id).isError, true, `请求 ${id} 应被拒绝`);
   assert.equal(replies.get(12).isError, true);
   assert.match(replies.get(11).contents[0].text, /read_app_workshop_stage/);
-  assert.match(replies.get(11).contents[0].text, /apply_app_workshop_reset/);
+  assert.match(replies.get(11).contents[0].text, /apply_app_workshop_review_reset/);
 });

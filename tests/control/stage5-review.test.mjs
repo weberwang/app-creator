@@ -4,7 +4,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { callStage5ReviewTool, listGenericWorkshopReviewResults, resetGenericWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
@@ -69,6 +70,59 @@ test('通用卡片在适用阶段送审，用户决定不会推进工作项', as
   }
   await save({ stage: 'V3', kind: 'decomposition' });
   await assert.rejects(call('show_stage5_review'), /当前视觉阶段/);
+});
+
+test('同阶段各卡审阅可独立预览与重置，旧令牌失效且兄弟卡的决定保持有效', async (t) => {
+  const { repo, workPath, manifestPath, call, save } = await setup(t);
+  const otherPath = 'approval/display.json';
+  await save({ reviewId: 'main', title: '模块方案' });
+  await save({ reviewId: 'display', title: '显示需求', kind: 'display-requirements' }, otherPath);
+  const first = await call('show_stage5_review');
+  const other = await call('show_stage5_review', { workItemPath: workPath, manifestPath: otherPath });
+  const firstDecision = await call('submit_stage5_review', { token: first.token, decision: 'APPROVED' });
+  await call('submit_stage5_review', { token: other.token, decision: 'REJECTED', feedback: '调整失败状态' });
+  const work = await readWork(repo, workPath);
+  const original = await readFile(join(repo, firstDecision.decisionRef.path));
+  const rows = listGenericWorkshopReviewResults(repo, workPath, work);
+  assert.equal(rows.length, 2);
+  const main = rows.find(({ title }) => title === '模块方案');
+  assert.equal(main.decision, 'APPROVED');
+  assert.equal(main.visualStage, 'V1');
+  assert.equal(main.phaseId, 'scene-production');
+  assert.equal(main.resettable, true, main.resetReason);
+  assert.equal(rows.find(({ title }) => title === '显示需求').feedback, '调整失败状态');
+  await withWorkLock(repo, workPath, () => resetGenericWorkshopReview(repo, workPath, work, main));
+  await assert.rejects(call('submit_stage5_review', { token: first.token, decision: 'APPROVED' }), /审阅版本已变化/);
+  await assert.rejects(resetGenericWorkshopReview(repo, workPath, work, main), /请重新预览/);
+  assert.deepEqual(await readFile(join(repo, firstDecision.decisionRef.path)), original);
+  assert.equal(call('read_stage5_review').decision, 'PENDING');
+  assert.equal(call('read_stage5_review', { workItemPath: workPath, manifestPath: otherPath }).decision, 'REJECTED');
+  const refreshed = listGenericWorkshopReviewResults(repo, workPath, work);
+  assert.equal(refreshed.find(({ id }) => id === main.id).decision, 'PENDING');
+  const reopened = await call('show_stage5_review');
+  assert.equal(reopened.decision, 'PENDING');
+});
+
+test('冻结引用已消费决定时禁止单卡重置，历史轮次仍可预览', async (t) => {
+  const { repo, workPath, call } = await setup(t);
+  const card = await call('show_stage5_review');
+  const decided = await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  const frozen = await putJson(repo, 'approval/frozen.json', { approval: { userMessageRef: decided.userMessageRef } });
+  const work = await readWork(repo, workPath);
+  work.planningRef = await frozenReview(repo, frozen);
+  await putJson(repo, workPath, work);
+  let row = listGenericWorkshopReviewResults(repo, workPath, work)[0];
+  assert.equal(row.resettable, false);
+  assert.match(row.resetReason, /已被.*使用/);
+  await assert.rejects(resetGenericWorkshopReview(repo, workPath, work, row), /已被.*使用/);
+  delete work.planningRef;
+  work.evidenceRoot += '-V2-r1';
+  work.visual.stage = 'V2';
+  await putJson(repo, workPath, work);
+  row = listGenericWorkshopReviewResults(repo, workPath, work)[0];
+  assert.equal(row.decision, 'APPROVED');
+  assert.equal(row.resettable, false);
+  assert.match(row.resetReason, /历史证据轮次/);
 });
 
 test('阶段 4、6、7 的工程证据按工作项和层级绑定，统一确认只登记本卡决定', async (t) => {
@@ -296,6 +350,10 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   const receipt = JSON.parse(await readFile(join(repo, decision.decisionRef.path), 'utf8'));
   assert.deepEqual(receipt.decompositionDecisionRef, approved.decisionRef);
   assert.equal(call('read_stage5_review').decision, 'APPROVED');
+  const decompositionRow = listGenericWorkshopReviewResults(repo, workPath, await readWork(repo, workPath))
+    .find(({ kind }) => kind === 'decomposition');
+  assert.equal(decompositionRow.resettable, false);
+  assert.match(decompositionRow.resetReason, /布局卡使用/);
   // 布局版本改号并保留实际修改参数，从独立卡片确认返工后的版本。
   const { action: _action, ...adjustedNode } = adjustment;
   await save({ ...layout, title: '调整后的正式布局', v3: { canvas, nodes: [nodes[0], { ...nodes[1], ...adjustedNode }],

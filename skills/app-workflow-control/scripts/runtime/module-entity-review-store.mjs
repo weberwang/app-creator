@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, assertModuleEntityReview, entityReviewDesignSha256, entityReviewScopeSha256, hasEntityConfirmation, isEntityReviewDecisionRef, moduleReviewEntities } from './module-entity-review.mjs';
 
 /** 决议、属性动作与待处理状态沿用模块方案中的机器值。 */
@@ -56,14 +57,22 @@ function loadSession(repo, { plan: planPath, review: reviewPath }) {
   }
   const exists = existsSync(repoPath(repo, reviewPath).absolute);
   if (!exists && plan.entityReview !== undefined) assertEntityReviewIdentity(plan, plan.entityReview);
-  const review = exists ? readReviewRecord(repo, reviewPath) : {
+  let review = exists ? readReviewRecord(repo, reviewPath) : {
     schemaVersion: '1.0', workItemId: plan.workItemId, objectId: plan.objectId,
     confirmations: [...(plan.entityReview?.confirmations ?? [])], requests: [],
     // 返工继续绑定完整方案，上一轮请求保留在上一轮记录中。
     finalizationDesignSha256: plan.entityReview?.finalizationDesignSha256,
   };
   assertEntityReviewIdentity(plan, review);
-  return { plan, review, exists, entities: moduleReviewEntities(plan), planSha256: createHash('sha256').update(raw).digest('hex') };
+  const reset = readEntityReviewReset(repo, plan);
+  const digest = createHash('sha256').update(raw);
+  if (reset && (!review.finalizationDecisionRef || review.finalizationDecisionRef === reset.decisionRef)) {
+    // 旧确认留在历史记录，当前表单必须重新读取版本后才能提交。
+    review = { ...review, confirmations: [] };
+    for (const field of ['finalizedAt', 'finalizationDecisionRef', 'finalizationPlanSha256', 'finalizationDataSha256']) delete review[field];
+    digest.update(reset.decisionRef);
+  }
+  return { plan, review, exists, entities: moduleReviewEntities(plan), planSha256: digest.digest('hex') };
 }
 
 /** 当前方案的封存摘要失效时，面板恢复显示逐项审阅状态。 */

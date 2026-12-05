@@ -8,6 +8,8 @@ import { advanceGameStage } from '../../skills/app-workflow-control/scripts/runt
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 
 /** 在隔离项目通过阶段 1，生成真实可校验的阶段 2 工件。 */
 async function fixture(t) {
@@ -107,4 +109,36 @@ test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利�
   const done = await advance(2, { ...spec, approval: updated.approval });
   assert.match(done.metadata.progress, /^进度 3·/);
   await assert.rejects(card(core), /不处于游戏产品定义阶段/);
+});
+
+test('单卡重置盈利模式只作废当前决定，核心循环继续有效', async (t) => {
+  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype } = await fixture(t);
+  const modeCard = await card(monetization);
+  const mode = await submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' });
+  const loop = await submit(await card(core), { decision: 'APPROVED' });
+  const work = loadWork(repo, workItemPath);
+  const results = listProjectWorkshopReviewResults(repo, workItemPath, work);
+  assert.deepEqual(results.map(({ title, decision }) => [title, decision]), [['盈利模式', 'APPROVED'], ['核心循环试玩', 'APPROVED']]);
+  const chosen = results.find(({ title }) => title === '盈利模式');
+  assert.equal(chosen.resettable, true);
+  await withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen));
+  assert.equal((await card(monetization, 'read_stage2_review')).decision, 'PENDING');
+  assert.deepEqual((await card(core, 'read_stage2_review')).approval, loop.approval);
+  await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' }), /轮次已变化/);
+  await assert.rejects(withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen)), /变化/);
+
+  const spec = {
+    productRef: await put('docs/reset-product.md', '验证单卡重置。'), prototypeRef: prototype,
+    gameLoop: { start: '进入矿区', action: '收集矿石', resolution: '返回船舱', feedback: '显示结算', result: '矿石入库' },
+    approval: loop.approval, monetizationReview: mode.approval,
+  };
+  await assert.rejects(advance(2, spec), /重置后须重新确认/);
+  await assert.rejects(advance(2, { ...spec, monetizationReview: undefined }), /重置后须重新确认/);
+  await put(monetization.briefPath, '修订后的盈利模式说明');
+  await card(monetization);
+  await assert.rejects(advance(2, { ...spec, monetizationReview: undefined }), /重置后须重新确认/);
+  const freshMode = await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'none' });
+  await advance(2, { ...spec, monetizationReview: freshMode.approval });
+  const history = listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath));
+  assert.ok(history.every(({ resettable }) => !resettable));
 });

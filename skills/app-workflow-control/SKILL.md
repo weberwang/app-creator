@@ -24,7 +24,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 从零游戏在阶段 2 用 `show_stage2_review` 收集盈利模式选择和当前原型的核心循环试玩确认。按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)归档两次决定。
 - 从零游戏在阶段 3 走查技术方案后，用 `show_stage3_review` 送审方案和固定模板版本。按[阶段 3 审阅卡片](references/game-project-stages.md#stage-3-technical-plan-review)登记决定后推进基础工程。
 - 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_workflow_evidence_review` 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。
-- 在工坊面板重置任务阶段时，先按[阶段重置与可选清理](references/workshop-stage-reset.md)预览失效范围和文件。仅移动本次确认中明确选中且通过核对的文件，保留恢复清单。
+- 在工坊面板按阶段查看审阅结果，并按[审阅重置规范](references/workshop-stage-reset.md)预览和重置指定审阅。任务阶段回退也先预览失效范围和文件，仅移动本次确认中明确选中且通过核对的文件，保留恢复清单。
 - 从零游戏项目的阶段 1–3、人工确认和回退按[游戏项目阶段](references/game-project-stages.md)执行，后续工作项绑定相同项目及架构模板。每次触发工作流后最终答复末行只写一行进度，例如 `进度 5/V1·待确认`。非视觉省略 V，发布用 `发布`。优先复用已知状态或 `metadata.progress`，未知时仅调用一次 `status --progress`，仍未知写 `进度 未登记`。纯查询未触发工作流时省略。
 
 ## CLI

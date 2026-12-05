@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
-import { STAGES } from './constants.mjs';
+import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
+import { listWorkshopReviewResults } from './workshop-review-results.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
 const MAX_READ = 8 * 1024 * 1024;
@@ -62,18 +63,28 @@ function manifestFor(file, work, stage) {
 }
 
 /** 节点只读取当前项目工作项中已登记的阶段产物。 */
-export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } = {}) {
+export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage, ...other } = {}) {
   if (!STAGES.includes(stageId)) throw new WorkflowError('阶段标识无效');
   if (Object.keys(other).length) throw new WorkflowError('只接受当前目录内的工作项路径');
+  if (visualStage !== undefined && (stageId !== 'scene-production' || !workItemPath || !VISUAL_STAGES.includes(visualStage))) {
+    throw new WorkflowError('视觉阶段预览须指定阶段 5 的工作项和 V1–V5');
+  }
   const root = realpathSync(repo);
   const dashboard = readAppWorkshop(root, { workItemPath });
   const current = dashboard.current;
-  if (!current) return { stageId, outputs: [], unavailableCount: 0 };
+  if (!current) return { stageId, outputs: [], reviews: [], unavailableCount: 0 };
+  if (visualStage && (current.stageId !== 'scene-production' || !current.visualStage)) throw new WorkflowError('当前工作项没有视觉阶段');
+  const identity = stageId === 'scene-production' ? { workItemPath: current.path, ...(visualStage && { visualStage }) } : {};
+  const showModuleArtifacts = Boolean(visualStage || (stageId === 'scene-production' && current.stageId === stageId && !current.visualStage));
   const outputs = [];
   const seen = new Set();
   let unavailableCount = 0;
   let total = 0;
   let readCount = 0;
+  // 尚未进入的阶段不能展示未来或其他模块的材料。
+  if (visualStage && VISUAL_STAGES.indexOf(visualStage) > VISUAL_STAGES.indexOf(current.visualStage)) {
+    return { stageId, ...identity, outputs, reviews: [], unavailableCount };
+  }
 
   /** 只从冻结清单读取小型 JSON，复用统一的项目边界、摘要和失效检查。 */
   function frozenManifest(ref, invalidated, work) {
@@ -123,12 +134,13 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     }
   }
 
-  /** 清单只用于定位关联文件，此入口只添加 Markdown 预览。 */
+  /** 读取已登记文件，模块预览包括 JSON、Markdown 及经核验的图片。 */
   function add(ref, title, invalidated, work, phase) {
     const path = typeof ref === 'string' ? ref : ref?.path;
     if (typeof path !== 'string') return null;
     const extension = extname(path).toLowerCase();
-    if (!MARKDOWN_EXTENSIONS.has(extension) && extension !== '.json') return null;
+    const image = Boolean(showModuleArtifacts && IMAGE_TYPES[extension]);
+    if (!MARKDOWN_EXTENSIONS.has(extension) && extension !== '.json' && !image) return null;
     // 重复和超量引用也消耗读取预算，防止畸形清单放大磁盘访问。
     if (readCount++ >= MAX_OUTPUTS * 3 || outputs.length >= MAX_OUTPUTS) { unavailableCount += 1; return null; }
     const file = readReference(root, ref, invalidated);
@@ -138,7 +150,17 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     const key = fileIdentityKey(root, file.path);
     if (seen.has(key)) return null;
     seen.add(key);
-    if (extension === '.json') return manifest;
+    if (image) {
+      const size = 4 * Math.ceil(file.bytes.length / 3);
+      if (!matchesImage(extension, file.bytes) || file.bytes.length > MAX_IMAGE || total + size > MAX_TOTAL) {
+        unavailableCount += 1;
+        return null;
+      }
+      outputs.push({ title, path: file.path, kind: 'image', imageData: `data:${IMAGE_TYPES[extension]};base64,${file.bytes.toString('base64')}` });
+      total += size;
+      return null;
+    }
+    if (extension === '.json' && (!showModuleArtifacts || !manifest)) return manifest;
     let limit = Math.min(MAX_TEXT, file.bytes.length);
     do {
       const truncated = limit < file.bytes.length;
@@ -150,12 +172,13 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
         unavailableCount += 1;
         return null;
       }
-      const html = renderWorkshopMarkdown(decoded);
+      // JSON 也属于实际登记产物，按代码文本安全渲染，不能执行其中的 HTML 或链接。
+      const html = renderWorkshopMarkdown(extension === '.json' ? decoded.split('\n').map((line) => `    ${line}`).join('\n') : decoded);
       const size = Buffer.byteLength(html, 'utf8');
       if (total + size <= MAX_TOTAL) {
         outputs.push({ title, path: file.path, kind: 'markdown', html, truncated });
         total += size;
-        return null;
+        return manifest;
       }
       // HTML 转义和标记会膨胀，缩短源内容后重新渲染以保持有效结构。
       limit = Math.floor(limit / 2);
@@ -183,6 +206,10 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     for (const entry of Array.isArray(manifest.entries) ? manifest.entries.slice(0, MAX_OUTPUTS * 3) : []) {
       if (entry?.targetRef) add(entry.targetRef, entry.id || '设计目标', invalidated, work);
       if (entry?.designRef) add(entry.designRef, entry.id || '设计稿', invalidated, work);
+      if (visualStage && entry?.outputRef) add(entry.outputRef, entry.id || '制作产物', invalidated, work);
+      if (visualStage) for (const target of Array.isArray(entry?.additionalTargets) ? entry.additionalTargets.slice(0, MAX_OUTPUTS) : []) {
+        if (target?.targetRef) add(target.targetRef, entry.id || '补充设计目标', invalidated, work);
+      }
     }
     for (const baseline of Array.isArray(manifest.baselines) ? manifest.baselines.slice(0, MAX_OUTPUTS) : []) {
       if (baseline?.ref) add(baseline.ref, '视觉基线', invalidated, work);
@@ -190,10 +217,17 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     for (const target of Array.isArray(manifest.approvedTargetRefs) ? manifest.approvedTargetRefs.slice(0, MAX_OUTPUTS) : []) {
       if (target) add(target, '已确认目标', invalidated, work);
     }
+    if (visualStage === 'V4') for (const asset of Array.isArray(manifest.assets) ? manifest.assets.slice(0, MAX_OUTPUTS) : []) {
+      if (asset?.assetType === 'image' && typeof asset.output === 'string') {
+        const ref = { path: asset.output, ...(asset.outputSha256 && { sha256: asset.outputSha256 }) };
+        add(ref, asset.assetId || '正式资源', invalidated, work);
+      }
+    }
   }
 
   const workItems = [];
-  for (const item of dashboard.workItems.filter((entry) => entry.projectId === current.projectId)) {
+  for (const item of dashboard.workItems.filter((entry) => entry.projectId === current.projectId
+    && (stageId !== 'scene-production' || entry.path === current.path))) {
     let work;
     try { work = readJson(root, item.path, '工作项'); } catch { unavailableCount += 1; continue; }
     if (work?.workItemId !== item.id || work.projectId !== item.projectId || work.stageId !== item.stageId) {
@@ -204,7 +238,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     for (const ref of Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs : []) {
       try { invalidated.add(fileIdentityKey(root, ref.path)); } catch { /* 忽略无效失效记录。 */ }
     }
-    workItems.push({ work, invalidated });
+    workItems.push({ work, invalidated, workItemPath: item.path });
   }
   // 在文本之前收集视觉稿，避免文档占满预览预算而遗漏主要交付物。
   if (stageId === 'foundation-engineering') {
@@ -219,6 +253,44 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
       if (manifest) addChildren(manifest, work, invalidated);
     }
     if (work.stageId !== stageId) continue;
+    if (visualStage) {
+      const visual = work.visual || {};
+      const reviews = visual.reviews || {};
+      const refs = {
+        V1: [[visual.modulePlanRef, '模块方案'], [visual.functionBaselineRef, '功能基线'], [visual.sceneDesignRef, '场景设计']],
+        V2: [[visual.displayPlanDraftRef, '显示设计方案'], [visual.displayPlanReviewRef, '显示方案审阅'],
+          [visual.moduleDesignRef, '模块设计清单'], [visual.moduleDesignReviewRef, '模块设计审阅'], [reviews.V2, 'V2 审阅记录']],
+        V3: [[visual.levelAssemblyRef, '关卡制作交接'], [visual.levelAssemblySnapshotRef, '关卡交接记录'],
+          [reviews.V3Decomposition, 'V3 拆解审阅'], [reviews.V3Layout, 'V3 布局审阅'],
+          ...(Array.isArray(visual.supplementalDecompositionReviews) ? visual.supplementalDecompositionReviews : [])
+            .map((ref) => [ref, '补充拆解审阅'])],
+        V4: [[work.assetReviewRef, '资源审阅记录'], [reviews.V4, 'V4 审阅记录']],
+        V5: [[visual.moduleRuntimeRef, '模块运行记录'], [visual.integrationEvidenceRef, '模块集成证据'], [reviews.V5, 'V5 审阅记录']],
+      };
+      // 计划及工程证据绑定工作项的当前阶段，历史阶段只展示已冻结的独立引用。
+      if (visual.stage === visualStage) refs[visualStage].push(
+        [work.planningRef, '实施计划'], [work.implementationPackageRef, '实施包'], [work.evidenceRef, '验收证据清单'],
+        [visual.domainEvidenceRef, '领域设计记录'],
+      );
+      const targets = [...(Array.isArray(visual.targets) ? visual.targets : []),
+        ...(Array.isArray(visual.hud?.targets) ? visual.hud.targets : [])].slice(0, MAX_OUTPUTS * 3);
+      for (const target of targets) {
+        if (!target || typeof target !== 'object') continue;
+        if (visualStage === 'V2') refs.V2.push([target.referenceTarget, target.targetId || '场景设计目标']);
+        if (visualStage === 'V4') refs.V4.push([target.assetReviewRef, target.targetId || '场景资源审阅']);
+        for (const [name, ref] of Object.entries(target.reviews || {})) {
+          if (name === visualStage || (visualStage === 'V3' && ['V3Decomposition', 'V3Layout'].includes(name))) {
+            refs[visualStage].push([ref, `${target.targetId || '场景目标'} ${name} 审阅`]);
+          }
+        }
+      }
+      for (const [ref, title] of refs[visualStage]) {
+        if (!ref) continue;
+        const manifest = add(ref, title, invalidated, work);
+        if (manifest) addChildren(manifest, work, invalidated);
+      }
+      continue;
+    }
     for (const [ref, title] of [
       [work.planningRef, '实施计划'], [work.implementationPackageRef, '实施包'],
       [stageId === 'foundation-engineering' && work.globalVisualBaselineRef, '全局视觉基线'],
@@ -238,5 +310,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
       if (target?.referenceTarget) add(target.referenceTarget, target.targetId || '场景目标', invalidated, work);
     }
   }
-  return { stageId, outputs, unavailableCount };
+  const reviews = workItems.flatMap(({ work, workItemPath }) =>
+    listWorkshopReviewResults(root, workItemPath, work, stageId, visualStage));
+  return { stageId, ...identity, outputs, reviews, unavailableCount };
 }

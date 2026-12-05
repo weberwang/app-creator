@@ -1,0 +1,137 @@
+import { createHash } from 'node:crypto';
+import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
+import { productionIdentity } from './production-scope.mjs';
+import { withWorkLock } from './work-lock.mjs';
+import { readEntityReviewReset, saveEntityReviewReset } from './entity-review-reset.mjs';
+import { assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
+
+const visualReviews = {
+  V2: ['V2', 'target', '正式稿选稿'],
+  V3Decomposition: ['V3', 'decomposition', '拆解审阅'],
+  V3Layout: ['V3', 'layout', '布局审阅'],
+  V4: ['V4', 'imported-assets', '资源导入审阅'],
+  V5: ['V5', 'runtime-acceptance', '模块运行验收'],
+};
+
+/** 标识符属于卡片，同批次的新决定通过指纹区分。 */
+function specialRow(workItemPath, options) {
+  const id = createHash('sha256').update(JSON.stringify([workItemPath, options.kind])).digest('hex');
+  const fingerprint = createHash('sha256').update(JSON.stringify([options.decision, options.source])).digest('hex');
+  return { id, workItemPath, phaseId: 'scene-production', fingerprint, ...options };
+}
+
+/** 专项结果必须仍绑定当前模块，且以工作项登记的实际文件摘要为准。 */
+function boundRecord(repo, work, ref, label, requireObject = true) {
+  if (!ref) return null;
+  try {
+    const path = productionIdentity(repo, ref, label);
+    const record = readJson(repo, path, label);
+    return record.workItemId === work.workItemId && (!requireObject || record.objectId === work.visual.objectId) ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 没有交互卡片的正式决定也可预览，已经登记至工作项的冻结决定只能查看。 */
+function frozenVisualReviews(repo, workItemPath, work) {
+  const visual = work.visual;
+  const rows = [];
+  const invalidated = new Set((work.invalidatedRefs ?? []).map((ref) => ref?.path));
+  const sources = [{ reviews: visual.reviews, candidateId: visual.candidateId },
+    ...(Array.isArray(visual.targets) ? visual.targets : []),
+    ...(Array.isArray(visual.hud?.targets) ? visual.hud.targets : [])];
+  for (const target of sources) {
+    // 目标清单中的空位和无效条目无需审阅。
+    if (!target || typeof target !== 'object') continue;
+    const { reviews, targetId, candidateId } = target;
+    for (const [name, [stage, purpose, title]] of Object.entries(visualReviews)) {
+      const ref = reviews?.[name];
+      if (!ref || invalidated.has(ref.path)) continue;
+      const record = boundRecord(repo, work, ref, title);
+      if (!record || record.stage !== stage || record.purpose !== purpose
+        || record.targetId !== targetId || record.candidateId !== candidateId) continue;
+      addFrozen(ref, record, stage, targetId ? `${targetId} · ${title}` : title);
+    }
+  }
+  const moduleDesign = visual.moduleDesignReviewRef;
+  if (moduleDesign && visual.moduleDesignRef && !invalidated.has(moduleDesign.path)) {
+    const record = boundRecord(repo, work, moduleDesign, '模块设计稿审阅', false);
+    if (record?.stage === 'V2' && record.subjectRef?.path === visual.moduleDesignRef?.path
+      && record.subjectRef?.sha256 === visual.moduleDesignRef.sha256) addFrozen(moduleDesign, record, 'V2', '模块设计稿审阅');
+  }
+  return rows;
+
+  /** 核对决定格式并保留消息身份，供列表合并同一决定。 */
+  function addFrozen(ref, record, visualStage, title) {
+    const decision = String(record.decision).toUpperCase();
+    if (record.schemaVersion !== '1.0' || !['APPROVED', 'REJECTED'].includes(decision)
+      || typeof record.userMessageRef !== 'string' || !record.userMessageRef.trim()) return;
+    rows.push(specialRow(workItemPath, {
+      kind: `frozen:${ref.path}`, visualStage, title, decision, resettable: false, frozen: true,
+      resetReason: '此决定已登记为工作项的冻结依据。',
+      source: ref, reviewPath: ref.path, userMessageRef: record.userMessageRef,
+      summary: record.userText, feedback: record.feedback, selectedId: record.candidateId,
+    }));
+  }
+}
+
+/** 草图审阅和实体终审各有自己的登记合同，分别显示实际决定。 */
+export function listSpecialWorkshopReviewResults(repo, workItemPath, work) {
+  if (work.stageId !== 'scene-production' || !work.visual) return [];
+  const visual = work.visual;
+  const rows = [];
+  const plan = boundRecord(repo, work, visual.modulePlanRef, '模块方案');
+  if (plan?.entityReview || plan?.dataLayer?.records?.length) {
+    let sealed = false;
+    try {
+      assertFinalizedModuleEntityReview(plan);
+      sealed = Boolean(plan.entityReview?.finalizationDecisionRef) && !readEntityReviewReset(repo, plan);
+    } catch { /* 未封存或摘要对不上，不视为有效确认。 */ }
+    const resettable = sealed && visual.stage === 'V1' && ['PROPOSAL', 'REVIEW', 'RETURN', 'BLOCKED'].includes(work.globalState);
+    rows.push(specialRow(workItemPath, {
+      kind: 'entity-review', visualStage: 'V1', title: '数据实体审阅', decision: sealed ? 'APPROVED' : 'PENDING',
+      resettable, resetReason: sealed && !resettable ? '此实体决定已进入后续模块阶段。' : undefined,
+      source: visual.modulePlanRef, reviewPath: visual.modulePlanRef.path,
+      summary: `数据实体 ${Array.isArray(plan.dataLayer?.records) ? plan.dataLayer.records.length : 0} 项`,
+    }));
+  }
+  const draft = boundRecord(repo, work, visual.displayPlanDraftRef, 'V2 草图');
+  if (draft || visual.displayPlanReviewRef) {
+    const record = boundRecord(repo, work, visual.displayPlanReviewRef, 'V2 草图审阅');
+    const decision = record?.stage === 'V2' && record.purpose === 'display-plan'
+      && ['APPROVED', 'REJECTED'].includes(record.decision) ? record.decision : 'PENDING';
+    const requiresReview = Array.isArray(draft?.sketches)
+      && new Set(draft.sketches.map((sketch) => typeof sketch?.state === 'string' ? sketch.state.trim() : '').filter(Boolean)).size > 1;
+    if (decision !== 'PENDING' || requiresReview) {
+      const resettable = decision !== 'PENDING' && visual.stage === 'V2'
+        && ['PROPOSAL', 'REVIEW'].includes(work.globalState) && !visual.moduleDesignReviewRef;
+      rows.push(specialRow(workItemPath, {
+        kind: 'display-plan', visualStage: 'V2', title: '多状态草图审阅', decision, resettable,
+        resetReason: decision !== 'PENDING' && !resettable ? '草图决定已交给下一环或工作项当前不能重新送审。' : undefined,
+        source: visual.displayPlanReviewRef ?? visual.displayPlanDraftRef, reviewPath: visual.displayPlanReviewRef?.path,
+        feedback: decision === 'REJECTED' ? record.feedback : undefined,
+      }));
+    }
+  }
+  return rows.concat(frozenVisualReviews(repo, workItemPath, work));
+}
+
+/** 调用方持有工作项锁。仅撤销选中决定，既有草图或模块方案保持可复用。 */
+export async function resetSpecialWorkshopReview(repo, workItemPath, work, row, reason) {
+  if (row.kind === 'entity-review') {
+    return withWorkLock(repo, row.source.path, async () => {
+      const plan = boundRecord(repo, work, row.source, '模块方案');
+      if (!plan) throw new WorkflowError('模块方案已变化，请重新预览');
+      await saveEntityReviewReset(repo, plan, reason);
+    });
+  }
+  const visual = work.visual;
+  work.invalidatedRefs ??= [];
+  if (!work.invalidatedRefs.some(({ path }) => path === visual.displayPlanReviewRef.path)) {
+    work.invalidatedRefs.push({ path: visual.displayPlanReviewRef.path, state: 'V2' });
+  }
+  delete visual.displayPlanReviewRef;
+  work.revision += 1;
+  visual.displayPlanDraftRevision = work.revision;
+  await atomicWriteJson(repo, workItemPath, work);
+}

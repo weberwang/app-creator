@@ -33,13 +33,13 @@ test('视觉工作项从所选阶段开始回退，预览不改写文件且保�
   assert.equal(await readFile(join(repo, 'review/v2.json'), 'utf8'), '上游记录');
 });
 
-test('目标阶段限定在当前工作项，禁止发布、未来阶段及重复回退', async (t) => {
+test('目标阶段限定在当前工作项，禁止发布和未来阶段，返工时可以重新预览', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'FOUNDATION' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = loadWork(repo, workPath);
   assert.deepEqual(resetTargets(work).map(({ id }) => id), ['foundation-engineering']);
   assert.deepEqual(resetTargets({ ...work, workItemType: 'RELEASE' }), []);
-  assert.deepEqual(resetTargets({ ...work, globalState: 'RETURN' }), []);
+  assert.deepEqual(resetTargets({ ...work, globalState: 'RETURN' }).map(({ id }) => id), ['foundation-engineering']);
   assert.throws(() => planWorkshopReset(repo, workPath, work, 'V5', '重新设计'), /不能重置/);
   const plan = planWorkshopReset(repo, workPath, work, 'foundation-engineering', '重做基础工程');
   await withWorkLock(repo, workPath, () => commitWorkshopReset(repo, workPath, plan));

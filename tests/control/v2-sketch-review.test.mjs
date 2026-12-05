@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { checkVisualDraft, advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
 import { createFixture, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
@@ -11,10 +12,14 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   const { repo, workPath: workItemPath } = await createFixture({ type: 'PAGE', id: 'sketch-review' });
   const tokens = await mkdtemp(join(tmpdir(), 'v2-sketch-tokens-'));
   const previous = process.env.V2_SKETCH_REVIEW_TOKENS_DIR;
+  const previousReset = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
   process.env.V2_SKETCH_REVIEW_TOKENS_DIR = tokens;
+  process.env.WORKSHOP_RESET_PREVIEWS_DIR = join(tokens, 'resets');
   t.after(async () => {
     if (previous === undefined) delete process.env.V2_SKETCH_REVIEW_TOKENS_DIR;
     else process.env.V2_SKETCH_REVIEW_TOKENS_DIR = previous;
+    if (previousReset === undefined) delete process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+    else process.env.WORKSHOP_RESET_PREVIEWS_DIR = previousReset;
     await Promise.all([rm(repo, { recursive: true, force: true }), rm(tokens, { recursive: true, force: true })]);
   });
   await prepareFormalVisualFixture({ repo, workPath: workItemPath });
@@ -68,9 +73,30 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   assert.deepEqual(approved.researchContext, revised.researchContext);
   const receipt = JSON.parse(await readFile(join(repo, current.visual.displayPlanReviewRef.path), 'utf8'));
   assert.match(receipt.userMessageRef, /^codex-panel:/);
+
+  const { reviews } = callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2',
+  });
+  const sketchReview = reviews.find(({ title }) => title === '多状态草图审阅');
+  assert.equal(sketchReview.decision, 'APPROVED');
+  const reset = await callAppWorkshopTool('preview_app_workshop_review_reset', {
+    projectPath: repo, workItemPath, reviewId: sketchReview.id, reason: '重新审阅多状态草图',
+  });
+  await callAppWorkshopTool('apply_app_workshop_review_reset', { projectPath: repo, token: reset.token });
+  const resetWork = await readWork(repo, workItemPath);
+  assert.equal(resetWork.visual.stage, 'V2');
+  assert.deepEqual(resetWork.visual.displayPlanDraftRef, current.visual.displayPlanDraftRef);
+  assert.equal(resetWork.visual.displayPlanReviewRef, undefined);
+  assert.equal(JSON.parse(await readFile(join(repo, current.visual.displayPlanReviewRef.path), 'utf8')).decision, 'APPROVED');
+  assert.throws(gate, /人工确认/);
+  await assert.rejects(submit(revised.token, 'APPROVED'), /变化/);
+  const reopened = await show();
+  assert.equal(reopened.decision, 'PENDING');
+  assert.equal((await submit(reopened.token, 'APPROVED')).decision, 'APPROVED');
+
   await putJson(repo, planPath, { ...plan, designSummary: '再次修改' });
   assert.throws(gate, /草图已变化/);
-  await assert.rejects(submit(revised.token, 'APPROVED'), /更新|变化/);
+  await assert.rejects(submit(reopened.token, 'APPROVED'), /更新|变化/);
 });
 
 test('单一显示状态无需人工审阅，相同状态的多张草图仍计为一个状态', { timeout: 90000 }, async (t) => {

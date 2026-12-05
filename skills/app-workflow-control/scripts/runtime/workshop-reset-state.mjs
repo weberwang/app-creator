@@ -5,7 +5,7 @@ import { planReturn, commitReturn } from './workflow-return.mjs';
 
 /** 返回当前工作项实际支持的阶段，其他工作项各自处理自己的回退。 */
 export function resetTargets(work) {
-  if (!work || work.workItemType === 'RELEASE' || work.globalState === 'RETURN' || work.globalState === 'RELEASING') return [];
+  if (!work || work.workItemType === 'RELEASE' || work.globalState === 'RELEASING') return [];
   if (work.visual && work.stageId === 'scene-production') {
     const index = VISUAL_STAGES.indexOf(work.visual.stage);
     return VISUAL_STAGES.slice(0, index + 1).map((id) => ({ id, label: `阶段 5 · ${id}` }));

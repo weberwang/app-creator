@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
@@ -6,11 +6,8 @@ import { atomicWriteJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { collectResetFiles } from './workshop-reset-files.mjs';
+import { readResetPreview, saveResetPreview, saveResetReceipt } from './workshop-reset-previews.mjs';
 import { commitWorkshopReset, planWorkshopReset } from './workshop-reset-state.mjs';
-
-const MAX_PREVIEWS = 64;
-const PREVIEW_TTL = 10 * 60 * 1000;
-const previews = new Map();
 
 /** 用于验证预览时看到的完整工作项、失效范围和文件计划。 */
 function fingerprint(value) {
@@ -50,15 +47,11 @@ async function readReset(repo, args) {
   return { input, work, plan, files, warnings, hash };
 }
 
-/** 预览只读项目文件，授权令牌只保存在当前插件进程并短期有效。 */
+/** 预览只读项目文件，确认令牌暂存在插件数据目录。 */
 export async function previewWorkshopReset(projectPath, args) {
   const repo = realpathSync(projectPath);
   const { input, work, plan, files, warnings, hash } = await readReset(repo, args);
-  const expires = Date.now() + PREVIEW_TTL;
-  for (const [token, preview] of previews) if (preview.expires <= Date.now()) previews.delete(token);
-  if (previews.size >= MAX_PREVIEWS) previews.delete(previews.keys().next().value);
-  const token = randomUUID();
-  previews.set(token, { repo, input, hash, expires });
+  const token = await saveResetPreview({ repo, input, hash });
   return {
     token, target: input.targetStage, workItemId: work.workItemId,
     affectedStages: plan.affectedStages.map((id) => ({
@@ -145,13 +138,15 @@ function moveResetFiles(repo, recoveryPath, snapshot, entries) {
 /** 只执行当前项目的有效预览。锁内重算整个方案，旧卡和重复确认都不能再清理。 */
 export async function applyWorkshopReset(projectPath, token, signal) {
   const repo = realpathSync(projectPath);
-  const preview = previews.get(token);
-  if (!preview || preview.repo !== repo || preview.expires <= Date.now()) {
-    throw new WorkflowError('重置预览已过期或不属于当前项目，请重新预览');
-  }
-  if (preview.result) return preview.result;
-  return withWorkLock(repo, preview.input.workItemPath, async () => {
+  const initial = readResetPreview(repo, token);
+  if (initial.mode === 'review') throw new WorkflowError('该预览只可用于重置指定审阅');
+  if (initial.result) return initial.result;
+  return withWorkLock(repo, initial.input.workItemPath, async () => {
     signal?.throwIfAborted();
+    const preview = readResetPreview(repo, token);
+    if (preview.input.workItemPath !== initial.input.workItemPath || preview.hash !== initial.hash) {
+      throw new WorkflowError('重置预览已变化，请重新预览');
+    }
     if (preview.result) return preview.result;
     const snapshot = await readReset(repo, preview.input);
     if (snapshot.hash !== preview.hash) throw new WorkflowError('受影响范围或文件已变化，请重新预览');
@@ -173,7 +168,12 @@ export async function applyWorkshopReset(projectPath, token, signal) {
         warnings.push('恢复回执写入失败，可按恢复目录中的预览清单核对实际备份文件。');
       }
     }
-    preview.result = { reset: true, targetStage: preview.input.targetStage, recoveryPath, ...moved, warnings };
-    return preview.result;
+    const result = { reset: true, targetStage: preview.input.targetStage, ...(recoveryPath && { recoveryPath }), ...moved, warnings };
+    try {
+      await saveResetReceipt(token, preview, result);
+    } catch {
+      warnings.push('重置已完成，无法保存重复提交回执。');
+    }
+    return result;
   });
 }

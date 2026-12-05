@@ -193,9 +193,8 @@ function checkCompletedStages(repo, work, count, completedStageIds) {
   }
 }
 
-/** 返工后只接受当前审阅轮次的决定，已冻结的上游阶段继续读取原确认。 */
+/** 返工和单卡重置后只接受受影响审阅的当前决定，已冻结的上游继续读取原确认。 */
 function checkCurrentReturnApprovals(repo, work, phase, spec) {
-  if (!work.gameReturnReason) return;
   const source = getWorkSource(work);
   if (!source) throw new WorkflowError('回退审阅缺少当前工作项来源');
   const workKey = digest(fileIdentityKey(repo, source));
@@ -203,16 +202,23 @@ function checkCurrentReturnApprovals(repo, work, phase, spec) {
     && spec.approval?.targetRef?.sha256 === spec.conceptRef?.sha256 ? spec.approval : spec.finalApproval;
   const approvals = phase === 1 ? [[finalConcept, 'stage1-concept-reviews', '']]
     : phase === 2 ? [[spec.approval, 'stage2-reviews', 'core-loop-'],
-      ...(spec.monetizationReview ? [[spec.monetizationReview, 'stage2-reviews', 'monetization-']] : [])]
+      [spec.monetizationReview, 'stage2-reviews', 'monetization-']]
       : [[spec.approval, 'stage3-reviews', 'technical-plan-']];
   for (const [approval, directory, prefix] of approvals) {
     const ref = approval?.cardDecisionRef;
     const slotPath = `${repoPath(repo, work.evidenceRoot).relative}/${directory}/active-${prefix}${workKey}.json`;
-    if (!ref?.path || !existsSync(repoPath(repo, slotPath).absolute)) throw new WorkflowError('回退后须重新确认当前阶段的审阅卡');
+    if (!existsSync(repoPath(repo, slotPath).absolute)) {
+      if (work.gameReturnReason && approval) throw new WorkflowError('回退后须重新确认当前阶段的审阅卡');
+      continue;
+    }
     const slot = readJson(repo, slotPath, '回退后的审阅轮次');
+    if (!approval && !slot.reviewReset && prefix === 'monetization-') continue;
+    if (!work.gameReturnReason && !slot.reviewReset) continue;
     const revision = work.revision - Number(work.globalState === 'BLOCKED');
-    if (slot.revision !== revision || slot.decisionRef?.sha256 !== ref.sha256
-      || slot.decisionRef?.path !== ref.path) throw new WorkflowError('回退后须重新确认当前阶段的审阅卡');
+    if (!ref?.path || slot.revision !== revision || slot.decisionRef?.sha256 !== ref.sha256
+      || slot.decisionRef?.path !== ref.path) {
+      throw new WorkflowError(work.gameReturnReason ? '回退后须重新确认当前阶段的审阅卡' : '重置后须重新确认当前阶段的审阅卡');
+    }
   }
 }
 

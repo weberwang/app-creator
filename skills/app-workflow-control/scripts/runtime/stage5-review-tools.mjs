@@ -1,9 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
@@ -563,6 +563,172 @@ function boundState(binding, verifyFiles = true) {
   const slot = currentSlot(current);
   if (!slot || slot.generation !== binding.generation) throw new WorkflowError('审阅版本已变化，请重新打开卡片');
   return { current, content, slot };
+}
+
+/** 沿控制器生成的证据轮次回读历史卡片，不把目录中的决定当成新的审批。 */
+function reviewRoots(work) {
+  const roots = new Set();
+  const add = (root) => {
+    if (typeof root !== 'string') return;
+    let current = root;
+    for (let index = 0; index < 32 && current; index += 1) {
+      roots.add(current);
+      const parent = current.replace(/(?:-V[245]-r\d+|-return-\d+)$/, '');
+      if (parent === current) break;
+      current = parent;
+    }
+  };
+  add(work.evidenceRoot);
+  add(work.returnRecord?.evidenceRoot);
+  return [...roots];
+}
+
+/** 提取冻结记录中的实际引用，跟踪其他工作项的消费者。 */
+function reviewReferences(value, paths) {
+  if (Array.isArray(value)) {
+    for (const item of value) reviewReferences(item, paths);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string' && ['path', 'targetRef', 'resultPath', 'outputFile', 'foundationWorkItemPath'].includes(key)) {
+      paths.push(item);
+    } else if (key === 'files' && Array.isArray(item)) {
+      for (const file of item) typeof file === 'string' ? paths.push(file) : reviewReferences(file, paths);
+    } else reviewReferences(item, paths);
+  }
+}
+
+/** 冻结链使用审阅消息或决定文件时，保持原卡有效并提示从对应工作流返工。 */
+function reviewConsumed(repo, work, row, slots) {
+  if (slots.some((slot) => slot.decompositionDecisionRef?.path === row.decisionRef?.path
+    && slot.decompositionDecisionRef?.sha256 === row.decisionRef?.sha256)) return '审阅已被布局卡使用。';
+  const queue = [work];
+  const itemsDir = repoPath(repo, '.workflow-control/work-items').absolute;
+  try {
+    if (existsSync(itemsDir)) {
+      const dir = lstatSync(itemsDir);
+      if (!dir.isDirectory() || dir.isSymbolicLink()) return '无法核对工作项引用。';
+      for (const name of readdirSync(itemsDir)) {
+        if (!name.endsWith('.json')) continue;
+        const path = `.workflow-control/work-items/${name}`;
+        if (fileIdentityKey(repo, path) === fileIdentityKey(repo, row.workItemPath)) continue;
+        const file = repoPath(repo, path).absolute;
+        if (!lstatSync(file).isFile() || lstatSync(file).size > 2 * 1024 * 1024) return '无法核对其他工作项。';
+        queue.push(readJson(repo, path, '工作项'));
+      }
+    }
+    const visited = new Set();
+    for (let index = 0; index < queue.length; index += 1) {
+      if (index > 1000 || visited.size > 500) return '冻结引用范围超出检查上限。';
+      const record = queue[index];
+      const data = JSON.stringify(record);
+      if ((row.userMessageRef && data.includes(row.userMessageRef))
+        || (row.decisionRef?.path && data.includes(row.decisionRef.path))) return '审阅已被工作项或冻结记录使用。';
+      const paths = [];
+      reviewReferences(record, paths);
+      for (const path of paths) {
+        if (!path.toLowerCase().endsWith('.json')) continue;
+        const normalized = repoPath(repo, path).relative;
+        const key = fileIdentityKey(repo, normalized);
+        if (visited.has(key)) continue;
+        visited.add(key);
+        const file = repoPath(repo, normalized).absolute;
+        if (!existsSync(file) || !lstatSync(file).isFile() || lstatSync(file).size > 2 * 1024 * 1024) {
+          return '无法完整核对冻结引用。';
+        }
+        queue.push(readJson(repo, normalized, '冻结引用'));
+      }
+    }
+  } catch {
+    return '无法完整核对冻结引用。';
+  }
+  return '';
+}
+
+/** 以工作项身份和证据轮次校验审阅槽，历史记录保留可读但不允许重置。 */
+export function listGenericWorkshopReviewResults(repo, workItemPath, work) {
+  const root = projectRoot(repo);
+  const canonicalWorkItem = repoPath(root, workItemPath, '工作项路径').relative;
+  const rows = [];
+  const allSlots = [];
+  for (const evidenceRoot of reviewRoots(work)) {
+    let directory;
+    try { directory = repoPath(root, `${evidenceRoot}/stage5-card-reviews`).absolute; } catch { continue; }
+    if (!existsSync(directory) || !lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) continue;
+    for (const name of readdirSync(directory).filter((entry) => /^[a-f0-9]{64}\.json$/.test(entry)).slice(0, 500)) {
+      const path = `${evidenceRoot}/stage5-card-reviews/${name}`;
+      try {
+        const file = repoPath(root, path).absolute;
+        if (!lstatSync(file).isFile() || lstatSync(file).size > 1024 * 1024) continue;
+        const slot = readJson(root, path, '审阅槽');
+        let manifest;
+        try { manifest = JSON.parse(readReferenced(root, slot.manifestRef, '审阅清单', 1024 * 1024).bytes.toString('utf8')); } catch { /* 清单已变化时保留原决定摘要。 */ }
+        const record = slot.decisionRef
+          ? JSON.parse(readReferenced(root, slot.decisionRef, '审阅决定', 1024 * 1024).bytes.toString('utf8'))
+          : manifest;
+        if (!record || record.workItemId !== work.workItemId || typeof record.reviewId !== 'string'
+          || (Object.hasOwn(EVIDENCE_STAGES, record.stage)
+            ? EVIDENCE_STAGES[record.stage].kind !== record.kind
+            : !KINDS[record.stage]?.includes(record.kind))) continue;
+        const binding = { repo: root, workItemPath: canonicalWorkItem, workItemId: work.workItemId,
+          evidenceRoot, stage: record.stage, kind: record.kind, reviewId: record.reviewId,
+          manifestRef: slot.manifestRef, decompositionDecisionRef: slot.decompositionDecisionRef };
+        if (slotKey(binding) !== name.slice(0, -5) || slot.slotKey !== name.slice(0, -5)
+          || typeof slot.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(slot.generation)) continue;
+        const decision = currentDecision(binding, slot);
+        if (manifest && (manifest.workItemId !== work.workItemId || manifest.stage !== record.stage
+          || manifest.kind !== record.kind || manifest.reviewId !== record.reviewId)) continue;
+        const phaseId = Object.hasOwn(EVIDENCE_STAGES, record.stage)
+          ? EVIDENCE_STAGES[record.stage].stageId : 'scene-production';
+        if (!Object.hasOwn(EVIDENCE_STAGES, record.stage) && !Object.hasOwn(KINDS, record.stage)) continue;
+        const row = {
+          id: slot.slotKey, title: manifest?.title || record.reviewId, phaseId,
+          ...(/^V[1-5]$/.test(record.stage) && { visualStage: record.stage }),
+          kind: record.kind, reviewId: record.reviewId, decision: decision?.decision ?? 'PENDING',
+          ...(decision?.feedback && { feedback: decision.feedback }),
+          ...(decision?.selectedId && { selectedId: decision.selectedId }),
+          ...(manifest?.items && { items: manifest.items }),
+          ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef }),
+          manifestRef: slot.manifestRef, workItemPath: canonicalWorkItem, evidenceRoot,
+          fingerprint: digest(Buffer.from(JSON.stringify(slot))),
+        };
+        allSlots.push(slot);
+        rows.push(row);
+      } catch { /* 身份、摘要或格式无效的记录不能作为真实审阅结果。 */ }
+    }
+  }
+  for (const row of rows) {
+    let reason = '';
+    if (row.decision === 'PENDING') reason = '当前审阅正在等待确认。';
+    else if (row.evidenceRoot !== work.evidenceRoot) reason = '此结果属于历史证据轮次。';
+    else if (work.globalState === 'PASSED' || work.globalState === 'COMPLETE') reason = '当前工作项已通过或完成。';
+    else {
+      try {
+        const current = loadCurrent(root, { workItemPath: canonicalWorkItem, manifestPath: row.manifestRef.path });
+        if (!currentSlot(current.binding) || current.binding.manifestRef.sha256 !== row.manifestRef.sha256) reason = '审阅版本已变化。';
+      } catch { reason = '当前阶段无法重新打开此审阅。'; }
+    }
+    if (!reason) reason = reviewConsumed(root, work, row, allSlots);
+    row.resettable = !reason;
+    if (reason) row.resetReason = reason;
+  }
+  return rows.sort((left, right) => left.title.localeCompare(right.title, 'zh-CN') || left.id.localeCompare(right.id));
+}
+
+/** 在调用方持有工作项锁时只刷新目标审阅槽，旧令牌和图集导出不再有效。 */
+export async function resetGenericWorkshopReview(repo, workItemPath, work, row) {
+  const actual = loadWork(repo, workItemPath);
+  if (JSON.stringify(actual) !== JSON.stringify(work)) throw new WorkflowError('工作项已变化，请重新预览');
+  const current = listGenericWorkshopReviewResults(repo, workItemPath, actual)
+    .find((entry) => entry.id === row?.id && entry.fingerprint === row?.fingerprint);
+  if (!current) throw new WorkflowError('审阅结果已变化，请重新预览');
+  if (!current.resettable) throw new WorkflowError(current.resetReason || '当前审阅无法重置');
+  const path = `${current.evidenceRoot}/stage5-card-reviews/${current.id}.json`;
+  const old = readJson(repo, path, '审阅槽');
+  await atomicWriteJson(repo, path, { schemaVersion: old.schemaVersion, slotKey: old.slotKey,
+    generation: randomUUID(), manifestRef: old.manifestRef,
+    ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) });
 }
 
 /** 单个决定不可覆盖，重试相同决定只返回既有记录。 */

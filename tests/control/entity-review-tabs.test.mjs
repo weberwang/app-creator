@@ -116,7 +116,7 @@ function panelText(node) {
   return [node.textContent ?? '', ...node.children.map(panelText)].join(' ');
 }
 
-test('项目面板只渲染当前阶段的 Markdown，较晚的旧响应不会覆盖预览', async () => {
+test('项目面板预览当前阶段审阅结果，较晚的旧响应不会覆盖', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
   await panel.deliver({ id: panel.current().id, result: {} });
   const current = { path: '.workflow-control/work-items/example.json', title: '当前报名模块', stageId: 'requirements-scope' };
@@ -146,25 +146,21 @@ test('项目面板只渲染当前阶段的 Markdown，较晚的旧响应不会�
   assert.equal(stageButtons[1].attributes.get('aria-pressed'), 'true');
   await panel.deliver({ id: second.id, result: { structuredContent: {
     stageId: 'requirements-scope',
-    outputs: [
-      { title: '需求清单', path: 'spec/requirements.md', kind: 'markdown', html: renderWorkshopMarkdown('# 已登记的需求\n\n**范围**') },
-      { title: '技术记录', path: 'spec/record.json', kind: 'text', text: '机器记录正文' },
-      { title: '非全局图片', path: 'spec/example.png', kind: 'image', imageData: 'data:image/png;base64,AA==' },
-    ],
+    reviews: [{ id: 'requirements', title: '需求审阅', workItemPath: current.path,
+      decision: 'APPROVED', summary: '已确认范围', resettable: true }],
+    outputs: [{ title: '普通文档', kind: 'markdown', html: '<p>不能当成审阅结果</p>' }],
   } } });
   await panel.deliver({ id: first.id, result: { structuredContent: {
     stageId: 'commercial-initiation',
-    outputs: [{ title: '立项方案', path: 'spec/concept.md', kind: 'markdown', html: renderWorkshopMarkdown('# 晚到的第一阶段输出') }],
+    reviews: [{ id: 'old', title: '旧阶段审阅', workItemPath: current.path, decision: 'PENDING' }],
   } } });
   const cards = panel.getNode('workshop-preview-content').children;
   assert.equal(cards.length, 1);
-  assert.match(panelText(cards[0]), /需求清单/);
-  const markdown = cards[0].children.find((node) => node.className === 'workshop-output-markdown');
-  assert.match(markdown.innerHTML, /<h1>已登记的需求<\/h1>/);
-  assert.match(markdown.innerHTML, /<strong>范围<\/strong>/);
+  assert.match(panelText(cards[0]), /需求审阅.*已确认.*已确认范围/);
+  assert.doesNotMatch(panelText(cards[0]), /普通文档|旧阶段审阅/);
 });
 
-test('第 4 阶段展示全局视觉设计稿和补充 Markdown', async () => {
+test('阶段没有登记审阅时显示空状态', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
   await panel.deliver({ id: panel.current().id, result: {} });
   const stageId = 'foundation-engineering';
@@ -173,19 +169,11 @@ test('第 4 阶段展示全局视觉设计稿和补充 Markdown', async () => {
     stages: [{ id: stageId, number: 4, label: '基础工程与架构实现', status: 'active' }],
   } } });
   panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
-  const imageData = 'data:image/png;base64,AA==';
-  await panel.deliver({ id: panel.current().id, result: { structuredContent: { stageId, outputs: [
-    { title: '全局视觉设计稿', path: 'design/baseline.png', kind: 'image', imageData },
-    { title: '设计说明', path: 'design/baseline.md', kind: 'markdown', html: renderWorkshopMarkdown('# 说明') },
-    { title: '无效图片地址', path: 'design/invalid.png', kind: 'image', imageData: './invalid.png' },
-  ] } } });
+  await panel.deliver({ id: panel.current().id, result: { structuredContent: { stageId, reviews: [],
+    outputs: [{ title: '独立文档', kind: 'markdown', html: '<p>非审阅</p>' }] } } });
   const cards = panel.getNode('workshop-preview-content').children;
-  assert.equal(cards.length, 2);
-  const design = cards[0].children.find(({ tagName }) => tagName === 'img');
-  assert.equal(design.src, imageData);
-  assert.equal(design.alt, '全局视觉设计稿');
-  assert.match(panelText(cards[1]), /设计说明/);
-  assert.equal(panel.getNode('workshop-preview-status').textContent, '1 张全局视觉设计稿，1 份 Markdown 文档');
+  assert.equal(cards.length, 0);
+  assert.match(panel.getNode('workshop-preview-status').textContent, /暂无审阅记录/);
 });
 
 test('Markdown 预览渲染表格和代码，并将文档中的原始标签和图片保留为文字', () => {
@@ -229,175 +217,155 @@ test('聊天面板隐藏当前工作项，刷新和阶段预览沿用项目路�
   assert.equal(request.params.arguments.workItemPath, first.path);
 });
 
-test('重置先预览阶段及文件，选项变更使旧预览失效，确认后才执行', async () => {
+test('审阅之间切换并预览对应审阅后才能确认重置', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
-  const current = { path: '.workflow-control/work-items/one.json', id: 'one', title: '报名模块', stageId: 'scene-production',
-    visualStage: 'V3',
-    resetTargets: [{ id: 'V1', label: 'V1 方案' }, { id: 'V3', label: 'V3 拆解' }] };
-  const dashboard = { project: { path: 'E:/projects/target' }, current, workItems: [current],
+  const current = { path: 'work/one.json', projectId: 'p', stageId: 'scene-production', title: '报名模块', visualStage: 'V3' };
+  const dashboard = { project: { path: 'E:/project' }, current, workItems: [current],
     stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
   await panel.deliver({ id: panel.current().id, result: {} });
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
-  const node = (id) => panel.getNode(`workshop-reset-${id}`);
-  const stage = panel.getNode('workshop-stages').children[0];
-  const v3 = stage.children[2].children[2].children[1];
-  assert.equal(v3.disabled, false);
-  v3.dispatch('click');
+  panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  const stageRequest = panel.current();
+  await panel.deliver({ id: stageRequest.id, result: { structuredContent: {
+    stageId: 'scene-production', workItemPath: current.path, visualStage: 'V3',
+    reviews: [
+      { id: 'decomposition', title: '拆解审阅', workItemPath: current.path, decision: 'APPROVED', summary: '拆解已确认', resettable: true },
+      { id: 'layout', title: '布局审阅', workItemPath: current.path, decision: 'REJECTED', feedback: '移动标题', resettable: true },
+    ],
+  } } });
+  const tabs = panel.getNode('workshop-review-tabs');
+  assert.deepEqual(tabs.children.map(({ textContent }) => textContent), ['拆解审阅', '布局审阅']);
+  tabs.children[1].dispatch('click');
+  assert.match(panelText(panel.getNode('workshop-preview-content')), /布局审阅.*修改意见已提交.*移动标题/);
+  const reviewCard = panel.getNode('workshop-preview-content').children[0];
+  reviewCard.children.find(({ className }) => className === 'workshop-review-reset').dispatch('click');
+  const node = (id) => panel.getNode('workshop-reset-' + id);
   assert.equal(node('panel').hidden, false);
-  assert.match(node('target').textContent, /V3.*报名模块/);
-  assert.equal(node('reason').focused, true);
-  assert.equal(node('workflow').checked, false);
-  assert.equal(node('engineering').checked, false);
-  node('preview').dispatch('click');
-  assert.match(node('status').textContent, /填写重置原因/);
-  node('reason').value = '调整拆解';
-  node('workflow').checked = true;
-  node('engineering').checked = true;
+  assert.equal(node('target').textContent, '布局审阅');
+  assert.doesNotMatch(panel.text, /id="workshop-reset-(?:workflow|engineering|item)"/);
+  node('reason').value = '调整布局';
   node('preview').dispatch('click');
   const preview = panel.current();
-  assert.equal(preview.params.name, 'preview_app_workshop_reset');
+  assert.equal(preview.params.name, 'preview_app_workshop_review_reset');
   assert.deepEqual(JSON.parse(JSON.stringify(preview.params.arguments)), {
-    projectPath: dashboard.project.path, workItemPath: current.path, targetStage: 'V3', reason: '调整拆解',
-    deleteWorkflowFiles: true, deleteEngineeringFiles: true,
+    projectPath: dashboard.project.path, workItemPath: current.path, reviewId: 'layout', reason: '调整布局',
   });
   assert.equal(node('confirm').hidden, true);
-  assert.equal(node('workflow').disabled, true);
-  const proposal = { token: 'approved-preview', affectedStages: [{ id: 'V3', label: 'V3 拆解' }, { id: 'V4', label: 'V4 资源' }],
-    files: [{ path: 'temp/a.png', category: 'workflow', action: 'delete', reason: '旧预览' },
-      { path: 'src/screen.ts', category: 'engineering', action: 'keep', reason: '已有文件' }], warnings: ['共享文件已保留'] };
-  await panel.deliver({ id: preview.id, result: { structuredContent: proposal } });
-  assert.equal(node('confirm').hidden, false);
-  assert.equal(node('confirm').textContent, '确认重置并清理');
-  assert.match(panelText(node('stages')), /V3 拆解.*V4 资源/);
-  assert.match(panelText(node('files')), /删除.*temp\/a\.png.*保留.*src\/screen\.ts/);
-  assert.match(panelText(node('warnings')), /共享文件已保留/);
-  node('engineering').checked = false;
-  node('engineering').dispatch('change');
-  assert.equal(node('confirm').hidden, true);
-  const count = panel.requests.length;
-  node('confirm').dispatch('click');
-  assert.equal(panel.requests.length, count);
-  node('preview').dispatch('click');
-  const next = panel.current();
-  assert.equal(next.params.arguments.deleteEngineeringFiles, false);
-  await panel.deliver({ id: next.id, result: { structuredContent: { ...proposal, token: 'new-preview' } } });
-  node('confirm').dispatch('click');
-  const confirm = panel.current();
-  assert.equal(confirm.params.name, 'apply_app_workshop_reset');
-  assert.equal(confirm.params.arguments.token, 'new-preview');
-  assert.equal(node('item').disabled, true);
-  await panel.deliver({ id: confirm.id, result: { structuredContent: {
-    reset: true, removed: ['temp/a.png'], recoveryPath: '.workflow-control/recovery/one', warnings: [],
-  } } });
-  assert.equal(panel.current().params.name, 'read_app_workshop');
-  assert.match(node('status').textContent, /清理 1 个文件/);
-  assert.match(node('status').textContent, /recovery\/one/);
-  await panel.deliver({ id: panel.current().id, result: { structuredContent: dashboard } });
-  assert.equal(node('confirm').hidden, true);
-  assert.equal(node('item').disabled, false);
-});
-
-test('重置预览失败或确认失败时不保留可执行的旧令牌', async () => {
-  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
-  const current = { path: 'work.json', id: 'one', title: '模块', stageId: 'scene-production',
-    visualStage: 'V1',
-    resetTargets: [{ id: 'V1', label: 'V1 方案' }] };
-  const dashboard = { project: { path: 'E:/projects/target' }, current, workItems: [current],
-    stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
-  await panel.deliver({ id: panel.current().id, result: {} });
-  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
-  const node = (id) => panel.getNode(`workshop-reset-${id}`);
-  panel.getNode('workshop-stages').children[0].children[2].children[0].children[1].dispatch('click');
-  node('reason').value = '重新设计';
-  node('preview').dispatch('click');
-  await panel.deliver({ id: panel.current().id, error: { message: '目标已变化' } });
-  assert.match(node('status').textContent, /目标已变化/);
-  assert.equal(node('confirm').hidden, true);
-  node('preview').dispatch('click');
-  await panel.deliver({ id: panel.current().id, result: { structuredContent: {
-    token: 'preview', affectedStages: [{ id: 'V1', label: 'V1 方案' }], files: [], warnings: [],
-  } } });
-  assert.equal(node('confirm').textContent, '确认重置');
-  node('confirm').dispatch('click');
-  await panel.deliver({ id: panel.current().id, error: { message: '文件已变化，请重新预览' } });
-  assert.match(node('status').textContent, /重新预览/);
-  assert.equal(node('confirm').hidden, true);
-});
-
-test('阶段五的 V1–V5 各有入口，多模块先选目标且不能跨项目', async () => {
-  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
-  const targets = ['V1', 'V2', 'V3', 'V4', 'V5'].map((id) => ({ id, label: id }));
-  const first = { path: 'work/one.json', projectId: 'same', title: '编辑页', visualStage: 'V5', resetTargets: targets };
-  const second = { path: 'work/two.json', projectId: 'same', title: '报名页', visualStage: 'V5', resetTargets: targets };
-  const outside = { path: 'work/other.json', projectId: 'other', title: '其他项目', visualStage: 'V5', resetTargets: targets };
-  const dashboard = { project: { path: 'E:/projects/target' }, current: first, workItems: [first, second, outside],
-    stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: targets };
-  await panel.deliver({ id: panel.current().id, result: {} });
-  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
-  const stage = panel.getNode('workshop-stages').children[0];
-  const rows = stage.children[2].children;
-  assert.equal(rows.length, 5);
-  for (const [index, row] of rows.entries()) {
-    assert.match(panelText(row), new RegExp(`V${index + 1}`));
-    assert.equal(row.children[1].disabled, false);
-  }
-  rows[2].children[1].dispatch('click');
-  const item = panel.getNode('workshop-reset-item');
-  assert.equal(item.focused, true);
-  assert.deepEqual(item.children.map(({ value }) => value), ['', first.path, second.path]);
-  assert.equal(item.value, '');
-  const reason = panel.getNode('workshop-reset-reason');
-  reason.value = '调整本模块布局';
-  panel.getNode('workshop-reset-preview').dispatch('click');
-  assert.match(panel.getNode('workshop-reset-status').textContent, /选择任务或模块/);
-  item.value = second.path;
-  item.dispatch('change');
-  panel.getNode('workshop-reset-preview').dispatch('click');
-  const request = panel.current();
-  assert.equal(request.params.arguments.workItemPath, second.path);
-  assert.equal(request.params.arguments.targetStage, 'V3');
-  await panel.deliver({ id: request.id, result: { structuredContent: {
-    token: 'selected-module', affectedStages: [{ id: 'V3', label: 'V3' }], files: [], warnings: [],
-  } } });
-  assert.equal(panel.getNode('workshop-reset-confirm').hidden, false);
-  item.value = first.path;
-  item.dispatch('change');
-  assert.equal(panel.getNode('workshop-reset-confirm').hidden, true);
-  const count = panel.requests.length;
-  panel.getNode('workshop-reset-confirm').dispatch('click');
-  assert.equal(panel.requests.length, count);
-});
-
-test('阶段五入口按模块类型重置，未进入的子阶段不能操作', async () => {
-  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
-  const visual = { path: 'visual.json', projectId: 'p', title: '主页面', visualStage: 'V2',
-    resetTargets: [{ id: 'V1', label: 'V1' }, { id: 'V2', label: 'V2' }] };
-  const service = { path: 'service.json', projectId: 'p', title: '服务模块',
-    resetTargets: [{ id: 'scene-production', label: '阶段五' }] };
-  const dashboard = { project: { path: 'E:/project' }, current: visual, workItems: [visual, service],
-    stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
-  await panel.deliver({ id: panel.current().id, result: {} });
-  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
-  const stage = panel.getNode('workshop-stages').children[0];
-  assert.equal(stage.children[2].children[2].children[1].disabled, true);
-  stage.children[1].dispatch('click');
-  const item = panel.getNode('workshop-reset-item');
-  const reason = panel.getNode('workshop-reset-reason');
-  reason.value = '重新开始模块';
-  item.value = visual.path;
-  panel.getNode('workshop-reset-preview').dispatch('click');
-  let preview = panel.current();
-  assert.equal(preview.params.arguments.workItemPath, visual.path);
-  assert.equal(preview.params.arguments.targetStage, 'V1');
   await panel.deliver({ id: preview.id, result: { structuredContent: {
-    token: 'visual', affectedStages: [], files: [], warnings: [],
+    token: 'preview-layout', review: { id: 'layout', title: '布局审阅', decision: 'REJECTED' },
+    affectedStages: [{ id: 'V3', label: 'V3 布局' }], files: [{ path: 'reviews/layout.json', action: 'keep' }], warnings: [],
   } } });
-  item.value = service.path;
-  item.dispatch('change');
+  assert.equal(node('confirm').hidden, false);
+  assert.match(panelText(node('stages')), /V3 布局/);
+  assert.match(panelText(node('files')), /reviews\/layout\.json/);
+  node('reason').value = '重新决定布局';
+  node('reason').dispatch('input');
+  assert.equal(node('confirm').hidden, true);
+  node('preview').dispatch('click');
+  const fresh = panel.current();
+  await panel.deliver({ id: fresh.id, result: { structuredContent: {
+    token: 'preview-fresh', review: { id: 'layout' }, affectedStages: [], files: [], warnings: [],
+  } } });
+  node('confirm').dispatch('click');
+  const apply = panel.current();
+  assert.equal(apply.params.name, 'apply_app_workshop_review_reset');
+  assert.equal(apply.params.arguments.token, 'preview-fresh');
+  await panel.deliver({ id: apply.id, result: { structuredContent: { reset: true, reviewId: 'layout', removed: [], warnings: [] } } });
+  assert.match(node('status').textContent, /已重置当前审阅/);
+  const refresh = panel.current();
+  assert.equal(refresh.params.name, 'read_app_workshop');
+  await panel.deliver({ id: refresh.id, result: { structuredContent: dashboard } });
+  assert.equal(panel.current().params.name, 'read_app_workshop_stage');
+});
+
+test('阶段五按模块、V 阶段预览审阅，旧响应和禁止重置原因正确展示', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
+  const first = { path: 'work/one.json', projectId: 'p', stageId: 'scene-production', title: '编辑页', visualStage: 'V5' };
+  const second = { path: 'work/two.json', projectId: 'p', stageId: 'scene-production', title: '报名页', visualStage: 'V4' };
+  const dashboard = { project: { path: 'E:/project' }, current: first, workItems: [first, second],
+    stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
+  await panel.deliver({ id: panel.current().id, result: {} });
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  const old = panel.current();
+  panel.getNode('workshop-module-tabs').children[1].dispatch('click');
+  assert.equal(panel.current().params.arguments.workItemPath, second.path);
+  panel.getNode('workshop-visual-tabs').children[2].dispatch('click');
+  const request = panel.current();
+  assert.equal(request.params.arguments.visualStage, 'V3');
+  await panel.deliver({ id: request.id, result: { structuredContent: {
+    stageId: 'scene-production', workItemPath: second.path, visualStage: 'V3',
+    reviews: [{ id: 'layout', title: '报名页布局审阅', workItemPath: second.path, decision: 'APPROVED',
+      resettable: false, resetReason: '该审阅已冻结' }],
+  } } });
+  await panel.deliver({ id: old.id, result: { structuredContent: {
+    stageId: 'scene-production', workItemPath: first.path, visualStage: 'V5',
+    reviews: [{ id: 'old', title: '其他模块审阅', workItemPath: first.path }],
+  } } });
+  const card = panel.getNode('workshop-preview-content').children[0];
+  assert.match(panelText(card), /报名页布局审阅.*已确认.*该审阅已冻结/);
+  assert.equal(card.children.find(({ className }) => className === 'workshop-review-reset').disabled, true);
+  assert.doesNotMatch(panelText(card), /其他模块审阅/);
+});
+
+test('非视觉模块直接预览其审阅结果', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
+  const item = { path: 'service.json', projectId: 'p', stageId: 'scene-production', title: '服务模块' };
+  const dashboard = { project: { path: 'E:/project' }, current: item, workItems: [item],
+    stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
+  await panel.deliver({ id: panel.current().id, result: {} });
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  const request = panel.current();
+  assert.equal(request.params.arguments.workItemPath, item.path);
+  assert.equal(request.params.arguments.visualStage, undefined);
+  await panel.deliver({ id: request.id, result: { structuredContent: {
+    stageId: 'scene-production', workItemPath: item.path,
+    reviews: [{ id: 'api', title: '接口方案审阅', workItemPath: item.path, decision: 'APPROVED', resettable: true }],
+  } } });
+  assert.equal(panel.getNode('workshop-visual-tabs').hidden, true);
+  assert.match(panelText(panel.getNode('workshop-preview-content')), /接口方案审阅.*已确认/);
+});
+
+test('预览返回其他审阅时不能确认，切换审阅会作废未决预览', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
+  const item = { path: 'work.json', projectId: 'p', stageId: 'scene-production', title: '页面', visualStage: 'V3' };
+  const dashboard = { project: { path: 'E:/project' }, current: item, workItems: [item],
+    stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
+  await panel.deliver({ id: panel.current().id, result: {} });
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  const initial = panel.current();
+  await panel.deliver({ id: initial.id, result: { structuredContent: {
+    stageId: 'scene-production', workItemPath: item.path, visualStage: 'V3',
+    reviews: [
+      { id: 'first', title: '拆解', workItemPath: item.path, decision: 'APPROVED', resettable: true },
+      { id: 'second', title: '布局', workItemPath: item.path, decision: 'APPROVED', resettable: true },
+    ],
+  } } });
+  const button = () => panel.getNode('workshop-preview-content').children[0].children
+    .find(({ className }) => className === 'workshop-review-reset');
+  button().dispatch('click');
+  panel.getNode('workshop-reset-reason').value = '重审拆解';
   panel.getNode('workshop-reset-preview').dispatch('click');
-  preview = panel.current();
-  assert.equal(preview.params.arguments.workItemPath, service.path);
-  assert.equal(preview.params.arguments.targetStage, 'scene-production');
+  const invalid = panel.current();
+  await panel.deliver({ id: invalid.id, result: { structuredContent: {
+    token: 'wrong', review: { id: 'second' }, affectedStages: [], files: [], warnings: [],
+  } } });
+  assert.equal(panel.getNode('workshop-reset-confirm').hidden, true);
+  assert.match(panel.getNode('workshop-reset-status').textContent, /预览内容不完整/);
+  panel.getNode('workshop-reset-preview').dispatch('click');
+  const pending = panel.current();
+  // 预览进行中锁定审阅切换，避免确认和范围错位。
+  panel.getNode('workshop-review-tabs').children[1].dispatch('click');
+  assert.match(panelText(panel.getNode('workshop-preview-content')), /拆解/);
+  await panel.deliver({ id: pending.id, result: { structuredContent: {
+    token: 'first', review: { id: 'first' }, affectedStages: [], files: [], warnings: [],
+  } } });
+  panel.getNode('workshop-review-tabs').children[1].dispatch('click');
+  assert.match(panelText(panel.getNode('workshop-preview-content')), /布局/);
+  assert.equal(panel.getNode('workshop-reset-panel').hidden, true);
+  assert.equal(panel.getNode('workshop-reset-confirm').hidden, true);
 });
 
 test('实体卡片允许逐项修改、删除、新增和统一确认', async () => {

@@ -11,6 +11,8 @@ import { readStage4StyleReviewView, STAGE4_APP_STYLE_REVIEW_UI, STAGE4_STYLE_REV
 import { V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
 import { STAGE5_REVIEW_UI, V3_REVIEW_UI, V4_ASSET_UI, V4_ANIMATION_UI } from './stage5-review-tools.mjs';
 import { applyWorkshopReset, previewWorkshopReset } from './workshop-reset.mjs';
+import { VISUAL_STAGES } from './constants.mjs';
+import { applyWorkshopReviewReset, previewWorkshopReviewReset } from './workshop-review-results.mjs';
 
 /** 工坊在项目聊天中打开，实体也可以从原生文件进入。 */
 export const SHOW_APP_WORKSHOP = 'show_app_workshop';
@@ -22,6 +24,8 @@ const READ_WORKSHOP = 'read_app_workshop';
 export const READ_WORKSHOP_STAGE = 'read_app_workshop_stage';
 const PREVIEW_RESET = 'preview_app_workshop_reset';
 const APPLY_RESET = 'apply_app_workshop_reset';
+const PREVIEW_REVIEW_RESET = 'preview_app_workshop_review_reset';
+const APPLY_REVIEW_RESET = 'apply_app_workshop_review_reset';
 const MIME_TYPE = 'text/html;profile=mcp-app';
 const projectPathInput = { type: 'string', description: '当前 Codex 项目的本地绝对目录。' };
 const workItemPathInput = { type: 'string', description: '需要展示的项目内工作项相对路径。' };
@@ -75,15 +79,41 @@ export const appWorkshopTools = [
   {
     name: READ_WORKSHOP_STAGE,
     title: '读取阶段输出',
-    description: '只读查看当前项目指定阶段的 Markdown 文档。第 4 阶段优先展示已确认的全局视觉设计稿。',
+    description: '只读查看指定阶段的审阅结果和登记产物。第 5 阶段按模块和指定的 V 进度读取。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'stageId'], additionalProperties: false,
       properties: {
         stageId: { type: 'string', enum: ['commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering', 'scene-production', 'cross-module-integration', 'global-integration-validation'] },
+        visualStage: { type: 'string', enum: VISUAL_STAGES, description: '仅第 5 阶段的显示模块使用，须与模块 workItemPath 一起提供。' },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
       },
     },
     annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: PREVIEW_REVIEW_RESET,
+    title: '预览重置指定审阅',
+    description: '按所选审阅的标识预览单卡重置范围，保留原审阅文件和其他卡片结果。',
+    inputSchema: {
+      type: 'object', required: ['projectPath', 'workItemPath', 'reviewId', 'reason'], additionalProperties: false,
+      properties: {
+        projectPath: projectPathInput, workItemPath: workItemPathInput,
+        reviewId: { type: 'string' }, reason: { type: 'string', maxLength: 1000 },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: APPLY_REVIEW_RESET,
+    title: '确认重置指定审阅',
+    description: '只提交当前预览所绑定的一张审阅卡，原记录作为历史保留。',
+    inputSchema: {
+      type: 'object', required: ['projectPath', 'token'], additionalProperties: false,
+      properties: { projectPath: projectPathInput, token: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
+    },
+    annotations: { destructiveHint: true, idempotentHint: true },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
@@ -212,5 +242,7 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal)
   if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);
   if (name === PREVIEW_RESET) return previewWorkshopReset(root, args);
   if (name === APPLY_RESET) return applyWorkshopReset(root, args.token, signal);
+  if (name === PREVIEW_REVIEW_RESET) return previewWorkshopReviewReset(root, args);
+  if (name === APPLY_REVIEW_RESET) return applyWorkshopReviewReset(root, args.token, signal);
   return readAppWorkshop(root, args);
 }
