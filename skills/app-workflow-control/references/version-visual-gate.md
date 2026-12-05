@@ -24,7 +24,7 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 
-调研完成后，游戏和有显示界面的非游戏 App 用各自的[风格与配色审阅卡片](stage4-style-review.md)展示本次推荐和带图预设，确认两项实际选择后执行 `check-global-visual-draft` 并按已选风格和色值出稿。代表稿或预览完成后交用户确认并冻结。
+游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研、风格、自定义方向入口、主要承载方式和配色。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认组合后执行 `check-global-visual-draft`，按实际确认的风格、承载方式和色值出稿。代表稿或预览完成后交用户确认并冻结。
 
 游戏图片基线按[阶段 4 游戏美术方向](../../app-asset-workflow/references/game-art-direction.md)先交一张推荐稿，按需补对照。用户确认所选实际稿的五项视觉质量后可冻结。以三层风格规格和两套提示词示例交接 V2。
 
@@ -44,13 +44,15 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 拆解业务行为时，将模块职责、公开入口、输入输出与依赖方向写入相关条目。反推数据层后，用正常路径和关键失败路径核对权威状态写入者、失败恢复责任及可观察结果，把公开验收入口和预期写回同一方案的 `acceptance` 和 `command`。仍影响交付的取舍沿用 `rules.openQuestions`。
 
+按[V1 模块技术方案](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)在同一份方案确定场景或页面各部分的构建方式、配置及变体、复用模块及宿主契约、适用的游戏运行规则。已确认的共用方案以来源为准，消费者写明依赖和本模块差异。将适用决定写入相关 `entries` 的 `description`，将跨模块前置写入 `dependencies`，用已有 `acceptance`、`requirementId` 和 `command` 关联可观察结果与 V5 的验证。执行者在冻结前核对这些决定能否支撑出稿、制作及验收，并通过现有 `module-plan` 卡确认新增或实质变化的内容。技术取舍仍待用户决定时沿用 `rules.openQuestions`，依赖范围暂停，独立工作继续。
+
 本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)审阅同一显示对象的多状态文字草图，单状态需求直接登记。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
 
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
 
 `visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
 
-按[V1 数据实体逐项确认](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。一张模块审阅卡片按标签展示全部实体，用户分别确认实体或提交属性新增、修改、删除。有修改时返回详细设计，调整受影响的方案并在原卡片刷新。全部实体确认且请求处理完成后，由用户点击模块的「最终确认」封存。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。
+按[V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。一张模块审阅卡片按标签展示全部实体，用户分别提交属性新增、修改、删除。有修改时返回详细设计，调整受影响的方案并在原卡片刷新。没有待处理请求时，用户点击「统一确认」，插件在同一次操作中确认当前实体并封存，随后通知当前对话继续。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。
 
 方案顶层必需 `dataLayer`，通过 `records` 登记本轮新增或变更的实体定义。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)先考虑复用现有实体、归入现有实体的字段或按需计算，确需独立建模才新增实体。每条包含唯一 `id`、非空文本 `meaning`（业务含义）、`identity`（同一对象如何识别，单例可如实说明）、`source`、`owner`、`access`、`persistence`、`lifecycle`，分别说明来源、唯一权威所有者、读写入口及联动、是否持久化与存放位置、初始化至清理及适用恢复。每条 `verification: {kind,id}` 引用本方案 `entries` 中已有条目，将对象行为关联 V1 验收。
 
@@ -72,7 +74,7 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方案的遗漏，按现有变更路径返回受影响的 V1 范围。已接受的表现建议随模块稿交接。
 
-先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_v2_sketch_review` 登记本轮草图。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态只登记草图并通过出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_stage5_review` 的 `formal-design` 卡片确认实际视觉稿。
+先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_v2_sketch_review` 登记本轮草图。`referenceNotes` 可记录当前参考及采用规则，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_stage5_review` 的 `formal-design` 卡片确认实际视觉稿。
 
 多状态正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`globalVisualBaselineRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出生产所需的显示定义。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。多状态正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
 

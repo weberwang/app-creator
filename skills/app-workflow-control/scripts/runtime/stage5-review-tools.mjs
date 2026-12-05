@@ -14,6 +14,8 @@ import {
 
 /** 阶段 5 的通用入口和 V3 两个独立送审入口。 */
 export const STAGE5_REVIEW_SHOW = 'show_stage5_review';
+const SHOW_EVIDENCE = 'show_workflow_evidence_review';
+const READ_EVIDENCE = 'read_workflow_evidence_review';
 export const STAGE5_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage5-review.html' };
 export const V3_REVIEW_UI = { resourceUri: 'ui://app-workshop/v3-review.html' };
 export const V4_ASSET_UI = { resourceUri: 'ui://app-workshop/v4-asset-review.html' };
@@ -21,7 +23,7 @@ export const V4_ANIMATION_UI = { resourceUri: 'ui://app-workshop/v4-frame-animat
 const SHOW_ASSETS = 'show_v4_asset_review';
 const SHOW_ANIMATION = 'show_v4_frame_animation_review';
 const V3_SHOW = {
-  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '展示带编号的拆解图和条目，由用户逐项修改、删除或确认。' },
+  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '展示带编号的拆解图和条目，支持逐项修改、删除和整卡确认。' },
   show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '在已有拆解确认时，展示可编辑布局树、锚点、相对位置及尺寸。' },
 };
 const READ = 'read_stage5_review';
@@ -39,6 +41,12 @@ const KINDS = {
   V4: ['asset-review', 'integration-review', 'frame-animation'],
   V5: ['runtime-acceptance'],
 };
+const EVIDENCE_STAGES = {
+  '4': { kind: 'foundation-review', stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
+  '6': { kind: 'cross-module-review', stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
+  '7': { kind: 'final-acceptance', stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
+};
+const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).map(({ kind }) => kind);
 const common = {
   projectPath: { type: 'string', description: '项目绝对路径，缺省使用工作目录。' },
   workItemPath: { type: 'string', description: '项目内工作项相对路径。' },
@@ -48,7 +56,7 @@ const appOnly = { ui: { visibility: ['app'] } };
 
 /** 根据展示工具固定宿主资源，读证据和卡片操作无需挂载新卡片。 */
 export function stage5ReviewResource(name) {
-  if (name === STAGE5_REVIEW_SHOW) return STAGE5_REVIEW_UI;
+  if (name === STAGE5_REVIEW_SHOW || name === SHOW_EVIDENCE) return STAGE5_REVIEW_UI;
   if (Object.hasOwn(V3_SHOW, name)) return V3_REVIEW_UI;
   if (name === SHOW_ASSETS) return V4_ASSET_UI;
   if (name === SHOW_ANIMATION) return V4_ANIMATION_UI;
@@ -61,6 +69,18 @@ export const stage5ReviewTools = [
     description: '展示工作项当前阶段的通用审阅内容。V3 拆解和布局用各自的专用工具。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
+  },
+  {
+    name: SHOW_EVIDENCE, title: '展示基础工程、跨模块集成或整体验收审阅',
+    description: '展示阶段 4、6、7 的实际工程结果。清单按批次、流程或验收类别分组，卡片决定与工程放行证据分别登记。',
+    inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
+    _meta: { ui: STAGE5_REVIEW_UI },
+  },
+  {
+    name: READ_EVIDENCE, title: '读取基础工程、集成或整体验收审阅结果',
+    description: '只读取阶段 4、6、7 当前清单的整卡决定。',
+    inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
+    annotations: { readOnlyHint: true },
   },
   ...Object.entries(V3_SHOW).map(([name, { title, description }]) => ({
     name, title, description,
@@ -209,6 +229,15 @@ function readModelBytes(repo, ref) {
 
 /** 根据真实工作项状态判断当前阶段是否允许人工审阅。 */
 function validateWorkStage(work, stage, kind) {
+  if (Object.hasOwn(EVIDENCE_STAGES, stage)) {
+    const evidence = EVIDENCE_STAGES[stage];
+    if (kind !== evidence.kind || work.stageId !== evidence.stageId || work.workItemType !== evidence.type
+      || (evidence.purpose && work.integrationPurpose !== evidence.purpose)
+      || !['VALIDATING', 'PASSED'].includes(work.globalState)) {
+      throw new WorkflowError('当前工作项、阶段或工程验证状态与证据审阅不匹配');
+    }
+    return;
+  }
   if (work.stageId !== 'scene-production' || !Object.hasOwn(KINDS, stage) || !KINDS[stage].includes(kind)) {
     throw new WorkflowError('审阅阶段或类别与阶段 5 不匹配');
   }
@@ -235,17 +264,16 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   try { manifest = JSON.parse(bytes); } catch { throw new WorkflowError('阶段 5 审阅清单不是有效 JSON'); }
   if (manifest?.schemaVersion !== '1.0' || manifest.workItemId !== work.workItemId) throw new WorkflowError('审阅清单与工作项不匹配');
   validateWorkStage(work, manifest.stage, manifest.kind);
-  if (kind && manifest.kind !== kind) throw new WorkflowError('审阅清单类别与卡片入口不匹配');
+  if (kind && ![kind].flat().includes(manifest.kind)) throw new WorkflowError('审阅清单类别与卡片入口不匹配');
   text(manifest.reviewId, '审阅标识', 200);
   text(manifest.title, '审阅标题', 300);
   if (!['all', 'select-one'].includes(manifest.mode) || !Array.isArray(manifest.items)
     || !manifest.items.length || manifest.items.length > 100) throw new WorkflowError('审阅清单必须提供有效模式和 1 至 100 个审阅项');
+  if (EVIDENCE_KINDS.includes(manifest.kind) && manifest.mode !== 'all') throw new WorkflowError('工程证据须整卡审阅');
   const seen = new Set();
   const items = manifest.items.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new WorkflowError('审阅项格式无效');
-    const id = text(item.id, '审阅项标识', 200);
-    if (seen.has(id)) throw new WorkflowError(`审阅项标识重复：${id}`);
-    seen.add(id);
+    const id = readReviewItemId(item, seen);
     text(item.title, '审阅项标题', 300);
     if (item.description !== undefined) text(item.description, '审阅项说明', 4000);
     if (item.imagePreview !== undefined && (manifest.kind !== 'asset-review' || item.image === undefined)) {
@@ -259,13 +287,11 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
       if (manifest.kind !== 'asset-review') throw new WorkflowError('正式模型预览须使用 V4 正式资产卡片');
       if (verifyFiles) readModelBytes(repo, item.model);
     }
-    if (item.artifacts !== undefined && (!Array.isArray(item.artifacts) || item.artifacts.length > 100)) throw new WorkflowError('审阅项的产物引用必须是数组');
-    const artifacts = item.artifacts?.map((ref) => {
-      const { path, sha256 } = verifyFiles ? readReferenced(repo, ref, `审阅项 ${id} 的产物`) : ref;
-      return { path, sha256 };
-    });
+    const artifacts = reviewArtifacts(repo, item, verifyFiles);
+    const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles);
     return { id, title: item.title, ...(item.description !== undefined ? { description: item.description } : {}),
-      hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }), ...(artifacts ? { artifacts } : {}) };
+      hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
+      ...(artifacts && { artifacts }), ...(children && { children }) };
   });
   const dedicatedV3 = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (dedicatedV3 && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {
@@ -277,6 +303,40 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   if (animation && manifest.mode !== 'all') throw new WorkflowError('一张帧动画卡片编辑并确认一个完整动作');
   if (animation && animation.target !== work.stack) throw new WorkflowError('帧动画适配器须匹配当前工作项的目标引擎');
   return { manifest, items, v3, animation, ref: { path: file.relative, sha256: digest(bytes) } };
+}
+
+/** 组和网格项共用唯一标识，意见回写时可直接定位条目。 */
+function readReviewItemId(item, seen) {
+  const id = text(item.id, '审阅项标识', 200);
+  if (seen.has(id)) throw new WorkflowError(`审阅项标识重复：${id}`);
+  seen.add(id);
+  return id;
+}
+
+/** 分组和子项引用同样按路径与摘要绑定正式证据。 */
+function reviewArtifacts(repo, item, verifyFiles) {
+  if (item.artifacts !== undefined && (!Array.isArray(item.artifacts) || item.artifacts.length > 100)) {
+    throw new WorkflowError('审阅项的产物引用必须是数组');
+  }
+  return item.artifacts?.map((ref) => {
+    const { path, sha256 } = verifyFiles ? readReferenced(repo, ref, `审阅项 ${item.id} 的产物`) : ref;
+    return { path, sha256 };
+  });
+}
+
+/** 父标签下的网格承载独立证据和意见，一层子项对应实际分组。 */
+function readReviewChildren(repo, children, seen, verifyFiles) {
+  if (!Array.isArray(children) || !children.length || children.length > 100) throw new WorkflowError('分组必须提供 1 至 100 个子项');
+  return children.map((child) => {
+    if (!child || typeof child !== 'object' || Array.isArray(child) || child.children !== undefined) {
+      throw new WorkflowError('审阅分组子项格式无效');
+    }
+    const id = readReviewItemId(child, seen);
+    const title = text(child.title, '审阅子项标题', 300);
+    const description = child.description === undefined ? '' : text(child.description, '审阅子项说明', 4000);
+    const artifacts = reviewArtifacts(repo, child, verifyFiles);
+    return { id, title, description, ...(artifacts && { artifacts }) };
+  });
 }
 
 /** 当前审阅栏位只由工作项、证据轮次、类别和用户指定的审阅标识决定。 */
@@ -330,6 +390,7 @@ function currentDecision(binding, slot) {
 function panelState(binding, content, slot, token) {
   const decision = currentDecision(binding, slot);
   return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind,
+    ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
     ...(content.v3 ? { v3: content.v3 } : {}),
     ...(decision?.feedback ? { feedback: decision.feedback } : {}),
@@ -461,6 +522,7 @@ async function show(repo, args, signal, kind) {
   return withWorkLock(root, workItemPath, async () => {
     signal?.throwIfAborted();
     const { binding, content } = loadCurrent(root, { ...args, projectPath: root }, kind);
+    if (!kind && EVIDENCE_KINDS.includes(binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
     if (!kind && content.v3) throw new WorkflowError('V3 拆解和布局须通过各自的专用审阅卡片展示');
     if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片和模型须使用 V4 正式资产卡片');
     if (!kind && content.animation) throw new WorkflowError('帧动画须使用 V4 专用审阅卡片');
@@ -481,8 +543,8 @@ async function show(repo, args, signal, kind) {
 }
 
 /** 展示状态查询不创建令牌、审阅目录或工作项锁。 */
-function read(repo, args) {
-  const { binding, content } = loadCurrent(repo, args);
+function read(repo, args, kind) {
+  const { binding, content } = loadCurrent(repo, args, kind);
   const slot = currentSlot(binding);
   const panel = panelState(binding, content, slot);
   return content.animation ? verifyApprovedAnimation(binding, slot, panel) : panel;
@@ -631,10 +693,13 @@ async function exportAnimation(args, signal) {
 /** 统一分派模型展示、只读查询和卡片实际操作。 */
 export function callStage5ReviewTool(repo, name, args, signal) {
   if (name === STAGE5_REVIEW_SHOW) return show(repo, args, signal);
+  if (name === SHOW_EVIDENCE) return show(repo, args, signal, EVIDENCE_KINDS);
   if (Object.hasOwn(V3_SHOW, name)) return show(repo, args, signal, V3_SHOW[name].kind);
   if (name === SHOW_ASSETS) return show(repo, args, signal, 'asset-review');
   if (name === SHOW_ANIMATION) return show(repo, args, signal, 'frame-animation');
-  if (name === READ) return read(repo, args);
+  if (name === READ || name === READ_EVIDENCE) {
+    return read(repo, args, name === READ_EVIDENCE ? EVIDENCE_KINDS : Object.values(KINDS).flat());
+  }
   if (name === SUBMIT) return submit(args, signal);
   if (name === IMAGE) return readImage(args);
   if (name === MODEL) return readModel(args);

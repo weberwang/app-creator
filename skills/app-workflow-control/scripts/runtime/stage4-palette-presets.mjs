@@ -57,8 +57,9 @@ export function prepareStage4Palettes(kind, styles, proposal) {
   if (!Array.isArray(generatedPalettes)) throw new WorkflowError('AI 配色候选须为数组');
   const generated = generatedPalettes.map((entry) => {
     const palette = normalizePalette(entry);
-    if (!palette.id.startsWith('ai-') || !styles.some(({ id }) => id === entry.styleId)) {
-      throw new WorkflowError('AI 配色须使用 ai- 开头的 ID，并绑定有效的风格预设');
+    if (!palette.id.startsWith('ai-') || !styles.some(({ id }) => id === entry.styleId)
+      || (entry.styleId === 'custom' && (typeof proposal.customDirection !== 'string' || !proposal.customDirection.trim()))) {
+      throw new WorkflowError('AI 配色须使用 ai- 开头的 ID，并绑定有效风格；自定义方向须先写入方案');
     }
     return { ...palette, styleId: entry.styleId };
   });
@@ -66,8 +67,10 @@ export function prepareStage4Palettes(kind, styles, proposal) {
   const ids = new Set(palettes.map(({ id }) => id));
   const combinations = new Set(palettes.map(({ colors }) => Object.values(colors).join(',')));
   if (ids.size !== palettes.length || combinations.size !== palettes.length) throw new WorkflowError('配色 ID 或色值组合重复');
-  if (previewChoice !== undefined && !generated.some(({ id, styleId }) => id === previewChoice?.paletteId && styleId === previewChoice?.styleId)) {
-    throw new WorkflowError('预览选项须绑定同一风格下的 AI 配色');
+  if (previewChoice !== undefined && (!styles.some(({ id }) => id === previewChoice?.styleId)
+    || !palettes.some(({ id, styleId }) => id === previewChoice?.paletteId && (!styleId || styleId === previewChoice?.styleId))
+    || (previewChoice.styleId === 'custom' && !proposal.customDirection?.trim()))) {
+    throw new WorkflowError('预览选项须绑定有效风格与其适用配色，自定义方向须先写入方案');
   }
   return { palettes, recommendedPaletteId, paletteReason, previewChoice, paletteCatalogSha256: createHash('sha256').update(bytes).digest('hex') };
 }

@@ -10,18 +10,19 @@ const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const SCOPE = /^[a-f0-9]{64}$/;
 const MAX_FEEDBACK = 4000;
 const SAVE_TAB = 'save_workshop_review_tab';
+const TAB_OPERATIONS = ['edit', 'delete', 'clear'];
 
 /** 仅审阅视图能保存当前稿件的标签操作。 */
 export const workshopReviewTabTools = [{
   name: SAVE_TAB,
   title: '保存当前审阅标签的操作',
-  description: '逐项保存修改、删除或撤销，完整审阅仍由用户最终提交。',
+  description: '逐项保存修改、删除或撤销，整卡审阅由用户统一提交。',
   _meta: { ui: { visibility: ['app'] } },
   inputSchema: {
     type: 'object', additionalProperties: false, required: ['token', 'id', 'operation'],
     properties: {
       token: { type: 'string', pattern: TOKEN.source }, id: { type: 'string' },
-      operation: { type: 'string', enum: ['edit', 'delete', 'clear'] },
+      operation: { type: 'string', enum: TAB_OPERATIONS },
       description: { type: 'string' }, change: { type: 'object' },
     },
   },
@@ -41,8 +42,10 @@ function storageRoot({ create = true } = {}) {
 
 /** 仅收集卡片实际可见的并列选项，保持布局树和时间序列的原有组织。 */
 function visibleTabs(value) {
-  const peers = (items, label, prefix = '') => items?.length > 1
-    ? items.map((row) => ({ id: `${prefix}${row.id}`, label: row[label] })) : [];
+  /** 即使无需显示标签，单项和父级下的子项也可以独立编辑。 */
+  const peers = (items, label, prefix = '') => (items || []).flatMap((row) => [
+    { id: `${prefix}${row.id}`, label: row[label] }, ...peers(row.children, 'title', prefix),
+  ]);
   if (value.v3) return [...peers(value.v3.elements, 'title'), ...peers(value.v3.nodes, 'title', 'layout:'),
     ...peers(value.v3.nodes, 'title', 'layout-note:'),
     ...peers(value.items, 'title', 'material:')];
@@ -52,7 +55,9 @@ function visibleTabs(value) {
       const state = sketch.state.trim();
       if (!states.has(state)) states.set(state, { id: sketch.id, label: state });
     }
-    return peers([...states.values()], 'label');
+    return [...peers([...states.values()], 'label'), ...peers(
+      value.sketches.map((sketch) => ({ ...sketch, title: sketch.title || sketch.state })), 'title', 'sketch:',
+    )];
   }
   if (value.presets || value.palettes) return [...peers(value.presets, 'label', 'style:'), ...peers(value.palettes, 'label', 'palette:')];
   return peers(value.options, 'label').concat(peers(value.items, 'title'));
@@ -99,7 +104,7 @@ function savedEntry(args, tab) {
 /** 保存单一标签时在同一稿件下加锁，避免覆盖其他标签已经保存的操作。 */
 export async function saveWorkshopReviewTab(args, signal) {
   if (!TOKEN.test(args.token ?? '')) throw new WorkflowError('审阅标签令牌无效');
-  if (!['edit', 'delete', 'clear'].includes(args.operation)
+  if (!TAB_OPERATIONS.includes(args.operation)
     || (args.description !== undefined && typeof args.description !== 'string')) {
     throw new WorkflowError('审阅标签操作无效');
   }
@@ -114,7 +119,7 @@ export async function saveWorkshopReviewTab(args, signal) {
     const next = edits.filter(({ id }) => id !== args.id);
     if (args.operation !== 'clear') next.push(savedEntry(args, tab));
     // 最终反馈仍走已有审阅工具的长度合同，保存时给出即时错误。
-    if (next.map(formatWorkshopTabFeedback).join('\n').length > MAX_FEEDBACK) {
+    if (next.filter(needsRework).map(formatWorkshopTabFeedback).join('\n').length > MAX_FEEDBACK) {
       throw new WorkflowError('待提交的标签操作合计超过 4000 字');
     }
     await atomicWriteJson(root, path, { edits: next });
@@ -133,7 +138,8 @@ export async function withWorkshopTabSubmission(args, operation) {
   return withWorkLock(root, `tabs-${scope}`, async () => {
     const { path, edits, submitted } = readEdits(root, scope);
     if (submitted) return operation();
-    if (edits.length && (args.decision === 'APPROVED' || edits.some((edit) =>
+    const feedback = edits.filter(needsRework);
+    if (feedback.length && (args.decision === 'APPROVED' || feedback.some((edit) =>
       !args.feedback?.includes(formatWorkshopTabFeedback(edit))
       || (edit.change && !args.changes?.some((change) => isDeepStrictEqual(change, edit.change)))))) {
       throw new WorkflowError('当前稿件的已保存标签意见已更新，请重新打开审阅卡片后统一提交');
@@ -142,6 +148,11 @@ export async function withWorkshopTabSubmission(args, operation) {
     await atomicWriteJson(root, path, { edits, submitted: true });
     return result;
   });
+}
+
+/** 整卡提交只检查实际返工意见，旧稿件的逐项浏览决定不会阻断提交。 */
+function needsRework(edit) {
+  return edit.operation === 'edit' || edit.operation === 'delete';
 }
 
 /** 反馈同时注明稳定标识和用户看到的标题，便于回写准确对象。 */

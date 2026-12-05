@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -68,6 +69,39 @@ test('通用卡片在适用阶段送审，用户决定不会推进工作项', as
   }
   await save({ stage: 'V3', kind: 'decomposition' });
   await assert.rejects(call('show_stage5_review'), /当前视觉阶段/);
+});
+
+test('阶段 4、6、7 的工程证据按工作项和层级绑定，统一确认只登记本卡决定', async (t) => {
+  const { repo, workPath: foundation, save, call } = await setup(t, { type: 'FOUNDATION' });
+  const cases = [
+    { stage: '4', kind: 'foundation-review', workItemPath: foundation },
+    { stage: '6', kind: 'cross-module-review', purpose: 'feature' },
+    { stage: '7', kind: 'final-acceptance', purpose: 'final' },
+  ];
+  for (const { stage, kind, purpose, workItemPath } of cases) {
+    const workPath = workItemPath || (await initializeWork({ repo, args: {
+      id: `integration-${stage}`, stack: 'flutter', type: 'INTEGRATION',
+      'integration-purpose': purpose, objective: '验证实际组合',
+    } })).metadata.workItemPath;
+    const work = await readWork(repo, workPath);
+    const manifestPath = `approval/stage-${stage}.json`;
+    const item = { id: 'flow', title: '正式入口', children: [{ id: 'sync', title: '状态同步' }, { id: 'failure', title: '失败恢复' }] };
+    const manifest = { workItemId: work.workItemId, stage, kind, items: [item] };
+    const params = { workItemPath: workPath, manifestPath };
+    await save(manifest, manifestPath);
+    await assert.rejects(call('show_workflow_evidence_review', params), /验证状态/);
+    await putJson(repo, workPath, { ...work, globalState: 'VALIDATING' });
+    await assert.rejects(call('show_stage5_review', params), /对应阶段/);
+    await save({ ...manifest, items: [{ ...item, children: [{ id: 'flow', title: '重名项' }] }] }, manifestPath);
+    await assert.rejects(call('show_workflow_evidence_review', params), /标识重复/);
+    await save(manifest, manifestPath);
+    const card = await call('show_workflow_evidence_review', params);
+    assert.deepEqual(card.items[0].children.map(({ id }) => id), ['sync', 'failure']);
+    assert.match(card.stageLabel, new RegExp(`阶段 ${stage}`));
+    await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+    assert.equal(call('read_workflow_evidence_review', params).decision, 'APPROVED');
+    assert.equal((await readWork(repo, workPath)).globalState, 'VALIDATING');
+  }
 });
 
 test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效', async (t) => {

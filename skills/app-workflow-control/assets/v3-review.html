@@ -28,6 +28,10 @@
     .entries { display: grid; gap: 4px; }
     .entries.tabs { display: flex; overflow-x: auto; padding: 4px 0; }
     .entries.tabs button { flex: none; white-space: nowrap; }
+    .entries.review-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; }
+    .entry-card { min-width: 0; padding: 8px; border: 1px solid GrayText; border-radius: 4px; }
+    .entry-card > button:first-child { width: 100%; text-align: left; overflow-wrap: anywhere; }
+    .entry-card .actions { margin: 6px 0 0; }
     .entry { display: flex; align-items: center; gap: 4px; }
     .entry button { text-align: left; flex: 1; overflow-wrap: anywhere; }
     .entry button[aria-current="true"] { outline: 2px solid Highlight; }
@@ -77,6 +81,7 @@
         <button id="root-drop" class="drop-root" type="button" hidden>放在根画布</button>
         <div id="entries" class="entries"></div>
         <div id="layout-siblings" aria-label="同级布局节点" hidden></div>
+        <div id="layout-grid" class="review-grid" aria-label="同级布局节点操作" hidden></div>
       </section>
       <section class="box">
         <div id="preview-section" hidden>
@@ -117,8 +122,7 @@
     <label for="feedback">补充修改意见</label>
     <textarea id="feedback" maxlength="4000" placeholder="说明其他需要调整的内容"></textarea>
     <div class="actions">
-      <button id="approve" type="button">确认审阅</button>
-      <button id="reject" type="button">提交修改</button>
+      <button id="approve" type="button">统一确认</button>
       <button id="handoff" type="button" hidden>交给 Codex 处理</button>
     </div>
   </article>
@@ -128,9 +132,9 @@
 'use strict';
 const ids = ['connection', 'review', 'title', 'subtitle', 'item-nav', 'item-title', 'item-description', 'artifacts',
   'image-status', 'image-frame', 'image', 'image-size', 'image-retry',
-  'list-title', 'tree-tip', 'root-drop', 'entries', 'preview-section', 'preview-title', 'preview-help', 'canvas', 'detail-title', 'decomposition-detail',
+  'list-title', 'tree-tip', 'root-drop', 'entries', 'layout-grid', 'preview-section', 'preview-title', 'preview-help', 'canvas', 'detail-title', 'decomposition-detail',
   'description', 'bounds-fields', 'bounds-help', 'delete', 'save-entry', 'save-layout', 'tab-actions', 'layout-detail', 'parent', 'preset', 'fields', 'size-help', 'status', 'notice', 'feedback',
-  'approve', 'reject', 'handoff'];
+  'approve', 'handoff'];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const pending = new Map();
 const images = new Map();
@@ -153,6 +157,7 @@ let original = null;
 let draft = null;
 let selected = null;
 let busy = false;
+let handoffSent = false;
 let dragged = null;
 let activeItemId = null;
 let reviewTarget = 'element';
@@ -164,11 +169,6 @@ async function callTool(name, args) {
   if (result?.isError) throw new Error(result.content?.find((entry) => entry.type === 'text')?.text || '操作失败。');
   return result.structuredContent;
 }
-const tabs = createWorkshopReviewTabs({ list: el.entries, panel: document.getElementById('decomposition-detail'), onSelect(id) {
-  reviewTarget = 'element';
-  selected = id;
-  render();
-} });
 const materialTabs = createWorkshopReviewTabs({ list: el['item-nav'], panel: document.getElementById('item-description'), onSelect: selectItem });
 const layoutTabs = createWorkshopReviewTabs({ list: document.getElementById('layout-siblings'),
   panel: document.getElementById('layout-detail'), onSelect: selectLayoutNode });
@@ -214,11 +214,7 @@ function changes() {
 
 /** 确认只针对未编辑的版本，修改需先返回工作流重新生成。 */
 function requiresEntrySave(entry) {
-  if (!snapshot.tabReview) return false;
-  if (snapshot.kind === 'decomposition') return original.length > 1;
-  const source = original.find((item) => item.id === entry.id);
-  // 以送审时的父子关系判断，节点拖动后仍能保存本次调整。
-  return source && original.filter((item) => item.parentId === source.parentId).length > 1;
+  return Boolean(snapshot.tabReview && original.some((item) => item.id === entry.id));
 }
 
 /** 同级节点的草稿必须各自保存后，才能统一提交审阅。 */
@@ -240,12 +236,11 @@ function status() {
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认当前版本。'
     : snapshot.decision === 'REJECTED' ? '已提交修改，等待调整后重新审阅。'
       : changed ? '存在待提交修改。' : '等待审阅。';
-  el.approve.textContent = savedFeedback ? '提交审阅结果' : '确认审阅';
-  el.approve.disabled = busy || complete || tabEdits.pending() || unsaved || (changed && !savedFeedback);
-  el.reject.disabled = busy || complete || tabEdits.pending() || unsaved;
+  el.approve.textContent = changed ? '提交审阅结果' : '统一确认';
+  el.approve.disabled = busy || complete || tabEdits.pending() || unsaved;
   el.feedback.disabled = busy || complete;
-  el.handoff.hidden = !complete;
-  el.handoff.disabled = busy;
+  el.handoff.hidden = !complete || handoffSent;
+  el.handoff.disabled = busy || handoffSent;
   el['save-entry'].hidden = snapshot.kind !== 'decomposition' || !requireSavedEdits;
   el['save-entry'].disabled = busy || complete || JSON.stringify(edits.find((item) => item.id === selected))
     === JSON.stringify(saved.find((item) => item.id === selected));
@@ -342,12 +337,43 @@ function renderTabActions() {
   const siblings = snapshot.kind === 'layout' && item ? draft.filter((entry) => entry.parentId === item.parentId) : [];
   layoutTabs.render(siblings.map((entry) => ({ id: entry.id, label: entry.title,
     status: tabEdits.status(`layout:${entry.id}`) || tabEdits.status(`layout-note:${entry.id}`) })), selected);
+  renderLayoutGrid(siblings);
   const target = reviewTarget === 'material' && material && snapshot.items.length > 1 ? { id: `material:${material.id}`, label: material.title }
     : reviewTarget === 'element' && snapshot.kind === 'layout' && item && requiresEntrySave(item)
       ? { id: `layout-note:${item.id}`, label: item.title } : null;
   tabEdits.render(snapshot.tabReview, target, busy || snapshot.decision !== 'PENDING');
   if (activeItemId) materialTabs.render(snapshot.items.map((entry) => ({ id: entry.id, label: entry.title,
     status: tabEdits.status(`material:${entry.id}`) })), activeItemId);
+}
+
+/** 布局树保留层级，同一父节点下的内容提供独立编辑和删除入口。 */
+function renderLayoutGrid(siblings) {
+  el['layout-grid'].replaceChildren();
+  el['layout-grid'].hidden = snapshot.kind !== 'layout' || !siblings.length;
+  for (const entry of siblings) {
+    const card = make('div');
+    card.className = 'entry-card';
+    const name = make('p', entry.title);
+    const noteId = `layout-note:${entry.id}`;
+    const deleted = tabEdits.status(noteId) === '待删除';
+    const edit = make('button', '编辑');
+    edit.type = 'button';
+    edit.disabled = busy || snapshot.decision !== 'PENDING' || deleted;
+    edit.addEventListener('click', () => selectLayoutNode(entry.id));
+    const remove = make('button', deleted ? '撤销删除' : '删除');
+    remove.type = 'button';
+    remove.disabled = busy || snapshot.decision !== 'PENDING' || !snapshot.tabReview;
+    remove.addEventListener('click', async () => {
+      if (tabEdits.pending()) return;
+      await tabEdits.saveChange(noteId, deleted ? 'clear' : 'delete');
+      render();
+    });
+    const buttons = make('div');
+    buttons.className = 'actions';
+    buttons.append(edit, remove);
+    card.append(name, buttons);
+    el['layout-grid'].append(card);
+  }
 }
 
 /** 同级标签和布局树沿用同一个选中节点，保留父子关系和拖放动线。 */
@@ -360,11 +386,33 @@ function selectLayoutNode(id) {
 /** 按当前父级绘制层级列表，拖放数据只接受本卡片启动的拖动。 */
 function renderEntries() {
   if (snapshot.kind === 'decomposition') {
-    el.entries.className = 'entries tabs workshop-review-tabs';
-    el.entries.setAttribute('role', 'tablist');
+    el.entries.className = 'entries review-grid';
+    el.entries.setAttribute('role', 'group');
     el.entries.setAttribute('aria-label', '拆解编号');
-    tabs.render(draft.map((entry) => ({ id: entry.id, label: `${entry.number}  ${entry.title}`,
-      status: tabEdits.status(entry.id) || (entry.deleted ? '待删除' : '') })), selected);
+    el.entries.replaceChildren();
+    for (const entry of draft) {
+      const card = make('div');
+      card.className = `entry-card${entry.deleted ? ' deleted' : ''}`;
+      const select = make('button', `${entry.number}  ${entry.title}`);
+      select.type = 'button';
+      select.setAttribute('aria-current', String(entry.id === selected));
+      select.addEventListener('click', () => { selected = entry.id; reviewTarget = 'element'; render(); });
+      const note = make('p', tabEdits.status(entry.id) || (entry.deleted ? '待删除' : ''));
+      note.className = 'muted';
+      const buttons = make('div');
+      buttons.className = 'actions';
+      const edit = make('button', '编辑');
+      edit.type = 'button';
+      edit.disabled = busy || snapshot.decision !== 'PENDING' || entry.deleted;
+      edit.addEventListener('click', () => { selected = entry.id; reviewTarget = 'element'; render(); el.description.focus?.(); });
+      const remove = make('button', entry.deleted ? '撤销删除' : '删除');
+      remove.type = 'button';
+      remove.disabled = busy || snapshot.decision !== 'PENDING';
+      remove.addEventListener('click', () => { void toggleEntryDelete(entry); });
+      buttons.append(edit, remove);
+      card.append(select, note, buttons);
+      el.entries.append(card);
+    }
     return;
   }
   el.entries.className = 'entries';
@@ -657,7 +705,7 @@ function openResult(result) {
 }
 
 /** 按用户点击提交决定，失败时保留所有修改。 */
-async function submit(decision) {
+async function submit() {
   if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
   if (tabEdits.pending()) return;
   const saved = tabEdits.changes();
@@ -668,17 +716,10 @@ async function submit(decision) {
   }
   for (const change of saved) if (!edits.some((entry) => entry.id === change.id)) edits.push(change);
   const savedFeedback = tabEdits.feedback();
-  if (decision === 'APPROVED' && savedFeedback) decision = 'REJECTED';
   const feedback = [savedFeedback, el.feedback.value.trim()].filter(Boolean).join('\n\n');
-  if (decision === 'APPROVED' && (edits.length || feedback)) {
-    el.notice.textContent = '请先提交修改，调整后重新确认。';
-    return;
-  }
-  if (decision === 'REJECTED' && !edits.length && !feedback) {
-    el.notice.textContent = '请修改具体内容或填写修改意见。';
-    return;
-  }
+  const decision = (edits.length || feedback) ? 'REJECTED' : 'APPROVED';
   busy = true;
+  let approved = false;
   render();
   try {
     const result = await request('tools/call', { name: 'submit_stage5_review',
@@ -687,20 +728,26 @@ async function submit(decision) {
     const next = result?.structuredContent;
     if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
     snapshot = next;
+    approved = decision === 'APPROVED';
     el.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改，请交给 Codex 处理。';
   } catch (error) { el.notice.textContent = error.message; }
   finally { busy = false; render(); }
+  // 整卡确认保存成功后再交接，草稿编辑和撤销只更新当前卡片。
+  if (approved) await handoff();
 }
 
 /** 用户主动通知 Codex 读取已经持久化的决定。 */
 async function handoff() {
-  if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+  if (!snapshot || busy || handoffSent || snapshot.decision === 'PENDING') return;
   busy = true;
   status();
   try {
-    const text = `$app-creator-workshop:app-workflow-control 请读取 V3 审阅决定并继续处理。审阅记录 ${snapshot.decisionRef?.path || ''}`;
+    const path = snapshot.decisionRef?.path;
+    if (typeof path !== 'string' || !path.trim()) throw new Error('缺少已保存的审阅记录路径。');
+    const text = `$app-creator-workshop:app-workflow-control 请读取 V3 审阅决定并继续处理。审阅记录 ${path}`;
     const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
     if (result?.isError) throw new Error('通知未送达。');
+    handoffSent = true;
     el.notice.textContent = '已请求 Codex 继续处理。';
   } catch (error) { el.notice.textContent = `审阅已保存，通知未送达：${error.message}`; }
   finally { busy = false; status(); }
@@ -733,6 +780,20 @@ el.delete.addEventListener('click', () => {
   item.deleted = !item.deleted;
   render();
 });
+/** 网格删除单项保存为审阅意见，失败时恢复本地状态以便重试。 */
+async function toggleEntryDelete(entry) {
+  if (busy || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
+  selected = entry.id;
+  reviewTarget = 'element';
+  const previous = entry.deleted;
+  entry.deleted = !previous;
+  if (requiresEntrySave(entry)) {
+    const change = changes().find((item) => item.id === entry.id);
+    const saved = await tabEdits.saveChange(entry.id, change?.action || 'clear', change?.description || entry.title, change);
+    if (!saved) entry.deleted = previous;
+  }
+  render();
+}
 el['save-entry'].addEventListener('click', async () => {
   const item = draft?.find((entry) => entry.id === selected);
   const change = changes().find((entry) => entry.id === selected);
@@ -779,8 +840,7 @@ el['image-retry'].addEventListener('click', () => {
   if (item) void loadImage(item);
 });
 el.feedback.addEventListener('input', status);
-el.approve.addEventListener('click', () => { void submit('APPROVED'); });
-el.reject.addEventListener('click', () => { void submit('REJECTED'); });
+el.approve.addEventListener('click', () => { void submit(); });
 el.handoff.addEventListener('click', () => { void handoff(); });
 window.addEventListener('message', receive);
 

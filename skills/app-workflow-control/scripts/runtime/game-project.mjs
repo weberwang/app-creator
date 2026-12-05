@@ -5,7 +5,7 @@ import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './con
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stackProfileLocation, WorkflowError } from './io.mjs';
 import { response } from './responses.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { bindWorkSource } from './work-source.mjs';
+import { bindWorkSource, getWorkSource } from './work-source.mjs';
 
 const PROJECT_STAGES = STAGES.slice(0, 3);
 const LAYERS = ['content', 'hud', 'popups', 'toasts', 'loading'];
@@ -15,6 +15,22 @@ const WORK_ITEMS = '.workflow-control/work-items';
 /** 判断工作项是否由从零游戏的三段产品与技术门推进。 */
 export function isGameProject(work) {
   return work?.workItemType === 'PROJECT' && GAME_STACKS.includes(work.stack);
+}
+
+/** 计算游戏项目阶段回退，保留文件与其他工作项的历史记录。 */
+export function planGameProjectReturn(work, returnTo, reason) {
+  const phase = PROJECT_STAGES.indexOf(work.stageId) + 1;
+  if (!Number.isInteger(returnTo) || returnTo < 1 || returnTo > phase || !reason?.trim()) {
+    throw new WorkflowError('回退须指定当前或更早的游戏阶段和真实原因');
+  }
+  const nextWork = structuredClone(work);
+  for (let id = returnTo; id <= PROJECT_STAGES.length; id += 1) delete nextWork.gameStageRefs[id];
+  nextWork.stageId = PROJECT_STAGES[returnTo - 1];
+  nextWork.globalState = 'RETURN';
+  delete nextWork.blockedRecord;
+  nextWork.revision += 1;
+  nextWork.gameReturnReason = reason;
+  return nextWork;
 }
 
 /** 为进度查询提供当前游戏阶段的下一步，无需探测或构建工程。 */
@@ -177,18 +193,38 @@ function checkCompletedStages(repo, work, count, completedStageIds) {
   }
 }
 
+/** 返工后只接受当前审阅轮次的决定，已冻结的上游阶段继续读取原确认。 */
+function checkCurrentReturnApprovals(repo, work, phase, spec) {
+  if (!work.gameReturnReason) return;
+  const source = getWorkSource(work);
+  if (!source) throw new WorkflowError('回退审阅缺少当前工作项来源');
+  const workKey = digest(fileIdentityKey(repo, source));
+  const finalConcept = spec.approval?.targetRef?.path === spec.conceptRef?.path
+    && spec.approval?.targetRef?.sha256 === spec.conceptRef?.sha256 ? spec.approval : spec.finalApproval;
+  const approvals = phase === 1 ? [[finalConcept, 'stage1-concept-reviews', '']]
+    : phase === 2 ? [[spec.approval, 'stage2-reviews', 'core-loop-'],
+      ...(spec.monetizationReview ? [[spec.monetizationReview, 'stage2-reviews', 'monetization-']] : [])]
+      : [[spec.approval, 'stage3-reviews', 'technical-plan-']];
+  for (const [approval, directory, prefix] of approvals) {
+    const ref = approval?.cardDecisionRef;
+    const slotPath = `${repoPath(repo, work.evidenceRoot).relative}/${directory}/active-${prefix}${workKey}.json`;
+    if (!ref?.path || !existsSync(repoPath(repo, slotPath).absolute)) throw new WorkflowError('回退后须重新确认当前阶段的审阅卡');
+    const slot = readJson(repo, slotPath, '回退后的审阅轮次');
+    const revision = work.revision - Number(work.globalState === 'BLOCKED');
+    if (slot.revision !== revision || slot.decisionRef?.sha256 !== ref.sha256
+      || slot.decisionRef?.path !== ref.path) throw new WorkflowError('回退后须重新确认当前阶段的审阅卡');
+  }
+}
+
 /** 逐段推进从零游戏，或有明确理由地撤销最早受影响阶段及其下游记录。 */
 export async function advanceGameStage({ repo, workItem, specPath, returnTo, reason, loadWork }) {
   return withWorkLock(repo, workItem, async () => {
-    const work = loadWork(repo, workItem);
+    let work = loadWork(repo, workItem);
     if (!isGameProject(work)) throw new WorkflowError('game-stage 只适用于游戏 PROJECT');
     const phase = PROJECT_STAGES.indexOf(work.stageId) + 1;
     const completed = work.globalState === 'COMPLETE';
     if (returnTo !== undefined) {
-      if (!Number.isInteger(returnTo) || returnTo < 1 || returnTo > phase || !reason?.trim()) throw new WorkflowError('回退须指定当前或更早的游戏阶段和真实原因');
-      for (let id = returnTo; id <= PROJECT_STAGES.length; id += 1) delete work.gameStageRefs[id];
-      work.stageId = PROJECT_STAGES[returnTo - 1];
-      work.globalState = 'RETURN';
+      work = bindWorkSource(planGameProjectReturn(work, returnTo, reason), workItem);
     } else {
       if (completed) throw new WorkflowError('游戏技术方案已完成，变更前请先回退');
       checkCompletedStages(repo, work, phase - 1);
@@ -199,15 +235,16 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
       // 审阅作为本次进入阶段 4 的条件，读取已完成记录时按其已登记的证据核对。
       if (phase === 3 && !spec?.approval) throw new WorkflowError('阶段 3 必须取得当前技术方案的人工确认');
       checkStageSpec(repo, work, phase, spec);
+      checkCurrentReturnApprovals(repo, work, phase, spec);
       work.gameStageRefs[phase] = { path: file.relative, sha256: digest(bytes) };
       work.stageId = PROJECT_STAGES[phase] ?? work.stageId;
       work.globalState = phase === PROJECT_STAGES.length ? 'COMPLETE' : 'INTAKE';
     }
     delete work.blockedRecord;
-    work.revision += 1;
+    if (returnTo === undefined) work.revision += 1;
     const metadata = returnTo !== undefined ? { reason } : {};
     if (returnTo !== undefined) work.gameReturnReason = reason;
-    else delete work.gameReturnReason;
+    else if (phase === PROJECT_STAGES.length) delete work.gameReturnReason;
     await atomicWriteJson(repo, workItem, work);
     return response({ status: 'PASS', work, changed: true, metadata });
   });

@@ -10,7 +10,7 @@
 
 第 4 阶段基于产品规格制作并确认全局基线及代表稿。V1 确认本轮模块方案及验收，按风险使用[功能原型](../../app-creator-workflow/references/readable-functional-prototype.md#core-experience-first)验证。V2 按[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)先登记文字方案及草图。同一对象有多个可见状态时先按状态审阅，再基于全局基线制作覆盖适用流程、状态和进度的可编辑稿。已有正式确认的设计可按适用范围复用。V2 用户确认后固定版本，V3 从该确认稿提取规格。
 
-按本次范围应用[设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)和[能力与动作语义](../../app-asset-workflow/references/interface-intent.md#capability-semantics)：从真实使用顺序与压力确定层级和关键取舍，核实现有、拟新增及待验证能力，把结论转为实际生图输入；不把未经验证的估计写成硬约束。
+按[非游戏出稿重点](../../app-asset-workflow/references/interface-intent.md#design-planning-focus)从实际用户任务选择代表页、规划模块状态和完成路径。沿用[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)与[能力和动作语义](../../app-asset-workflow/references/interface-intent.md#capability-semantics)，核实现有、拟新增及待验证能力，把信息层级、关键取舍和输入约束转为实际生图输入，并注明有待验证的估计。
 
 设计探索与忠实还原是不同任务。生成新效果图时探索视觉；用户选稿后，以该图作为重建依据。用户明确要求还原现有界面时以其指定来源为准，不能把探索默认执行成旧页面换色。信息足够时自主完成文字设计方案，并按 V2 显示实体审阅结果出稿。不增加无关功能、虚构数据、装饰面板或营销文案，不将某个项目的视觉答案套用到所有 App。
 
@@ -28,7 +28,7 @@
 
 ## 方向探索与选定
 
-阶段 4 可从 [App 风格预设](../../app-workflow-control/assets/app-style-presets.json)选择一个主要方向。通过[App 风格审阅卡片](../../app-workflow-control/references/stage4-style-review.md)对照同一示例页面的九种本地参考图。把实际确认的预设 ID 写入视觉 brief，结合目标平台细化色彩、字体、布局和组件，再制作本项目的代表页。
+阶段 4 通过[App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)独立选择核心任务承载方式、视觉风格与配色。视觉风格可用带图预设或填写自定义方向。把实际选择写入视觉 brief。按[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，从本项目的品牌、真实内容和任务提炼能复用的版式、字阶、组件或图像规则，再制作本项目的代表页。
 
 第 4 阶段默认先分析、按初始化冻结的设计稿生成方式制作代表页效果图、由用户选定并忠实重建可编辑 Figma，仅作为共同视觉基线。V2 依据 V1 模块方案和该基线制作本模块的页面及显示层稿，覆盖全部适用状态和进度，按状态、尺寸、语言和文字倍率核对模块覆盖，并由用户确认。用户明确要求比较多个方向时按其数量制作。
 

@@ -10,6 +10,7 @@ import { STAGE3_REVIEW_UI } from './stage3-review-tools.mjs';
 import { readStage4StyleReviewView, STAGE4_APP_STYLE_REVIEW_UI, STAGE4_STYLE_REVIEW_UI } from './stage4-style-review-tools.mjs';
 import { V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
 import { STAGE5_REVIEW_UI, V3_REVIEW_UI, V4_ASSET_UI, V4_ANIMATION_UI } from './stage5-review-tools.mjs';
+import { applyWorkshopReset, previewWorkshopReset } from './workshop-reset.mjs';
 
 /** 工坊在项目聊天中打开，实体也可以从原生文件进入。 */
 export const SHOW_APP_WORKSHOP = 'show_app_workshop';
@@ -19,6 +20,8 @@ export const ENTITY_FILE_TOOL = 'open_v1_entity_file';
 export const ENTITY_FILE_EXTENSION = '.appentity';
 const READ_WORKSHOP = 'read_app_workshop';
 export const READ_WORKSHOP_STAGE = 'read_app_workshop_stage';
+const PREVIEW_RESET = 'preview_app_workshop_reset';
+const APPLY_RESET = 'apply_app_workshop_reset';
 const MIME_TYPE = 'text/html;profile=mcp-app';
 const projectPathInput = { type: 'string', description: '当前 Codex 项目的本地绝对目录。' };
 const workItemPathInput = { type: 'string', description: '需要展示的项目内工作项相对路径。' };
@@ -72,7 +75,7 @@ export const appWorkshopTools = [
   {
     name: READ_WORKSHOP_STAGE,
     title: '读取阶段输出',
-    description: '只读查看工坊当前项目中指定阶段已登记的 Markdown 文档。',
+    description: '只读查看当前项目指定阶段的 Markdown 文档。第 4 阶段优先展示已确认的全局视觉设计稿。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'stageId'], additionalProperties: false,
       properties: {
@@ -81,6 +84,32 @@ export const appWorkshopTools = [
       },
     },
     annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: PREVIEW_RESET,
+    title: '预览任务阶段重置',
+    description: '只读列出目标阶段、失效范围和清理清单，返回本卡片本次确认的令牌。',
+    inputSchema: {
+      type: 'object', required: ['projectPath', 'workItemPath', 'targetStage', 'reason'], additionalProperties: false,
+      properties: {
+        projectPath: projectPathInput, workItemPath: workItemPathInput,
+        targetStage: { type: 'string' }, reason: { type: 'string', maxLength: 1000 },
+        deleteWorkflowFiles: { type: 'boolean', default: false }, deleteEngineeringFiles: { type: 'boolean', default: false },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: APPLY_RESET,
+    title: '确认任务阶段重置',
+    description: '由工坊卡片提交明确确认。只执行当前有效预览的阶段和精确文件清单。',
+    inputSchema: {
+      type: 'object', required: ['projectPath', 'token'], additionalProperties: false,
+      properties: { projectPath: projectPathInput, token: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
+    },
+    annotations: { destructiveHint: true, idempotentHint: true },
     _meta: { ui: { visibility: ['app'] } },
   },
 ];
@@ -177,9 +206,11 @@ function workshopProject(projectPath) {
 }
 
 /** 项目工具统一校验显式传入的目录，避免读取服务进程所在的其他项目。 */
-export function callAppWorkshopTool(name, { projectPath, ...args } = {}) {
+export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal) {
   if (name === ENTITY_FILE_TOOL) return {};
   const root = workshopProject(projectPath);
   if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);
+  if (name === PREVIEW_RESET) return previewWorkshopReset(root, args);
+  if (name === APPLY_RESET) return applyWorkshopReset(root, args.token, signal);
   return readAppWorkshop(root, args);
 }

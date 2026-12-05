@@ -45,8 +45,8 @@
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
     <article id="review" hidden>
-      <h1 id="title">阶段 5 审阅</h1>
       <p id="stage" class="meta"></p>
+      <h1 id="title">工作流审阅</h1>
       <nav id="item-nav" class="item-nav" role="tablist" aria-label="审阅项"></nav>
       <section id="item-panel" class="item" aria-labelledby="item-title">
         <h2 id="item-title"></h2>
@@ -76,8 +76,7 @@
       <label for="feedback">修改说明</label>
       <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       <div class="actions">
-        <button id="approve" type="button">确认审阅</button>
-        <button id="reject" type="button">提交修改意见</button>
+        <button id="approve" type="button">统一确认</button>
         <button id="handoff" type="button" hidden>交给 Codex 处理</button>
       </div>
     </article>
@@ -102,7 +101,7 @@
       selectionLabel: document.getElementById('selection-label'), selection: document.getElementById('selection'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+      handoff: document.getElementById('handoff'),
     };
     const pending = new Map();
     const images = new Map();
@@ -114,6 +113,7 @@
     let modelRequest = 0;
     let modelViewer = null;
     let busy = false;
+    let handoffSent = false;
 
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
@@ -128,8 +128,15 @@
     function renderTabActions() {
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
       if (!item) return;
-      tabs.render(snapshot.items.map((entry) => ({ id: entry.id, label: entry.title, status: tabEdits.status(entry.id) })), item.id);
-      tabEdits.render(snapshot.tabReview, { id: item.id, label: item.title }, busy || snapshot.decision !== 'PENDING');
+      const children = item.children?.map(({ id, title, description, artifacts }) => ({
+        id, label: title, description: [description, ...(artifacts || []).map(({ path }) => path)].filter(Boolean).join('\n'),
+      }));
+      const rows = children || (snapshot.tabReview ? [{ id: item.id, label: item.title }] : []);
+      tabEdits.renderGrid(snapshot.tabReview, rows, busy || snapshot.decision !== 'PENDING');
+      tabs.render(snapshot.items.map((entry) => ({
+        id: entry.id, label: entry.title,
+        status: entry.children?.map(({ id }) => tabEdits.status(id)).find(Boolean) || tabEdits.status(entry.id),
+      })), item.id);
       renderStatus();
     }
 
@@ -160,13 +167,12 @@
       elements.status.textContent = snapshot.decision === 'APPROVED' ? '审阅已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
-      const savedFeedback = tabEdits.feedback();
-      elements.approve.textContent = savedFeedback ? '提交审阅结果' : '确认审阅';
-      elements.approve.disabled = busy || complete || tabEdits.pending() || (!savedFeedback && snapshot.mode === 'select-one' && !selectedItemId);
-      elements.reject.disabled = busy || complete || tabEdits.pending();
+      const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
+      elements.approve.textContent = needsRevision ? '提交审阅结果' : '统一确认';
+      elements.approve.disabled = busy || complete || tabEdits.pending() || (!needsRevision && snapshot.mode === 'select-one' && !selectedItemId);
       elements.selection.disabled = busy || complete;
-      elements.handoff.hidden = !complete;
-      elements.handoff.disabled = busy;
+      elements.handoff.hidden = !complete || handoffSent;
+      elements.handoff.disabled = busy || handoffSent;
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
@@ -299,39 +305,29 @@
       }
       snapshot = next;
       selectedItemId = next.selectedId || null;
-      elements.title.textContent = next.title || '阶段 5 审阅';
-      elements.stage.textContent = next.stage || '';
+      elements.title.textContent = next.title || '工作流审阅';
+      elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
       elements.connection.hidden = true;
       elements.review.hidden = false;
       activate(next.items[0].id);
     }
 
     /** 真实按钮操作才会提交审阅，失败时保留当前意见及选项。 */
-    async function submit(decision) {
+    async function submit() {
       if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
       if (tabEdits.pending()) return;
-      const savedFeedback = tabEdits.feedback();
-      if (decision === 'APPROVED' && savedFeedback) decision = 'REJECTED';
-      const feedback = [savedFeedback, elements.feedback.value.trim()].filter(Boolean).join('\n\n');
-      if (decision === 'REJECTED' && !feedback) {
-        elements.notice.textContent = '请填写修改说明。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
-      if (decision === 'APPROVED' && feedback) {
-        elements.notice.textContent = '请提交修改意见，或清空说明后确认。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
+      const feedback = [tabEdits.feedback(), elements.feedback.value.trim()].filter(Boolean).join('\n\n');
+      const decision = feedback ? 'REJECTED' : 'APPROVED';
       if (decision === 'APPROVED' && snapshot.mode === 'select-one' && !selectedItemId) {
         elements.notice.textContent = '请先选择一项。';
         elements.notice.classList.toggle('error', true);
         return;
       }
       busy = true;
+      let approved = false;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
-      renderStatus();
+      renderTabActions();
       try {
         const result = await request('tools/call', {
           name: 'submit_stage5_review',
@@ -342,26 +338,31 @@
         const next = result?.structuredContent;
         if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
         snapshot = next;
+        approved = decision === 'APPROVED';
         elements.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
         elements.notice.classList.toggle('error', true);
       } finally {
         busy = false;
-        renderStatus();
+        renderTabActions();
       }
+      // 确认已由服务端保存后再通知当前对话，失败时保留手动重试入口。
+      if (approved) await handoff();
     }
 
     /** 用户主动通知对话继续处理已经持久化的决定。 */
     async function handoff() {
-      if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+      if (!snapshot || busy || handoffSent || snapshot.decision === 'PENDING') return;
       busy = true;
       renderStatus();
       try {
-        const decisionPath = snapshot.decisionRef?.path || '';
-        const text = `$app-creator-workshop:app-workflow-control 请读取阶段 5 审阅决定并继续处理。审阅记录 ${decisionPath}`;
+        const decisionPath = snapshot.decisionRef?.path;
+        if (typeof decisionPath !== 'string' || !decisionPath.trim()) throw new Error('缺少已保存的审阅记录路径。');
+        const text = `$app-creator-workshop:app-workflow-control 请读取当前审阅决定并继续处理。审阅记录 ${decisionPath}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        handoffSent = true;
         elements.notice.textContent = '已请求 Codex 继续处理。';
         elements.notice.classList.toggle('error', false);
       } catch (error) {
@@ -427,8 +428,8 @@
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);
       if (item) void loadModel(item);
     });
-    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
-    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    elements.feedback.addEventListener('input', renderStatus);
+    elements.approve.addEventListener('click', () => { void submit(); });
     elements.handoff.addEventListener('click', () => { void handoff(); });
     window.addEventListener('message', receive);
 

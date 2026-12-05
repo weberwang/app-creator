@@ -38,10 +38,15 @@
     <article id="review" hidden>
       <h1 id="title">V2 草图审阅</h1>
       <p id="summary" class="summary"></p>
+      <h2>本地参考</h2>
+      <div id="research-entries"></div>
+      <p id="empty-research" class="meta">当前方案没有登记参考说明。</p>
+      <div class="actions"><button id="research" type="button">联网补充参考</button></div>
       <h2>草图与状态</h2>
       <div id="sketch-tabs" role="tablist" aria-label="显示状态"></div>
       <div id="sketches" class="sketches"></div>
       <p id="empty-sketches" class="meta" hidden>当前没有草图。</p>
+      <div id="sketch-actions"></div>
       <div id="tab-actions"></div>
       <h2>审阅意见</h2>
       <p id="status" class="meta"></p>
@@ -49,8 +54,8 @@
       <label for="feedback">修改说明</label>
       <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       <div class="actions">
-        <button id="approve" type="button">确认草图</button>
-        <button id="reject" type="button">提交修改意见</button>
+        <button id="approve" type="button">统一确认</button>
+        <button id="handoff" type="button" hidden>交给 Codex 继续</button>
       </div>
     </article>
   </main>
@@ -64,12 +69,16 @@
       tabs: document.getElementById('sketch-tabs'), sketches: document.getElementById('sketches'), empty: document.getElementById('empty-sketches'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      reject: document.getElementById('reject'),
+      handoff: document.getElementById('handoff'),
+      research: document.getElementById('research'), researchEntries: document.getElementById('research-entries'),
+      emptyResearch: document.getElementById('empty-research'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
     let busy = false;
+    let handoffSent = false;
+    let researchRequested = false;
     let selectedId = null;
 
     /** 同一显示状态的多个画面放在同一个标签下。 */
@@ -96,6 +105,7 @@
       render();
     } });
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: render });
+    const sketchEdits = createWorkshopReviewTabEdits({ root: document.getElementById('sketch-actions'), callTool, onChange: render });
 
     /** 关联宿主响应并限制等待时间，失败后保留修改意见以便重试。 */
     function request(method, params) {
@@ -153,11 +163,21 @@
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title || 'V2 草图审阅';
       elements.summary.textContent = snapshot.designSummary || '';
+      const references = snapshot.referenceResearch.entries;
+      elements.researchEntries.replaceChildren(...references.map((entry) => {
+        const item = make('p', 'meta', `${entry.label}：${entry.summary}`);
+        if (entry.source) item.append(make('span', '', `（来源：${entry.source}）`));
+        return item;
+      }));
+      elements.emptyResearch.hidden = references.length > 0;
       const groups = stateGroups();
       if (!groups.some(({ id }) => id === selectedId)) selectedId = groups[0]?.id || null;
       const active = groups.find(({ id }) => id === selectedId);
       const complete = snapshot.decision !== 'PENDING';
       tabEdits.render(snapshot.tabReview, active && { id: active.id, label: active.label }, busy || complete);
+      sketchEdits.renderGrid(snapshot.tabReview, (active?.sketches || []).map((sketch) => ({
+        id: `sketch:${sketch.id}`, label: sketch.name || sketch.id,
+      })), busy || complete);
       tabs.render(groups.length > 1 ? groups.map(({ id, label }) => ({ id, label, status: tabEdits.status(id) })) : [], selectedId);
       elements.sketches.replaceChildren();
       for (const sketch of active?.sketches || []) elements.sketches.append(renderSketch(sketch));
@@ -166,12 +186,18 @@
         : snapshot.decision === 'APPROVED' ? '草图已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || tabEdits.pending();
-      elements.approve.textContent = tabEdits.feedback() ? '提交审阅结果' : '确认草图';
-      elements.reject.disabled = busy || complete;
-      elements.reject.hidden = snapshot.decision === 'NOT_REQUIRED';
+      elements.approve.disabled = busy || complete || researchRequested || tabEdits.pending() || sketchEdits.pending();
+      elements.approve.textContent = tabEdits.feedback() || sketchEdits.feedback() || elements.feedback.value.trim()
+        ? '提交审阅结果' : '统一确认';
       elements.approve.hidden = snapshot.decision === 'NOT_REQUIRED';
       elements.feedback.hidden = snapshot.decision === 'NOT_REQUIRED';
+      elements.handoff.hidden = (snapshot.decision !== 'NOT_REQUIRED'
+        && (snapshot.decision !== 'APPROVED' || !snapshot.continuation)) || handoffSent;
+      elements.handoff.textContent = snapshot.decision === 'NOT_REQUIRED' ? '使用本地参考继续' : '交给 Codex 继续';
+      elements.handoff.disabled = busy || researchRequested;
+      elements.research.hidden = !['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision);
+      elements.research.disabled = busy || handoffSent || researchRequested || tabEdits.pending() || sketchEdits.pending()
+        || Boolean(tabEdits.feedback() || sketchEdits.feedback() || elements.feedback.value.trim());
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
@@ -180,6 +206,13 @@
       if (snapshot) return;
       const next = result?.structuredContent;
       if (result?.isError || typeof next?.token !== 'string' || !Array.isArray(next.sketches)
+        || !Array.isArray(next.referenceResearch?.entries) || !next.referenceResearch.entries.every((entry) =>
+          typeof entry?.label === 'string' && typeof entry.summary === 'string'
+          && (entry.source === undefined || typeof entry.source === 'string'))
+        || typeof next.researchContext?.projectPath !== 'string' || typeof next.researchContext?.workItemPath !== 'string'
+        || typeof next.researchContext?.planRef?.path !== 'string'
+        || !/^[a-f0-9]{64}$/.test(next.researchContext?.planRef?.sha256 ?? '')
+        || !Number.isSafeInteger(next.researchContext?.reviewVersion)
         || !['PENDING', 'APPROVED', 'REJECTED', 'NOT_REQUIRED'].includes(next.decision)) {
         elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取草图，请重新打开。';
         return;
@@ -189,25 +222,16 @@
     }
 
     /** 只有用户点击才登记决定，修改意见在提交失败后仍留在输入框。 */
-    async function submit(decision) {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
-      if (tabEdits.pending()) {
+    async function submit() {
+      if (!snapshot || busy || researchRequested || snapshot.decision !== 'PENDING') return;
+      if (tabEdits.pending() || sketchEdits.pending()) {
         elements.notice.textContent = '请先保存或取消当前状态的修改。';
         return;
       }
+      // 两个编辑区共用同一令牌，读取一次即可包含所有已保存意见。
       const tabFeedback = tabEdits.feedback();
       const feedback = [tabFeedback, elements.feedback.value.trim()].filter(Boolean).join('\n');
-      if (decision === 'APPROVED' && tabFeedback) decision = 'REJECTED';
-      if (decision === 'REJECTED' && !feedback) {
-        elements.notice.textContent = '请填写修改说明。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
-      if (decision === 'APPROVED' && feedback) {
-        elements.notice.textContent = '请先提交修改意见，或清空说明后确认。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
+      const decision = feedback ? 'REJECTED' : 'APPROVED';
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
@@ -219,11 +243,71 @@
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
-        if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
+        if (!next || next.token !== snapshot.token || next.decision !== decision
+          || JSON.stringify(next.researchContext) !== JSON.stringify(snapshot.researchContext)
+          || JSON.stringify(next.referenceResearch) !== JSON.stringify(snapshot.referenceResearch)) {
+          throw new Error('服务返回的审阅结果与当前草图不一致。');
+        }
         snapshot = next;
         elements.notice.textContent = decision === 'APPROVED' ? '已保存草图确认。' : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+      if (snapshot.decision === 'APPROVED') await handoff();
+    }
+
+    /** 当前状态用于检索，方案身份与轮次供接收方核对后定向更新。 */
+    async function requestOnlineResearch() {
+      if (!snapshot || busy || handoffSent || researchRequested || !['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision)
+        || tabEdits.pending() || sketchEdits.pending()) return;
+      // 草图变更将开启新审阅轮次，先处理旧卡中尚未提交的意见。
+      if (tabEdits.feedback() || sketchEdits.feedback() || elements.feedback.value.trim()) {
+        elements.notice.textContent = '请先提交修改意见，或清空并撤销已保存的意见。';
+        return;
+      }
+      busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
+      render();
+      try {
+        const state = stateGroups().find((group) => group.id === selectedId)?.label || '';
+        const context = { action: 'v2-online-reference', ...snapshot.researchContext, state };
+        const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」查找当前状态所需的参考，并核对当前草图版本后更新同一方案与重新展示。请保留用户确认，等待审阅，不自动出稿。当前选择 ${JSON.stringify(context)}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
+        researchRequested = true;
+        elements.notice.textContent = '已请求联网补充参考，请等待更新后的草图。';
+      } catch (error) {
+        elements.notice.textContent = `请求未送达，请重试。${error.message}`;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 确认后或单状态使用本地参考时交接，发送失败可重试。 */
+    async function handoff() {
+      if (busy || handoffSent || researchRequested || !snapshot
+        || (snapshot.decision !== 'NOT_REQUIRED' && (snapshot.decision !== 'APPROVED' || !snapshot.continuation))) return;
+      busy = true;
+      render();
+      try {
+        const text = snapshot.decision === 'NOT_REQUIRED'
+          ? `$app-creator-workshop:app-workflow-control 用户选择使用本地参考继续，请核对当前草图版本并执行出稿门禁。当前选择 ${JSON.stringify({ action: 'v2-use-local-reference', ...snapshot.researchContext })}`
+          : `$app-creator-workshop:app-workflow-control 请读取已登记的 V2 草图确认，按出稿门禁继续。当前确认 ${JSON.stringify(snapshot.continuation)}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        handoffSent = true;
+        elements.notice.textContent = '已请求 Codex 继续处理。';
+        elements.notice.classList.toggle('error', false);
+      } catch (error) {
+        elements.notice.textContent = snapshot.decision === 'NOT_REQUIRED'
+          ? `通知未送达，请重试。${error.message}` : `草图确认已保存，通知未送达：${error.message}`;
         elements.notice.classList.toggle('error', true);
       } finally {
         busy = false;
@@ -247,8 +331,10 @@
       }
     }
 
-    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
-    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    elements.approve.addEventListener('click', () => { void submit(); });
+    elements.feedback.addEventListener('input', render);
+    elements.handoff.addEventListener('click', () => { void handoff(); });
+    elements.research.addEventListener('click', () => { void requestOnlineResearch(); });
     window.addEventListener('message', receive);
 
     /** 挂载后等待宿主提供当前工具结果。 */

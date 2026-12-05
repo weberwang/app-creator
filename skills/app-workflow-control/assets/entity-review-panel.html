@@ -25,15 +25,10 @@
     .notice { min-height: 1.5em; margin-top: 10px; overflow-wrap: anywhere; }
     .error { color: #a5001d; }
     @media (prefers-color-scheme: dark) { .error { color: #ffabb7; } }
-    .table-scroll { margin-top: 10px; overflow: auto; max-height: 52vh; border: 1px solid GrayText; }
-    table { border-collapse: collapse; table-layout: fixed; width: 780px; }
-    col.name { width: 150px; }
-    col.type { width: 120px; }
-    col.meaning { width: 350px; }
-    col.operations { width: 160px; }
-    th, td { text-align: left; vertical-align: top; border: 1px solid GrayText; padding: 8px; overflow-wrap: anywhere; }
-    thead th { position: sticky; top: 0; z-index: 1; background: Canvas; }
-    td.meaning { white-space: pre-wrap; }
+    .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 10px; margin-top: 10px; }
+    .field-card { min-width: 0; border: 1px solid GrayText; border-radius: 4px; padding: 12px; overflow-wrap: anywhere; }
+    .field-card h3 { margin: 0; font-size: 1rem; }
+    .field-card .meaning { margin: 8px 0; white-space: pre-wrap; }
     button, textarea { font: inherit; color: CanvasText; background: Canvas; }
     button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; }
     button:disabled { opacity: 0.55; }
@@ -65,6 +60,7 @@
       <div id="entity-actions" class="actions" hidden>
         <button id="entity-edit" type="button">修改实体</button>
         <button id="entity-delete" type="button">删除实体</button>
+        <button id="entity-revert" type="button" hidden>撤销实体修改</button>
       </div>
       <div id="entity-editor" class="add-form" hidden>
         <label for="entity-edit-description">实体修改说明</label>
@@ -75,13 +71,7 @@
         </div>
       </div>
       <p id="entity-change-note" class="field-note" aria-live="polite"></p>
-      <div class="table-scroll" tabindex="0" aria-label="数据属性表，可横向滚动">
-        <table>
-          <colgroup><col class="name"><col class="type"><col class="meaning"><col class="operations"></colgroup>
-          <thead><tr><th scope="col">属性名</th><th scope="col">类型</th><th scope="col">说明</th><th scope="col">操作</th></tr></thead>
-          <tbody id="fields"></tbody>
-        </table>
-      </div>
+      <div id="fields" class="field-grid" aria-label="数据属性"></div>
       <p id="empty-fields" class="meta" hidden>当前实体没有属性。</p>
       <div id="pending-additions" aria-live="polite"></div>
       <form id="add-form" class="add-form">
@@ -94,14 +84,12 @@
         </div>
         <p id="add-note" class="meta"></p>
       </form>
-      <div class="actions">
-        <button id="confirm" type="button">确认当前实体</button>
-      </div>
     </section>
     <section id="final-section" class="final" hidden>
       <div class="actions">
-        <button id="handoff" type="button" hidden>交给 Codex 回写</button>
-        <button id="finalize" type="button">最终确认</button>
+        <button id="handoff" type="button" hidden>提交审阅结果</button>
+        <button id="finalize" type="button">统一确认</button>
+        <button id="continue-retry" type="button" hidden>重试继续工作流</button>
       </div>
       <p id="final-note" class="meta"></p>
     </section>
@@ -118,7 +106,7 @@
       name: document.getElementById('entity-name'), summary: document.getElementById('summary'),
       description: document.getElementById('entity-description'), notice: document.getElementById('notice'),
       entityActions: document.getElementById('entity-actions'), entityEdit: document.getElementById('entity-edit'),
-      entityDelete: document.getElementById('entity-delete'), entityEditor: document.getElementById('entity-editor'),
+      entityDelete: document.getElementById('entity-delete'), entityRevert: document.getElementById('entity-revert'), entityEditor: document.getElementById('entity-editor'),
       entityEditDescription: document.getElementById('entity-edit-description'), entitySave: document.getElementById('entity-save'),
       entityCancel: document.getElementById('entity-cancel'), entityChangeNote: document.getElementById('entity-change-note'),
       refresh: document.getElementById('refresh'), tabs: document.getElementById('entity-tabs'), details: document.getElementById('details'),
@@ -126,7 +114,8 @@
       pendingAdditions: document.getElementById('pending-additions'), addForm: document.getElementById('add-form'),
       addDescription: document.getElementById('add-description'), addButton: document.getElementById('add-button'),
       addClear: document.getElementById('add-clear'), addCurrent: document.getElementById('add-current'), addNote: document.getElementById('add-note'),
-      handoff: document.getElementById('handoff'), confirm: document.getElementById('confirm'),
+      handoff: document.getElementById('handoff'),
+      continueRetry: document.getElementById('continue-retry'),
       finalSection: document.getElementById('final-section'), finalize: document.getElementById('finalize'),
       finalNote: document.getElementById('final-note'),
     };
@@ -145,6 +134,7 @@
     let readGeneration = 0;
     let fileResourceUri = null;
     let projectWorkshopOpened = false;
+    let continueFailed = false;
 
     /** 向宿主发送一条 MCP Apps 消息。 */
     function send(message) {
@@ -306,7 +296,7 @@
       const entity = selectedEntity();
       const modulePanel = Array.isArray(entities);
       if (action === 'finalize' ? !canFinalize || elements.finalize.disabled : !entity) return;
-      // 最终确认只绑定模块方案摘要，其余操作还必须绑定所选实体及其摘要。
+      // 整卡确认绑定方案摘要，单实体操作还绑定实体摘要。
       const target = modulePanel && action === 'finalize' ? {}
         : { ...(modulePanel ? { key: entity.key } : {}), sha256: entity.sha256 };
       busy = true;
@@ -320,13 +310,19 @@
         acceptState(state);
         readGeneration += 1;
         elements.refresh.disabled = false;
+        if (action === 'finalize') {
+          if (!state.finalizedAt) throw new Error('最终确认未完成，请刷新后重试。');
+          await continueWorkflow(token);
+          return;
+        }
         const messages = {
-          confirm: '当前实体已确认。', finalize: '已完成最终确认。',
+          finalize: '已完成统一确认。',
           edit_field: '属性修改已提交，等待 Codex 回写。',
           delete_field: '属性删除已提交，等待 Codex 回写。',
           add_field: '新增属性已提交，等待 Codex 回写。',
           edit_entity: '实体修改已提交，等待 Codex 回写。',
           delete_entity: '实体删除已提交，等待 Codex 回写。',
+          cancel_request: '已撤销待回写请求。',
         };
         showNotice(messages[action] || '操作已提交。');
       } catch (error) {
@@ -337,22 +333,22 @@
       }
     }
 
-    /** 在表中展示实际数据和待回写请求，独立管理各行草稿。 */
+    /** 在网格中展示实际数据和待回写请求，独立管理各项草稿。 */
     function renderFields(entity, finalized) {
       const fields = Array.isArray(entity.fields) ? entity.fields : [];
       const changes = Array.isArray(entity.pendingFieldChanges) ? entity.pendingFieldChanges : [];
       elements.fields.replaceChildren();
       elements.emptyFields.hidden = fields.length > 0;
       for (const field of fields) {
-        const row = document.createElement('tr');
-        const name = document.createElement('th');
-        name.scope = 'row';
+        const row = document.createElement('article');
+        row.className = 'field-card';
+        const name = document.createElement('h3');
         name.textContent = field.name || field.id;
-        const type = document.createElement('td');
+        const type = document.createElement('p');
         type.textContent = field.type || '未填写';
-        const meaning = document.createElement('td');
+        const meaning = document.createElement('div');
         meaning.className = 'meaning';
-        const actions = document.createElement('td');
+        const actions = document.createElement('div');
         const group = document.createElement('div');
         group.className = 'row-actions';
         const change = changes.find((item) => item.fieldId === field.id);
@@ -418,6 +414,9 @@
           note.className = 'field-note';
           note.textContent = change.action === 'delete' ? '删除待回写' : `修改待回写：${change.description || ''}`;
           meaning.append(note);
+          if (change.requestId) group.append(fieldButton('撤销', field.name || field.id, busy || finalized, () => {
+            void submitAction('cancel_request', { requestId: change.requestId });
+          }));
         }
         actions.append(group);
         row.append(name, type, meaning, actions);
@@ -428,6 +427,9 @@
         const note = document.createElement('p');
         note.className = 'meta';
         note.textContent = `新增待回写：${addition.description}`;
+        if (addition.requestId) note.append(fieldButton('撤销', '新增属性', busy || finalized, () => {
+          void submitAction('cancel_request', { requestId: addition.requestId });
+        }));
         elements.pendingAdditions.append(note);
       }
       const draft = addDrafts.get(entity.key);
@@ -451,7 +453,7 @@
 
     /** 保持同一批标签节点稳定，刷新时更新审阅状态并保留当前焦点。 */
     function renderTabs(entities, finalized, draftKeys) {
-      elements.tabs.hidden = entities.length === 0;
+      elements.tabs.hidden = entities.length <= 1;
       if (elements.tabs.children.length !== entities.length
         || entities.some(({ key }, index) => elements.tabs.children[index] !== tabButtons.get(key))) {
         tabButtons.clear();
@@ -507,21 +509,36 @@
       const all = entities || (entity ? [entity] : []);
       const draftKeys = new Set(finalized ? [] : all.filter(hasEntityDraft).map(({ key }) => key));
       const selected = selectedEntity();
-      if (selected) {
-        elements.confirm.disabled = busy || finalized || selected.status !== 'pending' || draftKeys.has(selected.key);
-        elements.entityDelete.disabled = busy || finalized || selected.status === 'change-requested' || draftKeys.has(selected.key);
-      }
+      if (selected) elements.entityDelete.disabled = busy || finalized || selected.status === 'change-requested' || draftKeys.has(selected.key);
       renderTabs(entities || [], finalized, draftKeys);
       elements.addClear.hidden = finalized || !addDrafts.get(selectedEntity()?.key)?.description;
       elements.addClear.disabled = busy;
       elements.handoff.hidden = pendingCount === 0 || finalized;
       elements.handoff.disabled = busy;
+      elements.continueRetry.hidden = !continueFailed || !finalized;
+      elements.continueRetry.disabled = busy;
+      elements.finalize.hidden = pendingCount > 0 && !finalized;
       elements.finalize.disabled = busy || finalized || !canFinalize || draftKeys.size > 0;
       elements.finalNote.textContent = finalized ? '当前方案已完成最终确认。'
         : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
             : draftKeys.size ? '请先保存或清除未提交的草稿。'
             : canFinalize ? '可以提交模块最终确认。'
-              : all.length ? '请先确认本模块全部数据实体。' : '当前模块没有需审阅的数据实体。';
+              : all.length ? '当前卡片等待处理。' : '当前模块没有需审阅的数据实体。';
+    }
+
+    /** 仅在本次封存成功或用户重试时交接，失败保留已封存状态。 */
+    async function continueWorkflow(token) {
+      try {
+        const result = await request('ui/message', { role: 'user', content: [{
+          type: 'text', text: `$app-creator-workshop:app-creator-workflow V1 数据实体已完成最终确认。请使用 list_v1_entities 和 linkToken 读取审阅记录并核对当前模块全部实体与真实确认，然后继续既有 V1 流程。令牌 ${token}`,
+        }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达');
+        continueFailed = false;
+        showNotice('已请求 Codex 继续工作流。');
+      } catch (error) {
+        continueFailed = true;
+        showNotice(`最终确认已保存，未能通知 Codex：${error.message}。请点击重试继续工作流。`, true);
+      }
     }
 
     /** 按当前实体更新属性区，按完整模块状态更新最终确认入口。 */
@@ -537,7 +554,7 @@
         return;
       }
       const scopeName = currentState.scopeName || '当前模块';
-      const status = modulePanel ? `已确认 ${entities.filter(({ status }) => status === 'confirmed').length}/${entities.length}`
+      const status = modulePanel ? `共 ${entities.length} 个实体`
         : statusLabels[entity?.status] || '待确认';
       elements.name.textContent = modulePanel ? '数据实体审阅' : entity?.name || entity?.key || '数据实体审阅';
       elements.summary.textContent = `${scopeName} · ${finalized ? '已封存' : status}`;
@@ -549,6 +566,8 @@
         elements.entityActions.hidden = !modulePanel;
         elements.entityEdit.disabled = disabled;
         elements.entityDelete.disabled = disabled || hasEntityDraft(entity);
+        elements.entityRevert.hidden = !pending;
+        elements.entityRevert.disabled = busy || finalized;
         elements.entityEditor.hidden = !modulePanel || !draft;
         elements.entityEditDescription.value = draft?.description || '';
         elements.entityEditDescription.disabled = busy || finalized;
@@ -558,8 +577,6 @@
           : pending ? `实体修改待回写：${pending.description || ''}`
             : draft && draft.sha256 !== entity.sha256 ? '实体已更新，请取消草稿后重新编辑。' : '';
         renderFields(entity, finalized);
-        elements.confirm.disabled = busy || finalized || entity.status !== 'pending' || hasEntityDraft(entity);
-        elements.confirm.textContent = entity.status === 'confirmed' ? '当前实体已确认' : '确认当前实体';
       }
       renderReviewActions();
     }
@@ -648,6 +665,10 @@
       void submitAction('edit_entity', { description: draft.description }, () => { entityDrafts.delete(entity.key); });
     });
     elements.entityDelete.addEventListener('click', () => { void submitAction('delete_entity'); });
+    elements.entityRevert.addEventListener('click', () => {
+      const requestId = selectedEntity()?.pendingEntityChange?.id;
+      if (requestId) void submitAction('cancel_request', { requestId });
+    });
     // 使用方向键和首尾键切换标签，Tab 键只停在当前实体上。
     elements.tabs.addEventListener('keydown', (event) => {
       const entities = currentState?.entities;
@@ -688,8 +709,13 @@
       if (draft.sha256 !== entity.sha256) return showNotice('实体已更新，请先核对当前版本。', true);
       void submitAction('add_field', { description: draft.description }, () => { addDrafts.delete(entity.key); });
     });
-    elements.confirm.addEventListener('click', () => { void submitAction('confirm'); });
     elements.finalize.addEventListener('click', () => { void submitAction('finalize'); });
+    elements.continueRetry.addEventListener('click', async () => {
+      if (busy || !continueFailed || !currentState?.finalizedAt || !selectedToken) return;
+      busy = true;
+      render();
+      try { await continueWorkflow(selectedToken); } finally { busy = false; render(); }
+    });
     elements.handoff.addEventListener('click', () => { void requestHandoff(); });
     window.addEventListener('message', receive);
 

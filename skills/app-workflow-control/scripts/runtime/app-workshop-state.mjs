@@ -4,6 +4,7 @@ import { basename, resolve } from 'node:path';
 import { STAGES, STAGE_LABELS, TRANSITIONS, VERSION, VISUAL_STAGES, WORK_ITEM_TYPES, WORK_STAGES } from './constants.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
+import { resetTargets } from './workshop-reset-state.mjs';
 
 /** 工作流七阶段的成果说明，与控制器的阶段顺序保持一致。 */
 const STAGE_SUMMARIES = Object.freeze([
@@ -18,7 +19,7 @@ const STAGE_SUMMARIES = Object.freeze([
 
 /** V1 至 V5 是显示对象在模块阶段的工作步骤。 */
 const VISUAL_DETAILS = Object.freeze({
-  V1: ['确认模块方案', '详细设计模块并逐项确认数据实体。'],
+  V1: ['确认模块方案', '设计模块和技术方案，审阅数据实体后统一确认。'],
   V2: ['制作并确认模块稿', '根据模块方案和全局视觉基线确认设计稿。'],
   V3: ['拆解与布局', '拆解确认稿，明确素材、结构和布局。'],
   V4: ['实施准备', '准备资源、共享组件、接口和验证。'],
@@ -91,7 +92,7 @@ function itemSnapshot(repo, path) {
     visualStage: work.visual?.stage ?? null, state: work.globalState,
     stateLabel: workflowStateLabel(work.globalState),
     updatedAt: file.mtimeMs,
-    completedStageIds,
+    completedStageIds, resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),
   };
 }

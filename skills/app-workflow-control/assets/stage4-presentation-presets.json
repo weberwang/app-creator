@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0",
+  "game": [
+    { "id": "screen-hud", "label": "常驻 HUD", "description": "将玩家持续需要查看的状态放在屏幕边缘，保留主要操作空间。" },
+    { "id": "world-interaction", "label": "世界内线索与物件", "description": "通过场景物件、空间关系和靠近目标的反馈表达操作与状态。" },
+    { "id": "board-table", "label": "棋盘与牌桌", "description": "围绕棋盘、牌面或桌面上的对象安排选择与结果反馈。" },
+    { "id": "tactical-instruments", "label": "战术与仪表", "description": "围绕需要频繁判断的数值、刻度和目标组织战术或设备信息。" },
+    { "id": "menu-driven", "label": "菜单主导", "description": "通过菜单、背包或列表组织选择，再进入对应玩法或状态。" }
+  ],
+  "app": [
+    { "id": "task-form-list", "label": "任务表单与列表", "description": "围绕条目、筛选、填写与提交组织用户任务。" },
+    { "id": "content-browsing", "label": "内容浏览", "description": "围绕文章、媒体或信息流安排发现、阅读和后续操作。" },
+    { "id": "map-navigation", "label": "地图与导航", "description": "以地图、位置或路线为主要对象组织探索与导航信息。" },
+    { "id": "editing-canvas", "label": "编辑画布", "description": "以可编辑对象和画布为中心安排工具、属性与操作反馈。" },
+    { "id": "commerce", "label": "交易与购买", "description": "围绕商品、选择、订单和完成交易组织页面。" },
+    { "id": "device-control", "label": "设备控制", "description": "围绕设备状态、实体或触控操作与控制反馈组织界面。" },
+    { "id": "conversation", "label": "对话", "description": "围绕消息、输入与上下文组织连续对话和任务反馈。" }
+  ]
+}

@@ -37,6 +37,50 @@ function readSource(repo, source, label) {
   throw new WorkflowError(`${label}必须引用公开来源链接或冻结文件`);
 }
 
+/** 保留真实来源校验，空草稿仅作为调研缺口展示。 */
+function previewSource(repo, source, label) {
+  if (source === undefined || source === null) return undefined;
+  if (typeof source !== 'object' || Array.isArray(source)) throw new WorkflowError(`${label}来源无效`);
+  if (Object.keys(source).length === 0 || (Object.keys(source).length === 1 && source.url === '')) return undefined;
+  const path = readSource(repo, source, `${label}来源`);
+  return path ?? source.url;
+}
+
+/** 在保持项目身份和来源完整性检查的同时，允许尚未完成的调研进入审阅卡。 */
+export function previewVisualResearch(repo, baseline) {
+  const labels = { market: '市场分析', competitor: '竞品分析', audience: '受众分析' };
+  const result = { entries: [], missing: [] };
+  const ref = baseline.visualResearchRef;
+  if (ref === undefined || ref === null) return { entries: [], missing: [...Object.values(labels), '美术参考'] };
+  const path = productionIdentity(repo, ref, RESEARCH_LABEL);
+  const research = readJson(repo, path, RESEARCH_LABEL);
+  if (research?.schemaVersion !== '1.0' || research.projectId !== baseline.projectId || research.stack !== baseline.stack) {
+    throw new WorkflowError('全局视觉调研的项目、技术栈或版本与当前基线不一致');
+  }
+  if (research.basisRef !== undefined) assertBaselineBinding(repo, research.basisRef, undefined, '全局视觉调研清单 basisRef');
+  for (const topic of PRODUCT_TOPICS) {
+    const label = labels[topic];
+    const item = research.productResearch?.[topic];
+    const source = previewSource(repo, item?.source, label);
+    const summary = typeof item?.finding === 'string' ? item.finding.trim() : '';
+    if (!summary || !source) result.missing.push(label);
+    if (summary) result.entries.push({ label, summary, ...(source ? { source } : {}) });
+  }
+  const artReferences = research.artReferences;
+  if (artReferences !== undefined && !Array.isArray(artReferences)) throw new WorkflowError('美术设定参考必须是数组');
+  if (!artReferences?.length) result.missing.push('美术参考');
+  for (const [index, item] of (artReferences ?? []).entries()) {
+    const label = `美术参考 ${index + 1}`;
+    const source = previewSource(repo, item?.source, label);
+    const observation = typeof item?.observation === 'string' ? item.observation.trim() : '';
+    const applicability = typeof item?.applicability === 'string' ? item.applicability.trim() : '';
+    if ((!observation || !applicability || !source) && !result.missing.includes('美术参考')) result.missing.push('美术参考');
+    const summary = [observation, applicability].filter(Boolean).join('。');
+    if (summary) result.entries.push({ label, summary, ...(source ? { source } : {}) });
+  }
+  return result;
+}
+
 /** 视觉基线绑定当前项目、技术栈和有效的研究工件，方向更新时可以共用原冻结引用。 */
 export function validateVisualResearch(repo, baseline, baselineRef) {
   const supplement = readResearchSupplement(repo, baseline, baselineRef);

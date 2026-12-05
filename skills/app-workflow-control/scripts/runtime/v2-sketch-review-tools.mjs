@@ -119,14 +119,20 @@ function activeDecision(repo, work, binding) {
   return review;
 }
 
-/** 将当前真实设计投影到卡片，避免泄露工作区文件系统路径。 */
-function panelState(token, work, plan, review) {
+/** 草图确认后的交接绑定实际项目和工作项中的已保存审阅。 */
+function panelState(token, work, plan, review, binding) {
   const needsReview = new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
   return {
     token, title: work.objective, designSummary: plan.designSummary,
     sketches: plan.sketches, reviewVersion: work.visual.displayPlanDraftRevision,
+    referenceResearch: { entries: plan.referenceNotes ?? [] },
+    researchContext: { projectPath: binding.repo, workItemPath: binding.workItemPath,
+      planRef: binding.planRef, reviewVersion: binding.draftRevision },
     decision: needsReview ? review?.decision ?? 'PENDING' : 'NOT_REQUIRED',
     ...(review?.feedback ? { feedback: review.feedback } : {}),
+    ...(needsReview && review?.decision === 'APPROVED' && {
+      continuation: { projectPath: binding.repo, workItemPath: binding.workItemPath, decisionRef: work.visual.displayPlanReviewRef },
+    }),
   };
 }
 
@@ -188,7 +194,7 @@ async function show(repo, args, signal) {
       work.revision += 1;
       await atomicWriteJson(root, workItemPath, work);
     }
-    return panelState(token, work, plan, review);
+    return panelState(token, work, plan, review, binding);
   });
 }
 
@@ -220,7 +226,7 @@ async function submit(args, signal) {
       if (existing.decision !== args.decision || (args.decision === 'REJECTED' && existing.feedback !== feedback)) {
         throw new WorkflowError('当前草图已有审阅决定，请调整方案并展示新版草图');
       }
-      return panelState(args.token, work, plan, existing);
+      return panelState(args.token, work, plan, existing, binding);
     }
     const review = {
       schemaVersion: '1.0', workItemId: binding.workItemId, objectId: binding.objectId,
@@ -235,7 +241,7 @@ async function submit(args, signal) {
     work.visual.displayPlanReviewRef = { path: reviewPath, sha256: createHash('sha256').update(reviewBytes).digest('hex') };
     work.revision += 1;
     await atomicWriteJson(root, workItemPath, work);
-    return panelState(args.token, work, plan, review);
+    return panelState(args.token, work, plan, review, binding);
   });
 }
 

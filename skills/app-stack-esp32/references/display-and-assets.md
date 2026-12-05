@@ -2,6 +2,8 @@
 
 ## 页面和布局
 
+设备设计稿按[非游戏出稿重点](../../app-asset-workflow/references/interface-intent.md#design-planning-focus)选择代表任务和状态。用实际屏幕空间、触控或实体输入方式安排信息优先级、操作顺序及完成反馈。
+
 页面使用 `PAGE`，页面内复用组件无需逐个建立工作项；有独立范围和验收的弹窗等使用 `DISPLAY_LAYER` 并绑定宿主。设备 GUI 不沿用游戏相机、Web DPR 或 Flutter SafeArea。使用实际屏幕像素、旋转和明确的保留区域；圆屏、异形屏和边缘不可触区域按设备事实定义。
 
 按[公共相对布局](../../app-ui-layout/references/relative-layout.md)记录真实 LVGL 父子树、容器、对齐、间距、尺寸、滚动、层序和命中。Flex/Grid 或相对父级对齐按所选 LVGL 版本实现；不能把整页控件逐个钉在屏幕绝对坐标。浮层本体的定位例外不扩大到内部控件。使用实际字体和真实语言测试长短文案、数值极值、空/错/加载状态。

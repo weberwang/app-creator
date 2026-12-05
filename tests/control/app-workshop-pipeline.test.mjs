@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { appWorkshopTools, callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { bindImplementation, createFixture, frozenReview, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
+import { completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
@@ -15,6 +16,140 @@ const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/mod
 function preview(repo, stageId, workItemPath) {
   return callAppWorkshopTool('read_app_workshop_stage', { projectPath: repo, stageId, workItemPath });
 }
+
+/** 在隔离工程中通过插件的真实工具入口预览与提交。 */
+function resetTool(repo, operation, args) {
+  return callAppWorkshopTool(`${operation}_app_workshop_reset`, { projectPath: repo, ...args });
+}
+
+test('任务阶段重置先预览、默认保留文件，并拒绝过期或跨项目确认', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'reset-check' });
+  const other = await mkdtemp(join(tmpdir(), 'workflow-reset-other-'));
+  t.after(() => Promise.all([repo, other].map((directory) => rm(directory, { recursive: true, force: true }))));
+  const work = await readWork(repo, workPath);
+  work.visual.stage = 'V4';
+  work.globalState = 'REVIEW';
+  const original = await put(repo, `${work.evidenceRoot}/drafts/layout.md`, '未冻结的布局草稿');
+  await putJson(repo, `${work.evidenceRoot}/stage-reset-cleanup.json`, {
+    schemaVersion: '1.0', workItemId: work.workItemId,
+    entries: [{ ...await frozenReview(repo, original), category: 'workflow', stage: 'V4', kind: 'draft' }],
+  });
+  await putJson(repo, workPath, work);
+  const dashboard = callAppWorkshopTool('show_app_workshop', { projectPath: repo, workItemPath: workPath });
+  assert.ok(dashboard.current.resetTargets.some(({ id }) => id === 'V3'));
+  const inputs = { workItemPath: workPath, targetStage: 'V3', reason: '重新决定组件定位' };
+  const first = await resetTool(repo, 'preview', inputs);
+  assert.deepEqual(first.affectedStages.map(({ id }) => id), ['V3', 'V4']);
+  assert.ok(first.files.some(({ path, action }) => path === original && action === 'keep'));
+  assert.deepEqual(await readWork(repo, workPath), work);
+  await assert.rejects(resetTool(other, 'apply', { token: first.token }), /请重新预览/);
+  await putJson(repo, workPath, { ...work, revision: work.revision + 1 });
+  await assert.rejects(resetTool(repo, 'apply', { token: first.token }), /请重新预览/);
+  const ready = await resetTool(repo, 'preview', inputs);
+  const result = await resetTool(repo, 'apply', { token: ready.token });
+  assert.deepEqual(result.removed, []);
+  assert.equal((await readWork(repo, workPath)).visual.stage, 'V3');
+  assert.equal(await readFile(join(repo, original), 'utf8'), '未冻结的布局草稿');
+  assert.deepEqual(await resetTool(repo, 'apply', { token: ready.token }), result);
+});
+
+test('V1–V5 各自可成为重置起点，选择 V3 时只重置所选模块', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'reset-home' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const { metadata } = await initializeWork({ repo, args: {
+    id: 'reset-settings', stack: 'flutter', type: 'PAGE', objective: '设置页面',
+  } });
+  const otherPath = metadata.workItemPath;
+  const work = await readWork(repo, workPath);
+  const other = await readWork(repo, otherPath);
+  assert.equal(other.projectId, work.projectId);
+  for (const [path, item] of [[workPath, work], [otherPath, other]]) {
+    item.globalState = 'REVIEW';
+    item.visual.stage = 'V5';
+    await putJson(repo, path, item);
+  }
+  const subjectDraft = await put(repo, `${work.evidenceRoot}/drafts/panel.md`, '本模块草稿');
+  const otherDraft = await put(repo, `${other.evidenceRoot}/drafts/panel.md`, '另一个模块草稿');
+  const upstreamDraft = await put(repo, `${work.evidenceRoot}/drafts/basis.md`, '本模块 V2 草稿');
+  const entries = [];
+  for (const [path, stage] of [[subjectDraft, 'V5'], [otherDraft, 'V5'], [upstreamDraft, 'V2']]) {
+    entries.push({ ...await frozenReview(repo, path), category: 'workflow', kind: 'draft', stage });
+  }
+  await putJson(repo, `${work.evidenceRoot}/stage-reset-cleanup.json`, {
+    schemaVersion: '1.0', workItemId: work.workItemId, entries,
+  });
+  const dashboard = callAppWorkshopTool('read_app_workshop', { projectPath: repo, workItemPath: otherPath });
+  assert.equal(dashboard.current.path, otherPath);
+  const targets = dashboard.workItems.find(({ path }) => path === workPath).resetTargets.map(({ id }) => id);
+  assert.deepEqual(targets, ['V1', 'V2', 'V3', 'V4', 'V5']);
+  const inputs = { workItemPath: workPath, reason: '返工首页模块', deleteWorkflowFiles: true, deleteEngineeringFiles: true };
+  for (const [index, targetStage] of targets.entries()) {
+    const preview = await resetTool(repo, 'preview', { ...inputs, targetStage });
+    assert.equal(preview.workItemId, work.workItemId);
+    assert.deepEqual(preview.affectedStages.map(({ id }) => id), targets.slice(index));
+  }
+  const ready = await resetTool(repo, 'preview', { ...inputs, targetStage: 'V3' });
+  assert.deepEqual(ready.files.filter(({ action }) => action === 'delete').map(({ path }) => path), [subjectDraft]);
+  const result = await resetTool(repo, 'apply', { token: ready.token });
+  assert.deepEqual(result.removed, [subjectDraft]);
+  assert.equal((await readWork(repo, workPath)).visual.stage, 'V3');
+  assert.deepEqual(await readWork(repo, otherPath), other);
+  assert.equal(await readFile(join(repo, otherDraft), 'utf8'), '另一个模块草稿');
+  assert.equal(await readFile(join(repo, upstreamDraft), 'utf8'), '本模块 V2 草稿');
+});
+
+test('同时确认两类清理后只移出预览中的文件，并在项目内保留恢复材料', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'MODULE', id: 'reset-both' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  let work = await readWork(repo, workPath);
+  work.globalState = 'REVIEW';
+  work.allowedPaths = ['lib/**'];
+  work.gateStatus = { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' };
+  const stage = work.stageId;
+  const evidence = work.evidenceRoot;
+  const newFile = 'lib/new.dart';
+  const existing = await put(repo, 'lib/existing.dart', '实施前已有');
+  const draft = await put(repo, `${evidence}/drafts/definition.md`, '本轮草稿');
+  await putJson(repo, workPath, work);
+  const { packPath, units } = await bindImplementation({ repo, work, workPath, stage, unitPaths: ['lib/**'] });
+  await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
+  await submitPassingUnits({ repo, work, workPath, packPath, units, declaredPaths: [[newFile, existing]] });
+  await put(repo, newFile, '新建');
+  await put(repo, existing, '已有且修改过');
+  const engineering = { category: 'engineering', stage, unitId: units[0].unitId, consumerReview: '已检查该单元和其他调用者。' };
+  await putJson(repo, `${evidence}/stage-reset-cleanup.json`, {
+    schemaVersion: '1.0', workItemId: work.workItemId,
+    entries: [
+      { ...await frozenReview(repo, newFile), ...engineering },
+      { ...await frozenReview(repo, existing), ...engineering },
+      { ...await frozenReview(repo, draft), category: 'workflow', stage, kind: 'draft' },
+    ],
+  });
+  const inputs = { workItemPath: workPath, targetStage: stage, reason: '重新整理范围',
+    deleteWorkflowFiles: true, deleteEngineeringFiles: true };
+  const active = await resetTool(repo, 'preview', inputs);
+  assert.ok(active.files.every(({ action }) => action === 'keep'));
+  await completeUnit({ repo, workItem: workPath, resultPath: units[0].resultPath });
+  work = await readWork(repo, workPath);
+  const reviewed = await resetTool(repo, 'preview', inputs);
+  assert.deepEqual(new Set(reviewed.files.filter(({ action }) => action === 'delete').map(({ path }) => path)), new Set([draft, newFile]));
+  assert.ok(reviewed.files.some(({ path, action }) => path === packPath && action === 'keep'));
+  await put(repo, draft, '预览后有未核对的编辑');
+  await assert.rejects(resetTool(repo, 'apply', { token: reviewed.token }), /请重新预览/);
+  assert.equal((await readWork(repo, workPath)).revision, work.revision);
+  assert.equal(await readFile(join(repo, newFile), 'utf8'), '新建');
+  await put(repo, draft, '本轮草稿');
+  const current = await resetTool(repo, 'preview', inputs);
+  const reset = await resetTool(repo, 'apply', { token: current.token });
+  assert.deepEqual(new Set(reset.removed), new Set([draft, newFile]));
+  for (const file of reset.removed) {
+    await assert.rejects(readFile(join(repo, file)), { code: 'ENOENT' });
+    assert.equal(await readFile(join(repo, reset.recoveryPath, 'files', file), 'utf8'), file === newFile ? '新建' : '本轮草稿');
+  }
+  assert.equal(await readFile(join(repo, existing), 'utf8'), '已有且修改过');
+  assert.equal((await readWork(repo, workPath)).globalState, 'RETURN');
+  assert.deepEqual(JSON.parse(await readFile(join(repo, reset.recoveryPath, 'result.json'), 'utf8')).removed, reset.removed);
+});
 
 test('阶段输出只展示登记的 Markdown，并跳过失效、越界和其他格式', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'registration' });
@@ -119,6 +254,75 @@ test('基础工程和整体验收只在对应的阶段节点展示登记产物',
   assert.ok(!final.outputs.some(({ path }) => path === template));
 });
 
+test('第四阶段优先展示冻结的全局视觉选稿，并核对确认、摘要和失效记录', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'FOUNDATION', id: 'global-design-preview' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const chosenPath = await put(repo, 'design/selected.png', syntheticDesignPng('selected', 32, 32));
+  const otherPath = await put(repo, 'design/other.png', syntheticDesignPng('other', 32, 32));
+  const chosen = await frozenReview(repo, chosenPath);
+  const reviewPath = await putJson(repo, 'design/selection.json', {
+    schemaVersion: '1.0', objectId: 'direction', workItemId: 'visual-design-source', stage: 'BASELINE', purpose: 'visual-baseline',
+    candidateId: 'chosen', decision: 'APPROVED', userMessageRef: 'test://choice',
+    targetRef: chosen.path, targetSha256: chosen.sha256,
+  });
+  const baselinePath = await putJson(repo, 'design/baseline.json', {
+    schemaVersion: '1.0', baselineId: 'direction', projectId: work.projectId, stack: work.stack,
+    candidates: [{ candidateId: 'chosen', path: chosenPath }, { candidateId: 'other', path: otherPath }],
+    selectedCandidateId: 'chosen', selectionReviewRef: await frozenReview(repo, reviewPath),
+  });
+  const foundationPath = await putJson(repo, 'design/foundation.json', {
+    schemaVersion: '1.0', projectId: work.projectId, stack: work.stack, foundationWorkItemPath: workPath,
+    baselines: [{ route: 'image', ref: await frozenReview(repo, baselinePath) }],
+  });
+  const plan = await put(repo, 'design/plan.md', '# 视觉方向');
+  work.foundationVisualRef = await frozenReview(repo, foundationPath);
+  work.planningRef = await frozenReview(repo, plan);
+  await putJson(repo, workPath, work);
+
+  const result = await preview(repo, 'foundation-engineering', workPath);
+  assert.equal(result.outputs[0].path, chosenPath);
+  assert.equal(result.outputs[0].kind, 'image');
+  assert.match(result.outputs[0].imageData, /^data:image\/png;base64,/);
+  assert.ok(result.outputs.some(({ path, kind }) => path === plan && kind === 'markdown'));
+  assert.ok(!result.outputs.some(({ path }) => path === otherPath));
+  assert.ok(!(await preview(repo, 'scene-production', workPath)).outputs.some(({ kind }) => kind === 'image'));
+
+  work.invalidatedRefs = [{ path: chosenPath, state: 'V1' }];
+  await putJson(repo, workPath, work);
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ kind }) => kind === 'image'));
+  work.invalidatedRefs = [];
+  await putJson(repo, workPath, work);
+  await put(repo, chosenPath, syntheticDesignPng('changed', 32, 32));
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ kind }) => kind === 'image'));
+});
+
+test('Figma 组合方向只展示有有效确认的组合稿', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'FOUNDATION', id: 'figma-combination-preview' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const imagePath = await put(repo, 'design/combined.png', syntheticDesignPng('combination', 32, 32));
+  const image = await frozenReview(repo, imagePath);
+  const reviewPath = await putJson(repo, 'design/review.json', {
+    objectId: 'figma-direction', stage: 'BASELINE', purpose: 'visual-baseline', candidateId: 'combined',
+    decision: 'APPROVED', userMessageRef: 'test://choice', targetRef: image.path, targetSha256: image.sha256,
+  });
+  const baseline = {
+    schemaVersion: '1.0', baselineId: 'figma-direction', projectId: work.projectId, stack: work.stack,
+    designRoute: 'figma-app', selectedCandidateId: 'combined', candidates: [],
+    combination: { candidateId: 'combined', path: imagePath }, selectionReviewRef: await frozenReview(repo, reviewPath),
+  };
+  const baselinePath = await putJson(repo, 'design/baseline.json', baseline);
+  work.globalVisualBaselineRef = await frozenReview(repo, baselinePath);
+  await putJson(repo, workPath, work);
+  assert.equal((await preview(repo, 'foundation-engineering', workPath)).outputs[0].path, imagePath);
+  baseline.selectedCandidateId = '';
+  await putJson(repo, baselinePath, baseline);
+  work.globalVisualBaselineRef = await frozenReview(repo, baselinePath);
+  await putJson(repo, workPath, work);
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ kind }) => kind === 'image'));
+});
+
 test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一项目', async (t) => {
   const first = await createFixture({ type: 'PAGE', id: 'first-project' });
   const second = await createFixture({ type: 'PAGE', id: 'second-project' });
@@ -166,6 +370,10 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   const entry = tools.find(({ name }) => name === 'show_app_workshop');
   assert.ok(tools.find(({ name }) => name === 'read_app_workshop').inputSchema.required.includes('projectPath'));
   assert.ok(tools.find(({ name }) => name === 'read_app_workshop_stage').inputSchema.required.includes('projectPath'));
+  assert.equal(tools.find(({ name }) => name === 'preview_app_workshop_reset').annotations.readOnlyHint, true);
+  const applyReset = tools.find(({ name }) => name === 'apply_app_workshop_reset');
+  assert.equal(applyReset.annotations.destructiveHint, true);
+  assert.deepEqual(applyReset._meta.ui.visibility, ['app']);
   assert.equal(entry.title, '打开当前项目的工作流');
   assert.ok(entry.inputSchema.required.includes('projectPath'));
   assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
@@ -178,4 +386,5 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   for (const id of [8, 9, 10]) assert.equal(replies.get(id).isError, true, `请求 ${id} 应被拒绝`);
   assert.equal(replies.get(12).isError, true);
   assert.match(replies.get(11).contents[0].text, /read_app_workshop_stage/);
+  assert.match(replies.get(11).contents[0].text, /apply_app_workshop_reset/);
 });

@@ -13,7 +13,7 @@ description: 在游戏与应用工作流中规划、生成、拆解、修订和�
 
 游戏阶段 4 首次确定全局方向，或用户单独要求查看风格、按项目推荐或手动指定搭配时，读取[游戏美术与 UI 风格选型](references/game-art-style-selection.md)。推荐默认交付一套，单独调用可直接输出文字。
 
-场景、页面、HUD、弹出层、素材和交互显示对象共用[体验、视觉方向与意图表达](references/interface-intent.md#design-basis)这一权威：市场、竞品、受众与参考分析必须按[统一要求](../app-creator-workflow/references/professional-conventions.md#product-market-research)完成或核实复用，缺失或变化部分先补齐；再按本批真实行为、压力和状态形成方向，区分硬约束、方向与探索空间，确定信息、空间归属及必要文字。每次生图按[制作输入与发送前检查](references/style-and-production.md#生成前约束)将适用分析转成真实提示词，后台细节留在工程规格；检查纳入现有审阅。正式页面保留必要文案与无障碍标签。
+场景、页面、HUD、弹出层、素材和交互显示对象共用[体验、视觉方向与意图表达](references/interface-intent.md#design-basis)。市场、竞品、受众与参考分析按[统一要求](../app-creator-workflow/references/professional-conventions.md#product-market-research)完成或核实复用，缺失或变化部分先补齐。制作设计稿前按[产品类型确定出稿重点](references/interface-intent.md#design-planning-focus)规划代表稿与模块状态：游戏围绕玩家操作、场景线索和反馈，非游戏围绕用户任务、信息层级和完成路径。区分硬约束、方向与探索空间，确定信息、空间归属及必要文字。每次生图按[制作输入与发送前检查](references/style-and-production.md#生成前约束)将适用分析转成真实提示词，后台细节留在工程规格。检查纳入现有审阅，正式页面保留必要文案与无障碍标签。
 
 当前视觉设计稿完成后、提交用户确认前，按[单次用户视角审查](references/art-review.md#当前设计稿的单次用户视角审查)核对真实内容、可编辑结构及可测事实。设计稿截图与运行截图默认交用户人工检查；未经明确授权不得自动分析截图或代写视觉 PASS。代理结构检查不代替人工视觉确认。
 

@@ -15,14 +15,14 @@
 ## 阶段 1 审阅卡片
 
 1. 在当前游戏 PROJECT 的阶段 1，把玩法、题材和核心吸引力写入实际 UTF-8 构想文件。调用 `show_stage1_concept_review`，传入 `workItemPath` 和 `conceptPath` 两个项目相对路径。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片展示文件原文。
-2. 由用户在卡片中确认立项构想或提交修改意见。点击「交给 Codex 处理」后，用 `read_stage1_concept_review` 读取当前决定。待确认时继续独立事项，用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
+2. 由用户在卡片中确认立项构想或提交修改意见。统一确认保存后，插件自动通知当前对话继续，用 `read_stage1_concept_review` 读取当前决定。待确认时继续独立事项，用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
 3. Grilling 实质改变构想时，保留首次确认的文件版本，把最终构想保存到另一个文件，再用同一卡片入口送审。将最终卡片的 `approval` 写入 `finalApproval`。提交 `game-stage` 时用首次确认的 `userMessageRef` 填写 `grillingAfterUserMessageRef`，并附上已关闭的 Grilling 记录。只有阶段记录校验通过后才推进到阶段 2。
 
 <a id="stage-2-product-review"></a>
 
 ## 阶段 2 审阅卡片
 
-阶段 2 游戏 PROJECT 通过 `show_stage2_review` 展示两次审阅。每次传入 `workItemPath`、`kind` 和实际 UTF-8 说明的项目相对路径 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。用户在卡片中确认或提交修改意见后，点击「交给 Codex 处理」，执行者用同样的参数调用 `read_stage2_review`。待确认时可以推进独立事项，收到修改意见后修订原工件并重新送审。
+阶段 2 游戏 PROJECT 通过 `show_stage2_review` 展示两次审阅。每次传入 `workItemPath`、`kind` 和实际 UTF-8 说明的项目相对路径 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。统一确认保存后，插件自动通知当前对话继续，执行者用同样的参数调用 `read_stage2_review`。待确认时可以推进独立事项，收到修改意见后修订原工件并重新送审。
 
 1. **范围收敛前选择盈利模式。** 用 `kind: "monetization"` 展示本版推荐及其体验取舍。用户单选内购、广告、混合或本版暂无商业化。把确认的模式写进 GDD／PRD，并把工具返回的完整 `approval` 写入阶段记录的 `monetizationReview`。已有适用的明确决定时沿用原决定。
 2. **实际试玩后确认核心循环。** 用 `kind: "core-loop"`，另传 `prototypePath` 指向用户实际试玩的原型入口或冻结候选文件。说明写明运行方式、起始条件、玩家动作、判定、反馈、结果和适用的重试或继续。用户确认后把完整 `approval` 写入阶段记录，将其 `targetRef` 用作 `prototypeRef`。卡片确认绑定原型与说明，任一发生变化就重新送审。
@@ -34,7 +34,7 @@
 ## 阶段 3 审阅卡片
 
 1. 走查代表玩家路径和适用异常，把模块职责、接口、共享状态归属、运行与显示、风险预算及交接写入实际 UTF-8 技术方案。用 `show_stage3_review` 送审，传入项目相对路径 `workItemPath` 和 `architecturePath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片展示方案原文和当前固定架构模板版本。
-2. 用户确认技术方案或提交修改意见，随后可点击「交给 Codex 处理」。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。方案、模板或阶段 2 基线变化时，以更新后的依据重新确认。
+2. 用户统一确认技术方案后，插件自动通知当前对话继续。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。方案、模板或阶段 2 基线变化时，以更新后的依据重新确认。
 3. 把工具返回的完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`。通过 `game-stage` 提交并核对确认记录，阶段 3 完成后进入基础工程。
 
 ## 等待确认与回退

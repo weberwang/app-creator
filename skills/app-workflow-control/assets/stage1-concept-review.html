@@ -13,6 +13,13 @@
     .concept { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid GrayText; border-radius: 6px; padding: 14px; }
     fieldset { border: 1px solid GrayText; border-radius: 6px; margin: 14px 0; padding: 10px; }
     .prototype { overflow-wrap: anywhere; }
+    .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
+    .option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .option-card { border: 1px solid GrayText; border-radius: 6px; padding: 10px; min-width: 0; }
+    .option-card label { display: flex; align-items: center; gap: 6px; }
+    .option-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+    .option-status { color: GrayText; font-size: .85rem; }
+    .review-grid-description { white-space: pre-wrap; overflow-wrap: anywhere; }
     .status { color: GrayText; margin: 14px 0 4px; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
     .notice.error { color: #a5001d; }
@@ -30,12 +37,18 @@
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
     <article id="review" hidden>
+      <p id="review-path" class="review-path"></p>
       <h1 id="title">立项构想审阅</h1>
       <div id="concept" class="concept"></div>
+      <section id="section-review" hidden aria-label="方案章节">
+        <div id="section-navigation"></div>
+        <div id="section-groups"></div>
+        <div id="section-items"></div>
+      </section>
       <p id="prototype" class="prototype" hidden></p>
       <fieldset id="options" hidden>
         <legend>选择本版盈利模式</legend>
-        <div id="option-list" aria-label="盈利模式"></div>
+        <div id="option-list" class="option-grid" aria-label="盈利模式"></div>
         <div id="option-panel">
           <div id="option-actions"></div>
         </div>
@@ -45,8 +58,7 @@
       <label for="feedback">修改说明</label>
       <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       <div class="actions">
-        <button id="approve" type="button">确认立项构想</button>
-        <button id="reject" type="button">提交修改意见</button>
+        <button id="approve" type="button">统一确认</button>
         <button id="handoff" type="button" hidden>交给 Codex 处理</button>
       </div>
     </article>
@@ -60,24 +72,22 @@
       title: document.getElementById('title'), concept: document.getElementById('concept'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+      handoff: document.getElementById('handoff'),
       prototype: document.getElementById('prototype'), options: document.getElementById('options'),
-      optionList: document.getElementById('option-list'),
+      optionList: document.getElementById('option-list'), reviewPath: document.getElementById('review-path'),
+      sectionReview: document.getElementById('section-review'), sectionNavigation: document.getElementById('section-navigation'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
     let busy = false;
+    let handoffSent = false;
     let selectedId = null;
     let activeId = null;
-    const tabs = createWorkshopReviewTabs({ list: elements.optionList, panel: document.getElementById('option-panel'),
-      onSelect(id) {
-        activeId = id;
-        if (!busy && snapshot?.decision === 'PENDING') selectedId = id;
-        render();
-      },
-    });
+    let sectionPath = [];
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('option-actions'), callTool: callTabTool, onChange: render });
+    const sectionEdits = createWorkshopReviewTabEdits({ root: document.getElementById('section-groups'), callTool: callTabTool, onChange: render });
+    const childEdits = createWorkshopReviewTabEdits({ root: document.getElementById('section-items'), callTool: callTabTool, onChange: render });
 
     /** 按宿主协议保存当前盈利模式的独立操作。 */
     async function callTabTool(name, args) {
@@ -135,31 +145,79 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
-      elements.concept.textContent = snapshot.reviewKind ? snapshot.reviewText : snapshot.conceptText;
+      elements.concept.textContent = snapshot.items?.length ? snapshot.reviewOverview || ''
+        : snapshot.reviewKind ? snapshot.reviewText : snapshot.conceptText;
+      elements.concept.hidden = !elements.concept.textContent;
       const monetization = snapshot.reviewKind === 'monetization';
       const coreLoop = snapshot.reviewKind === 'core-loop';
       const technicalPlan = snapshot.reviewKind === 'technical-plan';
+      elements.reviewPath.textContent = `项目 › ${technicalPlan ? '阶段 3 › 技术方案'
+        : monetization ? '阶段 2 › 盈利模式' : coreLoop ? '阶段 2 › 核心循环' : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
       elements.prototype.hidden = !coreLoop && !technicalPlan;
       elements.prototype.textContent = coreLoop ? `请先实际试玩原型，再确认核心循环。原型：${snapshot.prototypeRef.path}`
         : technicalPlan ? `架构模板版本：${snapshot.templateVersion}` : '';
       const active = snapshot.options?.find(({ id }) => id === activeId);
       tabEdits.render(snapshot.tabReview, active, busy || complete);
-      tabs.render((snapshot.options || []).map((item) => ({
-        ...item, status: tabEdits.status(item.id) || (item.id === selectedId ? '已选择' : undefined),
-      })), activeId);
-      const hasSavedEdits = Boolean(tabEdits.feedback());
-      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : monetization ? '确认盈利模式' : coreLoop ? '确认核心循环'
-        : technicalPlan ? '确认技术方案' : '确认立项构想';
+      renderSections(busy || complete);
+      for (const card of elements.optionList.children) {
+        const input = card.firstChild.firstChild;
+        const [edit, remove, undo, status] = card.children[1].children;
+        const saved = tabEdits.status(input.value);
+        input.checked = input.value === selectedId;
+        input.disabled = busy || complete;
+        edit.disabled = remove.disabled = undo.disabled = busy || complete || !snapshot.tabReview || pendingEdits();
+        undo.hidden = !saved || saved === '未保存';
+        status.textContent = saved || '';
+      }
+      const hasSavedEdits = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
+      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : '统一确认';
       elements.status.textContent = snapshot.decision === 'APPROVED'
         ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。' : '立项构想已确认。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || tabEdits.pending() || (monetization && !selectedId && !hasSavedEdits);
-      elements.reject.disabled = busy || complete || tabEdits.pending();
-      elements.handoff.hidden = !complete;
+      elements.approve.disabled = busy || complete || pendingEdits() || (monetization && !selectedId && !hasSavedEdits);
+      elements.handoff.hidden = !complete || handoffSent;
       elements.handoff.disabled = busy;
       if (complete) elements.feedback.value = snapshot.feedback || '';
+    }
+
+    /** 真实标题逐层组织标签，最末层的并列章节按网格审阅。 */
+    function renderSections(disabled) {
+      const roots = snapshot.items || [];
+      elements.sectionReview.hidden = !roots.length;
+      const rows = [];
+      const groups = [];
+      let children = roots;
+      let level = 0;
+      while (children.length) {
+        const selected = children.find(({ id }) => id === sectionPath[level]) || children[0];
+        sectionPath[level] = selected.id;
+        const row = document.createElement('div');
+        row.id = `section-tabs-${level}`;
+        // 当前层级由闭包持有，切换后只重置该层的后代选择。
+        const currentLevel = level;
+        const navigation = createWorkshopReviewTabs({ list: row, onSelect(id) {
+          sectionPath[currentLevel] = id;
+          sectionPath.length = currentLevel + 1;
+          render();
+        } });
+        navigation.render(children.map((item) => ({ id: item.id, label: item.title })), selected.id);
+        rows.push(row);
+        groups.push(selected);
+        children = selected.children || [];
+        level++;
+        if (!children.some((item) => item.children?.length)) break;
+      }
+      sectionPath.length = level;
+      elements.sectionNavigation.replaceChildren(...rows);
+      sectionEdits.renderGrid(snapshot.tabReview, groups.map((item) => ({ ...item, label: item.title })), disabled);
+      childEdits.renderGrid(snapshot.tabReview, children.map((item) => ({ ...item, label: item.title })), disabled);
+    }
+
+    /** 多个审阅区共享已保存意见，但各自的未保存草稿均阻止整卡提交。 */
+    function pendingEdits() {
+      return tabEdits.pending() || sectionEdits.pending() || childEdits.pending();
     }
 
     /** 只接受首份有效结果，外部文本作为纯文本展示。 */
@@ -172,26 +230,51 @@
       }
       snapshot = next;
       selectedId = next.selectedId || null;
-      activeId = selectedId || next.options?.[0]?.id || null;
+      activeId = null;
+      elements.optionList.replaceChildren(...(next.options || []).map(createOptionCard));
       render();
     }
 
+    /** 候选以网格展示，单项修改保存为意见，选中结果在整卡确认时提交。 */
+    function createOptionCard(item) {
+      const card = document.createElement('div');
+      card.className = 'option-card';
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'monetization';
+      input.value = item.id;
+      input.addEventListener('change', () => { selectedId = item.id; render(); });
+      const name = document.createElement('span');
+      name.textContent = item.label;
+      label.append(input, name);
+      const actions = document.createElement('div');
+      actions.className = 'option-actions';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = '编辑';
+      edit.addEventListener('click', () => { activeId = item.id; render(); tabEdits.edit(item.id); });
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '删除';
+      remove.addEventListener('click', () => { void tabEdits.saveChange(item.id, 'delete'); });
+      const undo = document.createElement('button');
+      undo.type = 'button';
+      undo.textContent = '撤销';
+      undo.addEventListener('click', () => { void tabEdits.saveChange(item.id, 'clear'); });
+      const status = document.createElement('span');
+      status.className = 'option-status';
+      actions.append(edit, remove, undo, status);
+      card.append(label, actions);
+      return card;
+    }
+
     /** 确认或修改意见仅由用户点击提交，失败时保留输入。 */
-    async function submit(decision) {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
+    async function submit() {
+      if (!snapshot || busy || snapshot.decision !== 'PENDING' || pendingEdits()) return;
       const savedFeedback = tabEdits.feedback();
-      if (savedFeedback) decision = 'REJECTED';
       const feedback = [elements.feedback.value.trim(), savedFeedback].filter(Boolean).join('\n');
-      if (decision === 'REJECTED' && !feedback) {
-        elements.notice.textContent = '请填写修改说明。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
-      if (decision === 'APPROVED' && feedback) {
-        elements.notice.textContent = '请提交修改意见，或清空说明后确认。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
+      const decision = feedback ? 'REJECTED' : 'APPROVED';
       if (decision === 'APPROVED' && snapshot.reviewKind === 'monetization' && !selectedId) {
         elements.notice.textContent = '请先选择盈利模式。';
         elements.notice.classList.toggle('error', true);
@@ -210,6 +293,8 @@
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
+        const matchesStructure = JSON.stringify(next?.items) === JSON.stringify(snapshot.items)
+          && next?.reviewOverview === snapshot.reviewOverview;
         const matchesTarget = snapshot.reviewKind
           ? next?.reviewKind === snapshot.reviewKind && sameRef(next.reviewRef, snapshot.reviewRef)
             && next.reviewText === snapshot.reviewText
@@ -220,7 +305,7 @@
               || (JSON.stringify(next.options) === JSON.stringify(snapshot.options)
                 && (decision !== 'APPROVED' || next.selectedId === selectedId)))
           : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
-        if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== decision || !matchesTarget) {
+        if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== decision || !matchesTarget || !matchesStructure) {
           throw new Error('服务返回的审阅结果无法读取。');
         }
         snapshot = next;
@@ -232,11 +317,12 @@
         busy = false;
         render();
       }
+      if (snapshot.decision === 'APPROVED') await handoff();
     }
 
-    /** 用户主动将已保存决定交给 Codex，卡片本身不推进阶段。 */
+    /** 已保存的确认自动交接，手动入口用于失败重试或处理历史决定。 */
     async function handoff() {
-      if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+      if (!snapshot || busy || handoffSent || snapshot.decision === 'PENDING') return;
       busy = true;
       render();
       try {
@@ -245,6 +331,7 @@
         const text = `$app-creator-workshop:app-workflow-control 请读取${subject}审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        handoffSent = true;
         elements.notice.textContent = '已请求 Codex 继续处理。';
         elements.notice.classList.toggle('error', false);
       } catch (error) {
@@ -272,8 +359,8 @@
       }
     }
 
-    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
-    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    elements.feedback.addEventListener('input', render);
+    elements.approve.addEventListener('click', () => { void submit(); });
     elements.handoff.addEventListener('click', () => { void handoff(); });
     window.addEventListener('message', receive);
 

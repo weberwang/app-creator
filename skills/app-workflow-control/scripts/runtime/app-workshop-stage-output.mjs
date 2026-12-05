@@ -9,10 +9,20 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
 const MAX_READ = 8 * 1024 * 1024;
+const MAX_IMAGE = 2 * 1024 * 1024;
 const MAX_TEXT = 48 * 1024;
 const MAX_TOTAL = 4 * 1024 * 1024;
 const MAX_OUTPUTS = 30;
 const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown']);
+const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+/** 根据图片字节核对声明的类型，避免把其他文件作为图片传给页面。 */
+function matchesImage(extension, bytes) {
+  if (extension === '.png') return bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+  if (extension === '.jpg' || extension === '.jpeg') return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  return extension === '.webp' && bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+    && bytes.subarray(8, 12).toString('ascii') === 'WEBP';
+}
 
 /** 限定读取项目内普通文件，冻结引用变化后不展示旧版本。 */
 function readReference(repo, ref, invalidated) {
@@ -40,7 +50,7 @@ function manifestFor(file, work, stage) {
   try {
     const data = JSON.parse(file.bytes.toString('utf8'));
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-    if ((data.workItemId !== undefined && data.workItemId !== work.workItemId)
+    if ((data.workItemId !== undefined && work.workItemId !== undefined && data.workItemId !== work.workItemId)
       || (data.objectId !== undefined && data.objectId !== work.visual?.objectId)
       || (data.projectId !== undefined && data.projectId !== work.projectId)
       || (data.stack !== undefined && data.stack !== work.stack)) return false;
@@ -65,7 +75,55 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
   let total = 0;
   let readCount = 0;
 
-  /** 清单只用于定位关联文件，阶段预览只输出 Markdown。 */
+  /** 只从冻结清单读取小型 JSON，复用统一的项目边界、摘要和失效检查。 */
+  function frozenManifest(ref, invalidated, work) {
+    if (!ref || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '') || readCount++ >= MAX_OUTPUTS * 3) return null;
+    const file = readReference(root, ref, invalidated);
+    return file ? manifestFor(file, work) : null;
+  }
+
+  /** 从视觉基线与用户决定的同一冻结版本取得已选择的图片。 */
+  function addSelectedBaseline(ref, invalidated, work) {
+    const baseline = frozenManifest(ref, invalidated, work);
+    if (!baseline || baseline.projectId !== work.projectId || baseline.stack !== work.stack
+      || baseline.designRoute === 'world-3d' || !baseline.baselineId || !baseline.selectedCandidateId) return;
+    const candidates = Array.isArray(baseline.candidates) ? baseline.candidates : [];
+    const selected = baseline.designRoute === 'figma-app' && baseline.combination?.candidateId === baseline.selectedCandidateId
+      ? [baseline.combination] : candidates.filter((candidate) => candidate?.candidateId === baseline.selectedCandidateId);
+    if (selected.length !== 1 || typeof selected[0].path !== 'string') return;
+    // 选择确认属于视觉基线，允许其来源工作项不同，并核对基线对象身份。
+    const reviewContext = { ...work, workItemId: undefined, visual: { objectId: baseline.baselineId } };
+    const review = frozenManifest(baseline.selectionReviewRef, invalidated, reviewContext);
+    if (review?.decision !== 'APPROVED' || review.stage !== 'BASELINE' || review.purpose !== 'visual-baseline'
+      || review.candidateId !== baseline.selectedCandidateId || review.objectId !== baseline.baselineId
+      || typeof review.userMessageRef !== 'string' || !review.userMessageRef.trim()
+      || typeof review.targetRef !== 'string' || !/^[a-f0-9]{64}$/.test(review.targetSha256 ?? '')) return;
+    try {
+      if (fileIdentityKey(root, review.targetRef) !== fileIdentityKey(root, selected[0].path)) return;
+    } catch { return; }
+    const file = readReference(root, { path: review.targetRef, sha256: review.targetSha256 }, invalidated);
+    if (!file) return;
+    const extension = extname(file.path).toLowerCase();
+    const size = 4 * Math.ceil(file.bytes.length / 3);
+    const key = fileIdentityKey(root, file.path);
+    if (!IMAGE_TYPES[extension] || !matchesImage(extension, file.bytes) || seen.has(key)
+      || file.bytes.length > MAX_IMAGE || total + size > MAX_TOTAL || outputs.length >= MAX_OUTPUTS) return;
+    seen.add(key);
+    total += size;
+    outputs.push({ title: '全局视觉设计稿', path: file.path, kind: 'image', imageData: `data:${IMAGE_TYPES[extension]};base64,${file.bytes.toString('base64')}` });
+  }
+
+  /** 第四阶段的基础工程可能通过冻结清单引用不同路线的全局基线。 */
+  function addFoundationDesigns(work, invalidated) {
+    if (work.globalVisualBaselineRef) addSelectedBaseline(work.globalVisualBaselineRef, invalidated, work);
+    const manifest = frozenManifest(work.foundationVisualRef, invalidated, work);
+    if (!manifest || !Array.isArray(manifest.baselines)) return;
+    for (const baseline of manifest.baselines.slice(0, MAX_OUTPUTS)) {
+      if (['image', 'figma-app'].includes(baseline?.route)) addSelectedBaseline(baseline.ref, invalidated, work);
+    }
+  }
+
+  /** 清单只用于定位关联文件，此入口只添加 Markdown 预览。 */
   function add(ref, title, invalidated, work, phase) {
     const path = typeof ref === 'string' ? ref : ref?.path;
     if (typeof path !== 'string') return null;
@@ -134,6 +192,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     }
   }
 
+  const workItems = [];
   for (const item of dashboard.workItems.filter((entry) => entry.projectId === current.projectId)) {
     let work;
     try { work = readJson(root, item.path, '工作项'); } catch { unavailableCount += 1; continue; }
@@ -145,6 +204,15 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, ...other } =
     for (const ref of Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs : []) {
       try { invalidated.add(fileIdentityKey(root, ref.path)); } catch { /* 忽略无效失效记录。 */ }
     }
+    workItems.push({ work, invalidated });
+  }
+  // 在文本之前收集视觉稿，避免文档占满预览预算而遗漏主要交付物。
+  if (stageId === 'foundation-engineering') {
+    for (const { work, invalidated } of workItems) {
+      if (work.stageId === stageId && work.workItemType === 'FOUNDATION') addFoundationDesigns(work, invalidated);
+    }
+  }
+  for (const { work, invalidated } of workItems) {
     const phase = STAGES.indexOf(stageId) + 1;
     if (work.workItemType === 'PROJECT' && phase <= 3 && work.gameStageRefs?.[phase]) {
       const manifest = add(work.gameStageRefs[phase], `阶段 ${phase} 记录`, invalidated, work, phase);

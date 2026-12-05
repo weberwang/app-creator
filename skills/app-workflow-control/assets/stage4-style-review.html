@@ -11,9 +11,13 @@
     main { max-width: 980px; margin: auto; padding: 22px; }
     h1 { margin: 0 0 16px; font-size: 1.3rem; }
     h2 { margin: 0 0 5px; font-size: 1rem; }
+    .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
     p { overflow-wrap: anywhere; }
     .recommendation { border: 1px solid GrayText; border-radius: 9px; padding: 15px 18px; }
     .recommendation p { margin: 4px 0 0; white-space: pre-wrap; }
+    .research { margin-top: 20px; }
+    .research-list { padding-left: 22px; overflow-wrap: anywhere; }
+    .research-list li { margin: 8px 0; white-space: pre-wrap; }
     fieldset { border: 0; padding: 0; margin: 24px 0 0; min-width: 0; }
     legend { padding: 0; margin-bottom: 12px; font-weight: 700; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
@@ -40,7 +44,10 @@
     .palette-swatches span { flex: 1; }
     .palette-name { font-weight: 650; margin: 7px 2px 0; }
     .palette-description { font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
-    #style-grid, #palette-grid { display: block; margin-top: 8px; max-width: 360px; }
+    #style-grid, #palette-grid { margin-top: 8px; }
+    .option-card { min-width: 0; border: 1px solid GrayText; border-radius: 9px; padding: 8px; }
+    .option-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .option-status { color: GrayText; font-size: .85rem; }
     .style-option[hidden], .palette-option[hidden] { display: none; }
     .status { color: GrayText; margin: 18px 0 4px; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
@@ -62,36 +69,55 @@
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
     <article id="review" hidden>
+      <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
       <h1 id="title">全局视觉风格审阅</h1>
       <section class="recommendation" aria-labelledby="recommendation-title">
         <h2 id="recommendation-title">推荐风格</h2>
         <strong id="recommended"></strong>
         <p id="reason"></p>
       </section>
-      <fieldset>
-        <legend>选择全局视觉风格</legend>
-        <div id="style-tabs" aria-label="视觉风格"></div>
+      <section class="research" aria-labelledby="research-title">
+        <h2 id="research-title">已有调研与参考</h2>
+        <ul id="research-entries" class="research-list"></ul>
+        <p id="research-empty" class="status" hidden>当前没有调研记录。</p>
+        <p id="research-missing" class="status" role="status"></p>
+        <div class="actions"><button id="research-online" type="button">联网补充参考</button></div>
+      </section>
+      <div id="group-tabs" aria-label="视觉方案分类"></div>
+      <div id="group-panel">
+      <fieldset id="style-group">
+        <legend id="style-legend">选择视觉风格</legend>
         <div id="style-grid" class="grid"></div>
+        <label><input id="custom-style" type="radio" name="global-style" value="custom"> 自定义方向</label>
+        <div id="custom-direction-group" hidden>
+          <label for="custom-direction">描述自定义方向</label>
+          <textarea id="custom-direction" maxlength="2000" placeholder="描述想要的视觉方向"></textarea>
+        </div>
       </fieldset>
-      <fieldset>
+      <fieldset id="presentation-group">
+        <legend id="presentation-legend"></legend>
+        <strong id="recommended-presentation"></strong>
+        <p id="presentation-reason"></p>
+        <div id="presentation-options"></div>
+      </fieldset>
+      <fieldset id="palette-group">
         <legend>选择配色方案</legend>
         <section class="recommendation" aria-labelledby="palette-recommendation-title">
           <h2 id="palette-recommendation-title">推荐配色</h2>
           <strong id="recommended-palette"></strong>
           <p id="palette-reason"></p>
         </section>
-        <div id="palette-tabs" aria-label="配色方案"></div>
         <div id="palette-grid" class="grid"></div>
         <div class="actions"><button id="random-palette" type="button">随机配色</button></div>
       </fieldset>
+      </div>
       <div id="style-tab-actions"></div>
       <p id="status" class="status"></p>
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
       <label class="feedback-label" for="feedback">修改说明</label>
       <textarea id="feedback" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
       <div class="actions">
-        <button id="approve" type="button">确认风格和配色</button>
-        <button id="reject" type="button">提交修改意见</button>
+        <button id="approve" type="button">统一确认</button>
         <button id="handoff" type="button" hidden>交给 Codex 处理</button>
       </div>
     </article>
@@ -112,20 +138,32 @@
       reason: document.getElementById('reason'), grid: document.getElementById('style-grid'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+      handoff: document.getElementById('handoff'),
       recommendedPalette: document.getElementById('recommended-palette'), paletteReason: document.getElementById('palette-reason'),
       paletteGrid: document.getElementById('palette-grid'), randomPalette: document.getElementById('random-palette'),
+      styleGroup: document.getElementById('style-group'), paletteGroup: document.getElementById('palette-group'),
+      styleLegend: document.getElementById('style-legend'), customStyle: document.getElementById('custom-style'),
+      customGroup: document.getElementById('custom-direction-group'), customDirection: document.getElementById('custom-direction'),
+      presentationGroup: document.getElementById('presentation-group'), presentationLegend: document.getElementById('presentation-legend'),
+      recommendedPresentation: document.getElementById('recommended-presentation'),
+      presentationReason: document.getElementById('presentation-reason'), presentationOptions: document.getElementById('presentation-options'),
+      researchEntries: document.getElementById('research-entries'), researchEmpty: document.getElementById('research-empty'),
+      researchMissing: document.getElementById('research-missing'), researchOnline: document.getElementById('research-online'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
     let selectedId = null;
     let selectedPaletteId = null;
+    let selectedPresentationId = null;
     let busy = false;
+    let handoffSent = false;
     let waitingForPalette = false;
+    let waitingForResearch = false;
     let activeGroup = 'style';
-    const styleTabs = createWorkshopReviewTabs({ list: document.getElementById('style-tabs'), panel: elements.grid, onSelect: selectStyle });
-    const paletteTabs = createWorkshopReviewTabs({ list: document.getElementById('palette-tabs'), panel: elements.paletteGrid, onSelect: selectPalette });
+    let activeEditId = null;
+    const groupTabs = createWorkshopReviewTabs({ list: document.getElementById('group-tabs'), panel: document.getElementById('group-panel'),
+      onSelect(id) { activeGroup = id; render(); } });
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('style-tab-actions'), callTool: callTabTool, onChange: render });
 
     /** 按宿主协议保存当前风格或配色的独立操作。 */
@@ -139,7 +177,6 @@
     function selectStyle(id) {
       if (busy || !snapshot) return;
       selectedId = id;
-      activeGroup = 'style';
       const options = availablePalettes();
       if (!options.some((palette) => palette.id === selectedPaletteId)) {
         selectedPaletteId = options.some((palette) => palette.id === snapshot.recommendedPaletteId)
@@ -153,7 +190,6 @@
     function selectPalette(id) {
       if (busy || !snapshot) return;
       selectedPaletteId = id;
-      activeGroup = 'palette';
       render();
     }
 
@@ -197,8 +233,27 @@
         ids.add(preset.id);
         cells.add(`${preset.column},${preset.row}`);
       }
-      if (ids.size !== value.presets.length || cells.size !== value.presets.length || !ids.has(value.recommendedId)
+      ids.add('custom');
+      if (ids.size !== value.presets.length + 1 || cells.size !== value.presets.length || !ids.has(value.recommendedId)
         || !Array.isArray(value.palettes) || !value.palettes.length) return false;
+      if (value.presentationLabel !== (view.columns === 4 ? '玩法界面' : '核心任务承载方式')
+        || typeof value.presentationReason !== 'string' || !value.presentationReason.trim()
+        || !Array.isArray(value.presentations) || !value.presentations.length) return false;
+      const presentationIds = new Set();
+      for (const item of value.presentations) {
+        if (!item || typeof item.id !== 'string' || !item.id.trim() || item.id.includes(':')
+          || typeof item.label !== 'string' || !item.label.trim()
+          || typeof item.description !== 'string' || !item.description.trim()) return false;
+        presentationIds.add(item.id);
+      }
+      if (presentationIds.size !== value.presentations.length || !presentationIds.has(value.recommendedPresentationId)
+        || (value.customDirectionDraft !== undefined && (typeof value.customDirectionDraft !== 'string' || value.customDirectionDraft.length > 2000))) return false;
+      const research = value.referenceResearch;
+      if (!research || !Array.isArray(research.entries) || !Array.isArray(research.missing)
+        || research.entries.some((item) => typeof item?.label !== 'string' || !item.label.trim()
+          || typeof item.summary !== 'string' || !item.summary.trim()
+          || (item.source !== undefined && typeof item.source !== 'string'))
+        || research.missing.some((item) => typeof item !== 'string' || !item.trim())) return false;
       const paletteIds = new Set();
       for (const palette of value.palettes) {
         if (!palette || typeof palette.id !== 'string' || !palette.id.trim() || palette.id.includes(':')
@@ -213,8 +268,12 @@
         && (!palette.styleId || palette.styleId === styleId));
       if (paletteIds.size !== value.palettes.length || !available(value.recommendedId, value.recommendedPaletteId)) return false;
       if (value.previewChoice && (!ids.has(value.previewChoice.styleId)
-        || !available(value.previewChoice.styleId, value.previewChoice.paletteId))) return false;
-      return value.decision !== 'APPROVED' || (ids.has(value.selectedId) && available(value.selectedId, value.selectedPaletteId));
+        || !available(value.previewChoice.styleId, value.previewChoice.paletteId)
+        || (value.previewChoice.presentationId && !presentationIds.has(value.previewChoice.presentationId)))) return false;
+      return value.decision !== 'APPROVED' || (ids.has(value.selectedId) && available(value.selectedId, value.selectedPaletteId)
+        && presentationIds.has(value.selectedPresentationId)
+        && (value.selectedId !== 'custom' || (typeof value.selectionDetails?.customDirection === 'string'
+          && Boolean(value.selectionDetails.customDirection.trim()) && value.selectionDetails.customDirection.length <= 2000)));
     }
 
     /** 渲染已选状态，用户提交后锁定输入并开放主动交接。 */
@@ -224,37 +283,55 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
-      elements.recommended.textContent = snapshot.presets.find((preset) => preset.id === snapshot.recommendedId).label;
+      elements.recommended.textContent = snapshot.presets.find((preset) => preset.id === snapshot.recommendedId)?.label || '自定义方向';
       elements.reason.textContent = snapshot.reason;
       elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
       elements.paletteReason.textContent = snapshot.paletteReason;
-      elements.status.textContent = snapshot.decision === 'APPROVED' ? '风格和配色已确认。'
-        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择风格和配色并确认。';
-      const palettes = availablePalettes();
-      const group = activeGroup === 'palette' && palettes.length > 1 ? 'palette' : 'style';
-      const active = (group === 'palette' ? palettes : snapshot.presets).find(({ id }) => id === (group === 'palette' ? selectedPaletteId : selectedId));
-      tabEdits.render(snapshot.tabReview, active && { id: `${group}:${active.id}`, label: active.label }, busy || complete);
-      styleTabs.render(snapshot.presets.map((item) => ({ ...item, status: tabEdits.status(`style:${item.id}`) })), selectedId);
-      paletteTabs.render(palettes.map((item) => ({ ...item, status: tabEdits.status(`palette:${item.id}`) })), selectedPaletteId);
-      const hasSavedEdits = Boolean(tabEdits.feedback());
-      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : '确认风格和配色';
+      elements.status.textContent = snapshot.decision === 'APPROVED' ? '视觉方向、承载方式和配色已确认。'
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择视觉方向、承载方式和配色并确认。';
+      const active = [...snapshot.presets.map((item) => ({ ...item, id: `style:${item.id}` })),
+        ...snapshot.palettes.map((item) => ({ ...item, id: `palette:${item.id}` }))].find(({ id }) => id === activeEditId);
+      tabEdits.render(snapshot.tabReview, active, busy || complete);
+      const styleLabel = view.columns === 4 ? '画法' : '视觉风格';
+      elements.styleLegend.textContent = `选择${styleLabel}`;
+      elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
+      elements.recommendedPresentation.textContent = `推荐：${snapshot.presentations.find((item) => item.id === snapshot.recommendedPresentationId).label}`;
+      elements.presentationReason.textContent = snapshot.presentationReason;
+      groupTabs.render([{ id: 'style', label: styleLabel }, { id: 'presentation', label: snapshot.presentationLabel }, { id: 'palette', label: '配色方案' }], activeGroup);
+      elements.styleGroup.hidden = activeGroup !== 'style';
+      elements.presentationGroup.hidden = activeGroup !== 'presentation';
+      elements.paletteGroup.hidden = activeGroup !== 'palette';
+      const hasSavedEdits = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
+      const customMissing = selectedId === 'custom' && !elements.customDirection.value.trim();
+      const researchMissing = snapshot.referenceResearch.missing.length > 0;
+      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : '统一确认';
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || tabEdits.pending() || (!hasSavedEdits && (!selectedId || !selectedPaletteId));
-      elements.reject.disabled = busy || complete || tabEdits.pending();
-      elements.randomPalette.disabled = busy || complete || waitingForPalette || tabEdits.pending() || hasSavedEdits;
-      elements.handoff.hidden = !complete;
-      elements.handoff.disabled = busy;
-      for (const label of elements.grid.children) {
+      elements.approve.disabled = busy || complete || waitingForResearch || tabEdits.pending()
+        || (!hasSavedEdits && (!selectedId || !selectedPresentationId || !selectedPaletteId || customMissing || researchMissing));
+      elements.randomPalette.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits || customMissing;
+      elements.researchOnline.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits;
+      elements.customStyle.disabled = busy || complete;
+      elements.customStyle.checked = selectedId === 'custom';
+      elements.customGroup.hidden = selectedId !== 'custom';
+      elements.customDirection.disabled = busy || complete;
+      for (const label of elements.presentationOptions.children) {
         const input = label.firstChild;
+        input.disabled = busy || complete;
+        input.checked = input.value === selectedPresentationId;
+      }
+      elements.handoff.hidden = !complete || handoffSent;
+      elements.handoff.disabled = busy;
+      for (const card of elements.grid.children) {
+        const input = card.firstChild.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedId;
-        label.hidden = !input.checked;
+        updateOptionActions(card, `style:${input.value}`, busy || complete);
       }
-      for (const label of elements.paletteGrid.children) {
-        const input = label.firstChild;
+      for (const card of elements.paletteGrid.children) {
+        const input = card.firstChild.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedPaletteId;
-        label.hidden = !input.checked;
+        updateOptionActions(card, `palette:${input.value}`, busy || complete);
       }
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
@@ -282,7 +359,7 @@
       description.className = 'style-description';
       description.textContent = preset.description;
       label.append(input, frame, name, description);
-      return label;
+      return createOptionCard('style', preset, label);
     }
 
     /** 仅展示通用预设以及属于当前风格的 AI 候选。 */
@@ -341,12 +418,80 @@
       detail.className = 'palette-description';
       detail.textContent = palette.description;
       label.append(input, frame, name, detail);
-      return label;
+      return createOptionCard('palette', palette, label);
+    }
+
+    /** 网格项的修改保存为审阅意见，选择和修改互不影响。 */
+    function createOptionCard(group, item, label) {
+      const id = `${group}:${item.id}`;
+      const card = document.createElement('div');
+      card.className = 'option-card';
+      const actions = document.createElement('div');
+      actions.className = 'option-actions';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = '编辑';
+      edit.addEventListener('click', () => {
+        activeEditId = id;
+        render();
+        tabEdits.edit(id);
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '删除';
+      remove.addEventListener('click', () => { void tabEdits.saveChange(id, 'delete'); });
+      const undo = document.createElement('button');
+      undo.type = 'button';
+      undo.textContent = '撤销';
+      undo.addEventListener('click', () => { void tabEdits.saveChange(id, 'clear'); });
+      const status = document.createElement('span');
+      status.className = 'option-status';
+      actions.append(edit, remove, undo, status);
+      card.append(label, actions);
+      return card;
+    }
+
+    /** 每个候选独立显示其保存状态，最终决定仍由整卡提交。 */
+    function updateOptionActions(card, id, disabled) {
+      const [edit, remove, undo, status] = card.children[1].children;
+      const saved = tabEdits.status(id);
+      edit.disabled = remove.disabled = disabled || !snapshot.tabReview || tabEdits.pending();
+      undo.disabled = disabled || !snapshot.tabReview || tabEdits.pending();
+      undo.hidden = !saved || saved === '未保存';
+      status.textContent = saved || '';
     }
 
     /** 风格变更后同步重建可用配色选项。 */
     function renderPalettes() {
       elements.paletteGrid.replaceChildren(...availablePalettes().map(createPaletteOption));
+    }
+
+    /** 承载方式使用独立单选组，切换时保留画法和配色。 */
+    function createPresentationOption(item) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'presentation';
+      input.value = item.id;
+      input.addEventListener('change', () => { selectedPresentationId = item.id; render(); });
+      const name = document.createElement('strong');
+      name.textContent = item.label;
+      const description = document.createElement('span');
+      description.textContent = ` ${item.description}`;
+      label.append(input, name, description);
+      return label;
+    }
+
+    /** 只展示当前方案引用的调研结论，外部内容一律作为文本处理。 */
+    function renderResearch(research) {
+      const rows = research.entries.map((item) => {
+        const row = document.createElement('li');
+        row.textContent = `${item.label}：${item.summary}${item.source ? `（来源：${item.source}）` : ''}`;
+        return row;
+      });
+      elements.researchEntries.replaceChildren(...rows);
+      elements.researchEmpty.hidden = rows.length > 0;
+      elements.researchMissing.textContent = research.missing.length ? `待补充：${research.missing.join('、')}` : '调研资料已齐备。';
     }
 
     /** 绑定首份合法快照，展示推荐及全部预设。 */
@@ -360,30 +505,26 @@
       snapshot = next;
       selectedId = next.selectedId || next.previewChoice?.styleId || next.recommendedId;
       selectedPaletteId = next.selectedPaletteId || next.previewChoice?.paletteId || next.recommendedPaletteId;
+      selectedPresentationId = next.selectedPresentationId || next.previewChoice?.presentationId || next.recommendedPresentationId;
+      elements.customDirection.value = next.selectionDetails?.customDirection || next.customDirectionDraft || '';
       // 整个网格共享一份图集字节，按预设所属行列设置裁取尺寸。
       elements.grid.style.setProperty('--style-atlas', `url("${view.atlasDataUrl}")`);
       elements.grid.style.setProperty('--style-atlas-size', `${view.columns * 100}% ${view.rows * 100}%`);
       elements.grid.replaceChildren(...next.presets.map(createStyleOption));
+      elements.presentationOptions.replaceChildren(...next.presentations.map(createPresentationOption));
+      renderResearch(next.referenceResearch);
       renderPalettes();
       render();
     }
 
     /** 接收决定时复核令牌、方案、推荐、理由和完整预设列表。 */
-    async function submit(decision) {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
+    async function submit() {
+      if (!snapshot || busy || waitingForResearch || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
       const savedFeedback = tabEdits.feedback();
-      if (savedFeedback) decision = 'REJECTED';
       const feedback = [elements.feedback.value.trim(), savedFeedback].filter(Boolean).join('\n');
-      if (decision === 'REJECTED' && !feedback) {
-        elements.notice.textContent = '请填写修改说明。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
-      if (decision === 'APPROVED' && feedback) {
-        elements.notice.textContent = '请提交修改意见，或清空说明后确认。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
+      const decision = feedback ? 'REJECTED' : 'APPROVED';
+      if (decision === 'APPROVED' && (snapshot.referenceResearch.missing.length || !selectedId || !selectedPresentationId || !selectedPaletteId
+        || (selectedId === 'custom' && !elements.customDirection.value.trim()))) return;
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
@@ -392,7 +533,8 @@
         const result = await request('tools/call', {
           name: view.submitTool,
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
-            ...(decision === 'APPROVED' ? { selectedId: `${selectedId}:${selectedPaletteId}` } : {}) },
+            ...(decision === 'APPROVED' ? { selectedId: `${selectedId}:${selectedPresentationId}:${selectedPaletteId}`,
+              ...(selectedId === 'custom' ? { selectionDetails: { customDirection: elements.customDirection.value.trim() } } : {}) } : {}) },
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
@@ -403,10 +545,16 @@
           && next.recommendedPaletteId === snapshot.recommendedPaletteId && next.paletteReason === snapshot.paletteReason
           && JSON.stringify(next.presets) === JSON.stringify(snapshot.presets)
           && JSON.stringify(next.palettes) === JSON.stringify(snapshot.palettes)
-          && (decision !== 'APPROVED' || (next.selectedId === selectedId && next.selectedPaletteId === selectedPaletteId));
+          && JSON.stringify(next.presentations) === JSON.stringify(snapshot.presentations)
+          && JSON.stringify(next.referenceResearch) === JSON.stringify(snapshot.referenceResearch)
+          && next.presentationLabel === snapshot.presentationLabel && next.presentationReason === snapshot.presentationReason
+          && next.recommendedPresentationId === snapshot.recommendedPresentationId
+          && (decision !== 'APPROVED' || (next.selectedId === selectedId && next.selectedPaletteId === selectedPaletteId
+            && next.selectedPresentationId === selectedPresentationId
+            && (selectedId !== 'custom' || next.selectionDetails?.customDirection === elements.customDirection.value.trim())));
         if (!matches) throw new Error('服务返回的审阅结果与当前方案不一致。');
         snapshot = next;
-        elements.notice.textContent = decision === 'APPROVED' ? '已保存风格和配色确认。' : '已保存修改意见。';
+        elements.notice.textContent = decision === 'APPROVED' ? '已保存视觉方向、承载方式和配色确认。' : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
         elements.notice.classList.toggle('error', true);
@@ -414,11 +562,13 @@
         busy = false;
         render();
       }
+      if (snapshot.decision === 'APPROVED') await handoff();
     }
 
     /** 用户主动请求当前 Codex 基于当前选择追加一个候选，并重新打开审阅卡片。 */
     async function requestRandomPalette() {
-      if (!snapshot || busy || waitingForPalette || snapshot.decision !== 'PENDING') return;
+      if (!snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING'
+        || (selectedId === 'custom' && !elements.customDirection.value.trim())) return;
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
@@ -426,7 +576,8 @@
       try {
         const context = { projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
           proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
-          styleId: selectedId, paletteId: selectedPaletteId };
+          styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
+          ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
         const showTool = view.columns === 4 ? 'show_stage4_style_review' : 'show_stage4_app_style_review';
         const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 ${showTool} 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
@@ -442,15 +593,43 @@
       }
     }
 
-    /** 仅由用户主动通知 Codex 读取已经保存的决定。 */
+    /** 只有卡片按钮能发起补查，保留当前选择供同一轮方案更新。 */
+    async function requestOnlineResearch() {
+      if (!snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING'
+        || tabEdits.pending() || tabEdits.feedback() || elements.feedback.value.trim()) return;
+      busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
+      render();
+      try {
+        const context = { action: 'stage4-online-reference', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
+          proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
+          styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
+          ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
+        const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${JSON.stringify(context)}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
+        waitingForResearch = true;
+        elements.notice.textContent = '已请求联网补充参考，请等待更新后的卡片。';
+      } catch (error) {
+        elements.notice.textContent = `联网参考请求未送达，请重试。${error.message}`;
+        elements.notice.classList.toggle('error', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 确认保存后自动交接，手动入口用于失败重试或处理历史决定。 */
     async function handoff() {
-      if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+      if (!snapshot || busy || handoffSent || snapshot.decision === 'PENDING') return;
       busy = true;
       render();
       try {
         const text = `$app-creator-workshop:app-workflow-control 请读取阶段 4 全局风格审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        handoffSent = true;
         elements.notice.textContent = '已请求 Codex 继续处理。';
         elements.notice.classList.toggle('error', false);
       } catch (error) {
@@ -478,10 +657,13 @@
       }
     }
 
-    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
-    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
+    elements.feedback.addEventListener('input', render);
+    elements.customStyle.addEventListener('change', () => selectStyle('custom'));
+    elements.customDirection.addEventListener('input', render);
+    elements.approve.addEventListener('click', () => { void submit(); });
     elements.handoff.addEventListener('click', () => { void handoff(); });
     elements.randomPalette.addEventListener('click', () => { void requestRandomPalette(); });
+    elements.researchOnline.addEventListener('click', () => { void requestOnlineResearch(); });
     window.addEventListener('message', receive);
 
     /** 和宿主建立连接后等待实际审阅内容。 */

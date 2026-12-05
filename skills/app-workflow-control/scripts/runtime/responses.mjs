@@ -73,7 +73,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     ? ['核对 V1 冻结前的体验结论；缺失时使用 $app-experience-review 推演。核心规则、数据或制作方式仍有疑问时，在 V1 确认后再出稿。']
     : [];
   if (reviewExperience && visual.stage === 'V2') {
-    review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_v2_sketch_review 登记实际状态草图。多状态按标签送审，单状态可直接检查。出稿前运行 check-visual-draft。');
+    review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_v2_sketch_review 展示状态草图和本地参考。多状态按标签送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
   }
   // 接手世界场景时先提示装配方案，避免直接从确认稿逐个生成资源。
   const assembly = visual?.levelAssemblyRequired === true

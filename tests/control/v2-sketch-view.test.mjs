@@ -58,6 +58,11 @@ async function createPanel() {
 function sample(decision = 'PENDING', feedback = '') {
   return {
     token: 'a'.repeat(32), title: '报名页面草图', designSummary: '展示报名信息与提交状态', decision, feedback,
+    referenceResearch: { entries: [{ label: '本地方案', summary: '表单和提交反馈保持靠近', source: 'project/notes.md' }] },
+    researchContext: { projectPath: 'E:/workshop', workItemPath: 'work/registration.json',
+      planRef: { path: 'work/plan.json', sha256: 'f'.repeat(64) }, reviewVersion: 3 },
+    ...(decision === 'APPROVED' && { continuation: { projectPath: 'E:/workshop', workItemPath: 'work/registration.json',
+      decisionRef: { path: 'evidence/sketch-reviewed.json', sha256: 'd'.repeat(64) } } }),
     sketches: [{
       id: 'ready', name: '填写状态', state: '表单待提交',
       regions: [
@@ -94,6 +99,7 @@ test('已登记的确认和修改意见展示并锁定操作', async () => {
   const panel = await createPanel();
   await open(panel, sample('APPROVED'));
   assert.match(panel.getNode('status').textContent, /已确认/);
+  assert.equal(panel.requests.some((request) => request.method === 'ui/message'), false);
   const other = await createPanel();
   await open(other, sample('REJECTED', '将按钮移到页面底部'));
   assert.match(other.getNode('status').textContent, /等待调整/);
@@ -105,20 +111,19 @@ test('已登记的确认和修改意见展示并锁定操作', async () => {
 test('用户在卡片中提交确认及修改意见，失败时保留输入', async () => {
   const panel = await createPanel();
   await open(panel);
-  panel.getNode('reject').dispatch('click');
-  assert.match(panel.getNode('notice').textContent, /填写修改说明/);
   panel.getNode('feedback').value = '将按钮移到页面底部';
-  panel.getNode('reject').dispatch('click');
+  panel.getNode('approve').dispatch('click');
   let request = panel.currentRequest();
   assert.equal(request.params.name, 'submit_v2_sketch_review');
   assert.equal(request.params.arguments.decision, 'REJECTED');
   assert.equal(request.params.arguments.feedback, '将按钮移到页面底部');
   await panel.deliver({ id: request.id, result: { isError: true, content: [{ type: 'text', text: '重试' }] } });
   assert.equal(panel.getNode('feedback').value, '将按钮移到页面底部');
-  panel.getNode('reject').dispatch('click');
+  panel.getNode('approve').dispatch('click');
   request = panel.currentRequest();
   await panel.deliver({ id: request.id, result: { structuredContent: sample('REJECTED', '将按钮移到页面底部') } });
   assert.match(panel.getNode('status').textContent, /等待调整/);
+  assert.equal(panel.requests.some((message) => message.method === 'ui/message'), false);
   const approved = await createPanel();
   await open(approved);
   approved.getNode('approve').dispatch('click');
@@ -126,6 +131,17 @@ test('用户在卡片中提交确认及修改意见，失败时保留输入', as
   assert.equal(request.params.arguments.decision, 'APPROVED');
   await approved.deliver({ id: request.id, result: { structuredContent: sample('APPROVED') } });
   assert.match(approved.getNode('status').textContent, /已确认/);
+  const automatic = approved.currentRequest();
+  assert.equal(automatic.method, 'ui/message');
+  assert.match(automatic.params.content[0].text, /evidence\/sketch-reviewed.json/);
+  await approved.deliver({ id: automatic.id, result: { isError: true } });
+  assert.match(approved.getNode('notice').textContent, /确认已保存/);
+  assert.equal(approved.getNode('handoff').hidden, false);
+  approved.getNode('handoff').dispatch('click');
+  const retry = approved.currentRequest();
+  assert.equal(retry.method, 'ui/message');
+  await approved.deliver({ id: retry.id, result: {} });
+  assert.equal(approved.getNode('handoff').hidden, true);
 });
 
 test('外部来源和重复结果不能替换当前草图', async () => {
@@ -166,4 +182,129 @@ test('每个状态的修改或删除可单独保存并在统一提交时带上',
   assert.equal(request.params.arguments.decision, 'REJECTED');
   assert.match(request.params.arguments.feedback, /改为可编辑的表单/);
   assert.match(request.params.arguments.feedback, /删除「提交中」/);
+});
+
+test('同状态草图网格可单独编辑删除，和状态意见共同提交', async () => {
+  const panel = await createPanel();
+  const state = { ...sample(), tabReview: { token: 'a'.repeat(32), edits: [] } };
+  state.sketches.push({ id: 'ready-alt', name: '另一张草图', state: '表单待提交', regions: [] });
+  await open(panel, state);
+  const grid = panel.getNode('sketch-actions');
+  assert.match(grid.className, /review-grid/);
+  assert.equal(grid.children.length, 2);
+  grid.children[1].children[0].children[1].dispatch('click');
+  let request = panel.currentRequest();
+  assert.equal(request.params.arguments.id, 'sketch:ready-alt');
+  assert.equal(request.params.arguments.operation, 'delete');
+  const deleted = { id: 'sketch:ready-alt', label: '另一张草图', operation: 'delete' };
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [deleted] } } });
+  const actions = panel.getNode('tab-actions');
+  actions.children[0].children[0].dispatch('click');
+  actions.children[1].children[0].value = '调整表单状态';
+  actions.children[1].children[0].dispatch('input');
+  actions.children[1].children[1].children[0].dispatch('click');
+  request = panel.currentRequest();
+  const edit = { id: 'ready', label: '表单待提交', operation: 'edit', description: '调整表单状态' };
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [deleted, edit] } } });
+  assert.equal(panel.getNode('approve').textContent, '提交审阅结果');
+  panel.getNode('approve').dispatch('click');
+  request = panel.currentRequest();
+  assert.equal(request.params.arguments.decision, 'REJECTED');
+  assert.match(request.params.arguments.feedback, /删除「另一张草图」/);
+  assert.match(request.params.arguments.feedback, /调整表单状态/);
+});
+
+test('本地参考始终展示，用户点击后才请求联网并绑定当前状态', async () => {
+  const panel = await createPanel();
+  await open(panel);
+  assert.match(panel.getNode('research-entries').children[0].textContent, /表单和提交反馈/);
+  assert.equal(panel.requests.some((request) => request.method === 'ui/message'), false);
+  panel.getNode('sketch-tabs').children[1].dispatch('click');
+  panel.getNode('research').dispatch('click');
+  let request = panel.currentRequest();
+  assert.equal(request.method, 'ui/message');
+  assert.match(request.params.content[0].text, /v2-online-reference/);
+  assert.match(request.params.content[0].text, /提交中/);
+  assert.match(request.params.content[0].text, /work\/plan\.json/);
+  await panel.deliver({ id: request.id, result: { isError: true } });
+  assert.equal(panel.getNode('research').disabled, false);
+  panel.getNode('research').dispatch('click');
+  request = panel.currentRequest();
+  await panel.deliver({ id: request.id, result: {} });
+  assert.equal(panel.getNode('research').disabled, true);
+  assert.equal(panel.getNode('approve').disabled, true);
+});
+
+test('单状态可选择使用本地参考继续，且不提交草图确认', async () => {
+  const panel = await createPanel();
+  const single = sample('NOT_REQUIRED');
+  single.sketches = [single.sketches[0]];
+  single.referenceResearch.entries = [];
+  await open(panel, single);
+  assert.equal(panel.getNode('empty-research').hidden, false);
+  assert.equal(panel.getNode('handoff').hidden, false);
+  assert.equal(panel.getNode('handoff').textContent, '使用本地参考继续');
+  panel.getNode('handoff').dispatch('click');
+  const request = panel.currentRequest();
+  assert.equal(request.method, 'ui/message');
+  assert.match(request.params.content[0].text, /v2-use-local-reference/);
+  assert.doesNotMatch(request.params.content[0].text, /v2-online-reference/);
+  assert.equal(panel.requests.some((entry) => entry.method === 'tools/call'), false);
+  await panel.deliver({ id: request.id, result: {} });
+  assert.equal(panel.getNode('research').disabled, true);
+  const requestCount = panel.requests.length;
+  panel.getNode('research').dispatch('click');
+  assert.equal(panel.requests.length, requestCount);
+});
+
+test('单状态也可以先主动请求联网参考', async () => {
+  const panel = await createPanel();
+  const single = sample('NOT_REQUIRED');
+  single.sketches = [single.sketches[0]];
+  await open(panel, single);
+  assert.equal(panel.getNode('research').hidden, false);
+  panel.getNode('research').dispatch('click');
+  const request = panel.currentRequest();
+  assert.match(request.params.content[0].text, /v2-online-reference/);
+  await panel.deliver({ id: request.id, result: {} });
+  assert.equal(panel.getNode('handoff').disabled, true);
+});
+
+test('未提交的整卡意见阻止联网，清空后可继续请求', async () => {
+  const panel = await createPanel();
+  await open(panel);
+  panel.getNode('feedback').value = '调整操作位置';
+  panel.getNode('feedback').dispatch('input');
+  assert.equal(panel.getNode('research').disabled, true);
+  const count = panel.requests.length;
+  panel.getNode('research').dispatch('click');
+  assert.equal(panel.requests.length, count);
+  assert.match(panel.getNode('notice').textContent, /先提交修改意见/);
+  panel.getNode('feedback').value = '';
+  panel.getNode('feedback').dispatch('input');
+  assert.equal(panel.getNode('research').disabled, false);
+  panel.getNode('research').dispatch('click');
+  const request = panel.currentRequest();
+  assert.equal(request.method, 'ui/message');
+  await panel.deliver({ id: request.id, result: {} });
+});
+
+test('已保存的草图和状态意见阻止联网，保留意见供统一提交', async () => {
+  for (const id of ['ready', 'sketch:ready']) {
+    const panel = await createPanel();
+    const state = { ...sample(), tabReview: { token: 'a'.repeat(32), edits: [
+      { id, label: '表单待提交', operation: 'edit', description: '调整标题' },
+    ] } };
+    await open(panel, state);
+    assert.equal(panel.getNode('research').disabled, true);
+    const count = panel.requests.length;
+    panel.getNode('research').dispatch('click');
+    assert.equal(panel.requests.length, count);
+    assert.match(panel.getNode('notice').textContent, /先提交修改意见/);
+    panel.getNode('approve').dispatch('click');
+    const request = panel.currentRequest();
+    assert.equal(request.params.name, 'submit_v2_sketch_review');
+    assert.equal(request.params.arguments.decision, 'REJECTED');
+    assert.match(request.params.arguments.feedback, /调整标题/);
+  }
 });

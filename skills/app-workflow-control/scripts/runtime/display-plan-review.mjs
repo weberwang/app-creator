@@ -52,6 +52,22 @@ function assertSketches(sketches) {
   });
 }
 
+/** 参考说明属于用户可见的草图内容，限制数量和长度以便审阅并绑定原方案摘要。 */
+function assertReferenceNotes(notes) {
+  if (notes === undefined) return;
+  if (!Array.isArray(notes) || notes.length > 12) throw new WorkflowError('V2 参考说明须为不超过 12 项的数组');
+  for (const note of notes) {
+    if (!note || typeof note !== 'object' || Array.isArray(note)
+      || Object.keys(note).some((key) => !['label', 'summary', 'source'].includes(key))
+      || typeof note.label !== 'string' || !note.label.trim() || note.label.length > 120
+      || typeof note.summary !== 'string' || !note.summary.trim() || note.summary.length > 2000
+      || (note.source !== undefined && (typeof note.source !== 'string' || !note.source.trim() || note.source.length > 1000))
+      || [note.label, note.summary, note.source].some((value) => typeof value === 'string' && /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value))) {
+      throw new WorkflowError('V2 参考说明须包含有效名称、摘要及可选来源');
+    }
+  }
+}
+
 /** 同一份内容用于预览和摘要，确认只覆盖用户实际看到的方案。 */
 export function readDisplayPlanForReview(repo, work, file, { requireSketches = true } = {}) {
   const { visual, globalVisualBaselineRef, workItemId } = work;
@@ -70,6 +86,7 @@ export function readDisplayPlanForReview(repo, work, file, { requireSketches = t
     throw new WorkflowError('V2 显示清单或人工确认未绑定当前模块方案及全局视觉基线');
   }
   requireText(plan.designSummary, 'V2 文字设计方案.designSummary');
+  assertReferenceNotes(plan.referenceNotes);
   assertRows(plan.entities, 'V2 显示实体', (entity) => {
     assertRows(entity.fields, `显示实体 ${entity.id} 的属性`, (field) => {
       requireText(field.type, `显示属性 ${field.id}.type`);

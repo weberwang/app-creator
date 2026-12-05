@@ -67,6 +67,18 @@ test('展示真实构想，拒绝后保留意见，修订后只允许新卡片�
   await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' }), /轮次已变化/);
 });
 
+test('真实 Markdown 章节按标题层级投影，围栏内标题保留为正文', async (t) => {
+  const { repo, workItemPath, conceptPath } = await fixture(t);
+  await writeFile(join(repo, conceptPath), '# 构想\n简介\n\n## 玩法\n玩法说明\n### 操作\n移动\n### 结果\n得分\n\n## 题材\n世界说明\n```md\n### 示例标题\n```\n');
+  const card = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath });
+  assert.equal(card.reviewOverview, '# 构想\n简介');
+  assert.deepEqual(card.items.map(({ title }) => title), ['玩法', '题材']);
+  assert.deepEqual(card.items[0].children.map(({ title }) => title), ['操作', '结果']);
+  assert.match(card.items[1].description, /### 示例标题/);
+  assert.equal(card.items[1].children, undefined);
+  assert.equal(new Set([card.items[0].id, card.items[1].id, ...card.items[0].children.map(({ id }) => id)]).size, 4);
+});
+
 test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要再次确认', async (t) => {
   const { repo, workItemPath, conceptPath } = await fixture(t);
 
@@ -103,6 +115,10 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
   const passed = await advance({ ...finalSpec, finalApproval });
   assert.match(passed.metadata.progress, /^进度 2·/);
   assert.throws(() => callStage1ConceptReviewTool(repo, READ, { workItemPath, conceptPath }), /不处于游戏立项阶段/);
+  await advanceGameStage({ repo, workItem: workItemPath, returnTo: 1, reason: '重新评估立项方案', loadWork });
+  await assert.rejects(advance({ ...finalSpec, finalApproval }), /须重新确认当前阶段的审阅卡/);
+  const renewed = await approve('concept-final.md');
+  assert.match((await advance({ ...finalSpec, finalApproval: renewed })).metadata.progress, /^进度 2·/);
 });
 
 test('MCP 公开展示和读取工具，将提交限制在卡片，并返回宿主资源', async (t) => {
@@ -115,6 +131,7 @@ test('MCP 公开展示和读取工具，将提交限制在卡片，并返回宿�
     { id: 4, method: 'tools/call', params: { name: SHOW_STAGE1_CONCEPT_REVIEW, arguments: { workItemPath, conceptPath } } },
   ];
   const processResult = spawnSync(process.execPath, [MCP], { cwd: repo, encoding: 'utf8', windowsHide: true,
+    env: { ...process.env, WORKSHOP_REVIEW_TABS_DIR: join(repo, 'review-tab-state') },
     input: `${requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n')}\n`, timeout: 15000 });
   assert.equal(processResult.status, 0, processResult.error?.message || processResult.stderr);
   const responses = new Map(processResult.stdout.trim().split(/\r?\n/).map((line) => {
@@ -130,6 +147,8 @@ test('MCP 公开展示和读取工具，将提交限制在卡片，并返回宿�
   const opened = responses.get(4);
   assert.equal(opened._meta.ui.resourceUri, uri);
   assert.equal(opened.structuredContent.decision, 'PENDING');
+  assert.equal(opened.structuredContent.items.length, 2);
+  assert.equal(opened.structuredContent.tabReview.token, opened.structuredContent.token);
   const approved = await callStage1ConceptReviewTool(repo, SUBMIT, { token: opened.structuredContent.token, decision: 'APPROVED' });
   assert.equal(approved.decision, 'APPROVED');
 });

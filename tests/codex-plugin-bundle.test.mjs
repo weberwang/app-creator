@@ -227,6 +227,16 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(new Set(appPresets.map(({ id }) => id)).size, 9);
   const colorPresetsPath = 'skills/app-workflow-control/assets/stage4-palette-presets.json';
   assert.deepEqual(readJson(join(output, colorPresetsPath)), readJson(join(source, colorPresetsPath)));
+  // 出稿门禁会按实际目录字节绑定决定，打包后必须保留两分支的承载目录。
+  const presentationPresetsPath = 'skills/app-workflow-control/assets/stage4-presentation-presets.json';
+  assert.deepEqual(readFileSync(join(output, presentationPresetsPath)), readFileSync(join(source, presentationPresetsPath)));
+  // 离线案例与两个卡片共用的处理指引须出现在实际插件包中。
+  for (const path of ['skills/app-asset-workflow/references/game-ui-reference-cases.md',
+    'skills/app-workflow-control/references/visual-reference-research.md']) {
+    assert.deepEqual(readFileSync(join(output, path)), readFileSync(join(source, path)));
+  }
+  assert.match(stage4Resource.text, /stage4-online-reference/);
+  assert.match(sketchResource.text, /v2-online-reference/);
   assert.match(stage4Resource.text, /id="random-palette"/);
   const [stage4AppResource] = replies.find(({ id }) => id === 16).result.contents;
   assert.equal(stage4AppResource.uri, stage4AppCard._meta.ui.resourceUri);

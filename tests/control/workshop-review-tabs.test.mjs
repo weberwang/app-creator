@@ -20,6 +20,13 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   const first = await attachWorkshopReviewTabs(snapshot, scope);
   const { token } = first.tabReview;
   await assert.rejects(saveWorkshopReviewTab({ token, id: 'other', operation: 'delete' }), /不包含该标签/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: 'ready', operation: 'confirm' }), /操作无效/);
+  const resumed = await attachWorkshopReviewTabs({ ...snapshot, token: 'd'.repeat(32) }, scope);
+  assert.deepEqual(resumed.tabReview.edits, []);
+  // 终审服务失败后仍可保存各项修改和删除。
+  await assert.rejects(withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => {
+    throw new Error('正式审阅服务暂不可用');
+  }), /正式审阅服务暂不可用/);
   await saveWorkshopReviewTab({ token, id: 'ready', operation: 'edit', description: '显示确认入口' });
   const both = await saveWorkshopReviewTab({ token, id: 'busy', operation: 'delete' });
   assert.deepEqual(both.edits.map(({ id, operation }) => [id, operation]), [['ready', 'edit'], ['busy', 'delete']]);
@@ -31,8 +38,11 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   const revised = await attachWorkshopReviewTabs({ ...snapshot, token: 'c'.repeat(32), reviewVersion: 2 }, scope);
   assert.deepEqual(revised.tabReview.edits, []);
   await assert.rejects(attachWorkshopReviewTabs({ ...snapshot, reviewVersion: 2 }, scope), /已绑定另一版本/);
-  const single = await attachWorkshopReviewTabs({ ...snapshot, items: [snapshot.items[0]] }, scope);
-  assert.equal(single.tabReview, undefined);
+  const single = await attachWorkshopReviewTabs({ ...snapshot, token: 's'.repeat(32), items: [
+    { ...snapshot.items[0], children: [{ id: 'field', title: '字段' }] },
+  ] }, scope);
+  const child = await saveWorkshopReviewTab({ token: single.tabReview.token, id: 'field', operation: 'delete' });
+  assert.deepEqual(child.edits, [{ id: 'field', label: '字段', operation: 'delete' }]);
 
   let submitted = 0;
   /** 记录是否进入真正的审批动作，过期视图不应改变正式审阅。 */

@@ -108,14 +108,14 @@ test('拆解按编号修改说明和区域，删除可撤销，修改统一提�
   const firstChange = JSON.parse(JSON.stringify(firstSave.params.arguments.change));
   const firstEdit = { id: 'one', label: '按钮', operation: 'edit', description: '重新定位并扩大按钮', change: firstChange };
   await instance.deliver({ id: firstSave.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [firstEdit] } } });
-  instance.node('entries').children[1].dispatch('click');
+  instance.node('entries').children[1].children[0].dispatch('click');
   instance.node('delete').dispatch('click');
   instance.node('save-entry').dispatch('click');
   const secondSave = instance.current();
   assert.equal(secondSave.params.arguments.operation, 'delete');
   const secondEdit = { id: 'two', label: '图标', operation: 'delete', change: { id: 'two', action: 'delete' } };
   await instance.deliver({ id: secondSave.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [firstEdit, secondEdit] } } });
-  instance.node('reject').dispatch('click');
+  instance.node('approve').dispatch('click');
   const call = instance.current();
   assert.equal(call.params.name, 'submit_stage5_review');
   assert.equal(call.params.arguments.decision, 'REJECTED');
@@ -126,6 +126,73 @@ test('拆解按编号修改说明和区域，删除可撤销，修改统一提�
   await instance.deliver({ id: call.id, error: { message: '请重试' } });
   assert.equal(instance.node('delete').textContent, '撤销删除');
   assert.match(instance.node('notice').textContent, /重试/);
+});
+
+test('拆解网格可独立查看和编辑，统一确认后自动交接', async () => {
+  const instance = await panel();
+  const snapshot = decomposition();
+  snapshot.items[0].hasImage = false;
+  await open(instance, snapshot);
+  assert.equal(instance.node('approve').textContent, '统一确认');
+  assert.match(instance.node('entries').className, /review-grid/);
+  const previous = instance.current();
+  instance.node('entries').children[1].children[2].children[0].dispatch('click');
+  assert.equal(instance.node('description').disabled, false);
+  assert.equal(instance.node('description').value, '状态图标');
+  assert.equal(instance.current(), previous);
+  assert.equal(instance.node('approve').disabled, false);
+  instance.node('approve').dispatch('click');
+  assert.equal(instance.current().params.name, 'submit_stage5_review');
+  assert.equal(instance.current().params.arguments.decision, 'APPROVED');
+  const final = instance.current();
+  await instance.deliver({ id: final.id, result: { structuredContent: {
+    ...snapshot, decision: 'APPROVED', decisionRef: { path: 'evidence/v3-review.json' },
+  } } });
+  const handoff = instance.current();
+  assert.equal(handoff.method, 'ui/message');
+  assert.match(handoff.params.content[0].text, /evidence\/v3-review\.json/);
+  await instance.deliver({ id: handoff.id, result: {} });
+  assert.equal(instance.node('handoff').hidden, true);
+});
+
+test('拆解网格删除和撤销分别保存，不触发整卡确认', async () => {
+  const instance = await panel();
+  const snapshot = decomposition();
+  snapshot.items[0].hasImage = false;
+  await open(instance, snapshot);
+  const grid = () => instance.node('entries').children;
+  grid()[1].children[2].children[1].dispatch('click');
+  let call = instance.current();
+  assert.equal(call.params.name, 'save_workshop_review_tab');
+  assert.equal(call.params.arguments.id, 'two');
+  assert.equal(call.params.arguments.operation, 'delete');
+  const deletion = { id: 'two', label: '图标', operation: 'delete', change: { id: 'two', action: 'delete' } };
+  await instance.deliver({ id: call.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [deletion] } } });
+  assert.equal(grid()[1].children[2].children[1].textContent, '撤销删除');
+  grid()[1].children[2].children[1].dispatch('click');
+  call = instance.current();
+  assert.equal(call.params.arguments.operation, 'clear');
+  await instance.deliver({ id: call.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [] } } });
+  assert.equal(grid()[1].children[2].children[1].textContent, '删除');
+  assert.equal(instance.node('approve').textContent, '统一确认');
+});
+
+test('布局保留树和同级网格，节点编辑独立保存后统一提交', async () => {
+  const instance = await panel();
+  const snapshot = layout();
+  snapshot.tabReview = { token: 't'.repeat(32), edits: [] };
+  snapshot.v3.nodes[2].parentId = 'one';
+  await open(instance, snapshot);
+  const tree = () => instance.node('entries').children.map((row) => row.children[0]);
+  tree()[1].dispatch('click');
+  assert.equal(instance.node('approve').textContent, '统一确认');
+  assert.equal(instance.node('layout-grid').children.length, 2);
+  instance.node('layout-grid').children[1].children[1].children[0].dispatch('click');
+  const width = field(instance, 'fields', 'sizeDelta.0');
+  width.value = '60';
+  width.dispatch('change');
+  assert.equal(instance.node('approve').disabled, true);
+  assert.equal(instance.node('save-layout').disabled, false);
 });
 
 test('布局拖放与父级选择阻断成环，提交锚点和相对尺寸', async () => {
@@ -148,7 +215,7 @@ test('布局拖放与父级选择阻断成环，提交锚点和相对尺寸', as
   assert.equal(field(instance, 'fields', 'sizeDelta.0'), width);
   assert.match(instance.node('size-help').textContent, /实际尺寸 180\.0 × 120\.0/);
   assert.equal(instance.node('canvas').children[1].style.width, '90%');
-  instance.node('reject').dispatch('click');
+  instance.node('approve').dispatch('click');
   const call = instance.current();
   assert.equal(call.params.name, 'submit_stage5_review');
   assert.deepEqual(JSON.parse(JSON.stringify(call.params.arguments.changes)), [{
@@ -169,7 +236,7 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
   width.value = '60';
   width.dispatch('change');
   assert.equal(instance.node('save-layout').hidden, false);
-  assert.equal(instance.node('reject').disabled, true);
+  assert.equal(instance.node('approve').disabled, true);
   instance.node('save-layout').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.name, 'save_workshop_review_tab');
@@ -191,7 +258,7 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
   const secondEdit = { id: 'layout:three', label: '文字', operation: 'edit', description: '文字',
     change: JSON.parse(JSON.stringify(second.params.arguments.change)) };
   await instance.deliver({ id: second.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [firstEdit, secondEdit] } } });
-  assert.equal(instance.node('reject').disabled, false);
+  assert.equal(instance.node('approve').disabled, false);
 
   const reopened = await panel();
   await open(reopened, { ...snapshot, tabReview: { token: snapshot.tabReview.token, edits: [firstEdit, secondEdit] } });
@@ -210,12 +277,10 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
 test('可拖动布局节点到根，空修改无法提交，未修改时可以确认', async () => {
   const instance = await panel();
   await open(instance, layout());
-  instance.node('reject').dispatch('click');
-  assert.match(instance.node('notice').textContent, /修改具体内容/);
   const buttons = instance.node('entries').children.map((row) => row.children[0]);
   buttons[2].dispatch('dragstart', { dataTransfer: { setData() {} } });
   instance.node('root-drop').dispatch('drop');
-  assert.equal(instance.node('approve').disabled, true);
+  assert.equal(instance.node('approve').textContent, '提交审阅结果');
   instance.node('entries').children[2].children[0].dispatch('click');
   instance.node('parent').value = 'two';
   instance.node('parent').dispatch('change');
@@ -255,7 +320,7 @@ test('重开已提交卡片时恢复逐项意见并禁用编辑', async () => {
   assert.equal(instance.node('description').disabled, true);
   assert.equal(instance.node('canvas').children.length, 1);
   assert.equal(instance.node('canvas').children[0].style.width, '20%');
-  instance.node('entries').children[1].dispatch('click');
+  instance.node('entries').children[1].children[0].dispatch('click');
   assert.equal(instance.node('delete').textContent, '撤销删除');
   assert.equal(instance.node('delete').disabled, true);
 });

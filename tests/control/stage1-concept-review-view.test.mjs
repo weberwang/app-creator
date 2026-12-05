@@ -66,7 +66,7 @@ async function open(instance, state = sample(), source) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
 }
 
-test('构想原文按文本展示，确认需用户操作并可主动交接', async () => {
+test('构想确认保存后自动交接一次', async () => {
   const instance = await panel();
   await open(instance, sample(), {});
   assert.notEqual(instance.getNode('review').hidden, false);
@@ -84,29 +84,30 @@ test('构想原文按文本展示，确认需用户操作并可主动交接', as
   await instance.deliver({ id: submitted.id, result: { structuredContent: sample({ decision: 'APPROVED', decisionRef: { path: 'review/result.json', sha256: 'c'.repeat(64) } }) } });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.equal(instance.getNode('handoff').hidden, false);
-  assert.equal(instance.requests.length, count + 1);
-  instance.getNode('handoff').dispatch('click');
+  assert.equal(instance.requests.length, count + 2);
   assert.equal(instance.current().method, 'ui/message');
   assert.match(instance.current().params.content[0].text, /review\/result.json/);
+  await instance.deliver({ id: instance.current().id, result: {} });
+  assert.equal(instance.getNode('handoff').hidden, true);
+  instance.getNode('handoff').dispatch('click');
+  assert.equal(instance.requests.length, count + 2);
 });
 
-test('修改意见必填，失败或错绑令牌后保留输入并可重试', async () => {
+test('整卡修改意见提交失败或错绑令牌后保留输入并可重试', async () => {
   const instance = await panel();
   await open(instance);
-  instance.getNode('reject').dispatch('click');
-  assert.match(instance.getNode('notice').textContent, /填写修改说明/);
   instance.getNode('feedback').value = '请增加探索目标';
-  instance.getNode('reject').dispatch('click');
+  instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.arguments.feedback, '请增加探索目标');
   await instance.deliver({ id: first.id, error: { message: '请重试' } });
   assert.equal(instance.getNode('feedback').value, '请增加探索目标');
-  instance.getNode('reject').dispatch('click');
+  instance.getNode('approve').dispatch('click');
   const second = instance.current();
   await instance.deliver({ id: second.id, result: { structuredContent: sample({ token: 'x'.repeat(32), decision: 'REJECTED', feedback: '请增加探索目标', decisionRef: { path: 'review/result.json' } }) } });
   assert.match(instance.getNode('notice').textContent, /无法读取/);
-  assert.equal(instance.getNode('reject').disabled, false);
-  instance.getNode('reject').dispatch('click');
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
   const third = instance.current();
   await instance.deliver({ id: third.id, result: { structuredContent: sample({ decision: 'REJECTED', feedback: '请增加探索目标', decisionRef: { path: 'review/result.json' } }) } });
   assert.match(instance.getNode('status').textContent, /等待调整/);
@@ -136,14 +137,14 @@ function stage2Sample(overrides = {}) {
   };
 }
 
-test('盈利模式必须明确选择，确认结果保留选项并由用户主动交接', async () => {
+test('盈利模式必须明确选择，确认后自动交接实际选择', async () => {
   const instance = await panel();
   await open(instance, stage2Sample());
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.getNode('options').hidden, false);
   assert.equal(instance.getNode('concept').textContent, '推荐广告，优先在自然间隙展示。');
-  const tab = instance.getNode('option-list').children[1];
-  tab.dispatch('click');
+  const option = instance.getNode('option-list').children[1].firstChild.firstChild;
+  option.dispatch('change');
   assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
   const submitted = instance.current();
@@ -154,14 +155,56 @@ test('盈利模式必须明确选择，确认结果保留选项并由用户主�
     decision: 'APPROVED', selectedId: 'ads', decisionRef,
   }) } });
   assert.match(instance.getNode('status').textContent, /盈利模式已确认/);
-  assert.equal(tab['aria-selected'], 'true');
+  assert.equal(option.checked, true);
   assert.equal(instance.getNode('approve').disabled, true);
-  instance.getNode('handoff').dispatch('click');
+  assert.equal(instance.current().method, 'ui/message');
   assert.match(instance.current().params.content[0].text, /阶段 2/);
   assert.match(instance.current().params.content[0].text, /reviews\/mode.json/);
 });
 
-test('核心循环展示原型并核对提交结果绑定，拒绝须填写意见', async () => {
+test('盈利模式网格逐项保存修改或删除，最终提交汇总意见', async () => {
+  const instance = await panel();
+  const token = 'e'.repeat(32);
+  const items = [
+    { id: 'section-a', title: '盈利安排', description: '本版方案', children: [
+      { id: 'section-a1', title: '商品', description: '商店安排' },
+      { id: 'section-a2', title: '奖励', description: '奖励安排' },
+    ] },
+    { id: 'section-b', title: '体验原则', description: '体验说明' },
+  ];
+  await open(instance, stage2Sample({ items, reviewOverview: '产品说明', tabReview: { token, edits: [] } }));
+  assert.equal(instance.getNode('section-navigation').children[0].children.length, 2);
+  assert.equal(instance.getNode('section-items').children.length, 2);
+  instance.getNode('section-items').children[1].children[0].children[1].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, 'section-a2');
+  const sectionDelete = { id: 'section-a2', label: '奖励', operation: 'delete' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [sectionDelete] } } });
+  instance.getNode('section-navigation').children[0].children[1].dispatch('click');
+  assert.equal(instance.getNode('section-items').hidden, true);
+  instance.getNode('section-navigation').children[0].children[0].dispatch('click');
+  const cards = instance.getNode('option-list').children;
+  assert.equal(cards.length, 4);
+  cards[0].children[1].children[0].dispatch('click');
+  const form = instance.getNode('option-actions').children[1];
+  form.children[0].value = '保留首次购买奖励';
+  form.children[0].dispatch('input');
+  form.children[1].children[0].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, 'purchase');
+  assert.equal(instance.current().params.arguments.operation, 'edit');
+  const saved = { id: 'purchase', label: '内购', operation: 'edit', description: '保留首次购买奖励' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [sectionDelete, saved] } } });
+  cards[1].children[1].children[1].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, 'ads');
+  const deleted = { id: 'ads', label: '广告', operation: 'delete' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [sectionDelete, saved, deleted] } } });
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.decision, 'REJECTED');
+  assert.match(instance.current().params.arguments.feedback, /内购.*保留首次购买奖励/);
+  assert.match(instance.current().params.arguments.feedback, /删除「广告」/);
+  assert.match(instance.current().params.arguments.feedback, /删除「奖励」/);
+});
+
+test('核心循环展示原型并核对整卡提交的结果绑定', async () => {
   const instance = await panel();
   const coreLoop = stage2Sample({
     title: '核心循环试玩', reviewKind: 'core-loop', reviewText: '采矿、撤离、结算。',
@@ -170,9 +213,7 @@ test('核心循环展示原型并核对提交结果绑定，拒绝须填写意�
   await open(instance, coreLoop);
   assert.equal(instance.getNode('options').hidden, true);
   assert.match(instance.getNode('prototype').textContent, /实际试玩.*prototype\/game.js/);
-  assert.equal(instance.getNode('approve').textContent, '确认核心循环');
-  instance.getNode('reject').dispatch('click');
-  assert.match(instance.getNode('notice').textContent, /填写修改说明/);
+  assert.equal(instance.getNode('approve').textContent, '统一确认');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   const decisionRef = { path: 'reviews/loop.json', sha256: '2'.repeat(64) };
@@ -199,9 +240,7 @@ test('技术方案展示原文及模板版本，提交结果必须绑定同一�
   await open(instance, plan);
   assert.equal(instance.getNode('concept').textContent, plan.reviewText);
   assert.match(instance.getNode('prototype').textContent, /phaser-1\.0/);
-  assert.equal(instance.getNode('approve').textContent, '确认技术方案');
-  instance.getNode('reject').dispatch('click');
-  assert.match(instance.getNode('notice').textContent, /填写修改说明/);
+  assert.equal(instance.getNode('approve').textContent, '统一确认');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.name, 'submit_stage3_review');

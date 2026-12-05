@@ -93,7 +93,7 @@ function stateOf(session) {
       const changes = pending.filter((request) => [OPERATION.modify, OPERATION.delete].includes(request.operation) && request.key === entity.key);
       return {
         ...entity,
-        pendingFieldChanges: changes.flatMap(({ fieldChange }) => fieldChange ? [fieldChange] : []),
+        pendingFieldChanges: changes.flatMap(({ id, fieldChange }) => fieldChange ? [{ ...fieldChange, requestId: id }] : []),
         pendingEntityChange: changes.find((request) => !request.fieldChange) ?? null,
         status: changes.length ? STATUS.changed : hasEntityConfirmation(review, entity) ? STATUS.confirmed : STATUS.pending,
       };
@@ -131,6 +131,16 @@ function submitFieldChange(entity, change, pending) {
 /** 用户点击提交时按实际文本和当前实体摘要分流，避免旧页面覆盖新方案。 */
 function submitReview(session, input, decisionRef) {
   const { entities, review } = session;
+  if (input.confirmAll) {
+    if (!entities.size) throw new Error('当前模块没有数据实体');
+    if (review.requests.some((item) => item.status === STATUS.pending)) throw new Error('仍有待回写请求');
+    // 同一锁内按当前方案逐项绑定真实点击，已确认版本继续沿用原决定。
+    for (const entity of entities.values()) {
+      if (!hasEntityConfirmation(review, entity)) review.confirmations.push({ key: entity.key, sha256: entity.sha256,
+        decisionRef, confirmedAt: new Date().toISOString() });
+    }
+    return OPERATION.confirm;
+  }
   if (input.key === undefined) {
     const description = requireText(input?.description, '说明');
     if (review.requests.some((item) => item.status === STATUS.pending && item.operation === OPERATION.add
@@ -144,6 +154,13 @@ function submitReview(session, input, decisionRef) {
   const key = requireText(input.key, '实体标识');
   const entity = entities.get(key);
   if (!entity || entity.sha256 !== input.sha256) throw new Error('实体已变更，请刷新后重新确认');
+  if (input.cancelRequest) {
+    const request = review.requests.find((item) => item.id === input.cancelRequest && item.key === key && item.status === STATUS.pending);
+    if (!request) throw new Error('该修改请求已处理或不存在');
+    // 撤回只作用于尚未回写的请求，避免误撤已生效的方案变更。
+    review.requests.splice(review.requests.indexOf(request), 1);
+    return 'cancel';
+  }
   const pending = review.requests.filter((item) => item.status === STATUS.pending && item.operation === OPERATION.modify && item.key === key);
   if (review.requests.some((item) => item.status === STATUS.pending && item.operation === OPERATION.delete && item.key === key)) {
     throw new Error('该实体的删除请求正在处理');
@@ -315,11 +332,13 @@ export function inspectEntityReviewForFinalization(repo, target) {
 }
 
 /** 用原生表单的最终确认封存方案，并在锁内复核所见版本和逐项状态。 */
-export function finalizeEntityReview(repo, target, { planSha256, decisionRef }, { signal } = {}) {
+export function finalizeEntityReview(repo, target, { planSha256, decisionRef, confirmAll = false }, { signal } = {}) {
   assertCodexDecisionRef(decisionRef);
   return withReviewLock(repo, target, async (paths, session) => {
     signal?.throwIfAborted();
     if (planSha256 !== session.planSha256) throw new WorkflowError('模块方案已更新，请重新核对后最终确认');
+    // 整卡点击产生一次真实决定，在同一锁内绑定各实体后封存。
+    if (confirmAll && session.entities.size) submitReview(session, { confirmAll: true }, decisionRef);
     assertModuleEntityReview(session.plan, session.review);
     session.review.finalizedAt = new Date().toISOString();
     session.review.finalizationDecisionRef = decisionRef;

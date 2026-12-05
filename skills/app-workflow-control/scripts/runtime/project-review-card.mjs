@@ -14,7 +14,7 @@ const MAX_TEXT_BYTES = 64 * 1024;
 const MAX_FEEDBACK_LENGTH = 4000;
 
 /** 展示和读取由模型触发，决定只能由卡片以对应令牌提交。 */
-export function projectReviewTools({ show, read, submit, ui, title, description, fields, required, options }) {
+export function projectReviewTools({ show, read, submit, ui, title, description, fields, required, options, selectionDetails }) {
   const targetSchema = {
     type: 'object',
     required: ['workItemPath', ...required],
@@ -38,6 +38,7 @@ export function projectReviewTools({ show, read, submit, ui, title, description,
           feedback: { type: 'string', maxLength: MAX_FEEDBACK_LENGTH },
           ...(options ? { selectedId: { type: 'string',
             ...(Array.isArray(options) ? { enum: options.map(({ id }) => id) } : {}) } } : {}),
+          ...(selectionDetails ? { selectionDetails: selectionDetails.schema } : {}),
         },
       }, _meta: { ui: { visibility: ['app'] } } },
   ];
@@ -129,27 +130,78 @@ function tokenFile(config, token) {
 }
 
 /** 单选卡由真实选项生成确认文本，普通确认仍使用实际按钮文字。 */
-function choiceText(variant, decision, selectedId) {
+function choiceText(variant, decision, selectedId, detailText) {
   if (variant.options && decision === 'APPROVED') {
     const option = variant.options.find(({ id }) => id === selectedId);
     const label = variant.optionLabel ?? '盈利模式';
     if (!option) throw new WorkflowError(`请先选择有效的${label}`);
-    return `确认${label}：${option.label}`;
+    return [`确认${label}：${option.label}`, detailText].filter(Boolean).join('\n');
   }
   if (selectedId !== undefined) throw new WorkflowError(`此决定不接受${variant.optionLabel ?? '盈利模式'}选项`);
   return variant.confirmText;
 }
 
+/** 在提交和回读使用同一套校验，确认补充内容只能随支持它的选项写入决定。 */
+function readSelectionDetails(config, variant, source) {
+  const { decision, selectedId, selectionDetails } = source;
+  if (selectionDetails !== undefined && !config.selectionDetails) throw new WorkflowError('此审阅不接受补充选择内容');
+  return config.selectionDetails?.normalize(selectionDetails, { decision, selectedId, variant });
+}
+
+/** 从真实 Markdown 标题生成审阅层级，代码围栏中的井号仍属于正文。 */
+function markdownReviewSections(text) {
+  const root = { children: [], lines: [] };
+  const stack = [{ level: 0, node: root }];
+  let fence;
+  for (const line of text.split(/\r?\n/)) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = undefined;
+      stack.at(-1).node.lines.push(line);
+      continue;
+    }
+    const heading = !fence && line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/);
+    if (!heading) {
+      stack.at(-1).node.lines.push(line);
+      continue;
+    }
+    const level = heading[1].length;
+    while (stack.at(-1).level >= level) stack.pop();
+    const parent = stack.at(-1).node;
+    const title = heading[2].trim();
+    const id = `section-${digest(`${parent.id ?? 'root'}\n${title}\n${parent.children.length}`).slice(0, 20)}`;
+    const node = { id, title, heading: line, lines: [], children: [] };
+    parent.children.push(node);
+    stack.push({ level, node });
+  }
+  // 唯一文档标题作为外层说明，章节从其真实下级标题开始展示。
+  let container = root;
+  const overview = [...root.lines];
+  if (root.children.length === 1 && root.children[0].children.length) {
+    container = root.children[0];
+    overview.push(container.heading, ...container.lines);
+  }
+  if (container.children.length < 2 && !container.children[0]?.children.length) return undefined;
+  // 投影只包含实际标题与正文，保留原文件供最终版本校验。
+  const project = (node) => ({ id: node.id, title: node.title, description: node.lines.join('\n').trim(),
+    ...(node.children.length ? { children: node.children.map(project) } : {}) });
+  return { items: container.children.map(project), reviewOverview: overview.join('\n').trim() };
+}
+
 /** 返回与当前轮次及实际工件绑定的用户决定。 */
 function panelState(config, target, slot, token) {
-  const value = { title: target.title, ...config.present(target), decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
+  const sections = config.stage <= 3 && /\.(?:md|markdown)$/i.test(target.ref.path)
+    ? markdownReviewSections(target.text) : undefined;
+  const value = { title: target.title, ...config.present(target), ...sections, decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
   if (!slot?.decisionRef) return value;
   const { path, sha256 } = slot.decisionRef;
   const file = requireFile(target.root, path, '卡片审阅决定');
   const bytes = readFileSync(repoPath(target.root, file).absolute);
   if (digest(bytes) !== sha256) throw new WorkflowError('卡片审阅决定已变化');
   const record = JSON.parse(bytes);
-  const approvedText = choiceText(target.variant, record.decision, record.selectedId);
+  const details = readSelectionDetails(config, target.variant, record);
+  const approvedText = choiceText(target.variant, record.decision, record.selectedId, details && config.selectionDetails.describe(details));
   if (record.schemaVersion !== VERSION || record.stage !== config.stage || record.kind !== target.variant.kind
     || record.generation !== slot.generation || record.workItemId !== target.workItemId
     || record.projectId !== target.projectId || record.stack !== target.stack
@@ -165,6 +217,7 @@ function panelState(config, target, slot, token) {
   const approval = { decision, targetRef, userMessageRef, userText, cardDecisionRef: decisionRef,
     ...(reviewRef ? { reviewRef } : {}), ...(selectedId ? { selectedId } : {}) };
   return { ...value, decision, userMessageRef, decisionRef, ...(selectedId ? { selectedId } : {}),
+    ...(details ? { selectionDetails: details } : {}),
     ...(decision === 'APPROVED' ? { approval } : { feedback: userText }) };
 }
 
@@ -193,7 +246,7 @@ async function show(config, root, workItemPath, args, signal) {
 }
 
 /** 轮次只结案一次，重复提交相同决定时返回已有记录。 */
-async function submit(config, { token, decision, feedback, selectedId }, signal) {
+async function submit(config, { token, decision, feedback, selectedId, selectionDetails }, signal) {
   if (!DECISIONS.includes(decision)) throw new WorkflowError('审阅决定无效');
   if (feedback !== undefined && (typeof feedback !== 'string' || feedback.length > MAX_FEEDBACK_LENGTH)) {
     throw new WorkflowError('修改意见须为最多 4000 字的文本');
@@ -212,10 +265,12 @@ async function submit(config, { token, decision, feedback, selectedId }, signal)
       const scope = target.variant.staleScope ?? (target.variant.basis ? '技术方案、固定模板或轮次' : '审阅稿件、原型或轮次');
       throw new WorkflowError(`${scope}已变化，请重新打开卡片`);
     }
-    const approvedText = choiceText(target.variant, decision, selectedId);
+    const details = readSelectionDetails(config, target.variant, { decision, selectedId, selectionDetails });
+    const approvedText = choiceText(target.variant, decision, selectedId, details && config.selectionDetails.describe(details));
     if (slot.decisionRef) {
       const existing = panelState(config, target, slot, token);
-      if (existing.decision !== decision || existing.feedback !== (note || undefined) || existing.selectedId !== selectedId) {
+      if (existing.decision !== decision || existing.feedback !== (note || undefined) || existing.selectedId !== selectedId
+        || JSON.stringify(existing.selectionDetails) !== JSON.stringify(details)) {
         throw new WorkflowError('此轮已有审阅决定，请展示修订后的内容');
       }
       return existing;
@@ -224,6 +279,7 @@ async function submit(config, { token, decision, feedback, selectedId }, signal)
     const record = { schemaVersion: VERSION, stage: config.stage, ...(variant.kind ? { kind: variant.kind } : {}),
       workItemId, projectId, stack, generation: slot.generation, targetRef: prototypeRef ?? ref,
       ...(prototypeRef ? { reviewRef: ref } : {}), ...(variant.basis ? { basis: variant.basis } : {}), ...(selectedId ? { selectedId } : {}),
+      ...(details ? { selectionDetails: details } : {}),
       decision, userMessageRef: `codex-panel:${randomUUID()}`, userText: decision === 'APPROVED' ? approvedText : note };
     const path = `${target.directory}/decision-${randomUUID()}.json`;
     await atomicWriteJson(root, path, record);

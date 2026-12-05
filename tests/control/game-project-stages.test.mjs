@@ -13,6 +13,7 @@ import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
+import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { bindImplementation, submitPassingUnits } from './controller-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
@@ -41,10 +42,14 @@ function passed(result) {
 test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并持续有效', async (t) => {
   const { repo, call } = fixture(t);
   const previousTokens = process.env.STAGE3_REVIEW_TOKENS_DIR;
+  const previousStage2Tokens = process.env.STAGE2_REVIEW_TOKENS_DIR;
   process.env.STAGE3_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  process.env.STAGE2_REVIEW_TOKENS_DIR = join(repo, 'stage2-tokens');
   t.after(() => {
     if (previousTokens === undefined) delete process.env.STAGE3_REVIEW_TOKENS_DIR;
     else process.env.STAGE3_REVIEW_TOKENS_DIR = previousTokens;
+    if (previousStage2Tokens === undefined) delete process.env.STAGE2_REVIEW_TOKENS_DIR;
+    else process.env.STAGE2_REVIEW_TOKENS_DIR = previousStage2Tokens;
   });
   const initial = ['--stack', 'phaser', '--type', 'PROJECT', '--id', 'game', '--objective', '玩法题材'];
   const standalone = passed(call('init', '--stack', 'phaser', '--type', 'MODULE', '--id', 'standalone', '--objective', '登记项目之前的独立任务'));
@@ -191,10 +196,18 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const blockedAction = call('check-action', '--work-item', module, '--action-id', 'write', '--effect', 'external-write', '--target', 'fixture');
   assert.match(blockedAction.stderr, /阶段 3/);
   const changedPrototype = write(repo, 'prototype-v2.mjs', '新的可玩候选');
+  assert.match(submit('old-product', { ...definition, approval: {
+    ...approval, targetRef: definition.prototypeRef, userMessageRef: 'user:loop', userText: '核心循环通过',
+  } }).stderr, /回退后须重新确认/);
+  const briefPath = write(repo, 'docs/loop-v2.md', '修改后的核心循环说明').path;
+  const loopCard = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath: projectPath, kind: 'core-loop', briefPath, prototypePath: changedPrototype.path });
+  const loop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: loopCard.token, decision: 'APPROVED' });
   passed(submit('new-product', { ...definition, prototypeRef: changedPrototype,
-    approval: { ...approval, targetRef: changedPrototype, userMessageRef: 'user:loop-v2' } }));
+    approval: loop.approval }));
+  assert.equal(loadWork(repo, projectPath).gameReturnReason, '核心循环变更');
   assert.match(submit('old-architecture-approval', accepted).stderr, /当前阶段 2 产品基线/);
   passed(submit('architecture-v2', { ...architecture, approval: (await confirmArchitecture()).approval }));
+  assert.equal(loadWork(repo, projectPath).gameReturnReason, undefined);
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 1–3 基线已变更/);
 });
 

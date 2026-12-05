@@ -124,7 +124,25 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
     token: 'a'.repeat(32), decision: 'APPROVED', decisionRef: { path: 'review.json' },
   } } });
   assert.equal(ui.node('approve').disabled, true);
-  assert.equal(ui.node('handoff').hidden, false);
+  const handoff = ui.current();
+  assert.equal(handoff.method, 'ui/message');
+  assert.match(handoff.params.content[0].text, /review\.json/);
+  await ui.deliver({ id: handoff.id, result: {} });
+  assert.equal(ui.node('handoff').hidden, true);
+});
+
+test('逐帧网格删除和撤销保留时间顺序，统一确认绑定导出结果', async () => {
+  const ui = await panel();
+  await open(ui);
+  assert.equal(ui.node('approve').textContent, '统一确认');
+  const rows = () => ui.node('frames').children;
+  rows()[1].children[4].dispatch('click');
+  assert.equal(rows()[1].children[0].checked, false);
+  assert.equal(rows()[1].children[4].textContent, '撤销删除');
+  rows()[1].children[4].dispatch('click');
+  assert.equal(rows()[1].children[0].checked, true);
+  assert.equal(rows()[1].children[4].textContent, '删除');
+  assert.deepEqual(rows().map((row) => row.children[1].textContent), ['第一帧', '第二帧', '第三帧']);
 });
 
 test('导出后调整偏移会使旧导出失效，失败时保留编辑', async () => {
@@ -234,13 +252,11 @@ test('暂停和切帧会使未完成的播放读取失效', async () => {
   assert.equal([...ui.timers.values()].some((value) => value.delay === 80), false);
 });
 
-test('修改意见必填，拒绝时不需要图集导出', async () => {
+test('提交整卡修改意见无需图集导出', async () => {
   const ui = await panel();
   await open(ui);
-  ui.node('reject').dispatch('click');
-  assert.match(ui.node('notice').textContent, /填写修改意见/);
   ui.node('feedback').value = '请修正第三帧姿态';
-  ui.node('reject').dispatch('click');
+  ui.node('approve').dispatch('click');
   assert.deepEqual(JSON.parse(JSON.stringify(ui.current().params.arguments)), {
     token: 'a'.repeat(32), decision: 'REJECTED', feedback: '请修正第三帧姿态',
   });

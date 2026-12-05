@@ -399,7 +399,7 @@ async function dispatchTool(name, args, signal) {
   if (workshopReviewTabTools.some((tool) => tool.name === name)) return result(await saveWorkshopReviewTab(args, signal));
   if (stage1ConceptReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage1ConceptReviewTool(repo, name, args, signal);
-    if (name === SHOW_STAGE1_CONCEPT_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE1_CONCEPT_REVIEW_UI } };
+    if (name === SHOW_STAGE1_CONCEPT_REVIEW) return reviewTabResult(name, args, value, STAGE1_CONCEPT_REVIEW_UI);
     return result(value);
   }
   if (stage2ReviewTools.some((tool) => tool.name === name)) {
@@ -409,7 +409,7 @@ async function dispatchTool(name, args, signal) {
   }
   if (stage3ReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage3ReviewTool(repo, name, args, signal);
-    if (name === SHOW_STAGE3_REVIEW) return { ...result(value, value.title), _meta: { ui: STAGE3_REVIEW_UI } };
+    if (name === SHOW_STAGE3_REVIEW) return reviewTabResult(name, args, value, STAGE3_REVIEW_UI);
     return result(value);
   }
   if (stage4StyleReviewTools.some((tool) => tool.name === name)) {
@@ -433,13 +433,13 @@ async function dispatchTool(name, args, signal) {
     return result(value);
   }
   if (appWorkshopTools.some((tool) => tool.name === name)) {
-    const value = await callAppWorkshopTool(name, args);
+    const value = await callAppWorkshopTool(name, args, signal);
     if (name === SHOW_APP_WORKSHOP) {
       return { ...result(value, `已打开 ${value.project.name} 的工作流，共 ${value.workItems.length} 个工作项。`),
         _meta: { ui: PROJECT_WORKSHOP_UI } };
     }
-    // Markdown 正文由面板读取结构化结果，聊天只返回操作状态。
-    return result(value, name === READ_WORKSHOP_STAGE ? '已读取阶段 Markdown 文档。' : undefined);
+    // 预览由面板从结构化结果读取，避免在聊天文本中重复传输设计稿。
+    return result(value, name === READ_WORKSHOP_STAGE ? '已读取阶段预览。' : undefined);
   }
   if (entityPanelTools.some((tool) => tool.name === name)) {
     const value = await callEntityPanelTool(repo, name, args, signal);
@@ -506,8 +506,8 @@ async function dispatch(message) {
       send({ jsonrpc: '2.0', id, result: {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
-        serverInfo: { name: 'app-creator-workshop', version: '2.1.3' },
-        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏全局视觉风格使用 show_stage4_style_review，非游戏 App 全局视觉风格使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
+        serverInfo: { name: 'app-creator-workshop', version: '2.1.8' },
+        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;
     }

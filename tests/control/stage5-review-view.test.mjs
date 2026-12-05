@@ -130,6 +130,47 @@ test('并列审阅项独立保存修改与删除后统一提交', async () => {
   assert.match(submit.params.arguments.feedback, /删除.*状态二/);
 });
 
+test('父标签下的网格独立操作，切换标签后统一确认整卡', async () => {
+  const instance = await panel();
+  const state = sample({ mode: 'all', tabReview: { token: 't'.repeat(32), edits: [] }, items: [
+    { id: 'one', title: '启动流程', children: [
+      { id: 'first', title: '登录' }, { id: 'second', title: '权限检查' },
+    ] },
+    { id: 'two', title: '退出流程', children: [{ id: 'third', title: '登出' }] },
+  ] });
+  await open(instance, state);
+  const grid = instance.getNode('tab-actions');
+  const tabs = instance.getNode('item-nav');
+  assert.equal(grid.className, 'review-grid');
+  assert.equal(grid.children.length, 2);
+  const buttons = grid.children[1].children[0].children;
+  assert.deepEqual(buttons.map(({ textContent }) => textContent), ['编辑', '删除', '撤销']);
+  buttons[1].dispatch('click');
+  const deleted = instance.current();
+  assert.equal(deleted.params.arguments.id, 'second');
+  assert.equal(deleted.params.arguments.operation, 'delete');
+  await instance.deliver({ id: deleted.id, result: { structuredContent: {
+    token: state.tabReview.token, edits: [{ id: 'second', label: '权限检查', operation: 'delete' }],
+  } } });
+  assert.equal(tabs.children[0].children[1].textContent, '待删除');
+  buttons[2].dispatch('click');
+  const cleared = instance.current();
+  await instance.deliver({ id: cleared.id, result: { structuredContent: { token: state.tabReview.token, edits: [] } } });
+  tabs.children[1].dispatch('click');
+  assert.equal(instance.getNode('item-title').textContent, '退出流程');
+  assert.equal(grid.className, 'workshop-review-tab-actions');
+  assert.equal(instance.current().id, cleared.id);
+
+  const approve = instance.getNode('approve');
+  assert.equal(approve.textContent, '统一确认');
+  assert.equal(approve.disabled, false);
+  approve.dispatch('click');
+  const finalCall = instance.current();
+  assert.equal(finalCall.params.name, 'submit_stage5_review');
+  assert.equal(finalCall.params.arguments.decision, 'APPROVED');
+  assert.equal(finalCall.params.arguments.feedback, undefined);
+});
+
 test('图片解码后显示实际像素尺寸并保留原尺寸切换', async () => {
   const instance = await panel();
   await open(instance, sample({ items: [{ id: 'one', title: '图片', hasImage: true }] }));
@@ -372,33 +413,75 @@ test('显式选择候选后提交确认，完成后不重复提交', async () =>
   const submitted = instance.current();
   assert.equal(submitted.params.name, 'submit_stage5_review');
   assert.equal(submitted.params.arguments.selectedId, 'one');
-  const approved = sample({ items: [{ id: 'one', title: '方案一', hasImage: false }], decision: 'APPROVED', selectedId: 'one' });
+  const approved = sample({ items: [{ id: 'one', title: '方案一', hasImage: false }], decision: 'APPROVED', selectedId: 'one', decisionRef: { path: 'evidence/review.json' } });
   await instance.deliver({ id: submitted.id, result: { structuredContent: approved } });
+  const handoff = instance.current();
+  assert.equal(handoff.method, 'ui/message');
+  assert.match(handoff.params.content[0].text, /evidence\/review\.json/);
+  await instance.deliver({ id: handoff.id, result: {} });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.equal(instance.getNode('approve').disabled, true);
-  assert.equal(instance.getNode('handoff').hidden, false);
+  assert.equal(instance.getNode('handoff').hidden, true);
   const count = instance.requests.length;
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.requests.length, count);
 });
 
-test('修改意见必填，提交失败后保留并允许重试', async () => {
+test('确认已保存但自动通知失败时保留确认并允许手动重试', async () => {
+  const instance = await panel();
+  const state = sample({ mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }] });
+  await open(instance, state);
+  instance.getNode('approve').dispatch('click');
+  const submit = instance.current();
+  await instance.deliver({ id: submit.id, result: { structuredContent: {
+    ...state, decision: 'APPROVED', decisionRef: { path: 'evidence/approved.json' },
+  } } });
+  const first = instance.current();
+  assert.equal(first.method, 'ui/message');
+  await instance.deliver({ id: first.id, error: { message: '对话未连接' } });
+  assert.match(instance.getNode('status').textContent, /已确认/);
+  assert.match(instance.getNode('notice').textContent, /对话未连接/);
+  assert.equal(instance.getNode('handoff').hidden, false);
+  instance.getNode('handoff').dispatch('click');
+  const retry = instance.current();
+  assert.equal(retry.method, 'ui/message');
+  assert.match(retry.params.content[0].text, /evidence\/approved\.json/);
+  await instance.deliver({ id: retry.id, result: {} });
+  assert.equal(instance.getNode('handoff').hidden, true);
+});
+
+test('重新打开已确认卡片时不自动通知，仍可由用户手动交接', async () => {
+  const instance = await panel();
+  const before = instance.requests.length;
+  await open(instance, sample({ mode: 'all', decision: 'APPROVED', decisionRef: { path: 'evidence/reopened.json' },
+    items: [{ id: 'one', title: '布局', hasImage: false }] }));
+  assert.equal(instance.requests.length, before);
+  assert.equal(instance.getNode('handoff').hidden, false);
+  instance.getNode('handoff').dispatch('click');
+  const handoff = instance.current();
+  assert.equal(handoff.method, 'ui/message');
+  assert.match(handoff.params.content[0].text, /evidence\/reopened\.json/);
+});
+
+test('整卡按钮随修改意见切换，提交失败后保留意见并允许重试', async () => {
   const instance = await panel();
   await open(instance, sample({ mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }] }));
-  instance.getNode('reject').dispatch('click');
-  assert.match(instance.getNode('notice').textContent, /填写修改说明/);
+  assert.equal(instance.getNode('approve').textContent, '统一确认');
   instance.getNode('feedback').value = '请调整标题位置';
-  instance.getNode('reject').dispatch('click');
+  instance.getNode('feedback').dispatch('input');
+  assert.equal(instance.getNode('approve').textContent, '提交审阅结果');
+  instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.arguments.feedback, '请调整标题位置');
   await instance.deliver({ id: first.id, error: { message: '请重试' } });
   assert.equal(instance.getNode('feedback').value, '请调整标题位置');
-  instance.getNode('reject').dispatch('click');
+  instance.getNode('approve').dispatch('click');
   const retried = instance.current();
   await instance.deliver({ id: retried.id, result: { structuredContent: sample({
     mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }], decision: 'REJECTED', feedback: '请调整标题位置',
   }) } });
   assert.match(instance.getNode('status').textContent, /等待调整/);
+  assert.equal(instance.current().id, retried.id);
 });
 
 test('拒绝伪造来源及不受支持的图片格式，图片可以重试', async () => {

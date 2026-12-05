@@ -49,7 +49,11 @@ function validateGameFields(work, repo) {
     }
   } else if (refs !== undefined || work.gameReturnReason !== undefined) throw new WorkflowError('只有游戏 PROJECT 可声明产品阶段记录');
   if (project && work.globalState === 'RETURN') requireText(work.gameReturnReason, 'gameReturnReason');
-  else if (work.gameReturnReason !== undefined) throw new WorkflowError('只有游戏 PROJECT 回退态可记录 gameReturnReason');
+  // 回退后的各阶段须持续重新确认，直到第三阶段结束才清除本轮原因。
+  else if (work.gameReturnReason !== undefined) {
+    if (!project || work.globalState === 'COMPLETE') throw new WorkflowError('只有未完成的游戏 PROJECT 可记录 gameReturnReason');
+    requireText(work.gameReturnReason, 'gameReturnReason');
+  }
   if (work.gameProjectRef !== undefined && (!game || project || !/^[a-f0-9]{64}$/.test(work.gameProjectRef?.sha256 ?? ''))) {
     throw new WorkflowError('游戏架构须引用阶段 3 的冻结身份');
   }

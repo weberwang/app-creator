@@ -21,8 +21,8 @@
     .muted { color: GrayText; }
     .columns { display: grid; grid-template-columns: minmax(220px, .9fr) minmax(260px, 1.3fr); gap: 12px; margin-top: 14px; }
     .box { min-width: 0; padding: 12px; border: 1px solid GrayText; border-radius: 6px; }
-    .frames { display: grid; gap: 5px; max-height: 420px; overflow: auto; }
-    .frame { display: flex; align-items: center; gap: 4px; }
+    .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; max-height: 420px; overflow: auto; }
+    .frame { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border: 1px solid GrayText; border-radius: 4px; }
     .frame .frame-name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
     .frame .frame-name[aria-current="true"] { outline: 2px solid Highlight; }
     .frame input { flex: none; width: 18px; height: 18px; padding: 0; }
@@ -50,8 +50,8 @@
     <div class="columns">
       <section class="box">
         <h2>帧顺序</h2>
-        <p class="muted">勾选参与导出的帧，拖动或使用按钮调整顺序。</p>
-        <div id="frames" class="frames"></div>
+        <p class="muted">按时间顺序排列，选择帧可编辑偏移，拖动或使用按钮调整顺序。</p>
+        <div id="frames" class="frames review-grid"></div>
       </section>
       <section class="box">
         <h2 id="frame-title">当前帧</h2>
@@ -78,8 +78,7 @@
     <label for="feedback">修改意见</label>
     <textarea id="feedback" maxlength="4000" placeholder="需要返工时填写修改意见"></textarea>
     <div class="actions">
-      <button id="approve" type="button">确认已导出图集</button>
-      <button id="reject" type="button">提交修改意见</button>
+      <button id="approve" type="button">统一确认</button>
       <button id="handoff" type="button" hidden>交给 Codex 处理</button>
     </div>
   </article>
@@ -88,7 +87,7 @@
 'use strict';
 const ids = ['connection', 'review', 'title', 'meta', 'frames', 'frame-title', 'image-status', 'preview', 'image', 'image-retry',
   'play', 'offset-x', 'offset-y', 'offset-warning', 'rotation-label', 'rotation', 'rotation-help', 'export', 'export-status', 'export-files',
-  'status', 'notice', 'feedback', 'approve', 'reject', 'handoff'];
+  'status', 'notice', 'feedback', 'approve', 'handoff'];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const pending = new Map();
 const images = new Map();
@@ -98,6 +97,7 @@ let snapshot;
 let frames = [];
 let activeId;
 let busy = false;
+let handoffSent = false;
 let dragId;
 let pointer;
 let imageVersion = 0;
@@ -153,18 +153,19 @@ function editable() {
 function status() {
   const complete = snapshot.decision !== 'PENDING';
   const ready = exported && exportKey === JSON.stringify(edits());
+  const feedback = el.feedback.value.trim();
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认图集。'
     : snapshot.decision === 'REJECTED' ? '修改意见已提交。'
       : ready ? '已导出当前帧内容，可以确认。' : '调整帧后导出图集，再确认。';
-  el.approve.disabled = busy || complete || !ready;
-  el.reject.disabled = busy || complete;
+  el.approve.textContent = feedback ? '提交审阅结果' : '统一确认';
+  el.approve.disabled = busy || complete || (!ready && !feedback);
   el.export.disabled = busy || complete || !frames.some((frame) => frame.selected);
   el.feedback.disabled = busy || complete;
   el.rotation.disabled = busy || complete || !snapshot.animation.rotationSupported;
   el['offset-x'].disabled = busy || complete;
   el['offset-y'].disabled = busy || complete;
-  el.handoff.hidden = !complete;
-  el.handoff.disabled = busy;
+  el.handoff.hidden = !complete || handoffSent;
+  el.handoff.disabled = busy || handoffSent;
 }
 
 /** 显示实际图集文件及随包提供的引擎适配器。 */
@@ -338,6 +339,7 @@ function renderFrames() {
     button.draggable = editable();
     button.setAttribute('aria-current', String(frame.id === activeId));
     button.setAttribute('data-id', frame.id);
+    button.setAttribute('aria-label', `编辑 ${frame.name}`);
     button.addEventListener('click', () => { stopPlayback(); selectFrame(frame.id); });
     button.addEventListener('dragstart', (event) => {
       if (!editable()) return;
@@ -361,7 +363,19 @@ function renderFrames() {
     next.disabled = !editable() || index === frames.length - 1;
     next.setAttribute('aria-label', `下移 ${frame.name}`);
     next.addEventListener('click', () => { if (index + 1 < frames.length) moveBefore(frames[index + 1].id, frame.id); });
-    row.append(choice, button, previous, next);
+    const remove = make('button', frame.selected ? '删除' : '撤销删除');
+    remove.type = 'button';
+    remove.disabled = !editable();
+    remove.setAttribute('aria-label', `${frame.selected ? '删除' : '撤销删除'} ${frame.name}`);
+    remove.addEventListener('click', () => {
+      if (!editable()) return;
+      frame.selected = !frame.selected;
+      stopPlayback();
+      invalidateExport();
+      renderFrames();
+      status();
+    });
+    row.append(choice, button, previous, next, remove);
     el.frames.append(row);
   });
 }
@@ -454,23 +468,17 @@ async function exportAtlas() {
 }
 
 /** 确认需绑定实际导出，返工意见由用户明确提交。 */
-async function submit(decision) {
+async function submit() {
   if (!editable()) return;
   const feedback = el.feedback.value.trim();
+  const decision = feedback ? 'REJECTED' : 'APPROVED';
   if (decision === 'APPROVED' && (!exported || exportKey !== JSON.stringify(edits()))) {
     el.notice.textContent = '请先导出当前帧内容。';
     return;
   }
-  if (decision === 'APPROVED' && feedback) {
-    el.notice.textContent = '请提交修改意见，或清空意见后确认。';
-    return;
-  }
-  if (decision === 'REJECTED' && !feedback) {
-    el.notice.textContent = '请填写修改意见。';
-    return;
-  }
   stopPlayback();
   busy = true;
+  let approved = false;
   renderFrames();
   status();
   try {
@@ -481,20 +489,26 @@ async function submit(decision) {
     const next = result?.structuredContent;
     if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('审阅结果无法读取。');
     snapshot = { ...snapshot, ...next, animation: next.animation || snapshot.animation };
+    approved = decision === 'APPROVED';
     el.notice.textContent = decision === 'APPROVED' ? '已保存图集确认。' : '已保存修改意见。';
   } catch (error) { el.notice.textContent = error.message; }
   finally { busy = false; renderFrames(); status(); }
+  // 图集确认落盘后再通知当前对话，失败可通过原按钮重试。
+  if (approved) await handoff();
 }
 
 /** 用户主动通知 Codex 处理真实审阅记录和导出结果。 */
 async function handoff() {
-  if (!snapshot || busy || snapshot.decision === 'PENDING') return;
+  if (!snapshot || busy || handoffSent || snapshot.decision === 'PENDING') return;
   busy = true;
   status();
   try {
-    const text = `$app-creator-workshop:app-workflow-control 请读取 V4 帧动画审阅结果并继续处理。审阅记录 ${snapshot.decisionRef?.path || ''}`;
+    const path = snapshot.decisionRef?.path;
+    if (typeof path !== 'string' || !path.trim()) throw new Error('缺少已保存的审阅记录路径。');
+    const text = `$app-creator-workshop:app-workflow-control 请读取 V4 帧动画审阅结果并继续处理。审阅记录 ${path}`;
     const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
     if (result?.isError) throw new Error('通知未送达。');
+    handoffSent = true;
     el.notice.textContent = '已请求 Codex 继续处理。';
   } catch (error) { el.notice.textContent = `审阅已保存，通知未送达：${error.message}`; }
   finally { busy = false; status(); }
@@ -558,8 +572,8 @@ el['image-retry'].addEventListener('click', () => {
   if (frame) selectFrame(frame.id);
 });
 el.export.addEventListener('click', () => { void exportAtlas(); });
-el.approve.addEventListener('click', () => { void submit('APPROVED'); });
-el.reject.addEventListener('click', () => { void submit('REJECTED'); });
+el.approve.addEventListener('click', () => { void submit(); });
+el.feedback.addEventListener('input', status);
 el.handoff.addEventListener('click', () => { void handoff(); });
 window.addEventListener('message', receive);
 
