@@ -13,6 +13,7 @@ import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
+import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { bindImplementation, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 
@@ -43,13 +44,18 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const { repo, call } = fixture(t);
   const previousTokens = process.env.STAGE3_REVIEW_TOKENS_DIR;
   const previousStage2Tokens = process.env.STAGE2_REVIEW_TOKENS_DIR;
+  const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  const reviewTabs = join(repo, 'review-tabs');
   process.env.STAGE3_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   process.env.STAGE2_REVIEW_TOKENS_DIR = join(repo, 'stage2-tokens');
+  process.env.WORKSHOP_REVIEW_TABS_DIR = reviewTabs;
   t.after(() => {
     if (previousTokens === undefined) delete process.env.STAGE3_REVIEW_TOKENS_DIR;
     else process.env.STAGE3_REVIEW_TOKENS_DIR = previousTokens;
     if (previousStage2Tokens === undefined) delete process.env.STAGE2_REVIEW_TOKENS_DIR;
     else process.env.STAGE2_REVIEW_TOKENS_DIR = previousStage2Tokens;
+    if (previousTabs === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previousTabs;
   });
   const initial = ['--stack', 'phaser', '--type', 'PROJECT', '--id', 'game', '--objective', '玩法题材'];
   const standalone = passed(call('init', '--stack', 'phaser', '--type', 'MODULE', '--id', 'standalone', '--objective', '登记项目之前的独立任务'));
@@ -122,14 +128,34 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const fields = dataSection.globalEntities[0].children;
   assert.deepEqual(fields.map(({ id }) => id), ['global-field:progress:coins', 'global-field:progress:level']);
   assert.equal(card.items.some(({ title }) => title === '全局数据字段'), false);
-  const feedback = await callStage3ReviewTool(repo, 'submit_stage3_review', {
-    token: card.token, decision: 'REJECTED', feedback: '补充撤离失败后的恢复规则',
+
+  /** 模拟旧版只登记具体属性的卡片，保留原始审阅令牌与草稿范围。 */
+  async function useFieldOnlyBinding(snapshot) {
+    await attachWorkshopReviewTabs(snapshot, [repo, SHOW_STAGE3_REVIEW, architectureTarget]);
+    const path = join(reviewTabs, 'bindings', `${snapshot.token}.json`);
+    const binding = JSON.parse(readFileSync(path, 'utf8'));
+    binding.tabs = binding.tabs.filter(({ id }) => !id.startsWith('global-entity:'));
+    writeFileSync(path, JSON.stringify(binding));
+    return { path, scope: binding.scope };
+  }
+
+  const originalBinding = await useFieldOnlyBinding(card);
+  await assert.rejects(saveWorkshopReviewTab({ token: card.token, id: 'global-entity:unlisted', operation: 'delete' }), /不包含该标签操作/);
+  const deletion = await saveWorkshopReviewTab({ token: card.token, id: 'global-entity:progress', operation: 'delete' });
+  assert.deepEqual(deletion.edits, [{ id: 'global-entity:progress', label: '玩家进度', operation: 'delete' }]);
+  assert.equal(JSON.parse(readFileSync(originalBinding.path, 'utf8')).scope, originalBinding.scope);
+  const feedbackText = '补充撤离失败后的恢复规则\n删除「玩家进度」[global-entity:progress]';
+  const submission = { token: card.token, decision: 'REJECTED', feedback: feedbackText };
+  const feedback = await withWorkshopTabSubmission(submission, () => {
+    return callStage3ReviewTool(repo, 'submit_stage3_review', submission);
   });
-  assert.equal(feedback.feedback, '补充撤离失败后的恢复规则');
+  assert.equal(feedback.feedback, feedbackText);
   architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${link}`);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
   const oldFieldsCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
+  await useFieldOnlyBinding(oldFieldsCard);
   write(repo, globalDataPath, { ...globalData, version: 2 });
+  await assert.rejects(saveWorkshopReviewTab({ token: oldFieldsCard.token, id: 'global-entity:progress', operation: 'delete' }), /方案.*已变化/);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: oldFieldsCard.token, decision: 'APPROVED' }), /方案.*已变化/);
   write(repo, globalDataPath, globalData);
 

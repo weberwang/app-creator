@@ -1,5 +1,5 @@
 import { gameArchitectureTemplate } from './game-project.mjs';
-import { callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
+import { callProjectReviewTool, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
 import { posix } from 'node:path';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
@@ -90,6 +90,11 @@ function globalReviewId(item, ids) {
 
 /** 注册阶段 3 展示、只读查询及卡片提交工具。 */
 export const stage3ReviewTools = projectReviewTools(config);
+
+/** 通过技术方案卡原有令牌读取可操作的实体，并复核方案与草案版本。 */
+export function readPendingStage3Review(token) {
+  return readPendingProjectReview(config, token);
+}
 
 /** 用前两阶段共用的记录和版本机制处理阶段 3 审阅。 */
 export function callStage3ReviewTool(repo, name, args, signal) {

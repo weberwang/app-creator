@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { readPendingStage3Review } from './stage3-review-tools.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const SCOPE = /^[a-f0-9]{64}$/;
@@ -172,6 +173,16 @@ function savedEntry(args, tab) {
   return { id, label: tab.label || id, operation, ...(description && { description }), ...(change && { change }) };
 }
 
+/** 旧版卡片可能只登记了属性行，从原稿重建标签并保留原草稿范围。 */
+export function recoverStage3EntityTabs(token, binding, id) {
+  if (!binding.tabs.some((tab) => tab.id.startsWith('global-field:'))) return binding;
+  const snapshot = readPendingStage3Review(token);
+  if (!snapshot) return binding;
+  const tabs = visibleTabs(snapshot);
+  if (id && !tabs.some((tab) => tab.id === id && (tab.fieldIds || tab.addOnly))) return binding;
+  return { ...binding, tabs, scopedTechnicalPlan: true };
+}
+
 /** 保存单一标签时在同一稿件下加锁，避免覆盖其他标签已经保存的操作。 */
 export async function saveWorkshopReviewTab(args, signal) {
   if (!TOKEN.test(args.token ?? '')) throw new WorkflowError('审阅标签令牌无效');
@@ -180,15 +191,27 @@ export async function saveWorkshopReviewTab(args, signal) {
     throw new WorkflowError('审阅标签操作无效');
   }
   const root = storageRoot();
-  const binding = stage4Binding(args.token, readJson(root, `bindings/${args.token}.json`, '审阅标签绑定'));
-  const { scope, tabs } = binding;
+  const bindingPath = `bindings/${args.token}.json`;
+  const { scope } = readJson(root, bindingPath, '审阅标签绑定');
   if (!SCOPE.test(scope)) throw new WorkflowError('当前审阅不包含该标签');
   return withWorkLock(root, `tabs-${scope}`, async () => {
     signal?.throwIfAborted();
+    // 标签登记与草稿使用同一把锁，避免另一张卡按旧标签写回并丢掉新请求。
+    let binding = stage4Binding(args.token, readJson(root, bindingPath, '审阅标签绑定'));
+    if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
+    const missingEntityTab = ['delete', 'add'].includes(args.operation) && args.id.startsWith('global-entity:')
+      && !binding.tabs.some(({ id }) => id === args.id);
+    if (missingEntityTab) {
+      const recovered = recoverStage3EntityTabs(args.token, binding, args.id);
+      if (recovered !== binding) {
+        await atomicWriteJson(root, bindingPath, recovered);
+        binding = recovered;
+      }
+    }
     const { path, edits, submitted } = readEdits(root, scope, binding);
     if (submitted) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
     const addition = args.operation === 'clear' ? edits.find(({ id, operation }) => id === args.id && operation === 'add') : undefined;
-    const tab = tabs.find(({ id }) => id === (addition?.targetId ?? args.id));
+    const tab = binding.tabs.find(({ id }) => id === (addition?.targetId ?? args.id));
     if (!tab || (tab.addOnly && args.operation !== 'add' && !addition) || (!tab.addOnly && args.operation === 'add')) {
       throw new WorkflowError('当前审阅不包含该标签操作');
     }
@@ -211,7 +234,7 @@ export async function saveWorkshopReviewTab(args, signal) {
         next.push({ ...entry, id: `${tab.id}:${randomUUID()}`, targetId: tab.id });
       } else next.push(entry);
     }
-    if (binding.scopedTechnicalPlan) next = orderedTechnicalEdits(tabs, next);
+    if (binding.scopedTechnicalPlan) next = orderedTechnicalEdits(binding.tabs, next);
     // 最终反馈仍走已有审阅工具的长度合同，保存时给出即时错误。
     if (next.filter(needsRework).map(formatWorkshopTabFeedback).join('\n').length > MAX_FEEDBACK) {
       throw new WorkflowError('待提交的标签操作合计超过 4000 字');
@@ -227,10 +250,11 @@ export async function withWorkshopTabSubmission(args, operation) {
   const root = storageRoot({ create: false });
   const bindingPath = `bindings/${args.token}.json`;
   if (!existsSync(join(root, bindingPath))) return operation();
-  const binding = stage4Binding(args.token, readJson(root, bindingPath, '审阅标签绑定'));
-  const { scope } = binding;
+  const { scope } = readJson(root, bindingPath, '审阅标签绑定');
   if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
   return withWorkLock(root, `tabs-${scope}`, async () => {
+    const binding = stage4Binding(args.token, readJson(root, bindingPath, '审阅标签绑定'));
+    if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const { path, edits, submitted } = readEdits(root, scope, binding);
     if (submitted) return operation();
     if (binding.presetPolicy === 'stage4' && args.decision === 'REJECTED') {

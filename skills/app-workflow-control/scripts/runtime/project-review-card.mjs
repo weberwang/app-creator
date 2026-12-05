@@ -409,6 +409,27 @@ async function show(config, root, workItemPath, args, signal) {
   });
 }
 
+/** 保存决定和恢复标签都核对令牌绑定的同一轮次及全部源文件。 */
+function boundProjectReview(config, root, binding) {
+  const target = loadTarget(config, root, binding.workItemPath, binding);
+  const slot = readSlot(target);
+  if (!slot || slot.generation !== binding.generation) {
+    const scope = target.variant.staleScope ?? (target.variant.basis ? '技术方案、固定模板或轮次' : '审阅稿件、原型或轮次');
+    throw new WorkflowError(`${scope}已变化，请重新打开卡片`);
+  }
+  return { target, slot };
+}
+
+/** 从原审阅令牌读取待确认快照，供缺失的标签绑定按真实方案恢复。 */
+export function readPendingProjectReview(config, token) {
+  const file = tokenFile(config, token);
+  if (!existsSync(repoPath(file.root, file.path).absolute)) return undefined;
+  const binding = readJson(file.root, file.path, '卡片审阅令牌');
+  const { target, slot } = boundProjectReview(config, projectRoot(binding.root), binding);
+  if (slot.decisionRef) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
+  return panelState(config, target, slot, token);
+}
+
 /** 轮次只结案一次，重复提交相同决定时返回已有记录。 */
 async function submit(config, { token, decision, feedback, selectedId, selectionDetails }, signal) {
   if (!DECISIONS.includes(decision)) throw new WorkflowError('审阅决定无效');
@@ -423,12 +444,7 @@ async function submit(config, { token, decision, feedback, selectedId, selection
   const root = projectRoot(binding.root);
   return withWorkLock(root, binding.workItemPath, async () => {
     signal?.throwIfAborted();
-    const target = loadTarget(config, root, binding.workItemPath, binding);
-    const slot = readSlot(target);
-    if (!slot || slot.generation !== binding.generation) {
-      const scope = target.variant.staleScope ?? (target.variant.basis ? '技术方案、固定模板或轮次' : '审阅稿件、原型或轮次');
-      throw new WorkflowError(`${scope}已变化，请重新打开卡片`);
-    }
+    const { target, slot } = boundProjectReview(config, root, binding);
     const details = readSelectionDetails(config, target.variant, { decision, selectedId, selectionDetails });
     const approvedText = choiceText(target.variant, decision, selectedId, details && config.selectionDetails.describe(details));
     if (slot.decisionRef) {
