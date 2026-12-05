@@ -135,6 +135,22 @@ test('编辑器只有提交真实决定后才能向原聊天交接', async () =>
   assert.equal(allowWorkshopEditorHandoff(handoff.replace('current.json', 'another.json'), session), false);
 });
 
+test('编辑器按真实拒绝记录交接 V2 单状态方案的修改意见', async () => {
+  const snapshot = { token: 'single-state-review', decision: 'NOT_REQUIRED' };
+  const session = { snapshot, scope: workshopEditorScope('ui://app-workshop/v2-sketch-review.html', snapshot) };
+  const instruction = '$app-creator-workshop:app-workflow-control 请读取 V2 草图审阅决定并继续处理。审阅记录 decisions/refine.json';
+  /** 仅记录本次卡片的真实决定，交接阶段不得改换决定文件。 */
+  async function dispatch() {
+    return { structuredContent: { decision: 'REJECTED', decisionRef: { path: 'decisions/refine.json' } } };
+  }
+  assert.equal(allowWorkshopEditorHandoff(instruction, session), false);
+  await callScopedWorkshopEditor(dispatch, 'submit_v2_sketch_review', {
+    token: snapshot.token, decision: 'REJECTED', feedback: '请调整单状态方案',
+  }, session);
+  assert.equal(allowWorkshopEditorHandoff(instruction, session), true);
+  assert.equal(allowWorkshopEditorHandoff(instruction.replace('refine.json', 'another.json'), session), false);
+});
+
 test('实体文件预览派生的本机编辑器可封存实体，并向原卡提交一次继续请求', async (t) => {
   const { repo, work } = await setup(t);
   const planPath = await putJson(repo, 'reviews/browser-entities.json', {

@@ -16,6 +16,7 @@ async function panel() {
     const attributes = new Map();
     return {
       children: [], style: {}, hidden: false, value: '', disabled: false, checked: false,
+      classList: { toggle() {} },
       setAttribute(name, value) { attributes.set(name, value); },
       getAttribute(name) { return attributes.get(name); },
       append(...children) { this.children.push(...children); },
@@ -46,6 +47,8 @@ async function panel() {
     },
   });
   const html = await readFile(new URL('../../skills/app-workflow-control/assets/v4-frame-animation.html', import.meta.url), 'utf8');
+  const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
+  for (const [, script] of markdown.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   /** 消息统一经过实际宿主入口。 */
   async function deliver(message, source = parent) {
@@ -128,13 +131,31 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
   assert.equal(handoff.method, 'ui/message');
   assert.match(handoff.params.content[0].text, /review\.json/);
   await ui.deliver({ id: handoff.id, result: {} });
-  assert.equal(ui.node('handoff').hidden, true);
+  assert.equal(ui.node('approve').disabled, true);
+});
+
+test('帧动画卡片展示 Markdown 方案、附件和其他工件路径', async () => {
+  const ui = await panel();
+  await open(ui, sample({ items: [{ id: 'animation', title: '动作说明', description: '**跑步**',
+    descriptionHtml: '<p><strong>跑步</strong></p>', artifacts: [
+      { path: 'plan.md', html: '<h1>动作方案</h1>' }, { path: 'source.json' },
+    ], children: [{ id: 'child', title: '关键帧', description: '*落地*',
+      descriptionHtml: '<p><em>落地</em></p>', artifacts: [{ path: 'child.md', html: '<p>细节</p>' }] }] }] }));
+  const materials = ui.node('review-materials');
+  assert.equal(materials.hidden, false);
+  const [parent, child] = materials.children[0].children;
+  assert.equal(parent.children[1].innerHTML, '<p><strong>跑步</strong></p>');
+  assert.equal(parent.children[2].textContent, 'plan.md');
+  assert.equal(parent.children[2].children[0].innerHTML, '<h1>动作方案</h1>');
+  assert.equal(parent.children[3].textContent, 'source.json');
+  assert.equal(child.children[1].innerHTML, '<p><em>落地</em></p>');
+  assert.equal(child.children[2].children[0].innerHTML, '<p>细节</p>');
 });
 
 test('逐帧网格删除和撤销保留时间顺序，统一确认绑定导出结果', async () => {
   const ui = await panel();
   await open(ui);
-  assert.equal(ui.node('approve').textContent, '统一确认');
+  assert.equal(ui.node('approve').textContent, '确认');
   const rows = () => ui.node('frames').children;
   rows()[1].children[4].dispatch('click');
   assert.equal(rows()[1].children[0].checked, false);

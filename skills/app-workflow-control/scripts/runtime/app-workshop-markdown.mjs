@@ -27,3 +27,18 @@ export function renderWorkshopMarkdown(text) {
   parser ??= createPreviewParser();
   return parser.render(text);
 }
+
+/** 分章展示时沿用同一文档的引用定义，链接可定义在其他章节或文末。 */
+export function createWorkshopMarkdownRenderer(text) {
+  parser ??= createPreviewParser();
+  const context = {};
+  parser.parse(text, context);
+  return (section) => parser.render(section, context);
+}
+
+/** 提取标题的可读文字，供不能直接放入 Markdown 块的导航标签使用。 */
+export function workshopMarkdownLabel(text) {
+  parser ??= createPreviewParser();
+  return parser.parseInline(text, {})[0].children.map(({ type, content }) =>
+    type === 'softbreak' || type === 'hardbreak' ? ' ' : content).join('').trim() || text;
+}

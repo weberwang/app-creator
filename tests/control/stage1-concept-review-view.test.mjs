@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-markdown.mjs';
 
 /** 在隔离宿主中运行实际卡片脚本，记录用户触发的消息。 */
 async function panel() {
@@ -10,17 +11,17 @@ async function panel() {
   let listener;
 
   /** 为页面使用的事件及状态提供最小 DOM。 */
-  function element() {
+  function element(tagName) {
     const handlers = new Map();
     return {
-      hidden: false, value: '', disabled: false, checked: false, textContent: '', children: [],
+      hidden: false, value: '', disabled: false, checked: false, textContent: '', children: [], tagName,
       get firstChild() { return this.children[0]; },
       classList: { toggle() {}, add() {} },
       setAttribute(name, value) { this[name] = value; },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, callback) { handlers.set(name, callback); },
-      dispatch(name) { handlers.get(name)?.(); },
+      dispatch(name) { handlers.get(name)?.({ preventDefault() {} }); },
     };
   }
 
@@ -28,7 +29,7 @@ async function panel() {
   function getNode(id) {
     if (!nodes.has(id)) {
       const node = element();
-      node.hidden = id === 'review' || id === 'handoff';
+      node.hidden = id === 'review';
       nodes.set(id, node);
     }
     return nodes.get(id);
@@ -83,13 +84,13 @@ test('构想确认保存后自动交接一次', async () => {
   assert.equal(instance.requests.length, count + 1);
   await instance.deliver({ id: submitted.id, result: { structuredContent: sample({ decision: 'APPROVED', decisionRef: { path: 'review/result.json', sha256: 'c'.repeat(64) } }) } });
   assert.match(instance.getNode('status').textContent, /已确认/);
-  assert.equal(instance.getNode('handoff').hidden, false);
+  assert.equal(instance.getNode('approve').hidden, false);
   assert.equal(instance.requests.length, count + 2);
   assert.equal(instance.current().method, 'ui/message');
   assert.match(instance.current().params.content[0].text, /review\/result.json/);
   await instance.deliver({ id: instance.current().id, result: {} });
-  assert.equal(instance.getNode('handoff').hidden, true);
-  instance.getNode('handoff').dispatch('click');
+  assert.equal(instance.getNode('approve').hidden, true);
+  instance.getNode('approve').dispatch('click');
   assert.equal(instance.requests.length, count + 2);
 });
 
@@ -111,16 +112,22 @@ test('整卡修改意见提交失败或错绑令牌后保留输入并可重试',
   const third = instance.current();
   await instance.deliver({ id: third.id, result: { structuredContent: sample({ decision: 'REJECTED', feedback: '请增加探索目标', decisionRef: { path: 'review/result.json' } }) } });
   assert.match(instance.getNode('status').textContent, /等待调整/);
+  const handoff = instance.current();
+  assert.equal(handoff.method, 'ui/message');
+  assert.match(handoff.params.content[0].text, /review\/result.json/);
+  await instance.deliver({ id: handoff.id, error: { message: '通知失败' } });
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().method, 'ui/message');
 });
 
 test('重新打开已完成的决定无需令牌，可查看并主动交接', async () => {
   const instance = await panel();
   await open(instance, sample({ token: undefined, decision: 'REJECTED', feedback: '请调整主题', decisionRef: { path: 'review/old.json' } }));
   assert.equal(instance.getNode('review').hidden, false);
-  assert.equal(instance.getNode('feedback').value, '请调整主题');
-  assert.equal(instance.getNode('approve').disabled, true);
-  assert.equal(instance.getNode('handoff').hidden, false);
-  instance.getNode('handoff').dispatch('click');
+  assert.equal(instance.getNode('submitted-feedback').textContent, '请调整主题');
+  assert.equal(instance.getNode('feedback-editor').hidden, true);
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
   assert.match(instance.current().params.content[0].text, /review\/old.json/);
 });
 
@@ -213,7 +220,7 @@ test('核心循环展示原型并核对整卡提交的结果绑定', async () =>
   await open(instance, coreLoop);
   assert.equal(instance.getNode('options').hidden, true);
   assert.match(instance.getNode('prototype').textContent, /实际试玩.*prototype\/game.js/);
-  assert.equal(instance.getNode('approve').textContent, '统一确认');
+  assert.equal(instance.getNode('approve').textContent, '确认');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   const decisionRef = { path: 'reviews/loop.json', sha256: '2'.repeat(64) };
@@ -228,7 +235,125 @@ test('核心循环展示原型并核对整卡提交的结果绑定', async () =>
   assert.match(instance.getNode('status').textContent, /核心循环已确认/);
 });
 
-test('技术方案展示原文及模板版本，提交结果必须绑定同一方案和模板', async () => {
+test('技术方案按 Markdown 显示正文与章节表格', async () => {
+  const instance = await panel();
+  const description = '| 数据实体 | 所有者 |\n| --- | --- |\n| 玩家进度 | 进度服务 |';
+  const section = { id: 'data', title: '全局数据', description, descriptionHtml: renderWorkshopMarkdown(description) };
+  const overview = '# 技术方案';
+  await open(instance, {
+    title: '技术方案审阅', reviewKind: 'technical-plan', reviewText: description,
+    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
+    templateVersion: 'unity-game-1.0', templateSha256: 'b'.repeat(64),
+    reviewOverview: overview, reviewBodyHtml: renderWorkshopMarkdown(overview),
+    items: [section], token: 'c'.repeat(32), decision: 'PENDING',
+  });
+  assert.match(instance.getNode('concept').innerHTML, /<h1>技术方案<\/h1>/u);
+  const sectionBody = instance.getNode('section-groups').children[0].children.find(({ className }) => className === 'review-grid-description');
+  assert.match(sectionBody.innerHTML, /<table>[\s\S]*<th>所有者<\/th>[\s\S]*<td>进度服务<\/td>/u);
+});
+
+test('阶段 3 的全局数据章节统一展示说明和属性表，可提交字段操作与实体删除', async () => {
+  const instance = await panel();
+  const token = 'j'.repeat(32);
+  const fields = [{ id: 'global-field:progress:coins', title: '金币', fieldType: '整数', description: '余额' },
+    { id: 'global-field:progress:level', title: '关卡', description: '当前关卡' }];
+  const items = [{ id: 'structure', title: '工程结构' }, {
+    id: 'fields', title: '全局数据实体与模块交接', globalEntities: [
+      { id: 'global-entity:progress', title: '玩家进度', description: '用于恢复玩家进度。', children: fields },
+      { id: 'global-entity:settings', title: '游戏设置', children: [{ id: 'global-field:settings:sound', title: '音效' }] },
+    ],
+    children: [{ id: 'recovery', title: '异常恢复' }],
+  }];
+  await open(instance, {
+    title: '阶段 3 技术方案', reviewKind: 'technical-plan', reviewText: '技术方案',
+    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
+    templateVersion: 'unity-game-1.0', templateSha256: 'b'.repeat(64),
+    items, token, decision: 'PENDING', tabReview: { token, edits: [] },
+  });
+  const navigation = instance.getNode('section-navigation').children[0].children;
+  assert.equal(navigation.length, 2);
+  assert.equal(instance.getNode('global-field-review').hidden, true);
+  assert.equal(instance.getNode('feedback-editor').hidden, false);
+  // 章节正文和草稿一起切换，输入说明无需单独保存。
+  assert.deepEqual(Array.from(instance.getNode('section-groups').children[0].children, ({ tagName }) => tagName), ['h3', 'div']);
+  const planNote = instance.getNode('feedback');
+  assert.equal(instance.getNode('feedback-label').textContent, '工程结构的修改说明');
+  const beforeInput = instance.requests.length;
+  planNote.value = '补齐启动入口';
+  planNote.dispatch('input');
+  navigation[1].dispatch('click');
+  assert.equal(instance.requests.length, beforeInput);
+  assert.equal(instance.getNode('feedback-label').textContent, '全局数据实体与模块交接的修改说明');
+  assert.equal(planNote.value, '');
+  planNote.value = '补充全局数据恢复策略';
+  planNote.dispatch('input');
+  assert.equal(instance.getNode('global-field-review').hidden, false);
+  assert.deepEqual(Array.from(instance.getNode('section-groups').children[0].children, ({ tagName }) => tagName), ['h3', 'div']);
+  assert.deepEqual(Array.from(instance.getNode('section-items').children[0].children, ({ tagName }) => tagName), ['h3', 'div']);
+  const entityTabs = instance.getNode('global-entity-tabs').children;
+  entityTabs[1].dispatch('click');
+  assert.equal(instance.getNode('global-entity-title').textContent, '游戏设置');
+  entityTabs[0].dispatch('click');
+  assert.equal(instance.getNode('global-entity-title').textContent, '玩家进度');
+  assert.equal(instance.getNode('entity-description').textContent, '用于恢复玩家进度。');
+  const fieldRows = () => instance.getNode('fields').children;
+  const buttons = (index) => fieldRows()[index].children[3].children[0].children;
+  assert.equal(fieldRows().length, 2);
+  assert.equal(fieldRows()[0].tagName, 'tr');
+  assert.equal(fieldRows()[0].children[0].scope, 'row');
+  assert.equal(fieldRows()[0].children[1].textContent, '整数');
+  buttons(0)[0].dispatch('click');
+  const input = fieldRows()[0].children[2].children[0];
+  assert.equal(input.value, '余额');
+  input.value = '补上余额上限';
+  input.dispatch('input');
+  assert.equal(instance.getNode('entity-delete').disabled, true);
+  buttons(0)[0].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, fields[0].id);
+  assert.equal(instance.current().params.arguments.operation, 'edit');
+  const edited = { id: fields[0].id, label: '玩家进度 / 金币', operation: 'edit', description: '补上余额上限' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [edited] } } });
+  buttons(1)[1].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, fields[1].id);
+  assert.equal(instance.current().params.arguments.operation, 'delete');
+  const removed = { id: fields[1].id, label: '玩家进度 / 关卡', operation: 'delete' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [edited, removed] } } });
+  assert.deepEqual(Array.from(buttons(1), ({ textContent }) => textContent), ['撤销']);
+  assert.equal(instance.getNode('entity-delete').disabled, true);
+  assert.match(fieldRows()[1].children[2].children.at(-1).textContent, /删除待回写/);
+  entityTabs[1].dispatch('click');
+  const deletedEntity = { id: 'global-entity:settings', label: '游戏设置', operation: 'delete' };
+  const deleteButton = instance.getNode('entity-delete');
+  assert.equal(deleteButton.disabled, false);
+  deleteButton.dispatch('click');
+  assert.equal(instance.current().params.arguments.operation, 'delete');
+  assert.equal(instance.current().params.arguments.id, deletedEntity.id);
+  const deletions = [edited, removed, deletedEntity];
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: deletions } } });
+  assert.equal(instance.getNode('entity-change-note').textContent, '实体待删除');
+  assert.equal(buttons(0).length, 0);
+  instance.getNode('entity-revert').dispatch('click');
+  assert.equal(instance.current().params.arguments.id, deletedEntity.id);
+  assert.equal(instance.current().params.arguments.operation, 'clear');
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [edited, removed] } } });
+  assert.equal(instance.getNode('entity-change-note').hidden, true);
+  deleteButton.dispatch('click');
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: deletions } } });
+  navigation[0].dispatch('click');
+  assert.equal(planNote.value, '补齐启动入口');
+  assert.equal(instance.getNode('approve').textContent, '确认');
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.name, 'submit_stage3_review');
+  assert.equal(instance.current().params.arguments.decision, 'REJECTED');
+  assert.match(instance.current().params.arguments.feedback, /global-field:progress:coins/);
+  assert.match(instance.current().params.arguments.feedback, /global-field:progress:level/);
+  assert.match(instance.current().params.arguments.feedback, /删除「游戏设置」\[global-entity:settings\]/u);
+  assert.match(instance.current().params.arguments.feedback, /^修改「工程结构」\[structure\]/u);
+  assert.match(instance.current().params.arguments.feedback, /补齐启动入口/u);
+  assert.match(instance.current().params.arguments.feedback, /补充全局数据恢复策略/u);
+});
+
+test('技术方案展示模板版本，提交结果必须绑定同一方案和模板', async () => {
   const instance = await panel();
   const plan = {
     title: '技术方案审阅', reviewKind: 'technical-plan',
@@ -240,7 +365,7 @@ test('技术方案展示原文及模板版本，提交结果必须绑定同一�
   await open(instance, plan);
   assert.equal(instance.getNode('concept').textContent, plan.reviewText);
   assert.match(instance.getNode('prototype').textContent, /phaser-1\.0/);
-  assert.equal(instance.getNode('approve').textContent, '统一确认');
+  assert.equal(instance.getNode('approve').textContent, '确认');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.name, 'submit_stage3_review');
@@ -262,8 +387,6 @@ test('技术方案展示原文及模板版本，提交结果必须绑定同一�
   const third = instance.current();
   await instance.deliver({ id: third.id, result: { structuredContent: { ...plan, decision: 'APPROVED', decisionRef } } });
   assert.match(instance.getNode('status').textContent, /技术方案已确认/);
-  assert.equal(instance.getNode('handoff').hidden, false);
-  instance.getNode('handoff').dispatch('click');
   assert.equal(instance.current().method, 'ui/message');
   assert.match(instance.current().params.content[0].text, /阶段 3 技术方案/);
   assert.match(instance.current().params.content[0].text, /reviews\/architecture.json/);

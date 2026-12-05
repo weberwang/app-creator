@@ -22,7 +22,7 @@
     .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
     p { overflow-wrap: anywhere; }
     .recommendation { border: 1px solid var(--line); border-radius: 10px; padding: 15px 18px; background: var(--surface); }
-    .recommendation p { margin: 4px 0 0; white-space: pre-wrap; }
+    .recommendation > div { margin-top: 4px; }
     .research { margin: 16px 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
     .research summary, .revision summary { cursor: pointer; font-weight: 600; }
     .research-list { padding-left: 22px; overflow-wrap: anywhere; }
@@ -124,7 +124,7 @@
         <section class="recommendation" aria-labelledby="recommendation-title">
           <h2 id="recommendation-title">推荐风格</h2>
           <strong id="recommended"></strong>
-          <p id="reason"></p>
+          <div id="reason"></div>
         </section>
         <div id="style-grid" class="grid"></div>
         <label><input id="custom-style" type="radio" name="global-style" value="custom"> 自定义方向</label>
@@ -137,7 +137,7 @@
         <legend id="presentation-legend"></legend>
         <div class="recommendation">
           <strong id="recommended-presentation"></strong>
-          <p id="presentation-reason"></p>
+          <div id="presentation-reason"></div>
         </div>
         <div id="presentation-options" class="presentation-options"></div>
       </fieldset>
@@ -146,7 +146,7 @@
         <section class="recommendation" aria-labelledby="palette-recommendation-title">
           <h2 id="palette-recommendation-title">推荐配色</h2>
           <strong id="recommended-palette"></strong>
-          <p id="palette-reason"></p>
+          <div id="palette-reason"></div>
         </section>
         <div class="palette-toolbar">
           <label for="palette-filter">色调</label>
@@ -158,10 +158,10 @@
       </fieldset>
       </div>
       <div id="style-tab-actions"></div>
-      <details class="revision" id="revision">
-        <summary>修改意见</summary>
+      <div class="revision" id="revision">
+        <label for="feedback">修改意见</label>
         <textarea id="feedback" aria-label="修改说明" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
-      </details>
+      </div>
       <footer class="final-review" aria-label="最终审阅">
         <dl class="review-selection" aria-label="当前选择">
           <div><dt id="summary-style-title">风格</dt><dd id="summary-style"></dd></div>
@@ -171,14 +171,13 @@
         <p id="notice" class="notice" role="status" aria-live="polite"></p>
         <div class="final-actions">
           <p id="status" class="status" role="status"></p>
-          <button id="reject" type="button" hidden>提交修改意见</button>
-          <button id="approve" type="button">最终确认</button>
-          <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+          <button id="approve" type="button">确认</button>
         </div>
       </footer>
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
+  <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <script>
     'use strict';
 
@@ -194,7 +193,6 @@
       reason: document.getElementById('reason'), grid: document.getElementById('style-grid'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
       revision: document.getElementById('revision'), research: document.getElementById('research'),
       summaryStyle: document.getElementById('summary-style'), summaryStyleTitle: document.getElementById('summary-style-title'),
       summaryPresentation: document.getElementById('summary-presentation'), summaryPresentationTitle: document.getElementById('summary-presentation-title'),
@@ -361,9 +359,9 @@
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
       elements.recommended.textContent = snapshot.presets.find((preset) => preset.id === snapshot.recommendedId)?.label || '自定义方向';
-      elements.reason.textContent = snapshot.reason;
+      renderWorkshopReviewMarkdown(elements.reason, snapshot.reasonHtml, snapshot.reason);
       elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
-      elements.paletteReason.textContent = snapshot.paletteReason;
+      renderWorkshopReviewMarkdown(elements.paletteReason, snapshot.paletteReasonHtml, snapshot.paletteReason);
       elements.status.textContent = snapshot.decision === 'APPROVED' ? '视觉方向、承载方式和配色已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择视觉方向、承载方式和配色并确认。';
       const editableIds = new Set(snapshot.palettes.filter(isEditablePalette).map(({ id }) => `palette:${id}`));
@@ -377,7 +375,7 @@
       elements.styleLegend.textContent = `选择${styleLabel}`;
       elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
       elements.recommendedPresentation.textContent = `推荐：${snapshot.presentations.find((item) => item.id === snapshot.recommendedPresentationId).label}`;
-      elements.presentationReason.textContent = snapshot.presentationReason;
+      renderWorkshopReviewMarkdown(elements.presentationReason, snapshot.presentationReasonHtml, snapshot.presentationReason);
       groupTabs.render([{ id: 'style', label: styleLabel }, { id: 'presentation', label: snapshot.presentationLabel }, { id: 'palette', label: '配色方案' }], activeGroup);
       elements.styleGroup.hidden = activeGroup !== 'style';
       elements.presentationGroup.hidden = activeGroup !== 'presentation';
@@ -394,18 +392,16 @@
       elements.summaryPalette.textContent = snapshot.palettes.find(({ id }) => id === selectedPaletteId)?.label || '待选择';
       if (snapshot.decision === 'PENDING') {
         if (waiting) elements.status.textContent = '等待更新后的审阅卡片。';
-        else if (hasSavedEdits) elements.status.textContent = '请先提交修改意见，或清除修改后再确认。';
+        else if (hasSavedEdits) elements.status.textContent = '确认后提交修改意见。';
         else if (researchMissing) elements.status.textContent = '补齐调研资料后可最终确认。';
         else if (customMissing) elements.status.textContent = '填写自定义方向后可最终确认。';
       }
-      elements.approve.hidden = complete;
-      elements.reject.hidden = complete || !hasSavedEdits;
       elements.revision.hidden = complete && !snapshot.feedback;
-      if (snapshot.feedback) elements.revision.open = true;
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || waiting || tabEdits.pending() || hasSavedEdits
-        || !selectedId || !selectedPresentationId || !selectedPaletteId || customMissing || researchMissing;
-      elements.reject.disabled = busy || complete || waiting || tabEdits.pending() || !hasSavedEdits;
+      // 已保存决定时同一按钮只重试交接，避免重复提交。
+      elements.approve.hidden = complete && handoffSent;
+      elements.approve.disabled = busy || (complete ? handoffSent : waiting || tabEdits.pending()
+        || (!hasSavedEdits && (!selectedId || !selectedPresentationId || !selectedPaletteId || customMissing || researchMissing)));
       elements.randomPalette.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits || customMissing;
       elements.researchOnline.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits;
       elements.customStyle.disabled = busy || complete;
@@ -417,8 +413,6 @@
         input.disabled = busy || complete;
         input.checked = input.value === selectedPresentationId;
       }
-      elements.handoff.hidden = !complete || handoffSent;
-      elements.handoff.disabled = busy;
       for (const card of elements.grid.children) {
         const input = card.firstChild.firstChild;
         input.disabled = busy || complete;
@@ -452,9 +446,9 @@
       const name = document.createElement('span');
       name.className = 'style-name';
       name.textContent = preset.label;
-      const description = document.createElement('span');
+      const description = document.createElement('div');
       description.className = 'style-description';
-      description.textContent = preset.description;
+      renderWorkshopReviewMarkdown(description, preset.descriptionHtml, preset.description);
       label.append(input, frame, name, description);
       return createOptionCard(label);
     }
@@ -516,9 +510,9 @@
       const name = document.createElement('span');
       name.className = 'palette-name';
       name.textContent = palette.label;
-      const detail = document.createElement('span');
+      const detail = document.createElement('div');
       detail.className = 'palette-description';
-      detail.textContent = palette.description;
+      renderWorkshopReviewMarkdown(detail, palette.descriptionHtml, palette.description);
       label.append(input, frame, name, detail);
       return createOptionCard(label, isEditablePalette(palette) ? `palette:${palette.id}` : null);
     }
@@ -626,9 +620,9 @@
         badge.textContent = '项目推荐';
         title.append(badge);
       }
-      const description = document.createElement('span');
+      const description = document.createElement('div');
       description.className = 'presentation-description';
-      description.textContent = item.description;
+      renderWorkshopReviewMarkdown(description, item.descriptionHtml, item.description);
       card.append(title, description);
       if (Object.hasOwn(presentationRoles, item.id)) {
         const roles = document.createElement('span');
@@ -649,11 +643,21 @@
       return label;
     }
 
-    /** 只展示当前方案引用的调研结论，外部内容一律作为文本处理。 */
+    /** 摘要使用服务端安全渲染结果，来源和标签继续按文本展示。 */
     function renderResearch(research) {
       const rows = research.entries.map((item) => {
         const row = document.createElement('li');
-        row.textContent = `${item.label}：${item.summary}${item.source ? `（来源：${item.source}）` : ''}`;
+        if (typeof item.summaryHtml === 'string') {
+          const label = document.createElement('span');
+          label.textContent = `${item.label}：`;
+          const summary = document.createElement('div');
+          renderWorkshopReviewMarkdown(summary, item.summaryHtml, item.summary);
+          const source = document.createElement('span');
+          source.textContent = item.source ? `（来源：${item.source}）` : '';
+          row.append(label, summary, source);
+        } else {
+          row.textContent = `${item.label}：${item.summary}${item.source ? `（来源：${item.source}）` : ''}`;
+        }
         return row;
       });
       elements.researchEntries.replaceChildren(...rows);
@@ -731,7 +735,7 @@
         busy = false;
         render();
       }
-      if (snapshot.decision === 'APPROVED') await handoff();
+      if (snapshot.decision !== 'PENDING') await handoff();
     }
 
     /** 用户主动请求当前 Codex 基于当前选择追加一个候选，并重新打开审阅卡片。 */
@@ -830,9 +834,10 @@
     elements.paletteFilter.addEventListener('change', filterPalettes);
     elements.customStyle.addEventListener('change', () => selectStyle('custom'));
     elements.customDirection.addEventListener('input', render);
-    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
-    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
-    elements.handoff.addEventListener('click', () => { void handoff(); });
+    elements.approve.addEventListener('click', () => {
+      if (snapshot?.decision !== 'PENDING') void handoff();
+      else void submit(tabEdits.feedback() || elements.feedback.value.trim() ? 'REJECTED' : 'APPROVED');
+    });
     elements.randomPalette.addEventListener('click', () => { void requestRandomPalette(); });
     elements.researchOnline.addEventListener('click', () => { void requestOnlineResearch(); });
     // 风格变更由编辑器保存，卡片收到有效快照后只刷新显示。

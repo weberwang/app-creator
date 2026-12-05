@@ -180,6 +180,7 @@ function checkStageSpec(repo, work, phase, spec) {
       if (card && card.basis.productStageSha256 !== work.gameStageRefs[2].sha256) {
         throw new WorkflowError('技术方案卡片决定未绑定当前阶段 2 产品基线');
       }
+      if (card?.basis?.globalDataDraftRef) checkRef(repo, card.basis.globalDataDraftRef, '阶段 3 已审阅的全局数据实体草案');
     }
   }
 }

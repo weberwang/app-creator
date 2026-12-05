@@ -56,6 +56,61 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   await assert.rejects(saveWorkshopReviewTab({ token, id: 'busy', operation: 'clear' }), /已经提交/);
 });
 
+test('阶段 3 按页签整理章节、属性和实体操作，阻止同一实体的冲突反馈', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-stage3-fields-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const token = 'j'.repeat(32);
+  const fieldId = 'global-field:progress:coins';
+  const progressId = 'global-entity:progress';
+  const settingsId = 'global-entity:settings';
+  const soundId = 'global-field:settings:sound';
+  const prose = { id: 'section-runtime', title: '运行与恢复' };
+  const snapshot = { decision: 'PENDING', token, reviewKind: 'technical-plan',
+    items: [prose, { id: 'section-data', title: '全局数据', children: [prose],
+      globalEntities: [{ id: progressId, title: '玩家进度',
+        children: [{ id: fieldId, title: '金币', feedbackLabel: '玩家进度 / 金币' }] },
+      { id: settingsId, title: '游戏设置', children: [{ id: soundId, title: '音效' }] }] }] };
+  const context = ['test-project', 'show_stage3_review', { workItemPath: 'project.json' }];
+  const { token: _token, ...scopeSnapshot } = snapshot;
+  const scope = createHash('sha256').update(JSON.stringify([context, scopeSnapshot])).digest('hex');
+  await mkdir(join(root, 'drafts'));
+  await writeFile(join(root, 'drafts', `${scope}.json`), JSON.stringify({
+    edits: [{ id: prose.id, label: prose.title, operation: 'delete' }],
+  }));
+  const card = await attachWorkshopReviewTabs(snapshot, context);
+  assert.deepEqual(card.tabReview.edits, []);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: prose.id, operation: 'delete' }), /只支持填写修改说明/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: 'section-data', operation: 'delete' }), /不包含该标签/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: progressId, operation: 'edit', description: '修改实体' }), /只支持删除/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: fieldId, operation: 'add', description: '新增字段' }), /操作无效/);
+  const saved = await saveWorkshopReviewTab({ token, id: fieldId, operation: 'edit', description: '补充上限' });
+  assert.deepEqual(saved.edits.map(({ id }) => id), [fieldId]);
+  const scoped = await saveWorkshopReviewTab({ token, id: prose.id, operation: 'edit', description: '补充重试流程' });
+  assert.deepEqual(scoped.edits.map(({ id }) => id), [prose.id, fieldId]);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: progressId, operation: 'delete' }), /撤销.*属性/);
+  const deleted = await saveWorkshopReviewTab({ token, id: settingsId, operation: 'delete' });
+  assert.deepEqual(deleted.edits.map(({ id }) => id), [prose.id, fieldId, settingsId]);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: soundId, operation: 'delete' }), /撤销.*实体/);
+  const cleared = await saveWorkshopReviewTab({ token, id: settingsId, operation: 'clear' });
+  assert.deepEqual(cleared.edits.map(({ id }) => id), [prose.id, fieldId]);
+  await saveWorkshopReviewTab({ token, id: settingsId, operation: 'delete' });
+  const reopened = await attachWorkshopReviewTabs({ ...snapshot, token: 'n'.repeat(32) }, context);
+  assert.deepEqual(reopened.tabReview.edits, deleted.edits);
+  const feedback = `修改「运行与恢复」[${prose.id}]：补充重试流程\n修改「玩家进度 / 金币」[${fieldId}]：补充上限\n删除「游戏设置」[${settingsId}]`;
+  await assert.rejects(withWorkshopTabSubmission({
+    token, decision: 'REJECTED', feedback: '只有文字，遗漏待提交的实体操作',
+  }, () => true), /标签意见已更新/);
+  assert.equal(await withWorkshopTabSubmission({
+    token, decision: 'REJECTED', feedback: `补充整套方案的修改说明\n${feedback}`,
+  }, () => true), true);
+});
+
 test('阶段 4 内置预设不能编辑或删除，自定义配色仍可保存意见', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'workshop-stage4-tabs-'));
   const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;

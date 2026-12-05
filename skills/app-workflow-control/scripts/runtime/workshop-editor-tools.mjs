@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
+import { STAGE3_REVIEW_VIEW } from './stage3-review-tools.mjs';
 
 const PROJECT = 'project-workshop.html';
 const ENTITY = 'entity-file.html';
@@ -16,7 +17,7 @@ const reviewActions = {
   [ENTITY]: ['read_v1_entity_panel', 'submit_v1_entity_panel'],
   'stage1-concept-review.html': ['submit_stage1_concept_review'],
   'stage2-review.html': ['submit_stage2_review'],
-  'stage3-review.html': ['submit_stage3_review'],
+  [STAGE3_REVIEW_VIEW]: ['submit_stage3_review'],
   'stage4-style-review.html': ['submit_stage4_style_review'],
   'stage4-app-style-review.html': ['submit_stage4_app_style_review'],
   [SKETCH]: ['submit_v2_sketch_review'],
@@ -176,12 +177,16 @@ export function allowWorkshopEditorHandoff(text, { scope: { view }, snapshot }) 
       return false;
     }
   }
-  if (view === SKETCH) return snapshot.decision === 'APPROVED' && Boolean(snapshot.continuation)
-    && instruction === `请读取已登记的 V2 草图确认，按出稿门禁继续。当前确认 ${JSON.stringify(snapshot.continuation)}`;
+  if (view === SKETCH) {
+    if (snapshot.decision === 'REJECTED') return Boolean(snapshot.decisionRef?.path)
+      && instruction === `请读取 V2 草图审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
+    return snapshot.decision === 'APPROVED' && Boolean(snapshot.continuation)
+      && instruction === `请读取已登记的 V2 草图确认，按出稿门禁继续。当前确认 ${JSON.stringify(snapshot.continuation)}`;
+  }
   const leads = {
     'stage1-concept-review.html': '请读取阶段 1 立项构想审阅决定并继续处理。审阅记录 ',
     'stage2-review.html': '请读取阶段 2 产品定义审阅决定并继续处理。审阅记录 ',
-    'stage3-review.html': '请读取阶段 3 技术方案审阅决定并继续处理。审阅记录 ',
+    [STAGE3_REVIEW_VIEW]: '请读取阶段 3 技术方案审阅决定并继续处理。审阅记录 ',
     'stage4-style-review.html': HANDOFF_STYLE,
     'stage4-app-style-review.html': HANDOFF_STYLE,
     'stage5-review.html': '请读取当前审阅决定并继续处理。审阅记录 ',

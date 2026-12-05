@@ -117,7 +117,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 9, method: 'resources/read', params: { uri: 'ui://app-workshop/stage2-review.html' } },
     { id: 10, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { projectPath: project, stageId: 'commercial-initiation' } } },
     { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v3-review.html' } },
-    { id: 12, method: 'resources/read', params: { uri: 'ui://app-workshop/stage3-review.html' } },
+    { id: 12, method: 'resources/read', params: { uri: 'ui://app-workshop/stage3-review-entities.html' } },
     { id: 13, method: 'resources/read', params: { uri: 'ui://app-workshop/stage4-style-review.html' } },
     { id: 14, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-asset-review.html' } },
     { id: 15, method: 'resources/read', params: { uri: 'ui://app-workshop/v4-frame-animation.html' } },
@@ -169,7 +169,16 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(tools.find(({ name }) => name === 'read_stage2_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage2_review')._meta.ui.visibility, ['app']);
   const stage3Card = tools.find(({ name }) => name === 'show_stage3_review');
-  assert.equal(stage3Card._meta.ui.resourceUri, 'ui://app-workshop/stage3-review.html');
+  assert.equal(stage3Card._meta.ui.resourceUri, 'ui://app-workshop/stage3-review-entities.html');
+  const [stage3View] = replies.find(({ id }) => id === 12).result.contents;
+  assert.equal(stage3View.uri, stage3Card._meta.ui.resourceUri);
+  assert.match(stage3View.text, /renderWorkshopReviewMarkdown\(elements\.concept, snapshot\.reviewBodyHtml, overview\)/u);
+  assert.match(stage3View.text, /<table aria-label="数据属性">[\s\S]*?<tbody id="fields">/u);
+  assert.match(stage3View.text, /id="section-groups"[\s\S]*?id="section-items"[\s\S]*?id="feedback"/u);
+  assert.match(stage3View.text, /id="approve" type="button">确认<\/button>/u);
+  assert.match(stage3View.text, /function createWorkshopEntityReview/u);
+  assert.match(stage3View.text, /id="entity-delete"/u);
+  assert.doesNotMatch(stage3View.text, /id="add-form"/u);
   assert.equal(tools.find(({ name }) => name === 'read_stage3_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage3_review')._meta.ui.visibility, ['app']);
   const stage4Card = tools.find(({ name }) => name === 'show_stage4_style_review');

@@ -18,7 +18,7 @@
   style.textContent = `
     body button:not([role="tab"]):not(.workshop-stage-button):not([data-workshop-preview-control]):not(.workshop-editor-open):not(#refresh):not(#workshop-refresh):not(#image-size):not(#image-retry):not(#model-reset):not(#model-retry):not(#play) { display: none !important; }
     body input, body textarea, body select { pointer-events: none; }
-    body .workshop-reset, body #add-form, body .tab-action-buttons, body .option-actions { display: none !important; }
+    body .workshop-reset, body .tab-action-buttons, body .option-actions { display: none !important; }
     body #feedback, body label[for="feedback"], body #description, body label[for="description"],
     body #layout-detail, body #bounds-fields, body #bounds-help, body #tree-tip,
     body .workshop-editor-only { display: none !important; }

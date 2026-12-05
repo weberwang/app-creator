@@ -1,0 +1,19 @@
+<style>
+  .review-markdown, .review-grid-item .review-markdown { white-space: normal; overflow-wrap: anywhere; overflow-x: auto; }
+  .review-markdown table { width: 100%; border-collapse: collapse; }
+  .review-markdown th, .review-markdown td { padding: 6px 8px; border: 1px solid GrayText; text-align: left; vertical-align: top; }
+  .review-markdown pre { white-space: pre-wrap; }
+  .review-markdown > :first-child { margin-top: 0; }
+  .review-markdown > :last-child { margin-bottom: 0; }
+</style>
+<script>
+  'use strict';
+
+  /** 只插入后端安全渲染器生成的 HTML，普通界面说明通过文本节点展示。 */
+  function renderWorkshopReviewMarkdown(element, html, fallbackText = '') {
+    const rendered = typeof html === 'string';
+    element.classList.toggle('review-markdown', rendered);
+    if (rendered) element.innerHTML = html;
+    else element.textContent = fallbackText;
+  }
+</script>

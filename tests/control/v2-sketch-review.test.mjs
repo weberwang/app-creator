@@ -44,7 +44,8 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   assert.deepEqual(v2SketchReviewTools.find(({ name }) => name === 'submit_v2_sketch_review')._meta.ui.visibility, ['app']);
   const first = await show();
   assert.deepEqual(first.sketches, plan.sketches);
-  assert.deepEqual(first.referenceResearch.entries, plan.referenceNotes);
+  assert.deepEqual(first.referenceResearch.entries.map(({ summaryHtml, ...entry }) => entry), plan.referenceNotes);
+  assert.match(first.referenceResearch.entries[0].summaryHtml, /<p>输入与提交反馈在同一区域<\/p>/);
   assert.equal(first.researchContext.projectPath, repo);
   assert.equal(first.researchContext.workItemPath, workItemPath);
   assert.equal(first.researchContext.planRef.path, planPath);
@@ -125,6 +126,12 @@ test('单一显示状态无需人工审阅，相同状态的多张草图仍计�
   assert.equal(shown.researchContext.planRef.path, planPath);
   assert.equal(checkVisualDraft({ repo, workItem: workItemPath }).status, 'PASS');
   await assert.rejects(callV2SketchReviewTool(repo, 'submit_v2_sketch_review', { token: shown.token, decision: 'APPROVED' }), /无需审阅/);
+  const rejected = await callV2SketchReviewTool(repo, 'submit_v2_sketch_review', {
+    token: shown.token, decision: 'REJECTED', feedback: '调整单状态方案',
+  });
+  assert.equal(rejected.decision, 'REJECTED');
+  assert.ok(rejected.decisionRef.path);
+  assert.throws(() => checkVisualDraft({ repo, workItem: workItemPath }), /确认|修改|审阅/);
   await putJson(repo, planPath, { ...plan, sketches: [...plan.sketches, { ...sketch, id: 'failure', state: '失败' }] });
   assert.throws(() => checkVisualDraft({ repo, workItem: workItemPath }), /草图已变化/);
   const updated = await callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });

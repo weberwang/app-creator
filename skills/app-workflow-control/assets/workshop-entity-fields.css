@@ -1,0 +1,14 @@
+/* 窄视口下表格可横向滚动，保留各属性与列标题的对应关系。 */
+.entity-description, .field-meaning { white-space: pre-wrap; overflow-wrap: anywhere; }
+.entity-field-table { margin-top: 10px; overflow-x: auto; }
+.entity-field-table table { width: 100%; border-collapse: collapse; }
+.entity-field-table th, .entity-field-table td { padding: 8px; border: 1px solid GrayText; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.entity-field-table tbody th, .entity-field-table .field-type { max-width: 12rem; }
+.entity-field-table .field-meaning { width: 100%; min-width: 9rem; }
+.entity-field-table .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 5rem; }
+.entity-field-table button { white-space: nowrap; }
+#detached-field-requests li { overflow-wrap: anywhere; }
+#detached-field-requests button { margin-inline-start: 8px; }
+.field-note { display: block; color: GrayText; margin-top: 6px; white-space: pre-wrap; }
+.field-note[hidden] { display: none; }
+.entity-review-actions { margin-top: 10px; }

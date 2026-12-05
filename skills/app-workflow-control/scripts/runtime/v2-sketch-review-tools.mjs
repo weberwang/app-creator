@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -123,13 +124,16 @@ function activeDecision(repo, work, binding) {
 function panelState(token, work, plan, review, binding) {
   const needsReview = new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
   return {
-    token, title: work.objective, designSummary: plan.designSummary,
+    token, title: work.objective, designSummary: plan.designSummary, designSummaryHtml: renderWorkshopMarkdown(plan.designSummary),
     sketches: plan.sketches, reviewVersion: work.visual.displayPlanDraftRevision,
-    referenceResearch: { entries: plan.referenceNotes ?? [] },
+    referenceResearch: { entries: (plan.referenceNotes ?? []).map((entry) => ({
+      ...entry, summaryHtml: renderWorkshopMarkdown(entry.summary),
+    })) },
     researchContext: { projectPath: binding.repo, workItemPath: binding.workItemPath,
       planRef: binding.planRef, reviewVersion: binding.draftRevision },
-    decision: needsReview ? review?.decision ?? 'PENDING' : 'NOT_REQUIRED',
+    decision: review?.decision ?? (needsReview ? 'PENDING' : 'NOT_REQUIRED'),
     ...(review?.feedback ? { feedback: review.feedback } : {}),
+    ...(review && { decisionRef: work.visual.displayPlanReviewRef }),
     ...(needsReview && review?.decision === 'APPROVED' && {
       continuation: { projectPath: binding.repo, workItemPath: binding.workItemPath, decisionRef: work.visual.displayPlanReviewRef },
     }),
@@ -209,6 +213,7 @@ async function submit(args, signal) {
   }
   const feedback = args.feedback?.trim();
   if (args.decision === 'REJECTED' && !feedback) throw new WorkflowError('请填写草图修改意见');
+  if (args.decision === 'APPROVED' && feedback) throw new WorkflowError('请先提交修改，待新草图生成后确认');
   return withWorkLock(root, workItemPath, async () => {
     signal?.throwIfAborted();
     const work = requireReviewWork(root, workItemPath);
@@ -219,7 +224,10 @@ async function submit(args, signal) {
       throw new WorkflowError('草图审阅轮次或版本已变化，请重新展示当前草图');
     }
     const { ref, plan } = readDisplayPlanForReview(root, work, binding.planRef.path);
-    if (new Set(plan.sketches.map(({ state }) => state.trim())).size < 2) throw new WorkflowError('单状态显示对象无需审阅');
+    // 单状态无需确认也可请求修改，但不能登记未经必要状态审阅的批准。
+    if (new Set(plan.sketches.map(({ state }) => state.trim())).size < 2 && args.decision === 'APPROVED') {
+      throw new WorkflowError('单状态显示对象无需审阅');
+    }
     if (!samePlanRef(root, ref, binding.planRef)) throw new WorkflowError('草图已更新，请重新展示后审阅');
     const existing = activeDecision(root, work, binding);
     if (existing) {

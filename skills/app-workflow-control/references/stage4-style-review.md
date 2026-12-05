@@ -17,7 +17,7 @@
 - `recommendedPresentationId`、`presentationReason` 记录该产品分支的承载方式 ID 及其理由，说明主要操作、信息和反馈由什么承载。
 - `recommendedPaletteId`、`paletteReason` 记录推荐的[同类配色](../assets/stage4-palette-presets.json)及场景色、操作色或反馈色的用法。
 
-游戏调用 `show_stage4_style_review`，Flutter、Expo 和 ESP32 自带屏幕 GUI 调用 `show_stage4_app_style_review`。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。用户可直接在 Codex 卡片上选择风格、承载方式和配色。承载方式按操作入口、关键信息和结果反馈展示，配色可按色调筛选。卡片底部汇总三项选择，并提供「最终确认」和「提交修改意见」。选择「自定义方向」后，填写的描述会随三项选择一并确认。
+游戏调用 `show_stage4_style_review`，Flutter、Expo 和 ESP32 自带屏幕 GUI 调用 `show_stage4_app_style_review`。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。用户可在卡片上选择风格、承载方式和配色，方案说明以 Markdown 渲染。方案下方可填写修改说明。点「确认」后，有修改意见时交给 Codex 调整方案，留空时确认当前三项选择。选择「自定义方向」后，填写的描述会随三项选择一并确认。
 
 卡片的「已有调研与参考」显示已核实的条目及待补项。资料足够时可直接确认。「联网补充参考」是用户可选的增强操作。收到 `stage4-online-reference` 消息时按[卡片按需联网](visual-reference-research.md)复核版本、补查并重开卡片。
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import {
   inspectEntityReview,
@@ -52,11 +53,22 @@ const NO_FIELD = '无需选择数据项';
 
 const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-11-25']);
 const repo = process.cwd();
+const serverVersion = workshopVersion();
 const pendingRequests = new Map();
 const activeCalls = new Map();
 let clientCapabilities = {};
 let initialized = false;
 let nextRequestId = 0;
+
+/** 安装包和源码运行均读取插件清单，避免宿主得到过期的服务版本。 */
+function workshopVersion() {
+  const candidates = ['../../../plugin.json', '../../../packages/codex-plugin/plugin.json'];
+  for (const path of candidates) {
+    const manifest = new URL(path, import.meta.url);
+    if (existsSync(manifest)) return JSON.parse(readFileSync(manifest, 'utf8')).version;
+  }
+  return '0.0.0';
+}
 
 /** 编辑器与 MCP 共用流程控制器，HTTP 入口额外校验原卡片的授权范围。 */
 const workshopEditor = createWorkshopLocalEditor({
@@ -149,6 +161,7 @@ function entityText(entity) {
 
 /** 对话以等宽文本呈现网格，工具数据仍提供全部实体的结构化状态。 */
 function stateText(state) {
+  if (state.entityRemoved) return '审阅链接所指的数据实体已移除。';
   const stateLabels = { confirmed: '已确认', pending: '待确认', 'change-requested': '等待回写' };
   const sections = state.entities.map((entity) =>
     `${entity.name}（${stateLabels[entity.status] ?? entity.status}）\n${entity.description}\n\n\`\`\`text\n${formatEntityGrid(entity)}\n\`\`\``);
@@ -194,16 +207,15 @@ async function toolTarget(args) {
 /** 链接授权的查看和回写只覆盖对应实体，普通工作流继续按模块处理。 */
 function restrictLinkedState(state, binding) {
   if (!binding) return state;
-  if (!binding.key) {
-    if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId) throw new Error('模块身份已变化，请重新生成审阅链接');
-    return state;
+  if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId) {
+    throw new Error('模块身份已变化，请重新生成审阅链接');
   }
+  if (!binding.key) return state;
+  // 删除回写后链接仍能结清原实体的请求，但不会扩展到模块的其他实体。
   const entities = state.entities.filter(({ key }) => key === binding.key);
-  if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId || !entities.length) {
-    throw new Error('实体或模块身份已变化，请重新生成审阅链接');
-  }
   const pendingRequests = state.pendingRequests.filter(({ key }) => key === binding.key);
-  return { ...state, entities, pendingRequests, pendingAdditions: 0, pendingModifications: pendingRequests.length };
+  return { ...state, entities, pendingRequests, pendingAdditions: 0, pendingModifications: pendingRequests.length,
+    ...(!entities.length && { entityRemoved: true }) };
 }
 
 /** 发起 MCP 客户端请求，客户端取消时同步撤销尚未返回的原生表单。 */
@@ -541,7 +553,7 @@ async function dispatch(message) {
       send({ jsonrpc: '2.0', id, result: {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
-        serverInfo: { name: 'app-creator-workshop', version: '2.1.21' },
+        serverInfo: { name: 'app-creator-workshop', version: serverVersion },
         instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;

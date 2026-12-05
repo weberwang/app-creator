@@ -6,6 +6,7 @@ import { callProjectReviewTool, FOUNDATION_STYLE_REVIEW_DIRECTORY, projectReview
 import { prepareStage4Palettes } from './stage4-palette-presets.mjs';
 import { previewVisualResearch, validateVisualResearch } from './visual-research.mjs';
 import { loadWork } from './workflow.mjs';
+import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
 /** 游戏和非游戏 App 共用卡片界面，分别绑定各自的工具和本地图集。 */
 export const SHOW_STAGE4_STYLE_REVIEW = 'show_stage4_style_review';
@@ -146,11 +147,18 @@ const common = {
     staleScope: '视觉方案、选项预设或审阅轮次' }),
   /** 卡片展示推荐、可选预设以及发起新配色请求所需的项目定位信息。 */
   present: ({ root, workItemPath, ref, variant }) => ({ reviewKind: variant.kind, reviewRef: ref, projectPath: root, workItemPath,
-    recommendedId: variant.recommendedId, reason: variant.reason, presets: variant.presets, palettes: variant.palettes,
+    recommendedId: variant.recommendedId, reason: variant.reason, reasonHtml: renderWorkshopMarkdown(variant.reason),
+    presets: variant.presets.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
+    palettes: variant.palettes.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
     recommendedPaletteId: variant.recommendedPaletteId, paletteReason: variant.paletteReason,
-    referenceResearch: variant.referenceResearch,
-    presentationLabel: variant.presentationLabel, presentations: variant.presentations,
+    paletteReasonHtml: renderWorkshopMarkdown(variant.paletteReason),
+    referenceResearch: { ...variant.referenceResearch, entries: variant.referenceResearch.entries.map((item) => ({
+      ...item, summaryHtml: renderWorkshopMarkdown(item.summary),
+    })) },
+    presentationLabel: variant.presentationLabel,
+    presentations: variant.presentations.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
     recommendedPresentationId: variant.recommendedPresentationId, presentationReason: variant.presentationReason,
+    presentationReasonHtml: renderWorkshopMarkdown(variant.presentationReason),
     ...(variant.customDirectionDraft ? { customDirectionDraft: variant.customDirectionDraft } : {}),
     ...(variant.previewChoice ? { previewChoice: variant.previewChoice } : {}) }),
 };
@@ -214,6 +222,14 @@ function presentSelection(result) {
   return { ...result, selectedId, selectedPresentationId, selectedPaletteId };
 }
 
+/** 出稿门禁提供方案数据，卡片渲染专用的 HTML 不进入后续制作契约。 */
+function selectedPreset(options, selectedId) {
+  const selected = options.find(({ id }) => id === selectedId);
+  if (!selected) return undefined;
+  const { descriptionHtml, ...preset } = selected;
+  return preset;
+}
+
 /** 首张全局视觉稿或预览出稿前，核对当前方案与真实卡片决定。 */
 export function checkStage4StyleDraft({ repo, workItem, proposalPath }) {
   const work = loadWork(repo, workItem);
@@ -224,7 +240,7 @@ export function checkStage4StyleDraft({ repo, workItem, proposalPath }) {
   return { status: 'PASS', changed: false,
     metadata: { style: review.selectedId === 'custom'
       ? { id: 'custom', label: '自定义方向', description: review.selectionDetails.customDirection }
-      : review.presets.find(({ id }) => id === review.selectedId),
-    presentation: review.presentations.find(({ id }) => id === review.selectedPresentationId),
-    palette: review.palettes.find(({ id }) => id === review.selectedPaletteId), proposalRef: review.reviewRef, decisionRef: review.decisionRef } };
+      : selectedPreset(review.presets, review.selectedId),
+    presentation: selectedPreset(review.presentations, review.selectedPresentationId),
+    palette: selectedPreset(review.palettes, review.selectedPaletteId), proposalRef: review.reviewRef, decisionRef: review.decisionRef } };
 }

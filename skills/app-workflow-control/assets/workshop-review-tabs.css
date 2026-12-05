@@ -6,7 +6,7 @@
 .workshop-review-tab-actions { margin-block: 8px; }
 .workshop-review-tab-actions:not([hidden]) { display: flex; flex-direction: column; }
 .workshop-review-tab-actions :is(.tab-action-subject,.review-grid-description) { order: -1; }
-.workshop-review-tab-actions .tab-action-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.workshop-review-tab-actions .tab-action-buttons:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
 .workshop-review-tab-actions textarea { width: 100%; min-height: 4em; margin-block: 6px; }
 .workshop-review-tab-actions .tab-action-status { white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-grid:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 10px; align-items: start; }

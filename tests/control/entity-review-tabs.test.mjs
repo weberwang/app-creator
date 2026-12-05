@@ -392,7 +392,7 @@ test('预览返回其他审阅时不能确认，切换审阅会作废未决预�
   assert.equal(panel.getNode('workshop-reset-confirm').hidden, true);
 });
 
-test('实体卡片允许逐项修改、删除、新增和统一确认', async () => {
+test('实体卡片允许逐项修改、删除和统一确认', async () => {
   /** 每个操作使用独立快照，避免模拟回写掩盖按钮提交内容。 */
   async function ready() {
     const panel = await createPanel(ENTITY_FILE_URI);
@@ -416,12 +416,9 @@ test('实体卡片允许逐项修改、删除、新增和统一确认', async ()
   remove.getNode('fields').children[0].children[3].children[0].children[1].dispatch('click');
   assert.equal(remove.current().params.arguments.action, 'delete_field');
   assert.equal(remove.current().params.arguments.fieldId, 'status');
-  const add = await ready();
-  add.getNode('add-description').value = '记录报名时间';
-  add.getNode('add-description').dispatch('input');
-  add.getNode('add-form').dispatch('submit');
-  assert.equal(add.current().params.arguments.action, 'add_field');
-  assert.equal(add.current().params.arguments.description, '记录报名时间');
+  assert.doesNotMatch(edit.text, /id="(?:add-form|entity-edit)"/);
+  assert.match(edit.text, /<table aria-label="数据属性">/);
+  assert.match(edit.text, /<tbody id="fields"><\/tbody>/);
   const finalize = await createPanel(ENTITY_FILE_URI);
   await finalize.deliver({ id: finalize.current().id, result: {} });
   const finalState = entityState('报名记录');
@@ -434,7 +431,7 @@ test('实体卡片允许逐项修改、删除、新增和统一确认', async ()
   assert.equal(finalize.current().params.arguments.action, 'finalize');
 });
 
-test('属性以网格展示，单项删除后可以撤回', async () => {
+test('属性以表格展示，单项删除后可以撤回', async () => {
   const panel = await createPanel(ENTITY_FILE_URI);
   await panel.deliver({ id: panel.current().id, result: {} });
   const { entity, ...snapshot } = entityState('报名记录');
@@ -445,7 +442,9 @@ test('属性以网格展示，单项删除后可以撤回', async () => {
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
   const grid = panel.getNode('fields');
   assert.equal(grid.children.length, 2);
-  assert.equal(grid.children[0].className, 'field-card');
+  assert.equal(grid.children[0].tagName, 'tr');
+  assert.equal(grid.children[0].children[0].tagName, 'th');
+  assert.equal(grid.children[0].children[0].attributes.get('scope'), 'row');
   assert.equal(panel.getNode('entity-tabs').hidden, true);
   grid.children[1].children[3].children[0].children[1].dispatch('click');
   const removal = panel.current();
@@ -456,12 +455,63 @@ test('属性以网格展示，单项删除后可以撤回', async () => {
   await panel.deliver({ id: removal.id, result: { structuredContent: {
     ...initial, pendingCount: 1, canFinalize: false, entities: [changed],
   } } });
-  assert.equal(panel.getNode('finalize').hidden, true);
+  const confirm = panel.getNode('finalize');
+  assert.equal(confirm.textContent, '确认');
+  assert.equal(confirm.hidden, false);
+  confirm.dispatch('click');
+  assert.equal(panel.current().method, 'ui/message');
+  assert.match(panel.current().params.content[0].text, /处理卡片中的待回写请求/);
+  await panel.deliver({ id: panel.current().id, result: {} });
   const actions = grid.children[1].children[3].children[0].children;
   actions[actions.length - 1].dispatch('click');
   assert.equal(panel.current().params.arguments.action, 'cancel_request');
   assert.equal(panel.current().params.arguments.requestId, 'pending-delete');
-  assert.equal(panel.requests.filter(({ method }) => method === 'ui/message').length, 0);
+  assert.equal(panel.requests.filter(({ method }) => method === 'ui/message').length, 1);
+});
+
+test('从原生表单发起的新增属性可在审阅卡中查看并撤销', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const state = entityState('报名记录');
+  state.entity.pendingFieldChanges = [{ action: 'add', description: '记录报名时间', requestId: 'native-add' }];
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
+  const list = panel.getNode('detached-field-requests');
+  assert.equal(list.hidden, false);
+  assert.match(list.children[0].textContent, /新增属性待回写.*记录报名时间/u);
+  assert.equal(panel.getNode('fields').children.length, 1);
+  assert.equal(panel.getNode('entity-delete').disabled, true);
+  list.children[0].children[0].dispatch('click');
+  assert.equal(panel.current().params.arguments.action, 'cancel_request');
+  assert.equal(panel.current().params.arguments.requestId, 'native-add');
+  await panel.deliver({ id: panel.current().id, result: { structuredContent: {
+    ...state, pendingCount: 0, entity: { ...state.entity, status: 'pending', pendingFieldChanges: [] },
+  } } });
+  assert.equal(list.hidden, true);
+  assert.equal(panel.getNode('entity-delete').disabled, false);
+});
+
+test('全局实体与 V1 模块实体共用契约详情、属性表格和卡内确认', async () => {
+  for (const scope of [{}, { reviewScope: 'global', checkedFlows: [{ id: 'resume', description: '恢复存档' }] }]) {
+    const panel = await createPanel(ENTITY_FILE_URI);
+    await panel.deliver({ id: panel.current().id, result: {} });
+    const { entity, ...snapshot } = entityState('玩家进度');
+    const first = { ...entity, status: 'pending', pendingFieldChanges: [],
+      attributes: [{ name: '所有者', value: '进度服务' }, { name: '消费者', value: ['HUD', '结算'] }] };
+    const second = { ...first, key: 'record:equipment', name: '装备', attributes: [] };
+    const initial = { ...snapshot, ...scope, pendingCount: 0, canFinalize: true, entities: [first, second] };
+    await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
+    const attributes = panel.getNode('entity-attributes');
+    assert.deepEqual(Array.from(attributes.children, (node) => node.textContent), ['所有者', '进度服务', '消费者', 'HUD、结算']);
+    assert.equal(attributes.hidden, false);
+    assert.equal(panel.getNode('fields').children[0].tagName, 'tr');
+    panel.getNode('entity-tabs').children[1].dispatch('click');
+    assert.equal(attributes.hidden, true);
+    assert.equal(attributes.children.length, 0);
+    panel.getNode('finalize').dispatch('click');
+    assert.deepEqual({ ...panel.current().params.arguments }, {
+      token: initial.token, planSha256: initial.planSha256, action: 'finalize',
+    });
+  }
 });
 
 test('模块标签包含全部实体，各自保留草稿，最后统一确认', async () => {
@@ -503,7 +553,7 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   const waiting = { ...registration, status: 'change-requested' };
   await panel.deliver({ id: edit.id, result: { structuredContent: { ...initial, pendingCount: 1, canFinalize: false, entities: [waiting, checkIn] } } });
   assert.equal(registrationTab.children[1].textContent, '等待回写');
-  assert.equal(finalButton.disabled, true);
+  assert.equal(finalButton.disabled, false);
 
   panel.getNode('refresh').dispatch('click');
   const refreshed = { ...registration, sha256: 'f'.repeat(64) };
@@ -511,14 +561,14 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   await panel.deliver({ id: panel.current().id, result: { structuredContent: updated } });
   assert.equal(finalButton.disabled, false);
 
-  const addition = panel.getNode('add-description');
-  addition.value = '待补的报名属性';
-  addition.dispatch('input');
+  firstRow()[3].children[0].children[0].dispatch('click');
+  firstRow()[2].children[0].value = '待修改的报名属性';
+  firstRow()[2].children[0].dispatch('input');
   checkInTab.dispatch('click');
   assert.match(registrationTab.children[1].textContent, /有草稿/);
   assert.equal(finalButton.disabled, true);
   registrationTab.dispatch('click');
-  panel.getNode('add-clear').dispatch('click');
+  firstRow()[3].children[0].children[1].dispatch('click');
   checkInTab.dispatch('click');
   assert.equal(finalButton.disabled, false);
   finalButton.dispatch('click');
@@ -556,11 +606,12 @@ test('切换标签后统一确认并在交接失败时重试', async () => {
   panel.getNode('entity-tabs').children[1].dispatch('click');
   assert.equal(panel.getNode('entity-tabs').children[1].attributes.get('aria-selected'), 'true');
   assert.equal(panel.getNode('finalize').disabled, false);
-  const addition = panel.getNode('add-description');
-  addition.value = '支付时间';
-  addition.dispatch('input');
+  const row = () => panel.getNode('fields').children[0].children;
+  row()[3].children[0].children[0].dispatch('click');
+  row()[2].children[0].value = '支付状态草稿';
+  row()[2].children[0].dispatch('input');
   assert.equal(panel.getNode('finalize').disabled, true);
-  panel.getNode('add-clear').dispatch('click');
+  row()[3].children[0].children[1].dispatch('click');
   panel.getNode('finalize').dispatch('click');
   const seal = panel.current();
   assert.equal(seal.params.arguments.action, 'finalize');
@@ -572,14 +623,14 @@ test('切换标签后统一确认并在交接失败时重试', async () => {
   assert.equal(message.method, 'ui/message');
   assert.match(message.params.content[0].text, /list_v1_entities/);
   await panel.deliver({ id: message.id, error: { message: '连接失败' } });
-  assert.equal(panel.getNode('continue-retry').hidden, false);
-  panel.getNode('continue-retry').dispatch('click');
+  assert.equal(panel.getNode('finalize').hidden, false);
+  panel.getNode('finalize').dispatch('click');
   assert.equal(panel.current().method, 'ui/message');
   await panel.deliver({ id: panel.current().id, result: {} });
-  assert.equal(panel.getNode('continue-retry').hidden, true);
+  assert.equal(panel.getNode('finalize').hidden, true);
 });
 
-test('实体标签的修改和删除分别提交当前实体', async () => {
+test('实体删除绑定当前标签，待回写时可撤销', async () => {
   const panel = await createPanel(ENTITY_FILE_URI);
   await panel.deliver({ id: panel.current().id, result: {} });
   const { entity, ...snapshot } = entityState('报名记录');
@@ -587,27 +638,43 @@ test('实体标签的修改和删除分别提交当前实体', async () => {
   const second = { ...first, key: 'record:payment', name: '支付记录', sha256: 'e'.repeat(64) };
   const initial = { ...snapshot, pendingCount: 0, canFinalize: false, entities: [first, second] };
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
-  panel.getNode('entity-edit').dispatch('click');
-  const input = panel.getNode('entity-edit-description');
-  input.value = '调整报名范围';
-  input.dispatch('input');
-  assert.equal(panel.getNode('finalize').disabled, true);
   panel.getNode('entity-tabs').children[1].dispatch('click');
   panel.getNode('entity-delete').dispatch('click');
-  let action = panel.current();
+  const action = panel.current();
   assert.equal(action.params.arguments.action, 'delete_entity');
   assert.equal(action.params.arguments.key, second.key);
   await panel.deliver({ id: action.id, result: { structuredContent: {
-    ...initial, pendingCount: 1, entities: [first, { ...second, status: 'change-requested', pendingEntityChange: { operation: 'delete' } }],
+    ...initial, pendingCount: 1, entities: [first, { ...second, status: 'change-requested',
+      pendingEntityChange: { id: 'delete-payment', operation: 'delete' } }],
   } } });
-  assert.match(panel.getNode('entity-change-note').textContent, /删除待回写/);
-  panel.getNode('entity-tabs').children[0].dispatch('click');
-  assert.equal(input.value, '调整报名范围');
-  panel.getNode('entity-save').dispatch('click');
-  action = panel.current();
-  assert.equal(action.params.arguments.action, 'edit_entity');
-  assert.equal(action.params.arguments.key, first.key);
-  assert.equal(action.params.arguments.description, '调整报名范围');
+  assert.match(panel.getNode('entity-change-note').textContent, /实体待删除/);
+  assert.equal(panel.getNode('entity-delete').hidden, true);
+  assert.equal(panel.getNode('entity-revert').hidden, false);
+  panel.getNode('entity-revert').dispatch('click');
+  assert.equal(panel.current().params.arguments.action, 'cancel_request');
+  assert.equal(panel.current().params.arguments.requestId, 'delete-payment');
+  assert.equal(panel.current().params.arguments.key, second.key);
+});
+
+test('单实体卡支持删除并阻止丢弃属性草稿', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const state = entityState('报名记录');
+  state.pendingCount = 0;
+  state.canFinalize = true;
+  state.entity.status = 'pending';
+  state.entity.pendingFieldChanges = [];
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
+  const row = () => panel.getNode('fields').children[0].children;
+  row()[3].children[0].children[0].dispatch('click');
+  row()[2].children[0].value = '补充审批状态';
+  row()[2].children[0].dispatch('input');
+  assert.equal(panel.getNode('entity-delete').disabled, true);
+  row()[3].children[0].children[1].dispatch('click');
+  assert.equal(panel.getNode('entity-delete').disabled, false);
+  panel.getNode('entity-delete').dispatch('click');
+  assert.equal(panel.current().params.arguments.action, 'delete_entity');
+  assert.equal(panel.current().params.arguments.sha256, state.entity.sha256);
 });
 
 test('统一确认失败不发送继续且刷新不自动重试', async () => {

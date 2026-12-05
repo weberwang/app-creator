@@ -37,7 +37,9 @@ async function panel() {
   });
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/v3-review.html', import.meta.url), 'utf8');
   const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
-  const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`);
+  const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
+  const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
+    .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   /** 异步响应与工具结果都经过相同的宿主消息通道。 */
   async function deliver(message, source = parent) {
@@ -133,7 +135,7 @@ test('拆解网格可独立查看和编辑，统一确认后自动交接', async
   const snapshot = decomposition();
   snapshot.items[0].hasImage = false;
   await open(instance, snapshot);
-  assert.equal(instance.node('approve').textContent, '统一确认');
+  assert.equal(instance.node('approve').textContent, '确认');
   assert.match(instance.node('entries').className, /review-grid/);
   const previous = instance.current();
   instance.node('entries').children[1].children[2].children[0].dispatch('click');
@@ -152,7 +154,19 @@ test('拆解网格可独立查看和编辑，统一确认后自动交接', async
   assert.equal(handoff.method, 'ui/message');
   assert.match(handoff.params.content[0].text, /evidence\/v3-review\.json/);
   await instance.deliver({ id: handoff.id, result: {} });
-  assert.equal(instance.node('handoff').hidden, true);
+  assert.equal(instance.node('approve').disabled, true);
+});
+
+test('拆解说明按 Markdown 渲染并在下方编辑', async () => {
+  const instance = await panel();
+  const snapshot = decomposition();
+  snapshot.items[0].hasImage = false;
+  snapshot.v3.elements[0].description = '**确认按钮**';
+  snapshot.v3.elements[0].descriptionHtml = '<p><strong>确认按钮</strong></p>';
+  await open(instance, snapshot);
+  assert.equal(instance.node('description-preview').hidden, false);
+  assert.equal(instance.node('description-preview').innerHTML, '<p><strong>确认按钮</strong></p>');
+  assert.equal(instance.node('description').value, '**确认按钮**');
 });
 
 test('拆解网格删除和撤销分别保存，不触发整卡确认', async () => {
@@ -174,7 +188,7 @@ test('拆解网格删除和撤销分别保存，不触发整卡确认', async ()
   assert.equal(call.params.arguments.operation, 'clear');
   await instance.deliver({ id: call.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [] } } });
   assert.equal(grid()[1].children[2].children[1].textContent, '删除');
-  assert.equal(instance.node('approve').textContent, '统一确认');
+  assert.equal(instance.node('approve').textContent, '确认');
 });
 
 test('布局保留树和同级网格，节点编辑独立保存后统一提交', async () => {
@@ -185,7 +199,7 @@ test('布局保留树和同级网格，节点编辑独立保存后统一提交',
   await open(instance, snapshot);
   const tree = () => instance.node('entries').children.map((row) => row.children[0]);
   tree()[1].dispatch('click');
-  assert.equal(instance.node('approve').textContent, '统一确认');
+  assert.equal(instance.node('approve').textContent, '确认');
   assert.equal(instance.node('layout-grid').children.length, 2);
   instance.node('layout-grid').children[1].children[1].children[0].dispatch('click');
   const width = field(instance, 'fields', 'sizeDelta.0');
@@ -280,7 +294,7 @@ test('可拖动布局节点到根，空修改无法提交，未修改时可以�
   const buttons = instance.node('entries').children.map((row) => row.children[0]);
   buttons[2].dispatch('dragstart', { dataTransfer: { setData() {} } });
   instance.node('root-drop').dispatch('drop');
-  assert.equal(instance.node('approve').textContent, '提交审阅结果');
+  assert.equal(instance.node('approve').textContent, '确认');
   instance.node('entries').children[2].children[0].dispatch('click');
   instance.node('parent').value = 'two';
   instance.node('parent').dispatch('change');

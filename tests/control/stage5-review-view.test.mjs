@@ -45,7 +45,9 @@ async function panel(viewerFactory) {
   });
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
   const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
-  const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`);
+  const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
+  const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
+    .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 等待消息回调和 Promise 结果完成。 */
@@ -96,6 +98,32 @@ test('按需加载图片，较早图片响应不会覆盖新条目', async () =>
   assert.equal(instance.getNode('image-frame').classList.contains('original'), true);
 });
 
+test('通用卡片渲染后端生成的 Markdown 方案和附件', async () => {
+  const instance = await panel();
+  await open(instance, sample({ mode: 'all', items: [{ id: 'one', title: '方案', description: '**说明**',
+    descriptionHtml: '<p><strong>说明</strong></p>', hasImage: false,
+    artifacts: [{ path: 'design/plan.md', html: '<h1>方案正文</h1>' }] }] }));
+  assert.equal(instance.getNode('item-description').innerHTML, '<p><strong>说明</strong></p>');
+  assert.equal(instance.getNode('artifacts').children[0].children[0].innerHTML, '<h1>方案正文</h1>');
+});
+
+test('分组子项同时显示 Markdown 正文及所有工件路径', async () => {
+  const instance = await panel();
+  await open(instance, sample({ mode: 'all', tabReview: { token: 't'.repeat(32), edits: [] },
+    items: [{ id: 'group', title: '流程', children: [
+      { id: 'mixed', title: '混合工件', description: '**说明**', descriptionHtml: '<p><strong>说明</strong></p>',
+        artifacts: [{ path: 'report.md', html: '<p>报告正文</p>' }, { path: 'screen.png' }] },
+      { id: 'binary', title: '视频证据', artifacts: [{ path: 'recording.mp4' }, { path: 'metadata.json' }] },
+    ] }] }));
+  const [mixed, binary] = instance.getNode('tab-actions').children.map((entry) =>
+    entry.children.find(({ className }) => className === 'review-grid-description'));
+  assert.equal(mixed.children[0].innerHTML, '<p><strong>说明</strong></p>');
+  assert.equal(mixed.children[1].textContent, 'report.md');
+  assert.equal(mixed.children[1].children[0].innerHTML, '<p>报告正文</p>');
+  assert.equal(mixed.children[2].textContent, 'screen.png');
+  assert.deepEqual(binary.children.map(({ textContent }) => textContent), ['recording.mp4', 'metadata.json']);
+});
+
 test('并列审阅项独立保存修改与删除后统一提交', async () => {
   const instance = await panel();
   const state = sample({ mode: 'all', tabReview: { token: 't'.repeat(32), edits: [] }, items: [
@@ -121,7 +149,7 @@ test('并列审阅项独立保存修改与删除后统一提交', async () => {
   assert.equal(secondCall.params.arguments.operation, 'delete');
   const deleted = { id: 'two', label: '状态二', operation: 'delete' };
   await instance.deliver({ id: secondCall.id, result: { structuredContent: { token: state.tabReview.token, edits: [edit, deleted] } } });
-  assert.equal(instance.getNode('approve').textContent, '提交审阅结果');
+  assert.equal(instance.getNode('approve').textContent, '确认');
   instance.getNode('approve').dispatch('click');
   const submit = instance.current();
   assert.equal(submit.params.name, 'submit_stage5_review');
@@ -162,7 +190,7 @@ test('父标签下的网格独立操作，切换标签后统一确认整卡', as
   assert.equal(instance.current().id, cleared.id);
 
   const approve = instance.getNode('approve');
-  assert.equal(approve.textContent, '统一确认');
+  assert.equal(approve.textContent, '确认');
   assert.equal(approve.disabled, false);
   approve.dispatch('click');
   const finalCall = instance.current();
@@ -421,7 +449,6 @@ test('显式选择候选后提交确认，完成后不重复提交', async () =>
   await instance.deliver({ id: handoff.id, result: {} });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.equal(instance.getNode('approve').disabled, true);
-  assert.equal(instance.getNode('handoff').hidden, true);
   const count = instance.requests.length;
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.requests.length, count);
@@ -441,13 +468,13 @@ test('确认已保存但自动通知失败时保留确认并允许手动重试',
   await instance.deliver({ id: first.id, error: { message: '对话未连接' } });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.match(instance.getNode('notice').textContent, /对话未连接/);
-  assert.equal(instance.getNode('handoff').hidden, false);
-  instance.getNode('handoff').dispatch('click');
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
   const retry = instance.current();
   assert.equal(retry.method, 'ui/message');
   assert.match(retry.params.content[0].text, /evidence\/approved\.json/);
   await instance.deliver({ id: retry.id, result: {} });
-  assert.equal(instance.getNode('handoff').hidden, true);
+  assert.equal(instance.getNode('approve').disabled, true);
 });
 
 test('重新打开已确认卡片时不自动通知，仍可由用户手动交接', async () => {
@@ -456,8 +483,8 @@ test('重新打开已确认卡片时不自动通知，仍可由用户手动交�
   await open(instance, sample({ mode: 'all', decision: 'APPROVED', decisionRef: { path: 'evidence/reopened.json' },
     items: [{ id: 'one', title: '布局', hasImage: false }] }));
   assert.equal(instance.requests.length, before);
-  assert.equal(instance.getNode('handoff').hidden, false);
-  instance.getNode('handoff').dispatch('click');
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
   const handoff = instance.current();
   assert.equal(handoff.method, 'ui/message');
   assert.match(handoff.params.content[0].text, /evidence\/reopened\.json/);
@@ -466,10 +493,10 @@ test('重新打开已确认卡片时不自动通知，仍可由用户手动交�
 test('整卡按钮随修改意见切换，提交失败后保留意见并允许重试', async () => {
   const instance = await panel();
   await open(instance, sample({ mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }] }));
-  assert.equal(instance.getNode('approve').textContent, '统一确认');
+  assert.equal(instance.getNode('approve').textContent, '确认');
   instance.getNode('feedback').value = '请调整标题位置';
   instance.getNode('feedback').dispatch('input');
-  assert.equal(instance.getNode('approve').textContent, '提交审阅结果');
+  assert.equal(instance.getNode('approve').textContent, '确认');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.arguments.feedback, '请调整标题位置');
@@ -479,9 +506,11 @@ test('整卡按钮随修改意见切换，提交失败后保留意见并允许�
   const retried = instance.current();
   await instance.deliver({ id: retried.id, result: { structuredContent: sample({
     mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }], decision: 'REJECTED', feedback: '请调整标题位置',
+    decisionRef: { path: 'evidence/rejected.json' },
   }) } });
   assert.match(instance.getNode('status').textContent, /等待调整/);
-  assert.equal(instance.current().id, retried.id);
+  assert.equal(instance.current().method, 'ui/message');
+  assert.match(instance.current().params.content[0].text, /evidence\/rejected\.json/);
 });
 
 test('拒绝伪造来源及不受支持的图片格式，图片可以重试', async () => {

@@ -18,7 +18,7 @@ export const SHOW_GLOBAL_ENTITIES_TOOL = 'show_stage4_global_entities';
 export const ENTITY_PANEL_UI = { resourceUri: ENTITY_FILE_URI };
 
 /** 面板操作对应已存在的 V1 审阅和回写流程。 */
-const ACTION = Object.freeze({ edit: 'edit_field', delete: 'delete_field', add: 'add_field', editEntity: 'edit_entity', deleteEntity: 'delete_entity', cancel: 'cancel_request', finalize: 'finalize' });
+const ACTION = Object.freeze({ edit: 'edit_field', delete: 'delete_field', deleteEntity: 'delete_entity', cancel: 'cancel_request', finalize: 'finalize' });
 const token = { type: 'string', pattern: '^[A-Za-z0-9_-]{32}$' };
 const sha = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 const string = { type: 'string' };
@@ -66,24 +66,14 @@ export const entityPanelTools = [
   },
 ];
 
-/** 确保令牌始终指向同一工作项和实体，面板拿到的是当前版本。 */
-function panelEntity(state, binding) {
+/** 令牌保持原工作项范围，单实体回写删除后仍可读回状态。 */
+function panelState(state, binding) {
   if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId) {
     throw new Error('审阅链接所指的模块已变更，请从当前方案重新生成链接');
   }
-  const entity = state.entities.find(({ key }) => key === binding.key);
-  if (!entity) throw new Error('审阅链接所指的数据实体已不存在');
-  return entity;
-}
-
-/** 只返回当前实体的定义以及封存所需的全局进度。 */
-function panelState(state, binding) {
   const reviewScope = state.reviewScope;
   const frozen = reviewScope === 'global' && Boolean(loadWork(binding.repo, binding.target.workItemPath).globalDataRef);
   if (!binding.key) {
-    if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId) {
-      throw new Error('审阅链接所指的模块已变更，请从当前方案重新生成链接');
-    }
     return {
       entities: state.entities, planSha256: state.planSha256, finalizedAt: state.finalizedAt,
       scopeName: reviewScope === 'global' ? '阶段 4 全局数据' : state.objectId,
@@ -93,24 +83,24 @@ function panelState(state, binding) {
         && !state.pendingRequests.length,
     };
   }
-  const entity = panelEntity(state, binding);
+  const entity = state.entities.find(({ key }) => key === binding.key);
+  const canConfirmScope = entity ? state.entities.length === 1 : state.entities.length === 0 && state.hasReview;
   return {
-    entity, planSha256: state.planSha256, finalizedAt: state.finalizedAt, scopeName: state.objectId, projectPath: binding.repo,
-    pendingCount: state.pendingRequests.filter(({ key }) => key === entity.key).length,
-    canFinalize: !state.finalizedAt && !state.pendingRequests.length && state.entities.length === 1,
+    ...(entity ? { entity } : { entities: [], entityRemoved: true }),
+    planSha256: state.planSha256, finalizedAt: state.finalizedAt, scopeName: state.objectId, projectPath: binding.repo,
+    pendingCount: state.pendingRequests.filter(({ key }) => key === binding.key).length,
+    canFinalize: !state.finalizedAt && !state.pendingRequests.length && canConfirmScope,
   };
 }
 
-/** 将界面按钮的实际动作转为原有证据格式，只有修改和新增需要自然语言说明。 */
+/** 将卡片动作转为审阅记录，整实体删除和字段删除分别绑定其目标。 */
 function panelDecision(args, entity) {
   const { action, planSha256, sha256, fieldId, description } = args;
   const base = { planSha256, sha256, key: entity.key };
   if (action === ACTION.cancel) return { ...base, cancelRequest: args.requestId };
-  if (action === ACTION.editEntity) return { ...base, description, editEntity: true };
   if (action === ACTION.deleteEntity) return { ...base, deleteEntity: true };
   if (action === ACTION.delete) return { ...base, fieldChange: { action: 'delete', fieldId } };
   if (action === ACTION.edit) return { ...base, fieldChange: { action: 'edit', fieldId, description } };
-  if (action === ACTION.add) return { ...base, fieldChange: { action: 'add', description } };
   throw new Error('不支持的数据实体审阅操作');
 }
 
@@ -124,7 +114,7 @@ async function submitPanel(binding, args, signal) {
   }
   const decisionRef = `codex-panel:${randomUUID()}`;
   if (args.action === ACTION.finalize) {
-    if (binding.key && current.entity.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
+    if (binding.key && current.entity?.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
     if (!current.canFinalize) throw new Error('仍有待确认的实体或待回写请求');
     return panelState(await finalizeEntityReview(repo, target, { planSha256: args.planSha256, decisionRef, confirmAll: true }, { signal }), binding);
   }

@@ -9,6 +9,7 @@ import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
 import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-preview.mjs';
+import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import {
   animationCardState, exportV4Animation, loadV4Animation, normalizeV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
 } from './v4-frame-animation.mjs';
@@ -290,7 +291,8 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
     }
     const artifacts = reviewArtifacts(repo, item, verifyFiles);
     const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles);
-    return { id, title: item.title, ...(item.description !== undefined ? { description: item.description } : {}),
+    return { id, title: item.title, ...(item.description !== undefined
+      ? { description: item.description, descriptionHtml: renderWorkshopMarkdown(item.description) } : {}),
       hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
       ...(artifacts && { artifacts }), ...(children && { children }) };
   });
@@ -320,8 +322,15 @@ function reviewArtifacts(repo, item, verifyFiles) {
     throw new WorkflowError('审阅项的产物引用必须是数组');
   }
   return item.artifacts?.map((ref) => {
-    const { path, sha256 } = verifyFiles ? readReferenced(repo, ref, `审阅项 ${item.id} 的产物`) : ref;
-    return { path, sha256 };
+    // 生成卡片快照时核验 Markdown 摘要后解析，逐帧和图像读取无需加载全部正文。
+    const markdown = /\.(?:md|markdown)$/i.test(ref?.path ?? '');
+    const { path, sha256, bytes } = verifyFiles
+      ? readReferenced(repo, ref, `审阅项 ${item.id} 的产物`, markdown ? 1024 * 1024 : undefined) : ref;
+    if (!markdown || !verifyFiles) return { path, sha256 };
+    let content;
+    try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { throw new WorkflowError(`审阅项 ${item.id} 的 Markdown 必须是 UTF-8`); }
+    return { path, sha256, html: renderWorkshopMarkdown(content) };
   });
 }
 
@@ -336,7 +345,7 @@ function readReviewChildren(repo, children, seen, verifyFiles) {
     const title = text(child.title, '审阅子项标题', 300);
     const description = child.description === undefined ? '' : text(child.description, '审阅子项说明', 4000);
     const artifacts = reviewArtifacts(repo, child, verifyFiles);
-    return { id, title, description, ...(artifacts && { artifacts }) };
+    return { id, title, description, descriptionHtml: renderWorkshopMarkdown(description), ...(artifacts && { artifacts }) };
   });
 }
 
@@ -390,10 +399,14 @@ function currentDecision(binding, slot) {
 /** 返回审阅项投影和真实决定，令牌仅供对应卡片使用。 */
 function panelState(binding, content, slot, token) {
   const decision = currentDecision(binding, slot);
+  // 只在展示投影中添加 HTML，结构化修改和持久化决定仍使用原始说明。
+  const v3 = content.v3?.elements ? { ...content.v3, elements: content.v3.elements.map((entry) => ({
+    ...entry, ...(entry.description !== undefined && { descriptionHtml: renderWorkshopMarkdown(entry.description) }),
+  })) } : content.v3;
   return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
-    ...(content.v3 ? { v3: content.v3 } : {}),
+    ...(v3 ? { v3 } : {}),
     ...(decision?.feedback ? { feedback: decision.feedback } : {}),
     ...(decision?.selectedId ? { selectedId: decision.selectedId } : {}),
     ...(decision?.changes?.length ? { changes: decision.changes } : {}),
@@ -745,7 +758,7 @@ async function submit(args, signal) {
     const changes = content.v3 ? normalizeV3Changes(current.kind, content.v3, args.changes) : [];
     // 变更是对当前工件的返工指令，确认必须对应用户看到且无需修改的版本。
     if (args.decision === 'REJECTED' && !feedback && !changes.length) throw new WorkflowError('请填写修改意见或提交实际修改');
-    if (args.decision === 'APPROVED' && content.v3 && (changes.length || feedback)) {
+    if (args.decision === 'APPROVED' && (changes.length || feedback)) {
       throw new WorkflowError('请先提交修改，待新工件生成后确认');
     }
     const selectedId = args.selectedId;

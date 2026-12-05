@@ -210,10 +210,11 @@ export function readEntityPanelLink(token) {
     || (record.target.workItemPath !== undefined && typeof record.target.workItemPath !== 'string')) {
     throw new WorkflowError('实体链接记录格式无效');
   }
-  const state = inspectEntityReview(record.repo, record.target);
+  const state = inspectEntityReview(record.repo, record.target, { linkedEntityKey: record.key });
   if (state.reviewScope === 'global' && !record.target.workItemPath) throw new WorkflowError('全局数据审阅令牌缺少工作项绑定');
+  // 仅有删除记录的缺失实体可继续读回，普通失效链接仍需重新生成。
   if (state.workItemId !== record.workItemId || state.objectId !== record.objectId
-    || (record.key !== undefined && !state.entities.some((entity) => entity.key === record.key))) {
+    || (record.key !== undefined && !state.linkedEntityDeletion && !state.entities.some(({ key }) => key === record.key))) {
     throw new WorkflowError('实体链接所绑定的项目、工作项或数据实体已变化');
   }
   return {

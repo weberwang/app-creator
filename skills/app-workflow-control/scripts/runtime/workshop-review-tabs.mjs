@@ -44,8 +44,28 @@ function storageRoot({ create = true } = {}) {
 function visibleTabs(value) {
   /** 即使无需显示标签，单项和父级下的子项也可以独立编辑。 */
   const peers = (items, label, prefix = '') => (items || []).flatMap((row) => [
-    { id: `${prefix}${row.id}`, label: row[label] }, ...peers(row.children, 'title', prefix),
+    { id: `${prefix}${row.id}`, label: row.feedbackLabel ?? row[label] },
+    ...globalFields(row.globalEntities), ...peers(row.children, 'title', prefix),
   ]);
+  /** 保存实体与字段的从属关系，避免同一份反馈同时要求删除实体和修改其字段。 */
+  const globalFields = (entities) => (entities || []).flatMap((entity) => [
+    { id: entity.id, label: entity.title, fieldIds: (entity.children || []).map(({ id }) => id) },
+    ...(entity.children || []).map((field) => ({ id: field.id, label: field.feedbackLabel ?? field.title, entityId: entity.id })),
+  ]);
+  if (value.reviewKind === 'technical-plan') {
+    /** 章节意见跟随实际页签，数据章节允许删除实体及分别审阅其字段。 */
+    const sectionTabs = (items = [], visible = true, parentData = false) => items.flatMap((item) => {
+      const childrenVisible = visible && Boolean(item.children?.some((child) => child.children?.length));
+      const data = parentData || Boolean(item.globalEntities?.length);
+      const containsData = item.children?.some((child) => child.globalEntities?.length);
+      return [
+        ...(visible && !data && !containsData ? [{ id: item.id, label: item.title, noteOnly: true }] : []),
+        ...globalFields(item.globalEntities),
+        ...sectionTabs(item.children, childrenVisible, data),
+      ];
+    });
+    return [...globalFields(value.globalEntities), ...sectionTabs(value.items)];
+  }
   if (value.v3) return [...peers(value.v3.elements, 'title'), ...peers(value.v3.nodes, 'title', 'layout:'),
     ...peers(value.v3.nodes, 'title', 'layout-note:'),
     ...peers(value.items, 'title', 'material:')];
@@ -65,14 +85,14 @@ function visibleTabs(value) {
       typeof id === 'string' && id.startsWith('ai-') && typeof styleId === 'string' && styleId), 'label', 'palette:');
   }
   if (value.presets || value.palettes) return [...peers(value.presets, 'label', 'style:'), ...peers(value.palettes, 'label', 'palette:')];
-  return peers(value.options, 'label').concat(peers(value.items, 'title'));
+  return [...peers(value.options, 'label'), ...peers(value.items, 'title'), ...globalFields(value.globalEntities)];
 }
 
 /** 令牌定位当前审阅，稿件指纹让重新打开同一版时仍可读到已保存操作。 */
 export async function attachWorkshopReviewTabs(value, context) {
   if (value?.decision !== 'PENDING' || !TOKEN.test(value.token ?? '')) return value;
   const tabs = visibleTabs(value);
-  if (!tabs.length && value.reviewKind !== 'global-style') return value;
+  if (!tabs.length && !['global-style', 'technical-plan'].includes(value.reviewKind)) return value;
   const { token, ...snapshot } = value;
   const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
   const root = storageRoot();
@@ -81,8 +101,9 @@ export async function attachWorkshopReviewTabs(value, context) {
   if (exists) {
     if (readJson(root, path, '审阅标签绑定').scope !== scope) throw new WorkflowError('审阅标签令牌已绑定另一版本');
   }
-  const binding = { scope, tabs, ...(value.reviewKind === 'global-style' && { presetPolicy: 'stage4' }) };
-  if (!exists || binding.presetPolicy === 'stage4') await atomicWriteJson(root, path, binding);
+  const binding = { scope, tabs, ...(value.reviewKind === 'global-style' && { presetPolicy: 'stage4' }),
+    ...(value.reviewKind === 'technical-plan' && { scopedTechnicalPlan: true }) };
+  if (!exists || binding.presetPolicy === 'stage4' || binding.scopedTechnicalPlan) await atomicWriteJson(root, path, binding);
   return { ...value, tabReview: { token, edits: readEdits(root, scope, binding).edits } };
 }
 
@@ -90,8 +111,21 @@ export async function attachWorkshopReviewTabs(value, context) {
 function readEdits(root, scope, binding) {
   const path = `drafts/${scope}.json`;
   const content = existsSync(join(root, path)) ? readJson(root, path, '审阅标签草稿') : { edits: [] };
-  const allowed = binding?.presetPolicy === 'stage4' ? new Set(binding.tabs.map(({ id }) => id)) : null;
+  // 技术方案按章节、实体和字段的展示顺序组织反馈。
+  const allowed = binding?.presetPolicy === 'stage4' || binding?.scopedTechnicalPlan ? new Set(binding.tabs.map(({ id }) => id)) : null;
+  if (binding?.scopedTechnicalPlan) return { path, ...content, edits: orderedTechnicalEdits(binding.tabs, content.edits) };
   return { path, ...content, edits: allowed ? content.edits.filter(({ id }) => allowed.has(id)) : content.edits };
+}
+
+/** 只收集当前稿件中允许的操作，顺序与方案页签和字段顺序一致。 */
+function orderedTechnicalEdits(tabs, edits) {
+  const saved = new Map(edits.map((item) => [item.id, item]));
+  return tabs.flatMap(({ id, noteOnly, fieldIds }) => {
+    const edit = saved.get(id);
+    if (edit?.operation === 'edit' && !fieldIds) return [edit];
+    if (edit?.operation === 'delete' && !noteOnly) return [edit];
+    return [];
+  });
 }
 
 /** 旧标签绑定未记录审阅类型，通过原审阅令牌重新读取方案，禁止旧卡继续编辑预设。 */
@@ -144,14 +178,27 @@ export async function saveWorkshopReviewTab(args, signal) {
   const root = storageRoot();
   const binding = stage4Binding(args.token, readJson(root, `bindings/${args.token}.json`, '审阅标签绑定'));
   const { scope, tabs } = binding;
-  const tab = tabs.find(({ id }) => id === args.id);
-  if (!tab || !SCOPE.test(scope)) throw new WorkflowError('当前审阅不包含该标签');
+  if (!SCOPE.test(scope)) throw new WorkflowError('当前审阅不包含该标签');
   return withWorkLock(root, `tabs-${scope}`, async () => {
     signal?.throwIfAborted();
     const { path, edits, submitted } = readEdits(root, scope, binding);
     if (submitted) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
-    const next = edits.filter(({ id }) => id !== args.id);
-    if (args.operation !== 'clear') next.push(savedEntry(args, tab));
+    const tab = tabs.find(({ id }) => id === args.id);
+    if (!tab) throw new WorkflowError('当前审阅不包含该标签操作');
+    if (tab.noteOnly && args.operation === 'delete') throw new WorkflowError('方案章节只支持填写修改说明');
+    if (tab.fieldIds && args.operation === 'edit') throw new WorkflowError('实体只支持删除或撤销');
+    let next = edits.filter(({ id }) => id !== args.id);
+    if (args.operation !== 'clear') {
+      // 在草稿锁内复核父子请求，防止两张卡片同时提交互相冲突的操作。
+      if (tab.fieldIds?.some((fieldId) => edits.some(({ id }) => id === fieldId))) {
+        throw new WorkflowError('请先撤销该实体已保存的属性操作');
+      }
+      if (tab.entityId && edits.some(({ id, operation }) => id === tab.entityId && operation === 'delete')) {
+        throw new WorkflowError('请先撤销该实体的删除操作');
+      }
+      next.push(savedEntry(args, tab));
+    }
+    if (binding.scopedTechnicalPlan) next = orderedTechnicalEdits(tabs, next);
     // 最终反馈仍走已有审阅工具的长度合同，保存时给出即时错误。
     if (next.filter(needsRework).map(formatWorkshopTabFeedback).join('\n').length > MAX_FEEDBACK) {
       throw new WorkflowError('待提交的标签操作合计超过 4000 字');
@@ -181,6 +228,7 @@ export async function withWorkshopTabSubmission(args, operation) {
       }
     }
     const feedback = edits.filter(needsRework);
+    // 文字方案的修改说明可随整卡直接提交，已保存的逐项操作仍须完整包含。
     if (feedback.length && (args.decision === 'APPROVED' || feedback.some((edit) =>
       !args.feedback?.includes(formatWorkshopTabFeedback(edit))
       || (edit.change && !args.changes?.some((change) => isDeepStrictEqual(change, edit.change)))))) {
@@ -199,5 +247,6 @@ function needsRework(edit) {
 
 /** 反馈同时注明稳定标识和用户看到的标题，便于回写准确对象。 */
 function formatWorkshopTabFeedback(edit) {
-  return `${edit.operation === 'delete' ? '删除' : '修改'}「${edit.label}」[${edit.id}]${edit.description ? `：${edit.description}` : ''}`;
+  const action = { edit: '修改', delete: '删除' }[edit.operation];
+  return `${action}「${edit.label}」[${edit.id}]${edit.description ? `：${edit.description}` : ''}`;
 }

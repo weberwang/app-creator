@@ -65,7 +65,7 @@
     <p id="subtitle" class="muted"></p>
     <nav id="item-nav" class="item-nav" aria-label="审阅材料"></nav>
     <p id="item-title"></p>
-    <p id="item-description" class="item-description"></p>
+    <div id="item-description" class="item-description"></div>
     <div id="tab-actions"></div>
     <ul id="artifacts" class="artifacts"></ul>
     <p id="image-status" class="muted" role="status"></p>
@@ -92,9 +92,9 @@
         <div id="detail" class="detail">
           <h2 id="detail-title"></h2>
           <div id="decomposition-detail" hidden>
-            <label for="description">拆解说明</label>
+            <div id="description-preview" hidden></div>
+            <label for="description">修改说明</label>
             <textarea id="description" maxlength="4000"></textarea>
-            <p id="description-preview" hidden></p>
             <div id="bounds-fields" class="fields"></div>
             <p id="bounds-help" class="muted"></p>
             <button id="delete" type="button">删除此编号</button>
@@ -123,19 +123,19 @@
     <label for="feedback">补充修改意见</label>
     <textarea id="feedback" maxlength="4000" placeholder="说明其他需要调整的内容"></textarea>
     <div class="actions">
-      <button id="approve" type="button">统一确认</button>
-      <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+      <button id="approve" type="button">确认</button>
     </div>
   </article>
 </main>
 <!-- WORKSHOP_REVIEW_TABS -->
+<!-- WORKSHOP_REVIEW_MARKDOWN -->
 <script>
 'use strict';
 const ids = ['connection', 'review', 'title', 'subtitle', 'item-nav', 'item-title', 'item-description', 'artifacts',
   'image-status', 'image-frame', 'image', 'image-size', 'image-retry',
   'list-title', 'tree-tip', 'root-drop', 'entries', 'layout-grid', 'preview-section', 'preview-title', 'preview-help', 'canvas', 'detail-title', 'decomposition-detail',
   'description', 'bounds-fields', 'bounds-help', 'delete', 'save-entry', 'save-layout', 'tab-actions', 'layout-detail', 'parent', 'preset', 'fields', 'size-help', 'status', 'notice', 'feedback',
-  'approve', 'handoff'];
+  'approve'];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const pending = new Map();
 const images = new Map();
@@ -237,11 +237,9 @@ function status() {
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认当前版本。'
     : snapshot.decision === 'REJECTED' ? '已提交修改，等待调整后重新审阅。'
       : changed ? '存在待提交修改。' : '等待审阅。';
-  el.approve.textContent = changed ? '提交审阅结果' : '统一确认';
-  el.approve.disabled = busy || complete || tabEdits.pending() || unsaved;
+  el.approve.textContent = '确认';
+  el.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || unsaved);
   el.feedback.disabled = busy || complete;
-  el.handoff.hidden = !complete || handoffSent;
-  el.handoff.disabled = busy || handoffSent;
   el['save-entry'].hidden = snapshot.kind !== 'decomposition' || !requireSavedEdits;
   el['save-entry'].disabled = busy || complete || JSON.stringify(edits.find((item) => item.id === selected))
     === JSON.stringify(saved.find((item) => item.id === selected));
@@ -322,9 +320,17 @@ function selectItem(itemId) {
     status: tabEdits.status(`material:${entry.id}`) })), item.id);
   renderTabActions();
   el['item-title'].textContent = item.title;
-  el['item-description'].textContent = item.description || '';
+  renderWorkshopReviewMarkdown(el['item-description'], item.descriptionHtml, item.description || '');
   el.artifacts.replaceChildren();
-  for (const artifact of item.artifacts || []) el.artifacts.append(make('li', artifact.path));
+  for (const artifact of item.artifacts || []) {
+    const entry = make('li', artifact.path);
+    if (typeof artifact.html === 'string') {
+      const body = make('div');
+      renderWorkshopReviewMarkdown(body, artifact.html);
+      entry.append(body);
+    }
+    el.artifacts.append(entry);
+  }
   el.artifacts.hidden = !item.artifacts?.length;
   el['image-frame'].classList.toggle('original', false);
   el['image-size'].textContent = '查看原始尺寸';
@@ -577,8 +583,10 @@ function renderDetail() {
   if (snapshot.kind === 'decomposition') {
     el.description.value = item.description;
     const descriptionPreview = document.getElementById('description-preview');
-    descriptionPreview.textContent = item.description || '';
-    descriptionPreview.hidden = !window.workshopEditorPreview || !descriptionPreview.textContent;
+    const originalEntry = original.find((entry) => entry.id === item.id);
+    renderWorkshopReviewMarkdown(descriptionPreview,
+      originalEntry?.descriptionHtml, originalEntry?.description || '');
+    descriptionPreview.hidden = !originalEntry?.description;
     el.description.disabled = complete || item.deleted;
     el.delete.textContent = item.deleted ? '撤销删除' : '删除此编号';
     el.delete.disabled = complete;
@@ -714,7 +722,8 @@ function openResult(result) {
 
 /** 按用户点击提交决定，失败时保留所有修改。 */
 async function submit() {
-  if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+  if (!snapshot || busy) return;
+  if (snapshot.decision !== 'PENDING') return handoff();
   if (tabEdits.pending()) return;
   const saved = tabEdits.changes();
   const edits = changes();
@@ -727,7 +736,7 @@ async function submit() {
   const feedback = [savedFeedback, el.feedback.value.trim()].filter(Boolean).join('\n\n');
   const decision = (edits.length || feedback) ? 'REJECTED' : 'APPROVED';
   busy = true;
-  let approved = false;
+  let savedDecision = false;
   render();
   try {
     const result = await request('tools/call', { name: 'submit_stage5_review',
@@ -736,12 +745,12 @@ async function submit() {
     const next = result?.structuredContent;
     if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
     snapshot = next;
-    approved = decision === 'APPROVED';
+    savedDecision = true;
     el.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改，请交给 Codex 处理。';
   } catch (error) { el.notice.textContent = error.message; }
   finally { busy = false; render(); }
-  // 整卡确认保存成功后再交接，草稿编辑和撤销只更新当前卡片。
-  if (approved) await handoff();
+  // 整卡决定保存成功后再交接，失败时可再次点击确认。
+  if (savedDecision) await handoff();
 }
 
 /** 用户主动通知 Codex 读取已经持久化的决定。 */
@@ -849,7 +858,6 @@ el['image-retry'].addEventListener('click', () => {
 });
 el.feedback.addEventListener('input', status);
 el.approve.addEventListener('click', () => { void submit(); });
-el.handoff.addEventListener('click', () => { void handoff(); });
 // 重读同一审阅的已保存结果，保留卡片的独立会话边界。
 window.addEventListener('workshop-editor-updated', ({ detail }) => {
   if (!snapshot || detail?.token !== snapshot.token || detail.kind !== snapshot.kind) return;

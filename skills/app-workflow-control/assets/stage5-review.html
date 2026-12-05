@@ -50,7 +50,7 @@
       <nav id="item-nav" class="item-nav" role="tablist" aria-label="审阅项"></nav>
       <section id="item-panel" class="item" aria-labelledby="item-title">
         <h2 id="item-title"></h2>
-        <p id="item-description" class="description"></p>
+        <div id="item-description" class="description"></div>
         <p id="image-status" class="meta" role="status"></p>
         <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
         <p id="image-dimensions" class="meta" hidden></p>
@@ -76,12 +76,12 @@
       <label for="feedback">修改说明</label>
       <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       <div class="actions">
-        <button id="approve" type="button">统一确认</button>
-        <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+        <button id="approve" type="button">确认</button>
       </div>
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
+  <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <script>
     'use strict';
     /* V4_MODEL_VIEWER */
@@ -101,7 +101,6 @@
       selectionLabel: document.getElementById('selection-label'), selection: document.getElementById('selection'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      handoff: document.getElementById('handoff'),
     };
     const pending = new Map();
     const images = new Map();
@@ -122,14 +121,35 @@
       return result.structuredContent;
     }
     const tabs = createWorkshopReviewTabs({ list: elements.itemNav, panel: document.getElementById('item-panel'), onSelect: activate });
-    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: renderTabActions });
+    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: renderTabActions,
+      renderDescription: renderChildDescription });
+
+    /** 子项正文和工件路径分别建节点，附件正文只采用后端核验后的 HTML。 */
+    function renderChildDescription(node, text, html, entry) {
+      node.replaceChildren();
+      if (entry.body || typeof html === 'string') {
+        const body = make('div', 'description');
+        renderWorkshopReviewMarkdown(body, html, entry.body || '');
+        node.append(body);
+      }
+      for (const artifact of entry.artifacts || []) {
+        const line = make('div', 'description', artifact.path);
+        if (typeof artifact.html === 'string') {
+          const body = make('div', 'description');
+          renderWorkshopReviewMarkdown(body, artifact.html);
+          line.append(body);
+        }
+        node.append(line);
+      }
+    }
 
     /** 保存操作时只刷新标签和操作区，避免重新加载图片或模型。 */
     function renderTabActions() {
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
       if (!item) return;
-      const children = item.children?.map(({ id, title, description, artifacts }) => ({
-        id, label: title, description: [description, ...(artifacts || []).map(({ path }) => path)].filter(Boolean).join('\n'),
+      const children = item.children?.map(({ id, title, description, descriptionHtml, artifacts }) => ({
+        id, label: title, body: description, descriptionHtml, artifacts,
+        description: [description, ...(artifacts || []).map(({ path }) => path)].filter(Boolean).join('\n'),
       }));
       const rows = children || (snapshot.tabReview ? [{ id: item.id, label: item.title }] : []);
       tabEdits.renderGrid(snapshot.tabReview, rows, busy || snapshot.decision !== 'PENDING');
@@ -168,11 +188,10 @@
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
-      elements.approve.textContent = needsRevision ? '提交审阅结果' : '统一确认';
-      elements.approve.disabled = busy || complete || tabEdits.pending() || (!needsRevision && snapshot.mode === 'select-one' && !selectedItemId);
+      elements.approve.textContent = '确认';
+      elements.approve.disabled = busy || (complete ? handoffSent
+        : tabEdits.pending() || (!needsRevision && snapshot.mode === 'select-one' && !selectedItemId));
       elements.selection.disabled = busy || complete;
-      elements.handoff.hidden = !complete || handoffSent;
-      elements.handoff.disabled = busy || handoffSent;
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
@@ -182,9 +201,17 @@
       if (!item) return;
       renderTabActions();
       elements.itemTitle.textContent = item.title;
-      elements.description.textContent = item.description || '';
+      renderWorkshopReviewMarkdown(elements.description, item.descriptionHtml, item.description || '');
       elements.artifacts.replaceChildren();
-      for (const artifact of item.artifacts || []) elements.artifacts.append(make('li', '', artifact.path));
+      for (const artifact of item.artifacts || []) {
+        const entry = make('li', '', artifact.path);
+        if (typeof artifact.html === 'string') {
+          const body = make('div', 'description');
+          renderWorkshopReviewMarkdown(body, artifact.html);
+          entry.append(body);
+        }
+        elements.artifacts.append(entry);
+      }
       elements.artifacts.hidden = !item.artifacts?.length;
       elements.selectionLabel.hidden = snapshot.mode !== 'select-one';
       elements.selection.checked = item.id === selectedItemId;
@@ -314,7 +341,8 @@
 
     /** 真实按钮操作才会提交审阅，失败时保留当前意见及选项。 */
     async function submit() {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+      if (!snapshot || busy) return;
+      if (snapshot.decision !== 'PENDING') return handoff();
       if (tabEdits.pending()) return;
       const feedback = [tabEdits.feedback(), elements.feedback.value.trim()].filter(Boolean).join('\n\n');
       const decision = feedback ? 'REJECTED' : 'APPROVED';
@@ -324,7 +352,7 @@
         return;
       }
       busy = true;
-      let approved = false;
+      let saved = false;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
       renderTabActions();
@@ -338,7 +366,7 @@
         const next = result?.structuredContent;
         if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
         snapshot = next;
-        approved = decision === 'APPROVED';
+        saved = true;
         elements.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
@@ -347,8 +375,8 @@
         busy = false;
         renderTabActions();
       }
-      // 确认已由服务端保存后再通知当前对话，失败时保留手动重试入口。
-      if (approved) await handoff();
+      // 已保存的决定才交接，通知失败后可再次点击确认。
+      if (saved) await handoff();
     }
 
     /** 用户主动通知对话继续处理已经持久化的决定。 */
@@ -430,7 +458,6 @@
     });
     elements.feedback.addEventListener('input', renderStatus);
     elements.approve.addEventListener('click', () => { void submit(); });
-    elements.handoff.addEventListener('click', () => { void handoff(); });
     // 在当前审阅会话内接收编辑器回传，避免处理其他卡片的快照。
     window.addEventListener('workshop-editor-updated', ({ detail }) => {
       if (!snapshot || detail?.token !== snapshot.token || !Array.isArray(detail.items)) return;

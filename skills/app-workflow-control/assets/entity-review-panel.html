@@ -9,7 +9,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; color: CanvasText; background: Canvas; }
     main { max-width: 1100px; margin: auto; padding: 20px; }
-    header, .actions, .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     header { justify-content: space-between; }
     h1, h2, p { margin: 0; }
     h1 { font-size: 1.25rem; }
@@ -22,27 +22,25 @@
     .entity-tab[aria-selected="true"] { border-bottom-color: Highlight; font-weight: 600; }
     .entity-tab-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .entity-tab-status { display: block; color: GrayText; font-size: 0.8rem; font-weight: 400; }
+    .entity-attributes { display: grid; grid-template-columns: minmax(4em, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 10px 0; }
+    .entity-attributes[hidden] { display: none; }
+    .entity-attributes dt { color: GrayText; }
+    .entity-attributes dd { margin: 0; overflow-wrap: anywhere; }
     .notice { min-height: 1.5em; margin-top: 10px; overflow-wrap: anywhere; }
     .error { color: #a5001d; }
     @media (prefers-color-scheme: dark) { .error { color: #ffabb7; } }
-    .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 10px; margin-top: 10px; }
-    .field-card { min-width: 0; border: 1px solid GrayText; border-radius: 4px; padding: 12px; overflow-wrap: anywhere; }
-    .field-card h3 { margin: 0; font-size: 1rem; }
-    .field-card .meaning { margin: 8px 0; white-space: pre-wrap; }
     button, textarea { font: inherit; color: CanvasText; background: Canvas; }
     button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; }
     button:disabled { opacity: 0.55; }
     textarea { width: 100%; resize: vertical; min-height: 5rem; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
-    label { display: block; font-weight: 600; margin-bottom: 6px; }
-    .field-note { display: block; color: GrayText; margin-top: 6px; white-space: pre-wrap; }
-    .add-form { margin-top: 10px; }
-    .add-form .actions { margin-top: 8px; }
     .final { border-top: 1px solid GrayText; padding-top: 16px; }
     @media (max-width: 600px) { main { padding: 14px; } }
   </style>
 </head>
 <body>
   <p id="connection-status" class="notice" role="status">正在连接 Codex…</p>
+  <!-- WORKSHOP_ENTITY_FIELDS -->
+  <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <!-- APP_WORKSHOP_VIEW -->
   <main id="entity-review" hidden>
     <header>
@@ -56,44 +54,15 @@
       <h2>已走查的数据流</h2>
       <ul id="entity-global-flow-list"></ul>
     </section>
-    <div id="entity-tabs" class="entity-tabs" role="tablist" aria-label="模块数据实体" hidden></div>
+    <div id="entity-tabs" class="entity-tabs" role="tablist" aria-label="数据实体" hidden></div>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <section id="details" hidden>
-      <h2>数据属性</h2>
-      <p id="entity-description"></p>
-      <div id="entity-actions" class="actions" hidden>
-        <button id="entity-edit" type="button">修改实体</button>
-        <button id="entity-delete" type="button">删除实体</button>
-        <button id="entity-revert" type="button" hidden>撤销实体修改</button>
-      </div>
-      <div id="entity-editor" class="add-form" hidden>
-        <label for="entity-edit-description">实体修改说明</label>
-        <textarea id="entity-edit-description"></textarea>
-        <div class="actions">
-          <button id="entity-save" type="button">保存实体修改</button>
-          <button id="entity-cancel" type="button">取消</button>
-        </div>
-      </div>
-      <p id="entity-change-note" class="field-note" aria-live="polite"></p>
-      <div id="fields" class="field-grid" aria-label="数据属性"></div>
-      <p id="empty-fields" class="meta" hidden>当前实体没有属性。</p>
-      <div id="pending-additions" aria-live="polite"></div>
-      <form id="add-form" class="add-form">
-        <label for="add-description">新增属性说明</label>
-        <textarea id="add-description" placeholder="用自然语言描述需要新增的属性"></textarea>
-        <div class="actions">
-          <button id="add-button" type="submit">新增属性</button>
-          <button id="add-clear" type="button" hidden>清除草稿</button>
-          <button id="add-current" type="button" hidden>基于当前版本继续</button>
-        </div>
-        <p id="add-note" class="meta"></p>
-      </form>
+      <!-- WORKSHOP_ENTITY_REVIEW -->
+      <dl id="entity-attributes" class="entity-attributes" hidden></dl>
     </section>
     <section id="final-section" class="final" hidden>
       <div class="actions">
-        <button id="handoff" type="button" hidden>提交审阅结果</button>
-        <button id="finalize" type="button">统一确认</button>
-        <button id="continue-retry" type="button" hidden>重试继续工作流</button>
+        <button id="finalize" type="button">确认</button>
       </div>
       <p id="final-note" class="meta"></p>
     </section>
@@ -109,26 +78,16 @@
       connection: document.getElementById('connection-status'),
       name: document.getElementById('entity-name'), summary: document.getElementById('summary'),
       globalFlows: document.getElementById('entity-global-flows'), globalFlowList: document.getElementById('entity-global-flow-list'),
-      description: document.getElementById('entity-description'), notice: document.getElementById('notice'),
-      entityActions: document.getElementById('entity-actions'), entityEdit: document.getElementById('entity-edit'),
-      entityDelete: document.getElementById('entity-delete'), entityRevert: document.getElementById('entity-revert'), entityEditor: document.getElementById('entity-editor'),
-      entityEditDescription: document.getElementById('entity-edit-description'), entitySave: document.getElementById('entity-save'),
-      entityCancel: document.getElementById('entity-cancel'), entityChangeNote: document.getElementById('entity-change-note'),
+      attributes: document.getElementById('entity-attributes'),
+      notice: document.getElementById('notice'),
       refresh: document.getElementById('refresh'), tabs: document.getElementById('entity-tabs'), details: document.getElementById('details'),
-      fields: document.getElementById('fields'), emptyFields: document.getElementById('empty-fields'),
-      pendingAdditions: document.getElementById('pending-additions'), addForm: document.getElementById('add-form'),
-      addDescription: document.getElementById('add-description'), addButton: document.getElementById('add-button'),
-      addClear: document.getElementById('add-clear'), addCurrent: document.getElementById('add-current'), addNote: document.getElementById('add-note'),
-      handoff: document.getElementById('handoff'),
-      continueRetry: document.getElementById('continue-retry'),
       finalSection: document.getElementById('final-section'), finalize: document.getElementById('finalize'),
       finalNote: document.getElementById('final-note'),
     };
     const pendingCalls = new Map();
     const fieldDrafts = new Map();
     const editingFields = new Map();
-    const addDrafts = new Map();
-    const entityDrafts = new Map();
+    const entityReview = createWorkshopEntityReview(submitAction);
     const tabButtons = new Map();
     const statusLabels = { pending: '待确认', confirmed: '已确认', 'change-requested': '等待回写' };
     let nextId = 0;
@@ -278,22 +237,6 @@
       }
     }
 
-    /** 唯一标识编辑草稿，避免在实体之间串用说明。 */
-    function draftKey(entityKey, fieldId) {
-      return JSON.stringify([entityKey, fieldId]);
-    }
-
-    /** 构造带属性名的按钮，方便键盘和读屏操作。 */
-    function fieldButton(label, name, disabled, onClick) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.setAttribute('aria-label', `${label}属性 ${name}`);
-      button.disabled = disabled;
-      button.addEventListener('click', onClick);
-      return button;
-    }
-
     /** 提交用户点击的操作，失败时保留草稿和原有数据。 */
     async function submitAction(action, extra = {}, onSuccess = () => {}) {
       if (busy || !currentState || !selectedToken) return;
@@ -325,8 +268,6 @@
           finalize: '已完成统一确认。',
           edit_field: '属性修改已提交，等待 Codex 回写。',
           delete_field: '属性删除已提交，等待 Codex 回写。',
-          add_field: '新增属性已提交，等待 Codex 回写。',
-          edit_entity: '实体修改已提交，等待 Codex 回写。',
           delete_entity: '实体删除已提交，等待 Codex 回写。',
           cancel_request: '已撤销待回写请求。',
         };
@@ -337,115 +278,6 @@
         busy = false;
         render();
       }
-    }
-
-    /** 在网格中展示实际数据和待回写请求，独立管理各项草稿。 */
-    function renderFields(entity, finalized) {
-      const fields = Array.isArray(entity.fields) ? entity.fields : [];
-      const changes = Array.isArray(entity.pendingFieldChanges) ? entity.pendingFieldChanges : [];
-      elements.fields.replaceChildren();
-      elements.emptyFields.hidden = fields.length > 0;
-      for (const field of fields) {
-        const row = document.createElement('article');
-        row.className = 'field-card';
-        const name = document.createElement('h3');
-        name.textContent = field.name || field.id;
-        const type = document.createElement('p');
-        type.textContent = field.type || '未填写';
-        const meaning = document.createElement('div');
-        meaning.className = 'meaning';
-        const actions = document.createElement('div');
-        const group = document.createElement('div');
-        group.className = 'row-actions';
-        const change = changes.find((item) => item.fieldId === field.id);
-        const key = draftKey(entity.key, field.id);
-        const draft = fieldDrafts.get(key);
-        const stale = Boolean(draft && draft.sha256 !== entity.sha256);
-        const disabled = busy || finalized || Boolean(change) || Boolean(entity.pendingEntityChange);
-        if (editingFields.get(entity.key) === field.id && draft) {
-          const input = document.createElement('textarea');
-          input.setAttribute('aria-label', `${field.name || field.id}的说明`);
-          input.value = draft.description;
-          input.disabled = disabled;
-          input.addEventListener('input', () => {
-            draft.description = input.value;
-            renderReviewActions();
-          });
-          meaning.append(input);
-          if (stale) {
-            const note = document.createElement('span');
-            note.className = 'field-note';
-            note.textContent = '实体已更新，请核对后基于当前版本继续编辑。';
-            meaning.append(note);
-            group.append(fieldButton('使用当前版本', field.name || field.id, disabled, () => {
-              draft.sha256 = entity.sha256;
-              draft.original = field.meaning || '';
-              render();
-            }));
-          }
-          group.append(fieldButton('保存', field.name || field.id, disabled || stale, () => {
-            if (!draft.description.trim()) return showNotice('属性说明不能为空。', true);
-            void submitAction('edit_field', { fieldId: field.id, description: draft.description }, () => {
-              fieldDrafts.delete(key);
-              editingFields.delete(entity.key);
-            });
-          }));
-          group.append(fieldButton('取消', field.name || field.id, busy, () => {
-            fieldDrafts.delete(key);
-            editingFields.delete(entity.key);
-            render();
-          }));
-        } else {
-          meaning.textContent = field.meaning || '未填写';
-          if (draft && draft.description !== draft.original) {
-            const note = document.createElement('span');
-            note.className = 'field-note';
-            note.textContent = '有未提交草稿';
-            meaning.append(note);
-          }
-          group.append(fieldButton('修改', field.name || field.id, disabled, () => {
-            if (!fieldDrafts.has(key)) {
-              const original = field.meaning || '';
-              fieldDrafts.set(key, { original, description: original, sha256: entity.sha256 });
-            }
-            editingFields.set(entity.key, field.id);
-            render();
-          }));
-          group.append(fieldButton('删除', field.name || field.id, disabled, () => {
-            void submitAction('delete_field', { fieldId: field.id });
-          }));
-        }
-        if (change) {
-          const note = document.createElement('span');
-          note.className = 'field-note';
-          note.textContent = change.action === 'delete' ? '删除待回写' : `修改待回写：${change.description || ''}`;
-          meaning.append(note);
-          if (change.requestId) group.append(fieldButton('撤销', field.name || field.id, busy || finalized, () => {
-            void submitAction('cancel_request', { requestId: change.requestId });
-          }));
-        }
-        actions.append(group);
-        row.append(name, type, meaning, actions);
-        elements.fields.append(row);
-      }
-      elements.pendingAdditions.replaceChildren();
-      for (const addition of changes.filter((item) => item.action === 'add')) {
-        const note = document.createElement('p');
-        note.className = 'meta';
-        note.textContent = `新增待回写：${addition.description}`;
-        if (addition.requestId) note.append(fieldButton('撤销', '新增属性', busy || finalized, () => {
-          void submitAction('cancel_request', { requestId: addition.requestId });
-        }));
-        elements.pendingAdditions.append(note);
-      }
-      const draft = addDrafts.get(entity.key);
-      const stale = Boolean(draft && draft.sha256 !== entity.sha256);
-      elements.addDescription.value = draft?.description || '';
-      elements.addDescription.disabled = busy || finalized || Boolean(entity.pendingEntityChange);
-      elements.addButton.disabled = busy || finalized || stale || Boolean(entity.pendingEntityChange);
-      elements.addCurrent.hidden = !stale || finalized;
-      elements.addCurrent.disabled = busy;
-      elements.addNote.textContent = stale ? '实体已更新，请核对后基于当前版本继续新增。' : '';
     }
 
     /** 切换标签只改变当前实体，未提交草稿仍保存在原实体下。 */
@@ -497,40 +329,25 @@
       }
     }
 
-    /** 只检查仍存在的实体及字段，避免回写删除后残留草稿阻断封存。 */
-    function hasEntityDraft(entity) {
-      const entityDraft = entityDrafts.get(entity.key);
-      return Boolean(entityDraft && entityDraft.description !== entityDraft.original)
-        || Boolean(addDrafts.get(entity.key)?.description.trim()) || entity.fields?.some((field) => {
-        const draft = fieldDrafts.get(draftKey(entity.key, field.id));
-        return draft && draft.description !== draft.original;
-      });
-    }
-
     /** 输入时仅更新审阅状态与按钮，保留正在编辑的输入框和光标。 */
     function renderReviewActions() {
       const { entities, entity, canFinalize, finalizedAt } = currentState;
       const pendingCount = Number(currentState.pendingCount) || 0;
       const finalized = Boolean(finalizedAt || currentState.frozen);
       const all = entities || (entity ? [entity] : []);
-      const draftKeys = new Set(finalized ? [] : all.filter(hasEntityDraft).map(({ key }) => key));
-      const selected = selectedEntity();
-      if (selected) elements.entityDelete.disabled = busy || finalized || selected.status === 'change-requested' || draftKeys.has(selected.key);
+      const draftKeys = new Set(finalized ? [] : all.filter((item) => workshopEntityHasFieldDraft(item, fieldDrafts)).map(({ key }) => key));
+      entityReview.syncDelete({ entity: selectedEntity(), busy, frozen: finalized, fieldDrafts });
       renderTabs(entities || [], finalized, draftKeys);
-      elements.addClear.hidden = finalized || !addDrafts.get(selectedEntity()?.key)?.description;
-      elements.addClear.disabled = busy;
-      elements.handoff.hidden = pendingCount === 0 || finalized;
-      elements.handoff.disabled = busy;
-      elements.continueRetry.hidden = !continueFailed || !finalized;
-      elements.continueRetry.disabled = busy;
-      elements.finalize.hidden = (pendingCount > 0 && !finalized)
-        || (currentState.reviewScope === 'global' && !all.length && !canFinalize && !finalized);
-      elements.finalize.disabled = busy || finalized || !canFinalize || draftKeys.size > 0;
+      elements.finalize.textContent = continueFailed && finalized ? '继续处理' : '确认';
+      elements.finalize.hidden = finalized ? !continueFailed
+        : currentState.reviewScope === 'global' && !all.length && !canFinalize && !pendingCount;
+      elements.finalize.disabled = busy || (finalized ? !continueFailed : draftKeys.size > 0 || (!pendingCount && !canFinalize));
       elements.finalNote.textContent = currentState.frozen ? '全局数据清单已冻结。'
         : finalized ? '当前方案已完成最终确认。'
         : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
             : draftKeys.size ? '请先保存或清除未提交的草稿。'
             : canFinalize ? (currentState.reviewScope === 'global' ? '可以统一确认全局数据实体。' : '可以提交模块最终确认。')
+              : currentState.entityRemoved ? '当前实体已移除，可从模块审阅卡继续处理其余实体。'
               : all.length ? '当前卡片等待处理。'
                 : currentState.reviewScope === 'global' ? `无需独立全局实体：${currentState.noDataReason || ''}`
                   : '当前模块没有需审阅的数据实体。';
@@ -554,7 +371,21 @@
       }
     }
 
-    /** 按当前实体更新属性区，按完整模块状态更新最终确认入口。 */
+    /** 两类实体共用契约详情，展示所有者等会随统一确认一起封存的信息。 */
+    function renderAttributes(entity) {
+      const attributes = entity.attributes || [];
+      elements.attributes.hidden = attributes.length === 0;
+      elements.attributes.replaceChildren(...attributes.flatMap(({ name, value }) => {
+        const label = document.createElement('dt');
+        label.textContent = name;
+        const detail = document.createElement('dd');
+        if (Array.isArray(value)) detail.textContent = value.join('、');
+        else detail.textContent = typeof value === 'object' ? JSON.stringify(value) : String(value);
+        return [label, detail];
+      }));
+    }
+
+    /** 按当前实体更新属性区，按整卡状态更新统一确认入口。 */
     function render() {
       const entity = selectedEntity();
       const entities = currentState?.entities;
@@ -567,7 +398,7 @@
         return;
       }
       const scopeName = currentState.scopeName || '当前模块';
-      const status = modulePanel ? `共 ${entities.length} 个实体`
+      const status = currentState.entityRemoved ? '实体已移除' : modulePanel ? `共 ${entities.length} 个实体`
         : statusLabels[entity?.status] || '待确认';
       elements.name.textContent = modulePanel
         ? (currentState.reviewScope === 'global' ? '全局数据实体审阅' : '数据实体审阅')
@@ -582,26 +413,11 @@
           return item;
         }));
       }
-      if (entity) {
-        elements.description.textContent = entity.description || '';
-        const draft = entityDrafts.get(entity.key);
-        const pending = entity.pendingEntityChange;
-        const disabled = busy || finalized || entity.status === 'change-requested';
-        elements.entityActions.hidden = !modulePanel;
-        elements.entityEdit.disabled = disabled;
-        elements.entityDelete.disabled = disabled || hasEntityDraft(entity);
-        elements.entityRevert.hidden = !pending;
-        elements.entityRevert.disabled = busy || finalized;
-        elements.entityEditor.hidden = !modulePanel || !draft;
-        elements.entityEditDescription.value = draft?.description || '';
-        elements.entityEditDescription.disabled = busy || finalized;
-        elements.entitySave.disabled = busy || finalized || Boolean(draft && draft.sha256 !== entity.sha256);
-        elements.entityCancel.disabled = busy;
-        elements.entityChangeNote.textContent = pending?.operation === 'delete' ? '实体删除待回写'
-          : pending ? `实体修改待回写：${pending.description || ''}`
-            : draft && draft.sha256 !== entity.sha256 ? '实体已更新，请取消草稿后重新编辑。' : '';
-        renderFields(entity, finalized);
-      }
+      if (entity) renderAttributes(entity);
+      entityReview.render({
+        entity, frozen: finalized, busy, fieldDrafts, editingFields,
+        onRender: render, onDraftInput: renderReviewActions, showNotice,
+      });
       renderReviewActions();
     }
 
@@ -665,35 +481,6 @@
       if (selectedToken) void refreshState();
       else void readEntityFile();
     });
-    elements.entityEdit.addEventListener('click', () => {
-      const entity = selectedEntity();
-      if (!entity || busy) return;
-      if (!entityDrafts.has(entity.key)) entityDrafts.set(entity.key, { original: entity.description || '', description: entity.description || '', sha256: entity.sha256 });
-      render();
-    });
-    elements.entityEditDescription.addEventListener('input', () => {
-      const draft = entityDrafts.get(selectedEntity()?.key);
-      if (!draft) return;
-      draft.description = elements.entityEditDescription.value;
-      renderReviewActions();
-    });
-    elements.entityCancel.addEventListener('click', () => {
-      entityDrafts.delete(selectedEntity()?.key);
-      render();
-    });
-    elements.entitySave.addEventListener('click', () => {
-      const entity = selectedEntity();
-      const draft = entityDrafts.get(entity?.key);
-      if (!draft?.description.trim()) return showNotice('请填写实体修改说明。', true);
-      if (draft.description === draft.original) return showNotice('实体说明尚未修改。', true);
-      if (draft.sha256 !== entity.sha256) return showNotice('实体已更新，请取消草稿后重新编辑。', true);
-      void submitAction('edit_entity', { description: draft.description }, () => { entityDrafts.delete(entity.key); });
-    });
-    elements.entityDelete.addEventListener('click', () => { void submitAction('delete_entity'); });
-    elements.entityRevert.addEventListener('click', () => {
-      const requestId = selectedEntity()?.pendingEntityChange?.id;
-      if (requestId) void submitAction('cancel_request', { requestId });
-    });
     // 使用方向键和首尾键切换标签，Tab 键只停在当前实体上。
     elements.tabs.addEventListener('keydown', (event) => {
       const entities = currentState?.entities;
@@ -707,41 +494,21 @@
       event.preventDefault();
       selectTab(entities[next].key);
     });
-    elements.addDescription.addEventListener('input', () => {
-      const entity = selectedEntity();
-      if (!entity) return;
-      const draft = addDrafts.get(entity.key) || { sha256: entity.sha256 };
-      draft.description = elements.addDescription.value;
-      addDrafts.set(entity.key, draft);
-      renderReviewActions();
-    });
-    elements.addClear.addEventListener('click', () => {
-      addDrafts.delete(selectedEntity()?.key);
-      render();
-    });
-    elements.addCurrent.addEventListener('click', () => {
-      const entity = selectedEntity();
-      const draft = addDrafts.get(entity?.key);
-      if (draft) draft.sha256 = entity.sha256;
-      render();
-    });
-    elements.addForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const entity = selectedEntity();
-      if (!entity) return;
-      const draft = addDrafts.get(entity.key);
-      if (!draft?.description?.trim()) return showNotice('请填写新增属性说明。', true);
-      if (draft.sha256 !== entity.sha256) return showNotice('实体已更新，请先核对当前版本。', true);
-      void submitAction('add_field', { description: draft.description }, () => { addDrafts.delete(entity.key); });
-    });
-    elements.finalize.addEventListener('click', () => { void submitAction('finalize'); });
-    elements.continueRetry.addEventListener('click', async () => {
-      if (busy || !continueFailed || !currentState?.finalizedAt || !selectedToken) return;
-      busy = true;
-      render();
-      try { await continueWorkflow(selectedToken); } finally { busy = false; render(); }
-    });
-    elements.handoff.addEventListener('click', () => { void requestHandoff(); });
+    /** 确认按当前状态发出修改请求、封存实体，或重试已封存结果的交接。 */
+    async function confirmReview() {
+      if (busy || !currentState || !selectedToken || elements.finalize.disabled) return;
+      if (currentState.finalizedAt && continueFailed) {
+        busy = true;
+        render();
+        try { await continueWorkflow(selectedToken); } finally { busy = false; render(); }
+      } else if (currentState.pendingCount > 0) {
+        await requestHandoff();
+      } else {
+        await submitAction('finalize');
+      }
+    }
+
+    elements.finalize.addEventListener('click', () => { void confirmReview(); });
     // 编辑器保存后重新读取实体记录，保持当前标签与真实审阅一致。
     window.addEventListener('workshop-editor-updated', () => {
       if (selectedToken) void refreshState();

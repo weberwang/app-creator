@@ -165,6 +165,11 @@ export const appWorkshopResources = [
 export async function readAppWorkshopResource(uri, { codexPreview = false } = {}) {
   const result = await readWorkshopView(uri);
   const [content] = result.contents;
+  const markdownMarker = '<!-- WORKSHOP_REVIEW_MARKDOWN -->';
+  if (content.text.includes(markdownMarker)) {
+    const markup = await readFile(new URL('../../assets/workshop-review-markdown.html', import.meta.url), 'utf8');
+    content.text = content.text.replace(markdownMarker, () => markup);
+  }
   const marker = '<!-- WORKSHOP_REVIEW_TABS -->';
   if (content.text.includes(marker)) {
     const [style, script] = await Promise.all([
@@ -172,6 +177,19 @@ export async function readAppWorkshopResource(uri, { codexPreview = false } = {}
       readFile(new URL('../../assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
     ]);
     content.text = content.text.replace(marker, () => `<style>${style}</style><script>${script}</script>`);
+  }
+  const fieldsMarker = '<!-- WORKSHOP_ENTITY_FIELDS -->';
+  if (content.text.includes(fieldsMarker)) {
+    const [style, script] = await Promise.all([
+      readFile(new URL('../../assets/workshop-entity-fields.css', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/workshop-entity-fields.js', import.meta.url), 'utf8'),
+    ]);
+    content.text = content.text.replace(fieldsMarker, () => `<style>${style}</style><script>${script}</script>`);
+  }
+  const entityMarker = '<!-- WORKSHOP_ENTITY_REVIEW -->';
+  if (content.text.includes(entityMarker)) {
+    const entityReview = await readFile(new URL('../../assets/workshop-entity-review.html', import.meta.url), 'utf8');
+    content.text = content.text.replace(entityMarker, () => entityReview);
   }
   if (codexPreview && uri === PROJECT_WORKSHOP_UI.resourceUri) {
     // 只给项目总览保留只读层，独立审阅卡可在 Codex 内按原有规则提交。

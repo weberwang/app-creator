@@ -12,7 +12,8 @@ export function needsDisplayPlanReview(repo, work, { requiresDraft = true } = {}
   if (!draft) throw new WorkflowError('V2 需要先登记状态草图，以判断是否需要多状态审阅', 'V2_DISPLAY_PLAN_REVIEW_REQUIRED');
   const { ref, plan } = readDisplayPlanForReview(repo, work, draft.path);
   if (!samePlanRef(repo, ref, draft)) throw new WorkflowError('V2 状态草图已变化，请重新登记');
-  return new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
+  // 单状态原本可以继续，但已登记修改意见时必须校验审阅决定，避免跳过返工。
+  return Boolean(work.visual.displayPlanReviewRef) || new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
 }
 
 /** 校验清单标识互不重复，显示属性允许与业务数据使用不同的结构。 */

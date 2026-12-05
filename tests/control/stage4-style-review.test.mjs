@@ -109,6 +109,10 @@ test('阶段 4 展示完整带图预设，出稿按实际选择并绑定当前�
   assert.equal(pending.recommendedPresentationId, 'screen-hud');
   assert.equal(pending.presentationLabel, '玩法界面');
   assert.deepEqual(pending.referenceResearch.missing, []);
+  assert.match(pending.reasonHtml, /<p>.*像素剪影.*<\/p>/u);
+  assert.match(pending.presentationReasonHtml, /<p>/u);
+  assert.match(pending.paletteReasonHtml, /<p>/u);
+  assert.match(pending.referenceResearch.entries[0].summaryHtml, /<p>/u);
   assert.deepEqual(pending.referenceResearch.entries.map(({ label }) => label), ['市场分析', '竞品分析', '受众分析', '美术参考 1']);
   assert.equal(pending.referenceResearch.entries[0].source, 'docs/research.md');
   assert.ok(pending.presentations.some(({ id }) => id === 'world-interaction'));
@@ -320,7 +324,7 @@ test('AI 候选随新方案展示，仅能与发起请求时的风格一同确�
   const updated = await card();
   assert.equal(updated.recommendedPaletteId, 'forest-gold');
   assert.deepEqual(updated.previewChoice, generatedProposal.previewChoice);
-  assert.deepEqual(updated.palettes.at(-1), candidate);
+  assert.deepEqual(updated.palettes.at(-1), { ...candidate, descriptionHtml: '<p>用铜金色突出道具。</p>\n' });
   await assert.rejects(submit(original, { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' }), /审阅轮次已变化/);
   await assert.rejects(submit(updated, { decision: 'APPROVED', selectedId: `pixel-art:board-table:${candidate.id}` }), /有效的全局视觉方向组合/);
   await submit(updated, { decision: 'APPROVED', selectedId: `papercraft:board-table:${candidate.id}` });

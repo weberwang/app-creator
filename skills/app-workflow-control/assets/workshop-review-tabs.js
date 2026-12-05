@@ -68,12 +68,13 @@ function createWorkshopReviewTabs({ list, panel, onSelect }) {
 }
 
 /** 创建可单独保存的条目编辑器，网格和单条详情共用相同的操作。 */
-function createWorkshopReviewEditor(root, handlers) {
+function createWorkshopReviewEditor(root, handlers, renderDescription, mode) {
   let item;
+  let initialValue;
   const actions = document.createElement('div');
   actions.className = 'tab-action-buttons';
   const subject = document.createElement('p');
-  const summary = document.createElement('p');
+  const summary = document.createElement('div');
   summary.className = 'review-grid-description';
   const form = document.createElement('div');
   const description = document.createElement('textarea');
@@ -91,7 +92,7 @@ function createWorkshopReviewEditor(root, handlers) {
     return node;
   }
 
-  const edit = button('编辑', () => handlers.edit(item.id));
+  const edit = button('编辑', () => handlers.edit(item.id, initialValue));
   const remove = button('删除', () => { void handlers.persist(item.id, 'delete'); });
   const clear = button('撤销', () => { void handlers.persist(item.id, 'clear'); });
   const save = button('保存', () => { void handlers.persist(item.id, 'edit', description.value.trim()); });
@@ -100,28 +101,37 @@ function createWorkshopReviewEditor(root, handlers) {
   formButtons.className = 'tab-action-buttons';
   formButtons.append(save, cancel);
   form.append(description, formButtons);
-  actions.append(edit, remove, clear);
+  if (mode !== 'chapter') actions.append(edit, remove);
+  actions.append(clear);
   subject.className = 'tab-action-subject';
   root.append(actions, form, status, subject, summary);
-  description.addEventListener('input', () => handlers.input(item.id, description.value));
+  description.addEventListener('input', () => handlers.input(item.id, description.value, initialValue));
 
   return {
     /** 把条目的保存、草稿和删除状态同步到当前编辑控件。 */
     render(entry, { draft, saved, busy, message, readOnly }) {
       item = entry;
+      initialValue = saved?.description ?? '';
       subject.textContent = entry.label;
-      summary.textContent = entry.description || '';
-      summary.hidden = !entry.description;
-      description.setAttribute('aria-label', `编辑${entry.label}`);
+      if (renderDescription) renderDescription(summary, entry.description, entry.descriptionHtml, entry);
+      else summary.textContent = entry.description || '';
+      subject.hidden = mode === 'chapter';
+      summary.hidden = mode === 'chapter' || (!entry.description && !entry.artifacts?.length);
+      description.setAttribute('aria-label', mode === 'chapter' ? `${entry.label}的修改说明` : `编辑${entry.label}`);
+      edit.setAttribute('aria-label', `${edit.textContent}${entry.label}`);
+      remove.setAttribute('aria-label', `删除${entry.label}`);
+      clear.setAttribute('aria-label', `撤销${entry.label}的修改`);
       edit.disabled = busy || Boolean(draft);
       remove.disabled = busy || Boolean(draft);
       clear.hidden = !saved;
       clear.disabled = busy || Boolean(draft);
-      actions.hidden = readOnly;
-      form.hidden = !draft || readOnly;
-      if (draft && description.value !== draft.value) description.value = draft.value;
+      actions.hidden = readOnly || (mode === 'chapter' && !saved);
+      form.hidden = readOnly || (mode !== 'chapter' && !draft);
+      const value = draft?.value ?? initialValue;
+      if (description.value !== value) description.value = value;
       description.disabled = busy;
-      save.disabled = busy || !draft?.value.trim();
+      save.disabled = busy || !draft?.value.trim() || (Boolean(mode) && draft.value === draft.original);
+      cancel.hidden = mode === 'chapter' && !draft;
       cancel.disabled = busy;
       status.textContent = message || saved?.description || (saved?.operation === 'delete' ? '已标记删除。' : '');
     },
@@ -134,7 +144,7 @@ function createWorkshopReviewEditor(root, handlers) {
 const workshopReviewEditSessions = new Map();
 
 /** 以稳定条目标识保留跨标签的草稿，正式决定由卡片底部统一提交。 */
-function createWorkshopReviewTabEdits({ root, callTool, onChange }) {
+function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescription, mode }) {
   const drafts = new Map();
   const messages = new Map();
   const editors = new Map();
@@ -143,10 +153,9 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange }) {
   let blocked = false;
 
   /** 仅打开可见条目，避免标签切换时编辑到旧对象。 */
-  function edit(id) {
+  function edit(id, original = savedEdit(id)?.description || '') {
     if (!state || state.busy || blocked || !editors.has(id)) return;
-    const saved = savedEdit(id)?.description || '';
-    if (!drafts.has(id)) drafts.set(id, { value: saved, original: saved });
+    if (!drafts.has(id)) drafts.set(id, { value: original, original });
     messages.delete(id);
     onChange();
     editors.get(id)?.focus();
@@ -158,9 +167,8 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange }) {
     /** 取消仅清理尚未保存的本条草稿。 */
     cancel(id) { drafts.delete(id); onChange(); },
     /** 更新本条输入，其他标签的草稿继续保留。 */
-    input(id, value) {
-      const draft = drafts.get(id);
-      if (draft) draft.value = value;
+    input(id, value, original) {
+      if (mode === 'chapter' || drafts.has(id)) drafts.set(id, { value, original });
       onChange();
     },
   };
@@ -221,7 +229,7 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange }) {
           container.className = 'review-grid-item workshop-review-tab-actions';
           root.append(container);
         }
-        editors.set(id, createWorkshopReviewEditor(container, handlers));
+        editors.set(id, createWorkshopReviewEditor(container, handlers, renderDescription, mode));
       }
     }
     for (const item of items) {
@@ -246,13 +254,18 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange }) {
     },
     /** 组装最终结果，不把尚未保存的文字提交为真实反馈。 */
     feedback() {
-      return (state?.edits || []).filter(({ operation }) => operation === 'edit' || operation === 'delete').map((item) =>
-        `${item.operation === 'delete' ? '删除' : '修改'}「${item.label}」[${item.id}]${item.description ? `：${item.description}` : ''}`).join('\n');
+      const actions = { edit: '修改', delete: '删除' };
+      return (state?.edits || []).filter(({ operation }) => Object.hasOwn(actions, operation)).map((item) =>
+        `${actions[item.operation]}「${item.label}」[${item.id}]${item.description ? `：${item.description}` : ''}`).join('\n');
     },
     /** 防止统一提交遗漏正在写入或尚未保存的操作。 */
     pending() { return Boolean(state?.busy) || [...drafts.values()].some(({ value, original }) => value !== original); },
     /** V3 拆解继续使用原有结构化变更。 */
     saveChange: persist,
+    /** 章节和实体字段共用同一轮服务端保存状态。 */
+    savedEdits() { return state?.edits ?? []; },
+    saving() { return Boolean(state?.busy); },
+    message(id) { return messages.get(id); },
     /** 把服务器确认保存的结构化拆解变更交回原有终审工具。 */
     changes() { return (state?.edits || []).flatMap(({ change }) => change ? [change] : []); },
   };

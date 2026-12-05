@@ -73,21 +73,22 @@
     <div class="actions"><button id="export" type="button">导出图集</button></div>
     <p id="export-status" class="notice" role="status"></p>
     <ul id="export-files" class="files"></ul>
+    <section id="review-materials" aria-label="审阅方案" hidden></section>
     <p id="status" class="muted"></p>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <label for="feedback">修改意见</label>
     <textarea id="feedback" maxlength="4000" placeholder="需要返工时填写修改意见"></textarea>
     <div class="actions">
-      <button id="approve" type="button">统一确认</button>
-      <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+      <button id="approve" type="button">确认</button>
     </div>
   </article>
 </main>
+<!-- WORKSHOP_REVIEW_MARKDOWN -->
 <script>
 'use strict';
 const ids = ['connection', 'review', 'title', 'meta', 'frames', 'frame-title', 'image-status', 'preview', 'image', 'image-retry',
   'play', 'offset-x', 'offset-y', 'offset-warning', 'rotation-label', 'rotation', 'rotation-help', 'export', 'export-status', 'export-files',
-  'status', 'notice', 'feedback', 'approve', 'handoff'];
+  'review-materials', 'status', 'notice', 'feedback', 'approve'];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const pending = new Map();
 const images = new Map();
@@ -128,6 +129,37 @@ function make(tag, value) {
   return node;
 }
 
+/** 展示同一动画审阅清单中的方案和已核验的 Markdown 工件。 */
+function renderMaterials(items) {
+  const sections = [];
+  for (const item of items || []) {
+    if (!item.description && !item.artifacts?.length && !item.children?.length) continue;
+    const section = make('section');
+    for (const entry of [item, ...(item.children || [])]) {
+      const body = make('div');
+      body.append(make(entry === item ? 'h2' : 'h3', entry.title));
+      if (entry.description) {
+        const description = make('div');
+        renderWorkshopReviewMarkdown(description, entry.descriptionHtml, entry.description);
+        body.append(description);
+      }
+      for (const artifact of entry.artifacts || []) {
+        const row = make('div', artifact.path);
+        if (typeof artifact.html === 'string') {
+          const markdown = make('div');
+          renderWorkshopReviewMarkdown(markdown, artifact.html);
+          row.append(markdown);
+        }
+        body.append(row);
+      }
+      section.append(body);
+    }
+    sections.push(section);
+  }
+  el['review-materials'].replaceChildren(...sections);
+  el['review-materials'].hidden = sections.length === 0;
+}
+
 /** 导出只包含勾选帧，帧列表顺序决定最终播放顺序。 */
 function edits() {
   return {
@@ -157,15 +189,13 @@ function status() {
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认图集。'
     : snapshot.decision === 'REJECTED' ? '修改意见已提交。'
       : ready ? '已导出当前帧内容，可以确认。' : '调整帧后导出图集，再确认。';
-  el.approve.textContent = feedback ? '提交审阅结果' : '统一确认';
-  el.approve.disabled = busy || complete || (!ready && !feedback);
+  el.approve.textContent = '确认';
+  el.approve.disabled = busy || (complete ? handoffSent : (!ready && !feedback));
   el.export.disabled = busy || complete || !frames.some((frame) => frame.selected);
   el.feedback.disabled = busy || complete;
   el.rotation.disabled = busy || complete || !snapshot.animation.rotationSupported;
   el['offset-x'].disabled = busy || complete;
   el['offset-y'].disabled = busy || complete;
-  el.handoff.hidden = !complete || handoffSent;
-  el.handoff.disabled = busy || handoffSent;
 }
 
 /** 显示实际图集文件及随包提供的引擎适配器。 */
@@ -410,6 +440,7 @@ function openResult(result) {
   activeId = frames[0].id;
   el.title.textContent = next.title || animation.name;
   el.meta.textContent = `${animation.name} · ${animation.canvas.width} × ${animation.canvas.height} · ${animation.fps} FPS · ${animation.target}`;
+  renderMaterials(next.items);
   el.preview.style.aspectRatio = `${animation.canvas.width} / ${animation.canvas.height}`;
   el['rotation-label'].hidden = !animation.rotationSupported;
   el['rotation-help'].textContent = animation.rotationSupported ? '旋转排布由对应适配器恢复原始方向。' : '当前引擎使用原始方向排布。';
@@ -470,6 +501,7 @@ async function exportAtlas() {
 
 /** 确认需绑定实际导出，返工意见由用户明确提交。 */
 async function submit() {
+  if (snapshot && !busy && snapshot.decision !== 'PENDING') return handoff();
   if (!editable()) return;
   const feedback = el.feedback.value.trim();
   const decision = feedback ? 'REJECTED' : 'APPROVED';
@@ -479,7 +511,7 @@ async function submit() {
   }
   stopPlayback();
   busy = true;
-  let approved = false;
+  let saved = false;
   renderFrames();
   status();
   try {
@@ -490,12 +522,12 @@ async function submit() {
     const next = result?.structuredContent;
     if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('审阅结果无法读取。');
     snapshot = { ...snapshot, ...next, animation: next.animation || snapshot.animation };
-    approved = decision === 'APPROVED';
+    saved = true;
     el.notice.textContent = decision === 'APPROVED' ? '已保存图集确认。' : '已保存修改意见。';
   } catch (error) { el.notice.textContent = error.message; }
   finally { busy = false; renderFrames(); status(); }
-  // 图集确认落盘后再通知当前对话，失败可通过原按钮重试。
-  if (approved) await handoff();
+  // 决定落盘后再通知当前对话，失败可通过确认按钮重试。
+  if (saved) await handoff();
 }
 
 /** 用户主动通知 Codex 处理真实审阅记录和导出结果。 */
@@ -575,7 +607,6 @@ el['image-retry'].addEventListener('click', () => {
 el.export.addEventListener('click', () => { void exportAtlas(); });
 el.approve.addEventListener('click', () => { void submit(); });
 el.feedback.addEventListener('input', status);
-el.handoff.addEventListener('click', () => { void handoff(); });
 // 编辑器导出或确认后用同一令牌的快照刷新帧预览。
 window.addEventListener('workshop-editor-updated', ({ detail }) => {
   if (!snapshot || detail?.token !== snapshot.token || !Array.isArray(detail.animation?.frames)) return;

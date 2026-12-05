@@ -8,6 +8,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, Work
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
+import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdownLabel } from './app-workshop-markdown.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const DECISIONS = ['APPROVED', 'REJECTED'];
@@ -127,7 +128,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         decision = record.decision;
       }
       let sourceChanged = false;
-      for (const ref of [slot.conceptRef, slot.reviewRef, slot.prototypeRef].filter(Boolean)) {
+      for (const ref of [slot.conceptRef, slot.reviewRef, slot.prototypeRef, slot.basis?.globalDataDraftRef].filter(Boolean)) {
         try {
           if (!sameRef(reviewFile(root, ref.path, '审阅来源').ref, ref)) sourceChanged = true;
         } catch { sourceChanged = true; }
@@ -238,7 +239,8 @@ function loadTarget(config, root, workItemPath, args) {
   }
   const layout = config.variant(args, { root, work });
   const { ref, text } = reviewFile(root, args[config.fileField], layout.label, true);
-  const variant = { ...layout, ...config.prepare?.({ root, work, text }) };
+  const variant = { ...layout, ...config.prepare?.({ root, work, text, ref, basis: layout.basis,
+    readText: (path, label) => reviewFile(root, path, label, true) }) };
   const prototypeRef = variant.prototype ? reviewFile(root, args.prototypePath, '可玩原型').ref : undefined;
   // BLOCKED 记录等待用户动作，仍沿用进入等待前的审阅轮次。
   const revision = config.reviewRevision?.(work) ?? (work.revision - Number(work.globalState === 'BLOCKED'));
@@ -296,7 +298,7 @@ function readSelectionDetails(config, variant, source) {
 }
 
 /** 从真实 Markdown 标题生成审阅层级，代码围栏中的井号仍属于正文。 */
-function markdownReviewSections(text) {
+function markdownReviewSections(text, globalFields) {
   const root = { children: [], lines: [] };
   const stack = [{ level: 0, node: root }];
   let fence;
@@ -330,17 +332,29 @@ function markdownReviewSections(text) {
     overview.push(container.heading, ...container.lines);
   }
   if (container.children.length < 2 && !container.children[0]?.children.length) return undefined;
-  // 投影只包含实际标题与正文，保留原文件供最终版本校验。
-  const project = (node) => ({ id: node.id, title: node.title, description: node.lines.join('\n').trim(),
-    ...(node.children.length ? { children: node.children.map(project) } : {}) });
-  return { items: container.children.map(project), reviewOverview: overview.join('\n').trim() };
+  const renderMarkdown = createWorkshopMarkdownRenderer(text);
+  // 保留原文和章节标识供版本校验，显示内容统一使用经过工坊解析的 Markdown。
+  const project = (node) => {
+    const description = node.lines.join('\n').trim();
+    return { id: node.id, title: workshopMarkdownLabel(node.title), description, descriptionHtml: renderMarkdown(description),
+      // 属性面板跟随引用清单的实际章节，方案表格和其他章节仍按原层级展示。
+      ...(globalFields && description.includes(globalFields.linkText) && { globalEntities: globalFields.entities }),
+      ...(node.children.length ? { children: node.children.map(project) } : {}) };
+  };
+  const reviewOverview = overview.join('\n').trim();
+  return { items: container.children.map(project), reviewOverview, reviewBodyHtml: renderMarkdown(reviewOverview) };
 }
 
 /** 返回与当前轮次及实际工件绑定的用户决定。 */
 function panelState(config, target, slot, token) {
-  const sections = config.stage <= 3 && /\.(?:md|markdown)$/i.test(target.ref.path)
-    ? markdownReviewSections(target.text) : undefined;
-  const value = { title: target.title, ...config.present(target), ...sections, decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
+  const globalFields = target.variant.globalFields;
+  const sections = markdownReviewSections(target.text, globalFields);
+  const reviewOverview = sections?.reviewOverview ?? target.text;
+  const overviewEntities = globalFields && reviewOverview.includes(globalFields.linkText) ? globalFields.entities : undefined;
+  const value = { title: target.title, ...config.present(target), ...sections,
+    ...(overviewEntities?.length && { globalEntities: overviewEntities }),
+    reviewBodyHtml: sections?.reviewBodyHtml ?? renderWorkshopMarkdown(reviewOverview),
+    decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
   if (!slot?.decisionRef) return value;
   const { path, sha256 } = slot.decisionRef;
   const file = requireFile(target.root, path, '卡片审阅决定');

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { WorkflowError } from './io.mjs';
+import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
 /** 用稳定的字段顺序计算实体版本，避免 JSON 格式调整使确认失效。 */
 function canonical(value) {
@@ -13,6 +14,7 @@ function reviewFields(fields) {
   if (!Array.isArray(fields)) return [];
   return fields.map((field) => ({
     id: field.id, name: field.name || field.id, type: field.type ?? '', meaning: field.meaning ?? '',
+    ...(typeof field.meaning === 'string' && { meaningHtml: renderWorkshopMarkdown(field.meaning) }),
     sha256: createHash('sha256').update(JSON.stringify(canonical(field))).digest('hex'),
   }));
 }
@@ -32,6 +34,7 @@ export function moduleReviewEntities(plan) {
     }
     rows.set(key, {
       key, kind: 'record', name: name || id, description: description ?? '',
+      ...(typeof description === 'string' && { descriptionHtml: renderWorkshopMarkdown(description) }),
       fields: reviewFields(recordFields),
       attributes: Object.entries(properties).filter(([, value]) => value !== undefined)
         .map(([field, value]) => ({ name: fields[field] ?? field, value })),

@@ -20,6 +20,10 @@
     .option-actions { display: flex; flex-wrap: wrap; gap: 5px; }
     .option-status { color: GrayText; font-size: .85rem; }
     .review-grid-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #global-field-review { border: 1px solid GrayText; border-radius: 6px; margin: 12px 0; padding: 12px; }
+    #global-field-review h2 { margin: 0 0 6px; font-size: 1rem; }
+    #global-entity-title { margin: 10px 0 2px; font-size: 0.95rem; }
+    #feedback-editor:not([hidden]) { margin-top: 14px; }
     .status { color: GrayText; margin: 14px 0 4px; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
     .notice.error { color: #a5001d; }
@@ -44,6 +48,14 @@
         <div id="section-navigation"></div>
         <div id="section-groups"></div>
         <div id="section-items"></div>
+        <section id="global-field-review" aria-labelledby="global-field-title" hidden>
+          <h2 id="global-field-title">全局数据实体</h2>
+          <div id="global-entity-tabs" aria-label="全局数据实体"></div>
+          <div id="global-entity-panel">
+            <h3 id="global-entity-title"></h3>
+            <!-- WORKSHOP_ENTITY_REVIEW -->
+          </div>
+        </section>
       </section>
       <p id="prototype" class="prototype" hidden></p>
       <fieldset id="options" hidden>
@@ -53,17 +65,21 @@
           <div id="option-actions"></div>
         </div>
       </fieldset>
+      <div id="feedback-editor">
+        <label for="feedback" id="feedback-label">修改说明</label>
+        <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
+      </div>
+      <p id="submitted-feedback" class="review-grid-description" hidden></p>
       <p id="status" class="status"></p>
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
-      <label for="feedback">修改说明</label>
-      <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       <div class="actions">
-        <button id="approve" type="button">统一确认</button>
-        <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+        <button id="approve" type="button">确认</button>
       </div>
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
+  <!-- WORKSHOP_ENTITY_FIELDS -->
+  <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <script>
     'use strict';
 
@@ -71,11 +87,15 @@
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), concept: document.getElementById('concept'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
-      feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      handoff: document.getElementById('handoff'),
+      feedback: document.getElementById('feedback'), feedbackEditor: document.getElementById('feedback-editor'),
+      feedbackLabel: document.getElementById('feedback-label'), submittedFeedback: document.getElementById('submitted-feedback'),
+      approve: document.getElementById('approve'),
       prototype: document.getElementById('prototype'), options: document.getElementById('options'),
       optionList: document.getElementById('option-list'), reviewPath: document.getElementById('review-path'),
       sectionReview: document.getElementById('section-review'), sectionNavigation: document.getElementById('section-navigation'),
+      sectionGroups: document.getElementById('section-groups'), sectionItems: document.getElementById('section-items'),
+      globalFieldReview: document.getElementById('global-field-review'),
+      globalEntityTitle: document.getElementById('global-entity-title'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
@@ -85,9 +105,29 @@
     let selectedId = null;
     let activeId = null;
     let sectionPath = [];
+    let activePlanSection;
+    let activeGlobalEntity;
+    const planNotes = new Map();
+    const globalFieldDrafts = new Map();
+    const globalEditingFields = new Map();
+    let globalEntityForReview;
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('option-actions'), callTool: callTabTool, onChange: render });
-    const sectionEdits = createWorkshopReviewTabEdits({ root: document.getElementById('section-groups'), callTool: callTabTool, onChange: render });
-    const childEdits = createWorkshopReviewTabEdits({ root: document.getElementById('section-items'), callTool: callTabTool, onChange: render });
+    const sectionEdits = createWorkshopReviewTabEdits({
+      root: elements.sectionGroups, callTool: callTabTool, onChange: render, renderDescription: renderPlanBody,
+    });
+    const childEdits = createWorkshopReviewTabEdits({
+      root: elements.sectionItems, callTool: callTabTool, onChange: render, renderDescription: renderPlanBody,
+    });
+    const globalEntityTabs = createWorkshopReviewTabs({
+      list: document.getElementById('global-entity-tabs'), panel: document.getElementById('global-entity-panel'),
+      onSelect(id) { activeGlobalEntity = id; render(); },
+    });
+    const globalEntityReview = createWorkshopEntityReview(submitGlobalEntityAction);
+
+    /** 保持共享条目组件的参数顺序，正文使用服务端生成的 Markdown HTML。 */
+    function renderPlanBody(element, text, html) {
+      renderWorkshopReviewMarkdown(element, html, text ?? '');
+    }
 
     /** 按宿主协议保存当前盈利模式的独立操作。 */
     async function callTabTool(name, args) {
@@ -145,9 +185,10 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
-      elements.concept.textContent = snapshot.items?.length ? snapshot.reviewOverview || ''
+      const overview = snapshot.items?.length ? snapshot.reviewOverview || ''
         : snapshot.reviewKind ? snapshot.reviewText : snapshot.conceptText;
-      elements.concept.hidden = !elements.concept.textContent;
+      renderWorkshopReviewMarkdown(elements.concept, snapshot.reviewBodyHtml, overview);
+      elements.concept.hidden = !overview;
       const monetization = snapshot.reviewKind === 'monetization';
       const coreLoop = snapshot.reviewKind === 'core-loop';
       const technicalPlan = snapshot.reviewKind === 'technical-plan';
@@ -160,6 +201,12 @@
       const active = snapshot.options?.find(({ id }) => id === activeId);
       tabEdits.render(snapshot.tabReview, active, busy || complete);
       renderSections(busy || complete);
+      elements.feedbackEditor.hidden = complete;
+      elements.feedback.disabled = busy || complete;
+      elements.feedbackLabel.textContent = activePlanSection ? `${activePlanSection.title}的修改说明` : '修改说明';
+      elements.feedback.value = planNotes.get(activePlanSection?.id)?.value || '';
+      elements.submittedFeedback.textContent = complete ? snapshot.feedback || '' : '';
+      elements.submittedFeedback.hidden = !elements.submittedFeedback.textContent;
       for (const card of elements.optionList.children) {
         const input = card.firstChild.firstChild;
         const [edit, remove, undo, status] = card.children[1].children;
@@ -170,22 +217,37 @@
         undo.hidden = !saved || saved === '未保存';
         status.textContent = saved || '';
       }
-      const hasSavedEdits = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
-      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : '统一确认';
+      syncReviewButton();
       elements.status.textContent = snapshot.decision === 'APPROVED'
         ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。' : '立项构想已确认。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
-      elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || pendingEdits() || (monetization && !selectedId && !hasSavedEdits);
-      elements.handoff.hidden = !complete || handoffSent;
-      elements.handoff.disabled = busy;
-      if (complete) elements.feedback.value = snapshot.feedback || '';
+    }
+
+    /** 修改意见随所在章节保留，点击整卡确认后与已保存的属性和选项操作一起提交。 */
+    function reviewFeedback() {
+      const notes = [...planNotes].flatMap(([id, { title, value }]) => {
+        const note = value.trim();
+        return note ? [id ? `修改「${title}」[${id}]：${note}` : note] : [];
+      });
+      return [...notes, tabEdits.feedback()].filter(Boolean).join('\n');
+    }
+
+    /** 输入时只更新确认入口，保留正在编辑的输入框和光标。 */
+    function syncReviewButton() {
+      const complete = snapshot.decision !== 'PENDING';
+      elements.approve.textContent = complete ? '继续处理' : '确认';
+      elements.approve.hidden = complete && handoffSent;
+      elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
+        || (snapshot.reviewKind === 'monetization' && !selectedId && !reviewFeedback()));
+      globalEntityReview.syncDelete({
+        entity: globalEntityForReview, fieldDrafts: globalFieldDrafts,
+        busy: busy || tabEdits.saving(), frozen: complete || !snapshot.tabReview,
+      });
     }
 
     /** 真实标题逐层组织标签，最末层的并列章节按网格审阅。 */
     function renderSections(disabled) {
       const roots = snapshot.items || [];
-      elements.sectionReview.hidden = !roots.length;
       const rows = [];
       const groups = [];
       let children = roots;
@@ -202,7 +264,9 @@
           sectionPath.length = currentLevel + 1;
           render();
         } });
-        navigation.render(children.map((item) => ({ id: item.id, label: item.title })), selected.id);
+        navigation.render(children.map((item) => ({ id: item.id, label: item.title,
+          status: planNotes.get(item.id)?.value.trim() ? '有修改意见' : undefined,
+        })), selected.id);
         rows.push(row);
         groups.push(selected);
         children = selected.children || [];
@@ -211,16 +275,101 @@
       }
       sectionPath.length = level;
       elements.sectionNavigation.replaceChildren(...rows);
-      sectionEdits.renderGrid(snapshot.tabReview, groups.map((item) => ({ ...item, label: item.title })), disabled);
-      childEdits.renderGrid(snapshot.tabReview, children.map((item) => ({ ...item, label: item.title })), disabled);
+      const linkedSection = groups.findLast((item) => item.globalEntities?.length)
+        ?? children.find((item) => item.globalEntities?.length);
+      const entities = linkedSection?.globalEntities ?? snapshot.globalEntities ?? [];
+      elements.sectionReview.hidden = !roots.length && !entities.length;
+      // 文本修改框跟随当前可见方案，数据章节也能提交文字意见。
+      activePlanSection = groups.at(-1);
+      if (snapshot.reviewKind === 'technical-plan') {
+        renderPlanSections(elements.sectionGroups, groups);
+        renderPlanSections(elements.sectionItems, children);
+      } else {
+        sectionEdits.renderGrid(snapshot.tabReview, groups.map((item) => ({ ...item, label: item.title })), disabled);
+        childEdits.renderGrid(snapshot.tabReview, children.map((item) => ({ ...item, label: item.title })), disabled);
+      }
+      renderGlobalFields(entities, disabled);
+    }
+
+    /** 章节统一使用 Markdown 正文，修改框放在本次展示的方案之后。 */
+    function renderPlanSections(root, sections) {
+      root.hidden = sections.length === 0;
+      root.replaceChildren(...sections.map(({ title, description, descriptionHtml }) => {
+        const section = document.createElement('article');
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        const body = document.createElement('div');
+        body.className = 'review-grid-description';
+        renderWorkshopReviewMarkdown(body, descriptionHtml, description);
+        body.hidden = !description;
+        section.append(heading, body);
+        return section;
+      }));
+    }
+
+    /** 将方案页签的意见投影为实体和字段的待回写状态。 */
+    function renderGlobalFields(entities, disabled) {
+      const selected = entities.find(({ id }) => id === activeGlobalEntity) ?? entities[0];
+      elements.globalFieldReview.hidden = !selected;
+      if (selected) activeGlobalEntity = selected.id;
+      const edits = tabEdits.savedEdits();
+      globalEntityTabs.render(entities.map(({ id, title }) => ({ id, label: title,
+        status: edits.some((edit) => edit.id === id && edit.operation === 'delete') ? '待删除' : undefined,
+      })), selected?.id);
+      elements.globalEntityTitle.textContent = selected?.title || '';
+      globalEntityForReview = undefined;
+      if (selected) {
+        const fields = selected.children.map(({ id, title, fieldType, description, descriptionHtml }) => ({
+          id, name: title, type: fieldType, meaning: description, meaningHtml: descriptionHtml,
+        }));
+        const ids = new Set(fields.map(({ id }) => id));
+        const pendingFieldChanges = edits.filter(({ id }) => ids.has(id))
+          .map(({ id, operation, description }) => ({ fieldId: id, requestId: id, action: operation, description }));
+        globalEntityForReview = {
+          key: selected.id, description: selected.description, descriptionHtml: selected.descriptionHtml,
+          sha256: snapshot.reviewVersion, fields, pendingFieldChanges,
+          pendingEntityChange: edits.find(({ id }) => id === selected.id),
+        };
+      }
+      globalEntityReview.render({
+        entity: globalEntityForReview, frozen: disabled || !snapshot.tabReview, busy: busy || tabEdits.saving(),
+        fieldDrafts: globalFieldDrafts, editingFields: globalEditingFields, onRender: render,
+        onDraftInput: syncReviewButton, showNotice: showGlobalNotice,
+      });
+    }
+
+    /** 路由实体删除和字段操作，撤销只能指向当前实体的待回写请求。 */
+    async function submitGlobalEntityAction(action, { fieldId, requestId, description }, onSuccess) {
+      const entity = globalEntityForReview;
+      if (!entity) return;
+      const operation = { edit_field: 'edit', delete_field: 'delete', delete_entity: 'delete', cancel_request: 'clear' }[action];
+      const id = action === 'delete_entity' ? entity.key : requestId ?? fieldId;
+      const belongs = action === 'delete_entity' || entity.fields.some((field) => field.id === fieldId)
+        || (action === 'cancel_request' && (entity.pendingEntityChange?.id === requestId
+          || entity.pendingFieldChanges.some((change) => change.requestId === requestId)));
+      if (!operation || !belongs) return;
+      if (await tabEdits.saveChange(id, operation, description)) {
+        onSuccess?.();
+        showGlobalNotice('');
+        render();
+      } else if (tabEdits.message(id)) {
+        showGlobalNotice(tabEdits.message(id), true);
+      }
+    }
+
+    /** 实体和字段操作共用卡片内的反馈区。 */
+    function showGlobalNotice(message, error = false) {
+      elements.notice.textContent = message;
+      elements.notice.classList.toggle('error', error);
     }
 
     /** 多个审阅区共享已保存意见，但各自的未保存草稿均阻止整卡提交。 */
     function pendingEdits() {
-      return tabEdits.pending() || sectionEdits.pending() || childEdits.pending();
+      return tabEdits.pending() || sectionEdits.pending() || childEdits.pending()
+        || [...globalFieldDrafts.values()].some(({ description, original }) => description !== original);
     }
 
-    /** 只接受首份有效结果，外部文本作为纯文本展示。 */
+    /** 只接受宿主送达的首份有效审阅结果。 */
     function openResult(result) {
       if (snapshot) return;
       const next = result?.structuredContent;
@@ -229,6 +378,7 @@
         return;
       }
       snapshot = next;
+      if (next.decision !== 'PENDING') planNotes.clear();
       selectedId = next.selectedId || null;
       activeId = null;
       elements.optionList.replaceChildren(...(next.options || []).map(createOptionCard));
@@ -271,9 +421,12 @@
 
     /** 确认或修改意见仅由用户点击提交，失败时保留输入。 */
     async function submit() {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING' || pendingEdits()) return;
-      const savedFeedback = tabEdits.feedback();
-      const feedback = [elements.feedback.value.trim(), savedFeedback].filter(Boolean).join('\n');
+      if (!snapshot || busy) return;
+      if (snapshot.decision !== 'PENDING') return handoff();
+      if (pendingEdits()) return;
+      capturePlanNote();
+      const feedback = reviewFeedback();
+      if (feedback.length > 4000) return showGlobalNotice('修改说明合计不能超过 4000 字。', true);
       const decision = feedback ? 'REJECTED' : 'APPROVED';
       if (decision === 'APPROVED' && snapshot.reviewKind === 'monetization' && !selectedId) {
         elements.notice.textContent = '请先选择盈利模式。';
@@ -284,6 +437,7 @@
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
       render();
+      let saved = false;
       try {
         const result = await request('tools/call', {
           name: snapshot.reviewKind === 'technical-plan' ? 'submit_stage3_review'
@@ -294,7 +448,8 @@
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
         const matchesStructure = JSON.stringify(next?.items) === JSON.stringify(snapshot.items)
-          && next?.reviewOverview === snapshot.reviewOverview;
+          && JSON.stringify(next?.globalEntities) === JSON.stringify(snapshot.globalEntities)
+          && next?.reviewOverview === snapshot.reviewOverview && next?.reviewBodyHtml === snapshot.reviewBodyHtml;
         const matchesTarget = snapshot.reviewKind
           ? next?.reviewKind === snapshot.reviewKind && sameRef(next.reviewRef, snapshot.reviewRef)
             && next.reviewText === snapshot.reviewText
@@ -309,6 +464,8 @@
           throw new Error('服务返回的审阅结果无法读取。');
         }
         snapshot = next;
+        planNotes.clear();
+        saved = true;
         elements.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
@@ -317,7 +474,7 @@
         busy = false;
         render();
       }
-      if (snapshot.decision === 'APPROVED') await handoff();
+      if (saved) await handoff();
     }
 
     /** 已保存的确认自动交接，手动入口用于失败重试或处理历史决定。 */
@@ -359,9 +516,16 @@
       }
     }
 
-    elements.feedback.addEventListener('input', render);
+    /** 切换章节只更换当前草稿，其他章节的文字仍随最后一次确认提交。 */
+    function capturePlanNote() {
+      planNotes.set(activePlanSection?.id, { title: activePlanSection?.title, value: elements.feedback.value });
+    }
+
+    elements.feedback.addEventListener('input', () => {
+      capturePlanNote();
+      syncReviewButton();
+    });
     elements.approve.addEventListener('click', () => { void submit(); });
-    elements.handoff.addEventListener('click', () => { void handoff(); });
     // 独立编辑器保存后用有效快照更新预览，不重复触发交接。
     window.addEventListener('workshop-editor-updated', ({ detail }) => {
       if (!snapshot || !validSnapshot(detail)) return;

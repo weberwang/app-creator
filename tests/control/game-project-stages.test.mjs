@@ -95,19 +95,43 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
   const architecturePath = 'docs/architecture.md';
   const architectureTarget = { workItemPath: projectPath, architecturePath };
-  const draft = write(repo, architecturePath, '采矿模块、撤离接口及显示挂载');
+  const globalDataPath = 'plans/global-data.json';
+  const globalData = { schemaVersion: '1.0', scope: 'global', projectId: base.projectId, stack: 'phaser',
+    dataLayer: { records: [{ id: 'progress', name: '玩家进度', fields: [
+      { id: 'coins', name: '金币', type: '整数', meaning: '当前余额' },
+      { id: 'level', name: '关卡', type: '标识', meaning: '当前关卡' },
+    ] }] } };
+  const link = '[全局数据实体草案](../plans/global-data.json)';
+  const globalDataRef = write(repo, globalDataPath, globalData);
+  const draft = write(repo, architecturePath, [
+    '# 技术方案', '采矿、撤离和显示挂载。', '', '## 模块接口', '采矿模块和撤离接口。', '',
+    '## 全局数据', '| 数据实体 | 所有者 |', '| --- | --- |', '| 玩家进度 | **进度服务** |',
+    '', '<script>保留原文</script>', '', link,
+  ].join('\n'));
   const architecture = { stage: 3, architectureRef: draft, templateVersion: template.templateVersion, templateSha256: sha256 };
   assert.match(submit('unapproved-architecture', architecture).stderr, /人工确认/);
   const card = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
   assert.deepEqual(card.reviewRef, draft);
   assert.equal(card.templateVersion, template.templateVersion);
   assert.equal(card.templateSha256, sha256);
+  assert.match(card.reviewBodyHtml, /<h1>技术方案<\/h1>/u);
+  const dataSection = card.items.find(({ title }) => title === '全局数据');
+  assert.match(dataSection.descriptionHtml, /<table>[\s\S]*<th>数据实体<\/th>[\s\S]*<td><strong>进度服务<\/strong><\/td>/u);
+  assert.match(dataSection.descriptionHtml, /&lt;script&gt;保留原文&lt;\/script&gt;/u);
+  assert.match(dataSection.description, /\| 玩家进度 \| \*\*进度服务\*\* \|/u);
+  const fields = dataSection.globalEntities[0].children;
+  assert.deepEqual(fields.map(({ id }) => id), ['global-field:progress:coins', 'global-field:progress:level']);
+  assert.equal(card.items.some(({ title }) => title === '全局数据字段'), false);
   const feedback = await callStage3ReviewTool(repo, 'submit_stage3_review', {
     token: card.token, decision: 'REJECTED', feedback: '补充撤离失败后的恢复规则',
   });
   assert.equal(feedback.feedback, '补充撤离失败后的恢复规则');
-  architecture.architectureRef = write(repo, architecturePath, '采矿模块、撤离接口、显示挂载和撤离失败恢复规则');
+  architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${link}`);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
+  const oldFieldsCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
+  write(repo, globalDataPath, { ...globalData, version: 2 });
+  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: oldFieldsCard.token, decision: 'APPROVED' }), /方案.*已变化/);
+  write(repo, globalDataPath, globalData);
 
   /** 模拟卡片确认并通过只读入口回读可提交的阶段证据。 */
   async function confirmArchitecture() {
@@ -120,6 +144,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const accepted = { ...architecture, approval: confirmed.approval };
   assert.match(submit('wrong-template', { ...accepted, templateVersion: 'unity-game-1.0' }).stderr, /模板版本/);
   const receipt = JSON.parse(readFileSync(join(repo, confirmed.decisionRef.path), 'utf8'));
+  assert.deepEqual(receipt.basis.globalDataDraftRef, globalDataRef);
   const wrongReceipt = write(repo, confirmed.decisionRef.path.replace(/[^/]+$/, 'wrong-template.json'),
     { ...receipt, basis: { ...receipt.basis, templateSha256: '0'.repeat(64) } });
   assert.match(submit('wrong-receipt', { ...accepted, approval: { ...accepted.approval, cardDecisionRef: wrongReceipt } }).stderr,

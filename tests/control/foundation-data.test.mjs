@@ -3,6 +3,8 @@ import { readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
+import { readEntityPanelLink } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-links.mjs';
+import { inspectEntityReview, resolveEntityDecision } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
 import { assertFrozenFoundationData, assertModuleGlobalData, readFoundationData } from '../../skills/app-workflow-control/scripts/runtime/foundation-data.mjs';
 import { initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
@@ -87,6 +89,50 @@ test('阶段 4 清单允许 UTF-8 BOM，确认后仍按真实文件摘要冻结'
   });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   assert.deepEqual((await readWork(repo, workPath)).globalDataRef, await frozenReview(repo, dataPath));
+});
+
+test('全局实体沿用 V1 的修改和删除请求，最后一个实体移除后仍可统一确认', async (t) => {
+  const { repo, workPath, work } = await setup(t);
+  await putFoundationDataFixture(repo, work, [sharedRecord()]);
+  const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
+  const { token, entities: [entity] } = card;
+  const binding = readEntityPanelLink(token);
+  const submit = (args) => callEntityPanelTool(repo, 'submit_v1_entity_panel', { token, ...args });
+  const waiting = await submit({
+    planSha256: card.planSha256, key: entity.key, sha256: entity.sha256,
+    action: 'edit_field', fieldId: 'level', description: '明确重启可以恢复关卡',
+  });
+  assert.equal(waiting.pendingCount, 1);
+  assert.equal(waiting.canFinalize, false);
+  await assert.rejects(submit({ planSha256: waiting.planSha256, action: 'finalize' }), /待回写/);
+
+  // 管理端更新真实定义后结清请求，卡片刷新时使用更新后的摘要。
+  const { target } = binding;
+  const [request] = inspectEntityReview(repo, target).pendingRequests;
+  const { plan } = readFoundationData(repo, work);
+  plan.dataLayer.records[0].fields[0].meaning = '重启可恢复的关卡';
+  await putJson(repo, target.planPath, plan);
+  await resolveEntityDecision(repo, target, { requestId: request.id, keys: [entity.key] }, { binding });
+  const refreshed = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token });
+  assert.equal(refreshed.entities[0].fields[0].meaning, '重启可恢复的关卡');
+  assert.equal(refreshed.pendingCount, 0);
+  assert.equal(refreshed.canFinalize, true);
+  const deletion = await submit({
+    planSha256: refreshed.planSha256, key: entity.key, sha256: refreshed.entities[0].sha256,
+    action: 'delete_entity',
+  });
+  assert.equal(deletion.entities[0].pendingEntityChange.operation, 'delete');
+  assert.equal(deletion.canFinalize, false);
+  const [deleteRequest] = inspectEntityReview(repo, target).pendingRequests;
+  // 删除末个实体后登记空清单理由，再按原实体标识结清已回写请求。
+  plan.dataLayer = { records: [], noDataReason: '关卡进度由关卡模块独立管理' };
+  await putJson(repo, target.planPath, plan);
+  await resolveEntityDecision(repo, target, { requestId: deleteRequest.id, keys: [entity.key] }, { binding });
+  const empty = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token });
+  assert.deepEqual(empty.entities, []);
+  assert.equal(empty.canFinalize, true);
+  const confirmed = await submit({ planSha256: empty.planSha256, action: 'finalize' });
+  assert.equal(readFoundationData(repo, work, { requireApproved: true }).plan.entityReview.finalizedAt, confirmed.finalizedAt);
 });
 
 test('阶段 4 单卡重置只撤销全局实体决定，重新确认后才能冻结', async (t) => {

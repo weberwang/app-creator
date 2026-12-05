@@ -69,11 +69,12 @@ test('展示真实构想，拒绝后保留意见，修订后只允许新卡片�
 
 test('真实 Markdown 章节按标题层级投影，围栏内标题保留为正文', async (t) => {
   const { repo, workItemPath, conceptPath } = await fixture(t);
-  await writeFile(join(repo, conceptPath), '# 构想\n简介\n\n## 玩法\n玩法说明\n### 操作\n移动\n### 结果\n得分\n\n## 题材\n世界说明\n```md\n### 示例标题\n```\n');
+  await writeFile(join(repo, conceptPath), '# 构想\n简介\n\n## **玩法**\n玩法说明\n### 操作\n[移动][controls]\n### 结果\n得分\n\n## 题材\n世界说明\n```md\n### 示例标题\n```\n\n[controls]: https://example.com/controls\n');
   const card = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath });
   assert.equal(card.reviewOverview, '# 构想\n简介');
   assert.deepEqual(card.items.map(({ title }) => title), ['玩法', '题材']);
   assert.deepEqual(card.items[0].children.map(({ title }) => title), ['操作', '结果']);
+  assert.match(card.items[0].children[0].descriptionHtml, /href="https:\/\/example\.com\/controls"/u);
   assert.match(card.items[1].description, /### 示例标题/);
   assert.equal(card.items[1].children, undefined);
   assert.equal(new Set([card.items[0].id, card.items[1].id, ...card.items[0].children.map(({ id }) => id)]).size, 4);

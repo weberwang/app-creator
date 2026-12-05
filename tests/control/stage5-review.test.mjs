@@ -72,6 +72,25 @@ test('通用卡片在适用阶段送审，用户决定不会推进工作项', as
   await assert.rejects(call('show_stage5_review'), /当前视觉阶段/);
 });
 
+test('通用卡片安全渲染经摘要核验的 Markdown 方案与子项', async (t) => {
+  const { repo, manifest, call, save } = await setup(t);
+  const path = await put(repo, 'approval/plan.md', '# 方案\n\n| 属性 | 值 |\n| --- | --- |\n| 状态 | 完成 |\n\n<script>禁止执行</script>');
+  const artifact = await frozenReview(repo, path);
+  await save({ items: [{ ...manifest.items[0], description: '**交互说明**',
+    artifacts: [artifact], children: [{ id: 'child', title: '流程', description: '*填写表单*', artifacts: [artifact] }] }] });
+  const card = await call('show_stage5_review');
+  assert.match(card.items[0].descriptionHtml, /<strong>交互说明<\/strong>/);
+  assert.match(card.items[0].artifacts[0].html, /<table>/);
+  assert.match(card.items[0].artifacts[0].html, /&lt;script&gt;/);
+  assert.doesNotMatch(card.items[0].artifacts[0].html, /<script>/);
+  assert.match(card.items[0].children[0].descriptionHtml, /<em>填写表单<\/em>/);
+  await put(repo, path, '替换后的内容');
+  // 逐图读取绑定图片本身，不应反复读取与图片无关的 Markdown 附件。
+  const image = await call('read_stage5_review_image', { token: card.token, itemId: 'main' });
+  assert.equal(image.mimeType, 'image/png');
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /变化/);
+});
+
 test('同阶段各卡审阅可独立预览与重置，旧令牌失效且兄弟卡的决定保持有效', async (t) => {
   const { repo, workPath, manifestPath, call, save } = await setup(t);
   const otherPath = 'approval/display.json';

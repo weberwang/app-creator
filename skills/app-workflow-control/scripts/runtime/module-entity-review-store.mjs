@@ -272,9 +272,15 @@ function resolveRequest(session, input) {
   if (input.fieldIds !== undefined) request.resultFieldIds = input.fieldIds;
 }
 
-/** 只读呈现当前数据设计和审阅队列。 */
-export function inspectEntityReview(repo, target) {
-  return stateOf(loadSession(repo, reviewPaths(repo, target)));
+/** 只读呈现当前审阅。链接需要区分已按请求移除的实体和失效引用。 */
+export function inspectEntityReview(repo, target, { linkedEntityKey } = {}) {
+  const session = loadSession(repo, reviewPaths(repo, target));
+  const state = stateOf(session);
+  if (linkedEntityKey && !session.entities.has(linkedEntityKey)) {
+    state.linkedEntityDeletion = session.review.requests.some(({ key, operation, status }) =>
+      key === linkedEntityKey && operation === OPERATION.delete && [STATUS.pending, STATUS.applied].includes(status));
+  }
+  return state;
 }
 
 /** 方案和记录均加短锁，确保多会话提交不会覆盖彼此。 */
@@ -342,7 +348,8 @@ export function resolveEntityDecision(repo, target, input, { binding } = {}) {
     }
     if (binding?.key) {
       const request = session.review.requests.find((item) => item.id === input.requestId && item.status === STATUS.pending);
-      if (!session.entities.has(binding.key) || request?.key !== binding.key
+      // 删除请求的回写证据正是原实体已移除，其余操作仍须找到原实体。
+      if (request?.key !== binding.key || (!session.entities.has(binding.key) && request.operation !== OPERATION.delete)
         || !Array.isArray(input.keys) || input.keys.some((key) => key !== binding.key)) {
         throw new WorkflowError('链接仅可结清该实体自己的回写请求');
       }

@@ -41,7 +41,9 @@ async function createPanel() {
   });
   const html = await readFile(new URL('../../skills/app-workflow-control/assets/v2-sketch-review.html', import.meta.url), 'utf8');
   const tabs = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
+  const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
   runInContext(tabs, context);
+  for (const [, script] of markdown.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 传入宿主消息后等待异步回调，保证检查的是最终界面状态。 */
@@ -121,9 +123,12 @@ test('用户在卡片中提交确认及修改意见，失败时保留输入', as
   assert.equal(panel.getNode('feedback').value, '将按钮移到页面底部');
   panel.getNode('approve').dispatch('click');
   request = panel.currentRequest();
-  await panel.deliver({ id: request.id, result: { structuredContent: sample('REJECTED', '将按钮移到页面底部') } });
+  await panel.deliver({ id: request.id, result: { structuredContent: {
+    ...sample('REJECTED', '将按钮移到页面底部'), decisionRef: { path: 'evidence/sketch-rejected.json' },
+  } } });
   assert.match(panel.getNode('status').textContent, /等待调整/);
-  assert.equal(panel.requests.some((message) => message.method === 'ui/message'), false);
+  assert.equal(panel.currentRequest().method, 'ui/message');
+  assert.match(panel.currentRequest().params.content[0].text, /evidence\/sketch-rejected\.json/);
   const approved = await createPanel();
   await open(approved);
   approved.getNode('approve').dispatch('click');
@@ -136,12 +141,23 @@ test('用户在卡片中提交确认及修改意见，失败时保留输入', as
   assert.match(automatic.params.content[0].text, /evidence\/sketch-reviewed.json/);
   await approved.deliver({ id: automatic.id, result: { isError: true } });
   assert.match(approved.getNode('notice').textContent, /确认已保存/);
-  assert.equal(approved.getNode('handoff').hidden, false);
-  approved.getNode('handoff').dispatch('click');
+  assert.equal(approved.getNode('approve').disabled, false);
+  approved.getNode('approve').dispatch('click');
   const retry = approved.currentRequest();
   assert.equal(retry.method, 'ui/message');
   await approved.deliver({ id: retry.id, result: {} });
-  assert.equal(approved.getNode('handoff').hidden, true);
+  assert.equal(approved.getNode('approve').disabled, true);
+});
+
+test('显示方案与参考说明使用服务端渲染的 Markdown', async () => {
+  const panel = await createPanel();
+  const state = sample();
+  state.designSummary = '**表单**';
+  state.designSummaryHtml = '<p><strong>表单</strong></p>';
+  state.referenceResearch.entries[0].summaryHtml = '<p><em>参考说明</em></p>';
+  await open(panel, state);
+  assert.equal(panel.getNode('summary').innerHTML, '<p><strong>表单</strong></p>');
+  assert.equal(panel.getNode('research-entries').children[0].children[1].innerHTML, '<p><em>参考说明</em></p>');
 });
 
 test('外部来源和重复结果不能替换当前草图', async () => {
@@ -206,7 +222,7 @@ test('同状态草图网格可单独编辑删除，和状态意见共同提交',
   request = panel.currentRequest();
   const edit = { id: 'ready', label: '表单待提交', operation: 'edit', description: '调整表单状态' };
   await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [deleted, edit] } } });
-  assert.equal(panel.getNode('approve').textContent, '提交审阅结果');
+  assert.equal(panel.getNode('approve').textContent, '确认');
   panel.getNode('approve').dispatch('click');
   request = panel.currentRequest();
   assert.equal(request.params.arguments.decision, 'REJECTED');
@@ -217,7 +233,7 @@ test('同状态草图网格可单独编辑删除，和状态意见共同提交',
 test('本地参考始终展示，用户点击后才请求联网并绑定当前状态', async () => {
   const panel = await createPanel();
   await open(panel);
-  assert.match(panel.getNode('research-entries').children[0].textContent, /表单和提交反馈/);
+  assert.match(panel.getNode('research-entries').children[0].children[1].textContent, /表单和提交反馈/);
   assert.equal(panel.requests.some((request) => request.method === 'ui/message'), false);
   panel.getNode('sketch-tabs').children[1].dispatch('click');
   panel.getNode('research').dispatch('click');
@@ -242,9 +258,8 @@ test('单状态可选择使用本地参考继续，且不提交草图确认', as
   single.referenceResearch.entries = [];
   await open(panel, single);
   assert.equal(panel.getNode('empty-research').hidden, false);
-  assert.equal(panel.getNode('handoff').hidden, false);
-  assert.equal(panel.getNode('handoff').textContent, '使用本地参考继续');
-  panel.getNode('handoff').dispatch('click');
+  assert.equal(panel.getNode('approve').textContent, '确认');
+  panel.getNode('approve').dispatch('click');
   const request = panel.currentRequest();
   assert.equal(request.method, 'ui/message');
   assert.match(request.params.content[0].text, /v2-use-local-reference/);
@@ -257,6 +272,25 @@ test('单状态可选择使用本地参考继续，且不提交草图确认', as
   assert.equal(panel.requests.length, requestCount);
 });
 
+test('单状态填写修改说明后由确认提交并自动交接', async () => {
+  const panel = await createPanel();
+  const single = sample('NOT_REQUIRED');
+  single.sketches = [single.sketches[0]];
+  await open(panel, single);
+  panel.getNode('feedback').value = '调整表单标题';
+  panel.getNode('feedback').dispatch('input');
+  panel.getNode('approve').dispatch('click');
+  const request = panel.currentRequest();
+  assert.equal(request.params.name, 'submit_v2_sketch_review');
+  assert.equal(request.params.arguments.decision, 'REJECTED');
+  assert.equal(request.params.arguments.feedback, '调整表单标题');
+  await panel.deliver({ id: request.id, result: { structuredContent: {
+    ...single, decision: 'REJECTED', feedback: '调整表单标题', decisionRef: { path: 'evidence/single-feedback.json' },
+  } } });
+  assert.equal(panel.currentRequest().method, 'ui/message');
+  assert.match(panel.currentRequest().params.content[0].text, /evidence\/single-feedback\.json/);
+});
+
 test('单状态也可以先主动请求联网参考', async () => {
   const panel = await createPanel();
   const single = sample('NOT_REQUIRED');
@@ -267,7 +301,7 @@ test('单状态也可以先主动请求联网参考', async () => {
   const request = panel.currentRequest();
   assert.match(request.params.content[0].text, /v2-online-reference/);
   await panel.deliver({ id: request.id, result: {} });
-  assert.equal(panel.getNode('handoff').disabled, true);
+  assert.equal(panel.getNode('approve').disabled, true);
 });
 
 test('未提交的整卡意见阻止联网，清空后可继续请求', async () => {
