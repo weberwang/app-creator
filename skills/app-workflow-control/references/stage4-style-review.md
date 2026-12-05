@@ -17,7 +17,7 @@
 - `recommendedPresentationId`、`presentationReason` 记录该产品分支的承载方式 ID 及其理由，说明主要操作、信息和反馈由什么承载。
 - `recommendedPaletteId`、`paletteReason` 记录推荐的[同类配色](../assets/stage4-palette-presets.json)及场景色、操作色或反馈色的用法。
 
-游戏调用 `show_stage4_style_review`，Flutter、Expo 和 ESP32 自带屏幕 GUI 调用 `show_stage4_app_style_review`。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。用户可在卡片上独立选择风格、承载方式和配色，或者提交修改意见。风格组提供「自定义方向」，选择后可以直接填写或编辑方向文字，并与当前承载方式和配色一起确认。
+游戏调用 `show_stage4_style_review`，Flutter、Expo 和 ESP32 自带屏幕 GUI 调用 `show_stage4_app_style_review`。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。用户可直接在 Codex 卡片上选择风格、承载方式和配色。承载方式按操作入口、关键信息和结果反馈展示，配色可按色调筛选。卡片底部汇总三项选择，并提供「最终确认」和「提交修改意见」。选择「自定义方向」后，填写的描述会随三项选择一并确认。
 
 卡片的「已有调研与参考」显示已核实的条目及待补项。资料足够时可直接确认。「联网补充参考」是用户可选的增强操作。收到 `stage4-online-reference` 消息时按[卡片按需联网](visual-reference-research.md)复核版本、补查并重开卡片。
 
@@ -42,11 +42,13 @@ node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check
 
 命令通过后，按 `metadata.style`、`metadata.presentation` 和 `metadata.palette` 编写实际出稿提示词。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中把以上约束落实成[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，写清角色、场景或页面里的具体做法。方案、预设或参考图文件变化后重新确认。代表稿完成后由用户审阅实稿，并将实际稿及确认后的美术规则写入视觉基线。
 
+工坊总览的阶段 4 默认展示当前代表稿。可展开「历史确认设计稿」逐张查看同一项目此前已确认且仍可验证的设计稿。
+
 ## 配色预设来源
 
-游戏有林地琥珀、霓虹街机、复古大地、糖果晴空、深海月夜和赤岩落日六套配色。颜色选自游戏美术调色板，按场景、HUD 和主要交互的用途重新分配。[Apollo](https://lospec.com/palette-list/apollo) · [ENDESGA 32](https://lospec.com/palette-list/endesga-32) · [DawnBringer 16](https://lospec.com/palette-list/dawnbringer-16) · [Sweetie 16](https://lospec.com/palette-list/sweetie-16)
+游戏提供 18 套预设，应用提供 12 套，均可按明亮、深色和鲜明筛选。目录记录各预设的六类色值与适用场景。既有预设保留原来源，新增预设为原创组合。色块和界面示意由插件本地渲染。[阶段 4 配色目录](../assets/stage4-palette-presets.json)
 
-非游戏 App 有清爽蓝、静谧青绿、植物橄榄、暖砂陶土、柔雾梅紫和午夜靛蓝六套配色，参考界面色阶编配正文、界面底色和按钮角色。全部预设的色值与应用场景小预览由插件本地渲染。[Radix Colors 色阶](https://www.radix-ui.com/colors/docs/palette-composition/scales) · [Radix Colors 的配色角色说明](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)
+内置画法、玩法界面和配色预设仅供选择。需要调整时，可填写自定义方向、生成新的配色候选或提交整卡修改意见。新增配色候选可单独编辑或移除。
 
 ## 预设图片参考
 

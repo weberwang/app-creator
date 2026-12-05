@@ -6,7 +6,7 @@ import {
 import { dirname, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { VERSION, VISUAL_STAGES } from './constants.mjs';
-import { assertNoOpenGrilling, bindWorkSource, collectWorkReferencePaths, loadPackage, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
+import { assertNoOpenGrilling, bindWorkSource, collectReservedWorkPaths, loadPackage, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
 import { assertGameProjectReady, freezeGameGrilling } from './game-project.mjs';
 import { assertFoundationVisual } from './foundation-visual.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -21,6 +21,9 @@ import { readCommandCapture } from './command-capture.mjs';
 import { validateSystemCoverage, collectSystemCoverageReferences } from './system-coverage.mjs';
 import { readCoveragePlan } from './system-coverage-binding.mjs';
 import { collectWorld3DMutableSourcePaths } from './world3d-file-snapshots.mjs';
+import { needsFoundationData, readFoundationData } from './foundation-data.mjs';
+import { assertEntityReviewIdentity } from './module-entity-review.mjs';
+import { assertPlanningStyleReviewFiles, FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-card.mjs';
 
 const PLAN_FIELDS = new Set(['executionUnits', 'gateAssessments', 'systemCoverage']);
 const PLAN_UNIT_FIELDS = new Set(['unitId', 'owner', 'paths', 'acceptanceCommands', 'type', 'parallelGroup', 'dependsOn', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
@@ -63,7 +66,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
     throw new WorkflowError('Work Plan 不能与 Work Item 或生成记录共用路径');
   }
   for (const path of outputPaths) assertPathAbsent(repo, path, '拒绝覆盖已有工作流记录');
-  assertEvidenceRootAbsent(repo, work.evidenceRoot);
+  const hasDraftEvidenceRoot = validatePlanningEvidenceRoot(repo, workSourcePath, work);
   assertNoPriorPackages(repo, work);
 
   const evidenceRoot = repoPath(repo, work.evidenceRoot).relative;
@@ -75,7 +78,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
     packagePath,
     manifestPath,
     `${evidenceRoot}/execution-state.json`,
-    ...collectWorkReferencePaths(work, repo).map((path) => repoPath(repo, path, '工作项保留引用').relative).filter((path) => !mutableWorldSources.has(fileIdentityKey(repo, path))),
+    ...collectReservedWorkPaths(work, repo).map((path) => repoPath(repo, path, '工作项保留引用').relative).filter((path) => !mutableWorldSources.has(fileIdentityKey(repo, path))),
     ...collectSystemCoverageReferences(plan),
     ...plan.executionUnits.map((unit) => unit.sampleBasisRef?.path).filter(Boolean),
     ...plan.executionUnits.map((unit) => `${evidenceRoot}/unit-${unit.unitId}.json`),
@@ -143,7 +146,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   let createdEvidenceRoot = null;
   try {
     created.push(await createJsonFile(repo, packagePath, pack));
-    createdEvidenceRoot = createEvidenceRootDirectory(repo, work.evidenceRoot);
+    if (!hasDraftEvidenceRoot) createdEvidenceRoot = createEvidenceRootDirectory(repo, work.evidenceRoot);
     created.push(await createJsonFile(repo, manifestPath, manifest));
     // 使用正式加载器完成重复 ID、路径保留、单元顺序和并行所有权检查。
     loadPackage(repo, plannedWork);
@@ -227,7 +230,7 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
     work.implementationPackageRef.path,
     work.planningRef.path,
     `${repoPath(repo, work.evidenceRoot).relative}/execution-state.json`,
-    ...collectWorkReferencePaths(work, repo).map((path) => repoPath(repo, path, '工作项保留引用').relative),
+    ...collectReservedWorkPaths(work, repo).map((path) => repoPath(repo, path, '工作项保留引用').relative),
     ...pack.executionUnits.map((entry) => entry.resultPath),
   ].map(pathKey));
   if (forbiddenRecords.has(pathKey(sourcePath))) throw new WorkflowError('Execution Report 不能复用 Work Item、计划、实施包、执行状态、结果或 manifest 路径');
@@ -377,7 +380,6 @@ function assertPlanningState(repo, work) {
     throw new WorkflowError('Work Item 已绑定计划、实施包或证据，拒绝覆盖已有记录');
   }
   const evidenceRoot = repoPath(repo, work.evidenceRoot, 'Work Item.evidenceRoot').relative;
-  assertPathAbsent(repo, evidenceRoot, '拒绝复用已有 evidenceRoot');
   assertPathAbsent(repo, `${evidenceRoot}/execution-state.json`, '拒绝复用已有 Execution State');
 }
 
@@ -571,9 +573,31 @@ function assertPathAbsent(repo, value, message) {
   }
 }
 
-/** 验证计划证据根在 lstat 层面不存在，包含悬空链接。 */
-function assertEvidenceRootAbsent(repo, value) {
-  assertPathAbsent(repo, value, '拒绝复用已有 evidenceRoot');
+/** 阶段 4 可先设计后计划，只允许同轮真实数据及风格审阅占用新的证据目录。 */
+function validatePlanningEvidenceRoot(repo, workItemPath, work) {
+  const target = repoPath(repo, work.evidenceRoot, '证据目录');
+  let stat;
+  try { stat = lstatSync(target.absolute); }
+  catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  const allowed = ['global-data.json', 'global-data-review.json'];
+  const rejectExisting = () => new WorkflowError(`拒绝复用已有 evidenceRoot：${target.relative}`, 'ALREADY_EXISTS');
+  if (!needsFoundationData(work) || !stat.isDirectory() || stat.isSymbolicLink()) throw rejectExisting();
+  const entries = readdirSync(target.absolute, { withFileTypes: true });
+  const data = entries.some(({ name }) => name === allowed[0]);
+  const audit = entries.some(({ name }) => name === allowed[1]);
+  const style = entries.some(({ name }) => name === FOUNDATION_STYLE_REVIEW_DIRECTORY);
+  if ((!data && !style) || (!data && audit) || entries.some((entry) => entry.name === FOUNDATION_STYLE_REVIEW_DIRECTORY
+    ? !entry.isDirectory() : !entry.isFile() || !allowed.includes(entry.name))) throw rejectExisting();
+  if (data) {
+    const { plan, path, reviewPath } = readFoundationData(repo, work);
+    if (path !== `${target.relative}/global-data.json`) throw rejectExisting();
+    if (audit) assertEntityReviewIdentity(plan, readJson(repo, reviewPath, '全局实体审阅记录'));
+  }
+  if (style) assertPlanningStyleReviewFiles(repo, workItemPath, work, target.relative);
+  return true;
 }
 
 /** 只放行 Work Item 明确作废并可验证归属的历史实施包。 */

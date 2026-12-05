@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { completeUnit, initializeWork, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { putFoundationDataFixture } from './controller-fixture.mjs';
 
 const command = 'node --version';
 
@@ -50,6 +51,7 @@ async function prepareWork(units, { workItemPath, packagePath, evidenceRef, pack
   } });
   const workPath = initialized.metadata.workItemPath;
   const work = JSON.parse(await readFile(resolve(repo, workPath), 'utf8'));
+  await putFoundationDataFixture(repo, work);
   work.globalState = 'REVIEW';
   work.gateStatus = { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' };
   packagePath ??= '.workflow-control/implementation-packages/batch-work.json';

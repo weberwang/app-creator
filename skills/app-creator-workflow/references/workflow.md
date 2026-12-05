@@ -18,8 +18,8 @@
 | --- | --- | --- | --- |
 | 1. 玩法与题材立项 `commercial-initiation` | 游戏玩法、题材及核心吸引力构想；成本估算由独立商业或制作管理流程处理 | 用[工坊卡片](../../app-workflow-control/references/game-project-stages.md#stage-1-concept-review)取得用户确认并完成一次 Grilling；实质改变构想时重新送审 | 人工确认构想后固定一次 |
 | 2. 产品定义 `requirements-scope` | 目标体验、本版盈利模式选择、规则、关键状态、流程与验收；游戏核心循环原型 | 产品规格已记录确认的模式，游戏核心循环经实际试玩确认，需求及验收可追溯。游戏的两次决定使用[工坊审阅卡片](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review) | 阶段启动时按需一次 |
-| 3. 制作技术方案 `global-baseline` | [游戏技术方案](game-architecture.md#stage-3-technical-plan)记录模块与关键接口、全局数据权威、启动与显示宿主、平台限制、质量预算及实施顺序 | 代表路径和适用异常已走查，关键决定足以指导基础工程、模块和集成验收。游戏的方案及模板版本通过[工坊卡片](../../app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)确认并登记 | 阶段启动时按需一次 |
-| 4. 基础工程与架构实现 `foundation-engineering` | 按模板建立工程与公共能力，落实[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)，包括适用的分辨率与视口、默认镜头、物理、输入和音频设置；初期广告统一成功替身；适用时冻结全局视觉方向 | 从正式文件或原生编辑器回读结构、设置和接口，并执行适用定向检查；适用视觉经用户确认并冻结 | 阶段启动时按需一次 |
+| 3. 制作技术方案 `global-baseline` | [游戏技术方案](game-architecture.md#stage-3-technical-plan)记录模块与关键接口、全局数据权威及共享消费者、启动与显示宿主、平台限制、质量预算及实施顺序 | 代表路径和适用异常已走查，关键决定足以指导基础工程、模块和集成验收。游戏的方案及模板版本通过[工坊卡片](../../app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)确认并登记 | 阶段启动时按需一次 |
+| 4. 基础工程与架构实现 `foundation-engineering` | 先按[全局数据实体](../../app-workflow-control/references/foundation-data.md)走查本期共享数据并确定契约，再按模板建立工程与公共能力，落实[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)；适用时冻结全局视觉方向 | 实施前全局实体完成适用审阅并冻结，或登记无实体的走查理由。从正式文件或原生编辑器回读结构、设置和接口，并执行适用定向检查；适用视觉经用户确认并冻结 | 阶段启动时按需一次 |
 | 5. 模块实现与体验整合 `scene-production` | 模块方案、适用 V2 确认稿、V3 拆解、完整功能与验收记录 | V1 方案可执行，适用 V2–V5 完成设计、拆解、实现和验收 | 仅 V1 启动时按需一次 |
 | 6. 跨模块集成 `cross-module-integration` | 逐批实际运行结果、跨模块状态用例与回归 | 从真实入口验证本批接线、上下游状态和受影响路径 | 阶段启动时按需一次 |
 | 7. 模块集成与整体验收 `global-integration-validation` | 可复现验收候选、逐项需求结果、缺陷与未验证事项 | 必需范围在同一候选通过，缺陷复验或已确认调整范围；显示与手感按适用人工确认 | 阶段启动时按需一次 |
@@ -304,6 +304,8 @@ SCENE 是真实游戏场景及常驻 HUD；PAGE 是 Flutter、Expo 应用页面�
 ### V1 确定模块数据层
 
 先以模块目的、已拆解的业务行为和适用的已确认显示需求为依据，逐步追问每个行为读取、生成、修改及传递什么数据、由谁提供和判定、处理后哪些事实发生变化。以阶段 3 已确认的全局架构、实际规格、代码和既有记录核对数据归属。
+
+先读取同项目已完成的标准 FOUNDATION 的[全局数据实体清单](../../app-workflow-control/references/foundation-data.md)，在模块方案的 `dataLayer.globalData` 绑定基础工程工作项、冻结清单引用和本模块使用的实体 ID。未使用任何实体时保留空 `recordIds` 并说明原因。有多个适用基础工程时先确定本模块实际依赖的基础工程。只有可追溯到受影响的共享契约时才回阶段 4 修改该契约，模块自己的数据定义继续在本轮 V1 中审阅。
 
 对每个候选数据对象，先检查能否直接复用现有实体、作为现有实体的字段，或由已有数据按需计算。只有这些方式无法满足具体业务规则、读写契约或恢复要求时，才新增独立实体，并在方案中写明理由，例如需要独立标识、所有者或生命周期。直接复用时在依赖和行为中引用现有定义；新增或修改字段时沿用所属实体标识；按需计算时在使用它的规则或显示绑定中说明来源与计算规则。静态配置、共享只读数据和临时状态同样按这个判断处理。
 

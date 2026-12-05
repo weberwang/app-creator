@@ -388,6 +388,7 @@ test('第四阶段优先展示冻结的全局视觉选稿，并核对确认、�
   const result = await preview(repo, 'foundation-engineering', workPath);
   assert.equal(result.outputs[0].path, chosenPath);
   assert.equal(result.outputs[0].kind, 'image');
+  assert.equal(result.outputs[0].category, 'stage4-design');
   assert.match(result.outputs[0].imageData, /^data:image\/png;base64,/);
   assert.ok(result.outputs.some(({ path, kind }) => path === plan && kind === 'markdown'));
   assert.ok(!result.outputs.some(({ path }) => path === otherPath));
@@ -400,6 +401,139 @@ test('第四阶段优先展示冻结的全局视觉选稿，并核对确认、�
   await putJson(repo, workPath, work);
   await put(repo, chosenPath, syntheticDesignPng('changed', 32, 32));
   assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ kind }) => kind === 'image'));
+});
+
+test('第四阶段预览待审代表稿并在文件变化或阶段重置后隐藏', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'FOUNDATION', id: 'pending-stage4-preview' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const imagePath = await put(repo, 'design/pending.png', syntheticDesignPng('candidate', 32, 32));
+  const directionPath = await put(repo, 'design/direction.md', '# 代表稿方向\n日光与界面层次');
+  const candidatePath = await putJson(repo, 'design/candidate.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, workItemPath: workPath,
+    stage: 'foundation-engineering', purpose: 'representative-visual-direction', status: 'PENDING_USER_REVIEW',
+    imageRef: await frozenReview(repo, imagePath),
+    directionRef: await frozenReview(repo, directionPath),
+  });
+  work.foundationDesignPreviewRef = await frozenReview(repo, candidatePath);
+  await putJson(repo, workPath, work);
+
+  const { outputs } = await preview(repo, 'foundation-engineering', workPath);
+  const [output, direction] = outputs;
+  assert.equal(output.path, imagePath);
+  assert.equal(output.category, 'stage4-design');
+  assert.match(output.title, /待人工确认/);
+  assert.match(output.imageData, /^data:image\/png;base64,/);
+  assert.equal(direction.path, directionPath);
+  assert.equal(direction.kind, 'markdown');
+  assert.match(direction.html, /日光与界面层次/);
+  assert.ok(!(await preview(repo, 'scene-production', workPath)).outputs.some(({ path }) => path === imagePath));
+
+  await put(repo, imagePath, syntheticDesignPng('changed', 32, 32));
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => path === imagePath));
+  await put(repo, imagePath, syntheticDesignPng('candidate', 32, 32));
+  const candidate = JSON.parse(await readFile(join(repo, candidatePath), 'utf8'));
+  await putJson(repo, candidatePath, { ...candidate, status: 'APPROVED' });
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => path === imagePath));
+  work.foundationDesignPreviewRef = await frozenReview(repo, candidatePath);
+  await putJson(repo, workPath, work);
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => path === imagePath));
+  await putJson(repo, candidatePath, { ...candidate, workItemId: 'another-work-item' });
+  work.foundationDesignPreviewRef = await frozenReview(repo, candidatePath);
+  await putJson(repo, workPath, work);
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => path === imagePath));
+  await putJson(repo, candidatePath, candidate);
+  work.foundationDesignPreviewRef = await frozenReview(repo, candidatePath);
+  await putJson(repo, workPath, work);
+
+  const options = { workItemPath: workPath, targetStage: 'foundation-engineering', reason: '重审视觉方向' };
+  const ready = await resetTool(repo, 'preview', options);
+  assert.ok(ready.files.some(({ path, action }) => path === candidatePath && action === 'keep'));
+  await resetTool(repo, 'apply', { token: ready.token });
+  const resetWork = await readWork(repo, workPath);
+  assert.equal(resetWork.foundationDesignPreviewRef, undefined);
+  assert.ok(resetWork.invalidatedRefs.some(({ path }) => path === candidatePath));
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => [imagePath, directionPath].includes(path)));
+});
+
+test('第四阶段只加载所选基础工程的结果，浏览其他阶段时使用活跃基础工程', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'FOUNDATION', id: 'current-foundation' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const currentPlan = await put(repo, 'design/current.md', '当前基础工程结果');
+  const oldPlan = await put(repo, 'design/old.md', '另一基础工程结果');
+  await putJson(repo, workPath, { ...work, planningRef: await frozenReview(repo, currentPlan) });
+  const oldPath = '.workflow-control/work-items/old-foundation.json';
+  await putJson(repo, oldPath, { ...work, workItemId: 'old-foundation', globalState: 'COMPLETE',
+    planningRef: await frozenReview(repo, oldPlan) });
+  const { metadata } = await initializeWork({ repo, args: { id: 'another-stage', type: 'MODULE', stack: work.stack, objective: '另一个模块' } });
+  for (const from of [workPath, metadata.workItemPath]) {
+    const data = await preview(repo, 'foundation-engineering', from);
+    assert.deepEqual(data.outputs.map(({ path }) => path), [currentPlan]);
+  }
+  assert.deepEqual((await preview(repo, 'foundation-engineering', oldPath)).outputs.map(({ path }) => path), [oldPlan]);
+});
+
+test('第四阶段按需分页读取已确认历史稿，过滤重复、当前稿和无效确认', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'FOUNDATION', id: 'history-current' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const image = await put(repo, 'design/one.png', syntheticDesignPng('one', 32, 32));
+  const another = await put(repo, 'design/two.png', syntheticDesignPng('two', 32, 32));
+  const unconfirmed = await put(repo, 'design/unconfirmed.png', syntheticDesignPng('pending', 32, 32));
+
+  /** 每个基线绑定真实目标摘要及用户确认，修改决定后可检测历史过滤。 */
+  async function baseline(id, imagePath, decision = 'APPROVED') {
+    const target = await frozenReview(repo, imagePath);
+    const reviewPath = await putJson(repo, `design/${id}-review.json`, {
+      schemaVersion: '1.0', objectId: id, stage: 'BASELINE', purpose: 'visual-baseline',
+      candidateId: 'selected', decision, userMessageRef: 'test://choice',
+      targetRef: target.path, targetSha256: target.sha256,
+    });
+    const baselinePath = await putJson(repo, `design/${id}-baseline.json`, {
+      schemaVersion: '1.0', baselineId: id, projectId: work.projectId, stack: work.stack,
+      candidates: [{ candidateId: 'selected', path: imagePath }], selectedCandidateId: 'selected',
+      selectionReviewRef: await frozenReview(repo, reviewPath),
+    });
+    return frozenReview(repo, baselinePath);
+  }
+
+  const first = await baseline('one', image);
+  const second = await baseline('two', another);
+  const pending = await baseline('unconfirmed', unconfirmed, 'REJECTED');
+  /** 以项目工作项绑定构造不同轮次，状态和目录独立。 */
+  async function foundation(id, visualRef) {
+    await putJson(repo, `.workflow-control/work-items/${id}.json`, {
+      ...work, workItemId: id, globalState: 'COMPLETE', globalVisualBaselineRef: visualRef,
+    });
+  }
+  await foundation('old-one', first);
+  await foundation('duplicate-one', first);
+  await foundation('old-two', second);
+  await foundation('old-unconfirmed', pending);
+
+  /** 历史请求只返回图片，默认结果继续加载当前工作项。 */
+  const history = (page) => callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'foundation-engineering', workItemPath: workPath, designHistoryPage: page,
+  });
+  const firstPage = history(1);
+  const secondPage = history(2);
+  assert.deepEqual(firstPage.designHistory, { page: 1, total: 2 });
+  assert.deepEqual(secondPage.designHistory, { page: 2, total: 2 });
+  assert.deepEqual(new Set([firstPage.outputs[0].path, secondPage.outputs[0].path]), new Set([image, another]));
+  assert.deepEqual(firstPage.reviews, []);
+  assert.match(firstPage.outputs[0].imageData, /^data:image\/png;base64,/);
+  assert.equal(history(99).designHistory.page, 2);
+  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => [image, another].includes(path)));
+  assert.throws(() => callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'scene-production', workItemPath: workPath, designHistoryPage: 1,
+  }), /历史设计稿须指定阶段 4/);
+  assert.throws(() => history(0), /从 1 开始/);
+
+  await putJson(repo, workPath, { ...work, globalVisualBaselineRef: first });
+  assert.deepEqual(history(1).outputs.map(({ path }) => path), [another]);
+  await put(repo, another, syntheticDesignPng('changed', 32, 32));
+  assert.deepEqual(history(1).designHistory, { page: 1, total: 0 });
 });
 
 test('Figma 组合方向只展示有有效确认的组合稿', async (t) => {

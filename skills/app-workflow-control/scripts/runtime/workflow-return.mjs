@@ -9,6 +9,7 @@ import { isWorld3D } from './world3d-contract.mjs';
 import { invalidateWorld3DVisual } from './world3d-lifecycle.mjs';
 import { invalidateSceneDesign } from './scene-design-contract.mjs';
 import { response } from './responses.mjs';
+import { needsFoundationData } from './foundation-data.mjs';
 
 /** 只计算 RETURN 的失效引用和恢复入口，预览不写入工作项。 */
 export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
@@ -18,6 +19,8 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
   requireText(reason, '--reason');
   requireText(affected, '--affected-scope');
   if (/^hud:/i.test(affected) && !isWorld3D(work)) throw new WorkflowError('hud 影响域仅用于 world-3d 的常驻界面');
+  const scopeName = affected.replace(/^stage:/, '');
+  if (scopeName === 'global-data' && !needsFoundationData(work)) throw new WorkflowError('global-data 影响域仅用于正式阶段 4 基础工程');
   const returnState = inferReturnState(affected, work.stageId);
   const invalidatedRefs = [...(work.invalidatedRefs ?? [])];
   for (const name of ['implementationPackageRef', 'evidenceRef', 'planningRef']) {
@@ -32,6 +35,23 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
     }
   }
   invalidateReturnGates(work, affected, returnState);
+  if (needsFoundationData(work) && ['global-data', 'foundation-engineering', 'global-baseline'].includes(scopeName)) {
+    // 数据契约或整个阶段回退时作废旧引用，普通工程修复继续引用原确认。
+    const path = work.globalDataRef?.path ?? `${work.evidenceRoot}/global-data.json`;
+    if (existsSync(repoPath(repo, path).absolute)) invalidatedRefs.push({ path, state: work.stageId });
+    delete work.globalDataRef;
+  }
+  if (work.workItemType === 'FOUNDATION') {
+    // 数据返工开启新的执行目录，原风格审阅继续在自己的有效轮次读写。
+    if (scopeName === 'global-data') work.foundationStyleReviewRoot ??= work.evidenceRoot;
+    else if (['foundation-engineering', 'global-baseline', 'visual'].includes(scopeName)) delete work.foundationStyleReviewRoot;
+  }
+  // 阶段 4 方向重置后，旧代表稿只能作为历史保留。
+  if (work.workItemType === 'FOUNDATION' && work.foundationDesignPreviewRef?.path
+    && ['stage:foundation-engineering', 'foundation-engineering', 'global-baseline', 'stage:global-baseline', 'visual'].includes(affected)) {
+    invalidatedRefs.push({ path: work.foundationDesignPreviewRef.path, state: work.stageId });
+    delete work.foundationDesignPreviewRef;
+  }
   invalidateReturnVisual(repo, work, affected, invalidatedRefs);
   invalidateLevelAssembly(work, invalidatedRefs, affected);
   if (work.visual?.moduleRuntimeRef?.path) {
@@ -196,7 +216,7 @@ export function inferReturnState(scope, stageId) {
   if (/^hud:V[2-5]$/i.test(scope)) return 'REVIEW';
   const direct = {
     requirements: 'BASELINE', 'global-baseline': 'BASELINE',
-    proposal: 'PROPOSAL', design: 'PROPOSAL',
+    proposal: 'PROPOSAL', design: 'PROPOSAL', 'global-data': 'PROPOSAL',
     implementation: 'REVIEW', engineering: 'REVIEW', function: 'REVIEW', visual: 'REVIEW',
   };
   const scopeName = scope.startsWith('stage:') ? scope.slice('stage:'.length) : scope;

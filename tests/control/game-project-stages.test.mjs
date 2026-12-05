@@ -14,7 +14,7 @@ import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runti
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
-import { bindImplementation, submitPassingUnits } from './controller-fixture.mjs';
+import { bindImplementation, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
 
@@ -163,6 +163,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   write(repo, foundationPath, foundation);
   for (const state of ['BASELINE', 'PROPOSAL', 'REVIEW']) passed(call('transition', ...foundationArgs, '--to', state));
   const review = loadWork(repo, foundationPath);
+  await putFoundationDataFixture(repo, review);
   const { packPath, units } = await bindImplementation({ repo, work: review, workPath: foundationPath, stage: 'foundation',
     unitPaths: [report.entryPoints[0]] });
   passed(call('transition', ...foundationArgs, '--to', 'IMPLEMENTING'));

@@ -10,7 +10,8 @@ import { validateWorldHudShape } from './world3d-hud.mjs';
 const WORK_FIELDS = new Set([
   'schemaVersion', 'workItemId', 'projectId', 'stack', 'workItemType', 'stageId',
   'globalState', 'objective', 'allowedPaths', 'forbiddenPaths', 'gateStatus', 'revision',
-  'implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'foundationVisualRef',
+  'implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'foundationVisualRef', 'foundationDesignPreviewRef', 'globalDataRef',
+  'foundationStyleReviewRoot',
   'grillingRef', 'visual', 'visualBaselineRequired', 'evidenceRoot', 'action',
   'returnRecord', 'blockedRecord', 'invalidatedRefs', 'transitionHistory', 'category',
   'workflowMode', 'releaseIntent', 'planningRef', 'integrationPurpose', 'integrationScopeRef', 'integrationEvidenceRef',
@@ -218,7 +219,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (!work.gateStatus || typeof work.gateStatus !== 'object') throw new WorkflowError('Work Item.gateStatus 必须记录 F0–F4');
   for (const gate of GATES) requireOneOf(work.gateStatus[gate], ['PASS', 'FAIL', 'NOT_RUN'], `gateStatus.${gate}`);
   validateGameFields(work, repo);
-  for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'foundationVisualRef', 'imageRoutesRef', 'gameProjectRef', 'gameGrillingRef']) {
+  for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'foundationVisualRef', 'foundationDesignPreviewRef', 'imageRoutesRef', 'gameProjectRef', 'gameGrillingRef', 'globalDataRef']) {
     const ref = work[name];
     if (ref !== undefined && ref !== null) {
       if (typeof ref !== 'object' || Array.isArray(ref)) throw new WorkflowError(`Work Item.${name} 必须为含 path 的对象或 null`);
@@ -229,6 +230,19 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (typeof work.visualBaselineRequired !== 'boolean') throw new WorkflowError('Work Item.visualBaselineRequired 必须显式为布尔值');
   if (work.globalVisualBaselineRef && !/^[a-f0-9]{64}$/.test(work.globalVisualBaselineRef.sha256 ?? '')) throw new WorkflowError('Work Item.globalVisualBaselineRef 必须绑定 SHA-256');
   if (work.foundationVisualRef && !/^[a-f0-9]{64}$/.test(work.foundationVisualRef.sha256 ?? '')) throw new WorkflowError('Work Item.foundationVisualRef 必须绑定 SHA-256');
+  if (work.globalDataRef !== undefined && (work.workItemType !== 'FOUNDATION' || work.workflowMode === 'light'
+    || !/^[a-f0-9]{64}$/.test(work.globalDataRef?.sha256 ?? ''))) {
+    throw new WorkflowError('Work Item.globalDataRef 仅用于正式阶段 4 基础工程，须绑定 SHA-256');
+  }
+  if (work.foundationStyleReviewRoot !== undefined) {
+    if (work.workItemType !== 'FOUNDATION') throw new WorkflowError('foundationStyleReviewRoot 仅用于阶段 4 基础工程');
+    requireText(work.foundationStyleReviewRoot, 'Work Item.foundationStyleReviewRoot');
+    if (repo) repoPath(repo, work.foundationStyleReviewRoot, '阶段 4 风格审阅目录');
+  }
+  if (work.foundationDesignPreviewRef && (work.workItemType !== 'FOUNDATION' || work.stageId !== 'foundation-engineering'
+    || !/^[a-f0-9]{64}$/.test(work.foundationDesignPreviewRef.sha256 ?? ''))) {
+    throw new WorkflowError('Work Item.foundationDesignPreviewRef 仅用于阶段 4 基础工程，须绑定 SHA-256');
+  }
   if (work.imageRoutesRef !== undefined && !/^[a-f0-9]{64}$/.test(work.imageRoutesRef?.sha256 ?? '')) throw new WorkflowError('Work Item.imageRoutesRef 必须绑定 SHA-256');
   if (work.planningRef && !/^[a-f0-9]{64}$/.test(work.planningRef.sha256 ?? '')) throw new WorkflowError('Work Item.planningRef 必须绑定冻结计划的 SHA-256');
   // 可见对象的视觉方向必须经确认，不能通过修改工作项标志跳过阶段门。
@@ -262,7 +276,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (work.invalidatedRefs !== undefined && (!Array.isArray(work.invalidatedRefs) || work.invalidatedRefs.some((item) => typeof item?.path !== 'string'))) {
     throw new WorkflowError('Work Item.invalidatedRefs 必须由路径引用组成');
   }
-  for (const field of ['implementationPackageRef', 'evidenceRef', 'assetReviewRef', 'globalVisualBaselineRef', 'planningRef']) {
+  for (const field of ['implementationPackageRef', 'evidenceRef', 'assetReviewRef', 'globalVisualBaselineRef', 'foundationDesignPreviewRef', 'planningRef']) {
     if (work[field]?.path && work.invalidatedRefs?.some((item) => item.path === work[field].path)) {
       throw new WorkflowError(`${field} 重新绑定了 RETURN 已作废引用`);
     }

@@ -23,7 +23,7 @@ export function moduleReviewEntities(plan) {
   const { workItemId, objectId } = plan;
   const fields = {
     identity: '身份识别', source: '来源', owner: '所有者',
-    access: '读写入口', persistence: '持久化', lifecycle: '生命周期', verification: '验收引用',
+    access: '读写入口', persistence: '持久化', lifecycle: '生命周期', consumers: '消费者', verification: '验收引用',
   };
   for (const { id, name, meaning: description, fields: recordFields, ...properties } of plan.dataLayer?.records ?? []) {
     const key = `record:${id}`;

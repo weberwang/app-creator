@@ -20,6 +20,10 @@ export async function createFixture({ id = 'sample', stack = 'flutter', type = '
   // 既有场景夹具覆盖图片确认链，显式标注为纯界面；世界场景由专用夹具提供真实空间依据。
   const route = type === 'SCENE' ? designRoute ?? 'game-ui' : designRoute;
   const result = await initializeWork({ repo, args: { id, stack, type, objective, ...(route ? { 'design-route': route } : {}), ...(releaseIntent ? { 'release-intent': releaseIntent } : {}) } });
+  if (type === 'FOUNDATION') {
+    const work = await readWork(repo, result.metadata.workItemPath);
+    await putFoundationDataFixture(repo, work);
+  }
   return { repo, workPath: result.metadata.workItemPath, result };
 }
 
@@ -39,6 +43,24 @@ export async function readWork(repo, workPath) {
 /** 写出机器可读记录，自动建立项目内父目录。 */
 export async function putJson(repo, path, value) {
   return put(repo, path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** 提供测试用的真实空清单，由正式阶段迁移负责冻结。 */
+export async function putFoundationDataFixture(repo, work, records = []) {
+  const path = `${work.evidenceRoot}/global-data.json`;
+  await putJson(repo, path, {
+    schemaVersion: '1.0', scope: 'global', workItemId: work.workItemId, objectId: work.workItemId,
+    projectId: work.projectId, stack: work.stack,
+    checkedFlows: [{ id: 'fixture-flow', description: '已核对测试流程的共享数据需求。' }],
+    dataLayer: { records, ...(!records.length && { noDataReason: '测试场景无需单独共享实体。' }) },
+  });
+  return path;
+}
+
+/** 为只验证流程或视觉的模块夹具引用已完成基础工程的空清单。 */
+export async function emptyGlobalDataFixture(repo, foundationWorkItemPath) {
+  const { globalDataRef: ref } = await readWork(repo, foundationWorkItemPath);
+  return { foundationWorkItemPath, ref, recordIds: [], noDataReason: '本测试模块只验证流程与视觉，不使用共享实体。' };
 }
 
 /** 生成五个模拟人工审阅结果及对应合成材料。 */
@@ -127,6 +149,7 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
   const foundationResult = await initializeWork({ repo, args: { id: `foundation-${target.workItemId}`, stack: target.stack, type: 'FOUNDATION', objective: '建立基础工程及全局视觉', 'project-id': target.projectId } });
   const foundationPath = foundationResult.metadata.workItemPath;
   let foundation = await readWork(repo, foundationPath);
+  await putFoundationDataFixture(repo, foundation);
   const foundationRefPath = `${prefix}/foundation-visual.json`;
   const route = ['flutter', 'expo'].includes(target.stack) && target.workItemType !== 'SCENE' ? 'figma-app' : 'image';
   await putJson(repo, foundationRefPath, { schemaVersion: '1.0', foundationWorkItemPath: foundationPath, projectId: target.projectId, stack: target.stack, baselines: [{ route, ref: baselineRef }] });
@@ -157,6 +180,7 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
     dependencies: [], entries: [['function', 'open'], ['state', 'ready'], ['step', 'enter']].map(([kind, id]) => ({
       kind, id, description: `测试 ${kind} ${id}`, acceptance: '满足约定结果', requirementId: 'fixture-requirement-1', command: 'node --version',
     })) });
+  plan.dataLayer.globalData = await emptyGlobalDataFixture(repo, foundationPath);
   await putJson(repo, planPath, plan);
   target.visual.modulePlanRef = await frozenReview(repo, planPath);
   target.foundationVisualRef = await frozenReview(repo, foundationRefPath);

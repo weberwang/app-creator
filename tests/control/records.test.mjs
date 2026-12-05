@@ -11,6 +11,7 @@ import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-
 import { validateEvidence } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { prepareFlutterModuleV5 } from './module-design-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { putFoundationDataFixture } from './controller-fixture.mjs';
 
 /** 创建独立临时项目并准备可冻结的工作项。 */
 async function createFixture({ id = 'records-sample', type = 'FOUNDATION', state = 'REVIEW', stack = 'flutter' } = {}) {
@@ -21,6 +22,7 @@ async function createFixture({ id = 'records-sample', type = 'FOUNDATION', state
   });
   const workPath = initialized.metadata.workItemPath;
   const work = await readJson(repo, workPath);
+  if (type === 'FOUNDATION') await putFoundationDataFixture(repo, work);
   work.globalState = state;
   work.gateStatus.F0 = 'PASS';
   work.gateStatus.F1 = 'PASS';

@@ -84,14 +84,15 @@
     }
   }
 
-  /** 打开绑定当前卡片的编辑会话，提供无法自动打开时的本机链接。 */
-  async function openEditor() {
-    if (!editorId || button.disabled) return;
+  /** 打开绑定当前卡片的编辑会话，并把连接和启动结果返回给发起操作的按钮。 */
+  async function openEditor(target = selection) {
+    if (!editorId || !button) return { opened: false, message: '编辑器连接尚未就绪，请刷新卡片后重试。' };
+    if (button.disabled) return { opened: false, message: '工坊编辑器正在打开。' };
     button.disabled = true;
     notice.textContent = '正在打开编辑器…';
     fallback.hidden = true;
     try {
-      const result = await callTool('open_workshop_editor', { editorId, ...(selection ? { selection } : {}) });
+      const result = await callTool('open_workshop_editor', { editorId, ...(target ? { selection: target } : {}) });
       if (typeof result.url === 'string') {
         const url = new URL(result.url);
         if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && !url.username && !url.password) {
@@ -99,11 +100,14 @@
           fallback.hidden = false;
         }
       }
-      notice.textContent = '请在编辑器中完成操作。';
+      const opened = result.opened !== false;
+      notice.textContent = opened ? '请在编辑器中完成操作。' : '浏览器未自动打开，请使用上方编辑器链接。';
       if (!timer) timer = window.setInterval(() => { void pollHandoff(); }, 2000);
       void pollHandoff();
+      return { opened, message: notice.textContent };
     } catch (error) {
       notice.textContent = error.message || '未能打开编辑器，请重试。';
+      return { opened: false, message: notice.textContent };
     } finally {
       button.disabled = false;
     }
@@ -164,7 +168,7 @@
     }
   }
 
-  window.workshopEditorPreview = { setSession, setSelection };
+  window.workshopEditorPreview = { setSession, setSelection, openEditor };
   for (const eventName of ['dragstart', 'drop', 'submit', 'click', 'keydown']) {
     document.addEventListener(eventName, guardInput, true);
   }

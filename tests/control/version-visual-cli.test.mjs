@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { initializeWork, completeUnit, inspectFunctionSource, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertModuleRuntimeCoverage } from '../../skills/app-workflow-control/scripts/runtime/module-plan.mjs';
-import { confirmDisplayPlanFixture, createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, bindEvidence } from './controller-fixture.mjs';
+import { confirmDisplayPlanFixture, createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, bindEvidence, putFoundationDataFixture, emptyGlobalDataFixture } from './controller-fixture.mjs';
 import { attachFigmaBaselineFixture } from './figma-app-fixture.mjs';
 import { writeSingleDomainFixture } from './single-domain-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -35,6 +35,7 @@ async function finishFoundation(repo, baseline) {
   } });
   const workPath = initialized.metadata.workItemPath;
   let work = await readWork(repo, workPath);
+  await putFoundationDataFixture(repo, work);
   const freezePath = 'visual/foundation.json';
   await putJson(repo, freezePath, { schemaVersion: '1.0', foundationWorkItemPath: workPath,
     projectId: work.projectId, stack: work.stack, baselines: [{ route: 'figma-app', ref: baseline }] });
@@ -72,7 +73,7 @@ async function finishFoundation(repo, baseline) {
   await transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} });
   await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: {} });
   await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });
-  return await frozenReview(repo, freezePath);
+  return { visual: await frozenReview(repo, freezePath), globalData: await emptyGlobalDataFixture(repo, workPath) };
 }
 
 /** 构造真实文件摘要与人工选择记录所绑定的全局方向。 */
@@ -164,9 +165,10 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
   assert.notEqual(attempt.status, 0, '缺少已完成的全局视觉来源必须阻断');
   assert.match(attempt.output, /基础视觉|冻结/);
 
-  const foundationRef = await finishFoundation(repo, baseline);
+  const foundation = await finishFoundation(repo, baseline);
   work = await readWork(repo, workPath);
-  work.foundationVisualRef = foundationRef;
+  work.foundationVisualRef = foundation.visual;
+  plan.dataLayer.globalData = foundation.globalData;
   const scope = { schemaVersion: '1.0', scopeId: 'version', projectId: work.projectId, stack: work.stack,
     objects: [{ objectId: 'module', workItemType: 'PAGE' }],
     states: [{ stateId: 'ready', objectId: 'module', description: '可操作' }, { stateId: 'working', objectId: 'module', description: '处理中' }],
@@ -222,7 +224,7 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
     persistence: '待确认', lifecycle: '开始提交时进入 working，处理结束后恢复 ready',
     verification: { kind: 'state', id: 'working' },
   };
-  plan.dataLayer = { records: [submission] };
+  plan.dataLayer = { records: [submission], globalData: foundation.globalData };
   await putJson(repo, 'spec/module-plan.json', { ...plan, rules: { ...plan.rules, openQuestions: [question] } });
   work.visual.modulePlanRef = await frozenReview(repo, 'spec/module-plan.json');
   const grillingPath = 'spec/pending-grilling.json';

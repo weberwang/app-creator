@@ -10,6 +10,8 @@ const HANDOFF_PREFIX = '$app-creator-workshop:';
 const styleViews = ['stage4-style-review.html', 'stage4-app-style-review.html'];
 const resetPreview = 'preview_app_workshop_review_reset';
 const resetApply = 'apply_app_workshop_review_reset';
+const stageResetPreview = 'preview_app_workshop_reset';
+const stageResetApply = 'apply_app_workshop_reset';
 const reviewActions = {
   [ENTITY]: ['read_v1_entity_panel', 'submit_v1_entity_panel'],
   'stage1-concept-review.html': ['submit_stage1_concept_review'],
@@ -23,7 +25,7 @@ const reviewActions = {
   'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model'],
   'v4-frame-animation.html': ['submit_stage5_review', 'read_v4_animation_frame', 'export_v4_animation_atlas'],
 };
-const projectActions = ['read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply];
+const projectActions = ['read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply];
 
 /** 编辑器入口和交接回执仅交给卡片，凭据绑定原始预览。 */
 export const workshopEditorTools = [
@@ -36,6 +38,7 @@ export const workshopEditorTools = [
           type: 'object', required: ['stageId'], additionalProperties: false, properties: {
             stageId: { type: 'string' }, workItemPath: { type: 'string' },
             visualStage: { type: 'string', pattern: '^V[1-5]$' }, reviewId: { type: 'string', maxLength: 100 },
+            resetMode: { type: 'string', enum: ['stage', 'review'] },
           },
         },
       },
@@ -56,7 +59,7 @@ export const workshopEditorTools = [
 export function workshopEditorScope(uri, snapshot) {
   const view = uri?.split('/').at(-1);
   if (view === PROJECT && typeof snapshot?.project?.path === 'string') {
-    return { view, projectPath: snapshot.project.path, resetTokens: new Set() };
+    return { view, projectPath: snapshot.project.path, resetTokens: new Map() };
   }
   if (Object.hasOwn(reviewActions, view) && typeof snapshot?.token === 'string') {
     return { view, token: snapshot.token };
@@ -64,22 +67,30 @@ export function workshopEditorScope(uri, snapshot) {
   return null;
 }
 
-/** 从项目预览定位浏览器首屏，同级审阅是否仍存在由阶段读取入口复核。 */
+/** 将同一项目中的明确重置目标交给浏览器，阶段加载后仍须重新核对。 */
 export function setWorkshopEditorSelection(session, selection) {
   if (session.scope.view !== PROJECT || !selection || !session.snapshot.stages.some(({ id }) => id === selection.stageId)) return;
-  const { stageId, workItemPath, visualStage, reviewId } = selection;
-  const module = stageId === 'scene-production' && session.snapshot.workItems.find(({ path }) => path === workItemPath);
+  const { stageId, workItemPath, visualStage, reviewId, resetMode } = selection;
+  const item = session.snapshot.workItems.find(({ path, projectId }) =>
+    path === workItemPath && projectId === session.snapshot.current?.projectId);
+  const module = stageId === 'scene-production' && item?.stageId === stageId ? item : null;
+  const visual = module?.visualStage && /^V[1-5]$/.test(visualStage ?? '') ? visualStage : null;
+  const review = typeof reviewId === 'string' && reviewId.length <= 100 ? reviewId : null;
+  const matchesStage = resetMode === 'stage' && (stageId !== 'scene-production' || module)
+    && item?.resetTargets?.some(({ id }) => id === (visual || stageId));
+  const matchesReview = resetMode === 'review' && review && item && (stageId !== 'scene-production' || module);
   session.snapshot = { ...session.snapshot, editorSelection: {
     stageId, ...(module && { workItemPath }),
-    ...(module?.visualStage && /^V[1-5]$/.test(visualStage ?? '') && { visualStage }),
-    ...(typeof reviewId === 'string' && reviewId.length <= 100 && { reviewId }),
+    ...(visual && { visualStage: visual }),
+    ...(review && { reviewId: review }),
+    ...((matchesStage || matchesReview) && { resetMode, resetWorkItemPath: item.path }),
   } };
 }
 
-/** 项目编辑器可以在同一项目内浏览，确认必须使用此会话先预览的单卡令牌。 */
+/** 重置确认仅接受此会话预览的令牌，阶段重置和单卡重置的令牌不能混用。 */
 function authorizeProject(scope, name, args) {
   if (!projectActions.includes(name) || args.projectPath !== scope.projectPath) return false;
-  return name !== resetApply || scope.resetTokens.has(args.token);
+  return (name !== resetApply && name !== stageResetApply) || scope.resetTokens.get(args.token) === name;
 }
 
 /** 浏览器只可调用原卡需要的控制器方法，审阅令牌不能用于打开别的审阅。 */
@@ -92,10 +103,10 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   const output = await dispatch(name, args);
   if (output.isError) return output;
   const value = output.structuredContent;
-  if (name === resetPreview && typeof value?.token === 'string') {
+  if ((name === resetPreview || name === stageResetPreview) && typeof value?.token === 'string') {
     scope.resetTokens.clear();
-    scope.resetTokens.add(value.token);
-  } else if (name === resetApply && value?.reset) {
+    scope.resetTokens.set(value.token, name === resetPreview ? resetApply : stageResetApply);
+  } else if ((name === resetApply || name === stageResetApply) && value?.reset) {
     session.revision = (session.revision ?? 0) + 1;
   } else if (value && (name === 'read_v1_entity_panel' || name.startsWith('submit_') || name === 'save_workshop_review_tab')) {
     // 保留审阅身份，实体回读不会返回令牌，标签保存也只返回所改项目。
@@ -113,6 +124,12 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
 /** 只接受可由当前实体真实状态产生的两种既有交接消息。 */
 function canHandoffEntity(text, snapshot) {
   const prefix = `${HANDOFF_PREFIX}app-creator-workflow `;
+  if (snapshot.reviewScope === 'global') {
+    const finalization = '阶段 4 全局数据实体已完成统一确认。请使用 list_v1_entities 和 linkToken 读取全局实体审阅结果，继续阶段 4 基础工程。';
+    const revise = '请按阶段 4 全局数据实体审阅流程处理待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。';
+    return (snapshot.finalizedAt && text === `${prefix}${finalization}令牌 ${snapshot.token}`)
+      || (snapshot.pendingCount > 0 && text === `${prefix}${revise}令牌 ${snapshot.token}`);
+  }
   const finalization = 'V1 数据实体已完成最终确认。请使用 list_v1_entities 和 linkToken 读取审阅记录并核对当前模块全部实体与真实确认，然后继续既有 V1 流程。';
   const revise = '请按 V1 数据实体审阅流程处理卡片中的待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。';
   return (snapshot.finalizedAt && text === `${prefix}${finalization}令牌 ${snapshot.token}`)

@@ -47,16 +47,19 @@ export async function prepareWorldModule(fixture, work, additionalBaselines = []
   attachWorld3DPhase(fixture, 'V2', structuredClone(work));
   fixture.contract = originalContract;
   fixture.work = originalWork;
-  work.foundationVisualRef = await finishWorldFoundation(fixture, fixture.baselineRef, additionalBaselines);
+  const foundation = await finishWorldFoundation(fixture, fixture.baselineRef, additionalBaselines);
+  work.foundationVisualRef = foundation.visual;
   work.globalVisualBaselineRef = fixture.baselineRef;
   const kinds = ['function', 'state', 'step', ...(additionalBaselines.length ? ['transition'] : [])];
-  work.visual.modulePlanRef = fixture.write('spec/module-plan.json', withModuleRules({
+  const plan = withModuleRules({
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
     levelAssembly: { scope: 'assembly', assemblySource: 'editor', entryPath: 'src/game/level.ts',
       representativeLevelId: 'fixture-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
     entries: kinds.map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
       acceptance: '满足方案', requirementId: 'fixture-requirement-1', command: 'node --version' })),
-  }));
+  });
+  plan.dataLayer.globalData = foundation.globalData;
+  work.visual.modulePlanRef = fixture.write('spec/module-plan.json', plan);
   attachLevelAssembly(fixture, work);
 }
 
@@ -184,16 +187,18 @@ async function buildWorld3D(t, { stack = 'unity', fixture: existingFixture, befo
   // 全局方向先由基础工程确认，模块方案在 V1 冻结为后续覆盖依据。
   const baselineWork = structuredClone(work);
   attachWorld3DPhase(fixture, 'V2', baselineWork);
-  work.foundationVisualRef = await finishWorldFoundation(fixture, fixture.baselineRef);
+  const foundation = await finishWorldFoundation(fixture, fixture.baselineRef);
+  work.foundationVisualRef = foundation.visual;
   work.globalVisualBaselineRef = fixture.baselineRef;
   const entries = ['function', 'state', 'step'].map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
     acceptance: '满足方案', requirementId: 'fixture-requirement-1', command: 'node --version' }));
-  const planRef = fixture.write('spec/module-plan.json', withModuleRules({ schemaVersion: '1.0', workItemId: work.workItemId,
+  const plan = withModuleRules({ schemaVersion: '1.0', workItemId: work.workItemId,
     objectId: work.visual.objectId, dependencies: [], entries,
     levelAssembly: { scope: 'assembly', assemblySource: 'editor', entryPath: 'src/game/level.ts',
       representativeLevelId: 'fixture-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
-  }));
-  work.visual.modulePlanRef = planRef;
+  });
+  plan.dataLayer.globalData = foundation.globalData;
+  work.visual.modulePlanRef = fixture.write('spec/module-plan.json', plan);
   attachLevelAssembly(fixture, work);
   await putJson(context.repo, context.workPath, work);
   await runWorld3DEngineering(context, 'V1', typeof v1UnitPaths === 'function' ? v1UnitPaths({ fixture, context, work }) : v1UnitPaths);

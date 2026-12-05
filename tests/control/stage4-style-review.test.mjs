@@ -11,8 +11,41 @@ import { initializeWork } from '../../skills/app-workflow-control/scripts/runtim
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
+import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
+import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
+import { putFoundationDataFixture } from './controller-fixture.mjs';
+import { createSystemCoverage } from './system-coverage-fixture.mjs';
 
 const CLI = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
+
+/** 以相对亮度核对游戏和应用配色的正文、面板与主要操作可读性。 */
+function contrast(first, second) {
+  const luminance = (color) => {
+    const channels = color.slice(1).match(/../g).map((channel) => {
+      const value = Number.parseInt(channel, 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+test('两类配色目录覆盖三种气质，全部满足文字与操作对比度', async () => {
+  const catalog = JSON.parse(await readFile(new URL('../../skills/app-workflow-control/assets/stage4-palette-presets.json', import.meta.url), 'utf8'));
+  for (const [kind, count] of [['game', 18], ['app', 12]]) {
+    const palettes = catalog[kind];
+    assert.equal(palettes.length, count);
+    assert.equal(new Set(palettes.map(({ id }) => id)).size, count);
+    assert.deepEqual(new Set(palettes.map(({ groupId }) => groupId)), new Set(['light', 'dark', 'vivid']));
+    for (const { id, colors } of palettes) {
+      for (const [first, second] of [['text', 'background'], ['text', 'surface'], ['onPrimary', 'primary']]) {
+        assert.ok(contrast(colors[first], colors[second]) >= 4.5, `${id} 的 ${first} 与 ${second} 对比度不足`);
+      }
+    }
+  }
+});
 
 /** 建立独立基础工程和已登记的调研材料，测试期间无需联网、运行游戏或生成项目稿。 */
 async function fixture(t, stack = 'phaser') {
@@ -79,8 +112,9 @@ test('阶段 4 展示完整带图预设，出稿按实际选择并绑定当前�
   assert.deepEqual(pending.referenceResearch.entries.map(({ label }) => label), ['市场分析', '竞品分析', '受众分析', '美术参考 1']);
   assert.equal(pending.referenceResearch.entries[0].source, 'docs/research.md');
   assert.ok(pending.presentations.some(({ id }) => id === 'world-interaction'));
-  assert.equal(pending.palettes.length, 6);
-  assert.ok(pending.palettes.every(({ source }) => source.url.startsWith('https://lospec.com/palette-list/')));
+  assert.equal(pending.palettes.length, 18);
+  assert.ok(pending.palettes.slice(0, 6).every(({ source }) => source.url.startsWith('https://lospec.com/palette-list/')));
+  assert.ok(pending.palettes.slice(6).every(({ source }) => source === undefined));
   assert.throws(gate, /未获确认/);
   await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'unknown' }), /有效的全局视觉方向组合/);
 
@@ -134,9 +168,47 @@ test('重置全局视觉审阅后旧令牌失效且出稿门恢复等待确认',
   const oldRoot = work.evidenceRoot;
   const returned = { ...work, evidenceRoot: `${oldRoot}-return-1`, returnRecord: { evidenceRoot: oldRoot }, globalState: 'RETURN' };
   const historical = listProjectWorkshopReviewResults(repo, workItemPath, returned);
-  assert.equal(historical.length, 1);
-  assert.equal(historical[0].decision, 'APPROVED');
-  assert.equal(historical[0].resettable, false);
+  assert.equal(historical.length, 0);
+});
+
+test('阶段 4 只回退全局数据时，原风格确认仍可查看和用于出稿', async (t) => {
+  const { repo, work, workItemPath, put, card, submit, gate } = await fixture(t);
+  await put(workItemPath, { ...work, globalState: 'PROPOSAL' });
+  const approved = await submit(await card(), { decision: 'APPROVED', selectedId: 'papercraft:world-interaction:retro-earth' });
+  await transitionWork({ repo, workItem: workItemPath, to: 'RETURN',
+    args: { 'affected-scope': 'global-data', reason: '重新确定共享存档结构' } });
+  const returned = loadWork(repo, workItemPath);
+  assert.notEqual(returned.evidenceRoot, work.evidenceRoot);
+  assert.equal(listProjectWorkshopReviewResults(repo, workItemPath, returned)[0].decision, 'APPROVED');
+  assert.deepEqual((await card()).decisionRef, approved.decisionRef);
+  assert.equal(gate().status, 'PASS');
+});
+
+test('阶段 4 全局实体和视觉都确认后仍能生成计划并进入实施', async (t) => {
+  const { repo, work, workItemPath, put, card, submit } = await fixture(t);
+  const oldTokens = process.env.V1_ENTITY_REVIEW_LINKS_DIR;
+  process.env.V1_ENTITY_REVIEW_LINKS_DIR = join(dirname(repo), 'data-tokens');
+  t.after(() => {
+    if (oldTokens === undefined) delete process.env.V1_ENTITY_REVIEW_LINKS_DIR;
+    else process.env.V1_ENTITY_REVIEW_LINKS_DIR = oldTokens;
+  });
+  await put(workItemPath, { ...work, globalState: 'REVIEW', gateStatus: {
+    ...work.gateStatus, F0: 'PASS', F1: 'PASS', F2: 'PASS',
+  } });
+  await putFoundationDataFixture(repo, work, [{
+    id: 'player', meaning: '玩家进度', identity: '玩家编号', owner: '进度服务', source: '关卡完成',
+    access: '进度服务读写', persistence: '本地存档', lifecycle: '跨会话保留', consumers: ['大厅', '关卡'],
+    verification: 'fixture-flow', fields: [{ id: 'unlocked', type: '整数', meaning: '已解锁关卡数' }],
+  }]);
+  const data = await callEntityPanelTool(repo, 'show_stage4_global_entities', { workItemPath });
+  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: data.token, planSha256: data.planSha256, action: 'finalize' });
+  const style = await submit(await card(), { decision: 'APPROVED', selectedId: 'papercraft:world-interaction:retro-earth' });
+  const units = [{ unitId: 'foundation', owner: 'worker', paths: ['src/foundation.js'], acceptanceCommands: ['node --version'] }];
+  const plan = await put('docs/foundation-plan.json', { executionUnits: units, systemCoverage: createSystemCoverage(repo, work, units) });
+  await prepareWorkRecords({ repo, workItem: workItemPath, planPath: plan.path });
+  await transitionWork({ repo, workItem: workItemPath, to: 'IMPLEMENTING', args: {} });
+  assert.ok(loadWork(repo, workItemPath).globalDataRef);
+  assert.deepEqual((await card()).decisionRef, style.decisionRef);
 });
 
 test('推荐必须来自预设并关联当前游戏工程的调研', async (t) => {
@@ -222,8 +294,9 @@ test('非游戏 App 用自己的九格预设和实际选择进行阶段 4 出稿
   assert.equal(pending.presentationLabel, '核心任务承载方式');
   assert.equal(pending.recommendedPresentationId, 'task-form-list');
   assert.equal(pending.presets.length, 9);
-  assert.equal(pending.palettes.length, 6);
-  assert.ok(pending.palettes.every(({ source }) => source.url.startsWith('https://www.radix-ui.com/')));
+  assert.equal(pending.palettes.length, 12);
+  assert.ok(pending.palettes.slice(0, 6).every(({ source }) => source.url.startsWith('https://www.radix-ui.com/')));
+  assert.ok(pending.palettes.slice(6).every(({ source }) => source === undefined));
   assert.deepEqual({ column: pending.presets.at(-1).column, row: pending.presets.at(-1).row }, { column: 2, row: 2 });
   assert.throws(gate, /未获确认/);
   const selected = await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {

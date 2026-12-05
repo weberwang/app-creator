@@ -7,6 +7,7 @@ const catalogFile = new URL('../../assets/stage4-palette-presets.json', import.m
 const roles = ['background', 'surface', 'text', 'primary', 'onPrimary', 'accent'];
 const hexColor = /^#[\da-f]{6}$/i;
 const paletteId = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const paletteGroups = new Set(['light', 'dark', 'vivid']);
 
 /** 将 sRGB 转为线性亮度，供正文与按钮标签的对比度检查使用。 */
 function luminance(color) {
@@ -48,7 +49,10 @@ export function prepareStage4Palettes(kind, styles, proposal) {
   if (data.schemaVersion !== VERSION || !Array.isArray(data[kind]) || !data[kind].length) {
     throw new WorkflowError('阶段 4 配色预设目录无效');
   }
-  const presets = data[kind].map((entry) => ({ ...normalizePalette(entry), source: entry.source }));
+  const presets = data[kind].map((entry) => {
+    if (!paletteGroups.has(entry.groupId)) throw new WorkflowError('配色预设须绑定有效分组');
+    return { ...normalizePalette(entry), groupId: entry.groupId, ...(entry.source && { source: entry.source }) };
+  });
   const { recommendedPaletteId, paletteReason, generatedPalettes = [], previewChoice } = proposal;
   if (!presets.some(({ id }) => id === recommendedPaletteId)) throw new WorkflowError('推荐配色必须选自当前类型的预设');
   if (typeof paletteReason !== 'string' || !paletteReason.trim() || paletteReason.length > 4000) {

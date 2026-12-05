@@ -152,6 +152,19 @@
     "foundationVisualRef": {
       "$ref": "#/$defs/visualFileIdentity"
     },
+    "globalDataRef": {
+      "description": "正式阶段 4 在开始实施前冻结的全局数据契约",
+      "$ref": "#/$defs/visualFileIdentity"
+    },
+    "foundationStyleReviewRoot": {
+      "description": "阶段 4 仅回退全局数据时继续使用的原风格审阅目录",
+      "type": "string",
+      "minLength": 1
+    },
+    "foundationDesignPreviewRef": {
+      "description": "阶段 4 待审代表稿生成记录，仅用于预览",
+      "$ref": "#/$defs/visualFileIdentity"
+    },
     "gameStageRefs": {
       "type": "object", "additionalProperties": false,
       "properties": {

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { inspectEntityReview, recordEntityDecision, finalizeEntityReview } from './module-entity-review-store.mjs';
 import { ENTITY_FILE_URI } from './app-workshop-tools.mjs';
 import { createEntityPanelLink, openEntityPanel, readEntityPanelLink } from './module-entity-panel-links.mjs';
+import { readFoundationData } from './foundation-data.mjs';
+import { loadWork } from './workflow.mjs';
 
 /** 实体链接、面板载入及点击提交均通过本机 MCP 连接传输。 */
 const PANEL = Object.freeze({
@@ -11,6 +14,7 @@ const PANEL = Object.freeze({
 
 /** 宿主按展示工具声明挂载实体审阅卡片。 */
 export const SHOW_ENTITY_TOOL = 'show_v1_entity';
+export const SHOW_GLOBAL_ENTITIES_TOOL = 'show_stage4_global_entities';
 export const ENTITY_PANEL_UI = { resourceUri: ENTITY_FILE_URI };
 
 /** 面板操作对应已存在的 V1 审阅和回写流程。 */
@@ -27,6 +31,13 @@ function objectSchema(properties, required = []) {
 
 /** 展示工具可从聊天调用，实际回写请求由审阅按钮发出。 */
 export const entityPanelTools = [
+  {
+    name: SHOW_GLOBAL_ENTITIES_TOOL, title: '展示阶段 4 全局数据实体',
+    description: '展示当前基础工程的全局数据清单，并以同一张卡统一审阅全部实体。',
+    inputSchema: objectSchema({ projectPath: string, workItemPath: string }, ['workItemPath']),
+    annotations: { readOnlyHint: true },
+    _meta: { ui: ENTITY_PANEL_UI },
+  },
   {
     name: SHOW_ENTITY_TOOL, title: '展示 V1 数据实体',
     description: '在 Codex 展示模块全部 V1 数据实体的审阅卡片。指定 planPath 和 reviewPath，或使用已有 linkToken。',
@@ -67,14 +78,18 @@ function panelEntity(state, binding) {
 
 /** 只返回当前实体的定义以及封存所需的全局进度。 */
 function panelState(state, binding) {
+  const reviewScope = state.reviewScope;
+  const frozen = reviewScope === 'global' && Boolean(loadWork(binding.repo, binding.target.workItemPath).globalDataRef);
   if (!binding.key) {
     if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId) {
       throw new Error('审阅链接所指的模块已变更，请从当前方案重新生成链接');
     }
     return {
       entities: state.entities, planSha256: state.planSha256, finalizedAt: state.finalizedAt,
-      scopeName: state.objectId, projectPath: binding.repo, pendingCount: state.pendingRequests.length,
-      canFinalize: !state.finalizedAt && (state.entities.length > 0 || state.hasReview)
+      scopeName: reviewScope === 'global' ? '阶段 4 全局数据' : state.objectId,
+      ...(reviewScope && { reviewScope, noDataReason: state.noDataReason, checkedFlows: state.checkedFlows, frozen }),
+      projectPath: binding.repo, pendingCount: state.pendingRequests.length,
+      canFinalize: !frozen && !state.finalizedAt && (state.entities.length > 0 || state.hasReview)
         && !state.pendingRequests.length,
     };
   }
@@ -133,8 +148,18 @@ function showEntityPanel(repo, { planPath, reviewPath, key, linkToken }) {
   return { token, ...panelState(state, binding) };
 }
 
+/** 阶段 4 只开放当前工作项的清单，令牌记住所属工作项与证据轮次。 */
+function showGlobalEntities(repo, { projectPath, workItemPath }) {
+  const root = realpathSync(projectPath ?? repo);
+  const work = loadWork(root, workItemPath);
+  const { path: planPath, reviewPath } = readFoundationData(root, work);
+  const { token, binding, state } = openEntityPanel(root, { planPath, reviewPath, workItemPath });
+  return { token, ...panelState(state, binding) };
+}
+
 /** 处理聊天展示、文件链接与用户点击提交的工具调用。 */
 export async function callEntityPanelTool(repo, name, args, signal) {
+  if (name === SHOW_GLOBAL_ENTITIES_TOOL) return showGlobalEntities(repo, args);
   if (name === SHOW_ENTITY_TOOL) return showEntityPanel(repo, args);
   if (name === PANEL.link) {
     const { planPath, reviewPath, key } = args;

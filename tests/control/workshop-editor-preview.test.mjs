@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
+import { callScopedWorkshopEditor, setWorkshopEditorSelection, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 
 /** 以可控宿主消息和计时器运行实际预览脚本。 */
 async function createPreview() {
@@ -81,4 +82,175 @@ test('只读卡保留标签切换并拦截表单及编辑按钮', async () => {
     click({ type: 'click', target: target(kind), preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
     assert.equal(prevented, true);
   }
+});
+
+/** 在可查询的 DOM 节点上运行卡片脚本及真实点击处理。 */
+async function createProjectView(window) {
+  const file = await readFile(new URL('../../skills/app-workflow-control/assets/app-workshop.html', import.meta.url), 'utf8');
+  const htmlScript = file.match(/<script>([\s\S]+)<\/script>/)[1];
+  const elements = new Map();
+  /** 让实际卡片脚本渲染到可查询节点，测试结构和操作入口。 */
+  function element(tag) {
+    return { tag, children: [], listeners: new Map(), attributes: new Map(), hidden: false, value: '', disabled: false,
+      classList: { add() {}, remove() {} },
+      setAttribute(name, value) { this.attributes.set(name, value); },
+      addEventListener(name, callback) { this.listeners.set(name, callback); },
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      get childElementCount() { return this.children.length; } };
+  }
+  const get = (id) => elements.get(id) ?? elements.set(id, element(id)).get(id);
+  const context = createContext({ window, document: { getElementById: get, createElement: element } });
+  runInContext(htmlScript, context);
+  return { get, mount: context.mountProjectWorkshop, wait: () => new Promise((resolve) => setImmediate(resolve)) };
+}
+
+test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
+  let selected;
+  let editorTarget;
+  let opened = false;
+  const window = { workshopEditorPreview: {
+    setSession() {},
+    setSelection(value) { selected = value; },
+    async openEditor(target) {
+      editorTarget = target;
+      return opened ? { opened } : { opened, message: '编辑器连接尚未就绪。' };
+    },
+  } };
+  const { get, mount, wait } = await createProjectView(window);
+  const work = { projectId: 'project', path: 'foundation.json', stageId: 'foundation-engineering', title: '工程',
+    resetTargets: [{ id: 'foundation-engineering', label: '阶段 4' }] };
+  /** 结果和设计稿按服务端类别区分，审阅待确认时仍提供阶段重置。 */
+  async function callTool(name, params) {
+    assert.equal(name, 'read_app_workshop_stage');
+    assert.equal(params.workItemPath, work.path);
+    return { stageId: work.stageId,
+      reviews: [{ id: 'now', title: '风格', decision: 'PENDING', workItemPath: work.path, resetReason: '当前审阅尚无决定。' },
+        { id: 'ready', title: '交付物', decision: 'APPROVED', resettable: true, workItemPath: work.path }],
+      outputs: [{ category: 'stage4-design', kind: 'image', title: '候选', imageData: 'data:image/png;base64,AAAA' },
+        { kind: 'markdown', title: '结果', html: '<p>已回读</p>' }] };
+  }
+  mount({ callTool, projectPath: 'project', snapshot: { current: work, selection: 'selected',
+    workItems: [work], stages: [{ id: work.stageId, number: 4, label: '基础工程' }] } });
+  await wait();
+  assert.equal(get('workshop-preview-status').textContent, '2 项审阅');
+  assert.equal(get('workshop-design-group').hidden, false);
+  assert.equal(get('workshop-design-outputs').children[0].children[1].tag, 'img');
+  assert.equal(get('workshop-outputs').children[0].children[1].innerHTML, '<p>已回读</p>');
+  const stageButton = get('workshop-stage-reset');
+  assert.equal(stageButton.hidden, false);
+  assert.equal(stageButton.disabled, false);
+  assert.equal(get('workshop-preview-content').children[0].children.some(({ tag }) => tag === 'button'), false);
+  assert.match(get('workshop-preview-content').children[0].children.at(-1).textContent, /尚无决定/);
+  stageButton.listeners.get('click')();
+  await wait();
+  assert.equal(stageButton.disabled, false);
+  assert.equal(stageButton.attributes.get('aria-busy'), 'false');
+  assert.match(get('workshop-notice').textContent, /尚未就绪/);
+  assert.deepEqual({ ...editorTarget }, { stageId: work.stageId, workItemPath: work.path, resetMode: 'stage' });
+  assert.equal(selected.stageId, work.stageId);
+  get('workshop-review-tabs').children[1].listeners.get('click')();
+  assert.equal(get('workshop-preview-content').children[0].children[0].textContent, '交付物');
+  assert.equal(get('workshop-preview-content').children[0].children.some(({ tag }) => tag === 'button'), false);
+  opened = true;
+  stageButton.listeners.get('click')();
+  await wait();
+  assert.deepEqual({ ...editorTarget }, { stageId: work.stageId, workItemPath: work.path, resetMode: 'stage' });
+  assert.match(get('workshop-notice').textContent, /填写重置原因/);
+  assert.equal(get('workshop-design-outputs').children.length, 1);
+});
+
+test('浏览器编辑器直达匹配的重置表单，加载时不执行预览或重置', async () => {
+  for (const [stageId, resetMode, expected] of [
+    ['foundation-engineering', 'stage', '重置阶段'],
+    ['foundation-engineering', 'review', null],
+    ['global-baseline', 'review', '重置审阅'],
+  ]) {
+    const work = { path: 'work.json', projectId: 'project', stageId, title: '工程',
+      resetTargets: [{ id: stageId, label: '当前阶段' }] };
+    const snapshot = { current: work, selection: 'selected', project: { path: 'project' },
+      stages: [{ id: stageId, label: '当前阶段' }], workItems: [work] };
+    const review = { id: 'review', workItemPath: work.path, title: '审阅', decision: 'APPROVED', resettable: true };
+    const session = { scope: workshopEditorScope('ui://app-workshop/project-workshop.html', snapshot), snapshot };
+    setWorkshopEditorSelection(session, { stageId, workItemPath: work.path, resetMode, reviewId: review.id });
+    const { get, mount, wait } = await createProjectView({});
+    const calls = [];
+    mount({ snapshot: session.snapshot, projectPath: 'project',
+      callTool: async (name) => { calls.push(name); return { stageId, reviews: [review] }; } });
+    await wait();
+    assert.equal(get('workshop-reset-panel').hidden, !expected);
+    if (expected) {
+      assert.equal(get('workshop-reset-title').textContent, expected);
+      assert.equal(get('workshop-reset-options').hidden, resetMode === 'review');
+      assert.equal(get('workshop-reset-confirm').hidden, true);
+    }
+    const reviewCard = get('workshop-preview-content').children[0];
+    assert.equal(reviewCard.children.some(({ tag }) => tag === 'button'), stageId !== 'foundation-engineering');
+    assert.deepEqual(calls, ['read_app_workshop_stage']);
+    setWorkshopEditorSelection(session, { stageId, workItemPath: 'other.json', resetMode: 'stage' });
+    assert.equal(session.snapshot.editorSelection.resetMode, undefined);
+  }
+});
+
+test('阶段 4 展开历史时才请求已确认设计稿，分页不改变当前预览', async () => {
+  const stageId = 'foundation-engineering';
+  const work = { path: 'foundation.json', projectId: 'project', stageId, title: '工程' };
+  const snapshot = { current: work, selection: 'selected', workItems: [work], stages: [
+    { id: stageId, label: '基础工程' }, { id: 'global-baseline', label: '制作技术方案' },
+  ] };
+  const { get, mount, wait } = await createProjectView({});
+  const requests = [];
+  /** 返回当前稿和不同历史页，检验它们经各自的入口渲染。 */
+  async function callTool(name, args) {
+    assert.equal(name, 'read_app_workshop_stage');
+    requests.push({ ...args });
+    const page = args.designHistoryPage;
+    const result = { stageId: args.stageId, reviews: [], outputs: [] };
+    if (args.stageId !== stageId) return result;
+    result.outputs.push({ category: 'stage4-design', kind: 'image',
+      title: page ? `历史第 ${page} 张` : '当前待审稿', imageData: 'data:image/png;base64,AAAA' });
+    if (page) result.designHistory = { page, total: 2 };
+    return result;
+  }
+  mount({ callTool, projectPath: 'project', snapshot });
+  await wait();
+  const history = get('workshop-design-history');
+  const historyStatus = get('workshop-design-history-status');
+  assert.equal(history.hidden, false);
+  assert.equal(history.open, false);
+  assert.deepEqual(requests.map(({ designHistoryPage }) => designHistoryPage), [undefined]);
+  history.open = true;
+  history.listeners.get('toggle')();
+  await wait();
+  assert.equal(historyStatus.textContent, '第 1 张，共 2 张');
+  assert.equal(get('workshop-design-history-prev').disabled, true);
+  get('workshop-design-history-next').listeners.get('click')();
+  await wait();
+  assert.equal(historyStatus.textContent, '第 2 张，共 2 张');
+  assert.equal(get('workshop-design-history-next').disabled, true);
+  assert.equal(get('workshop-design-history-image').children[0].children[0].textContent, '历史第 2 张');
+  assert.equal(get('workshop-design-outputs').children[0].children[0].textContent, '当前待审稿');
+  assert.deepEqual(requests.map(({ designHistoryPage }) => designHistoryPage), [undefined, 1, 2]);
+  get('workshop-stages').children[1].children[0].listeners.get('click')();
+  await wait();
+  assert.equal(history.hidden, true);
+  assert.equal(history.open, false);
+  assert.equal(get('workshop-design-history-image').children.length, 0);
+});
+
+test('编辑器严格区分阶段和审阅的重置令牌', async () => {
+  const projectPath = 'project';
+  const scope = workshopEditorScope('ui://app-workshop/project-workshop.html', { project: { path: projectPath } });
+  const session = { scope, revision: 0 };
+  /** 用独立模拟令牌隔离浏览器会话层的授权逻辑。 */
+  const dispatch = async (tool) => ({ structuredContent: tool.includes('preview') ? { token: tool } : { reset: true } });
+  const edit = (name, token) => callScopedWorkshopEditor(dispatch, name, { projectPath, token }, session);
+  await edit('preview_app_workshop_reset');
+  await assert.rejects(edit('apply_app_workshop_review_reset', 'preview_app_workshop_reset'), /范围/);
+  await edit('preview_app_workshop_review_reset');
+  await assert.rejects(edit('apply_app_workshop_reset', 'preview_app_workshop_reset'), /范围/);
+  await edit('apply_app_workshop_review_reset', 'preview_app_workshop_review_reset');
+  await edit('preview_app_workshop_reset');
+  await edit('apply_app_workshop_reset', 'preview_app_workshop_reset');
+  assert.equal(session.revision, 2);
 });

@@ -30,6 +30,7 @@ import { validateProductionBatchEvidence } from './production-coverage.mjs';
 import { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 import { inspectExecution } from './execution-state.mjs';
 import { assertFoundationDesignPack } from './module-stages.mjs';
+import { assertFrozenFoundationData, foundationDataPaths } from './foundation-data.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { validateFlutterAssetReview } from './flutter-design-contract.mjs';
 import { isFigmaApp, isDesignProposal, validateFigmaBaseline, selectedFigmaCandidate } from './figma-app-contract.mjs';
@@ -139,7 +140,7 @@ function assertResultPathsAvoidReservedFiles(repo, work, units) {
   const reserved = [`${evidenceRoot}/execution-state.json`];
   const workSource = getWorkSource(work);
   if (workSource) reserved.push(workSource);
-  for (const path of collectWorkReferencePaths(work, repo)) reserved.push(path);
+  for (const path of collectReservedWorkPaths(work, repo)) reserved.push(path);
 
   const normalizedReserved = reserved.map((path) => ({
     path: repoPath(repo, path, 'Work Item 保留文件引用').relative,
@@ -156,13 +157,18 @@ function assertResultPathsAvoidReservedFiles(repo, work, units) {
   }
 }
 
-/** 收集 Work Item 当前引用和失效记录中的文件路径，避免结果覆写被引用文件。 */
+/** 保护正式引用和预留位置，防止计划或实施结果先占用阶段 4 的文件名。 */
+export function collectReservedWorkPaths(work, repo) {
+  return [...new Set([...foundationDataPaths(work), ...collectWorkReferencePaths(work, repo)])];
+}
+
+/** 只追踪实际材料及已登记引用。空清单没有必需的审阅回执。 */
 export function collectWorkReferencePaths(work, repo) {
-  const paths = [];
+  const paths = repo ? foundationDataPaths(work).filter((path) => existsSync(repoPath(repo, path).absolute)) : [];
   const collect = (reference) => {
     if (typeof reference?.path === 'string' && reference.path.trim()) paths.push(reference.path);
   };
-  for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'foundationVisualRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'integrationScopeRef', 'integrationEvidenceRef', 'productionScopeRef', 'imageRoutesRef', 'gameProjectRef']) {
+  for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'foundationVisualRef', 'globalDataRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'integrationScopeRef', 'integrationEvidenceRef', 'productionScopeRef', 'imageRoutesRef', 'gameProjectRef']) {
     collect(work[name]);
   }
   for (const reference of Object.values(work.visual?.reviews ?? {})) collect(reference);
@@ -247,7 +253,7 @@ export function validateUnitResult(repo, work, pack, unit, result, { historical 
   if (result.exitCode !== 0) throw new WorkflowError('执行单元退出码必须为 0');
   if (!Array.isArray(result.files) || (result.deletedFiles !== undefined && !Array.isArray(result.deletedFiles)) || (!result.files.length && !result.deletedFiles?.length)) throw new WorkflowError('执行结果必须列出实际变更或删除文件');
   const profile = loadProfile(repo, work.stack);
-  const protectedPaths = [getWorkSource(work), ...collectWorkReferencePaths(work, repo), ...pack.executionUnits.map((item) => item.resultPath)].filter(Boolean);
+  const protectedPaths = [getWorkSource(work), ...collectReservedWorkPaths(work, repo), ...pack.executionUnits.map((item) => item.resultPath)].filter(Boolean);
   /** 按操作系统路径语义比较控制记录和交付文件。 */
   const key = (path) => { const relative = repoPath(repo, path).relative; return process.platform === 'win32' ? relative.toLowerCase() : relative; };
   const protectedSet = new Set(historical ? protectedPaths.map(key) : []);
@@ -686,6 +692,7 @@ function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
     if (work.visual) assertVisualReview(repo, work, 'V5', { historical });
   }
   validateGlobalBaseline(repo, work);
+  assertFrozenFoundationData(repo, work);
 }
 
 /** 最终整项关闭必须完成所有用户可见对象的 V5 展示与人工验收。 */
@@ -732,7 +739,7 @@ function assertReleasePreparation(repo, work) {
   const workSource = getWorkSource(work);
   if (workSource) reservedMaterials.add(key(repoPath(repo, workSource, 'Work Item 源文件').relative));
   reservedMaterials.add(key(repoPath(repo, `${evidenceRoot}/execution-state.json`, '执行状态文件').relative));
-  for (const path of collectWorkReferencePaths(work, repo)) {
+  for (const path of collectReservedWorkPaths(work, repo)) {
     reservedMaterials.add(key(repoPath(repo, path, 'Work Item 保留引用').relative));
   }
   for (const unit of pack.executionUnits) {

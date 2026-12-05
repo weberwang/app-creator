@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -103,7 +103,7 @@ test('同阶段各卡审阅可独立预览与重置，旧令牌失效且兄弟�
   assert.equal(reopened.decision, 'PENDING');
 });
 
-test('冻结引用已消费决定时禁止单卡重置，历史轮次仍可预览', async (t) => {
+test('冻结引用已消费决定时禁止单卡重置，切换轮次后不加载旧卡', async (t) => {
   const { repo, workPath, call } = await setup(t);
   const card = await call('show_stage5_review');
   const decided = await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
@@ -119,10 +119,39 @@ test('冻结引用已消费决定时禁止单卡重置，历史轮次仍可预�
   work.evidenceRoot += '-V2-r1';
   work.visual.stage = 'V2';
   await putJson(repo, workPath, work);
-  row = listGenericWorkshopReviewResults(repo, workPath, work)[0];
-  assert.equal(row.decision, 'APPROVED');
-  assert.equal(row.resettable, false);
-  assert.match(row.resetReason, /历史证据轮次/);
+  assert.deepEqual(listGenericWorkshopReviewResults(repo, workPath, work), []);
+});
+
+test('新确认后只清理未引用且同一审阅的过期决定', async (t) => {
+  const { repo, workPath, call, save } = await setup(t);
+  const first = await call('show_stage5_review');
+  const approved = await call('submit_stage5_review', { token: first.token, decision: 'APPROVED' });
+  const work = await readWork(repo, workPath);
+  const row = listGenericWorkshopReviewResults(repo, workPath, work)[0];
+  await withWorkLock(repo, workPath, () => resetGenericWorkshopReview(repo, workPath, work, row));
+  const reopened = await call('show_stage5_review');
+  await access(join(repo, approved.decisionRef.path));
+  const rejected = await call('submit_stage5_review', {
+    token: reopened.token, decision: 'REJECTED', feedback: '请调整模块显示',
+  });
+  await save({ kind: 'display-requirements', title: '其他审阅' }, 'approval/other.json');
+  const other = await call('show_stage5_review', { workItemPath: workPath, manifestPath: 'approval/other.json' });
+  const otherDecision = await call('submit_stage5_review', { token: other.token, decision: 'APPROVED' });
+  await access(join(repo, approved.decisionRef.path));
+  await access(join(repo, rejected.decisionRef.path));
+  await put(repo, 'approval/consumer.md', `当前方案引用：${approved.decisionRef.path}`);
+  await save({ title: '修订后的模块方案' });
+  const revised = await call('show_stage5_review');
+  await access(join(repo, rejected.decisionRef.path));
+  const current = await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' });
+  await access(join(repo, approved.decisionRef.path));
+  await access(join(repo, current.decisionRef.path));
+  await access(join(repo, otherDecision.decisionRef.path));
+  await assert.rejects(access(join(repo, rejected.decisionRef.path)), { code: 'ENOENT' });
+  assert.ok(current.cleanup.removed.includes(rejected.decisionRef.path));
+  const rows = listGenericWorkshopReviewResults(repo, workPath, await readWork(repo, workPath));
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(({ decision }) => decision === 'APPROVED'));
 });
 
 test('阶段 4、6、7 的工程证据按工作项和层级绑定，统一确认只登记本卡决定', async (t) => {
@@ -362,7 +391,10 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   const layoutApproved = await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' });
   assert.equal(layoutApproved.decision, 'APPROVED');
   await save({ ...decomposition, title: '后续拆解变化', v3: { canvas, elements: updated } });
-  await call('show_v3_decomposition_review');
+  const nextDecomposition = await call('show_v3_decomposition_review');
   await assert.rejects(call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' }), /拆解清单已变化/);
+  await call('submit_stage5_review', { token: nextDecomposition.token, decision: 'APPROVED' });
+  // 已保存的布局决定仍引用旧拆解决定，后续确认不能删除此依据。
+  await access(join(repo, approved.decisionRef.path));
   assert.equal((await readWork(repo, workPath)).visual.stage, 'V3');
 });

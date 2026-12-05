@@ -21,6 +21,7 @@ function displayReview(row, workItemPath) {
   const summary = row.summary || row.userText || row.items?.slice(0, 8).map(({ title }) => title).filter(Boolean).join('、');
   return {
     id: row.id, workItemPath, title: row.title, decision: row.decision, resettable: row.resettable === true,
+    ...(row.kind === 'foundation-data' ? { kind: row.kind } : {}),
     ...(summary ? { summary } : {}),
     ...(row.feedback ? { feedback: row.feedback } : {}),
     ...(row.selectedId ? { selectedId: row.selectedId } : {}),

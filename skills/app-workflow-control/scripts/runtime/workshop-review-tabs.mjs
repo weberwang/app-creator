@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
+import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
@@ -59,6 +59,11 @@ function visibleTabs(value) {
       value.sketches.map((sketch) => ({ ...sketch, title: sketch.title || sketch.state })), 'title', 'sketch:',
     )];
   }
+  if (value.reviewKind === 'global-style') {
+    // 内置预设仅供选择，允许记录与实际风格绑定的 AI 配色候选意见。
+    return peers((value.palettes || []).filter(({ id, styleId }) =>
+      typeof id === 'string' && id.startsWith('ai-') && typeof styleId === 'string' && styleId), 'label', 'palette:');
+  }
   if (value.presets || value.palettes) return [...peers(value.presets, 'label', 'style:'), ...peers(value.palettes, 'label', 'palette:')];
   return peers(value.options, 'label').concat(peers(value.items, 'title'));
 }
@@ -67,24 +72,52 @@ function visibleTabs(value) {
 export async function attachWorkshopReviewTabs(value, context) {
   if (value?.decision !== 'PENDING' || !TOKEN.test(value.token ?? '')) return value;
   const tabs = visibleTabs(value);
-  if (!tabs.length) return value;
+  if (!tabs.length && value.reviewKind !== 'global-style') return value;
   const { token, ...snapshot } = value;
   const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
   const root = storageRoot();
   const path = `bindings/${token}.json`;
-  if (existsSync(join(root, path))) {
+  const exists = existsSync(join(root, path));
+  if (exists) {
     if (readJson(root, path, '审阅标签绑定').scope !== scope) throw new WorkflowError('审阅标签令牌已绑定另一版本');
-  } else {
-    await atomicWriteJson(root, path, { scope, tabs });
   }
-  return { ...value, tabReview: { token, edits: readEdits(root, scope).edits } };
+  const binding = { scope, tabs, ...(value.reviewKind === 'global-style' && { presetPolicy: 'stage4' }) };
+  if (!exists || binding.presetPolicy === 'stage4') await atomicWriteJson(root, path, binding);
+  return { ...value, tabReview: { token, edits: readEdits(root, scope, binding).edits } };
 }
 
 /** 无草稿时保留空列表；已保存记录始终按稿件指纹读取。 */
-function readEdits(root, scope) {
+function readEdits(root, scope, binding) {
   const path = `drafts/${scope}.json`;
   const content = existsSync(join(root, path)) ? readJson(root, path, '审阅标签草稿') : { edits: [] };
-  return { path, ...content };
+  const allowed = binding?.presetPolicy === 'stage4' ? new Set(binding.tabs.map(({ id }) => id)) : null;
+  return { path, ...content, edits: allowed ? content.edits.filter(({ id }) => allowed.has(id)) : content.edits };
+}
+
+/** 旧标签绑定未记录审阅类型，通过原审阅令牌重新读取方案，禁止旧卡继续编辑预设。 */
+function stage4Binding(token, binding) {
+  if (binding.presetPolicy === 'stage4') return binding;
+  // 旧阶段 4 绑定同时记录画法和配色，其他卡不读取阶段 4 的令牌目录。
+  if (!Array.isArray(binding.tabs) || !binding.tabs.some(({ id }) => id.startsWith('style:'))
+    || !binding.tabs.some(({ id }) => id.startsWith('palette:'))) return binding;
+  const defaults = join(homedir(), '.codex', 'plugins', 'data', 'app-creator-skills');
+  for (const [name, variable] of [
+    ['stage4-style-review', 'STAGE4_STYLE_REVIEW_TOKENS_DIR'],
+    ['stage4-app-style-review', 'STAGE4_APP_STYLE_REVIEW_TOKENS_DIR'],
+  ]) {
+    const directory = process.env[variable] ?? join(defaults, name);
+    if (!isAbsolute(directory)) continue;
+    const root = process.env[variable] === undefined ? homedir() : dirname(resolve(directory));
+    const tokenPath = repoPath(root, relative(root, join(directory, `${token}.json`)).replaceAll('\\', '/'), '审阅令牌');
+    if (!existsSync(tokenPath.absolute)) continue;
+    const stage = readJson(root, tokenPath.relative, '阶段 4 审阅令牌');
+    const proposal = readJson(stage.root, stage.proposalPath, '阶段 4 风格方案');
+    const generated = new Set((proposal.generatedPalettes || [])
+      .filter(({ id, styleId }) => typeof id === 'string' && id.startsWith('ai-') && typeof styleId === 'string' && styleId)
+      .map(({ id }) => `palette:${id}`));
+    return { ...binding, tabs: binding.tabs.filter(({ id }) => generated.has(id)), presetPolicy: 'stage4' };
+  }
+  return binding;
 }
 
 /** 结构化拆解编辑仍由 V3 合同终审，本工具仅约束草稿的标签和长度。 */
@@ -109,12 +142,13 @@ export async function saveWorkshopReviewTab(args, signal) {
     throw new WorkflowError('审阅标签操作无效');
   }
   const root = storageRoot();
-  const { scope, tabs } = readJson(root, `bindings/${args.token}.json`, '审阅标签绑定');
+  const binding = stage4Binding(args.token, readJson(root, `bindings/${args.token}.json`, '审阅标签绑定'));
+  const { scope, tabs } = binding;
   const tab = tabs.find(({ id }) => id === args.id);
   if (!tab || !SCOPE.test(scope)) throw new WorkflowError('当前审阅不包含该标签');
   return withWorkLock(root, `tabs-${scope}`, async () => {
     signal?.throwIfAborted();
-    const { path, edits, submitted } = readEdits(root, scope);
+    const { path, edits, submitted } = readEdits(root, scope, binding);
     if (submitted) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
     const next = edits.filter(({ id }) => id !== args.id);
     if (args.operation !== 'clear') next.push(savedEntry(args, tab));
@@ -133,11 +167,19 @@ export async function withWorkshopTabSubmission(args, operation) {
   const root = storageRoot({ create: false });
   const bindingPath = `bindings/${args.token}.json`;
   if (!existsSync(join(root, bindingPath))) return operation();
-  const { scope } = readJson(root, bindingPath, '审阅标签绑定');
+  const binding = stage4Binding(args.token, readJson(root, bindingPath, '审阅标签绑定'));
+  const { scope } = binding;
   if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
   return withWorkLock(root, `tabs-${scope}`, async () => {
-    const { path, edits, submitted } = readEdits(root, scope);
+    const { path, edits, submitted } = readEdits(root, scope, binding);
     if (submitted) return operation();
+    if (binding.presetPolicy === 'stage4' && args.decision === 'REJECTED') {
+      const allowed = new Set(binding.tabs.map(({ id }) => id));
+      const requests = args.feedback?.matchAll(/(?:删除|修改)「[^\n]*?」\[((?:style|palette):[^\]\n]+)\]/g) ?? [];
+      for (const request of requests) {
+        if (!allowed.has(request[1])) throw new WorkflowError('内置预设不支持编辑或删除');
+      }
+    }
     const feedback = edits.filter(needsRework);
     if (feedback.length && (args.decision === 'APPROVED' || feedback.some((edit) =>
       !args.feedback?.includes(formatWorkshopTabFeedback(edit))

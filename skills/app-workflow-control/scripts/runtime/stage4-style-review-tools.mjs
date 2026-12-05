@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { GAME_STACKS, VERSION } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
-import { callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
+import { callProjectReviewTool, FOUNDATION_STYLE_REVIEW_DIRECTORY, projectReviewTools } from './project-review-card.mjs';
 import { prepareStage4Palettes } from './stage4-palette-presets.mjs';
 import { previewVisualResearch, validateVisualResearch } from './visual-research.mjs';
 import { loadWork } from './workflow.mjs';
@@ -138,7 +138,7 @@ const common = {
   },
   fileField: 'proposalPath',
   refField: 'reviewRef',
-  directory: 'stage4-style-reviews',
+  directory: FOUNDATION_STYLE_REVIEW_DIRECTORY,
   /** 独立工程任务可继续实施，工程回退改变证据根时才重新登记。 */
   reviewRevision: () => 0,
   /** 划分阶段 4 的全局视觉审阅轮次。 */

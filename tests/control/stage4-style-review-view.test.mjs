@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
+import { appWorkshopResources, PROJECT_WORKSHOP_UI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { V4_ASSET_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 
 /** 在隔离宿主中执行真实卡片脚本，检查消息和控件交互。 */
 async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/webp;base64,AQID',
@@ -14,7 +16,7 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
   function element() {
     const handlers = new Map();
     return {
-      children: [], textContent: '', value: '', hidden: false, disabled: false, checked: false,
+      children: [], textContent: '', value: '', hidden: false, disabled: false, checked: false, dataset: {},
       style: { setProperty(name, value) { this[name] = value; } },
       get firstChild() { return this.children[0]; },
       classList: { toggle() {}, add() {} },
@@ -87,28 +89,38 @@ async function open(instance, state = sample()) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
 }
 
-test('风格和配色分组中的网格项分别保存操作，统一提交时保留两组意见', async () => {
+test('内置画法和配色仅可选择，旧预设操作不进入整卡，自定义配色仍可移除', async () => {
   const instance = await panel();
   const token = 'b'.repeat(32);
-  await open(instance, sample({ tabReview: { token, edits: [] } }));
+  const base = sample();
+  const generated = { ...base.palettes[1], id: 'ai-river-blue', label: '自定义河岸蓝', styleId: 'style-2' };
+  const stale = [
+    { id: 'style:style-5', label: '风格 5', operation: 'delete' },
+    { id: 'palette:palette-2', label: '明快色', operation: 'delete' },
+  ];
+  await open(instance, { ...base, palettes: [...base.palettes, generated], tabReview: { token, edits: stale } });
   assert.equal(instance.getNode('style-group').hidden, false);
   assert.equal(instance.getNode('palette-group').hidden, true);
-  instance.getNode('style-grid').children[5].children[1].children[1].dispatch('click');
-  assert.equal(instance.current().params.arguments.id, 'style:style-5');
-  const styleDelete = { id: 'style:style-5', label: '风格 5', operation: 'delete' };
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [styleDelete] } } });
+  assert.equal(instance.getNode('style-grid').children[5].children.length, 1);
+  assert.equal(instance.getNode('approve').disabled, false);
+  assert.equal(instance.getNode('reject').hidden, true);
 
   instance.getNode('group-tabs').children[2].dispatch('click');
   assert.equal(instance.getNode('style-group').hidden, true);
   assert.equal(instance.getNode('palette-group').hidden, false);
-  instance.getNode('palette-grid').children[1].children[1].children[1].dispatch('click');
-  assert.equal(instance.current().params.arguments.id, 'palette:palette-2');
-  const paletteDelete = { id: 'palette:palette-2', label: '明快色', operation: 'delete' };
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [styleDelete, paletteDelete] } } });
-  instance.getNode('approve').dispatch('click');
+  const paletteGrid = instance.getNode('palette-grid');
+  assert.equal(paletteGrid.children[1].children.length, 1);
+  paletteGrid.children[1].firstChild.firstChild.dispatch('change');
+  assert.equal(instance.getNode('summary-palette').textContent, '明快色');
+  assert.equal(paletteGrid.children[2].children[1].children[0].textContent, '编辑');
+  paletteGrid.children[2].children[1].children[1].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, 'palette:ai-river-blue');
+  const paletteDelete = { id: 'palette:ai-river-blue', label: '自定义河岸蓝', operation: 'delete' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [paletteDelete] } } });
+  assert.equal(instance.getNode('approve').disabled, true);
+  instance.getNode('reject').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');
-  assert.match(instance.current().params.arguments.feedback, /删除「风格 5」\[style:style-5\]/);
-  assert.match(instance.current().params.arguments.feedback, /删除「明快色」\[palette:palette-2\]/);
+  assert.equal(instance.current().params.arguments.feedback, '删除「自定义河岸蓝」[palette:ai-river-blue]');
 });
 
 test('展示推荐及所有图片预设，确认选择后自动交接', async () => {
@@ -148,6 +160,52 @@ test('展示推荐及所有图片预设，确认选择后自动交接', async ()
   assert.match(instance.current().params.content[0].text, /阶段 4.*reviews\/style.json/);
   await instance.deliver({ id: instance.current().id, result: {} });
   assert.equal(instance.getNode('handoff').hidden, true);
+});
+
+test('Codex 审阅资源保留确认表单，项目总览继续使用预览层', async () => {
+  for (const { uri, name } of appWorkshopResources) {
+    // V4 正式资产的模型查看器由插件构建打包，源码测试不依赖生成文件。
+    if (uri === V4_ASSET_UI.resourceUri) continue;
+    const { contents: [html] } = await readAppWorkshopResource(uri, { codexPreview: true });
+    if (uri === PROJECT_WORKSHOP_UI.resourceUri) {
+      assert.match(html.text, /workshop-editor-preview-/, name);
+      continue;
+    }
+    assert.match(html.text, /id="(?:approve|finalize)" type="button">(?:统一确认|最终确认)/, name);
+    assert.doesNotMatch(html.text, /workshop-editor-preview-/, name);
+  }
+});
+
+test('玩法界面按三项职责展示，配色筛选保留选中值并在最终确认提交三项', async () => {
+  const instance = await panel();
+  const state = sample({
+    recommendedPresentationId: 'screen-hud',
+    presentations: [
+      { id: 'screen-hud', label: '常驻 HUD', description: '状态在屏幕边缘' },
+      { id: 'world-interaction', label: '世界内线索与物件', description: '状态靠近物件' },
+    ],
+  });
+  state.palettes[0].groupId = 'dark';
+  state.palettes[1].groupId = 'light';
+  await open(instance, state);
+  const card = instance.getNode('presentation-options').children[0].children[1];
+  assert.deepEqual(card.children[2].children.map(({ children }) => children[0].textContent), ['操作入口', '关键信息', '结果反馈']);
+  assert.equal(instance.getNode('summary-presentation').textContent, '常驻 HUD');
+  instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
+  const filter = instance.getNode('palette-filter');
+  filter.value = 'light';
+  filter.dispatch('change');
+  const palettes = instance.getNode('palette-grid');
+  assert.equal(palettes.children[0].hidden, true);
+  assert.equal(palettes.children[0].firstChild.firstChild.checked, true);
+  assert.equal(palettes.children[1].hidden, false);
+  assert.equal(instance.getNode('palette-count').textContent, '1 套配色');
+  palettes.children[1].firstChild.firstChild.dispatch('change');
+  assert.equal(instance.getNode('summary-palette').textContent, '明快色');
+  assert.equal(instance.getNode('summary-presentation').textContent, '世界内线索与物件');
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.selectedId, 'style-2:world-interaction:palette-2');
 });
 
 test('用户主动补查才发送联网请求，失败后可以重试', async () => {
@@ -193,8 +251,9 @@ test('本地资料有缺口时可请求补查或提交修改意见', async () =>
   assert.equal(instance.requests.length, count);
   instance.getNode('feedback').value = '调整已选方向';
   instance.getNode('feedback').dispatch('input');
-  assert.equal(instance.getNode('approve').disabled, false);
-  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.getNode('approve').disabled, true);
+  assert.equal(instance.getNode('reject').disabled, false);
+  instance.getNode('reject').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');
   assert.equal(instance.current().params.arguments.feedback, '调整已选方向');
 });
@@ -203,7 +262,8 @@ test('错绑旧方案结果后保留输入并允许重试', async () => {
   const instance = await panel();
   await open(instance);
   instance.getNode('feedback').value = '降低场景饱和度';
-  instance.getNode('approve').dispatch('click');
+  instance.getNode('feedback').dispatch('input');
+  instance.getNode('reject').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.arguments.decision, 'REJECTED');
   assert.equal(first.params.arguments.feedback, '降低场景饱和度');
@@ -215,8 +275,9 @@ test('错绑旧方案结果后保留输入并允许重试', async () => {
   }) } });
   assert.match(instance.getNode('notice').textContent, /不一致/);
   assert.equal(instance.getNode('feedback').value, '降低场景饱和度');
-  assert.equal(instance.getNode('approve').disabled, false);
-  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.getNode('approve').disabled, true);
+  assert.equal(instance.getNode('reject').disabled, false);
+  instance.getNode('reject').dispatch('click');
   const second = instance.current();
   await instance.deliver({ id: second.id, result: { structuredContent: sample({
     decision: 'REJECTED', feedback: '降低场景饱和度', decisionRef,

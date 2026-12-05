@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { callAppWorkshopTool, ENTITY_FILE_URI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
@@ -9,6 +10,8 @@ import { finalizeEntityReview, inspectEntityReview } from '../../skills/app-work
 import { allowWorkshopEditorHandoff, callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scripts/runtime/workshop-local-editor.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
+import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 
 /** 每个工作项在独立项目中创建审阅和重置令牌。 */
 async function setup(t) {
@@ -210,4 +213,114 @@ test('仅展示本模块有效的冻结人工决定，过滤绑定已失效的�
   }), /冻结依据/);
   await putJson(repo, receipt, { ...approved, workItemId: 'another-module' });
   assert.deepEqual(listRuntime(), []);
+});
+
+test('阶段 4 只读取当前活动轮次，历史决定不进入卡片', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'FOUNDATION', stack: 'unity', id: 'style-history' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const directory = `${work.evidenceRoot}/stage4-style-reviews`;
+  const key = createHash('sha256').update(fileIdentityKey(repo, workPath)).digest('hex');
+  const proposalPath = await putJson(repo, 'review/proposal.json', { schemaVersion: '1.0' });
+  const targetRef = await frozenReview(repo, proposalPath);
+  const record = {
+    schemaVersion: '1.0', stage: 4, kind: 'global-style', workItemId: work.workItemId,
+    projectId: work.projectId, stack: work.stack, generation: '11111111-1111-4111-8111-111111111111',
+    targetRef, basis: { catalogSha256: 'a'.repeat(64) }, decision: 'APPROVED',
+    userMessageRef: 'codex-panel:22222222-2222-4222-8222-222222222222', userText: '已确认夜间低多边形风格',
+    selectedId: 'low-poly:harbor-night',
+  };
+  const oldPath = await putJson(repo, `${directory}/decision-33333333-3333-4333-8333-333333333333.json`, record);
+  await putJson(repo, `${directory}/decision-44444444-4444-4444-8444-444444444444.json`, { ...record, workItemId: 'different' });
+  await putJson(repo, `${directory}/decision-55555555-5555-4555-8555-555555555555.json`, { ...record, kind: 'other' });
+  const slot = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack,
+    generation: '66666666-6666-4666-8666-666666666666', reviewRef: targetRef, basis: record.basis };
+  const slotPath = `${directory}/active-global-style-${key}.json`;
+  await putJson(repo, slotPath, slot);
+  /** 通过公开阶段读取接口核对当前轮次。 */
+  const list = () => callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, workItemPath: workPath, stageId: 'foundation-engineering',
+  }).reviews;
+  const [active, dataReview] = list();
+  assert.equal(list().length, 2);
+  assert.equal(active.decision, 'PENDING');
+  assert.equal(dataReview.kind, 'foundation-data');
+  assert.equal(dataReview.decision, 'NOT_REQUIRED');
+
+  // 当前决定仍由活动槽绑定并正常展示。
+  await putJson(repo, slotPath, { ...slot, generation: record.generation, decisionRef: await frozenReview(repo, oldPath) });
+  const resolved = list();
+  assert.equal(resolved.length, 2);
+  assert.equal(resolved[0].decision, 'APPROVED');
+  assert.equal(resolved[0].historical, undefined);
+});
+
+test('新审阅确认后清理无引用旧决定，保留受引用和当前决定', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'FOUNDATION', stack: 'unity', id: 'style-cleanup' });
+  const previous = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+  process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(async () => {
+    if (previous === undefined) delete process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+    else process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = previous;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const work = await readWork(repo, workPath);
+  const sourcePath = await putJson(repo, 'research/source.json', { observation: '目标清晰' });
+  const source = { fileRef: await frozenReview(repo, sourcePath) };
+  const researchPath = await putJson(repo, 'research/research.json', {
+    schemaVersion: '1.0', projectId: work.projectId, stack: work.stack,
+    productResearch: Object.fromEntries(['market', 'competitor', 'audience'].map((key) => [key, { source, finding: '目标清晰' }])),
+    artReferences: [{ source, observation: '目标清晰', applicability: '突出目标' }],
+  });
+  const proposalPath = 'review/style.json';
+  const proposal = {
+    schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack,
+    visualResearchRef: await frozenReview(repo, researchPath),
+    recommendedId: 'low-poly', reason: '低多边形适合球场',
+    recommendedPresentationId: 'screen-hud', presentationReason: '状态置于顶部',
+    recommendedPaletteId: 'harbor-night', paletteReason: '夜景适合本轮方向',
+  };
+  /** 通过正常审阅工具创建真实决定和新轮次。 */
+  const show = () => callStage4StyleReviewTool(repo, 'show_stage4_style_review', { workItemPath: workPath, proposalPath });
+  const submit = (panel, values) => callStage4StyleReviewTool(repo, 'submit_stage4_style_review', { token: panel.token, ...values });
+  const choice = { decision: 'APPROVED', selectedId: 'low-poly:screen-hud:harbor-night' };
+  await putJson(repo, proposalPath, proposal);
+  const first = await submit(await show(), choice);
+  const oldRecord = JSON.parse(await readFile(join(repo, first.decisionRef.path), 'utf8'));
+  const directory = first.decisionRef.path.slice(0, first.decisionRef.path.lastIndexOf('/'));
+  const protectedPath = await putJson(repo, `${directory}/decision-11111111-1111-4111-8111-111111111111.json`, {
+    ...oldRecord, userMessageRef: 'codex-panel:11111111-1111-4111-8111-111111111111',
+  });
+  await putJson(repo, 'art/generation.json', { decisionRef: { path: protectedPath } });
+  const messageId = 'codex-panel:aaaa1111-1111-4111-8111-111111111111';
+  const messagePath = await putJson(repo, `${directory}/decision-aaaa1111-1111-4111-8111-111111111111.json`, {
+    ...oldRecord, userMessageRef: messageId,
+  });
+  const hashPath = await putJson(repo, `${directory}/decision-bbbb1111-1111-4111-8111-111111111111.json`, {
+    ...oldRecord, userMessageRef: 'codex-panel:bbbb1111-1111-4111-8111-111111111111',
+  });
+  const hash = (await frozenReview(repo, hashPath)).sha256;
+  await putJson(repo, 'art/evidence.json', { userMessage: messageId.toUpperCase(), digest: hash.toUpperCase() });
+  const utfPath = await putJson(repo, `${directory}/decision-cccc1111-1111-4111-8111-111111111111.json`, {
+    ...oldRecord, userMessageRef: 'codex-panel:cccc1111-1111-4111-8111-111111111111',
+  });
+  const utfConsumer = await putJson(repo, 'docs/Library/reference.json', {});
+  await writeFile(join(repo, utfConsumer), Buffer.concat([
+    Buffer.from([0xff, 0xfe]), Buffer.from(utfPath.toUpperCase(), 'utf16le'),
+  ]));
+  await putJson(repo, proposalPath, { ...proposal, reason: '第二轮方向' });
+  const pending = await show();
+  await readFile(join(repo, first.decisionRef.path));
+  const rejected = await submit(pending, { decision: 'REJECTED', feedback: '调整照明' });
+  await readFile(join(repo, first.decisionRef.path));
+  await putJson(repo, proposalPath, { ...proposal, reason: '第三轮方向' });
+  const approved = await submit(await show(), choice);
+  await assert.rejects(readFile(join(repo, first.decisionRef.path)), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(repo, rejected.decisionRef.path)), { code: 'ENOENT' });
+  await readFile(join(repo, protectedPath));
+  await readFile(join(repo, messagePath));
+  await readFile(join(repo, hashPath));
+  await readFile(join(repo, utfPath));
+  await readFile(join(repo, approved.decisionRef.path));
+  assert.deepEqual(new Set(approved.cleanup.removed), new Set([first.decisionRef.path, rejected.decisionRef.path]));
 });

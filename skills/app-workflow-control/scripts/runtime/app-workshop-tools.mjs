@@ -85,6 +85,7 @@ export const appWorkshopTools = [
       properties: {
         stageId: { type: 'string', enum: ['commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering', 'scene-production', 'cross-module-integration', 'global-integration-validation'] },
         visualStage: { type: 'string', enum: VISUAL_STAGES, description: '仅第 5 阶段的显示模块使用，须与模块 workItemPath 一起提供。' },
+        designHistoryPage: { type: 'integer', minimum: 1, description: '仅阶段 4 使用，按页读取一张已确认的历史设计稿。' },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
       },
     },
@@ -172,8 +173,8 @@ export async function readAppWorkshopResource(uri, { codexPreview = false } = {}
     ]);
     content.text = content.text.replace(marker, () => `<style>${style}</style><script>${script}</script>`);
   }
-  if (codexPreview) {
-    // 同一审阅页在浏览器中保留编辑功能，只有 Codex 资源启用只读预览层。
+  if (codexPreview && uri === PROJECT_WORKSHOP_UI.resourceUri) {
+    // 只给项目总览保留只读层，独立审阅卡可在 Codex 内按原有规则提交。
     const preview = await readFile(new URL('../../assets/workshop-editor-preview.js', import.meta.url), 'utf8');
     content.text = content.text.replace('</head>', () => `<script>${preview}</script></head>`);
   }

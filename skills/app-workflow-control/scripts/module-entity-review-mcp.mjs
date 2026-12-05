@@ -9,7 +9,7 @@ import {
   finalizeEntityReview,
 } from './runtime/module-entity-review-store.mjs';
 import { formatEntityGrid } from './runtime/module-entity-review-grid.mjs';
-import { entityPanelTools, callEntityPanelTool, ENTITY_PANEL_UI, SHOW_ENTITY_TOOL } from './runtime/module-entity-panel-tools.mjs';
+import { entityPanelTools, callEntityPanelTool, ENTITY_PANEL_UI, SHOW_ENTITY_TOOL, SHOW_GLOBAL_ENTITIES_TOOL } from './runtime/module-entity-panel-tools.mjs';
 import {
   appWorkshopTools, appWorkshopResources, readAppWorkshopResource, callAppWorkshopTool,
   PROJECT_WORKSHOP_UI, READ_WORKSHOP_STAGE, SHOW_APP_WORKSHOP,
@@ -360,9 +360,9 @@ function requireNativeForm() {
 }
 
 /** 先核对当前快照，再等待用户通过宿主原生表单作出真实决定。 */
-async function requestDecision(target, args, signal) {
+async function requestDecision(workspace, target, args, signal) {
   requireNativeForm();
-  const state = await inspectEntityReview(repo, target);
+  const state = await inspectEntityReview(workspace, target);
   const context = decisionContext(state, args);
   const response = await askClient('elicitation/create', decisionForm(args, context), signal);
   if (signal.aborted) throw new Error('请求已取消');
@@ -370,20 +370,22 @@ async function requestDecision(target, args, signal) {
   const input = selected && decisionInput(selected.args, selected.response, context);
   if (!input) return result({ decision: response.action, recorded: false }, '用户取消或拒绝了本次操作。');
   // 实际记录前重新核对版本，表单展示后发生修改时由用户重新审阅。
-  const current = await inspectEntityReview(repo, target);
+  const current = await inspectEntityReview(workspace, target);
   decisionContext(current, args);
   if (signal.aborted) throw new Error('请求已取消');
   const reference = `codex-elicitation:${randomUUID()}`;
-  return result(await recordEntityDecision(repo, target, input, reference, { signal }));
+  return result(await recordEntityDecision(workspace, target, input, reference, { signal }));
 }
 
 /** 全部数据项就绪后显示独立的最终确认表单，真实提交后才封存。 */
-async function requestFinalization(target, signal) {
+async function requestFinalization(workspace, target, signal) {
   requireNativeForm();
-  const state = await inspectEntityReviewForFinalization(repo, target);
+  const state = await inspectEntityReviewForFinalization(workspace, target);
   const response = await askClient('elicitation/create', {
     mode: 'form',
-    message: `当前模块的 ${state.entities.length} 个数据实体已审阅。请最终确认并封存 V1。`,
+    message: state.reviewScope === 'global'
+      ? `阶段 4 的 ${state.entities.length} 个全局数据实体已审阅。请统一确认。`
+      : `当前模块的 ${state.entities.length} 个数据实体已审阅。请最终确认并封存 V1。`,
     requestedSchema: {
       type: 'object',
       properties: { confirm: { type: 'boolean', title: '最终确认', description: '勾选后提交，封存当前方案。', default: false } },
@@ -394,7 +396,7 @@ async function requestFinalization(target, signal) {
   const content = acceptedContent(response);
   if (!content) return result({ decision: response.action, recorded: false }, '当前方案保持待最终确认。');
   if (content.confirm !== true) throw new Error('请勾选最终确认后提交');
-  return result(await finalizeEntityReview(repo, target, {
+  return result(await finalizeEntityReview(workspace, target, {
     planSha256: state.planSha256, decisionRef: `codex-elicitation:${randomUUID()}`,
   }, { signal }));
 }
@@ -463,7 +465,7 @@ async function dispatchTool(name, args, signal) {
   }
   if (entityPanelTools.some((tool) => tool.name === name)) {
     const value = await callEntityPanelTool(repo, name, args, signal);
-    if (name === SHOW_ENTITY_TOOL) {
+    if (name === SHOW_ENTITY_TOOL || name === SHOW_GLOBAL_ENTITIES_TOOL) {
       // 界面资源随成功结果返回，宿主重新打开工具结果时仍能定位审阅资源。
       return { ...result(value, value.entity?.name ?? `${value.scopeName} 数据实体审阅`), _meta: { ui: ENTITY_PANEL_UI } };
     }
@@ -478,7 +480,7 @@ async function dispatchTool(name, args, signal) {
     const state = restrictLinkedState(await inspectEntityReview(workspace, target), binding);
     return result(state, stateText(state));
   }
-  if (name === TOOL.decide) return requestDecision(target, args, signal);
+  if (name === TOOL.decide) return requestDecision(workspace, target, args, signal);
   if (name === TOOL.resolve) {
     if (binding?.key) {
       const state = restrictLinkedState(await inspectEntityReview(workspace, target), binding);
@@ -490,7 +492,7 @@ async function dispatchTool(name, args, signal) {
       requestId: args.requestId, keys: args.keys, fieldIds: args.fieldIds,
     }, { binding }), binding));
   }
-  return requestFinalization(target, signal);
+  return requestFinalization(workspace, target, signal);
 }
 
 /** 标签草稿绑定实际工作区、审阅入口与源稿快照。 */
@@ -539,7 +541,7 @@ async function dispatch(message) {
       send({ jsonrpc: '2.0', id, result: {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
-        serverInfo: { name: 'app-creator-workshop', version: '2.1.11' },
+        serverInfo: { name: 'app-creator-workshop', version: '2.1.20' },
         instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;

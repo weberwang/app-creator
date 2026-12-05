@@ -63,21 +63,28 @@ function manifestFor(file, work, stage) {
 }
 
 /** 节点只读取当前项目工作项中已登记的阶段产物。 */
-export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage, ...other } = {}) {
+export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage, designHistoryPage, ...other } = {}) {
   if (!STAGES.includes(stageId)) throw new WorkflowError('阶段标识无效');
   if (Object.keys(other).length) throw new WorkflowError('只接受当前目录内的工作项路径');
   if (visualStage !== undefined && (stageId !== 'scene-production' || !workItemPath || !VISUAL_STAGES.includes(visualStage))) {
     throw new WorkflowError('视觉阶段预览须指定阶段 5 的工作项和 V1–V5');
   }
+  if (designHistoryPage !== undefined && (stageId !== 'foundation-engineering'
+    || !Number.isSafeInteger(designHistoryPage) || designHistoryPage < 1 || visualStage !== undefined)) {
+    throw new WorkflowError('历史设计稿须指定阶段 4 及从 1 开始的页码');
+  }
   const root = realpathSync(repo);
   const dashboard = readAppWorkshop(root, { workItemPath });
   const current = dashboard.current;
-  if (!current) return { stageId, outputs: [], reviews: [], unavailableCount: 0 };
+  if (!current) return { stageId, outputs: [], reviews: [], unavailableCount: 0,
+    ...(designHistoryPage !== undefined && { designHistory: { page: 1, total: 0 } }) };
   if (visualStage && (current.stageId !== 'scene-production' || !current.visualStage)) throw new WorkflowError('当前工作项没有视觉阶段');
   const identity = stageId === 'scene-production' ? { workItemPath: current.path, ...(visualStage && { visualStage }) } : {};
   const showModuleArtifacts = Boolean(visualStage || (stageId === 'scene-production' && current.stageId === stageId && !current.visualStage));
   const outputs = [];
   const seen = new Set();
+  const historyDesigns = [];
+  const collectingHistory = designHistoryPage !== undefined;
   let unavailableCount = 0;
   let total = 0;
   let readCount = 0;
@@ -91,6 +98,38 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     if (!ref || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '') || readCount++ >= MAX_OUTPUTS * 3) return null;
     const file = readReference(root, ref, invalidated);
     return file ? manifestFor(file, work) : null;
+  }
+
+  /** 图片预览遵守统一摘要、文件类型和消息大小限制。 */
+  function addFoundationImage(ref, title, invalidated) {
+    const file = readReference(root, ref, invalidated);
+    if (!file) return;
+    const extension = extname(file.path).toLowerCase();
+    const size = 4 * Math.ceil(file.bytes.length / 3);
+    const key = fileIdentityKey(root, file.path);
+    if (!IMAGE_TYPES[extension] || !matchesImage(extension, file.bytes) || seen.has(key)
+      || file.bytes.length > MAX_IMAGE || size > MAX_TOTAL) return;
+    seen.add(key);
+    if (collectingHistory) {
+      // 分页先保存引用而非图片字节，避免多张大图堆积到同一响应。
+      historyDesigns.push({ ref, invalidated, path: file.path });
+      return;
+    }
+    if (total + size > MAX_TOTAL || outputs.length >= MAX_OUTPUTS) return;
+    total += size;
+    outputs.push({ title, path: file.path, kind: 'image', category: 'stage4-design', imageData: `data:${IMAGE_TYPES[extension]};base64,${file.bytes.toString('base64')}` });
+  }
+
+  /** 用同一生成记录关联待审代表稿和通过摘要核验的方向说明。 */
+  function addPendingFoundationDesign(work, invalidated, workItemPath) {
+    const candidate = frozenManifest(work.foundationDesignPreviewRef, invalidated, work);
+    if (!candidate || candidate.schemaVersion !== '1.0' || candidate.workItemId !== work.workItemId
+      || candidate.stage !== 'foundation-engineering' || candidate.purpose !== 'representative-visual-direction'
+      || candidate.status !== 'PENDING_USER_REVIEW' || !candidate.imageRef?.path
+      || !/^[a-f0-9]{64}$/.test(candidate.imageRef.sha256 ?? '')) return;
+    if (candidate.workItemPath && candidate.workItemPath !== workItemPath) return;
+    addFoundationImage(candidate.imageRef, '全局视觉代表稿（待人工确认）', invalidated);
+    if (/^[a-f0-9]{64}$/.test(candidate.directionRef?.sha256 ?? '')) return candidate.directionRef;
   }
 
   /** 从视觉基线与用户决定的同一冻结版本取得已选择的图片。 */
@@ -112,16 +151,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     try {
       if (fileIdentityKey(root, review.targetRef) !== fileIdentityKey(root, selected[0].path)) return;
     } catch { return; }
-    const file = readReference(root, { path: review.targetRef, sha256: review.targetSha256 }, invalidated);
-    if (!file) return;
-    const extension = extname(file.path).toLowerCase();
-    const size = 4 * Math.ceil(file.bytes.length / 3);
-    const key = fileIdentityKey(root, file.path);
-    if (!IMAGE_TYPES[extension] || !matchesImage(extension, file.bytes) || seen.has(key)
-      || file.bytes.length > MAX_IMAGE || total + size > MAX_TOTAL || outputs.length >= MAX_OUTPUTS) return;
-    seen.add(key);
-    total += size;
-    outputs.push({ title: '全局视觉设计稿', path: file.path, kind: 'image', imageData: `data:${IMAGE_TYPES[extension]};base64,${file.bytes.toString('base64')}` });
+    addFoundationImage({ path: review.targetRef, sha256: review.targetSha256 }, '全局视觉设计稿（已确认）', invalidated);
   }
 
   /** 第四阶段的基础工程可能通过冻结清单引用不同路线的全局基线。 */
@@ -225,9 +255,16 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     }
   }
 
+  const projectItems = dashboard.workItems.filter((item) => item.projectId === current.projectId);
+  const foundationItems = stageId === 'foundation-engineering'
+    ? projectItems.filter((item) => item.stageId === stageId && item.type === 'FOUNDATION') : [];
+  // 阶段 4 只读选中的基础工作项，避免旧基础工程的审阅和图片随当前卡片加载。
+  const foundation = foundationItems.find(({ path }) => path === current.path)
+    ?? foundationItems.find(({ state }) => state !== 'COMPLETE') ?? foundationItems[0];
+  const scopedItems = stageId === 'foundation-engineering' ? (foundation ? [foundation] : [])
+    : stageId === 'scene-production' ? [current] : projectItems;
   const workItems = [];
-  for (const item of dashboard.workItems.filter((entry) => entry.projectId === current.projectId
-    && (stageId !== 'scene-production' || entry.path === current.path))) {
+  for (const item of scopedItems) {
     let work;
     try { work = readJson(root, item.path, '工作项'); } catch { unavailableCount += 1; continue; }
     if (work?.workItemId !== item.id || work.projectId !== item.projectId || work.stageId !== item.stageId) {
@@ -240,10 +277,42 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     }
     workItems.push({ work, invalidated, workItemPath: item.path });
   }
+  if (collectingHistory) {
+    // 先排除当前基础工程已经展示的正式稿，再读取其他已完成的基础工程。
+    for (const { work, invalidated } of workItems) addFoundationDesigns(work, invalidated);
+    historyDesigns.length = 0;
+    for (const item of foundationItems) {
+      if (item.path === foundation?.path || item.state !== 'COMPLETE') continue;
+      let work;
+      try { work = readJson(root, item.path, '工作项'); } catch { unavailableCount += 1; continue; }
+      if (work?.workItemId !== item.id || work.projectId !== item.projectId || work.stack !== workItems[0]?.work.stack
+        || work.workItemType !== 'FOUNDATION' || work.stageId !== stageId || work.globalState !== 'COMPLETE') continue;
+      const invalidated = new Set();
+      for (const ref of Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs : []) {
+        try { invalidated.add(fileIdentityKey(root, ref.path)); } catch { /* 无效的失效记录不参与预览。 */ }
+      }
+      addFoundationDesigns(work, invalidated);
+    }
+    const page = Math.max(1, Math.min(designHistoryPage, historyDesigns.length));
+    const chosen = historyDesigns[page - 1];
+    if (chosen) {
+      // 读取时再次核验摘要，避免分页扫描后源文件变化。
+      const file = readReference(root, chosen.ref, chosen.invalidated);
+      const extension = file && extname(file.path).toLowerCase();
+      if (file && IMAGE_TYPES[extension] && matchesImage(extension, file.bytes) && file.bytes.length <= MAX_IMAGE) {
+        outputs.push({ title: '历史确认设计稿', path: file.path, kind: 'image', category: 'stage4-design',
+          imageData: `data:${IMAGE_TYPES[extension]};base64,${file.bytes.toString('base64')}` });
+      } else unavailableCount += 1;
+    }
+    return { stageId, outputs, reviews: [], unavailableCount, designHistory: { page, total: historyDesigns.length } };
+  }
   // 在文本之前收集视觉稿，避免文档占满预览预算而遗漏主要交付物。
   if (stageId === 'foundation-engineering') {
-    for (const { work, invalidated } of workItems) {
-      if (work.stageId === stageId && work.workItemType === 'FOUNDATION') addFoundationDesigns(work, invalidated);
+    for (const { work, invalidated, workItemPath } of workItems) {
+      if (work.workItemType !== 'FOUNDATION') continue;
+      const direction = addPendingFoundationDesign(work, invalidated, workItemPath);
+      addFoundationDesigns(work, invalidated);
+      if (direction) add(direction, '全局视觉方向说明', invalidated, work);
     }
   }
   for (const { work, invalidated } of workItems) {

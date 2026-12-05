@@ -52,6 +52,10 @@
       </div>
     </header>
     <p id="summary" class="meta">正在连接 Codex…</p>
+    <section id="entity-global-flows" hidden>
+      <h2>已走查的数据流</h2>
+      <ul id="entity-global-flow-list"></ul>
+    </section>
     <div id="entity-tabs" class="entity-tabs" role="tablist" aria-label="模块数据实体" hidden></div>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <section id="details" hidden>
@@ -104,6 +108,7 @@
       panel: document.getElementById('entity-review'),
       connection: document.getElementById('connection-status'),
       name: document.getElementById('entity-name'), summary: document.getElementById('summary'),
+      globalFlows: document.getElementById('entity-global-flows'), globalFlowList: document.getElementById('entity-global-flow-list'),
       description: document.getElementById('entity-description'), notice: document.getElementById('notice'),
       entityActions: document.getElementById('entity-actions'), entityEdit: document.getElementById('entity-edit'),
       entityDelete: document.getElementById('entity-delete'), entityRevert: document.getElementById('entity-revert'), entityEditor: document.getElementById('entity-editor'),
@@ -506,7 +511,7 @@
     function renderReviewActions() {
       const { entities, entity, canFinalize, finalizedAt } = currentState;
       const pendingCount = Number(currentState.pendingCount) || 0;
-      const finalized = Boolean(finalizedAt);
+      const finalized = Boolean(finalizedAt || currentState.frozen);
       const all = entities || (entity ? [entity] : []);
       const draftKeys = new Set(finalized ? [] : all.filter(hasEntityDraft).map(({ key }) => key));
       const selected = selectedEntity();
@@ -518,20 +523,27 @@
       elements.handoff.disabled = busy;
       elements.continueRetry.hidden = !continueFailed || !finalized;
       elements.continueRetry.disabled = busy;
-      elements.finalize.hidden = pendingCount > 0 && !finalized;
+      elements.finalize.hidden = (pendingCount > 0 && !finalized)
+        || (currentState.reviewScope === 'global' && !all.length && !canFinalize && !finalized);
       elements.finalize.disabled = busy || finalized || !canFinalize || draftKeys.size > 0;
-      elements.finalNote.textContent = finalized ? '当前方案已完成最终确认。'
+      elements.finalNote.textContent = currentState.frozen ? '全局数据清单已冻结。'
+        : finalized ? '当前方案已完成最终确认。'
         : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
             : draftKeys.size ? '请先保存或清除未提交的草稿。'
-            : canFinalize ? '可以提交模块最终确认。'
-              : all.length ? '当前卡片等待处理。' : '当前模块没有需审阅的数据实体。';
+            : canFinalize ? (currentState.reviewScope === 'global' ? '可以统一确认全局数据实体。' : '可以提交模块最终确认。')
+              : all.length ? '当前卡片等待处理。'
+                : currentState.reviewScope === 'global' ? `无需独立全局实体：${currentState.noDataReason || ''}`
+                  : '当前模块没有需审阅的数据实体。';
     }
 
     /** 仅在本次封存成功或用户重试时交接，失败保留已封存状态。 */
     async function continueWorkflow(token) {
       try {
+        const text = currentState?.reviewScope === 'global'
+          ? `$app-creator-workshop:app-creator-workflow 阶段 4 全局数据实体已完成统一确认。请使用 list_v1_entities 和 linkToken 读取全局实体审阅结果，继续阶段 4 基础工程。令牌 ${token}`
+          : `$app-creator-workshop:app-creator-workflow V1 数据实体已完成最终确认。请使用 list_v1_entities 和 linkToken 读取审阅记录并核对当前模块全部实体与真实确认，然后继续既有 V1 流程。令牌 ${token}`;
         const result = await request('ui/message', { role: 'user', content: [{
-          type: 'text', text: `$app-creator-workshop:app-creator-workflow V1 数据实体已完成最终确认。请使用 list_v1_entities 和 linkToken 读取审阅记录并核对当前模块全部实体与真实确认，然后继续既有 V1 流程。令牌 ${token}`,
+          type: 'text', text,
         }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达');
         continueFailed = false;
@@ -547,7 +559,7 @@
       const entity = selectedEntity();
       const entities = currentState?.entities;
       const modulePanel = Array.isArray(entities);
-      const finalized = Boolean(currentState?.finalizedAt);
+      const finalized = Boolean(currentState?.finalizedAt || currentState?.frozen);
       elements.details.hidden = !entity;
       elements.finalSection.hidden = !currentState;
       if (!currentState) {
@@ -557,8 +569,19 @@
       const scopeName = currentState.scopeName || '当前模块';
       const status = modulePanel ? `共 ${entities.length} 个实体`
         : statusLabels[entity?.status] || '待确认';
-      elements.name.textContent = modulePanel ? '数据实体审阅' : entity?.name || entity?.key || '数据实体审阅';
-      elements.summary.textContent = `${scopeName} · ${finalized ? '已封存' : status}`;
+      elements.name.textContent = modulePanel
+        ? (currentState.reviewScope === 'global' ? '全局数据实体审阅' : '数据实体审阅')
+        : entity?.name || entity?.key || '数据实体审阅';
+      elements.summary.textContent = `${scopeName} · ${currentState.frozen ? '已冻结' : finalized ? '已封存' : status}`;
+      // 共享实体的验收引用可在同一张卡里对照真实流程，无实体时也可核对依据。
+      elements.globalFlows.hidden = !Array.isArray(currentState.checkedFlows) || !currentState.checkedFlows.length;
+      if (!elements.globalFlows.hidden) {
+        elements.globalFlowList.replaceChildren(...currentState.checkedFlows.map(({ id, description }) => {
+          const item = document.createElement('li');
+          item.textContent = `${id} · ${description}`;
+          return item;
+        }));
+      }
       if (entity) {
         elements.description.textContent = entity.description || '';
         const draft = entityDrafts.get(entity.key);
@@ -589,9 +612,10 @@
       busy = true;
       render();
       try {
-        const result = await request('ui/message', { role: 'user', content: [{
-          type: 'text', text: `$app-creator-workshop:app-creator-workflow 请按 V1 数据实体审阅流程处理卡片中的待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。令牌 ${token}`,
-        }] });
+        const text = currentState?.reviewScope === 'global'
+          ? `$app-creator-workshop:app-creator-workflow 请按阶段 4 全局数据实体审阅流程处理待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。令牌 ${token}`
+          : `$app-creator-workshop:app-creator-workflow 请按 V1 数据实体审阅流程处理卡片中的待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。令牌 ${token}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达');
         if (token === selectedToken) showNotice('已请求 Codex 处理。完成后可刷新状态。');
       } catch (error) {

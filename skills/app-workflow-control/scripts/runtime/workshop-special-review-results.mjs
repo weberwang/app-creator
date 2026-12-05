@@ -4,6 +4,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { readEntityReviewReset, saveEntityReviewReset } from './entity-review-reset.mjs';
 import { assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
+import { needsFoundationData, readFoundationData } from './foundation-data.mjs';
 
 const visualReviews = {
   V2: ['V2', 'target', '正式稿选稿'],
@@ -75,8 +76,29 @@ function frozenVisualReviews(repo, workItemPath, work) {
   }
 }
 
+/** 阶段 4 只展示本轮实际清单和有效决定，冻结后以同一个引用供各模块读取。 */
+function foundationDataReview(repo, workItemPath, work) {
+  let contract;
+  try { contract = readFoundationData(repo, work); } catch { return []; }
+  const { plan, ref, reviewPath } = contract;
+  const { records, noDataReason } = plan.dataLayer;
+  let decision = 'PENDING';
+  try {
+    readFoundationData(repo, work, { requireApproved: true });
+    decision = plan.entityReview ? 'APPROVED' : 'NOT_REQUIRED';
+  } catch { /* 有无效回执的草案仍需继续审阅。 */ }
+  const resettable = decision === 'APPROVED' && !work.globalDataRef && ['PROPOSAL', 'REVIEW'].includes(work.globalState);
+  return [specialRow(workItemPath, {
+    kind: 'foundation-data', phaseId: 'foundation-engineering', title: '全局数据实体审阅', decision, resettable,
+    source: ref, reviewPath: plan.entityReview ? reviewPath : ref.path,
+    summary: records.length ? records.map(({ name, id }) => name || id).join('、') : noDataReason,
+    resetReason: decision === 'APPROVED' && !resettable ? '全局数据已经作为实施依据冻结。' : undefined,
+  })];
+}
+
 /** 草图审阅和实体终审各有自己的登记合同，分别显示实际决定。 */
 export function listSpecialWorkshopReviewResults(repo, workItemPath, work) {
+  if (needsFoundationData(work)) return foundationDataReview(repo, workItemPath, work);
   if (work.stageId !== 'scene-production' || !work.visual) return [];
   const visual = work.visual;
   const rows = [];
@@ -118,9 +140,10 @@ export function listSpecialWorkshopReviewResults(repo, workItemPath, work) {
 
 /** 调用方持有工作项锁。仅撤销选中决定，既有草图或模块方案保持可复用。 */
 export async function resetSpecialWorkshopReview(repo, workItemPath, work, row, reason) {
-  if (row.kind === 'entity-review') {
+  if (['entity-review', 'foundation-data'].includes(row.kind)) {
     return withWorkLock(repo, row.source.path, async () => {
-      const plan = boundRecord(repo, work, row.source, '模块方案');
+      const plan = row.kind === 'foundation-data' ? readFoundationData(repo, work, { requireApproved: true }).plan
+        : boundRecord(repo, work, row.source, '模块方案');
       if (!plan) throw new WorkflowError('模块方案已变化，请重新预览');
       await saveEntityReviewReset(repo, plan, reason);
     });

@@ -21,12 +21,15 @@ async function prepareImageModule(fixture, work) {
   const candidate = structuredClone(work);
   switchRoute(fixture, candidate, false);
   work.globalVisualBaselineRef = candidate.globalVisualBaselineRef;
-  work.foundationVisualRef = await finishWorldFoundation(fixture, work.globalVisualBaselineRef, [], 'image');
-  work.visual.modulePlanRef = fixture.write('spec/image-module-plan.json', withModuleRules({
+  const foundation = await finishWorldFoundation(fixture, work.globalVisualBaselineRef, [], 'image');
+  work.foundationVisualRef = foundation.visual;
+  const plan = withModuleRules({
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
     entries: ['function', 'state', 'step'].map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
       acceptance: '满足方案', requirementId: 'fixture-requirement-1', command: 'node --version' })),
-  }));
+  });
+  plan.dataLayer.globalData = foundation.globalData;
+  work.visual.modulePlanRef = fixture.write('spec/image-module-plan.json', plan);
 }
 
 /** 通过公共控制器接口执行合成工程证据；不启动引擎或执行用户验收。 */

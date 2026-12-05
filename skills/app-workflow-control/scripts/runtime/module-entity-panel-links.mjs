@@ -128,6 +128,9 @@ function entityPanelContext(repo, target, key) {
   if (key !== undefined && (typeof key !== 'string' || !key.trim())) throw new WorkflowError('实体链接缺少实体标识');
   const projectRoot = realpathSync(repo);
   const state = inspectEntityReview(projectRoot, target);
+  if (state.reviewScope === 'global' && !target.workItemPath) {
+    throw new WorkflowError('全局数据清单须从阶段 4 的工作项打开');
+  }
   const entity = state.entities.find((item) => item.key === key);
   if (key !== undefined && !entity) throw new WorkflowError('当前模块方案不存在该数据实体');
   const record = {
@@ -135,6 +138,7 @@ function entityPanelContext(repo, target, key) {
     target: {
       planPath: repoPath(projectRoot, target.planPath, 'V1 模块方案').relative,
       reviewPath: repoPath(projectRoot, target.reviewPath, '数据实体审阅记录').relative,
+      ...(target.workItemPath && { workItemPath: repoPath(projectRoot, target.workItemPath, '工作项路径').relative }),
     },
     ...(key !== undefined && { key }), workItemId: state.workItemId, objectId: state.objectId,
   };
@@ -202,10 +206,12 @@ export function readEntityPanelLink(token) {
     || (record.key !== undefined && (typeof record.key !== 'string' || !record.key.trim()))
     || typeof record.workItemId !== 'string' || !record.workItemId.trim()
     || typeof record.objectId !== 'string' || !record.objectId.trim()
-    || !record.target || typeof record.target.planPath !== 'string' || typeof record.target.reviewPath !== 'string') {
+    || !record.target || typeof record.target.planPath !== 'string' || typeof record.target.reviewPath !== 'string'
+    || (record.target.workItemPath !== undefined && typeof record.target.workItemPath !== 'string')) {
     throw new WorkflowError('实体链接记录格式无效');
   }
   const state = inspectEntityReview(record.repo, record.target);
+  if (state.reviewScope === 'global' && !record.target.workItemPath) throw new WorkflowError('全局数据审阅令牌缺少工作项绑定');
   if (state.workItemId !== record.workItemId || state.objectId !== record.objectId
     || (record.key !== undefined && !state.entities.some((entity) => entity.key === record.key))) {
     throw new WorkflowError('实体链接所绑定的项目、工作项或数据实体已变化');

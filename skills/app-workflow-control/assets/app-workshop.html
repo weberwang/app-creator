@@ -36,7 +36,8 @@
   }
   #app-workshop button { cursor: pointer; }
   #app-workshop button:hover:not(:disabled) { background: var(--workshop-soft); }
-  #app-workshop button:disabled { cursor: wait; opacity: .55; }
+  #app-workshop button:disabled { cursor: default; opacity: .55; }
+  #app-workshop button[aria-busy="true"] { cursor: wait; }
   #app-workshop button:focus-visible, #app-workshop select:focus-visible, #app-workshop textarea:focus-visible {
     outline: 2px solid var(--workshop-accent);
     outline-offset: 3px;
@@ -110,13 +111,26 @@
   #app-workshop .workshop-module-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   #app-workshop .workshop-preview-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
   #app-workshop .workshop-preview-content { display: grid; gap: 12px; margin-top: 14px; min-width: 0; }
+  #app-workshop .workshop-preview-group { display: grid; gap: 10px; margin-top: 20px; min-width: 0; }
+  #app-workshop .workshop-artifacts { display: grid; gap: 10px; min-width: 0; }
   #app-workshop .workshop-output { background: var(--workshop-soft); border: 1px solid var(--workshop-line); border-radius: 8px; min-width: 0; padding: 12px; }
+  #app-workshop .workshop-output img { display: block; max-width: 100%; max-height: 680px; width: auto; height: auto; object-fit: contain; margin: 10px auto 0; }
+  #app-workshop .workshop-output-body { overflow-wrap: anywhere; overflow: auto; }
+  #app-workshop .workshop-output-body pre { white-space: pre-wrap; }
+  #app-workshop .workshop-output-path { margin-top: 6px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-design-history { border-top: 1px solid var(--workshop-line); margin-top: 18px; padding-top: 12px; }
+  #app-workshop .workshop-design-history summary { cursor: pointer; font-weight: 650; }
+  #app-workshop .workshop-history-content { display: grid; gap: 8px; margin-top: 10px; }
+  #app-workshop .workshop-history-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  #app-workshop #workshop-design-history-retry { justify-self: start; }
   #app-workshop .workshop-review-text { margin-top: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
   #app-workshop .workshop-review-reset { margin-top: 10px; }
   #app-workshop .workshop-warning-list { color: var(--workshop-muted); font-size: .85rem; margin: 10px 0 0; padding-left: 20px; }
   #app-workshop .workshop-reset { border-top: 1px solid var(--workshop-line); display: grid; gap: 10px; margin-top: 16px; padding-top: 16px; }
   #app-workshop .workshop-reset-fields { display: grid; gap: 10px; max-width: 550px; }
   #app-workshop .workshop-reset-fields label { display: grid; gap: 4px; }
+  #app-workshop .workshop-reset-options { display: grid; gap: 4px; }
+  #app-workshop .workshop-reset-options label { display: flex; align-items: center; gap: 6px; }
   #app-workshop .workshop-reset-fields textarea { min-height: 70px; resize: vertical; }
   #app-workshop .workshop-reset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   #app-workshop .workshop-reset-list { margin: 4px 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
@@ -139,10 +153,14 @@
     <ul id="workshop-warnings" class="workshop-warning-list" hidden></ul>
     <div class="workshop-reset">
       <section id="workshop-reset-panel" hidden aria-labelledby="workshop-reset-title">
-        <h3 id="workshop-reset-title">重置审阅</h3>
+        <h3 id="workshop-reset-title">重置</h3>
         <div class="workshop-reset-fields">
           <p id="workshop-reset-target" class="workshop-muted"></p>
           <label for="workshop-reset-reason">重置原因<textarea id="workshop-reset-reason" maxlength="1000" placeholder="说明为什么需要重置"></textarea></label>
+          <div id="workshop-reset-options" class="workshop-reset-options" hidden>
+            <label><input id="workshop-reset-workflow-files" type="checkbox">移出重置范围内已登记的工作流文件</label>
+            <label><input id="workshop-reset-engineering-files" type="checkbox">移出重置范围内已登记的工程文件</label>
+          </div>
           <div class="workshop-reset-actions">
             <button id="workshop-reset-preview" type="button">预览影响</button>
             <button id="workshop-reset-confirm" type="button" hidden>确认重置</button>
@@ -152,7 +170,7 @@
           <section id="workshop-reset-result" hidden aria-label="重置预览">
             <h3>受影响阶段</h3>
             <ul id="workshop-reset-stages" class="workshop-reset-list"></ul>
-            <p>原审阅记录和项目文件均保留。</p>
+            <p id="workshop-reset-file-summary"></p>
             <ul id="workshop-reset-files" class="workshop-reset-list" hidden></ul>
             <ul id="workshop-reset-warnings" class="workshop-warning-list" hidden></ul>
           </section>
@@ -163,6 +181,7 @@
       <div class="workshop-preview-head">
         <h3 id="workshop-preview-title">审阅结果</h3>
         <span id="workshop-preview-status" class="workshop-muted" role="status" aria-live="polite">选择阶段查看审阅结果</span>
+        <button id="workshop-stage-reset" type="button" data-workshop-preview-control hidden>重置阶段</button>
       </div>
       <p id="workshop-module-label" class="workshop-muted" hidden></p>
       <nav id="workshop-module-tabs" class="workshop-preview-tabs" aria-label="模块" role="tablist" hidden></nav>
@@ -171,12 +190,33 @@
       </div>
       <nav id="workshop-review-tabs" class="workshop-preview-tabs" aria-label="审阅" role="tablist" hidden></nav>
       <div id="workshop-preview-content" class="workshop-preview-content"></div>
+      <section class="workshop-preview-group" id="workshop-design-group" aria-labelledby="workshop-design-title" hidden>
+        <h3 id="workshop-design-title">设计稿预览</h3>
+        <div id="workshop-design-outputs" class="workshop-artifacts"></div>
+      </section>
+      <details id="workshop-design-history" class="workshop-design-history" hidden>
+        <summary>历史确认设计稿</summary>
+        <div class="workshop-history-content">
+          <p id="workshop-design-history-status" class="workshop-muted" role="status"></p>
+          <div id="workshop-design-history-image"></div>
+          <nav id="workshop-design-history-nav" class="workshop-history-nav" aria-label="历史设计稿分页" hidden>
+            <button id="workshop-design-history-prev" type="button" data-workshop-preview-control>上一张</button>
+            <button id="workshop-design-history-next" type="button" data-workshop-preview-control>下一张</button>
+          </nav>
+          <button id="workshop-design-history-retry" type="button" data-workshop-preview-control hidden>重试</button>
+        </div>
+      </details>
+      <section class="workshop-preview-group" aria-labelledby="workshop-outputs-title">
+        <h3 id="workshop-outputs-title">结果输出预览</h3>
+        <div id="workshop-outputs" class="workshop-artifacts"></div>
+      </section>
     </section>
   </section>
 </main>
 <script>
   /** 使用工具返回的快照挂载项目工坊，所有后续请求沿用同一项目。 */
   function mountProjectWorkshop({ callTool, projectPath, snapshot }) {
+    window.workshopEditorPreview?.setSession(snapshot);
     const root = document.getElementById('app-workshop');
     const elements = {
       notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
@@ -184,10 +224,21 @@
       stages: document.getElementById('workshop-stages'),
       previewTitle: document.getElementById('workshop-preview-title'), previewStatus: document.getElementById('workshop-preview-status'),
       previewContent: document.getElementById('workshop-preview-content'),
+      designGroup: document.getElementById('workshop-design-group'), designs: document.getElementById('workshop-design-outputs'),
+      designHistory: document.getElementById('workshop-design-history'), historyStatus: document.getElementById('workshop-design-history-status'),
+      historyImage: document.getElementById('workshop-design-history-image'), historyNav: document.getElementById('workshop-design-history-nav'),
+      historyPrev: document.getElementById('workshop-design-history-prev'), historyNext: document.getElementById('workshop-design-history-next'),
+      historyRetry: document.getElementById('workshop-design-history-retry'),
+      outputs: document.getElementById('workshop-outputs'), stageReset: document.getElementById('workshop-stage-reset'),
       moduleLabel: document.getElementById('workshop-module-label'), moduleTabs: document.getElementById('workshop-module-tabs'), visualTabs: document.getElementById('workshop-visual-tabs'),
       moduleControls: document.getElementById('workshop-module-controls'), reviewTabs: document.getElementById('workshop-review-tabs'),
       resetPanel: document.getElementById('workshop-reset-panel'),
+      resetTitle: document.getElementById('workshop-reset-title'),
       resetTarget: document.getElementById('workshop-reset-target'), resetReason: document.getElementById('workshop-reset-reason'),
+      resetOptions: document.getElementById('workshop-reset-options'),
+      resetWorkflowFiles: document.getElementById('workshop-reset-workflow-files'),
+      resetEngineeringFiles: document.getElementById('workshop-reset-engineering-files'),
+      resetFileSummary: document.getElementById('workshop-reset-file-summary'),
       resetPreview: document.getElementById('workshop-reset-preview'), resetConfirm: document.getElementById('workshop-reset-confirm'),
       resetCancel: document.getElementById('workshop-reset-cancel'), resetStatus: document.getElementById('workshop-reset-status'),
       resetResult: document.getElementById('workshop-reset-result'), resetStages: document.getElementById('workshop-reset-stages'),
@@ -203,10 +254,15 @@
     let fixedItem = snapshot.selection === 'selected' ? snapshot.current.path : '';
     let requestVersion = 0;
     let previewVersion = 0;
+    let historyVersion = 0;
+    let historyPage = 0;
+    let historyTotal = 0;
+    let historyBusy = false;
+    let historyFailedPage = 0;
     let resetVersion = 0;
     let resetToken = '';
     let resetBusy = false;
-    let resetReview = null;
+    let resetTarget = null;
     let activeReviews = [];
     let selectedReviewId = '';
     let reviewResetButton = null;
@@ -225,8 +281,8 @@
     /** 预览及执行期间锁定表单和工作项选择，结果始终对应用户确认的范围。 */
     function setResetBusy(value) {
       resetBusy = value;
-      for (const element of [elements.resetReason,
-        elements.resetPreview, elements.resetConfirm, elements.resetCancel, elements.refresh]) element.disabled = value;
+      for (const element of [elements.resetReason, elements.resetWorkflowFiles, elements.resetEngineeringFiles,
+        elements.resetPreview, elements.resetConfirm, elements.resetCancel, elements.refresh, elements.stageReset]) element.disabled = value;
       if (reviewResetButton) reviewResetButton.disabled = value || !activeReviews.find(({ id }) => id === selectedReviewId)?.resettable;
     }
 
@@ -263,54 +319,115 @@
       invalidateResetPreview();
       elements.resetPanel.hidden = true;
       elements.resetTarget.textContent = '';
-      resetReview = null;
+      resetTarget = null;
       elements.resetReason.value = '';
+      elements.resetWorkflowFiles.checked = false;
+      elements.resetEngineeringFiles.checked = false;
     }
 
-    /** 重置始终绑定用户当前看到的单张审阅卡。 */
-    function openReset(review) {
-      if (resetBusy || !review.resettable || !review.workItemPath) return;
+    /** 项目阶段优先绑定当前工作项，模块阶段只绑定当前显示的模块及其 V 阶段。 */
+    function stageResetTarget() {
+      const isModule = selectedStageId === 'scene-production';
+      const targetStage = isModule && selectedVisualStage ? selectedVisualStage : selectedStageId;
+      const projectId = currentData?.current?.projectId;
+      const candidates = (currentData?.workItems || []).filter((item) =>
+        item.projectId === projectId && item.resetTargets?.some(({ id }) => id === targetStage)
+        && (!isModule || item.path === selectedModulePath));
+      const activeFoundation = selectedStageId === 'foundation-engineering' && candidates.find(({ state }) => state !== 'COMPLETE');
+      const item = candidates.find(({ path }) => path === (fixedItem || currentData.current?.path))
+        || activeFoundation || candidates[0];
+      return item && { workItemPath: item.path, targetStage, title: item.title || item.id,
+        stageLabel: item.resetTargets.find(({ id }) => id === targetStage).label };
+    }
+
+    /** 预览卡将具体重置目标交给编辑器，编辑器只打开表单，仍须手动预览和确认。 */
+    async function openReset(target, trigger) {
+      if (resetBusy || !target?.workItemPath) return;
+      if (window.workshopEditorPreview) {
+        setResetBusy(true);
+        trigger?.setAttribute('aria-busy', 'true');
+        elements.notice.classList.remove('is-error');
+        elements.notice.textContent = '正在打开重置表单…';
+        try {
+          const opened = await window.workshopEditorPreview.openEditor({
+            stageId: selectedStageId, workItemPath: target.workItemPath,
+            ...(selectedVisualStage && selectedStageId === 'scene-production' && { visualStage: selectedVisualStage }),
+            ...(target.targetStage ? { resetMode: 'stage' } : { resetMode: 'review', reviewId: target.id }),
+          });
+          elements.notice.textContent = opened?.opened ? '请在工坊编辑器中填写重置原因。'
+            : opened?.message || '未能打开工坊编辑器，请重试。';
+          if (!opened?.opened) elements.notice.classList.add('is-error');
+        } finally {
+          trigger?.setAttribute('aria-busy', 'false');
+          setResetBusy(false);
+        }
+        return;
+      }
       closeReset();
-      resetReview = review;
-      elements.resetTarget.textContent = review.title;
+      resetTarget = target;
+      elements.resetTitle.textContent = target.targetStage ? '重置阶段' : '重置审阅';
+      elements.resetOptions.hidden = !target.targetStage;
+      elements.resetTarget.textContent = target.stageLabel ? `${target.stageLabel} · ${target.title}` : target.title;
       elements.resetPanel.hidden = false;
       elements.resetReason.focus?.();
+    }
+
+    /** 独立显示阶段重置入口，待审或历史记录不会遮住工作项操作。 */
+    function renderStageReset() {
+      const target = stageResetTarget();
+      elements.stageReset.hidden = !target;
+      elements.stageReset.title = target ? `${target.stageLabel} · ${target.title}` : '';
+    }
+
+    /** 全局数据冻结前可单卡返修，阶段 4 的工程及视觉继续使用阶段重置。 */
+    function canResetReview(review) {
+      return review?.resettable === true && (selectedStageId !== 'foundation-engineering' || review.kind === 'foundation-data');
     }
 
     /** 预览只展示服务端确定的阶段、文件与保留原因，不触发重置。 */
     async function previewReset() {
       if (resetBusy) return;
       const reason = elements.resetReason.value.trim();
-      const review = resetReview;
-      if (!review || !reason) {
+      const target = resetTarget;
+      if (!target || !reason) {
         elements.resetStatus.textContent = '请填写重置原因。';
         return;
       }
       invalidateResetPreview();
       const version = resetVersion;
       setResetBusy(true);
+      elements.resetPreview.setAttribute('aria-busy', 'true');
       elements.resetStatus.textContent = '正在预览影响…';
       try {
-        const result = await callTool('preview_app_workshop_review_reset', {
-          projectPath, workItemPath: review.workItemPath, reviewId: review.id, reason,
-        });
+        const scope = target.targetStage ? {
+          targetStage: target.targetStage, deleteWorkflowFiles: elements.resetWorkflowFiles.checked,
+          deleteEngineeringFiles: elements.resetEngineeringFiles.checked,
+        } : { reviewId: target.id };
+        const result = await callTool(target.targetStage ? 'preview_app_workshop_reset' : 'preview_app_workshop_review_reset',
+          { projectPath, workItemPath: target.workItemPath, ...scope, reason });
         if (version !== resetVersion) return;
-        if (typeof result?.token !== 'string' || !result.token || result.review?.id !== review.id
+        const matches = target.targetStage ? result?.target === target.targetStage : result?.review?.id === target.id;
+        if (typeof result?.token !== 'string' || !result.token || !matches
           || !Array.isArray(result.affectedStages)) {
           throw new Error('重置预览内容不完整，请重试。');
         }
         resetToken = result.token;
         elements.resetStages.replaceChildren();
         for (const stage of result.affectedStages) elements.resetStages.append(makeElement('li', '', stage.label || stage.id));
-        renderTextList(elements.resetFiles, Array.isArray(result.files) ? result.files.map(({ path }) => path) : []);
+        const files = Array.isArray(result.files) ? result.files : [];
+        const willMove = files.some(({ action }) => action === 'delete');
+        elements.resetFileSummary.textContent = willMove ? '选中的可清理文件将移入恢复目录。' : '原审阅记录和项目文件均保留。';
+        renderTextList(elements.resetFiles, files.map(({ path, action, reason }) =>
+          `${action === 'delete' ? '移出' : '保留'} ${path}${reason ? `（${reason}）` : ''}`));
         renderTextList(elements.resetWarnings, result.warnings);
         elements.resetResult.hidden = false;
-        elements.resetConfirm.textContent = '确认重置';
+        elements.resetConfirm.textContent = willMove ? '确认重置并清理' : '确认重置';
         elements.resetConfirm.hidden = false;
         elements.resetStatus.textContent = '请核对审阅和受影响范围。';
       } catch (error) {
         if (version === resetVersion) elements.resetStatus.textContent = error.message || '重置预览失败，请重试。';
       } finally {
+        elements.resetPreview.setAttribute('aria-busy', 'false');
         setResetBusy(false);
       }
     }
@@ -321,14 +438,18 @@
       const token = resetToken;
       const version = resetVersion;
       setResetBusy(true);
+      elements.resetConfirm.setAttribute('aria-busy', 'true');
       elements.resetStatus.textContent = '正在执行重置…';
       try {
-        const result = await callTool('apply_app_workshop_review_reset', { projectPath, token });
+        const target = resetTarget;
+        const result = await callTool(target.targetStage ? 'apply_app_workshop_reset' : 'apply_app_workshop_review_reset',
+          { projectPath, token });
         if (version !== resetVersion) return;
-        if (!result?.reset || result.reviewId !== resetReview?.id) throw new Error('服务未返回对应的重置结果。');
+        const matches = target.targetStage ? result?.targetStage === target.targetStage : result?.reviewId === target.id;
+        if (!result?.reset || !matches) throw new Error('服务未返回对应的重置结果。');
         resetToken = '';
         elements.resetConfirm.hidden = true;
-        const details = ['已重置当前审阅。',
+        const details = [target.targetStage ? '已重置当前阶段。' : '已重置当前审阅。',
           ...(result.warnings || [])].filter(Boolean);
         elements.resetStatus.textContent = details.join(' ');
         await refresh(fixedItem, true);
@@ -338,6 +459,7 @@
           elements.resetStatus.textContent = error.message || '重置未完成，请重新预览。';
         }
       } finally {
+        elements.resetConfirm.setAttribute('aria-busy', 'false');
         setResetBusy(false);
       }
     }
@@ -390,23 +512,121 @@
         elements.previewStatus.textContent = '该阶段暂无审阅记录。';
         return;
       }
-      const labels = { APPROVED: '已确认', REJECTED: '修改意见已提交', PENDING: '待审阅' };
+      const labels = { APPROVED: '已确认', REJECTED: '修改意见已提交', PENDING: '待审阅', NOT_REQUIRED: '无需审阅' };
       elements.previewStatus.textContent = `${activeReviews.length} 项审阅`;
       const card = makeElement('article', 'workshop-output');
       card.append(makeElement('h3', '', selected.title));
-      card.append(makeElement('p', 'workshop-muted', labels[selected.decision] || selected.decision || '状态未登记'));
+      const decision = labels[selected.decision] || selected.decision || '状态未登记';
+      card.append(makeElement('p', 'workshop-muted', decision));
       if (selected.summary) card.append(makeElement('p', 'workshop-review-text', selected.summary));
       if (selected.feedback && selected.feedback !== selected.summary) card.append(makeElement('p', 'workshop-review-text', selected.feedback));
       if (selected.selectedId) card.append(makeElement('p', 'workshop-muted', `已选：${selected.selectedId}`));
-      reviewResetButton = makeElement('button', 'workshop-review-reset', '重置此审阅');
-      reviewResetButton.type = 'button';
-      reviewResetButton.disabled = resetBusy || !selected.resettable;
-      reviewResetButton.title = selected.resettable ? '' : (selected.resetReason || '当前审阅无法重置');
-      reviewResetButton.setAttribute('aria-label', `重置${selected.title}`);
-      reviewResetButton.addEventListener('click', () => openReset(selected));
-      card.append(reviewResetButton);
-      if (!selected.resettable && selected.resetReason) card.append(makeElement('p', 'workshop-muted', selected.resetReason));
+      if (selected.reviewPath) card.append(makeElement('p', 'workshop-muted workshop-output-path', selected.reviewPath));
+      if (canResetReview(selected)) {
+        const button = makeElement('button', 'workshop-review-reset', '重置此审阅');
+        button.type = 'button';
+        button.setAttribute('data-workshop-preview-control', '');
+        button.disabled = resetBusy;
+        button.setAttribute('aria-label', `重置${selected.title}`);
+        button.addEventListener('click', () => { void openReset(selected, button); });
+        card.append(button);
+        reviewResetButton = button;
+      } else if (selected.resetReason) {
+        card.append(makeElement('p', 'workshop-muted', selected.resetReason));
+      }
       elements.previewContent.append(card);
+    }
+
+    /** 只渲染服务端净化的 Markdown 或经验证的项目图片。 */
+    function outputCard(output) {
+      const image = output?.kind === 'image' && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(output.imageData || '');
+      const markdown = output?.kind === 'markdown' && typeof output.html === 'string';
+      if (!image && !markdown) return null;
+      const card = makeElement('article', 'workshop-output');
+      const title = output.title || output.path;
+      card.append(makeElement('h3', '', title));
+      if (image) {
+        const preview = makeElement('img');
+        preview.alt = title || '设计稿';
+        preview.loading = 'lazy';
+        preview.src = output.imageData;
+        card.append(preview);
+      } else {
+        const body = makeElement('div', 'workshop-output-body');
+        body.innerHTML = output.html;
+        card.append(body);
+        if (output.truncated) card.append(makeElement('p', 'workshop-muted', '仅预览文件开头。'));
+      }
+      if (output.path) card.append(makeElement('p', 'workshop-muted workshop-output-path', output.path));
+      return card;
+    }
+
+    /** 当前阶段的设计稿与其它输出分区，浏览历史使用单独读取入口。 */
+    function renderOutputs(data) {
+      const { designs, outputs, designGroup } = elements;
+      designs.replaceChildren();
+      outputs.replaceChildren();
+      designGroup.hidden = selectedStageId !== 'foundation-engineering';
+      for (const output of Array.isArray(data?.outputs) ? data.outputs : []) {
+        const card = outputCard(output);
+        if (!card) continue;
+        const isStage4Design = !designGroup.hidden && output.kind === 'image' && output.category === 'stage4-design';
+        (isStage4Design ? designs : outputs).append(card);
+      }
+      if (!designGroup.hidden && !designs.childElementCount) designs.append(makeElement('p', 'workshop-muted', '该阶段暂无设计稿预览。'));
+      if (!outputs.childElementCount) outputs.append(makeElement('p', 'workshop-muted', '该阶段暂无可预览的结果输出。'));
+      if (data?.unavailableCount > 0) outputs.append(makeElement('p', 'workshop-muted', `另有 ${data.unavailableCount} 项输出暂无法预览。`));
+    }
+
+    /** 切换阶段或刷新时丢弃历史图片，防止旧响应进入新阶段。 */
+    function clearDesignHistory() {
+      historyVersion += 1;
+      historyPage = historyTotal = historyFailedPage = 0;
+      historyBusy = false;
+      elements.designHistory.open = false;
+      elements.designHistory.hidden = selectedStageId !== 'foundation-engineering';
+      elements.historyImage.replaceChildren();
+      elements.historyStatus.textContent = '';
+      elements.historyNav.hidden = elements.historyRetry.hidden = true;
+    }
+
+    /** 用户展开后才加载历史，每次只读取并展示一张已确认设计稿。 */
+    async function loadDesignHistory(page) {
+      if (historyBusy || !elements.designHistory.open || selectedStageId !== 'foundation-engineering') return;
+      const version = ++historyVersion;
+      historyBusy = true;
+      historyFailedPage = 0;
+      elements.historyPrev.disabled = elements.historyNext.disabled = elements.historyRetry.hidden = true;
+      elements.historyStatus.textContent = '正在读取历史确认设计稿…';
+      try {
+        const workItemPath = fixedItem || currentData.current?.path;
+        const data = await callTool('read_app_workshop_stage', { projectPath, stageId: selectedStageId,
+          ...(workItemPath && { workItemPath }), designHistoryPage: page });
+        if (version !== historyVersion) return;
+        const result = data?.designHistory;
+        if (data?.stageId !== selectedStageId || !Number.isSafeInteger(result?.page) || !Number.isSafeInteger(result?.total)) {
+          throw new Error('无法读取历史设计稿。');
+        }
+        const image = data.outputs?.[0];
+        const card = image?.kind === 'image' ? outputCard(image) : null;
+        if (result.total > 0 && !card) throw new Error('历史设计稿暂无法预览。');
+        historyPage = result.page;
+        historyTotal = result.total;
+        elements.historyImage.replaceChildren(...(card ? [card] : []));
+        elements.historyStatus.textContent = historyTotal ? `第 ${historyPage} 张，共 ${historyTotal} 张` : '暂无可预览的历史确认设计稿。';
+      } catch (error) {
+        if (version !== historyVersion) return;
+        historyFailedPage = page;
+        elements.historyStatus.textContent = error.message || '历史设计稿读取失败。';
+        elements.historyRetry.hidden = false;
+      } finally {
+        if (version === historyVersion) {
+          historyBusy = false;
+          elements.historyNav.hidden = historyTotal < 2;
+          elements.historyPrev.disabled = historyPage <= 1;
+          elements.historyNext.disabled = historyPage >= historyTotal;
+        }
+      }
     }
 
     /** 只列出当前项目实际进入模块实现的工作项。 */
@@ -481,6 +701,10 @@
       elements.previewTitle.textContent = stage.label;
       elements.previewStatus.textContent = '正在读取审阅结果…';
       elements.previewContent.replaceChildren();
+      elements.designs.replaceChildren();
+      elements.outputs.replaceChildren();
+      clearDesignHistory();
+      elements.designGroup.hidden = true;
       elements.reviewTabs.replaceChildren();
       elements.reviewTabs.hidden = true;
       activeReviews = [];
@@ -492,10 +716,13 @@
       if (isModuleStage) {
         renderModuleTabs();
         if (!selectedModulePath) {
+          renderStageReset();
           elements.previewStatus.textContent = '该项目暂无模块。';
+          renderOutputs({});
           return;
         }
       }
+      renderStageReset();
       // 更新已有按钮的选择状态，保留键盘焦点和横向滚动位置。
       for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
       try {
@@ -511,6 +738,7 @@
           throw new Error('模块输出与所选范围不一致。');
         }
         renderReviews(data);
+        renderOutputs(data);
       } catch (error) {
         if (version !== previewVersion) return;
         elements.previewStatus.textContent = error.message || '审阅结果读取失败，请重试。';
@@ -531,6 +759,10 @@
       const version = ++requestVersion;
       previewVersion += 1;
       elements.previewContent.replaceChildren();
+      elements.designs.replaceChildren();
+      elements.outputs.replaceChildren();
+      clearDesignHistory();
+      elements.designGroup.hidden = true;
       elements.reviewTabs.replaceChildren();
       elements.reviewTabs.hidden = true;
       activeReviews = [];
@@ -561,18 +793,39 @@
 
     elements.resetCancel.addEventListener('click', () => { if (!resetBusy) closeReset(); });
     elements.resetReason.addEventListener('input', invalidateResetPreview);
+    elements.resetWorkflowFiles.addEventListener('change', invalidateResetPreview);
+    elements.resetEngineeringFiles.addEventListener('change', invalidateResetPreview);
     elements.resetPreview.addEventListener('click', () => { void previewReset(); });
     elements.resetConfirm.addEventListener('click', () => { void confirmReset(); });
+    elements.stageReset.addEventListener('click', () => { void openReset(stageResetTarget(), elements.stageReset); });
+    elements.designHistory.addEventListener('toggle', () => {
+      if (elements.designHistory.open && !historyPage && !historyFailedPage) void loadDesignHistory(1);
+    });
+    elements.historyPrev.addEventListener('click', () => { if (historyPage > 1) void loadDesignHistory(historyPage - 1); });
+    elements.historyNext.addEventListener('click', () => { if (historyPage < historyTotal) void loadDesignHistory(historyPage + 1); });
+    elements.historyRetry.addEventListener('click', () => { if (historyFailedPage) void loadDesignHistory(historyFailedPage); });
     elements.refresh.addEventListener('click', () => { if (!resetBusy) void refresh(); });
     render(snapshot);
     root.hidden = false;
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
     const initialSelection = snapshot.editorSelection;
-    if (initialSelection && snapshot.stages.some(({ id }) => id === initialSelection.stageId)) {
-      selectedModulePath = initialSelection.workItemPath || '';
-      selectedVisualStage = initialSelection.visualStage || '';
-      selectedReviewId = initialSelection.reviewId || '';
-      void selectStage(initialSelection.stageId);
+    const initialStage = initialSelection?.stageId || snapshot.current?.stageId;
+    if (snapshot.stages.some(({ id }) => id === initialStage)) {
+      selectedModulePath = initialSelection?.workItemPath || '';
+      selectedVisualStage = initialSelection?.visualStage || '';
+      selectedReviewId = initialSelection?.reviewId || '';
+      // 用编辑器回读后的真实状态确认重置入口仍对应用户选择的工作项。
+      void selectStage(initialStage).then(() => {
+        const { resetMode, resetWorkItemPath, reviewId } = initialSelection || {};
+        if (!resetMode || selectedStageId !== initialStage) return;
+        const target = resetMode === 'stage' ? stageResetTarget()
+          : activeReviews.find((review) => review.id === reviewId && canResetReview(review));
+        if (target && target.workItemPath === resetWorkItemPath) {
+          void openReset(target);
+        } else {
+          elements.notice.textContent = '所选重置目标已变化，请核对当前阶段后重新选择。';
+        }
+      });
     }
     window.refreshWorkshopEditorPreview = () => { void refresh(); };
   }

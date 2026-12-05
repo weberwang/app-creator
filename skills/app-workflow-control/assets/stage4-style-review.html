@@ -5,7 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>全局视觉风格审阅</title>
   <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, sans-serif;
+      line-height: 1.5;
+      --line: color-mix(in srgb, CanvasText 18%, Canvas);
+      --muted: color-mix(in srgb, CanvasText 68%, Canvas);
+      --surface: color-mix(in srgb, CanvasText 5%, Canvas);
+      --selected: color-mix(in srgb, Highlight 12%, Canvas);
+    }
     * { box-sizing: border-box; }
     body { margin: 0; background: Canvas; color: CanvasText; }
     main { max-width: 980px; margin: auto; padding: 22px; }
@@ -13,12 +21,13 @@
     h2 { margin: 0 0 5px; font-size: 1rem; }
     .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
     p { overflow-wrap: anywhere; }
-    .recommendation { border: 1px solid GrayText; border-radius: 9px; padding: 15px 18px; }
+    .recommendation { border: 1px solid var(--line); border-radius: 10px; padding: 15px 18px; background: var(--surface); }
     .recommendation p { margin: 4px 0 0; white-space: pre-wrap; }
-    .research { margin-top: 20px; }
+    .research { margin: 16px 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+    .research summary, .revision summary { cursor: pointer; font-weight: 600; }
     .research-list { padding-left: 22px; overflow-wrap: anywhere; }
     .research-list li { margin: 8px 0; white-space: pre-wrap; }
-    fieldset { border: 0; padding: 0; margin: 24px 0 0; min-width: 0; }
+    fieldset { border: 0; padding: 0; margin: 18px 0 0; min-width: 0; }
     legend { padding: 0; margin-bottom: 12px; font-weight: 700; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
     .style-option { display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
@@ -37,7 +46,7 @@
     .palette-option input:focus-visible + .palette-frame { outline: 3px solid Highlight; outline-offset: 3px; }
     .palette-preview { display: block; min-height: 112px; padding: 12px; background: var(--background); color: var(--text); }
     .preview-top { display: flex; align-items: center; justify-content: space-between; font-size: .75rem; font-weight: 700; }
-    .preview-badge { background: var(--accent); color: var(--background); border-radius: 8px; padding: 2px 6px; }
+    .preview-badge { border-inline-start: 4px solid var(--accent); padding-inline-start: 5px; }
     .preview-content { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 9px; background: var(--surface); border-radius: 7px; font-size: .7rem; }
     .preview-action { background: var(--primary); color: var(--on-primary); border-radius: 5px; padding: 4px 7px; }
     .palette-swatches { display: flex; height: 18px; }
@@ -45,23 +54,53 @@
     .palette-name { font-weight: 650; margin: 7px 2px 0; }
     .palette-description { font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
     #style-grid, #palette-grid { margin-top: 8px; }
-    .option-card { min-width: 0; border: 1px solid GrayText; border-radius: 9px; padding: 8px; }
+    .option-card { min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 8px; }
     .option-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
     .option-status { color: GrayText; font-size: .85rem; }
-    .style-option[hidden], .palette-option[hidden] { display: none; }
-    .status { color: GrayText; margin: 18px 0 4px; }
+    #review [hidden] { display: none !important; }
+    .presentation-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .presentation-option { position: relative; display: block; min-width: 0; cursor: pointer; }
+    .presentation-option > input { position: absolute; opacity: 0; }
+    .presentation-card {
+      display: grid; gap: 8px; height: 100%; padding: 13px;
+      background: Canvas; border: 1px solid var(--line); border-radius: 10px;
+    }
+    .presentation-option input:checked + .presentation-card { border-color: Highlight; background: var(--selected); }
+    .presentation-option input:focus-visible + .presentation-card { outline: 2px solid Highlight; outline-offset: 3px; }
+    .presentation-option input:disabled + .presentation-card { cursor: default; }
+    .presentation-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+    .presentation-title strong { font-size: 1rem; }
+    .presentation-badge { color: var(--muted); font-size: .78rem; }
+    .presentation-description { color: var(--muted); font-size: .87rem; }
+    .presentation-roles { display: grid; gap: 3px; border-top: 1px solid var(--line); padding-top: 8px; font-size: .82rem; }
+    .presentation-role { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 8px; }
+    .presentation-role strong { color: var(--muted); font-weight: 550; }
+    .palette-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .palette-toolbar .palette-count { color: var(--muted); font-size: .84rem; margin-inline-end: auto; }
+    select { font: inherit; color: CanvasText; background: Canvas; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+    .status { color: var(--muted); margin: 0; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
     .notice.error { color: #a5001d; }
     @media (prefers-color-scheme: dark) { .notice.error { color: #ffabb7; } }
-    .feedback-label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .revision { margin: 16px 0; }
+    .revision textarea { margin-top: 8px; }
     button, textarea { font: inherit; color: CanvasText; background: Canvas; }
     textarea { display: block; width: 100%; min-height: 5rem; resize: vertical; border: 1px solid GrayText; border-radius: 5px; padding: 8px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     button { border: 1px solid GrayText; border-radius: 5px; padding: 7px 12px; cursor: pointer; }
     button:disabled { opacity: .55; cursor: default; }
+    .final-review { position: sticky; bottom: 0; z-index: 1; background: Canvas; border-top: 1px solid var(--line); padding: 12px 0; }
+    .final-review .notice { min-height: 0; margin: 4px 0; }
+    .review-selection { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 6px 0; }
+    .review-selection dt { color: var(--muted); font-size: .78rem; }
+    .review-selection dd { margin: 0; font-size: .88rem; font-weight: 650; overflow-wrap: anywhere; }
+    .final-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+    .final-actions .status { flex: 1 1 10rem; font-size: .84rem; }
+    #approve { background: Highlight; color: HighlightText; border-color: Highlight; font-weight: 650; }
     @media (max-width: 480px) {
       main { padding: 14px; }
       .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .presentation-options { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -71,22 +110,22 @@
     <article id="review" hidden>
       <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
       <h1 id="title">全局视觉风格审阅</h1>
-      <section class="recommendation" aria-labelledby="recommendation-title">
-        <h2 id="recommendation-title">推荐风格</h2>
-        <strong id="recommended"></strong>
-        <p id="reason"></p>
-      </section>
-      <section class="research" aria-labelledby="research-title">
-        <h2 id="research-title">已有调研与参考</h2>
+      <details class="research" id="research" aria-labelledby="research-title">
+        <summary id="research-title">已有调研与参考</summary>
         <ul id="research-entries" class="research-list"></ul>
         <p id="research-empty" class="status" hidden>当前没有调研记录。</p>
         <p id="research-missing" class="status" role="status"></p>
         <div class="actions"><button id="research-online" type="button">联网补充参考</button></div>
-      </section>
+      </details>
       <div id="group-tabs" aria-label="视觉方案分类"></div>
       <div id="group-panel">
       <fieldset id="style-group">
         <legend id="style-legend">选择视觉风格</legend>
+        <section class="recommendation" aria-labelledby="recommendation-title">
+          <h2 id="recommendation-title">推荐风格</h2>
+          <strong id="recommended"></strong>
+          <p id="reason"></p>
+        </section>
         <div id="style-grid" class="grid"></div>
         <label><input id="custom-style" type="radio" name="global-style" value="custom"> 自定义方向</label>
         <div id="custom-direction-group" hidden>
@@ -96,9 +135,11 @@
       </fieldset>
       <fieldset id="presentation-group">
         <legend id="presentation-legend"></legend>
-        <strong id="recommended-presentation"></strong>
-        <p id="presentation-reason"></p>
-        <div id="presentation-options"></div>
+        <div class="recommendation">
+          <strong id="recommended-presentation"></strong>
+          <p id="presentation-reason"></p>
+        </div>
+        <div id="presentation-options" class="presentation-options"></div>
       </fieldset>
       <fieldset id="palette-group">
         <legend>选择配色方案</legend>
@@ -107,19 +148,34 @@
           <strong id="recommended-palette"></strong>
           <p id="palette-reason"></p>
         </section>
+        <div class="palette-toolbar">
+          <label for="palette-filter">色调</label>
+          <select id="palette-filter"></select>
+          <span id="palette-count" class="palette-count" role="status"></span>
+          <button id="random-palette" type="button">随机配色</button>
+        </div>
         <div id="palette-grid" class="grid"></div>
-        <div class="actions"><button id="random-palette" type="button">随机配色</button></div>
       </fieldset>
       </div>
       <div id="style-tab-actions"></div>
-      <p id="status" class="status"></p>
-      <p id="notice" class="notice" role="status" aria-live="polite"></p>
-      <label class="feedback-label" for="feedback">修改说明</label>
-      <textarea id="feedback" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
-      <div class="actions">
-        <button id="approve" type="button">统一确认</button>
-        <button id="handoff" type="button" hidden>交给 Codex 处理</button>
-      </div>
+      <details class="revision" id="revision">
+        <summary>修改意见</summary>
+        <textarea id="feedback" aria-label="修改说明" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
+      </details>
+      <footer class="final-review" aria-label="最终审阅">
+        <dl class="review-selection" aria-label="当前选择">
+          <div><dt id="summary-style-title">风格</dt><dd id="summary-style"></dd></div>
+          <div><dt id="summary-presentation-title">界面</dt><dd id="summary-presentation"></dd></div>
+          <div><dt>配色</dt><dd id="summary-palette"></dd></div>
+        </dl>
+        <p id="notice" class="notice" role="status" aria-live="polite"></p>
+        <div class="final-actions">
+          <p id="status" class="status" role="status"></p>
+          <button id="reject" type="button" hidden>提交修改意见</button>
+          <button id="approve" type="button">最终确认</button>
+          <button id="handoff" type="button" hidden>交给 Codex 处理</button>
+        </div>
+      </footer>
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
@@ -138,9 +194,14 @@
       reason: document.getElementById('reason'), grid: document.getElementById('style-grid'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
-      handoff: document.getElementById('handoff'),
+      reject: document.getElementById('reject'), handoff: document.getElementById('handoff'),
+      revision: document.getElementById('revision'), research: document.getElementById('research'),
+      summaryStyle: document.getElementById('summary-style'), summaryStyleTitle: document.getElementById('summary-style-title'),
+      summaryPresentation: document.getElementById('summary-presentation'), summaryPresentationTitle: document.getElementById('summary-presentation-title'),
+      summaryPalette: document.getElementById('summary-palette'),
       recommendedPalette: document.getElementById('recommended-palette'), paletteReason: document.getElementById('palette-reason'),
       paletteGrid: document.getElementById('palette-grid'), randomPalette: document.getElementById('random-palette'),
+      paletteFilter: document.getElementById('palette-filter'), paletteCount: document.getElementById('palette-count'),
       styleGroup: document.getElementById('style-group'), paletteGroup: document.getElementById('palette-group'),
       styleLegend: document.getElementById('style-legend'), customStyle: document.getElementById('custom-style'),
       customGroup: document.getElementById('custom-direction-group'), customDirection: document.getElementById('custom-direction'),
@@ -162,6 +223,22 @@
     let waitingForResearch = false;
     let activeGroup = 'style';
     let activeEditId = null;
+    const paletteGroups = [['light', '明亮'], ['dark', '深色'], ['vivid', '鲜明'], ['custom', '新增候选']];
+    // 三项信息保持同一顺序，便于对照不同承载方式的操作入口、常驻信息和结果位置。
+    const presentationRoles = {
+      'screen-hud': ['在玩法区域直接操作', '进度、资源和状态靠屏幕边缘排列', '玩法反馈出现在场景，结算可用弹窗'],
+      'world-interaction': ['靠近或选中场景物件触发互动', '目标状态贴近场景物件显示', '在互动对象附近提示结果'],
+      'board-table': ['选择、拖放棋子或牌面', '回合、手牌和资源放在棋盘周边', '棋盘高亮与牌面变化显示结果'],
+      'tactical-instruments': ['用快捷操作控制目标和战术指令', '集中对照刻度、目标和设备状态', '在读数、仪表或告警区提示变化'],
+      'menu-driven': ['从菜单、列表或背包做选择', '当前选项与可用条件放在同一界面', '在详情页或确认弹窗显示去向'],
+      'task-form-list': ['在表单和列表中录入或筛选', '显示任务状态、必填项和提交条件', '在字段附近或提交后反馈结果'],
+      'content-browsing': ['浏览内容列表并打开详情', '用分类和进度指示当前浏览位置', '在详情页反馈保存、收藏或播放状态'],
+      'map-navigation': ['在地图上选择地点或调整路线', '地图显示位置，面板补充路线信息', '在地图标记或路线提示中反馈变化'],
+      'editing-canvas': ['在画布上选择和编辑对象', '用工具栏和属性面板显示编辑状态', '在对象或画布上即时预览结果'],
+      'commerce': ['在商品、订单或结算页完成选择', '集中展示价格、数量和交易状态', '在订单状态或结算结果页反馈'],
+      'device-control': ['在控制台执行设备操作', '显示当前参数、连接和设备状态', '在相关控件或告警区提示变化'],
+      'conversation': ['在输入区发送文本或执行会话操作', '在会话中显示发送和处理进度', '以消息或输入区反馈结果'],
+    };
     const groupTabs = createWorkshopReviewTabs({ list: document.getElementById('group-tabs'), panel: document.getElementById('group-panel'),
       onSelect(id) { activeGroup = id; render(); } });
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('style-tab-actions'), callTool: callTabTool, onChange: render });
@@ -289,9 +366,13 @@
       elements.paletteReason.textContent = snapshot.paletteReason;
       elements.status.textContent = snapshot.decision === 'APPROVED' ? '视觉方向、承载方式和配色已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '请选择视觉方向、承载方式和配色并确认。';
-      const active = [...snapshot.presets.map((item) => ({ ...item, id: `style:${item.id}` })),
-        ...snapshot.palettes.map((item) => ({ ...item, id: `palette:${item.id}` }))].find(({ id }) => id === activeEditId);
-      tabEdits.render(snapshot.tabReview, active, busy || complete);
+      const editableIds = new Set(snapshot.palettes.filter(isEditablePalette).map(({ id }) => `palette:${id}`));
+      const active = snapshot.palettes.find(({ id }) => `palette:${id}` === activeEditId && editableIds.has(activeEditId));
+      const tabReview = snapshot.tabReview && {
+        ...snapshot.tabReview,
+        edits: (snapshot.tabReview.edits || []).filter(({ id }) => editableIds.has(id)),
+      };
+      tabEdits.render(tabReview, active && { ...active, id: activeEditId }, busy || complete);
       const styleLabel = view.columns === 4 ? '画法' : '视觉风格';
       elements.styleLegend.textContent = `选择${styleLabel}`;
       elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
@@ -304,10 +385,27 @@
       const hasSavedEdits = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
       const customMissing = selectedId === 'custom' && !elements.customDirection.value.trim();
       const researchMissing = snapshot.referenceResearch.missing.length > 0;
-      elements.approve.textContent = hasSavedEdits ? '提交审阅结果' : '统一确认';
+      const waiting = waitingForPalette || waitingForResearch;
+      elements.summaryStyleTitle.textContent = styleLabel;
+      elements.summaryStyle.textContent = snapshot.presets.find(({ id }) => id === selectedId)?.label
+        || (selectedId === 'custom' ? '自定义方向' : '待选择');
+      elements.summaryPresentationTitle.textContent = snapshot.presentationLabel;
+      elements.summaryPresentation.textContent = snapshot.presentations.find(({ id }) => id === selectedPresentationId)?.label || '待选择';
+      elements.summaryPalette.textContent = snapshot.palettes.find(({ id }) => id === selectedPaletteId)?.label || '待选择';
+      if (snapshot.decision === 'PENDING') {
+        if (waiting) elements.status.textContent = '等待更新后的审阅卡片。';
+        else if (hasSavedEdits) elements.status.textContent = '请先提交修改意见，或清除修改后再确认。';
+        else if (researchMissing) elements.status.textContent = '补齐调研资料后可最终确认。';
+        else if (customMissing) elements.status.textContent = '填写自定义方向后可最终确认。';
+      }
+      elements.approve.hidden = complete;
+      elements.reject.hidden = complete || !hasSavedEdits;
+      elements.revision.hidden = complete && !snapshot.feedback;
+      if (snapshot.feedback) elements.revision.open = true;
       elements.feedback.disabled = busy || complete;
-      elements.approve.disabled = busy || complete || waitingForResearch || tabEdits.pending()
-        || (!hasSavedEdits && (!selectedId || !selectedPresentationId || !selectedPaletteId || customMissing || researchMissing));
+      elements.approve.disabled = busy || complete || waiting || tabEdits.pending() || hasSavedEdits
+        || !selectedId || !selectedPresentationId || !selectedPaletteId || customMissing || researchMissing;
+      elements.reject.disabled = busy || complete || waiting || tabEdits.pending() || !hasSavedEdits;
       elements.randomPalette.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits || customMissing;
       elements.researchOnline.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits;
       elements.customStyle.disabled = busy || complete;
@@ -325,13 +423,12 @@
         const input = card.firstChild.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedId;
-        updateOptionActions(card, `style:${input.value}`, busy || complete);
       }
       for (const card of elements.paletteGrid.children) {
         const input = card.firstChild.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedPaletteId;
-        updateOptionActions(card, `palette:${input.value}`, busy || complete);
+        if (card.children[1]) updateOptionActions(card, `palette:${input.value}`, busy || complete);
       }
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
@@ -359,12 +456,17 @@
       description.className = 'style-description';
       description.textContent = preset.description;
       label.append(input, frame, name, description);
-      return createOptionCard('style', preset, label);
+      return createOptionCard(label);
     }
 
     /** 仅展示通用预设以及属于当前风格的 AI 候选。 */
     function availablePalettes() {
       return snapshot.palettes.filter((palette) => !palette.styleId || palette.styleId === selectedId);
+    }
+
+    /** 只有绑定画法的新增配色候选可以编辑，内置预设只提供选择。 */
+    function isEditablePalette(palette) {
+      return typeof palette.styleId === 'string' && palette.id.startsWith('ai-');
     }
 
     /** 在固定示例上展示颜色职责，避免把色块误认为实际设计稿。 */
@@ -418,14 +520,15 @@
       detail.className = 'palette-description';
       detail.textContent = palette.description;
       label.append(input, frame, name, detail);
-      return createOptionCard('palette', palette, label);
+      return createOptionCard(label, isEditablePalette(palette) ? `palette:${palette.id}` : null);
     }
 
     /** 网格项的修改保存为审阅意见，选择和修改互不影响。 */
-    function createOptionCard(group, item, label) {
-      const id = `${group}:${item.id}`;
+    function createOptionCard(label, id) {
       const card = document.createElement('div');
       card.className = 'option-card';
+      card.append(label);
+      if (!id) return card;
       const actions = document.createElement('div');
       actions.className = 'option-actions';
       const edit = document.createElement('button');
@@ -447,7 +550,7 @@
       const status = document.createElement('span');
       status.className = 'option-status';
       actions.append(edit, remove, undo, status);
-      card.append(label, actions);
+      card.append(actions);
       return card;
     }
 
@@ -461,24 +564,88 @@
       status.textContent = saved || '';
     }
 
-    /** 风格变更后同步重建可用配色选项。 */
+    /** 内置配色按色调筛选，新增候选单独汇总，筛选时保留当前选择。 */
+    function paletteGroup(palette) {
+      return palette.styleId ? 'custom' : palette.groupId;
+    }
+
+    /** 筛选只更改可见项，当前方案摘要仍显示已选择的配色。 */
+    function filterPalettes() {
+      const group = elements.paletteFilter.value;
+      let visible = 0;
+      for (const card of elements.paletteGrid.children) {
+        card.hidden = group !== 'all' && group !== card.dataset.paletteGroup;
+        if (!card.hidden) visible += 1;
+      }
+      elements.paletteCount.textContent = `${visible} 套配色`;
+    }
+
+    /** 风格变更后重建对应配色，并保留仍有结果的筛选。 */
     function renderPalettes() {
-      elements.paletteGrid.replaceChildren(...availablePalettes().map(createPaletteOption));
+      const palettes = availablePalettes();
+      const filters = [['all', '全部'], ...paletteGroups.filter(([id]) => palettes.some((palette) => paletteGroup(palette) === id))];
+      const previous = elements.paletteFilter.value;
+      elements.paletteFilter.replaceChildren(...filters.map(([id, label]) => {
+        const option = document.createElement('option');
+        option.value = id;
+        option.textContent = label;
+        return option;
+      }));
+      elements.paletteFilter.value = filters.some(([id]) => id === previous) ? previous : 'all';
+      elements.paletteGrid.replaceChildren(...palettes.map((palette) => {
+        const card = createPaletteOption(palette);
+        card.dataset.paletteGroup = paletteGroup(palette) || '';
+        return card;
+      }));
+      filterPalettes();
     }
 
     /** 承载方式使用独立单选组，切换时保留画法和配色。 */
     function createPresentationOption(item) {
       const label = document.createElement('label');
+      label.className = 'presentation-option';
       const input = document.createElement('input');
       input.type = 'radio';
       input.name = 'presentation';
       input.value = item.id;
-      input.addEventListener('change', () => { selectedPresentationId = item.id; render(); });
+      input.addEventListener('change', () => {
+        if (busy || snapshot?.decision !== 'PENDING') return;
+        selectedPresentationId = item.id;
+        render();
+      });
+      const card = document.createElement('span');
+      card.className = 'presentation-card';
+      const title = document.createElement('span');
+      title.className = 'presentation-title';
       const name = document.createElement('strong');
       name.textContent = item.label;
+      title.append(name);
+      if (item.id === snapshot.recommendedPresentationId) {
+        const badge = document.createElement('span');
+        badge.className = 'presentation-badge';
+        badge.textContent = '项目推荐';
+        title.append(badge);
+      }
       const description = document.createElement('span');
-      description.textContent = ` ${item.description}`;
-      label.append(input, name, description);
+      description.className = 'presentation-description';
+      description.textContent = item.description;
+      card.append(title, description);
+      if (Object.hasOwn(presentationRoles, item.id)) {
+        const roles = document.createElement('span');
+        roles.className = 'presentation-roles';
+        for (const [index, key] of ['操作入口', '关键信息', '结果反馈'].entries()) {
+          const row = document.createElement('span');
+          row.className = 'presentation-role';
+          const heading = document.createElement('strong');
+          heading.textContent = key;
+          const detail = document.createElement('span');
+          detail.textContent = presentationRoles[item.id][index];
+          row.append(heading, detail);
+          roles.append(row);
+        }
+        card.append(roles);
+      }
+      label.append(input, card);
       return label;
     }
 
@@ -492,6 +659,7 @@
       elements.researchEntries.replaceChildren(...rows);
       elements.researchEmpty.hidden = rows.length > 0;
       elements.researchMissing.textContent = research.missing.length ? `待补充：${research.missing.join('、')}` : '调研资料已齐备。';
+      if (research.missing.length) elements.research.open = true;
     }
 
     /** 绑定首份合法快照，展示推荐及全部预设。 */
@@ -518,13 +686,14 @@
     }
 
     /** 接收决定时复核令牌、方案、推荐、理由和完整预设列表。 */
-    async function submit() {
-      if (!snapshot || busy || waitingForResearch || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
+    async function submit(decision) {
+      if (!snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
       const savedFeedback = tabEdits.feedback();
       const feedback = [elements.feedback.value.trim(), savedFeedback].filter(Boolean).join('\n');
-      const decision = feedback ? 'REJECTED' : 'APPROVED';
-      if (decision === 'APPROVED' && (snapshot.referenceResearch.missing.length || !selectedId || !selectedPresentationId || !selectedPaletteId
+      if (decision === 'APPROVED' && (feedback || snapshot.referenceResearch.missing.length
+        || !selectedId || !selectedPresentationId || !selectedPaletteId
         || (selectedId === 'custom' && !elements.customDirection.value.trim()))) return;
+      if (decision === 'REJECTED' && !feedback) return;
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
@@ -658,9 +827,11 @@
     }
 
     elements.feedback.addEventListener('input', render);
+    elements.paletteFilter.addEventListener('change', filterPalettes);
     elements.customStyle.addEventListener('change', () => selectStyle('custom'));
     elements.customDirection.addEventListener('input', render);
-    elements.approve.addEventListener('click', () => { void submit(); });
+    elements.approve.addEventListener('click', () => { void submit('APPROVED'); });
+    elements.reject.addEventListener('click', () => { void submit('REJECTED'); });
     elements.handoff.addEventListener('click', () => { void handoff(); });
     elements.randomPalette.addEventListener('click', () => { void requestRandomPalette(); });
     elements.researchOnline.addEventListener('click', () => { void requestOnlineResearch(); });

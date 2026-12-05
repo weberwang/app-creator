@@ -146,6 +146,9 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.deepEqual(fileEntry._meta['openai/ui'].entrypoints, [{ type: 'file', extensions: ['.appentity'] }]);
   const cardViewer = tools.find(({ name }) => name === 'show_v1_entity');
   assert.deepEqual(cardViewer._meta.ui, { resourceUri: 'ui://app-workshop/entity-file.html' });
+  const globalDataCard = tools.find(({ name }) => name === 'show_stage4_global_entities');
+  assert.deepEqual(globalDataCard.inputSchema.required, ['workItemPath']);
+  assert.deepEqual(globalDataCard._meta.ui, cardViewer._meta.ui);
   const sketchCard = tools.find(({ name }) => name === 'show_v2_sketch_review');
   assert.deepEqual(sketchCard._meta.ui, { resourceUri: 'ui://app-workshop/v2-sketch-review.html' });
   for (const name of ['submit_v1_entity_panel', 'submit_v2_sketch_review', 'submit_stage5_review', 'read_stage5_review_image']) {

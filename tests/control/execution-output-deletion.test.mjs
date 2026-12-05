@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { putFoundationDataFixture } from './controller-fixture.mjs';
 import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { freezeDeletionBaseline, validateDeletedFiles } from '../../skills/app-workflow-control/scripts/runtime/deletion-baseline.mjs';
@@ -54,6 +55,7 @@ test('真实静默命令可采集，失败退出码及伪造采集被拒绝', as
   const initialized = await initializeWork({ repo, args: { id: 'capture-test', stack: 'flutter', type: 'FOUNDATION', objective: '验证真实命令采集' } });
   const workPath = initialized.metadata.workItemPath;
   const work = await loadWork(repo, workPath);
+  await putFoundationDataFixture(repo, work);
   work.globalState = 'REVIEW';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
   await put(repo, workPath, JSON.stringify(work));
@@ -90,6 +92,7 @@ test('真实静默成功采集可登记并通过单元检查', async (t) => {
   const initialized = await initializeWork({ repo, args: { id: 'silent-pass', stack: 'flutter', type: 'FOUNDATION', objective: '验证静默成功' } });
   const workPath = initialized.metadata.workItemPath;
   const work = await loadWork(repo, workPath);
+  await putFoundationDataFixture(repo, work);
   work.globalState = 'REVIEW';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
   await put(repo, workPath, JSON.stringify(work));
@@ -114,6 +117,7 @@ test('后续批次在激活时冻结前一批新增的文件', async (t) => {
   const initialized = await initializeWork({ repo, args: { id: 'delete-batch', stack: 'flutter', type: 'FOUNDATION', objective: '验证批次冻结' } });
   const workPath = initialized.metadata.workItemPath;
   const work = await loadWork(repo, workPath);
+  await putFoundationDataFixture(repo, work);
   work.globalState = 'REVIEW';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
   await put(repo, workPath, JSON.stringify(work));
@@ -147,6 +151,7 @@ async function deletionFixture(t, paths = ['lib']) {
   const initialized = await initializeWork({ repo, args: { id: 'delete-test', stack: 'flutter', type: 'FOUNDATION', objective: '验证真实删除' } });
   const workPath = initialized.metadata.workItemPath;
   const work = await loadWork(repo, workPath);
+  await putFoundationDataFixture(repo, work);
   work.globalState = 'REVIEW';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
   await put(repo, workPath, JSON.stringify(work));
@@ -209,6 +214,7 @@ test('并行批次后建的跨单元硬链接不能冒充删除', async (t) => {
   const initialized = await initializeWork({ repo, args: { id: 'delete-alias', stack: 'flutter', type: 'FOUNDATION', objective: '验证并行删除别名' } });
   const workPath = initialized.metadata.workItemPath;
   const work = await loadWork(repo, workPath);
+  await putFoundationDataFixture(repo, work);
   work.globalState = 'REVIEW';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
   await put(repo, workPath, JSON.stringify(work));

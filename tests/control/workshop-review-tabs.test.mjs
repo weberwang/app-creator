@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -53,4 +54,91 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   await withWorkshopTabSubmission({ token, decision: 'REJECTED', feedback: '修改「就绪」[ready]：显示确认入口\n删除「处理中」[busy]' }, submit);
   assert.equal(submitted, 1);
   await assert.rejects(saveWorkshopReviewTab({ token, id: 'busy', operation: 'clear' }), /已经提交/);
+});
+
+test('阶段 4 内置预设不能编辑或删除，自定义配色仍可保存意见', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-stage4-tabs-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const context = ['test-project', 'show_stage4_style_review', { workItemPath: 'foundation.json' }];
+  const snapshot = { decision: 'PENDING', token: 'g'.repeat(32), reviewKind: 'global-style',
+    presets: [{ id: 'low-poly', label: '低多边形' }],
+    palettes: [{ id: 'harbor-night', label: '深海月夜' }, { id: 'ai-court', label: '球场', styleId: 'low-poly' }] };
+  const first = await attachWorkshopReviewTabs(snapshot, context);
+  for (const id of ['style:low-poly', 'palette:harbor-night']) {
+    for (const operation of ['edit', 'delete']) {
+      await assert.rejects(saveWorkshopReviewTab({ token: first.tabReview.token, id, operation, description: '修改' }), /不包含该标签/);
+    }
+  }
+  const custom = await saveWorkshopReviewTab({ token: first.tabReview.token, id: 'palette:ai-court', operation: 'edit', description: '降低亮度' });
+  assert.equal(custom.edits[0].description, '降低亮度');
+  await assert.rejects(withWorkshopTabSubmission({ token: snapshot.token, decision: 'APPROVED' }, () => true), /重新打开/);
+  await withWorkshopTabSubmission({ token: snapshot.token, decision: 'REJECTED', feedback: '修改「球场」[palette:ai-court]：降低亮度' }, () => true);
+
+  const unrelated = await attachWorkshopReviewTabs({ decision: 'PENDING', token: 'u'.repeat(32),
+    items: [{ id: 'style:low-poly', title: '其他审阅内容' }] }, ['other-review']);
+  const edit = await saveWorkshopReviewTab({ token: unrelated.tabReview.token, id: 'style:low-poly', operation: 'delete' });
+  assert.equal(edit.edits[0].operation, 'delete');
+  const tokenSetting = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+  process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = '无效的相对目录';
+  try {
+    const mixed = await attachWorkshopReviewTabs({ decision: 'PENDING', token: 'v'.repeat(32),
+      items: [{ id: 'style:one', title: '其他风格' }, { id: 'palette:one', title: '其他配色' }] }, ['other-review']);
+    assert.equal((await saveWorkshopReviewTab({ token: mixed.tabReview.token, id: 'style:one', operation: 'delete' })).edits.length, 1);
+  } finally {
+    if (tokenSetting === undefined) delete process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+    else process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = tokenSetting;
+  }
+});
+
+test('阶段 4 旧令牌与旧草稿不能重新提交内置预设操作', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-stage4-legacy-'));
+  const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  const previousTokens = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = join(root, 'tabs');
+  process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = join(root, 'tokens');
+  t.after(async () => {
+    if (previousTabs === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previousTabs;
+    if (previousTokens === undefined) delete process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+    else process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = previousTokens;
+    await rm(root, { recursive: true, force: true });
+  });
+  const token = 'h'.repeat(32);
+  const context = ['test-project', 'show_stage4_style_review', { workItemPath: 'foundation.json' }];
+  const snapshot = { decision: 'PENDING', token, reviewKind: 'global-style',
+    presets: [{ id: 'low-poly', label: '低多边形' }],
+    palettes: [{ id: 'harbor-night', label: '深海月夜' }, { id: 'ai-court', label: '球场', styleId: 'low-poly' }] };
+  const { token: _token, ...scopeSnapshot } = snapshot;
+  const scope = createHash('sha256').update(JSON.stringify([context, scopeSnapshot])).digest('hex');
+  for (const path of ['tabs/bindings', 'tabs/drafts', 'tokens', 'project']) await mkdir(join(root, path), { recursive: true });
+  /** 按旧版格式写入审阅绑定和草稿，模拟升级前尚未提交的卡片。 */
+  async function put(path, value) {
+    await writeFile(join(root, path), JSON.stringify(value));
+  }
+  await put(`tabs/bindings/${token}.json`, { scope, tabs: [
+    { id: 'style:low-poly', label: '低多边形' }, { id: 'palette:harbor-night', label: '深海月夜' },
+    { id: 'palette:ai-court', label: '球场' },
+  ] });
+  await put(`tabs/drafts/${scope}.json`, { edits: [
+    { id: 'style:low-poly', label: '低多边形', operation: 'delete' },
+    { id: 'palette:harbor-night', label: '深海月夜', operation: 'edit', description: '改色' },
+    { id: 'palette:ai-court', label: '球场', operation: 'edit', description: '降低亮度' },
+  ] });
+  await put(`tokens/${token}.json`, { root: join(root, 'project'), proposalPath: 'proposal.json' });
+  await put('project/proposal.json', { generatedPalettes: [{ id: 'ai-court', styleId: 'low-poly' }] });
+  await assert.rejects(saveWorkshopReviewTab({ token, id: 'style:low-poly', operation: 'delete' }), /不包含该标签/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: 'palette:harbor-night', operation: 'edit', description: '改色' }), /不包含该标签/);
+  await assert.rejects(withWorkshopTabSubmission({ token, decision: 'REJECTED',
+    feedback: '删除「低多边形」[style:low-poly]\n修改「球场」[palette:ai-court]：降低亮度' }, () => true), /内置预设/);
+  const reopened = await attachWorkshopReviewTabs({ ...snapshot, token: 'i'.repeat(32) }, context);
+  assert.deepEqual(reopened.tabReview.edits.map(({ id }) => id), ['palette:ai-court']);
+  await assert.rejects(withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => true), /重新打开/);
+  await saveWorkshopReviewTab({ token: reopened.tabReview.token, id: 'palette:ai-court', operation: 'clear' });
+  await withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => true);
 });

@@ -7,11 +7,13 @@ import { isGameProject } from './game-project.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
+import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const DECISIONS = ['APPROVED', 'REJECTED'];
 const MAX_TEXT_BYTES = 64 * 1024;
 const MAX_FEEDBACK_LENGTH = 4000;
+export const FOUNDATION_STYLE_REVIEW_DIRECTORY = 'stage4-style-reviews';
 
 /** 项目审阅槽的实际目录及对应的工作流阶段。 */
 const PROJECT_REVIEW_SLOTS = [
@@ -19,7 +21,7 @@ const PROJECT_REVIEW_SLOTS = [
   { stage: 2, directory: 'stage2-reviews', prefix: 'monetization-', title: '盈利模式', kind: 'monetization' },
   { stage: 2, directory: 'stage2-reviews', prefix: 'core-loop-', title: '核心循环试玩', kind: 'core-loop' },
   { stage: 3, directory: 'stage3-reviews', prefix: 'technical-plan-', title: '技术方案', kind: 'technical-plan' },
-  { stage: 4, directory: 'stage4-style-reviews', prefix: 'global-style-', title: '全局视觉风格、承载方式与配色', kind: 'global-style' },
+  { stage: 4, directory: FOUNDATION_STYLE_REVIEW_DIRECTORY, prefix: 'global-style-', title: '全局视觉风格、承载方式与配色', kind: 'global-style' },
 ];
 
 /** 展示和读取由模型触发，决定只能由卡片以对应令牌提交。 */
@@ -90,7 +92,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
   if (!work?.evidenceRoot || !['PROJECT', 'FOUNDATION'].includes(work.workItemType)) return [];
   const root = projectRoot(repo);
   const source = repoPath(root, workItemPath, '工作项路径').relative;
-  const evidenceRoot = repoPath(root, work.evidenceRoot, '证据目录').relative;
+  const evidenceRoot = repoPath(root, projectReviewRoot(work, work.workItemType === 'FOUNDATION' ? 4 : 0), '证据目录').relative;
   const workKey = digest(fileIdentityKey(root, source));
   const results = [];
   for (const item of PROJECT_REVIEW_SLOTS) {
@@ -146,16 +148,28 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
   return results;
 }
 
-/** 当前和最近一次回退前的审阅均可追溯，历史轮次只能查看。 */
+/** 工坊只读取当前有效轮次，数据返工时仍保留有效的原风格审阅。 */
 export function listProjectWorkshopReviewResults(repo, workItemPath, work) {
-  const results = projectReviewResultsAtRoot(repo, workItemPath, work);
-  const previous = work?.returnRecord?.evidenceRoot;
-  if (typeof previous === 'string' && previous !== work.evidenceRoot) {
-    results.push(...projectReviewResultsAtRoot(repo, workItemPath, {
-      ...work, evidenceRoot: previous, globalState: 'COMPLETE', returnRecord: null,
-    }));
+  return projectReviewResultsAtRoot(repo, workItemPath, work);
+}
+
+/** 计划前仅接纳本工作项阶段 4 生成的普通审阅槽和决定文件。 */
+export function assertPlanningStyleReviewFiles(repo, workItemPath, work, evidenceRoot) {
+  const spec = PROJECT_REVIEW_SLOTS.find(({ stage }) => stage === 4);
+  const directory = `${evidenceRoot}/${spec.directory}`;
+  const source = repoPath(repo, workItemPath).relative;
+  const slotName = `active-${spec.prefix}${digest(fileIdentityKey(repo, source))}.json`;
+  const rejected = () => new WorkflowError(`拒绝复用身份未确认的阶段 4 风格审阅目录：${directory}`, 'ALREADY_EXISTS');
+  if (fileIdentityKey(repo, evidenceRoot) !== fileIdentityKey(repo, projectReviewRoot(work, 4))
+    || !projectReviewResultsAtRoot(repo, source, work).length) throw rejected();
+  for (const entry of readdirSync(repoPath(repo, directory).absolute, { withFileTypes: true })) {
+    if (!entry.isFile() || (entry.name !== slotName && !/^decision-[a-f0-9-]{36}\.json$/.test(entry.name))) throw rejected();
+    if (entry.name === slotName) continue;
+    const decision = readJson(repo, `${directory}/${entry.name}`, '阶段 4 风格决定');
+    if (decision?.schemaVersion !== VERSION || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId
+      || decision.stack !== work.stack || decision.stage !== 4 || decision.kind !== spec.kind
+      || !DECISIONS.includes(decision.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(decision.userMessageRef ?? '')) throw rejected();
   }
-  return results;
 }
 
 /** 工作项锁内仅重新开启所选审阅槽，保留其原决定文件与其他审阅。 */
@@ -167,7 +181,7 @@ export async function resetProjectWorkshopReview(repo, workItemPath, work, row) 
     && item.title === current.title);
   const root = projectRoot(repo);
   const source = repoPath(root, workItemPath).relative;
-  const path = `${repoPath(root, work.evidenceRoot).relative}/${spec.directory}/active-${spec.prefix}${digest(fileIdentityKey(root, source))}.json`;
+  const path = `${repoPath(root, projectReviewRoot(work, spec.stage)).relative}/${spec.directory}/active-${spec.prefix}${digest(fileIdentityKey(root, source))}.json`;
   const slot = readJson(root, path, '项目审阅轮次');
   // 旧令牌绑定原代次；真实决定仍留在原路径以支持审计。
   slot.generation = randomUUID();
@@ -228,12 +242,17 @@ function loadTarget(config, root, workItemPath, args) {
   const prototypeRef = variant.prototype ? reviewFile(root, args.prototypePath, '可玩原型').ref : undefined;
   // BLOCKED 记录等待用户动作，仍沿用进入等待前的审阅轮次。
   const revision = config.reviewRevision?.(work) ?? (work.revision - Number(work.globalState === 'BLOCKED'));
-  const directory = `${repoPath(root, work.evidenceRoot).relative}/${config.directory}`;
+  const directory = `${repoPath(root, projectReviewRoot(work, config.stage)).relative}/${config.directory}`;
   const workKey = digest(fileIdentityKey(root, workItemPath));
   const key = variant.kind ? `${variant.kind}-${workKey}` : workKey;
   return { root, workItemPath, title: work.objective, text, ref, prototypeRef, variant, refField: config.refField,
     workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory,
     slotPath: `${directory}/active-${key}.json` };
+}
+
+/** 阶段 4 风格审阅与全局数据使用独立决定，数据返工保留原审批目录。 */
+function projectReviewRoot(work, stage) {
+  return (stage === 4 && work.foundationStyleReviewRoot) || work.evidenceRoot;
 }
 
 /** 校验当前稿件、适用的原型或模板，以及工作项修订号。 */
@@ -420,7 +439,27 @@ async function submit(config, { token, decision, feedback, selectedId, selection
     if (readSlot(current)?.generation !== slot.generation) throw new WorkflowError('审阅依据已变化，请重新打开卡片');
     slot.decisionRef = { path, sha256: digest(readFileSync(repoPath(root, path).absolute)) };
     await atomicWriteJson(root, target.slotPath, slot);
-    return panelState(config, current, slot, token);
+    const state = panelState(config, current, slot, token);
+    if (decision === 'APPROVED') {
+      try {
+        const work = loadWork(root, binding.workItemPath);
+        const previousRoot = work.returnRecord?.evidenceRoot;
+        const directories = [target.directory];
+        if (typeof previousRoot === 'string' && previousRoot !== work.evidenceRoot) {
+          directories.push(`${repoPath(root, previousRoot).relative}/${config.directory}`);
+        }
+        // 确认已绑定当前轮次后，清理不影响确认结果及仍被引用的旧决定。
+        const cleanup = pruneSupersededReviews({ repo: root, currentRef: slot.decisionRef, directoryPaths: directories,
+          matchRecord: (item) => item?.schemaVersion === VERSION && item.stage === config.stage
+            && item.kind === variant.kind && item.workItemId === workItemId
+            && item.projectId === projectId && item.stack === stack && DECISIONS.includes(item.decision)
+            && /^codex-panel:[0-9a-f-]{36}$/.test(item.userMessageRef ?? '') });
+        if (cleanup.removed.length || cleanup.warnings.length) state.cleanup = cleanup;
+      } catch (error) {
+        state.cleanup = { removed: [], warnings: [`旧审阅清理未完成：${error.message}`] };
+      }
+    }
+    return state;
   });
 }
 

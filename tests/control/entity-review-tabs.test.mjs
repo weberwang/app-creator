@@ -304,7 +304,7 @@ test('阶段五按模块、V 阶段预览审阅，旧响应和禁止重置原因
   } } });
   const card = panel.getNode('workshop-preview-content').children[0];
   assert.match(panelText(card), /报名页布局审阅.*已确认.*该审阅已冻结/);
-  assert.equal(card.children.find(({ className }) => className === 'workshop-review-reset').disabled, true);
+  assert.equal(card.children.some(({ className }) => className === 'workshop-review-reset'), false);
   assert.doesNotMatch(panelText(card), /其他模块审阅/);
 });
 
@@ -325,6 +325,30 @@ test('非视觉模块直接预览其审阅结果', async () => {
   } } });
   assert.equal(panel.getNode('workshop-visual-tabs').hidden, true);
   assert.match(panelText(panel.getNode('workshop-preview-content')), /接口方案审阅.*已确认/);
+});
+
+test('阶段四仅为尚未冻结的全局实体决定提供单卡重置', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
+  const foundation = { path: 'work/foundation.json', projectId: 'p', stageId: 'foundation-engineering', title: '基础工程' };
+  const stages = [{ id: foundation.stageId, number: 4, label: '基础工程', status: 'current' }];
+  await panel.deliver({ id: panel.current().id, result: {} });
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: {
+    structuredContent: { project: { path: 'E:/project' }, current: foundation, workItems: [foundation], stages, visualStages: [] },
+  } });
+  panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  const request = panel.current();
+  await panel.deliver({ id: request.id, result: { structuredContent: {
+    stageId: foundation.stageId,
+    reviews: [
+      { id: 'data', kind: 'foundation-data', title: '全局数据实体审阅', workItemPath: foundation.path, decision: 'APPROVED', resettable: true },
+      { id: 'style', title: '全局视觉风格审阅', workItemPath: foundation.path, decision: 'APPROVED', resettable: true },
+    ],
+  } } });
+  const content = panel.getNode('workshop-preview-content');
+  assert.match(panelText(content), /全局数据实体审阅.*已确认.*重置此审阅/);
+  panel.getNode('workshop-review-tabs').children[1].dispatch('click');
+  assert.match(panelText(content), /全局视觉风格审阅.*已确认/);
+  assert.equal(content.children[0].children.some(({ className }) => className === 'workshop-review-reset'), false);
 });
 
 test('预览返回其他审阅时不能确认，切换审阅会作废未决预览', async () => {

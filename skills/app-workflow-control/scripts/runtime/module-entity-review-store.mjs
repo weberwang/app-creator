@@ -48,7 +48,7 @@ function loadSession(repo, { plan: planPath, review: reviewPath }) {
   const raw = readFileSync(repoPath(repo, planPath).absolute);
   let plan;
   try {
-    plan = JSON.parse(raw.toString('utf8'));
+    plan = JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''));
   } catch {
     throw new WorkflowError('V1 模块方案不是有效 JSON');
   }
@@ -94,6 +94,7 @@ function stateOf(session) {
   return {
     workItemId: plan.workItemId,
     objectId: plan.objectId,
+    ...(plan.scope === 'global' && { reviewScope: 'global', noDataReason: plan.dataLayer.noDataReason, checkedFlows: plan.checkedFlows }),
     planSha256,
     hasReview: session.exists || plan.entityReview !== undefined,
     pendingRequests: pending,
@@ -281,7 +282,27 @@ function withReviewLock(repo, target, operation) {
   const paths = reviewPaths(repo, target);
   const [first, second] = [paths.plan, paths.review].sort((left, right) =>
     fileIdentityKey(repo, left).localeCompare(fileIdentityKey(repo, right)));
-  return withWorkLock(repo, first, () => withWorkLock(repo, second, () => operation(paths, loadSession(repo, paths))));
+  /** 工作项锁保护全局清单与阶段冻结的竞争，模块审阅沿用原有文件锁。 */
+  function lockReview() {
+    return withWorkLock(repo, first, () => withWorkLock(repo, second, () => {
+      const session = loadSession(repo, paths);
+      if (session.plan.scope === 'global') {
+        if (!target.workItemPath) throw new WorkflowError('全局数据审阅必须绑定基础工程工作项');
+        const work = readJson(repo, target.workItemPath, '基础工程工作项');
+        const base = repoPath(repo, work.evidenceRoot, '基础工程证据目录').relative;
+        if (work.workItemType !== 'FOUNDATION' || work.stageId !== 'foundation-engineering'
+          || work.workflowMode === 'light' || work.workItemId !== session.plan.workItemId
+          || work.projectId !== session.plan.projectId || work.stack !== session.plan.stack
+          || work.globalDataRef || !['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW', 'RETURN', 'BLOCKED'].includes(work.globalState)
+          || fileIdentityKey(repo, paths.plan) !== fileIdentityKey(repo, `${base}/global-data.json`)
+          || fileIdentityKey(repo, paths.review) !== fileIdentityKey(repo, `${base}/global-data-review.json`)) {
+          throw new WorkflowError('全局数据清单已冻结或审阅轮次变化，请按影响范围回退');
+        }
+      }
+      return operation(paths, session);
+    }));
+  }
+  return target.workItemPath ? withWorkLock(repo, target.workItemPath, lockReview) : lockReview();
 }
 
 /** 所有审阅和封存决议都要来自 Codex 中的真实用户提交。 */
@@ -354,7 +375,7 @@ export function finalizeEntityReview(repo, target, { planSha256, decisionRef, co
     session.review.finalizationPlanSha256 = planSha256;
     session.review.finalizationDataSha256 = entityReviewScopeSha256(session.plan);
     // 数据反馈已结清后，最终确认同时固定因反馈重新设计的业务、显示和验收部分。
-    if (session.review.requests.length || session.review.finalizationDesignSha256 !== undefined) {
+    if (session.plan.scope === 'global' || session.review.requests.length || session.review.finalizationDesignSha256 !== undefined) {
       session.review.finalizationDesignSha256 = entityReviewDesignSha256(session.plan);
     }
     // 先封存记录，再更新方案；两步间中断时可安全重新提交封存。

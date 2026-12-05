@@ -34,6 +34,7 @@ import { freezeModulePlan, assertModuleStage, assertFoundationDesignPack, assert
 import { readImageRoutePolicy } from './image-route-policy.mjs';
 import { inspectStatusRoutes } from './status-routes.mjs';
 import { assertGameProjectReady, freezeGameGrilling, inspectGameProject, isGameProject } from './game-project.mjs';
+import { assertFrozenFoundationData, needsFoundationData, readFoundationData } from './foundation-data.mjs';
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
 function moduleStage(repo, work, options) {
   if (work.workItemType !== 'FOUNDATION' && !work.visual) return;
@@ -136,6 +137,11 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
     assertTransitionInputs(repo, work, work.globalState);
     if (checkFunctionBaseline) assertFunctionBaseline(repo, work, { historical });
     if (work.globalState !== 'RETURN' && ((work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work, { historical });
+    if (needsFoundationData(work)) {
+      // 只读诊断和实际迁移采用同一基线，缺少设计或冻结后篡改都会明确阻断。
+      if (work.globalState === 'REVIEW') readFoundationData(repo, work, { requireApproved: true });
+      if (work.globalState === 'IMPLEMENTING') assertFrozenFoundationData(repo, work);
+    }
   } catch (error) {
     blocking.push(error.message);
   }
@@ -255,7 +261,12 @@ export async function transitionWork(args) {
 async function transitionWorkLocked({ repo, workItem, to, args }) {
   const work = loadWork(repo, workItem);
   const proposalCompletion = isDesignProposal(work) && work.visual.stage === 'V2' && work.globalState === 'PROPOSAL' && to === 'COMPLETE';
-  if (!proposalCompletion && !TRANSITIONS[work.globalState]?.includes(to)) throw new WorkflowError(`拒绝不合法状态迁移：${work.globalState} -> ${to}`, 'INVALID_TRANSITION');
+  // V1 发现共享契约变化时，可定向重开已完成的基础工程，同时保留视觉决定。
+  const reopenGlobalData = work.globalState === 'COMPLETE' && to === 'RETURN' && needsFoundationData(work)
+    && ['global-data', 'stage:global-data'].includes(args['affected-scope']);
+  if (!proposalCompletion && !reopenGlobalData && !TRANSITIONS[work.globalState]?.includes(to)) {
+    throw new WorkflowError(`拒绝不合法状态迁移：${work.globalState} -> ${to}`, 'INVALID_TRANSITION');
+  }
   const from = work.globalState;
   const recoveryState = from === 'BLOCKED' ? work.blockedRecord?.returnState : null;
   assertWorkflowPolicy(work);
@@ -281,6 +292,11 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   if (to === 'BASELINE') assertGates(work, ['F0']);
   if (to === 'PROPOSAL') assertGates(work, ['F1']);
   if (to === 'REVIEW') assertGates(work, ['F1', 'F2']);
+  if (needsFoundationData(work)) {
+    // 工作项锁与全局实体提交锁共用。开始实施后，以冻结的字节身份持续检查。
+    if (to === 'IMPLEMENTING' && !work.globalDataRef) work.globalDataRef = readFoundationData(repo, work, { requireApproved: true }).ref;
+    else if (['IMPLEMENTING', 'VALIDATING', 'PASSED', 'COMPLETE'].includes(to)) assertFrozenFoundationData(repo, work);
+  }
   if (to === 'VALIDATING') {
     const { pack } = inspectExecution(repo, work, { requireComplete: true });
     if (work.gateStatus.F3 !== 'PASS') throw new WorkflowError('进入 VALIDATING 前须由执行者提交 F3=PASS');
