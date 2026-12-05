@@ -94,6 +94,7 @@
           <div id="decomposition-detail" hidden>
             <label for="description">拆解说明</label>
             <textarea id="description" maxlength="4000"></textarea>
+            <p id="description-preview" hidden></p>
             <div id="bounds-fields" class="fields"></div>
             <p id="bounds-help" class="muted"></p>
             <button id="delete" type="button">删除此编号</button>
@@ -394,6 +395,7 @@ function renderEntries() {
       const card = make('div');
       card.className = `entry-card${entry.deleted ? ' deleted' : ''}`;
       const select = make('button', `${entry.number}  ${entry.title}`);
+      select.setAttribute('data-workshop-preview-control', '');
       select.type = 'button';
       select.setAttribute('aria-current', String(entry.id === selected));
       select.addEventListener('click', () => { selected = entry.id; reviewTarget = 'element'; render(); });
@@ -424,6 +426,7 @@ function renderEntries() {
     row.className = 'entry' + (entry.deleted ? ' deleted' : '');
     row.style.marginLeft = `${Math.min(depth, 8) * 14}px`;
     const button = make('button', snapshot.kind === 'decomposition' ? `${entry.number}  ${entry.title}` : entry.title);
+    button.setAttribute('data-workshop-preview-control', '');
     button.type = 'button';
     button.setAttribute('aria-current', String(entry.id === selected));
     button.setAttribute('data-id', entry.id);
@@ -486,6 +489,7 @@ function renderCanvas() {
     for (const item of draft) {
       if (!item.bounds || item.deleted) continue;
       const box = make('button');
+      box.setAttribute('data-workshop-preview-control', '');
       box.type = 'button';
       box.className = 'rect' + (item.id === selected ? ' selected' : '');
       box.style.left = `${100 * item.bounds.x / canvas.width}%`;
@@ -506,6 +510,7 @@ function renderCanvas() {
     const rect = result.get(node.id);
     if (!rect) continue;
     const box = make('button');
+    box.setAttribute('data-workshop-preview-control', '');
     box.type = 'button';
     box.className = 'rect' + (node.id === selected ? ' selected' : '');
     box.style.left = `${100 * rect.x / root.width}%`;
@@ -571,6 +576,9 @@ function renderDetail() {
   el['detail-title'].textContent = snapshot.kind === 'decomposition' ? `${item.number}  ${item.title}` : item.title;
   if (snapshot.kind === 'decomposition') {
     el.description.value = item.description;
+    const descriptionPreview = document.getElementById('description-preview');
+    descriptionPreview.textContent = item.description || '';
+    descriptionPreview.hidden = !window.workshopEditorPreview || !descriptionPreview.textContent;
     el.description.disabled = complete || item.deleted;
     el.delete.textContent = item.deleted ? '撤销删除' : '删除此编号';
     el.delete.disabled = complete;
@@ -842,6 +850,12 @@ el['image-retry'].addEventListener('click', () => {
 el.feedback.addEventListener('input', status);
 el.approve.addEventListener('click', () => { void submit(); });
 el.handoff.addEventListener('click', () => { void handoff(); });
+// 重读同一审阅的已保存结果，保留卡片的独立会话边界。
+window.addEventListener('workshop-editor-updated', ({ detail }) => {
+  if (!snapshot || detail?.token !== snapshot.token || detail.kind !== snapshot.kind) return;
+  snapshot = null;
+  openResult({ structuredContent: detail });
+});
 window.addEventListener('message', receive);
 
 /** 完成 MCP Apps 握手后等待工具结果。 */

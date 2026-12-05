@@ -22,6 +22,10 @@ import { callStage4StyleReviewTool, stage4StyleReviewResource, stage4StyleReview
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
 import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
+import { createWorkshopLocalEditor } from './runtime/workshop-local-editor.mjs';
+import {
+  allowWorkshopEditorHandoff, callScopedWorkshopEditor, setWorkshopEditorSelection, workshopEditorScope, workshopEditorTools,
+} from './runtime/workshop-editor-tools.mjs';
 
 /** 可被 MCP 客户端调用的数据实体审阅操作。 */
 const TOOL = Object.freeze({
@@ -53,6 +57,13 @@ const activeCalls = new Map();
 let clientCapabilities = {};
 let initialized = false;
 let nextRequestId = 0;
+
+/** 编辑器与 MCP 共用流程控制器，HTTP 入口额外校验原卡片的授权范围。 */
+const workshopEditor = createWorkshopLocalEditor({
+  readResource: readAppWorkshopResource,
+  callTool: (name, args, session) => callScopedWorkshopEditor(callTool, name, args, session),
+  allowHandoff: allowWorkshopEditorHandoff,
+});
 
 /** 工具参数只接受相对项目路径，路径边界由存储层再次检查。 */
 const paths = {
@@ -108,6 +119,7 @@ const tools = [
     inputSchema: schema({}, []),
   },
   ...appWorkshopTools,
+  ...workshopEditorTools,
   ...entityPanelTools,
   ...workshopReviewTabTools,
   ...stage1ConceptReviewTools,
@@ -396,6 +408,14 @@ async function callTool(name, args, signal) {
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
 async function dispatchTool(name, args, signal) {
+  if (name === 'open_workshop_editor') {
+    const opened = await workshopEditor.open(args.editorId, (session) => setWorkshopEditorSelection(session, args.selection));
+    return result(opened, '已准备本机工坊编辑器');
+  }
+  if (name === 'read_workshop_editor_handoff') {
+    const revision = Number.isSafeInteger(args.knownRevision) && args.knownRevision >= 0 ? args.knownRevision : 0;
+    return result(workshopEditor.handoff(args.editorId, args.ackId, revision), '已读取编辑器状态');
+  }
   if (workshopReviewTabTools.some((tool) => tool.name === name)) return result(await saveWorkshopReviewTab(args, signal));
   if (stage1ConceptReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage1ConceptReviewTool(repo, name, args, signal);
@@ -480,6 +500,19 @@ async function reviewTabResult(name, args, value, ui) {
   return { ...result(snapshot, value.title), _meta: { ui } };
 }
 
+/** 只有真实预览快照才能派生编辑器会话，文件打开入口在首次读到实体后补齐。 */
+function attachWorkshopEditor(name, args, response) {
+  const entityRead = name === 'read_v1_entity_panel';
+  const uri = entityRead ? ENTITY_PANEL_UI.resourceUri : response._meta?.ui?.resourceUri;
+  const value = response.structuredContent;
+  if (!uri || !value || response.isError) return response;
+  const snapshot = entityRead ? { ...value, token: args.token } : value;
+  const scope = workshopEditorScope(uri, snapshot);
+  if (!scope) return response;
+  const editorSession = workshopEditor.register({ uri, snapshot, scope });
+  return { ...response, structuredContent: { ...value, editorSession } };
+}
+
 /** 处理客户端请求及其取消通知，用户表单响应可与其他消息并发到达。 */
 async function dispatch(message) {
   if (message?.jsonrpc !== '2.0' || typeof message !== 'object') return;
@@ -506,7 +539,7 @@ async function dispatch(message) {
       send({ jsonrpc: '2.0', id, result: {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
-        serverInfo: { name: 'app-creator-workshop', version: '2.1.10' },
+        serverInfo: { name: 'app-creator-workshop', version: '2.1.11' },
         instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
       } });
       return;
@@ -517,15 +550,16 @@ async function dispatch(message) {
     if (message.method === 'resources/list') return send({ jsonrpc: '2.0', id, result: { resources: appWorkshopResources } });
     if (message.method === 'resources/templates/list') return send({ jsonrpc: '2.0', id, result: { resourceTemplates: [] } });
     if (message.method === 'resources/read') {
-      return send({ jsonrpc: '2.0', id, result: await readAppWorkshopResource(message.params?.uri) });
+      return send({ jsonrpc: '2.0', id, result: await readAppWorkshopResource(message.params?.uri, { codexPreview: true }) });
     }
     if (message.method !== 'tools/call') return send({ jsonrpc: '2.0', id, error: { code: -32601, message: '方法不存在' } });
     if (activeCalls.has(id)) throw new Error('请求标识正在使用');
     const controller = new AbortController();
     activeCalls.set(id, controller);
     try {
-      const value = await callTool(message.params?.name, message.params?.arguments ?? {}, controller.signal);
-      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: value });
+      const { name, arguments: args = {} } = message.params ?? {};
+      const value = await callTool(name, args, controller.signal);
+      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: attachWorkshopEditor(name, args, value) });
     } catch (error) {
       if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: error.message }] } });
     } finally {
@@ -538,6 +572,7 @@ async function dispatch(message) {
 
 /** stdio 消息以换行分隔；单条非法消息不能终止后续有效请求。 */
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+input.on('close', () => { void workshopEditor.close().catch(() => {}); });
 input.on('line', (line) => {
   let message;
   try {

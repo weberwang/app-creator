@@ -50,7 +50,7 @@
     <div class="columns">
       <section class="box">
         <h2>帧顺序</h2>
-        <p class="muted">按时间顺序排列，选择帧可编辑偏移，拖动或使用按钮调整顺序。</p>
+        <p class="muted workshop-editor-only">按时间顺序排列，选择帧可编辑偏移，拖动或使用按钮调整顺序。</p>
         <div id="frames" class="frames review-grid"></div>
       </section>
       <section class="box">
@@ -59,17 +59,17 @@
         <div id="preview" class="preview" aria-label="动画画布"><img id="image" alt="当前帧" draggable="false"></div>
         <button id="image-retry" type="button" hidden>重新加载图片</button>
         <div class="actions"><button id="play" type="button">播放已选帧</button></div>
-        <div class="fields">
+        <div class="fields workshop-editor-only">
           <label>水平偏移 X <input id="offset-x" type="number" step="1"></label>
           <label>垂直偏移 Y <input id="offset-y" type="number" step="1"></label>
         </div>
-        <p class="muted">拖动帧图片或输入偏移。偏移以像素计，向右和向下为正。</p>
+        <p class="muted workshop-editor-only">拖动帧图片或输入偏移。偏移以像素计，向右和向下为正。</p>
         <p id="offset-warning" class="muted" hidden>画面偏移可能超出画布，超出画布的像素仍会导出。</p>
       </section>
     </div>
-    <p>导出时自动裁剪透明边缘，保留各帧偏移和播放时序。</p>
-    <label id="rotation-label"><input id="rotation" type="checkbox"> 允许图集帧旋转排布</label>
-    <p id="rotation-help" class="muted"></p>
+    <p class="workshop-editor-only">导出时自动裁剪透明边缘，保留各帧偏移和播放时序。</p>
+    <label id="rotation-label" class="workshop-editor-only"><input id="rotation" type="checkbox"> 允许图集帧旋转排布</label>
+    <p id="rotation-help" class="muted workshop-editor-only"></p>
     <div class="actions"><button id="export" type="button">导出图集</button></div>
     <p id="export-status" class="notice" role="status"></p>
     <ul id="export-files" class="files"></ul>
@@ -334,6 +334,7 @@ function renderFrames() {
       status();
     });
     const button = make('button', frame.name);
+    button.setAttribute('data-workshop-preview-control', '');
     button.type = 'button';
     button.className = 'frame-name';
     button.draggable = editable();
@@ -575,6 +576,12 @@ el.export.addEventListener('click', () => { void exportAtlas(); });
 el.approve.addEventListener('click', () => { void submit(); });
 el.feedback.addEventListener('input', status);
 el.handoff.addEventListener('click', () => { void handoff(); });
+// 编辑器导出或确认后用同一令牌的快照刷新帧预览。
+window.addEventListener('workshop-editor-updated', ({ detail }) => {
+  if (!snapshot || detail?.token !== snapshot.token || !Array.isArray(detail.animation?.frames)) return;
+  snapshot = null;
+  openResult({ structuredContent: detail });
+});
 window.addEventListener('message', receive);
 
 /** 完成 MCP Apps 握手后等待对应工具结果。 */

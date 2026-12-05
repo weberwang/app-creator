@@ -1,0 +1,217 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+
+const MAX_BODY = 1024 * 1024;
+const CAPABILITY = /^[a-f0-9]{64}$/;
+const HANDOFF_TIMEOUT = 25000;
+
+/** 使用系统默认浏览器打开编辑器，调用方可在失败时显示链接。 */
+async function launchDefaultBrowser(url) {
+  const command = process.platform === 'win32' ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
+  await new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('error', reject);
+    child.once('spawn', () => { child.unref(); resolve(); });
+  });
+}
+
+/** 控制接口只接受带有限大小的 JSON，避免无界缓冲。 */
+async function readJsonBody(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) throw new Error('请求格式无效');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new Error('请求内容过大');
+    chunks.push(chunk);
+  }
+  const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('请求内容无效');
+  return data;
+}
+
+/** 每个插件进程维护唯一回环服务，编辑器访问凭证与聊天交接标识分离。 */
+export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff = () => false, launchBrowser = launchDefaultBrowser }) {
+  if (typeof readResource !== 'function' || typeof callTool !== 'function' || typeof allowHandoff !== 'function') {
+    throw new TypeError('编辑器需要资源、工具和交接处理函数');
+  }
+  const sessions = new Map();
+  const capabilities = new Map();
+  let server;
+  let starting;
+  let origin;
+
+  /** 查找会话，避免将浏览器能力用于聊天端交接。 */
+  function sessionFor(id) {
+    const session = sessions.get(id);
+    if (!session) throw new Error('编辑器会话不存在或已结束');
+    return session;
+  }
+
+  /** 将结果作为 JSON 输出，禁止浏览器缓存任何审阅数据。 */
+  function json(response, status, value) {
+    response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    response.end(JSON.stringify(value));
+  }
+
+  /** 确认 Codex 已接收对应消息后，再让编辑器显示交接成功。 */
+  function acknowledge(session, id) {
+    if (!id || session.handoffs[0]?.id !== id) return;
+    const delivered = session.handoffs.shift();
+    session.delivered.add(delivered.key);
+    for (const resolve of delivered.waiters) resolve(true);
+  }
+
+  /** 交接消息去重并等待宿主实际确认，避免重试产生重复消息。 */
+  async function queueHandoff(session, text) {
+    // 同一实体链接会反复提交新意见。只合并同一版快照中的重试。
+    const key = JSON.stringify([session.revision, text]);
+    if (session.delivered.has(key)) return {};
+    let entry = session.handoffs.find((item) => item.key === key);
+    if (!entry) {
+      entry = { id: randomUUID(), key, text, waiters: new Set() };
+      session.handoffs.push(entry);
+    }
+    const delivered = await new Promise((resolve) => {
+      const onDelivery = (value) => { clearTimeout(timer); entry.waiters.delete(onDelivery); resolve(value); };
+      const timer = setTimeout(() => onDelivery(false), HANDOFF_TIMEOUT);
+      timer.unref();
+      entry.waiters.add(onDelivery);
+    });
+    if (!delivered) throw new Error('审阅已保存，Codex 暂未接收继续请求，请重试');
+    return {};
+  }
+
+  /** 浏览器只能请求所属会话的快照、授权工具和经验证的交接。 */
+  async function execute(session, payload) {
+    if (payload.method === 'snapshot') return { snapshot: session.snapshot };
+    if (payload.method === 'tools/call') {
+      const { name, arguments: args } = payload.params ?? {};
+      if (typeof name !== 'string' || !name || !args || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具请求无效');
+      return callTool(name, args, session);
+    }
+    if (payload.method === 'ui/message') {
+      const { role, content } = payload.params ?? {};
+      const text = Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
+      if (role !== 'user' || typeof text !== 'string' || !text.trim() || text.length > 4000
+        || !(await allowHandoff(text, session))) throw new Error('当前审阅尚不能请求继续');
+      return queueHandoff(session, text);
+    }
+    throw new Error('当前操作不可用');
+  }
+
+  /** 只接受本机精确 Host、有效能力和同源写入，避免跨站请求操作项目。 */
+  async function respond(request, response) {
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    const expectedHost = new URL(origin).host;
+    if (request.headers.host !== expectedHost) return json(response, 403, { message: '请求来源无效' });
+    const pathname = new URL(request.url, origin).pathname;
+    const [, capability, resource, ...rest] = pathname.split('/');
+    const session = CAPABILITY.test(capability ?? '') && capabilities.get(capability);
+    if (!session || rest.length || !['', 'frame', 'rpc'].includes(resource ?? '')) return json(response, 404, { message: '编辑器会话不存在' });
+    if (request.method === 'GET' && pathname === `/${capability}`) {
+      // 补全尾斜杠，使相对资源和请求绑定当前能力路径。
+      response.writeHead(302, { Location: `/${capability}/`, 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
+    if (request.method === 'GET' && (resource === '' || resource === 'frame')) {
+      const html = resource === 'frame'
+        ? (await readResource(session.uri))?.contents?.[0]?.text
+        : await readFile(new URL('../../assets/workshop-local-editor-host.html', import.meta.url), 'utf8');
+      if (typeof html !== 'string') return json(response, 404, { message: '编辑器资源不可用' });
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'" });
+      response.end(html);
+      return;
+    }
+    if (request.method !== 'POST' || resource !== 'rpc' || request.headers.origin !== origin) return json(response, 403, { message: '请求来源无效' });
+    try {
+      const value = await execute(session, await readJsonBody(request));
+      json(response, 200, value);
+    } catch (error) {
+      json(response, 400, { message: error.message || '操作失败' });
+    }
+  }
+
+  /** 首次打开才启动服务，并复用并发请求已创建的监听器。 */
+  async function ensureServer() {
+    if (origin) return;
+    if (!starting) {
+      starting = new Promise((resolve, reject) => {
+        server = createServer((request, response) => {
+          void respond(request, response).catch(() => json(response, 500, { message: '编辑器暂时不可用' }));
+        });
+        // 已打开的浏览器连接不应阻止 MCP 标准输入结束后退出。
+        server.on('connection', (socket) => socket.unref());
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+          origin = `http://127.0.0.1:${server.address().port}`;
+          server.unref();
+          resolve();
+        });
+      }).finally(() => { starting = undefined; });
+    }
+    await starting;
+  }
+
+  return {
+    /** 卡片创建时保留独立快照，并将敏感浏览器能力留在服务端。 */
+    register({ uri, snapshot, scope }) {
+      if (typeof uri !== 'string' || !uri.startsWith('ui://') || !snapshot || typeof snapshot !== 'object') throw new Error('编辑器会话信息无效');
+      const id = randomBytes(32).toString('hex');
+      const capability = randomBytes(32).toString('hex');
+      const session = { uri, snapshot, scope, revision: 0, handoffs: [], delivered: new Set(), capability };
+      sessions.set(id, session);
+      capabilities.set(capability, session);
+      return id;
+    },
+
+    /** 首次打开前允许调用方校验并保存选中的审阅，失败时提供可复制地址。 */
+    async open(editorId, prepare) {
+      const session = sessionFor(editorId);
+      if (prepare !== undefined) {
+        if (typeof prepare !== 'function') throw new TypeError('编辑器准备函数无效');
+        prepare(session);
+      }
+      await ensureServer();
+      const url = `${origin}/${session.capability}/`;
+      try {
+        await launchBrowser(url);
+        return { url, opened: true };
+      } catch {
+        return { url, opened: false };
+      }
+    },
+
+    /** 获取待交接消息，确认后出队并返回当前内容修订号。 */
+    handoff(editorId, ackId, knownRevision = 0) {
+      const session = sessionFor(editorId);
+      acknowledge(session, ackId);
+      const entry = session.handoffs[0];
+      return { handoff: entry ? { id: entry.id, text: entry.text } : null, revision: session.revision,
+        ...(session.revision > 0 && session.revision !== knownRevision ? { snapshot: session.snapshot } : {}) };
+    },
+
+    /** 结束 MCP 进程或测试时关闭监听并解除等待。 */
+    async close() {
+      if (starting) await starting;
+      for (const session of sessions.values()) {
+        for (const entry of session.handoffs) for (const resolve of entry.waiters) resolve(false);
+      }
+      sessions.clear();
+      capabilities.clear();
+      if (server) {
+        const closing = new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+        server.closeAllConnections();
+        await closing;
+      }
+      server = undefined;
+      origin = undefined;
+    },
+  };
+}

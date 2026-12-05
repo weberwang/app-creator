@@ -664,6 +664,12 @@
     elements.handoff.addEventListener('click', () => { void handoff(); });
     elements.randomPalette.addEventListener('click', () => { void requestRandomPalette(); });
     elements.researchOnline.addEventListener('click', () => { void requestOnlineResearch(); });
+    // 风格变更由编辑器保存，卡片收到有效快照后只刷新显示。
+    window.addEventListener('workshop-editor-updated', ({ detail }) => {
+      if (!snapshot || !validSnapshot(detail)) return;
+      snapshot = null;
+      openResult({ structuredContent: detail });
+    });
     window.addEventListener('message', receive);
 
     /** 和宿主建立连接后等待实际审阅内容。 */

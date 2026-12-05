@@ -46,7 +46,7 @@ export const appWorkshopTools = [
   {
     name: ENTITY_FILE_TOOL,
     title: '数据实体审阅',
-    description: '在当前 Codex 标签页中查看和修改 V1 数据实体。',
+    description: '在当前 Codex 标签页中预览 V1 数据实体，并从预览打开本机编辑器。',
     inputSchema: {
       type: 'object', required: ['file'],
       properties: {
@@ -161,16 +161,22 @@ export const appWorkshopResources = [
 ];
 
 /** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
-export async function readAppWorkshopResource(uri) {
+export async function readAppWorkshopResource(uri, { codexPreview = false } = {}) {
   const result = await readWorkshopView(uri);
   const [content] = result.contents;
   const marker = '<!-- WORKSHOP_REVIEW_TABS -->';
-  if (!content.text.includes(marker)) return result;
-  const [style, script] = await Promise.all([
-    readFile(new URL('../../assets/workshop-review-tabs.css', import.meta.url), 'utf8'),
-    readFile(new URL('../../assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
-  ]);
-  content.text = content.text.replace(marker, () => `<style>${style}</style><script>${script}</script>`);
+  if (content.text.includes(marker)) {
+    const [style, script] = await Promise.all([
+      readFile(new URL('../../assets/workshop-review-tabs.css', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
+    ]);
+    content.text = content.text.replace(marker, () => `<style>${style}</style><script>${script}</script>`);
+  }
+  if (codexPreview) {
+    // 同一审阅页在浏览器中保留编辑功能，只有 Codex 资源启用只读预览层。
+    const preview = await readFile(new URL('../../assets/workshop-editor-preview.js', import.meta.url), 'utf8');
+    content.text = content.text.replace('</head>', () => `<script>${preview}</script></head>`);
+  }
   return result;
 }
 

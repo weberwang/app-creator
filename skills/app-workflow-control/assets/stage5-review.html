@@ -431,6 +431,12 @@
     elements.feedback.addEventListener('input', renderStatus);
     elements.approve.addEventListener('click', () => { void submit(); });
     elements.handoff.addEventListener('click', () => { void handoff(); });
+    // 在当前审阅会话内接收编辑器回传，避免处理其他卡片的快照。
+    window.addEventListener('workshop-editor-updated', ({ detail }) => {
+      if (!snapshot || detail?.token !== snapshot.token || !Array.isArray(detail.items)) return;
+      snapshot = null;
+      openResult({ structuredContent: detail });
+    });
     window.addEventListener('message', receive);
 
     /** 宿主握手完成后等待展示工具传入审阅快照。 */

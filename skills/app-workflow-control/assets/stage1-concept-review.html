@@ -362,6 +362,12 @@
     elements.feedback.addEventListener('input', render);
     elements.approve.addEventListener('click', () => { void submit(); });
     elements.handoff.addEventListener('click', () => { void handoff(); });
+    // 独立编辑器保存后用有效快照更新预览，不重复触发交接。
+    window.addEventListener('workshop-editor-updated', ({ detail }) => {
+      if (!snapshot || !validSnapshot(detail)) return;
+      snapshot = null;
+      openResult({ structuredContent: detail });
+    });
     window.addEventListener('message', receive);
 
     /** 先与宿主建立连接，再等待实际审阅数据。 */

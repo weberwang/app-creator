@@ -212,6 +212,16 @@
     let reviewResetButton = null;
     elements.resetPanel.hidden = true;
 
+    /** 保留当前项目浏览层级，供独立编辑器定位同一张审阅。 */
+    function rememberSelection() {
+      window.workshopEditorPreview?.setSelection({
+        ...(selectedStageId && { stageId: selectedStageId }),
+        ...(selectedStageId === 'scene-production' && selectedModulePath && { workItemPath: selectedModulePath }),
+        ...(selectedStageId === 'scene-production' && selectedVisualStage && { visualStage: selectedVisualStage }),
+        ...(selectedReviewId && { reviewId: selectedReviewId }),
+      });
+    }
+
     /** 预览及执行期间锁定表单和工作项选择，结果始终对应用户确认的范围。 */
     function setResetBusy(value) {
       resetBusy = value;
@@ -360,6 +370,7 @@
         typeof review?.id === 'string' && typeof review?.title === 'string' && typeof review?.workItemPath === 'string') : [];
       const selected = activeReviews.find(({ id }) => id === selectedReviewId) || activeReviews[0];
       selectedReviewId = selected?.id || '';
+      rememberSelection();
       elements.reviewTabs.hidden = activeReviews.length < 2;
       reviewResetButton = null;
       for (const review of activeReviews) {
@@ -465,6 +476,7 @@
         selectedReviewId = '';
       }
       selectedStageId = stageId;
+      rememberSelection();
       const version = ++previewVersion;
       elements.previewTitle.textContent = stage.label;
       elements.previewStatus.textContent = '正在读取审阅结果…';
@@ -554,5 +566,14 @@
     elements.refresh.addEventListener('click', () => { if (!resetBusy) void refresh(); });
     render(snapshot);
     root.hidden = false;
+    // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
+    const initialSelection = snapshot.editorSelection;
+    if (initialSelection && snapshot.stages.some(({ id }) => id === initialSelection.stageId)) {
+      selectedModulePath = initialSelection.workItemPath || '';
+      selectedVisualStage = initialSelection.visualStage || '';
+      selectedReviewId = initialSelection.reviewId || '';
+      void selectStage(initialSelection.stageId);
+    }
+    window.refreshWorkshopEditorPreview = () => { void refresh(); };
   }
 </script>

@@ -335,6 +335,12 @@
     elements.feedback.addEventListener('input', render);
     elements.handoff.addEventListener('click', () => { void handoff(); });
     elements.research.addEventListener('click', () => { void requestOnlineResearch(); });
+    // 只有同一审阅令牌的有效快照才能刷新草图。
+    window.addEventListener('workshop-editor-updated', ({ detail }) => {
+      if (!snapshot || detail?.token !== snapshot.token || !Array.isArray(detail.sketches)) return;
+      snapshot = null;
+      openResult({ structuredContent: detail });
+    });
     window.addEventListener('message', receive);
 
     /** 挂载后等待宿主提供当前工具结果。 */

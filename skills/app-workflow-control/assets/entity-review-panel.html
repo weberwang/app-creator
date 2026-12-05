@@ -239,6 +239,7 @@
     /** 刷新或提交后保留当前标签；实体已移除时切到第一项。 */
     function acceptState(state) {
       currentState = state;
+      window.workshopEditorPreview?.setSession(state);
       if (Array.isArray(state.entities) && !state.entities.some(({ key }) => key === selectedKey)) {
         selectedKey = state.entities[0]?.key || null;
       }
@@ -717,6 +718,11 @@
       try { await continueWorkflow(selectedToken); } finally { busy = false; render(); }
     });
     elements.handoff.addEventListener('click', () => { void requestHandoff(); });
+    // 编辑器保存后重新读取实体记录，保持当前标签与真实审阅一致。
+    window.addEventListener('workshop-editor-updated', () => {
+      if (selectedToken) void refreshState();
+      if (projectView) window.refreshWorkshopEditorPreview?.();
+    });
     window.addEventListener('message', receive);
 
     /** 文件与项目界面都等待宿主通知，首屏直接使用各自的上下文。 */

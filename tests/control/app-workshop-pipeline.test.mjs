@@ -485,11 +485,15 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   const applyReviewReset = tools.find(({ name }) => name === 'apply_app_workshop_review_reset');
   assert.equal(applyReviewReset.annotations.destructiveHint, true);
   assert.deepEqual(applyReviewReset._meta.ui.visibility, ['app']);
+  for (const name of ['open_workshop_editor', 'read_workshop_editor_handoff']) {
+    assert.deepEqual(tools.find((tool) => tool.name === name)._meta.ui.visibility, ['app']);
+  }
   assert.equal(entry.title, '打开当前项目的工作流');
   assert.ok(entry.inputSchema.required.includes('projectPath'));
   assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
   assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
   assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
+  assert.match(replies.get(3).structuredContent.editorSession, /^[a-f0-9]{64}$/);
   assert.deepEqual(replies.get(4).structuredContent.workItems.map(({ id }) => id), ['second-project']);
   assert.ok(replies.get(5).structuredContent.outputs.some(({ path, html }) => path === plan && html.includes('第二项目')));
   assert.equal(replies.get(6).isError, true);
@@ -498,4 +502,5 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   assert.equal(replies.get(12).isError, true);
   assert.match(replies.get(11).contents[0].text, /read_app_workshop_stage/);
   assert.match(replies.get(11).contents[0].text, /apply_app_workshop_review_reset/);
+  assert.match(replies.get(11).contents[0].text, /打开工坊编辑器/);
 });

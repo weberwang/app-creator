@@ -179,6 +179,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const projectResult = replies.find(({ id }) => id === 6).result;
   assert.deepEqual(projectResult._meta.ui, projectWorkshop._meta.ui);
   assert.deepEqual(projectResult.structuredContent.workItems.map(({ id }) => id), ['scene']);
+  assert.match(projectResult.structuredContent.editorSession, /^[a-f0-9]{64}$/);
   const [projectResource] = replies.find(({ id }) => id === 17).result.contents;
   assert.equal(projectResource.uri, projectWorkshop._meta.ui.resourceUri);
   assert.match(projectResource.text, /const projectView = true;/);
@@ -188,12 +189,15 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(resource.mimeType, 'text/html;profile=mcp-app');
   assert.match(resource.text, /read_app_workshop/);
   assert.match(resource.text, /read_app_workshop_stage/);
+  assert.match(resource.text, /open_workshop_editor/);
+  assert.ok(existsSync(join(output, 'skills/app-workflow-control/assets/workshop-local-editor-host.html')));
   assert.match(resource.text, /App 制作工坊/);
   assert.match(resource.text, /const fileView = false;/);
   const [fileResource] = replies.find(({ id }) => id === 5).result.contents;
   assert.equal(fileResource.mimeType, resource.mimeType);
   assert.match(fileResource.text, /const fileView = true;/);
   assert.match(fileResource.text, /ui\/notifications\/tool-result/);
+  assert.match(fileResource.text, /window\.workshopEditorPreview/);
   const [sketchResource] = replies.find(({ id }) => id === 7).result.contents;
   assert.equal(sketchResource.uri, sketchCard._meta.ui.resourceUri);
   assert.equal(sketchResource.mimeType, resource.mimeType);

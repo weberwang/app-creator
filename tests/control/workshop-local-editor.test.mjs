@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import test from 'node:test';
+import { setImmediate as nextEventLoop } from 'node:timers/promises';
+import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scripts/runtime/workshop-local-editor.mjs';
+
+/** 构造同源请求，让测试走真实 HTTP 边界而不打开浏览器。 */
+function callEditor(url, method, params, origin = new URL(url).origin) {
+  return fetch(new URL('rpc', url), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify({ method, ...(params ? { params } : {}) }),
+  });
+}
+
+/** 使用原生 HTTP 请求模拟伪造 Host，覆盖普通 fetch 无法设置的头。 */
+function requestWithHost(url, host) {
+  return new Promise((resolve, reject) => {
+    const pending = request(url, { headers: { host } }, (response) => {
+      response.resume();
+      response.on('end', () => resolve(response.statusCode));
+    });
+    pending.on('error', reject);
+    pending.end();
+  });
+}
+
+test('编辑器复用回环服务并隔离不同审阅会话', async (t) => {
+  const opened = [];
+  const calls = [];
+  const editor = createWorkshopLocalEditor({
+    readResource: async (uri) => ({ contents: [{ text: `<!doctype html><p>${uri}</p>` }] }),
+    launchBrowser: async (url) => { opened.push(url); },
+    callTool: async (name, args, session) => {
+      calls.push({ name, args, scope: session.scope });
+      session.snapshot = { ...session.snapshot, saved: args.value };
+      session.revision += 1;
+      return { structuredContent: { saved: args.value } };
+    },
+  });
+  t.after(() => editor.close());
+  const firstId = editor.register({ uri: 'ui://review/first', snapshot: { title: '审阅一' }, scope: { project: '项目一' } });
+  const secondId = editor.register({ uri: 'ui://review/second', snapshot: { title: '审阅二' }, scope: { project: '项目二' } });
+  const [first, second] = await Promise.all([editor.open(firstId), editor.open(secondId)]);
+
+  assert.notEqual(firstId, secondId);
+  assert.notEqual(first.url, second.url);
+  assert.equal(new URL(first.url).hostname, '127.0.0.1');
+  assert.equal(new URL(first.url).origin, new URL(second.url).origin);
+  assert.deepEqual(opened.sort(), [first.url, second.url].sort());
+  assert.equal(first.opened, true);
+
+  const frame = await fetch(new URL('frame', first.url));
+  assert.equal(frame.status, 200);
+  assert.match(frame.headers.get('cache-control'), /no-store/);
+  assert.match(await frame.text(), /ui:\/\/review\/first/);
+  const secondSnapshot = await callEditor(second.url, 'snapshot');
+  assert.deepEqual(await secondSnapshot.json(), { snapshot: { title: '审阅二' } });
+
+  const saved = await callEditor(first.url, 'tools/call', { name: 'save_review', arguments: { value: '修改结果' } });
+  assert.deepEqual(await saved.json(), { structuredContent: { saved: '修改结果' } });
+  assert.deepEqual(calls, [{ name: 'save_review', args: { value: '修改结果' }, scope: { project: '项目一' } }]);
+  assert.deepEqual(editor.handoff(firstId, undefined, 0), {
+    handoff: null, revision: 1, snapshot: { title: '审阅一', saved: '修改结果' },
+  });
+  assert.deepEqual(editor.handoff(firstId, undefined, 1), { handoff: null, revision: 1 });
+  assert.deepEqual(editor.handoff(secondId), { handoff: null, revision: 0 });
+});
+
+test('编辑器拒绝跨站请求、伪造 Host 和无效会话能力', async (t) => {
+  const calls = [];
+  const editor = createWorkshopLocalEditor({
+    readResource: async () => ({ contents: [{ text: '<!doctype html><p>审阅</p>' }] }),
+    launchBrowser: async () => {},
+    callTool: async (...args) => { calls.push(args); return {}; },
+  });
+  t.after(() => editor.close());
+  const id = editor.register({ uri: 'ui://review/current', snapshot: { title: '审阅' }, scope: {} });
+  const { url } = await editor.open(id);
+  const params = { name: 'save_review', arguments: { value: '伪造' } };
+  const crossOrigin = await callEditor(url, 'tools/call', params, 'https://example.invalid');
+  assert.equal(crossOrigin.status, 403);
+  const missingOrigin = await fetch(new URL('rpc', url), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ method: 'tools/call', params }),
+  });
+  assert.equal(missingOrigin.status, 403);
+  assert.equal(await requestWithHost(url, 'attacker.invalid'), 403);
+  const invalidUrl = new URL(url);
+  invalidUrl.pathname = `/${'0'.repeat(64)}/rpc`;
+  const invalidCapability = await fetch(invalidUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: invalidUrl.origin },
+    body: JSON.stringify({ method: 'tools/call', params }),
+  });
+  assert.equal(invalidCapability.status, 404);
+  assert.deepEqual(calls, []);
+});
+
+test('继续请求等待对应确认，并合并同一请求的并发重试', { timeout: 10000 }, async (t) => {
+  let permittedCount = 0;
+  let releaseAttempts;
+  let releaseNext;
+  const attemptsReceived = new Promise((resolve) => { releaseAttempts = resolve; });
+  const nextReceived = new Promise((resolve) => { releaseNext = resolve; });
+  const editor = createWorkshopLocalEditor({
+    readResource: async () => ({ contents: [{ text: '<!doctype html><p>审阅</p>' }] }),
+    launchBrowser: async () => {},
+    callTool: async (_name, _args, session) => { session.revision += 1; return {}; },
+    allowHandoff: async (text, session) => {
+      if (text !== '继续处理审阅' || session.scope.project !== '项目一') return false;
+      permittedCount += 1;
+      if (permittedCount === 2) releaseAttempts();
+      if (permittedCount === 3) releaseNext();
+      return true;
+    },
+  });
+  t.after(() => editor.close());
+  const firstId = editor.register({ uri: 'ui://review/first', snapshot: {}, scope: { project: '项目一' } });
+  const secondId = editor.register({ uri: 'ui://review/second', snapshot: {}, scope: { project: '项目二' } });
+  const [{ url: firstUrl }, { url: secondUrl }] = await Promise.all([editor.open(firstId), editor.open(secondId)]);
+  const message = { role: 'user', content: [{ type: 'text', text: '继续处理审阅' }] };
+  const refused = await callEditor(secondUrl, 'ui/message', message);
+  assert.equal(refused.status, 400);
+  assert.equal(editor.handoff(secondId).handoff, null);
+
+  const firstRequest = callEditor(firstUrl, 'ui/message', message);
+  const retryRequest = callEditor(firstUrl, 'ui/message', message);
+  await attemptsReceived;
+  await nextEventLoop();
+  const pending = editor.handoff(firstId).handoff;
+  assert.equal(pending.text, '继续处理审阅');
+  assert.equal(editor.handoff(firstId).handoff.id, pending.id);
+  assert.equal(editor.handoff(firstId, 'wrong-ack').handoff.id, pending.id);
+  assert.equal(editor.handoff(secondId, pending.id).handoff, null);
+  assert.equal(editor.handoff(firstId, pending.id).handoff, null);
+  const [firstResult, retryResult] = await Promise.all([firstRequest, retryRequest]);
+  assert.equal(firstResult.status, 200);
+  assert.equal(retryResult.status, 200);
+  assert.deepEqual(await firstResult.json(), {});
+  assert.deepEqual(await retryResult.json(), {});
+  assert.equal(editor.handoff(firstId, pending.id).handoff, null);
+
+  await callEditor(firstUrl, 'tools/call', { name: 'save_review', arguments: {} });
+  const nextRequest = callEditor(firstUrl, 'ui/message', message);
+  await nextReceived;
+  await nextEventLoop();
+  const next = editor.handoff(firstId).handoff;
+  assert.equal(next.text, pending.text);
+  assert.notEqual(next.id, pending.id);
+  assert.equal(editor.handoff(firstId, next.id).handoff, null);
+  assert.equal((await nextRequest).status, 200);
+});
+
+test('浏览器启动失败时保留可手动打开的编辑器地址', async (t) => {
+  const editor = createWorkshopLocalEditor({
+    readResource: async () => ({ contents: [{ text: '<!doctype html><p>审阅</p>' }] }),
+    callTool: async () => ({}),
+    launchBrowser: async () => { throw new Error('浏览器启动失败'); },
+  });
+  t.after(() => editor.close());
+  const id = editor.register({ uri: 'ui://review/current', snapshot: {}, scope: {} });
+  const { url, opened } = await editor.open(id);
+  assert.equal(opened, false);
+  assert.equal(new URL(url).hostname, '127.0.0.1');
+  assert.equal((await callEditor(url, 'snapshot')).status, 200);
+});
