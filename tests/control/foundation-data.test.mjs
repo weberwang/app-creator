@@ -91,7 +91,7 @@ test('阶段 4 清单允许 UTF-8 BOM，确认后仍按真实文件摘要冻结'
   assert.deepEqual((await readWork(repo, workPath)).globalDataRef, await frozenReview(repo, dataPath));
 });
 
-test('全局实体沿用 V1 的修改和删除请求，最后一个实体移除后仍可统一确认', async (t) => {
+test('全局实体可新增、修改或删除属性，最后一个实体移除后仍可统一确认', async (t) => {
   const { repo, workPath, work } = await setup(t);
   await putFoundationDataFixture(repo, work, [sharedRecord()]);
   const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
@@ -113,9 +113,30 @@ test('全局实体沿用 V1 的修改和删除请求，最后一个实体移除�
   plan.dataLayer.records[0].fields[0].meaning = '重启可恢复的关卡';
   await putJson(repo, target.planPath, plan);
   await resolveEntityDecision(repo, target, { requestId: request.id, keys: [entity.key] }, { binding });
-  const refreshed = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token });
+  let refreshed = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token });
   assert.equal(refreshed.entities[0].fields[0].meaning, '重启可恢复的关卡');
   assert.equal(refreshed.pendingCount, 0);
+  assert.equal(refreshed.canFinalize, true);
+  const addition = await submit({
+    planSha256: refreshed.planSha256, key: entity.key, sha256: refreshed.entities[0].sha256,
+    action: 'add_field', description: '记录首次通关时间，用于计算通关排名。',
+  });
+  const [addRequest] = addition.entities[0].pendingFieldChanges;
+  assert.equal(addRequest.action, 'add');
+  assert.equal(addition.canFinalize, false);
+  await assert.rejects(resolveEntityDecision(repo, target, {
+    requestId: addRequest.requestId, keys: [entity.key], fieldIds: ['firstClearAt'],
+  }, { binding }), /尚未写回/);
+  plan.dataLayer.records[0].fields.push({ id: 'firstClearAt', type: '时间', meaning: '首次通关时间，用于计算排名' });
+  await putJson(repo, target.planPath, plan);
+  await assert.rejects(resolveEntityDecision(repo, target, {
+    requestId: addRequest.requestId, keys: [entity.key], fieldIds: ['level'],
+  }, { binding }), /实际写回/);
+  await resolveEntityDecision(repo, target, {
+    requestId: addRequest.requestId, keys: [entity.key], fieldIds: ['firstClearAt'],
+  }, { binding });
+  refreshed = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token });
+  assert.equal(refreshed.entities[0].fields[1].id, 'firstClearAt');
   assert.equal(refreshed.canFinalize, true);
   const deletion = await submit({
     planSha256: refreshed.planSha256, key: entity.key, sha256: refreshed.entities[0].sha256,

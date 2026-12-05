@@ -490,6 +490,52 @@ test('从原生表单发起的新增属性可在审阅卡中查看并撤销', as
   assert.equal(panel.getNode('entity-delete').disabled, false);
 });
 
+test('自然语言新增请求随实体保留草稿，保存后由整卡确认交接', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const { entity, ...snapshot } = entityState('报名记录');
+  const first = { ...entity, status: 'pending', pendingFieldChanges: [] };
+  const second = { ...first, key: 'record:payment', name: '付款记录' };
+  const initial = { ...snapshot, pendingCount: 0, canFinalize: true, entities: [first, second] };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
+  const form = panel.getNode('field-add-form');
+  const input = panel.getNode('field-add-description');
+  const confirm = panel.getNode('finalize');
+  const description = '记录首次报名时间，用于按提交顺序确认资格。';
+  panel.getNode('field-add').dispatch('click');
+  assert.equal(form.hidden, false);
+  assert.equal(panel.getNode('field-add-save').disabled, true);
+  input.value = `  ${description}  `;
+  input.dispatch('input');
+  assert.equal(confirm.disabled, true);
+  assert.equal(panel.getNode('entity-delete').disabled, true);
+  const tabs = panel.getNode('entity-tabs').children;
+  tabs[1].dispatch('click');
+  assert.equal(form.hidden, true);
+  assert.equal(confirm.disabled, true);
+  tabs[0].dispatch('click');
+  assert.equal(input.value.trim(), description);
+  form.dispatch('submit');
+  const args = panel.current().params.arguments;
+  assert.deepEqual({ ...args }, {
+    token: initial.token, planSha256: initial.planSha256, key: first.key, sha256: first.sha256, action: 'add_field', description,
+  });
+  await panel.deliver({ id: panel.current().id, error: { message: '保存失败，请重试' } });
+  assert.equal(input.value.trim(), description);
+  form.dispatch('submit');
+  await panel.deliver({ id: panel.current().id, result: { structuredContent: {
+    ...initial, pendingCount: 1, canFinalize: false, entities: [{ ...first, status: 'change-requested',
+      pendingFieldChanges: [{ action: 'add', description, requestId: 'new-field' }],
+    }, second],
+  } } });
+  assert.equal(form.hidden, true);
+  assert.match(panel.getNode('detached-field-requests').children[0].textContent, /记录首次报名时间/u);
+  assert.equal(confirm.disabled, false);
+  confirm.dispatch('click');
+  assert.equal(panel.current().method, 'ui/message');
+  assert.match(panel.current().params.content[0].text, /处理卡片中的待回写请求/u);
+});
+
 test('全局实体与 V1 模块实体共用契约详情、属性表格和卡内确认', async () => {
   for (const scope of [{}, { reviewScope: 'global', checkedFlows: [{ id: 'resume', description: '恢复存档' }] }]) {
     const panel = await createPanel(ENTITY_FILE_URI);

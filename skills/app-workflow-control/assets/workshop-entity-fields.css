@@ -13,3 +13,6 @@
 .field-note { display: block; color: GrayText; margin-top: 6px; white-space: pre-wrap; }
 .field-note[hidden] { display: none; }
 .entity-review-actions { margin-top: 10px; }
+.field-add-form { margin-top: 12px; }
+.field-add-form label { display: block; font-weight: 600; margin-bottom: 6px; }
+.field-add-form textarea { display: block; }

@@ -296,6 +296,28 @@ test('阶段 3 的全局数据章节统一展示说明和属性表，可提交�
   entityTabs[0].dispatch('click');
   assert.equal(instance.getNode('global-entity-title').textContent, '玩家进度');
   assert.equal(instance.getNode('entity-description').textContent, '用于恢复玩家进度。');
+  instance.getNode('field-add').dispatch('click');
+  const additionInput = instance.getNode('field-add-description');
+  additionInput.value = '记录首次通关时间';
+  additionInput.dispatch('input');
+  assert.equal(instance.getNode('approve').disabled, true);
+  entityTabs[1].dispatch('click');
+  assert.equal(instance.getNode('approve').disabled, true);
+  entityTabs[0].dispatch('click');
+  assert.equal(additionInput.value, '记录首次通关时间');
+  instance.getNode('field-add-form').dispatch('submit');
+  assert.equal(instance.current().params.arguments.id, 'global-entity:progress:add-field');
+  assert.equal(instance.current().params.arguments.operation, 'add');
+  assert.equal(instance.current().params.arguments.description, '记录首次通关时间');
+  const addition = { id: 'global-entity:progress:add-field:request1', targetId: 'global-entity:progress:add-field',
+    label: '玩家进度 / 属性', operation: 'add', description: '记录首次通关时间' };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [addition] } } });
+  assert.match(instance.getNode('detached-field-requests').children[0].textContent, /记录首次通关时间/u);
+  assert.equal(instance.getNode('entity-delete').disabled, true);
+  instance.getNode('detached-field-requests').children[0].children[0].dispatch('click');
+  assert.equal(instance.current().params.arguments.id, addition.id);
+  assert.equal(instance.current().params.arguments.operation, 'clear');
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [] } } });
   const fieldRows = () => instance.getNode('fields').children;
   const buttons = (index) => fieldRows()[index].children[3].children[0].children;
   assert.equal(fieldRows().length, 2);

@@ -180,7 +180,7 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
 
   /** 等服务器保存成功后才更新标签状态，失败则保留草稿。 */
   async function persist(id, operation, feedback, change) {
-    if (!state || blocked || state.busy || !id || (operation === 'edit' && !feedback)) return false;
+    if (!state || blocked || state.busy || !id || (['edit', 'add'].includes(operation) && !feedback)) return false;
     const session = state;
     const token = session.token;
     session.busy = true;
@@ -254,7 +254,7 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
     },
     /** 组装最终结果，不把尚未保存的文字提交为真实反馈。 */
     feedback() {
-      const actions = { edit: '修改', delete: '删除' };
+      const actions = { edit: '修改', delete: '删除', add: '新增' };
       return (state?.edits || []).filter(({ operation }) => Object.hasOwn(actions, operation)).map((item) =>
         `${actions[item.operation]}「${item.label}」[${item.id}]${item.description ? `：${item.description}` : ''}`).join('\n');
     },

@@ -323,7 +323,7 @@
           id, name: title, type: fieldType, meaning: description, meaningHtml: descriptionHtml,
         }));
         const ids = new Set(fields.map(({ id }) => id));
-        const pendingFieldChanges = edits.filter(({ id }) => ids.has(id))
+        const pendingFieldChanges = edits.filter(({ id, targetId }) => ids.has(id) || targetId === `${selected.id}:add-field`)
           .map(({ id, operation, description }) => ({ fieldId: id, requestId: id, action: operation, description }));
         globalEntityForReview = {
           key: selected.id, description: selected.description, descriptionHtml: selected.descriptionHtml,
@@ -342,9 +342,9 @@
     async function submitGlobalEntityAction(action, { fieldId, requestId, description }, onSuccess) {
       const entity = globalEntityForReview;
       if (!entity) return;
-      const operation = { edit_field: 'edit', delete_field: 'delete', delete_entity: 'delete', cancel_request: 'clear' }[action];
-      const id = action === 'delete_entity' ? entity.key : requestId ?? fieldId;
-      const belongs = action === 'delete_entity' || entity.fields.some((field) => field.id === fieldId)
+      const operation = { edit_field: 'edit', delete_field: 'delete', add_field: 'add', delete_entity: 'delete', cancel_request: 'clear' }[action];
+      const id = action === 'delete_entity' ? entity.key : action === 'add_field' ? `${entity.key}:add-field` : requestId ?? fieldId;
+      const belongs = action === 'delete_entity' || action === 'add_field' || entity.fields.some((field) => field.id === fieldId)
         || (action === 'cancel_request' && (entity.pendingEntityChange?.id === requestId
           || entity.pendingFieldChanges.some((change) => change.requestId === requestId)));
       if (!operation || !belongs) return;
@@ -366,6 +366,7 @@
     /** 多个审阅区共享已保存意见，但各自的未保存草稿均阻止整卡提交。 */
     function pendingEdits() {
       return tabEdits.pending() || sectionEdits.pending() || childEdits.pending()
+        || globalEntityReview.hasPendingAdditionDraft()
         || [...globalFieldDrafts.values()].some(({ description, original }) => description !== original);
     }
 

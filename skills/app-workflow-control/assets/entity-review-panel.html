@@ -268,6 +268,7 @@
           finalize: '已完成统一确认。',
           edit_field: '属性修改已提交，等待 Codex 回写。',
           delete_field: '属性删除已提交，等待 Codex 回写。',
+          add_field: '新增属性请求已保存，点击确认后交给 Codex 回写。',
           delete_entity: '实体删除已提交，等待 Codex 回写。',
           cancel_request: '已撤销待回写请求。',
         };
@@ -335,7 +336,8 @@
       const pendingCount = Number(currentState.pendingCount) || 0;
       const finalized = Boolean(finalizedAt || currentState.frozen);
       const all = entities || (entity ? [entity] : []);
-      const draftKeys = new Set(finalized ? [] : all.filter((item) => workshopEntityHasFieldDraft(item, fieldDrafts)).map(({ key }) => key));
+      const draftKeys = new Set(finalized ? [] : all.filter((item) => workshopEntityHasFieldDraft(item, fieldDrafts)
+        || entityReview.hasAdditionDraft(item)).map(({ key }) => key));
       entityReview.syncDelete({ entity: selectedEntity(), busy, frozen: finalized, fieldDrafts });
       renderTabs(entities || [], finalized, draftKeys);
       elements.finalize.textContent = continueFailed && finalized ? '继续处理' : '确认';
@@ -344,8 +346,8 @@
       elements.finalize.disabled = busy || (finalized ? !continueFailed : draftKeys.size > 0 || (!pendingCount && !canFinalize));
       elements.finalNote.textContent = currentState.frozen ? '全局数据清单已冻结。'
         : finalized ? '当前方案已完成最终确认。'
-        : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
-            : draftKeys.size ? '请先保存或清除未提交的草稿。'
+        : draftKeys.size ? '请先保存或清除未提交的草稿。'
+            : pendingCount ? `还有 ${pendingCount} 项变更等待回写。`
             : canFinalize ? (currentState.reviewScope === 'global' ? '可以统一确认全局数据实体。' : '可以提交模块最终确认。')
               : currentState.entityRemoved ? '当前实体已移除，可从模块审阅卡继续处理其余实体。'
               : all.length ? '当前卡片等待处理。'

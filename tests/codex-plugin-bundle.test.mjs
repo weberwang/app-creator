@@ -178,7 +178,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(stage3View.text, /id="approve" type="button">确认<\/button>/u);
   assert.match(stage3View.text, /function createWorkshopEntityReview/u);
   assert.match(stage3View.text, /id="entity-delete"/u);
-  assert.doesNotMatch(stage3View.text, /id="add-form"/u);
+  assert.match(stage3View.text, /<\/table>[\s\S]*?id="field-add"[\s\S]*?<textarea id="field-add-description"/u);
   assert.equal(tools.find(({ name }) => name === 'read_stage3_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage3_review')._meta.ui.visibility, ['app']);
   const stage4Card = tools.find(({ name }) => name === 'show_stage4_style_review');

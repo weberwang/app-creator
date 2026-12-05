@@ -16,7 +16,16 @@
 <p id="empty-fields" class="field-note" hidden>当前实体没有属性。</p>
 <ul id="detached-field-requests" aria-label="待回写的属性请求" hidden></ul>
 <div class="actions entity-review-actions">
+  <button id="field-add" type="button" aria-controls="field-add-form">新增属性</button>
   <button id="entity-delete" type="button">删除实体</button>
   <button id="entity-revert" type="button" hidden>撤销实体请求</button>
 </div>
+<form id="field-add-form" class="field-add-form" hidden>
+  <label for="field-add-description">新增属性说明</label>
+  <textarea id="field-add-description" maxlength="4000" placeholder="例如：记录首次通关时间，用于计算通关排名。"></textarea>
+  <div class="actions entity-review-actions">
+    <button id="field-add-save" type="submit">保存新增请求</button>
+    <button id="field-add-cancel" type="button">取消</button>
+  </div>
+</form>
 <p id="entity-change-note" class="field-note" role="status" hidden></p>

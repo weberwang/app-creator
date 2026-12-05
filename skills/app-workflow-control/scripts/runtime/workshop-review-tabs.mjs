@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -10,13 +10,13 @@ const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const SCOPE = /^[a-f0-9]{64}$/;
 const MAX_FEEDBACK = 4000;
 const SAVE_TAB = 'save_workshop_review_tab';
-const TAB_OPERATIONS = ['edit', 'delete', 'clear'];
+const TAB_OPERATIONS = ['edit', 'delete', 'add', 'clear'];
 
 /** 仅审阅视图能保存当前稿件的标签操作。 */
 export const workshopReviewTabTools = [{
   name: SAVE_TAB,
   title: '保存当前审阅标签的操作',
-  description: '逐项保存修改、删除或撤销，整卡审阅由用户统一提交。',
+  description: '逐项保存修改、删除、新增属性或撤销，整卡审阅由用户统一提交。',
   _meta: { ui: { visibility: ['app'] } },
   inputSchema: {
     type: 'object', additionalProperties: false, required: ['token', 'id', 'operation'],
@@ -51,6 +51,7 @@ function visibleTabs(value) {
   const globalFields = (entities) => (entities || []).flatMap((entity) => [
     { id: entity.id, label: entity.title, fieldIds: (entity.children || []).map(({ id }) => id) },
     ...(entity.children || []).map((field) => ({ id: field.id, label: field.feedbackLabel ?? field.title, entityId: entity.id })),
+    { id: `${entity.id}:add-field`, label: `${entity.title} / 属性`, entityId: entity.id, addOnly: true },
   ]);
   if (value.reviewKind === 'technical-plan') {
     /** 章节意见跟随实际页签，数据章节允许删除实体及分别审阅其字段。 */
@@ -120,7 +121,8 @@ function readEdits(root, scope, binding) {
 /** 只收集当前稿件中允许的操作，顺序与方案页签和字段顺序一致。 */
 function orderedTechnicalEdits(tabs, edits) {
   const saved = new Map(edits.map((item) => [item.id, item]));
-  return tabs.flatMap(({ id, noteOnly, fieldIds }) => {
+  return tabs.flatMap(({ id, noteOnly, fieldIds, addOnly }) => {
+    if (addOnly) return edits.filter((item) => item.operation === 'add' && item.targetId === id);
     const edit = saved.get(id);
     if (edit?.operation === 'edit' && !fieldIds) return [edit];
     if (edit?.operation === 'delete' && !noteOnly) return [edit];
@@ -159,6 +161,8 @@ function savedEntry(args, tab) {
   const { id, operation, change } = args;
   const description = args.description?.trim();
   if (operation === 'edit' && !description) throw new WorkflowError('请填写标签修改说明');
+  if (operation === 'add' && !description) throw new WorkflowError('请填写新增属性说明');
+  if (operation === 'add' && change !== undefined) throw new WorkflowError('新增属性只接受说明');
   if (description?.length > MAX_FEEDBACK) throw new WorkflowError('标签修改说明超过 4000 字');
   const layoutChange = change?.action === 'layout' && operation === 'edit' && id === `layout:${change.id}`;
   if (change !== undefined && (typeof change !== 'object' || change === null || Array.isArray(change)
@@ -183,20 +187,29 @@ export async function saveWorkshopReviewTab(args, signal) {
     signal?.throwIfAborted();
     const { path, edits, submitted } = readEdits(root, scope, binding);
     if (submitted) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
-    const tab = tabs.find(({ id }) => id === args.id);
-    if (!tab) throw new WorkflowError('当前审阅不包含该标签操作');
+    const addition = args.operation === 'clear' ? edits.find(({ id, operation }) => id === args.id && operation === 'add') : undefined;
+    const tab = tabs.find(({ id }) => id === (addition?.targetId ?? args.id));
+    if (!tab || (tab.addOnly && args.operation !== 'add' && !addition) || (!tab.addOnly && args.operation === 'add')) {
+      throw new WorkflowError('当前审阅不包含该标签操作');
+    }
     if (tab.noteOnly && args.operation === 'delete') throw new WorkflowError('方案章节只支持填写修改说明');
     if (tab.fieldIds && args.operation === 'edit') throw new WorkflowError('实体只支持删除或撤销');
     let next = edits.filter(({ id }) => id !== args.id);
     if (args.operation !== 'clear') {
       // 在草稿锁内复核父子请求，防止两张卡片同时提交互相冲突的操作。
-      if (tab.fieldIds?.some((fieldId) => edits.some(({ id }) => id === fieldId))) {
+      if (tab.fieldIds && edits.some(({ id, targetId }) => tab.fieldIds.includes(id) || targetId === `${tab.id}:add-field`)) {
         throw new WorkflowError('请先撤销该实体已保存的属性操作');
       }
       if (tab.entityId && edits.some(({ id, operation }) => id === tab.entityId && operation === 'delete')) {
         throw new WorkflowError('请先撤销该实体的删除操作');
       }
-      next.push(savedEntry(args, tab));
+      const entry = savedEntry(args, tab);
+      if (tab.addOnly) {
+        if (edits.some(({ targetId, description }) => targetId === tab.id && description === entry.description)) {
+          throw new WorkflowError('相同的新增属性请求正在处理');
+        }
+        next.push({ ...entry, id: `${tab.id}:${randomUUID()}`, targetId: tab.id });
+      } else next.push(entry);
     }
     if (binding.scopedTechnicalPlan) next = orderedTechnicalEdits(tabs, next);
     // 最终反馈仍走已有审阅工具的长度合同，保存时给出即时错误。
@@ -242,11 +255,11 @@ export async function withWorkshopTabSubmission(args, operation) {
 
 /** 整卡提交只检查实际返工意见，旧稿件的逐项浏览决定不会阻断提交。 */
 function needsRework(edit) {
-  return edit.operation === 'edit' || edit.operation === 'delete';
+  return ['edit', 'delete', 'add'].includes(edit.operation);
 }
 
 /** 反馈同时注明稳定标识和用户看到的标题，便于回写准确对象。 */
 function formatWorkshopTabFeedback(edit) {
-  const action = { edit: '修改', delete: '删除' }[edit.operation];
+  const action = { edit: '修改', delete: '删除', add: '新增' }[edit.operation];
   return `${action}「${edit.label}」[${edit.id}]${edit.description ? `：${edit.description}` : ''}`;
 }

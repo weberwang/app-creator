@@ -18,7 +18,8 @@ export const SHOW_GLOBAL_ENTITIES_TOOL = 'show_stage4_global_entities';
 export const ENTITY_PANEL_UI = { resourceUri: ENTITY_FILE_URI };
 
 /** 面板操作对应已存在的 V1 审阅和回写流程。 */
-const ACTION = Object.freeze({ edit: 'edit_field', delete: 'delete_field', deleteEntity: 'delete_entity', cancel: 'cancel_request', finalize: 'finalize' });
+const ACTION = Object.freeze({ edit: 'edit_field', delete: 'delete_field', add: 'add_field',
+  deleteEntity: 'delete_entity', cancel: 'cancel_request', finalize: 'finalize' });
 const token = { type: 'string', pattern: '^[A-Za-z0-9_-]{32}$' };
 const sha = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 const string = { type: 'string' };
@@ -101,6 +102,8 @@ function panelDecision(args, entity) {
   if (action === ACTION.deleteEntity) return { ...base, deleteEntity: true };
   if (action === ACTION.delete) return { ...base, fieldChange: { action: 'delete', fieldId } };
   if (action === ACTION.edit) return { ...base, fieldChange: { action: 'edit', fieldId, description } };
+  // 新属性由回写环节从自然语言建模，此处只绑定目标实体和原始说明。
+  if (action === ACTION.add) return { ...base, fieldChange: { action: 'add', description } };
   throw new Error('不支持的数据实体审阅操作');
 }
 

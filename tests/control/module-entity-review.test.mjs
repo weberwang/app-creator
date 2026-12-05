@@ -80,7 +80,7 @@ test('插件展示 V1 交互卡片并限制项目内路径', { timeout: 15000 },
   ]);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_v1_entity_panel')._meta.ui.visibility, ['app']);
   const panelActions = tools.find(({ name }) => name === 'submit_v1_entity_panel').inputSchema.properties.action.enum;
-  assert.deepEqual(panelActions, ['edit_field', 'delete_field', 'delete_entity', 'cancel_request', 'finalize']);
+  assert.deepEqual(panelActions, ['edit_field', 'delete_field', 'add_field', 'delete_entity', 'cancel_request', 'finalize']);
   assert.deepEqual(success(list).entities.map(({ name }) => name), ['报名记录']);
   assert.equal(success(card).entity.fields[0].name, '状态');
   assert.equal(card._meta.ui.resourceUri, 'ui://app-workshop/entity-file.html');
@@ -98,6 +98,7 @@ test('卡片动作通过 MCP 写入数据属性请求', { timeout: 15000 }, asyn
   const actions = [
     { action: 'edit_field', fieldId: 'status', description: '加入处理中状态' },
     { action: 'delete_field', fieldId: 'status' },
+    { action: 'add_field', description: '记录首次报名提交的时间，用于按先后顺序分配名额。' },
   ];
   for (const args of actions) {
     const target = { planPath: `${args.action}.json`, reviewPath: `evidence/${args.action}.json` };
@@ -110,6 +111,10 @@ test('卡片动作通过 MCP 写入数据属性请求', { timeout: 15000 }, asyn
     assert.equal(outcome.pendingCount, 1);
     const state = inspectEntityReview(repo, target);
     assert.equal(state.pendingRequests[0].fieldChange.action, args.action.replace('_field', ''));
+    if (args.action === 'add_field') {
+      assert.deepEqual(state.pendingRequests[0].fieldChange, { action: 'add', description: args.description });
+      assert.deepEqual(outcome.entity.fields.map(({ id }) => id), ['status']);
+    }
   }
 });
 

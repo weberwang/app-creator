@@ -88,7 +88,19 @@ test('阶段 3 按页签整理章节、属性和实体操作，阻止同一实�
   await assert.rejects(saveWorkshopReviewTab({ token, id: prose.id, operation: 'delete' }), /只支持填写修改说明/);
   await assert.rejects(saveWorkshopReviewTab({ token, id: 'section-data', operation: 'delete' }), /不包含该标签/);
   await assert.rejects(saveWorkshopReviewTab({ token, id: progressId, operation: 'edit', description: '修改实体' }), /只支持删除/);
-  await assert.rejects(saveWorkshopReviewTab({ token, id: fieldId, operation: 'add', description: '新增字段' }), /操作无效/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: fieldId, operation: 'add', description: '新增字段' }), /不包含该标签/);
+  const addTarget = `${progressId}:add-field`;
+  await assert.rejects(saveWorkshopReviewTab({ token, id: addTarget, operation: 'add', description: ' ' }), /新增属性说明/);
+  const first = (await saveWorkshopReviewTab({ token, id: addTarget, operation: 'add', description: '记录首次通过时间' })).edits[0];
+  const added = await saveWorkshopReviewTab({ token, id: addTarget, operation: 'add', description: '记录奖励来源' });
+  assert.equal(added.edits.length, 2);
+  const second = added.edits[1];
+  assert.notEqual(first.id, second.id);
+  assert.equal(first.targetId, addTarget);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: addTarget, operation: 'add', description: '记录奖励来源' }), /相同的新增属性/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: progressId, operation: 'delete' }), /撤销.*属性/);
+  await saveWorkshopReviewTab({ token, id: first.id, operation: 'clear' });
+  await saveWorkshopReviewTab({ token, id: second.id, operation: 'clear' });
   const saved = await saveWorkshopReviewTab({ token, id: fieldId, operation: 'edit', description: '补充上限' });
   assert.deepEqual(saved.edits.map(({ id }) => id), [fieldId]);
   const scoped = await saveWorkshopReviewTab({ token, id: prose.id, operation: 'edit', description: '补充重试流程' });
@@ -97,12 +109,14 @@ test('阶段 3 按页签整理章节、属性和实体操作，阻止同一实�
   const deleted = await saveWorkshopReviewTab({ token, id: settingsId, operation: 'delete' });
   assert.deepEqual(deleted.edits.map(({ id }) => id), [prose.id, fieldId, settingsId]);
   await assert.rejects(saveWorkshopReviewTab({ token, id: soundId, operation: 'delete' }), /撤销.*实体/);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: `${settingsId}:add-field`, operation: 'add', description: '新增开关' }), /撤销.*实体/);
   const cleared = await saveWorkshopReviewTab({ token, id: settingsId, operation: 'clear' });
   assert.deepEqual(cleared.edits.map(({ id }) => id), [prose.id, fieldId]);
   await saveWorkshopReviewTab({ token, id: settingsId, operation: 'delete' });
+  const retained = (await saveWorkshopReviewTab({ token, id: addTarget, operation: 'add', description: '记录通关日期' })).edits.at(-2);
   const reopened = await attachWorkshopReviewTabs({ ...snapshot, token: 'n'.repeat(32) }, context);
-  assert.deepEqual(reopened.tabReview.edits, deleted.edits);
-  const feedback = `修改「运行与恢复」[${prose.id}]：补充重试流程\n修改「玩家进度 / 金币」[${fieldId}]：补充上限\n删除「游戏设置」[${settingsId}]`;
+  assert.deepEqual(reopened.tabReview.edits.map(({ id }) => id), [prose.id, fieldId, retained.id, settingsId]);
+  const feedback = `修改「运行与恢复」[${prose.id}]：补充重试流程\n修改「玩家进度 / 金币」[${fieldId}]：补充上限\n新增「玩家进度 / 属性」[${retained.id}]：记录通关日期\n删除「游戏设置」[${settingsId}]`;
   await assert.rejects(withWorkshopTabSubmission({
     token, decision: 'REJECTED', feedback: '只有文字，遗漏待提交的实体操作',
   }, () => true), /标签意见已更新/);
