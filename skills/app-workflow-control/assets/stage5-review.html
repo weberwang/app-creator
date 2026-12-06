@@ -154,6 +154,13 @@
 
     /** 通过宿主发送请求，超时后保留输入并允许用户重试。 */
     function request(method, params) {
+      return window.workshopCardClient
+        ? window.workshopCardClient.request(rawRequest, method, params)
+        : rawRequest(method, params);
+    }
+
+    /** 保留卡片各自的请求编号与宿主答复处理。 */
+    function rawRequest(method, params) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
@@ -179,8 +186,9 @@
       elements.status.textContent = snapshot.decision === 'APPROVED' ? '审阅已确认。'
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
-      const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
-      elements.approve.textContent = '确认';
+      const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
+      elements.approve.textContent = complete ? '重试通知' : needsRevision ? '提交修改意见'
+        : snapshot.mode === 'select-one' ? '确认所选' : '确认审阅';
       elements.approve.disabled = busy || (complete ? handoffSent
         : tabEdits.pending() || (!needsRevision && snapshot.mode === 'select-one' && !selectedItemId));
       elements.selection.disabled = busy || complete;
@@ -314,6 +322,7 @@
         return;
       }
       snapshot = next;
+      window.workshopCardClient?.open(next, rawRequest);
       selectedItemId = next.selectedId || null;
       elements.title.textContent = next.title || '工作流审阅';
       elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
@@ -327,7 +336,7 @@
       if (!snapshot || busy) return;
       if (snapshot.decision !== 'PENDING') return handoff();
       if (tabEdits.pending()) return;
-      const feedback = [tabEdits.feedback(), elements.feedback.value.trim()].filter(Boolean).join('\n\n');
+      const feedback = [tabEdits.feedback(), elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
       const decision = feedback ? 'REJECTED' : 'APPROVED';
       if (decision === 'APPROVED' && snapshot.mode === 'select-one' && !selectedItemId) {
         elements.notice.textContent = '请先选择一项。';
@@ -448,6 +457,7 @@
       openResult({ structuredContent: detail });
     });
     window.addEventListener('message', receive);
+    if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) renderStatus(); });
 
     /** 宿主握手完成后等待展示工具传入审阅快照。 */
     async function initialize() {

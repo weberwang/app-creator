@@ -228,7 +228,7 @@ test('同状态草图网格可单独编辑删除，和状态意见共同提交',
   request = panel.currentRequest();
   const edit = { id: 'ready', label: '表单待提交', operation: 'edit', description: '调整表单状态' };
   await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [deleted, edit] } } });
-  assert.equal(panel.getNode('approve').textContent, '确认');
+  assert.equal(panel.getNode('approve').textContent, '提交修改意见');
   panel.getNode('approve').dispatch('click');
   request = panel.currentRequest();
   assert.equal(request.params.arguments.decision, 'REJECTED');
@@ -264,7 +264,7 @@ test('单状态可选择使用本地参考继续，且不提交草图确认', as
   single.referenceResearch.entries = [];
   await open(panel, single);
   assert.equal(panel.getNode('empty-research').hidden, false);
-  assert.equal(panel.getNode('approve').textContent, '确认');
+  assert.equal(panel.getNode('approve').textContent, '确认审阅');
   panel.getNode('approve').dispatch('click');
   const request = panel.currentRequest();
   assert.equal(request.method, 'ui/message');

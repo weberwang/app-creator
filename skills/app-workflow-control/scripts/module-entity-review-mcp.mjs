@@ -29,6 +29,10 @@ import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab
   withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 import { entityDeletionImpactInput } from './runtime/module-entity-deletion.mjs';
 import { createWorkshopLocalEditor } from './runtime/workshop-local-editor.mjs';
+import { workshopContinuationTools } from './runtime/workshop-continuation.mjs';
+import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation,
+  isWorkshopContinuationTool, prepareWorkshopContinuation, prepareWorkshopContinuationTool,
+  restoreWorkshopContinuation, withWorkshopContinuationTarget } from './runtime/workshop-continuation-routing.mjs';
 import { createWorkshopOrcaHandoff } from './runtime/workshop-orca-handoff.mjs';
 import { createOrcaPanelInbox } from './runtime/workshop-orca-panel-inbox.mjs';
 import {
@@ -99,9 +103,10 @@ async function bindOrcaHandoff(sessionId) {
 
 /** 编辑器与 MCP 共用流程控制器，HTTP 入口额外校验原卡片的授权范围。 */
 const workshopEditor = createWorkshopLocalEditor({
-  readResource: readAppWorkshopResource,
+  readResource: (uri) => readAppWorkshopResource(uri, { sharedCardClient: !orcaNative }),
   callTool: (name, args, session) => callScopedWorkshopEditor(callTool, name, args, session),
   allowHandoff: allowWorkshopEditorHandoff,
+  ...(!orcaNative && { prepareHandoff: async (session, text) => result(await prepareWorkshopContinuation(session, text, allowWorkshopEditorHandoff)) }),
 });
 
 /** 工具参数只接受相对项目路径，路径边界由存储层再次检查。 */
@@ -168,6 +173,7 @@ const toolDefinitions = [
   },
   ...appWorkshopTools,
   ...(!orcaNative ? workshopEditorTools : []),
+  ...(!orcaNative ? [...workshopContinuationTools, prepareWorkshopContinuationTool, advanceWorkshopProjectTool] : []),
   ...entityPanelTools,
   ...workshopReviewTabTools,
   ...stage3DeletionTools,
@@ -179,7 +185,8 @@ const toolDefinitions = [
   ...stage5ReviewTools,
 ];
 // 实体文件入口由 Codex 文件标签页消费，Orca 从聊天直接打开同一实体卡片。
-const tools = orcaNative ? toolDefinitions.filter(({ name }) => name !== ENTITY_FILE_TOOL).map(withOrcaPanelTool) : toolDefinitions;
+const tools = orcaNative ? toolDefinitions.filter(({ name }) => name !== ENTITY_FILE_TOOL).map(withOrcaPanelTool)
+  : toolDefinitions.map(withWorkshopContinuationTarget);
 
 /** 用单行 JSON-RPC 传送消息，stdout 保持 MCP 协议专用。 */
 function send(message) {
@@ -460,10 +467,11 @@ async function callTool(name, args, signal) {
 }
 
 /** 整卡提交在同一个草稿事务中核对和保存决定。 */
-function runTool(name, args, signal) {
-  if (name === 'submit_stage3_review') return dispatchTool(name, args, signal);
-  if (name.startsWith('submit_')) return withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal));
-  return dispatchTool(name, args, signal);
+async function runTool(name, args, signal) {
+  const output = await (name !== 'submit_stage3_review' && name.startsWith('submit_')
+    ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal));
+  // 决定事务释放原锁后，再登记同一工作项的交接状态。
+  return orcaNative ? output : attachWorkshopContinuation(name, args, output, signal);
 }
 
 /** 展示工具可能更新审阅轮次，先核对 Orca 聊天和项目的归属再执行。 */
@@ -499,6 +507,8 @@ async function showInOrca(response, { sessionId, deliver, workspaceIds }, signal
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
 async function dispatchTool(name, args, signal) {
+  if (name === 'prepare_workshop_continuation') return workshopEditor.prepareHandoff(args.editorId, args.message);
+  if (isWorkshopContinuationTool(name)) return result(await callWorkshopContinuation(name, args, signal));
   if (name === 'open_workshop_editor') {
     const opened = await workshopEditor.open(args.editorId, (session) => setWorkshopEditorSelection(session, args.selection));
     return result(opened, '已准备本机工坊编辑器');
@@ -616,12 +626,14 @@ function attachWorkshopEditor(name, args, response, orca) {
 /** 聊天参数只用于入口路由，审阅草稿和项目存储接收原有业务参数。 */
 async function callChatTool(name, inputArgs, signal) {
   validateArguments(name, inputArgs);
-  const { orcaSessionId, ...args } = inputArgs;
+  const { orcaSessionId, previousReview, ...args } = inputArgs;
   const orca = orcaSessionId ? await prepareOrcaReview(orcaSessionId, args, signal) : null;
   signal.throwIfAborted();
   const value = await runTool(name, args, signal);
   signal.throwIfAborted();
-  const response = attachWorkshopEditor(name, args, value, orca);
+  const linked = previousReview ? await attachWorkshopContinuationReceipt(repo, name, args, previousReview, value, signal)
+    : orcaNative ? value : restoreWorkshopContinuation(name, value);
+  const response = attachWorkshopEditor(name, args, linked, orca);
   return orca && !response.isError ? showInOrca(response, orca, signal) : response;
 }
 
@@ -652,7 +664,8 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余模块交付物使用 show_stage5_review。阶段 8 使用项目总览的接入平台标签页。收到卡片请求时用 read_platform_release_request 读取已登记动作，按平台规范和授权执行，再用 record_platform_release_action 回填实际结果。签名密码只在本机构建环境中提供。' + (orcaNative ? orcaNativeInstructions() : ''),
+        instructions: '阶段 1 用 show_stage1_concept_review 送审构想或关键决定。阶段 2 用 show_stage2_review 送审盈利模式、核心循环或非游戏需求，阶段 3 用 show_stage3_review 送审技术方案。阶段 4 用 show_stage4_style_review 或 show_stage4_app_style_review 选风格。正式基线、工程证据、阶段 6 集成、阶段 7 验收和阶段 8 本地候选用 show_workflow_evidence_review。阶段 5 用 show_v1_entity 审阅模块实体，用 show_v2_sketch_review 审阅草图，依次用 show_v3_decomposition_review 和 show_v3_layout_review 审阅二维拆解与布局。V4 图片和模型用 show_v4_asset_review，帧动画用 show_v4_frame_animation_review，其余模块交付物用 show_stage5_review。阶段 8 的材料、SDK、物料和构建使用项目总览的平台标签。签名密码只在本机构建环境中提供。'
+          + (orcaNative ? orcaNativeInstructions() : ' 收到工坊交接后，先调用 claim_workshop_continuation，再读回实际决定或请求并执行当前允许的工作。非游戏前三阶段的有效决定用 advance_workshop_project_review 登记。展示下一张适用卡时，在对应 show 工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后打开同一节点的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。'),
       } });
       return;
     }

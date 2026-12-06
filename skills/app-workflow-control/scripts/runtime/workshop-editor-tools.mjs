@@ -124,6 +124,17 @@ function authorizeProject(scope, name, args) {
 /** 浏览器只可调用原卡需要的控制器方法，审阅令牌不能用于打开别的审阅。 */
 export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   const { scope } = session;
+  const oldReceipt = session.snapshot?.continuationReceipt;
+  const bound = scope.continuations?.get(args.requestId);
+  if (['read_workshop_continuation', 'begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery',
+    'ack_workshop_continuation_opened'].includes(name)) {
+    const identity = name === 'ack_workshop_continuation_opened' ? oldReceipt : bound;
+    if (!identity || identity.requestId !== args.requestId || identity.projectPath !== args.projectPath
+      || identity.workItemPath !== args.workItemPath || (oldReceipt === identity && identity.receiptId !== args.receiptId)) {
+      throw new WorkflowError('续作请求超出当前工坊编辑器的范围');
+    }
+    return dispatch(name, args);
+  }
   const supported = scope.view === PROJECT ? authorizeProject(scope, name, args)
     : !scope.readOnly && args.token === scope.token && (reviewActions[scope.view].includes(name)
       || (scope.view !== ENTITY && name === 'save_workshop_review_tab'));
@@ -131,6 +142,10 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   const output = await dispatch(name, args);
   if (output.isError) return output;
   const value = output.structuredContent;
+  if (value?.workshopContinuation) {
+    scope.continuations ??= new Map();
+    scope.continuations.set(value.workshopContinuation.requestId, value.workshopContinuation);
+  }
   if ((name === resetPreview || name === stageResetPreview) && typeof value?.token === 'string') {
     scope.resetTokens.clear();
     scope.resetTokens.set(value.token, name === resetPreview ? resetApply : stageResetApply);

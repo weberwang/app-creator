@@ -212,6 +212,13 @@ const tabEdits = createWorkshopReviewTabEdits({ root: el['tab-actions'], callToo
 
 /** 宿主请求超时后保留草稿，用户可以重新提交。 */
 function request(method, params) {
+  return window.workshopCardClient
+    ? window.workshopCardClient.request(rawRequest, method, params)
+    : rawRequest(method, params);
+}
+
+/** 保留卡片各自的请求编号与宿主答复处理。 */
+function rawRequest(method, params) {
   const id = ++sequence;
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => { pending.delete(id); reject(new Error('操作超时，请重试。')); }, 30000);
@@ -265,11 +272,12 @@ function status() {
   const selectedEntry = draft.find((entry) => entry.id === selected);
   const requireSavedEdits = selectedEntry && requiresEntrySave(selectedEntry);
   const unsaved = hasUnsavedEntries(edits, saved);
-  const changed = edits.length > 0 || el.feedback.value.trim().length > 0 || Boolean(savedFeedback);
+  const changed = edits.length > 0 || el.feedback.value.trim().length > 0 || Boolean(savedFeedback)
+    || Boolean(window.workshopCardClient?.hasAttachments());
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认当前版本。'
     : snapshot.decision === 'REJECTED' ? '已提交修改，等待调整后重新审阅。'
       : changed ? '存在待提交修改。' : '等待审阅。';
-  el.approve.textContent = '确认';
+  el.approve.textContent = complete ? '重试通知' : changed ? '提交修改意见' : '确认审阅';
   el.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || unsaved);
   el.feedback.disabled = busy || complete;
   el['save-entry'].hidden = !requireSavedEdits || complete || Boolean(selectedEntry?.deleted);
@@ -590,6 +598,7 @@ function openResult(result) {
     return;
   }
   snapshot = next;
+  window.workshopCardClient?.open(next, rawRequest);
   if (el['decomposition-detail'].open) el['decomposition-detail'].close();
   original = JSON.parse(JSON.stringify(entries));
   draft = JSON.parse(JSON.stringify(entries));
@@ -664,7 +673,7 @@ async function submit() {
   }
   for (const change of saved) if (!edits.some((entry) => entry.id === change.id)) edits.push(change);
   const savedFeedback = tabEdits.feedback();
-  const feedback = [savedFeedback, el.feedback.value.trim()].filter(Boolean).join('\n\n');
+  const feedback = [savedFeedback, el.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
   const decision = (edits.length || feedback) ? 'REJECTED' : 'APPROVED';
   busy = true;
   let savedDecision = false;
@@ -794,6 +803,7 @@ window.addEventListener('workshop-editor-updated', ({ detail }) => {
   openResult({ structuredContent: detail });
 });
 window.addEventListener('message', receive);
+if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) status(); });
 
 /** 完成 MCP Apps 握手后等待工具结果。 */
 async function initialize() {

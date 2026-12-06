@@ -223,7 +223,8 @@
 <!-- WORKSHOP_IMAGE_GENERATION -->
 <script>
   /** 使用宿主提供的快照和编辑器入口挂载项目工坊。 */
-  function mountProjectWorkshop({ callTool, projectPath, snapshot, sendMessage, editorPreview = window.workshopEditorPreview }) {
+  function mountProjectWorkshop({ callTool, projectPath, snapshot, sendMessage, onPlatformResultOpened,
+    editorPreview = window.workshopEditorPreview }) {
     editorPreview?.setSession?.(snapshot);
     const root = document.getElementById('app-workshop');
     const elements = {
@@ -495,8 +496,8 @@
     }
 
     /** 只呈现实际登记的审阅结果，单卡重置绑定选中的审阅身份。 */
-    function renderReviews(data) {
-      elements.previewContent.replaceChildren();
+    function renderReviews(data, container = elements.previewContent) {
+      container.replaceChildren();
       elements.reviewTabs.replaceChildren();
       activeReviews = Array.isArray(data?.reviews) ? data.reviews.filter((review) =>
         typeof review?.id === 'string' && typeof review?.title === 'string' && typeof review?.workItemPath === 'string') : [];
@@ -514,7 +515,7 @@
           if (resetBusy || review.id === selectedReviewId) return;
           closeReset();
           selectedReviewId = review.id;
-          renderReviews({ reviews: activeReviews });
+          renderReviews({ reviews: activeReviews }, container);
         });
         elements.reviewTabs.append(tab);
       }
@@ -543,7 +544,7 @@
       } else if (selected.resetReason) {
         card.append(makeElement('p', 'workshop-muted', selected.resetReason));
       }
-      elements.previewContent.append(card);
+      container.append(card);
     }
 
     /** 只渲染服务端净化的 Markdown 或经验证的项目图片。 */
@@ -818,8 +819,24 @@
         }
         if (stageId === 'release' && data.platformRelease) {
           elements.previewStatus.textContent = '';
-          mountPlatformRelease({ container: elements.previewContent, data: data.platformRelease,
+          // 阶段 8 已有候选审阅时，与平台操作区并列展示。
+          const hasReviews = Array.isArray(data.reviews) && data.reviews.some((review) =>
+            typeof review?.id === 'string' && typeof review?.title === 'string' && typeof review?.workItemPath === 'string');
+          let platformContainer = elements.previewContent;
+          if (hasReviews) {
+            const reviewContainer = makeElement('section', 'workshop-preview-group');
+            platformContainer = makeElement('section', 'workshop-preview-group');
+            elements.previewContent.append(reviewContainer, platformContainer);
+            renderReviews(data, reviewContainer);
+          }
+          const { platformId, platformRequestId } = snapshot.editorSelection || {};
+          const hasSelectedResult = Boolean(platformRequestId) && data.platformRelease.platforms?.some((platform) => platform.id === platformId
+            && platform.requests?.some(({ id, status }) => id === platformRequestId && status === 'completed'));
+          mountPlatformRelease({ container: platformContainer, data: data.platformRelease,
+            ...(hasSelectedResult && { initialPlatformId: platformId, selectedRequestId: platformRequestId }),
             callTool, projectPath, sendMessage, reload: () => selectStage('release') });
+          // 只有原请求对应的平台结果已渲染后，才确认下一节点实际打开。
+          if (hasSelectedResult) onPlatformResultOpened?.();
         } else {
           elements.outputsGroup.hidden = false;
           renderReviews(data);

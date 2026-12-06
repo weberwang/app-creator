@@ -109,6 +109,13 @@ let exportKey;
 
 /** 请求统一经过宿主通信，失败时保留当前帧草稿。 */
 function request(method, params) {
+  return window.workshopCardClient
+    ? window.workshopCardClient.request(rawRequest, method, params)
+    : rawRequest(method, params);
+}
+
+/** 保留卡片各自的请求编号与宿主答复处理。 */
+function rawRequest(method, params) {
   const id = ++sequence;
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => {
@@ -177,11 +184,11 @@ function editable() {
 function status() {
   const complete = snapshot.decision !== 'PENDING';
   const ready = exported && exportKey === JSON.stringify(edits());
-  const feedback = el.feedback.value.trim();
+  const feedback = el.feedback.value.trim() || window.workshopCardClient?.attachmentFeedback() || '';
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认图集。'
     : snapshot.decision === 'REJECTED' ? '修改意见已提交。'
       : ready ? '已导出当前帧内容，可以确认。' : '调整帧后导出图集，再确认。';
-  el.approve.textContent = '确认';
+  el.approve.textContent = complete ? '重试通知' : feedback ? '提交修改意见' : '确认审阅';
   el.approve.disabled = busy || (complete ? handoffSent : (!ready && !feedback));
   el.export.disabled = busy || complete || !frames.some((frame) => frame.selected);
   el.feedback.disabled = busy || complete;
@@ -413,6 +420,7 @@ function openResult(result) {
     return;
   }
   snapshot = next;
+  window.workshopCardClient?.open(next, rawRequest);
   frames = animation.frames.map((frame) => ({ ...frame, x: frame.offset.x, y: frame.offset.y, selected: true }));
   if (next.exported?.edits) {
     const byId = new Map(frames.map((frame) => [frame.id, frame]));
@@ -493,7 +501,7 @@ async function exportAtlas() {
 async function submit() {
   if (snapshot && !busy && snapshot.decision !== 'PENDING') return handoff();
   if (!editable()) return;
-  const feedback = el.feedback.value.trim();
+  const feedback = [el.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
   const decision = feedback ? 'REJECTED' : 'APPROVED';
   if (decision === 'APPROVED' && (!exported || exportKey !== JSON.stringify(edits()))) {
     el.notice.textContent = '请先导出当前帧内容。';
@@ -604,6 +612,7 @@ window.addEventListener('workshop-editor-updated', ({ detail }) => {
   openResult({ structuredContent: detail });
 });
 window.addEventListener('message', receive);
+if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) status(); });
 
 /** 完成 MCP Apps 握手后等待对应工具结果。 */
 async function initialize() {

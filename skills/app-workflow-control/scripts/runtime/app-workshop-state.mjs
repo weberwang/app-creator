@@ -67,6 +67,24 @@ function hasGameStageRecord(repo, work, number) {
   }
 }
 
+/** 非游戏产品阶段用工作项迁移历史绑定当前项目的实际卡片决定。 */
+function hasProductStageRecord(repo, work, number) {
+  const stage = STAGES[number - 1];
+  return work.transitionHistory?.some(({ projectReviewStage, projectReviewRef }) => {
+    if (projectReviewStage !== stage || !projectReviewRef || !/^[a-f0-9]{64}$/.test(projectReviewRef.sha256 ?? '')) return false;
+    try {
+      const { absolute } = repoPath(repo, projectReviewRef.path, '产品阶段审阅');
+      const info = lstatSync(absolute);
+      if (!info.isFile() || info.size > 256 * 1024) return false;
+      const bytes = readFileSync(absolute);
+      const decision = JSON.parse(bytes);
+      return createHash('sha256').update(bytes).digest('hex') === projectReviewRef.sha256
+        && decision?.stage === number && decision?.decision === 'APPROVED'
+        && decision.workItemId === work.workItemId && decision.projectId === work.projectId && decision.stack === work.stack;
+    } catch { return false; }
+  });
+}
+
 /** 显式路径也走控制器相同的项目边界检查。 */
 function itemSnapshot(repo, path) {
   const target = repoPath(repo, path, '工作项路径');
@@ -85,7 +103,7 @@ function itemSnapshot(repo, path) {
     throw new WorkflowError('工作项无法读取或格式不符合控制器规范');
   }
   const completedStageIds = work.workItemType === 'PROJECT'
-    ? STAGES.slice(0, 3).filter((_, index) => hasGameStageRecord(repo, work, index + 1)) : [];
+    ? STAGES.slice(0, 3).filter((_, index) => hasGameStageRecord(repo, work, index + 1) || hasProductStageRecord(repo, work, index + 1)) : [];
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,

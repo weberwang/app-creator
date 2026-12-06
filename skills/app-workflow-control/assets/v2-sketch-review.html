@@ -152,6 +152,13 @@
 
     /** 关联宿主响应并限制等待时间，失败后保留修改意见以便重试。 */
     function request(method, params) {
+      return window.workshopCardClient
+        ? window.workshopCardClient.request(rawRequest, method, params)
+        : rawRequest(method, params);
+    }
+
+    /** 保留卡片各自的请求编号与宿主答复处理。 */
+    function rawRequest(method, params) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
@@ -239,7 +246,9 @@
       elements.approve.disabled = busy || researchRequested || handoffSent
         || (complete && (snapshot.decision === 'REJECTED' ? !snapshot.decisionRef?.path : !snapshot.continuation))
         || (!complete && hasPendingEdits());
-      elements.approve.textContent = '确认';
+      elements.approve.textContent = complete ? '重试通知'
+        : tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments()
+          ? '提交修改意见' : '确认审阅';
       elements.research.hidden = !['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision);
       elements.research.disabled = busy || handoffSent || researchRequested || hasPendingEdits()
         || Boolean(tabEdits.feedback() || elements.feedback.value.trim());
@@ -263,6 +272,7 @@
         return;
       }
       snapshot = next;
+      window.workshopCardClient?.open(next, rawRequest);
       render();
     }
 
@@ -276,7 +286,7 @@
       }
       // 四个编辑区共用同一令牌，读取一次即可包含所有已保存意见。
       const tabFeedback = tabEdits.feedback();
-      const feedback = [tabFeedback, elements.feedback.value.trim()].filter(Boolean).join('\n');
+      const feedback = [tabFeedback, elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
       if (snapshot.decision === 'NOT_REQUIRED' && !feedback) return handoff();
       const decision = feedback ? 'REJECTED' : 'APPROVED';
       busy = true;
@@ -314,7 +324,7 @@
       if (!snapshot || busy || handoffSent || researchRequested || !['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision)
         || hasPendingEdits()) return;
       // 草图变更将开启新审阅轮次，先处理旧卡中尚未提交的意见。
-      if (tabEdits.feedback() || elements.feedback.value.trim()) {
+      if (tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments()) {
         elements.notice.textContent = '请先提交修改意见，或清空并撤销已保存的意见。';
         return;
       }
@@ -393,6 +403,7 @@
       openResult({ structuredContent: detail });
     });
     window.addEventListener('message', receive);
+    if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) render(); });
 
     /** 挂载后等待宿主提供当前工具结果。 */
     async function initialize() {

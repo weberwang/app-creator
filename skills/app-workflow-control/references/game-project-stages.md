@@ -18,6 +18,8 @@
 2. 用户可在方案下方填写修改说明，再点「确认」。填写说明时提交修改，留空时确认构想。决定保存后，插件自动通知当前对话，用 `read_stage1_concept_review` 读取结果。用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
 3. Grilling 实质改变构想时，保留首次确认的文件版本，把最终构想保存到另一个文件，再用同一卡片入口送审。将最终卡片的 `approval` 写入 `finalApproval`。提交 `game-stage` 时用首次确认的 `userMessageRef` 填写 `grillingAfterUserMessageRef`，并附上已关闭的 Grilling 记录。只有阶段记录校验通过后才推进到阶段 2。
 
+走查后的关键决定可从同一工具用 `kind: "critical-decisions"` 和 `conceptPath` 送审。已讨论的实际问题、选项及影响写到决定稿；该审阅有独立版本及记载。把真实决定用于原有 Grilling 记录的收口。
+
 <a id="stage-2-product-review"></a>
 
 ## 阶段 2 审阅卡片
@@ -28,6 +30,8 @@
 2. **实际试玩后确认核心循环。** 用 `kind: "core-loop"`，另传 `prototypePath` 指向用户实际试玩的原型入口或冻结候选文件。说明写明运行方式、起始条件、玩家动作、判定、反馈、结果和适用的重试或继续。用户确认后把完整 `approval` 写入阶段记录，将其 `targetRef` 用作 `prototypeRef`。卡片确认绑定原型与说明，任一发生变化就重新送审。
 
 通过 `game-stage` 提交已确认的阶段记录，校验通过后推进到阶段 3。
+
+非游戏项目复用前三阶段卡片。阶段 1 写目标用户、场景和范围；阶段 2 用 `kind: "requirements"`，阶段 3 提交当前技术栈方案。批准后由 `advance_workshop_project_review` 使用对应决定引用推进，随后打开下一张待审卡。
 
 <a id="stage-3-technical-plan-review"></a>
 

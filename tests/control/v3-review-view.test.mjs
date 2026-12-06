@@ -163,7 +163,7 @@ test('从设计图查看编号，关闭弹窗后统一确认并交接', async ()
   const snapshot = decomposition();
   await open(instance, snapshot);
   await loadDesign(instance);
-  assert.equal(instance.node('approve').textContent, '确认');
+  assert.equal(instance.node('approve').textContent, '确认审阅');
   assert.equal(instance.node('decomposition-detail').open, false);
   const previous = instance.current();
   marker(instance, '02').dispatch('click');
@@ -227,7 +227,7 @@ test('待删除编号可重新点击撤销，失败时恢复编号状态', async
   assert.equal(call.params.arguments.operation, 'clear');
   await instance.deliver({ id: call.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [] } } });
   assert.equal(instance.node('delete').textContent, '删除此编号');
-  assert.equal(instance.node('approve').textContent, '确认');
+  assert.equal(instance.node('approve').textContent, '确认审阅');
 });
 
 test('缺少图上编号的节点仍可切换并独立保存修改', async () => {
@@ -241,7 +241,7 @@ test('缺少图上编号的节点仍可切换并独立保存修改', async () =>
   assert.deepEqual(picker.children.map(({ value }) => value), ['one', 'two', 'three']);
   selectNode(instance, 'three');
   assert.equal(instance.node('detail-title').textContent, '文字');
-  assert.equal(instance.node('approve').textContent, '确认');
+  assert.equal(instance.node('approve').textContent, '确认审阅');
   const width = field(instance, 'fields', 'sizeDelta.0');
   width.value = '60';
   width.dispatch('change');
@@ -377,7 +377,7 @@ test('父级选择可移到根，恢复原父级后仍可确认', async () => {
   instance.node('parent').value = '';
   instance.node('parent').dispatch('change');
   assert.equal(instance.node('parent').value, '');
-  assert.equal(instance.node('approve').textContent, '确认');
+  assert.equal(instance.node('approve').textContent, '提交修改意见');
   instance.node('parent').value = 'two';
   instance.node('parent').dispatch('change');
   assert.equal(instance.node('approve').disabled, false);

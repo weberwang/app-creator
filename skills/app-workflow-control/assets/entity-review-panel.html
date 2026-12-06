@@ -107,6 +107,13 @@
 
     /** 关联请求与答复，超时后让用户可以重试。 */
     function request(method, params) {
+      return window.workshopCardClient
+        ? window.workshopCardClient.request(rawRequest, method, params)
+        : rawRequest(method, params);
+    }
+
+    /** 保留卡片各自的请求编号与宿主答复处理。 */
+    function rawRequest(method, params) {
       const id = ++nextId;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
@@ -195,6 +202,7 @@
       }
       selectedToken = token;
       acceptState(state);
+      window.workshopCardClient?.open(state, rawRequest);
       elements.refresh.disabled = false;
       showNotice('');
       render();
@@ -459,8 +467,10 @@
         return;
       }
       projectWorkshopOpened = true;
+      const openReceipt = () => window.workshopCardClient?.open(snapshot, rawRequest);
+      if (!snapshot.editorSelection?.platformRequestId) openReceipt();
       elements.connection.hidden = true;
-      mountProjectWorkshop({ callTool, projectPath, snapshot, sendMessage: async (text) => {
+      mountProjectWorkshop({ callTool, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text) => {
         // 阶段 8 只发送后端生成的请求引用，签名密码由本机构建环境提供。
         const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (sent?.isError) throw new Error('未能通知当前聊天。');

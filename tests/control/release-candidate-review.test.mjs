@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
+
+test('平台候选卡绑定当前导出、构建证据和同项目工作项', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'release-card-'));
+  const prior = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(async () => {
+    if (prior === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = prior;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const workItemPath = (await initializeWork({ repo, args: { id: 'release', type: 'RELEASE', stack: 'unity', objective: '平台准备' } })).metadata.workItemPath;
+  const call = (name, args = {}) => callAppWorkshopTool(name, { projectPath: repo, workItemPath, ...args });
+  const platformId = 'youtube-playables';
+  const current = async () => (await call('read_app_workshop_stage', { stageId: 'release' })).platformRelease.platforms.find(({ id }) => id === platformId);
+  await writeFile(join(repo, 'thumbnail.png'), syntheticDesignPng('缩略图', 32, 32));
+  await writeFile(join(repo, 'sdk.txt'), 'SDK 配置');
+  await writeFile(join(repo, 'build.txt'), '构建证据');
+  await mkdir(join(repo, 'dist'));
+  await writeFile(join(repo, 'dist/candidate.zip'), Buffer.from('504b03040000', 'hex'));
+  let state = await current();
+  for (const material of state.materials.filter(({ required }) => required)) {
+    await call('save_platform_release', { platformId, revision: state.revision, section: 'material', itemId: material.id,
+      value: material.kind === 'image' ? 'thumbnail.png' : '示例资料' });
+    state = await current();
+  }
+  for (const [itemId, value] of [['output-directory', 'dist'], ['web-entry', 'index.html']]) {
+    await call('save_platform_release', { platformId, revision: state.revision, section: 'field', mode: 'debug', itemId, value });
+    state = await current();
+  }
+  const sdk = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-sdk' });
+  const context = { projectPath: repo, workItemPath, platformId };
+  const sdkResponse = await attachWorkshopContinuation('request_platform_release_action', context, { structuredContent: sdk });
+  const { projectPath, requestId } = sdkResponse.structuredContent.workshopContinuation;
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { projectPath, workItemPath, requestId });
+  const priorReview = { workItemPath, requestId, claimId: claim.claimId };
+  const showPreparationResult = async () => attachWorkshopContinuationReceipt(repo, 'show_app_workshop', context, priorReview,
+    { _meta: { ui: { resourceUri: 'ui://app-workshop/project-workshop.html' } }, structuredContent: await call('show_app_workshop') });
+  await assert.rejects(showPreparationResult, /先回填/u);
+  await call('record_platform_release_action', { platformId, requestId: sdk.requestId, status: 'completed',
+    sdks: state.sdks.map(({ id, required }) => ({ id, enabled: Boolean(required), evidencePath: 'sdk.txt' })) });
+  const preparation = (await showPreparationResult()).structuredContent;
+  assert.deepEqual(preparation.editorSelection, { stageId: 'release', platformId, platformRequestId: sdk.requestId });
+  assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', preparation.continuationReceipt)).status, 'opened');
+  state = await current();
+  const pending = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'export', mode: 'debug' });
+  const work = { ...await readWork(repo, workItemPath), globalState: 'VALIDATING' };
+  await putJson(repo, workItemPath, work);
+  const manifestPath = 'review/candidate.json';
+  const output = await frozenReview(repo, 'dist/candidate.zip');
+  const evidence = await frozenReview(repo, 'build.txt');
+  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '8', kind: 'release-candidate',
+    reviewId: 'youtube-debug', title: '平台候选', mode: 'all', platformCandidate: { platformId, requestId: pending.requestId, mode: 'debug' },
+    items: [{ id: 'candidate', title: '构建候选', artifacts: [output, evidence] }] };
+  const save = () => putJson(repo, manifestPath, manifest);
+  const show = () => callStage5ReviewTool(repo, 'show_workflow_evidence_review', { workItemPath, manifestPath });
+  await save();
+  await assert.rejects(show(), /已完成导出/u);
+  await call('record_platform_release_action', { platformId, requestId: pending.requestId, status: 'completed',
+    path: 'dist/candidate.zip', evidencePath: 'build.txt' });
+  manifest.items[0].artifacts = [output];
+  await save();
+  await assert.rejects(show(), /工程证据/u);
+  manifest.items[0].artifacts = [output, evidence];
+  await save();
+  const card = await show();
+  assert.equal(card.kind, 'release-candidate');
+  const overview = await call('read_app_workshop_stage', { stageId: 'release' });
+  assert.equal(overview.reviews.find(({ title }) => title === '平台候选')?.decision, 'PENDING');
+  await writeFile(join(repo, 'dist/candidate.zip'), Buffer.from('504b03040100', 'hex'));
+  await assert.rejects(show(), /失效/u);
+  assert.equal((await call('read_app_workshop_stage', { stageId: 'release' })).reviews.length, 0);
+  assert.equal((await readFile(join(repo, 'build.txt'), 'utf8')), '构建证据');
+});

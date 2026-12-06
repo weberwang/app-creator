@@ -19,8 +19,10 @@ export const FOUNDATION_STYLE_REVIEW_DIRECTORY = 'stage4-style-reviews';
 /** 项目审阅槽的实际目录及对应的工作流阶段。 */
 const PROJECT_REVIEW_SLOTS = [
   { stage: 1, directory: 'stage1-concept-reviews', prefix: '', title: '立项构想', kind: undefined },
+  { stage: 1, directory: 'stage1-concept-reviews', prefix: 'critical-decisions-', title: '立项关键决定', kind: 'critical-decisions' },
   { stage: 2, directory: 'stage2-reviews', prefix: 'monetization-', title: '盈利模式', kind: 'monetization' },
   { stage: 2, directory: 'stage2-reviews', prefix: 'core-loop-', title: '核心循环试玩', kind: 'core-loop' },
+  { stage: 2, directory: 'stage2-reviews', prefix: 'requirements-', title: '需求与验收范围', kind: 'requirements' },
   { stage: 3, directory: 'stage3-reviews', prefix: 'technical-plan-', title: '技术方案', kind: 'technical-plan' },
   { stage: 4, directory: FOUNDATION_STYLE_REVIEW_DIRECTORY, prefix: 'global-style-', title: '全局视觉风格、承载方式与配色', kind: 'global-style' },
 ];
@@ -33,7 +35,7 @@ export function projectReviewTools({ show, read, submit, ui, title, description,
     additionalProperties: false,
     properties: {
       projectPath: { type: 'string', description: '项目绝对路径，缺省使用当前工作目录。' },
-      workItemPath: { type: 'string', description: '当前阶段游戏工作项的项目相对路径。' },
+      workItemPath: { type: 'string', description: '当前阶段工作项的项目相对路径。' },
       ...fields,
     },
   };
@@ -136,7 +138,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       const consumed = !active || (item.stage === 4 && (work.globalVisualBaselineRef || work.foundationVisualRef))
         || sourceChanged || (slot.decisionRef && usedByAnotherWork(root, source, slot.decisionRef.path));
       const resettable = Boolean(slot.decisionRef) && !consumed;
-      results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision,
+      results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
@@ -352,6 +354,7 @@ function panelState(config, target, slot, token) {
   const reviewOverview = sections?.reviewOverview ?? target.text;
   const overviewEntities = globalFields && reviewOverview.includes(globalFields.linkText) ? globalFields.entities : undefined;
   const value = { title: target.title, ...config.present(target), ...sections,
+    projectPath: target.root, workItemPath: target.workItemPath,
     ...(overviewEntities?.length && { globalEntities: overviewEntities }),
     reviewBodyHtml: sections?.reviewBodyHtml ?? renderWorkshopMarkdown(reviewOverview),
     decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
@@ -381,6 +384,44 @@ function panelState(config, target, slot, token) {
     ...(config.stage === 3 && record.deletionPlans?.length ? { deletionPlans: record.deletionPlans } : {}),
     ...(details ? { selectionDetails: details } : {}),
     ...(decision === 'APPROVED' ? { approval } : { feedback: userText }) };
+}
+
+/** 共享立项卡仅绑定实际的项目工作项，游戏专用选择由各阶段自己校验。 */
+export function acceptsProjectReview(work) {
+  return work?.workItemType === 'PROJECT';
+}
+
+/** 非游戏项目只凭当前轮次实际通过的整卡推进前三个阶段。 */
+export async function advanceProjectReviewStage(repo, { workItemPath, decisionRef }, signal) {
+  if (typeof decisionRef?.path !== 'string' || !/^[a-f0-9]{64}$/.test(decisionRef.sha256 ?? '')) {
+    throw new WorkflowError('阶段推进须提供有效的审阅决定引用');
+  }
+  const root = projectRoot(repo);
+  const source = repoPath(root, workItemPath, '工作项路径').relative;
+  return withWorkLock(root, source, async () => {
+    signal?.throwIfAborted();
+    const work = loadWork(root, source);
+    if (!acceptsProjectReview(work) || isGameProject(work)) throw new WorkflowError('该入口用于非游戏项目的产品与技术方案');
+    const accepted = work.transitionHistory?.find((entry) => sameRef(entry.projectReviewRef, decisionRef) && entry.projectReviewStage);
+    if (accepted) return { stageId: work.stageId, state: work.globalState, changed: false };
+    const phase = STAGES.indexOf(work.stageId);
+    if (phase < 0 || phase > 2 || !['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+      throw new WorkflowError('当前工作项尚不能推进产品阶段');
+    }
+    const kind = [undefined, 'requirements', 'technical-plan'][phase];
+    const decision = listProjectWorkshopReviewResults(root, source, work).find((row) => row.phaseId === work.stageId
+      && row.kind === kind && row.decision === 'APPROVED' && row.resettable && sameRef(row.reviewRef, decisionRef));
+    if (!decision) throw new WorkflowError('缺少当前轮次已通过的审阅决定');
+    const from = work.globalState;
+    const projectReviewStage = work.stageId;
+    work.stageId = phase < 2 ? STAGES[phase + 1] : work.stageId;
+    work.globalState = phase < 2 ? 'INTAKE' : 'COMPLETE';
+    work.revision += 1;
+    work.transitionHistory ??= [];
+    work.transitionHistory.push({ from, to: work.globalState, revision: work.revision, projectReviewStage, projectReviewRef: decision.reviewRef });
+    await atomicWriteJson(root, source, work);
+    return { stageId: work.stageId, state: work.globalState, changed: true };
+  });
 }
 
 /** 当前稿件已获决定时直接显示结果，稿件变化后登记新的审阅轮次。 */

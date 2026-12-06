@@ -81,7 +81,7 @@ function panelState(state, binding) {
       entities: state.entities, planSha256: state.planSha256, finalizedAt: state.finalizedAt,
       scopeName: reviewScope === 'global' ? '阶段 4 全局数据' : state.objectId,
       ...(reviewScope && { reviewScope, noDataReason: state.noDataReason, checkedFlows: state.checkedFlows, frozen }),
-      projectPath: binding.repo, pendingCount: state.pendingRequests.length,
+      projectPath: binding.repo, workItemPath: binding.target.workItemPath, pendingCount: state.pendingRequests.length,
       canFinalize: !frozen && !state.finalizedAt && (state.entities.length > 0 || state.hasReview)
         && !state.pendingRequests.length,
     };
@@ -91,6 +91,7 @@ function panelState(state, binding) {
   return {
     ...(entity ? { entity } : { entities: [], entityRemoved: true }),
     planSha256: state.planSha256, finalizedAt: state.finalizedAt, scopeName: state.objectId, projectPath: binding.repo,
+    workItemPath: binding.target.workItemPath,
     pendingCount: state.pendingRequests.filter(({ key }) => key === binding.key).length,
     canFinalize: !state.finalizedAt && !state.pendingRequests.length && canConfirmScope,
   };

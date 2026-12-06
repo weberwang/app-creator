@@ -3,7 +3,9 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
-const MAX_BODY = 1024 * 1024;
+const MAX_BODY = 15 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MAX_PENDING_HANDOFFS = 8;
 const CAPABILITY = /^[a-f0-9]{64}$/;
 const HANDOFF_TIMEOUT = 25000;
 
@@ -33,8 +35,36 @@ async function readJsonBody(request) {
   return data;
 }
 
+/** 本机编辑器只中转用户明确选择的文件字节，不接受能引导宿主读取其他地址的资源链接。 */
+function handoffContent(content) {
+  if (!Array.isArray(content) || content.length > 41 || content[0]?.type !== 'text') throw new Error('交接内容无效');
+  let total = 0;
+  let files = 0;
+  return content.map((block, index) => {
+    if (index === 0 && typeof block.text === 'string' && block.text.trim() && block.text.length <= 4000) {
+      return { type: 'text', text: block.text };
+    }
+    if (block.type === 'text' && index > 0 && typeof block.text === 'string'
+      && /^字段「[^\r\n]{1,200}」的附件：[^\r\n]{1,255}$/u.test(block.text)) return { type: 'text', text: block.text };
+    const resource = block.type === 'resource' ? block.resource : undefined;
+    const mimeType = resource?.mimeType ?? block.mimeType;
+    const data = resource?.blob ?? block.data;
+    if (index === 0 || (block.type !== 'image' && !resource) || typeof data !== 'string'
+      || !/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i.test(mimeType ?? '')
+      || (block.type === 'image' && !/^image\/(?:png|jpeg|webp|gif)$/i.test(mimeType))
+      || !/^(?:[A-Za-z0-9+/]+={0,2})?$/.test(data) || data.length % 4 !== 0) throw new Error('附件格式无效');
+    total += Buffer.from(data, 'base64').length;
+    files += 1;
+    if (files > 20 || total > MAX_ATTACHMENT_BYTES) throw new Error('单次交接最多支持 20 个文件，合计不超过 10 MiB');
+    if (!resource) return { type: 'image', mimeType, data };
+    const name = typeof resource.name === 'string' && resource.name.length <= 255 && !/[\\/\u0000-\u001f]/u.test(resource.name)
+      ? resource.name : `附件-${index}`;
+    return { type: 'resource', resource: { uri: `attachment://workshop/${index}/${encodeURIComponent(name)}`, name, mimeType, blob: data } };
+  });
+}
+
 /** 每个插件进程维护唯一回环服务，编辑器访问凭证与聊天交接标识分离。 */
-export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff = () => false, launchBrowser = launchDefaultBrowser }) {
+export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff = () => false, prepareHandoff, launchBrowser = launchDefaultBrowser }) {
   if (typeof readResource !== 'function' || typeof callTool !== 'function' || typeof allowHandoff !== 'function') {
     throw new TypeError('编辑器需要资源、工具和交接处理函数');
   }
@@ -66,11 +96,13 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
   }
 
   /** 交接消息去重并等待宿主实际确认，避免重试产生重复消息。 */
-  async function queueHandoff(session, text, key) {
+  async function queueHandoff(session, content, key, workshopContinuation) {
     if (session.delivered.has(key)) return {};
     let entry = session.handoffs.find((item) => item.key === key);
     if (!entry) {
-      entry = { id: randomUUID(), key, text, waiters: new Set() };
+      if (session.handoffs.length >= MAX_PENDING_HANDOFFS) throw new Error('待发送交接过多，请先回到 Codex 处理已有请求');
+      entry = { id: randomUUID(), key, text: content[0].text, waiters: new Set(),
+        ...(content.length > 1 && { content }), ...(workshopContinuation && { workshopContinuation }) };
       session.handoffs.push(entry);
     }
     const delivered = await new Promise((resolve) => {
@@ -113,16 +145,28 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
     if (payload.method === 'tools/call') {
       const { name, arguments: args } = payload.params ?? {};
       if (typeof name !== 'string' || !name || !args || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具请求无效');
+      if (name === 'prepare_workshop_continuation' && prepareHandoff && !session.orca) {
+        return prepareHandoff(session, args.message);
+      }
       return callTool(name, args, session);
     }
     if (payload.method === 'ui/message') {
       const { role, content } = payload.params ?? {};
-      const text = Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
-      if (role !== 'user' || typeof text !== 'string' || !text.trim() || text.length > 4000
-        || !(await allowHandoff(text, session))) throw new Error('当前审阅尚不能请求继续');
+      const blocks = handoffContent(content);
+      const text = blocks[0].text;
+      const continuation = [...(session.scope.continuations?.values() ?? [])].find((entry) => entry.message === text);
+      if (role !== 'user' || (session.orca && blocks.length !== 1) || (!continuation && !(await allowHandoff(text, session)))) {
+        throw new Error('当前审阅尚不能请求继续');
+      }
       // 同一实体链接可以反复提交新意见，只合并同一版快照中的重试。
-      const key = JSON.stringify([session.revision, text]);
-      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(session, text, key);
+      const key = continuation?.requestId ?? JSON.stringify([session.revision, text]);
+      if (continuation && session.delivered.has(key)) {
+        const { projectPath, workItemPath, requestId } = continuation;
+        const observed = await callTool('read_workshop_continuation', { projectPath, workItemPath, requestId }, session);
+        // 仅已登记实际阻断的任务可在补齐缺项后重新入队，已送达或未知状态保持防重。
+        if (observed.structuredContent?.status === 'blocked') session.delivered.delete(key);
+      }
+      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(session, blocks, key, continuation);
     }
     throw new Error('当前操作不可用');
   }
@@ -236,8 +280,15 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       const session = sessionFor(editorId);
       acknowledge(session, ackId);
       const entry = session.handoffs[0];
-      return { handoff: entry ? { id: entry.id, text: entry.text } : null, revision: session.revision,
+      return { handoff: entry ? { id: entry.id, text: entry.text,
+        ...(entry.content && { content: entry.content }), ...(entry.workshopContinuation && { workshopContinuation: entry.workshopContinuation }) } : null, revision: session.revision,
         ...(session.revision > 0 && session.revision !== knownRevision ? { snapshot: session.snapshot } : {}) };
+    },
+
+    /** Codex 卡片引用自己已绑定的快照，登记旧式专项续作。 */
+    prepareHandoff(editorId, message) {
+      if (!prepareHandoff) throw new Error('工坊续作不可用');
+      return prepareHandoff(sessionFor(editorId), message);
     },
 
     /** 结束 MCP 进程或测试时关闭监听并解除等待。 */

@@ -126,6 +126,7 @@ function panelState(token, work, plan, review, binding) {
   const needsReview = new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
   return {
     token, title: work.objective, designSummary: plan.designSummary, designSummaryHtml: renderWorkshopMarkdown(plan.designSummary),
+    projectPath: binding.repo, workItemPath: binding.workItemPath,
     sketches: plan.sketches, sketchLabels: buildSketchLabels(plan.sketches), reviewVersion: work.visual.displayPlanDraftRevision,
     referenceResearch: { entries: (plan.referenceNotes ?? []).map((entry) => ({
       ...entry, summaryHtml: renderWorkshopMarkdown(entry.summary),

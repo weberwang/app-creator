@@ -1,12 +1,12 @@
 const workshopPlatformSelections = new WeakMap();
 
 /** 项目工坊的阶段 8 共用渲染器，写入与导出均交给已绑定项目的工坊工具。 */
-function mountPlatformRelease({ container, data, callTool, projectPath, sendMessage, reload }) {
+function mountPlatformRelease({ container, data, callTool, projectPath, sendMessage, reload, initialPlatformId, selectedRequestId }) {
   const statuses = { ready: '已准备', missing: '待准备', stale: '待重新核对', mismatch: '与当前选择不一致' };
   const requestLabels = { 'generate-icon': '生成图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成图片',
     'check-sdk': '检查 SDK', 'export-materials': '导出物料', export: '导出候选' };
   const imageActions = { 'app-icon': 'generate-icon', 'startup-image': 'generate-startup' };
-  const selection = workshopPlatformSelections.get(container) || { platformId: '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
+  const selection = workshopPlatformSelections.get(container) || { platformId: initialPlatformId || '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
   workshopPlatformSelections.set(container, selection);
   let busy = false;
   let timer;
@@ -108,6 +108,10 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     const usesPath = ['image', 'file'].includes(definition.kind) || ['output-directory', 'web-entry'].includes(definition.id);
     const label = node('label', 'platform-release-field', usesPath ? '项目内路径' : title);
     const input = node(Array.isArray(definition.options) ? 'select' : 'input');
+    // 签名凭据及环境变量只通过现有本地配置通道处理。
+    if (definition.kind === 'secret' || ['keystore', 'key-alias', 'certificate', 'provisioning-profile'].includes(definition.id)) {
+      input.setAttribute('data-workshop-private', '');
+    }
     if (definition.options) {
       for (const value of ['', ...definition.options]) {
         const opt = node('option', '', value || '请选择');
@@ -329,7 +333,8 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     if (requests.length) {
       const history = node('section', 'platform-release-section');
       history.append(node('h4', '', '执行记录'));
-      const latest = [...requests].reverse().slice(0, 8);
+      const selected = requests.find(({ id }) => id === selectedRequestId);
+      const latest = [...(selected ? [selected] : []), ...[...requests].reverse().filter(({ id }) => id !== selectedRequestId)].slice(0, 8);
       for (const entry of latest) {
         const status = { completed: '已完成', failed: '失败', pending: '处理中', stale: '需重新发起' }[entry.status] || entry.status;
         const modeLabel = entry.mode ? ` ${platform.modes?.[entry.mode]?.label || entry.mode}` : '';

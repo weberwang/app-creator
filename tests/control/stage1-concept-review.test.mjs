@@ -195,7 +195,7 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
   await assert.rejects(advance({ ...finalSpec, finalApproval: { ...finalApproval, cardDecisionRef: approval.cardDecisionRef } }), /卡片决定.*不匹配/);
   const passed = await advance({ ...finalSpec, finalApproval });
   assert.match(passed.metadata.progress, /^进度 2·/);
-  assert.throws(() => callStage1ConceptReviewTool(repo, READ, { workItemPath, conceptPath }), /不处于游戏立项阶段/);
+  assert.throws(() => callStage1ConceptReviewTool(repo, READ, { workItemPath, conceptPath }), /不处于立项阶段/);
   await advanceGameStage({ repo, workItem: workItemPath, returnTo: 1, reason: '重新评估立项方案', loadWork });
   await assert.rejects(advance({ ...finalSpec, finalApproval }), /须重新确认当前阶段的审阅卡/);
   const renewed = await approve('concept-final.md');

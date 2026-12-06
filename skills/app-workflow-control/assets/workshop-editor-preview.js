@@ -30,6 +30,13 @@
 
   /** 使用独立请求编号，避免与现有卡片的协议请求互相覆盖。 */
   function request(method, params) {
+    return window.workshopCardClient
+      ? window.workshopCardClient.request(rawRequest, method, params)
+      : rawRequest(method, params);
+  }
+
+  /** 保留卡片各自的请求编号与宿主答复处理。 */
+  function rawRequest(method, params) {
     const id = `workshop-editor-preview-${++nextId}`;
     return new Promise((resolve, reject) => {
       const timeout = window.setTimeout(() => {
@@ -53,6 +60,7 @@
   function setSession(snapshot) {
     if (editorId || typeof snapshot?.editorSession !== 'string' || !snapshot.editorSession) return;
     editorId = snapshot.editorSession;
+    if (!snapshot.editorSelection?.platformRequestId) window.workshopCardClient?.open(snapshot, rawRequest);
     if (entry) entry.hidden = false;
     if (button) button.disabled = false;
   }
@@ -68,9 +76,13 @@
         window.dispatchEvent(new CustomEvent('workshop-editor-updated', { detail: state.snapshot }));
       }
       const item = state.handoff;
-      if (typeof item?.id !== 'string' || typeof item?.text !== 'string' || !item.text) return;
+      const content = Array.isArray(item?.content) && item.content.length ? item.content
+        : typeof item?.text === 'string' && item.text ? [{ type: 'text', text: item.text }] : [];
+      if (typeof item?.id !== 'string' || !content.length) return;
       if (!delivered.has(item.id)) {
-        const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text: item.text }] });
+        const sent = window.workshopCardClient
+          ? await window.workshopCardClient.forward(rawRequest, { role: 'user', content })
+          : await request('ui/message', { role: 'user', content });
         if (sent?.isError) throw new Error('未能通知当前聊天。');
         delivered.add(item.id);
       }

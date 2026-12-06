@@ -152,7 +152,7 @@ test('并列审阅项独立保存修改与删除后统一提交', async () => {
   assert.equal(secondCall.params.arguments.operation, 'delete');
   const deleted = { id: 'two', label: '状态二', operation: 'delete' };
   await instance.deliver({ id: secondCall.id, result: { structuredContent: { token: state.tabReview.token, edits: [edit, deleted] } } });
-  assert.equal(instance.getNode('approve').textContent, '确认');
+  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
   instance.getNode('approve').dispatch('click');
   const submit = instance.current();
   assert.equal(submit.params.name, 'submit_stage5_review');
@@ -193,7 +193,7 @@ test('父标签下的网格独立操作，切换标签后统一确认整卡', as
   assert.equal(instance.current().id, cleared.id);
 
   const approve = instance.getNode('approve');
-  assert.equal(approve.textContent, '确认');
+  assert.equal(approve.textContent, '确认审阅');
   assert.equal(approve.disabled, false);
   approve.dispatch('click');
   const finalCall = instance.current();
@@ -496,10 +496,10 @@ test('重新打开已确认卡片时不自动通知，仍可由用户手动交�
 test('整卡按钮随修改意见切换，提交失败后保留意见并允许重试', async () => {
   const instance = await panel();
   await open(instance, sample({ mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }] }));
-  assert.equal(instance.getNode('approve').textContent, '确认');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('feedback').value = '请调整标题位置';
   instance.getNode('feedback').dispatch('input');
-  assert.equal(instance.getNode('approve').textContent, '确认');
+  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.arguments.feedback, '请调整标题位置');

@@ -155,7 +155,7 @@ test('帧动画卡片展示方案及附件正文，省略只有路径的工件',
 test('逐帧网格删除和撤销保留时间顺序，统一确认绑定导出结果', async () => {
   const ui = await panel();
   await open(ui);
-  assert.equal(ui.node('approve').textContent, '确认');
+  assert.equal(ui.node('approve').textContent, '确认审阅');
   const rows = () => ui.node('frames').children;
   rows()[1].children[4].dispatch('click');
   assert.equal(rows()[1].children[0].checked, false);

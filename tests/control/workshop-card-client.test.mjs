@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { createContext, runInContext } from 'node:vm';
+
+/** 构造可选择附件的最小宿主，直接执行正式共享客户端。 */
+async function client() {
+  const source = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
+  const listeners = new Map();
+  let selectedTabs = [];
+  const root = {
+    children: [], append(...nodes) { this.children.push(...nodes); this.controls = nodes[0]; },
+    querySelectorAll() { return [field]; },
+  };
+  /** 构造供附件控件使用的简单 DOM 节点。 */
+  function element(tagName) {
+    const handlers = new Map();
+    return {
+      tagName: tagName.toUpperCase(), children: [], parentNode: root, disabled: false,
+      setAttribute(name, value) { this[name] = value; },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = nodes; },
+      addEventListener(name, handler) { handlers.set(name, handler); },
+      dispatch(name) { handlers.get(name)?.(); },
+    };
+  }
+  const field = element('textarea');
+  field.id = 'feedback';
+  field.getAttribute = () => null;
+  field.closest = () => null;
+  const document = { body: root, createElement: element, querySelectorAll() { return selectedTabs; } };
+  const window = {
+    MutationObserver: class { observe() {} },
+    btoa(value) { return Buffer.from(value, 'binary').toString('base64'); },
+    setInterval() { return 1; }, clearInterval() {},
+    dispatchEvent(event) { listeners.get(event.type)?.(event); },
+  };
+  const context = createContext({ document, window, MutationObserver: window.MutationObserver, Uint8Array, Map, WeakSet, WeakMap, Set });
+  runInContext(source, context);
+  return { api: window.workshopCardClient, root, selectTab(id, label) {
+    selectedTabs = [{ id, textContent: label, closest() { return null; } }];
+  } };
+}
+
+/** 提供工作项实际登记后的续作对象。 */
+function continuation() {
+  return { projectPath: 'D:/project', workItemPath: 'work/item.json', requestId: 'request-1',
+    message: '请推进到下一审阅节点。', status: 'registered' };
+}
+
+test('字段附件随受控续作作为完整内容块发送', async () => {
+  const { api, root } = await client();
+  const chooser = root.controls.children[1];
+  chooser.files = [{ name: '参考.txt', type: 'text/plain', size: 3,
+    async arrayBuffer() { return Uint8Array.from([97, 98, 99]).buffer; } }];
+  chooser.dispatch('change');
+  assert.equal(api.hasAttachments(), true);
+  const calls = [];
+  /** 模拟服务器登记与宿主接收回执。 */
+  async function raw(method, params) {
+    calls.push({ method, params });
+    if (params?.name === 'begin_workshop_continuation_delivery') return { structuredContent: {
+      ...continuation(), status: 'delivering', canSend: true, deliveryId: 'delivery-1',
+    } };
+    if (params?.name === 'finish_workshop_continuation_delivery') return { structuredContent: {
+      ...continuation(), status: 'waiting',
+    } };
+    return {};
+  }
+  api.open({ workshopContinuation: continuation() }, raw);
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '旧消息' }] });
+  assert.deepEqual(calls.map(({ method, params }) => params?.name || method), [
+    'begin_workshop_continuation_delivery', 'ui/message', 'finish_workshop_continuation_delivery',
+  ]);
+  assert.equal(calls[1].params.content[0].text, '请推进到下一审阅节点。');
+  assert.equal(calls[1].params.content[2].type, 'resource');
+  assert.equal(calls[1].params.content[2].resource.name, '参考.txt');
+  assert.equal(calls[1].params.content[2].resource.blob, 'YWJj');
+  assert.equal(calls[2].params.arguments.result, 'sent');
+  assert.equal(api.hasAttachments(), false);
+});
+
+test('发送中重复触发被锁定，宿主拒绝后保留附件', async () => {
+  const { api, root } = await client();
+  const chooser = root.controls.children[1];
+  chooser.files = [{ name: '图.png', type: 'image/png', size: 1,
+    async arrayBuffer() { return Uint8Array.from([1]).buffer; } }];
+  chooser.dispatch('change');
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  const outcomes = [];
+  /** 在宿主答复前暂停一次发送，复现重复点击。 */
+  async function raw(method, params) {
+    if (params?.name === 'begin_workshop_continuation_delivery') return { structuredContent: {
+      ...continuation(), status: 'delivering', canSend: true, deliveryId: 'delivery-1',
+    } };
+    if (params?.name === 'finish_workshop_continuation_delivery') {
+      outcomes.push(params.arguments.result);
+      return { structuredContent: { ...continuation(), status: 'registered' } };
+    }
+    if (method === 'ui/message') {
+      await wait;
+      return { isError: true, content: [{ type: 'text', text: '宿主不接受附件' }] };
+    }
+    return {};
+  }
+  api.open({ workshopContinuation: continuation() }, raw);
+  const first = api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  await assert.rejects(api.request(raw, 'ui/message', { role: 'user', content: [] }), /正在发送/);
+  release();
+  await assert.rejects(first, /不接受附件/);
+  assert.equal(api.hasAttachments(), true);
+  assert.deepEqual(outcomes, ['failed']);
+});
+
+test('附件总大小超过限制时保留原有附件', async () => {
+  const { api, root } = await client();
+  const chooser = root.controls.children[1];
+  chooser.files = [{ name: '过大.zip', size: 10 * 1024 * 1024 + 1 }];
+  chooser.dispatch('change');
+  assert.equal(api.hasAttachments(), false);
+  assert.match(root.controls.children[3].textContent, /10 MiB/);
+});
+
+test('本机编辑器只登记队列，由聊天预览负责实际送达', async () => {
+  const { api } = await client();
+  const calls = [];
+  /** 本机宿主确认连接并记录交接参数。 */
+  async function raw(method, params) {
+    calls.push({ method, params });
+    if (method === 'ui/initialize') return { hostInfo: { name: 'App 制作工坊' } };
+    return {};
+  }
+  await api.request(raw, 'ui/initialize', {});
+  api.open({ workshopContinuation: continuation() }, raw);
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].method, 'ui/message');
+  assert.equal(calls[1].params.workshopContinuation.requestId, 'request-1');
+  assert.equal(calls[1].params.content[0].text, continuation().message);
+});
+
+test('转发编辑器队列保留原有附件内容块', async () => {
+  const { api } = await client();
+  const calls = [];
+  /** 返回可发送状态并记录已接收的完整消息。 */
+  async function raw(method, params) {
+    calls.push({ method, params });
+    if (params?.name === 'read_workshop_editor_handoff') return { structuredContent: {
+      handoff: { workshopContinuation: continuation() },
+    } };
+    if (params?.name === 'begin_workshop_continuation_delivery') return { structuredContent: {
+      ...continuation(), status: 'delivering', canSend: true, deliveryId: 'delivery-1',
+    } };
+    if (params?.name === 'finish_workshop_continuation_delivery') return { structuredContent: {
+      ...continuation(), status: 'waiting',
+    } };
+    return {};
+  }
+  await api.request(raw, 'tools/call', { name: 'read_workshop_editor_handoff', arguments: {} });
+  await api.forward(raw, { role: 'user', content: [
+    { type: 'text', text: continuation().message },
+    { type: 'text', text: '字段「意见」的附件：图.png' },
+    { type: 'image', mimeType: 'image/png', data: 'AQ==' },
+  ] });
+  const sent = calls.find(({ method }) => method === 'ui/message');
+  assert.equal(sent.params.content.length, 3);
+  assert.equal(sent.params.content[2].data, 'AQ==');
+});
+
+test('附件超过 20 个时不加入草稿', async () => {
+  const { api, root } = await client();
+  const chooser = root.controls.children[1];
+  chooser.files = Array.from({ length: 21 }, (_, index) => ({ name: `${index}.txt`, size: 1 }));
+  chooser.dispatch('change');
+  assert.equal(api.hasAttachments(), false);
+  assert.match(root.controls.children[3].textContent, /20 个/);
+});
+
+test('切换审阅标签后附件保留各自的条目归属', async () => {
+  const { api, root, selectTab } = await client();
+  const chooser = root.controls.children[1];
+  selectTab('first', '第一项');
+  chooser.files = [{ name: '一.txt', type: 'text/plain', size: 1, async arrayBuffer() { return Uint8Array.from([1]).buffer; } }];
+  chooser.dispatch('change');
+  selectTab('second', '第二项');
+  chooser.files = [{ name: '二.txt', type: 'text/plain', size: 1, async arrayBuffer() { return Uint8Array.from([2]).buffer; } }];
+  chooser.dispatch('change');
+  let content;
+  /** 捕获发送给聊天的真实内容块。 */
+  async function raw(method, params) { if (method === 'ui/message') content = params.content; return {}; }
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  assert.match(content[1].text, /第一项.*一.txt/);
+  assert.match(content[3].text, /第二项.*二.txt/);
+});
+
+test('阻断后由用户点击使用同一请求重试', async () => {
+  const { api, root } = await client();
+  const calls = [];
+  /** 模拟恢复后服务端允许再次交接。 */
+  async function raw(method, params) {
+    calls.push({ method, params });
+    if (params?.name === 'begin_workshop_continuation_delivery') return { structuredContent: {
+      ...continuation(), status: 'delivering', canSend: true, deliveryId: 'delivery-2',
+    } };
+    if (params?.name === 'finish_workshop_continuation_delivery') return { structuredContent: {
+      ...continuation(), status: 'waiting',
+    } };
+    return {};
+  }
+  api.open({ workshopContinuation: { ...continuation(), status: 'blocked', detail: '等待补齐原型。' } }, raw);
+  const button = root.children.at(-1);
+  assert.equal(button.hidden, false);
+  assert.match(root.children.at(-2).textContent, /等待补齐原型/);
+  button.dispatch('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map(({ method, params }) => params?.name || method), [
+    'begin_workshop_continuation_delivery', 'ui/message', 'finish_workshop_continuation_delivery',
+  ]);
+  assert.equal(calls[0].params.arguments.requestId, 'request-1');
+  assert.equal(button.hidden, true);
+});
+
+test('发送结果未知时用户只能查询，不能重复发送', async () => {
+  const { api, root } = await client();
+  const calls = [];
+  /** 核验服务器仍无法确认发送结果。 */
+  async function raw(method, params) {
+    calls.push({ method, params });
+    return { structuredContent: { ...continuation(), status: 'delivery-unknown' } };
+  }
+  api.open({ workshopContinuation: { ...continuation(), status: 'delivery-unknown' } }, raw);
+  const button = root.children.at(-1);
+  assert.equal(button.textContent, '查询状态');
+  button.dispatch('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map(({ params }) => params.name), ['read_workshop_continuation']);
+  assert.equal(button.disabled, false);
+});

@@ -166,9 +166,16 @@ export const appWorkshopResources = [
 ];
 
 /** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
-export async function readAppWorkshopResource(uri, { codexPreview = false } = {}) {
+export async function readAppWorkshopResource(uri, { codexPreview = false, sharedCardClient = codexPreview } = {}) {
   const result = await readWorkshopView(uri);
   const [content] = result.contents;
+  if (sharedCardClient) {
+    const [cardStyles, cardClient] = await Promise.all([
+      readFile(new URL('../../assets/workshop-card-client.css', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/workshop-card-client.js', import.meta.url), 'utf8'),
+    ]);
+    content.text = content.text.replace('</head>', () => `<style>${cardStyles}</style><script>${cardClient}</script></head>`);
+  }
   const markdownMarker = '<!-- WORKSHOP_REVIEW_MARKDOWN -->';
   if (content.text.includes(markdownMarker)) {
     const markup = await readFile(new URL('../../assets/workshop-review-markdown.html', import.meta.url), 'utf8');

@@ -150,6 +150,13 @@
 
     /** 将宿主响应绑定到对应请求，超时后允许用户重试。 */
     function request(method, params) {
+      return window.workshopCardClient
+        ? window.workshopCardClient.request(rawRequest, method, params)
+        : rawRequest(method, params);
+    }
+
+    /** 保留卡片各自的请求编号与宿主答复处理。 */
+    function rawRequest(method, params) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
@@ -167,13 +174,16 @@
         || (value.decision === 'PENDING' && typeof value.token !== 'string')
         || (value.decision !== 'PENDING' && typeof value.decisionRef?.path !== 'string')) return false;
       if (!value.reviewKind) return typeof value.conceptText === 'string' && validRef(value.conceptRef);
-      if (!['monetization', 'core-loop', 'technical-plan'].includes(value.reviewKind)
+      if (!['monetization', 'core-loop', 'technical-plan', 'requirements', 'critical-decisions'].includes(value.reviewKind)
         || typeof value.reviewText !== 'string' || !validRef(value.reviewRef)) return false;
       if (value.reviewKind === 'core-loop') return validRef(value.prototypeRef);
       if (value.reviewKind === 'technical-plan') {
-        return typeof value.templateVersion === 'string' && Boolean(value.templateVersion.trim())
-          && /^[a-f0-9]{64}$/.test(value.templateSha256 ?? '');
+        // 非游戏技术方案可能没有游戏模板；若提供模板则必须同时提供摘要。
+        return value.templateVersion === undefined && value.templateSha256 === undefined
+          || typeof value.templateVersion === 'string' && Boolean(value.templateVersion.trim())
+            && /^[a-f0-9]{64}$/.test(value.templateSha256 ?? '');
       }
+      if (value.reviewKind !== 'monetization') return true;
       if (!Array.isArray(value.options) || value.options.length !== 4
         || value.options.some((item) => typeof item?.id !== 'string' || !item.id || typeof item?.label !== 'string' || !item.label)
         || new Set(value.options.map((item) => item.id)).size !== value.options.length) return false;
@@ -194,12 +204,15 @@
       const monetization = snapshot.reviewKind === 'monetization';
       const coreLoop = snapshot.reviewKind === 'core-loop';
       const technicalPlan = snapshot.reviewKind === 'technical-plan';
+      const criticalDecisions = snapshot.reviewKind === 'critical-decisions';
+      const requirements = snapshot.reviewKind === 'requirements';
       elements.reviewPath.textContent = `项目 › ${technicalPlan ? '阶段 3 › 技术方案'
-        : monetization ? '阶段 2 › 盈利模式' : coreLoop ? '阶段 2 › 核心循环' : '阶段 1 › 立项构想'}`;
+        : monetization ? '阶段 2 › 盈利模式' : coreLoop ? '阶段 2 › 核心循环'
+          : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? '阶段 1 › 关键决定' : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
-      elements.prototype.hidden = !coreLoop && !technicalPlan;
+      elements.prototype.hidden = !coreLoop && !(technicalPlan && snapshot.templateVersion);
       elements.prototype.textContent = coreLoop ? '请先实际试玩原型，再确认核心循环。'
-        : technicalPlan ? `架构模板版本：${snapshot.templateVersion}` : '';
+        : technicalPlan && snapshot.templateVersion ? `架构模板版本：${snapshot.templateVersion}` : '';
       const active = snapshot.options?.find(({ id }) => id === activeId);
       tabEdits.render(snapshot.tabReview, active, busy || complete);
       renderSections(busy || complete);
@@ -221,7 +234,8 @@
       }
       syncReviewButton();
       elements.status.textContent = snapshot.decision === 'APPROVED'
-        ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。' : '立项构想已确认。')
+        ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。'
+          : requirements ? '产品需求已确认。' : criticalDecisions ? '关键决定已确认。' : '立项构想已确认。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
     }
 
@@ -231,13 +245,13 @@
         const note = value.trim();
         return note ? [id ? `修改「${title}」[${id}]：${note}` : note] : [];
       });
-      return [...notes, tabEdits.feedback()].filter(Boolean).join('\n');
+      return [...notes, tabEdits.feedback(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
     }
 
     /** 输入时只更新确认入口，保留正在编辑的输入框和光标。 */
     function syncReviewButton() {
       const complete = snapshot.decision !== 'PENDING';
-      elements.approve.textContent = complete ? '继续处理' : '确认';
+      elements.approve.textContent = complete ? '重试通知' : reviewFeedback() ? '提交修改意见' : '确认审阅';
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
         || (snapshot.reviewKind === 'monetization' && !selectedId && !reviewFeedback()));
@@ -441,6 +455,7 @@
         return;
       }
       snapshot = next;
+      window.workshopCardClient?.open(next, rawRequest);
       if (next.decision !== 'PENDING') planNotes.clear();
       selectedId = next.selectedId || null;
       activeId = null;
@@ -509,7 +524,8 @@
       try {
         const result = await request('tools/call', {
           name: snapshot.reviewKind === 'technical-plan' ? 'submit_stage3_review'
-            : snapshot.reviewKind ? 'submit_stage2_review' : 'submit_stage1_concept_review',
+            : ['monetization', 'core-loop', 'requirements'].includes(snapshot.reviewKind)
+              ? 'submit_stage2_review' : 'submit_stage1_concept_review',
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
             ...(decision === 'APPROVED' && snapshot.reviewKind === 'monetization' ? { selectedId } : {}) },
         });
@@ -553,7 +569,8 @@
       render();
       try {
         const subject = snapshot.reviewKind === 'technical-plan' ? '阶段 3 技术方案'
-          : snapshot.reviewKind ? '阶段 2 产品定义' : '阶段 1 立项构想';
+          : ['monetization', 'core-loop', 'requirements'].includes(snapshot.reviewKind) ? '阶段 2 产品定义'
+            : snapshot.reviewKind === 'critical-decisions' ? '阶段 1 关键决定' : '阶段 1 立项构想';
         const text = `$app-creator-workshop:app-workflow-control 请读取${subject}审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
@@ -603,6 +620,7 @@
       openResult({ structuredContent: detail });
     });
     window.addEventListener('message', receive);
+    if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) syncReviewButton(); });
 
     /** 先与宿主建立连接，再等待实际审阅数据。 */
     async function initialize() {

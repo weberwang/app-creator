@@ -9,6 +9,7 @@ import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
 import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-preview.mjs';
+import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import {
   animationCardState, exportV4Animation, loadV4Animation, normalizeV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
@@ -39,16 +40,18 @@ const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const KINDS = {
   V1: ['module-plan', 'display-requirements', 'blockout'],
   V2: ['formal-design'],
-  V3: ['decomposition', 'layout'],
+  V3: ['decomposition', 'layout', 'native-handoff'],
   V4: ['asset-review', 'integration-review', 'frame-animation'],
   V5: ['runtime-acceptance'],
 };
 const EVIDENCE_STAGES = {
-  '4': { kind: 'foundation-review', stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
-  '6': { kind: 'cross-module-review', stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
-  '7': { kind: 'final-acceptance', stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
+  '4': { kinds: ['foundation-review', 'global-visual-baseline'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
+  '6': { kinds: ['cross-module-review'], stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
+  '7': { kinds: ['final-acceptance'], stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
+  '8': { kinds: ['release-candidate'], stageId: 'release', type: 'RELEASE', label: '阶段 8 · 平台候选验收' },
 };
-const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).map(({ kind }) => kind);
+const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).flatMap(({ kinds }) => kinds);
+const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline']);
 const common = {
   projectPath: { type: 'string', description: '项目绝对路径，缺省使用工作目录。' },
   workItemPath: { type: 'string', description: '项目内工作项相对路径。' },
@@ -73,14 +76,14 @@ export const stage5ReviewTools = [
     _meta: { ui: STAGE5_REVIEW_UI },
   },
   {
-    name: SHOW_EVIDENCE, title: '展示基础工程、跨模块集成或整体验收审阅',
-    description: '展示阶段 4、6、7 的实际工程结果。清单按批次、流程或验收类别分组，卡片决定与工程放行证据分别登记。',
+    name: SHOW_EVIDENCE, title: '展示阶段交付物与证据审阅',
+    description: '展示阶段 4 基础工程和正式视觉基线、阶段 6 集成、阶段 7 整体验收或阶段 8 本地平台候选。卡片决定与工程放行证据分别登记。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
   {
-    name: READ_EVIDENCE, title: '读取基础工程、集成或整体验收审阅结果',
-    description: '只读取阶段 4、6、7 当前清单的整卡决定。',
+    name: READ_EVIDENCE, title: '读取阶段交付物与证据审阅结果',
+    description: '只读取阶段 4、6、7、8 当前清单的整卡决定。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -234,9 +237,12 @@ function readModelBytes(repo, ref) {
 function validateWorkStage(work, stage, kind) {
   if (Object.hasOwn(EVIDENCE_STAGES, stage)) {
     const evidence = EVIDENCE_STAGES[stage];
-    if (kind !== evidence.kind || work.stageId !== evidence.stageId || work.workItemType !== evidence.type
+    // 代表稿须先人工选择，基础工程验证可在其后独立完成。
+    const states = EVIDENCE_SELECTIONS.has(kind)
+      ? ['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING', 'PASSED'] : ['VALIDATING', 'PASSED'];
+    if (!evidence.kinds.includes(kind) || work.stageId !== evidence.stageId || work.workItemType !== evidence.type
       || (evidence.purpose && work.integrationPurpose !== evidence.purpose)
-      || !['VALIDATING', 'PASSED'].includes(work.globalState)) {
+      || !states.includes(work.globalState)) {
       throw new WorkflowError('当前工作项、阶段或工程验证状态与证据审阅不匹配');
     }
     return;
@@ -247,6 +253,9 @@ function validateWorkStage(work, stage, kind) {
   if (work.visual) {
     if (work.visual.stage !== stage || !['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING', 'PASSED'].includes(work.globalState)) {
       throw new WorkflowError('工作项未处于可审阅的当前视觉阶段');
+    }
+    if (kind === 'native-handoff' && !['figma-app', 'world-3d'].includes(work.visual.designRoute)) {
+      throw new WorkflowError('原生交接审阅只适用于 Figma 或三维空间路线');
     }
   } else if (work.workItemType === 'MODULE') {
     const allowed = stage === 'V1' && kind === 'module-plan' && ['PROPOSAL', 'REVIEW'].includes(work.globalState)
@@ -272,7 +281,10 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   text(manifest.title, '审阅标题', 300);
   if (!['all', 'select-one'].includes(manifest.mode) || !Array.isArray(manifest.items)
     || !manifest.items.length || manifest.items.length > 100) throw new WorkflowError('审阅清单必须提供有效模式和 1 至 100 个审阅项');
-  if (EVIDENCE_KINDS.includes(manifest.kind) && manifest.mode !== 'all') throw new WorkflowError('工程证据须整卡审阅');
+  if (manifest.kind === 'release-candidate') assertPlatformReleaseCandidate(repo, work, manifest);
+  if (EVIDENCE_KINDS.includes(manifest.kind) && !EVIDENCE_SELECTIONS.has(manifest.kind) && manifest.mode !== 'all') {
+    throw new WorkflowError('工程证据须整卡审阅');
+  }
   const seen = new Set();
   const items = manifest.items.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new WorkflowError('审阅项格式无效');
@@ -300,6 +312,10 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   const dedicatedV3 = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (dedicatedV3 && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {
     throw new WorkflowError('V3 拆解或布局必须分批整组审阅，并提供当前标注图');
+  }
+  if (manifest.kind === 'native-handoff' && (manifest.mode !== 'all'
+    || !items.some((item) => item.artifacts?.length || item.children?.some(({ artifacts }) => artifacts?.length)))) {
+    throw new WorkflowError('原生交接须整组确认并引用实际结构或空间规格');
   }
   const v3 = dedicatedV3 ? normalizeV3Review(manifest.kind, manifest.v3, work.stack) : undefined;
   const animation = manifest.kind === 'frame-animation' ? normalizeV4Animation(manifest.animation) : undefined;
@@ -405,6 +421,7 @@ function panelState(binding, content, slot, token) {
     ...entry, ...(entry.description !== undefined && { descriptionHtml: renderWorkshopMarkdown(entry.description) }),
   })) } : content.designSource ? { ...content.v3, design: content.designSource.preview } : content.v3;
   return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind,
+    projectPath: binding.repo, workItemPath: binding.workItemPath,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
     ...(v3 ? { v3 } : {}),
@@ -722,12 +739,13 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work, { pha
       let manifest;
       try { manifest = JSON.parse(readReferenced(root, slot.manifestRef, '审阅清单', 1024 * 1024).bytes.toString('utf8')); } catch { /* 清单变化或失效后不加载旧决定。 */ }
       if (!manifest) continue;
+      if (manifest.kind === 'release-candidate') assertPlatformReleaseCandidate(root, work, manifest);
       const record = slot.decisionRef
         ? JSON.parse(readReferenced(root, slot.decisionRef, '审阅决定', 1024 * 1024).bytes.toString('utf8'))
         : manifest;
       if (!record || record.workItemId !== work.workItemId || typeof record.reviewId !== 'string'
         || (Object.hasOwn(EVIDENCE_STAGES, record.stage)
-          ? EVIDENCE_STAGES[record.stage].kind !== record.kind
+          ? !EVIDENCE_STAGES[record.stage].kinds.includes(record.kind)
           : !KINDS[record.stage]?.includes(record.kind))) continue;
       const binding = { repo: root, workItemPath: canonicalWorkItem, workItemId: work.workItemId,
         evidenceRoot, stage: record.stage, kind: record.kind, reviewId: record.reviewId,

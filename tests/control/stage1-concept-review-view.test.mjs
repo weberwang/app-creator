@@ -67,6 +67,32 @@ async function open(instance, state = sample(), source) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
 }
 
+test('关键决定与非游戏产品需求使用对应阶段的审阅提交入口', async () => {
+  for (const [reviewKind, submitTool] of [['critical-decisions', 'submit_stage1_concept_review'],
+    ['requirements', 'submit_stage2_review']]) {
+    const instance = await panel();
+    await open(instance, {
+      title: '待确认方案', reviewKind, reviewText: '当前决定',
+      reviewRef: { path: 'plan.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32), decision: 'PENDING',
+    });
+    assert.equal(instance.getNode('review').hidden, false);
+    instance.getNode('approve').dispatch('click');
+    assert.equal(instance.current().params.name, submitTool);
+  }
+});
+
+test('非游戏技术方案没有游戏模板时仍可审阅', async () => {
+  const instance = await panel();
+  await open(instance, {
+    title: '技术方案', reviewKind: 'technical-plan', reviewText: '当前技术方案',
+    reviewRef: { path: 'architecture.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32), decision: 'PENDING',
+  });
+  assert.equal(instance.getNode('review').hidden, false);
+  assert.equal(instance.getNode('prototype').hidden, true);
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.name, 'submit_stage3_review');
+});
+
 test('构想确认保存后自动交接一次', async () => {
   const instance = await panel();
   await open(instance, sample(), {});
@@ -220,7 +246,7 @@ test('核心循环展示原型并核对整卡提交的结果绑定', async () =>
   await open(instance, coreLoop);
   assert.equal(instance.getNode('options').hidden, true);
   assert.equal(instance.getNode('prototype').textContent, '请先实际试玩原型，再确认核心循环。');
-  assert.equal(instance.getNode('approve').textContent, '确认');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   const decisionRef = { path: 'reviews/loop.json', sha256: '2'.repeat(64) };
@@ -365,7 +391,7 @@ test('阶段 3 的全局数据章节统一展示说明和属性表，可提交�
   await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [edited, removed, approvedDeletion] } } });
   navigation[0].dispatch('click');
   assert.equal(planNote.value, '补齐启动入口');
-  assert.equal(instance.getNode('approve').textContent, '确认');
+  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.name, 'submit_stage3_review');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');
@@ -389,7 +415,7 @@ test('技术方案展示模板版本，提交结果必须绑定同一方案和�
   await open(instance, plan);
   assert.equal(instance.getNode('concept').textContent, plan.reviewText);
   assert.match(instance.getNode('prototype').textContent, /phaser-1\.0/);
-  assert.equal(instance.getNode('approve').textContent, '确认');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.name, 'submit_stage3_review');

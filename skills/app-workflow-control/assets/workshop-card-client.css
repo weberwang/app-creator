@@ -1,0 +1,12 @@
+:root { --workshop-card-padding: 20px; --workshop-card-gap: 8px; }
+main { padding: var(--workshop-card-padding); }
+main h1 { font-size: 1.2rem; line-height: 1.3; overflow-wrap: anywhere; }
+main h2 { font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
+main :is(.actions, .tab-action-buttons, .image-actions, .model-actions) { display: flex; flex-wrap: wrap; gap: var(--workshop-card-gap); }
+main :is(.notice, .meta) { overflow-wrap: anywhere; }
+@media (max-width: 500px) { :root { --workshop-card-padding: 14px; } }
+.workshop-card-attachment { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 10px; min-width: 0; }
+.workshop-card-attachment button { font: inherit; padding: 4px 8px; }
+.workshop-card-attachment-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.workshop-card-attachment-list li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.workshop-card-continuation { margin: 12px auto; max-width: 1000px; padding: 8px 12px; border-inline-start: 3px solid Highlight; overflow-wrap: anywhere; }

@@ -275,6 +275,13 @@
 
     /** 一次请求只接收相同编号的宿主响应，超时后可重试。 */
     function request(method, params) {
+      return window.workshopCardClient
+        ? window.workshopCardClient.request(rawRequest, method, params)
+        : rawRequest(method, params);
+    }
+
+    /** 保留卡片各自的请求编号与宿主答复处理。 */
+    function rawRequest(method, params) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
@@ -380,7 +387,7 @@
       elements.styleGroup.hidden = activeGroup !== 'style';
       elements.presentationGroup.hidden = activeGroup !== 'presentation';
       elements.paletteGroup.hidden = activeGroup !== 'palette';
-      const hasSavedEdits = Boolean(tabEdits.feedback() || elements.feedback.value.trim());
+      const hasSavedEdits = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
       const customMissing = selectedId === 'custom' && !elements.customDirection.value.trim();
       const researchMissing = snapshot.referenceResearch.missing.length > 0;
       const waiting = waitingForPalette || waitingForResearch;
@@ -673,6 +680,7 @@
         return;
       }
       snapshot = next;
+      window.workshopCardClient?.open(next, rawRequest);
       selectedId = next.selectedId || next.previewChoice?.styleId || next.recommendedId;
       selectedPaletteId = next.selectedPaletteId || next.previewChoice?.paletteId || next.recommendedPaletteId;
       selectedPresentationId = next.selectedPresentationId || next.previewChoice?.presentationId || next.recommendedPresentationId;
@@ -691,7 +699,7 @@
     async function submit(decision) {
       if (!snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
       const savedFeedback = tabEdits.feedback();
-      const feedback = [elements.feedback.value.trim(), savedFeedback].filter(Boolean).join('\n');
+      const feedback = [elements.feedback.value.trim(), savedFeedback, window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
       if (decision === 'APPROVED' && (feedback || snapshot.referenceResearch.missing.length
         || !selectedId || !selectedPresentationId || !selectedPaletteId
         || (selectedId === 'custom' && !elements.customDirection.value.trim()))) return;
@@ -767,7 +775,7 @@
     /** 只有卡片按钮能发起补查，保留当前选择供同一轮方案更新。 */
     async function requestOnlineResearch() {
       if (!snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING'
-        || tabEdits.pending() || tabEdits.feedback() || elements.feedback.value.trim()) return;
+        || tabEdits.pending() || tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments()) return;
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
@@ -834,7 +842,7 @@
     elements.customDirection.addEventListener('input', render);
     elements.approve.addEventListener('click', () => {
       if (snapshot?.decision !== 'PENDING') void handoff();
-      else void submit(tabEdits.feedback() || elements.feedback.value.trim() ? 'REJECTED' : 'APPROVED');
+      else void submit(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments() ? 'REJECTED' : 'APPROVED');
     });
     elements.randomPalette.addEventListener('click', () => { void requestRandomPalette(); });
     elements.researchOnline.addEventListener('click', () => { void requestOnlineResearch(); });
@@ -845,6 +853,7 @@
       openResult({ structuredContent: detail });
     });
     window.addEventListener('message', receive);
+    if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) render(); });
 
     /** 和宿主建立连接后等待实际审阅内容。 */
     async function initialize() {

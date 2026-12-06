@@ -1,6 +1,7 @@
 import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
-import { callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
+import { acceptsProjectReview, callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
+import { isGameProject } from './game-project.mjs';
 
 /** 阶段 2 工具入口及卡片资源。 */
 export const SHOW_STAGE2_REVIEW = 'show_stage2_review';
@@ -16,7 +17,7 @@ const config = {
   submit: 'submit_stage2_review',
   ui: STAGE2_REVIEW_UI,
   fields: {
-    kind: { type: 'string', enum: ['monetization', 'core-loop'], description: '盈利模式选择或核心循环试玩确认。' },
+    kind: { type: 'string', enum: ['monetization', 'core-loop', 'requirements'], description: '盈利模式、游戏核心循环，或非游戏需求与验收范围。' },
     briefPath: { type: 'string', description: '实际审阅说明的项目相对路径，使用 UTF-8 文本。' },
     prototypePath: { type: 'string', description: '核心循环审阅必填，用户试玩的原型入口或候选文件相对路径。' },
   },
@@ -27,9 +28,16 @@ const config = {
   directory: 'stage2-reviews',
   tokenDirectory: 'stage2-review',
   tokenEnv: 'STAGE2_REVIEW_TOKENS_DIR',
-  stageError: '当前工作项不处于游戏产品定义阶段',
+  acceptsWork: acceptsProjectReview,
+  stageError: '当前工作项不处于产品定义阶段',
   /** 防止盈利选项和原型证据混到同一份确认记录。 */
-  variant({ kind, prototypePath }) {
+  variant({ kind, prototypePath }, { work }) {
+    if (!isGameProject(work)) {
+      if (kind === 'requirements' && prototypePath === undefined) {
+        return { kind, label: '需求与验收范围', confirmText: '确认需求与验收范围' };
+      }
+      throw new WorkflowError('非游戏项目须按实际需求与验收范围送审');
+    }
     if (kind === 'monetization' && prototypePath === undefined) {
       return { kind, label: '盈利模式方案', options: STAGE2_MONETIZATION_OPTIONS };
     }

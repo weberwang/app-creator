@@ -108,7 +108,7 @@ test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利�
   const updated = await submit(await card(core), { decision: 'APPROVED' });
   const done = await advance(2, { ...spec, approval: updated.approval });
   assert.match(done.metadata.progress, /^进度 3·/);
-  await assert.rejects(card(core), /不处于游戏产品定义阶段/);
+  await assert.rejects(card(core), /不处于产品定义阶段/);
 });
 
 test('单卡重置盈利模式只作废当前决定，核心循环继续有效', async (t) => {

@@ -1,0 +1,411 @@
+(() => {
+  'use strict';
+
+  const attachments = new Map();
+  const mounted = new WeakSet();
+  const fieldRenderers = new WeakMap();
+  const activeRenderers = new Set();
+  const acknowledged = new Set();
+  const acknowledging = new Set();
+  let continuation;
+  let continuationRequest;
+  let pendingDelivery = false;
+  let editorId;
+  let localHost = false;
+  let sending = false;
+  let polling = false;
+  let timer;
+  let notice;
+  let recovery;
+
+  /** 从表单自身的可访问名称建立附件归属，动态重建时沿用相同字段身份。 */
+  function fieldIdentity(field) {
+    const scope = field.closest?.('[role="tabpanel"], section, article, form')?.id || 'card';
+    const fieldLabel = field.getAttribute('aria-label') || field.labels?.[0]?.textContent?.trim()
+      || field.getAttribute('placeholder') || field.name || field.id || '输入项';
+    // 同一个输入框可随标签切换对象，附件必须保留它原来的审阅范围。
+    const selectedTabs = [...(document.querySelectorAll?.('[role="tab"][aria-selected="true"]') || [])]
+      .filter((tab) => !tab.closest?.('[hidden]'));
+    const tabLabels = selectedTabs.map((tab) => tab.firstElementChild?.textContent?.trim() || tab.textContent?.trim()).filter(Boolean);
+    const tabs = selectedTabs.map((tab, index) => tab.id || tabLabels[index]);
+    const label = [...tabLabels, fieldLabel].join(' / ').replace(/[\r\n\u0000-\u001f]/gu, ' ').slice(0, 200);
+    return { key: JSON.stringify([scope, field.id || `${field.name || ''}:${fieldLabel}`, tabs]), label };
+  }
+
+  /** 汇总不同字段附带的文件，用于保持原始字段与文件之间的对应关系。 */
+  function entries() {
+    return [...attachments.values()].filter((entry) => entry.files.length);
+  }
+
+  /** 文件增减时通知各审阅卡重新计算提交条件。 */
+  function changed() {
+    if (typeof window.CustomEvent === 'function') window.dispatchEvent(new CustomEvent('workshop-attachments-changed'));
+  }
+
+  /** 标签变化和动态字段重建后，只刷新仍挂载的附件控件。 */
+  function renderAttachments() {
+    for (const update of activeRenderers) {
+      if (update.root.isConnected === false) activeRenderers.delete(update);
+      else update();
+    }
+  }
+
+  /** 在每个可编辑字段旁提供附件选择与移除；秘密输入由本地配置通道处理。 */
+  function mountField(field) {
+    if (mounted.has(field) || field.closest?.('.workshop-card-attachment') || field.hasAttribute?.('data-workshop-private')) return;
+    const tag = field.tagName?.toLowerCase();
+    const type = (field.type || '').toLowerCase();
+    if (!['input', 'textarea', 'select'].includes(tag) || ['hidden', 'password', 'file', 'submit', 'button', 'reset'].includes(type)) return;
+    const anchor = field.closest?.('label') || field;
+    if (!anchor.parentNode) return;
+    /** 在当前选中的章节或条目下读取独立的附件草稿。 */
+    function currentEntry() {
+      const identity = fieldIdentity(field);
+      let entry = attachments.get(identity.key);
+      if (!entry) {
+        entry = { ...identity, files: [] };
+        attachments.set(identity.key, entry);
+      }
+      return entry;
+    }
+    const identity = fieldIdentity(field);
+    const root = document.createElement('span');
+    root.className = 'workshop-card-attachment';
+    const chooser = document.createElement('input');
+    chooser.type = 'file';
+    chooser.multiple = true;
+    chooser.hidden = true;
+    chooser.setAttribute('aria-label', `为${identity.label}选择附件`);
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.textContent = '添加附件';
+    add.setAttribute('aria-label', `为${identity.label}添加附件`);
+    const list = document.createElement('ul');
+    list.className = 'workshop-card-attachment-list';
+    list.setAttribute('aria-label', `${identity.label}的附件`);
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    root.append(add, chooser, list, status);
+    // 放在宿主末尾以保留原卡片按子节点顺序读取控件的结构。
+    anchor.parentNode.append(root);
+    mounted.add(field);
+
+    /** 附件控件单独更新，避免破坏正在输入的表单和焦点。 */
+    function render() {
+      const entry = currentEntry();
+      chooser.setAttribute('aria-label', `为${entry.label}选择附件`);
+      add.setAttribute('aria-label', `为${entry.label}添加附件`);
+      list.setAttribute('aria-label', `${entry.label}的附件`);
+      add.disabled = field.disabled || field.readOnly;
+      list.replaceChildren(...entry.files.map((file, index) => {
+        const item = document.createElement('li');
+        const name = document.createElement('span');
+        name.textContent = file.name;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '移除';
+        remove.setAttribute('aria-label', `移除附件${file.name}`);
+        remove.disabled = add.disabled || sending;
+        remove.addEventListener('click', () => {
+          entry.files.splice(index, 1);
+          renderAttachments();
+          changed();
+        });
+        item.append(name, remove);
+        return item;
+      }));
+    }
+    add.addEventListener('click', () => chooser.click());
+    chooser.addEventListener('change', () => {
+      const entry = currentEntry();
+      const selected = Array.from(chooser.files || []);
+      const existing = entries().flatMap((item) => item.files);
+      const total = existing.reduce((size, file) => size + file.size, 0)
+        + selected.reduce((size, file) => size + file.size, 0);
+      if (total > 10 * 1024 * 1024) status.textContent = '附件总大小不能超过 10 MiB。';
+      else if (existing.length + selected.length > 20) status.textContent = '附件最多支持 20 个文件。';
+      else {
+        entry.files.push(...selected);
+        status.textContent = '';
+      }
+      chooser.value = '';
+      renderAttachments();
+      changed();
+    });
+    render.root = root;
+    activeRenderers.add(render);
+    fieldRenderers.set(field, render);
+    render();
+  }
+
+  /** 动态插入的字段与首次渲染采用同一组件。 */
+  function scan(root) {
+    if (!root?.querySelectorAll) return;
+    if (root.matches?.('input, textarea, select')) mountField(root);
+    for (const field of root.querySelectorAll('input, textarea, select')) mountField(field);
+  }
+
+  /** 将字节编码为 MCP 内容块，附带文件名和来源字段供对话识别。 */
+  async function contentBlocks() {
+    const blocks = [];
+    for (const entry of entries()) {
+      for (const file of entry.files) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 8192) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+        }
+        const data = window.btoa(binary);
+        const mimeType = file.type || 'application/octet-stream';
+        const displayName = file.name.replace(/[\r\n\u0000-\u001f]/gu, ' ').slice(0, 255);
+        blocks.push({ type: 'text', text: `字段「${entry.label}」的附件：${displayName}` });
+        if (['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mimeType)) blocks.push({ type: 'image', data, mimeType });
+        else blocks.push({ type: 'resource', resource: {
+          uri: `attachment://workshop/${encodeURIComponent(file.name)}`, name: file.name, mimeType, blob: data,
+        } });
+      }
+    }
+    return blocks;
+  }
+
+  /** 展示实际已知的交接阶段，等待与送达由服务器状态决定。 */
+  function showStatus(status, detail) {
+    const labels = { registered: '等待发送给 Codex。', delivering: '正在发送给 Codex…', queuing: '正在交给工坊编辑器…',
+      acknowledging: '正在确认审阅卡已打开…',
+      'delivery-unknown': '发送结果尚未确定，正在核对状态。', waiting: '宿主已接收，等待 Codex 处理。',
+      running: 'Codex 正在准备下一审阅…', 'review-ready': '下一审阅已登记，等待打开。',
+      opened: '下一审阅已就绪。', blocked: '工作流遇到阻塞，请查看当前项目状态。', completed: '本轮工作已完成。' };
+    if (!notice && document.body?.append) {
+      notice = document.createElement('p');
+      notice.className = 'workshop-card-continuation';
+      notice.setAttribute('role', 'status');
+      notice.setAttribute('aria-live', 'polite');
+      recovery = document.createElement('button');
+      recovery.type = 'button';
+      recovery.className = 'workshop-card-continuation-retry';
+      recovery.addEventListener('click', () => { void recover(); });
+      document.body.append(notice, recovery);
+    }
+    if (notice) notice.textContent = `${labels[status] || ''}${status === 'blocked' && typeof detail === 'string' ? ` ${detail}` : ''}`;
+    if (recovery) {
+      recovery.hidden = !['registered', 'blocked', 'delivery-unknown'].includes(status);
+      recovery.textContent = status === 'delivery-unknown' ? '查询状态' : '重试继续';
+      recovery.disabled = sending || polling;
+    }
+  }
+
+  /** 明确失败或阻断由用户重试，同一请求结果未知时只查询状态。 */
+  async function recover() {
+    const current = continuation;
+    if (!identity(current) || !continuationRequest || sending || polling) return;
+    if (current.status === 'delivery-unknown') {
+      await poll();
+      return;
+    }
+    if (!['registered', 'blocked'].includes(current.status)) return;
+    pendingDelivery = true;
+    try {
+      await request(continuationRequest, 'ui/message', {
+        role: 'user', content: [{ type: 'text', text: current.message }],
+      });
+    } catch (error) {
+      if (notice) notice.textContent = error.message || '请求未完成，请重试。';
+    } finally {
+      if (recovery) recovery.disabled = false;
+    }
+  }
+
+  /** 限定为服务端颁发的工作项和请求身份，避免把其他业务字段当作交接。 */
+  function identity(value) {
+    if (!value || typeof value.projectPath !== 'string' || typeof value.workItemPath !== 'string'
+      || typeof value.requestId !== 'string') return null;
+    return { projectPath: value.projectPath, workItemPath: value.workItemPath, requestId: value.requestId };
+  }
+
+  /** 保留服务端登记的最新请求并轮询真实状态。 */
+  function acceptContinuation(value, rawRequest) {
+    if (!identity(value)) return;
+    continuation = value;
+    continuationRequest = rawRequest;
+    showStatus(value.status, value.detail);
+    if (!timer && !['opened', 'blocked', 'completed'].includes(value.status)) {
+      timer = window.setInterval(() => { void poll(); }, 3000);
+    }
+  }
+
+  /** 服务端工具错误需要交给原卡片显示，保留附件和当前草稿。 */
+  async function callTool(rawRequest, name, args) {
+    const result = await rawRequest('tools/call', { name, arguments: args });
+    if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。');
+    return result?.structuredContent;
+  }
+
+  /** 仅更新同一请求，旧卡或旧轮询不能覆盖较新的审阅状态。 */
+  async function poll() {
+    const current = continuation;
+    if (polling || !identity(current) || !continuationRequest) return;
+    polling = true;
+    try {
+      const next = await callTool(continuationRequest, 'read_workshop_continuation', identity(current));
+      if (continuation !== current || next?.requestId !== current.requestId) return;
+      continuation = { ...current, ...next };
+      showStatus(continuation.status, continuation.detail);
+      if (['opened', 'blocked', 'completed'].includes(continuation.status)) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    } catch { /* 保留最后一次可信状态，后续轮询继续核对。 */ }
+    finally {
+      polling = false;
+      if (recovery) recovery.disabled = sending;
+    }
+  }
+
+  /** 打开回执失败时保留同一回执身份并重试，直至服务端确认。 */
+  async function acknowledgeReceipt(receipt, rawRequest) {
+    if (acknowledged.has(receipt.receiptId) || acknowledging.has(receipt.receiptId)) return;
+    acknowledging.add(receipt.receiptId);
+    try {
+      await callTool(rawRequest, 'ack_workshop_continuation_opened', receipt);
+      acknowledged.add(receipt.receiptId);
+      if (notice?.textContent === '正在确认审阅卡已打开…') notice.textContent = '';
+    } catch {
+      showStatus('acknowledging');
+      window.setTimeout(() => { void acknowledgeReceipt(receipt, rawRequest); }, 3000);
+    } finally { acknowledging.delete(receipt.receiptId); }
+  }
+
+  /** 首份有效卡片快照携带的回执用于确认下一张卡真正打开。 */
+  function open(snapshot, rawRequest) {
+    if (typeof snapshot?.editorSession === 'string') editorId = snapshot.editorSession;
+    if (snapshot?.workshopContinuation) acceptContinuation(snapshot.workshopContinuation, rawRequest);
+    if (snapshot?.workshopContinuation) pendingDelivery = true;
+    const receipt = snapshot?.continuationReceipt;
+    if (identity(receipt) && typeof receipt.receiptId === 'string' && !acknowledged.has(receipt.receiptId)) {
+      void acknowledgeReceipt(receipt, rawRequest);
+    }
+  }
+
+  /** 所有卡片的工具调用和对话交接共用防重复与附件序列化。 */
+  async function request(rawRequest, method, params) {
+    if (method !== 'ui/message') {
+      const result = await rawRequest(method, params);
+      if (method === 'ui/initialize') localHost = result?.hostInfo?.name === 'App 制作工坊';
+      const next = result?.structuredContent?.workshopContinuation
+        || result?.structuredContent?.handoff?.workshopContinuation;
+      if (next) {
+        acceptContinuation(next, rawRequest);
+        pendingDelivery = true;
+      }
+      return result;
+    }
+    if (sending) throw new Error('当前请求正在发送，请等待。');
+    sending = true;
+    let current = pendingDelivery ? continuation : undefined;
+    let target = identity(current);
+    let deliveryId;
+    let forwarded = false;
+    let rejected = false;
+    try {
+      const { _workshopForwarded, ...messageParams } = params;
+      const content = _workshopForwarded ? [] : await contentBlocks();
+      const original = Array.isArray(params?.content) ? params.content : [];
+      if (!target && (localHost || editorId)) {
+        const text = original.find((item) => item.type === 'text')?.text;
+        if (typeof text === 'string' && text) {
+          const prepared = await callTool(rawRequest, 'prepare_workshop_continuation', {
+            ...(editorId && { editorId }), message: text,
+          });
+          current = prepared?.workshopContinuation || prepared;
+          target = identity(current);
+          if (!target) throw new Error('续作请求未能登记。');
+          acceptContinuation(current, rawRequest);
+          pendingDelivery = true;
+        }
+      }
+      if (target && !localHost) {
+        const delivery = await callTool(rawRequest, 'begin_workshop_continuation_delivery', target);
+        acceptContinuation({ ...current, ...delivery }, rawRequest);
+        if (!delivery?.canSend) {
+          if (content.length) throw new Error('请求已发出，附件仍保留，请在下一次审阅时提交。');
+          if (['waiting', 'running', 'review-ready', 'opened', 'completed'].includes(delivery?.status)) return {};
+          throw new Error(delivery?.status === 'delivery-unknown' ? '发送结果尚未确定，请等待状态核对。' : '当前请求正在处理，请等待。');
+        }
+        deliveryId = delivery.deliveryId;
+        if (typeof deliveryId !== 'string' || !deliveryId) throw new Error('发送凭据缺失，请重试。');
+      }
+      showStatus(localHost ? 'queuing' : 'delivering');
+      const message = target && typeof current.message === 'string'
+        ? [{ type: 'text', text: current.message }, ...original.slice(1)] : original;
+      forwarded = true;
+      const result = await rawRequest(method, { ...messageParams, content: [...message, ...content],
+        ...(localHost && current ? { workshopContinuation: current } : {}) });
+      if (result?.isError) {
+        rejected = true;
+        throw new Error(result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。');
+      }
+      if (target && deliveryId) {
+        const next = await callTool(rawRequest, 'finish_workshop_continuation_delivery', { ...target, deliveryId, result: 'sent' });
+        acceptContinuation({ ...current, ...next }, rawRequest);
+      } else if (localHost && target) showStatus('registered');
+      else showStatus('waiting');
+      pendingDelivery = false;
+      if (!_workshopForwarded) {
+        for (const entry of attachments.values()) {
+          entry.files.length = 0;
+        }
+        renderAttachments();
+        changed();
+      }
+      return result;
+    } catch (error) {
+      if (target && deliveryId) {
+        try {
+          const next = await callTool(rawRequest, 'finish_workshop_continuation_delivery', {
+            ...target, deliveryId, result: forwarded && !rejected ? 'unknown' : 'failed',
+          });
+          acceptContinuation({ ...current, ...next }, rawRequest);
+        } catch { showStatus('delivery-unknown'); }
+      }
+      throw error;
+    } finally {
+      sending = false;
+      if (recovery) recovery.disabled = polling;
+    }
+  }
+
+  window.workshopCardClient = {
+    request, open,
+    forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
+    hasAttachments: () => entries().length > 0,
+    /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */
+    attachmentFeedback: () => entries().length ? '请结合本次提交的附件处理对应字段。' : '',
+  };
+  if (typeof window.MutationObserver === 'function' && document.body) {
+    scan(document.body);
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.type === 'attributes') {
+          if (mutation.attributeName === 'aria-selected') renderAttachments();
+          else fieldRenderers.get(mutation.target)?.();
+        }
+        else for (const node of mutation.addedNodes) scan(node);
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'aria-selected'] });
+  } else if (typeof window.MutationObserver === 'function') {
+    document.addEventListener('DOMContentLoaded', () => {
+      scan(document.body);
+      const observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          if (mutation.type === 'attributes') {
+            if (mutation.attributeName === 'aria-selected') renderAttachments();
+            else fieldRenderers.get(mutation.target)?.();
+          }
+          else for (const node of mutation.addedNodes) scan(node);
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'aria-selected'] });
+    }, { once: true });
+  }
+})();

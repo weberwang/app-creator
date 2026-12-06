@@ -83,7 +83,13 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const root = realpathSync(repo);
   const dashboard = readAppWorkshop(root, { workItemPath });
   if (stageId === 'release') {
-    return { stageId, outputs: [], reviews: [], unavailableCount: 0,
+    const reviews = dashboard.workItems.filter((item) => item.type === 'RELEASE'
+      && item.projectId === dashboard.current?.projectId && item.stack === dashboard.current?.stack)
+      .flatMap((item) => {
+        try { return listWorkshopReviewResults(root, item.path, readJson(root, item.path, '发布工作项'), stageId); }
+        catch { return []; }
+      });
+    return { stageId, outputs: [], reviews, unavailableCount: 0,
       platformRelease: readPlatformRelease(root, platformReleaseContext(dashboard)) };
   }
   const current = dashboard.current;

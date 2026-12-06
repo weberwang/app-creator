@@ -165,6 +165,36 @@ export function readPlatformRelease(repo, context = {}) {
     platforms: PLATFORM_RELEASE_CATALOG.map((entry) => projectPlatform(repo, entry, state.platforms[entry.id] ?? initial(), context, budget)) };
 }
 
+/** 平台候选审阅绑定已完成的真实导出，并重新核对输入、文件和证据。 */
+export function assertPlatformReleaseCandidate(repo, work, manifest) {
+  const candidate = manifest.platformCandidate;
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)
+    || Object.keys(candidate).sort().join(',') !== 'mode,platformId,requestId'
+    || !['debug', 'release'].includes(candidate.mode) || typeof candidate.requestId !== 'string') {
+    throw new WorkflowError('平台候选审阅须提供平台、导出请求和构建模式');
+  }
+  const context = { projectId: work.projectId, stack: work.stack };
+  const spec = platform(candidate.platformId);
+  const item = load(repo, context).platforms[spec.id] ?? initial();
+  const request = item.requests.find((entry) => entry.id === candidate.requestId);
+  if (!request || request.action !== 'export' || request.status !== 'completed' || request.mode !== candidate.mode
+    || !request.output || !request.evidence || request.basis !== requestBasis(item, request)) {
+    throw new WorkflowError('平台候选没有匹配当前材料的已完成导出');
+  }
+  const source = readJson(repo, repoPath(repo, request.workItemPath, '导出请求工作项').relative, '导出请求工作项');
+  if (source.projectId !== work.projectId || source.stack !== work.stack) throw new WorkflowError('平台候选不属于当前项目及技术栈');
+  const readiness = projectPlatform(repo, spec, item, { ...context, workItemPath: request.workItemPath }, { remaining: 0 }, true);
+  if (!readiness.readiness[candidate.mode].ready || !releaseFileCurrent(repo, request.output, true)
+    || !releaseFileCurrent(repo, request.evidence, true)) throw new WorkflowError('平台候选的输入、产物或工程证据已失效');
+  const artifacts = manifest.items.flatMap((entry) => [entry, ...(Array.isArray(entry?.children) ? entry.children : [])])
+    .flatMap((entry) => Array.isArray(entry?.artifacts) ? entry.artifacts : []);
+  for (const ref of [request.output, request.evidence]) {
+    if (!artifacts.some((artifact) => artifact?.path === ref.path && artifact?.sha256 === ref.sha256)) {
+      throw new WorkflowError('平台候选审阅项须同时关联本次导出产物和工程证据');
+    }
+  }
+}
+
 /** 按平台修订号持锁更新，防止旧标签页覆盖其他操作。 */
 async function mutate(repo, context, args, signal, callback) {
   if (!context.projectId || !context.workItemPath) throw new WorkflowError('请选择项目工作项');

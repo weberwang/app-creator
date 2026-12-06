@@ -1,5 +1,5 @@
-import { gameArchitectureTemplate } from './game-project.mjs';
-import { callProjectReviewTool, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
+import { gameArchitectureTemplate, isGameProject } from './game-project.mjs';
+import { acceptsProjectReview, callProjectReviewTool, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
 import { posix } from 'node:path';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
@@ -15,7 +15,7 @@ export const STAGE3_REVIEW_UI = { resourceUri: `ui://app-workshop/${STAGE3_REVIE
 const config = {
   stage: 3,
   title: '阶段 3 技术方案审阅',
-  description: '展示走查后的游戏技术方案及固定架构模板版本，等待用户确认或提交修改意见。',
+  description: '展示走查后的技术方案。游戏附固定架构模板版本，非游戏附本栈的实际架构与公共契约。',
   show: SHOW_STAGE3_REVIEW,
   read: 'read_stage3_review',
   submit: 'submit_stage3_review',
@@ -27,9 +27,13 @@ const config = {
   directory: 'stage3-reviews',
   tokenDirectory: 'stage3-review',
   tokenEnv: 'STAGE3_REVIEW_TOKENS_DIR',
-  stageError: '当前工作项不处于游戏技术方案阶段',
+  acceptsWork: acceptsProjectReview,
+  stageError: '当前工作项不处于技术方案阶段',
   /** 从实际模板计算身份，卡片不能自行声明模板版本。 */
   variant(_args, { root, work }) {
+    if (!isGameProject(work)) {
+      return { kind: 'technical-plan', label: '技术方案', confirmText: '确认技术方案', basis: { technologyStack: work.stack } };
+    }
     const { template, sha256 } = gameArchitectureTemplate(root, work.stack);
     return { kind: 'technical-plan', label: '游戏技术方案', confirmText: '确认技术方案',
       basis: { templateVersion: template.templateVersion, templateSha256: sha256, productStageSha256: work.gameStageRefs[2].sha256 } };
@@ -38,7 +42,7 @@ const config = {
   /** 显示技术方案原文和模板版本，供用户判断本次落地范围。 */
   present: ({ root, text, ref, variant }) => ({
     reviewKind: variant.kind, reviewText: text, reviewRef: ref,
-    templateVersion: variant.basis.templateVersion, templateSha256: variant.basis.templateSha256,
+    ...(variant.basis.templateVersion && { templateVersion: variant.basis.templateVersion, templateSha256: variant.basis.templateSha256 }),
     ...(variant.basis.globalDataDraftRef && { projectPath: root, globalDataDraftRef: variant.basis.globalDataDraftRef }),
   }),
 };

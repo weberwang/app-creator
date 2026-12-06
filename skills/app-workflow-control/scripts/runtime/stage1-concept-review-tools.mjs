@@ -1,4 +1,4 @@
-import { callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
+import { acceptsProjectReview, callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
 
 /** 阶段 1 工具入口及卡片资源。 */
 export const SHOW_STAGE1_CONCEPT_REVIEW = 'show_stage1_concept_review';
@@ -8,23 +8,31 @@ export const STAGE1_CONCEPT_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage1
 const config = {
   stage: 1,
   title: '阶段 1 立项构想审阅',
-  description: '展示玩法与题材构想原文，请用户确认或提交修改意见。',
+  description: '展示游戏玩法与题材、非游戏产品目标和用户场景，或确认立项走查后的关键决定。',
   show: SHOW_STAGE1_CONCEPT_REVIEW,
   read: 'read_stage1_concept_review',
   submit: 'submit_stage1_concept_review',
   ui: STAGE1_CONCEPT_REVIEW_UI,
-  fields: { conceptPath: { type: 'string', description: '用户实际审阅的 UTF-8 构想文件相对路径。' } },
+  fields: {
+    conceptPath: { type: 'string', description: '用户实际审阅的 UTF-8 构想或关键决定文件相对路径。' },
+    kind: { type: 'string', enum: ['critical-decisions'], description: '立项走查的关键决定。省略时展示初次立项构想。' },
+  },
   required: ['conceptPath'],
   fileField: 'conceptPath',
   refField: 'conceptRef',
   directory: 'stage1-concept-reviews',
   tokenDirectory: 'stage1-concept-review',
   tokenEnv: 'STAGE1_CONCEPT_REVIEW_TOKENS_DIR',
-  stageError: '当前工作项不处于游戏立项阶段',
-  /** 立项阶段只审阅一种构想。 */
-  variant: () => ({ label: '立项构想', confirmText: '确认立项构想' }),
-  /** 投影普通文本和工件引用，保留阶段 1 卡片的构想字段。 */
-  present: ({ text, ref }) => ({ conceptText: text, conceptRef: ref }),
+  acceptsWork: acceptsProjectReview,
+  stageError: '当前工作项不处于立项阶段',
+  /** 关键决定独立登记，避免覆盖首次确认的立项构想。 */
+  variant: ({ kind }) => kind === 'critical-decisions'
+    ? { kind, label: '立项关键决定', confirmText: '确认关键决定' }
+    : { label: '立项构想', confirmText: '确认立项构想' },
+  /** 决定稿临用共用正文，构想仍绑定自己的首次确认工件。 */
+  present: ({ text, ref, variant }) => variant.kind
+    ? { reviewKind: variant.kind, reviewText: text, reviewRef: ref }
+    : { conceptText: text, conceptRef: ref },
 };
 
 /** 注册阶段 1 展示、读取和用户提交工具。 */
