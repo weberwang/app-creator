@@ -26,20 +26,20 @@
     .columns { display: grid; grid-template-columns: minmax(190px, .8fr) minmax(260px, 1.4fr); gap: 12px; margin-top: 12px; }
     .box { min-width: 0; padding: 12px; border: 1px solid GrayText; border-radius: 6px; }
     .entries { display: grid; gap: 4px; }
-    .entries.tabs { display: flex; overflow-x: auto; padding: 4px 0; }
-    .entries.tabs button { flex: none; white-space: nowrap; }
-    .entries.review-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; }
     .entry-card { min-width: 0; padding: 8px; border: 1px solid GrayText; border-radius: 4px; }
-    .entry-card > button:first-child { width: 100%; text-align: left; overflow-wrap: anywhere; }
     .entry-card .actions { margin: 6px 0 0; }
     .entry { display: flex; align-items: center; gap: 4px; }
     .entry button { text-align: left; flex: 1; overflow-wrap: anywhere; }
     .entry button[aria-current="true"] { outline: 2px solid Highlight; }
-    .entry.deleted { opacity: .6; text-decoration: line-through; }
     .drop-root { width: 100%; text-align: left; margin-bottom: 5px; }
     .detail { margin-top: 12px; }
     .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
     .fields input, .fields select { width: 100%; }
+    .fields.rect-inspector-fields { grid-template-columns: 1fr; gap: 8px; }
+    .rect-inspector-fields fieldset { min-width: 0; margin: 0; padding: 4px 8px 8px; border: 1px solid GrayText; border-radius: 4px; }
+    .rect-field-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
+    .rect-field-group.two-axes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rect-field-group label { margin: 4px 0 0; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
     .item-nav { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
     .item-nav button { white-space: nowrap; }
@@ -47,8 +47,20 @@
     .item-description { white-space: pre-wrap; overflow-wrap: anywhere; }
     .artifacts { padding-left: 20px; overflow-wrap: anywhere; }
     .image-frame { max-height: 45vh; overflow: auto; border: 1px solid GrayText; text-align: center; margin: 8px 0; }
-    .image-frame img { max-width: 100%; height: auto; vertical-align: middle; }
-    .image-frame.original img { max-width: none; }
+    .image-surface { display: inline-block; position: relative; max-width: 100%; vertical-align: top; }
+    .image-frame img { display: block; max-width: 100%; height: auto; }
+    .image-frame.original :is(.image-surface, img) { max-width: none; }
+    .source-overlay { position: absolute; inset: 0; pointer-events: none; }
+    .v3-source-bounds { position: absolute; border: 1px solid #fff; outline: 1px solid #1b3b76; pointer-events: none; z-index: 0; }
+    .v3-source-bounds.selected { border-color: #ffdc69; outline: 2px solid #1b3b76; background: #ffdc6926; }
+    .v3-source-marker { position: absolute; z-index: 1; display: grid; place-items: center; min-width: 28px; min-height: 28px;
+      padding: 2px 4px; color: #fff; background: #16345f; border: 1px solid #fff; box-shadow: 0 1px 4px #16345f7a;
+      border-radius: 5px; font-weight: 700; pointer-events: auto; }
+    .v3-source-marker[aria-pressed="true"] { color: #132444; background: #ffdc69; }
+    .v3-source-marker.deleted { color: CanvasText; background: Canvas; text-decoration: line-through; }
+    .decomposition-dialog { width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px); }
+    .layout-node { position: absolute; overflow: visible; transform-style: preserve-3d; pointer-events: none; }
+    .layout-node > .rect { inset: 0; width: 100%; height: 100%; pointer-events: auto; }
     .canvas { width: 100%; position: relative; overflow: hidden; border: 1px solid GrayText; background: color-mix(in srgb, CanvasText 5%, Canvas); }
     .rect { position: absolute; border: 1px solid Highlight; background: color-mix(in srgb, Highlight 12%, transparent); overflow: hidden; cursor: pointer; }
     .rect.selected { border: 2px solid Highlight; background: color-mix(in srgb, Highlight 24%, transparent); }
@@ -69,14 +81,20 @@
     <div id="tab-actions"></div>
     <ul id="artifacts" class="artifacts"></ul>
     <p id="image-status" class="muted" role="status"></p>
-    <div id="image-frame" class="image-frame" hidden><img id="image" alt="当前审阅原图"></div>
+    <div id="image-frame" class="image-frame" hidden>
+      <div class="image-surface">
+        <img id="image" alt="当前审阅原图">
+        <div id="source-overlay" class="source-overlay" aria-label="原图拆解编号" hidden></div>
+      </div>
+    </div>
     <div class="actions">
       <button id="image-size" type="button" hidden>查看原始尺寸</button>
       <button id="image-retry" type="button" hidden>重新加载图片</button>
     </div>
-    <div class="columns">
+    <p id="empty-decomposition" class="muted" hidden></p>
+    <div id="layout-columns" class="columns" hidden>
       <section class="box" aria-labelledby="list-title">
-        <h2 id="list-title"></h2>
+        <h2 id="list-title">布局层级</h2>
         <p id="tree-tip" class="muted" hidden>拖动节点到目标节点调整父子关系，也可选择父级。</p>
         <button id="root-drop" class="drop-root" type="button" hidden>放在根画布</button>
         <div id="entries" class="entries"></div>
@@ -91,16 +109,8 @@
         </div>
         <div id="detail" class="detail">
           <h2 id="detail-title"></h2>
-          <div id="decomposition-detail" hidden>
-            <div id="description-preview" hidden></div>
-            <label for="description">修改说明</label>
-            <textarea id="description" maxlength="4000"></textarea>
-            <div id="bounds-fields" class="fields"></div>
-            <p id="bounds-help" class="muted"></p>
-            <button id="delete" type="button">删除此编号</button>
-            <button id="save-entry" type="button">保存当前编号</button>
-          </div>
           <div id="layout-detail" hidden>
+            <h2 id="layout-inspector-title">布局属性</h2>
             <label for="parent">父级</label>
             <select id="parent"></select>
             <label for="preset">锚点预设</label>
@@ -109,7 +119,9 @@
               <option value="top-left">左上</option><option value="top-center">顶部居中</option><option value="top-right">右上</option>
               <option value="middle-left">左侧居中</option><option value="center">居中</option><option value="middle-right">右侧居中</option>
               <option value="bottom-left">左下</option><option value="bottom-center">底部居中</option><option value="bottom-right">右下</option>
-              <option value="stretch-horizontal">水平拉伸</option><option value="stretch-vertical">垂直拉伸</option><option value="stretch">双向拉伸</option>
+              <option value="stretch-horizontal-top">顶端水平拉伸</option><option value="stretch-horizontal">居中水平拉伸</option><option value="stretch-horizontal-bottom">底端水平拉伸</option>
+              <option value="stretch-vertical-left">左侧垂直拉伸</option><option value="stretch-vertical">居中垂直拉伸</option><option value="stretch-vertical-right">右侧垂直拉伸</option>
+              <option value="stretch">双向拉伸</option>
             </select>
             <div id="fields" class="fields"></div>
             <p id="size-help" class="muted"></p>
@@ -118,6 +130,20 @@
         </div>
       </section>
     </div>
+    <dialog id="decomposition-detail" class="decomposition-dialog box" aria-labelledby="decomposition-title">
+      <h2 id="decomposition-title"></h2>
+      <div id="description-preview" hidden></div>
+      <label for="description">修改说明</label>
+      <textarea id="description" maxlength="4000"></textarea>
+      <div id="bounds-fields" class="fields"></div>
+      <p id="bounds-help" class="muted"></p>
+      <div class="actions">
+        <button id="save-entry" type="button">保存</button>
+        <button id="delete" type="button">删除此编号</button>
+        <button id="close-entry" type="button" autofocus>关闭</button>
+      </div>
+      <p id="entry-notice" role="status"></p>
+    </dialog>
     <p id="status" class="muted"></p>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <label for="feedback">补充修改意见</label>
@@ -129,11 +155,13 @@
 </main>
 <!-- WORKSHOP_REVIEW_TABS -->
 <!-- WORKSHOP_REVIEW_MARKDOWN -->
+<!-- WORKSHOP_V3_HELPERS -->
 <script>
 'use strict';
 const ids = ['connection', 'review', 'title', 'subtitle', 'item-nav', 'item-title', 'item-description', 'artifacts',
-  'image-status', 'image-frame', 'image', 'image-size', 'image-retry',
-  'list-title', 'tree-tip', 'root-drop', 'entries', 'layout-grid', 'preview-section', 'preview-title', 'preview-help', 'canvas', 'detail-title', 'decomposition-detail',
+  'image-status', 'image-frame', 'image', 'image-size', 'image-retry', 'source-overlay', 'layout-inspector-title',
+  'tree-tip', 'root-drop', 'entries', 'layout-columns', 'layout-grid', 'preview-section', 'preview-help', 'canvas', 'detail-title',
+  'decomposition-detail', 'decomposition-title', 'entry-notice', 'close-entry', 'empty-decomposition',
   'description', 'bounds-fields', 'bounds-help', 'delete', 'save-entry', 'save-layout', 'tab-actions', 'layout-detail', 'parent', 'preset', 'fields', 'size-help', 'status', 'notice', 'feedback',
   'approve'];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -143,15 +171,10 @@ const presets = {
   'top-left': [[0, 1], [0, 1]], 'top-center': [[.5, 1], [.5, 1]], 'top-right': [[1, 1], [1, 1]],
   'middle-left': [[0, .5], [0, .5]], center: [[.5, .5], [.5, .5]], 'middle-right': [[1, .5], [1, .5]],
   'bottom-left': [[0, 0], [0, 0]], 'bottom-center': [[.5, 0], [.5, 0]], 'bottom-right': [[1, 0], [1, 0]],
-  'stretch-horizontal': [[0, .5], [1, .5]], 'stretch-vertical': [[.5, 0], [.5, 1]], stretch: [[0, 0], [1, 1]],
+  'stretch-horizontal-top': [[0, 1], [1, 1]], 'stretch-horizontal': [[0, .5], [1, .5]], 'stretch-horizontal-bottom': [[0, 0], [1, 0]],
+  'stretch-vertical-left': [[0, 0], [0, 1]], 'stretch-vertical': [[.5, 0], [.5, 1]], 'stretch-vertical-right': [[1, 0], [1, 1]],
+  stretch: [[0, 0], [1, 1]],
 };
-const fields = [
-  ['anchorMin', '锚点最小', 0, 'X'], ['anchorMin', '锚点最小', 1, 'Y'],
-  ['anchorMax', '锚点最大', 0, 'X'], ['anchorMax', '锚点最大', 1, 'Y'],
-  ['pivot', '枢轴', 0, 'X'], ['pivot', '枢轴', 1, 'Y'],
-  ['anchoredPosition', '位置', 0, 'X'], ['anchoredPosition', '位置', 1, 'Y'],
-  ['sizeDelta', '尺寸差', 0, '宽'], ['sizeDelta', '尺寸差', 1, '高'],
-];
 let sequence = 0;
 let snapshot = null;
 let original = null;
@@ -163,6 +186,24 @@ let dragged = null;
 let activeItemId = null;
 let reviewTarget = 'element';
 let imageRequest = 0;
+const sourceOverlay = createV3DecompositionOverlay({ root: el['source-overlay'], onSelect(id) {
+  selected = id;
+  el['entry-notice'].textContent = '';
+  render();
+  if (!el['decomposition-detail'].open) el['decomposition-detail'].showModal();
+} });
+
+/** 拆解编号只绑定已确认的设计原图。 */
+function decompositionSource() {
+  return snapshot.items.find((item) => item.id === 'approved-v2-source' && item.hasImage);
+}
+
+/** 标签和范围更新后，原图和编号仍共用相同尺寸和选中项。 */
+function renderSourceOverlay() {
+  sourceOverlay.render({ canvas: snapshot.v3.canvas, entries: draft, selectedId: selected,
+    showDeleted: snapshot.decision === 'PENDING',
+    visible: snapshot.kind === 'decomposition' && decompositionSource()?.id === activeItemId && !el['image-frame'].hidden });
+}
 
 /** 标签修改先保存到当前审阅，再由统一提交生成正式决定。 */
 async function callTool(name, args) {
@@ -204,11 +245,8 @@ function changes() {
       ...(descriptionChanged ? { description: entry.description } : {}), ...(boundsChanged ? { bounds: entry.bounds } : {}) }] : [];
   });
   return draft.flatMap((node, index) => {
-    const { id, parentId, anchorMin, anchorMax, pivot, anchoredPosition, sizeDelta } = node;
-    const data = { id, parentId, anchorMin, anchorMax, pivot, anchoredPosition, sizeDelta };
-    const old = original[index];
-    const before = { id: old.id, parentId: old.parentId, anchorMin: old.anchorMin, anchorMax: old.anchorMax,
-      pivot: old.pivot, anchoredPosition: old.anchoredPosition, sizeDelta: old.sizeDelta };
+    const data = v3LayoutSnapshot(node, snapshot.v3.engine);
+    const before = v3LayoutSnapshot(original[index], snapshot.v3.engine);
     return JSON.stringify(data) === JSON.stringify(before) ? [] : [{ ...data, action: 'layout' }];
   });
 }
@@ -240,8 +278,8 @@ function status() {
   el.approve.textContent = '确认';
   el.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || unsaved);
   el.feedback.disabled = busy || complete;
-  el['save-entry'].hidden = snapshot.kind !== 'decomposition' || !requireSavedEdits;
-  el['save-entry'].disabled = busy || complete || JSON.stringify(edits.find((item) => item.id === selected))
+  el['save-entry'].hidden = !requireSavedEdits || complete || Boolean(selectedEntry?.deleted);
+  el['save-entry'].disabled = busy || complete || tabEdits.saving() || JSON.stringify(edits.find((item) => item.id === selected))
     === JSON.stringify(saved.find((item) => item.id === selected));
   el['save-layout'].hidden = snapshot.kind !== 'layout' || !requireSavedEdits;
   el['save-layout'].disabled = el['save-entry'].disabled;
@@ -278,6 +316,7 @@ async function loadImage(item) {
   const version = ++imageRequest;
   if (!item) return;
   el['image-frame'].hidden = true;
+  renderSourceOverlay();
   el['image-size'].hidden = true;
   el['image-retry'].hidden = true;
   if (!item.hasImage) {
@@ -300,6 +339,7 @@ async function loadImage(item) {
     el.image.src = source;
     el.image.alt = item.title;
     el['image-frame'].hidden = false;
+    renderSourceOverlay();
     el['image-size'].hidden = false;
     el['image-retry'].hidden = true;
     el['image-status'].textContent = '';
@@ -313,11 +353,9 @@ async function loadImage(item) {
 /** 材料切换只改变展示，拆解与布局草稿及用户输入保持原样。 */
 function selectItem(itemId) {
   const item = snapshot.items.find((entry) => entry.id === itemId);
-  if (!item) return;
+  if (!item || (snapshot.kind === 'decomposition' && item !== decompositionSource())) return;
   activeItemId = item.id;
   reviewTarget = 'material';
-  materialTabs.render(snapshot.items.map((entry) => ({ id: entry.id, label: entry.title,
-    status: tabEdits.status(`material:${entry.id}`) })), item.id);
   renderTabActions();
   el['item-title'].textContent = item.title;
   renderWorkshopReviewMarkdown(el['item-description'], item.descriptionHtml, item.description || '');
@@ -339,6 +377,10 @@ function selectItem(itemId) {
 
 /** 材料与拆解项共享同一份审阅草稿，切换焦点时只变更操作对象。 */
 function renderTabActions() {
+  if (snapshot.kind === 'decomposition') {
+    tabEdits.render(snapshot.tabReview, null, busy || snapshot.decision !== 'PENDING');
+    return;
+  }
   const material = snapshot.items.find((entry) => entry.id === activeItemId);
   const item = draft?.find((entry) => entry.id === selected);
   const siblings = snapshot.kind === 'layout' && item ? draft.filter((entry) => entry.parentId === item.parentId) : [];
@@ -392,52 +434,22 @@ function selectLayoutNode(id) {
 
 /** 按当前父级绘制层级列表，拖放数据只接受本卡片启动的拖动。 */
 function renderEntries() {
-  if (snapshot.kind === 'decomposition') {
-    el.entries.className = 'entries review-grid';
-    el.entries.setAttribute('role', 'group');
-    el.entries.setAttribute('aria-label', '拆解编号');
-    el.entries.replaceChildren();
-    for (const entry of draft) {
-      const card = make('div');
-      card.className = `entry-card${entry.deleted ? ' deleted' : ''}`;
-      const select = make('button', `${entry.number}  ${entry.title}`);
-      select.setAttribute('data-workshop-preview-control', '');
-      select.type = 'button';
-      select.setAttribute('aria-current', String(entry.id === selected));
-      select.addEventListener('click', () => { selected = entry.id; reviewTarget = 'element'; render(); });
-      const note = make('p', tabEdits.status(entry.id) || (entry.deleted ? '待删除' : ''));
-      note.className = 'muted';
-      const buttons = make('div');
-      buttons.className = 'actions';
-      const edit = make('button', '编辑');
-      edit.type = 'button';
-      edit.disabled = busy || snapshot.decision !== 'PENDING' || entry.deleted;
-      edit.addEventListener('click', () => { selected = entry.id; reviewTarget = 'element'; render(); el.description.focus?.(); });
-      const remove = make('button', entry.deleted ? '撤销删除' : '删除');
-      remove.type = 'button';
-      remove.disabled = busy || snapshot.decision !== 'PENDING';
-      remove.addEventListener('click', () => { void toggleEntryDelete(entry); });
-      buttons.append(edit, remove);
-      card.append(select, note, buttons);
-      el.entries.append(card);
-    }
-    return;
-  }
+  if (snapshot.kind === 'decomposition') return;
   el.entries.className = 'entries';
   el.entries.setAttribute('role', 'group');
   el.entries.replaceChildren();
   const complete = busy || snapshot.decision !== 'PENDING';
   const append = (entry, depth) => {
     const row = make('div');
-    row.className = 'entry' + (entry.deleted ? ' deleted' : '');
+    row.className = 'entry';
     row.style.marginLeft = `${Math.min(depth, 8) * 14}px`;
-    const button = make('button', snapshot.kind === 'decomposition' ? `${entry.number}  ${entry.title}` : entry.title);
+    const button = make('button', entry.title);
     button.setAttribute('data-workshop-preview-control', '');
     button.type = 'button';
     button.setAttribute('aria-current', String(entry.id === selected));
     button.setAttribute('data-id', entry.id);
     button.addEventListener('click', () => selectLayoutNode(entry.id));
-    if (snapshot.kind === 'layout' && !complete) {
+    if (!complete) {
       button.draggable = true;
       button.addEventListener('dragstart', (event) => {
         dragged = entry.id;
@@ -465,19 +477,14 @@ function renderEntries() {
   }
 }
 
-/** 用 Unity RectTransform 的锚点与枢轴计算相对父级矩形。 */
+/** 树节点的尺寸使用父级未变换的逻辑矩形计算，不受预览缩放影响。 */
 function rectangles() {
   const result = new Map();
-  const root = { x: 0, y: 0, width: snapshot.v3.canvas.width, height: snapshot.v3.canvas.height };
+  const root = { x: 0, y: 0, ...snapshot.v3.canvas };
   const visit = (parentId, parent) => {
     for (const node of draft.filter((entry) => entry.parentId === parentId)) {
-      const width = (node.anchorMax[0] - node.anchorMin[0]) * parent.width + node.sizeDelta[0];
-      const height = (node.anchorMax[1] - node.anchorMin[1]) * parent.height + node.sizeDelta[1];
-      const x = parent.x + parent.width * (node.anchorMin[0] + (node.anchorMax[0] - node.anchorMin[0]) * node.pivot[0])
-        + node.anchoredPosition[0] - node.pivot[0] * width;
-      const y = parent.y + parent.height * (node.anchorMin[1] + (node.anchorMax[1] - node.anchorMin[1]) * node.pivot[1])
-        + node.anchoredPosition[1] - node.pivot[1] * height;
-      const rect = { x, y, width, height };
+      const local = v3LayoutRect(node, parent);
+      const rect = { ...local, x: parent.x + local.x, y: parent.y + local.y };
       result.set(node.id, rect);
       visit(node.id, rect);
     }
@@ -486,81 +493,101 @@ function rectangles() {
   return { root, result };
 }
 
-/** 布局预览按原始画布比例排列，可直接选择任意节点。 */
+/** 返回节点所属参考矩形的实际宽高，供锚点切换与边距计算共用。 */
+function parentLayoutRect(node) {
+  const { root, result } = rectangles();
+  return result.get(node.parentId) ?? root;
+}
+
+/** 布局预览按父子层级传播界面节点的旋转和缩放；原图拆解复用交互标注层。 */
 function renderCanvas() {
   if (snapshot.kind === 'decomposition') {
-    const canvas = snapshot.v3.canvas;
-    el.canvas.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
-    el.canvas.replaceChildren();
-    for (const item of draft) {
-      if (!item.bounds || item.deleted) continue;
-      const box = make('button');
-      box.setAttribute('data-workshop-preview-control', '');
-      box.type = 'button';
-      box.className = 'rect' + (item.id === selected ? ' selected' : '');
-      box.style.left = `${100 * item.bounds.x / canvas.width}%`;
-      box.style.top = `${100 * item.bounds.y / canvas.height}%`;
-      box.style.width = `${100 * item.bounds.width / canvas.width}%`;
-      box.style.height = `${100 * item.bounds.height / canvas.height}%`;
-      box.setAttribute('aria-label', `${item.number} ${item.title}`);
-      box.append(make('span', item.number));
-      box.addEventListener('click', () => { reviewTarget = 'element'; selected = item.id; render(); });
-      el.canvas.append(box);
-    }
+    renderSourceOverlay();
     return;
   }
   const { root, result } = rectangles();
-  el.canvas.style.aspectRatio = `${root.width} / ${root.height}`;
+  el.canvas.style.aspectRatio = root.width + ' / ' + root.height;
   el.canvas.replaceChildren();
-  for (const node of draft) {
+  const nativeLayout = Boolean(snapshot.v3.engine);
+  const parents = new Map([[null, el.canvas]]);
+  const viewportWidth = el.canvas.clientWidth || root.width;
+  /** 先建立父容器，再添加节点和可聚焦的选择按钮。 */
+  function draw(node) {
+    if (parents.has(node.id)) return;
     const rect = result.get(node.id);
-    if (!rect) continue;
     const box = make('button');
     box.setAttribute('data-workshop-preview-control', '');
     box.type = 'button';
     box.className = 'rect' + (node.id === selected ? ' selected' : '');
-    box.style.left = `${100 * rect.x / root.width}%`;
-    box.style.top = `${100 * (root.height - rect.y - rect.height) / root.height}%`;
-    box.style.width = `${100 * Math.max(0, rect.width) / root.width}%`;
-    box.style.height = `${100 * Math.max(0, rect.height) / root.height}%`;
     box.setAttribute('aria-label', node.title);
     box.append(make('span', node.title));
     box.addEventListener('click', () => { selected = node.id; render(); });
-    el.canvas.append(box);
+    let frame = box;
+    let parentRect = root;
+    let parentElement = el.canvas;
+    if (nativeLayout) {
+      if (node.parentId !== null) draw(draft.find(({ id }) => id === node.parentId));
+      parentRect = result.get(node.parentId) || root;
+      parentElement = parents.get(node.parentId);
+      frame = make('div');
+      frame.className = 'layout-node';
+      frame.append(box);
+      Object.assign(frame.style, v3PreviewTransform(node, root.width, viewportWidth));
+    }
+    frame.style.left = (100 * (rect.x - parentRect.x) / parentRect.width) + '%';
+    frame.style.top = (100 * (parentRect.height - (rect.y - parentRect.y) - rect.height) / parentRect.height) + '%';
+    frame.style.width = (100 * Math.max(0, rect.width) / parentRect.width) + '%';
+    frame.style.height = (100 * Math.max(0, rect.height) / parentRect.height) + '%';
+    parentElement.append(frame);
+    parents.set(node.id, frame);
   }
+  for (const node of draft) draw(node);
   return result;
 }
 
-/** 逐轴显示并更新定位参数，同时阻止无效数字与倒置锚点。 */
+/** 逐轴显示实际引擎布局字段，关联字段变化后同步输入框和预览。 */
 function renderFields(node, complete) {
   el.fields.replaceChildren();
-  for (const [key, label, axis, axisLabel] of fields) {
-    const wrapper = make('label', `${label} ${axisLabel}`);
+  const engine = snapshot.v3.engine;
+  el.fields.classList.toggle('rect-inspector-fields', Boolean(engine));
+  const groups = new Map();
+  const inputs = [];
+  for (const [key, label, axis, group] of v3LayoutFields(node, engine)) {
+    if (group && !groups.has(group)) {
+      const fieldset = make('fieldset');
+      const rows = make('div');
+      rows.className = group === '锚点' || group === '枢轴' ? 'rect-field-group two-axes' : 'rect-field-group';
+      fieldset.append(make('legend', group), rows);
+      el.fields.append(fieldset);
+      groups.set(group, rows);
+    }
+    const wrapper = make('label', label);
     const input = make('input');
     input.type = 'number';
-    input.step = key === 'anchorMin' || key === 'anchorMax' || key === 'pivot' ? '0.01' : '1';
-    input.value = String(node[key][axis]);
+    input.step = 'any';
+    input.value = String(v3LayoutFieldValue(node, key, axis));
     input.disabled = complete;
-    input.setAttribute('aria-label', `${label} ${axisLabel}`);
-    input.setAttribute('data-field', `${key}.${axis}`);
+    input.setAttribute('aria-label', label);
+    input.setAttribute('data-field', axis === undefined ? key : key + '.' + axis);
     input.addEventListener('change', () => {
       if (busy || snapshot.decision !== 'PENDING') return;
       const value = Number(input.value);
-      const normalized = key === 'anchorMin' || key === 'anchorMax' || key === 'pivot';
-      if (!input.value.trim() || !Number.isFinite(value) || (normalized && (value < 0 || value > 1))
-        || (key === 'anchorMin' && value > node.anchorMax[axis]) || (key === 'anchorMax' && value < node.anchorMin[axis])) {
-        el.notice.textContent = '请输入有效数值，锚点和枢轴须在 0 至 1 之间且最小值不大于最大值。';
-        input.value = String(node[key][axis]);
+      if (!input.value.trim() || !v3SetLayoutField(node, engine, parentLayoutRect(node), key, axis, value)) {
+        el.notice.textContent = '请输入有效数值。锚点须有序，实际宽高须大于零。';
+        input.value = String(v3LayoutFieldValue(node, key, axis));
         return;
       }
-      node[key][axis] = value;
       el.notice.textContent = '';
-      // 数值提交时只刷新预览，保留当前输入与键盘焦点。
+      if (key === 'anchorMin' || key === 'anchorMax') renderFields(node, complete);
+      else for (const entry of inputs) {
+        entry.input.value = String(v3LayoutFieldValue(node, entry.key, entry.axis));
+      }
       showLayoutGeometry(node, renderCanvas().get(node.id));
       status();
     });
+    inputs.push({ input, key, axis });
     wrapper.append(input);
-    el.fields.append(wrapper);
+    (groups.get(group) ?? el.fields).append(wrapper);
   }
 }
 
@@ -576,11 +603,10 @@ function showLayoutGeometry(node, rect) {
 /** 切换拆解项或布局节点时按当前草稿填充编辑区。 */
 function renderDetail() {
   const item = draft.find((entry) => entry.id === selected);
-  const complete = busy || snapshot.decision !== 'PENDING';
+  const complete = busy || snapshot.decision !== 'PENDING' || tabEdits.saving();
   if (!item) return;
-  renderTabActions();
-  el['detail-title'].textContent = snapshot.kind === 'decomposition' ? `${item.number}  ${item.title}` : item.title;
   if (snapshot.kind === 'decomposition') {
+    el['decomposition-title'].textContent = `${item.number}  ${item.title}`;
     el.description.value = item.description;
     const descriptionPreview = document.getElementById('description-preview');
     const originalEntry = original.find((entry) => entry.id === item.id);
@@ -609,12 +635,12 @@ function renderDetail() {
           const canvas = snapshot.v3.canvas;
           if (!input.value.trim() || !Number.isFinite(value) || next.x < 0 || next.y < 0 || next.width <= 0
             || next.height <= 0 || next.x + next.width > canvas.width || next.y + next.height > canvas.height) {
-            el.notice.textContent = '拆解区域必须位于画布内，宽高须大于零。';
+            el['entry-notice'].textContent = '拆解区域必须位于画布内，宽高须大于零。';
             input.value = String(item.bounds[key]);
             return;
           }
           item.bounds = next;
-          el.notice.textContent = '';
+          el['entry-notice'].textContent = '';
           renderCanvas();
           status();
         });
@@ -624,6 +650,7 @@ function renderDetail() {
     }
     return;
   }
+  el['detail-title'].textContent = item.title;
   el.parent.replaceChildren();
   const root = make('option', '根画布');
   root.value = '';
@@ -644,9 +671,16 @@ function renderDetail() {
 /** 同步树、预览、选中项和操作状态。 */
 function render() {
   renderEntries();
-  if (snapshot.kind === 'layout' || !el['preview-section'].hidden) renderCanvas();
+  renderTabActions();
+  renderCanvas();
   renderDetail();
   status();
+}
+
+/** 恢复保存的真实引擎字段，缺省值按规范化快照保留。 */
+function restoreLayoutChange(item, change) {
+  const values = v3LayoutSnapshot({ ...item, ...change }, snapshot.v3.engine);
+  Object.assign(item, values);
 }
 
 /** 建立当前快照和独立草稿，忽略后续替换消息。 */
@@ -662,6 +696,7 @@ function openResult(result) {
     return;
   }
   snapshot = next;
+  if (el['decomposition-detail'].open) el['decomposition-detail'].close();
   original = JSON.parse(JSON.stringify(entries));
   draft = JSON.parse(JSON.stringify(entries));
   if (next.kind === 'decomposition') {
@@ -678,21 +713,21 @@ function openResult(result) {
       if (change.bounds !== undefined) item.bounds = { ...change.bounds };
     }
     if (next.kind === 'layout' && change.action === 'layout') {
-      for (const key of ['parentId', 'anchorMin', 'anchorMax', 'pivot', 'anchoredPosition', 'sizeDelta']) {
-        item[key] = Array.isArray(change[key]) ? [...change[key]] : change[key];
-      }
+      restoreLayoutChange(item, change);
     }
   }
-  selected = draft[0]?.id ?? null;
+  selected = next.kind === 'layout' ? draft[0]?.id ?? null : null;
   el.title.textContent = next.title || 'V3 审阅';
   el.subtitle.textContent = next.kind === 'decomposition' ? '第一次审阅 · 拆解' : '第二次审阅 · 布局';
-  el['list-title'].textContent = next.kind === 'decomposition' ? '拆解编号' : '布局层级';
-  el['decomposition-detail'].hidden = next.kind !== 'decomposition' || !draft.length;
+  el['item-nav'].hidden = next.kind === 'decomposition';
+  el['layout-columns'].hidden = next.kind !== 'layout';
+  el['empty-decomposition'].hidden = next.kind !== 'decomposition' || Boolean(draft.length);
+  el['empty-decomposition'].textContent = next.v3.noElementsReason || '';
   el['layout-detail'].hidden = next.kind !== 'layout' || !draft.length;
   if (!draft.length) el['detail-title'].textContent = next.v3.noElementsReason || '当前画布没有需要布局的节点。';
-  el['preview-section'].hidden = next.kind !== 'layout' && !next.v3.canvas;
-  el['preview-title'].textContent = next.kind === 'layout' ? '布局预览' : '拆解区域';
-  el['preview-help'].textContent = next.kind === 'layout' ? '按父级的锚点、枢轴、位置和尺寸实时计算。' : '显示各编号在画布中的范围。';
+  el['preview-section'].hidden = next.kind !== 'layout';
+  el['layout-inspector-title'].textContent = next.v3.engine === 'unity' ? 'Rect Transform' : '界面布局变换';
+  el['preview-help'].textContent = '正交预览按父级、锚点和局部变换计算。实际画面由目标引擎渲染。';
   el['tree-tip'].hidden = next.kind !== 'layout' || !draft.length;
   el['root-drop'].hidden = next.kind !== 'layout' || !draft.length;
   el.connection.hidden = true;
@@ -710,14 +745,16 @@ function openResult(result) {
         if (change.bounds !== undefined) item.bounds = { ...change.bounds };
       }
       if (next.kind === 'layout' && change.action === 'layout') {
-        for (const key of ['parentId', 'anchorMin', 'anchorMax', 'pivot', 'anchoredPosition', 'sizeDelta']) {
-          item[key] = Array.isArray(change[key]) ? [...change[key]] : change[key];
-        }
+        restoreLayoutChange(item, change);
       }
     }
     render();
   }
-  if (next.items.length) selectItem(next.items.find((entry) => entry.hasImage)?.id || next.items[0].id);
+  if (next.kind === 'decomposition') {
+    const source = decompositionSource();
+    if (source) selectItem(source.id);
+    else el['image-status'].textContent = '当前拆解缺少已确认的设计原图。';
+  } else if (next.items.length) selectItem(next.items.find((entry) => entry.hasImage)?.id || next.items[0].id);
 }
 
 /** 按用户点击提交决定，失败时保留所有修改。 */
@@ -793,11 +830,10 @@ el.description.addEventListener('input', () => {
 });
 el.delete.addEventListener('click', () => {
   const item = draft?.find((entry) => entry.id === selected);
-  if (!item || busy || snapshot.decision !== 'PENDING') return;
-  item.deleted = !item.deleted;
-  render();
+  if (item) void toggleEntryDelete(item);
 });
-/** 网格删除单项保存为审阅意见，失败时恢复本地状态以便重试。 */
+el['close-entry'].addEventListener('click', () => el['decomposition-detail'].close());
+/** 从编号弹窗保存删除或撤销，失败时恢复原状态。 */
 async function toggleEntryDelete(entry) {
   if (busy || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
   selected = entry.id;
@@ -808,6 +844,7 @@ async function toggleEntryDelete(entry) {
     const change = changes().find((item) => item.id === entry.id);
     const saved = await tabEdits.saveChange(entry.id, change?.action || 'clear', change?.description || entry.title, change);
     if (!saved) entry.deleted = previous;
+    el['entry-notice'].textContent = tabEdits.message(entry.id) || '';
   }
   render();
 }
@@ -817,9 +854,8 @@ el['save-entry'].addEventListener('click', async () => {
   if (!item || busy) return;
   try {
     const saved = await tabEdits.saveChange(item.id, change?.action || 'clear', change?.description || item.title, change);
-    if (!saved) return;
-    el.notice.textContent = '当前编号的修改已保存。';
-  } catch (error) { el.notice.textContent = error.message; }
+    el['entry-notice'].textContent = saved ? '当前编号的修改已保存。' : tabEdits.message(item.id) || '';
+  } catch (error) { el['entry-notice'].textContent = error.message; }
   finally { render(); }
 });
 el['save-layout'].addEventListener('click', async () => {
@@ -837,8 +873,11 @@ el.preset.addEventListener('change', () => {
   const item = draft?.find((entry) => entry.id === selected);
   const preset = presets[el.preset.value];
   if (!item || !preset || busy || snapshot.decision !== 'PENDING') return;
+  const parent = parentLayoutRect(item);
+  const before = v3LayoutRect(item, parent);
   item.anchorMin = [...preset[0]];
   item.anchorMax = [...preset[1]];
+  if (snapshot.v3.engine) v3RestoreLayoutRect(item, parent, before);
   render();
 });
 el['root-drop'].addEventListener('dragover', (event) => { if (dragged) event.preventDefault(); });

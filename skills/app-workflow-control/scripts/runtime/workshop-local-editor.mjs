@@ -66,9 +66,7 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
   }
 
   /** 交接消息去重并等待宿主实际确认，避免重试产生重复消息。 */
-  async function queueHandoff(session, text) {
-    // 同一实体链接会反复提交新意见。只合并同一版快照中的重试。
-    const key = JSON.stringify([session.revision, text]);
+  async function queueHandoff(session, text, key) {
     if (session.delivered.has(key)) return {};
     let entry = session.handoffs.find((item) => item.key === key);
     if (!entry) {
@@ -85,6 +83,30 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
     return {};
   }
 
+  /** Orca 直接接收已校验的交接，同一版的并发请求共享发送和回执。 */
+  async function deliverOrcaHandoff({ deliver, handoffs }, text, key) {
+    let entry = handoffs.get(key);
+    if (!entry) {
+      entry = { recovery: {} };
+      handoffs.set(key, entry);
+    }
+    entry.pending ??= Promise.resolve().then(() => deliver(text, entry.recovery)).catch((error) => {
+      entry.pending = undefined;
+      throw error;
+    });
+    // 卡片的协议等待短于 Orca 的回执窗口，超时后保留原发送供下次查询。
+    let timer;
+    try {
+      await Promise.race([entry.pending, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('审阅已保存，仍在等待 Orca 回执，请稍后重试交接')), HANDOFF_TIMEOUT);
+        timer.unref();
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return {};
+  }
+
   /** 浏览器只能请求所属会话的快照、授权工具和经验证的交接。 */
   async function execute(session, payload) {
     if (payload.method === 'snapshot') return { snapshot: session.snapshot };
@@ -98,7 +120,9 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       const text = Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
       if (role !== 'user' || typeof text !== 'string' || !text.trim() || text.length > 4000
         || !(await allowHandoff(text, session))) throw new Error('当前审阅尚不能请求继续');
-      return queueHandoff(session, text);
+      // 同一实体链接可以反复提交新意见，只合并同一版快照中的重试。
+      const key = JSON.stringify([session.revision, text]);
+      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(session, text, key);
     }
     throw new Error('当前操作不可用');
   }
@@ -159,13 +183,19 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
     await starting;
   }
 
+  /** 复用进程内监听器，为当前卡片返回独立的本机地址。 */
+  async function editorUrl(session) {
+    await ensureServer();
+    return `${origin}/${session.capability}/`;
+  }
+
   return {
     /** 卡片创建时保留独立快照，并将敏感浏览器能力留在服务端。 */
-    register({ uri, snapshot, scope }) {
+    register({ uri, snapshot, scope, projectPath }) {
       if (typeof uri !== 'string' || !uri.startsWith('ui://') || !snapshot || typeof snapshot !== 'object') throw new Error('编辑器会话信息无效');
       const id = randomBytes(32).toString('hex');
       const capability = randomBytes(32).toString('hex');
-      const session = { uri, snapshot, scope, revision: 0, handoffs: [], delivered: new Set(), capability };
+      const session = { uri, snapshot, scope, projectPath, revision: 0, handoffs: [], delivered: new Set(), capability };
       sessions.set(id, session);
       capabilities.set(capability, session);
       return id;
@@ -178,14 +208,27 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
         if (typeof prepare !== 'function') throw new TypeError('编辑器准备函数无效');
         prepare(session);
       }
-      await ensureServer();
-      const url = `${origin}/${session.capability}/`;
+      const url = await editorUrl(session);
       try {
         await launchBrowser(url);
         return { url, opened: true };
       } catch {
         return { url, opened: false };
       }
+    },
+
+    /** 已核对工作区的送审复用交接函数，浏览器只持有卡片访问凭证。 */
+    async openInOrca(editorId, sessionId, deliver) {
+      const session = sessionFor(editorId);
+      const target = sessionId.toLowerCase().replace(/^orca_session_id:/, '');
+      if (session.orca && session.orca.target !== target) throw new Error('此卡片已绑定到另一个 Orca 对话，请从当前对话重新打开审阅');
+      if (!session.orca) {
+        if (typeof deliver !== 'function') throw new Error('Orca 会话尚未绑定');
+        session.orca = { target, deliver, handoffs: new Map() };
+      }
+      const { title, scopeName, project } = session.snapshot;
+      return { url: await editorUrl(session), title: title || scopeName || project?.name || '工坊审阅',
+        ...(session.projectPath && { uri: session.uri, projectPath: session.projectPath, workspaceIds: session.orca.deliver.workspaceIds }) };
     },
 
     /** 获取待交接消息，确认后出队并返回当前内容修订号。 */

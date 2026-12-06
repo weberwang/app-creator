@@ -383,7 +383,10 @@ test('工坊切换已登记工作项并显示阻断', { timeout: 15000 }, async 
   assert.ok(empty.stages.every(({ status }) => status === 'pending'));
   assert.deepEqual(empty.visualStages.map(({ id }) => id), ['V1', 'V2', 'V3', 'V4', 'V5']);
 
-  const launch = await initializeWork({ repo, args: { id: 'launch', stack: 'flutter', type: 'PROJECT', objective: '明确产品目标', 'project-id': 'app-a' } });
+  // 工作项切换不依赖生图能力，显式选路线以避免读取本机 Codex 登录状态。
+  const launch = await initializeWork({ repo, args: {
+    id: 'launch', stack: 'flutter', type: 'PROJECT', objective: '明确产品目标', 'project-id': 'app-a', 'design-image-method': 'host-tool',
+  } });
   const page = await initializeWork({ repo, args: { id: 'registration', stack: 'flutter', type: 'PAGE', objective: '制作报名模块', 'project-id': 'app-a' } });
   const path = page.metadata.workItemPath;
   await writeFile(join(repo, '.workflow-control/work-items/damaged.json'), '{');

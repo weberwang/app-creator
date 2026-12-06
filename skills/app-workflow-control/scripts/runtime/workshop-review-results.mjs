@@ -32,7 +32,9 @@ function displayReview(row, workItemPath) {
 
 /** 只显示属于当前阶段的审阅决定，模块预览可进一步收窄至同一 V 阶段。 */
 export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, visualStage) {
-  const rows = reviewSources.flatMap(([list]) => list(repo, workItemPath, work))
+  // 通用审阅的重置资格需要读取冻结链，先限定范围避免为其他阶段重复检查。
+  const rows = reviewSources.flatMap(([list]) => list === listGenericWorkshopReviewResults
+    ? list(repo, workItemPath, work, { phaseId, visualStage }) : list(repo, workItemPath, work))
     .filter((row) => row.phaseId === phaseId && (!visualStage || row.visualStage === visualStage));
   // 同一人工决定若已由交互卡显示，工作项中的冻结引用不再重复生成卡片。
   const panelDecisions = new Set(rows.filter((row) => !row.frozen && row.userMessageRef)

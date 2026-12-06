@@ -10,6 +10,11 @@ import { advanceGameStage } from '../../skills/app-workflow-control/scripts/runt
 import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, STAGE1_CONCEPT_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { callAppWorkshopTool, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { allowWorkshopEditorHandoff, callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
+import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scripts/runtime/workshop-local-editor.mjs';
+import { createOrcaPanelInbox } from '../../skills/app-workflow-control/scripts/runtime/workshop-orca-panel-inbox.mjs';
+import { createWorkshopPanel } from '../../packages/orca-plugin/worker.mjs';
 
 const READ = 'read_stage1_concept_review';
 const SUBMIT = 'submit_stage1_concept_review';
@@ -65,6 +70,81 @@ test('展示真实构想，拒绝后保留意见，修订后只允许新卡片�
   assert.equal(loadWork(repo, workItemPath).stageId, 'commercial-initiation');
   await advanceGameStage({ repo, workItem: workItemPath, returnTo: 1, reason: '重新确定玩法规则', loadWork });
   await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' }), /轮次已变化/);
+});
+
+test('Orca 侧栏先保存阶段决定，再向绑定的原聊天回传并合并重试', async (t) => {
+  const { repo, workItemPath, conceptPath } = await fixture(t);
+  const target = { workItemPath, conceptPath };
+  const snapshot = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, target);
+  const { resourceUri: uri } = STAGE1_CONCEPT_REVIEW_UI;
+  const sessionId = 'f29f50a0-fd46-4532-8583-d79b6681d70d';
+  const deliveries = [];
+  /** 模拟预校验后绑定原聊天的投递函数。 */
+  async function deliver(text, recovery) {
+    assert.equal(callStage1ConceptReviewTool(repo, READ, target).decision, 'APPROVED');
+    deliveries.push({ text, recovery });
+    if (deliveries.length === 1) throw new Error('测试模拟首次回执丢失');
+  }
+  deliver.workspaceIds = ['local-workspace'];
+  /** 用阶段真实提交入口保存决定，让回环路由继续使用同一权限校验。 */
+  async function dispatch(name, args) {
+    return { structuredContent: await callStage1ConceptReviewTool(repo, name, args) };
+  }
+  const editor = createWorkshopLocalEditor({
+    readResource: readAppWorkshopResource,
+    callTool: (name, args, session) => callScopedWorkshopEditor(dispatch, name, args, session),
+    allowHandoff: allowWorkshopEditorHandoff,
+    launchBrowser: async () => assert.fail('Orca 侧栏不得启动浏览器'),
+  });
+  t.after(() => editor.close());
+  const id = editor.register({ uri, snapshot, scope: workshopEditorScope(uri, snapshot), projectPath: repo });
+  const [card, duplicate] = await Promise.all([editor.openInOrca(id, sessionId, deliver), editor.openInOrca(id, `orca_session_id:${sessionId}`, deliver)]);
+  assert.deepEqual(duplicate, card);
+  assert.equal(card.title, snapshot.title);
+  await assert.rejects(editor.openInOrca(id, '0c5e94cd-58a9-4164-bd3d-6a2fd8f8cd76', deliver), /另一个 Orca 对话/);
+  const directory = join(repo, 'test-inbox');
+  await createOrcaPanelInbox({ directory }).publish({ id, sessionId, ...card });
+  const panel = createWorkshopPanel({ host: { async call(name) {
+    return name === 'workspace.readContext' ? { workspaceId: 'local-workspace' }
+      : { workspaces: [{ id: 'local-workspace', hostId: 'local', path: repo }] };
+  } } }, async () => ({ createOrcaPanelInbox: () => createOrcaPanelInbox({ directory }), callAppWorkshopTool, readAppWorkshopResource }));
+  t.after(() => panel.close());
+  const { workspaceHandle } = await panel.readWorkshop();
+  const panelInput = { workspaceHandle, reviewId: id };
+  assert.deepEqual((await panel.readReviews(panelInput)).data, [{ id, title: card.title }]);
+  assert.match((await panel.readReview(panelInput)).data.html, /阶段 1 立项构想/);
+
+  /** 走真实 worker 和 MCP 回环协议，只把 Orca 宿主及发送回执替换成测试实例。 */
+  async function rpc(method, params) {
+    return (await panel.callReview({ ...panelInput, method, params })).data;
+  }
+  assert.equal((await rpc('snapshot', {})).snapshot.token, snapshot.token);
+  const saved = await rpc('tools/call', { name: SUBMIT, arguments: { token: snapshot.token, decision: 'APPROVED' } });
+  const { decisionRef } = saved.structuredContent;
+  const text = `$app-creator-workshop:app-workflow-control 请读取阶段 1 立项构想审阅决定并继续处理。审阅记录 ${decisionRef.path}`;
+  const message = { role: 'user', content: [{ type: 'text', text }] };
+  await assert.rejects(rpc('ui/message', { ...message, content: [{ type: 'text', text: `${text} 其他记录` }] }), /继续/);
+  assert.equal(deliveries.length, 0);
+  await assert.rejects(rpc('ui/message', message), /首次回执丢失/);
+  assert.deepEqual(await rpc('ui/message', message), {});
+  await rpc('tools/call', { name: SUBMIT, arguments: { token: snapshot.token, decision: 'APPROVED' } });
+  assert.deepEqual(await rpc('ui/message', message), {});
+  assert.equal(deliveries.length, 2);
+  assert.equal(deliveries[0].recovery, deliveries[1].recovery);
+  assert.equal(editor.handoff(id).handoff, null);
+
+  // 已确认的稿件重新送审时，侧栏仍能读取合法的无令牌快照。
+  const decided = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, target);
+  assert.equal(decided.token, undefined);
+  const scope = workshopEditorScope(uri, decided, { allowReadOnly: true });
+  const decidedId = editor.register({ uri, snapshot: decided, scope, projectPath: repo });
+  const decidedCard = await editor.openInOrca(decidedId, sessionId, deliver);
+  await createOrcaPanelInbox({ directory }).publish({ id: decidedId, sessionId, ...decidedCard });
+  const decidedInput = { workspaceHandle, reviewId: decidedId };
+  assert.equal((await panel.callReview({ ...decidedInput, method: 'snapshot' })).data.snapshot.decision, 'APPROVED');
+  await assert.rejects(panel.callReview({ ...decidedInput, method: 'tools/call', params: {
+    name: SUBMIT, arguments: { token: snapshot.token, decision: 'APPROVED' },
+  } }), /超出当前工坊编辑器的范围/);
 });
 
 test('真实 Markdown 章节按标题层级投影，围栏内标题保留为正文', async (t) => {

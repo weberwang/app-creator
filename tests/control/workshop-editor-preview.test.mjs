@@ -91,7 +91,7 @@ async function createProjectView(window) {
   const elements = new Map();
   /** 让实际卡片脚本渲染到可查询节点，测试结构和操作入口。 */
   function element(tag) {
-    return { tag, children: [], listeners: new Map(), attributes: new Map(), hidden: false, value: '', disabled: false,
+    return { tag, children: [], listeners: new Map(), attributes: new Map(), hidden: false, value: '', disabled: false, style: {},
       classList: { add() {}, remove() {} },
       setAttribute(name, value) { this.attributes.set(name, value); },
       addEventListener(name, callback) { this.listeners.set(name, callback); },
@@ -158,6 +158,80 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
   assert.deepEqual({ ...editorTarget }, { stageId: work.stageId, workItemPath: work.path, resetMode: 'stage' });
   assert.match(get('workshop-notice').textContent, /填写重置原因/);
   assert.equal(get('workshop-design-outputs').children.length, 1);
+});
+
+test('视觉模块的摘要、图片和折叠记录随阶段切换更新', async () => {
+  const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '模块', visualStage: 'V2' };
+  const snapshot = { current: work, selection: 'selected', workItems: [work],
+    stages: [{ id: work.stageId, number: 5, label: '模块实现' }, { id: 'global-baseline', number: 3, label: '技术方案' }] };
+  const { get, mount, wait } = await createProjectView({});
+  /** 按所选阶段返回两种不同预览，模拟服务端已有摘要和记录。 */
+  async function callTool(name, args) {
+    assert.equal(name, 'read_app_workshop_stage');
+    if (args.stageId !== work.stageId) return { stageId: args.stageId, reviews: [], outputs: [] };
+    return { stageId: work.stageId, workItemPath: work.path, visualStage: args.visualStage, reviews: [],
+      summaries: [{ title: '设计摘要', text: '<b>纯文本</b>', items: ['状态一', '状态二'] }],
+      records: [{ title: '设计清单', path: 'plans/design.json' }],
+      outputs: [{ kind: 'markdown', title: '说明', html: '<p>方案</p>' },
+        { kind: 'image', title: '设计稿', imageData: 'data:image/png;base64,AAAA' }] };
+  }
+  mount({ callTool, snapshot, projectPath: 'project' });
+  await wait();
+  const outputs = get('workshop-outputs');
+  assert.equal(outputs.children[0].children[1].textContent, '<b>纯文本</b>');
+  assert.deepEqual(outputs.children[0].children[2].children.map(({ textContent }) => textContent), ['状态一', '状态二']);
+  assert.equal(outputs.children[1].children[1].tag, 'img');
+  assert.equal(outputs.children[2].children[1].innerHTML, '<p>方案</p>');
+  const records = outputs.children[3];
+  assert.equal(records.tag, 'details');
+  assert.ok(!records.open);
+  assert.equal(records.children[0].textContent, '原始记录（1）');
+  assert.equal(records.children[1].children[0].children[0].textContent, '设计清单 · design.json');
+  assert.equal(records.children[1].children[0].children[1].textContent, 'plans/design.json');
+  get('workshop-stages').children[1].children[0].listeners.get('click')();
+  assert.equal(outputs.children.length, 0);
+  await wait();
+  assert.equal(outputs.children.length, 1);
+  assert.equal(outputs.children[0].textContent, '该阶段暂无可预览的结果输出。');
+});
+
+test('V2 草图按视口比例展示，含正式图时默认折叠且拒绝无效坐标', async () => {
+  for (const hasImage of [false, true]) {
+    const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '模块', visualStage: 'V2' };
+    const snapshot = { current: work, selection: 'selected', workItems: [work], stages: [
+      { id: work.stageId, label: '模块实现' }, { id: 'global-baseline', label: '技术方案' },
+    ] };
+    const { get, mount, wait } = await createProjectView({});
+    /** 展示已登记区域，异常坐标不能进入 style。 */
+    async function callTool(name, args) {
+      if (args.stageId !== work.stageId) return { stageId: args.stageId, reviews: [], outputs: [] };
+      return { stageId: work.stageId, workItemPath: work.path, visualStage: args.visualStage, reviews: [],
+        outputs: hasImage ? [{ kind: 'image', title: '正式稿', imageData: 'data:image/png;base64,AAAA' }] : [],
+        summaries: [{ title: '草图摘要', sketches: [{ title: '主界面', state: '入场', viewport: { width: 360, height: 720 },
+          regions: [{ label: '<img src=x>', x: 10, y: 20, width: 40, height: 30 },
+            { label: '越界', x: 90, y: 0, width: 20, height: 30 },
+            { label: '注入', x: '0%;color:red', y: 0, width: 10, height: 10 }] },
+          { title: '默认视口', regions: [{ label: '内容', x: 0, y: 0, width: 100, height: 100 }] }] }] };
+    }
+    mount({ callTool, snapshot, projectPath: 'project' });
+    await wait();
+    const outputs = get('workshop-outputs');
+    const section = outputs.children[0].children[1];
+    assert.equal(section.tag, 'details');
+    assert.equal(section.open, !hasImage);
+    assert.equal(section.children[0].textContent, '布局草图（2）');
+    const canvas = section.children[1].children[2];
+    assert.equal(canvas.style.aspectRatio, '360 / 720');
+    assert.equal(canvas.style.maxWidth, '240px');
+    assert.equal(canvas.children.length, 1);
+    assert.equal(canvas.children[0].textContent, '<img src=x>');
+    assert.deepEqual(canvas.children[0].style, { left: '10%', top: '20%', width: '40%', height: '30%' });
+    assert.equal(section.children[2].children[1].style.aspectRatio, '4 / 3');
+    get('workshop-stages').children[1].children[0].listeners.get('click')();
+    assert.equal(outputs.children.length, 0);
+    await wait();
+    assert.equal(outputs.children[0].textContent, '该阶段暂无可预览的结果输出。');
+  }
 });
 
 test('浏览器编辑器直达匹配的重置表单，加载时不执行预览或重置', async () => {

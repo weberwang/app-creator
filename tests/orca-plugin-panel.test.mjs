@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createWorkshopPanel } from '../packages/orca-plugin/worker.mjs';
+import { callScopedWorkshopEditor, workshopEditorScope } from '../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
+
+/** 隔离 Orca 宿主和工坊运行时，验证面板传递的项目身份。 */
+function fixture({ hostId = 'local', workspacePath = 'D:/project', contextIds = ['workspace-1'], withContext = true } = {}) {
+  const calls = [];
+  const requests = [];
+  const reviewRequests = [];
+  let contextCalls = 0;
+  const orca = {
+    host: {
+      /** 工作区切换时按指定顺序返回 Orca 的上下文。 */
+      async call(method) {
+        calls.push(method);
+        if (method === 'workspace.readContext') {
+          const id = contextIds[Math.min(contextCalls++, contextIds.length - 1)];
+          return withContext ? { workspaceId: id, branch: 'main', displayName: '项目', terminals: [] } : null;
+        }
+        if (method === 'workspace.list') {
+          return { workspaces: [
+            { id: 'workspace-1', path: workspacePath, hostId },
+            { id: 'workspace-2', path: 'D:/other', hostId: 'local' },
+          ], truncated: false };
+        }
+        throw new Error('意外的宿主方法');
+      },
+    },
+  };
+  const snapshot = {
+    project: { name: '项目甲', path: 'D:/project' },
+    current: { title: '实现注册', stateLabel: '审阅中', visualStage: 'V1' },
+    workItems: [{ id: 'registration', path: '.workflow-control/work-items/registration.json' }],
+    stages: [{ id: 'scene-production', label: '模块生产', status: 'current' }],
+    visualStages: [{ id: 'V1' }, { id: 'V2' }],
+    selection: 'selected',
+    warnings: [],
+  };
+  const stage = {
+    stageId: 'scene-production', workItemPath: '.workflow-control/work-items/registration.json', visualStage: 'V2',
+    // 近 4 MiB 的原图编码后超过单次宿主消息上限，需完整往返。
+    outputs: [{ kind: 'image', imageData: `data:image/png;base64,${'a'.repeat(5 * 1024 * 1024)}` }],
+    reviews: [{ id: 'review-1', title: '草图' }],
+  };
+  const review = { id: 'a'.repeat(64), title: '草图审阅', workspaceIds: ['workspace-1'], uri: 'ui://app-workshop/v2-sketch-review.html' };
+  const foreign = { ...review, id: 'b'.repeat(64), workspaceIds: ['workspace-2'] };
+  const runtime = {
+    PROJECT_WORKSHOP_UI: { resourceUri: 'ui://app-workshop/project-workshop.html' },
+    /** 记录输入，确认只读取当前工作区。 */
+    async callAppWorkshopTool(name, args) {
+      requests.push({ name, args });
+      if (name === 'preview_app_workshop_reset') return { token: 'reset-token' };
+      if (name === 'apply_app_workshop_reset') return { reset: true };
+      return name === 'read_app_workshop_stage' ? stage : snapshot;
+    },
+    readAppWorkshopResource: async () => ({ contents: [{ text: '<p>草图审阅</p>' }] }),
+    callScopedWorkshopEditor,
+    workshopEditorScope,
+    /** 隔离负责保存和交接的 MCP 会话，验证 worker 的真实授权行为。 */
+    createOrcaPanelInbox() {
+      return {
+        async list() { return [review, foreign]; },
+        async get(path, id) { return path === 'D:/project' && [review, foreign].find((item) => item.id === id); },
+        async request(record, method, params) {
+          reviewRequests.push({ record, method, params });
+          return method === 'snapshot' ? { snapshot: { title: review.title } } : {};
+        },
+      };
+    },
+  };
+  return { orca, calls, requests, snapshot, stage, runtime, review, foreign, reviewRequests };
+}
+
+test('面板读取当前本机项目，重置确认只能使用本工作区取得的令牌', async () => {
+  const setup = fixture();
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const data = await panel.readWorkshop();
+  assert.match(data.workspaceHandle, /^[a-f0-9-]{36}$/);
+  assert.equal(Object.hasOwn(data, 'workspaceId'), false);
+  assert.equal(data.data.project.name, '项目甲');
+  assert.equal(data.data.workItems.length, 1);
+  assert.equal(data.data.current.stateLabel, '审阅中');
+  assert.deepEqual(data.data.stages, [{ id: 'scene-production', label: '模块生产', status: 'current' }]);
+  assert.deepEqual(data.data.visualStages, [{ id: 'V1' }, { id: 'V2' }]);
+  assert.deepEqual(data.data.project, { name: '项目甲' });
+  assert.equal(Object.hasOwn(data, 'path'), false);
+  const next = await panel.readWorkshop({ workspaceHandle: data.workspaceHandle, workItemPath: 'module.json' });
+  assert.equal(next.workspaceHandle, data.workspaceHandle);
+  const input = { workspaceHandle: data.workspaceHandle, args: { token: 'reset-token', projectPath: 'D:/foreign' } };
+  await assert.rejects(panel.editWorkshop({ ...input, name: 'apply_app_workshop_reset' }), /超出/);
+  await panel.editWorkshop({ ...input, name: 'preview_app_workshop_reset' });
+  assert.deepEqual((await panel.editWorkshop({ ...input, name: 'apply_app_workshop_reset' })).data, { reset: true });
+  assert.deepEqual(setup.requests.map(({ name }) => name), ['read_app_workshop', 'read_app_workshop', 'preview_app_workshop_reset', 'apply_app_workshop_reset']);
+  assert.ok(setup.requests.every(({ args }) => args.projectPath === 'D:/project'));
+  assert.equal(setup.requests[1].args.workItemPath, 'module.json');
+  await panel.close();
+});
+
+test('侧栏只展示当前工作区的审阅，由对应会话处理确认与回传', async () => {
+  const setup = fixture();
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle } = await panel.readWorkshop();
+  const input = { workspaceHandle, reviewId: setup.review.id };
+  const listed = await panel.readReviews(input);
+  assert.deepEqual(listed.data, [{ id: setup.review.id, title: setup.review.title }]);
+  assert.deepEqual((await panel.readReview(input)).data, { html: '<p>草图审阅</p>' });
+  assert.deepEqual((await panel.callReview({ ...input, method: 'snapshot', params: {} })).data, { snapshot: { title: '草图审阅' } });
+  const confirm = { name: 'submit_v2_sketch_review', arguments: { token: 'fixture' } };
+  await panel.callReview({ ...input, method: 'tools/call', params: confirm });
+  await panel.callReview({ ...input, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text: '继续' }] } });
+  const foreign = { workspaceHandle, reviewId: setup.foreign.id };
+  await assert.rejects(panel.readReview(foreign), /原聊天/);
+  await assert.rejects(panel.callReview({ ...foreign, method: 'tools/call', params: confirm }), /原聊天/);
+  assert.deepEqual(setup.reviewRequests.map(({ record, method }) => [record.id, method]),
+    ['snapshot', 'tools/call', 'ui/message'].map((method) => [setup.review.id, method]));
+});
+
+test('大图预览分片可完整重组并按当前工作区隔离', async () => {
+  const setup = fixture();
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle } = await panel.readWorkshop();
+  const args = { workspaceHandle, stageId: 'scene-production', workItemPath: '.workflow-control/work-items/registration.json', visualStage: 'V2', designHistoryPage: 2 };
+  const result = await panel.readWorkshopStage(args);
+  assert.equal(result.workspaceHandle, workspaceHandle);
+  assert.ok(result.count > 1);
+  assert.ok(result.count <= 32);
+  assert.match(result.transferId, /^[a-f0-9-]{36}$/u);
+  assert.deepEqual(setup.requests.at(-1), { name: 'read_app_workshop_stage', args: {
+    projectPath: 'D:/project', stageId: args.stageId, workItemPath: args.workItemPath, visualStage: args.visualStage, designHistoryPage: 2,
+  } });
+  let json = result.chunk;
+  for (let index = 1; index < result.count; index += 1) {
+    const response = await panel.readPreviewChunk({ workspaceHandle, transferId: result.transferId, index });
+    assert.ok(Buffer.byteLength(JSON.stringify(response), 'utf8') < 1024 * 1024);
+    json += response.chunk;
+  }
+  assert.deepEqual(JSON.parse(json), setup.stage);
+  await assert.rejects(panel.readPreviewChunk({ workspaceHandle: 'other', transferId: result.transferId, index: 1 }), /刷新当前项目/);
+  await assert.rejects(panel.readPreviewChunk({ workspaceHandle, transferId: result.transferId, index: result.count }), /分片序号无效/);
+  await assert.rejects(panel.readWorkshopStage({ ...args, workspaceHandle: 'other' }), /刷新当前项目/);
+  await panel.close();
+});
+
+test('读取分片前工作区发生切换时拒绝旧预览', async () => {
+  const setup = fixture({ contextIds: ['workspace-1', 'workspace-1', 'workspace-1', 'workspace-1', 'workspace-1', 'workspace-1', 'workspace-2'] });
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle } = await panel.readWorkshop();
+  const { transferId } = await panel.readWorkshopStage({ workspaceHandle, stageId: 'scene-production' });
+  await assert.rejects(panel.readPreviewChunk({ workspaceHandle, transferId, index: 1 }), /已切换/);
+  await panel.close();
+});
+
+test('无项目、远程项目和切换中的项目不能打开本机工坊', async () => {
+  for (const [options, message] of [
+    [{ withContext: false }, /打开项目/],
+    [{ hostId: 'ssh:example' }, /项目所在的本机/],
+    [{ workspacePath: '\\\\wsl.localhost\\Ubuntu\\project' }, /项目所在的本机/],
+    [{ workspacePath: '\\\\wsl$\\Ubuntu\\project' }, /项目所在的本机/],
+    [{ workspacePath: '//wsl.localhost/Ubuntu/project' }, /项目所在的本机/],
+    [{ contextIds: ['workspace-1', 'workspace-2'] }, /已切换/],
+  ]) {
+    const setup = fixture(options);
+    const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+    await assert.rejects(panel.readWorkshop(), message);
+  }
+  const setup = fixture();
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  await panel.readWorkshop();
+  await assert.rejects(panel.readReviews({ workspaceHandle: 'workspace-1' }), /刷新当前项目/);
+});
+
+test('切换后旧句柄失效，新的面板响应不会泄露工作区 ID', async () => {
+  const setup = fixture({ contextIds: ['workspace-1', 'workspace-1', 'workspace-1', 'workspace-2'] });
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const first = await panel.readWorkshop();
+  await assert.rejects(panel.readReviews({ workspaceHandle: first.workspaceHandle }), /已切换/);
+  const second = await panel.readWorkshop();
+  assert.notEqual(first.workspaceHandle, second.workspaceHandle);
+  assert.equal(JSON.stringify(second).includes('workspace-2'), false);
+  await assert.rejects(panel.readReviews({ workspaceHandle: first.workspaceHandle }), /刷新当前项目/);
+});

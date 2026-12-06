@@ -230,7 +230,13 @@ async function readWorkshopView(uri) {
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === V3_REVIEW_UI.resourceUri) {
-    const text = await readFile(new URL('../../assets/v3-review.html', import.meta.url), 'utf8');
+    const [shell, overlay, rectTransform] = await Promise.all([
+      readFile(new URL('../../assets/v3-review.html', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/v3-decomposition-overlay.js', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/v3-rect-transform.js', import.meta.url), 'utf8'),
+    ]);
+    const text = shell.replace('<!-- WORKSHOP_V3_HELPERS -->', () =>
+      '<script>' + overlay + '\n' + rectTransform + '</script>');
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === V2_SKETCH_REVIEW_UI.resourceUri) {

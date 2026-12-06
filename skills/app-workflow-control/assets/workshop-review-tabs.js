@@ -78,7 +78,7 @@ function createWorkshopReviewEditor(root, handlers, renderDescription, mode) {
   summary.className = 'review-grid-description';
   const form = document.createElement('div');
   const description = document.createElement('textarea');
-  description.placeholder = '填写修改说明';
+  description.placeholder = mode === 'label' ? '填写数字标签说明' : '填写修改说明';
   const status = document.createElement('p');
   status.className = 'tab-action-status';
   status.setAttribute('role', 'status');
@@ -92,7 +92,7 @@ function createWorkshopReviewEditor(root, handlers, renderDescription, mode) {
     return node;
   }
 
-  const edit = button('编辑', () => handlers.edit(item.id, initialValue));
+  const edit = button(mode === 'label' ? '修改' : '编辑', () => handlers.edit(item.id, initialValue));
   const remove = button('删除', () => { void handlers.persist(item.id, 'delete'); });
   const clear = button('撤销', () => { void handlers.persist(item.id, 'clear'); });
   const save = button('保存', () => { void handlers.persist(item.id, 'edit', description.value.trim()); });
@@ -111,7 +111,7 @@ function createWorkshopReviewEditor(root, handlers, renderDescription, mode) {
     /** 把条目的保存、草稿和删除状态同步到当前编辑控件。 */
     render(entry, { draft, saved, busy, message, readOnly }) {
       item = entry;
-      initialValue = saved?.description ?? '';
+      initialValue = saved?.description ?? (mode === 'label' ? entry.description : '') ?? '';
       subject.textContent = entry.label;
       if (renderDescription) renderDescription(summary, entry.description, entry.descriptionHtml, entry);
       else summary.textContent = entry.description || '';
@@ -216,7 +216,8 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
     }
     blocked = disabled;
     root.hidden = items.length === 0;
-    const grid = items.length > 1;
+    // 数字标签两组始终保持网格，切换状态时单条也保留一致的卡片样式。
+    const grid = mode === 'label' || items.length > 1;
     root.className = grid ? 'review-grid' : 'workshop-review-tab-actions';
     const ids = items.map(({ id }) => id);
     if (ids.length !== active.length || ids.some((id, index) => active[index] !== id)) {

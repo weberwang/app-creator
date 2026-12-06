@@ -14,13 +14,16 @@ async function panel() {
     const attributes = new Map();
     const classes = new Set();
     return {
-      children: [], style: {}, hidden: false, value: '', disabled: false,
+      children: [], style: {}, hidden: false, value: '', disabled: false, open: false,
+      showModal() { this.open = true; },
+      close() { this.open = false; },
       classList: { add(name) { classes.add(name); }, toggle(name, active) { if (active) classes.add(name); else classes.delete(name); } },
       setAttribute(name, value) { attributes.set(name, value); },
       getAttribute(name) { return attributes.get(name); },
       removeAttribute(name) { attributes.delete(name); },
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; },
+      append(...children) { for (const child of children) child.parentNode = this; this.children.push(...children); },
+      replaceChildren(...children) { this.children = []; this.append(...children); },
+      remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((child) => child !== this); },
       addEventListener(name, callback) { handlers.set(name, callback); },
       dispatch(name, extra = {}) { handlers.get(name)?.({ preventDefault() {}, ...extra }); },
     };
@@ -38,8 +41,11 @@ async function panel() {
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/v3-review.html', import.meta.url), 'utf8');
   const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
+  const helpers = await Promise.all(['v3-decomposition-overlay.js', 'v3-rect-transform.js'].map((name) =>
+    readFile(new URL('../../skills/app-workflow-control/assets/' + name, import.meta.url), 'utf8')));
   const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
-    .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
+    .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown)
+    .replace('<!-- WORKSHOP_V3_HELPERS -->', '<script>' + helpers.join('\n') + '</script>');
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   /** 异步响应与工具结果都经过相同的宿主消息通道。 */
   async function deliver(message, source = parent) {
@@ -55,7 +61,7 @@ function decomposition() {
   return {
     token: 'a'.repeat(32), title: '拆解审阅', stage: 'V3', kind: 'decomposition', decision: 'PENDING',
     tabReview: { token: 't'.repeat(32), edits: [] },
-    items: [{ id: 'source', title: '拆解图', hasImage: true }],
+    items: [{ id: 'approved-v2-source', title: '设计原图', hasImage: true }],
     v3: { canvas: { width: 200, height: 100 }, elements: [
       { id: 'one', number: '01', title: '按钮', description: '确认按钮', bounds: { x: 10, y: 20, width: 30, height: 20 } },
       { id: 'two', number: '02', title: '图标', description: '状态图标', bounds: { x: 80, y: 10, width: 20, height: 20 } },
@@ -80,9 +86,26 @@ async function open(instance, snapshot) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: snapshot } });
 }
 
+/** 返回原图资源并从图上点击指定编号。 */
+async function loadDesign(instance) {
+  const image = instance.current();
+  assert.equal(image.params.arguments.itemId, 'approved-v2-source');
+  await instance.deliver({ id: image.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+}
+
+/** 通过原图上的无障碍名称找到编号按钮。 */
+function marker(instance, number) {
+  return instance.node('source-overlay').children.find((child) => child.getAttribute('aria-label')?.startsWith(`${number} `));
+}
+
 /** 从编辑字段中通过稳定名称寻找对应输入。 */
 function field(instance, group, name) {
-  return instance.node(group).children.map((label) => label.children[0]).find((entry) => entry.getAttribute('data-field') === name);
+  const inputs = [...instance.node(group).children];
+  while (inputs.length) {
+    const candidate = inputs.shift();
+    if (candidate.getAttribute('data-field') === name) return candidate;
+    inputs.push(...candidate.children);
+  }
 }
 
 test('拆解按编号修改说明和区域，删除可撤销，修改统一提交', async () => {
@@ -91,28 +114,26 @@ test('拆解按编号修改说明和区域，删除可撤销，修改统一提�
   await open(instance, snapshot);
   const imageCall = instance.current();
   assert.equal(imageCall.params.name, 'read_stage5_review_image');
-  await instance.deliver({ id: imageCall.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  await loadDesign(instance);
   assert.equal(instance.node('image').src, 'data:image/png;base64,AQID');
+  marker(instance, '01').dispatch('click');
   instance.node('description').value = '重新定位并扩大按钮';
   instance.node('description').dispatch('input');
   const x = field(instance, 'bounds-fields', 'bounds.x');
   x.value = '15';
   x.dispatch('change');
   assert.equal(field(instance, 'bounds-fields', 'bounds.x'), x);
-  assert.equal(instance.node('canvas').children[0].style.left, '7.5%');
+  assert.equal(instance.node('source-overlay').children[0].style.left, '7.5%');
   assert.equal(instance.node('approve').disabled, true);
-  instance.node('delete').dispatch('click');
-  assert.equal(instance.node('delete').textContent, '撤销删除');
-  instance.node('delete').dispatch('click');
   instance.node('save-entry').dispatch('click');
   const firstSave = instance.current();
   assert.equal(firstSave.params.name, 'save_workshop_review_tab');
   const firstChange = JSON.parse(JSON.stringify(firstSave.params.arguments.change));
   const firstEdit = { id: 'one', label: '按钮', operation: 'edit', description: '重新定位并扩大按钮', change: firstChange };
   await instance.deliver({ id: firstSave.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [firstEdit] } } });
-  instance.node('entries').children[1].children[0].dispatch('click');
+  instance.node('close-entry').dispatch('click');
+  marker(instance, '02').dispatch('click');
   instance.node('delete').dispatch('click');
-  instance.node('save-entry').dispatch('click');
   const secondSave = instance.current();
   assert.equal(secondSave.params.arguments.operation, 'delete');
   const secondEdit = { id: 'two', label: '图标', operation: 'delete', change: { id: 'two', action: 'delete' } };
@@ -130,18 +151,21 @@ test('拆解按编号修改说明和区域，删除可撤销，修改统一提�
   assert.match(instance.node('notice').textContent, /重试/);
 });
 
-test('拆解网格可独立查看和编辑，统一确认后自动交接', async () => {
+test('从设计图查看编号，关闭弹窗后统一确认并交接', async () => {
   const instance = await panel();
   const snapshot = decomposition();
-  snapshot.items[0].hasImage = false;
   await open(instance, snapshot);
+  await loadDesign(instance);
   assert.equal(instance.node('approve').textContent, '确认');
-  assert.match(instance.node('entries').className, /review-grid/);
+  assert.equal(instance.node('decomposition-detail').open, false);
   const previous = instance.current();
-  instance.node('entries').children[1].children[2].children[0].dispatch('click');
+  marker(instance, '02').dispatch('click');
+  assert.equal(instance.node('decomposition-detail').open, true);
   assert.equal(instance.node('description').disabled, false);
   assert.equal(instance.node('description').value, '状态图标');
   assert.equal(instance.current(), previous);
+  instance.node('close-entry').dispatch('click');
+  assert.equal(instance.node('decomposition-detail').open, false);
   assert.equal(instance.node('approve').disabled, false);
   instance.node('approve').dispatch('click');
   assert.equal(instance.current().params.name, 'submit_stage5_review');
@@ -157,37 +181,45 @@ test('拆解网格可独立查看和编辑，统一确认后自动交接', async
   assert.equal(instance.node('approve').disabled, true);
 });
 
-test('拆解说明按 Markdown 渲染并在下方编辑', async () => {
+test('编号弹窗渲染 Markdown 说明并提供编辑输入', async () => {
   const instance = await panel();
   const snapshot = decomposition();
-  snapshot.items[0].hasImage = false;
   snapshot.v3.elements[0].description = '**确认按钮**';
   snapshot.v3.elements[0].descriptionHtml = '<p><strong>确认按钮</strong></p>';
   await open(instance, snapshot);
+  await loadDesign(instance);
+  marker(instance, '01').dispatch('click');
   assert.equal(instance.node('description-preview').hidden, false);
   assert.equal(instance.node('description-preview').innerHTML, '<p><strong>确认按钮</strong></p>');
   assert.equal(instance.node('description').value, '**确认按钮**');
 });
 
-test('拆解网格删除和撤销分别保存，不触发整卡确认', async () => {
+test('待删除编号可重新点击撤销，失败时恢复编号状态', async () => {
   const instance = await panel();
   const snapshot = decomposition();
-  snapshot.items[0].hasImage = false;
   await open(instance, snapshot);
-  const grid = () => instance.node('entries').children;
-  grid()[1].children[2].children[1].dispatch('click');
+  await loadDesign(instance);
+  marker(instance, '02').dispatch('click');
+  instance.node('delete').dispatch('click');
+  await instance.deliver({ id: instance.current().id, result: { isError: true, content: [{ type: 'text', text: '请重试' }] } });
+  assert.equal(instance.node('delete').textContent, '删除此编号');
+  assert.equal(instance.node('entry-notice').textContent, '请重试');
+  instance.node('delete').dispatch('click');
   let call = instance.current();
   assert.equal(call.params.name, 'save_workshop_review_tab');
   assert.equal(call.params.arguments.id, 'two');
   assert.equal(call.params.arguments.operation, 'delete');
   const deletion = { id: 'two', label: '图标', operation: 'delete', change: { id: 'two', action: 'delete' } };
   await instance.deliver({ id: call.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [deletion] } } });
-  assert.equal(grid()[1].children[2].children[1].textContent, '撤销删除');
-  grid()[1].children[2].children[1].dispatch('click');
+  instance.node('close-entry').dispatch('click');
+  assert.match(marker(instance, '02').getAttribute('aria-label'), /待删除/);
+  marker(instance, '02').dispatch('click');
+  assert.equal(instance.node('delete').textContent, '撤销删除');
+  instance.node('delete').dispatch('click');
   call = instance.current();
   assert.equal(call.params.arguments.operation, 'clear');
   await instance.deliver({ id: call.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [] } } });
-  assert.equal(grid()[1].children[2].children[1].textContent, '删除');
+  assert.equal(instance.node('delete').textContent, '删除此编号');
   assert.equal(instance.node('approve').textContent, '确认');
 });
 
@@ -312,13 +344,15 @@ test('拒绝外部消息和越界区域，图片错误可重试', async () => {
   const call = instance.current();
   await instance.deliver({ id: call.id, result: { content: [{ type: 'image', mimeType: 'image/svg+xml', data: 'AQID' }] } });
   assert.match(instance.node('image-status').textContent, /无法读取/);
+  instance.node('image-retry').dispatch('click');
+  assert.equal(instance.current().params.name, 'read_stage5_review_image');
+  await loadDesign(instance);
+  marker(instance, '01').dispatch('click');
   const width = field(instance, 'bounds-fields', 'bounds.width');
   width.value = '999';
   width.dispatch('change');
-  assert.match(instance.node('notice').textContent, /画布内/);
+  assert.match(instance.node('entry-notice').textContent, /画布内/);
   assert.equal(width.value, '30');
-  instance.node('image-retry').dispatch('click');
-  assert.equal(instance.current().params.name, 'read_stage5_review_image');
 });
 
 test('重开已提交卡片时恢复逐项意见并禁用编辑', async () => {
@@ -330,20 +364,21 @@ test('重开已提交卡片时恢复逐项意见并禁用编辑', async () => {
     { id: 'two', action: 'delete' },
   ];
   await open(instance, snapshot);
+  await loadDesign(instance);
+  assert.equal(instance.node('source-overlay').children.length, 2);
+  assert.equal(instance.node('source-overlay').children[0].style.width, '20%');
+  assert.equal(marker(instance, '02'), undefined);
+  marker(instance, '01').dispatch('click');
   assert.equal(instance.node('description').value, '扩大按钮');
   assert.equal(instance.node('description').disabled, true);
-  assert.equal(instance.node('canvas').children.length, 1);
-  assert.equal(instance.node('canvas').children[0].style.width, '20%');
-  instance.node('entries').children[1].children[0].dispatch('click');
-  assert.equal(instance.node('delete').textContent, '撤销删除');
   assert.equal(instance.node('delete').disabled, true);
 });
 
-test('切换审阅材料保留草稿、显示附件且忽略过时图片响应', async () => {
+test('布局卡片切换审阅材料时保留节点草稿和最新图片', async () => {
   const instance = await panel();
-  const snapshot = decomposition();
-  snapshot.items[0].description = '编号拆解图';
+  const snapshot = layout();
   snapshot.items.push(
+    { id: 'layout-reference', title: '布局图', hasImage: true },
     { id: 'handoff', title: '交接样本', description: '核对原生结构', hasImage: true,
       artifacts: [{ path: 'docs/native-layout.json', sha256: 'c'.repeat(64) }] },
     { id: 'notes', title: '资源说明', description: '查看说明文档', hasImage: false,
@@ -351,8 +386,9 @@ test('切换审阅材料保留草稿、显示附件且忽略过时图片响应',
   );
   await open(instance, snapshot);
   const first = instance.current();
-  instance.node('description').value = '修改后的拆解说明';
-  instance.node('description').dispatch('input');
+  const width = field(instance, 'fields', 'sizeDelta.0');
+  width.value = '55';
+  width.dispatch('change');
   instance.node('item-nav').children[1].dispatch('click');
   const second = instance.current();
   assert.equal(second.params.arguments.itemId, 'handoff');
@@ -367,16 +403,18 @@ test('切换审阅材料保留草稿、显示附件且忽略过时图片响应',
   assert.equal(instance.node('image-frame').hidden, true);
   assert.equal(instance.node('item-description').textContent, '查看说明文档');
   assert.equal(instance.node('artifacts').children[0].textContent, 'docs/assets.md');
-  assert.equal(instance.node('description').value, '修改后的拆解说明');
+  assert.equal(field(instance, 'fields', 'sizeDelta.0').value, '55');
   instance.node('item-nav').children[0].dispatch('click');
   assert.equal(instance.node('image').src, 'data:image/jpeg;base64,AQID');
   assert.equal(instance.node('artifacts').hidden, true);
 });
 
-test('审阅材料使用独立命名空间保存修改，和拆解编号一起统一提交', async () => {
+test('布局审阅材料使用独立命名空间保存修改', async () => {
   const instance = await panel();
-  const snapshot = decomposition();
-  snapshot.items.push({ id: 'one', title: '资源样本', hasImage: false });
+  const snapshot = layout();
+  snapshot.tabReview = { token: 't'.repeat(32), edits: [] };
+  snapshot.items.push({ id: 'layout-reference', title: '布局图', hasImage: false },
+    { id: 'one', title: '资源样本', hasImage: false });
   await open(instance, snapshot);
   instance.node('item-nav').children[1].dispatch('click');
   const actions = instance.node('tab-actions');
@@ -393,4 +431,68 @@ test('审阅材料使用独立命名空间保存修改，和拆解编号一起�
   assert.equal(submission.params.name, 'submit_stage5_review');
   assert.equal(submission.params.arguments.decision, 'REJECTED');
   assert.match(submission.params.arguments.feedback, /删除.*资源样本/);
+});
+
+test('拆解卡只展示设计原图和交互编号，不加载独立编号图或网格', async () => {
+  const instance = await panel();
+  const snapshot = decomposition();
+  snapshot.items.unshift({ id: 'decomposition-diagram', title: '编号拆解图', hasImage: true,
+    description: '独立编号图说明', artifacts: [{ path: 'removed.png' }] });
+  await open(instance, snapshot);
+  await loadDesign(instance);
+  assert.equal(instance.node('item-nav').hidden, true);
+  assert.equal(instance.node('item-nav').children.length, 0);
+  assert.equal(instance.node('layout-columns').hidden, true);
+  assert.equal(instance.node('entries').children.length, 0);
+  assert.equal(instance.node('artifacts').children.length, 0);
+  assert.equal(instance.node('item-title').textContent, '设计原图');
+  assert.deepEqual(instance.requests.filter((call) => call.params?.name === 'read_stage5_review_image')
+    .map((call) => call.params.arguments.itemId), ['approved-v2-source']);
+  const overlay = instance.node('source-overlay');
+  assert.equal(overlay.hidden, false);
+  const marker = overlay.children[3];
+  marker.dispatch('click');
+  assert.equal(marker.getAttribute('aria-pressed'), 'true');
+  assert.equal(instance.node('description').value, '状态图标');
+  assert.equal(overlay.children[3], marker);
+  assert.equal(instance.node('decomposition-detail').open, true);
+});
+
+test('Phaser 工作项共用 Rect Transform 编辑器，并交接边距与三轴变换', async () => {
+  const instance = await panel();
+  const snapshot = layout();
+  snapshot.v3.engine = 'phaser';
+  for (const node of snapshot.v3.nodes) Object.assign(node, {
+    anchoredPositionZ: 0, localEulerAngles: [0,0,0], localScale: [1,1,1],
+  });
+  await open(instance, snapshot);
+  assert.equal(instance.node('layout-inspector-title').textContent, '界面布局变换');
+  assert.equal(instance.node('preset').value, 'center');
+  assert.equal(field(instance, 'fields', 'sizeDelta.0').getAttribute('aria-label'), 'Width');
+  instance.node('preset').value = 'stretch-horizontal';
+  instance.node('preset').dispatch('change');
+  assert.match(instance.node('size-help').textContent, /40\.0 × 20\.0/);
+  assert.equal(field(instance, 'fields', 'insetMin.0').getAttribute('aria-label'), 'Left');
+  assert.equal(field(instance, 'fields', 'insetMax.0').value, '80');
+  const changes = [
+    ['insetMin.0', '60'], ['anchoredPositionZ', '12'],
+    ['localEulerAngles.2', '35'], ['localScale.1', '-1.25'],
+  ];
+  for (const [key, value] of changes) {
+    const input = field(instance, 'fields', key);
+    input.value = value;
+    input.dispatch('change');
+  }
+  assert.equal(field(instance, 'fields', 'insetMax.0').value, '80');
+  assert.match(instance.node('size-help').textContent, /60\.0 × 20\.0/);
+  const frame = instance.node('canvas').children[0];
+  assert.match(frame.style.transform, /translateZ\(-12px\).*rotateZ\(-35deg\).*scale3d\(1,-1.25,1\)/);
+  assert.equal(frame.children[1].className, 'layout-node');
+  instance.node('approve').dispatch('click');
+  const [change] = instance.current().params.arguments.changes;
+  assert.equal(change.anchoredPositionZ, 12);
+  assert.deepEqual(Array.from(change.localEulerAngles), [0,0,35]);
+  assert.deepEqual(Array.from(change.localScale), [1,-1.25,1]);
+  assert.deepEqual(Array.from(change.anchoredPosition), [-10,0]);
+  assert.deepEqual(Array.from(change.sizeDelta), [-140,20]);
 });

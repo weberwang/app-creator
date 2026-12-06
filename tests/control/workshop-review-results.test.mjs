@@ -34,7 +34,9 @@ async function setup(t) {
   /** 通过插件的真实入口读取阶段 5 和提交重置。 */
   const call = (name, args) => callAppWorkshopTool(name, { projectPath: repo, ...args });
   /** 只读取本模块 V1 的审阅。 */
-  const list = () => call('read_app_workshop_stage', { workItemPath: workPath, stageId: 'scene-production', visualStage: 'V1' }).reviews;
+  const list = async () => (await call('read_app_workshop_stage', {
+    workItemPath: workPath, stageId: 'scene-production', visualStage: 'V1',
+  })).reviews;
   return { repo, workPath, work, call, list };
 }
 
@@ -51,7 +53,7 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
     const decided = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: opened.token, decision: 'APPROVED' });
     cards.push({ opened, decided });
   }
-  const active = list();
+  const active = await list();
   assert.equal(active.length, 2);
   const target = active.find(({ title }) => title === 'module-plan');
   assert.equal(target.decision, 'APPROVED');
@@ -77,7 +79,7 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   assert.equal(result.reviewId, target.id);
   assert.deepEqual(await call('apply_app_workshop_review_reset', { token: pending.token }), result);
   assert.deepEqual(await readFile(join(repo, workPath)), before);
-  assert.deepEqual(Object.fromEntries(list().map(({ title, decision }) => [title, decision])),
+  assert.deepEqual(Object.fromEntries((await list()).map(({ title, decision }) => [title, decision])),
     { 'module-plan': 'PENDING', 'display-requirements': 'APPROVED' });
   assert.equal(JSON.parse(await readFile(join(repo, cards[0].decided.decisionRef.path), 'utf8')).decision, 'APPROVED');
   await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', {
@@ -98,14 +100,14 @@ test('撤销数据实体决定后保留模块方案，旧表单版本不能重�
   });
   work.visual.modulePlanRef = await frozenReview(repo, planPath);
   await putJson(repo, workPath, work);
-  const row = list().find(({ title }) => title === '数据实体审阅');
+  const row = (await list()).find(({ title }) => title === '数据实体审阅');
   assert.equal(row.decision, 'APPROVED');
   const pending = await call('preview_app_workshop_review_reset', {
     workItemPath: workPath, reviewId: row.id, reason: '重看实体确认',
   });
   await call('apply_app_workshop_review_reset', { token: pending.token });
   assert.deepEqual(await frozenReview(repo, planPath), work.visual.modulePlanRef);
-  assert.equal(list().find(({ id }) => id === row.id).decision, 'PENDING');
+  assert.equal((await list()).find(({ id }) => id === row.id).decision, 'PENDING');
   const current = inspectEntityReview(repo, target);
   assert.equal(current.finalizedAt, null);
   assert.notEqual(current.planSha256, confirmed.planSha256);
@@ -217,10 +219,10 @@ test('仅展示本模块有效的冻结人工决定，过滤绑定已失效的�
   work.visual.reviews = { V5: await frozenReview(repo, receipt) };
   await putJson(repo, workPath, work);
   /** 通过同一个阶段入口加载登记的运行验收。 */
-  const listRuntime = () => call('read_app_workshop_stage', {
+  const listRuntime = async () => (await call('read_app_workshop_stage', {
     workItemPath: workPath, stageId: 'scene-production', visualStage: 'V5',
-  }).reviews;
-  const [review] = listRuntime();
+  })).reviews;
+  const [review] = await listRuntime();
   assert.equal(review.decision, 'APPROVED');
   assert.equal(review.summary, approved.userText);
   assert.equal(review.resettable, false);
@@ -228,7 +230,7 @@ test('仅展示本模块有效的冻结人工决定，过滤绑定已失效的�
     workItemPath: workPath, reviewId: review.id, reason: '重新运行验收',
   }), /冻结依据/);
   await putJson(repo, receipt, { ...approved, workItemId: 'another-module' });
-  assert.deepEqual(listRuntime(), []);
+  assert.deepEqual(await listRuntime(), []);
 });
 
 test('阶段 4 只读取当前活动轮次，历史决定不进入卡片', async (t) => {

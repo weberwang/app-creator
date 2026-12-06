@@ -78,6 +78,8 @@ V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方�
 
 多状态正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`globalVisualBaselineRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出生产所需的显示定义。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。多状态正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
 
+草图卡把多个显示状态中说明和位置相同的数字标签放在公共网格，其余标签放在当前状态的网格。修改或删除用编号对应的网格卡登记并统一提交。回写时依据目标稿的标签标识更新受影响区域，修改只替换 `label`，删除设置 `showLabel: false` 并保留区域坐标。
+
 草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。同一可见状态的多张草图使用相同的 `state`，核对已确认的可见状态都有对应草图。卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`，登记 `visual.displayPlanDraftRef` 和 `visual.displayPlanDraftRevision`。出稿以 `check-visual-draft` 的检查结果为准。
 
 只交付空间规格的 `world-3d` 场景沿用无图空间合同。制作场景视角稿、HUD 或二维内容时，登记适用的状态草图。已有正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。

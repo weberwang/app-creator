@@ -50,9 +50,16 @@ function validateCases() {
 function checkRoutingEntry(root) {
   const entry = readFileSync(join(root, entryPath), 'utf8');
   const routing = readFileSync(join(root, routingPath), 'utf8');
+  // Codex 按 UTF-8 字节截断技能主提示，检查完整安装文件可保留全部入口指令。
+  assert.ok(Buffer.byteLength(entry, 'utf8') <= 8000, '统一技能入口超过 Codex 的 8,000 字节主提示上限');
   for (const section of ['stack-evidence', 'task-ownership']) {
     assert.ok(entry.includes(`(references/task-routing.md#${section})`), `统一入口缺少路由链接 ${section}`);
     assert.ok(extractMarkdownSection(routing, section).trim(), `路由参考缺少目标章节 ${section}`);
+  }
+  const specialist = readFileSync(join(root, 'app-creator-workflow/references/specialist-routing.md'), 'utf8');
+  for (const section of ['planning-and-foundation', 'visual-and-content', 'maintenance-and-release']) {
+    assert.ok(entry.includes(`(references/specialist-routing.md#${section})`), `统一入口缺少专项链接 ${section}`);
+    assert.ok(extractMarkdownSection(specialist, section).includes('| 任务 | 入口 |'), `专项入口缺少路由 ${section}`);
   }
   for (const reference of ['game-production-extensions', 'other-game-engines']) {
     assert.ok(entry.includes(`(references/${reference}.md)`), `统一入口缺少按需参考 ${reference}`);

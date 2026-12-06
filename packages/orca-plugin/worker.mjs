@@ -1,0 +1,212 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+
+const CHUNK_SIZE = 256 * 1024;
+const INLINE_LIMIT = 600 * 1024;
+const MAX_TRANSFERS = 8;
+const MAX_TRANSFER_SIZE = CHUNK_SIZE * 32;
+// 专用审阅按需读取模型等二进制资源，分片仍受会话和总量限制。
+const MAX_REVIEW_TRANSFER_SIZE = CHUNK_SIZE * 96;
+const TRANSFER_LIFETIME_MS = 2 * 60 * 1000;
+const WORKSHOP_EDITS = new Set(['preview_app_workshop_review_reset', 'apply_app_workshop_review_reset',
+  'preview_app_workshop_reset', 'apply_app_workshop_reset']);
+
+/** 运行时由构建器固定，避免依赖工作区路径或当前 Codex 缓存。 */
+async function loadRuntime() {
+  const { workshopSkillsPath } = await import('./runtime-location.mjs');
+  const runtimePath = join(workshopSkillsPath, 'app-workflow-control', 'scripts', 'runtime');
+  const load = (name) => import(pathToFileURL(join(runtimePath, name)).href);
+  const [workshop, inbox, editorTools] = await Promise.all([
+    load('app-workshop-tools.mjs'),
+    load('workshop-orca-panel-inbox.mjs'),
+    load('workshop-editor-tools.mjs'),
+  ]);
+  return { ...workshop, ...inbox, ...editorTools };
+}
+
+/** 面板以当前工作区为界，浏览流程与处理聊天送审共用传输通道。 */
+export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
+  let runtime;
+  let inbox;
+  let selection;
+  const transfers = new Map();
+
+  /** 同时校验焦点和来源机器，避免将远程项目路径解释成本机路径。 */
+  async function selectedWorkspace(expectedId) {
+    const context = await orca.host.call('workspace.readContext', {});
+    if (!context?.workspaceId) throw new Error('请先在 Orca 中打开项目。');
+    if (expectedId && expectedId !== context.workspaceId) throw new Error('当前项目已切换，请刷新后重试。');
+    const { workspaces } = await orca.host.call('workspace.list', {});
+    const workspace = workspaces.find((item) => item.id === context.workspaceId);
+    if (!workspace) throw new Error('无法找到当前项目，请刷新后重试。');
+    if (workspace.hostId && workspace.hostId !== 'local') throw new Error('请在项目所在的本机 Orca 中打开工坊。');
+    if (typeof workspace.path !== 'string' || !workspace.path) throw new Error('当前项目没有可用目录。');
+    // WSL 共享目录属于另一套运行环境，不能用 Windows 本机文件语义处理。
+    if (/^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(workspace.path)) {
+      throw new Error('请在项目所在的本机 Orca 中打开工坊。');
+    }
+    // 列表查询期间焦点可能切换，不能把上一项目误显示成当前项目。
+    const latest = await orca.host.call('workspace.readContext', {});
+    if (latest?.workspaceId !== context.workspaceId) throw new Error('当前项目已切换，请刷新后重试。');
+    return workspace;
+  }
+
+  /** 单个 Orca 面板消息有大小限制，较大的预览按会话切片传输。 */
+  function prepareResponse(data, workspaceHandle, limit = MAX_TRANSFER_SIZE) {
+    const serialized = JSON.stringify(data);
+    if (Buffer.byteLength(serialized, 'utf8') <= INLINE_LIMIT) return { workspaceHandle, data };
+    if (serialized.length > limit) throw new Error('当前预览内容过大，请缩小预览范围。');
+    const now = Date.now();
+    for (const [id, transfer] of transfers) {
+      if (transfer.expires <= now || transfer.workspaceHandle !== workspaceHandle) transfers.delete(id);
+    }
+    while (transfers.size >= MAX_TRANSFERS) transfers.delete(transfers.keys().next().value);
+    const transferId = randomUUID();
+    const count = Math.ceil(serialized.length / CHUNK_SIZE);
+    transfers.set(transferId, { serialized, count, workspaceHandle, expires: now + TRANSFER_LIFETIME_MS });
+    return { workspaceHandle, transferId, count, chunk: serialized.slice(0, CHUNK_SIZE) };
+  }
+
+  /** 校验面板所持句柄并重新核对 Orca 当前焦点。 */
+  async function boundWorkspace(workspaceHandle) {
+    const bound = selection;
+    if (!bound || workspaceHandle !== bound.handle) throw new Error('请刷新当前项目后重试。');
+    const workspace = await selectedWorkspace(bound.workspaceId);
+    if (selection !== bound) throw new Error('当前项目已切换，请刷新后重试。');
+    return { workspace, bound };
+  }
+
+  /** 只向面板返回当前项目快照，项目绝对目录留在 worker。 */
+  async function readWorkshop(input = {}) {
+    const bound = input?.workspaceHandle ? selection : null;
+    if (input?.workspaceHandle && (!bound || input.workspaceHandle !== bound.handle)) throw new Error('请刷新当前项目后重试。');
+    const workspace = await selectedWorkspace(bound?.workspaceId);
+    runtime ??= await resolveRuntime();
+    const snapshot = await runtime.callAppWorkshopTool('read_app_workshop', {
+      projectPath: workspace.path,
+      ...(input?.workItemPath && { workItemPath: input.workItemPath }),
+    });
+    const current = await orca.host.call('workspace.readContext', {});
+    if (current?.workspaceId !== workspace.id || (bound && selection !== bound)) throw new Error('当前项目已切换，请刷新后重试。');
+    // Orca 的工作区 ID 可能包含路径，只向面板发放不可推断的临时句柄。
+    if (selection?.workspaceId !== workspace.id) {
+      selection = { workspaceId: workspace.id, handle: randomUUID() };
+      transfers.clear();
+    }
+    const { project, ...visible } = snapshot;
+    return prepareResponse({ ...visible, project: { name: project.name } }, selection.handle);
+  }
+
+  /** 按页面当前阶段读取已有审阅和工件，服务端始终绑定已验证的项目路径。 */
+  async function readWorkshopStage(input = {}) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('阶段预览参数无效。');
+    const { workspace, bound } = await boundWorkspace(input.workspaceHandle);
+    runtime ??= await resolveRuntime();
+    const { stageId, workItemPath, visualStage, designHistoryPage } = input;
+    const data = await runtime.callAppWorkshopTool('read_app_workshop_stage', {
+      projectPath: workspace.path, stageId,
+      ...(workItemPath !== undefined && { workItemPath }),
+      ...(visualStage !== undefined && { visualStage }),
+      ...(designHistoryPage !== undefined && { designHistoryPage }),
+    });
+    const current = await orca.host.call('workspace.readContext', {});
+    if (current?.workspaceId !== workspace.id || selection !== bound) throw new Error('当前项目已切换，请刷新后重试。');
+    return prepareResponse(data, bound.handle);
+  }
+
+  /** 分片只能由最初的工作区读取，过期、跨项目或无效序号均拒绝。 */
+  async function readPreviewChunk(input = {}) {
+    const { bound } = await boundWorkspace(input?.workspaceHandle);
+    const transfer = transfers.get(input.transferId);
+    if (!transfer || transfer.workspaceHandle !== bound.handle || transfer.expires <= Date.now()) {
+      transfers.delete(input.transferId);
+      throw new Error('预览已过期，请重新选择阶段。');
+    }
+    if (!Number.isSafeInteger(input.index) || input.index < 1 || input.index >= transfer.count) throw new Error('预览分片序号无效。');
+    const start = input.index * CHUNK_SIZE;
+    return { chunk: transfer.serialized.slice(start, start + CHUNK_SIZE) };
+  }
+
+  /** 总览在侧栏处理原有重置表单，预览令牌绑定当前工作区。 */
+  async function editWorkshop(input, signal) {
+    const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
+    if (!WORKSHOP_EDITS.has(input.name) || !input.args || typeof input.args !== 'object' || Array.isArray(input.args)) {
+      throw new Error('当前操作不属于研发流程重置。');
+    }
+    runtime ??= await resolveRuntime();
+    await boundWorkspace(bound.handle);
+    const projectPath = workspace.path;
+    bound.editor ??= { scope: runtime.workshopEditorScope(runtime.PROJECT_WORKSHOP_UI.resourceUri, { project: { path: projectPath } }) };
+    const { structuredContent } = await runtime.callScopedWorkshopEditor(async (name, args) => ({
+      structuredContent: await runtime.callAppWorkshopTool(name, args, signal),
+    }), input.name, { ...input.args, projectPath }, bound.editor);
+    return prepareResponse(structuredContent, bound.handle);
+  }
+
+  /** 按本机工作区列出审阅，只把标题和不透明标识交给面板。 */
+  async function readReviews(input) {
+    const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
+    runtime ??= await resolveRuntime();
+    inbox ??= runtime.createOrcaPanelInbox();
+    const reviews = (await inbox.list(workspace.path)).filter(({ workspaceIds }) => workspaceIds.includes(workspace.id));
+    await boundWorkspace(bound.handle);
+    return prepareResponse(reviews.map(({ id, title }) => ({ id, title })), bound.handle);
+  }
+
+  /** 只允许真实的工作区选择访问原聊天登记的审阅。 */
+  async function boundReview(input) {
+    const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
+    runtime ??= await resolveRuntime();
+    inbox ??= runtime.createOrcaPanelInbox();
+    const review = await inbox.get(workspace.path, input.reviewId);
+    if (!review?.workspaceIds.includes(workspace.id)) throw new Error('此审阅已失效，请在原聊天重新发起。');
+    await boundWorkspace(bound.handle);
+    return { review, bound };
+  }
+
+  /** 只加载插件自带的卡片资源，审阅数据通过协议单独传入。 */
+  async function readReview(input) {
+    const { review, bound } = await boundReview(input);
+    const html = (await runtime.readAppWorkshopResource(review.uri)).contents?.[0]?.text;
+    if (typeof html !== 'string') throw new Error('工坊审阅页面不可用。');
+    await boundWorkspace(bound.handle);
+    return prepareResponse({ html }, bound.handle, MAX_REVIEW_TRANSFER_SIZE);
+  }
+
+  /** 控制器按原卡范围执行操作，确认回传仍绑定发起审阅的 Orca 对话。 */
+  async function callReview(input) {
+    const { review, bound } = await boundReview(input);
+    const result = await inbox.request(review, input.method, input.params);
+    await boundWorkspace(bound.handle);
+    return prepareResponse(result, bound.handle, MAX_REVIEW_TRANSFER_SIZE);
+  }
+
+  /** 停止 worker 后丢弃旧工作区的句柄、重置授权和预览分片。 */
+  function close() {
+    selection = undefined;
+    transfers.clear();
+  }
+
+  return { readWorkshop, readWorkshopStage, readPreviewChunk, editWorkshop, readReviews, readReview, callReview, close };
+}
+
+let activeWorkshop;
+
+/** 向原生面板注册请求入口，由 Orca 按需启动 worker。 */
+export default function activate(orca) {
+  activeWorkshop = createWorkshopPanel(orca);
+  orca.panels.handle('read-workshop', (input) => activeWorkshop.readWorkshop(input));
+  orca.panels.handle('read-workshop-stage', (input) => activeWorkshop.readWorkshopStage(input));
+  orca.panels.handle('read-preview-chunk', (input) => activeWorkshop.readPreviewChunk(input));
+  orca.panels.handle('edit-workshop', (input, context) => activeWorkshop.editWorkshop(input, context?.signal));
+  orca.panels.handle('list-reviews', (input) => activeWorkshop.readReviews(input));
+  orca.panels.handle('read-review', (input) => activeWorkshop.readReview(input));
+  orca.panels.handle('review-rpc', (input) => activeWorkshop.callReview(input));
+}
+
+/** Orca 停止插件时关闭对应监听器，避免遗留无法使用的编辑器会话。 */
+export async function deactivate() {
+  await activeWorkshop?.close();
+  activeWorkshop = undefined;
+}

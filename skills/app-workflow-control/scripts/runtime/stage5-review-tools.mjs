@@ -25,7 +25,7 @@ export const V4_ANIMATION_UI = { resourceUri: 'ui://app-workshop/v4-frame-animat
 const SHOW_ASSETS = 'show_v4_asset_review';
 const SHOW_ANIMATION = 'show_v4_frame_animation_review';
 const V3_SHOW = {
-  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '展示带编号的拆解图和条目，支持逐项修改、删除和整卡确认。' },
+  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '在设计原图展示交互编号，支持点击编号查看、修改、删除及整卡确认。' },
   show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '在已有拆解确认时，展示可编辑布局树、锚点、相对位置及尺寸。' },
 };
 const READ = 'read_stage5_review';
@@ -300,7 +300,7 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   if (dedicatedV3 && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {
     throw new WorkflowError('V3 拆解或布局必须分批整组审阅，并提供当前标注图');
   }
-  const v3 = dedicatedV3 ? normalizeV3Review(manifest.kind, manifest.v3) : undefined;
+  const v3 = dedicatedV3 ? normalizeV3Review(manifest.kind, manifest.v3, work.stack) : undefined;
   const animation = manifest.kind === 'frame-animation' ? normalizeV4Animation(manifest.animation) : undefined;
   if (manifest.kind === 'asset-review' && manifest.mode !== 'all') throw new WorkflowError('正式资产须整批逐项审阅');
   if (animation && manifest.mode !== 'all') throw new WorkflowError('一张帧动画卡片编辑并确认一个完整动作');
@@ -613,25 +613,60 @@ function reviewReferences(value, paths) {
   }
 }
 
+/** 同一轮读取共享已核验的工作项和冻结引用，避免每张卡反复解析同一文件。 */
+function reviewConsumptionCache(repo, work, workItemPath, reuseReferences = false) {
+  let initial;
+  const references = new Map();
+  return {
+    /** 工作项扫描只进行一次，发生异常时仍由调用方按原规则阻断。 */
+    initialRecords() {
+      if (initial) return initial;
+      const records = [work];
+      const itemsDir = repoPath(repo, '.workflow-control/work-items').absolute;
+      if (existsSync(itemsDir)) {
+        const dir = lstatSync(itemsDir);
+        if (!dir.isDirectory() || dir.isSymbolicLink()) return { reason: '无法核对工作项引用。' };
+        const currentKey = fileIdentityKey(repo, workItemPath);
+        for (const name of readdirSync(itemsDir)) {
+          if (!name.endsWith('.json')) continue;
+          const path = `.workflow-control/work-items/${name}`;
+          if (fileIdentityKey(repo, path) === currentKey) continue;
+          const file = repoPath(repo, path).absolute;
+          if (!lstatSync(file).isFile() || lstatSync(file).size > 2 * 1024 * 1024) return { reason: '无法核对其他工作项。' };
+          records.push(readJson(repo, path, '工作项'));
+        }
+      }
+      initial = { records };
+      return initial;
+    },
+    /** 缓存局限于本次列表读取，重置操作仍会重新核验真实文件。 */
+    reference(path, visited) {
+      const cached = references.get(path);
+      if (cached) return visited.has(cached.key) ? { skipped: true } : cached;
+      const target = repoPath(repo, path);
+      const key = process.platform === 'win32' ? target.relative.toLowerCase() : target.relative;
+      // 原始路径可能以不同写法指向同一文件，已访问时不再读取。
+      if (visited.has(key)) return { skipped: true };
+      const file = target.absolute;
+      if (!existsSync(file) || !lstatSync(file).isFile() || lstatSync(file).size > 2 * 1024 * 1024) {
+        return { key, reason: '无法完整核对冻结引用。' };
+      }
+      const value = { key, record: readJson(repo, target.relative, '冻结引用') };
+      // 单次最多检查 500 个文件，避免跨审阅累积无界缓存。
+      if (reuseReferences && references.size < 500) references.set(path, value);
+      return value;
+    },
+  };
+}
+
 /** 冻结链使用审阅消息或决定文件时，保持原卡有效并提示从对应工作流返工。 */
-function reviewConsumed(repo, work, row, slots) {
+function reviewConsumed(row, slots, cache) {
   if (slots.some((slot) => slot.decompositionDecisionRef?.path === row.decisionRef?.path
     && slot.decompositionDecisionRef?.sha256 === row.decisionRef?.sha256)) return '审阅已被布局卡使用。';
-  const queue = [work];
-  const itemsDir = repoPath(repo, '.workflow-control/work-items').absolute;
   try {
-    if (existsSync(itemsDir)) {
-      const dir = lstatSync(itemsDir);
-      if (!dir.isDirectory() || dir.isSymbolicLink()) return '无法核对工作项引用。';
-      for (const name of readdirSync(itemsDir)) {
-        if (!name.endsWith('.json')) continue;
-        const path = `.workflow-control/work-items/${name}`;
-        if (fileIdentityKey(repo, path) === fileIdentityKey(repo, row.workItemPath)) continue;
-        const file = repoPath(repo, path).absolute;
-        if (!lstatSync(file).isFile() || lstatSync(file).size > 2 * 1024 * 1024) return '无法核对其他工作项。';
-        queue.push(readJson(repo, path, '工作项'));
-      }
-    }
+    const initial = cache.initialRecords();
+    if (initial.reason) return initial.reason;
+    const queue = [...initial.records];
     const visited = new Set();
     for (let index = 0; index < queue.length; index += 1) {
       if (index > 1000 || visited.size > 500) return '冻结引用范围超出检查上限。';
@@ -643,15 +678,11 @@ function reviewConsumed(repo, work, row, slots) {
       reviewReferences(record, paths);
       for (const path of paths) {
         if (!path.toLowerCase().endsWith('.json')) continue;
-        const normalized = repoPath(repo, path).relative;
-        const key = fileIdentityKey(repo, normalized);
-        if (visited.has(key)) continue;
-        visited.add(key);
-        const file = repoPath(repo, normalized).absolute;
-        if (!existsSync(file) || !lstatSync(file).isFile() || lstatSync(file).size > 2 * 1024 * 1024) {
-          return '无法完整核对冻结引用。';
-        }
-        queue.push(readJson(repo, normalized, '冻结引用'));
+        const reference = cache.reference(path, visited);
+        if (reference.skipped) continue;
+        visited.add(reference.key);
+        if (reference.reason) return reference.reason;
+        queue.push(reference.record);
       }
     }
   } catch {
@@ -661,11 +692,13 @@ function reviewConsumed(repo, work, row, slots) {
 }
 
 /** 只读取当前证据轮次，冻结的有效决定由工作项引用的独立入口展示。 */
-export function listGenericWorkshopReviewResults(repo, workItemPath, work) {
+export function listGenericWorkshopReviewResults(repo, workItemPath, work, { phaseId: requestedPhase, visualStage } = {}) {
   const root = projectRoot(repo);
   const canonicalWorkItem = repoPath(root, workItemPath, '工作项路径').relative;
   const rows = [];
   const allSlots = [];
+  // 只有面板投影共享同一轮快照。默认列表还用于重置，每张卡都要重新核对消费链。
+  const consumptionCache = requestedPhase ? reviewConsumptionCache(root, work, canonicalWorkItem, true) : null;
   const evidenceRoot = work.evidenceRoot;
   let directory;
   try { directory = repoPath(root, `${evidenceRoot}/stage5-card-reviews`).absolute; } catch { return []; }
@@ -709,7 +742,8 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work) {
         fingerprint: digest(Buffer.from(JSON.stringify(slot))),
       };
       allSlots.push(slot);
-      rows.push(row);
+      // 跨阶段槽仍参与布局消费者检查，但只对本次要展示的审阅核验重置资格。
+      if ((!requestedPhase || phaseId === requestedPhase) && (!visualStage || row.visualStage === visualStage)) rows.push(row);
     } catch { /* 身份、摘要或格式无效的记录不能作为真实审阅结果。 */ }
   }
   for (const row of rows) {
@@ -722,7 +756,7 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work) {
         if (!currentSlot(current.binding) || current.binding.manifestRef.sha256 !== row.manifestRef.sha256) reason = '审阅版本已变化。';
       } catch { reason = '当前阶段无法重新打开此审阅。'; }
     }
-    if (!reason) reason = reviewConsumed(root, work, row, allSlots);
+    if (!reason) reason = reviewConsumed(row, allSlots, consumptionCache ?? reviewConsumptionCache(root, work, canonicalWorkItem));
     row.resettable = !reason;
     if (reason) row.resetReason = reason;
   }
@@ -834,6 +868,9 @@ async function submit(args, signal) {
 function readImage(args) {
   const binding = readBinding(args.token);
   const { current, content } = boundState(binding, false);
+  if (current.kind === 'decomposition' && args.itemId !== 'approved-v2-source') {
+    throw new WorkflowError('V3 拆解卡只提供已确认的设计原图');
+  }
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
   if (!item?.image) throw new WorkflowError('当前审阅项没有图片');
   const { bytes } = readReferenced(current.repo, item.imagePreview ?? item.image, '审阅图片', 15 * 1024 * 1024);

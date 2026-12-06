@@ -75,7 +75,7 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   const receipt = JSON.parse(await readFile(join(repo, current.visual.displayPlanReviewRef.path), 'utf8'));
   assert.match(receipt.userMessageRef, /^codex-panel:/);
 
-  const { reviews } = callAppWorkshopTool('read_app_workshop_stage', {
+  const { reviews } = await callAppWorkshopTool('read_app_workshop_stage', {
     projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2',
   });
   const sketchReview = reviews.find(({ title }) => title === '多状态草图审阅');

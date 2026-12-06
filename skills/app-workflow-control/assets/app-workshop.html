@@ -118,6 +118,13 @@
   #app-workshop .workshop-output-body { overflow-wrap: anywhere; overflow: auto; }
   #app-workshop .workshop-output-body pre { white-space: pre-wrap; }
   #app-workshop .workshop-output-path { margin-top: 6px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-records summary { cursor: pointer; font-weight: 650; }
+  #app-workshop .workshop-records-list, #app-workshop .workshop-summary-list { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-sketches { margin-top: 10px; }
+  #app-workshop .workshop-sketches summary { cursor: pointer; font-weight: 650; }
+  #app-workshop .workshop-sketch { margin-top: 12px; }
+  #app-workshop .workshop-sketch-canvas { position: relative; width: 100%; max-width: 100%; overflow: hidden; margin: 8px auto; background: var(--workshop-soft); border: 1px solid var(--workshop-line); }
+  #app-workshop .workshop-sketch-region { position: absolute; overflow: hidden; border: 1px solid var(--workshop-accent); background: var(--workshop-soft); color: inherit; font-size: .75rem; line-height: 1.2; padding: 2px; overflow-wrap: anywhere; }
   #app-workshop .workshop-design-history { border-top: 1px solid var(--workshop-line); margin-top: 18px; padding-top: 12px; }
   #app-workshop .workshop-design-history summary { cursor: pointer; font-weight: 650; }
   #app-workshop .workshop-history-content { display: grid; gap: 8px; margin-top: 10px; }
@@ -214,9 +221,9 @@
   </section>
 </main>
 <script>
-  /** 使用工具返回的快照挂载项目工坊，所有后续请求沿用同一项目。 */
-  function mountProjectWorkshop({ callTool, projectPath, snapshot }) {
-    window.workshopEditorPreview?.setSession(snapshot);
+  /** 使用宿主提供的快照和编辑器入口挂载项目工坊。 */
+  function mountProjectWorkshop({ callTool, projectPath, snapshot, editorPreview = window.workshopEditorPreview }) {
+    editorPreview?.setSession?.(snapshot);
     const root = document.getElementById('app-workshop');
     const elements = {
       notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
@@ -270,7 +277,7 @@
 
     /** 保留当前项目浏览层级，供独立编辑器定位同一张审阅。 */
     function rememberSelection() {
-      window.workshopEditorPreview?.setSelection({
+      editorPreview?.setSelection({
         ...(selectedStageId && { stageId: selectedStageId }),
         ...(selectedStageId === 'scene-production' && selectedModulePath && { workItemPath: selectedModulePath }),
         ...(selectedStageId === 'scene-production' && selectedVisualStage && { visualStage: selectedVisualStage }),
@@ -343,13 +350,13 @@
     /** 预览卡将具体重置目标交给编辑器，编辑器只打开表单，仍须手动预览和确认。 */
     async function openReset(target, trigger) {
       if (resetBusy || !target?.workItemPath) return;
-      if (window.workshopEditorPreview) {
+      if (editorPreview) {
         setResetBusy(true);
         trigger?.setAttribute('aria-busy', 'true');
         elements.notice.classList.remove('is-error');
         elements.notice.textContent = '正在打开重置表单…';
         try {
-          const opened = await window.workshopEditorPreview.openEditor({
+          const opened = await editorPreview.openEditor({
             stageId: selectedStageId, workItemPath: target.workItemPath,
             ...(selectedVisualStage && selectedStageId === 'scene-production' && { visualStage: selectedVisualStage }),
             ...(target.targetStage ? { resetMode: 'stage' } : { resetMode: 'review', reviewId: target.id }),
@@ -561,17 +568,95 @@
       return card;
     }
 
+    /** 把经核验的百分比位置转换为只读草图，所有文案都按纯文本显示。 */
+    function sketchCard(sketch) {
+      const regions = Array.isArray(sketch?.regions) ? sketch.regions.slice(0, 80) : [];
+      const validRegions = regions.filter((region) => {
+        const values = [region?.x, region?.y, region?.width, region?.height];
+        return values.every((value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100)
+          && region.width > 0 && region.height > 0 && region.x + region.width <= 100 && region.y + region.height <= 100;
+      });
+      if (!validRegions.length) return null;
+      const card = makeElement('section', 'workshop-sketch');
+      card.append(makeElement('h3', '', typeof sketch.title === 'string' ? sketch.title : '草图'));
+      if (typeof sketch.state === 'string' && sketch.state) card.append(makeElement('p', 'workshop-muted', sketch.state));
+      const canvas = makeElement('div', 'workshop-sketch-canvas');
+      const { width, height } = sketch.viewport || {};
+      if (Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0) {
+        // 容器最大高度为 480px，且极端比例不能放大布局或注入 CSS。
+        canvas.style.aspectRatio = `${width} / ${height}`;
+        canvas.style.maxWidth = `${Math.min(1200, 480 * width / height)}px`;
+      } else {
+        canvas.style.aspectRatio = '4 / 3';
+      }
+      for (const region of validRegions) {
+        const box = makeElement('div', 'workshop-sketch-region', typeof region.label === 'string' ? region.label : '');
+        box.style.left = `${region.x}%`;
+        box.style.top = `${region.y}%`;
+        box.style.width = `${region.width}%`;
+        box.style.height = `${region.height}%`;
+        canvas.append(box);
+      }
+      card.append(canvas);
+      return card;
+    }
+
     /** 当前阶段的设计稿与其它输出分区，浏览历史使用单独读取入口。 */
     function renderOutputs(data) {
       const { designs, outputs, designGroup } = elements;
       designs.replaceChildren();
       outputs.replaceChildren();
       designGroup.hidden = selectedStageId !== 'foundation-engineering';
-      for (const output of Array.isArray(data?.outputs) ? data.outputs : []) {
+      const artifacts = Array.isArray(data?.outputs) ? data.outputs : [];
+      const summaries = Array.isArray(data?.summaries) ? data.summaries : [];
+      for (const summary of summaries) {
+        if (typeof summary?.title !== 'string') continue;
+        const text = typeof summary.text === 'string' ? summary.text : '';
+        const items = Array.isArray(summary.items) ? summary.items.filter((item) => typeof item === 'string' && item) : [];
+        const sketches = (Array.isArray(summary.sketches) ? summary.sketches.slice(0, 20) : [])
+          .map(sketchCard).filter(Boolean);
+        if (!text && !items.length && !sketches.length) continue;
+        const card = makeElement('article', 'workshop-output');
+        card.append(makeElement('h3', '', summary.title));
+        if (text) card.append(makeElement('p', 'workshop-review-text', text));
+        if (items.length) {
+          const list = makeElement('ul', 'workshop-summary-list');
+          for (const item of items) list.append(makeElement('li', '', item));
+          card.append(list);
+        }
+        if (sketches.length) {
+          const section = makeElement('details', 'workshop-sketches');
+          section.open = !artifacts.some((item) => item?.kind === 'image');
+          section.append(makeElement('summary', '', `布局草图（${sketches.length}）`), ...sketches);
+          card.append(section);
+        }
+        outputs.append(card);
+      }
+      // 视觉阶段优先查看设计图，服务端登记顺序在同一类型内保持稳定。
+      const ordered = data?.visualStage ? [...artifacts.filter((item) => item?.kind === 'image'),
+        ...artifacts.filter((item) => item?.kind !== 'image')] : artifacts;
+      for (const output of ordered) {
         const card = outputCard(output);
         if (!card) continue;
         const isStage4Design = !designGroup.hidden && output.kind === 'image' && output.category === 'stage4-design';
         (isStage4Design ? designs : outputs).append(card);
+      }
+      const records = Array.isArray(data?.records) ? data.records.filter((record) =>
+        typeof record?.path === 'string' && record.path) : [];
+      if (records.length) {
+        // 路径作为只读文本展示，不将项目内容转成宿主中的文件链接。
+        const section = makeElement('details', 'workshop-output workshop-records');
+        section.append(makeElement('summary', '', `原始记录（${records.length}）`));
+        const list = makeElement('ul', 'workshop-records-list');
+        for (const record of records) {
+          const entry = makeElement('li');
+          const filename = record.path.split('/').at(-1);
+          entry.append(makeElement('span', '', record.title ? `${record.title} · ${filename}` : filename));
+          entry.append(makeElement('p', 'workshop-muted workshop-output-path', record.path));
+          list.append(entry);
+        }
+        section.append(list);
+        outputs.append(section);
       }
       if (!designGroup.hidden && !designs.childElementCount) designs.append(makeElement('p', 'workshop-muted', '该阶段暂无设计稿预览。'));
       if (!outputs.childElementCount) outputs.append(makeElement('p', 'workshop-muted', '该阶段暂无可预览的结果输出。'));

@@ -68,7 +68,8 @@ function visibleTabs(value) {
     });
     return [...globalFields(value.globalEntities), ...sectionTabs(value.items)];
   }
-  if (value.v3) return [...peers(value.v3.elements, 'title'), ...peers(value.v3.nodes, 'title', 'layout:'),
+  if (value.kind === 'decomposition' && value.v3) return peers(value.v3.elements, 'title');
+  if (value.v3) return [...peers(value.v3.nodes, 'title', 'layout:'),
     ...peers(value.v3.nodes, 'title', 'layout-note:'),
     ...peers(value.items, 'title', 'material:')];
   if (value.sketches) {
@@ -77,9 +78,12 @@ function visibleTabs(value) {
       const state = sketch.state.trim();
       if (!states.has(state)) states.set(state, { id: sketch.id, label: state });
     }
+    const labels = (value.sketchLabels ?? []).map(({ id, number, common, state, label }) => ({
+      id, label: common ? `公共数字标签 ${number} / ${label}` : `${state} / 数字标签 ${number} / ${label}`,
+    }));
     return [...peers([...states.values()], 'label'), ...peers(
       value.sketches.map((sketch) => ({ ...sketch, title: sketch.title || sketch.state })), 'title', 'sketch:',
-    )];
+    ), ...labels];
   }
   if (value.reviewKind === 'global-style') {
     // 内置预设仅供选择，允许记录与实际风格绑定的 AI 配色候选意见。
@@ -92,10 +96,12 @@ function visibleTabs(value) {
 
 /** 令牌定位当前审阅，稿件指纹让重新打开同一版时仍可读到已保存操作。 */
 export async function attachWorkshopReviewTabs(value, context) {
-  if (value?.decision !== 'PENDING' || !TOKEN.test(value.token ?? '')) return value;
+  const singleSketchState = value?.decision === 'NOT_REQUIRED' && Array.isArray(value.sketches);
+  if ((!singleSketchState && value?.decision !== 'PENDING') || !TOKEN.test(value?.token ?? '')) return value;
   const tabs = visibleTabs(value);
   if (!tabs.length && !['global-style', 'technical-plan'].includes(value.reviewKind)) return value;
-  const { token, ...snapshot } = value;
+  // 编号由草图数据派生，加入标签网格后仍读取原稿此前保存的状态意见。
+  const { token, sketchLabels, ...snapshot } = value;
   const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
   const root = storageRoot();
   const path = `bindings/${token}.json`;
@@ -104,8 +110,11 @@ export async function attachWorkshopReviewTabs(value, context) {
     if (readJson(root, path, '审阅标签绑定').scope !== scope) throw new WorkflowError('审阅标签令牌已绑定另一版本');
   }
   const binding = { scope, tabs, ...(value.reviewKind === 'global-style' && { presetPolicy: 'stage4' }),
+    ...(value.kind === 'decomposition' && { scopedV3Decomposition: true }),
     ...(value.reviewKind === 'technical-plan' && { scopedTechnicalPlan: true }) };
-  if (!exists || binding.presetPolicy === 'stage4' || binding.scopedTechnicalPlan) await atomicWriteJson(root, path, binding);
+  if (!exists || binding.presetPolicy === 'stage4' || binding.scopedTechnicalPlan || binding.scopedV3Decomposition || sketchLabels) {
+    await atomicWriteJson(root, path, binding);
+  }
   return { ...value, tabReview: { token, edits: readEdits(root, scope, binding).edits } };
 }
 
@@ -114,7 +123,9 @@ function readEdits(root, scope, binding) {
   const path = `drafts/${scope}.json`;
   const content = existsSync(join(root, path)) ? readJson(root, path, '审阅标签草稿') : { edits: [] };
   // 技术方案按章节、实体和字段的展示顺序组织反馈。
-  const allowed = binding?.presetPolicy === 'stage4' || binding?.scopedTechnicalPlan ? new Set(binding.tabs.map(({ id }) => id)) : null;
+  // 拆解卡只读取原图编号的草稿，已去掉的材料页签意见不参与提交。
+  const scoped = binding?.presetPolicy === 'stage4' || binding?.scopedV3Decomposition;
+  const allowed = scoped ? new Set(binding.tabs.map(({ id }) => id)) : null;
   if (binding?.scopedTechnicalPlan) return { path, ...content, edits: orderedTechnicalEdits(binding.tabs, content.edits) };
   return { path, ...content, edits: allowed ? content.edits.filter(({ id }) => allowed.has(id)) : content.edits };
 }

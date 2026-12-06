@@ -22,10 +22,10 @@ function text(value, label, limit = 300) {
 }
 
 /** 读取双轴数值，按字段限制允许的范围。 */
-function vector(value, label, min, max) {
-  if (!Array.isArray(value) || value.length !== 2
+function vector(value, label, min, max, dimensions = 2) {
+  if (!Array.isArray(value) || value.length !== dimensions
     || value.some((number) => typeof number !== 'number' || !Number.isFinite(number) || number < min || number > max)) {
-    throw new WorkflowError(`${label}必须包含两个有效数值`);
+    throw new WorkflowError(`${label}必须包含 ${dimensions} 个有效数值`);
   }
   return [...value];
 }
@@ -89,20 +89,42 @@ function decomposition(value) {
     ...(noElementsReason && { noElementsReason }) };
 }
 
-/** 按 Unity 的 RectTransform 约定校验锚点、枢轴及尺寸差。 */
-function layoutValues(value) {
+/** 各引擎布局共用可投影的三维变换和中心锚点。 */
+function layoutValues(value, engine, previous) {
+  const commonLayout = engine !== undefined;
   const parentId = value.parentId === null ? null : text(value.parentId, '父节点标识', 200);
-  const anchorMin = vector(value.anchorMin, '锚点最小值', 0, 1);
-  const anchorMax = vector(value.anchorMax, '锚点最大值', 0, 1);
+  const neitherAnchor = value.anchorMin === undefined && value.anchorMax === undefined;
+  if (commonLayout && !neitherAnchor && (value.anchorMin === undefined || value.anchorMax === undefined)) {
+    throw new WorkflowError('锚点最小值和最大值必须同时提供');
+  }
+  const anchorMin = vector(commonLayout && neitherAnchor ? [0.5, 0.5] : value.anchorMin, '锚点最小值', 0, 1);
+  const anchorMax = vector(commonLayout && neitherAnchor ? [0.5, 0.5] : value.anchorMax, '锚点最大值', 0, 1);
   if (anchorMin.some((number, axis) => number > anchorMax[axis])) {
     throw new WorkflowError('锚点最小值不能大于最大值');
   }
-  return {
+  // 旧卡提交没有三维字段时保留原节点数值，避免一次平面调整覆盖现有旋转或缩放。
+  const result = {
     parentId, anchorMin, anchorMax,
-    pivot: vector(value.pivot, '枢轴', 0, 1),
+    pivot: vector(commonLayout && value.pivot === undefined ? [0.5, 0.5] : value.pivot, '枢轴', 0, 1),
     anchoredPosition: vector(value.anchoredPosition, '锚定位置', -MAX_DIMENSION, MAX_DIMENSION),
     sizeDelta: vector(value.sizeDelta, '尺寸差', -MAX_DIMENSION, MAX_DIMENSION),
   };
+  if (commonLayout) {
+    const anchoredPositionZ = value.anchoredPositionZ === undefined
+      ? previous?.anchoredPositionZ ?? 0 : value.anchoredPositionZ;
+    if (typeof anchoredPositionZ !== 'number' || !Number.isFinite(anchoredPositionZ)
+      || Math.abs(anchoredPositionZ) > MAX_DIMENSION) {
+      throw new WorkflowError('锚定位置 Z 必须为有效数值');
+    }
+    result.anchoredPositionZ = anchoredPositionZ;
+    result.localEulerAngles = vector(value.localEulerAngles === undefined
+      ? previous?.localEulerAngles ?? [0, 0, 0] : value.localEulerAngles,
+      '本地旋转', -MAX_DIMENSION, MAX_DIMENSION, 3);
+    result.localScale = vector(value.localScale === undefined
+      ? previous?.localScale ?? [1, 1, 1] : value.localScale,
+      '本地缩放', -MAX_DIMENSION, MAX_DIMENSION, 3);
+  }
+  return result;
 }
 
 /** 重建完整树并逐级计算实际尺寸，阻止环、悬空父级和无效矩形。 */
@@ -134,7 +156,7 @@ function validateTree(nodes, rootCanvas) {
 }
 
 /** 校验布局快照及其明确的上游拆解清单引用。 */
-function layout(value) {
+function layout(value, engine) {
   const review = object(value.decompositionReview, '拆解清单引用');
   const path = text(review.path, '拆解清单路径', 2000);
   if (!HASH.test(review.sha256 ?? '')) throw new WorkflowError('拆解清单摘要必须为 64 位小写 SHA-256');
@@ -145,24 +167,25 @@ function layout(value) {
     return {
       id: uniqueId(node.id, ids, '布局节点标识'),
       title: text(node.title, '布局节点名称'),
-      ...layoutValues(node),
+      ...layoutValues(node, engine),
     };
   });
   validateTree(nodes, rootCanvas);
-  return { decompositionReview: { path, sha256: review.sha256 }, canvas: rootCanvas, nodes };
+  return { decompositionReview: { path, sha256: review.sha256 }, canvas: rootCanvas, nodes,
+    ...(engine === undefined ? {} : { engine }) };
 }
 
 /** 返回适合卡片展示和版本绑定的 V3 数据投影。 */
-export function normalizeV3Review(kind, value) {
+export function normalizeV3Review(kind, value, engine) {
   object(value, 'V3 审阅内容');
   if (kind === 'decomposition') return decomposition(value);
-  if (kind === 'layout') return layout(value);
+  if (kind === 'layout') return layout(value, engine);
   throw new WorkflowError('V3 审阅类型无效');
 }
 
 /** 校验单次编辑的编号及布局值，再核对编辑后的完整树。 */
 export function normalizeV3Changes(kind, v3, changes) {
-  const review = normalizeV3Review(kind, v3);
+  const review = normalizeV3Review(kind, v3, v3?.engine);
   if (changes === undefined) return [];
   if (!Array.isArray(changes) || changes.length > MAX_NODES) throw new WorkflowError('V3 修改列表无效');
   const current = new Map((kind === 'layout' ? review.nodes : review.elements).map((entry) => [entry.id, entry]));
@@ -184,7 +207,9 @@ export function normalizeV3Changes(kind, v3, changes) {
         ...(change.bounds === undefined ? {} : { bounds: bounds(change.bounds, review.canvas) }) };
     }
     if (kind === 'decomposition' && change.action === 'delete') return { id, action: 'delete' };
-    if (kind === 'layout' && change.action === 'layout') return { id, action: 'layout', ...layoutValues(change) };
+    if (kind === 'layout' && change.action === 'layout') {
+      return { id, action: 'layout', ...layoutValues(change, review.engine, current.get(id)) };
+    }
     throw new WorkflowError('V3 修改动作无效');
   });
   // 留出决定元数据和 JSON 格式化空间，避免正常的收据超过 1 MB。

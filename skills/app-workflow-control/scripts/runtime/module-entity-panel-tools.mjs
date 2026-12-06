@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { inspectEntityReview, recordEntityDecision, finalizeEntityReview } from './module-entity-review-store.mjs';
 import { ENTITY_FILE_URI } from './app-workshop-tools.mjs';
 import { createEntityPanelLink, openEntityPanel, readEntityPanelLink } from './module-entity-panel-links.mjs';
@@ -41,8 +42,8 @@ export const entityPanelTools = [
   },
   {
     name: SHOW_ENTITY_TOOL, title: '展示 V1 数据实体',
-    description: '在 Codex 展示模块全部 V1 数据实体的审阅卡片。指定 planPath 和 reviewPath，或使用已有 linkToken。',
-    inputSchema: objectSchema({ planPath: string, reviewPath: string, key: string, linkToken: token }),
+    description: '展示模块 V1 数据实体的审阅卡片。指定项目绝对路径 projectPath、planPath 和 reviewPath，或使用已有 linkToken。',
+    inputSchema: objectSchema({ projectPath: string, planPath: string, reviewPath: string, key: string, linkToken: token }),
     annotations: { readOnlyHint: true },
     _meta: { ui: ENTITY_PANEL_UI },
   },
@@ -130,14 +131,16 @@ async function submitPanel(binding, args, signal) {
 }
 
 /** 从已有令牌或指定实体生成首屏快照，两个入口都沿用原审阅流程。 */
-function showEntityPanel(repo, { planPath, reviewPath, key, linkToken }) {
+function showEntityPanel(repo, { projectPath, planPath, reviewPath, key, linkToken }) {
   if (linkToken) {
-    if (planPath || reviewPath || key) throw new Error('审阅令牌不可与方案路径或实体标识混用');
+    if (projectPath || planPath || reviewPath || key) throw new Error('审阅令牌不可与项目、方案路径或实体标识混用');
     const binding = readEntityPanelLink(linkToken);
     return { token: linkToken, ...panelState(inspectEntityReview(binding.repo, binding.target), binding) };
   }
   if (!planPath || !reviewPath) throw new Error('请提供方案路径和审阅路径，或提供实体审阅令牌');
-  const { token, binding, state } = openEntityPanel(repo, { planPath, reviewPath }, key);
+  // Orca 共享服务的启动目录不一定是聊天项目，显式目录须为绝对路径。
+  if (projectPath !== undefined && !isAbsolute(projectPath)) throw new Error('请提供当前项目的绝对目录');
+  const { token, binding, state } = openEntityPanel(projectPath ?? repo, { planPath, reviewPath }, key);
   return { token, ...panelState(state, binding) };
 }
 

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
 import { STAGE3_REVIEW_VIEW } from './stage3-review-tools.mjs';
+import { ORCA_SESSION_ID_PATTERN } from './workshop-orca-handoff.mjs';
 
 const PROJECT = 'project-workshop.html';
 const ENTITY = 'entity-file.html';
@@ -28,7 +29,26 @@ const reviewActions = {
 };
 const projectActions = ['read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply];
 
-/** 编辑器入口和交接回执仅交给卡片，凭据绑定原始预览。 */
+/** Orca 卡片沿用各阶段工具，只增加逐次调用的聊天绑定，并由右侧面板承载。 */
+export function withOrcaPanelTool(definition) {
+  if (!definition._meta?.ui?.resourceUri) return definition;
+  const { _meta: { ui, ...meta }, inputSchema, ...tool } = definition;
+  return {
+    ...tool,
+    ...(Object.keys(meta).length && { _meta: meta }),
+    description: `${tool.description} 从当前 Orca 对话的 shell 读取 ORCA_AGENT_SESSION_ID 并作为 orcaSessionId 传入，右侧工坊审阅会绑定该对话。`,
+    inputSchema: {
+      ...inputSchema,
+      required: [...(inputSchema.required ?? []), 'orcaSessionId'],
+      properties: {
+        ...inputSchema.properties,
+        orcaSessionId: { type: 'string', pattern: ORCA_SESSION_ID_PATTERN, description: '发起送审的 Orca 对话的 ORCA_AGENT_SESSION_ID。' },
+      },
+    },
+  };
+}
+
+/** Codex 预览卡通过应用专用入口打开编辑器并轮询回传。 */
 export const workshopEditorTools = [
   {
     name: 'open_workshop_editor', title: '打开工坊编辑器', description: '由工坊预览卡打开已绑定的本机编辑器。',
@@ -57,7 +77,7 @@ export const workshopEditorTools = [
 ];
 
 /** 保留打开时绑定的项目或审阅凭据，后续的浏览器数据不能重绑会话。 */
-export function workshopEditorScope(uri, snapshot) {
+export function workshopEditorScope(uri, snapshot, { allowReadOnly = false } = {}) {
   const view = uri?.split('/').at(-1);
   if (view === PROJECT && typeof snapshot?.project?.path === 'string') {
     return { view, projectPath: snapshot.project.path, resetTokens: new Map() };
@@ -65,6 +85,9 @@ export function workshopEditorScope(uri, snapshot) {
   if (Object.hasOwn(reviewActions, view) && typeof snapshot?.token === 'string') {
     return { view, token: snapshot.token };
   }
+  // Orca 侧栏也展示已确认或退回的阶段稿件，这些快照没有提交令牌。
+  if (allowReadOnly && Object.hasOwn(reviewActions, view) && ['APPROVED', 'REJECTED'].includes(snapshot?.decision)
+    && typeof snapshot.decisionRef?.path === 'string') return { view, readOnly: true };
   return null;
 }
 
@@ -98,7 +121,7 @@ function authorizeProject(scope, name, args) {
 export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   const { scope } = session;
   const supported = scope.view === PROJECT ? authorizeProject(scope, name, args)
-    : args.token === scope.token && (reviewActions[scope.view].includes(name)
+    : !scope.readOnly && args.token === scope.token && (reviewActions[scope.view].includes(name)
       || (scope.view !== ENTITY && name === 'save_workshop_review_tab'));
   if (!supported) throw new WorkflowError('此操作超出当前工坊编辑器的范围');
   const output = await dispatch(name, args);
@@ -114,7 +137,8 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
     const next = name === 'save_workshop_review_tab'
       ? { ...session.snapshot, tabReview: { ...session.snapshot.tabReview, edits: value.edits } }
       : { ...session.snapshot, ...value };
-    if (name !== 'read_v1_entity_panel' || !isDeepStrictEqual(next, session.snapshot)) {
+    // 同一决定的重复提交继续使用原修订号，避免再次通知聊天。
+    if (!isDeepStrictEqual(next, session.snapshot)) {
       session.snapshot = next;
       session.revision = (session.revision ?? 0) + 1;
     }

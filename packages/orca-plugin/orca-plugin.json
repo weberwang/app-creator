@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/v1.4.291/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "app-creator-workshop",
+  "name": "App 制作工坊",
+  "version": "2.1.42",
+  "description": "从 Orca 侧栏查看项目阶段，通过工坊完成审阅并通知原对话。",
+  "engines": { "orca": ">=1.4.291" },
+  "main": "worker.mjs",
+  "contributes": {
+    "panels": [
+      { "id": "workshop", "title": "App 制作工坊", "icon": "blocks", "entry": "panel.html", "ui": "html" }
+    ]
+  },
+  "capabilities": [{ "kind": "workspace:read" }]
+}

@@ -49,6 +49,16 @@ codex plugin add app-creator-workshop@app-creator
 
 在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从该项目的 `.workflow-control/` 读取工作项，并在聊天中展示七个研发阶段的审阅结果。点击卡片上的「打开工坊编辑器」，在本机浏览器编辑、提交、统一确认，或预览并确认单卡重置。统一确认保存后，工坊通过原预览卡通知当前聊天继续。编辑时请保留原预览卡打开。[审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
 
+在本机 Orca 1.4.291 的 Codex 聊天使用 Orca 原生插件。送审时自动打开右侧「App 制作工坊」，可查看、编辑和确认，提交结果交回发起审阅的 Orca 聊天。[Orca 聊天审阅](skills/app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)
+
+## 安装 Orca 原生插件
+
+在源码根目录运行 `npm ci` 和 `npm run build:orca-plugin`。在 Orca 1.4.291 或更新版本打开「设置 → 插件 → 开发目录」，添加 `.agents/orca-plugins/app-creator-workshop/plugin` 并批准权限。也可以运行 `orca plugin dev load .agents/orca-plugins/app-creator-workshop/plugin` 登记目录后，在插件设置中批准。插件名为「App 制作工坊」，右侧有同名面板。
+
+原生面板读取当前本机工作区。点击阶段节点可查看审阅记录、设计稿和其他结果输出，模块可切换 V1–V5。聊天审阅使用 Orca「设置 → MCP 服务器」的插件来源 `app-creator-workshop-orca`。在启用该服务的目标工作区新建 Orca Codex 聊天，并发送「打开当前项目的工作流」。右侧工坊可查看审阅、提交决定或预览并确认重置。原生服务可独立运行，审阅决定通知发起审阅的 Orca 聊天。[Orca 聊天审阅](skills/app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)
+
+构建产物包含原生 `plugin` 目录及同级 `runtime`。原生清单所用的运行时路径绑定本次构建位置。更新时先在 Orca 中移除原开发目录，释放目录监听，再重新构建和登记。移动仓库或换机器后，在目标位置执行同样的步骤。聊天 MCP 服务结束后，在新会话重新发起审阅，右侧面板会读取新会话的卡片。
+
 ## 能做什么
 
 - **启动项目**：梳理目标、平台、核心流程、语言和验收范围，建立工程与任务计划。

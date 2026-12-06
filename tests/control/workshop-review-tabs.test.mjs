@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { buildSketchLabels } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-labels.mjs';
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 
 test('标签操作独立保存，重新打开同版可恢复且新版隔离', async (t) => {
@@ -54,6 +55,34 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   await withWorkshopTabSubmission({ token, decision: 'REJECTED', feedback: '修改「就绪」[ready]：显示确认入口\n删除「处理中」[busy]' }, submit);
   assert.equal(submitted, 1);
   await assert.rejects(saveWorkshopReviewTab({ token, id: 'busy', operation: 'clear' }), /已经提交/);
+});
+
+test('V3 拆解保留编号草稿，已移除的材料页签不参与保存或提交', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-v3-tabs-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const token = 'd'.repeat(32);
+  const snapshot = { decision: 'PENDING', kind: 'decomposition', items: [
+    { id: 'decomposition-diagram', title: '编号图' }, { id: 'approved-v2-source', title: '设计原图' },
+  ], v3: { elements: [{ id: 'gear', title: '设置' }] } };
+  const context = ['test-project', 'show_v3_decomposition_review', { workItemPath: 'module.json' }];
+  const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
+  const gear = { id: 'gear', label: '设置', operation: 'delete', change: { id: 'gear', action: 'delete' } };
+  await mkdir(join(root, 'drafts'));
+  await writeFile(join(root, 'drafts', `${scope}.json`), JSON.stringify({ edits: [
+    { id: 'material:decomposition-diagram', label: '编号图', operation: 'delete' }, gear,
+  ] }));
+  const card = await attachWorkshopReviewTabs({ token, ...snapshot }, context);
+  assert.deepEqual(card.tabReview.edits, [gear]);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: 'material:decomposition-diagram', operation: 'delete' }), /不包含该标签/);
+  const result = await withWorkshopTabSubmission({ token, decision: 'REJECTED',
+    feedback: '删除「设置」[gear]', changes: [gear.change] }, () => 'submitted');
+  assert.equal(result, 'submitted');
 });
 
 test('阶段 3 按页签整理章节、属性和实体操作，阻止同一实体的冲突反馈', async (t) => {
@@ -210,4 +239,42 @@ test('阶段 4 旧令牌与旧草稿不能重新提交内置预设操作', async
   await assert.rejects(withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => true), /重新打开/);
   await saveWorkshopReviewTab({ token: reopened.tabReview.token, id: 'palette:ai-court', operation: 'clear' });
   await withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => true);
+});
+
+test('草图数字标签在服务器持久化并保持原状态草稿', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-sketch-labels-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const header = { label: '设置', x: 5, y: 5, width: 10, height: 5 };
+  const panel = { ...header, y: 34 };
+  const sketches = [
+    { id: 'ready', state: '局前', regions: [header] },
+    { id: 'open', state: '设置已打开', regions: [header, panel, { ...header, showLabel: false }] },
+  ];
+  const sketchLabels = buildSketchLabels(sketches);
+  assert.deepEqual(sketchLabels.map(({ id, common, number, targets }) => [id, common, number, targets.length]),
+    [['sketch-label:ready:1', true, 1, 2], ['sketch-label:open:2', false, 2, 1]]);
+  const token = 'z'.repeat(32);
+  const context = ['test-project', 'show_v2_sketch_review', { planPath: 'display.json' }];
+  const old = { sketches, token, decision: 'PENDING' };
+  await attachWorkshopReviewTabs(old, context);
+  await saveWorkshopReviewTab({ token, id: 'ready', operation: 'edit', description: '局前说明' });
+
+  const shown = await attachWorkshopReviewTabs({ ...old, sketchLabels }, context);
+  assert.equal(shown.tabReview.edits[0].description, '局前说明');
+  await saveWorkshopReviewTab({ token, id: sketchLabels[0].id, operation: 'edit', description: '游戏设置' });
+  await saveWorkshopReviewTab({ token, id: sketchLabels[1].id, operation: 'delete' });
+  const reopened = await attachWorkshopReviewTabs({ ...old, sketchLabels, token: 'k'.repeat(32) }, context);
+  assert.deepEqual(reopened.tabReview.edits.map(({ id, operation }) => [id, operation]),
+    [['ready', 'edit'], [sketchLabels[0].id, 'edit'], [sketchLabels[1].id, 'delete']]);
+  await assert.rejects(withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => {}), /重新打开/);
+  const single = await attachWorkshopReviewTabs({ sketches: sketches.slice(0, 1), decision: 'NOT_REQUIRED',
+    token: 'y'.repeat(32), sketchLabels: buildSketchLabels(sketches.slice(0, 1)) }, context);
+  assert.equal((await saveWorkshopReviewTab({ token: single.tabReview.token, id: single.sketchLabels[0].id,
+    operation: 'delete' })).edits.length, 1);
 });

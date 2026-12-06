@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import {
   inspectEntityReview,
   inspectEntityReviewForFinalization,
@@ -13,7 +15,7 @@ import { formatEntityGrid } from './runtime/module-entity-review-grid.mjs';
 import { entityPanelTools, callEntityPanelTool, ENTITY_PANEL_UI, SHOW_ENTITY_TOOL, SHOW_GLOBAL_ENTITIES_TOOL } from './runtime/module-entity-panel-tools.mjs';
 import {
   appWorkshopTools, appWorkshopResources, readAppWorkshopResource, callAppWorkshopTool,
-  PROJECT_WORKSHOP_UI, READ_WORKSHOP_STAGE, SHOW_APP_WORKSHOP,
+  ENTITY_FILE_TOOL, PROJECT_WORKSHOP_UI, READ_WORKSHOP_STAGE, SHOW_APP_WORKSHOP,
 } from './runtime/app-workshop-tools.mjs';
 import { readEntityPanelLink } from './runtime/module-entity-panel-links.mjs';
 import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, stage1ConceptReviewTools, STAGE1_CONCEPT_REVIEW_UI } from './runtime/stage1-concept-review-tools.mjs';
@@ -24,8 +26,11 @@ import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_
 import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 import { createWorkshopLocalEditor } from './runtime/workshop-local-editor.mjs';
+import { createWorkshopOrcaHandoff } from './runtime/workshop-orca-handoff.mjs';
+import { createOrcaPanelInbox } from './runtime/workshop-orca-panel-inbox.mjs';
 import {
-  allowWorkshopEditorHandoff, callScopedWorkshopEditor, setWorkshopEditorSelection, workshopEditorScope, workshopEditorTools,
+  allowWorkshopEditorHandoff, callScopedWorkshopEditor, setWorkshopEditorSelection, withOrcaPanelTool,
+  workshopEditorScope, workshopEditorTools,
 } from './runtime/workshop-editor-tools.mjs';
 
 /** 可被 MCP 客户端调用的数据实体审阅操作。 */
@@ -54,6 +59,9 @@ const NO_FIELD = '无需选择数据项';
 const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-11-25']);
 const repo = process.cwd();
 const serverVersion = workshopVersion();
+const orcaNative = process.env.APP_WORKSHOP_ORCA_NATIVE === '1';
+const orcaHandoff = orcaNative ? createWorkshopOrcaHandoff() : null;
+const orcaInbox = orcaNative ? createOrcaPanelInbox() : null;
 const pendingRequests = new Map();
 const activeCalls = new Map();
 let clientCapabilities = {};
@@ -68,6 +76,21 @@ function workshopVersion() {
     if (existsSync(manifest)) return JSON.parse(readFileSync(manifest, 'utf8')).version;
   }
   return '0.0.0';
+}
+
+/** 原生 Orca 插件不注册 Codex 技能名，聊天从随包技能文件读取同一份工作流。 */
+function orcaNativeInstructions() {
+  const workflow = fileURLToPath(new URL('../../app-creator-workflow/SKILL.md', import.meta.url));
+  const review = fileURLToPath(new URL('../references/stage5-review-cards.md', import.meta.url));
+  return ` 此服务由 Orca 原生插件提供。执行完整工作流时读取 ${workflow}。展示审阅卡时按 ${review} 的 Orca 聊天审阅操作，从当前对话 shell 读取 ORCA_AGENT_SESSION_ID，在对应 show 工具中传入 orcaSessionId，并按工具合同传入当前项目的绝对 projectPath 或已有链接令牌。同一次调用会把卡片加入右侧面板并绑定原对话。`;
+}
+
+/** 只在经过编辑器校验后替换交接前缀，保留原始审阅记录和指令。 */
+async function bindOrcaHandoff(sessionId) {
+  const deliver = await orcaHandoff.bind(sessionId);
+  const send = (text, state) => deliver(text.replace(/^\$app-creator-workshop:(app-workflow-control|app-creator-workflow) /u,
+    (_, skill) => `工坊审阅继续。请先读取 ${fileURLToPath(new URL(`../../${skill}/SKILL.md`, import.meta.url))}。`), state);
+  return Object.assign(send, { workspaceIds: deliver.workspaceIds });
 }
 
 /** 编辑器与 MCP 共用流程控制器，HTTP 入口额外校验原卡片的授权范围。 */
@@ -94,12 +117,12 @@ function schema(properties, required, { supportsLink = false } = {}) {
 }
 
 /** 列表展示及后续按钮使用同一组实际工具，不提供自行写入确认的入口。 */
-const tools = [
+const toolDefinitions = [
   {
     name: TOOL.list,
     title: '查看 V1 数据实体',
-    description: '用方案路径和审阅路径读取模块，或用 linkToken 读取面板所指实体及待回写请求。',
-    inputSchema: schema({}, [], { supportsLink: true }),
+    description: '用项目绝对目录及项目内方案、审阅路径读取模块，或用 linkToken 读取面板所指实体及待回写请求。',
+    inputSchema: schema({ projectPath: { type: 'string', description: '项目绝对目录，省略时使用当前工作目录。' } }, [], { supportsLink: true }),
     annotations: { readOnlyHint: true },
   },
   {
@@ -131,7 +154,7 @@ const tools = [
     inputSchema: schema({}, []),
   },
   ...appWorkshopTools,
-  ...workshopEditorTools,
+  ...(!orcaNative ? workshopEditorTools : []),
   ...entityPanelTools,
   ...workshopReviewTabTools,
   ...stage1ConceptReviewTools,
@@ -141,6 +164,8 @@ const tools = [
   ...v2SketchReviewTools,
   ...stage5ReviewTools,
 ];
+// 实体文件入口由 Codex 文件标签页消费，Orca 从聊天直接打开同一实体卡片。
+const tools = orcaNative ? toolDefinitions.filter(({ name }) => name !== ENTITY_FILE_TOOL).map(withOrcaPanelTool) : toolDefinitions;
 
 /** 用单行 JSON-RPC 传送消息，stdout 保持 MCP 协议专用。 */
 function send(message) {
@@ -196,12 +221,13 @@ function validateArguments(name, args) {
 /** 面板所在聊天可能没有项目工作路径，允许用实际链接恢复该实体的授权范围。 */
 async function toolTarget(args) {
   if (args.linkToken) {
-    if (args.planPath || args.reviewPath) throw new Error('链接令牌不可与方案路径混用');
+    if (args.projectPath || args.planPath || args.reviewPath) throw new Error('链接令牌不可与项目或方案路径混用');
     const binding = await readEntityPanelLink(args.linkToken);
     return { workspace: binding.repo, target: binding.target, binding };
   }
   if (!args.planPath || !args.reviewPath) throw new Error('请提供方案路径和审阅路径，或提供已生成的实体链接令牌');
-  return { workspace: repo, target: { planPath: args.planPath, reviewPath: args.reviewPath } };
+  if (args.projectPath !== undefined && !isAbsolute(args.projectPath)) throw new Error('请提供当前项目的绝对目录');
+  return { workspace: args.projectPath ?? repo, target: { planPath: args.planPath, reviewPath: args.reviewPath } };
 }
 
 /** 链接授权的查看和回写只覆盖对应实体，普通工作流继续按模块处理。 */
@@ -416,8 +442,44 @@ async function requestFinalization(workspace, target, signal) {
 /** 工具入口将原生表单和存储层组合，不改变既有工作流的阶段门。 */
 async function callTool(name, args, signal) {
   validateArguments(name, args);
+  return runTool(name, args, signal);
+}
+
+/** 整卡提交在同一个草稿事务中核对和保存决定。 */
+function runTool(name, args, signal) {
   if (name.startsWith('submit_')) return withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal));
   return dispatchTool(name, args, signal);
+}
+
+/** 展示工具可能更新审阅轮次，先核对 Orca 聊天和项目的归属再执行。 */
+async function prepareOrcaReview(sessionId, args, signal) {
+  if (args.linkToken && args.projectPath) throw new Error('审阅令牌不可与项目路径混用');
+  const projectPath = args.linkToken ? readEntityPanelLink(args.linkToken).repo : args.projectPath ?? repo;
+  if (!isAbsolute(projectPath)) throw new Error('请提供当前项目的绝对目录');
+  const deliver = await bindOrcaHandoff(sessionId);
+  signal.throwIfAborted();
+  const workspaceIds = await orcaHandoff.panelWorkspaces(deliver.workspaceIds, projectPath);
+  if (!workspaceIds.length) throw new Error('无法确认原 Orca 聊天与当前项目属于同一个本机工作区');
+  return { sessionId, projectPath, deliver, workspaceIds };
+}
+
+/** 发布票据后尝试打开原生侧栏，客户端可据状态提示用户手动打开。 */
+async function showInOrca(response, { sessionId, deliver, workspaceIds }, signal) {
+  const editorId = response.structuredContent?.editorSession;
+  if (!editorId) throw new Error('工坊未能生成 Orca 审阅卡片');
+  const card = await workshopEditor.openInOrca(editorId, sessionId, deliver);
+  signal.throwIfAborted();
+  await orcaInbox.publish({ id: editorId, sessionId, ...card, workspaceIds });
+  signal.throwIfAborted();
+  const opened = await orcaHandoff.openPanel();
+  // 侧栏通过本机票据读取卡片，工具结果只公开展示状态和原有快照。
+  const { _meta, ...shown } = response;
+  return {
+    ...shown,
+    content: [...shown.content, { type: 'text', text: opened
+      ? '已打开 Orca 右侧 App 制作工坊，请在原工作区查看审阅。' : '审阅已加入原工作区，请打开 Orca 右侧 App 制作工坊面板。' }],
+    structuredContent: { ...shown.structuredContent, orcaPanel: { opened } },
+  };
 }
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
@@ -511,20 +573,37 @@ async function dispatchTool(name, args, signal) {
 async function reviewTabResult(name, args, value, ui) {
   const target = Object.fromEntries(Object.entries(args).sort(([left], [right]) => left.localeCompare(right)));
   const snapshot = await attachWorkshopReviewTabs(value, [repo, name, target]);
-  return { ...result(snapshot, value.title), _meta: { ui } };
+  // 先关联当前源稿和已有草稿，再向拆解卡发送原图这一项材料。
+  const card = name === 'show_v3_decomposition_review'
+    ? { ...snapshot, items: snapshot.items.filter(({ id }) => id === 'approved-v2-source') } : snapshot;
+  return { ...result(card, value.title), _meta: { ui } };
 }
 
 /** 只有真实预览快照才能派生编辑器会话，文件打开入口在首次读到实体后补齐。 */
-function attachWorkshopEditor(name, args, response) {
+function attachWorkshopEditor(name, args, response, orca) {
   const entityRead = name === 'read_v1_entity_panel';
   const uri = entityRead ? ENTITY_PANEL_UI.resourceUri : response._meta?.ui?.resourceUri;
   const value = response.structuredContent;
   if (!uri || !value || response.isError) return response;
   const snapshot = entityRead ? { ...value, token: args.token } : value;
-  const scope = workshopEditorScope(uri, snapshot);
+  const scope = workshopEditorScope(uri, snapshot, { allowReadOnly: Boolean(orca) });
   if (!scope) return response;
-  const editorSession = workshopEditor.register({ uri, snapshot, scope });
+  const editorSession = workshopEditor.register({ uri, snapshot, scope,
+    ...(orca && { projectPath: orca.projectPath }),
+  });
   return { ...response, structuredContent: { ...value, editorSession } };
+}
+
+/** 聊天参数只用于入口路由，审阅草稿和项目存储接收原有业务参数。 */
+async function callChatTool(name, inputArgs, signal) {
+  validateArguments(name, inputArgs);
+  const { orcaSessionId, ...args } = inputArgs;
+  const orca = orcaSessionId ? await prepareOrcaReview(orcaSessionId, args, signal) : null;
+  signal.throwIfAborted();
+  const value = await runTool(name, args, signal);
+  signal.throwIfAborted();
+  const response = attachWorkshopEditor(name, args, value, orca);
+  return orca && !response.isError ? showInOrca(response, orca, signal) : response;
 }
 
 /** 处理客户端请求及其取消通知，用户表单响应可与其他消息并发到达。 */
@@ -554,7 +633,7 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。',
+        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。' + (orcaNative ? orcaNativeInstructions() : ''),
       } });
       return;
     }
@@ -564,7 +643,7 @@ async function dispatch(message) {
     if (message.method === 'resources/list') return send({ jsonrpc: '2.0', id, result: { resources: appWorkshopResources } });
     if (message.method === 'resources/templates/list') return send({ jsonrpc: '2.0', id, result: { resourceTemplates: [] } });
     if (message.method === 'resources/read') {
-      return send({ jsonrpc: '2.0', id, result: await readAppWorkshopResource(message.params?.uri, { codexPreview: true }) });
+      return send({ jsonrpc: '2.0', id, result: await readAppWorkshopResource(message.params?.uri, { codexPreview: !orcaNative }) });
     }
     if (message.method !== 'tools/call') return send({ jsonrpc: '2.0', id, error: { code: -32601, message: '方法不存在' } });
     if (activeCalls.has(id)) throw new Error('请求标识正在使用');
@@ -572,8 +651,8 @@ async function dispatch(message) {
     activeCalls.set(id, controller);
     try {
       const { name, arguments: args = {} } = message.params ?? {};
-      const value = await callTool(name, args, controller.signal);
-      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: attachWorkshopEditor(name, args, value) });
+      const displayed = await callChatTool(name, args, controller.signal);
+      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: displayed });
     } catch (error) {
       if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: error.message }] } });
     } finally {

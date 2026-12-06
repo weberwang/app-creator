@@ -44,6 +44,9 @@ function assertSketches(sketches) {
     }
     for (const region of regions) {
       requireText(region?.label, `草图 ${id} 的区域名称`);
+      if (region.showLabel !== undefined && typeof region.showLabel !== 'boolean') {
+        throw new WorkflowError(`草图 ${id} 的数字标签显示标记必须为布尔值`);
+      }
       const { x, y, width, height } = region;
       if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0
         || width <= 0 || height <= 0 || x + width > 100 || y + height > 100) {

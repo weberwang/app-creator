@@ -4,7 +4,7 @@ import {
   closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync,
   readdirSync, realpathSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildSync } from 'esbuild';
 
@@ -105,18 +105,23 @@ function getLockOwner(path) {
   }
 }
 
-/** 生成完整工作流插件，成功后在同一文件系统中切换到固定安装目录。 */
-export function buildCodexPlugin({ root = ROOT, installRuntime = installDependencies } = {}) {
-  const projectRoot = resolve(root);
-  const sources = join(projectRoot, 'skills');
-  const config = join(projectRoot, 'packages', 'codex-plugin');
-  const assets = join(config, 'assets');
-  const parent = join(projectRoot, '.agents', 'plugins');
-  const output = join(parent, 'app-creator-workflow');
-  for (const path of [projectRoot, sources, config, join(config, 'plugin.json'), join(config, 'mcp.json'), parent, output]) {
-    assertOrdinaryPath(path);
-  }
+/** 为不同宿主组装同一份技能、模型查看器和锁定依赖。 */
+export function stageWorkshopRuntime(stage, sources, installRuntime = installDependencies) {
+  assertOrdinaryPath(sources);
   if (typeof installRuntime !== 'function') throw new TypeError('插件依赖安装函数无效');
+  mkdirSync(stage, { recursive: true });
+  // 根包类型与源码一致，确保没有独立 package.json 的技能脚本仍按 ES 模块运行。
+  writeFileSync(join(stage, 'package.json'), JSON.stringify({ private: true, type: 'module' }, null, 2) + '\n');
+  copySourceTree(sources, join(stage, 'skills'));
+  buildModelViewer(stage);
+  installRuntime(join(stage, 'skills', 'app-skill-runtime'));
+}
+
+/** 在同一文件系统中发布构建产物，只替换带本构建器标记的目录。 */
+export function publishPluginBundle(output, stageBundle) {
+  const parent = dirname(output);
+  const outputName = basename(output);
+  assertOrdinaryPath(output);
   mkdirSync(parent, { recursive: true });
   assertOrdinaryPath(parent);
   // 排他锁覆盖检查、构建及替换，两个并发构建不能交叉移动同一个旧成品。
@@ -135,7 +140,7 @@ export function buildCodexPlugin({ root = ROOT, installRuntime = installDependen
       if (!lstatSync(output).isDirectory()) throw new Error('插件输出位置不是目录');
       const marker = join(output, BUNDLE_MARKER);
       assertOrdinaryPath(marker);
-      if (!existsSync(marker) || JSON.parse(readFileSync(marker, 'utf8')).name !== 'app-creator-workflow') {
+      if (!existsSync(marker) || JSON.parse(readFileSync(marker, 'utf8')).name !== outputName) {
         throw new Error('插件输出目录不是本构建器生成，拒绝覆盖');
       }
     }
@@ -146,15 +151,8 @@ export function buildCodexPlugin({ root = ROOT, installRuntime = installDependen
     let published = false;
     try {
       mkdirSync(stage);
-      copyFileSync(join(config, 'plugin.json'), join(stage, 'plugin.json'));
-      copyFileSync(join(config, 'mcp.json'), join(stage, 'mcp.json'));
-      copySourceTree(assets, join(stage, 'assets'));
-      // 根包类型与源码一致，确保没有独立 package.json 的技能脚本仍按 ES 模块运行。
-      writeFileSync(join(stage, 'package.json'), JSON.stringify({ private: true, type: 'module' }, null, 2) + '\n');
-      copySourceTree(sources, join(stage, 'skills'));
-      buildModelViewer(stage);
-      installRuntime(join(stage, 'skills', 'app-skill-runtime'));
-      writeFileSync(join(stage, BUNDLE_MARKER), JSON.stringify({ name: 'app-creator-workflow' }) + '\n');
+      stageBundle(stage);
+      writeFileSync(join(stage, BUNDLE_MARKER), JSON.stringify({ name: outputName }) + '\n');
       if (existsSync(output)) {
         renameSync(output, backup);
         movedPrevious = true;
@@ -178,6 +176,20 @@ export function buildCodexPlugin({ root = ROOT, installRuntime = installDependen
     closeSync(lock);
     rmSync(lockPath, { force: true });
   }
+}
+
+/** 生成供 Codex 本地市场使用的完整插件。 */
+export function buildCodexPlugin({ root = ROOT, installRuntime } = {}) {
+  const projectRoot = resolve(root);
+  const config = join(projectRoot, 'packages', 'codex-plugin');
+  for (const path of [config, join(config, 'plugin.json'), join(config, 'mcp.json')]) assertOrdinaryPath(path);
+  const output = join(projectRoot, '.agents', 'plugins', 'app-creator-workflow');
+  return publishPluginBundle(output, (stage) => {
+    copyFileSync(join(config, 'plugin.json'), join(stage, 'plugin.json'));
+    copyFileSync(join(config, 'mcp.json'), join(stage, 'mcp.json'));
+    copySourceTree(join(config, 'assets'), join(stage, 'assets'));
+    stageWorkshopRuntime(stage, join(projectRoot, 'skills'), installRuntime);
+  });
 }
 
 /** 命令入口使用仓库固定输出路径，构建当前机器可安装的本地插件。 */

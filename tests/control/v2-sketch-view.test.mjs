@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
+import { buildSketchLabels } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-labels.mjs';
 
 /** 用宿主协议模拟卡片，验证草图展示和真实用户操作。 */
 async function createPanel() {
@@ -78,7 +79,8 @@ function sample(decision = 'PENDING', feedback = '') {
 
 /** 将展示工具结果送入卡片。 */
 async function open(panel, state = sample(), source) {
-  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
+  const snapshot = { ...state, sketchLabels: buildSketchLabels(state.sketches) };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: snapshot } }, source);
 }
 
 test('工具结果展示状态草图及对应图例', async () => {
@@ -91,7 +93,10 @@ test('工具结果展示状态草图及对应图例', async () => {
   assert.equal(sketch[1].textContent, '表单待提交');
   assert.equal(sketch[2].children[0].style.left, '10%');
   assert.equal(sketch[2].children[1].style.width, '40%');
-  assert.deepEqual(sketch[3].children.map((item) => item.textContent), ['报名表单', '提交按钮']);
+  const labels = panel.getNode('state-labels');
+  assert.match(labels.className, /review-grid/);
+  assert.deepEqual(labels.children.map((item) => item.children[4].textContent), ['报名表单', '提交按钮']);
+  assert.equal(panel.getNode('common-labels-section').hidden, true);
   assert.equal(panel.getNode('sketch-tabs').children.length, 2);
   panel.getNode('sketch-tabs').children[1].dispatch('click');
   assert.equal(panel.getNode('sketches').children[0].children[0].textContent, '提交中');
@@ -341,4 +346,55 @@ test('已保存的草图和状态意见阻止联网，保留意见供统一提�
     assert.equal(request.params.arguments.decision, 'REJECTED');
     assert.match(request.params.arguments.feedback, /调整标题/);
   }
+});
+
+test('公共标签跨状态使用同一编号，独有标签分别编辑、删除和撤销', async () => {
+  const panel = await createPanel();
+  const state = { ...sample(), tabReview: { token: 'a'.repeat(32), edits: [] } };
+  state.sketches[1].regions.unshift({ ...state.sketches[0].regions[0] });
+  await open(panel, state);
+  const common = panel.getNode('common-labels');
+  const local = panel.getNode('state-labels');
+  assert.match(common.className, /review-grid/);
+  assert.match(local.className, /review-grid/);
+  assert.equal(common.children[0].children[4].textContent, '报名表单');
+  assert.equal(local.children[0].children[4].textContent, '提交按钮');
+
+  common.children[0].children[0].children[0].dispatch('click');
+  const form = common.children[0].children[1];
+  const input = form.children[0];
+  assert.equal(input.value, '报名表单');
+  input.value = '报名信息';
+  input.dispatch('input');
+  assert.equal(panel.getNode('approve').disabled, true);
+  form.children[1].children[0].dispatch('click');
+  let request = panel.currentRequest();
+  assert.equal(request.params.arguments.id, 'sketch-label:ready:1');
+  const renamed = { id: 'sketch-label:ready:1', label: '公共数字标签 1 / 报名表单', operation: 'edit', description: '报名信息' };
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [renamed] } } });
+
+  panel.getNode('sketch-tabs').children[1].dispatch('click');
+  assert.equal(common.children[0].children[4].textContent, '报名信息');
+  assert.equal(local.children[0].children[4].textContent, '进度');
+  const canvas = () => panel.getNode('sketches').children[0].children[2];
+  assert.equal(canvas().children[0].children[0].textContent, '1');
+  assert.equal(canvas().children[0].children[0].title, '报名信息');
+
+  local.children[0].children[0].children[1].dispatch('click');
+  request = panel.currentRequest();
+  assert.equal(request.params.arguments.operation, 'delete');
+  const removed = { id: 'sketch-label:loading:2', label: '提交中 / 数字标签 2 / 进度', operation: 'delete' };
+  assert.equal(request.params.arguments.id, removed.id);
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [renamed, removed] } } });
+  assert.equal(canvas().children[1].children.length, 0);
+
+  local.children[0].children[0].children[2].dispatch('click');
+  request = panel.currentRequest();
+  assert.equal(request.params.arguments.operation, 'clear');
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [renamed] } } });
+  assert.equal(canvas().children[1].children[0].textContent, '2');
+  panel.getNode('approve').dispatch('click');
+  const submitted = panel.currentRequest();
+  assert.match(submitted.params.arguments.feedback, /sketch-label:ready:1.*报名信息/);
+  assert.doesNotMatch(submitted.params.arguments.feedback, /sketch-label:loading:2/);
 });

@@ -22,7 +22,7 @@
     .canvas { position: relative; width: 100%; aspect-ratio: 4 / 3; margin: 10px auto 0; border: 1px solid GrayText; background: color-mix(in srgb, CanvasText 4%, Canvas); overflow: hidden; }
     .region { position: absolute; border: 1px solid CanvasText; background: color-mix(in srgb, CanvasText 8%, Canvas); overflow: hidden; }
     .region-number { display: inline-block; background: Canvas; color: CanvasText; font-size: .75rem; font-weight: 700; padding: 0 4px; }
-    .region-list { margin: 10px 0 0; padding-left: 25px; overflow-wrap: anywhere; }
+    .sketch-labels h3 { margin: 12px 0 6px; }
     button, textarea { font: inherit; color: CanvasText; background: Canvas; }
     button { border: 1px solid GrayText; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
     button:disabled { opacity: .55; cursor: default; }
@@ -46,6 +46,14 @@
       <div id="sketch-tabs" role="tablist" aria-label="显示状态"></div>
       <div id="sketches" class="sketches"></div>
       <p id="empty-sketches" class="meta" hidden>当前没有草图。</p>
+      <section class="sketch-labels" id="common-labels-section" aria-labelledby="common-labels-title" hidden>
+        <h3 id="common-labels-title">公共数字标签</h3>
+        <div id="common-labels"></div>
+      </section>
+      <section class="sketch-labels" id="state-labels-section" aria-labelledby="state-labels-title" hidden>
+        <h3 id="state-labels-title">当前状态的独有数字标签</h3>
+        <div id="state-labels"></div>
+      </section>
       <div id="sketch-actions"></div>
       <div id="tab-actions"></div>
       <h2>审阅意见</h2>
@@ -71,6 +79,8 @@
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
       research: document.getElementById('research'), researchEntries: document.getElementById('research-entries'),
       emptyResearch: document.getElementById('empty-research'),
+      commonLabelsSection: document.getElementById('common-labels-section'),
+      stateLabelsSection: document.getElementById('state-labels-section'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
@@ -105,6 +115,40 @@
     } });
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: render });
     const sketchEdits = createWorkshopReviewTabEdits({ root: document.getElementById('sketch-actions'), callTool, onChange: render });
+    const commonLabels = createWorkshopReviewTabEdits({ root: document.getElementById('common-labels'), callTool, onChange: render, mode: 'label' });
+    const stateLabels = createWorkshopReviewTabEdits({ root: document.getElementById('state-labels'), callTool, onChange: render, mode: 'label' });
+
+    /** 各区独立保留输入中的草稿，底部统一提交须等所有区完成保存。 */
+    function hasPendingEdits() {
+      return [tabEdits, sketchEdits, commonLabels, stateLabels].some((editor) => editor.pending());
+    }
+
+    /** 同一编号方案同时驱动画布和两组图例，公共标签使用跨状态的同一审阅草稿。 */
+    function activeLabels(sketches, complete) {
+      const sketchIds = new Set(sketches.map(({ id }) => id));
+      const visible = (snapshot.sketchLabels ?? []).filter(({ targets }) =>
+        targets.some(({ sketchId }) => sketchIds.has(sketchId)));
+      const saved = new Map(tabEdits.savedEdits().map((edit) => [edit.id, edit]));
+      const items = (common) => visible.filter((label) => label.common === common).map((label) => ({
+        id: label.id, label: `数字标签 ${label.number}`, description: saved.get(label.id)?.description ?? label.label,
+      }));
+      const common = items(true);
+      const state = items(false);
+      const source = complete ? undefined : snapshot.tabReview;
+      elements.commonLabelsSection.hidden = !common.length;
+      elements.stateLabelsSection.hidden = !state.length;
+      commonLabels.renderGrid(source, common, busy);
+      stateLabels.renderGrid(source, state, busy);
+
+      const previews = new Map(sketches.map(({ id }) => [id, new Map()]));
+      for (const { id, label, number, targets } of visible) {
+        const edit = saved.get(id);
+        for (const { sketchId, regionIndex } of targets) {
+          previews.get(sketchId)?.set(regionIndex, { number, label: edit?.description ?? label, deleted: edit?.operation === 'delete' });
+        }
+      }
+      return previews;
+    }
 
     /** 关联宿主响应并限制等待时间，失败后保留修改意见以便重试。 */
     function request(method, params) {
@@ -127,8 +171,8 @@
       return node;
     }
 
-    /** 图中只放编号，图例保留完整名称以处理重叠和较小区域。 */
-    function renderSketch(sketch) {
+    /** 图中只放编号，删除标签的草稿隐藏编号并保留原有区域边框。 */
+    function renderSketch(sketch, markers) {
       const section = make('section', 'sketch');
       section.append(make('h3', '', sketch.name || sketch.id));
       if (sketch.state) section.append(make('p', 'meta', sketch.state));
@@ -140,18 +184,21 @@
         canvas.style.aspectRatio = `${width} / ${height}`;
         canvas.style.maxWidth = `${Math.max(1, Math.round(480 * width / height))}px`;
       }
-      const list = make('ol', 'region-list');
       for (const [index, region] of (sketch.regions || []).entries()) {
         const box = make('div', 'region');
         box.style.left = `${region.x}%`;
         box.style.top = `${region.y}%`;
         box.style.width = `${region.width}%`;
         box.style.height = `${region.height}%`;
-        box.append(make('span', 'region-number', index + 1));
+        const marker = markers.get(index);
+        if (marker && !marker.deleted) {
+          const number = make('span', 'region-number', marker.number);
+          number.title = marker.label;
+          box.append(number);
+        }
         canvas.append(box);
-        list.append(make('li', '', region.label));
       }
-      section.append(canvas, list);
+      section.append(canvas);
       return section;
     }
 
@@ -182,8 +229,9 @@
         id: `sketch:${sketch.id}`, label: sketch.name || sketch.id,
       })), busy || complete);
       tabs.render(groups.length > 1 ? groups.map(({ id, label }) => ({ id, label, status: tabEdits.status(id) })) : [], selectedId);
-      elements.sketches.replaceChildren();
-      for (const sketch of active?.sketches || []) elements.sketches.append(renderSketch(sketch));
+      const sketches = active?.sketches ?? [];
+      const previews = activeLabels(sketches, complete);
+      elements.sketches.replaceChildren(...sketches.map((sketch) => renderSketch(sketch, previews.get(sketch.id))));
       elements.empty.hidden = Boolean(groups.length);
       elements.status.textContent = snapshot.decision === 'NOT_REQUIRED' ? '当前只有一个显示状态，无需状态审阅。'
         : snapshot.decision === 'APPROVED' ? '草图已确认。'
@@ -191,11 +239,11 @@
       elements.feedback.disabled = busy || complete;
       elements.approve.disabled = busy || researchRequested || handoffSent
         || (complete && (snapshot.decision === 'REJECTED' ? !snapshot.decisionRef?.path : !snapshot.continuation))
-        || (!complete && (tabEdits.pending() || sketchEdits.pending()));
+        || (!complete && hasPendingEdits());
       elements.approve.textContent = '确认';
       elements.research.hidden = !['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision);
-      elements.research.disabled = busy || handoffSent || researchRequested || tabEdits.pending() || sketchEdits.pending()
-        || Boolean(tabEdits.feedback() || sketchEdits.feedback() || elements.feedback.value.trim());
+      elements.research.disabled = busy || handoffSent || researchRequested || hasPendingEdits()
+        || Boolean(tabEdits.feedback() || elements.feedback.value.trim());
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
@@ -223,11 +271,11 @@
     async function submit() {
       if (!snapshot || busy || researchRequested) return;
       if (!['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision)) return handoff();
-      if (tabEdits.pending() || sketchEdits.pending()) {
+      if (hasPendingEdits()) {
         elements.notice.textContent = '请先保存或取消当前状态的修改。';
         return;
       }
-      // 两个编辑区共用同一令牌，读取一次即可包含所有已保存意见。
+      // 四个编辑区共用同一令牌，读取一次即可包含所有已保存意见。
       const tabFeedback = tabEdits.feedback();
       const feedback = [tabFeedback, elements.feedback.value.trim()].filter(Boolean).join('\n');
       if (snapshot.decision === 'NOT_REQUIRED' && !feedback) return handoff();
@@ -265,9 +313,9 @@
     /** 当前状态用于检索，方案身份与轮次供接收方核对后定向更新。 */
     async function requestOnlineResearch() {
       if (!snapshot || busy || handoffSent || researchRequested || !['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision)
-        || tabEdits.pending() || sketchEdits.pending()) return;
+        || hasPendingEdits()) return;
       // 草图变更将开启新审阅轮次，先处理旧卡中尚未提交的意见。
-      if (tabEdits.feedback() || sketchEdits.feedback() || elements.feedback.value.trim()) {
+      if (tabEdits.feedback() || elements.feedback.value.trim()) {
         elements.notice.textContent = '请先提交修改意见，或清空并撤销已保存的意见。';
         return;
       }

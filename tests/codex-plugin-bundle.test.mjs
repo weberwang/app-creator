@@ -103,6 +103,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const { mcpServers } = readJson(join(output, 'mcp.json'));
   const server = mcpServers['app-creator-workshop'];
   assert.equal(server.type, 'stdio');
+  assert.deepEqual(Object.keys(server).sort(), ['args', 'command', 'type']);
   assert.deepEqual(manifest.extensions['com.openai'].interface.capabilities, ['Interactive', 'Read', 'Write']);
   const args = server.args.map((arg) => arg.replace('${PLUGIN_ROOT}', output));
   const requests = [
@@ -125,13 +126,25 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 17, method: 'resources/read', params: { uri: 'ui://app-workshop/project-workshop.html' } },
     { id: 18, method: 'resources/read', params: { uri: 'ui://app-workshop/workshop.html' } },
     { id: 19, method: 'tools/call', params: { name: 'open_app_workshop', arguments: {} } },
+    { id: 20, method: 'tools/call', params: { name: 'open_workshop_editor_in_orca', arguments: {
+      editorId: 'a'.repeat(64), orcaSessionId: 'a0000000-0000-0000-0000-000000000000',
+    } } },
+    { id: 21, method: 'tools/call', params: { name: 'show_app_workshop', arguments: {
+      projectPath: project, orcaSessionId: 'a0000000-0000-0000-0000-000000000000',
+    } } },
   ];
   const input = requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
   // 输出包含本地图集，给 base64 字节留出空间。
-  const replies = execFileSync(process.execPath, args, { cwd: project, input, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
+  const env = { ...process.env };
+  // 刻意保留 Orca shell 变量，验证 Codex 成品不会据此切换宿主。
+  delete env.APP_WORKSHOP_ORCA_NATIVE;
+  env.ORCA_AGENT_SESSION_ID = 'a0000000-0000-0000-0000-000000000000';
+  const replies = execFileSync(process.execPath, args, { cwd: project, env, input, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
     .trim().split('\n').map((line) => JSON.parse(line));
   // 发布版本应同时出现在 Codex 安装清单和运行时握手中。
-  assert.equal(replies.find(({ id }) => id === 1).result.serverInfo.version, manifest.version);
+  const handshake = replies.find(({ id }) => id === 1).result;
+  assert.equal(handshake.serverInfo.version, manifest.version);
+  assert.doesNotMatch(handshake.instructions, /Orca|ORCA_AGENT_SESSION_ID|open_workshop_editor_in_orca/u);
   const tools = replies.find(({ id }) => id === 2).result.tools;
   const globalEntries = tools.filter((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global'));
   assert.deepEqual(globalEntries, []);
@@ -142,6 +155,17 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const projectWorkshop = tools.find(({ name }) => name === 'show_app_workshop');
   assert.deepEqual(projectWorkshop.inputSchema.required, ['projectPath']);
   assert.equal(projectWorkshop.annotations.readOnlyHint, true);
+  assert.equal(tools.find(({ name }) => name === 'open_workshop_editor_in_orca'), undefined);
+  const foreignCall = replies.find(({ id }) => id === 20).result;
+  assert.equal(foreignCall.isError, true);
+  assert.equal(foreignCall.content[0].text, '未知工具：open_workshop_editor_in_orca');
+  // 即使宿主环境含 Orca 会话标识，Codex 送审仍只接受 Codex 的参数合同。
+  const foreignSession = replies.find(({ id }) => id === 21).result;
+  assert.equal(foreignSession.isError, true);
+  assert.equal(foreignSession.content[0].text, '不支持的参数：orcaSessionId');
+  for (const name of ['open_workshop_editor', 'read_workshop_editor_handoff']) {
+    assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
+  }
   const fileEntry = tools.find(({ name }) => name === 'open_v1_entity_file');
   assert.deepEqual(fileEntry._meta['openai/ui'].entrypoints, [{ type: 'file', extensions: ['.appentity'] }]);
   const cardViewer = tools.find(({ name }) => name === 'show_v1_entity');

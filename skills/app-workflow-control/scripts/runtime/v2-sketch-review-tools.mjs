@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
+import { buildSketchLabels } from './v2-sketch-labels.mjs';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -125,7 +126,7 @@ function panelState(token, work, plan, review, binding) {
   const needsReview = new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
   return {
     token, title: work.objective, designSummary: plan.designSummary, designSummaryHtml: renderWorkshopMarkdown(plan.designSummary),
-    sketches: plan.sketches, reviewVersion: work.visual.displayPlanDraftRevision,
+    sketches: plan.sketches, sketchLabels: buildSketchLabels(plan.sketches), reviewVersion: work.visual.displayPlanDraftRevision,
     referenceResearch: { entries: (plan.referenceNotes ?? []).map((entry) => ({
       ...entry, summaryHtml: renderWorkshopMarkdown(entry.summary),
     })) },

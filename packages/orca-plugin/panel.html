@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>App 制作工坊</title>
+  <style>
+    body { margin: 0; padding: 12px; background: var(--orca-background, Canvas); color: var(--orca-foreground, CanvasText); font: 13px/1.5 var(--orca-font-sans, system-ui), sans-serif; }
+    .workshop-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .workshop-toolbar strong, #panel-message { overflow-wrap: anywhere; }
+    .workshop-toolbar button, .workshop-toolbar select { cursor: pointer; border-radius: 6px; border: 1px solid var(--orca-border, #888); background: var(--orca-secondary, Canvas); color: inherit; padding: 6px 10px; font: inherit; }
+    #review-list { max-width: 100%; min-width: 0; }
+    #panel-message { color: var(--orca-muted-foreground, CanvasText); }
+    [hidden] { display: none !important; }
+    /* Orca 侧栏较窄，阶段按纵向排列，预览区域仍由共享工坊渲染。 */
+    /* 共享工坊默认使用系统颜色；Orca 面板显式映射宿主主题以支持实时切换。 */
+    .orca-workshop #app-workshop {
+      --workshop-line: var(--orca-border, #b8b8b8);
+      --workshop-muted: var(--orca-muted-foreground, #555);
+      --workshop-soft: var(--orca-secondary, #f2f2f2);
+      --workshop-accent: var(--orca-primary, #365eb5);
+      color: var(--orca-foreground, #202020);
+      padding: 0;
+    }
+    .orca-workshop #app-workshop button,
+    .orca-workshop #app-workshop select,
+    .orca-workshop #app-workshop textarea {
+      background: var(--orca-secondary, #f2f2f2);
+      color: var(--orca-secondary-foreground, #202020);
+    }
+    .orca-workshop #app-workshop button:hover:not(:disabled) {
+      background: var(--orca-accent, #e1e1e1);
+      color: var(--orca-accent-foreground, #202020);
+    }
+    .orca-workshop #app-workshop .workshop-notice.is-error { color: var(--orca-destructive, #bb4351); }
+    .orca-workshop #app-workshop .workshop-stage-button { background: transparent; color: var(--orca-foreground, #202020); }
+    .orca-workshop #app-workshop .workshop-stage-button[aria-pressed="true"] {
+      background: var(--orca-accent, #e1e1e1);
+      color: var(--orca-accent-foreground, #202020);
+    }
+    .orca-workshop #app-workshop .workshop-stage-number {
+      background: var(--orca-background, #fff);
+      color: var(--orca-foreground, #202020);
+    }
+    .orca-workshop #app-workshop .workshop-stage-button[aria-pressed="true"] .workshop-stage-number {
+      background: var(--orca-primary, #365eb5);
+      color: var(--orca-primary-foreground, #fff);
+    }
+    .orca-workshop #app-workshop .workshop-output-body a { color: var(--orca-primary, #365eb5); }
+    .orca-workshop #app-workshop .workshop-output-body pre,
+    .orca-workshop #app-workshop .workshop-output-body code {
+      background: var(--orca-background, #fff);
+      color: var(--orca-foreground, #202020);
+    }
+    .orca-workshop #app-workshop h1 { font-size: 1rem; }
+    .orca-workshop #app-workshop .workshop-stage-list { display: grid; min-width: 0; gap: 2px; }
+    .orca-workshop #app-workshop .workshop-stage { display: block; }
+    .orca-workshop #app-workshop .workshop-stage::after { display: none; }
+    .orca-workshop #app-workshop .workshop-stage-button { display: grid; width: 100%; grid-template-columns: 26px minmax(0, 1fr) auto; padding: 5px; text-align: left; }
+    .orca-workshop #app-workshop .workshop-stage-number { width: 26px; height: 26px; justify-content: center; }
+    .orca-workshop #app-workshop .workshop-stage-status { text-align: right; }
+    .orca-workshop #app-workshop .workshop-preview { padding: 10px; }
+  </style>
+</head>
+<body>
+  <header class="workshop-toolbar">
+    <strong id="project"></strong>
+    <button id="overview" type="button" hidden>返回研发流程</button>
+    <button id="retry" type="button" hidden>重新读取项目</button>
+    <select id="review-list" aria-label="待查看的工坊审阅" hidden></select>
+  </header>
+  <p id="panel-message" role="status">正在读取当前项目…</p>
+  <div id="workshop-layout" class="orca-workshop"></div>
+  <div id="review-layout" hidden></div>
+  <template id="workshop-template"><!-- WORKSHOP_OVERVIEW_VIEW --></template>
+  <!-- WORKSHOP_PANEL_SCRIPT -->
+</body>
+</html>

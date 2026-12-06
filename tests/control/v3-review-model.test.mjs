@@ -133,3 +133,85 @@ test('锚点、枢轴、尺寸、坐标和拆解决定均要求有效', () => {
   ]), /重复/);
   assert.throws(() => normalizeV3Review('other', {}), /类型无效/);
 });
+
+
+test('Unity 布局缺省使用中心锚点与完整 RectTransform 三维默认值', () => {
+  const source = layoutFixture();
+  const center = { ...source.nodes[0] };
+  delete center.anchorMin;
+  delete center.anchorMax;
+  delete center.pivot;
+  const review = normalizeV3Review('layout', { ...source, nodes: [center] }, 'unity');
+  assert.equal(review.engine, 'unity');
+  assert.deepEqual(review.nodes[0].anchorMin, [0.5, 0.5]);
+  assert.deepEqual(review.nodes[0].anchorMax, [0.5, 0.5]);
+  assert.deepEqual(review.nodes[0].pivot, [0.5, 0.5]);
+  assert.equal(review.nodes[0].anchoredPositionZ, 0);
+  assert.deepEqual(review.nodes[0].localEulerAngles, [0, 0, 0]);
+  assert.deepEqual(review.nodes[0].localScale, [1, 1, 1]);
+  assert.throws(() => normalizeV3Review('layout', {
+    ...source, nodes: [{ ...center, anchorMin: [0, 1] }],
+  }, 'unity'), /同时提供/);
+  const positioned = normalizeV3Review('layout', {
+    ...source, nodes: [{ ...source.nodes[0], anchorMin: [0, 1], anchorMax: [0, 1], pivot: [1, 0] }],
+  }, 'unity');
+  assert.deepEqual(positioned.nodes[0].anchorMin, [0, 1]);
+  assert.deepEqual(positioned.nodes[0].pivot, [1, 0]);
+});
+
+test('Unity 变换修改保留三维值并验证数值和完整维度', () => {
+  const source = layoutFixture();
+  source.nodes[0] = { ...source.nodes[0], anchoredPositionZ: 12,
+    localEulerAngles: [10, -30, 45], localScale: [-1, 0.5, 2] };
+  const review = normalizeV3Review('layout', source, 'unity');
+  const request = change(source.nodes[0], { anchoredPosition: [4, 5] });
+  delete request.anchoredPositionZ;
+  delete request.localEulerAngles;
+  delete request.localScale;
+  const [result] = normalizeV3Changes('layout', review, [request]);
+  assert.equal(result.anchoredPositionZ, 12);
+  assert.deepEqual(result.localEulerAngles, [10, -30, 45]);
+  assert.deepEqual(result.localScale, [-1, 0.5, 2]);
+  const [updated] = normalizeV3Changes('layout', review, [{
+    ...request, anchoredPositionZ: -4, localEulerAngles: [0, 1, 2], localScale: [2, 3, 4],
+  }]);
+  assert.equal(updated.anchoredPositionZ, -4);
+  assert.deepEqual(updated.localEulerAngles, [0, 1, 2]);
+  assert.deepEqual(updated.localScale, [2, 3, 4]);
+  for (const values of [
+    { anchoredPositionZ: Infinity }, { anchoredPositionZ: null },
+    { localEulerAngles: [0, NaN, 0] }, { localEulerAngles: null },
+    { localScale: [1, 1] }, { localScale: [1, 1, Infinity] },
+  ]) {
+    assert.throws(() => normalizeV3Changes('layout', review, [{ ...request, ...values }]), WorkflowError);
+  }
+});
+
+test('所有引擎按同一布局合同保留字段，并保留已给出的中心以外锚点', () => {
+  for (const engine of ['flutter', 'unity', 'cocos', 'phaser', 'threejs', 'roblox', 'expo', 'esp32']) {
+    const source = layoutFixture();
+    const center = { ...source.nodes[0], anchoredPositionZ: -2,
+      localEulerAngles: [5, 6, 7], localScale: [2, 3, 4] };
+    delete center.anchorMin;
+    delete center.anchorMax;
+    delete center.pivot;
+    const review = normalizeV3Review('layout', { ...source, nodes: [center] }, engine);
+    assert.equal(review.engine, engine);
+    assert.deepEqual(review.nodes[0].anchorMin, [0.5, 0.5]);
+    assert.deepEqual(review.nodes[0].anchorMax, [0.5, 0.5]);
+    assert.deepEqual(review.nodes[0].pivot, [0.5, 0.5]);
+    assert.equal(review.nodes[0].anchoredPositionZ, -2);
+    assert.deepEqual(review.nodes[0].localEulerAngles, [5, 6, 7]);
+    assert.deepEqual(review.nodes[0].localScale, [2, 3, 4]);
+    const request = { id: 'a', action: 'layout', parentId: null, anchoredPosition: [1, 2], sizeDelta: [100, 80] };
+    const [result] = normalizeV3Changes('layout', review, [request]);
+    assert.equal(result.anchoredPositionZ, -2);
+    assert.deepEqual(result.localEulerAngles, [5, 6, 7]);
+    assert.deepEqual(result.localScale, [2, 3, 4]);
+    assert.throws(() => normalizeV3Review('layout', {
+      ...source, nodes: [{ ...center, anchorMin: [0, 1] }],
+    }, engine), /同时提供/);
+  }
+  const old = normalizeV3Review('layout', layoutFixture());
+  assert.equal(Object.hasOwn(old.nodes[0], 'localScale'), false);
+});

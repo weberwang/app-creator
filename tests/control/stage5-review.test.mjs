@@ -68,6 +68,14 @@ test('通用卡片在适用阶段送审，用户决定不会推进工作项', as
       assert.equal((await readWork(repo, workPath)).visual.stage, stage);
     }
   }
+  const current = await readWork(repo, workPath);
+  const allReviews = listGenericWorkshopReviewResults(repo, workPath, current);
+  // 按阶段读取必须保留与完整列表相同的审阅决定及重置资格。
+  for (const visualStage of Object.keys(stageKinds)) {
+    assert.deepEqual(listGenericWorkshopReviewResults(repo, workPath, current, { phaseId: 'scene-production', visualStage }),
+      allReviews.filter((row) => row.visualStage === visualStage));
+  }
+  assert.deepEqual(listGenericWorkshopReviewResults(repo, workPath, current, { phaseId: 'commercial-initiation' }), []);
   await save({ stage: 'V3', kind: 'decomposition' });
   await assert.rejects(call('show_stage5_review'), /当前视觉阶段/);
 });
@@ -361,7 +369,7 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   ];
   /** 两张卡都绑定当前真实清单和上游审阅版本。 */
   const saveLayout = async (extra = {}) => save({ ...layout, ...extra,
-    v3: { canvas, nodes, decompositionReview: await frozenReview(repo, manifestPath) } }, layoutPath);
+    v3: { engine: 'unity', canvas, nodes, decompositionReview: await frozenReview(repo, manifestPath) } }, layoutPath);
   await saveLayout();
   await assert.rejects(call('show_v3_layout_review', layoutArgs), /先确认当前拆解/);
   await assert.rejects(call('submit_stage5_review', { token: initial.token, decision: 'APPROVED', changes }), /先提交修改/);
@@ -391,10 +399,12 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   await assert.rejects(call('show_v3_layout_review', layoutArgs), /一一对应/);
   await saveLayout();
   const editable = await call('show_v3_layout_review', layoutArgs);
+  assert.equal(editable.v3.engine, 'flutter');
   const adjustment = { id: 'label', action: 'layout', parentId: null,
     anchorMin: [0, 1], anchorMax: [1, 1], pivot: [0.5, 1], anchoredPosition: [0, -12], sizeDelta: [-24, 30] };
   const decision = await call('submit_stage5_review', { token: editable.token, decision: 'REJECTED', changes: [adjustment] });
-  assert.deepEqual(decision.changes, [adjustment]);
+  assert.deepEqual(decision.changes, [{ ...adjustment, anchoredPositionZ: 0,
+    localEulerAngles: [0, 0, 0], localScale: [1, 1, 1] }]);
   const receipt = JSON.parse(await readFile(join(repo, decision.decisionRef.path), 'utf8'));
   assert.deepEqual(receipt.decompositionDecisionRef, approved.decisionRef);
   assert.equal(call('read_stage5_review').decision, 'APPROVED');
@@ -402,6 +412,9 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
     .find(({ kind }) => kind === 'decomposition');
   assert.equal(decompositionRow.resettable, false);
   assert.match(decompositionRow.resetReason, /布局卡使用/);
+  const scopedDecomposition = listGenericWorkshopReviewResults(repo, workPath, await readWork(repo, workPath),
+    { phaseId: 'scene-production', visualStage: 'V3' }).find(({ kind }) => kind === 'decomposition');
+  assert.deepEqual(scopedDecomposition, decompositionRow);
   // 布局版本改号并保留实际修改参数，从独立卡片确认返工后的版本。
   const { action: _action, ...adjustedNode } = adjustment;
   await save({ ...layout, title: '调整后的正式布局', v3: { canvas, nodes: [nodes[0], { ...nodes[1], ...adjustedNode }],
@@ -416,4 +429,37 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   // 已保存的布局决定仍引用旧拆解决定，后续确认不能删除此依据。
   await access(join(repo, approved.decisionRef.path));
   assert.equal((await readWork(repo, workPath)).visual.stage, 'V3');
+});
+
+
+test('V3 布局引擎取自工作项并在审阅收据保留 Unity 三维参数', async (t) => {
+  const { repo, work, workPath, manifestPath, call, save } = await setup(t, { type: 'SCENE', stack: 'unity' });
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V3', targets: [{ targetId: 'fixture' }] } });
+  const canvas = { width: 600, height: 400 };
+  const elements = [{ id: 'panel', number: '01', title: '面板',
+    bounds: { x: 100, y: 80, width: 300, height: 200 } }];
+  await save({ stage: 'V3', kind: 'decomposition', reviewId: 'unity-rect',
+    v3: { canvas, elements } });
+  const decomposed = await call('show_v3_decomposition_review');
+  await call('submit_stage5_review', { token: decomposed.token, decision: 'APPROVED' });
+  const node = { id: 'panel', title: '面板', parentId: null,
+    anchoredPosition: [0, 0], sizeDelta: [300, 200], anchoredPositionZ: -9,
+    localEulerAngles: [2, 3, 4], localScale: [1, 2, 3] };
+  const layoutPath = 'approval/unity-layout.json';
+  await save({ stage: 'V3', kind: 'layout', reviewId: 'unity-rect',
+    v3: { engine: 'flutter', canvas, nodes: [node], decompositionReview: await frozenReview(repo, manifestPath) } },
+  layoutPath);
+  const opened = await call('show_v3_layout_review', { workItemPath: workPath, manifestPath: layoutPath });
+  assert.equal(opened.v3.engine, 'unity');
+  assert.deepEqual(opened.v3.nodes[0].anchorMin, [0.5, 0.5]);
+  const adjustment = { id: 'panel', action: 'layout', parentId: null,
+    anchorMin: [0.5, 0.5], anchorMax: [0.5, 0.5], pivot: [0.5, 0.5],
+    anchoredPosition: [3, 4], sizeDelta: [300, 200] };
+  const decided = await call('submit_stage5_review', {
+    token: opened.token, decision: 'REJECTED', changes: [adjustment],
+  });
+  assert.deepEqual(decided.changes[0], { ...adjustment, anchoredPositionZ: -9,
+    localEulerAngles: [2, 3, 4], localScale: [1, 2, 3] });
+  const receipt = JSON.parse(await readFile(join(repo, decided.decisionRef.path), 'utf8'));
+  assert.deepEqual(receipt.changes, decided.changes);
 });
