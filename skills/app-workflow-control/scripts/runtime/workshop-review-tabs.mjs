@@ -1,17 +1,32 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { readPendingStage3Review } from './stage3-review-tools.mjs';
+import { approveEntityDeletionPlan, createEntityDeletionPlan, entityDeletionImpactInput } from './module-entity-deletion.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const SCOPE = /^[a-f0-9]{64}$/;
 const MAX_FEEDBACK = 4000;
 const SAVE_TAB = 'save_workshop_review_tab';
 const TAB_OPERATIONS = ['edit', 'delete', 'add', 'clear'];
+
+/** 技术方案先登记影响、再让用户逐项确认，与属性反馈共用草稿身份。 */
+export const stage3DeletionTools = [
+  { name: 'read_stage3_entity_deletions', title: '读取阶段 3 实体删除影响', description: '按原技术方案审阅令牌读取待分析的实体及已保存的影响方案。',
+    annotations: { readOnlyHint: true }, inputSchema: { type: 'object', additionalProperties: false,
+      required: ['token'], properties: { token: { type: 'string', pattern: TOKEN.source } } } },
+  { name: 'prepare_stage3_entity_deletion', title: '登记阶段 3 实体删除影响', description: '登记受影响的功能、设计、验收和接手方式，等待用户在原技术方案卡确认。',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['token', 'id', 'impacts'],
+      properties: { token: { type: 'string', pattern: TOKEN.source }, id: { type: 'string' }, ...entityDeletionImpactInput } } },
+  { name: 'approve_stage3_entity_deletion', title: '确认阶段 3 实体删除影响', description: '只供卡片保存用户确认及主动取消的功能。',
+    _meta: { ui: { visibility: ['app'] } }, inputSchema: { type: 'object', additionalProperties: false,
+      required: ['token', 'id', 'planVersion', 'cancelImpactIds'], properties: { token: { type: 'string', pattern: TOKEN.source },
+        id: { type: 'string' }, planVersion: { type: 'string' }, cancelImpactIds: { type: 'array', items: { type: 'string' } } } } },
+];
 
 /** 仅审阅视图能保存当前稿件的标签操作。 */
 export const workshopReviewTabTools = [{
@@ -221,6 +236,8 @@ export async function saveWorkshopReviewTab(args, signal) {
     }
     const { path, edits, submitted } = readEdits(root, scope, binding);
     if (submitted) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
+    if (binding.scopedTechnicalPlan && isTechnicalEntityDeletion({ id: args.id, operation: args.operation })
+      && edits.some((edit) => edit.id === args.id && edit.operation === 'delete')) return { token: args.token, edits };
     const addition = args.operation === 'clear' ? edits.find(({ id, operation }) => id === args.id && operation === 'add') : undefined;
     const tab = binding.tabs.find(({ id }) => id === (addition?.targetId ?? args.id));
     if (!tab || (tab.addOnly && args.operation !== 'add' && !addition) || (!tab.addOnly && args.operation === 'add')) {
@@ -255,19 +272,69 @@ export async function saveWorkshopReviewTab(args, signal) {
   });
 }
 
+/** 全局实体删除使用独立确认，字段删除仍作为普通技术方案修改。 */
+function isTechnicalEntityDeletion({ id, operation }) {
+  return operation === 'delete' && id.startsWith('global-entity:');
+}
+
+/** 绑定原技术方案令牌及未提交草稿，在同一锁内读取、准备或确认删除影响。 */
+export async function callStage3DeletionTool(name, args, signal) {
+  const { token, id } = args;
+  if (!TOKEN.test(token ?? '')) throw new WorkflowError('审阅标签令牌无效');
+  const root = storageRoot({ create: false });
+  const bindingPath = `bindings/${token}.json`;
+  const { scope } = readJson(root, bindingPath, '审阅标签绑定');
+  if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
+  return withWorkLock(root, `tabs-${scope}`, async () => {
+    signal?.throwIfAborted();
+    const binding = readJson(root, bindingPath, '审阅标签绑定');
+    const snapshot = binding.scope === scope && binding.scopedTechnicalPlan && readPendingStage3Review(token);
+    if (!snapshot) throw new WorkflowError('当前令牌不是有效的阶段 3 技术方案审阅');
+    const { path, edits, submitted } = readEdits(root, scope, binding);
+    if (submitted) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
+    if (name === 'read_stage3_entity_deletions') return { token, edits, projectPath: snapshot.projectPath,
+      reviewRef: snapshot.reviewRef, globalDataDraftRef: snapshot.globalDataDraftRef };
+    const edit = edits.find((entry) => entry.id === id && isTechnicalEntityDeletion(entry));
+    if (!edit) throw new WorkflowError('请先在技术方案卡申请删除对应实体');
+    const draft = snapshot.globalDataDraftRef;
+    const bytes = readFileSync(repoPath(snapshot.projectPath, draft.path, '全局数据草案').absolute);
+    if (createHash('sha256').update(bytes).digest('hex') !== draft.sha256) throw new WorkflowError('全局数据草案已变化');
+    // 沿用技术方案打开时的 UTF-8 解码，支持带 BOM 的清单。
+    const session = { planSha256: scope, plan: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) };
+    if (name === 'prepare_stage3_entity_deletion') {
+      if (edit.deletionPlan?.approval) throw new WorkflowError('已确认的影响计划须撤销删除请求后重开');
+      const entityId = decodeURIComponent(id.slice('global-entity:'.length));
+      edit.deletionPlan = createEntityDeletionPlan(session, { key: `record:${entityId}` }, args);
+    } else approveEntityDeletionPlan(session, edit, args, `codex-panel:${randomUUID()}`);
+    await atomicWriteJson(root, path, { edits });
+    return { token, edits };
+  });
+}
+
 /** 终审与单项保存共用稿件锁，防止另一张卡片的新意见被旧视图漏掉。 */
-export async function withWorkshopTabSubmission(args, operation) {
+export async function withWorkshopTabSubmission(args, operation, { technicalPlan = false } = {}) {
   if (!TOKEN.test(args.token ?? '') || !['APPROVED', 'REJECTED'].includes(args.decision)) return operation();
   const root = storageRoot({ create: false });
   const bindingPath = `bindings/${args.token}.json`;
-  if (!existsSync(join(root, bindingPath))) return operation();
+  const claimedDeletions = technicalPlan ? [...(args.feedback?.matchAll(/删除「[^\n]*?」\[(global-entity:[^\]\n]+)\]/gu) ?? [])]
+    .map((match) => match[1]) : [];
+  if (!existsSync(join(root, bindingPath))) {
+    if (claimedDeletions.length) throw new WorkflowError('请先在实体卡确认删除影响和接手方案');
+    return operation();
+  }
   const { scope } = readJson(root, bindingPath, '审阅标签绑定');
   if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
   return withWorkLock(root, `tabs-${scope}`, async () => {
     const binding = stage4Binding(args.token, readJson(root, bindingPath, '审阅标签绑定'));
     if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const { path, edits, submitted } = readEdits(root, scope, binding);
-    if (submitted) return operation();
+    const deletionEdits = technicalPlan && binding.scopedTechnicalPlan ? edits.filter(isTechnicalEntityDeletion) : [];
+    if (claimedDeletions.some((id) => !deletionEdits.some((edit) => edit.id === id))
+      || deletionEdits.some(({ deletionPlan }) => !deletionPlan?.approval || deletionPlan.planSha256 !== scope)) {
+      throw new WorkflowError('请先在实体卡确认删除影响和接手方案');
+    }
+    const deletionPlans = deletionEdits.map(({ id, label, deletionPlan }) => ({ id, label, ...deletionPlan }));
+    if (submitted) return operation(deletionPlans);
     if (binding.presetPolicy === 'stage4' && args.decision === 'REJECTED') {
       const allowed = new Set(binding.tabs.map(({ id }) => id));
       const requests = args.feedback?.matchAll(/(?:删除|修改)「[^\n]*?」\[((?:style|palette):[^\]\n]+)\]/g) ?? [];
@@ -282,7 +349,7 @@ export async function withWorkshopTabSubmission(args, operation) {
       || (edit.change && !args.changes?.some((change) => isDeepStrictEqual(change, edit.change)))))) {
       throw new WorkflowError('当前稿件的已保存标签意见已更新，请重新打开审阅卡片后统一提交');
     }
-    const result = await operation();
+    const result = await operation(deletionPlans);
     await atomicWriteJson(root, path, { edits, submitted: true });
     return result;
   });

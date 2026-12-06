@@ -219,7 +219,7 @@ test('核心循环展示原型并核对整卡提交的结果绑定', async () =>
   });
   await open(instance, coreLoop);
   assert.equal(instance.getNode('options').hidden, true);
-  assert.match(instance.getNode('prototype').textContent, /实际试玩.*prototype\/game.js/);
+  assert.equal(instance.getNode('prototype').textContent, '请先实际试玩原型，再确认核心循环。');
   assert.equal(instance.getNode('approve').textContent, '确认');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
@@ -360,7 +360,9 @@ test('阶段 3 的全局数据章节统一展示说明和属性表，可提交�
   await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [edited, removed] } } });
   assert.equal(instance.getNode('entity-change-note').hidden, true);
   deleteButton.dispatch('click');
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: deletions } } });
+  const approvedDeletion = { ...deletedEntity, deletionPlan: { version: 'version-1', impacts: [],
+    noImpactReason: '没有受影响功能', approval: { cancelImpactIds: [] } } };
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [edited, removed, approvedDeletion] } } });
   navigation[0].dispatch('click');
   assert.equal(planNote.value, '补齐启动入口');
   assert.equal(instance.getNode('approve').textContent, '确认');
@@ -414,11 +416,57 @@ test('技术方案展示模板版本，提交结果必须绑定同一方案和�
   assert.match(instance.current().params.content[0].text, /reviews\/architecture.json/);
 });
 
+test('技术方案实体删除先请求分析，刷新后核对并确认影响计划', async () => {
+  const instance = await panel();
+  const token = 'u'.repeat(32);
+  const entity = { id: 'global-entity:progress', title: '玩家进度', children: [] };
+  const deletion = { id: entity.id, label: entity.title, operation: 'delete' };
+  const plan = {
+    title: '阶段 3 技术方案', reviewKind: 'technical-plan', reviewText: '全局实体草案',
+    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
+    templateVersion: 'phaser-1.0', templateSha256: 'b'.repeat(64),
+    globalEntities: [entity], token, decision: 'PENDING', reviewVersion: 'same-round',
+    tabReview: { token, edits: [deletion] },
+  };
+  await open(instance, plan);
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().method, 'ui/message');
+  assert.match(instance.current().params.content[0].text, /prepare_stage3_entity_deletion/);
+  await instance.deliver({ id: instance.current().id, result: {} });
+  instance.getNode('refresh-deletions').dispatch('click');
+  const read = instance.current();
+  assert.equal(read.params.name, 'read_stage3_entity_deletions');
+  assert.equal(read.params.arguments.token, token);
+  const deletionPlan = { version: 'revision-1', impacts: [{ id: 'save', function: '存档',
+    design: '存档设计', acceptance: '恢复进度', takeover: '账号模块接手' }] };
+  await instance.deliver({ id: read.id, result: { structuredContent: { token,
+    edits: [{ ...deletion, deletionPlan }] } } });
+  instance.getNode('approve').dispatch('click');
+  assert.match(instance.getNode('notice').textContent, /确认删除影响计划/);
+  const section = instance.getNode('entity-deletion-plan');
+  const checkbox = section.children[1].children[0].children[4].children[0];
+  assert.equal(checkbox.checked, false);
+  checkbox.checked = true;
+  checkbox.dispatch('change');
+  section.children[2].dispatch('click');
+  const approval = instance.current();
+  assert.equal(approval.params.name, 'approve_stage3_entity_deletion');
+  assert.equal(approval.params.arguments.id, entity.id);
+  assert.equal(approval.params.arguments.planVersion, 'revision-1');
+  assert.deepEqual(Array.from(approval.params.arguments.cancelImpactIds), ['save']);
+  await instance.deliver({ id: approval.id, result: { structuredContent: { token,
+    edits: [{ ...deletion, deletionPlan: { ...deletionPlan, approval: { cancelImpactIds: ['save'] } } }] } } });
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.name, 'submit_stage3_review');
+  assert.equal(instance.current().params.arguments.decision, 'REJECTED');
+});
+
 test('旧技术方案卡可回读同一轮已保存的实体删除并自动交接', async () => {
   const instance = await panel();
   const token = 't'.repeat(32);
   const entity = { id: 'global-entity:progress', title: '玩家进度', description: '**记录**进度', children: [] };
-  const deletion = { id: entity.id, label: entity.title, operation: 'delete' };
+  const deletion = { id: entity.id, label: entity.title, operation: 'delete',
+    deletionPlan: { version: 'version-1', impacts: [], noImpactReason: '没有受影响功能', approval: { cancelImpactIds: [] } } };
   const plan = {
     title: '阶段 3 技术方案', reviewKind: 'technical-plan', reviewText: '# 技术方案\n全局实体草案',
     reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },

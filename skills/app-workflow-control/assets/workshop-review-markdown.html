@@ -16,4 +16,15 @@
     if (rendered) element.innerHTML = html;
     else element.textContent = fallbackText;
   }
+
+  /** 审阅只展示可读的附件正文，文件引用继续由审阅工具用于核对。 */
+  function renderWorkshopReviewAttachments(container, artifacts, tag = 'div') {
+    const readable = (artifacts || []).filter(({ html }) => typeof html === 'string' && html.trim());
+    for (const { html } of readable) {
+      const body = document.createElement(tag);
+      renderWorkshopReviewMarkdown(body, html);
+      container.append(body);
+    }
+    return readable.length > 0;
+  }
 </script>

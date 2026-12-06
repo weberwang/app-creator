@@ -92,6 +92,15 @@
     }
   },
   "$defs": {
+    "numericArray2": {
+      "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" }
+    },
+    "normalizedArray2": {
+      "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 1 }
+    },
+    "numericArray3": {
+      "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }
+    },
     "textStyleAttributes": {
       "type": "array",
       "minItems": 1,
@@ -211,6 +220,22 @@
         },
         "bounds": {
           "$ref": "./common.schema.json#/$defs/rect"
+        },
+        "rectTransform": {
+          "type": "object",
+          "description": "已确认的 Unity RectTransform 本地属性，数组按 X、Y、Z 排列。",
+          "additionalProperties": false,
+          "required": ["anchorMin", "anchorMax", "pivot", "anchoredPosition", "sizeDelta", "anchoredPositionZ", "localEulerAngles", "localScale"],
+          "properties": {
+            "anchorMin": { "$ref": "#/$defs/normalizedArray2" },
+            "anchorMax": { "$ref": "#/$defs/normalizedArray2" },
+            "pivot": { "$ref": "#/$defs/normalizedArray2" },
+            "anchoredPosition": { "$ref": "#/$defs/numericArray2" },
+            "sizeDelta": { "$ref": "#/$defs/numericArray2" },
+            "anchoredPositionZ": { "type": "number" },
+            "localEulerAngles": { "$ref": "#/$defs/numericArray3" },
+            "localScale": { "$ref": "#/$defs/numericArray3" }
+          }
         },
         "layoutBinding": {
           "allOf": [

@@ -216,7 +216,6 @@
         const body = make('div', 'reference-summary');
         renderWorkshopReviewMarkdown(body, entry.summaryHtml, entry.summary);
         item.append(body);
-        if (entry.source) item.append(make('span', '', `（来源：${entry.source}）`));
         return item;
       }));
       elements.emptyResearch.hidden = references.length > 0;

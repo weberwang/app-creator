@@ -1,0 +1,369 @@
+const workshopPlatformSelections = new WeakMap();
+
+/** 项目工坊的阶段 8 共用渲染器，写入与导出均交给已绑定项目的工坊工具。 */
+function mountPlatformRelease({ container, data, callTool, projectPath, sendMessage, reload }) {
+  const statuses = { ready: '已准备', missing: '待准备', stale: '待重新核对', mismatch: '与当前选择不一致' };
+  const requestLabels = { 'generate-icon': '生成图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成图片',
+    'check-sdk': '检查 SDK', 'export-materials': '导出物料', export: '导出候选' };
+  const imageActions = { 'app-icon': 'generate-icon', 'startup-image': 'generate-startup' };
+  const selection = workshopPlatformSelections.get(container) || { platformId: '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
+  workshopPlatformSelections.set(container, selection);
+  let busy = false;
+  let timer;
+
+  /** 所有来自工作区的名称和路径用文本节点展示，避免文档内容进入 HTML。 */
+  function node(tag, className = '', text = '') {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text) element.textContent = text;
+    return element;
+  }
+
+  /** 复制后只反馈结果，文件引用由剪贴板交付。 */
+  function copyButton(label, value, confirmation) {
+    const button = node('button', '', label);
+    button.type = 'button';
+    button.disabled = busy;
+    button.addEventListener('click', async () => {
+      try {
+        await copyWorkshopText(value);
+        selection.note = confirmation;
+      } catch (error) { selection.note = workshopCardDetail(error.message) || '复制失败，请重试。'; }
+      if (root.isConnected) render();
+    });
+    return button;
+  }
+
+  const root = node('div', 'workshop-platform-release');
+  root.id = 'workshop-platform-release';
+  container.replaceChildren(root);
+
+  /** 交接失败时保留卡片内的复制入口，切换平台后仍可继续该请求。 */
+  async function execute(platform, toolName, args, draftKey) {
+    if (busy || !root.isConnected) return;
+    busy = true;
+    selection.note = '正在处理…';
+    render();
+    try {
+      const result = await callTool(toolName, { projectPath, platformId: platform.id, revision: platform.revision,
+        ...(data.workItemPath && { workItemPath: data.workItemPath }), ...args });
+      if (result?.platformRelease) data = result.platformRelease;
+      if (draftKey) selection.drafts.delete(draftKey);
+      selection.note = '已保存。';
+      if (typeof result?.message === 'string') {
+        try {
+          if (!sendMessage) throw new Error('当前视图未绑定聊天');
+          await sendMessage(result.message);
+          selection.note = '已通知当前聊天。';
+        } catch {
+          selection.handoffs.set(result.requestId, result.message);
+          selection.note = '';
+        }
+      }
+    } catch (error) {
+      selection.note = workshopCardDetail(error.message) || '请求未完成，请重试。';
+    } finally {
+      busy = false;
+      if (root.isConnected) render();
+    }
+  }
+
+  /** 标签支持方向键、首尾导航和清晰的选中状态。 */
+  function tabList(label, entries, selected, select, controls) {
+    const list = node('nav', 'workshop-preview-tabs platform-release-tabs');
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', label);
+    const buttons = entries.map(([id, title]) => {
+      const button = node('button', '', title);
+      button.type = 'button';
+      button.id = `${controls}-${id}`;
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(id === selected));
+      button.setAttribute('aria-controls', controls);
+      button.tabIndex = id === selected ? 0 : -1;
+      button.disabled = busy;
+      button.addEventListener('click', () => {
+        select(id);
+        document.getElementById(`${controls}-${id}`)?.focus();
+      });
+      list.append(button);
+      return button;
+    });
+    list.addEventListener('keydown', (event) => {
+      const index = buttons.indexOf(event.target);
+      if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      let next = event.key === 'Home' ? 0 : entries.length - 1;
+      if (event.key.startsWith('Arrow')) next = (index + entries.length + (event.key === 'ArrowLeft' ? -1 : 1)) % entries.length;
+      select(entries[next][0]);
+      document.getElementById(`${controls}-${entries[next][0]}`)?.focus();
+    });
+    return list;
+  }
+
+  /** 每次只保存当前材料或字段，失败时保持所在平台和模式。 */
+  function fieldRow(platform, definition, stored, section, mode) {
+    const row = node('div', 'platform-release-item');
+    const title = definition.label + (definition.required ? '（必填）' : '');
+    const usesPath = ['image', 'file'].includes(definition.kind) || ['output-directory', 'web-entry'].includes(definition.id);
+    const label = node('label', 'platform-release-field', usesPath ? '项目内路径' : title);
+    const input = node(Array.isArray(definition.options) ? 'select' : 'input');
+    if (definition.options) {
+      for (const value of ['', ...definition.options]) {
+        const opt = node('option', '', value || '请选择');
+        opt.value = value;
+        input.append(opt);
+      }
+    } else {
+      input.type = 'text';
+      input.maxLength = 4096;
+      input.placeholder = definition.kind === 'secret' ? '本机环境变量名' : definition.kind === 'text' ? '' : '项目内相对路径';
+    }
+    const draftKey = JSON.stringify([platform.id, section, mode, definition.id]);
+    input.value = selection.drafts.get(draftKey) ?? stored?.value ?? '';
+    input.addEventListener('input', () => { selection.drafts.set(draftKey, input.value); });
+    input.disabled = busy || !data.workItemPath;
+    input.autocomplete = 'off';
+    label.append(input);
+    const form = node('form', 'platform-release-form');
+    const submit = node('button', '', '回填');
+    submit.type = 'submit';
+    submit.disabled = input.disabled;
+    form.append(label, submit);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = input.value.trim();
+      void execute(platform, 'save_platform_release', { section, itemId: definition.id,
+        ...(value && { value }), ...(mode && { mode }) }, draftKey);
+    });
+    // 路径只在主动编辑时可见，平时显示材料名称、预览和状态。
+    if (usesPath) {
+      const edit = node('details');
+      const verb = stored?.value ? '更换' : '设置';
+      edit.append(node('summary', '', `${verb}${definition.label}`), form);
+      row.append(node('p', '', title), edit);
+    } else row.append(form);
+    row.append(node('p', 'workshop-muted', statuses[stored?.status] || '待准备'));
+    if (definition.kind === 'secret') row.append(node('p', 'workshop-muted', '密码原值在本机构建环境中配置。'));
+    if (typeof stored?.preview === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/u.test(stored.preview)) {
+      const image = node('img', 'platform-release-image');
+      image.src = stored.preview;
+      image.alt = `${definition.label}预览`;
+      row.append(image);
+    }
+    const action = section === 'material' && definition.generate && (imageActions[definition.id] || 'generate-image');
+    if (action) {
+      const latest = platform.requests?.findLast((request) => request.action === action
+        && (action !== 'generate-image' || request.itemId === definition.id));
+      const pending = latest?.status === 'pending';
+      const retry = Boolean(stored?.value) || ['failed', 'stale'].includes(latest?.status);
+      const name = definition.id === 'app-icon' ? '图标' : definition.id === 'startup-image' ? '启动页' : definition.label;
+      const caption = pending ? `${name}${stored?.value ? '重新' : ''}生成中…`
+        : retry ? `重新生成${name}` : action === 'generate-image' ? `生成${name}` : requestLabels[action];
+      row.append(actionButton(platform, action, pending || !platform.supported || !data.workItemPath, undefined, caption,
+        action === 'generate-image' ? definition.id : undefined));
+      if (latest?.status === 'failed') row.append(node('p', 'workshop-muted', workshopCardDetail(latest.detail) || '生成失败，可重新生成。'));
+    }
+    return row;
+  }
+
+  /** 只在当前阶段有待办时刷新，避免切换平台后漏掉原平台的回填。 */
+  function schedulePoll() {
+    if (timer === undefined && root.isConnected && !busy && data.platforms.some((platform) =>
+      platform.requests?.some(({ status }) => status === 'pending'))) timer = window.setTimeout(poll, 6000);
+  }
+
+  /** 读取回填状态而不重开阶段，避免旧读取覆盖刚提交的操作或打断输入。 */
+  async function poll() {
+    timer = undefined;
+    if (!root.isConnected || busy) return;
+    const before = data;
+    try {
+      const response = await callTool('read_app_workshop_stage', { projectPath, stageId: 'release', workItemPath: before.workItemPath });
+      if (!root.isConnected || busy || data !== before) return;
+      const updated = response?.platformRelease;
+      if (response?.stageId !== 'release' || !updated || updated.workItemPath !== before.workItemPath) return;
+      const active = root.getRootNode().activeElement;
+      if (active?.matches('input:not([type=checkbox]), select, textarea:not([readonly])') && root.contains(active)) return;
+      if (updated.platforms.some((platform, index) => platform.revision !== before.platforms[index]?.revision)) {
+        data = updated;
+        render();
+      }
+    } catch {
+      // 短暂的读取错误不会使已登记请求失败，下次轮询时重试。
+    } finally {
+      schedulePoll();
+    }
+  }
+
+  /** 展示 SDK 的目录默认值、当前选择、工程实际结果及证据。 */
+  function sdkRow(platform, sdk) {
+    const state = platform.values?.sdks?.[sdk.id];
+    const row = node('div', 'platform-release-item');
+    const label = node('label', 'platform-release-sdk');
+    const box = node('input');
+    box.type = 'checkbox';
+    box.checked = state?.configured ?? sdk.defaultEnabled;
+    box.disabled = busy || sdk.required || !data.workItemPath;
+    box.addEventListener('change', () => { void execute(platform, 'save_platform_release', {
+      section: 'sdk', itemId: sdk.id, enabled: box.checked,
+    }); });
+    label.append(box, node('span', '', sdk.label));
+    const enabled = typeof state?.enabled === 'boolean' ? (state.enabled ? '开启' : '关闭') : '待检查';
+    row.append(label, node('p', 'workshop-muted', `目录默认${sdk.defaultEnabled ? '开启' : '关闭'} · 工程实际${enabled} · ${statuses[state?.status] || '待核对'}`));
+    return row;
+  }
+
+  /** 请求按钮只提交当前选中平台；服务器会再次核验导出门禁。 */
+  function actionButton(platform, action, disabled, mode, label = requestLabels[action], itemId) {
+    const button = node('button', '', label);
+    button.type = 'button';
+    button.disabled = busy || disabled;
+    button.addEventListener('click', () => { void execute(platform, 'request_platform_release_action', { action,
+      ...(mode && { mode }), ...(itemId && { itemId }) }); });
+    return button;
+  }
+
+  /** 下载时按当前工作项和已完成的请求重新读取 ZIP，超额时可复制位置。 */
+  async function downloadMaterials(platform, request) {
+    if (busy || !root.isConnected) return;
+    busy = true;
+    selection.note = '正在准备下载…';
+    render();
+    try {
+      const archive = await callTool('read_platform_materials_archive', { projectPath,
+        workItemPath: data.workItemPath, platformId: platform.id, requestId: request.id });
+      if (!archive || archive.mimeType !== 'application/zip' || typeof archive.data !== 'string'
+        || archive.data.length > 4 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(archive.data)) {
+        throw new Error('物料包无法下载，请使用复制位置按钮。');
+      }
+      const bytes = Uint8Array.from(window.atob(archive.data), (character) => character.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: archive.mimeType }));
+      const link = node('a');
+      link.href = url;
+      link.download = typeof archive.name === 'string' ? archive.name.split(/[\\/]/u).at(-1) : 'materials.zip';
+      document.body.append(link);
+      try { link.click(); } finally { link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      selection.note = '已准备下载物料包。';
+    } catch (error) {
+      selection.note = workshopCardDetail(error.message) || '物料包下载失败，请使用复制位置按钮。';
+    } finally {
+      busy = false;
+      if (root.isConnected) render();
+    }
+  }
+
+  /** 根据回填数据更新卡片，并在有未完成请求时只读刷新当前阶段。 */
+  function render() {
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timer = undefined;
+    }
+    const platforms = data.platforms || [];
+    const platform = platforms.find(({ id }) => id === selection.platformId) || platforms[0];
+    root.replaceChildren();
+    if (!platform) return;
+    selection.platformId = platform.id;
+    const mode = platform.modes?.[selection.mode] ? selection.mode : 'debug';
+    selection.mode = mode;
+    const modes = Object.entries(platform.modes || {}).filter(([, config]) => config);
+    const panel = node('section', 'platform-release-content');
+    panel.id = 'platform-release-tab';
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', `platform-release-tab-${platform.id}`);
+    const title = node('h3', '', platform.label);
+    panel.append(title, node('p', 'workshop-muted', platform.description));
+    const actionsDisabled = !platform.supported || !data.workItemPath;
+    if (actionsDisabled) panel.append(node('p', 'workshop-notice', data.stack ? '当前技术栈未确认支持此平台。' : '请选择已登记的项目工作项。'));
+    const media = node('section', 'platform-release-section');
+    media.append(node('h4', '', '文件与材料'));
+    const materialGrid = node('div', 'platform-release-grid');
+    for (const entry of platform.materials) materialGrid.append(fieldRow(platform, entry, platform.values?.materials?.[entry.id], 'material'));
+    media.append(materialGrid);
+    const archives = (platform.requests || []).filter(({ action }) => action === 'export-materials');
+    const latestArchive = archives.at(-1);
+    const availableArchive = archives.findLast(({ status, output }) => status === 'completed' && output);
+    const pendingArchive = latestArchive?.status === 'pending';
+    media.append(actionButton(platform, 'export-materials', !data.workItemPath || pendingArchive, undefined,
+      pendingArchive ? '物料导出中…' : availableArchive ? '重新导出物料' : '导出物料'));
+    if (workshopCardDetail(latestArchive?.detail)) media.append(node('p', 'workshop-muted', latestArchive.detail));
+    if (availableArchive) {
+      const path = typeof availableArchive.output === 'string' ? availableArchive.output : availableArchive.output.path;
+      media.append(node('p', 'platform-release-record', '物料包已生成'));
+      if (availableArchive.downloadable) {
+        const download = node('button', '', '下载物料包');
+        download.type = 'button';
+        download.disabled = busy;
+        download.addEventListener('click', () => { void downloadMaterials(platform, availableArchive); });
+        media.append(download);
+      }
+      media.append(copyButton('复制物料包位置', path, '物料包位置已复制。'));
+    }
+    panel.append(media);
+    if (platform.sdks.length) {
+      const section = node('section', 'platform-release-section');
+      section.append(node('h4', '', 'SDK 接入'), actionButton(platform, 'check-sdk', actionsDisabled));
+      const grid = node('div', 'platform-release-grid');
+      for (const sdk of platform.sdks) grid.append(sdkRow(platform, sdk));
+      section.append(grid);
+      panel.append(section);
+    }
+    const build = node('section', 'platform-release-section');
+    build.append(node('h4', '', '构建与导出'), tabList('构建模式', modes.map(([id, spec]) => [id, spec.label]), mode,
+      (id) => { selection.mode = id; render(); }, 'platform-release-build'));
+    const buildPanel = node('div', 'platform-release-grid');
+    buildPanel.id = 'platform-release-build';
+    buildPanel.setAttribute('role', 'tabpanel');
+    buildPanel.setAttribute('aria-labelledby', `platform-release-build-${mode}`);
+    for (const field of platform.modes?.[mode]?.fields || []) {
+      buildPanel.append(fieldRow(platform, field, platform.values?.modes?.[mode]?.[field.id], 'field', mode));
+    }
+    const readiness = platform.readiness?.[mode];
+    build.append(buildPanel);
+    if (readiness?.missing?.length) build.append(node('p', 'workshop-muted', `待准备：${readiness.missing.join('、')}`));
+    build.append(actionButton(platform, 'export', actionsDisabled || !readiness?.ready, mode));
+    const requests = platform.requests || [];
+    const built = requests.findLast((entry) => entry.action === 'export' && entry.mode === mode && entry.status === 'completed' && entry.output);
+    if (built) build.append(copyButton('复制候选位置', built.output, '候选位置已复制。'));
+    panel.append(build);
+    if (requests.length) {
+      const history = node('section', 'platform-release-section');
+      history.append(node('h4', '', '执行记录'));
+      const latest = [...requests].reverse().slice(0, 8);
+      for (const entry of latest) {
+        const status = { completed: '已完成', failed: '失败', pending: '处理中', stale: '需重新发起' }[entry.status] || entry.status;
+        const modeLabel = entry.mode ? ` ${platform.modes?.[entry.mode]?.label || entry.mode}` : '';
+        history.append(node('p', 'platform-release-record', [requestLabels[entry.action] + modeLabel, status, workshopCardDetail(entry.detail)].filter(Boolean).join(' · ')));
+      }
+      panel.append(history);
+    }
+    const feedback = node('div', 'platform-release-feedback');
+    const notice = node('p', 'workshop-muted', selection.note);
+    notice.setAttribute('role', 'status');
+    feedback.append(notice);
+    const pendingIds = new Set(platforms.flatMap((entry) => (entry.requests || [])
+      .filter(({ status }) => status === 'pending').map(({ id }) => id)));
+    for (const id of selection.handoffs.keys()) {
+      if (!pendingIds.has(id)) selection.handoffs.delete(id);
+    }
+    // 独立面板重开时仍从已登记待办恢复复制入口。
+    const copies = requests.filter(({ id, status, message }) => status === 'pending' &&
+      (selection.handoffs.has(id) || (!sendMessage && message)));
+    if (copies.length) {
+      feedback.append(node('p', 'workshop-muted', '请复制请求到当前项目聊天继续。'));
+    }
+    for (const { id, action, message } of copies) {
+      feedback.append(copyButton(`复制${requestLabels[action]}请求`, selection.handoffs.get(id) || message, '请求已复制。'));
+    }
+    const refresh = node('button', '', '刷新状态');
+    refresh.type = 'button';
+    refresh.disabled = busy;
+    refresh.addEventListener('click', reload);
+    feedback.append(refresh);
+    root.append(tabList('接入平台', platforms.map(({ id, label }) => [id, label]), platform.id,
+      (id) => { selection.platformId = id; selection.note = ''; render(); }, 'platform-release-tab'), feedback, panel);
+    schedulePoll();
+  }
+
+  render();
+}

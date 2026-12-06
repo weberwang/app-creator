@@ -124,23 +124,15 @@
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: renderTabActions,
       renderDescription: renderChildDescription });
 
-    /** 子项正文和工件路径分别建节点，附件正文只采用后端核验后的 HTML。 */
+    /** 分组子项展示说明及附件正文，核验引用无需显示给审阅者。 */
     function renderChildDescription(node, text, html, entry) {
       node.replaceChildren();
-      if (entry.body || typeof html === 'string') {
+      if (text || typeof html === 'string') {
         const body = make('div', 'description');
-        renderWorkshopReviewMarkdown(body, html, entry.body || '');
+        renderWorkshopReviewMarkdown(body, html, text || '');
         node.append(body);
       }
-      for (const artifact of entry.artifacts || []) {
-        const line = make('div', 'description', artifact.path);
-        if (typeof artifact.html === 'string') {
-          const body = make('div', 'description');
-          renderWorkshopReviewMarkdown(body, artifact.html);
-          line.append(body);
-        }
-        node.append(line);
-      }
+      renderWorkshopReviewAttachments(node, entry.artifacts);
     }
 
     /** 保存操作时只刷新标签和操作区，避免重新加载图片或模型。 */
@@ -148,8 +140,8 @@
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
       if (!item) return;
       const children = item.children?.map(({ id, title, description, descriptionHtml, artifacts }) => ({
-        id, label: title, body: description, descriptionHtml, artifacts,
-        description: [description, ...(artifacts || []).map(({ path }) => path)].filter(Boolean).join('\n'),
+        id, label: title, description, descriptionHtml,
+        artifacts: artifacts?.filter(({ html }) => typeof html === 'string' && html.trim()),
       }));
       const rows = children || (snapshot.tabReview ? [{ id: item.id, label: item.title }] : []);
       tabEdits.renderGrid(snapshot.tabReview, rows, busy || snapshot.decision !== 'PENDING');
@@ -203,16 +195,7 @@
       elements.itemTitle.textContent = item.title;
       renderWorkshopReviewMarkdown(elements.description, item.descriptionHtml, item.description || '');
       elements.artifacts.replaceChildren();
-      for (const artifact of item.artifacts || []) {
-        const entry = make('li', '', artifact.path);
-        if (typeof artifact.html === 'string') {
-          const body = make('div', 'description');
-          renderWorkshopReviewMarkdown(body, artifact.html);
-          entry.append(body);
-        }
-        elements.artifacts.append(entry);
-      }
-      elements.artifacts.hidden = !item.artifacts?.length;
+      elements.artifacts.hidden = !renderWorkshopReviewAttachments(elements.artifacts, item.artifacts, 'li');
       elements.selectionLabel.hidden = snapshot.mode !== 'select-one';
       elements.selection.checked = item.id === selectedItemId;
       elements.imageFrame.hidden = true;

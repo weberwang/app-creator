@@ -17,6 +17,8 @@
 
 在 V3 拆解确认后生成布局图时读取。`ui-layout-plan.schema.json` 规范布局图的机器数据，复用现有 `layoutBinding`；它不是第二份拆解清单、确认账本或新的工作流阶段。`sceneId/stateId`、UI 系统与坐标空间必须明确。每个节点的 `decompositionElementId` 对应 `splitPlan.items[].id`，节点 `id` 对应该 item 的 `targetPrefabNodeIds` 中某个真实 Prefab/Scene 节点 ID；不从几何位置猜测身份或层级。
 
+UGUI 节点可在 `nodes[].rectTransform` 记录 V3 确认的完整配置。按 `anchorMin`、`anchorMax`、`pivot`、`anchoredPosition`、`sizeDelta`、`anchoredPositionZ`、`localEulerAngles` 和 `localScale` 写入实际 `RectTransform`，并从对应 Scene 或 Prefab 回读。采用布局组件驱动的属性，实施时由相应组件负责，并用现有布局驱动合同记录所有权。UI Toolkit 项目通过 VisualElement 和对应布局样式实现已确认的布局。
+
 计划可带 `splitPlanRef`、`prefabStructureRef`、`prefabAssemblyRef`，格式均为 `{ "path": "Artifacts/..." }`，只允许目标 Unity 工程内的项目相对路径。路径引用的是工程中真实保存的工件，不创建虚构的确认记录。纯内存几何 schema 允许不带 refs；`layout-plan`、`layout-check`、`compile-json` 和控制面 V3 要求前两个引用，V5 的 `layout-runtime-check` 与控制面 V5 还要求 `prefabAssemblyRef`。
 
 公共工作流 V3 同时写入 `splitPlanSha256`，冻结 `splitPlanRef` 的实际字节。将确认稿中的可见文字标为拆解项 `visualRouteAnalysis.elementType: text`，在适用 `stateVariants` 内用 `targetPrefabNodeIds` 关联真实文字节点。每个活动 `TEXT` 节点的 `textStyle` 记录确认稿 `source`，并提供 `attributes` 或 `styleId`。`styleId` 引用同一计划 `textStyles` 中的属性数组。文字内容 `content`、绘制可见性 `visible`、字体 `font`、字号 `fontSize`、填色 `fill` 为必检目标。`content` 冻结当前场景状态与语言的非空预期显示值，`visible` 以同一文字组件的 `visible` 探针回读 `true`，`fill` 使用包含 Alpha 的 RGBA。共享样式所引用的属性目标须与各节点的内容一致。仅有位图且无法核实的属性写 `name`、`status: PENDING_HUMAN` 和 `reason`。V3 可交接待确认项，V5 必须解决后才可通过。组件和渲染材质属性路径按[原生回读](ui-layout-runtime.md)交接。

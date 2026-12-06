@@ -8,6 +8,7 @@ import {
   inspectEntityReview,
   inspectEntityReviewForFinalization,
   recordEntityDecision,
+  prepareEntityDeletion,
   resolveEntityDecision,
   finalizeEntityReview,
 } from './runtime/module-entity-review-store.mjs';
@@ -24,7 +25,9 @@ import { callStage3ReviewTool, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REV
 import { callStage4StyleReviewTool, stage4StyleReviewResource, stage4StyleReviewTools } from './runtime/stage4-style-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
 import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
-import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
+import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab, stage3DeletionTools,
+  withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
+import { entityDeletionImpactInput } from './runtime/module-entity-deletion.mjs';
 import { createWorkshopLocalEditor } from './runtime/workshop-local-editor.mjs';
 import { createWorkshopOrcaHandoff } from './runtime/workshop-orca-handoff.mjs';
 import { createOrcaPanelInbox } from './runtime/workshop-orca-panel-inbox.mjs';
@@ -37,6 +40,7 @@ import {
 const TOOL = Object.freeze({
   list: 'list_v1_entities',
   decide: 'request_v1_entity_decision',
+  prepareDeletion: 'prepare_v1_entity_deletion',
   resolve: 'resolve_v1_entity_decision',
   finalize: 'finalize_v1_entity_review',
 });
@@ -138,6 +142,15 @@ const toolDefinitions = [
     }, ['action', 'planSha256']),
   },
   {
+    name: TOOL.prepareDeletion,
+    title: '登记删除实体的影响方案',
+    description: '只登记待删除实体的影响范围及功能接手方案，等待用户在原卡确认。处理前保留原实体和功能。',
+    inputSchema: schema({
+      projectPath: { type: 'string' }, requestId: { type: 'string' }, planSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      ...entityDeletionImpactInput,
+    }, ['requestId', 'planSha256', 'impacts'], { supportsLink: true }),
+  },
+  {
     name: TOOL.resolve,
     title: '登记数据实体反馈的回写结果',
     description: '按数据反馈重新调整模块设计和受影响内容后，用方案路径和审阅路径或 linkToken 登记回写。随后交用户重新审阅。新增属性还须提供新增字段标识。',
@@ -157,6 +170,7 @@ const toolDefinitions = [
   ...(!orcaNative ? workshopEditorTools : []),
   ...entityPanelTools,
   ...workshopReviewTabTools,
+  ...stage3DeletionTools,
   ...stage1ConceptReviewTools,
   ...stage2ReviewTools,
   ...stage3ReviewTools,
@@ -447,6 +461,7 @@ async function callTool(name, args, signal) {
 
 /** 整卡提交在同一个草稿事务中核对和保存决定。 */
 function runTool(name, args, signal) {
+  if (name === 'submit_stage3_review') return dispatchTool(name, args, signal);
   if (name.startsWith('submit_')) return withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal));
   return dispatchTool(name, args, signal);
 }
@@ -493,6 +508,7 @@ async function dispatchTool(name, args, signal) {
     return result(workshopEditor.handoff(args.editorId, args.ackId, revision), '已读取编辑器状态');
   }
   if (workshopReviewTabTools.some((tool) => tool.name === name)) return result(await saveWorkshopReviewTab(args, signal));
+  if (stage3DeletionTools.some((tool) => tool.name === name)) return result(await callStage3DeletionTool(name, args, signal));
   if (stage1ConceptReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage1ConceptReviewTool(repo, name, args, signal);
     if (name === SHOW_STAGE1_CONCEPT_REVIEW) return reviewTabResult(name, args, value, STAGE1_CONCEPT_REVIEW_UI);
@@ -535,6 +551,7 @@ async function dispatchTool(name, args, signal) {
         _meta: { ui: PROJECT_WORKSHOP_UI } };
     }
     // 预览由面板从结构化结果读取，避免在聊天文本中重复传输设计稿。
+    if (name === 'read_platform_materials_archive') return result(value, '已读取平台物料 ZIP。');
     return result(value, name === READ_WORKSHOP_STAGE ? '已读取阶段预览。' : undefined);
   }
   if (entityPanelTools.some((tool) => tool.name === name)) {
@@ -555,6 +572,8 @@ async function dispatchTool(name, args, signal) {
     return result(state, stateText(state));
   }
   if (name === TOOL.decide) return requestDecision(workspace, target, args, signal);
+  if (name === TOOL.prepareDeletion) return result(restrictLinkedState(await prepareEntityDeletion(workspace, target, args, { binding, signal }), binding),
+    '已登记删除影响和功能接手方案，请从原实体审阅卡确认。');
   if (name === TOOL.resolve) {
     if (binding?.key) {
       const state = restrictLinkedState(await inspectEntityReview(workspace, target), binding);
@@ -633,7 +652,7 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余交付物使用 show_stage5_review。' + (orcaNative ? orcaNativeInstructions() : ''),
+        instructions: '阶段 1 立项构想使用 show_stage1_concept_review，阶段 2 盈利模式与核心循环试玩使用 show_stage2_review，阶段 3 技术方案使用 show_stage3_review。阶段 4 游戏的画法、玩法界面与配色使用 show_stage4_style_review，非游戏的视觉风格、核心任务承载方式与配色使用 show_stage4_app_style_review。阶段 5 的 V1 数据实体使用 show_v1_entity，V2 草图使用 show_v2_sketch_review。V3 依次使用 show_v3_decomposition_review 和 show_v3_layout_review。V4 逐项用 show_v4_asset_review 审阅正式图片和模型，帧动画用独立的 show_v4_frame_animation_review。其余模块交付物使用 show_stage5_review。阶段 8 使用项目总览的接入平台标签页。收到卡片请求时用 read_platform_release_request 读取已登记动作，按平台规范和授权执行，再用 record_platform_release_action 回填实际结果。签名密码只在本机构建环境中提供。' + (orcaNative ? orcaNativeInstructions() : ''),
       } });
       return;
     }

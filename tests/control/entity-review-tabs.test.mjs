@@ -702,6 +702,84 @@ test('实体删除绑定当前标签，待回写时可撤销', async () => {
   assert.equal(panel.current().params.arguments.key, second.key);
 });
 
+test('删除影响计划默认保留功能，勾选后批准并交接原聊天', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const { entity, ...snapshot } = entityState('报名记录');
+  const deletionPlan = { version: 'revision-3', impacts: [
+    { id: 'signup', function: '报名', design: '报名页面', acceptance: '报名流程', takeover: '改由账号管理' },
+    { id: 'rank', function: '排名', design: '排名列表', acceptance: '排序结果', takeover: '使用成绩实体' },
+  ] };
+  const pending = { id: 'delete-record', operation: 'delete', deletionPlan };
+  const initial = { ...snapshot, pendingCount: 1, canFinalize: false,
+    entities: [{ ...entity, pendingFieldChanges: [], pendingEntityChange: pending }] };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
+  const section = panel.getNode('entity-deletion-plan');
+  assert.equal(section.hidden, false);
+  const list = section.children[1];
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0].children[0].textContent, '功能：报名');
+  assert.equal(list.children[0].children[1].textContent, '影响设计：报名页面');
+  assert.equal(list.children[0].children[2].textContent, '影响验收：报名流程');
+  assert.equal(list.children[0].children[3].textContent, '接手方式：改由账号管理');
+  const first = list.children[0].children[4].children[0];
+  const second = list.children[1].children[4].children[0];
+  assert.equal(first.checked, false);
+  assert.equal(second.checked, false);
+  first.checked = true;
+  first.dispatch('change');
+  section.children[2].dispatch('click');
+  const action = panel.current();
+  assert.equal(action.params.arguments.action, 'approve_entity_deletion');
+  assert.equal(action.params.arguments.requestId, 'delete-record');
+  assert.equal(action.params.arguments.planVersion, 'revision-3');
+  assert.deepEqual(Array.from(action.params.arguments.cancelImpactIds), ['signup']);
+  const approved = { ...initial, entities: [{ ...initial.entities[0], pendingEntityChange: { ...pending,
+    deletionPlan: { ...deletionPlan, approval: { cancelImpactIds: ['signup'] } } } }] };
+  await panel.deliver({ id: action.id, result: { structuredContent: approved } });
+  assert.equal(panel.current().method, 'ui/message');
+  assert.match(panel.current().params.content[0].text, /读取当前请求/);
+  assert.equal(section.children[1].children[0].children[4].children[0].disabled, true);
+  await panel.deliver({ id: panel.current().id, error: { message: '通知失败' } });
+  assert.match(panel.getNode('notice').textContent, /未能通知/);
+  panel.getNode('finalize').dispatch('click');
+  assert.equal(panel.current().method, 'ui/message');
+});
+
+test('删除计划缺失或失效时保留实体并提示重新分析', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const state = entityState('报名记录');
+  state.entity.pendingFieldChanges = [];
+  state.entity.pendingEntityChange = { id: 'delete-record', operation: 'delete' };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
+  const section = panel.getNode('entity-deletion-plan');
+  assert.match(section.children[0].textContent, /卡底「确认」请求分析/);
+  assert.equal(panel.getNode('fields').children.length, 1);
+  panel.getNode('refresh').dispatch('click');
+  const read = panel.current();
+  const changed = { ...state, entity: { ...state.entity, pendingEntityChange: { ...state.entity.pendingEntityChange,
+    deletionPlan: { version: 1, stale: true, impacts: [] } } } };
+  await panel.deliver({ id: read.id, result: { structuredContent: changed } });
+  assert.match(section.children[0].textContent, /失效/);
+  assert.equal(panel.getNode('entity-revert').hidden, false);
+});
+
+test('阶段 4 全局实体确认删除计划时默认不取消任何功能', async () => {
+  const panel = await createPanel(ENTITY_FILE_URI);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const { entity, ...snapshot } = entityState('共享配置');
+  const state = { ...snapshot, reviewScope: 'global', pendingCount: 1, canFinalize: false,
+    entities: [{ ...entity, pendingFieldChanges: [], pendingEntityChange: { id: 'global-delete', operation: 'delete',
+      deletionPlan: { version: 1, noImpactReason: '当前没有依赖功能', impacts: [] } } }] };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
+  const section = panel.getNode('entity-deletion-plan');
+  assert.match(section.children[1].textContent, /当前没有依赖功能/);
+  section.children[2].dispatch('click');
+  assert.equal(panel.current().params.arguments.action, 'approve_entity_deletion');
+  assert.deepEqual(Array.from(panel.current().params.arguments.cancelImpactIds), []);
+});
+
 test('单实体卡支持删除并阻止丢弃属性草稿', async () => {
   const panel = await createPanel(ENTITY_FILE_URI);
   await panel.deliver({ id: panel.current().id, result: {} });

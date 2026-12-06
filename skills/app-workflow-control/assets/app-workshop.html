@@ -117,9 +117,7 @@
   #app-workshop .workshop-output img { display: block; max-width: 100%; max-height: 680px; width: auto; height: auto; object-fit: contain; margin: 10px auto 0; }
   #app-workshop .workshop-output-body { overflow-wrap: anywhere; overflow: auto; }
   #app-workshop .workshop-output-body pre { white-space: pre-wrap; }
-  #app-workshop .workshop-output-path { margin-top: 6px; overflow-wrap: anywhere; }
-  #app-workshop .workshop-records summary { cursor: pointer; font-weight: 650; }
-  #app-workshop .workshop-records-list, #app-workshop .workshop-summary-list { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-summary-list { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
   #app-workshop .workshop-sketches { margin-top: 10px; }
   #app-workshop .workshop-sketches summary { cursor: pointer; font-weight: 650; }
   #app-workshop .workshop-sketch { margin-top: 12px; }
@@ -196,6 +194,7 @@
         <nav id="workshop-visual-tabs" class="workshop-preview-tabs" aria-label="模块阶段" role="tablist"></nav>
       </div>
       <nav id="workshop-review-tabs" class="workshop-preview-tabs" aria-label="审阅" role="tablist" hidden></nav>
+      <div id="workshop-image-generation" class="workshop-preview-content" hidden></div>
       <div id="workshop-preview-content" class="workshop-preview-content"></div>
       <section class="workshop-preview-group" id="workshop-design-group" aria-labelledby="workshop-design-title" hidden>
         <h3 id="workshop-design-title">设计稿预览</h3>
@@ -213,16 +212,18 @@
           <button id="workshop-design-history-retry" type="button" data-workshop-preview-control hidden>重试</button>
         </div>
       </details>
-      <section class="workshop-preview-group" aria-labelledby="workshop-outputs-title">
+      <section class="workshop-preview-group" id="workshop-outputs-group" aria-labelledby="workshop-outputs-title">
         <h3 id="workshop-outputs-title">结果输出预览</h3>
         <div id="workshop-outputs" class="workshop-artifacts"></div>
       </section>
     </section>
   </section>
 </main>
+<!-- WORKSHOP_PLATFORM_RELEASE -->
+<!-- WORKSHOP_IMAGE_GENERATION -->
 <script>
   /** 使用宿主提供的快照和编辑器入口挂载项目工坊。 */
-  function mountProjectWorkshop({ callTool, projectPath, snapshot, editorPreview = window.workshopEditorPreview }) {
+  function mountProjectWorkshop({ callTool, projectPath, snapshot, sendMessage, editorPreview = window.workshopEditorPreview }) {
     editorPreview?.setSession?.(snapshot);
     const root = document.getElementById('app-workshop');
     const elements = {
@@ -231,12 +232,13 @@
       stages: document.getElementById('workshop-stages'),
       previewTitle: document.getElementById('workshop-preview-title'), previewStatus: document.getElementById('workshop-preview-status'),
       previewContent: document.getElementById('workshop-preview-content'),
+      imageGeneration: document.getElementById('workshop-image-generation'),
       designGroup: document.getElementById('workshop-design-group'), designs: document.getElementById('workshop-design-outputs'),
       designHistory: document.getElementById('workshop-design-history'), historyStatus: document.getElementById('workshop-design-history-status'),
       historyImage: document.getElementById('workshop-design-history-image'), historyNav: document.getElementById('workshop-design-history-nav'),
       historyPrev: document.getElementById('workshop-design-history-prev'), historyNext: document.getElementById('workshop-design-history-next'),
       historyRetry: document.getElementById('workshop-design-history-retry'),
-      outputs: document.getElementById('workshop-outputs'), stageReset: document.getElementById('workshop-stage-reset'),
+      outputs: document.getElementById('workshop-outputs'), outputsGroup: document.getElementById('workshop-outputs-group'), stageReset: document.getElementById('workshop-stage-reset'),
       moduleLabel: document.getElementById('workshop-module-label'), moduleTabs: document.getElementById('workshop-module-tabs'), visualTabs: document.getElementById('workshop-visual-tabs'),
       moduleControls: document.getElementById('workshop-module-controls'), reviewTabs: document.getElementById('workshop-review-tabs'),
       resetPanel: document.getElementById('workshop-reset-panel'),
@@ -273,6 +275,7 @@
     let activeReviews = [];
     let selectedReviewId = '';
     let reviewResetButton = null;
+    let disposeImages = () => {};
     elements.resetPanel.hidden = true;
 
     /** 保留当前项目浏览层级，供独立编辑器定位同一张审阅。 */
@@ -528,7 +531,6 @@
       if (selected.summary) card.append(makeElement('p', 'workshop-review-text', selected.summary));
       if (selected.feedback && selected.feedback !== selected.summary) card.append(makeElement('p', 'workshop-review-text', selected.feedback));
       if (selected.selectedId) card.append(makeElement('p', 'workshop-muted', `已选：${selected.selectedId}`));
-      if (selected.reviewPath) card.append(makeElement('p', 'workshop-muted workshop-output-path', selected.reviewPath));
       if (canResetReview(selected)) {
         const button = makeElement('button', 'workshop-review-reset', '重置此审阅');
         button.type = 'button';
@@ -550,7 +552,7 @@
       const markdown = output?.kind === 'markdown' && typeof output.html === 'string';
       if (!image && !markdown) return null;
       const card = makeElement('article', 'workshop-output');
-      const title = output.title || output.path;
+      const title = output.title || (image ? '设计稿' : '输出预览');
       card.append(makeElement('h3', '', title));
       if (image) {
         const preview = makeElement('img');
@@ -564,7 +566,6 @@
         card.append(body);
         if (output.truncated) card.append(makeElement('p', 'workshop-muted', '仅预览文件开头。'));
       }
-      if (output.path) card.append(makeElement('p', 'workshop-muted workshop-output-path', output.path));
       return card;
     }
 
@@ -640,23 +641,6 @@
         if (!card) continue;
         const isStage4Design = !designGroup.hidden && output.kind === 'image' && output.category === 'stage4-design';
         (isStage4Design ? designs : outputs).append(card);
-      }
-      const records = Array.isArray(data?.records) ? data.records.filter((record) =>
-        typeof record?.path === 'string' && record.path) : [];
-      if (records.length) {
-        // 路径作为只读文本展示，不将项目内容转成宿主中的文件链接。
-        const section = makeElement('details', 'workshop-output workshop-records');
-        section.append(makeElement('summary', '', `原始记录（${records.length}）`));
-        const list = makeElement('ul', 'workshop-records-list');
-        for (const record of records) {
-          const entry = makeElement('li');
-          const filename = record.path.split('/').at(-1);
-          entry.append(makeElement('span', '', record.title ? `${record.title} · ${filename}` : filename));
-          entry.append(makeElement('p', 'workshop-muted workshop-output-path', record.path));
-          list.append(entry);
-        }
-        section.append(list);
-        outputs.append(section);
       }
       if (!designGroup.hidden && !designs.childElementCount) designs.append(makeElement('p', 'workshop-muted', '该阶段暂无设计稿预览。'));
       if (!outputs.childElementCount) outputs.append(makeElement('p', 'workshop-muted', '该阶段暂无可预览的结果输出。'));
@@ -735,7 +719,7 @@
       elements.moduleLabel.hidden = !current || modules.length > 1;
       elements.moduleLabel.textContent = current?.title || current?.id || '';
       for (const module of modules) {
-        const button = makeElement('button', '', module.title || module.id || module.path);
+        const button = makeElement('button', '', module.title || module.id || '模块');
         button.type = 'button';
         button.setAttribute('role', 'tab');
         button.setAttribute('aria-selected', String(module.path === selectedModulePath));
@@ -781,6 +765,10 @@
         selectedReviewId = '';
       }
       selectedStageId = stageId;
+      disposeImages();
+      disposeImages = () => {};
+      elements.imageGeneration.replaceChildren();
+      elements.imageGeneration.hidden = true;
       rememberSelection();
       const version = ++previewVersion;
       elements.previewTitle.textContent = stage.label;
@@ -788,6 +776,7 @@
       elements.previewContent.replaceChildren();
       elements.designs.replaceChildren();
       elements.outputs.replaceChildren();
+      elements.outputsGroup.hidden = stageId === 'release';
       clearDesignHistory();
       elements.designGroup.hidden = true;
       elements.reviewTabs.replaceChildren();
@@ -822,8 +811,20 @@
         if (isModuleStage && (data.workItemPath !== workItemPath || (args.visualStage && data.visualStage !== args.visualStage))) {
           throw new Error('模块输出与所选范围不一致。');
         }
-        renderReviews(data);
-        renderOutputs(data);
+        if (data.imageGeneration?.targets?.length) {
+          elements.imageGeneration.hidden = false;
+          disposeImages = mountWorkshopImageGeneration({ container: elements.imageGeneration, data: data.imageGeneration,
+            callTool, projectPath, sendMessage });
+        }
+        if (stageId === 'release' && data.platformRelease) {
+          elements.previewStatus.textContent = '';
+          mountPlatformRelease({ container: elements.previewContent, data: data.platformRelease,
+            callTool, projectPath, sendMessage, reload: () => selectStage('release') });
+        } else {
+          elements.outputsGroup.hidden = false;
+          renderReviews(data);
+          renderOutputs(data);
+        }
       } catch (error) {
         if (version !== previewVersion) return;
         elements.previewStatus.textContent = error.message || '审阅结果读取失败，请重试。';
@@ -841,6 +842,10 @@
     /** 刷新时失效旧的预览请求，避免跨工作项显示过期输出。 */
     async function refresh(workItemPath = fixedItem, afterReset = false) {
       if (!afterReset) closeReset();
+      disposeImages();
+      disposeImages = () => {};
+      elements.imageGeneration.replaceChildren();
+      elements.imageGeneration.hidden = true;
       const version = ++requestVersion;
       previewVersion += 1;
       elements.previewContent.replaceChildren();

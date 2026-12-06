@@ -74,6 +74,7 @@
       <p id="notice" class="notice" role="status" aria-live="polite"></p>
       <div class="actions">
         <button id="approve" type="button">确认</button>
+        <button id="refresh-deletions" type="button" hidden>刷新删除计划</button>
       </div>
     </article>
   </main>
@@ -90,6 +91,7 @@
       feedback: document.getElementById('feedback'), feedbackEditor: document.getElementById('feedback-editor'),
       feedbackLabel: document.getElementById('feedback-label'), submittedFeedback: document.getElementById('submitted-feedback'),
       approve: document.getElementById('approve'),
+      refreshDeletions: document.getElementById('refresh-deletions'),
       prototype: document.getElementById('prototype'), options: document.getElementById('options'),
       optionList: document.getElementById('option-list'), reviewPath: document.getElementById('review-path'),
       sectionReview: document.getElementById('section-review'), sectionNavigation: document.getElementById('section-navigation'),
@@ -122,7 +124,7 @@
       list: document.getElementById('global-entity-tabs'), panel: document.getElementById('global-entity-panel'),
       onSelect(id) { activeGlobalEntity = id; render(); },
     });
-    const globalEntityReview = createWorkshopEntityReview(submitGlobalEntityAction);
+    const globalEntityReview = createWorkshopEntityReview(submitGlobalEntityAction, { deletionPlans: true });
 
     /** 保持共享条目组件的参数顺序，正文使用服务端生成的 Markdown HTML。 */
     function renderPlanBody(element, text, html) {
@@ -196,7 +198,7 @@
         : monetization ? '阶段 2 › 盈利模式' : coreLoop ? '阶段 2 › 核心循环' : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
       elements.prototype.hidden = !coreLoop && !technicalPlan;
-      elements.prototype.textContent = coreLoop ? `请先实际试玩原型，再确认核心循环。原型：${snapshot.prototypeRef.path}`
+      elements.prototype.textContent = coreLoop ? '请先实际试玩原型，再确认核心循环。'
         : technicalPlan ? `架构模板版本：${snapshot.templateVersion}` : '';
       const active = snapshot.options?.find(({ id }) => id === activeId);
       tabEdits.render(snapshot.tabReview, active, busy || complete);
@@ -239,6 +241,8 @@
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
         || (snapshot.reviewKind === 'monetization' && !selectedId && !reviewFeedback()));
+      elements.refreshDeletions.hidden = complete || !stage3Deletions().length;
+      elements.refreshDeletions.disabled = busy || tabEdits.saving();
       globalEntityReview.syncDelete({
         entity: globalEntityForReview, fieldDrafts: globalFieldDrafts,
         busy: busy || tabEdits.saving(), frozen: complete || !snapshot.tabReview,
@@ -339,9 +343,27 @@
     }
 
     /** 路由实体删除和字段操作，撤销只能指向当前实体的待回写请求。 */
-    async function submitGlobalEntityAction(action, { fieldId, requestId, description }, onSuccess) {
+    async function submitGlobalEntityAction(action, { fieldId, requestId, description, planVersion, cancelImpactIds }, onSuccess) {
       const entity = globalEntityForReview;
       if (!entity) return;
+      if (action === 'approve_entity_deletion') {
+        if (busy || tabEdits.saving() || entity.pendingEntityChange?.id !== requestId) return;
+        busy = true;
+        render();
+        try {
+          const result = await callTabTool('approve_stage3_entity_deletion', { token: snapshot.tabReview.token,
+            id: entity.key, planVersion, cancelImpactIds });
+          if (!tabEdits.updateSaved(result)) throw new Error('删除计划状态已变化，请刷新后重试。');
+          onSuccess?.();
+          showGlobalNotice('删除影响计划已确认。');
+        } catch (error) {
+          showGlobalNotice(error.message || '确认删除计划失败。', true);
+        } finally {
+          busy = false;
+          render();
+        }
+        return;
+      }
       const operation = { edit_field: 'edit', delete_field: 'delete', add_field: 'add', delete_entity: 'delete', cancel_request: 'clear' }[action];
       const id = action === 'delete_entity' ? entity.key : action === 'add_field' ? `${entity.key}:add-field` : requestId ?? fieldId;
       const belongs = action === 'delete_entity' || action === 'add_field' || entity.fields.some((field) => field.id === fieldId)
@@ -354,6 +376,46 @@
         render();
       } else if (tabEdits.message(id)) {
         showGlobalNotice(tabEdits.message(id), true);
+      }
+    }
+
+    /** 仅拦截技术方案中的全局实体删除，其他审阅意见沿用整卡提交。 */
+    function stage3Deletions() {
+      return snapshot?.reviewKind === 'technical-plan' ? tabEdits.savedEdits().filter(({ id, operation }) =>
+        typeof id === 'string' && id.startsWith('global-entity:') && operation === 'delete') : [];
+    }
+
+    /** 读取当前轮次的分析结果，保留用户在其他章节尚未提交的草稿。 */
+    async function refreshDeletionPlans() {
+      if (!snapshot?.tabReview?.token || busy || tabEdits.saving()) return;
+      busy = true;
+      render();
+      try {
+        const result = await callTabTool('read_stage3_entity_deletions', { token: snapshot.tabReview.token });
+        if (!tabEdits.updateSaved(result)) throw new Error('删除计划状态已变化，请重新打开卡片。');
+        showGlobalNotice('已刷新删除影响计划。');
+      } catch (error) {
+        showGlobalNotice(error.message || '读取删除计划失败。', true);
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    /** 将分析交还原聊天，卡片保留实体与功能直到用户确认计划。 */
+    async function requestDeletionAnalysis() {
+      busy = true;
+      render();
+      try {
+        const text = `$app-creator-workshop:app-workflow-control 请准备阶段 3 实体删除影响方案，保留原实体和功能。调用 read_stage3_entity_deletions 和 prepare_stage3_entity_deletion，等待用户在原卡确认。审阅令牌 ${snapshot.token}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
+        showGlobalNotice('已请求分析，完成后点击「刷新删除计划」。');
+      } catch (error) {
+        showGlobalNotice(error.message || '请求分析失败，请重试。', true);
+      } finally {
+        busy = false;
+        render();
       }
     }
 
@@ -426,6 +488,11 @@
       if (snapshot.decision !== 'PENDING') return handoff();
       if (pendingEdits()) return;
       capturePlanNote();
+      const deletions = stage3Deletions();
+      if (deletions.some(({ deletionPlan }) => !deletionPlan || deletionPlan.stale)) return requestDeletionAnalysis();
+      if (deletions.some(({ deletionPlan }) => !deletionPlan.approval)) {
+        return showGlobalNotice('请打开待删除实体，确认删除影响计划。', true);
+      }
       const feedback = reviewFeedback();
       if (feedback.length > 4000) return showGlobalNotice('修改说明合计不能超过 4000 字。', true);
       const decision = feedback ? 'REJECTED' : 'APPROVED';
@@ -528,6 +595,7 @@
       syncReviewButton();
     });
     elements.approve.addEventListener('click', () => { void submit(); });
+    elements.refreshDeletions.addEventListener('click', () => { void refreshDeletionPlans(); });
     // 独立编辑器保存后用有效快照更新预览，不重复触发交接。
     window.addEventListener('workshop-editor-updated', ({ detail }) => {
       if (!snapshot || !validSnapshot(detail)) return;

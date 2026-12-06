@@ -20,6 +20,8 @@ test('进度按工作项实际阶段输出并保留非游戏阶段名称', () =>
   assert.equal(response({ status: 'PASS', work }).metadata.workflowView.phaseLabel, '玩法与题材立项');
   assert.equal(response({ status: 'PASS', work: { ...work, stack: 'flutter' } }).metadata.workflowView.phaseLabel, '商业立项');
   assert.equal(response({ status: 'PASS', work: { ...work, stageId: 'release', globalState: 'RELEASE_APPROVAL_REQUIRED' } }).metadata.progress, '进度 发布·待确认');
+  assert.equal(response({ status: 'PASS', work: { ...work, workItemType: 'RELEASE', stageId: 'release',
+    releaseIntent: 'prepare', globalState: 'IMPLEMENTING' } }).metadata.progress, '进度 8·进行中');
   assert.equal(response({ status: 'PASS', work: { ...work, stageId: 'cross-module-integration', globalState: 'INTEGRATING' } }).metadata.progress, '进度 6·集成中');
   assert.equal(response({ status: 'PASS', work: { ...work, stageId: 'global-integration-validation', globalState: 'COMPLETE' } }).metadata.progress, '进度 7·已完成');
   assert.equal(response({ status: 'PASS', work: { ...work, stageId: 'unknown' } }).metadata.progress, '进度 未登记');

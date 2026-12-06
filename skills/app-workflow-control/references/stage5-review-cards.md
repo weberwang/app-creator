@@ -15,7 +15,7 @@
 | V2 | 正式出稿前的布局草图和参考，多状态完成草图确认，单状态可使用本地参考继续 | `show_v2_sketch_review` |
 | V2 | 正式效果图、Figma 候选和适用的场景方向稿 | `show_stage5_review`，类型 `formal-design` |
 | V3 | 第一次审阅，调整或删除编号拆解项 | `show_v3_decomposition_review`，类型 `decomposition` |
-| V3 | 第二次审阅，调整布局树、相对停靠和尺寸 | `show_v3_layout_review`，类型 `layout` |
+| V3 | 第二次审阅，按设计稿编号调整父级、相对停靠和尺寸 | `show_v3_layout_review`，类型 `layout` |
 | V4 | 本批每张正式图片与每个正式 3D 模型 | `show_v4_asset_review`，类型 `asset-review` |
 | V4 | Meshy 原始低模、Blender 低模与 UV、本地 PBR 与法线贴图 | [Meshy 三步审阅](#meshy-production-reviews)，依次用三张 `asset-review` 卡 |
 | V4 | 单个帧动画的预览、选帧、编辑、导出和确认 | `show_v4_frame_animation_review`，类型 `frame-animation` |
@@ -73,7 +73,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 用 `mode: "all"`，在 `items` 的首个图片条目放本批实际布局图并关联布局节点、决策和上游参考。每个审阅范围的两张卡共用同一个 `reviewId`。填 `v3.canvas` 及 `v3.decompositionReview: {path,sha256}`，后者指向本 Work Item 同一范围已通过专用卡片确认的拆解清单。任何拆解清单或其有效确认变化后，须核对并重新送审布局。
 
-从实际布局节点填 `v3.nodes`。每个节点提供 `id`、`title`、`parentId` 和下表属性。节点与已确认的拆解元素按 `id` 一一对应，包含适用的结构容器，`parentId: null` 表示以画布为父级。卡片中拖放可调整父子关系，也可直接选择新父级。标注图保留供前后对照，布局预览随草稿编辑更新。
+从实际布局节点填 `v3.nodes`。每个节点提供 `id`、`title`、`parentId` 和下表属性。节点与已确认的拆解元素按 `id` 一一对应，包含适用的结构容器，`parentId: null` 表示以画布为父级。点击左侧已确认设计稿上的编号，在右侧属性面板选择父级并编辑变换。缺少图上编号时，可用左侧的节点选择器切换。
 
 | 属性 | 含义 |
 | --- | --- |

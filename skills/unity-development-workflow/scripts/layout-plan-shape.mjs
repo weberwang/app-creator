@@ -245,9 +245,32 @@ function checkTextAttributes(attributes, path, errors) {
   });
 }
 
+/** 检查经 V3 确认的 Unity 原生属性，防止交接时丢失轴或未经声明的字段。 */
+function checkRectTransform(value, path, errors) {
+  const keys = ["anchorMin", "anchorMax", "pivot", "anchoredPosition", "sizeDelta", "anchoredPositionZ", "localEulerAngles", "localScale"];
+  if (!checkObject(value, path, new Set(keys), keys, errors)) return;
+  for (const name of ["anchorMin", "anchorMax", "pivot", "anchoredPosition", "sizeDelta", "localEulerAngles", "localScale"]) {
+    const length = ["localEulerAngles", "localScale"].includes(name) ? 3 : 2;
+    const vector = value[name];
+    if (!Array.isArray(vector) || vector.length !== length || vector.some((n) => typeof n !== "number" || !Number.isFinite(n))) {
+      addError(errors, `${path}.${name}`, `必须包含 ${length} 个有限数字`);
+      continue;
+    }
+    if (["anchorMin", "anchorMax", "pivot"].includes(name) && vector.some((n) => n < 0 || n > 1)) {
+      addError(errors, `${path}.${name}`, "必须在 0 至 1 之间");
+    }
+  }
+  if (Array.isArray(value.anchorMin) && Array.isArray(value.anchorMax)
+      && value.anchorMin.length === 2 && value.anchorMax.length === 2
+      && value.anchorMin.some((v, axis) => v > value.anchorMax[axis])) {
+    addError(errors, path, "最小锚点不能大于最大锚点");
+  }
+  checkNumber(value.anchoredPositionZ, `${path}.anchoredPositionZ`, errors);
+}
+
 /** 检查单个计划节点，targetBounds 是可选派生字段。 */
 function checkNode(value, path, errors, textStyles) {
-  const keys = new Set(["id", "decompositionElementId", "parentElementId", "semanticGrouping", "renderKind", "bounds", "layoutBinding", "targetBounds", "expectedActive", "nineSlice", "textStyle"]);
+  const keys = new Set(["id", "decompositionElementId", "parentElementId", "semanticGrouping", "renderKind", "bounds", "layoutBinding", "rectTransform", "targetBounds", "expectedActive", "nineSlice", "textStyle"]);
   const required = ["id", "decompositionElementId", "parentElementId", "semanticGrouping", "renderKind", "bounds", "layoutBinding"];
   if (!checkObject(value, path, keys, required, errors)) return;
 
@@ -262,6 +285,7 @@ function checkNode(value, path, errors, textStyles) {
   checkString(value.renderKind, `${path}.renderKind`, errors, new Set(["SPRITE", "STRUCTURE", "TEXT", "BACKGROUND"]));
   checkRect(value.bounds, `${path}.bounds`, errors);
   checkLayoutBinding(value.layoutBinding, `${path}.layoutBinding`, errors);
+  if (value.rectTransform !== undefined) checkRectTransform(value.rectTransform, `${path}.rectTransform`, errors);
   if (value.targetBounds !== undefined) checkRect(value.targetBounds, `${path}.targetBounds`, errors);
   if (value.expectedActive !== undefined && typeof value.expectedActive !== "boolean") addError(errors, `${path}.expectedActive`, "必须是布尔值");
   if (value.nineSlice !== undefined) checkNineSlice(value.nineSlice, `${path}.nineSlice`, errors);

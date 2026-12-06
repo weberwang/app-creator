@@ -26,7 +26,7 @@ const SHOW_ASSETS = 'show_v4_asset_review';
 const SHOW_ANIMATION = 'show_v4_frame_animation_review';
 const V3_SHOW = {
   show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '在设计原图展示交互编号，支持点击编号查看、修改、删除及整卡确认。' },
-  show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '在已有拆解确认时，展示可编辑布局树、锚点、相对位置及尺寸。' },
+  show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。' },
 };
 const READ = 'read_stage5_review';
 const SUBMIT = 'submit_stage5_review';
@@ -122,9 +122,10 @@ export const stage5ReviewTools = [
     _meta: appOnly,
   },
   {
-    name: IMAGE, title: '读取审阅图片', description: '按卡片令牌读取同一审阅项的图片。',
+    name: IMAGE, title: '读取审阅图片', description: '按卡片令牌读取审阅项图片或布局关联的已确认设计稿。',
     inputSchema: {
-      type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, itemId: { type: 'string' } },
+      type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, itemId: { type: 'string' },
+        source: { enum: ['approved-design'] } },
       required: ['token', 'itemId'], additionalProperties: false,
     },
     annotations: { readOnlyHint: true }, _meta: appOnly,
@@ -402,7 +403,7 @@ function panelState(binding, content, slot, token) {
   // 只在展示投影中添加 HTML，结构化修改和持久化决定仍使用原始说明。
   const v3 = content.v3?.elements ? { ...content.v3, elements: content.v3.elements.map((entry) => ({
     ...entry, ...(entry.description !== undefined && { descriptionHtml: renderWorkshopMarkdown(entry.description) }),
-  })) } : content.v3;
+  })) } : content.designSource ? { ...content.v3, design: content.designSource.preview } : content.v3;
   return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
@@ -483,10 +484,10 @@ function readBinding(token) {
   return binding;
 }
 
-/** 布局与拆解共用同一范围标识，并使用当前已确认的完整元素集。 */
-function approvedDecomposition(repo, workItemPath, work, layout, reviewId) {
+/** 布局复用同一范围内已确认的设计原图、画布及原始拆解编号。 */
+function approvedDecomposition(repo, workItemPath, work, layout, reviewId, verifyFiles) {
   const reference = layout.decompositionReview;
-  const source = loadManifest(repo, work, reference.path, 'decomposition');
+  const source = loadManifest(repo, work, reference.path, 'decomposition', verifyFiles);
   if (source.manifest.reviewId !== reviewId) throw new WorkflowError('布局与拆解必须属于同一审阅范围');
   if (source.ref.sha256 !== reference.sha256) throw new WorkflowError('布局关联的拆解清单已变化，请重新确认拆解');
   const binding = bindingFor(repo, workItemPath, work, source.ref, source.manifest);
@@ -496,7 +497,10 @@ function approvedDecomposition(repo, workItemPath, work, layout, reviewId) {
   if (source.v3.elements.length !== nodeIds.size || source.v3.elements.some(({ id }) => !nodeIds.has(id))) {
     throw new WorkflowError('布局节点必须与当前确认的拆解元素一一对应');
   }
-  return slot.decisionRef;
+  const item = source.manifest.items.find(({ id, image }) => id === 'approved-v2-source' && image);
+  const designSource = item && { image: item.image, preview: { itemId: item.id, canvas: source.v3.canvas,
+    elements: source.v3.elements.map(({ id, number, title, bounds }) => ({ id, number, title, bounds })) } };
+  return { decisionRef: slot.decisionRef, designSource };
 }
 
 /** 工具传参只影响当前项目和已登记的单个工作项。 */
@@ -507,7 +511,13 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const content = loadManifest(root, work, args.manifestPath, kind, verifyFiles);
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
   if (binding.kind === 'layout') {
-    binding.decompositionDecisionRef = approvedDecomposition(root, workItemPath, work, content.v3, binding.reviewId);
+    const { decisionRef, designSource } = approvedDecomposition(root, workItemPath, work, content.v3, binding.reviewId, verifyFiles);
+    binding.decompositionDecisionRef = decisionRef;
+    content.designSource = designSource;
+    // 同一原图在节点编辑区展示一次，材料专用的其它图片继续由各自标签展示。
+    if (designSource) for (const [index, item] of content.manifest.items.entries()) {
+      if (item.image?.sha256 === designSource.image.sha256) content.items[index].shownInLayout = true;
+    }
   }
   return { root, workItemPath, work, content, binding };
 }
@@ -864,7 +874,7 @@ async function submit(args, signal) {
   });
 }
 
-/** 图片读取只接受当前清单中的项，且响应只含实际图像字节。 */
+/** 图片读取只接受当前清单或已确认拆解绑定的图像引用。 */
 function readImage(args) {
   const binding = readBinding(args.token);
   const { current, content } = boundState(binding, false);
@@ -872,8 +882,12 @@ function readImage(args) {
     throw new WorkflowError('V3 拆解卡只提供已确认的设计原图');
   }
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
-  if (!item?.image) throw new WorkflowError('当前审阅项没有图片');
-  const { bytes } = readReferenced(current.repo, item.imagePreview ?? item.image, '审阅图片', 15 * 1024 * 1024);
+  const design = content.designSource;
+  const image = args.source === 'approved-design'
+    ? (design?.preview.itemId === args.itemId ? design.image : undefined)
+    : item?.imagePreview ?? item?.image;
+  if (!image) throw new WorkflowError('当前审阅项没有图片');
+  const { bytes } = readReferenced(current.repo, image, '审阅图片', 15 * 1024 * 1024);
   return { mimeType: imageType(bytes), data: bytes.toString('base64') };
 }
 

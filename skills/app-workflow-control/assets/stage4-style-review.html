@@ -643,7 +643,7 @@
       return label;
     }
 
-    /** 摘要使用服务端安全渲染结果，来源和标签继续按文本展示。 */
+    /** 只展示调研结论及其标签，原始来源随方案在后台核对。 */
     function renderResearch(research) {
       const rows = research.entries.map((item) => {
         const row = document.createElement('li');
@@ -652,11 +652,9 @@
           label.textContent = `${item.label}：`;
           const summary = document.createElement('div');
           renderWorkshopReviewMarkdown(summary, item.summaryHtml, item.summary);
-          const source = document.createElement('span');
-          source.textContent = item.source ? `（来源：${item.source}）` : '';
-          row.append(label, summary, source);
+          row.append(label, summary);
         } else {
-          row.textContent = `${item.label}：${item.summary}${item.source ? `（来源：${item.source}）` : ''}`;
+          row.textContent = `${item.label}：${item.summary}`;
         }
         return row;
       });

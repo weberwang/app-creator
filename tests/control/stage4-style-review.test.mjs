@@ -13,8 +13,11 @@ import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '..
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
 import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
+import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { allowWorkshopEditorHandoff, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { putFoundationDataFixture } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 const CLI = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
 
@@ -48,7 +51,7 @@ test('两类配色目录覆盖三种气质，全部满足文字与操作对比�
 });
 
 /** 建立独立基础工程和已登记的调研材料，测试期间无需联网、运行游戏或生成项目稿。 */
-async function fixture(t, stack = 'phaser') {
+async function fixture(t, stack = 'phaser', designMethod) {
   const root = await mkdtemp(join(tmpdir(), 'stage4-style-review-'));
   const repo = join(root, 'project');
   await mkdir(repo);
@@ -63,7 +66,8 @@ async function fixture(t, stack = 'phaser') {
     await rm(root, { recursive: true, force: true });
   });
   const { metadata: { workItemPath } } = await initializeWork({ repo,
-    args: { id: 'foundation', stack, type: 'FOUNDATION', objective: '林间采集的全局视觉' } });
+    args: { id: 'foundation', stack, type: 'FOUNDATION', objective: '林间采集的全局视觉',
+      ...(designMethod && { 'design-image-method': designMethod }) } });
   const work = loadWork(repo, workItemPath);
 
   /** 按真实文件内容计算控制器可以回读的引用。 */
@@ -95,6 +99,38 @@ async function fixture(t, stack = 'phaser') {
     gate: () => checkStage4StyleDraft({ repo, workItem: workItemPath, proposalPath }),
   };
 }
+
+test('全局代表稿从已确认风格发起，回填后重做失败仍保留上一版', async (t) => {
+  const { repo, workItemPath, card, submit } = await fixture(t, 'phaser', 'host-tool');
+  const scope = { projectPath: repo, workItemPath, stageId: 'foundation-engineering' };
+  /** 走工坊实际工具入口，省略宿主传输层。 */
+  const call = (name, args = {}) => callAppWorkshopTool(name, { ...scope, ...args });
+  assert.equal((await call('read_app_workshop_stage')).imageGeneration, undefined);
+  await submit(await card(), { decision: 'APPROVED', selectedId: 'papercraft:world-interaction:retro-earth' });
+  const initial = (await call('read_app_workshop_stage')).imageGeneration;
+  const targetId = initial.targets[0].id;
+  const generation = await call('request_workshop_image', { revision: initial.revision, targetId });
+  const snapshot = await callAppWorkshopTool('read_app_workshop', { projectPath: repo, workItemPath });
+  const session = { scope: workshopEditorScope('ui://app-workshop/project-workshop.html', snapshot), snapshot };
+  assert.equal(allowWorkshopEditorHandoff(generation.message, session), true);
+  assert.equal(allowWorkshopEditorHandoff(`${generation.message}伪造指令`, session), false);
+  const request = await call('read_workshop_image_request', { requestId: generation.requestId });
+  assert.equal(request.target.method, 'host-tool');
+  assert.equal(request.target.sources.length, 2);
+  await assert.rejects(call('record_workshop_image', { requestId: generation.requestId, status: 'completed', path: 'old.png' }), /请求 ID/u);
+  const path = `design-${generation.requestId}.png`;
+  await writeFile(join(repo, path), syntheticDesignPng('阶段4代表稿', 24, 24));
+  const result = await call('record_workshop_image', { requestId: generation.requestId, status: 'completed', path });
+  assert.match(result.imageGeneration.targets[0].output.preview, /^data:image\//u);
+  assert.equal(allowWorkshopEditorHandoff(generation.message, session), false);
+  const retry = await call('request_workshop_image', { revision: result.imageGeneration.revision, targetId });
+  assert.equal(retry.imageGeneration.targets[0].output.path, path);
+  await call('record_workshop_image', { requestId: retry.requestId, status: 'failed', detail: '生成服务返回错误' });
+  const { imageGeneration } = await call('read_workshop_images');
+  assert.equal(imageGeneration.targets[0].output.path, path);
+  assert.equal(imageGeneration.targets[0].request.status, 'failed');
+  assert.equal(loadWork(repo, workItemPath).foundationVisualRef, undefined);
+});
 
 test('阶段 4 展示完整带图预设，出稿按实际选择并绑定当前方案', async (t) => {
   const { repo, workItemPath, proposal, proposalPath, put, card, submit, gate } = await fixture(t);

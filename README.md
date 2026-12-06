@@ -1,6 +1,6 @@
 # App 制作工坊
 
-App 制作工坊是 Codex 插件，提供从立项、产品定义、架构和功能实现到模块集成与整体验收的七阶段工作流。插件内置统一入口、九个技术栈、流程控制器和工坊审阅卡片。
+App 制作工坊是 Codex 插件，覆盖从立项、产品定义、架构和功能实现到整体验收、接入平台的八阶段工作流。插件内置统一入口、九个技术栈、流程控制器和工坊审阅卡片。
 
 你可以用自然语言描述想做的游戏、应用或服务器，由统一入口组织产品、架构、玩法、视觉、资源和测试。可见对象共用 V1–V5，各技术栈沿用自身工程规则。Node.js 无界面服务器使用非视觉模块和集成流程。
 
@@ -47,7 +47,7 @@ codex plugin add app-creator-workshop@app-creator
 
 安装后，用 Codex 打开目标项目，在聊天中调用 `$app-creator-workshop:app-creator-workflow`。从旧版迁移时，确认新市场中的插件可用后，可以移除旧插件和旧市场注册。已有的 `.workflow-control/` 工作流记录可继续使用。
 
-在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从该项目的 `.workflow-control/` 读取工作项，并在聊天中展示七个研发阶段的审阅结果。点击卡片上的「打开工坊编辑器」，在本机浏览器编辑、提交、统一确认，或预览并确认单卡重置。统一确认保存后，工坊通过原预览卡通知当前聊天继续。编辑时请保留原预览卡打开。[审阅操作](skills/app-workflow-control/references/stage5-review-cards.md)
+在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从 `.workflow-control/` 读取审阅结果及平台准备记录。点击卡片上的「打开工坊编辑器」，可在本机浏览器提交、统一确认或重置原有审阅。阶段 8 可在卡片里回填平台材料并发起准备或导出请求。[审阅操作](skills/app-workflow-control/references/stage5-review-cards.md) · [平台审阅卡](skills/app-workflow-control/references/platform-release-review.md)
 
 在本机 Orca 1.4.291 的 Codex 聊天使用 Orca 原生插件。送审时自动打开右侧「App 制作工坊」，可查看、编辑和确认，提交结果交回发起审阅的 Orca 聊天。[Orca 聊天审阅](skills/app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)
 
@@ -68,7 +68,7 @@ codex plugin add app-creator-workshop@app-creator
 - **按需处理音频**：非游戏客户端按[App 音频工作流](skills/app-domain-toolkit/references/app-audio.md)区分提示、播放、录音／语音和平台通知，无需求则跳过；游戏按[音效生产流程](skills/app-audio/references/sfx-production.md)设计与制作适用素材。分别记录文件技术、实际运行与用户听感，不默认增加声音或后台能力。
 - **组织跨场景功能**：明确导航框架、主页、共享路由和弹窗的职责，复用共享实现并验证实际组合。
 - **持续交付**：支持局部修复、功能增量、质量审核、项目整理和发布准备，保留继续工作所需的有效记录。
-- **接入渠道**。按选定目标核对 SDK、构建、资料与上线要求，覆盖 Steam、itch.io、YouTube Playables、CrazyGames、微信／抖音小游戏、TapTap 及移动商店。[渠道接入规范](skills/app-release/references/channel-platform-integration.md)
+- **接入渠道**。在第 8 阶段切换平台标签，预览与回填材料、检查 SDK，并在当前模式的必需项齐全后导出候选。覆盖 Steam、itch.io、YouTube Playables、CrazyGames、微信／抖音小游戏、TapTap、Google Play 和 App Store。[平台审阅卡](skills/app-workflow-control/references/platform-release-review.md) · [渠道接入规范](skills/app-release/references/channel-platform-integration.md)
 - **发布 YouTube Playables**。准备 Web SDK、ZIP、Test Suite 验证与开发者门户提审资料。[YouTube Playables 接入与发布](skills/app-release/references/channel-platforms/youtube-playables.md)
 - **发布与运营 TapTap**。运行时覆盖 Unity C#、三引擎 Tap 小游戏 TypeScript 和 Node.js 协议。通过官方 CLI 管理资料、包体、审核、测试及运营。[运行时与代码复用](skills/app-release/references/taptap-runtime-integration.md) · [材料与政策](skills/app-release/references/taptap-materials-policy.md) · [官方 CLI](skills/app-release/references/channel-platforms/taptap.md)
 - **选择 SDK**：所有渠道先[列必接项、集中多选并等待确认](skills/app-release/references/channel-sdk-selection.md)，再按引擎／语言统一复用代码接入；已有明确选择直接沿用，广告聚合互斥、必要依赖与材料一并说明，未确认不默认安装或接线。

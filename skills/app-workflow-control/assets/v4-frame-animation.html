@@ -36,7 +36,6 @@
     .fields label, .fields input { display: block; width: 100%; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
     .notice { min-height: 1.5em; overflow-wrap: anywhere; }
-    .files { max-height: 120px; overflow: auto; overflow-wrap: anywhere; padding-left: 20px; }
     [hidden] { display: none !important; }
     @media (max-width: 650px) { main { padding: 12px; } .columns { grid-template-columns: 1fr; } }
   </style>
@@ -72,7 +71,6 @@
     <p id="rotation-help" class="muted workshop-editor-only"></p>
     <div class="actions"><button id="export" type="button">导出图集</button></div>
     <p id="export-status" class="notice" role="status"></p>
-    <ul id="export-files" class="files"></ul>
     <section id="review-materials" aria-label="审阅方案" hidden></section>
     <p id="status" class="muted"></p>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
@@ -87,7 +85,7 @@
 <script>
 'use strict';
 const ids = ['connection', 'review', 'title', 'meta', 'frames', 'frame-title', 'image-status', 'preview', 'image', 'image-retry',
-  'play', 'offset-x', 'offset-y', 'offset-warning', 'rotation-label', 'rotation', 'rotation-help', 'export', 'export-status', 'export-files',
+  'play', 'offset-x', 'offset-y', 'offset-warning', 'rotation-label', 'rotation', 'rotation-help', 'export', 'export-status',
   'review-materials', 'status', 'notice', 'feedback', 'approve'];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const pending = new Map();
@@ -122,7 +120,7 @@ function request(method, params) {
   });
 }
 
-/** 用户提供的名称、反馈和文件路径只作为文本写入界面。 */
+/** 用户提供的名称和反馈只作为文本写入界面。 */
 function make(tag, value) {
   const node = document.createElement(tag);
   if (value !== undefined) node.textContent = value;
@@ -133,8 +131,8 @@ function make(tag, value) {
 function renderMaterials(items) {
   const sections = [];
   for (const item of items || []) {
-    if (!item.description && !item.artifacts?.length && !item.children?.length) continue;
     const section = make('section');
+    let hasPreview = false;
     for (const entry of [item, ...(item.children || [])]) {
       const body = make('div');
       body.append(make(entry === item ? 'h2' : 'h3', entry.title));
@@ -143,18 +141,13 @@ function renderMaterials(items) {
         renderWorkshopReviewMarkdown(description, entry.descriptionHtml, entry.description);
         body.append(description);
       }
-      for (const artifact of entry.artifacts || []) {
-        const row = make('div', artifact.path);
-        if (typeof artifact.html === 'string') {
-          const markdown = make('div');
-          renderWorkshopReviewMarkdown(markdown, artifact.html);
-          row.append(markdown);
-        }
-        body.append(row);
-      }
+      const hasAttachments = renderWorkshopReviewAttachments(body, entry.artifacts);
+      const hasContent = Boolean(entry.description) || hasAttachments;
+      if (entry !== item && !hasContent) continue;
+      hasPreview ||= hasContent;
       section.append(body);
     }
-    sections.push(section);
+    if (hasPreview) sections.push(section);
   }
   el['review-materials'].replaceChildren(...sections);
   el['review-materials'].hidden = sections.length === 0;
@@ -173,7 +166,6 @@ function invalidateExport() {
   exported = undefined;
   exportKey = undefined;
   el['export-status'].textContent = '帧内容已调整，请重新导出。';
-  el['export-files'].replaceChildren();
 }
 
 /** 已确认或提交返工后禁止继续修改审阅结果。 */
@@ -198,12 +190,10 @@ function status() {
   el['offset-y'].disabled = busy || complete;
 }
 
-/** 显示实际图集文件及随包提供的引擎适配器。 */
+/** 以导出数量和适配器说明结果，确认流程仍绑定实际导出记录。 */
 function showExport() {
-  el['export-files'].replaceChildren();
   if (!exported) return;
-  el['export-status'].textContent = `已导出 ${exported.frameCount} 帧，旋转排布 ${exported.rotatedCount} 帧。已包含 ${exported.target} 适配器。导出记录 ${exported.exportRef.path}`;
-  for (const file of exported.files || []) el['export-files'].append(make('li', file.path));
+  el['export-status'].textContent = `已导出 ${exported.frameCount} 帧，旋转排布 ${exported.rotatedCount} 帧。已包含 ${exported.target} 适配器。`;
 }
 
 /** 确保只接受宿主返回的位图数据。 */

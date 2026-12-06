@@ -125,10 +125,10 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
     assert.equal(name, 'read_app_workshop_stage');
     assert.equal(params.workItemPath, work.path);
     return { stageId: work.stageId,
-      reviews: [{ id: 'now', title: '风格', decision: 'PENDING', workItemPath: work.path, resetReason: '当前审阅尚无决定。' },
+      reviews: [{ id: 'now', title: '风格', decision: 'PENDING', workItemPath: work.path, reviewPath: 'review/stage4.json', resetReason: '当前审阅尚无决定。' },
         { id: 'ready', title: '交付物', decision: 'APPROVED', resettable: true, workItemPath: work.path }],
-      outputs: [{ category: 'stage4-design', kind: 'image', title: '候选', imageData: 'data:image/png;base64,AAAA' },
-        { kind: 'markdown', title: '结果', html: '<p>已回读</p>' }] };
+      outputs: [{ category: 'stage4-design', kind: 'image', title: '候选', path: 'evidence/design.png', imageData: 'data:image/png;base64,AAAA' },
+        { kind: 'markdown', title: '结果', path: 'evidence/report.md', html: '<p>已回读</p>' }] };
   }
   mount({ callTool, projectPath: 'project', snapshot: { current: work, selection: 'selected',
     workItems: [work], stages: [{ id: work.stageId, number: 4, label: '基础工程' }] } });
@@ -137,6 +137,9 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
   assert.equal(get('workshop-design-group').hidden, false);
   assert.equal(get('workshop-design-outputs').children[0].children[1].tag, 'img');
   assert.equal(get('workshop-outputs').children[0].children[1].innerHTML, '<p>已回读</p>');
+  assert.equal(get('workshop-outputs').children[0].children.length, 2);
+  assert.equal(get('workshop-design-outputs').children[0].children.length, 2);
+  assert.equal(get('workshop-preview-content').children[0].children.length, 3);
   const stageButton = get('workshop-stage-reset');
   assert.equal(stageButton.hidden, false);
   assert.equal(stageButton.disabled, false);
@@ -160,7 +163,7 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
   assert.equal(get('workshop-design-outputs').children.length, 1);
 });
 
-test('视觉模块的摘要、图片和折叠记录随阶段切换更新', async () => {
+test('视觉模块的摘要和图片随阶段切换更新，原始记录路径不进入卡片', async () => {
   const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '模块', visualStage: 'V2' };
   const snapshot = { current: work, selection: 'selected', workItems: [work],
     stages: [{ id: work.stageId, number: 5, label: '模块实现' }, { id: 'global-baseline', number: 3, label: '技术方案' }] };
@@ -173,7 +176,7 @@ test('视觉模块的摘要、图片和折叠记录随阶段切换更新', async
       summaries: [{ title: '设计摘要', text: '<b>纯文本</b>', items: ['状态一', '状态二'] }],
       records: [{ title: '设计清单', path: 'plans/design.json' }],
       outputs: [{ kind: 'markdown', title: '说明', html: '<p>方案</p>' },
-        { kind: 'image', title: '设计稿', imageData: 'data:image/png;base64,AAAA' }] };
+        { kind: 'image', path: 'plans/fallback.png', imageData: 'data:image/png;base64,AAAA' }] };
   }
   mount({ callTool, snapshot, projectPath: 'project' });
   await wait();
@@ -181,13 +184,9 @@ test('视觉模块的摘要、图片和折叠记录随阶段切换更新', async
   assert.equal(outputs.children[0].children[1].textContent, '<b>纯文本</b>');
   assert.deepEqual(outputs.children[0].children[2].children.map(({ textContent }) => textContent), ['状态一', '状态二']);
   assert.equal(outputs.children[1].children[1].tag, 'img');
+  assert.equal(outputs.children[1].children[0].textContent, '设计稿');
   assert.equal(outputs.children[2].children[1].innerHTML, '<p>方案</p>');
-  const records = outputs.children[3];
-  assert.equal(records.tag, 'details');
-  assert.ok(!records.open);
-  assert.equal(records.children[0].textContent, '原始记录（1）');
-  assert.equal(records.children[1].children[0].children[0].textContent, '设计清单 · design.json');
-  assert.equal(records.children[1].children[0].children[1].textContent, 'plans/design.json');
+  assert.equal(outputs.children.length, 3);
   get('workshop-stages').children[1].children[0].listeners.get('click')();
   assert.equal(outputs.children.length, 0);
   await wait();

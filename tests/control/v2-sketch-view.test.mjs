@@ -163,6 +163,7 @@ test('显示方案与参考说明使用服务端渲染的 Markdown', async () =>
   await open(panel, state);
   assert.equal(panel.getNode('summary').innerHTML, '<p><strong>表单</strong></p>');
   assert.equal(panel.getNode('research-entries').children[0].children[1].innerHTML, '<p><em>参考说明</em></p>');
+  assert.equal(panel.getNode('research-entries').children[0].children.length, 2);
 });
 
 test('外部来源和重复结果不能替换当前草图', async () => {

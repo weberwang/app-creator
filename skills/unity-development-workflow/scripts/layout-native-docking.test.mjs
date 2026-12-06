@@ -277,3 +277,61 @@ test('行为与回退字段被正式布局 schema 和实际入口同时接受，
   assert.equal(validate(plan), false);
   assert.match(validateUiLayoutPlan(plan).join('\n'), /positionDriver/);
 });
+
+test('已确认 RectTransform 的全部原生分量可进入计划并回读验证', () => {
+  const source = createPlan();
+  const node = source.nodes[0];
+  node.rectTransform = {
+    anchorMin: [.5, .5], anchorMax: [.5, .5], pivot: [.5, .5],
+    anchoredPosition: [12, -5], sizeDelta: [120, 70], anchoredPositionZ: 7,
+    localEulerAngles: [10, 20, 30], localScale: [1, 2, 3],
+  };
+  assert.deepEqual(validateUiLayoutPlan(source), []);
+  const schema = JSON.parse(readFileSync(new URL('../schemas/ui-layout-plan.schema.json', import.meta.url), 'utf8'));
+  const common = JSON.parse(readFileSync(new URL('../schemas/common.schema.json', import.meta.url), 'utf8'));
+  const ajv = new Ajv2020({ strict: false }); addFormats(ajv); ajv.addSchema(common);
+  const validate = ajv.compile(schema);
+  assert.equal(validate(source), true, JSON.stringify(validate.errors));
+  const plan = deriveUiLayoutPlan(source);
+  const report = createReport(plan);
+  const actual = report.measurements[0].componentSnapshot.rectTransform;
+  Object.assign(actual, {
+    sizeDelta: { x: 120, y: 70 }, anchoredPosition: { x: 12, y: -5 },
+    anchoredPositionZ: 7, localEulerAngles: { x: 370, y: 20, z: 30 },
+    localScale3D: { x: 1, y: 2, z: 3 },
+  });
+  assert.deepEqual(validateUiLayoutRuntime(plan, report), []);
+  actual.anchoredPositionZ = 8;
+  actual.localEulerAngles.y = 22;
+  actual.localScale3D.z = 4;
+  assert.match(validateUiLayoutRuntime(plan, report).join('\n'),
+    /RectTransform.anchoredPositionZ.*不一致/);
+  assert.match(validateUiLayoutRuntime(plan, report).join('\n'),
+    /RectTransform.localEulerAngles.*不一致/);
+  assert.match(validateUiLayoutRuntime(plan, report).join('\n'),
+    /RectTransform.localScale.*不一致/);
+  actual.anchoredPositionZ = 7;
+  delete actual.localScale3D;
+  assert.match(validateUiLayoutRuntime(plan, report).join('\n'), /RectTransform.localScale.*不一致/);
+  const invalid = structuredClone(source);
+  invalid.nodes[0].rectTransform.unexpected = 1;
+  assert.equal(validate(invalid), false);
+  assert.match(validateUiLayoutPlan(invalid).join('\n'), /未声明字段/);
+  invalid.nodes[0].rectTransform = { ...source.nodes[0].rectTransform, anchorMin: [0, .5] };
+  assert.match(validateUiLayoutPlan(invalid).join('\n'), /锚点不能大于|anchorMin.*不一致/);
+});
+
+test('RectTransform 运行采集 schema 接受三维原生字段并拒绝未知属性', () => {
+  const schema = JSON.parse(readFileSync(new URL('../schemas/layout-measurement.schema.json', import.meta.url), 'utf8'));
+  const common = JSON.parse(readFileSync(new URL('../schemas/common.schema.json', import.meta.url), 'utf8'));
+  const ajv = new Ajv2020({ strict: false }); addFormats(ajv); ajv.addSchema(common); ajv.addSchema(schema);
+  const validate = ajv.compile({ $ref: schema.$id + '#/$defs/rectTransformSnapshot' });
+  const vector = { x: 0, y: 0 };
+  const measurement = { anchorMin: vector, anchorMax: vector, pivot: vector, sizeDelta: vector,
+    anchoredPosition: vector, anchoredPositionZ: 0, localEulerAngles: { x: 0, y: 0, z: 90 },
+    localScale: { x: 1, y: 1 }, localScale3D: { x: 1, y: 1, z: 1 },
+    localSize: { width: 10, height: 10 }, drivenBy: '' };
+  assert.equal(validate(measurement), true, JSON.stringify(validate.errors));
+  measurement.localEulerAngles.w = 1;
+  assert.equal(validate(measurement), false);
+});

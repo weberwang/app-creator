@@ -13,7 +13,7 @@ import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
-import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
+import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { bindImplementation, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 
@@ -103,12 +103,14 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const architectureTarget = { workItemPath: projectPath, architecturePath };
   const globalDataPath = 'plans/global-data.json';
   const globalData = { schemaVersion: '1.0', scope: 'global', projectId: base.projectId, stack: 'phaser',
-    dataLayer: { records: [{ id: 'progress', name: '玩家进度', fields: [
+    checkedFlows: [{ id: 'restore', description: '重启后可恢复关卡和余额' }],
+    dataLayer: { records: [{ id: 'progress', name: '玩家进度', verification: 'restore', fields: [
       { id: 'coins', name: '金币', type: '整数', meaning: '当前余额' },
       { id: 'level', name: '关卡', type: '标识', meaning: '当前关卡' },
     ] }] } };
   const link = '[全局数据实体草案](../plans/global-data.json)';
-  const globalDataRef = write(repo, globalDataPath, globalData);
+  const globalDataText = `\uFEFF${JSON.stringify(globalData)}`;
+  const globalDataRef = write(repo, globalDataPath, globalDataText);
   const draft = write(repo, architecturePath, [
     '# 技术方案', '采矿、撤离和显示挂载。', '', '## 模块接口', '采矿模块和撤离接口。', '',
     '## 全局数据', '| 数据实体 | 所有者 |', '| --- | --- |', '| 玩家进度 | **进度服务** |',
@@ -146,10 +148,29 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(JSON.parse(readFileSync(originalBinding.path, 'utf8')).scope, originalBinding.scope);
   const feedbackText = '补充撤离失败后的恢复规则\n删除「玩家进度」[global-entity:progress]';
   const submission = { token: card.token, decision: 'REJECTED', feedback: feedbackText };
-  const feedback = await withWorkshopTabSubmission(submission, () => {
-    return callStage3ReviewTool(repo, 'submit_stage3_review', submission);
-  });
+  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', submission), /先在实体卡确认删除影响/u);
+  const { token } = card;
+  const { id } = deletion.edits[0];
+  const checked = await callStage3DeletionTool('read_stage3_entity_deletions', { token });
+  assert.deepEqual(checked.globalDataDraftRef, globalDataRef);
+  const prepared = await callStage3DeletionTool('prepare_stage3_entity_deletion', { token, id, impacts: [
+    { id: 'progress', function: '恢复玩家进度', design: '关卡存档模型', acceptance: '重启后可恢复关卡和余额',
+      takeover: '由关卡模块存储并恢复关卡和余额', entries: [{ kind: 'flow', id: 'restore' }] },
+  ] });
+  assert.equal(readFileSync(join(repo, globalDataPath), 'utf8'), globalDataText);
+  const { version: planVersion } = prepared.edits[0].deletionPlan;
+  const confirmImpact = { token, id, planVersion, cancelImpactIds: [] };
+  await assert.rejects(callStage3DeletionTool('approve_stage3_entity_deletion', {
+    ...confirmImpact, planVersion: 'stale',
+  }), /已变化/u);
+  await assert.rejects(callStage3DeletionTool('approve_stage3_entity_deletion', {
+    ...confirmImpact, cancelImpactIds: ['unlisted'],
+  }), /无效或重复/u);
+  await callStage3DeletionTool('approve_stage3_entity_deletion', confirmImpact);
+  const feedback = await callStage3ReviewTool(repo, 'submit_stage3_review', submission);
   assert.equal(feedback.feedback, feedbackText);
+  assert.deepEqual(feedback.deletionPlans[0].approval.cancelImpactIds, []);
+  assert.equal(feedback.deletionPlans[0].impacts[0].takeover, '由关卡模块存储并恢复关卡和余额');
   architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${link}`);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
   const oldFieldsCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
@@ -157,7 +178,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   write(repo, globalDataPath, { ...globalData, version: 2 });
   await assert.rejects(saveWorkshopReviewTab({ token: oldFieldsCard.token, id: 'global-entity:progress', operation: 'delete' }), /方案.*已变化/);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: oldFieldsCard.token, decision: 'APPROVED' }), /方案.*已变化/);
-  write(repo, globalDataPath, globalData);
+  write(repo, globalDataPath, globalDataText);
 
   /** 模拟卡片确认并通过只读入口回读可提交的阶段证据。 */
   async function confirmArchitecture() {

@@ -10,7 +10,8 @@ const MAX_TRANSFER_SIZE = CHUNK_SIZE * 32;
 const MAX_REVIEW_TRANSFER_SIZE = CHUNK_SIZE * 96;
 const TRANSFER_LIFETIME_MS = 2 * 60 * 1000;
 const WORKSHOP_EDITS = new Set(['preview_app_workshop_review_reset', 'apply_app_workshop_review_reset',
-  'preview_app_workshop_reset', 'apply_app_workshop_reset']);
+  'preview_app_workshop_reset', 'apply_app_workshop_reset', 'save_platform_release', 'request_platform_release_action',
+  'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image']);
 
 /** 运行时由构建器固定，避免依赖工作区路径或当前 Codex 缓存。 */
 async function loadRuntime() {
@@ -128,11 +129,11 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     return { chunk: transfer.serialized.slice(start, start + CHUNK_SIZE) };
   }
 
-  /** 总览在侧栏处理原有重置表单，预览令牌绑定当前工作区。 */
+  /** 总览在当前工作区处理重置和平台材料，工作区路径由 worker 固定。 */
   async function editWorkshop(input, signal) {
     const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
     if (!WORKSHOP_EDITS.has(input.name) || !input.args || typeof input.args !== 'object' || Array.isArray(input.args)) {
-      throw new Error('当前操作不属于研发流程重置。');
+      throw new Error('当前操作不属于工坊支持的编辑范围。');
     }
     runtime ??= await resolveRuntime();
     await boundWorkspace(bound.handle);

@@ -116,7 +116,7 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
   await ui.deliver({ id: exporting.id, result: { structuredContent: output() } });
   assert.equal(ui.node('approve').disabled, false);
   assert.match(ui.node('export-status').textContent, /适配器/);
-  assert.match(ui.node('export-files').children[1].textContent, /adapter\/cocos/);
+  assert.doesNotMatch(ui.node('export-status').textContent, /\.json|adapter\//u);
   ui.node('approve').dispatch('click');
   const approve = ui.current();
   assert.equal(approve.params.name, 'submit_stage5_review');
@@ -134,7 +134,7 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
   assert.equal(ui.node('approve').disabled, true);
 });
 
-test('帧动画卡片展示 Markdown 方案、附件和其他工件路径', async () => {
+test('帧动画卡片展示方案及附件正文，省略只有路径的工件', async () => {
   const ui = await panel();
   await open(ui, sample({ items: [{ id: 'animation', title: '动作说明', description: '**跑步**',
     descriptionHtml: '<p><strong>跑步</strong></p>', artifacts: [
@@ -145,11 +145,11 @@ test('帧动画卡片展示 Markdown 方案、附件和其他工件路径', asyn
   assert.equal(materials.hidden, false);
   const [parent, child] = materials.children[0].children;
   assert.equal(parent.children[1].innerHTML, '<p><strong>跑步</strong></p>');
-  assert.equal(parent.children[2].textContent, 'plan.md');
-  assert.equal(parent.children[2].children[0].innerHTML, '<h1>动作方案</h1>');
-  assert.equal(parent.children[3].textContent, 'source.json');
+  assert.equal(parent.children[2].innerHTML, '<h1>动作方案</h1>');
+  assert.equal(parent.children[2].textContent ?? '', '');
+  assert.equal(parent.children.length, 3);
   assert.equal(child.children[1].innerHTML, '<p><em>落地</em></p>');
-  assert.equal(child.children[2].children[0].innerHTML, '<p>细节</p>');
+  assert.equal(child.children[2].innerHTML, '<p>细节</p>');
 });
 
 test('逐帧网格删除和撤销保留时间顺序，统一确认绑定导出结果', async () => {

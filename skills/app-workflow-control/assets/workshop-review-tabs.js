@@ -265,6 +265,13 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
     saveChange: persist,
     /** 章节和实体字段共用同一轮服务端保存状态。 */
     savedEdits() { return state?.edits ?? []; },
+    /** 更新同一令牌的服务端结果，保留当前未提交输入和其他网格的共享状态。 */
+    updateSaved(result) {
+      if (!state || state.busy || result?.token !== state.token || !Array.isArray(result.edits)) return false;
+      state.edits = result.edits;
+      onChange();
+      return true;
+    },
     saving() { return Boolean(state?.busy); },
     message(id) { return messages.get(id); },
     /** 把服务器确认保存的结构化拆解变更交回原有终审工具。 */

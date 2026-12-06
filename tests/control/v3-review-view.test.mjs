@@ -53,7 +53,7 @@ async function panel() {
     await new Promise((resolve) => setImmediate(resolve));
   }
   await deliver({ id: requests.at(-1).id, result: {} });
-  return { node, requests, deliver, current: () => requests.at(-1) };
+  return { html, node, requests, deliver, current: () => requests.at(-1) };
 }
 
 /** 生成包含多个编号的拆解审阅快照。 */
@@ -84,6 +84,13 @@ function layout() {
 /** 将快照送到真实卡片消息入口。 */
 async function open(instance, snapshot) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: snapshot } });
+}
+
+/** 通过补充选择器打开缺少图上编号的布局节点。 */
+function selectNode(instance, id) {
+  const select = instance.node('layout-node-select');
+  select.value = id;
+  select.dispatch('change');
 }
 
 /** 返回原图资源并从图上点击指定编号。 */
@@ -223,17 +230,18 @@ test('待删除编号可重新点击撤销，失败时恢复编号状态', async
   assert.equal(instance.node('approve').textContent, '确认');
 });
 
-test('布局保留树和同级网格，节点编辑独立保存后统一提交', async () => {
+test('缺少图上编号的节点仍可切换并独立保存修改', async () => {
   const instance = await panel();
   const snapshot = layout();
   snapshot.tabReview = { token: 't'.repeat(32), edits: [] };
   snapshot.v3.nodes[2].parentId = 'one';
   await open(instance, snapshot);
-  const tree = () => instance.node('entries').children.map((row) => row.children[0]);
-  tree()[1].dispatch('click');
+  const picker = instance.node('layout-node-select');
+  assert.equal(instance.node('layout-node-selector').hidden, false);
+  assert.deepEqual(picker.children.map(({ value }) => value), ['one', 'two', 'three']);
+  selectNode(instance, 'three');
+  assert.equal(instance.node('detail-title').textContent, '文字');
   assert.equal(instance.node('approve').textContent, '确认');
-  assert.equal(instance.node('layout-grid').children.length, 2);
-  instance.node('layout-grid').children[1].children[1].children[0].dispatch('click');
   const width = field(instance, 'fields', 'sizeDelta.0');
   width.value = '60';
   width.dispatch('change');
@@ -241,15 +249,60 @@ test('布局保留树和同级网格，节点编辑独立保存后统一提交',
   assert.equal(instance.node('save-layout').disabled, false);
 });
 
-test('布局拖放与父级选择阻断成环，提交锚点和相对尺寸', async () => {
+test('布局编辑左侧复用设计稿编号，选中后同步右侧 Rect Transform', async () => {
+  const instance = await panel();
+  const snapshot = layout();
+  snapshot.items = [{ id: 'main', title: '设计稿副本', hasImage: true, shownInLayout: true },
+    { id: 'extra', title: '附加参考', hasImage: true }];
+  snapshot.v3.engine = 'unity';
+  for (const node of snapshot.v3.nodes) Object.assign(node, {
+    anchoredPositionZ: 0, localEulerAngles: [0, 0, 0], localScale: [1, 1, 1],
+  });
+  snapshot.v3.design = { itemId: 'approved-v2-source', ...decomposition().v3 };
+  snapshot.v3.design.elements.push({ id: 'three', number: '08', title: '文字', bounds: { x: 10, y: 50, width: 30, height: 20 } });
+  // 使用与布局节点顺序和画布尺寸不同的编号坐标，验证设计稿独立绑定拆解稿。
+  snapshot.v3.design.elements[1].number = '07';
+  snapshot.v3.canvas.width = 420;
+  await open(instance, snapshot);
+  assert.match(instance.html, /id="node-editor"[\s\S]+?id="layout-design-overlay"[\s\S]+?id="layout-inspector-title"[\s\S]+?id="fields"/);
+  assert.doesNotMatch(instance.html, /布局层级|布局预览|id="layout-overview"/);
+  assert.equal(instance.node('node-editor').hidden, false);
+  assert.equal(instance.node('layout-node-selector').hidden, true);
+  assert.equal(instance.node('image-frame').hidden, true);
+  assert.equal(instance.current().params.arguments.source, 'approved-design');
+  assert.equal(instance.node('layout-design-frame').style.aspectRatio, '200 / 100');
+  assert.equal(instance.node('layout-design-image').hidden, true);
+  const button = instance.node('layout-design-overlay').children.find((child) => child.textContent === '07');
+  assert.equal(button.style.left, '40%');
+  button.dispatch('click');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(instance.node('detail-title').textContent, '按钮');
+  assert.equal(instance.node('layout-inspector-title').textContent, 'Rect Transform');
+  assert.equal(instance.node('parent').value, 'one');
+  assert.equal(instance.node('decomposition-detail').open, false);
+
+  await instance.deliver({ id: instance.current().id, result: { isError: true, content: [{ type: 'text', text: '读取失败' }] } });
+  assert.equal(instance.node('layout-design-retry').hidden, false);
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  instance.node('layout-design-retry').dispatch('click');
+  await loadDesign(instance);
+  assert.equal(instance.node('layout-design-image').hidden, false);
+
+  instance.node('item-nav').children[1].dispatch('click');
+  assert.equal(instance.current().params.arguments.itemId, 'extra');
+  assert.equal(instance.node('layout-design-frame').hidden, false);
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+});
+
+test('父级选择阻断成环，提交锚点和相对尺寸', async () => {
   const instance = await panel();
   await open(instance, layout());
-  const buttons = () => instance.node('entries').children.map((row) => row.children[0]);
-  const dragData = { setData() {} };
-  buttons()[0].dispatch('dragstart', { dataTransfer: dragData });
-  buttons()[2].dispatch('drop');
+  const parent = instance.node('parent');
+  assert.deepEqual(parent.children.map(({ value }) => value), ['']);
+  parent.value = 'three';
+  parent.dispatch('change');
   assert.match(instance.node('notice').textContent, /不能将节点放到自身或其子节点/);
-  buttons()[1].dispatch('click');
+  selectNode(instance, 'two');
   instance.node('parent').value = '';
   instance.node('parent').dispatch('change');
   assert.equal(instance.node('parent').value, '');
@@ -260,7 +313,6 @@ test('布局拖放与父级选择阻断成环，提交锚点和相对尺寸', as
   width.dispatch('change');
   assert.equal(field(instance, 'fields', 'sizeDelta.0'), width);
   assert.match(instance.node('size-help').textContent, /实际尺寸 180\.0 × 120\.0/);
-  assert.equal(instance.node('canvas').children[1].style.width, '90%');
   instance.node('approve').dispatch('click');
   const call = instance.current();
   assert.equal(call.params.name, 'submit_stage5_review');
@@ -276,8 +328,7 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
   snapshot.tabReview = { token: 't'.repeat(32), edits: [] };
   snapshot.v3.nodes[2].parentId = 'one';
   await open(instance, snapshot);
-  const treeButtons = () => instance.node('entries').children.map((row) => row.children[0]);
-  treeButtons()[1].dispatch('click');
+  selectNode(instance, 'two');
   const width = field(instance, 'fields', 'sizeDelta.0');
   width.value = '60';
   width.dispatch('change');
@@ -293,7 +344,7 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
   const firstEdit = { id: 'layout:two', label: '按钮', operation: 'edit', description: '按钮',
     change: JSON.parse(JSON.stringify(first.params.arguments.change)) };
   await instance.deliver({ id: first.id, result: { structuredContent: { token: snapshot.tabReview.token, edits: [firstEdit] } } });
-  treeButtons()[2].dispatch('click');
+  selectNode(instance, 'three');
   instance.node('parent').value = 'two';
   instance.node('parent').dispatch('change');
   assert.equal(instance.node('save-layout').hidden, false);
@@ -308,10 +359,9 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
 
   const reopened = await panel();
   await open(reopened, { ...snapshot, tabReview: { token: snapshot.tabReview.token, edits: [firstEdit, secondEdit] } });
-  const reopenedTree = () => reopened.node('entries').children.map((row) => row.children[0]);
-  reopenedTree()[1].dispatch('click');
+  selectNode(reopened, 'two');
   assert.equal(field(reopened, 'fields', 'sizeDelta.0').value, '60');
-  reopenedTree()[2].dispatch('click');
+  selectNode(reopened, 'three');
   assert.equal(reopened.node('parent').value, 'two');
   reopened.node('approve').dispatch('click');
   const submit = reopened.current();
@@ -320,14 +370,14 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
   assert.deepEqual(JSON.parse(JSON.stringify(submit.params.arguments.changes)), [firstEdit.change, secondEdit.change]);
 });
 
-test('可拖动布局节点到根，空修改无法提交，未修改时可以确认', async () => {
+test('父级选择可移到根，恢复原父级后仍可确认', async () => {
   const instance = await panel();
   await open(instance, layout());
-  const buttons = instance.node('entries').children.map((row) => row.children[0]);
-  buttons[2].dispatch('dragstart', { dataTransfer: { setData() {} } });
-  instance.node('root-drop').dispatch('drop');
+  selectNode(instance, 'three');
+  instance.node('parent').value = '';
+  instance.node('parent').dispatch('change');
+  assert.equal(instance.node('parent').value, '');
   assert.equal(instance.node('approve').textContent, '确认');
-  instance.node('entries').children[2].children[0].dispatch('click');
   instance.node('parent').value = 'two';
   instance.node('parent').dispatch('change');
   assert.equal(instance.node('approve').disabled, false);
@@ -382,7 +432,7 @@ test('布局卡片切换审阅材料时保留节点草稿和最新图片', async
     { id: 'handoff', title: '交接样本', description: '核对原生结构', hasImage: true,
       artifacts: [{ path: 'docs/native-layout.json', sha256: 'c'.repeat(64) }] },
     { id: 'notes', title: '资源说明', description: '查看说明文档', hasImage: false,
-      artifacts: [{ path: 'docs/assets.md', sha256: 'd'.repeat(64) }] },
+      artifacts: [{ path: 'docs/assets.md', sha256: 'd'.repeat(64), html: '<p>资源说明正文</p>' }] },
   );
   await open(instance, snapshot);
   const first = instance.current();
@@ -394,7 +444,8 @@ test('布局卡片切换审阅材料时保留节点草稿和最新图片', async
   assert.equal(second.params.arguments.itemId, 'handoff');
   assert.equal(instance.node('item-title').textContent, '交接样本');
   assert.equal(instance.node('item-description').textContent, '核对原生结构');
-  assert.equal(instance.node('artifacts').children[0].textContent, 'docs/native-layout.json');
+  assert.equal(instance.node('artifacts').hidden, true);
+  assert.equal(instance.node('artifacts').children.length, 0);
   await instance.deliver({ id: second.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'BAUG' }] } });
   assert.equal(instance.node('image').src, 'data:image/png;base64,BAUG');
   await instance.deliver({ id: first.id, result: { content: [{ type: 'image', mimeType: 'image/jpeg', data: 'AQID' }] } });
@@ -402,9 +453,12 @@ test('布局卡片切换审阅材料时保留节点草稿和最新图片', async
   instance.node('item-nav').children[2].dispatch('click');
   assert.equal(instance.node('image-frame').hidden, true);
   assert.equal(instance.node('item-description').textContent, '查看说明文档');
-  assert.equal(instance.node('artifacts').children[0].textContent, 'docs/assets.md');
+  assert.equal(instance.node('artifacts').children[0].innerHTML, '<p>资源说明正文</p>');
+  assert.equal(instance.node('artifacts').children[0].textContent ?? '', '');
   assert.equal(field(instance, 'fields', 'sizeDelta.0').value, '55');
   instance.node('item-nav').children[0].dispatch('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(instance.current().id, second.id);
   assert.equal(instance.node('image').src, 'data:image/jpeg;base64,AQID');
   assert.equal(instance.node('artifacts').hidden, true);
 });
@@ -442,8 +496,7 @@ test('拆解卡只展示设计原图和交互编号，不加载独立编号图�
   await loadDesign(instance);
   assert.equal(instance.node('item-nav').hidden, true);
   assert.equal(instance.node('item-nav').children.length, 0);
-  assert.equal(instance.node('layout-columns').hidden, true);
-  assert.equal(instance.node('entries').children.length, 0);
+  assert.equal(instance.node('node-editor').hidden, true);
   assert.equal(instance.node('artifacts').children.length, 0);
   assert.equal(instance.node('item-title').textContent, '设计原图');
   assert.deepEqual(instance.requests.filter((call) => call.params?.name === 'read_stage5_review_image')
@@ -485,9 +538,6 @@ test('Phaser 工作项共用 Rect Transform 编辑器，并交接边距与三轴
   }
   assert.equal(field(instance, 'fields', 'insetMax.0').value, '80');
   assert.match(instance.node('size-help').textContent, /60\.0 × 20\.0/);
-  const frame = instance.node('canvas').children[0];
-  assert.match(frame.style.transform, /translateZ\(-12px\).*rotateZ\(-35deg\).*scale3d\(1,-1.25,1\)/);
-  assert.equal(frame.children[1].className, 'layout-node');
   instance.node('approve').dispatch('click');
   const [change] = instance.current().params.arguments.changes;
   assert.equal(change.anchoredPositionZ, 12);

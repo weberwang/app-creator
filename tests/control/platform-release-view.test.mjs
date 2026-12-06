@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+/** 用最小 DOM 运行真实卡片脚本，核对标签切换与动作参数。 */
+async function fixture({ withIcon = false, withCover = false, respond, connected = true } = {}) {
+  /** 模拟卡片需要的节点、属性及交互事件。 */
+  function element(tag) {
+    const handlers = {};
+    return { tag, children: [], isConnected: true, append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; }, setAttribute(name, value) { this[name] = value; },
+      addEventListener(name, fn) { handlers[name] = fn; }, click() { if (!this.disabled) handlers.click?.(); }, focus() {},
+      getRootNode() { return { activeElement: null }; } };
+  }
+  let container = element('main');
+  /** 按树的顺序查找当前实际渲染出的控件。 */
+  function find(predicate, items = [container]) {
+    for (const item of items) {
+      if (predicate(item)) return item;
+      const child = find(predicate, item.children);
+      if (child) return child;
+    }
+  }
+  const source = (await Promise.all(['workshop-card-actions.js', 'workshop-platform-release.js'].map((name) =>
+    readFile(new URL(`../../skills/app-workflow-control/assets/${name}`, import.meta.url), 'utf8')))).join('\n');
+  const calls = [];
+  const messages = [];
+  const clipboard = [];
+  let nextPoll;
+  const window = { setTimeout(fn) { nextPoll = fn; return fn; }, clearTimeout() { nextPoll = undefined; },
+    atob(value) { return Buffer.from(value, 'base64').toString('latin1'); },
+    navigator: { clipboard: { async writeText(value) { clipboard.push(value); } } } };
+  const downloads = [];
+  /** 构造用于切换模式的最小字段集。 */
+  const mode = (label) => ({ label, fields: [], artifactExtensions: ['zip'] });
+  /** 每个平台独立提供签名条件，便于验证切换时刷新门禁。 */
+  const platform = (id, label, ready) => ({ id, label, supported: true, revision: 7,
+    materials: [...(withIcon ? [{ id: 'app-icon', label: 'App 图标', kind: 'image', generate: true }] : []),
+      ...(withCover ? [{ id: 'cover', label: '商店封面', kind: 'image', generate: true },
+        { id: 'screenshots', label: '截图', kind: 'image' }] : [])],
+    sdks: [], modes: { debug: mode('Debug'), release: mode('Release') },
+    readiness: { debug: { ready: true, missing: [] }, release: { ready, missing: ready ? [] : ['签名证书'] } },
+    requests: [], values: {} });
+  const data = { stack: 'unity', workItemPath: 'work/release.json',
+    platforms: [platform('steam', 'Steam', true), platform('app-store', 'App Store', false)] };
+  const mount = runInNewContext(`${source}\nmountPlatformRelease`, {
+    window, Blob, Uint8Array,
+    URL: { createObjectURL() { return 'blob:materials'; }, revokeObjectURL() {} },
+    document: { createElement(tag) {
+      const result = element(tag);
+      if (tag === 'a') {
+        result.click = () => downloads.push({ href: result.href, name: result.download });
+        result.remove = () => {};
+      }
+      return result;
+    }, body: element('body'), getElementById: (id) => find((node) => node.id === id) },
+  });
+  const options = { container, data, projectPath: '/current/project', callTool: async (name, args) => {
+    calls.push({ name, args: JSON.parse(JSON.stringify(args)) });
+    return respond ? respond(name, args, data) : { message: '回填已登记请求' };
+  }, sendMessage: connected ? async (message) => { messages.push(message); } : undefined };
+  mount(options);
+  return { find, calls, messages, downloads, clipboard, data, refreshPending: async () => { await nextPoll(); },
+    /** 模拟重开卡片，从最新后台快照恢复界面。 */
+    reopen(platformRelease) {
+      container = element('main');
+      mount({ ...options, container, data: platformRelease });
+    } };
+}
+
+test('阶段 8 平台与模式切换更新导出门禁，并把选中的范围交接给聊天', async () => {
+  const { find, calls, messages } = await fixture();
+  /** 根据按钮可见名称寻找当前操作。 */
+  const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
+  assert.equal(button('导出候选').disabled, false);
+  button('App Store').click();
+  assert.equal(button('导出候选').disabled, true);
+  assert.ok(find((node) => node.textContent?.includes('签名证书')));
+  button('Debug').click();
+  assert.equal(button('导出候选').disabled, false);
+  button('导出候选').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [{ name: 'request_platform_release_action', args: {
+    projectPath: '/current/project', platformId: 'app-store', revision: 7,
+    workItemPath: 'work/release.json', action: 'export', mode: 'debug',
+  } }]);
+  assert.deepEqual(messages, ['回填已登记请求']);
+});
+
+test('商店封面按钮只请求对应图片，截图没有生成入口', async () => {
+  const { find, calls } = await fixture({ withCover: true });
+  const button = find((node) => node.tag === 'button' && node.textContent === '生成商店封面');
+  assert.ok(button);
+  assert.equal(find((node) => node.tag === 'button' && node.textContent === '生成截图'), undefined);
+  button.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls[0].args.action, 'generate-image');
+  assert.equal(calls[0].args.itemId, 'cover');
+});
+
+test('图标卡片自动回填首次结果，等待重新生成时保留当前预览', async () => {
+  const first = 'data:image/png;base64,AAAA';
+  const second = 'data:image/png;base64,BBBB';
+  let requests = 0;
+  let revision = 7;
+  let saved;
+  let pending;
+  const { find, calls, messages, refreshPending } = await fixture({ withIcon: true, respond(name, args, data) {
+    const platforms = data.platforms.map((platform) => platform.id === 'steam' ? { ...platform, revision,
+      requests: pending ? [pending] : [], values: { materials: { 'app-icon': saved } } } : platform);
+    const platformRelease = { ...data, platforms };
+    const target = platforms[0];
+    if (name === 'read_app_workshop_stage') return { stageId: 'release', platformRelease };
+    assert.equal(args.platformId, 'steam');
+    assert.equal(args.action, 'generate-icon');
+    assert.equal(args.revision, revision);
+    pending = { id: `icon-${++requests}`, action: args.action, status: 'pending' };
+    target.revision = ++revision;
+    target.requests = [pending];
+    return { platformRelease, requestId: pending.id, message: pending.id };
+  } });
+  /** 按当前可见名称定位待验证的卡片按钮。 */
+  const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
+  /** 获取图标材料项中的实际预览元素。 */
+  const image = () => find((node) => node.tag === 'img' && node.alt === 'App 图标预览');
+  button('生成图标').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(button('图标生成中…').disabled);
+  button('图标生成中…').click();
+  assert.equal(calls.length, 1);
+  pending = { ...pending, status: 'completed' };
+  saved = { value: 'icon-1.png', status: 'ready', preview: first };
+  revision++;
+  await refreshPending();
+  assert.deepEqual(calls[1], { name: 'read_app_workshop_stage', args: {
+    projectPath: '/current/project', stageId: 'release', workItemPath: 'work/release.json',
+  } });
+  assert.equal(image().src, first);
+  button('重新生成图标').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(button('图标重新生成中…').disabled);
+  assert.equal(image().src, first);
+  button('App Store').click();
+  pending = { ...pending, status: 'completed' };
+  saved = { value: 'icon-2.png', status: 'ready', preview: second };
+  revision++;
+  await refreshPending();
+  assert.equal(image(), undefined);
+  button('Steam').click();
+  assert.equal(image().src, second);
+  assert.equal(button('重新生成图标').disabled, false);
+  assert.deepEqual(messages, ['icon-1', 'icon-2']);
+});
+
+test('未绑定聊天时保留可复制的图标请求，失败回填后可重新生成', async () => {
+  let completed = false;
+  let stage;
+  const { find, clipboard, refreshPending, reopen } = await fixture({ withIcon: true, connected: false, respond(name, args, data) {
+    const request = { id: 'icon-1', action: 'generate-icon', status: completed ? 'failed' : 'pending',
+      ...(completed ? { detail: '图片生成失败' } : { message: '继续图标生成' }) };
+    const [steam, appStore] = data.platforms;
+    const platformRelease = { ...data, platforms: [{ ...steam, revision: completed ? 9 : 8, requests: [request] }, appStore] };
+    stage = platformRelease;
+    return name === 'read_app_workshop_stage' ? { stageId: 'release', platformRelease }
+      : { platformRelease, requestId: request.id, message: '继续图标生成' };
+  } });
+  /** 定位平台标签和材料操作按钮。 */
+  const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
+  /** 从当前平台中读取复制入口。 */
+  const copy = () => button('复制生成图标请求');
+  button('生成图标').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  copy().click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(clipboard, ['继续图标生成']);
+  button('App Store').click();
+  assert.equal(copy(), undefined);
+  button('Steam').click();
+  assert.ok(copy());
+  reopen(stage);
+  assert.ok(copy());
+  completed = true;
+  await refreshPending();
+  assert.equal(copy(), undefined);
+  assert.equal(button('重新生成图标').disabled, false);
+  assert.ok(find((node) => node.textContent === '图片生成失败'));
+});
+
+test('物料导出独立于候选门禁，失败时保留旧物料包并支持下载', async () => {
+  let revision = 7;
+  let requests = [];
+  const { find, calls, downloads, refreshPending } = await fixture({ connected: false, respond(name, args, data) {
+    if (name === 'read_platform_materials_archive') return { name: 'materials.zip', mimeType: 'application/zip', data: 'UEs=' };
+    const [steam, appStore] = data.platforms;
+    const platformRelease = { ...data, platforms: [steam, { ...appStore, revision, requests }] };
+    if (name === 'read_app_workshop_stage') return { stageId: 'release', platformRelease };
+    assert.equal(args.action, 'export-materials');
+    assert.equal(args.mode, undefined);
+    const request = { id: `materials-${revision}`, action: 'export-materials', status: 'pending', message: '准备平台物料' };
+    requests = [...requests, request];
+    platformRelease.platforms[1].revision = ++revision;
+    platformRelease.platforms[1].requests = requests;
+    return { platformRelease, requestId: request.id, message: request.message };
+  } });
+  /** 在当前标签页定位操作按钮。 */
+  const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
+  button('App Store').click();
+  assert.equal(button('导出候选').disabled, true);
+  assert.equal(button('导出物料').disabled, false);
+  button('导出物料').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(button('物料导出中…').disabled, true);
+  assert.ok(button('复制导出物料请求'));
+  requests = [{ ...requests[0], status: 'completed', output: 'release/materials.zip', downloadable: true }];
+  revision++;
+  await refreshPending();
+  assert.ok(find((node) => node.textContent === '物料包已生成'));
+  assert.equal(find((node) => node.textContent?.includes('release/materials.zip')), undefined);
+  button('下载物料包').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(downloads, [{ href: 'blob:materials', name: 'materials.zip' }]);
+  assert.deepEqual(calls.at(-1), { name: 'read_platform_materials_archive', args: {
+    projectPath: '/current/project', workItemPath: 'work/release.json', platformId: 'app-store', requestId: 'materials-7',
+  } });
+  button('重新导出物料').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(find((node) => node.textContent === '物料包已生成'));
+  requests = [requests[0], { ...requests[1], status: 'failed', detail: '物料导出失败' }];
+  revision++;
+  await refreshPending();
+  assert.ok(find((node) => node.textContent === '物料导出失败'));
+  assert.ok(button('下载物料包'));
+  assert.equal(button('重新导出物料').disabled, false);
+});
+
+test('大物料包只通过复制操作提供位置，执行记录和 SDK 不显示路径', async () => {
+  const { find, clipboard, data, reopen } = await fixture({ withIcon: true });
+  const platform = data.platforms[0];
+  platform.sdks = [{ id: 'sdk', label: 'SDK', required: false, defaultEnabled: false }];
+  platform.values.sdks = { sdk: { configured: true, enabled: true, status: 'ready', evidence: 'private/sdk.json' } };
+  platform.values.materials = { 'app-icon': { value: 'private/icon.png', status: 'ready' } };
+  platform.requests = [{ id: 'big', action: 'export-materials', status: 'completed',
+    output: 'private/materials.zip', downloadable: false, detail: '输出 private/materials.zip' },
+  { id: 'build', action: 'export', mode: 'release', status: 'completed', output: 'private/game.apk' }];
+  reopen(data);
+  const fileEditor = find((node) => node.tag === 'details' && node.children[0]?.textContent === '更换App 图标');
+  assert.notEqual(fileEditor.open, true);
+  assert.equal(find((node) => node.tag === 'input', [fileEditor]).value, 'private/icon.png');
+  assert.equal(find((node) => node.textContent?.includes('private/')), undefined);
+  assert.equal(find((node) => node.textContent === '下载物料包'), undefined);
+  find((node) => node.textContent === '复制物料包位置').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(clipboard, ['private/materials.zip']);
+  find((node) => node.textContent === '复制候选位置').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(clipboard, ['private/materials.zip', 'private/game.apk']);
+  assert.equal(find((node) => node.textContent?.includes('private/')), undefined);
+  assert.ok(find((node) => node.textContent === '候选位置已复制。'));
+});

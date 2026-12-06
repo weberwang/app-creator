@@ -20,7 +20,7 @@ function workshopEntityHasFieldDraft(entity, drafts) {
 }
 
 /** 各阶段共用属性表及表外的新增、删除入口，保存方式由宿主注入。 */
-function createWorkshopEntityReview(submitAction) {
+function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}) {
   const description = document.getElementById('entity-description');
   const table = document.getElementById('entity-field-table');
   const rows = document.getElementById('fields');
@@ -34,7 +34,9 @@ function createWorkshopEntityReview(submitAction) {
   const remove = document.getElementById('entity-delete');
   const revert = document.getElementById('entity-revert');
   const note = document.getElementById('entity-change-note');
+  const planSection = document.getElementById('entity-deletion-plan');
   const additionDrafts = new Map();
+  const deletionDrafts = new Map();
   let current;
   let renderCard;
   let updateDraftStatus;
@@ -86,6 +88,69 @@ function createWorkshopEntityReview(submitAction) {
       || hasAdditionDraft(entity);
   }
 
+  /** 每个版本默认保留全部功能，跨标签切换只保留当前计划的勾选。 */
+  function renderDeletionPlan(entity, pending, busy, frozen) {
+    planSection.replaceChildren();
+    planSection.hidden = !deletionPlans || pending?.operation !== 'delete';
+    if (planSection.hidden) return;
+    const plan = pending.deletionPlan;
+    const notice = document.createElement('p');
+    if (!plan || plan.stale) {
+      notice.textContent = plan?.stale ? '删除影响计划已失效，请点击卡底「确认」重新分析。实体在回写前保留。'
+        : '请点击卡底「确认」请求分析删除影响。实体在计划批准和回写前保留。';
+      planSection.append(notice);
+      return;
+    }
+    const approved = Boolean(plan.approval);
+    notice.textContent = approved ? '删除影响计划已确认，等待执行回写。'
+      : '请核对删除影响。默认保留所有功能，只有主动勾选才会取消对应功能。';
+    planSection.append(notice);
+    const draftKey = JSON.stringify([entity.key, pending.id, plan.version]);
+    if (!deletionDrafts.has(draftKey)) deletionDrafts.set(draftKey, new Set());
+    const selected = deletionDrafts.get(draftKey);
+    if (plan.noImpactReason) {
+      const reason = document.createElement('p');
+      reason.textContent = `无影响说明：${plan.noImpactReason}`;
+      planSection.append(reason);
+    }
+    const list = document.createElement('ul');
+    for (const impact of Array.isArray(plan.impacts) ? plan.impacts : []) {
+      const item = document.createElement('li');
+      for (const [label, value] of [['功能', impact.function], ['影响设计', impact.design],
+        ['影响验收', impact.acceptance], ['接手方式', impact.takeover]]) {
+        const text = document.createElement('p');
+        text.textContent = `${label}：${value || '未说明'}`;
+        item.append(text);
+      }
+      const label = document.createElement('label');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = approved ? (plan.approval.cancelImpactIds || []).includes(impact.id) : selected.has(impact.id);
+      checkbox.disabled = busy || frozen || approved;
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) selected.add(impact.id);
+        else selected.delete(impact.id);
+      });
+      const caption = document.createElement('span');
+      caption.textContent = '取消此功能及对应设计和验收';
+      label.append(checkbox, caption);
+      item.append(label);
+      list.append(item);
+    }
+    if (plan.impacts?.length) planSection.append(list);
+    if (!approved) {
+      const confirm = document.createElement('button');
+      confirm.type = 'button';
+      confirm.textContent = '确认删除影响计划';
+      confirm.disabled = busy || frozen;
+      confirm.addEventListener('click', () => {
+        void submitAction('approve_entity_deletion', { requestId: pending.id, planVersion: plan.version,
+          cancelImpactIds: [...selected] }, () => deletionDrafts.delete(draftKey));
+      });
+      planSection.append(confirm);
+    }
+  }
+
   return {
     syncDelete,
     hasAdditionDraft,
@@ -113,6 +178,7 @@ function createWorkshopEntityReview(submitAction) {
       note.textContent = pending?.operation === 'delete' ? '实体待删除'
         : pending ? `实体修改待回写：${pending.description || ''}` : '';
       note.hidden = !note.textContent;
+      renderDeletionPlan(entity, pending, busy, frozen);
       syncDelete({ entity, busy, frozen, fieldDrafts });
       const fields = entity?.fields ?? [];
       table.hidden = fields.length === 0;

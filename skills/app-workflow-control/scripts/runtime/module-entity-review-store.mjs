@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
+import { approveEntityDeletionPlan, assertEntityDeletionApplied, createEntityDeletionPlan } from './module-entity-deletion.mjs';
 import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, assertModuleEntityReview, entityReviewDesignSha256, entityReviewScopeSha256, hasEntityConfirmation, isEntityReviewDecisionRef, moduleReviewEntities } from './module-entity-review.mjs';
 
 /** 决议、属性动作与待处理状态沿用模块方案中的机器值。 */
@@ -90,7 +91,13 @@ function currentFinalizedAt(plan, review) {
 /** 投影当前实体状态，重新读取方案确保回写后的定义及时进入审阅。 */
 function stateOf(session) {
   const { plan, planSha256, review, entities } = session;
-  const pending = review.requests.filter((request) => request.status === STATUS.pending);
+  const pending = review.requests.filter((request) => request.status === STATUS.pending).map((request) => {
+    const deletion = request.deletionPlan;
+    // 审阅卡只展示影响和接手信息，回写校验使用的原始快照仍留在记录中。
+    if (!deletion) return request;
+    const { protectedEntries, sharedEntries, ...visible } = deletion;
+    return { ...request, deletionPlan: { ...visible, stale: !visible.approval && visible.planSha256 !== planSha256 } };
+  });
   return {
     workItemId: plan.workItemId,
     objectId: plan.objectId,
@@ -170,6 +177,13 @@ function submitReview(session, input, decisionRef) {
     // 撤回只作用于尚未回写的请求，避免误撤已生效的方案变更。
     review.requests.splice(review.requests.indexOf(request), 1);
     return 'cancel';
+  }
+  if (input.approveDeletion) {
+    const request = review.requests.find((item) => item.id === input.requestId && item.key === key
+      && item.status === STATUS.pending && item.operation === OPERATION.delete);
+    if (!request) throw new WorkflowError('删除请求已变化，请刷新审阅卡');
+    approveEntityDeletionPlan(session, request, input, decisionRef);
+    return 'approve-deletion';
   }
   const pending = review.requests.filter((item) => item.status === STATUS.pending && item.operation === OPERATION.modify && item.key === key);
   if (review.requests.some((item) => item.status === STATUS.pending && item.operation === OPERATION.delete && item.key === key)) {
@@ -253,7 +267,8 @@ function resolveRequest(session, input) {
       throw new Error('实体说明尚未写回');
     }
   } else if (request.operation === OPERATION.delete) {
-    // 删除只在原实体真正移除时结清，其他实体的确认保持有效。
+    // 回写前必须有同一请求的影响确认，结清时复核原实体及保留功能。
+    assertEntityDeletionApplied(session, request);
     if (input.keys.length !== 1 || input.keys[0] !== request.key || entities.has(request.key)) {
       throw new Error('指定实体尚未删除');
     }
@@ -270,6 +285,26 @@ function resolveRequest(session, input) {
   review.confirmations = review.confirmations.filter((confirmation) => !input.keys.includes(confirmation.key));
   Object.assign(request, { status: STATUS.applied, resultKeys: input.keys, appliedAt: new Date().toISOString() });
   if (input.fieldIds !== undefined) request.resultFieldIds = input.fieldIds;
+}
+
+/** 调研者登记影响与接手方案，批准仍由用户在原实体卡完成。 */
+export function prepareEntityDeletion(repo, target, input, { binding, signal } = {}) {
+  return withReviewLock(repo, target, async (paths, session) => {
+    signal?.throwIfAborted();
+    if (binding && (session.plan.workItemId !== binding.workItemId || session.plan.objectId !== binding.objectId)) {
+      throw new WorkflowError('模块身份已变化，请重新生成审阅链接');
+    }
+    const request = session.review.requests.find((item) => item.id === input.requestId
+      && item.status === STATUS.pending && item.operation === OPERATION.delete);
+    if (session.review.finalizedAt || !request || (binding?.key && request.key !== binding.key)
+      || session.entities.get(request.key)?.sha256 !== request.sha256 || input.planSha256 !== session.planSha256) {
+      throw new WorkflowError('原实体或方案已变化，请重新读取审阅卡');
+    }
+    if (request.deletionPlan?.approval) throw new WorkflowError('影响方案已获确认，修改范围请撤销旧请求并重新审阅');
+    request.deletionPlan = createEntityDeletionPlan(session, request, input);
+    await atomicWriteJson(repo, paths.review, session.review);
+    return stateOf(session);
+  });
 }
 
 /** 只读呈现当前审阅。链接需要区分已按请求移除的实体和失效引用。 */

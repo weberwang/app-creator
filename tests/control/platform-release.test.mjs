@@ -1,0 +1,301 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
+
+/** 为每项测试提供隔离的本地项目及真实控制器工作项。 */
+async function fixture(t, stack = 'unity') {
+  const repo = await mkdtemp(join(tmpdir(), 'platform-release-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const initialized = await initializeWork({ repo, args: {
+    id: 'candidate', type: 'RELEASE', stack, objective: '平台候选准备',
+  } });
+  return { repo, workItemPath: initialized.metadata.workItemPath };
+}
+
+/** 所有操作均通过和工坊相同的工具入口执行。 */
+function api(repo, workItemPath) {
+  return (name, args = {}) => callAppWorkshopTool(name, { projectPath: repo, workItemPath, ...args });
+}
+
+/** 读取指定平台的最新修订，避免测试隐藏并发冲突。 */
+async function current(call, platformId) {
+  const result = await call('read_app_workshop_stage', { stageId: 'release' });
+  return result.platformRelease.platforms.find(({ id }) => id === platformId);
+}
+
+/** 独立读取 ZIP 中的存储条目，实际核对可解包内容及 UTF-8 文件名。 */
+function zipEntries(zip) {
+  const entries = new Map();
+  let offset = 0;
+  while (zip.readUInt32LE(offset) === 0x04034b50) {
+    assert.equal(zip.readUInt16LE(offset + 8), 0);
+    const length = zip.readUInt32LE(offset + 18);
+    const nameLength = zip.readUInt16LE(offset + 26);
+    const start = offset + 30 + nameLength + zip.readUInt16LE(offset + 28);
+    const name = zip.toString('utf8', offset + 30, offset + 30 + nameLength);
+    entries.set(name, zip.subarray(start, start + length));
+    offset = start + length;
+  }
+  assert.equal(zip.readUInt32LE(offset), 0x02014b50);
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
+  return entries;
+}
+
+test('平台物料 ZIP 含填写稿、真实素材和待补项，独立于构建凭据和 SDK', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'google-play';
+  const icon = syntheticDesignPng('商店图标', 512, 512);
+  await writeFile(join(repo, 'icon.png'), icon);
+  await writeFile(join(repo, 'cover.png'), syntheticDesignPng('无效尺寸的精选大图', 64, 64));
+  await writeFile(join(repo, 'screen.png'), syntheticDesignPng('测试截图', 512, 900));
+  await writeFile(join(repo, 'signing.jks'), '本地签名测试资料');
+  let state = await current(call, platformId);
+  await call('save_platform_release', { platformId, revision: state.revision, section: 'material', itemId: 'app-icon', value: 'icon.png' });
+  state = await current(call, platformId);
+  await call('save_platform_release', { platformId, revision: state.revision, section: 'field', mode: 'release',
+    itemId: 'keystore-password', value: 'WORKSHOP_PRIVATE_SIGNING' });
+  state = await current(call, platformId);
+  assert.equal(state.readiness.release.ready, false);
+  const { requestId, message } = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'export-materials' });
+  assert.match(message, /自动打包 ZIP/u);
+  const task = await call('read_platform_release_request', { platformId, requestId });
+  assert.equal(task.contract.fields.find(({ id }) => id === 'short-description').maxLength, 80);
+  assert.equal(task.contract.uploads.find(({ id }) => id === 'screenshots').min, 2);
+  assert.doesNotMatch(JSON.stringify(task), /WORKSHOP_PRIVATE_SIGNING|keystore/u);
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId, status: 'completed',
+    materials: { uploads: [{ id: 'keystore', paths: ['signing.jks'] }] } }), /未知/u);
+  const result = await call('record_platform_release_action', { platformId, requestId, status: 'completed', materials: {
+    fields: [{ id: 'listing-title', value: '球场练习' }, { id: 'description', value: '瞄准篮筐，出手完成投篮练习。' },
+      { id: 'short-description', value: '长'.repeat(81) }],
+    uploads: [{ id: 'cover', paths: ['cover.png'] }, { id: 'screenshots', paths: ['screen.png', 'screen.png'] }],
+    missing: [{ label: '平板截图', reason: '待核对目标设备' }],
+  } });
+  state = result.platformRelease.platforms.find(({ id }) => id === platformId);
+  const record = state.requests.find(({ id }) => id === requestId);
+  assert.equal(record.status, 'completed');
+  assert.equal(record.downloadable, true);
+  assert.match(record.detail, /待补/u);
+  assert.equal(state.values.materials['listing-title'].value, '球场练习');
+  assert.equal(state.readiness.release.ready, false);
+  const data = await call('read_platform_materials_archive', { platformId, requestId });
+  const archive = await readFile(join(repo, record.output));
+  assert.deepEqual(Buffer.from(data.data, 'base64'), archive);
+  const entries = zipEntries(archive);
+  assert.match(entries.get('填写稿.txt').toString('utf8'), /球场练习[\s\S]*瞄准篮筐/u);
+  const manifest = JSON.parse(entries.get('物料清单.json'));
+  assert.equal(manifest.platformId, platformId);
+  assert.deepEqual(manifest.uploads.map(({ id }) => id), ['app-icon', 'screenshots']);
+  assert.deepEqual(entries.get(manifest.uploads[0].path), icon);
+  assert.match(entries.get('待补项.txt').toString('utf8'), /简短介绍[\s\S]*精选大图[\s\S]*截图/u);
+  assert.doesNotMatch(JSON.stringify(manifest), /WORKSHOP_PRIVATE_SIGNING|signing\.jks|icon\.png/u);
+  await assert.rejects(async () => call('read_platform_materials_archive', { platformId: 'app-store', requestId }), /不可直接下载/u);
+  await writeFile(join(repo, record.output), '已被替换');
+  await assert.rejects(async () => call('read_platform_materials_archive', { platformId, requestId }), /不可直接下载/u);
+});
+
+test('空项目可浏览九个平台和按模式区分的构建字段', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'platform-empty-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const result = await callAppWorkshopTool('read_app_workshop_stage', { projectPath: repo, stageId: 'release' });
+  assert.equal(result.platformRelease.platforms.length, 9);
+  const google = result.platformRelease.platforms.find(({ id }) => id === 'google-play');
+  assert.ok(google.modes.release.fields.some(({ id, kind }) => id === 'keystore-password' && kind === 'secret'));
+  assert.ok(!google.modes.debug.fields.some(({ id }) => id === 'keystore-password'));
+  assert.equal(google.readiness.release.ready, false);
+});
+
+test('平台材料回填、模式隔离与过期修订保护', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'google-play';
+  const png = syntheticDesignPng('图标', 32, 32);
+  await writeFile(join(repo, 'icon.png'), png);
+  let state = await current(call, platformId);
+  const revision = state.revision;
+  await call('save_platform_release', { platformId, revision, section: 'material', itemId: 'app-icon', value: 'icon.png' });
+  state = await current(call, platformId);
+  assert.equal(state.values.materials['app-icon'].status, 'ready');
+  assert.match(state.values.materials['app-icon'].preview, /^data:image\/png;base64,/u);
+  await assert.rejects(call('save_platform_release', { platformId, revision, section: 'field', mode: 'debug',
+    itemId: 'package-name', value: 'com.example.game' }), /更新|刷新/u);
+  await assert.rejects(call('save_platform_release', { platformId, revision: state.revision, section: 'material',
+    itemId: 'app-icon', value: '../outside.png' }), /项目|路径/u);
+  await call('save_platform_release', { platformId, revision: state.revision, section: 'field', mode: 'debug',
+    itemId: 'package-name', value: 'com.example.game' });
+  state = await current(call, platformId);
+  assert.equal(state.values.modes.debug['package-name'].value, 'com.example.game');
+  assert.equal(state.values.modes.release['package-name'].status, 'missing');
+  await assert.rejects(call('save_platform_release', { platformId, revision: state.revision, section: 'field',
+    mode: 'release', itemId: 'keystore-password', value: 'raw password!' }), /环境变量/u);
+  await assert.rejects(call('request_platform_release_action', { platformId, revision: state.revision,
+    action: 'export', mode: 'release' }), /尚未准备/u);
+  await writeFile(join(repo, 'icon.png'), syntheticDesignPng('变更', 32, 32));
+  state = await current(call, platformId);
+  assert.equal(state.values.materials['app-icon'].status, 'stale');
+});
+
+test('检查 SDK 与导出均绑定真实证据和当前平台资料', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'youtube-playables';
+  const file = async (name, contents) => writeFile(join(repo, name), contents);
+  await file('thumbnail.png', syntheticDesignPng('缩略图', 32, 32));
+  await file('sdk.txt', '工程 SDK 配置及启用检查');
+  // 完整 ZIP 包含一个 index.html，可用于核对真实包体标识和入口。
+  const archive = Buffer.from('UEsDBBQAAAAAAKyMhl1I7LmHDwAAAA8AAAAKAAAAaW5kZXguaHRtbDwhZG9jdHlwZSBodG1sPlBLAQIUABQAAAAAAKyMhl1I7LmHDwAAAA8AAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsFBgAAAAABAAEAOAAAADcAAAAAAA==', 'base64');
+  await mkdir(join(repo, 'dist'));
+  await file('dist/candidate.zip', archive);
+  await file('build.txt', '本地构建证据');
+  let state = await current(call, platformId);
+  for (const material of state.materials.filter(({ required }) => required)) {
+    const value = material.kind === 'image' ? 'thumbnail.png' : '示例资料';
+    await call('save_platform_release', { platformId, revision: state.revision, section: 'material', itemId: material.id, value });
+    state = await current(call, platformId);
+  }
+  for (const [itemId, value] of [['output-directory', 'dist'], ['web-entry', 'index.html']]) {
+    await call('save_platform_release', { platformId, revision: state.revision, section: 'field', mode: 'debug', itemId, value });
+    state = await current(call, platformId);
+  }
+  const request = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-sdk' });
+  const sdkResults = state.sdks.map(({ id, required }) => ({ id, enabled: Boolean(required), evidencePath: 'sdk.txt' }));
+  sdkResults[0].enabled = false;
+  await call('record_platform_release_action', { platformId, requestId: request.requestId, status: 'completed', sdks: sdkResults });
+  state = await current(call, platformId);
+  assert.equal(state.values.sdks['playables-sdk'].status, 'mismatch');
+  assert.equal(state.readiness.debug.ready, false);
+  const retry = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-sdk' });
+  sdkResults[0].enabled = true;
+  await call('record_platform_release_action', { platformId, requestId: retry.requestId, status: 'completed', sdks: sdkResults });
+  state = await current(call, platformId);
+  assert.equal(state.readiness.debug.ready, true, JSON.stringify(state.readiness.debug.missing));
+  const exportRequest = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'export', mode: 'debug' });
+  const loaded = await call('read_platform_release_request', { platformId, requestId: exportRequest.requestId });
+  assert.equal(loaded.request.mode, 'debug');
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId: exportRequest.requestId,
+    status: 'completed', path: '../candidate.zip', evidencePath: 'build.txt' }), /路径|项目/u);
+  await file('candidate.zip', archive);
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId: exportRequest.requestId,
+    status: 'completed', path: 'candidate.zip', evidencePath: 'build.txt' }), /导出目录/u);
+  await call('record_platform_release_action', { platformId, requestId: exportRequest.requestId,
+    status: 'completed', path: 'dist/candidate.zip', evidencePath: 'build.txt' });
+  state = await current(call, platformId);
+  assert.equal(state.requests.find(({ id }) => id === exportRequest.requestId).output, 'dist/candidate.zip');
+  assert.deepEqual(await readFile(join(repo, 'dist/candidate.zip')), archive);
+});
+
+test('材料更新后不能把旧请求结果回填到新版本', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'steam';
+  await writeFile(join(repo, 'icon.png'), syntheticDesignPng('图标', 32, 32));
+  let state = await current(call, platformId);
+  const request = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'generate-icon' });
+  state = await current(call, platformId);
+  await call('save_platform_release', { platformId, revision: state.revision, section: 'material', itemId: 'app-icon', value: 'icon.png' });
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId: request.requestId,
+    status: 'completed', path: 'icon.png' }), /变化|重新发起/u);
+});
+
+test('同平台不同图片独立生成并回填，不允许将截图交给生成入口', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'youtube-playables';
+  await writeFile(join(repo, 'landscape.png'), syntheticDesignPng('横版', 32, 32));
+  await writeFile(join(repo, 'portrait.png'), syntheticDesignPng('竖版', 32, 32));
+  let state = await current(call, platformId);
+  const landscape = await call('request_platform_release_action', { platformId, revision: state.revision,
+    action: 'generate-image', itemId: 'thumbnail-landscape' });
+  state = await current(call, platformId);
+  const portrait = await call('request_platform_release_action', { platformId, revision: state.revision,
+    action: 'generate-image', itemId: 'thumbnail-portrait' });
+  assert.notEqual(landscape.requestId, portrait.requestId);
+  await call('record_platform_release_action', { platformId, requestId: landscape.requestId, status: 'completed', path: 'landscape.png' });
+  assert.equal((await call('read_platform_release_request', { platformId, requestId: portrait.requestId })).request.itemId, 'thumbnail-portrait');
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId: portrait.requestId,
+    status: 'completed', path: 'landscape.png' }), /另存为新文件/u);
+  await call('record_platform_release_action', { platformId, requestId: portrait.requestId, status: 'completed', path: 'portrait.png' });
+  state = await current(call, platformId);
+  assert.equal(state.values.materials['thumbnail-landscape'].value, 'landscape.png');
+  assert.equal(state.values.materials['thumbnail-portrait'].value, 'portrait.png');
+  await assert.rejects(call('request_platform_release_action', { platformId: 'google-play',
+    revision: (await current(call, 'google-play')).revision, action: 'generate-image', itemId: 'screenshots' }), /不支持/u);
+});
+
+test('图标与启动页生成请求回填对应材料和实际配置证据', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'steam';
+  await writeFile(join(repo, 'icon.png'), syntheticDesignPng('图标', 32, 32));
+  await writeFile(join(repo, 'startup.png'), syntheticDesignPng('启动页', 32, 32));
+  await writeFile(join(repo, 'startup-config.txt'), '正式引擎启动页引用 startup.png');
+  let state = await current(call, platformId);
+  const icon = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'generate-icon' });
+  const pending = await call('read_platform_release_request', { platformId, requestId: icon.requestId });
+  assert.equal(pending.request.action, 'generate-icon');
+  assert.equal(pending.platform.requests.find(({ id }) => id === icon.requestId).message, icon.message);
+  await call('record_platform_release_action', { platformId, requestId: icon.requestId, status: 'completed', path: 'icon.png' });
+  state = await current(call, platformId);
+  assert.equal(state.values.materials['app-icon'].value, 'icon.png');
+  const startup = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'generate-startup' });
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId: startup.requestId,
+    status: 'completed', path: 'startup.png' }));
+  await call('record_platform_release_action', { platformId, requestId: startup.requestId, status: 'completed',
+    path: 'startup.png', evidencePath: 'startup-config.txt' });
+  state = await current(call, platformId);
+  assert.equal(state.values.materials['startup-image'].value, 'startup.png');
+  assert.equal(state.requests.find(({ id }) => id === startup.requestId).status, 'completed');
+  await writeFile(join(repo, 'startup-config.txt'), '启动配置更新，尚未核对实际生效图片');
+  const previous = (await current(call, platformId)).values.materials['startup-image'];
+  assert.equal(previous.status, 'stale');
+  assert.match(previous.preview, /^data:image\//u);
+});
+
+test('同平台重新生成图标时，失败保留旧图，成功后换成新文件', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'steam';
+  await writeFile(join(repo, 'old-icon.png'), syntheticDesignPng('原图', 32, 32));
+  await writeFile(join(repo, 'new-icon.png'), syntheticDesignPng('新图', 32, 32));
+  /** 使用当前版本提交一次图标生成。 */
+  const generate = async () => call('request_platform_release_action', { platformId, action: 'generate-icon',
+    revision: (await current(call, platformId)).revision });
+  const first = await generate();
+  await call('record_platform_release_action', { platformId, requestId: first.requestId,
+    status: 'completed', path: 'old-icon.png' });
+  const failed = await generate();
+  assert.notEqual(failed.requestId, first.requestId);
+  assert.match(failed.message, /保留已回填的原图文件/u);
+  assert.equal((await current(call, platformId)).values.materials['app-icon'].value, 'old-icon.png');
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId: failed.requestId,
+    status: 'completed', path: 'old-icon.png' }), /另存为新文件/u);
+  await call('record_platform_release_action', { platformId, requestId: failed.requestId,
+    status: 'failed', detail: '图片生成失败' });
+  const state = await current(call, platformId);
+  assert.equal(state.values.materials['app-icon'].status, 'ready');
+  assert.equal(state.values.materials['app-icon'].value, 'old-icon.png');
+  const second = await generate();
+  await call('record_platform_release_action', { platformId, requestId: second.requestId,
+    status: 'completed', path: 'new-icon.png' });
+  const updated = (await current(call, platformId)).values.materials['app-icon'];
+  assert.equal(updated.value, 'new-icon.png');
+  assert.match(updated.preview, /^data:image\//u);
+});
+
+test('App Store 手动签名要求证书、密码引用和描述文件', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'app-store';
+  let state = await current(call, platformId);
+  await call('save_platform_release', { platformId, revision: state.revision, section: 'field', mode: 'release',
+    itemId: 'signing-method', value: '手动' });
+  state = await current(call, platformId);
+  assert.ok(state.readiness.release.missing.some((text) => text.includes('签名证书')));
+  assert.ok(state.readiness.release.missing.some((text) => text.includes('证书密码')));
+  assert.ok(state.readiness.release.missing.some((text) => text.includes('描述文件')));
+});

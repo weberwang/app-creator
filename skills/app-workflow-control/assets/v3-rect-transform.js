@@ -88,14 +88,3 @@ function v3SetLayoutField(node, engine, parent, key, axis, value) {
   Object.assign(node, result);
   return true;
 }
-
-/** 以正交预览呈现编辑器的局部变换，Z 值只影响层深，父节点变换由 DOM 层级传递。 */
-function v3PreviewTransform(node, canvasWidth, visibleWidth) {
-  const [x,y,z] = node.localEulerAngles;
-  const cssDepth = -node.anchoredPositionZ * visibleWidth / canvasWidth;
-  return {
-    transformOrigin: (100 * node.pivot[0]) + '% ' + (100 * (1 - node.pivot[1])) + '%',
-    transform: 'translateZ(' + cssDepth + 'px) rotateY(' + (-y) + 'deg) rotateX(' + x + 'deg) rotateZ('
-      + (-z) + 'deg) scale3d(' + node.localScale.join(',') + ')',
-  };
-}

@@ -343,7 +343,7 @@ test('V4 帧动画卡片确认本轮实际导出并带目标适配器，旧导�
 });
 
 test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解修订失效', async (t) => {
-  const { repo, work, workPath, manifestPath, call, save } = await setup(t);
+  const { repo, work, workPath, manifestPath, manifest, image, call, save } = await setup(t);
   await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V3' } });
   const canvas = { width: 600, height: 400 };
   const elements = [
@@ -351,7 +351,8 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
     { id: 'label', number: '02', title: '标题' },
     { id: 'decoration', number: '03', title: '装饰' },
   ];
-  const decomposition = { stage: 'V3', kind: 'decomposition', reviewId: 'main' };
+  const decomposition = { stage: 'V3', kind: 'decomposition', reviewId: 'main',
+    items: [{ ...manifest.items[0], id: 'approved-v2-source' }] };
   const layout = { stage: 'V3', kind: 'layout', reviewId: 'main' };
   const layoutPath = 'approval/layout.json';
   const layoutArgs = { workItemPath: workPath, manifestPath: layoutPath };
@@ -399,6 +400,14 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   await assert.rejects(call('show_v3_layout_review', layoutArgs), /一一对应/);
   await saveLayout();
   const editable = await call('show_v3_layout_review', layoutArgs);
+  assert.equal(editable.items[0].shownInLayout, true);
+  assert.equal(editable.v3.design.itemId, 'approved-v2-source');
+  assert.deepEqual(editable.v3.design.canvas, canvas);
+  assert.equal(editable.v3.design.elements[0].number, '01');
+  assert.deepEqual(editable.v3.design.elements[0].bounds, changes[0].bounds);
+  const designRequest = { token: editable.token, itemId: 'approved-v2-source', source: 'approved-design' };
+  assert.equal((await call('read_stage5_review_image', designRequest)).data, image.toString('base64'));
+  assert.throws(() => call('read_stage5_review_image', { ...designRequest, itemId: 'main' }), /当前审阅项没有图片/);
   assert.equal(editable.v3.engine, 'flutter');
   const adjustment = { id: 'label', action: 'layout', parentId: null,
     anchorMin: [0, 1], anchorMax: [1, 1], pivot: [0.5, 1], anchoredPosition: [0, -12], sizeDelta: [-24, 30] };

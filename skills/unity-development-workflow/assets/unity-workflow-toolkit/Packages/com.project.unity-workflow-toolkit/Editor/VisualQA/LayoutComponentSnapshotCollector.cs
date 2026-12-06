@@ -347,6 +347,9 @@ namespace Project.UnityWorkflow.VisualQA
                 pivot = ToVectorSnapshot(transform.pivot),
                 sizeDelta = ToVectorSnapshot(transform.sizeDelta),
                 anchoredPosition = ToVectorSnapshot(transform.anchoredPosition),
+                anchoredPositionZ = transform.anchoredPosition3D.z,
+                localEulerAngles = ToVector3Snapshot(transform.localEulerAngles),
+                localScale3D = ToVector3Snapshot(transform.localScale),
                 localScale = new LayoutVector2 { x = transform.localScale.x, y = transform.localScale.y },
                 effectiveScale = CaptureUguiEffectiveScale(transform),
                 localSize = ToSizeSnapshot(transform.rect.size),
@@ -729,6 +732,12 @@ namespace Project.UnityWorkflow.VisualQA
             {
                 snapshot.widthWriters.Add(AspectRatioFitterWriter);
             }
+        }
+
+        /// <summary>完整保留 Unity 三维变换分量供布局确认回读。</summary>
+        private static LayoutVector3 ToVector3Snapshot(Vector3 value)
+        {
+            return new LayoutVector3 { x = value.x, y = value.y, z = value.z };
         }
 
         /// <summary>将 Unity Vector2 转换为可序列化 DTO。</summary>

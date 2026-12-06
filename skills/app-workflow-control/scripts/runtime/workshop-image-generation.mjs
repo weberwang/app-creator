@@ -1,0 +1,165 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { basename, extname } from 'node:path';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
+import { releaseFileCurrent, releaseImage } from './platform-release-files.mjs';
+import { readVisualAcceptanceFile } from './visual-acceptance-evidence.mjs';
+import { resolveWorkshopImageTargets, workshopImageSelection } from './workshop-image-targets.mjs';
+import { withWorkLock } from './work-lock.mjs';
+
+const STORAGE_LIMIT = 16 * 1024 * 1024;
+const PREVIEW_BUDGET = 2 * 1024 * 1024;
+const IMAGE_MIME = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp' };
+
+/** 图片待办和候选按准确工作项与可见阶段保存，原有人工审阅文件独立使用。 */
+function stateFile(repo, scope) {
+  const identity = [fileIdentityKey(repo, scope.workItemPath), scope.stageId, scope.visualStage];
+  const digest = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  return `.workflow-control/workshop-images/${digest}.json`;
+}
+
+/** 读取已登记的生成状态，空工作项无需创建目录或初始化文件。 */
+function loadState(repo, scope) {
+  const path = stateFile(repo, scope);
+  const file = lstatSync(repoPath(repo, path).absolute, { throwIfNoEntry: false });
+  if (!file) return { revision: 0, items: {} };
+  if (!file.isFile() || file.size > STORAGE_LIMIT) throw new WorkflowError('生图状态文件无效');
+  const state = readJson(repo, path, '生图状态');
+  if (state.schemaVersion !== '1.0' || !Number.isSafeInteger(state.revision) || !state.items || typeof state.items !== 'object') {
+    throw new WorkflowError('生图状态文件格式无效');
+  }
+  return state;
+}
+
+/** 移交固定的请求身份。实际出稿须读回原有范围和冻结合规路线。 */
+function handoff(repo, scope, { id }) {
+  const args = JSON.stringify({ projectPath: repo, ...scope, requestId: id });
+  return `$app-creator-workshop:app-asset-workflow 请用参数 ${args} 调用 read_workshop_image_request，按生图流程和冻结依据完成当前目标。新图文件名须包含请求 ID。保留上一版文件，用 record_workshop_image 回填实际新候选或失败原因，等待人工审阅。`;
+}
+
+/** 已登记的旧预览也可继续查看，取不到预览时保留有效文件引用。 */
+function previousOutput(repo, work, reference) {
+  if (!reference) return undefined;
+  const format = IMAGE_MIME[extname(reference.path ?? '').toLowerCase()];
+  if (!format) return undefined;
+  try {
+    const info = lstatSync(repoPath(repo, reference.path).absolute);
+    if (!info.isFile() || info.size > 32 * 1024 * 1024) return undefined;
+    const bytes = readVisualAcceptanceFile(repo, work, reference, '上一版候选');
+    return { path: reference.path, ...(bytes.length <= 64 * 1024 && { preview: `data:image/${format};base64,${bytes.toString('base64')}` }) };
+  } catch { return undefined; }
+}
+
+/** 保留最近一次成功的图片，保护旧依据生成的结果不会被标成新依据的待审稿。 */
+function projectState(repo, { scope, work, targets }, state) {
+  let budget = PREVIEW_BUDGET;
+  return { ...scope, revision: state.revision, targets: targets.map((target) => {
+    const saved = state.items[target.id];
+    const request = saved?.request;
+    const savedOutput = saved?.output && releaseFileCurrent(repo, saved.output) ? saved.output : undefined;
+    const output = savedOutput ?? previousOutput(repo, work, target.previous);
+    const preview = output?.preview?.length <= budget ? output.preview : undefined;
+    if (preview) budget -= preview.length;
+    const status = request?.basis !== target.basis || (request?.status === 'completed' && !savedOutput) ? 'stale' : request?.status;
+    return { id: target.id, label: target.label, ...(output && { output: { path: output.path, ...(preview && { preview }) } }),
+      ...(request && { request: { id: request.id, status, ...(request.detail && { detail: request.detail }),
+        ...(status === 'pending' && { message: handoff(repo, scope, request) }) } }) };
+  }) };
+}
+
+/** 工坊总览保留原有预览，尚未满足出稿门禁时没有可以提交的生图项。 */
+export function previewWorkshopImages(repo, dashboard, stageId, visualStage) {
+  const scope = workshopImageSelection(dashboard, stageId, visualStage);
+  if (!scope) return undefined;
+  try {
+    const result = readWorkshopImages(repo, scope);
+    return result.targets.length ? result : undefined;
+  } catch (error) {
+    if (!(error instanceof WorkflowError)) throw error;
+    return undefined;
+  }
+}
+
+/** 独立轮询图片待办，避免重读并重建整个审阅区。 */
+export function readWorkshopImages(repo, scope) {
+  const resolved = resolveWorkshopImageTargets(repo, scope);
+  return projectState(repo, resolved, loadState(repo, resolved.scope));
+}
+
+/** 校验所登记待办仍绑定可执行范围、当前依据及对应材料。 */
+function pendingRequest(state, targets, requestId) {
+  const target = targets.find(({ id }) => state.items[id]?.request?.id === requestId);
+  const saved = target && state.items[target.id];
+  if (!saved || saved.request.status !== 'pending' || saved.request.basis !== target.basis) {
+    throw new WorkflowError('生图请求已完成或原依据已变化，请刷新后重新生成');
+  }
+  return { target, saved, request: saved.request };
+}
+
+/** 本机编辑器只可投递当前项目确实登记过、仍可执行的固定消息。 */
+export function allowWorkshopImageHandoff(repo, text, dashboard) {
+  if (typeof text !== 'string' || !text.startsWith('$app-creator-workshop:app-asset-workflow 请用参数 {')) return false;
+  try {
+    const payload = JSON.parse(text.slice(text.indexOf('{'), text.indexOf(' 调用 read_workshop_image_request')));
+    const { scope, work, targets } = resolveWorkshopImageTargets(repo, payload);
+    if (work.projectId !== dashboard.current?.projectId || work.stack !== dashboard.current?.stack) return false;
+    const { request } = pendingRequest(loadState(repo, scope), targets, payload.requestId);
+    return text === handoff(repo, scope, request);
+  } catch { return false; }
+}
+
+/** 给当前聊天返回可核对的生成依据和旧候选路径。 */
+export function readWorkshopImageRequest(repo, args) {
+  const { scope, targets } = resolveWorkshopImageTargets(repo, args);
+  const { target, saved, request } = pendingRequest(loadState(repo, scope), targets, args.requestId);
+  const { basis, ...recipe } = target;
+  return { ...scope, requestId: request.id, target: recipe, previousPath: saved.output?.path ?? target.previous?.path };
+}
+
+/** 加锁只修改生图登记表，失败、中途取消和并行回填不会替换上一版图片。 */
+async function mutate(repo, args, signal, update) {
+  const path = repoPath(repo, args.workItemPath, '工作项路径').relative;
+  return withWorkLock(repo, path, async () => {
+    signal?.throwIfAborted();
+    const resolved = resolveWorkshopImageTargets(repo, args);
+    const state = loadState(repo, resolved.scope);
+    const result = await update(resolved, state);
+    signal?.throwIfAborted();
+    state.revision += 1;
+    if (Buffer.byteLength(JSON.stringify(state), 'utf8') > STORAGE_LIMIT - 4096) throw new WorkflowError('生图状态超过当前工作项大小上限');
+    await atomicWriteJson(repo, stateFile(repo, resolved.scope), { schemaVersion: '1.0', ...state });
+    return { ...result, imageGeneration: projectState(repo, resolved, state) };
+  });
+}
+
+/** 开始一次生成或重新生成，同一有效目标重复点击沿用已有待办。 */
+export function requestWorkshopImage(repo, args, signal) {
+  return mutate(repo, args, signal, ({ scope, targets }, state) => {
+    const target = targets.find(({ id }) => id === args.targetId);
+    if (!target || state.revision !== args.revision) throw new WorkflowError('生图目标或版本已变化，请刷新后重试');
+    const saved = state.items[target.id] ?? {};
+    const existing = saved.request;
+    const request = existing?.status === 'pending' && existing.basis === target.basis ? existing
+      : { id: randomUUID(), basis: target.basis, status: 'pending' };
+    state.items[target.id] = { ...saved, request };
+    return { requestId: request.id, message: handoff(repo, scope, request) };
+  });
+}
+
+/** 仅在新图片可解码并属于本次请求后回填，候选状态由独立人工审阅决定。 */
+export function recordWorkshopImage(repo, args, signal) {
+  return mutate(repo, args, signal, async ({ targets }, state) => {
+    const { target, saved, request } = pendingRequest(state, targets, args.requestId);
+    if (args.detail !== undefined && (typeof args.detail !== 'string' || args.detail.length > 1000)) throw new WorkflowError('生图结果说明无效');
+    if (args.status === 'completed') {
+      const path = repoPath(repo, args.path, '生图结果').relative;
+      // 一次请求只接收单独命名的结果，避免覆盖有效旧版或上游参考图。
+      if (!basename(path).includes(request.id) || [saved.output?.path, target.previous?.path].some((previous) => previous
+        && fileIdentityKey(repo, previous) === fileIdentityKey(repo, path))) throw new WorkflowError('新图须另存为包含请求 ID 的文件');
+      saved.output = await releaseImage(repo, path);
+    } else if (args.status !== 'failed' || !args.detail?.trim()) throw new WorkflowError('失败时须提供实际原因');
+    request.status = args.status;
+    if (args.detail) request.detail = args.detail;
+    return {};
+  });
+}

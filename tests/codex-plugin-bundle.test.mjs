@@ -225,6 +225,10 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(resource.mimeType, 'text/html;profile=mcp-app');
   assert.match(resource.text, /read_app_workshop/);
   assert.match(resource.text, /read_app_workshop_stage/);
+  assert.match(resource.text, /workshop-platform-release/);
+  assert.match(resource.text, /request_platform_release_action/);
+  assert.match(resource.text, /function mountWorkshopImageGeneration/);
+  assert.ok(tools.some(({ name }) => name === 'record_workshop_image'));
   assert.match(resource.text, /open_workshop_editor/);
   assert.ok(existsSync(join(output, 'skills/app-workflow-control/assets/workshop-local-editor-host.html')));
   assert.match(resource.text, /App 制作工坊/);
@@ -301,7 +305,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.ok(!workshopResult.isError, JSON.stringify(workshopResult));
   const workshop = workshopResult.structuredContent;
   assert.equal(workshop.current.path, initialized.metadata.workItemPath);
-  assert.equal(workshop.stages.length, 7);
+  assert.equal(workshop.stages.length, 8);
+  assert.equal(workshop.stages.at(-1).id, 'release');
   const stagePreview = replies.find(({ id }) => id === 10).result.structuredContent;
   assert.equal(stagePreview.stageId, 'commercial-initiation');
   assert.deepEqual(stagePreview.outputs, []);

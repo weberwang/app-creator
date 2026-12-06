@@ -6,7 +6,7 @@ import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
 import { resetTargets } from './workshop-reset-state.mjs';
 
-/** 工作流七阶段的成果说明，与控制器的阶段顺序保持一致。 */
+/** 工作流八阶段的成果说明，与控制器的阶段顺序保持一致。 */
 const STAGE_SUMMARIES = Object.freeze([
   '明确目标、产品方向和立项范围。',
   '梳理产品需求、核心流程与交付范围。',
@@ -15,6 +15,7 @@ const STAGE_SUMMARIES = Object.freeze([
   '详细设计模块，完成实现与体验整合。',
   '验证模块之间的接口、状态和协作。',
   '验收完整功能及整体交付。',
+  '逐平台准备发布材料、核对 SDK 和导出候选。',
 ]);
 
 /** V1 至 V5 是显示对象在模块阶段的工作步骤。 */
@@ -87,7 +88,7 @@ function itemSnapshot(repo, path) {
     ? STAGES.slice(0, 3).filter((_, index) => hasGameStageRecord(repo, work, index + 1)) : [];
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
   return {
-    path: target.relative, id: work.workItemId, projectId: work.projectId,
+    path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
     title: work.objective, type: work.workItemType, stageId: work.stageId, stageLabel: STAGE_LABELS[work.stageId],
     visualStage: work.visual?.stage ?? null, state: work.globalState,
     stateLabel: workflowStateLabel(work.globalState),
@@ -95,6 +96,15 @@ function itemSnapshot(repo, path) {
     completedStageIds, resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),
   };
+}
+
+/** 阶段 8 沿用当前选中的项目身份，优先取同项目 RELEASE 工作项作为导出依据。 */
+export function platformReleaseContext(dashboard) {
+  const current = dashboard.current;
+  const release = current?.type === 'RELEASE' ? current : dashboard.workItems.find((item) =>
+    item.type === 'RELEASE' && item.projectId === current?.projectId && item.stack === current?.stack);
+  return { projectId: current?.projectId, stack: current?.stack, workItemPath: current?.path,
+    releaseWorkItemPath: release?.path };
 }
 
 /** 同时间戳按路径排序，跨平台重复读取保持稳定。 */
@@ -134,7 +144,7 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   const active = items.find((item) => item.state !== 'COMPLETE');
   const current = selected ?? active ?? items[0] ?? null;
   const selection = selected ? 'selected' : active ? 'latest-active' : current ? 'latest-record' : null;
-  const sameProject = current ? items.filter((item) => item.projectId === current.projectId && item.stageId !== 'release') : [];
+  const sameProject = current ? items.filter((item) => item.projectId === current.projectId) : [];
   const stages = STAGES.map((id, index) => ({
     id, number: index + 1, label: STAGE_LABELS[id], summary: STAGE_SUMMARIES[index],
     status: stageStatus(id, current, sameProject),

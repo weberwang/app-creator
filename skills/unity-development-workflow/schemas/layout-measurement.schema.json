@@ -611,6 +611,15 @@
         "localScale": {
           "$ref": "./common.schema.json#/$defs/vector2"
         },
+        "anchoredPositionZ": {
+          "type": "number"
+        },
+        "localEulerAngles": {
+          "$ref": "./common.schema.json#/$defs/vector3"
+        },
+        "localScale3D": {
+          "$ref": "./common.schema.json#/$defs/vector3"
+        },
         "effectiveScale": {
           "$ref": "./common.schema.json#/$defs/vector2"
         },

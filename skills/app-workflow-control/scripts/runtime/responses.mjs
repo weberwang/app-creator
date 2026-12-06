@@ -38,8 +38,9 @@ export function workflowStateLabel(globalState, status) {
 /** 将控制状态和实际阶段压缩为一行。 */
 function progress(work, status) {
   const index = STAGES.indexOf(work.stageId);
-  if (index < 0 && work.stageId !== 'release') return '进度 未登记';
-  const phase = work.stageId === 'release' ? '发布' : String(index + 1);
+  if (index < 0) return '进度 未登记';
+  // 本地平台候选属于阶段 8，实际发布继续沿用独立授权的进度标签。
+  const phase = work.stageId === 'release' && work.releaseIntent !== 'prepare' ? '发布' : String(index + 1);
   const visual = work.visual?.stage ? `/${work.visual.stage}` : '';
   return `进度 ${phase}${visual}·${workflowStateLabel(work.globalState, status)}`;
 }

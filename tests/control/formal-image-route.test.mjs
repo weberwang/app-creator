@@ -8,6 +8,7 @@ import { initializeWork } from '../../skills/app-workflow-control/scripts/runtim
 import { validateDomainTarget } from '../../skills/app-workflow-control/scripts/runtime/domain-target-check.mjs';
 import { assertFormalImageManifestRoute, assertFormalImageReviewRoute } from '../../skills/app-workflow-control/scripts/runtime/formal-image-route.mjs';
 import { minimalPng, validAiManifest } from '../../skills/cocos-game-asset-integration/scripts/visual-manifest-test-fixtures.mjs';
+import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
 /** 通过正式初始化入口建立带冻结路线的隔离项目。 */
 async function fixture(t, method) {
@@ -17,8 +18,40 @@ async function fixture(t, method) {
     id: 'scene', stack: 'cocos', type: 'SCENE', objective: '验证正式单图路线',
     'design-route': 'game-ui', 'design-image-method': 'prompt-handoff', 'formal-image-method': method,
   } });
-  return { repo, work: JSON.parse(readFileSync(join(repo, result.metadata.workItemPath), 'utf8')) };
+  const { workItemPath } = result.metadata;
+  return { repo, workItemPath, work: JSON.parse(readFileSync(join(repo, workItemPath), 'utf8')) };
 }
+
+test('V4 只为冻结生产合同中的直接生图项发起候选', async (t) => {
+  const { repo, work, workItemPath } = await fixture(t, 'per-asset');
+  /** 写入可回读的冻结生产依据。 */
+  function put(path, value) {
+    const file = join(repo, path);
+    const bytes = typeof value === 'object' ? JSON.stringify(value) : value;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, bytes);
+    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  }
+  const document = manifest('image-generation');
+  document.assets.push({ ...manifest('image-generation', { origin: 'provided' }).assets[0], id: 'reuse' });
+  const referenceTarget = put('design-target.png', '合成目标图身份');
+  const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: 'scene', targetId: 'scene',
+    candidateId: 'revision-1', stage: 'V3', decision: 'APPROVED', userMessageRef: '测试人工确认', targetRef: referenceTarget.path };
+  Object.assign(work.visual, { stage: 'V4', objectId: 'scene', targets: [{ targetId: 'scene', candidateId: 'revision-1', referenceTarget,
+    domainEvidenceRef: put('production.json', document), reviews: {
+      V3Decomposition: put('decomposition.json', { ...review, purpose: 'decomposition' }),
+      V3Layout: put('layout.json', { ...review, purpose: 'layout' }),
+    } }] });
+  put(workItemPath, work);
+  const scope = { projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V4' };
+  const { imageGeneration } = await callAppWorkshopTool('read_workshop_images', scope);
+  assert.deepEqual(imageGeneration.targets.map(({ id }) => id), ['asset:scene:icon']);
+  const result = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: imageGeneration.revision });
+  const request = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: result.requestId });
+  assert.equal(request.target.assetId, 'icon');
+  assert.equal(request.target.method, 'direct-image-generation');
+  assert.ok(request.target.sources.some(({ path }) => path === 'production.json'));
+});
 
 /** 建立组件级计划，同时模拟素材评审会读取的同一资源身份。 */
 function manifest(method, { origin = 'generated', svg = false, route } = {}) {

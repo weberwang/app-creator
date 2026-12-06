@@ -13,6 +13,18 @@ namespace Project.UnityWorkflow.VisualQA
         public float y;
     }
 
+    /// <summary>保存三维本地位置、欧拉角或缩放的实际分量。</summary>
+    [Serializable]
+    public sealed class LayoutVector3
+    {
+        /// <summary>向量 X 分量。</summary>
+        public float x;
+        /// <summary>向量 Y 分量。</summary>
+        public float y;
+        /// <summary>向量 Z 分量。</summary>
+        public float z;
+    }
+
     /// <summary>保存布局宽高，单位沿用当前 UI 系统的原生布局单位。</summary>
     [Serializable]
     public sealed class LayoutSize
@@ -39,6 +51,12 @@ namespace Project.UnityWorkflow.VisualQA
         public LayoutVector2 anchoredPosition;
         /// <summary>节点自身的本地缩放比例。</summary>
         public LayoutVector2 localScale;
+        /// <summary>锚定位置的 Z 分量。</summary>
+        public float anchoredPositionZ;
+        /// <summary>Unity 回读的本地欧拉角。</summary>
+        public LayoutVector3 localEulerAngles;
+        /// <summary>节点自身的三轴本地缩放。</summary>
+        public LayoutVector3 localScale3D;
         /// <summary>沿节点到非根 Canvas 祖先累乘得到的有效局部缩放比例。</summary>
         public LayoutVector2 effectiveScale;
         /// <summary>RectTransform 当前局部矩形尺寸。</summary>

@@ -1,0 +1,138 @@
+import { createHash } from 'node:crypto';
+import { validateHumanReview } from './artifacts.mjs';
+import { readDisplayPlanForReview } from './display-plan-review.mjs';
+import { assertFormalImageManifestRoute, formalImageGenerationTargets } from './formal-image-route.mjs';
+import { readImageRoutePolicy } from './image-route-policy.mjs';
+import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
+import { checkStage4StyleDraft } from './stage4-style-review-tools.mjs';
+import { readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
+import { checkVisualDraft, loadWork } from './workflow.mjs';
+import { repoPath, WorkflowError } from './io.mjs';
+
+const FOUNDATION_STAGE = 'foundation-engineering';
+const MODULE_STAGE = 'scene-production';
+
+/** 为当前项目的基础工程或正在浏览的视觉工作项选择出稿范围。 */
+export function workshopImageSelection(dashboard, stageId, visualStage) {
+  const { current, workItems } = dashboard;
+  if (!current) return undefined;
+  if (stageId === FOUNDATION_STAGE) {
+    const foundation = [current, ...workItems].find((item) => item?.type === 'FOUNDATION' && item.stageId === stageId
+      && item.projectId === current.projectId && item.stack === current.stack && item.state !== 'COMPLETE');
+    if (foundation) return { stageId, workItemPath: foundation.path };
+  }
+  if (stageId === MODULE_STAGE && current.stageId === stageId && ['V2', 'V4'].includes(visualStage)) {
+    return { stageId, workItemPath: current.path, visualStage };
+  }
+  return undefined;
+}
+
+/** 依据当前项目的冻结风格和真实审阅决定，定位阶段 4 代表稿。 */
+function foundationTarget(repo, workItemPath, work, policy) {
+  if (work.workItemType !== 'FOUNDATION' || work.globalVisualBaselineRef || work.foundationVisualRef) return [];
+  const approved = listProjectWorkshopReviewResults(repo, workItemPath, work).find(({ phaseId, decision }) =>
+    phaseId === FOUNDATION_STAGE && decision === 'APPROVED');
+  if (!approved?.reviewRef) return [];
+  const decision = readVisualAcceptanceJson(repo, work, approved.reviewRef, '全局风格审阅决定');
+  const { metadata } = checkStage4StyleDraft({ repo, workItem: workItemPath, proposalPath: decision.targetRef?.path });
+  return [{ id: 'foundation-design', label: '全局视觉代表稿', method: policy.designImageMethod,
+    basis: [metadata.proposalRef, metadata.decisionRef], previous: previousFoundationImage(repo, work) }];
+}
+
+/** 有已登记的代表稿时沿用该原图，失效候选不作为重新生成的依据。 */
+function previousFoundationImage(repo, work) {
+  if (!work.foundationDesignPreviewRef) return undefined;
+  try {
+    const previous = readVisualAcceptanceJson(repo, work, work.foundationDesignPreviewRef, '现有代表稿记录');
+    if (previous.workItemId === work.workItemId && previous.purpose === 'representative-visual-direction') return previous.imageRef;
+  } catch { /* 陈旧预览不阻断新候选生成。 */ }
+  return undefined;
+}
+
+/** V2 逐张沿用实际出稿门禁与状态草图，已选 Figma 和三维世界不派发整屏生图。 */
+function moduleDesignTargets(repo, workItemPath, work, policy) {
+  const { visual } = work;
+  if (visual.designSource?.kind === 'figma-direct' || visual.designRoute === 'world-3d' || visual.moduleDesignReviewRef) return [];
+  checkVisualDraft({ repo, workItem: workItemPath });
+  const draft = visual.displayPlanDraftRef;
+  const sketches = draft ? readDisplayPlanForReview(repo, work, draft.path).plan.sketches : [];
+  const basis = [visual.modulePlanRef, work.globalVisualBaselineRef, draft, visual.displayPlanReviewRef];
+  if (!sketches.length) return [{ id: 'module-design', label: '模块效果稿', method: policy.designImageMethod, basis }];
+  return sketches.map(({ id, name, state }) => ({ id: `sketch:${id}`, label: name,
+    method: policy.designImageMethod, basis, sketchId: id, state,
+    ...(sketches.length === 1 && { previous: visual.referenceTarget }) }));
+}
+
+/** 正式静态素材来自当前对象的冻结生产合同，逐项沿用已选生图路线。 */
+function productionTargets(repo, work, policy) {
+  if (policy.formalImageMethod === 'svg-to-png') return [];
+  const { visual } = work;
+  const scopes = visual.designRoute === 'world-3d' ? visual.hud?.targets ?? []
+    : visual.targets ?? [{ ...visual, targetId: visual.objectId, assetReviewRef: work.assetReviewRef }];
+  return scopes.flatMap((scope) => {
+    const review = scope.reviews?.V3Decomposition;
+    const layout = scope.reviews?.V3Layout;
+    if (!scope.domainEvidenceRef || !review || !layout) return [];
+    try {
+      for (const [purpose, reference] of [['decomposition', review], ['layout', layout]]) {
+        readVisualAcceptanceJson(repo, work, reference, 'V3 确认');
+        const verified = validateHumanReview(repo, reference, { objectId: visual.objectId, stage: 'V3', purpose,
+          candidateId: scope.candidateId, requireTarget: true });
+        if (verified.targetId !== scope.targetId) return [];
+      }
+      const envelope = readVisualAcceptanceJson(repo, work, scope.domainEvidenceRef, '当前生产合同');
+      const manifestRef = envelope.manifestRef ?? envelope.assetManifestRef ?? scope.domainEvidenceRef;
+      const manifest = manifestRef === scope.domainEvidenceRef ? envelope
+        : readVisualAcceptanceJson(repo, work, manifestRef, '静态素材清单');
+      assertFormalImageManifestRoute(repo, work, manifest, 'V4');
+      const plans = formalImageGenerationTargets(manifest);
+      const previous = reviewedGeneratedImages(repo, work, scope);
+      // 原生工程也可从现有正式生图记录重新生成，保留首版原件供对照。
+      const entries = new Map([...previous.values(), ...plans].map((entry) => [entry.id, entry]));
+      return [...entries.values()].map(({ id, label, regionId }) => ({ id: `asset:${scope.targetId}:${id}`,
+        label, method: 'direct-image-generation', basis: [review, layout, manifestRef, scope.referenceTarget, previous.get(id)?.receipt],
+        previous: previous.get(id)?.image, assetId: id, regionId, visualTargetId: scope.targetId }));
+    } catch { return []; }
+  });
+}
+
+/** 从现有资产审阅识别真实生图产物，截图、复用位图和模型无需改变流程。 */
+function reviewedGeneratedImages(repo, work, scope) {
+  const entries = new Map();
+  if (!scope.assetReviewRef) return entries;
+  try {
+    const record = readVisualAcceptanceJson(repo, work, scope.assetReviewRef, '正式资产审阅');
+    if (record.workItemId !== work.workItemId || record.candidateId !== scope.candidateId || record.visualStage !== 'V4') return entries;
+    for (const asset of record.assets ?? []) {
+      if (asset?.assetType !== 'image' || asset.sourceKind !== 'ai-generated' || !asset.assetId || !asset.generationRecord) continue;
+      const receipt = { path: asset.generationRecord, sha256: asset.generationRecordSha256 };
+      try {
+        const generation = readVisualAcceptanceJson(repo, work, receipt, '正式图片生成记录');
+        if (generation.assetId !== asset.assetId || generation.candidateId !== scope.candidateId) continue;
+        entries.set(asset.assetId, { id: asset.assetId, label: asset.assetId, regionId: generation.region?.id,
+          image: generation.rawOutput, receipt });
+      } catch { /* 单项证据失效不影响其他素材。 */ }
+    }
+  } catch { /* 仍可处理生产清单中待生成的适用素材。 */ }
+  return entries;
+}
+
+/** 用实际工作项和有效源引用建立请求版本，受影响的出稿任务需从新依据重开。 */
+export function resolveWorkshopImageTargets(repo, { workItemPath, stageId, visualStage }) {
+  const path = repoPath(repo, workItemPath, '工作项路径').relative;
+  const work = loadWork(repo, path);
+  if (!((stageId === FOUNDATION_STAGE && visualStage === undefined) || (stageId === MODULE_STAGE && ['V2', 'V4'].includes(visualStage)))) {
+    throw new WorkflowError('当前阶段没有适用的生图操作');
+  }
+  const scope = { workItemPath: path, stageId, ...(visualStage && { visualStage }) };
+  const policy = readImageRoutePolicy(repo, work);
+  let targets = [];
+  if (stageId === work.stageId && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState) && policy) {
+    if (stageId === FOUNDATION_STAGE) targets = foundationTarget(repo, path, work, policy);
+    else if (work.visual?.stage === visualStage) targets = visualStage === 'V2'
+      ? moduleDesignTargets(repo, path, work, policy) : productionTargets(repo, work, policy);
+  }
+  return { scope, work, targets: targets.map((target) => ({ ...target, sources: target.basis.filter(Boolean),
+    basis: createHash('sha256').update(JSON.stringify([work.workItemId, work.projectId, work.stack, work.visual?.candidateId,
+      scope, target.id, work.imageRoutesRef, target.basis])).digest('hex') })) };
+}

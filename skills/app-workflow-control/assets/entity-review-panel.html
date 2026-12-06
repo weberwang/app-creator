@@ -87,7 +87,7 @@
     const pendingCalls = new Map();
     const fieldDrafts = new Map();
     const editingFields = new Map();
-    const entityReview = createWorkshopEntityReview(submitAction);
+    const entityReview = createWorkshopEntityReview(submitAction, { deletionPlans: true });
     const tabButtons = new Map();
     const statusLabels = { pending: '待确认', confirmed: '已确认', 'change-requested': '等待回写' };
     let nextId = 0;
@@ -249,6 +249,7 @@
       const target = modulePanel && action === 'finalize' ? {}
         : { ...(modulePanel ? { key: entity.key } : {}), sha256: entity.sha256 };
       busy = true;
+      let handoff = false;
       render();
       try {
         const state = await callTool('submit_v1_entity_panel', {
@@ -264,12 +265,14 @@
           await continueWorkflow(token);
           return;
         }
+        if (action === 'approve_entity_deletion') handoff = true;
         const messages = {
           finalize: '已完成统一确认。',
           edit_field: '属性修改已提交，等待 Codex 回写。',
           delete_field: '属性删除已提交，等待 Codex 回写。',
           add_field: '新增属性请求已保存，点击确认后交给 Codex 回写。',
-          delete_entity: '实体删除已提交，等待 Codex 回写。',
+          delete_entity: '实体删除请求已保存，请点击确认分析影响。',
+          approve_entity_deletion: '删除影响计划已确认。',
           cancel_request: '已撤销待回写请求。',
         };
         showNotice(messages[action] || '操作已提交。');
@@ -278,6 +281,7 @@
       } finally {
         busy = false;
         render();
+        if (handoff) await requestHandoff();
       }
     }
 
@@ -456,7 +460,11 @@
       }
       projectWorkshopOpened = true;
       elements.connection.hidden = true;
-      mountProjectWorkshop({ callTool, projectPath, snapshot });
+      mountProjectWorkshop({ callTool, projectPath, snapshot, sendMessage: async (text) => {
+        // 阶段 8 只发送后端生成的请求引用，签名密码由本机构建环境提供。
+        const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (sent?.isError) throw new Error('未能通知当前聊天。');
+      } });
     }
 
     /** 接收宿主的协议答复和审阅入口通知，忽略其他来源的消息。 */

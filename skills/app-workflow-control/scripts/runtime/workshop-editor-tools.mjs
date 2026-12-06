@@ -2,6 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
 import { STAGE3_REVIEW_VIEW } from './stage3-review-tools.mjs';
 import { ORCA_SESSION_ID_PATTERN } from './workshop-orca-handoff.mjs';
+import { platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
+import { allowPlatformReleaseHandoff } from './platform-release-state.mjs';
+import { allowWorkshopImageHandoff } from './workshop-image-generation.mjs';
 
 const PROJECT = 'project-workshop.html';
 const ENTITY = 'entity-file.html';
@@ -18,7 +21,7 @@ const reviewActions = {
   [ENTITY]: ['read_v1_entity_panel', 'submit_v1_entity_panel'],
   'stage1-concept-review.html': ['submit_stage1_concept_review'],
   'stage2-review.html': ['submit_stage2_review'],
-  [STAGE3_REVIEW_VIEW]: ['submit_stage3_review'],
+  [STAGE3_REVIEW_VIEW]: ['submit_stage3_review', 'read_stage3_entity_deletions', 'approve_stage3_entity_deletion'],
   'stage4-style-review.html': ['submit_stage4_style_review'],
   'stage4-app-style-review.html': ['submit_stage4_app_style_review'],
   [SKETCH]: ['submit_v2_sketch_review'],
@@ -27,7 +30,8 @@ const reviewActions = {
   'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model'],
   'v4-frame-animation.html': ['submit_stage5_review', 'read_v4_animation_frame', 'export_v4_animation_atlas'],
 };
-const projectActions = ['read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply];
+const projectActions = ['read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply,
+  'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
 
 /** Orca 卡片沿用各阶段工具，只增加逐次调用的聊天绑定，并由右侧面板承载。 */
 export function withOrcaPanelTool(definition) {
@@ -132,9 +136,10 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
     scope.resetTokens.set(value.token, name === resetPreview ? resetApply : stageResetApply);
   } else if ((name === resetApply || name === stageResetApply) && value?.reset) {
     session.revision = (session.revision ?? 0) + 1;
-  } else if (value && (name === 'read_v1_entity_panel' || name.startsWith('submit_') || name === 'save_workshop_review_tab')) {
+  } else if (value && (name === 'read_v1_entity_panel' || name.startsWith('submit_') || name === 'save_workshop_review_tab'
+    || name === 'read_stage3_entity_deletions' || name === 'approve_stage3_entity_deletion')) {
     // 保留审阅身份，实体回读不会返回令牌，标签保存也只返回所改项目。
-    const next = name === 'save_workshop_review_tab'
+    const next = Array.isArray(value.edits)
       ? { ...session.snapshot, tabReview: { ...session.snapshot.tabReview, edits: value.edits } }
       : { ...session.snapshot, ...value };
     // 同一决定的重复提交继续使用原修订号，避免再次通知聊天。
@@ -188,11 +193,22 @@ function canHandoffResearch(view, instruction, context, snapshot) {
 }
 
 /** 验证浏览器交接来自本会话的真实结果，原 Codex 卡片据此继续。 */
-export function allowWorkshopEditorHandoff(text, { scope: { view }, snapshot }) {
+export function allowWorkshopEditorHandoff(text, { scope: { view, projectPath }, snapshot }) {
+  if (view === PROJECT) {
+    // 原生面板和本机编辑器只允许交接此项目已登记的请求。
+    const dashboard = readAppWorkshop(projectPath, { workItemPath: snapshot.current?.path });
+    return allowPlatformReleaseHandoff(projectPath, platformReleaseContext(dashboard), text)
+      || allowWorkshopImageHandoff(projectPath, text, dashboard);
+  }
   if (view === ENTITY) return Boolean(canHandoffEntity(text, snapshot));
   const prefix = `${HANDOFF_PREFIX}app-workflow-control `;
   if (typeof text !== 'string' || !text.startsWith(prefix)) return false;
   const instruction = text.slice(prefix.length);
+  if (view === STAGE3_REVIEW_VIEW && snapshot.decision === 'PENDING'
+    && instruction === `请准备阶段 3 实体删除影响方案，保留原实体和功能。调用 read_stage3_entity_deletions 和 prepare_stage3_entity_deletion，等待用户在原卡确认。审阅令牌 ${snapshot.token}`) {
+    return Boolean(snapshot.tabReview?.edits?.some(({ id, operation, deletionPlan }) =>
+      id.startsWith('global-entity:') && operation === 'delete' && !deletionPlan));
+  }
   if (instruction.includes('当前选择 {')) {
     const marker = instruction.indexOf('当前选择 {');
     try {

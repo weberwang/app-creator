@@ -7,6 +7,7 @@ import { basename, dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { completeUnit, initializeWork, loadWork, transitionWork } from '../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../skills/app-workflow-control/scripts/runtime/records.mjs';
+import { putFoundationDataFixture } from './control/controller-fixture.mjs';
 import { createSystemCoverage } from './control/system-coverage-fixture.mjs';
 
 /** 将参数按当前采集器使用的 shell 语法引用，支持路径中的空格和单引号。 */
@@ -39,6 +40,7 @@ async function fixture(t, id) {
   const work = await loadWork(repo, workPath);
   work.globalState = 'REVIEW';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
+  await putFoundationDataFixture(repo, work);
   await put(repo, workPath, JSON.stringify(work));
   const snapshotPath = `${work.evidenceRoot}/candidate-snapshot.json`;
   const checkPath = `${work.evidenceRoot}/candidate-check.json`;

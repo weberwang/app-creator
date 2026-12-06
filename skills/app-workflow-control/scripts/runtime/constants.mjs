@@ -4,6 +4,7 @@ export const VERSION = '1.0';
 export const STAGES = Object.freeze([
   'commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering',
   'scene-production', 'cross-module-integration', 'global-integration-validation',
+  'release',
 ]);
 /** 阶段 2 盈利模式卡片选项，与产品定义中的四种模式一致。 */
 export const STAGE2_MONETIZATION_OPTIONS = Object.freeze([
@@ -12,8 +13,8 @@ export const STAGE2_MONETIZATION_OPTIONS = Object.freeze([
   { id: 'hybrid', label: '混合' },
   { id: 'none', label: '本版暂无商业化' },
 ]);
-/** 发布是独立授权的工作项，不属于默认研发阶段。 */
-export const WORK_STAGES = Object.freeze([...STAGES, 'release']);
+/** 阶段 8 复用独立授权的 RELEASE 工作项和既有状态。 */
+export const WORK_STAGES = STAGES;
 /** 工作项类型覆盖游戏场景、应用页面及瞬态显示层。 */
 export const WORK_ITEM_TYPES = Object.freeze([
   'PROJECT', 'FOUNDATION', 'MODULE', 'SCENE', 'PAGE', 'DISPLAY_LAYER',
@@ -47,7 +48,7 @@ export const GATES = Object.freeze(['F0', 'F1', 'F2', 'F3', 'F4']);
 export const STAGE_LABELS = Object.freeze({
   'commercial-initiation': '商业立项', 'requirements-scope': '产品定义与版本规划', 'global-baseline': '制作技术方案',
   'foundation-engineering': '基础工程与架构实现', 'scene-production': '模块实现与体验整合',
-  'cross-module-integration': '跨模块集成', 'global-integration-validation': '模块集成与整体验收', release: '发布',
+  'cross-module-integration': '跨模块集成', 'global-integration-validation': '模块集成与整体验收', release: '接入平台',
 });
 /** 视觉阶段按用户可见交付顺序推进。 */
 export const VISUAL_STAGES = Object.freeze(['V1', 'V2', 'V3', 'V4', 'V5']);

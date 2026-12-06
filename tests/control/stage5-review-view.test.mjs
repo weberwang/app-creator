@@ -84,7 +84,8 @@ test('按需加载图片，较早图片响应不会覆盖新条目', async () =>
   assert.equal(first.params.name, 'read_stage5_review_image');
   assert.equal(first.params.arguments.itemId, 'one');
   assert.equal(instance.getNode('item-title').textContent, '方案一');
-  assert.equal(instance.getNode('artifacts').children[0].textContent, 'design/a.png');
+  assert.equal(instance.getNode('artifacts').hidden, true);
+  assert.equal(instance.getNode('artifacts').children.length, 0);
   assert.equal(instance.getNode('approve').disabled, true);
   instance.getNode('item-nav').children[1].dispatch('click');
   const second = instance.current();
@@ -104,10 +105,11 @@ test('通用卡片渲染后端生成的 Markdown 方案和附件', async () => {
     descriptionHtml: '<p><strong>说明</strong></p>', hasImage: false,
     artifacts: [{ path: 'design/plan.md', html: '<h1>方案正文</h1>' }] }] }));
   assert.equal(instance.getNode('item-description').innerHTML, '<p><strong>说明</strong></p>');
-  assert.equal(instance.getNode('artifacts').children[0].children[0].innerHTML, '<h1>方案正文</h1>');
+  assert.equal(instance.getNode('artifacts').children[0].innerHTML, '<h1>方案正文</h1>');
+  assert.equal(instance.getNode('artifacts').children[0].textContent ?? '', '');
 });
 
-test('分组子项同时显示 Markdown 正文及所有工件路径', async () => {
+test('分组子项展示 Markdown 正文并隐藏没有预览的文件引用', async () => {
   const instance = await panel();
   await open(instance, sample({ mode: 'all', tabReview: { token: 't'.repeat(32), edits: [] },
     items: [{ id: 'group', title: '流程', children: [
@@ -118,10 +120,11 @@ test('分组子项同时显示 Markdown 正文及所有工件路径', async () =
   const [mixed, binary] = instance.getNode('tab-actions').children.map((entry) =>
     entry.children.find(({ className }) => className === 'review-grid-description'));
   assert.equal(mixed.children[0].innerHTML, '<p><strong>说明</strong></p>');
-  assert.equal(mixed.children[1].textContent, 'report.md');
-  assert.equal(mixed.children[1].children[0].innerHTML, '<p>报告正文</p>');
-  assert.equal(mixed.children[2].textContent, 'screen.png');
-  assert.deepEqual(binary.children.map(({ textContent }) => textContent), ['recording.mp4', 'metadata.json']);
+  assert.equal(mixed.children[1].innerHTML, '<p>报告正文</p>');
+  assert.equal(mixed.children[1].textContent ?? '', '');
+  assert.equal(mixed.children.length, 2);
+  assert.equal(binary.hidden, true);
+  assert.equal(binary.children.length, 0);
 });
 
 test('并列审阅项独立保存修改与删除后统一提交', async () => {

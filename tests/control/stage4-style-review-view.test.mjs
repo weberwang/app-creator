@@ -131,7 +131,7 @@ test('内置画法和配色仅可选择，旧预设操作不进入整卡，自�
 test('展示推荐及所有图片预设，确认选择后自动交接', async () => {
   const instance = await panel();
   await open(instance);
-  assert.equal(instance.getNode('research-entries').children[0].textContent, '美术参考：交互提示靠近目标（来源：docs/reference.md）');
+  assert.equal(instance.getNode('research-entries').children[0].textContent, '美术参考：交互提示靠近目标');
   assert.equal(instance.requests.filter((item) => item.method === 'ui/message').length, 0);
   assert.equal(instance.getNode('recommended').textContent, '风格 2');
   assert.match(instance.getNode('reason').textContent, /探索玩法/);
@@ -260,7 +260,7 @@ test('本地资料有缺口时可请求补查或提交修改意见', async () =>
   const instance = await panel();
   const referenceResearch = { entries: [{ label: '已有依据', summary: '<img src=x>', source: 'docs/local.md' }], missing: ['受众', '美术参考'] };
   await open(instance, sample({ referenceResearch }));
-  assert.equal(instance.getNode('research-entries').children[0].textContent, '已有依据：<img src=x>（来源：docs/local.md）');
+  assert.equal(instance.getNode('research-entries').children[0].textContent, '已有依据：<img src=x>');
   assert.match(instance.getNode('research-missing').textContent, /受众、美术参考/);
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.getNode('research-online').disabled, false);

@@ -378,6 +378,7 @@ function panelState(config, target, slot, token) {
   const approval = { decision, targetRef, userMessageRef, userText, cardDecisionRef: decisionRef,
     ...(reviewRef ? { reviewRef } : {}), ...(selectedId ? { selectedId } : {}) };
   return { ...value, decision, userMessageRef, decisionRef, ...(selectedId ? { selectedId } : {}),
+    ...(config.stage === 3 && record.deletionPlans?.length ? { deletionPlans: record.deletionPlans } : {}),
     ...(details ? { selectionDetails: details } : {}),
     ...(decision === 'APPROVED' ? { approval } : { feedback: userText }) };
 }
@@ -431,7 +432,7 @@ export function readPendingProjectReview(config, token) {
 }
 
 /** 轮次只结案一次，重复提交相同决定时返回已有记录。 */
-async function submit(config, { token, decision, feedback, selectedId, selectionDetails }, signal) {
+async function submit(config, { token, decision, feedback, selectedId, selectionDetails, deletionPlans }, signal) {
   if (!DECISIONS.includes(decision)) throw new WorkflowError('审阅决定无效');
   if (feedback !== undefined && (typeof feedback !== 'string' || feedback.length > MAX_FEEDBACK_LENGTH)) {
     throw new WorkflowError('修改意见须为最多 4000 字的文本');
@@ -460,6 +461,7 @@ async function submit(config, { token, decision, feedback, selectedId, selection
       workItemId, projectId, stack, generation: slot.generation, targetRef: prototypeRef ?? ref,
       ...(prototypeRef ? { reviewRef: ref } : {}), ...(variant.basis ? { basis: variant.basis } : {}), ...(selectedId ? { selectedId } : {}),
       ...(details ? { selectionDetails: details } : {}),
+      ...(config.stage === 3 && decision === 'REJECTED' && deletionPlans?.length ? { deletionPlans } : {}),
       decision, userMessageRef: `codex-panel:${randomUUID()}`, userText: decision === 'APPROVED' ? approvedText : note };
     const path = `${target.directory}/decision-${randomUUID()}.json`;
     await atomicWriteJson(root, path, record);

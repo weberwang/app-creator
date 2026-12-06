@@ -108,9 +108,64 @@ function validateNativeDriver(plan, node, driver, errors, restoring = false) {
   }
 }
 
+/** 确保 V3 确认的 Unity 锚点与已有布局停靠合同描述同一个节点。 */
+function validateConfirmedRectTransform(plan, node, errors) {
+  const expected = node.rectTransform;
+  if (expected === undefined) return;
+  if (plan.uiSystem !== "UGUI") {
+    errors.push(`节点 ${node.id} 的 RectTransform 只适用于 UGUI。`);
+    return;
+  }
+  for (const [name, reference] of [["anchorMin", node.layoutBinding.anchor.min],
+    ["anchorMax", node.layoutBinding.anchor.max], ["pivot", node.layoutBinding.pivot]]) {
+    if (!["x", "y"].every((axis, index) => Math.abs(expected[name][index] - reference[axis]) <= EPSILON)) {
+      errors.push(`节点 ${node.id} 的 RectTransform.${name} 与停靠计划不一致。`);
+    }
+  }
+}
+
+/** 按 Unity 的 Z、X、Y 欧拉角组合顺序生成单位四元数。 */
+function unityEulerQuaternion(value) {
+  const [x, y, z] = value.map((angle) => angle * Math.PI / 360);
+  const cx = Math.cos(x); const sx = Math.sin(x);
+  const cy = Math.cos(y); const sy = Math.sin(y);
+  const cz = Math.cos(z); const sz = Math.sin(z);
+  return [cy * sx * cz + sy * cx * sz, sy * cx * cz - cy * sx * sz,
+    cy * cx * sz - sy * sx * cz, cy * cx * cz + sy * sx * sz];
+}
+
+/** 对照实际原生分量，旋转以四元数比较以接受等价欧拉角和符号。 */
+function validateConfirmedRectSnapshot(node, actual, errors) {
+  const expected = node.rectTransform;
+  if (!expected) return;
+  for (const name of ["anchorMin", "anchorMax", "pivot", "anchoredPosition", "sizeDelta"]) {
+    if (!["x", "y"].every((axis, index) => Number.isFinite(actual?.[name]?.[axis])
+        && Math.abs(actual[name][axis] - expected[name][index]) <= EPSILON)) {
+      errors.push(`节点 ${node.id} 的实际 RectTransform.${name} 与已确认方案不一致。`);
+    }
+  }
+  if (!Number.isFinite(actual?.anchoredPositionZ) || Math.abs(actual.anchoredPositionZ - expected.anchoredPositionZ) > EPSILON) {
+    errors.push(`节点 ${node.id} 的实际 RectTransform.anchoredPositionZ 与已确认方案不一致。`);
+  }
+  if (!["x", "y", "z"].every((axis, index) => Number.isFinite(actual?.localScale3D?.[axis])
+      && Math.abs(actual.localScale3D[axis] - expected.localScale[index]) <= EPSILON)) {
+    errors.push(`节点 ${node.id} 的实际 RectTransform.localScale 与已确认方案不一致。`);
+  }
+  const rotation = ["x", "y", "z"].map((axis) => actual?.localEulerAngles?.[axis]);
+  if (!rotation.every(Number.isFinite)) {
+    errors.push(`节点 ${node.id} 缺少实际 RectTransform.localEulerAngles。`);
+  } else {
+    const target = unityEulerQuaternion(expected.localEulerAngles);
+    const measured = unityEulerQuaternion(rotation);
+    const dot = Math.abs(target.reduce((sum, value, index) => sum + value * measured[index], 0));
+    if (1 - Math.min(1, dot) > 1e-8) errors.push(`节点 ${node.id} 的实际 RectTransform.localEulerAngles 与已确认方案不一致。`);
+  }
+}
+
 /** 根据所选 UI 系统核对位置控制：普通节点优先原生，行为与结构回退分别声明。 */
 export function validateNativePositionPlan(plan, errors) {
   for (const node of plan.nodes) {
+    validateConfirmedRectTransform(plan, node, errors);
     const layout = node.layoutBinding.uiLayout;
     const driver = layout.positionDriver;
     const behavior = layout.positionBehavior;
@@ -131,6 +186,7 @@ export function validateNativePositionPlan(plan, errors) {
 /** 核对真实 RectTransform 与冻结配置，运行中动画及父布局管理不误认成静态锚点。 */
 export function validateNativePositionSnapshot(node, snapshot, uiSystem, errors, measurement) {
   const layout = node.layoutBinding.uiLayout;
+  if (uiSystem === "UGUI") validateConfirmedRectSnapshot(node, snapshot.rectTransform, errors);
   // 采集器按目标元素筛选登记；不同元素的写入者不能借同一 Panel 报告串用。
   const expectedElement = uiSystem === "UGUI" ? "" : measurement?.elementName;
   if (Array.isArray(snapshot.externalWriters)) {

@@ -9,7 +9,7 @@ import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools } fr
 import { createFixture, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
 
 test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { timeout: 90000 }, async (t) => {
-  const { repo, workPath: workItemPath } = await createFixture({ type: 'PAGE', id: 'sketch-review' });
+  const { repo, workPath: workItemPath } = await createFixture({ type: 'PAGE', id: 'sketch-review', designImageMethod: 'host-tool' });
   const tokens = await mkdtemp(join(tmpdir(), 'v2-sketch-tokens-'));
   const previous = process.env.V2_SKETCH_REVIEW_TOKENS_DIR;
   const previousReset = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
@@ -75,9 +75,13 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   const receipt = JSON.parse(await readFile(join(repo, current.visual.displayPlanReviewRef.path), 'utf8'));
   assert.match(receipt.userMessageRef, /^codex-panel:/);
 
-  const { reviews } = await callAppWorkshopTool('read_app_workshop_stage', {
-    projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2',
-  });
+  const scope = { projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2' };
+  const { reviews, imageGeneration } = await callAppWorkshopTool('read_app_workshop_stage', scope);
+  assert.deepEqual(imageGeneration.targets.map(({ id }) => id), ['sketch:ready', 'sketch:loading']);
+  const generation = await callAppWorkshopTool('request_workshop_image', { ...scope,
+    targetId: 'sketch:loading', revision: imageGeneration.revision });
+  const job = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: generation.requestId });
+  assert.equal(job.target.sketchId, 'loading');
   const sketchReview = reviews.find(({ title }) => title === '多状态草图审阅');
   assert.equal(sketchReview.decision, 'APPROVED');
   const reset = await callAppWorkshopTool('preview_app_workshop_review_reset', {
@@ -90,6 +94,7 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   assert.equal(resetWork.visual.displayPlanReviewRef, undefined);
   assert.equal(JSON.parse(await readFile(join(repo, current.visual.displayPlanReviewRef.path), 'utf8')).decision, 'APPROVED');
   assert.throws(gate, /人工确认/);
+  await assert.rejects(async () => callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: generation.requestId }), /人工确认/u);
   await assert.rejects(submit(revised.token, 'APPROVED'), /变化/);
   const reopened = await show();
   assert.equal(reopened.decision, 'PENDING');

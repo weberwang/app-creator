@@ -1,13 +1,13 @@
 ---
 name: app-workflow-control
-description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item、七阶段状态、功能依赖、执行结果与证据门；有显示对象时使用 V1–V5，不直接运行工程、设备或发布操作。
+description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item、八阶段状态、功能依赖、执行结果与证据门；有显示对象时使用 V1–V5，阶段 8 查看平台候选及准备材料。
 ---
 
 # 统一工作流控制面
 
 ## 状态和边界
 
-- 控制器是 [七阶段](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据的权威。PROJECT 承担立项、需求与基础基线，MODULE 承担功能，INTEGRATION 的 `feature` 对应跨模块集成、`final` 对应整体验收。发布单独委托。
+- 控制器是[研发阶段与平台接入](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据的权威。PROJECT 承担立项、需求与基础基线，MODULE 承担功能，INTEGRATION 的 `feature` 对应跨模块集成、`final` 对应整体验收。阶段 8 复用 RELEASE 工作项，实际上线须单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。
 - `status/check` 只读，阻断时 `check` 返回非零；`run` 只推进允许的控制状态，停在 REVIEW 或 IMPLEMENTING 时，按已有授权继续实际工作。失败先修复并重验，上游目标或范围失效才用 `RETURN`，带真实原因和影响范围。
 - 只在涉及可见对象时读[全局视觉与模块门禁](references/version-visual-gate.md)，按适用路线处理 SCENE、PAGE 或 DISPLAY_LAYER。阶段 5 的用户审阅使用[工坊卡片](references/stage5-review-cards.md)。实际显示交用户人工确认，分别报告[结构、工程和人工视觉结论](../app-creator-workflow/references/verification.md#三类验收结论)。
@@ -25,6 +25,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 从零游戏在阶段 3 走查技术方案后，用 `show_stage3_review` 送审方案和固定模板版本。按[阶段 3 审阅卡片](references/game-project-stages.md#stage-3-technical-plan-review)登记决定后推进基础工程。
 - 标准阶段 4 的 FOUNDATION 在实施前按[全局数据实体](references/foundation-data.md)记录流程走查、共享实体或无实体理由。有实体时用 `show_stage4_global_entities` 统一确认，进入实施时冻结清单。后续模块引用其实际消费的冻结实体。
 - 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_workflow_evidence_review` 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。
+- 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
 - 在 Codex 工坊预览卡按阶段查看审阅结果，点击「打开工坊编辑器」后在本机浏览器编辑、保存或按[审阅重置规范](references/workshop-stage-reset.md)重置指定审阅。任务阶段回退也先预览失效范围和文件，仅移动本次确认中明确选中且通过核对的文件，保留恢复清单。
 - 在本机 Orca 聊天使用 `app-creator-workshop-orca` 原生服务送审或展示总览，按[Orca 聊天审阅](references/stage5-review-cards.md#orca-聊天审阅)打开右侧工坊并绑定原聊天。等待用户在面板确认，收到回传后读回真实审阅决定。
 - 从零游戏项目的阶段 1–3、人工确认和回退按[游戏项目阶段](references/game-project-stages.md)执行，后续工作项绑定相同项目及架构模板。每次触发工作流后最终答复末行只写一行进度，例如 `进度 5/V1·待确认`。非视觉省略 V，发布用 `发布`。优先复用已知状态或 `metadata.progress`，未知时仅调用一次 `status --progress`，仍未知写 `进度 未登记`。纯查询未触发工作流时省略。

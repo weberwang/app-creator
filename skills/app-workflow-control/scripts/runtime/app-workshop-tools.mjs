@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
@@ -11,8 +11,10 @@ import { readStage4StyleReviewView, STAGE4_APP_STYLE_REVIEW_UI, STAGE4_STYLE_REV
 import { V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
 import { STAGE5_REVIEW_UI, V3_REVIEW_UI, V4_ASSET_UI, V4_ANIMATION_UI } from './stage5-review-tools.mjs';
 import { applyWorkshopReset, previewWorkshopReset } from './workshop-reset.mjs';
-import { VISUAL_STAGES } from './constants.mjs';
+import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from './workshop-review-results.mjs';
+import { callPlatformReleaseTool, platformReleaseTools } from './platform-release-tools.mjs';
+import { callWorkshopImageTool, workshopImageTools } from './workshop-image-tools.mjs';
 
 /** 工坊在项目聊天中打开，实体也可以从原生文件进入。 */
 export const SHOW_APP_WORKSHOP = 'show_app_workshop';
@@ -35,7 +37,7 @@ export const appWorkshopTools = [
   {
     name: SHOW_APP_WORKSHOP,
     title: '打开当前项目的工作流',
-    description: '在项目聊天中展示 App 制作工坊。使用当前聊天的项目根目录读取 .workflow-control/ 工作项、七个阶段和已登记输出。',
+    description: '在项目聊天中展示 App 制作工坊。读取项目工作项、八个阶段和已登记输出。',
     inputSchema: {
       type: 'object', required: ['projectPath'],
       properties: { projectPath: projectPathInput, workItemPath: workItemPathInput }, additionalProperties: false,
@@ -67,7 +69,7 @@ export const appWorkshopTools = [
   {
     name: READ_WORKSHOP,
     title: '读取 App 研发流程',
-    description: '读取项目实际工作项及七个研发阶段的状态。',
+    description: '读取项目实际工作项及八个阶段的状态。',
     inputSchema: {
       type: 'object', required: ['projectPath'],
       properties: { projectPath: projectPathInput, workItemPath: workItemPathInput },
@@ -83,7 +85,7 @@ export const appWorkshopTools = [
     inputSchema: {
       type: 'object', required: ['projectPath', 'stageId'], additionalProperties: false,
       properties: {
-        stageId: { type: 'string', enum: ['commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering', 'scene-production', 'cross-module-integration', 'global-integration-validation'] },
+        stageId: { type: 'string', enum: STAGES },
         visualStage: { type: 'string', enum: VISUAL_STAGES, description: '仅第 5 阶段的显示模块使用，须与模块 workItemPath 一起提供。' },
         designHistoryPage: { type: 'integer', minimum: 1, description: '仅阶段 4 使用，按页读取一张已确认的历史设计稿。' },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
@@ -143,6 +145,8 @@ export const appWorkshopTools = [
     annotations: { destructiveHint: true, idempotentHint: true },
     _meta: { ui: { visibility: ['app'] } },
   },
+  ...platformReleaseTools,
+  ...workshopImageTools,
 ];
 
 /** 工坊提供立项构想、实体、草图及模块审阅资源，供 Codex 挂载工具结果。 */
@@ -245,11 +249,17 @@ async function readWorkshopView(uri) {
   }
   const projectView = uri === PROJECT_WORKSHOP_UI.resourceUri;
   if (!projectView && uri !== ENTITY_FILE_URI) throw new Error('未知的 App 制作工坊资源');
-  const [shell, dashboard] = await Promise.all([
+  const [shell, dashboard, releaseStyle, releaseScript, imageScript, cardActions] = await Promise.all([
     readFile(new URL('../../assets/entity-review-panel.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/app-workshop.html', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/workshop-platform-release.css', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/workshop-platform-release.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/workshop-image-generation.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/workshop-card-actions.js', import.meta.url), 'utf8'),
   ]);
-  const text = shell.replace('<!-- APP_WORKSHOP_VIEW -->', () => dashboard)
+  const overview = dashboard.replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseStyle}</style><script>${cardActions}\n${releaseScript}</script>`)
+    .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', () => `<script>${imageScript}</script>`);
+  const text = shell.replace('<!-- APP_WORKSHOP_VIEW -->', () => overview)
     .replace('/* ENTITY_FILE_VIEW */ false', String(uri === ENTITY_FILE_URI))
     .replace('/* PROJECT_WORKSHOP_VIEW */ false', String(projectView));
   return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
@@ -263,7 +273,7 @@ function workshopProject(projectPath) {
   if (!statSync(projectPath, { throwIfNoEntry: false })?.isDirectory()) {
     throw new WorkflowError('项目目录不存在或不是目录');
   }
-  return projectPath;
+  return realpathSync(projectPath);
 }
 
 /** 项目工具统一校验显式传入的目录，避免读取服务进程所在的其他项目。 */
@@ -271,6 +281,8 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal)
   if (name === ENTITY_FILE_TOOL) return {};
   const root = workshopProject(projectPath);
   if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);
+  if (platformReleaseTools.some((tool) => tool.name === name)) return callPlatformReleaseTool(root, name, args, signal);
+  if (workshopImageTools.some((tool) => tool.name === name)) return callWorkshopImageTool(root, name, args, signal);
   if (name === PREVIEW_RESET) return previewWorkshopReset(root, args);
   if (name === APPLY_RESET) return applyWorkshopReset(root, args.token, signal);
   if (name === PREVIEW_REVIEW_RESET) return previewWorkshopReviewReset(root, args);

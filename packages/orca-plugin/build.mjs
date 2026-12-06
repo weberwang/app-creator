@@ -18,8 +18,13 @@ export function writeOrcaPanel(source, destination) {
   if (!view) throw new Error('工坊预览片段缺少挂载脚本');
   const adapter = readFileSync(join(source, 'panel.mjs'), 'utf8');
   const review = readFileSync(join(source, 'review-view.mjs'), 'utf8').replace(/^export (?=(?:async )?function )/gm, '');
-  const script = `${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
-  const html = template.replace(viewMarker, () => view[1])
+  const releaseCss = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-platform-release.css'), 'utf8');
+  const releaseJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-platform-release.js'), 'utf8');
+  const imageJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-image-generation.js'), 'utf8');
+  const cardActions = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-card-actions.js'), 'utf8');
+  const script = `${cardActions}\n${releaseJs}\n${imageJs}\n${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
+  const html = template.replace(viewMarker, () => view[1].replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseCss}</style>`)
+    .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', ''))
     .replace(scriptMarker, () => `<script>\n(() => {\n'use strict';\n${script}\n})();\n</script>`);
   writeFileSync(join(destination, 'panel.html'), html);
 }

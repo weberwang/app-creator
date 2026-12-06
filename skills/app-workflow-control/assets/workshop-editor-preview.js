@@ -16,8 +16,8 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    body button:not([role="tab"]):not(.workshop-stage-button):not([data-workshop-preview-control]):not(.workshop-editor-open):not(#refresh):not(#workshop-refresh):not(#image-size):not(#image-retry):not(#model-reset):not(#model-retry):not(#play) { display: none !important; }
-    body input, body textarea, body select { pointer-events: none; }
+    body button:not(#workshop-platform-release *):not([role="tab"]):not(.workshop-stage-button):not([data-workshop-preview-control]):not(.workshop-editor-open):not(#refresh):not(#workshop-refresh):not(#image-size):not(#image-retry):not(#model-reset):not(#model-retry):not(#play) { display: none !important; }
+    body :is(input, textarea, select):not(#workshop-platform-release *):not(#workshop-image-generation *) { pointer-events: none; }
     body .workshop-reset, body .tab-action-buttons, body .option-actions { display: none !important; }
     body #feedback, body label[for="feedback"], body #description, body label[for="description"],
     body #layout-detail, body #bounds-fields, body #bounds-help, body #tree-tip,
@@ -158,6 +158,8 @@
   function guardInput(event) {
     const target = event.target;
     if (!target?.closest) return;
+    // 平台卡保存自己的发布材料，与只读阶段预览及其重置保护分开。
+    if (target.closest('#workshop-platform-release')?.id === 'workshop-platform-release') return;
     const buttonTarget = target.closest('button');
     const allowedButton = buttonTarget?.matches('[role="tab"], .workshop-stage-button, [data-workshop-preview-control], .workshop-editor-open, #refresh, #workshop-refresh, #image-size, #image-retry, #model-reset, #model-retry, #play');
     if (event.type === 'dragstart' || event.type === 'drop' || event.type === 'submit'

@@ -60,6 +60,20 @@ function success(result) {
   return result.structuredContent;
 }
 
+/** 按原链接登记影响，再模拟用户在卡片明确选择并确认。 */
+function approveDeletion(repo, token, state, entity, impacts = [], cancelImpactIds = []) {
+  const requestId = entity.pendingEntityChange.id;
+  const registered = success(request(repo, [tool('prepare_v1_entity_deletion', {
+    linkToken: token, requestId, planSha256: state.planSha256, impacts,
+    ...(!impacts.length && { noImpactReason: '此夹具没有关联功能、设计和验收。' }),
+  })])[0]);
+  const { deletionPlan } = registered.pendingRequests.find(({ id }) => id === requestId);
+  return success(request(repo, [tool('submit_v1_entity_panel', {
+    token, key: entity.key, sha256: entity.sha256, planSha256: state.planSha256, action: 'approve_entity_deletion',
+    requestId, planVersion: deletionPlan.version, cancelImpactIds,
+  })])[0]);
+}
+
 test('插件展示 V1 交互卡片并限制项目内路径', { timeout: 15000 }, async (t) => {
   const { repo, other } = await workspaces(t);
   const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
@@ -80,7 +94,7 @@ test('插件展示 V1 交互卡片并限制项目内路径', { timeout: 15000 },
   ]);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_v1_entity_panel')._meta.ui.visibility, ['app']);
   const panelActions = tools.find(({ name }) => name === 'submit_v1_entity_panel').inputSchema.properties.action.enum;
-  assert.deepEqual(panelActions, ['edit_field', 'delete_field', 'add_field', 'delete_entity', 'cancel_request', 'finalize']);
+  assert.deepEqual(panelActions, ['edit_field', 'delete_field', 'add_field', 'delete_entity', 'approve_entity_deletion', 'cancel_request', 'finalize']);
   assert.deepEqual(success(list).entities.map(({ name }) => name), ['报名记录']);
   assert.equal(success(card).entity.fields[0].name, '状态');
   assert.equal(card._meta.ui.resourceUri, 'ui://app-workshop/entity-file.html');
@@ -211,10 +225,13 @@ test('模块令牌保留所有实体的待回写请求，单实体令牌不能�
   assert.equal(resolved.entities.length, 2);
 });
 
-test('实体删除入队后校验回写并结清请求', { timeout: 15000 }, async (t) => {
+test('实体删除须先确认接手方案，回写须保留功能与验收', { timeout: 15000 }, async (t) => {
   const { repo } = await workspaces(t);
   const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
   const plan = registrationPlan();
+  const entry = { kind: 'function', id: 'submit-registration', description: '提交报名', acceptance: '提交后可回查状态' };
+  plan.entries = [entry];
+  plan.dataLayer.records[0].verification = { kind: entry.kind, id: entry.id };
   plan.dataLayer.records.push({ id: 'payment', name: '支付记录', meaning: '付款情况',
     fields: [{ id: 'amount', name: '金额', type: '数字', meaning: '支付金额' }] });
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
@@ -227,10 +244,26 @@ test('实体删除入队后校验回写并结清请求', { timeout: 15000 }, asy
   assert.equal(state.entities[1].status, 'pending');
   assert.equal(state.canFinalize, false);
   const pending = success(request(repo, [tool('list_v1_entities', { linkToken: card.token })])[0]).pendingRequests[0];
-  assert.equal(request(repo, [tool('resolve_v1_entity_decision', { linkToken: card.token, requestId: pending.id, keys: [pending.key] })])[0].isError, true);
-  plan.dataLayer.records.shift();
+  const resolution = tool('resolve_v1_entity_decision', { linkToken: card.token, requestId: pending.id, keys: [pending.key] });
+  const [registration] = plan.dataLayer.records.splice(0, 1);
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
-  success(request(repo, [tool('resolve_v1_entity_decision', { linkToken: card.token, requestId: pending.id, keys: [pending.key] })])[0]);
+  assert.match(request(repo, [resolution])[0].content[0].text, /需要用户确认影响方案/u);
+  plan.dataLayer.records.unshift(registration);
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  approveDeletion(repo, card.token, state, state.entities[0], [{
+    id: 'register', function: '提交报名', design: '报名状态', acceptance: '提交后可回查状态',
+    takeover: '活动记录模块保存状态', entries: [registration.verification],
+  }]);
+  plan.dataLayer.records.shift();
+  plan.entries = [];
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  assert.match(request(repo, [resolution])[0].content[0].text, /保留的方案条目已被删除/u);
+  plan.entries = [{ ...entry, acceptance: '' }];
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  assert.match(request(repo, [resolution])[0].content[0].text, /缺少验收说明/u);
+  plan.entries = [{ ...entry, acceptance: '可从活动记录回查报名状态' }];
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  success(request(repo, [resolution])[0]);
   state = success(request(repo, [tool('read_v1_entity_panel', { token: card.token })])[0]);
   assert.equal(state.entities[0].status, 'pending');
   assert.equal(state.canFinalize, true);
@@ -252,6 +285,7 @@ test('单实体链接支持删除回写，且不能处理其他实体', { timeou
   assert.equal(request(repo, [tool('resolve_v1_entity_decision', {
     linkToken: single.token, requestId: pending.id, keys: ['record:payment'],
   })])[0].isError, true);
+  approveDeletion(repo, single.token, changed, changed.entity);
   plan.dataLayer.records.shift();
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
   const listed = success(request(repo, [tool('list_v1_entities', { linkToken: single.token })])[0]);
@@ -275,20 +309,32 @@ test('单实体链接支持删除回写，且不能处理其他实体', { timeou
   })])[0].isError, true);
 });
 
-test('单实体链接删除全部实体后可以统一确认', { timeout: 15000 }, async (t) => {
+test('单实体链接仅可移除明确取消的功能与对应验收', { timeout: 15000 }, async (t) => {
   const { repo } = await workspaces(t);
   const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
   const plan = registrationPlan();
+  const verification = { kind: 'function', id: 'registration' };
+  const unrelated = { kind: 'function', id: 'receipt', acceptance: '仍可查询凭证' };
+  plan.entries = [{ ...verification, acceptance: '可以提交报名' }, unrelated];
+  plan.dataLayer.records[0].verification = verification;
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
   const single = success(request(repo, [tool('show_v1_entity', { ...target, key: 'record:registration' })])[0]);
   const changed = success(request(repo, [tool('submit_v1_entity_panel', {
     token: single.token, planSha256: single.planSha256, sha256: single.entity.sha256, action: 'delete_entity',
   })])[0]);
-  plan.dataLayer = { records: [], noDataReason: '复用其他模块的实体。' };
+  approveDeletion(repo, single.token, changed, changed.entity, [{
+    id: 'register', function: '报名功能', design: '报名表单', acceptance: '可以提交报名',
+    takeover: '管理模块接手报名入口', entries: [verification],
+  }], ['register']);
+  plan.dataLayer = { records: [], noDataReason: '取消报名功能，不再需要报名实体。' };
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
-  success(request(repo, [tool('resolve_v1_entity_decision', {
+  const resolution = tool('resolve_v1_entity_decision', {
     linkToken: single.token, requestId: changed.entity.pendingEntityChange.id, keys: ['record:registration'],
-  })])[0]);
+  });
+  assert.match(request(repo, [resolution])[0].content[0].text, /已取消的方案条目仍然存在/u);
+  plan.entries.shift();
+  await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  success(request(repo, [resolution])[0]);
   const current = success(request(repo, [tool('read_v1_entity_panel', { token: single.token })])[0]);
   assert.equal(current.entityRemoved, true);
   assert.equal(current.canFinalize, true);

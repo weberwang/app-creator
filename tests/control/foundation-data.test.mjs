@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
 import { readEntityPanelLink } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-links.mjs';
-import { inspectEntityReview, resolveEntityDecision } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
+import { inspectEntityReview, prepareEntityDeletion, resolveEntityDecision } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
 import { assertFrozenFoundationData, assertModuleGlobalData, readFoundationData } from '../../skills/app-workflow-control/scripts/runtime/foundation-data.mjs';
 import { initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
@@ -145,6 +145,14 @@ test('全局实体可新增、修改或删除属性，最后一个实体移除�
   assert.equal(deletion.entities[0].pendingEntityChange.operation, 'delete');
   assert.equal(deletion.canFinalize, false);
   const [deleteRequest] = inspectEntityReview(repo, target).pendingRequests;
+  const planned = await prepareEntityDeletion(repo, target, { requestId: deleteRequest.id, planSha256: deletion.planSha256,
+    impacts: [{ id: 'progress', function: '恢复关卡进度', design: '读写玩家进度', acceptance: '重启可恢复关卡',
+      takeover: '由关卡模块保存和恢复存档', entries: [{ kind: 'flow', id: plan.dataLayer.records[0].verification }] }],
+  }, { binding });
+  await submit({ planSha256: deletion.planSha256, key: entity.key, sha256: refreshed.entities[0].sha256,
+    action: 'approve_entity_deletion', requestId: deleteRequest.id,
+    planVersion: planned.pendingRequests[0].deletionPlan.version, cancelImpactIds: [],
+  });
   // 删除末个实体后登记空清单理由，再按原实体标识结清已回写请求。
   plan.dataLayer = { records: [], noDataReason: '关卡进度由关卡模块独立管理' };
   await putJson(repo, target.planPath, plan);

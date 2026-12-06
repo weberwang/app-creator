@@ -1,0 +1,17 @@
+#workshop-platform-release { display: grid; gap: 14px; min-width: 0; }
+#workshop-platform-release h3, #workshop-platform-release h4, #workshop-platform-release p { margin: 0; }
+#workshop-platform-release .platform-release-tabs { margin: 0; }
+#workshop-platform-release .platform-release-content { display: grid; gap: 12px; min-width: 0; }
+#workshop-platform-release .platform-release-section { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--workshop-border, #7775); border-radius: 8px; }
+#workshop-platform-release .platform-release-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+#workshop-platform-release .platform-release-item { display: grid; gap: 5px; align-content: start; min-width: 0; overflow-wrap: anywhere; }
+#workshop-platform-release details summary { cursor: pointer; }
+#workshop-platform-release details .platform-release-form { margin-top: 6px; }
+#workshop-platform-release .platform-release-form, #workshop-platform-release .platform-release-feedback { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+#workshop-platform-release .platform-release-field { display: grid; flex: 1 0 min(100%, 135px); gap: 4px; min-width: 0; }
+#workshop-platform-release .platform-release-sdk { display: flex; gap: 8px; align-items: center; }
+#workshop-platform-release input:not([type=checkbox]), #workshop-platform-release select,
+#workshop-platform-release textarea { box-sizing: border-box; min-width: 0; width: 100%; min-height: 33px; padding: 5px 8px; color: inherit; background: transparent; border: 1px solid var(--workshop-border, #7778); border-radius: 5px; font: inherit; }
+#workshop-platform-release .platform-release-image { display: block; max-width: 100%; max-height: 190px; object-fit: contain; border: 1px solid var(--workshop-border, #7775); border-radius: 5px; }
+#workshop-platform-release .platform-release-record { overflow-wrap: anywhere; }
+#workshop-platform-release button { justify-self: start; }

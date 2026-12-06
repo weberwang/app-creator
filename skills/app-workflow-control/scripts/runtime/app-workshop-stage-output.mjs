@@ -4,11 +4,13 @@ import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { readAppWorkshop } from './app-workshop-state.mjs';
+import { platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
+import { previewWorkshopImages } from './workshop-image-generation.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { listWorkshopReviewResults } from './workshop-review-results.mjs';
 import { summarizeWorkshopManifest } from './app-workshop-preview-summary.mjs';
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
+import { readPlatformRelease } from './platform-release-state.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
 const MAX_READ = 8 * 1024 * 1024;
@@ -80,6 +82,10 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   }
   const root = realpathSync(repo);
   const dashboard = readAppWorkshop(root, { workItemPath });
+  if (stageId === 'release') {
+    return { stageId, outputs: [], reviews: [], unavailableCount: 0,
+      platformRelease: readPlatformRelease(root, platformReleaseContext(dashboard)) };
+  }
   const current = dashboard.current;
   if (!current) return { stageId, outputs: [], reviews: [], unavailableCount: 0,
     ...(designHistoryPage !== undefined && { designHistory: { page: 1, total: 0 } }) };
@@ -94,8 +100,11 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const seen = new Set();
   const historyDesigns = [];
   const collectingHistory = designHistoryPage !== undefined;
+  const imageGeneration = collectingHistory ? undefined : previewWorkshopImages(root, dashboard, stageId, visualStage);
+  const imageState = imageGeneration ? { imageGeneration } : {};
   let unavailableCount = 0;
-  let total = 0;
+  // 同一卡片的候选预览也计入总消息预算。
+  let total = imageGeneration ? Buffer.byteLength(JSON.stringify(imageGeneration), 'utf8') : 0;
   let summaryBytes = 0;
   let readCount = 0;
   /** 独立限制摘要传输量，超额时仍保留原始记录的位置。 */
@@ -488,8 +497,8 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
           unavailableCount += 1;
         }
       }
-      return { stageId, ...identity, outputs, records, summaries, reviews, unavailableCount };
+      return { stageId, ...identity, ...imageState, outputs, records, summaries, reviews, unavailableCount };
     })();
   }
-  return { stageId, ...identity, outputs, reviews, unavailableCount };
+  return { stageId, ...identity, ...imageState, outputs, reviews, unavailableCount };
 }

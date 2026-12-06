@@ -3,6 +3,7 @@ import { callProjectReviewTool, projectReviewTools, readPendingProjectReview } f
 import { posix } from 'node:path';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
+import { withWorkshopTabSubmission } from './workshop-review-tabs.mjs';
 
 /** 阶段 3 技术方案卡片的工具入口和资源地址。 */
 export const SHOW_STAGE3_REVIEW = 'show_stage3_review';
@@ -35,9 +36,10 @@ const config = {
   },
   prepare: prepareGlobalFields,
   /** 显示技术方案原文和模板版本，供用户判断本次落地范围。 */
-  present: ({ text, ref, variant }) => ({
+  present: ({ root, text, ref, variant }) => ({
     reviewKind: variant.kind, reviewText: text, reviewRef: ref,
     templateVersion: variant.basis.templateVersion, templateSha256: variant.basis.templateSha256,
+    ...(variant.basis.globalDataDraftRef && { projectPath: root, globalDataDraftRef: variant.basis.globalDataDraftRef }),
   }),
 };
 
@@ -98,5 +100,7 @@ export function readPendingStage3Review(token) {
 
 /** 用前两阶段共用的记录和版本机制处理阶段 3 审阅。 */
 export function callStage3ReviewTool(repo, name, args, signal) {
+  if (name === config.submit) return withWorkshopTabSubmission(args, (deletionPlans) =>
+    callProjectReviewTool(config, repo, name, { ...args, deletionPlans }, signal), { technicalPlan: true });
   return callProjectReviewTool(config, repo, name, args, signal);
 }

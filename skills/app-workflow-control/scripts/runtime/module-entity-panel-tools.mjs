@@ -20,7 +20,7 @@ export const ENTITY_PANEL_UI = { resourceUri: ENTITY_FILE_URI };
 
 /** 面板操作对应已存在的 V1 审阅和回写流程。 */
 const ACTION = Object.freeze({ edit: 'edit_field', delete: 'delete_field', add: 'add_field',
-  deleteEntity: 'delete_entity', cancel: 'cancel_request', finalize: 'finalize' });
+  deleteEntity: 'delete_entity', approveDeletion: 'approve_entity_deletion', cancel: 'cancel_request', finalize: 'finalize' });
 const token = { type: 'string', pattern: '^[A-Za-z0-9_-]{32}$' };
 const sha = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 const string = { type: 'string' };
@@ -62,7 +62,8 @@ export const entityPanelTools = [
     description: '保存用户点击提交的实体或属性变更、撤销请求和整卡统一确认。',
     inputSchema: objectSchema({
       token, planSha256: sha, sha256: sha, key: string, action: { type: 'string', enum: Object.values(ACTION) },
-      fieldId: string, description: string, requestId: string,
+      fieldId: string, description: string, requestId: string, planVersion: string,
+      cancelImpactIds: { type: 'array', items: string, uniqueItems: true },
     }, ['token', 'planSha256', 'action']),
     _meta: appOnly,
   },
@@ -101,6 +102,8 @@ function panelDecision(args, entity) {
   const base = { planSha256, sha256, key: entity.key };
   if (action === ACTION.cancel) return { ...base, cancelRequest: args.requestId };
   if (action === ACTION.deleteEntity) return { ...base, deleteEntity: true };
+  if (action === ACTION.approveDeletion) return { ...base, approveDeletion: true, requestId: args.requestId,
+    planVersion: args.planVersion, cancelImpactIds: args.cancelImpactIds ?? [] };
   if (action === ACTION.delete) return { ...base, fieldChange: { action: 'delete', fieldId } };
   if (action === ACTION.edit) return { ...base, fieldChange: { action: 'edit', fieldId, description } };
   // 新属性由回写环节从自然语言建模，此处只绑定目标实体和原始说明。

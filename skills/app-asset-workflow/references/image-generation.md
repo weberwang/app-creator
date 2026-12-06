@@ -2,6 +2,14 @@
 
 适用于第 4 阶段全局代表稿、V2 模块稿及这些图稿的修订。先按[生成前约束](style-and-production.md#生成前约束)形成实际提示词，逐张写明用途、可见内容、状态、画幅、参考图编号及各自用途。游戏图片路线按产物使用[原画模板](game-art-direction.md#原画生图模板)或[五段 UI 生图模板](game-art-direction.md#ui-生图模板)，整屏稿按模板交接说明合并。按[全局视觉规则](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#game-visual-freeze)先出推荐稿、按需对照并人工选择。
 
+## 工坊卡片生成与回填
+
+在工坊阶段预览的「生成图片」区，对已符合出稿门禁的全局代表稿、V2 状态效果稿，或 V4 生产清单中选用直接生图的静态素材，点击对应条目生成。处理时先用 `read_workshop_image_request` 读取当前目标、制作路线、冻结依据及上一版路径。V2 保留请求对应的状态草图，V4 继续使用正式单图约定的参考图、区域、尺寸及实际生成记录。
+
+每轮把新图片保存到包含请求 ID 的文件，核对实际产物后用 `record_workshop_image` 回填。失败时登记真实原因。卡片自动更新，用户可在同一项重新生成，上一版在新图通过文件校验前继续可见。未绑定项目聊天的独立面板可以从卡片复制请求到项目聊天。
+
+回填后的图是待审候选。继续用原有代表稿、模块稿或正式资产的清单及人工审阅登记用户选择。正式导入、截图和帧序列沿用各自工作流。[阶段 8 发布图片](../../app-workflow-control/references/platform-release-review.md)在所选平台的材料项中发起和回填。
+
 阶段 4 游戏及非游戏全局视觉代表稿或预览在调用生图之前，先完成[全局视觉审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。采用用户实际确认的风格、承载方式、配色和当前视觉 brief 编写出稿提示词。
 
 正式模块在 V2 的文字方案和显示实体清单经用户确认无需修改后，运行 `check-visual-draft --work-item <路径>`。确认通过后再启动 Codex 生图、提交宿主工具或交付出图提示词。显示方案有变化时，先[重新设计并审阅](../../app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)，再按当前版本出图。

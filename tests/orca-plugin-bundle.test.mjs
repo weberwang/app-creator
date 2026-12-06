@@ -206,7 +206,11 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
   assert.equal(manifest.main, 'worker.mjs');
   assert.equal(manifest.contributes.panels[0].entry, 'panel.html');
   assert.deepEqual(readdirSync(output.plugin).sort(), ['orca-plugin.json', 'panel.html', 'runtime-location.mjs', 'worker.mjs']);
-  await checkPanelInteraction(readFileSync(join(output.plugin, 'panel.html'), 'utf8'));
+  const panelHtml = readFileSync(join(output.plugin, 'panel.html'), 'utf8');
+  assert.match(panelHtml, /workshop-platform-release/);
+  assert.match(panelHtml, /request_platform_release_action/);
+  assert.match(panelHtml, /function mountWorkshopImageGeneration/);
+  await checkPanelInteraction(panelHtml);
   const [server] = manifest.contributes.mcpServers;
   assert.equal(server.name, 'app-creator-workshop-orca');
   assert.equal(server.command, process.execPath);
