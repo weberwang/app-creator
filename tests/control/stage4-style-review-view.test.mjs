@@ -59,7 +59,8 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
     await new Promise((resolve) => setImmediate(resolve));
   }
   await deliver({ id: requests.at(-1).id, result: {} });
-  return { getNode, requests, deliver, current: () => requests.at(-1) };
+  return { getNode, requests, deliver, current: () => requests.at(-1),
+    enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
 }
 
 /** 按本地图集顺序构造完整风格预设。 */
@@ -162,7 +163,7 @@ test('展示推荐及所有图片预设，确认选择后自动交接', async ()
   assert.equal(grid.children[6].firstChild.firstChild.disabled, true);
   assert.equal(instance.requests.length, count + 1);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /阶段 4.*reviews\/style.json/);
+  assert.match(instance.current().params.content[0].text, /审阅《推荐游戏美术方向》已确认/);
   await instance.deliver({ id: instance.current().id, result: {} });
   assert.equal(instance.getNode('approve').hidden, true);
 });
@@ -189,7 +190,7 @@ test('Codex 审阅资源保留确认表单，项目总览继续使用预览层',
       assert.match(html.text, /workshop-editor-preview-/, name);
       continue;
     }
-    assert.match(html.text, /id="(?:approve|finalize)" type="button">(?:确认|统一确认|最终确认)/, name);
+    assert.match(html.text, /<button\b(?=[^>]*\bid="(?:approve|finalize)")(?=[^>]*\btype="button")[^>]*>(?:确认|统一确认|最终确认)/, name);
     assert.doesNotMatch(html.text, /workshop-editor-preview-/, name);
   }
 });
@@ -228,6 +229,7 @@ test('玩法界面按三项职责展示，配色筛选保留选中值并在最�
 
 test('用户主动补查才发送联网请求，失败后可以重试', async () => {
   const instance = await panel();
+  instance.enableNativeHandoff();
   await open(instance);
   instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
   instance.getNode('custom-style').dispatch('change');
@@ -317,7 +319,7 @@ test('无令牌重开已确认卡片，并保持已选风格', async () => {
   assert.equal(instance.getNode('palette-grid').children[1].firstChild.firstChild.checked, true);
   assert.equal(instance.getNode('random-palette').disabled, true);
   instance.getNode('approve').dispatch('click');
-  assert.match(instance.current().params.content[0].text, /reviews\/done.json/);
+  assert.match(instance.current().params.content[0].text, /审阅《推荐游戏美术方向》已确认/);
 });
 
 test('App 卡片使用三列图集显示九种预设并提交到对应工具', async () => {
@@ -350,7 +352,7 @@ test('App 卡片使用三列图集显示九种预设并提交到对应工具', a
   } } });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /reviews\/app-style.json/);
+  assert.match(instance.current().params.content[0].text, /审阅《App 界面方向》已确认/);
 });
 
 test('App 卡片拒绝重复图集位置及不匹配的提交工具', async () => {
@@ -388,6 +390,7 @@ test('AI 候选只在所属风格显示，切换后回到可用的推荐配色',
 
 test('随机配色发送当前项目和选择，失败可重试且成功后防止重复请求', async () => {
   const instance = await panel();
+  instance.enableNativeHandoff();
   await open(instance);
   instance.getNode('style-grid').children[5].firstChild.firstChild.dispatch('change');
   instance.getNode('palette-grid').children[1].firstChild.firstChild.dispatch('change');
@@ -435,6 +438,7 @@ test('App 随机配色使用对应审阅入口，切换风格时保留通用配�
     column: index % 3, row: Math.floor(index / 3),
   }));
   const instance = await panel(view);
+  instance.enableNativeHandoff();
   await open(instance, sample({ recommendedId: 'app-style-2', presentationLabel: '核心任务承载方式', presets }));
   instance.getNode('palette-grid').children[1].firstChild.firstChild.dispatch('change');
   instance.getNode('style-grid').children[5].firstChild.firstChild.dispatch('change');
@@ -471,6 +475,7 @@ test('两轴独立选择并提交自定义方向，重开时回显', async () =>
 
 test('自定义方向发起随机配色时保留承载方式与原文', async () => {
   const instance = await panel();
+  instance.enableNativeHandoff();
   await open(instance);
   instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
   instance.getNode('custom-style').dispatch('change');

@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { STAGES } from './constants.mjs';
-import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
+import { repoPath, WorkflowError } from './io.mjs';
 import { loadWork } from './workflow.mjs';
 import { advanceProjectReviewStage } from './project-review-card.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
+import { workshopReviewText } from './workshop-handoff-text.mjs';
 import {
   ackWorkshopContinuationOpened, beginWorkshopContinuationDelivery, claimWorkshopContinuation, finishWorkshopContinuationDelivery,
   readWorkshopContinuation, readWorkshopContinuationForSource, recordWorkshopContinuation, registerWorkshopContinuation, workshopContinuationTools,
@@ -17,13 +18,25 @@ const TASKS = {
 };
 const REVIEWS = {
   submit_stage1_concept_review: 'concept', submit_stage2_review: 'requirements', submit_stage3_review: 'technical-plan',
-  submit_stage4_style_review: 'global-style', submit_v1_entity_panel: 'entities',
+  submit_stage4_style_review: 'global-style', submit_stage4_app_style_review: 'global-style', submit_v1_entity_panel: 'entities',
   submit_v2_sketch_review: 'sketch', submit_stage5_review: 'module-review',
 };
 const SHOW_FALLBACK = {
   show_stage1_concept_review: 'concept', show_stage2_review: 'requirements', show_stage3_review: 'technical-plan',
   show_stage4_style_review: 'global-style', show_stage4_app_style_review: 'global-style',
   show_stage4_global_entities: 'entities', show_v1_entity: 'entities', show_v2_sketch_review: 'sketch',
+};
+
+/** 机器动作可在对话里说明目的，真实参数仅在领取后交给执行工具。 */
+const PLATFORM_ACTION_TEXT = {
+  'generate-icon': '生成平台图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成平台图片',
+  'check-sdk': '检查平台 SDK', export: '导出平台候选', 'export-materials': '整理并导出平台物料',
+};
+const VIEW_REVIEW = {
+  'stage1-concept-review.html': 'concept', 'stage2-review.html': 'requirements', 'stage3-review-entities.html': 'technical-plan',
+  'stage4-style-review.html': 'global-style', 'stage4-app-style-review.html': 'global-style', 'entity-file.html': 'entities',
+  'v2-sketch-review.html': 'sketch', 'stage5-review.html': 'module-review', 'v3-review.html': 'module-review',
+  'v4-asset-review.html': 'module-review', 'v4-frame-animation.html': 'module-review',
 };
 const UI_FUNCTIONS = {
   read_workshop_continuation: readWorkshopContinuation,
@@ -33,6 +46,7 @@ const UI_FUNCTIONS = {
 };
 const ADVANCE_PRODUCT = 'advance_workshop_project_review';
 const CONTINUATION_NAMES = new Set([...workshopContinuationTools.map(({ name }) => name), ADVANCE_PRODUCT]);
+const ENTITY_ADVANCE = '用 payload.linkToken 调用 list_v1_entities，核对全局或模块实体的真实最终确认并继续。';
 
 /** 非游戏项目同样提交真实决定并推进到下一产品阶段。 */
 export const advanceWorkshopProjectTool = {
@@ -69,17 +83,58 @@ function reviewNode(work, value, fallback) {
     value.kind ?? value.reviewKind ?? fallback].join('/');
 }
 
-/** 可变的请求账本用不可变的任务凭据发起交接，执行时仍回读原账本。 */
-async function requestReference(repo, key, record) {
-  const id = createHash('sha256').update(JSON.stringify(key)).digest('hex');
-  const path = `.workflow-control/workshop-continuations/inputs/${id}.json`;
-  await atomicWriteJson(repo, path, record);
-  return { path, sha256: createHash('sha256').update(readFileSync(repoPath(repo, path).absolute)).digest('hex') };
+/** 专项操作可能携带内部参数，聊天只展示它将执行的工作。 */
+function specializedSummary(text, work) {
+  const subject = work.objective || work.workItemId;
+  const actions = [
+    ['v2-use-local-reference', '沿用当前本地参考并继续出稿'],
+    ['online-reference', '补充当前方案需要的参考后重新送审'],
+    ['AI 配色', '补充一套配色候选后重新送审'],
+    ['删除影响方案', '准备数据实体删除的影响方案'],
+    ['待回写请求', '按已保存的意见更新数据实体'],
+  ];
+  const action = actions.find(([marker]) => text.includes(marker))?.[1];
+  return action ? `请为《${subject}》${action}。` : `请继续处理《${subject}》中已登记的操作。`;
+}
+
+/** 卡片回传与重登记对同一份正式决定始终使用相同续作指令。 */
+function reviewInstruction(intent) {
+  const next = intent === 'revise' ? '按意见修订并重新送审受影响的同一节点。' : '完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';
+  return `核对 source 引用的真实决定。${next}`;
+}
+
+/** 从已核验的卡片动作提取执行参数，交接话术不进入续作账本。 */
+function specializedRegistration(text, snapshot, view) {
+  const actionMarker = '当前选择 ';
+  const marker = text.indexOf(actionMarker + '{');
+  if (marker !== -1) {
+    const { action = 'stage4-palette', planRef, reviewVersion, state, proposalPath, proposalSha256,
+      styleId, presentationId, paletteId, customDirection } = JSON.parse(text.slice(marker + actionMarker.length));
+    const sketch = action.startsWith('v2-');
+    const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, proposalSha256, styleId, presentationId, paletteId,
+      customDirection, ...(action === 'stage4-palette' && { showTool: view === 'stage4-style-review.html'
+        ? 'show_stage4_style_review' : 'show_stage4_app_style_review' }) };
+    return { payload: { action, context: Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined)) } };
+  }
+  if (view === 'stage3-review-entities.html') {
+    return { payload: { action: 'stage3-entity-deletion', context: { token: snapshot.token } } };
+  }
+  if (VIEW_REVIEW[view] === 'entities') {
+    const entities = snapshot.entities ?? (snapshot.entity ? [snapshot.entity] : []);
+    const pending = entities.map(({ key, pendingFieldChanges, pendingEntityChange }) => [key, pendingFieldChanges, pendingEntityChange]);
+    const dedupeKey = createHash('sha256').update(JSON.stringify([snapshot.token, snapshot.planSha256, pending])).digest('hex');
+    return { dedupeKey, payload: { action: 'entity-revision', context: { linkToken: snapshot.token } } };
+  }
+  const task = Object.entries(TASKS).find(([, reader]) => text.includes(` 调用 ${reader}`));
+  if (!task) throw new WorkflowError('此专项续作缺少已验证的执行参数');
+  const { requestId, platformId, stageId, visualStage } = JSON.parse(text.slice(text.indexOf('{'), text.indexOf(` 调用 ${task[1]}`)));
+  return { task: task[0], dedupeKey: requestId, payload: { requestId, ...(platformId && { platformId }),
+    ...(stageId && { stageId }), ...(visualStage && { visualStage }) } };
 }
 
 /** 只保存原卡已核验的动作，刷新后的重复提交仍指向同一工作。 */
 export async function prepareWorkshopContinuation(session, text, authorize) {
-  if (typeof text !== 'string' || text.length > 4000 || !authorize(text, session)) {
+  if (session.snapshot.feedbackOnly === true || typeof text !== 'string' || text.length > 4000 || !authorize(text, session)) {
     throw new WorkflowError('当前审阅尚不能登记此续作');
   }
   const { snapshot, scope } = session;
@@ -87,14 +142,25 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   const workItemPath = snapshot.workItemPath ?? snapshot.researchContext?.workItemPath ?? snapshot.current?.path;
   if (!projectPath || !workItemPath) throw new WorkflowError('无法确认专项续作所对应的工作项');
   const work = loadWork(projectPath, workItemPath);
-  const kind = scope.view.startsWith('stage4-') ? 'global-style' : scope.view === 'v2-sketch-review.html' ? 'sketch'
-    : scope.view === 'entity-file.html' ? 'entities' : scope.view.startsWith('stage3-') ? 'technical-plan' : 'project-task';
-  const intent = text.includes('v2-use-local-reference') ? 'advance' : 'task';
-  const node = reviewNode(work, snapshot, kind);
-  // 方案摘要和操作参数共同标识这次处理，重复点击不会创建新的交接。
-  const source = await requestReference(projectPath, [workItemPath, node, text, snapshot.planSha256, snapshot.pendingCount],
-    { workItemPath, node, text });
-  const record = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent, source, instruction: text });
+  const kind = VIEW_REVIEW[scope.view] ?? 'project-task';
+  const review = snapshot.decisionRef && ['APPROVED', 'REJECTED'].includes(snapshot.decision);
+  const entityAdvance = kind === 'entities' && snapshot.finalizedAt && !text.includes('待回写请求');
+  const intent = review ? (snapshot.decision === 'REJECTED' ? 'revise' : 'advance')
+    : entityAdvance || text.includes('v2-use-local-reference') ? 'advance' : 'task';
+  // 专项只有活动请求需要内部参数，已落盘的决定继续引用原始审阅记录。
+  const registration = review ? { source: snapshot.decisionRef } : entityAdvance
+    ? { payload: { linkToken: snapshot.token }, dedupeKey: snapshot.finalizedAt }
+    : specializedRegistration(text, snapshot, scope.view);
+  const { task, ...request } = registration;
+  const node = reviewNode(work, snapshot, task ?? kind);
+  if (!review && !request.dedupeKey) {
+    request.dedupeKey = createHash('sha256').update(JSON.stringify([request.payload, snapshot.planSha256, snapshot.pendingCount])).digest('hex');
+  }
+  const record = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent,
+    ...request,
+    summary: review || entityAdvance ? workshopReviewText(snapshot) : specializedSummary(text, work),
+    instruction: review ? reviewInstruction(intent) : entityAdvance ? ENTITY_ADVANCE : '按已登记的专项动作继续执行。',
+  });
   scope.continuations ??= new Map();
   scope.continuations.set(record.requestId, record);
   return record;
@@ -103,26 +169,31 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
 /** 在真实用户操作已落盘后生成跨窗口共用的续作请求。 */
 export async function attachWorkshopContinuation(name, args, output, signal) {
   const value = output.structuredContent;
+  if (!output.isError && value?.feedbackOnly === true) {
+    return { ...output, structuredContent: { ...value, handoffText: workshopReviewText(value) } };
+  }
   const task = Object.hasOwn(TASKS, name) && value?.requestId && value?.message;
   const review = Object.hasOwn(REVIEWS, name) && value?.decisionRef;
   const entities = name === 'submit_v1_entity_panel' && value?.workItemPath && value.finalizedAt && args.action === 'finalize';
   if ((!task && !review && !entities) || output.isError) return output;
   const projectPath = value.projectPath ?? args.projectPath;
-  const workItemPath = value.workItemPath ?? value.imageGeneration?.workItemPath ?? args.workItemPath;
+  const workItemPath = value.workItemPath ?? value.imageGeneration?.workItemPath ?? value.platformRelease?.workItemPath ?? args.workItemPath;
   if (!projectPath || !workItemPath) return output;
   const work = loadWork(projectPath, workItemPath);
   const node = reviewNode(work, value, task ? name : REVIEWS[name]);
-  const taskArgs = task ? { projectPath, workItemPath, requestId: value.requestId,
+  const taskArgs = task ? { requestId: value.requestId,
     ...(args.platformId && { platformId: args.platformId }), ...(args.stageId && { stageId: args.stageId }),
     ...(args.visualStage && { visualStage: args.visualStage }) } : null;
-  const source = review ? value.decisionRef : await requestReference(projectPath,
-    [workItemPath, node, value.requestId ?? value.finalizedAt], taskArgs ?? { workItemPath, finalizedAt: value.finalizedAt });
   const intent = task ? 'task' : value.decision === 'REJECTED' ? 'revise' : 'advance';
-  const instruction = task ? `用 ${JSON.stringify(taskArgs)} 调用 ${TASKS[name]} 读取原请求，执行并回填实际结果，再打开对应的下一审阅。`
-    : entities ? `用原审阅令牌 ${args.token} 调用 list_v1_entities，核对全局或模块实体的真实最终确认并继续。`
-      : `读回 ${source.path} 对应的真实决定。${intent === 'revise' ? '按意见修订并重新送审受影响的同一节点。' : '完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。'}`;
-  const workshopContinuation = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent, source, instruction }, signal);
-  return { ...output, structuredContent: { ...value, workshopContinuation } };
+  const instruction = task ? `结合已领取的项目、工作项和 payload，调用 ${TASKS[name]} 读取原请求，执行并回填实际结果，再打开对应的下一审阅。`
+    : entities ? ENTITY_ADVANCE
+      : reviewInstruction(intent);
+  const handoffText = task ? `请${PLATFORM_ACTION_TEXT[args.action] ?? '生成当前审阅需要的图片'}，完成后回填实际结果。` : workshopReviewText(value);
+  const workshopContinuation = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent,
+    ...(review ? { source: value.decisionRef } : { payload: taskArgs ?? { linkToken: args.token }, dedupeKey: value.requestId ?? value.finalizedAt }),
+    instruction, summary: handoffText,
+  }, signal);
+  return { ...output, structuredContent: { ...value, ...(task && { message: workshopContinuation.message }), handoffText, workshopContinuation } };
 }
 
 /** 历史确认仍可查看原交接状态，重开卡片不会另发一个请求。 */
@@ -134,7 +205,8 @@ export function restoreWorkshopContinuation(name, output) {
   const workshopContinuation = readWorkshopContinuationForSource(value.projectPath, {
     workItemPath: value.workItemPath, node, intent: value.decision === 'REJECTED' ? 'revise' : 'advance', source: value.decisionRef,
   });
-  return workshopContinuation ? { ...output, structuredContent: { ...value, workshopContinuation } } : output;
+  return { ...output, structuredContent: { ...value, handoffText: workshopReviewText(value),
+    ...(workshopContinuation && { workshopContinuation }) } };
 }
 
 /** 保留可并行的同阶段工作，只拦截跳过现有门禁和越相位的关联。 */
@@ -164,7 +236,8 @@ async function attachPlatformResultReceipt(root, previous, output, signal) {
   if (!claim.claimed || claim.intent !== 'task' || !claim.node.endsWith('/request_platform_release_action')) {
     throw new WorkflowError('只有已领取的平台准备任务可回到总览结果节点');
   }
-  const request = readJson(root, claim.source.path, '平台交接依据');
+  const request = claim.payload;
+  if (!request?.platformId || !request.requestId) throw new WorkflowError('平台交接缺少原请求身份');
   const work = loadWork(root, workItemPath);
   const platform = readPlatformRelease(root, { workItemPath, stack: work.stack, projectId: work.projectId })
     .platforms.find(({ id }) => id === request.platformId);
@@ -173,7 +246,7 @@ async function attachPlatformResultReceipt(root, previous, output, signal) {
   const candidate = { receiptId: randomUUID(), workItemPath, node: `release//platform-result/${platform.id}/${completed.id}`,
     uri: output._meta.ui.resourceUri, title: `${platform.label}准备结果` };
   const state = await recordWorkshopContinuation(root, { ...scope, status: 'review-ready', receipt: candidate }, {
-    verifyReceipt: ({ entry }) => entry.source.path === claim.source.path && entry.source.sha256 === claim.source.sha256,
+    verifyReceipt: ({ entry }) => entry.payload?.platformId === request.platformId && entry.payload?.requestId === request.requestId,
   }, signal);
   return { ...output, structuredContent: { ...value,
     editorSelection: { stageId: 'release', platformId: platform.id, platformRequestId: completed.id },

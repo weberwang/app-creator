@@ -1,6 +1,7 @@
 #workshop-platform-release { display: grid; gap: 14px; min-width: 0; }
 #workshop-platform-release h3, #workshop-platform-release h4, #workshop-platform-release p { margin: 0; }
-#workshop-platform-release .platform-release-tabs { margin: 0; }
+#workshop-platform-release .platform-release-tabs { margin: 0; flex-wrap: wrap; overflow: visible; }
+#workshop-platform-release .platform-release-tabs button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #workshop-platform-release .platform-release-content { display: grid; gap: 12px; min-width: 0; }
 #workshop-platform-release .platform-release-section { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--workshop-border, #7775); border-radius: 8px; }
 #workshop-platform-release .platform-release-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }

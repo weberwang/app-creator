@@ -72,13 +72,15 @@
     <div class="actions"><button id="export" type="button">导出图集</button></div>
     <p id="export-status" class="notice" role="status"></p>
     <section id="review-materials" aria-label="审阅方案" hidden></section>
-    <p id="status" class="muted"></p>
-    <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <label for="feedback">修改意见</label>
-    <textarea id="feedback" maxlength="4000" placeholder="需要返工时填写修改意见"></textarea>
-    <div class="actions">
-      <button id="approve" type="button">确认</button>
-    </div>
+    <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="需要返工时填写修改意见"></textarea>
+    <footer class="workshop-review-submit">
+      <div class="workshop-review-state" data-workshop-status>
+        <p id="status" class="muted" role="status"></p>
+        <p id="notice" class="notice" role="status" aria-live="polite"></p>
+      </div>
+      <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认</button></div>
+    </footer>
   </article>
 </main>
 <!-- WORKSHOP_REVIEW_MARKDOWN -->
@@ -536,7 +538,12 @@ async function handoff() {
   try {
     const path = snapshot.decisionRef?.path;
     if (typeof path !== 'string' || !path.trim()) throw new Error('缺少已保存的审阅记录路径。');
-    const text = `$app-creator-workshop:app-workflow-control 请读取 V4 帧动画审阅结果并继续处理。审阅记录 ${path}`;
+    const text = window.workshopOrcaNative
+      ? `$app-creator-workshop:app-workflow-control 请读取 V4 帧动画审阅结果并继续处理。审阅记录 ${path}`
+      : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
+        || (snapshot.decision === 'REJECTED'
+          ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`
+          : `审阅《${snapshot.title || '当前卡片'}》已确认。请继续准备下一审阅。`);
     const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
     if (result?.isError) throw new Error('通知未送达。');
     handoffSent = true;

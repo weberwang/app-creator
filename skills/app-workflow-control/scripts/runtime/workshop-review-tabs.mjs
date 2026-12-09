@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { pruneWorkshopReviewTokens, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
 import { readPendingStage3Review } from './stage3-review-tools.mjs';
 import { approveEntityDeletionPlan, createEntityDeletionPlan, entityDeletionImpactInput } from './module-entity-deletion.mjs';
 
@@ -115,14 +117,17 @@ export async function attachWorkshopReviewTabs(value, context) {
   if ((!singleSketchState && value?.decision !== 'PENDING') || !TOKEN.test(value?.token ?? '')) return value;
   const tabs = visibleTabs(value);
   if (!tabs.length && !['global-style', 'technical-plan'].includes(value.reviewKind)) return value;
+  // 资产卡的标签意见跟随本次对话，切换标签只须保留在当前卡片内存。
+  if (value.kind === 'asset-review') return { ...value, tabReview: { token: value.token, edits: [], transient: true } };
   // 编号由草图数据派生，加入标签网格后仍读取原稿此前保存的状态意见。
   const { token, sketchLabels, ...snapshot } = value;
   const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
   const root = storageRoot();
   const path = `bindings/${token}.json`;
+  pruneWorkshopReviewTokens(root, path);
   const exists = existsSync(join(root, path));
   if (exists) {
-    if (readJson(root, path, '审阅标签绑定').scope !== scope) throw new WorkflowError('审阅标签令牌已绑定另一版本');
+    if (readWorkshopReviewToken(root, path, '审阅标签绑定').scope !== scope) throw new WorkflowError('审阅标签令牌已绑定另一版本');
   }
   const binding = { scope, tabs, ...(value.reviewKind === 'global-style' && { presetPolicy: 'stage4' }),
     ...(value.kind === 'decomposition' && { scopedV3Decomposition: true }),
@@ -136,7 +141,8 @@ export async function attachWorkshopReviewTabs(value, context) {
 /** 无草稿时保留空列表；已保存记录始终按稿件指纹读取。 */
 function readEdits(root, scope, binding) {
   const path = `drafts/${scope}.json`;
-  const content = existsSync(join(root, path)) ? readJson(root, path, '审阅标签草稿') : { edits: [] };
+  const stored = existsSync(join(root, path)) ? readJson(root, path, '审阅标签草稿') : { edits: [] };
+  const content = { ...stored, edits: stored.edits ?? [] };
   // 技术方案按章节、实体和字段的展示顺序组织反馈。
   // 拆解卡只读取原图编号的草稿，已去掉的材料页签意见不参与提交。
   const scoped = binding?.presetPolicy === 'stage4' || binding?.scopedV3Decomposition;
@@ -173,7 +179,7 @@ function stage4Binding(token, binding) {
     const root = process.env[variable] === undefined ? homedir() : dirname(resolve(directory));
     const tokenPath = repoPath(root, relative(root, join(directory, `${token}.json`)).replaceAll('\\', '/'), '审阅令牌');
     if (!existsSync(tokenPath.absolute)) continue;
-    const stage = readJson(root, tokenPath.relative, '阶段 4 审阅令牌');
+    const stage = readWorkshopReviewToken(root, tokenPath.relative, '阶段 4 审阅令牌');
     const proposal = readJson(stage.root, stage.proposalPath, '阶段 4 风格方案');
     const generated = new Set((proposal.generatedPalettes || [])
       .filter(({ id, styleId }) => typeof id === 'string' && id.startsWith('ai-') && typeof styleId === 'string' && styleId)
@@ -218,12 +224,12 @@ export async function saveWorkshopReviewTab(args, signal) {
   }
   const root = storageRoot();
   const bindingPath = `bindings/${args.token}.json`;
-  const { scope } = readJson(root, bindingPath, '审阅标签绑定');
+  const { scope } = readWorkshopReviewToken(root, bindingPath, '审阅标签绑定');
   if (!SCOPE.test(scope)) throw new WorkflowError('当前审阅不包含该标签');
   return withWorkLock(root, `tabs-${scope}`, async () => {
     signal?.throwIfAborted();
     // 标签登记与草稿使用同一把锁，避免另一张卡按旧标签写回并丢掉新请求。
-    let binding = stage4Binding(args.token, readJson(root, bindingPath, '审阅标签绑定'));
+    let binding = stage4Binding(args.token, readWorkshopReviewToken(root, bindingPath, '审阅标签绑定'));
     if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const missingEntityTab = ['delete', 'add'].includes(args.operation) && args.id.startsWith('global-entity:')
       && !binding.tabs.some(({ id }) => id === args.id);
@@ -267,7 +273,8 @@ export async function saveWorkshopReviewTab(args, signal) {
     if (next.filter(needsRework).map(formatWorkshopTabFeedback).join('\n').length > MAX_FEEDBACK) {
       throw new WorkflowError('待提交的标签操作合计超过 4000 字');
     }
-    await atomicWriteJson(root, path, { edits: next });
+    if (next.length) await atomicWriteJson(root, path, { edits: next });
+    else await rm(repoPath(root, path, '空审阅草稿').absolute, { force: true });
     return { token: args.token, edits: next };
   });
 }
@@ -283,11 +290,11 @@ export async function callStage3DeletionTool(name, args, signal) {
   if (!TOKEN.test(token ?? '')) throw new WorkflowError('审阅标签令牌无效');
   const root = storageRoot({ create: false });
   const bindingPath = `bindings/${token}.json`;
-  const { scope } = readJson(root, bindingPath, '审阅标签绑定');
+  const { scope } = readWorkshopReviewToken(root, bindingPath, '审阅标签绑定');
   if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
   return withWorkLock(root, `tabs-${scope}`, async () => {
     signal?.throwIfAborted();
-    const binding = readJson(root, bindingPath, '审阅标签绑定');
+    const binding = readWorkshopReviewToken(root, bindingPath, '审阅标签绑定');
     const snapshot = binding.scope === scope && binding.scopedTechnicalPlan && readPendingStage3Review(token);
     if (!snapshot) throw new WorkflowError('当前令牌不是有效的阶段 3 技术方案审阅');
     const { path, edits, submitted } = readEdits(root, scope, binding);
@@ -322,19 +329,20 @@ export async function withWorkshopTabSubmission(args, operation, { technicalPlan
     if (claimedDeletions.length) throw new WorkflowError('请先在实体卡确认删除影响和接手方案');
     return operation();
   }
-  const { scope } = readJson(root, bindingPath, '审阅标签绑定');
+  const { scope } = readWorkshopReviewToken(root, bindingPath, '审阅标签绑定');
   if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
   return withWorkLock(root, `tabs-${scope}`, async () => {
-    const binding = stage4Binding(args.token, readJson(root, bindingPath, '审阅标签绑定'));
+    const binding = stage4Binding(args.token, readWorkshopReviewToken(root, bindingPath, '审阅标签绑定'));
     if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const { path, edits, submitted } = readEdits(root, scope, binding);
+    // 整卡决定已经持久化时，原处理器负责幂等回读，不再重复保存反馈及删除影响。
+    if (submitted) return operation();
     const deletionEdits = technicalPlan && binding.scopedTechnicalPlan ? edits.filter(isTechnicalEntityDeletion) : [];
     if (claimedDeletions.some((id) => !deletionEdits.some((edit) => edit.id === id))
       || deletionEdits.some(({ deletionPlan }) => !deletionPlan?.approval || deletionPlan.planSha256 !== scope)) {
       throw new WorkflowError('请先在实体卡确认删除影响和接手方案');
     }
     const deletionPlans = deletionEdits.map(({ id, label, deletionPlan }) => ({ id, label, ...deletionPlan }));
-    if (submitted) return operation(deletionPlans);
     if (binding.presetPolicy === 'stage4' && args.decision === 'REJECTED') {
       const allowed = new Set(binding.tabs.map(({ id }) => id));
       const requests = args.feedback?.matchAll(/(?:删除|修改)「[^\n]*?」\[((?:style|palette):[^\]\n]+)\]/g) ?? [];
@@ -350,7 +358,10 @@ export async function withWorkshopTabSubmission(args, operation, { technicalPlan
       throw new WorkflowError('当前稿件的已保存标签意见已更新，请重新打开审阅卡片后统一提交');
     }
     const result = await operation(deletionPlans);
-    await atomicWriteJson(root, path, { edits, submitted: true });
+    // 只转发文字的返修尚需宿主回执，发送失败时保留用户明确保存的草稿。
+    if (!result?.isError && !result?.feedbackOnly && !result?.structuredContent?.feedbackOnly) {
+      await atomicWriteJson(root, path, { submitted: true });
+    }
     return result;
   });
 }

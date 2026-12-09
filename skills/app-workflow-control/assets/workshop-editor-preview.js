@@ -81,7 +81,8 @@
       if (typeof item?.id !== 'string' || !content.length) return;
       if (!delivered.has(item.id)) {
         const sent = window.workshopCardClient
-          ? await window.workshopCardClient.forward(rawRequest, { role: 'user', content })
+          ? await window.workshopCardClient.forward(rawRequest, { role: 'user', content,
+            ...(item.feedbackOnly && { _workshopFeedbackOnly: true }) })
           : await request('ui/message', { role: 'user', content });
         if (sent?.isError) throw new Error('未能通知当前聊天。');
         delivered.add(item.id);

@@ -96,13 +96,14 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
   }
 
   /** 交接消息去重并等待宿主实际确认，避免重试产生重复消息。 */
-  async function queueHandoff(session, content, key, workshopContinuation) {
+  async function queueHandoff(session, content, key, workshopContinuation, feedbackOnly) {
     if (session.delivered.has(key)) return {};
     let entry = session.handoffs.find((item) => item.key === key);
     if (!entry) {
       if (session.handoffs.length >= MAX_PENDING_HANDOFFS) throw new Error('待发送交接过多，请先回到 Codex 处理已有请求');
       entry = { id: randomUUID(), key, text: content[0].text, waiters: new Set(),
-        ...(content.length > 1 && { content }), ...(workshopContinuation && { workshopContinuation }) };
+        ...(content.length > 1 && { content }), ...(workshopContinuation && { workshopContinuation }),
+        ...(feedbackOnly && { feedbackOnly: true }) };
       session.handoffs.push(entry);
     }
     const delivered = await new Promise((resolve) => {
@@ -111,7 +112,7 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       timer.unref();
       entry.waiters.add(onDelivery);
     });
-    if (!delivered) throw new Error('审阅已保存，Codex 暂未接收继续请求，请重试');
+    if (!delivered) throw new Error(feedbackOnly ? 'Codex 暂未接收修改意见，请重试' : '审阅已保存，Codex 暂未接收继续请求，请重试');
     return {};
   }
 
@@ -151,12 +152,21 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       return callTool(name, args, session);
     }
     if (payload.method === 'ui/message') {
-      const { role, content } = payload.params ?? {};
+      const { role, content, _workshopFeedbackOnly } = payload.params ?? {};
       const blocks = handoffContent(content);
       const text = blocks[0].text;
-      const continuation = [...(session.scope.continuations?.values() ?? [])].find((entry) => entry.message === text);
-      if (role !== 'user' || (session.orca && blocks.length !== 1) || (!continuation && !(await allowHandoff(text, session)))) {
+      const feedbackOnly = _workshopFeedbackOnly === true && session.snapshot.feedbackOnly === true;
+      let continuation = feedbackOnly ? undefined : [...(session.scope.continuations?.values() ?? [])].find((entry) => entry.message === text);
+      if (role !== 'user' || (session.orca && blocks.length !== 1) || (_workshopFeedbackOnly && !feedbackOnly)
+        || (!continuation && !(await allowHandoff(text, session)))) {
         throw new Error('当前审阅尚不能请求继续');
+      }
+      if (!continuation && !feedbackOnly && prepareHandoff && !session.orca) {
+        // 旧式请求的文本只用来核对有效操作，排队的对话消息一律换成服务端的可读正文。
+        const prepared = await prepareHandoff(session, text);
+        continuation = prepared.structuredContent;
+        if (typeof continuation?.message !== 'string') throw new Error('当前审阅尚未登记续作消息');
+        blocks[0] = { type: 'text', text: continuation.message };
       }
       // 同一实体链接可以反复提交新意见，只合并同一版快照中的重试。
       const key = continuation?.requestId ?? JSON.stringify([session.revision, text]);
@@ -166,7 +176,7 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
         // 仅已登记实际阻断的任务可在补齐缺项后重新入队，已送达或未知状态保持防重。
         if (observed.structuredContent?.status === 'blocked') session.delivered.delete(key);
       }
-      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(session, blocks, key, continuation);
+      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(session, blocks, key, continuation, feedbackOnly);
     }
     throw new Error('当前操作不可用');
   }
@@ -281,7 +291,8 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       acknowledge(session, ackId);
       const entry = session.handoffs[0];
       return { handoff: entry ? { id: entry.id, text: entry.text,
-        ...(entry.content && { content: entry.content }), ...(entry.workshopContinuation && { workshopContinuation: entry.workshopContinuation }) } : null, revision: session.revision,
+        ...(entry.content && { content: entry.content }), ...(entry.workshopContinuation && { workshopContinuation: entry.workshopContinuation }),
+        ...(entry.feedbackOnly && { feedbackOnly: true }) } : null, revision: session.revision,
         ...(session.revision > 0 && session.revision !== knownRevision ? { snapshot: session.snapshot } : {}) };
     },
 

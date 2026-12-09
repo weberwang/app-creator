@@ -19,7 +19,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - `planningRef` 冻结计划文件和有依据的 F0/F1/F2 自评；`implementationPackageRef` 绑定单元所有权、冻结验收命令和顺序。[实施批次与结果状态](references/implementation-execution.md)规定 `parallelGroup`、`dependsOn` 与活跃批次；`status` 的 `metadata.activeBatch` 指示可提交的单元。
 - 每份正式计划填[系统与模块覆盖](../app-creator-workflow/references/system-module-coverage.md)。最终集成按 `integrationScopeRef.systemCoverageMappings` 核对来源系统、前批次和本轮用例。复杂分批任务按需读取[生产范围](../app-domain-toolkit/references/incremental-production.md#按需绑定机器范围)，使用 [范围模板](templates/production-scope.json)。
 - `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
-- 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
+- 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
 - 从零游戏在阶段 1 用 `show_stage1_concept_review` 展示实际立项构想。等待用户确认或提出修改，再按[阶段 1 审阅卡片](references/game-project-stages.md#stage-1-concept-review)处理。
 - 从零游戏在阶段 2 用 `show_stage2_review` 收集盈利模式选择和当前原型的核心循环试玩确认。按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)归档两次决定。
 - 从零游戏在阶段 3 走查技术方案后，用 `show_stage3_review` 送审方案和固定模板版本。按[阶段 3 审阅卡片](references/game-project-stages.md#stage-3-technical-plan-review)登记决定后推进基础工程。

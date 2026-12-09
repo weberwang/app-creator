@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { pruneWorkshopReviewTokens, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -446,6 +447,7 @@ async function show(config, root, workItemPath, args, signal) {
     const binding = { root, workItemPath, [config.fileField]: target.ref.path, generation: slot.generation,
       ...(target.variant.kind ? { kind: target.variant.kind } : {}),
       ...(target.prototypeRef ? { prototypePath: target.prototypeRef.path } : {}) };
+    pruneWorkshopReviewTokens(file.root, file.path);
     await atomicWriteJson(file.root, file.path, binding);
     return panelState(config, target, slot, token);
   });
@@ -466,7 +468,7 @@ function boundProjectReview(config, root, binding) {
 export function readPendingProjectReview(config, token) {
   const file = tokenFile(config, token);
   if (!existsSync(repoPath(file.root, file.path).absolute)) return undefined;
-  const binding = readJson(file.root, file.path, '卡片审阅令牌');
+  const binding = readWorkshopReviewToken(file.root, file.path, '卡片审阅令牌');
   const { target, slot } = boundProjectReview(config, projectRoot(binding.root), binding);
   if (slot.decisionRef) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
   return panelState(config, target, slot, token);
@@ -482,7 +484,7 @@ async function submit(config, { token, decision, feedback, selectedId, selection
   if (decision === 'REJECTED' && !note) throw new WorkflowError('请填写修改意见');
   if (decision === 'APPROVED' && note) throw new WorkflowError('请提交修改意见，或清空后确认');
   const file = tokenFile(config, token);
-  const binding = readJson(file.root, file.path, '卡片审阅令牌');
+  const binding = readWorkshopReviewToken(file.root, file.path, '卡片审阅令牌');
   const root = projectRoot(binding.root);
   return withWorkLock(root, binding.workItemPath, async () => {
     signal?.throwIfAborted();

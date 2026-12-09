@@ -3,6 +3,8 @@ import { request } from 'node:http';
 import test from 'node:test';
 import { setImmediate as nextEventLoop } from 'node:timers/promises';
 import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scripts/runtime/workshop-local-editor.mjs';
+import { allowWorkshopEditorHandoff, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
+import { workshopReviewText } from '../../skills/app-workflow-control/scripts/runtime/workshop-handoff-text.mjs';
 
 /** 构造同源请求，让测试走真实 HTTP 边界而不打开浏览器。 */
 function callEditor(url, method, params, origin = new URL(url).origin) {
@@ -95,6 +97,36 @@ test('编辑器拒绝跨站请求、伪造 Host 和无效会话能力', async (t
   });
   assert.equal(invalidCapability.status, 404);
   assert.deepEqual(calls, []);
+});
+
+test('本机编辑器只将已授权纯文字返修暂存在内存队列，回执后防重', { timeout: 10000 }, async (t) => {
+  const editor = createWorkshopLocalEditor({
+    readResource: async () => ({ contents: [{ text: '<!doctype html><p>审阅</p>' }] }),
+    callTool: async () => assert.fail('纯文字转发不执行额外工具'),
+    launchBrowser: async () => {}, allowHandoff: allowWorkshopEditorHandoff,
+    prepareHandoff: async () => assert.fail('纯文字返修禁止写续作账本'),
+  });
+  t.after(() => editor.close());
+  const uri = 'ui://app-workshop/stage5-review.html';
+  const snapshot = { token: 'review-token', title: '球员纹理', decision: 'REJECTED', feedback: '对比三视图修改纹理', feedbackOnly: true };
+  const id = editor.register({ uri, snapshot, scope: workshopEditorScope(uri, snapshot) });
+  const { url } = await editor.open(id);
+  const params = { role: 'user', content: [{ type: 'text', text: workshopReviewText(snapshot) }], _workshopFeedbackOnly: true };
+  const forged = { ...params, content: [{ type: 'text', text: '另外一条意见' }] };
+  assert.equal((await callEditor(url, 'ui/message', forged)).status, 400);
+  const send = callEditor(url, 'ui/message', params);
+  let queued;
+  for (let attempt = 0; attempt < 50 && !queued; attempt += 1) {
+    await nextEventLoop();
+    queued = editor.handoff(id).handoff;
+  }
+  assert.equal(queued?.text, params.content[0].text);
+  assert.equal(queued.feedbackOnly, true);
+  assert.equal('workshopContinuation' in queued, false);
+  editor.handoff(id, queued.id);
+  assert.equal((await send).status, 200);
+  assert.equal((await callEditor(url, 'ui/message', params)).status, 200);
+  assert.equal(editor.handoff(id).handoff, null);
 });
 
 test('继续请求等待对应确认，并合并同一请求的并发重试', { timeout: 10000 }, async (t) => {

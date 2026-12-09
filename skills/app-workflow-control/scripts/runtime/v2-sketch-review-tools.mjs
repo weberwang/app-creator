@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
+import { pruneWorkshopReviewTokens, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
 import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -145,6 +146,7 @@ function panelState(token, work, plan, review, binding) {
 /** 令牌文件只允许符合格式的随机名称，并使用原子写入创建。 */
 async function saveBinding(binding) {
   const directory = tokenDirectory(true);
+  pruneWorkshopReviewTokens(directory, 'token.json');
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const token = randomBytes(24).toString('base64url');
     const path = `${token}.json`;
@@ -159,7 +161,7 @@ async function saveBinding(binding) {
 function readBinding(token) {
   if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) throw new WorkflowError('草图审阅令牌格式无效');
   const directory = tokenDirectory();
-  const binding = readJson(directory, `${token}.json`, '草图审阅令牌');
+  const binding = readWorkshopReviewToken(directory, `${token}.json`, '草图审阅令牌');
   if (binding?.schemaVersion !== '1.0' || typeof binding.repo !== 'string' || !isAbsolute(binding.repo)
     || typeof binding.workItemPath !== 'string' || typeof binding.workItemId !== 'string'
     || typeof binding.objectId !== 'string' || typeof binding.evidenceRoot !== 'string' || !Number.isSafeInteger(binding.draftRevision)

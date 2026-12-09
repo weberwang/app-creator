@@ -129,7 +129,8 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
   assert.equal(ui.node('approve').disabled, true);
   const handoff = ui.current();
   assert.equal(handoff.method, 'ui/message');
-  assert.match(handoff.params.content[0].text, /review\.json/);
+  assert.match(handoff.params.content[0].text, /审阅《角色跑步》已确认/);
+  assert.doesNotMatch(handoff.params.content[0].text, /review\.json/);
   await ui.deliver({ id: handoff.id, result: {} });
   assert.equal(ui.node('approve').disabled, true);
 });

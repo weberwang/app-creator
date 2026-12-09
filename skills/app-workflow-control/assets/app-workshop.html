@@ -152,7 +152,7 @@
   <p id="workshop-notice" class="workshop-notice" role="status" aria-live="polite"></p>
   <section class="workshop-section" aria-labelledby="workshop-flow-title">
     <h2 id="workshop-flow-title">研发流程</h2>
-    <div class="workshop-flow-scroll" tabindex="0" aria-label="研发流程，可横向滚动">
+    <div id="workshop-flow-scroll" class="workshop-flow-scroll" tabindex="0" aria-label="研发流程，可横向滚动">
       <ol id="workshop-stages" class="workshop-stage-list"></ol>
     </div>
     <ul id="workshop-warnings" class="workshop-warning-list" hidden></ul>
@@ -230,7 +230,7 @@
     const elements = {
       notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
       warnings: document.getElementById('workshop-warnings'),
-      stages: document.getElementById('workshop-stages'),
+      stages: document.getElementById('workshop-stages'), flowScroll: document.getElementById('workshop-flow-scroll'),
       previewTitle: document.getElementById('workshop-preview-title'), previewStatus: document.getElementById('workshop-preview-status'),
       previewContent: document.getElementById('workshop-preview-content'),
       imageGeneration: document.getElementById('workshop-image-generation'),
@@ -493,6 +493,16 @@
         item.append(button);
         elements.stages.append(item);
       }
+    }
+
+    /** 只移动流程栏，让选中节点完整进入视口，不改变整个页面滚动位置。 */
+    function revealSelectedStage() {
+      const button = stageButtons.get(selectedStageId);
+      if (!button || !elements.flowScroll.clientWidth) return;
+      const viewport = elements.flowScroll.getBoundingClientRect();
+      const target = button.getBoundingClientRect();
+      if (target.left < viewport.left) elements.flowScroll.scrollLeft += target.left - viewport.left;
+      else if (target.right > viewport.right) elements.flowScroll.scrollLeft += target.right - viewport.right;
     }
 
     /** 只呈现实际登记的审阅结果，单卡重置绑定选中的审阅身份。 */
@@ -761,11 +771,15 @@
     async function selectStage(stageId, afterReset = false) {
       const stage = currentData?.stages?.find((item) => item.id === stageId);
       if (!stage || (resetBusy && !afterReset)) return;
+      const stageChanged = selectedStageId !== stageId;
       if (selectedStageId && selectedStageId !== stageId) {
         closeReset();
         selectedReviewId = '';
       }
       selectedStageId = stageId;
+      // 仅阶段切换时重新定位，普通刷新保留用户手动浏览的位置。
+      for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
+      if (stageChanged) revealSelectedStage();
       disposeImages();
       disposeImages = () => {};
       elements.imageGeneration.replaceChildren();
@@ -798,8 +812,6 @@
         }
       }
       renderStageReset();
-      // 更新已有按钮的选择状态，保留键盘焦点和横向滚动位置。
-      for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
       try {
         const args = { stageId, projectPath };
         const workItemPath = isModuleStage ? selectedModulePath : fixedItem || currentData.current?.path;
@@ -914,6 +926,19 @@
     elements.refresh.addEventListener('click', () => { if (!resetBusy) void refresh(); });
     render(snapshot);
     root.hidden = false;
+    // 面板可独立改变宽度，只有实际宽度变化时才重新确保选中节点可见。
+    let flowWidth = elements.flowScroll.clientWidth;
+    const checkFlowWidth = () => {
+      const nextWidth = elements.flowScroll.clientWidth;
+      if (nextWidth && nextWidth !== flowWidth) {
+        flowWidth = nextWidth;
+        revealSelectedStage();
+      }
+    };
+    if (typeof window.ResizeObserver === 'function') {
+      const flowObserver = new window.ResizeObserver(checkFlowWidth);
+      flowObserver.observe(elements.flowScroll);
+    } else window.addEventListener?.('resize', checkFlowWidth);
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
     const initialSelection = snapshot.editorSelection;
     const initialStage = initialSelection?.stageId || snapshot.current?.stageId;

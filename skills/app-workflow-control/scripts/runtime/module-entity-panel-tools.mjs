@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { inspectEntityReview, recordEntityDecision, finalizeEntityReview } from './module-entity-review-store.mjs';
 import { ENTITY_FILE_URI } from './app-workshop-tools.mjs';
 import { createEntityPanelLink, openEntityPanel, readEntityPanelLink } from './module-entity-panel-links.mjs';
@@ -69,19 +69,30 @@ export const entityPanelTools = [
   },
 ];
 
+/** 普通模块链接由方案绑定对象，续作时用同身份的标准工作项定位原阶段。 */
+function entityWorkItemPath(binding) {
+  if (binding.target.workItemPath) return binding.target.workItemPath;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/u.test(binding.workItemId)) return undefined;
+  const path = `.workflow-control/work-items/${binding.workItemId}.json`;
+  if (!existsSync(join(binding.repo, path))) return undefined;
+  const work = loadWork(binding.repo, path);
+  return work.workItemId === binding.workItemId && work.visual?.objectId === binding.objectId ? path : undefined;
+}
+
 /** 令牌保持原工作项范围，单实体回写删除后仍可读回状态。 */
 function panelState(state, binding) {
   if (state.workItemId !== binding.workItemId || state.objectId !== binding.objectId) {
     throw new Error('审阅链接所指的模块已变更，请从当前方案重新生成链接');
   }
   const reviewScope = state.reviewScope;
+  const workItemPath = entityWorkItemPath(binding);
   const frozen = reviewScope === 'global' && Boolean(loadWork(binding.repo, binding.target.workItemPath).globalDataRef);
   if (!binding.key) {
     return {
       entities: state.entities, planSha256: state.planSha256, finalizedAt: state.finalizedAt,
       scopeName: reviewScope === 'global' ? '阶段 4 全局数据' : state.objectId,
       ...(reviewScope && { reviewScope, noDataReason: state.noDataReason, checkedFlows: state.checkedFlows, frozen }),
-      projectPath: binding.repo, workItemPath: binding.target.workItemPath, pendingCount: state.pendingRequests.length,
+      projectPath: binding.repo, workItemPath, pendingCount: state.pendingRequests.length,
       canFinalize: !frozen && !state.finalizedAt && (state.entities.length > 0 || state.hasReview)
         && !state.pendingRequests.length,
     };
@@ -91,7 +102,7 @@ function panelState(state, binding) {
   return {
     ...(entity ? { entity } : { entities: [], entityRemoved: true }),
     planSha256: state.planSha256, finalizedAt: state.finalizedAt, scopeName: state.objectId, projectPath: binding.repo,
-    workItemPath: binding.target.workItemPath,
+    workItemPath,
     pendingCount: state.pendingRequests.filter(({ key }) => key === binding.key).length,
     canFinalize: !state.finalizedAt && !state.pendingRequests.length && canConfirmScope,
   };

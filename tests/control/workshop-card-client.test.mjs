@@ -4,20 +4,35 @@ import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
 /** 构造可选择附件的最小宿主，直接执行正式共享客户端。 */
-async function client() {
+async function client(extra = [], { cardStatus = false } = {}) {
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
   const listeners = new Map();
   let selectedTabs = [];
+  let observer;
   const root = {
-    children: [], append(...nodes) { this.children.push(...nodes); this.controls = nodes[0]; },
-    querySelectorAll() { return [field]; },
+    children: [], append(...nodes) { this.children.push(...nodes); },
+    querySelectorAll(selector) { return this.children.filter((node) => node.matches(selector)); },
   };
   /** 构造供附件控件使用的简单 DOM 节点。 */
   function element(tagName) {
     const handlers = new Map();
     return {
-      tagName: tagName.toUpperCase(), children: [], parentNode: root, disabled: false,
+      tagName: tagName.toUpperCase(), children: [], parentNode: root, disabled: false, readOnly: false, hidden: false,
       setAttribute(name, value) { this[name] = value; },
+      getAttribute(name) { return this[name] ?? null; },
+      closest() { return null; },
+      matches(selector) {
+        return selector.split(', ').some((part) => {
+          const tag = this.tagName.toLowerCase();
+          return part === tag || (part === `${tag}[data-workshop-attachments]` && 'data-workshop-attachments' in this)
+            || (part === 'input[type="text"][data-workshop-attachments]' && tag === 'input' && this.type === 'text' && 'data-workshop-attachments' in this);
+        });
+      },
+      after(node) {
+        const siblings = this.parentNode.children;
+        siblings.splice(siblings.indexOf(this) + 1, 0, node);
+        if (this.id === 'feedback') this.parentNode.controls = node;
+      },
       append(...nodes) { this.children.push(...nodes); },
       replaceChildren(...nodes) { this.children = nodes; },
       addEventListener(name, handler) { handlers.set(name, handler); },
@@ -26,27 +41,94 @@ async function client() {
   }
   const field = element('textarea');
   field.id = 'feedback';
-  field.getAttribute = () => null;
-  field.closest = () => null;
-  const document = { body: root, createElement: element, querySelectorAll() { return selectedTabs; } };
+  field.setAttribute('data-workshop-attachments', '');
+  root.append(field, ...extra.map(({ tag, ...properties }) => Object.assign(element(tag), properties)));
+  const statusSlot = cardStatus ? element('div') : null;
+  statusSlot?.setAttribute('data-workshop-status', 'card');
+  const document = { body: root, createElement: element, querySelector() { return statusSlot; }, querySelectorAll() { return selectedTabs; } };
   const window = {
-    MutationObserver: class { observe() {} },
+    MutationObserver: class { constructor(callback) { observer = callback; } observe() {} },
     btoa(value) { return Buffer.from(value, 'binary').toString('base64'); },
     setInterval() { return 1; }, clearInterval() {},
     dispatchEvent(event) { listeners.get(event.type)?.(event); },
   };
   const context = createContext({ document, window, MutationObserver: window.MutationObserver, Uint8Array, Map, WeakSet, WeakMap, Set });
   runInContext(source, context);
-  return { api: window.workshopCardClient, root, selectTab(id, label) {
+  return { api: window.workshopCardClient, root, field, observer, statusSlot, selectTab(id, label) {
     selectedTabs = [{ id, textContent: label, closest() { return null; } }];
   } };
 }
+
+test('附件只紧跟标记为修改意见的文本框，普通参数控件没有入口', async () => {
+  const { root } = await client([
+    { tag: 'input', type: 'number', 'data-workshop-attachments': '' },
+    { tag: 'input', type: 'checkbox' }, { tag: 'input', type: 'radio' },
+    { tag: 'input', type: 'text' }, { tag: 'select' }, { tag: 'textarea', id: 'reset-reason' },
+  ]);
+  assert.equal(root.children[1], root.controls);
+  assert.equal(root.children.filter((node) => node.className === 'workshop-card-attachment').length, 1);
+});
+
+test('禁用文本框隐藏添加按钮并保留已选文件，恢复编辑后显示按钮', async () => {
+  const { root, field, observer } = await client();
+  const [add, chooser, list] = root.controls.children;
+  chooser.files = [{ name: '修订说明.txt', size: 1 }];
+  chooser.dispatch('change');
+  field.disabled = true;
+  observer([{ type: 'attributes', target: field, attributeName: 'disabled' }]);
+  assert.equal(add.hidden, true);
+  assert.equal(root.controls.hidden, false);
+  assert.equal(list.children[0].children[0].textContent, '修订说明.txt');
+  field.disabled = false;
+  observer([{ type: 'attributes', target: field, attributeName: 'disabled' }]);
+  assert.equal(add.hidden, false);
+});
 
 /** 提供工作项实际登记后的续作对象。 */
 function continuation() {
   return { projectPath: 'D:/project', workItemPath: 'work/item.json', requestId: 'request-1',
     message: '请推进到下一审阅节点。', status: 'registered' };
 }
+
+test('审阅反馈正文保持原文，已登记的续作消息优先于回退文案', async () => {
+  const { api } = await client();
+  const state = { title: '首关球员可换装', decision: 'REJECTED', feedback: '对比三视图修改prb纹理' };
+  const actual = api.reviewHandoffText(state);
+  assert.match(actual, /对比三视图修改prb纹理/u);
+  assert.doesNotMatch(actual, /\.json|[A-Za-z]:[\\/]/u);
+  assert.equal(api.reviewHandoffText({ ...state, handoffText: '实际审核结果' }), '实际审核结果');
+  assert.equal(api.reviewHandoffText({ ...state, handoffText: '实际审核结果',
+    workshopContinuation: { message: '请处理当前修改' } }), '请处理当前修改');
+});
+
+test('专项机器参数未绑定时不会发送到对话', async () => {
+  const { api } = await client();
+  const calls = [];
+  /** 记录宿主实际收到的协议消息。 */
+  async function raw(method, params) { calls.push({ method, params }); return {}; }
+  await assert.rejects(api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text',
+    text: '$app-creator-workshop:app-workflow-control 当前选择 {"projectPath":"D:/project"}' }] }), /尚未绑定/u);
+  assert.equal(calls.length, 0);
+});
+
+test('纯文字返修不领取续作，附带用户上传的参考且不泄漏内部标志', async () => {
+  const { api, root } = await client();
+  const chooser = root.controls.children[1];
+  chooser.files = [{ name: '参考.txt', type: 'text/plain', size: 1,
+    async arrayBuffer() { return Uint8Array.of(97).buffer; } }];
+  chooser.dispatch('change');
+  const calls = [];
+  /** 同一卡片可能曾绑定续作，纯文字意见仍须直接交给宿主。 */
+  async function raw(method, params) { calls.push({ method, params }); return {}; }
+  api.open({ editorSession: 'editor-1', workshopContinuation: continuation() }, raw);
+  const text = '请按意见修改纹理并重新送审。';
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text }], _workshopFeedbackOnly: true });
+  assert.deepEqual(calls.map(({ method }) => method), ['ui/message']);
+  assert.equal(calls[0].params.content[0].text, text);
+  assert.equal(calls[0].params.content[2].resource.blob, 'YQ==');
+  assert.equal('_workshopFeedbackOnly' in calls[0].params, false);
+  assert.equal(api.hasAttachments(), false);
+});
 
 test('字段附件随受控续作作为完整内容块发送', async () => {
   const { api, root } = await client();
@@ -236,4 +318,23 @@ test('发送结果未知时用户只能查询，不能重复发送', async () =>
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls.map(({ params }) => params.name), ['read_workshop_continuation']);
   assert.equal(button.disabled, false);
+});
+
+test('整卡提交区承载交接状态，已登记时不额外提供重试按钮', async () => {
+  const { api, statusSlot } = await client([], { cardStatus: true });
+  /** 只提供本机宿主身份，其余交接回执由当前用例显式给出。 */
+  async function raw(method) {
+    return method === 'ui/initialize' ? { hostInfo: { name: 'App 制作工坊' } } : {};
+  }
+  await api.request(raw, 'ui/initialize', {});
+  api.open({ workshopContinuation: continuation() }, raw);
+  const [notice, retry] = statusSlot.children;
+  assert.match(notice.textContent, /等待发送/);
+  assert.equal(retry.hidden, true);
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  assert.match(notice.textContent, /宿主已接收/);
+  assert.equal(retry.hidden, true);
+  api.open({ workshopContinuation: { ...continuation(), status: 'delivery-unknown' } }, raw);
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.textContent, '查询状态');
 });

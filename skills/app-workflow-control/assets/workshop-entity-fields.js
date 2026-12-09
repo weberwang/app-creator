@@ -231,6 +231,7 @@ function renderWorkshopEntityFieldRow({
   const disabled = busy || frozen;
   if (!frozen && !change && !entity.pendingEntityChange && editingFields.get(entity.key) === field.id && draft) {
     const input = document.createElement('textarea');
+    input.setAttribute('data-workshop-attachments', '');
     input.setAttribute('aria-label', `${label}的说明`);
     input.value = draft.description;
     input.disabled = disabled;

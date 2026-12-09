@@ -166,9 +166,10 @@ export const appWorkshopResources = [
 ];
 
 /** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
-export async function readAppWorkshopResource(uri, { codexPreview = false, sharedCardClient = codexPreview } = {}) {
+export async function readAppWorkshopResource(uri, { codexPreview = false, sharedCardClient = codexPreview, orcaNative = false } = {}) {
   const result = await readWorkshopView(uri);
   const [content] = result.contents;
+  if (orcaNative) content.text = content.text.replace('</head>', '<script>window.workshopOrcaNative = true;</script></head>');
   if (sharedCardClient) {
     const [cardStyles, cardClient] = await Promise.all([
       readFile(new URL('../../assets/workshop-card-client.css', import.meta.url), 'utf8'),

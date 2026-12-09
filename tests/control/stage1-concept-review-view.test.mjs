@@ -50,7 +50,8 @@ async function panel() {
   }
 
   await deliver({ id: requests.at(-1).id, result: {} });
-  return { getNode, requests, deliver, current: () => requests.at(-1) };
+  return { getNode, requests, deliver, current: () => requests.at(-1),
+    enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
 }
 
 /** 提供带真实身份结构的构想审阅状态。 */
@@ -113,7 +114,8 @@ test('构想确认保存后自动交接一次', async () => {
   assert.equal(instance.getNode('approve').hidden, false);
   assert.equal(instance.requests.length, count + 2);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /review\/result.json/);
+  assert.match(instance.current().params.content[0].text, /审阅《玩法与题材构想》已确认/);
+  assert.doesNotMatch(instance.current().params.content[0].text, /review\/result\.json/);
   await instance.deliver({ id: instance.current().id, result: {} });
   assert.equal(instance.getNode('approve').hidden, true);
   instance.getNode('approve').dispatch('click');
@@ -140,7 +142,8 @@ test('整卡修改意见提交失败或错绑令牌后保留输入并可重试',
   assert.match(instance.getNode('status').textContent, /等待调整/);
   const handoff = instance.current();
   assert.equal(handoff.method, 'ui/message');
-  assert.match(handoff.params.content[0].text, /review\/result.json/);
+  assert.match(handoff.params.content[0].text, /用户意见「请增加探索目标」/);
+  assert.doesNotMatch(handoff.params.content[0].text, /review\/result\.json/);
   await instance.deliver({ id: handoff.id, error: { message: '通知失败' } });
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().method, 'ui/message');
@@ -154,7 +157,7 @@ test('重新打开已完成的决定无需令牌，可查看并主动交接', as
   assert.equal(instance.getNode('feedback-editor').hidden, true);
   assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
-  assert.match(instance.current().params.content[0].text, /review\/old.json/);
+  assert.match(instance.current().params.content[0].text, /用户意见「请调整主题」/);
 });
 
 /** 提供阶段 2 真实协议的审阅快照。 */
@@ -191,8 +194,8 @@ test('盈利模式必须明确选择，确认后自动交接实际选择', async
   assert.equal(option.checked, true);
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /阶段 2/);
-  assert.match(instance.current().params.content[0].text, /reviews\/mode.json/);
+  assert.match(instance.current().params.content[0].text, /审阅《盈利模式选择》已确认/);
+  assert.doesNotMatch(instance.current().params.content[0].text, /reviews\/mode\.json/);
 });
 
 test('盈利模式网格逐项保存修改或删除，最终提交汇总意见', async () => {
@@ -438,12 +441,13 @@ test('技术方案展示模板版本，提交结果必须绑定同一方案和�
   await instance.deliver({ id: third.id, result: { structuredContent: { ...plan, decision: 'APPROVED', decisionRef } } });
   assert.match(instance.getNode('status').textContent, /技术方案已确认/);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /阶段 3 技术方案/);
-  assert.match(instance.current().params.content[0].text, /reviews\/architecture.json/);
+  assert.match(instance.current().params.content[0].text, /审阅《技术方案审阅》已确认/);
+  assert.doesNotMatch(instance.current().params.content[0].text, /reviews\/architecture\.json/);
 });
 
 test('技术方案实体删除先请求分析，刷新后核对并确认影响计划', async () => {
   const instance = await panel();
+  instance.enableNativeHandoff();
   const token = 'u'.repeat(32);
   const entity = { id: 'global-entity:progress', title: '玩家进度', children: [] };
   const deletion = { id: entity.id, label: entity.title, operation: 'delete' };
@@ -520,5 +524,5 @@ test('旧技术方案卡可回读同一轮已保存的实体删除并自动交�
   await instance.deliver({ id: instance.current().id, result: { structuredContent: saved } });
   assert.equal(instance.getNode('submitted-feedback').textContent, saved.feedback);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /reviews\/architecture.json/u);
+  assert.match(instance.current().params.content[0].text, /删除「玩家进度」/u);
 });

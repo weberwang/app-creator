@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -61,9 +61,14 @@ test('通用卡片在适用阶段送审，用户决定不会推进工作项', as
       await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED' }), /填写修改意见/);
       const decided = await call('submit_stage5_review', { token: opened.token, decision: 'REJECTED', feedback: '请修订对应条目' });
       assert.equal(decided.decision, 'REJECTED');
-      assert.match(decided.userMessageRef, /^codex-panel:/);
       const state = call('read_stage5_review');
-      assert.equal(state.feedback, '请修订对应条目');
+      if (kind === 'asset-review') {
+        assert.equal(decided.feedbackOnly, true);
+        assert.equal(state.decision, 'PENDING');
+      } else {
+        assert.match(decided.userMessageRef, /^codex-panel:/);
+        assert.equal(state.feedback, '请修订对应条目');
+      }
       assert.equal(state.token, undefined);
       assert.equal((await readWork(repo, workPath)).visual.stage, stage);
     }
@@ -78,6 +83,32 @@ test('通用卡片在适用阶段送审，用户决定不会推进工作项', as
   assert.deepEqual(listGenericWorkshopReviewResults(repo, workPath, current, { phaseId: 'commercial-initiation' }), []);
   await save({ stage: 'V3', kind: 'decomposition' });
   await assert.rejects(call('show_stage5_review'), /当前视觉阶段/);
+});
+
+test('V4 资产纯文字返修只返回用户意见，槽和决定文件均不改变', async (t) => {
+  const { repo, work, workPath, manifestPath, call, save } = await setup(t);
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V4' } });
+  await save({ stage: 'V4', kind: 'asset-review' });
+  const opened = await call('show_v4_asset_review');
+  const directory = join(repo, work.evidenceRoot, 'stage5-card-reviews');
+  const before = await readdir(directory);
+  const slotBefore = await readFile(join(directory, before[0]));
+  const submitted = await call('submit_stage5_review', {
+    token: opened.token, decision: 'REJECTED', feedback: '对比三视图修改prb纹理',
+  });
+  assert.equal(submitted.feedbackOnly, true);
+  assert.equal(submitted.feedback, '对比三视图修改prb纹理');
+  assert.equal(submitted.decisionRef, undefined);
+  assert.equal(submitted.projectPath, repo);
+  assert.equal(submitted.workItemPath, workPath);
+  assert.deepEqual(await readdir(directory), before);
+  assert.deepEqual(await readFile(join(directory, before[0])), slotBefore);
+  assert.equal(call('read_stage5_review', { workItemPath: workPath, manifestPath }).decision, 'PENDING');
+  await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' });
+  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED', feedback: '不能覆盖确认' }), /已有审阅决定/);
+  await save({ stage: 'V4', kind: 'asset-review', title: '返修后的资产' });
+  assert.equal((await call('show_v4_asset_review')).title, '返修后的资产');
+  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED', feedback: '过期意见' }), /变化/);
 });
 
 test('通用卡片安全渲染经摘要核验的 Markdown 方案与子项', async (t) => {

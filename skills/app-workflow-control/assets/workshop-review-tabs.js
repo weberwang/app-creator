@@ -78,6 +78,7 @@ function createWorkshopReviewEditor(root, handlers, renderDescription, mode) {
   summary.className = 'review-grid-description';
   const form = document.createElement('div');
   const description = document.createElement('textarea');
+  description.setAttribute('data-workshop-attachments', '');
   description.placeholder = mode === 'label' ? '填写数字标签说明' : '填写修改说明';
   const status = document.createElement('p');
   status.className = 'tab-action-status';
@@ -148,6 +149,7 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
   const drafts = new Map();
   const messages = new Map();
   const editors = new Map();
+  let currentItems = new Map();
   let state;
   let active = [];
   let blocked = false;
@@ -187,9 +189,11 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
     messages.delete(id);
     onChange();
     try {
-      const result = await callTool('save_workshop_review_tab', {
-        token, id, operation, ...(feedback && { description: feedback }), ...(change && { change }),
-      });
+      const result = session.transient
+        ? { token, edits: editTransient(session, id, operation, feedback, change) }
+        : await callTool('save_workshop_review_tab', {
+          token, id, operation, ...(feedback && { description: feedback }), ...(change && { change }),
+        });
       if (state?.token !== token || result?.token !== token || !Array.isArray(result.edits)) return false;
       session.edits = result.edits;
       drafts.delete(id);
@@ -204,6 +208,14 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
     }
   }
 
+  /** 仅转发意见的卡片按条目组织文字，同一页会话内替换或撤销。 */
+  function editTransient(session, id, operation, feedback, change) {
+    const label = currentItems.get(id) ?? id;
+    const edits = session.edits.filter((item) => item.id !== id);
+    if (operation !== 'clear') edits.push({ id, label, operation, ...(feedback && { description: feedback }), ...(change && { change }) });
+    return edits;
+  }
+
   /** 同一令牌保持草稿，网格中各条目更新时保留其输入节点和焦点。 */
   function renderGrid(source, items, disabled = false) {
     if (source?.token !== state?.token) {
@@ -215,6 +227,7 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
       messages.clear();
     }
     blocked = disabled;
+    currentItems = new Map(items.map(({ id, label }) => [id, label]));
     root.hidden = items.length === 0;
     // 数字标签两组始终保持网格，切换状态时单条也保留一致的卡片样式。
     const grid = mode === 'label' || items.length > 1;

@@ -12,12 +12,13 @@ import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scr
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
+import { attachWorkshopContinuation, callWorkshopContinuation, prepareWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 
 /** 每个工作项在独立项目中创建审阅和重置令牌。 */
 async function setup(t) {
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'review-isolation' });
   const previous = {};
-  for (const env of ['STAGE5_REVIEW_TOKENS_DIR', 'WORKSHOP_RESET_PREVIEWS_DIR', 'V1_ENTITY_REVIEW_LINKS_DIR']) {
+  for (const env of ['STAGE5_REVIEW_TOKENS_DIR', 'WORKSHOP_RESET_PREVIEWS_DIR', 'V1_ENTITY_REVIEW_LINKS_DIR', 'WORKSHOP_CONTINUATION_STATE_DIR']) {
     previous[env] = process.env[env];
     process.env[env] = join(repo, 'test-tokens', env);
   }
@@ -165,12 +166,14 @@ test('实体文件预览派生的本机编辑器可封存实体，并向原卡�
   const snapshot = { ...await callEntityPanelTool(repo, 'read_v1_entity_panel', { token }), token };
   /** 使用真实实体控制器存储决定，测试只替换操作系统打开浏览器的动作。 */
   async function dispatch(name, args) {
-    return { structuredContent: await callEntityPanelTool(repo, name, args) };
+    if (name === 'read_workshop_continuation') return { structuredContent: callWorkshopContinuation(name, args) };
+    return attachWorkshopContinuation(name, args, { structuredContent: await callEntityPanelTool(repo, name, args) });
   }
   const editor = createWorkshopLocalEditor({
     readResource: readAppWorkshopResource,
     callTool: (name, args, session) => callScopedWorkshopEditor(dispatch, name, args, session),
     allowHandoff: allowWorkshopEditorHandoff,
+    prepareHandoff: async (session, message) => ({ structuredContent: await prepareWorkshopContinuation(session, message, allowWorkshopEditorHandoff) }),
     launchBrowser() {},
   });
   t.after(() => editor.close());
@@ -200,7 +203,11 @@ test('实体文件预览派生的本机编辑器可封存实体，并向原卡�
     await new Promise((resolve) => setTimeout(resolve, 10));
     pending = editor.handoff(editorId).handoff;
   }
-  assert.equal(pending?.text, text);
+  assert.match(pending?.text ?? '', /已确认.*下一审阅/u);
+  assert.match(pending.text, /续作编号/u);
+  assert.equal(pending.workshopContinuation.requestId, saved.body.structuredContent.workshopContinuation.requestId);
+  assert.equal(pending.text.includes(token), false);
+  assert.doesNotMatch(pending.text, /\$app-creator-workshop|\.json/u);
   assert.equal(editor.handoff(editorId, pending.id).handoff, null);
   assert.equal((await sending).status, 200);
   assert.equal((await rpc('ui/message', message)).status, 200);

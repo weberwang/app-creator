@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { buildSketchLabels } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-labels.mjs';
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
+import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
+import { createFixture, put } from './controller-fixture.mjs';
 
 test('标签操作独立保存，重新打开同版可恢复且新版隔离', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'workshop-tabs-'));
@@ -19,6 +21,9 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   const scope = ['test-project', 'show_stage5_review', { workItemPath: 'module.json' }];
   const snapshot = { decision: 'PENDING', token: 'a'.repeat(32), reviewVersion: 1,
     items: [{ id: 'ready', title: '就绪' }, { id: 'busy', title: '处理中' }] };
+  const asset = await attachWorkshopReviewTabs({ ...snapshot, kind: 'asset-review' }, scope);
+  assert.deepEqual(asset.tabReview, { token: snapshot.token, edits: [], transient: true });
+  await assert.rejects(access(join(root, 'bindings')), { code: 'ENOENT' });
   const first = await attachWorkshopReviewTabs(snapshot, scope);
   const { token } = first.tabReview;
   await assert.rejects(saveWorkshopReviewTab({ token, id: 'other', operation: 'delete' }), /不包含该标签/);
@@ -54,7 +59,98 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   assert.equal(submitted, 0);
   await withWorkshopTabSubmission({ token, decision: 'REJECTED', feedback: '修改「就绪」[ready]：显示确认入口\n删除「处理中」[busy]' }, submit);
   assert.equal(submitted, 1);
+  const binding = JSON.parse(await readFile(join(root, 'bindings', `${token}.json`), 'utf8'));
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'drafts', `${binding.scope}.json`), 'utf8')), { submitted: true });
+  await withWorkshopTabSubmission({ token, decision: 'REJECTED', feedback: '修改「就绪」[ready]：显示确认入口\n删除「处理中」[busy]' }, submit);
+  assert.equal(submitted, 2);
   await assert.rejects(saveWorkshopReviewTab({ token, id: 'busy', operation: 'clear' }), /已经提交/);
+});
+
+test('仅转发的意见在消息送达前保留草稿，未保存意见时不创建草稿', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-feedback-tabs-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const token = 'f'.repeat(32);
+  const snapshot = { decision: 'PENDING', token, items: [{ id: 'asset', title: '素材' }] };
+  await attachWorkshopReviewTabs(snapshot, ['feedback-only']);
+  const binding = JSON.parse(await readFile(join(root, 'bindings', `${token}.json`), 'utf8'));
+  const draft = join(root, 'drafts', `${binding.scope}.json`);
+  await withWorkshopTabSubmission({ token, decision: 'REJECTED', feedback: '请调整' },
+    () => ({ structuredContent: { feedbackOnly: true } }));
+  await assert.rejects(access(draft), { code: 'ENOENT' });
+  await saveWorkshopReviewTab({ token, id: 'asset', operation: 'edit', description: '调整纹理' });
+  const args = { token, decision: 'REJECTED', feedback: '修改「素材」[asset]：调整纹理' };
+  await assert.rejects(withWorkshopTabSubmission(args, () => { throw new Error('提交失败'); }), /提交失败/);
+  assert.equal(JSON.parse(await readFile(draft, 'utf8')).edits[0].description, '调整纹理');
+  await withWorkshopTabSubmission(args, () => ({ structuredContent: { feedbackOnly: true } }));
+  assert.equal(JSON.parse(await readFile(draft, 'utf8')).edits[0].description, '调整纹理');
+  await saveWorkshopReviewTab({ token, id: 'asset', operation: 'clear' });
+});
+
+test('阶段三删除影响在正式决定写入后由决定读取，重复提交不保留第二份影响计划', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-deletion-tabs-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const token = 't'.repeat(32);
+  const id = 'global-entity:progress';
+  const snapshot = { decision: 'PENDING', token, reviewKind: 'technical-plan',
+    globalEntities: [{ id, title: '进度', children: [{ id: 'global-field:progress:coins', title: '金币' }] }] };
+  await attachWorkshopReviewTabs(snapshot, ['technical']);
+  const binding = JSON.parse(await readFile(join(root, 'bindings', `${token}.json`), 'utf8'));
+  const path = join(root, 'drafts', `${binding.scope}.json`);
+  await saveWorkshopReviewTab({ token, id, operation: 'delete' });
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  saved.edits[0].deletionPlan = { planSha256: binding.scope, approval: { userMessageRef: 'codex-panel:approved' },
+    impacts: [{ takeover: '关卡模块接手' }] };
+  await writeFile(path, JSON.stringify(saved));
+  const args = { token, decision: 'REJECTED', feedback: `删除「进度」[${id}]` };
+  let stored;
+  const operation = (plans) => {
+    if (!stored) stored = { deletionPlans: plans };
+    return stored;
+  };
+  const first = await withWorkshopTabSubmission(args, operation, { technicalPlan: true });
+  assert.equal(first.deletionPlans[0].impacts[0].takeover, '关卡模块接手');
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { submitted: true });
+  assert.deepEqual(await withWorkshopTabSubmission(args, operation, { technicalPlan: true }), first);
+});
+
+test('已提交的标签再次提交时读取相同正式决定', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'PROJECT' });
+  const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  const previousTokens = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = join(repo, 'tabs');
+  process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(async () => {
+    if (previousTabs === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previousTabs;
+    if (previousTokens === undefined) delete process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+    else process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = previousTokens;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const conceptPath = await put(repo, 'docs/concept.md', '# 构想\n\n## 玩法\n采集\n\n## 题材\n森林');
+  const target = { workItemPath: workPath, conceptPath };
+  const snapshot = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', target);
+  const panel = await attachWorkshopReviewTabs(snapshot, [repo, 'show_stage1_concept_review', target]);
+  const { id, title } = panel.items[0];
+  await saveWorkshopReviewTab({ token: panel.token, id, operation: 'edit', description: '增加目标' });
+  const args = { token: panel.token, decision: 'REJECTED', feedback: `修改「${title}」[${id}]：增加目标` };
+  const submit = () => callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', args);
+  const first = await withWorkshopTabSubmission(args, submit);
+  const second = await withWorkshopTabSubmission(args, submit);
+  assert.deepEqual(second.decisionRef, first.decisionRef);
+  assert.equal(second.feedback, args.feedback);
+  await assert.rejects(saveWorkshopReviewTab({ token: panel.token, id, operation: 'clear' }), /已经提交/);
 });
 
 test('V3 拆解保留编号草稿，已移除的材料页签不参与保存或提交', async (t) => {

@@ -54,7 +54,8 @@ async function createPanel() {
   }
   const currentRequest = () => requests.at(-1);
   await deliver({ id: currentRequest().id, result: {} });
-  return { getNode, requests, deliver, currentRequest };
+  return { getNode, requests, deliver, currentRequest,
+    enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
 }
 
 /** 一组带重叠区域和显示实体的草图审阅快照。 */
@@ -133,7 +134,7 @@ test('用户在卡片中提交确认及修改意见，失败时保留输入', as
   } } });
   assert.match(panel.getNode('status').textContent, /等待调整/);
   assert.equal(panel.currentRequest().method, 'ui/message');
-  assert.match(panel.currentRequest().params.content[0].text, /evidence\/sketch-rejected\.json/);
+  assert.match(panel.currentRequest().params.content[0].text, /用户意见「将按钮移到页面底部」/);
   const approved = await createPanel();
   await open(approved);
   approved.getNode('approve').dispatch('click');
@@ -143,7 +144,7 @@ test('用户在卡片中提交确认及修改意见，失败时保留输入', as
   assert.match(approved.getNode('status').textContent, /已确认/);
   const automatic = approved.currentRequest();
   assert.equal(automatic.method, 'ui/message');
-  assert.match(automatic.params.content[0].text, /evidence\/sketch-reviewed.json/);
+  assert.match(automatic.params.content[0].text, /审阅《报名页面草图》已确认/);
   await approved.deliver({ id: automatic.id, result: { isError: true } });
   assert.match(approved.getNode('notice').textContent, /确认已保存/);
   assert.equal(approved.getNode('approve').disabled, false);
@@ -238,6 +239,7 @@ test('同状态草图网格可单独编辑删除，和状态意见共同提交',
 
 test('本地参考始终展示，用户点击后才请求联网并绑定当前状态', async () => {
   const panel = await createPanel();
+  panel.enableNativeHandoff();
   await open(panel);
   assert.match(panel.getNode('research-entries').children[0].children[1].textContent, /表单和提交反馈/);
   assert.equal(panel.requests.some((request) => request.method === 'ui/message'), false);
@@ -259,6 +261,7 @@ test('本地参考始终展示，用户点击后才请求联网并绑定当前�
 
 test('单状态可选择使用本地参考继续，且不提交草图确认', async () => {
   const panel = await createPanel();
+  panel.enableNativeHandoff();
   const single = sample('NOT_REQUIRED');
   single.sketches = [single.sketches[0]];
   single.referenceResearch.entries = [];
@@ -278,6 +281,18 @@ test('单状态可选择使用本地参考继续，且不提交草图确认', as
   assert.equal(panel.requests.length, requestCount);
 });
 
+test('缺少工坊交接组件时，专项请求保留在卡片中并提示重试', async () => {
+  const panel = await createPanel();
+  const single = sample('NOT_REQUIRED');
+  single.sketches = [single.sketches[0]];
+  await open(panel, single);
+  const count = panel.requests.length;
+  panel.getNode('approve').dispatch('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(panel.requests.length, count);
+  assert.match(panel.getNode('notice').textContent, /工坊交接组件不可用/);
+});
+
 test('单状态填写修改说明后由确认提交并自动交接', async () => {
   const panel = await createPanel();
   const single = sample('NOT_REQUIRED');
@@ -294,11 +309,12 @@ test('单状态填写修改说明后由确认提交并自动交接', async () =>
     ...single, decision: 'REJECTED', feedback: '调整表单标题', decisionRef: { path: 'evidence/single-feedback.json' },
   } } });
   assert.equal(panel.currentRequest().method, 'ui/message');
-  assert.match(panel.currentRequest().params.content[0].text, /evidence\/single-feedback\.json/);
+  assert.match(panel.currentRequest().params.content[0].text, /用户意见「调整表单标题」/);
 });
 
 test('单状态也可以先主动请求联网参考', async () => {
   const panel = await createPanel();
+  panel.enableNativeHandoff();
   const single = sample('NOT_REQUIRED');
   single.sketches = [single.sketches[0]];
   await open(panel, single);
@@ -312,6 +328,7 @@ test('单状态也可以先主动请求联网参考', async () => {
 
 test('未提交的整卡意见阻止联网，清空后可继续请求', async () => {
   const panel = await createPanel();
+  panel.enableNativeHandoff();
   await open(panel);
   panel.getNode('feedback').value = '调整操作位置';
   panel.getNode('feedback').dispatch('input');

@@ -161,6 +161,30 @@ test('并列审阅项独立保存修改与删除后统一提交', async () => {
   assert.match(submit.params.arguments.feedback, /删除.*状态二/);
 });
 
+test('V4 资产的逐项文字仅保留在当前页面，切换后随整卡提交', async () => {
+  const instance = await panel();
+  const state = sample({ kind: 'asset-review', mode: 'all', tabReview: { token: 't'.repeat(32), edits: [], transient: true }, items: [
+    { id: 'one', title: '纹理一' }, { id: 'two', title: '纹理二' },
+  ] });
+  await open(instance, state);
+  const actions = instance.getNode('tab-actions');
+  const before = instance.current();
+  actions.children[0].children[0].dispatch('click');
+  const input = actions.children[1].children[0];
+  input.value = '对比三视图修改纹理';
+  input.dispatch('input');
+  actions.children[1].children[1].children[0].dispatch('click');
+  instance.getNode('item-nav').children[1].dispatch('click');
+  actions.children[0].children[1].dispatch('click');
+  assert.equal(instance.current(), before);
+  instance.getNode('approve').dispatch('click');
+  const submit = instance.current();
+  assert.equal(submit.params.name, 'submit_stage5_review');
+  assert.equal(submit.params.arguments.decision, 'REJECTED');
+  assert.match(submit.params.arguments.feedback, /修改.*纹理一.*对比三视图修改纹理/u);
+  assert.match(submit.params.arguments.feedback, /删除.*纹理二/u);
+});
+
 test('父标签下的网格独立操作，切换标签后统一确认整卡', async () => {
   const instance = await panel();
   const state = sample({ mode: 'all', tabReview: { token: 't'.repeat(32), edits: [] }, items: [
@@ -448,13 +472,29 @@ test('显式选择候选后提交确认，完成后不重复提交', async () =>
   await instance.deliver({ id: submitted.id, result: { structuredContent: approved } });
   const handoff = instance.current();
   assert.equal(handoff.method, 'ui/message');
-  assert.match(handoff.params.content[0].text, /evidence\/review\.json/);
+  assert.equal(handoff.params._workshopFeedbackOnly, undefined);
+  assert.match(handoff.params.content[0].text, /审阅《首页设计审阅》已确认/);
+  assert.doesNotMatch(handoff.params.content[0].text, /evidence\/review\.json/);
   await instance.deliver({ id: handoff.id, result: {} });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.equal(instance.getNode('approve').disabled, true);
   const count = instance.requests.length;
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.requests.length, count);
+});
+
+test('切换浏览标签不改变选稿，另一个候选仍能看到原选择', async () => {
+  const instance = await panel();
+  await open(instance, sample({ items: [{ id: 'one', title: '方案一' }, { id: 'two', title: '方案二' }] }));
+  instance.getNode('selection').dispatch('change');
+  assert.equal(instance.getNode('selection-text').textContent, '已选此项');
+  instance.getNode('item-nav').children[1].dispatch('click');
+  assert.equal(instance.getNode('selection-text').textContent, '选择此项');
+  assert.equal(instance.getNode('selection').checked, false);
+  assert.equal(instance.getNode('selection-summary').hidden, false);
+  assert.equal(instance.getNode('selection-summary').textContent, '已选 方案一');
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.selectedId, 'one');
 });
 
 test('确认已保存但自动通知失败时保留确认并允许手动重试', async () => {
@@ -468,14 +508,16 @@ test('确认已保存但自动通知失败时保留确认并允许手动重试',
   } } });
   const first = instance.current();
   assert.equal(first.method, 'ui/message');
+  assert.equal(instance.getNode('approve').textContent, '发送中…');
   await instance.deliver({ id: first.id, error: { message: '对话未连接' } });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.match(instance.getNode('notice').textContent, /对话未连接/);
+  assert.equal(instance.getNode('approve').textContent, '重试发送');
   assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
   const retry = instance.current();
   assert.equal(retry.method, 'ui/message');
-  assert.match(retry.params.content[0].text, /evidence\/approved\.json/);
+  assert.match(retry.params.content[0].text, /审阅《首页设计审阅》已确认/);
   await instance.deliver({ id: retry.id, result: {} });
   assert.equal(instance.getNode('approve').disabled, true);
 });
@@ -487,10 +529,11 @@ test('重新打开已确认卡片时不自动通知，仍可由用户手动交�
     items: [{ id: 'one', title: '布局', hasImage: false }] }));
   assert.equal(instance.requests.length, before);
   assert.equal(instance.getNode('approve').disabled, false);
+  assert.equal(instance.getNode('approve').textContent, '发送给 Codex');
   instance.getNode('approve').dispatch('click');
   const handoff = instance.current();
   assert.equal(handoff.method, 'ui/message');
-  assert.match(handoff.params.content[0].text, /evidence\/reopened\.json/);
+  assert.match(handoff.params.content[0].text, /审阅《首页设计审阅》已确认/);
 });
 
 test('整卡按钮随修改意见切换，提交失败后保留意见并允许重试', async () => {
@@ -511,9 +554,54 @@ test('整卡按钮随修改意见切换，提交失败后保留意见并允许�
     mode: 'all', items: [{ id: 'one', title: '布局', hasImage: false }], decision: 'REJECTED', feedback: '请调整标题位置',
     decisionRef: { path: 'evidence/rejected.json' },
   }) } });
-  assert.match(instance.getNode('status').textContent, /等待调整/);
+  assert.match(instance.getNode('status').textContent, /正在发送/);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /evidence\/rejected\.json/);
+  assert.match(instance.current().params.content[0].text, /用户意见「请调整标题位置」/);
+});
+
+test('用户修改意见直接发送原文，并优先使用已登记的续作消息', async () => {
+  const instance = await panel();
+  const state = sample({ title: '首关球员可换装', mode: 'all', items: [{ id: 'one', title: '球员材质', hasImage: false }] });
+  await open(instance, state);
+  instance.getNode('feedback').value = '对比三视图修改prb纹理';
+  instance.getNode('feedback').dispatch('input');
+  instance.getNode('approve').dispatch('click');
+  const submit = instance.current();
+  const message = '审阅《首关球员可换装》需要修改。\n用户意见「对比三视图修改prb纹理」\n请完成修改并重新送审。\n续作标识 123';
+  await instance.deliver({ id: submit.id, result: { structuredContent: {
+    ...state, decision: 'REJECTED', feedback: '对比三视图修改prb纹理', decisionRef: { path: 'evidence/private.json' },
+    workshopContinuation: { message },
+  } } });
+  assert.equal(instance.current().params.content[0].text, message);
+  assert.doesNotMatch(instance.current().params.content[0].text, /evidence|\.json/u);
+});
+
+test('资产纯文字返修发送原始意见并在失败后重试，消息不包含文件路径', async () => {
+  const instance = await panel();
+  const state = sample({ title: '首关球员可换装', stage: 'V4', kind: 'asset-review', mode: 'all',
+    items: [{ id: 'one', title: '球员材质', hasImage: false }] });
+  await open(instance, state);
+  instance.getNode('feedback').value = '对比三视图修改prb纹理';
+  instance.getNode('feedback').dispatch('input');
+  instance.getNode('approve').dispatch('click');
+  const submit = instance.current();
+  await instance.deliver({ id: submit.id, result: { structuredContent: {
+    ...state, feedbackOnly: true, decision: 'REJECTED', feedback: '对比三视图修改prb纹理',
+  } } });
+  const handoff = instance.current();
+  assert.equal(handoff.method, 'ui/message');
+  assert.equal(handoff.params._workshopFeedbackOnly, true);
+  assert.match(handoff.params.content[0].text, /对比三视图修改prb纹理/u);
+  assert.match(handoff.params.content[0].text, /重新送审/u);
+  assert.doesNotMatch(handoff.params.content[0].text, /\.json|\.workflow-control/u);
+  await instance.deliver({ id: handoff.id, error: { message: '连接失败' } });
+  assert.match(instance.getNode('notice').textContent, /修改意见未送达/);
+  assert.equal(instance.getNode('feedback').value, '对比三视图修改prb纹理');
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().method, 'ui/message');
+  await instance.deliver({ id: instance.current().id, result: {} });
+  assert.match(instance.getNode('status').textContent, /已发送/);
+  assert.equal(instance.getNode('approve').hidden, true);
 });
 
 test('拒绝伪造来源及不受支持的图片格式，图片可以重试', async () => {

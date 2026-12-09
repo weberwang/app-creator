@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { pruneWorkshopReviewTokens, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
 import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
@@ -467,6 +468,7 @@ function tokenDirectory(create = false) {
 /** 独占创建随机令牌，完整写入前不会向宿主暴露令牌。 */
 function saveBinding(binding) {
   const directory = tokenDirectory(true);
+  pruneWorkshopReviewTokens(directory, 'token.json');
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const token = randomBytes(24).toString('base64url');
     const path = join(directory, `${token}.json`);
@@ -490,7 +492,7 @@ function saveBinding(binding) {
 /** 读取卡片令牌后再次校验实际工作项，不信任卡片传入的文件路径。 */
 function readBinding(token) {
   if (typeof token !== 'string' || !TOKEN.test(token)) throw new WorkflowError('审阅令牌格式无效');
-  const binding = readJson(tokenDirectory(), `${token}.json`, '审阅令牌');
+  const binding = readWorkshopReviewToken(tokenDirectory(), `${token}.json`, '审阅令牌');
   if (binding?.schemaVersion !== '1.0' || typeof binding.repo !== 'string' || !isAbsolute(binding.repo)
     || typeof binding.workItemPath !== 'string' || typeof binding.workItemId !== 'string'
     || typeof binding.evidenceRoot !== 'string' || typeof binding.reviewId !== 'string'
@@ -844,6 +846,10 @@ async function submit(args, signal) {
         || existing.exportRef?.sha256 !== exportRef?.sha256
         || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本');
       return panelState(current, content, slot, args.token);
+    }
+    // 资产纯文字返修只交给当前对话，下一版再次送审，无需产生决定文件。
+    if (current.kind === 'asset-review' && args.decision === 'REJECTED' && !changes.length && !selectedId && !exportRef) {
+      return { ...panelState(current, content, slot, args.token), decision: 'REJECTED', feedbackOnly: true, feedback };
     }
     const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
       workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,

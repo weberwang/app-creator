@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -13,10 +13,14 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 test('平台候选卡绑定当前导出、构建证据和同项目工作项', async (t) => {
   const repo = await mkdtemp(join(tmpdir(), 'release-card-'));
   const prior = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  const priorState = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'handoffs');
   t.after(async () => {
     if (prior === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
     else process.env.STAGE5_REVIEW_TOKENS_DIR = prior;
+    if (priorState === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+    else process.env.WORKSHOP_CONTINUATION_STATE_DIR = priorState;
     await rm(repo, { recursive: true, force: true });
   });
   const workItemPath = (await initializeWork({ repo, args: { id: 'release', type: 'RELEASE', stack: 'unity', objective: '平台准备' } })).metadata.workItemPath;
@@ -40,9 +44,13 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   }
   const sdk = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-sdk' });
   const context = { projectPath: repo, workItemPath, platformId };
-  const sdkResponse = await attachWorkshopContinuation('request_platform_release_action', context, { structuredContent: sdk });
-  const { projectPath, requestId } = sdkResponse.structuredContent.workshopContinuation;
-  const claim = await callWorkshopContinuation('claim_workshop_continuation', { projectPath, workItemPath, requestId });
+  const sdkResponse = await attachWorkshopContinuation('request_platform_release_action', { ...context, action: 'check-sdk' }, { structuredContent: sdk });
+  const { requestId, message } = sdkResponse.structuredContent.workshopContinuation;
+  assert.match(message, /检查平台 SDK/u);
+  assert.doesNotMatch(message, /\.workflow-control|projectPath|\.json/u);
+  await assert.rejects(access(join(repo, '.workflow-control', 'workshop-continuations', 'inputs')), { code: 'ENOENT' });
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId });
+  assert.deepEqual(claim.payload, { platformId, requestId: sdk.requestId });
   const priorReview = { workItemPath, requestId, claimId: claim.claimId };
   const showPreparationResult = async () => attachWorkshopContinuationReceipt(repo, 'show_app_workshop', context, priorReview,
     { _meta: { ui: { resourceUri: 'ui://app-workshop/project-workshop.html' } }, structuredContent: await call('show_app_workshop') });

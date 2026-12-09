@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
@@ -8,13 +8,15 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, restoreWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, prepareWorkshopContinuation, restoreWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 
 /** 审阅令牌全部写入当前测试项目，避免与已运行插件共享状态。 */
 async function fixture(t, type) {
   const result = await createFixture({ type });
-  for (const name of ['STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR', 'STAGE5_REVIEW_TOKENS_DIR']) {
+  for (const name of ['STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR', 'STAGE5_REVIEW_TOKENS_DIR',
+    'WORKSHOP_CONTINUATION_STATE_DIR']) {
     const previous = process.env[name];
     process.env[name] = join(result.repo, name);
     t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
@@ -58,12 +60,19 @@ test('正式基线选稿返修沿用同一节点，下一卡确认打开后才�
   const shown = await callStage5ReviewTool(repo, 'show_workflow_evidence_review', args);
   const submitted = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: shown.token, decision: 'REJECTED', feedback: '调整视觉层级' });
   const wrapped = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: submitted });
-  const { projectPath, workItemPath, requestId } = wrapped.structuredContent.workshopContinuation;
+  const { projectPath, workItemPath, requestId, message } = wrapped.structuredContent.workshopContinuation;
+  assert.match(message, /正式全局视觉基线.*需要修改/u);
+  assert.match(message, /调整视觉层级/u);
+  assert.doesNotMatch(message, /\.workflow-control|\.json|projectPath|\$app-creator-workshop/u);
+  const restoredFromEditor = await prepareWorkshopContinuation({ snapshot: submitted, scope: { view: 'stage5-review.html' } },
+    wrapped.structuredContent.handoffText, () => true);
+  assert.equal(restoredFromEditor.requestId, requestId);
   const restored = restoreWorkshopContinuation('show_workflow_evidence_review', { structuredContent: submitted });
   assert.equal(restored.structuredContent.workshopContinuation.requestId, requestId);
   const id = { projectPath, workItemPath, requestId };
-  const claim = await callWorkshopContinuation('claim_workshop_continuation', id);
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId });
   assert.equal(claim.intent, 'revise');
+  assert.deepEqual(claim.source, submitted.decisionRef);
   await putJson(repo, manifestPath, { ...manifest, title: '已修改的全局视觉基线' });
   const revision = await callStage5ReviewTool(repo, 'show_workflow_evidence_review', args);
   const previous = { workItemPath, requestId, claimId: claim.claimId };
@@ -72,6 +81,28 @@ test('正式基线选稿返修沿用同一节点，下一卡确认打开后才�
   const receipt = response.structuredContent.continuationReceipt;
   assert.equal((await callWorkshopContinuation('read_workshop_continuation', id)).status, 'review-ready');
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
+});
+
+test('纯返修无账本，风格专项只保存授权的执行参数', async (t) => {
+  const { repo, workPath } = await fixture(t, 'FOUNDATION');
+  const output = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: {
+    projectPath: repo, workItemPath: workPath, title: '球员材质', decision: 'REJECTED', feedbackOnly: true, feedback: '调整纹理',
+  } });
+  assert.match(output.structuredContent.handoffText, /调整纹理.*重新送审/su);
+  const ledger = join(process.env.WORKSHOP_CONTINUATION_STATE_DIR, 'continuations.json');
+  await assert.rejects(readFile(ledger), { code: 'ENOENT' });
+  const proposal = { path: 'proposal/styles.json', sha256: 'a'.repeat(64) };
+  const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef: proposal, decision: 'PENDING' };
+  const selection = JSON.stringify({ action: 'stage4-online-reference', projectPath: repo, workItemPath: workPath,
+    proposalPath: proposal.path, proposalSha256: proposal.sha256, styleId: 'current-style' });
+  const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${selection}`;
+  const scope = { view: 'stage4-style-review.html', projectPath: repo };
+  const record = await prepareWorkshopContinuation({ scope, snapshot }, text, allowWorkshopEditorHandoff);
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
+  assert.deepEqual(claim.payload, { action: 'stage4-online-reference', context: {
+    proposalPath: proposal.path, proposalSha256: proposal.sha256, styleId: 'current-style',
+  } });
+  assert.doesNotMatch(await readFile(ledger, 'utf8'), /当前选择|调整纹理|"instruction"|"summary"/u);
 });
 
 test('Figma 原生交接可引用结构证据整组送审', async (t) => {

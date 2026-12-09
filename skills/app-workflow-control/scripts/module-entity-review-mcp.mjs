@@ -103,11 +103,26 @@ async function bindOrcaHandoff(sessionId) {
 
 /** 编辑器与 MCP 共用流程控制器，HTTP 入口额外校验原卡片的授权范围。 */
 const workshopEditor = createWorkshopLocalEditor({
-  readResource: (uri) => readAppWorkshopResource(uri, { sharedCardClient: !orcaNative }),
+  readResource: (uri) => readAppWorkshopResource(uri, { sharedCardClient: !orcaNative, orcaNative }),
   callTool: (name, args, session) => callScopedWorkshopEditor(callTool, name, args, session),
   allowHandoff: allowWorkshopEditorHandoff,
-  ...(!orcaNative && { prepareHandoff: async (session, text) => result(await prepareWorkshopContinuation(session, text, allowWorkshopEditorHandoff)) }),
+  ...(!orcaNative && { prepareHandoff: prepareScopedHandoff }),
 });
+
+/** 聊天卡片可直接保存本机状态，登记续作前读回当前待办而非依赖开卡快照。 */
+async function prepareScopedHandoff(session, text) {
+  const { scope, snapshot } = session;
+  if (typeof text !== 'string') throw new Error('续作消息无效');
+  let current = snapshot;
+  if (scope.view === 'entity-file.html' && text.includes('待回写请求')) {
+    current = { ...snapshot, ...await callEntityPanelTool(repo, 'read_v1_entity_panel', { token: scope.token }) };
+  }
+  if (scope.view === 'stage3-review-entities.html' && text.includes('删除影响方案')) {
+    const { edits } = await callStage3DeletionTool('read_stage3_entity_deletions', { token: scope.token });
+    current = { ...snapshot, tabReview: { ...snapshot.tabReview, edits } };
+  }
+  return result(await prepareWorkshopContinuation({ ...session, snapshot: current }, text, allowWorkshopEditorHandoff));
+}
 
 /** 工具参数只接受相对项目路径，路径边界由存储层再次检查。 */
 const paths = {
@@ -675,7 +690,7 @@ async function dispatch(message) {
     if (message.method === 'resources/list') return send({ jsonrpc: '2.0', id, result: { resources: appWorkshopResources } });
     if (message.method === 'resources/templates/list') return send({ jsonrpc: '2.0', id, result: { resourceTemplates: [] } });
     if (message.method === 'resources/read') {
-      return send({ jsonrpc: '2.0', id, result: await readAppWorkshopResource(message.params?.uri, { codexPreview: !orcaNative }) });
+      return send({ jsonrpc: '2.0', id, result: await readAppWorkshopResource(message.params?.uri, { codexPreview: !orcaNative, orcaNative }) });
     }
     if (message.method !== 'tools/call') return send({ jsonrpc: '2.0', id, error: { code: -32601, message: '方法不存在' } });
     if (activeCalls.has(id)) throw new Error('请求标识正在使用');

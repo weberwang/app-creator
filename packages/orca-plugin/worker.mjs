@@ -169,7 +169,7 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
   /** 只加载插件自带的卡片资源，审阅数据通过协议单独传入。 */
   async function readReview(input) {
     const { review, bound } = await boundReview(input);
-    const html = (await runtime.readAppWorkshopResource(review.uri)).contents?.[0]?.text;
+    const html = (await runtime.readAppWorkshopResource(review.uri, { orcaNative: true })).contents?.[0]?.text;
     if (typeof html !== 'string') throw new Error('工坊审阅页面不可用。');
     await boundWorkspace(bound.handle);
     return prepareResponse({ html }, bound.handle, MAX_REVIEW_TRANSFER_SIZE);

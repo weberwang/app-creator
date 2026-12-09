@@ -37,6 +37,8 @@
     .selection { display: flex; align-items: center; gap: 8px; font-weight: 400; }
     textarea { width: 100%; min-height: 5rem; resize: vertical; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .item-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; }
+    .item-heading .selection { margin: 0 0 0 auto; }
     [hidden] { display: none !important; }
     @media (max-width: 500px) { main { padding: 14px; } }
   </style>
@@ -49,7 +51,14 @@
       <h1 id="title">工作流审阅</h1>
       <nav id="item-nav" class="item-nav" role="tablist" aria-label="审阅项"></nav>
       <section id="item-panel" class="item" aria-labelledby="item-title">
-        <h2 id="item-title"></h2>
+        <div class="item-heading">
+          <h2 id="item-title"></h2>
+          <label id="selection-label" class="selection" hidden>
+            <input id="selection" type="radio" name="selected-item" aria-describedby="item-title">
+            <span id="selection-text">选择此项</span>
+          </label>
+        </div>
+        <p id="selection-summary" class="meta" hidden></p>
         <div id="item-description" class="description"></div>
         <p id="image-status" class="meta" role="status"></p>
         <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
@@ -66,18 +75,17 @@
           <span>拖动旋转，滚轮缩放</span>
         </div>
         <ul id="artifacts" class="artifacts"></ul>
-        <label id="selection-label" class="selection" hidden>
-          <input id="selection" type="radio" name="selected-item">选择此项
-        </label>
         <div id="tab-actions"></div>
       </section>
-      <p id="status" class="meta"></p>
-      <p id="notice" class="notice" role="status" aria-live="polite"></p>
       <label for="feedback">修改说明</label>
-      <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
-      <div class="actions">
-        <button id="approve" type="button">确认</button>
-      </div>
+      <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
+      <footer class="workshop-review-submit">
+        <div class="workshop-review-state" data-workshop-status="card">
+          <p id="status" class="meta" role="status"></p>
+          <p id="notice" class="notice" role="status" aria-live="polite"></p>
+        </div>
+        <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认</button></div>
+      </footer>
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
@@ -99,6 +107,7 @@
       modelStatus: document.getElementById('model-status'), modelActions: document.getElementById('model-actions'),
       modelReset: document.getElementById('model-reset'), modelRetry: document.getElementById('model-retry'),
       selectionLabel: document.getElementById('selection-label'), selection: document.getElementById('selection'),
+      selectionText: document.getElementById('selection-text'), selectionSummary: document.getElementById('selection-summary'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
     };
@@ -113,6 +122,7 @@
     let modelViewer = null;
     let busy = false;
     let handoffSent = false;
+    let handoffFailed = false;
 
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
@@ -183,15 +193,25 @@
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
-      elements.status.textContent = snapshot.decision === 'APPROVED' ? '审阅已确认。'
-        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
-      elements.feedback.disabled = busy || complete;
+      const selectedItem = snapshot.items.find(({ id }) => id === selectedItemId);
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
-      elements.approve.textContent = complete ? '重试通知' : needsRevision ? '提交修改意见'
-        : snapshot.mode === 'select-one' ? '确认所选' : '确认审阅';
-      elements.approve.disabled = busy || (complete ? handoffSent
-        : tabEdits.pending() || (!needsRevision && snapshot.mode === 'select-one' && !selectedItemId));
+      const mustSelect = !complete && !needsRevision && snapshot.mode === 'select-one' && !selectedItem;
+      elements.status.textContent = busy ? (complete ? '正在发送给 Codex…' : '正在提交审阅…')
+        : snapshot.decision === 'APPROVED' ? '审阅已确认。'
+          : snapshot.feedbackOnly ? (handoffSent ? '修改意见已发送，等待重新送审。' : '修改意见尚未发送。')
+            : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
+              : mustSelect ? '选择一项后可确认。' : '等待审阅。';
+      elements.feedback.disabled = busy || complete;
+      elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
+        : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
+          : needsRevision ? '提交修改意见' : snapshot.mode === 'select-one' ? '确认所选' : '确认审阅';
+      elements.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || mustSelect);
+      elements.approve.hidden = complete && handoffSent;
+      if (complete) elements.approve.setAttribute('data-workshop-handoff', '');
       elements.selection.disabled = busy || complete;
+      elements.selectionText.textContent = selectedItem?.id === activeItemId ? '已选此项' : '选择此项';
+      elements.selectionSummary.hidden = !selectedItem || selectedItem.id === activeItemId;
+      elements.selectionSummary.textContent = selectedItem ? `已选 ${selectedItem.title}` : '';
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
@@ -359,7 +379,6 @@
         if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
         snapshot = next;
         saved = true;
-        elements.notice.textContent = decision === 'APPROVED' ? '已保存审阅确认。' : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
         elements.notice.classList.toggle('error', true);
@@ -371,22 +390,32 @@
       if (saved) await handoff();
     }
 
-    /** 用户主动通知对话继续处理已经持久化的决定。 */
+    /** 将审阅决定或资产返修意见交给当前对话。 */
     async function handoff() {
       if (!snapshot || busy || handoffSent || snapshot.decision === 'PENDING') return;
       busy = true;
+      elements.notice.textContent = '';
+      elements.notice.classList.toggle('error', false);
       renderStatus();
       try {
         const decisionPath = snapshot.decisionRef?.path;
-        if (typeof decisionPath !== 'string' || !decisionPath.trim()) throw new Error('缺少已保存的审阅记录路径。');
-        const text = `$app-creator-workshop:app-workflow-control 请读取当前审阅决定并继续处理。审阅记录 ${decisionPath}`;
-        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (!snapshot.feedbackOnly && (typeof decisionPath !== 'string' || !decisionPath.trim())) throw new Error('缺少已保存的审阅记录路径。');
+        const text = window.workshopOrcaNative && !snapshot.feedbackOnly
+          ? `$app-creator-workshop:app-workflow-control 请读取当前审阅决定并继续处理。审阅记录 ${decisionPath}`
+          : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
+            || (snapshot.decision === 'REJECTED'
+              ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`
+              : `审阅《${snapshot.title || '当前卡片'}》已确认。请继续准备下一审阅。`);
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }],
+          ...(snapshot.feedbackOnly && { _workshopFeedbackOnly: true }) });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
         handoffSent = true;
+        handoffFailed = false;
         elements.notice.textContent = '已请求 Codex 继续处理。';
         elements.notice.classList.toggle('error', false);
       } catch (error) {
-        elements.notice.textContent = `审阅已保存，通知未送达：${error.message}`;
+        handoffFailed = true;
+        elements.notice.textContent = `${snapshot.feedbackOnly ? '修改意见未送达' : '审阅已保存，通知未送达'}：${error.message}`;
         elements.notice.classList.toggle('error', true);
       } finally {
         busy = false;

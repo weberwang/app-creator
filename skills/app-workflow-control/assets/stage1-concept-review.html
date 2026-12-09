@@ -67,15 +67,19 @@
       </fieldset>
       <div id="feedback-editor">
         <label for="feedback" id="feedback-label">修改说明</label>
-        <textarea id="feedback" maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
+        <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       </div>
       <p id="submitted-feedback" class="review-grid-description" hidden></p>
-      <p id="status" class="status"></p>
-      <p id="notice" class="notice" role="status" aria-live="polite"></p>
-      <div class="actions">
-        <button id="approve" type="button">确认</button>
-        <button id="refresh-deletions" type="button" hidden>刷新删除计划</button>
-      </div>
+      <footer class="workshop-review-submit">
+        <div class="workshop-review-state" data-workshop-status>
+          <p id="status" class="status" role="status"></p>
+          <p id="notice" class="notice" role="status" aria-live="polite"></p>
+        </div>
+        <div class="actions">
+          <button id="refresh-deletions" type="button" hidden>刷新删除计划</button>
+          <button id="approve" class="workshop-review-primary" type="button">确认</button>
+        </div>
+      </footer>
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
@@ -421,6 +425,7 @@
       busy = true;
       render();
       try {
+        if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const text = `$app-creator-workshop:app-workflow-control 请准备阶段 3 实体删除影响方案，保留原实体和功能。调用 read_stage3_entity_deletions 和 prepare_stage3_entity_deletion，等待用户在原卡确认。审阅令牌 ${snapshot.token}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
@@ -571,7 +576,12 @@
         const subject = snapshot.reviewKind === 'technical-plan' ? '阶段 3 技术方案'
           : ['monetization', 'core-loop', 'requirements'].includes(snapshot.reviewKind) ? '阶段 2 产品定义'
             : snapshot.reviewKind === 'critical-decisions' ? '阶段 1 关键决定' : '阶段 1 立项构想';
-        const text = `$app-creator-workshop:app-workflow-control 请读取${subject}审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
+        const text = window.workshopOrcaNative
+          ? `$app-creator-workshop:app-workflow-control 请读取${subject}审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`
+          : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
+            || (snapshot.decision === 'REJECTED'
+              ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`
+              : `审阅《${snapshot.title || '当前卡片'}》已确认。请继续准备下一审阅。`);
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
         handoffSent = true;

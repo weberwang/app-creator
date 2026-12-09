@@ -2,6 +2,7 @@
   'use strict';
 
   const attachments = new Map();
+  const attachmentField = 'textarea[data-workshop-attachments], input[type="text"][data-workshop-attachments]';
   const mounted = new WeakSet();
   const fieldRenderers = new WeakMap();
   const activeRenderers = new Set();
@@ -50,12 +51,9 @@
     }
   }
 
-  /** 在每个可编辑字段旁提供附件选择与移除；秘密输入由本地配置通道处理。 */
+  /** 仅为明确支持随修改意见提交附件的文本框创建控件。 */
   function mountField(field) {
-    if (mounted.has(field) || field.closest?.('.workshop-card-attachment') || field.hasAttribute?.('data-workshop-private')) return;
-    const tag = field.tagName?.toLowerCase();
-    const type = (field.type || '').toLowerCase();
-    if (!['input', 'textarea', 'select'].includes(tag) || ['hidden', 'password', 'file', 'submit', 'button', 'reset'].includes(type)) return;
+    if (mounted.has(field)) return;
     const anchor = field.closest?.('label') || field;
     if (!anchor.parentNode) return;
     /** 在当前选中的章节或条目下读取独立的附件草稿。 */
@@ -86,8 +84,7 @@
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
     root.append(add, chooser, list, status);
-    // 放在宿主末尾以保留原卡片按子节点顺序读取控件的结构。
-    anchor.parentNode.append(root);
+    anchor.after(root);
     mounted.add(field);
 
     /** 附件控件单独更新，避免破坏正在输入的表单和焦点。 */
@@ -97,6 +94,9 @@
       add.setAttribute('aria-label', `为${entry.label}添加附件`);
       list.setAttribute('aria-label', `${entry.label}的附件`);
       add.disabled = field.disabled || field.readOnly;
+      add.hidden = add.disabled;
+      // 等待交接时保留选中的文件名，输入恢复后再显示添加按钮。
+      root.hidden = field.hidden || (add.hidden && !entry.files.length);
       list.replaceChildren(...entry.files.map((file, index) => {
         const item = document.createElement('li');
         const name = document.createElement('span');
@@ -141,8 +141,8 @@
   /** 动态插入的字段与首次渲染采用同一组件。 */
   function scan(root) {
     if (!root?.querySelectorAll) return;
-    if (root.matches?.('input, textarea, select')) mountField(root);
-    for (const field of root.querySelectorAll('input, textarea, select')) mountField(field);
+    if (root.matches?.(attachmentField)) mountField(root);
+    for (const field of root.querySelectorAll(attachmentField)) mountField(field);
   }
 
   /** 将字节编码为 MCP 内容块，附带文件名和来源字段供对话识别。 */
@@ -175,6 +175,7 @@
       'delivery-unknown': '发送结果尚未确定，正在核对状态。', waiting: '宿主已接收，等待 Codex 处理。',
       running: 'Codex 正在准备下一审阅…', 'review-ready': '下一审阅已登记，等待打开。',
       opened: '下一审阅已就绪。', blocked: '工作流遇到阻塞，请查看当前项目状态。', completed: '本轮工作已完成。' };
+    const statusSlot = document.querySelector?.('[data-workshop-status]');
     if (!notice && document.body?.append) {
       notice = document.createElement('p');
       notice.className = 'workshop-card-continuation';
@@ -184,11 +185,16 @@
       recovery.type = 'button';
       recovery.className = 'workshop-card-continuation-retry';
       recovery.addEventListener('click', () => { void recover(); });
-      document.body.append(notice, recovery);
+      (statusSlot || document.body).append(notice, recovery);
     }
-    if (notice) notice.textContent = `${labels[status] || ''}${status === 'blocked' && typeof detail === 'string' ? ` ${detail}` : ''}`;
+    if (notice) {
+      notice.setAttribute('data-workshop-state', status);
+      notice.textContent = `${labels[status] || ''}${status === 'blocked' && typeof detail === 'string' ? ` ${detail}` : ''}`;
+    }
     if (recovery) {
-      recovery.hidden = !['registered', 'blocked', 'delivery-unknown'].includes(status);
+      // 整卡已有手动发送和重试入口，只有服务端阻断或状态未知交给共用恢复按钮。
+      recovery.hidden = !['blocked', 'delivery-unknown'].includes(status)
+        && (status !== 'registered' || statusSlot?.getAttribute('data-workshop-status') === 'card');
       recovery.textContent = status === 'delivery-unknown' ? '查询状态' : '重试继续';
       recovery.disabled = sending || polling;
     }
@@ -249,7 +255,8 @@
       const next = await callTool(continuationRequest, 'read_workshop_continuation', identity(current));
       if (continuation !== current || next?.requestId !== current.requestId) return;
       continuation = { ...current, ...next };
-      showStatus(continuation.status, continuation.detail);
+      // 已登记状态可能早于本轮本机转发，在途期间继续显示正在发送。
+      if (!(sending && continuation.status === 'registered')) showStatus(continuation.status, continuation.detail);
       if (['opened', 'blocked', 'completed'].includes(continuation.status)) {
         window.clearInterval(timer);
         timer = undefined;
@@ -273,6 +280,19 @@
       showStatus('acknowledging');
       window.setTimeout(() => { void acknowledgeReceipt(receipt, rawRequest); }, 3000);
     } finally { acknowledging.delete(receipt.receiptId); }
+  }
+
+  /** 确认消息直接携带真实审阅结果，服务端已登记的续作消息拥有优先权。 */
+  function reviewHandoffText(snapshot) {
+    if (typeof snapshot?.workshopContinuation?.message === 'string' && snapshot.workshopContinuation.message.trim()) {
+      return snapshot.workshopContinuation.message;
+    }
+    if (typeof snapshot?.handoffText === 'string' && snapshot.handoffText.trim()) return snapshot.handoffText;
+    const title = snapshot?.title || '当前卡片';
+    const feedback = typeof snapshot?.feedback === 'string' ? snapshot.feedback.trim() : '';
+    return snapshot?.decision === 'REJECTED'
+      ? `审阅《${title}》需要修改。${feedback ? `\n用户意见「${feedback}」` : ''}\n请完成修改并重新送审。`
+      : `审阅《${title}》已确认。请继续准备下一审阅。`;
   }
 
   /** 首份有效卡片快照携带的回执用于确认下一张卡真正打开。 */
@@ -301,16 +321,17 @@
     }
     if (sending) throw new Error('当前请求正在发送，请等待。');
     sending = true;
-    let current = pendingDelivery ? continuation : undefined;
+    const { _workshopForwarded, _workshopFeedbackOnly, ...messageParams } = params;
+    // 仅转发意见时复用发送锁和附件处理，不借用旧决定的续作身份。
+    let current = !_workshopFeedbackOnly && pendingDelivery ? continuation : undefined;
     let target = identity(current);
     let deliveryId;
     let forwarded = false;
     let rejected = false;
     try {
-      const { _workshopForwarded, ...messageParams } = params;
       const content = _workshopForwarded ? [] : await contentBlocks();
       const original = Array.isArray(params?.content) ? params.content : [];
-      if (!target && (localHost || editorId)) {
+      if (!target && !_workshopFeedbackOnly && (localHost || editorId)) {
         const text = original.find((item) => item.type === 'text')?.text;
         if (typeof text === 'string' && text) {
           const prepared = await callTool(rawRequest, 'prepare_workshop_continuation', {
@@ -322,6 +343,11 @@
           acceptContinuation(current, rawRequest);
           pendingDelivery = true;
         }
+      }
+      // 专项动作的内部参数只交给已登记的续作；缺少绑定时不能把路径或令牌直接发进对话。
+      const instruction = original.find((item) => item.type === 'text')?.text || '';
+      if (!target && (/^\$app-creator-workshop:/u.test(instruction) || /调用 read_platform_release_request/u.test(instruction))) {
+        throw new Error('工坊续作尚未绑定，请刷新当前卡片后重试。');
       }
       if (target && !localHost) {
         const delivery = await callTool(rawRequest, 'begin_workshop_continuation_delivery', target);
@@ -339,6 +365,7 @@
         ? [{ type: 'text', text: current.message }, ...original.slice(1)] : original;
       forwarded = true;
       const result = await rawRequest(method, { ...messageParams, content: [...message, ...content],
+        ...(localHost && _workshopFeedbackOnly && { _workshopFeedbackOnly: true }),
         ...(localHost && current ? { workshopContinuation: current } : {}) });
       if (result?.isError) {
         rejected = true;
@@ -347,9 +374,8 @@
       if (target && deliveryId) {
         const next = await callTool(rawRequest, 'finish_workshop_continuation_delivery', { ...target, deliveryId, result: 'sent' });
         acceptContinuation({ ...current, ...next }, rawRequest);
-      } else if (localHost && target) showStatus('registered');
-      else showStatus('waiting');
-      pendingDelivery = false;
+      } else showStatus('waiting');
+      if (!_workshopFeedbackOnly) pendingDelivery = false;
       if (!_workshopForwarded) {
         for (const entry of attachments.values()) {
           entry.files.length = 0;
@@ -366,7 +392,7 @@
           });
           acceptContinuation({ ...current, ...next }, rawRequest);
         } catch { showStatus('delivery-unknown'); }
-      }
+      } else if (forwarded) showStatus('');
       throw error;
     } finally {
       sending = false;
@@ -375,13 +401,15 @@
   }
 
   window.workshopCardClient = {
-    request, open,
+    request, open, reviewHandoffText,
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
     hasAttachments: () => entries().length > 0,
     /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */
     attachmentFeedback: () => entries().length ? '请结合本次提交的附件处理对应字段。' : '',
   };
-  if (typeof window.MutationObserver === 'function' && document.body) {
+
+  /** 监听编辑器动态出现的文本框以及只读和提交状态变化。 */
+  function observeFields() {
     scan(document.body);
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
@@ -392,20 +420,10 @@
         else for (const node of mutation.addedNodes) scan(node);
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'aria-selected'] });
-  } else if (typeof window.MutationObserver === 'function') {
-    document.addEventListener('DOMContentLoaded', () => {
-      scan(document.body);
-      const observer = new MutationObserver((mutations) => {
-        for (const mutation of mutations) {
-          if (mutation.type === 'attributes') {
-            if (mutation.attributeName === 'aria-selected') renderAttachments();
-            else fieldRenderers.get(mutation.target)?.();
-          }
-          else for (const node of mutation.addedNodes) scan(node);
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'aria-selected'] });
-    }, { once: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'hidden', 'aria-selected'] });
+  }
+  if (typeof window.MutationObserver === 'function') {
+    if (document.body) observeFields();
+    else document.addEventListener('DOMContentLoaded', observeFields, { once: true });
   }
 })();

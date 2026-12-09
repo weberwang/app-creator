@@ -370,9 +370,13 @@
     /** 仅在本次封存成功或用户重试时交接，失败保留已封存状态。 */
     async function continueWorkflow(token) {
       try {
-        const text = currentState?.reviewScope === 'global'
-          ? `$app-creator-workshop:app-creator-workflow 阶段 4 全局数据实体已完成统一确认。请使用 list_v1_entities 和 linkToken 读取全局实体审阅结果，继续阶段 4 基础工程。令牌 ${token}`
-          : `$app-creator-workshop:app-creator-workflow V1 数据实体已完成最终确认。请使用 list_v1_entities 和 linkToken 读取审阅记录并核对当前模块全部实体与真实确认，然后继续既有 V1 流程。令牌 ${token}`;
+        const text = window.workshopOrcaNative
+          ? currentState?.reviewScope === 'global'
+            ? `$app-creator-workshop:app-creator-workflow 阶段 4 全局数据实体已完成统一确认。请使用 list_v1_entities 和 linkToken 读取全局实体审阅结果，继续阶段 4 基础工程。令牌 ${token}`
+            : `$app-creator-workshop:app-creator-workflow V1 数据实体已完成最终确认。请使用 list_v1_entities 和 linkToken 读取审阅记录并核对当前模块全部实体与真实确认，然后继续既有 V1 流程。令牌 ${token}`
+          : currentState?.workshopContinuation?.message || currentState?.handoffText
+            || window.workshopCardClient?.reviewHandoffText?.({ ...currentState, title: currentState?.scopeName, decision: 'APPROVED' })
+            || `审阅《${currentState?.scopeName || '当前卡片'}》已确认。请继续准备下一审阅。`;
         const result = await request('ui/message', { role: 'user', content: [{
           type: 'text', text,
         }] });
@@ -442,6 +446,7 @@
       busy = true;
       render();
       try {
+        if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const text = currentState?.reviewScope === 'global'
           ? `$app-creator-workshop:app-creator-workflow 请按阶段 4 全局数据实体审阅流程处理待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。令牌 ${token}`
           : `$app-creator-workshop:app-creator-workflow 请按 V1 数据实体审阅流程处理卡片中的待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。令牌 ${token}`;
@@ -472,6 +477,10 @@
       elements.connection.hidden = true;
       mountProjectWorkshop({ callTool, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text) => {
         // 阶段 8 只发送后端生成的请求引用，签名密码由本机构建环境提供。
+        if (!window.workshopCardClient && !window.workshopOrcaNative
+          && (/^\$app-creator-workshop:/u.test(text) || /调用 read_platform_release_request/u.test(text))) {
+          throw new Error('工坊交接组件不可用，请刷新后重试。');
+        }
         const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (sent?.isError) throw new Error('未能通知当前聊天。');
       } });

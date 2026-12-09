@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -11,13 +13,35 @@ const HASH = /^[a-f0-9]{64}$/;
 const STATES = new Set(['registered', 'delivering', 'delivery-unknown', 'waiting', 'running', 'review-ready', 'opened', 'blocked', 'completed']);
 const MAX_SOURCE_SIZE = 32 * 1024 * 1024;
 const MAX_STATE_SIZE = 8 * 1024 * 1024;
+const MAX_PAYLOAD_SIZE = 256 * 1024;
+const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+// 卡片显示文案只驻留当前进程，重启后从有效决定或当前动作重新生成。
+const activeSummaries = new Map();
+
+/** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
+const ACTION_INSTRUCTIONS = {
+  'stage4-online-reference': '按阶段 4 的已选条件补充参考并重新送审。',
+  'v2-online-reference': '按当前草图状态补充参考并重新送审。',
+  'v2-use-local-reference': '核对已选本地参考和出稿门禁后继续。',
+  'stage4-palette': '按当前条件补充配色并重新送审。',
+  'stage3-entity-deletion': '准备实体删除影响和功能接手方案，等待确认。',
+  'entity-revision': '按数据实体已保存的请求修改方案并重新送审。',
+};
+const ACTION_FIELDS = {
+  'stage4-online-reference': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool'],
+  'stage4-palette': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool'],
+  'v2-online-reference': ['planRef', 'reviewVersion', 'state'],
+  'v2-use-local-reference': ['planRef', 'reviewVersion'],
+  'stage3-entity-deletion': ['token'],
+  'entity-revision': ['linkToken'],
+};
 
 /** 短暂竞争时重试取得现有锁，保留超时和遗留锁的原始错误。 */
-async function withContinuationLock(repo, workItemPath, operation, signal) {
+async function withContinuationLock(directory, operation, signal) {
   for (let attempt = 0; ; attempt += 1) {
     let entered = false;
     try {
-      return await withWorkLock(repo, workItemPath, async () => {
+      return await withWorkLock(directory, 'continuations', async () => {
         entered = true;
         return operation();
       });
@@ -30,38 +54,62 @@ async function withContinuationLock(repo, workItemPath, operation, signal) {
 }
 
 /** 指令只携带服务端生成的身份，模型领取后再读取可信决定和操作。 */
-function continuationMessage(repo, workItemPath, requestId) {
-  const args = JSON.stringify({ projectPath: repo, workItemPath, requestId });
-  return `$app-creator-workshop:app-workflow-control 请调用 claim_workshop_continuation，参数 ${args}。读取已登记的审阅决定或请求并完成实际工作，依照工作流门禁推进到下一张适用审阅卡；出现阻断或本轮完成时调用 record_workshop_continuation 登记真实结果。`;
+function continuationMessage(summary, requestId) {
+  return `${summary || '工坊审阅已提交，请继续处理。'}\n续作编号 ${requestId}。请调用 claim_workshop_continuation 领取并继续。`;
 }
 
-/** 交接状态位于工作项自己的独立文件，不替代工作流状态及审阅证据。 */
+/** 交接状态保存在本机单一账本，路径不能经符号链接转向其他位置。 */
+function stateDirectory(create = false) {
+  const configured = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+  if (configured !== undefined && (!configured.trim() || !isAbsolute(configured))) throw new WorkflowError('交接状态目录必须是绝对路径');
+  const directory = resolve(configured ?? join(homedir(), '.codex', 'plugins', 'data', 'app-creator-skills', 'workshop-continuations'));
+  let cursor = directory;
+  while (true) {
+    if (existsSync(cursor) && lstatSync(cursor).isSymbolicLink()) throw new WorkflowError('交接状态目录不能经过符号链接');
+    const parent = dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  if (create) mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return directory;
+}
+
+/** 工作项仍为阶段权威，账本只保存续作身份与发送进度。 */
 function context(projectPath, workItemPath) {
   const repo = realpathSync(projectPath);
   const path = repoPath(repo, workItemPath, '工作项路径').relative;
   const work = loadWork(repo, path);
-  const key = createHash('sha256').update(fileIdentityKey(repo, path)).digest('hex');
-  return { repo, work, workItemPath: path, path: `.workflow-control/workshop-continuations/${key}.json` };
+  return { repo, work, workItemPath: path };
 }
 
-/** 读取受工作项锁保护的交接队列，并拒绝格式错误的持久化数据。 */
-function loadState(current) {
-  const file = repoPath(current.repo, current.path, '交接状态').absolute;
+/** 读取受全局锁保护的交接队列，并拒绝格式错误的持久化数据。 */
+function loadState(directory) {
+  const file = join(directory, 'continuations.json');
   const info = lstatSync(file, { throwIfNoEntry: false });
-  if (!info) return { schemaVersion: VERSION, workItemId: current.work.workItemId, requests: [] };
-  if (!info.isFile() || info.size > MAX_STATE_SIZE) throw new WorkflowError('交接状态文件无效');
-  const state = readJson(current.repo, current.path, '交接状态');
-  if (state.schemaVersion !== VERSION || state.workItemId !== current.work.workItemId || !Array.isArray(state.requests)
-    || state.requests.some((entry) => !UUID.test(entry.id ?? '') || !HASH.test(entry.key ?? '') || !STATES.has(entry.status))) {
+  if (!info) return { schemaVersion: VERSION, requests: [] };
+  if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_STATE_SIZE) throw new WorkflowError('交接状态文件无效');
+  const state = readJson(directory, 'continuations.json', '交接状态');
+  if (state.schemaVersion !== VERSION || !Array.isArray(state.requests)
+    || state.requests.some((entry) => !UUID.test(entry.id ?? '') || !HASH.test(entry.key ?? '') || !STATES.has(entry.status)
+      || typeof entry.repo !== 'string' || typeof entry.workItemPath !== 'string' || typeof entry.workItemId !== 'string')) {
     throw new WorkflowError('交接状态文件格式无效');
   }
+  pruneFinished(state);
   return state;
 }
 
-/** 状态由原子替换落盘，禁止请求积累超过工作项的有界存储。 */
-async function saveState(current, state) {
+/** 已结束的短期防重标记到期后自然失效，活跃请求不会过期。 */
+function pruneFinished(state) {
+  const cutoff = Date.now() - TERMINAL_RETENTION_MS;
+  state.requests = state.requests.filter((entry) => !['opened', 'completed'].includes(entry.status)
+    || !Number.isFinite(Date.parse(entry.terminalAt)) || Date.parse(entry.terminalAt) >= cutoff);
+}
+
+/** 状态原子替换，下一次写入同时清理已到期的短期防重标记。 */
+async function saveState(directory, state) {
+  pruneFinished(state);
   if (Buffer.byteLength(JSON.stringify(state), 'utf8') > MAX_STATE_SIZE - 4096) throw new WorkflowError('交接记录超过当前工作项大小上限');
-  await atomicWriteJson(current.repo, current.path, state);
+  await atomicWriteJson(directory, 'continuations.json', state);
 }
 
 /** 在领取之前重新核对决定或任务请求的原始文件及摘要。 */
@@ -75,10 +123,83 @@ function verifySource(current, source) {
   return { path: file.relative, sha256: source.sha256 };
 }
 
+/** 重新核对正式决定后生成摘要，文件被修改时状态查询继续可用。 */
+function sourceSummary(current, entry) {
+  if (!entry.source) return '';
+  try {
+    const reference = verifySource(current, entry.source);
+    const record = JSON.parse(readFileSync(repoPath(current.repo, reference.path).absolute, 'utf8'));
+    const title = current.work.objective || '当前卡片';
+    const feedback = record.feedback || (record.decision === 'REJECTED' ? record.userText : '');
+    if (record.decision === 'REJECTED') {
+      return [`审阅《${title}》需要修改。`, feedback && `用户意见「${feedback}」`, '请完成修改并重新送审。'].filter(Boolean).join('\n');
+    }
+    if (record.decision === 'APPROVED') return `审阅《${title}》已确认。请继续准备下一审阅。`;
+  } catch { /* 状态读取不改变对过期来源的后续校验。 */ }
+  return '';
+}
+
+/** 专项重开时按既有动作恢复简短说明，避免持久保存通知正文。 */
+function taskSummary(entry) {
+  if (entry.payload?.action) return ACTION_INSTRUCTIONS[entry.payload.action] || '';
+  if (entry.payload?.linkToken) return '数据实体已确认，请继续处理。';
+  if (entry.node.endsWith('/request_platform_release_action')) return '请继续处理已登记的平台准备任务。';
+  if (entry.node.endsWith('/request_workshop_image')) return '请继续处理已登记的图片制作任务。';
+  return '';
+}
+
+/** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
+function continuationInstruction(entry) {
+  if (entry.source) {
+    return entry.intent === 'revise'
+      ? '核对 source 引用的真实决定。按意见修订并重新送审受影响的同一节点。'
+      : '核对 source 引用的真实决定。完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';
+  }
+  if (entry.payload?.linkToken) return '用 payload.linkToken 调用 list_v1_entities，核对全局或模块实体的真实最终确认并继续。';
+  if (entry.node.endsWith('/request_platform_release_action')) {
+    return '结合已领取的项目、工作项和 payload，调用 read_platform_release_request 读取原请求，执行并回填实际结果，再打开对应的下一审阅。';
+  }
+  if (entry.node.endsWith('/request_workshop_image')) {
+    return '结合已领取的项目、工作项和 payload，调用 read_workshop_image_request 读取原请求，执行并回填实际结果，再打开对应的下一审阅。';
+  }
+  return ACTION_INSTRUCTIONS[entry.payload?.action] || '按已领取的操作及参数继续处理。';
+}
+
+/** 专项仅接受实际执行所需参数，避免借嵌套字段保存完整聊天正文。 */
+function validatePayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new WorkflowError('续作参数无效');
+  if (payload.action !== undefined) {
+    const allowed = Object.hasOwn(ACTION_FIELDS, payload.action) ? ACTION_FIELDS[payload.action] : undefined;
+    const context = payload.context;
+    if (!allowed || Object.keys(payload).some((key) => !['action', 'context'].includes(key))
+      || !context || typeof context !== 'object' || Array.isArray(context)
+      || Object.keys(context).some((key) => !allowed.includes(key))) throw new WorkflowError('专项续作参数无效');
+    for (const [key, value] of Object.entries(context)) {
+      if (key === 'planRef') {
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((field) => !['path', 'sha256'].includes(field))
+          || typeof value.path !== 'string' || !value.path.trim() || !HASH.test(value.sha256 ?? '')) throw new WorkflowError('草图来源无效');
+      } else if (key === 'reviewVersion') {
+        if (!Number.isSafeInteger(value) || value < 0) throw new WorkflowError('草图版本无效');
+      } else if (typeof value !== 'string' || value.length > 4000) throw new WorkflowError('专项续作字段无效');
+    }
+    if (payload.action.startsWith('v2-') && (!context.planRef || !Number.isSafeInteger(context.reviewVersion))) throw new WorkflowError('专项续作缺少草图来源');
+    if (payload.action.startsWith('stage4-') && (!context.proposalPath || !HASH.test(context.proposalSha256 ?? ''))) throw new WorkflowError('专项续作缺少风格方案');
+    if (payload.action === 'stage3-entity-deletion' && !context.token) throw new WorkflowError('专项续作缺少审阅令牌');
+    if (payload.action === 'entity-revision' && !context.linkToken) throw new WorkflowError('专项续作缺少实体令牌');
+    return;
+  }
+  const allowed = payload.linkToken ? ['linkToken'] : ['requestId', 'platformId', 'stageId', 'visualStage'];
+  if (Object.keys(payload).some((key) => !allowed.includes(key))
+    || (!payload.linkToken && !UUID.test(payload.requestId ?? ''))
+    || Object.values(payload).some((value) => typeof value !== 'string' || !value.trim() || value.length > 4096)) {
+    throw new WorkflowError('续作参数不能包含对话或指令正文');
+  }
+}
+
 /** 返回界面需要的状态，领取凭据和内部指令不随只读查询暴露。 */
 function present(current, entry) {
   return { projectPath: current.repo, workItemPath: current.workItemPath, requestId: entry.id, status: entry.status,
-    message: continuationMessage(current.repo, current.workItemPath, entry.id),
+    message: continuationMessage(activeSummaries.get(entry.id) || sourceSummary(current, entry) || taskSummary(entry), entry.id),
     ...(entry.detail && { detail: entry.detail }), ...(entry.receipt && { receipt: entry.receipt }) };
 }
 
@@ -92,8 +213,13 @@ function findRequest(state, requestId) {
 
 /** 已确认的卡片重开时可通过同一来源恢复原请求，读取不会创建交接。 */
 function sourceKey(current, node, intent, reference) {
-  return createHash('sha256').update(JSON.stringify([fileIdentityKey(current.repo, current.workItemPath), node, intent,
+  return createHash('sha256').update(JSON.stringify([repositoryIdentity(current.repo), fileIdentityKey(current.repo, current.workItemPath), node, intent,
     fileIdentityKey(current.repo, reference.path), reference.sha256])).digest('hex');
+}
+
+/** 仅在 Windows 上忽略项目路径大小写，其他平台保留文件系统身份。 */
+function repositoryIdentity(repo) {
+  return process.platform === 'win32' ? repo.toLowerCase() : repo;
 }
 
 /** 只读取当前审阅来源已有的交接，历史记录保持可查看。 */
@@ -101,30 +227,44 @@ export function readWorkshopContinuationForSource(projectPath, { workItemPath, n
   const current = context(projectPath, workItemPath);
   const reference = verifySource(current, source);
   const key = sourceKey(current, node, intent, reference);
-  const entry = loadState(current).requests.find((item) => item.key === key);
+  const entry = loadState(stateDirectory()).requests.find((item) => item.key === key);
   return entry ? present(current, entry) : undefined;
 }
 
 /** 仅由可信服务端在保存决定或登记请求后注册，同一来源的重复操作沿用原请求。 */
-export async function registerWorkshopContinuation(projectPath, { workItemPath, node, intent, source, instruction }, signal) {
+export async function registerWorkshopContinuation(projectPath, { workItemPath, node, intent, source, payload, dedupeKey, summary, instruction }, signal) {
   const initial = context(projectPath, workItemPath);
   if (typeof node !== 'string' || !node.trim() || node.length > 200 || typeof intent !== 'string' || !intent.trim() || intent.length > 100
-    || typeof instruction !== 'string' || !instruction.trim() || instruction.length > 4000) throw new WorkflowError('交接范围或动作无效');
-  return withContinuationLock(initial.repo, initial.workItemPath, async () => {
+    || typeof instruction !== 'string' || !instruction.trim() || instruction.length > 4000
+    || (summary !== undefined && (typeof summary !== 'string' || !summary.trim() || summary.length > 8000))
+    || (dedupeKey !== undefined && (source || typeof dedupeKey !== 'string' || !dedupeKey.trim() || dedupeKey.length > 2000))
+    || Boolean(source) === (payload !== undefined)) throw new WorkflowError('交接范围或动作无效');
+  let payloadText;
+  if (payload !== undefined) {
+    // 对话正文由消息本身承载，续作账本只接收恢复所需的结构化参数。
+    validatePayload(payload);
+    try { payloadText = JSON.stringify(payload); } catch { throw new WorkflowError('交接内容不是有效 JSON'); }
+    if (typeof payloadText !== 'string' || Buffer.byteLength(payloadText) > MAX_PAYLOAD_SIZE) throw new WorkflowError('交接内容无效或过大');
+  }
+  const directory = stateDirectory(true);
+  return withContinuationLock(directory, async () => {
     signal?.throwIfAborted();
     const current = context(initial.repo, initial.workItemPath);
-    const reference = verifySource(current, source);
-    const key = sourceKey(current, node, intent, reference);
-    const state = loadState(current);
+    const reference = source && verifySource(current, source);
+    const key = reference ? sourceKey(current, node, intent, reference)
+      : createHash('sha256').update(JSON.stringify([repositoryIdentity(current.repo), fileIdentityKey(current.repo, current.workItemPath),
+        node, intent, dedupeKey ?? payloadText])).digest('hex');
+    const state = loadState(directory);
     let entry = state.requests.find((item) => item.key === key);
-    if (entry) {
-      if (entry.instruction !== instruction) throw new WorkflowError('同一审阅依据的交接动作已变化');
-    } else {
-      entry = { id: randomUUID(), key, node, intent, source: reference, instruction, status: 'registered', createdAt: new Date().toISOString() };
+    if (!entry) {
+      entry = { id: randomUUID(), key, repo: current.repo, workItemPath: current.workItemPath, workItemId: current.work.workItemId,
+        node, intent, ...(reference ? { source: reference } : { payload: JSON.parse(payloadText) }),
+        status: 'registered', createdAt: new Date().toISOString() };
       state.requests.push(entry);
       signal?.throwIfAborted();
-      await saveState(current, state);
+      await saveState(directory, state);
     }
+    if (summary && !['opened', 'completed'].includes(entry.status)) activeSummaries.set(entry.id, summary);
     return present(current, entry);
   }, signal);
 }
@@ -132,20 +272,34 @@ export async function registerWorkshopContinuation(projectPath, { workItemPath, 
 /** 查询可反复执行，不改变发送状态或领取所有者。 */
 export function readWorkshopContinuation(projectPath, { workItemPath, requestId }) {
   const current = context(projectPath, workItemPath);
-  return present(current, findRequest(loadState(current), requestId));
+  const entry = findRequest(loadState(stateDirectory()), requestId);
+  validateScope(current, entry);
+  return present(current, entry);
 }
 
-/** 每次写入都重新读回工作项和队列，使不同窗口竞争同一把锁。 */
+/** 仅随机身份不足以覆盖已显式指定的项目和工作项范围。 */
+function validateScope(current, entry) {
+  if (current.repo !== entry.repo || current.workItemPath !== entry.workItemPath || current.work.workItemId !== entry.workItemId) {
+    throw new WorkflowError('交接请求不属于当前工作项');
+  }
+}
+
+/** 每次写入都重新读回全局队列和原工作项，跨项目仍使用同一把锁。 */
 async function mutate(projectPath, args, signal, change) {
-  const initial = context(projectPath, args.workItemPath);
-  return withContinuationLock(initial.repo, initial.workItemPath, async () => {
+  const directory = stateDirectory(true);
+  return withContinuationLock(directory, async () => {
     signal?.throwIfAborted();
-    const current = context(initial.repo, initial.workItemPath);
-    const state = loadState(current);
+    const state = loadState(directory);
     const entry = findRequest(state, args.requestId);
+    const current = context(entry.repo, entry.workItemPath);
+    validateScope(current, entry);
+    if (projectPath !== undefined || args.workItemPath !== undefined) {
+      if (!projectPath || !args.workItemPath) throw new WorkflowError('项目和工作项须同时提供');
+      validateScope(context(projectPath, args.workItemPath), entry);
+    }
     const extra = await change(current, entry);
     signal?.throwIfAborted();
-    await saveState(current, state);
+    await saveState(directory, state);
     return { ...present(current, entry), ...extra };
   }, signal);
 }
@@ -154,7 +308,7 @@ async function mutate(projectPath, args, signal, change) {
 export function beginWorkshopContinuationDelivery(projectPath, args, signal) {
   return mutate(projectPath, args, signal, (current, entry) => {
     if (!['registered', 'blocked'].includes(entry.status)) return { canSend: false };
-    verifySource(current, entry.source);
+    if (entry.source) verifySource(current, entry.source);
     // 明确阻断后的用户重试开启新一轮领取，但沿用原请求身份防止重复执行。
     delete entry.claimId;
     delete entry.detail;
@@ -198,14 +352,16 @@ export function reconcileWorkshopContinuationDelivery(projectPath, args, { verif
 export function claimWorkshopContinuation(projectPath, args, signal) {
   return mutate(projectPath, args, signal, (current, entry) => {
     if (entry.status === 'running' && args.claimId && args.claimId === entry.claimId) {
-      verifySource(current, entry.source);
-      return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent, source: entry.source, instruction: entry.instruction };
+      if (entry.source) verifySource(current, entry.source);
+      return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent,
+        ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry) };
     }
     if (!['registered', 'delivering', 'delivery-unknown', 'waiting'].includes(entry.status)) return { claimed: false };
-    verifySource(current, entry.source);
+    if (entry.source) verifySource(current, entry.source);
     entry.claimId = randomUUID();
     entry.status = 'running';
-    return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent, source: entry.source, instruction: entry.instruction };
+    return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent,
+      ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry) };
   });
 }
 
@@ -229,6 +385,7 @@ export function recordWorkshopContinuation(projectPath, args, { verifyReceipt } 
       entry.receipt = args.receipt;
     }
     entry.status = args.status;
+    if (entry.status === 'completed') trimFinished(entry);
     return {};
   });
 }
@@ -242,8 +399,19 @@ export function ackWorkshopContinuationOpened(projectPath, args, { verifyOpened 
       throw new WorkflowError('尚未核实新审阅卡已打开');
     }
     entry.status = 'opened';
+    trimFinished(entry);
     return {};
   });
+}
+
+/** 结束后只保留短期去重与实际回执，不再保留一次性指令及输入。 */
+function trimFinished(entry) {
+  activeSummaries.delete(entry.id);
+  delete entry.source;
+  delete entry.payload;
+  delete entry.summary;
+  delete entry.instruction;
+  entry.terminalAt = new Date().toISOString();
 }
 
 const identity = {
@@ -262,6 +430,7 @@ export const workshopContinuationTools = [
   ['ack_workshop_continuation_opened', '确认审阅卡已打开', { receiptId: { type: 'string', pattern: UUID.source } }, ['receiptId'], true],
 ].map(([name, title, fields, required, appOnly]) => ({
   name, title, description: title,
-  inputSchema: { type: 'object', properties: { ...identity, ...fields }, required: [...Object.keys(identity), ...required], additionalProperties: false },
+  inputSchema: { type: 'object', properties: { ...identity, ...fields },
+    required: [...(name === 'claim_workshop_continuation' ? ['requestId'] : Object.keys(identity)), ...required], additionalProperties: false },
   ...(appOnly ? { _meta: { ui: { visibility: ['app'] } } } : {}),
 }));

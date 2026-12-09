@@ -5,6 +5,7 @@ import { ORCA_SESSION_ID_PATTERN } from './workshop-orca-handoff.mjs';
 import { platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
 import { allowPlatformReleaseHandoff } from './platform-release-state.mjs';
 import { allowWorkshopImageHandoff } from './workshop-image-generation.mjs';
+import { workshopReviewText } from './workshop-handoff-text.mjs';
 
 const PROJECT = 'project-workshop.html';
 const ENTITY = 'entity-file.html';
@@ -157,6 +158,7 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
     const next = Array.isArray(value.edits)
       ? { ...session.snapshot, tabReview: { ...session.snapshot.tabReview, edits: value.edits } }
       : { ...session.snapshot, ...value };
+    if (name === 'submit_stage5_review' && value.feedbackOnly !== true) delete next.feedbackOnly;
     // 同一决定的重复提交继续使用原修订号，避免再次通知聊天。
     if (!isDeepStrictEqual(next, session.snapshot)) {
       session.snapshot = next;
@@ -209,12 +211,15 @@ function canHandoffResearch(view, instruction, context, snapshot) {
 
 /** 验证浏览器交接来自本会话的真实结果，原 Codex 卡片据此继续。 */
 export function allowWorkshopEditorHandoff(text, { scope: { view, projectPath }, snapshot }) {
+  if (snapshot.feedbackOnly === true) return text === workshopReviewText(snapshot);
   if (view === PROJECT) {
     // 原生面板和本机编辑器只允许交接此项目已登记的请求。
     const dashboard = readAppWorkshop(projectPath, { workItemPath: snapshot.current?.path });
     return allowPlatformReleaseHandoff(projectPath, platformReleaseContext(dashboard), text)
       || allowWorkshopImageHandoff(projectPath, text, dashboard);
   }
+  if (snapshot.decisionRef && ['APPROVED', 'REJECTED'].includes(snapshot.decision)
+    && text === workshopReviewText(snapshot)) return true;
   if (view === ENTITY) return Boolean(canHandoffEntity(text, snapshot));
   const prefix = `${HANDOFF_PREFIX}app-workflow-control `;
   if (typeof text !== 'string' || !text.startsWith(prefix)) return false;

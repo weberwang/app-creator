@@ -91,12 +91,10 @@
     button:disabled { opacity: .55; cursor: default; }
     .final-review { position: sticky; bottom: 0; z-index: 1; background: Canvas; border-top: 1px solid var(--line); padding: 12px 0; }
     .final-review .notice { min-height: 0; margin: 4px 0; }
+    #approve { background: Highlight; color: HighlightText; border-color: Highlight; font-weight: 650; }
     .review-selection { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 6px 0; }
     .review-selection dt { color: var(--muted); font-size: .78rem; }
     .review-selection dd { margin: 0; font-size: .88rem; font-weight: 650; overflow-wrap: anywhere; }
-    .final-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-    .final-actions .status { flex: 1 1 10rem; font-size: .84rem; }
-    #approve { background: Highlight; color: HighlightText; border-color: Highlight; font-weight: 650; }
     @media (max-width: 480px) {
       main { padding: 14px; }
       .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -130,7 +128,7 @@
         <label><input id="custom-style" type="radio" name="global-style" value="custom"> 自定义方向</label>
         <div id="custom-direction-group" hidden>
           <label for="custom-direction">描述自定义方向</label>
-          <textarea id="custom-direction" maxlength="2000" placeholder="描述想要的视觉方向"></textarea>
+          <textarea id="custom-direction" data-workshop-attachments maxlength="2000" placeholder="描述想要的视觉方向"></textarea>
         </div>
       </fieldset>
       <fieldset id="presentation-group">
@@ -160,7 +158,7 @@
       <div id="style-tab-actions"></div>
       <div class="revision" id="revision">
         <label for="feedback">修改意见</label>
-        <textarea id="feedback" aria-label="修改说明" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
+        <textarea id="feedback" data-workshop-attachments aria-label="修改说明" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
       </div>
       <footer class="final-review" aria-label="最终审阅">
         <dl class="review-selection" aria-label="当前选择">
@@ -168,10 +166,12 @@
           <div><dt id="summary-presentation-title">界面</dt><dd id="summary-presentation"></dd></div>
           <div><dt>配色</dt><dd id="summary-palette"></dd></div>
         </dl>
-        <p id="notice" class="notice" role="status" aria-live="polite"></p>
-        <div class="final-actions">
-          <p id="status" class="status" role="status"></p>
-          <button id="approve" type="button">确认</button>
+        <div class="workshop-review-submit">
+          <div class="workshop-review-state" data-workshop-status>
+            <p id="status" class="status" role="status"></p>
+            <p id="notice" class="notice" role="status" aria-live="polite"></p>
+          </div>
+          <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认</button></div>
         </div>
       </footer>
     </article>
@@ -753,6 +753,7 @@
       elements.notice.classList.toggle('error', false);
       render();
       try {
+        if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const context = { projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
           proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
           styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
@@ -781,6 +782,7 @@
       elements.notice.classList.toggle('error', false);
       render();
       try {
+        if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const context = { action: 'stage4-online-reference', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
           proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
           styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
@@ -805,7 +807,12 @@
       busy = true;
       render();
       try {
-        const text = `$app-creator-workshop:app-workflow-control 请读取阶段 4 全局风格审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`;
+        const text = window.workshopOrcaNative
+          ? `$app-creator-workshop:app-workflow-control 请读取阶段 4 全局风格审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`
+          : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
+            || (snapshot.decision === 'REJECTED'
+              ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`
+              : `审阅《${snapshot.title || '当前卡片'}》已确认。请继续准备下一审阅。`);
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
         handoffSent = true;

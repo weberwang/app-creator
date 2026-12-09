@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { PLATFORM_RELEASE_CATALOG } from '../../skills/app-workflow-control/scripts/runtime/platform-release-catalog.mjs';
 
 /** 用最小 DOM 运行真实卡片脚本，核对标签切换与动作参数。 */
 async function fixture({ withIcon = false, withCover = false, respond, connected = true } = {}) {
@@ -86,6 +90,21 @@ test('阶段 8 平台与模式切换更新导出门禁，并把选中的范围�
     workItemPath: 'work/release.json', action: 'export', mode: 'debug',
   } }]);
   assert.deepEqual(messages, ['回填已登记请求']);
+});
+
+test('阶段 8 展示实际目录中的全部平台，无工作项也能浏览各平台资料', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'workshop-platform-view-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const state = await callAppWorkshopTool('read_app_workshop_stage', { projectPath: repo, stageId: 'release' });
+  const view = await fixture();
+  view.reopen(state.platformRelease);
+  const tabs = view.find((node) => node['aria-label'] === '接入平台').children;
+  assert.deepEqual(Array.from(tabs, (tab) => tab.textContent), PLATFORM_RELEASE_CATALOG.map(({ label }) => label));
+  for (const { id } of PLATFORM_RELEASE_CATALOG) {
+    view.find((node) => node.id === `platform-release-tab-${id}`).click();
+    assert.equal(view.find((node) => node.id === 'platform-release-tab')['aria-labelledby'], `platform-release-tab-${id}`);
+    assert.equal(view.find((node) => node.textContent === '导出候选').disabled, true);
+  }
 });
 
 test('商店封面按钮只请求对应图片，截图没有生成入口', async () => {

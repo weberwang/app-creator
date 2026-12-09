@@ -5,9 +5,10 @@ import { PROJECT_WORKSHOP_UI, ENTITY_FILE_URI, readAppWorkshopResource } from '.
 import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-markdown.mjs';
 
 /** 使用隔离 DOM 和宿主消息执行实际资源脚本。 */
-async function createPanel(uri) {
+async function createPanel(uri, { sharedCardClient = false, flowWidth = 0 } = {}) {
   const nodes = new Map();
   const requests = [];
+  const listeners = new Map();
   let receive;
 
   /** 提供页面读取和渲染所需的最小 DOM 行为。 */
@@ -16,11 +17,18 @@ async function createPanel(uri) {
     return {
       tagName, children: [], hidden: false, value: '', attributes: new Map(),
       classList: { toggle() {}, add() {}, remove() {} },
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; },
+      append(...children) { this.children.push(...children); for (const child of children) child.parentNode = this; },
+      replaceChildren(...children) { this.children = children; for (const child of children) child.parentNode = this; },
       get childElementCount() { return this.children.length; },
       setAttribute(name, value) { this.attributes.set(name, String(value)); },
       addEventListener(type, handler) { handlers.set(type, handler); },
+      getBoundingClientRect() {
+        const flow = nodes.get('workshop-flow-scroll');
+        if (this === flow) return { left: 0, right: flow.clientWidth };
+        const index = this.parentNode?.parentNode?.children.indexOf(this.parentNode) ?? 0;
+        const left = index * 152 - (flow?.scrollLeft ?? 0);
+        return { left, right: left + 130 };
+      },
       focus() { this.focused = true; },
       dispatch(type, event = {}) { if (!this.disabled) handlers.get(type)?.({ preventDefault() {}, ...event }); },
     };
@@ -28,7 +36,11 @@ async function createPanel(uri) {
 
   /** 固定节点按标识复用。 */
   function getNode(id) {
-    if (!nodes.has(id)) nodes.set(id, element());
+    if (!nodes.has(id)) {
+      const node = element();
+      if (id === 'workshop-flow-scroll') { node.clientWidth = flowWidth; node.scrollLeft = 0; }
+      nodes.set(id, node);
+    }
     return nodes.get(id);
   }
 
@@ -37,10 +49,11 @@ async function createPanel(uri) {
     document: { getElementById: getNode, createElement: element },
     window: {
       parent, setTimeout() {}, clearTimeout() {},
-      addEventListener(_name, handler) { receive = handler; },
+      setInterval() { return 1; }, clearInterval() {},
+      addEventListener(name, handler) { if (name === 'message') receive = handler; else listeners.set(name, handler); },
     },
   });
-  const { contents: [{ text }] } = await readAppWorkshopResource(uri);
+  const { contents: [{ text }] } = await readAppWorkshopResource(uri, { sharedCardClient });
   for (const [, script] of text.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 等待界面处理宿主消息。 */
@@ -49,7 +62,8 @@ async function createPanel(uri) {
     await new Promise((resolve) => setImmediate(resolve));
   }
 
-  return { getNode, nodes, requests, deliver, text, current: () => requests.at(-1) };
+  return { getNode, nodes, requests, deliver, text, current: () => requests.at(-1),
+    resizeFlow(width) { getNode('workshop-flow-scroll').clientWidth = width; listeners.get('resize')?.(); } };
 }
 
 /** 构造含待处理反馈的实体快照。 */
@@ -62,6 +76,21 @@ function entityState(name) {
       pendingFieldChanges: [{ action: 'edit', fieldId: 'status', description: '调整状态说明' }],
     },
   };
+}
+
+/** 本机编辑器将结构化请求登记成功后，才向原对话发送可读正文。 */
+async function acceptEntityHandoff(panel, token, instruction) {
+  await new Promise((resolve) => setImmediate(resolve));
+  const prepare = panel.current();
+  assert.equal(prepare.params.name, 'prepare_workshop_continuation');
+  assert.match(prepare.params.arguments.message, instruction);
+  assert.ok(prepare.params.arguments.message.includes(token));
+  const message = '请处理当前数据实体的待回写请求，完成后重新送审。\n续作编号：entity-revision';
+  await panel.deliver({ id: prepare.id, result: { structuredContent: {
+    projectPath: 'D:/project', workItemPath: 'work/module.json', requestId: 'entity-revision', status: 'registered', message,
+  } } });
+  assert.equal(panel.current().method, 'ui/message');
+  assert.equal(panel.current().params.content[0].text, message);
 }
 
 test('实体卡片展示属性和已有状态，忽略外部窗口及后续实体消息', async () => {
@@ -115,6 +144,31 @@ function panelText(node) {
   if (node.hidden) return '';
   return [node.textContent ?? '', ...node.children.map(panelText)].join(' ');
 }
+
+test('流程栏定位所选阶段，调整宽度保持可见且普通刷新不干扰手动滚动', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri, { flowWidth: 760 });
+  await panel.deliver({ id: panel.current().id, result: {} });
+  const stages = ['commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering',
+    'scene-production', 'integration', 'acceptance', 'release'].map((id, index) => ({ id, number: index + 1,
+    label: `阶段 ${index + 1}`, status: index === 7 ? 'current' : 'completed' }));
+  const current = { path: 'work/release.json', stageId: 'release' };
+  const dashboard = { project: { path: 'E:/project' }, current, workItems: [current], stages, visualStages: [] };
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  const flow = panel.getNode('workshop-flow-scroll');
+  const buttons = panel.getNode('workshop-stages').children.map(({ children }) => children[0]);
+  assert.equal(buttons[7].attributes.get('aria-pressed'), 'true');
+  assert.equal(flow.scrollLeft, 434);
+  buttons[6].dispatch('click');
+  assert.equal(flow.scrollLeft, 434);
+  assert.equal(buttons[6].attributes.get('aria-pressed'), 'true');
+  panel.resizeFlow(560);
+  assert.equal(flow.scrollLeft, 482);
+  flow.scrollLeft = 0;
+  panel.getNode('workshop-refresh').dispatch('click');
+  const refresh = panel.current();
+  await panel.deliver({ id: refresh.id, result: { structuredContent: dashboard } });
+  assert.equal(flow.scrollLeft, 0);
+});
 
 test('项目面板预览当前阶段审阅结果，较晚的旧响应不会覆盖', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
@@ -432,8 +486,8 @@ test('实体卡片允许逐项修改、删除和统一确认', async () => {
 });
 
 test('属性以表格展示，单项删除后可以撤回', async () => {
-  const panel = await createPanel(ENTITY_FILE_URI);
-  await panel.deliver({ id: panel.current().id, result: {} });
+  const panel = await createPanel(ENTITY_FILE_URI, { sharedCardClient: true });
+  await panel.deliver({ id: panel.current().id, result: { hostInfo: { name: 'App 制作工坊' } } });
   const { entity, ...snapshot } = entityState('报名记录');
   const first = { ...entity, status: 'pending', pendingFieldChanges: [], fields: [entity.fields[0], {
     ...entity.fields[0], id: 'time', name: '时间', meaning: '报名时间',
@@ -459,8 +513,7 @@ test('属性以表格展示，单项删除后可以撤回', async () => {
   assert.equal(confirm.textContent, '确认');
   assert.equal(confirm.hidden, false);
   confirm.dispatch('click');
-  assert.equal(panel.current().method, 'ui/message');
-  assert.match(panel.current().params.content[0].text, /处理卡片中的待回写请求/);
+  await acceptEntityHandoff(panel, initial.token, /处理卡片中的待回写请求/u);
   await panel.deliver({ id: panel.current().id, result: {} });
   const actions = grid.children[1].children[3].children[0].children;
   actions[actions.length - 1].dispatch('click');
@@ -491,8 +544,8 @@ test('从原生表单发起的新增属性可在审阅卡中查看并撤销', as
 });
 
 test('自然语言新增请求随实体保留草稿，保存后由整卡确认交接', async () => {
-  const panel = await createPanel(ENTITY_FILE_URI);
-  await panel.deliver({ id: panel.current().id, result: {} });
+  const panel = await createPanel(ENTITY_FILE_URI, { sharedCardClient: true });
+  await panel.deliver({ id: panel.current().id, result: { hostInfo: { name: 'App 制作工坊' } } });
   const { entity, ...snapshot } = entityState('报名记录');
   const first = { ...entity, status: 'pending', pendingFieldChanges: [] };
   const second = { ...first, key: 'record:payment', name: '付款记录' };
@@ -532,8 +585,7 @@ test('自然语言新增请求随实体保留草稿，保存后由整卡确认�
   assert.match(panel.getNode('detached-field-requests').children[0].textContent, /记录首次报名时间/u);
   assert.equal(confirm.disabled, false);
   confirm.dispatch('click');
-  assert.equal(panel.current().method, 'ui/message');
-  assert.match(panel.current().params.content[0].text, /处理卡片中的待回写请求/u);
+  await acceptEntityHandoff(panel, initial.token, /处理卡片中的待回写请求/u);
 });
 
 test('全局实体与 V1 模块实体共用契约详情、属性表格和卡内确认', async () => {
@@ -642,8 +694,8 @@ test('有审阅历史的模块清空实体后仍能在卡片内完成最终确�
 });
 
 test('切换标签后统一确认并在交接失败时重试', async () => {
-  const panel = await createPanel(ENTITY_FILE_URI);
-  await panel.deliver({ id: panel.current().id, result: {} });
+  const panel = await createPanel(ENTITY_FILE_URI, { sharedCardClient: true });
+  await panel.deliver({ id: panel.current().id, result: { hostInfo: { name: 'App 制作工坊' } } });
   const { entity, ...snapshot } = entityState('报名记录');
   const first = { ...entity, status: 'pending', pendingFieldChanges: [] };
   const second = { ...first, key: 'record:payment', name: '支付记录', sha256: 'e'.repeat(64) };
@@ -662,16 +714,20 @@ test('切换标签后统一确认并在交接失败时重试', async () => {
   const seal = panel.current();
   assert.equal(seal.params.arguments.action, 'finalize');
   assert.equal(seal.params.arguments.planSha256, initial.planSha256);
+  const summary = '审阅《报名模块》已确认。请继续准备下一审阅。\n续作编号：entity-final';
   await panel.deliver({ id: seal.id, result: { structuredContent: {
     ...initial, canFinalize: false, finalizedAt: '2026-12-04T00:00:00.000Z',
+    workshopContinuation: { projectPath: 'D:/project', workItemPath: 'work/module.json', requestId: 'entity-final', status: 'registered', message: summary },
   } } });
   const message = panel.current();
   assert.equal(message.method, 'ui/message');
-  assert.match(message.params.content[0].text, /list_v1_entities/);
+  assert.equal(message.params.content[0].text, summary);
   await panel.deliver({ id: message.id, error: { message: '连接失败' } });
   assert.equal(panel.getNode('finalize').hidden, false);
   panel.getNode('finalize').dispatch('click');
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(panel.current().method, 'ui/message');
+  assert.notEqual(panel.current().id, message.id);
   await panel.deliver({ id: panel.current().id, result: {} });
   assert.equal(panel.getNode('finalize').hidden, true);
 });
@@ -703,8 +759,8 @@ test('实体删除绑定当前标签，待回写时可撤销', async () => {
 });
 
 test('删除影响计划默认保留功能，勾选后批准并交接原聊天', async () => {
-  const panel = await createPanel(ENTITY_FILE_URI);
-  await panel.deliver({ id: panel.current().id, result: {} });
+  const panel = await createPanel(ENTITY_FILE_URI, { sharedCardClient: true });
+  await panel.deliver({ id: panel.current().id, result: { hostInfo: { name: 'App 制作工坊' } } });
   const { entity, ...snapshot } = entityState('报名记录');
   const deletionPlan = { version: 'revision-3', impacts: [
     { id: 'signup', function: '报名', design: '报名页面', acceptance: '报名流程', takeover: '改由账号管理' },
@@ -737,8 +793,7 @@ test('删除影响计划默认保留功能，勾选后批准并交接原聊天',
   const approved = { ...initial, entities: [{ ...initial.entities[0], pendingEntityChange: { ...pending,
     deletionPlan: { ...deletionPlan, approval: { cancelImpactIds: ['signup'] } } } }] };
   await panel.deliver({ id: action.id, result: { structuredContent: approved } });
-  assert.equal(panel.current().method, 'ui/message');
-  assert.match(panel.current().params.content[0].text, /读取当前请求/);
+  await acceptEntityHandoff(panel, initial.token, /读取当前请求/u);
   assert.equal(section.children[1].children[0].children[4].children[0].disabled, true);
   await panel.deliver({ id: panel.current().id, error: { message: '通知失败' } });
   assert.match(panel.getNode('notice').textContent, /未能通知/);

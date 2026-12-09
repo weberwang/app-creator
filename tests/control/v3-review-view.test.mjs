@@ -17,7 +17,8 @@ async function panel() {
       children: [], style: {}, hidden: false, value: '', disabled: false, open: false,
       showModal() { this.open = true; },
       close() { this.open = false; },
-      classList: { add(name) { classes.add(name); }, toggle(name, active) { if (active) classes.add(name); else classes.delete(name); } },
+      classList: { add(name) { classes.add(name); }, contains(name) { return classes.has(name); },
+        toggle(name, active) { if (active) classes.add(name); else classes.delete(name); } },
       setAttribute(name, value) { attributes.set(name, value); },
       getAttribute(name) { return attributes.get(name); },
       removeAttribute(name) { attributes.delete(name); },
@@ -158,6 +159,26 @@ test('拆解按编号修改说明和区域，删除可撤销，修改统一提�
   assert.match(instance.node('notice').textContent, /重试/);
 });
 
+test('拆解预览适应宽高并保持编号归属，原寸切回时复位滚动', async () => {
+  const instance = await panel();
+  await open(instance, decomposition());
+  await loadDesign(instance);
+  assert.match(instance.html, /\.image-frame img\s*\{[^}]*max-width:\s*100%;[^}]*max-height:\s*calc\(45vh - 2px\)/u);
+  assert.match(instance.html, /\.image-frame\.original img\s*\{\s*max-height:\s*none/u);
+  assert.equal(instance.node('source-overlay').children[0].style.left, '5%');
+  assert.equal(instance.node('source-overlay').children[0].style.top, '20%');
+  instance.node('image-size').dispatch('click');
+  assert.equal(instance.node('image-frame').classList.contains('original'), true);
+  assert.equal(instance.node('image-size').textContent, '适应卡片');
+  instance.node('image-frame').scrollLeft = 300;
+  instance.node('image-frame').scrollTop = 200;
+  instance.node('image-size').dispatch('click');
+  assert.equal(instance.node('image-frame').classList.contains('original'), false);
+  assert.equal(instance.node('image-frame').scrollLeft, 0);
+  assert.equal(instance.node('image-frame').scrollTop, 0);
+  assert.equal(instance.node('image-size').textContent, '查看原始尺寸');
+});
+
 test('从设计图查看编号，关闭弹窗后统一确认并交接', async () => {
   const instance = await panel();
   const snapshot = decomposition();
@@ -183,7 +204,8 @@ test('从设计图查看编号，关闭弹窗后统一确认并交接', async ()
   } } });
   const handoff = instance.current();
   assert.equal(handoff.method, 'ui/message');
-  assert.match(handoff.params.content[0].text, /evidence\/v3-review\.json/);
+  assert.match(handoff.params.content[0].text, /审阅《拆解审阅》已确认/);
+  assert.doesNotMatch(handoff.params.content[0].text, /evidence\/v3-review\.json/);
   await instance.deliver({ id: handoff.id, result: {} });
   assert.equal(instance.node('approve').disabled, true);
 });
