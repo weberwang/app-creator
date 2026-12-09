@@ -64,6 +64,7 @@ export const workshopEditorTools = [
           type: 'object', required: ['stageId'], additionalProperties: false, properties: {
             stageId: { type: 'string' }, workItemPath: { type: 'string' },
             visualStage: { type: 'string', pattern: '^V[1-5]$' }, reviewId: { type: 'string', maxLength: 100 },
+            openReview: { type: 'boolean' },
             resetMode: { type: 'string', enum: ['stage', 'review'] },
           },
         },

@@ -153,6 +153,24 @@ export function openEntityPanel(repo, target, key) {
   return { token, binding: record, state };
 }
 
+/** 重开只查找已有整卡令牌，路径不唯一时要求重新送审。 */
+export function findEntityPanelToken(repo, workItemPath, planPath) {
+  let directory;
+  try { directory = linkDirectory(); } catch { return null; }
+  const root = realpathSync(repo);
+  const matches = new Map();
+  for (const name of readdirSync(directory).filter((entry) => /^[A-Za-z0-9_-]{32}\.json$/u.test(entry))) {
+    try {
+      const token = name.slice(0, -5);
+      const binding = readEntityPanelLink(token);
+      if (binding.repo !== root || binding.key || binding.target.planPath !== planPath) continue;
+      if (binding.target.workItemPath && binding.target.workItemPath !== workItemPath) continue;
+      matches.set(binding.target.reviewPath, token);
+    } catch { /* 已失效的链接不参与匹配。 */ }
+  }
+  return matches.size === 1 ? matches.values().next().value : null;
+}
+
 /** 校验方案与实体后，为对应审阅轮次创建或复用可在 Codex 打开的文件。 */
 export function createEntityPanelLink(repo, target, key) {
   const { entity, record } = entityPanelContext(repo, target, key);

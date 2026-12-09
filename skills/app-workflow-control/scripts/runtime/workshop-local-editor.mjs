@@ -149,7 +149,10 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       if (name === 'prepare_workshop_continuation' && prepareHandoff && !session.orca) {
         return prepareHandoff(session, args.message);
       }
-      return callTool(name, args, session);
+      const previousRevision = session.revision;
+      const output = await callTool(name, args, session);
+      if (session.handoffOwner && session.revision !== previousRevision) session.handoffOwner.revision += 1;
+      return output;
     }
     if (payload.method === 'ui/message') {
       const { role, content, _workshopFeedbackOnly } = payload.params ?? {};
@@ -170,13 +173,14 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       }
       // 同一实体链接可以反复提交新意见，只合并同一版快照中的重试。
       const key = continuation?.requestId ?? JSON.stringify([session.revision, text]);
-      if (continuation && session.delivered.has(key)) {
+      const receiver = session.handoffOwner ?? session;
+      if (continuation && receiver.delivered.has(key)) {
         const { projectPath, workItemPath, requestId } = continuation;
         const observed = await callTool('read_workshop_continuation', { projectPath, workItemPath, requestId }, session);
         // 仅已登记实际阻断的任务可在补齐缺项后重新入队，已送达或未知状态保持防重。
-        if (observed.structuredContent?.status === 'blocked') session.delivered.delete(key);
+        if (observed.structuredContent?.status === 'blocked') receiver.delivered.delete(key);
       }
-      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(session, blocks, key, continuation, feedbackOnly);
+      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(receiver, blocks, key, continuation, feedbackOnly);
     }
     throw new Error('当前操作不可用');
   }
@@ -254,6 +258,21 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       capabilities.set(capability, session);
       return id;
     },
+
+    /** 总览创建独立审阅会话，用户决定仍回传发起打开的总览会话。 */
+    async openChild(owner, { uri, snapshot, scope }) {
+      const parent = typeof owner === 'string' ? sessionFor(owner) : owner;
+      if (!parent || parent.scope.view !== 'project-workshop.html') throw new Error('当前会话不是工坊总览');
+      const id = randomBytes(32).toString('hex');
+      const capability = randomBytes(32).toString('hex');
+      const child = { uri, snapshot, scope, revision: 0, handoffs: [], delivered: new Set(), capability, handoffOwner: parent };
+      sessions.set(id, child);
+      capabilities.set(capability, child);
+      return this.open(id);
+    },
+
+    /** 仅供主进程核对会话绑定，浏览器拿不到会话对象。 */
+    getSession(editorId) { return sessionFor(editorId); },
 
     /** 首次打开前允许调用方校验并保存选中的审阅，失败时提供可复制地址。 */
     async open(editorId, prepare) {

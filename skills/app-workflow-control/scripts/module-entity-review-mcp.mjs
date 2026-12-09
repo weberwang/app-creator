@@ -29,6 +29,7 @@ import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab
   withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 import { entityDeletionImpactInput } from './runtime/module-entity-deletion.mjs';
 import { createWorkshopLocalEditor } from './runtime/workshop-local-editor.mjs';
+import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
 import { workshopContinuationTools } from './runtime/workshop-continuation.mjs';
 import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation,
   isWorkshopContinuationTool, prepareWorkshopContinuation, prepareWorkshopContinuationTool,
@@ -104,10 +105,19 @@ async function bindOrcaHandoff(sessionId) {
 /** 编辑器与 MCP 共用流程控制器，HTTP 入口额外校验原卡片的授权范围。 */
 const workshopEditor = createWorkshopLocalEditor({
   readResource: (uri) => readAppWorkshopResource(uri, { sharedCardClient: !orcaNative, orcaNative }),
-  callTool: (name, args, session) => callScopedWorkshopEditor(callTool, name, args, session),
+  callTool: async (name, args, session) => name === 'open_workshop_pending_review'
+    ? result(await openPendingReview(session, args)) : callScopedWorkshopEditor(callTool, name, args, session),
   allowHandoff: allowWorkshopEditorHandoff,
   ...(!orcaNative && { prepareHandoff: prepareScopedHandoff }),
 });
+
+/** 待审卡使用独立会话，交接结果返回发起打开的总览。 */
+async function openPendingReview(session, args, signal) {
+  const { uri, snapshot } = await pendingReviewSnapshot(session, args, signal);
+  const scope = workshopEditorScope(uri, snapshot);
+  if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
+  return workshopEditor.openChild(session, { uri, snapshot, scope });
+}
 
 /** 聊天卡片可直接保存本机状态，登记续作前读回当前待办而非依赖开卡快照。 */
 async function prepareScopedHandoff(session, text) {
@@ -522,9 +532,15 @@ async function showInOrca(response, { sessionId, deliver, workspaceIds }, signal
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
 async function dispatchTool(name, args, signal) {
+  if (name === 'open_workshop_pending_review') throw new Error('请从工坊总览打开待审卡');
   if (name === 'prepare_workshop_continuation') return workshopEditor.prepareHandoff(args.editorId, args.message);
   if (isWorkshopContinuationTool(name)) return result(await callWorkshopContinuation(name, args, signal));
   if (name === 'open_workshop_editor') {
+    if (args.selection?.openReview === true) {
+      const session = workshopEditor.getSession(args.editorId);
+      const { workItemPath, reviewId } = args.selection;
+      return result(await openPendingReview(session, { projectPath: session.scope.projectPath, workItemPath, reviewId }, signal), '已准备待审卡片');
+    }
     const opened = await workshopEditor.open(args.editorId, (session) => setWorkshopEditorSelection(session, args.selection));
     return result(opened, '已准备本机工坊编辑器');
   }

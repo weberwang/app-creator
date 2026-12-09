@@ -166,6 +166,7 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
 test('视觉模块的摘要和图片随阶段切换更新，原始记录路径不进入卡片', async () => {
   const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '模块', visualStage: 'V2' };
   const snapshot = { current: work, selection: 'selected', workItems: [work],
+    editorSelection: { stageId: work.stageId, workItemPath: work.path, visualStage: work.visualStage },
     stages: [{ id: work.stageId, number: 5, label: '模块实现' }, { id: 'global-baseline', number: 3, label: '技术方案' }] };
   const { get, mount, wait } = await createProjectView({});
   /** 按所选阶段返回两种不同预览，模拟服务端已有摘要和记录。 */
@@ -197,7 +198,8 @@ test('视觉模块的摘要和图片随阶段切换更新，原始记录路径�
 test('V2 草图按视口比例展示，含正式图时默认折叠且拒绝无效坐标', async () => {
   for (const hasImage of [false, true]) {
     const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '模块', visualStage: 'V2' };
-    const snapshot = { current: work, selection: 'selected', workItems: [work], stages: [
+    const snapshot = { current: work, selection: 'selected', workItems: [work],
+      editorSelection: { stageId: work.stageId, workItemPath: work.path, visualStage: work.visualStage }, stages: [
       { id: work.stageId, label: '模块实现' }, { id: 'global-baseline', label: '技术方案' },
     ] };
     const { get, mount, wait } = await createProjectView({});

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,10 @@ import { bindImplementation, createFixture, frozenReview, put, putJson, readWork
 import { completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
+import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
+import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
 
@@ -38,6 +42,111 @@ function preview(repo, stageId, workItemPath) {
 function resetTool(repo, operation, args) {
   return callAppWorkshopTool(`${operation}_app_workshop_reset`, { projectPath: repo, ...args });
 }
+
+test('阶段 5 概览隔离不同项目并包含同项目其他技术栈', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'overview-page' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const otherStack = await initializeWork({ repo, args: { id: 'overview-api', stack: 'nodejs', type: 'MODULE', objective: '接口' } });
+  const another = await initializeWork({ repo, args: { id: 'overview-other', stack: 'flutter', type: 'PAGE', objective: '其他项目' } });
+  const anchor = await readWork(repo, workPath);
+  const api = await readWork(repo, otherStack.metadata.workItemPath);
+  const foreign = await readWork(repo, another.metadata.workItemPath);
+  api.projectId = anchor.projectId;
+  foreign.projectId = 'different-project';
+  await putJson(repo, otherStack.metadata.workItemPath, api);
+  await putJson(repo, another.metadata.workItemPath, foreign);
+  const result = callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'scene-production', workItemPath: workPath, moduleOverview: true,
+  });
+  assert.deepEqual(new Set(result.moduleOverview.map(({ workItemPath: path }) => path)), new Set([workPath, otherStack.metadata.workItemPath]));
+  assert.ok(result.moduleOverview.every(({ nextStep }) => nextStep));
+});
+
+test('阶段 5 待审 V3 直达复核原轮次且不创建令牌文件', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'overview-v3' });
+  const previousTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  process.env.WORKSHOP_REVIEW_TABS_DIR = join(repo, 'tabs');
+  t.after(async () => {
+    if (previousTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = previousTokens;
+    if (previousTabs === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previousTabs;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const work = await readWork(repo, workPath);
+  work.globalState = 'PROPOSAL';
+  work.visual.stage = 'V3';
+  await putJson(repo, workPath, work);
+  const image = await put(repo, 'overview/screen.png', syntheticDesignPng('预览', 64, 64));
+  const manifestPath = await putJson(repo, 'overview/v3.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V3', kind: 'decomposition',
+    reviewId: 'main', title: '拆解审阅', mode: 'all',
+    items: [{ id: 'approved-v2-source', title: '已确认稿', image: await frozenReview(repo, image) }],
+    v3: { canvas: { width: 600, height: 400 }, elements: [{ id: 'panel', number: '01', title: '面板' }] },
+  });
+  const args = { projectPath: repo, workItemPath: workPath, manifestPath };
+  const original = await callStage5ReviewTool(repo, 'show_v3_decomposition_review', args);
+  await attachWorkshopReviewTabs(original, [repo, 'show_v3_decomposition_review', args]);
+  await saveWorkshopReviewTab({ token: original.token, id: 'panel', operation: 'edit', description: '调整面板' });
+  const beforeTokens = await readdir(join(repo, 'tokens'));
+  const beforeWork = await readFile(join(repo, workPath), 'utf8');
+  const beforeSlots = await readdir(join(repo, work.evidenceRoot, 'stage5-card-reviews'));
+  const dashboard = readAppWorkshop(repo, { workItemPath: workPath });
+  const session = { scope: { view: 'project-workshop.html', projectPath: repo }, snapshot: dashboard };
+  const overview = callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'scene-production', workItemPath: workPath, moduleOverview: true,
+  });
+  const review = overview.moduleOverview[0].reviews.find(({ decision }) => decision === 'PENDING');
+  assert.equal(review.openable, true);
+  const reopened = await pendingReviewSnapshot(session, { projectPath: repo, workItemPath: workPath, reviewId: review.id });
+  assert.equal(reopened.snapshot.reviewVersion, original.reviewVersion);
+  assert.notEqual(reopened.snapshot.token, original.token);
+  assert.equal(reopened.snapshot.tabReview.edits[0].description, '调整面板');
+  assert.deepEqual(await readdir(join(repo, 'tokens')), beforeTokens);
+  assert.deepEqual(await readdir(join(repo, work.evidenceRoot, 'stage5-card-reviews')), beforeSlots);
+  assert.equal(await readFile(join(repo, workPath), 'utf8'), beforeWork);
+  const submission = { token: reopened.snapshot.token, decision: 'APPROVED' };
+  await assert.rejects(withWorkshopTabSubmission(submission, () => callStage5ReviewTool(repo, 'submit_stage5_review', submission)), /已保存标签意见/);
+  await saveWorkshopReviewTab({ token: reopened.snapshot.token, id: 'panel', operation: 'clear' });
+  const approved = await withWorkshopTabSubmission(submission, () => callStage5ReviewTool(repo, 'submit_stage5_review', submission));
+  assert.equal(approved.decision, 'APPROVED');
+  await assert.rejects(pendingReviewSnapshot(session, { projectPath: repo, workItemPath: workPath, reviewId: review.id }), /已变化|尚未送审/);
+});
+
+test('阶段 5 概览保留当前待审的 V4 帧动画', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'SCENE', stack: 'threejs', id: 'overview-animation' });
+  const previousTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(async () => {
+    if (previousTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = previousTokens;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const work = await readWork(repo, workPath);
+  work.globalState = 'PROPOSAL';
+  work.visual.stage = 'V4';
+  work.visual.targets = [{ targetId: 'scene-view' }];
+  await putJson(repo, workPath, work);
+  const frames = [];
+  for (const index of [0, 1]) {
+    const path = await put(repo, `overview/frame-${index}.png`, encodePngRgba(8, 8, randomBytes(8 * 8 * 4)));
+    frames.push({ file: path, sha256: `sha256:${(await frozenReview(repo, path)).sha256}` });
+  }
+  const source = await putJson(repo, 'overview/source.json', { schema: 'frame-atlas-source/1', name: 'walk', fps: 12, loop: true,
+    canvas: { width: 8, height: 8 }, anchor: { x: 4, y: 7 }, frames });
+  const manifestPath = await putJson(repo, 'overview/animation.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V4', kind: 'frame-animation',
+    reviewId: 'walk', title: '行走动画', mode: 'all', items: [{ id: 'main', title: '动画' }],
+    animation: { sourceKind: 'source', source: await frozenReview(repo, source), target: 'threejs' },
+  });
+  await callStage5ReviewTool(repo, 'show_v4_frame_animation_review', { projectPath: repo, workItemPath: workPath, manifestPath });
+  const result = callAppWorkshopTool('read_app_workshop_stage', {
+    projectPath: repo, stageId: 'scene-production', workItemPath: workPath, moduleOverview: true,
+  });
+  assert.equal(result.moduleOverview[0].reviews.find(({ title }) => title === '行走动画')?.openable, true);
+});
 
 test('阶段 5 的 V 阶段只读取指定模块的对应材料并安全展示图片', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'home-preview' });

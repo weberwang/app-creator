@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { pruneWorkshopReviewTokens, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
+import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
@@ -492,7 +492,7 @@ function saveBinding(binding) {
 /** 读取卡片令牌后再次校验实际工作项，不信任卡片传入的文件路径。 */
 function readBinding(token) {
   if (typeof token !== 'string' || !TOKEN.test(token)) throw new WorkflowError('审阅令牌格式无效');
-  const binding = readWorkshopReviewToken(tokenDirectory(), `${token}.json`, '审阅令牌');
+  const binding = readMemoryReviewToken(token) ?? readWorkshopReviewToken(tokenDirectory(), `${token}.json`, '审阅令牌');
   if (binding?.schemaVersion !== '1.0' || typeof binding.repo !== 'string' || !isAbsolute(binding.repo)
     || typeof binding.workItemPath !== 'string' || typeof binding.workItemId !== 'string'
     || typeof binding.evidenceRoot !== 'string' || typeof binding.reviewId !== 'string'
@@ -559,10 +559,10 @@ async function setFormalImageDimensions(repo, content) {
 }
 
 /** 展示时锁定当前版本；切换回旧清单也必须使用新一代令牌。 */
-async function show(repo, args, signal, kind) {
+async function show(repo, args, signal, kind, reopen = false) {
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
-  return withWorkLock(root, workItemPath, async () => {
+  const open = async () => {
     signal?.throwIfAborted();
     const { binding, content } = loadCurrent(root, { ...args, projectPath: root }, kind);
     if (!kind && EVIDENCE_KINDS.includes(binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
@@ -572,6 +572,7 @@ async function show(repo, args, signal, kind) {
     if (kind === 'asset-review') await setFormalImageDimensions(root, content);
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
     let slot = currentSlot(binding);
+    if (!slot && reopen) throw new WorkflowError('审阅已变化，请刷新工坊');
     if (!slot) {
       slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
         ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
@@ -580,17 +581,23 @@ async function show(repo, args, signal, kind) {
     const panel = panelState(binding, content, slot);
     if (animation) await verifyApprovedAnimation(binding, slot, panel);
     signal?.throwIfAborted();
-    const token = saveBinding({ ...binding, generation: slot.generation });
+    const token = reopen ? saveMemoryReviewToken({ ...binding, generation: slot.generation }) : saveBinding({ ...binding, generation: slot.generation });
     return { ...panel, token, ...(animation && { animation }) };
-  });
+  };
+  return reopen ? open() : withWorkLock(root, workItemPath, open);
+}
+
+/** 按既有审阅槽重建交互卡，仅签发进程内令牌。 */
+export function reopenStage5Review(repo, args, kind, signal) {
+  return show(repo, args, signal, kind, true);
 }
 
 /** 展示状态查询不创建令牌、审阅目录或工作项锁。 */
-function read(repo, args, kind) {
-  const { binding, content } = loadCurrent(repo, args, kind);
+function read(repo, args, kind, verifyFiles = true) {
+  const { binding, content } = loadCurrent(repo, args, kind, verifyFiles);
   const slot = currentSlot(binding);
   const panel = panelState(binding, content, slot);
-  return content.animation ? verifyApprovedAnimation(binding, slot, panel) : panel;
+  return content.animation && verifyFiles ? verifyApprovedAnimation(binding, slot, panel) : panel;
 }
 
 /** 按令牌复核工作项、清单、图像和当前登记代次。 */
@@ -979,7 +986,7 @@ export function callStage5ReviewTool(repo, name, args, signal) {
   if (name === SHOW_ASSETS) return show(repo, args, signal, 'asset-review');
   if (name === SHOW_ANIMATION) return show(repo, args, signal, 'frame-animation');
   if (name === READ || name === READ_EVIDENCE) {
-    return read(repo, args, name === READ_EVIDENCE ? EVIDENCE_KINDS : Object.values(KINDS).flat());
+    return read(repo, args, name === READ_EVIDENCE ? EVIDENCE_KINDS : Object.values(KINDS).flat(), args.overviewOnly !== true);
   }
   if (name === SUBMIT) return submit(args, signal);
   if (name === IMAGE) return readImage(args);

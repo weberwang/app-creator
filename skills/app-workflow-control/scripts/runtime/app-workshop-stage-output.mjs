@@ -11,6 +11,7 @@ import { listWorkshopReviewResults } from './workshop-review-results.mjs';
 import { summarizeWorkshopManifest } from './app-workshop-preview-summary.mjs';
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
+import { readModuleOverview } from './app-workshop-module-overview.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
 const MAX_READ = 8 * 1024 * 1024;
@@ -70,9 +71,11 @@ function manifestFor(file, work, stage, limit = MAX_TEXT) {
 }
 
 /** 节点只读取当前项目工作项中已登记的阶段产物。 */
-export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage, designHistoryPage, ...other } = {}) {
+export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage, designHistoryPage, moduleOverview, ...other } = {}) {
   if (!STAGES.includes(stageId)) throw new WorkflowError('阶段标识无效');
   if (Object.keys(other).length) throw new WorkflowError('只接受当前目录内的工作项路径');
+  if (moduleOverview !== undefined && (moduleOverview !== true || stageId !== 'scene-production'
+    || visualStage !== undefined || designHistoryPage !== undefined)) throw new WorkflowError('工作项概览只能用于阶段 5');
   if (visualStage !== undefined && (stageId !== 'scene-production' || !workItemPath || !VISUAL_STAGES.includes(visualStage))) {
     throw new WorkflowError('视觉阶段预览须指定阶段 5 的工作项和 V1–V5');
   }
@@ -82,6 +85,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   }
   const root = realpathSync(repo);
   const dashboard = readAppWorkshop(root, { workItemPath });
+  if (moduleOverview) return { stageId, moduleOverview: readModuleOverview(root, dashboard) };
   if (stageId === 'release') {
     const reviews = dashboard.workItems.filter((item) => item.type === 'RELEASE'
       && item.projectId === dashboard.current?.projectId && item.stack === dashboard.current?.stack)

@@ -1,149 +1,4 @@
-<style>
-  #app-workshop {
-    --workshop-line: color-mix(in srgb, CanvasText 15%, transparent);
-    --workshop-muted: color-mix(in srgb, CanvasText 62%, Canvas);
-    --workshop-soft: color-mix(in srgb, CanvasText 5%, Canvas);
-    --workshop-accent: #4479d6;
-    color: CanvasText;
-    font-family: system-ui, sans-serif;
-    line-height: 1.5;
-    margin: 0 auto;
-    max-width: 1100px;
-    min-width: 0;
-    padding: 24px;
-  }
-  #app-workshop[hidden], #app-workshop [hidden] { display: none !important; }
-  #app-workshop * { box-sizing: border-box; }
-  #app-workshop h1, #app-workshop h2, #app-workshop h3, #app-workshop p { margin: 0; }
-  #app-workshop .workshop-head {
-    align-items: center;
-    display: flex;
-    gap: 12px;
-    justify-content: space-between;
-  }
-  #app-workshop h1 { font-size: 1.4rem; letter-spacing: -.02em; }
-  #app-workshop h2 { font-size: 1rem; }
-  #app-workshop h3 { font-size: .95rem; }
-  #app-workshop .workshop-muted { color: var(--workshop-muted); font-size: .875rem; }
-  #app-workshop button, #app-workshop select, #app-workshop textarea {
-    background: Canvas;
-    border: 1px solid var(--workshop-line);
-    border-radius: 7px;
-    color: CanvasText;
-    font: inherit;
-    min-height: 36px;
-    padding: 7px 10px;
-  }
-  #app-workshop button { cursor: pointer; }
-  #app-workshop button:hover:not(:disabled) { background: var(--workshop-soft); }
-  #app-workshop button:disabled { cursor: default; opacity: .55; }
-  #app-workshop button[aria-busy="true"] { cursor: wait; }
-  #app-workshop button:focus-visible, #app-workshop select:focus-visible, #app-workshop textarea:focus-visible {
-    outline: 2px solid var(--workshop-accent);
-    outline-offset: 3px;
-  }
-  #app-workshop .workshop-notice { color: var(--workshop-muted); font-size: .875rem; margin-top: 8px; overflow-wrap: anywhere; }
-  #app-workshop .workshop-notice.is-error { color: #bb4351; }
-  #app-workshop .workshop-preview {
-    border: 1px solid var(--workshop-line);
-    border-radius: 12px;
-    margin-top: 20px;
-    min-width: 0;
-    padding: 18px;
-  }
-  #app-workshop .workshop-section { margin-top: 28px; min-width: 0; }
-  #app-workshop .workshop-flow-scroll { max-width: 100%; overflow-x: auto; padding: 10px 2px 14px; }
-  #app-workshop .workshop-stage-list {
-    display: flex;
-    list-style: none;
-    margin: 0;
-    min-width: max-content;
-    padding: 0;
-  }
-  #app-workshop .workshop-stage { display: flex; flex: 0 0 152px; flex-direction: column; align-items: center; position: relative; }
-  #app-workshop .workshop-stage:not(:last-child)::after {
-    background: var(--workshop-line);
-    content: '';
-    height: 2px;
-    left: calc(50% + 19px);
-    position: absolute;
-    right: calc(-50% + 19px);
-    top: 20px;
-  }
-  #app-workshop .workshop-stage-button {
-    align-items: center;
-    background: transparent;
-    border: 0;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 7px;
-    min-width: 0;
-    padding: 3px 8px 8px;
-    position: relative;
-    text-align: center;
-    z-index: 1;
-  }
-  #app-workshop .workshop-stage-number {
-    align-items: center;
-    background: Canvas;
-    border: 2px solid var(--workshop-line);
-    border-radius: 50%;
-    display: flex;
-    font-size: .85rem;
-    font-weight: 700;
-    height: 36px;
-    justify-content: center;
-    width: 36px;
-  }
-  #app-workshop .workshop-stage-button[aria-pressed="true"] .workshop-stage-number {
-    background: var(--workshop-accent);
-    border-color: var(--workshop-accent);
-    color: white;
-  }
-  #app-workshop .workshop-stage.is-completed .workshop-stage-number { border-color: #448b70; }
-  #app-workshop .workshop-stage.is-blocked .workshop-stage-number { border-color: #bc7937; }
-  #app-workshop .workshop-stage-label { font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
-  #app-workshop .workshop-stage-status { color: var(--workshop-muted); font-size: .75rem; }
-  #app-workshop .workshop-preview-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
-  #app-workshop .workshop-preview-tabs button { flex: 0 0 auto; white-space: nowrap; }
-  #app-workshop .workshop-preview-tabs button[aria-selected="true"] { border-color: var(--workshop-accent); font-weight: 650; }
-  #app-workshop .workshop-module-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  #app-workshop .workshop-preview-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
-  #app-workshop .workshop-preview-content { display: grid; gap: 12px; margin-top: 14px; min-width: 0; }
-  #app-workshop .workshop-preview-group { display: grid; gap: 10px; margin-top: 20px; min-width: 0; }
-  #app-workshop .workshop-artifacts { display: grid; gap: 10px; min-width: 0; }
-  #app-workshop .workshop-output { background: var(--workshop-soft); border: 1px solid var(--workshop-line); border-radius: 8px; min-width: 0; padding: 12px; }
-  #app-workshop .workshop-output img { display: block; max-width: 100%; max-height: 680px; width: auto; height: auto; object-fit: contain; margin: 10px auto 0; }
-  #app-workshop .workshop-output-body { overflow-wrap: anywhere; overflow: auto; }
-  #app-workshop .workshop-output-body pre { white-space: pre-wrap; }
-  #app-workshop .workshop-summary-list { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
-  #app-workshop .workshop-sketches { margin-top: 10px; }
-  #app-workshop .workshop-sketches summary { cursor: pointer; font-weight: 650; }
-  #app-workshop .workshop-sketch { margin-top: 12px; }
-  #app-workshop .workshop-sketch-canvas { position: relative; width: 100%; max-width: 100%; overflow: hidden; margin: 8px auto; background: var(--workshop-soft); border: 1px solid var(--workshop-line); }
-  #app-workshop .workshop-sketch-region { position: absolute; overflow: hidden; border: 1px solid var(--workshop-accent); background: var(--workshop-soft); color: inherit; font-size: .75rem; line-height: 1.2; padding: 2px; overflow-wrap: anywhere; }
-  #app-workshop .workshop-design-history { border-top: 1px solid var(--workshop-line); margin-top: 18px; padding-top: 12px; }
-  #app-workshop .workshop-design-history summary { cursor: pointer; font-weight: 650; }
-  #app-workshop .workshop-history-content { display: grid; gap: 8px; margin-top: 10px; }
-  #app-workshop .workshop-history-nav { display: flex; flex-wrap: wrap; gap: 8px; }
-  #app-workshop #workshop-design-history-retry { justify-self: start; }
-  #app-workshop .workshop-review-text { margin-top: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
-  #app-workshop .workshop-review-reset { margin-top: 10px; }
-  #app-workshop .workshop-warning-list { color: var(--workshop-muted); font-size: .85rem; margin: 10px 0 0; padding-left: 20px; }
-  #app-workshop .workshop-reset { border-top: 1px solid var(--workshop-line); display: grid; gap: 10px; margin-top: 16px; padding-top: 16px; }
-  #app-workshop .workshop-reset-fields { display: grid; gap: 10px; max-width: 550px; }
-  #app-workshop .workshop-reset-fields label { display: grid; gap: 4px; }
-  #app-workshop .workshop-reset-options { display: grid; gap: 4px; }
-  #app-workshop .workshop-reset-options label { display: flex; align-items: center; gap: 6px; }
-  #app-workshop .workshop-reset-fields textarea { min-height: 70px; resize: vertical; }
-  #app-workshop .workshop-reset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  #app-workshop .workshop-reset-list { margin: 4px 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
-  @media (max-width: 520px) {
-    #app-workshop { padding: 16px; }
-    #app-workshop .workshop-stage { flex-basis: 135px; }
-  }
-</style>
+<!-- WORKSHOP_STAGE_OVERVIEW -->
 <main id="app-workshop" hidden>
   <div class="workshop-head">
     <h1>App 制作工坊</h1>
@@ -184,10 +39,15 @@
     </div>
     <section id="workshop-preview" class="workshop-preview" aria-labelledby="workshop-preview-title">
       <div class="workshop-preview-head">
-        <h3 id="workshop-preview-title">审阅结果</h3>
-        <span id="workshop-preview-status" class="workshop-muted" role="status" aria-live="polite">选择阶段查看审阅结果</span>
+        <div class="workshop-preview-heading">
+          <h3 id="workshop-preview-title">审阅结果</h3>
+          <span id="workshop-stage-state" class="workshop-muted" hidden></span>
+        </div>
         <button id="workshop-stage-reset" type="button" data-workshop-preview-control hidden>重置阶段</button>
       </div>
+      <p id="workshop-stage-summary" class="workshop-muted" hidden></p>
+      <p id="workshop-preview-status" class="workshop-muted" role="status" aria-live="polite">选择阶段查看审阅结果</p>
+      <button id="workshop-module-overview-back" type="button" data-workshop-preview-control hidden>返回工作项概览</button>
       <p id="workshop-module-label" class="workshop-muted" hidden></p>
       <nav id="workshop-module-tabs" class="workshop-preview-tabs" aria-label="模块" role="tablist" hidden></nav>
       <div id="workshop-module-controls" class="workshop-module-controls" hidden>
@@ -232,6 +92,8 @@
       warnings: document.getElementById('workshop-warnings'),
       stages: document.getElementById('workshop-stages'), flowScroll: document.getElementById('workshop-flow-scroll'),
       previewTitle: document.getElementById('workshop-preview-title'), previewStatus: document.getElementById('workshop-preview-status'),
+      stageState: document.getElementById('workshop-stage-state'), stageSummary: document.getElementById('workshop-stage-summary'),
+      moduleOverviewBack: document.getElementById('workshop-module-overview-back'),
       previewContent: document.getElementById('workshop-preview-content'),
       imageGeneration: document.getElementById('workshop-image-generation'),
       designGroup: document.getElementById('workshop-design-group'), designs: document.getElementById('workshop-design-outputs'),
@@ -261,6 +123,7 @@
     let selectedStageId = '';
     let selectedModulePath = '';
     let selectedVisualStage = '';
+    let currentModuleOverview = null;
     let fixedItem = snapshot.selection === 'selected' ? snapshot.current.path : '';
     let requestVersion = 0;
     let previewVersion = 0;
@@ -275,6 +138,7 @@
     let resetTarget = null;
     let activeReviews = [];
     let selectedReviewId = '';
+    let openingReview = false;
     let reviewResetButton = null;
     let disposeImages = () => {};
     elements.resetPanel.hidden = true;
@@ -488,7 +352,11 @@
         button.append(makeElement('span', 'workshop-stage-number', stage.number));
         button.append(makeElement('span', 'workshop-stage-label', stage.label));
         button.append(makeElement('span', 'workshop-stage-status', statusLabels[stage.status] || stage.statusLabel || '状态未登记'));
-        button.addEventListener('click', () => { void selectStage(stage.id); });
+        button.addEventListener('click', () => {
+          if (resetBusy) return;
+          if (stage.id === 'scene-production') return showModuleOverview();
+          void selectStage(stage.id);
+        });
         stageButtons.set(stage.id, button);
         item.append(button);
         elements.stages.append(item);
@@ -511,7 +379,9 @@
       elements.reviewTabs.replaceChildren();
       activeReviews = Array.isArray(data?.reviews) ? data.reviews.filter((review) =>
         typeof review?.id === 'string' && typeof review?.title === 'string' && typeof review?.workItemPath === 'string') : [];
-      const selected = activeReviews.find(({ id }) => id === selectedReviewId) || activeReviews[0];
+      const selected = activeReviews.find(({ id }) => id === selectedReviewId)
+        || activeReviews.find(({ decision }) => decision === 'PENDING')
+        || activeReviews.find(({ decision }) => decision === 'REJECTED') || activeReviews[0];
       selectedReviewId = selected?.id || '';
       rememberSelection();
       elements.reviewTabs.hidden = activeReviews.length < 2;
@@ -711,20 +581,96 @@
 
     /** 只列出当前项目实际进入模块实现的工作项。 */
     function moduleItems() {
+      // 概览是本阶段最新回读，新的工作项可直接打开，无需先刷新全局快照。
+      if (currentModuleOverview) return currentModuleOverview.map(({ workItemPath, title, visualStage }) =>
+        ({ path: workItemPath, title, visualStage }));
       const projectId = currentData?.current?.projectId;
       return (currentData?.workItems || []).filter((item) =>
-        item.stageId === 'scene-production' && (!projectId || item.projectId === projectId));
+        item.stageId === 'scene-production' && item.projectId === projectId);
+    }
+
+    /** 阶段标题、状态和阻塞共用同一位置，结果区保留各阶段的真实内容。 */
+    function renderStageHeading(stage) {
+      const current = currentData?.current;
+      const projectId = current?.projectId;
+      const workItems = (currentData?.workItems || []).filter((item) =>
+        item.stageId === stage.id && item.projectId === projectId
+        && (stage.id !== 'scene-production' || item.path === selectedModulePath));
+      const blocked = workItems.find((item) => item.blocking?.length);
+      elements.previewTitle.textContent = stage.label;
+      elements.stageState.textContent = (stage.status === 'current' && current?.stateLabel)
+        || statusLabels[stage.status] || stage.statusLabel || '';
+      elements.stageState.hidden = !elements.stageState.textContent;
+      if (blocked) elements.stageSummary.textContent = blocked.blocking[0];
+      else if (['foundation-engineering', 'cross-module-integration', 'global-integration-validation'].includes(stage.id)) {
+        // 正式审阅尚未登记时也可看到真实工程任务及其状态。
+        elements.stageSummary.textContent = workItems.map(({ title, stateLabel }) =>
+          [title, stateLabel].filter(Boolean).join(' · ')).filter(Boolean).join('\n');
+      } else elements.stageSummary.textContent = '';
+      elements.stageSummary.hidden = !elements.stageSummary.textContent;
+    }
+
+    /** 返回阶段 5 的项目级视角，同时清除单卡及重置定位。 */
+    function showModuleOverview() {
+      if (resetBusy) return;
+      closeReset();
+      selectedModulePath = selectedVisualStage = selectedReviewId = '';
+      void selectStage('scene-production');
+    }
+
+    /** 点开工作项后才请求对应的节点材料，应用项目仍以原项目快照为锚。 */
+    function openModuleDetails(item) {
+      if (resetBusy || selectedStageId !== 'scene-production') return;
+      closeReset();
+      selectedModulePath = item.workItemPath;
+      selectedVisualStage = item.visualStage || '';
+      selectedReviewId = '';
+      void selectStage('scene-production');
+    }
+
+    /** 重复点击只进行一次打开请求，原卡负责后续确认及聊天交接。 */
+    async function openPendingReview(item, review, button) {
+      if (openingReview || resetBusy || selectedStageId !== 'scene-production') return;
+      openingReview = button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      const label = button.textContent;
+      button.textContent = '正在打开…';
+      const version = previewVersion;
+      try {
+        const { workItemPath, visualStage } = item;
+        const reviewId = review.id;
+        const data = editorPreview
+          ? await editorPreview.openEditor({ stageId: 'scene-production', workItemPath, reviewId,
+            ...(visualStage && { visualStage }), openReview: true })
+          : await callTool('open_workshop_pending_review', { projectPath, workItemPath, reviewId });
+        if (version !== previewVersion) return;
+        // 本机编辑器保留可点的回退入口，浏览器启动失败也能打开已核准的同一张卡。
+        if (!data?.opened && !editorPreview && data?.url) {
+          const url = new URL(data.url);
+          if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && !url.username && !url.password) {
+            const fallback = makeElement('a', '', '打开审阅卡链接');
+            fallback.href = url.href;
+            fallback.target = '_blank';
+            fallback.rel = 'noopener noreferrer';
+            elements.previewStatus.textContent = '浏览器未自动打开。';
+            elements.previewStatus.append(' ', fallback);
+            return;
+          }
+        }
+        if (!data?.opened) throw new Error(data?.message || '审阅卡暂时无法打开，请刷新后重试。');
+      } catch (error) {
+        if (version === previewVersion) elements.previewStatus.textContent = error.message || '审阅卡暂时无法打开，请重试。';
+      } finally {
+        openingReview = button.disabled = false;
+        button.setAttribute('aria-busy', 'false');
+        button.textContent = label;
+      }
     }
 
     /** 模块和 V 阶段各自使用横向同级标签，重置绑定当前所选模块。 */
     function renderModuleTabs() {
       const modules = moduleItems();
-      let current = modules.find(({ path }) => path === selectedModulePath);
-      if (!current) {
-        current = modules.find(({ path }) => path === fixedItem) || modules[0];
-        selectedModulePath = current?.path || '';
-        selectedVisualStage = current?.visualStage || '';
-      }
+      const current = modules.find(({ path }) => path === selectedModulePath);
       elements.moduleTabs.replaceChildren();
       elements.moduleTabs.hidden = modules.length < 2;
       elements.moduleLabel.hidden = !current || modules.length > 1;
@@ -747,9 +693,14 @@
       elements.moduleControls.hidden = !current;
       elements.visualTabs.replaceChildren();
       elements.visualTabs.hidden = !current?.visualStage;
+      if (!current?.visualStage) selectedVisualStage = '';
       if (current?.visualStage) {
-        if (!['V1', 'V2', 'V3', 'V4', 'V5'].includes(selectedVisualStage)) selectedVisualStage = current.visualStage;
-        for (const id of ['V1', 'V2', 'V3', 'V4', 'V5']) {
+        const stages = ['V1', 'V2', 'V3', 'V4', 'V5'];
+        if (!stages.includes(selectedVisualStage) || stages.indexOf(selectedVisualStage) > stages.indexOf(current.visualStage)) {
+          selectedVisualStage = current.visualStage;
+          selectedReviewId = '';
+        }
+        for (const id of stages.slice(0, stages.indexOf(current.visualStage) + 1)) {
           const detail = currentData.visualStages?.find((entry) => entry.id === id);
           const button = makeElement('button', '', detail?.label ? `${id} · ${detail.label}` : id);
           button.type = 'button';
@@ -774,7 +725,7 @@
       const stageChanged = selectedStageId !== stageId;
       if (selectedStageId && selectedStageId !== stageId) {
         closeReset();
-        selectedReviewId = '';
+        selectedModulePath = selectedVisualStage = selectedReviewId = '';
       }
       selectedStageId = stageId;
       // 仅阶段切换时重新定位，普通刷新保留用户手动浏览的位置。
@@ -784,14 +735,12 @@
       disposeImages = () => {};
       elements.imageGeneration.replaceChildren();
       elements.imageGeneration.hidden = true;
-      rememberSelection();
       const version = ++previewVersion;
-      elements.previewTitle.textContent = stage.label;
       elements.previewStatus.textContent = '正在读取审阅结果…';
       elements.previewContent.replaceChildren();
       elements.designs.replaceChildren();
       elements.outputs.replaceChildren();
-      elements.outputsGroup.hidden = stageId === 'release';
+      elements.outputsGroup.hidden = true;
       clearDesignHistory();
       elements.designGroup.hidden = true;
       elements.reviewTabs.replaceChildren();
@@ -799,28 +748,44 @@
       activeReviews = [];
       reviewResetButton = null;
       const isModuleStage = stageId === 'scene-production';
-      elements.moduleTabs.hidden = !isModuleStage;
-      elements.moduleControls.hidden = !isModuleStage;
-      elements.moduleLabel.hidden = true;
-      if (isModuleStage) {
-        renderModuleTabs();
-        if (!selectedModulePath) {
-          renderStageReset();
-          elements.previewStatus.textContent = '该项目暂无模块。';
-          renderOutputs({});
-          return;
-        }
+      if (isModuleStage && selectedModulePath && !moduleItems().some(({ path }) => path === selectedModulePath)) {
+        selectedModulePath = selectedVisualStage = selectedReviewId = '';
       }
+      const moduleOverview = isModuleStage && !selectedModulePath;
+      elements.moduleOverviewBack.hidden = elements.moduleTabs.hidden = elements.moduleControls.hidden =
+        elements.moduleLabel.hidden = true;
+      if (isModuleStage && !moduleOverview) {
+        elements.moduleOverviewBack.hidden = false;
+        renderModuleTabs();
+      }
+      renderStageHeading(stage);
+      rememberSelection();
       renderStageReset();
       try {
         const args = { stageId, projectPath };
-        const workItemPath = isModuleStage ? selectedModulePath : fixedItem || currentData.current?.path;
+        const workItemPath = isModuleStage && !moduleOverview ? selectedModulePath : fixedItem || currentData.current?.path;
         if (workItemPath) args.workItemPath = workItemPath;
-        const module = isModuleStage && moduleItems().find(({ path }) => path === selectedModulePath);
-        if (module?.visualStage) args.visualStage = selectedVisualStage;
+        if (moduleOverview) args.moduleOverview = true;
+        else if (isModuleStage && selectedVisualStage) args.visualStage = selectedVisualStage;
         const data = await callTool('read_app_workshop_stage', args);
         if (version !== previewVersion) return;
         if (data?.stageId !== stageId) throw new Error('阶段输出与所选阶段不一致。');
+        // 阶段还没有审阅结果或交付物时，用现有阶段说明提示下一步工作。
+        if (!elements.stageSummary.textContent && stage.summary && !data.reviews?.length
+          && !data.summaries?.length && !data.outputs?.length && !data.moduleOverview?.length
+          && !data.platformRelease?.platforms?.length) {
+          elements.stageSummary.textContent = stage.summary;
+          elements.stageSummary.hidden = false;
+        }
+        if (moduleOverview) {
+          if (!Array.isArray(data.moduleOverview)) throw new Error('未能读取工作项概览，请刷新后重试。');
+          const items = data.moduleOverview;
+          currentModuleOverview = items;
+          elements.previewStatus.textContent = items.length ? `${items.length} 个工作项` : '该项目暂无阶段 5 工作项。';
+          renderWorkshopModuleOverview({ container: elements.previewContent, items, makeElement,
+            openDetails: openModuleDetails, openReview: openPendingReview });
+          return;
+        }
         if (isModuleStage && (data.workItemPath !== workItemPath || (args.visualStage && data.visualStage !== args.visualStage))) {
           throw new Error('模块输出与所选范围不一致。');
         }
@@ -863,6 +828,7 @@
     /** 仅展示研发流程和项目警告，任务身份只在重置范围选择中使用。 */
     function render(data) {
       currentData = data;
+      currentModuleOverview = null;
       renderTextList(elements.warnings, data.warnings);
       if (!data.stages?.some((stage) => stage.id === selectedStageId)) selectedStageId = '';
       renderStages();
@@ -917,6 +883,7 @@
     elements.resetPreview.addEventListener('click', () => { void previewReset(); });
     elements.resetConfirm.addEventListener('click', () => { void confirmReset(); });
     elements.stageReset.addEventListener('click', () => { void openReset(stageResetTarget(), elements.stageReset); });
+    elements.moduleOverviewBack.addEventListener('click', showModuleOverview);
     elements.designHistory.addEventListener('toggle', () => {
       if (elements.designHistory.open && !historyPage && !historyFailedPage) void loadDesignHistory(1);
     });

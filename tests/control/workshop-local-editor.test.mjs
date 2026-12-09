@@ -184,6 +184,70 @@ test('继续请求等待对应确认，并合并同一请求的并发重试', { 
   assert.equal((await nextRequest).status, 200);
 });
 
+test('从工坊总览重开的审阅通过原总览回传，打开本身不提交或发消息', { timeout: 10000 }, async (t) => {
+  const projectUri = 'ui://app-workshop/project-workshop.html';
+  const reviewUri = 'ui://app-workshop/v3-review.html';
+  let received;
+  const messageReceived = new Promise((resolve) => { received = resolve; });
+  const editor = createWorkshopLocalEditor({
+    readResource: async () => ({ contents: [{ text: '<!doctype html><p>审阅</p>' }] }),
+    launchBrowser: async () => {},
+    /** 区分打开与提交，确认实际请求由各自的原会话处理。 */
+    async callTool(name, args, session) {
+      if (name === 'open_workshop_pending_review') {
+        assert.equal(session.scope.view, 'project-workshop.html');
+        assert.equal(args.reviewId, 'layout-current');
+        const snapshot = { title: '布局审阅', token: 'current-review', decision: 'PENDING' };
+        return { structuredContent: await editor.openChild(session, { uri: reviewUri, snapshot,
+          scope: workshopEditorScope(reviewUri, snapshot) }) };
+      }
+      assert.equal(name, 'submit_stage5_review');
+      assert.equal(session.scope.view, 'v3-review.html');
+      assert.equal(session.scope.token, args.token);
+      session.snapshot = { ...session.snapshot, decision: 'APPROVED' };
+      session.revision += 1;
+      return { structuredContent: { decision: session.snapshot.decision } };
+    },
+    /** 只有用户提交后的原卡会话有权限将结果交回聊天。 */
+    allowHandoff(text, { scope, snapshot }) {
+      const allowed = scope.view === 'v3-review.html' && snapshot.decision === 'APPROVED' && text === '请继续下一张审阅卡';
+      if (allowed) received();
+      return allowed;
+    },
+  });
+  t.after(() => editor.close());
+  const workshop = { project: { path: '项目目录' } };
+  const parentId = editor.register({ uri: projectUri, snapshot: workshop, scope: workshopEditorScope(projectUri, workshop) });
+  const otherId = editor.register({ uri: projectUri, snapshot: workshop, scope: workshopEditorScope(projectUri, workshop) });
+  const { url: projectUrl } = await editor.open(parentId);
+  const opened = await callEditor(projectUrl, 'tools/call', {
+    name: 'open_workshop_pending_review', arguments: { reviewId: 'layout-current' },
+  });
+  const { structuredContent: { opened: didOpen, url: reviewUrl } } = await opened.json();
+  assert.equal(didOpen, true);
+  assert.equal(new URL(projectUrl).origin, new URL(reviewUrl).origin);
+  const pending = await callEditor(reviewUrl, 'snapshot');
+  assert.equal((await pending.json()).snapshot.decision, 'PENDING');
+  assert.deepEqual(editor.handoff(parentId), { handoff: null, revision: 0 });
+
+  const saved = await callEditor(reviewUrl, 'tools/call', {
+    name: 'submit_stage5_review', arguments: { token: 'current-review' },
+  });
+  assert.equal((await saved.json()).structuredContent.decision, 'APPROVED');
+  assert.deepEqual(editor.handoff(parentId), { handoff: null, revision: 1, snapshot: workshop });
+  const message = { role: 'user', content: [{ type: 'text', text: '请继续下一张审阅卡' }] };
+  const send = callEditor(reviewUrl, 'ui/message', message);
+  await messageReceived;
+  await nextEventLoop();
+  const handoff = editor.handoff(parentId).handoff;
+  assert.equal(handoff?.text, message.content[0].text);
+  assert.deepEqual(editor.handoff(otherId, handoff.id), { handoff: null, revision: 0 });
+  editor.handoff(parentId, handoff.id);
+  assert.equal((await send).status, 200);
+  assert.equal((await callEditor(reviewUrl, 'ui/message', message)).status, 200);
+  assert.equal(editor.handoff(parentId).handoff, null);
+});
+
 test('浏览器启动失败时保留可手动打开的编辑器地址', async (t) => {
   const editor = createWorkshopLocalEditor({
     readResource: async () => ({ contents: [{ text: '<!doctype html><p>审阅</p>' }] }),

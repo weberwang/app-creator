@@ -6,13 +6,14 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { pruneWorkshopReviewTokens, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
+import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { readPendingStage3Review } from './stage3-review-tools.mjs';
 import { approveEntityDeletionPlan, createEntityDeletionPlan, entityDeletionImpactInput } from './module-entity-deletion.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const SCOPE = /^[a-f0-9]{64}$/;
 const MAX_FEEDBACK = 4000;
+const memoryTabBindings = new Map();
 const SAVE_TAB = 'save_workshop_review_tab';
 const TAB_OPERATIONS = ['edit', 'delete', 'add', 'clear'];
 
@@ -138,6 +139,31 @@ export async function attachWorkshopReviewTabs(value, context) {
   return { ...value, tabReview: { token, edits: readEdits(root, scope, binding).edits } };
 }
 
+/** 恢复现有令牌的标签绑定与草稿，读取过程不创建文件。 */
+export function existingWorkshopReviewTabs(token, memoryToken) {
+  const root = storageRoot({ create: false });
+  const path = `bindings/${token}.json`;
+  if (!existsSync(join(root, path))) return null;
+  const binding = readJson(root, path, '审阅标签绑定');
+  if (!SCOPE.test(binding.scope)) throw new WorkflowError('审阅标签绑定无效');
+  if (memoryToken) {
+    for (const token of memoryTabBindings.keys()) if (!readMemoryReviewToken(token)) memoryTabBindings.delete(token);
+    if (!readMemoryReviewToken(memoryToken)) throw new WorkflowError('审阅令牌已过期，请重新打开卡片');
+    memoryTabBindings.set(memoryToken, binding);
+  }
+  return { token: memoryToken || token, edits: readEdits(root, binding.scope, binding).edits };
+}
+
+/** 总览重新签发的内存令牌沿用原稿的标签绑定与草稿锁。 */
+function reviewTabBinding(root, token) {
+  const memory = memoryTabBindings.get(token);
+  if (memory && !readMemoryReviewToken(token)) {
+    memoryTabBindings.delete(token);
+    throw new WorkflowError('审阅令牌已过期，请重新打开卡片');
+  }
+  return memory ?? readWorkshopReviewToken(root, `bindings/${token}.json`, '审阅标签绑定');
+}
+
 /** 无草稿时保留空列表；已保存记录始终按稿件指纹读取。 */
 function readEdits(root, scope, binding) {
   const path = `drafts/${scope}.json`;
@@ -224,12 +250,12 @@ export async function saveWorkshopReviewTab(args, signal) {
   }
   const root = storageRoot();
   const bindingPath = `bindings/${args.token}.json`;
-  const { scope } = readWorkshopReviewToken(root, bindingPath, '审阅标签绑定');
+  const { scope } = reviewTabBinding(root, args.token);
   if (!SCOPE.test(scope)) throw new WorkflowError('当前审阅不包含该标签');
   return withWorkLock(root, `tabs-${scope}`, async () => {
     signal?.throwIfAborted();
     // 标签登记与草稿使用同一把锁，避免另一张卡按旧标签写回并丢掉新请求。
-    let binding = stage4Binding(args.token, readWorkshopReviewToken(root, bindingPath, '审阅标签绑定'));
+    let binding = stage4Binding(args.token, reviewTabBinding(root, args.token));
     if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const missingEntityTab = ['delete', 'add'].includes(args.operation) && args.id.startsWith('global-entity:')
       && !binding.tabs.some(({ id }) => id === args.id);
@@ -321,18 +347,20 @@ export async function callStage3DeletionTool(name, args, signal) {
 /** 终审与单项保存共用稿件锁，防止另一张卡片的新意见被旧视图漏掉。 */
 export async function withWorkshopTabSubmission(args, operation, { technicalPlan = false } = {}) {
   if (!TOKEN.test(args.token ?? '') || !['APPROVED', 'REJECTED'].includes(args.decision)) return operation();
+  // 总览重开的卡片以进程内草稿直接提交，避免创建临时绑定文件。
+  if (readMemoryReviewToken(args.token) && !memoryTabBindings.has(args.token)) return operation();
   const root = storageRoot({ create: false });
   const bindingPath = `bindings/${args.token}.json`;
   const claimedDeletions = technicalPlan ? [...(args.feedback?.matchAll(/删除「[^\n]*?」\[(global-entity:[^\]\n]+)\]/gu) ?? [])]
     .map((match) => match[1]) : [];
-  if (!existsSync(join(root, bindingPath))) {
+  if (!memoryTabBindings.has(args.token) && !existsSync(join(root, bindingPath))) {
     if (claimedDeletions.length) throw new WorkflowError('请先在实体卡确认删除影响和接手方案');
     return operation();
   }
-  const { scope } = readWorkshopReviewToken(root, bindingPath, '审阅标签绑定');
+  const { scope } = reviewTabBinding(root, args.token);
   if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
   return withWorkLock(root, `tabs-${scope}`, async () => {
-    const binding = stage4Binding(args.token, readWorkshopReviewToken(root, bindingPath, '审阅标签绑定'));
+    const binding = stage4Binding(args.token, reviewTabBinding(root, args.token));
     if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const { path, edits, submitted } = readEdits(root, scope, binding);
     // 整卡决定已经持久化时，原处理器负责幂等回读，不再重复保存反馈及删除影响。

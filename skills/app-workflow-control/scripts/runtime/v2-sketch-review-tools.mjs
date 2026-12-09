@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
-import { pruneWorkshopReviewTokens, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
+import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -160,8 +160,7 @@ async function saveBinding(binding) {
 /** 从本机令牌恢复固定项目、工作项、审阅轮次和目标草图。 */
 function readBinding(token) {
   if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) throw new WorkflowError('草图审阅令牌格式无效');
-  const directory = tokenDirectory();
-  const binding = readWorkshopReviewToken(directory, `${token}.json`, '草图审阅令牌');
+  const binding = readMemoryReviewToken(token) ?? readWorkshopReviewToken(tokenDirectory(), `${token}.json`, '草图审阅令牌');
   if (binding?.schemaVersion !== '1.0' || typeof binding.repo !== 'string' || !isAbsolute(binding.repo)
     || typeof binding.workItemPath !== 'string' || typeof binding.workItemId !== 'string'
     || typeof binding.objectId !== 'string' || typeof binding.evidenceRoot !== 'string' || !Number.isSafeInteger(binding.draftRevision)
@@ -169,6 +168,24 @@ function readBinding(token) {
     throw new WorkflowError('草图审阅令牌记录无效');
   }
   return binding;
+}
+
+/** 仅从工作项中已登记的草图恢复当前审阅，避免开卡时创建令牌或更改轮次。 */
+export function reopenV2SketchReview(repo, workItemPath) {
+  const root = projectRoot(repo);
+  const path = repoPath(root, workItemPath, '工作项路径').relative;
+  const work = requireReviewWork(root, path);
+  const draftRef = work.visual.displayPlanDraftRef;
+  if (!draftRef || !Number.isSafeInteger(work.visual.displayPlanDraftRevision)) throw new WorkflowError('当前草图尚未送审');
+  const { ref, plan } = readDisplayPlanForReview(root, work, draftRef.path);
+  if (!samePlanRef(root, ref, draftRef)) throw new WorkflowError('草图已变化，请重新送审');
+  const binding = { schemaVersion: '1.0', repo: root, workItemPath: path, workItemId: work.workItemId,
+    objectId: work.visual.objectId, evidenceRoot: repoPath(root, work.evidenceRoot).relative, planRef: ref,
+    draftRevision: work.visual.displayPlanDraftRevision };
+  if (activeDecision(root, work, binding)) throw new WorkflowError('草图已有审阅决定，请刷新工坊');
+  const panel = panelState(saveMemoryReviewToken(binding), work, plan, null, binding);
+  if (panel.decision !== 'PENDING') throw new WorkflowError('当前草图无需审阅');
+  return panel;
 }
 
 /** 草图切换时原确认立即失效，直到用户审阅新版本。 */

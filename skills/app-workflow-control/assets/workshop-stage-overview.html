@@ -1,0 +1,226 @@
+<style>
+  #app-workshop {
+    --workshop-line: color-mix(in srgb, CanvasText 15%, transparent);
+    --workshop-muted: color-mix(in srgb, CanvasText 62%, Canvas);
+    --workshop-soft: color-mix(in srgb, CanvasText 5%, Canvas);
+    --workshop-accent: #4479d6;
+    color: CanvasText;
+    font-family: system-ui, sans-serif;
+    line-height: 1.5;
+    margin: 0 auto;
+    max-width: 1100px;
+    min-width: 0;
+    padding: 24px;
+  }
+  #app-workshop[hidden], #app-workshop [hidden] { display: none !important; }
+  #app-workshop * { box-sizing: border-box; }
+  #app-workshop h1, #app-workshop h2, #app-workshop h3, #app-workshop p { margin: 0; }
+  #app-workshop .workshop-head {
+    align-items: center;
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+  }
+  #app-workshop h1 { font-size: 1.4rem; letter-spacing: -.02em; }
+  #app-workshop h2 { font-size: 1rem; }
+  #app-workshop h3 { font-size: .95rem; }
+  #app-workshop .workshop-muted { color: var(--workshop-muted); font-size: .875rem; }
+  #app-workshop button, #app-workshop select, #app-workshop textarea {
+    background: Canvas;
+    border: 1px solid var(--workshop-line);
+    border-radius: 7px;
+    color: CanvasText;
+    font: inherit;
+    min-height: 36px;
+    padding: 7px 10px;
+  }
+  #app-workshop button { cursor: pointer; }
+  #app-workshop button:hover:not(:disabled) { background: var(--workshop-soft); }
+  #app-workshop button:disabled { cursor: default; opacity: .55; }
+  #app-workshop button[aria-busy="true"] { cursor: wait; }
+  #app-workshop button:focus-visible, #app-workshop select:focus-visible, #app-workshop textarea:focus-visible {
+    outline: 2px solid var(--workshop-accent);
+    outline-offset: 3px;
+  }
+  #app-workshop .workshop-notice { color: var(--workshop-muted); font-size: .875rem; margin-top: 8px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-notice.is-error { color: #bb4351; }
+  #app-workshop .workshop-preview {
+    border: 1px solid var(--workshop-line);
+    border-radius: 12px;
+    margin-top: 20px;
+    min-width: 0;
+    padding: 18px;
+  }
+  #app-workshop .workshop-section { margin-top: 28px; min-width: 0; }
+  #app-workshop .workshop-flow-scroll { max-width: 100%; overflow-x: auto; padding: 10px 2px 14px; }
+  #app-workshop .workshop-stage-list {
+    display: flex;
+    list-style: none;
+    margin: 0;
+    min-width: max-content;
+    padding: 0;
+  }
+  #app-workshop .workshop-stage { display: flex; flex: 0 0 152px; flex-direction: column; align-items: center; position: relative; }
+  #app-workshop .workshop-stage:not(:last-child)::after {
+    background: var(--workshop-line);
+    content: '';
+    height: 2px;
+    left: calc(50% + 19px);
+    position: absolute;
+    right: calc(-50% + 19px);
+    top: 20px;
+  }
+  #app-workshop .workshop-stage-button {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+    padding: 3px 8px 8px;
+    position: relative;
+    text-align: center;
+    z-index: 1;
+  }
+  #app-workshop .workshop-stage-number {
+    align-items: center;
+    background: Canvas;
+    border: 2px solid var(--workshop-line);
+    border-radius: 50%;
+    display: flex;
+    font-size: .85rem;
+    font-weight: 700;
+    height: 36px;
+    justify-content: center;
+    width: 36px;
+  }
+  #app-workshop .workshop-stage-button[aria-pressed="true"] .workshop-stage-number {
+    background: var(--workshop-accent);
+    border-color: var(--workshop-accent);
+    color: white;
+  }
+  #app-workshop .workshop-stage.is-completed .workshop-stage-number { border-color: #448b70; }
+  #app-workshop .workshop-stage.is-blocked .workshop-stage-number { border-color: #bc7937; }
+  #app-workshop .workshop-stage-label { font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
+  #app-workshop .workshop-stage-status { color: var(--workshop-muted); font-size: .75rem; }
+  #app-workshop .workshop-preview-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
+  #app-workshop .workshop-preview-tabs button { flex: 0 0 auto; white-space: nowrap; }
+  #app-workshop .workshop-preview-tabs button[aria-selected="true"] { border-color: var(--workshop-accent); font-weight: 650; }
+  #app-workshop .workshop-module-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #app-workshop .workshop-preview-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+  #app-workshop .workshop-preview-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+  #app-workshop .workshop-preview-title { font-size: .95rem; margin: 0; overflow-wrap: anywhere; }
+  #app-workshop #workshop-preview-status:not(:empty) { margin-top: 6px; }
+  #app-workshop #workshop-stage-summary:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; white-space: pre-line; }
+  #app-workshop .workshop-preview-content:empty { display: none; }
+  #app-workshop .workshop-module-card { display: grid; gap: 8px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-module-card.is-complete { background: transparent; }
+  #app-workshop .workshop-module-review-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  #app-workshop .workshop-module-review-list li { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; }
+  #app-workshop .workshop-module-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #app-workshop #workshop-module-overview-back { margin: 10px 0 6px; }
+  #app-workshop .workshop-preview-content { display: grid; gap: 12px; margin-top: 14px; min-width: 0; }
+  #app-workshop .workshop-preview-group { display: grid; gap: 10px; margin-top: 20px; min-width: 0; }
+  #app-workshop .workshop-artifacts { display: grid; gap: 10px; min-width: 0; }
+  #app-workshop .workshop-output { background: var(--workshop-soft); border: 1px solid var(--workshop-line); border-radius: 8px; min-width: 0; padding: 12px; }
+  #app-workshop .workshop-output img { display: block; max-width: 100%; max-height: 680px; width: auto; height: auto; object-fit: contain; margin: 10px auto 0; }
+  #app-workshop .workshop-output-body { overflow-wrap: anywhere; overflow: auto; }
+  #app-workshop .workshop-output-body pre { white-space: pre-wrap; }
+  #app-workshop .workshop-summary-list { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-sketches { margin-top: 10px; }
+  #app-workshop .workshop-sketches summary { cursor: pointer; font-weight: 650; }
+  #app-workshop .workshop-sketch { margin-top: 12px; }
+  #app-workshop .workshop-sketch-canvas { position: relative; width: 100%; max-width: 100%; overflow: hidden; margin: 8px auto; background: var(--workshop-soft); border: 1px solid var(--workshop-line); }
+  #app-workshop .workshop-sketch-region { position: absolute; overflow: hidden; border: 1px solid var(--workshop-accent); background: var(--workshop-soft); color: inherit; font-size: .75rem; line-height: 1.2; padding: 2px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-design-history { border-top: 1px solid var(--workshop-line); margin-top: 18px; padding-top: 12px; }
+  #app-workshop .workshop-design-history summary { cursor: pointer; font-weight: 650; }
+  #app-workshop .workshop-history-content { display: grid; gap: 8px; margin-top: 10px; }
+  #app-workshop .workshop-history-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  #app-workshop #workshop-design-history-retry { justify-self: start; }
+  #app-workshop .workshop-review-text { margin-top: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+  #app-workshop .workshop-review-reset { margin-top: 10px; }
+  #app-workshop .workshop-warning-list { color: var(--workshop-muted); font-size: .85rem; margin: 10px 0 0; padding-left: 20px; }
+  #app-workshop .workshop-reset { border-top: 1px solid var(--workshop-line); display: grid; gap: 10px; margin-top: 16px; padding-top: 16px; }
+  #app-workshop .workshop-reset-fields { display: grid; gap: 10px; max-width: 550px; }
+  #app-workshop .workshop-reset-fields label { display: grid; gap: 4px; }
+  #app-workshop .workshop-reset-options { display: grid; gap: 4px; }
+  #app-workshop .workshop-reset-options label { display: flex; align-items: center; gap: 6px; }
+  #app-workshop .workshop-reset-fields textarea { min-height: 70px; resize: vertical; }
+  #app-workshop .workshop-reset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #app-workshop .workshop-reset-list { margin: 4px 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
+  @media (max-width: 520px) {
+    #app-workshop { padding: 16px; }
+    #app-workshop .workshop-stage { flex-basis: 135px; }
+  }
+</style>
+<script>
+  /** 待处理项优先，优先级相同的工作项保留服务端顺序。 */
+  function workshopModulePriority(item) {
+    if (item.state === 'COMPLETE') return 3;
+    if (item.reviews?.some((review) => review.decision === 'PENDING' && review.openable !== false)) return 0;
+    if (item.state === 'RETURN' || item.state === 'BLOCKED'
+      || item.reviews?.some((review) => review.decision === 'REJECTED')) return 1;
+    return 2;
+  }
+
+  /** 共用操作入口在 Codex 只读预览和本机编辑器中均可点击。 */
+  function makeWorkshopModuleAction(makeElement, text, label, handleClick) {
+    const button = makeElement('button', '', text);
+    button.type = 'button';
+    button.setAttribute('data-workshop-preview-control', '');
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', () => handleClick(button));
+    return button;
+  }
+
+  /** 总览只消费当前节点的轻量结果，材料与交互由详情或原审阅卡按需打开。 */
+  function renderWorkshopModuleOverview({ container, items, makeElement, openDetails, openReview }) {
+    const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
+      PASSED: '已通过', COMPLETE: '已完成' };
+    const ordered = [...items].sort((left, right) => workshopModulePriority(left) - workshopModulePriority(right));
+    for (const item of ordered) {
+      const completed = item.state === 'COMPLETE';
+      const reviews = completed ? [] : (item.reviews || []);
+      const pending = reviews.filter(({ decision }) => decision === 'PENDING');
+      const hasReviewAction = pending.some(({ openable }) => openable !== false);
+      const returned = reviews.find(({ decision }) => decision === 'REJECTED');
+      const status = item.state === 'BLOCKED' ? states.BLOCKED
+        : hasReviewAction ? '待审阅' : returned ? '待返修'
+          : pending.length ? '待送审' : states[item.state] || item.stateLabel || '进行中';
+      const card = makeElement('article', `workshop-output workshop-module-card${completed ? ' is-complete' : ''}`);
+      const heading = makeElement('div', 'workshop-preview-head');
+      const title = makeElement('div', 'workshop-preview-heading');
+      title.append(makeElement('h4', 'workshop-preview-title', item.title),
+        makeElement('span', 'workshop-muted', [item.visualStage, status].filter(Boolean).join(' · ')));
+      heading.append(title);
+      card.append(heading);
+      const nextStep = item.blockedReason || returned?.feedback || item.nextStep
+        || (item.unavailable ? '暂时无法读取当前审阅，请刷新后重试。' : '');
+      if (!completed && nextStep && (!hasReviewAction || item.blockedReason)) {
+        card.append(makeElement('p', 'workshop-review-text', nextStep));
+      }
+      if (pending.length) {
+        const list = makeElement('ul', 'workshop-module-review-list');
+        for (const review of pending) {
+          const row = makeElement('li', '');
+          row.append(makeElement('span', '', review.title));
+          if (review.openable !== false) {
+            row.append(makeWorkshopModuleAction(makeElement, '打开审阅卡', `打开${item.title}的${review.title}`, (button) => {
+              void openReview(item, review, button);
+            }));
+          } else {
+            row.append(makeElement('span', 'workshop-muted', '待送审'));
+          }
+          list.append(row);
+        }
+        card.append(list);
+      }
+      const actions = completed ? heading : makeElement('div', 'workshop-module-actions');
+      actions.append(makeWorkshopModuleAction(makeElement, '查看详情', `查看${item.title}详情`, () => openDetails(item)));
+      if (!completed) card.append(actions);
+      container.append(card);
+    }
+  }
+</script>

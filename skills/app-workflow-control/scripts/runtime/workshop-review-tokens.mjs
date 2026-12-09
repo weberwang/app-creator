@@ -1,9 +1,52 @@
 import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 
 const TTL = 24 * 60 * 60 * 1000;
 const TOKEN_NAME = /^[A-Za-z0-9_-]{32}\.json$/u;
+const memoryTokens = new Map();
+
+/** 总览重开现有审阅时只在当前插件进程保留访问凭据。 */
+export function saveMemoryReviewToken(binding) {
+  for (const [token, entry] of memoryTokens) if (entry.expires <= Date.now()) memoryTokens.delete(token);
+  const token = randomBytes(24).toString('base64url');
+  memoryTokens.set(token, { binding, expires: Date.now() + TTL });
+  return token;
+}
+
+/** 内存凭据过期后不再授权原卡操作。 */
+export function readMemoryReviewToken(token) {
+  const entry = memoryTokens.get(token);
+  if (!entry) return undefined;
+  if (entry.expires <= Date.now()) { memoryTokens.delete(token); return undefined; }
+  return entry.binding;
+}
+
+/** 优先复用同一代次的已有令牌，使旧卡保存的条目草稿继续生效。 */
+export function findExistingReviewToken(kind, expected, score = () => 0) {
+  const configured = kind === 'stage5' ? process.env.STAGE5_REVIEW_TOKENS_DIR : process.env.V2_SKETCH_REVIEW_TOKENS_DIR;
+  if (configured !== undefined && !isAbsolute(configured)) return null;
+  const root = resolve(configured ?? join(homedir(), '.codex', 'plugins', 'data', 'app-creator-skills',
+    kind === 'stage5' ? 'stage5-review' : 'v2-sketch-review', 'tokens'));
+  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory() || lstatSync(root).isSymbolicLink()) return null;
+  let best = null;
+  let bestScore = -1;
+  for (const name of readdirSync(root).filter((entry) => TOKEN_NAME.test(entry))) {
+    try {
+      const target = repoPath(root, name, '审阅令牌');
+      const stat = lstatSync(target.absolute);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65536) continue;
+      const binding = readJson(root, name, '审阅令牌');
+      if (!Object.entries(expected).every(([key, value]) => JSON.stringify(binding[key]) === JSON.stringify(value))) continue;
+      const candidate = name.slice(0, -5);
+      const value = score(candidate);
+      if (value > bestScore) { best = candidate; bestScore = value; }
+    } catch { /* 过期和无效令牌不能重开审阅。 */ }
+  }
+  return best;
+}
 
 /** 临时令牌跨本机进程使用，有效期从实际签发文件计算。 */
 export function readWorkshopReviewToken(root, name, label) {

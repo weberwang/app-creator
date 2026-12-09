@@ -145,6 +145,20 @@ function panelText(node) {
   return [node.textContent ?? '', ...node.children.map(panelText)].join(' ');
 }
 
+/** 阶段 5 先加载概览，再通过用户操作进入指定工作项详情。 */
+async function enterModuleDetails(panel, items, target) {
+  const request = panel.current();
+  assert.equal(request.params.arguments.moduleOverview, true);
+  await panel.deliver({ id: request.id, result: { structuredContent: {
+    stageId: 'scene-production', moduleOverview: items.map((item) => ({
+      workItemPath: item.path, title: item.title, state: 'REVIEW', visualStage: item.visualStage, reviews: [],
+    })),
+  } } });
+  const card = panel.getNode('workshop-preview-content').children.find((node) => panelText(node).includes(target.title));
+  const button = card.children.find(({ className }) => className === 'workshop-module-actions').children[0];
+  button.dispatch('click');
+}
+
 test('流程栏定位所选阶段，调整宽度保持可见且普通刷新不干扰手动滚动', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri, { flowWidth: 760 });
   await panel.deliver({ id: panel.current().id, result: {} });
@@ -279,6 +293,7 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
   await panel.deliver({ id: panel.current().id, result: {} });
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  await enterModuleDetails(panel, [current], current);
   const stageRequest = panel.current();
   await panel.deliver({ id: stageRequest.id, result: { structuredContent: {
     stageId: 'scene-production', workItemPath: current.path, visualStage: 'V3',
@@ -341,6 +356,7 @@ test('阶段五按模块、V 阶段预览审阅，旧响应和禁止重置原因
   await panel.deliver({ id: panel.current().id, result: {} });
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  await enterModuleDetails(panel, [first, second], first);
   const old = panel.current();
   panel.getNode('workshop-module-tabs').children[1].dispatch('click');
   assert.equal(panel.current().params.arguments.workItemPath, second.path);
@@ -370,6 +386,7 @@ test('非视觉模块直接预览其审阅结果', async () => {
   await panel.deliver({ id: panel.current().id, result: {} });
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  await enterModuleDetails(panel, [item], item);
   const request = panel.current();
   assert.equal(request.params.arguments.workItemPath, item.path);
   assert.equal(request.params.arguments.visualStage, undefined);
@@ -413,6 +430,7 @@ test('预览返回其他审阅时不能确认，切换审阅会作废未决预�
   await panel.deliver({ id: panel.current().id, result: {} });
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  await enterModuleDetails(panel, [item], item);
   const initial = panel.current();
   await panel.deliver({ id: initial.id, result: { structuredContent: {
     stageId: 'scene-production', workItemPath: item.path, visualStage: 'V3',
