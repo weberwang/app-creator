@@ -469,7 +469,7 @@ Work Item 范围、实施结果、证据门、验证与用户确认统一按[当
 
 主代理负责需求、任务包、人工反馈、接入范围、审查与最终验证，不接管动画制作。
 
-使用 `collaboration.spawn_agent`，设置 `agent_type="default"`、`model="gpt-6.1-sol"`、`reasoning_effort="max"`、`fork_turns="none"`。完整任务包包含 Work Item、用途类型与来源路线、负责职业及动画/区域所有权、跨类型事件/锚点/依赖交接、对应参考、玩法目的与表现意图、既有玩法时间约束、行为/输入边界、独立区域时间轴、性能预算与检查点、素材与基线路径、允许修改范围、当前候选版本/内部时间轴、允许推进步骤、验收标准、测试等级与命令、禁止操作及并行提醒。先交付简短中文设计理念说明并等待用户确认当前方案；确认后才推进正式提示词和真实素材。视频路线还须交接当前真实输入视频及人工审阅结果，图片路线交接当前已确认帧和已有生成授权。图片生成/编辑另交 `image_generator` 子代理，动画执行代理负责约束与集成。
+使用 `collaboration.spawn_agent` 并设置 `fork_turns="none"`。按[动画派发](../../app-animation/SKILL.md#character-animation-assignment)选择角色，角色动作在可用时使用 `agent_type="character_animator"`，游戏特效在可用时使用 `agent_type="vfx_artist"`，两者均使用各自的角色配置。独立导演、其他类型设计师及没有专用角色时使用 `agent_type="default"`、`model="gpt-6.1-sol"`、`reasoning_effort="max"`。完整任务包包含 Work Item、用途类型与来源路线、负责职业及动画/区域所有权、跨类型事件/锚点/依赖交接、对应参考、玩法目的与表现意图、既有玩法时间约束、行为/输入边界、独立区域时间轴、性能预算与检查点、素材与基线路径、允许修改范围、当前候选版本/内部时间轴、允许推进步骤、验收标准、测试等级与命令、禁止操作及并行提醒。先交付简短中文设计理念说明并等待用户确认当前方案；确认后才推进正式提示词和真实素材。视频路线还须交接当前真实输入视频及人工审阅结果，图片路线交接当前已确认帧和已有生成授权。图片生成/编辑另交 `image_generator`，动画执行代理负责资源参数和交接，正式运行时接入交 `worker`。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/frame-animation-execution.md#完整流程)。
 

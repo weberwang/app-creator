@@ -5,6 +5,8 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 
 # 产品与游戏需求
 
+游戏玩法、系统或数值策划需要委派，且宿主提供 `game_designer` 时，由该角色按本技能和 [游戏数值平衡](../app-game-balance/SKILL.md) 完成授权范围的规格；涉及叙事、任务对白或分支内容时，宿主提供 `narrative_designer` 可将对应部分单独交接。角色不可用时按宿主现有流程安排。主代理协调已有决定、文件所有权及验收。
+
 多区域场景或多状态、多步骤用户流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)明确实际总范围、可验证路径、关键状态与步骤、异常及本批边界；只向用户澄清会影响目标、范围或体验的取舍，避免把状态或步骤机械拆成独立工作项。
 
 先区分新产品探索、既有产品/GDD增量策划和用户明确要求的市场验证，再形成匹配范围的设计与验收。尊重已确认的设计事实，不默认把普通策划变成MVP商业实验。
@@ -53,6 +55,7 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
    原型进入设计前按[验证依据与正式设计交接](../app-creator-workflow/references/readable-functional-prototype.md#design-handoff)分离测试夹具、代表性内容与正式依据，说明关键内容的用户用途、出现条件及保留／调整理由；只记录本批关键取舍，已有有效决定与验证直接复用，不把测试便利性当作产品信息层级。
    创意与核心循环方案形成后，按[体验方案审查](../app-experience-review/SKILL.md)结合[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)推演体验，提出影响设计选择的具体问题，并区分推演假设与实际观察。从零游戏在阶段 2 只做[核心循环验证](../app-creator-workflow/references/workflow.md#optional-core-gameplay-check)，例如观察玩家第二轮是否根据第一轮反馈改变选择；取得人工确认后交接。V1 引用有效证据并安排本模块的实现验收。
 4. 按[策划范围与验收约定](../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)整理新产品必要能力与不做项，或既有策划中受影响的规则、内容、状态、依赖和回归条件。涉及游戏关卡、波次、谜题或任务内容时，按[关卡与内容生产](../app-domain-toolkit/references/game-content-playtesting.md#levels)明确本批目标、机制依赖、难度来源和完成/失败/恢复，沿用现有 GDD 清单，不把每关机械拆成场景或新增机制。
+   游戏包含叙事、任务对白或分支选择时，按[游戏叙事与分支对话](references/game-narrative.md)整理人物目标、节点条件、选择后果和可验证的恢复路径；无相关需求时跳过。
    按[游戏广告与反馈交接](../app-creator-workflow/references/domain-production.md#游戏策划中的广告与反馈)沿玩家路径记录广告处置、适用点位及关键事件的反馈目标，交接目标版本的功能范围与工程和人工验收条件。
    从零复杂游戏或空间关系实质变化时，向[关卡与场景方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)交接体验目标、核心行为、功能关系、解锁进程与本批范围；先形成空间草案、尺度和镜头依据，仅记录内容需求，概念图可选，不逐物件拆图生图。3D 在正式工程白模搭建与 V1 验证，2D 用平面布局及占位资源，UI 沿原流程；本批整体场景单次审查后等待人工修改或确认，再进入依赖该基线的正式资产生产。依据留在原 GDD／场景规格，局部修改复用有效设计。
 5. 为范围设置可观察验收条件、依赖与回归点，并按[公共策划约定](../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)区分建议和用户决定。只有任务包含市场验证时，才设计样本、原型/人工服务实验、观察指标和停止条件。

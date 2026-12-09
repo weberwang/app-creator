@@ -11,6 +11,8 @@ description: 在游戏与应用工作流中规划、生成、拆解、修订和�
 
 游戏图片路线的阶段 4 按[游戏美术方向](references/game-art-direction.md)交付调研与参考，定义全局、原画和 UI 三层及两套生图提示词。先交一张推荐稿，听取日常语言反馈，按需追加对照。人工确认最终实际稿后冻结，V2 继承选定规则。
 
+批量资产需要统一导入规则、制作预算或代表件联调时，按[游戏技术美术交接](references/game-technical-art.md)确定共享预设的写者、实际资源消费者与试接证据。满足当前宿主委派条件且提供 `technical_artist` 时，将获准的预设、规范与验证范围交该角色，资产源和运行时的写入责任沿用既有分工。
+
 游戏阶段 4 首次确定全局方向，或用户单独要求查看风格、按项目推荐或手动指定搭配时，读取[游戏美术与 UI 风格选型](references/game-art-style-selection.md)。推荐默认交付一套，单独调用可直接输出文字。
 
 场景、页面、HUD、弹出层、素材和交互显示对象共用[体验、视觉方向与意图表达](references/interface-intent.md#design-basis)。市场、竞品、受众与参考分析按[统一要求](../app-creator-workflow/references/professional-conventions.md#product-market-research)完成或核实复用，缺失或变化部分先补齐。制作设计稿前按[产品类型确定出稿重点](references/interface-intent.md#design-planning-focus)规划代表稿与模块状态：游戏围绕玩家操作、场景线索和反馈，非游戏围绕用户任务、信息层级和完成路径。区分硬约束、方向与探索空间，确定信息、空间归属及必要文字。每次生图按[制作输入与发送前检查](references/style-and-production.md#生成前约束)将适用分析转成真实提示词，后台细节留在工程规格。检查纳入现有审阅，正式页面保留必要文案与无障碍标签。

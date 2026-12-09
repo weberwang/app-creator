@@ -21,11 +21,17 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 
 用户只要求构思、评审或交付动作方案时，先查阅已有玩法状态、事件与美术基线。由目标感受推导关键姿态、空间路径、阶段节奏和连接条件，再安排时间轴。帧动画按适用的[意图推导方法](../app-domain-toolkit/references/frame-reference-intent-driven-design.md)与分类参考细化；其他路线只在项目约束影响设计时查阅对应技术栈规范。
 
-交付可供制作的动作规格，包括玩法目的与表现意图、起止状态、关键姿态与阶段时长、已有输入/生效/取消/衔接窗口、设计取舍、待决规则和可观察的人工检查点。采用帧动画的多段攻击另按[多段攻击的输入窗口与分岔](../app-domain-toolkit/references/frame-reference-action-timing.md#多段攻击的输入窗口与分岔)记录各条路径。将已有规则与建议值分开记录；需要新增或改变玩法规则时，交给[游戏玩法工作项](../app-gameplay-development/SKILL.md)决定。缺失且无法推导的玩法条件只阻塞受影响的动作。
+交付可供制作的动作规格，包括玩法目的与表现意图、起止状态、关键姿态与阶段时长、已有输入/生效/取消/衔接窗口、设计取舍、待决规则和可观察的人工检查点。采用帧动画的多段攻击另按[多段攻击的输入窗口与分岔](../app-domain-toolkit/references/frame-reference-action-timing.md#多段攻击的输入窗口与分岔)记录各条路径。将已有规则与建议值分开记录；玩法规则新增或变更交[玩法／系统策划](../app-product-planning/SKILL.md)明确，再按[游戏玩法工作项](../app-gameplay-development/SKILL.md)接入。缺失且无法推导的玩法条件只阻塞受影响的动作。
 
 有现行工作项时复用其设计工件，独立设计请求可直接交付方案。本分支在交付规格后结束。后续若进入制作，沿用原生流程对当前方案的确认要求及有效确认记录。
 
 ## 制作、接入与技术管线
+
+<a id="character-animation-assignment"></a>
+
+角色动作需要委派、宿主提供 `character_animator` 且任务满足委派条件时，使用该角色配置。动画师拥有动作规格、片段和关键事件，绑定师负责骨骼与权重，`worker` 负责正式运行时接入与事件消费。角色不可用时沿用本栈既有执行方案。通过[岗位与技能](../app-creator-workflow/references/game-team-skills.md)把实际版本和写入边界交给下游。
+
+游戏特效的时间轴与素材按[交互反馈](../app-feedback/SKILL.md#自主判断特效与生产范围)交接。在宿主提供 `vfx_artist` 且满足委派条件时，独立特效制作使用该角色，实际图片生成或编辑由 `image_generator` 执行，正式事件消费与运行时接入交 `worker`。
 
 1. 资产模式按所属对象的现有流程定位本次增量 V1 方案与 V2 已确认视觉目标，再选择资源路线；Unity 2D TA模式读取已有候选、制作约定和待解决的工具/校验问题，不接管具体角色资产。
 2. 资产模式在 V3 先按[动画拆解清单](../app-domain-toolkit/references/frame-animation-execution.md#v3-animation-inventory)列出需动画的对象、状态和事件，再用同一份动作时间轴记录可见变化、关键姿势、时长、衔接和可观察的验收点。二维动画选用帧动画，每个动作在[生图与视频抽帧之间二选一](../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)，采样及正式播放不超过 24 FPS。正式制作前，向用户确认影响玩法体验的关键时点、分支、结束去向和待决项。TA 模式列清所需检查或工具的输入、输出、变更影响和可复现诊断。

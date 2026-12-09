@@ -52,6 +52,15 @@ for (const [stack, details] of Object.entries(STACKS)) {
     for (const other of Object.keys(STACKS).filter((name) => name !== stack)) {
       assert.ok(!existsSync(join(skillsRoot, `app-stack-${other}`)), `不应安装 ${other} 手册`);
     }
+    // 在真实的单栈安装中检查岗位索引及按需资料，防止链接只在源码仓库可读。
+    const teamPath = 'app-creator-workflow/references/game-team-skills.md';
+    const gameTeam = read(skillsRoot, teamPath);
+    assert.ok(read(skillsRoot, 'app-creator-workflow/SKILL.md').includes('references/game-team-skills.md'));
+    for (const [, relativePath] of gameTeam.matchAll(/\]\((\.{1,2}\/[^)#]+)(?:#[^)]+)?\)/gu)) {
+      assert.ok(existsSync(resolve(dirname(join(skillsRoot, teamPath)), relativePath)), `岗位技能链接未安装：${relativePath}`);
+    }
+    assert.match(gameTeam, /\bcharacter_animator\b/u);
+    assert.match(read(skillsRoot, 'app-level-design-2d/SKILL.md'), /\blevel_designer_2d\b/u);
     const frameRoot = `${stack}-domain-contracts/resources/frame-animation/references`;
     for (const name of FRAME_NAMES.filter((name) => stack !== 'threejs' || name !== 'animation-direction')) {
       checkPublicLinks(skillsRoot, `${frameRoot}/${name}.md`);
@@ -105,6 +114,7 @@ for (const [stack, details] of Object.entries(STACKS)) {
     assert.match(video, /实际产物未返回时，记录受影响动画和缺口.*占位预览不能作为源视频/s);
     assert.match(gameDelivery, /V5 正式游戏验收.*复现输入.*预期与实际.*运行证据.*视觉结论.*动作版本.*未验证/s);
     const nativeGuide = result.documents.find((document) => document.kind === 'native').content;
+    assert.match(nativeGuide, /agent_type="character_animator"[\s\S]*?agent_type="vfx_artist"[\s\S]*?agent_type="default"/u);
     assert.match(nativeGuide, /V3[^\n]*生图补帧或视频抽帧[^\n]*V4[^\n]*生产并验收序列[^\n]*V5[^\n]*(?:接入|消费)[^\n]*验证运行态/);
     if (stack === 'threejs') {
       assert.match(workflow, /V3[^\n]*动作方案[^\n]*V4[^\n]*素材/);

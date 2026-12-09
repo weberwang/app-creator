@@ -7,6 +7,8 @@ description: "接入已有三维资产，核对导入、变换、材质映射、
 
 将已交付的三维资源接入当前引擎，核对真实资源身份、消费者、加载表现与生命周期。外部文件和引擎原生模型分别走本栈支持的接入方式。
 
+需要为多件资产统一预设、LOD 或预算时，按[游戏技术美术交接](../app-asset-workflow/references/game-technical-art.md)安排代表件试接。宿主提供 `technical_artist` 且符合委派条件时，交该角色维护获准的共享预设及检查；正式运行时消费按本栈交给实施者。
+
 优化 Three.js 项目中的已有 GLB 时，选读原生模式列出的 `glb-consumer-contract.md`，用真实消费者需要的节点、动画和材质回读优化前后文件。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。

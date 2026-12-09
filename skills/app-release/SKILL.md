@@ -1,11 +1,13 @@
 ---
 name: app-release
-description: "为游戏或应用准备可追溯候选版本，核对第三方配置及正式环境，组织商店素材，接入 YouTube Playables 游戏大本营等分发渠道，或用 TapTap CLI 管理发布与运营。"
+description: "为游戏或应用准备候选版本与平台发布，组织商店素材，以及规划游戏活动、远程配置和持续运营。"
 ---
 
 # 候选交付与发布准备
 
 从工坊第 8 阶段发起图标、启动页替换、SDK 检查或导出请求时，按[平台审阅卡与回填](../app-workflow-control/references/platform-release-review.md)读取请求并写回实际成果。签名密码使用本机安全通道。
+
+已上线游戏涉及活动、远程配置或运营轮次时，按[游戏持续运营](references/game-live-operations.md)准备生效范围、时序、验证、监测和恢复。符合当前委派条件且宿主提供 `live_ops_designer` 时，可将运营策划和限定范围内的本地准备交给该角色；否则由现有执行者按同一流程完成。实际发布及外部写入沿用现有授权，并由主代理协调执行。
 
 目标包含 Steam、itch.io、YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 时，先按[渠道平台接入](references/channel-platform-integration.md)核对已选宿主、地区、应用身份、引擎路线及实际能力，再只读取对应平台专项。需求期安排渠道确认、基础工程打通最小产物、功能期完成适配、最终集成逐渠道验证。发布准备核对当前候选与资料，分别记录上传、提审、审核结果和上线。
 

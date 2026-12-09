@@ -1,14 +1,32 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import test from 'node:test';
+import { parse as parseToml } from 'smol-toml';
 import { buildCodexPlugin } from '../packages/codex-plugin/build.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+// 每个专用角色必须连同可用任务技能一起交付。
+const workshopAgentSkills = {
+  character_animator: 'app-animation',
+  game_designer: 'app-product-planning',
+  level_designer_2d: 'app-level-design-2d',
+  level_designer_3d: 'app-3d-scene-workflow',
+  live_ops_designer: 'app-release',
+  modeler_3d: 'app-3d-modeling',
+  multiplayer_engineer: 'app-architecture',
+  narrative_designer: 'app-product-planning',
+  rigger_2d: 'app-character-rigging',
+  rigger_3d: 'app-character-rigging',
+  technical_artist: 'app-asset-workflow',
+  vfx_artist: 'app-feedback',
+};
+const workshopAgentFiles = Object.keys(workshopAgentSkills).map((name) => `${name}.toml`).sort();
+const originalWorkshopRoles = ['character_animator', 'level_designer_3d', 'modeler_3d', 'rigger_2d'];
 
 /** 读取真实清单与控制器输出。 */
 function readJson(path) {
@@ -24,17 +42,19 @@ function createFixture(t) {
     rmSync(temp, { recursive: true, force: true });
   });
   const source = join(temp, 'source');
-  const project = join(temp, 'project');
+  const project = join(temp, 'game project');
   mkdirSync(join(source, 'packages', 'codex-plugin'), { recursive: true });
   mkdirSync(project);
   cpSync(join(root, 'skills'), join(source, 'skills'), {
     recursive: true,
     filter: (path) => !/[\\/]node_modules$/.test(path),
   });
-  for (const file of ['plugin.json', 'mcp.json']) {
+  for (const file of ['plugin.json', 'mcp.json', 'init-project-agents.mjs']) {
     cpSync(join(root, 'packages', 'codex-plugin', file), join(source, 'packages', 'codex-plugin', file));
   }
-  cpSync(join(root, 'packages', 'codex-plugin', 'assets'), join(source, 'packages', 'codex-plugin', 'assets'), { recursive: true });
+  for (const directory of ['agents', 'assets', 'skills']) {
+    cpSync(join(root, 'packages', 'codex-plugin', directory), join(source, 'packages', 'codex-plugin', directory), { recursive: true });
+  }
   for (const path of ['.git', 'output', 'node_modules', 'skills/app-workflow-control/node_modules']) {
     const directory = join(source, path);
     mkdirSync(directory, { recursive: true });
@@ -73,7 +93,104 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     readFileSync(join(source, 'packages', 'codex-plugin', presentation.logo)),
   );
   assert.ok(manifest.extensions['com.openai'].requires_local_executor);
-  assert.deepEqual(readdirSync(join(output, 'skills')), readdirSync(join(source, 'skills')));
+  const onboarding = manifest.extensions['com.openai'].onboardingSkill;
+  assert.equal(onboarding, './skills/app-workshop-setup/SKILL.md');
+  assert.ok(existsSync(join(output, onboarding)));
+  assert.deepEqual(readdirSync(join(output, 'agents')).sort(), workshopAgentFiles);
+  for (const [name, skill] of Object.entries(workshopAgentSkills)) {
+    const config = parseToml(readFileSync(join(output, 'agents', `${name}.toml`), 'utf8'));
+    assert.equal(config.name, name);
+    assert.ok(config.developer_instructions.trim());
+    const skillPath = join(output, 'skills', skill, 'SKILL.md');
+    assert.ok(existsSync(skillPath), `${name} 缺少任务技能 ${skill}`);
+    if (!originalWorkshopRoles.includes(name)) {
+      assert.ok(config.developer_instructions.includes(skill), `${name} 未引用任务技能 ${skill}`);
+      assert.ok(readFileSync(skillPath, 'utf8').includes(name), `${skill} 未接入专用角色 ${name}`);
+    }
+  }
+  /** 从构建成品运行显式初始化命令，避免测试误用仓库源码中的模板。 */
+  function initProjectAgents(target, env = process.env) {
+    return spawnSync(process.execPath, [join(output, 'init-project-agents.mjs'), '--project', target], {
+      cwd: project, encoding: 'utf8', env,
+    });
+  }
+
+  const installedAgents = join(project, '.codex', 'agents');
+  mkdirSync(installedAgents, { recursive: true });
+  const conflict = join(installedAgents, 'rigger_2d.toml');
+  writeFileSync(conflict, '# 项目已有自定义配置\n');
+  const rejected = initProjectAgents(project);
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /rigger_2d\.toml/u);
+  assert.deepEqual(readdirSync(installedAgents), ['rigger_2d.toml']);
+  assert.equal(readFileSync(conflict, 'utf8'), '# 项目已有自定义配置\n');
+  rmSync(conflict);
+  for (const attempt of [1, 2]) {
+    const installed = initProjectAgents(project);
+    assert.equal(installed.status, 0, `第 ${attempt} 次初始化: ${installed.stderr}`);
+    assert.deepEqual(readdirSync(installedAgents).sort(), workshopAgentFiles);
+    for (const file of workshopAgentFiles) {
+      const installedRole = readFileSync(join(installedAgents, file));
+      assert.deepEqual(installedRole, readFileSync(join(output, 'agents', file)));
+      assert.ok(installedRole.toString().includes(`name = "${file.slice(0, -5)}"`));
+    }
+  }
+
+  const linkedProject = join(source, 'linked-project');
+  const outside = join(source, 'outside');
+  mkdirSync(linkedProject);
+  mkdirSync(outside);
+  symlinkSync(outside, join(linkedProject, '.codex'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.notEqual(initProjectAgents(linkedProject).status, 0);
+  assert.deepEqual(readdirSync(outside), []);
+  const customHome = join(outside, '.codex');
+  const protectedHome = initProjectAgents(outside, { ...process.env, CODEX_HOME: customHome });
+  assert.notEqual(protectedHome.status, 0);
+  assert.match(protectedHome.stderr, /CODEX_HOME/u);
+  assert.equal(existsSync(customHome), false);
+
+  const globalHome = join(outside, 'isolated codex home');
+  const globalAgents = join(globalHome, 'agents');
+  mkdirSync(globalAgents, { recursive: true });
+  const namedRole = join(globalAgents, 'my-modeler.toml');
+  const sameFile = join(globalAgents, 'rigger_2d.toml');
+  const namedConfig = "# 自定义角色文件名\nname = 'modeler_3d'\ndescription = '已有建模角色'\ndeveloper_instructions = '保留原项目约定'\n";
+  const sameFileConfig = '# 本机已有配置\n';
+  writeFileSync(namedRole, namedConfig);
+  writeFileSync(sameFile, sameFileConfig);
+  /** 使用隔离的全局目录，避免读取或修改测试机的个人角色。 */
+  function initGlobalAgents(...options) {
+    return spawnSync(process.execPath, [join(output, 'init-project-agents.mjs'), '--global', ...options], {
+      cwd: project, encoding: 'utf8', env: { ...process.env, CODEX_HOME: globalHome },
+    });
+  }
+  assert.notEqual(initGlobalAgents('--project', project).status, 0);
+  assert.deepEqual(readdirSync(globalAgents).sort(), ['my-modeler.toml', 'rigger_2d.toml']);
+  const globalTemplateFiles = workshopAgentFiles.filter((file) => !['modeler_3d.toml', 'rigger_2d.toml'].includes(file));
+  for (const attempt of [1, 2]) {
+    const installed = initGlobalAgents();
+    assert.equal(installed.status, 0, `第 ${attempt} 次全局初始化: ${installed.stderr}`);
+    assert.match(installed.stdout, /my-modeler\.toml/u);
+    assert.match(installed.stdout, /rigger_2d\.toml/u);
+    assert.deepEqual(readdirSync(globalAgents).sort(), [...globalTemplateFiles, 'my-modeler.toml', 'rigger_2d.toml'].sort());
+    assert.equal(readFileSync(namedRole, 'utf8'), namedConfig);
+    assert.equal(readFileSync(sameFile, 'utf8'), sameFileConfig);
+    for (const file of globalTemplateFiles) {
+      assert.deepEqual(readFileSync(join(globalAgents, file)), readFileSync(join(output, 'agents', file)));
+    }
+  }
+  const customizedDesigner = join(globalAgents, 'game_designer.toml');
+  const customDesignerConfig = "# 项目团队的策划配置\nname = 'game_designer'\n";
+  writeFileSync(customizedDesigner, customDesignerConfig);
+  const reinstalled = initGlobalAgents();
+  assert.equal(reinstalled.status, 0, reinstalled.stderr);
+  assert.match(reinstalled.stdout, /game_designer\.toml/u);
+  assert.equal(readFileSync(customizedDesigner, 'utf8'), customDesignerConfig);
+
+  assert.deepEqual(
+    readdirSync(join(output, 'skills')).sort(),
+    [...readdirSync(join(source, 'skills')), 'app-workshop-setup'].sort(),
+  );
   for (const directory of ['.git', 'output', 'node_modules', 'skills/app-workflow-control/node_modules']) {
     assert.equal(existsSync(join(output, directory)), false);
   }
@@ -199,7 +316,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(stage3View.text, /renderWorkshopReviewMarkdown\(elements\.concept, snapshot\.reviewBodyHtml, overview\)/u);
   assert.match(stage3View.text, /<table aria-label="数据属性">[\s\S]*?<tbody id="fields">/u);
   assert.match(stage3View.text, /id="section-groups"[\s\S]*?id="section-items"[\s\S]*?id="feedback"/u);
-  assert.match(stage3View.text, /id="approve" type="button">确认<\/button>/u);
+  assert.match(stage3View.text, /id="approve"[^>]* type="button">确认<\/button>/u);
   assert.match(stage3View.text, /function createWorkshopEntityReview/u);
   assert.match(stage3View.text, /id="entity-delete"/u);
   assert.match(stage3View.text, /<\/table>[\s\S]*?id="field-add"[\s\S]*?<textarea id="field-add-description"/u);
