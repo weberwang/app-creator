@@ -20,6 +20,7 @@ const workshopAgentSkills = {
   modeler_3d: 'app-3d-modeling',
   multiplayer_engineer: 'app-architecture',
   narrative_designer: 'app-product-planning',
+  product_planner: 'app-product-planning',
   rigger_2d: 'app-character-rigging',
   rigger_3d: 'app-character-rigging',
   technical_artist: 'app-asset-workflow',

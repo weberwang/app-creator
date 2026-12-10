@@ -49,7 +49,7 @@ codex plugin add app-creator-workshop@app-creator
 
 ### 启用工坊专用子代理
 
-工坊包随附 12 个专用子代理，覆盖玩法策划、2D／3D 关卡、模型、绑定、动画、技术美术、特效、叙事、多人联网和持续运营。安装插件后打开「设置」，可以选择全局安装、仅安装到指定游戏项目或跳过。也可以在工坊源码根目录运行以下命令。
+工坊包随附 13 个专用子代理，覆盖游戏策划、非游戏产品策划、2D／3D 关卡、模型、绑定、动画、技术美术、特效、叙事、多人联网和持续运营。安装插件后打开「设置」，可以选择全局安装、仅安装到指定项目或跳过。也可以在工坊源码根目录运行以下命令。
 
 ```powershell
 node .agents/plugins/app-creator-workflow/init-project-agents.mjs --global
@@ -58,7 +58,7 @@ node .agents/plugins/app-creator-workflow/init-project-agents.mjs --project 'D:\
 
 两种命令任选其一，也可以通过已安装插件包内脚本的绝对路径运行。全局模式写入 `CODEX_HOME/agents/`，未设置 `CODEX_HOME` 时使用 `~/.codex/agents/`。已有同名配置会提示并跳过，其他缺失角色继续安装。项目模式使用目标项目的 `.codex/agents/`，遇到不同内容的同名文件会停止并报告路径。配置完成后开启新聊天以加载角色。项目级配置需在受信任的项目中使用。子代理的编辑器工具和权限来自父会话。
 
-按[游戏团队岗位与任务技能](skills/app-creator-workflow/references/game-team-skills.md)为策划、程序、美术、QA 等岗位选择入口，交接实际产物和验收条件。
+按[工坊岗位与任务技能](skills/app-creator-workflow/references/game-team-skills.md)为策划、程序、美术、QA 等岗位选择入口，交接实际产物和验收条件。
 
 在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从 `.workflow-control/` 读取审阅结果及平台准备记录。点击卡片上的「打开工坊编辑器」，可在本机浏览器提交、统一确认或重置原有审阅。阶段 8 可在卡片里回填平台材料并发起准备或导出请求。[审阅操作](skills/app-workflow-control/references/stage5-review-cards.md) · [平台审阅卡](skills/app-workflow-control/references/platform-release-review.md)
 

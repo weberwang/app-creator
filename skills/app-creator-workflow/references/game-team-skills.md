@@ -1,10 +1,10 @@
-# 游戏团队岗位与任务技能
+# 工坊岗位与任务技能
 
 按本轮交付物选择岗位和技能。主代理依据[协作与交接](handoffs.md)确定唯一写者、依赖、可观察验收及测试范围。岗位可以由现有执行者兼任，只有当前宿主提供对应角色且允许委派时，才按名称派发。
 
 先按[技术栈证据](task-routing.md#stack-evidence)确认项目，再核对本栈 `profile.json` 的 `capabilitySkills` 和当前宿主工具。表中按需技能随技术栈分发，使用前确认可用。执行者从本栈原生流程取得实际工程路径、命令和编辑器约束。
 
-## 项目核心岗位
+## 游戏项目核心岗位
 
 | 岗位 | 技能入口 | 交付给下一岗 |
 | --- | --- | --- |
@@ -15,6 +15,12 @@
 | 美术指导 | [游戏美术方向](../../app-asset-workflow/references/game-art-direction.md)、[素材工作流](../../app-asset-workflow/SKILL.md) | 目标画风、角色与场景的表现约束、视觉可读性、参考稿与资产规格 |
 | 游戏 QA／试玩 `tester` | [质量审核](../../app-quality-review/SKILL.md)、[关卡内容与试玩](../../app-domain-toolkit/references/game-content-playtesting.md)、[体验评审](../../app-experience-review/SKILL.md) | 候选身份、测试条件、输入、预期与观察、回归证据。用户确认适用的画面、手感和听感 |
 | 发布负责人 | [候选交付与发布](../../app-release/SKILL.md)、已选渠道专项 | 版本化构建候选、平台检查和授权状态，区分构建、提审和上线 |
+
+## 非游戏产品策划
+
+应用、设备 GUI 和无界面服务需要独立策划时，将目标用户或调用方、已确认范围、现有方案和本轮验收交给 `product_planner`。新产品可在立项和需求阶段委派，已有项目可在关键流程、业务规则或服务行为变化时委派。角色使用[产品策划](../../app-product-planning/SKILL.md)与[体验评审](../../app-experience-review/SKILL.md)，交付版本范围、关键路径、业务状态、失败恢复和可观察验收，供交互、架构与 QA 接手。
+
+两个策划岗位都按[创意探索与取舍](../../app-product-planning/SKILL.md#planning-creative-exploration)审阅已有方案，并在授权范围内给出创意与可行性判断。
 
 ## 制作岗位
 

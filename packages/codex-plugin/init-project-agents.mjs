@@ -19,6 +19,7 @@ const ROLE_FILES = [
   'modeler_3d.toml',
   'multiplayer_engineer.toml',
   'narrative_designer.toml',
+  'product_planner.toml',
   'rigger_2d.toml',
   'rigger_3d.toml',
   'technical_artist.toml',
@@ -200,7 +201,7 @@ function installGlobalAgents() {
 function main(args) {
   if (args.length === 1 && args[0] === '--help') {
     console.log('用法：node init-project-agents.mjs --global');
-    console.log('      node init-project-agents.mjs --project <已有游戏项目目录>');
+    console.log('      node init-project-agents.mjs --project <已有项目目录>');
     return;
   }
   if (args.length === 1 && args[0] === '--global') {
@@ -208,7 +209,7 @@ function main(args) {
     return;
   }
   if (args.length !== 2 || args[0] !== '--project' || !args[1] || args[1].startsWith('--')) {
-    throw new Error('请使用 --global 或 --project <已有游戏项目目录>，或使用 --help 查看用法');
+    throw new Error('请使用 --global 或 --project <已有项目目录>，或使用 --help 查看用法');
   }
   installAgents(args[1]);
 }
