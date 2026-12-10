@@ -28,7 +28,6 @@ async function prepareImageModule(fixture, work) {
     entries: ['function', 'state', 'step'].map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
       acceptance: '满足方案', requirementId: 'fixture-requirement-1', command: 'node --version' })),
   });
-  plan.dataLayer.globalData = foundation.globalData;
   work.visual.modulePlanRef = fixture.write('spec/image-module-plan.json', plan);
 }
 

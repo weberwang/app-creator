@@ -1,25 +1,26 @@
 import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
-import { acceptsProjectReview, callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
+import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults, productSectionDecisionRefs, projectReviewTools } from './project-review-card.mjs';
 import { isGameProject } from './game-project.mjs';
+import { PRODUCT_REVIEW_TITLES, productFinalSections } from './product-spec-review.mjs';
 
 /** 阶段 2 工具入口及卡片资源。 */
 export const SHOW_STAGE2_REVIEW = 'show_stage2_review';
 export const STAGE2_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage2-review.html' };
 
-/** 盈利方案供单选，核心循环同时绑定说明和用户实际试玩的原型。 */
+/** 沿用阶段卡片提交真实决定，产品文档按章节审阅并由末项冻结定稿。 */
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '展示本版盈利模式供用户选择，或展示当前可玩原型及核心循环说明供用户试玩后确认。',
+  description: '展示游戏盈利模式，逐项审阅 GDD 或 PRD，或在 GDD 和持续游玩设计确认后试玩完整 HTML 原型。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
   ui: STAGE2_REVIEW_UI,
   fields: {
-    kind: { type: 'string', enum: ['monetization', 'core-loop', 'requirements'], description: '盈利模式、游戏核心循环，或非游戏需求与验收范围。' },
-    briefPath: { type: 'string', description: '实际审阅说明的项目相对路径，使用 UTF-8 文本。' },
-    prototypePath: { type: 'string', description: '核心循环审阅必填，用户试玩的原型入口或候选文件相对路径。' },
+    kind: { type: 'string', enum: ['monetization', 'core-loop', ...Object.keys(PRODUCT_REVIEW_TITLES)], description: '盈利模式、核心循环试玩，或与 GDD／PRD 章节相对应的审阅类别。' },
+    briefPath: { type: 'string', description: '试玩或盈利说明的项目相对路径。逐项确认时传入同一份 UTF-8 Markdown 产品文档路径。' },
+    prototypePath: { type: 'string', description: '最后的核心循环审阅必填，用户实际试玩的单文件 HTML 原型的项目相对路径。' },
   },
   required: ['kind', 'briefPath'],
   options: STAGE2_MONETIZATION_OPTIONS,
@@ -32,25 +33,38 @@ const config = {
   stageError: '当前工作项不处于产品定义阶段',
   /** 防止盈利选项和原型证据混到同一份确认记录。 */
   variant({ kind, prototypePath }, { work }) {
-    if (!isGameProject(work)) {
-      if (kind === 'requirements' && prototypePath === undefined) {
-        return { kind, label: '需求与验收范围', confirmText: '确认需求与验收范围' };
-      }
-      throw new WorkflowError('非游戏项目须按实际需求与验收范围送审');
+    const game = isGameProject(work);
+    if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind) && kind.startsWith(game ? 'gdd-' : 'prd-') && prototypePath === undefined) {
+      const label = PRODUCT_REVIEW_TITLES[kind];
+      return { kind, label, confirmText: `确认${label}`, staleScope: '产品文档或审阅决定' };
     }
+    if (!game) throw new WorkflowError('非游戏项目须按 PRD 实际章节送审');
     if (kind === 'monetization' && prototypePath === undefined) {
       return { kind, label: '盈利模式方案', options: STAGE2_MONETIZATION_OPTIONS };
     }
     if (kind === 'core-loop' && typeof prototypePath === 'string' && prototypePath.trim()) {
-      return { kind, label: '核心循环说明', confirmText: '确认核心循环', prototype: true };
+      return { kind, label: '完整游戏循环试玩', confirmText: '确认完整游戏循环试玩', prototype: true, staleScope: '原型或轮次' };
     }
-    throw new WorkflowError('核心循环审阅须提供原型路径，盈利模式审阅只接收方案说明');
+    throw new WorkflowError('核心循环审阅须提供原型路径，盈利模式和 GDD 章节审阅只接收实际文档');
+  },
+  /** 确保玩家价值或用户价值的末项紧跟该文档已通过的当前决定。 */
+  prepare({ root, workItemPath, work, kind, ref }) {
+    if (kind === 'core-loop') {
+      const gddDecisionRef = currentGddDecisionRef(listProjectWorkshopReviewResults(root, workItemPath, work));
+      if (!gddDecisionRef) throw new WorkflowError('请先逐项确认 GDD 和持续游玩设计，再进行最后的完整循环试玩');
+      return { basis: { gddDecisionRef } };
+    }
+    if (!productFinalSections(kind)) return;
+    const sectionDecisions = productSectionDecisionRefs(listProjectWorkshopReviewResults(root, workItemPath, work), kind, ref.path);
+    if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档前七项的逐项确认');
+    return { basis: { sectionDecisions } };
   },
   /** 卡片展示实际说明，以及适用的单选选项或原型引用。 */
-  present: ({ text, ref, variant, prototypeRef }) => ({
+  present: ({ text, ref, variant, prototypeRef, prototypeHtml }) => ({
     reviewKind: variant.kind, reviewText: text, reviewRef: ref,
+    ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, variant.kind) ? { reviewLabel: variant.label } : {}),
     ...(variant.options ? { options: variant.options } : {}),
-    ...(prototypeRef ? { prototypeRef } : {}),
+    ...(prototypeRef ? { prototypeRef, prototypeHtml } : {}),
   }),
 };
 

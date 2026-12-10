@@ -27,7 +27,6 @@ test('三维模块须在 V1 提交白模，白模运行可按风险省略', asyn
       representativeLevelId: 'first-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
     entries: ['function', 'state', 'step'].map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
       acceptance: '满足方案', requirementId: 'world-requirement', command: 'node --version' })) });
-  plan.dataLayer.globalData = foundation.globalData;
   const planRef = f.write('spec/module-plan.json', plan);
   work.foundationVisualRef = foundation.visual;
   work.globalVisualBaselineRef = baseline;

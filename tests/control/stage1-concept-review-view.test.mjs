@@ -18,6 +18,7 @@ async function panel() {
       get firstChild() { return this.children[0]; },
       classList: { toggle() {}, add() {} },
       setAttribute(name, value) { this[name] = value; },
+      removeAttribute(name) { delete this[name]; },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, callback) { handlers.set(name, callback); },
@@ -79,6 +80,71 @@ test('关键决定与非游戏产品需求使用对应阶段的审阅提交入�
     assert.equal(instance.getNode('review').hidden, false);
     instance.getNode('approve').dispatch('click');
     assert.equal(instance.current().params.name, submitTool);
+  }
+});
+
+test('持续游玩设计支持提出讨论并恢复已保存的阶段 2 审阅', async () => {
+  const instance = await panel();
+  instance.enableNativeHandoff();
+  const review = {
+    title: '游戏产品定义', reviewKind: 'gdd-replayability', reviewLabel: '持续游玩设计',
+    reviewText: '每轮解锁新的策略选择。', reviewRef: { path: 'docs/gdd.md', sha256: 'a'.repeat(64) },
+    token: 'b'.repeat(32), reviewVersion: 'round-1', decision: 'PENDING',
+  };
+  await open(instance, review);
+  assert.equal(instance.getNode('review').hidden, false);
+  assert.match(instance.getNode('review-path').textContent, /阶段 2 › 持续游玩设计/u);
+  const feedback = instance.getNode('feedback');
+  feedback.value = '目前缺少持续游玩的亮点，请一起讨论设计。';
+  feedback.dispatch('input');
+  instance.getNode('approve').dispatch('click');
+  const submission = instance.current();
+  assert.equal(submission.params.name, 'submit_stage2_review');
+  assert.equal(submission.params.arguments.decision, 'REJECTED');
+  assert.equal(submission.params.arguments.feedback, feedback.value);
+  const saved = { ...review, decision: 'REJECTED', feedback: feedback.value,
+    decisionRef: { path: 'reviews/replayability.json', sha256: 'c'.repeat(64) } };
+  await instance.deliver({ id: submission.id, result: { structuredContent: saved } });
+  assert.equal(instance.current().method, 'ui/message');
+  assert.match(instance.current().params.content[0].text, /阶段 2 产品定义/u);
+  const reopened = await panel();
+  await open(reopened, saved);
+  assert.equal(reopened.getNode('review').hidden, false);
+  assert.equal(reopened.getNode('submitted-feedback').textContent, saved.feedback);
+});
+
+test('非游戏产品各项可逐项审阅，用户价值可提交讨论意见并恢复', async () => {
+  const items = [
+    ['prd-positioning', '产品定位与用户目标'], ['prd-user-journey', '完整用户流程'],
+    ['prd-rules', '核心规则与状态'], ['prd-capabilities', '功能与依赖'],
+    ['prd-experience', '体验表达'], ['prd-release-scope', '首版范围与产品决定'],
+    ['prd-acceptance', '验证证据与验收'], ['prd-user-value', '用户问题与产品价值'],
+  ];
+  for (const [reviewKind, label] of items) {
+    const instance = await panel();
+    const review = { title: '产品需求', reviewKind, reviewText: '当前产品方案',
+      reviewRef: { path: 'docs/prd.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32),
+      reviewVersion: 'round-1', decision: 'PENDING' };
+    await open(instance, review);
+    assert.equal(instance.getNode('review').hidden, false);
+    assert.equal(instance.getNode('review-path').textContent, `项目 › 阶段 2 › ${label}`);
+    const feedback = instance.getNode('feedback');
+    if (reviewKind === 'prd-user-value') {
+      feedback.value = '请一起讨论如何更好解决用户问题。';
+      feedback.dispatch('input');
+    }
+    instance.getNode('approve').dispatch('click');
+    const submission = instance.current();
+    assert.equal(submission.params.name, 'submit_stage2_review');
+    assert.equal(submission.params.arguments.decision, feedback.value ? 'REJECTED' : 'APPROVED');
+    if (feedback.value) {
+      const saved = { ...review, decision: 'REJECTED', feedback: feedback.value,
+        decisionRef: { path: 'reviews/value.json', sha256: 'c'.repeat(64) } };
+      await instance.deliver({ id: submission.id, result: { structuredContent: saved } });
+      const reopened = await panel();
+      await open(reopened, saved);
+      assert.equal(reopened.getNode('submitted-feedback').textContent, saved.feedback);
+    }
   }
 });
 
@@ -240,16 +306,29 @@ test('盈利模式网格逐项保存修改或删除，最终提交汇总意见',
   assert.match(instance.current().params.arguments.feedback, /删除「奖励」/);
 });
 
-test('核心循环展示原型并核对整卡提交的结果绑定', async () => {
+test('核心循环打开隔离的 HTML 原型并核对整卡提交的结果绑定', async () => {
   const instance = await panel();
   const coreLoop = stage2Sample({
     title: '核心循环试玩', reviewKind: 'core-loop', reviewText: '采矿、撤离、结算。',
-    prototypeRef: { path: 'prototype/game.js', sha256: '1'.repeat(64) }, options: undefined,
+    prototypeRef: { path: 'prototype/index.html', sha256: '1'.repeat(64) },
+    prototypeHtml: '<!doctype html><button onclick="window.score++">试玩</button>', options: undefined,
   });
   await open(instance, coreLoop);
   assert.equal(instance.getNode('options').hidden, true);
   assert.equal(instance.getNode('prototype').textContent, '请先实际试玩原型，再确认核心循环。');
   assert.equal(instance.getNode('approve').textContent, '确认审阅');
+  assert.equal(instance.getNode('approve').disabled, true);
+  assert.equal(instance.getNode('prototype-frame').hidden, true);
+  instance.getNode('approve').dispatch('click');
+  assert.match(instance.getNode('notice').textContent, /先打开 HTML 原型/);
+  instance.getNode('open-prototype').dispatch('click');
+  const frame = instance.getNode('prototype-frame');
+  assert.equal(frame.hidden, false);
+  assert.match(frame.srcdoc, /^<!doctype html><meta http-equiv="Content-Security-Policy"/);
+  assert.match(frame.srcdoc, /connect-src 'none'/);
+  assert.match(frame.srcdoc, /form-action 'none'/);
+  assert.ok(frame.srcdoc.endsWith(coreLoop.prototypeHtml));
+  assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   const decisionRef = { path: 'reviews/loop.json', sha256: '2'.repeat(64) };
@@ -262,6 +341,16 @@ test('核心循环展示原型并核对整卡提交的结果绑定', async () =>
   const second = instance.current();
   await instance.deliver({ id: second.id, result: { structuredContent: { ...coreLoop, decision: 'APPROVED', decisionRef } } });
   assert.match(instance.getNode('status').textContent, /核心循环已确认/);
+});
+
+test('试玩 iframe 仅允许脚本且无原型时拒绝打开审阅', async () => {
+  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/stage2-review.html');
+  assert.match(text, /<iframe id="prototype-frame"[^>]*sandbox="allow-scripts"/u);
+  assert.doesNotMatch(text, /sandbox="[^"]*(?:allow-same-origin|allow-popups|allow-forms)/u);
+  const instance = await panel();
+  await open(instance, stage2Sample({ title: '试玩', reviewKind: 'core-loop', reviewText: '说明',
+    prototypeRef: { path: 'prototype/index.html', sha256: '1'.repeat(64) }, options: undefined }));
+  assert.notEqual(instance.getNode('review').hidden, false);
 });
 
 test('技术方案按 Markdown 显示正文与章节表格', async () => {

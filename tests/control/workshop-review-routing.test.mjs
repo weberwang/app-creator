@@ -25,10 +25,22 @@ async function fixture(t, type) {
   return result;
 }
 
-test('非游戏项目只凭当前正式决定推进三阶段，重复推进复用原结果', async (t) => {
+test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定稿', async (t) => {
   const { repo, workPath } = await fixture(t, 'PROJECT');
   const conceptPath = await put(repo, 'proposal/concept.md', '目标用户与关键使用场景');
-  const briefPath = await put(repo, 'proposal/requirements.md', '需求、关键流程与验收范围');
+  const sections = new Map([
+    ['prd-positioning', ['产品定位与用户目标', '项目负责人希望及时知道待确认的变更。']],
+    ['prd-user-journey', ['完整用户流程', '变更进入待办，负责人查看差异并作出决定。']],
+    ['prd-rules', ['核心规则与状态', '申请从待确认进入同意或退回。']],
+    ['prd-capabilities', ['功能与依赖', '复用已有变更记录展示受影响的字段。']],
+    ['prd-experience', ['体验表达', '待办中优先显示需要负责人处理的记录。']],
+    ['prd-release-scope', ['首版范围与产品决定', '首版支持单负责人处理。']],
+    ['prd-acceptance', ['验证证据与验收', '给定一条待确认申请，可直接查看差异并处理。']],
+  ]);
+  const finalKind = 'prd-user-value';
+  const document = [...sections.values(), ['用户问题与产品价值', '在待办直接展示变更差异，负责人可以在同一次操作完成判断，无需逐条查记录。']]
+    .map(([title, paragraph]) => `## ${title}\n\n${paragraph}`).join('\n\n');
+  const briefPath = await put(repo, 'proposal/requirements.md', document);
   const architecturePath = await put(repo, 'proposal/architecture.md', '接口与模块状态所有权');
   const scope = { workItemPath: workPath };
   const concept = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, conceptPath });
@@ -36,12 +48,37 @@ test('非游戏项目只凭当前正式决定推进三阶段，重复推进复�
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: { ...decision.decisionRef, sha256: '0'.repeat(64) } }), /审阅决定/);
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef })).stageId, 'requirements-scope');
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef })).changed, false);
-  const requirements = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, briefPath, kind: 'requirements' });
-  const scopeDecision = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: requirements.token, decision: 'APPROVED' });
+  /** 各项通过插件应用卡提交，防止测试直接伪造批准凭据。 */
+  const show = (kind) => callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, briefPath, kind });
+  /** 使用对应章节当前轮次令牌登记决定。 */
+  const approve = (snapshot) => callStage2ReviewTool(repo, 'submit_stage2_review', { token: snapshot.token, decision: 'APPROVED' });
+  await assert.rejects(show(finalKind), /前七项/);
+  await assert.rejects(show('gdd-positioning'), /PRD/);
+  for (const [kind, [title]] of sections) {
+    const snapshot = await show(kind);
+    assert.equal(snapshot.reviewLabel, title);
+    const reviewed = await approve(snapshot);
+    await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: reviewed.decisionRef }), /审阅决定/);
+  }
+  const final = await show(finalKind);
+  assert.match(final.reviewText, /负责人可以在同一次操作完成判断/u);
+  const rejected = await callStage2ReviewTool(repo, 'submit_stage2_review', {
+    token: final.token, decision: 'REJECTED', feedback: '一起讨论如何让负责人判断哪些记录值得优先处理',
+  });
+  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: rejected.decisionRef }), /审阅决定/);
+  const revision = `${document}\n待办还应显示变更影响，负责人能按影响选择先处理哪条。`;
+  await put(repo, briefPath, revision);
+  const scopeDecision = await approve(await show(finalKind));
+  await put(repo, briefPath, `${revision}\n此临时补充尚未确认。`);
+  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef }), /审阅决定/);
+  await put(repo, briefPath, revision);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef });
   const technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   assert.equal(technical.templateVersion, undefined);
   const techDecision = await callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' });
+  await put(repo, briefPath, `${revision}\n新范围待讨论。`);
+  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef }), /已确认的 PRD 内容已变化/);
+  await put(repo, briefPath, revision);
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef })).state, 'COMPLETE');
   assert.deepEqual(readAppWorkshop(repo, scope).current.completedStageIds, ['commercial-initiation', 'requirements-scope', 'global-baseline']);
 });

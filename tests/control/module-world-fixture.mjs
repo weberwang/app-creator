@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { bindEvidence, bindImplementation, emptyGlobalDataFixture, put, putFoundationDataFixture, putJson, readWork } from './controller-fixture.mjs';
+import { bindEvidence, bindImplementation, put, putFoundationDataFixture, putJson, readWork } from './controller-fixture.mjs';
 
 /** 真实执行一个基础工程单元，并在活动模块中冻结阶段四视觉清单。 */
 export async function finishWorldFoundation(fixture, baselineRef, additionalBaselines = [], route = 'world-3d') {
@@ -41,5 +41,5 @@ export async function finishWorldFoundation(fixture, baselineRef, additionalBase
   await transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} });
   await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: {} });
   await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });
-  return { visual: manifest, globalData: await emptyGlobalDataFixture(repo, workPath) };
+  return { visual: manifest };
 }

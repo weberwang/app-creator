@@ -186,7 +186,7 @@ test('未决事项和待定裁决明确提示 V1 grilling', (t) => {
   assert.throws(f.read, { code: 'V1_GRILLING_REQUIRED' });
 });
 
-test('数据层必须明确权威所有者、持久化与验收，只有确无数据时可说明依据', (t) => {
+test('数据层核对实体基本定义、按需信息和验收，无实体时说明依据', (t) => {
   const f = fixture(t);
   const dataLayer = f.plan.dataLayer;
   delete f.plan.dataLayer;
@@ -199,10 +199,13 @@ test('数据层必须明确权威所有者、持久化与验收，只有确无�
     assert.throws(f.read, /权威所有者.*grilling/);
   }
   record.owner = owner;
-  const persistence = record.persistence;
-  delete record.persistence;
-  assert.throws(f.read, /持久化方式.*grilling/);
-  record.persistence = persistence;
+  for (const key of ['source', 'access', 'persistence', 'lifecycle']) delete record[key];
+  assert.deepEqual(f.read(), f.plan);
+  for (const key of ['source', 'access', 'persistence', 'lifecycle']) {
+    record[key] = '待确定';
+    assert.throws(f.read, { code: 'V1_GRILLING_REQUIRED' });
+    delete record[key];
+  }
   dataLayer.records.push({ ...record });
   assert.throws(() => f.read(f.plan), /数据项标识重复/);
   dataLayer.records.pop();
@@ -216,7 +219,7 @@ test('数据层必须明确权威所有者、持久化与验收，只有确无�
   assert.deepEqual(f.read(f.plan), f.plan, '无数据实体的模块无需创建审阅记录');
 });
 
-test('模块目的和逐属性影响必须可追溯到现有行为或已登记依赖', (t) => {
+test('字段只需基本定义，已提供的约束、更新规则和影响必须有效', (t) => {
   const f = fixture(t);
   const purpose = f.plan.purpose;
   f.plan.purpose = '待确定';
@@ -232,10 +235,19 @@ test('模块目的和逐属性影响必须可追溯到现有行为或已登记�
   record.fields = fields;
   const [field] = fields;
   delete field.constraints;
+  delete field.update;
+  delete field.impacts;
+  assert.deepEqual(f.read(), f.plan);
+  field.constraints = '待确定';
   assert.throws(f.read, /取值约束.*grilling/);
   field.constraints = '仅 ready 或 active，初始为 ready';
+  field.update = '';
+  assert.throws(f.read, /来源或更新时机.*grilling/);
+  field.update = '有效输入后置为 active，重试时恢复 ready';
   field.impacts = [];
   assert.throws(f.read, /必须登记具体影响/);
+  field.impacts = [{ kind: 'state', id: 'ready', effect: '待确定' }];
+  assert.throws(f.read, /影响结果.*grilling/);
   field.impacts = [{ kind: 'state', id: 'missing', effect: '显示等待提示' }];
   assert.throws(f.read, /影响必须引用已登记/);
   field.impacts = [{ kind: 'dependency', id: 'session-display', effect: 'active 时显示运行提示' }];

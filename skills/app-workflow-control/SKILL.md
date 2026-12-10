@@ -21,7 +21,8 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
 - 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
 - 从零游戏在阶段 1 用 `show_stage1_concept_review` 展示实际立项构想。等待用户确认或提出修改，再按[阶段 1 审阅卡片](references/game-project-stages.md#stage-1-concept-review)处理。
-- 从零游戏在阶段 2 用 `show_stage2_review` 收集盈利模式选择和当前原型的核心循环试玩确认。按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)归档两次决定。
+- 从零游戏在阶段 2 用 `show_stage2_review` 收集盈利模式选择，逐项确认 GDD 和持续游玩设计，最后在卡片内实际试玩完整 HTML 原型并确认。按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)归档实际决定。
+- 非游戏项目在阶段 2 用 `show_stage2_review` 逐项确认 PRD，最后确认用户问题与产品价值，按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)用最后一项的决定推进。
 - 从零游戏在阶段 3 走查技术方案后，用 `show_stage3_review` 送审方案和固定模板版本。按[阶段 3 审阅卡片](references/game-project-stages.md#stage-3-technical-plan-review)登记决定后推进基础工程。
 - 标准阶段 4 的 FOUNDATION 在实施前按[全局数据实体](references/foundation-data.md)记录流程走查、共享实体或无实体理由。有实体时用 `show_stage4_global_entities` 统一确认，进入实施时冻结清单。后续模块引用其实际消费的冻结实体。
 - 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_workflow_evidence_review` 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。

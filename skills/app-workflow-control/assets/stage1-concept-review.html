@@ -13,6 +13,7 @@
     .concept { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid GrayText; border-radius: 6px; padding: 14px; }
     fieldset { border: 1px solid GrayText; border-radius: 6px; margin: 14px 0; padding: 10px; }
     .prototype { overflow-wrap: anywhere; }
+    #prototype-frame { width: 100%; min-height: 540px; margin-top: 10px; border: 1px solid GrayText; background: white; }
     .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
     .option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
     .option-card { border: 1px solid GrayText; border-radius: 6px; padding: 10px; min-width: 0; }
@@ -58,6 +59,10 @@
         </section>
       </section>
       <p id="prototype" class="prototype" hidden></p>
+      <section id="prototype-player" hidden aria-label="HTML 原型试玩">
+        <button id="open-prototype" type="button">打开 HTML 原型</button>
+        <iframe id="prototype-frame" title="HTML 游戏原型" sandbox="allow-scripts" hidden></iframe>
+      </section>
       <fieldset id="options" hidden>
         <legend>选择本版盈利模式</legend>
         <div id="option-list" class="option-grid" aria-label="盈利模式"></div>
@@ -97,6 +102,8 @@
       approve: document.getElementById('approve'),
       refreshDeletions: document.getElementById('refresh-deletions'),
       prototype: document.getElementById('prototype'), options: document.getElementById('options'),
+      prototypePlayer: document.getElementById('prototype-player'), openPrototype: document.getElementById('open-prototype'),
+      prototypeFrame: document.getElementById('prototype-frame'),
       optionList: document.getElementById('option-list'), reviewPath: document.getElementById('review-path'),
       sectionReview: document.getElementById('section-review'), sectionNavigation: document.getElementById('section-navigation'),
       sectionGroups: document.getElementById('section-groups'), sectionItems: document.getElementById('section-items'),
@@ -113,6 +120,7 @@
     let sectionPath = [];
     let activePlanSection;
     let activeGlobalEntity;
+    let prototypeOpened = false;
     const planNotes = new Map();
     const globalFieldDrafts = new Map();
     const globalEditingFields = new Map();
@@ -172,15 +180,32 @@
       });
     }
 
+    // 各项独立保留审阅轮次，标题同时作为服务端未提供标签时的展示名称。
+    const productReviewLabels = {
+      'gdd-positioning': '产品定位与体验目标', 'gdd-game-loop': '完整游戏循环',
+      'gdd-rules': '核心规则与状态', 'gdd-progression': '内容与进程',
+      'gdd-experience': '体验表达', 'gdd-release-scope': '首版范围与产品决定',
+      'gdd-playtest-acceptance': '试玩证据与验收', 'gdd-replayability': '持续游玩设计',
+      'prd-positioning': '产品定位与用户目标', 'prd-user-journey': '完整用户流程',
+      'prd-rules': '核心规则与状态', 'prd-capabilities': '功能与依赖',
+      'prd-experience': '体验表达', 'prd-release-scope': '首版范围与产品决定',
+      'prd-acceptance': '验证证据与验收', 'prd-user-value': '用户问题与产品价值',
+    };
+
+    /** 判断当前卡片是否由阶段 2 审阅工具处理。 */
+    function isStage2Review(kind) {
+      return ['monetization', 'core-loop', 'requirements'].includes(kind) || Object.hasOwn(productReviewLabels, kind);
+    }
+
     /** 已完成的决定可重新打开，待审阅时必须有提交令牌。 */
     function validSnapshot(value) {
       if (!value || typeof value.title !== 'string' || !['PENDING', 'APPROVED', 'REJECTED'].includes(value.decision)
         || (value.decision === 'PENDING' && typeof value.token !== 'string')
         || (value.decision !== 'PENDING' && typeof value.decisionRef?.path !== 'string')) return false;
       if (!value.reviewKind) return typeof value.conceptText === 'string' && validRef(value.conceptRef);
-      if (!['monetization', 'core-loop', 'technical-plan', 'requirements', 'critical-decisions'].includes(value.reviewKind)
+      if (!isStage2Review(value.reviewKind) && !['technical-plan', 'critical-decisions'].includes(value.reviewKind)
         || typeof value.reviewText !== 'string' || !validRef(value.reviewRef)) return false;
-      if (value.reviewKind === 'core-loop') return validRef(value.prototypeRef);
+      if (value.reviewKind === 'core-loop') return validRef(value.prototypeRef) && typeof value.prototypeHtml === 'string' && value.prototypeHtml.trim().length > 0;
       if (value.reviewKind === 'technical-plan') {
         // 非游戏技术方案可能没有游戏模板；若提供模板则必须同时提供摘要。
         return value.templateVersion === undefined && value.templateSha256 === undefined
@@ -210,13 +235,15 @@
       const technicalPlan = snapshot.reviewKind === 'technical-plan';
       const criticalDecisions = snapshot.reviewKind === 'critical-decisions';
       const requirements = snapshot.reviewKind === 'requirements';
+      const productLabel = productReviewLabels[snapshot.reviewKind] && (snapshot.reviewLabel || productReviewLabels[snapshot.reviewKind]);
       elements.reviewPath.textContent = `项目 › ${technicalPlan ? '阶段 3 › 技术方案'
         : monetization ? '阶段 2 › 盈利模式' : coreLoop ? '阶段 2 › 核心循环'
-          : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? '阶段 1 › 关键决定' : '阶段 1 › 立项构想'}`;
+          : productLabel ? `阶段 2 › ${productLabel}` : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? '阶段 1 › 关键决定' : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
       elements.prototype.hidden = !coreLoop && !(technicalPlan && snapshot.templateVersion);
       elements.prototype.textContent = coreLoop ? '请先实际试玩原型，再确认核心循环。'
         : technicalPlan && snapshot.templateVersion ? `架构模板版本：${snapshot.templateVersion}` : '';
+      elements.prototypePlayer.hidden = !coreLoop;
       const active = snapshot.options?.find(({ id }) => id === activeId);
       tabEdits.render(snapshot.tabReview, active, busy || complete);
       renderSections(busy || complete);
@@ -239,7 +266,7 @@
       syncReviewButton();
       elements.status.textContent = snapshot.decision === 'APPROVED'
         ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。'
-          : requirements ? '产品需求已确认。' : criticalDecisions ? '关键决定已确认。' : '立项构想已确认。')
+          : productLabel ? `${productLabel}已确认。` : requirements ? '产品需求已确认。' : criticalDecisions ? '关键决定已确认。' : '立项构想已确认。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
     }
 
@@ -258,7 +285,8 @@
       elements.approve.textContent = complete ? '重试通知' : reviewFeedback() ? '提交修改意见' : '确认审阅';
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
-        || (snapshot.reviewKind === 'monetization' && !selectedId && !reviewFeedback()));
+        || (snapshot.reviewKind === 'monetization' && !selectedId && !reviewFeedback())
+        || (snapshot.reviewKind === 'core-loop' && !prototypeOpened && !reviewFeedback()));
       elements.refreshDeletions.hidden = complete || !stage3Deletions().length;
       elements.refreshDeletions.disabled = busy || tabEdits.saving();
       globalEntityReview.syncDelete({
@@ -460,6 +488,9 @@
         return;
       }
       snapshot = next;
+      prototypeOpened = false;
+      elements.prototypeFrame.hidden = true;
+      elements.prototypeFrame.removeAttribute('srcdoc');
       window.workshopCardClient?.open(next, rawRequest);
       if (next.decision !== 'PENDING') planNotes.clear();
       selectedId = next.selectedId || null;
@@ -516,6 +547,9 @@
       const feedback = reviewFeedback();
       if (feedback.length > 4000) return showGlobalNotice('修改说明合计不能超过 4000 字。', true);
       const decision = feedback ? 'REJECTED' : 'APPROVED';
+      if (decision === 'APPROVED' && snapshot.reviewKind === 'core-loop' && !prototypeOpened) {
+        return showGlobalNotice('请先打开 HTML 原型并实际试玩。', true);
+      }
       if (decision === 'APPROVED' && snapshot.reviewKind === 'monetization' && !selectedId) {
         elements.notice.textContent = '请先选择盈利模式。';
         elements.notice.classList.toggle('error', true);
@@ -529,7 +563,7 @@
       try {
         const result = await request('tools/call', {
           name: snapshot.reviewKind === 'technical-plan' ? 'submit_stage3_review'
-            : ['monetization', 'core-loop', 'requirements'].includes(snapshot.reviewKind)
+            : isStage2Review(snapshot.reviewKind)
               ? 'submit_stage2_review' : 'submit_stage1_concept_review',
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
             ...(decision === 'APPROVED' && snapshot.reviewKind === 'monetization' ? { selectedId } : {}) },
@@ -541,7 +575,8 @@
         const matchesTarget = snapshot.reviewKind
           ? sameRef(next?.reviewRef, snapshot.reviewRef)
             && next.reviewText === snapshot.reviewText
-            && (snapshot.reviewKind !== 'core-loop' || sameRef(next.prototypeRef, snapshot.prototypeRef))
+            && (snapshot.reviewKind !== 'core-loop' || sameRef(next.prototypeRef, snapshot.prototypeRef)
+              && next.prototypeHtml === snapshot.prototypeHtml)
             && (snapshot.reviewKind !== 'technical-plan'
               || (next.templateVersion === snapshot.templateVersion && next.templateSha256 === snapshot.templateSha256))
             && (snapshot.reviewKind !== 'monetization'
@@ -574,7 +609,7 @@
       render();
       try {
         const subject = snapshot.reviewKind === 'technical-plan' ? '阶段 3 技术方案'
-          : ['monetization', 'core-loop', 'requirements'].includes(snapshot.reviewKind) ? '阶段 2 产品定义'
+          : isStage2Review(snapshot.reviewKind) ? '阶段 2 产品定义'
             : snapshot.reviewKind === 'critical-decisions' ? '阶段 1 关键决定' : '阶段 1 立项构想';
         const text = window.workshopOrcaNative
           ? `$app-creator-workshop:app-workflow-control 请读取${subject}审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`
@@ -622,6 +657,15 @@
       syncReviewButton();
     });
     elements.approve.addEventListener('click', () => { void submit(); });
+    // 沙箱使用独立源，先注入策略限制原型访问外部网络和宿主资源。
+    elements.openPrototype.addEventListener('click', () => {
+      if (!snapshot || snapshot.reviewKind !== 'core-loop') return;
+      const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+      elements.prototypeFrame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">${snapshot.prototypeHtml}`;
+      elements.prototypeFrame.hidden = false;
+      prototypeOpened = true;
+      syncReviewButton();
+    });
     elements.refreshDeletions.addEventListener('click', () => { void refreshDeletionPlans(); });
     // 独立编辑器保存后用有效快照更新预览，不重复触发交接。
     window.addEventListener('workshop-editor-updated', ({ detail }) => {

@@ -60,12 +60,6 @@ export async function putFoundationDataFixture(repo, work, records = []) {
   return path;
 }
 
-/** 为只验证流程或视觉的模块夹具引用已完成基础工程的空清单。 */
-export async function emptyGlobalDataFixture(repo, foundationWorkItemPath) {
-  const { globalDataRef: ref } = await readWork(repo, foundationWorkItemPath);
-  return { foundationWorkItemPath, ref, recordIds: [], noDataReason: '本测试模块只验证流程与视觉，不使用共享实体。' };
-}
-
 /** 生成五个模拟人工审阅结果及对应合成材料。 */
 export async function createQualityChecks(repo, prefix, { pass = true } = {}) {
   const checks = [];
@@ -183,7 +177,6 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
     dependencies: [], entries: [['function', 'open'], ['state', 'ready'], ['step', 'enter']].map(([kind, id]) => ({
       kind, id, description: `测试 ${kind} ${id}`, acceptance: '满足约定结果', requirementId: 'fixture-requirement-1', command: 'node --version',
     })) });
-  plan.dataLayer.globalData = await emptyGlobalDataFixture(repo, foundationPath);
   await putJson(repo, planPath, plan);
   target.visual.modulePlanRef = await frozenReview(repo, planPath);
   target.foundationVisualRef = await frozenReview(repo, foundationRefPath);

@@ -56,9 +56,9 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 按[V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。一张模块审阅卡片按标签展示全部实体，用户分别提交属性新增、修改、删除。有修改时返回详细设计，调整受影响的方案并在原卡片刷新。没有待处理请求时，用户点击「统一确认」，插件在同一次操作中确认当前实体并封存，随后通知当前对话继续。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。
 
-方案顶层必需 `dataLayer`，通过 `records` 登记本轮新增或变更的实体定义。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)先考虑复用现有实体、归入现有实体的字段或按需计算，确需独立建模才新增实体。每条包含唯一 `id`、非空文本 `meaning`（业务含义）、`identity`（同一对象如何识别，单例可如实说明）、`source`、`owner`、`access`、`persistence`、`lifecycle`，分别说明来源、唯一权威所有者、读写入口及联动、是否持久化与存放位置、初始化至清理及适用恢复。每条 `verification: {kind,id}` 引用本方案 `entries` 中已有条目，将对象行为关联 V1 验收。
+方案顶层包含 `dataLayer`。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)选择数据承载方式，确需独立定义时才登记到 `records`。每条包含唯一 `id`、`meaning`（业务含义）、`identity`（对象识别方式）、`owner`（唯一权威所有者）、`fields` 和指向现有 `entries` 的 `verification: {kind,id}`。按实际契约可补充 `source`（来源）、`access`（读写入口）、`persistence`（持久化方式和位置）或 `lifecycle`（初始化、恢复和清理）。使用共享实体时按[阶段 4 引用格式](foundation-data.md#阶段-5-模块引用)登记 ID 和冻结摘要。
 
-每个对象的 `fields` 是非空逐属性数组。每条有唯一 `id`，并用非空文本 `meaning`、`type`、`constraints`、`update` 分别说明属性含义、类型、取值约束及适用的缺失或默认含义、来源和写入时机。只读或派生属性也说明来源和变化时机。每条属性的非空 `impacts` 数组逐项记录 `{kind,id,effect}`；`kind` 和 `id` 指向本方案已有 `entries`，或使用 `kind: "dependency"` 且 `id` 精确对应 `dependencies` 中的字符串，`effect` 描述可观察结果或对消费者的影响。执行者从行为反查数据、从属性反查规则及消费者，并核对跨模块身份、语义和时机；改变业务结果的属性须有适用验收关联。字段按实际设计登记，无需预设数据库或强制持久化。
+`fields` 是非空数组。每项包含唯一 `id`、`type` 和 `meaning`。有实际业务规则时补充 `constraints` 和 `update`，说明取值及缺省含义、来源或写入时机。有需要追踪的独立影响时填写 `impacts`，每项记录 `{kind,id,effect}`。`kind` 与 `id` 指向已有 `entries`，或以 `kind: "dependency"` 和已登记的依赖 ID 关联消费者。`effect` 写明可观察的结果。改变业务结果的字段需要对应的验收，已有验收可复用。
 
 本轮没有需登记的实体定义时使用 `dataLayer: {records: [], noDataReason: "具体说明"}`，说明数据需求如何通过复用或计算满足，或说明本模块确实没有数据需求。以阶段 3 全局架构为依据核对本模块数据边界，先查已有规格、代码和决定；影响本批行为、范围或实现的未决取舍按[决策拷问](../../grilling/SKILL.md)向用户提出选项、推荐与影响，并记入 `rules.openQuestions`。未得到用户回答不能把取舍视为已定，独立工作可继续；决定明确后更新数据合同和相关验收。
 

@@ -29,7 +29,7 @@ function referencesEntry(reference, entries) {
   return entry?.kind === kind && entry.id === id;
 }
 
-/** 每个属性说明写入规则，并把影响关联到当前行为或已登记的跨模块依赖。 */
+/** 核对属性基本定义，并验证实际提供的规则与影响引用。 */
 function assertRecordFields(record, entries, dependencies) {
   if (!Array.isArray(record.fields) || !record.fields.length) {
     throw new WorkflowError(`V1 数据对象 ${record.id} 必须逐项登记 fields 属性清单`, 'V1_GRILLING_REQUIRED');
@@ -43,8 +43,10 @@ function assertRecordFields(record, entries, dependencies) {
     fieldIds.add(id);
     requireRuleText(field.meaning, `${label} 的含义`);
     requireRuleText(field.type, `${label} 的类型`);
-    requireRuleText(field.constraints, `${label} 的取值约束`);
-    requireRuleText(field.update, `${label} 的来源或更新时机`);
+    // 仅在业务需要时补充约束、更新时机和影响，已填写的内容仍须明确可追溯。
+    if (field.constraints !== undefined) requireRuleText(field.constraints, `${label} 的取值约束`);
+    if (field.update !== undefined) requireRuleText(field.update, `${label} 的来源或更新时机`);
+    if (field.impacts === undefined) continue;
     if (!Array.isArray(field.impacts) || !field.impacts.length) {
       throw new WorkflowError(`${label} 必须登记具体影响`, 'V1_GRILLING_REQUIRED');
     }
@@ -58,7 +60,7 @@ function assertRecordFields(record, entries, dependencies) {
   }
 }
 
-/** 冻结 V1 前核对模块目的、对象归属、逐属性影响及验收引用。 */
+/** 冻结 V1 前核对模块目的、实体基本定义及适用的验收引用。 */
 export function assertModuleDomain(plan, entries) {
   requireRuleText(plan.purpose, 'V1 模块目的');
   const { dataLayer } = plan;
@@ -82,13 +84,15 @@ export function assertModuleDomain(plan, entries) {
     for (const [key, label] of Object.entries({
       meaning: '业务含义',
       identity: '身份识别方式',
-      source: '来源',
       owner: '权威所有者',
-      access: '读写入口',
-      persistence: '持久化方式',
-      lifecycle: '生命周期',
     })) {
       requireRuleText(record[key], `V1 数据项 ${record.id} 的${label}`);
+    }
+    // 实体的来源、读写和恢复信息按需填写，出现时不能使用待定内容。
+    for (const [key, label] of Object.entries({
+      source: '来源', access: '读写入口', persistence: '持久化方式', lifecycle: '生命周期',
+    })) {
+      if (record[key] !== undefined) requireRuleText(record[key], `V1 数据项 ${record.id} 的${label}`);
     }
     assertRecordFields(record, entries, dependencies);
     if (!referencesEntry(record.verification, entries)) {

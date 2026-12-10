@@ -10,6 +10,8 @@ import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdownLabel } from './app-workshop-markdown.mjs';
+import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
+import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const DECISIONS = ['APPROVED', 'REJECTED'];
@@ -22,11 +24,25 @@ const PROJECT_REVIEW_SLOTS = [
   { stage: 1, directory: 'stage1-concept-reviews', prefix: '', title: '立项构想', kind: undefined },
   { stage: 1, directory: 'stage1-concept-reviews', prefix: 'critical-decisions-', title: '立项关键决定', kind: 'critical-decisions' },
   { stage: 2, directory: 'stage2-reviews', prefix: 'monetization-', title: '盈利模式', kind: 'monetization' },
+  ...Object.entries(PRODUCT_REVIEW_TITLES).map(([kind, title]) => ({ stage: 2, directory: 'stage2-reviews', prefix: `${kind}-`, title, kind })),
   { stage: 2, directory: 'stage2-reviews', prefix: 'core-loop-', title: '核心循环试玩', kind: 'core-loop' },
-  { stage: 2, directory: 'stage2-reviews', prefix: 'requirements-', title: '需求与验收范围', kind: 'requirements' },
   { stage: 3, directory: 'stage3-reviews', prefix: 'technical-plan-', title: '技术方案', kind: 'technical-plan' },
   { stage: 4, directory: FOUNDATION_STYLE_REVIEW_DIRECTORY, prefix: 'global-style-', title: '全局视觉风格、承载方式与配色', kind: 'global-style' },
 ];
+
+/** 末项只使用同一份产品文档中仍有效且已通过的逐项决定。 */
+export function productSectionDecisionRefs(results, finalKind, path) {
+  const entries = Object.keys(productFinalSections(finalKind)).map((kind) => {
+    const row = results.find((item) => item.kind === kind && item.productPath === path && item.decision === 'APPROVED' && item.productCurrent);
+    return [kind, row?.reviewRef];
+  });
+  if (entries.every(([, ref]) => ref)) return Object.fromEntries(entries);
+}
+
+/** 从阶段 2 读取当前产品定稿的持续游玩设计决定，试玩使用此版本。 */
+export function currentGddDecisionRef(results) {
+  return results.find((row) => row.kind === GDD_FINAL_REVIEW && row.productCurrent && row.decision === 'APPROVED')?.reviewRef;
+}
 
 /** 展示和读取由模型触发，决定只能由卡片以对应令牌提交。 */
 export function projectReviewTools({ show, read, submit, ui, title, description, fields, required, options, selectionDetails }) {
@@ -133,13 +149,19 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       let sourceChanged = false;
       for (const ref of [slot.conceptRef, slot.reviewRef, slot.prototypeRef, slot.basis?.globalDataDraftRef].filter(Boolean)) {
         try {
-          if (!sameRef(reviewFile(root, ref.path, '审阅来源').ref, ref)) sourceChanged = true;
+          const current = readReviewSource(root, ref.path, '审阅来源', item.kind);
+          if (!sameRef(current.ref, ref)) sourceChanged = true;
         } catch { sourceChanged = true; }
       }
+      if (active && productFinalSections(item.kind)
+        && !sameBasis(slot.basis?.sectionDecisions, productSectionDecisionRefs(results, item.kind, slot.reviewRef?.path))) sourceChanged = true;
+      if (active && item.kind === 'core-loop'
+        && (!slot.basis?.gddDecisionRef || !sameRef(slot.basis.gddDecisionRef, currentGddDecisionRef(results)))) sourceChanged = true;
       const consumed = !active || (item.stage === 4 && (work.globalVisualBaselineRef || work.foundationVisualRef))
         || sourceChanged || (slot.decisionRef && usedByAnotherWork(root, source, slot.decisionRef.path));
       const resettable = Boolean(slot.decisionRef) && !consumed;
       results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
+         ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind) && { productPath: slot.reviewRef?.path, productCurrent: active && !sourceChanged }),
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
@@ -182,7 +204,7 @@ export async function resetProjectWorkshopReview(repo, workItemPath, work, row) 
   if (!current || current.fingerprint !== row.fingerprint) throw new WorkflowError('审阅结果已变化，请重新预览');
   if (!current.resettable) throw new WorkflowError(current.reason || '当前审阅不能重置');
   const spec = PROJECT_REVIEW_SLOTS.find((item) => STAGES[item.stage - 1] === current.phaseId
-    && item.title === current.title);
+    && item.kind === current.kind && item.title === current.title);
   const root = projectRoot(repo);
   const source = repoPath(root, workItemPath).relative;
   const path = `${repoPath(root, projectReviewRoot(work, spec.stage)).relative}/${spec.directory}/active-${spec.prefix}${digest(fileIdentityKey(root, source))}.json`;
@@ -224,6 +246,13 @@ function reviewFile(root, file, label, asText = false) {
   return { ref, text };
 }
 
+/** 按审阅类别读取全文或章节，保证发卡与证据失效判断使用同一来源。 */
+function readReviewSource(root, path, label, kind, asText = false) {
+  if (!Object.hasOwn(PRODUCT_REVIEW_TITLES, kind)) return reviewFile(root, path, label, asText);
+  const { ref, text } = reviewFile(root, path, label, true);
+  return productReviewSource(kind, text, ref);
+}
+
 /** 比较文件引用的规范化路径和版本摘要，缺失引用只与缺失匹配。 */
 function sameRef(left, right) {
   return left?.path === right?.path && left?.sha256 === right?.sha256;
@@ -241,18 +270,25 @@ function loadTarget(config, root, workItemPath, args) {
     throw new WorkflowError(config.stageError);
   }
   const layout = config.variant(args, { root, work });
-  const { ref, text } = reviewFile(root, args[config.fileField], layout.label, true);
-  const variant = { ...layout, ...config.prepare?.({ root, work, text, ref, basis: layout.basis,
+  const { ref, text } = readReviewSource(root, args[config.fileField], layout.label, layout.kind, true);
+  const variant = { ...layout, ...config.prepare?.({ root, workItemPath, work, kind: layout.kind, text, ref, basis: layout.basis,
     readText: (path, label) => reviewFile(root, path, label, true) }) };
-  const prototypeRef = variant.prototype ? reviewFile(root, args.prototypePath, '可玩原型').ref : undefined;
+  const prototype = variant.prototype ? readPlaytestHtml(root, args.prototypePath) : undefined;
   // BLOCKED 记录等待用户动作，仍沿用进入等待前的审阅轮次。
   const revision = config.reviewRevision?.(work) ?? (work.revision - Number(work.globalState === 'BLOCKED'));
   const directory = `${repoPath(root, projectReviewRoot(work, config.stage)).relative}/${config.directory}`;
   const workKey = digest(fileIdentityKey(root, workItemPath));
   const key = variant.kind ? `${variant.kind}-${workKey}` : workKey;
-  return { root, workItemPath, title: work.objective, text, ref, prototypeRef, variant, refField: config.refField,
+  return { root, workItemPath, title: work.objective, text, ref, prototypeRef: prototype?.ref, prototypeHtml: prototype?.html, variant, refField: config.refField,
     workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory,
     slotPath: `${directory}/active-${key}.json` };
+}
+
+/** 读取同一份文件以计算摘要和生成实际可玩的卡片内容。 */
+function readPlaytestHtml(root, file) {
+  const path = requireFile(root, file, '可玩 HTML 原型');
+  const bytes = readFileSync(repoPath(root, path).absolute);
+  return { ref: { path, sha256: digest(bytes) }, html: gamePlaytestHtml(path, bytes) };
 }
 
 /** 阶段 4 风格审阅与全局数据使用独立决定，数据返工保留原审批目录。 */
@@ -392,6 +428,22 @@ export function acceptsProjectReview(work) {
   return work?.workItemType === 'PROJECT';
 }
 
+/** 非游戏技术方案继续沿用负责人确认的完整 PRD 版本。 */
+export function frozenPrdDecision(repo, work) {
+  const ref = work.transitionHistory?.findLast((row) => row.projectReviewStage === STAGES[1])?.projectReviewRef;
+  if (!ref) throw new WorkflowError('技术方案须以已确认的 PRD 为依据');
+  const { ref: actual, text } = reviewFile(repo, ref.path, 'PRD 末项决定', true);
+  const decision = JSON.parse(text);
+  if (!sameRef(ref, actual) || decision.kind !== PRD_FINAL_REVIEW || decision.decision !== 'APPROVED'
+    || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId || decision.stack !== work.stack) {
+    throw new WorkflowError('已确认的 PRD 决定已变化');
+  }
+  if (!sameRef(decision.targetRef, reviewFile(repo, decision.targetRef?.path, '已确认的 PRD').ref)) {
+    throw new WorkflowError('已确认的 PRD 内容已变化');
+  }
+  return ref;
+}
+
 /** 非游戏项目只凭当前轮次实际通过的整卡推进前三个阶段。 */
 export async function advanceProjectReviewStage(repo, { workItemPath, decisionRef }, signal) {
   if (typeof decisionRef?.path !== 'string' || !/^[a-f0-9]{64}$/.test(decisionRef.sha256 ?? '')) {
@@ -409,9 +461,11 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     if (phase < 0 || phase > 2 || !['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState)) {
       throw new WorkflowError('当前工作项尚不能推进产品阶段');
     }
-    const kind = [undefined, 'requirements', 'technical-plan'][phase];
+    if (phase === 2) frozenPrdDecision(root, work);
+    const kind = [undefined, PRD_FINAL_REVIEW, 'technical-plan'][phase];
     const decision = listProjectWorkshopReviewResults(root, source, work).find((row) => row.phaseId === work.stageId
-      && row.kind === kind && row.decision === 'APPROVED' && row.resettable && sameRef(row.reviewRef, decisionRef));
+      && row.kind === kind && row.decision === 'APPROVED'
+      && (phase === 1 ? row.productCurrent : row.resettable) && sameRef(row.reviewRef, decisionRef));
     if (!decision) throw new WorkflowError('缺少当前轮次已通过的审阅决定');
     const from = work.globalState;
     const projectReviewStage = work.stageId;

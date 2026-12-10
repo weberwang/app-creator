@@ -161,7 +161,9 @@ Roblox 项目由 Studio 内置 MCP 执行场景、脚本及试玩操作。单独
 
 从零游戏按“玩法与题材立项 → 产品定义 → 制作技术方案 → 基础工程与架构实现 → 模块实现与体验整合 → 跨模块集成 → 模块集成与整体验收”推进。已确认的产品需求与本批范围决定交付，用户规划多个版本时再关联实际版本。发布按单独明确委托办理。详见[七阶段](skills/app-creator-workflow/references/workflow.md#七阶段)。
 
-从零游戏在第 1 阶段用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-1-concept-review)确认玩法与题材构想，再进行一次 Grilling。第 2 阶段用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-2-product-review)选择本版盈利模式，并在实际试玩最小原型后确认核心循环。第 3 阶段据此走查游戏技术方案，再用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)确认方案和固定模板版本。第 4 阶段落地并核对结构与接口，编译和打包由后续需要构建产物的工作项安排。
+从零游戏在第 1 阶段用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-1-concept-review)确认玩法与题材构想，再进行一次 Grilling。第 2 阶段用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-2-product-review)选择本版盈利模式，逐项确认 GDD 和吸引玩家再次游玩的设计，最后在卡片内试玩完整 HTML 游戏循环并确认。第 3 阶段据此走查游戏技术方案，再用[工坊卡片](skills/app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)确认方案和固定模板版本。第 4 阶段落地并核对结构与接口，编译和打包由后续需要构建产物的工作项安排。
+
+非游戏项目在第 2 阶段逐项确认产品需求文档，最后确认具体设计如何解决用户问题、提供价值以及如何验证。
 
 Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务、INTEGRATION 验证当前模块组合。架构覆盖传输、业务、数据访问、外部适配与装配。详见 [Node.js 架构](skills/app-stack-nodejs/references/architecture.md)。
 

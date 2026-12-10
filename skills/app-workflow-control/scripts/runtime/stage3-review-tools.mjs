@@ -1,5 +1,5 @@
 import { gameArchitectureTemplate, isGameProject } from './game-project.mjs';
-import { acceptsProjectReview, callProjectReviewTool, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
+import { acceptsProjectReview, callProjectReviewTool, frozenPrdDecision, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
 import { posix } from 'node:path';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
@@ -32,7 +32,8 @@ const config = {
   /** 从实际模板计算身份，卡片不能自行声明模板版本。 */
   variant(_args, { root, work }) {
     if (!isGameProject(work)) {
-      return { kind: 'technical-plan', label: '技术方案', confirmText: '确认技术方案', basis: { technologyStack: work.stack } };
+      return { kind: 'technical-plan', label: '技术方案', confirmText: '确认技术方案',
+        basis: { technologyStack: work.stack, prdDecisionRef: frozenPrdDecision(root, work) } };
     }
     const { template, sha256 } = gameArchitectureTemplate(root, work.stack);
     return { kind: 'technical-plan', label: '游戏技术方案', confirmText: '确认技术方案',

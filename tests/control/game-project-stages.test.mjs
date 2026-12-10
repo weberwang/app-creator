@@ -16,6 +16,7 @@ import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workf
 import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { bindImplementation, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
+import { approveGdd, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
 
@@ -84,18 +85,24 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(workshop.stages[0].status, 'completed');
   assert.equal(workshop.stages[1].status, 'current');
 
-  const prototypeRef = write(repo, 'prototype.mjs', '游玩原型入口');
+  const prototypeRef = write(repo, 'prototype.html', prototypeHtml);
   const definition = {
-    stage: 2, productRef: write(repo, 'docs/product.md', '采矿、判定、撤离'),
+    stage: 2, productRef: write(repo, 'docs/product.md', gddText()),
     prototypeRef, gameLoop: { start: '进场', action: '采矿', resolution: '容量判定', feedback: '背包计数', result: '返航', next: '再玩一次' },
   };
+  definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
   const unapproved = submit('no-approval', definition);
   assert.notEqual(unapproved.status, 0);
   assert.equal(JSON.parse(unapproved.stderr).metadata.progress, '进度 2·进行中');
   passed(call('transition', ...shared, '--to', 'BLOCKED', '--reason', '等待人工试玩'));
   assert.match(passed(call('status', ...shared)).metadata.progress, /^进度 2·/);
+  const loopBrief = write(repo, 'docs/loop.md', '采矿后结算并重开。').path;
+  const pendingLoop = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
+    workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
+  });
+  const approvedLoop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pendingLoop.token, decision: 'APPROVED' });
   assert.match(passed(submit('product', {
-    ...definition, approval: { ...approval, targetRef: prototypeRef, userMessageRef: 'user:loop', userText: '核心循环通过' },
+    ...definition, approval: approvedLoop.approval,
   })).metadata.progress, /^进度 3·/);
 
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
@@ -268,11 +275,12 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   write(repo, module, { ...scene, globalState: 'IMPLEMENTING', action: { actionId: 'write', effects: ['external-write'], target: 'fixture' } });
   const blockedAction = call('check-action', '--work-item', module, '--action-id', 'write', '--effect', 'external-write', '--target', 'fixture');
   assert.match(blockedAction.stderr, /阶段 3/);
-  const changedPrototype = write(repo, 'prototype-v2.mjs', '新的可玩候选');
+  const changedPrototype = write(repo, 'prototype-v2.html', prototypeHtml.replace('采矿原型', '修改后采矿原型'));
   assert.match(submit('old-product', { ...definition, approval: {
     ...approval, targetRef: definition.prototypeRef, userMessageRef: 'user:loop', userText: '核心循环通过',
-  } }).stderr, /回退后须重新确认/);
+  } }).stderr, /试玩卡.*人工确认/);
   const briefPath = write(repo, 'docs/loop-v2.md', '修改后的核心循环说明').path;
+  definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
   const loopCard = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath: projectPath, kind: 'core-loop', briefPath, prototypePath: changedPrototype.path });
   const loop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: loopCard.token, decision: 'APPROVED' });
   passed(submit('new-product', { ...definition, prototypeRef: changedPrototype,

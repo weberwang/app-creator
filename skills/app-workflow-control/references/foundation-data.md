@@ -5,7 +5,7 @@
 ## 走查与建模
 
 1. 对照已确认的需求、技术方案、现有工程与本期范围，选择至少一条真实业务流程并登记其标识和说明。沿流程核对数据的产生、读取、修改、交接和恢复，按适用范围补充中断、失败或重复操作。
-2. 找出跨模块、跨场景或跨会话需要共同理解的数据，确定权威所有者、写入入口和实际消费者。先判断能否复用已有实体、归入已有字段或由已有事实按需计算；确需独立身份、所有者、生命周期或恢复契约时才新增实体。
+2. 找出跨模块、跨场景或跨会话需要共同理解的业务事实，确定权威所有者、写入入口和实际消费者。按[实体建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)先复用现有记录、字段和计算规则。只有实际业务需要独立身份、权威状态归属或生命周期时，才登记独立实体。共享显示值由使用方沿用原数据来源。
 3. 在当前 FOUNDATION 的 `<evidenceRoot>/global-data.json` 登记所有适用的本期共享实体。不存在需要独立登记的共享实体时，保留 `records: []` 并填写 `noDataReason`，同时保留实际走查过的流程。
 4. 逐条核对实体的业务含义、身份、来源、权威所有者、读写入口、持久化方式、生命周期、消费者、核心字段和验收依据。将 `verification` 指向 `checkedFlows` 中已有流程的 ID，确保实体能追到真实场景。
 
@@ -69,19 +69,15 @@ FOUNDATION 正式进入实施时，控制器核对清单身份、流程、实体
 
 ## 阶段 5 模块引用
 
-同项目有已完成的标准 FOUNDATION 时，V1 模块方案在 `dataLayer.globalData` 指定它的工作项路径、冻结引用和本模块实际使用的实体。即使无需使用共享实体，也要绑定该清单并提供空列表的理由。
+V1 模块实际使用共享实体时，在 `dataLayer.globalData` 指定已完成的 FOUNDATION 工作项路径及所用实体版本。读取阶段 4 冻结清单的审阅结果，去掉 `entities` 中各项 `key` 的 `record:` 前缀得到 `id`，并沿用对应的 `sha256`。已有卡片可通过 `list_v1_entities` 和 `linkToken` 读取。
 
 ```json
 {
   "foundationWorkItemPath": ".workflow-control/work-items/foundation-main.json",
-  "ref": {
-    "path": ".workflow-control/evidence/foundation-main/global-data.json",
-    "sha256": "<冻结清单的实际 SHA-256>"
-  },
-  "recordIds": ["player-progress"]
+  "records": [{ "id": "player-progress", "sha256": "<冻结实体的实际 SHA-256>" }]
 }
 ```
 
-本模块未使用全局实体时，将 `recordIds` 设为 `[]` 并填写 `noDataReason`。其余本轮新增或实质变化的模块实体继续登记到 `dataLayer.records`，并按 [V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)处理。模块对共享字段只记录实际读取、计算和交接，不复制一份独立权威定义。
+本模块未使用全局实体时省略 `globalData`。其余本轮新增或实质变化的模块实体登记到 `dataLayer.records`，并按 [V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)处理。模块对共享字段记录实际读取、计算和交接，权威定义留在全局清单。
 
-若 V1 发现共享字段、所有者或恢复规则需要调整，回阶段 4 更新对应契约，再让所有受影响的模块核对引用和验收。共享契约未变化时，沿用已冻结的引用。
+若 V1 发现共享字段、所有者或恢复规则需要调整，回阶段 4 更新并重新冻结。只有引用了发生变化的实体的模块需要更新该引用并复核验收。清单目录、排版和其他实体的变更不影响当前实体摘要。

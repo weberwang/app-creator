@@ -58,7 +58,6 @@ export async function prepareWorldModule(fixture, work, additionalBaselines = []
     entries: kinds.map((kind) => ({ kind, id: `${kind}-one`, description: `测试 ${kind}`,
       acceptance: '满足方案', requirementId: 'fixture-requirement-1', command: 'node --version' })),
   });
-  plan.dataLayer.globalData = foundation.globalData;
   work.visual.modulePlanRef = fixture.write('spec/module-plan.json', plan);
   attachLevelAssembly(fixture, work);
 }
@@ -197,7 +196,6 @@ async function buildWorld3D(t, { stack = 'unity', fixture: existingFixture, befo
     levelAssembly: { scope: 'assembly', assemblySource: 'editor', entryPath: 'src/game/level.ts',
       representativeLevelId: 'fixture-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
   });
-  plan.dataLayer.globalData = foundation.globalData;
   work.visual.modulePlanRef = fixture.write('spec/module-plan.json', plan);
   attachLevelAssembly(fixture, work);
   await putJson(context.repo, context.workPath, work);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -10,6 +10,7 @@ import { initializeWork } from '../../skills/app-workflow-control/scripts/runtim
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
+import { approveGdd, gddSections, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
 
 /** 在隔离项目通过阶段 1，生成真实可校验的阶段 2 工件。 */
 async function fixture(t) {
@@ -51,11 +52,12 @@ async function fixture(t) {
   await advance(1, { conceptRef, grillingRef, grillingAfterUserMessageRef: 'user:concept',
     approval: { decision: 'APPROVED', targetRef: conceptRef, userMessageRef: 'user:concept', userText: '确认构想' } });
   const coreBrief = await put('docs/core.md', '启动原型，采矿达到目标后返回船舱，观察结算反馈。');
-  const prototype = await put('prototype/start.html', '<title>轨道采矿原型</title>');
+  const prototype = await put('prototype/start.html', prototypeHtml);
   const monetizationBrief = await put('docs/monetization.md', '本版推荐暂无商业化，以完整免费循环验证核心体验。');
   const core = { kind: 'core-loop', briefPath: coreBrief.path, prototypePath: prototype.path };
   const monetization = { kind: 'monetization', briefPath: monetizationBrief.path };
-  return { repo, workItemPath, put, advance, core, monetization, coreBrief, prototype,
+  const productRef = await put('docs/product.md', gddText());
+  return { repo, workItemPath, put, advance, core, monetization, coreBrief, prototype, productRef,
     /** 展示新卡或只读回看当前稿。 */
     card: (target, name = SHOW_STAGE2_REVIEW) => callStage2ReviewTool(repo, name, { workItemPath, ...target }),
     /** 模拟卡片用户提交，业务凭据由持久层生成。 */
@@ -64,12 +66,16 @@ async function fixture(t) {
 }
 
 test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片失效', async (t) => {
-  const { repo, workItemPath, card, submit, put, core, monetization, prototype } = await fixture(t);
+  const { repo, workItemPath, card, submit, put, core, monetization, prototype, productRef } = await fixture(t);
   await assert.rejects(card({ ...core, prototypePath: undefined }), /须提供原型路径/);
   const modeCard = await card(monetization);
   assert.deepEqual(modeCard.options.map(({ id }) => id), ['iap', 'ads', 'hybrid', 'none']);
+  await assert.rejects(card(core), /GDD|确认|试玩/);
+  await approveGdd(repo, workItemPath, productRef.path);
   const loopCard = await card(core);
   assert.deepEqual(loopCard.prototypeRef, prototype);
+  assert.equal(loopCard.prototypeHtml, prototypeHtml);
+  assert.equal(modeCard.prototypeHtml, undefined);
   assert.equal(loopCard.options, undefined);
   await transitionWork({ repo, workItem: workItemPath, to: 'BLOCKED', args: { reason: '等待两项审阅' } });
   await assert.rejects(submit(modeCard, { decision: 'APPROVED' }), /选择有效的盈利模式/);
@@ -80,7 +86,7 @@ test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片�
   assert.equal((await card(core, 'read_stage2_review')).decision, 'PENDING');
   await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' }), /已有审阅决定/);
 
-  await put(prototype.path, '<title>轨道采矿原型修订版</title>');
+  await put(prototype.path, prototypeHtml.replace('采矿原型', '采矿原型修订版'));
   await assert.rejects(submit(loopCard, { decision: 'APPROVED' }), /原型或轮次已变化/);
   const revised = await card(core);
   const rejected = await submit(revised, { decision: 'REJECTED', feedback: '补充结算提示' });
@@ -90,16 +96,18 @@ test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片�
 });
 
 test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利模式凭据', async (t) => {
-  const { card, submit, put, advance, core, monetization, coreBrief, prototype } = await fixture(t);
+  const { repo, workItemPath, card, submit, put, advance, core, monetization, coreBrief, prototype, productRef } = await fixture(t);
   const mode = await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'ads' });
+  const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   const loop = await submit(await card(core), { decision: 'APPROVED' });
   const spec = {
-    productRef: await put('docs/product.md', '本版为广告模式，核心循环免费。'),
+    productRef,
     prototypeRef: prototype,
-    gameLoop: { start: '进入矿区', action: '收集矿石', resolution: '返回船舱', feedback: '显示结算', result: '矿石入库' },
+    gameLoop: { start: '进入矿区', action: '收集矿石', resolution: '返回船舱', feedback: '显示结算', result: '矿石入库', next: '再次出发' },
     approval: loop.approval,
     monetizationReview: mode.approval,
   };
+  spec.gddReviews = gddReviews;
   assert.deepEqual(loop.approval.reviewRef, coreBrief);
   await assert.rejects(advance(2, { ...spec, monetizationReview: { ...mode.approval, selectedId: 'none' } }), /实际选择/);
   await assert.rejects(advance(2, { ...spec, approval: { ...loop.approval, cardDecisionRef: mode.decisionRef } }), /卡片决定.*不匹配/);
@@ -112,13 +120,15 @@ test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利�
 });
 
 test('单卡重置盈利模式只作废当前决定，核心循环继续有效', async (t) => {
-  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype } = await fixture(t);
+  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype, productRef } = await fixture(t);
   const modeCard = await card(monetization);
   const mode = await submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' });
+  const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   const loop = await submit(await card(core), { decision: 'APPROVED' });
   const work = loadWork(repo, workItemPath);
   const results = listProjectWorkshopReviewResults(repo, workItemPath, work);
-  assert.deepEqual(results.map(({ title, decision }) => [title, decision]), [['盈利模式', 'APPROVED'], ['核心循环试玩', 'APPROVED']]);
+  assert.deepEqual(results.filter(({ kind }) => ['monetization', 'core-loop'].includes(kind))
+    .map(({ title, decision }) => [title, decision]), [['盈利模式', 'APPROVED'], ['核心循环试玩', 'APPROVED']]);
   const chosen = results.find(({ title }) => title === '盈利模式');
   assert.equal(chosen.resettable, true);
   await withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen));
@@ -128,10 +138,11 @@ test('单卡重置盈利模式只作废当前决定，核心循环继续有效',
   await assert.rejects(withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen)), /变化/);
 
   const spec = {
-    productRef: await put('docs/reset-product.md', '验证单卡重置。'), prototypeRef: prototype,
-    gameLoop: { start: '进入矿区', action: '收集矿石', resolution: '返回船舱', feedback: '显示结算', result: '矿石入库' },
+    productRef, prototypeRef: prototype,
+    gameLoop: { start: '进入矿区', action: '收集矿石', resolution: '返回船舱', feedback: '显示结算', result: '矿石入库', next: '再次出发' },
     approval: loop.approval, monetizationReview: mode.approval,
   };
+  spec.gddReviews = gddReviews;
   await assert.rejects(advance(2, spec), /重置后须重新确认/);
   await assert.rejects(advance(2, { ...spec, monetizationReview: undefined }), /重置后须重新确认/);
   await put(monetization.briefPath, '修订后的盈利模式说明');
@@ -141,4 +152,85 @@ test('单卡重置盈利模式只作废当前决定，核心循环继续有效',
   await advance(2, { ...spec, monetizationReview: freshMode.approval });
   const history = listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath));
   assert.ok(history.every(({ resettable }) => !resettable));
+});
+
+test('逐章确认及持续游玩复审绑定当前产品文档', async (t) => {
+  const { card, submit, put, advance, core, prototype } = await fixture(t);
+  let productRef = await put('docs/product.md', gddText());
+  const target = (kind) => ({ kind, briefPath: productRef.path });
+  const spec = {
+    productRef, prototypeRef: prototype,
+    gameLoop: { start: '进场', action: '采矿', resolution: '撤离', feedback: '显示奖励', result: '保存奖励', next: '再次出发' },
+  };
+  await assert.rejects(card(core), /GDD|确认|试玩/);
+  await assert.rejects(advance(2, spec));
+  await assert.rejects(card(target('gdd-replayability')));
+  const approvals = {};
+  for (const [kind] of gddSections.slice(0, -1)) {
+    const selected = await card(target(kind));
+    approvals[kind] = (await submit(selected, { decision: 'APPROVED' })).approval;
+  }
+  const lastCard = await card(target('gdd-replayability'));
+  const rejected = await submit(lastCard, { decision: 'REJECTED', feedback: '请一起讨论新的策略变化' });
+  assert.equal(rejected.feedback, '请一起讨论新的策略变化');
+  await assert.rejects(card(core), /GDD|确认|试玩/);
+  await assert.rejects(advance(2, { ...spec, gddReviews: approvals }));
+
+  // 修改一个章节后，仅复审受影响内容和最终整份文档。
+  productRef = await put(productRef.path, gddText('增加装备组合及其解锁规则。'));
+  const unchanged = await card(target('gdd-positioning'), 'read_stage2_review');
+  assert.deepEqual(unchanged.approval, approvals['gdd-positioning']);
+  const revised = await submit(await card(target('gdd-rules')), { decision: 'APPROVED' });
+  approvals['gdd-rules'] = revised.approval;
+  const finalCard = await card(target('gdd-replayability'));
+  approvals['gdd-replayability'] = (await submit(finalCard, { decision: 'APPROVED' })).approval;
+  await assert.rejects(advance(2, { ...spec, productRef, gddReviews: { ...approvals, 'gdd-rules': undefined } }));
+  const loop = await submit(await card(core), { decision: 'APPROVED' });
+  const done = await advance(2, { ...spec, productRef, approval: loop.approval, gddReviews: approvals });
+  assert.match(done.metadata.progress, /^进度 3·/);
+});
+
+test('最终试玩只接受可操作 HTML，并绑定当前 GDD 决定和原型版本', async (t) => {
+  const { repo, workItemPath, put, card, submit, advance, core, productRef, prototype } = await fixture(t);
+  const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
+  for (const [path, content] of [
+    ['prototype/notes.md', '# 按键说明'],
+    ['prototype/empty.html', '<!doctype html><html><body><p>只有文字</p></body></html>'],
+    ['prototype/script.html', '<script>document.body.textContent = "开始"</script>'],
+    ['prototype/external.html', '<!doctype html><html><body><button>采矿</button><script src="game.js"></script></body></html>'],
+    ['prototype/module-import.html', '<!doctype html><html><body><button>采矿</button><script type="module">import "./game.js";</script></body></html>'],
+  ]) {
+    await put(path, content);
+    await assert.rejects(card({ ...core, prototypePath: path }), /HTML|html|原型|脚本/);
+  }
+  const pending = await card(core);
+  assert.equal(pending.prototypeHtml, prototypeHtml);
+  const approved = await submit(pending, { decision: 'APPROVED' });
+  const receipt = JSON.parse(await readFile(join(repo, approved.decisionRef.path), 'utf8'));
+  assert.deepEqual(receipt.basis.gddDecisionRef, gddReviews['gdd-replayability'].cardDecisionRef);
+  const spec = {
+    productRef, prototypeRef: prototype, gddReviews, approval: approved.approval,
+    gameLoop: { start: '进场', action: '采矿', resolution: '撤离', feedback: '显示奖励', result: '保存奖励', next: '再次出发' },
+  };
+
+  // 文档变化后旧试玩不能作为新定稿的通过凭据。
+  const revisedRef = await put(productRef.path, gddText('增加装备组合及其解锁规则。'));
+  await assert.rejects(advance(2, { ...spec, productRef: revisedRef }), /GDD|SHA-256|确认|试玩/);
+  await assert.rejects(card(core), /GDD|确认|试玩/);
+  const revisedGdd = { ...gddReviews };
+  const revisedRule = await card({ kind: 'gdd-rules', briefPath: productRef.path });
+  revisedGdd['gdd-rules'] = (await submit(revisedRule, { decision: 'APPROVED' })).approval;
+  const revisedFinal = await card({ kind: 'gdd-replayability', briefPath: productRef.path });
+  revisedGdd['gdd-replayability'] = (await submit(revisedFinal, { decision: 'APPROVED' })).approval;
+  await assert.rejects(advance(2, { ...spec, productRef: revisedRef, gddReviews: revisedGdd }), /GDD|确认|试玩/);
+  const current = await card(core);
+  assert.notEqual(current.reviewVersion, pending.reviewVersion);
+  await assert.rejects(submit(pending, { decision: 'APPROVED' }), /变化|GDD|确认/);
+  const revisedLoop = await submit(current, { decision: 'APPROVED' });
+  await put(prototype.path, prototypeHtml.replace('采矿原型', '新采矿原型'));
+  await assert.rejects(advance(2, { ...spec, productRef: revisedRef, gddReviews: revisedGdd, approval: revisedLoop.approval }), /SHA-256|原型/);
+  const updatedPrototype = await put(prototype.path, prototypeHtml.replace('采矿原型', '新采矿原型'));
+  const newLoop = await submit(await card(core), { decision: 'APPROVED' });
+  assert.match((await advance(2, { ...spec, productRef: revisedRef, prototypeRef: updatedPrototype,
+    gddReviews: revisedGdd, approval: newLoop.approval })).metadata.progress, /^进度 3·/);
 });

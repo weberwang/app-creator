@@ -62,7 +62,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
       composition.push('按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 核对同一显示对象的可见状态。多状态用文字草图按状态送审，单状态需求直接写进方案。');
-      composition.push('按 skills/app-creator-workflow/references/module-entity-review.md 登记实体定义，调用一次 show_v1_entity 打开模块审阅卡片，按标签查看全部实体并分别确认。有修改时调整关联方案并在同一面板复核。没有需登记或保留的实体定义时将 records 留空并填写 noDataReason；需要封存时由用户最终确认。');
+      composition.push('按 skills/app-creator-workflow/references/workflow.md#module-data-layer 优先复用现有实体、字段、计算规则和局部状态。仅登记确需独立建模的实体，并只引用实际使用的全局实体。有需送审的实体时调用一次 show_v1_entity，在原卡修改与复核。没有需登记的实体时将 records 留空并填写 noDataReason；已有审阅记录的按记录完成最终确认。');
     }
   }
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。

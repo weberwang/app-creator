@@ -248,53 +248,92 @@ test('V1 发现共享需求后可以定向重开已经完成的基础工程', as
   assert.ok((await readFile(join(repo, dataPath))).length);
 });
 
-test('V1 必须引用同项目已冻结实体，拒绝错误标识和重复本地实体', async (t) => {
-  const { repo, workPath, work } = await setup(t);
-  await putFoundationDataFixture(repo, work, [sharedRecord()]);
+/** 以真实卡片确认并冻结数据，工程阶段结果用夹具预置。 */
+async function freezeSharedFixture(repo, workPath, records) {
+  let work = await readWork(repo, workPath);
+  if (work.globalState === 'RETURN') {
+    await transitionWork({ repo, workItem: workPath, to: 'PROPOSAL', args: { 'return-resolution': '更新共享契约' } });
+    work = await readWork(repo, workPath);
+    work.gateStatus.F2 = 'PASS';
+    await putJson(repo, workPath, work);
+    await transitionWork({ repo, workItem: workPath, to: 'REVIEW', args: {} });
+    work = await readWork(repo, workPath);
+  }
+  // 回退轮次必须使用新实施包路径，避免重新绑定控制器已作废的引用。
+  await bindImplementation({ repo, work, workPath, stage: work.returnRecord ? 'foundation-refreeze' : 'foundation' });
+  await putFoundationDataFixture(repo, work, records);
   const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
   await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, planSha256: card.planSha256, action: 'finalize' });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   const foundation = await readWork(repo, workPath);
   foundation.globalState = 'COMPLETE';
   await putJson(repo, workPath, foundation);
+  return { foundation, records: card.entities.map(({ key, sha256 }) => ({ id: key.slice('record:'.length), sha256 })) };
+}
+
+test('V1 仅引用实际消费的已冻结实体，拒绝错误版本、重复 ID 和重复定义', async (t) => {
+  const { repo, workPath } = await setup(t);
+  const { foundation, records } = await freezeSharedFixture(repo, workPath, [sharedRecord()]);
   const created = await initializeWork({ repo, args: { id: 'page', stack: 'flutter', type: 'PAGE',
     objective: '显示进度', 'project-id': foundation.projectId } });
   const module = await readWork(repo, created.metadata.workItemPath);
-  const reference = { foundationWorkItemPath: workPath, ref: foundation.globalDataRef, recordIds: ['player'] };
+  const reference = { foundationWorkItemPath: workPath, records };
   const plan = { dataLayer: { records: [], globalData: reference } };
   assert.doesNotThrow(() => assertModuleGlobalData(repo, module, plan));
-  assert.throws(() => assertModuleGlobalData(repo, module, { dataLayer: { records: [] } }), /须核对阶段 4/);
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, { dataLayer: { records: [] } }));
   assert.throws(() => assertModuleGlobalData(repo, module, {
-    dataLayer: { records: [], globalData: { ...reference, recordIds: ['missing'] } },
-  }), /未登记或重复/);
+    dataLayer: { records: [], globalData: { ...reference, records: [] } },
+  }), /无共享依赖时省略/);
+  assert.throws(() => assertModuleGlobalData(repo, module, {
+    dataLayer: { records: [], globalData: { ...reference, records: [{ ...records[0], id: 'missing' }] } },
+  }), /未登记的全局实体 missing/);
+  assert.throws(() => assertModuleGlobalData(repo, module, {
+    dataLayer: { records: [], globalData: { ...reference, records: [{ ...records[0], sha256: '0'.repeat(64) }] } },
+  }), /冻结版本不一致/);
+  assert.throws(() => assertModuleGlobalData(repo, module, {
+    dataLayer: { records: [], globalData: { ...reference, records: [...records, ...records] } },
+  }), /ID 重复/);
   assert.throws(() => assertModuleGlobalData(repo, module, {
     dataLayer: { records: [{ id: 'player' }], globalData: reference },
   }), /已由阶段 4 定义/);
   assert.throws(() => assertModuleGlobalData(repo, { ...module, projectId: 'other-project' }, plan), /同项目/);
 });
 
-test('V1 数据与视觉基线绑定同一个基础工程，自定义基础路径也须核对数据', async (t) => {
-  const { repo, workPath, work, dataPath } = await setup(t);
-  work.globalDataRef = await frozenReview(repo, dataPath);
-  work.globalState = 'COMPLETE';
-  await putJson(repo, workPath, work);
+test('共享清单重新冻结后，只失效发生变化的实体引用', async (t) => {
+  const { repo, workPath } = await setup(t);
+  const player = sharedRecord();
+  const settings = { ...sharedRecord(), id: 'settings', name: '设置', meaning: '记录音量' };
+  const initial = await freezeSharedFixture(repo, workPath, [player, settings]);
+  const module = { projectId: initial.foundation.projectId, stack: initial.foundation.stack };
+  const plan = { dataLayer: { records: [], globalData: { foundationWorkItemPath: workPath, records: [initial.records[0]] } } };
+  await transitionWork({ repo, workItem: workPath, to: 'RETURN',
+    args: { reason: '调整共享设置', 'affected-scope': 'global-data' } });
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, { dataLayer: { records: [] } }));
+  assert.throws(() => assertModuleGlobalData(repo, module, plan), /已完成的基础工程/);
+  const updated = await freezeSharedFixture(repo, workPath, [player, { ...settings, meaning: '记录音量和字幕' }]);
+  assert.notEqual(updated.foundation.globalDataRef.path, initial.foundation.globalDataRef.path);
+  assert.notEqual(updated.foundation.globalDataRef.sha256, initial.foundation.globalDataRef.sha256);
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, plan));
+  assert.throws(() => assertModuleGlobalData(repo, module, {
+    dataLayer: { records: [], globalData: { foundationWorkItemPath: workPath, records: [initial.records[1]] } },
+  }), /全局实体 settings 与阶段 4 冻结版本不一致/);
+});
+
+test('V1 使用共享数据时核对基础视觉来源，无共享依赖时可省略引用', async (t) => {
+  const { repo, workPath } = await setup(t);
+  const { foundation: work, records } = await freezeSharedFixture(repo, workPath, [sharedRecord()]);
   const other = await initializeWork({ repo, args: { id: 'other-foundation', stack: work.stack, type: 'FOUNDATION',
     objective: '另一基础工程', 'project-id': work.projectId } });
   const otherPath = other.metadata.workItemPath;
-  const otherFoundation = await readWork(repo, otherPath);
-  const otherDataPath = await putFoundationDataFixture(repo, otherFoundation);
-  otherFoundation.globalDataRef = await frozenReview(repo, otherDataPath);
-  otherFoundation.globalState = 'COMPLETE';
-  await putJson(repo, otherPath, otherFoundation);
   const visualPath = await putJson(repo, 'fixtures/foundation-visual.json', {
     schemaVersion: '1.0', foundationWorkItemPath: workPath, projectId: work.projectId, stack: work.stack, baselines: [],
   });
   const module = { projectId: work.projectId, stack: work.stack, foundationVisualRef: await frozenReview(repo, visualPath) };
-  const reference = { foundationWorkItemPath: otherPath, ref: otherFoundation.globalDataRef,
-    recordIds: [], noDataReason: '模块没有共享实体' };
+  const reference = { foundationWorkItemPath: otherPath, records };
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, { dataLayer: { records: [] } }));
   assert.throws(() => assertModuleGlobalData(repo, module, { dataLayer: { records: [], globalData: reference } }), /基础工程|视觉/);
   assert.doesNotThrow(() => assertModuleGlobalData(repo, module, { dataLayer: { records: [], globalData: {
-    ...reference, foundationWorkItemPath: workPath, ref: work.globalDataRef,
+    ...reference, foundationWorkItemPath: workPath,
   } } }));
 
   const customPath = 'custom/foundation.json';
@@ -302,8 +341,8 @@ test('V1 数据与视觉基线绑定同一个基础工程，自定义基础路�
   await putJson(repo, visualPath, { schemaVersion: '1.0', foundationWorkItemPath: customPath,
     projectId: work.projectId, stack: work.stack, baselines: [] });
   const customModule = { ...module, foundationVisualRef: await frozenReview(repo, visualPath) };
-  assert.throws(() => assertModuleGlobalData(repo, customModule, { dataLayer: { records: [] } }), /全局|基础工程/);
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, customModule, { dataLayer: { records: [] } }));
   assert.doesNotThrow(() => assertModuleGlobalData(repo, customModule, { dataLayer: { records: [], globalData: {
-    ...reference, foundationWorkItemPath: customPath, ref: work.globalDataRef,
+    ...reference, foundationWorkItemPath: customPath,
   } } }));
 });

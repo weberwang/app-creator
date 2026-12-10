@@ -60,7 +60,7 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 3. 为目标变化写出可观察结果。仅在相关时描述应用关键任务流或游戏核心循环，不为局部功能增量重写无关产品循环。游戏新项目或机制变化按[游戏特点识别](../app-domain-toolkit/references/game-characteristics.md#identify)在现有 GDD 中关联实际特点、规则、风险与验收预期，交接 V1 优先验证项及 QA 用例；混合类型按机制组合，既有事实直接复用。
    有可见内容时按[共同体验与视觉依据](../app-asset-workflow/references/interface-intent.md#design-basis)在本批已有规格中补齐用户行为、压力、适用状态及约束，核实已有能力与遗漏冲突；说明关键方案如何服务主任务及其代价，形成可执行视觉方向和制作输入。源事实、代理选择与待验证假设分开；默认自行完成有依据的设计判断，实质范围、成本或体验取舍才澄清，不把基础设计问题交给用户发现。
    原型进入设计前按[验证依据与正式设计交接](../app-creator-workflow/references/readable-functional-prototype.md#design-handoff)分离测试夹具、代表性内容与正式依据，说明关键内容的用户用途、出现条件及保留／调整理由；只记录本批关键取舍，已有有效决定与验证直接复用，不把测试便利性当作产品信息层级。
-   创意与核心循环方案形成后，按[体验方案审查](../app-experience-review/SKILL.md)结合[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)推演体验，提出影响设计选择的具体问题，并区分推演假设与实际观察。从零游戏在阶段 2 只做[核心循环验证](../app-creator-workflow/references/workflow.md#optional-core-gameplay-check)，例如观察玩家第二轮是否根据第一轮反馈改变选择；取得人工确认后交接。V1 引用有效证据并安排本模块的实现验收。
+   创意与核心循环方案形成后，按[体验方案审查](../app-experience-review/SKILL.md)结合[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)推演体验，提出影响设计选择的具体问题，并区分推演假设与实际观察。从零游戏在阶段 2 做[完整循环试玩](../app-creator-workflow/references/workflow.md#optional-core-gameplay-check)，取得人工确认后交接。V1 引用有效证据并安排本模块的实现验收。
 4. 按[策划范围与验收约定](../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)整理新产品必要能力与不做项，或既有策划中受影响的规则、内容、状态、依赖和回归条件。涉及游戏关卡、波次、谜题或任务内容时，按[关卡与内容生产](../app-domain-toolkit/references/game-content-playtesting.md#levels)明确本批目标、机制依赖、难度来源和完成/失败/恢复，沿用现有 GDD 清单，不把每关机械拆成场景或新增机制。
    游戏包含叙事、任务对白或分支选择时，按[游戏叙事与分支对话](references/game-narrative.md)整理人物目标、节点条件、选择后果和可验证的恢复路径；无相关需求时跳过。
    按[游戏广告与反馈交接](../app-creator-workflow/references/domain-production.md#游戏策划中的广告与反馈)沿玩家路径记录广告处置、适用点位及关键事件的反馈目标，交接目标版本的功能范围与工程和人工验收条件。
@@ -69,6 +69,10 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
    游戏需要声音反馈时，按[音效设计](../app-audio/references/sfx-production.md#design)在既有 GDD／音频计划中交接事件语义、体验与声音风格依据、使用频率及代表样本范围；与关卡／场景设计共享材质、区域、地标和镜头信息，不默认给每个操作添加声音。
    非游戏客户端仅在需求包含音频时按[App 音频工作流](../app-domain-toolkit/references/app-audio.md)确定用途、本批方案、代表路径及前后台策略；播放／录音功能与必要声音素材分开安排，不默认增加点击音或背景音乐，无需求则跳过。
 6. 提交新产品简报或既有GDD的差异更新，保留对应工件结构，列出未决决定、来源证据与可复现验收方式；避免把假设写成已批准需求。
+
+从零游戏的阶段 2 按[游戏产品审阅](../app-workflow-control/references/game-project-stages.md#stage-2-product-review)将 GDD 七项逐项交用户确认，再单独确认持续游玩设计，最后在卡片内试玩完整 HTML 原型。试玩证据与验收项先确认拟验证路径、预期和记录方式，实际观察在独立试玩记录中回填。说明持续游玩机制出现的位置、吸引玩家再次游玩的理由和试玩验证方式。缺少可信亮点时，结合游戏题材与用户讨论具体候选、收益和边界，将决定写回 GDD 并复审受影响项。试玩影响产品决定时更新受影响章节和持续游玩设计，再重新试玩。实际留存效果在取得长期观察前保持待验证。
+
+非游戏项目的阶段 2 按同一[产品审阅流程](../app-workflow-control/references/game-project-stages.md#stage-2-product-review)逐项确认 PRD，最后确认谁在什么情境遇到什么问题、哪个具体设计在哪一步提供何种价值，以及如何观察验证。价值尚不可信时，与用户讨论具体方案、收益和边界，决定后写回 PRD 并复审受影响项。
 
 ## 关键边界
 

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
-import { assertFinalizedModuleEntityReview, entityReviewDesignSha256 } from './module-entity-review.mjs';
+import { assertFinalizedModuleEntityReview, entityReviewDesignSha256, moduleReviewEntities } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 
 /** 只有正式阶段 4 建立全局契约，本地轻量修复继续使用已有依据。 */
@@ -123,17 +123,6 @@ function sameFoundation(work, source) {
     && source.gameProjectRef?.path === work.gameProjectRef?.path;
 }
 
-/** 判断模块是否已有需要引用的标准基础工程，独立小任务无需人为造上游。 */
-function hasProjectFoundation(repo, work) {
-  const directory = repoPath(repo, '.workflow-control/work-items').absolute;
-  if (!existsSync(directory)) return false;
-  return readdirSync(directory, { withFileTypes: true }).some((entry) => {
-    if (!entry.isFile() || !entry.name.endsWith('.json')) return false;
-    try { return sameFoundation(work, readJson(repo, `.workflow-control/work-items/${entry.name}`, '基础工程工作项')); }
-    catch { return false; }
-  });
-}
-
 /** 模块已有正式基础视觉来源时，数据与视觉必须引用同一个基础工作项。 */
 function visualFoundationPath(repo, work) {
   if (!work.foundationVisualRef) return null;
@@ -143,14 +132,16 @@ function visualFoundationPath(repo, work) {
   return fileIdentityKey(repo, foundationWorkItemPath);
 }
 
-/** V1 显式引用已确认的共享记录，仅登记模块私有定义，不能重复定义全局 ID。 */
+/** 只核对模块实际使用的已冻结实体，允许其他共享实体独立演进。 */
 export function assertModuleGlobalData(repo, work, plan) {
   const source = plan.dataLayer?.globalData;
-  const visualFoundation = visualFoundationPath(repo, work);
-  if (source === undefined && !visualFoundation && !hasProjectFoundation(repo, work)) return;
-  if (!source || typeof source.foundationWorkItemPath !== 'string' || !source.ref) {
-    throw new WorkflowError('V1 须核对阶段 4 全局数据并登记 dataLayer.globalData', 'GLOBAL_DATA_REQUIRED');
+  if (source === undefined) return;
+  if (!source || typeof source.foundationWorkItemPath !== 'string' || !source.foundationWorkItemPath.trim()
+    || !Array.isArray(source.records) || !source.records.length) {
+    throw new WorkflowError('V1 全局引用须登记来源和实际使用的实体；无共享依赖时省略 dataLayer.globalData', 'GLOBAL_DATA_REQUIRED');
   }
+  indexItems(source.records, 'V1 引用的全局实体');
+  const visualFoundation = visualFoundationPath(repo, work);
   if (visualFoundation && fileIdentityKey(repo, source.foundationWorkItemPath) !== visualFoundation) {
     throw new WorkflowError('V1 全局数据必须与基础视觉绑定同一个基础工程', 'GLOBAL_DATA_REQUIRED');
   }
@@ -158,19 +149,15 @@ export function assertModuleGlobalData(repo, work, plan) {
   if (!sameFoundation(work, foundation) || foundation.globalState !== 'COMPLETE') {
     throw new WorkflowError('V1 全局数据来源须为同项目、同架构且已完成的基础工程', 'GLOBAL_DATA_REQUIRED');
   }
-  const { plan: global, ref } = assertFrozenFoundationData(repo, foundation);
-  if (source.ref.sha256 !== ref.sha256 || typeof source.ref.path !== 'string'
-    || fileIdentityKey(repo, source.ref.path) !== fileIdentityKey(repo, ref.path)) {
-    throw new WorkflowError('V1 引用的全局数据与阶段 4 冻结版本不一致', 'GLOBAL_DATA_REQUIRED');
+  const { plan: global } = assertFrozenFoundationData(repo, foundation);
+  const entities = moduleReviewEntities(global);
+  // 使用审阅卡已提供的实体摘要，证据目录和无关实体的变化无需刷新模块方案。
+  for (const { id, sha256 } of source.records) {
+    const entity = entities.get(`record:${id}`);
+    if (!entity) throw new WorkflowError(`V1 引用了未登记的全局实体 ${id}`, 'GLOBAL_DATA_REQUIRED');
+    if (entity.sha256 !== sha256) throw new WorkflowError(`V1 引用的全局实体 ${id} 与阶段 4 冻结版本不一致`, 'GLOBAL_DATA_REQUIRED');
   }
-  const globalIds = new Set(global.dataLayer.records.map(({ id }) => id));
-  if (!Array.isArray(source.recordIds) || new Set(source.recordIds).size !== source.recordIds.length
-    || source.recordIds.some((id) => !globalIds.has(id))) {
-    throw new WorkflowError('V1 全局实体引用含未登记或重复的 ID', 'GLOBAL_DATA_REQUIRED');
-  }
-  if (!source.recordIds.length) requiredText(source.noDataReason, 'V1 未使用全局实体的理由');
-  else if (source.noDataReason !== undefined) throw new WorkflowError('引用了全局实体时请移除 noDataReason', 'GLOBAL_DATA_REQUIRED');
   const duplicate = Array.isArray(plan.dataLayer.records) && plan.dataLayer.records.find((record) =>
-    typeof record?.id === 'string' && globalIds.has(record.id.trim()));
+    typeof record?.id === 'string' && entities.has(`record:${record.id.trim()}`));
   if (duplicate) throw new WorkflowError(`V1 实体 ${duplicate.id} 已由阶段 4 定义，请引用全局实体`, 'GLOBAL_DATA_REQUIRED');
 }
