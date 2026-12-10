@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { access, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { callStage5ReviewTool, listGenericWorkshopReviewResults, resetGenericWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
@@ -10,6 +10,7 @@ import { initializeWork } from '../../skills/app-workflow-control/scripts/runtim
 import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 /** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
 async function setup(t, { type = 'PAGE', stack } = {}) {
@@ -25,24 +26,42 @@ async function setup(t, { type = 'PAGE', stack } = {}) {
   const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
   await putJson(repo, workPath, work);
   const manifestPath = 'approval/input.json';
-  const imagePath = 'approval/screen.png';
-  const image = syntheticDesignPng('审阅项');
-  await mkdir(dirname(join(repo, imagePath)), { recursive: true });
-  await writeFile(join(repo, imagePath), image);
+  const { item: diagram, image, diagramPath } = await createModuleDiagramFixture(repo);
   const reportPath = await put(repo, 'approval/report.txt', '测试仅提供实际文件作为证据');
   const manifest = {
     schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
     reviewId: 'module', title: '模块方案', mode: 'all',
-    items: [{ id: 'main', title: '实际画面', description: '检查状态入口', image: await frozenReview(repo, imagePath),
-      artifacts: [await frozenReview(repo, reportPath)] }],
+    items: [{ ...diagram, artifacts: [...diagram.artifacts, await frozenReview(repo, reportPath)] }],
   };
   /** 同一组工具以项目当前工作目录解析路径。 */
   const call = (name, args = { workItemPath: workPath, manifestPath }) => callStage5ReviewTool(repo, name, args);
   /** 同一审阅标识可以对应不同送审版本。 */
   const save = (patch = {}, path = manifestPath) => putJson(repo, path, { ...manifest, ...patch });
   await save();
-  return { repo, work, workPath, reportPath, manifestPath, manifest, image, call, save };
+  return { repo, work, workPath, reportPath, manifestPath, manifest, image, diagramPath, call, save };
 }
+
+test('V1 模块方案须在首项呈现完整设计图并冻结可编辑源', async (t) => {
+  const { repo, manifest, image, diagramPath, call, save } = await setup(t);
+  const diagram = manifest.items[0];
+  await save({ mode: 'select-one' });
+  await assert.rejects(call('show_stage5_review'), /模块|整卡|整组/);
+  await save({ items: [{ id: 'other', title: '其他资料' }, diagram] });
+  await assert.rejects(call('show_stage5_review'), /模块设计图/);
+  const { image: _image, ...withoutImage } = diagram;
+  await save({ items: [withoutImage] });
+  await assert.rejects(call('show_stage5_review'), /模块设计图/);
+  await save({ items: [{ ...diagram, artifacts: diagram.artifacts.filter(({ path }) => !path.endsWith('.drawio')) }] });
+  await assert.rejects(call('show_stage5_review'), /模块设计图/);
+  await save();
+  const card = await call('show_stage5_review');
+  assert.equal(card.items[0].id, 'module-design-diagram');
+  assert.deepEqual(call('read_stage5_review_image', { token: card.token, itemId: diagram.id }), {
+    mimeType: 'image/png', data: image.toString('base64'),
+  });
+  await put(repo, diagramPath, '<mxGraphModel><root/></mxGraphModel>');
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /变化/);
+});
 
 test('通用卡片在适用阶段送审，用户决定不会推进工作项', async (t) => {
   const { repo, work, workPath, call, save } = await setup(t);
@@ -116,16 +135,17 @@ test('通用卡片安全渲染经摘要核验的 Markdown 方案与子项', asyn
   const path = await put(repo, 'approval/plan.md', '# 方案\n\n| 属性 | 值 |\n| --- | --- |\n| 状态 | 完成 |\n\n<script>禁止执行</script>');
   const artifact = await frozenReview(repo, path);
   await save({ items: [{ ...manifest.items[0], description: '**交互说明**',
-    artifacts: [artifact], children: [{ id: 'child', title: '流程', description: '*填写表单*', artifacts: [artifact] }] }] });
+    artifacts: [...manifest.items[0].artifacts, artifact], children: [{ id: 'child', title: '流程', description: '*填写表单*', artifacts: [artifact] }] }] });
   const card = await call('show_stage5_review');
   assert.match(card.items[0].descriptionHtml, /<strong>交互说明<\/strong>/);
-  assert.match(card.items[0].artifacts[0].html, /<table>/);
-  assert.match(card.items[0].artifacts[0].html, /&lt;script&gt;/);
-  assert.doesNotMatch(card.items[0].artifacts[0].html, /<script>/);
+  const rendered = card.items[0].artifacts.find(({ path: artifactPath }) => artifactPath === path).html;
+  assert.match(rendered, /<table>/);
+  assert.match(rendered, /&lt;script&gt;/);
+  assert.doesNotMatch(rendered, /<script>/);
   assert.match(card.items[0].children[0].descriptionHtml, /<em>填写表单<\/em>/);
   await put(repo, path, '替换后的内容');
   // 逐图读取绑定图片本身，不应反复读取与图片无关的 Markdown 附件。
-  const image = await call('read_stage5_review_image', { token: card.token, itemId: 'main' });
+  const image = await call('read_stage5_review_image', { token: card.token, itemId: 'module-design-diagram' });
   assert.equal(image.mimeType, 'image/png');
   await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /变化/);
 });
@@ -253,7 +273,7 @@ test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效',
   ] };
   await save(variant);
   const initial = await call('show_stage5_review');
-  const preview = call('read_stage5_review_image', { token: initial.token, itemId: 'main' });
+  const preview = call('read_stage5_review_image', { token: initial.token, itemId: 'module-design-diagram' });
   assert.equal(preview.mimeType, 'image/png');
   assert.deepEqual(Buffer.from(preview.data, 'base64'), image);
   await assert.rejects(call('submit_stage5_review', { token: initial.token, decision: 'APPROVED' }), /选择一个审阅项/);
@@ -291,7 +311,7 @@ test('V4 通过同一卡片提供实际 GIF 文件', async (t) => {
   await writeFile(join(repo, path), gif);
   await save({ stage: 'V4', kind: 'asset-review', items: [{ ...manifest.items[0], image: await frozenReview(repo, path) }] });
   const card = await call('show_v4_asset_review');
-  assert.deepEqual(call('read_stage5_review_image', { token: card.token, itemId: 'main' }), {
+  assert.deepEqual(call('read_stage5_review_image', { token: card.token, itemId: 'module-design-diagram' }), {
     mimeType: 'image/gif', data: gif.toString('base64'),
   });
 });

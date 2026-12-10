@@ -18,7 +18,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。「添�
 | 4 | 正式代表稿、App 代表页或三维空间方向 | `show_workflow_evidence_review`，`stage: "4"`，`kind: "global-visual-baseline"` |
 | 4 | 正式工程设置和公共能力回读 | `show_workflow_evidence_review`，`stage: "4"`，`kind: "foundation-review"` |
 | V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_v1_entity`，卡片内用标签页展示全部实体 |
-| V1 | 模块方案及适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、白模 | `show_stage5_review`，类型 `module-plan`、`display-requirements`、`blockout` |
+| V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、白模 | `show_stage5_review`，类型 `module-plan`、`display-requirements`、`blockout` |
 | V2 | 正式出稿前的布局草图和参考，多状态完成草图确认，单状态可使用本地参考继续 | `show_v2_sketch_review` |
 | V2 | 正式效果图、Figma 候选和适用的场景方向稿 | `show_stage5_review`，类型 `formal-design` |
 | V3 | 第一次审阅，调整或删除编号拆解项 | `show_v3_decomposition_review`，类型 `decomposition` |
@@ -53,11 +53,23 @@ V4 资产卡的纯文字退回直接发送卡片标题、用户原文和「完�
 
 V3 拆解图与布局图分两张卡依次审阅。适用的原生交接与补充样本随所对应的卡片一并提交。对已有确认且无变化的范围，按原合同继续复用。Figma 节点、模型、录屏等需要专用工具查看的来源仍以真实工件及其上下文交付，在卡片中呈现对应截图、关键帧和检查点，并关联源工件。控制器的工程检查、运行证据、正式人工验收和尚未决定的事项各自记录。
 
-V1 按[送审前去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)整理送审清单。模块方案和显示需求卡片的 `items` 只列本次待确认事项，附带理解变化所需的上下文，`artifacts` 关联当前完整方案和适用的原决定。没有待确认差异时沿用有效确认。
+V1 按[送审前去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)整理送审清单。模块方案卡先放完整设计图，其余条目和显示需求卡只列本次待确认事项，附带理解变化所需的上下文，`artifacts` 关联当前完整方案和适用的原决定。没有待确认差异时沿用有效确认。
 
 常规技术约定随 `module-plan` 确认。需要用户决定的技术取舍，在同一张卡集中列为审阅项。每项用稳定 ID，说明适用范围、可行选项、拟确认的推荐方案、对后续交付的影响及验收方式。多个并列取舍用 `mode: "all"`，整批批准确认卡上明确展示的方案，用户可逐项保存其他选择或修改意见。用 `read_stage5_review` 读取实际结果并回写方案及决定引用，有修改时仅将受影响项再次送审。共用方案由负责方送审，各消费者引用结果并提交自身差异。
 
 多个同级分组用横向可滚动标签，标签下多项内容用网格，单项直接展示。Markdown 方案以渲染后的正文展示，修改说明框位于方案下方。网格项可独立编辑、标记删除或撤销，父子布局保留树结构，帧序列保留时间轴。点卡底的「确认」后，有修改说明或逐项操作时进入修改流程，否则确认方案并按适用门禁继续。整卡保存成功后自动通知当前 Codex 对话，交接失败可用同一按钮重试。
+
+<a id="v1-module-design-diagram"></a>
+
+## V1 模块设计图
+
+每个送审模块交付一张完整设计图，以已确认的 GDD 或产品规格为范围依据，以当前模块方案为绘图依据。用带方向的连线标注入口、步骤、操作或事件、判定条件、状态转换和输出。补齐实际适用的选择、失败、中断、恢复、结算及回环。跨模块交接标明调用方向和边界。
+
+在同一画布分区展示模块内全部适用要素，包含方案已登记的规则及组合、进度、可见对象与反馈、数据与配置、依赖及内容变体。用可追溯的名称或方案 ID 标明每项对应的流程节点、状态或作用范围。静态和常驻要素标明适用范围，动态内容注明生成或配置规则。图上的未决项和延期项标明当前状态，归属其他模块的部分标明负责方。游戏首个模块在同一图上标注「最小闭环」路径与「正式首版补齐」的要素及接入点，具体内容按 GDD 确定。
+
+保存一页可编辑的 `.drawio` 源图，并从同一画布输出完整 PNG 预览。使用 `kind: "module-plan"` 和 `mode: "all"`，将首项设为 `id: "module-design-diagram"`，标题写「模块设计图」。在 `image` 绑定预览，在同项 `artifacts` 绑定源图及当前完整模块方案。说明写明 GDD 或产品规格依据、本轮着重确认的变化及必要图例。用户打开卡片即可查看整图，也可按原始尺寸查看细节，使用同一张卡确认或提出修改。
+
+送审前按方案逐项核对覆盖、流程走向和分支标注。改动方案时同步更新源图、预览和摘要，沿用同一 `reviewId` 重新送审。卡片校验图件引用与摘要，图中规则与产品规格的符合性由执行者核对并由用户确认。
 
 ## 提交清单
 

@@ -46,6 +46,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 按[V1 模块技术方案](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)在同一份方案确定场景或页面各部分的构建方式、配置及变体、复用模块及宿主契约、适用的游戏运行规则。已确认的共用方案以来源为准，消费者写明依赖和本模块差异。将适用决定写入相关 `entries` 的 `description`，将跨模块前置写入 `dependencies`，用已有 `acceptance`、`requirementId` 和 `command` 关联可观察结果与 V5 的验证。执行者在冻结前核对这些决定能否支撑出稿、制作及验收，并通过现有 `module-plan` 卡确认新增或实质变化的内容。技术取舍仍待用户决定时沿用 `rules.openQuestions`，依赖范围暂停，独立工作继续。
 
+将标注完整流程并展示当前模块全部适用要素的[模块设计图](stage5-review-cards.md#v1-module-design-diagram)放在 `module-plan` 卡首项，与方案同轮送审。调整模块范围、流程或要素时一并修订设计图。
+
 本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)审阅同一显示对象的多状态文字草图，单状态需求直接登记。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
 
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。

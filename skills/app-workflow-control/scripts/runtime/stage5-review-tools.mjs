@@ -72,7 +72,7 @@ export function stage5ReviewResource(name) {
 export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: '展示工作项当前阶段的通用审阅内容。V3 拆解和布局用各自的专用工具。',
+    description: '展示工作项当前阶段的审阅内容。V1 module-plan 首项展示模块设计图。V3 拆解和布局用各自的专用工具。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -310,6 +310,9 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
       hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
       ...(artifacts && { artifacts }), ...(children && { children }) };
   });
+  // 首项固定为总图，沿用卡片默认预览及提交时的工件摘要核验。
+  if (manifest.kind === 'module-plan' && (manifest.mode !== 'all' || items[0].id !== 'module-design-diagram' || !items[0].hasImage
+    || !items[0].artifacts?.some(({ path }) => /\.drawio$/i.test(path)))) throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
   const dedicatedV3 = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (dedicatedV3 && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {
     throw new WorkflowError('V3 拆解或布局必须分批整组审阅，并提供当前标注图');

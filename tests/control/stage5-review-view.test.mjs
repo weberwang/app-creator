@@ -109,6 +109,25 @@ test('通用卡片渲染后端生成的 Markdown 方案和附件', async () => {
   assert.equal(instance.getNode('artifacts').children[0].textContent ?? '', '');
 });
 
+test('V1 模块方案默认展示完整设计图，原始尺寸可用于检查细节', async () => {
+  const instance = await panel();
+  await open(instance, sample({ stage: 'V1', kind: 'module-plan', mode: 'all', items: [
+    { id: 'module-design-diagram', title: '模块设计图', hasImage: true },
+    { id: 'branch-decision', title: '失败后的返回路径' },
+  ] }));
+  const image = instance.current();
+  assert.equal(image.params.name, 'read_stage5_review_image');
+  assert.equal(image.params.arguments.itemId, 'module-design-diagram');
+  await instance.deliver({ id: image.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  assert.equal(instance.getNode('item-title').textContent, '模块设计图');
+  assert.equal(instance.getNode('image-frame').hidden, false);
+  assert.equal(instance.getNode('image-frame').classList.contains('original'), false);
+  instance.getNode('image-size').dispatch('click');
+  assert.equal(instance.getNode('image-frame').classList.contains('original'), true);
+  instance.getNode('item-nav').children[1].dispatch('click');
+  assert.equal(instance.getNode('item-title').textContent, '失败后的返回路径');
+});
+
 test('分组子项展示 Markdown 正文并隐藏没有预览的文件引用', async () => {
   const instance = await panel();
   await open(instance, sample({ mode: 'all', tabReview: { token: 't'.repeat(32), edits: [] },

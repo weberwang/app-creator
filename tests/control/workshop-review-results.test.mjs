@@ -13,6 +13,7 @@ import { createFixture, frozenReview, putJson, readWork } from './controller-fix
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation, prepareWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 /** 每个工作项在独立项目中创建审阅和重置令牌。 */
 async function setup(t) {
@@ -44,10 +45,11 @@ async function setup(t) {
 test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原文件保留', async (t) => {
   const { repo, workPath, work, call, list } = await setup(t);
   const cards = [];
+  const { item: diagram } = await createModuleDiagramFixture(repo, 'reviews');
   for (const kind of ['module-plan', 'display-requirements']) {
     const manifestPath = await putJson(repo, `reviews/${kind}.json`, {
       schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind, reviewId: kind,
-      mode: 'all', title: kind, items: [{ id: 'main', title: '当前设计' }],
+      mode: 'all', title: kind, items: kind === 'module-plan' ? [diagram] : [{ id: 'main', title: '当前设计' }],
     });
     const args = { workItemPath: workPath, manifestPath };
     const opened = await callStage5ReviewTool(repo, 'show_stage5_review', args);
