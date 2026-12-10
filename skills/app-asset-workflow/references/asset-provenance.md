@@ -71,3 +71,31 @@ node .agents/skills/app-domain-toolkit/scripts/verification/asset-files.mjs --re
 `--task` 与 `--consumer assetId=项目相对文件路径` 可以重复；本地路径按项目边界检查，远程资源不联网读取。工具将 `asset-files-v1` 结果输出到标准输出：`PASS`／退出码 0 表示本工具范围的文件与声明绑定可核对；`FAIL`／1 表示本地文件缺失、正式资源为空、重复身份／绑定或其他明确错误；`NOT_RUN`／2 表示缺少本地映射、只有消费者语义声明、远程资源、未知路线或原生回读不在检查范围。仅使用 `native` 路线时不要求制造图片，所需原生验证保持未验证。模板占位和未知值不能转为通过。
 
 即使文件检查通过，也不证明代码真正引用素材、GUID／UUID 或原生资源已注册、动态加载成功、许可真实或视觉已确认；该工具不解码图片，也不校验 `generationSize`、`runtimeSize`、`displaySize` 或密度关系，正式尺寸必须另按[导入前尺寸检查](technical-processing.md#正式位图尺寸)执行。继续执行已有各栈校验和实际消费者回归，不据此判断“全部资源已使用”或删除未列资源。源与正式资源实际为同一文件时允许核对，缺少来源事实时如实保留。命令可通过[现有采集器](../../app-workflow-control/scripts/capture-command.mjs)执行并记录真实输出；非零结果不能登记为已通过的验收命令。
+
+<a id="asset-impact"></a>
+
+## 素材依赖影响检查
+
+素材、参考或接口发生变化且有多个明确派生结果或消费者时，从已有 V4 资源评审、来源记录和 V5 正式消费者的实际路径、摘要及依赖关系，整理本次需要比较的临时投影。已有 `assetId` 用作对应素材节点的 `id`，参考文件和消费场景使用其已有稳定身份。若一个素材有多个需分别追踪的文件，将各版本文件和实际关系明确为独立节点。文件摘要取自变化前有效记录，不能拿当前内容重新计算并冒充旧依据。
+
+```json
+{
+  "nodes": [
+    { "id": "character-reference", "kind": "reference", "path": "art/character.png", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependsOn": [] },
+    { "id": "character-model", "kind": "asset", "path": "assets/character.glb", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "dependsOn": ["character-reference"] },
+    { "id": "walk", "kind": "asset", "path": "assets/walk.glb", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "dependsOn": ["character-model"] },
+    { "id": "level", "kind": "consumer", "path": "src/level.js", "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "dependsOn": ["walk", "character-model"] }
+  ],
+  "changed": [{ "id": "walk", "reason": "本轮修改了动作触发约定" }]
+}
+```
+
+示例摘要用于说明字段。实际输入使用原有有效记录的摘要和真实路径，`dependsOn` 中每个身份必须能在同一投影找到。已知某项依赖或消费者存在而无法取得文件身份时，可使用 `{"id":"remote-source","kind":"reference","unverified":true,"dependsOn":[]}`，保持它与下游项待核实。远程地址不会联网读取，输出不包含其地址。仅有语义消费者描述时沿用原记录并标注缺少实际路径，不能凭描述推测文件。
+
+```powershell
+node .agents/skills/app-domain-toolkit/scripts/verification/asset-impact.mjs --repo . --projection temp/asset-impact.json
+```
+
+按实际运行条件将临时投影写到项目内普通文件，维护源码仓库时将 `.agents/skills/` 替换为 `skills/`。`PASS`／退出码 0 表示已声明节点均与所记文件身份一致，`IMPACTED`／1 列出文件变化、缺失和本期明确变化及向下游传播的原因链，`NOT_RUN`／2 表示存在未知文件身份且没有已确定变化，`ERROR`／1 表示输入非法。节点可同时有已确定变化和待核实原因。重复身份、未知依赖、循环或路径越界会给出错误，循环会列出实际依赖链。
+
+分析仅涵盖显式投影。共享消费者按实际引用分别登记，动态资源键、外部资源及未声明依赖须通过现有消费者和运行流程补查。结果用于安排当前素材复查与 V5 回归，不修改历史确认或项目文件，也不判定资产加载及视觉验收。依赖传播方法参考 [OhMyGame 的节点来源与失效链](https://github.com/WhiteTowerAI/ohmygame/blob/12f7e671c7db48ec2e55f2d1d1e81435d21e82ed/src/shared/canvas-chains.ts#L46)。

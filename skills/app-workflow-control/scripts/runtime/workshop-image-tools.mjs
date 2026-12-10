@@ -1,4 +1,5 @@
 import { readWorkshopImageRequest, readWorkshopImages, recordWorkshopImage, requestWorkshopImage } from './workshop-image-generation.mjs';
+import { generationReceipt } from './generation-receipts.mjs';
 
 /** 图片请求共用与阶段预览一致的项目、工作项和视觉版本身份。 */
 const scope = {
@@ -27,10 +28,26 @@ export const workshopImageTools = [
   tool('record_workshop_image', '回填生成的图片候选', '回填本次请求的实际图片路径，或登记可重试的失败原因。回填后等待人工审阅。',
     { requestId, status: { type: 'string', enum: ['completed', 'failed'] }, path: { type: 'string' }, detail: { type: 'string', maxLength: 1000 } },
     ['requestId', 'status']),
+  {
+    name: 'generation_receipt', title: '记录或恢复供应商生成任务',
+    description: '为 V4 付费生成登记意图、任务、结果及产物，返回允许的下一步。供应商请求由调用者执行。',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      projectPath: { type: 'string' }, workItemPath: { type: 'string' },
+      action: { type: 'string', enum: ['inspect', 'start', 'task', 'result', 'artifact'] },
+      assetId: { type: 'string' }, candidateId: { type: 'string' }, provider: { type: 'string' },
+      configVersion: { type: 'string' }, inputPath: { type: 'string' },
+      inputKind: { type: 'string', enum: ['cg-shot-list'], description: 'CG 镜头单使用此类型，首次提交前核对镜头与实际参考素材。' },
+      inputSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      taskId: { type: 'string' }, resultId: { type: 'string' },
+      artifactPath: { type: 'string' }, artifactSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+    }, required: ['projectPath', 'workItemPath', 'action', 'assetId', 'candidateId', 'provider',
+      'configVersion', 'inputPath', 'inputSha256'] },
+  },
 ];
 
 /** 统一由工坊入口固定实际项目目录后分派。 */
 export function callWorkshopImageTool(repo, name, args, signal) {
+  if (name === 'generation_receipt') return generationReceipt(repo, args, signal);
   if (name === 'read_workshop_images') return { imageGeneration: readWorkshopImages(repo, args) };
   if (name === 'request_workshop_image') return requestWorkshopImage(repo, args, signal);
   if (name === 'read_workshop_image_request') return readWorkshopImageRequest(repo, args);

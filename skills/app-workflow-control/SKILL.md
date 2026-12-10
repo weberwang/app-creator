@@ -27,6 +27,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_workflow_evidence_review` 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
 - 在 Codex 工坊预览卡按阶段查看审阅结果，点击「打开工坊编辑器」后在本机浏览器编辑、保存或按[审阅重置规范](references/workshop-stage-reset.md)重置指定审阅。任务阶段回退也先预览失效范围和文件，仅移动本次确认中明确选中且通过核对的文件，保留恢复清单。
+- 对已明确归属的工作项文件需要记录修改前后版本或撤回指定改动时，按[工作项文件版本恢复](references/work-item-changes.md)先冻结文件、预览冲突，再处理选定文件和中断恢复。
 - 在本机 Orca 聊天使用 `app-creator-workshop-orca` 原生服务送审或展示总览，按[Orca 聊天审阅](references/stage5-review-cards.md#orca-聊天审阅)打开右侧工坊并绑定原聊天。等待用户在面板确认，收到回传后读回真实审阅决定。
 - 从零游戏项目的阶段 1–3、人工确认和回退按[游戏项目阶段](references/game-project-stages.md)执行，后续工作项绑定相同项目及架构模板。每次触发工作流后最终答复末行只写一行进度，例如 `进度 5/V1·待确认`。非视觉省略 V，发布用 `发布`。优先复用已知状态或 `metadata.progress`，未知时仅调用一次 `status --progress`，仍未知写 `进度 未登记`。纯查询未触发工作流时省略。
 

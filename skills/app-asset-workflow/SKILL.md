@@ -76,6 +76,10 @@ V4 同批交付多张正式 PNG 或用户独立要求核对位图规格时，按
 
 生成、制作、导入、替换或复用素材时，按[资源来源与消费者关联](references/asset-provenance.md)在现有唯一素材清单中关联需求／参考、实际制作来源与处理、正式资源身份和真实消费者；已有事实直接引用，仅更新受影响关系。多张设计稿涉及同一元素时，从设计阶段按[跨设计稿共享元素](references/asset-provenance.md#shared-design-elements)复用同一有效设计依据并核对空间关系与允许变化；已有确认沿用，不新增逐元素审批。正式素材完成还须有适用导入回读、运行结果和用户人工显示确认，不由清单或文件存在推断通过。
 
+V4 使用已获授权且提供可查询任务的供应商时，按[生成回执](references/generation-receipts.md)在提交前绑定冻结输入与本次候选。共享源或正式资源变化时，按需使用[资产影响检查](references/asset-provenance.md#asset-impact)定位本批待复查的派生资源和消费者。
+
+开场、过场或宣传 CG 选择付费视频生成时，按[镜头单预检](references/generation-receipts.md#cg-镜头单预检)核对时序、对白和真实参考文件，再登记生成回执。
+
 涉及加载显示时，按[加载显示任务拆解与交接](../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)明确实际视觉与素材交付及验收；跨角色交接时指定负责人，按实际需要传递有效目标、布局依赖和消费入口。复用合格素材或原生实现时沿用已有依据，不强制新增图片。素材完成后交接实际路径及导入结果，不能用加载服务已实现代替显示设计与资源交付。
 
 生产规格使用 [style-recipe.json](templates/style-recipe.json) 与 [asset-task.json](templates/asset-task.json)，作为控制器记录的支持资料；它们不引入第二套状态。图片与 UI 路线沿用既有基线、素材评审及阶段确认；`world-3d` 按[无图 3D 场景合同](../app-workflow-control/references/world3d-scenes.md)绑定方向、场景合同和模型评审。真实用户消息只记录来源，不能由代理伪造批准。

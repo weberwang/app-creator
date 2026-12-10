@@ -28,4 +28,6 @@
 
 在正式宿主按适用范围验证目标瞬移、目标更换、机位切换或打断、场景切换和恢复，检查引用、边界和输入映射未失效；记录实际参数与运行结果。画面构图和镜头手感由用户人工检查，除非用户明确授权自动视觉检查。
 
+镜头有冲击、震动或视野脉冲且本轮需要验证暂停或关闭反馈时，按[镜头同轨迹回归](camera-regression.md)从正式宿主采样清理前后的同帧位姿，与无冲击基线比较；项目已有等效测试时直接复用。核对基础瞄准、障碍物体积与近裁剪面的适用风险。
+
 参考方法来源包括[平台跳跃调参工具](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/c6ca6c41c839b68319ffc08430b99ab768debc32/skills/genres/platformer/scripts/jump_tuner.py)、[存档流程](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/c6ca6c41c839b68319ffc08430b99ab768debc32/skills/disciplines/save-systems/SKILL.md)和[镜头流程](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/c6ca6c41c839b68319ffc08430b99ab768debc32/skills/disciplines/camera-systems/SKILL.md)。

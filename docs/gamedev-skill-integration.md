@@ -1,6 +1,43 @@
 # 游戏开发技能整合对照
 
-本表对应上游提交 `93d39af1870675611f2542b4aa417cd42b2314a0` 的 79 项技能和独立路由器。公共方法与已支持栈的原生步骤在当前仓库维护；路由时按实际工作项选读。标为按需参考的 28 项提供源文档与识别入口，其引擎仍需通过[单栈接入验收](../skills/app-creator-workflow/references/other-game-engines.md)后才能登记为正式支持。
+## GameFactory 方法融合
+
+以 [GameFactory-3A 提交 `4dbb8d6`](https://github.com/OpenDCAI/GameFactory-3A/commit/4dbb8d63ff49c83c2a4534813a8cacff24578543) 为来源。四项方法进入既有技能与工作项。工具按项目风险调用，结果计入已有技术证据，显示效果交用户确认。
+
+| 当前任务 | 吸收的方法 | 工坊落点与验收 |
+| --- | --- | --- |
+| 动作镜头 | 用同输入、同一时点的无冲击状态对照，在冲击尚存时验证暂停和关闭反馈能立即恢复基准。 | [动态镜头](../skills/app-gameplay-development/references/gameplay-specialties.md#dynamic-camera)。用已知残留复现失败，再核对清理通过。 |
+| 三维部件装配 | 用父子关系与接合面求解位置，检查旋转后边界、循环依赖和可用预算，并准备实际导出网格的正交视图。 | [三维模型](../skills/app-3d-modeling/references/part-assembly.md)。部件改尺寸后重算，检查接合、层级和诊断，与现有模型审阅合用。 |
+| 三维绑定与动画 | 用同姿势或同动作采样比较蒙皮边长，量化导入后关节轨迹的偏差。 | [三维动画](../skills/unity-game-3d-animation/references/animation-readback.md)。用已知拉伸和轨迹漂移的样本验证报告，正式读数用项目宿主。 |
+| 数据装配关卡 | 对比旋转占地和垂直区间，用实际地面几何或碰撞结果检查接触。 | [关卡装配](../skills/app-domain-toolkit/references/level-assembly.md#placement-check)。覆盖中心避开但边角穿插、上下堆叠和非共面地形。 |
+
+项目正式资产、运行和回读使用工坊选定的原生或编辑器入口。上游相机中心射线的覆盖限制、双线性地形查询与实际三角面不一致的问题，分别纳入镜头和关卡的验证说明。游戏内 CG 导演留待实际项目需求明确后评估。
+
+## AI 游戏团队流程融合
+
+工坊工作项负责计划、依赖和证据。GameFactory 的可玩切片方法贯通每批功能与资产接入。[可玩切片交付](../skills/app-creator-workflow/references/game-slice-production.md)
+
+| 纳入能力 | 工坊入口 | 适用范围 |
+| --- | --- | --- |
+| 试玩会话所有权 | [Web 隔离试玩](../skills/app-quality-review/references/web-playtest.md) | 现有本地 Web 预览、真实输入与项目提供的状态快照。 |
+| 付费生成回执 | [生成回执](../skills/app-asset-workflow/references/generation-receipts.md) | 在 V4 记录提交意图、恢复查单或取回已生成的结果。 |
+| 资产依赖影响 | [资产来源与消费者](../skills/app-asset-workflow/references/asset-provenance.md) | 从当前版本、来源和显式消费关系识别需要复查的产物。 |
+
+这三项方法来自 [OhMyGame 提交 `12f7e67`](https://github.com/WhiteTowerAI/ohmygame/commit/12f7e671c7db48ec2e55f2d1d1e81435d21e82ed)。[Phaser 样板](../tests/fixtures/game-slice-playtest)使用同一条输入轨迹复验基线和替换资源后的候选。
+
+## 第二轮制作操作融合
+
+| 顺序 | 改动入口 | 实施与验收 |
+| --- | --- | --- |
+| 1 | [工作项文件恢复](../skills/app-workflow-control/references/work-item-changes.md) | 给实施包中明确归属的文件记录前后版本。预览列出版本和后续编辑冲突，按指定路径恢复。模拟其他代理改动同一文件，检查冲突保留、已恢复内容可再次应用及中断可处理。 |
+| 2 | [Web 隔离试玩](../skills/app-quality-review/references/web-playtest.md) | 复用本机预览，为两名玩家建立独立会话，并发执行输入并记录各端快照。用[双端 Phaser 样板](../tests/fixtures/game-slice-multiplayer)复验同一件道具的唯一归属、双方一致及重连。 |
+| 3 | [生成模型伪地面筛查](../skills/app-3d-modeling/references/generated-floor.md) | 在只读报告内列出疑似伪地面、涉及面数和尺寸差异。用生成地面、合法底座和单体模型验证筛查边界。正式清理通过原生建模入口另存候选。 |
+| 4 | [Unity 骨骼轨迹回读](../skills/unity-game-3d-animation/references/animation-readback.md#用骨骼轨迹建议拖尾时段) | 用已有轨迹估计骨骼快速移动的区间，输出可供动画师核对的建议绑点、起止时间和峰值速度。覆盖变速、短噪点、片段边界和骨骼映射错误。 |
+| 5 | [CG 镜头单与付费生成回执](../skills/app-asset-workflow/references/generation-receipts.md#cg-镜头单预检) | 结构化检查片长、镜头时间、说话人和项目内参考文件，生成可核验的输入摘要。使用模拟回执复验无效镜头单不会进入付费提交，成片由用户审阅。 |
+
+## 游戏开发技能参考
+
+以下各表对应上游提交 `93d39af1870675611f2542b4aa417cd42b2314a0` 的 79 项技能和独立路由器。公共方法与已支持栈的原生步骤在当前仓库维护；路由时按实际工作项选读。标为按需参考的 28 项提供源文档与识别入口，其引擎仍需通过[单栈接入验收](../skills/app-creator-workflow/references/other-game-engines.md)后才能登记为正式支持。
 
 | 上游入口 | 适用方式 | 本仓库入口 |
 | --- | --- | --- |

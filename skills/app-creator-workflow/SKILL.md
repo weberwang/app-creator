@@ -32,7 +32,7 @@ description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏�
 ## 交接与状态
 
 - 按[协作与交接](references/handoffs.md)分配职责，续作沿用控制器的 Schema、模板与有效记录。
-- 组建团队或按岗位交办任务时，按[工坊岗位与任务技能](references/game-team-skills.md)定位入口、交付边界与本栈能力。游戏项目按[心流体验的岗位交接](references/game-team-skills.md#game-flow-role-handoff)明确体验目标、交付物与试玩标准。
+- 组建团队或按岗位交办任务时，按[工坊岗位与任务技能](references/game-team-skills.md)定位入口、交付边界与本栈能力。多个岗位共同交付一段游戏功能时，用[可玩切片交付](references/game-slice-production.md)串联 V1 代表路径、V4 资产接入和 V5 复验，并按[心流体验的岗位交接](references/game-team-skills.md#game-flow-role-handoff)明确体验目标与试玩标准。
 - `status/check` 只读，`run` 只推进控制状态。真机、签名、上传、外部写入、付费、破坏性操作及实际发布须明确授权。Git 提交、推送、全局技能安装与修改源技能仓库按用户明确要求执行。
 - 分别报告[结构、工程和人工视觉结论](references/verification.md#三类验收结论)。截图由用户检查，自动分析须经用户明确授权。失败先修复再复验，上游目标或范围失效用 `RETURN`。
 - 触发工作流后，最终答复末行写当前进度，例如 `进度 5/V1·待确认`。非视觉省略 V，发布用 `发布`。复用已知状态或 `metadata.progress`，未知仅查一次 `status --progress`，仍未知写 `进度 未登记`。纯查询省略。

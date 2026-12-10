@@ -21,6 +21,37 @@
 
 V1 关联需求、正式数据或可编辑源、代表内容及已有验收。3D 世界搭建或复用白模并按风险运行，2D 世界使用适用平面布局及正式工程功能用例。关卡设计与 HUD 各按自身视觉对象交接，公共部件仍按其实际消费者共享。
 
+<a id="placement-check"></a>
+
+### 数据装配的占地与地面接触
+
+3D 关卡用配置批量摆放建筑、道路或道具，且旋转、坡地或上下层会影响装配时，在 V1 白模和 V5 代表变式复用正式入口导出的实例测量。优先用项目已有的形状查询。项目缺少这类检查且部件可用旋转矩形近似时，可用下列工具查占地和地面接触。检查范围取会影响当前路线和装配的代表实例。
+
+~~~sh
+node .agents/skills/app-domain-toolkit/scripts/scene-placement-check.mjs scene-measurements.json
+~~~
+
+在工坊源码仓库运行时，用 `skills/` 替换 `.agents/skills/`。下例记录一个旋转台座及其地面采样。
+
+~~~json
+{
+  "penetrationTolerance": 0.01,
+  "placements": [
+    { "id": "podium", "centerXZ": [0, 0], "halfSizeXZ": [1.2, 0.8], "yawDeg": 35, "yRange": [0.5, 1.4] }
+  ],
+  "ground": {
+    "tolerance": 0.02,
+    "samples": [{ "id": "podium", "xz": [0.4, 0.3], "footY": 0.5, "groundY": 0.5 }]
+  }
+}
+~~~
+
+- 每个实例的 `centerXZ`、世界尺度换算后的两条局部半边长 `halfSizeXZ`、世界垂直区间 `yRange` 和 `yawDeg` 来自同一次装配。归一到 Y 向上，正偏航将 +X 转向 −Z，各位置、尺寸和容差用米。工具同时判断水平旋转占地和垂直区间。声明 `allowedOverlaps` 时逐对填实例 ID，例如 `[["wall-1","trim-1"]]`，并在原规格记录设计原因。
+- 地面采样在目标引擎对实际导入的碰撞表面查询，或与最终导出的地面三角面相交。宽件选中心和受坡度影响的角点，按实际支撑关系记录 `footY`、`groundY` 和适用的 `expectedGap`。查询无命中填 `groundY: null`，工具会报告失败。省略 `ground` 会报告未采样。用地形网格时，查询复用最终三角面与对角线。非共面四边格上的双线性高度可能与三角面高度不同。
+- 报告包含相交实例、水平和垂直分离距离，以及适用的落地偏差。门洞、斜撑、复杂碰撞体及真实移动路线用引擎查询与现有首关验收。把适用命令和结果写入原工作项，显示效果沿用人工验收。
+
+参考 [GameFactory 占地检查](https://github.com/OpenDCAI/GameFactory-3A/blob/4dbb8d63ff49c83c2a4534813a8cacff24578543/operators/gen_3d_scene/funcs/terrain_code_edit.py#L1495)和 [GLB 地形三角化](https://github.com/OpenDCAI/GameFactory-3A/blob/4dbb8d63ff49c83c2a4534813a8cacff24578543/models/common/glb_writer.py#L830)。
+
 <a id="v2-design"></a>
 
 ## V2 表达视觉和适用范围

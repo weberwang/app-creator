@@ -1,0 +1,21 @@
+[
+  {"type":"assert","path":["state"],"equals":"menu"},
+  {"type":"click","selector":"#start"},
+  {"type":"assert","path":["state"],"equals":"playing"},
+  {"type":"key","key":"Space"},
+  {"type":"assert","path":["state"],"equals":"failed"},
+  {"type":"assert","path":["score"],"equals":0},
+  {"type":"click","selector":"#retry"},
+  {"type":"assert","path":["state"],"equals":"playing"},
+  {"type":"assert","path":["position"],"equals":0},
+  {"type":"key","key":"ArrowRight"},
+  {"type":"assert","path":["position"],"equals":1},
+  {"type":"key","key":"Space"},
+  {"type":"assert","path":["state"],"equals":"won"},
+  {"type":"assert","path":["score"],"equals":1},
+  {"type":"key","key":"Space"},
+  {"type":"assert","path":["score"],"equals":1},
+  {"type":"click","selector":"#retry"},
+  {"type":"assert","path":["state"],"equals":"playing"},
+  {"type":"assert","path":["score"],"equals":0}
+]

@@ -1,0 +1,1 @@
+{"name":"workshop-multiplayer-fixture","private":true,"type":"module","dependencies":{"phaser":"4.1.0","playwright-core":"1.60.0"}}
