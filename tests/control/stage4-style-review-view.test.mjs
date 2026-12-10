@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 import { appWorkshopResources, PROJECT_WORKSHOP_UI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { GAME_BALANCE_UI } from '../../skills/app-workflow-control/scripts/runtime/game-balance-tools.mjs';
 import { V4_ASSET_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 
 /** 在隔离宿主中执行真实卡片脚本，检查消息和控件交互。 */
@@ -190,8 +191,14 @@ test('Codex 审阅资源保留确认表单，项目总览继续使用预览层',
       assert.match(html.text, /workshop-editor-preview-/, name);
       continue;
     }
-    assert.match(html.text, /<button\b(?=[^>]*\bid="(?:approve|finalize)")(?=[^>]*\btype="button")[^>]*>(?:确认|统一确认|最终确认)/, name);
     assert.doesNotMatch(html.text, /workshop-editor-preview-/, name);
+    // 数值工作台是独立编辑器，保存模型与导出候选是它的实际操作。
+    if (uri === GAME_BALANCE_UI.resourceUri) {
+      assert.match(html.text, /id="save-model"[^>]*>保存模型/u, name);
+      assert.match(html.text, /id="export"[^>]*>导出候选/u, name);
+      continue;
+    }
+    assert.match(html.text, /<button\b(?=[^>]*\bid="(?:approve|finalize)")(?=[^>]*\btype="button")[^>]*>(?:确认|统一确认|最终确认)/, name);
   }
 });
 
