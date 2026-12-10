@@ -1,0 +1,209 @@
+{
+  "version": 2,
+  "gdd": {
+    "path": "GDD.md",
+    "section": "战斗与经济数值"
+  },
+  "axis": {
+    "id": "stage",
+    "label": "关卡",
+    "unit": "关",
+    "points": [
+      {
+        "id": "stage-01",
+        "label": "第 1 关",
+        "value": 1,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-02",
+        "label": "第 2 关",
+        "value": 2,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-03",
+        "label": "第 3 关",
+        "value": 3,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-04",
+        "label": "第 4 关",
+        "value": 4,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-05",
+        "label": "第 5 关",
+        "value": 5,
+        "inputs": {
+          "boss": 1
+        }
+      },
+      {
+        "id": "stage-06",
+        "label": "第 6 关",
+        "value": 6,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-07",
+        "label": "第 7 关",
+        "value": 7,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-08",
+        "label": "第 8 关",
+        "value": 8,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-09",
+        "label": "第 9 关",
+        "value": 9,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-10",
+        "label": "第 10 关",
+        "value": 10,
+        "inputs": {
+          "boss": 1
+        }
+      },
+      {
+        "id": "stage-11",
+        "label": "第 11 关",
+        "value": 11,
+        "inputs": {
+          "boss": 0
+        }
+      },
+      {
+        "id": "stage-12",
+        "label": "第 12 关",
+        "value": 12,
+        "inputs": {
+          "boss": 0
+        }
+      }
+    ]
+  },
+  "parameters": {
+    "rewardStep": 3,
+    "hpStep": 15,
+    "initialGold": 0,
+    "baseDps": 30,
+    "upgradeCost": 150,
+    "upgradeDps": 15
+  },
+  "metrics": [
+    {
+      "id": "reward",
+      "label": "关卡奖励",
+      "unit": "金币",
+      "min": 0,
+      "strategy": {
+        "kind": "formula",
+        "expression": "40 + max(0, stage - 5) * rewardStep"
+      }
+    },
+    {
+      "id": "hp",
+      "label": "敌人血量",
+      "unit": "生命",
+      "min": 1,
+      "strategy": {
+        "kind": "formula",
+        "expression": "150 + (stage - 1) * hpStep + boss * 60"
+      }
+    },
+    {
+      "id": "balanceBefore",
+      "label": "进关金币",
+      "unit": "金币",
+      "min": 0,
+      "expression": "prev_balanceAfter + choose(eq(index, 1), initialGold, 0)"
+    },
+    {
+      "id": "upgraded",
+      "label": "已升级",
+      "unit": "",
+      "min": 0,
+      "max": 1,
+      "expression": "max(prev_upgraded, canBuy * gte(balanceBefore, upgradeCost))"
+    },
+    {
+      "id": "spent",
+      "label": "升级花费",
+      "unit": "金币",
+      "min": 0,
+      "expression": "(upgraded - prev_upgraded) * upgradeCost"
+    },
+    {
+      "id": "balanceAfter",
+      "label": "结算金币",
+      "unit": "金币",
+      "min": 0,
+      "expression": "balanceBefore - spent + reward"
+    },
+    {
+      "id": "dps",
+      "label": "每秒伤害",
+      "unit": "伤害/秒",
+      "min": 1,
+      "expression": "baseDps + upgraded * upgradeDps"
+    },
+    {
+      "id": "killSeconds",
+      "label": "首领击杀时间",
+      "unit": "秒",
+      "min": 0,
+      "precision": 6,
+      "expression": "hp / dps",
+      "visibleWhen": "boss"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "buy",
+      "label": "有钱即买",
+      "parameters": {
+        "canBuy": 1
+      },
+      "initial": {
+        "balanceAfter": 0,
+        "upgraded": 0
+      }
+    },
+    {
+      "id": "skip",
+      "label": "不购买",
+      "parameters": {
+        "canBuy": 0
+      },
+      "initial": {
+        "balanceAfter": 0,
+        "upgraded": 0
+      }
+    }
+  ]
+}

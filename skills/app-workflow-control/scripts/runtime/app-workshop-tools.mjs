@@ -15,6 +15,7 @@ import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from './workshop-review-results.mjs';
 import { callPlatformReleaseTool, platformReleaseTools } from './platform-release-tools.mjs';
 import { callWorkshopImageTool, workshopImageTools } from './workshop-image-tools.mjs';
+import { callGameBalanceEdit, gameBalanceTools, GAME_BALANCE_UI, OPEN_GAME_BALANCE, openGameBalance } from './game-balance-tools.mjs';
 
 /** 工坊在项目聊天中打开，实体也可以从原生文件进入。 */
 export const SHOW_APP_WORKSHOP = 'show_app_workshop';
@@ -155,6 +156,7 @@ export const appWorkshopTools = [
   },
   ...platformReleaseTools,
   ...workshopImageTools,
+  ...gameBalanceTools,
 ];
 
 /** 工坊提供立项构想、实体、草图及模块审阅资源，供 Codex 挂载工具结果。 */
@@ -171,6 +173,7 @@ export const appWorkshopResources = [
   { uri: V3_REVIEW_UI.resourceUri, name: 'V3 拆解与布局审阅', mimeType: MIME_TYPE },
   { uri: V4_ASSET_UI.resourceUri, name: 'V4 正式资产审阅', mimeType: MIME_TYPE },
   { uri: V4_ANIMATION_UI.resourceUri, name: 'V4 帧动画审阅', mimeType: MIME_TYPE },
+  { uri: GAME_BALANCE_UI.resourceUri, name: '游戏数值工作台', mimeType: MIME_TYPE },
 ];
 
 /** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
@@ -221,6 +224,18 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
 
 /** 读取卡片自身资源，通用标签仅按卡片中的显式注入点加载。 */
 async function readWorkshopView(uri) {
+  if (uri === GAME_BALANCE_UI.resourceUri) {
+    const [shell, script, editor] = await Promise.all([
+      readFile(new URL('../../assets/game-balance.html', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/game-balance.js', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/game-balance-model-editor.js', import.meta.url), 'utf8'),
+    ]);
+    /** 内联卡片组成部分，防止脚本文字提前关闭宿主脚本元素。 */
+    const inline = (source) => `<script>${source.replace(/<\/script/gi, '<\\/script')}</script>`;
+    const text = shell.replace('<!-- GAME_BALANCE_MODEL_EDITOR -->', () => inline(editor))
+      .replace('<!-- GAME_BALANCE_SCRIPT -->', () => inline(script));
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
   const styleView = readStage4StyleReviewView(uri);
   if (styleView) {
     const shell = await readFile(new URL('../../assets/stage4-style-review.html', import.meta.url), 'utf8');
@@ -297,7 +312,11 @@ function workshopProject(projectPath) {
 /** 项目工具统一校验显式传入的目录，避免读取服务进程所在的其他项目。 */
 export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal) {
   if (name === ENTITY_FILE_TOOL) return {};
+  if (name !== OPEN_GAME_BALANCE && gameBalanceTools.some((tool) => tool.name === name)) {
+    return callGameBalanceEdit(name, args, signal);
+  }
   const root = workshopProject(projectPath);
+  if (name === OPEN_GAME_BALANCE) return openGameBalance(root, args);
   if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);
   if (platformReleaseTools.some((tool) => tool.name === name)) return callPlatformReleaseTool(root, name, args, signal);
   if (workshopImageTools.some((tool) => tool.name === name)) return callWorkshopImageTool(root, name, args, signal);

@@ -29,6 +29,8 @@ import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab
   withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 import { entityDeletionImpactInput } from './runtime/module-entity-deletion.mjs';
 import { createWorkshopLocalEditor } from './runtime/workshop-local-editor.mjs';
+import { GAME_BALANCE_UI, OPEN_GAME_BALANCE, PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE,
+  SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './runtime/game-balance-tools.mjs';
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
 import { workshopContinuationTools } from './runtime/workshop-continuation.mjs';
 import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation,
@@ -587,6 +589,12 @@ async function dispatchTool(name, args, signal) {
   }
   if (appWorkshopTools.some((tool) => tool.name === name)) {
     const value = await callAppWorkshopTool(name, args, signal);
+    if (name === OPEN_GAME_BALANCE) return { ...result(value, value.title), _meta: { ui: GAME_BALANCE_UI } };
+    if (name === SAVE_GAME_BALANCE_MODEL) return result(value, '已保存数值模型。');
+    if (name === SUGGEST_GAME_BALANCE_MODEL) return result(value, '已生成数值配置和曲线建议。');
+    if (name === PREVIEW_GAME_BALANCE || name === EXPORT_GAME_BALANCE) {
+      return result(value, name === PREVIEW_GAME_BALANCE ? '已更新数值预览。' : `已导出 ${value.exportPath}。`);
+    }
     if (name === SHOW_APP_WORKSHOP) {
       return { ...result(value, `已打开 ${value.project.name} 的工作流，共 ${value.workItems.length} 个工作项。`),
         _meta: { ui: PROJECT_WORKSHOP_UI } };

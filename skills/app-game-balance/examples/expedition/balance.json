@@ -1,0 +1,110 @@
+{
+  "version": 2,
+  "gdd": {
+    "path": "GDD.md",
+    "section": "远征体力与经验"
+  },
+  "axis": {
+    "id": "day",
+    "label": "远征日",
+    "unit": "日",
+    "points": [
+      {
+        "id": "day-1",
+        "label": "第 1 日",
+        "value": 1
+      },
+      {
+        "id": "day-2",
+        "label": "第 2 日",
+        "value": 2
+      },
+      {
+        "id": "day-3",
+        "label": "第 3 日",
+        "value": 3
+      },
+      {
+        "id": "day-4",
+        "label": "第 4 日",
+        "value": 4
+      },
+      {
+        "id": "day-5",
+        "label": "第 5 日",
+        "value": 5
+      }
+    ]
+  },
+  "parameters": {
+    "growth": 4
+  },
+  "metrics": [
+    {
+      "id": "energyCost",
+      "label": "远征体力消耗",
+      "unit": "体力",
+      "min": 0,
+      "strategy": {
+        "kind": "formula",
+        "expression": "10 + day * 2"
+      }
+    },
+    {
+      "id": "experience",
+      "label": "获得经验",
+      "unit": "经验",
+      "min": 0,
+      "strategy": {
+        "kind": "formula",
+        "expression": "20 + (day - 1) * growth"
+      }
+    },
+    {
+      "id": "energyRemaining",
+      "label": "当日剩余体力",
+      "unit": "体力",
+      "min": 0,
+      "expression": "max(0, dailyEnergy - energyCost)"
+    },
+    {
+      "id": "totalExperience",
+      "label": "累计经验",
+      "unit": "经验",
+      "min": 0,
+      "expression": "prev_totalExperience + experience"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "casual",
+      "label": "基础体力",
+      "parameters": {
+        "dailyEnergy": 30
+      },
+      "initial": {
+        "totalExperience": 0
+      }
+    },
+    {
+      "id": "dedicated",
+      "label": "额外补给",
+      "parameters": {
+        "dailyEnergy": 45
+      },
+      "initial": {
+        "totalExperience": 0
+      }
+    },
+    {
+      "id": "limited",
+      "label": "体力受限",
+      "parameters": {
+        "dailyEnergy": 18
+      },
+      "initial": {
+        "totalExperience": 0
+      }
+    }
+  ]
+}

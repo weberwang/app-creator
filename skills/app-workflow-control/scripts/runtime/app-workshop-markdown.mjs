@@ -42,3 +42,14 @@ export function workshopMarkdownLabel(text) {
   return parser.parseInline(text, {})[0].children.map(({ type, content }) =>
     type === 'softbreak' || type === 'hardbreak' ? ' ' : content).join('').trim() || text;
 }
+
+/** 只识别顶层文档标题，避免把代码示例或引用中的标题当成审阅章节。 */
+export function workshopMarkdownHeadingRanges(text) {
+  parser ??= createPreviewParser();
+  const tokens = parser.parse(text, {});
+  return tokens.flatMap((token, index) => {
+    if (token.type !== 'heading_open' || token.level !== 0 || !['h1', 'h2'].includes(token.tag)) return [];
+    const [start, end] = token.map;
+    return [{ start, end, tag: token.tag, title: tokens[index + 1].content.trim() }];
+  });
+}

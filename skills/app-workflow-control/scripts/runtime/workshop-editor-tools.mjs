@@ -6,10 +6,13 @@ import { platformReleaseContext, readAppWorkshop } from './app-workshop-state.mj
 import { allowPlatformReleaseHandoff } from './platform-release-state.mjs';
 import { allowWorkshopImageHandoff } from './workshop-image-generation.mjs';
 import { workshopReviewText } from './workshop-handoff-text.mjs';
+import { GAME_BALANCE_UI, PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE,
+  SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './game-balance-tools.mjs';
 
 const PROJECT = 'project-workshop.html';
 const ENTITY = 'entity-file.html';
 const SKETCH = 'v2-sketch-review.html';
+const GAME_BALANCE = GAME_BALANCE_UI.resourceUri.split('/').at(-1);
 const ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{32,64}$' };
 const HANDOFF_STYLE = '请读取阶段 4 全局风格审阅决定并继续处理。审阅记录 ';
 const HANDOFF_PREFIX = '$app-creator-workshop:';
@@ -85,6 +88,7 @@ export const workshopEditorTools = [
 /** 保留打开时绑定的项目或审阅凭据，后续的浏览器数据不能重绑会话。 */
 export function workshopEditorScope(uri, snapshot, { allowReadOnly = false } = {}) {
   const view = uri?.split('/').at(-1);
+  if (view === GAME_BALANCE && typeof snapshot?.token === 'string') return { view, token: snapshot.token };
   if (view === PROJECT && typeof snapshot?.project?.path === 'string') {
     return { view, projectPath: snapshot.project.path, resetTokens: new Map() };
   }
@@ -126,6 +130,18 @@ function authorizeProject(scope, name, args) {
 /** 浏览器只可调用原卡需要的控制器方法，审阅令牌不能用于打开别的审阅。 */
 export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   const { scope } = session;
+  if (scope.view === GAME_BALANCE) {
+    if (args.token !== scope.token
+      || ![PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE, SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL].includes(name)) {
+      throw new WorkflowError('此操作超出当前数值工作台的范围');
+    }
+    const output = await dispatch(name, args);
+    if ([EXPORT_GAME_BALANCE, SAVE_GAME_BALANCE_MODEL].includes(name) && output.structuredContent && !output.isError) {
+      // 刷新本机卡片时恢复最后一次显式保存或导出的草稿和相应修订。
+      session.snapshot = { ...session.snapshot, staleExport: false, ...output.structuredContent, model: args.model };
+    }
+    return output;
+  }
   const oldReceipt = session.snapshot?.continuationReceipt;
   const bound = scope.continuations?.get(args.requestId);
   if (['read_workshop_continuation', 'begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery',
