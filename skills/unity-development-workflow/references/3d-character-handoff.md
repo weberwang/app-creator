@@ -1,6 +1,6 @@
 # 3D 角色建模、贴图、绑定与动画交接
 
-模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。新制网格确认后按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的游戏低模在 Blender 整理拓扑并展开 UV 后走本地 PBR 与法线流程。绑定和动画按各自 Blender MCP 流程制作。使用现有 Work Item、Implementation Package、V1-V5 和 F2/F3；下列清单是角色交接依据。模型与贴图继续执行[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)，角色在此基础上增加骨架、蒙皮和动作依赖。
+模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。新制网格确认后按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的游戏低模在 Blender 网格与 UV 确认后，可本地制作 PBR 或使用 Meshy 重贴图。绑定和动画按各自 Blender MCP 流程制作。使用现有 Work Item、Implementation Package、V1-V5 和 F2/F3；下列清单是角色交接依据。模型与贴图继续执行[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)，角色在此基础上增加骨架、蒙皮和动作依赖。
 
 ## 职责与文件所有权
 

@@ -1,6 +1,6 @@
 # Blender MCP 生产级 PBR 流程
 
-先取得用户对当前网格版本的确认，再按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的低模走[本地 PBR 与法线贴图](../../app-3d-texturing/SKILL.md#meshy-低模的本地-pbr-与法线贴图)。Blender 路线在实际模型中制作材质或导入生成图像，按需映射或投射烘焙，再在 Blender MCP 中修整、打包通道并导出。Unity 插件负责导入、运行时 Material 和 Renderer/Prefab 接入及验证。另行选定的 Meshy 重贴图任务按[外部贴图交接](../../app-3d-texturing/references/meshy-pbr.md)处理生成结果。
+先取得用户对当前网格版本的确认，再按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的低模默认走[本地 PBR 与法线贴图](../../app-3d-texturing/SKILL.md#meshy-低模的本地-pbr-与法线贴图)，也可选 Meshy 重贴图。Blender 路线在实际模型中制作材质或导入生成图像，按需映射或投射烘焙，再在 Blender MCP 中修整、打包通道并导出。Unity 插件负责导入、运行时 Material 和 Renderer/Prefab 接入及验证。选用 Meshy 重贴图时按[外部贴图交接](../../app-3d-texturing/references/meshy-pbr.md)处理生成结果。
 
 ## 接收模型与能力发现
 

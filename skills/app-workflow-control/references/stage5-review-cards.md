@@ -25,7 +25,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。「添�
 | V3 | 第二次审阅，按设计稿编号调整父级、相对停靠和尺寸 | `show_v3_layout_review`，类型 `layout` |
 | V3 | Figma 原生结构交接、纯三维场景的模型与空间规格 | `show_stage5_review`，类型 `native-handoff`，关联当前实际交接文件 |
 | V4 | 本批每张正式图片与每个正式 3D 模型 | `show_v4_asset_review`，类型 `asset-review` |
-| V4 | Meshy 原始低模、Blender 低模与 UV、本地 PBR 与法线贴图 | [Meshy 三步审阅](#meshy-production-reviews)，依次用三张 `asset-review` 卡 |
+| V4 | Meshy 原始低模、Blender 低模与 UV、PBR 与法线贴图 | [Meshy 三步审阅](#meshy-production-reviews)，依次用三张 `asset-review` 卡 |
 | V4 | 单个帧动画的预览、选帧、编辑、导出和确认 | `show_v4_frame_animation_review`，类型 `frame-animation` |
 | V4 | 实际导入、试装与接入效果 | `show_stage5_review`，类型 `integration-review` |
 | V5 | 正式模块的运行画面、状态与功能验收 | `show_stage5_review`，类型 `runtime-acceptance` |
@@ -120,13 +120,13 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ### Meshy 三步审阅
 
-用当前 V4 工作项调用 `show_v4_asset_review`。每个资产或同批组团分别建立三份 `stage: "V4"`、`kind: "asset-review"`、`mode: "all"` 清单，沿用同一 `assetId`，每一步使用各自稳定的 `reviewId`，例如 `barrel-meshy-low-poly`、`barrel-blender-uv` 和 `barrel-local-pbr`。仅交付网格时，完成前两步的卡片。
+用当前 V4 工作项调用 `show_v4_asset_review`。每个资产或同批组团分别建立三份 `stage: "V4"`、`kind: "asset-review"`、`mode: "all"` 清单，沿用同一 `assetId`，每一步使用各自稳定的 `reviewId`，例如 `barrel-meshy-low-poly`、`barrel-blender-uv` 和 `barrel-pbr`。仅交付网格时，完成前两步的卡片。
 
 | 顺序 | 审阅卡 | 工件与检查点 |
 | --- | --- | --- |
 | 1 | Meshy 原始低模 | 卡片展示由实际无贴图网格提供或导出的 GLB，关联原始网格、生成记录与实测三角面数。核对轮廓、比例、主要部件和面数预算。 |
 | 2 | Blender 低模与 UV | 展示导出的无贴图低模和实际 UV 展开图。关联版本化 `.blend`、运行时导出文件、拓扑与 UV 检查记录。核对局部重拓扑、接缝、重叠、留白和材质槽。 |
-| 3 | 本地 PBR 与法线贴图 | 展示贴回已确认低模的材质效果，以及实际基础色、粗糙度、金属度和切线空间法线图，恒定通道注明实际数值。按目标着色器附上其他适用通道，关联材质源、贴图文件和网格版本。核对材质分区、接缝、凹凸方向和通道约定。 |
+| 3 | PBR 与法线贴图 | 展示贴回已确认低模的材质效果，以及实际基础色、粗糙度、金属度和切线空间法线图，恒定通道注明实际数值。按目标着色器附上其他适用通道，关联本地制作或 Meshy 重贴图的路线、材质源、贴图文件和已确认网格版本。核对材质分区、接缝、凹凸方向和通道约定。 |
 
 每张卡确认后，用同一清单调用 `read_stage5_review`。只有读到当前工件的 `APPROVED` 才进入下一步或正式接入，同时保存 `decisionRef` 和 `userMessageRef`。下一张卡在 `artifacts` 关联上一步的已确认输出和 `decisionRef`，都使用实际路径及 SHA-256。退回时修改当前步并用原 `reviewId` 重审。上游输出改版时重审受影响的下游卡。卡片确认由用户完成，工具读回用于记录实际决定。
 

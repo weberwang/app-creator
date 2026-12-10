@@ -54,7 +54,7 @@ description: Unity 6 游戏领域编排角色；在 app-workflow-control 已建�
 
 制作、架构、玩法、视觉、3D、音频、数值、QA 和发布 Skill 只提交领域提议、实施结果或证据。玩法事件对应的视觉、音频、镜头、时间与生命周期反馈由 [`$app-feedback`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-juice) 协调；规则和权威状态仍由玩法角色持有。现有 Spine 角色仅换皮时调用 `$app-spine-reskin`；新 Spine 动画在 Work Item 明确生产者，3D 绑定与动画分别路由到下述专用技能，模型与贴图 Skill 不默认承担动画制作。开发者不得审查自己的交付；F2 领域质量审查和 F3 工程验证分开记录。并行规则见[多代理执行](./multi-agent-execution.md)。
 
-3D 模型与 PBR 贴图制作遵循[3D 资源工作流](./3d-asset-workflow.md)。新制网格先交用户确认，贴图按[`$app-3d-texturing`](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具，Meshy 生成的游戏低模固定走本地 PBR 与法线流程。按[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)冻结几何、UV、槽位、烘焙输入与返修依赖。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证；正式模型和贴图按目标风格与预算执行生产流程，简单基础体拼搭赋色不构成模型成品。
+3D 模型与 PBR 贴图制作遵循[3D 资源工作流](./3d-asset-workflow.md)。新制网格先交用户确认，贴图按[`$app-3d-texturing`](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。按[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)冻结几何、UV、槽位、烘焙输入与返修依赖。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证；正式模型和贴图按目标风格与预算执行生产流程，简单基础体拼搭赋色不构成模型成品。
 
 3D 角色由 [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-rigging) 通过 Blender MCP 制作骨架、控制 Rig、蒙皮和角色模型导出，由 [`$app-animation`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-animation) 制作动作、烘焙运行时曲线与逐 Clip 导出。按[角色共同交接](./3d-character-handoff.md)绑定模型/UV、贴图、骨架/权重、Root 和挂点来源，按[Unity 角色导入合同](./3d-character-unity-import.md)接入 Avatar、Clips、Animator、材质与 SkinnedMeshRenderer。模型/UV 缺陷退建模、表面缺陷退贴图、Rig/权重缺陷退绑定、动作/曲线缺陷退动画；只重验实际受影响依赖。动作方案确认和实际素材人工验收沿用[动画意图合同](./animation-intent-contract.md)，不新增阶段，不套用 2D 专用检查器或 `riggingDelivery`。
 

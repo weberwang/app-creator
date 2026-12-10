@@ -2,7 +2,7 @@
 
 3D 模型、UV、PBR、LOD、Collider、Rig、蒙皮、动画制作与 Prefab 均嵌入 V1-V5。
 
-模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。生产级模型符合目标风格、轮廓、使用距离、拓扑与性能预算，并不要求所有资产都采用高模或写实风格。新制网格交用户确认具体版本，再按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的游戏低模先由 Blender 整理拓扑并展开 UV，确认后在本地制作 PBR 与法线贴图。三个适用输出分别通过[工坊卡片](../../app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)审阅，确认当前版后再进入下一步。[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)和[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)规定本地映射、通道和导出。独立 Meshy 重贴图任务按[外部贴图交接](../../app-3d-texturing/references/meshy-pbr.md)处理。建模拥有几何、UV、法线、槽位结构与模型导出；本地贴图使用版本化派生 `.blend` 完成材质节点、映射、烘焙、通道打包和贴图导出，不得暗改网格、UV 或槽位。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证。
+模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。生产级模型符合目标风格、轮廓、使用距离、拓扑与性能预算，并不要求所有资产都采用高模或写实风格。新制网格交用户确认具体版本，再按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的游戏低模先由 Blender 整理拓扑并展开 UV，确认后可本地制作 PBR 或使用 Meshy 重贴图。三个适用输出分别通过[工坊卡片](../../app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)审阅，确认当前版后再进入下一步。[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)和[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)规定本地映射、通道和导出。采用 Meshy 重贴图时按[外部贴图交接](../../app-3d-texturing/references/meshy-pbr.md)处理。建模拥有几何、UV、法线、槽位结构与模型导出；本地贴图使用版本化派生 `.blend` 完成材质节点、映射、烘焙、通道打包和贴图导出，不得暗改网格、UV 或槽位。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证。
 
 1. **V1 空间与需求**：规划完整模块空间、规则、状态、进度及验收，按风险选择[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与白模验证。必要时记录角色尺度、镜头、碰撞及空间确认。
 2. **V2 视觉目标**：基于第 4 阶段确认的全局方向与 V1 方案生成并确认本模块全部适用状态和进度的视觉设计，明确模型目标外观及必要参考。

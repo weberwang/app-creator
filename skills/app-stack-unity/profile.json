@@ -21,7 +21,7 @@
     "Runtime 程序集不引用 UnityEditor、Editor 或测试程序集；按实际独立编译边界创建 asmdef。",
     "资源加载按实际引用关系声明：优先序列化引用；Resources 与 Addressables 仅在项目明确采用时使用并验证真实配置。",
     "SDK 由唯一初始化入口编排；各 SDK 独立初始化、错误恢复，不等待无关 SDK 阻断首帧。",
-    "3D 模型按公共来源路线制作，新制网格先交用户确认，再按 app-3d-texturing 处理贴图，Meshy 游戏低模在 Blender 整理拓扑和 UV 后固定本地制作 PBR 与法线贴图；绑定与动画按生产合同使用已验证的 Blender MCP 流程。Unity 负责材质绑定、导入、Prefab 接入和运行验证，不声称本工具包提供 Blender 命令。"
+    "3D 模型按公共来源路线制作，新制网格先交用户确认，再按 app-3d-texturing 处理贴图，Meshy 游戏低模在 Blender 网格与 UV 确认后可本地制作 PBR 或使用 Meshy 重贴图。绑定与动画按生产合同使用已验证的 Blender MCP 流程。Unity 负责材质绑定、导入、Prefab 接入和运行验证，不声称本工具包提供 Blender 命令。"
   ],
   "evidenceRequirements": {
     "engineering": [

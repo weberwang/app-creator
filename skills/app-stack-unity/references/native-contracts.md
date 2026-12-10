@@ -491,7 +491,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-modeling--unity-游戏-3d-模型制作"></a>
 ### Unity 游戏 3D 模型制作
 
-按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定制作路线并交付可追溯的正式模型。选择直接建模时按 [Blender MCP 建模流程](./mcp-modeling-workflow.md)执行。新制网格由用户确认具体版本后，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的低模在 Blender 整理拓扑并展开 UV 后，固定在本地制作 PBR 与法线贴图。本地制作按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)和[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)执行。独立重贴图任务读 [Meshy 贴图交接](../../app-3d-texturing/references/meshy-pbr.md)。资产接入负责人通过 [@Unity](plugin://unity@openai-curated-remote) 负责导入器、Material/Renderer、资源级 Prefab、LODGroup 和运行验证。
+按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定制作路线并交付可追溯的正式模型。选择直接建模时按 [Blender MCP 建模流程](./mcp-modeling-workflow.md)执行。新制网格由用户确认具体版本后，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的低模在 Blender 整理拓扑并确认 UV 后，可本地制作 PBR 或使用 Meshy 重贴图。本地制作按[共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)和[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)执行。采用 Meshy 重贴图时读 [Meshy 贴图交接](../../app-3d-texturing/references/meshy-pbr.md)。资产接入负责人通过 [@Unity](plugin://unity@openai-curated-remote) 负责导入器、Material/Renderer、资源级 Prefab、LODGroup 和运行验证。
 
 <a id="mode-unity-game-3d-modeling--输入与边界"></a>
 #### 输入与边界
@@ -552,12 +552,12 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-texturing--unity-游戏-3d-纹理贴图"></a>
 ### Unity 游戏 3D 纹理贴图
 
-把已批准的 Visual Bible 转为绑定实际模型/UV 来源的生产级 PBR 纹理集与 URP 材质。新制模型先取得用户对网格版本的确认，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的低模在 Blender 整理拓扑并展开 UV 后，固定在本地制作 PBR 与法线贴图。按[建模与贴图交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)接收模型并读取 [Blender MCP 生产级 PBR 流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)。独立重贴图任务读取 [Meshy 贴图交接](../../app-3d-texturing/references/meshy-pbr.md)，核对模型和贴图对应关系及通道。[@Unity](plugin://unity@openai-curated-remote) 负责 TextureImporter、Material、Renderer/Prefab 接入与运行验证。
+把已批准的 Visual Bible 转为绑定实际模型/UV 来源的生产级 PBR 纹理集与 URP 材质。新制模型先取得用户对网格版本的确认，按[贴图制作路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的低模在 Blender 整理拓扑并确认 UV 后，可本地制作 PBR 或使用 Meshy 重贴图。按[建模与贴图交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)接收模型并读取 [Blender MCP 生产级 PBR 流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)。采用 Meshy 重贴图时读取 [Meshy 贴图交接](../../app-3d-texturing/references/meshy-pbr.md)，核对模型和贴图对应关系及通道。[@Unity](plugin://unity@openai-curated-remote) 负责 TextureImporter、Material、Renderer/Prefab 接入与运行验证。
 
 <a id="mode-unity-game-3d-texturing--输入与职责"></a>
 #### 输入与职责
 
-以下模型交接要求适用于本地 Blender 路线。独立 Meshy 重贴图可能返回新的 UV 与材质槽，按[外部重贴图交接](../../app-3d-texturing/references/meshy-pbr.md)核对关联并由建模负责人处理网格交接；适用的骨骼、LOD 和 Unity 导入要求仍须核对。
+以下模型交接要求适用于本地 Blender 路线。Meshy 重贴图可能返回新的 UV 与材质槽，按[外部重贴图交接](../../app-3d-texturing/references/meshy-pbr.md)核对关联并由建模负责人处理网格交接；适用的骨骼、LOD 和 Unity 导入要求仍须核对。
 
 - 要求 Visual Bible、模型交接中的 `.blend` 与运行时低模、实际模型/UV 来源、材质槽映射、法线/切线与三角化策略、按需高模/Cage、LOD 用图策略、观看距离、纹理预算、透明需求、目标 Shader、许可与唯一 Unity 项目目标。
 - 建模角色拥有几何、拓扑、UV、法线、材质槽结构与导出网格；本角色只读校验。发现 UV、法线、材质槽或顶点顺序问题时退回 `$app-3d-modeling`，不静默修改；在纹理派生文件中仅制作材质、图像、节点与向既有槽位赋材质。
@@ -568,7 +568,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-texturing--blender-mcp-与-unity-路由"></a>
 #### Blender MCP 与 Unity 路由
 
-以下 Blender 制作步骤适用于本地路线。独立 Meshy 重贴图按[外部重贴图交接](../../app-3d-texturing/references/meshy-pbr.md)生成并检查模型与贴图，再执行本节第 4、5 步的 Unity 接入和验证。
+以下 Blender 制作步骤适用于本地路线。Meshy 重贴图按[外部重贴图交接](../../app-3d-texturing/references/meshy-pbr.md)生成并检查模型与贴图，再执行本节第 4、5 步的 Unity 接入和验证。
 
 1. 先检查可复用的 Blender 实例与 MCP 连接，核对版本、活动文件、对象、未保存状态、外链图像、写入所有权及输出根。只有确认没有可复用实例后才考虑启动，不重置用户场景。
 2. Blender MCP 属于本地 DCC MCP；按实际工具 Schema 核实网格/UV 只读检查、材质节点、绘制、烘焙、图像数据、通道打包、保存与导出能力。脚本接口须逐项验证所需 Blender API，不能用“可执行 Python”替代能力证据。
@@ -579,7 +579,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-texturing--纹理小循环"></a>
 #### 纹理小循环
 
-以下是 Blender 本地制作循环。独立 Meshy 重贴图根据[对应交接](../../app-3d-texturing/references/meshy-pbr.md)处理生成的 UV 与贴图，再执行本节第 6、7 步。
+以下是 Blender 本地制作循环。Meshy 重贴图根据[对应交接](../../app-3d-texturing/references/meshy-pbr.md)处理生成的 UV 与贴图，再执行本节第 6、7 步。
 
 1. 接收建模交付，按交接清单只读核对几何、UV、材质槽、高低模、法线/切线、蒙皮与 BlendShape；缺输入或结构不合格即退回建模，不能在贴图阶段重展 UV 或改变网格。
 2. 冻结目标 Shader 的通道消费、纹理集/分辨率/位深、Texel Density、Padding、透明与内存预算，建立材质分区、表面尺度和参考标杆。
@@ -607,7 +607,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-texturing--交付"></a>
 #### 交付
 
-交付实际来源的可编辑文件及依赖、按需烘焙中间图、独立主通道、URP 打包图、Material、TextureImporter 记录、实际模型/UV 来源及槽位/LOD 映射、配方、许可、技术结果与用户视觉确认状态。本地 Blender 路线交付版本化纹理 `.blend` 和可编辑节点/蒙版/绘制图。独立 Meshy 重贴图保留服务实际提供的源和生成记录。验收以实际贴图及材质满足用户要求为准；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间贴图不因此一律要求计算 SHA，公共冻结目标与确认引用仍按控制器合同核对内容摘要。缺所选路线必要能力、Unity 环境或证据时逐项记录 `BLOCKED`，不得推断 `PASS`；模型调整后的返修按[交接与变更范围](../../unity-game-3d-texturing/references/model-texture-handoff.md)执行。
+交付实际来源的可编辑文件及依赖、按需烘焙中间图、独立主通道、URP 打包图、Material、TextureImporter 记录、实际模型/UV 来源及槽位/LOD 映射、配方、许可、技术结果与用户视觉确认状态。本地 Blender 路线交付版本化纹理 `.blend` 和可编辑节点/蒙版/绘制图。Meshy 重贴图保留服务实际提供的源和生成记录。验收以实际贴图及材质满足用户要求为准；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间贴图不因此一律要求计算 SHA，公共冻结目标与确认引用仍按控制器合同核对内容摘要。缺所选路线必要能力、Unity 环境或证据时逐项记录 `BLOCKED`，不得推断 `PASS`；模型调整后的返修按[交接与变更范围](../../unity-game-3d-texturing/references/model-texture-handoff.md)执行。
 <!-- native-source:unity-game-3d-texturing:end -->
 
 
