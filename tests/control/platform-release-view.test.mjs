@@ -92,6 +92,40 @@ test('阶段 8 平台与模式切换更新导出门禁，并把选中的范围�
   assert.deepEqual(messages, ['回填已登记请求']);
 });
 
+test('App Store 预检按钮独立于构建条件，并显示报告及失败重试', async () => {
+  const { find, calls, clipboard, data, reopen } = await fixture();
+  const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
+  assert.equal(button('运行提审预检'), undefined);
+  button('App Store').click();
+  assert.equal(button('导出候选').disabled, true);
+  assert.equal(button('运行提审预检').disabled, false);
+  button('运行提审预检').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls[0].args.action, 'check-app-store-preflight');
+  const platform = data.platforms[1];
+  platform.requests = [{ id: 'pending', action: 'check-app-store-preflight', status: 'pending', message: '继续预检' }];
+  reopen(data);
+  button('App Store').click();
+  assert.equal(button('预检进行中…').disabled, true);
+  platform.requests = [{ id: 'completed', action: 'check-app-store-preflight', status: 'completed',
+    evidence: '.workflow-control/platform-release/preflight/report.json', detail: '严重 1 项，高 0 项，提示 0 项' }];
+  reopen(data);
+  button('App Store').click();
+  assert.ok(find((node) => node.textContent === '严重 1 项，高 0 项，提示 0 项'));
+  button('复制预检报告位置').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(clipboard, ['.workflow-control/platform-release/preflight/report.json']);
+  platform.requests = [{ id: 'failed', action: 'check-app-store-preflight', status: 'failed', detail: 'Python 不可用' }];
+  reopen(data);
+  button('App Store').click();
+  assert.ok(find((node) => node.textContent === 'Python 不可用'));
+  assert.equal(button('运行提审预检').disabled, false);
+  platform.supported = false;
+  reopen(data);
+  button('App Store').click();
+  assert.equal(button('运行提审预检').disabled, true);
+});
+
 test('阶段 8 展示实际目录中的全部平台，无工作项也能浏览各平台资料', async (t) => {
   const repo = await mkdtemp(join(tmpdir(), 'workshop-platform-view-'));
   t.after(() => rm(repo, { recursive: true, force: true }));

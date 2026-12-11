@@ -9,6 +9,8 @@
 
 界面与任务轴使用[承载方式目录](../assets/stage4-presentation-presets.json)。确认的是代表稿的主要方式，项目中的次要场景和页面可以按实际任务在视觉 brief 中约定各自的表现。
 
+游戏在首次出稿或全局方向实质变化时，若用户没有具体视觉要求，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)把画法、玩法界面和配色作为同一套方向推荐。用题材、代表场景和核心操作说明三项如何配合，再用现有卡片预选组合供用户检查。用户确认后按已选路线制作代表稿或空间方向。
+
 ## 提交风格方案
 
 在当前阶段 4 的 `FOUNDATION` 工作项中保存 JSON 方案。写入 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和下列推荐与理由。通过 `visualResearchRef: {path, sha256}` 引用实际调研清单。尚无清单时，可先展示预审；确认前须绑定完整清单。

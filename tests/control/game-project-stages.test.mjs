@@ -66,6 +66,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const projectPath = started.metadata.workItemPath;
   const shared = ['--work-item', projectPath];
   assert.match(started.metadata.progress, /^进度 1·/);
+  assert.ok(started.next.some((step) => step.includes('一套同类游戏的原创推荐构想')));
   assert.throws(() => assertGameProjectReady(repo, loadWork(repo, standalone.metadata.workItemPath)), /必须绑定游戏阶段基线/);
   assert.notEqual(call('init', '--stack', 'phaser', '--type', 'FOUNDATION', '--id', 'premature', '--objective', '过早生产').status, 0);
   const conceptRef = write(repo, 'docs/concept.md', '太空采矿与手动撤离');
@@ -80,7 +81,9 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.notEqual(submit('missing-order', kickoff).status, 0);
   assert.notEqual(submit('same-message', { ...kickoff, approval: { ...approval, userMessageRef: 'user:grilling' },
     grillingAfterUserMessageRef: 'user:grilling' }).status, 0);
-  assert.match(passed(submit('kickoff', { ...kickoff, grillingAfterUserMessageRef: approval.userMessageRef })).metadata.progress, /^进度 2·/);
+  const productStage = passed(submit('kickoff', { ...kickoff, grillingAfterUserMessageRef: approval.userMessageRef }));
+  assert.match(productStage.metadata.progress, /^进度 2·/);
+  assert.ok(productStage.next.some((step) => step.includes('一套原创推荐 GDD')));
   const workshop = readAppWorkshop(repo, { workItemPath: projectPath });
   assert.equal(workshop.current.stageId, 'requirements-scope');
   assert.equal(workshop.stages[0].status, 'completed');
@@ -126,9 +129,11 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   writeFileSync(join(repo, flowPreview), syntheticDesignPng('游戏循环修订', 6, 6));
   assert.notEqual(submit('changed-game-loop-diagram', { ...definition, approval: approvedLoop.approval }).status, 0);
   writeFileSync(join(repo, flowPreview), flowPreviewBytes);
-  assert.match(passed(submit('product', {
+  const technicalStage = passed(submit('product', {
     ...definition, approval: approvedLoop.approval,
-  })).metadata.progress, /^进度 3·/);
+  }));
+  assert.match(technicalStage.metadata.progress, /^进度 3·/);
+  assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
 
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
   const architecturePath = 'docs/architecture.md';
@@ -249,6 +254,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
 
   write(repo, '.workflow-control/work-items/unrelated-broken.json', '{');
   const created = passed(call('init', '--stack', 'phaser', '--type', 'FOUNDATION', '--id', 'foundation', '--objective', '架构回读'));
+  assert.ok(created.next.some((step) => step.includes('画法、玩法界面和配色组成一套全局视觉推荐')));
   const foundation = loadWork(repo, created.metadata.workItemPath);
   assert.equal(foundation.gameProjectRef.path, projectPath);
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));

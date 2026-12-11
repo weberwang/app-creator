@@ -48,6 +48,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 将标注完整流程并展示当前模块全部适用要素的[模块设计图](stage5-review-cards.md#v1-module-design-diagram)放在 `module-plan` 卡首项，与方案同轮送审。调整模块范围、流程或要素时一并修订设计图。
 
+游戏模块缺少具体设计要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)依据已确认 GDD 和本轮范围先给一套可审阅的模块方案。
+
 本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)审阅同一显示对象的多状态文字草图，单状态需求直接登记。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
 
 游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
@@ -75,6 +77,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 ## V2 生成并确认模块稿
 
 V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方案的遗漏，按现有变更路径返回受影响的 V1 范围。已接受的表现建议随模块稿交接。
+
+游戏模块缺少具体视觉要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)在阶段 4 冻结的全局基线和 V1 已定行为内给出一套设计。该设计应覆盖本模块全部适用状态和视图。
 
 先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_v2_sketch_review` 登记本轮草图。`referenceNotes` 可记录当前参考及采用规则，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_stage5_review` 的 `formal-design` 卡片确认实际视觉稿。
 

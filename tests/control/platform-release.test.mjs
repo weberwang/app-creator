@@ -28,6 +28,54 @@ async function current(call, platformId) {
   return result.platformRelease.platforms.find(({ id }) => id === platformId);
 }
 
+test('App Store 预检独立于发布资料，核对报告身份并允许失败后重试', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'app-store';
+  let state = await current(call, platformId);
+  assert.equal(state.readiness.release.ready, false);
+  await assert.rejects(call('request_platform_release_action', { platformId: 'google-play', revision: 0,
+    action: 'check-app-store-preflight' }), /仅适用于 App Store/u);
+  await assert.rejects(call('request_platform_release_action', { platformId, revision: state.revision,
+    action: 'check-app-store-preflight', mode: 'release' }), /不接受构建模式/u);
+  const { requestId, message } = await call('request_platform_release_action', { platformId, revision: state.revision,
+    action: 'check-app-store-preflight' });
+  assert.match(message, /app-store-preflight\.md/u);
+  state = await current(call, platformId);
+  await call('save_platform_release', { platformId, revision: state.revision, section: 'material', itemId: 'listing-title', value: '测试游戏' });
+  assert.equal((await call('read_platform_release_request', { platformId, requestId })).request.status, 'pending');
+  const evidencePath = `.workflow-control/platform-release/preflight/${requestId}.json`;
+  await mkdir(join(repo, '.workflow-control/platform-release/preflight'), { recursive: true });
+  const report = { schemaVersion: '1.0', requestId, tool: { name: 'app-store-preflight', version: '1.0.0' },
+    scannerExitCode: 2, summary: { critical: 1, high: 2, warn: 3 }, findings: [], manualChecks: [] };
+  await writeFile(join(repo, evidencePath), JSON.stringify({ ...report, requestId: 'other' }));
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId, status: 'completed', evidencePath }), /不属于本次请求/u);
+  await assert.rejects(call('record_platform_release_action', { platformId, requestId, status: 'completed', evidencePath: 'other.json' }), /本次请求/u);
+  await writeFile(join(repo, evidencePath), JSON.stringify(report));
+  const result = await call('record_platform_release_action', { platformId, requestId, status: 'completed', evidencePath, detail: '全部通过' });
+  let record = result.platformRelease.platforms.find(({ id }) => id === platformId).requests.find(({ id }) => id === requestId);
+  assert.equal(record.status, 'completed');
+  assert.equal(record.evidence, evidencePath);
+  assert.match(record.detail, /严重 1 项，高 2 项，提示 3 项/u);
+  await writeFile(join(repo, evidencePath), '已更改');
+  state = await current(call, platformId);
+  record = state.requests.find(({ id }) => id === requestId);
+  assert.equal(record.status, 'stale');
+  const retry = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-app-store-preflight' });
+  await call('record_platform_release_action', { platformId, requestId: retry.requestId, status: 'failed', detail: 'Python 不可用' });
+  state = await current(call, platformId);
+  assert.equal(state.requests.find(({ id }) => id === retry.requestId).detail, 'Python 不可用');
+  const next = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-app-store-preflight' });
+  assert.notEqual(next.requestId, retry.requestId);
+});
+
+test('未支持 App Store 的技术栈不能发起提审预检', async (t) => {
+  const { repo, workItemPath } = await fixture(t, 'phaser');
+  const call = api(repo, workItemPath);
+  await assert.rejects(call('request_platform_release_action', { platformId: 'app-store', revision: 0,
+    action: 'check-app-store-preflight' }), /技术栈/u);
+});
+
 /** 独立读取 ZIP 中的存储条目，实际核对可解包内容及 UTF-8 文件名。 */
 function zipEntries(zip) {
   const entries = new Map();

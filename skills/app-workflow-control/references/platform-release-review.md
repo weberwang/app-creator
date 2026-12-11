@@ -20,6 +20,10 @@
 
 卡片自动回填 ZIP 的生成状态。较小的物料包可直接下载，需要本地访问时点击「复制物料包位置」。ZIP 包含 UTF-8 填写稿、上传素材、物料清单及适用的待补项，已有文案字段会回填。物料导出独立于 Debug 和 Release 的构建候选导出。未齐备的 ZIP 可供审阅和补充，上传及发布仍按已有授权流程执行。
 
+## App Store 提审预检
+
+在 App Store 标签页点击「运行提审预检」。按[工坊内置预检说明](../../app-release/references/app-store-preflight.md)扫描当前项目或其实际 iOS 源码目录，并在原请求回填 `evidencePath`。卡片从报告显示严重程度汇总并提供报告路径。扫描成功且有发现时仍回填 `completed`；环境或扫描失败时回填 `failed` 与原因。预检是可选的发布准备证据，适用的构建、真机、后台与发布核验按各自流程办理。
+
 ## 执行请求与回填
 
 1. 调用 `read_platform_release_request`，传入卡片给出的 `projectPath`、适用的 `workItemPath`、`platformId` 和 `requestId`。Orca 总览没有绑定聊天时，把卡片给出的继续消息复制到目标项目聊天。

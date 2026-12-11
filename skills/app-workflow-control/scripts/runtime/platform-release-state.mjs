@@ -12,7 +12,8 @@ const STATE_LIMIT = 8 * 1024 * 1024;
 const PREVIEW_LIMIT = 3 * 1024 * 1024;
 const IMAGE_MATERIALS = { 'generate-icon': 'app-icon', 'generate-startup': 'startup-image' };
 const EXPORT_MATERIALS = 'export-materials';
-const ACTIONS = [...Object.keys(IMAGE_MATERIALS), 'generate-image', 'check-sdk', 'export', EXPORT_MATERIALS];
+const PREFLIGHT = 'check-app-store-preflight';
+const ACTIONS = [...Object.keys(IMAGE_MATERIALS), 'generate-image', 'check-sdk', 'export', EXPORT_MATERIALS, PREFLIGHT];
 
 /** 按项目身份分隔发布记录，避免不同项目的渠道配置混用。 */
 function statePath(context) {
@@ -87,6 +88,8 @@ function basis(item) {
 
 /** 图片请求只冻结自己的当前材料，不同材料可以独立完成和回填。 */
 function requestBasis(item, request) {
+  // 提审预检读取项目工程快照，与渠道材料或签名字段的修改无关。
+  if (request.action === PREFLIGHT) return PREFLIGHT;
   if (request.action === EXPORT_MATERIALS) return createHash('sha256').update(JSON.stringify(item.materials)).digest('hex');
   const id = request.itemId ?? IMAGE_MATERIALS[request.action];
   if (!id) return basis(item);
@@ -154,7 +157,7 @@ function presentRequest(repo, item, request, context, platformId) {
   return { id, action, ...(itemId && { itemId }), ...(mode && { mode }), status: stale ? 'stale' : status,
     ...(!stale && status === 'pending' && { message: handoff(repo, context, request, platformId) }),
     ...(!stale && action === EXPORT_MATERIALS && status === 'completed' && platformMaterialsDownloadable(output) && { downloadable: true }),
-    ...(output && { output: output.path }), ...(detail && { detail }) };
+    ...(output && { output: output.path }), ...(action === PREFLIGHT && evidence && { evidence: evidence.path }), ...(detail && { detail }) };
 }
 
 /** 读取所有平台的实际材料状态，不创建项目文件。 */
@@ -242,6 +245,9 @@ export async function savePlatformRelease(repo, context, args, signal) {
 /** 动作交给原聊天执行，消息只包含任务标识，不包含凭据。 */
 function handoff(repo, context, request, platformId) {
   const args = JSON.stringify({ projectPath: repo, workItemPath: context.workItemPath, platformId, requestId: request.id });
+  if (request.action === PREFLIGHT) {
+    return `$app-creator-workshop:app-release 工坊运行 App Store 提审预检。用参数 ${args} 调用 read_platform_release_request，按 app-release/references/app-store-preflight.md 运行工坊内置预检脚本，再用 record_platform_release_action 回填实际报告 evidencePath。扫描失败记录 failed 和原因；有发现的扫描仍为 completed。`;
+  }
   if (request.action === EXPORT_MATERIALS) {
     return `$app-creator-workshop:app-release 工坊导出物料。用参数 ${args} 调用 read_platform_release_request。按返回渠道规范和实际项目内容生成可填写文案，复用有效素材，按需制作平台允许的公开图片。用 record_platform_release_action 回填 materials，工坊将自动打包 ZIP。真实截图、视频及资质缺口记为待补，留待人工确认。不执行上传或发布。`;
   }
@@ -263,6 +269,8 @@ export async function requestPlatformReleaseAction(repo, context, args, signal) 
     if (!ACTIONS.includes(args.action)) throw new WorkflowError('平台操作无效');
     if (!context.projectId || !context.workItemPath) throw new WorkflowError('请选择项目工作项');
     if (args.action !== EXPORT_MATERIALS && !spec.stacks.includes(context.stack)) throw new WorkflowError('当前技术栈尚未确认支持该平台');
+    if (args.action === PREFLIGHT && spec.id !== 'app-store') throw new WorkflowError('提审预检仅适用于 App Store');
+    if (args.action === PREFLIGHT && args.mode !== undefined) throw new WorkflowError('提审预检不接受构建模式');
     if (args.action === EXPORT_MATERIALS && args.mode !== undefined) throw new WorkflowError('导出物料不接受构建模式');
     const itemId = IMAGE_MATERIALS[args.action] ?? (args.action === 'generate-image' ? args.itemId : undefined);
     if (args.action === 'generate-image' && !spec.materials.some((entry) => entry.id === itemId && entry.kind === 'image' && entry.generate
@@ -333,6 +341,24 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
           item.sdks[record.id] = { configured: item.sdks[record.id]?.configured ?? definition.defaultEnabled,
             enabled: record.enabled, evidence };
         }
+      } else if (request.action === PREFLIGHT) {
+        const expectedPath = `.workflow-control/platform-release/preflight/${request.id}.json`;
+        if (args.evidencePath !== expectedPath) throw new WorkflowError('提审预检须回填本次请求的 JSON 报告');
+        const evidence = releaseFile(repo, expectedPath);
+        if (evidence.bytes > STATE_LIMIT) throw new WorkflowError('提审预检报告超出读取上限');
+        const report = readJson(repo, expectedPath, '提审预检报告');
+        const summary = report?.summary;
+        if (report?.schemaVersion !== '1.0' || report.requestId !== request.id
+          || report.tool?.name !== 'app-store-preflight'
+          || typeof report.tool?.version !== 'string' || !report.tool.version.trim() || ![0, 2].includes(report.scannerExitCode)
+          || !summary || !['critical', 'high', 'warn'].every((key) => Number.isSafeInteger(summary[key]) && summary[key] >= 0)
+          || !Array.isArray(report.findings) || !Array.isArray(report.manualChecks)) {
+          throw new WorkflowError('提审预检报告内容无效或不属于本次请求');
+        }
+        // 摘要只取经过校验的报告数字，避免聊天回填与报告不一致。
+        if (!releaseFileCurrent(repo, evidence, true)) throw new WorkflowError('提审预检报告已变化，请重新回填');
+        request.evidence = evidence;
+        request.detail = `严重 ${summary.critical} 项，高 ${summary.high} 项，提示 ${summary.warn} 项`;
       } else {
         if (request.action === 'export') {
           if (!projectPlatform(repo, spec, item, context, { remaining: 0 }, true).readiness[request.mode]?.ready) throw new WorkflowError('导出材料或 SDK 状态已失效');
@@ -362,7 +388,7 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
       }
     }
     request.status = args.status;
-    if (args.detail && (request.action !== EXPORT_MATERIALS || args.status === 'failed')) request.detail = args.detail;
+    if (args.detail && ((request.action !== EXPORT_MATERIALS && request.action !== PREFLIGHT) || args.status === 'failed')) request.detail = args.detail;
     return {};
   });
 }

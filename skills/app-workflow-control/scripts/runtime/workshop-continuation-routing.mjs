@@ -30,7 +30,7 @@ const SHOW_FALLBACK = {
 /** 机器动作可在对话里说明目的，真实参数仅在领取后交给执行工具。 */
 const PLATFORM_ACTION_TEXT = {
   'generate-icon': '生成平台图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成平台图片',
-  'check-sdk': '检查平台 SDK', export: '导出平台候选', 'export-materials': '整理并导出平台物料',
+  'check-sdk': '检查平台 SDK', 'check-app-store-preflight': '运行 App Store 提审预检', export: '导出平台候选', 'export-materials': '整理并导出平台物料',
 };
 const VIEW_REVIEW = {
   'stage1-concept-review.html': 'concept', 'stage2-review.html': 'requirements', 'stage3-review-entities.html': 'technical-plan',

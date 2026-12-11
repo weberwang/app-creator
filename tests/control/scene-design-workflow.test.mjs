@@ -91,6 +91,7 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
       assert.equal(output.next.filter((step) => step.includes('场景／关卡设计')).length, expected ? 1 : 0);
       assert.equal(output.next.filter((step) => step.includes('#module-composition')).length, 1);
       assert.equal(output.next.filter((step) => step.includes('#v1-review-deduplication')).length, 1);
+      assert.equal(output.next.some((step) => step.includes('一套原创推荐模块方案')), ['cocos', 'threejs'].includes(stack));
       // 非视觉服务沿调用方契约推进，无需准备显示草图。
       assert.equal(output.next.filter((step) => step.includes('#v1-display-requirements')).length, type === 'MODULE' ? 0 : 1);
     }
@@ -128,6 +129,19 @@ test('模块拆解提示仅覆盖正式方案阶段，恢复或后续状态不�
   assert.match(reviewGuidance(review)[0], /只提交新增、实质变更或缺少有效确认的内容/);
   assert.equal(reviewGuidance({ ...review, workflowMode: 'light' }).length, 0);
   assert.equal(reviewGuidance({ ...review, visual: { ...review.visual, stage: 'V2' } }).length, 0);
+});
+
+test('V2 只在游戏模块准备新视觉方案时提示单套原创推荐设计', () => {
+  const work = {
+    stack: 'cocos', stageId: 'scene-production', workItemType: 'SCENE', workflowMode: 'standard',
+    globalState: 'PROPOSAL', visual: { stage: 'V2', modulePlanRef: { path: 'module-plan.json' } },
+  };
+  /** 保证默认推荐只在正式游戏设计的出稿入口出现。 */
+  const hasRecommendation = (candidate) => response({ status: 'PASS', work: candidate }).next
+    .some((step) => step.includes('一套原创推荐视觉设计'));
+  assert.equal(hasRecommendation(work), true);
+  assert.equal(hasRecommendation({ ...work, stack: 'flutter', workItemType: 'PAGE' }), false);
+  assert.equal(hasRecommendation({ ...work, visual: { ...work.visual, moduleDesignRef: { path: 'approved-design.json' } } }), false);
 });
 
 test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {

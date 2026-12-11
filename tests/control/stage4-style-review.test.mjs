@@ -18,8 +18,24 @@ import { allowWorkshopEditorHandoff, workshopEditorScope } from '../../skills/ap
 import { putFoundationDataFixture } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
 
 const CLI = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
+
+test('全局视觉推荐仅提示仍在准备方案的标准游戏基础工程', () => {
+  const work = {
+    stack: 'phaser', workItemType: 'FOUNDATION', stageId: 'foundation-engineering',
+    workflowMode: 'standard', globalState: 'PROPOSAL',
+  };
+  /** 从实际控制器响应读取规划提示，以便区分游戏和非游戏的既有路线。 */
+  const hasRecommendation = (candidate) => response({ status: 'PASS', work: candidate }).next
+    .some((step) => step.includes('一套全局视觉推荐'));
+  assert.equal(hasRecommendation(work), true);
+  assert.equal(hasRecommendation({ ...work, stack: 'flutter' }), false);
+  assert.equal(hasRecommendation({ ...work, workflowMode: 'light' }), false);
+  assert.equal(hasRecommendation({ ...work, globalState: 'REVIEW' }), false);
+  assert.equal(hasRecommendation({ ...work, foundationVisualRef: { path: 'frozen-visual.json' } }), false);
+});
 
 /** 以相对亮度核对游戏和应用配色的正文、面板与主要操作可读性。 */
 function contrast(first, second) {

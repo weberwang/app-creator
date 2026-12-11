@@ -48,6 +48,19 @@ function progress(work, status) {
 /** 产出供 CLI 和工具稳定解析的结果，同时保留当前生产批次身份。 */
 export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {} }) {
   const task = sceneDesignTask(work);
+  const isGame = GAME_STACKS.includes(work?.stack);
+  // 只在游戏方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
+  const draftingGame = isGame && ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState);
+  const projectDraft = draftingGame && work.workItemType === 'PROJECT'
+    ? {
+      'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
+      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 用已确认的构想和版本约束给一套原创推荐 GDD。',
+      'global-baseline': '缺少具体技术要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据已确认玩法、目标平台和固定架构模板给一套推荐技术方案。',
+    }[work.stageId] : undefined;
+  const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
+    && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
+    ? '首次出稿或全局方向实质变化且缺少具体要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 将画法、玩法界面和配色组成一套全局视觉推荐。'
+    : undefined;
   const composition = [];
   const composingModule = needsModuleComposition(work);
   if (composingModule) {
@@ -61,6 +74,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
   if (composingModule) {
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
+      if (isGame) {
+        composition.push('游戏模块缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 GDD 和当前范围给一套原创推荐模块方案。');
+      }
       composition.push('按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 核对同一显示对象的可见状态。多状态用文字草图按状态送审，单状态需求直接写进方案。');
       composition.push('按 skills/app-creator-workflow/references/workflow.md#module-data-layer 优先复用现有实体、字段、计算规则和局部状态。仅登记确需独立建模的实体，并只引用实际使用的全局实体。有需送审的实体时调用一次 show_v1_entity，在原卡修改与复核。没有需登记的实体时将 records 留空并填写 noDataReason；已有审阅记录的按记录完成最终确认。');
     }
@@ -74,6 +90,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
     ? ['核对 V1 冻结前的体验结论；缺失时使用 $app-experience-review 推演。核心规则、数据或制作方式仍有疑问时，在 V1 确认后再出稿。']
     : [];
   if (reviewExperience && visual.stage === 'V2') {
+    if (isGame) {
+      review.push('游戏模块缺少具体视觉要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 V1 和阶段 4 基线给一套原创推荐视觉设计，覆盖适用状态。');
+    }
     review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_v2_sketch_review 展示状态草图和本地参考。多状态按标签送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
   }
   // 接手世界场景时先提示装配方案，避免直接从确认稿逐个生成资源。
@@ -95,10 +114,15 @@ export function response({ status, work = null, changed = false, blocking = [], 
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: [...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []), ...composition, ...assembly, ...review, ...modelProduction, ...next],
+    next: [
+      ...(projectDraft ? [projectDraft] : []),
+      ...(foundationDraft ? [foundationDraft] : []),
+      ...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []),
+      ...composition, ...assembly, ...review, ...modelProduction, ...next,
+    ],
     metadata: {
       workflowView: work ? {
-        phaseId: work.stageId, phaseLabel: GAME_STACKS.includes(work.stack)
+        phaseId: work.stageId, phaseLabel: isGame
           ? ({ 'commercial-initiation': '玩法与题材立项', 'requirements-scope': '产品定义', 'global-integration-validation': '整体验收' }[work.stageId] ?? STAGE_LABELS[work.stageId])
           : STAGE_LABELS[work.stageId],
         visualStage: work.visual?.stage ?? null, workItemType: work.workItemType,

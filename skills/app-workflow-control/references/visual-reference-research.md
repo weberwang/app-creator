@@ -4,7 +4,7 @@
 
 ## 本地准备与审阅
 
-先从 GDD、产品 brief、视觉 brief、现有调研和有效基线复用结论。游戏按[本地游戏界面案例](../../app-asset-workflow/references/game-ui-reference-cases.md)选择与玩法、状态和输入方式匹配的画面规则。非游戏复用项目中与核心任务、目标设备和状态匹配的案例。已有依据足够时，沿用阶段 4 或 V2 的正常确认／出稿流程。
+先从 GDD、产品 brief、视觉 brief、现有调研和有效基线复用结论。游戏按[本地游戏界面案例](../../app-asset-workflow/references/game-ui-reference-cases.md)选择与玩法、状态和输入方式匹配的画面规则。游戏和非游戏可按[本地移动产品设计参考](../../app-creator-workflow/references/local-mobile-patterns.md#视觉与动效)补充布局、视觉令牌和动效做法。已有依据足够时，沿用阶段 4 或 V2 的正常确认／出稿流程。
 
 阶段 4 把可核实的观察写入现有调研清单。采用随插件分发的原创案例时，把实际采纳的规则和案例 ID 写入项目的视觉 brief 或已有参考资料，再按现有 `fileRef` 合同引用项目内的文件版本。资料未齐时也可先展示推荐和缺口，缺口可由用户补提供的材料、既有研究或主动选择联网解决。V2 只写本模块需要使用的规则，在文字方案的 `referenceNotes` 中按 `{label,summary,source?}` 表达。`summary` 写当前设计采用的做法，`source` 可写本地案例 ID、项目文件路径或公开链接。已有全局调研引用随模块方案使用，模块新增参考保留在当轮方案。
 

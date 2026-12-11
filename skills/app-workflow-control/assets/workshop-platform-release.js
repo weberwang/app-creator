@@ -4,7 +4,7 @@ const workshopPlatformSelections = new WeakMap();
 function mountPlatformRelease({ container, data, callTool, projectPath, sendMessage, reload, initialPlatformId, selectedRequestId }) {
   const statuses = { ready: '已准备', missing: '待准备', stale: '待重新核对', mismatch: '与当前选择不一致' };
   const requestLabels = { 'generate-icon': '生成图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成图片',
-    'check-sdk': '检查 SDK', 'export-materials': '导出物料', export: '导出候选' };
+    'check-sdk': '检查 SDK', 'check-app-store-preflight': '运行提审预检', 'export-materials': '导出物料', export: '导出候选' };
   const imageActions = { 'app-icon': 'generate-icon', 'startup-image': 'generate-startup' };
   const selection = workshopPlatformSelections.get(container) || { platformId: initialPlatformId || '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
   workshopPlatformSelections.set(container, selection);
@@ -304,6 +304,20 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
       media.append(copyButton('复制物料包位置', path, '物料包位置已复制。'));
     }
     panel.append(media);
+    if (platform.id === 'app-store') {
+      const section = node('section', 'platform-release-section');
+      const latestPreflight = (platform.requests || []).findLast(({ action }) => action === 'check-app-store-preflight');
+      const pending = latestPreflight?.status === 'pending';
+      section.append(node('h4', '', '提审预检'), actionButton(platform, 'check-app-store-preflight', actionsDisabled || pending,
+        undefined, pending ? '预检进行中…' : '运行提审预检'));
+      if (latestPreflight?.status === 'completed' && latestPreflight.evidence) {
+        section.append(node('p', 'workshop-muted', workshopCardDetail(latestPreflight.detail)));
+        section.append(copyButton('复制预检报告位置', latestPreflight.evidence, '预检报告位置已复制。'));
+      } else if (latestPreflight?.status === 'failed') {
+        section.append(node('p', 'workshop-muted', workshopCardDetail(latestPreflight.detail) || '预检失败，请重试。'));
+      } else if (latestPreflight?.status === 'stale') section.append(node('p', 'workshop-muted', '预检报告已失效，请重新运行。'));
+      panel.append(section);
+    }
     if (platform.sdks.length) {
       const section = node('section', 'platform-release-section');
       section.append(node('h4', '', 'SDK 接入'), actionButton(platform, 'check-sdk', actionsDisabled));

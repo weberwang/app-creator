@@ -36,7 +36,7 @@ export const platformReleaseTools = [
       itemId: { type: 'string' }, value: { type: 'string' }, enabled: { type: 'boolean' }, mode },
     ['revision', 'section', 'itemId']),
   tool('request_platform_release_action', '请求执行平台准备或导出', '由平台标签页发起生成图片、替换启动页、检查 SDK、打包物料或导出构建候选。',
-    { revision: { type: 'integer' }, action: { type: 'string', enum: ['generate-icon', 'generate-startup', 'generate-image', 'check-sdk', 'export', 'export-materials'] }, itemId: { type: 'string' }, mode },
+    { revision: { type: 'integer' }, action: { type: 'string', enum: ['generate-icon', 'generate-startup', 'generate-image', 'check-sdk', 'export', 'export-materials', 'check-app-store-preflight'] }, itemId: { type: 'string' }, mode },
     ['revision', 'action'], { _meta: { ui: { visibility: ['app'] } } }),
   tool('read_platform_release_request', '读取阶段 8 请求', '读取已登记的阶段 8 用户操作和相应平台材料、SDK、构建字段。秘密字段仅给出本机环境变量名。',
     { requestId }, ['requestId'], { annotations: { readOnlyHint: true } }),

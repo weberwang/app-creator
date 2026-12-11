@@ -14,6 +14,8 @@
 
 ## 阶段 1 审阅卡片
 
+没有具体设定时，先按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套原创玩法与题材构想，直接用本卡供用户检查和修改。
+
 1. 在当前游戏 PROJECT 的阶段 1，把玩法、题材和核心吸引力写入实际 UTF-8 构想文件。调用 `show_stage1_concept_review`，传入 `workItemPath` 和 `conceptPath` 两个项目相对路径。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文。
 2. 用户可在方案下方填写修改说明，再点「确认」。填写说明时提交修改，留空时确认构想。决定保存后，插件自动通知当前对话，用 `read_stage1_concept_review` 读取结果。用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
 3. Grilling 实质改变构想时，保留首次确认的文件版本，把最终构想保存到另一个文件，再用同一卡片入口送审。将最终卡片的 `approval` 写入 `finalApproval`。提交 `game-stage` 时用首次确认的 `userMessageRef` 填写 `grillingAfterUserMessageRef`，并附上已关闭的 Grilling 记录。只有阶段记录校验通过后才推进到阶段 2。
@@ -25,6 +27,8 @@
 ## 阶段 2 审阅卡片
 
 阶段 2 游戏 PROJECT 通过 `show_stage2_review` 审阅盈利模式、试玩和 GDD 各项。每次传入 `workItemPath`、`kind` 和实际 UTF-8 说明的项目相对路径 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染说明。有修改时在方案下方填写意见后点「确认」，保存后插件自动通知当前对话。执行者用同样的参数调用 `read_stage2_review`，读取修改意见或继续推进。
+
+缺少具体产品设计时，以已确认构想和实际范围为依据，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)交付一套 GDD 设计。实际盈利模式、GDD 决定和 HTML 试玩仍由下列原入口取得。
 
 1. **范围收敛前选择盈利模式。** 用 `kind: "monetization"` 展示本版推荐及其体验取舍。用户单选内购、广告、混合或本版暂无商业化。把确认的模式写进 GDD／PRD，并把工具返回的完整 `approval` 写入阶段记录的 `monetizationReview`。已有适用的明确决定时沿用原决定。
 2. **逐项审阅 GDD。** 在同一份实际 GDD 中使用下表的精确二级 Markdown 标题，按各项 `kind` 将该文件路径作为 `briefPath` 送审。每项都取得用户明确确认，读取并保存完整 `approval` 到阶段记录的 `gddReviews` 对应键。项内容改变时重新确认该项，未变化的确认可复用。七项全部通过后，再单独审阅持续游玩设计。
@@ -72,6 +76,8 @@
 
 ## 阶段 3 审阅卡片
 
+游戏未指定具体技术路线时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)将已确认 GDD、试玩结果、固定架构模板和平台约束落实为一套推荐技术方案，通过本卡审阅。
+
 1. 走查代表玩家路径和适用异常，把模块职责、接口、共享状态归属、运行与显示、风险预算及交接写入实际 UTF-8 技术方案。用 `show_stage3_review` 送审，传入项目相对路径 `workItemPath` 和 `architecturePath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文，并展示当前固定架构模板版本。
 2. 用户点击「确认」保存本轮决定后，插件自动通知当前对话。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。方案、模板或阶段 2 基线变化时，以更新后的依据重新确认。
 3. 把工具返回的完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`。通过 `game-stage` 提交并核对确认记录，阶段 3 完成后进入基础工程。
@@ -88,10 +94,8 @@
 
 将可编辑 `.drawio` 源图和从同一画布导出的完整 `.png` 预览放在项目内。源图不超过 16 MiB，PNG 不超过 2 MiB。在阶段 2 对应 GDD／PRD 章节或阶段 3 技术方案正文中分别填写以下两条 Markdown 链接，路径相对当前文档，可使用 `../` 引用项目内其他目录。
 
-```markdown
-[审阅图源文件](../designs/flow.drawio)
-[审阅图预览](../designs/flow.png)
-```
+- 源图链接文字用 `审阅图源文件`，目标为项目中的 `.drawio` 文件，例如 `../designs/flow.drawio`。
+- 预览链接文字用 `审阅图预览`，目标为对应的 `.png` 文件，例如 `../designs/flow.png`。
 
 两条链接任意一条出现时，须同时提供另一条并核对文件实际内容。卡片在当前审阅中直接展示图像，可切换原始尺寸并显示源文件位置。图件的版本摘要随正文和审阅轮次绑定，内容改变后同步修改受影响的方案与预览，再重新送审。用户直接在原卡提交确认或修改意见。简单直线路径、纯文字调整及已有仍有效的图件按实际影响复用。未提供图件的原有审阅流程继续使用。
 
