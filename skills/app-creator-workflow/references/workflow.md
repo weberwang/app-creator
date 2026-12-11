@@ -12,6 +12,8 @@
 
 [全路径功能探索](../../app-experience-review/SKILL.md#whole-journey-exploration)贯穿适用阶段。立项先看贯通体验与回访动机，产品定义补齐实际路径上的能力、入口和规则。第 3–4 阶段以已选需求确定跨模块状态所有者、公开契约、宿主职责及公共入口；第 5 阶段在方案与设计中明确各状态的入口、反馈、去向和恢复。第 6–7 阶段沿同一需求编号从真实入口检查跨宿主状态同步，按实际范围走通完成、失败、回访或恢复。各阶段复用现有规格、方案和验收记录，增量任务沿受影响路径回查。
 
+游戏与非游戏 App 首次设计或实质调整核心路径时，在阶段 2 的产品文档中用[流程图](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)表达入口、操作、反馈、状态和适用分支。游戏流程图随 GDD 的完整游戏循环送审，并继续通过实际试玩验证。在阶段 3 有跨模块、客户端与服务端、异步或共享状态等需要解释的技术交接时，在技术方案中用[设计图](../../app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)表达责任与调用。两类图随原章节或技术方案一起预览和确认。简单文字调整、局部任务及已有有效图件按实际影响复用。阶段 4 代表稿、V1 模块设计图和 V2 设计稿沿用现有审阅，阶段 6–7 可引用已有路径并关联实际运行证据。
+
 有硬截止时间的游戏项目，把[限时范围与候选检查](game-production-extensions.md#game-jam)纳入立项及实施计划；单一体验假设用[问题原型](game-production-extensions.md#prototype-fast)辅助第 2 阶段或 V1 的现有验证。功能调整后在既有资料里[同步游戏设计](game-production-extensions.md#game-docs)和证据引用。
 
 | 阶段 | 产出 | 推进条件 | Grilling 时机 |

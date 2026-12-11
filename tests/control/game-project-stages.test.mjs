@@ -17,6 +17,7 @@ import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { bindImplementation, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 import { approveGdd, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
 
@@ -86,11 +87,31 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(workshop.stages[1].status, 'current');
 
   const prototypeRef = write(repo, 'prototype.html', prototypeHtml);
+  const flowSource = 'plans/game-loop.drawio';
+  const flowPreview = 'plans/game-loop.png';
+  const flowSourceText = '<mxfile><diagram>采矿与返航</diagram></mxfile>';
+  const flowPreviewBytes = syntheticDesignPng('游戏循环', 6, 6);
+  write(repo, flowSource, flowSourceText);
+  writeFileSync(join(repo, flowPreview), flowPreviewBytes);
+  const productWithDiagram = gddText().replace('完整游戏循环的具体方案。', [
+    '完整游戏循环的具体方案。', '', '[审阅图源文件](../plans/game-loop.drawio)', '[审阅图预览](../plans/game-loop.png)',
+  ].join('\n'));
   const definition = {
-    stage: 2, productRef: write(repo, 'docs/product.md', gddText()),
+    stage: 2, productRef: write(repo, 'docs/product.md', productWithDiagram),
     prototypeRef, gameLoop: { start: '进场', action: '采矿', resolution: '容量判定', feedback: '背包计数', result: '返航', next: '再玩一次' },
   };
+  const gameLoopCard = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
+    workItemPath: projectPath, kind: 'gdd-game-loop', briefPath: definition.productRef.path,
+  });
+  assert.equal(gameLoopCard.reviewDiagram.sourceRef.path, flowSource);
+  assert.deepEqual(Buffer.from(gameLoopCard.reviewDiagram.previewData, 'base64'), flowPreviewBytes);
+  write(repo, flowSource, `${flowSourceText}\n`);
+  await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: gameLoopCard.token, decision: 'APPROVED' }));
+  write(repo, flowSource, flowSourceText);
   definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
+  const gameLoopDecision = JSON.parse(readFileSync(join(repo, definition.gddReviews['gdd-game-loop'].cardDecisionRef.path), 'utf8'));
+  assert.deepEqual(gameLoopDecision.basis.reviewDiagram.sourceRef, gameLoopCard.reviewDiagram.sourceRef);
+  assert.deepEqual(gameLoopDecision.basis.reviewDiagram.previewRef, gameLoopCard.reviewDiagram.previewRef);
   const unapproved = submit('no-approval', definition);
   assert.notEqual(unapproved.status, 0);
   assert.equal(JSON.parse(unapproved.stderr).metadata.progress, '进度 2·进行中');
@@ -101,6 +122,10 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
   });
   const approvedLoop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pendingLoop.token, decision: 'APPROVED' });
+  // 流程图发生变化时，已有试玩不能替代对应 GDD 章节重新确认。
+  writeFileSync(join(repo, flowPreview), syntheticDesignPng('游戏循环修订', 6, 6));
+  assert.notEqual(submit('changed-game-loop-diagram', { ...definition, approval: approvedLoop.approval }).status, 0);
+  writeFileSync(join(repo, flowPreview), flowPreviewBytes);
   assert.match(passed(submit('product', {
     ...definition, approval: approvedLoop.approval,
   })).metadata.progress, /^进度 3·/);
@@ -116,12 +141,19 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
       { id: 'level', name: '关卡', type: '标识', meaning: '当前关卡' },
     ] }] } };
   const link = '[全局数据实体草案](../plans/global-data.json)';
+  const diagramLinks = '[审阅图源文件](../plans/architecture.drawio)\n[审阅图预览](../plans/architecture.png)';
+  const architectureDiagramSource = 'plans/architecture.drawio';
+  const architectureDiagramPreview = 'plans/architecture.png';
+  const architectureDiagramText = '<mxfile><diagram>玩法模块关系</diagram></mxfile>';
+  const architectureDiagramBytes = syntheticDesignPng('游戏架构', 6, 6);
+  write(repo, architectureDiagramSource, architectureDiagramText);
+  writeFileSync(join(repo, architectureDiagramPreview), architectureDiagramBytes);
   const globalDataText = `\uFEFF${JSON.stringify(globalData)}`;
   const globalDataRef = write(repo, globalDataPath, globalDataText);
   const draft = write(repo, architecturePath, [
     '# 技术方案', '采矿、撤离和显示挂载。', '', '## 模块接口', '采矿模块和撤离接口。', '',
     '## 全局数据', '| 数据实体 | 所有者 |', '| --- | --- |', '| 玩家进度 | **进度服务** |',
-    '', '<script>保留原文</script>', '', link,
+    '', '<script>保留原文</script>', '', link, '', diagramLinks,
   ].join('\n'));
   const architecture = { stage: 3, architectureRef: draft, templateVersion: template.templateVersion, templateSha256: sha256 };
   assert.match(submit('unapproved-architecture', architecture).stderr, /人工确认/);
@@ -129,6 +161,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.deepEqual(card.reviewRef, draft);
   assert.equal(card.templateVersion, template.templateVersion);
   assert.equal(card.templateSha256, sha256);
+  assert.equal(card.reviewDiagram.sourceRef.path, architectureDiagramSource);
+  assert.deepEqual(Buffer.from(card.reviewDiagram.previewData, 'base64'), architectureDiagramBytes);
   assert.match(card.reviewBodyHtml, /<h1>技术方案<\/h1>/u);
   const dataSection = card.items.find(({ title }) => title === '全局数据');
   assert.match(dataSection.descriptionHtml, /<table>[\s\S]*<th>数据实体<\/th>[\s\S]*<td><strong>进度服务<\/strong><\/td>/u);
@@ -178,7 +212,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(feedback.feedback, feedbackText);
   assert.deepEqual(feedback.deletionPlans[0].approval.cancelImpactIds, []);
   assert.equal(feedback.deletionPlans[0].impacts[0].takeover, '由关卡模块存储并恢复关卡和余额');
-  architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${link}`);
+  architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${link}\n\n${diagramLinks}`);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
   const oldFieldsCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
   await useFieldOnlyBinding(oldFieldsCard);
@@ -199,10 +233,14 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.match(submit('wrong-template', { ...accepted, templateVersion: 'unity-game-1.0' }).stderr, /模板版本/);
   const receipt = JSON.parse(readFileSync(join(repo, confirmed.decisionRef.path), 'utf8'));
   assert.deepEqual(receipt.basis.globalDataDraftRef, globalDataRef);
+  assert.equal(receipt.basis.reviewDiagram.sourceRef.path, architectureDiagramSource);
   const wrongReceipt = write(repo, confirmed.decisionRef.path.replace(/[^/]+$/, 'wrong-template.json'),
     { ...receipt, basis: { ...receipt.basis, templateSha256: '0'.repeat(64) } });
   assert.match(submit('wrong-receipt', { ...accepted, approval: { ...accepted.approval, cardDecisionRef: wrongReceipt } }).stderr,
     /卡片决定与当前固定架构模板不匹配/);
+  writeFileSync(join(repo, architectureDiagramPreview), syntheticDesignPng('游戏架构修订', 6, 6));
+  assert.notEqual(submit('changed-architecture-diagram', accepted).status, 0);
+  writeFileSync(join(repo, architectureDiagramPreview), architectureDiagramBytes);
   assert.equal(passed(submit('architecture', accepted)).metadata.progress, '进度 3·已完成');
   assert.equal(passed(call('check', ...shared)).metadata.progress, '进度 3·已完成');
   const compactProgress = call('status', ...shared, '--progress');

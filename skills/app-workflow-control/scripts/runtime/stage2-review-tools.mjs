@@ -12,7 +12,7 @@ export const STAGE2_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage2-review.
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '展示游戏盈利模式，逐项审阅 GDD 或 PRD，或在 GDD 和持续游玩设计确认后试玩完整 HTML 原型。',
+  description: '逐项审阅 GDD 或 PRD。完整游戏循环与完整用户流程可关联审阅图。游戏另有盈利选择、持续游玩设计和实际 HTML 试玩。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -36,7 +36,7 @@ const config = {
     const game = isGameProject(work);
     if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind) && kind.startsWith(game ? 'gdd-' : 'prd-') && prototypePath === undefined) {
       const label = PRODUCT_REVIEW_TITLES[kind];
-      return { kind, label, confirmText: `确认${label}`, staleScope: '产品文档或审阅决定' };
+      return { kind, label, confirmText: `确认${label}`, staleScope: '产品文档、图件或审阅决定' };
     }
     if (!game) throw new WorkflowError('非游戏项目须按 PRD 实际章节送审');
     if (kind === 'monetization' && prototypePath === undefined) {

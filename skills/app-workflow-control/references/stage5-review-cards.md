@@ -12,7 +12,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。「添�
 
 | 阶段 | 交付物 | 卡片工具 |
 | --- | --- | --- |
-| 1–3 | 立项构想及适用关键决定、游戏盈利模式和核心循环、非游戏需求与验收、技术方案 | [阶段 1–3 审阅](game-project-stages.md) |
+| 1–3 | 立项构想及适用关键决定、游戏盈利模式和核心循环、非游戏需求与验收、技术方案，以及适用的流程图和技术设计图 | [阶段 1–3 审阅](game-project-stages.md) |
 | 4 | 全局数据实体及属性 | [阶段 4 全局数据实体](foundation-data.md)，有实体时用 `show_stage4_global_entities` 展示并统一确认 |
 | 4 | 游戏或 App 全局风格与配色 | [阶段 4 风格审阅](stage4-style-review.md) |
 | 4 | 正式代表稿、App 代表页或三维空间方向 | `show_workflow_evidence_review`，`stage: "4"`，`kind: "global-visual-baseline"` |
@@ -29,8 +29,8 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。「添�
 | V4 | 单个帧动画的预览、选帧、编辑、导出和确认 | `show_v4_frame_animation_review`，类型 `frame-animation` |
 | V4 | 实际导入、试装与接入效果 | `show_stage5_review`，类型 `integration-review` |
 | V5 | 正式模块的运行画面、状态与功能验收 | `show_stage5_review`，类型 `runtime-acceptance` |
-| 6 | 跨模块集成批次、流程回归和实际接入证据 | `show_workflow_evidence_review`，`stage: "6"`，`kind: "cross-module-review"` |
-| 7 | 当前验收候选、需求结果、人工体验和未验证事项 | `show_workflow_evidence_review`，`stage: "7"`，`kind: "final-acceptance"` |
+| 6 | 跨模块集成批次、流程回归和实际接入证据，按需关联已有流程图节点 | `show_workflow_evidence_review`，`stage: "6"`，`kind: "cross-module-review"` |
+| 7 | 当前验收候选、需求结果、人工体验和未验证事项，按需关联已有流程图节点 | `show_workflow_evidence_review`，`stage: "7"`，`kind: "final-acceptance"` |
 | 8 | 真实本地平台构建候选及构建证据 | `show_workflow_evidence_review`，`stage: "8"`，`kind: "release-candidate"` |
 
 ## Codex 卡片交接与下一审阅

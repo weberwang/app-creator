@@ -10,6 +10,12 @@
     body { margin: 0; background: Canvas; color: CanvasText; }
     main { max-width: 760px; margin: auto; padding: 20px; }
     h1 { margin: 0 0 14px; font-size: 1.2rem; }
+    #review-diagram { margin: 0 0 16px; }
+    #review-diagram h2 { margin: 0 0 6px; font-size: 1rem; }
+    #diagram-viewport { overflow: auto; border: 1px solid GrayText; border-radius: 6px; background: white; }
+    #diagram-image { display: block; max-width: 100%; height: auto; margin: auto; }
+    #diagram-image.original { max-width: none; }
+    #diagram-source { overflow-wrap: anywhere; }
     .concept { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid GrayText; border-radius: 6px; padding: 14px; }
     fieldset { border: 1px solid GrayText; border-radius: 6px; margin: 14px 0; padding: 10px; }
     .prototype { overflow-wrap: anywhere; }
@@ -44,6 +50,12 @@
     <article id="review" hidden>
       <p id="review-path" class="review-path"></p>
       <h1 id="title">立项构想审阅</h1>
+      <section id="review-diagram" hidden>
+        <h2 id="diagram-title"></h2>
+        <div id="diagram-viewport"><img id="diagram-image" alt=""></div>
+        <div class="actions"><button id="diagram-size" type="button">查看原始尺寸</button></div>
+        <p id="diagram-source" class="review-path"></p>
+      </section>
       <div id="concept" class="concept"></div>
       <section id="section-review" hidden aria-label="方案章节">
         <div id="section-navigation"></div>
@@ -96,6 +108,9 @@
     const elements = {
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), concept: document.getElementById('concept'),
+      diagram: document.getElementById('review-diagram'), diagramTitle: document.getElementById('diagram-title'),
+      diagramImage: document.getElementById('diagram-image'), diagramSize: document.getElementById('diagram-size'),
+      diagramSource: document.getElementById('diagram-source'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), feedbackEditor: document.getElementById('feedback-editor'),
       feedbackLabel: document.getElementById('feedback-label'), submittedFeedback: document.getElementById('submitted-feedback'),
@@ -121,6 +136,7 @@
     let activePlanSection;
     let activeGlobalEntity;
     let prototypeOpened = false;
+    let diagramOriginalSize = false;
     const planNotes = new Map();
     const globalFieldDrafts = new Map();
     const globalEditingFields = new Map();
@@ -158,6 +174,21 @@
     /** 文件身份相同才能将提交结果回填至当前卡片。 */
     function sameRef(left, right) {
       return validRef(left) && validRef(right) && left.path === right.path && left.sha256 === right.sha256;
+    }
+
+    /** 图件使用服务端核验的 PNG 数据，阻断可注入资源地址的内容。 */
+    function validDiagram(diagram) {
+      return diagram && typeof diagram.title === 'string' && Boolean(diagram.title.trim())
+        && validRef(diagram.sourceRef) && validRef(diagram.previewRef)
+        && typeof diagram.previewData === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(diagram.previewData);
+    }
+
+    /** 用户提交后只接收与原图件和源文件同一版本的审阅结果。 */
+    function sameDiagram(left, right) {
+      if (left === undefined || right === undefined) return left === right;
+      return validDiagram(left) && validDiagram(right) && left.title === right.title
+        && sameRef(left.sourceRef, right.sourceRef) && sameRef(left.previewRef, right.previewRef)
+        && left.previewData === right.previewData;
     }
 
     /** 将宿主响应绑定到对应请求，超时后允许用户重试。 */
@@ -201,7 +232,8 @@
     function validSnapshot(value) {
       if (!value || typeof value.title !== 'string' || !['PENDING', 'APPROVED', 'REJECTED'].includes(value.decision)
         || (value.decision === 'PENDING' && typeof value.token !== 'string')
-        || (value.decision !== 'PENDING' && typeof value.decisionRef?.path !== 'string')) return false;
+        || (value.decision !== 'PENDING' && typeof value.decisionRef?.path !== 'string')
+        || (value.reviewDiagram !== undefined && !validDiagram(value.reviewDiagram))) return false;
       if (!value.reviewKind) return typeof value.conceptText === 'string' && validRef(value.conceptRef);
       if (!isStage2Review(value.reviewKind) && !['technical-plan', 'critical-decisions'].includes(value.reviewKind)
         || typeof value.reviewText !== 'string' || !validRef(value.reviewRef)) return false;
@@ -226,6 +258,19 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
+      const diagram = snapshot.reviewDiagram;
+      elements.diagram.hidden = !diagram;
+      if (diagram) {
+        elements.diagramTitle.textContent = diagram.title;
+        elements.diagramImage.alt = diagram.title;
+        elements.diagramImage.src = `data:image/png;base64,${diagram.previewData}`;
+        elements.diagramImage.classList.toggle('original', diagramOriginalSize);
+        elements.diagramSize.textContent = diagramOriginalSize ? '适应卡片' : '查看原始尺寸';
+        elements.diagramSource.textContent = `可编辑源图：${diagram.sourceRef.path}`;
+      } else {
+        elements.diagramImage.removeAttribute('src');
+        elements.diagramSource.textContent = '';
+      }
       const overview = snapshot.items?.length ? snapshot.reviewOverview || ''
         : snapshot.reviewKind ? snapshot.reviewText : snapshot.conceptText;
       renderWorkshopReviewMarkdown(elements.concept, snapshot.reviewBodyHtml, overview);
@@ -489,6 +534,7 @@
       }
       snapshot = next;
       prototypeOpened = false;
+      diagramOriginalSize = false;
       elements.prototypeFrame.hidden = true;
       elements.prototypeFrame.removeAttribute('srcdoc');
       window.workshopCardClient?.open(next, rawRequest);
@@ -585,6 +631,7 @@
           : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
         const matchesFeedback = decision !== 'REJECTED' || next?.feedback === feedback.trim();
         if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== decision
+          || !sameDiagram(next.reviewDiagram, snapshot.reviewDiagram)
           || !matchesRound || !matchesTarget || !matchesFeedback) {
           throw new Error('服务返回的审阅结果无法读取。');
         }
@@ -657,6 +704,11 @@
       syncReviewButton();
     });
     elements.approve.addEventListener('click', () => { void submit(); });
+    elements.diagramSize.addEventListener('click', () => {
+      if (!snapshot?.reviewDiagram) return;
+      diagramOriginalSize = !diagramOriginalSize;
+      render();
+    });
     // 沙箱使用独立源，先注入策略限制原型访问外部网络和宿主资源。
     elements.openPrototype.addEventListener('click', () => {
       if (!snapshot || snapshot.reviewKind !== 'core-loop') return;

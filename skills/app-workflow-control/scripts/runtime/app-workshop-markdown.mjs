@@ -43,6 +43,16 @@ export function workshopMarkdownLabel(text) {
     type === 'softbreak' || type === 'hardbreak' ? ' ' : content).join('').trim() || text;
 }
 
+/** 只读实际 Markdown 链接，避免把代码里的示例当作审阅工件。 */
+export function workshopMarkdownLinks(text) {
+  parser ??= createPreviewParser();
+  return parser.parse(text, {}).flatMap(({ children }) => (children ?? []).flatMap((token, index) => {
+    const label = children[index + 1];
+    if (token.type !== 'link_open' || label?.type !== 'text' || children[index + 2]?.type !== 'link_close') return [];
+    return [{ label: label.content, href: token.attrGet('href') }];
+  }));
+}
+
 /** 只识别顶层文档标题，避免把代码示例或引用中的标题当成审阅章节。 */
 export function workshopMarkdownHeadingRanges(text) {
   parser ??= createPreviewParser();

@@ -11,6 +11,7 @@ import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflo
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, prepareWorkshopContinuation, restoreWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 审阅令牌全部写入当前测试项目，避免与已运行插件共享状态。 */
 async function fixture(t, type) {
@@ -30,7 +31,7 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   const conceptPath = await put(repo, 'proposal/concept.md', '目标用户与关键使用场景');
   const sections = new Map([
     ['prd-positioning', ['产品定位与用户目标', '项目负责人希望及时知道待确认的变更。']],
-    ['prd-user-journey', ['完整用户流程', '变更进入待办，负责人查看差异并作出决定。']],
+    ['prd-user-journey', ['完整用户流程', '变更进入待办，负责人查看差异并作出决定。\n\n[审阅图源文件](../diagrams/journey.drawio)\n[审阅图预览](../diagrams/journey.png)']],
     ['prd-rules', ['核心规则与状态', '申请从待确认进入同意或退回。']],
     ['prd-capabilities', ['功能与依赖', '复用已有变更记录展示受影响的字段。']],
     ['prd-experience', ['体验表达', '待办中优先显示需要负责人处理的记录。']],
@@ -41,7 +42,19 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   const document = [...sections.values(), ['用户问题与产品价值', '在待办直接展示变更差异，负责人可以在同一次操作完成判断，无需逐条查记录。']]
     .map(([title, paragraph]) => `## ${title}\n\n${paragraph}`).join('\n\n');
   const briefPath = await put(repo, 'proposal/requirements.md', document);
-  const architecturePath = await put(repo, 'proposal/architecture.md', '接口与模块状态所有权');
+  const diagramSource = 'diagrams/journey.drawio';
+  const diagramPreview = 'diagrams/journey.png';
+  const originalDiagram = '<mxfile><diagram>用户流程</diagram></mxfile>';
+  const originalPreview = syntheticDesignPng('用户流程', 6, 6);
+  await put(repo, diagramSource, originalDiagram);
+  await put(repo, diagramPreview, originalPreview);
+  const architecturePath = await put(repo, 'proposal/architecture.md', '接口与模块状态所有权\n\n[审阅图源文件](../diagrams/architecture.drawio)\n[审阅图预览](../diagrams/architecture.png)');
+  const architectureSource = 'diagrams/architecture.drawio';
+  const architecturePreview = 'diagrams/architecture.png';
+  const originalArchitecture = '<mxfile><diagram>系统架构</diagram></mxfile>';
+  const originalArchitecturePreview = syntheticDesignPng('系统架构', 6, 6);
+  await put(repo, architectureSource, originalArchitecture);
+  await put(repo, architecturePreview, originalArchitecturePreview);
   const scope = { workItemPath: workPath };
   const concept = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, conceptPath });
   const decision = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: concept.token, decision: 'APPROVED' });
@@ -54,12 +67,51 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   const approve = (snapshot) => callStage2ReviewTool(repo, 'submit_stage2_review', { token: snapshot.token, decision: 'APPROVED' });
   await assert.rejects(show(finalKind), /前七项/);
   await assert.rejects(show('gdd-positioning'), /PRD/);
+  // 对应章节需要成对引用，拒绝重复、越界和非 PNG；其他章节不消费这些链接。
+  for (const invalid of [
+    document.replace('[审阅图预览](../diagrams/journey.png)', ''),
+    document.replace('[审阅图预览](../diagrams/journey.png)', '[审阅图预览](../diagrams/journey.png)\n[审阅图预览](../diagrams/journey.png)'),
+    document.replace('../diagrams/journey.drawio', '../../outside.drawio'),
+  ]) {
+    await put(repo, briefPath, invalid);
+    await assert.rejects(show('prd-user-journey'));
+  }
+  await put(repo, briefPath, document);
+  await put(repo, diagramPreview, '不是 PNG');
+  await assert.rejects(show('prd-user-journey'));
+  await put(repo, diagramPreview, originalPreview);
   for (const [kind, [title]] of sections) {
-    const snapshot = await show(kind);
+    let snapshot = await show(kind);
     assert.equal(snapshot.reviewLabel, title);
+    if (kind === 'prd-user-journey') {
+      assert.equal(snapshot.reviewDiagram.sourceRef.path, diagramSource);
+      assert.equal(snapshot.reviewDiagram.previewRef.path, diagramPreview);
+      assert.deepEqual(Buffer.from(snapshot.reviewDiagram.previewData, 'base64'), originalPreview);
+      await put(repo, diagramSource, `${originalDiagram}\n`);
+      await assert.rejects(approve(snapshot));
+      snapshot = await show(kind);
+      await put(repo, diagramPreview, syntheticDesignPng('用户流程修订', 6, 6));
+      await assert.rejects(approve(snapshot));
+      await put(repo, diagramSource, originalDiagram);
+      await put(repo, diagramPreview, originalPreview);
+      snapshot = await show(kind);
+    } else {
+      assert.equal(snapshot.reviewDiagram, undefined);
+    }
     const reviewed = await approve(snapshot);
+    if (kind === 'prd-user-journey') {
+      const record = JSON.parse(await readFile(join(repo, reviewed.decisionRef.path), 'utf8'));
+      assert.deepEqual(record.basis.reviewDiagram, {
+        sourceRef: snapshot.reviewDiagram.sourceRef, previewRef: snapshot.reviewDiagram.previewRef,
+      });
+    }
     await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: reviewed.decisionRef }), /审阅决定/);
   }
+  // 已确认图变更只影响所属章节，末项需等待该章节当前版本确认。
+  await put(repo, diagramPreview, syntheticDesignPng('用户流程复审', 6, 6));
+  await assert.rejects(show(finalKind));
+  assert.equal((await show('prd-positioning')).decision, 'APPROVED');
+  await put(repo, diagramPreview, originalPreview);
   const final = await show(finalKind);
   assert.match(final.reviewText, /负责人可以在同一次操作完成判断/u);
   const rejected = await callStage2ReviewTool(repo, 'submit_stage2_review', {
@@ -73,9 +125,22 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef }), /审阅决定/);
   await put(repo, briefPath, revision);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef });
-  const technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
+  let technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   assert.equal(technical.templateVersion, undefined);
+  assert.equal(technical.reviewDiagram.sourceRef.path, architectureSource);
+  assert.deepEqual(Buffer.from(technical.reviewDiagram.previewData, 'base64'), originalArchitecturePreview);
+  await put(repo, architectureSource, `${originalArchitecture}\n`);
+  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' }));
+  await put(repo, architectureSource, originalArchitecture);
+  technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   const techDecision = await callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' });
+  const techRecord = JSON.parse(await readFile(join(repo, techDecision.decisionRef.path), 'utf8'));
+  assert.deepEqual(techRecord.basis.reviewDiagram, {
+    sourceRef: technical.reviewDiagram.sourceRef, previewRef: technical.reviewDiagram.previewRef,
+  });
+  await put(repo, architecturePreview, syntheticDesignPng('架构修订', 6, 6));
+  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef }));
+  await put(repo, architecturePreview, originalArchitecturePreview);
   await put(repo, briefPath, `${revision}\n新范围待讨论。`);
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef }), /已确认的 PRD 内容已变化/);
   await put(repo, briefPath, revision);

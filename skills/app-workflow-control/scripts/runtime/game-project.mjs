@@ -8,6 +8,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
 import { GDD_FINAL_REVIEW, GDD_SECTION_TITLES, PRODUCT_REVIEW_TITLES, productReviewSource } from './product-spec-review.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
+import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 
 const PROJECT_STAGES = STAGES.slice(0, 3);
 const LAYERS = ['content', 'hud', 'popups', 'toasts', 'loading'];
@@ -116,6 +117,7 @@ function checkCardApproval(repo, work, approval, target, label, { stage, directo
     || record.targetRef?.path !== target.path || record.targetRef?.sha256 !== target.sha256) {
     throw new WorkflowError(`${cardLabel}与当前审阅对象或人工确认不匹配`);
   }
+  assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
   return record;
 }
 

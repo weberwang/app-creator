@@ -15,7 +15,7 @@ export const STAGE3_REVIEW_UI = { resourceUri: `ui://app-workshop/${STAGE3_REVIE
 const config = {
   stage: 3,
   title: '阶段 3 技术方案审阅',
-  description: '展示走查后的技术方案。游戏附固定架构模板版本，非游戏附本栈的实际架构与公共契约。',
+  description: '展示走查后的技术方案及适用的技术设计图。游戏附固定架构模板版本，非游戏附本栈的实际架构与公共契约。',
   show: SHOW_STAGE3_REVIEW,
   read: 'read_stage3_review',
   submit: 'submit_stage3_review',

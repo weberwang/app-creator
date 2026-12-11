@@ -12,6 +12,7 @@ import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdownLabel } from './app-workshop-markdown.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
+import { assertProjectReviewDiagram, readProjectReviewDiagram } from './project-review-diagram.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const DECISIONS = ['APPROVED', 'REJECTED'];
@@ -153,6 +154,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
           if (!sameRef(current.ref, ref)) sourceChanged = true;
         } catch { sourceChanged = true; }
       }
+      try { assertProjectReviewDiagram(root, slot.basis?.reviewDiagram); }
+      catch { sourceChanged = true; }
       if (active && productFinalSections(item.kind)
         && !sameBasis(slot.basis?.sectionDecisions, productSectionDecisionRefs(results, item.kind, slot.reviewRef?.path))) sourceChanged = true;
       if (active && item.kind === 'core-loop'
@@ -273,6 +276,9 @@ function loadTarget(config, root, workItemPath, args) {
   const { ref, text } = readReviewSource(root, args[config.fileField], layout.label, layout.kind, true);
   const variant = { ...layout, ...config.prepare?.({ root, workItemPath, work, kind: layout.kind, text, ref, basis: layout.basis,
     readText: (path, label) => reviewFile(root, path, label, true) }) };
+  const diagram = readProjectReviewDiagram(root, ref.path, text, layout.kind);
+  // 图件作为原卡的决定依据，改图时使用相同章节的下一轮审阅。
+  if (diagram) variant.basis = { ...variant.basis, reviewDiagram: diagram.refs };
   const prototype = variant.prototype ? readPlaytestHtml(root, args.prototypePath) : undefined;
   // BLOCKED 记录等待用户动作，仍沿用进入等待前的审阅轮次。
   const revision = config.reviewRevision?.(work) ?? (work.revision - Number(work.globalState === 'BLOCKED'));
@@ -280,7 +286,7 @@ function loadTarget(config, root, workItemPath, args) {
   const workKey = digest(fileIdentityKey(root, workItemPath));
   const key = variant.kind ? `${variant.kind}-${workKey}` : workKey;
   return { root, workItemPath, title: work.objective, text, ref, prototypeRef: prototype?.ref, prototypeHtml: prototype?.html, variant, refField: config.refField,
-    workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory,
+    workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory, reviewDiagram: diagram?.preview,
     slotPath: `${directory}/active-${key}.json` };
 }
 
@@ -392,6 +398,7 @@ function panelState(config, target, slot, token) {
   const overviewEntities = globalFields && reviewOverview.includes(globalFields.linkText) ? globalFields.entities : undefined;
   const value = { title: target.title, ...config.present(target), ...sections,
     projectPath: target.root, workItemPath: target.workItemPath,
+    ...(target.reviewDiagram && { reviewDiagram: target.reviewDiagram }),
     ...(overviewEntities?.length && { globalEntities: overviewEntities }),
     reviewBodyHtml: sections?.reviewBodyHtml ?? renderWorkshopMarkdown(reviewOverview),
     decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
@@ -440,6 +447,13 @@ export function frozenPrdDecision(repo, work) {
   }
   if (!sameRef(decision.targetRef, reviewFile(repo, decision.targetRef?.path, '已确认的 PRD').ref)) {
     throw new WorkflowError('已确认的 PRD 内容已变化');
+  }
+  // 末项冻结的是整份 PRD，用户流程图的版本来自「完整用户流程」决定。
+  const journeyRef = decision.basis?.sectionDecisions?.['prd-user-journey'];
+  if (journeyRef) {
+    const journey = reviewFile(repo, journeyRef.path, '已确认的用户流程', true);
+    if (!sameRef(journey.ref, journeyRef)) throw new WorkflowError('已确认的用户流程决定已变化');
+    assertProjectReviewDiagram(repo, JSON.parse(journey.text).basis?.reviewDiagram);
   }
   return ref;
 }

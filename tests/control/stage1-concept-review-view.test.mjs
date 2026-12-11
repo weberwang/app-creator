@@ -8,7 +8,7 @@ import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/script
 async function panel() {
   const nodes = new Map();
   const requests = [];
-  let listener;
+  const listeners = new Map();
 
   /** 为页面使用的事件及状态提供最小 DOM。 */
   function element(tagName) {
@@ -39,19 +39,20 @@ async function panel() {
   const parent = { postMessage(message) { requests.push(message); } };
   const context = createContext({
     document: { getElementById: getNode, createElement: element },
-    window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
+    window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(event, handler) { listeners.set(event, handler); } },
   });
   const { contents: [{ text: html }] } = await readAppWorkshopResource('ui://app-workshop/stage1-concept-review.html');
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 模拟宿主响应并等待异步处理完成。 */
   async function deliver(message, source = parent) {
-    listener({ source, data: { jsonrpc: '2.0', ...message } });
+    listeners.get('message')({ source, data: { jsonrpc: '2.0', ...message } });
     await new Promise((resolve) => setImmediate(resolve));
   }
 
   await deliver({ id: requests.at(-1).id, result: {} });
   return { getNode, requests, deliver, current: () => requests.at(-1),
+    updateEditor(state) { listeners.get('workshop-editor-updated')({ detail: state }); },
     enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
 }
 
@@ -158,6 +159,79 @@ test('非游戏技术方案没有游戏模板时仍可审阅', async () => {
   assert.equal(instance.getNode('prototype').hidden, true);
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.name, 'submit_stage3_review');
+});
+
+/** 为阶段卡提供绑定源图、预览和真实轮次的示例数据。 */
+function diagramReview(reviewKind) {
+  return {
+    title: '方案审阅', reviewKind, reviewText: '当前方案',
+    reviewRef: { path: 'docs/plan.md', sha256: 'a'.repeat(64) },
+    reviewDiagram: { title: reviewKind === 'technical-plan' ? '技术设计图' : '完整流程图',
+      sourceRef: { path: 'docs/flow.drawio', sha256: 'c'.repeat(64) },
+      previewRef: { path: 'docs/flow.png', sha256: 'd'.repeat(64) }, previewData: 'iVBORw0KGgo=' },
+    token: 'b'.repeat(32), reviewVersion: 'round-1', decision: 'PENDING',
+  };
+}
+
+test('游戏与非游戏阶段卡显示图件、源文件，并切换适应卡片和原始尺寸', async () => {
+  for (const reviewKind of ['gdd-game-loop', 'prd-user-journey', 'technical-plan']) {
+    const instance = await panel();
+    const review = diagramReview(reviewKind);
+    await open(instance, review);
+    assert.equal(instance.getNode('review-diagram').hidden, false);
+    assert.equal(instance.getNode('diagram-title').textContent, review.reviewDiagram.title);
+    assert.equal(instance.getNode('diagram-source').textContent, '可编辑源图：docs/flow.drawio');
+    assert.equal(instance.getNode('diagram-image').src, 'data:image/png;base64,iVBORw0KGgo=');
+    assert.equal(instance.getNode('diagram-image').alt, review.reviewDiagram.title);
+    const size = instance.getNode('diagram-size');
+    assert.equal(size.textContent, '查看原始尺寸');
+    size.dispatch('click');
+    assert.equal(size.textContent, '适应卡片');
+    instance.updateEditor(review);
+    assert.equal(size.textContent, '查看原始尺寸');
+    size.dispatch('click');
+    assert.equal(size.textContent, '适应卡片');
+    size.dispatch('click');
+    assert.equal(size.textContent, '查看原始尺寸');
+  }
+  const plain = await panel();
+  await open(plain, sample());
+  assert.equal(plain.getNode('review-diagram').hidden, true);
+  assert.equal(plain.getNode('diagram-image').src, undefined);
+});
+
+test('阶段卡拒绝图件版本或预览变化后的提交结果并允许重试', async () => {
+  const instance = await panel();
+  const review = diagramReview('gdd-game-loop');
+  await open(instance, review);
+  const saved = { ...review, decision: 'APPROVED',
+    decisionRef: { path: 'reviews/game-loop.json', sha256: 'e'.repeat(64) } };
+  for (const reviewDiagram of [
+    { ...review.reviewDiagram, sourceRef: { ...review.reviewDiagram.sourceRef, sha256: 'f'.repeat(64) } },
+    { ...review.reviewDiagram, previewRef: { ...review.reviewDiagram.previewRef, sha256: 'f'.repeat(64) } },
+    { ...review.reviewDiagram, previewData: 'aGVsbG8=' },
+    undefined,
+  ]) {
+    instance.getNode('approve').dispatch('click');
+    const request = instance.current();
+    assert.equal(request.params.name, 'submit_stage2_review');
+    await instance.deliver({ id: request.id, result: { structuredContent: { ...saved, reviewDiagram } } });
+    assert.match(instance.getNode('notice').textContent, /无法读取/);
+    assert.equal(instance.getNode('approve').disabled, false);
+  }
+  instance.getNode('approve').dispatch('click');
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: saved } });
+  assert.match(instance.getNode('status').textContent, /已确认/);
+  assert.equal(instance.current().method, 'ui/message');
+});
+
+test('阶段卡拒绝非 Base64 图像内容', async () => {
+  const instance = await panel();
+  const review = diagramReview('technical-plan');
+  review.reviewDiagram.previewData = 'x" onerror="alert(1)';
+  await open(instance, review);
+  assert.equal(instance.getNode('review').hidden, true);
+  assert.equal(instance.getNode('diagram-image').src, undefined);
 });
 
 test('构想确认保存后自动交接一次', async () => {

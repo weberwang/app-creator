@@ -24,6 +24,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 从零游戏在阶段 2 用 `show_stage2_review` 收集盈利模式选择，逐项确认 GDD 和持续游玩设计，最后在卡片内实际试玩完整 HTML 原型并确认。按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)归档实际决定。
 - 非游戏项目在阶段 2 用 `show_stage2_review` 逐项确认 PRD，最后确认用户问题与产品价值，按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)用最后一项的决定推进。
 - 从零游戏在阶段 3 走查技术方案后，用 `show_stage3_review` 送审方案和固定模板版本。按[阶段 3 审阅卡片](references/game-project-stages.md#stage-3-technical-plan-review)登记决定后推进基础工程。
+- 游戏和非游戏项目在阶段 2 的核心路径适用时输出流程图，在阶段 3 的跨模块或异步交接适用时输出技术设计图。图件按[阶段图件格式](references/game-project-stages.md#project-review-diagrams)链接到现有方案，原审阅卡直接预览并随正文一并确认。
 - 标准阶段 4 的 FOUNDATION 在实施前按[全局数据实体](references/foundation-data.md)记录流程走查、共享实体或无实体理由。有实体时用 `show_stage4_global_entities` 统一确认，进入实施时冻结清单。后续模块引用其实际消费的冻结实体。
 - 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_workflow_evidence_review` 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
