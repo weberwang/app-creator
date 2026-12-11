@@ -24,9 +24,9 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 
-游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研、风格、自定义方向入口、主要承载方式和配色。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认组合后执行 `check-global-visual-draft`，按实际确认的风格、承载方式和色值出稿。代表稿或预览完成后交用户确认并冻结。
+游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研、风格、主要承载方式和配色。游戏由用户确认整套方案或提交修改意见，非游戏卡片支持方案选择和自定义方向。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认后执行 `check-global-visual-draft`，按实际确认的风格、承载方式和色值出稿。代表稿或预览完成后交用户确认并冻结。
 
-游戏图片基线按[阶段 4 游戏美术方向](../../app-asset-workflow/references/game-art-direction.md)先交一张推荐稿，按需补对照。用户确认所选实际稿的五项视觉质量后可冻结。以三层风格规格和两套提示词示例交接 V2。
+游戏按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)先确定画面风格，再交三张草图并修订。用户确认所选实际稿的五项视觉质量及适用的角色设定后可冻结。以确认稿、三层风格规格和两套提示词示例交接 V2。
 
 图片、Figma 和三维世界基线都须用 `visualResearchRef: {path,sha256}` 绑定[调研清单](../templates/visual-research.json)。`projectId` 和 `stack` 与当前基线相同，`productResearch` 提供 `market`、`competitor`、`audience` 的来源和结论，`artReferences` 逐项记录来源、设计观察及当前适用依据。每项来源提供公开 `url` 或冻结的 `fileRef: {path,sha256}`。控制器在绑定基线的阶段迁移和基础视觉冻结清单校验时核对这些材料。当前项目和技术栈下仍适用的冻结清单可以直接复用。仅部分来源适用时，将这些来源纳入本次清单并说明适用依据。执行者负责核对公开链接内容和实际适用性。
 
@@ -92,7 +92,7 @@ V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方�
 
 V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
 
-`modulePlanRef` 提供 V1 的功能和覆盖依据。出稿按[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)独立设计，V1 草稿、线框、原型截图和临时视觉规则不得用作 V2 参考或底稿。3D 白模按场景合同提供已确认的空间与功能约束。
+`modulePlanRef` 提供 V1 的功能和覆盖依据。出稿按[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)独立设计，V1 草稿、线框、原型截图和临时视觉规则不得用作 V2 参考或底稿。3D 白模按场景合同提供已确认的空间与功能约束。生成或改稿前，由执行者[自行回答四个出稿问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。
 
 出稿或实施前发现方案无法从已确认依据中明确时，执行[模块设计方案决策](../../app-creator-workflow/references/workflow.md#module-design-decision)，待用户选择调研或人工调整并明确方案后再推进受影响的设计。变更沿用 V1、V2 和现有用户确认记录。
 
@@ -126,7 +126,7 @@ V3 在原拆解记录落实[动画清单](../../app-domain-toolkit/references/fr
 
 - `visual.functionDependencies` → 按行为范围引用同项目同栈的非视觉功能工作项及其实际通过的证据；详见[功能范围与跨对象依赖](function-dependencies.md)。V1 记录依赖方案，V5 验证真实功能来源及模块组合，已实现的共享功能可明确复用。
 - PAGE 和 DISPLAY_LAYER 的 `visual.domainEvidenceRef` → 当前 V2–V5 阶段的实际领域输入；具体合同及技术栈适用性见[单目标领域合同](single-target-domain.md)。
-- `globalVisualBaselineRef` → 用 `{path,sha256}` 冻结方向及真实选择。非游戏 App 使用 [figma-app-baseline 模板](../templates/figma-app-baseline.json)，默认一张代表页效果图，用户确认后重建可编辑 Figma；用户明确要求比较时按其数量制作实质不同的方向，并允许明确组合及有效局部复用，每项绑定冻结原图、来源与真实选稿依据；选中目标再关联重建节点。游戏图片路线使用 [global-visual-baseline 模板](../templates/global-visual-baseline.json)，先提供一张推荐稿，按需追加对照，选中稿保留五项人工判断；world-3d 使用[无图方向模板](../templates/world3d-visual-baseline.json)。选择绑定真实用户消息，结构或工具成功不能生成视觉 PASS。
+- `globalVisualBaselineRef` → 用 `{path,sha256}` 冻结方向及真实选择。非游戏 App 使用 [figma-app-baseline 模板](../templates/figma-app-baseline.json)，默认一张代表页效果图，用户确认后重建可编辑 Figma；用户明确要求比较时按其数量制作实质不同的方向，并允许明确组合及有效局部复用，每项绑定冻结原图、来源与真实选稿依据；选中目标再关联重建节点。游戏图片路线使用 [global-visual-baseline 模板](../templates/global-visual-baseline.json)，登记三张草图及实际选中稿的五项人工判断；world-3d 使用[无图方向模板](../templates/world3d-visual-baseline.json)。选择绑定真实用户消息，结构或工具成功不能生成视觉 PASS。
 - `visual.targets` → 二维世界及游戏 UI 的完整图片目标与累计覆盖，继续原领域合同；world-3d 改用其场景合同。PAGE／DISPLAY_LAYER 使用 `visual.reviews`；Figma 领域封套以 `figmaDesignRef` 冻结 fileKey、nodeId、状态、视口、结构与预览，V3 的 `figmaHandoffRef` 将节点属性实际对照原生规格。同稿状态可用 V2 `approvedTargetRefs` 精确覆盖已确认源图。同一工作项的多稿须全部完成[拆解确认](version-visual-gate.md#实现验收与返工)才可进入 V4，Figma 多稿可共用同一交接。V4/V5 仍验当前原生资源和运行材料，样本不提升为整页通过。摘要不证明用户身份或视觉质量。
 - 目标清单、确认链、各栈领域证据和逐视图运行记录的具体字段见[场景多目标记录](multi-target-visual.md)。
 - `assetReviewRef` → PAGE/DISPLAY_LAYER 的 V4 已导入素材、技术报告和同一候选的人工结果；图片 SCENE 在各视觉目标下分别绑定素材评审，world-3d 在工作项根绑定模型评审。素材评审及图片场景 `integrationEvidenceRef` 均记录 `{path,sha256}`，重验文件内容；确认身份仍以真实用户消息为准。AI 位图记录生成来源及去 AI 味审阅；控制器只检查记录和文件，不自动判断图像是否有 AI 味。原生 UI 可以记录真实组件源码与组件检查。V4 将当前视觉单位和状态的文字及图片同批接入正式目标源并保存，资源评审以 `textRestorationRef: {path, sha256}` 冻结同次原生读数及正式接入身份，字段见[阶段门禁](version-visual-gate.md#实现验收与返工)。

@@ -1,6 +1,6 @@
 # 阶段 4 全局视觉方向审阅
 
-基础工程首次制作全局视觉稿，或全局方向有实质变化时，先汇总当次可用的本地调研与美术参考。从两条轴各推荐一项，并单独选择配色。卡片展示已有结果和缺口。正式确认前完成项目调研。
+基础工程首次制作全局视觉稿，或全局方向有实质变化时，先汇总可用的本地调研与美术参考。游戏由执行者将画法、玩法界面和配色合成一套画面风格方案，交用户整套审阅。非游戏应用可以在卡片内选择视觉风格、任务承载方式和配色。正式确认前完成项目调研。
 
 | 产品 | 风格轴 | 界面与任务轴 |
 | --- | --- | --- |
@@ -9,48 +9,49 @@
 
 界面与任务轴使用[承载方式目录](../assets/stage4-presentation-presets.json)。确认的是代表稿的主要方式，项目中的次要场景和页面可以按实际任务在视觉 brief 中约定各自的表现。
 
-游戏在首次出稿或全局方向实质变化时，若用户没有具体视觉要求，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)把画法、玩法界面和配色作为同一套方向推荐。用题材、代表场景和核心操作说明三项如何配合，再用现有卡片预选组合供用户检查。用户确认后按已选路线制作代表稿或空间方向。
+游戏按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)提交一套画面风格方案。没有参考图时，从已确认的 GDD、技术方案等项目文档推导，并将文件与推导结果写入调研清单。用题材、代表场景和核心操作说明画法、玩法界面及配色如何配合。
 
 ## 提交风格方案
 
 在当前阶段 4 的 `FOUNDATION` 工作项中保存 JSON 方案。写入 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和下列推荐与理由。通过 `visualResearchRef: {path, sha256}` 引用实际调研清单。尚无清单时，可先展示预审；确认前须绑定完整清单。
 
-- `recommendedId`、`reason` 记录主要画法或视觉风格及其项目依据。推荐自定义方向时使用 `recommendedId: "custom"`，并在 `customDirection` 写入具体方案，最多 2000 字，供卡片预填。游戏也可引用当前方案中已有的 `onlineStyles` 候选 ID。
+- `recommendedId`、`reason` 记录主要画法或视觉风格及其项目依据。采用自定义方向时使用 `recommendedId: "custom"`，并在 `customDirection` 写入最多 2000 字的具体方案。游戏也可引用当前方案中已有的 `onlineStyles` 画法 ID。
 - `recommendedPresentationId`、`presentationReason` 记录该产品分支的承载方式 ID 及其理由，说明主要操作、信息和反馈由什么承载。
-- `recommendedPaletteId`、`paletteReason` 记录推荐的[同类配色](../assets/stage4-palette-presets.json)及场景色、操作色或反馈色的用法。
+- `recommendedPaletteId`、`paletteReason` 记录方案采用的色板及场景色、操作色或反馈色的用法。游戏可采用[同类配色](../assets/stage4-palette-presets.json)，或采用 `generatedPalettes` 中绑定当前画法的一套配色。
 
-游戏调用 `show_stage4_style_review`，Flutter、Expo 和 ESP32 自带屏幕 GUI 调用 `show_stage4_app_style_review`。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。用户可在卡片上选择风格、承载方式和配色，方案说明以 Markdown 渲染。方案下方可填写修改说明。点「确认」后，有修改意见时交给 Codex 调整方案，留空时确认当前三项选择。选择「自定义方向」后，填写的描述会随三项选择一并确认。
+游戏调用 `show_stage4_style_review`，有界面的非游戏 App 调用 `show_stage4_app_style_review`。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。方案说明以 Markdown 渲染。游戏卡片展示本版画法、玩法界面、色板及理由，供用户直接确认或提交修改意见。反馈由 Codex 写回方案并重新送审。非游戏卡片支持选择三项及填写自定义方向。
 
-卡片的「已有调研与参考」显示已核实的条目及待补项。资料足够时可直接确认。游戏的「联网找画法与参考」会补充调研，并将适合项目的画法列为可选项。非游戏的「联网补充参考」更新调研。收到 `stage4-online-reference` 时按[卡片按需联网](visual-reference-research.md)复核版本、补查并重开卡片。
+卡片的「已有调研与参考」显示已核实的条目及待补项。资料足够时可直接确认。收到「联网补充参考」发起的 `stage4-online-reference` 时，按[卡片按需联网](visual-reference-research.md)复核版本、补查并重开卡片。
 
-## 生成配色候选
+## 更新配色
 
-用户在游戏卡点击「按当前画法生成配色」，或在非游戏卡点击「随机配色」，卡片把当前项目、工作项、方案引用、`styleId`、`presentationId`、`paletteId` 和适用的 `customDirection` 发送给当前 Codex 对话。此操作使用项目已有资料。
+游戏收到配色修改意见后，依据已确认的策划与技术资料修订当前方案。需要新色板时，在 `generatedPalettes` 写入 `{id, styleId, label, description, colors}`，使用唯一的 `ai-` 前缀 ID，将 `styleId` 绑定本版 `recommendedId`，并把 `recommendedPaletteId` 指向该色板。更新 `paletteReason` 后重新展示整套方案。
 
-1. 读取请求中的工作项和方案，用对应 `read_stage4_style_review` 或 `read_stage4_app_style_review` 核对 `reviewRef.sha256`、`PENDING` 状态和所选组合。画法可来自预设、`onlineStyles` 或自定义描述。若方案已更新或结案，保留现有结果并重新展示当前方案。
-2. 游戏围绕代表场景、玩法焦点、HUD 和反馈拟定两到三套有实际区别的色板。用 `description` 写明各套如何分配场景底色、操作主色和反馈强调色，以及体验上的取舍。结合用户已给的参考色或图片时保留其方向。非游戏继续按品牌、任务和布局构思一套。每套为 `background`（页面或场景底色）、`surface`（面板底色）、`text`（正文）、`primary`（主要操作底色）、`onPrimary`（主要操作文字）、`accent`（强调色）给出六个 `#RRGGBB` 值。正文与两种底色、按钮文字与按钮底色各自至少满足 `4.5:1`。
-3. 写入前重新核对方案版本及待审状态。在同一方案的 `generatedPalettes` 数组追加 `{id, styleId, label, description, colors}`，用唯一的 `ai-` 前缀 ID 和请求中的 `styleId`。选择 `custom` 时，将用户本次填写的 `customDirection` 原文写入方案。保留其他候选和原推荐，使用 `previewChoice: {styleId, presentationId, paletteId}` 保留风格和承载方式，`paletteId` 指向本轮推荐的一套。工具校验色值与对比度，候选应有实质区别。
-4. 用对应的 `show_stage4_style_review` 或 `show_stage4_app_style_review` 重新展示卡片。为相同画法生成的多套候选使用同一色板示意，供用户比较。只有用户在卡片中确认才写入决定。
+每套色板用六个 `#RRGGBB` 值记录 `background`（页面或场景底色）、`surface`（面板底色）、`text`（正文）、`primary`（主要操作底色）、`onPrimary`（主要操作文字）、`accent`（强调色）。正文与两种底色、按钮文字与按钮底色各自至少满足 `4.5:1`。
+
+非游戏用户点击「随机配色」时，使用 `read_stage4_app_style_review` 核对请求对应的项目、工作项、方案摘要、待审状态和选择。按品牌、任务和布局生成一套配色，添加到 `generatedPalettes`，绑定请求中的 `styleId`。若请求使用自定义方向，将本次填写的 `customDirection` 写回方案。保留原推荐，使用 `previewChoice` 定位当前风格、承载方式及新增配色，再用 `show_stage4_app_style_review` 展示。
 
 ## 确认并出稿
 
-用户统一确认三项选择后，插件自动通知当前对话继续，用同样的参数调用对应的 `read_stage4_style_review` 或 `read_stage4_app_style_review`。收到修改意见时，更新方案并重新展示。将实际确认的风格、承载方式、完整色值和确认记录写入现有视觉 brief。若用户直接填写了自定义方向，以已确认的 `selectionDetails.customDirection` 为准。
+用户确认后，插件自动通知当前对话继续，用同样的参数调用对应的 `read_stage4_style_review` 或 `read_stage4_app_style_review`。收到修改意见时，更新方案并重新展示。将实际确认的风格、承载方式、完整色值和确认记录写入现有视觉 brief。自定义方向以已确认的 `selectionDetails.customDirection` 为准。
 
-制作全局视觉代表稿或预览前执行：
+制作全局风格草图、App 代表稿或预览前执行：
 
 ```powershell
 node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check-global-visual-draft --repo "<项目目录>" --work-item "<工作项路径>" --proposal "<风格方案路径>"
 ```
 
-命令通过后，以 `metadata.style`、`metadata.presentation` 和 `metadata.palette` 为实际出稿依据。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。代表稿完成后由用户审阅实稿，并将实际稿及确认后的美术规则写入视觉基线。
+命令通过后，以 `metadata.style`、`metadata.presentation` 和 `metadata.palette` 为实际出稿依据。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。
+
+游戏使用[阶段 4 证据卡](stage5-review-cards.md#提交清单)审阅三张实际草图，并按反馈修订后确认代表稿。存在游戏角色时，再把角色设定图作为整组送审并按反馈修订。用各自稳定的 `reviewId` 提交草图和角色设定，修订时沿用各自的 ID。冻结时在视觉 brief 或风格规格引用确认后的代表稿、适用的角色设定图和人工决定。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
 
 工坊总览的阶段 4 默认展示当前代表稿。可展开「历史确认设计稿」逐张查看同一项目此前已确认且仍可验证的设计稿。
 
 ## 配色预设来源
 
-游戏提供 18 套预设，应用提供 12 套，均可按明亮、深色和鲜明筛选。目录记录各预设的六类色值与适用场景。既有预设保留原来源，新增预设为原创组合。色块和界面示意由插件本地渲染。[阶段 4 配色目录](../assets/stage4-palette-presets.json)
+目录记录游戏的 18 套预设和非游戏应用的 12 套预设及其各自的六类色值与适用场景。色块和界面示意由插件本地渲染。[阶段 4 配色目录](../assets/stage4-palette-presets.json)
 
-内置画法和配色可离线选用。游戏还可选择联网补充的画法。用户可填写自定义方向、按选中的画法生成配色或提交整卡修改意见。新增配色候选可单独编辑或移除。
+内置画法和配色可离线用于制定方案。非游戏卡片支持筛选预设，以及编辑或移除新增配色。
 
 ## 预设图片参考
 

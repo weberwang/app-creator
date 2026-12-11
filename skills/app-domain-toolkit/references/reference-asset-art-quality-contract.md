@@ -38,7 +38,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-首张全局推荐稿生产前建立结构化 brief，完整字段以控制面的美术 brief Schema 为准；以下事实必须进入实际生成输入，并在冻结基线正文中形成可执行的规则：
+全局风格草图生产前建立结构化 brief，完整字段以控制面的美术 brief Schema 为准。将以下事实写入实际生成输入，并在冻结基线正文中形成可执行的规则。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -70,7 +70,7 @@ brief 中的主题、核心循环、体验目标和预算是内部生成依据�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-先交全局推荐稿。需要对照时在同条件下生产并同屏交用户。逐稿记录下列五项的人工结果与具体原因。每项只能为通过、失败或未验证，不能用总分平均抵消失败：
+按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)在可比较的条件下生成三张风格草图，一并交用户审阅并按反馈修订。逐稿记录下列五项的人工结果与具体原因。每项记录通过、失败或未验证。
 
 > 适用技术栈：cocos、phaser、threejs。
 

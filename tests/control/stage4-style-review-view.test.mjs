@@ -8,7 +8,7 @@ import { V4_ASSET_UI } from '../../skills/app-workflow-control/scripts/runtime/s
 
 /** 在隔离宿主中执行真实卡片脚本，检查消息和控件交互。 */
 async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/webp;base64,AQID',
-  submitTool: 'submit_stage4_style_review' }) {
+  submitTool: 'submit_stage4_style_review' }, host = {}) {
   const nodes = new Map();
   const requests = [];
   let listener;
@@ -59,7 +59,7 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
     listener({ source, data: { jsonrpc: '2.0', ...message } });
     await new Promise((resolve) => setImmediate(resolve));
   }
-  await deliver({ id: requests.at(-1).id, result: {} });
+  await deliver({ id: requests.at(-1).id, result: host });
   return { getNode, requests, deliver, current: () => requests.at(-1),
     enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
 }
@@ -97,76 +97,52 @@ async function open(instance, state = sample()) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
 }
 
-test('内置画法和配色仅可选择，旧预设操作不进入整卡，自定义配色仍可移除', async () => {
+test('游戏展示确定的整套方案并直接确认，忽略旧的预览选择', async () => {
+  const shell = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8');
+  assert.match(shell, /\.style-image\.game-style-image\s*\{[^}]*width:\s*min\(220px,\s*100%\)/);
   const instance = await panel();
-  const token = 'b'.repeat(32);
-  const base = sample();
-  const generated = { ...base.palettes[1], id: 'ai-river-blue', label: '自定义河岸蓝', styleId: 'style-2' };
-  const stale = [
-    { id: 'style:style-5', label: '风格 5', operation: 'delete' },
-    { id: 'palette:palette-2', label: '明快色', operation: 'delete' },
-  ];
-  await open(instance, { ...base, palettes: [...base.palettes, generated], tabReview: { token, edits: stale } });
-  assert.equal(instance.getNode('style-group').hidden, false);
-  assert.equal(instance.getNode('palette-group').hidden, true);
-  assert.equal(instance.getNode('style-grid').children[5].children.length, 1);
-  assert.equal(instance.getNode('approve').disabled, false);
-
-  instance.getNode('group-tabs').children[2].dispatch('click');
-  assert.equal(instance.getNode('style-group').hidden, true);
-  assert.equal(instance.getNode('palette-group').hidden, false);
-  const paletteGrid = instance.getNode('palette-grid');
-  assert.equal(paletteGrid.children[2].children.length, 1);
-  paletteGrid.children[2].firstChild.firstChild.dispatch('change');
-  assert.equal(instance.getNode('summary-palette').textContent, '明快色');
-  assert.equal(paletteGrid.children[0].children[1].children[0].textContent, '编辑');
-  paletteGrid.children[0].children[1].children[1].dispatch('click');
-  assert.equal(instance.current().params.arguments.id, 'palette:ai-river-blue');
-  const paletteDelete = { id: 'palette:ai-river-blue', label: '自定义河岸蓝', operation: 'delete' };
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [paletteDelete] } } });
-  assert.equal(instance.getNode('approve').disabled, false);
-  instance.getNode('approve').dispatch('click');
-  assert.equal(instance.current().params.arguments.decision, 'REJECTED');
-  assert.equal(instance.current().params.arguments.feedback, '删除「自定义河岸蓝」[palette:ai-river-blue]');
-});
-
-test('展示推荐及所有图片预设，确认选择后自动交接', async () => {
-  const instance = await panel();
-  await open(instance);
-  assert.equal(instance.getNode('research-entries').children[0].textContent, '美术参考：交互提示靠近目标');
-  assert.equal(instance.requests.filter((item) => item.method === 'ui/message').length, 0);
-  assert.equal(instance.getNode('recommended').textContent, '风格 2');
-  assert.match(instance.getNode('reason').textContent, /探索玩法/);
-  const grid = instance.getNode('style-grid');
-  assert.equal(grid.children.length, 12);
-  assert.equal(grid.children[2].firstChild.firstChild.checked, true);
-  const picture = grid.children[6].firstChild.children[1].children[0];
-  assert.equal(grid.style['--style-atlas'], 'url("data:image/webp;base64,AQID")');
-  assert.equal(grid.style['--style-atlas-size'], '400% 300%');
-  assert.equal(picture.style.backgroundPosition, '66.66666666666667% 50%');
-  grid.children[6].firstChild.firstChild.dispatch('change');
-  const palettes = instance.getNode('palette-grid');
-  palettes.children[1].firstChild.firstChild.dispatch('change');
-  assert.equal(grid.children[6].firstChild.firstChild.checked, true);
-  assert.equal(instance.getNode('recommended').textContent, '风格 2');
+  const state = sample({ previewChoice: { styleId: 'style-6', presentationId: 'board', paletteId: 'palette-2' } });
+  await open(instance, state);
+  assert.equal(instance.getNode('game-plan').hidden, false);
+  assert.equal(instance.getNode('group-panel').hidden, true);
+  assert.equal(instance.getNode('group-tabs').hidden, true);
+  assert.equal(instance.getNode('review-selection').hidden, true);
+  assert.equal(instance.getNode('approve').textContent, '确认方案');
+  assert.equal(instance.getNode('style-grid').children.length, 0);
+  assert.equal(instance.getNode('palette-grid').children.length, 0);
+  assert.equal(instance.getNode('presentation-options').children.length, 0);
+  assert.equal(instance.getNode('game-style').textContent, '风格 2');
+  assert.equal(instance.getNode('game-presentation').textContent, '世界交互');
+  assert.equal(instance.getNode('game-palette').textContent, '柔和色');
+  assert.equal(instance.getNode('game-colors').children.length, 6);
+  assert.equal(instance.getNode('game-colors').children[0].textContent, '背景 #112233');
+  assert.equal(instance.getNode('game-style-image').style.backgroundPosition, '66.66666666666667% 0%');
+  instance.getNode('custom-style').dispatch('change');
+  instance.getNode('random-palette').dispatch('click');
   instance.getNode('approve').dispatch('click');
   const submitted = instance.current();
-  assert.equal(submitted.params.name, 'submit_stage4_style_review');
-  assert.equal(submitted.params.arguments.selectedId, 'style-6:world:palette-2');
-  const count = instance.requests.length;
-  instance.getNode('approve').dispatch('click');
-  assert.equal(instance.requests.length, count);
-  const decisionRef = { path: 'reviews/style.json', sha256: 'c'.repeat(64) };
-  await instance.deliver({ id: submitted.id, result: { structuredContent: sample({
-    decision: 'APPROVED', selectedId: 'style-6', selectedPresentationId: 'world', selectedPaletteId: 'palette-2', decisionRef,
-  }) } });
+  assert.equal(submitted.params.arguments.selectedId, 'style-2:world:palette-1');
+  await instance.deliver({ id: submitted.id, result: { structuredContent: {
+    ...state, decision: 'APPROVED', selectedId: 'style-2', selectedPresentationId: 'world', selectedPaletteId: 'palette-1',
+    decisionRef: { path: 'reviews/style.json', sha256: 'c'.repeat(64) },
+  } } });
   assert.match(instance.getNode('status').textContent, /已确认/);
-  assert.equal(grid.children[6].firstChild.firstChild.disabled, true);
-  assert.equal(instance.requests.length, count + 1);
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /审阅《推荐游戏美术方向》已确认/);
-  await instance.deliver({ id: instance.current().id, result: {} });
-  assert.equal(instance.getNode('approve').hidden, true);
+});
+
+test('游戏自定义风格直接展示方案原文并绑定确认', async () => {
+  const instance = await panel();
+  const state = sample({ recommendedId: 'custom', customDirectionDraft: '纸艺拼贴与墨色轮廓' });
+  await open(instance, state);
+  assert.equal(instance.getNode('game-style').textContent, '自定义方向');
+  assert.equal(instance.getNode('game-style-description').textContent, '纸艺拼贴与墨色轮廓');
+  assert.equal(instance.getNode('game-style-image').hidden, true);
+  assert.equal(instance.getNode('approve').disabled, false);
+  assert.equal(instance.getNode('approve').textContent, '确认方案');
+  instance.getNode('approve').dispatch('click');
+  const sent = instance.current().params.arguments;
+  assert.equal(sent.selectedId, 'custom:world:palette-1');
+  assert.equal(sent.selectionDetails.customDirection, '纸艺拼贴与墨色轮廓');
 });
 
 test('推荐说明、预设说明和调研摘要显示安全渲染的 Markdown', async () => {
@@ -178,7 +154,7 @@ test('推荐说明、预设说明和调研摘要显示安全渲染的 Markdown',
     presets: base.presets.map((item) => ({ ...item, descriptionHtml: '<p>视觉特征</p>' })),
     referenceResearch: research });
   assert.equal(instance.getNode('reason').innerHTML, '<p><strong>轮廓</strong></p>');
-  assert.equal(instance.getNode('style-grid').children[0].firstChild.children[3].innerHTML, '<p>视觉特征</p>');
+  assert.equal(instance.getNode('game-style-description').innerHTML, '<p>视觉特征</p>');
   assert.equal(instance.getNode('research-entries').children[0].children[1].innerHTML, '<p><strong>清晰</strong></p>');
 });
 
@@ -202,55 +178,18 @@ test('Codex 审阅资源保留确认表单，项目总览继续使用预览层',
   }
 });
 
-test('玩法界面按三项职责展示，配色筛选保留选中值并在最终确认提交三项', async () => {
-  const instance = await panel();
-  const state = sample({
-    recommendedPresentationId: 'screen-hud',
-    presentations: [
-      { id: 'screen-hud', label: '常驻 HUD', description: '状态在屏幕边缘' },
-      { id: 'world-interaction', label: '世界内线索与物件', description: '状态靠近物件' },
-    ],
-  });
-  state.palettes[0].groupId = 'dark';
-  state.palettes[1].groupId = 'light';
-  await open(instance, state);
-  const card = instance.getNode('presentation-options').children[0].children[1];
-  assert.deepEqual(card.children[2].children.map(({ children }) => children[0].textContent), ['操作入口', '关键信息', '结果反馈']);
-  assert.equal(instance.getNode('summary-presentation').textContent, '常驻 HUD');
-  instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
-  const filter = instance.getNode('palette-filter');
-  filter.value = 'light';
-  filter.dispatch('change');
-  const palettes = instance.getNode('palette-grid');
-  assert.equal(palettes.children[0].hidden, true);
-  assert.equal(palettes.children[0].firstChild.firstChild.checked, true);
-  assert.equal(palettes.children[1].hidden, false);
-  assert.equal(instance.getNode('palette-count').textContent, '1 套配色');
-  palettes.children[1].firstChild.firstChild.dispatch('change');
-  assert.equal(instance.getNode('summary-palette').textContent, '明快色');
-  assert.equal(instance.getNode('summary-presentation').textContent, '世界内线索与物件');
-  assert.equal(instance.getNode('approve').disabled, false);
-  instance.getNode('approve').dispatch('click');
-  assert.equal(instance.current().params.arguments.selectedId, 'style-2:world-interaction:palette-2');
-});
-
 test('用户主动补查才发送联网请求，失败后可以重试', async () => {
   const instance = await panel();
   instance.enableNativeHandoff();
   await open(instance);
-  assert.equal(instance.getNode('style-research-action').hidden, false);
-  assert.equal(instance.getNode('style-research-action').children[0], instance.getNode('research-online'));
-  instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
-  instance.getNode('custom-style').dispatch('change');
-  instance.getNode('custom-direction').value = '水彩剪纸';
-  instance.getNode('custom-direction').dispatch('input');
+  assert.equal(instance.getNode('research-online').textContent, '联网补充参考');
   instance.getNode('research-online').dispatch('click');
   const first = instance.current();
   assert.equal(first.method, 'ui/message');
   assert.match(first.params.content[0].text, /卡片按需联网.*stage4-online-reference/);
   assert.match(first.params.content[0].text, /"proposalSha256":"a{64}"/);
-  assert.match(first.params.content[0].text, /"presentationId":"board"/);
-  assert.match(first.params.content[0].text, /"customDirection":"水彩剪纸"/);
+  assert.match(first.params.content[0].text, /"presentationId":"world"/);
+  assert.match(first.params.content[0].text, /"styleId":"style-2"/);
   assert.doesNotMatch(first.params.content[0].text, /b{32}/);
   await instance.deliver({ id: first.id, error: { message: '暂时无法连接' } });
   assert.match(instance.getNode('notice').textContent, /重试/);
@@ -281,6 +220,7 @@ test('本地资料有缺口时可请求补查或提交修改意见', async () =>
   instance.getNode('feedback').value = '调整已选方向';
   instance.getNode('feedback').dispatch('input');
   assert.equal(instance.getNode('approve').disabled, false);
+  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');
   assert.equal(instance.current().params.arguments.feedback, '调整已选方向');
@@ -323,9 +263,9 @@ test('无令牌重开已确认卡片，并保持已选风格', async () => {
     token: undefined, decision: 'APPROVED', selectedId: 'style-11', selectedPresentationId: 'world', selectedPaletteId: 'palette-2',
     decisionRef: { path: 'reviews/done.json', sha256: 'e'.repeat(64) },
   }));
-  assert.equal(instance.getNode('style-grid').children[11].firstChild.firstChild.checked, true);
+  assert.equal(instance.getNode('game-style').textContent, '风格 11');
   assert.equal(instance.getNode('approve').disabled, false);
-  assert.equal(instance.getNode('palette-grid').children[1].firstChild.firstChild.checked, true);
+  assert.equal(instance.getNode('game-palette').textContent, '明快色');
   assert.equal(instance.getNode('random-palette').disabled, true);
   instance.getNode('approve').dispatch('click');
   assert.match(instance.current().params.content[0].text, /审阅《推荐游戏美术方向》已确认/);
@@ -342,7 +282,7 @@ test('App 卡片使用三列图集显示九种预设并提交到对应工具', a
   const state = sample({ title: 'App 界面方向', recommendedId: 'app-style-2', presentationLabel: '核心任务承载方式', presets });
   const instance = await panel(view);
   await open(instance, state);
-  assert.equal(instance.getNode('style-research-action').hidden, true);
+  assert.equal(instance.getNode('review-selection').hidden, false);
   const grid = instance.getNode('style-grid');
   assert.equal(grid.children.length, 9);
   assert.equal(grid.style['--style-atlas'], 'url("data:image/webp;base64,BAUG")');
@@ -381,103 +321,6 @@ test('App 卡片拒绝重复图集位置及不匹配的提交工具', async () =
   assert.match(invalidTool.getNode('connection').textContent, /无法读取风格方案/);
 });
 
-test('AI 候选只在所属风格显示，切换后回到可用的推荐配色', async () => {
-  const base = sample();
-  const candidate = { ...base.palettes[1], id: 'ai-1', label: '新配色', styleId: 'style-6' };
-  const instance = await panel();
-  await open(instance, sample({ palettes: [...base.palettes, candidate],
-    previewChoice: { styleId: 'style-6', paletteId: 'ai-1' } }));
-  assert.equal(instance.getNode('style-grid').children[6].firstChild.firstChild.checked, true);
-  assert.equal(instance.getNode('palette-grid').children.length, 3);
-  assert.equal(instance.getNode('palette-grid').children[0].firstChild.firstChild.checked, true);
-  assert.equal(instance.getNode('recommended-palette').textContent, '柔和色');
-  instance.getNode('style-grid').children[4].firstChild.firstChild.dispatch('change');
-  assert.equal(instance.getNode('palette-grid').children.length, 2);
-  assert.equal(instance.getNode('palette-grid').children[0].firstChild.firstChild.checked, true);
-  instance.getNode('approve').dispatch('click');
-  assert.equal(instance.current().params.arguments.selectedId, 'style-4:world:palette-1');
-});
-
-test('游戏配色优先展示当前画法的新增候选，筛选与切换保留各组选项', async () => {
-  const base = sample();
-  base.palettes[0].groupId = 'dark';
-  base.palettes[1].groupId = 'light';
-  const first = { ...base.palettes[1], id: 'ai-first', styleId: 'style-2' };
-  const second = { ...base.palettes[1], id: 'ai-second', styleId: 'style-2' };
-  const other = { ...base.palettes[1], id: 'ai-other', styleId: 'style-3' };
-  const instance = await panel();
-  await open(instance, { ...base, palettes: [...base.palettes, first, second, other] });
-  const grid = instance.getNode('palette-grid');
-  const ids = () => grid.children.map((card) => card.firstChild.firstChild.value);
-  assert.deepEqual(ids(), ['ai-first', 'ai-second', 'palette-1', 'palette-2']);
-  const filter = instance.getNode('palette-filter');
-  filter.value = 'light';
-  filter.dispatch('change');
-  assert.deepEqual(grid.children.map((card) => card.hidden), [true, true, true, false]);
-  filter.value = 'custom';
-  filter.dispatch('change');
-  assert.deepEqual(grid.children.map((card) => card.hidden), [false, false, true, true]);
-  instance.getNode('style-grid').children[3].firstChild.firstChild.dispatch('change');
-  assert.deepEqual(ids(), ['ai-other', 'palette-1', 'palette-2']);
-  assert.equal(filter.value, 'custom');
-});
-
-test('联网画法保留来源，可选择、生成配色并确认，重开后保持选择', async () => {
-  const instance = await panel();
-  const base = sample();
-  const onlineStyles = [{ id: 'online-woodcut', label: '木刻探险', description: '粗刻边缘与平涂阴影',
-    references: [{ label: '木刻媒介参考', url: 'https://example.org/woodcut', purpose: '借鉴刻线和边缘' }] }];
-  const generated = { ...base.palettes[1], id: 'ai-woodcut', label: '木刻秋色', styleId: 'online-woodcut' };
-  const state = sample({ onlineStyles, palettes: [...base.palettes, generated] });
-  await open(instance, state);
-  assert.equal(instance.getNode('research-online').textContent, '联网找画法与参考');
-  assert.equal(instance.getNode('random-palette').textContent, '按当前画法生成配色');
-  const card = instance.getNode('style-grid').children[0];
-  assert.equal(card.firstChild.firstChild.value, 'online-woodcut');
-  assert.equal(instance.getNode('style-grid').children[1].firstChild.firstChild.value, 'style-0');
-  assert.equal(card.children[1].children[0].children[0].textContent, '木刻媒介参考');
-  assert.equal(card.children[1].children[0].children[1].textContent, '：借鉴刻线和边缘');
-  assert.equal(card.children[1].children[0].children[0].href, 'https://example.org/woodcut');
-  let prevented = false;
-  card.children[1].children[0].children[0].dispatch('click', { preventDefault() { prevented = true; } });
-  assert.equal(prevented, true);
-  assert.equal(instance.current().method, 'ui/open-link');
-  assert.equal(instance.current().params.url, 'https://example.org/woodcut');
-  await instance.deliver({ id: instance.current().id, result: {} });
-  card.children[1].children[0].children[0].dispatch('click', { preventDefault() {} });
-  await instance.deliver({ id: instance.current().id, result: { isError: true } });
-  assert.match(instance.getNode('notice').textContent, /无法打开参考来源/);
-  card.firstChild.firstChild.dispatch('change');
-  assert.equal(instance.getNode('summary-style').textContent, '木刻探险');
-  assert.equal(instance.getNode('palette-grid').children.length, 3);
-  assert.equal(instance.getNode('palette-grid').children[0].firstChild.firstChild.value, 'ai-woodcut');
-  instance.getNode('palette-grid').children[0].firstChild.firstChild.dispatch('change');
-  instance.enableNativeHandoff();
-  const link = card.children[1].children[0].children[0];
-  prevented = false;
-  link.dispatch('click', { preventDefault() { prevented = true; } });
-  assert.equal(prevented, false);
-  assert.equal(link.target, '_blank');
-  assert.equal(link.rel, 'noopener noreferrer');
-  instance.getNode('random-palette').dispatch('click');
-  const request = instance.current();
-  assert.match(request.params.content[0].text, /新增两到三套 AI 配色/);
-  assert.match(request.params.content[0].text, /"styleId":"online-woodcut"/);
-  await instance.deliver({ id: request.id, error: { message: '临时失败' } });
-  instance.getNode('approve').dispatch('click');
-  const submitted = instance.current();
-  assert.equal(submitted.params.arguments.selectedId, 'online-woodcut:world:ai-woodcut');
-  const approved = { ...state, decision: 'APPROVED', selectedId: 'online-woodcut', selectedPresentationId: 'world',
-    selectedPaletteId: 'ai-woodcut', decisionRef: { path: 'reviews/online.json', sha256: 'c'.repeat(64) } };
-  await instance.deliver({ id: submitted.id, result: { structuredContent: approved } });
-  assert.match(instance.getNode('status').textContent, /已确认/);
-  const reopened = await panel();
-  await open(reopened, { ...approved, token: undefined });
-  assert.equal(reopened.getNode('style-grid').children[0].firstChild.firstChild.checked, true);
-  assert.equal(reopened.getNode('summary-style').textContent, '木刻探险');
-  assert.equal(reopened.getNode('palette-grid').children[0].firstChild.firstChild.checked, true);
-});
-
 test('联网画法支持推荐，拒绝危险来源和不一致的确认快照', async () => {
   const onlineStyles = [{ id: 'online-ink', label: '水墨', description: '水墨轮廓',
     references: [{ label: '来源', url: 'https://example.org/ink', purpose: '借鉴墨线' }] }];
@@ -485,6 +328,17 @@ test('联网画法支持推荐，拒绝危险来源和不一致的确认快照',
   const instance = await panel();
   await open(instance, recommended);
   assert.equal(instance.getNode('recommended').textContent, '水墨');
+  const source = instance.getNode('game-style-references').children[0];
+  assert.equal(source.children[0].textContent, '来源');
+  assert.equal(source.children[0].href, 'https://example.org/ink');
+  assert.equal(source.children[1].textContent, '：借鉴墨线');
+  let prevented = false;
+  source.children[0].dispatch('click', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  const openLink = instance.current();
+  assert.equal(openLink.method, 'ui/open-link');
+  assert.equal(openLink.params.url, 'https://example.org/ink');
+  await instance.deliver({ id: openLink.id, result: {} });
   instance.getNode('approve').dispatch('click');
   const sent = instance.current();
   const changed = [{ ...onlineStyles[0], references: [{ ...onlineStyles[0].references[0], purpose: '替换了来源用途' }] }];
@@ -499,32 +353,15 @@ test('联网画法支持推荐，拒绝危险来源和不一致的确认快照',
   }
 });
 
-test('随机配色发送当前项目和选择，失败可重试且成功后防止重复请求', async () => {
-  const instance = await panel();
-  instance.enableNativeHandoff();
-  await open(instance);
-  instance.getNode('style-grid').children[5].firstChild.firstChild.dispatch('change');
-  instance.getNode('palette-grid').children[1].firstChild.firstChild.dispatch('change');
-  instance.getNode('random-palette').dispatch('click');
-  const first = instance.current();
-  assert.equal(first.method, 'ui/message');
-  const text = first.params.content[0].text;
-  assert.match(text, /app-workflow-control.*show_stage4_style_review/);
-  assert.match(text, /"styleId":"style-5"/);
-  assert.match(text, /"paletteId":"palette-2"/);
-  assert.match(text, /"projectPath":"E:\/projects\/demo"/);
-  assert.match(text, /"proposalSha256":"a{64}"/);
-  assert.doesNotMatch(text, /b{32}/);
-  await instance.deliver({ id: first.id, error: { message: '暂时无法连接' } });
-  assert.match(instance.getNode('notice').textContent, /重试/);
-  assert.equal(instance.getNode('random-palette').disabled, false);
-  instance.getNode('random-palette').dispatch('click');
-  const second = instance.current();
-  await instance.deliver({ id: second.id, result: {} });
-  assert.match(instance.getNode('notice').textContent, /等待更新/);
-  assert.equal(instance.getNode('random-palette').disabled, true);
+test('本机编辑器使用浏览器打开风格参考', async () => {
+  const instance = await panel(undefined, { hostInfo: { name: 'App 制作工坊' } });
+  const onlineStyles = [{ id: 'online-ink', label: '水墨', description: '水墨轮廓',
+    references: [{ label: '来源', url: 'https://example.org/ink', purpose: '借鉴墨线' }] }];
+  await open(instance, sample({ onlineStyles, recommendedId: 'online-ink' }));
   const count = instance.requests.length;
-  instance.getNode('random-palette').dispatch('click');
+  let prevented = false;
+  instance.getNode('game-style-references').children[0].children[0].dispatch('click', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
   assert.equal(instance.requests.length, count);
 });
 
@@ -561,42 +398,23 @@ test('App 随机配色使用对应审阅入口，切换风格时保留通用配�
   assert.equal(instance.getNode('random-palette').textContent, '随机配色');
 });
 
-test('两轴独立选择并提交自定义方向，重开时回显', async () => {
-  const instance = await panel();
-  await open(instance);
+test('App 仍可选择自定义风格、玩法承载及配色并提交', async () => {
+  const view = { columns: 3, rows: 3, atlasDataUrl: 'data:image/webp;base64,BAUG',
+    submitTool: 'submit_stage4_app_style_review' };
+  const presets = Array.from({ length: 9 }, (_, index) => ({
+    id: `app-style-${index}`, label: `风格 ${index}`, description: '页面展示',
+    column: index % 3, row: Math.floor(index / 3),
+  }));
+  const instance = await panel(view);
+  await open(instance, sample({ recommendedId: 'app-style-2', presentationLabel: '核心任务承载方式', presets }));
   instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
-  assert.equal(instance.getNode('style-grid').children[2].firstChild.firstChild.checked, true);
+  instance.getNode('palette-grid').children[1].firstChild.firstChild.dispatch('change');
   instance.getNode('custom-style').dispatch('change');
   assert.equal(instance.getNode('approve').disabled, true);
-  assert.equal(instance.getNode('random-palette').disabled, true);
-  instance.getNode('custom-direction').value = '  纸艺拼贴与墨色轮廓  ';
+  instance.getNode('custom-direction').value = '  纸艺拼贴  ';
   instance.getNode('custom-direction').dispatch('input');
-  assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
-  const submitted = instance.current();
-  assert.equal(submitted.params.arguments.selectedId, 'custom:board:palette-1');
-  assert.equal(submitted.params.arguments.selectionDetails.customDirection, '纸艺拼贴与墨色轮廓');
-  const approved = sample({ decision: 'APPROVED', selectedId: 'custom', selectedPresentationId: 'board',
-    selectedPaletteId: 'palette-1', selectionDetails: { customDirection: '纸艺拼贴与墨色轮廓' },
-    decisionRef: { path: 'reviews/custom.json', sha256: 'c'.repeat(64) } });
-  await instance.deliver({ id: submitted.id, result: { structuredContent: approved } });
-  assert.match(instance.getNode('status').textContent, /已确认/);
-  const reopened = await panel();
-  await open(reopened, { ...approved, token: undefined });
-  assert.equal(reopened.getNode('custom-direction').value, '纸艺拼贴与墨色轮廓');
-  assert.equal(reopened.getNode('presentation-options').children[1].firstChild.checked, true);
-});
-
-test('自定义方向发起随机配色时保留承载方式与原文', async () => {
-  const instance = await panel();
-  instance.enableNativeHandoff();
-  await open(instance);
-  instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
-  instance.getNode('custom-style').dispatch('change');
-  instance.getNode('custom-direction').value = '木刻版画';
-  instance.getNode('custom-direction').dispatch('input');
-  instance.getNode('random-palette').dispatch('click');
-  const text = instance.current().params.content[0].text;
-  assert.match(text, /"presentationId":"board"/);
-  assert.match(text, /"customDirection":"木刻版画"/);
+  const sent = instance.current().params.arguments;
+  assert.equal(sent.selectedId, 'custom:board:palette-2');
+  assert.equal(sent.selectionDetails.customDirection, '纸艺拼贴');
 });

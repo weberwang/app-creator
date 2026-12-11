@@ -18,7 +18,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-视觉阶段以当前技术栈领域合同的枚举和有语义的 `visualStageState` 为准。第 4 阶段须建立或复用全局基线 brief，先生成一张推荐稿，按需提供同条件对照，由用户确认最终实际稿；`globalVisualBaselineSelectionRef` 通过后才可写入 `global-static-baseline-frozen`。V1 确认模块方案，V2 根据全局基线制作并确认模块全部适用流程、状态和进度的设计稿，V3 使用同一确认稿。该引用通过不可变 `path` 跨 Work Item 复用，根证据顶层 `workItemId` 始终是生产者身份，不是当前消费者；该状态只冻结颜色、字体、栅格等静态规则；它不等于 `v3-production-planning-complete`，全局人工选择也不能替代逐场景 V3 拆解图确认。V3 方案冻结必须由拆解图、技术 JSON、coverage、生产计划和拆解确认证据派生。
+视觉阶段以当前技术栈领域合同的枚举和有语义的 `visualStageState` 为准。第 4 阶段须建立或复用全局基线 brief，按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定风格，出三张草图并按反馈修订，确认代表稿和适用的角色设定；`globalVisualBaselineSelectionRef` 通过后才可写入 `global-static-baseline-frozen`。V1 确认模块方案，V2 根据全局基线制作并确认模块全部适用流程、状态和进度的设计稿，V3 使用同一确认稿。该引用通过不可变 `path` 跨 Work Item 复用，根证据顶层 `workItemId` 始终是生产者身份，不是当前消费者；该状态只冻结颜色、字体、栅格等静态规则；它不等于 `v3-production-planning-complete`，全局人工选择也不能替代逐场景 V3 拆解图确认。V3 方案冻结必须由拆解图、技术 JSON、coverage、生产计划和拆解确认证据派生。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -104,7 +104,7 @@ SCENE 与 DISPLAY_LAYER 分别绑定各自 Work Item 的 V3 证据，使用独�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-全局基线冻结前先建立视觉 brief，生成一张推荐稿，需要比较时同屏展示同条件对照，并由唯一 `SINGLE_HUMAN`/`CONFIRMED` 记录选择其中一张；候选图片路径只允许 PNG/JPEG，文件门还会检查真实图片魔数，不能用同后缀文本伪装。`globalVisualBaselineSelectionRef` 必须绑定独立的选择根证据、已提交的 generated 图片及生成记录、决定文件和冻结正文实际文件。完整字段见 本栈 `global-visual-baseline-selection.schema.json`，机器文件门由 `global-visual-baseline-contract.mjs` 核对实际文件与业务内容。只有该引用完整通过文件门后才能写入 `global-static-baseline-frozen`；全局选择是独立硬门，不能替代逐场景 V3 拆解图确认。
+全局基线冻结前先建立视觉 brief，同屏展示三张同条件风格草图，按反馈修订选中稿，再由唯一 `SINGLE_HUMAN`/`CONFIRMED` 记录绑定最终实际代表稿；候选图片路径只允许 PNG/JPEG，文件门还会检查真实图片魔数，不能用同后缀文本伪装。`globalVisualBaselineSelectionRef` 必须绑定独立的选择根证据、已提交的 generated 图片及生成记录、决定文件和冻结正文实际文件。完整字段见 本栈 `global-visual-baseline-selection.schema.json`，机器文件门由 `global-visual-baseline-contract.mjs` 核对实际文件与业务内容。只有该引用完整通过文件门后才能写入 `global-static-baseline-frozen`；全局选择是独立硬门，不能替代逐场景 V3 拆解图确认。
 
 > 适用技术栈：cocos、phaser、threejs。
 

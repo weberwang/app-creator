@@ -400,12 +400,13 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   }
   assert.match(stage4Resource.text, /stage4-online-reference/);
   assert.match(sketchResource.text, /v2-online-reference/);
-  assert.match(stage4Resource.text, /id="random-palette"/);
+  assert.match(stage4Resource.text, /id="game-plan"/);
   const [stage4AppResource] = replies.find(({ id }) => id === 16).result.contents;
   assert.equal(stage4AppResource.uri, stage4AppCard._meta.ui.resourceUri);
   assert.equal(stage4AppResource.mimeType, resource.mimeType);
   assert.equal(stage4AppResource._meta.ui.csp?.resourceDomains, undefined);
   assert.match(stage4AppResource.text, /"submitTool":"submit_stage4_app_style_review"/);
+  assert.match(stage4AppResource.text, /id="random-palette"/);
   assert.match(stage4AppResource.text, /id="palette-grid"/);
   const [, appAtlas] = /data:image\/webp;base64,([A-Za-z0-9+/=]+)/.exec(stage4AppResource.text) ?? [];
   assert.ok(appAtlas);

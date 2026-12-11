@@ -38,6 +38,68 @@
           "evidenceRef": ""
         }
       ]
+    },
+    {
+      "candidateId": "candidate-b",
+      "path": "art/candidates/b.png",
+      "qualityChecks": [
+        {
+          "dimension": "themeFit",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "audienceFit",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "taskReadability",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "viewingComfort",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "artCompletion",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        }
+      ]
+    },
+    {
+      "candidateId": "candidate-c",
+      "path": "art/candidates/c.png",
+      "qualityChecks": [
+        {
+          "dimension": "themeFit",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "audienceFit",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "taskReadability",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "viewingComfort",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        },
+        {
+          "dimension": "artCompletion",
+          "status": "NOT_RUN",
+          "evidenceRef": ""
+        }
+      ]
     }
   ],
   "selectedCandidateId": "",

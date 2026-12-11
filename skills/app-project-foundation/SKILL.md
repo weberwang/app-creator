@@ -29,7 +29,7 @@ YouTube Playables 在基础工程先打通专用 Web 导出及 HTML 的 SDK 加�
 
 ## 共用操作步骤
 
-基础工程阶段有全局视觉设计范围时，按已确认的产品范围和技术约束开展视觉调研。完成调研后，按[全局视觉方案反馈](../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)向用户总结方案并征询补充或调整意见。根据答复制作代表稿与全局视觉规范，经用户确认后冻结基线。代表稿原文件、摘要和确认依据仅作为基线资料交给模块 V2。V2 依据 V1 完整模块方案和该基线制作并确认覆盖本批适用流程、状态及进度的模块稿。若全局方向需变更，回阶段 4 更新并重新确认受影响的基线。截图与预览由用户人工检查，外部写入、付费和设备运行遵守已有授权。
+基础工程阶段有全局视觉设计范围时，按已确认的产品范围和技术约束准备[全局视觉方案](../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)。游戏沿用[全局美术设定流程](../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)，非游戏项目制作并确认适用的代表稿或预览。将确认稿、全局规则、适用的角色设定及用户决定随冻结基线交给模块 V2。V2 依据 V1 完整模块方案和该基线制作并确认覆盖本批适用流程、状态及进度的模块稿。若全局方向需变更，回阶段 4 更新并重新确认受影响的基线。截图与预览由用户人工检查，外部写入、付费和设备运行遵守已有授权。
 
 1. 先区分新建基础与既有运行时迭代/排错；确认仓库状态、工具链、锁文件、启动入口和用户要求，避免把已有工程当成空白脚手架。
 2. 新建时按产品计划和架构选择最小骨架、版本和运行入口，只建设[首条正式功能切片](../app-creator-workflow/references/workflow.md#功能切片与跨对象依赖)必需的基础能力；沿正式入口、模块与测试路径演进，不为未来功能铺满基础设施或建立长期平行 Demo。只有包含客户端界面时，才按[统一流程](../app-creator-workflow/references/workflow.md)确认界面语言、默认显示语言和适用屏幕方向：Flutter、Expo 可选横屏、竖屏或双方向，游戏只选一种，ESP32 按实际屏幕与输入。Node.js 按服务端入口、配置、数据和生命周期建立基线，不要求屏幕或视觉材料。迭代时按[增量影响](../app-creator-workflow/references/professional-conventions.md#incremental-change-impact)保留现有结构，从复现路径、日志和生命周期定位最小受影响区域。

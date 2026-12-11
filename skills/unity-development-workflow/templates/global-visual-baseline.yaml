@@ -1,5 +1,5 @@
-# 待确认模板；推荐稿、按需提交的对照、人工选择与冻结正文就绪后，编译为 JSON 并绑定选择引用。
-# 共同条件只固定玩法、视角、状态、内容与预算；造型、比例、材质和 UI 语言由各方向独立定义，完整写入各自生成提示词。
+# 待确认模板。三张草图、人工选择和冻结正文就绪后，编译为 JSON 并绑定选择引用。
+# 三张草图沿用已确认风格及共同玩法条件，各自的画面取舍写入实际提示词。
 # 人工比较弱化配色、隐藏名称后是否仍能区分；文件与提示词检查不代替实际可读性、差异和质量判断。
 schemaVersion: "1.0"
 baselineId: global-visual-v1
@@ -14,6 +14,46 @@ candidates:
     source: generated
     imagePath: Artifacts/reviews/WI-GLOBAL-VISUAL/direction-1.png
     generationRecordPath: Artifacts/reviews/WI-GLOBAL-VISUAL/generation-1.json
+    qualityResults:
+      themeFit:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      audienceFit:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      gameplayReadability:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      viewingComfort:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      artCompletion:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+  - candidateId: direction-2
+    source: generated
+    imagePath: Artifacts/reviews/WI-GLOBAL-VISUAL/direction-2.png
+    generationRecordPath: Artifacts/reviews/WI-GLOBAL-VISUAL/generation-2.json
+    qualityResults:
+      themeFit:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      audienceFit:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      gameplayReadability:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      viewingComfort:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+      artCompletion:
+        status: NOT_RUN
+        reason: 待用户查看当前真实候选
+  - candidateId: direction-3
+    source: generated
+    imagePath: Artifacts/reviews/WI-GLOBAL-VISUAL/direction-3.png
+    generationRecordPath: Artifacts/reviews/WI-GLOBAL-VISUAL/generation-3.json
     qualityResults:
       themeFit:
         status: NOT_RUN

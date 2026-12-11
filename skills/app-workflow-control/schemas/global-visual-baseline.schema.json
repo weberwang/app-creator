@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "可跨同项目同技术栈工作项复用的视觉基线",
-  "description": "图片游戏先提供推荐稿并可按需比较；Figma保持选稿流程；world-3d以冻结方向规格和真实人工选择交接。",
+  "description": "游戏图片基线由三张风格草图及修订后的选稿形成。Figma 按适用路线选稿，world-3d 以冻结的方向规格和真实人工选择交接。",
   "type": "object",
   "additionalProperties": false,
   "required": [

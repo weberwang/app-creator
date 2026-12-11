@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { GAME_STACKS } from './constants.mjs';
 import { validateHumanReview } from './artifacts.mjs';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
 import { assertFormalImageManifestRoute, formalImageGenerationTargets } from './formal-image-route.mjs';
@@ -27,7 +28,7 @@ export function workshopImageSelection(dashboard, stageId, visualStage) {
   return undefined;
 }
 
-/** 依据当前项目的冻结风格和真实审阅决定，定位阶段 4 代表稿。 */
+/** 依据已确认的风格，为游戏提供独立草图目标，为应用提供代表稿目标。 */
 function foundationTarget(repo, workItemPath, work, policy) {
   if (work.workItemType !== 'FOUNDATION' || work.globalVisualBaselineRef || work.foundationVisualRef) return [];
   const approved = listProjectWorkshopReviewResults(repo, workItemPath, work).find(({ phaseId, decision }) =>
@@ -35,6 +36,12 @@ function foundationTarget(repo, workItemPath, work, policy) {
   if (!approved?.reviewRef) return [];
   const decision = readVisualAcceptanceJson(repo, work, approved.reviewRef, '全局风格审阅决定');
   const { metadata } = checkStage4StyleDraft({ repo, workItem: workItemPath, proposalPath: decision.targetRef?.path });
+  if (GAME_STACKS.includes(work.stack)) {
+    // 候选使用各自的目标身份，回填和重新生成只会影响对应草图。
+    return [1, 2, 3].map((number) => ({ id: `foundation-style-sketch-${number}`,
+      label: `全局风格草图 ${number}`, method: policy.designImageMethod,
+      basis: [metadata.proposalRef, metadata.decisionRef] }));
+  }
   return [{ id: 'foundation-design', label: '全局视觉代表稿', method: policy.designImageMethod,
     basis: [metadata.proposalRef, metadata.decisionRef], previous: previousFoundationImage(repo, work) }];
 }

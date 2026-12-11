@@ -62,7 +62,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-先按[阶段 4 游戏美术方向](../../app-asset-workflow/references/game-art-direction.md)出一张推荐稿，用户表达分歧或要求比较时才加对照。对照沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。共用空间和内容参考约束已确认事实，方向专用参考注明用途。比较整体方向时，各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)完整描述轮廓比例、材质纹理、明暗边缘、功能色、UI 图标和可实现制作路线。针对单一分歧的对照聚焦对应变化。候选必须关联实际图片和 generated generation record 文件，不要求摘要。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
+先按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定一套画面风格，再出三张草图。各稿沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)明确可比较的画面取舍，按用户反馈修订所选草图。候选必须关联实际图片和 generated generation record 文件，不要求摘要。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -82,7 +82,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 | --- | --- | --- | --- |
 | brief | 结构化 brief JSON、项目主题/受众/体验、三层刺激预算、generation batch；摘要仅可选追踪 | draft/in-progress | 空白方向、普通文本冒充结构化 brief、直接冻结 |
 | 候选生成 | 至少一张 `origin=generated` PNG/JPEG 效果图及各自 generation record、可选图片/记录 SHA（文件门检查真实魔数） | generated | 空候选、provided、重复 ID、扩展名伪装 |
-| 人工选择 | 提交推荐稿、按需同屏对照、五项逐候选人工结果、唯一 `SINGLE_HUMAN`/`CONFIRMED` 决定文件、selectedCandidateId、用户原文 | pending → confirmed | AUTO、pending、代写评价、选中失败或未验证候选 |
+| 人工选择 | 三张草图及实际修订稿、五项逐候选人工结果、唯一 `SINGLE_HUMAN`/`CONFIRMED` 决定文件、selectedCandidateId、用户原文 | pending → confirmed | AUTO、pending、代写评价、选中失败或未验证候选 |
 | 正式冻结 | `globalVisualBaselineSelectionRef`、冻结正文、真实风格指纹、primary anchor/selected candidate | global-static-baseline-frozen | 只写状态字段 |
 
 ## 全局视觉冻结表
@@ -95,7 +95,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-第 4 阶段依据已确认范围建立或复用视觉 brief，经适用的推荐稿人工确认及按需对照后，冻结全局规则和代表稿。模块 V1 确认完整方案，V2 生成并确认覆盖适用状态和进度的模块稿，V3 从同一稿件拆解。设计依据列出规则、变量、范围及实际证据。
+第 4 阶段依据已确认范围建立或复用视觉 brief。游戏完成三张风格草图及其修订，由用户确认代表稿与适用的角色设定后冻结全局规则。模块 V1 确认完整方案，V2 生成并确认覆盖适用状态和进度的模块稿，V3 从同一稿件拆解。设计依据列出规则、变量、范围及实际证据。
 
 > 适用技术栈：cocos、phaser、threejs。
 

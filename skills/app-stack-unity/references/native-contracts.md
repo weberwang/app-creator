@@ -799,7 +799,7 @@ Unity 原生 2D 骨骼角色交给 [`$app-character-rigging`](#mode-unity-game-2
 <a id="mode-unity-game-visual-assets--v0-v5"></a>
 #### V1-V5
 
-1. **模块范围与分流**：识别全局基线、场景、显示层、参考图使用边界和实际交付类型。场景只包含自身画面与常驻 HUD；modal、popup、drawer、toast 建立独立 `DISPLAY_LAYER` Work Item。首次建立视觉对象或改变其有效目标时安排效果图；既有对象的新增量工作项满足公共 `reuse-visual` 条件时引用有效记录，不因任务编号变化重复生产。建立或替换全局基线时先给一张推荐稿，按需补同条件对照。已有基线下的对象目标按实际需要制作。
+1. **模块范围与分流**：识别全局基线、场景、显示层、参考图使用边界和实际交付类型。场景只包含自身画面与常驻 HUD；modal、popup、drawer、toast 建立独立 `DISPLAY_LAYER` Work Item。首次建立视觉对象或改变其有效目标时安排效果图；既有对象的新增量工作项满足公共 `reuse-visual` 条件时引用有效记录，不因任务编号变化重复生产。建立或替换全局基线时按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定画面风格、制作三张草图并修订。已有基线下的对象目标按实际需要制作。
 1. **V1 模块方案**：明确玩法、交互、进度和跨场景状态及验收；3D 世界搭建或复用有效白模并按风险运行，2D 与纯界面模块直接在正式工程验证，不要求先冻结正式视觉目标；完整方法从公共清单按需读取，不在本模式自动展开。
 
 2. **V2 对象定义**：为首次建立或目标已变化的可见 `SCENE`/`DISPLAY_LAYER` 提交至少一张可查看的完整效果图，覆盖目标状态与主要视觉元素，确认后作为 V3–V5 持续目标；符合 `reuse-visual` 的增量复用既有记录。独立生产不等于重新设计，后续生成图不得静默替代 V2，具体见[持续目标规则](../../unity-development-workflow/references/visual-workflow.md#v2-场景定义)。同时冻结主题、受众、核心循环、体验目标和观看情境，并与 `$app-feedback` 定义关键反馈意图。按需提交草图或灰盒，并记录 Scene/Prefab/UXML 结构，覆盖稳定节点 ID、位置依赖、语义分组、父子层级、渲染顺序、状态、Anchor、Pivot、安全区、遮罩、资源槽和 Unity 原生响应式合同。效果图不注册为正式资源。

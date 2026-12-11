@@ -42,7 +42,7 @@ function normalizePalette(value) {
   return { id: value.id, label: value.label.trim(), description: value.description.trim(), colors };
 }
 
-/** 推荐只能来自本类预设，生成候选必须限定在用户发起请求时所选的风格。 */
+/** 校验配色目录和生成配色，并绑定推荐方案实际采用的风格。 */
 export function prepareStage4Palettes(kind, styles, proposal) {
   const bytes = readFileSync(catalogFile);
   const data = JSON.parse(bytes);
@@ -54,7 +54,6 @@ export function prepareStage4Palettes(kind, styles, proposal) {
     return { ...normalizePalette(entry), groupId: entry.groupId, ...(entry.source && { source: entry.source }) };
   });
   const { recommendedPaletteId, paletteReason, generatedPalettes = [], previewChoice } = proposal;
-  if (!presets.some(({ id }) => id === recommendedPaletteId)) throw new WorkflowError('推荐配色必须选自当前类型的预设');
   if (typeof paletteReason !== 'string' || !paletteReason.trim() || paletteReason.length > 4000) {
     throw new WorkflowError('须提供推荐配色的项目理由，最多 4000 字');
   }
@@ -68,6 +67,11 @@ export function prepareStage4Palettes(kind, styles, proposal) {
     return { ...palette, styleId: entry.styleId };
   });
   const palettes = [...presets, ...generated];
+  // 游戏可直接推荐已生成的配色，且该配色须属于当前画面风格。
+  const recommended = palettes.find(({ id }) => id === recommendedPaletteId);
+  if (!recommended || (recommended.styleId && (kind !== 'game' || recommended.styleId !== proposal.recommendedId))) {
+    throw new WorkflowError('推荐配色必须选自当前类型的预设或绑定当前游戏风格的生成配色');
+  }
   const ids = new Set(palettes.map(({ id }) => id));
   const combinations = new Set(palettes.map(({ colors }) => Object.values(colors).join(',')));
   if (ids.size !== palettes.length || combinations.size !== palettes.length) throw new WorkflowError('配色 ID 或色值组合重复');

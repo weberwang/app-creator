@@ -22,7 +22,7 @@ import { readEntityPanelLink } from './runtime/module-entity-panel-links.mjs';
 import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, stage1ConceptReviewTools, STAGE1_CONCEPT_REVIEW_UI } from './runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW, stage2ReviewTools, STAGE2_REVIEW_UI } from './runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REVIEW_UI } from './runtime/stage3-review-tools.mjs';
-import { callStage4StyleReviewTool, stage4StyleReviewResource, stage4StyleReviewTools } from './runtime/stage4-style-review-tools.mjs';
+import { callStage4StyleReviewTool, SHOW_STAGE4_STYLE_REVIEW, stage4StyleReviewResource, stage4StyleReviewTools } from './runtime/stage4-style-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
 import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
 import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab, stage3DeletionTools,
@@ -495,7 +495,8 @@ async function callTool(name, args, signal) {
 
 /** 整卡提交在同一个草稿事务中核对和保存决定。 */
 async function runTool(name, args, signal) {
-  const output = await (name !== 'submit_stage3_review' && name.startsWith('submit_')
+  // 游戏阶段 4 只提交整套决定，早期保存的配色标签草稿不参与本次确认。
+  const output = await (name !== 'submit_stage3_review' && name !== 'submit_stage4_style_review' && name.startsWith('submit_')
     ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal));
   // 决定事务释放原锁后，再登记同一工作项的交接状态。
   return orcaNative ? output : attachWorkshopContinuation(name, args, output, signal);
@@ -570,7 +571,8 @@ async function dispatchTool(name, args, signal) {
   if (stage4StyleReviewTools.some((tool) => tool.name === name)) {
     const value = await callStage4StyleReviewTool(repo, name, args, signal);
     const ui = stage4StyleReviewResource(name);
-    if (ui) return reviewTabResult(name, args, value, ui);
+    if (ui) return name === SHOW_STAGE4_STYLE_REVIEW
+      ? { ...result(value, value.title), _meta: { ui } } : reviewTabResult(name, args, value, ui);
     return result(value);
   }
   if (stage5ReviewTools.some((tool) => tool.name === name)) {
@@ -703,7 +705,7 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '阶段 1 用 show_stage1_concept_review 送审构想或关键决定。阶段 2 用 show_stage2_review 选择游戏盈利模式并逐项审阅 GDD，持续游玩设计通过后最后送实际可玩的完整 HTML 循环原型。非游戏逐项审阅 PRD 并以用户问题与产品价值收尾。将适用的流程图放在 GDD 的完整游戏循环或 PRD 的完整用户流程中，按工坊阶段规范成对引用 .drawio 源图与 PNG 预览。缺少成立的设计时先与用户讨论再送审。阶段 3 用 show_stage3_review 一并送审技术方案与适用的技术设计图。阶段 4 用 show_stage4_style_review 或 show_stage4_app_style_review 选风格。正式基线、工程证据、阶段 6 集成、阶段 7 验收和阶段 8 本地候选用 show_workflow_evidence_review。阶段 5 用 show_v1_entity 审阅模块实体，用 show_v2_sketch_review 审阅草图，依次用 show_v3_decomposition_review 和 show_v3_layout_review 审阅二维拆解与布局。V4 图片和模型用 show_v4_asset_review，帧动画用 show_v4_frame_animation_review，其余模块交付物用 show_stage5_review。阶段 8 的材料、SDK、物料和构建使用项目总览的平台标签。签名密码只在本机构建环境中提供。'
+        instructions: '阶段 1 用 show_stage1_concept_review 送审构想或关键决定。阶段 2 用 show_stage2_review 选择游戏盈利模式并逐项审阅 GDD，持续游玩设计通过后最后送实际可玩的完整 HTML 循环原型。非游戏逐项审阅 PRD 并以用户问题与产品价值收尾。将适用的流程图放在 GDD 的完整游戏循环或 PRD 的完整用户流程中，按工坊阶段规范成对引用 .drawio 源图与 PNG 预览。缺少成立的设计时先与用户讨论再送审。阶段 3 用 show_stage3_review 一并送审技术方案与适用的技术设计图。阶段 4 游戏用 show_stage4_style_review 提交画法、玩法界面和配色组成的整套方案，供用户确认或反馈。非游戏 App 用 show_stage4_app_style_review 审阅方向。正式基线、工程证据、阶段 6 集成、阶段 7 验收和阶段 8 本地候选用 show_workflow_evidence_review。阶段 5 用 show_v1_entity 审阅模块实体，用 show_v2_sketch_review 审阅草图，依次用 show_v3_decomposition_review 和 show_v3_layout_review 审阅二维拆解与布局。V4 图片和模型用 show_v4_asset_review，帧动画用 show_v4_frame_animation_review，其余模块交付物用 show_stage5_review。阶段 8 的材料、SDK、物料和构建使用项目总览的平台标签。签名密码只在本机构建环境中提供。'
           + (orcaNative ? orcaNativeInstructions() : ' 收到工坊交接后，先调用 claim_workshop_continuation，再读回实际决定或请求并执行当前允许的工作。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定；阶段 2 使用 PRD 用户问题与产品价值的决定。展示下一张适用卡时，在对应 show 工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后打开同一节点的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。'),
       } });
       return;

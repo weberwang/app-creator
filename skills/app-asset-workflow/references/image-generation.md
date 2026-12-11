@@ -1,18 +1,18 @@
 # 生图执行与原图交付
 
-适用于第 4 阶段全局代表稿、V2 模块稿及这些图稿的修订。按[生成前约束](style-and-production.md#生成前约束)编写实际提示词，取用本轮需要的画面内容与约束。游戏图片路线可按产物参考[原画](game-art-direction.md#原画生图核对项)和 [UI](game-art-direction.md#ui-生图核对项)核对项。按[全局视觉规则](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#game-visual-freeze)先出推荐稿、按需对照并人工选择。
+适用于阶段 4 全局风格草图、角色设定、App 代表稿、V2 模块稿及这些图稿的修订。按[生成前约束](style-and-production.md#生成前约束)编写实际提示词。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)出三张草图并修订，确认代表稿后再生成适用的角色设定图。
 
 ## 工坊卡片生成与回填
 
-在工坊阶段预览的「生成图片」区，对已符合出稿门禁的全局代表稿、V2 状态效果稿，或 V4 生产清单中选用直接生图的静态素材，点击对应条目生成。处理时先用 `read_workshop_image_request` 读取当前目标、制作路线、冻结依据及上一版路径。V2 保留请求对应的状态草图，V4 继续使用正式单图约定的参考图、区域、尺寸及实际生成记录。
+在工坊阶段预览的「生成图片」区，对已符合出稿门禁的游戏风格草图、App 代表稿、V2 状态效果稿或 V4 直接生图素材，点击对应条目生成。处理时先用 `read_workshop_image_request` 读取当前目标、制作路线、冻结依据及上一版路径。阶段 4 的游戏草图按各自的目标保存和回填，修订时沿用所选图的目标。V2 保留请求对应的状态草图，V4 使用正式单图约定的参考图、区域、尺寸及实际生成记录。
 
 每轮把新图片保存到包含请求 ID 的文件，核对实际产物后用 `record_workshop_image` 回填。失败时登记真实原因。卡片自动更新，用户可在同一项重新生成，上一版在新图通过文件校验前继续可见。未绑定项目聊天的独立面板可以从卡片复制请求到项目聊天。
 
 回填后的图是待审候选。继续用原有代表稿、模块稿或正式资产的清单及人工审阅登记用户选择。正式导入、截图和帧序列沿用各自工作流。[阶段 8 发布图片](../../app-workflow-control/references/platform-release-review.md)在所选平台的材料项中发起和回填。
 
-阶段 4 游戏及非游戏全局视觉代表稿或预览在调用生图之前，先完成[全局视觉审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。采用用户实际确认的风格、承载方式、配色和当前视觉 brief 编写出稿提示词。
+阶段 4 在调用生图之前，先完成[全局视觉审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。适用角色设定时，使用已确认的代表稿与角色清单出图，按同一批次规划单张全员图或多张分组图。
 
-正式模块在 V2 的文字方案和显示实体清单经用户确认无需修改后，运行 `check-visual-draft --work-item <路径>`。确认通过后再启动 Codex 生图、提交宿主工具或交付出图提示词。显示方案有变化时，先[重新设计并审阅](../../app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)，再按当前版本出图。
+正式模块在 V2 的文字方案和显示实体清单经用户确认无需修改后，运行 `check-visual-draft --work-item <路径>`。调用生图工具或交付出图提示词前，执行者须完成检查并[自行回答四个出稿问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。显示方案有变化时，先[重新设计并审阅](../../app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)，再按当前版本出图。
 
 图片路线以项目和技术栈为作用域，在首次适用的 `app-workflow init` 时冻结。视觉项目的 PROJECT、首次创建的独立图片工作项，或明确携带路线选项的 FOUNDATION 可建立记录。选择保存在 `.workflow-control/image-routes/<项目和技术栈标识>.json`，相关工作项通过 `imageRoutesRef: {path, sha256}` 绑定，其中 `designImageMethod` 是设计稿生成方式，`formalImageMethod` 是正式 2D 单图的生产策略，默认在 V3 [按素材选型](../../app-domain-toolkit/references/svg-single-image-reconstruction.md)，已冻结统一路线的项目继续沿用。后续工作项继承该记录，不再接受路线选项或重复预检。纯 3D、直接设计和非视觉工作项没有图片任务时可不触发图片路线初始化。
 

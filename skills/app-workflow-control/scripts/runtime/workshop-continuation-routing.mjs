@@ -84,11 +84,10 @@ function reviewNode(work, value, fallback) {
 }
 
 /** 专项操作可能携带内部参数，聊天只展示它将执行的工作。 */
-function specializedSummary(text, work, view) {
+function specializedSummary(text, work) {
   const subject = work.objective || work.workItemId;
   const actions = [
     ['v2-use-local-reference', '沿用当前本地参考并继续出稿'],
-    ['stage4-online-reference', view === 'stage4-style-review.html' ? '查找更多游戏画法与参考后重新送审' : '补充当前方案需要的参考后重新送审'],
     ['online-reference', '补充当前方案需要的参考后重新送审'],
     ['AI 配色', '按当前风格生成配色候选后重新送审'],
     ['删除影响方案', '准备数据实体删除的影响方案'],
@@ -113,8 +112,7 @@ function specializedRegistration(text, snapshot, view) {
       styleId, presentationId, paletteId, customDirection } = JSON.parse(text.slice(marker + actionMarker.length));
     const sketch = action.startsWith('v2-');
     const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, proposalSha256, styleId, presentationId, paletteId,
-      customDirection, ...(action === 'stage4-palette' && { showTool: view === 'stage4-style-review.html'
-        ? 'show_stage4_style_review' : 'show_stage4_app_style_review' }) };
+      customDirection, ...(action === 'stage4-palette' && { showTool: 'show_stage4_app_style_review' }) };
     return { payload: { action, context: Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined)) } };
   }
   if (view === 'stage3-review-entities.html') {
@@ -159,7 +157,7 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   }
   const record = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent,
     ...request,
-    summary: review || entityAdvance ? workshopReviewText(snapshot) : specializedSummary(text, work, scope.view),
+    summary: review || entityAdvance ? workshopReviewText(snapshot) : specializedSummary(text, work),
     instruction: review ? reviewInstruction(intent) : entityAdvance ? ENTITY_ADVANCE : '按已登记的专项动作继续执行。',
   });
   scope.continuations ??= new Map();

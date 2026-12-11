@@ -139,12 +139,14 @@ function prepareProposal({ root, work, text }, config) {
     || (recommendedId === 'custom' && customDirection === undefined)) {
     throw new WorkflowError('推荐的自定义方向须填写不超过 2000 字的内容');
   }
-  if (proposal.previewChoice?.presentationId !== undefined
+  if (config.kind !== 'game' && proposal.previewChoice?.presentationId !== undefined
     && !presentations.some(({ id }) => id === proposal.previewChoice.presentationId)) {
     throw new WorkflowError('预览承载方式必须选自当前类型预设');
   }
   const styles = [...presets, ...onlineStyles, { id: 'custom', label: '自定义方向' }];
-  const { paletteCatalogSha256, ...paletteReview } = prepareStage4Palettes(config.kind, styles, proposal);
+  // 游戏由方案推荐字段确定整套内容，旧的预览选择不会覆盖实际方案。
+  const paletteProposal = config.kind === 'game' ? { ...proposal, previewChoice: undefined } : proposal;
+  const { paletteCatalogSha256, ...paletteReview } = prepareStage4Palettes(config.kind, styles, paletteProposal);
   // 一个审阅决定固定三项选择，避免不同轮次的单轴结果被拼接。
   const options = styles.flatMap((style) => presentations.flatMap((presentation) => paletteReview.palettes
     .filter(({ styleId }) => !styleId || styleId === style.id)
@@ -156,11 +158,21 @@ function prepareProposal({ root, work, text }, config) {
     basis: { catalogSha256: sha256, paletteCatalogSha256, presentationCatalogSha256, gameProjectSha256: work.gameProjectRef?.sha256 ?? null } };
 }
 
+/** 游戏确认只接纳当前方案的完整组合和原样自定义描述。 */
+function validateGameSubmission({ decision, selectedId, selectionDetails, variant }) {
+  if (decision !== 'APPROVED') return;
+  const expected = [variant.recommendedId, variant.recommendedPresentationId, variant.recommendedPaletteId].join(':');
+  if (selectedId !== expected || (variant.recommendedId === 'custom'
+    && selectionDetails?.customDirection !== variant.customDirectionDraft)) {
+    throw new WorkflowError('确认内容须与当前完整视觉方案一致，请提交修改意见后调整方案');
+  }
+}
+
 /** 阶段 4 的两类工作共用决定、冻结和返修规则。 */
 const common = {
   stage: 4,
   title: '阶段 4 全局视觉方向',
-  description: '分别审阅风格、主要承载方式和配色。游戏选择画法和玩法界面，非游戏选择视觉风格和核心任务承载方式，风格可自定义。',
+  description: '审阅视觉风格、核心任务承载方式和配色。可选择选项、填写自定义方向或提交修改意见。',
   fields: { proposalPath: { type: 'string', description: '当前全局视觉方向方案 JSON 的项目相对路径。' } },
   required: ['proposalPath'],
   options: true,
@@ -201,6 +213,8 @@ const common = {
 /** 每类预设绑定独立的工具、图集与令牌，避免跨技术栈提交审阅。 */
 function styleConfig({ kind, stacks, columns, show, read, submit, ui, tokenDirectory, tokenEnv, stageError }) {
   const config = { ...common, kind, show, read, submit, ui, tokenDirectory, tokenEnv, stageError, columns, rows: 3,
+    ...(kind === 'game' && { description: '审阅完整画面风格方案，查看画法、玩法界面和配色，确认或提交修改意见。' }),
+    ...(kind === 'game' && { validateSubmission: validateGameSubmission }),
     catalog: new URL(`../../assets/${kind}-style-presets.json`, import.meta.url),
     atlas: new URL(`../../assets/${kind}-style-references.webp`, import.meta.url),
     /** 只有对应技术栈的基础工程能发起本类审阅。 */

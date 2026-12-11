@@ -44,17 +44,23 @@ test('三栈项目模板先验证功能并声明完整 V1–V5', async () => {
   }
 });
 
-test('游戏项目初始化只预留一张推荐稿，选择证据草稿版本与领域合同一致', async () => {
-  // 读取实际输出的草稿，防止项目模板继续预填旧的固定候选批次。
+test('游戏项目初始化预留三张风格草图，选择证据草稿版本与领域合同一致', async () => {
+  // 初始化仅预留候选位置，不能提前登记生成文件或人工决定。
   const owners = { cocos: 'cocos-game-orchestrator', phaser: 'phaser4-game-orchestrator', threejs: 'app-stack-threejs' };
   for (const [stack, owner] of Object.entries(owners)) {
     const { OPTIONAL_TEMPLATES } = await import(`../skills/${owner}/scripts/project_doc_templates.mjs`);
     const draft = JSON.parse(OPTIONAL_TEMPLATES.assets['global-visual-baseline-selection.json']);
     const schema = JSON.parse(readFileSync(new URL(`../skills/${stack}-domain-contracts/references/global-visual-baseline-selection.schema.json`, import.meta.url), 'utf8'));
     assert.equal(draft.schemaVersion, schema.properties.schemaVersion.const, stack);
-    assert.equal(draft.candidates.length, 1, stack);
+    assert.deepEqual(draft.candidates.map(({ candidateId }) => candidateId), ['A', 'B', 'C'], stack);
+    for (const candidate of draft.candidates) {
+      assert.equal(candidate.status, 'PENDING', stack);
+      assert.equal(candidate.image.path, null, stack);
+      assert.equal(candidate.generationRecord.path, null, stack);
+    }
     assert.deepEqual(draft.humanSelection.presentedCandidateIds, [], stack);
     assert.deepEqual(draft.humanSelection.candidateAssessments, [], stack);
     assert.equal(draft.humanSelection.status, 'PENDING', stack);
+    assert.equal(draft.humanSelection.selectedCandidateId, null, stack);
   }
 });

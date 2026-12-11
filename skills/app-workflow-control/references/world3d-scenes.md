@@ -59,7 +59,7 @@ V1 方案记录是否存在 HUD 和声明范围；新增、移除或变更范围
 
 ## 方向、人工确认和单次审查
 
-全局方向使用[无图基线模板](../templates/world3d-visual-baseline.json)：`designRoute:world-3d`、`directionRef` 和 `selectionReviewRef` 冻结实际方向规格与真实用户消息，不要求虚构图片候选或把规格讨论记成美术成品通过。场景方向必须引用相同方向文件；2D／UI 不得引用此基线绕过原图片候选合同。
+全局美术探索按[阶段 4 全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)进行。三维世界的正式基线使用[无图基线模板](../templates/world3d-visual-baseline.json)，用 `designRoute:world-3d`、`directionRef` 和 `selectionReviewRef` 冻结实际方向规格与真实用户消息。已确认的概念草图和适用的角色设定可在实际方向规格中引用。场景方向必须引用相同方向文件；2D／UI 不得引用此基线绕过原图片候选合同。
 
 单次联合审查记录已有审查结果、依据、问题及处理；阻断问题未解决不能放行；版本变化或修改稿不自动重开完整审美评议，但失败项与实际变化的行为／结构必须定向复验，沿用现有验证证据，不另增审查轮次或批准。空间、方向及最终显示确认各自指向实际对象、当前候选及冻结依据。已有同一次用户决定明确覆盖相关内容时，可复用其真实消息引用，不因此增加人工询问次数；控制器只核对记录，不能证明或伪造用户身份。
 

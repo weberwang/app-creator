@@ -567,6 +567,8 @@ async function submit(config, { token, decision, feedback, selectedId, selection
       }
       return existing;
     }
+    // 只校验新提交，已绑定的历史决定继续按其实际记录回读。
+    config.validateSubmission?.({ decision, selectedId, selectionDetails: details, variant: target.variant });
     const { workItemId, projectId, stack, variant, ref, prototypeRef } = target;
     const record = { schemaVersion: VERSION, stage: config.stage, ...(variant.kind ? { kind: variant.kind } : {}),
       workItemId, projectId, stack, generation: slot.generation, targetRef: prototypeRef ?? ref,
