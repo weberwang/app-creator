@@ -409,7 +409,7 @@ V1 草案成形后、冻结前，从玩家或使用者视角完成[体验方案�
 
 制作草图时复用有效项目资料和本地案例，将当前采用的规则写入 `referenceNotes` 供卡片审阅。用户满足于当前结果时，多状态按原有草图审阅确认，单状态从卡片选择「使用本地参考继续」，随后按原出稿门禁执行。联网补查仅由用户在草图卡主动触发。 [卡片按需联网](../../app-workflow-control/references/visual-reference-research.md)
 
-游戏模块采用生图路线时，游戏界面按[五段 UI 生图模板](../../app-asset-workflow/references/game-art-direction.md#ui-生图模板)编写实际发送的提示词。按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)先核对功能入口、视觉主次和最终文案，再为每个计划候选提交一张图，由用户在目标显示尺寸下查看。
+游戏模块采用生图路线时，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)编写实际提示词，可用 [UI 生图核对项](../../app-asset-workflow/references/game-art-direction.md#ui-生图核对项)检查当前状态的功能入口、视觉主次和最终文案。每个计划候选交付一张图，由用户在目标显示尺寸下查看。
 
 <a id="module-design-decision"></a>
 

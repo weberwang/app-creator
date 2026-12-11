@@ -42,7 +42,7 @@
 node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check-global-visual-draft --repo "<项目目录>" --work-item "<工作项路径>" --proposal "<风格方案路径>"
 ```
 
-命令通过后，按 `metadata.style`、`metadata.presentation` 和 `metadata.palette` 编写实际出稿提示词。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中把以上约束落实成[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，写清角色、场景或页面里的具体做法。方案、预设或参考图文件变化后重新确认。代表稿完成后由用户审阅实稿，并将实际稿及确认后的美术规则写入视觉基线。
+命令通过后，以 `metadata.style`、`metadata.presentation` 和 `metadata.palette` 为实际出稿依据。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。代表稿完成后由用户审阅实稿，并将实际稿及确认后的美术规则写入视觉基线。
 
 工坊总览的阶段 4 默认展示当前代表稿。可展开「历史确认设计稿」逐张查看同一项目此前已确认且仍可验证的设计稿。
 
