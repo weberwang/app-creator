@@ -77,6 +77,7 @@
     const add = document.createElement('button');
     add.type = 'button';
     add.textContent = '添加附件';
+    add.title = '也可在输入框中粘贴图片或文件';
     add.setAttribute('aria-label', `为${identity.label}添加附件`);
     const list = document.createElement('ul');
     list.className = 'workshop-card-attachment-list';
@@ -115,22 +116,34 @@
         return item;
       }));
     }
-    add.addEventListener('click', () => chooser.click());
-    chooser.addEventListener('change', () => {
-      const entry = currentEntry();
-      const selected = Array.from(chooser.files || []);
+    /** 选择和粘贴使用同一份草稿与整卡限额。发送期间保持已提交的附件集合稳定。 */
+    function addFiles(selected) {
+      if (!selected.length || field.disabled || field.readOnly || field.hidden || sending) return false;
       const existing = entries().flatMap((item) => item.files);
       const total = existing.reduce((size, file) => size + file.size, 0)
         + selected.reduce((size, file) => size + file.size, 0);
       if (total > 10 * 1024 * 1024) status.textContent = '附件总大小不能超过 10 MiB。';
       else if (existing.length + selected.length > 20) status.textContent = '附件最多支持 20 个文件。';
       else {
-        entry.files.push(...selected);
+        currentEntry().files.push(...selected);
         status.textContent = '';
+        renderAttachments();
+        changed();
       }
+      return true;
+    }
+    add.addEventListener('click', () => chooser.click());
+    chooser.addEventListener('change', () => {
+      addFiles(Array.from(chooser.files || []));
       chooser.value = '';
-      renderAttachments();
-      changed();
+    });
+    field.addEventListener('paste', (event) => {
+      const data = event.clipboardData;
+      const files = Array.from(data?.files || []);
+      // 某些宿主只通过剪贴板条目给出截图。同一批文件只读取一次，纯文字仍由浏览器处理。
+      const selected = files.length ? files : Array.from(data?.items || [])
+        .filter((item) => item.kind === 'file').map((item) => item.getAsFile()).filter(Boolean);
+      if (addFiles(selected)) event.preventDefault();
     });
     render.root = root;
     activeRenderers.add(render);

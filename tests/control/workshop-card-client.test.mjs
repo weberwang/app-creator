@@ -36,7 +36,7 @@ async function client(extra = [], { cardStatus = false } = {}) {
       append(...nodes) { this.children.push(...nodes); },
       replaceChildren(...nodes) { this.children = nodes; },
       addEventListener(name, handler) { handlers.set(name, handler); },
-      dispatch(name) { handlers.get(name)?.(); },
+      dispatch(name, event) { handlers.get(name)?.(event); },
     };
   }
   const field = element('textarea');
@@ -59,6 +59,13 @@ async function client(extra = [], { cardStatus = false } = {}) {
   } };
 }
 
+/** 模拟浏览器粘贴，并检查客户端是否接管默认输入。 */
+function paste(field, clipboardData) {
+  let prevented = false;
+  field.dispatch('paste', { clipboardData, preventDefault() { prevented = true; } });
+  return prevented;
+}
+
 test('附件只紧跟标记为修改意见的文本框，普通参数控件没有入口', async () => {
   const { root } = await client([
     { tag: 'input', type: 'number', 'data-workshop-attachments': '' },
@@ -67,6 +74,55 @@ test('附件只紧跟标记为修改意见的文本框，普通参数控件没�
   ]);
   assert.equal(root.children[1], root.controls);
   assert.equal(root.children.filter((node) => node.className === 'workshop-card-attachment').length, 1);
+});
+
+test('粘贴剪贴板中的截图和文件只加入草稿，随明确提交发送一次', async () => {
+  const { api, root, field } = await client();
+  const screenshot = { name: '截图.png', type: 'image/png', size: 1, async arrayBuffer() { return Uint8Array.of(1).buffer; } };
+  const document = { name: '检查记录.pdf', type: 'application/pdf', size: 1, async arrayBuffer() { return Uint8Array.of(2).buffer; } };
+  assert.equal(paste(field, { files: [screenshot, document], items: [{ kind: 'file', getAsFile: () => screenshot }] }), true);
+  assert.equal(api.hasAttachments(), true);
+  const list = root.controls.children[2];
+  assert.deepEqual(list.children.map((item) => item.children[0].textContent), ['截图.png', '检查记录.pdf']);
+
+  const messages = [];
+  await api.request(async (method, params) => { messages.push({ method, params }); return {}; }, 'ui/message', {
+    role: 'user', content: [{ type: 'text', text: '请参考附件。' }],
+  });
+  assert.equal(messages.length, 1);
+  const { content } = messages[0].params;
+  assert.deepEqual(Array.from(content, ({ type }) => type), ['text', 'text', 'image', 'text', 'resource']);
+  assert.equal(content[2].data, 'AQ==');
+  assert.equal(content[4].resource.name, '检查记录.pdf');
+  assert.equal(content[4].resource.blob, 'Ag==');
+  assert.equal(api.hasAttachments(), false);
+});
+
+test('纯文字、普通文本框和当前不可编辑的输入框保持原生粘贴', async () => {
+  const { api, root, field } = await client([{ tag: 'textarea', id: 'ordinary' }]);
+  const fileData = { files: [{ name: '截图.png', size: 1 }] };
+  assert.equal(paste(field, { files: [], items: [{ kind: 'string', type: 'text/plain' }] }), false);
+  assert.equal(paste(field, { files: [], items: [{ kind: 'file', getAsFile: () => null }] }), false);
+  assert.equal(paste(root.children.find(({ id }) => id === 'ordinary'), fileData), false);
+  for (const state of ['disabled', 'readOnly', 'hidden']) {
+    field[state] = true;
+    assert.equal(paste(field, fileData), false);
+    field[state] = false;
+  }
+  assert.equal(api.hasAttachments(), false);
+});
+
+test('粘贴与文件选择共享大小及件数限制，拒绝后保留原附件', async () => {
+  const { root, field } = await client();
+  const [, chooser, list, status] = root.controls.children;
+  chooser.files = [{ name: '原附件.txt', size: 1 }];
+  chooser.dispatch('change');
+  assert.equal(paste(field, { files: [{ name: '大图.png', size: 10 * 1024 * 1024 }] }), true);
+  assert.match(status.textContent, /10 MiB/);
+  const files = Array.from({ length: 20 }, (_, index) => ({ name: `${index}.txt`, size: 1 }));
+  assert.equal(paste(field, { files }), true);
+  assert.match(status.textContent, /20 个/);
+  assert.deepEqual(list.children.map((item) => item.children[0].textContent), ['原附件.txt']);
 });
 
 test('禁用文本框隐藏添加按钮并保留已选文件，恢复编辑后显示按钮', async () => {
@@ -163,7 +219,7 @@ test('字段附件随受控续作作为完整内容块发送', async () => {
 });
 
 test('发送中重复触发被锁定，宿主拒绝后保留附件', async () => {
-  const { api, root } = await client();
+  const { api, root, field } = await client();
   const chooser = root.controls.children[1];
   chooser.files = [{ name: '图.png', type: 'image/png', size: 1,
     async arrayBuffer() { return Uint8Array.from([1]).buffer; } }];
@@ -189,9 +245,11 @@ test('发送中重复触发被锁定，宿主拒绝后保留附件', async () =>
   api.open({ workshopContinuation: continuation() }, raw);
   const first = api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
   await assert.rejects(api.request(raw, 'ui/message', { role: 'user', content: [] }), /正在发送/);
+  assert.equal(paste(field, { files: [{ name: '稍后的附件.png', size: 1 }] }), false);
   release();
   await assert.rejects(first, /不接受附件/);
   assert.equal(api.hasAttachments(), true);
+  assert.equal(root.controls.children[2].children.length, 1);
   assert.deepEqual(outcomes, ['failed']);
 });
 
@@ -259,15 +317,15 @@ test('附件超过 20 个时不加入草稿', async () => {
   assert.match(root.controls.children[3].textContent, /20 个/);
 });
 
-test('切换审阅标签后附件保留各自的条目归属', async () => {
-  const { api, root, selectTab } = await client();
+test('切换审阅标签后选择和粘贴的附件保留各自的条目归属', async () => {
+  const { api, root, field, selectTab } = await client();
   const chooser = root.controls.children[1];
   selectTab('first', '第一项');
   chooser.files = [{ name: '一.txt', type: 'text/plain', size: 1, async arrayBuffer() { return Uint8Array.from([1]).buffer; } }];
   chooser.dispatch('change');
   selectTab('second', '第二项');
-  chooser.files = [{ name: '二.txt', type: 'text/plain', size: 1, async arrayBuffer() { return Uint8Array.from([2]).buffer; } }];
-  chooser.dispatch('change');
+  const file = { name: '二.txt', type: 'text/plain', size: 1, async arrayBuffer() { return Uint8Array.of(2).buffer; } };
+  assert.equal(paste(field, { files: [], items: [{ kind: 'file', getAsFile: () => file }] }), true);
   let content;
   /** 捕获发送给聊天的真实内容块。 */
   async function raw(method, params) { if (method === 'ui/message') content = params.content; return {}; }
