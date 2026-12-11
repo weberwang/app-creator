@@ -335,6 +335,63 @@ test('联网调研回写后可恢复预设组合与自定义草稿', async (t) =
   assert.equal((await card()).customDirectionDraft, '手绘陶土');
 });
 
+test('联网画法与其配色经同一轮确认后进入出稿依据', async (t) => {
+  const { proposal, proposalPath, put, card, submit, gate } = await fixture(t);
+  const reference = { label: '手绘材质示例', url: 'https://example.com/art', purpose: '参考纸张轮廓与笔触' };
+  const style = { id: 'online-paper-landscape', label: '手绘纸景', description: '层叠纸面结合手绘边缘。', references: [reference] };
+  const palette = { id: 'ai-paper-landscape', styleId: style.id, label: '铜绿晨雾', description: '用铜金色突出道具。',
+    colors: { background: '#203630', surface: '#30453B', text: '#FFEFDF', primary: '#FFB65F', onPrimary: '#241A16', accent: '#64BCAA' } };
+  const previewChoice = { styleId: style.id, paletteId: palette.id, presentationId: 'board-table' };
+  const onlineProposal = { ...proposal, recommendedId: style.id, onlineStyles: [style], generatedPalettes: [palette], previewChoice };
+  const old = await card();
+  await put(proposalPath, onlineProposal);
+  const pending = await card();
+  assert.equal(pending.presets.length, 12);
+  assert.deepEqual(pending.onlineStyles, [style]);
+  assert.equal(pending.recommendedId, style.id);
+  assert.deepEqual(pending.previewChoice, previewChoice);
+  await assert.rejects(submit(old, { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' }), /审阅轮次已变化/);
+  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: `pixel-art:board-table:${palette.id}` }), /有效的全局视觉方向组合/);
+  const approved = await submit(pending, { decision: 'APPROVED', selectedId: `${style.id}:board-table:${palette.id}` });
+  assert.equal(approved.selectedId, style.id);
+  assert.deepEqual(gate().metadata.style, style);
+  assert.deepEqual(gate().metadata.palette, palette);
+  assert.deepEqual((await card('read_stage4_style_review')).decisionRef, approved.decisionRef);
+
+  // 参考来源或视觉描述变化后，已有确认不能继续放行出稿。
+  await put(proposalPath, { ...onlineProposal, onlineStyles: [{ ...style, description: '新的画法描述。' }] });
+  assert.throws(gate, /未获确认/);
+});
+
+test('联网画法要求有效来源和唯一 ID，非游戏方案不能添加', async (t) => {
+  const { proposal, proposalPath, put, card } = await fixture(t);
+  const style = { id: 'online-paper', label: '手绘纸景', description: '纸面结合手绘。',
+    references: [{ label: '来源', url: 'https://example.com/art', purpose: '观察纸张边缘' }] };
+  for (const entry of [
+    { ...style, id: 'pixel-art' },
+    { ...style, label: ' '.repeat(2) },
+    { ...style, references: [] },
+    { ...style, references: [{ ...style.references[0], url: 'javascript:alert(1)' }] },
+    { ...style, references: [{ ...style.references[0], url: 'https://user:password@example.com/' }] },
+    { ...style, references: [{ ...style.references[0], url: '无效链接' }] },
+  ]) {
+    await put(proposalPath, { ...proposal, onlineStyles: [entry] });
+    await assert.rejects(card(), /联网画法/);
+  }
+  await put(proposalPath, { ...proposal, onlineStyles: [style, style] });
+  await assert.rejects(card(), /联网画法 ID 重复/);
+
+  // 保证浏览器拿到完整绝对地址，避免将同协议形式当作页面相对链接。
+  await put(proposalPath, { ...proposal, onlineStyles: [{ ...style,
+    references: [{ ...style.references[0], url: 'https:example.com/art' }] }] });
+  assert.equal((await card()).onlineStyles[0].references[0].url, 'https://example.com/art');
+
+  const app = await fixture(t, 'flutter');
+  await app.put(app.proposalPath, { ...app.proposal, recommendedId: 'platform-native',
+    recommendedPaletteId: 'clear-blue', onlineStyles: [style] });
+  await assert.rejects(app.card(SHOW_STAGE4_APP_STYLE_REVIEW), /联网画法候选仅适用于游戏方案/);
+});
+
 test('非游戏基础工程无法发起游戏全局风格审阅', async (t) => {
   const { card } = await fixture(t, 'flutter');
   await assert.rejects(card(), /不处于游戏基础工程/);

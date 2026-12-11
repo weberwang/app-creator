@@ -36,6 +36,8 @@
     .style-option input:checked + .style-frame { border-color: Highlight; }
     .style-option input:focus-visible + .style-frame { outline: 3px solid Highlight; outline-offset: 3px; }
     .style-image { display: block; width: 100%; aspect-ratio: 1; background-image: var(--style-atlas); background-size: var(--style-atlas-size); background-repeat: no-repeat; }
+    .online-style-frame { padding: 12px; min-height: 4rem; background: var(--surface); }
+    .style-references { padding-left: 20px; font-size: .82rem; overflow-wrap: anywhere; }
     .style-name { display: block; font-weight: 650; margin: 7px 2px 0; }
     .style-description { display: block; font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
     .style-option input:disabled ~ .style-name, .style-option input:disabled ~ .style-description { opacity: .75; }
@@ -124,6 +126,7 @@
           <strong id="recommended"></strong>
           <div id="reason"></div>
         </section>
+        <div id="style-research-action" class="actions" hidden></div>
         <div id="style-grid" class="grid"></div>
         <label><input id="custom-style" type="radio" name="global-style" value="custom"> 自定义方向</label>
         <div id="custom-direction-group" hidden>
@@ -208,6 +211,7 @@
       presentationReason: document.getElementById('presentation-reason'), presentationOptions: document.getElementById('presentation-options'),
       researchEntries: document.getElementById('research-entries'), researchEmpty: document.getElementById('research-empty'),
       researchMissing: document.getElementById('research-missing'), researchOnline: document.getElementById('research-online'),
+      styleResearchAction: document.getElementById('style-research-action'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
@@ -219,6 +223,7 @@
     let handoffSent = false;
     let waitingForPalette = false;
     let waitingForResearch = false;
+    let localReviewHost = false;
     let activeGroup = 'style';
     let activeEditId = null;
     const paletteGroups = [['light', '明亮'], ['dark', '深色'], ['vivid', '鲜明'], ['custom', '新增候选']];
@@ -273,6 +278,14 @@
       return typeof ref?.path === 'string' && Boolean(ref.path.trim()) && /^[a-f0-9]{64}$/.test(ref.sha256 ?? '');
     }
 
+    /** 公开来源只接受可安全交给宿主打开的网页地址。 */
+    function validSourceUrl(value) {
+      try {
+        const url = new URL(value);
+        return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname) && !url.username && !url.password;
+      } catch { return false; }
+    }
+
     /** 一次请求只接收相同编号的宿主响应，超时后可重试。 */
     function request(method, params) {
       return window.workshopCardClient
@@ -315,8 +328,20 @@
         ids.add(preset.id);
         cells.add(`${preset.column},${preset.row}`);
       }
+      const onlineStyles = value.onlineStyles ?? [];
+      if (!Array.isArray(onlineStyles) || (view.columns !== 4 && onlineStyles.length)) return false;
+      for (const style of onlineStyles) {
+        if (!style || !/^online-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(style.id ?? '') || style.id.length > 64
+          || ids.has(style.id) || typeof style.label !== 'string' || !style.label.trim() || style.label.length > 40
+          || typeof style.description !== 'string' || !style.description.trim() || style.description.length > 600
+          || !Array.isArray(style.references) || !style.references.length || style.references.length > 3
+          || style.references.some((ref) => typeof ref?.label !== 'string' || !ref.label.trim() || ref.label.length > 100
+            || typeof ref.purpose !== 'string' || !ref.purpose.trim() || ref.purpose.length > 200
+            || typeof ref.url !== 'string' || !validSourceUrl(ref.url))) return false;
+        ids.add(style.id);
+      }
       ids.add('custom');
-      if (ids.size !== value.presets.length + 1 || cells.size !== value.presets.length || !ids.has(value.recommendedId)
+      if (ids.size !== value.presets.length + onlineStyles.length + 1 || cells.size !== value.presets.length || !ids.has(value.recommendedId)
         || !Array.isArray(value.palettes) || !value.palettes.length) return false;
       if (value.presentationLabel !== (view.columns === 4 ? '玩法界面' : '核心任务承载方式')
         || typeof value.presentationReason !== 'string' || !value.presentationReason.trim()
@@ -365,7 +390,8 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
-      elements.recommended.textContent = snapshot.presets.find((preset) => preset.id === snapshot.recommendedId)?.label || '自定义方向';
+      elements.recommended.textContent = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])]
+        .find((preset) => preset.id === snapshot.recommendedId)?.label || '自定义方向';
       renderWorkshopReviewMarkdown(elements.reason, snapshot.reasonHtml, snapshot.reason);
       elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
       renderWorkshopReviewMarkdown(elements.paletteReason, snapshot.paletteReasonHtml, snapshot.paletteReason);
@@ -379,6 +405,8 @@
       };
       tabEdits.render(tabReview, active && { ...active, id: activeEditId }, busy || complete);
       const styleLabel = view.columns === 4 ? '画法' : '视觉风格';
+      elements.researchOnline.textContent = view.columns === 4 ? '联网找画法与参考' : '联网补充参考';
+      elements.randomPalette.textContent = view.columns === 4 ? '按当前画法生成配色' : '随机配色';
       elements.styleLegend.textContent = `选择${styleLabel}`;
       elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
       elements.recommendedPresentation.textContent = `推荐：${snapshot.presentations.find((item) => item.id === snapshot.recommendedPresentationId).label}`;
@@ -392,7 +420,7 @@
       const researchMissing = snapshot.referenceResearch.missing.length > 0;
       const waiting = waitingForPalette || waitingForResearch;
       elements.summaryStyleTitle.textContent = styleLabel;
-      elements.summaryStyle.textContent = snapshot.presets.find(({ id }) => id === selectedId)?.label
+      elements.summaryStyle.textContent = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])].find(({ id }) => id === selectedId)?.label
         || (selectedId === 'custom' ? '自定义方向' : '待选择');
       elements.summaryPresentationTitle.textContent = snapshot.presentationLabel;
       elements.summaryPresentation.textContent = snapshot.presentations.find(({ id }) => id === selectedPresentationId)?.label || '待选择';
@@ -460,6 +488,52 @@
       return createOptionCard(label);
     }
 
+    /** 联网候选展示文字与可追溯来源，由宿主处理外部网页打开请求。 */
+    function createOnlineStyleOption(style) {
+      const label = document.createElement('label');
+      label.className = 'style-option';
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'global-style';
+      input.value = style.id;
+      input.addEventListener('change', () => selectStyle(style.id));
+      const frame = document.createElement('span');
+      frame.className = 'style-frame online-style-frame';
+      frame.textContent = style.label;
+      const description = document.createElement('div');
+      description.className = 'style-description';
+      description.textContent = style.description;
+      label.append(input, frame, description);
+      const card = createOptionCard(label);
+      const references = document.createElement('ul');
+      references.className = 'style-references';
+      for (const reference of style.references) {
+        const row = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = reference.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = reference.label;
+        link.addEventListener('click', (event) => {
+          // 本机编辑器和 Orca 通过浏览器链接打开，MCP 卡片交给宿主处理。
+          if (localReviewHost || window.workshopOrcaNative) return;
+          event.preventDefault();
+          void request('ui/open-link', { url: reference.url }).then((result) => {
+            if (result?.isError) throw new Error('打开失败');
+          }).catch(() => {
+            elements.notice.textContent = '无法打开参考来源，请重试。';
+            elements.notice.classList.toggle('error', true);
+          });
+        });
+        const purpose = document.createElement('span');
+        purpose.textContent = `：${reference.purpose}`;
+        row.append(link, purpose);
+        references.append(row);
+      }
+      card.append(references);
+      return card;
+    }
+
     /** 仅展示通用预设以及属于当前风格的 AI 候选。 */
     function availablePalettes() {
       return snapshot.palettes.filter((palette) => !palette.styleId || palette.styleId === selectedId);
@@ -491,15 +565,15 @@
       const top = document.createElement('span');
       top.className = 'preview-top';
       const title = document.createElement('span');
-      title.textContent = view.columns === 4 ? '冒险旅程' : '今日活动';
+      title.textContent = view.columns === 4 ? '场景' : '今日活动';
       const badge = document.createElement('span');
       badge.className = 'preview-badge';
-      badge.textContent = view.columns === 4 ? '体力' : '今日';
+      badge.textContent = view.columns === 4 ? '提示' : '今日';
       top.append(title, badge);
       const content = document.createElement('span');
       content.className = 'preview-content';
       const description = document.createElement('span');
-      description.textContent = view.columns === 4 ? '探索新区域' : '城市活动';
+      description.textContent = view.columns === 4 ? '主要操作' : '城市活动';
       const action = document.createElement('span');
       action.className = 'preview-action';
       action.textContent = view.columns === 4 ? '出发' : '查看';
@@ -584,6 +658,8 @@
     /** 风格变更后重建对应配色，并保留仍有结果的筛选。 */
     function renderPalettes() {
       const palettes = availablePalettes();
+      // 游戏新候选排在通用预设前，组内顺序仍沿用方案中的顺序。
+      if (view.columns === 4) palettes.sort((first, second) => Number(Boolean(second.styleId)) - Number(Boolean(first.styleId)));
       const filters = [['all', '全部'], ...paletteGroups.filter(([id]) => palettes.some((palette) => paletteGroup(palette) === id))];
       const previous = elements.paletteFilter.value;
       elements.paletteFilter.replaceChildren(...filters.map(([id, label]) => {
@@ -681,6 +757,9 @@
       }
       snapshot = next;
       window.workshopCardClient?.open(next, rawRequest);
+      // 游戏从画法页直接发起联网请求，复用原按钮和请求状态。
+      elements.styleResearchAction.hidden = view.columns !== 4;
+      if (view.columns === 4) elements.styleResearchAction.replaceChildren(elements.researchOnline);
       selectedId = next.selectedId || next.previewChoice?.styleId || next.recommendedId;
       selectedPaletteId = next.selectedPaletteId || next.previewChoice?.paletteId || next.recommendedPaletteId;
       selectedPresentationId = next.selectedPresentationId || next.previewChoice?.presentationId || next.recommendedPresentationId;
@@ -688,7 +767,7 @@
       // 整个网格共享一份图集字节，按预设所属行列设置裁取尺寸。
       elements.grid.style.setProperty('--style-atlas', `url("${view.atlasDataUrl}")`);
       elements.grid.style.setProperty('--style-atlas-size', `${view.columns * 100}% ${view.rows * 100}%`);
-      elements.grid.replaceChildren(...next.presets.map(createStyleOption));
+      elements.grid.replaceChildren(...(next.onlineStyles ?? []).map(createOnlineStyleOption), ...next.presets.map(createStyleOption));
       elements.presentationOptions.replaceChildren(...next.presentations.map(createPresentationOption));
       renderResearch(next.referenceResearch);
       renderPalettes();
@@ -723,6 +802,7 @@
           && next.projectPath === snapshot.projectPath && next.workItemPath === snapshot.workItemPath
           && next.recommendedPaletteId === snapshot.recommendedPaletteId && next.paletteReason === snapshot.paletteReason
           && JSON.stringify(next.presets) === JSON.stringify(snapshot.presets)
+          && JSON.stringify(next.onlineStyles ?? []) === JSON.stringify(snapshot.onlineStyles ?? [])
           && JSON.stringify(next.palettes) === JSON.stringify(snapshot.palettes)
           && JSON.stringify(next.presentations) === JSON.stringify(snapshot.presentations)
           && JSON.stringify(next.referenceResearch) === JSON.stringify(snapshot.referenceResearch)
@@ -759,7 +839,8 @@
           styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
           ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
         const showTool = view.columns === 4 ? 'show_stage4_style_review' : 'show_stage4_app_style_review';
-        const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 ${showTool} 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
+        const quantity = view.columns === 4 ? '两到三套' : '一套';
+        const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增${quantity} AI 配色，保留已有候选，更新方案后调用 ${showTool} 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
         waitingForPalette = true;
@@ -865,9 +946,10 @@
     /** 和宿主建立连接后等待实际审阅内容。 */
     async function initialize() {
       try {
-        await request('ui/initialize', {
+        const host = await request('ui/initialize', {
           protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.6.2' }, appCapabilities: {},
         });
+        localReviewHost = host?.hostInfo?.name === 'App 制作工坊';
         window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
         if (!snapshot) elements.connection.textContent = '正在等待风格方案…';
       } catch (error) {

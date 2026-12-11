@@ -25,7 +25,7 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, callback) { handlers.set(name, callback); },
-      dispatch(name) { handlers.get(name)?.(); },
+      dispatch(name, event) { handlers.get(name)?.(event); },
     };
   }
 
@@ -37,7 +37,7 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
 
   const parent = { postMessage(message) { requests.push(message); } };
   const context = createContext({
-    document: { getElementById: getNode, createElement: element },
+    URL, document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
   });
   const [shell, tabs] = await Promise.all([
@@ -116,11 +116,11 @@ test('内置画法和配色仅可选择，旧预设操作不进入整卡，自�
   assert.equal(instance.getNode('style-group').hidden, true);
   assert.equal(instance.getNode('palette-group').hidden, false);
   const paletteGrid = instance.getNode('palette-grid');
-  assert.equal(paletteGrid.children[1].children.length, 1);
-  paletteGrid.children[1].firstChild.firstChild.dispatch('change');
+  assert.equal(paletteGrid.children[2].children.length, 1);
+  paletteGrid.children[2].firstChild.firstChild.dispatch('change');
   assert.equal(instance.getNode('summary-palette').textContent, '明快色');
-  assert.equal(paletteGrid.children[2].children[1].children[0].textContent, '编辑');
-  paletteGrid.children[2].children[1].children[1].dispatch('click');
+  assert.equal(paletteGrid.children[0].children[1].children[0].textContent, '编辑');
+  paletteGrid.children[0].children[1].children[1].dispatch('click');
   assert.equal(instance.current().params.arguments.id, 'palette:ai-river-blue');
   const paletteDelete = { id: 'palette:ai-river-blue', label: '自定义河岸蓝', operation: 'delete' };
   await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [paletteDelete] } } });
@@ -238,6 +238,8 @@ test('用户主动补查才发送联网请求，失败后可以重试', async ()
   const instance = await panel();
   instance.enableNativeHandoff();
   await open(instance);
+  assert.equal(instance.getNode('style-research-action').hidden, false);
+  assert.equal(instance.getNode('style-research-action').children[0], instance.getNode('research-online'));
   instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
   instance.getNode('custom-style').dispatch('change');
   instance.getNode('custom-direction').value = '水彩剪纸';
@@ -340,6 +342,7 @@ test('App 卡片使用三列图集显示九种预设并提交到对应工具', a
   const state = sample({ title: 'App 界面方向', recommendedId: 'app-style-2', presentationLabel: '核心任务承载方式', presets });
   const instance = await panel(view);
   await open(instance, state);
+  assert.equal(instance.getNode('style-research-action').hidden, true);
   const grid = instance.getNode('style-grid');
   assert.equal(grid.children.length, 9);
   assert.equal(grid.style['--style-atlas'], 'url("data:image/webp;base64,BAUG")');
@@ -386,13 +389,114 @@ test('AI 候选只在所属风格显示，切换后回到可用的推荐配色',
     previewChoice: { styleId: 'style-6', paletteId: 'ai-1' } }));
   assert.equal(instance.getNode('style-grid').children[6].firstChild.firstChild.checked, true);
   assert.equal(instance.getNode('palette-grid').children.length, 3);
-  assert.equal(instance.getNode('palette-grid').children[2].firstChild.firstChild.checked, true);
+  assert.equal(instance.getNode('palette-grid').children[0].firstChild.firstChild.checked, true);
   assert.equal(instance.getNode('recommended-palette').textContent, '柔和色');
   instance.getNode('style-grid').children[4].firstChild.firstChild.dispatch('change');
   assert.equal(instance.getNode('palette-grid').children.length, 2);
   assert.equal(instance.getNode('palette-grid').children[0].firstChild.firstChild.checked, true);
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.selectedId, 'style-4:world:palette-1');
+});
+
+test('游戏配色优先展示当前画法的新增候选，筛选与切换保留各组选项', async () => {
+  const base = sample();
+  base.palettes[0].groupId = 'dark';
+  base.palettes[1].groupId = 'light';
+  const first = { ...base.palettes[1], id: 'ai-first', styleId: 'style-2' };
+  const second = { ...base.palettes[1], id: 'ai-second', styleId: 'style-2' };
+  const other = { ...base.palettes[1], id: 'ai-other', styleId: 'style-3' };
+  const instance = await panel();
+  await open(instance, { ...base, palettes: [...base.palettes, first, second, other] });
+  const grid = instance.getNode('palette-grid');
+  const ids = () => grid.children.map((card) => card.firstChild.firstChild.value);
+  assert.deepEqual(ids(), ['ai-first', 'ai-second', 'palette-1', 'palette-2']);
+  const filter = instance.getNode('palette-filter');
+  filter.value = 'light';
+  filter.dispatch('change');
+  assert.deepEqual(grid.children.map((card) => card.hidden), [true, true, true, false]);
+  filter.value = 'custom';
+  filter.dispatch('change');
+  assert.deepEqual(grid.children.map((card) => card.hidden), [false, false, true, true]);
+  instance.getNode('style-grid').children[3].firstChild.firstChild.dispatch('change');
+  assert.deepEqual(ids(), ['ai-other', 'palette-1', 'palette-2']);
+  assert.equal(filter.value, 'custom');
+});
+
+test('联网画法保留来源，可选择、生成配色并确认，重开后保持选择', async () => {
+  const instance = await panel();
+  const base = sample();
+  const onlineStyles = [{ id: 'online-woodcut', label: '木刻探险', description: '粗刻边缘与平涂阴影',
+    references: [{ label: '木刻媒介参考', url: 'https://example.org/woodcut', purpose: '借鉴刻线和边缘' }] }];
+  const generated = { ...base.palettes[1], id: 'ai-woodcut', label: '木刻秋色', styleId: 'online-woodcut' };
+  const state = sample({ onlineStyles, palettes: [...base.palettes, generated] });
+  await open(instance, state);
+  assert.equal(instance.getNode('research-online').textContent, '联网找画法与参考');
+  assert.equal(instance.getNode('random-palette').textContent, '按当前画法生成配色');
+  const card = instance.getNode('style-grid').children[0];
+  assert.equal(card.firstChild.firstChild.value, 'online-woodcut');
+  assert.equal(instance.getNode('style-grid').children[1].firstChild.firstChild.value, 'style-0');
+  assert.equal(card.children[1].children[0].children[0].textContent, '木刻媒介参考');
+  assert.equal(card.children[1].children[0].children[1].textContent, '：借鉴刻线和边缘');
+  assert.equal(card.children[1].children[0].children[0].href, 'https://example.org/woodcut');
+  let prevented = false;
+  card.children[1].children[0].children[0].dispatch('click', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(instance.current().method, 'ui/open-link');
+  assert.equal(instance.current().params.url, 'https://example.org/woodcut');
+  await instance.deliver({ id: instance.current().id, result: {} });
+  card.children[1].children[0].children[0].dispatch('click', { preventDefault() {} });
+  await instance.deliver({ id: instance.current().id, result: { isError: true } });
+  assert.match(instance.getNode('notice').textContent, /无法打开参考来源/);
+  card.firstChild.firstChild.dispatch('change');
+  assert.equal(instance.getNode('summary-style').textContent, '木刻探险');
+  assert.equal(instance.getNode('palette-grid').children.length, 3);
+  assert.equal(instance.getNode('palette-grid').children[0].firstChild.firstChild.value, 'ai-woodcut');
+  instance.getNode('palette-grid').children[0].firstChild.firstChild.dispatch('change');
+  instance.enableNativeHandoff();
+  const link = card.children[1].children[0].children[0];
+  prevented = false;
+  link.dispatch('click', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(link.target, '_blank');
+  assert.equal(link.rel, 'noopener noreferrer');
+  instance.getNode('random-palette').dispatch('click');
+  const request = instance.current();
+  assert.match(request.params.content[0].text, /新增两到三套 AI 配色/);
+  assert.match(request.params.content[0].text, /"styleId":"online-woodcut"/);
+  await instance.deliver({ id: request.id, error: { message: '临时失败' } });
+  instance.getNode('approve').dispatch('click');
+  const submitted = instance.current();
+  assert.equal(submitted.params.arguments.selectedId, 'online-woodcut:world:ai-woodcut');
+  const approved = { ...state, decision: 'APPROVED', selectedId: 'online-woodcut', selectedPresentationId: 'world',
+    selectedPaletteId: 'ai-woodcut', decisionRef: { path: 'reviews/online.json', sha256: 'c'.repeat(64) } };
+  await instance.deliver({ id: submitted.id, result: { structuredContent: approved } });
+  assert.match(instance.getNode('status').textContent, /已确认/);
+  const reopened = await panel();
+  await open(reopened, { ...approved, token: undefined });
+  assert.equal(reopened.getNode('style-grid').children[0].firstChild.firstChild.checked, true);
+  assert.equal(reopened.getNode('summary-style').textContent, '木刻探险');
+  assert.equal(reopened.getNode('palette-grid').children[0].firstChild.firstChild.checked, true);
+});
+
+test('联网画法支持推荐，拒绝危险来源和不一致的确认快照', async () => {
+  const onlineStyles = [{ id: 'online-ink', label: '水墨', description: '水墨轮廓',
+    references: [{ label: '来源', url: 'https://example.org/ink', purpose: '借鉴墨线' }] }];
+  const recommended = sample({ onlineStyles, recommendedId: 'online-ink' });
+  const instance = await panel();
+  await open(instance, recommended);
+  assert.equal(instance.getNode('recommended').textContent, '水墨');
+  instance.getNode('approve').dispatch('click');
+  const sent = instance.current();
+  const changed = [{ ...onlineStyles[0], references: [{ ...onlineStyles[0].references[0], purpose: '替换了来源用途' }] }];
+  await instance.deliver({ id: sent.id, result: { structuredContent: { ...recommended, onlineStyles: changed,
+    decision: 'APPROVED', selectedId: 'online-ink', selectedPresentationId: 'world', selectedPaletteId: 'palette-1',
+    decisionRef: { path: 'reviews/online.json', sha256: 'c'.repeat(64) } } } });
+  assert.match(instance.getNode('notice').textContent, /不一致/);
+  for (const url of ['javascript:alert(1)', 'https://user:pass@example.org/']) {
+    const invalid = await panel();
+    await open(invalid, sample({ onlineStyles: [{ ...onlineStyles[0], references: [{ ...onlineStyles[0].references[0], url }] }] }));
+    assert.match(invalid.getNode('connection').textContent, /无法读取风格方案/);
+  }
 });
 
 test('随机配色发送当前项目和选择，失败可重试且成功后防止重复请求', async () => {
@@ -452,6 +556,9 @@ test('App 随机配色使用对应审阅入口，切换风格时保留通用配�
   assert.equal(instance.getNode('palette-grid').children[1].firstChild.firstChild.checked, true);
   instance.getNode('random-palette').dispatch('click');
   assert.match(instance.current().params.content[0].text, /show_stage4_app_style_review/);
+  assert.match(instance.current().params.content[0].text, /新增一套 AI 配色/);
+  assert.equal(instance.getNode('research-online').textContent, '联网补充参考');
+  assert.equal(instance.getNode('random-palette').textContent, '随机配色');
 });
 
 test('两轴独立选择并提交自定义方向，重开时回显', async () => {

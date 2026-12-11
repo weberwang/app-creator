@@ -207,6 +207,28 @@ test('纯返修无账本，风格专项只保存授权的执行参数', async (t
   assert.doesNotMatch(await readFile(ledger, 'utf8'), /当前选择|调整纹理|"instruction"|"summary"/u);
 });
 
+test('游戏配色续作保留联网画法和当前选择，App 沿用单套配色入口', async (t) => {
+  const { repo, workPath } = await fixture(t, 'FOUNDATION');
+  const reviewRef = { path: 'proposal/styles.json', sha256: 'a'.repeat(64) };
+  const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef, decision: 'PENDING' };
+  const context = { proposalPath: reviewRef.path, proposalSha256: reviewRef.sha256,
+    styleId: 'online-block-print', presentationId: 'scene-direct', paletteId: 'forest-gold' };
+  // 消息必须来自当前卡片和当前版本，领取续作只携带实际执行所需的选择。
+  const prompt = (count, tool, selection) => `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增${count} AI 配色，保留已有候选，更新方案后调用 ${tool} 在当前对话重新打开卡片。当前选择 ${JSON.stringify(selection)}`;
+  const selection = { projectPath: repo, workItemPath: workPath, ...context };
+  const game = { scope: { view: 'stage4-style-review.html', projectPath: repo }, snapshot };
+  const app = { scope: { view: 'stage4-app-style-review.html', projectPath: repo }, snapshot };
+  const gameTool = 'show_stage4_style_review';
+  const appTool = 'show_stage4_app_style_review';
+  assert.equal(allowWorkshopEditorHandoff(prompt('一套', gameTool, selection), game), false);
+  assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', appTool, selection), app), false);
+  assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, { ...selection, styleId: 'native-system' }), app), true);
+  assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', gameTool, { ...selection, proposalSha256: 'b'.repeat(64) }), game), false);
+  const record = await prepareWorkshopContinuation(game, prompt('两到三套', gameTool, selection), allowWorkshopEditorHandoff);
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
+  assert.deepEqual(claim.payload, { action: 'stage4-palette', context: { ...context, showTool: gameTool } });
+});
+
 test('Figma 原生交接可引用结构证据整组送审', async (t) => {
   const { repo, workPath } = await fixture(t, 'PAGE');
   const work = await readWork(repo, workPath);

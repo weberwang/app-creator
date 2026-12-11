@@ -214,11 +214,14 @@ function canHandoffResearch(view, instruction, context, snapshot) {
     return (online || local) && isDeepStrictEqual(binding, snapshot.researchContext);
   }
   if (!styleViews.includes(view) || snapshot.decision !== 'PENDING') return false;
-  const showTool = view === styleViews[0] ? 'show_stage4_style_review' : 'show_stage4_app_style_review';
+  const game = view === styleViews[0];
+  const showTool = game ? 'show_stage4_style_review' : 'show_stage4_app_style_review';
+  // 两类卡共用续作动作，游戏卡可一次比较多套色板，App 继续追加单套。
+  const paletteCount = game ? '两到三套' : '一套';
   const online = context.action === 'stage4-online-reference'
     && instruction === '请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。';
   const palette = context.action === undefined
-    && instruction === `请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 ${showTool} 在当前对话重新打开卡片。`;
+    && instruction === `请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增${paletteCount} AI 配色，保留已有候选，更新方案后调用 ${showTool} 在当前对话重新打开卡片。`;
   const fields = ['action', 'projectPath', 'workItemPath', 'proposalPath', 'proposalSha256',
     'styleId', 'presentationId', 'paletteId', 'customDirection'];
   return (online || palette) && context.projectPath === snapshot.projectPath && context.workItemPath === snapshot.workItemPath

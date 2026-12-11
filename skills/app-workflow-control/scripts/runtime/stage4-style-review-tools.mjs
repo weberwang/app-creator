@@ -56,6 +56,39 @@ function readPresentations(kind) {
   return { presentations, sha256: createHash('sha256').update(source).digest('hex') };
 }
 
+/** 将联网参考限定在游戏方案中，并保留用户可核对的来源与借鉴用途。 */
+function prepareOnlineStyles(kind, entries) {
+  if (entries === undefined) return [];
+  if (kind !== 'game' || !Array.isArray(entries)) throw new WorkflowError('联网画法候选仅适用于游戏方案且须为数组');
+  const styles = entries.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
+      || typeof entry.id !== 'string' || !/^online-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.id) || entry.id.length > 64
+      || typeof entry.label !== 'string' || !entry.label.trim() || entry.label.length > 40
+      || typeof entry.description !== 'string' || !entry.description.trim() || entry.description.length > 600
+      || !Array.isArray(entry.references) || entry.references.length < 1 || entry.references.length > 3) {
+      throw new WorkflowError('联网画法须有合法 ID、名称、描述和一至三个参考来源');
+    }
+    const references = entry.references.map((reference) => {
+      if (!reference || typeof reference !== 'object' || Array.isArray(reference)
+        || typeof reference.label !== 'string' || !reference.label.trim() || reference.label.length > 100
+        || typeof reference.purpose !== 'string' || !reference.purpose.trim() || reference.purpose.length > 200
+        || typeof reference.url !== 'string' || !reference.url.trim()) {
+        throw new WorkflowError('联网画法参考须包含名称、链接和借鉴用途');
+      }
+      let parsed;
+      try { parsed = new URL(reference.url); } catch { throw new WorkflowError('联网画法参考链接无效'); }
+      // 外部链接只允许无凭据的 HTTP 地址，避免卡片交互打开其他协议。
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new WorkflowError('联网画法参考链接须为不含凭据的 HTTP 或 HTTPS 地址');
+      }
+      return { label: reference.label.trim(), url: parsed.href, purpose: reference.purpose.trim() };
+    });
+    return { id: entry.id, label: entry.label.trim(), description: entry.description.trim(), references };
+  });
+  if (new Set(styles.map(({ id }) => id)).size !== styles.length) throw new WorkflowError('联网画法 ID 重复');
+  return styles;
+}
+
 /** 自定义方向由用户在卡片确认，记录原文供出稿和重读使用。 */
 function normalizeSelectionDetails(value, { decision, selectedId, variant }) {
   // 预览允许调研草稿有缺项，批准时仍须完成现有的四项依据。
@@ -87,10 +120,11 @@ function prepareProposal({ root, work, text }, config) {
   // 草稿完整时直接校验本次绑定的方案，避免读取另一版本的调研依据。
   if (!referenceResearch.missing.length) validateVisualResearch(root, proposal);
   const { presets, sha256 } = readCatalog(config);
+  const onlineStyles = prepareOnlineStyles(config.kind, proposal.onlineStyles);
   const { presentations, sha256: presentationCatalogSha256 } = readPresentations(config.kind);
   const { recommendedId, reason, recommendedPresentationId, presentationReason, customDirection } = proposal;
-  if (recommendedId !== 'custom' && !presets.some(({ id }) => id === recommendedId)) {
-    throw new WorkflowError('推荐的视觉风格必须选自预设目录或自定义方向');
+  if (recommendedId !== 'custom' && ![...presets, ...onlineStyles].some(({ id }) => id === recommendedId)) {
+    throw new WorkflowError('推荐的视觉风格必须选自预设目录、联网画法或自定义方向');
   }
   if (typeof reason !== 'string' || !reason.trim() || reason.length > 4000) {
     throw new WorkflowError('须提供本次选择该风格的项目理由，最多 4000 字');
@@ -109,14 +143,14 @@ function prepareProposal({ root, work, text }, config) {
     && !presentations.some(({ id }) => id === proposal.previewChoice.presentationId)) {
     throw new WorkflowError('预览承载方式必须选自当前类型预设');
   }
-  const styles = [...presets, { id: 'custom', label: '自定义方向' }];
+  const styles = [...presets, ...onlineStyles, { id: 'custom', label: '自定义方向' }];
   const { paletteCatalogSha256, ...paletteReview } = prepareStage4Palettes(config.kind, styles, proposal);
   // 一个审阅决定固定三项选择，避免不同轮次的单轴结果被拼接。
   const options = styles.flatMap((style) => presentations.flatMap((presentation) => paletteReview.palettes
     .filter(({ styleId }) => !styleId || styleId === style.id)
     .map((palette) => ({ id: `${style.id}:${presentation.id}:${palette.id}`,
       label: `${style.label} / ${presentation.label} / ${palette.label}` }))));
-  return { recommendedId, reason, presets, presentations, recommendedPresentationId, presentationReason, referenceResearch,
+  return { recommendedId, reason, presets, onlineStyles, presentations, recommendedPresentationId, presentationReason, referenceResearch,
     presentationLabel: config.kind === 'game' ? '玩法界面' : '核心任务承载方式',
     ...(customDirection === undefined ? {} : { customDirectionDraft: customDirection.trim() }), options, ...paletteReview,
     basis: { catalogSha256: sha256, paletteCatalogSha256, presentationCatalogSha256, gameProjectSha256: work.gameProjectRef?.sha256 ?? null } };
@@ -149,6 +183,7 @@ const common = {
   present: ({ root, workItemPath, ref, variant }) => ({ reviewKind: variant.kind, reviewRef: ref, projectPath: root, workItemPath,
     recommendedId: variant.recommendedId, reason: variant.reason, reasonHtml: renderWorkshopMarkdown(variant.reason),
     presets: variant.presets.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
+    ...(variant.onlineStyles.length ? { onlineStyles: variant.onlineStyles } : {}),
     palettes: variant.palettes.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
     recommendedPaletteId: variant.recommendedPaletteId, paletteReason: variant.paletteReason,
     paletteReasonHtml: renderWorkshopMarkdown(variant.paletteReason),
@@ -240,7 +275,7 @@ export function checkStage4StyleDraft({ repo, workItem, proposalPath }) {
   return { status: 'PASS', changed: false,
     metadata: { style: review.selectedId === 'custom'
       ? { id: 'custom', label: '自定义方向', description: review.selectionDetails.customDirection }
-      : selectedPreset(review.presets, review.selectedId),
+      : selectedPreset([...review.presets, ...(review.onlineStyles ?? [])], review.selectedId),
     presentation: selectedPreset(review.presentations, review.selectedPresentationId),
     palette: selectedPreset(review.palettes, review.selectedPaletteId), proposalRef: review.reviewRef, decisionRef: review.decisionRef } };
 }

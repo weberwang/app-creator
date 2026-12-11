@@ -20,10 +20,10 @@ const activeSummaries = new Map();
 
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
-  'stage4-online-reference': '按阶段 4 的已选条件补充参考并重新送审。',
+  'stage4-online-reference': '按「卡片按需联网」补充阶段 4 参考，游戏将适用结果整理为可选画法，再重新送审。',
   'v2-online-reference': '按当前草图状态补充参考并重新送审。',
   'v2-use-local-reference': '核对已选本地参考和出稿门禁后继续。',
-  'stage4-palette': '按当前条件补充配色并重新送审。',
+  'stage4-palette': '按「阶段 4 全局视觉方向审阅」的规则为当前风格补充配色候选，再重新送审。',
   'stage3-entity-deletion': '准备实体删除影响和功能接手方案，等待确认。',
   'entity-revision': '按数据实体已保存的请求修改方案并重新送审。',
 };

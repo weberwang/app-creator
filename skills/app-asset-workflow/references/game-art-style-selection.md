@@ -4,7 +4,7 @@
 
 ## 触发方式
 
-- **阶段 4 推荐**。游戏视觉工作首次定义全局方向，或已确认方向发生实质变化时，完成或核实复用[调研与参考](game-art-direction.md#调研与参考交付)。按题材和制作条件推荐一个主要画法，可选[带图预设](../../app-workflow-control/assets/game-style-presets.json)或自定义方向。再按玩家的操作对象和反馈独立推荐玩法界面，用[工坊全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)确认画法、玩法界面和配色。已有冻结方向仍适用时直接引用。
+- **阶段 4 推荐**。游戏视觉工作首次定义全局方向，或已确认方向发生实质变化时，完成或核实复用[调研与参考](game-art-direction.md#调研与参考交付)。按题材和制作条件推荐一个主要画法，可选[带图预设](../../app-workflow-control/assets/game-style-presets.json)、本项目的[联网画法候选](../../app-workflow-control/references/visual-reference-research.md#游戏联网画法候选)或自定义方向。再按玩家的操作对象和反馈独立推荐玩法界面，用[工坊全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)确认画法、玩法界面和配色。已有冻结方向仍适用时直接引用。
 - **手动输出**。用户可直接说「列出游戏和 UI 风格」「按这个玩法推荐一套美术和 UI」或「原画指定像素，帮我配 UI」。列清单时按用户需要输出全表或对应部分。手动指定的方向按原意保留，只补齐未指定项。指定组合与已确认的玩法或平台条件冲突时说明具体影响，请用户决定取舍。
 
 手动查看或推荐只输出文字。需要正式出稿时沿用[推荐稿与人工确认](game-art-direction.md#推荐稿与反馈)，3D 世界也可沿用[方向规格](../../app-workflow-control/references/world3d-scenes.md#方向人工确认和单次审查)。建议可写入现有视觉 brief，最终确认的规则写入现有风格规格。

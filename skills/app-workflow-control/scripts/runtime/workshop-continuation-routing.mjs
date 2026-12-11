@@ -84,12 +84,13 @@ function reviewNode(work, value, fallback) {
 }
 
 /** 专项操作可能携带内部参数，聊天只展示它将执行的工作。 */
-function specializedSummary(text, work) {
+function specializedSummary(text, work, view) {
   const subject = work.objective || work.workItemId;
   const actions = [
     ['v2-use-local-reference', '沿用当前本地参考并继续出稿'],
+    ['stage4-online-reference', view === 'stage4-style-review.html' ? '查找更多游戏画法与参考后重新送审' : '补充当前方案需要的参考后重新送审'],
     ['online-reference', '补充当前方案需要的参考后重新送审'],
-    ['AI 配色', '补充一套配色候选后重新送审'],
+    ['AI 配色', '按当前风格生成配色候选后重新送审'],
     ['删除影响方案', '准备数据实体删除的影响方案'],
     ['待回写请求', '按已保存的意见更新数据实体'],
   ];
@@ -158,7 +159,7 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   }
   const record = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent,
     ...request,
-    summary: review || entityAdvance ? workshopReviewText(snapshot) : specializedSummary(text, work),
+    summary: review || entityAdvance ? workshopReviewText(snapshot) : specializedSummary(text, work, scope.view),
     instruction: review ? reviewInstruction(intent) : entityAdvance ? ENTITY_ADVANCE : '按已登记的专项动作继续执行。',
   });
   scope.continuations ??= new Map();
