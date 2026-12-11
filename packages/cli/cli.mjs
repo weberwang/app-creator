@@ -5,7 +5,8 @@ import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
-const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox']);
+/** 独立 npx 包的技术栈选择，与项目安装器保持一致。 */
+const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox', 'taro']);
 const STACK_LABELS = Object.freeze([...STACKS, 'all']);
 const MODULE_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const HELP_TEXT = [

@@ -30,6 +30,7 @@
         "threejs",
         "flutter",
         "expo",
+        "taro",
         "esp32",
         "nodejs",
         "roblox"
@@ -223,6 +224,7 @@
                   "enum": [
                     "flutter",
                     "expo",
+                    "taro",
                     "esp32"
                   ]
                 }

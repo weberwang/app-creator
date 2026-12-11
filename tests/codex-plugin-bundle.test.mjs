@@ -8,6 +8,7 @@ import { Script } from 'node:vm';
 import test from 'node:test';
 import { parse as parseToml } from 'smol-toml';
 import { buildCodexPlugin } from '../packages/codex-plugin/build.mjs';
+import { STACKS } from '../packages/installer/install-project-skills.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 // 每个专用角色必须连同可用任务技能一起交付。
@@ -199,7 +200,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     assert.ok(existsSync(join(output, 'skills', name, 'SKILL.md')), name);
   }
   assert.ok(existsSync(join(output, 'skills/app-creator-workflow/references/module-entity-review.md')));
-  for (const stack of ['unity', 'cocos', 'phaser', 'threejs', 'roblox', 'flutter', 'expo', 'esp32', 'nodejs']) {
+  for (const stack of STACKS) {
     assert.ok(existsSync(join(output, 'skills', `app-stack-${stack}`, 'profile.json')), stack);
   }
 

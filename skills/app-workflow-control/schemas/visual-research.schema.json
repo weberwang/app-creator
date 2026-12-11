@@ -8,7 +8,7 @@
   "properties": {
     "schemaVersion": { "const": "1.0" },
     "projectId": { "type": "string", "minLength": 1 },
-    "stack": { "enum": ["unity", "cocos", "phaser", "threejs", "roblox", "flutter", "expo", "esp32", "nodejs"] },
+    "stack": { "enum": ["unity", "cocos", "phaser", "threejs", "roblox", "flutter", "expo", "taro", "esp32", "nodejs"] },
     "basisRef": { "$ref": "work-item.schema.json#/$defs/visualFileIdentity" },
     "productResearch": {
       "type": "object",

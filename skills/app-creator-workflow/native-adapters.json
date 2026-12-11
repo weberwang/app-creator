@@ -1,6 +1,15 @@
 {
   "capability": "app-creator-workflow",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-creator-workflow",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-creator-workflow",
+        "mode": "taro-creator-workflow",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "roblox": [
       {
         "sourceSkill": "roblox-workflow",
@@ -58,7 +67,7 @@
     {
       "id": "app-audio",
       "path": "../app-domain-toolkit/references/app-audio.md",
-      "stacks": ["flutter", "expo", "esp32"],
+      "stacks": ["flutter", "expo", "esp32", "taro"],
       "onDemand": true
     },
     {

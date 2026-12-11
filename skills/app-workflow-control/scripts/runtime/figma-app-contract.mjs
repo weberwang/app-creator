@@ -11,7 +11,7 @@ export { extractFigmaNodeStyle } from './figma-design-properties.mjs';
 /** 非游戏 App 默认采用 Figma；ESP32 显式选择该路线，游戏及无界面服务保持原合同。 */
 export function isFigmaApp(work) {
   return ['PAGE', 'DISPLAY_LAYER'].includes(work?.workItemType) &&
-    (['flutter', 'expo'].includes(work.stack) || (work.stack === 'esp32' && work.visual?.designRoute === 'figma-app'));
+    (['flutter', 'expo', 'taro'].includes(work.stack) || (work.stack === 'esp32' && work.visual?.designRoute === 'figma-app'));
 }
 
 /** 局部提案只交付选定设计，不能被解释为正式工程完成。 */

@@ -1,6 +1,15 @@
 {
   "capability": "app-project-foundation",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-project-foundation",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-project-foundation",
+        "mode": "taro-project-foundation",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "roblox": [
       {
         "sourceSkill": "roblox-project-foundation",
@@ -60,7 +69,7 @@
     {
       "id": "tool-capability-verification",
       "path": "../app-domain-toolkit/references/tool-capability-verification.md",
-      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox", "taro"],
       "onDemand": true
     },
     {
@@ -72,7 +81,8 @@
         "esp32",
         "nodejs",
         "expo",
-        "roblox"
+        "roblox",
+        "taro"
       ]
     }
   ]

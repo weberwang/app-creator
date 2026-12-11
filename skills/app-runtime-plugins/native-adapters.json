@@ -1,6 +1,15 @@
 {
   "capability": "app-runtime-plugins",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-runtime-plugins",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-runtime-plugins",
+        "mode": "taro-runtime-plugins",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "threejs": [
       {
         "sourceSkill": "threejs-game-plugins",

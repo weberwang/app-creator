@@ -1,6 +1,15 @@
 {
   "capability": "app-release",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-release",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-release",
+        "mode": "taro-release",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "roblox": [
       {
         "sourceSkill": "roblox-game-release",
@@ -87,25 +96,25 @@
     {
       "id": "tool-capability-verification",
       "path": "../app-domain-toolkit/references/tool-capability-verification.md",
-      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox", "taro"],
       "onDemand": true
     },
     {
       "id": "release-readiness",
       "path": "references/release-readiness.md",
-      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox", "taro"],
       "onDemand": true
     },
     {
       "id": "channel-platform-integration",
       "path": "references/channel-platform-integration.md",
-      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox", "taro"],
       "onDemand": true
     },
     {
       "id": "channel-sdk-selection",
       "path": "references/channel-sdk-selection.md",
-      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox", "taro"],
       "onDemand": true
     },
     {
@@ -129,13 +138,13 @@
     {
       "id": "taptap-cli",
       "path": "references/channel-platforms/taptap.md",
-      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox", "taro"],
       "onDemand": true
     },
     {
       "id": "taptap-release-preparation",
       "path": "references/taptap-release-preparation.md",
-      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"],
+      "stacks": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox", "taro"],
       "onDemand": true
     },
     {

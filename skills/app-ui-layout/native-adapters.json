@@ -1,6 +1,15 @@
 {
   "capability": "app-ui-layout",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-ui-layout",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-ui-layout",
+        "mode": "taro-ui-layout",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "roblox": [
       {
         "sourceSkill": "roblox-game-ui-layout",
@@ -107,7 +116,8 @@
         "flutter",
         "esp32",
         "expo",
-        "roblox"
+        "roblox",
+        "taro"
       ]
     },
     {

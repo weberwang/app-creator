@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "app-creator-workshop",
-  "version": "2.1.71",
+  "version": "2.1.72",
   "description": "游戏、应用、设备 GUI 与服务器的完整开发工作流。",
   "extensions": {
     "com.openai": {

@@ -184,7 +184,7 @@ const configs = [
     tokenEnv: 'STAGE4_STYLE_REVIEW_TOKENS_DIR', stageError: '当前工作项不处于游戏基础工程的全局视觉阶段',
   }),
   styleConfig({
-    kind: 'app', stacks: ['flutter', 'expo', 'esp32'], columns: 3, show: SHOW_STAGE4_APP_STYLE_REVIEW,
+    kind: 'app', stacks: ['flutter', 'expo', 'esp32', 'taro'], columns: 3, show: SHOW_STAGE4_APP_STYLE_REVIEW,
     read: 'read_stage4_app_style_review', submit: 'submit_stage4_app_style_review', ui: STAGE4_APP_STYLE_REVIEW_UI,
     tokenDirectory: 'stage4-app-style-review', tokenEnv: 'STAGE4_APP_STYLE_REVIEW_TOKENS_DIR',
     stageError: '当前工作项不处于非游戏 App 基础工程的全局视觉阶段',

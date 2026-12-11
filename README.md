@@ -1,6 +1,6 @@
 # App 制作工坊
 
-App 制作工坊是 Codex 插件，覆盖从立项、产品定义、架构和功能实现到整体验收、接入平台的八阶段工作流。插件内置统一入口、九个技术栈、流程控制器和工坊审阅卡片。
+App 制作工坊是 Codex 插件，覆盖从立项、产品定义、架构和功能实现到整体验收、接入平台的八阶段工作流。插件内置统一入口、十个技术栈、流程控制器和工坊审阅卡片。
 
 你可以用自然语言描述想做的游戏、应用或服务器，由统一入口组织产品、架构、玩法、视觉、资源和测试。可见对象共用 V1–V5，各技术栈沿用自身工程规则。Node.js 无界面服务器使用非视觉模块和集成流程。
 
@@ -111,8 +111,11 @@ node packages/meshoptimize/cli.mjs tree.glb --keep 100%,50%,20% --out ./lods
 | Roblox | Roblox Studio 游戏体验与 Place 内容 | [app-stack-roblox](skills/app-stack-roblox/SKILL.md) |
 | Flutter | 跨平台应用 | [app-stack-flutter](skills/app-stack-flutter/SKILL.md) |
 | Expo | 基于 React Native 的 Android、iOS 应用；Web 按需启用 | [app-stack-expo](skills/app-stack-expo/SKILL.md) |
+| Taro | 非游戏跨端应用，首批覆盖微信小程序和 H5 | [app-stack-taro](skills/app-stack-taro/SKILL.md) |
 | ESP32 | ESP32 自带屏幕的嵌入式 GUI 固件 | [app-stack-esp32](skills/app-stack-esp32/SKILL.md) |
 | Node.js | API 服务器、后台任务与消息消费者 | [app-stack-nodejs](skills/app-stack-nodejs/SKILL.md) |
+
+已有 Taro 项目可在源码仓库执行 `node packages/installer/install-project-skills.mjs "<项目目录>" --stack taro` 安装该栈技能。编译使用项目锁定的 Taro CLI 和脚本，按目标分别核对微信小程序产物和 H5 产物。
 
 按实际项目选择一个或多个栈。专业能力的适用范围以对应入口及原生规范为准。使用 Three.js 模板构建游戏时，需要 Node.js 20.19.0 起的 20.x 版本，或 Node.js 22.12.0 及以上版本。[Three.js 项目模板](skills/threejs-game-runtime/assets/starter/package.json)
 
@@ -147,7 +150,7 @@ node packages/meshoptimize/cli.mjs tree.glb --keep 100%,50%,20% --out ./lods
 真实数据库迁移和生产部署另行授权。
 ```
 
-初始化时会确认目标、平台、技术栈和核心功能。含客户端界面的项目再确认语言、屏幕与输入。Flutter、Expo 可选择横屏、竖屏或双方向；Unity、Cocos、Phaser、Three.js 游戏只选择横屏或竖屏之一，Roblox 按平台与项目实际支持的设备和方向处理。ESP32 按实际屏幕分辨率、旋转、保留区域与输入硬件设计，不套用游戏画布或手机安全区。背景允许等比缩放覆盖视口，关键 UI 按适用安全区与实际宽高重排。界面语言默认建议简体中文 `zh-CN`，英语 `en`、日语 `ja`、俄语 `ru`、西班牙语 `es` 可选；以用户实际选择为准，已有明确选择时直接沿用。Node.js 服务器不询问界面方向或强制创建语言清单，按实际 API 合同处理本地化需求。
+初始化时会确认目标、平台、技术栈和核心功能。含客户端界面的项目再确认语言、屏幕与输入。Flutter、Expo 可选择横屏、竖屏或双方向；Taro 核对实际目标端的视口、方向支持、安全区与输入；Unity、Cocos、Phaser、Three.js 游戏只选择横屏或竖屏之一，Roblox 按平台与项目实际支持的设备和方向处理。ESP32 按实际屏幕分辨率、旋转、保留区域与输入硬件设计，不套用游戏画布或手机安全区。背景允许等比缩放覆盖视口，关键 UI 按适用安全区与实际宽高重排。界面语言默认建议简体中文 `zh-CN`，英语 `en`、日语 `ja`、俄语 `ru`、西班牙语 `es` 可选；以用户实际选择为准，已有明确选择时直接沿用。Node.js 服务器不询问界面方向或强制创建语言清单，按实际 API 合同处理本地化需求。
 
 Roblox 项目由 Studio 内置 MCP 执行场景、脚本及试玩操作。单独连接 Studio 后，按实际版本探测工具。未连接时可分析需求、准备方案和编写代码，Studio 运行、Place 保存回读及画面体验仍待验证。[Roblox Studio 官方接入说明](https://create.roblox.com/docs/studio/mcp)
 

@@ -15,7 +15,7 @@ const CAPABILITIES = ['app-audio', 'app-product-planning', 'app-feedback', 'app-
 
 /** App 栈复用公共参考及现有能力，不安装或加载游戏音效专项。 */
 const APP_REFERENCE = 'app-domain-toolkit/references/app-audio.md';
-const APP_STACKS = new Set(['flutter', 'expo', 'esp32']);
+const APP_STACKS = new Set(['flutter', 'expo', 'esp32', 'taro']);
 const APP_CAPABILITIES = ['app-creator-workflow', 'app-product-planning', 'app-feedback', 'app-quality-review'];
 
 /** 从安装后的文档解析链接，核对真实目标与章节，而非匹配预期文字。 */

@@ -133,13 +133,14 @@ test('交互终端根据实际输入安装选中的栈', async () => {
   assert.equal(harness.calls[0][harness.calls[0].indexOf('--stack') + 1], 'cocos,flutter');
 });
 
-/** 验证新增编号能选择 Roblox，同时 all 编号根据实际栈清单计算。 */
-test('交互终端可选择 ESP32、Node.js、Expo、Roblox 或全部技术栈', async () => {
+/** 验证 Taro 追加到编号列表，已有栈编号和显式全选仍有效。 */
+test('交互终端可选择 ESP32、Node.js、Expo、Roblox、Taro 或全部技术栈', async () => {
   for (const [answer, expected] of [
     ['6', 'esp32'],
     ['7', 'nodejs'],
     ['8', 'expo'],
     ['9', 'roblox'],
+    ['10', 'taro'],
     [String(STACKS.length + 1), STACKS.join(',')],
     ['5,6', 'flutter,esp32'],
     ['6,7', 'esp32,nodejs'],

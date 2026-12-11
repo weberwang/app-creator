@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CORE_SKILLS } from '../packages/installer/capability-map.mjs';
 import { runRemoteBootstrap } from '../install.mjs';
 
@@ -177,6 +177,34 @@ test('独立 bootstrap 可离线安装 Expo 及其领域合同', async (t) => {
     assert.ok(existsSync(join(project, '.agents', 'skills', 'app-stack-expo', 'profile.json')));
     assert.ok(existsSync(join(project, '.agents', 'skills', 'expo-domain-contracts')));
     assert.equal(existsSync(join(project, '.agents', 'skills', 'app-stack-flutter')), false);
+  });
+});
+
+/** 验证 Taro 能从独立远程入口安装，并从真实安装目录读取每个原生能力。 */
+test('独立 bootstrap 可离线安装 Taro 并加载完整原生路由', async (t) => {
+  await withTemporaryProject(t, async ({ project, cacheRoot }) => {
+    const { fetchImpl, requests } = createFakeFetch(repositoryFixture);
+    const result = await runRemoteBootstrap([project, '--repo', REPOSITORY, '--ref', 'main', '--stack', 'taro'], { fetchImpl, cacheRoot, env: {} });
+    const expectedRoots = expectedRootsFor(['taro']);
+    assert.deepEqual(result.remote.stacks, ['taro']);
+    assert.deepEqual(result.remote.selectedDirectories, expectedRoots);
+    assertRawRequestsStayWithinSelection(requests.filter(({ kind }) => kind === 'raw').map(({ path }) => path), expectedRoots);
+    const skillsRoot = join(project, '.agents', 'skills');
+    const profile = JSON.parse(readFileSync(join(skillsRoot, 'app-stack-taro', 'profile.json'), 'utf8'));
+    const catalog = JSON.parse(repositoryFixture.blobs.get('packages/installer/catalog.json')).stacks.taro;
+    assert.equal(profile.displayName, 'Taro');
+    for (const field of ['capabilitySkills', 'nativeAdapters', 'resourceDirectories']) {
+      assert.deepEqual(profile[field], catalog[field]);
+    }
+    const readerUrl = pathToFileURL(join(skillsRoot, 'app-skill-runtime', 'read-native-mode.mjs')).href;
+    const { loadNativeMode } = await import(readerUrl);
+    for (const route of profile.nativeAdapters) {
+      const mode = loadNativeMode({ stack: 'taro', capability: route.capability, skillsRoot });
+      const native = mode.documents.find(({ kind }) => kind === 'native');
+      assert.equal(native?.path, 'app-stack-taro/references/native-contracts.md');
+      assert.equal(native?.section, route.section);
+    }
+    assert.equal(existsSync(join(skillsRoot, 'app-stack-expo')), false);
   });
 });
 

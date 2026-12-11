@@ -7,7 +7,7 @@
   "properties": {
     "schemaVersion": {"const": "1.0"},
     "projectId": {"type": "string", "minLength": 1},
-    "stack": {"enum": ["flutter", "expo", "esp32"]},
+    "stack": {"enum": ["flutter", "expo", "taro", "esp32"]},
     "candidateId": {"type": "string", "minLength": 1},
     "version": {"type": "string", "minLength": 1},
     "origin": {"enum": ["generated", "provided"]},

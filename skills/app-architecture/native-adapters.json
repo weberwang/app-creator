@@ -1,6 +1,15 @@
 {
   "capability": "app-architecture",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-architecture",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-architecture",
+        "mode": "taro-architecture",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "roblox": [
       {
         "sourceSkill": "roblox-game-architecture",
@@ -122,7 +131,8 @@
         "esp32",
         "nodejs",
         "expo",
-        "roblox"
+        "roblox",
+        "taro"
       ]
     }
   ]

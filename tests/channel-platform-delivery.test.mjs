@@ -103,11 +103,15 @@ for (const stack of STACKS) {
       assert.equal(preparation?.available, true, `${stack} 无法发现 TapTap 填写稿与资质准备规范`);
       assert.equal(preparation.kind, 'public-reference');
       assert.ok(!loaded.documents.some((entry) => entry.path === TAPTAP_PREPARATION), '未选择 TapTap 发布准备时不自动展开其完整规范');
-      if (!['esp32', 'roblox'].includes(stack)) {
+      if (!['esp32', 'roblox', 'taro'].includes(stack)) {
         for (const path of TAPTAP_REFERENCES.slice(0, 2)) {
           assert.ok(loaded.resources.some((entry) => entry.path === path && entry.available), `${stack} 无法按需发现 ${path}`);
           assert.ok(!loaded.documents.some((entry) => entry.path === path), '未选 TapTap 时不自动展开运行时手册');
         }
+      }
+      if (stack === 'taro') {
+        // 共享渠道管理资料时，Taro 仍只使用自己的应用宿主与本地候选流程。
+        assert.ok(!loaded.resources.some((entry) => TAPTAP_REFERENCES.slice(0, 2).includes(entry.path)));
       }
       const tapAd = loaded.resources.find((entry) => entry.path === TAPTAP_AD);
       assert.equal(Boolean(tapAd?.available), TAPTAP_AD_STACKS.has(stack), `${stack} 的 TapTap 广告路由必须符合客户端范围`);

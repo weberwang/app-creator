@@ -932,6 +932,36 @@
         {"sourceSkill":"roblox-artifact-cleanup","capability":"app-artifact-cleanup","path":"skills/app-stack-roblox/references/native-contracts.md","section":"mode-roblox-artifact-cleanup"}
       ],
       "resourceDirectories": ["app-domain-toolkit", "roblox-domain-contracts"]
+    },
+    "taro": {
+      "capabilitySkills": [
+        "app-creator-workflow",
+        "app-product-planning",
+        "app-architecture",
+        "app-project-foundation",
+        "app-ui-layout",
+        "app-asset-workflow",
+        "app-feedback",
+        "app-runtime-plugins",
+        "app-quality-review",
+        "app-release",
+        "app-artifact-cleanup",
+        "app-image-optimization"
+      ],
+      "nativeAdapters": [
+        {"sourceSkill":"taro-creator-workflow","capability":"app-creator-workflow","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-creator-workflow"},
+        {"sourceSkill":"taro-product-planning","capability":"app-product-planning","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-product-planning"},
+        {"sourceSkill":"taro-architecture","capability":"app-architecture","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-architecture"},
+        {"sourceSkill":"taro-project-foundation","capability":"app-project-foundation","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-project-foundation"},
+        {"sourceSkill":"taro-ui-layout","capability":"app-ui-layout","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-ui-layout"},
+        {"sourceSkill":"taro-asset-workflow","capability":"app-asset-workflow","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-asset-workflow"},
+        {"sourceSkill":"taro-feedback","capability":"app-feedback","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-feedback"},
+        {"sourceSkill":"taro-runtime-plugins","capability":"app-runtime-plugins","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-runtime-plugins"},
+        {"sourceSkill":"taro-quality-review","capability":"app-quality-review","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-quality-review"},
+        {"sourceSkill":"taro-release","capability":"app-release","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-release"},
+        {"sourceSkill":"taro-artifact-cleanup","capability":"app-artifact-cleanup","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-artifact-cleanup"}
+      ],
+      "resourceDirectories": ["app-domain-toolkit"]
     }
   }
 }

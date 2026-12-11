@@ -1,6 +1,15 @@
 {
   "capability": "app-artifact-cleanup",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-artifact-cleanup",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-artifact-cleanup",
+        "mode": "taro-artifact-cleanup",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "roblox": [
       {
         "sourceSkill": "roblox-artifact-cleanup",

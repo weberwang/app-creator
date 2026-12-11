@@ -41,6 +41,7 @@
         "threejs",
         "flutter",
         "expo",
+        "taro",
         "esp32",
         "nodejs",
         "roblox"
@@ -242,6 +243,7 @@
                 "threejs",
                 "flutter",
                 "expo",
+                "taro",
                 "esp32",
                 "nodejs",
                 "roblox"
@@ -833,7 +835,7 @@
     },
     {
       "if": { "required": ["visual"], "properties": { "visual": { "required": ["designRoute"], "properties": { "designRoute": { "const": "figma-app" } } } } },
-      "then": { "properties": { "workItemType": { "enum": ["PAGE", "DISPLAY_LAYER"] }, "stack": { "enum": ["flutter", "expo", "esp32"] } } }
+      "then": { "properties": { "workItemType": { "enum": ["PAGE", "DISPLAY_LAYER"] }, "stack": { "enum": ["flutter", "expo", "taro", "esp32"] } } }
     },
     {
       "if": {
@@ -1027,6 +1029,7 @@
             "enum": [
               "flutter",
               "expo",
+              "taro",
               "esp32"
             ]
           }

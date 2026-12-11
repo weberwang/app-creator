@@ -195,7 +195,7 @@ function validateFlutterLayerContext(repo, work, stage, doc) {
 }
 
 /** 在独立进程中运行异步领域合同，调用方同步等待结果。 */
-async function run(repo, work, stage) {
+async function run(repo, work, stage, { historical = false } = {}) {
   if (!['V2', 'V3', 'V4', 'V5'].includes(stage)) throw new WorkflowError('单目标领域检查只适用于 V2–V5');
   const doc = readEnvelope(repo, work, stage);
   const figma = validateFigmaAppStage(repo, work, stage, doc);
@@ -209,14 +209,15 @@ async function run(repo, work, stage) {
   if (WEB_PREFIX[work.stack]) return validateWeb(repo, work, stage, doc);
   if (work.stack === 'flutter') return validateFlutter(repo, work, stage, doc);
   if (work.stack === 'expo') return (await import('./expo-domain-check.mjs')).validateExpo(repo, work, stage, doc, currentIdentity, figma?.nativeTextAppearance);
+  if (work.stack === 'taro') return (await import('./taro-domain-check.mjs')).validateTaro(repo, work, stage, doc, currentIdentity, { historical });
   // 非视觉技术栈不安装 UI 校验器，只有 ESP32 领域验证才加载其依赖。
   if (work.stack === 'esp32') return (await import('./esp32-domain-check.mjs')).validateEsp32(repo, work, stage, doc, currentIdentity, figma?.nativeTextAppearance);
   throw new WorkflowError('单目标领域合同不支持当前技术栈');
 }
 
 /** 在阶段门内同步等待真实领域校验，拒绝缺失或失败的输入。 */
-export function validateSingleDomainTarget(repo, work, stage) {
-  const input = JSON.stringify({ repo: resolve(repo), work, stage });
+export function validateSingleDomainTarget(repo, work, stage, { historical = false } = {}) {
+  const input = JSON.stringify({ repo: resolve(repo), work, stage, historical });
   const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--single-domain-worker'], { cwd: resolve(repo), input, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 });
   if (result.error) throw new WorkflowError(`单目标领域校验未完成：${result.error.message}`);
   if (result.status !== 0) throw new WorkflowError(`单目标领域校验未通过：${(result.stderr || result.stdout || `退出码 ${result.status}`).trim()}`);
@@ -227,8 +228,8 @@ export function validateSingleDomainTarget(repo, work, stage) {
 async function runWorker() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
-  const { repo, work, stage } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  await run(repo, work, stage);
+  const { repo, work, stage, historical } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  await run(repo, work, stage, { historical });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === '--single-domain-worker') {

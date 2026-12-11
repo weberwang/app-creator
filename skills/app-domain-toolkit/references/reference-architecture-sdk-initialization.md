@@ -1,6 +1,6 @@
 # 第三方 SDK 独立管理与初始化
 
-适用技术栈：unity、cocos、phaser、threejs、flutter、expo、esp32、nodejs。项目接入或调整第三方 SDK 时统一读取本规范，再按当前技术栈补充入口路径与原生要求；没有实际采用的 SDK 不创建占位文件，也不因此引入依赖。
+适用技术栈：unity、cocos、phaser、threejs、flutter、expo、esp32、nodejs、taro。项目接入或调整第三方 SDK 时统一读取本规范，再按当前技术栈补充入口路径与原生要求；没有实际采用的 SDK 不创建占位文件，也不因此引入依赖。
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 

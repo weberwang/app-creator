@@ -8,7 +8,7 @@
   "required": ["schemaVersion", "stack", "workItemId", "targetId", "candidateId", "reviewRef", "userMessageRef"],
   "properties": {
     "schemaVersion": { "enum": ["1.0", "visual-prompt-acceptance/1.0", "visual-text-acceptance/1.0"] },
-    "stack": { "enum": ["unity", "cocos", "phaser", "threejs", "roblox", "flutter", "expo", "esp32"] },
+    "stack": { "enum": ["unity", "cocos", "phaser", "threejs", "roblox", "flutter", "expo", "taro", "esp32"] },
     "workItemId": { "$ref": "#/$defs/text" },
     "targetId": { "$ref": "#/$defs/text" },
     "sceneId": { "$ref": "#/$defs/text" },

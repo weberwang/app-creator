@@ -42,7 +42,7 @@ style recipe 至少约定：
 
 比较整体方向时，在同一产品定位、任务、视口、状态和可比制作预算下，分别写清轮廓与比例、材质纹理、光影边缘、功能色、UI 图标和可实现路线。方向须有超出改色、改光照或改名的可见差异，各张使用完整提示词。可提示用户看弱化配色后，是否仍能从形体、材质和边缘分辨方向。配色或渲染上的单项分歧只改对应维度，通过同条件预览交由用户人工判断。
 
-3D 世界按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)完成人工确认空间依据，再按[生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)确定方向与模型依据。Flutter、Expo 默认按 [Figma App 流程](../../app-ui-layout/references/figma-app-design.md)先生成一张代表页效果图、人工选稿后忠实重建 Figma，按用户明确要求制作多方向，已有有效确认图可复用。ESP32 按硬件约束可采用同路。效果图不是正式整屏背景，重建预览未人工检查时不得登记视觉通过。
+3D 世界按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)完成人工确认空间依据，再按[生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)确定方向与模型依据。Flutter、Expo、Taro 默认按 [Figma App 流程](../../app-ui-layout/references/figma-app-design.md)先生成一张代表页效果图、人工选稿后忠实重建 Figma，按用户明确要求制作多方向，已有有效确认图可复用。ESP32 按硬件约束可采用同路。效果图不是正式整屏背景，重建预览未人工检查时不得登记视觉通过。
 
 选定后以同一方向和代表样本指导后续素材生产。前期空间探索按任务范围出图，正式全局基线使用满足冻结条件的实际稿。
 

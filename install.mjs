@@ -30,7 +30,8 @@ const WORKFLOW_BOOTSTRAP_FILES = Object.freeze([
   'packages/installer/workflow-version.mjs',
   'packages/installer/workflow-upgrade-records.mjs',
 ]);
-const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox']);
+/** 单文件引导器使用独立的技术栈选择清单。 */
+const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox', 'taro']);
 
 /** 规范并校验仓库坐标，只接受 GitHub 上的明确仓库地址。 */
 export function normalizeRepository(value) {

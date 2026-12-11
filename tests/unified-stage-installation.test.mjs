@@ -46,6 +46,9 @@ for (const stack of STACKS) test(`${stack} 单栈安装保留功能集成及对�
   // 应用、设备和服务端分别安装其领域合同，不套用 Web 游戏的场景校验器。
   const native = stack === 'nodejs'
     ? ['app-stack-nodejs/SKILL.md', 'app-stack-nodejs/profile.json', 'app-workflow-control/scripts/runtime/approval.mjs']
+    : stack === 'taro'
+    ? ['app-stack-taro/SKILL.md', 'app-stack-taro/profile.json', 'app-stack-taro/references/native-contracts.md',
+      'app-workflow-control/references/taro-domain-validation.md', 'app-workflow-control/scripts/runtime/taro-domain-check.mjs']
     : stack === 'roblox'
     ? ['app-stack-roblox/SKILL.md', 'app-stack-roblox/profile.json', 'app-stack-roblox/references/native-contracts.md', 'app-workflow-control/scripts/runtime/roblox-domain-check.mjs', 'roblox-domain-contracts/scripts/validate-evidence.mjs', 'roblox-domain-contracts/scripts/validate-visual.mjs']
     : stack === 'expo'

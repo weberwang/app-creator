@@ -10,7 +10,7 @@
     "schemaVersion": {"const": "1.0"},
     "status": {"const": "PASS"},
     "workItemId": {"type": "string", "minLength": 1},
-    "stack": {"enum": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "esp32", "nodejs", "roblox"]},
+    "stack": {"enum": ["unity", "cocos", "phaser", "threejs", "flutter", "expo", "taro", "esp32", "nodejs", "roblox"]},
     "stageId": {"type": "string", "minLength": 1},
     "actionId": {"type": "string", "minLength": 1},
     "target": {"type": "string", "minLength": 1},

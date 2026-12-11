@@ -393,9 +393,11 @@ export function assertAssetReview(repo, work, target = null) {
   validateQualityChecks(repo, record.qualityChecks, 'Asset Review.qualityChecks');
   if (!Array.isArray(record.assets) || !record.assets.length) throw new WorkflowError('Asset Review.assets 必须包含最终资源或原生组件');
   if (record.promptAcceptanceRef !== undefined || record.textAcceptanceRef !== undefined) assertVisualAcceptanceTarget(work, target);
+  // Figma 页面和显示层以工作项自身绑定领域证据，多目标场景则由目标绑定。
+  const domainEvidenceRef = target?.domainEvidenceRef ?? (isFigmaApp(work) ? work.visual?.domainEvidenceRef : undefined);
   const historical = record.promptAcceptanceRef !== undefined
     ? loadHistoricalPromptApprovals(repo, work, target, work.stack === 'unity' ? null
-      : readJson(repo, target.domainEvidenceRef?.path, '当前领域清单'), work.visual.stage, record)
+      : readJson(repo, domainEvidenceRef?.path, '当前领域清单'), work.visual.stage, record)
     : undefined;
   // Flutter 的资源与组件验收必须消费设计覆盖及当前逐属性观测，文件非空不足以证明还原。
   if (work.stack === 'flutter') validateFlutterAssetReview(repo, work, record);
@@ -593,7 +595,7 @@ export function assertVisualReview(repo, work, stage, { historical = false } = {
   // 页面和显示层也必须重新核对已确认目标及其派生图，不能只检查当前阶段的路径。
   if (['V2', 'V3', 'V4', 'V5'].includes(stage)) assertSingleVisualIdentity(repo, work, stage);
   // 单目标也执行本栈真实领域合同；公共确认不能替代宿主与布局校验。
-  validateSingleDomainTarget(repo, work, stage);
+  validateSingleDomainTarget(repo, work, stage, { historical });
   if (stage === 'V2') {
     requireText(work.visual.candidateId, 'visual.candidateId');
     validateHumanReview(repo, reviews.V2, { objectId: work.visual.objectId, stage: 'V2', purpose: 'target', candidateId: work.visual.candidateId, requireTarget: true, requireQuality: !isFigmaApp(work), allowUnreviewedQuality: isFigmaApp(work) });

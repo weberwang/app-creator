@@ -1,6 +1,6 @@
 ---
 name: app-creator-workflow
-description: 开发或迭代游戏、Flutter 与 Expo 应用、ESP32 自带屏幕 GUI 及 Node.js 服务器时，统一编排需求、架构、基础工程、功能、验证与交付。按任务选择技术栈和专项规范。
+description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自带屏幕 GUI 及 Node.js 服务器时，统一编排需求、架构、基础工程、功能、验证与交付。按任务选择技术栈和专项规范。
 ---
 
 # 游戏与应用统一编排

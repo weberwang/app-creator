@@ -1,6 +1,15 @@
 {
   "capability": "app-asset-workflow",
   "adapters": {
+    "taro": [
+      {
+        "sourceSkill": "taro-asset-workflow",
+        "path": "../app-stack-taro/references/native-contracts.md",
+        "section": "mode-taro-asset-workflow",
+        "mode": "taro-asset-workflow",
+        "when": "当前目标是 Taro 应用，按项目实际编译目标执行本能力时。"
+      }
+    ],
     "roblox": [
       {
         "sourceSkill": "roblox-game-asset-integration",
@@ -91,7 +100,7 @@
     {
       "id": "asset-provenance",
       "path": "references/asset-provenance.md",
-      "stacks": ["roblox", "unity", "cocos", "phaser", "threejs", "flutter", "esp32", "expo"],
+      "stacks": ["roblox", "unity", "cocos", "phaser", "threejs", "flutter", "esp32", "expo", "taro"],
       "onDemand": true
     },
     {
@@ -114,7 +123,8 @@
         "flutter",
         "esp32",
         "expo",
-        "roblox"
+        "roblox",
+        "taro"
       ]
     },
     {

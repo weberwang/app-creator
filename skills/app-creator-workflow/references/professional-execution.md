@@ -1,6 +1,6 @@
 # 专业技能公共执行规范
 
-本参考是各技术栈专业技能唯一的公共执行接线。Unity、Cocos Creator、Phaser、Three.js、Flutter、Expo、ESP32 与 Node.js 的专业技能继续定义各自的 API、项目文件、资产身份、工具、构建和技术验收；专业技能不再维护第二套全局 CLI、Work Item 状态机或审批账本。
+本参考是各技术栈专业技能唯一的公共执行接线。各技术栈的专业技能定义自己的 API、项目文件、资产身份、工具、构建和技术验收。全局 CLI、Work Item 状态机和审批由公共流程管理。
 
 先按所选栈与真实任务判断条款适用范围。以下文本、布局、可见节点、输入命中、资源和 V1–V5 只用于实际客户端显示；Node.js 无界面服务器使用 MODULE 等非视觉工作项，执行其接口、数据、任务及生命周期规范，不读取未安装的 UI 能力，也不以截图或视觉确认为服务端工程门。
 
@@ -34,7 +34,7 @@
 
 公共状态和转移以[控制面](../../app-workflow-control/SKILL.md)及[七阶段](workflow.md#七阶段)为准。研发止于模块集成与整体验收，委托的发布另建独立工作项。状态由控制器通过显式迁移校验，`run` 只推进符合条件的安全早期状态。
 
-可见对象绑定实际 `SCENE`、`PAGE` 或 `DISPLAY_LAYER` Work Item 和 `objectId`。第 4 阶段确认并冻结全局方向和代表稿；V1 确认完整模块方案，V2 生成并人工确认覆盖模块全部适用流程、状态及进度的设计稿，V3 拆解同一版本，V4 准备资源，V5 完整实现及验收。Flutter、Expo 默认按 [Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)，ESP32 和游戏按各自实际路线。阶段确认关联对象、真实用户消息与范围，显示由用户人工核对。
+可见对象绑定实际 `SCENE`、`PAGE` 或 `DISPLAY_LAYER` Work Item 和 `objectId`。第 4 阶段确认并冻结全局方向和代表稿；V1 确认完整模块方案，V2 生成并人工确认覆盖模块全部适用流程、状态及进度的设计稿，V3 拆解同一版本，V4 准备资源，V5 完整实现及验收。Flutter、Expo、Taro 默认按 [Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)，ESP32 和游戏按各自实际路线。阶段确认关联对象、真实用户消息与范围，显示由用户人工核对。
 
 只在需要用户对产品目标、行为、预算、视觉方向或其他实质取舍作决定时使用 [Grilling Record](../../app-workflow-control/schemas/grilling-record.schema.json)，并通过 Work Item 的 `grillingRef` 绑定。OPEN 的问题阻止其影响范围；回答、决定和 `userMessageRef` 必须来自实际用户消息。没有待决取舍时不要制造拷问或审批记录。
 
@@ -43,7 +43,7 @@
 从目标仓库根目录运行控制器。将示例中的 `.agents/skills/` 替换为已加载的技能根目录，Codex 插件从插件的 `skills/` 中运行，源码仓库从仓库的 `skills/` 中运行。命令和参数以脚本 `OPTIONS` 为准。
 
 ```text
-node .agents/skills/app-workflow-control/scripts/workflow-control.mjs init --repo <项目路径> --stack <unity|cocos|phaser|threejs|flutter|expo|esp32|nodejs|roblox> --id <ID> --type <类型> --objective <目标>
+node .agents/skills/app-workflow-control/scripts/workflow-control.mjs init --repo <项目路径> --stack <unity|cocos|phaser|threejs|flutter|expo|esp32|nodejs|roblox|taro> --id <ID> --type <类型> --objective <目标>
 node .agents/skills/app-workflow-control/scripts/workflow-control.mjs plan --repo <项目路径> --work-item <工作项相对路径> --spec <实际计划JSON相对路径>
 node .agents/skills/app-workflow-control/scripts/workflow-control.mjs record --repo <项目路径> --work-item <工作项相对路径> --unit <单元ID> --report <真实执行报告JSON相对路径>
 node .agents/skills/app-workflow-control/scripts/workflow-control.mjs reuse-visual --repo <项目路径> --work-item <新工作项相对路径> --source-work-item <已完成来源相对路径> --impact <implementation|layout|assets|target> --reason <未变化与受影响范围的事实说明>

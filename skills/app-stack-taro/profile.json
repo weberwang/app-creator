@@ -1,0 +1,60 @@
+{
+  "id": "taro",
+  "displayName": "Taro",
+  "detectAny": ["package.json", "config/index.js", "config/index.ts", "project.config.json"],
+  "frameworkPolicy": [
+    "根据 @tarojs/taro 或 @tarojs/cli 依赖及真实编译配置、入口与目标共同识别，通用配置文件不能单独证明技术栈。",
+    "新项目优先评估 Taro 4.x 官方 React 与 TypeScript 方案；既有项目遵循锁定的 Taro、框架、编译器、Node 和包管理器。",
+    "页面使用 PAGE，独立瞬态层使用 DISPLAY_LAYER，业务与平台适配使用 MODULE。"
+  ],
+  "nativeRules": [
+    "按实际目标分别处理微信小程序 weapp 与 H5 的入口、组件、导航、平台能力和验证，不以一端运行替代另一端。",
+    "读取真实 sourceRoot、outputRoot 和微信开发者工具的 miniprogramRoot，确保对应当前目标产物。",
+    "页面布局核对组件树、安全区、滚动、输入、键盘、返回行为和动态文案，平台差异以项目依赖及宿主为准。",
+    "页面退出清理所属任务和监听，加载与显示层绑定真实宿主与请求身份。",
+    "公共 V1–V5 使用项目实际证据，截图由用户人工检查；真机、上传和发布依授权执行。"
+  ],
+  "evidenceRequirements": {
+    "engineering": ["build", "tests"],
+    "visual": ["layout", "navigation", "accessibility"],
+    "assetImport": ["asset-registration"]
+  },
+  "runtimeRoots": [
+    "src", "config", "types", "scripts", "tests", "test", "__tests__", "e2e",
+    "assets", "assets-source", "docs", "public", "project.config.json",
+    "project.private.config.json", "app.config.ts", "app.config.js", "package.json",
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "tsconfig.json",
+    "babel.config.js", "babel.config.cjs", "postcss.config.js", "postcss.config.cjs",
+    "eslint.config.js", "eslint.config.mjs", ".eslintrc.js", ".env.example", ".gitignore"
+  ],
+  "projectStructure": {
+    "source": "src/ 或 sourceRoot 指定的目录",
+    "screens": "src/pages/ 与应用入口配置，按实际项目",
+    "shared": "src/components/、src/services/ 或项目已有模块",
+    "tests": "tests/ 或项目已有测试目录",
+    "assets": "src/assets/ 或实际资源引用位置",
+    "designAssets": "assets-source/（正式制作源）"
+  },
+  "resourceDirectories": ["app-domain-toolkit"],
+  "sharedCapabilities": ["reference-architecture-sdk-initialization", "ui-copy-principles"],
+  "capabilitySkills": [
+    "app-creator-workflow", "app-product-planning", "app-architecture",
+    "app-project-foundation", "app-ui-layout", "app-asset-workflow", "app-feedback",
+    "app-runtime-plugins", "app-quality-review", "app-release", "app-artifact-cleanup",
+    "app-image-optimization"
+  ],
+  "nativeAdapters": [
+    {"sourceSkill":"taro-creator-workflow","capability":"app-creator-workflow","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-creator-workflow"},
+    {"sourceSkill":"taro-product-planning","capability":"app-product-planning","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-product-planning"},
+    {"sourceSkill":"taro-architecture","capability":"app-architecture","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-architecture"},
+    {"sourceSkill":"taro-project-foundation","capability":"app-project-foundation","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-project-foundation"},
+    {"sourceSkill":"taro-ui-layout","capability":"app-ui-layout","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-ui-layout"},
+    {"sourceSkill":"taro-asset-workflow","capability":"app-asset-workflow","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-asset-workflow"},
+    {"sourceSkill":"taro-feedback","capability":"app-feedback","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-feedback"},
+    {"sourceSkill":"taro-runtime-plugins","capability":"app-runtime-plugins","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-runtime-plugins"},
+    {"sourceSkill":"taro-quality-review","capability":"app-quality-review","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-quality-review"},
+    {"sourceSkill":"taro-release","capability":"app-release","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-release"},
+    {"sourceSkill":"taro-artifact-cleanup","capability":"app-artifact-cleanup","path":"skills/app-stack-taro/references/native-contracts.md","section":"mode-taro-artifact-cleanup"}
+  ],
+  "nativeManual": "skills/app-stack-taro/references/native-contracts.md"
+}

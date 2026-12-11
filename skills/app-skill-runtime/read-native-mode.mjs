@@ -7,7 +7,8 @@ import { extractMarkdownSection, extractNativeSection, markdownProse } from './n
 import { isDirectEntry } from './direct-entry.mjs';
 
 const DEFAULT_SKILLS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const STACKS = new Set(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox']);
+/** 允许读取独立安装包已登记的原生技术栈。 */
+const STACKS = new Set(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'esp32', 'nodejs', 'expo', 'roblox', 'taro']);
 const COMMON_ROOTS = ['app-creator-workflow', 'app-workflow-control', 'app-asset-workflow', 'app-image-optimization', 'grilling', 'app-domain-toolkit', 'app-skill-runtime'];
 const SAFE_NAME = /^[a-z0-9][a-z0-9-]*$/;
 

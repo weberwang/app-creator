@@ -15,10 +15,11 @@
 | Roblox | 关联的 Studio Place，或经核实指向该 Place 的 Rojo 项目 | Studio 与当前实际可用的服务、工具及 API |
 | Flutter | `pubspec.yaml` 启用 Flutter，目标模块有 Flutter 应用入口 | FVM 配置、实际工具链及依赖锁文件 |
 | Expo | 目标模块依赖 `expo`，实际入口与 Expo 配置一致 | 项目依赖和锁文件解析的 Expo SDK 及相关包 |
+| Taro | 目标模块依赖 `@tarojs/taro` 或 `@tarojs/cli`，实际 `config/index.*`、应用入口与 `taro build --type` 目标一致 | 锁文件中的 Taro CLI、运行时、框架插件和实际编译器版本 |
 | ESP32 | ESP-IDF 工程配置和 ESP32 设备屏幕的 GUI 入口 | 工程所用 ESP-IDF 工具链和组件锁定信息 |
 | Node.js | 目标模块有实际服务端启动入口、后台任务或消费者 | 项目及部署环境的 Node 版本、包管理器与锁文件 |
 
-例如 Expo 客户端与 Node.js 服务同仓时，修服务启动读服务端入口。Phaser 与 Three.js 同时出现时，看哪个模块拥有本轮游戏循环或渲染入口。选定后沿用对应 `app-stack-*` 的 `profile.json` 和原生适配，版本以项目核实结果为准。
+例如 Taro 客户端与 Node.js 服务同仓时，修客户端页面读 Taro 路由与目标端配置，修服务启动读服务端入口。Phaser 与 Three.js 同时出现时，看哪个模块拥有本轮游戏循环或渲染入口。选定后沿用对应 `app-stack-*` 的 `profile.json` 和原生适配，版本以项目核实结果为准。
 
 目标模块证实使用其他游戏引擎时，只从[对应参考](other-game-engines.md)选择与当前版本和任务有关的原生资料。任务或目标模块变化时重新判断技术栈与主责，可以继续复用当前有效的公共结论。
 
