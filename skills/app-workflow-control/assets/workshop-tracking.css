@@ -1,0 +1,33 @@
+#app-workshop .workshop-tracking {
+  margin-block: 16px;
+  border-block-start: 1px solid var(--workshop-line);
+  overflow-wrap: anywhere;
+}
+#app-workshop .workshop-tracking summary {
+  padding-block: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#app-workshop .workshop-tracking details {
+  border-block-start: 1px solid var(--workshop-line);
+  margin-block: 12px;
+}
+#app-workshop .workshop-tracking .tracking-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 10px;
+}
+#app-workshop .workshop-tracking select { max-width: 100%; min-width: 0; flex: 1 1 160px; }
+#app-workshop .workshop-tracking textarea { display: block; width: 100%; margin-top: 10px; padding: 8px; }
+#app-workshop .workshop-tracking button[aria-pressed="true"] { border-color: var(--workshop-accent); }
+#app-workshop .tracking-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  margin-block: 12px;
+}
+#app-workshop .tracking-compare section { min-width: 0; padding: 10px; background: var(--workshop-soft); border-radius: 8px; }
+#app-workshop .tracking-compare pre { white-space: pre-wrap; max-height: 420px; overflow: auto; font: inherit; }
+#app-workshop .tracking-compare img { display: block; width: 100%; height: auto; }

@@ -11,7 +11,26 @@ const MAX_REVIEW_TRANSFER_SIZE = CHUNK_SIZE * 96;
 const TRANSFER_LIFETIME_MS = 2 * 60 * 1000;
 const WORKSHOP_EDITS = new Set(['preview_app_workshop_review_reset', 'apply_app_workshop_review_reset',
   'preview_app_workshop_reset', 'apply_app_workshop_reset', 'save_platform_release', 'request_platform_release_action',
-  'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image']);
+  'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image', 'read_workshop_tracking', 'save_workshop_tracking', 'read_workshop_history']);
+
+/** 只把当前项目已登记的稿件投影到阶段导航。票据路径和会话令牌始终留在 worker 内。 */
+function workshopEntries(tickets, dashboard) {
+  const entries = [];
+  const seen = new Set();
+  for (const { id, title, entry } of tickets.toSorted((a, b) =>
+    (b.entry?.sentAt ?? b.createdAt) - (a.entry?.sentAt ?? a.createdAt))) {
+    if (!entry || entry.projectId !== dashboard.current?.projectId || !dashboard.stages.some((stage) => stage.id === entry.stageId)) continue;
+    if (entry.key && seen.has(entry.key)) continue;
+    if (entry.key) seen.add(entry.key);
+    const { stageId, workItemPath, visualStage, kind, decision } = entry;
+    const work = dashboard.workItems.find((item) => item.path === workItemPath);
+    if (workItemPath !== '@project' && (!work || work.projectId !== entry.projectId || work.stageId !== stageId || work.state === 'COMPLETE'
+      || work.staleStageIds?.includes(stageId) || (visualStage && work.visualStage && work.visualStage !== visualStage))) continue;
+    entries.push({ id, title, stageId, workItemPath, visualStage, kind, decision,
+      openable: decision === 'PENDING' && entry.openable === true });
+  }
+  return entries;
+}
 
 /** 运行时由构建器固定，避免依赖工作区路径或当前 Codex 缓存。 */
 async function loadRuntime() {
@@ -103,6 +122,9 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
       projectPath: workspace.path,
       ...(input?.workItemPath && { workItemPath: input.workItemPath }),
     });
+    inbox ??= runtime.createOrcaPanelInbox();
+    const tickets = (await inbox.list(workspace.path)).filter((ticket) => ticket.workspaceIds.includes(workspace.id));
+    const reviewEntries = workshopEntries(tickets, snapshot);
     const current = await orca.host.call('workspace.readContext', {});
     if (current?.workspaceId !== workspace.id || (bound && selection !== bound)) throw new Error('当前项目已切换，请刷新后重试。');
     // Orca 的工作区 ID 可能包含路径，只向面板发放不可推断的临时句柄。
@@ -111,7 +133,10 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
       transfers.clear();
     }
     const { project, ...visible } = snapshot;
-    return prepareResponse({ ...visible, project: { name: project.name } }, selection.handle);
+    selection.dashboard = snapshot;
+    const first = reviewEntries.find(({ openable }) => openable);
+    return prepareResponse({ ...visible, project: { name: project.name }, reviewEntries,
+      ...(first && first.id === tickets[0]?.id && { focusReviewId: first.id }) }, selection.handle);
   }
 
   /** 按页面当前阶段读取已有审阅和工件，服务端始终绑定已验证的项目路径。 */
@@ -154,7 +179,11 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     runtime ??= await resolveRuntime();
     await boundWorkspace(bound.handle);
     const projectPath = workspace.path;
+    if (input.name.endsWith('_workshop_tracking') && input.args.projectId !== bound.dashboard.current?.projectId) {
+      throw new Error('当前跟踪记录不属于已选项目。');
+    }
     bound.editor ??= { scope: runtime.workshopEditorScope(runtime.PROJECT_WORKSHOP_UI.resourceUri, { project: { path: projectPath } }) };
+    bound.editor.snapshot = bound.dashboard;
     const { structuredContent } = await runtime.callScopedWorkshopEditor(async (name, args) => ({
       structuredContent: await runtime.callAppWorkshopTool(name, args, signal),
     }), input.name, { ...input.args, projectPath }, bound.editor);
@@ -166,7 +195,9 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
-    const reviews = (await inbox.list(workspace.path)).filter(({ workspaceIds }) => workspaceIds.includes(workspace.id));
+    const reviews = (await inbox.list(workspace.path)).filter(({ workspaceIds, uri, entry }) =>
+      workspaceIds.includes(workspace.id) && uri !== runtime.PROJECT_WORKSHOP_UI?.resourceUri
+      && (!entry || entry.projectId === bound.dashboard.current?.projectId));
     if (reviews.some(({ id }) => id === input.activeReviewId)) {
       try { await inbox.renew(workspace.path, input.activeReviewId, workspace.id); }
       catch { /* 保留失联卡片的输入，下一次列表刷新展示失效状态。 */ }
@@ -181,6 +212,19 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     if (typeof input.workItemPath !== 'string' || typeof input.reviewId !== 'string') throw new Error('审阅身份无效。');
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
+    // 全阶段导航使用不透明票据。模块历史记录仍按原稿件版本寻找所属对话。
+    if (/^[a-f0-9]{64}$/.test(input.reviewId)) {
+      const ticket = await inbox.get(workspace.path, input.reviewId);
+      if (ticket?.entry && ticket.workspaceIds.includes(workspace.id)) {
+        const fresh = await runtime.callAppWorkshopTool('read_app_workshop', { projectPath: workspace.path,
+          ...(bound.dashboard.current?.path && { workItemPath: bound.dashboard.current.path }) });
+        const tickets = (await inbox.list(workspace.path)).filter((item) => item.workspaceIds.includes(workspace.id));
+        const entry = workshopEntries(tickets, fresh).find((item) => item.id === ticket.id);
+        if (!entry?.openable || entry.workItemPath !== input.workItemPath) throw new Error('此审阅已变化，请刷新工坊。');
+        await boundWorkspace(bound.handle);
+        return prepareResponse({ reviewId: ticket.id }, bound.handle);
+      }
+    }
     const dashboard = await runtime.callAppWorkshopTool('read_app_workshop', { projectPath: workspace.path, workItemPath: input.workItemPath });
     const target = await runtime.pendingReviewSnapshot({ scope: { view: 'project-workshop.html', projectPath: workspace.path },
       snapshot: { current: dashboard.current } }, { projectPath: workspace.path, workItemPath: input.workItemPath, reviewId: input.reviewId });
@@ -203,7 +247,9 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
     const review = await inbox.get(workspace.path, input.reviewId);
-    if (!review?.workspaceIds.includes(workspace.id)) throw new Error('此审阅已失效，请在原聊天重新发起。');
+    if (!review?.workspaceIds.includes(workspace.id) || (review.entry && review.entry.projectId !== bound.dashboard.current?.projectId)) {
+      throw new Error('此审阅已失效，请在原聊天重新发起。');
+    }
     await boundWorkspace(bound.handle);
     return { review, bound };
   }
@@ -221,6 +267,12 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
   async function callReview(input) {
     const { review, bound } = await boundReview(input);
     const result = await inbox.request(review, input.method, input.params);
+    const value = result?.structuredContent;
+    if (review.entry && !result.isError && input.method === 'tools/call' && input.params?.name?.startsWith('submit_')
+      && value && !value.feedbackOnly) {
+      // 导航索引损坏时仍应返回原提交回执，不能引导用户重复提交。
+      await inbox.markReviewed(review, value.finalizedAt ? 'APPROVED' : value.decision).catch(() => {});
+    }
     await boundWorkspace(bound.handle);
     return prepareResponse(result, bound.handle, MAX_REVIEW_TRANSFER_SIZE);
   }

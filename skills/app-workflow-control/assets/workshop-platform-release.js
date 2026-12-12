@@ -345,6 +345,17 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     const built = requests.findLast((entry) => entry.action === 'export' && entry.mode === mode && entry.status === 'completed' && entry.output);
     if (built) build.append(copyButton('复制候选位置', built.output, '候选位置已复制。'));
     panel.append(build);
+    // 本地候选与外部发布分开授权，检查清单不签发发布凭据。
+    const checklist = node('details', 'platform-release-section');
+    checklist.append(node('summary', '', '发布前核对与授权'));
+    const checks = [
+      readiness?.ready ? '构建配置已就绪，请核对版本号和目标平台。' : '构建配置尚未就绪。',
+      built ? '已导出本地候选，请核对验收版本与候选位置。' : '本模式还没有已导出的本地候选。',
+      '核对隐私声明、权限、SDK 和商店物料授权，复查遗留问题与未验证事项。',
+      '本地验收不授权签名、上传或正式发布。在原对话明确授权平台、版本和操作后才能执行。',
+    ];
+    for (const text of checks) checklist.append(node('p', 'workshop-muted', text));
+    panel.append(checklist);
     if (requests.length) {
       const history = node('section', 'platform-release-section');
       history.append(node('h4', '', '执行记录'));

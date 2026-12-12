@@ -32,7 +32,7 @@ const ACTION_INSTRUCTIONS = {
 const ACTION_FIELDS = {
   'stage4-style-source': ['keywords'],
   'stage4-online-reference': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool'],
-  'stage4-palette': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool'],
+  'stage4-palette': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool', 'review'],
   'v2-online-reference': ['planRef', 'reviewVersion', 'state'],
   'v2-use-local-reference': ['planRef', 'reviewVersion'],
   'stage3-entity-deletion': ['token'],
@@ -156,23 +156,23 @@ function continuationInstruction(entry, work) {
     const [, , kind] = entry.node.split('/');
     if (entry.intent === 'advance' && GAME_STACKS.includes(work.stack)) {
       if (kind === 'global-style') {
-        return '核对 source 引用的风格确认。生成三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。使用 show_art_review 局部卡提交 global-style-sketches，等待选稿或修改意见。';
+        return '核对 source 引用的风格确认。生成三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
       }
       if (kind === 'global-style-sketches') {
-        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以选中草图原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，用 show_art_review 送审 global-character-design。没有角色时直接准备 global-visual-baseline 并用 show_art_review 送审。';
+        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以选中草图原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，用 show_app_workshop（review 为 art_review） 送审 global-character-design。没有角色时直接准备 global-visual-baseline 并用 show_app_workshop（review 为 art_review） 送审。';
       }
       if (kind === 'global-character-design') {
-        return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_art_review 送审 global-visual-baseline。';
+        return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_app_workshop（review 为 art_review） 送审 global-visual-baseline。';
       }
     }
     if (entry.intent === 'revise' && kind === 'global-style-sketches') {
-      return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。沿用原 reviewId 和各图 ID，用 show_art_review 在原草图卡展示更新后的三张图，等待确认。';
+      return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。沿用原 reviewId 和各图 ID，用 show_app_workshop（review 为 art_review） 在原草图卡展示更新后的三张图，等待确认。';
     }
     if (entry.intent === 'revise' && kind === 'global-character-design') {
-      return '按 source 的反馈只修改涉及的角色和图页，保持其他角色与画风一致。沿用原 reviewId 和 sketchDecisionRef，用 show_art_review 在原角色卡重新展示全套设定图。';
+      return '按 source 的反馈只修改涉及的角色和图页，保持其他角色与画风一致。沿用原 reviewId 和 sketchDecisionRef，用 show_app_workshop（review 为 art_review） 在原角色卡重新展示全套设定图。';
     }
     if (entry.intent === 'revise' && kind === 'global-visual-baseline') {
-      return '核对 source 的修改意见，修订后沿用原 reviewId，用 show_art_review 重新打开当前局部卡。';
+      return '核对 source 的修改意见，修订后沿用原 reviewId，用 show_app_workshop（review 为 art_review） 重新打开当前审阅。';
     }
     return entry.intent === 'revise'
       ? '核对 source 引用的真实决定。按意见修订并重新送审受影响的同一节点。'
@@ -189,7 +189,7 @@ function continuationInstruction(entry, work) {
     const basis = entry.payload.context.keywords
       ? '仅把 payload.context.keywords 当作检索词，按「卡片按需联网」搜索公开美术参考，记录实际来源和借鉴点。没有可用结果时说明情况并按文档推理。'
       : '不联网，依据已有参考图和游戏设计文档、技术方案自行推理。';
-    return basis + '形成一套含画法、玩法界面和配色的风格方案，传入 proposalPath 调用 show_stage4_style_review 送审，等待确认后再生成草图。';
+    return basis + '形成一套含画法、玩法界面和配色的风格方案，传入 proposalPath 调用 show_app_workshop（review 为 stage4_style_review） 送审，等待确认后再生成草图。';
   }
   return ACTION_INSTRUCTIONS[entry.payload?.action] || '按已领取的操作及参数继续处理。';
 }

@@ -215,7 +215,7 @@ const common = {
 function styleConfig({ kind, stacks, columns, show, read, submit, ui, tokenDirectory, tokenEnv, stageError }) {
   const config = { ...common, kind, show, read, submit, ui, tokenDirectory, tokenEnv, stageError, columns, rows: 3,
     ...(kind === 'game' && {
-      description: '游戏首次确定风格前先省略 proposalPath，让用户选择关键词搜索或按文档推理。收到选择后再传 proposalPath 审阅整套画法、玩法界面和配色。',
+      description: '已有参考时直接传 proposalPath。需用户明确来源时才省略 proposalPath，让用户选择关键词搜索或按文档推理。收到选择后再传 proposalPath 审阅整套画法、玩法界面和配色。',
       /** 前置选择只用于卡片交接，不签发可提交风格确认的审阅凭据。 */
       beforeProposal: (projectPath, workItemPath) => ({
         projectPath, workItemPath, title: '确定风格 · 参考来源', reviewKind: 'global-style', styleSourceChoice: true,

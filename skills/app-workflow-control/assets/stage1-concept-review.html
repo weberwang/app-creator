@@ -47,7 +47,6 @@
 <body>
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
-    <button id="reload-review" type="button" hidden>重新加载当前审阅</button>
     <article id="review" hidden>
       <p id="review-path" class="review-path"></p>
       <h1 id="title">立项构想审阅</h1>
@@ -129,9 +128,7 @@
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
-    let sourceRequest;
     let incompleteHistory = false;
-    const reloadReview = document.getElementById('reload-review');
     let busy = false;
     let handoffSent = false;
     let selectedId = null;
@@ -215,17 +212,19 @@
       });
     }
 
-    // 各项独立保留审阅轮次，标题同时作为服务端未提供标签时的展示名称。
+    // 分组标题与服务端的审阅类型保持一致，原始章节在卡片内分别展示。
     const productReviewLabels = {
-      'gdd-positioning': '产品定位与体验目标', 'gdd-game-loop': '完整游戏循环',
-      'gdd-rules': '核心规则与状态', 'gdd-progression': '内容与进程',
-      'gdd-experience': '体验表达', 'gdd-release-scope': '首版范围与产品决定',
-      'gdd-playtest-acceptance': '试玩证据与验收', 'gdd-replayability': '持续游玩设计',
-      'prd-positioning': '产品定位与用户目标', 'prd-user-journey': '完整用户流程',
-      'prd-rules': '核心规则与状态', 'prd-capabilities': '功能与依赖',
-      'prd-experience': '体验表达', 'prd-release-scope': '首版范围与产品决定',
-      'prd-acceptance': '验证证据与验收', 'prd-user-value': '用户问题与产品价值',
+      'gdd-positioning': '产品方案', 'gdd-game-loop': '核心玩法与流程',
+      'gdd-release-scope': '交付范围与验收', 'gdd-replayability': '成长与持续游玩',
+      'prd-positioning': '产品方案', 'prd-user-journey': '用户流程与功能设计',
+      'prd-release-scope': '交付范围与验收',
     };
+
+    /** 游戏试玩必选，非游戏仅在 PRD 最后一组随附交互原型时要求打开。 */
+    function hasPrototype(value) {
+      return value.reviewKind === 'core-loop' || (value.reviewKind === 'prd-release-scope'
+        && (value.prototypeRef !== undefined || value.prototypeHtml !== undefined));
+    }
 
     /** 判断当前卡片是否由阶段 2 审阅工具处理。 */
     function isStage2Review(kind) {
@@ -241,7 +240,7 @@
       if (!value.reviewKind) return typeof value.conceptText === 'string' && validRef(value.conceptRef);
       if (!isStage2Review(value.reviewKind) && !['technical-plan', 'critical-decisions'].includes(value.reviewKind)
         || typeof value.reviewText !== 'string' || !validRef(value.reviewRef)) return false;
-      if (value.reviewKind === 'core-loop') return validRef(value.prototypeRef) && typeof value.prototypeHtml === 'string' && value.prototypeHtml.trim().length > 0;
+      if (hasPrototype(value)) return validRef(value.prototypeRef) && typeof value.prototypeHtml === 'string' && value.prototypeHtml.trim().length > 0;
       if (value.reviewKind === 'technical-plan') {
         // 非游戏技术方案可能没有游戏模板；若提供模板则必须同时提供摘要。
         return value.templateVersion === undefined && value.templateSha256 === undefined
@@ -290,10 +289,12 @@
         : monetization ? '阶段 2 › 盈利模式' : coreLoop ? '阶段 2 › 核心循环'
           : productLabel ? `阶段 2 › ${productLabel}` : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? '阶段 1 › 关键决定' : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
-      elements.prototype.hidden = !coreLoop && !(technicalPlan && snapshot.templateVersion);
+      elements.prototype.hidden = !hasPrototype(snapshot) && !(technicalPlan && snapshot.templateVersion);
       elements.prototype.textContent = coreLoop ? '请先实际试玩原型，再确认核心循环。'
+        : hasPrototype(snapshot) ? '请先打开交互原型，核对关键用户流程与验收路径。'
         : technicalPlan && snapshot.templateVersion ? `架构模板版本：${snapshot.templateVersion}` : '';
-      elements.prototypePlayer.hidden = !coreLoop;
+      elements.prototypePlayer.hidden = !hasPrototype(snapshot);
+      elements.prototypeFrame.title = coreLoop ? 'HTML 游戏原型' : 'HTML 交互原型';
       const active = snapshot.options?.find(({ id }) => id === activeId);
       tabEdits.render(snapshot.tabReview, active, busy || complete);
       renderSections(busy || complete);
@@ -336,7 +337,7 @@
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
         || (snapshot.reviewKind === 'monetization' && !selectedId && !reviewFeedback())
-        || (snapshot.reviewKind === 'core-loop' && !prototypeOpened && !reviewFeedback()));
+        || (hasPrototype(snapshot) && !prototypeOpened && !reviewFeedback()));
       elements.refreshDeletions.hidden = complete || !stage3Deletions().length;
       elements.refreshDeletions.disabled = busy || tabEdits.saving();
       globalEntityReview.syncDelete({
@@ -543,24 +544,6 @@
       return null;
     }
 
-    /** 只保留重开原卡所需的参数，避免重放上一轮交接或提交操作。 */
-    function bindReviewInput(args) {
-      if (typeof args?.workItemPath !== 'string') return;
-      const routes = [
-        ['conceptPath', 'show_stage1_concept_review'], ['briefPath', 'show_stage2_review'],
-        ['architecturePath', 'show_stage3_review'],
-      ];
-      const route = routes.find(([key]) => typeof args[key] === 'string');
-      if (!route) return;
-      const [path, name] = route;
-      const keys = ['projectPath', 'workItemPath', path];
-      if (path !== 'architecturePath') keys.push('kind');
-      if (path === 'briefPath') keys.push('prototypePath');
-      sourceRequest = { name, arguments: Object.fromEntries(keys.filter((key) => typeof args[key] === 'string')
-        .map((key) => [key, args[key]])) };
-      reloadReview.hidden = !incompleteHistory;
-    }
-
     /** 只接受宿主送达的首份有效审阅结果。 */
     function openResult(result) {
       if (snapshot) return;
@@ -568,14 +551,12 @@
       const next = result?.structuredContent;
       if (result?.isError || !validSnapshot(next)) {
         incompleteHistory = true;
-        reloadReview.hidden = !sourceRequest;
         const message = result?.isError && result.content?.find((item) => item.type === 'text')?.text;
         elements.connection.textContent = typeof message === 'string' && message.length <= 240 && !/^[\s]*[\[{]/u.test(message)
           ? message : '无法读取完整审阅记录，请重新打开当前阶段的审阅卡。';
         return;
       }
       incompleteHistory = false;
-      reloadReview.hidden = true;
       snapshot = next;
       prototypeOpened = false;
       diagramOriginalSize = false;
@@ -637,8 +618,8 @@
       const feedback = reviewFeedback();
       if (feedback.length > 4000) return showGlobalNotice('修改说明合计不能超过 4000 字。', true);
       const decision = feedback ? 'REJECTED' : 'APPROVED';
-      if (decision === 'APPROVED' && snapshot.reviewKind === 'core-loop' && !prototypeOpened) {
-        return showGlobalNotice('请先打开 HTML 原型并实际试玩。', true);
+      if (decision === 'APPROVED' && hasPrototype(snapshot) && !prototypeOpened) {
+        return showGlobalNotice('请先打开 HTML 原型并实际操作。', true);
       }
       if (decision === 'APPROVED' && snapshot.reviewKind === 'monetization' && !selectedId) {
         elements.notice.textContent = '请先选择盈利模式。';
@@ -665,7 +646,8 @@
         const matchesTarget = snapshot.reviewKind
           ? sameRef(next?.reviewRef, snapshot.reviewRef)
             && next.reviewText === snapshot.reviewText
-            && (snapshot.reviewKind !== 'core-loop' || sameRef(next.prototypeRef, snapshot.prototypeRef)
+            && (next && hasPrototype(next) === hasPrototype(snapshot))
+            && (!hasPrototype(snapshot) || sameRef(next.prototypeRef, snapshot.prototypeRef)
               && next.prototypeHtml === snapshot.prototypeHtml)
             && (snapshot.reviewKind !== 'technical-plan'
               || (next.templateVersion === snapshot.templateVersion && next.templateSha256 === snapshot.templateSha256))
@@ -733,8 +715,6 @@
         window.clearTimeout(pending.timeout);
         if (message.error) pending.reject(new Error(message.error.message || '操作失败。'));
         else pending.resolve(message.result);
-      } else if (message.method === 'ui/notifications/tool-input') {
-        bindReviewInput(message.params?.arguments);
       } else if (message.method === 'ui/notifications/tool-result') {
         openResult(message.params);
       }
@@ -751,17 +731,6 @@
     });
     elements.approve.addEventListener('click', () => { void submit(); });
     // 用户明确点击后才从工坊读取当前版本，历史卡本身不会重放操作。
-    reloadReview.addEventListener('click', async () => {
-      if (!incompleteHistory || !sourceRequest || reloadReview.disabled) return;
-      reloadReview.disabled = true;
-      try {
-        openResult(await request('tools/call', sourceRequest));
-      } catch {
-        if (!snapshot) elements.connection.textContent = '重新加载失败，请重试。';
-      } finally {
-        reloadReview.disabled = false;
-      }
-    });
     elements.diagramSize.addEventListener('click', () => {
       if (!snapshot?.reviewDiagram) return;
       diagramOriginalSize = !diagramOriginalSize;
@@ -769,7 +738,7 @@
     });
     // 沙箱使用独立源，先注入策略限制原型访问外部网络和宿主资源。
     elements.openPrototype.addEventListener('click', () => {
-      if (!snapshot || snapshot.reviewKind !== 'core-loop') return;
+      if (!snapshot || !hasPrototype(snapshot)) return;
       const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
       elements.prototypeFrame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">${snapshot.prototypeHtml}`;
       elements.prototypeFrame.hidden = false;

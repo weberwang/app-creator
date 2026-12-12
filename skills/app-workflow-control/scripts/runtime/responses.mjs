@@ -59,7 +59,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     }[work.stageId] : undefined;
   const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
-    ? '首次确定风格前先用 show_stage4_style_review 省略 proposalPath 询问是否按关键词搜索。按用户选择搜索或按文档推理，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 将画法、玩法界面和配色组成一套全局视觉推荐。'
+    ? '首次确定风格默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 将画法、玩法界面和配色组成一套全局视觉推荐。'
     : undefined;
   const composition = [];
   const composingModule = needsModuleComposition(work);
@@ -78,7 +78,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
         composition.push('游戏模块缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 GDD 和当前范围给一套原创推荐模块方案。');
       }
       composition.push('按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 核对同一显示对象的可见状态。多状态用文字草图按状态送审，单状态需求直接写进方案。');
-      composition.push('按 skills/app-creator-workflow/references/workflow.md#module-data-layer 优先复用现有实体、字段、计算规则和局部状态。仅登记确需独立建模的实体，并只引用实际使用的全局实体。有需送审的实体时调用一次 show_v1_entity，在原卡修改与复核。没有需登记的实体时将 records 留空并填写 noDataReason；已有审阅记录的按记录完成最终确认。');
+      composition.push('按 skills/app-creator-workflow/references/workflow.md#module-data-layer 优先复用现有实体、字段、计算规则和局部状态。仅登记确需独立建模的实体，并只引用实际使用的全局实体。有需送审的实体时调用一次 show_app_workshop（review 为 v1_entity），在原卡修改与复核。没有需登记的实体时将 records 留空并填写 noDataReason；已有审阅记录的按记录完成最终确认。');
     }
   }
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
@@ -93,7 +93,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     if (isGame) {
       review.push('游戏模块缺少具体视觉要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 V1 和阶段 4 基线给一套原创推荐视觉设计，覆盖适用状态。');
     }
-    review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_v2_sketch_review 展示状态草图和本地参考。多状态按标签送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
+    review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_app_workshop（review 为 v2_sketch_review） 展示状态草图和本地参考。多状态按标签送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
   }
   // 接手世界场景时先提示装配方案，避免直接从确认稿逐个生成资源。
   const assembly = visual?.levelAssemblyRequired === true
@@ -107,7 +107,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 恢复 V4 执行时也先读取冻结的逐模型路线，避免按当前可用工具自行切换。
   const modelProduction = visual?.stage === 'V4' && visual.designRoute === 'world-3d'
     && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING'].includes(work.globalState)
-    ? ['调用建模工具前按 skills/app-3d-scene-workflow/SKILL.md#stage-v4 回读 V3 冻结的逐模型路线。未获选择或指定工具无法执行时，暂停相关新制模型并交用户决定。新制外部网格在多视图后用 show_stage5_review 送审主体拆解（model-breakdown），回读当前版本 APPROVED 后再分件制作。']
+    ? ['调用建模工具前按 skills/app-3d-scene-workflow/SKILL.md#stage-v4 回读 V3 冻结的逐模型路线。未获选择或指定工具无法执行时，暂停相关新制模型并交用户决定。新制外部网格在多视图后用 show_app_workshop（review 为 stage5_review） 送审主体拆解（model-breakdown），回读当前版本 APPROVED 后再分件制作。']
     : [];
   return {
     status,

@@ -78,7 +78,7 @@ V1 原型的功能约束可以使用，临时线框和原型截图不能作为�
 
 ## G07 选择 V2 正式稿
 
-**判定** 用 show_v2_sketch_review 审阅文字方案和适用状态草图，出稿前执行 check-visual-draft。正式稿再用 show_stage5_review 的 formal-design 卡确认。
+**判定** 用 show_app_workshop（review 为 v2_sketch_review） 审阅文字方案和适用状态草图，出稿前执行 check-visual-draft。正式稿再用 show_app_workshop（review 为 stage5_review） 的 formal-design 卡确认。
 
 **核对** 草图通过只允许继续出稿，不能作为正式稿的用户确认。
 

@@ -442,7 +442,7 @@ test('App 随机配色使用对应审阅入口，切换风格时保留通用配�
   instance.getNode('style-grid').children[5].firstChild.firstChild.dispatch('change');
   assert.equal(instance.getNode('palette-grid').children[1].firstChild.firstChild.checked, true);
   instance.getNode('random-palette').dispatch('click');
-  assert.match(instance.current().params.content[0].text, /show_stage4_app_style_review/);
+  assert.match(instance.current().params.content[0].text, /show_app_workshop.*stage4_app_style_review/);
   assert.match(instance.current().params.content[0].text, /新增一套 AI 配色/);
   assert.equal(instance.getNode('research-online').textContent, '联网补充参考');
   assert.equal(instance.getNode('random-palette').textContent, '随机配色');

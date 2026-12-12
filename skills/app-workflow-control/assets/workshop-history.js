@@ -1,0 +1,322 @@
+(() => {
+  'use strict';
+
+  const PAGE_SIZE = 10;
+  const stateLabels = {
+    PENDING: '待审阅', APPROVED: '已确认', REJECTED: '已退回', NOT_REQUIRED: '无需审阅',
+    STALE: '已失效', RESET: '已重置', SUPERSEDED: '已有新版',
+  };
+  const mediaTypes = /^(?:image\/(?:png|jpeg|webp|gif)|audio\/(?:wav|mpeg)|video\/(?:webm|mp4)|model\/gltf-binary)$/;
+
+  /** 历史中包含自由输入的原文、反馈和 HTML 原型，统一作为纯文本展示。 */
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  /** 历史操作只涉及浏览和重新读取，不挂载原审阅的编辑器或提交按钮。 */
+  function action(text, run) {
+    const button = element('button', text);
+    button.type = 'button';
+    button.addEventListener('click', run);
+    return button;
+  }
+
+  /** 筛选项存储稳定标识，切换项目后重新生成可见的阶段范围。 */
+  function selector(label, all, choices) {
+    const select = element('select');
+    select.setAttribute('aria-label', label);
+    for (const [value, text] of [['', all], ...choices]) {
+      const option = element('option', text);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = '';
+    return select;
+  }
+
+  /** 不从当前阶段或事件顺序猜测缺失的时间。 */
+  function timestamp(value) {
+    if (!value) return '时间未登记';
+    const time = new Date(value);
+    return Number.isFinite(time.getTime()) ? time.toLocaleString('zh-CN', { hour12: false }) : '时间未登记';
+  }
+
+  /** 当前状态和原决定独立呈现，重置或被替代不会抹去当时的审批结论。 */
+  function badge(record) {
+    const status = stateLabels[record.status] || '状态未登记';
+    const node = element('span', status, 'history-badge');
+    node.setAttribute('data-status', record.status);
+    if (record.decision && record.decision !== record.status && record.decision !== 'PENDING') {
+      node.append(element('span', ' · 原决定 ' + (stateLabels[record.decision] || record.decision)));
+    }
+    return node;
+  }
+
+  /** 选择和文字意见既可来自整条记录，也可来自某一步事件。 */
+  function appendDecision(node, record) {
+    if (record.selectedId) node.append(element('p', '已选 ' + record.selectedId));
+    if (record.feedback) node.append(element('p', record.feedback, 'history-text'));
+    if (record.changes) node.append(disclosure('查看修改项', record.changes));
+  }
+
+  /** 大型布局与动画数据仅在展开时序列化，原型也只作文本展示。 */
+  function disclosure(title, value) {
+    const fields = element('details');
+    fields.append(element('summary', title));
+    fields.addEventListener('toggle', () => {
+      if (fields.open && fields.childElementCount === 1) {
+        const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+        fields.append(element('pre', text, 'history-text'));
+      }
+    });
+    return fields;
+  }
+
+  /** 整体说明和条目正文优先展示，复杂结构可以展开查看归档的全部字段。 */
+  function renderContent(container, record) {
+    const content = record.content;
+    if (record.notice || record.incomplete || !content) {
+      container.append(element('p', record.notice || '原始材料未完整归档，仅展示可核实的记录。', 'workshop-muted'));
+    }
+    if (!content) return;
+    const text = typeof content === 'string' ? content : content.conceptText || content.reviewText
+      || content.designSummary || content.reviewOverview || content.description || content.summary;
+    if (typeof text === 'string') {
+      container.append(element('h4', '送审内容'), element('p', text, 'history-text'));
+    }
+    if (typeof content !== 'object') return;
+    for (const item of Array.isArray(content.items) ? content.items : []) {
+      if (item?.title) container.append(element('h4', item.title));
+      if (item?.description) container.append(element('p', item.description, 'history-text'));
+    }
+    if (content.prototypeHtml) container.append(disclosure('查看原型源码', content.prototypeHtml));
+    for (const note of Array.isArray(content.unavailable) ? content.unavailable : []) {
+      container.append(element('p', note, 'workshop-muted'));
+    }
+    container.append(disclosure('查看完整归档内容', content));
+  }
+
+  /** 只允许显示归档接口返回且与当前附件声明完全匹配的本地媒体。 */
+  function mediaNode(asset, dataUrl) {
+    const prefix = 'data:' + asset.mimeType + ';base64,';
+    if (!mediaTypes.test(asset.mimeType) || typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)
+      || dataUrl.length === prefix.length || /[^A-Za-z0-9+/=]/.test(dataUrl.slice(prefix.length))) {
+      throw new Error('归档媒体无效，无法预览。');
+    }
+    if (asset.mimeType === 'model/gltf-binary') {
+      const canvas = element('canvas');
+      canvas.setAttribute('aria-label', asset.title);
+      return canvas;
+    }
+    const image = asset.mimeType.startsWith('image/');
+    const node = element(image ? 'img' : asset.mimeType.split('/')[0]);
+    if (image) node.alt = asset.title;
+    else {
+      node.setAttribute('aria-label', asset.title);
+      node.controls = true;
+      node.preload = 'metadata';
+    }
+    node.src = dataUrl;
+    return node;
+  }
+
+  /** 全局历史与活动阶段互相独立，只有用户展开或点名某次审阅时才加载归档。 */
+  window.mountWorkshopHistory = function mountWorkshopHistory({ root, callTool, projectPath, snapshot }) {
+    const projectItem = snapshot.current?.path;
+    const scope = projectItem && projectItem !== '@project'
+      ? selector('按审阅范围筛选', '项目审阅', [['@project', '独立实体']]) : null;
+    const stages = (snapshot.stages || []).map(({ id, number, label }) => [id, [number, label].filter(Boolean).join(' · ')]);
+    const stageNames = new Map(stages);
+    const panel = element('details', undefined, 'review-history');
+    const summary = element('summary', '审阅历史');
+    const filters = element('div', undefined, 'history-toolbar');
+    const stage = selector('按阶段筛选', '全部阶段', stages);
+    const status = selector('按记录状态筛选', '全部状态', Object.entries(stateLabels));
+    const notice = element('p', '', 'workshop-muted');
+    notice.setAttribute('role', 'status');
+    const body = element('div', undefined, 'history-body');
+    let offset = 0;
+    let version = 0;
+    let active = false;
+    let player;
+    let viewer;
+    /** 切换记录、筛选和关闭时释放 WebGL 上下文及播放资源。 */
+    function stopPreview() {
+      player?.pause?.();
+      player = null;
+      viewer?.dispose();
+      viewer = null;
+    }
+    if (scope) filters.append(scope);
+    filters.append(stage, status, action('刷新记录', () => list(offset)));
+    panel.append(summary, filters, notice, body);
+    root.replaceChildren(panel);
+
+    /** 未绑定的实体单独存档，不混入已选项目。其他工作项始终以项目选择器为准。 */
+    function read(args) {
+      const workItemPath = scope?.value === '@project' || !projectItem ? '@project' : projectItem;
+      return callTool('read_workshop_history', { projectPath, workItemPath, ...args });
+    }
+
+    /** 切换记录或收起面板时主动停止播放，并令旧请求失效。 */
+    function clear() {
+      stopPreview();
+      body.replaceChildren();
+      notice.textContent = '';
+      return ++version;
+    }
+
+    /** 同名的稿件使用送审时间、工作项和记录编号区分。 */
+    function heading(record) {
+      const container = element('div', undefined, 'history-heading');
+      const title = element('div', undefined, 'history-title');
+      title.append(element('h4', record.title || '未命名审阅'), badge(record));
+      const scope = [stageNames.get(record.stageId) || record.stageId, record.visualStage, record.workItemTitle].filter(Boolean);
+      container.append(title, element('p', scope.join(' · '), 'workshop-muted'),
+        element('p', '送审 ' + timestamp(record.createdAt) + ' · #' + record.id.slice(0, 8), 'workshop-muted'));
+      return container;
+    }
+
+    /** 过滤与翻页均由服务端完成，避免一并传输所有历史正文及其媒体。 */
+    async function list(start) {
+      active = true;
+      const seq = clear();
+      offset = start;
+      filters.hidden = false;
+      notice.textContent = '正在读取审阅历史…';
+      try {
+        const { records, total } = await read({ offset, limit: PAGE_SIZE,
+          ...(stage.value && { stageId: stage.value }), ...(status.value && { status: status.value }) });
+        if (seq !== version) return;
+        if (!Array.isArray(records) || !Number.isSafeInteger(total)) throw new Error('审阅历史列表无效。');
+        if (!records.length && offset && total <= offset) return list(0);
+        if (!records.length) {
+          notice.textContent = stage.value || status.value ? '没有符合筛选条件的记录。' : '暂无审阅历史。';
+          return;
+        }
+        notice.textContent = '第 ' + (offset + 1) + '–' + (offset + records.length) + ' 条，共 ' + total + ' 条';
+        for (const record of records) {
+          const row = element('article', undefined, 'history-row');
+          const view = action('回看', () => open(record.id));
+          view.setAttribute('aria-label', '回看' + record.title + '，' + timestamp(record.createdAt));
+          row.append(heading(record), view);
+          body.append(row);
+        }
+        if (offset || total > records.length) {
+          const nav = element('nav', undefined, 'history-toolbar');
+          nav.setAttribute('aria-label', '审阅历史分页');
+          const previous = action('上一页', () => list(Math.max(0, offset - PAGE_SIZE)));
+          const next = action('下一页', () => list(offset + records.length));
+          previous.disabled = offset === 0;
+          next.disabled = offset + records.length >= total;
+          nav.append(previous, next);
+          body.append(nav);
+        }
+      } catch (error) {
+        if (seq === version) notice.textContent = error.message || '读取失败，请刷新记录。';
+      }
+    }
+
+    /** 音视频与图片只在点选后传输，快速切换附件时只保留最后一次请求。 */
+    function renderAssets(container, record, seq) {
+      const choices = element('div', undefined, 'history-toolbar');
+      const preview = element('div', undefined, 'history-media');
+      let request = 0;
+      for (const asset of record.assets) {
+        if (!mediaTypes.test(asset.mimeType)) {
+          choices.append(element('span', asset.title + '（暂不支持预览）', 'workshop-muted'));
+          continue;
+        }
+        choices.append(action(asset.title || '查看附件', async () => {
+          const pending = ++request;
+          stopPreview();
+          preview.replaceChildren(element('p', '正在读取附件…', 'workshop-muted'));
+          try {
+            const { dataUrl } = await read({ recordId: record.id, assetId: asset.id });
+            if (seq !== version || pending !== request) return;
+            player = mediaNode(asset, dataUrl);
+            player.addEventListener('error', () => {
+              if (seq === version && pending === request) preview.replaceChildren(element('p', '附件无法解码。'));
+            });
+            preview.replaceChildren(player);
+            if (asset.mimeType === 'model/gltf-binary') {
+              if (!window.createV4ModelViewer) throw new Error('模型预览组件不可用。');
+              viewer = window.createV4ModelViewer(player);
+              await viewer.load(dataUrl.split(',')[1]);
+            }
+          } catch (error) {
+            if (seq === version && pending === request) {
+              stopPreview();
+              preview.replaceChildren(element('p', error.message || '读取附件失败。'));
+            }
+          }
+        }));
+      }
+      container.append(element('h4', '归档附件'), choices, preview);
+    }
+
+    /** 可从当前稿件直达该版本，关闭及返回列表都不改变送审状态。 */
+    async function open(recordId, owner) {
+      // 从当前卡直接打开另一范围的记录时，返回列表也应看到该范围的记录。
+      if (scope && owner && (owner === '@project') !== (scope.value === '@project')) {
+        scope.value = owner === '@project' ? '@project' : '';
+        stage.value = status.value = '';
+        offset = 0;
+      }
+      active = true;
+      const seq = clear();
+      panel.open = true;
+      filters.hidden = true;
+      notice.textContent = '正在读取审阅记录…';
+      const back = action('返回记录列表', () => list(offset));
+      body.append(back);
+      panel.scrollIntoView?.({ block: 'nearest' });
+      back.focus?.({ preventScroll: true });
+      try {
+        const { record } = await read({ recordId });
+        if (seq !== version) return;
+        if (!record || record.id !== recordId) throw new Error('返回的审阅版本不匹配。');
+        notice.textContent = '只读回看';
+        const detail = element('article', undefined, 'history-detail');
+        detail.append(heading(record));
+        appendDecision(detail, record);
+        renderContent(detail, record);
+        if (Array.isArray(record.assets) && record.assets.length) renderAssets(detail, record, seq);
+        if (Array.isArray(record.events) && record.events.length) {
+          const events = element('ol');
+          for (const event of record.events) {
+            const item = element('li');
+            item.append(element('span', timestamp(event.at) + ' · ' + (stateLabels[event.status] || '状态未登记')));
+            appendDecision(item, event);
+            events.append(item);
+          }
+          detail.append(element('h4', '状态变更'), events);
+        }
+        body.append(detail);
+      } catch (error) {
+        if (seq !== version) return;
+        notice.textContent = error.message || '读取记录失败。';
+        body.append(action('重试', () => open(recordId)));
+      }
+    }
+
+    /** 项目刷新前释放播放资源和未完成的请求。 */
+    function dispose() {
+      active = false;
+      clear();
+    }
+    scope?.addEventListener('change', () => {
+      stage.value = status.value = '';
+      void list(0);
+    });
+    for (const filter of [stage, status]) filter.addEventListener('change', () => list(0));
+    panel.addEventListener('toggle', () => {
+      if (!panel.open) dispose();
+      else if (!active) void list(offset);
+    });
+    return { open, dispose };
+  };
+})();

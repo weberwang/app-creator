@@ -1,6 +1,8 @@
-import { workshopResourceUri } from './workshop-ui.mjs';
+import { historyTool, readWorkshopHistory } from './workshop-history.mjs';
+import { trackingTools, callTrackingTool } from './workshop-tracking.mjs';
+import { workshopResourceUri, ENTITY_FILE_URI, ENTITY_FILE_EXTENSION } from './workshop-ui.mjs';
 import { readFile } from 'node:fs/promises';
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
@@ -21,9 +23,8 @@ import { callGameBalanceEdit, gameBalanceTools, GAME_BALANCE_UI, OPEN_GAME_BALAN
 /** 工坊在项目聊天中打开，实体也可以从原生文件进入。 */
 export const SHOW_APP_WORKSHOP = 'show_app_workshop';
 export const PROJECT_WORKSHOP_UI = { resourceUri: workshopResourceUri('project-workshop.html') };
-export const ENTITY_FILE_URI = workshopResourceUri('entity-file.html');
+export { ENTITY_FILE_URI, ENTITY_FILE_EXTENSION };
 export const ENTITY_FILE_TOOL = 'open_v1_entity_file';
-export const ENTITY_FILE_EXTENSION = '.appentity';
 const READ_WORKSHOP = 'read_app_workshop';
 export const READ_WORKSHOP_STAGE = 'read_app_workshop_stage';
 const PREVIEW_RESET = 'preview_app_workshop_reset';
@@ -36,10 +37,11 @@ const workItemPathInput = { type: 'string', description: '需要展示的项目�
 
 /** 项目工坊的首次打开、刷新和预览都接收明确的项目目录。 */
 export const appWorkshopTools = [
+  ...trackingTools, historyTool,
   {
     name: SHOW_APP_WORKSHOP,
     title: '打开当前项目的工作流',
-    description: '仅在用户要求总览或需要跨阶段查看、重置、平台操作时打开。单项审阅使用对应局部卡，阶段 4 图稿使用 show_art_review。',
+    description: '打开当前项目的工坊，按实际送审状态定位审阅、查看历史或操作平台。',
     inputSchema: {
       type: 'object', required: ['projectPath'],
       properties: { projectPath: projectPathInput, workItemPath: workItemPathInput }, additionalProperties: false,
@@ -293,7 +295,14 @@ async function readWorkshopView(uri) {
     readFile(new URL('../../assets/workshop-card-actions.js', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-stage-overview.html', import.meta.url), 'utf8'),
   ]);
-  const overview = dashboard.replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseStyle}</style><script>${cardActions}\n${releaseScript}</script>`)
+  const [trackingStyle, trackingScript] = await Promise.all(['css', 'js'].map((extension) =>
+    readFile(new URL('../../assets/workshop-tracking.' + extension, import.meta.url), 'utf8')));
+  const [historyStyle, historyScript] = await Promise.all(['css', 'js'].map((extension) =>
+    readFile(new URL('../../assets/workshop-history.' + extension, import.meta.url), 'utf8')));
+  // 构建产物内复用 V4 离线查看器，历史模型无需重新签发审阅令牌。
+  const bundle = new URL('../../assets/v4-model-viewer.bundle.js', import.meta.url);
+  const viewer = existsSync(bundle) ? (await readFile(bundle, 'utf8')).replace(/<\/script/gi, '<\\/script') : '';
+  const overview = dashboard.replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseStyle}\n${trackingStyle}\n${historyStyle}</style><script>${viewer}\n${historyScript}\n${trackingScript}\n${cardActions}\n${releaseScript}</script>`)
     .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', () => `<script>${imageScript}</script>`)
     .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => stageOverview);
   const text = shell.replace('<!-- APP_WORKSHOP_VIEW -->', () => overview)
@@ -320,6 +329,8 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal)
     return callGameBalanceEdit(name, args, signal);
   }
   const root = workshopProject(projectPath);
+  if (name === historyTool.name) return readWorkshopHistory({ ...args, projectPath: root });
+  if (trackingTools.some((tool) => tool.name === name)) return callTrackingTool(name, { ...args, projectPath: root });
   if (name === OPEN_GAME_BALANCE) return openGameBalance(root, args);
   if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);
   if (platformReleaseTools.some((tool) => tool.name === name)) return callPlatformReleaseTool(root, name, args, signal);

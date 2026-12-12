@@ -1,3 +1,4 @@
+import { recordWorkshopHistory } from './workshop-history.mjs';
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
 import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
 import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-preview.mjs';
+import { readV4Media } from './v4-media-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { validateStage4ArtReview } from './stage4-art-review.mjs';
@@ -38,6 +40,7 @@ const READ = 'read_stage5_review';
 const SUBMIT = 'submit_stage5_review';
 const IMAGE = 'read_stage5_review_image';
 const MODEL = 'read_stage5_review_model';
+const MEDIA = 'read_stage5_review_media';
 const FRAME = 'read_v4_animation_frame';
 const EXPORT_ANIMATION = 'export_v4_animation_atlas';
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
@@ -81,7 +84,7 @@ export const stage5ReviewTools = [
   },
   {
     name: SHOW_ART, title: '审阅当前图稿',
-    description: '只打开阶段 4 指定清单的局部卡片，用于三张风格草图选稿、整组角色设定或视觉代表稿复审。草图和角色图直接在原卡提交修改意见，修订后沿用原审阅标识重新送审。',
+    description: '定位工坊阶段 4 的指定清单，用于三张风格草图选稿、整组角色设定或视觉代表稿复审。草图和角色图直接在原卡提交修改意见，修订后沿用原审阅标识重新送审。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -104,7 +107,7 @@ export const stage5ReviewTools = [
   })),
   {
     name: SHOW_ASSETS, title: '展示 V4 正式资产审阅',
-    description: '从当前工作项展示本批每一张正式图片和每个 3D 模型。',
+    description: '按批审阅图片、模型及音视频。音视频项使用 media: {path, sha256}，支持不超过 8 MiB 的 WAV、MP3、MP4 或 WebM。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: V4_ASSET_UI },
   },
@@ -143,14 +146,17 @@ export const stage5ReviewTools = [
     },
     annotations: { readOnlyHint: true }, _meta: appOnly,
   },
-  {
-    name: MODEL, title: '读取 V4 模型预览', description: '按卡片令牌读取同一审阅项的本地 GLB。',
+  ...[
+    [MODEL, '读取 V4 模型预览', '按卡片令牌读取同一审阅项的本地 GLB。'],
+    [MEDIA, '读取 V4 音视频预览', '只读取本轮审阅项中已核验的本地音视频。'],
+  ].map(([name, title, description]) => ({
+    name, title, description,
     inputSchema: {
       type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, itemId: { type: 'string' } },
       required: ['token', 'itemId'], additionalProperties: false,
     },
     annotations: { readOnlyHint: true }, _meta: appOnly,
-  },
+  })),
   {
     name: FRAME, title: '读取 V4 动画帧', description: '读取帧动画卡片当前来源中的单帧。',
     inputSchema: {
@@ -269,11 +275,16 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
       if (manifest.kind !== 'asset-review') throw new WorkflowError('正式模型预览须使用 V4 正式资产卡片');
       if (verifyFiles) readModelBytes(repo, item.model);
     }
+    if (item.media !== undefined) {
+      if (manifest.kind !== 'asset-review') throw new WorkflowError('音视频预览须使用 V4 正式资产卡片');
+      if (verifyFiles) readV4Media(repo, item.media);
+    }
     const artifacts = reviewArtifacts(repo, item, verifyFiles);
     const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles);
     return { id, title: item.title, ...(item.description !== undefined
       ? { description: item.description, descriptionHtml: renderWorkshopMarkdown(item.description) } : {}),
       hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
+      ...(item.media !== undefined && { hasMedia: true }),
       ...(artifacts && { artifacts }), ...(children && { children }) };
   });
   // 首项固定为总图，沿用卡片默认预览及提交时的工件摘要核验。
@@ -344,7 +355,7 @@ function panelState(binding, content, slot, token) {
   const v3 = content.v3?.elements ? { ...content.v3, elements: content.v3.elements.map((entry) => ({
     ...entry, ...(entry.description !== undefined && { descriptionHtml: renderWorkshopMarkdown(entry.description) }),
   })) } : content.designSource ? { ...content.v3, design: content.designSource.preview } : content.v3;
-  return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind,
+  return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind, reviewId: binding.reviewId,
     projectPath: binding.repo, workItemPath: binding.workItemPath,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
@@ -484,6 +495,16 @@ async function setFormalImageDimensions(repo, content) {
   }
 }
 
+/** 每个批次仅首次送审冻结材料，决定和纯文字返修追加到当前版本。 */
+async function archiveDelivery(binding, slot, panel, viewOnly = false) {
+  const historyId = await recordWorkshopHistory(binding.repo, {
+    workItemPath: binding.workItemPath, kind: binding.kind, title: panel.title, batchId: binding.reviewId,
+    visualStage: /^V[1-5]$/.test(binding.stage) ? binding.stage : undefined,
+    version: slot.generation, snapshot: panel, viewOnly, changes: panel.changes ?? panel.exported?.edits,
+  });
+  return viewOnly ? { ...panel, historyId } : panel;
+}
+
 /** 展示时锁定当前版本；切换回旧清单也必须使用新一代令牌。 */
 async function show(repo, args, signal, kind, reopen = false) {
   const root = projectRoot(args.projectPath ?? repo);
@@ -493,14 +514,16 @@ async function show(repo, args, signal, kind, reopen = false) {
     const { binding, content } = loadCurrent(root, { ...args, projectPath: root }, kind);
     if (!kind && EVIDENCE_KINDS.includes(binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
     if (!kind && content.v3) throw new WorkflowError('V3 拆解和布局须通过各自的专用审阅卡片展示');
-    if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片和模型须使用 V4 正式资产卡片');
+    if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V4 正式资产卡片');
     if (!kind && content.animation) throw new WorkflowError('帧动画须使用 V4 专用审阅卡片');
     if (kind === 'asset-review') await setFormalImageDimensions(root, content);
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
     let slot = currentSlot(binding);
     if (!slot && reopen) throw new WorkflowError('审阅已变化，请刷新工坊');
     if (!slot) {
+      // 工程、集成的人工审阅是条件门禁。清单被覆盖或删除后仍须识别已送审的当前范围。
       slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
+        ...(['foundation-review', 'cross-module-review'].includes(binding.kind) && { reviewKind: binding.kind, reviewId: binding.reviewId }),
         ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
       await atomicWriteJson(root, slotPath(binding), slot);
     }
@@ -508,7 +531,8 @@ async function show(repo, args, signal, kind, reopen = false) {
     if (animation) await verifyApprovedAnimation(binding, slot, panel);
     signal?.throwIfAborted();
     const token = reopen ? saveMemoryReviewToken({ ...binding, generation: slot.generation }) : saveBinding({ ...binding, generation: slot.generation });
-    return { ...panel, token, ...(animation && { animation }) };
+    const snapshot = { ...panel, token, ...(animation && { animation }) };
+    return reopen ? snapshot : archiveDelivery(binding, slot, snapshot, true);
   };
   return reopen ? open() : withWorkLock(root, workItemPath, open);
 }
@@ -694,7 +718,7 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work, { pha
         ? EVIDENCE_STAGES[record.stage].stageId : 'scene-production';
       if (!Object.hasOwn(EVIDENCE_STAGES, record.stage) && !Object.hasOwn(KINDS, record.stage)) continue;
       const row = {
-        id: slot.slotKey, title: manifest?.title || record.reviewId, phaseId,
+        id: slot.slotKey, title: manifest?.title || record.reviewId, phaseId, reviewVersion: slot.generation,
         ...(/^V[1-5]$/.test(record.stage) && { visualStage: record.stage }),
         kind: record.kind, reviewId: record.reviewId, decision: decision?.decision ?? 'PENDING',
         ...(decision?.feedback && { feedback: decision.feedback }),
@@ -738,6 +762,7 @@ export async function resetGenericWorkshopReview(repo, workItemPath, work, row) 
   const old = readJson(repo, path, '审阅槽');
   await atomicWriteJson(repo, path, { schemaVersion: old.schemaVersion, slotKey: old.slotKey,
     generation: randomUUID(), manifestRef: old.manifestRef,
+    ...(old.reviewKind && { reviewKind: old.reviewKind, reviewId: old.reviewId }),
     ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) });
 }
 
@@ -778,11 +803,13 @@ async function submit(args, signal) {
         || (existing.selectedId ?? '') !== (selectedId ?? '')
         || existing.exportRef?.sha256 !== exportRef?.sha256
         || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本');
-      return panelState(current, content, slot, args.token);
+      return archiveDelivery(current, slot, panelState(current, content, slot, args.token));
     }
-    // 资产纯文字返修只交给当前对话，下一版再次送审，无需产生决定文件。
+    // 纯文字返修保留在历史中，不生成可用于阶段放行的决定文件。
     if (current.kind === 'asset-review' && args.decision === 'REJECTED' && !changes.length && !selectedId && !exportRef) {
-      return { ...panelState(current, content, slot, args.token), decision: 'REJECTED', feedbackOnly: true, feedback };
+      return archiveDelivery(current, slot, {
+        ...panelState(current, content, slot, args.token), decision: 'REJECTED', feedbackOnly: true, feedback,
+      });
     }
     const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
       workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
@@ -801,7 +828,7 @@ async function submit(args, signal) {
     const bytes = readFileSync(repoPath(current.repo, path).absolute);
     slot.decisionRef = { path, sha256: digest(bytes) };
     await atomicWriteJson(current.repo, slotPath(current), slot);
-    const result = panelState(current, content, slot, args.token);
+    const result = await archiveDelivery(current, slot, panelState(current, content, slot, args.token));
     if (args.decision === 'APPROVED') {
       try {
         // 新决定已经持久化，清理仅处理同一审阅且未被其他记录引用的旧决定。
@@ -855,6 +882,15 @@ function readModel(args) {
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
   if (!item?.model) throw new WorkflowError('当前审阅项没有模型预览');
   return { mimeType: 'model/gltf-binary', data: readModelBytes(current.repo, item.model).toString('base64') };
+}
+
+/** 只按已冻结条目读取，避免把任意本地路径交给播放器。 */
+function readMedia(args) {
+  const { current, content } = boundState(readBinding(args.token), false);
+  const item = content.manifest.items.find((entry) => entry.id === args.itemId);
+  if (!item?.media) throw new WorkflowError('当前审阅项没有音视频预览');
+  const { bytes, mimeType } = readV4Media(current.repo, item.media);
+  return { mimeType, data: bytes.toString('base64') };
 }
 
 /** 导出绑定当前送审版本及其令牌代次，其他工作项或旧导出不能用来确认。 */
@@ -920,6 +956,7 @@ export function callStage5ReviewTool(repo, name, args, signal) {
   if (name === SUBMIT) return submit(args, signal);
   if (name === IMAGE) return readImage(args);
   if (name === MODEL) return readModel(args);
+  if (name === MEDIA) return readMedia(args);
   if (name === FRAME) return readFrame(args);
   if (name === EXPORT_ANIMATION) return exportAnimation(args, signal);
   throw new WorkflowError('未知阶段 5 审阅工具');

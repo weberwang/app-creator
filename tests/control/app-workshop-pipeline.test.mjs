@@ -48,7 +48,8 @@ function resetTool(repo, operation, args) {
 
 /** 先取得真实总览会话，再发出依赖该会话身份的卡内调用。 */
 async function withWorkshopMcp(repo, run) {
-  const child = spawn(process.execPath, [MCP], { cwd: repo, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const child = spawn(process.execPath, [MCP], { cwd: repo, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
+    env: { ...process.env, WORKSHOP_REVIEW_TABS_DIR: process.env.WORKSHOP_REVIEW_TABS_DIR ?? join(repo, 'tabs') } });
   const exited = once(child, 'exit');
   const reader = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let id = 0;
@@ -941,8 +942,8 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
     assert.deepEqual(tools.find((tool) => tool.name === name)._meta.ui.visibility, ['app']);
   }
   assert.ok(!tools.some(({ name }) => ['open_workshop_editor', 'read_workshop_editor_handoff'].includes(name)));
-  assert.equal(entry.title, '打开当前项目的工作流');
-  assert.ok(entry.inputSchema.required.includes('projectPath'));
+  assert.equal(entry.title, '应用创作工坊');
+  assert.ok(entry.inputSchema.properties.review.enum.includes('stage5_review'));
   assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v2/project-workshop.html');
   assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v2/project-workshop.html');
   assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
@@ -957,4 +958,43 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   assert.match(replies.get(11).contents[0].text, /apply_app_workshop_review_reset/);
   assert.match(replies.get(11).contents[0].text, /open_workshop_inline_review/);
   assert.doesNotMatch(replies.get(11).contents[0].text, /open_workshop_editor/);
+});
+
+test('统一入口在当前工坊送审、恢复和提交立项，拒绝跨用途参数及过期入口', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'PROJECT', stack: 'threejs', id: 'unified' });
+  const previous = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+  process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(repo, 'stage1-tokens');
+  t.after(() => {
+    if (previous === undefined) delete process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+    else process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = previous;
+    return rm(repo, { recursive: true, force: true });
+  });
+  await withWorkshopMcp(repo, async (call) => {
+    const target = { projectPath: repo, workItemPath: workPath };
+    const args = { ...target, review: 'stage1_concept_review', conceptText: '## 玩法\n沿着山谷收集萤火。\n\n## 目标\n照亮山间小路。' };
+    assert.equal((await call('show_app_workshop', { ...args, manifestPath: 'wrong.json' })).isError, true);
+    const first = await call('show_app_workshop', args);
+    assert.equal(first.isError, undefined, first.content[0].text);
+    const { editorSession, focusReviewId, reviewEntries } = first.structuredContent;
+    assert.equal(reviewEntries[0].stageId, 'commercial-initiation');
+    const open = { editorId: editorSession, workItemPath: workPath, reviewId: focusReviewId };
+    const refreshed = await call('read_app_workshop', target);
+    assert.equal(refreshed.structuredContent.reviewEntries[0].id, focusReviewId);
+    // 另一个连接没有原进程的索引，必须由阶段记录恢复内联正文。
+    await withWorkshopMcp(repo, async (resume) => {
+      const overview = await resume('show_app_workshop', target);
+      const phase = await resume('read_app_workshop_stage', { ...target, stageId: 'commercial-initiation' });
+      const record = phase.structuredContent.reviews.find((entry) => entry.openable);
+      const restored = await resume('open_workshop_inline_review', {
+        editorId: overview.structuredContent.editorSession, workItemPath: workPath, reviewId: record.id });
+      assert.equal(restored.structuredContent?.snapshot.conceptText, args.conceptText, restored.content[0].text);
+    });
+    const { snapshot } = (await call('open_workshop_inline_review', open)).structuredContent;
+    assert.equal(snapshot.items.length, 2);
+    assert.equal(snapshot.tabReview.token, snapshot.token);
+    const submit = await call('call_workshop_inline_review', { editorId: snapshot.editorSession,
+      name: 'submit_stage1_concept_review', arguments: { token: snapshot.token, decision: 'APPROVED' } });
+    assert.equal(submit.isError, undefined, submit.content[0].text);
+    assert.equal((await call('open_workshop_inline_review', open)).isError, true);
+  });
 });

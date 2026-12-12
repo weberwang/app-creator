@@ -4,7 +4,7 @@
 
 ## 游戏风格方案生成前
 
-首次调用 `show_stage4_style_review` 时只传工作项和适用的项目路径，等待用户选择。收到 `stage4-style-source` 后读取 `payload.context.keywords`。此时还没有方案，无需核对方案摘要。
+默认根据现有资料生成方案并直接送审。只有需要用户指定参考来源时，才调用 `show_app_workshop`（`review: "stage4_style_review"`）省略方案路径，等待用户选择。收到 `stage4-style-source` 后读取 `payload.context.keywords`。此时还没有方案，无需核对方案摘要。
 
 - 有关键词时，仅将其用作检索词，结合游戏题材与镜头搜索公开美术参考。不要发送私有文档、内部路径或未公开项目信息。记录可核实的来源、查询日期、可借鉴特征和适用理由。若搜索不可用或无有效结果，说明情况并根据已有资料推理。
 - 关键词为空表示用户选择按文档推理。直接使用已有参考图、GDD、技术方案与视觉 brief，不联网。
@@ -21,7 +21,7 @@
 
 1. **核对当前版本。** 消息的 JSON `action` 为 `stage4-online-reference` 或 `v2-online-reference`。阶段 4 按项目、工作项和方案路径调用相应 `read_stage4_style_review` 或 `read_stage4_app_style_review`，核对 `PENDING` 与 `proposalSha256`。V2 读取实际工作项，核对正式 V2、`displayPlanDraftRef` 的路径和摘要、`displayPlanDraftRevision` 与消息中的 `planRef`、`reviewVersion` 一致，并确认当前无已登记的草图决定。核对所选 `state` 仍存在。若请求已过期，展示当前版本；已有确认继续有效。
 2. **按当前目标查找。** 游戏阶段 4 根据题材、实际镜头、核心玩法、目标平台和制作预算，查找能改善或拓展当前方向的公开参考，同时补齐适用的调研缺口。优先比较轮廓、媒介、材质或光影怎样影响玩法可读性。非游戏阶段 4 优先查当前方案缺口和相关案例。V2 只查所选显示状态的布局、操作对象或反馈。查询使用公开描述，项目路径、内部文件和未公开信息留在本地。阅读实际来源，保留链接、查询日期、观察和适用依据。
-3. **写回并展示。** 写入前重新核对方案摘要和审阅状态。阶段 4 将新增结论和仍有效的结论写入新版本调研清单，更新当前方案的 `visualResearchRef`。游戏把实际采用的特征与来源写入本版画面风格方案，更新相应理由。非游戏按有效选择保存 `previewChoice: {styleId,presentationId,paletteId}`，适用时保留用户的 `customDirection`。再用原阶段 4 工具展示新卡。V2 更新当前未确认文字方案的 `referenceNotes`，只修改确受影响的草图，再用 `show_v2_sketch_review` 重新展示。用户在更新后的卡片决定是否采用。若没有可用的新证据，保留当前资料和确认状态，说明缺口并重新展示。
+3. **写回并展示。** 写入前重新核对方案摘要和审阅状态。阶段 4 将新增结论和仍有效的结论写入新版本调研清单，更新当前方案的 `visualResearchRef`。游戏把实际采用的特征与来源写入本版画面风格方案，更新相应理由。非游戏按有效选择保存 `previewChoice: {styleId,presentationId,paletteId}`，适用时保留用户的 `customDirection`。再用原阶段 4 工具展示新卡。V2 更新当前未确认文字方案的 `referenceNotes`，只修改确受影响的草图，再用 `show_app_workshop`（`review: "v2_sketch_review"`） 重新展示。用户在更新后的卡片决定是否采用。若没有可用的新证据，保留当前资料和确认状态，说明缺口并重新展示。
 
 ### 游戏方案采用的联网画法
 

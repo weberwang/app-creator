@@ -874,7 +874,7 @@
           proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
           styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
           ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
-        const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_stage4_app_style_review 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
+        const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_app_workshop（review 为 stage4_app_style_review） 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
         waitingForPalette = true;

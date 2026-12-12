@@ -1,3 +1,4 @@
+import { resetHistory } from './workshop-history.mjs';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -166,6 +167,11 @@ export async function applyWorkshopReset(projectPath, token, signal) {
     await commitWorkshopReset(repo, preview.input.workItemPath, snapshot.plan);
     const moved = moveResetFiles(repo, recoveryPath, snapshot, entries);
     const warnings = [...snapshot.warnings, ...moved.skipped.map(({ path, reason }) => `${path}：${reason}`)];
+    try {
+      await resetHistory(repo, preview.input.workItemPath, { stages: snapshot.plan.affectedStages, reason: preview.input.reason });
+    } catch (error) {
+      warnings.push('已回退阶段，历史状态登记失败：' + error.message);
+    }
     if (recoveryPath) {
       try {
         await atomicWriteJson(repo, `${recoveryPath}/result.json`, moved);

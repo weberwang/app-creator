@@ -4,7 +4,7 @@
     "app-creator-workshop": {
       "type": "stdio",
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/skills/app-workflow-control/scripts/module-entity-review-mcp.mjs"]
+      "args": ["${PLUGIN_ROOT}/skills/app-workflow-control/scripts/module-entity-review-mcp.mjs", "--compact-tools"]
     }
   }
 }

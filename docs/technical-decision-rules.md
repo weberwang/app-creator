@@ -176,7 +176,7 @@
 | G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为和全局视觉基线独立形成文字方案及视觉设计。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
 | G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 全部适用要素、功能、状态、流程、步骤、转换及进度登记正式稿和目标引用。 | 多状态核对 displayPlanReviewRef，多个条目可共用一张稿。 |
 | G06 | 验 | [二维场景包含多个目标](../skills/app-creator-workflow/references/decision-g.md#decision-g06) | 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际摘要。 | 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。 |
-| G07 | 审 | [选择 V2 正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | 用 show_v2_sketch_review 审阅文字方案和适用状态草图，出稿前执行 check-visual-draft。正式稿再用 show_stage5_review 的 formal-design 卡确认。 | 草图通过只允许继续出稿，不能作为正式稿的用户确认。 |
+| G07 | 审 | [选择 V2 正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | 用 show_app_workshop（review 为 v2_sketch_review） 审阅文字方案和适用状态草图，出稿前执行 check-visual-draft。正式稿再用 show_app_workshop（review 为 stage5_review） 的 formal-design 卡确认。 | 草图通过只允许继续出稿，不能作为正式稿的用户确认。 |
 | G08 | 验 | [V3 图片拆解后进入布局](../skills/app-creator-workflow/references/decision-g.md#decision-g08) | 需要编号图片拆解的路线先确认拆解，再以同一目标与已批准版本作为布局审阅依据。 | 已选 Figma 节点充分表达结构时沿用其合同，避免重复要求图片拆解。 |
 | G09 | 验 | [拆解后无保留元素](../skills/app-creator-workflow/references/decision-g.md#decision-g09) | 确无需保留的拆解元素时显式填写空 elements 和 noElementsReason，并在对应布局范围保留空节点。 | 空清单必须有实际记录和理由，缺记录不能等同于空清单。 |
 | G10 | 验 | [同一工作项有多张正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g10) | 按适用图片拆解合同逐张确认正式稿拆解，单目标路线的附加稿另登记确认引用。 | 纯三维世界的无图空间和模型沿其专用合同，不能强加图片拆解。 |

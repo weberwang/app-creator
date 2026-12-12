@@ -142,7 +142,7 @@
 
 ## 展示实体审阅卡片
 
-先按[送审前去重与增量确认](workflow.md#v1-review-deduplication)核对实体定义和引用。按 [D17](#module-entity-incremental-review)确定需要送审时，对当前模块调用一次 `show_v1_entity`。按项目根目录传入相对路径 `planPath` 和 `reviewPath`。在 Orca 首次读取和送审时还要传入项目绝对路径 `projectPath`，送审时按 [Orca 聊天审阅](../../app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)绑定当前聊天。给 `show_v1_entity` 传入已有模块 `linkToken` 时，项目和实体范围随令牌一起恢复。审阅记录放在当前工作项的证据目录。
+先按[送审前去重与增量确认](workflow.md#v1-review-deduplication)核对实体定义和引用。按 [D17](#module-entity-incremental-review)确定需要送审时，对当前模块调用一次 `show_app_workshop`（`review: "v1_entity"`）。按项目根目录传入相对路径 `planPath` 和 `reviewPath`。在 Orca 首次读取和送审时还要传入项目绝对路径 `projectPath`，送审时按 [Orca 聊天审阅](../../app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)绑定当前聊天。给 `show_app_workshop`（`review: "v1_entity"`） 传入已有模块 `linkToken` 时，项目和实体范围随令牌一起恢复。审阅记录放在当前工作项的证据目录。
 
 切到对应标签查看实体的简要说明和属性表。可在表内修改或删除属性，在表下用自然语言保存新增属性请求，或删除当前实体。各实体的草稿和待回写状态独立，回写前可撤销请求。点「确认」交接待回写的请求。需要修改实体说明或新增实体时，可在聊天中调用 `request_v1_entity_decision` 打开 Codex 原生表单，等待用户答复。
 

@@ -8,7 +8,8 @@ import { advanceProjectReviewStage } from '../../skills/app-workflow-control/scr
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
-import { PRD_SECTION_TITLES, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
+import { prdSections } from './stage2-gdd-fixture.mjs';
+import { productFinalSections, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
 import { createFixture, put, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
@@ -28,7 +29,7 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: first.decisionRef, ...await projectGrillingFixture(repo, workPath, first) });
   await put(repo, 'journey.drawio', '<mxfile><diagram>流程</diagram></mxfile>');
   await put(repo, 'journey.png', syntheticDesignPng('流程', 6, 6));
-  const sections = Object.entries(PRD_SECTION_TITLES).map(([kind, title]) => `## ${title}\n\n方案。${kind === 'prd-user-journey'
+  const sections = prdSections.map(([kind, title]) => `## ${title}\n\n方案。${kind === 'prd-user-journey'
     ? '\n\n[审阅图源文件](journey.drawio)\n[审阅图预览](journey.png)' : ''}`);
   const briefPath = await put(repo, 'requirements.md', [...sections, '## 用户问题与产品价值\n\n产品价值。'].join('\n\n'));
   /** 通过正式卡片完成真实决定。 */
@@ -38,7 +39,7 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   }
   const mode = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind: 'monetization', briefText: '本版暂无商业化。' });
   await callStage2ReviewTool(repo, 'submit_stage2_review', { token: mode.token, decision: 'APPROVED', selectedId: 'none' });
-  for (const kind of [...Object.keys(PRD_SECTION_TITLES), PRD_FINAL_REVIEW]) {
+  for (const kind of [...Object.keys(productFinalSections(PRD_FINAL_REVIEW)), PRD_FINAL_REVIEW]) {
     const result = await approve(2, callStage2ReviewTool, { kind, briefPath });
     if (kind === PRD_FINAL_REVIEW) await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
   }

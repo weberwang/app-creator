@@ -31,10 +31,10 @@ const reviewActions = {
   [SKETCH]: ['submit_v2_sketch_review'],
   'stage5-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
   'v3-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
-  'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model'],
+  'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model', 'read_stage5_review_media'],
   'v4-frame-animation.html': ['submit_stage5_review', 'read_v4_animation_frame', 'export_v4_animation_atlas'],
 };
-const projectActions = ['read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply,
+const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply,
   'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
 
 /** Orca 卡片沿用各阶段工具，只增加逐次调用的聊天绑定，并由右侧面板承载。 */
@@ -126,6 +126,12 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
     }
     return dispatch(name, args);
   }
+  // 跟踪记录可以在同项目模块间切换，不允许另一个项目复用当前卡片的写入范围。
+  if (['read_workshop_tracking', 'save_workshop_tracking'].includes(name) && session.snapshot?.current
+    && args.projectId !== session.snapshot.current.projectId) throw new WorkflowError('跟踪操作超出当前项目范围');
+  if (name === 'read_workshop_history' && args.workItemPath !== '@project'
+    && !session.snapshot?.workItems?.some((item) => item.path === args.workItemPath
+      && item.projectId === session.snapshot.current?.projectId)) throw new WorkflowError('审阅历史超出当前项目范围');
   const supported = scope.view === PROJECT ? authorizeProject(scope, name, args)
     : !scope.readOnly && args.token === scope.token && (reviewActions[scope.view].includes(name)
       || (scope.view !== ENTITY && name === 'save_workshop_review_tab'));
@@ -199,7 +205,7 @@ function canHandoffResearch(view, instruction, context, snapshot) {
     && instruction === '请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。';
   // 游戏配色随整套方案反馈修订，只有 App 卡可以单独生成候选。
   const palette = view === 'stage4-app-style-review.html' && context.action === undefined
-    && instruction === '请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_stage4_app_style_review 在当前对话重新打开卡片。';
+    && instruction === '请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_app_workshop（review 为 stage4_app_style_review） 在当前对话重新打开卡片。';
   const fields = ['action', 'projectPath', 'workItemPath', 'proposalPath', 'proposalSha256',
     'styleId', 'presentationId', 'paletteId', 'customDirection'];
   return (online || palette) && context.projectPath === snapshot.projectPath && context.workItemPath === snapshot.workItemPath

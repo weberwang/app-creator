@@ -396,6 +396,41 @@ test('缩略预览单独标注正式图片的真实尺寸和预览尺寸', async
   assert.equal(instance.getNode('image-size').textContent, '查看预览原始尺寸');
 });
 
+test('V4 音视频仅加载当前项，切换暂停播放并将时间点加入整批意见', async () => {
+  const instance = await panel();
+  const { getNode, deliver, current } = instance;
+  await open(instance, sample({ stage: 'V4', kind: 'asset-review', mode: 'all', items: [
+    { id: 'spark', title: '星光', hasMedia: true }, { id: 'music', title: '音乐', hasMedia: true },
+  ] }));
+  const first = current();
+  assert.equal(first.params.name, 'read_stage5_review_media');
+  getNode('item-nav').children[1].dispatch('click');
+  const second = current();
+  assert.equal(second.params.arguments.itemId, 'music');
+  await deliver({ id: first.id, result: { structuredContent: { mimeType: 'video/mp4', data: 'AQID' } } });
+  assert.equal(getNode('media-frame').children.length, 0);
+  await deliver({ id: second.id, result: { structuredContent: { mimeType: 'audio/mpeg', data: 'BAUG' } } });
+  const [audio] = getNode('media-frame').children;
+  assert.equal(audio.src, 'data:audio/mpeg;base64,BAUG');
+  let paused = 0;
+  audio.pause = () => { paused++; };
+  audio.readyState = 1;
+  audio.currentTime = 1.25;
+  audio.dispatch('loadedmetadata');
+  getNode('media-loop').checked = true;
+  getNode('media-loop').dispatch('change');
+  assert.equal(audio.loop, true);
+  getNode('media-mark').dispatch('click');
+  assert.equal(paused, 1);
+  getNode('feedback').value += '降低音量';
+  getNode('item-nav').children[0].dispatch('click');
+  assert.equal(paused, 2);
+  assert.equal(audio.src, undefined);
+  getNode('approve').dispatch('click');
+  assert.equal(current().params.arguments.feedback, '[音乐 · music · 1.250 秒] 降低音量');
+  assert.equal(current().params.arguments.decision, 'REJECTED');
+});
+
 test('模型从宿主按需读取，重置视角并在切换条目时释放资源', async () => {
   const states = [];
   const instance = await panel(() => {

@@ -10,7 +10,7 @@
 
 ## 送审卡片
 
-先用 `show_v3_decomposition_review` 确认编号拆解，再用 `show_v3_layout_review` 展示带布局树和锚点的[布局卡片](../../app-workflow-control/references/stage5-review-cards.md#v3-layout-review)。展示标准布局 PNG，把布局节点、决策、生成结果和上游参考作为关联工件。读取卡片中调整的父级、停靠和相对尺寸，写入适用领域输入后重生成，再用新图取得独立布局确认。
+先用 `show_app_workshop`（`review: "v3_decomposition_review"`） 确认编号拆解，再用 `show_app_workshop`（`review: "v3_layout_review"`） 展示带布局树和锚点的[布局卡片](../../app-workflow-control/references/stage5-review-cards.md#v3-layout-review)。展示标准布局 PNG，把布局节点、决策、生成结果和上游参考作为关联工件。读取卡片中调整的父级、停靠和相对尺寸，写入适用领域输入后重生成，再用新图取得独立布局确认。
 
 ## 数据和安全边界
 

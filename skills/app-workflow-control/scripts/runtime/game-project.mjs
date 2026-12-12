@@ -7,7 +7,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stac
 import { response } from './responses.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
-import { GDD_FINAL_REVIEW, GDD_SECTION_TITLES, PRODUCT_REVIEW_TITLES, productReviewSource } from './product-spec-review.mjs';
+import { GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productReviewSource } from './product-spec-review.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
@@ -41,9 +41,9 @@ export function planGameProjectReturn(work, returnTo, reason) {
 /** 为进度查询提供当前游戏阶段的下一步，无需探测或构建工程。 */
 function gameStageNext(work) {
   if (work.globalState === 'COMPLETE') return '按技术方案进入阶段 4';
-  if (work.stageId === PROJECT_STAGES[0]) return '用 show_stage1_concept_review 展示玩法题材构想，用户确认后完成一次 Grilling，再提交 game-stage';
+  if (work.stageId === PROJECT_STAGES[0]) return '用 show_app_workshop（review 为 stage1_concept_review） 展示玩法题材构想，用户确认后完成一次 Grilling，再提交 game-stage';
   if (work.stageId === PROJECT_STAGES[1]) return '确认本版盈利模式，逐项审阅 GDD 并确认持续游玩设计，最后实际试玩完整 HTML 原型，再提交 game-stage';
-  return '走查模块接口、全局数据权威、公共宿主和验证交接，用 show_stage3_review 送审确认，再提交 game-stage';
+  return '走查模块接口、全局数据权威、公共宿主和验证交接，用 show_app_workshop（review 为 stage3_review） 送审确认，再提交 game-stage';
 }
 
 /** 只检查已提交的上游事实，游戏 PROJECT 不使用生产工作项的工程门。 */
@@ -131,15 +131,15 @@ function checkCardApproval(repo, work, approval, target, label, { stage, directo
   return record;
 }
 
-/** 从已校验的同一份 GDD 重建章节身份，最后的决定须引用前七项实际决定。 */
+/** 从已校验的同一份 GDD 重建章节身份，最后的决定须引用前三组实际决定。 */
 function checkGameGddApprovals(repo, work, spec, product) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(product.content);
   const document = { path: product.path, sha256: product.sha256 };
   const sectionDecisions = {};
-  for (const kind of [...Object.keys(GDD_SECTION_TITLES), GDD_FINAL_REVIEW]) {
+  for (const kind of [...Object.keys(productFinalSections(GDD_FINAL_REVIEW)), GDD_FINAL_REVIEW]) {
     const label = PRODUCT_REVIEW_TITLES[kind];
     const approval = spec.gddReviews?.[kind];
-    if (!approval?.cardDecisionRef) throw new WorkflowError(`GDD 须逐项确认「${label}」并附上卡片决定`);
+    if (!approval?.cardDecisionRef) throw new WorkflowError(`GDD 须分组确认「${label}」并附上卡片决定`);
     const { ref } = productReviewSource(kind, text, document);
     const card = checkCardApproval(repo, work, approval, ref, `GDD「${label}」`, { stage: 2, directory: 'stage2-reviews', kind });
     if (card.basis?.monetizationRef?.path !== spec.monetizationReview?.cardDecisionRef?.path
@@ -147,7 +147,7 @@ function checkGameGddApprovals(repo, work, spec, product) {
       throw new WorkflowError('盈利模式已变化，须重新确认 GDD');
     }
     if (kind === GDD_FINAL_REVIEW && JSON.stringify(card.basis?.sectionDecisions) !== JSON.stringify(sectionDecisions)) {
-      throw new WorkflowError('持续游玩设计须在前七项当前决定全部确认后重新送审');
+      throw new WorkflowError('持续游玩设计须在前三组当前决定全部确认后重新送审');
     }
     sectionDecisions[kind] = approval.cardDecisionRef;
   }
@@ -235,7 +235,7 @@ function checkCurrentReturnApprovals(repo, work, phase, spec) {
   const approvals = phase === 1 ? [[finalConcept, 'stage1-concept-reviews', '']]
     : phase === 2 ? [[spec.approval, 'stage2-reviews', 'core-loop-'],
       [spec.monetizationReview, 'stage2-reviews', 'monetization-'],
-      ...[...Object.keys(GDD_SECTION_TITLES), GDD_FINAL_REVIEW].map((kind) => [spec.gddReviews[kind], 'stage2-reviews', `${kind}-`])]
+      ...[...Object.keys(productFinalSections(GDD_FINAL_REVIEW)), GDD_FINAL_REVIEW].map((kind) => [spec.gddReviews[kind], 'stage2-reviews', `${kind}-`])]
       : [[spec.approval, 'stage3-reviews', 'technical-plan-']];
   for (const [approval, directory, prefix] of approvals) {
     const ref = approval?.cardDecisionRef;

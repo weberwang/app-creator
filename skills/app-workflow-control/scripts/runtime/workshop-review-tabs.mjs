@@ -120,8 +120,8 @@ export async function attachWorkshopReviewTabs(value, context) {
   if (!tabs.length && !['global-style', 'technical-plan'].includes(value.reviewKind)) return value;
   // 资产卡的标签意见跟随本次对话，切换标签只须保留在当前卡片内存。
   if (value.kind === 'asset-review') return { ...value, tabReview: { token: value.token, edits: [], transient: true } };
-  // 编号由草图数据派生，加入标签网格后仍读取原稿此前保存的状态意见。
-  const { token, sketchLabels, ...snapshot } = value;
+  // 草图编号与历史入口均为展示信息，断线恢复时可能不携带，不能改变原稿绑定。
+  const { token, sketchLabels, historyId, ...snapshot } = value;
   const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
   const root = storageRoot();
   const path = `bindings/${token}.json`;

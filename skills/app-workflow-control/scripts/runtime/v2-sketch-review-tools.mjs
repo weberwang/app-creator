@@ -13,6 +13,7 @@ import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
+import { recordWorkshopHistory } from './workshop-history.mjs';
 
 export const SHOW_V2_SKETCH_REVIEW = 'show_v2_sketch_review';
 export const V2_SKETCH_REVIEW_UI = { resourceUri: workshopResourceUri('v2-sketch-review.html') };
@@ -123,9 +124,14 @@ function activeDecision(repo, work, binding) {
   return review;
 }
 
+/** 单状态也可提出修改，是否需要人工确认只取决于显示状态数量。 */
+function needsSketchReview(plan) {
+  return new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
+}
+
 /** 草图确认后的交接绑定实际项目和工作项中的已保存审阅。 */
 function panelState(token, work, plan, review, binding) {
-  const needsReview = new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
+  const needsReview = needsSketchReview(plan);
   return {
     token, title: work.objective, designSummary: plan.designSummary, designSummaryHtml: renderWorkshopMarkdown(plan.designSummary),
     projectPath: binding.repo, workItemPath: binding.workItemPath,
@@ -142,6 +148,18 @@ function panelState(token, work, plan, review, binding) {
       continuation: { projectPath: binding.repo, workItemPath: binding.workItemPath, decisionRef: work.visual.displayPlanReviewRef },
     }),
   };
+}
+
+/** 送审与决定共用证据轮次和草图代次，重发令牌不会新增记录或改变原稿。 */
+function recordSketchHistory(panel, plan, binding) {
+  const { title, designSummary, sketches, sketchLabels, referenceResearch, reviewVersion, decision, feedback } = panel;
+  return recordWorkshopHistory(binding.repo, {
+    workItemPath: binding.workItemPath, kind: 'display-plan', visualStage: 'V2',
+    title: needsSketchReview(plan) ? '多状态草图审阅' : '单状态草图审阅',
+    version: bindingDigest(binding), decision, feedback,
+    // 只归档审阅内容。操作令牌、续作信息和实时工作项引用不属于历史稿。
+    snapshot: { title, designSummary, sketches, sketchLabels, referenceResearch, reviewVersion, entities: plan.entities },
+  });
 }
 
 /** 令牌文件只允许符合格式的随机名称，并使用原子写入创建。 */
@@ -220,7 +238,9 @@ async function show(repo, args, signal) {
       work.revision += 1;
       await atomicWriteJson(root, workItemPath, work);
     }
-    return panelState(token, work, plan, review, binding);
+    const panel = panelState(token, work, plan, review, binding);
+    const historyId = await recordSketchHistory(panel, plan, binding);
+    return { ...panel, historyId };
   });
 }
 
@@ -247,7 +267,7 @@ async function submit(args, signal) {
     }
     const { ref, plan } = readDisplayPlanForReview(root, work, binding.planRef.path);
     // 单状态无需确认也可请求修改，但不能登记未经必要状态审阅的批准。
-    if (new Set(plan.sketches.map(({ state }) => state.trim())).size < 2 && args.decision === 'APPROVED') {
+    if (!needsSketchReview(plan) && args.decision === 'APPROVED') {
       throw new WorkflowError('单状态显示对象无需审阅');
     }
     if (!samePlanRef(root, ref, binding.planRef)) throw new WorkflowError('草图已更新，请重新展示后审阅');
@@ -256,7 +276,9 @@ async function submit(args, signal) {
       if (existing.decision !== args.decision || (args.decision === 'REJECTED' && existing.feedback !== feedback)) {
         throw new WorkflowError('当前草图已有审阅决定，请调整方案并展示新版草图');
       }
-      return panelState(args.token, work, plan, existing, binding);
+      const panel = panelState(args.token, work, plan, existing, binding);
+      await recordSketchHistory(panel, plan, binding);
+      return panel;
     }
     const review = {
       schemaVersion: '1.0', workItemId: binding.workItemId, objectId: binding.objectId,
@@ -271,7 +293,9 @@ async function submit(args, signal) {
     work.visual.displayPlanReviewRef = { path: reviewPath, sha256: createHash('sha256').update(reviewBytes).digest('hex') };
     work.revision += 1;
     await atomicWriteJson(root, workItemPath, work);
-    return panelState(args.token, work, plan, review, binding);
+    const panel = panelState(args.token, work, plan, review, binding);
+    await recordSketchHistory(panel, plan, binding);
+    return panel;
   });
 }
 

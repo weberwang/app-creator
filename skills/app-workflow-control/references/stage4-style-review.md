@@ -9,7 +9,7 @@
 
 界面与任务轴使用[承载方式目录](../assets/stage4-presentation-presets.json)。确认的是代表稿的主要方式，项目中的次要场景和页面可以按实际任务在视觉 brief 中约定各自的表现。
 
-游戏首次确定风格前先调用 `show_stage4_style_review`，传入 `workItemPath` 和适用的 `projectPath`，省略 `proposalPath`。等待用户选择按关键词搜索参考或按文档推理。按[参考来源选择](visual-reference-research.md#游戏风格方案生成前)处理 `stage4-style-source`，再按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)提交一套方案。将实际依据与推导结果写入调研清单，用题材、代表场景和核心操作说明画法、玩法界面及配色如何配合。
+游戏默认按本地资料形成方案直接送审。仅在需要用户选择参考来源时调用 `show_app_workshop`（`review: "stage4_style_review"`），传入 `workItemPath` 和适用的 `projectPath`，省略 `proposalPath`。等待用户选择按关键词搜索参考或按文档推理。按[参考来源选择](visual-reference-research.md#游戏风格方案生成前)处理 `stage4-style-source`，再按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)提交一套方案。将实际依据与推导结果写入调研清单，用题材、代表场景和核心操作说明画法、玩法界面及配色如何配合。
 
 ## 提交风格方案
 
@@ -19,7 +19,7 @@
 - `recommendedPresentationId`、`presentationReason` 记录该产品分支的承载方式 ID 及其理由，说明主要操作、信息和反馈由什么承载。
 - `recommendedPaletteId`、`paletteReason` 记录方案采用的色板及场景色、操作色或反馈色的用法。游戏可采用[同类配色](../assets/stage4-palette-presets.json)，或采用 `generatedPalettes` 中绑定当前画法的一套配色。
 
-游戏调用 `show_stage4_style_review`，有界面的非游戏 App 调用 `show_stage4_app_style_review`。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。方案说明以 Markdown 渲染。游戏卡片展示本版画法、玩法界面、色板及理由，供用户直接确认或提交修改意见。反馈由 Codex 写回方案并重新送审。非游戏卡片支持选择三项及填写自定义方向。
+游戏调用 `show_app_workshop`（`review: "stage4_style_review"`），有界面的非游戏 App 调用 `show_app_workshop`（`review: "stage4_app_style_review"`）。传入项目相对路径 `workItemPath` 和 `proposalPath`，工具工作目录与项目不同时另传项目绝对路径 `projectPath`。方案说明以 Markdown 渲染。游戏卡片展示本版画法、玩法界面、色板及理由，供用户直接确认或提交修改意见。反馈由 Codex 写回方案并重新送审。非游戏卡片支持选择三项及填写自定义方向。
 
 卡片的「已有调研与参考」显示已核实的条目及待补项。资料足够时可直接确认。收到「联网补充参考」发起的 `stage4-online-reference` 时，按[卡片按需联网](visual-reference-research.md)复核版本、补查并重开卡片。
 
@@ -29,7 +29,7 @@
 
 每套色板用六个 `#RRGGBB` 值记录 `background`（页面或场景底色）、`surface`（面板底色）、`text`（正文）、`primary`（主要操作底色）、`onPrimary`（主要操作文字）、`accent`（强调色）。正文与两种底色、按钮文字与按钮底色各自至少满足 `4.5:1`。
 
-非游戏用户点击「随机配色」时，使用 `read_stage4_app_style_review` 核对请求对应的项目、工作项、方案摘要、待审状态和选择。按品牌、任务和布局生成一套配色，添加到 `generatedPalettes`，绑定请求中的 `styleId`。若请求使用自定义方向，将本次填写的 `customDirection` 写回方案。保留原推荐，使用 `previewChoice` 定位当前风格、承载方式及新增配色，再用 `show_stage4_app_style_review` 展示。
+非游戏用户点击「随机配色」时，使用 `read_stage4_app_style_review` 核对请求对应的项目、工作项、方案摘要、待审状态和选择。按品牌、任务和布局生成一套配色，添加到 `generatedPalettes`，绑定请求中的 `styleId`。若请求使用自定义方向，将本次填写的 `customDirection` 写回方案。保留原推荐，使用 `previewChoice` 定位当前风格、承载方式及新增配色，再用 `show_app_workshop`（`review: "stage4_app_style_review"`） 展示。
 
 ## 确认并出稿
 
@@ -43,7 +43,7 @@ node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check
 
 命令通过后，以 `metadata.style`、`metadata.presentation` 和 `metadata.palette` 为实际出稿依据。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。
 
-游戏的方案卡、草图卡和角色设定卡均展示阶段 4 的三步进度。方案确认后，生成三张草图，使用 `show_art_review` 打开[草图证据卡](stage5-review-cards.md#提交清单)提交原图供选稿和反馈。草图和角色图都允许直接填写意见，按反馈更新对应图页，并在原卡重新展示。适用角色设定时，代表稿确认后再送审全套角色图，按反馈更新同一组。修订时沿用各自的 `reviewId`。冻结时在视觉 brief 或风格规格引用确认后的代表稿、适用的角色设定图和人工决定。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
+游戏的方案卡、草图卡和角色设定卡均展示阶段 4 的三步进度。方案确认后，生成三张草图，使用 `show_app_workshop`（`review: "art_review"`） 打开[草图证据卡](stage5-review-cards.md#提交清单)提交原图供选稿和反馈。草图和角色图都允许直接填写意见，按反馈更新对应图页，并在原卡重新展示。适用角色设定时，代表稿确认后再送审全套角色图，按反馈更新同一组。修订时沿用各自的 `reviewId`。冻结时在视觉 brief 或风格规格引用确认后的代表稿、适用的角色设定图和人工决定。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
 
 工坊总览的阶段 4 默认展示当前代表稿。可展开「历史确认设计稿」逐张查看同一项目此前已确认且仍可验证的设计稿。
 

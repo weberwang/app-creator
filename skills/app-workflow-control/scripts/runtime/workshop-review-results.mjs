@@ -1,3 +1,4 @@
+import { linkHistory, resetHistory } from './workshop-history.mjs';
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { STAGE_LABELS } from './constants.mjs';
@@ -21,7 +22,13 @@ function displayReview(row, workItemPath) {
   const summary = row.summary || row.userText || row.items?.slice(0, 8).map(({ title }) => title).filter(Boolean).join('、');
   return {
     id: row.id, workItemPath, title: row.title, decision: row.decision, resettable: row.resettable === true,
-    ...(row.kind === 'foundation-data' ? { kind: row.kind } : {}),
+    ...(row.kind ? { kind: row.kind } : row.phaseId === 'commercial-initiation' ? { kind: 'concept' } : {}), ...(row.visualStage && { visualStage: row.visualStage }),
+    ...(row.sourceChanged && { sourceChanged: true }),
+    ...(row.reviewId && { batchId: row.reviewId }),
+    ...(row.decision === 'PENDING' && (row.pendingSource || row.reviewVersion)
+      && { reviewVersion: row.pendingSource?.generation ?? row.reviewVersion }),
+    ...(row.decision === 'PENDING' && row.phaseId !== 'scene-production'
+      && { openable: Boolean(row.pendingSource || row.manifestRef || row.kind === 'foundation-data') }),
     ...(summary ? { summary } : {}),
     ...(row.feedback ? { feedback: row.feedback } : {}),
     ...(row.selectedId ? { selectedId: row.selectedId } : {}),
@@ -39,8 +46,9 @@ export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, vis
   // 同一人工决定若已由交互卡显示，工作项中的冻结引用不再重复生成卡片。
   const panelDecisions = new Set(rows.filter((row) => !row.frozen && row.userMessageRef)
     .map((row) => `${row.visualStage}:${row.userMessageRef}`));
-  return rows.filter((row) => !row.frozen || !panelDecisions.has(`${row.visualStage}:${row.userMessageRef}`))
+  const entries = rows.filter((row) => !row.frozen || !panelDecisions.has(`${row.visualStage}:${row.userMessageRef}`))
     .map((row) => displayReview(row, workItemPath));
+  return linkHistory(repo, workItemPath, phaseId, entries);
 }
 
 /** 从真实工作项和审阅存储重新定位目标，客户端只提供列表中的审阅标识。 */
@@ -87,6 +95,11 @@ export async function applyWorkshopReviewReset(projectPath, token, signal) {
     if (hash !== preview.hash) throw new WorkflowError('审阅决定已变化，请重新预览');
     await reset(repo, preview.input.workItemPath, work, row, preview.input.reason);
     const result = { reset: true, reviewId: row.id, removed: [], warnings: [] };
+    try {
+      await resetHistory(repo, preview.input.workItemPath, { row, reason: preview.input.reason });
+    } catch (error) {
+      result.warnings.push('已重置，历史状态登记失败：' + error.message);
+    }
     try {
       await saveResetReceipt(token, preview, result);
     } catch {

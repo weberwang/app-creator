@@ -1,3 +1,4 @@
+import { recordWorkshopHistory } from './workshop-history.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { issueProjectReviewToken, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
 import { checkedInlineText, inlineReviewRef, readReviewSlot, reviewLocation, saveReviewSlot } from './project-review-storage.mjs';
@@ -159,7 +160,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
             checkedInlineText(ref, record ? record.inlineText : slot.inlineText);
             continue;
           }
-          const current = readReviewSource(root, ref.path, '审阅来源', item.kind);
+          // 附带的 HTML 原型独立按文件摘要校验，不参与文档章节提取。
+          const current = readReviewSource(root, ref.path, '审阅来源', ref === slot.prototypeRef ? undefined : item.kind);
           if (!sameRef(current.ref, ref)) sourceChanged = true;
         } catch { sourceChanged = true; }
       }
@@ -178,6 +180,11 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         || sourceChanged || (slot.decisionRef && usedByAnotherWork(root, source, slot.decisionRef.path));
       const resettable = Boolean(slot.decisionRef) && !consumed;
       results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
+        // 仅内部重开逻辑使用来源和代次，展示接口不向客户端返回文件路径或内联原文。
+        ...(sourceChanged && { sourceChanged }),
+        ...(active && !sourceChanged && !slot.decisionRef && { pendingSource: {
+          generation: slot.generation, path: (slot.conceptRef ?? slot.reviewRef)?.path, prototypePath: slot.prototypeRef?.path,
+        } }),
         ...(item.stage <= 3 && { currentDecision: active && !sourceChanged && Boolean(slot.decisionRef) }),
         // 仅产品其他部分返工时，原盈利选择仍可作为新章节的依据。
         ...(item.kind === 'monetization' && { monetizationCurrent: decision === 'APPROVED' && !sourceChanged
@@ -492,7 +499,8 @@ export function frozenPrdDecision(repo, work) {
     || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId || decision.stack !== work.stack) {
     throw new WorkflowError('已确认的 PRD 决定已变化');
   }
-  if (!sameRef(decision.targetRef, reviewFile(repo, decision.targetRef?.path, '已确认的 PRD').ref)) {
+  const prdRef = decision.reviewRef ?? decision.targetRef;
+  if (!sameRef(prdRef, reviewFile(repo, prdRef?.path, '已确认的 PRD').ref)) {
     throw new WorkflowError('已确认的 PRD 内容已变化');
   }
   // 末项冻结的是整份 PRD，用户流程图的版本来自「完整用户流程」决定。
@@ -551,12 +559,26 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
   });
 }
 
+/** 同一份材料的多次查看共用代次，归档不依赖可能被后续清理的决定文件。 */
+async function archiveProjectPanel(config, target, slot, panel, viewOnly = false) {
+  const historyId = await recordWorkshopHistory(target.root, {
+    workItemPath: target.workItemPath, kind: target.variant.kind ?? 'concept', title: target.variant.label,
+    stageId: STAGES[config.stage - 1], version: slot.generation, snapshot: panel, viewOnly,
+    changes: panel.selectionDetails ?? panel.deletionPlans,
+  });
+  return viewOnly ? { ...panel, historyId } : panel;
+}
+
 /** 当前稿件已获决定时直接显示结果，稿件变化后登记新的审阅轮次。 */
 async function show(config, root, workItemPath, args, signal) {
   return withWorkLock(root, workItemPath, async () => {
     signal?.throwIfAborted();
-    const target = loadTarget(config, root, workItemPath, args);
+    const target = loadTarget(config, root, workItemPath, args, Boolean(args.reopenGeneration));
     let slot = readSlot(target);
+    // 只允许服务端用当前槽恢复，浏览器不能提交代次或据此创建新轮次。
+    if (args.reopenGeneration && (slot?.generation !== args.reopenGeneration || slot.decisionRef)) {
+      throw new WorkflowError('待审材料已经变化，请刷新工坊');
+    }
     if (!slot) {
       const { workItemId, projectId, stack, revision, ref, prototypeRef, variant } = target;
       const previous = readReviewSlot(root, target.location);
@@ -568,14 +590,15 @@ async function show(config, root, workItemPath, args, signal) {
       if (previous?.initialApprovalRef) slot.initialApprovalRef = previous.initialApprovalRef;
       await saveReviewSlot(root, target.location, slot);
     }
-    if (slot.decisionRef) return panelState(config, target, slot);
+    if (slot.decisionRef) return archiveProjectPanel(config, target, slot, panelState(config, target, slot), true);
     // 将已核验的输入绑定到令牌，提交入口不接受任何文件路径和确认原文。
     const binding = { root, workItemPath, generation: slot.generation,
       ...(target.ref.inline ? { inlineSha256: target.ref.sha256 } : { [config.fileField]: target.ref.path }),
       ...(target.variant.kind ? { kind: target.variant.kind } : {}),
       ...(target.prototypeRef ? { prototypePath: target.prototypeRef.path } : {}) };
     const token = await issueProjectReviewToken(binding, (value) => tokenFile(config, value));
-    return panelState(config, target, slot, token);
+    const panel = panelState(config, target, slot, token);
+    return args.reopenGeneration ? panel : archiveProjectPanel(config, target, slot, panel, true);
   });
 }
 
@@ -624,7 +647,7 @@ async function submit(config, { token, decision, feedback, selectedId, selection
         || JSON.stringify(existing.selectionDetails) !== JSON.stringify(details)) {
         throw new WorkflowError('此轮已有审阅决定，请展示修订后的内容');
       }
-      return existing;
+      return archiveProjectPanel(config, target, slot, existing);
     }
     // 只校验新提交，已绑定的历史决定继续按其实际记录回读。
     config.validateSubmission?.({ decision, selectedId, selectionDetails: details, variant: target.variant });
@@ -648,7 +671,7 @@ async function submit(config, { token, decision, feedback, selectedId, selection
     }
     delete slot.inlineText;
     await saveReviewSlot(root, target.location, slot);
-    const state = panelState(config, current, slot, token);
+    const state = await archiveProjectPanel(config, current, slot, panelState(config, current, slot, token));
     if (decision === 'APPROVED') {
       try {
         const work = loadWork(root, binding.workItemPath);

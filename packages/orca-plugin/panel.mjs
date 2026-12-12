@@ -1,4 +1,4 @@
-const elements = Object.fromEntries(['project', 'overview', 'retry', 'panel-message', 'review-list', 'review-layout', 'workshop-layout', 'workshop-template']
+const elements = Object.fromEntries(['project', 'overview', 'retry', 'panel-message', 'review-layout', 'workshop-layout', 'workshop-template']
   .map((id) => [id, document.getElementById(id)]));
 const host = window.orca;
 const message = elements['panel-message'];
@@ -8,6 +8,23 @@ let activeWorkspace;
 let refreshVersion = 0;
 let reviewVersion = 0;
 let reviewView;
+let activeReviewId = '';
+let callsInFlight = 0;
+
+/** 通过共享工坊的阶段切换钩子关闭对应内容，提交回执返回前不销毁原页面。 */
+window.mountWorkshopInlineReview = function mountWorkshopInlineReview() {
+  return { leave: leaveReview };
+};
+
+/** 关闭详情时保留阶段导航，阻止用户在写入期间切换到其他稿件。 */
+function leaveReview() {
+  if (callsInFlight > 0) {
+    message.textContent = '正在保存审阅，请等待提交完成。';
+    return false;
+  }
+  if (activeReviewId) showOverview();
+  return true;
+}
 
 /** 按 Orca 单次回执限额重组工坊预览，并停止读取已经过期的分片。 */
 async function readPreview(method, input, isCurrent, options, limit = 32) {
@@ -72,7 +89,10 @@ function showOverview() {
   elements['review-layout'].replaceChildren();
   elements['review-layout'].hidden = true;
   elements['workshop-layout'].hidden = false;
-  elements['review-list'].value = '';
+  activeReviewId = '';
+  callsInFlight = 0;
+  const preview = document.getElementById('workshop-preview');
+  if (preview) preview.hidden = false;
   elements.overview.hidden = true;
   message.textContent = '';
 }
@@ -84,17 +104,8 @@ async function openReview(workspace, reviewId) {
   const version = reviewVersion;
   const current = () => workspace === activeWorkspace && version === reviewVersion;
   const input = { workspaceHandle: workspace.handle, reviewId };
-  elements['review-list'].value = reviewId;
-  if (elements['review-list'].value !== reviewId) {
-    // 刚送审的票据可能尚未进入下一次列表刷新。
-    const option = document.createElement('option');
-    option.value = reviewId;
-    option.textContent = '当前审阅';
-    elements['review-list'].append(option);
-    elements['review-list'].value = reviewId;
-    elements['review-list'].hidden = false;
-  }
-  elements['workshop-layout'].hidden = true;
+  activeReviewId = reviewId;
+  document.getElementById('workshop-preview').hidden = true;
   elements['review-layout'].hidden = false;
   elements.overview.hidden = false;
   message.textContent = '正在打开审阅…';
@@ -102,7 +113,12 @@ async function openReview(workspace, reviewId) {
     const { data: { html } } = await readPreview('read-review', input, current, stagePreviewRequest, 96);
     const view = await mountOrcaReview(elements['review-layout'], html, async (method, params) => {
       if (!current()) throw new Error('当前审阅已切换。');
-      return (await readPreview('review-rpc', { ...input, method, params }, current, stagePreviewRequest, 96)).data;
+      callsInFlight += 1;
+      try {
+        return (await readPreview('review-rpc', { ...input, method, params }, current, stagePreviewRequest, 96)).data;
+      } finally {
+        if (current()) callsInFlight -= 1;
+      }
     });
     if (!current()) { view.close(); return; }
     reviewView = view;
@@ -119,40 +135,21 @@ async function refreshReviews(workspace = activeWorkspace) {
   if (!workspace || workspace.readingReviews) return;
   workspace.readingReviews = true;
   try {
-    const activeReviewId = elements['review-list'].value;
     const { data: cards } = await readPreview('list-reviews', { workspaceHandle: workspace.handle,
       ...(activeReviewId && { activeReviewId }) }, () => workspace === activeWorkspace);
     const signature = JSON.stringify(cards);
     if (workspace.cards === signature) return;
     workspace.cards = signature;
-    const list = elements['review-list'];
-    const previous = list.value;
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = '选择审阅';
-    const options = cards.map(({ id, title }) => {
-      const option = document.createElement('option');
-      option.value = id;
-      option.textContent = title;
-      return option;
-    });
-    list.replaceChildren(placeholder, ...options);
-    list.hidden = cards.length === 0;
-    if (cards.some(({ id }) => id === previous)) list.value = previous;
-    else if (previous) {
-      // 票据失效不应销毁尚未提交的输入，用户仍可复制草稿后重新送审。
-      const expired = document.createElement('option');
-      expired.value = previous;
-      expired.textContent = '当前审阅已失效';
-      list.append(expired);
-      list.hidden = false;
-      list.value = previous;
-      message.textContent = '审阅连接已失效，当前内容仍保留。请复制未提交的意见，再从原聊天重新发起审阅。';
-    }
     const next = cards.find(({ id }) => !workspace.seenReviews.has(id));
     workspace.seenReviews = new Set(cards.map(({ id }) => id));
-    // 保留正在编辑的卡片，新审阅加入选择框，由用户决定何时切换。
-    if (next && !list.value) void openReview(workspace, next.id);
+    if (activeReviewId) {
+      // 票据变化时保留尚未提交的输入，等待用户主动离开再刷新阶段入口。
+      if (!workspace.seenReviews.has(activeReviewId)) {
+        message.textContent = '审阅连接已失效，当前内容仍保留。请复制未提交的意见，再从原聊天重新发起审阅。';
+      } else if (next) message.textContent = '收到新的审阅，关闭当前审阅后即可查看。';
+    } else if (next) {
+      window.refreshWorkshopEditorPreview?.(next.id);
+    }
   } catch (error) {
     // 旧工作区和闲置 worker 的句柄会失效，刷新项目时重新获取。
     if (workspace === activeWorkspace && error.message?.includes('刷新当前项目')) void loadWorkspace();
@@ -164,9 +161,8 @@ async function refreshReviews(workspace = activeWorkspace) {
 /** 每个工作区句柄只挂载一次共享预览，切换时替换旧节点和事件处理。 */
 function renderWorkspace({ workspaceHandle, data }) {
   if (activeWorkspace?.handle === workspaceHandle) return;
-  const workspace = { handle: workspaceHandle, previewVersion: 0, historyVersion: 0, seenReviews: new Set() };
+  const workspace = { handle: workspaceHandle, previewVersion: 0, historyVersion: 0, seenReviews: new Set((data.reviewEntries || []).map(({ id }) => id)) };
   showOverview();
-  elements['review-list'].hidden = true;
   elements['workshop-layout'].replaceChildren(elements['workshop-template'].content.cloneNode(true));
   activeWorkspace = workspace;
   mountProjectWorkshop({
@@ -195,7 +191,6 @@ async function loadWorkspace() {
     showOverview();
     elements.project.textContent = '';
     elements['workshop-layout'].replaceChildren();
-    elements['review-list'].hidden = true;
     elements.retry.hidden = false;
     message.textContent = error.message || '无法读取当前项目。';
   }
@@ -208,8 +203,9 @@ function mount() {
     return;
   }
   elements.retry.addEventListener('click', () => { void loadWorkspace(); });
-  elements.overview.addEventListener('click', showOverview);
-  elements['review-list'].addEventListener('change', () => { void openReview(activeWorkspace, elements['review-list'].value); });
+  elements.overview.addEventListener('click', () => {
+    if (leaveReview()) window.refreshWorkshopEditorPreview?.();
+  });
   host.on('workspace.changed', () => { void loadWorkspace(); });
   const poll = window.setInterval?.(() => { if (!document.hidden) void refreshReviews(); }, 2500);
   window.addEventListener?.('beforeunload', () => { window.clearInterval?.(poll); showOverview(); }, { once: true });

@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { inspectEntityReview, recordEntityDecision, finalizeEntityReview } from './module-entity-review-store.mjs';
-import { ENTITY_FILE_URI } from './app-workshop-tools.mjs';
+import { entityReviewDesignSha256 } from './module-entity-review.mjs';
+import { ENTITY_FILE_URI } from './workshop-ui.mjs';
 import { createEntityPanelLink, openEntityPanel, readEntityPanelLink } from './module-entity-panel-links.mjs';
 import { readFoundationData } from './foundation-data.mjs';
+import { fileIdentityKey, repoPath } from './io.mjs';
+import { recordWorkshopHistory } from './workshop-history.mjs';
+import { historyDigest } from './workshop-history-store.mjs';
 import { loadWork } from './workflow.mjs';
 
 /** 实体链接、面板载入及点击提交均通过本机 MCP 连接传输。 */
@@ -37,14 +41,12 @@ export const entityPanelTools = [
     name: SHOW_GLOBAL_ENTITIES_TOOL, title: '展示阶段 4 全局数据实体',
     description: '展示当前基础工程的全局数据清单，并以同一张卡统一审阅全部实体。',
     inputSchema: objectSchema({ projectPath: string, workItemPath: string }, ['workItemPath']),
-    annotations: { readOnlyHint: true },
     _meta: { ui: ENTITY_PANEL_UI },
   },
   {
     name: SHOW_ENTITY_TOOL, title: '展示 V1 数据实体',
     description: '展示模块 V1 数据实体的审阅卡片。指定项目绝对路径 projectPath、planPath 和 reviewPath，或使用已有 linkToken。',
     inputSchema: objectSchema({ projectPath: string, planPath: string, reviewPath: string, key: string, linkToken: token }),
-    annotations: { readOnlyHint: true },
     _meta: { ui: ENTITY_PANEL_UI },
   },
   {
@@ -77,6 +79,52 @@ function entityWorkItemPath(binding) {
   if (!existsSync(join(binding.repo, path))) return undefined;
   const work = loadWork(binding.repo, path);
   return work.workItemId === binding.workItemId && work.visual?.objectId === binding.objectId ? path : undefined;
+}
+
+/** 把仍需回写的请求汇总为意见，删除操作没有自由文本，也要保留实际目标。 */
+function pendingFeedback(state) {
+  return state.pendingRequests.map(({ key, operation, description, fieldChange }) => {
+    const entity = state.entities.find((item) => item.key === key);
+    const name = entity?.name ?? key;
+    if (operation === 'add') return `新增实体 ${description}`;
+    if (operation === 'delete') return `删除实体 ${name}`;
+    if (!fieldChange) return `${name} · ${description}`;
+    if (fieldChange.action === 'add') return `${name} · 新增属性 ${fieldChange.description}`;
+    const field = entity?.fields.find((item) => item.id === fieldChange.fieldId)?.name ?? fieldChange.fieldId;
+    return fieldChange.action === 'delete' ? `${name} · 删除属性 ${field}` : `${name} · ${field} · ${fieldChange.description}`;
+  }).join('\n') || undefined;
+}
+
+/** 仅保存已经验证的操作与用户所见影响，面板令牌和原始审阅凭据不进历史。 */
+function entityChanges(state, operation, input) {
+  const { key, fieldChange, description, cancelRequest, requestId, cancelImpactIds } = input;
+  const changes = { operation, key, fieldChange, description, requestId: cancelRequest ?? requestId };
+  if (operation === 'approve-deletion') {
+    const plan = state.pendingRequests.find((request) => request.id === requestId)?.deletionPlan;
+    Object.assign(changes, { impacts: plan?.impacts, noImpactReason: plan?.noImpactReason, cancelImpactIds });
+  }
+  return changes;
+}
+
+/** 整卡、单实体链接和原生表单共享同一份完整清单；未绑定工作项时只写插件数据区。 */
+export async function recordEntityHistory(repo, target, state, operation, input = {}) {
+  const { workItemId, objectId, reviewScope, entities, checkedFlows, noDataReason, finalizedAt } = state;
+  const global = reviewScope === 'global';
+  const workItemPath = entityWorkItemPath({ repo, target, workItemId, objectId }) ?? '@project';
+  const batchId = historyDigest([workItemId, objectId, fileIdentityKey(repo, target.planPath), fileIdentityKey(repo, target.reviewPath)]);
+  // 封存写入、重置后首次修改移除审阅元数据，业务方案没有变化；新轮次由历史中的重置事件区分。
+  const source = readFileSync(repoPath(repo, target.planPath, '实体方案').absolute, 'utf8');
+  // 实体存储接受带 UTF-8 BOM 的方案，计算业务摘要时保持相同的解码方式。
+  const version = entityReviewDesignSha256(JSON.parse(source.replace(/^\uFEFF/, '')));
+  const decision = finalizedAt ? 'APPROVED' : state.pendingRequests.length ? 'REJECTED'
+    : !entities.length && !state.hasReview ? 'NOT_REQUIRED' : 'PENDING';
+  return recordWorkshopHistory(repo, {
+    workItemPath, batchId, version, decision, viewOnly: !operation,
+    stageId: global ? 'foundation-engineering' : 'scene-production', visualStage: global ? undefined : 'V1',
+    kind: global ? 'foundation-data' : 'entity-review', title: global ? '全局数据实体审阅' : '数据实体审阅',
+    snapshot: { scopeName: global ? '阶段 4 全局数据' : objectId, entities, checkedFlows, noDataReason },
+    feedback: pendingFeedback(state), changes: operation ? entityChanges(state, operation, input) : undefined,
+  });
 }
 
 /** 令牌保持原工作项范围，单实体回写删除后仍可读回状态。 */
@@ -135,14 +183,25 @@ async function submitPanel(binding, args, signal) {
   if (args.action === ACTION.finalize) {
     if (binding.key && current.entity?.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
     if (!current.canFinalize) throw new Error('仍有待确认的实体或待回写请求');
-    return panelState(await finalizeEntityReview(repo, target, { planSha256: args.planSha256, decisionRef, confirmAll: true }, { signal }), binding);
+    const sealed = await finalizeEntityReview(repo, target, { planSha256: args.planSha256, decisionRef, confirmAll: true }, { signal });
+    await recordEntityHistory(repo, target, sealed, ACTION.finalize);
+    return panelState(sealed, binding);
   }
   // 模块令牌按请求中的实体操作，单实体令牌始终限制在原绑定范围。
   if (binding.key && args.key && args.key !== binding.key) throw new Error('链接仅可操作绑定的实体');
   const entity = binding.key ? current.entity : current.entities.find(({ key }) => key === args.key);
   if (!entity || entity.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
-  const updated = await recordEntityDecision(repo, target, panelDecision(args, entity), decisionRef, { signal });
+  const input = panelDecision(args, entity);
+  const updated = await recordEntityDecision(repo, target, input, decisionRef, { signal });
+  await recordEntityHistory(repo, target, updated.state, updated.operation, input);
   return panelState(updated.state, binding);
+}
+
+/** 首次送审才归档；纯读取入口不调用本方法。 */
+async function showEntityState({ token, binding, state }) {
+  const panel = panelState(state, binding);
+  const historyId = await recordEntityHistory(binding.repo, binding.target, state);
+  return { token, ...panel, historyId };
 }
 
 /** 从已有令牌或指定实体生成首屏快照，两个入口都沿用原审阅流程。 */
@@ -150,13 +209,12 @@ function showEntityPanel(repo, { projectPath, planPath, reviewPath, key, linkTok
   if (linkToken) {
     if (projectPath || planPath || reviewPath || key) throw new Error('审阅令牌不可与项目、方案路径或实体标识混用');
     const binding = readEntityPanelLink(linkToken);
-    return { token: linkToken, ...panelState(inspectEntityReview(binding.repo, binding.target), binding) };
+    return showEntityState({ token: linkToken, binding, state: inspectEntityReview(binding.repo, binding.target) });
   }
   if (!planPath || !reviewPath) throw new Error('请提供方案路径和审阅路径，或提供实体审阅令牌');
   // Orca 共享服务的启动目录不一定是聊天项目，显式目录须为绝对路径。
   if (projectPath !== undefined && !isAbsolute(projectPath)) throw new Error('请提供当前项目的绝对目录');
-  const { token, binding, state } = openEntityPanel(projectPath ?? repo, { planPath, reviewPath }, key);
-  return { token, ...panelState(state, binding) };
+  return showEntityState(openEntityPanel(projectPath ?? repo, { planPath, reviewPath }, key));
 }
 
 /** 阶段 4 只开放当前工作项的清单，令牌记住所属工作项与证据轮次。 */
@@ -164,8 +222,7 @@ function showGlobalEntities(repo, { projectPath, workItemPath }) {
   const root = realpathSync(projectPath ?? repo);
   const work = loadWork(root, workItemPath);
   const { path: planPath, reviewPath } = readFoundationData(root, work);
-  const { token, binding, state } = openEntityPanel(root, { planPath, reviewPath, workItemPath });
-  return { token, ...panelState(state, binding) };
+  return showEntityState(openEntityPanel(root, { planPath, reviewPath, workItemPath }));
 }
 
 /** 处理聊天展示、文件链接与用户点击提交的工具调用。 */
@@ -174,7 +231,10 @@ export async function callEntityPanelTool(repo, name, args, signal) {
   if (name === SHOW_ENTITY_TOOL) return showEntityPanel(repo, args);
   if (name === PANEL.link) {
     const { planPath, reviewPath, key } = args;
-    return createEntityPanelLink(repo, { planPath, reviewPath }, key);
+    const target = { planPath, reviewPath };
+    const link = createEntityPanelLink(repo, target, key);
+    await recordEntityHistory(repo, target, inspectEntityReview(repo, target));
+    return link;
   }
   const binding = await readEntityPanelLink(args.token);
   if (name === PANEL.submit) return submitPanel(binding, args, signal);

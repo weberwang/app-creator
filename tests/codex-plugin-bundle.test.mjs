@@ -30,7 +30,7 @@ const workshopAgentSkills = {
 const workshopAgentFiles = Object.keys(workshopAgentSkills).map((name) => `${name}.toml`).sort();
 const originalWorkshopRoles = ['character_animator', 'level_designer_3d', 'modeler_3d', 'rigger_2d'];
 // 角色配置与任务能力分开校验，避免打包后退回旧模型或丢失专项规范。
-const mediumEffortRoles = new Set(['character_animator', 'vfx_artist', 'narrative_designer', 'level_designer_2d']);
+const highEffortRoles = new Set(['character_animator', 'vfx_artist', 'narrative_designer', 'level_designer_2d', 'live_ops_designer']);
 
 /** 读取真实清单与控制器输出。 */
 function readJson(path) {
@@ -106,7 +106,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     assert.equal(config.name, name);
     assert.ok(config.developer_instructions.trim());
     assert.equal(config.model, name === 'live_ops_designer' ? 'gpt-6.2-sol' : 'gpt-6.3-astra', `${name} 模型配置错误`);
-    assert.equal(config.model_reasoning_effort, mediumEffortRoles.has(name) ? 'medium' : 'high', `${name} 推理强度错误`);
+    assert.equal(config.model_reasoning_effort, highEffortRoles.has(name) ? 'high' : 'xhigh', `${name} 推理强度错误`);
     const skillPath = join(output, 'skills', skill, 'SKILL.md');
     assert.ok(existsSync(skillPath), `${name} 缺少任务技能 ${skill}`);
     const rolePath = join(output, 'skills', skill, 'references', 'roles', `${name}.md`);
@@ -318,6 +318,26 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(handshake.serverInfo.version, manifest.version);
   assert.doesNotMatch(handshake.instructions, /Orca|ORCA_AGENT_SESSION_ID|open_workshop_editor_in_orca/u);
   const tools = replies.find(({ id }) => id === 2).result.tools;
+  // 以整个插件为单位验证可见入口，防止多个服务合并后再次截断审阅卡。
+  assert.deepEqual(Object.keys(mcpServers), ['app-creator-workshop']);
+  const visible = tools.filter((tool) => !tool._meta?.ui?.visibility || tool._meta.ui.visibility.includes('model'));
+  assert.ok(visible.length <= 32);
+  const lookup = visible.find((tool) => tool.name === 'read_workshop');
+  const methods = lookup.inputSchema.properties.query.enum;
+  assert.equal(methods.length, 10);
+  assert.ok(methods.includes('read_stage4_style_review'));
+  assert.ok(methods.every((name) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint));
+  assert.deepEqual(visible.filter(({ name }) => name.startsWith('show_')).map(({ name }) => name), ['show_app_workshop']);
+  // 统一查询不能透传提交指令，也不能绕过各查询必填项。
+  const probes = [requests[0], ...['submit_stage4_style_review', 'read_stage4_style_review'].map((query, i) => ({
+    id: 90 + i, method: 'tools/call', params: { name: 'read_workshop', arguments: { query } },
+  }))];
+  const probeInput = probes.map((row) => JSON.stringify({ jsonrpc: '2.0', ...row })).join('\n') + '\n';
+  const errors = execFileSync(process.execPath, args, { cwd: project, env, input: probeInput, encoding: 'utf8' })
+    .trim().split('\n').map((line) => JSON.parse(line)).filter(({ id }) => id >= 90);
+  assert.equal(errors.length, 2);
+  assert.ok(errors.every(({ result }) => result.isError));
+  assert.match(errors.find(({ id }) => id === 91).result.content[0].text, /workItemPath/);
   const globalEntries = tools.filter((tool) => tool._meta?.['openai/ui']?.entrypoints?.some(({ type }) => type === 'global'));
   assert.deepEqual(globalEntries, []);
   assert.equal(tools.find(({ name }) => name === 'open_app_workshop'), undefined);
@@ -325,8 +345,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.ok(replies.find(({ id }) => id === 18).error);
   assert.equal(replies.find(({ id }) => id === 19).result.isError, true);
   const projectWorkshop = tools.find(({ name }) => name === 'show_app_workshop');
-  assert.deepEqual(projectWorkshop.inputSchema.required, ['projectPath']);
-  assert.equal(projectWorkshop.annotations.readOnlyHint, true);
+  assert.equal(projectWorkshop.inputSchema.properties.projectPath.type, 'string');
+  assert.equal(projectWorkshop.annotations.readOnlyHint, false);
   assert.equal(tools.find(({ name }) => name === 'open_workshop_editor_in_orca'), undefined);
   const foreignCall = replies.find(({ id }) => id === 20).result;
   assert.equal(foreignCall.isError, true);
@@ -341,7 +361,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.ok(!tools.some(({ name }) => ['open_workshop_editor', 'open_workshop_pending_review', 'read_workshop_editor_handoff'].includes(name)));
   assert.ok(replies.find(({ id }) => id === 22).error, '旧预览资源不能继续复用');
   const resources = replies.find(({ id }) => id === 3).result.resources;
-  const boundUris = new Set(tools.map((tool) => tool._meta?.ui?.resourceUri).filter(Boolean));
+  // 内部组件仍可由工坊按需加载，公开展示工具只绑定项目工坊。
+  const boundUris = new Set(requests.filter(({ method, id }) => method === 'resources/read' && id !== 22 && id !== 18).map(({ params }) => params.uri));
   assert.deepEqual(new Set(resources.map(({ uri }) => uri)), boundUris);
   const views = replies.flatMap(({ result }) => result?.contents ?? []);
   assert.deepEqual(new Set(views.map(({ uri }) => uri)), boundUris);
@@ -352,41 +373,22 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   }
   const fileEntry = tools.find(({ name }) => name === 'open_v1_entity_file');
   assert.deepEqual(fileEntry._meta['openai/ui'].entrypoints, [{ type: 'file', extensions: ['.appentity'] }]);
-  const cardViewer = tools.find(({ name }) => name === 'show_v1_entity');
-  assert.deepEqual(cardViewer._meta.ui, { resourceUri: 'ui://app-workshop/v2/entity-file.html' });
-  const globalDataCard = tools.find(({ name }) => name === 'show_stage4_global_entities');
-  assert.deepEqual(globalDataCard.inputSchema.required, ['workItemPath']);
-  assert.deepEqual(globalDataCard._meta.ui, cardViewer._meta.ui);
-  const sketchCard = tools.find(({ name }) => name === 'show_v2_sketch_review');
-  assert.deepEqual(sketchCard._meta.ui, { resourceUri: 'ui://app-workshop/v2/v2-sketch-review.html' });
-  for (const name of ['submit_v1_entity_panel', 'submit_v2_sketch_review', 'submit_stage5_review', 'read_stage5_review_image']) {
+  const routes = projectWorkshop.inputSchema.properties.review.enum;
+  assert.deepEqual(routes.slice().sort(), [
+    'v1_entity', 'stage4_global_entities', 'stage1_concept_review', 'stage2_review', 'stage3_review',
+    'stage4_style_review', 'stage4_app_style_review', 'v2_sketch_review', 'stage5_review', 'art_review',
+    'v4_asset_review', 'v4_frame_animation_review', 'v3_decomposition_review', 'v3_layout_review',
+    'workflow_evidence_review', 'game_balance',
+  ].sort());
+  assert.ok(projectWorkshop.inputSchema.properties.previousReview);
+  assert.match(handshake.instructions, /show_app_workshop/);
+  for (const name of ['submit_v1_entity_panel', 'submit_v2_sketch_review', 'submit_stage5_review', 'read_stage5_review_image',
+    'read_stage5_review_model', 'read_v4_animation_frame', 'export_v4_animation_atlas', 'submit_stage2_review',
+    'read_workshop_tracking', 'save_workshop_tracking']) {
     assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
   }
-  const artCard = tools.find(({ name }) => name === 'show_art_review');
-  assert.deepEqual(artCard.inputSchema.required, ['workItemPath', 'manifestPath']);
-  assert.ok(artCard.inputSchema.properties.previousReview);
-  assert.equal(artCard._meta.ui.resourceUri, 'ui://app-workshop/v2/stage5-review.html');
-  assert.notEqual(artCard._meta.ui.resourceUri, projectWorkshop._meta.ui.resourceUri);
-  assert.match(handshake.instructions, /show_art_review/);
-  assert.match(handshake.instructions, /不要自动打开总览/);
-  const stage5Card = tools.find(({ name }) => name === 'show_stage5_review');
-  assert.equal(stage5Card._meta.ui.resourceUri, 'ui://app-workshop/v2/stage5-review.html');
-  assert.equal(tools.find(({ name }) => name === 'show_v4_asset_review')._meta.ui.resourceUri, 'ui://app-workshop/v2/v4-asset-review.html');
-  assert.equal(tools.find(({ name }) => name === 'show_v4_frame_animation_review')._meta.ui.resourceUri, 'ui://app-workshop/v2/v4-frame-animation.html');
-  for (const name of ['read_stage5_review_model', 'read_v4_animation_frame', 'export_v4_animation_atlas']) {
-    assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
-  }
-  for (const name of ['show_v3_decomposition_review', 'show_v3_layout_review']) {
-    assert.equal(tools.find((item) => item.name === name)._meta.ui.resourceUri, 'ui://app-workshop/v2/v3-review.html');
-  }
-  const stage2Card = tools.find(({ name }) => name === 'show_stage2_review');
-  assert.equal(stage2Card._meta.ui.resourceUri, 'ui://app-workshop/v2/stage2-review.html');
-  assert.equal(tools.find(({ name }) => name === 'read_stage2_review').annotations.readOnlyHint, true);
-  assert.deepEqual(tools.find(({ name }) => name === 'submit_stage2_review')._meta.ui.visibility, ['app']);
-  const stage3Card = tools.find(({ name }) => name === 'show_stage3_review');
-  assert.equal(stage3Card._meta.ui.resourceUri, 'ui://app-workshop/v2/stage3-review-entities.html');
   const [stage3View] = replies.find(({ id }) => id === 12).result.contents;
-  assert.equal(stage3View.uri, stage3Card._meta.ui.resourceUri);
+  assert.equal(stage3View.uri, 'ui://app-workshop/v2/stage3-review-entities.html');
   assert.match(stage3View.text, /renderWorkshopReviewMarkdown\(elements\.concept, snapshot\.reviewBodyHtml, overview\)/u);
   assert.match(stage3View.text, /<table aria-label="数据属性">[\s\S]*?<tbody id="fields">/u);
   assert.match(stage3View.text, /id="section-groups"[\s\S]*?id="section-items"[\s\S]*?id="feedback"/u);
@@ -396,14 +398,9 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(stage3View.text, /<\/table>[\s\S]*?id="field-add"[\s\S]*?<textarea id="field-add-description"/u);
   assert.equal(tools.find(({ name }) => name === 'read_stage3_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage3_review')._meta.ui.visibility, ['app']);
-  const stage4Card = tools.find(({ name }) => name === 'show_stage4_style_review');
-  assert.ok(!stage4Card.inputSchema.required.includes('proposalPath'));
   assert.ok(tools.find(({ name }) => name === 'read_stage4_style_review').inputSchema.required.includes('proposalPath'));
-  assert.equal(stage4Card._meta.ui.resourceUri, 'ui://app-workshop/v2/stage4-style-review.html');
   assert.equal(tools.find(({ name }) => name === 'read_stage4_style_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage4_style_review')._meta.ui.visibility, ['app']);
-  const stage4AppCard = tools.find(({ name }) => name === 'show_stage4_app_style_review');
-  assert.equal(stage4AppCard._meta.ui.resourceUri, 'ui://app-workshop/v2/stage4-app-style-review.html');
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage4_app_style_review')._meta.ui.visibility, ['app']);
   const projectResult = replies.find(({ id }) => id === 6).result;
   assert.deepEqual(projectResult._meta.ui, projectWorkshop._meta.ui);
@@ -433,28 +430,27 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(fileResource.text, /ui\/notifications\/tool-result/);
   assert.match(fileResource.text, /submit_v1_entity_panel/);
   const [sketchResource] = replies.find(({ id }) => id === 7).result.contents;
-  assert.equal(sketchResource.uri, sketchCard._meta.ui.resourceUri);
+  assert.equal(sketchResource.uri, 'ui://app-workshop/v2/v2-sketch-review.html');
   assert.equal(sketchResource.mimeType, resource.mimeType);
   assert.match(sketchResource.text, /submit_v2_sketch_review/);
   const [stage5Resource] = replies.find(({ id }) => id === 8).result.contents;
-  assert.equal(stage5Resource.uri, stage5Card._meta.ui.resourceUri);
+  assert.equal(stage5Resource.uri, 'ui://app-workshop/v2/stage5-review.html');
   assert.equal(stage5Resource.mimeType, resource.mimeType);
   assert.match(stage5Resource.text, /submit_stage5_review/);
   assert.match(stage5Resource.text, /function renderStage4ArtProgress/);
   const [stage2Resource] = replies.find(({ id }) => id === 9).result.contents;
-  assert.equal(stage2Resource.uri, stage2Card._meta.ui.resourceUri);
+  assert.equal(stage2Resource.uri, 'ui://app-workshop/v2/stage2-review.html');
   assert.equal(stage2Resource.mimeType, resource.mimeType);
   assert.match(stage2Resource.text, /submit_stage2_review/);
   const [v3Resource] = replies.find(({ id }) => id === 11).result.contents;
   assert.equal(v3Resource.mimeType, resource.mimeType);
   assert.match(v3Resource.text, /submit_stage5_review/);
   const [stage3Resource] = replies.find(({ id }) => id === 12).result.contents;
-  assert.equal(stage3Resource.uri, stage3Card._meta.ui.resourceUri);
+  assert.equal(stage3Resource.uri, 'ui://app-workshop/v2/stage3-review-entities.html');
   assert.equal(stage3Resource.mimeType, resource.mimeType);
   assert.match(stage3Resource.text, /submit_stage3_review/);
   const [stage4Resource] = replies.find(({ id }) => id === 13).result.contents;
   assert.match(stage4Resource.text, /id="style-source-keywords"/);
-  assert.equal(stage4Resource.uri, stage4Card._meta.ui.resourceUri);
   assert.equal(stage4Resource.mimeType, resource.mimeType);
   assert.match(stage4Resource.text, /submit_stage4_style_review/);
   assert.match(stage4Resource.text, /function renderStage4ArtProgress/);
@@ -480,7 +476,6 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(sketchResource.text, /v2-online-reference/);
   assert.match(stage4Resource.text, /id="game-plan"/);
   const [stage4AppResource] = replies.find(({ id }) => id === 16).result.contents;
-  assert.equal(stage4AppResource.uri, stage4AppCard._meta.ui.resourceUri);
   assert.equal(stage4AppResource.mimeType, resource.mimeType);
   assert.equal(stage4AppResource._meta.ui.csp?.resourceDomains, undefined);
   assert.match(stage4AppResource.text, /"submitTool":"submit_stage4_app_style_review"/);

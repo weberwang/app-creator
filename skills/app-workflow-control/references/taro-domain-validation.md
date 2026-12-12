@@ -2,7 +2,7 @@
 
 Taro 的 PAGE 与 DISPLAY_LAYER 沿用公共 Figma App 确认、阶段门和人工视觉验收。每阶段 `visual.domainEvidenceRef` 指向绑定工作项、项目、技术栈、对象、候选、阶段及已确认目标的领域 JSON；每个文件引用为项目内 `{path, sha256}`。显示层还绑定 `hostId` 和 `layerType`。公共 Figma 文件和确认沿既有合同登记。
 
-执行者用 `show_stage5_review` 送审适用阶段的实际工件，并用 `read_stage5_review` 回读用户确认。按照现有 `human-review` 合同登记用户的真实 `userMessageRef` 和下述同一阶段的领域引用，再将该确认引用绑定工作项。资源或运行证据变化时重新取得适用范围的确认。
+执行者用 `show_app_workshop`（`review: "stage5_review"`） 送审适用阶段的实际工件，并用 `read_stage5_review` 回读用户确认。按照现有 `human-review` 合同登记用户的真实 `userMessageRef` 和下述同一阶段的领域引用，再将该确认引用绑定工作项。资源或运行证据变化时重新取得适用范围的确认。
 
 ## V2 平台与目标
 

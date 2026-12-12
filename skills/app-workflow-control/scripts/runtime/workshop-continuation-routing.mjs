@@ -118,7 +118,7 @@ function specializedRegistration(text, snapshot, view) {
     if (action === 'stage4-style-source') return { payload: { action, context: { keywords } } };
     const sketch = action.startsWith('v2-');
     const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, proposalSha256, styleId, presentationId, paletteId,
-      customDirection, ...(action === 'stage4-palette' && { showTool: 'show_stage4_app_style_review' }) };
+      customDirection, ...(action === 'stage4-palette' && { showTool: 'show_app_workshop', review: 'stage4_app_style_review' }) };
     return { payload: { action, context: Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined)) } };
   }
   if (view === 'stage3-review-entities.html') {

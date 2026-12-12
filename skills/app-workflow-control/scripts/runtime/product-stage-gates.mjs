@@ -6,7 +6,7 @@ import { assertProjectGrilling } from './project-grilling.mjs';
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
-import { PRD_FINAL_REVIEW, PRD_SECTION_TITLES, productReviewSource } from './product-spec-review.mjs';
+import { PRD_FINAL_REVIEW, productFinalSections, productReviewSource } from './product-spec-review.mjs';
 import { assertGameProjectReady } from './game-project.mjs';
 
 /** 读取并核验正式决定或文档的原始字节。 */
@@ -59,8 +59,11 @@ function inspectStageUnchecked(repo, work, number, cache) {
     const kind = [undefined, PRD_FINAL_REVIEW, 'technical-plan'][number - 1];
     const record = checkedDecision(repo, work, ref, number, kind);
     if (number === 1) assertProjectGrilling(repo, work, { ...currentProductReview(work, stage), approval: record });
+    // 选用交互原型时决定同时引用原型与 PRD，任一内容变化都使最终确认失效。
+    const productRef = number === 2 && record.reviewRef ? record.reviewRef : record.targetRef;
+    if (number === 2 && record.reviewRef) checkedFile(repo, record.targetRef);
     const text = number === 1 && record.targetRef?.inline
-      ? checkedInlineText(record.targetRef, record.inlineText) : checkedFile(repo, record.targetRef);
+      ? checkedInlineText(record.targetRef, record.inlineText) : checkedFile(repo, productRef);
     assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
     if (record.basis?.globalDataDraftRef) checkedFile(repo, record.basis.globalDataDraftRef);
     if (number === 2) {
@@ -70,12 +73,12 @@ function inspectStageUnchecked(repo, work, number, cache) {
       if (!STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === choice.selectedId)) return false;
       if (choice.targetRef?.inline) checkedInlineText(choice.targetRef, choice.inlineText);
       else checkedFile(repo, choice.targetRef);
-      // 七项决定绑定各自章节，末项绑定整份定稿和流程图。
-      for (const sectionKind of Object.keys(PRD_SECTION_TITLES)) {
+      // 前两组绑定各自章节，末组绑定整份定稿和前置决定。
+      for (const sectionKind of Object.keys(productFinalSections(PRD_FINAL_REVIEW))) {
         const section = checkedDecision(repo, work, record.basis?.sectionDecisions?.[sectionKind], 2, sectionKind);
         const basis = section.basis?.monetizationRef;
         if (basis?.path !== choiceRef.path || basis?.sha256 !== choiceRef.sha256) return false;
-        const actual = productReviewSource(sectionKind, text, record.targetRef).ref;
+        const actual = productReviewSource(sectionKind, text, productRef).ref;
         if (section.targetRef?.path !== actual.path || section.targetRef?.sha256 !== actual.sha256) return false;
         assertProjectReviewDiagram(repo, section.basis?.reviewDiagram);
       }

@@ -7,7 +7,7 @@ import { publishPluginBundle, stageWorkshopRuntime } from '../codex-plugin/build
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 /** 复用 Codex 工坊片段，并提供 Orca 备用面板沙箱允许的内联脚本。 */
-export function writeOrcaPanel(source, destination) {
+export function writeOrcaPanel(source, destination, viewer = '') {
   const viewMarker = '<!-- WORKSHOP_OVERVIEW_VIEW -->';
   const scriptMarker = '<!-- WORKSHOP_PANEL_SCRIPT -->';
   const template = readFileSync(join(source, 'panel.html'), 'utf8');
@@ -21,13 +21,17 @@ export function writeOrcaPanel(source, destination) {
   const releaseCss = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-platform-release.css'), 'utf8');
   const releaseJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-platform-release.js'), 'utf8');
   const imageJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-image-generation.js'), 'utf8');
+  const historyJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-history.js'), 'utf8');
+  const historyCss = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-history.css'), 'utf8');
+  const trackingJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-tracking.js'), 'utf8');
+  const trackingCss = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-tracking.css'), 'utf8');
   const cardActions = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-card-actions.js'), 'utf8');
   const overview = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-stage-overview.html'), 'utf8');
   const overviewParts = overview.match(/^([\s\S]*?)<script>([\s\S]*)<\/script>\s*$/u);
   if (!overviewParts) throw new Error('工坊阶段概览缺少渲染脚本');
   const orcaReview = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-orca-review.js'), 'utf8');
-  const script = `window.workshopOrcaNative = true;\n${cardActions}\n${releaseJs}\n${imageJs}\n${overviewParts[2]}\n${orcaReview}\n${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
-  const html = template.replace(viewMarker, () => view[1].replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseCss}</style>`)
+  const script = `window.workshopOrcaNative = true;\n${cardActions}\n${releaseJs}\n${imageJs}\n${viewer}\n${historyJs}\n${trackingJs}\n${overviewParts[2]}\n${orcaReview}\n${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
+  const html = template.replace(viewMarker, () => view[1].replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseCss}\n${historyCss}\n${trackingCss}</style>`)
     .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', '')
     .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => overviewParts[1]))
     .replace(scriptMarker, () => `<script>\n(() => {\n'use strict';\n${script}\n})();\n</script>`);
@@ -49,7 +53,6 @@ export function buildOrcaPlugin({ root = PROJECT_ROOT, installRuntime } = {}) {
       if (!lstatSync(file).isFile()) throw new Error(`Orca 插件入口须为普通文件：${file}`);
     }
     copyFileSync(join(source, 'worker.mjs'), join(destination, 'worker.mjs'));
-    writeOrcaPanel(source, destination);
     const manifest = JSON.parse(readFileSync(join(source, 'orca-plugin.json'), 'utf8'));
     manifest.version = JSON.parse(readFileSync(join(projectRoot, 'packages', 'codex-plugin', 'plugin.json'), 'utf8')).version;
     // Orca 1.4.291 不展开插件根路径，技能运行时放在原生插件文件数量限制之外。
@@ -63,6 +66,7 @@ export function buildOrcaPlugin({ root = PROJECT_ROOT, installRuntime } = {}) {
     writeFileSync(join(destination, 'runtime-location.mjs'), `/** 构建时绑定当前机器的工坊运行时。 */\nexport const workshopSkillsPath = ${JSON.stringify(skills)};\n`);
     const runtime = join(stage, 'runtime');
     stageWorkshopRuntime(runtime, join(projectRoot, 'skills'), installRuntime);
+    writeOrcaPanel(source, destination, readFileSync(join(runtime, 'skills/app-workflow-control/assets/v4-model-viewer.bundle.js'), 'utf8'));
     writeFileSync(join(runtime, 'plugin.json'), `${JSON.stringify({ version: manifest.version })}\n`);
   });
   return { plugin, skills };

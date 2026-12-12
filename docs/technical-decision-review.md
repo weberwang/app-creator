@@ -174,7 +174,7 @@
 | G04 | 准备 V2 输入 | 保留 | 可沿用功能约束，不能照搬原型画面。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g04) |
 | G05 | 核对 V2 覆盖 | 保留 | 核对覆盖与目标登记，不要求每个数值分别出图。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g05) |
 | G06 | 二维场景包含多个目标 | 保留 | 逐目标核对身份、范围和摘要，避免一项替代全部。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g06) |
-| G07 | 选择 V2 正式稿 | 修正 | show_v2_sketch_review 审文字方案和草图，check-visual-draft 在出稿前执行。正式稿另由 show_stage5_review 的 formal-design 确认。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g07) |
+| G07 | 选择 V2 正式稿 | 修正 | show_app_workshop（review 为 v2_sketch_review） 审文字方案和草图，check-visual-draft 在出稿前执行。正式稿另由 show_app_workshop（review 为 stage5_review） 的 formal-design 确认。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g07) |
 | G08 | V3 图片拆解后进入布局 | 补充 | 限需要编号图片拆解的路线。已选 Figma 节点充分表达结构时按其合同处理，避免重复审图。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g08) |
 | G09 | 拆解后无保留元素 | 保留 | 空拆解需理由，布局范围同步为空。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g09) |
 | G10 | 同一工作项有多张正式稿 | 补充 | 逐张核对限适用拆解的正式图，附加稿另登记，不能延伸至纯三维世界。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g10) |

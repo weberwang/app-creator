@@ -1,3 +1,4 @@
+import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -229,7 +230,7 @@ test('MCP 公开展示和读取工具，将提交限制在卡片，并返回宿�
     { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
     { id: 2, method: 'tools/list' },
     { id: 3, method: 'resources/read', params: { uri } },
-    { id: 4, method: 'tools/call', params: { name: SHOW_STAGE1_CONCEPT_REVIEW, arguments: { workItemPath, conceptPath } } },
+    { id: 4, method: 'tools/call', params: { name: 'show_app_workshop', arguments: { review: 'stage1_concept_review', workItemPath, conceptPath } } },
   ];
   const processResult = spawnSync(process.execPath, [MCP], { cwd: repo, encoding: 'utf8', windowsHide: true,
     env: { ...process.env, WORKSHOP_REVIEW_TABS_DIR: join(repo, 'review-tab-state') },
@@ -241,15 +242,52 @@ test('MCP 公开展示和读取工具，将提交限制在卡片，并返回宿�
     return [id, result];
   }));
   const tools = responses.get(2).tools;
-  assert.equal(tools.find((tool) => tool.name === SHOW_STAGE1_CONCEPT_REVIEW)._meta.ui.resourceUri, uri);
+  const workshop = tools.find((tool) => tool.name === 'show_app_workshop');
+  assert.ok(workshop.inputSchema.properties.review.enum.includes('stage1_concept_review'));
+  assert.equal(tools.some((tool) => tool.name === SHOW_STAGE1_CONCEPT_REVIEW), false);
   assert.equal(tools.find((tool) => tool.name === READ).annotations.readOnlyHint, true);
   assert.deepEqual(tools.find((tool) => tool.name === SUBMIT)._meta.ui.visibility, ['app']);
   assert.match(responses.get(3).contents[0].text, /submit_stage1_concept_review/);
   const opened = responses.get(4);
-  assert.equal(opened._meta.ui.resourceUri, uri);
-  assert.equal(opened.structuredContent.decision, 'PENDING');
-  assert.equal(opened.structuredContent.items.length, 2);
-  assert.equal(opened.structuredContent.tabReview.token, opened.structuredContent.token);
-  const approved = await callStage1ConceptReviewTool(repo, SUBMIT, { token: opened.structuredContent.token, decision: 'APPROVED' });
-  assert.equal(approved.decision, 'APPROVED');
+  assert.equal(opened._meta.ui.resourceUri, workshop._meta.ui.resourceUri);
+  const { reviewEntries, focusReviewId } = opened.structuredContent;
+  assert.equal(reviewEntries.length, 1);
+  assert.equal(reviewEntries[0].id, focusReviewId);
+  assert.equal(reviewEntries[0].decision, 'PENDING');
+  assert.equal(reviewEntries[0].openable, true);
+  assert.equal(reviewEntries[0].workItemPath, workItemPath);
+  assert.equal(reviewEntries[0].stageId, 'commercial-initiation');
+  assert.equal(Object.hasOwn(reviewEntries[0], 'token'), false);
+});
+
+test('历史按送审轮次保留原文和独立状态，换稿、重开和来源删除不会覆盖决定', async (t) => {
+  const { repo, workItemPath, conceptText, conceptPath } = await fixture(t);
+  /** 从历史入口读取，不打开审阅或重发令牌。 */
+  const history = (query = {}) => readWorkshopHistory({ projectPath: repo, workItemPath, ...query });
+  /** 同一来源的多次送审由真实卡片分配代次。 */
+  const show = () => callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath });
+  const first = await show();
+  await show();
+  assert.equal((await history()).total, 1);
+  const rejected = { token: first.token, decision: 'REJECTED', feedback: '补充撤离规则' };
+  await callStage1ConceptReviewTool(repo, SUBMIT, rejected);
+  await callStage1ConceptReviewTool(repo, SUBMIT, rejected);
+  await writeFile(join(repo, conceptPath), '第二稿');
+  await show();
+  await writeFile(join(repo, conceptPath), '第三稿');
+  const final = await show();
+  await callStage1ConceptReviewTool(repo, SUBMIT, { token: final.token, decision: 'APPROVED' });
+  const page = await history({ limit: 2 });
+  assert.equal(page.total, 3);
+  assert.deepEqual(page.records.map((row) => row.status), ['APPROVED', 'SUPERSEDED']);
+  const [old] = (await history({ offset: 2 })).records;
+  await rm(join(repo, conceptPath));
+  const { record } = await history({ recordId: old.id });
+  assert.equal(record.status, 'REJECTED');
+  assert.equal(record.feedback, rejected.feedback);
+  assert.equal(record.content.conceptText, conceptText);
+  assert.deepEqual(record.events.map((event) => event.status), ['PENDING', 'REJECTED']);
+  assert.ok(!JSON.stringify(record).includes(first.token));
+  assert.equal((await history({ status: 'STALE' })).total, 1);
+  await assert.rejects(history({ recordId: '0'.repeat(64) }), /不属于/);
 });

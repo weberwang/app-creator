@@ -106,6 +106,10 @@
   #app-workshop .workshop-stage.is-blocked .workshop-stage-number { border-color: #bc7937; }
   #app-workshop .workshop-stage-label { font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
   #app-workshop .workshop-stage-status { color: var(--workshop-muted); font-size: .75rem; }
+  #app-workshop .workshop-stage.has-pending .workshop-stage-status { color: var(--workshop-accent); font-weight: 650; }
+  #app-workshop .workshop-review-open { background: #335faf; color: white; margin-top: 12px; }
+  #app-workshop .workshop-review-open:hover:not(:disabled) { background: #284e95; }
+  #app-workshop .workshop-flow-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
   #app-workshop .workshop-preview-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
   #app-workshop .workshop-preview-tabs button { flex: 0 0 auto; white-space: nowrap; }
   #app-workshop .workshop-preview-tabs button[aria-selected="true"] { border-color: var(--workshop-accent); font-weight: 650; }
@@ -157,12 +161,52 @@
   }
 </style>
 <script>
+  /** 只接受当前快照明确给出的有效入口，跳过不适用项，跨阶段提示与详情使用同一份数据。 */
+  function workshopStageEntries(snapshot, stageId) {
+    return (snapshot.reviewEntries || []).filter((row) => row.stageId === stageId
+      && row.id && row.title && workshopReviewState(row) !== 'NOT_REQUIRED');
+  }
+
+  /** 将待办与阶段记录一一匹配。记录 ID 继续用于重置，打开时只发送对应的会话 ID。 */
+  function joinWorkshopReviews(records, entries) {
+    const rows = [...records];
+    const remaining = new Set(records);
+    for (const entry of entries) {
+      const owner = entry.workItemPath || '@project';
+      const matches = [...remaining].filter((row) => row.workItemPath === owner
+        && row.decision === entry.decision && (!row.batchId || !entry.batchId || row.batchId === entry.batchId)
+        && (!row.visualStage || !entry.visualStage || row.visualStage === entry.visualStage)
+        && (row.kind && entry.kind ? row.kind === entry.kind : row.title === entry.title));
+      // 同一批资源可有多个同类审阅，无法确定归属时不把操作挂到另一条记录上。
+      const record = matches.find((row) => row.id === entry.id) || matches.find((row) => row.title === entry.title)
+        || (matches.length === 1 && matches[0]);
+      // 已归档的原决定仍可回看，不能因命中旧的会话入口恢复编辑权限。
+      const row = { ...entry, workItemPath: owner, ...record, entryId: entry.id };
+      row.openable = workshopReviewState(row) === 'PENDING' && entry.openable === true;
+      if (record) {
+        remaining.delete(record);
+        rows[rows.indexOf(record)] = row;
+      } else rows.push(row);
+    }
+    return rows;
+  }
+
+  /** 在真实模块概览中追加新送审项，已完成的模块不再提供编辑入口。 */
+  function joinWorkshopModules(items, entries) {
+    return items.map((item) => {
+      const reviews = (item.reviews || []).map((row) => ({ ...row, workItemPath: item.workItemPath }));
+      const current = entries.filter((entry) => entry.workItemPath === item.workItemPath
+        && (!entry.visualStage || entry.visualStage === item.visualStage));
+      return { ...item, reviews: joinWorkshopReviews(reviews, current) };
+    });
+  }
+
   /** 待处理项优先，优先级相同的工作项保留服务端顺序。 */
   function workshopModulePriority(item) {
     if (item.state === 'COMPLETE') return 3;
-    if (item.reviews?.some((review) => review.decision === 'PENDING' && review.openable !== false)) return 0;
+    if (item.reviews?.some((review) => workshopReviewState(review) === 'PENDING' && review.openable !== false)) return 0;
     if (item.state === 'RETURN' || item.state === 'BLOCKED'
-      || item.reviews?.some((review) => review.decision === 'REJECTED')) return 1;
+      || item.reviews?.some((review) => workshopReviewState(review) === 'REJECTED')) return 1;
     return 2;
   }
 
@@ -177,16 +221,16 @@
   }
 
   /** 总览只消费当前节点的轻量结果，材料与交互由详情或原审阅卡按需打开。 */
-  function renderWorkshopModuleOverview({ container, items, makeElement, openDetails, openReview }) {
+  function renderWorkshopModuleOverview({ container, items, makeElement, openDetails, openReview, openHistory, reviewStatus }) {
     const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
       PASSED: '已通过', COMPLETE: '已完成' };
     const ordered = [...items].sort((left, right) => workshopModulePriority(left) - workshopModulePriority(right));
     for (const item of ordered) {
       const completed = item.state === 'COMPLETE';
       const reviews = completed ? [] : (item.reviews || []);
-      const pending = reviews.filter(({ decision }) => decision === 'PENDING');
+      const pending = reviews.filter((row) => workshopReviewState(row) === 'PENDING');
       const hasReviewAction = pending.some(({ openable }) => openable !== false);
-      const returned = reviews.find(({ decision }) => decision === 'REJECTED');
+      const returned = reviews.find((row) => workshopReviewState(row) === 'REJECTED');
       const status = item.state === 'BLOCKED' ? states.BLOCKED
         : hasReviewAction ? '待审阅' : returned ? '待返修'
           : pending.length ? '待送审' : states[item.state] || item.stateLabel || '进行中';
@@ -202,17 +246,24 @@
       if (!completed && nextStep && (!hasReviewAction || item.blockedReason)) {
         card.append(makeElement('p', 'workshop-review-text', nextStep));
       }
-      if (pending.length) {
+      // 完成模块不再显示待办，但已登记的每条记录仍按各自的状态提供回看入口。
+      const archived = openHistory ? (item.reviews || []).filter((row) => row.historyId && !pending.includes(row)) : [];
+      if (pending.length || archived.length) {
         const list = makeElement('ul', 'workshop-module-review-list');
-        for (const review of pending) {
+        for (const review of [...pending, ...archived]) {
           const row = makeElement('li', '');
           row.append(makeElement('span', '', review.title));
-          if (review.openable !== false) {
+          if (!completed && workshopReviewState(review) === 'PENDING' && review.openable !== false) {
             row.append(makeWorkshopModuleAction(makeElement, '打开审阅卡', `打开${item.title}的${review.title}`, (button) => {
               void openReview(item, review, button);
             }));
-          } else {
+          } else if (!review.historyId || !openHistory) {
             row.append(makeElement('span', 'workshop-muted', '待送审'));
+          }
+          if (review.historyId && openHistory) {
+            row.append(makeElement('span', 'workshop-muted', reviewStatus(review, true)),
+              makeWorkshopModuleAction(makeElement, '回看记录', `回看${item.title}的${review.title}`,
+                () => openHistory(review.historyId, item.workItemPath)));
           }
           list.append(row);
         }

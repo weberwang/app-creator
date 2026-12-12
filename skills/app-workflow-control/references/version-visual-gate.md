@@ -84,7 +84,7 @@ V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方�
 
 游戏模块缺少具体视觉要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)在阶段 4 冻结的全局基线和 V1 已定行为内给出一套设计。该设计应覆盖本模块全部适用状态和视图。
 
-先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_v2_sketch_review` 登记本轮草图。`referenceNotes` 可记录当前参考及采用规则，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_stage5_review` 的 `formal-design` 卡片确认实际视觉稿。
+先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_app_workshop`（`review: "v2_sketch_review"`） 登记本轮草图。`referenceNotes` 可记录当前参考及采用规则，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_app_workshop`（`review: "stage5_review"`） 的 `formal-design` 卡片确认实际视觉稿。
 
 多状态正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`globalVisualBaselineRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出生产所需的显示定义。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。多状态正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
 
@@ -108,7 +108,7 @@ V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于�
 
 ## 实现、验收与返工
 
-需要拆解和布局的 V3 目标使用[两张独立的审阅卡片](stage5-review-cards.md#v3-layout-review)。先确认编号拆解，再从已确认的版本生成布局送审。父子关系、停靠和尺寸改动先由布局卡片登记，再更新相应工件；影响已确认拆解事实的改动按原门禁重新确认受影响部分。
+需要拆解和布局的 V3 目标使用[全局工坊内的两个顺序审阅步骤](stage5-review-cards.md#v3-layout-review)。先确认编号拆解，再从已确认的版本生成布局送审。父子关系、停靠和尺寸改动先由布局卡片登记，再更新相应工件；影响已确认拆解事实的改动按原门禁重新确认受影响部分。
 
 按[初始布局只写入一次](../../app-domain-toolkit/references/editor-display-authoring.md#layout-script-stop-after-v4)逐目标检查初始化记录。首次写入并保存回读后，该目标立即停用布局写入脚本。V4 验收时复核重复执行会跳过写入、自动调用已解除；V5 和返工均在正式布局源中增量修改。
 

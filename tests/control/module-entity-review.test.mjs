@@ -26,11 +26,19 @@ function request(cwd, messages) {
     return [packet.id, packet.result ?? packet.error];
   }));
   assert.equal(replies.get(0).serverInfo.name, 'app-creator-workshop');
-  return messages.map((_, index) => replies.get(index + 1));
+  return messages.map((_, index) => {
+    const result = replies.get(index + 1);
+    const token = result?.structuredContent?.entityLinkToken;
+    if (!token) return result;
+    // 使用实体专用回读核对实际卡片内容，不从工坊的阶段摘要推断实体字段。
+    const read = request(cwd, [tool('read_v1_entity_panel', { token })])[0];
+    return { ...result, structuredContent: { ...read.structuredContent, token } };
+  });
 }
 
 /** 组装公开 MCP 工具调用，测试使用和宿主相同的路径。 */
 function tool(name, args = {}) {
+  if (name === 'show_v1_entity') return tool('show_app_workshop', { review: 'v1_entity', ...args });
   return { method: 'tools/call', params: { name, arguments: args } };
 }
 
@@ -97,7 +105,7 @@ test('插件展示 V1 交互卡片并限制项目内路径', { timeout: 15000 },
   assert.deepEqual(panelActions, ['edit_field', 'delete_field', 'add_field', 'delete_entity', 'approve_entity_deletion', 'cancel_request', 'finalize']);
   assert.deepEqual(success(list).entities.map(({ name }) => name), ['报名记录']);
   assert.equal(success(card).entity.fields[0].name, '状态');
-  assert.equal(card._meta.ui.resourceUri, 'ui://app-workshop/v2/entity-file.html');
+  assert.equal(card._meta.ui.resourceUri, 'ui://app-workshop/v2/project-workshop.html');
   assert.match(card.structuredContent.token, /^[A-Za-z0-9_-]{32}$/);
   for (const result of rejected) {
     assert.equal(result.isError, true);

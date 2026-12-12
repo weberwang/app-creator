@@ -15,7 +15,7 @@ async function createPanel(uri, { codexPreview = false, sharedCardClient = codex
   function element(tagName) {
     const handlers = new Map();
     return {
-      tagName, children: [], hidden: false, value: '', attributes: new Map(),
+      tagName, children: [], hidden: false, value: '', dataset: {}, attributes: new Map(),
       classList: { toggle() {}, add() {}, remove() {} },
       append(...children) { this.children.push(...children); for (const child of children) child.parentNode = this; },
       after(node) { this.next = node; },
@@ -274,7 +274,7 @@ test('聊天面板隐藏当前工作项，刷新和阶段预览沿用项目路�
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   assert.deepEqual(panel.requests.map(({ method, params }) => method === 'tools/call' ? params.name : method),
     ['ui/initialize', 'ui/notifications/initialized', 'read_app_workshop_stage']);
-  assert.equal(panel.getNode('app-workshop').next.hidden, true);
+  assert.equal(panel.getNode('workshop-preview').next.hidden, true);
   assert.doesNotMatch(panel.text, /id="workshop-current-(?:title|name|state|meta)"/);
   assert.doesNotMatch(panel.text, /id="workshop-select"/);
 

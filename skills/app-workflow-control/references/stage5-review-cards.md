@@ -1,12 +1,14 @@
 # 工坊审阅卡片
 
-需要用户选稿、确认或要求修改的交付物，使用「App 制作工坊」对应的 `show_*` 工具送审。插件根据发起审阅的客户端展示卡片。按项目、阶段、审阅对象或分组、卡片、条目组织。布局草图、正式稿、拆解图、布局图、素材、运行截图和文字方案都关联可复核的原始工件。
+在工坊的「审阅历史」按阶段和记录状态回看各轮送审内容、决定和意见。记录状态独立于阶段进度。换稿后保留原决定，未决旧稿标为已替代。重置保留原决定和重置原因。历史只读，不开放提交。缺少快照时只显示可核验的信息。工作项历史保存在项目的 `.workflow-control/review-history/`，重置时保留。
 
-单项送审、修改和重开只展示当前局部卡。工具不可用或校验失败时，说明阻点并保留当前审阅范围，不自动打开总览。仅在用户要求总览，或需要跨阶段查看、重置及平台操作时使用 `show_app_workshop`。
+需要用户选稿、确认或要求修改的交付物统一通过 `show_app_workshop` 送审。指定 `review` 选择用途，其他参数在同一层传入。查看总览时只传 `projectPath` 和可选的 `workItemPath`，Orca 另传会话标识。
 
-独立审阅卡可直接在 Codex 内编辑审阅意见和统一确认。各卡继续检查所需选择、草稿或交付物。确认保存到原项目后，卡片会通知当前聊天继续。通知失败时，可在卡片内重试交接。项目总览用于浏览阶段结果，重置操作仍在工坊编辑器中核对范围并确认。
+工坊按项目和工作项展示当前适用的审阅，送审时自动定位。未准备好材料时先补齐，校验失败时说明原因，不重复送审。问题跟踪和变更影响预览不代替正式确认或重置。需要对比时在修改前保存阶段基准。
 
-全局流程的八个阶段共用阶段标题、状态、审阅结论和结果预览。阶段 5 默认按工作项罗列当前 V 节点及待审、退回或阻塞事项，点开工作项后再读取该节点的产物和历史结果。在 Codex 总览点击「打开审阅卡」会重新核对当前节点和原审阅材料，在同一张工坊卡里进入原审阅的编辑与提交流程，可返回总览刷新当前状态。阅览和打开时只用已有工作项与审阅数据，在内存中组织结果。阶段 8 继续展示已定义平台及其准备状态。
+在阶段内修改并确认，按提交结果继续原对话。提交后可刷新阶段状态，交接失败可重试。重置须先预览影响再确认。
+
+八阶段共用审阅入口。阶段 5 按模块和 V 节点组织，阶段 8 同时展示平台及准备状态。当前连接内可切换待审材料。Codex 重连后按当前证据重开，Orca 需要原聊天票据。阶段 4 工程检查与阶段 6 集成检查默认依据工程证据自动核验，显式送审后必须确认，退回修改沿用同一 `reviewId` 重新送审。V4 资源批次可在条目设置 `media: {path, sha256}`，本地 WAV、MP3、MP4、WebM 单文件上限 8 MiB，支持按播放时间反馈。
 
 Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持附件的文本框可以用「添加附件」选择文件，也可以直接粘贴剪贴板提供的文件或截图。纯文字按普通输入粘贴。选项、数值、下拉菜单和本机配置字段不显示附件入口。整卡最多 20 个文件，合计不超过 10 MiB。附件随用户提交审阅意见发送，交接使用 MCP Apps 的图片或嵌入资源内容。只有原对话实际能打开文件时，才记录附件验收通过。
 
@@ -15,35 +17,35 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 阶段 | 交付物 | 卡片工具 |
 | --- | --- | --- |
 | 1–3 | 立项构想及适用关键决定、游戏与非游戏盈利模式、游戏核心循环、非游戏需求与验收、技术方案，以及适用的流程图和技术设计图 | [阶段 1–3 审阅](game-project-stages.md) |
-| 4 | 全局数据实体及属性 | [阶段 4 全局数据实体](foundation-data.md)，有实体时用 `show_stage4_global_entities` 展示并统一确认 |
+| 4 | 全局数据实体及属性 | [阶段 4 全局数据实体](foundation-data.md)，有实体时用 `show_app_workshop`（`review: "stage4_global_entities"`） 展示并统一确认 |
 | 4 | 游戏或 App 全局风格与配色 | [阶段 4 风格审阅](stage4-style-review.md) |
-| 4 | 三张游戏风格草图 | `show_art_review`，`stage: "4"`，`kind: "global-style-sketches"` |
-| 4 | 全套游戏角色设定图及调整稿 | `show_art_review`，`stage: "4"`，`kind: "global-character-design"` |
-| 4 | 正式代表稿、App 代表页或三维空间方向 | `show_art_review`，`stage: "4"`，`kind: "global-visual-baseline"` |
-| 4 | 正式工程设置和公共能力回读 | `show_workflow_evidence_review`，`stage: "4"`，`kind: "foundation-review"` |
-| V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_v1_entity`，卡片内用标签页展示全部实体 |
-| V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、白模 | `show_stage5_review`，类型 `module-plan`、`display-requirements`、`blockout` |
-| V2 | 正式出稿前的布局草图和参考，多状态完成草图确认，单状态可使用本地参考继续 | `show_v2_sketch_review` |
-| V2 | 正式效果图、Figma 候选和适用的场景方向稿 | `show_stage5_review`，类型 `formal-design` |
-| V3 | 第一次审阅，调整或删除编号拆解项 | `show_v3_decomposition_review`，类型 `decomposition` |
-| V3 | 第二次审阅，按设计稿编号调整父级、相对停靠和尺寸 | `show_v3_layout_review`，类型 `layout` |
-| V3 | Figma 原生结构交接、纯三维场景的模型与空间规格 | `show_stage5_review`，类型 `native-handoff`，关联当前实际交接文件 |
-| V4 | 新制外部网格的参考视图和[主体拆解](#model-breakdown) | `show_stage5_review`，类型 `model-breakdown`，几何制作前确认 |
-| V4 | 本批每张正式图片与每个正式 3D 模型 | `show_v4_asset_review`，类型 `asset-review` |
+| 4 | 三张游戏风格草图 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-style-sketches"` |
+| 4 | 全套游戏角色设定图及调整稿 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
+| 4 | 正式代表稿、App 代表页或三维空间方向 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
+| 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
+| V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_app_workshop`（`review: "v1_entity"`），卡片内用标签页展示全部实体 |
+| V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、白模 | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
+| V2 | 正式出稿前的布局草图和参考，多状态完成草图确认，单状态可使用本地参考继续 | `show_app_workshop`（`review: "v2_sketch_review"`） |
+| V2 | 正式效果图、Figma 候选和适用的场景方向稿 | `show_app_workshop`（`review: "stage5_review"`），类型 `formal-design` |
+| V3 | 第一次审阅，调整或删除编号拆解项 | `show_app_workshop`（`review: "v3_decomposition_review"`），类型 `decomposition` |
+| V3 | 第二次审阅，按设计稿编号调整父级、相对停靠和尺寸 | `show_app_workshop`（`review: "v3_layout_review"`），类型 `layout` |
+| V3 | Figma 原生结构交接、纯三维场景的模型与空间规格 | `show_app_workshop`（`review: "stage5_review"`），类型 `native-handoff`，关联当前实际交接文件 |
+| V4 | 新制外部网格的参考视图和[主体拆解](#model-breakdown) | `show_app_workshop`（`review: "stage5_review"`），类型 `model-breakdown`，几何制作前确认 |
+| V4 | 本批每张正式图片与每个正式 3D 模型 | `show_app_workshop`（`review: "v4_asset_review"`），类型 `asset-review` |
 | V4 | Meshy 原始低模、Blender 低模与 UV、PBR 与法线贴图 | [Meshy 三步审阅](#meshy-production-reviews)，依次用三张 `asset-review` 卡 |
-| V4 | 单个帧动画的预览、选帧、编辑、导出和确认 | `show_v4_frame_animation_review`，类型 `frame-animation` |
-| V4 | 实际导入、试装与接入效果 | `show_stage5_review`，类型 `integration-review` |
-| V5 | 正式模块的运行画面、状态与功能验收 | `show_stage5_review`，类型 `runtime-acceptance` |
-| 6 | 跨模块集成批次、流程回归和实际接入证据，按需关联已有流程图节点 | `show_workflow_evidence_review`，`stage: "6"`，`kind: "cross-module-review"` |
-| 7 | 当前验收候选、需求结果、人工体验和未验证事项，按需关联已有流程图节点 | `show_workflow_evidence_review`，`stage: "7"`，`kind: "final-acceptance"` |
-| 8 | 真实本地平台构建候选及构建证据 | `show_workflow_evidence_review`，`stage: "8"`，`kind: "release-candidate"` |
+| V4 | 单个帧动画的预览、选帧、编辑、导出和确认 | `show_app_workshop`（`review: "v4_frame_animation_review"`），类型 `frame-animation` |
+| V4 | 实际导入、试装与接入效果 | `show_app_workshop`（`review: "stage5_review"`），类型 `integration-review` |
+| V5 | 正式模块的运行画面、状态与功能验收 | `show_app_workshop`（`review: "stage5_review"`），类型 `runtime-acceptance` |
+| 6 | 跨模块集成批次、流程回归和实际接入证据，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "6"`，`kind: "cross-module-review"` |
+| 7 | 当前验收候选、需求结果、人工体验和未验证事项，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "7"`，`kind: "final-acceptance"` |
+| 8 | 真实本地平台构建候选及构建证据 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "8"`，`kind: "release-candidate"` |
 
 ## Codex 卡片交接与下一审阅
 
 卡内提交期间点「返回工坊」会等当前交接成功后再返回。宿主明确拒绝时保留卡片输入，修正后可以重试。发送结果未知时只查询原请求，先核对原对话，避免重复发送。总览的「需重新确认」表示已提交的材料或其上游依据失效，须先核对最早变化的材料。
 
 1. 收到工坊交接后调用 `claim_workshop_continuation` 领取请求，读回实际决定或任务依据。按现有阶段门禁执行工作，修改意见处理后重新送审受影响的节点。非游戏立项、需求和技术方案确认用 `advance_workshop_project_review` 登记，游戏仍用 `game-stage`。
-2. 调用对应 `show_*` 工具时传 `previousReview: {workItemPath, requestId, claimId}`，其中 `workItemPath` 指原卡工作项，展示工具自身的 `workItemPath` 指本次待审对象。下一卡登记后，初始化回执会更新原卡状态。普通平台准备操作回填后，用 `show_app_workshop` 打开该平台的执行结果；构建导出用专门的候选卡。
+2. 调用`show_app_workshop` 并指定对应的 `review`时传 `previousReview: {workItemPath, requestId, claimId}`，其中 `workItemPath` 指原卡工作项，展示工具自身的 `workItemPath` 指本次待审对象。下一卡登记后，初始化回执会更新原卡状态。普通平台准备操作回填后，用 `show_app_workshop` 打开该平台的执行结果；构建导出用专门的候选卡。
 3. 需要等待用户输入或工程门禁时，用 `record_workshop_continuation` 的 `status: "blocked"` 登记实际缺项。到达本轮终点后，先由现有控制器记录真实完成，再登记 `status: "completed"`。相同请求使用已有领取凭据恢复，按已存在的产物与决定续作。
 
 V4 资产卡的纯文字退回直接发送卡片标题、用户原文和「完成修改并重新送审」。Codex 按当前候选返修到同一审阅节点，无需等待 `requestId` 或读取另建的意见文件。正式通过、选稿、结构化意见和图集确认使用对应门禁所需的决定。
@@ -57,7 +59,7 @@ V4 资产卡的纯文字退回直接发送卡片标题、用户原文和「完�
 在本机 Orca 聊天启用 `app-creator-workshop-orca` 原生服务，再用同一服务完成展示、打开和决定回读。完整审阅在原工作区右侧的「App 制作工坊」插件面板中进行。用户确认后，工坊先保存决定，再向原 Orca 聊天提交继续请求。聊天正在运行时，请求进入原聊天队列。
 
 1. 从当前 Orca 聊天的 shell 读取 `ORCA_AGENT_SESSION_ID`，在 PowerShell 中用 `$env:ORCA_AGENT_SESSION_ID`。共享 MCP 进程服务多个聊天，会话身份以当前 shell 为准。
-2. 调用对应 `show_*` 工具，将该值传给 `orcaSessionId`，并按工具参数传入原项目的绝对 `projectPath` 或已有链接令牌。同一次调用会校验工作区、将卡片加入右侧面板并请求打开。若面板未打开、当前显示其他工作区或已有卡片正在编辑，从原工作区右侧「App 制作工坊」的「选择审阅」进入对应卡片。
+2. 调用`show_app_workshop` 并指定对应的 `review`，将该值传给 `orcaSessionId`，并按工具参数传入原项目的绝对 `projectPath` 或已有链接令牌。同一次调用会校验工作区、将卡片加入右侧面板并请求打开。若面板未打开、当前显示其他工作区或已有卡片正在编辑，从原工作区右侧「App 制作工坊」的「选择审阅」进入对应卡片。
 3. 等待用户操作。收到交接消息后，使用原阶段的 `read_*` 工具读回决定，再按流程处理。若卡片报告通知失败，用户可在卡片内重试交接。若 Orca 无法确认发送结果，回到原聊天核对。更新插件、重启 MCP 或在 Orca 执行 `/clear` 后，从原工作区重新发起审阅。
 
 V3 拆解图与布局图分两张卡依次审阅。适用的原生交接与补充样本随所对应的卡片一并提交。对已有确认且无变化的范围，按原合同继续复用。Figma 节点、模型、录屏等需要专用工具查看的来源仍以真实工件及其上下文交付，在卡片中呈现对应截图、关键帧和检查点，并关联源工件。控制器的工程检查、运行证据、正式人工验收和尚未决定的事项各自记录。
@@ -137,7 +139,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ## V4 主体拆解
 
-`world-3d` 中每个新制外部网格在多视图齐备后用 `show_stage5_review` 送一张卡。两条路线都先审[主体拆解与确认](../../app-3d-modeling/SKILL.md#主体拆解与确认)。沿用通用清单，填 `stage: "V4"`、`kind: "model-breakdown"`、`mode: "all"`，`reviewId` 直接填该模型的 V3 `assetId`。标题写清模型名称和本次版本。
+`world-3d` 中每个新制外部网格在多视图齐备后用 `show_app_workshop`（`review: "stage5_review"`） 送一张卡。两条路线都先审[主体拆解与确认](../../app-3d-modeling/SKILL.md#主体拆解与确认)。沿用通用清单，填 `stage: "V4"`、`kind: "model-breakdown"`、`mode: "all"`，`reviewId` 直接填该模型的 V3 `assetId`。标题写清模型名称和本次版本。
 
 - 首项 `image` 展示编号拆解图，`artifacts` 包含 V3 冻结的 `modelSpecRef`。在该项的 `children` 逐件列出稳定 `id`、带图上编号的 `title` 和 `description`。例如「02 门板」对应 `door`，说明「正视图右侧门洞内，单独制作一扇，宽度按门洞留缝，左侧铰链接房体，向外开启」。部件规格文件可随子项关联。
 - 后续每项用 `image` 展示一张原始建模参考图，标题标视角，拼在同一张图上的多视图可共用一项。用同一组编号在说明中对应各视图。图片与附件按实际路径和 SHA-256 绑定。
@@ -157,7 +159,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ### Meshy 三步审阅
 
-用当前 V4 工作项调用 `show_v4_asset_review`。每个资产或同批组团分别建立三份 `stage: "V4"`、`kind: "asset-review"`、`mode: "all"` 清单，沿用同一 `assetId`，每一步使用各自稳定的 `reviewId`，例如 `barrel-meshy-low-poly`、`barrel-blender-uv` 和 `barrel-pbr`。仅交付网格时，完成前两步的卡片。
+用当前 V4 工作项调用 `show_app_workshop`（`review: "v4_asset_review"`）。每个资产或同批组团分别建立三份 `stage: "V4"`、`kind: "asset-review"`、`mode: "all"` 清单，沿用同一 `assetId`，每一步使用各自稳定的 `reviewId`，例如 `barrel-meshy-low-poly`、`barrel-blender-uv` 和 `barrel-pbr`。仅交付网格时，完成前两步的卡片。
 
 | 顺序 | 审阅卡 | 工件与检查点 |
 | --- | --- | --- |

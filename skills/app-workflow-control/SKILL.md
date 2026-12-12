@@ -5,6 +5,8 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 # 统一工作流控制面
 
+Codex 若提供 `read_workshop`，文档和交接中的查询名按该工具的 `query` 枚举传入，其他参数仍放在同一层。例如读取游戏风格用 `query: "read_stage4_style_review"` 并传项目、工作项和方案路径。送审统一调用 `show_app_workshop` 并平铺传入 `review` 及其材料参数。
+
 ## 状态和边界
 
 - 控制器是[研发阶段与平台接入](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据的权威。PROJECT 承担立项、需求与基础基线，MODULE 承担功能，INTEGRATION 的 `feature` 对应跨模块集成、`final` 对应整体验收。阶段 8 复用 RELEASE 工作项，实际上线须单独授权。
@@ -20,14 +22,13 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 每份正式计划填[系统与模块覆盖](../app-creator-workflow/references/system-module-coverage.md)。最终集成按 `integrationScopeRef.systemCoverageMappings` 核对来源系统、前批次和本轮用例。复杂分批任务按需读取[生产范围](../app-domain-toolkit/references/incremental-production.md#按需绑定机器范围)，使用 [范围模板](templates/production-scope.json)。
 - `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
 - 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
-- 从零游戏和非游戏在阶段 1 用 `show_stage1_concept_review` 展示实际立项构想。用户确认后共用 Grilling，关闭走查并保存用户答复，再按[阶段 1 审阅卡片](references/game-project-stages.md#stage-1-concept-review)推进。
-- 从零游戏在阶段 2 用 `show_stage2_review` 收集盈利模式选择，逐项确认 GDD 和持续游玩设计，最后在卡片内实际试玩完整 HTML 原型并确认。按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)归档实际决定。
-- 非游戏项目在阶段 2 用 `show_stage2_review` 先确认盈利模式，再逐项确认 PRD，最后确认用户问题与产品价值，按[阶段 2 审阅卡片](references/game-project-stages.md#stage-2-product-review)用最后一项的决定推进。
-- 从零游戏在阶段 3 走查技术方案后，用 `show_stage3_review` 送审方案和固定模板版本。按[阶段 3 审阅卡片](references/game-project-stages.md#stage-3-technical-plan-review)登记决定后推进基础工程。
-- 游戏和非游戏项目在阶段 2 的核心路径适用时输出流程图，在阶段 3 的跨模块或异步交接适用时输出技术设计图。图件按[阶段图件格式](references/game-project-stages.md#project-review-diagrams)链接到现有方案，原审阅卡直接预览并随正文一并确认。
-- 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_stage4_global_entities` 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。
+- [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再完成 Grilling 并保存答复。
+- [阶段 2](references/game-project-stages.md#stage-2-product-review) 用 `stage2_review` 先确认盈利模式。游戏分四组确认 GDD，再试玩完整 HTML 原型。非游戏分三组确认 PRD，可附原型。归档真实决定。
+- [阶段 3](references/game-project-stages.md#stage-3-technical-plan-review) 用 `stage3_review` 确认技术方案与模块规划，游戏附固定模板版本。
+- 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
+- 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。
 - 已登记 PROJECT 的正式页面、场景及显示层在初始化前按[生产范围](../app-domain-toolkit/references/incremental-production.md)确定本版全部必要对象和行为，传入 `--production-scope` 及 `--production-batch`。最终集成沿用同一范围，不传批次。Node.js 无视觉模块沿用服务端冻结交付清单。
-- 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_workflow_evidence_review` 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。
+- 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_app_workshop`（`review: "workflow_evidence_review"`） 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
 - 在 Codex 工坊按阶段查看审阅结果，直接在卡内编辑和保存，或按[审阅重置规范](references/workshop-stage-reset.md)在总览重置指定审阅。任务阶段回退也先预览失效范围和文件，仅移动本次确认中明确选中且通过核对的文件，保留恢复清单。
 - 对已明确归属的工作项文件需要记录修改前后版本或撤回指定改动时，按[工作项文件版本恢复](references/work-item-changes.md)先冻结文件、预览冲突，再处理选定文件和中断恢复。

@@ -28,7 +28,7 @@ async function fixture(t, type, stack) {
   return result;
 }
 
-test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定稿', async (t) => {
+test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结定稿', async (t) => {
   const { repo, workPath } = await fixture(t, 'PROJECT');
   const conceptPath = await put(repo, 'proposal/concept.md', '目标用户与关键使用场景');
   const sections = new Map([
@@ -40,7 +40,7 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
     ['prd-release-scope', ['首版范围与产品决定', '首版支持单负责人处理。']],
     ['prd-acceptance', ['验证证据与验收', '给定一条待确认申请，可直接查看差异并处理。']],
   ]);
-  const finalKind = 'prd-user-value';
+  const finalKind = 'prd-release-scope';
   const document = [...sections.values(), ['用户问题与产品价值', '在待办直接展示变更差异，负责人可以在同一次操作完成判断，无需逐条查记录。']]
     .map(([title, paragraph]) => `## ${title}\n\n${paragraph}`).join('\n\n');
   const briefPath = await put(repo, 'proposal/requirements.md', document);
@@ -74,7 +74,7 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   // 改选后，即使章节内容未变也要按新盈利决定重审。
   await approveMonetization(repo, scope.workItemPath, await put(repo, 'paid.md', '下载前付费。'), 'paid-download');
   assert.equal((await show('prd-positioning')).decision, 'PENDING');
-  await assert.rejects(show(finalKind), /前七项/);
+  await assert.rejects(show(finalKind), /前置分组/);
   await assert.rejects(show('gdd-positioning'), /PRD/);
   // 对应章节需要成对引用，拒绝重复、越界和非 PNG；其他章节不消费这些链接。
   for (const invalid of [
@@ -89,9 +89,11 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   await put(repo, diagramPreview, '不是 PNG');
   await assert.rejects(show('prd-user-journey'));
   await put(repo, diagramPreview, originalPreview);
-  for (const [kind, [title]] of sections) {
+  for (const [kind, title] of [['prd-positioning', '产品方案'], ['prd-user-journey', '用户流程与功能设计']]) {
     let snapshot = await show(kind);
     assert.equal(snapshot.reviewLabel, title);
+    assert.equal(snapshot.items.length, 3);
+    if (kind === 'prd-positioning') assert.match(snapshot.reviewText, /负责人可以在同一次操作完成判断/u);
     if (kind === 'prd-user-journey') {
       assert.equal(snapshot.reviewDiagram.sourceRef.path, diagramSource);
       assert.equal(snapshot.reviewDiagram.previewRef.path, diagramPreview);
@@ -122,13 +124,15 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   assert.equal((await show('prd-positioning')).decision, 'APPROVED');
   await put(repo, diagramPreview, originalPreview);
   const final = await show(finalKind);
-  assert.match(final.reviewText, /负责人可以在同一次操作完成判断/u);
+  assert.match(final.reviewText, /给定一条待确认申请/u);
   const rejected = await callStage2ReviewTool(repo, 'submit_stage2_review', {
     token: final.token, decision: 'REJECTED', feedback: '一起讨论如何让负责人判断哪些记录值得优先处理',
   });
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: rejected.decisionRef }), /审阅决定/);
   const revision = `${document}\n待办还应显示变更影响，负责人能按影响选择先处理哪条。`;
   await put(repo, briefPath, revision);
+  await assert.rejects(show(finalKind), /前置分组/);
+  await approve(await show('prd-positioning'));
   const scopeDecision = await approve(await show(finalKind));
   await put(repo, briefPath, `${revision}\n此临时补充尚未确认。`);
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef }), /审阅决定/);
@@ -251,13 +255,13 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
     });
   }
   const style = await claimReview('global-style', 'style');
-  assert.match(style.instruction, /三张低细节草图.*颜色效果.*场景氛围.*角色第一印象.*show_art_review/u);
+  assert.match(style.instruction, /三张低细节草图.*颜色效果.*场景氛围.*角色第一印象.*show_app_workshop.*art_review/u);
   await assert.rejects(receive(style.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
   assert.ok((await receive(style.previous, 'global-style-sketches')).structuredContent.continuationReceipt);
 
   for (const kind of ['global-style-sketches', 'global-character-design']) {
     const revision = await claimReview(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
-    assert.match(revision.instruction, /reviewId.*show_art_review.*原(草图|角色)卡/u);
+    assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|角色)卡/u);
     await assert.rejects(receive(revision.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
     assert.ok((await receive(revision.previous, kind)).structuredContent.continuationReceipt);
   }
@@ -309,14 +313,14 @@ test('游戏色板随整套方案修订，只有 App 可单独发起配色续作
   const game = { scope: { view: 'stage4-style-review.html', projectPath: repo }, snapshot };
   const app = { scope: { view: 'stage4-app-style-review.html', projectPath: repo }, snapshot };
   const gameTool = 'show_stage4_style_review';
-  const appTool = 'show_stage4_app_style_review';
+  const appTool = 'show_app_workshop（review 为 stage4_app_style_review）';
   assert.equal(allowWorkshopEditorHandoff(prompt('一套', gameTool, selection), game), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', gameTool, selection), game), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', appTool, selection), app), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, { ...selection, proposalSha256: 'b'.repeat(64) }), app), false);
   const record = await prepareWorkshopContinuation(app, prompt('一套', appTool, selection), allowWorkshopEditorHandoff);
   const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
-  assert.deepEqual(claim.payload, { action: 'stage4-palette', context: { ...context, showTool: appTool } });
+  assert.deepEqual(claim.payload, { action: 'stage4-palette', context: { ...context, showTool: 'show_app_workshop', review: 'stage4_app_style_review' } });
 });
 
 test('Figma 原生交接可引用结构证据整组送审', async (t) => {

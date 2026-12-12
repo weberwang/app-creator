@@ -1,0 +1,163 @@
+import { STAGES } from './constants.mjs';
+import { WorkflowError, readJson } from './io.mjs';
+import { historyScope, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES } from './workshop-history-store.mjs';
+
+const READ = 'read_workshop_history';
+const key = { type: 'string', pattern: '^[a-f0-9]{64}$' };
+
+/** 历史界面只接受项目定位、列表过滤或不透明标识，不提供提交、重置和任意文件读取能力。 */
+export const historyTool = {
+  name: READ, title: '回看项目审阅记录', description: '按阶段、记录状态查阅历史版本和原始反馈。',
+  annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } },
+  inputSchema: { type: 'object', additionalProperties: false, required: ['projectPath', 'workItemPath'],
+    properties: { projectPath: { type: 'string' }, workItemPath: { type: 'string' }, recordId: key, assetId: key,
+      stageId: { type: 'string', enum: STAGES }, status: { type: 'string', enum: HISTORY_STATES },
+      offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 100 } } },
+};
+
+/** 最新生命周期状态与原人工决定分开，后续重置不能抹掉已经给出的意见。 */
+function append(row, status, at, details = {}) {
+  row.status = status;
+  row.updatedAt = at;
+  row.events.push({ status, at, ...details });
+}
+
+/** 各业务入口在原工作项锁内调用。首次快照永久保留，重复查询同一轮不产生新审阅。 */
+export async function recordWorkshopHistory(repo, input) {
+  const { workItemPath, kind, title, visualStage, version, snapshot, batchId } = input;
+  if (!workItemPath || version == null || !kind) throw new WorkflowError('审阅历史缺少工作项或版本');
+  const scope = historyScope(repo, workItemPath);
+  const { work } = scope;
+  const stageId = input.stageId ?? work.stageId;
+  const family = historyDigest([scope.key, scope.workItemPath, work.workItemId, stageId, visualStage, kind, batchId]);
+  const revision = historyDigest(version);
+  let id;
+  const decision = input.decision ?? snapshot.decision ?? 'PENDING';
+  if (!['APPROVED', 'REJECTED', 'PENDING', 'NOT_REQUIRED'].includes(decision)) throw new WorkflowError('未知审阅决定');
+  await changeHistory(scope, async (rows) => {
+    // 相同内容在重置或换稿后再次送审也是新一轮，不能覆盖上一次的决定。
+    const latest = rows.find((item) => item.family === family);
+    let row = latest?.current && latest.revision === revision ? latest : undefined;
+    id = row?.id ?? historyDigest([family, revision, latest?.id]);
+    const at = new Date().toISOString();
+    const feedback = input.feedback ?? snapshot.feedback;
+    const selectedId = input.selectedId ?? snapshot.selectedId;
+    const changes = input.changes ?? snapshot.changes;
+    const details = { feedback, selectedId, changes };
+    const signature = historyDigest([decision, feedback, selectedId, changes]);
+    if (row) {
+      // 纯展示不能将已退回、已封存或重置的记录倒退成待办。
+      if (row.signature === signature || row.status === 'RESET' || row.status === 'SUPERSEDED'
+        || (input.viewOnly && row.events.length)) return false;
+    } else {
+      const body = await freezeHistory(scope, id, snapshot);
+      for (const other of rows) {
+        if (other.family !== family || !other.current) continue;
+        other.current = false;
+        if (other.status === 'PENDING') append(other, 'SUPERSEDED', at);
+      }
+      row = { id, family, revision, body, stageId, visualStage, kind, batchId, workItemPath: scope.workItemPath,
+        workItemTitle: work.objective, title: title || snapshot.title || work.objective,
+        createdAt: at, current: true, events: [] };
+      rows.unshift(row);
+    }
+    append(row, decision, at, details);
+    Object.assign(row, { decision, feedback, selectedId, signature });
+    return true;
+  });
+  return id;
+}
+
+/** 按实际重置对象标记旧轮次，其他批次或模块不受影响。 */
+export async function resetHistory(repo, workItemPath, { stages, row, reason }) {
+  const scope = historyScope(repo, workItemPath);
+  if (!historyRows(scope).length) return;
+  await changeHistory(scope, (rows) => {
+    let changed = false;
+    for (const item of rows) {
+      if (!item.current) continue;
+      if (row ? !sameReview(item, row.phaseId, row) : !stages.includes(item.visualStage ?? item.stageId)) continue;
+      item.current = false;
+      append(item, 'RESET', new Date().toISOString(), { feedback: reason });
+      changed = true;
+    }
+    return changed;
+  });
+}
+
+/** 大批资源可能同名，始终用阶段、类别和真实批次关联已归档的业务记录。 */
+function sameReview(item, stage, row) {
+  const kind = row.kind ?? (stage === STAGES[0] ? 'concept' : undefined);
+  const batch = row.batchId ?? row.reviewId;
+  return item.stageId === stage && item.kind === kind && (!row.visualStage || item.visualStage === row.visualStage)
+    && (!batch || item.batchId === batch);
+}
+
+/** 旧项目尚无快照时，仅展示工作流中仍可核验的原决定和摘要。 */
+export function linkHistory(repo, path, stage, records) {
+  if (!records.length) return records;
+  const scope = historyScope(repo, path);
+  const rows = historyRows(scope);
+  return records.map((record) => {
+    const match = rows.find((item) => item.current && sameReview(item, stage, record));
+    return { ...record, historyId: match?.id ?? historyDigest([scope.key, path, stage, record.id, record.decision, record.reviewPath]) };
+  });
+}
+
+/** 补充工作流当前仍持有的真实审阅记录，不能根据阶段完成情况捏造任何决定。 */
+async function availableRecords(scope, archived) {
+  if (!scope.work.workItemId) return archived;
+  // 按需加载，避免历史写入反向初始化各阶段审阅工具。
+  const { readAppWorkshop } = await import('./app-workshop-state.mjs');
+  const { listWorkshopReviewResults } = await import('./workshop-review-results.mjs');
+  const dashboard = readAppWorkshop(scope.project, { workItemPath: scope.workItemPath });
+  const ids = new Set(archived.map((item) => item.id));
+  const items = dashboard.workItems.filter((item) => item.projectId === scope.work.projectId);
+  for (const item of items) {
+    const work = readJson(scope.project, item.path);
+    const stages = item.type === 'PROJECT' ? STAGES.slice(0, 3) : [item.stageId];
+    for (const stageId of stages) {
+      const records = listWorkshopReviewResults(scope.project, item.path, work, stageId);
+      for (const record of records) {
+        if (ids.has(record.historyId)) {
+          // 只标记本条审阅绑定的依据变化，不能从阶段整体失效推断兄弟审阅也已失效。
+          const archivedRow = archived.find((row) => row.id === record.historyId);
+          if (record.sourceChanged && archivedRow.current) archivedRow.status = 'STALE';
+          continue;
+        }
+        ids.add(record.historyId);
+        archived.push({ id: record.historyId, stageId, visualStage: record.visualStage, kind: record.kind,
+          workItemPath: item.path, workItemTitle: item.title, title: record.title, decision: record.decision,
+          status: record.sourceChanged ? 'STALE' : record.decision, current: true, feedback: record.feedback, selectedId: record.selectedId,
+          incomplete: true, notice: '此记录没有独立快照，仅展示可核验的审阅信息。',
+          content: { summary: record.summary, reviewPath: record.reviewPath }, events: [], assets: [] });
+      }
+    }
+  }
+  return archived;
+}
+
+/** 先限定项目和记录归属，再分页或读取指定资源。历史详情不签发任何业务令牌。 */
+export async function readWorkshopHistory(args) {
+  const { projectPath, workItemPath, stageId, status, offset = 0, limit = 20, recordId, assetId } = args;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
+    || (status && !HISTORY_STATES.includes(status)) || (stageId && !STAGES.includes(stageId))
+    || (assetId && !recordId)) throw new WorkflowError('历史查询参数无效');
+  const scope = historyScope(projectPath, workItemPath);
+  const rows = historyRows(scope, true);
+  if (assetId) {
+    const row = rows.find((item) => item.id === recordId);
+    if (!row) throw new WorkflowError('记录不属于当前项目');
+    return historyDetail(scope, row, assetId);
+  }
+  const entries = await availableRecords(scope, rows);
+  if (recordId) {
+    const row = entries.find((item) => item.id === recordId);
+    if (!row) throw new WorkflowError('记录不属于当前项目');
+    return row.incomplete ? { record: row } : historyDetail(scope, row);
+  }
+  const matches = entries.filter((row) => (!stageId || row.stageId === stageId) && (!status || row.status === status))
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  const records = matches.slice(offset, offset + limit).map(({ events, content, body, signature, family, revision, ...summary }) => summary);
+  return { total: matches.length, records };
+}

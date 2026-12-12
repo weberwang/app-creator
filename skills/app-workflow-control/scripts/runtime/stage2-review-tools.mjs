@@ -3,17 +3,17 @@ import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults, productSectionDecisionRefs, projectReviewTools } from './project-review-card.mjs';
 import { isGameProject } from './game-project.mjs';
-import { PRODUCT_REVIEW_TITLES, productFinalSections } from './product-spec-review.mjs';
+import { PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections } from './product-spec-review.mjs';
 
 /** 阶段 2 工具入口及卡片资源。 */
 export const SHOW_STAGE2_REVIEW = 'show_stage2_review';
 export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-review.html') };
 
-/** 沿用阶段卡片提交真实决定，产品文档按章节审阅并由末项冻结定稿。 */
+/** 沿用阶段卡片提交真实决定，按分组审阅文档并由末组冻结定稿。 */
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '先确认本版盈利模式，再逐项审阅 GDD 或 PRD。完整游戏循环与完整用户流程可关联审阅图。游戏另有持续游玩设计和实际 HTML 试玩。',
+  description: '先确认本版盈利模式，再确认 GDD 四组或 PRD 三组。游戏最后试玩 HTML，非游戏可在交付范围与验收组附交互原型。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -21,8 +21,8 @@ const config = {
   fields: {
     briefText: { type: 'string', description: '盈利或试玩说明优先直接传 Markdown 正文，与 briefPath 二选一。GDD／PRD 必须使用实际文档路径。' },
     kind: { type: 'string', enum: ['monetization', 'core-loop', ...Object.keys(PRODUCT_REVIEW_TITLES)], description: '盈利模式、核心循环试玩，或与 GDD／PRD 章节相对应的审阅类别。' },
-    briefPath: { type: 'string', description: '试玩或盈利说明的项目相对路径。逐项确认时传入同一份 UTF-8 Markdown 产品文档路径。' },
-    prototypePath: { type: 'string', description: '最后的核心循环审阅必填，用户实际试玩的单文件 HTML 原型的项目相对路径。' },
+    briefPath: { type: 'string', description: '试玩或盈利说明的项目相对路径。分组确认时传入同一份 UTF-8 Markdown 产品文档路径。' },
+    prototypePath: { type: 'string', description: '游戏核心循环试玩必填，非游戏 prd-release-scope 可选。传入可操作的单文件 HTML 原型的项目相对路径。' },
   },
   required: ['kind'],
   textField: 'briefText',
@@ -37,9 +37,10 @@ const config = {
   /** 防止盈利选项和原型证据混到同一份确认记录。 */
   variant({ kind, prototypePath }, { work }) {
     const game = isGameProject(work);
-    if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind) && kind.startsWith(game ? 'gdd-' : 'prd-') && prototypePath === undefined) {
+    if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind) && kind.startsWith(game ? 'gdd-' : 'prd-') && (prototypePath === undefined
+      || (kind === PRD_FINAL_REVIEW && typeof prototypePath === 'string' && prototypePath.trim()))) {
       const label = PRODUCT_REVIEW_TITLES[kind];
-      return { kind, label, confirmText: `确认${label}`, staleScope: '产品文档、图件或审阅决定' };
+      return { kind, label, prototype: prototypePath !== undefined, confirmText: `确认${label}`, staleScope: '产品文档、图件或审阅决定' };
     }
     if (kind === 'monetization' && prototypePath === undefined) {
       return { kind, label: '盈利模式方案', options: STAGE2_MONETIZATION_OPTIONS };
@@ -50,7 +51,7 @@ const config = {
     }
     throw new WorkflowError('核心循环审阅须提供原型路径，盈利模式和 GDD 章节审阅只接收实际文档');
   },
-  /** 确保玩家价值或用户价值的末项紧跟该文档已通过的当前决定。 */
+  /** 末组冻结同一份文档中仍有效的前置分组决定。 */
   prepare({ root, workItemPath, work, kind, ref }) {
     let monetizationRef;
     if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind)) {
@@ -62,12 +63,12 @@ const config = {
     }
     if (kind === 'core-loop') {
       const gddDecisionRef = currentGddDecisionRef(listProjectWorkshopReviewResults(root, workItemPath, work));
-      if (!gddDecisionRef) throw new WorkflowError('请先逐项确认 GDD 和持续游玩设计，再进行最后的完整循环试玩');
+      if (!gddDecisionRef) throw new WorkflowError('请先确认 GDD 四组方案，再进行最后的完整循环试玩');
       return { basis: { gddDecisionRef } };
     }
     if (!productFinalSections(kind)) return monetizationRef ? { basis: { monetizationRef } } : undefined;
     const sectionDecisions = productSectionDecisionRefs(listProjectWorkshopReviewResults(root, workItemPath, work), kind, ref.path);
-    if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档前七项的逐项确认');
+    if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档的前置分组确认');
     return { basis: { sectionDecisions, ...(monetizationRef && { monetizationRef }) } };
   },
   /** 卡片展示实际说明，以及适用的单选选项或原型引用。 */

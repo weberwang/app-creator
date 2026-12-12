@@ -32,6 +32,7 @@ async function createView(callTool, snapshot, inlineFactory, orcaNative = false)
     window.workshopOrcaNative = true;
     runInContext(await readFile(new URL('workshop-orca-review.js', assetRoot), 'utf8'), context);
   }
+  runInContext(await readFile(new URL('workshop-history.js', assetRoot), 'utf8'), context);
   for (const source of [overview, workshop]) {
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
@@ -204,4 +205,305 @@ test('阶段切换后保留统一标题、状态及摘要，并忽略旧概览�
   await panel.wait();
   assert.doesNotMatch(textOf(panel.get('workshop-preview-content')), /布局审阅/);
   assert.match(panel.get('workshop-preview-status').textContent, /暂无审阅记录/);
+});
+
+test('工坊按送审身份打开无工作项的立项，返回刷新时不重复打开', async () => {
+  const calls = [];
+  const entry = { stageId: 'commercial-initiation', id: 'first', title: '构想', decision: 'PENDING', openable: true };
+  const snapshot = { stages: stageSnapshot().stages, reviewEntries: [entry], focusReviewId: entry.id, editorSession: 'main' };
+  let close;
+  let opened;
+  const panel = await createView(async (name, args) => {
+    calls.push({ name, args });
+    if (name === 'read_app_workshop') return snapshot;
+    if (name === 'read_app_workshop_stage') return { stageId: args.stageId, outputs: [] };
+    return { title: '工坊立项' };
+  }, snapshot, ({ onClose, root }) => {
+    assert.equal(root.tag, 'workshop-preview');
+    close = onClose;
+    return { open(data) { opened = data.title; } };
+  });
+  await panel.wait();
+  assert.equal(opened, '工坊立项');
+  assert.equal(calls[1].name, 'open_workshop_inline_review');
+  assert.equal(calls[1].args.workItemPath, '@project');
+  assert.equal(calls[1].args.reviewId, entry.id);
+  assert.match(textOf(panel.get('workshop-counts')), /待审阅 1/);
+  close();
+  await panel.wait();
+  assert.equal(calls.filter(({ name }) => name === 'open_workshop_inline_review').length, 1);
+  assert.ok(buttonFor(panel.get('workshop-preview-content'), '打开审阅卡'));
+});
+
+test('同阶段的记录与入口合并，只有可用的待审项使用新的会话 ID', async () => {
+  const calls = [];
+  const stageId = 'commercial-initiation';
+  const row = { stageId, title: '立项', kind: 'concept', workItemPath: 'p.json', decision: 'PENDING' };
+  const entries = [{ ...row, id: 'open', openable: true },
+    { ...row, kind: 'another', title: '等待送审', id: 'wait', openable: false },
+    { ...row, id: 'past', decision: 'APPROVED', title: '历史版本', openable: true },
+    { ...row, id: 'skip', decision: 'NOT_REQUIRED', title: '无需审阅' }];
+  const panel = await createView(async (name, args) => {
+    calls.push({ name, args });
+    if (name === 'open_workshop_inline_review') throw new Error('请刷新');
+    return { stageId, reviews: [{ ...row, id: 'stored', summary: '旧记录摘要' }], outputs: [] };
+  }, { ...stageSnapshot(), current: { stageId }, reviewEntries: entries, editorSession: 'main' }, () => ({}));
+  await panel.wait();
+  const tabs = panel.get('workshop-review-tabs');
+  const content = panel.get('workshop-preview-content');
+  assert.equal(tabs.children.length, 3);
+  assert.match(textOf(content), /旧记录摘要/);
+  buttonFor(content, '打开审阅卡').dispatch('click');
+  await panel.wait();
+  assert.equal(calls[1].args.reviewId, 'open');
+  for (const tab of tabs.children.slice(1)) {
+    tab.dispatch('click');
+    assert.equal(buttonFor(content, '打开审阅卡'), null);
+  }
+  assert.match(textOf(content), /历史版本.*已确认/);
+});
+
+test('数值工作台和实体链接没有工作项时仍可定位、自动打开及返回重开', async () => {
+  for (const [number, stageId, kind, title] of [
+    [2, 'requirements-scope', 'game_balance', '游戏数值工作台'],
+    [5, 'scene-production', 'entity-review', '实体链接'],
+  ]) {
+    const entry = { stageId, kind, id: 'target', title, decision: 'PENDING', openable: true, workItemPath: '@project' };
+    const snapshot = { stages: [{ id: stageId, label: title, number }], current: null, reviewEntries: [entry],
+      focusReviewId: entry.id, editorSession: 'main' };
+    const opened = [];
+    const panel = await createView(async (name, args) => {
+      if (name === 'read_app_workshop_stage') {
+        assert.equal(args.workItemPath, undefined);
+        return { stageId, moduleOverview: [], reviews: [], outputs: [] };
+      }
+      return { name, args };
+    }, snapshot, () => ({ open(data) { opened.push(data); } }));
+    await panel.wait();
+    assert.equal(opened.length, 1);
+    buttonFor(panel.get('workshop-preview-content'), kind === 'game_balance' ? '打开数值工作台' : '打开审阅卡').dispatch('click');
+    await panel.wait();
+    assert.equal(opened.length, 2);
+    for (const { name, args } of opened) {
+      assert.equal(name, 'open_workshop_inline_review');
+      assert.equal(args.workItemPath, '@project');
+      assert.equal(args.reviewId, 'target');
+    }
+  }
+});
+
+test('新送审进入已有模块的同名待审行，切换阶段忽略延迟的自动打开', async () => {
+  const opened = [];
+  let finish;
+  const entry = { id: 'session', stageId: 'scene-production', workItemPath: 'work/pending.json',
+    title: '布局审阅', visualStage: 'V3', kind: 'layout', decision: 'PENDING', openable: true };
+  const panel = await createView(async (name, args) => {
+    if (name === 'open_workshop_inline_review') {
+      assert.equal(args.reviewId, 'session');
+      return new Promise((resolve) => { finish = resolve; });
+    }
+    return { stageId: args.stageId, moduleOverview };
+  }, { ...stageSnapshot(), editorSession: 'main', focusReviewId: entry.id, reviewEntries: [entry] },
+  () => ({ open(data) { opened.push(data); } }));
+  await panel.wait();
+  assert.equal(textOf(panel.get('workshop-preview-content')).match(/布局审阅/g)?.length, 1);
+  panel.get('workshop-stages').children[0].children[0].dispatch('click');
+  finish({});
+  await panel.wait();
+  assert.equal(opened.length, 0);
+});
+
+/** 通过标签定位历史中的筛选、详情和媒体，不依赖布局顺序。 */
+function historyNodes(root, tag) {
+  return [...(root.tag === tag ? [root] : []), ...root.children.flatMap((child) => historyNodes(child, tag))];
+}
+
+/** 构造同名、状态不同的独立送审版本。 */
+function historyRecord(id, status, decision = status) {
+  return { id, title: '首页设计', stageId: 'scene-production', visualStage: 'V3', workItemTitle: '首页',
+    status, decision, createdAt: '2026-03-05T01:30:00Z' };
+}
+
+test('历史按需查询，区分同名轮次、单项状态与原决定，重筛时回到第一页', async () => {
+  const calls = [];
+  const panel = await createView(async (name, args) => {
+    if (name === 'read_app_workshop_stage') return { stageId: args.stageId, moduleOverview: [] };
+    calls.push({ name, ...args });
+    if (args.status) return { records: [], total: 0 };
+    if (args.offset) return { records: [historyRecord('b0000001', 'SUPERSEDED', 'PENDING')], total: 11 };
+    const records = [historyRecord('a0000001', 'RESET', 'APPROVED'), historyRecord('a0000002', 'STALE', 'REJECTED')];
+    while (records.length < 10) records.push(historyRecord('c' + records.length, 'PENDING'));
+    return { records, total: 11 };
+  }, stageSnapshot());
+  await panel.wait();
+  assert.equal(calls.length, 0);
+  const history = panel.get('workshop-history').children[0];
+  history.open = true;
+  history.dispatch('toggle');
+  await panel.wait();
+  assert.deepEqual(calls[0], { name: 'read_workshop_history', projectPath: 'D:/项目', workItemPath: 'work/pending.json',
+    offset: 0, limit: 10 });
+  assert.match(textOf(history), /首页设计.*已重置.*原决定 已确认.*V3.*送审.*#a0000001/);
+  assert.match(textOf(history), /首页设计.*已失效.*原决定 已退回.*#a0000002/);
+  assert.equal(buttonFor(history, '上一页').disabled, true);
+  buttonFor(history, '下一页').dispatch('click');
+  await panel.wait();
+  assert.equal(calls.at(-1).offset, 10);
+  assert.match(textOf(history), /首页设计.*已有新版.*#b0000001/);
+  assert.equal(buttonFor(history, '下一页').disabled, true);
+  const [scope, stage, status] = historyNodes(history, 'select');
+  stage.value = 'scene-production';
+  stage.dispatch('change');
+  await panel.wait();
+  assert.equal(calls.at(-1).offset, 0);
+  status.value = 'NOT_REQUIRED';
+  status.dispatch('change');
+  await panel.wait();
+  assert.equal(calls.at(-1).stageId, 'scene-production');
+  assert.equal(calls.at(-1).status, 'NOT_REQUIRED');
+  assert.match(textOf(history), /没有符合筛选条件的记录/);
+  scope.value = '@project';
+  scope.dispatch('change');
+  await panel.wait();
+  assert.equal(calls.at(-1).workItemPath, '@project');
+  assert.equal(calls.at(-1).status, undefined);
+  assert.equal(calls.at(-1).stageId, undefined);
+});
+
+test('已完成模块可直达只读归档，原型只显示源码，媒体按需读取且拒绝外链', async () => {
+  const calls = [];
+  const record = { ...historyRecord('edition1', 'APPROVED'), selectedId: 'dark', feedback: '保留深色主题',
+    content: { reviewText: '主题方案', prototypeHtml: '<script>throw 1</scr' + 'ipt>', unavailable: ['配图已丢失'] },
+    events: [{ status: 'REJECTED', feedback: '调整对比度', changes: { contrast: 5 } }, { status: 'APPROVED' }],
+    assets: [{ id: 'image', title: '设计稿', mimeType: 'image/png' }, { id: 'music', title: '音乐', mimeType: 'audio/mpeg' },
+      { id: 'clip', title: '动画', mimeType: 'video/mp4' }, { id: 'bad', title: '外部图', mimeType: 'image/png' }] };
+  const dataUrls = { image: 'data:image/png;base64,QQ==', music: 'data:audio/mpeg;base64,Qg==',
+    clip: 'data:video/mp4;base64,Qw==', bad: 'https://example.org/file' };
+  const panel = await createView(async (name, args) => {
+    if (name === 'read_app_workshop_stage') return { stageId: args.stageId,
+      moduleOverview: [{ ...moduleOverview[0], reviews: [{ ...record, historyId: record.id }] }] };
+    calls.push({ name, ...args });
+    return args.assetId ? { dataUrl: dataUrls[args.assetId] } : { record };
+  }, stageSnapshot());
+  await panel.wait();
+  const modules = panel.get('workshop-preview-content');
+  assert.match(textOf(modules), /已完成.*首页设计.*已确认/);
+  assert.equal(buttonFor(modules, '打开审阅卡'), null);
+  buttonFor(modules, '回看记录').dispatch('click');
+  await panel.wait();
+  const history = panel.get('workshop-history').children[0];
+  assert.equal(history.open, true);
+  assert.deepEqual(calls, [{ name: 'read_workshop_history', projectPath: 'D:/项目',
+    workItemPath: 'work/pending.json', recordId: 'edition1' }]);
+  assert.match(textOf(history), /只读回看.*已选 dark.*保留深色主题.*主题方案.*配图已丢失.*状态变更.*调整对比度/);
+  assert.equal(buttonFor(history, '重置此审阅'), null);
+  for (const details of historyNodes(history, 'details').slice(1)) {
+    details.open = true;
+    details.dispatch('toggle');
+  }
+  assert.ok(historyNodes(history, 'pre').some((node) => node.textContent === record.content.prototypeHtml));
+  assert.match(textOf(history), /"contrast": 5/);
+  assert.equal(historyNodes(history, 'script').length, 0);
+  let stopped = 0;
+  for (const [title, tag, assetId] of [['设计稿', 'img', 'image'], ['音乐', 'audio', 'music'], ['动画', 'video', 'clip']]) {
+    buttonFor(history, title).dispatch('click');
+    await panel.wait();
+    const player = historyNodes(history, tag)[0];
+    assert.equal(player.src, dataUrls[assetId]);
+    assert.equal(calls.at(-1).assetId, assetId);
+    assert.equal(calls.at(-1).recordId, record.id);
+    if (tag !== 'img') player.pause = () => { stopped += 1; };
+  }
+  buttonFor(history, '外部图').dispatch('click');
+  await panel.wait();
+  assert.equal(stopped, 2);
+  assert.equal(historyNodes(history, 'img').length, 0);
+  assert.match(textOf(history), /归档媒体无效/);
+  assert.ok(calls.every(({ name }) => name === 'read_workshop_history'));
+});
+
+test('当前卡片按自身状态标记，已重置项不再自动打开，缺失快照只展示可核实信息', async () => {
+  const stageId = 'commercial-initiation';
+  const entry = { stageId, id: 'focus', workItemPath: 'p.json', title: '构想', decision: 'PENDING', openable: true };
+  const calls = [];
+  const panel = await createView(async (name, args) => {
+    calls.push({ name, ...args });
+    if (name === 'read_app_workshop_stage') return { stageId, outputs: [], reviews: [
+      { ...entry, id: 'stored', status: 'RESET', historyId: 'old' },
+      { ...entry, id: 'another', title: '方向', decision: 'APPROVED' },
+      { ...entry, id: 'changed', title: '交互', sourceChanged: true, decision: 'APPROVED' },
+    ] };
+    if (name === 'read_workshop_history') return { record: { ...entry, id: 'old', status: 'RESET',
+      incomplete: true, notice: '原稿未保存', content: { summary: '可核验的摘要' } } };
+    throw new Error('不应打开编辑器');
+  }, { ...stageSnapshot(), current: { stageId }, reviewEntries: [entry], editorSession: 'main', focusReviewId: 'focus' }, () => ({}));
+  await panel.wait();
+  assert.match(textOf(panel.get('workshop-review-tabs')), /构想.*已重置.*方向.*已确认.*交互.*需重新确认/);
+  assert.equal(buttonFor(panel.get('workshop-preview-content'), '打开审阅卡'), null);
+  buttonFor(panel.get('workshop-preview-content'), '回看记录').dispatch('click');
+  await panel.wait();
+  assert.deepEqual(calls.map(({ name }) => name), ['read_app_workshop_stage', 'read_workshop_history']);
+  assert.equal(calls.at(-1).recordId, 'old');
+  assert.match(textOf(panel.get('workshop-history')), /只读回看.*原稿未保存.*可核验的摘要/);
+});
+
+test('未绑定实体查询使用项目范围，切换筛选或关闭后不回填过期响应，错误详情可重试', async () => {
+  let finishList, finishRecord;
+  let reads = 0;
+  const calls = [];
+  const record = historyRecord('new', 'APPROVED');
+  const panel = await createView(async (name, args) => {
+    if (name === 'read_app_workshop_stage') return { stageId: args.stageId, reviews: [], outputs: [] };
+    calls.push({ name, ...args });
+    if (!args.status && !args.recordId) return new Promise((resolve) => { finishList = resolve; });
+    if (!args.recordId) return { records: [record], total: 1 };
+    if (++reads === 1) return { record: { ...record, id: 'other' } };
+    return new Promise((resolve) => { finishRecord = resolve; });
+  }, { current: null, stages: [stageSnapshot().stages[0]] });
+  await panel.wait();
+  const history = panel.get('workshop-history').children[0];
+  history.open = true;
+  history.dispatch('toggle');
+  const status = historyNodes(history, 'select')[1];
+  status.value = 'APPROVED';
+  status.dispatch('change');
+  await panel.wait();
+  finishList({ records: [], total: 0 });
+  await panel.wait();
+  buttonFor(history, '回看').dispatch('click');
+  await panel.wait();
+  assert.match(textOf(history), /审阅版本不匹配/);
+  buttonFor(history, '重试').dispatch('click');
+  history.open = false;
+  history.dispatch('toggle');
+  finishRecord({ record });
+  await panel.wait();
+  assert.doesNotMatch(textOf(history), /只读回看|首页设计/);
+  history.open = true;
+  history.dispatch('toggle');
+  await panel.wait();
+  assert.ok(buttonFor(history, '回看'));
+  assert.ok(calls.every(({ workItemPath }) => workItemPath === '@project'));
+});
+
+test('有当前工作项时独立实体仍可从当前卡直达并返回自己的历史列表', async () => {
+  const entry = { stageId: 'scene-production', id: 'link', title: '独立实体审阅', kind: 'entity-review',
+    decision: 'APPROVED', workItemPath: '@project', historyId: 'entity1' };
+  const record = { ...entry, id: entry.historyId, status: 'APPROVED', content: { summary: '实体字段' } };
+  const calls = [];
+  const panel = await createView(async (name, args) => {
+    if (name === 'read_app_workshop_stage') return { stageId: args.stageId, moduleOverview };
+    calls.push({ name, ...args });
+    return args.recordId ? { record } : { records: [record], total: 1 };
+  }, { ...stageSnapshot(), reviewEntries: [entry] });
+  await panel.wait();
+  const history = panel.get('workshop-history');
+  buttonFor(panel.get('workshop-preview-content'), '回看记录').dispatch('click');
+  await panel.wait();
+  assert.match(textOf(history), /只读回看.*实体字段/);
+  buttonFor(history, '返回记录列表').dispatch('click');
+  await panel.wait();
+  assert.ok(buttonFor(history, '回看'));
+  assert.equal(calls[0].recordId, entry.historyId);
+  assert.deepEqual(calls.map(({ workItemPath }) => workItemPath), ['@project', '@project']);
 });

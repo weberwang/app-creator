@@ -28,12 +28,13 @@ export function readModuleOverview(root, dashboard) {
           return currentReview?.decision === 'PENDING' && typeof currentReview.reviewVersion === 'string';
         } catch { return false; }
       });
-      const entries = reviews.map(({ id, title, decision, summary, feedback }) => {
+      const entries = reviews.map(({ id, historyId, title, decision, summary, feedback }) => {
         const raw = generic.find((row) => row.id === id) || special.find((row) => row.id === id);
         const openable = decision === 'PENDING' && Boolean(raw && (generic.includes(raw)
           || (raw.kind === 'display-plan' && Number.isSafeInteger(work.visual?.displayPlanDraftRevision))
           || (raw.kind === 'entity-review' && findEntityPanelToken(root, item.path, work.visual?.modulePlanRef?.path))));
-        return { id, title, decision, openable, ...(summary && { summary: summary.slice(0, 500) }),
+        return { id, historyId, title, decision, openable, ...(raw?.kind && { kind: raw.kind, visualStage: stage }),
+          ...(raw?.reviewId && { batchId: raw.reviewId }), ...(summary && { summary: summary.slice(0, 500) }),
           ...(feedback && { feedback: feedback.slice(0, 500) }) };
       });
       const stageDetail = dashboard.visualStages.find(({ id }) => id === stage);

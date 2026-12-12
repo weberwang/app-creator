@@ -2,6 +2,7 @@ import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSIO
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount } from './game-project.mjs';
 import { assertProductProjectReady, assertProjectReady } from './product-stage-gates.mjs';
 import { assertReleaseIntegration } from './release-integration.mjs';
+import { assertEngineeringReviews } from './engineering-review-gate.mjs';
 import { existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { assertModuleRuntimeCoverage, readModulePlan } from './module-plan.mjs';
@@ -525,6 +526,8 @@ export function requiresProtectedActionApproval(work, to) {
 
 /** 校验工作项阶段、对象类型、拷问、基线及审批的共同迁移边界。 */
 export function assertTransitionInputs(repo, work, to, inspectFunctionSource) {
+  // 已通过后仍可新送审一批集成证据，进入集成前不能跳过这次人工决定。
+  if (to === 'INTEGRATING' && work.globalState === 'PASSED') assertEngineeringReviews(repo, work);
   if (GAME_STACKS.includes(work.stack) && work.workItemType === 'PROJECT' && !['INTAKE', 'BLOCKED', 'COMPLETE', 'RETURN'].includes(to)) {
     throw new WorkflowError('游戏项目阶段须通过 game-stage 命令推进');
   }
@@ -676,6 +679,7 @@ export function assertReadyToPass(repo, work, { historical = false } = {}) {
 
 /** 同一次只读门禁共享模型来源核验；后续迁移仍重新读取来源及证据。 */
 function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
+  assertEngineeringReviews(repo, work);
   assertVisualReuse(repo, work);
   if (work.visual?.stage === 'V1') {
     assertGates(work, ['F0', 'F1', 'F2', 'F3']);

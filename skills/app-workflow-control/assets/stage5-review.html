@@ -32,6 +32,8 @@
     .model-frame { height: min(60vh, 420px); min-height: 240px; margin-top: 10px; border: 1px solid GrayText; }
     .model-frame canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     .model-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    #media-frame > * { width: 100%; max-height: 55vh; margin-top: 10px; }
+    #media-actions label { margin: auto 0; font-weight: 400; }
     .artifacts { padding-left: 20px; overflow-wrap: anywhere; }
     label { display: block; font-weight: 600; margin: 16px 0 6px; }
     .selection { display: flex; align-items: center; gap: 8px; font-weight: 400; }
@@ -76,6 +78,13 @@
           <button id="model-retry" type="button" hidden>重新加载模型</button>
           <span>拖动旋转，滚轮缩放</span>
         </div>
+        <p id="media-status" class="meta" role="status" hidden></p>
+        <div id="media-frame"></div>
+        <div id="media-actions" class="actions" hidden>
+          <label><input id="media-loop" type="checkbox"> 循环播放</label>
+          <button id="media-mark" type="button">在修改说明中插入时间点</button>
+          <button id="media-retry" type="button" hidden>重新加载音视频</button>
+        </div>
         <ul id="artifacts" class="artifacts"></ul>
         <div id="tab-actions"></div>
       </section>
@@ -110,6 +119,9 @@
       modelFrame: document.getElementById('model-frame'), modelCanvas: document.getElementById('model-canvas'),
       modelStatus: document.getElementById('model-status'), modelActions: document.getElementById('model-actions'),
       modelReset: document.getElementById('model-reset'), modelRetry: document.getElementById('model-retry'),
+      mediaStatus: document.getElementById('media-status'), mediaFrame: document.getElementById('media-frame'),
+      mediaLoop: document.getElementById('media-loop'), mediaActions: document.getElementById('media-actions'),
+      mediaMark: document.getElementById('media-mark'), mediaRetry: document.getElementById('media-retry'),
       selectionLabel: document.getElementById('selection-label'), selection: document.getElementById('selection'),
       selectionText: document.getElementById('selection-text'), selectionSummary: document.getElementById('selection-summary'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
@@ -125,6 +137,8 @@
     let imageRequest = 0;
     let modelRequest = 0;
     let modelViewer = null;
+    let mediaRequest = 0;
+    let player = null;
     let busy = false;
     let handoffSent = false;
     let handoffFailed = false;
@@ -210,6 +224,7 @@
             : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
               : mustSelect ? '选择一项后可确认。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
+      elements.mediaMark.disabled = busy || complete || !player || !player.readyState;
       elements.feedbackLabel.textContent = artPhase === 'sketches' ? '草图修改意见（可选）'
         : artPhase === 'characters' ? '角色修改意见（可选）' : '修改说明';
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
@@ -340,6 +355,65 @@
       }
     }
 
+    /** 切换或重试先释放上一个播放器，延迟响应和旧播放器的事件不能改写新条目。 */
+    async function loadMedia(item) {
+      const version = ++mediaRequest;
+      if (player) {
+        player.pause();
+        player.removeAttribute('src');
+        player = null;
+      }
+      elements.mediaFrame.replaceChildren();
+      elements.mediaActions.hidden = elements.mediaStatus.hidden = !item.hasMedia;
+      elements.mediaMark.disabled = elements.mediaRetry.hidden = elements.mediaLoop.disabled = true;
+      elements.mediaLoop.checked = false;
+      if (!item.hasMedia) return;
+      elements.mediaStatus.textContent = '正在读取音视频…';
+      /** 传输和解码失败都允许重试，失败时禁用时间标注。 */
+      function failed(reason) {
+        if (version !== mediaRequest) return;
+        elements.mediaStatus.hidden = elements.mediaRetry.hidden = false;
+        elements.mediaStatus.textContent = reason;
+        elements.mediaLoop.disabled = elements.mediaMark.disabled = true;
+      }
+      try {
+        const media = await callTool('read_stage5_review_media', { token: snapshot.token, itemId: item.id });
+        if (version !== mediaRequest) return;
+        if (!['audio/wav', 'audio/mpeg', 'video/mp4', 'video/webm'].includes(media?.mimeType)
+          || typeof media.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(media.data)) {
+          throw new Error('音视频数据无法读取。');
+        }
+        player = document.createElement(media.mimeType.startsWith('audio/') ? 'audio' : 'video');
+        player.setAttribute('aria-label', item.title);
+        player.controls = player.playsInline = true;
+        player.addEventListener('loadedmetadata', () => {
+          if (version !== mediaRequest) return;
+          elements.mediaStatus.hidden = true;
+          elements.mediaLoop.disabled = false;
+          renderStatus();
+        });
+        player.addEventListener('error', () => failed('当前播放器无法解码此文件，请检查格式和编码。'));
+        player.src = `data:${media.mimeType};base64,${media.data}`;
+        elements.mediaFrame.append(player);
+      } catch (error) { failed(error.message); }
+    }
+
+    /** 时间点跟随整批修改意见提交，附上唯一条目标识，避免同名素材混淆。 */
+    function markMediaTime() {
+      if (!player?.readyState || busy || snapshot.decision !== 'PENDING') return;
+      player.pause();
+      const item = snapshot.items.find((entry) => entry.id === activeItemId);
+      const value = elements.feedback.value;
+      const next = value + (value ? '\n' : '') + `[${item.title} · ${item.id} · ${player.currentTime.toFixed(3)} 秒] `;
+      if (next.length > 4000) {
+        elements.notice.textContent = '修改说明已接近长度上限，请精简后再插入时间点。';
+        return;
+      }
+      elements.feedback.value = next;
+      elements.feedback.focus?.();
+      renderStatus();
+    }
+
     /** 导航只切换查看对象，选中用于确认的对象需要用户明确操作。 */
     function activate(id) {
       const item = snapshot.items.find((entry) => entry.id === id);
@@ -348,6 +422,7 @@
       renderItem();
       void loadImage(item);
       void loadModel(item);
+      void loadMedia(item);
     }
 
     /** 每个卡片绑定第一份有效结果，后续消息不能覆盖审阅草稿。 */
@@ -458,6 +533,8 @@
         else call.resolve(message.result);
       } else if (message.method === 'ui/notifications/tool-result') {
         openResult(message.params);
+        } else if (message.method === 'ui/notifications/workshop-hidden') {
+          player?.pause();
       }
     }
 
@@ -495,6 +572,12 @@
       elements.imageRetry.hidden = false;
     });
     elements.modelReset.addEventListener('click', () => modelViewer?.reset());
+    elements.mediaLoop.addEventListener('change', () => { if (player) player.loop = elements.mediaLoop.checked; });
+    elements.mediaMark.addEventListener('click', markMediaTime);
+    elements.mediaRetry.addEventListener('click', () => {
+      const item = snapshot?.items.find((entry) => entry.id === activeItemId);
+      if (item?.hasMedia) void loadMedia(item);
+    });
     elements.modelRetry.addEventListener('click', () => {
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);
       if (item) void loadModel(item);

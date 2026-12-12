@@ -1,3 +1,5 @@
+import { GAME_STACKS, STAGES } from './constants.mjs';
+import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { readJson, WorkflowError } from './io.mjs';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { readModuleOverview } from './app-workshop-module-overview.mjs';
@@ -21,7 +23,7 @@ function attachExistingTabs(snapshot, kind) {
 }
 
 /** 从项目当前工作项重新核对审阅身份，禁止重开其他项目或失效卡片。 */
-export async function pendingReviewSnapshot(session, args, signal) {
+export async function pendingReviewSnapshot(session, args, signal, dispatch) {
   const { projectPath, workItemPath, reviewId } = args;
   if (session.scope.view !== 'project-workshop.html' || projectPath !== session.scope.projectPath) {
     throw new WorkflowError('审阅不属于当前工坊');
@@ -29,8 +31,38 @@ export async function pendingReviewSnapshot(session, args, signal) {
   const dashboard = readAppWorkshop(projectPath, { workItemPath });
   const owner = session.snapshot.current;
   const item = dashboard.current;
-  if (!item || item.projectId !== owner?.projectId || item.stageId !== 'scene-production') {
+  if (!item || item.projectId !== owner?.projectId || item.state === 'COMPLETE') {
     throw new WorkflowError('审阅不属于当前项目');
+  }
+  if (item.stageId !== 'scene-production') {
+    const work = readJson(projectPath, item.path, '工作项');
+    const target = { projectPath, workItemPath: item.path };
+    const valid = (row) => row.id === reviewId && row.phaseId === item.stageId && row.decision === 'PENDING';
+    const generic = listGenericWorkshopReviewResults(projectPath, item.path, work, { phaseId: item.stageId }).find(valid);
+    if (generic) {
+      const snapshot = await reopenStage5Review(projectPath, { ...target, manifestPath: generic.manifestRef.path }, generic.kind, signal);
+      if (snapshot.decision !== 'PENDING' || !snapshot.token) throw new WorkflowError('审阅已变化，请刷新工坊');
+      attachExistingTabs(snapshot, 'stage5');
+      return { uri: stage5ReviewResource('show_workflow_evidence_review').resourceUri, snapshot };
+    }
+    if (!dispatch) throw new WorkflowError('请从原会话重新打开审阅');
+    // 重开以实际工作项和审阅槽为准，不接受界面指定工具、材料路径或原文。
+    const entry = listProjectWorkshopReviewResults(projectPath, item.path, work).find(valid);
+    const source = entry?.pendingSource;
+    let output;
+    if (source) {
+      const stage = STAGES.indexOf(item.stageId);
+      const name = ['show_stage1_concept_review', 'show_stage2_review', 'show_stage3_review',
+        GAME_STACKS.includes(work.stack) ? 'show_stage4_style_review' : 'show_stage4_app_style_review'][stage];
+      const field = ['conceptPath', 'briefPath', 'architecturePath', 'proposalPath'][stage];
+      output = await dispatch(name, { ...target, reopenGeneration: source.generation,
+        ...(source.path && { [field]: source.path }), ...(source.prototypePath && { prototypePath: source.prototypePath }),
+        ...(stage < 2 && entry.kind && { kind: entry.kind }) }, signal);
+    } else if (listSpecialWorkshopReviewResults(projectPath, item.path, work).some((row) => valid(row) && row.kind === 'foundation-data')) {
+      output = await dispatch('show_stage4_global_entities', target, signal);
+    }
+    if (!output?.structuredContent?.token) throw new WorkflowError('审阅已变化，请刷新工坊');
+    return { uri: output._meta.ui.resourceUri, snapshot: output.structuredContent };
   }
   const entry = readModuleOverview(projectPath, dashboard).find((row) => row.workItemPath === item.path);
   if (!entry?.reviews.some((row) => row.id === reviewId && row.decision === 'PENDING' && row.openable)) {

@@ -105,7 +105,7 @@
 
 ## 送审与冻结
 
-清单有实体时，调用 `show_stage4_global_entities`，传入项目相对的 FOUNDATION `workItemPath`，宿主工作目录不同时另传 `projectPath`。切换标签查看实体简要说明和属性表。可修改或删除表中的属性，在表下用自然语言保存新增属性请求，或删除当前实体。点「确认」交接待回写的请求，回写前可撤销。复核更新后的清单后再次确认。审阅过程保存在同一证据目录的 `global-data-review.json`。
+清单有实体时，调用 `show_app_workshop`（`review: "stage4_global_entities"`），传入项目相对的 FOUNDATION `workItemPath`，宿主工作目录不同时另传 `projectPath`。切换标签查看实体简要说明和属性表。可修改或删除表中的属性，在表下用自然语言保存新增属性请求，或删除当前实体。点「确认」交接待回写的请求，回写前可撤销。复核更新后的清单后再次确认。审阅过程保存在同一证据目录的 `global-data-review.json`。
 
 删除全局实体沿用 [D19 实体删除的影响分析与职责迁移](../../app-creator-workflow/references/module-entity-review.md#entity-deletion-impact)。首次确认后列出设计、验收、所有者和各消费模块受影响的功能，逐项写明原职责由哪里接手。用 `prepare_v1_entity_deletion` 登记影响方案，关联 `checkedFlows` 时使用 `entries` 中的 `{ "kind": "flow", "id": "<流程 ID>" }`。用户在原卡确认影响计划后才变更清单和消费方引用。回写后复核保留实体的 `verification` 和各模块的共享引用，保留仍在使用的走查流程及验收。
 

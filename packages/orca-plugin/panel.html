@@ -9,7 +9,6 @@
     .workshop-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
     .workshop-toolbar strong, #panel-message { overflow-wrap: anywhere; }
     .workshop-toolbar button, .workshop-toolbar select { cursor: pointer; border-radius: 6px; border: 1px solid var(--orca-border, #888); background: var(--orca-secondary, Canvas); color: inherit; padding: 6px 10px; font: inherit; }
-    #review-list { max-width: 100%; min-width: 0; }
     #panel-message { color: var(--orca-muted-foreground, CanvasText); }
     [hidden] { display: none !important; }
     /* Orca 侧栏较窄，阶段按纵向排列，预览区域仍由共享工坊渲染。 */
@@ -65,9 +64,8 @@
 <body>
   <header class="workshop-toolbar">
     <strong id="project"></strong>
-    <button id="overview" type="button" hidden>返回研发流程</button>
+    <button id="overview" type="button" hidden>关闭审阅</button>
     <button id="retry" type="button" hidden>重新读取项目</button>
-    <select id="review-list" aria-label="待查看的工坊审阅" hidden></select>
   </header>
   <p id="panel-message" role="status">正在读取当前项目…</p>
   <div id="workshop-layout" class="orca-workshop"></div>

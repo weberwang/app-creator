@@ -150,10 +150,16 @@ export function createOrcaPanelInbox({ directory, now = Date.now, fetch = global
 
   return {
     /** 仅在准备好本机编辑会话后发布，临时文件用原子改名交给 worker。 */
-    async publish({ id, projectPath, uri, title, sessionId, workspaceIds, url }) {
+    async publish({ id, projectPath, uri, title, sessionId, workspaceIds, url, entry }) {
       const createdAt = now();
       const record = { id, projectPath: await projectKey(projectPath), uri,
         title: typeof title === 'string' ? title.trim().slice(0, 160) : '',
+        // 列表只需定位信息，禁止将完整材料、附件或编辑令牌复制到导航索引。
+        ...(entry && { entry: { projectId: entry.projectId, stageId: entry.stageId, workItemPath: entry.workItemPath,
+          // 续期会改变创建时间，送审顺序仅按首次发布时间计算；不同资源批次各自去重。
+          sentAt: createdAt, key: createHash('sha256').update(JSON.stringify([entry.projectId, entry.stageId,
+            entry.workItemPath, entry.kind, entry.visualStage, entry.manifestPath, entry.entityKey])).digest('hex'),
+          kind: entry.kind, visualStage: entry.visualStage, decision: entry.decision, openable: entry.openable } }),
         sessionId, workspaceIds, url, createdAt, expiresAt: createdAt + MAX_AGE };
       await writeTicket(record);
       const tickets = await scan();
@@ -191,6 +197,14 @@ export function createOrcaPanelInbox({ directory, now = Date.now, fetch = global
       const updated = { ...record, createdAt, expiresAt: createdAt + MAX_AGE };
       await writeTicket(updated);
       return updated;
+    },
+
+    /** 提交已由原控制器完成，仅回写列表状态，避免刷新后再次展示待审。 */
+    async markReviewed(record, decision) {
+      if (!record.entry || !['APPROVED', 'REJECTED'].includes(decision)) return;
+      const current = await this.get(record.projectPath, record.id);
+      if (current?.sessionId !== record.sessionId || current.url !== record.url) return;
+      await writeTicket({ ...current, entry: { ...current.entry, decision, openable: false } });
     },
 
     /** 通过固定回环路径转交已知会话协议，实际权限和决定由原审阅服务校验。 */

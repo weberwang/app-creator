@@ -61,7 +61,8 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   const target = active.find(({ title }) => title === 'module-plan');
   assert.equal(target.decision, 'APPROVED');
   const before = await readFile(join(repo, workPath));
-  const snapshot = { project: { path: repo } };
+  const snapshot = { project: { path: repo }, current: { projectId: work.projectId },
+    workItems: [{ path: workPath, projectId: work.projectId }] };
   const uri = 'ui://app-workshop/v2/project-workshop.html';
   const session = { scope: workshopEditorScope(uri, snapshot), snapshot };
   const differentSession = { scope: workshopEditorScope(uri, snapshot), snapshot };
@@ -76,6 +77,12 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   await assert.rejects(edit('apply_app_workshop_review_reset', { token: pending.token }, differentSession), /范围/);
   const result = await edit('apply_app_workshop_review_reset', { token: pending.token });
   assert.equal(session.revision, 1);
+  const { record } = await edit('read_workshop_history', { workItemPath: workPath, recordId: target.historyId });
+  assert.equal(record.status, 'RESET');
+  assert.equal(record.decision, 'APPROVED');
+  assert.equal(record.events.at(-1).feedback, resetInputs.reason);
+  const sibling = active.find(({ title }) => title === 'display-requirements');
+  assert.equal((await edit('read_workshop_history', { workItemPath: workPath, recordId: sibling.historyId })).record.status, 'APPROVED');
   assert.equal(pending.review.id, target.id);
   assert.equal(pending.files[0].action, 'keep');
   await assert.rejects(call('apply_app_workshop_reset', { token: pending.token }), /只可用于重置指定审阅/);

@@ -446,6 +446,30 @@ test('V4 逐项绑定实际模型和原图尺寸，外部资源不能作为模�
   await assert.rejects(call('show_v4_asset_review'), /不能使用外部 URI/);
 });
 
+test('V4 音视频只按本轮条目按需读取，签名或摘要失效时阻止提交', async (t) => {
+  const { repo, work, workPath, call, save } = await setup(t);
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V4' } });
+  const bytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex');
+  const path = 'approval/voice.wav';
+  await writeFile(join(repo, path), bytes);
+  const media = await frozenReview(repo, path);
+  const item = { id: 'sound', title: '成功音效', media };
+  await save({ stage: 'V4', kind: 'integration-review', items: [item] });
+  await assert.rejects(call('show_stage5_review'), /音视频预览须使用 V4/);
+  await save({ stage: 'V4', kind: 'asset-review', items: [item] });
+  const card = await call('show_v4_asset_review');
+  assert.equal(card.items[0].hasMedia, true);
+  assert.equal(card.items[0].media, undefined);
+  const args = { token: card.token, itemId: item.id };
+  assert.deepEqual(call('read_stage5_review_media', args), { mimeType: 'audio/wav', data: bytes.toString('base64') });
+  assert.throws(() => call('read_stage5_review_media', { ...args, itemId: path }), /没有音视频/);
+  await writeFile(join(repo, path), '<html>不是音频</html>');
+  assert.throws(() => call('read_stage5_review_media', args), /内容已变化/);
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /内容已变化/);
+  await save({ stage: 'V4', kind: 'asset-review', items: [{ ...item, media: await frozenReview(repo, path) }] });
+  await assert.rejects(call('show_v4_asset_review'), /须为有效/);
+});
+
 test('V4 帧动画卡片确认本轮实际导出并带目标适配器，旧导出不能提交', async (t) => {
   const { repo, work, workPath, call, save } = await setup(t, { type: 'SCENE', stack: 'threejs' });
   await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V4', targets: [{ targetId: 'scene-view' }] } });

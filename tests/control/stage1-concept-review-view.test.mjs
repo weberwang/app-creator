@@ -5,6 +5,22 @@ import { createContext, runInContext } from 'node:vm';
 import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-markdown.mjs';
 
+
+test('PRD 末组附原型时先实际打开交互页面才能通过', async () => {
+  const instance = await panel();
+  const review = { title: '产品需求', reviewKind: 'prd-release-scope', reviewText: '交付范围和验收',
+    reviewRef: { path: 'docs/prd.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32),
+    reviewVersion: 'round-1', decision: 'PENDING', prototypeHtml: '<html><body>查看待办</body></html>',
+    prototypeRef: { path: 'demo/index.html', sha256: 'c'.repeat(64) } };
+  await open(instance, review);
+  assert.equal(instance.getNode('approve').disabled, true);
+  assert.equal(instance.getNode('prototype-player').hidden, false);
+  instance.getNode('open-prototype').dispatch('click');
+  assert.ok(instance.getNode('prototype-frame').srcdoc.endsWith(review.prototypeHtml));
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.name, 'submit_stage2_review');
+});
 /** 在隔离宿主中运行实际卡片脚本，记录用户触发的消息。 */
 async function panel() {
   const nodes = new Map();
@@ -85,27 +101,15 @@ test('重启回放的单个 JSON 文本块可恢复试玩入口，恢复过程�
   assert.equal(instance.requests.some(({ method }) => method === 'tools/call'), false);
 });
 
-test('历史结果被截断时保留简短提示，按原参数重开而不重复交接', async () => {
+test('截断的历史结果仅提示从工坊重开，子组件不重放送审或交接', async () => {
   const instance = await panel();
   await instance.deliver({ method: 'ui/notifications/tool-result',
     params: { content: [{ type: 'text', text: '{"content":[],"structuredContent":' }] } });
-  const reload = instance.getNode('reload-review');
   assert.match(instance.getNode('connection').textContent, /无法读取完整审阅记录/u);
-  assert.equal(reload.hidden, true);
-  const args = { projectPath: '/project', workItemPath: 'project.json', architecturePath: 'architecture.md' };
-  await instance.deliver({ method: 'ui/notifications/tool-input', params: { arguments: { ...args,
-    previousReview: { requestId: 'old' } } } });
-  assert.equal(reload.hidden, false);
-  reload.dispatch('click');
-  const request = instance.current();
-  assert.equal(request.params.name, 'show_stage3_review');
-  assert.deepEqual({ ...request.params.arguments }, args);
-  await instance.deliver({ id: request.id, result: { isError: true, content: [{ type: 'text', text: '当前阶段不可用' }] } });
-  assert.equal(reload.disabled, false);
-  assert.equal(instance.getNode('connection').textContent, '当前阶段不可用');
-  reload.dispatch('click');
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: diagramReview('technical-plan') } });
-  assert.equal(reload.hidden, true);
+  await instance.deliver({ method: 'ui/notifications/tool-input', params: { arguments: {
+    workItemPath: 'project.json', architecturePath: 'architecture.md', previousReview: { requestId: 'old' } } } });
+  assert.equal(instance.requests.some(({ method }) => method === 'tools/call'), false);
+  await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: diagramReview('technical-plan') } });
   assert.equal(instance.getNode('review-diagram').hidden, false);
 });
 
@@ -153,12 +157,10 @@ test('持续游玩设计支持提出讨论并恢复已保存的阶段 2 审阅',
   assert.equal(reopened.getNode('submitted-feedback').textContent, saved.feedback);
 });
 
-test('非游戏产品各项可逐项审阅，用户价值可提交讨论意见并恢复', async () => {
+test('非游戏产品可分组审阅，产品方案可提交讨论意见并恢复', async () => {
   const items = [
-    ['prd-positioning', '产品定位与用户目标'], ['prd-user-journey', '完整用户流程'],
-    ['prd-rules', '核心规则与状态'], ['prd-capabilities', '功能与依赖'],
-    ['prd-experience', '体验表达'], ['prd-release-scope', '首版范围与产品决定'],
-    ['prd-acceptance', '验证证据与验收'], ['prd-user-value', '用户问题与产品价值'],
+    ['prd-positioning', '产品方案'], ['prd-user-journey', '用户流程与功能设计'],
+    ['prd-release-scope', '交付范围与验收'],
   ];
   for (const [reviewKind, label] of items) {
     const instance = await panel();
@@ -169,7 +171,7 @@ test('非游戏产品各项可逐项审阅，用户价值可提交讨论意见�
     assert.equal(instance.getNode('review').hidden, false);
     assert.equal(instance.getNode('review-path').textContent, `项目 › 阶段 2 › ${label}`);
     const feedback = instance.getNode('feedback');
-    if (reviewKind === 'prd-user-value') {
+    if (reviewKind === 'prd-positioning') {
       feedback.value = '请一起讨论如何更好解决用户问题。';
       feedback.dispatch('input');
     }

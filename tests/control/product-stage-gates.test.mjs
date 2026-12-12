@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { approveMonetization } from './stage2-gdd-fixture.mjs';
+import { approveMonetization, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,7 @@ import { previewWorkshopReset, applyWorkshopReset } from '../../skills/app-workf
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
-import { PRD_SECTION_TITLES, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
+import { productFinalSections, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
 import { createFixture, put, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
@@ -51,7 +51,7 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   const diagram = '<mxfile><diagram>用户流程</diagram></mxfile>';
   await put(repo, 'diagrams/journey.drawio', diagram);
   await put(repo, 'diagrams/journey.png', syntheticDesignPng('用户流程', 6, 6));
-  const sections = Object.entries(PRD_SECTION_TITLES).map(([kind, title]) => `## ${title}\n\n具体方案。${kind === 'prd-user-journey'
+  const sections = prdSections.map(([kind, title]) => `## ${title}\n\n具体方案。${kind === 'prd-user-journey'
     ? '\n\n[审阅图源文件](../diagrams/journey.drawio)\n[审阅图预览](../diagrams/journey.png)' : ''}`);
   const document = [...sections, '## 用户问题与产品价值\n\n用户可以查看并处理待办。'].join('\n\n');
   const briefPath = await put(repo, 'proposal/requirements.md', document);
@@ -61,14 +61,15 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
     return tool(repo, `submit_stage${kind}_review`, { token: card.token, decision: 'APPROVED' });
   }
   /** 每一轮使用同一份 PRD 的完整逐项决定。 */
-  async function confirmPrd() {
+  async function confirmPrd(prototypePath) {
     await approveMonetization(repo, workPath, await put(repo, 'business.md', '下载前一次付费。'), 'paid-download');
-    for (const kind of Object.keys(PRD_SECTION_TITLES)) await approve(callStage2ReviewTool, '2', { kind, briefPath });
-    const result = await approve(callStage2ReviewTool, '2', { kind: PRD_FINAL_REVIEW, briefPath });
+    for (const kind of Object.keys(productFinalSections(PRD_FINAL_REVIEW))) await approve(callStage2ReviewTool, '2', { kind, briefPath });
+    const result = await approve(callStage2ReviewTool, '2', { kind: PRD_FINAL_REVIEW, briefPath, prototypePath });
     await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
     return result.decisionRef;
   }
-  const firstPrd = await confirmPrd();
+  const prototypePath = await put(repo, 'prototype/index.html', prototypeHtml);
+  const firstPrd = await confirmPrd(prototypePath);
   await put(repo, 'diagrams/architecture.drawio', '<mxfile><diagram>技术</diagram></mxfile>');
   await put(repo, 'diagrams/architecture.png', syntheticDesignPng('技术', 6, 6));
   const architecturePath = await put(repo, 'proposal/architecture.md', '接口与状态。\n\n[审阅图源文件](../diagrams/architecture.drawio)\n[审阅图预览](../diagrams/architecture.png)');
@@ -76,6 +77,10 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef });
   const project = loadWork(repo, workPath);
   assert.deepEqual([1, 2, 3].map((number) => inspectProductStage(repo, project, number)), [true, true, true]);
+  // PRD 选用交互原型后，原型改动同样使定稿与后续技术方案失效。
+  await put(repo, prototypePath, prototypeHtml.replace('准备出发', '开始'));
+  assert.deepEqual([2, 3].map((number) => inspectProductStage(repo, project, number)), [false, false]);
+  await put(repo, prototypePath, prototypeHtml);
   // 技术方案必须跟随盈利说明失效，即便 PRD 文件本身没有改动。
   await put(repo, 'business.md', '改为广告。');
   assert.deepEqual([2, 3].map((number) => inspectProductStage(repo, project, number)), [false, false]);

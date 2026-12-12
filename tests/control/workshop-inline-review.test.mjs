@@ -46,6 +46,31 @@ async function createInlineView(rawRequest) {
 /** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
+test('同一审阅会话保留沙箱草稿，切换后拒绝旧消息并按刷新结果清理', async () => {
+  const calls = [];
+  const ui = await createInlineView(async (method) => { calls.push(method); return {}; });
+  const card = { html: '<html>审阅</html>', snapshot: { editorSession: 'child' } };
+  ui.view.open(card, 'entry');
+  const draft = ui.frame;
+  await ui.send({ method: 'ui/notifications/initialized' });
+  assert.equal(ui.view.leave(), true);
+  assert.equal(draft.hidden, true);
+  await ui.send({ id: 1, method: 'ui/message' }, draft.contentWindow);
+  assert.equal(calls.length, 0);
+  ui.view.prune([{ id: 'entry', decision: 'PENDING', openable: true }]);
+  ui.view.open(card, 'entry');
+  assert.equal(ui.frame, draft);
+  assert.equal(draft.hidden, false);
+  ui.view.leave();
+  ui.view.open({ ...card, snapshot: { editorSession: 'replacement' } }, 'entry');
+  assert.equal(draft.removed, true);
+  assert.notEqual(ui.frame, draft);
+  await ui.send({ method: 'ui/notifications/initialized' });
+  ui.view.leave();
+  ui.view.prune([{ id: 'entry', decision: 'APPROVED' }]);
+  assert.equal(ui.frame.removed, true);
+});
+
 test('内嵌卡片绑定快照并转发交互，返回后恢复总览', async () => {
   const calls = [];
   const ui = await createInlineView(async (method, params) => {

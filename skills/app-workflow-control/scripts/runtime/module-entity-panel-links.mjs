@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { repoPath, WorkflowError } from './io.mjs';
 import { inspectEntityReview } from './module-entity-review-store.mjs';
-import { ENTITY_FILE_EXTENSION } from './app-workshop-tools.mjs';
+import { ENTITY_FILE_EXTENSION } from './workshop-ui.mjs';
 
 /** 链接令牌只使用 24 个随机字节的无填充 base64url 表示。 */
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;

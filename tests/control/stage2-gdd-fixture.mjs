@@ -3,7 +3,7 @@ import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-cont
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 
 /** 阶段 2 的每项确认都对应产品文档中的实际章节。 */
-export const gddSections = [
+const gddSections = [
   ['gdd-positioning', '产品定位与体验目标'],
   ['gdd-game-loop', '完整游戏循环'],
   ['gdd-rules', '核心规则与状态'],
@@ -12,6 +12,17 @@ export const gddSections = [
   ['gdd-release-scope', '首版范围与产品决定'],
   ['gdd-playtest-acceptance', '试玩证据与验收'],
   ['gdd-replayability', '持续游玩设计'],
+];
+
+/** 测试固定预期四组，避免按运行时代码动态生成分组掩盖遗漏。 */
+export const gddGroups = ['gdd-positioning', 'gdd-game-loop', 'gdd-release-scope', 'gdd-replayability'];
+
+/** 非游戏 PRD 八章仍须齐全，确认时按三个分组处理。 */
+export const prdSections = [
+  ['prd-positioning', '产品定位与用户目标'], ['prd-user-journey', '完整用户流程'],
+  ['prd-rules', '核心规则与状态'], ['prd-capabilities', '功能与依赖'],
+  ['prd-experience', '体验表达'], ['prd-release-scope', '首版范围与产品决定'],
+  ['prd-acceptance', '验证证据与验收'],
 ];
 
 /** 自包含的可操作原型，覆盖行动、结算与重开。 */
@@ -32,7 +43,7 @@ export function gddText(changed = '') {
   ])].join('\n');
 }
 
-/** 通过真实卡片按顺序获取每项独立的用户确认。 */
+/** 通过真实卡片按顺序获取各组独立的用户确认。 */
 export async function approveGdd(repo, workItemPath, briefPath) {
   const work = loadWork(repo, workItemPath);
   if (!listProjectWorkshopReviewResults(repo, workItemPath, work)
@@ -40,7 +51,7 @@ export async function approveGdd(repo, workItemPath, briefPath) {
     await approveMonetization(repo, workItemPath, 'docs/monetization.md');
   }
   const approvals = {};
-  for (const [kind] of gddSections) {
+  for (const kind of gddGroups) {
     const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind, briefPath });
     const result = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED' });
     approvals[kind] = result.approval;

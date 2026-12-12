@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { buildOrcaPlugin } from '../packages/orca-plugin/build.mjs';
+import { createWorkshopPanel } from '../packages/orca-plugin/worker.mjs';
 
 const sourceRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -61,7 +62,7 @@ async function checkPanelInteraction(html) {
   /** 记录实际安装的按钮回调和面板写入，避免调用真实系统浏览器。 */
   function element(tag) {
     return {
-      tag, handlers: {}, children: [], attributes: new Map(),
+      tag, handlers: {}, children: [], attributes: new Map(), dataset: {},
       classList: { add() {}, remove() {} },
       setAttribute(name, value) { this.attributes.set(name, value); },
       addEventListener(event, callback) { this.handlers[event] = callback; },
@@ -139,7 +140,7 @@ async function checkPanelInteraction(html) {
         }
         if (name === 'resolve-pending-review') {
           assert.equal(args.workItemPath, work.path);
-          assert.equal(args.reviewId, 'pending-review');
+          assert.ok(['pending-review', reviewId].includes(args.reviewId));
           return { workspaceHandle, data: { reviewId } };
         }
         assert.equal(args.reviewId, reviewId);
@@ -151,7 +152,7 @@ async function checkPanelInteraction(html) {
     } },
   });
   await nextTurn();
-  assert.equal(nodes.get('project').textContent, 'workspace');
+  assert.equal(nodes.get('project').textContent, 'workspace', nodes.get('panel-message').textContent);
   assert.equal(nodes.get('app-workshop').hidden, false);
   assert.equal(nodes.get('workshop-preview-content').children[0].children[0].textContent, '立项决定');
   assert.equal(nodes.get('workshop-outputs').children[0].children[1].innerHTML, '<p>已确认</p>');
@@ -177,11 +178,16 @@ async function checkPanelInteraction(html) {
   assert.equal(opened.length, 1);
   assert.ok(calls.some(({ name, args }) => name === 'read-workshop-stage' && args.moduleOverview === true));
   nodes.get('overview').handlers.click();
+  await nextTurn();
   cards = [{ id: reviewId, title: '当前审阅' }];
+  currentSnapshot = { ...snapshot, reviewEntries: [{ ...cards[0], workItemPath: work.path, stageId: work.stageId,
+    decision: 'PENDING', openable: true, kind: 'concept' }] };
   poll();
   await nextTurn();
   assert.equal(nodes.get('review-layout').hidden, false);
-  assert.equal(nodes.get('workshop-layout').hidden, true);
+  assert.equal(nodes.get('workshop-layout').hidden, false);
+  assert.equal(nodes.get('workshop-preview').hidden, true);
+  assert.equal(nodes.get('workshop-preview-title').textContent, '商业立项');
   assert.equal(opened.length, 2);
   assert.equal((await opened[1].rpc('tools/call', { name: 'submit_stage1_concept_review' })).saved, true);
   cards = [];
@@ -192,10 +198,12 @@ async function checkPanelInteraction(html) {
   nodes.get('overview').handlers.click();
   await nextTurn();
   assert.equal(opened[1].closed, true);
+  assert.equal(nodes.get('workshop-preview').hidden, false);
   assert.equal(nodes.get('workshop-layout').hidden, false);
   assert.deepEqual(calls.map(({ name }) => name).filter((name) => name !== 'list-reviews'), [
     'read-workshop', 'read-workshop-stage', 'read-workshop-stage', 'read-preview-chunk', 'read-workshop-stage',
-    'read-workshop-stage', 'resolve-pending-review', 'read-review', 'read-review', 'review-rpc',
+    'read-workshop-stage', 'resolve-pending-review', 'read-review', 'read-workshop', 'read-workshop-stage',
+    'read-workshop', 'read-workshop-stage', 'resolve-pending-review', 'read-review', 'review-rpc', 'read-workshop', 'read-workshop-stage',
   ]);
 
   // 模拟 Orca 回收并重新启动 worker，手动刷新须获得新句柄并重新显示阶段。
@@ -212,9 +220,38 @@ async function checkPanelInteraction(html) {
   workspaceHandle = 'empty-workspace';
   nodes.get('workshop-refresh').handlers.click();
   await nextTurn();
-  assert.equal(nodes.get('review-list').hidden, true);
+  assert.equal(nodes.has('review-list'), false);
   assert.equal(nodes.get('workshop-layout').hidden, false);
 }
+
+test('Orca 入口仅展示当前项目已就绪的票据，重开前重新核对工作项与阶段', async () => {
+  const work = { path: 'work.json', projectId: 'demo', stageId: 'global-baseline' };
+  const snapshot = { project: { name: '演示' }, current: work, workItems: [work], stages: [{ id: 'global-baseline' }] };
+  const ticket = { id: 'f'.repeat(64), workspaceIds: ['local'], title: '技术方案', entry: {
+    stageId: 'global-baseline', projectId: work.projectId, workItemPath: work.path, kind: 'technical-plan',
+    decision: 'PENDING', openable: true, token: '不可见',
+  } };
+  const inbox = {
+    list: async () => [ticket, { ...ticket, workspaceIds: ['other'] }, { ...ticket, entry: { ...ticket.entry, projectId: 'other' } }],
+    get: async () => ticket,
+  };
+  const host = { call: async (name) => name === 'workspace.readContext' ? { workspaceId: 'local' }
+    : { workspaces: [{ id: 'local', path: 'D:/demo' }] } };
+  const panel = createWorkshopPanel({ host }, async () => ({
+    createOrcaPanelInbox: () => inbox, callAppWorkshopTool: async () => snapshot,
+  }));
+  const { workspaceHandle, data } = await panel.readWorkshop();
+  assert.equal(data.focusReviewId, ticket.id);
+  assert.equal(data.reviewEntries.length, 1);
+  assert.equal(data.reviewEntries[0].title, ticket.title);
+  assert.equal(JSON.stringify(data).includes('不可见'), false);
+  const input = { workspaceHandle, reviewId: ticket.id, workItemPath: work.path };
+  assert.equal((await panel.resolvePendingReview(input)).data.reviewId, ticket.id);
+  await assert.rejects(panel.resolvePendingReview({ ...input, workItemPath: 'other.json' }), /已变化/);
+  work.staleStageIds = ['global-baseline'];
+  await assert.rejects(panel.resolvePendingReview(input), /已变化/);
+  await panel.close();
+});
 
 test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区读取', async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'workshop-orca-bundle-')));
@@ -234,6 +271,7 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
   assert.match(panelHtml, /workshop-platform-release/);
   assert.match(panelHtml, /request_platform_release_action/);
   assert.match(panelHtml, /function mountWorkshopImageGeneration/);
+  assert.match(panelHtml, /function mountWorkshopTracking/);
   assert.match(panelHtml, /function renderWorkshopModuleOverview/);
   assert.doesNotMatch(panelHtml, /<!-- WORKSHOP_STAGE_OVERVIEW -->/);
   await checkPanelInteraction(panelHtml);
@@ -266,7 +304,8 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
     const nativeTools = (await request('tools/list')).result.tools;
     assert.equal(nativeTools.some(({ name }) => ['open_workshop_inline_review', 'call_workshop_inline_review', 'open_v1_entity_file'].includes(name)), false);
     const showTools = nativeTools.filter(({ name }) => name.startsWith('show_'));
-    assert.ok(showTools.some(({ name }) => name === 'show_app_workshop'));
+    assert.deepEqual(showTools.map(({ name }) => name), ['show_app_workshop']);
+    assert.ok(showTools[0].inputSchema.properties.review.enum.includes('v1_entity'));
     for (const tool of showTools) {
       assert.ok(tool.inputSchema.required.includes('orcaSessionId'), tool.name);
       assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name);
@@ -297,13 +336,17 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
       projectPath: project, planPath: 'plan.json', reviewPath: 'evidence/review.json',
     } })).result;
     assert.equal(listed.structuredContent.entities[0].name, '报名记录');
-    const entityReply = (await request('tools/call', { name: 'show_v1_entity', arguments: {
+    const entityReply = (await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'v1_entity',
       projectPath: project, planPath: 'plan.json', reviewPath: 'evidence/review.json', orcaSessionId: sessionId,
     } })).result;
     assert.equal(entityReply.isError, undefined, JSON.stringify(entityReply));
     assert.equal(entityReply.structuredContent.entities[0].name, '报名记录');
     assert.deepEqual(entityReply.structuredContent.orcaPanel, { opened: true });
-    const linked = (await request('tools/call', { name: 'show_v1_entity', arguments: {
+    const entityTicket = readManifest(join(root, '.app-creator-workshop-orca', key, `${entityReply.structuredContent.editorSession}.json`));
+    assert.equal(entityTicket.entry.kind, 'entity-review');
+    assert.equal(entityTicket.entry.stageId, 'scene-production');
+    assert.equal(Object.hasOwn(entityTicket.entry, 'token'), false);
+    const linked = (await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'v1_entity',
       linkToken: entityReply.structuredContent.token, orcaSessionId: sessionId,
     } })).result;
     assert.equal(linked.structuredContent.projectPath, project);
@@ -314,7 +357,7 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
     mkdirSync(other);
     writeFileSync(join(other, 'plan.json'), readFileSync(join(project, 'plan.json')));
     const tokensBefore = readdirSync(join(root, 'tokens')).sort();
-    const rejected = (await request('tools/call', { name: 'show_v1_entity', arguments: {
+    const rejected = (await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'v1_entity',
       projectPath: other, planPath: 'plan.json', reviewPath: 'evidence/review.json', orcaSessionId: sessionId,
     } })).result;
     assert.equal(rejected.isError, true);
