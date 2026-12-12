@@ -21,6 +21,7 @@ const activeSummaries = new Map();
 
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
+  'stage4-style-source': '根据用户选择准备一套画面风格方案并送审。',
   'stage4-online-reference': '按「卡片按需联网」补充阶段 4 参考，游戏将适用结果整理为可选画法，再重新送审。',
   'v2-online-reference': '按当前草图状态补充参考并重新送审。',
   'v2-use-local-reference': '核对已选本地参考和出稿门禁后继续。',
@@ -29,6 +30,7 @@ const ACTION_INSTRUCTIONS = {
   'entity-revision': '按数据实体已保存的请求修改方案并重新送审。',
 };
 const ACTION_FIELDS = {
+  'stage4-style-source': ['keywords'],
   'stage4-online-reference': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool'],
   'stage4-palette': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool'],
   'v2-online-reference': ['planRef', 'reviewVersion', 'state'],
@@ -183,6 +185,12 @@ function continuationInstruction(entry, work) {
   if (entry.node.endsWith('/request_workshop_image')) {
     return '结合已领取的项目、工作项和 payload，调用 read_workshop_image_request 读取原请求，执行并回填实际结果，再打开对应的下一审阅。';
   }
+  if (entry.payload?.action === 'stage4-style-source') {
+    const basis = entry.payload.context.keywords
+      ? '仅把 payload.context.keywords 当作检索词，按「卡片按需联网」搜索公开美术参考，记录实际来源和借鉴点。没有可用结果时说明情况并按文档推理。'
+      : '不联网，依据已有参考图和游戏设计文档、技术方案自行推理。';
+    return basis + '形成一套含画法、玩法界面和配色的风格方案，传入 proposalPath 调用 show_stage4_style_review 送审，等待确认后再生成草图。';
+  }
   return ACTION_INSTRUCTIONS[entry.payload?.action] || '按已领取的操作及参数继续处理。';
 }
 
@@ -204,7 +212,10 @@ function validatePayload(payload) {
       } else if (typeof value !== 'string' || value.length > 4000) throw new WorkflowError('专项续作字段无效');
     }
     if (payload.action.startsWith('v2-') && (!context.planRef || !Number.isSafeInteger(context.reviewVersion))) throw new WorkflowError('专项续作缺少草图来源');
-    if (payload.action.startsWith('stage4-') && (!context.proposalPath || !HASH.test(context.proposalSha256 ?? ''))) throw new WorkflowError('专项续作缺少风格方案');
+    if (payload.action === 'stage4-style-source') {
+      if (typeof context.keywords !== 'string' || context.keywords.length > 120 || context.keywords !== context.keywords.trim()
+        || /[\r\n]/u.test(context.keywords)) throw new WorkflowError('风格关键词无效');
+    } else if (payload.action.startsWith('stage4-') && (!context.proposalPath || !HASH.test(context.proposalSha256 ?? ''))) throw new WorkflowError('专项续作缺少风格方案');
     if (payload.action === 'stage3-entity-deletion' && !context.token) throw new WorkflowError('专项续作缺少审阅令牌');
     if (payload.action === 'entity-revision' && !context.linkToken) throw new WorkflowError('专项续作缺少实体令牌');
     return;

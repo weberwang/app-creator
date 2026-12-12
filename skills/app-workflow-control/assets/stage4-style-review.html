@@ -190,6 +190,7 @@
   <!-- WORKSHOP_REVIEW_TABS -->
   <!-- STAGE4_ART_PROGRESS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
+  <!-- STAGE4_STYLE_SOURCE -->
   <script>
     'use strict';
 
@@ -781,15 +782,17 @@
       if (research.missing.length) elements.research.open = true;
     }
 
+    const styleSource = createStage4StyleSource(request);
     /** 绑定首份合法快照，展示推荐及全部预设。 */
     function openResult(result) {
       if (snapshot) return;
       const next = result?.structuredContent;
+      if (!result?.isError && isGame && viewValid && styleSource.open(next)) { window.workshopCardClient?.open(next, rawRequest); elements.connection.hidden = true; return; }
       if (result?.isError || !validSnapshot(next)) {
         elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取风格方案，请重新打开。';
         return;
       }
-      snapshot = next;
+      styleSource.hide(); snapshot = next;
       window.workshopCardClient?.open(next, rawRequest);
       // 待审游戏方案由推荐字段固定，避免预览状态改变用户确认的内容。
       const approved = next.decision === 'APPROVED';

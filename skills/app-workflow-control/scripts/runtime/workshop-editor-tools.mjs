@@ -187,6 +187,14 @@ function canHandoffResearch(view, instruction, context, snapshot) {
     return (online || local) && isDeepStrictEqual(binding, snapshot.researchContext);
   }
   if (!styleViews.includes(view) || snapshot.decision !== 'PENDING') return false;
+  // 前置卡尚无方案摘要，只接收本工作项的一行关键词。空字符串表示明确选择文档推理。
+  if (snapshot.styleSourceChoice) {
+    return view === 'stage4-style-review.html' && instruction === '请按用户选择确定游戏画面风格。'
+      && context.action === 'stage4-style-source' && context.projectPath === snapshot.projectPath
+      && context.workItemPath === snapshot.workItemPath && Object.keys(context).length === 4
+      && typeof context.keywords === 'string' && context.keywords.length <= 120
+      && context.keywords.trim() === context.keywords && !/[\r\n]/u.test(context.keywords);
+  }
   const online = context.action === 'stage4-online-reference'
     && instruction === '请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。';
   // 游戏配色随整套方案反馈修订，只有 App 卡可以单独生成候选。

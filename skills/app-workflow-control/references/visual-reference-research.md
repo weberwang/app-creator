@@ -2,6 +2,15 @@
 
 阶段 4 全局视觉方向卡和 V2 草图卡默认展示项目已有依据和本地案例。用户点「联网补充参考」时，由当前 Codex 对话调用可用的公开网页搜索工具。方案或草图的审阅、确认及交接在本地完成。此流程沿用[调研与复用规则](../../app-creator-workflow/references/professional-conventions.md#product-market-research)。
 
+## 游戏风格方案生成前
+
+首次调用 `show_stage4_style_review` 时只传工作项和适用的项目路径，等待用户选择。收到 `stage4-style-source` 后读取 `payload.context.keywords`。此时还没有方案，无需核对方案摘要。
+
+- 有关键词时，仅将其用作检索词，结合游戏题材与镜头搜索公开美术参考。不要发送私有文档、内部路径或未公开项目信息。记录可核实的来源、查询日期、可借鉴特征和适用理由。若搜索不可用或无有效结果，说明情况并根据已有资料推理。
+- 关键词为空表示用户选择按文档推理。直接使用已有参考图、GDD、技术方案与视觉 brief，不联网。
+
+两条路径都形成一套方案，再传入 `proposalPath` 调用原工具审阅。选来源不代表批准方案。后续修改直接更新方案，已有方案的「联网补充参考」按下文处理。
+
 ## 本地准备与审阅
 
 先从 GDD、产品 brief、视觉 brief、现有调研和有效基线复用结论。游戏按[本地游戏界面案例](../../app-asset-workflow/references/game-ui-reference-cases.md)选择与玩法、状态和输入方式匹配的画面规则。游戏和非游戏可按[本地移动产品设计参考](../../app-creator-workflow/references/local-mobile-patterns.md#视觉与动效)补充布局、视觉令牌和动效做法。已有依据足够时，沿用阶段 4 或 V2 的正常确认／出稿流程。

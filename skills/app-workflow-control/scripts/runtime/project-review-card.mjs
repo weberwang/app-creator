@@ -49,7 +49,7 @@ export function currentGddDecisionRef(results) {
 }
 
 /** 展示和读取由模型触发，决定只能由卡片以对应令牌提交。 */
-export function projectReviewTools({ show, read, submit, ui, title, description, fields, required, options, selectionDetails }) {
+export function projectReviewTools({ show, read, submit, ui, title, description, fields, required, options, selectionDetails, beforeProposal }) {
   const targetSchema = {
     type: 'object',
     required: ['workItemPath', ...required],
@@ -61,7 +61,8 @@ export function projectReviewTools({ show, read, submit, ui, title, description,
     },
   };
   return [
-    { name: show, title: `展示${title}`, description, inputSchema: targetSchema, _meta: { ui } },
+    { name: show, title: `展示${title}`, description,
+      inputSchema: beforeProposal ? { ...targetSchema, required: ['workItemPath'] } : targetSchema, _meta: { ui } },
     { name: read, title: `读取${title}结果`, description: '读取当前卡片的用户决定，确认时返回可用于 game-stage 的 approval。',
       inputSchema: targetSchema, annotations: { readOnlyHint: true } },
     { name: submit, title: `提交${title}决定`, description: '记录用户在卡片中提交的确认或修改意见。',
@@ -295,12 +296,18 @@ function sameBasis(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-/** 按阶段、审阅类别和工作项划分独立轮次。 */
-function loadTarget(config, root, workItemPath, args, restore = false) {
+/** 前置选择和正式方案共用项目类型、阶段与完成状态检查。 */
+function reviewWork(config, root, workItemPath) {
   const work = loadWork(root, workItemPath);
   if (!(config.acceptsWork ?? isGameProject)(work) || work.stageId !== STAGES[config.stage - 1] || work.globalState === 'COMPLETE') {
     throw new WorkflowError(config.stageError);
   }
+  return work;
+}
+
+/** 只有实际方案才进入版本与审阅记录校验。 */
+function loadTarget(config, root, workItemPath, args, restore = false) {
+  const work = reviewWork(config, root, workItemPath);
   const layout = config.variant(args, { root, work });
   const directory = `${repoPath(root, projectReviewRoot(work, config.stage)).relative}/${config.directory}`;
   const location = reviewLocation(directory, digest(fileIdentityKey(root, workItemPath)), config.stage, layout.kind);
@@ -670,6 +677,10 @@ export function callProjectReviewTool(config, repo, name, args, signal) {
   if (name === config.submit) return submit(config, args, signal);
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
+  if (name === config.show && config.beforeProposal && args[config.fileField] === undefined) {
+    reviewWork(config, root, workItemPath);
+    return config.beforeProposal(root, workItemPath);
+  }
   if (name === config.show) return show(config, root, workItemPath, args, signal);
   if (name === config.read) {
     const target = loadTarget(config, root, workItemPath, args, true);

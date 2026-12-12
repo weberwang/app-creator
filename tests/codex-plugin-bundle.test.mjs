@@ -356,6 +356,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(tools.find(({ name }) => name === 'read_stage3_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage3_review')._meta.ui.visibility, ['app']);
   const stage4Card = tools.find(({ name }) => name === 'show_stage4_style_review');
+  assert.ok(!stage4Card.inputSchema.required.includes('proposalPath'));
+  assert.ok(tools.find(({ name }) => name === 'read_stage4_style_review').inputSchema.required.includes('proposalPath'));
   assert.equal(stage4Card._meta.ui.resourceUri, 'ui://app-workshop/v2/stage4-style-review.html');
   assert.equal(tools.find(({ name }) => name === 'read_stage4_style_review').annotations.readOnlyHint, true);
   assert.deepEqual(tools.find(({ name }) => name === 'submit_stage4_style_review')._meta.ui.visibility, ['app']);
@@ -410,6 +412,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(stage3Resource.mimeType, resource.mimeType);
   assert.match(stage3Resource.text, /submit_stage3_review/);
   const [stage4Resource] = replies.find(({ id }) => id === 13).result.contents;
+  assert.match(stage4Resource.text, /id="style-source-keywords"/);
   assert.equal(stage4Resource.uri, stage4Card._meta.ui.resourceUri);
   assert.equal(stage4Resource.mimeType, resource.mimeType);
   assert.match(stage4Resource.text, /submit_stage4_style_review/);

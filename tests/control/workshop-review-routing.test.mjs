@@ -8,6 +8,7 @@ import { advanceProjectReviewStage } from '../../skills/app-workflow-control/scr
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
+import { callStage4StyleReviewTool, STAGE4_STYLE_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, prepareWorkshopContinuation, restoreWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
@@ -200,6 +201,32 @@ test('正式基线选稿返修沿用同一节点，下一卡确认打开后才�
   const receipt = response.structuredContent.continuationReceipt;
   assert.equal((await callWorkshopContinuation('read_workshop_continuation', id)).status, 'review-ready');
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
+});
+
+test('游戏阶段 4 先选择关键词搜索或文档推理，再交接到正式风格方案', async (t) => {
+  const { repo, workPath } = await fixture(t, 'FOUNDATION', 'phaser');
+  const args = { workItemPath: workPath };
+  const snapshot = await callStage4StyleReviewTool(repo, 'show_stage4_style_review', args);
+  assert.equal(snapshot.styleSourceChoice, true);
+  assert.equal(snapshot.reviewRef, undefined);
+  const session = { scope: { view: 'stage4-style-review.html' }, snapshot };
+  /** 模拟真实前置卡的两种意图，检索词只能作为结构化数据传递。 */
+  const message = (keywords, extra) => '$app-creator-workshop:app-workflow-control 请按用户选择确定游戏画面风格。当前选择 '
+    + JSON.stringify({ action: 'stage4-style-source', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath, keywords, ...extra });
+  assert.equal(allowWorkshopEditorHandoff(message('城市', { workItemPath: 'other.json' }), session), false);
+  assert.equal(allowWorkshopEditorHandoff(message('画'.repeat(121)), session), false);
+  assert.equal(allowWorkshopEditorHandoff(message('城市'), { ...session, scope: { view: 'stage4-app-style-review.html' } }), false);
+  for (const keywords of ['水墨 夜景', '']) {
+    const record = await prepareWorkshopContinuation(session, message(keywords), allowWorkshopEditorHandoff);
+    const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
+    assert.deepEqual(claim.payload, { action: 'stage4-style-source', context: { keywords } });
+    assert.match(claim.instruction, keywords ? /搜索公开美术参考/ : /不联网.*自行推理/);
+    const previous = { workItemPath: workPath, requestId: record.requestId, claimId: claim.claimId };
+    const receive = (value) => attachWorkshopContinuationReceipt(repo, 'show_stage4_style_review', args, previous,
+      { _meta: { ui: STAGE4_STYLE_REVIEW_UI }, structuredContent: value });
+    await assert.rejects(receive(snapshot), /尚未核实下一张审阅卡/);
+    assert.ok((await receive({ ...snapshot, styleSourceChoice: false })).structuredContent.continuationReceipt);
+  }
 });
 
 test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角色卡', async (t) => {

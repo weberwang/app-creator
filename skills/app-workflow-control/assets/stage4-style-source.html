@@ -1,0 +1,75 @@
+<main id="style-source" hidden>
+  <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
+  <h1>确定画面风格</h1>
+  <p>可输入关键词搜索画面参考，或根据游戏文档推理风格方案。</p>
+  <label for="style-source-keywords">搜索关键词</label>
+  <input id="style-source-keywords" type="text" maxlength="120" placeholder="例如：童话森林、手绘">
+  <div class="actions">
+    <button id="style-source-search" type="button">搜索参考</button>
+    <button id="style-source-infer" type="button">根据文档推理</button>
+  </div>
+  <p id="style-source-status" class="notice" role="status" aria-live="polite"></p>
+</main>
+<style>
+  #style-source-keywords { display: block; width: 100%; max-width: 500px; margin-top: 8px; padding: 8px; font: inherit; color: CanvasText; background: Canvas; border: 1px solid GrayText; border-radius: 5px; }
+</style>
+<script>
+  /** 风格来源先由用户决定，交接后等待生成的实际方案卡。 */
+  function createStage4StyleSource(request) {
+    const panel = document.getElementById('style-source');
+    const keywords = document.getElementById('style-source-keywords');
+    const search = document.getElementById('style-source-search');
+    const infer = document.getElementById('style-source-infer');
+    const status = document.getElementById('style-source-status');
+    let snapshot = null;
+    let busy = false;
+    let sent = false;
+    panel.hidden = true;
+
+    /** 搜索和直接推理只发送可核验的项目身份与用户实际输入。 */
+    async function choose(searchRequested) {
+      if (!snapshot || busy || sent) return;
+      const value = searchRequested ? keywords.value.trim() : '';
+      if (searchRequested && (!value || value.length > 120)) {
+        status.textContent = '请输入 1 至 120 个字符的关键词。';
+        return;
+      }
+      busy = true;
+      search.disabled = infer.disabled = true;
+      status.textContent = '';
+      try {
+        if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
+        const context = { action: 'stage4-style-source', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath, keywords: value };
+        const text = `$app-creator-workshop:app-workflow-control 请按用户选择确定游戏画面风格。当前选择 ${JSON.stringify(context)}`;
+        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
+        sent = true;
+        status.textContent = value ? '已请求搜索参考，请等待风格方案。' : '已请求根据文档推理，请等待风格方案。';
+      } catch (error) {
+        status.textContent = `请求未送达，请重试。${error.message}`;
+      } finally {
+        busy = false;
+        search.disabled = infer.disabled = sent;
+      }
+    }
+    search.addEventListener('click', () => { void choose(true); });
+    infer.addEventListener('click', () => { void choose(false); });
+    return {
+      /** 不依赖方案数据，校验当前工作项后展示选择入口。 */
+      open(value) {
+        if (value?.reviewKind !== 'global-style' || value.styleSourceChoice !== true || value.decision !== 'PENDING'
+          || typeof value.token !== 'string' || !value.token.trim()
+          || typeof value.projectPath !== 'string' || !value.projectPath.trim()
+          || typeof value.workItemPath !== 'string' || !value.workItemPath.trim()) return false;
+        snapshot = value;
+        busy = sent = false;
+        keywords.value = status.textContent = '';
+        search.disabled = infer.disabled = false;
+        panel.hidden = false;
+        return true;
+      },
+      /** 收到正式方案时关闭来源选择，恢复正常审阅界面。 */
+      hide() { snapshot = null; panel.hidden = true; },
+    };
+  }
+</script>

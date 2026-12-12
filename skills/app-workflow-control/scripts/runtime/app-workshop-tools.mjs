@@ -238,9 +238,13 @@ async function readWorkshopView(uri) {
   }
   const styleView = readStage4StyleReviewView(uri);
   if (styleView) {
-    const shell = await readFile(new URL('../../assets/stage4-style-review.html', import.meta.url), 'utf8');
+    const [shell, sourceChoice] = await Promise.all([
+      readFile(new URL('../../assets/stage4-style-review.html', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/stage4-style-source.html', import.meta.url), 'utf8'),
+    ]);
     // 图集随卡片资源传输一次，所有预设共享本地图像字节。
-    const text = shell.replace('/* STAGE4_STYLE_VIEW */ null', () => JSON.stringify(styleView));
+    const text = shell.replace('<!-- STAGE4_STYLE_SOURCE -->', () => sourceChoice)
+      .replace('/* STAGE4_STYLE_VIEW */ null', () => JSON.stringify(styleView));
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if ([STAGE1_CONCEPT_REVIEW_UI.resourceUri, STAGE2_REVIEW_UI.resourceUri, STAGE3_REVIEW_UI.resourceUri].includes(uri)) {

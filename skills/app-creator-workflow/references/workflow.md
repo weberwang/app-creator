@@ -92,7 +92,7 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 
 ### 调研后汇报全局视觉方案
 
-游戏在本地资料核对后，使用[阶段 4 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示已有调研和一套由画法、玩法界面和配色组成的画面风格方案。没有参考图时，根据已确认的 GDD、技术方案和视觉 brief 推导方案。用户可确认整套方案或提出修改意见。确认后写回视觉 brief，执行出稿检查并按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)出草图。根据修改意见更新相应方案或图稿，并重新送审。
+游戏在本地资料核对后，先用 `show_stage4_style_review` 省略 `proposalPath`，让用户选择关键词搜索或按文档推理。收到选择后，使用[阶段 4 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示已有调研和一套由画法、玩法界面和配色组成的画面风格方案。没有参考图时，根据已确认的 GDD、技术方案和视觉 brief 推导方案。用户可确认整套方案或提出修改意见。确认后写回视觉 brief，执行出稿检查并按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)出草图。根据修改意见更新相应方案或图稿，并重新送审。
 
 有显示界面的非游戏项目在本地资料核对后，按目标任务推荐主要承载方式，并结合信息密度、平台及制作约束推荐视觉风格和配色。用[阶段 4 App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示已有调研、缺口和三个选择维度。视觉风格支持自定义方向。依据用户的实际选择和反馈更新视觉 brief，核对出稿检查后制作代表稿或预览。等待答复期间可继续与视觉方向无依赖的工作，实际稿完成后交用户确认并冻结。
 

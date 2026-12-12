@@ -1,5 +1,5 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { GAME_STACKS, VERSION } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
@@ -214,7 +214,14 @@ const common = {
 /** 每类预设绑定独立的工具、图集与令牌，避免跨技术栈提交审阅。 */
 function styleConfig({ kind, stacks, columns, show, read, submit, ui, tokenDirectory, tokenEnv, stageError }) {
   const config = { ...common, kind, show, read, submit, ui, tokenDirectory, tokenEnv, stageError, columns, rows: 3,
-    ...(kind === 'game' && { description: '审阅完整画面风格方案，查看画法、玩法界面和配色，确认或提交修改意见。' }),
+    ...(kind === 'game' && {
+      description: '游戏首次确定风格前先省略 proposalPath，让用户选择关键词搜索或按文档推理。收到选择后再传 proposalPath 审阅整套画法、玩法界面和配色。',
+      /** 前置选择只用于卡片交接，不签发可提交风格确认的审阅凭据。 */
+      beforeProposal: (projectPath, workItemPath) => ({
+        projectPath, workItemPath, title: '确定风格 · 参考来源', reviewKind: 'global-style', styleSourceChoice: true,
+        decision: 'PENDING', token: randomBytes(24).toString('hex'),
+      }),
+    }),
     ...(kind === 'game' && { validateSubmission: validateGameSubmission }),
     catalog: new URL(`../../assets/${kind}-style-presets.json`, import.meta.url),
     atlas: new URL(`../../assets/${kind}-style-references.webp`, import.meta.url),

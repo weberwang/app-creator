@@ -91,6 +91,7 @@ function reviewNode(work, value, fallback) {
 function specializedSummary(text, work) {
   const subject = work.objective || work.workItemId;
   const actions = [
+    ['stage4-style-source', '按所选参考来源准备画面风格方案'],
     ['v2-use-local-reference', '沿用当前本地参考并继续出稿'],
     ['online-reference', '补充当前方案需要的参考后重新送审'],
     ['AI 配色', '按当前风格生成配色候选后重新送审'],
@@ -113,7 +114,8 @@ function specializedRegistration(text, snapshot, view) {
   const marker = text.indexOf(actionMarker + '{');
   if (marker !== -1) {
     const { action = 'stage4-palette', planRef, reviewVersion, state, proposalPath, proposalSha256,
-      styleId, presentationId, paletteId, customDirection } = JSON.parse(text.slice(marker + actionMarker.length));
+      styleId, presentationId, paletteId, customDirection, keywords } = JSON.parse(text.slice(marker + actionMarker.length));
+    if (action === 'stage4-style-source') return { payload: { action, context: { keywords } } };
     const sketch = action.startsWith('v2-');
     const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, proposalSha256, styleId, presentationId, paletteId,
       customDirection, ...(action === 'stage4-palette' && { showTool: 'show_stage4_app_style_review' }) };
@@ -149,7 +151,7 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   const review = snapshot.decisionRef && ['APPROVED', 'REJECTED'].includes(snapshot.decision);
   const entityAdvance = kind === 'entities' && snapshot.finalizedAt && !text.includes('待回写请求');
   const intent = review ? (snapshot.decision === 'REJECTED' ? 'revise' : 'advance')
-    : entityAdvance || text.includes('v2-use-local-reference') ? 'advance' : 'task';
+    : entityAdvance || (scope.view === 'v2-sketch-review.html' && text.includes('v2-use-local-reference')) ? 'advance' : 'task';
   // 专项只有活动请求需要内部参数，已落盘的决定继续引用原始审阅记录。
   const registration = review ? { source: snapshot.decisionRef } : entityAdvance
     ? { payload: { linkToken: snapshot.token }, dedupeKey: snapshot.finalizedAt }
@@ -224,6 +226,7 @@ function canAdvance(entry, candidate, sameWork, target, repo) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
   if (entry.intent === 'revise') return sameWork && entry.node === candidate;
+  if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);
   if (phaseStep < 0 || phaseStep > 1) return false;
   if (entry.intent === 'advance') {
@@ -288,6 +291,7 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
   const candidate = { receiptId: randomUUID(), workItemPath: targetPath, node, uri, title: value.title ?? value.scopeName ?? '下一审阅' };
   const state = await recordWorkshopContinuation(root, { ...previous, workItemPath: sourcePath, status: 'review-ready', receipt: candidate }, {
     verifyReceipt: ({ current, entry }) => current.work.projectId === target.projectId && current.work.stack === target.stack
+      && !(entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice)
       && canAdvance(entry, node, sourcePath === targetPath, target, root),
   }, signal);
   if (state.receipt?.node !== node || state.receipt.workItemPath !== targetPath) throw new WorkflowError('此续作已绑定另一张审阅卡');

@@ -59,7 +59,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     }[work.stageId] : undefined;
   const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
-    ? '首次出稿或全局方向实质变化且缺少具体要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 将画法、玩法界面和配色组成一套全局视觉推荐。'
+    ? '首次确定风格前先用 show_stage4_style_review 省略 proposalPath 询问是否按关键词搜索。按用户选择搜索或按文档推理，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 将画法、玩法界面和配色组成一套全局视觉推荐。'
     : undefined;
   const composition = [];
   const composingModule = needsModuleComposition(work);

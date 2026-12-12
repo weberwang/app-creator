@@ -40,13 +40,15 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
     URL, document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
   });
-  const [shell, tabs, progress] = await Promise.all([
+  const [shell, tabs, progress, source] = await Promise.all([
     readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8'),
     readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
     readFile(new URL('../../skills/app-workflow-control/assets/stage4-art-progress.html', import.meta.url), 'utf8'),
+    readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-source.html', import.meta.url), 'utf8'),
   ]);
   const html = shell.replace('<!-- WORKSHOP_REVIEW_TABS -->', () => `<script>${tabs}</script>`)
     .replace('<!-- STAGE4_ART_PROGRESS -->', () => progress)
+    .replace('<!-- STAGE4_STYLE_SOURCE -->', () => source)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', () => `<script>
       function renderWorkshopReviewMarkdown(node, html, fallback) {
         if (typeof html === 'string') node.innerHTML = html;
@@ -98,6 +100,45 @@ function sample(overrides = {}) {
 async function open(instance, state = sample()) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
 }
+
+test('游戏风格方案前可搜索关键词或选择文档推理，搜索失败可重试', async () => {
+  const instance = await panel();
+  instance.enableNativeHandoff();
+  const source = { reviewKind: 'global-style', styleSourceChoice: true, token: 'b'.repeat(32),
+    projectPath: 'E:/projects/demo', workItemPath: '.work/items/foundation.json', decision: 'PENDING' };
+  await open(instance, source);
+  assert.equal(instance.getNode('style-source').hidden, false);
+  instance.getNode('style-source-search').dispatch('click');
+  assert.match(instance.getNode('style-source-status').textContent, /请输入/);
+  instance.getNode('style-source-keywords').value = '  童话森林 手绘  ';
+  instance.getNode('style-source-search').dispatch('click');
+  const failed = instance.current();
+  assert.equal(failed.method, 'ui/message');
+  const prefix = '$app-creator-workshop:app-workflow-control 请按用户选择确定游戏画面风格。当前选择 ';
+  assert.deepEqual(JSON.parse(failed.params.content[0].text.slice(prefix.length)), {
+    action: 'stage4-style-source', projectPath: source.projectPath, workItemPath: source.workItemPath, keywords: '童话森林 手绘',
+  });
+  await instance.deliver({ id: failed.id, error: { message: '连接中断' } });
+  assert.match(instance.getNode('style-source-status').textContent, /重试/);
+  assert.equal(instance.getNode('style-source-search').disabled, false);
+  instance.getNode('style-source-infer').dispatch('click');
+  const infer = instance.current();
+  assert.equal(JSON.parse(infer.params.content[0].text.slice(prefix.length)).keywords, '');
+  await instance.deliver({ id: infer.id, result: {} });
+  assert.equal(instance.getNode('style-source-infer').disabled, true);
+  await open(instance, sample());
+  assert.equal(instance.getNode('style-source').hidden, true);
+  assert.equal(instance.getNode('review').hidden, false);
+});
+
+test('非游戏卡拒绝风格来源选择快照', async () => {
+  const instance = await panel({ columns: 3, rows: 3, atlasDataUrl: 'data:image/webp;base64,AQID',
+    submitTool: 'submit_stage4_app_style_review' });
+  await open(instance, { reviewKind: 'global-style', styleSourceChoice: true, token: 'x',
+    projectPath: 'E:/demo', workItemPath: 'foundation.json', decision: 'PENDING' });
+  assert.equal(instance.getNode('style-source').hidden, true);
+  assert.match(instance.getNode('connection').textContent, /无法读取风格方案/);
+});
 
 test('游戏展示确定的整套方案并直接确认，忽略旧的预览选择', async () => {
   const shell = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8');

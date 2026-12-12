@@ -9,7 +9,7 @@
 
 界面与任务轴使用[承载方式目录](../assets/stage4-presentation-presets.json)。确认的是代表稿的主要方式，项目中的次要场景和页面可以按实际任务在视觉 brief 中约定各自的表现。
 
-游戏按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)提交一套画面风格方案。没有参考图时，从已确认的 GDD、技术方案等项目文档推导，并将文件与推导结果写入调研清单。用题材、代表场景和核心操作说明画法、玩法界面及配色如何配合。
+游戏首次确定风格前先调用 `show_stage4_style_review`，传入 `workItemPath` 和适用的 `projectPath`，省略 `proposalPath`。等待用户选择按关键词搜索参考或按文档推理。按[参考来源选择](visual-reference-research.md#游戏风格方案生成前)处理 `stage4-style-source`，再按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)提交一套方案。将实际依据与推导结果写入调研清单，用题材、代表场景和核心操作说明画法、玩法界面及配色如何配合。
 
 ## 提交风格方案
 
