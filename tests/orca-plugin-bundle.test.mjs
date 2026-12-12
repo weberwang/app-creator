@@ -341,13 +341,15 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
     } })).result;
     assert.equal(entityReply.isError, undefined, JSON.stringify(entityReply));
     assert.equal(entityReply.structuredContent.entities[0].name, '报名记录');
-    assert.deepEqual(entityReply.structuredContent.orcaPanel, { opened: true });
+    assert.deepEqual(entityReply.structuredContent.orcaPanel, { opened: false });
+    assert.equal(entityReply.structuredContent.reused, true);
+    assert.equal(readFileSync(cliLog, 'utf8').trim().split('\n').filter((line) => JSON.parse(line)[0] === 'plugin').length, 1);
     const entityTicket = readManifest(join(root, '.app-creator-workshop-orca', key, `${entityReply.structuredContent.editorSession}.json`));
     assert.equal(entityTicket.entry.kind, 'entity-review');
     assert.equal(entityTicket.entry.stageId, 'scene-production');
     assert.equal(Object.hasOwn(entityTicket.entry, 'token'), false);
     const linked = (await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'v1_entity',
-      linkToken: entityReply.structuredContent.token, orcaSessionId: sessionId,
+      linkToken: entityReply.structuredContent.token, orcaSessionId: sessionId, reopen: true,
     } })).result;
     assert.equal(linked.structuredContent.projectPath, project);
     assert.deepEqual(linked.structuredContent.orcaPanel, { opened: true });

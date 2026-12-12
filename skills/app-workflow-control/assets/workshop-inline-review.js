@@ -17,6 +17,82 @@
     return true;
   }
 
+  /** 同一个工坊只监听自身编辑器的更新，空响应不触发阶段重读，后发的通知覆盖尚未消费的旧版本。 */
+  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, callTool, busy, refresh }) {
+    const editorId = snapshot.editorSession;
+    let revision = snapshot.refreshRevision;
+    if (!editorId || !Number.isSafeInteger(revision) || window.workshopOrcaNative) return;
+    let stopped = false;
+    let reading = false;
+    let retry = 1000;
+    let pending, nextRead, deferred;
+
+    /** 手动刷新和返回阶段详情也消费同一份通知，避免返回后立即再读一次。 */
+    function take() {
+      window.clearTimeout(deferred);
+      const update = pending;
+      pending = undefined;
+      return update;
+    }
+
+    /** 收到明确重开或卸载通知后丢弃旧卡未消费的请求，迟到的长轮询也不得触发更新。 */
+    function stop() {
+      stopped = true;
+      take();
+      window.clearTimeout(nextRead);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', stop);
+    }
+
+    /** 等用户离开子卡或结束表单操作再刷新，期间不替换正在编辑的 DOM。 */
+    function flush() {
+      window.clearTimeout(deferred);
+      if (stopped || !pending || document.hidden) return;
+      if (!root.isConnected) return stop();
+      if (busy() || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) {
+        deferred = window.setTimeout(flush, 750);
+        return;
+      }
+      void refresh();
+    }
+
+    /** 同时只保留一个长轮询，短时通信失败退避重试，不重复调用实际的工坊刷新。 */
+    async function read() {
+      if (stopped || reading || document.hidden) return;
+      if (!root.isConnected) return stop();
+      reading = true;
+      let delay = 250;
+      try {
+        const update = await callTool('read_workshop_refresh', { editorId, revision });
+        if (stopped || update.retired) return stop();
+        if (!Number.isSafeInteger(update.revision)) throw new Error('工坊刷新版本无效');
+        if (update.revision > revision) {
+          revision = update.revision;
+          pending = update;
+          flush();
+        }
+        retry = 1000;
+      } catch {
+        delay = retry;
+        retry = Math.min(30000, retry * 2);
+      } finally {
+        reading = false;
+        if (!stopped && !document.hidden) nextRead = window.setTimeout(read, delay);
+      }
+    }
+
+    /** 切回可见状态后继续原版本的监听，隐藏期间到达的通知只消费一次。 */
+    function visibility() {
+      window.clearTimeout(nextRead);
+      flush();
+      void read();
+    }
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', stop, { once: true });
+    void read();
+    return { take };
+  };
+
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
   window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose }) {
     const panel = document.createElement('section');
@@ -148,6 +224,8 @@
     });
 
     return {
+      /** 活动子卡可能有尚未提交的输入，后台刷新不能主动关闭它。 */
+      get active() { return Boolean(active); },
       /** 刷新后只保留同一工坊仍可操作的送审版本。 */
       prune(entries) {
         const ids = new Set(entries.filter((row) => row.decision === 'PENDING' && row.openable).map((row) => row.id));

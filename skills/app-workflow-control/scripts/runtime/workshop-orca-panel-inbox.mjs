@@ -155,7 +155,7 @@ export function createOrcaPanelInbox({ directory, now = Date.now, fetch = global
       const record = { id, projectPath: await projectKey(projectPath), uri,
         title: typeof title === 'string' ? title.trim().slice(0, 160) : '',
         // 列表只需定位信息，禁止将完整材料、附件或编辑令牌复制到导航索引。
-        ...(entry && { entry: { projectId: entry.projectId, stageId: entry.stageId, workItemPath: entry.workItemPath,
+        ...(entry && { entry: { projectId: entry.projectId, reviewRound: entry.reviewRound, stageId: entry.stageId, workItemPath: entry.workItemPath,
           // 续期会改变创建时间，送审顺序仅按首次发布时间计算；不同资源批次各自去重。
           sentAt: createdAt, key: createHash('sha256').update(JSON.stringify([entry.projectId, entry.stageId,
             entry.workItemPath, entry.kind, entry.visualStage, entry.manifestPath, entry.entityKey])).digest('hex'),

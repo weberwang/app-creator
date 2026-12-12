@@ -13,13 +13,19 @@ const WORKSHOP_EDITS = new Set(['preview_app_workshop_review_reset', 'apply_app_
   'preview_app_workshop_reset', 'apply_app_workshop_reset', 'save_platform_release', 'request_platform_release_action',
   'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image', 'read_workshop_tracking', 'save_workshop_tracking', 'read_workshop_history']);
 
+/** 检查票据是否仍属于当前证据轮次，防止同阶段重置后通过侧栏再次打开旧稿。 */
+function currentTicket(entry, dashboard) {
+  return !entry || (entry.projectId === dashboard.current?.projectId && (entry.workItemPath === '@project'
+    || dashboard.workItems.some((work) => work.path === entry.workItemPath && work.reviewRound === entry.reviewRound)));
+}
+
 /** 只把当前项目已登记的稿件投影到阶段导航。票据路径和会话令牌始终留在 worker 内。 */
 function workshopEntries(tickets, dashboard) {
   const entries = [];
   const seen = new Set();
   for (const { id, title, entry } of tickets.toSorted((a, b) =>
     (b.entry?.sentAt ?? b.createdAt) - (a.entry?.sentAt ?? a.createdAt))) {
-    if (!entry || entry.projectId !== dashboard.current?.projectId || !dashboard.stages.some((stage) => stage.id === entry.stageId)) continue;
+    if (!entry || !currentTicket(entry, dashboard) || !dashboard.stages.some((stage) => stage.id === entry.stageId)) continue;
     if (entry.key && seen.has(entry.key)) continue;
     if (entry.key) seen.add(entry.key);
     const { stageId, workItemPath, visualStage, kind, decision } = entry;
@@ -134,6 +140,8 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     }
     const { project, ...visible } = snapshot;
     selection.dashboard = snapshot;
+    // 记住本次读取已覆盖的总览票据，防止面板初次挂载或重载后重复刷新。
+    selection.overviewId = tickets.find(({ uri }) => uri === runtime.PROJECT_WORKSHOP_UI?.resourceUri)?.id;
     const first = reviewEntries.find(({ openable }) => openable);
     return prepareResponse({ ...visible, project: { name: project.name }, reviewEntries,
       ...(first && first.id === tickets[0]?.id && { focusReviewId: first.id }) }, selection.handle);
@@ -195,15 +203,21 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
-    const reviews = (await inbox.list(workspace.path)).filter(({ workspaceIds, uri, entry }) =>
-      workspaceIds.includes(workspace.id) && uri !== runtime.PROJECT_WORKSHOP_UI?.resourceUri
-      && (!entry || entry.projectId === bound.dashboard.current?.projectId));
+    const tickets = (await inbox.list(workspace.path)).filter(({ workspaceIds, entry }) =>
+      workspaceIds.includes(workspace.id) && (!entry || entry.projectId === bound.dashboard.current?.projectId));
+    // 阶段重置后不再为旧轮次续期，也不让旧票据驱动侧栏重新定位。
+    const reviews = tickets.filter(({ uri, entry }) => uri !== runtime.PROJECT_WORKSHOP_UI?.resourceUri
+      && currentTicket(entry, bound.dashboard));
+    const overview = tickets.find(({ uri }) => uri === runtime.PROJECT_WORKSHOP_UI?.resourceUri);
     if (reviews.some(({ id }) => id === input.activeReviewId)) {
       try { await inbox.renew(workspace.path, input.activeReviewId, workspace.id); }
       catch { /* 保留失联卡片的输入，下一次列表刷新展示失效状态。 */ }
     }
     await boundWorkspace(bound.handle);
-    return prepareResponse(reviews.map(({ id, title }) => ({ id, title })), bound.handle);
+    const cards = reviews.map(({ id, title }) => ({ id, title }));
+    // 总览仅触发原面板刷新，不生成可打开的审阅入口。
+    if (overview && overview.id !== bound.overviewId) cards.push({ id: overview.id, refreshOnly: true });
+    return prepareResponse(cards, bound.handle);
   }
 
   /** 总览入口按当前待审轮次查找原对话票据，禁止凭标题或客户端数据改绑会话。 */
@@ -247,7 +261,7 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
     const review = await inbox.get(workspace.path, input.reviewId);
-    if (!review?.workspaceIds.includes(workspace.id) || (review.entry && review.entry.projectId !== bound.dashboard.current?.projectId)) {
+    if (!review?.workspaceIds.includes(workspace.id) || !currentTicket(review.entry, bound.dashboard)) {
       throw new Error('此审阅已失效，请在原聊天重新发起。');
     }
     await boundWorkspace(bound.handle);

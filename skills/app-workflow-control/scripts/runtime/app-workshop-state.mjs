@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { STAGES, STAGE_LABELS, TRANSITIONS, VERSION, VISUAL_STAGES, WORK_ITEM_TYPES, WORK_STAGES } from './constants.mjs';
@@ -77,13 +78,17 @@ function itemSnapshot(repo, path) {
     // 避免手填非工作项 JSON 时将解析错误中的文件片段回显给界面。
     throw new WorkflowError('工作项无法读取或格式不符合控制器规范');
   }
+  // 项目重置后可能仍停留在同一阶段和状态。入口沿用送审时的版本，其他工作项按证据目录区分轮次。
+  const basis = work.workItemType === 'PROJECT'
+    ? work.revision - Number(work.globalState === 'BLOCKED') : work.evidenceRoot;
+  const reviewRound = createHash('sha256').update(JSON.stringify([work.workItemId, basis])).digest('hex');
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
     title: work.objective, type: work.workItemType, stageId: work.stageId, stageLabel: STAGE_LABELS[work.stageId],
     visualStage: work.visual?.stage ?? null, state: work.globalState,
     stateLabel: workflowStateLabel(work.globalState),
-    updatedAt: file.mtimeMs,
+    updatedAt: file.mtimeMs, reviewRound,
     ...inspectStageHistory(repo, work), resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),
   };

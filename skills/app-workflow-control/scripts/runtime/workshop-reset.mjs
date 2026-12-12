@@ -179,7 +179,9 @@ export async function applyWorkshopReset(projectPath, token, signal) {
         warnings.push('恢复回执写入失败，可按恢复目录中的预览清单核对实际备份文件。');
       }
     }
-    const result = { reset: true, targetStage: preview.input.targetStage, ...(recoveryPath && { recoveryPath }), ...moved, warnings };
+    // 重置到当前阶段时名称不会变化，回执使用已写入的工作项版本，便于区分两次独立操作。
+    const result = { reset: true, targetStage: preview.input.targetStage, revision: snapshot.plan.nextWork.revision,
+      ...(recoveryPath && { recoveryPath }), ...moved, warnings };
     try {
       await saveResetReceipt(token, preview, result);
     } catch {

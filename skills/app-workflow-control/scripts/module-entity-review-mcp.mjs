@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createWorkshopRefresh, refreshReader, workshopTurn } from './runtime/workshop-refresh.mjs';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -231,7 +232,7 @@ const toolDefinitions = [
     inputSchema: schema({}, []),
   },
   ...appWorkshopTools,
-  ...(!orcaNative ? workshopEditorTools : []),
+  ...(!orcaNative ? [...workshopEditorTools, refreshReader] : []),
   ...(!orcaNative ? [...workshopContinuationTools, prepareWorkshopContinuationTool, advanceWorkshopProjectTool] : []),
   ...entityPanelTools,
   ...workshopReviewTabTools,
@@ -278,6 +279,7 @@ const tools = compact ? [...allTools.map((tool) => isQuery(tool)
 // 只有内部路由可以选择具体子组件，模型和宿主共用同一个项目卡片。
 const publicTools = workshopCatalog(tools);
 const reviewIndex = createReviewIndex();
+const refreshRegistry = createWorkshopRefresh();
 
 /** 用单行 JSON-RPC 传送消息，stdout 保持 MCP 协议专用。 */
 function send(message) {
@@ -587,21 +589,23 @@ async function prepareOrcaReview(sessionId, args, signal) {
 }
 
 /** 发布票据后尝试打开原生侧栏，客户端可据状态提示用户手动打开。 */
-async function showInOrca(response, { sessionId, deliver, workspaceIds }, signal) {
+async function showInOrca(response, { sessionId, deliver, workspaceIds }, signal, scope, options) {
   const editorId = response.structuredContent?.editorSession;
   if (!editorId) throw new Error('工坊未能生成 Orca 审阅卡片');
   const card = await workshopEditor.openInOrca(editorId, sessionId, deliver);
   signal.throwIfAborted();
   await orcaInbox.publish({ id: editorId, sessionId, ...card, workspaceIds, entry: response.workshopEntry });
   signal.throwIfAborted();
-  const opened = await orcaHandoff.openPanel();
+  // 原生面板已有票据轮询。新票据触发一次刷新，无需再次把侧栏拉到前台。
+  const reused = refreshRegistry.publish(scope, options, () => editorId);
+  const opened = !reused && await orcaHandoff.openPanel();
   // 侧栏通过本机票据读取卡片，工具结果只公开展示状态和原有快照。
   const { _meta, workshopEntry, ...shown } = response;
   return {
     ...shown,
-    content: [...shown.content, { type: 'text', text: opened
+    content: [...shown.content, { type: 'text', text: reused ? '已通知原工作区的工坊刷新。' : opened
       ? '已打开 Orca 右侧 App 制作工坊，请在原工作区查看审阅。' : '审阅已加入原工作区，请打开 Orca 右侧 App 制作工坊面板。' }],
-    structuredContent: { ...shown.structuredContent, orcaPanel: { opened } },
+    structuredContent: { ...shown.structuredContent, ...(reused && { reused }), orcaPanel: { opened } },
   };
 }
 
@@ -731,7 +735,17 @@ function attachWorkshopEditor(name, args, response, orca) {
 }
 
 /** 聊天参数只用于入口路由，审阅草稿和项目存储接收原有业务参数。 */
-async function callChatTool(name, inputArgs, signal) {
+async function callChatTool(name, inputArgs, signal, meta) {
+  const silent = name === 'refresh_app_workshop';
+  if (silent) name = SHOW_APP_WORKSHOP;
+  const displaying = name === SHOW_APP_WORKSHOP;
+  const options = { silent, reopen: false };
+  if (displaying && Object.hasOwn(inputArgs ?? {}, 'reopen')) {
+    const { reopen, ...rest } = inputArgs;
+    if (silent || typeof reopen !== 'boolean') throw new Error('仅展示工具支持布尔参数 reopen');
+    options.reopen = reopen;
+    inputArgs = rest;
+  }
   const unified = name === SHOW_APP_WORKSHOP && Object.hasOwn(inputArgs ?? {}, 'review');
   if (unified) {
     const { review, ...params } = inputArgs;
@@ -742,6 +756,7 @@ async function callChatTool(name, inputArgs, signal) {
   }
   if (!unified && typeof name === 'string' && name.startsWith('show_') && name !== SHOW_APP_WORKSHOP) throw new Error('请使用 show_app_workshop 选择审阅类型');
   validateArguments(name, inputArgs);
+  if (name === refreshReader.name) return result(await refreshRegistry.read(inputArgs, signal), '已检查刷新序号。');
   if (compact && name === 'read_workshop') {
     const { query, ...params } = inputArgs;
     if (!queries.some((tool) => tool.name === query)) throw new Error('不支持的工坊查询');
@@ -750,11 +765,19 @@ async function callChatTool(name, inputArgs, signal) {
   const { orcaSessionId, previousReview, ...args } = inputArgs;
   const orca = orcaSessionId ? await prepareOrcaReview(orcaSessionId, args, signal) : null;
   signal.throwIfAborted();
+  // 先核对刷新目标再处理送审，未开卡的静默调用不得签发令牌或登记一轮空审阅。
+  if (silent) {
+    const projectPath = orca?.projectPath ?? (args.linkToken ? readEntityPanelLink(args.linkToken).repo : args.projectPath ?? repo);
+    const dashboard = callAppWorkshopTool('read_app_workshop', { projectPath, workItemPath: args.workItemPath });
+    if (!refreshRegistry.has(workshopTurn(meta, orca, dashboard))) throw new Error('当前对话尚未打开该项目的工坊');
+  }
   const value = await runTool(name, args, signal);
   signal.throwIfAborted();
   const linked = previousReview ? await attachWorkshopContinuationReceipt(repo, name, args, previousReview, value, signal)
     : orcaNative ? value : restoreWorkshopContinuation(name, value);
-  const response = attachWorkshopEditor(name, args, linked, orca);
+  if (!displaying || linked.isError) return attachWorkshopEditor(name, args, linked, orca);
+  // 子审阅保留自己的令牌与权限；外层项目会话只在首次展示或明确重开时创建。
+  const response = unified || orca ? attachWorkshopEditor(name, args, linked, orca) : linked;
   if (unified && !response.isError) {
     const detail = response.structuredContent;
     const session = workshopEditor.getSession(detail.editorSession);
@@ -773,13 +796,28 @@ async function callChatTool(name, inputArgs, signal) {
     const card = reviewIndex.decorate(dashboard, focus);
     if (orca) {
       const entry = card.reviewEntries.find((row) => row.id === focus);
-      return showInOrca({ ...response, workshopEntry: entry && { ...entry, projectId: dashboard.current?.projectId, manifestPath: args.manifestPath, entityKey: args.key } }, orca, signal);
+      return showInOrca({ ...response, workshopEntry: entry && { ...entry, projectId: dashboard.current?.projectId, manifestPath: args.manifestPath, entityKey: args.key } }, orca, signal, workshopTurn(meta, orca, dashboard), options);
     }
     if (name === SHOW_ENTITY_TOOL || name === SHOW_GLOBAL_ENTITIES_TOOL) card.entityLinkToken = detail.token;
-    return attachWorkshopEditor(SHOW_APP_WORKSHOP, target, { ...result(card, detail.title ?? '已在工坊打开审阅'),
-      _meta: { ui: PROJECT_WORKSHOP_UI } });
+    return displayWorkshop({ ...result(card, detail.title ?? '已在工坊打开审阅'),
+      _meta: { ui: PROJECT_WORKSHOP_UI } }, target, meta, options);
   }
-  return orca && !response.isError ? showInOrca(response, orca, signal) : response;
+  return orca ? showInOrca(response, orca, signal, workshopTurn(meta, orca, response.structuredContent), options)
+    : displayWorkshop(response, args, meta, options);
+}
+
+/** 同轮只发一次 UI 结果，后续仅通知原卡读取最新项目状态，不重放原快照或编辑权限。 */
+function displayWorkshop(response, target, meta, options) {
+  const card = response.structuredContent;
+  const { focusReviewId, continuationReceipt, editorSelection, entityLinkToken } = card;
+  let opened;
+  const reused = refreshRegistry.publish(workshopTurn(meta, null, card), options, () => {
+    opened = attachWorkshopEditor(SHOW_APP_WORKSHOP, target, {
+      ...response, structuredContent: { ...card, refreshRevision: 0 },
+    });
+    return opened.structuredContent.editorSession;
+  }, { workItemPath: target.workItemPath, focusReviewId, continuationReceipt, editorSelection });
+  return reused ? result({ reused, focusReviewId, entityLinkToken }, '已请求原工坊刷新一次，无需再次打开。') : opened;
 }
 
 /** 处理客户端请求及其取消通知，用户表单响应可与其他消息并发到达。 */
@@ -809,8 +847,8 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '统一使用 show_app_workshop，查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 按模块步骤送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
-          + (orcaNative ? orcaNativeInstructions() : ' 收到工坊交接后，先调用 claim_workshop_continuation，再读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef；阶段 2 使用 PRD 用户问题与产品价值的决定。展示下一张适用卡时，在对应 show 工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后打开同一节点的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。'),
+        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 按模块步骤送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
+          + (orcaNative ? orcaNativeInstructions() : ' 收到工坊交接后，先调用 claim_workshop_continuation，再读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef；阶段 2 使用 PRD 用户问题与产品价值的决定。后续送审沿用原工坊，在刷新工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后刷新同一节点的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。'),
       } });
       return;
     }
@@ -828,7 +866,7 @@ async function dispatch(message) {
     activeCalls.set(id, controller);
     try {
       const { name, arguments: args = {} } = message.params ?? {};
-      const displayed = await callChatTool(name, args, controller.signal);
+      const displayed = await callChatTool(name, args, controller.signal, message.params?._meta);
       if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: displayed });
     } catch (error) {
       if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: error.message }] } });

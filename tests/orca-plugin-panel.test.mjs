@@ -208,3 +208,39 @@ test('切换后旧句柄失效，新的面板响应不会泄露工作区 ID', as
   assert.equal(JSON.stringify(second).includes('workspace-2'), false);
   await assert.rejects(panel.readReviews({ workspaceHandle: first.workspaceHandle }), /刷新当前项目/);
 });
+
+test('Orca 总览新票据只刷新现有面板一次，不变成审阅入口', async () => {
+  const setup = fixture();
+  const uri = setup.runtime.PROJECT_WORKSHOP_UI.resourceUri;
+  const tickets = [{ ...setup.review, uri }];
+  setup.runtime.createOrcaPanelInbox = () => ({ list: async () => tickets });
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle } = await panel.readWorkshop();
+  const input = { workspaceHandle };
+  assert.deepEqual((await panel.readReviews(input)).data, []);
+  const id = 'c'.repeat(64);
+  tickets.unshift({ ...setup.review, uri, id });
+  assert.deepEqual((await panel.readReviews(input)).data, [{ id, refreshOnly: true }]);
+  await panel.readWorkshop(input);
+  assert.deepEqual((await panel.readReviews(input)).data, []);
+  await panel.close();
+});
+
+test('同阶段重置后原票据不能再进入 Orca 侧栏或被直接打开', async () => {
+  const setup = fixture();
+  const work = setup.snapshot.workItems[0];
+  setup.snapshot.current.projectId = 'demo';
+  Object.assign(work, { projectId: 'demo', stageId: setup.stage.stageId, reviewRound: 'before' });
+  setup.review.entry = { projectId: work.projectId, workItemPath: work.path, stageId: work.stageId,
+    reviewRound: 'before', decision: 'PENDING', openable: true };
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle, data } = await panel.readWorkshop();
+  const input = { workspaceHandle, reviewId: setup.review.id };
+  assert.equal(data.reviewEntries.length, 1);
+  work.reviewRound = 'after';
+  const updated = await panel.readWorkshop({ workspaceHandle });
+  assert.deepEqual(updated.data.reviewEntries, []);
+  assert.deepEqual((await panel.readReviews(input)).data, []);
+  await assert.rejects(panel.readReview(input), /失效/);
+  await panel.close();
+});

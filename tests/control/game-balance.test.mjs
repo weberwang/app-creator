@@ -102,18 +102,25 @@ test('游戏基线由正式配置加载，结算后首次符合第 5 关购买�
   assert.equal(skip.rows[4].killSeconds, 9);
 });
 
+/** 数值模型换稿继续从第一张工坊卡进入，不要求刷新响应派发新的外层会话。 */
+function balanceWorkshop(request) {
+  let editorId;
+  return async (name, args) => {
+    if (name !== 'show_game_balance') return request('tools/call', { name, arguments: args });
+    const shown = await request('tools/call', { name: editorId ? 'refresh_app_workshop' : 'show_app_workshop',
+      arguments: { review: 'game_balance', ...args } });
+    if (editorId) assert.equal(shown.structuredContent.reused, true);
+    else editorId = shown.structuredContent.editorSession;
+    const opened = await request('tools/call', { name: 'open_workshop_inline_review',
+      arguments: { editorId, reviewId: shown.structuredContent.focusReviewId, workItemPath: '@project' } });
+    return { ...shown, structuredContent: opened.structuredContent.snapshot };
+  };
+}
+
 test('实际 MCP 卡片可以调变量和单点、导出候选并由游戏读取', { timeout: 15000 }, async (t) => {
   const root = await project(t);
   await withMcp(root, async (request) => {
-    /** 向宿主所用的真实 MCP 方法发送工具调用。 */
-    const call = async (name, args) => {
-      if (name !== 'show_game_balance') return request('tools/call', { name, arguments: args });
-      const shown = await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'game_balance', ...args } });
-      const { editorSession, focusReviewId } = shown.structuredContent;
-      const opened = await request('tools/call', { name: 'open_workshop_inline_review',
-        arguments: { editorId: editorSession, reviewId: focusReviewId, workItemPath: '@project' } });
-      return { ...shown, structuredContent: opened.structuredContent.snapshot };
-    };
+    const call = balanceWorkshop(request);
     const definitions = (await request('tools/list')).tools;
     assert.deepEqual(definitions.find(({ name }) => name === 'export_game_balance')._meta.ui.visibility, ['app']);
     assert.deepEqual(definitions.find(({ name }) => name === 'save_game_balance_model')._meta.ui.visibility, ['app']);
@@ -198,15 +205,7 @@ test('从项目 GDD 选章节创建模型，经 MCP 保存、重开并由游戏�
   await writeFile(join(root, 'design', 'GDD.md'),
     '# 游戏设计\n\n## 基础成长\n\n配置信息。\n\n## 试玩调参\n\n将关卡奖励和升级规则绑定到试玩。\n');
   await withMcp(root, async (request) => {
-    /** 通过真实工坊 MCP 路由访问创建、应用、保存和导出。 */
-    const call = async (name, args) => {
-      if (name !== 'show_game_balance') return request('tools/call', { name, arguments: args });
-      const shown = await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'game_balance', ...args } });
-      const { editorSession, focusReviewId } = shown.structuredContent;
-      const opened = await request('tools/call', { name: 'open_workshop_inline_review',
-        arguments: { editorId: editorSession, reviewId: focusReviewId, workItemPath: '@project' } });
-      return { ...shown, structuredContent: opened.structuredContent.snapshot };
-    };
+    const call = balanceWorkshop(request);
     const openArgs = { projectPath: root, modelPath: 'models/trial.json', gddPath: 'design/GDD.md' };
     const opened = (await call('show_game_balance', openArgs)).structuredContent;
     const second = (await call('show_game_balance', openArgs)).structuredContent;
@@ -268,15 +267,7 @@ test('新建草稿以实际 GDD 为默认来源，获取其他章节建议时不
   const root = await project(t);
   const newPath = 'gdd-defaults.json';
   await withMcp(root, async (request) => {
-    /** 通过真实 MCP 打开 GDD 草稿并请求其他章节的建议。 */
-    const call = async (name, args) => {
-      if (name !== 'show_game_balance') return request('tools/call', { name, arguments: args });
-      const shown = await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'game_balance', ...args } });
-      const { editorSession, focusReviewId } = shown.structuredContent;
-      const opened = await request('tools/call', { name: 'open_workshop_inline_review',
-        arguments: { editorId: editorSession, reviewId: focusReviewId, workItemPath: '@project' } });
-      return { ...shown, structuredContent: opened.structuredContent.snapshot };
-    };
+    const call = balanceWorkshop(request);
     const { tools } = await request('tools/list');
     const suggest = tools.find(({ name }) => name === 'suggest_game_balance_model');
     assert.deepEqual(suggest._meta.ui.visibility, ['app']);
@@ -324,15 +315,7 @@ test('GDD 只说明成长方向时，用常见曲线提供能复算的起步配�
 test('自然语言生成封顶曲线与命名变量，经预览保存后游戏能读回候选', { timeout: 15000 }, async (t) => {
   const root = await project(t);
   await withMcp(root, async (request) => {
-    /** 用同一个工坊协议验证预览、保存和游戏候选。 */
-    const call = async (name, args) => {
-      if (name !== 'show_game_balance') return request('tools/call', { name, arguments: args });
-      const shown = await request('tools/call', { name: 'show_app_workshop', arguments: { review: 'game_balance', ...args } });
-      const { editorSession, focusReviewId } = shown.structuredContent;
-      const opened = await request('tools/call', { name: 'open_workshop_inline_review',
-        arguments: { editorId: editorSession, reviewId: focusReviewId, workItemPath: '@project' } });
-      return { ...shown, structuredContent: opened.structuredContent.snapshot };
-    };
+    const call = balanceWorkshop(request);
     const opened = (await call('show_game_balance', { projectPath: root, modelPath: 'balance.json' })).structuredContent;
     const description = '通关奖励从 40 金币开始，每关增加 3 金币，最多 60 金币。初始体力为 30 点。变量「补给上限」为 80。新增「休闲玩家」情景。';
     const base = structuredClone(opened.model);

@@ -5,7 +5,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 # 统一工作流控制面
 
-Codex 若提供 `read_workshop`，文档和交接中的查询名按该工具的 `query` 枚举传入，其他参数仍放在同一层。例如读取游戏风格用 `query: "read_stage4_style_review"` 并传项目、工作项和方案路径。送审统一调用 `show_app_workshop` 并平铺传入 `review` 及其材料参数。
+Codex 若提供 `read_workshop`，文档和交接中的查询名按该工具的 `query` 枚举传入，其他参数仍放在同一层。例如读取游戏风格用 `query: "read_stage4_style_review"` 并传项目、工作项和方案路径。普通回复、查询和进度汇报不开卡。每轮仅首次需要展示时用 `show_app_workshop`。已有卡需更新或送审时改用 `refresh_app_workshop` 刷新一次，沿用下文各用途的平铺参数。仅用户明确要求再次打开时传 `reopen: true` 给展示工具。
 
 ## 状态和边界
 

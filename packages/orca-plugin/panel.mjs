@@ -146,9 +146,10 @@ async function refreshReviews(workspace = activeWorkspace) {
       // 票据变化时保留尚未提交的输入，等待用户主动离开再刷新阶段入口。
       if (!workspace.seenReviews.has(activeReviewId)) {
         message.textContent = '审阅连接已失效，当前内容仍保留。请复制未提交的意见，再从原聊天重新发起审阅。';
-      } else if (next) message.textContent = '收到新的审阅，关闭当前审阅后即可查看。';
+      } else if (next?.refreshOnly) message.textContent = '工坊有更新，返回后刷新。';
+      else if (next) message.textContent = '收到新的审阅，关闭当前审阅后即可查看。';
     } else if (next) {
-      window.refreshWorkshopEditorPreview?.(next.id);
+      window.refreshWorkshopEditorPreview?.(next.refreshOnly ? undefined : next.id);
     }
   } catch (error) {
     // 旧工作区和闲置 worker 的句柄会失效，刷新项目时重新获取。

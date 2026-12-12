@@ -21,12 +21,18 @@ export function workshopCatalog(tools) {
     description: '省略时查看总览。送审时选择用途，并在同一层填写对应材料。' };
   const description = routes.map(({ name, inputSchema }) =>
     name.slice(5) + '（' + (inputSchema.required || []).filter((key) => key !== 'orcaSessionId').join('、') + '）').join('，');
-  const entry = { ...main, title: '应用创作工坊', annotations: { readOnlyHint: false, destructiveHint: false },
-    description: '查看总览请传 projectPath。送审选择 review，参数按用途独立校验。' + description
-      + '。v1_entity 传 planPath 和 reviewPath 或单独传 linkToken。' + (properties.orcaSessionId?.description ?? ''),
+  // 刷新工具不绑定 UI 资源，避免宿主仅凭工具声明再挂载一个空工坊。
+  const refresh = { name: 'refresh_app_workshop', title: '刷新原工坊',
+    description: '已有工坊时调用一次，刷新原卡并可送审。参数同 show_app_workshop，不接受 reopen，不打开新卡。',
+    annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: { type: 'object', additionalProperties: false, properties,
       required: properties.orcaSessionId ? ['orcaSessionId'] : [] } };
-  return tools.filter((tool) => !routes.includes(tool)).map((tool) => tool === main ? entry : tool);
+  const entry = { ...main, title: '应用创作工坊', annotations: { readOnlyHint: false, destructiveHint: false },
+    description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。送审选择 review，参数按用途独立校验。' + description
+      + '。v1_entity 传 planPath 和 reviewPath 或单独传 linkToken。' + (properties.orcaSessionId?.description ?? ''),
+    inputSchema: { ...refresh.inputSchema, properties: { ...properties,
+      reopen: { type: 'boolean', description: '仅当用户明确要求再次打开时传 true。' } } } };
+  return [refresh, ...tools.filter((tool) => !routes.includes(tool)).map((tool) => tool === main ? entry : tool)];
 }
 
 /** 只保存当前连接内的子会话引用，禁止在项目快照中泄露材料、令牌或其他项目路径。 */
@@ -43,11 +49,12 @@ export function createReviewIndex() {
       show_v2_sketch_review: 'display-plan' })[name] || name.slice(5);
     const visualStage = value.stage?.toString().match(/^V[1-5]$/)?.[0] || name.match(/^show_(v[1-5])/)?.[1].toUpperCase();
     const project = dashboard.project.path;
-    const projectId = dashboard.workItems.find((row) => row.path === workItemPath)?.projectId ?? dashboard.current?.projectId;
+    const owner = dashboard.workItems.find((row) => row.path === workItemPath);
+    const projectId = owner?.projectId ?? dashboard.current?.projectId;
     const key = JSON.stringify([project, projectId, workItemPath, value.styleSourceChoice ? 'global-style' : kind, value.reviewId ?? args.manifestPath, args.key, args.modelPath]);
     for (const [id, item] of rows) if (item.key === key) rows.delete(id);
     const id = randomUUID();
-    rows.set(id, { key, project, projectId, session, entry: { id, stageId: STAGES[stage - 1], workItemPath,
+    rows.set(id, { key, project, projectId, session, entry: { id, stageId: STAGES[stage - 1], workItemPath, reviewRound: owner?.reviewRound,
       batchId: value.reviewId, title: value.reviewLabel || value.title || value.scopeName || '数据实体', kind, visualStage } });
     return id;
   }
@@ -58,6 +65,8 @@ export function createReviewIndex() {
     for (const { project, projectId, entry, session } of rows.values()) {
       if (project !== dashboard.project.path || projectId !== dashboard.current?.projectId) continue;
       const item = dashboard.workItems.find((row) => row.path === entry.workItemPath);
+      // 同阶段重置后，旧连接仍持有子卡快照；导航和打开操作必须同时排除该轮入口。
+      if (entry.workItemPath !== '@project' && (!item || item.reviewRound !== entry.reviewRound)) continue;
       if (item && (item.projectId !== projectId || item.stageId !== entry.stageId
         || (entry.visualStage && item.visualStage && entry.visualStage !== item.visualStage))) continue;
       if (item?.state === 'COMPLETE') continue;

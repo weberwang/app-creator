@@ -917,3 +917,48 @@ test('手动封存空模块后交接，重开已封存卡片不重复交接', as
   await reopened.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: sealed } });
   assert.equal(reopened.requests.filter(({ method }) => method === 'ui/message').length, 0);
 });
+
+test('同阶段确认重置只提交一次，收起旧预览，保留成功回执并刷新实际目标', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
+  const stageId = 'requirements-scope';
+  const current = { path: 'work/foundation.json', projectId: 'p', stageId: 'foundation-engineering', title: '工程' };
+  const target = { path: 'work/project.json', projectId: 'p', stageId, title: '需求',
+    resetTargets: [{ id: stageId, label: '阶段 2 · 需求范围' }] };
+  const dashboard = { project: { path: 'E:/project' }, current, selection: 'selected', workItems: [current, target],
+    stages: [{ id: stageId, number: 2, label: '需求范围', status: 'current' }] };
+  /** 对最近一条工具调用返回结构化响应。 */
+  const reply = (structuredContent) => panel.deliver({ id: panel.current().id, result: { structuredContent } });
+  /** 读取实际工坊中的重置控件。 */
+  const node = (id) => panel.getNode('workshop-reset-' + id);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
+  await reply({ stageId, reviews: [], outputs: [] });
+  panel.getNode('workshop-stage-reset').dispatch('click');
+  node('reason').value = '重新规划';
+  node('preview').dispatch('click');
+  assert.equal(panel.current().params.name, 'preview_app_workshop_reset');
+  assert.equal(panel.current().params.arguments.workItemPath, target.path);
+  await reply({ target: stageId, token: 'stage-preview', affectedStages: [{ id: stageId }], files: [], warnings: [] });
+  assert.equal(node('confirm').hidden, false);
+  node('confirm').dispatch('click');
+  assert.equal(node('confirm').disabled, true);
+  assert.match(node('confirm').textContent, /正在执行/);
+  node('confirm').dispatch('click');
+  assert.equal(panel.requests.filter(({ params }) => params?.name === 'apply_app_workshop_reset').length, 1);
+  await reply({ reset: true, targetStage: stageId, revision: 5, removed: [], warnings: ['工程交付已保留'] });
+  assert.equal(node('panel').hidden, true);
+  assert.equal(node('result').hidden, true);
+  assert.equal(node('reason').value, '');
+  assert.equal(panel.current().params.name, 'read_app_workshop');
+  assert.equal(panel.current().params.arguments.workItemPath, target.path);
+  await reply({ ...dashboard, current: target });
+  assert.equal(panel.current().params.name, 'read_app_workshop_stage');
+  assert.equal(panel.current().params.arguments.workItemPath, target.path);
+  await reply({ stageId, reviews: [], outputs: [] });
+  assert.match(node('status').textContent, /已重置.*阶段 2.*版本 5.*未移出文件.*工程交付已保留/);
+  assert.equal(node('status').focused, true);
+  panel.getNode('workshop-stage-reset').dispatch('click');
+  assert.equal(node('confirm').hidden, true);
+  assert.equal(node('status').textContent, '');
+});
