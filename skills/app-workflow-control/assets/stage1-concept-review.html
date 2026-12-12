@@ -168,7 +168,7 @@
 
     /** 不同阶段的文件引用都需绑定路径和内容摘要。 */
     function validRef(ref) {
-      return typeof ref?.path === 'string' && typeof ref?.sha256 === 'string';
+      return (typeof ref?.path === 'string' || (ref?.inline === true && !ref.path)) && typeof ref?.sha256 === 'string';
     }
 
     /** 文件身份相同才能将提交结果回填至当前卡片。 */

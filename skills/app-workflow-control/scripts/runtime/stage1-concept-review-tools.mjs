@@ -4,7 +4,7 @@ import { acceptsProjectReview, callProjectReviewTool, projectReviewTools } from 
 export const SHOW_STAGE1_CONCEPT_REVIEW = 'show_stage1_concept_review';
 export const STAGE1_CONCEPT_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage1-concept-review.html' };
 
-/** 阶段 1 以完整构想文件作为用户实际审阅的对象。 */
+/** 构想与关键决定可直接送审，已有正式来源也可按路径引用。 */
 const config = {
   stage: 1,
   title: '阶段 1 立项构想审阅',
@@ -14,10 +14,12 @@ const config = {
   submit: 'submit_stage1_concept_review',
   ui: STAGE1_CONCEPT_REVIEW_UI,
   fields: {
+    conceptText: { type: 'string', description: '直接传入构想或关键决定的 Markdown 正文，与 conceptPath 二选一。' },
     conceptPath: { type: 'string', description: '用户实际审阅的 UTF-8 构想或关键决定文件相对路径。' },
     kind: { type: 'string', enum: ['critical-decisions'], description: '立项走查的关键决定。省略时展示初次立项构想。' },
   },
-  required: ['conceptPath'],
+  required: [],
+  textField: 'conceptText',
   fileField: 'conceptPath',
   refField: 'conceptRef',
   directory: 'stage1-concept-reviews',

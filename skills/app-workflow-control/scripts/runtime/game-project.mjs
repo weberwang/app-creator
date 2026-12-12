@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stackProfileLocation, WorkflowError } from './io.mjs';
 import { response } from './responses.mjs';
@@ -87,6 +88,13 @@ function checkRef(repo, ref, label) {
   return { path: file.relative, sha256: ref.sha256, content };
 }
 
+/** 只有独立说明可随卡片冻结，正式产品文档和原型仍必须核验实际文件。 */
+function reviewSource(repo, ref, label) {
+  if (ref?.inline !== true) return checkRef(repo, ref, label);
+  if (ref.path !== undefined || !/^[a-f0-9]{64}$/.test(ref.sha256)) throw new WorkflowError(label + '正文引用无效');
+  return ref;
+}
+
 /** 解码被校验过的同一份字节，避免提交阶段时发生读写竞态。 */
 function decode(content, label) {
   try { return JSON.parse(content); }
@@ -105,11 +113,12 @@ function checkApproval(approval, target, label) {
 /** 工坊确认额外复核实际决定文件，防止复制其他阶段、稿件或原型的答复。 */
 function checkCardApproval(repo, work, approval, target, label, { stage, directory, kind }) {
   checkApproval(approval, target, label);
-  if (!approval.cardDecisionRef && !approval.userMessageRef.startsWith('codex-panel:')) return;
+  if (!target.inline && !approval.cardDecisionRef && !approval.userMessageRef.startsWith('codex-panel:')) return;
   const cardLabel = `${label}的工坊卡片决定`;
   const ref = checkRef(repo, approval.cardDecisionRef, cardLabel);
   const prefix = `${repoPath(repo, work.evidenceRoot).relative}/${directory}/`;
   const record = decode(ref.content, cardLabel);
+  if (target.inline) checkedInlineText(record.targetRef, record.inlineText);
   if (!ref.path.startsWith(prefix) || record?.schemaVersion !== VERSION || record.stage !== stage || record.kind !== kind
     || record.workItemId !== work.workItemId || record.projectId !== work.projectId || record.stack !== work.stack
     || record.decision !== 'APPROVED' || record.userMessageRef !== approval.userMessageRef || record.userText !== approval.userText
@@ -148,13 +157,14 @@ function checkProductApprovals(repo, work, spec, prototype) {
   if (loop.basis?.gddDecisionRef?.path !== gdd.path || loop.basis?.gddDecisionRef?.sha256 !== gdd.sha256) {
     throw new WorkflowError('完整循环须在当前 GDD 和持续游玩设计确认后重新试玩');
   }
-  const brief = checkRef(repo, spec.approval.reviewRef, '核心循环审阅说明');
+  const brief = reviewSource(repo, spec.approval.reviewRef, '核心循环审阅说明');
+  if (brief.inline) checkedInlineText(loop.reviewRef, loop.inlineText);
   if (loop.reviewRef?.path !== brief.path || loop.reviewRef?.sha256 !== brief.sha256) {
     throw new WorkflowError('核心循环卡片决定未绑定同一份试玩说明');
   }
   if (spec.monetizationReview !== undefined) {
     const approval = spec.monetizationReview;
-    const brief = checkRef(repo, approval?.targetRef, '盈利模式审阅方案');
+    const brief = reviewSource(repo, approval?.targetRef, '盈利模式审阅方案');
     const decision = checkCardApproval(repo, work, approval, brief, '盈利模式确认', { ...card, kind: 'monetization' });
     if (!decision || decision.selectedId !== approval.selectedId
       || !STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === decision.selectedId)) {
@@ -168,8 +178,8 @@ function checkStageSpec(repo, work, phase, spec) {
   if (spec?.schemaVersion !== VERSION || spec.workItemId !== work.workItemId || spec.projectId !== work.projectId ||
       spec.stack !== work.stack || spec.stage !== phase) throw new WorkflowError('游戏阶段记录与当前工作项、技术栈或阶段不匹配');
   if (phase === 1) {
-    const concept = checkRef(repo, spec.conceptRef, '已确定的玩法题材构想');
-    const initial = checkRef(repo, spec.approval?.targetRef, '初次人工确认的立项构想');
+    const concept = reviewSource(repo, spec.conceptRef, '已确定的玩法题材构想');
+    const initial = reviewSource(repo, spec.approval?.targetRef, '初次人工确认的立项构想');
     const card = { stage: 1, directory: 'stage1-concept-reviews' };
     checkCardApproval(repo, work, spec.approval, initial, '立项人工确认', card);
     if (initial.path !== concept.path || initial.sha256 !== concept.sha256) checkCardApproval(repo, work, spec.finalApproval, concept, '立项变更复核', card);
@@ -236,12 +246,12 @@ function checkCurrentReturnApprovals(repo, work, phase, spec) {
   for (const [approval, directory, prefix] of approvals) {
     const ref = approval?.cardDecisionRef;
     const productSection = prefix.startsWith('gdd-') || prefix === 'core-loop-';
-    const slotPath = `${repoPath(repo, work.evidenceRoot).relative}/${directory}/active-${prefix}${workKey}.json`;
-    if (!existsSync(repoPath(repo, slotPath).absolute)) {
+    const location = reviewLocation(repoPath(repo, work.evidenceRoot).relative + '/' + directory, workKey, phase, prefix.slice(0, -1) || undefined);
+    const slot = readReviewSlot(repo, location);
+    if (!slot) {
       if (productSection || (work.gameReturnReason && approval)) throw new WorkflowError('须重新确认当前阶段的审阅卡');
       continue;
     }
-    const slot = readJson(repo, slotPath, '回退后的审阅轮次');
     if (!approval && !slot.reviewReset && prefix === 'monetization-') continue;
     if (!productSection && !work.gameReturnReason && !slot.reviewReset) continue;
     const revision = work.revision - Number(work.globalState === 'BLOCKED');

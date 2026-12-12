@@ -1,0 +1,49 @@
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync } from 'node:fs';
+import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
+
+/** 阶段一、二每个工作项各用一份活动表，正式决定仍按不可变文件独立引用。 */
+export function reviewLocation(directory, workKey, stage, kind) {
+  const grouped = stage === 1 || stage === 2;
+  const prefix = grouped ? 'reviews-' : kind ? kind + '-' : '';
+  return { path: directory + '/active-' + prefix + workKey + '.json', key: grouped ? kind ?? 'concept' : undefined };
+}
+
+/** 同一轮总览只读一次活动表，避免逐章重复加载。 */
+function readTable(root, path, cache) {
+  if (cache?.has(path)) return cache.get(path);
+  const { absolute } = repoPath(root, path);
+  if (existsSync(absolute) && lstatSync(absolute).size > 1024 * 1024) throw new WorkflowError('审阅状态超过大小上限');
+  const table = existsSync(absolute) ? readJson(root, path, '审阅状态') : undefined;
+  if (table !== undefined && (!table || typeof table !== 'object' || Array.isArray(table))) throw new WorkflowError('审阅状态无效');
+  cache?.set(path, table);
+  return table;
+}
+
+/** 固定类别来自阶段配置，不使用卡片传来的任意属性名。 */
+export function readReviewSlot(root, { path, key }, cache) {
+  const table = readTable(root, path, cache);
+  return key ? table?.[key] : table;
+}
+
+/** 调用方持有工作项锁，修改单一类别不得覆盖其他章节。 */
+export async function saveReviewSlot(root, { path, key }, slot) {
+  const data = key ? { ...readTable(root, path), [key]: slot } : slot;
+  if (Buffer.byteLength(JSON.stringify(data, null, 2)) + 1 > 1024 * 1024) throw new WorkflowError('审阅状态超过大小上限');
+  await atomicWriteJson(root, path, data);
+}
+
+/** 内联稿使用实际 UTF-8 字节作为身份，不生成虚拟文件路径。 */
+export function inlineReviewRef(text) {
+  if (typeof text !== 'string' || !text.trim() || text.includes('\0') || Buffer.byteLength(text) > 65536
+    || Buffer.from(text).toString() !== text) throw new WorkflowError('审阅正文须为非空 UTF-8 文本，且不超过 64 KiB');
+  return { inline: true, sha256: createHash('sha256').update(text).digest('hex') };
+}
+
+/** 对内联稿只信任已绑定轮次或正式决定中的正文。 */
+export function checkedInlineText(ref, text) {
+  if (ref?.inline !== true || ref.path !== undefined || inlineReviewRef(text).sha256 !== ref.sha256) {
+    throw new WorkflowError('审阅正文与已登记的摘要不符');
+  }
+  return text;
+}

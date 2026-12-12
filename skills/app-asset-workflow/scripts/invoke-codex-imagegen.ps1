@@ -5,7 +5,7 @@
 #>
 [CmdletBinding(DefaultParameterSetName = 'Generate')]
 param(
-    [Parameter(Mandatory, ParameterSetName = 'Generate')][string]$PromptFile,
+    [Parameter(Mandatory, ParameterSetName = 'Generate')][string]$Prompt,
     [Parameter(Mandatory, ParameterSetName = 'Generate')][string]$OutputPath,
     [Parameter(ParameterSetName = 'Generate')][ValidateCount(0, 5)][string[]]$ReferencePath = @(),
     [Parameter(ParameterSetName = 'Generate')][ValidateRange(1, 1800)][int]$TimeoutSeconds = 600,
@@ -110,8 +110,7 @@ if ($CheckOnly) {
     return
 }
 
-$promptPath = (Resolve-Path -LiteralPath $PromptFile).ProviderPath
-$promptText = [IO.File]::ReadAllText($promptPath, $utf8)
+$promptText = $Prompt
 if (-not $promptText.Trim()) { throw '图稿提示词不能为空。' }
 $destination = [IO.Path]::GetFullPath($OutputPath, (Get-Location).ProviderPath)
 if ([IO.Path]::GetExtension($destination) -ine '.png') { throw '工作流交付路径必须指定 PNG 文件名。' }
@@ -151,6 +150,8 @@ try {
         [pscustomobject]@{ path = $source.FullName; sha256 = (Get-FileHash -LiteralPath $stagePath).Hash.ToLowerInvariant() }
     })
     $instruction = '使用 $imagegen 技能调用 Codex 内置生图工具一次，按下方图稿要求生成一张静态 PNG。调用端回收原图，工具调用完成后直接简短回复结果。'
+    # 纯文本调用也要传递图形优先原则，同时保留已定稿的文案与无字要求。
+    $instruction += '实际生图时优先用图形、图标和状态表达操作。只绘制图稿指定的文案和数值，保留业务正文与关键条件。不得添加重复标签、说明或伪文字。'
     if ($stagedNames.Count) {
         $argumentList += @('--image', ($stagedNames -join ','))
         $attachmentLines = for ($i = 0; $i -lt $stagedNames.Count; $i++) {

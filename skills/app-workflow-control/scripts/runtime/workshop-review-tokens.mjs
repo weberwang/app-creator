@@ -2,11 +2,38 @@ import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { readJson, repoPath, WorkflowError } from './io.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 
 const TTL = 24 * 60 * 60 * 1000;
 const TOKEN_NAME = /^[A-Za-z0-9_-]{32}\.json$/u;
 const memoryTokens = new Map();
+const REUSE_SCAN_LIMIT = 128;
+
+/** 项目工作项锁内复用有效轮次令牌，超出读取预算时直接签发新令牌。 */
+export async function issueProjectReviewToken(binding, tokenFile) {
+  const token = randomBytes(24).toString('base64url');
+  const file = tokenFile(token);
+  pruneWorkshopReviewTokens(file.root, file.path);
+  const directory = dirname(repoPath(file.root, file.path, '审阅令牌').absolute);
+  const prefix = file.path.slice(0, file.path.lastIndexOf('/') + 1);
+  if (lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+    const names = readdirSync(directory).filter((name) => TOKEN_NAME.test(name));
+    if (names.length <= REUSE_SCAN_LIMIT) {
+      for (const name of names) {
+        try {
+          const target = repoPath(file.root, prefix + name, '审阅令牌').absolute;
+          const stat = lstatSync(target);
+          // 不能复活过期令牌，也不能通过链接读取不属于该目录的凭据。
+          if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 65536 || stat.mtimeMs + TTL <= Date.now()) continue;
+          if (isDeepStrictEqual(readWorkshopReviewToken(file.root, prefix + name, '审阅令牌'), binding)) return name.slice(0, -5);
+        } catch { /* 其他进程可能正在清理或替换该凭据。 */ }
+      }
+    }
+  }
+  await atomicWriteJson(file.root, file.path, binding);
+  return token;
+}
 
 /** 总览重开现有审阅时只在当前插件进程保留访问凭据。 */
 export function saveMemoryReviewToken(binding) {

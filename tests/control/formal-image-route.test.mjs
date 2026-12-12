@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -47,10 +47,25 @@ test('V4 只为冻结生产合同中的直接生图项发起候选', async (t) =
   const { imageGeneration } = await callAppWorkshopTool('read_workshop_images', scope);
   assert.deepEqual(imageGeneration.targets.map(({ id }) => id), ['asset:scene:icon']);
   const result = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: imageGeneration.revision });
+  const stateDirectory = join(repo, '.workflow-control', 'workshop-images');
+  const statePath = join(stateDirectory, readdirSync(stateDirectory)[0]);
+  const oldTime = new Date('2001-01-01T00:00:00Z');
+  utimesSync(statePath, oldTime, oldTime);
+  const bytes = readFileSync(statePath);
+  const repeated = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: result.imageGeneration.revision });
+  assert.equal(repeated.requestId, result.requestId);
+  assert.equal(repeated.imageGeneration.revision, result.imageGeneration.revision);
+  assert.deepEqual(readFileSync(statePath), bytes);
+  assert.equal(statSync(statePath).mtimeMs, oldTime.getTime());
+  await assert.rejects(callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: imageGeneration.revision }), /版本已变化/);
   const request = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: result.requestId });
   assert.equal(request.target.assetId, 'icon');
   assert.equal(request.target.method, 'direct-image-generation');
   assert.ok(request.target.sources.some(({ path }) => path === 'production.json'));
+  const failed = await callAppWorkshopTool('record_workshop_image', { ...scope, requestId: result.requestId, status: 'failed', detail: '测试失败' });
+  const retry = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: failed.imageGeneration.revision });
+  assert.notEqual(retry.requestId, result.requestId);
+  assert.equal(retry.imageGeneration.revision, failed.imageGeneration.revision + 1);
 });
 
 /** 建立组件级计划，同时模拟素材评审会读取的同一资源身份。 */

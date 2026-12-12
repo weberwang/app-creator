@@ -287,6 +287,8 @@ export async function saveWorkshopReviewTab(args, signal) {
         throw new WorkflowError('请先撤销该实体的删除操作');
       }
       const entry = savedEntry(args, tab);
+      // 已保存的同一操作保留原排序，避免无实际变化时改写草稿。
+      if (!tab.addOnly && isDeepStrictEqual(edits.find(({ id }) => id === args.id), entry)) return { token: args.token, edits };
       if (tab.addOnly) {
         if (edits.some(({ targetId, description }) => targetId === tab.id && description === entry.description)) {
           throw new WorkflowError('相同的新增属性请求正在处理');
@@ -299,6 +301,8 @@ export async function saveWorkshopReviewTab(args, signal) {
     if (next.filter(needsRework).map(formatWorkshopTabFeedback).join('\n').length > MAX_FEEDBACK) {
       throw new WorkflowError('待提交的标签操作合计超过 4000 字');
     }
+    // 重复操作不覆盖草稿，既减少写入也保持其他卡片可观察的文件版本。
+    if (isDeepStrictEqual(next, edits)) return { token: args.token, edits };
     if (next.length) await atomicWriteJson(root, path, { edits: next });
     else await rm(repoPath(root, path, '空审阅草稿').absolute, { force: true });
     return { token: args.token, edits: next };

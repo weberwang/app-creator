@@ -1,6 +1,7 @@
+import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -18,10 +19,14 @@ async function fixture(t) {
   const repo = join(root, 'project');
   await mkdir(repo);
   const original = process.env.STAGE2_REVIEW_TOKENS_DIR;
+  const previousStage1 = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
   process.env.STAGE2_REVIEW_TOKENS_DIR = join(root, 'tokens');
+  process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(root, 'stage1-tokens');
   t.after(async () => {
     if (original === undefined) delete process.env.STAGE2_REVIEW_TOKENS_DIR;
     else process.env.STAGE2_REVIEW_TOKENS_DIR = original;
+    if (previousStage1 === undefined) delete process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+    else process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = previousStage1;
     await rm(root, { recursive: true, force: true });
   });
   const { metadata: { workItemPath } } = await initializeWork({
@@ -44,13 +49,16 @@ async function fixture(t) {
     return advanceGameStage({ repo, workItem: workItemPath, specPath, loadWork });
   }
 
-  const conceptRef = await put('docs/concept.md', '收集矿石并在风暴前返回飞船。');
+  const conceptText = '收集矿石并在风暴前返回飞船。';
   const grillingRef = await put('stages/grilling.json', {
     schemaVersion: '1.0', workItemId: 'game', status: 'CLOSED', userMessageRef: 'user:grilling',
     decisions: [{ question: '在哪结束？', answer: '返回船舱', userMessageRef: 'user:grilling' }],
   });
-  await advance(1, { conceptRef, grillingRef, grillingAfterUserMessageRef: 'user:concept',
-    approval: { decision: 'APPROVED', targetRef: conceptRef, userMessageRef: 'user:concept', userText: '确认构想' } });
+  const shown = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { workItemPath, conceptText });
+  const conceptRef = shown.conceptRef;
+  assert.equal(conceptRef.inline, true);
+  const { approval } = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: shown.token, decision: 'APPROVED' });
+  await advance(1, { conceptRef, grillingRef, grillingAfterUserMessageRef: approval.userMessageRef, approval });
   const coreBrief = await put('docs/core.md', '启动原型，采矿达到目标后返回船舱，观察结算反馈。');
   const prototype = await put('prototype/start.html', prototypeHtml);
   const monetizationBrief = await put('docs/monetization.md', '本版推荐暂无商业化，以完整免费循环验证核心体验。');
@@ -93,6 +101,28 @@ test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片�
   assert.equal(rejected.feedback, '补充结算提示');
   assert.equal(rejected.approval, undefined);
   assert.deepEqual((await card(monetization, 'read_stage2_review')).approval, selected.approval);
+});
+
+test('直接送审盈利与试玩说明，活动表仅保留一次，提交后正文只存于正式决定', async (t) => {
+  const { repo, workItemPath, card, submit, advance, prototype, productRef } = await fixture(t);
+  const target = { kind: 'monetization', briefText: '本版暂无商业化。' };
+  await assert.rejects(card({ ...target, briefPath: productRef.path }), /只能提供一个/);
+  await assert.rejects(card({ ...target, kind: 'gdd-positioning' }), /正式文档/);
+  const pending = await card(target);
+  assert.equal((await card(target)).token, pending.token);
+  const mode = await submit(pending, { decision: 'APPROVED', selectedId: 'none' });
+  assert.equal((await card({ kind: target.kind }, 'read_stage2_review')).reviewText, target.briefText);
+  assert.equal(JSON.parse(await readFile(join(repo, mode.decisionRef.path), 'utf8')).inlineText, target.briefText);
+  const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
+  const loop = await submit(await card({ kind: 'core-loop', briefText: '试玩采矿结算。', prototypePath: prototype.path }), { decision: 'APPROVED' });
+  const dir = dirname(join(repo, mode.decisionRef.path));
+  const files = (await readdir(dir)).filter((name) => name.startsWith('active-'));
+  assert.equal(files.length, 1);
+  const table = JSON.parse(await readFile(join(dir, files[0]), 'utf8'));
+  assert.equal(Object.keys(table).length, 10);
+  assert.ok(Object.values(table).every((row) => !Object.hasOwn(row, 'inlineText')));
+  await advance(2, { productRef, prototypeRef: prototype, gddReviews, monetizationReview: mode.approval,
+    approval: loop.approval, gameLoop: { start: '出发', action: '收集', resolution: '返航', feedback: '提示', result: '结算', next: '继续' } });
 });
 
 test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利模式凭据', async (t) => {

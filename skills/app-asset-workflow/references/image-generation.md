@@ -40,11 +40,11 @@
 pwsh.exe -NoProfile -File <脚本的绝对路径> -CheckOnly
 ```
 
-调用时使用当前任务的真实路径。在 PowerShell 会话中直接调用脚本可向 `-ReferencePath` 传多个文件，顺序与提示词中的编号一致。纯文生图可省略 `-ReferencePath`。
+调用时用 `-Prompt` 直接传入完整提示词，无需单独创建提示词文件。输出使用当前任务的真实路径。在 PowerShell 会话中直接调用脚本可向 `-ReferencePath` 传多个文件，顺序与提示词中的编号一致。纯文生图可省略 `-ReferencePath`。
 
 ```powershell
 $arguments = @{
-    PromptFile = $promptFile
+    Prompt = $promptText
     OutputPath = $workflowOutputPath
     ReferencePath = $referenceFiles
 }

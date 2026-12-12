@@ -30,23 +30,22 @@ function Invoke-ImagegenCodex {
   const isolatedScript = script.replace("$userProfile = [Environment]::GetFolderPath('UserProfile')", "$userProfile = $env:IMAGEGEN_TEST_PROFILE");
   assert.notEqual(script, isolatedScript);
   const scriptPath = join(root, 'invoke.ps1');
-  const promptPath = join(root, 'prompt.txt');
+  const prompt = '实际提交的提示词 '.repeat(100);
   const referencePath = join(root, 'reference.png');
   const destination = join(root, 'output', 'image.png');
   const original = join(root, '.codex', 'generated_images', threadId, 'original.png');
   const png = encodePngRgba(1, 1, Buffer.from([32, 64, 96, 255]));
   await mkdir(dirname(original), { recursive: true });
   await writeFile(scriptPath, isolatedScript);
-  await writeFile(promptPath, '实际提交的提示词 '.repeat(100));
   await writeFile(referencePath, png);
   await writeFile(original, png);
-  return { root, scriptPath, promptPath, referencePath, destination, original, png };
+  return { root, scriptPath, prompt, referencePath, destination, original, png };
 }
 
 /** 在隔离目录运行脚本，测试不会调用真实生图进程。 */
 function run(fixture, collision = false) {
   return spawnSync('pwsh.exe', ['-NoProfile', '-File', fixture.scriptPath, '-CodexPath', process.execPath,
-    '-PromptFile', fixture.promptPath, '-OutputPath', fixture.destination, '-ReferencePath', fixture.referencePath], {
+    '-Prompt', fixture.prompt, '-OutputPath', fixture.destination, '-ReferencePath', fixture.referencePath], {
     encoding: 'utf8', env: { ...process.env, IMAGEGEN_TEST_PROFILE: fixture.root,
       IMAGEGEN_TEST_DESTINATION: fixture.destination, IMAGEGEN_TEST_COLLISION: collision ? '1' : '0' },
   });
@@ -72,7 +71,8 @@ test('成功交付紧凑输出与可追溯的请求记录', { skip: process.plat
     assert.equal(result.sha256, sha256(await readFile(fixture.destination)));
     assert.equal(record.sha256, result.sha256);
     assert.equal(record.threadId, threadId);
-    assert.ok(record.submittedPrompt.includes(await readFile(fixture.promptPath, 'utf8')));
+    assert.ok(record.submittedPrompt.includes(fixture.prompt));
+    assert.match(record.submittedPrompt, /优先用图形.*只绘制图稿指定的文案和数值.*关键条件/);
     assert.equal(record.submittedReferenceInputs[0].path, fixture.referencePath);
     assert.equal(record.submittedReferenceInputs[0].sha256, sha256(fixture.png));
     await assert.rejects(readFile(fixture.original), { code: 'ENOENT' });
@@ -93,5 +93,17 @@ test('原图提交冲突时保留请求记录和会话缓存', { skip: process.p
     const record = JSON.parse(await readFile(`${fixture.destination}.request.json`, 'utf8'));
     assert.equal(record.threadId, threadId);
     assert.equal(record.sha256, sha256(await readFile(fixture.original)));
+  } finally { await rm(fixture.root, { recursive: true, force: true }); }
+});
+
+test('空白提示词不会发起生成或创建请求记录', { skip: process.platform !== 'win32' }, async () => {
+  const fixture = await setup();
+  try {
+    fixture.prompt = '   ';
+    const result = run(fixture);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /图稿提示词不能为空/);
+    await assert.rejects(readFile(`${fixture.destination}.request.json`), { code: 'ENOENT' });
+    assert.ok((await readFile(fixture.original)).equals(fixture.png));
   } finally { await rm(fixture.root, { recursive: true, force: true }); }
 });

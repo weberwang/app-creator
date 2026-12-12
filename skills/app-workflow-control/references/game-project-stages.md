@@ -2,7 +2,7 @@
 
 `init --type PROJECT --stack <游戏栈> --id <ID> --objective <构想>` 从阶段 1 启动。已建工程的局部任务按实际阶段选择工作项类型。从零项目的阶段 1–3 沿用同一个 PROJECT。阶段 1 的玩法题材构想确认后做一次 Grilling，阶段 2 逐项确认 GDD 和持续游玩设计后试玩完整 HTML 循环，阶段 3 完成[游戏技术方案与下游交接](../../app-creator-workflow/references/game-architecture.md#stage-3-technical-plan)，登记固定架构模板。
 
-`game-stage --work-item <PROJECT路径> --spec <阶段记录.json>` 一次提交当前阶段。三份记录均填写 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和数字 `stage`。文件引用为 `{path, sha256}`，路径相对项目根，摘要取实际非空文件。人工确认写 `{decision: "APPROVED", targetRef, userMessageRef, userText}`，保留真实答复原文。
+`game-stage --work-item <PROJECT路径> --spec <阶段记录.json>` 一次提交当前阶段。三份记录均填写 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和数字 `stage`。文件引用为 `{path, sha256}`，路径相对项目根，摘要取实际非空文件。内联说明引用为 `{inline: true, sha256}`，直接沿用卡片返回的引用，最终构想使用对应的 `approval.targetRef`。人工确认写 `{decision: "APPROVED", targetRef, userMessageRef, userText}`，保留真实答复原文。
 
 | 阶段 | 记录字段 |
 | --- | --- |
@@ -16,23 +16,23 @@
 
 没有具体设定时，先按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套原创玩法与题材构想，直接用本卡供用户检查和修改。
 
-1. 在当前游戏 PROJECT 的阶段 1，把玩法、题材和核心吸引力写入实际 UTF-8 构想文件。调用 `show_stage1_concept_review`，传入 `workItemPath` 和 `conceptPath` 两个项目相对路径。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文。
+1. 在当前游戏 PROJECT 的阶段 1，调用 `show_stage1_concept_review`，传入 `workItemPath` 和包含玩法、题材与核心吸引力的 `conceptText`。已有正式文件可改用 `conceptPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文。
 2. 用户可在方案下方填写修改说明，再点「确认」。填写说明时提交修改，留空时确认构想。决定保存后，插件自动通知当前对话，用 `read_stage1_concept_review` 读取结果。用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
-3. Grilling 实质改变构想时，保留首次确认的文件版本，把最终构想保存到另一个文件，再用同一卡片入口送审。将最终卡片的 `approval` 写入 `finalApproval`。提交 `game-stage` 时用首次确认的 `userMessageRef` 填写 `grillingAfterUserMessageRef`，并附上已关闭的 Grilling 记录。只有阶段记录校验通过后才推进到阶段 2。
+3. Grilling 实质改变构想时，保留初次确认，直接用同一卡片入口送审修订正文。将最终卡片的 `approval` 写入 `finalApproval`。提交 `game-stage` 时用首次确认的 `userMessageRef` 填写 `grillingAfterUserMessageRef`，并附上已关闭的 Grilling 记录。只有阶段记录校验通过后才推进到阶段 2。
 
-走查后的关键决定可从同一工具用 `kind: "critical-decisions"` 和 `conceptPath` 送审。已讨论的实际问题、选项及影响写到决定稿；该审阅有独立版本及记载。把真实决定用于原有 Grilling 记录的收口。
+走查后的关键决定可从同一工具用 `kind: "critical-decisions"` 和 `conceptText` 送审。已讨论的实际问题、选项及影响写到决定稿；该审阅有独立版本及记载。把真实决定用于原有 Grilling 记录的收口。
 
 <a id="stage-2-product-review"></a>
 
 ## 阶段 2 审阅卡片
 
-阶段 2 游戏 PROJECT 通过 `show_stage2_review` 审阅盈利模式、试玩和 GDD 各项。每次传入 `workItemPath`、`kind` 和实际 UTF-8 说明的项目相对路径 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染说明。有修改时在方案下方填写意见后点「确认」，保存后插件自动通知当前对话。执行者用同样的参数调用 `read_stage2_review`，读取修改意见或继续推进。
+阶段 2 游戏 PROJECT 通过 `show_stage2_review` 审阅盈利模式、试玩和 GDD 各项。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染说明。有修改时在方案下方填写意见后点「确认」，保存后插件自动通知当前对话。执行者用同样的参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
 缺少具体产品设计时，以已确认构想和实际范围为依据，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)交付一套 GDD 设计。实际盈利模式、GDD 决定和 HTML 试玩仍由下列原入口取得。
 
 1. **范围收敛前选择盈利模式。** 用 `kind: "monetization"` 展示本版推荐及其体验取舍。用户单选内购、广告、混合或本版暂无商业化。把确认的模式写进 GDD／PRD，并把工具返回的完整 `approval` 写入阶段记录的 `monetizationReview`。已有适用的明确决定时沿用原决定。
 2. **逐项审阅 GDD。** 在同一份实际 GDD 中使用下表的精确二级 Markdown 标题，按各项 `kind` 将该文件路径作为 `briefPath` 送审。每项都取得用户明确确认，读取并保存完整 `approval` 到阶段记录的 `gddReviews` 对应键。项内容改变时重新确认该项，未变化的确认可复用。七项全部通过后，再单独审阅持续游玩设计。
-3. **最后实际试玩完整循环。** GDD 七项和持续游玩设计均已确认后，依据其定稿制作一个本地自包含的 UTF-8 `.html` 文件，内联交互逻辑及必要素材。用 `kind: "core-loop"` 和 `prototypePath` 送审，用户在卡片内实际操作，从入口走过行动、判定、反馈、结算和重开或继续，覆盖影响关键决定的适用异常；首版承诺局间变化时，在下一轮观察实际变化。`briefPath` 指向运行方式和验收路径说明，实际规则和玩家选择以可操作原型验证。用户确认后把完整 `approval` 写入阶段记录，将其 `targetRef` 用作 `prototypeRef`。确认绑定 GDD 定稿决定、原型与说明，依据变化后重新送审。
+3. **最后实际试玩完整循环。** GDD 七项和持续游玩设计均已确认后，依据其定稿制作一个本地自包含的 UTF-8 `.html` 文件，内联交互逻辑及必要素材。用 `kind: "core-loop"` 和 `prototypePath` 送审，用户在卡片内实际操作，从入口走过行动、判定、反馈、结算和重开或继续，覆盖影响关键决定的适用异常；首版承诺局间变化时，在下一轮观察实际变化。`briefText` 说明运行方式和验收路径，实际规则和玩家选择以可操作原型验证。用户确认后把完整 `approval` 写入阶段记录，将其 `targetRef` 用作 `prototypeRef`。确认绑定 GDD 定稿决定、原型与说明，依据变化后重新送审。
 
 | `kind` | GDD 二级标题 | 应确认的内容 |
 | --- | --- | --- |

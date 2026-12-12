@@ -123,8 +123,10 @@ async function mutate(repo, args, signal, update) {
     signal?.throwIfAborted();
     const resolved = resolveWorkshopImageTargets(repo, args);
     const state = loadState(repo, resolved.scope);
-    const result = await update(resolved, state);
+    const { unchanged = false, ...result } = await update(resolved, state);
     signal?.throwIfAborted();
+    // 同一待办重开无需修改持久状态或推进乐观并发版本。
+    if (unchanged) return { ...result, imageGeneration: projectState(repo, resolved, state) };
     state.revision += 1;
     if (Buffer.byteLength(JSON.stringify(state), 'utf8') > STORAGE_LIMIT - 4096) throw new WorkflowError('生图状态超过当前工作项大小上限');
     await atomicWriteJson(repo, stateFile(repo, resolved.scope), { schemaVersion: '1.0', ...state });
@@ -139,8 +141,10 @@ export function requestWorkshopImage(repo, args, signal) {
     if (!target || state.revision !== args.revision) throw new WorkflowError('生图目标或版本已变化，请刷新后重试');
     const saved = state.items[target.id] ?? {};
     const existing = saved.request;
-    const request = existing?.status === 'pending' && existing.basis === target.basis ? existing
-      : { id: randomUUID(), basis: target.basis, status: 'pending' };
+    if (existing?.status === 'pending' && existing.basis === target.basis) {
+      return { unchanged: true, requestId: existing.id, message: handoff(repo, scope, existing) };
+    }
+    const request = { id: randomUUID(), basis: target.basis, status: 'pending' };
     state.items[target.id] = { ...saved, request };
     return { requestId: request.id, message: handoff(repo, scope, request) };
   });

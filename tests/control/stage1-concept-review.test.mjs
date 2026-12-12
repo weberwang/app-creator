@@ -41,6 +41,20 @@ async function fixture(t) {
   return { repo, workItemPath, conceptPath, conceptText };
 }
 
+test('内联立项重开、改稿及关键决定隔离，过期卡不能覆盖新稿', async (t) => {
+  const { repo, workItemPath, conceptText } = await fixture(t);
+  const args = { workItemPath, conceptText };
+  const first = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, args);
+  await assert.rejects(callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, conceptText: '字'.repeat(22000) }), /64 KiB/);
+  const revised = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, conceptText: '修订后的构想' });
+  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: first.token, decision: 'APPROVED' }), /变化/);
+  await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, kind: 'critical-decisions' });
+  const approved = await callStage1ConceptReviewTool(repo, SUBMIT, { token: revised.token, decision: 'APPROVED' });
+  const restored = callStage1ConceptReviewTool(repo, READ, { workItemPath });
+  assert.deepEqual(restored.approval, approved.approval);
+  assert.equal(restored.conceptText, '修订后的构想');
+});
+
 test('展示真实构想，拒绝后保留意见，修订后只允许新卡片确认', async (t) => {
   const { repo, workItemPath, conceptPath, conceptText } = await fixture(t);
   const target = { workItemPath, conceptPath };
