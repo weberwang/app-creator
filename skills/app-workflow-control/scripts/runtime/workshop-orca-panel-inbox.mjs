@@ -5,14 +5,16 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORCA_SESSION_ID_PATTERN } from './workshop-orca-handoff.mjs';
+import { WORKSHOP_UI_ROOT } from './workshop-ui.mjs';
 
 /** 票据只在同一安装实例的两个本机进程间共享。 */
 const installedPath = fileURLToPath(import.meta.url);
 const installKey = createHash('sha256').update(process.platform === 'win32' ? installedPath.toLowerCase() : installedPath).digest('hex').slice(0, 24);
 const ID = /^[a-f0-9]{64}$/u;
 const SESSION = new RegExp(ORCA_SESSION_ID_PATTERN, 'u');
-const URI = /^ui:\/\/app-workshop\/[a-z0-9-]+\.html$/u;
+const VIEW = /^[a-z0-9-]+\.html$/u;
 const MAX_AGE = 2 * 60 * 60 * 1000;
+const RENEW_WINDOW = 30 * 60 * 1000;
 const MAX_ENTRIES = 64;
 const MAX_TICKET = 16 * 1024;
 const MAX_REQUEST = 1024 * 1024;
@@ -38,7 +40,8 @@ async function projectKey(value) {
 function valid(record) {
   return record && typeof record === 'object' && typeof record.id === 'string' && ID.test(record.id)
     && typeof record.projectPath === 'string' && isAbsolute(record.projectPath) && record.projectPath.length <= 2048
-    && typeof record.uri === 'string' && URI.test(record.uri) && record.uri.length <= 140
+    && typeof record.uri === 'string' && record.uri.length <= 140
+    && record.uri.startsWith(WORKSHOP_UI_ROOT) && VIEW.test(record.uri.slice(WORKSHOP_UI_ROOT.length))
     && typeof record.title === 'string' && record.title.length > 0 && record.title.length <= 160
     && typeof record.sessionId === 'string' && SESSION.test(record.sessionId) && endpoint(record.url)
     && Array.isArray(record.workspaceIds) && record.workspaceIds.length >= 1 && record.workspaceIds.length <= 8
@@ -130,6 +133,21 @@ export function createOrcaPanelInbox({ directory, now = Date.now, fetch = global
     return tickets.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
   }
 
+  /** 发布与续期共用票据校验、大小限制和原子替换。 */
+  async function writeTicket(record) {
+    if (!valid(record)) throw new Error('Orca 侧栏审阅会话信息无效');
+    const data = JSON.stringify(record);
+    if (Buffer.byteLength(data) > MAX_TICKET) throw new Error('Orca 侧栏审阅会话信息过大');
+    await ready(true);
+    const temp = join(folder, `${randomUUID()}.tmp`);
+    try {
+      await writeFile(temp, data, { flag: 'wx', mode: 0o600 });
+      await rename(temp, join(folder, `${record.id}.json`));
+    } finally {
+      await unlink(temp).catch(() => {});
+    }
+  }
+
   return {
     /** 仅在准备好本机编辑会话后发布，临时文件用原子改名交给 worker。 */
     async publish({ id, projectPath, uri, title, sessionId, workspaceIds, url }) {
@@ -137,17 +155,7 @@ export function createOrcaPanelInbox({ directory, now = Date.now, fetch = global
       const record = { id, projectPath: await projectKey(projectPath), uri,
         title: typeof title === 'string' ? title.trim().slice(0, 160) : '',
         sessionId, workspaceIds, url, createdAt, expiresAt: createdAt + MAX_AGE };
-      if (!valid(record)) throw new Error('Orca 侧栏审阅会话信息无效');
-      await ready(true);
-      const data = JSON.stringify(record);
-      if (Buffer.byteLength(data) > MAX_TICKET) throw new Error('Orca 侧栏审阅会话信息过大');
-      const temp = join(folder, `${randomUUID()}.tmp`);
-      try {
-        await writeFile(temp, data, { flag: 'wx', mode: 0o600 });
-        await rename(temp, join(folder, `${id}.json`));
-      } finally {
-        await unlink(temp).catch(() => {});
-      }
+      await writeTicket(record);
       const tickets = await scan();
       for (const [index, old] of tickets.entries()) if (old.id !== id && (old.expiresAt <= createdAt || index >= MAX_ENTRIES)) {
         await unlink(join(folder, `${old.id}.json`)).catch(() => {});
@@ -167,6 +175,22 @@ export function createOrcaPanelInbox({ directory, now = Date.now, fetch = global
       const key = await projectKey(projectPath);
       const item = await read(id);
       return item?.projectPath === key && item.expiresAt > now() ? item : null;
+    },
+
+    /** 活跃卡接近到期时先确认原会话仍存活，仅为所属工作区延长有效期。 */
+    async renew(projectPath, id, workspaceId) {
+      const record = await this.get(projectPath, id);
+      if (!record || !record.workspaceIds.includes(workspaceId)) throw new Error('此审阅已失效，请在原聊天重新发起。');
+      if (record.expiresAt - now() > RENEW_WINDOW) return record;
+      const { snapshot } = await this.request(record, 'snapshot', {});
+      // 等待原会话应答时同一编号可能已经重新送审，旧连接不能覆盖新票据。
+      const current = await this.get(projectPath, id);
+      if (!snapshot || JSON.stringify(current) !== JSON.stringify(record)) throw new Error('审阅会话已变化，请刷新。');
+      const createdAt = now();
+      if (record.expiresAt <= createdAt) throw new Error('此审阅已失效，请在原聊天重新发起。');
+      const updated = { ...record, createdAt, expiresAt: createdAt + MAX_AGE };
+      await writeTicket(updated);
+      return updated;
     },
 
     /** 通过固定回环路径转交已知会话协议，实际权限和决定由原审阅服务校验。 */

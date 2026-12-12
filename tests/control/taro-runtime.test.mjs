@@ -23,10 +23,15 @@ test('Taro 工作项通过正式入口初始化并拒绝游戏场景', (t) => {
   for (const type of ['PROJECT', 'MODULE', 'PAGE', 'DISPLAY_LAYER']) {
     const extra = type === 'DISPLAY_LAYER'
       ? ['--host-id', 'home', '--layer-type', 'popup']
-      : type === 'PROJECT' ? ['--design-image-method', 'host-tool'] : [];
+      : type === 'PROJECT' ? ['--design-image-method', 'host-tool', '--project-id', 'project-only'] : [];
     const result = run(type, extra);
     assert.equal(result.status, 'PASS', JSON.stringify(result));
     if (['PAGE', 'DISPLAY_LAYER'].includes(type)) assert.equal(result.metadata.stackProfile, 'Taro');
+    if (type === 'PROJECT') {
+      const early = run('MODULE', ['--project-id', 'project-only']);
+      assert.equal(early.status, 'BLOCKED');
+      assert.match(early.blocking.join(' '), /尚未完成/);
+    }
   }
   const rejected = run('SCENE');
   assert.equal(rejected.status, 'BLOCKED');

@@ -1,13 +1,15 @@
 /** 本文件只构造控制器合同测试替身，不运行引擎，也不代表真实人工验收。 */
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { slotKey } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 /** 构建隔离项目，文件摘要与用户消息均仅用于测试协议。 */
-export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, workItemId = 'world-task', controlPrefix = '', productionRisk = 'low' } = {}) {
+export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, workItemId = 'world-task', controlPrefix = '', productionRisk = 'low', modelRoute = 'blender' } = {}) {
   const repo = sharedRepo ?? mkdtempSync(join(tmpdir(), 'world3d-contract-'));
   if (!sharedRepo) t.after(() => {
     // 只删除本测试创建且确认位于系统临时目录下的独占目录。
@@ -74,7 +76,7 @@ export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, w
     spatialSpecRef, blockoutRef, blockoutRunRef,
   };
   work.visual.domainEvidenceRef = write('spec/world-V1.json', contract);
-  return { repo, work, paths, context, scopeIds, contract, run, logs, write, read, identity, productionRisk, sequence: 0 };
+  return { repo, work, paths, context, scopeIds, contract, run, logs, write, read, identity, productionRisk, modelRoute, sequence: 0 };
 }
 
 /** 创建指定阶段的合成引擎日志和关联检查，每个阶段独立记录来源。 */
@@ -147,8 +149,44 @@ function attachModelSpec(fixture) {
   if (fixture.modelSpecRef) return;
   fixture.modelSpecRef = fixture.write('spec/world-models.json', {
     ...fixture.context, units: 'm', models: [{ assetId: 'building-a', dimensions: [3, 4, 5], pivot: [0, 0, 0], interfaces: [{ id: 'door', position: [0, 0, 2] }] }],
-    modelingRoutes: [{ assetId: 'building-a', route: 'blender', userMessageRef: 'test-only://modeling-route' }],
+    modelingRoutes: [{ assetId: 'building-a', route: fixture.modelRoute,
+      ...(['blender', 'meshy'].includes(fixture.modelRoute) && { userMessageRef: 'test-only://modeling-route' }) }],
   });
+}
+
+/** 建模前只提供参考图、分件清单和规格，不能依赖模型成品。 */
+export function buildingBreakdown(fixture) {
+  return {
+    schemaVersion: '1.0', workItemId: fixture.context.workItemId, stage: 'V4', kind: 'model-breakdown',
+    reviewId: 'building-a', mode: 'all', title: '建筑主体拆解',
+    items: [
+      { id: 'parts', title: '部件拆解图', image: fixture.write('spec/parts.png', syntheticDesignPng('拆解', 16, 16)),
+        artifacts: [fixture.modelSpecRef], children: [
+          { id: 'body', title: '01 房体', description: '正面主体，保留门洞，以底面中心为原点。' },
+          { id: 'door', title: '02 门板', description: '正面门洞内单独制作，左侧铰链接房体。' },
+        ] },
+      { id: 'views', title: '正面与侧面', image: fixture.write('spec/views.png', syntheticDesignPng('参考', 16, 16)) },
+    ],
+  };
+}
+
+/** 合成已审阅的两件式建筑，真实卡片提交与退回另由集成测试覆盖。 */
+function attachBreakdown(fixture, work) {
+  const { workItemId, evidenceRoot } = work;
+  const workItemPath = `.workflow-control/work-items/${workItemId}.json`;
+  const manifest = buildingBreakdown(fixture);
+  const { schemaVersion, stage, kind, reviewId } = manifest;
+  const identity = { schemaVersion, workItemId, stage, kind, reviewId };
+  const key = slotKey({ ...identity, workItemPath, evidenceRoot });
+  const root = `${evidenceRoot}/stage5-card-reviews/${key}`;
+  const generation = 'c41e2b00-3a40-4d50-b458-98acc48fe099';
+  const manifestRef = fixture.write('spec/building-parts.json', manifest);
+  const slot = { schemaVersion: '1.0', slotKey: key, generation, manifestRef };
+  const decisionRef = fixture.write(`${root}-${generation}.json`, {
+    ...identity, ...slot, workItemPath, decision: 'APPROVED', userMessageRef: `codex-panel:${generation}`,
+  });
+  fixture.write(`${root}.json`, { ...slot, decisionRef });
+  return decisionRef;
 }
 
 /** 建立模型导入与消费证据，高风险时另建首件验证记录。 */
@@ -166,10 +204,13 @@ function attachModel(fixture, work) {
   const consumerEvidenceRef = fixture.write(`${work.evidenceRoot}/model-consumer.json`, {
     ...fixture.context, assetId: 'building-a', status: 'PASS', nodeId: 'World/Building', sceneRef, outputRef: output,
   });
+  // 原生和已有资产不进入拆解流程，纯三维场景仍可全程不引入图片。
+  const route = fixture.read(fixture.modelSpecRef).modelingRoutes?.[0]?.route;
   fixture.model = {
     assetType: 'model', assetId: 'building-a', sourceKind: 'hand-authored', sourceRef: source.path,
     sourceSha256: source.sha256, output: output.path, outputSha256: output.sha256,
     importEvidenceRef, consumerEvidenceRef,
+    ...(['blender', 'meshy'].includes(route) && { breakdownDecisionRef: fixture.breakdownDecisionRef ?? attachBreakdown(fixture, work) }),
   };
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => {
     const ref = fixture.write(`${work.evidenceRoot}/model-quality-${dimension}.txt`, `合成审阅记录：${dimension}\n`);

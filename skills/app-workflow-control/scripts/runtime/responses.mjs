@@ -107,7 +107,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 恢复 V4 执行时也先读取冻结的逐模型路线，避免按当前可用工具自行切换。
   const modelProduction = visual?.stage === 'V4' && visual.designRoute === 'world-3d'
     && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING'].includes(work.globalState)
-    ? ['调用建模工具前按 skills/app-3d-scene-workflow/SKILL.md#stage-v4 回读 V3 冻结的逐模型路线。未获选择或指定工具无法执行时，暂停相关新制模型并交用户决定。']
+    ? ['调用建模工具前按 skills/app-3d-scene-workflow/SKILL.md#stage-v4 回读 V3 冻结的逐模型路线。未获选择或指定工具无法执行时，暂停相关新制模型并交用户决定。新制外部网格在多视图后用 show_stage5_review 送审主体拆解（model-breakdown），回读当前版本 APPROVED 后再分件制作。']
     : [];
   return {
     status,

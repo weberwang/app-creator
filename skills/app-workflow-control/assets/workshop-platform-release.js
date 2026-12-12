@@ -318,9 +318,10 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
       } else if (latestPreflight?.status === 'stale') section.append(node('p', 'workshop-muted', '预检报告已失效，请重新运行。'));
       panel.append(section);
     }
-    if (platform.sdks.length) {
+    if (platform.sdks.length || platform.signedRelease) {
       const section = node('section', 'platform-release-section');
       section.append(node('h4', '', 'SDK 接入'), actionButton(platform, 'check-sdk', actionsDisabled));
+      if (platform.signedRelease) section.append(node('p', 'workshop-muted', '正式签名包需核对隐私选择前后的 SDK 初始化、实际调用与自动启动。'));
       const grid = node('div', 'platform-release-grid');
       for (const sdk of platform.sdks) grid.append(sdkRow(platform, sdk));
       section.append(grid);

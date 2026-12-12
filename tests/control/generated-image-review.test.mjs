@@ -18,7 +18,7 @@ test('统一历史生图决议只采用实际提示词，保留附件、部件�
   const record = {
     assetId: 'picture', candidateId: 'candidate', referenceTarget: source.path,
     region: { id: 'panel', requiresDetail: false, bounds: { x: 2, y: 2, width: 32, height: 24 } },
-    generationInputs: { artifact: { kind: '位图', purpose: '正式背景' }, mode: 'reproduce',
+    generationInputs: { artifact: { kind: '位图', purpose: '正式背景' }, mode: 'reproduce', requiredVisibleText: [],
       sections: [{ id: 'background', origin: 'fact', text: '保留蓝色面板' }], preserve: ['面板尺寸'],
       references: [{ id: 'target', role: 'source-target', purpose: '冻结布局位置', ref: source.path }] },
     prompt: '历史工具发送的原文', actualReferenceInputs: [source], runtimePath: 'runtime.png', runtimeSize: { width: 32, height: 24 },

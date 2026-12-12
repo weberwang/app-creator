@@ -2,7 +2,7 @@
 name = "game_designer"
 description = "设计游戏核心循环、系统规则与数值假设，交付可试玩验证的心流和沉浸体验规格。"
 
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 
 developer_instructions = """

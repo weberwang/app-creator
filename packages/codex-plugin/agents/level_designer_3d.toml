@@ -3,7 +3,7 @@ name = "level_designer_3d"
 description = "设计并搭建 3D 场景和关卡，负责空间布局、动线、灰盒、资产摆放与场景组织。独立模型资产由 modeler_3d 负责，运行时代码由 worker 负责。"
 
 # 关卡规划需要同时推演玩家动线、镜头、空间尺度和可玩约束。
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 
 developer_instructions = """

@@ -67,6 +67,7 @@
           <button id="image-size" type="button">查看原始尺寸</button>
           <button id="image-retry" type="button" hidden>重新加载图片</button>
         </div>
+        <p id="visual-checks" class="meta" hidden>请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。</p>
         <p id="model-status" class="meta" role="status"></p>
         <div id="model-frame" class="model-frame" hidden><canvas id="model-canvas" aria-label="三维模型预览"></canvas></div>
         <div id="model-actions" class="model-actions" hidden>
@@ -103,6 +104,7 @@
       imageActions: document.getElementById('image-actions'), imageSize: document.getElementById('image-size'),
       imageRetry: document.getElementById('image-retry'), artifacts: document.getElementById('artifacts'),
       imageDimensions: document.getElementById('image-dimensions'),
+      visualChecks: document.getElementById('visual-checks'),
       modelFrame: document.getElementById('model-frame'), modelCanvas: document.getElementById('model-canvas'),
       modelStatus: document.getElementById('model-status'), modelActions: document.getElementById('model-actions'),
       modelReset: document.getElementById('model-reset'), modelRetry: document.getElementById('model-retry'),
@@ -228,6 +230,8 @@
       elements.selection.checked = item.id === selectedItemId;
       elements.imageFrame.hidden = true;
       elements.imageActions.hidden = !item.hasImage;
+      // 仅视觉方案图展示人工检查提示，避免影响其他类型的图片审阅。
+      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline'].includes(snapshot.kind);
       elements.imageRetry.hidden = true;
       elements.imageStatus.textContent = '';
       elements.imageDimensions.hidden = true;

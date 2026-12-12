@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, readFile, readdir, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 import { appWorkshopTools, callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
@@ -12,9 +14,10 @@ import { completeUnit, initializeWork, transitionWork } from '../../skills/app-w
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
-import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
+import { attachWorkshopReviewTabs, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
 
@@ -41,6 +44,30 @@ function preview(repo, stageId, workItemPath) {
 /** 在隔离工程中通过插件的真实工具入口预览与提交。 */
 function resetTool(repo, operation, args) {
   return callAppWorkshopTool(`${operation}_app_workshop_reset`, { projectPath: repo, ...args });
+}
+
+/** 先取得真实总览会话，再发出依赖该会话身份的卡内调用。 */
+async function withWorkshopMcp(repo, run) {
+  const child = spawn(process.execPath, [MCP], { cwd: repo, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const exited = once(child, 'exit');
+  const reader = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  /** 串行匹配真实 MCP 响应，保持卡内调用顺序。 */
+  async function request(method, params) {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params })}\n`);
+    const { value } = await reader.next();
+    const packet = JSON.parse(value);
+    assert.equal(packet.id, id);
+    assert.ifError(packet.error);
+    return packet.result;
+  }
+  try {
+    await request('initialize', { protocolVersion: '2025-11-25' });
+    await run((name, args) => request('tools/call', { name, arguments: args }));
+  } finally {
+    child.stdin.end();
+    assert.equal((await exited)[0], 0);
+  }
 }
 
 test('阶段 5 概览隔离不同项目并包含同项目其他技术栈', async (t) => {
@@ -107,11 +134,41 @@ test('阶段 5 待审 V3 直达复核原轮次且不创建令牌文件', async (
   assert.deepEqual(await readdir(join(repo, 'tokens')), beforeTokens);
   assert.deepEqual(await readdir(join(repo, work.evidenceRoot, 'stage5-card-reviews')), beforeSlots);
   assert.equal(await readFile(join(repo, workPath), 'utf8'), beforeWork);
-  const submission = { token: reopened.snapshot.token, decision: 'APPROVED' };
-  await assert.rejects(withWorkshopTabSubmission(submission, () => callStage5ReviewTool(repo, 'submit_stage5_review', submission)), /已保存标签意见/);
-  await saveWorkshopReviewTab({ token: reopened.snapshot.token, id: 'panel', operation: 'clear' });
-  const approved = await withWorkshopTabSubmission(submission, () => callStage5ReviewTool(repo, 'submit_stage5_review', submission));
-  assert.equal(approved.decision, 'APPROVED');
+  await withWorkshopMcp(repo, async (call) => {
+    const dashboard = await call('show_app_workshop', { projectPath: repo, workItemPath: workPath });
+    const editorId = dashboard.structuredContent.editorSession;
+    const target = { editorId, workItemPath: workPath, reviewId: review.id };
+    assert.equal((await call('open_workshop_editor', { editorId })).isError, true);
+    assert.equal((await call('open_workshop_inline_review', { ...target, reviewId: 'missing' })).isError, true);
+    const result = await call('open_workshop_inline_review', target);
+    assert.equal(result.isError, undefined, result.content[0].text);
+    const { html, snapshot } = result.structuredContent;
+    assert.match(html, /已确认|原图/);
+    assert.deepEqual(Object.keys(result.structuredContent).sort(), ['html', 'snapshot']);
+    assert.equal(snapshot.reviewVersion, original.reviewVersion);
+    assert.notEqual(snapshot.editorSession, editorId);
+    const input = { name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: 'approved-v2-source' } };
+    const read = await call('call_workshop_inline_review', { editorId: snapshot.editorSession, ...input });
+    assert.equal(read.content[0].type, 'image', read.content[0].text);
+    assert.equal(read.content[0].mimeType, 'image/png');
+    assert.equal((await call('call_workshop_inline_review', { editorId, ...input })).isError, true);
+    assert.equal((await call('call_workshop_inline_review', {
+      editorId: snapshot.editorSession, ...input, arguments: { ...input.arguments, token: original.token },
+    })).isError, true);
+    const submit = { editorId: snapshot.editorSession, name: 'submit_stage5_review',
+      arguments: { token: snapshot.token, decision: 'APPROVED' } };
+    assert.match((await call('call_workshop_inline_review', submit)).content[0].text, /已保存标签意见/);
+    const cleared = await call('call_workshop_inline_review', { editorId: snapshot.editorSession,
+      name: 'save_workshop_review_tab', arguments: { token: snapshot.token, id: 'panel', operation: 'clear' } });
+    assert.equal(cleared.isError, undefined, cleared.content[0].text);
+    const approved = await call('call_workshop_inline_review', submit);
+    assert.equal(approved.isError, undefined, approved.content[0].text);
+    assert.equal(approved.structuredContent.decision, 'APPROVED');
+    const { projectPath, workItemPath, requestId } = approved.structuredContent.workshopContinuation;
+    const continuation = await call('call_workshop_inline_review', { editorId: snapshot.editorSession,
+      name: 'read_workshop_continuation', arguments: { projectPath, workItemPath, requestId } });
+    assert.equal(continuation.structuredContent?.requestId, requestId, continuation.content[0].text);
+  });
   await assert.rejects(pendingReviewSnapshot(session, { projectPath: repo, workItemPath: workPath, reviewId: review.id }), /已变化|尚未送审/);
 });
 
@@ -550,11 +607,22 @@ test('阶段输出只展示登记的 Markdown，并跳过失效、越界和其�
 test('同一个游戏项目推进后，阶段一仍可预览已冻结的立项输出', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PROJECT', stack: 'threejs', id: 'game-preview' });
   t.after(() => rm(repo, { recursive: true, force: true }));
+  const previous = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+  process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(repo, 'stage1-tokens');
+  t.after(() => { if (previous === undefined) delete process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR; else process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = previous; });
   const work = await readWork(repo, workPath);
   const concept = await put(repo, 'spec/concept.md', '城市运送构想。\n');
+  const conceptRef = await frozenReview(repo, concept);
+  const card = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { workItemPath: workPath, conceptPath: concept });
+  const { approval } = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: card.token, decision: 'APPROVED' });
+  const grilling = await putJson(repo, 'spec/grilling.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, status: 'CLOSED', userMessageRef: 'user:grilling',
+    decisions: [{ question: '送到哪里？', answer: '城市中心', userMessageRef: 'user:grilling' }],
+  });
   const stageRecord = await putJson(repo, 'spec/stage1.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId,
-    stack: work.stack, stage: 1, conceptRef: await frozenReview(repo, concept),
+    stack: work.stack, stage: 1, conceptRef, grillingRef: await frozenReview(repo, grilling),
+    approval, grillingAfterUserMessageRef: approval.userMessageRef,
   });
   work.stageId = 'requirements-scope';
   work.gameStageRefs = { 1: await frozenReview(repo, stageRecord) };
@@ -564,8 +632,15 @@ test('同一个游戏项目推进后，阶段一仍可预览已冻结的立项�
   assert.ok(result.outputs.some((entry) => entry.path === concept && entry.html.includes('城市运送构想')));
   const overview = () => callAppWorkshopTool('read_app_workshop', { projectPath: repo, workItemPath: workPath });
   assert.equal((await overview()).stages[0].status, 'completed');
+  await put(repo, concept, '改变运输路线');
+  const stale = await overview();
+  assert.equal(stale.stages[0].status, 'stale');
+  assert.deepEqual(stale.current.completedStageIds, []);
+  assert.match(stale.warnings.join(''), /重新确认/);
+  await put(repo, concept, '城市运送构想。\n');
+  assert.equal((await overview()).stages[0].status, 'completed');
   await put(repo, stageRecord, '{}');
-  assert.equal((await overview()).stages[0].status, 'pending');
+  assert.equal((await overview()).stages[0].status, 'stale');
   assert.deepEqual((await preview(repo, 'commercial-initiation', workPath)).outputs, []);
 });
 
@@ -831,7 +906,7 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
     { id: 8, method: 'tools/call', params: show(second.repo, '../outside.json') },
     { id: 9, method: 'tools/call', params: show(join(second.repo, 'missing')) },
     { id: 10, method: 'tools/call', params: show('relative-project') },
-    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/project-workshop.html' } },
+    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v2/project-workshop.html' } },
     { id: 12, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { stageId: 'scene-production' } } },
   ];
   // 服务进程启动目录属于第一个项目，入口显式传入第二个项目以检查项目隔离。
@@ -862,13 +937,14 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   const applyReviewReset = tools.find(({ name }) => name === 'apply_app_workshop_review_reset');
   assert.equal(applyReviewReset.annotations.destructiveHint, true);
   assert.deepEqual(applyReviewReset._meta.ui.visibility, ['app']);
-  for (const name of ['open_workshop_editor', 'read_workshop_editor_handoff']) {
+  for (const name of ['open_workshop_inline_review', 'call_workshop_inline_review']) {
     assert.deepEqual(tools.find((tool) => tool.name === name)._meta.ui.visibility, ['app']);
   }
+  assert.ok(!tools.some(({ name }) => ['open_workshop_editor', 'read_workshop_editor_handoff'].includes(name)));
   assert.equal(entry.title, '打开当前项目的工作流');
   assert.ok(entry.inputSchema.required.includes('projectPath'));
-  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
-  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/project-workshop.html');
+  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v2/project-workshop.html');
+  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v2/project-workshop.html');
   assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
   assert.match(replies.get(3).structuredContent.editorSession, /^[a-f0-9]{64}$/);
   assert.deepEqual(replies.get(4).structuredContent.workItems.map(({ id }) => id), ['second-project']);
@@ -879,5 +955,6 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   assert.equal(replies.get(12).isError, true);
   assert.match(replies.get(11).contents[0].text, /read_app_workshop_stage/);
   assert.match(replies.get(11).contents[0].text, /apply_app_workshop_review_reset/);
-  assert.match(replies.get(11).contents[0].text, /打开工坊编辑器/);
+  assert.match(replies.get(11).contents[0].text, /open_workshop_inline_review/);
+  assert.doesNotMatch(replies.get(11).contents[0].text, /open_workshop_editor/);
 });

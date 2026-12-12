@@ -107,6 +107,37 @@ test('当前需求不能指向后置或未决模块，后续需求可保留未�
   assert.throws(() => validateSystemCoverage(g.repo, g.work, g.pack), /依赖未就绪模块/);
 });
 
+// 已有活跃模块时也要检查其余关联，复用能力与新增实现遵循相同的前置约束。
+for (const active of ['implement', 'reuse']) {
+  for (const inactive of ['defer', 'exclude', 'pending']) {
+    test(`C06 ${active} 不能与 ${inactive} 共同支撑本批需求或依赖它`, (t) => {
+      const { repo, work, pack, evidenceRef } = fixture(t);
+      const { requirements, modules } = pack.systemCoverage;
+      const [main] = modules;
+      if (active === 'reuse') {
+        main.status = active;
+        main.reason = '本批验证已有实现';
+        main.implementationUnitIds = [];
+        main.evidenceRefs = [evidenceRef];
+      }
+      const scope = inactive === 'exclude' ? 'excluded' : 'later';
+      requirements.push({ requirementId: 'extra', description: '附加功能', scope, reason: '不影响本批', moduleIds: ['extra'] });
+      modules.push({
+        moduleId: 'extra', status: inactive, reason: '独立于本批交付', dependsOn: [],
+        designRefs: [], implementationUnitIds: [], verifications: [], evidenceRefs: [],
+      });
+      assert.doesNotThrow(() => validateSystemCoverage(repo, work, pack));
+
+      // 从同一个有效方案分别引入需求关联和模块依赖，避免两种错误相互遮蔽。
+      requirements[0].moduleIds.push('extra');
+      assert.throws(() => validateSystemCoverage(repo, work, pack), /关联未就绪模块：extra/);
+      requirements[0].moduleIds.pop();
+      main.dependsOn.push('extra');
+      assert.throws(() => validateSystemCoverage(repo, work, pack), /依赖未就绪模块：extra/);
+    });
+  }
+}
+
 test('当前需求及模块必须相互关联，防止声明孤立模块', (t) => {
   const f = fixture(t);
   f.pack.systemCoverage.requirements[0].moduleIds = [];

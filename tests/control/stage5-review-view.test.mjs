@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
+import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
 /** 建立隔离的宿主和最小 DOM，用实际卡片脚本验证消息行为。 */
-async function panel(viewerFactory) {
+async function panel(viewerFactory, codexPreview = false) {
   const nodes = new Map();
   const requests = [];
   let listener;
+  let capture;
 
   /** 为卡片使用的 DOM 操作提供测试对象。 */
   function element() {
@@ -41,18 +43,25 @@ async function panel(viewerFactory) {
   const parent = { postMessage(message) { requests.push(message); } };
   const context = createContext({
     document: { getElementById: getNode, createElement: element },
-    window: { parent, createV4ModelViewer: viewerFactory, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
+    window: { parent, createV4ModelViewer: viewerFactory, setTimeout() {}, clearTimeout() {},
+      addEventListener(event, handler, capturing) {
+        if (event === 'message' && capturing) capture = handler;
+        else if (event === 'message') listener = handler;
+      } },
   });
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
   const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
   const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
-  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
+  const page = codexPreview ? (await readAppWorkshopResource('ui://app-workshop/v2/stage5-review.html', { codexPreview })).contents[0].text : html;
+  for (const [, script] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 等待消息回调和 Promise 结果完成。 */
   async function deliver(message, source = parent) {
-    listener({ source, data: { jsonrpc: '2.0', ...message } });
+    const event = { source, data: { jsonrpc: '2.0', ...message } };
+    capture?.(event);
+    listener(event);
     await new Promise((resolve) => setImmediate(resolve));
   }
 
@@ -76,6 +85,44 @@ function sample(overrides = {}) {
 async function open(instance, state = sample(), source) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
 }
+
+test('视觉方案图片提供人工检查提示，其他审阅与无图条目不显示', async () => {
+  const visual = await panel();
+  await open(visual);
+  assert.equal(visual.getNode('visual-checks').hidden, false);
+
+  const foundation = await panel();
+  await open(foundation, sample({ stage: '4', kind: 'global-visual-baseline' }));
+  assert.equal(foundation.getNode('visual-checks').hidden, false);
+
+  const other = await panel();
+  await open(other, sample({ stage: 'V3', kind: 'decomposition' }));
+  assert.equal(other.getNode('visual-checks').hidden, true);
+
+  const noImage = await panel();
+  await open(noImage, sample({ items: [{ id: 'one', title: '文本条目', hasImage: false }] }));
+  assert.equal(noImage.getNode('visual-checks').hidden, true);
+  const source = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
+  assert.match(source, /图标是否易懂.*重复或多余文字及伪文字.*数值是否准确.*操作条件和后果是否清楚/u);
+});
+
+test('Codex 回放恢复原卡，损坏内容只显示提示，错误响应不能打开审阅', async () => {
+  const instance = await panel(undefined, true);
+  const state = sample({ items: [{ id: 'one', title: '已记录方案' }] });
+  const wrapped = { type: 'text', text: JSON.stringify({ content: [], structuredContent: state }) };
+  const method = 'ui/notifications/tool-result';
+  await instance.deliver({ method, params: { content: [wrapped] } }, {});
+  assert.equal(instance.getNode('review').hidden, true);
+  for (const params of [{ isError: true, content: [wrapped] }, { content: [{ type: 'text', text: '{"content":' }] }]) {
+    await instance.deliver({ method, params });
+    assert.equal(instance.getNode('review').hidden, true);
+    assert.match(instance.getNode('connection').textContent, /重新打开当前审阅卡/u);
+  }
+  await instance.deliver({ method, params: { content: [wrapped] } });
+  assert.equal(instance.getNode('review').hidden, false);
+  assert.equal(instance.getNode('title').textContent, state.title);
+  assert.equal(instance.requests.some((message) => message.method === 'tools/call'), false);
+});
 
 test('按需加载图片，较早图片响应不会覆盖新条目', async () => {
   const instance = await panel();

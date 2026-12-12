@@ -200,6 +200,13 @@ export function validateProductionScope(repo, work) {
 /** 从真实项目内范围文件生成引用并立即检查批次，不生成虚构通过结果。 */
 export function bindProductionScope(repo, work, { scopePath, batchId, dependenciesPath } = {}) {
   if (!scopePath) {
+    // 最终验收会逐项比对源工作项的范围摘要，首次登记正式对象时即可发现缺失。
+    const final = work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final';
+    const formal = work.visual && work.visual.designIntent !== 'proposal';
+    if (work.stack !== 'nodejs' && (work.gameProjectRef || work.productProjectRef) && (formal || final)) {
+      throw new WorkflowError(final ? '已登记项目的最终集成必须绑定生产总范围 --production-scope'
+        : '正式视觉对象必须绑定生产总范围 --production-scope 和当前批次 --production-batch');
+    }
     if (batchId !== undefined || dependenciesPath !== undefined) throw new WorkflowError('指定生产批次或依赖时必须提供生产总范围');
     return work;
   }

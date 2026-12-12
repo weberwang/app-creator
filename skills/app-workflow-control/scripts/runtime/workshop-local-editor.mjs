@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createWorkshopCardSessions } from './workshop-card-sessions.mjs';
 
 const MAX_BODY = 15 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -68,18 +69,12 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
   if (typeof readResource !== 'function' || typeof callTool !== 'function' || typeof allowHandoff !== 'function') {
     throw new TypeError('编辑器需要资源、工具和交接处理函数');
   }
-  const sessions = new Map();
+  const sessions = createWorkshopCardSessions();
+  const sessionFor = sessions.getSession;
   const capabilities = new Map();
   let server;
   let starting;
   let origin;
-
-  /** 查找会话，避免将浏览器能力用于聊天端交接。 */
-  function sessionFor(id) {
-    const session = sessions.get(id);
-    if (!session) throw new Error('编辑器会话不存在或已结束');
-    return session;
-  }
 
   /** 将结果作为 JSON 输出，禁止浏览器缓存任何审阅数据。 */
   function json(response, status, value) {
@@ -248,13 +243,11 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
   }
 
   return {
-    /** 卡片创建时保留独立快照，并将敏感浏览器能力留在服务端。 */
-    register({ uri, snapshot, scope, projectPath }) {
-      if (typeof uri !== 'string' || !uri.startsWith('ui://') || !snapshot || typeof snapshot !== 'object') throw new Error('编辑器会话信息无效');
-      const id = randomBytes(32).toString('hex');
+    /** 仅本机编辑器额外分配独立访问凭据，绝不复用聊天会话标识。 */
+    register(card) {
+      const id = sessions.register(card);
       const capability = randomBytes(32).toString('hex');
-      const session = { uri, snapshot, scope, projectPath, revision: 0, handoffs: [], delivered: new Set(), capability };
-      sessions.set(id, session);
+      const session = Object.assign(sessionFor(id), { handoffs: [], delivered: new Set(), capability });
       capabilities.set(capability, session);
       return id;
     },
@@ -263,11 +256,8 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
     async openChild(owner, { uri, snapshot, scope }) {
       const parent = typeof owner === 'string' ? sessionFor(owner) : owner;
       if (!parent || parent.scope.view !== 'project-workshop.html') throw new Error('当前会话不是工坊总览');
-      const id = randomBytes(32).toString('hex');
-      const capability = randomBytes(32).toString('hex');
-      const child = { uri, snapshot, scope, revision: 0, handoffs: [], delivered: new Set(), capability, handoffOwner: parent };
-      sessions.set(id, child);
-      capabilities.set(capability, child);
+      const id = this.register({ uri, snapshot, scope });
+      sessionFor(id).handoffOwner = parent;
       return this.open(id);
     },
 
@@ -324,10 +314,10 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
     /** 结束 MCP 进程或测试时关闭监听并解除等待。 */
     async close() {
       if (starting) await starting;
-      for (const session of sessions.values()) {
+      for (const session of capabilities.values()) {
         for (const entry of session.handoffs) for (const resolve of entry.waiters) resolve(false);
       }
-      sessions.clear();
+      await sessions.close();
       capabilities.clear();
       if (server) {
         const closing = new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

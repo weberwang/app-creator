@@ -1,4 +1,6 @@
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
+import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 
 /** 阶段 2 的每项确认都对应产品文档中的实际章节。 */
 export const gddSections = [
@@ -32,6 +34,11 @@ export function gddText(changed = '') {
 
 /** 通过真实卡片按顺序获取每项独立的用户确认。 */
 export async function approveGdd(repo, workItemPath, briefPath) {
+  const work = loadWork(repo, workItemPath);
+  if (!listProjectWorkshopReviewResults(repo, workItemPath, work)
+    .some((row) => row.kind === 'monetization' && row.monetizationCurrent)) {
+    await approveMonetization(repo, workItemPath, 'docs/monetization.md');
+  }
   const approvals = {};
   for (const [kind] of gddSections) {
     const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind, briefPath });
@@ -39,4 +46,11 @@ export async function approveGdd(repo, workItemPath, briefPath) {
     approvals[kind] = result.approval;
   }
   return approvals;
+}
+
+/** 为阶段推进建立真实的盈利模式决定，默认选择本版暂无商业化。 */
+export async function approveMonetization(repo, workItemPath, briefPath, selectedId = 'none') {
+  const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'monetization', briefPath });
+  if (card.decision === 'APPROVED' && card.selectedId === selectedId) return card.approval;
+  return (await callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED', selectedId })).approval;
 }

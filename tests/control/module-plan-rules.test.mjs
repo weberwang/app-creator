@@ -219,6 +219,146 @@ test('数据层核对实体基本定义、按需信息和验收，无实体时�
   assert.deepEqual(f.read(f.plan), f.plan, '无数据实体的模块无需创建审阅记录');
 });
 
+/** 从最小有效定义逐项移除必填信息，避免审阅回执错误掩盖数据层错误。 */
+test('D13 模块实体要求六项基本信息，按需字段允许单独提供', (t) => {
+  const f = fixture(t);
+  const [original] = f.plan.dataLayer.records;
+  const { id, meaning, identity, owner, fields, verification } = original;
+  const minimal = { id, meaning, identity, owner, fields, verification };
+  f.plan.dataLayer.records = [minimal];
+  assert.deepEqual(f.read(), f.plan);
+  for (const key of ['source', 'access', 'persistence', 'lifecycle']) {
+    f.plan.dataLayer.records = [{ ...minimal, [key]: original[key] }];
+    assert.deepEqual(f.read(), f.plan);
+  }
+  for (const [key, message] of [
+    ['id', /数据项标识/], ['meaning', /业务含义/], ['identity', /身份识别方式/],
+    ['owner', /权威所有者/], ['fields', /fields 属性清单/], ['verification', /验收条目/],
+  ]) {
+    f.plan.dataLayer.records = [{ ...minimal, [key]: undefined }];
+    assert.throws(() => f.read(f.plan), { code: 'V1_GRILLING_REQUIRED', message });
+  }
+  f.plan.dataLayer.records = [minimal, { ...minimal, id: ` ${id} ` }];
+  assert.throws(() => f.read(f.plan), /数据项标识重复/);
+});
+
+/** 同名流程和步骤并存时，模块验收仍须精确指向已登记的条目类别。 */
+test('D13 模块验收按 kind 和 id 联合定位，拒绝全局流程字符串和错误类别', (t) => {
+  const f = fixture(t);
+  const [record] = f.plan.dataLayer.records;
+  record.verification = { kind: 'step', id: 'play' };
+  assert.deepEqual(f.read(), f.plan);
+  for (const invalid of ['play', { id: 'play' }, { kind: 'step' },
+    { kind: 'flow', id: 'play' }, { kind: 'state', id: 'play' }]) {
+    record.verification = invalid;
+    assert.throws(() => f.read(f.plan), {
+      code: 'V1_GRILLING_REQUIRED', message: /缺少已登记的验收条目/,
+    });
+  }
+});
+
+/** 模块字段在单个实体内去除首尾空白后查重，显示名称不参与判定。 */
+test('D14 拒绝空属性清单、缺失基本信息和改名后仍重复的属性标识', (t) => {
+  const f = fixture(t);
+  const [record] = f.plan.dataLayer.records;
+  const [field] = record.fields;
+  for (const [fields, message] of [
+    [[], /fields 属性清单/],
+    [[{ ...field, id: ' ' }], /属性标识/],
+    [[{ ...field, type: undefined }], /类型/],
+    [[{ ...field, meaning: undefined }], /含义/],
+    [[{ ...field, type: '待确定' }], /类型/],
+    [[{ ...field, meaning: 'TODO' }], /含义/],
+  ]) {
+    record.fields = fields;
+    assert.throws(() => f.read(f.plan), { code: 'V1_GRILLING_REQUIRED', message });
+  }
+  record.fields = [field, { ...field, name: '另一种显示名称', id: ` ${field.id} ` }];
+  assert.throws(() => f.read(f.plan), /属性.*标识重复/);
+});
+
+/** 两个独立实体可以有同名属性，改显示名后仍通过原属性标识定位。 */
+test('D14 跨实体复用属性 ID，显示名可独立修改', (t) => {
+  const f = fixture(t);
+  const [session] = f.plan.dataLayer.records;
+  const action = {
+    id: 'action-result', meaning: '单次操作的结果', identity: '按操作编号区分',
+    owner: '操作处理器', verification: { kind: 'step', id: 'play' },
+    fields: [{ id: 'status', name: '状态', type: '枚举', meaning: '本次操作是否已完成' }],
+  };
+  f.plan.dataLayer.records.push(action);
+  assert.deepEqual(f.read(), f.plan);
+  action.fields[0].name = '操作结果';
+  const [savedSession, savedAction] = f.read().dataLayer.records;
+  assert.deepEqual(savedSession, session);
+  assert.equal(savedAction.fields[0].id, 'status');
+  assert.equal(savedAction.fields[0].name, '操作结果');
+});
+
+/** 三项独立选填，逐一覆盖从全部省略到全部填写的八种组合。 */
+test('D15 属性约束、更新和影响可以独立提供或组合使用', (t) => {
+  const f = fixture(t);
+  const [record] = f.plan.dataLayer.records;
+  const { constraints, update, impacts, ...base } = record.fields[0];
+  for (const limit of [{}, { constraints }]) {
+    for (const change of [{}, { update }]) {
+      for (const effects of [{}, { impacts }]) {
+        record.fields = [{ ...base, ...limit, ...change, ...effects }];
+        assert.deepEqual(f.read(), f.plan);
+      }
+    }
+  }
+});
+
+/** 首条有效不能掩盖后续影响中错误的类别、依赖或缺失的后果。 */
+test('D15 混合引用方案条目和依赖时逐项校验目标与后果', (t) => {
+  const f = fixture(t);
+  const [field] = f.plan.dataLayer.records[0].fields;
+  const dependency = { kind: 'dependency', id: 'session-display', effect: '进入 active 后显示运行提示' };
+  f.plan.dependencies.push(dependency.id);
+  field.impacts.push(dependency);
+  assert.deepEqual(f.read(), f.plan);
+  for (const [patch, message] of [
+    [{ kind: 'state', id: 'start' }, /影响必须引用已登记/],
+    [{ id: 'ready' }, /影响必须引用已登记/],
+    [{ effect: undefined }, /影响结果/],
+    [{ effect: '  ' }, /影响结果/],
+    [{ effect: '待确认' }, /影响结果/],
+  ]) {
+    field.impacts[1] = { ...dependency, ...patch };
+    assert.throws(() => f.read(f.plan), { code: 'V1_GRILLING_REQUIRED', message });
+  }
+});
+
+/** 无本地实体仍须显式提交空数组和理由，有定义时须移除理由字段。 */
+test('D16 模块空清单拒绝缺失数组、占位理由及相互矛盾的定义', (t) => {
+  const f = fixture(t);
+  const { records } = f.plan.dataLayer;
+  const noDataReason = '操作由当前页面管理，重试时重置，退出后无需恢复。';
+  for (const invalid of [undefined, null, {}]) {
+    f.plan.dataLayer = { records: invalid, noDataReason };
+    assert.throws(() => f.read(f.plan), /必须登记 dataLayer.records/);
+  }
+  for (const invalid of [null, '  ', '待确定', 'TODO']) {
+    f.plan.dataLayer = { records: [], noDataReason: invalid };
+    assert.throws(() => f.read(f.plan), { code: 'V1_GRILLING_REQUIRED', message: /无需登记数据实体的依据/ });
+  }
+  f.plan.dataLayer = { records, noDataReason };
+  assert.throws(() => f.read(f.plan), /不能同时填写 noDataReason/);
+  f.plan.dataLayer = { records: [], noDataReason };
+  assert.deepEqual(f.read(f.plan), f.plan);
+});
+
+/** 从正式方案入口验证本地定义和共享引用分别校验，防止空数组提前放行。 */
+test('D16 本地空清单仍核对全局引用，引用也不能替代空清单理由', (t) => {
+  const f = fixture(t);
+  const globalData = { foundationWorkItemPath: 'foundation.json', records: [] };
+  f.plan.dataLayer = { records: [], globalData };
+  assert.throws(() => f.read(f.plan), { code: 'V1_GRILLING_REQUIRED', message: /无需登记数据实体的依据/ });
+  f.plan.dataLayer.noDataReason = '只读取全局账户余额，当前模块不维护独立记录。';
+  assert.throws(() => f.read(f.plan), { code: 'GLOBAL_DATA_REQUIRED', message: /无共享依赖时省略/ });
+});
+
 test('字段只需基本定义，已提供的约束、更新规则和影响必须有效', (t) => {
   const f = fixture(t);
   const purpose = f.plan.purpose;

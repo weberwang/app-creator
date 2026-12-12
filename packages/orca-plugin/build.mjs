@@ -22,9 +22,14 @@ export function writeOrcaPanel(source, destination) {
   const releaseJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-platform-release.js'), 'utf8');
   const imageJs = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-image-generation.js'), 'utf8');
   const cardActions = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-card-actions.js'), 'utf8');
-  const script = `${cardActions}\n${releaseJs}\n${imageJs}\n${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
+  const overview = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-stage-overview.html'), 'utf8');
+  const overviewParts = overview.match(/^([\s\S]*?)<script>([\s\S]*)<\/script>\s*$/u);
+  if (!overviewParts) throw new Error('工坊阶段概览缺少渲染脚本');
+  const orcaReview = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-orca-review.js'), 'utf8');
+  const script = `window.workshopOrcaNative = true;\n${cardActions}\n${releaseJs}\n${imageJs}\n${overviewParts[2]}\n${orcaReview}\n${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
   const html = template.replace(viewMarker, () => view[1].replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseCss}</style>`)
-    .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', ''))
+    .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', '')
+    .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => overviewParts[1]))
     .replace(scriptMarker, () => `<script>\n(() => {\n'use strict';\n${script}\n})();\n</script>`);
   writeFileSync(join(destination, 'panel.html'), html);
 }

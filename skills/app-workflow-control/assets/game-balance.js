@@ -603,7 +603,11 @@
   /** 展示宿主送入的基线、当前模型与关联章节。 */
   function openResult(result) {
     const data = result?.structuredContent;
-    if (!data?.token || !data.model || !data.baseline || !data.candidate) return;
+    if (result?.isError || !data?.token || !data.model || !data.baseline || !data.candidate) {
+      // 保留已打开的编辑状态；首次回放不完整时给出可执行的恢复提示。
+      if (!snapshot) status('无法读取完整数值记录，请从工坊重新打开数值工作台。', true);
+      return;
+    }
     if (data.model.version !== 2) {
       status('此卡片使用旧数值模型，请从新版工坊重新打开。', true);
       return;
@@ -821,7 +825,7 @@
     try {
       await request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: '游戏数值工作台', version: '1.0.0' }, appCapabilities: {} });
       window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
-      if (!snapshot) status('正在等待数值模型…');
+      if (!snapshot && !statusError) status('正在等待数值模型…');
     } catch (error) { status(`无法连接工坊。${error.message}`, true); }
   }
 

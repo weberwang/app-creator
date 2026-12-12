@@ -28,7 +28,7 @@ import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from '.
 import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab, stage3DeletionTools,
   withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 import { entityDeletionImpactInput } from './runtime/module-entity-deletion.mjs';
-import { createWorkshopLocalEditor } from './runtime/workshop-local-editor.mjs';
+import { createWorkshopCardSessions } from './runtime/workshop-card-sessions.mjs';
 import { GAME_BALANCE_UI, OPEN_GAME_BALANCE, PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE,
   SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './runtime/game-balance-tools.mjs';
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
@@ -39,7 +39,7 @@ import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopC
 import { createWorkshopOrcaHandoff } from './runtime/workshop-orca-handoff.mjs';
 import { createOrcaPanelInbox } from './runtime/workshop-orca-panel-inbox.mjs';
 import {
-  allowWorkshopEditorHandoff, callScopedWorkshopEditor, setWorkshopEditorSelection, withOrcaPanelTool,
+  allowWorkshopEditorHandoff, callScopedWorkshopEditor, withOrcaPanelTool,
   workshopEditorScope, workshopEditorTools,
 } from './runtime/workshop-editor-tools.mjs';
 
@@ -104,21 +104,50 @@ async function bindOrcaHandoff(sessionId) {
   return Object.assign(send, { workspaceIds: deliver.workspaceIds });
 }
 
-/** 编辑器与 MCP 共用流程控制器，HTTP 入口额外校验原卡片的授权范围。 */
-const workshopEditor = createWorkshopLocalEditor({
-  readResource: (uri) => readAppWorkshopResource(uri, { sharedCardClient: !orcaNative, orcaNative }),
-  callTool: async (name, args, session) => name === 'open_workshop_pending_review'
-    ? result(await openPendingReview(session, args)) : callScopedWorkshopEditor(callTool, name, args, session),
-  allowHandoff: allowWorkshopEditorHandoff,
-  ...(!orcaNative && { prepareHandoff: prepareScopedHandoff }),
-});
+/** 只有 Orca 原生面板需跨进程转发。Codex 进程不加载本机网页编辑器。 */
+const workshopEditor = orcaNative ? await createOrcaEditor() : createWorkshopCardSessions();
 
-/** 待审卡使用独立会话，交接结果返回发起打开的总览。 */
+/** 将本机网页及其打开操作限制在 Orca 的私有通道，避免暴露给聊天工具。 */
+async function createOrcaEditor() {
+  const { createWorkshopLocalEditor } = await import('./runtime/workshop-local-editor.mjs');
+  return createWorkshopLocalEditor({
+    readResource: (uri) => readAppWorkshopResource(uri, { orcaNative: true }),
+    callTool: async (name, args, session) => name === 'open_workshop_pending_review'
+      ? result(await openPendingReview(session, args)) : callScopedWorkshopEditor(callTool, name, args, session),
+    allowHandoff: allowWorkshopEditorHandoff,
+  });
+}
+
+/** Orca 的本机工坊入口沿用原有独立审阅会话。 */
 async function openPendingReview(session, args, signal) {
   const { uri, snapshot } = await pendingReviewSnapshot(session, args, signal);
   const scope = workshopEditorScope(uri, snapshot);
   if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
   return workshopEditor.openChild(session, { uri, snapshot, scope });
+}
+
+/** 直接向 Codex 总览返回打包界面和审阅快照，子会话沿用原审阅范围。 */
+async function openInlineReview({ editorId, workItemPath, reviewId }, signal) {
+  const owner = workshopEditor.getSession(editorId);
+  const { uri, snapshot } = await pendingReviewSnapshot(owner, { projectPath: owner.scope.projectPath, workItemPath, reviewId }, signal);
+  const scope = workshopEditorScope(uri, snapshot);
+  if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
+  const { contents: [{ text: html }] } = await readAppWorkshopResource(uri, { sharedCardClient: true });
+  signal.throwIfAborted();
+  const childId = workshopEditor.register({ uri, snapshot, scope: { ...scope, inlineReview: true } });
+  return result({ html, snapshot: { ...snapshot, editorSession: childId } }, '已准备卡内审阅');
+}
+
+/** 子卡只可使用其审阅允许的工具，续作也须绑定同一个子会话。 */
+async function callInlineReview({ editorId, name, arguments: args }, signal) {
+  const session = workshopEditor.getSession(editorId);
+  if (!session.scope.inlineReview) throw new Error('当前会话未绑定卡内审阅');
+  validateArguments(name, args);
+  if (name === 'prepare_workshop_continuation') {
+    if (args.editorId !== editorId) throw new Error('续作请求超出当前卡内审阅的范围');
+    return prepareScopedHandoff(session, args.message);
+  }
+  return callScopedWorkshopEditor((tool, input) => callTool(tool, input, signal), name, args, session);
 }
 
 /** 聊天卡片可直接保存本机状态，登记续作前读回当前待办而非依赖开卡快照。 */
@@ -535,22 +564,10 @@ async function showInOrca(response, { sessionId, deliver, workspaceIds }, signal
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
 async function dispatchTool(name, args, signal) {
-  if (name === 'open_workshop_pending_review') throw new Error('请从工坊总览打开待审卡');
-  if (name === 'prepare_workshop_continuation') return workshopEditor.prepareHandoff(args.editorId, args.message);
+  if (name === 'prepare_workshop_continuation') return prepareScopedHandoff(workshopEditor.getSession(args.editorId), args.message);
   if (isWorkshopContinuationTool(name)) return result(await callWorkshopContinuation(name, args, signal));
-  if (name === 'open_workshop_editor') {
-    if (args.selection?.openReview === true) {
-      const session = workshopEditor.getSession(args.editorId);
-      const { workItemPath, reviewId } = args.selection;
-      return result(await openPendingReview(session, { projectPath: session.scope.projectPath, workItemPath, reviewId }, signal), '已准备待审卡片');
-    }
-    const opened = await workshopEditor.open(args.editorId, (session) => setWorkshopEditorSelection(session, args.selection));
-    return result(opened, '已准备本机工坊编辑器');
-  }
-  if (name === 'read_workshop_editor_handoff') {
-    const revision = Number.isSafeInteger(args.knownRevision) && args.knownRevision >= 0 ? args.knownRevision : 0;
-    return result(workshopEditor.handoff(args.editorId, args.ackId, revision), '已读取编辑器状态');
-  }
+  if (name === 'open_workshop_inline_review') return openInlineReview(args, signal);
+  if (name === 'call_workshop_inline_review') return callInlineReview(args, signal);
   if (workshopReviewTabTools.some((tool) => tool.name === name)) return result(await saveWorkshopReviewTab(args, signal));
   if (stage3DeletionTools.some((tool) => tool.name === name)) return result(await callStage3DeletionTool(name, args, signal));
   if (stage1ConceptReviewTools.some((tool) => tool.name === name)) {
@@ -705,8 +722,8 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '阶段 1 用 show_stage1_concept_review 直接传 conceptText 送审构想或关键决定。盈利和试玩说明直接传 briefText，避免新建说明文件。阶段 2 用 show_stage2_review 选择游戏盈利模式并逐项审阅 GDD，持续游玩设计通过后最后送实际可玩的完整 HTML 循环原型。非游戏逐项审阅 PRD 并以用户问题与产品价值收尾。将适用的流程图放在 GDD 的完整游戏循环或 PRD 的完整用户流程中，按工坊阶段规范成对引用 .drawio 源图与 PNG 预览。缺少成立的设计时先与用户讨论再送审。阶段 3 用 show_stage3_review 一并送审技术方案与适用的技术设计图。阶段 4 游戏用 show_stage4_style_review 提交画法、玩法界面和配色组成的整套方案，供用户确认或反馈。非游戏 App 用 show_stage4_app_style_review 审阅方向。正式基线、工程证据、阶段 6 集成、阶段 7 验收和阶段 8 本地候选用 show_workflow_evidence_review。阶段 5 用 show_v1_entity 审阅模块实体，用 show_v2_sketch_review 审阅草图，依次用 show_v3_decomposition_review 和 show_v3_layout_review 审阅二维拆解与布局。V4 图片和模型用 show_v4_asset_review，帧动画用 show_v4_frame_animation_review，其余模块交付物用 show_stage5_review。阶段 8 的材料、SDK、物料和构建使用项目总览的平台标签。签名密码只在本机构建环境中提供。'
-          + (orcaNative ? orcaNativeInstructions() : ' 收到工坊交接后，先调用 claim_workshop_continuation，再读回实际决定或请求并执行当前允许的工作。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定；阶段 2 使用 PRD 用户问题与产品价值的决定。展示下一张适用卡时，在对应 show 工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后打开同一节点的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。'),
+        instructions: '阶段 1 用 show_stage1_concept_review 直接传 conceptText 送审构想或关键决定。盈利和试玩说明直接传 briefText，避免新建说明文件。阶段 2 用 show_stage2_review 为游戏和非游戏先确认盈利模式（含付费下载）。游戏逐项审阅 GDD，持续游玩设计通过后最后送实际可玩的完整 HTML 循环原型。非游戏逐项审阅 PRD 并以用户问题与产品价值收尾。将适用的流程图放在 GDD 的完整游戏循环或 PRD 的完整用户流程中，按工坊阶段规范成对引用 .drawio 源图与 PNG 预览。缺少成立的设计时先与用户讨论再送审。阶段 3 用 show_stage3_review 一并送审技术方案与适用的技术设计图。阶段 4 游戏用 show_stage4_style_review 提交画法、玩法界面和配色组成的整套方案，供用户确认或反馈。非游戏 App 用 show_stage4_app_style_review 审阅方向。正式基线、工程证据、阶段 6 集成、阶段 7 验收和阶段 8 本地候选用 show_workflow_evidence_review。阶段 5 用 show_v1_entity 审阅模块实体，用 show_v2_sketch_review 审阅草图，依次用 show_v3_decomposition_review 和 show_v3_layout_review 审阅二维拆解与布局。V4 图片和模型用 show_v4_asset_review，帧动画用 show_v4_frame_animation_review，其余模块交付物用 show_stage5_review。阶段 8 的材料、SDK、物料和构建使用项目总览的平台标签。签名密码只在本机构建环境中提供。'
+          + (orcaNative ? orcaNativeInstructions() : ' 收到工坊交接后，先调用 claim_workshop_continuation，再读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef；阶段 2 使用 PRD 用户问题与产品价值的决定。展示下一张适用卡时，在对应 show 工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后打开同一节点的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。'),
       } });
       return;
     }

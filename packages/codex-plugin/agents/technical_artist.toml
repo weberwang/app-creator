@@ -3,7 +3,7 @@ name = "technical_artist"
 description = "维护游戏资产导入规范、材质与 LOD 预算，并验证代表资产在目标引擎中的消费。"
 
 # 技术美术需要同时协调资产格式、渲染能力、制作约束和资源预算。
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 
 developer_instructions = """

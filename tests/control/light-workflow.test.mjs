@@ -55,12 +55,17 @@ test('普通模式按工作项进入研发阶段，RELEASE 默认只准备', asy
 test('八阶段入口支持明确的产品阶段并保留独立发布工作项', async (t) => {
   const repo = temporaryProject(t);
   assert.deepEqual(STAGES, ['commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering', 'scene-production', 'cross-module-integration', 'global-integration-validation', 'release']);
-  for (const [index, stage] of ['commercial-initiation', 'requirements-scope', 'global-baseline'].entries()) {
+  for (const [index, stage] of ['commercial-initiation', 'requirements-scope'].entries()) {
     const result = call(repo, 'init', ['--id', `project-${index}`, '--type', 'PROJECT', '--stack', 'flutter', '--objective', '阶段入口', '--stage', stage,
-      ...(index === 0 ? ['--design-image-method', 'prompt-handoff'] : [])]);
+      '--design-image-method', 'prompt-handoff', '--project-id', index ? 'existing' : 'default-project']);
     assert.equal(read(repo, result.metadata.workItemPath).stageId, stage);
   }
-  const feature = await initializeWork({ repo, args: { id: 'feature', type: 'INTEGRATION', stack: 'flutter', objective: '跨模块' } });
+  for (const stack of ['flutter', 'phaser']) {
+    await assert.rejects(initializeWork({ repo, args: { id: 'hidden', type: 'PROJECT', stack, objective: '项目', 'work-item': 'docs/hidden.json' } }), /默认工作项目录/);
+  }
+  await assert.rejects(initializeWork({ repo, args: { id: 'tech', type: 'PROJECT', stack: 'flutter', objective: '技术', stage: 'global-baseline' } }), /PRD/);
+  await assert.rejects(initializeWork({ repo, args: { id: 'early-feature', type: 'INTEGRATION', stack: 'flutter', objective: '跨模块' } }), /尚未完成/);
+  const feature = await initializeWork({ repo, args: { id: 'feature', type: 'INTEGRATION', stack: 'flutter', objective: '跨模块', 'project-id': 'independent-project' } });
   assert.equal(read(repo, feature.metadata.workItemPath).stageId, 'cross-module-integration');
   await assert.rejects(initializeWork({ repo, args: { id: 'bad-stage', type: 'MODULE', stack: 'flutter', objective: '错误阶段', stage: 'requirements-scope' } }), /只有 PROJECT/);
   const schema = JSON.parse(readFileSync(resolve('skills/app-workflow-control/schemas/work-item.schema.json'), 'utf8'));

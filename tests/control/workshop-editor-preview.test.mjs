@@ -2,87 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
-import { callScopedWorkshopEditor, setWorkshopEditorSelection, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
-
-/** 以可控宿主消息和计时器运行实际预览脚本。 */
-async function createPreview() {
-  const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-editor-preview.js', import.meta.url), 'utf8');
-  const requests = [];
-  const events = new Map();
-  const domEvents = new Map();
-  const elements = [];
-  let interval;
-  /** 提供预览入口用到的 DOM 节点。 */
-  function element(tag) {
-    const listeners = new Map();
-    const node = { tag, children: [], addEventListener(name, callback) { listeners.set(name, callback); },
-      setAttribute() {}, append(...items) { this.children.push(...items); },
-      dispatch(name) { listeners.get(name)?.(); } };
-    elements.push(node);
-    return node;
-  }
-  const parent = { postMessage(value) { requests.push(value); } };
-  const window = {
-    parent, setTimeout() { return 1; }, clearTimeout() {}, clearInterval() {},
-    setInterval(callback) { interval = callback; return 1; },
-    addEventListener(name, callback) { events.set(name, callback); },
-    dispatchEvent() {},
-  };
-  const document = { head: { append() {} }, body: { prepend() {} }, readyState: 'complete',
-    createElement: element, addEventListener(name, callback) { domEvents.set(name, callback); } };
-  runInContext(script, createContext({ window, document, URL, CustomEvent: class {} }));
-  /** 投递工具结果并等待微任务处理完成。 */
-  async function deliver(message) {
-    events.get('message')({ source: parent, data: { jsonrpc: '2.0', ...message } });
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  return { requests, events, domEvents, elements, window, deliver, tick: () => interval() };
-}
-
-test('编辑器保留选中审阅并在确认消息送达后才回执', async () => {
-  const panel = await createPreview();
-  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: { editorSession: 'session-one' } } });
-  panel.window.workshopEditorPreview.setSelection({ stageId: 'scene-production', workItemPath: 'work/a.json', visualStage: 'V3', reviewId: 'layout' });
-  panel.elements.find(({ tag, textContent }) => tag === 'button' && textContent === '打开工坊编辑器').dispatch('click');
-  const open = panel.requests.at(-1);
-  assert.deepEqual(JSON.parse(JSON.stringify(open.params.arguments)), {
-    editorId: 'session-one', selection: { stageId: 'scene-production', workItemPath: 'work/a.json', visualStage: 'V3', reviewId: 'layout' },
-  });
-  await panel.deliver({ id: open.id, result: { structuredContent: { url: 'http://127.0.0.1:1234/editor' } } });
-  const poll = panel.requests.at(-1);
-  assert.equal(poll.params.name, 'read_workshop_editor_handoff');
-  await panel.deliver({ id: poll.id, result: { structuredContent: { revision: 1, handoff: { id: 'handoff-one', text: '继续处理审阅' } } } });
-  const message = panel.requests.at(-1);
-  assert.equal(message.method, 'ui/message');
-  assert.equal(panel.requests.filter(({ params }) => params?.arguments?.ackId).length, 0);
-  await panel.deliver({ id: message.id, result: {} });
-  const ack = panel.requests.at(-1);
-  assert.equal(ack.params.arguments.ackId, 'handoff-one');
-  await panel.deliver({ id: ack.id, error: { message: '网络中断' } });
-  panel.tick();
-  const retry = panel.requests.at(-1);
-  await panel.deliver({ id: retry.id, result: { structuredContent: { revision: 1, handoff: { id: 'handoff-one', text: '继续处理审阅' } } } });
-  assert.equal(panel.requests.filter(({ method }) => method === 'ui/message').length, 1);
-  assert.equal(panel.requests.at(-1).params.arguments.ackId, 'handoff-one');
-});
-
-test('只读卡保留标签切换并拦截表单及编辑按钮', async () => {
-  const panel = await createPreview();
-  let prevented = false;
-  /** 还原按钮与表单控件的最小选择器行为。 */
-  function target(kind) {
-    const button = kind === 'tab' || kind === 'edit' ? { matches: () => kind === 'tab' } : null;
-    return { closest(selector) { return selector === 'button' ? button : kind === 'input' ? this : null; } };
-  }
-  const click = panel.domEvents.get('click');
-  click({ type: 'click', target: target('tab'), preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
-  assert.equal(prevented, false);
-  for (const kind of ['edit', 'input']) {
-    prevented = false;
-    click({ type: 'click', target: target(kind), preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
-    assert.equal(prevented, true);
-  }
-});
+import { callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 
 /** 在可查询的 DOM 节点上运行卡片脚本及真实点击处理。 */
 async function createProjectView(window) {
@@ -93,7 +13,7 @@ async function createProjectView(window) {
   function element(tag) {
     return { tag, children: [], listeners: new Map(), attributes: new Map(), hidden: false, value: '', disabled: false, style: {},
       classList: { add() {}, remove() {} },
-      setAttribute(name, value) { this.attributes.set(name, value); },
+      focus() {}, setAttribute(name, value) { this.attributes.set(name, value); },
       addEventListener(name, callback) { this.listeners.set(name, callback); },
       append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; },
@@ -106,17 +26,7 @@ async function createProjectView(window) {
 }
 
 test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
-  let selected;
-  let editorTarget;
-  let opened = false;
-  const window = { workshopEditorPreview: {
-    setSession() {},
-    setSelection(value) { selected = value; },
-    async openEditor(target) {
-      editorTarget = target;
-      return opened ? { opened } : { opened, message: '编辑器连接尚未就绪。' };
-    },
-  } };
+  const window = {};
   const { get, mount, wait } = await createProjectView(window);
   const work = { projectId: 'project', path: 'foundation.json', stageId: 'foundation-engineering', title: '工程',
     resetTargets: [{ id: 'foundation-engineering', label: '阶段 4' }] };
@@ -148,18 +58,12 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
   stageButton.listeners.get('click')();
   await wait();
   assert.equal(stageButton.disabled, false);
-  assert.equal(stageButton.attributes.get('aria-busy'), 'false');
-  assert.match(get('workshop-notice').textContent, /尚未就绪/);
-  assert.deepEqual({ ...editorTarget }, { stageId: work.stageId, workItemPath: work.path, resetMode: 'stage' });
-  assert.equal(selected.stageId, work.stageId);
+  assert.equal(get('workshop-reset-panel').hidden, false);
+  assert.equal(get('workshop-reset-title').textContent, '重置阶段');
+  assert.equal(get('workshop-reset-confirm').hidden, true);
   get('workshop-review-tabs').children[1].listeners.get('click')();
   assert.equal(get('workshop-preview-content').children[0].children[0].textContent, '交付物');
   assert.equal(get('workshop-preview-content').children[0].children.some(({ tag }) => tag === 'button'), false);
-  opened = true;
-  stageButton.listeners.get('click')();
-  await wait();
-  assert.deepEqual({ ...editorTarget }, { stageId: work.stageId, workItemPath: work.path, resetMode: 'stage' });
-  assert.match(get('workshop-notice').textContent, /填写重置原因/);
   assert.equal(get('workshop-design-outputs').children.length, 1);
 });
 
@@ -235,38 +139,6 @@ test('V2 草图按视口比例展示，含正式图时默认折叠且拒绝无�
   }
 });
 
-test('浏览器编辑器直达匹配的重置表单，加载时不执行预览或重置', async () => {
-  for (const [stageId, resetMode, expected] of [
-    ['foundation-engineering', 'stage', '重置阶段'],
-    ['foundation-engineering', 'review', null],
-    ['global-baseline', 'review', '重置审阅'],
-  ]) {
-    const work = { path: 'work.json', projectId: 'project', stageId, title: '工程',
-      resetTargets: [{ id: stageId, label: '当前阶段' }] };
-    const snapshot = { current: work, selection: 'selected', project: { path: 'project' },
-      stages: [{ id: stageId, label: '当前阶段' }], workItems: [work] };
-    const review = { id: 'review', workItemPath: work.path, title: '审阅', decision: 'APPROVED', resettable: true };
-    const session = { scope: workshopEditorScope('ui://app-workshop/project-workshop.html', snapshot), snapshot };
-    setWorkshopEditorSelection(session, { stageId, workItemPath: work.path, resetMode, reviewId: review.id });
-    const { get, mount, wait } = await createProjectView({});
-    const calls = [];
-    mount({ snapshot: session.snapshot, projectPath: 'project',
-      callTool: async (name) => { calls.push(name); return { stageId, reviews: [review] }; } });
-    await wait();
-    assert.equal(get('workshop-reset-panel').hidden, !expected);
-    if (expected) {
-      assert.equal(get('workshop-reset-title').textContent, expected);
-      assert.equal(get('workshop-reset-options').hidden, resetMode === 'review');
-      assert.equal(get('workshop-reset-confirm').hidden, true);
-    }
-    const reviewCard = get('workshop-preview-content').children[0];
-    assert.equal(reviewCard.children.some(({ tag }) => tag === 'button'), stageId !== 'foundation-engineering');
-    assert.deepEqual(calls, ['read_app_workshop_stage']);
-    setWorkshopEditorSelection(session, { stageId, workItemPath: 'other.json', resetMode: 'stage' });
-    assert.equal(session.snapshot.editorSelection.resetMode, undefined);
-  }
-});
-
 test('阶段 4 展开历史时才请求已确认设计稿，分页不改变当前预览', async () => {
   const stageId = 'foundation-engineering';
   const work = { path: 'foundation.json', projectId: 'project', stageId, title: '工程' };
@@ -315,7 +187,7 @@ test('阶段 4 展开历史时才请求已确认设计稿，分页不改变当�
 
 test('编辑器严格区分阶段和审阅的重置令牌', async () => {
   const projectPath = 'project';
-  const scope = workshopEditorScope('ui://app-workshop/project-workshop.html', { project: { path: projectPath } });
+  const scope = workshopEditorScope('ui://app-workshop/v2/project-workshop.html', { project: { path: projectPath } });
   const session = { scope, revision: 0 };
   /** 用独立模拟令牌隔离浏览器会话层的授权逻辑。 */
   const dispatch = async (tool) => ({ structuredContent: tool.includes('preview') ? { token: tool } : { reset: true } });

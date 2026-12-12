@@ -50,8 +50,11 @@ const ENTITY_ADVANCE = '用 payload.linkToken 调用 list_v1_entities，核对�
 
 /** 非游戏项目同样提交真实决定并推进到下一产品阶段。 */
 export const advanceWorkshopProjectTool = {
-  name: ADVANCE_PRODUCT, title: '登记非游戏项目阶段确认', description: '读回当前批准的非游戏立项、需求或技术方案决定并推进该项目工作项。',
+  name: ADVANCE_PRODUCT, title: '登记非游戏项目阶段确认', description: '读回已批准的非游戏决定并推进。阶段 1 先完成 Grilling，必传 grillingRef 和本次立项确认的 grillingAfterUserMessageRef。',
   inputSchema: { type: 'object', additionalProperties: false, required: ['projectPath', 'workItemPath', 'decisionRef'], properties: {
+    grillingAfterUserMessageRef: { type: 'string', minLength: 1 },
+    grillingRef: { type: 'object', additionalProperties: false, required: ['path', 'sha256'],
+      properties: { path: { type: 'string' }, sha256: { type: 'string', pattern: '^[a-f0-9]{64}$' } } },
     projectPath: { type: 'string' }, workItemPath: { type: 'string' }, decisionRef: { type: 'object', additionalProperties: false,
       required: ['path', 'sha256'], properties: { path: { type: 'string' }, sha256: { type: 'string', pattern: '^[a-f0-9]{64}$' } } },
   } },

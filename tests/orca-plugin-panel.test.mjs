@@ -8,6 +8,7 @@ function fixture({ hostId = 'local', workspacePath = 'D:/project', contextIds = 
   const calls = [];
   const requests = [];
   const reviewRequests = [];
+  const renewals = [];
   let contextCalls = 0;
   const orca = {
     host: {
@@ -43,16 +44,23 @@ function fixture({ hostId = 'local', workspacePath = 'D:/project', contextIds = 
     outputs: [{ kind: 'image', imageData: `data:image/png;base64,${'a'.repeat(5 * 1024 * 1024)}` }],
     reviews: [{ id: 'review-1', title: '草图' }],
   };
-  const review = { id: 'a'.repeat(64), title: '草图审阅', workspaceIds: ['workspace-1'], uri: 'ui://app-workshop/v2-sketch-review.html' };
+  const review = { id: 'a'.repeat(64), title: '草图审阅', workspaceIds: ['workspace-1'], uri: 'ui://app-workshop/v2/v2-sketch-review.html' };
   const foreign = { ...review, id: 'b'.repeat(64), workspaceIds: ['workspace-2'] };
+  const reviewSnapshot = { title: review.title, projectPath: 'D:/project', workItemPath: '.workflow-control/work-items/registration.json',
+    reviewVersion: 3, decision: 'PENDING', researchContext: { planRef: { path: 'plan.json', sha256: 'a'.repeat(64) } } };
   const runtime = {
-    PROJECT_WORKSHOP_UI: { resourceUri: 'ui://app-workshop/project-workshop.html' },
+    PROJECT_WORKSHOP_UI: { resourceUri: 'ui://app-workshop/v2/project-workshop.html' },
     /** 记录输入，确认只读取当前工作区。 */
     async callAppWorkshopTool(name, args) {
       requests.push({ name, args });
       if (name === 'preview_app_workshop_reset') return { token: 'reset-token' };
       if (name === 'apply_app_workshop_reset') return { reset: true };
+      if (name === 'read_app_workshop_stage' && args.moduleOverview) return { stageId: args.stageId, moduleOverview: [{ workItemPath: reviewSnapshot.workItemPath }] };
       return name === 'read_app_workshop_stage' ? stage : snapshot;
+    },
+    async pendingReviewSnapshot(_session, args) {
+      if (args.reviewId !== 'review-1' || args.workItemPath !== reviewSnapshot.workItemPath) throw new Error('该审阅已变化');
+      return { uri: review.uri, snapshot: { ...reviewSnapshot } };
     },
     readAppWorkshopResource: async () => ({ contents: [{ text: '<p>草图审阅</p>' }] }),
     callScopedWorkshopEditor,
@@ -62,14 +70,15 @@ function fixture({ hostId = 'local', workspacePath = 'D:/project', contextIds = 
       return {
         async list() { return [review, foreign]; },
         async get(path, id) { return path === 'D:/project' && [review, foreign].find((item) => item.id === id); },
+        async renew(...args) { renewals.push(args); },
         async request(record, method, params) {
           reviewRequests.push({ record, method, params });
-          return method === 'snapshot' ? { snapshot: { title: review.title } } : {};
+          return method === 'snapshot' ? { snapshot: { ...reviewSnapshot } } : {};
         },
       };
     },
   };
-  return { orca, calls, requests, snapshot, stage, runtime, review, foreign, reviewRequests };
+  return { orca, calls, requests, snapshot, stage, runtime, review, foreign, reviewRequests, reviewSnapshot, renewals };
 }
 
 test('面板读取当前本机项目，重置确认只能使用本工作区取得的令牌', async () => {
@@ -104,8 +113,11 @@ test('侧栏只展示当前工作区的审阅，由对应会话处理确认与�
   const input = { workspaceHandle, reviewId: setup.review.id };
   const listed = await panel.readReviews(input);
   assert.deepEqual(listed.data, [{ id: setup.review.id, title: setup.review.title }]);
+  await panel.readReviews({ workspaceHandle, activeReviewId: setup.review.id });
+  await panel.readReviews({ workspaceHandle, activeReviewId: setup.foreign.id });
+  assert.deepEqual(setup.renewals, [['D:/project', setup.review.id, 'workspace-1']]);
   assert.deepEqual((await panel.readReview(input)).data, { html: '<p>草图审阅</p>' });
-  assert.deepEqual((await panel.callReview({ ...input, method: 'snapshot', params: {} })).data, { snapshot: { title: '草图审阅' } });
+  assert.deepEqual((await panel.callReview({ ...input, method: 'snapshot', params: {} })).data, { snapshot: setup.reviewSnapshot });
   const confirm = { name: 'submit_v2_sketch_review', arguments: { token: 'fixture' } };
   await panel.callReview({ ...input, method: 'tools/call', params: confirm });
   await panel.callReview({ ...input, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text: '继续' }] } });
@@ -114,6 +126,22 @@ test('侧栏只展示当前工作区的审阅，由对应会话处理确认与�
   await assert.rejects(panel.callReview({ ...foreign, method: 'tools/call', params: confirm }), /原聊天/);
   assert.deepEqual(setup.reviewRequests.map(({ record, method }) => [record.id, method]),
     ['snapshot', 'tools/call', 'ui/message'].map((method) => [setup.review.id, method]));
+});
+
+test('阶段五概览透传并只定位当前项目与审阅轮次的原对话', async () => {
+  const setup = fixture();
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle } = await panel.readWorkshop();
+  const workItemPath = setup.reviewSnapshot.workItemPath;
+  const view = await panel.readWorkshopStage({ workspaceHandle, stageId: 'scene-production', moduleOverview: true });
+  assert.deepEqual(view.data.moduleOverview, [{ workItemPath }]);
+  assert.equal(setup.requests.at(-1).args.moduleOverview, true);
+  const input = { workspaceHandle, workItemPath, reviewId: 'review-1' };
+  assert.equal((await panel.resolvePendingReview(input)).data.reviewId, setup.review.id);
+  setup.reviewSnapshot.reviewVersion += 1;
+  setup.runtime.pendingReviewSnapshot = async () => ({ uri: setup.review.uri, snapshot: { ...setup.reviewSnapshot, reviewVersion: 3 } });
+  await assert.rejects(panel.resolvePendingReview(input), /原聊天重新发起/);
+  await assert.rejects(panel.resolvePendingReview({ ...input, workspaceHandle: 'other' }), /刷新当前项目/);
 });
 
 test('大图预览分片可完整重组并按当前工作区隔离', async () => {

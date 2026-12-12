@@ -1,3 +1,4 @@
+import { workshopResourceUri } from './workshop-ui.mjs';
 import { gameArchitectureTemplate, isGameProject } from './game-project.mjs';
 import { acceptsProjectReview, callProjectReviewTool, frozenPrdDecision, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
 import { posix } from 'node:path';
@@ -9,7 +10,7 @@ import { withWorkshopTabSubmission } from './workshop-review-tabs.mjs';
 export const SHOW_STAGE3_REVIEW = 'show_stage3_review';
 // 独立的资源地址使 Codex 为新卡片载入渲染器，避免复用旧版纯文本界面。
 export const STAGE3_REVIEW_VIEW = 'stage3-review-entities.html';
-export const STAGE3_REVIEW_UI = { resourceUri: `ui://app-workshop/${STAGE3_REVIEW_VIEW}` };
+export const STAGE3_REVIEW_UI = { resourceUri: workshopResourceUri(STAGE3_REVIEW_VIEW) };
 
 /** 审阅范围绑定走查后的实际方案和本栈当前的固定架构模板。 */
 const config = {

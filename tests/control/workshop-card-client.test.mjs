@@ -146,6 +146,34 @@ function continuation() {
     message: '请推进到下一审阅节点。', status: 'registered' };
 }
 
+test('宿主超时不重发消息，结算回执丢失只重试同一凭据', async () => {
+  const { api } = await client();
+  for (const timedOut of [true, false]) {
+    const receipts = [];
+    let messages = 0;
+    const result = await api.deliver(async (method, params) => {
+      if (method === 'ui/message') {
+        messages += 1;
+        if (timedOut) throw new Error('宿主超时');
+        return {};
+      }
+      if (params.name === 'begin_workshop_continuation_delivery') {
+        return { structuredContent: { canSend: true, deliveryId: 'same-ticket' } };
+      }
+      assert.equal(params.name, 'finish_workshop_continuation_delivery');
+      receipts.push(params.arguments);
+      if (receipts.length === 1) throw new Error('结算回执丢失');
+      return { structuredContent: { status: timedOut ? 'delivery-unknown' : 'waiting' } };
+    }, { target: { requestId: 'one' }, message: { content: [] } });
+    assert.equal(messages, 1);
+    assert.equal(receipts.length, 2);
+    assert.deepEqual(receipts[0], receipts[1]);
+    assert.equal(receipts[0].deliveryId, 'same-ticket');
+    assert.equal(receipts[0].result, timedOut ? 'unknown' : 'sent');
+    assert.equal(result.error, timedOut ? '宿主超时' : undefined);
+  }
+});
+
 test('审阅反馈正文保持原文，已登记的续作消息优先于回退文案', async () => {
   const { api } = await client();
   const state = { title: '首关球员可换装', decision: 'REJECTED', feedback: '对比三视图修改prb纹理' };

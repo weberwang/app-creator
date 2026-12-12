@@ -47,6 +47,7 @@
 <body>
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
+    <button id="reload-review" type="button" hidden>重新加载当前审阅</button>
     <article id="review" hidden>
       <p id="review-path" class="review-path"></p>
       <h1 id="title">立项构想审阅</h1>
@@ -128,6 +129,9 @@
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
+    let sourceRequest;
+    let incompleteHistory = false;
+    const reloadReview = document.getElementById('reload-review');
     let busy = false;
     let handoffSent = false;
     let selectedId = null;
@@ -245,7 +249,8 @@
             && /^[a-f0-9]{64}$/.test(value.templateSha256 ?? '');
       }
       if (value.reviewKind !== 'monetization') return true;
-      if (!Array.isArray(value.options) || value.options.length !== 4
+      // 可选模式由服务端统一定义，卡片只校验非空列表、唯一身份及已选项。
+      if (!Array.isArray(value.options) || value.options.length === 0
         || value.options.some((item) => typeof item?.id !== 'string' || !item.id || typeof item?.label !== 'string' || !item.label)
         || new Set(value.options.map((item) => item.id)).size !== value.options.length) return false;
       return value.decision !== 'APPROVED' || value.options.some((item) => item.id === value.selectedId);
@@ -524,14 +529,53 @@
         || [...globalFieldDrafts.values()].some(({ description, original }) => description !== original);
     }
 
+    /** Codex 恢复旧对话时可能将整个工具响应放入一个文本块，只解包一层。 */
+    function unpackReview(result) {
+      if (result?.structuredContent || result?.isError || result?.content?.length !== 1) return result;
+      const block = result.content[0];
+      if (block?.type !== 'text' || typeof block.text !== 'string' || !block.text.trimStart().startsWith('{')) return result;
+      try {
+        const nested = JSON.parse(block.text);
+        if (Array.isArray(nested?.content) && (nested.structuredContent || nested.isError)) return nested;
+      } catch {
+        // 大图或试玩源码可能已被历史记录截断，不能从残片重建可提交的审阅。
+      }
+      return null;
+    }
+
+    /** 只保留重开原卡所需的参数，避免重放上一轮交接或提交操作。 */
+    function bindReviewInput(args) {
+      if (typeof args?.workItemPath !== 'string') return;
+      const routes = [
+        ['conceptPath', 'show_stage1_concept_review'], ['briefPath', 'show_stage2_review'],
+        ['architecturePath', 'show_stage3_review'],
+      ];
+      const route = routes.find(([key]) => typeof args[key] === 'string');
+      if (!route) return;
+      const [path, name] = route;
+      const keys = ['projectPath', 'workItemPath', path];
+      if (path !== 'architecturePath') keys.push('kind');
+      if (path === 'briefPath') keys.push('prototypePath');
+      sourceRequest = { name, arguments: Object.fromEntries(keys.filter((key) => typeof args[key] === 'string')
+        .map((key) => [key, args[key]])) };
+      reloadReview.hidden = !incompleteHistory;
+    }
+
     /** 只接受宿主送达的首份有效审阅结果。 */
     function openResult(result) {
       if (snapshot) return;
+      result = unpackReview(result);
       const next = result?.structuredContent;
       if (result?.isError || !validSnapshot(next)) {
-        elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取立项构想，请重新打开。';
+        incompleteHistory = true;
+        reloadReview.hidden = !sourceRequest;
+        const message = result?.isError && result.content?.find((item) => item.type === 'text')?.text;
+        elements.connection.textContent = typeof message === 'string' && message.length <= 240 && !/^[\s]*[\[{]/u.test(message)
+          ? message : '无法读取完整审阅记录，请重新打开当前阶段的审阅卡。';
         return;
       }
+      incompleteHistory = false;
+      reloadReview.hidden = true;
       snapshot = next;
       prototypeOpened = false;
       diagramOriginalSize = false;
@@ -689,6 +733,8 @@
         window.clearTimeout(pending.timeout);
         if (message.error) pending.reject(new Error(message.error.message || '操作失败。'));
         else pending.resolve(message.result);
+      } else if (message.method === 'ui/notifications/tool-input') {
+        bindReviewInput(message.params?.arguments);
       } else if (message.method === 'ui/notifications/tool-result') {
         openResult(message.params);
       }
@@ -704,6 +750,18 @@
       syncReviewButton();
     });
     elements.approve.addEventListener('click', () => { void submit(); });
+    // 用户明确点击后才从工坊读取当前版本，历史卡本身不会重放操作。
+    reloadReview.addEventListener('click', async () => {
+      if (!incompleteHistory || !sourceRequest || reloadReview.disabled) return;
+      reloadReview.disabled = true;
+      try {
+        openResult(await request('tools/call', sourceRequest));
+      } catch {
+        if (!snapshot) elements.connection.textContent = '重新加载失败，请重试。';
+      } finally {
+        reloadReview.disabled = false;
+      }
+    });
     elements.diagramSize.addEventListener('click', () => {
       if (!snapshot?.reviewDiagram) return;
       diagramOriginalSize = !diagramOriginalSize;
@@ -735,7 +793,7 @@
           protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.4.2' }, appCapabilities: {},
         });
         window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
-        if (!snapshot) elements.connection.textContent = '正在等待立项构想…';
+        if (!snapshot && !incompleteHistory) elements.connection.textContent = '正在等待审阅内容…';
       } catch (error) {
         elements.connection.textContent = `无法连接 Codex：${error.message}`;
       }

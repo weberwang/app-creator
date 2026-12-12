@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { prepareGenerationPrompt, validateGenerationPromptProjection } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { visibleTextBlock, prepareGenerationPrompt, validateGenerationPromptProjection } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { GLOBAL_VISUAL_CONSISTENCY_PROMPT, validateGlobalVisualGenerationRecord } from '../skills/app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
 import { readAppVisualSource } from '../skills/app-workflow-control/scripts/runtime/app-visual-source.mjs';
 import { syntheticDesignPng } from './control/visual-image-fixture.mjs';
@@ -36,7 +36,7 @@ function writeRef(repo, path, content) {
 test('投影保留实际内容与参考作用，内部来源不进入画面，不伪称已发送', () => {
   const result = prepareGenerationPrompt(sample());
   assert.deepEqual(result.issues, []);
-  for (const fragment of ['待处理内容', '字阶和分组', '准确文字：准备材料', '参考图1（身份）：保留品牌图标身份', '输出格式：PNG']) assert.ok(result.prompt.includes(fragment));
+  for (const fragment of ['待处理内容', '字阶和分组', '准确文字：["准备材料"]', '参考图1（身份）：保留品牌图标身份', '输出格式：PNG']) assert.ok(result.prompt.includes(fragment));
   for (const hidden of ['private-product-path', 'private/ref.png', 'logo-ref']) assert.equal(result.prompt.includes(hidden), false);
   assert.deepEqual(Object.keys(result).sort(), ['issues', 'prompt']);
   assert.deepEqual(validateGenerationPromptProjection(sample(), result.prompt), []);
@@ -50,7 +50,7 @@ test('自然语序覆盖明确内容和输出即可，宽高写反或漏文字�
     sections: [{ id: 'shape', origin: 'decision', text: '厚纸剪影，中央十字清晰。' }],
     requiredVisibleText: ['USE'], output: { format: 'PNG', transparentBackground: true, width: 640, height: 480, aspectRatio: '4:3' },
   };
-  const natural = '为背包医疗包制作图标。厚纸剪影，中央十字清晰。保留文字USE。PNG格式，透明背景，尺寸640×480。';
+  const natural = '为背包医疗包制作图标。厚纸剪影，中央十字清晰。PNG格式，透明背景，尺寸640×480。\n' + visibleTextBlock(value.requiredVisibleText);
   assert.deepEqual(validateGenerationPromptProjection(value, natural), []);
   assert.deepEqual(validateGenerationPromptProjection(value, natural.replace('640×480', '宽640像素、高480像素').replace('透明背景', 'transparent background')), []);
   assert.deepEqual(validateGenerationPromptProjection(value, natural.replace('640×480', 'width: 640, height: 480')), []);
@@ -96,6 +96,37 @@ test('拒绝占位、重复身份、互斥边界以及不可能的输出', () =>
   assert.match(outputIssues, /尺寸与比例相互矛盾/);
   value.output = { format: { trim: 1 }, transparentBackground: true };
   assert.ok(prepareGenerationPrompt(value).issues.some((issue) => issue.includes('output.format')));
+});
+
+/** 空清单是明确的无字决定，不能用遗漏字段代替。 */
+test('生图准备要求清单并拒绝与无字要求冲突的绘字指令', () => {
+  const value = sample();
+  delete value.requiredVisibleText;
+  assert.match(prepareGenerationPrompt(value).issues.join(), /requiredVisibleText/);
+  value.requiredVisibleText = [];
+  const { prompt, issues } = prepareGenerationPrompt(value);
+  assert.deepEqual(issues, []);
+  assert.match(prompt, /优先用图形.*\n画面无文字/);
+  assert.deepEqual(validateGenerationPromptProjection(value, prompt), []);
+  assert.ok(validateGenerationPromptProjection(value, prompt + '画面加文字「领取奖励」').length);
+  value.sections[0].text = '画面加文字「领取奖励」';
+  assert.match(prepareGenerationPrompt(value).issues.join(), /清单外文字/);
+  value.sections[0].text = '不要显示「领取奖励」，禁止添加文字“广告”。';
+  assert.deepEqual(prepareGenerationPrompt(value).issues, []);
+});
+
+/** 即使其他位置包含所需子串，也必须逐项匹配清单。 */
+test('准确文字拒绝子串、数字扩展、额外项、删减重复项和空格变化', () => {
+  const value = sample();
+  value.requiredVisibleText = ['领取', '5', ' A ', '领取'];
+  const { prompt } = prepareGenerationPrompt(value);
+  assert.deepEqual(validateGenerationPromptProjection(value, prompt), []);
+  for (const changed of [
+    prompt.replace('领取', '领取奖励'), prompt.replace('"5"', '"50"'),
+    prompt.replace(' A ', 'A'), prompt.replace(',"领取"]', ']'),
+    prompt.replace(',"领取"]', ',"领取","额外"]'), '另加「其他」\n' + prompt,
+    prompt.replace('优先用图形', '禁止用图形'),
+  ]) assert.ok(validateGenerationPromptProjection(value, changed).length, changed);
 });
 
 test('准确文字与避免项逐字冲突时拒绝，近似文案不作语义推断', () => {
@@ -182,7 +213,7 @@ test('App 实际来源校验已声明的制作片段，未声明时不增加生�
   };
   const read = (value) => readAppVisualSource(repo, writeRef(repo, 'source.json', value), { projectId: 'project', stack: 'flutter' }, { file, validateBrief() {} });
   assert.doesNotThrow(() => read(source));
-  source.prompt = '为帮助用户辨认当前任务生成App 页面效果图。使用者需要快速识别待处理内容。突出当前任务，次要信息通过字阶和分组区分。保留品牌图标身份，文字“准备材料”，允许探索页面布局，避免虚构数据。PNG格式，不透明背景。';
+  source.prompt = '为帮助用户辨认当前任务生成App 页面效果图。使用者需要快速识别待处理内容。突出当前任务，次要信息通过字阶和分组区分。保留品牌图标身份，允许探索页面布局，避免虚构数据。PNG格式，不透明背景。\n' + visibleTextBlock(input.requiredVisibleText);
   assert.doesNotThrow(() => read(source));
   source.prompt = source.prompt.replace('突出当前任务', '展示内容');
   assert.throws(() => read(source), /遗漏制作内容/);
@@ -222,7 +253,7 @@ test('游戏生成记录同时校验实际投影与现有不可变全局约束',
     style_reference_inputs: ['anchor.png'], global_visual_consistency_prompt: GLOBAL_VISUAL_CONSISTENCY_PROMPT, style_drift_policy: 'forbid',
     full_prompt: `${prepareGenerationPrompt(input).prompt}\n${GLOBAL_VISUAL_CONSISTENCY_PROMPT}`, prompt_sent: true, consistency_status: 'passed', consistency_evidence: 'evidence.png', generationInputs: input };
   assert.deepEqual(validateGlobalVisualGenerationRecord(record, { baseline }), []);
-  record.full_prompt = record.full_prompt.replace('准确文字：准备材料', '准确文字：其他');
+  record.full_prompt = record.full_prompt.replace('准确文字：["准备材料"]', '准确文字：["其他"]');
   assert.ok(validateGlobalVisualGenerationRecord(record, { baseline }).some((issue) => issue.includes('准备材料')));
   delete record.generationInputs;
   assert.deepEqual(validateGlobalVisualGenerationRecord(record, { baseline }), []);

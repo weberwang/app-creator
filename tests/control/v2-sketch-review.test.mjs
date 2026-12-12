@@ -82,6 +82,7 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
     targetId: 'sketch:loading', revision: imageGeneration.revision });
   const job = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: generation.requestId });
   assert.equal(job.target.sketchId, 'loading');
+  assert.match(job.promptInstructions, /优先用图形.*数值、位置和次数.*画面无文字/);
   const sketchReview = reviews.find(({ title }) => title === '多状态草图审阅');
   assert.equal(sketchReview.decision, 'APPROVED');
   const reset = await callAppWorkshopTool('preview_app_workshop_review_reset', {

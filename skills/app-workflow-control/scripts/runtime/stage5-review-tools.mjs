@@ -1,9 +1,12 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { workshopResourceUri } from './workshop-ui.mjs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
+import { bindingFor, currentDecision, currentSlot, digest, HASH, imageType, readReferenced, slotKey, slotPath } from './stage5-review-records.mjs';
+import { validateBreakdownCard } from './v4-model-breakdown.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { loadWork } from './workflow.mjs';
@@ -15,15 +18,14 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import {
   animationCardState, exportV4Animation, loadV4Animation, normalizeV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
 } from './v4-frame-animation.mjs';
-
 /** 阶段 5 的通用入口和 V3 两个独立送审入口。 */
 export const STAGE5_REVIEW_SHOW = 'show_stage5_review';
 const SHOW_EVIDENCE = 'show_workflow_evidence_review';
 const READ_EVIDENCE = 'read_workflow_evidence_review';
-export const STAGE5_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage5-review.html' };
-export const V3_REVIEW_UI = { resourceUri: 'ui://app-workshop/v3-review.html' };
-export const V4_ASSET_UI = { resourceUri: 'ui://app-workshop/v4-asset-review.html' };
-export const V4_ANIMATION_UI = { resourceUri: 'ui://app-workshop/v4-frame-animation.html' };
+export const STAGE5_REVIEW_UI = { resourceUri: workshopResourceUri('stage5-review.html') };
+export const V3_REVIEW_UI = { resourceUri: workshopResourceUri('v3-review.html') };
+export const V4_ASSET_UI = { resourceUri: workshopResourceUri('v4-asset-review.html') };
+export const V4_ANIMATION_UI = { resourceUri: workshopResourceUri('v4-frame-animation.html') };
 const SHOW_ASSETS = 'show_v4_asset_review';
 const SHOW_ANIMATION = 'show_v4_frame_animation_review';
 const V3_SHOW = {
@@ -36,13 +38,12 @@ const IMAGE = 'read_stage5_review_image';
 const MODEL = 'read_stage5_review_model';
 const FRAME = 'read_v4_animation_frame';
 const EXPORT_ANIMATION = 'export_v4_animation_atlas';
-const HASH = /^[a-f0-9]{64}$/;
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const KINDS = {
   V1: ['module-plan', 'display-requirements', 'blockout'],
   V2: ['formal-design'],
   V3: ['decomposition', 'layout', 'native-handoff'],
-  V4: ['asset-review', 'integration-review', 'frame-animation'],
+  V4: ['model-breakdown', 'asset-review', 'integration-review', 'frame-animation'],
   V5: ['runtime-acceptance'],
 };
 const EVIDENCE_STAGES = {
@@ -72,7 +73,7 @@ export function stage5ReviewResource(name) {
 export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: '展示工作项当前阶段的审阅内容。V1 module-plan 首项展示模块设计图。V3 拆解和布局用各自的专用工具。',
+    description: '展示工作项当前阶段的审阅内容。V1 module-plan 首项展示模块设计图。V3 拆解和布局用各自的专用工具。V4 新制模型在建模前用 model-breakdown 整卡确认参考视图和部件拆解。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -168,11 +169,6 @@ export const stage5ReviewTools = [
   },
 ];
 
-/** 以文件内容计算引用身份，避免将路径存在视为文件未变化。 */
-function digest(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
 /** 限制项目根为已经存在的实际目录。 */
 function projectRoot(path) {
   if (typeof path !== 'string' || !isAbsolute(path) || !existsSync(path) || !lstatSync(path).isDirectory()) {
@@ -187,44 +183,6 @@ function text(value, label, max = 1000) {
     throw new WorkflowError(`${label}必须是长度不超过 ${max} 的非空文本`);
   }
   return value;
-}
-
-/** 检查一次读取的实际字节和引用摘要，并限制图片大小。 */
-function readReferenced(repo, ref, label, limit) {
-  if (!ref || typeof ref !== 'object' || Array.isArray(ref) || !HASH.test(ref.sha256 ?? '')) {
-    throw new WorkflowError(`${label}必须包含路径和 SHA-256`);
-  }
-  const path = repoPath(repo, ref.path, label);
-  if (!existsSync(path.absolute) || !lstatSync(path.absolute).isFile()) throw new WorkflowError(`${label}不存在或不是普通文件`);
-  const size = lstatSync(path.absolute).size;
-  if (!size || (limit && size > limit)) throw new WorkflowError(`${label}为空或超出允许大小`);
-  if (!limit) {
-    // 录屏或模型可能比卡片图片大，只流式核验其摘要，无需把整个工件装入内存。
-    const fd = openSync(path.absolute, 'r');
-    try {
-      const hash = createHash('sha256');
-      const buffer = Buffer.alloc(256 * 1024);
-      let count;
-      while ((count = readSync(fd, buffer, 0, buffer.length, null))) hash.update(buffer.subarray(0, count));
-      if (hash.digest('hex') !== ref.sha256) throw new WorkflowError(`${label}内容已变化`);
-    } finally {
-      closeSync(fd);
-    }
-    return { path: path.relative, sha256: ref.sha256 };
-  }
-  const bytes = readFileSync(path.absolute);
-  if (!bytes.length || (limit && bytes.length > limit) || digest(bytes) !== ref.sha256) throw new WorkflowError(`${label}内容已变化或超出允许大小`);
-  return { path: path.relative, sha256: ref.sha256, bytes };
-}
-
-/** 只接受可由宿主直接显示的真实位图格式。 */
-function imageType(bytes) {
-  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
-  // 动画素材的审阅可播放 GIF，同时在清单中关联正式图集和时序报告。
-  if (bytes.length >= 14 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6))) return 'image/gif';
-  throw new WorkflowError('审阅图片必须是 PNG、JPEG、WebP 或 GIF');
 }
 
 /** 从当前清单读取并检查 GLB，导出的其他引擎格式仍作为关联工件。 */
@@ -313,6 +271,7 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   // 首项固定为总图，沿用卡片默认预览及提交时的工件摘要核验。
   if (manifest.kind === 'module-plan' && (manifest.mode !== 'all' || items[0].id !== 'module-design-diagram' || !items[0].hasImage
     || !items[0].artifacts?.some(({ path }) => /\.drawio$/i.test(path)))) throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
+  if (manifest.kind === 'model-breakdown') validateBreakdownCard(repo, work, manifest);
   const dedicatedV3 = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (dedicatedV3 && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {
     throw new WorkflowError('V3 拆解或布局必须分批整组审阅，并提供当前标注图');
@@ -368,53 +327,6 @@ function readReviewChildren(repo, children, seen, verifyFiles) {
     const artifacts = reviewArtifacts(repo, child, verifyFiles);
     return { id, title, description, descriptionHtml: renderWorkshopMarkdown(description), ...(artifacts && { artifacts }) };
   });
-}
-
-/** 当前审阅栏位只由工作项、证据轮次、类别和用户指定的审阅标识决定。 */
-function slotKey(binding) {
-  return digest(Buffer.from(JSON.stringify({ workItemPath: binding.workItemPath, workItemId: binding.workItemId,
-    evidenceRoot: binding.evidenceRoot, stage: binding.stage, kind: binding.kind, reviewId: binding.reviewId })));
-}
-
-/** 在当前工作项证据目录定位内部审阅记录，避免用户选择记录路径。 */
-function slotPath(binding) {
-  return `${binding.evidenceRoot}/stage5-card-reviews/${slotKey(binding)}.json`;
-}
-
-/** 从清单和工作项创建用于登记或校验的固定身份。 */
-function bindingFor(repo, workItemPath, work, ref, manifest) {
-  return { schemaVersion: '1.0', repo, workItemPath, workItemId: work.workItemId,
-    evidenceRoot: repoPath(repo, work.evidenceRoot, '工作项证据目录').relative,
-    stage: manifest.stage, kind: manifest.kind, reviewId: manifest.reviewId, manifestRef: ref };
-}
-
-/** 仅当记录绑定当前工作项和清单时才显示已有决定。 */
-function currentSlot(binding) {
-  const target = repoPath(binding.repo, slotPath(binding), '审阅状态');
-  if (!existsSync(target.absolute)) return null;
-  const slot = readJson(binding.repo, target.relative, '审阅状态');
-  if (slot?.schemaVersion !== '1.0' || slot.slotKey !== slotKey(binding)
-    || typeof slot.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(slot.generation)) {
-    throw new WorkflowError('阶段 5 审阅状态格式或身份无效');
-  }
-  return slot.manifestRef?.path === binding.manifestRef.path && slot.manifestRef?.sha256 === binding.manifestRef.sha256
-    && slot.decompositionDecisionRef?.sha256 === binding.decompositionDecisionRef?.sha256 ? slot : null;
-}
-
-/** 当决定文件和登记项都存在时复核其摘要与所有关联身份。 */
-function currentDecision(binding, slot) {
-  if (!slot?.decisionRef) return null;
-  const file = readReferenced(binding.repo, slot.decisionRef, '阶段 5 用户决定', 1024 * 1024);
-  let record;
-  try { record = JSON.parse(file.bytes); } catch { throw new WorkflowError('阶段 5 用户决定格式无效'); }
-  if (record.schemaVersion !== '1.0' || record.slotKey !== slot.slotKey || record.generation !== slot.generation
-    || record.workItemId !== binding.workItemId || record.stage !== binding.stage || record.kind !== binding.kind
-    || record.manifestRef?.path !== binding.manifestRef.path || record.manifestRef?.sha256 !== binding.manifestRef.sha256
-    || record.decompositionDecisionRef?.sha256 !== binding.decompositionDecisionRef?.sha256
-    || !['APPROVED', 'REJECTED'].includes(record.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) {
-    throw new WorkflowError('阶段 5 用户决定与当前审阅不匹配');
-  }
-  return record;
 }
 
 /** 返回审阅项投影和真实决定，令牌仅供对应卡片使用。 */
@@ -865,6 +777,7 @@ async function submit(args, signal) {
       workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
       manifestRef: current.manifestRef, decision: args.decision, userMessageRef: `codex-panel:${randomUUID()}`,
       submittedAt: new Date().toISOString(),
+      ...(current.kind === 'model-breakdown' && { workItemPath: current.workItemPath }),
       ...(current.decompositionDecisionRef && { decompositionDecisionRef: current.decompositionDecisionRef }),
       ...(changes.length ? { changes } : {}),
       ...(exportRef && { exportRef }),

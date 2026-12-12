@@ -6,6 +6,7 @@ import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from 
 import { productionIdentity } from './production-scope.mjs';
 import { assertFinalizedModuleEntityReview, entityReviewDesignSha256, moduleReviewEntities } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
+import { assertProductProjectReady } from './product-stage-gates.mjs';
 
 /** 只有正式阶段 4 建立全局契约，本地轻量修复继续使用已有依据。 */
 export function needsFoundationData(work) {
@@ -149,6 +150,8 @@ export function assertModuleGlobalData(repo, work, plan) {
   if (!sameFoundation(work, foundation) || foundation.globalState !== 'COMPLETE') {
     throw new WorkflowError('V1 全局数据来源须为同项目、同架构且已完成的基础工程', 'GLOBAL_DATA_REQUIRED');
   }
+  // 引用全局实体时仍须确认来源基础工程绑定当前项目方案。
+  assertProductProjectReady(repo, foundation);
   const { plan: global } = assertFrozenFoundationData(repo, foundation);
   const entities = moduleReviewEntities(global);
   // 使用审阅卡已提供的实体摘要，证据目录和无关实体的变化无需刷新模块方案。

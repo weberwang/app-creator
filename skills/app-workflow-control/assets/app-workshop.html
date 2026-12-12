@@ -83,10 +83,9 @@
 <!-- WORKSHOP_IMAGE_GENERATION -->
 <script>
   /** 使用宿主提供的快照和编辑器入口挂载项目工坊。 */
-  function mountProjectWorkshop({ callTool, projectPath, snapshot, sendMessage, onPlatformResultOpened,
-    editorPreview = window.workshopEditorPreview }) {
-    editorPreview?.setSession?.(snapshot);
+  function mountProjectWorkshop({ callTool, rawRequest, projectPath, snapshot, sendMessage, onPlatformResultOpened }) {
     const root = document.getElementById('app-workshop');
+    const inlineReview = window.mountWorkshopInlineReview?.({ root, rawRequest, onClose: () => { void refresh(); } });
     const elements = {
       notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
       warnings: document.getElementById('workshop-warnings'),
@@ -117,7 +116,7 @@
       resetFiles: document.getElementById('workshop-reset-files'),
       resetWarnings: document.getElementById('workshop-reset-warnings'),
     };
-    const statusLabels = { current: '当前阶段', completed: '已完成', active: '进行中', blocked: '受阻', pending: '尚无记录' };
+    const statusLabels = { current: '当前阶段', completed: '已完成', stale: '需重新确认', active: '进行中', blocked: '受阻', pending: '尚无记录' };
     const stageButtons = new Map();
     let currentData = null;
     let selectedStageId = '';
@@ -142,16 +141,6 @@
     let reviewResetButton = null;
     let disposeImages = () => {};
     elements.resetPanel.hidden = true;
-
-    /** 保留当前项目浏览层级，供独立编辑器定位同一张审阅。 */
-    function rememberSelection() {
-      editorPreview?.setSelection({
-        ...(selectedStageId && { stageId: selectedStageId }),
-        ...(selectedStageId === 'scene-production' && selectedModulePath && { workItemPath: selectedModulePath }),
-        ...(selectedStageId === 'scene-production' && selectedVisualStage && { visualStage: selectedVisualStage }),
-        ...(selectedReviewId && { reviewId: selectedReviewId }),
-      });
-    }
 
     /** 预览及执行期间锁定表单和工作项选择，结果始终对应用户确认的范围。 */
     function setResetBusy(value) {
@@ -215,29 +204,9 @@
         stageLabel: item.resetTargets.find(({ id }) => id === targetStage).label };
     }
 
-    /** 预览卡将具体重置目标交给编辑器，编辑器只打开表单，仍须手动预览和确认。 */
-    async function openReset(target, trigger) {
+    /** 打开当前工坊中的重置表单，操作仍须预览和确认。 */
+    async function openReset(target) {
       if (resetBusy || !target?.workItemPath) return;
-      if (editorPreview) {
-        setResetBusy(true);
-        trigger?.setAttribute('aria-busy', 'true');
-        elements.notice.classList.remove('is-error');
-        elements.notice.textContent = '正在打开重置表单…';
-        try {
-          const opened = await editorPreview.openEditor({
-            stageId: selectedStageId, workItemPath: target.workItemPath,
-            ...(selectedVisualStage && selectedStageId === 'scene-production' && { visualStage: selectedVisualStage }),
-            ...(target.targetStage ? { resetMode: 'stage' } : { resetMode: 'review', reviewId: target.id }),
-          });
-          elements.notice.textContent = opened?.opened ? '请在工坊编辑器中填写重置原因。'
-            : opened?.message || '未能打开工坊编辑器，请重试。';
-          if (!opened?.opened) elements.notice.classList.add('is-error');
-        } finally {
-          trigger?.setAttribute('aria-busy', 'false');
-          setResetBusy(false);
-        }
-        return;
-      }
       closeReset();
       resetTarget = target;
       elements.resetTitle.textContent = target.targetStage ? '重置阶段' : '重置审阅';
@@ -383,7 +352,6 @@
         || activeReviews.find(({ decision }) => decision === 'PENDING')
         || activeReviews.find(({ decision }) => decision === 'REJECTED') || activeReviews[0];
       selectedReviewId = selected?.id || '';
-      rememberSelection();
       elements.reviewTabs.hidden = activeReviews.length < 2;
       reviewResetButton = null;
       for (const review of activeReviews) {
@@ -418,7 +386,7 @@
         button.setAttribute('data-workshop-preview-control', '');
         button.disabled = resetBusy;
         button.setAttribute('aria-label', `重置${selected.title}`);
-        button.addEventListener('click', () => { void openReset(selected, button); });
+        button.addEventListener('click', () => { void openReset(selected); });
         card.append(button);
         reviewResetButton = button;
       } else if (selected.resetReason) {
@@ -637,27 +605,16 @@
       button.textContent = '正在打开…';
       const version = previewVersion;
       try {
-        const { workItemPath, visualStage } = item;
+        const { workItemPath } = item;
         const reviewId = review.id;
-        const data = editorPreview
-          ? await editorPreview.openEditor({ stageId: 'scene-production', workItemPath, reviewId,
-            ...(visualStage && { visualStage }), openReview: true })
-          : await callTool('open_workshop_pending_review', { projectPath, workItemPath, reviewId });
-        if (version !== previewVersion) return;
-        // 本机编辑器保留可点的回退入口，浏览器启动失败也能打开已核准的同一张卡。
-        if (!data?.opened && !editorPreview && data?.url) {
-          const url = new URL(data.url);
-          if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && !url.username && !url.password) {
-            const fallback = makeElement('a', '', '打开审阅卡链接');
-            fallback.href = url.href;
-            fallback.target = '_blank';
-            fallback.rel = 'noopener noreferrer';
-            elements.previewStatus.textContent = '浏览器未自动打开。';
-            elements.previewStatus.append(' ', fallback);
-            return;
-          }
+        if (window.workshopOrcaNative && window.openWorkshopOrcaReview) {
+          return await window.openWorkshopOrcaReview(callTool, { projectPath, workItemPath, reviewId },
+            elements.previewStatus, () => version === previewVersion);
         }
-        if (!data?.opened) throw new Error(data?.message || '审阅卡暂时无法打开，请刷新后重试。');
+        // 旧卡片或脚本加载失败时只提示刷新，不能据此切换到本机网页。
+        if (!inlineReview || !snapshot.editorSession) throw new Error('卡内审阅未就绪，请重新打开工坊。');
+        const data = await callTool('open_workshop_inline_review', { editorId: snapshot.editorSession, workItemPath, reviewId });
+        if (version === previewVersion) inlineReview.open(data);
       } catch (error) {
         if (version === previewVersion) elements.previewStatus.textContent = error.message || '审阅卡暂时无法打开，请重试。';
       } finally {
@@ -759,7 +716,6 @@
         renderModuleTabs();
       }
       renderStageHeading(stage);
-      rememberSelection();
       renderStageReset();
       try {
         const args = { stageId, projectPath };
@@ -882,7 +838,7 @@
     elements.resetEngineeringFiles.addEventListener('change', invalidateResetPreview);
     elements.resetPreview.addEventListener('click', () => { void previewReset(); });
     elements.resetConfirm.addEventListener('click', () => { void confirmReset(); });
-    elements.stageReset.addEventListener('click', () => { void openReset(stageResetTarget(), elements.stageReset); });
+    elements.stageReset.addEventListener('click', () => { void openReset(stageResetTarget()); });
     elements.moduleOverviewBack.addEventListener('click', showModuleOverview);
     elements.designHistory.addEventListener('toggle', () => {
       if (elements.designHistory.open && !historyPage && !historyFailedPage) void loadDesignHistory(1);

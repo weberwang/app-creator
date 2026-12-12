@@ -1,5 +1,7 @@
 import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
-import { assertGameProjectReady, assertGameArchitectureStructure, assertGameGrilling, assertGameMount } from './game-project.mjs';
+import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount } from './game-project.mjs';
+import { assertProductProjectReady, assertProjectReady } from './product-stage-gates.mjs';
+import { assertReleaseIntegration } from './release-integration.mjs';
 import { existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { assertModuleRuntimeCoverage, readModulePlan } from './module-plan.mjs';
@@ -168,7 +170,7 @@ export function collectWorkReferencePaths(work, repo) {
   const collect = (reference) => {
     if (typeof reference?.path === 'string' && reference.path.trim()) paths.push(reference.path);
   };
-  for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'foundationVisualRef', 'globalDataRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'integrationScopeRef', 'integrationEvidenceRef', 'productionScopeRef', 'imageRoutesRef', 'gameProjectRef']) {
+  for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'foundationVisualRef', 'globalDataRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'integrationScopeRef', 'integrationEvidenceRef', 'productionScopeRef', 'imageRoutesRef', 'gameProjectRef', 'productProjectRef', 'finalIntegrationRef']) {
     collect(work[name]);
   }
   for (const reference of Object.values(work.visual?.reviews ?? {})) collect(reference);
@@ -522,13 +524,18 @@ export function requiresProtectedActionApproval(work, to) {
 }
 
 /** 校验工作项阶段、对象类型、拷问、基线及审批的共同迁移边界。 */
-export function assertTransitionInputs(repo, work, to) {
+export function assertTransitionInputs(repo, work, to, inspectFunctionSource) {
   if (GAME_STACKS.includes(work.stack) && work.workItemType === 'PROJECT' && !['INTAKE', 'BLOCKED', 'COMPLETE', 'RETURN'].includes(to)) {
     throw new WorkflowError('游戏项目阶段须通过 game-stage 命令推进');
   }
+  if (work.workItemType === 'PROJECT' && !GAME_STACKS.includes(work.stack)
+    && ['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASING'].includes(to)) {
+    throw new WorkflowError('产品项目须通过 advance_workshop_project_review 推进');
+  }
   // 前置批次可先规划；实际进入生产后必须持续绑定已完成的冻结来源。
   if (['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'COMPLETE'].includes(to)) {
-    assertGameProjectReady(repo, work, verifyFoundation);
+    assertProjectReady(repo, work, verifyFoundation);
+    assertReleaseIntegration(repo, work, inspectFunctionSource);
     assertProductionDependencies(repo, work, inspectProductionDependencySource);
   }
   requireOneOf(to, Object.keys(TRANSITIONS).concat(['RETURN']), '目标全局状态');
@@ -547,6 +554,7 @@ export function assertTransitionInputs(repo, work, to) {
 
 /** 已完成基础工程仍须保有有效的执行记录与通过证据。 */
 export function verifyFoundation(repo, work) {
+  assertProductProjectReady(repo, work);
   const { pack } = inspectExecution(repo, work, { requireComplete: true });
   assertFoundationDesignPack(repo, work, pack);
   assertReadyToPass(repo, work);
@@ -773,6 +781,7 @@ function assertReleaseResult(repo, work) {
     schemaVersion: VERSION, status: 'PASS', workItemId: work.workItemId, stack: work.stack,
     stageId: work.stageId, actionId: work.action.actionId, target: work.action.target,
     userMessageRef: approval.userMessageRef,
+    ...(work.finalIntegrationRef && { finalIntegrationSha256: work.finalIntegrationRef.sha256 }),
   })) {
     if (result[field] !== expected) throw new WorkflowError(`Release Result.${field} 未绑定当前已批准发布`);
   }

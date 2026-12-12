@@ -17,6 +17,7 @@ const WORK_FIELDS = new Set([
   'workflowMode', 'releaseIntent', 'planningRef', 'integrationPurpose', 'integrationScopeRef', 'integrationEvidenceRef',
   'productionScopeRef', 'productionBatchId', 'productionDependencies', 'imageRoutesRef',
   'gameStageRefs', 'gameReturnReason', 'gameProjectRef', 'gameMount', 'gameGrillingRef',
+  'productProjectRef', 'finalIntegrationRef',
 ]);
 
 /** 确认值为非空字符串，错误中保留可定位字段名。 */
@@ -219,6 +220,18 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (!work.gateStatus || typeof work.gateStatus !== 'object') throw new WorkflowError('Work Item.gateStatus 必须记录 F0–F4');
   for (const gate of GATES) requireOneOf(work.gateStatus[gate], ['PASS', 'FAIL', 'NOT_RUN'], `gateStatus.${gate}`);
   validateGameFields(work, repo);
+  // 生产基线和发布依据必须固定为单一版本，不能仅凭同名路径放行。
+  for (const field of ['productProjectRef', 'finalIntegrationRef']) {
+    const ref = work[field];
+    if (ref === undefined) continue;
+    const applicable = field === 'productProjectRef' ? !GAME_STACKS.includes(work.stack) && work.workItemType !== 'PROJECT'
+      : work.workItemType === 'RELEASE' && work.releaseIntent === 'publish';
+    if (!applicable || !/^[a-f0-9]{64}$/.test(ref?.sha256 ?? '') || Object.keys(ref).some((key) => !['path', 'sha256'].includes(key))) {
+      throw new WorkflowError(`${field} 必须适用于当前任务且绑定有效 SHA-256`);
+    }
+    requireText(ref.path, field);
+    if (repo) repoPath(repo, ref.path, field);
+  }
   for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'foundationVisualRef', 'foundationDesignPreviewRef', 'imageRoutesRef', 'gameProjectRef', 'gameGrillingRef', 'globalDataRef']) {
     const ref = work[name];
     if (ref !== undefined && ref !== null) {

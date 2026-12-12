@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { visibleTextBlock } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,12 +33,12 @@ test('V4 正式生图拒绝风格代替原图、附件错绑和生成画布误�
     region: { id: 'action-icon', bounds: { x: 100, y: 100, width: 40, height: 32 }, requiresDetail: true },
     runtimePath: 'icon.png', runtimeSize: { width: 40, height: 32 },
     generationInputs: {
-      artifact: { kind: '蓝色按钮图标', purpose: '主操作' }, mode: 'reproduce',
+      artifact: { kind: '蓝色按钮图标', purpose: '主操作' }, mode: 'reproduce', requiredVisibleText: [],
       sections: [{ id: 'shape', origin: 'fact', text: '保留倾斜角度' }],
       references: [original, detail], preserve: ['保留深蓝轮廓'],
     },
     actualReferenceInputs: [referenceTarget, freeze('local.png')],
-    prompt: '为主操作制作蓝色按钮图标。按冻结稿重建部件，对照局部转折。保留倾斜角度，保留深蓝轮廓。',
+    prompt: '为主操作制作蓝色按钮图标。按冻结稿重建部件，对照局部转折。保留倾斜角度，保留深蓝轮廓。\n' + visibleTextBlock([]),
   };
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({ dimension, status: 'PASS', evidenceRef: 'v2-review.json' }));
   const antiAiChecks = ['structure-fidelity', 'intentional-detail', 'material-lighting', 'series-consistency', 'ui-specificity', 'product-character', 'edge-quality', 'integration-cohesion'].map((id) => ({ id, status: 'PASS', evidenceRef: 'v2-review.json' }));

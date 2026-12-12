@@ -1,3 +1,4 @@
+import { workshopResourceUri } from './workshop-ui.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
@@ -9,7 +10,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 
 /** 卡片资源及仅由持有本卡凭据的界面发起的操作。 */
-export const GAME_BALANCE_UI = { resourceUri: 'ui://app-workshop/game-balance.html' };
+export const GAME_BALANCE_UI = { resourceUri: workshopResourceUri('game-balance.html') };
 export const OPEN_GAME_BALANCE = 'show_game_balance';
 export const PREVIEW_GAME_BALANCE = 'preview_game_balance';
 export const EXPORT_GAME_BALANCE = 'export_game_balance';

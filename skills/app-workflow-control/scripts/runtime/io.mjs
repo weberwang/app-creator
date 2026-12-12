@@ -92,16 +92,21 @@ export function requireFile(repo, value, label = '证据文件') {
 }
 
 /** 对输出路径执行同一边界检查，并在不存在时创建必要父目录。 */
-export async function atomicWriteJson(repo, value, data) {
+export async function atomicWriteJson(repo, value, data, { maxBytes, label = 'JSON 文件' } = {}) {
   const { mkdirSync, openSync, closeSync, writeFileSync, renameSync, unlinkSync } = await import('node:fs');
   const target = repoPath(repo, value, '写入路径');
+  // 限额与实际写入复用同一份序列化结果，计入缩进、换行和多字节字符，超限不触碰原文件。
+  const content = `${JSON.stringify(data, null, 2)}\n`;
+  if (maxBytes !== undefined && Buffer.byteLength(content, 'utf8') > maxBytes) {
+    throw new WorkflowError(`${label}超过大小上限，原文件已保留`, 'WRITE_FAILED');
+  }
   mkdirSync(dirname(target.absolute), { recursive: true });
   ensureNoSymlinkEscape(repo, target.absolute, '写入路径');
   const temporary = `${target.absolute}.${process.pid}.tmp`;
   let fd;
   try {
     fd = openSync(temporary, 'wx', 0o600);
-    writeFileSync(fd, `${JSON.stringify(data, null, 2)}\n`);
+    writeFileSync(fd, content);
     closeSync(fd);
     fd = undefined;
     renameSync(temporary, target.absolute);

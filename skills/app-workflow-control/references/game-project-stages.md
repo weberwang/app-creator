@@ -1,5 +1,7 @@
 # 从零游戏的阶段记录
 
+阶段 1–2 按 [B 立项与产品判定](../../app-creator-workflow/references/decision-b.md)区分游戏和非游戏路径。盈利选择、流程图或主要路径变化时，先核对哪些决定仍然有效。
+
 `init --type PROJECT --stack <游戏栈> --id <ID> --objective <构想>` 从阶段 1 启动。已建工程的局部任务按实际阶段选择工作项类型。从零项目的阶段 1–3 沿用同一个 PROJECT。阶段 1 的玩法题材构想确认后做一次 Grilling，阶段 2 逐项确认 GDD 和持续游玩设计后试玩完整 HTML 循环，阶段 3 完成[游戏技术方案与下游交接](../../app-creator-workflow/references/game-architecture.md#stage-3-technical-plan)，登记固定架构模板。
 
 `game-stage --work-item <PROJECT路径> --spec <阶段记录.json>` 一次提交当前阶段。三份记录均填写 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和数字 `stage`。文件引用为 `{path, sha256}`，路径相对项目根，摘要取实际非空文件。内联说明引用为 `{inline: true, sha256}`，直接沿用卡片返回的引用，最终构想使用对应的 `approval.targetRef`。人工确认写 `{decision: "APPROVED", targetRef, userMessageRef, userText}`，保留真实答复原文。
@@ -7,12 +9,16 @@
 | 阶段 | 记录字段 |
 | --- | --- |
 | 1 | `conceptRef` 最终构想、`approval` 初次人工确认、`grillingRef` 同一工作项的 CLOSED 决定记录、`grillingAfterUserMessageRef` 绑定初次决定。构想实质变化时加 `finalApproval` 指向最终构想。 |
-| 2 | `productRef` 产品定义、`prototypeRef` 可玩原型入口或候选文件、`gameLoop` 的 `start/action/resolution/feedback/result`，适用时记录重试或继续，`approval` 指向当前原型。`gddReviews` 以本节八个 `kind` 为键记录各项完整 `approval`。盈利模式经工坊卡片选择时，另填 `monetizationReview`。 |
+| 2 | `productRef` 产品定义、`prototypeRef` 可玩原型入口或候选文件、`gameLoop` 的 `start/action/resolution/feedback/result`，适用时记录重试或继续，`approval` 指向当前原型。`gddReviews` 以本节八个 `kind` 为键记录各项完整 `approval`。`monetizationReview` 必填，记录本版当前有效的盈利模式卡片确认，包括「本版暂无商业化」。 |
 | 3 | `architectureRef` 引用走查完成的技术方案，`approval` 指向用户确认的方案，另填 `templateVersion` 和发行模板文件的 `templateSha256`。模块、接口、数据权威、运行与显示、风险、预算和交接均记录在方案文件。 |
 
 <a id="stage-1-concept-review"></a>
 
 ## 阶段 1 审阅卡片
+
+游戏与非游戏共用立项 Grilling。将已关闭的记录保存为独立 JSON，包含 `schemaVersion`、`workItemId`、`status: "CLOSED"`、走查答复的 `userMessageRef` 和非空 `decisions`。每项填写 `question`、`answer` 和实际答复的 `userMessageRef`，不能重复使用立项批准消息。走查仍有未决问题时暂停推进。
+
+非游戏项目调用 `advance_workshop_project_review` 登记立项时，除 `projectPath`、`workItemPath`、当前卡片的 `decisionRef` 外，传入走查记录的 `grillingRef`（路径和 SHA-256）及立项确认的 `grillingAfterUserMessageRef`（卡片返回的 `approval.userMessageRef`）。若修改构想，重新确认并按新确认核对走查。立项、走查、需求与技术方案共同构成生产基线。重审后需按新基线重新登记受影响的生产任务，禁止原地替换旧引用。
 
 没有具体设定时，先按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套原创玩法与题材构想，直接用本卡供用户检查和修改。
 
@@ -26,11 +32,13 @@
 
 ## 阶段 2 审阅卡片
 
+游戏的每项 GDD 决定和非游戏的每项 PRD 决定均绑定本版盈利模式卡片。更换盈利模式决定后，重新逐项确认 GDD 或 PRD，游戏还须重新确认持续游玩设计与完整循环试玩。只调整其他产品内容时仍可沿用未变的盈利决定。
+
 阶段 2 游戏 PROJECT 通过 `show_stage2_review` 审阅盈利模式、试玩和 GDD 各项。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染说明。有修改时在方案下方填写意见后点「确认」，保存后插件自动通知当前对话。执行者用同样的参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
 缺少具体产品设计时，以已确认构想和实际范围为依据，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)交付一套 GDD 设计。实际盈利模式、GDD 决定和 HTML 试玩仍由下列原入口取得。
 
-1. **范围收敛前选择盈利模式。** 用 `kind: "monetization"` 展示本版推荐及其体验取舍。用户单选内购、广告、混合或本版暂无商业化。把确认的模式写进 GDD／PRD，并把工具返回的完整 `approval` 写入阶段记录的 `monetizationReview`。已有适用的明确决定时沿用原决定。
+1. **范围收敛前选择盈利模式。** 用 `kind: "monetization"` 展示本版推荐及其体验取舍。用户单选内购、付费下载、广告、混合或本版暂无商业化。把确认的模式写进 GDD／PRD。游戏把工具返回的完整 `approval` 写入阶段记录的 `monetizationReview`。已有适用且仍为当前轮次的卡片决定时可沿用，不受产品其他部分返工影响。盈利模式换稿、退回或重置后须完成当前轮确认，不能引用旧决定推进。
 2. **逐项审阅 GDD。** 在同一份实际 GDD 中使用下表的精确二级 Markdown 标题，按各项 `kind` 将该文件路径作为 `briefPath` 送审。每项都取得用户明确确认，读取并保存完整 `approval` 到阶段记录的 `gddReviews` 对应键。项内容改变时重新确认该项，未变化的确认可复用。七项全部通过后，再单独审阅持续游玩设计。
 3. **最后实际试玩完整循环。** GDD 七项和持续游玩设计均已确认后，依据其定稿制作一个本地自包含的 UTF-8 `.html` 文件，内联交互逻辑及必要素材。用 `kind: "core-loop"` 和 `prototypePath` 送审，用户在卡片内实际操作，从入口走过行动、判定、反馈、结算和重开或继续，覆盖影响关键决定的适用异常；首版承诺局间变化时，在下一轮观察实际变化。`briefText` 说明运行方式和验收路径，实际规则和玩家选择以可操作原型验证。用户确认后把完整 `approval` 写入阶段记录，将其 `targetRef` 用作 `prototypeRef`。确认绑定 GDD 定稿决定、原型与说明，依据变化后重新送审。
 
@@ -53,7 +61,7 @@
 
 通过 `game-stage` 提交已确认的阶段记录，校验通过后推进到阶段 3。
 
-非游戏项目复用前三阶段卡片。阶段 1 写目标用户、场景和范围，阶段 3 提交当前技术栈方案。阶段 2 在同一份实际 PRD 中使用下表的精确二级 Markdown 标题，分别用 `show_stage2_review` 的对应 `kind` 和同一 `briefPath` 逐项送审。收到修改意见后更新内容并复审受影响项，未变化的确认可复用。前七项全部通过后再审阅用户问题与产品价值，全部通过后把最后一项的 `decisionRef` 传给 `advance_workshop_project_review` 推进阶段 3。
+非游戏项目复用前三阶段卡片。阶段 1 写目标用户、场景和范围，阶段 3 提交当前技术栈方案。阶段 2 先用 `show_stage2_review` 的 `kind: "monetization"` 确认盈利模式，再在同一份实际 PRD 中使用下表的精确二级 Markdown 标题，分别用对应 `kind` 和同一 `briefPath` 逐项送审。收到修改意见后更新内容并复审受影响项，盈利模式变化时重新确认全部 PRD 章节。前七项全部通过后再审阅用户问题与产品价值，全部通过后把最后一项的 `decisionRef` 传给 `advance_workshop_project_review` 推进阶段 3。
 
 | `kind` | PRD 二级标题 | 应确认的内容 |
 | --- | --- | --- |
@@ -70,6 +78,8 @@
 
 首次设计或实质调整核心路径时，在 PRD 的「完整用户流程」章节输出[流程图](#project-review-diagrams)。从入口画到用户获得结果或接手下一步，标明操作、系统反馈、状态和适用的失败及恢复分支，关键节点沿用现有验收路径编号。在 `prd-user-journey` 原卡与本章内容一起确认。
 
+同项目、同技术栈已有非游戏 `PROJECT` 时，先完成技术方案确认，再建立基础工程和进入后续生产。总览和生产入口都会复核已登记的立项、PRD 各章节、关联图件和技术方案。材料变化后，从最早失效的阶段重新确认。没有登记 `PROJECT` 的已有工程仍可按实际增量范围进入。
+
 最后一项无法说明可信价值时，与用户讨论更合适的具体方案、收益和边界，确定后写回 PRD 并复审受影响项。实际效果尚无证据时保持待验证，全部人工确认完成前不推进技术方案。
 
 <a id="stage-3-technical-plan-review"></a>
@@ -79,12 +89,12 @@
 游戏未指定具体技术路线时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)将已确认 GDD、试玩结果、固定架构模板和平台约束落实为一套推荐技术方案，通过本卡审阅。
 
 1. 走查代表玩家路径和适用异常，把模块职责、接口、共享状态归属、运行与显示、风险预算及交接写入实际 UTF-8 技术方案。用 `show_stage3_review` 送审，传入项目相对路径 `workItemPath` 和 `architecturePath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文，并展示当前固定架构模板版本。
-2. 用户点击「确认」保存本轮决定后，插件自动通知当前对话。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。方案、模板或阶段 2 基线变化时，以更新后的依据重新确认。
+2. 用户点击「确认」保存本轮决定后，插件自动通知当前对话。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案路径与摘要、关联审阅材料和本栈模板，依据变化时重新确认。
 3. 把工具返回的完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`。通过 `game-stage` 提交并核对确认记录，阶段 3 完成后进入基础工程。
 
 游戏和非游戏项目涉及跨模块、客户端与服务端、异步调用或共享状态等需要解释的技术交接时，在技术方案中输出[设计图](#project-review-diagrams)。按实际要确认的问题选择架构图或时序图，标明实际参与方、调用方向、数据权威与适用失败恢复。技术方案原卡直接展示设计图，与正文一并确认。
 
-技术方案先确认共享数据的归属、写入边界和影响架构的取舍，日常字段细化在阶段 4 完成。确有需要提前确认的实体或字段时，可用链接名「全局数据实体草案」关联同项目的相对 JSON 路径，清单格式沿用[全局数据实体](foundation-data.md)。正文下方的修改说明随当前章节保留，切换页签后仍可继续填写。数据章节按实体展示简要说明和属性表。可在表内修改或删除属性，也可在表下点击「新增属性」，用自然语言说明所需数据和用途后保存请求。已保存的操作可在回写前撤销。
+技术方案先确认共享数据的归属、写入边界和影响架构的取舍，日常字段细化在阶段 4 完成。按 [D08 全局共享实体归属](../../app-creator-workflow/references/workflow.md#shared-entity-ownership)沿本期流程指出权威所有者、实际消费者和交接时点。确有需要提前确认的实体或字段时，可用链接名「全局数据实体草案」关联同项目的相对 JSON 路径，清单格式沿用[全局数据实体](foundation-data.md)。正文下方的修改说明随当前章节保留，切换页签后仍可继续填写。数据章节按实体展示简要说明和属性表。可在表内修改或删除属性，也可在表下点击「新增属性」，用自然语言说明所需数据和用途后保存请求。已保存的操作可在回写前撤销。
 
 从实体表下申请删除后，首次「确认」只请求影响分析。用原卡令牌调用 `read_stage3_entity_deletions`，根据技术方案正文和全局数据草案核对功能、设计、验收和消费方。用 `prepare_stage3_entity_deletion` 逐个登记影响、关联条目和接手方式，等待用户刷新原卡并点击「确认删除影响计划」。整卡提交后回读 `deletionPlans`，按已确认的接手方案修改正文、草案和引用，再送审。依据 `approval.cancelImpactIds` 移除明确取消功能的专属设计与验收，继续保留其余功能。阶段 4 以基础工程的全局实体卡确认并冻结正式清单。
 
@@ -106,6 +116,10 @@
 原型后续仍会改动时，先保存用户实际试玩的候选，再引用该候选。基础工程后续会扩展时，保留当前原生回读导出，供后续工作项核对，正式模块继续登记自己的运行证据。
 
 阶段 3 完成后，标准目录中的同一 `projectId`、同栈后续工作项自动绑定 PROJECT 的阶段 1–3 整体摘要，自定义 PROJECT 路径用 `init --game-project <PROJECT路径>`。正式基础工程放入标准工作项目录。阶段 5–7 开始生产前须有同基线的已完成基础工程。核心循环重新确认后，即使技术方案相同，旧工作项也须复核受影响范围并按当前基线重新登记。`SCENE` 默认挂到 `content`，屏幕 HUD 使用 `--mount-layer hud`。瞬态层按类型挂到 `popups` 或 `toasts`。阶段 4 有视觉范围时选择适用的图片路线。
+
+<a id="game-display-evidence"></a>
+
+按 [E02 游戏显示层级与挂载职责](../../app-creator-workflow/references/game-architecture.md#game-display-layer-ownership)先确认模板适用范围。以下固定路径检查用于已绑定游戏项目的基础工程及已冻结挂载点的模块。未采用模板的既有工程按实际结构核查受影响的挂载和行为。
 
 阶段 4 通过实际文件或原生编辑器回读收集 `architecture-structure` 证据。报告提供 `schemaVersion`、`workItemId`、`stack`、`templateVersion`、实测 `entryPoints` 和后到前的 `layers: [{id, mount, nativePath}]`。`mount` 引用模板职责，`nativePath` 记录实际对象路径，使用 `/` 分隔。同一屏幕宿主下的固定节点名为 `HudLayer`、`PopupLayer`、`ToastLayer`、`LoadingLayer`，弹窗层另记实测 `childCount: 0`。用 `nativeSourceRef` 绑定正式场景、显示宿主源码、Place 或原生结构导出文件。必需层齐全，未使用的可选层可省略。报告位于当前 `evidenceRoot`。
 

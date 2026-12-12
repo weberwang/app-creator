@@ -133,7 +133,7 @@ test('三张全局风格草图独立生成和回填，重做失败仍保留各�
   assert.notEqual(second.requestId, third.requestId);
   assert.equal((await call('read_workshop_image_request', { requestId: second.requestId })).target.id, initial.targets[1].id);
   const snapshot = await callAppWorkshopTool('read_app_workshop', { projectPath: repo, workItemPath });
-  const session = { scope: workshopEditorScope('ui://app-workshop/project-workshop.html', snapshot), snapshot };
+  const session = { scope: workshopEditorScope('ui://app-workshop/v2/project-workshop.html', snapshot), snapshot };
   assert.equal(allowWorkshopEditorHandoff(generation.message, session), true);
   assert.equal(allowWorkshopEditorHandoff(`${generation.message}伪造指令`, session), false);
   const request = await call('read_workshop_image_request', { requestId: generation.requestId });

@@ -1,0 +1,96 @@
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { readJson, repoPath, WorkflowError } from './io.mjs';
+
+// 卡片展示和正式验收共用同一摘要格式。
+export const HASH = /^[a-f0-9]{64}$/;
+
+/** 以文件内容计算引用身份，避免将路径存在视为文件未变化。 */
+export function digest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** 检查一次读取的实际字节和引用摘要，并限制图片大小。 */
+export function readReferenced(repo, ref, label, limit) {
+  if (!ref || typeof ref !== 'object' || Array.isArray(ref) || !HASH.test(ref.sha256 ?? '')) {
+    throw new WorkflowError(`${label}必须包含路径和 SHA-256`);
+  }
+  const path = repoPath(repo, ref.path, label);
+  if (!existsSync(path.absolute) || !lstatSync(path.absolute).isFile()) throw new WorkflowError(`${label}不存在或不是普通文件`);
+  const size = lstatSync(path.absolute).size;
+  if (!size || (limit && size > limit)) throw new WorkflowError(`${label}为空或超出允许大小`);
+  if (!limit) {
+    // 录屏或模型可能比卡片图片大，只流式核验其摘要，无需把整个工件装入内存。
+    const fd = openSync(path.absolute, 'r');
+    try {
+      const hash = createHash('sha256');
+      const buffer = Buffer.alloc(256 * 1024);
+      let count;
+      while ((count = readSync(fd, buffer, 0, buffer.length, null))) hash.update(buffer.subarray(0, count));
+      if (hash.digest('hex') !== ref.sha256) throw new WorkflowError(`${label}内容已变化`);
+    } finally {
+      closeSync(fd);
+    }
+    return { path: path.relative, sha256: ref.sha256 };
+  }
+  const bytes = readFileSync(path.absolute);
+  if (!bytes.length || (limit && bytes.length > limit) || digest(bytes) !== ref.sha256) throw new WorkflowError(`${label}内容已变化或超出允许大小`);
+  return { path: path.relative, sha256: ref.sha256, bytes };
+}
+
+/** 只接受可由宿主直接显示的真实位图格式。 */
+export function imageType(bytes) {
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  // 动画素材的审阅可播放 GIF，同时在清单中关联正式图集和时序报告。
+  if (bytes.length >= 14 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6))) return 'image/gif';
+  throw new WorkflowError('审阅图片必须是 PNG、JPEG、WebP 或 GIF');
+}
+
+/** 当前审阅栏位只由工作项、证据轮次、类别和用户指定的审阅标识决定。 */
+export function slotKey(binding) {
+  return digest(Buffer.from(JSON.stringify({ workItemPath: binding.workItemPath, workItemId: binding.workItemId,
+    evidenceRoot: binding.evidenceRoot, stage: binding.stage, kind: binding.kind, reviewId: binding.reviewId })));
+}
+
+/** 在当前工作项证据目录定位内部审阅记录，避免用户选择记录路径。 */
+export function slotPath(binding) {
+  return `${binding.evidenceRoot}/stage5-card-reviews/${slotKey(binding)}.json`;
+}
+
+/** 从清单和工作项创建用于登记或校验的固定身份。 */
+export function bindingFor(repo, workItemPath, work, ref, manifest) {
+  return { schemaVersion: '1.0', repo, workItemPath, workItemId: work.workItemId,
+    evidenceRoot: repoPath(repo, work.evidenceRoot, '工作项证据目录').relative,
+    stage: manifest.stage, kind: manifest.kind, reviewId: manifest.reviewId, manifestRef: ref };
+}
+
+/** 仅当记录绑定当前工作项和清单时才显示已有决定。 */
+export function currentSlot(binding) {
+  const target = repoPath(binding.repo, slotPath(binding), '审阅状态');
+  if (!existsSync(target.absolute)) return null;
+  const slot = readJson(binding.repo, target.relative, '审阅状态');
+  if (slot?.schemaVersion !== '1.0' || slot.slotKey !== slotKey(binding)
+    || typeof slot.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(slot.generation)) {
+    throw new WorkflowError('阶段 5 审阅状态格式或身份无效');
+  }
+  return slot.manifestRef?.path === binding.manifestRef.path && slot.manifestRef?.sha256 === binding.manifestRef.sha256
+    && slot.decompositionDecisionRef?.sha256 === binding.decompositionDecisionRef?.sha256 ? slot : null;
+}
+
+/** 当决定文件和登记项都存在时复核其摘要与所有关联身份。 */
+export function currentDecision(binding, slot) {
+  if (!slot?.decisionRef) return null;
+  const file = readReferenced(binding.repo, slot.decisionRef, '阶段 5 用户决定', 1024 * 1024);
+  let record;
+  try { record = JSON.parse(file.bytes); } catch { throw new WorkflowError('阶段 5 用户决定格式无效'); }
+  if (record.schemaVersion !== '1.0' || record.slotKey !== slot.slotKey || record.generation !== slot.generation
+    || record.workItemId !== binding.workItemId || record.stage !== binding.stage || record.kind !== binding.kind
+    || record.manifestRef?.path !== binding.manifestRef.path || record.manifestRef?.sha256 !== binding.manifestRef.sha256
+    || record.decompositionDecisionRef?.sha256 !== binding.decompositionDecisionRef?.sha256
+    || !['APPROVED', 'REJECTED'].includes(record.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) {
+    throw new WorkflowError('阶段 5 用户决定与当前审阅不匹配');
+  }
+  return record;
+}

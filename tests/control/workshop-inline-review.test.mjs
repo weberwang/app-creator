@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createContext, runInContext } from 'node:vm';
+import test from 'node:test';
+
+const clientScript = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
+
+/** 构造可控的消息宿主并执行正式内嵌视图脚本。 */
+async function createInlineView(rawRequest) {
+  const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-inline-review.js', import.meta.url), 'utf8');
+  const events = new Map();
+  const elements = [];
+  const messages = [];
+  /** 用可查询节点模拟宿主和子卡交互。 */
+  function element(tag) {
+    const handlers = new Map();
+    const node = {
+      tag, hidden: false, children: [], attributes: new Map(), style: {},
+      setAttribute(name, value) { this.attributes.set(name, value); },
+      removeAttribute(name) { this.attributes.delete(name); delete this[name]; },
+      append(...items) { this.children.push(...items); },
+      addEventListener(name, fn) { handlers.set(name, fn); },
+      remove() { this.removed = true; },
+      dispatch(name) { handlers.get(name)?.(); },
+    };
+    if (tag === 'iframe') node.contentWindow = { postMessage(message) { messages.push(message); } };
+    elements.push(node);
+    return node;
+  }
+  const root = { hidden: false, after(node) { this.next = node; } };
+  const window = { addEventListener(name, callback) { events.set(name, callback); } };
+  const document = { createElement: element };
+  const context = createContext({ window, document, URL });
+  runInContext(clientScript, context);
+  runInContext(script, context);
+  let closes = 0;
+  const view = window.mountWorkshopInlineReview({ root, rawRequest, onClose() { closes += 1; } });
+  const [panel, back] = elements;
+  /** 模拟当前卡片消息并等待宿主桥完成异步响应。 */
+  async function send(data, source = elements.at(-1).contentWindow) {
+    await events.get('message')({ source, data: { jsonrpc: '2.0', ...data } });
+  }
+  return { root, panel, back, get frame() { return elements.at(-1); }, messages, view, send, closes: () => closes };
+}
+
+/** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
+function plain(value) { return JSON.parse(JSON.stringify(value)); }
+
+test('内嵌卡片绑定快照并转发交互，返回后恢复总览', async () => {
+  const calls = [];
+  const ui = await createInlineView(async (method, params) => {
+    calls.push({ method, params: plain(params) });
+    return method === 'tools/call' ? { structuredContent: { decision: 'APPROVED' } } : {};
+  });
+  const card = { html: '<!doctype html><title>审阅</title>', snapshot: { editorSession: 'child', title: '当前审阅' } };
+  ui.view.open(card);
+  assert.equal(ui.root.hidden, true);
+  assert.equal(ui.panel.hidden, false);
+  assert.equal(ui.frame.srcdoc, card.html);
+  assert.equal(ui.frame.attributes.get('sandbox'), 'allow-scripts allow-downloads');
+  await ui.send({ method: 'ui/notifications/initialized' }, {});
+  assert.equal(ui.messages.length, 0);
+  await ui.send({ id: 1, method: 'ui/initialize', params: {} });
+  assert.equal(ui.messages.at(-1).result.hostInfo.name, 'Codex');
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send({ method: 'ui/notifications/initialized' });
+  assert.equal(ui.messages.filter(({ method }) => method === 'ui/notifications/tool-result').length, 1);
+  assert.deepEqual(plain(ui.messages.at(-1).params.structuredContent), card.snapshot);
+  await ui.send({ id: 2, method: 'tools/call', params: { name: 'submit_stage2_review', arguments: { token: 'one' } } });
+  assert.deepEqual(calls[0], { method: 'tools/call', params: {
+    name: 'call_workshop_inline_review', arguments: { editorId: 'child', name: 'submit_stage2_review', arguments: { token: 'one' } },
+  } });
+  assert.equal(ui.messages.at(-1).result.structuredContent.decision, 'APPROVED');
+  await ui.send({ id: 3, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text: '继续' }] } });
+  assert.equal(calls[1].method, 'ui/message');
+  ui.back.dispatch('click');
+  assert.equal(ui.root.hidden, false);
+  assert.equal(ui.panel.hidden, true);
+  assert.equal(ui.frame.removed, true);
+  assert.equal(ui.closes(), 1);
+  await ui.send({ id: 4, method: 'tools/call', params: { name: 'submit_stage2_review', arguments: {} } });
+  assert.equal(calls.length, 2);
+});
+
+test('关闭后丢弃未完成请求的答复，错误保留在卡片', async () => {
+  let finish;
+  const ui = await createInlineView(async (_method, params) => {
+    if (params.name === 'call_workshop_inline_review' && params.arguments.name === 'slow') {
+      return new Promise((resolve) => { finish = resolve; });
+    }
+    throw new Error('连接失败');
+  });
+  ui.view.open({ html: '<html></html>', snapshot: { editorSession: 'child' } });
+  await ui.send({ id: 5, method: 'tools/call', params: { name: 'bad', arguments: {} } });
+  assert.match(ui.messages.at(-1).error.message, /连接失败/);
+  const slow = ui.send({ id: 6, method: 'tools/call', params: { name: 'slow', arguments: {} } });
+  const oldWindow = ui.frame.contentWindow;
+  ui.back.dispatch('click');
+  ui.view.open({ html: '<html>新卡</html>', snapshot: { editorSession: 'new-child' } });
+  await ui.send({ id: 7, method: 'ui/initialize', params: {} }, oldWindow);
+  assert.equal(ui.messages.some(({ id }) => id === 7), false);
+  finish({ structuredContent: { ok: true } });
+  await slow;
+  assert.equal(ui.messages.some(({ id }) => id === 6), false);
+});
+
+test('子卡从提交到发送期间返回工坊，父卡完成唯一一次通知与结算', async () => {
+  const calls = [];
+  const target = { projectPath: 'D:/project', workItemPath: 'work.json', requestId: 'request' };
+  const continuation = { ...target, status: 'registered', message: '继续此轮审阅' };
+  const ui = await createInlineView(async (method, params) => {
+    const call = params?.arguments;
+    calls.push(call?.name || method);
+    if (method === 'ui/message') {
+      assert.equal(params.content[0].text, continuation.message);
+      return {};
+    }
+    assert.equal(params.name, 'call_workshop_inline_review');
+    assert.equal(call.editorId, 'child');
+    if (call.name === 'submit_stage5_review') {
+      ui.back.dispatch('click');
+      assert.equal(ui.closes(), 0);
+      return { structuredContent: { workshopContinuation: continuation } };
+    }
+    if (call.name === 'begin_workshop_continuation_delivery') {
+      ui.back.dispatch('click');
+      assert.equal(ui.closes(), 0);
+      return { structuredContent: { ...target, status: 'delivering', canSend: true, deliveryId: 'ticket' } };
+    }
+    assert.deepEqual(plain(call.arguments), { ...target, result: 'sent', deliveryId: 'ticket' });
+    return { structuredContent: { ...target, status: 'waiting' } };
+  });
+  ui.view.open({ html: '<html></html>', snapshot: { editorSession: 'child' } });
+  const child = { setInterval() { return 1; } };
+  runInContext(clientScript, createContext({ window: child, document: {} }));
+  let id = 0;
+  /** 将子卡实际协议接到父卡桥上，错误按宿主规则抛回。 */
+  async function raw(method, params) {
+    await ui.send({ method, params, id: ++id });
+    const reply = ui.messages.at(-1);
+    assert.equal(reply.id, id);
+    if (reply.error) throw new Error(reply.error.message);
+    return reply.result;
+  }
+  const client = child.workshopCardClient;
+  await client.request(raw, 'ui/initialize', {});
+  await client.request(raw, 'tools/call', { name: 'submit_stage5_review', arguments: {} });
+  await client.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  assert.deepEqual(calls, ['submit_stage5_review', 'begin_workshop_continuation_delivery', 'ui/message', 'finish_workshop_continuation_delivery']);
+  assert.equal(ui.closes(), 1);
+});
+
+test('父卡已接收用户的返回操作但宿主拒绝发送时保留子卡', async () => {
+  const ui = await createInlineView(async (method, params) => {
+    if (method === 'ui/message') {
+      ui.back.dispatch('click');
+      return { isError: true, content: [{ type: 'text', text: '拒绝发送' }] };
+    }
+    if (params.arguments.name === 'begin_workshop_continuation_delivery') {
+      return { structuredContent: { canSend: true, deliveryId: 'ticket' } };
+    }
+    assert.equal(params.arguments.arguments.result, 'failed');
+    return { structuredContent: { status: 'registered' } };
+  });
+  ui.view.open({ html: '<html></html>', snapshot: { editorSession: 'child' } });
+  await ui.send({ id: 1, method: 'workshop/deliver', params: { target: { requestId: 'one' }, message: { content: [] } } });
+  assert.equal(ui.messages.at(-1).result.error, '拒绝发送');
+  assert.equal(ui.closes(), 0);
+  assert.equal(ui.panel.hidden, false);
+});
+
+test('子卡仅可打开公开参考链接', async () => {
+  const calls = [];
+  const ui = await createInlineView(async (method, params) => { calls.push({ method, params }); return {}; });
+  ui.view.open({ html: '<html></html>', snapshot: { editorSession: 'child' } });
+  for (const [index, url] of ['http://127.0.0.1:55156/', 'http://localhost/', 'http://192.168.1.1/',
+    'http://10.0.0.1/', 'file:///C:/private.txt'].entries()) {
+    await ui.send({ id: index + 1, method: 'ui/open-link', params: { url } });
+    assert.match(ui.messages.at(-1).error.message, /公开参考/);
+  }
+  assert.equal(calls.length, 0);
+  await ui.send({ id: 6, method: 'ui/open-link', params: { url: 'https://example.com/reference' } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'ui/open-link');
+  assert.equal(calls[0].params.url, 'https://example.com/reference');
+});

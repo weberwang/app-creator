@@ -107,7 +107,7 @@ test('本机编辑器只将已授权纯文字返修暂存在内存队列，回�
     prepareHandoff: async () => assert.fail('纯文字返修禁止写续作账本'),
   });
   t.after(() => editor.close());
-  const uri = 'ui://app-workshop/stage5-review.html';
+  const uri = 'ui://app-workshop/v2/stage5-review.html';
   const snapshot = { token: 'review-token', title: '球员纹理', decision: 'REJECTED', feedback: '对比三视图修改纹理', feedbackOnly: true };
   const id = editor.register({ uri, snapshot, scope: workshopEditorScope(uri, snapshot) });
   const { url } = await editor.open(id);
@@ -185,8 +185,8 @@ test('继续请求等待对应确认，并合并同一请求的并发重试', { 
 });
 
 test('从工坊总览重开的审阅通过原总览回传，打开本身不提交或发消息', { timeout: 10000 }, async (t) => {
-  const projectUri = 'ui://app-workshop/project-workshop.html';
-  const reviewUri = 'ui://app-workshop/v3-review.html';
+  const projectUri = 'ui://app-workshop/v2/project-workshop.html';
+  const reviewUri = 'ui://app-workshop/v2/v3-review.html';
   let received;
   const messageReceived = new Promise((resolve) => { received = resolve; });
   const editor = createWorkshopLocalEditor({

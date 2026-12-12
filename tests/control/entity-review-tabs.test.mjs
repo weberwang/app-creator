@@ -5,7 +5,7 @@ import { PROJECT_WORKSHOP_UI, ENTITY_FILE_URI, readAppWorkshopResource } from '.
 import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-markdown.mjs';
 
 /** 使用隔离 DOM 和宿主消息执行实际资源脚本。 */
-async function createPanel(uri, { sharedCardClient = false, flowWidth = 0 } = {}) {
+async function createPanel(uri, { codexPreview = false, sharedCardClient = codexPreview, flowWidth = 0 } = {}) {
   const nodes = new Map();
   const requests = [];
   const listeners = new Map();
@@ -18,6 +18,7 @@ async function createPanel(uri, { sharedCardClient = false, flowWidth = 0 } = {}
       tagName, children: [], hidden: false, value: '', attributes: new Map(),
       classList: { toggle() {}, add() {}, remove() {} },
       append(...children) { this.children.push(...children); for (const child of children) child.parentNode = this; },
+      after(node) { this.next = node; },
       replaceChildren(...children) { this.children = children; for (const child of children) child.parentNode = this; },
       get childElementCount() { return this.children.length; },
       setAttribute(name, value) { this.attributes.set(name, String(value)); },
@@ -53,7 +54,7 @@ async function createPanel(uri, { sharedCardClient = false, flowWidth = 0 } = {}
       addEventListener(name, handler) { if (name === 'message') receive = handler; else listeners.set(name, handler); },
     },
   });
-  const { contents: [{ text }] } = await readAppWorkshopResource(uri, { sharedCardClient });
+  const { contents: [{ text }] } = await readAppWorkshopResource(uri, { codexPreview, sharedCardClient });
   for (const [, script] of text.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 等待界面处理宿主消息。 */
@@ -260,15 +261,20 @@ test('Markdown 预览渲染表格和代码，并将文档中的原始标签和�
 });
 
 test('聊天面板隐藏当前工作项，刷新和阶段预览沿用项目路径', async () => {
-  const panel = await createPanel('ui://app-workshop/project-workshop.html');
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri, { codexPreview: true });
   const first = { path: '.workflow-control/work-items/first.json', id: 'first', title: '第一个模块', stageId: 'scene-production' };
   const second = { path: '.workflow-control/work-items/second.json', id: 'second', title: '第二个模块', stageId: 'scene-production' };
   const dashboard = {
-    project: { name: '目标项目', path: 'E:/projects/target' }, workItems: [first, second], current: first,
+    project: { name: '目标项目', path: 'E:/projects/target' }, workItems: [first, second], current: first, editorSession: 'a'.repeat(64),
     visualStages: [], warnings: [], stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }],
   };
   await panel.deliver({ id: panel.current().id, result: {} });
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  // 首次加载及历史结果重放只允许初始化和读取，不应发出打开链接或编辑器的请求。
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
+  assert.deepEqual(panel.requests.map(({ method, params }) => method === 'tools/call' ? params.name : method),
+    ['ui/initialize', 'ui/notifications/initialized', 'read_app_workshop_stage']);
+  assert.equal(panel.getNode('app-workshop').next.hidden, true);
   assert.doesNotMatch(panel.text, /id="workshop-current-(?:title|name|state|meta)"/);
   assert.doesNotMatch(panel.text, /id="workshop-select"/);
 

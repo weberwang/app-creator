@@ -62,7 +62,7 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   assert.equal(target.decision, 'APPROVED');
   const before = await readFile(join(repo, workPath));
   const snapshot = { project: { path: repo } };
-  const uri = 'ui://app-workshop/project-workshop.html';
+  const uri = 'ui://app-workshop/v2/project-workshop.html';
   const session = { scope: workshopEditorScope(uri, snapshot), snapshot };
   const differentSession = { scope: workshopEditorScope(uri, snapshot), snapshot };
   /** 使用本机浏览器的实际范围校验，再调用原有重置入口。 */
@@ -124,7 +124,7 @@ test('撤销数据实体决定后保留模块方案，旧表单版本不能重�
 
 test('编辑器只有提交真实决定后才能向原聊天交接', async () => {
   const snapshot = { token: 'same-review-token', decision: 'PENDING' };
-  const uri = 'ui://app-workshop/stage5-review.html';
+  const uri = 'ui://app-workshop/v2/stage5-review.html';
   const session = { snapshot, scope: workshopEditorScope(uri, snapshot) };
   const handoff = '$app-creator-workshop:app-workflow-control 请读取当前审阅决定并继续处理。审阅记录 decisions/current.json';
   /** 模拟底层保存结果，验证浏览器适配层不能跨卡或自行构造决定。 */
@@ -142,7 +142,7 @@ test('编辑器只有提交真实决定后才能向原聊天交接', async () =>
 
 test('编辑器按真实拒绝记录交接 V2 单状态方案的修改意见', async () => {
   const snapshot = { token: 'single-state-review', decision: 'NOT_REQUIRED' };
-  const session = { snapshot, scope: workshopEditorScope('ui://app-workshop/v2-sketch-review.html', snapshot) };
+  const session = { snapshot, scope: workshopEditorScope('ui://app-workshop/v2/v2-sketch-review.html', snapshot) };
   const instruction = '$app-creator-workshop:app-workflow-control 请读取 V2 草图审阅决定并继续处理。审阅记录 decisions/refine.json';
   /** 仅记录本次卡片的真实决定，交接阶段不得改换决定文件。 */
   async function dispatch() {

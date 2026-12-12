@@ -1,5 +1,7 @@
 # 渠道 SDK 分类、选择与统一接入
 
+单一渠道和多渠道都按 [K 渠道、广告与 SDK 判定](../../app-creator-workflow/references/decision-k.md)核对哪些选择会影响接入、哪些能力受运行条件限制。
+
 适用于已选择 YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 的项目。从[渠道接入](channel-platform-integration.md)确认真实宿主、地区、终端、上线阶段和引擎后，先完成本页选择，再接入 SDK。能力清单在现有 GDD／PRD、TDD 或实施包维护，不新增控制器状态、审批层或统一 SDK 管理器。
 
 ## 分类与执行顺序

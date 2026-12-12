@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 
 /** 以可控 DOM 执行真实阶段阅览脚本，并记录所有工具调用。 */
-async function createView(callTool, snapshot, editorPreview) {
+async function createView(callTool, snapshot, inlineFactory, orcaNative = false) {
   const assetRoot = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
   const [overview, workshop] = await Promise.all([
     readFile(new URL('workshop-stage-overview.html', assetRoot), 'utf8'),
@@ -26,12 +26,16 @@ async function createView(callTool, snapshot, editorPreview) {
     };
   }
   const get = (id) => nodes.get(id) ?? nodes.set(id, element(id)).get(id);
-  const window = { addEventListener() {} };
-  const context = createContext({ window, document: { getElementById: get, createElement: element } });
+  const window = { addEventListener() {}, ...(inlineFactory && { mountWorkshopInlineReview: inlineFactory }) };
+  const context = createContext({ window, URL, document: { getElementById: get, createElement: element } });
+  if (orcaNative) {
+    window.workshopOrcaNative = true;
+    runInContext(await readFile(new URL('workshop-orca-review.js', assetRoot), 'utf8'), context);
+  }
   for (const source of [overview, workshop]) {
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
-  context.mountProjectWorkshop({ callTool, projectPath: 'D:/项目', snapshot, editorPreview });
+  context.mountProjectWorkshop({ callTool, projectPath: 'D:/项目', snapshot, rawRequest: async () => ({}) });
   return { get, wait: () => new Promise((resolve) => setImmediate(resolve)) };
 }
 
@@ -116,14 +120,27 @@ test('工作项详情按需读取，返回后旧的异步响应不能覆盖概�
   assert.doesNotMatch(result, /过期详情/);
 });
 
-test('待审入口绑定工作项与审阅身份，等待期间防止重复打开', async () => {
+test('Codex 总览在卡内组件缺失时不会转向本机网页', async () => {
+  const calls = [];
+  const panel = await createView(async (name, args) => {
+    calls.push(name);
+    return { stageId: args.stageId, moduleOverview };
+  }, { ...stageSnapshot(), editorSession: 'overview-session' });
+  await panel.wait();
+  buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡').dispatch('click');
+  await panel.wait();
+  assert.deepEqual(calls, ['read_app_workshop_stage']);
+  assert.match(panel.get('workshop-preview-status').textContent, /卡内审阅未就绪/);
+});
+
+test('Orca 待审入口绑定工作项与审阅身份，等待期间防止重复打开', async () => {
   const calls = [];
   let resolveOpen;
   const panel = await createView((name, args) => {
     calls.push({ name, args });
     if (name === 'open_workshop_pending_review') return new Promise((resolve) => { resolveOpen = resolve; });
     return Promise.resolve({ stageId: args.stageId, moduleOverview });
-  }, stageSnapshot());
+  }, stageSnapshot(), undefined, true);
   await panel.wait();
   const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
   button.dispatch('click');
@@ -140,37 +157,38 @@ test('待审入口绑定工作项与审阅身份，等待期间防止重复打�
   assert.equal(button.textContent, '打开审阅卡');
 });
 
-test('聊天中的待审入口使用当前编辑器打开同一审阅并允许失败后重试', async () => {
+test('Codex 待审入口在卡内打开，失败后可重新尝试', async () => {
   const calls = [];
-  const targets = [];
-  const editorPreview = {
-    setSession() {},
-    setSelection() {},
-    async openEditor(target) {
-      targets.push(target);
-      return targets.length === 1 ? { opened: false, message: '审阅卡已变化，请刷新' } : { opened: true };
-    },
-  };
+  const mounted = [];
+  const snapshot = { ...stageSnapshot(), editorSession: 'overview-session' };
   const panel = await createView(async (name, args) => {
     calls.push({ name, args });
+    if (name === 'open_workshop_inline_review') {
+      if (mounted.length === 0) {
+        mounted.push('failed');
+        throw new Error('审阅卡已变化，请刷新');
+      }
+      return { html: '<html>审阅</html>', snapshot: { editorSession: 'review-session' } };
+    }
     return { stageId: args.stageId, moduleOverview };
-  }, stageSnapshot(), editorPreview);
+  }, snapshot, () => ({ open(data) { mounted.push(data); } }));
   await panel.wait();
   const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
   button.dispatch('click');
   await panel.wait();
-  assert.equal(calls.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(targets[0])), {
-    stageId: 'scene-production', workItemPath: 'work/pending.json', visualStage: 'V3', reviewId: 'layout', openReview: true,
-  });
   assert.match(panel.get('workshop-preview-status').textContent, /审阅卡已变化/);
   assert.equal(button.disabled, false);
   button.dispatch('click');
   await panel.wait();
-  assert.equal(targets.length, 2);
+  assert.equal(calls.filter(({ name }) => name === 'open_workshop_pending_review').length, 0);
+  const opens = calls.filter(({ name }) => name === 'open_workshop_inline_review');
+  assert.equal(opens.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(opens[1].args)), {
+    editorId: 'overview-session', workItemPath: 'work/pending.json', reviewId: 'layout',
+  });
+  assert.equal(mounted[1].snapshot.editorSession, 'review-session');
   assert.equal(button.disabled, false);
 });
-
 test('阶段切换后保留统一标题、状态及摘要，并忽略旧概览响应', async () => {
   let resolveOverview;
   const panel = await createView((name, args) => {

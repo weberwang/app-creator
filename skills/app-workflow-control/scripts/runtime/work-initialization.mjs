@@ -7,13 +7,19 @@ import { response } from './responses.mjs';
 import { bindProductionScope } from './production-scope.mjs';
 import { probeDesignCodex, withInitializedImageRoutes } from './image-route-policy.mjs';
 import { bindGameArchitecture } from './game-project.mjs';
+import { bindProductProject } from './product-stage-gates.mjs';
+import { bindReleaseIntegration } from './release-integration.mjs';
+import { registeredProjects } from './project-presence.mjs';
 
 /** 创建不覆盖已有文件的最小 Work Item 与固定目录布局。 */
 export async function initializeWork({ repo, args, workflowEntry = false, probeCodex = probeDesignCodex }) {
   requireText(args?.id, '--id');
   validateDesignOptions(args);
   const workPath = args['work-item'] ?? `.workflow-control/work-items/${args.id}.json`;
-  return withWorkLock(repo, workPath, () => initializeWorkLocked({ repo, args, workflowEntry, probeCodex }));
+  /** 同名工作项始终在自身锁内创建。 */
+  const create = () => withWorkLock(repo, workPath, () => initializeWorkLocked({ repo, args, workflowEntry, probeCodex }));
+  // 不同 ID 的并发立项也要串行复核唯一性，防止两个草稿同时阻塞后续生产。
+  return args.type === 'PROJECT' ? withWorkLock(repo, '.workflow-control/project-registration', create) : create();
 }
 
 /** 在创建锁和目录前拒绝不适用于当前对象的设计路线及用途。 */
@@ -60,6 +66,10 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id)) throw new WorkflowError('--id 只能包含字母、数字、点、下划线和短横线');
   const workPath = args['work-item'] ?? `.workflow-control/work-items/${id}.json`;
   const workTarget = repoPath(repo, workPath, 'Work Item 输出路径');
+  // 项目发现与生产校验只能看到标准目录，禁止将项目登记在扫描范围之外。
+  if (type === 'PROJECT' && workTarget.relative !== `.workflow-control/work-items/${id}.json`) {
+    throw new WorkflowError('PROJECT 必须保存在默认工作项目录并以工作项 ID 命名');
+  }
   if (existsSync(workTarget.absolute)) throw new WorkflowError(`拒绝覆盖现有 Work Item：${workPath}`, 'ALREADY_EXISTS');
   const visualType = ['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(type);
   const integrationPurpose = type === 'INTEGRATION' ? (args['integration-purpose'] ?? 'feature') : undefined;
@@ -67,7 +77,8 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
   if (type !== 'INTEGRATION' && args['integration-purpose'] !== undefined) throw new WorkflowError('只有 INTEGRATION 可以使用 --integration-purpose');
   if (args.stage !== undefined) {
     if (type !== 'PROJECT') throw new WorkflowError('只有 PROJECT 可以指定产品规划阶段');
-    requireOneOf(args.stage, GAME_STACKS.includes(stack) ? [STAGES[0]] : STAGES.slice(0, 3), '--stage');
+    if (args.stage === STAGES[2] && !GAME_STACKS.includes(stack)) throw new WorkflowError('技术方案须以已确认的 PRD 为依据，请从 requirements-scope 开始');
+    requireOneOf(args.stage, GAME_STACKS.includes(stack) ? [STAGES[0]] : STAGES.slice(0, 2), '--stage');
   }
   if (visualType && type === 'DISPLAY_LAYER') {
     requireText(args['host-id'], '--host-id');
@@ -112,6 +123,12 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
     } } : {}),
   };
   bindGameArchitecture(repo, work, { source: args['game-project'], mount: args['mount-layer'] });
+  // 平台候选允许单独登记，实际执行仍受工作流及发布门禁约束。
+  if (type === 'PROJECT' && !GAME_STACKS.includes(stack) && registeredProjects(repo, work).length) {
+    throw new WorkflowError('同项目同技术栈已有 PROJECT，请继续已有工作项');
+  }
+  if (type !== 'RELEASE' || work.releaseIntent !== 'prepare') bindProductProject(repo, work);
+  bindReleaseIntegration(repo, work, args['final-integration']);
   if (type !== 'RELEASE' && args['release-intent'] !== undefined) throw new WorkflowError('只有 RELEASE 可以使用 --release-intent');
   for (const key of ['production-scope', 'production-batch', 'production-dependencies']) if (args[key] !== undefined) requireText(args[key], `--${key}`);
   bindProductionScope(repo, work, { scopePath: args['production-scope'], batchId: args['production-batch'], dependenciesPath: args['production-dependencies'] });

@@ -211,7 +211,6 @@
     /** 刷新或提交后保留当前标签；实体已移除时切到第一项。 */
     function acceptState(state) {
       currentState = state;
-      window.workshopEditorPreview?.setSession(state);
       if (Array.isArray(state.entities) && !state.entities.some(({ key }) => key === selectedKey)) {
         selectedKey = state.entities[0]?.key || null;
       }
@@ -475,7 +474,7 @@
       const openReceipt = () => window.workshopCardClient?.open(snapshot, rawRequest);
       if (!snapshot.editorSelection?.platformRequestId) openReceipt();
       elements.connection.hidden = true;
-      mountProjectWorkshop({ callTool, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text) => {
+      mountProjectWorkshop({ callTool, rawRequest, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text) => {
         // 阶段 8 只发送后端生成的请求引用，签名密码由本机构建环境提供。
         if (!window.workshopCardClient && !window.workshopOrcaNative
           && (/^\$app-creator-workshop:/u.test(text) || /调用 read_platform_release_request/u.test(text))) {

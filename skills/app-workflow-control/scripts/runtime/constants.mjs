@@ -6,11 +6,12 @@ export const STAGES = Object.freeze([
   'scene-production', 'cross-module-integration', 'global-integration-validation',
   'release',
 ]);
-/** 阶段 2 盈利模式卡片选项，与产品定义中的四种模式一致。 */
+/** 阶段 2 游戏与应用共用的盈利模式卡片选项。 */
 export const STAGE2_MONETIZATION_OPTIONS = Object.freeze([
   { id: 'iap', label: '内购' },
   { id: 'ads', label: '广告' },
   { id: 'hybrid', label: '混合' },
+  { id: 'paid-download', label: '付费下载' },
   { id: 'none', label: '本版暂无商业化' },
 ]);
 /** 阶段 8 复用独立授权的 RELEASE 工作项和既有状态。 */

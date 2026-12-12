@@ -1,5 +1,6 @@
 import { assertNoOpenGrilling, validateGlobalBaseline, verifyFoundation } from './artifacts.mjs';
-import { assertGameProjectReady, assertSameGameProject } from './game-project.mjs';
+import { assertSameGameProject } from './game-project.mjs';
+import { assertProjectReady } from './product-stage-gates.mjs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { assertFunctionBaseline, inspectVisualReuseSource, loadWork, response } from './workflow.mjs';
@@ -29,7 +30,7 @@ export async function reuseVisualReviews({ repo, workItem, sourceWorkItem, impac
   return withWorkLock(repo, targetPath, async () => {
     const work = loadWork(repo, targetPath);
     const source = loadWork(repo, sourcePath);
-    assertGameProjectReady(repo, work, verifyFoundation);
+    assertProjectReady(repo, work, verifyFoundation);
     assertNoOpenGrilling(repo, work);
     assertSameGameProject(repo, work, source, '视觉复用来源');
     // 本路线复用资产和有效规格，但不把旧图片批准或其他工作项的人工确认自动搬入。

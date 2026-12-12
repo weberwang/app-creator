@@ -8,6 +8,7 @@ import { loadWork } from './workflow.mjs';
 import { collectResetFiles } from './workshop-reset-files.mjs';
 import { readResetPreview, saveResetPreview, saveResetReceipt } from './workshop-reset-previews.mjs';
 import { commitWorkshopReset, planWorkshopReset } from './workshop-reset-state.mjs';
+import { currentProductReview } from './product-stage-gates.mjs';
 
 /** 用于验证预览时看到的完整工作项、失效范围和文件计划。 */
 function fingerprint(value) {
@@ -21,6 +22,10 @@ function describeRetainedRecords(work, nextWork, files) {
   const invalidated = (nextWork.invalidatedRefs ?? []).filter(({ path }) => !earlier.has(path));
   for (const [stage, ref] of Object.entries(work.gameStageRefs ?? {})) {
     if (!nextWork.gameStageRefs?.[stage]) invalidated.push(ref);
+  }
+  for (const stage of nextWork.transitionHistory?.at(-1)?.resetProductStages ?? []) {
+    const ref = currentProductReview(work, stage)?.projectReviewRef;
+    if (ref) invalidated.push(ref);
   }
   for (const { path } of invalidated) {
     if (known.has(path)) continue;

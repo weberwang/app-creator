@@ -3,7 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs';
 
 /** 读取实际冻结字节，防止阶段推进后替换已确认的风险或模型规格。 */
-function frozenJson(repo, work, ref, label) {
+export function frozenJson(repo, work, ref, label) {
   if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label}必须绑定路径和 SHA-256`);
   const path = requireFile(repo, ref.path, label);
   if (path !== ref.path) throw new WorkflowError(`${label}路径不规范`);
@@ -38,6 +38,15 @@ function readWorld3DProductionBasis(repo, work) {
   for (const [field, value] of Object.entries(expected)) if (previous[field] !== value) throw new WorkflowError(`V3 场景领域合同 ${field} 身份错绑`);
   if (previous.schemaVersion !== '1.0' || previous.designRoute !== 'world-3d' || previous.stage !== 'V3') throw new WorkflowError('V3 模型生产基线未绑定有效场景合同');
   return previous;
+}
+
+/** 建模前尚无成品或导入证据，拆解卡只从已冻结的 V3 规格读取当前资产与路线。 */
+export function modelBreakdownBasis(repo, work, assetId) {
+  const { modelSpecRef } = readWorld3DProductionBasis(repo, work);
+  const spec = frozenJson(repo, work, modelSpecRef, 'V3 模型规格');
+  const route = spec.modelingRoutes?.find((entry) => entry.assetId === assetId)?.route;
+  if (!['blender', 'meshy'].includes(route)) throw new WorkflowError('主体拆解的 reviewId 必须是 V3 中新制外部网格的 assetId');
+  return modelSpecRef;
 }
 
 /** HUD 可重做上下文预览，空间、白模与世界方向仍须引用已用于模型生产的依据。 */

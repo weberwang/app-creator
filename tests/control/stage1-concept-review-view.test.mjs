@@ -1,3 +1,4 @@
+import { STAGE2_MONETIZATION_OPTIONS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
@@ -41,7 +42,7 @@ async function panel() {
     document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(event, handler) { listeners.set(event, handler); } },
   });
-  const { contents: [{ text: html }] } = await readAppWorkshopResource('ui://app-workshop/stage1-concept-review.html');
+  const { contents: [{ text: html }] } = await readAppWorkshopResource('ui://app-workshop/v2/stage1-concept-review.html');
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 模拟宿主响应并等待异步处理完成。 */
@@ -69,6 +70,44 @@ function sample(overrides = {}) {
 async function open(instance, state = sample(), source) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
 }
+
+test('重启回放的单个 JSON 文本块可恢复试玩入口，恢复过程不提交决定', async () => {
+  const instance = await panel();
+  const ref = { path: 'docs/prototype.html', sha256: 'a'.repeat(64) };
+  const review = sample({ reviewKind: 'core-loop', reviewText: '试玩说明', reviewRef: ref,
+    prototypeRef: ref, prototypeHtml: '<html><body>试玩</body></html>' });
+  const envelope = { content: [{ type: 'text', text: review.title }], structuredContent: review };
+  await instance.deliver({ method: 'ui/notifications/tool-result',
+    params: { content: [{ type: 'text', text: JSON.stringify(envelope) }] } });
+  assert.equal(instance.getNode('review').hidden, false);
+  instance.getNode('open-prototype').dispatch('click');
+  assert.ok(instance.getNode('prototype-frame').srcdoc.includes(review.prototypeHtml));
+  assert.equal(instance.requests.some(({ method }) => method === 'tools/call'), false);
+});
+
+test('历史结果被截断时保留简短提示，按原参数重开而不重复交接', async () => {
+  const instance = await panel();
+  await instance.deliver({ method: 'ui/notifications/tool-result',
+    params: { content: [{ type: 'text', text: '{"content":[],"structuredContent":' }] } });
+  const reload = instance.getNode('reload-review');
+  assert.match(instance.getNode('connection').textContent, /无法读取完整审阅记录/u);
+  assert.equal(reload.hidden, true);
+  const args = { projectPath: '/project', workItemPath: 'project.json', architecturePath: 'architecture.md' };
+  await instance.deliver({ method: 'ui/notifications/tool-input', params: { arguments: { ...args,
+    previousReview: { requestId: 'old' } } } });
+  assert.equal(reload.hidden, false);
+  reload.dispatch('click');
+  const request = instance.current();
+  assert.equal(request.params.name, 'show_stage3_review');
+  assert.deepEqual({ ...request.params.arguments }, args);
+  await instance.deliver({ id: request.id, result: { isError: true, content: [{ type: 'text', text: '当前阶段不可用' }] } });
+  assert.equal(reload.disabled, false);
+  assert.equal(instance.getNode('connection').textContent, '当前阶段不可用');
+  reload.dispatch('click');
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: diagramReview('technical-plan') } });
+  assert.equal(reload.hidden, true);
+  assert.equal(instance.getNode('review-diagram').hidden, false);
+});
 
 test('关键决定与非游戏产品需求使用对应阶段的审阅提交入口', async () => {
   for (const [reviewKind, submitTool] of [['critical-decisions', 'submit_stage1_concept_review'],
@@ -313,6 +352,18 @@ function stage2Sample(overrides = {}) {
   };
 }
 
+/** 使用真实选项，防止固定长度的视图校验拒绝新增模式。 */
+test('盈利模式卡接受完整选项并提交付费下载', async () => {
+  const instance = await panel();
+  await open(instance, stage2Sample({ options: STAGE2_MONETIZATION_OPTIONS }));
+  const items = instance.getNode('option-list').children;
+  assert.equal(items.length, STAGE2_MONETIZATION_OPTIONS.length);
+  const index = STAGE2_MONETIZATION_OPTIONS.findIndex(({ id }) => id === 'paid-download');
+  items[index].firstChild.firstChild.dispatch('change');
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.selectedId, 'paid-download');
+});
+
 test('盈利模式必须明确选择，确认后自动交接实际选择', async () => {
   const instance = await panel();
   await open(instance, stage2Sample());
@@ -418,7 +469,7 @@ test('核心循环打开隔离的 HTML 原型并核对整卡提交的结果绑�
 });
 
 test('试玩 iframe 仅允许脚本且无原型时拒绝打开审阅', async () => {
-  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/stage2-review.html');
+  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v2/stage2-review.html');
   assert.match(text, /<iframe id="prototype-frame"[^>]*sandbox="allow-scripts"/u);
   assert.doesNotMatch(text, /sandbox="[^"]*(?:allow-same-origin|allow-popups|allow-forms)/u);
   const instance = await panel();

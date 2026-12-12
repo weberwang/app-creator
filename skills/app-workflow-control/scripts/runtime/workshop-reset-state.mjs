@@ -1,6 +1,7 @@
 import { atomicWriteJson, WorkflowError } from './io.mjs';
 import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
 import { isGameProject, planGameProjectReturn } from './game-project.mjs';
+import { currentProductReview } from './product-stage-gates.mjs';
 import { planReturn, commitReturn } from './workflow-return.mjs';
 
 /** 返回当前工作项实际支持的阶段，其他工作项各自处理自己的回退。 */
@@ -10,10 +11,13 @@ export function resetTargets(work) {
     const index = VISUAL_STAGES.indexOf(work.visual.stage);
     return VISUAL_STAGES.slice(0, index + 1).map((id) => ({ id, label: `阶段 5 · ${id}` }));
   }
-  if (isGameProject(work)) {
+  if (work.workItemType === 'PROJECT') {
     const index = STAGES.indexOf(work.stageId);
     if (index < 0 || index > 2) return [];
-    return STAGES.slice(0, index + 1).map((id, number) => ({ id, label: `阶段 ${number + 1} · ${STAGE_LABELS[id]}` }));
+    // 非游戏项目可从指定阶段开始，不能把未登记的上游阶段列为重置目标。
+    return STAGES.slice(0, index + 1)
+      .filter((id) => isGameProject(work) || id === work.stageId || currentProductReview(work, id))
+      .map((id) => ({ id, label: `阶段 ${STAGES.indexOf(id) + 1} · ${STAGE_LABELS[id]}` }));
   }
   const index = STAGES.indexOf(work.stageId);
   return index < 0 ? [] : [{ id: work.stageId, label: `阶段 ${index + 1} · ${STAGE_LABELS[work.stageId]}` }];
@@ -29,6 +33,19 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason)
   if (isGameProject(work)) {
     return { nextWork: planGameProjectReturn(work, STAGES.indexOf(targetStage) + 1, reason.trim()), affectedStages };
   }
+  if (work.workItemType === 'PROJECT') {
+    // 项目卡片以工作项版本区分轮次。追加失效范围，保留原确认记录供追溯。
+    const nextWork = structuredClone(work);
+    delete nextWork.blockedRecord;
+    delete nextWork.returnRecord;
+    nextWork.stageId = targetStage;
+    nextWork.globalState = 'INTAKE';
+    nextWork.revision += 1;
+    nextWork.transitionHistory ??= [];
+    nextWork.transitionHistory.push({ from: work.globalState, to: 'INTAKE', revision: nextWork.revision,
+      resetProductStages: affectedStages, reason: reason.trim() });
+    return { nextWork, affectedStages };
+  }
   const scope = work.visual ? `visual:${targetStage}` : `stage:${targetStage}`;
   const plan = planReturn({ repo, workItem: workItemPath, work, from: work.globalState,
     args: { reason: reason.trim(), 'affected-scope': scope } });
@@ -37,7 +54,7 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason)
 
 /** 调用方持有工作项锁并复核预览后，按原控制器合同保存结果。 */
 export async function commitWorkshopReset(repo, workItemPath, plan) {
-  if (isGameProject(plan.nextWork)) {
+  if (plan.nextWork.workItemType === 'PROJECT') {
     await atomicWriteJson(repo, workItemPath, plan.nextWork);
     return;
   }

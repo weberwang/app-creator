@@ -9,6 +9,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
 import { GDD_FINAL_REVIEW, GDD_SECTION_TITLES, PRODUCT_REVIEW_TITLES, productReviewSource } from './product-spec-review.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
+import { assertProjectGrilling } from './project-grilling.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 
 const PROJECT_STAGES = STAGES.slice(0, 3);
@@ -113,7 +114,7 @@ function checkApproval(approval, target, label) {
 /** 工坊确认额外复核实际决定文件，防止复制其他阶段、稿件或原型的答复。 */
 function checkCardApproval(repo, work, approval, target, label, { stage, directory, kind }) {
   checkApproval(approval, target, label);
-  if (!target.inline && !approval.cardDecisionRef && !approval.userMessageRef.startsWith('codex-panel:')) return;
+  if (!approval.cardDecisionRef) throw new WorkflowError(`${label}须提供实际卡片决定`);
   const cardLabel = `${label}的工坊卡片决定`;
   const ref = checkRef(repo, approval.cardDecisionRef, cardLabel);
   const prefix = `${repoPath(repo, work.evidenceRoot).relative}/${directory}/`;
@@ -141,6 +142,10 @@ function checkGameGddApprovals(repo, work, spec, product) {
     if (!approval?.cardDecisionRef) throw new WorkflowError(`GDD 须逐项确认「${label}」并附上卡片决定`);
     const { ref } = productReviewSource(kind, text, document);
     const card = checkCardApproval(repo, work, approval, ref, `GDD「${label}」`, { stage: 2, directory: 'stage2-reviews', kind });
+    if (card.basis?.monetizationRef?.path !== spec.monetizationReview?.cardDecisionRef?.path
+      || card.basis?.monetizationRef?.sha256 !== spec.monetizationReview?.cardDecisionRef?.sha256) {
+      throw new WorkflowError('盈利模式已变化，须重新确认 GDD');
+    }
     if (kind === GDD_FINAL_REVIEW && JSON.stringify(card.basis?.sectionDecisions) !== JSON.stringify(sectionDecisions)) {
       throw new WorkflowError('持续游玩设计须在前七项当前决定全部确认后重新送审');
     }
@@ -162,14 +167,13 @@ function checkProductApprovals(repo, work, spec, prototype) {
   if (loop.reviewRef?.path !== brief.path || loop.reviewRef?.sha256 !== brief.sha256) {
     throw new WorkflowError('核心循环卡片决定未绑定同一份试玩说明');
   }
-  if (spec.monetizationReview !== undefined) {
-    const approval = spec.monetizationReview;
-    const brief = reviewSource(repo, approval?.targetRef, '盈利模式审阅方案');
-    const decision = checkCardApproval(repo, work, approval, brief, '盈利模式确认', { ...card, kind: 'monetization' });
-    if (!decision || decision.selectedId !== approval.selectedId
-      || !STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === decision.selectedId)) {
-      throw new WorkflowError('盈利模式未绑定用户在卡片中实际选择的选项');
-    }
+  const approval = spec.monetizationReview;
+  if (!approval?.cardDecisionRef) throw new WorkflowError('盈利模式须提供当前人工确认的卡片决定');
+  const monetizationBrief = reviewSource(repo, approval.targetRef, '盈利模式审阅方案');
+  const decision = checkCardApproval(repo, work, approval, monetizationBrief, '盈利模式确认', { ...card, kind: 'monetization' });
+  if (!decision || decision.selectedId !== approval.selectedId
+    || !STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === decision.selectedId)) {
+    throw new WorkflowError('盈利模式未绑定用户在卡片中实际选择的选项');
   }
 }
 
@@ -183,16 +187,7 @@ function checkStageSpec(repo, work, phase, spec) {
     const card = { stage: 1, directory: 'stage1-concept-reviews' };
     checkCardApproval(repo, work, spec.approval, initial, '立项人工确认', card);
     if (initial.path !== concept.path || initial.sha256 !== concept.sha256) checkCardApproval(repo, work, spec.finalApproval, concept, '立项变更复核', card);
-    const round = checkRef(repo, spec.grillingRef, '阶段 1 Grilling');
-    const grilling = decode(round.content, '阶段 1 Grilling');
-    if (spec.grillingAfterUserMessageRef !== spec.approval.userMessageRef || grilling?.schemaVersion !== VERSION ||
-        grilling.workItemId !== work.workItemId || grilling.status !== 'CLOSED' || !grilling.userMessageRef?.trim() ||
-        grilling.userMessageRef === spec.approval.userMessageRef ||
-        !Array.isArray(grilling.decisions) || !grilling.decisions.length ||
-        grilling.decisions.some((item) => !item?.question?.trim() || !item.answer?.trim() ||
-          !item.userMessageRef?.trim() || item.userMessageRef === spec.approval.userMessageRef)) {
-      throw new WorkflowError('阶段 1 必须在人工确认后完成一次 Grilling，并保存真实答复');
-    }
+    assertProjectGrilling(repo, work, spec);
   } else if (phase === 2) {
     const product = checkRef(repo, spec.productRef, '产品定义');
     const prototype = checkRef(repo, spec.prototypeRef, '核心循环原型');
@@ -208,17 +203,16 @@ function checkStageSpec(repo, work, phase, spec) {
     if (spec.templateVersion !== template.templateVersion || spec.templateSha256 !== sha256) {
       throw new WorkflowError('阶段 3 必须绑定当前技术栈的固定架构模板版本及 SHA-256');
     }
-    if (spec.approval !== undefined) {
-      const card = checkCardApproval(repo, work, spec.approval, architecture, '技术方案人工确认',
-        { stage: 3, directory: 'stage3-reviews', kind: 'technical-plan' });
-      if (card && (card.basis?.templateVersion !== spec.templateVersion || card.basis?.templateSha256 !== spec.templateSha256)) {
-        throw new WorkflowError('技术方案卡片决定与当前固定架构模板不匹配');
-      }
-      if (card && card.basis.productStageSha256 !== work.gameStageRefs[2].sha256) {
-        throw new WorkflowError('技术方案卡片决定未绑定当前阶段 2 产品基线');
-      }
-      if (card?.basis?.globalDataDraftRef) checkRef(repo, card.basis.globalDataDraftRef, '阶段 3 已审阅的全局数据实体草案');
+    if (!spec.approval) throw new WorkflowError('阶段 3 必须取得当前技术方案的人工确认');
+    const card = checkCardApproval(repo, work, spec.approval, architecture, '技术方案人工确认',
+      { stage: 3, directory: 'stage3-reviews', kind: 'technical-plan' });
+    if (card.basis?.templateVersion !== spec.templateVersion || card.basis?.templateSha256 !== spec.templateSha256) {
+      throw new WorkflowError('技术方案卡片决定与当前固定架构模板不匹配');
     }
+    if (card.basis.productStageSha256 !== work.gameStageRefs[2].sha256) {
+      throw new WorkflowError('技术方案卡片决定未绑定当前阶段 2 产品基线');
+    }
+    if (card?.basis?.globalDataDraftRef) checkRef(repo, card.basis.globalDataDraftRef, '阶段 3 已审阅的全局数据实体草案');
   }
 }
 
@@ -245,15 +239,24 @@ function checkCurrentReturnApprovals(repo, work, phase, spec) {
       : [[spec.approval, 'stage3-reviews', 'technical-plan-']];
   for (const [approval, directory, prefix] of approvals) {
     const ref = approval?.cardDecisionRef;
-    const productSection = prefix.startsWith('gdd-') || prefix === 'core-loop-';
-    const location = reviewLocation(repoPath(repo, work.evidenceRoot).relative + '/' + directory, workKey, phase, prefix.slice(0, -1) || undefined);
+    const location = reviewLocation(`${repoPath(repo, work.evidenceRoot).relative}/${directory}`, workKey, phase, prefix.slice(0, -1) || undefined);
     const slot = readReviewSlot(repo, location);
     if (!slot) {
-      if (productSection || (work.gameReturnReason && approval)) throw new WorkflowError('须重新确认当前阶段的审阅卡');
+      throw new WorkflowError('须重新确认当前阶段的审阅卡');
+    }
+    if (prefix === 'monetization-') {
+      // 产品返工可沿用未变化的选择，但新一轮待审、退回或重置不能沿用旧决定。
+      const decision = ref && checkRef(repo, ref, '盈利模式确认的工坊卡片决定');
+      const record = decision && decode(decision.content, '盈利模式确认的工坊卡片决定');
+      if (!ref || slot.schemaVersion !== VERSION || slot.workItemId !== work.workItemId
+        || slot.projectId !== work.projectId || slot.stack !== work.stack
+        || slot.decisionRef?.path !== ref.path || slot.decisionRef?.sha256 !== ref.sha256
+        || slot.generation !== record?.generation || slot.reviewRef?.path !== approval.targetRef?.path
+        || slot.reviewRef?.sha256 !== approval.targetRef?.sha256) {
+        throw new WorkflowError('盈利模式已变化或重置后须重新确认当前决定');
+      }
       continue;
     }
-    if (!approval && !slot.reviewReset && prefix === 'monetization-') continue;
-    if (!productSection && !work.gameReturnReason && !slot.reviewReset) continue;
     const revision = work.revision - Number(work.globalState === 'BLOCKED');
     if (!ref?.path || slot.revision !== revision || slot.decisionRef?.sha256 !== ref.sha256
       || slot.decisionRef?.path !== ref.path) {
@@ -278,8 +281,6 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
       const file = repoPath(repo, specPath, '阶段记录');
       const bytes = readFileSync(file.absolute);
       const spec = decode(bytes, '阶段记录');
-      // 审阅作为本次进入阶段 4 的条件，读取已完成记录时按其已登记的证据核对。
-      if (phase === 3 && !spec?.approval) throw new WorkflowError('阶段 3 必须取得当前技术方案的人工确认');
       checkStageSpec(repo, work, phase, spec);
       checkCurrentReturnApprovals(repo, work, phase, spec);
       work.gameStageRefs[phase] = { path: file.relative, sha256: digest(bytes) };

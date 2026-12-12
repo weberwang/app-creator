@@ -9,12 +9,12 @@ import { advanceVisual, checkProtectedAction, checkVisualDraft, completeUnit, in
 import { prepareWorkRecords, recordWorkResult } from './runtime/records.mjs';
 import { reuseVisualReviews } from './runtime/visual-reuse.mjs';
 import { workflowMode } from './runtime/task-policy.mjs';
-import { advanceGameStage, gameArchitectureTemplate, isGameProject } from './runtime/game-project.mjs';
+import { advanceGameStage, gameArchitectureTemplate } from './runtime/game-project.mjs';
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 
 /** CLI 每个命令允许的参数，用于尽早拒绝拼错和越权操作。 */
 const OPTIONS = Object.freeze({
-  init: ['repo', 'work-item', 'stack', 'id', 'type', 'objective', 'project-id', 'object-id', 'host-id', 'layer-type', 'mode', 'stage', 'release-intent', 'integration-purpose', 'production-scope', 'production-batch', 'production-dependencies', 'design-route', 'design-intent', 'design-source', 'design-source-message', 'design-source-scope', 'design-image-method', 'formal-image-method', 'game-project', 'mount-layer'],
+  init: ['repo', 'work-item', 'stack', 'id', 'type', 'objective', 'project-id', 'object-id', 'host-id', 'layer-type', 'mode', 'stage', 'release-intent', 'final-integration', 'integration-purpose', 'production-scope', 'production-batch', 'production-dependencies', 'design-route', 'design-intent', 'design-source', 'design-source-message', 'design-source-scope', 'design-image-method', 'formal-image-method', 'game-project', 'mount-layer'],
   'game-stage': ['repo', 'work-item', 'spec', 'return-to', 'reason'],
   status: ['repo', 'work-item', 'progress'], check: ['repo', 'work-item'], run: ['repo', 'work-item'],
   transition: ['repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
@@ -112,7 +112,7 @@ export async function main(argv = process.argv.slice(2)) {
 async function runSafe({ repo, workItem }) {
   requireText(workItem, '--work-item');
   let work = loadWork(repo, workItem);
-  if (isGameProject(work)) return inspect({ repo, workItem, check: false });
+  if (work.workItemType === 'PROJECT') return inspect({ repo, workItem, check: false });
   if (['IMPLEMENTING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING'].includes(work.globalState)) {
     const checked = inspect({ repo, workItem });
     if (checked.status === 'BLOCKED') return checked;

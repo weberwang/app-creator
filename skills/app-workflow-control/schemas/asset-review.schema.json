@@ -186,6 +186,10 @@
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
           },
+          "breakdownDecisionRef": {
+            "description": "V4 新制外部网格的主体拆解审阅决定，按模型规格中的路线核对。",
+            "$ref": "work-item.schema.json#/$defs/visualFileIdentity"
+          },
           "importEvidenceRef": {
             "$ref": "work-item.schema.json#/$defs/visualFileIdentity"
           },

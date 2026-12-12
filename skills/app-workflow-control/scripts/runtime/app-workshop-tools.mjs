@@ -1,3 +1,4 @@
+import { workshopResourceUri } from './workshop-ui.mjs';
 import { readFile } from 'node:fs/promises';
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -19,8 +20,8 @@ import { callGameBalanceEdit, gameBalanceTools, GAME_BALANCE_UI, OPEN_GAME_BALAN
 
 /** 工坊在项目聊天中打开，实体也可以从原生文件进入。 */
 export const SHOW_APP_WORKSHOP = 'show_app_workshop';
-export const PROJECT_WORKSHOP_UI = { resourceUri: 'ui://app-workshop/project-workshop.html' };
-export const ENTITY_FILE_URI = 'ui://app-workshop/entity-file.html';
+export const PROJECT_WORKSHOP_UI = { resourceUri: workshopResourceUri('project-workshop.html') };
+export const ENTITY_FILE_URI = workshopResourceUri('entity-file.html');
 export const ENTITY_FILE_TOOL = 'open_v1_entity_file';
 export const ENTITY_FILE_EXTENSION = '.appentity';
 const READ_WORKSHOP = 'read_app_workshop';
@@ -49,7 +50,7 @@ export const appWorkshopTools = [
   {
     name: ENTITY_FILE_TOOL,
     title: '数据实体审阅',
-    description: '在当前 Codex 标签页中预览 V1 数据实体，并从预览打开本机编辑器。',
+    description: '在当前 Codex 标签页中查看并审阅 V1 数据实体。',
     inputSchema: {
       type: 'object', required: ['file'],
       properties: {
@@ -94,13 +95,6 @@ export const appWorkshopTools = [
       },
     },
     annotations: { readOnlyHint: true },
-    _meta: { ui: { visibility: ['app'] } },
-  },
-  {
-    name: 'open_workshop_pending_review', title: '打开待审卡片',
-    description: '从当前工坊总览打开已登记的阶段 5 待审卡。',
-    inputSchema: { type: 'object', required: ['projectPath', 'workItemPath', 'reviewId'], additionalProperties: false,
-      properties: { projectPath: projectPathInput, workItemPath: workItemPathInput, reviewId: { type: 'string' } } },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
@@ -214,10 +208,11 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
     const entityReview = await readFile(new URL('../../assets/workshop-entity-review.html', import.meta.url), 'utf8');
     content.text = content.text.replace(entityMarker, () => entityReview);
   }
-  if (codexPreview && uri === PROJECT_WORKSHOP_UI.resourceUri) {
-    // 只给项目总览保留只读层，独立审阅卡可在 Codex 内按原有规则提交。
-    const preview = await readFile(new URL('../../assets/workshop-editor-preview.js', import.meta.url), 'utf8');
-    content.text = content.text.replace('</head>', () => `<script>${preview}</script></head>`);
+  if ((codexPreview || orcaNative) && uri === PROJECT_WORKSHOP_UI.resourceUri) {
+    // 宿主在组装资源时确定导航方式，Codex 卡片不携带本机网页入口。
+    const asset = orcaNative ? 'workshop-orca-review.js' : 'workshop-inline-review.js';
+    const navigation = await readFile(new URL(`../../assets/${asset}`, import.meta.url), 'utf8');
+    content.text = content.text.replace('</head>', () => `<script>${navigation}</script></head>`);
   }
   return result;
 }

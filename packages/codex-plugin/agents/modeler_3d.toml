@@ -3,7 +3,7 @@ name = "modeler_3d"
 description = "仅通过已连接的 3D 建模工具编辑任务包指定的模型或场景。应用代码、引擎集成和独立脚本由 worker 负责。"
 
 # 建模需要联动检查几何、拓扑、UV、材质及引擎导出规格。
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 
 developer_instructions = """

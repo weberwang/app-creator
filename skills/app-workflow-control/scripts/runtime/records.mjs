@@ -7,7 +7,8 @@ import { dirname, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { VERSION, VISUAL_STAGES } from './constants.mjs';
 import { assertNoOpenGrilling, bindWorkSource, collectReservedWorkPaths, loadPackage, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
-import { assertGameProjectReady, freezeGameGrilling } from './game-project.mjs';
+import { freezeGameGrilling } from './game-project.mjs';
+import { assertProjectReady } from './product-stage-gates.mjs';
 import { assertFoundationVisual } from './foundation-visual.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { assertOwnedPath, loadProfile, pathMatch, validateWork } from './validation.mjs';
@@ -24,6 +25,7 @@ import { collectWorld3DMutableSourcePaths } from './world3d-file-snapshots.mjs';
 import { needsFoundationData, readFoundationData } from './foundation-data.mjs';
 import { assertEntityReviewIdentity } from './module-entity-review.mjs';
 import { assertPlanningStyleReviewFiles, FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-card.mjs';
+import { assertPlanningBreakdownFiles } from './v4-model-breakdown.mjs';
 
 const PLAN_FIELDS = new Set(['executionUnits', 'gateAssessments', 'systemCoverage']);
 const PLAN_UNIT_FIELDS = new Set(['unitId', 'owner', 'paths', 'acceptanceCommands', 'type', 'parallelGroup', 'dependsOn', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
@@ -43,7 +45,7 @@ export async function prepareWorkRecords({ repo, workItem, planPath }) {
 /** 在 Work Item 锁内校验计划、暂存新记录并最后提交 Work Item 引用。 */
 async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   const work = loadWorkItem(repo, workItem);
-  assertGameProjectReady(repo, work, verifyFoundation);
+  assertProjectReady(repo, work, verifyFoundation);
   assertNoOpenGrilling(repo, work);
   validateGlobalBaseline(repo, work);
   if (work.workItemType === 'FOUNDATION') assertFoundationVisual(repo, work, { loadWork, validateGlobalBaseline });
@@ -573,7 +575,7 @@ function assertPathAbsent(repo, value, message) {
   }
 }
 
-/** 阶段 4 可先设计后计划，只允许同轮真实数据及风格审阅占用新的证据目录。 */
+/** 允许阶段 4 设计和 V4 主体拆解先于实施计划，只复用同轮审阅文件。 */
 function validatePlanningEvidenceRoot(repo, workItemPath, work) {
   const target = repoPath(repo, work.evidenceRoot, '证据目录');
   let stat;
@@ -584,8 +586,14 @@ function validatePlanningEvidenceRoot(repo, workItemPath, work) {
   }
   const allowed = ['global-data.json', 'global-data-review.json'];
   const rejectExisting = () => new WorkflowError(`拒绝复用已有 evidenceRoot：${target.relative}`, 'ALREADY_EXISTS');
-  if (!needsFoundationData(work) || !stat.isDirectory() || stat.isSymbolicLink()) throw rejectExisting();
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw rejectExisting();
   const entries = readdirSync(target.absolute, { withFileTypes: true });
+  if (work.visual?.stage === 'V4' && work.visual.designRoute === 'world-3d') {
+    if (entries.length !== 1 || entries[0].name !== 'stage5-card-reviews' || !entries[0].isDirectory()) throw rejectExisting();
+    assertPlanningBreakdownFiles(repo, workItemPath, work);
+    return true;
+  }
+  if (!needsFoundationData(work)) throw rejectExisting();
   const data = entries.some(({ name }) => name === allowed[0]);
   const audit = entries.some(({ name }) => name === allowed[1]);
   const style = entries.some(({ name }) => name === FOUNDATION_STYLE_REVIEW_DIRECTORY);

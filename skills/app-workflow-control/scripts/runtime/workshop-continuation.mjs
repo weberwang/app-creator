@@ -108,8 +108,7 @@ function pruneFinished(state) {
 /** 状态原子替换，下一次写入同时清理已到期的短期防重标记。 */
 async function saveState(directory, state) {
   pruneFinished(state);
-  if (Buffer.byteLength(JSON.stringify(state), 'utf8') > MAX_STATE_SIZE - 4096) throw new WorkflowError('交接记录超过当前工作项大小上限');
-  await atomicWriteJson(directory, 'continuations.json', state);
+  await atomicWriteJson(directory, 'continuations.json', state, { maxBytes: MAX_STATE_SIZE, label: '工坊交接账本' });
 }
 
 /** 在领取之前重新核对决定或任务请求的原始文件及摘要。 */
@@ -325,12 +324,13 @@ export function finishWorkshopContinuationDelivery(projectPath, args, signal) {
     if (!['sent', 'failed', 'unknown'].includes(args.result)) throw new WorkflowError('交接发送结果无效');
     // 领取可能先于宿主回执，此时保留运行状态且仍允许相同发送方安全收尾。
     if (entry.status !== 'delivering') {
-      if ((entry.status === 'waiting' && args.result === 'sent') || (entry.status === 'delivery-unknown' && args.result === 'unknown')) return {};
+      if ((entry.status === 'waiting' && args.result === 'sent') || (entry.status === 'delivery-unknown' && args.result === 'unknown')
+        || (entry.status === 'registered' && args.result === 'failed')) return {};
       if (['running', 'review-ready', 'opened', 'blocked', 'completed'].includes(entry.status)) return {};
       throw new WorkflowError('交接发送状态已变化');
     }
     entry.status = { sent: 'waiting', failed: 'registered', unknown: 'delivery-unknown' }[args.result];
-    if (args.result === 'failed') delete entry.deliveryId;
+    // 拒收回执也可能丢失，保留本次凭据供幂等结算，下一次领取会生成新凭据。
     return {};
   });
 }

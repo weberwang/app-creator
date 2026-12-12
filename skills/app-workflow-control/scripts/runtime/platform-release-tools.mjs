@@ -42,7 +42,7 @@ export const platformReleaseTools = [
     { requestId }, ['requestId'], { annotations: { readOnlyHint: true } }),
   tool('record_platform_release_action', '回填阶段 8 实际产物或检查', '回填实际本地路径、检查证据或渠道物料。导出物料请提交 materials 字段，工具会返回 ZIP。',
     { requestId, status: { type: 'string', enum: ['completed', 'failed'] }, path: { type: 'string' },
-      evidencePath: { type: 'string' }, detail: { type: 'string' }, materials,
+      evidencePath: { type: 'string', description: '正式签名上传包的 SDK 检查和导出均需在现有 JSON 证据中提供 sdkPrivacy，格式见 platform-release-review.md。' }, detail: { type: 'string' }, materials,
       sdks: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'enabled', 'evidencePath'],
         properties: { id: { type: 'string' }, enabled: { type: 'boolean' }, evidencePath: { type: 'string' } } } } },
     ['requestId', 'status']),

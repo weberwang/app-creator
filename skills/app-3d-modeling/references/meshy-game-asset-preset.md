@@ -14,12 +14,12 @@
 
 ## Meshy 生成参数
 
-默认走单图生 3D。显式填写 `ai_model` 和 `target_polycount`，设置 `should_texture: false`，用 Smart Topology 直接生成三角面网格。角色选轮廓清楚的正视 T 姿势图，静态道具优先用能看清厚度的三分之四视角。按[建模参考图](../SKILL.md#建模参考图)准备并审阅互补视图，上传时使用已确认且适合该调用的单张参考图，其余视图用于审阅和 Blender 校正。面数按导出结果实测。 [Meshy 模型说明](https://docs.meshy.ai/en/api/v2/models) · [Meshy 图生 3D API](https://docs.meshy.ai/en/api/v2/image-to-3d)
+默认走单图生 3D。显式填写 `ai_model` 和 `target_polycount`，设置 `should_texture: false`，用 Smart Topology 直接生成三角面网格。角色选轮廓清楚的正视 T 姿势图，静态道具优先用能看清厚度的三分之四视角。按[建模参考图](../SKILL.md#建模参考图)准备互补视图，完成[主体拆解与确认](../SKILL.md#主体拆解与确认)后，上传当前制作单元已获授权的单张干净参考图，其余视图用于审阅和 Blender 校正。面数按导出结果实测。 [Meshy 模型说明](https://docs.meshy.ai/en/api/v2/models) · [Meshy 图生 3D API](https://docs.meshy.ai/en/api/v2/image-to-3d)
 
 把最终采用的模型、面数、贴图目标、参考以及尺寸、原点、活动部件和碰撞要求写入现有 V3 模型规格或独立模型简报。授权与提交沿用[建模技能的 Meshy 流程](../SKILL.md#meshy-生成与优化)。
 
 ## V4 送审与 V5 首件验收
 
-V4 沿用[三张工坊审阅卡](../../app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)，依次审阅 Meshy 原始低模、Blender 修整后的网格和 UV、基于该网格版本制作的 PBR 和法线贴图。贴图默认本地制作，也可选 [Meshy 7 重贴图生成 PBR](../../app-3d-texturing/references/meshy-pbr.md#游戏低模的-pbr-参数)。角色检查肩、肘、膝等关节的典型动作和变形，活动件及拼接件检查转轴、接合尺寸和碰撞。
+V4 主体拆解确认后，制作输出沿用[三张工坊审阅卡](../../app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)，依次审阅 Meshy 原始低模、Blender 修整后的网格和 UV、基于该网格版本制作的 PBR 和法线贴图。贴图默认本地制作，也可选 [Meshy 7 重贴图生成 PBR](../../app-3d-texturing/references/meshy-pbr.md#游戏低模的-pbr-参数)。角色检查肩、肘、膝等关节的典型动作和变形，活动件及拼接件检查转轴、接合尺寸和碰撞。
 
 批量前优先选择本批实际存在的一个角色和一个高频道具作为首件。V4 按风险试接，V5 用目标引擎、实际游戏镜头和代表性实例密度核对轮廓、动画、碰撞和性能。用实测决定面数、贴图及 LOD 是否需要调整，通过后再扩批依赖代表件的资产。

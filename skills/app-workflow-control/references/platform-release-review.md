@@ -1,5 +1,9 @@
 # 阶段 8 接入平台
 
+已登记完整项目实际发布时，先完成绑定生产总范围的最终集成，并在发布工作项初始化时通过 `--final-integration` 指定该工作项。当前项目只有一个已完成最终集成时可自动选择。执行和发布前重新检查其工作项版本、项目身份、阶段状态、生产范围、参与对象及执行证据。发布准备与没有登记 PROJECT 的独立任务沿原规则办理。
+
+已绑定最终集成时，向用户说明本次发布的验收版本和发布目标。取得精确批准后，在 `action.approval` 和真实 `release-result` 中分别填写 `finalIntegrationSha256`，值取自该次 `finalIntegrationRef.sha256`。变更验收版本须重新登记并取得批准。此摘要标识验收工作项，平台产物仍需另行核对。
+
 工坊总览第 8 阶段展示[渠道平台接入](../../app-release/references/channel-platform-integration.md)已有专项规范的九个渠道。选中平台标签页后，读取该渠道的材料、SDK 实态及 Debug 或 Release 构建输入。目录默认值供准备时参考，实际启用状态以工程证据为准。
 
 ## 材料与构建输入
@@ -10,6 +14,7 @@
 - 商店封面、Google Play 精选大图、YouTube 各比例静态缩略图及 CrazyGames 各比例静态封面可在对应材料项生成。按平台要求的比例和用途制作，真实运行截图须从实际运行画面采集，视频按实际视频素材准备。
 - 图片生成后，预览自动回填到发起请求的平台和材料项。用户可在该项重新生成。每次使用请求 ID 为新图片命名，保留上一版原文件。回填校验通过后才切换预览，失败时保留上一版。
 - 按[渠道 SDK 选择](../../app-release/references/channel-sdk-selection.md)核对所选宿主、必选及可选能力。检查当前渠道的全部 SDK 项，逐项回填工程中的默认启用状态和可证明此状态的依赖、配置或初始化入口。有默认建议的项目也须读取实际配置。
+- 准备正式签名 Release 上传包时，按[SDK 隐私流程与业务可用性检查](../../app-release/references/release-readiness.md#sdk-隐私流程与业务可用性检查)盘点实际包中的直接和间接第三方 SDK，检查隐私状态对初始化和首次业务调用的影响，并核对自动启动及同意管理自身依赖。记录可复用的实际证据和待验证范围，构建后对照当前签名包复核；必要证据缺失或存在误阻塞时不标记正式上传就绪。
 - 构建字段随平台和模式变化。证书、描述文件和密钥库用项目内文件引用。密码字段填写本机构建环境的环境变量名，密码原值通过实际平台的安全通道提供，勿写入聊天、界面记录或日志。
 
 ## 导出物料 ZIP
@@ -31,3 +36,14 @@
 3. 用 `record_platform_release_action` 回填。图标、封面、缩略图及启动图片用实际 `path`，启动页同时附生效配置的 `evidencePath`。不同材料使用各自请求 ID。SDK 用 `sdks: [{id,enabled,evidencePath}]` 逐项登记。导出回填实际构建文件 `path` 和 `evidencePath`，证据关联当前请求、模式、构建输入、命令和退出结果。失败用 `status: "failed"` 和简短原因。
 
 导出按钮仅在该平台和模式的必需材料、构建字段以及 SDK 检查齐备时启用。真实产物与证据回到同一平台标签页。上线及审核结果依 [RELEASE 合同](../../app-release/SKILL.md)另行记录。
+
+## 正式签名上传包
+
+Google Play、App Store 和混合渠道的 Android Release 在导出前核对 SDK 隐私流程。先填实际目标宿主、签名配置和 SDK 开关，再点「检查 SDK」。Debug 的普通开关检查不要求这份结论。配置变化或重新检查会使原放行依据失效。最终 APK、AAB、IPA、PKG 按实际扩展名再核对。此流程不授予真机、签名或上传权限。
+
+复用两次操作各自的顶层 `evidencePath` 所指 JSON（不超过 4 MiB）。在每份证据中加入 `sdkPrivacy` 对象，包含当前操作的 `requestId`、`platformId`、`mode: "release"` 和实际盘点后的 `inventoryChecked: true`。两次操作的请求 ID 不同，构建报告不能覆盖预检报告。
+
+1. **检查 SDK** 时，原有 `sdks` 开关清单照常回填。证据中的 `sdkPrivacy.sdks` 逐项列实际依赖，已启用的目录项沿用卡片 ID，额外及间接依赖各用唯一 ID。确实无 SDK 才可填空数组。每项填写 `id` 和 `observation`，记录版本、条件、实际初始化与首次业务回调、日志定位。按[检查规范](../../app-release/references/release-readiness.md#sdk-隐私流程与业务可用性检查)分别判定 `initialization`、`usage`、`coldStart`、`undecided`、`denied`、`revoked`、`autoStart`。只有符合该用途预期才填 `pass`。不适用授权的能力须证明不会等待不存在的隐私流程，并说明依据。禁止以跳过授权换取通过。
+2. **导出候选** 时，证据中的 `sdkPrivacy` 另含 `packageSha256`（实际包的 SHA-256 小写十六进制）、`sdkIds`（最终包实际 SDK ID 数组）、`signatureChecked` 和 `autoStartChecked`。回读实际签名、最终包清单及自动启动配置通过后对应字段才能填 `true`。清单与预检不一致时重新检查。保留实际签名验证、包内配置及适用的运行验证证据。
+
+误阻塞、越权启动、缺少适用的行为证据时，回填 `status: "failed"` 和具体原因，不能只填写通过标记。控制器只校验记录、文件摘要及清单一致性，无法替代实际行为验证。

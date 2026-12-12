@@ -57,6 +57,7 @@ export function invalidateWorld3DEvidence(repo, work, invalidatedRefs, earliestS
     const assets = historicalJson(repo, work.assetReviewRef);
     mark(work.assetReviewRef);
     for (const asset of assets?.assets ?? []) {
+      mark(asset.breakdownDecisionRef);
       mark(asset.importEvidenceRef);
       mark(asset.consumerEvidenceRef);
     }

@@ -38,6 +38,32 @@ async function fixture() {
   return { repo, workPath, details };
 }
 
+test('交接账本按实际 UTF-8 字节数检查上限，超限结算前原记录仍可读取', async (t) => {
+  const { repo, workPath, details } = await fixture();
+  const isolated = join(stateDirectory, 'capacity');
+  process.env.WORKSHOP_CONTINUATION_STATE_DIR = isolated;
+  t.after(async () => {
+    process.env.WORKSHOP_CONTINUATION_STATE_DIR = stateDirectory;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const entry = await registerWorkshopContinuation(repo, details);
+  const file = join(isolated, 'continuations.json');
+  const state = JSON.parse(await readFile(file, 'utf8'));
+  // 用多字节详情和数组缩进构造恰好达到上限的账本，紧凑 JSON 仍有超过 4 KiB 余量。
+  const limit = 8 * 1024 * 1024;
+  state.padding = Array(3000).fill('验收');
+  state.tail = '';
+  const serialize = () => `${JSON.stringify(state, null, 2)}\n`;
+  state.tail = 'x'.repeat(limit - Buffer.byteLength(serialize()));
+  const before = serialize();
+  assert.equal(Buffer.byteLength(before), limit);
+  await writeFile(file, before);
+  const identity = { workItemPath: workPath, requestId: entry.requestId };
+  await assert.rejects(beginWorkshopContinuationDelivery(repo, identity), /账本超过大小上限/);
+  assert.equal(await readFile(file, 'utf8'), before);
+  assert.equal(readWorkshopContinuation(repo, identity).status, 'registered');
+});
+
 test('同一真实决定跨入口登记为一次请求，持久化重载后保留发送状态', async () => {
   const { repo, workPath, details } = await fixture();
   const first = await registerWorkshopContinuation(repo, details);
@@ -205,6 +231,7 @@ test('一次确定失败可重新发送，新发送凭据不能由旧发送方�
   const { requestId } = await registerWorkshopContinuation(repo, details);
   const identity = { workItemPath: workPath, requestId };
   const first = await beginWorkshopContinuationDelivery(repo, identity);
+  assert.equal((await finishWorkshopContinuationDelivery(repo, { ...identity, deliveryId: first.deliveryId, result: 'failed' })).status, 'registered');
   assert.equal((await finishWorkshopContinuationDelivery(repo, { ...identity, deliveryId: first.deliveryId, result: 'failed' })).status, 'registered');
   const second = await beginWorkshopContinuationDelivery(repo, identity);
   assert.notEqual(second.deliveryId, first.deliveryId);

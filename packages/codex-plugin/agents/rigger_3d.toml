@@ -3,7 +3,7 @@ name = "rigger_3d"
 description = "制作和验证 3D 角色骨架、蒙皮、挂点和重定向映射，并向动画师交接。"
 
 # 三维骨骼层级、变形与导出依赖需要持续的空间和技术推理。
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 
 developer_instructions = """

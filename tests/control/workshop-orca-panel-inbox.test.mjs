@@ -17,7 +17,7 @@ async function setup(t) {
   await mkdir(one);
   await mkdir(two);
   const directory = join(parent, 'inbox');
-  const card = { id: 'a'.repeat(64), title: '送审', uri: 'ui://app-workshop/v3-review.html',
+  const card = { id: 'a'.repeat(64), title: '送审', uri: 'ui://app-workshop/v2/v3-review.html',
     workspaceIds: ['workspace-1'], sessionId, url, projectPath: one };
   return { directory, one, two, card };
 }
@@ -58,4 +58,46 @@ test('Orca 侧栏传输限制回环地址、操作范围和重定向', async (t)
   assert.equal(calls[0].target, `${url}rpc`);
   assert.equal(calls[0].options.redirect, 'error');
   assert.equal(calls[0].options.headers.Origin, new URL(url).origin);
+});
+
+test('仅可为原会话仍在线的活动审阅续期，过期和其他工作区均不可续期', async (t) => {
+  const { directory, one, two, card } = await setup(t);
+  let time = 1_000_000;
+  let online = true;
+  let calls = 0;
+  const inbox = createOrcaPanelInbox({ directory, now: () => time, async fetch() {
+    calls += 1;
+    if (!online) throw new Error('连接失败');
+    return new Response(JSON.stringify({ snapshot: {} }), { headers: { 'Content-Type': 'application/json' } });
+  } });
+  const first = await inbox.publish(card);
+  await inbox.renew(one, card.id, 'workspace-1');
+  assert.equal(calls, 0);
+  time += 100 * 60 * 1000;
+  await assert.rejects(inbox.renew(two, card.id, 'workspace-1'), /失效/);
+  await assert.rejects(inbox.renew(one, card.id, 'workspace-2'), /失效/);
+  online = false;
+  await assert.rejects(inbox.renew(one, card.id, 'workspace-1'), /无法连接/);
+  assert.equal((await inbox.get(one, card.id)).expiresAt, first.expiresAt);
+  online = true;
+  const renewed = await inbox.renew(one, card.id, 'workspace-1');
+  assert.equal(renewed.expiresAt, time + 2 * 60 * 60 * 1000);
+  time = first.expiresAt;
+  assert.equal((await inbox.list(one)).length, 1);
+  time = renewed.expiresAt;
+  await assert.rejects(inbox.renew(one, card.id, 'workspace-1'), /失效/);
+});
+
+test('活动卡续期时重新送审，迟到的旧会话回执不能覆盖新票据', async (t) => {
+  const { directory, one, card } = await setup(t);
+  let time = 1_000_000;
+  const publisher = createOrcaPanelInbox({ directory, now: () => time });
+  const worker = createOrcaPanelInbox({ directory, now: () => time, async fetch() {
+    await publisher.publish({ ...card, title: '第二轮审阅' });
+    return new Response(JSON.stringify({ snapshot: {} }), { headers: { 'Content-Type': 'application/json' } });
+  } });
+  await publisher.publish(card);
+  time += 100 * 60 * 1000;
+  await assert.rejects(worker.renew(one, card.id, 'workspace-1'), /会话已变化/);
+  assert.equal((await worker.get(one, card.id)).title, '第二轮审阅');
 });

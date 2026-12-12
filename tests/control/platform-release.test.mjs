@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +28,94 @@ async function current(call, platformId) {
   const result = await call('read_app_workshop_stage', { stageId: 'release' });
   return result.platformRelease.platforms.find(({ id }) => id === platformId);
 }
+
+test('正式 APK 上传包检查隐私阻塞、实际调用、隐藏依赖和最终签名包，Debug 不受影响', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'taptap';
+  /** 按当前卡片版本执行，避免测试绕过并发检查。 */
+  async function act(name, args) {
+    const state = await current(call, platformId);
+    return call(name, { platformId, revision: state.revision, ...args });
+  }
+  for (const mode of ['debug', 'release']) {
+    for (const [itemId, value] of [['output-directory', 'dist'], ['target-host', 'Android']]) {
+      await act('save_platform_release', { section: 'field', mode, itemId, value });
+    }
+  }
+  await act('save_platform_release', { section: 'field', mode: 'release', itemId: 'taptap-app-id', value: 'demo' });
+  await act('save_platform_release', { section: 'sdk', itemId: 'taptap-login', enabled: true });
+  const sdk = await act('request_platform_release_action', { action: 'check-sdk' });
+  const state = await current(call, platformId);
+  await writeFile(join(repo, 'sdk.txt'), '核对开关');
+  const sdks = state.sdks.map(({ id }) => ({ id, enabled: id === 'taptap-login', evidencePath: 'sdk.txt' }));
+  await call('record_platform_release_action', { platformId, requestId: sdk.requestId, status: 'completed', sdks });
+  assert.equal((await current(call, platformId)).readiness.debug.ready, true);
+  await assert.rejects(act('request_platform_release_action', { action: 'export', mode: 'release' }), /SDK 隐私/);
+  const retry = await act('request_platform_release_action', { action: 'check-sdk' });
+  const row = { id: 'taptap-login', initialization: 'pass', usage: 'pass', coldStart: 'pass', denied: 'pass',
+    revoked: 'pass', undecided: 'pass', autoStart: 'pass', observation: '模拟同意后初始化一次，首次登录回调已返回' };
+  const common = { platformId, mode: 'release', inventoryChecked: true };
+  /** 已有 SDK 报告同时承载隐私检查，无需第二份材料。 */
+  async function check(rows) {
+    const evidencePath = 'sdk.json';
+    await writeFile(join(repo, evidencePath), JSON.stringify({ sdkPrivacy: { ...common, requestId: retry.requestId, sdks: rows } }));
+    return call('record_platform_release_action', { platformId, requestId: retry.requestId, status: 'completed', sdks, evidencePath });
+  }
+  await assert.rejects(check([]), /遗漏/);
+  for (const key of ['initialization', 'usage', 'coldStart', 'denied', 'revoked', 'undecided', 'autoStart']) {
+    await assert.rejects(check([{ ...row, [key]: 'blocked' }]), /未通过 SDK 隐私/);
+  }
+  await check([row, { ...row, id: 'indirect' }]);
+  const { requestId } = await act('request_platform_release_action', { action: 'export', mode: 'release' });
+  const loaded = await call('read_platform_release_request', { platformId, requestId });
+  assert.match(loaded.privacyInstructions, /初始化与实际调用/);
+  const path = 'dist/game.apk';
+  const bytes = Buffer.from('504b03040000', 'hex');
+  await mkdir(join(repo, 'dist'));
+  await writeFile(join(repo, path), bytes);
+  /** 离线模拟包摘要和回填协议，不执行签名或真实 SDK 调用。 */
+  async function finish(overrides) {
+    const evidencePath = 'build.json';
+    const sdkPrivacy = { ...common, requestId, sdkIds: ['taptap-login', 'indirect'], signatureChecked: true,
+      autoStartChecked: true, packageSha256: createHash('sha256').update(bytes).digest('hex'), ...overrides };
+    await writeFile(join(repo, evidencePath), JSON.stringify({ sdkPrivacy }));
+    return call('record_platform_release_action', { platformId, requestId, status: 'completed', path, evidencePath });
+  }
+  await assert.rejects(finish({ sdkIds: ['taptap-login'] }), /清单/);
+  await assert.rejects(finish({ packageSha256: '0'.repeat(64) }), /摘要/);
+  await assert.rejects(finish({ autoStartChecked: false }), /自动启动/);
+  await finish({});
+  await writeFile(join(repo, 'sdk.json'), '{}');
+  const changed = await current(call, platformId);
+  assert.equal(changed.readiness.release.ready, false);
+  assert.equal(changed.requests.find((entry) => entry.id === requestId).status, 'stale');
+});
+
+test('无预设 SDK 的 Android 渠道仍须核实实际依赖，重新检查失败后撤销旧结论', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'itchio';
+  await call('save_platform_release', { platformId, revision: 0, section: 'field', mode: 'release',
+    itemId: 'target-host', value: 'Android' });
+  const state = await current(call, platformId);
+  assert.equal(state.signedRelease, true);
+  assert.equal(state.readiness.release.missing.some((value) => value.includes('SDK 隐私')), true);
+  const { requestId } = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-sdk' });
+  const evidencePath = 'check.json';
+  const sdkPrivacy = { requestId, platformId, mode: 'release', sdks: [], inventoryChecked: false };
+  const result = { platformId, requestId, sdks: [], status: 'completed', evidencePath };
+  await writeFile(join(repo, evidencePath), JSON.stringify({ sdkPrivacy }));
+  await assert.rejects(call('record_platform_release_action', result), /实际依赖清单/);
+  sdkPrivacy.inventoryChecked = true;
+  await writeFile(join(repo, evidencePath), JSON.stringify({ sdkPrivacy }));
+  await call('record_platform_release_action', result);
+  const checked = await current(call, platformId);
+  assert.equal(checked.readiness.release.missing.some((value) => value.includes('SDK 隐私')), false);
+  const retry = await call('request_platform_release_action', { platformId, revision: checked.revision, action: 'check-sdk' });
+  await call('record_platform_release_action', { platformId, requestId: retry.requestId, status: 'failed', detail: '工程依赖已变化' });
+  assert.equal((await current(call, platformId)).readiness.release.missing.some((value) => value.includes('SDK 隐私')), true);
+});
 
 test('App Store 预检独立于发布资料，核对报告身份并允许失败后重试', async (t) => {
   const { repo, workItemPath } = await fixture(t);

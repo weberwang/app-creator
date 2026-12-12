@@ -83,7 +83,8 @@ async function checkPanelInteraction(html) {
   const work = { path: '.workflow-control/work-items/launch.json', projectId: 'demo', stageId: 'commercial-initiation' };
   const snapshot = { project: { name: 'workspace' }, current: work, workItems: [work], warnings: [], visualStages: [],
     stages: [{ id: work.stageId, label: '商业立项', status: 'current' },
-      { id: 'foundation-engineering', label: '基础工程', status: 'active' }] };
+      { id: 'foundation-engineering', label: '基础工程', status: 'active' },
+      { id: 'scene-production', label: '模块生产', status: 'active' }] };
   let currentSnapshot = snapshot;
   const design = JSON.stringify({ stageId: 'foundation-engineering', reviews: [],
     outputs: [{ kind: 'image', category: 'stage4-design', title: '风格图', imageData: 'data:image/png;base64,AAAA' }] });
@@ -109,13 +110,17 @@ async function checkPanelInteraction(html) {
       on() {},
       plugin: { request: async (name, args, options) => {
         calls.push({ name, args });
-        assert.equal(options?.timeoutMs, ['read-workshop-stage', 'read-review', 'review-rpc'].includes(name) ? 90_000 : undefined);
+        assert.equal(options?.timeoutMs, ['read-workshop-stage', 'read-review', 'review-rpc', 'resolve-pending-review'].includes(name) ? 90_000 : undefined);
         if (name === 'read-workshop') return { workspaceHandle, data: currentSnapshot };
         assert.equal(args.workspaceHandle, workspaceHandle);
         if (name === 'list-reviews') return { workspaceHandle, data: cards };
         if (name === 'read-workshop-stage') {
           assert.equal(args.workItemPath, work.path);
           assert.equal(Object.hasOwn(args, 'projectPath'), false);
+          if (args.moduleOverview) return { workspaceHandle, data: { stageId: args.stageId, moduleOverview: [{
+            workItemPath: work.path, title: '模块', state: 'REVIEW', visualStage: 'V2',
+            reviews: [{ id: 'pending-review', title: '草图', decision: 'PENDING', openable: true }],
+          }] } };
           if (args.stageId === 'foundation-engineering') {
             if (args.designHistoryPage) return { workspaceHandle, data: {
               stageId: args.stageId, designHistory: { page: 1, total: 1 },
@@ -131,6 +136,11 @@ async function checkPanelInteraction(html) {
           assert.equal(args.index, 1);
           assert.equal(args.transferId, 'preview');
           return designTail;
+        }
+        if (name === 'resolve-pending-review') {
+          assert.equal(args.workItemPath, work.path);
+          assert.equal(args.reviewId, 'pending-review');
+          return { workspaceHandle, data: { reviewId } };
         }
         assert.equal(args.reviewId, reviewId);
         if (name === 'read-review') return { workspaceHandle, data: { html: '<p>侧栏审阅</p>' } };
@@ -159,19 +169,33 @@ async function checkPanelInteraction(html) {
   assert.equal(nodes.get('workshop-preview-title').textContent, '基础工程');
   assert.equal(nodes.get('workshop-design-outputs').children[0].children[1].src, 'data:image/png;base64,AAAA');
   assert.equal(nodes.get('workshop-design-history-image').children[0].children[1].src, 'data:image/png;base64,BBBB');
+  nodes.get('workshop-stages').children[2].children[0].handlers.click();
+  await nextTurn();
+  const reviewButton = nodes.get('workshop-preview-content').children[0].children[1].children[0].children[1];
+  reviewButton.handlers.click();
+  await nextTurn();
+  assert.equal(opened.length, 1);
+  assert.ok(calls.some(({ name, args }) => name === 'read-workshop-stage' && args.moduleOverview === true));
+  nodes.get('overview').handlers.click();
   cards = [{ id: reviewId, title: '当前审阅' }];
   poll();
   await nextTurn();
   assert.equal(nodes.get('review-layout').hidden, false);
   assert.equal(nodes.get('workshop-layout').hidden, true);
-  assert.equal(opened.length, 1);
-  assert.equal((await opened[0].rpc('tools/call', { name: 'submit_stage1_concept_review' })).saved, true);
+  assert.equal(opened.length, 2);
+  assert.equal((await opened[1].rpc('tools/call', { name: 'submit_stage1_concept_review' })).saved, true);
+  cards = [];
+  poll();
+  await nextTurn();
+  assert.equal(opened[1].closed, false);
+  assert.match(nodes.get('panel-message').textContent, /当前内容仍保留/);
   nodes.get('overview').handlers.click();
   await nextTurn();
-  assert.equal(opened[0].closed, true);
+  assert.equal(opened[1].closed, true);
   assert.equal(nodes.get('workshop-layout').hidden, false);
   assert.deepEqual(calls.map(({ name }) => name).filter((name) => name !== 'list-reviews'), [
-    'read-workshop', 'read-workshop-stage', 'read-workshop-stage', 'read-preview-chunk', 'read-workshop-stage', 'read-review', 'review-rpc',
+    'read-workshop', 'read-workshop-stage', 'read-workshop-stage', 'read-preview-chunk', 'read-workshop-stage',
+    'read-workshop-stage', 'resolve-pending-review', 'read-review', 'read-review', 'review-rpc',
   ]);
 
   // 模拟 Orca 回收并重新启动 worker，手动刷新须获得新句柄并重新显示阶段。
@@ -210,6 +234,8 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
   assert.match(panelHtml, /workshop-platform-release/);
   assert.match(panelHtml, /request_platform_release_action/);
   assert.match(panelHtml, /function mountWorkshopImageGeneration/);
+  assert.match(panelHtml, /function renderWorkshopModuleOverview/);
+  assert.doesNotMatch(panelHtml, /<!-- WORKSHOP_STAGE_OVERVIEW -->/);
   await checkPanelInteraction(panelHtml);
   const [server] = manifest.contributes.mcpServers;
   assert.equal(server.name, 'app-creator-workshop-orca');
@@ -238,7 +264,7 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
     assert.ok(initialize.instructions.includes(resolve(output.skills, 'app-creator-workflow/SKILL.md')));
     assert.match(initialize.instructions, /ORCA_AGENT_SESSION_ID/u);
     const nativeTools = (await request('tools/list')).result.tools;
-    assert.equal(nativeTools.some(({ name }) => ['open_workshop_editor', 'read_workshop_editor_handoff', 'open_workshop_editor_in_orca', 'open_v1_entity_file'].includes(name)), false);
+    assert.equal(nativeTools.some(({ name }) => ['open_workshop_inline_review', 'call_workshop_inline_review', 'open_v1_entity_file'].includes(name)), false);
     const showTools = nativeTools.filter(({ name }) => name.startsWith('show_'));
     assert.ok(showTools.some(({ name }) => name === 'show_app_workshop'));
     for (const tool of showTools) {

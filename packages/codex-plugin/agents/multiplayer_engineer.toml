@@ -2,7 +2,7 @@
 name = "multiplayer_engineer"
 description = "在授权范围内设计和实现多人会话、状态同步、权威校验与断线恢复，并交付隔离环境验证证据。"
 
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 
 developer_instructions = """

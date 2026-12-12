@@ -11,6 +11,27 @@ function meaningful(value) {
 /** 普通对象与数组分开校验，避免将任意 JSON 当作制作输入。 */
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 
+/** 卡片任务和提示词使用同一规则，避免游戏与应用各写一套文案要求。 */
+export const VISUAL_COPY_RULE = '优先用图形、图标和状态表达操作，避免重复标签。保留指定文案、业务正文、关键条件和必要数值。不要绘制设计说明、额外文字、占位字或伪文字。';
+
+/** 用有序清单保留大小写、空格和重复次数，避免把尺寸或描述里的数字认作画面文字。 */
+export function visibleTextBlock(values) {
+  const instruction = values.length
+    ? '仅按指定位置逐项绘制，每项一次，清单标记不入画。准确文字：' + JSON.stringify(values)
+    : '画面无文字，不加标签、占位字或伪文字。';
+  return VISUAL_COPY_RULE + '\n' + instruction;
+}
+
+/** 仅检查明确的绘字指令，普通场景描述、位置说明与视觉语义留给人工审阅。 */
+function checkCopyInstructions(body, values, issues) {
+  if (/准确文字[：:]|画面无文字，不加标签、占位字或伪文字。/.test(body)) issues.push('请只在末尾声明一次画面文案清单');
+  for (const match of body.matchAll(/(?:显示|绘制|写上|加上|添加|另加|加文字|文字为|文案为|标注)\s*(?:文字|标签|文案)?[：:]?\s*[「“『"]([^」”』"\n]+)[」”』"]/gu)) {
+    // 排除“不要显示……”等负面示例，避免把禁画要求当作新增文案。
+    if (/(?:不|不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许)\s*$/u.test(body.slice(Math.max(0, match.index - 12), match.index))) continue;
+    if (!values.includes(match[1])) issues.push('绘字指令包含清单外文字：' + match[1]);
+  }
+}
+
 /** 构建可直接发送的提示词，并返回仅涉及输入事实的结构问题。 */
 export function prepareGenerationPrompt(inputs) {
   const issues = [];
@@ -47,7 +68,7 @@ export function prepareGenerationPrompt(inputs) {
     // 编号对应本次工具附件顺序，内部引用身份和路径不进入画面提示。
     lines.push(`参考图${index + 1}（${ref.role.trim()}）：${ref.purpose.trim()}`);
   }
-  /** 列表只投影可见约束；空数组不凭空制造禁令。 */
+  /** 准确文字保留原始空格和重复项，其他列表去除首尾空白。 */
   function appendList(key, label) {
     if (inputs[key] === undefined) return [];
     if (!Array.isArray(inputs[key])) { issues.push(`${key} 必须是数组`); return []; }
@@ -55,11 +76,13 @@ export function prepareGenerationPrompt(inputs) {
       if (meaningful(value)) return true;
       issues.push(`${key}[${index}] 不能为空或占位`);
       return false;
-    }).map((value) => value.trim());
-    for (const value of values) lines.push(`${label}：${value}`);
-    return values;
+    });
+    if (!label) return values;
+    for (const value of values) lines.push(label + '：' + value.trim());
+    return values.map((value) => value.trim());
   }
-  const requiredVisibleText = appendList('requiredVisibleText', '准确文字');
+  if (inputs.requiredVisibleText === undefined) issues.push('须声明 requiredVisibleText，无文字时传空数组');
+  const requiredVisibleText = appendList('requiredVisibleText');
   const preserve = appendList('preserve', '保持');
   const allowedChanges = appendList('allowedChanges', '允许变化');
   const avoid = appendList('avoid', '避免');
@@ -98,6 +121,8 @@ export function prepareGenerationPrompt(inputs) {
       }
     }
   }
+  checkCopyInstructions(lines.join('\n'), requiredVisibleText, issues);
+  lines.push(visibleTextBlock(requiredVisibleText));
   return { prompt: lines.join('\n'), issues: [...new Set(issues)] };
 }
 
@@ -138,6 +163,16 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
   const prepared = prepareGenerationPrompt(inputs);
   const issues = [...prepared.issues];
   if (!meaningful(actualPrompt)) return [...new Set([...issues, '实际发送的完整提示词为空或占位'])];
+  // 文案约束单独逐字核对，其余制作内容仍允许自然语序。
+  if (Array.isArray(inputs?.requiredVisibleText)) {
+    const block = visibleTextBlock(inputs.requiredVisibleText);
+    const normalized = actualPrompt.trimEnd().replaceAll('\r\n', '\n');
+    if (!normalized.endsWith(block)) issues.push('实际提示词遗漏或改写图形优先规则及准确文字清单，预期 ' + JSON.stringify(inputs.requiredVisibleText));
+    else {
+      actualPrompt = normalized.slice(0, -block.length);
+      checkCopyInstructions(actualPrompt, inputs.requiredVisibleText, issues);
+    }
+  }
   /** 只检查声明的原子内容，不能把提示词格式差异当作信息缺失。 */
   function requireText(value, label) {
     if (meaningful(value) && !actualPrompt.includes(value.trim())) issues.push(`实际发送提示词遗漏制作内容：${label} ${value.trim()}`);
@@ -147,7 +182,7 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
   for (const section of Array.isArray(inputs?.sections) ? inputs.sections : []) requireText(section?.text, '内容');
   for (const ref of Array.isArray(inputs?.references) ? inputs.references : []) requireText(ref?.purpose, '参考作用');
   issues.push(...explicitReferenceSwaps(inputs, actualPrompt));
-  for (const key of ['requiredVisibleText', 'preserve', 'allowedChanges', 'avoid']) for (const value of Array.isArray(inputs?.[key]) ? inputs[key] : []) requireText(value, key);
+  for (const key of ['preserve', 'allowedChanges', 'avoid']) for (const value of Array.isArray(inputs?.[key]) ? inputs[key] : []) requireText(value, key);
   const output = object(inputs?.output) ? inputs.output : {};
   if (meaningful(output.format)) {
     const format = output.format.trim().replace(/^image\//i, '');

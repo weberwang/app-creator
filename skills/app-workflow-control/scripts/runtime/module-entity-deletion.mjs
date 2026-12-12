@@ -82,6 +82,16 @@ export function createEntityDeletionPlan(session, request, input) {
     ...(noImpactReason && { noImpactReason }), protectedEntries, sharedEntries };
 }
 
+/** 批准与回写共用取消范围，确保共用条目不会随单项功能一同移除。 */
+function cancelledEntryKeys(plan, cancelled) {
+  const removed = new Set(plan.impacts.filter(({ id }) => cancelled.has(id)).flatMap(({ entries = [] }) => entries.map(entryKey)));
+  if (plan.sharedEntries?.some((key) => removed.has(key))
+    || plan.impacts.some((impact) => !cancelled.has(impact.id) && impact.entries?.some((entry) => removed.has(entryKey(entry))))) {
+    throw new WorkflowError('取消项与保留项关联同一功能条目，请先调整选择');
+  }
+  return removed;
+}
+
 /** 只有原方案与影响计划均未变化时，才接受用户的逐项取消选择。 */
 export function approveEntityDeletionPlan(session, request, input, decisionRef) {
   const plan = request?.deletionPlan;
@@ -94,13 +104,7 @@ export function approveEntityDeletionPlan(session, request, input, decisionRef) 
     || chosen.some((id) => typeof id !== 'string' || !plan.impacts.some((impact) => impact.id === id))) {
     throw new WorkflowError('取消的影响项无效或重复');
   }
-  const cancelled = new Set(chosen);
-  const remove = new Set(plan.impacts.filter(({ id }) => cancelled.has(id)).flatMap(({ entries = [] }) => entries.map(entryKey)));
-  // 同一个条目被保留项引用时拒绝冲突，避免勾选一项意外移除另一项功能。
-  if (plan.sharedEntries?.some((key) => remove.has(key))
-    || plan.impacts.some((impact) => !cancelled.has(impact.id) && impact.entries?.some((entry) => remove.has(entryKey(entry))))) {
-    throw new WorkflowError('取消项与保留项关联同一功能条目，请先调整选择');
-  }
+  cancelledEntryKeys(plan, new Set(chosen));
   plan.approval = { decisionRef, cancelImpactIds: [...chosen] };
 }
 
@@ -114,9 +118,12 @@ export function assertEntityDeletionApplied(session, request) {
   const cancelled = new Set(plan.approval.cancelImpactIds);
   if (cancelled.size !== plan.approval.cancelImpactIds.length
     || [...cancelled].some((id) => !plan.impacts.some((impact) => impact.id === id))) throw new WorkflowError('删除影响确认无效');
-  const removed = new Set(plan.impacts.filter(({ id }) => cancelled.has(id)).flatMap(({ entries = [] }) => entries.map(entryKey)));
-  if (plan.impacts.some((impact) => !cancelled.has(impact.id) && impact.entries?.some((entry) => removed.has(entryKey(entry))))) {
-    throw new WorkflowError('取消项与保留项关联同一功能条目');
+  const removed = cancelledEntryKeys(plan, cancelled);
+  // 批准后接手实体可能新增验收引用，原快照无法覆盖这类变化。
+  for (const record of session.plan.dataLayer?.records ?? []) {
+    if (`record:${record.id}` !== request.key && removed.has(verificationKey(record))) {
+      throw new WorkflowError(`取消项与保留项关联同一功能条目，实体 ${record.id} 仍引用已取消的验收条目`);
+    }
   }
   const current = new Map(entriesOf(session.plan).map((entry) => [entryKey(entry), entry]));
   for (const entry of plan.protectedEntries) {

@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { STAGES, STAGE_LABELS, TRANSITIONS, VERSION, VISUAL_STAGES, WORK_ITEM_TYPES, WORK_STAGES } from './constants.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
+import { inspectGameProject, isGameProject } from './game-project.mjs';
+import { inspectProductProject } from './product-stage-gates.mjs';
 import { resetTargets } from './workshop-reset-state.mjs';
 
 /** 工作流八阶段的成果说明，与控制器的阶段顺序保持一致。 */
@@ -49,40 +50,14 @@ function findWorkItems(repo, warnings) {
   }
 }
 
-/** 只将与当前游戏项目匹配的冻结阶段记录归为已完成。 */
-function hasGameStageRecord(repo, work, number) {
-  const ref = work.gameStageRefs?.[number];
-  if (!ref?.path || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) return false;
-  try {
-    const { absolute } = repoPath(repo, ref.path, '游戏阶段记录');
-    const stat = lstatSync(absolute);
-    if (!stat.isFile() || stat.size > 256 * 1024) return false;
-    const bytes = readFileSync(absolute);
-    if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) return false;
-    const record = JSON.parse(bytes);
-    return record?.schemaVersion === VERSION && record.stage === number
-      && record.workItemId === work.workItemId && record.projectId === work.projectId && record.stack === work.stack;
-  } catch {
-    return false;
-  }
-}
-
-/** 非游戏产品阶段用工作项迁移历史绑定当前项目的实际卡片决定。 */
-function hasProductStageRecord(repo, work, number) {
-  const stage = STAGES[number - 1];
-  return work.transitionHistory?.some(({ projectReviewStage, projectReviewRef }) => {
-    if (projectReviewStage !== stage || !projectReviewRef || !/^[a-f0-9]{64}$/.test(projectReviewRef.sha256 ?? '')) return false;
-    try {
-      const { absolute } = repoPath(repo, projectReviewRef.path, '产品阶段审阅');
-      const info = lstatSync(absolute);
-      if (!info.isFile() || info.size > 256 * 1024) return false;
-      const bytes = readFileSync(absolute);
-      const decision = JSON.parse(bytes);
-      return createHash('sha256').update(bytes).digest('hex') === projectReviewRef.sha256
-        && decision?.stage === number && decision?.decision === 'APPROVED'
-        && decision.workItemId === work.workItemId && decision.projectId === work.projectId && decision.stack === work.stack;
-    } catch { return false; }
-  });
+/** 与推进共用材料校验。只标记已提交的阶段，合法中途进入的项目不补造历史。 */
+function inspectStageHistory(repo, work) {
+  if (work.workItemType !== 'PROJECT') return { completedStageIds: [] };
+  if (!isGameProject(work)) return inspectProductProject(repo, work);
+  const count = work.globalState === 'COMPLETE' ? 3 : STAGES.indexOf(work.stageId);
+  const { completedStageIds } = inspectGameProject(repo, work);
+  const staleStageIds = STAGES.slice(completedStageIds.length, count);
+  return { completedStageIds, ...(staleStageIds.length && { staleStageIds }) };
 }
 
 /** 显式路径也走控制器相同的项目边界检查。 */
@@ -102,8 +77,6 @@ function itemSnapshot(repo, path) {
     // 避免手填非工作项 JSON 时将解析错误中的文件片段回显给界面。
     throw new WorkflowError('工作项无法读取或格式不符合控制器规范');
   }
-  const completedStageIds = work.workItemType === 'PROJECT'
-    ? STAGES.slice(0, 3).filter((_, index) => hasGameStageRecord(repo, work, index + 1) || hasProductStageRecord(repo, work, index + 1)) : [];
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
@@ -111,7 +84,7 @@ function itemSnapshot(repo, path) {
     visualStage: work.visual?.stage ?? null, state: work.globalState,
     stateLabel: workflowStateLabel(work.globalState),
     updatedAt: file.mtimeMs,
-    completedStageIds, resetTargets: resetTargets(work),
+    ...inspectStageHistory(repo, work), resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),
   };
 }
@@ -132,6 +105,7 @@ function sortSnapshots(items) {
 
 /** 从已登记的同项目工作项聚合阶段，不由阶段顺序推断前序完成。 */
 function stageStatus(stageId, current, items) {
+  if (items.some((item) => item.staleStageIds?.includes(stageId))) return 'stale';
   if (stageId === current?.stageId) return 'current';
   const inStage = items.filter((item) => item.stageId === stageId);
   if (inStage.some((item) => item.state === 'BLOCKED' || item.diagnosticStatus === 'BLOCKED')) return 'blocked';
@@ -163,6 +137,8 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   const current = selected ?? active ?? items[0] ?? null;
   const selection = selected ? 'selected' : active ? 'latest-active' : current ? 'latest-record' : null;
   const sameProject = current ? items.filter((item) => item.projectId === current.projectId) : [];
+  const stale = sameProject.find((item) => item.staleStageIds?.length);
+  if (stale) warnings.push(`「${STAGE_LABELS[stale.staleStageIds[0]]}」的审阅依据已变化或缺失，请核对材料并重新确认。`);
   const stages = STAGES.map((id, index) => ({
     id, number: index + 1, label: STAGE_LABELS[id], summary: STAGE_SUMMARIES[index],
     status: stageStatus(id, current, sameProject),

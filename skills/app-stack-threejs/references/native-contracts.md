@@ -827,7 +827,7 @@ setBannerVisibility(slotId, visible): Promise<BannerVisibilityResult> // 展示�
 <a id="mode-threejs-game-model-pipeline--模型生产交接"></a>
 #### 模型生产交接
 
-用户要求生成新模型时，在当前资源或场景 Work Item 内按 **按需参考 → 正式几何交接 → 按需制作 PBR/AI 贴图 → 人工模型审查** 编排。world-3d 使用 V1 白模、已确认的空间方案、V2 正式方向和 V3 模型规格；参考图按需，图片路线及已冻结的图片要求保持原合同。选择 Blender 时读取 [Blender 模型生产合同](./blender-model-production.md)；将题材、风格、面数和贴图预算写入当前实施包，模型来源、实际几何、拓扑、法线、UV、槽位、LOD 网格、碰撞代理和静态导出按 [`app-3d-modeling`](../../app-3d-modeling/SKILL.md) 执行，PBR 贴图生产交 `app-3d-texturing`。本管线消费交付物并负责导入和运行；图像生成与编辑交给 `image_generator`。已提供有效参考或多视图时复用，不重复生成；不需要新几何的已有模型接入直接执行下述接入流程。
+用户要求生成新模型时，在当前资源或场景 Work Item 内按 **多视图参考 → 主体拆解与用户确认 → 分件制作和正式几何交接 → 按需制作 PBR/AI 贴图 → 人工模型审查** 编排。world-3d 使用 V1 白模、已确认的空间方案、V2 正式方向和 V3 模型规格。新制外部网格按[主体拆解与确认](../../app-3d-modeling/SKILL.md#主体拆解与确认)执行，图片路线及已冻结的图片要求保持原合同。选择 Blender 时读取 [Blender 模型生产合同](./blender-model-production.md)；将题材、风格、面数和贴图预算写入当前实施包，模型来源、实际几何、拓扑、法线、UV、槽位、LOD 网格、碰撞代理和静态导出按 [`app-3d-modeling`](../../app-3d-modeling/SKILL.md) 执行，PBR 贴图生产交 `app-3d-texturing`。本管线消费交付物并负责导入和运行；图像生成与编辑交给 `image_generator`。已提供有效参考或多视图时复用，不重复生成；不需要新几何的已有模型接入直接执行下述接入流程。
 
 贴图、烘焙、绑定/动画或接入任务先读取[模型交接](./model-handoff.md)。沿用交付网格、实际 UV 位置、槽位与 LOD 用图策略；下游不擅自重展 UV、改顶点顺序、重排槽位或覆盖建模源。几何缺陷交回建模责任人，在同一工作项内局部修复和复验。
 

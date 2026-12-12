@@ -4,7 +4,7 @@ import { checkedInlineText, inlineReviewRef, readReviewSlot, reviewLocation, sav
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { STAGES, VERSION } from './constants.mjs';
+import { STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { isGameProject } from './game-project.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -14,6 +14,8 @@ import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdow
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
 import { assertProjectReviewDiagram, readProjectReviewDiagram } from './project-review-diagram.mjs';
+import { currentProductReview, inspectProductStage } from './product-stage-gates.mjs';
+import { assertProjectGrilling } from './project-grilling.mjs';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const DECISIONS = ['APPROVED', 'REJECTED'];
@@ -102,8 +104,8 @@ function usedByAnotherWork(repo, workItemPath, decisionPath) {
       const item = JSON.parse(text);
       // 已有其他工作项依赖项目或其基础视觉，阶段决定已进入共享链。
       if (text.includes(decisionPath)
-        || item.gameProjectRef?.path === workItemPath
-        || item.foundationVisualRef?.path === decisionPath) return true;
+        || item?.gameProjectRef?.path === workItemPath
+        || item?.foundationVisualRef?.path === decisionPath) return true;
     } catch { return true; }
   }
   return false;
@@ -128,6 +130,9 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       if (slot.schemaVersion !== VERSION || slot.workItemId !== work.workItemId || slot.projectId !== work.projectId
         || slot.stack !== work.stack || typeof slot.generation !== 'string') continue;
       const phaseId = STAGES[item.stage - 1];
+      // 已重置的阶段可能仍保留原卡文件，不能据此显示旧决定或拼装新一轮 PRD。
+      const reset = work.transitionHistory?.findLast((row) => row.resetProductStages?.includes(phaseId));
+      if (reset && !(slot.revision >= reset.revision)) continue;
       const active = work.stageId === phaseId && work.globalState !== 'COMPLETE'
         && (item.stage === 4 || slot.revision === work.revision - Number(work.globalState === 'BLOCKED'));
       let decision = 'PENDING';
@@ -159,6 +164,11 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       }
       try { assertProjectReviewDiagram(root, slot.basis?.reviewDiagram); }
       catch { sourceChanged = true; }
+      if (active && Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind)) {
+        // 盈利选择与章节一起冻结，不能把上一版章节带入新方案。
+        const choice = results.find((row) => row.kind === 'monetization' && row.monetizationCurrent);
+        if (!choice || !sameRef(choice.reviewRef, slot.basis?.monetizationRef)) sourceChanged = true;
+      }
       if (active && productFinalSections(item.kind)
         && !sameBasis(slot.basis?.sectionDecisions, productSectionDecisionRefs(results, item.kind, slot.reviewRef?.path))) sourceChanged = true;
       if (active && item.kind === 'core-loop'
@@ -167,6 +177,11 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         || sourceChanged || (slot.decisionRef && usedByAnotherWork(root, source, slot.decisionRef.path));
       const resettable = Boolean(slot.decisionRef) && !consumed;
       results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
+        ...(item.stage <= 3 && { currentDecision: active && !sourceChanged && Boolean(slot.decisionRef) }),
+        // 仅产品其他部分返工时，原盈利选择仍可作为新章节的依据。
+        ...(item.kind === 'monetization' && { monetizationCurrent: decision === 'APPROVED' && !sourceChanged
+          && STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === record.selectedId)
+          && (active || Boolean(work.gameReturnReason && work.stageId === phaseId)) }),
          ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind) && { productPath: slot.reviewRef?.path, productCurrent: active && !sourceChanged }),
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
@@ -455,14 +470,14 @@ function panelState(config, target, slot, token) {
     ...(decision === 'APPROVED' ? { approval } : { feedback: userText }) };
 }
 
-/** 共享立项卡仅绑定实际的项目工作项，游戏专用选择由各阶段自己校验。 */
+/** 共用审阅卡仅绑定项目工作项，具体审阅类型由各阶段校验。 */
 export function acceptsProjectReview(work) {
   return work?.workItemType === 'PROJECT';
 }
 
 /** 非游戏技术方案继续沿用负责人确认的完整 PRD 版本。 */
 export function frozenPrdDecision(repo, work) {
-  const ref = work.transitionHistory?.findLast((row) => row.projectReviewStage === STAGES[1])?.projectReviewRef;
+  const ref = currentProductReview(work, STAGES[1])?.projectReviewRef;
   if (!ref) throw new WorkflowError('技术方案须以已确认的 PRD 为依据');
   const { ref: actual, text } = reviewFile(repo, ref.path, 'PRD 末项决定', true);
   const decision = JSON.parse(text);
@@ -480,11 +495,12 @@ export function frozenPrdDecision(repo, work) {
     if (!sameRef(journey.ref, journeyRef)) throw new WorkflowError('已确认的用户流程决定已变化');
     assertProjectReviewDiagram(repo, JSON.parse(journey.text).basis?.reviewDiagram);
   }
+  if (!inspectProductStage(repo, work, 2)) throw new WorkflowError('已确认的 PRD 或盈利模式依据已变化');
   return ref;
 }
 
 /** 非游戏项目只凭当前轮次实际通过的整卡推进前三个阶段。 */
-export async function advanceProjectReviewStage(repo, { workItemPath, decisionRef }, signal) {
+export async function advanceProjectReviewStage(repo, { workItemPath, decisionRef, grillingRef, grillingAfterUserMessageRef }, signal) {
   if (typeof decisionRef?.path !== 'string' || !/^[a-f0-9]{64}$/.test(decisionRef.sha256 ?? '')) {
     throw new WorkflowError('阶段推进须提供有效的审阅决定引用');
   }
@@ -494,25 +510,35 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     signal?.throwIfAborted();
     const work = loadWork(root, source);
     if (!acceptsProjectReview(work) || isGameProject(work)) throw new WorkflowError('该入口用于非游戏项目的产品与技术方案');
-    const accepted = work.transitionHistory?.find((entry) => sameRef(entry.projectReviewRef, decisionRef) && entry.projectReviewStage);
+    const accepted = STAGES.slice(0, 3).some((stage) => sameRef(currentProductReview(work, stage)?.projectReviewRef, decisionRef));
     if (accepted) return { stageId: work.stageId, state: work.globalState, changed: false };
     const phase = STAGES.indexOf(work.stageId);
     if (phase < 0 || phase > 2 || !['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState)) {
       throw new WorkflowError('当前工作项尚不能推进产品阶段');
     }
     if (phase === 2) frozenPrdDecision(root, work);
+    // 只复验已经登记的上游阶段，允许有明确阶段入口的既有项目直接进入。
+    for (let index = 0; index < phase; index += 1) {
+      if (currentProductReview(work, STAGES[index])
+        && !inspectProductStage(root, work, index + 1)) throw new WorkflowError(`阶段 ${index + 1} 已确认的来源已变化，请重新确认`);
+    }
     const kind = [undefined, PRD_FINAL_REVIEW, 'technical-plan'][phase];
     const decision = listProjectWorkshopReviewResults(root, source, work).find((row) => row.phaseId === work.stageId
       && row.kind === kind && row.decision === 'APPROVED'
-      && (phase === 1 ? row.productCurrent : row.resettable) && sameRef(row.reviewRef, decisionRef));
+      && row.currentDecision && sameRef(row.reviewRef, decisionRef));
     if (!decision) throw new WorkflowError('缺少当前轮次已通过的审阅决定');
+    if (phase === 0) {
+      const approval = readJson(root, decision.reviewRef.path, '立项卡片决定');
+      assertProjectGrilling(root, work, { grillingRef, grillingAfterUserMessageRef, approval });
+    }
     const from = work.globalState;
     const projectReviewStage = work.stageId;
     work.stageId = phase < 2 ? STAGES[phase + 1] : work.stageId;
     work.globalState = phase < 2 ? 'INTAKE' : 'COMPLETE';
     work.revision += 1;
     work.transitionHistory ??= [];
-    work.transitionHistory.push({ from, to: work.globalState, revision: work.revision, projectReviewStage, projectReviewRef: decision.reviewRef });
+    work.transitionHistory.push({ from, to: work.globalState, revision: work.revision, projectReviewStage,
+      projectReviewRef: decision.reviewRef, ...(phase === 0 && { grillingRef, grillingAfterUserMessageRef }) });
     await atomicWriteJson(root, source, work);
     return { stageId: work.stageId, state: work.globalState, changed: true };
   });

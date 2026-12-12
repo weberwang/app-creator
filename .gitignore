@@ -1,14 +1,21 @@
+# 本地依赖、构建产物与验收资料
 node_modules/
 Artifacts/
+packages/cli/generated/
 *.tgz
+
+# 系统与 Python 缓存
 .DS_Store
 __pycache__/
 *.pyc
-packages/cli/generated/
+
+# docs 只跟踪正式维护的对照与审查文档
 /docs/*
 !/docs/gamedev-skill-integration.md
-/.agents/
-!/.agents/
+!/docs/technical-decision-rules.md
+!/docs/technical-decision-review.md
+
+# 本地插件目录只保留市场清单
 /.agents/*
 !/.agents/plugins/
 /.agents/plugins/*

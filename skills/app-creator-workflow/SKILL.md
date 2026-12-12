@@ -11,6 +11,8 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 ## 进入任务
 
+判断适用范围、前置条件或验收证据时，从[技术判定索引](references/decision-index.md)进入当前问题对应的规则。按需查阅，沿用已有工作项和确认记录。
+
 1. 核对项目约束、已有状态、可复用进程和[技术栈证据](references/task-routing.md#stack-evidence)。按实际入口、依赖或编辑器识别技术栈。多栈按模块和接口拆分，按文件或编辑器保持单写者。
 2. 按[任务编排](references/workflow.md#按任务选择编排)选择直接处理、`light` 或 `standard`。查询、文案、注释与独立模型直接处理。单个无视觉的本地工程修复用 `light`，正式功能、视觉和跨模块工作按实际[七阶段](references/workflow.md#七阶段)推进。
 3. 明确[目标、路径与验收](references/output-files.md#每项任务的最小约定)，追踪[增量影响](references/professional-conventions.md#incremental-change-impact)。按阶段安排 [grilling](../grilling/SKILL.md)，待决定期间继续独立工作。`light` 和 `standard` 写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation)。

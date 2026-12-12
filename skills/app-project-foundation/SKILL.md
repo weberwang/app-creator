@@ -11,6 +11,24 @@ description: "为已支持的游戏、应用、ESP32 GUI 或 Node.js 服务器�
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 
+<a id="foundation-scope"></a>
+
+## E01 工程初始化与最小骨架判定
+
+先查仓库、工具链与锁文件，从正式启动入口追到首条功能路径。按实际工程决定建设范围，再按工作项模式确定数据走查和验证要求。已有工程也可能需要标准阶段 4。
+
+| 工程现状 | 本次处理 | 判断完成的依据 |
+| --- | --- | --- |
+| 从零建立工程 | 沿已确认架构建立正式入口，接入启动和首条功能路径必需的公共服务、配置与容器。 | 能从正式工程定位入口、初始化顺序、实际挂载或调用位置、清理责任和验证入口。 |
+| 已有工程缺少基础能力 | 核对已有入口、依赖版本、配置和真实消费者。仅补影响当前路径的缺口，保留可用结构。 | 可指出原先缺失的交接点、补齐后的调用路径及受影响的回归用例。 |
+| 现有骨架足够，仅有局部故障 | 从复现路径、日志和生命周期定位修复点，沿用已有入口与公共服务。 | 核对原问题、相邻行为及适用的资源释放，不因局部修复重建工程。 |
+
+**确定最小范围。** 对每项拟新增能力，说明它满足哪条已确认的架构或平台约束，或缺少它会阻断首条正式功能路径的哪一步。两者都没有依据时暂不建设。例如，首个页面需要连接已有导航宿主，只补页面注册和挂载。无界面服务从启动配置追到请求处理与关闭清理，无需添加显示容器。
+
+**确定走查范围。** 标准 `FOUNDATION` 在实施前按 [D10 全局数据走查与空清单判定](../app-workflow-control/references/foundation-data.md#foundation-data-walkthrough)核对共享数据，无界面服务同样适用。清单非空时按 [D11 全局实体定义完整性](../app-workflow-control/references/foundation-data.md#global-entity-completeness)核对并完成适用审阅与冻结。清单为空时记录走查路径和理由。符合[轻量执行条件](../app-creator-workflow/references/professional-execution.md)的独立 `light` 修复沿用已有依据，只核对受影响范围，仍须保留本地执行单元的审查和工程证据。
+
+**区分结构与运行证据。** 从保存后的正式文件或原生编辑器回读入口、配置和接口，可证明结构已落地。只有实际从该入口运行并观察到预期就绪结果，才能报告对应环境启动成功。游戏阶段 4 按本阶段要求回读并定向检查，后续工作项承接的运行、编译和打包列为待验证。
+
 ## 输入
 
 产品规格列有初期广告时，只接统一接口及成功替身，所有调用返回模拟成功。实际广告 SDK 只在已规划该能力的后续目标版本中接入。渠道可选项和原生前置只按本版实际能力核对，详见[归因与广告](../app-creator-workflow/references/workflow.md#归因与广告)。
@@ -29,13 +47,15 @@ YouTube Playables 在基础工程先打通专用 Web 导出及 HTML 的 SDK 加�
 
 ## 共用操作步骤
 
+按 [E03–E08 基础工程与视觉判定](../app-creator-workflow/references/decision-e.md)区分无界面服务的运行证据与有界面项目的全局视觉基线。
+
 基础工程阶段有全局视觉设计范围时，按已确认的产品范围和技术约束准备[全局视觉方案](../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)。游戏沿用[全局美术设定流程](../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)，非游戏项目制作并确认适用的代表稿或预览。将确认稿、全局规则、适用的角色设定及用户决定随冻结基线交给模块 V2。V2 依据 V1 完整模块方案和该基线制作并确认覆盖本批适用流程、状态及进度的模块稿。若全局方向需变更，回阶段 4 更新并重新确认受影响的基线。截图与预览由用户人工检查，外部写入、付费和设备运行遵守已有授权。
 
-1. 先区分新建基础与既有运行时迭代/排错；确认仓库状态、工具链、锁文件、启动入口和用户要求，避免把已有工程当成空白脚手架。
+1. 按 [E01 工程初始化与最小骨架判定](#foundation-scope)明确建设范围、走查依据和本批可验证的结果。
 2. 新建时按产品计划和架构选择最小骨架、版本和运行入口，只建设[首条正式功能切片](../app-creator-workflow/references/workflow.md#功能切片与跨对象依赖)必需的基础能力；沿正式入口、模块与测试路径演进，不为未来功能铺满基础设施或建立长期平行 Demo。只有包含客户端界面时，才按[统一流程](../app-creator-workflow/references/workflow.md)确认界面语言、默认显示语言和适用屏幕方向：Flutter、Expo 可选横屏、竖屏或双方向，游戏只选一种，ESP32 按实际屏幕与输入。Node.js 按服务端入口、配置、数据和生命周期建立基线，不要求屏幕或视觉材料。迭代时按[增量影响](../app-creator-workflow/references/professional-conventions.md#incremental-change-impact)保留现有结构，从复现路径、日志和生命周期定位最小受影响区域。
 3. 只加入当前任务必需的直接依赖；有界面的新项目补最小运行入口/首场景与资源组织。Android、iOS/iPadOS 按[系统启动屏规范](../app-domain-toolkit/references/system-launch-screen.md)落实原生配置与首帧衔接，不默认添加 Logo＋文本品牌页；服务端补应用装配、集中配置和实际启动/测试入口。均明确环境隔离，迭代时避免无关升级、入口替换或配置重建。
    移动系统启动屏按[制作输入与资源交付](../app-domain-toolkit/references/system-launch-screen.md#制作输入与资源交付)准备设计依据、正式图标、背景及适用平台变体，接入实际原生配置并关联当前候选的检查结果。
-   客户端需要弹窗或 Toast 时，基础工程建立实际根宿主、显示层挂载入口和验证入口。在本阶段全局视觉设计中先确定[弹窗公共方案](../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗公共设计方案)，再确定 Toast 的共享视觉规范。模块 V2 制作并确认覆盖状态与进度的稿件，V3 从确认稿交接，各 DISPLAY_LAYER 再完成适用表现验收。
+   游戏先按 [E02 游戏显示层级与挂载职责](../app-creator-workflow/references/game-architecture.md#game-display-layer-ownership)核对适用模板或现有宿主。客户端需要弹窗或 Toast 时，基础工程复用或建立实际根宿主、显示层挂载入口和验证入口。在本阶段全局视觉设计中先确定[弹窗公共方案](../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗公共设计方案)，再确定 Toast 的共享视觉规范。模块 V2 制作并确认覆盖状态与进度的稿件，V3 从确认稿交接，各 DISPLAY_LAYER 再完成适用表现验收。
 4. 定义可复现安装/构建命令、环境样例和错误处理；任何密钥和平台凭证留在安全配置通道。
 5. 按当前模式验证：新建或变更基础工程时，保存并回读[项目基础设置](#project-base-settings)，核对工程结构、配置和接口并执行适用定向检查。游戏的玩法、编译和打包按后续工作项安排；其他项目按实际栈和本批范围检查可复现安装、装配、接口及适用行为。迭代检查原问题复现路径、修复后回归及相关资源释放；按[质量证据与返修复验](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)保留可重复执行的关键行为与缺陷回归测试，不仅交付一次性日志。
 6. 记录工具版本、实际命令、输出、未运行的目标设备与后续原生规范入口；交接实际调用与装配入口、已核实接口、替身的替换条件及仍待运行验证的行为，使后续模块可直接定位。按[当前项目知识](../app-creator-workflow/references/professional-conventions.md#current-project-knowledge)维护仍可执行的安装、启动、构建与测试说明，只更新变化事实，冻结历史证据不覆盖。

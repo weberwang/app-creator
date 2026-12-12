@@ -1,8 +1,9 @@
+import { workshopResourceUri } from './workshop-ui.mjs';
 import { acceptsProjectReview, callProjectReviewTool, projectReviewTools } from './project-review-card.mjs';
 
 /** 阶段 1 工具入口及卡片资源。 */
 export const SHOW_STAGE1_CONCEPT_REVIEW = 'show_stage1_concept_review';
-export const STAGE1_CONCEPT_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage1-concept-review.html' };
+export const STAGE1_CONCEPT_REVIEW_UI = { resourceUri: workshopResourceUri('stage1-concept-review.html') };
 
 /** 构想与关键决定可直接送审，已有正式来源也可按路径引用。 */
 const config = {

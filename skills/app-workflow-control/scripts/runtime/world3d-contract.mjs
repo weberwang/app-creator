@@ -5,6 +5,7 @@ import { withinEvidenceRoot, rawEvidence, runRecord, validateSceneReview, valida
 import { assertFrozenWorldHud, isWorldHudReturn } from './world3d-hud.mjs';
 import { reusedWorld3DAsset, withWorld3DModelReuse, world3DModelReuse } from './world3d-model-reuse.mjs';
 import { assertWorld3DModelProductionBasis, assertWorld3DSpaceForHudReturn } from './world3d-production-basis.mjs';
+import { assertBreakdownApproval } from './v4-model-breakdown.mjs';
 import { collectWorld3DFileSnapshotPaths, hasWorld3DFileSnapshot, isArchivedWorld3DSource, withLiveWorld3DFiles, withoutWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
 
 // 路线仅服务真实游戏世界；声明本身不证明场景已搭建或运行。
@@ -487,6 +488,10 @@ function validateWorld3DStageInContext(repo, work, stage, { validateEvidence, va
       // 精确复用允许保留原来源类别；明确的新制路线仍须与历史来源一致。
       const route = modelingRoutes.get(model.assetId);
       if (route && !(reused && route === 'existing')) assertModelingRouteEvidence(repo, work, route, matches[0]);
+      // 精确复用由来源工作项验证制作证据，当前场景无需为已完成的部件再次送审。
+      if (!reused && (route === 'meshy' || route === 'blender')) {
+        assertBreakdownApproval(repo, work, matches[0], contract.modelSpecRef, root);
+      }
     }
     if (contract.sampleRef !== undefined) {
       if (stage === 'V5' || (isWorldHudReturn(work) && work.visual.modelBaselineRef)) withWorld3DFileSnapshots(repo, work, { stages: ['V4'] }, () => sampleRecord(repo, work, contract, models, assets, root));
@@ -569,6 +574,9 @@ export function collectWorld3DReferences(repo, work) {
   const stringPaths = new Set(['sourceRef', 'output', 'generationRecord', 'evidenceRef']);
   // 只有控制记录需要递归解析；原始场景、模型和运行日志可能是很大的 JSON。
   const controlKeys = new Set(['domainEvidenceRef', 'modelProductionBasisRef', 'modelBaselineRef', 'assetReviewRef', 'globalVisualBaselineRef', 'spatialSpecRef', 'blockoutRunRef', 'reviewRef', 'spaceApprovalRef', 'directionApprovalRef', 'functionBaselineRef', 'modelSpecRef', 'sampleRef', 'modelReuseRef', 'formalRunRef', 'displayApprovalRef', 'runtimeRef', 'importEvidenceRef', 'consumerEvidenceRef', 'selectionReviewRef', 'modelSampleRef', 'sourceWorkItemRef']);
+  // 保护拆解决定实际引用的清单、参考视图、编号图及逐件附件。
+  controlKeys.add('breakdownDecisionRef');
+  controlKeys.add('manifestRef');
   /** 迭代读取 JSON 嵌套记录，避免较深的真实工程记录造成递归栈溢出。 */
   function collect(value) {
     const pending = [{ value, key: '' }];

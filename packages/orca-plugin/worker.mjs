@@ -18,12 +18,27 @@ async function loadRuntime() {
   const { workshopSkillsPath } = await import('./runtime-location.mjs');
   const runtimePath = join(workshopSkillsPath, 'app-workflow-control', 'scripts', 'runtime');
   const load = (name) => import(pathToFileURL(join(runtimePath, name)).href);
-  const [workshop, inbox, editorTools] = await Promise.all([
+  const [workshop, inbox, editorTools, pendingReview] = await Promise.all([
     load('app-workshop-tools.mjs'),
     load('workshop-orca-panel-inbox.mjs'),
     load('workshop-editor-tools.mjs'),
+    load('workshop-pending-review.mjs'),
   ]);
-  return { ...workshop, ...inbox, ...editorTools };
+  return { ...workshop, ...inbox, ...editorTools, ...pendingReview };
+}
+
+/** 只有同一份稿件和审阅轮次的真实快照才能作为总览入口。 */
+function samePendingReview(expected, actual) {
+  if (!actual || actual.projectPath !== expected.projectPath || actual.workItemPath !== expected.workItemPath
+    || actual.decision && actual.decision !== 'PENDING' || actual.finalizedAt) return false;
+  if (expected.researchContext?.planRef) {
+    const left = expected.researchContext.planRef;
+    const right = actual.researchContext?.planRef;
+    return expected.reviewVersion === actual.reviewVersion && left.path === right?.path && left.sha256 === right?.sha256;
+  }
+  if (typeof expected.planSha256 === 'string') return expected.token === actual.token && expected.planSha256 === actual.planSha256;
+  return typeof expected.reviewVersion === 'string' && expected.reviewVersion === actual.reviewVersion
+    && expected.stage === actual.stage && expected.kind === actual.kind;
 }
 
 /** 面板以当前工作区为界，浏览流程与处理聊天送审共用传输通道。 */
@@ -104,12 +119,13 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('阶段预览参数无效。');
     const { workspace, bound } = await boundWorkspace(input.workspaceHandle);
     runtime ??= await resolveRuntime();
-    const { stageId, workItemPath, visualStage, designHistoryPage } = input;
+    const { stageId, workItemPath, visualStage, designHistoryPage, moduleOverview } = input;
     const data = await runtime.callAppWorkshopTool('read_app_workshop_stage', {
       projectPath: workspace.path, stageId,
       ...(workItemPath !== undefined && { workItemPath }),
       ...(visualStage !== undefined && { visualStage }),
       ...(designHistoryPage !== undefined && { designHistoryPage }),
+      ...(moduleOverview !== undefined && { moduleOverview }),
     });
     const current = await orca.host.call('workspace.readContext', {});
     if (current?.workspaceId !== workspace.id || selection !== bound) throw new Error('当前项目已切换，请刷新后重试。');
@@ -151,8 +167,34 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
     const reviews = (await inbox.list(workspace.path)).filter(({ workspaceIds }) => workspaceIds.includes(workspace.id));
+    if (reviews.some(({ id }) => id === input.activeReviewId)) {
+      try { await inbox.renew(workspace.path, input.activeReviewId, workspace.id); }
+      catch { /* 保留失联卡片的输入，下一次列表刷新展示失效状态。 */ }
+    }
     await boundWorkspace(bound.handle);
     return prepareResponse(reviews.map(({ id, title }) => ({ id, title })), bound.handle);
+  }
+
+  /** 总览入口按当前待审轮次查找原对话票据，禁止凭标题或客户端数据改绑会话。 */
+  async function resolvePendingReview(input) {
+    const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
+    if (typeof input.workItemPath !== 'string' || typeof input.reviewId !== 'string') throw new Error('审阅身份无效。');
+    runtime ??= await resolveRuntime();
+    inbox ??= runtime.createOrcaPanelInbox();
+    const dashboard = await runtime.callAppWorkshopTool('read_app_workshop', { projectPath: workspace.path, workItemPath: input.workItemPath });
+    const target = await runtime.pendingReviewSnapshot({ scope: { view: 'project-workshop.html', projectPath: workspace.path },
+      snapshot: { current: dashboard.current } }, { projectPath: workspace.path, workItemPath: input.workItemPath, reviewId: input.reviewId });
+    const tickets = (await inbox.list(workspace.path)).filter((item) => item.workspaceIds.includes(workspace.id) && item.uri === target.uri);
+    for (const ticket of tickets) {
+      try {
+        const { snapshot } = await inbox.request(ticket, 'snapshot', {});
+        if (samePendingReview(target.snapshot, snapshot)) {
+          await boundWorkspace(bound.handle);
+          return prepareResponse({ reviewId: ticket.id }, bound.handle);
+        }
+      } catch { /* 失联或失效的旧卡不能承接当前审阅。 */ }
+    }
+    throw new Error('当前待审卡尚未绑定此工作区，请在原聊天重新发起该审阅。');
   }
 
   /** 只允许真实的工作区选择访问原聊天登记的审阅。 */
@@ -189,7 +231,7 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     transfers.clear();
   }
 
-  return { readWorkshop, readWorkshopStage, readPreviewChunk, editWorkshop, readReviews, readReview, callReview, close };
+  return { readWorkshop, readWorkshopStage, readPreviewChunk, editWorkshop, readReviews, resolvePendingReview, readReview, callReview, close };
 }
 
 let activeWorkshop;
@@ -202,6 +244,7 @@ export default function activate(orca) {
   orca.panels.handle('read-preview-chunk', (input) => activeWorkshop.readPreviewChunk(input));
   orca.panels.handle('edit-workshop', (input, context) => activeWorkshop.editWorkshop(input, context?.signal));
   orca.panels.handle('list-reviews', (input) => activeWorkshop.readReviews(input));
+  orca.panels.handle('resolve-pending-review', (input) => activeWorkshop.resolvePendingReview(input));
   orca.panels.handle('read-review', (input) => activeWorkshop.readReview(input));
   orca.panels.handle('review-rpc', (input) => activeWorkshop.callReview(input));
 }

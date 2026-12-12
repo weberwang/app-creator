@@ -1,6 +1,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
+import { registeredProjects } from './project-presence.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { isWorld3D, world3dScopeIds, collectWorld3DReferences } from './world3d-contract.mjs';
 import { isWorld2D, collectSceneDesignReferences } from './scene-design-contract.mjs';
@@ -236,7 +237,13 @@ export function validateProductionBatchEvidence(repo, work, manifest) {
 /** 在执行前核对最终集成范围与事先冻结的生产总范围。 */
 export function validateProductionIntegrationScope(repo, work, integrationScope) {
   const result = validateProductionScope(repo, work);
-  if (!result) return null;
+  if (!result) {
+    // Node.js 的来源是无视觉 MODULE，由最终集成的模块清单冻结实施包、证据和交付文件。
+    if (work.stack !== 'nodejs' && work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final' && registeredProjects(repo, work).length) {
+      throw new WorkflowError('已登记项目的最终集成必须绑定生产总范围');
+    }
+    return null;
+  }
   if (work.workItemType !== 'INTEGRATION' || work.integrationPurpose !== 'final') throw new WorkflowError('生产总范围的整体检查只能用于最终集成');
   const frozen = integrationScope.productionScopeRef;
   if (!frozen?.path || frozen.sha256 !== work.productionScopeRef.sha256 || pathKey(repo, frozen.path) !== pathKey(repo, work.productionScopeRef.path)) throw new WorkflowError('最终集成范围未绑定当前冻结的生产总范围');

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { approveMonetization } from './stage2-gdd-fixture.mjs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +11,7 @@ import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, prepareWorkshopContinuation, restoreWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, put, putJson, readWork, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 审阅令牌全部写入当前测试项目，避免与已运行插件共享状态。 */
@@ -59,12 +60,19 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   const concept = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, conceptPath });
   const decision = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: concept.token, decision: 'APPROVED' });
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: { ...decision.decisionRef, sha256: '0'.repeat(64) } }), /审阅决定/);
-  assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef })).stageId, 'requirements-scope');
+  const grilling = await projectGrillingFixture(repo, workPath, decision);
+  assert.equal((await advanceProjectReviewStage(repo, { ...scope, ...grilling, decisionRef: decision.decisionRef })).stageId, 'requirements-scope');
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef })).changed, false);
   /** 各项通过插件应用卡提交，防止测试直接伪造批准凭据。 */
   const show = (kind) => callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, briefPath, kind });
   /** 使用对应章节当前轮次令牌登记决定。 */
   const approve = (snapshot) => callStage2ReviewTool(repo, 'submit_stage2_review', { token: snapshot.token, decision: 'APPROVED' });
+  await assert.rejects(show('prd-positioning'), /盈利模式/);
+  await approveMonetization(repo, scope.workItemPath, await put(repo, 'business.md', '暂不商业化。'));
+  await approve(await show('prd-positioning'));
+  // 改选后，即使章节内容未变也要按新盈利决定重审。
+  await approveMonetization(repo, scope.workItemPath, await put(repo, 'paid.md', '下载前付费。'), 'paid-download');
+  assert.equal((await show('prd-positioning')).decision, 'PENDING');
   await assert.rejects(show(finalKind), /前七项/);
   await assert.rejects(show('gdd-positioning'), /PRD/);
   // 对应章节需要成对引用，拒绝重复、越界和非 PNG；其他章节不消费这些链接。
@@ -146,6 +154,15 @@ test('非游戏项目逐项确认 PRD，用户价值审阅通过后才冻结定�
   await put(repo, briefPath, revision);
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef })).state, 'COMPLETE');
   assert.deepEqual(readAppWorkshop(repo, scope).current.completedStageIds, ['commercial-initiation', 'requirements-scope', 'global-baseline']);
+  await put(repo, briefPath, `${revision}\n新增的需求待评估。`);
+  const stale = readAppWorkshop(repo, scope);
+  assert.deepEqual(stale.current.completedStageIds, ['commercial-initiation']);
+  assert.deepEqual(stale.stages.slice(0, 3).map(({ status }) => status), ['completed', 'stale', 'stale']);
+  await put(repo, briefPath, revision);
+  const incomplete = await readWork(repo, workPath);
+  incomplete.transitionHistory = incomplete.transitionHistory.filter((entry) => entry.projectReviewStage !== 'global-baseline');
+  await putJson(repo, workPath, incomplete);
+  assert.deepEqual(readAppWorkshop(repo, scope).current.staleStageIds, ['global-baseline']);
 });
 
 test('正式基线选稿返修沿用同一节点，下一卡确认打开后才结束等待', async (t) => {

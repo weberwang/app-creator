@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { VISUAL_COPY_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { lstatSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
@@ -113,7 +114,9 @@ export function readWorkshopImageRequest(repo, args) {
   const { scope, targets } = resolveWorkshopImageTargets(repo, args);
   const { target, saved, request } = pendingRequest(loadState(repo, scope), targets, args.requestId);
   const { basis, ...recipe } = target;
-  return { ...scope, requestId: request.id, target: recipe, previousPath: saved.output?.path ?? target.previous?.path };
+  // 执行会话先按目标确定文案，不能把尚未填写的清单当成用户要求无字。
+  return { ...scope, requestId: request.id, target: recipe, previousPath: saved.output?.path ?? target.previous?.path,
+    promptInstructions: VISUAL_COPY_RULE + '发送前列明允许绘制的原文、数值、位置和次数。没有文案时明确要求画面无文字。' };
 }
 
 /** 加锁只修改生图登记表，失败、中途取消和并行回填不会替换上一版图片。 */

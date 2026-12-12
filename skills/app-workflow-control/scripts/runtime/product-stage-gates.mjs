@@ -1,0 +1,166 @@
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync } from 'node:fs';
+import { registeredProjects } from './project-presence.mjs';
+import { checkedInlineText } from './project-review-storage.mjs';
+import { assertProjectGrilling } from './project-grilling.mjs';
+import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
+import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
+import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
+import { PRD_FINAL_REVIEW, PRD_SECTION_TITLES, productReviewSource } from './product-spec-review.mjs';
+import { assertGameProjectReady } from './game-project.mjs';
+
+/** 读取并核验正式决定或文档的原始字节。 */
+function checkedFile(repo, ref) {
+  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('阶段依据缺少有效摘要');
+  const file = repoPath(repo, ref.path, '阶段依据').absolute;
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 32 * 1024 * 1024) throw new WorkflowError('阶段依据不是有效文件');
+  const bytes = readFileSync(file);
+  if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError('阶段依据已变化');
+  return bytes.toString('utf8');
+}
+
+/** 决定须绑定同一个项目及用户实际确认的轮次。 */
+function checkedDecision(repo, work, ref, stage, kind) {
+  const decision = JSON.parse(checkedFile(repo, ref));
+  if (decision.schemaVersion !== VERSION || decision.stage !== stage || decision.kind !== kind
+    || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId || decision.stack !== work.stack
+    || decision.decision !== 'APPROVED' || !/^codex-panel:[0-9a-f-]{36}$/.test(decision.userMessageRef ?? '')) {
+    throw new WorkflowError('阶段确认不属于当前项目');
+  }
+  return decision;
+}
+
+/** 只取最近一次阶段重置之后的决定，历史记录保留在工作项中供追溯。 */
+export function currentProductReview(work, stage) {
+  const last = work.transitionHistory?.findLast((row) => row.projectReviewStage === stage || row.resetProductStages?.includes(stage));
+  return last?.projectReviewStage === stage ? last : undefined;
+}
+
+/** 核验已提交的阶段决定以及其完整来源，缺失或失效时返回假。 */
+export function inspectProductStage(repo, work, number) {
+  return inspectStage(repo, work, number, new Map());
+}
+
+/** 同一次检查复用前序阶段结论，避免重复读取相同证据。 */
+function inspectStage(repo, work, number, cache) {
+  if (cache.has(number)) return cache.get(number);
+  const valid = inspectStageUnchecked(repo, work, number, cache);
+  cache.set(number, valid);
+  return valid;
+}
+
+/** 按决定链验证指定阶段。 */
+function inspectStageUnchecked(repo, work, number, cache) {
+  try {
+    const stage = STAGES[number - 1];
+    const ref = currentProductReview(work, stage)?.projectReviewRef;
+    if (!ref || ![1, 2, 3].includes(number)) return false;
+    const kind = [undefined, PRD_FINAL_REVIEW, 'technical-plan'][number - 1];
+    const record = checkedDecision(repo, work, ref, number, kind);
+    if (number === 1) assertProjectGrilling(repo, work, { ...currentProductReview(work, stage), approval: record });
+    const text = number === 1 && record.targetRef?.inline
+      ? checkedInlineText(record.targetRef, record.inlineText) : checkedFile(repo, record.targetRef);
+    assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
+    if (record.basis?.globalDataDraftRef) checkedFile(repo, record.basis.globalDataDraftRef);
+    if (number === 2) {
+      // 盈利说明与 PRD 可独立修改，冻结后仍需核对原始方案及各章节所依据的同一次选择。
+      const choiceRef = record.basis?.monetizationRef;
+      const choice = checkedDecision(repo, work, choiceRef, 2, 'monetization');
+      if (!STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === choice.selectedId)) return false;
+      if (choice.targetRef?.inline) checkedInlineText(choice.targetRef, choice.inlineText);
+      else checkedFile(repo, choice.targetRef);
+      // 七项决定绑定各自章节，末项绑定整份定稿和流程图。
+      for (const sectionKind of Object.keys(PRD_SECTION_TITLES)) {
+        const section = checkedDecision(repo, work, record.basis?.sectionDecisions?.[sectionKind], 2, sectionKind);
+        const basis = section.basis?.monetizationRef;
+        if (basis?.path !== choiceRef.path || basis?.sha256 !== choiceRef.sha256) return false;
+        const actual = productReviewSource(sectionKind, text, record.targetRef).ref;
+        if (section.targetRef?.path !== actual.path || section.targetRef?.sha256 !== actual.sha256) return false;
+        assertProjectReviewDiagram(repo, section.basis?.reviewDiagram);
+      }
+    }
+    if (number === 3) {
+      const prd = currentProductReview(work, STAGES[1])?.projectReviewRef;
+      if (!prd || record.basis?.prdDecisionRef?.path !== prd.path || record.basis?.prdDecisionRef?.sha256 !== prd.sha256
+        || !inspectStage(repo, work, 2, cache)) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
+/** 区分已确认与来源失效的阶段，缺少记录的阶段由入口规则决定。 */
+export function inspectProductProject(repo, work) {
+  const completedStageIds = [];
+  const staleStageIds = [];
+  const cache = new Map();
+  for (let number = 1; number <= 3; number += 1) {
+    const stage = STAGES[number - 1];
+    if (!currentProductReview(work, stage)) {
+      // 允许直接从中间阶段进入，但 COMPLETE 必须能证明最终技术方案已经通过。
+      if (number === 3 && work.globalState === 'COMPLETE' && work.stageId === stage) staleStageIds.push(stage);
+      continue;
+    }
+    // 前序阶段失效后，下游即使保留原决定也必须重新核对。
+    if (staleStageIds.length || !inspectStage(repo, work, number, cache)) staleStageIds.push(stage);
+    else completedStageIds.push(stage);
+  }
+  return { completedStageIds, staleStageIds };
+}
+
+/** 从控制器目录定位唯一匹配项目，忽略旁支损坏文件。 */
+function productProjects(repo, work) {
+  const projects = registeredProjects(repo, work).map(({ path, work: project }) => ({ path, project }));
+  if (projects.length > 1) throw new WorkflowError('同项目同技术栈存在多个 PROJECT，请先明确唯一项目');
+  return projects;
+}
+
+/** 阶段决定和 Grilling 决定共同标识产品基线，状态变化不会覆盖原始引用。 */
+function productDigest(project) {
+  const first = currentProductReview(project, STAGES[0]);
+  const basis = STAGES.slice(0, 3).map((stage) => currentProductReview(project, stage)?.projectReviewRef ?? null);
+  return createHash('sha256').update(JSON.stringify([basis, first?.grillingRef ?? null,
+    first?.grillingAfterUserMessageRef ?? null])).digest('hex');
+}
+
+/** 绑定之前和使用时均复核已完成项目的真实材料。 */
+function assertCurrentProject(repo, project) {
+  const { completedStageIds, staleStageIds } = inspectProductProject(repo, project);
+  if (project.stageId !== STAGES[2] || project.globalState !== 'COMPLETE') {
+    throw new WorkflowError('当前项目的产品与技术方案尚未完成或确认依据已变化');
+  }
+  if (staleStageIds.length) throw new WorkflowError(`当前项目阶段 ${STAGES.indexOf(staleStageIds[0]) + 1} 的确认依据已变化`);
+  if (!completedStageIds.includes(STAGES[2])) throw new WorkflowError('当前项目缺少已经确认的技术方案');
+}
+
+/** 初始化生产工作项时冻结本项目的产品基线。 */
+export function bindProductProject(repo, work) {
+  if (GAME_STACKS.includes(work.stack) || work.workItemType === 'PROJECT') return;
+  const found = productProjects(repo, work)[0];
+  if (!found) return;
+  assertCurrentProject(repo, found.project);
+  work.productProjectRef = { path: found.path, sha256: productDigest(found.project) };
+}
+
+/** 已登记项目的后续工作须绑定且持续复验同一产品基线。 */
+export function assertProductProjectReady(repo, work) {
+  if (GAME_STACKS.includes(work.stack) || work.workItemType === 'PROJECT') return;
+  if (work.workItemType === 'RELEASE' && work.releaseIntent === 'prepare') return;
+  const found = productProjects(repo, work)[0];
+  if (!found) {
+    if (work.productProjectRef) throw new WorkflowError('已绑定的产品项目不存在');
+    return;
+  }
+  assertCurrentProject(repo, found.project);
+  const ref = work.productProjectRef;
+  if (!ref?.path || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, found.path)
+    || ref.sha256 !== productDigest(found.project)) {
+    throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线');
+  }
+}
+
+/** 按技术栈统一核验生产工作项所依赖的项目基线。 */
+export function assertProjectReady(repo, work, verifyFoundation) {
+  if (GAME_STACKS.includes(work.stack)) return assertGameProjectReady(repo, work, verifyFoundation);
+  return assertProductProjectReady(repo, work);
+}

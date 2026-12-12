@@ -1,3 +1,4 @@
+import { workshopResourceUri } from './workshop-ui.mjs';
 import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults, productSectionDecisionRefs, projectReviewTools } from './project-review-card.mjs';
@@ -6,13 +7,13 @@ import { PRODUCT_REVIEW_TITLES, productFinalSections } from './product-spec-revi
 
 /** 阶段 2 工具入口及卡片资源。 */
 export const SHOW_STAGE2_REVIEW = 'show_stage2_review';
-export const STAGE2_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage2-review.html' };
+export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-review.html') };
 
 /** 沿用阶段卡片提交真实决定，产品文档按章节审阅并由末项冻结定稿。 */
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '逐项审阅 GDD 或 PRD。完整游戏循环与完整用户流程可关联审阅图。游戏另有盈利选择、持续游玩设计和实际 HTML 试玩。',
+  description: '先确认本版盈利模式，再逐项审阅 GDD 或 PRD。完整游戏循环与完整用户流程可关联审阅图。游戏另有持续游玩设计和实际 HTML 试玩。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -40,10 +41,10 @@ const config = {
       const label = PRODUCT_REVIEW_TITLES[kind];
       return { kind, label, confirmText: `确认${label}`, staleScope: '产品文档、图件或审阅决定' };
     }
-    if (!game) throw new WorkflowError('非游戏项目须按 PRD 实际章节送审');
     if (kind === 'monetization' && prototypePath === undefined) {
       return { kind, label: '盈利模式方案', options: STAGE2_MONETIZATION_OPTIONS };
     }
+    if (!game) throw new WorkflowError('非游戏项目须先确认盈利模式，再按 PRD 实际章节送审');
     if (kind === 'core-loop' && typeof prototypePath === 'string' && prototypePath.trim()) {
       return { kind, label: '完整游戏循环试玩', confirmText: '确认完整游戏循环试玩', prototype: true, staleScope: '原型或轮次' };
     }
@@ -51,15 +52,23 @@ const config = {
   },
   /** 确保玩家价值或用户价值的末项紧跟该文档已通过的当前决定。 */
   prepare({ root, workItemPath, work, kind, ref }) {
+    let monetizationRef;
+    if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind)) {
+      // 每一章绑定实际选择，盈利方案改变后旧章节无法拼装成新定稿。
+      const choice = listProjectWorkshopReviewResults(root, workItemPath, work)
+        .find((row) => row.kind === 'monetization' && row.monetizationCurrent);
+      monetizationRef = choice?.reviewRef;
+      if (!monetizationRef) throw new WorkflowError(`请先确认当前盈利模式，再审阅 ${kind.startsWith('gdd-') ? 'GDD' : 'PRD'}`);
+    }
     if (kind === 'core-loop') {
       const gddDecisionRef = currentGddDecisionRef(listProjectWorkshopReviewResults(root, workItemPath, work));
       if (!gddDecisionRef) throw new WorkflowError('请先逐项确认 GDD 和持续游玩设计，再进行最后的完整循环试玩');
       return { basis: { gddDecisionRef } };
     }
-    if (!productFinalSections(kind)) return;
+    if (!productFinalSections(kind)) return monetizationRef ? { basis: { monetizationRef } } : undefined;
     const sectionDecisions = productSectionDecisionRefs(listProjectWorkshopReviewResults(root, workItemPath, work), kind, ref.path);
     if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档前七项的逐项确认');
-    return { basis: { sectionDecisions } };
+    return { basis: { sectionDecisions, ...(monetizationRef && { monetizationRef }) } };
   },
   /** 卡片展示实际说明，以及适用的单选选项或原型引用。 */
   present: ({ text, ref, variant, prototypeRef, prototypeHtml }) => ({

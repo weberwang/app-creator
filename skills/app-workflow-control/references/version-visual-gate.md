@@ -1,5 +1,7 @@
 # 全局视觉与模块阶段门禁
 
+在 V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)核对路径、互斥与同时触发。V2–V5 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)核对适用路线，分别确认草图和正式稿。
+
 所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。局部工作可复用有效基线和设计文件。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
 
 ## 视觉路由与初始化
@@ -58,11 +60,13 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 按[V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。一张模块审阅卡片按标签展示全部实体，用户分别提交属性新增、修改、删除。有修改时返回详细设计，调整受影响的方案并在原卡片刷新。没有待处理请求时，用户点击「统一确认」，插件在同一次操作中确认当前实体并封存，随后通知当前对话继续。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。
 
-方案顶层包含 `dataLayer`。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)选择数据承载方式，确需独立定义时才登记到 `records`。每条包含唯一 `id`、`meaning`（业务含义）、`identity`（对象识别方式）、`owner`（唯一权威所有者）、`fields` 和指向现有 `entries` 的 `verification: {kind,id}`。按实际契约可补充 `source`（来源）、`access`（读写入口）、`persistence`（持久化方式和位置）或 `lifecycle`（初始化、恢复和清理）。使用共享实体时按[阶段 4 引用格式](foundation-data.md#阶段-5-模块引用)登记 ID 和冻结摘要。
+方案顶层包含 `dataLayer`。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)选择数据承载方式，确需独立定义时才登记到 `records`。按 [D13 模块实体定义完整性](../../app-creator-workflow/references/module-entity-review.md#module-entity-completeness)核对唯一 `id`、`meaning`（业务含义）、`identity`（对象识别方式）、`owner`（唯一权威所有者）、`fields` 和指向现有 `entries` 的 `verification: {kind,id}`。按实际契约可补充 `source`（来源）、`access`（读写入口）、`persistence`（持久化方式和位置）或 `lifecycle`（初始化、恢复和清理）。使用共享实体时按[阶段 4 引用格式](foundation-data.md#阶段-5-模块引用)登记 ID 和冻结摘要。
 
 `fields` 是非空数组。每项包含唯一 `id`、`type` 和 `meaning`。有实际业务规则时补充 `constraints` 和 `update`，说明取值及缺省含义、来源或写入时机。有需要追踪的独立影响时填写 `impacts`，每项记录 `{kind,id,effect}`。`kind` 与 `id` 指向已有 `entries`，或以 `kind: "dependency"` 和已登记的依赖 ID 关联消费者。`effect` 写明可观察的结果。改变业务结果的字段需要对应的验收，已有验收可复用。
 
-本轮没有需登记的实体定义时使用 `dataLayer: {records: [], noDataReason: "具体说明"}`，说明数据需求如何通过复用或计算满足，或说明本模块确实没有数据需求。以阶段 3 全局架构为依据核对本模块数据边界，先查已有规格、代码和决定；影响本批行为、范围或实现的未决取舍按[决策拷问](../../grilling/SKILL.md)向用户提出选项、推荐与影响，并记入 `rules.openQuestions`。未得到用户回答不能把取舍视为已定，独立工作可继续；决定明确后更新数据合同和相关验收。
+本轮没有需登记或保留的本地定义时，按 [D16 模块空清单判定](../../app-creator-workflow/references/module-entity-review.md#empty-module-records)保留 `dataLayer.records` 空数组并填写 `noDataReason`，实际使用的全局实体仍需引用。以阶段 3 全局架构为依据核对本模块数据边界，先查已有规格、代码和决定。影响本批行为、范围或实现的未决取舍按[决策拷问](../../grilling/SKILL.md)向用户提出选项、推荐与影响，并记入 `rules.openQuestions`。未得到用户回答不能把取舍视为已定，独立工作可继续。决定明确后更新数据合同和相关验收。
+
+V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/references/module-entity-review.md#entity-review-finalization)核对当前回执和封存后的文件摘要。已有审阅记录时，清空本地实体不能跳过最终确认。
 
 `kind` 包括 `element`、`function`、`state`、`step`、`transition`、`progress`。属于当前模块的 UI、精灵、地块、二维背景与反馈等设计要素逐项用 `element` 登记，常驻或静态要素可独立于流程登记。`function` 登记 `trigger` 与 `resolution`，`transition` 登记 `fromStateId`、`toStateId` 和 `trigger`。每条流程登记实际适用的状态转换和进度，独立模式可以分别定义起点。生产总范围内本对象本批的状态、步骤和转换沿用原有 ID。
 

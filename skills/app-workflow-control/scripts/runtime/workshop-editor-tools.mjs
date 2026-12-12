@@ -56,30 +56,23 @@ export function withOrcaPanelTool(definition) {
   };
 }
 
-/** Codex 预览卡通过应用专用入口打开编辑器并轮询回传。 */
+/** Codex 总览通过应用专用工具加载卡片，并按子会话范围执行审阅操作。 */
 export const workshopEditorTools = [
   {
-    name: 'open_workshop_editor', title: '打开工坊编辑器', description: '由工坊预览卡打开已绑定的本机编辑器。',
+    name: 'open_workshop_inline_review', title: '在工坊内打开待审卡', description: '重新核对待审身份并返回当前工坊可直接显示的审阅卡。',
     inputSchema: {
-      type: 'object', required: ['editorId'], additionalProperties: false, properties: {
+      type: 'object', required: ['editorId', 'workItemPath', 'reviewId'], additionalProperties: false, properties: {
         editorId: ID,
-        selection: {
-          type: 'object', required: ['stageId'], additionalProperties: false, properties: {
-            stageId: { type: 'string' }, workItemPath: { type: 'string' },
-            visualStage: { type: 'string', pattern: '^V[1-5]$' }, reviewId: { type: 'string', maxLength: 100 },
-            openReview: { type: 'boolean' },
-            resetMode: { type: 'string', enum: ['stage', 'review'] },
-          },
-        },
+        workItemPath: { type: 'string' }, reviewId: { type: 'string', maxLength: 100 },
       },
     },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
-    name: 'read_workshop_editor_handoff', title: '接收工坊编辑器结果', description: '接收独立编辑器的保存结果及交接请求。',
+    name: 'call_workshop_inline_review', title: '处理卡内审阅操作', description: '执行当前卡内审阅会话允许的工具。',
     inputSchema: {
-      type: 'object', properties: { editorId: ID, ackId: ID, knownRevision: { type: 'integer', minimum: 0 } },
-      required: ['editorId'], additionalProperties: false,
+      type: 'object', required: ['editorId', 'name', 'arguments'], additionalProperties: false,
+      properties: { editorId: ID, name: { type: 'string' }, arguments: { type: 'object' } },
     },
     _meta: { ui: { visibility: ['app'] } },
   },
@@ -99,26 +92,6 @@ export function workshopEditorScope(uri, snapshot, { allowReadOnly = false } = {
   if (allowReadOnly && Object.hasOwn(reviewActions, view) && ['APPROVED', 'REJECTED'].includes(snapshot?.decision)
     && typeof snapshot.decisionRef?.path === 'string') return { view, readOnly: true };
   return null;
-}
-
-/** 将同一项目中的明确重置目标交给浏览器，阶段加载后仍须重新核对。 */
-export function setWorkshopEditorSelection(session, selection) {
-  if (session.scope.view !== PROJECT || !selection || !session.snapshot.stages.some(({ id }) => id === selection.stageId)) return;
-  const { stageId, workItemPath, visualStage, reviewId, resetMode } = selection;
-  const item = session.snapshot.workItems.find(({ path, projectId }) =>
-    path === workItemPath && projectId === session.snapshot.current?.projectId);
-  const module = stageId === 'scene-production' && item?.stageId === stageId ? item : null;
-  const visual = module?.visualStage && /^V[1-5]$/.test(visualStage ?? '') ? visualStage : null;
-  const review = typeof reviewId === 'string' && reviewId.length <= 100 ? reviewId : null;
-  const matchesStage = resetMode === 'stage' && (stageId !== 'scene-production' || module)
-    && item?.resetTargets?.some(({ id }) => id === (visual || stageId));
-  const matchesReview = resetMode === 'review' && review && item && (stageId !== 'scene-production' || module);
-  session.snapshot = { ...session.snapshot, editorSelection: {
-    stageId, ...(module && { workItemPath }),
-    ...(visual && { visualStage: visual }),
-    ...(review && { reviewId: review }),
-    ...((matchesStage || matchesReview) && { resetMode, resetWorkItemPath: item.path }),
-  } };
 }
 
 /** 重置确认仅接受此会话预览的令牌，阶段重置和单卡重置的令牌不能混用。 */

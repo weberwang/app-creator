@@ -1,3 +1,4 @@
+import { workshopResourceUri } from './workshop-ui.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { GAME_STACKS, VERSION } from './constants.mjs';
@@ -10,9 +11,9 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
 /** 游戏和非游戏 App 共用卡片界面，分别绑定各自的工具和本地图集。 */
 export const SHOW_STAGE4_STYLE_REVIEW = 'show_stage4_style_review';
-export const STAGE4_STYLE_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage4-style-review.html' };
+export const STAGE4_STYLE_REVIEW_UI = { resourceUri: workshopResourceUri('stage4-style-review.html') };
 export const SHOW_STAGE4_APP_STYLE_REVIEW = 'show_stage4_app_style_review';
-export const STAGE4_APP_STYLE_REVIEW_UI = { resourceUri: 'ui://app-workshop/stage4-app-style-review.html' };
+export const STAGE4_APP_STYLE_REVIEW_UI = { resourceUri: workshopResourceUri('stage4-app-style-review.html') };
 
 /** 引用随插件分发的图集，用户审阅时可离线使用。 */
 function readReferenceAtlas(path) {

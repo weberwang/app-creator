@@ -5,7 +5,7 @@ import test from 'node:test';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
 import { readEntityPanelLink } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-links.mjs';
 import { inspectEntityReview, prepareEntityDeletion, resolveEntityDecision } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
-import { assertFrozenFoundationData, assertModuleGlobalData, readFoundationData } from '../../skills/app-workflow-control/scripts/runtime/foundation-data.mjs';
+import { assertFrozenFoundationData, assertModuleGlobalData, needsFoundationData, readFoundationData } from '../../skills/app-workflow-control/scripts/runtime/foundation-data.mjs';
 import { initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
@@ -54,6 +54,68 @@ test('正式基础工程实施前必须走查全局数据，空清单冻结后�
   await putFoundationDataFixture(repo, frozen, [sharedRecord()]);
   assert.throws(() => assertFrozenFoundationData(repo, frozen), /已变化/);
   await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} }), /已变化/);
+});
+
+/** 无共享实体只免去首次逐项审阅，仍需能追溯走查过程与当前工作项。 */
+test('D10 空清单拒绝缺失走查、无效流程、错误归属及矛盾理由', async (t) => {
+  const { repo, work, dataPath } = await setup(t);
+  assert.equal(needsFoundationData(work), true);
+  assert.equal(needsFoundationData({ ...work, workflowMode: 'light' }), false);
+  const { plan } = readFoundationData(repo, work, { requireApproved: true });
+  const [flow] = plan.checkedFlows;
+  // 每个反例只覆盖原始清单的一处，避免前一个错误掩盖后续校验。
+  for (const [patch, expected] of [
+    [{ checkedFlows: [] }, /数据流必须登记条目/],
+    [{ checkedFlows: [flow, flow] }, /ID 重复/],
+    [{ checkedFlows: [{ ...flow, id: ' flow' }] }, /带空格/],
+    [{ checkedFlows: [{ ...flow, description: ' ' }] }, /核对结果缺少内容/],
+    [{ dataLayer: { records: [] } }, /无需独立全局实体的理由/],
+    [{ dataLayer: { ...plan.dataLayer, records: [sharedRecord()] } }, /移除 noDataReason/],
+    ...['schemaVersion', 'scope', 'projectId', 'stack', 'workItemId', 'objectId']
+      .map((key) => [{ [key]: 'wrong' }, /未绑定当前基础工程/]),
+  ]) {
+    await putJson(repo, dataPath, { ...plan, ...patch });
+    assert.throws(() => readFoundationData(repo, work), expected);
+  }
+});
+
+/** 全局定义比模块定义多出必填的来源、访问、保存、生命周期和消费者。 */
+test('D11 全局实体逐项拒绝缺失的必填信息和无效引用', async (t) => {
+  const { repo, work } = await setup(t);
+  const record = sharedRecord();
+  const [field] = record.fields;
+  // 每次从有效定义覆盖一个条件，避免误把审阅未完成当成结构检查失败。
+  for (const [patch, expected] of [
+    [{ id: ' ' }, /全局实体 ID缺少内容/],
+    [{ id: 'player ' }, /ID 重复或带空格/],
+    ...['meaning', 'identity', 'owner', 'source', 'access', 'persistence', 'lifecycle', 'verification']
+      .map((key) => [{ [key]: undefined }, `全局实体 player.${key}缺少内容`]),
+    [{ owner: ' ' }, /owner缺少内容/],
+    [{ verification: 'missing' }, /缺少已核对的数据流引用/],
+    [{ verification: { kind: 'flow', id: 'fixture-flow' } }, /verification缺少内容/],
+    ...[undefined, [], [' '], ['大厅', ' 大厅 ']].map((consumers) => [{ consumers }, /缺少有效消费者/]),
+    [{ fields: [] }, /字段必须登记条目/],
+    [{ fields: [field, field] }, /字段 ID 重复/],
+    [{ fields: [{ ...field, id: ' level' }] }, /字段 ID 重复或带空格/],
+    [{ fields: [{ ...field, type: undefined }] }, /类型缺少内容/],
+    [{ fields: [{ ...field, meaning: ' ' }] }, /含义缺少内容/],
+  ]) {
+    await putFoundationDataFixture(repo, work, [{ ...record, ...patch }]);
+    assert.throws(() => readFoundationData(repo, work), {
+      code: 'GLOBAL_DATA_REQUIRED', message: expected,
+    });
+  }
+});
+
+/** 字段标识在单个实体内去重，同一走查流程可覆盖多个有不同身份的实体。 */
+test('D11 允许单一消费者和跨实体同名字段，拒绝重复实体 ID', async (t) => {
+  const { repo, work } = await setup(t);
+  const player = { ...sharedRecord(), consumers: ['大厅'] };
+  const companion = { ...player, id: 'companion', name: '伙伴进度', identity: '伙伴标识' };
+  await putFoundationDataFixture(repo, work, [player, companion]);
+  assert.deepEqual(readFoundationData(repo, work).plan.dataLayer.records, [player, companion]);
+  await putFoundationDataFixture(repo, work, [player, { ...companion, id: player.id }]);
+  assert.throws(() => readFoundationData(repo, work), /全局实体 ID 重复/);
 });
 
 test('全局实体必须通过阶段 4 卡片统一确认，冻结后旧卡不能修改', async (t) => {
@@ -160,6 +222,8 @@ test('全局实体可新增、修改或删除属性，最后一个实体移除�
   const empty = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token });
   assert.deepEqual(empty.entities, []);
   assert.equal(empty.canFinalize, true);
+  // 删除最后一个实体后仍有历史回执，不得套用首次空清单的免审条件。
+  assert.throws(() => readFoundationData(repo, work, { requireApproved: true }), /尚未统一确认/);
   const confirmed = await submit({ planSha256: empty.planSha256, action: 'finalize' });
   assert.equal(readFoundationData(repo, work, { requireApproved: true }).plan.entityReview.finalizedAt, confirmed.finalizedAt);
 });
@@ -297,6 +361,49 @@ test('V1 仅引用实际消费的已冻结实体，拒绝错误版本、重复 I
     dataLayer: { records: [{ id: 'player' }], globalData: reference },
   }), /已由阶段 4 定义/);
   assert.throws(() => assertModuleGlobalData(repo, { ...module, projectId: 'other-project' }, plan), /同项目/);
+});
+
+/** 即使实体摘要正确，也必须来自当前模块所绑定的已完成基础工程。 */
+test('D12 拒绝跨栈、架构引用不一致、未完成或未冻结的来源', async (t) => {
+  const { repo, workPath } = await setup(t);
+  const { foundation, records } = await freezeSharedFixture(repo, workPath, [sharedRecord()]);
+  const module = { projectId: foundation.projectId, stack: foundation.stack };
+  const plan = { dataLayer: { records: [], globalData: { foundationWorkItemPath: workPath, records } } };
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, plan));
+  assert.throws(() => assertModuleGlobalData(repo, { ...module, stack: 'expo' }, plan), /同架构/);
+  const gameProjectRef = { path: 'other-project.json', sha256: 'a'.repeat(64) };
+  assert.throws(() => assertModuleGlobalData(repo, { ...module, gameProjectRef }, plan), /同架构/);
+
+  // 每次只改变一项来源条件，模块始终持有同一份有效的实体摘要。
+  for (const [patch, expected] of [
+    [{ globalState: 'IMPLEMENTING' }, /已完成的基础工程/],
+    [{ workflowMode: 'light' }, /基础工程/],
+    [{ globalDataRef: undefined }, /尚未冻结全局数据清单/],
+  ]) {
+    await putJson(repo, workPath, { ...foundation, ...patch });
+    assert.throws(() => assertModuleGlobalData(repo, module, plan), expected);
+  }
+});
+
+/** 模块仅引用消费的子集，但本地命名须避开整个来源清单。 */
+test('D12 区分清单与实体摘要，未引用的全局 ID 也不能在模块重定义', async (t) => {
+  const { repo, workPath } = await setup(t);
+  const settings = { ...sharedRecord(), id: 'settings', meaning: '音量设置' };
+  const { foundation, records } = await freezeSharedFixture(repo, workPath, [sharedRecord(), settings]);
+  const module = { projectId: foundation.projectId, stack: foundation.stack };
+  const player = records.find(({ id }) => id === 'player');
+  const globalData = { foundationWorkItemPath: workPath, records: [player] };
+  const dataLayer = { records: [], noDataReason: '大厅只读取全局玩家进度', globalData };
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, { dataLayer }));
+  for (const sha256 of [undefined, foundation.globalDataRef.sha256, records.find(({ id }) => id === 'settings').sha256]) {
+    const invalid = { ...globalData, records: [{ ...player, sha256 }] };
+    assert.throws(() => assertModuleGlobalData(repo, module, {
+      dataLayer: { ...dataLayer, globalData: invalid },
+    }), /冻结版本不一致/);
+  }
+  assert.throws(() => assertModuleGlobalData(repo, module, {
+    dataLayer: { records: [settings], globalData },
+  }), /settings 已由阶段 4 定义/);
 });
 
 test('共享清单重新冻结后，只失效发生变化的实体引用', async (t) => {

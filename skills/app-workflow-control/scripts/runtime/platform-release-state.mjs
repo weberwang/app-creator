@@ -7,6 +7,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { releaseFile, releaseFileCurrent, releaseImage } from './platform-release-files.mjs';
 import { collectPlatformMaterials, platformMaterialContract, platformMaterialsDownloadable, readPlatformMaterialsArchive } from './platform-materials.mjs';
 import { writePlatformMaterialsArchive } from './platform-materials-archive.mjs';
+import { signedRelease, sdkPrivacyCurrent, verifySdkPrivacy, verifySignedPackage } from './release-sdk-privacy.mjs';
 
 const STATE_LIMIT = 8 * 1024 * 1024;
 const PREVIEW_LIMIT = 3 * 1024 * 1024;
@@ -90,6 +91,9 @@ function basis(item) {
 function requestBasis(item, request) {
   // 提审预检读取项目工程快照，与渠道材料或签名字段的修改无关。
   if (request.action === PREFLIGHT) return PREFLIGHT;
+  if (request.action === 'export' && request.mode === 'release' && item.sdkPrivacy) {
+    return createHash('sha256').update(JSON.stringify([basis(item), item.sdkPrivacy])).digest('hex');
+  }
   if (request.action === EXPORT_MATERIALS) return createHash('sha256').update(JSON.stringify(item.materials)).digest('hex');
   const id = request.itemId ?? IMAGE_MATERIALS[request.action];
   if (!id) return basis(item);
@@ -124,6 +128,9 @@ function projectPlatform(repo, spec, item, context, budget, strict = false) {
     if (!context.projectId || !context.workItemPath) missing.push('请选择项目工作项');
     if (!supported) missing.push('当前项目技术栈尚未确认支持该平台');
     if (!config) missing.push('该模式不适用');
+    if (mode === 'release' && signedRelease(spec, item) && !sdkPrivacyCurrent(repo, item, strict)) {
+      missing.push('请检查 SDK 隐私流程、允许后的初始化和业务调用');
+    }
     for (const entry of spec.materials) {
       if ((entry.required || item.materials[entry.id]) && materials[entry.id].status !== 'ready') missing.push(entry.label);
     }
@@ -145,15 +152,19 @@ function projectPlatform(repo, spec, item, context, budget, strict = false) {
   }
   // 平台材料在项目内共享，执行请求只显示在发起它的工作项中。
   const requests = item.requests.filter(({ workItemPath }) => workItemPath === context.workItemPath);
-  return { ...spec, supported, revision: item.revision, values: { materials, sdks, modes }, readiness,
+  return { ...spec, supported, revision: item.revision, signedRelease: signedRelease(spec, item), values: { materials, sdks, modes }, readiness,
     requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id)) };
 }
 
 /** 已修改输入的待办和已被移走的输出不继续显示为有效。 */
 function presentRequest(repo, item, request, context, platformId) {
   const { id, action, itemId, mode, status, output, evidence, detail, basis: original } = request;
+  const signedOutput = action === 'export' && mode === 'release' && status === 'completed'
+    && signedRelease(platform(platformId), item, extname(output?.path ?? '').slice(1).toLowerCase());
+  // 已导出的正式包也必须随检查依据失效，避免旧包仍能从卡片直接复制。
   const stale = status === 'pending' ? original !== requestBasis(item, request)
-    : Boolean(output && !releaseFileCurrent(repo, output)) || Boolean(evidence && !releaseFileCurrent(repo, evidence));
+    : (signedOutput && (original !== requestBasis(item, request) || !sdkPrivacyCurrent(repo, item, false)))
+      || Boolean(output && !releaseFileCurrent(repo, output)) || Boolean(evidence && !releaseFileCurrent(repo, evidence));
   return { id, action, ...(itemId && { itemId }), ...(mode && { mode }), status: stale ? 'stale' : status,
     ...(!stale && status === 'pending' && { message: handoff(repo, context, request, platformId) }),
     ...(!stale && action === EXPORT_MATERIALS && status === 'completed' && platformMaterialsDownloadable(output) && { downloadable: true }),
@@ -191,6 +202,9 @@ export function assertPlatformReleaseCandidate(repo, work, manifest) {
     || !releaseFileCurrent(repo, request.evidence, true)) throw new WorkflowError('平台候选的输入、产物或工程证据已失效');
   const artifacts = manifest.items.flatMap((entry) => [entry, ...(Array.isArray(entry?.children) ? entry.children : [])])
     .flatMap((entry) => Array.isArray(entry?.artifacts) ? entry.artifacts : []);
+  if (candidate.mode === 'release' && signedRelease(spec, item, extname(request.output.path).slice(1).toLowerCase())) {
+    verifySignedPackage(repo, spec, item, request);
+  }
   for (const ref of [request.output, request.evidence]) {
     if (!artifacts.some((artifact) => artifact?.path === ref.path && artifact?.sha256 === ref.sha256)) {
       throw new WorkflowError('平台候选审阅项须同时关联本次导出产物和工程证据');
@@ -281,7 +295,9 @@ export async function requestPlatformReleaseAction(repo, context, args, signal) 
       const readiness = projectPlatform(repo, spec, item, context, { remaining: 0 }, true).readiness[args.mode];
       if (!readiness.ready) throw new WorkflowError(`尚未准备：${readiness.missing.join('、')}`);
     }
-    const currentBasis = requestBasis(item, { action: args.action, itemId });
+    // 重新检查期间撤销旧放行结果，失败或中断不能继续使用旧证据。
+    if (args.action === 'check-sdk') delete item.sdkPrivacy;
+    const currentBasis = requestBasis(item, { action: args.action, itemId, mode: args.mode });
     const existing = item.requests.find((request) => request.status === 'pending' && request.workItemPath === context.workItemPath
       && request.action === args.action && request.itemId === itemId && request.mode === args.mode && request.basis === currentBasis);
     if (existing) return { requestId: existing.id, message: handoff(repo, context, existing, spec.id) };
@@ -308,7 +324,9 @@ export function readPlatformReleaseRequest(repo, context, args) {
     return { request: { ...request }, platform: { id, label, reference, values: { materials: values } }, contract,
       projectId: context.projectId, workItemPath: context.workItemPath, releaseWorkItemPath: context.releaseWorkItemPath, stack: context.stack };
   }
+  const privacy = snapshot.signedRelease && (request.action === 'check-sdk' || (request.action === 'export' && request.mode === 'release'));
   return { request: { ...request }, platform: snapshot, projectId: context.projectId,
+    ...(privacy && { privacyInstructions: '按 app-workflow-control/references/platform-release-review.md 的正式签名上传包规则，核对隐私流程对 SDK 初始化与实际调用的影响。在 evidencePath 的 JSON 中回填 sdkPrivacy。缺少真实证据不得报通过。' }),
     workItemPath: context.workItemPath, releaseWorkItemPath: context.releaseWorkItemPath, stack: context.stack };
 }
 
@@ -341,6 +359,9 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
           item.sdks[record.id] = { configured: item.sdks[record.id]?.configured ?? definition.defaultEnabled,
             enabled: record.enabled, evidence };
         }
+        if (signedRelease(spec, item) && args.evidencePath) {
+          item.sdkPrivacy = verifySdkPrivacy(repo, spec, item, request, releaseFile(repo, args.evidencePath));
+        }
       } else if (request.action === PREFLIGHT) {
         const expectedPath = `.workflow-control/platform-release/preflight/${request.id}.json`;
         if (args.evidencePath !== expectedPath) throw new WorkflowError('提审预检须回填本次请求的 JSON 报告');
@@ -369,6 +390,7 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
           if (!outputKey.startsWith(`${directoryKey}/`)) throw new WorkflowError('产物必须位于当前平台已登记的导出目录');
           request.output = releaseFile(repo, args.path, { format: true });
           request.evidence = releaseFile(repo, args.evidencePath);
+          if (request.mode === 'release' && signedRelease(spec, item, extension)) verifySignedPackage(repo, spec, item, request);
         } else {
           const id = request.itemId ?? IMAGE_MATERIALS[request.action];
           if (!spec.materials.some((material) => material.id === id && material.generate)) throw new WorkflowError('该平台没有对应图片材料');

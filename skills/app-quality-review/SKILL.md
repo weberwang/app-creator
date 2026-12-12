@@ -35,8 +35,8 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 1. 按[增量变化影响](../app-creator-workflow/references/professional-conventions.md#incremental-change-impact)确定实际影响与重验范围，按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)确认被测快照、目标平台和可复用运行实例；把功能、布局/无障碍、性能、资源、存档/网络等风险映射到具体检查项。涉及可见内容时，按[有界复核](../app-asset-workflow/references/interface-intent.md#bounded-review)沿主任务完整推演一次，并选一个适用高压或异常情境，主动检查能力语义、真实父子边界、内容空间及视觉一致性；合入已有单次审查和交付检查，不新增报告或审查轮次。可测结构与合同由代理检查，实际画面及无文字意图可读性按原人工规则验收。
 2. 先跑最小冒烟和关键路径，再扩展边界/状态组合；自动化用例引用已有测试、断言及原始结果，手工检查或缺陷复现才补充必要前置、步骤、预期与实际，不逐条抄写通过用例。涉及素材分批接入时按[代表性接入与分批协作](../app-asset-workflow/SKILL.md#代表性接入与分批协作)检查，V4 样本试接不代替 V5 正式组合按适用范围的完整回归。游戏任务按[QA 用例映射](../app-domain-toolkit/references/game-characteristics.md#qa)追踪特点、规则来源、功能/对象和验证结果，复用 V1 专项证据，在 V5 与最终集成重验实际受影响组合及完整游玩周期；不对普通应用或服务器套用游戏检查。
-3. 性能检查按[性能预算、定位与优化复验](../app-domain-toolkit/references/performance-optimization.md)选取相关指标，记录源／资源快照、设备、构建及采样模式、场景／负载、缓存条件、预热、采样窗口和原始数据；与基线及预算同条件比较，分别覆盖适用的冷／热路径、首次／缓存命中与反复进出，不凭一次波动或平均 FPS 推断改善。优化后检查成本转移、副作用和功能回归，区分目标达成、相对改善、无可辨收益、退化与未验证。
-4. 按[架构模块契约](../app-creator-workflow/references/professional-conventions.md#architecture-module-contracts)审查实际改动的退化及必要局部重构；将发现按影响、频率、可绕过性和证据可信度分级，并按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)分开记录观察事实、推测根因与建议修复。
+3. 性能检查按 [C08 性能目标与停止条件](../app-domain-toolkit/references/performance-optimization.md#performance-budget-decision)分别判断预算达成情况与相对基线的变化。记录源／资源快照、设备、构建及采样模式、场景／负载、缓存条件、预热、采样窗口和原始数据。同条件比较适用的冷／热路径、首次／缓存命中与反复进出，不凭一次波动或平均 FPS 推断改善。优化后检查成本转移、副作用和功能回归，标明无可辨收益、退化或未验证的项目及停止依据。
+4. 按[架构模块契约](../app-creator-workflow/references/professional-conventions.md#architecture-module-contracts)审查实际改动的退化及必要局部重构。涉及跨模块交接时，按 [C03 模块边界与职责归属](../app-creator-workflow/references/professional-conventions.md#module-responsibility-boundary)核对正常与失败路径的实际写入方、恢复责任和可观察结果。将发现按影响、频率、可绕过性和证据可信度分级，并按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)分开记录观察事实、推测根因与建议修复。
    需要审查实现时，先固定本次基线、被审版本及实际改动范围，包括纳入本工作项的未提交改动。对同一范围分别核对 F1 需求符合性和 F2 领域及工程质量：从原始需求、有效决定与验收反查遗漏和错误，再从实际新增或改变的对外行为反查来源及超出范围的行为；质量侧检查项目规范、领域要求、职责边界与回归风险。关联具体需求与代码位置，分别给出结论；需求来源缺失或基线无法确定时标明未验证并继续可执行的检查。测试、运行输出和用户视觉／体验确认继续分别按 F3 与人工结论记录。
 5. 按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)核对重构前的行为保护与永久回归测试，只复验失败或受实际影响的区域及必要回归；环境、输入或快照失效时重新检查相关通道，新增副作用时扩展覆盖。游戏从 V1 进入正式组合或调整规则、资源、时基等内容时，按[回归清单](../app-domain-toolkit/references/game-characteristics.md#regression)关联实际变化、用例、可复用证据及当前重验结果。
 6. 按[质量证据与返修复验约定](../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)引用已有验证结果，只补失败、阻断、未运行、环境限制和剩余风险，不另建 QA 汇总报告，不替用户宣告体验验收。游戏内容和体验调整按[关卡与试玩规范](../app-domain-toolkit/references/game-content-playtesting.md#playtest)保留必要观察、人工反馈和调整后的复验引用；区分模型/求解器覆盖与真实游玩结论。
@@ -73,7 +73,9 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 - 组件检查同时读取当前栈文本配置指南，核对真实组件类型、版本、原生属性和值；无内置最小字号的组件须有实际下限检测及失败处理，不能把固定宽度、maxLines、关闭换行、裁切模式或整体缩放当作完整适配。文档示例存在不等于目标工程运行通过。
 - 项目存在编辑器布局时，按[布局控制权](../app-domain-toolkit/references/editor-display-authoring.md#编辑器位置关系的控制权)核对脚本位置写入是否有明确功能依据、限定范围及结束策略，并验证编辑器调整能在启动、启用和刷新后生效；无功能依据的覆盖作为缺陷处理。
 - 对新增显示元素，按[增量显示约束](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)核对正式源与实际实例的父级、位置参照、尺寸、层序和输入，以及受影响的布局/资源材料和当前验证证据；不能仅凭元素出现、旧页面已通过或编辑器已保存判定完成。
-- 涉及新增能力、依赖或通用基础设施时，按[技术方案选型顺序](../app-creator-workflow/references/professional-conventions.md#solution-selection)核对来源、版本与适用性证据；采用社区或自研须有上一级方案的具体缺口依据。发现无依据的重复实现时列为审查问题，由实施者修复并定向复验。
+- 涉及新增能力、依赖或通用基础设施时，按 [C01 技术方案选型顺序](../app-creator-workflow/references/professional-conventions.md#solution-selection)核对来源、版本与适用性证据。用户指定或沿用既有实现时，核对指定范围或复用依据。团队自行选型时，采用社区方案须核对官方方案的缺口，选择自研须核对官方和社区方案各自的缺口。发现无依据的重复实现时列为审查问题，由实施者修复并定向复验。
+- 按 [C02 公共模块抽取条件](../app-creator-workflow/references/professional-conventions.md#shared-module-extraction)核对新增公共模块的调用路径或运行必要性。复用规则时检查各调用方在相同条件下的结果是否一致，独立状态是否互不干扰。仅凭代码或外观相似，不能要求合并业务模块。
+- 涉及多人共享状态时，按 [C05 会话状态权威](../app-architecture/references/game-multiplayer.md#session-state-authority)关联请求、权威裁决和各端反馈。竞争场景核对实际到达的请求和有效结算次数，重连场景核对恢复来源及结果。区分单端、模拟与实际多端证据。
 - 测试报告不能把未运行或受环境限制的项目标为通过；视觉显示由用户人工检查，除非用户明确授权自动分析。
 - 跨端检查的工具、统计指标和布局断点由当前栈及设备配置决定。
 

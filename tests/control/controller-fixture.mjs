@@ -94,6 +94,16 @@ export async function frozenReview(repo, path) {
   return { path, sha256: createHash('sha256').update(await readFile(resolve(repo, ...path.split('/')))).digest('hex') };
 }
 
+/** 用真实文件摘要和不同于初次确认的答复模拟立项后的共用走查。 */
+export async function projectGrillingFixture(repo, workPath, decision, status = 'CLOSED') {
+  const { workItemId } = await readWork(repo, workPath);
+  const path = await putJson(repo, 'proposal/grilling.json', {
+    schemaVersion: '1.0', workItemId, status, userMessageRef: 'user:round',
+    decisions: [{ question: '首版聚焦什么？', answer: '处理待办', userMessageRef: 'user:answer' }],
+  });
+  return { grillingRef: await frozenReview(repo, path), grillingAfterUserMessageRef: decision.approval.userMessageRef };
+}
+
 /** 在隔离夹具中绑定显示方案与模拟人工确认，供视觉阶段合同测试使用。 */
 export async function confirmDisplayPlanFixture(repo, work) {
   const prefix = `fixtures/${work.workItemId}/display-plan`;

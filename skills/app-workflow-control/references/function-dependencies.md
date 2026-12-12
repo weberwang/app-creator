@@ -1,5 +1,7 @@
 # 功能范围与跨对象依赖
 
+按 [M 集成判定](../../app-creator-workflow/references/decision-m.md)从真实消费者反查跨模块交接、最终组合和执行证据。
+
 大场景和跨页面流程先按[分批生产](../../app-domain-toolkit/references/incremental-production.md)确定总范围、当前可验证步骤、状态转移和必要路径；本批 `caseId` 对应实际行为而不是视觉状态标签。批次完成仅证明其范围，最终集成须核对总范围和当前正式组合。
 
 SCENE、PAGE 或 DISPLAY_LAYER 在 V1 确认当前模块完整方案及其功能依赖，可按风险验证或复用已实现的共享功能。V5 验证依赖的真实结果与当前模块组合。一个共享功能可覆盖多个对象，依赖关系按实际来源规划，避免循环。

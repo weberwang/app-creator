@@ -221,7 +221,10 @@ export function validateGlobalVisualGenerationRecord(record, context = {}) {
   if (record.style_drift_policy !== GLOBAL_VISUAL_STYLE_DRIFT_POLICY) errors.push(`${label}.generation_record.style_drift_policy 必须为 forbid`);
   const fullPrompt = readActualFullPrompt(record);
   if (record.generationInputs != null) {
-    errors.push(...validateGenerationPromptProjection(record.generationInputs, fullPrompt).map((issue) => `${label}.generation_record：${issue}`));
+    // 游戏允许在文案清单后附固定全局段，其他追加内容仍交给共用校验拒绝。
+    const body = typeof fullPrompt === 'string' && fullPrompt.trimEnd().endsWith(GLOBAL_VISUAL_CONSISTENCY_PROMPT)
+      ? fullPrompt.trimEnd().slice(0, -GLOBAL_VISUAL_CONSISTENCY_PROMPT.length) : fullPrompt;
+    errors.push(...validateGenerationPromptProjection(record.generationInputs, body).map((issue) => `${label}.generation_record：${issue}`));
     errors.push(...validateGenerationReferenceMapping(record.generationInputs, record).map((issue) => `${label}.generation_record：${issue}`));
   }
   if (!nonEmptyString(fullPrompt)) errors.push(`${label}.generation_record.full_prompt 必须记录实际发送的完整提示词`);

@@ -195,6 +195,7 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
   const approval = await approve(conceptPath);
   const pendingSpec = { approval, conceptRef: approval.targetRef, grillingAfterUserMessageRef: approval.userMessageRef };
   await assert.rejects(advance({ ...pendingSpec, approval: { ...approval, cardDecisionRef: undefined } }), /卡片决定/);
+  await assert.rejects(advance({ ...pendingSpec, approval: { ...approval, cardDecisionRef: undefined, userMessageRef: 'user:concept' } }), /卡片决定/);
   await assert.rejects(advance(pendingSpec), /Grilling/);
   const round = JSON.stringify({
     schemaVersion: '1.0', workItemId: 'game', status: 'CLOSED', userMessageRef: 'user:grilling',
@@ -207,7 +208,12 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
   const finalSpec = { ...pendingSpec, conceptRef: finalApproval.targetRef, grillingRef };
   await assert.rejects(advance(finalSpec), /变更复核/);
   await assert.rejects(advance({ ...finalSpec, finalApproval: { ...finalApproval, cardDecisionRef: approval.cardDecisionRef } }), /卡片决定.*不匹配/);
-  const passed = await advance({ ...finalSpec, finalApproval });
+  await writeFile(join(repo, 'concept-new.md'), '重新考虑的方案。');
+  const newer = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath: 'concept-new.md' });
+  await callStage1ConceptReviewTool(repo, SUBMIT, { token: newer.token, decision: 'REJECTED', feedback: '请重新设计' });
+  await assert.rejects(advance({ ...finalSpec, finalApproval }), /当前阶段的审阅卡/);
+  finalSpec.finalApproval = await approve('concept-final.md');
+  const passed = await advance(finalSpec);
   assert.match(passed.metadata.progress, /^进度 2·/);
   assert.throws(() => callStage1ConceptReviewTool(repo, READ, { workItemPath, conceptPath }), /不处于立项阶段/);
   await advanceGameStage({ repo, workItem: workItemPath, returnTo: 1, reason: '重新评估立项方案', loadWork });

@@ -1,3 +1,4 @@
+import { workshopResourceUri } from './workshop-ui.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { buildSketchLabels } from './v2-sketch-labels.mjs';
@@ -14,7 +15,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 
 export const SHOW_V2_SKETCH_REVIEW = 'show_v2_sketch_review';
-export const V2_SKETCH_REVIEW_UI = { resourceUri: 'ui://app-workshop/v2-sketch-review.html' };
+export const V2_SKETCH_REVIEW_UI = { resourceUri: workshopResourceUri('v2-sketch-review.html') };
 const SUBMIT = 'submit_v2_sketch_review';
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 

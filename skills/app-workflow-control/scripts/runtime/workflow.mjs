@@ -33,7 +33,9 @@ import { functionCoverageOrigins } from './integration-system-sources.mjs';
 import { freezeModulePlan, assertModuleStage, assertFoundationDesignPack, assertFrozenModulePlan, freezeModuleRuntime, assertModuleRuntime, archiveModuleVisual } from './module-stages.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
 import { inspectStatusRoutes } from './status-routes.mjs';
-import { assertGameProjectReady, freezeGameGrilling, inspectGameProject, isGameProject } from './game-project.mjs';
+import { freezeGameGrilling, inspectGameProject, isGameProject } from './game-project.mjs';
+import { assertProjectReady, inspectProductProject } from './product-stage-gates.mjs';
+import { assertReleaseIntegration } from './release-integration.mjs';
 import { assertFrozenFoundationData, needsFoundationData, readFoundationData } from './foundation-data.mjs';
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
 function moduleStage(repo, work, options) {
@@ -70,7 +72,7 @@ export function checkProtectedAction({ repo, workItem, actionId, effect, target 
     throw new WorkflowError('发布动作只能在 RELEASE 的 RELEASING 阶段执行', 'ACTION_NOT_READY');
   }
   assertNoOpenGrilling(repo, work);
-  assertGameProjectReady(repo, work, verifyFoundation);
+  assertProjectReady(repo, work, verifyFoundation);
   assertGates(work, ['F0', 'F1', 'F2']);
   if (!hasPreciseApproval(work)) throw new WorkflowError('受保护动作缺少与当前对象和动作一致的明确批准', 'APPROVAL_REQUIRED');
   assertGates(work, ['F4']);
@@ -89,6 +91,7 @@ export function checkVisualDraft({ repo, workItem }) {
 
 /** 批准等待期间准备证据仍可能失效，实际发布前重新核对工程门及全部已完成单元。 */
 function assertReleaseExecutionReady(repo, work) {
+  assertReleaseIntegration(repo, work, inspectFunctionSource);
   assertReadyToPass(repo, work);
   inspectExecution(repo, work, { requireComplete: true });
 }
@@ -121,6 +124,19 @@ export function inspectProductionDependencyHistory(repo, source, sourcePath) {
 /** 按用途收集诊断，常规检查始终包含当前功能基线。 */
 function inspectWorkCore(repo, work, options) {
   if (isGameProject(work)) return inspectGameProject(repo, work);
+  if (work.workItemType === 'PROJECT') {
+    // 产品工作项以审阅决定完结，不能套用工程实施包和单元执行门。
+    const { staleStageIds, completedStageIds } = inspectProductProject(repo, work);
+    const blocking = staleStageIds.map((id) => `阶段 ${id} 确认依据失效，请重置后重新送审`);
+    if (work.globalState === 'BLOCKED') blocking.push(work.blockedRecord?.reason || '项目已阻断');
+    const step = work.globalState === 'COMPLETE' ? '按已确认的技术方案进入基础工程' : {
+      'commercial-initiation': '确认立项构想后完成 Grilling，再登记立项决定',
+      'requirements-scope': '先确认本版盈利模式，再逐项确认 PRD 和用户问题与产品价值',
+      'global-baseline': '展示并确认以当前 PRD 为依据的技术方案',
+    }[work.stageId];
+    return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, completedStageIds,
+      next: blocking.length ? [] : [step], activeBatch: null };
+  }
   return withWorld3DModelReuse(() => {
     if (options.historical && isWorld3D(work)) return withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V1', 'V4', 'V5'] }, () => inspectWorkCoreInContext(repo, work, options));
     return inspectWorkCoreInContext(repo, work, options);
@@ -134,7 +150,7 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
   const next = blocked ? [`解除阻断后提供 --return-resolution 并恢复 ${blocked.returnState}`] : [];
   let activeBatch = null;
   try {
-    assertTransitionInputs(repo, work, work.globalState);
+    assertTransitionInputs(repo, work, work.globalState, inspectFunctionSource);
     if (checkFunctionBaseline) assertFunctionBaseline(repo, work, { historical });
     if (work.globalState !== 'RETURN' && ((work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work, { historical });
     if (needsFoundationData(work)) {
@@ -213,7 +229,7 @@ export async function completeUnit(args) {
 async function completeUnitLocked({ repo, workItem, resultPath }) {
   const work = loadWork(repo, workItem);
   if (work.globalState !== 'IMPLEMENTING') throw new WorkflowError('unit-check 只允许用于 IMPLEMENTING 状态');
-  assertGameProjectReady(repo, work, verifyFoundation);
+  assertProjectReady(repo, work, verifyFoundation);
   assertNoOpenGrilling(repo, work);
   validateGlobalBaseline(repo, work);
   if (work.workItemType === 'FOUNDATION') moduleStage(repo, work);
@@ -276,7 +292,7 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   if (to === 'BLOCKED') return enterBlocked({ repo, workItem, work, from, args });
   if (to === 'IMPLEMENTING' && ['V2', 'V3'].includes(work.visual?.stage)) throw new WorkflowError('V2/V3 完成设计与拆解，正式实现从 V5 执行');
   if (from === 'RETURN' || from === 'BLOCKED') resolveReturn(work, from, to, args);
-  assertTransitionInputs(repo, work, to);
+  assertTransitionInputs(repo, work, to, inspectFunctionSource);
   try {
     assertFunctionBaseline(repo, work);
   } catch (error) {
@@ -666,7 +682,7 @@ export async function refreshFunctionBaseline({ repo, workItem, specPath }) {
   return withWorkLock(repo, workItem, async () => {
     const work = loadWork(repo, workItem);
     if (!work.visual || work.visual.stage === 'V1' || !['PROPOSAL', 'REVIEW', 'PASSED', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) throw new WorkflowError('功能重验仅适用于 V2–V5 的未完成工作项');
-    assertGameProjectReady(repo, work, verifyFoundation);
+    assertProjectReady(repo, work, verifyFoundation);
     assertNoOpenGrilling(repo, work);
     const oldRef = work.visual.functionBaselineRef;
     if (!oldRef?.path || fileDigest(repo, oldRef.path).sha256 !== oldRef.sha256) throw new WorkflowError('旧功能基线身份无效，不能直接重绑');
@@ -761,7 +777,7 @@ async function advanceVisualLocked({ repo, workItem, to }) {
   requireOneOf(to, VISUAL_STAGES, '--to');
   const currentIndex = VISUAL_STAGES.indexOf(work.visual.stage);
   if (currentIndex < 0 || VISUAL_STAGES[currentIndex + 1] !== to) throw new WorkflowError(`视觉阶段必须相邻推进：${work.visual.stage} -> ${to}`);
-  assertGameProjectReady(repo, work, verifyFoundation);
+  assertProjectReady(repo, work, verifyFoundation);
   assertNoOpenGrilling(repo, work);
   const isModule = !isDesignProposal(work);
   moduleStage(repo, work, { enteringV2: to === 'V2', confirmingV2: to === 'V3' });

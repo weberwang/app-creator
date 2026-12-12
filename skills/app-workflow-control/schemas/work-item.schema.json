@@ -176,6 +176,8 @@
     },
     "gameReturnReason": {"type": "string", "minLength": 1},
     "gameProjectRef": {"$ref": "#/$defs/visualFileIdentity"},
+    "productProjectRef": {"$ref": "#/$defs/visualFileIdentity"},
+    "finalIntegrationRef": {"$ref": "#/$defs/visualFileIdentity"},
     "gameMount": {"enum": ["content", "hud", "popups", "toasts"]},
     "gameGrillingRef": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/visualFileIdentity"}]},
     "assetReviewRef": {
@@ -232,6 +234,7 @@
             "userMessageRef"
           ],
           "properties": {
+            "finalIntegrationSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
             "workItemId": {
               "type": "string"
             },

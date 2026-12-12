@@ -41,6 +41,16 @@ async function readWorkshopTool(workspace, name, { projectPath: _projectPath, ..
     if (!args.workItemPath) return current.data;
     return (await readPreview('read-workshop', input, () => activeWorkspace === workspace)).data;
   }
+  if (name === 'open_workshop_pending_review') {
+    // 票据解析期间用户可能切换阶段或打开其他卡，迟到的结果不能替换当前视图。
+    const opening = ++reviewVersion;
+    const preview = workspace.previewVersion;
+    const { data } = await readPreview('resolve-pending-review', input,
+      () => activeWorkspace === workspace && reviewVersion === opening && workspace.previewVersion === preview, stagePreviewRequest);
+    const opened = await openReview(workspace, data.reviewId);
+    if (!opened) throw new Error('审阅卡未能打开，请在原聊天重新发起。');
+    return { opened: true };
+  }
   if (name !== 'read_app_workshop_stage') {
     const edit = { workspaceHandle: workspace.handle, name, args };
     return (await readPreview('edit-workshop', edit, () => activeWorkspace === workspace, stagePreviewRequest)).data;
@@ -75,6 +85,15 @@ async function openReview(workspace, reviewId) {
   const current = () => workspace === activeWorkspace && version === reviewVersion;
   const input = { workspaceHandle: workspace.handle, reviewId };
   elements['review-list'].value = reviewId;
+  if (elements['review-list'].value !== reviewId) {
+    // 刚送审的票据可能尚未进入下一次列表刷新。
+    const option = document.createElement('option');
+    option.value = reviewId;
+    option.textContent = '当前审阅';
+    elements['review-list'].append(option);
+    elements['review-list'].value = reviewId;
+    elements['review-list'].hidden = false;
+  }
   elements['workshop-layout'].hidden = true;
   elements['review-layout'].hidden = false;
   elements.overview.hidden = false;
@@ -88,8 +107,10 @@ async function openReview(workspace, reviewId) {
     if (!current()) { view.close(); return; }
     reviewView = view;
     message.textContent = '';
+    return true;
   } catch (error) {
     if (current()) message.textContent = error.message || '无法打开工坊审阅。';
+    return false;
   }
 }
 
@@ -98,7 +119,9 @@ async function refreshReviews(workspace = activeWorkspace) {
   if (!workspace || workspace.readingReviews) return;
   workspace.readingReviews = true;
   try {
-    const { data: cards } = await readPreview('list-reviews', { workspaceHandle: workspace.handle }, () => workspace === activeWorkspace);
+    const activeReviewId = elements['review-list'].value;
+    const { data: cards } = await readPreview('list-reviews', { workspaceHandle: workspace.handle,
+      ...(activeReviewId && { activeReviewId }) }, () => workspace === activeWorkspace);
     const signature = JSON.stringify(cards);
     if (workspace.cards === signature) return;
     workspace.cards = signature;
@@ -116,7 +139,16 @@ async function refreshReviews(workspace = activeWorkspace) {
     list.replaceChildren(placeholder, ...options);
     list.hidden = cards.length === 0;
     if (cards.some(({ id }) => id === previous)) list.value = previous;
-    else if (previous) showOverview();
+    else if (previous) {
+      // 票据失效不应销毁尚未提交的输入，用户仍可复制草稿后重新送审。
+      const expired = document.createElement('option');
+      expired.value = previous;
+      expired.textContent = '当前审阅已失效';
+      list.append(expired);
+      list.hidden = false;
+      list.value = previous;
+      message.textContent = '审阅连接已失效，当前内容仍保留。请复制未提交的意见，再从原聊天重新发起审阅。';
+    }
     const next = cards.find(({ id }) => !workspace.seenReviews.has(id));
     workspace.seenReviews = new Set(cards.map(({ id }) => id));
     // 保留正在编辑的卡片，新审阅加入选择框，由用户决定何时切换。

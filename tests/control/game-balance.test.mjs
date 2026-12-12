@@ -18,7 +18,7 @@ const arena = new URL('../../skills/app-game-balance/examples/arena/', import.me
 const expedition = new URL('../../skills/app-game-balance/examples/expedition/', import.meta.url);
 const game = fileURLToPath(new URL('game.mjs', arena));
 const entry = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
-const uri = 'ui://app-workshop/game-balance.html';
+const uri = 'ui://app-workshop/v2/game-balance.html';
 
 /** 读取可编辑的初版游戏数值模型。 */
 async function readModel(example = arena) {

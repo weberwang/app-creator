@@ -13,11 +13,45 @@
   let pendingDelivery = false;
   let editorId;
   let localHost = false;
+  let parentDelivery = false;
   let sending = false;
   let polling = false;
   let timer;
   let notice;
   let recovery;
+
+  /** 在各视图接收消息前还原 Codex 保存的单层工具响应，仍由原视图校验业务字段。 */
+  function restoreHistoryResult(event) {
+    const message = event.data;
+    if (event.source !== window.parent || message?.jsonrpc !== '2.0' || message.method !== 'ui/notifications/tool-result') return;
+    const result = message.params;
+    if (!result || result.structuredContent !== undefined || !Array.isArray(result.content)) return;
+    const firstText = result.content.find((item) => item?.type === 'text')?.text;
+    if (typeof firstText !== 'string') return;
+    const serialized = firstText.trimStart().startsWith('{');
+    if (!serialized && firstText.length <= 240) return;
+    if (!result.isError && serialized && result.content.length === 1) {
+      try {
+        const inner = JSON.parse(firstText);
+        if (Array.isArray(inner?.content) && inner.structuredContent && typeof inner.structuredContent === 'object'
+          && !Array.isArray(inner.structuredContent) && !inner.isError) {
+          message.params = inner;
+          return;
+        }
+        const reason = inner?.content?.[0]?.text;
+        if (inner?.isError === true && typeof reason === 'string' && reason.length <= 240 && !/^\s*[\[{]/u.test(reason)) {
+          message.params = { isError: true, content: [{ type: 'text', text: reason }] };
+          return;
+        }
+      } catch {
+        // 截断的记录可能包含部分原型、图片或令牌，不把残片作为审阅内容。
+      }
+    }
+    message.params = { isError: true, content: [{ type: 'text', text: '无法读取完整审阅记录，请重新打开当前审阅卡。' }] };
+  }
+
+  // 共用客户端先于卡片脚本加载，捕获阶段只规范化本窗口收到的结果，不重发消息。
+  window.addEventListener?.('message', restoreHistoryResult, true);
 
   /** 从表单自身的可访问名称建立附件归属，动态重建时沿用相同字段身份。 */
   function fieldIdentity(field) {
@@ -319,11 +353,53 @@
     }
   }
 
+  /** 由持有宿主连接的窗口完成领取、发送和结算，避免子卡销毁后留下无人结算的凭据。 */
+  async function deliver(rawRequest, { target, message, hasAttachments }) {
+    const delivery = await callTool(rawRequest, 'begin_workshop_continuation_delivery', target);
+    if (!delivery?.canSend) {
+      const sent = ['waiting', 'running', 'review-ready', 'opened', 'completed'].includes(delivery?.status);
+      const error = hasAttachments ? '请求已发出，附件仍保留，请在下一次审阅时提交。'
+        : sent ? undefined : delivery?.status === 'delivery-unknown'
+          ? '发送结果尚未确定，请等待状态核对。' : '当前请求正在处理，请等待。';
+      return { state: delivery, result: {}, error };
+    }
+    const { deliveryId } = delivery;
+    if (typeof deliveryId !== 'string' || !deliveryId) throw new Error('发送凭据缺失，请重试。');
+    let result;
+    let error;
+    let outcome = 'unknown';
+    try {
+      result = await rawRequest('ui/message', message);
+      outcome = result?.isError ? 'failed' : 'sent';
+      if (result?.isError) error = result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。';
+    } catch (cause) {
+      // 连接超时不能证明宿主未收到，只有明确拒绝才允许重新发送。
+      error = cause.message || '无法核实消息是否送达。';
+    }
+    const receipt = { ...target, deliveryId, result: outcome };
+    let state;
+    try {
+      state = await callTool(rawRequest, 'finish_workshop_continuation_delivery', receipt);
+    } catch {
+      // 结算允许携带原凭据幂等重试。绝不因结算失败而再次发送对话消息。
+      try {
+        state = await callTool(rawRequest, 'finish_workshop_continuation_delivery', receipt);
+      } catch {
+        state = { ...target, status: 'delivery-unknown' };
+        error ||= '发送回执未能保存，请核对当前对话。';
+      }
+    }
+    return { state, result, error };
+  }
+
   /** 所有卡片的工具调用和对话交接共用防重复与附件序列化。 */
   async function request(rawRequest, method, params) {
     if (method !== 'ui/message') {
       const result = await rawRequest(method, params);
-      if (method === 'ui/initialize') localHost = result?.hostInfo?.name === 'App 制作工坊';
+      if (method === 'ui/initialize') {
+        localHost = result?.hostInfo?.name === 'App 制作工坊';
+        parentDelivery = result?.hostCapabilities?.workshopDelivery === true;
+      }
       const next = result?.structuredContent?.workshopContinuation
         || result?.structuredContent?.handoff?.workshopContinuation;
       if (next) {
@@ -338,9 +414,6 @@
     // 仅转发意见时复用发送锁和附件处理，不借用旧决定的续作身份。
     let current = !_workshopFeedbackOnly && pendingDelivery ? continuation : undefined;
     let target = identity(current);
-    let deliveryId;
-    let forwarded = false;
-    let rejected = false;
     try {
       const content = _workshopForwarded ? [] : await contentBlocks();
       const original = Array.isArray(params?.content) ? params.content : [];
@@ -362,32 +435,25 @@
       if (!target && (/^\$app-creator-workshop:/u.test(instruction) || /调用 read_platform_release_request/u.test(instruction))) {
         throw new Error('工坊续作尚未绑定，请刷新当前卡片后重试。');
       }
-      if (target && !localHost) {
-        const delivery = await callTool(rawRequest, 'begin_workshop_continuation_delivery', target);
-        acceptContinuation({ ...current, ...delivery }, rawRequest);
-        if (!delivery?.canSend) {
-          if (content.length) throw new Error('请求已发出，附件仍保留，请在下一次审阅时提交。');
-          if (['waiting', 'running', 'review-ready', 'opened', 'completed'].includes(delivery?.status)) return {};
-          throw new Error(delivery?.status === 'delivery-unknown' ? '发送结果尚未确定，请等待状态核对。' : '当前请求正在处理，请等待。');
-        }
-        deliveryId = delivery.deliveryId;
-        if (typeof deliveryId !== 'string' || !deliveryId) throw new Error('发送凭据缺失，请重试。');
-      }
       showStatus(localHost ? 'queuing' : 'delivering');
       const message = target && typeof current.message === 'string'
         ? [{ type: 'text', text: current.message }, ...original.slice(1)] : original;
-      forwarded = true;
-      const result = await rawRequest(method, { ...messageParams, content: [...message, ...content],
+      const payload = { ...messageParams, content: [...message, ...content],
         ...(localHost && _workshopFeedbackOnly && { _workshopFeedbackOnly: true }),
-        ...(localHost && current ? { workshopContinuation: current } : {}) });
-      if (result?.isError) {
-        rejected = true;
-        throw new Error(result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。');
+        ...(localHost && current ? { workshopContinuation: current } : {}) };
+      let result;
+      if (target && !localHost) {
+        const input = { target, message: payload, hasAttachments: content.length > 0 };
+        // 子卡先把完整附件和发送意图一次交给父卡，发送权不经过子窗口往返。
+        const response = parentDelivery ? await rawRequest('workshop/deliver', input) : await deliver(rawRequest, input);
+        if (response?.state) acceptContinuation({ ...current, ...response.state }, rawRequest);
+        if (response?.error || !response?.state) throw new Error(response?.error || '未收到发送结果，请核对当前对话。');
+        result = response.result;
+      } else {
+        result = await rawRequest(method, payload);
+        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。');
+        showStatus('waiting');
       }
-      if (target && deliveryId) {
-        const next = await callTool(rawRequest, 'finish_workshop_continuation_delivery', { ...target, deliveryId, result: 'sent' });
-        acceptContinuation({ ...current, ...next }, rawRequest);
-      } else showStatus('waiting');
       if (!_workshopFeedbackOnly) pendingDelivery = false;
       if (!_workshopForwarded) {
         for (const entry of attachments.values()) {
@@ -398,14 +464,7 @@
       }
       return result;
     } catch (error) {
-      if (target && deliveryId) {
-        try {
-          const next = await callTool(rawRequest, 'finish_workshop_continuation_delivery', {
-            ...target, deliveryId, result: forwarded && !rejected ? 'unknown' : 'failed',
-          });
-          acceptContinuation({ ...current, ...next }, rawRequest);
-        } catch { showStatus('delivery-unknown'); }
-      } else if (forwarded) showStatus('');
+      if (!target || localHost) showStatus('');
       throw error;
     } finally {
       sending = false;
@@ -414,7 +473,7 @@
   }
 
   window.workshopCardClient = {
-    request, open, reviewHandoffText,
+    request, open, deliver, reviewHandoffText,
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
     hasAttachments: () => entries().length > 0,
     /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */

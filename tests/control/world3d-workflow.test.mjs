@@ -241,7 +241,8 @@ test('工作项 Schema 与运行校验同时拒绝跨类型或跨栈伪装路线
 });
 
 for (const returnScope of ['visual:V5', 'implementation']) test(`无图片 3D 场景 V5 立即 ${returnScope} 返修后仍可完成`, async (t) => {
-  const f = createWorld3DFixture(t);
+  // 无图片闭环使用本栈原生模型，新制外部网格的参考图与拆解图由拆解卡用例覆盖。
+  const f = createWorld3DFixture(t, { modelRoute: 'native' });
   const result = await initializeWork({ repo: f.repo, args: {
     id: f.context.workItemId, stack: 'threejs', type: 'SCENE', objective: '验证合成三维协议',
     'project-id': f.context.projectId, 'object-id': f.context.objectId, 'design-route': 'world-3d',

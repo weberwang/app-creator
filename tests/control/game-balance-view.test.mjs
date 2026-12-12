@@ -140,7 +140,7 @@ async function mountBalance(example = 'arena', configure = () => {}, snapshotOpt
   const model = JSON.parse(await readFile(data, 'utf8'));
   configure(model);
   const baseline = evaluateBalance(model);
-  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/game-balance.html');
+  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v2/game-balance.html');
   const fixture = mount(text, { token: 'balance', model, baseline, candidate: baseline,
     exportPath: 'balance.candidate.game.json', exportRevision: 'missing', modelRevision: 'a'.repeat(64),
     gddOptions: [{ section: model.gdd.section, path: model.gdd.path, text: '设计章节内容' }], ...snapshotOptions }, mountOptions);

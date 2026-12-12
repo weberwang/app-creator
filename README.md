@@ -60,7 +60,7 @@ node .agents/plugins/app-creator-workflow/init-project-agents.mjs --project 'D:\
 
 按[工坊岗位与任务技能](skills/app-creator-workflow/references/game-team-skills.md)为策划、程序、美术、QA 等岗位选择入口，交接实际产物和验收条件。
 
-在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从 `.workflow-control/` 读取审阅结果及平台准备记录。点击卡片上的「打开工坊编辑器」，可在本机浏览器提交、统一确认或重置原有审阅。阶段 8 可在卡片里回填平台材料并发起准备或导出请求。[审阅操作](skills/app-workflow-control/references/stage5-review-cards.md) · [平台审阅卡](skills/app-workflow-control/references/platform-release-review.md)
+在 Codex 桌面版的项目聊天中说「打开当前项目的工作流」，工坊会从 `.workflow-control/` 读取审阅结果及平台准备记录。可从总览打开待审卡，在 Codex 内提交意见或确认，也可在总览预览并确认重置。阶段 8 可在卡片里回填平台材料并发起准备或导出请求。[审阅操作](skills/app-workflow-control/references/stage5-review-cards.md) · [平台审阅卡](skills/app-workflow-control/references/platform-release-review.md)
 
 在本机 Orca 1.4.291 的 Codex 聊天使用 Orca 原生插件。送审时自动打开右侧「App 制作工坊」，可查看、编辑和确认，提交结果交回发起审阅的 Orca 聊天。[Orca 聊天审阅](skills/app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)
 
@@ -188,7 +188,7 @@ Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务�
 
 3D 世界沿[同一条可玩路径](skills/app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)交接白模、资源首件和正式组合，按风险验证并分批复查受影响的邻区连接。
 
-V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过白模、空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都在建模前按模型复杂度生成多视图参考。选择 Meshy 时，先确认多视图，再直接生成符合游戏预算的无贴图低模，由 Blender 整理拓扑、展开 UV 并回读运行时网格。需要贴图的资产默认在本地制作 PBR 材质和切线空间法线图，也可在确认 Blender 低模与 UV 后选用 Meshy 重贴图生成 PBR。三步各用一张[工坊审阅卡](skills/app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)，确认当前输出后再继续。其他模型来源按贴图路线确定工具。建模路线需变更时由用户决定并更新 V3。[网格检查与修整](skills/app-3d-modeling/SKILL.md#meshy-生成与优化) · [贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
+V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过白模、空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都在多视图之后按主体拆出可单独制作的部件，用[主体拆解卡](skills/app-workflow-control/references/stage5-review-cards.md#model-breakdown)展示编号图、分件清单、装配关系和原始视图。用户确认后才按清单制作并回装。选择 Meshy 时，直接生成符合游戏预算的无贴图低模，由 Blender 整理拓扑、展开 UV 并回读运行时网格。需要贴图的资产默认在本地制作 PBR 材质和切线空间法线图，也可在确认 Blender 低模与 UV 后选用 Meshy 重贴图生成 PBR。三步各用一张[工坊审阅卡](skills/app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)，确认当前输出后再继续。其他模型来源按贴图路线确定工具。建模路线需变更时由用户决定并更新 V3。[网格检查与修整](skills/app-3d-modeling/SKILL.md#meshy-生成与优化) · [贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
 
 跨设计稿出现的相同元素按[共享设计来源](skills/app-asset-workflow/references/asset-provenance.md#shared-design-elements)沿用同一有效设计与固定空间关系，视角及已定义状态可以变化；改版时核对受影响稿件、资源和消费者，复用现有确认与回归，不逐稿重新设计或增加逐元素审批。
 
@@ -246,6 +246,21 @@ Unity 运行时文本及国际化默认使用 [UniText](skills/unity-development
 其余能力按任务和所选技术栈调用。原生模式读取器默认展开当前模式、直接引用的章节及清单要求的必读资料；其他公共参考可用 `--reference '<路径[#章节]>'` 按需读取。
 
 ## 仓库维护
+
+### 目录与维护入口
+
+| 维护内容 | 位置 |
+| --- | --- |
+| 工作流与技术判定 | [完整流程](skills/app-creator-workflow/references/workflow.md) · [按任务查找规则](skills/app-creator-workflow/references/decision-index.md) |
+| 阶段控制、审阅卡与数据格式 | [运行时](skills/app-workflow-control/scripts/runtime/) · [卡片资源](skills/app-workflow-control/assets/) · [数据约束](skills/app-workflow-control/schemas/) |
+| 插件打包与宿主接入 | [Codex](packages/codex-plugin/) · [Orca](packages/orca-plugin/) |
+| 安装与命令行工具 | [安装器](packages/installer/) · [命令行入口](packages/cli/) · [模型优化](packages/meshoptimize/) |
+| 测试与样例 | [测试入口](tests/) · [控制器测试](tests/control/) · [测试夹具](tests/fixtures/) |
+| 规则对照与审查 | [技术判定清单](docs/technical-decision-rules.md) · [逐项审查](docs/technical-decision-review.md) · [游戏开发技能对照](docs/gamedev-skill-integration.md) |
+
+在 `skills/` 和 `packages/` 下修改源码。构建命令会重新生成 `.agents/plugins/app-creator-workflow/`、`.agents/orca-plugins/app-creator-workshop/` 和 `packages/cli/generated/`。本地验收资料放在 `Artifacts/`，整理前按[产物清理规范](skills/app-artifact-cleanup/references/project-cleanup.md)核对审阅记录和证据引用。
+
+### 安装依赖与验证
 
 在仓库根目录运行以下命令安装源码依赖并执行测试。
 
