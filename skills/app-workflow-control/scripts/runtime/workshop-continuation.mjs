@@ -159,19 +159,19 @@ function continuationInstruction(entry, work) {
         return '核对 source 引用的风格确认。生成三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。使用 show_art_review 局部卡提交 global-style-sketches，等待选稿或修改意见。';
       }
       if (kind === 'global-style-sketches') {
-        return '读取 source 的 selectedId、feedback 和原清单，以选中草图原图为编辑输入。按用户反馈调整，保留未要求改变的构图、色调、氛围与角色气质，细化主体、场景层次、光影、材质和适用的界面。没有反馈也要细化。用 show_art_review 送审单张 global-style-refinement，sketchDecisionRef 引用 source，沿用 hasCharacters，等待用户确认最终画面效果。';
-      }
-      if (kind === 'global-style-refinement') {
-        return '核对 source 引用的最终画面和清单。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以第 3 步确认的精修原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 refinementDecisionRef 引用 source，用 show_art_review 送审 global-character-design。没有角色时以确认的精修稿准备 global-visual-baseline 并用 show_art_review 送审。';
+        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以选中草图原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，用 show_art_review 送审 global-character-design。没有角色时直接准备 global-visual-baseline 并用 show_art_review 送审。';
       }
       if (kind === 'global-character-design') {
         return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_art_review 送审 global-visual-baseline。';
       }
     }
-    if (entry.intent === 'revise' && kind === 'global-style-refinement') {
-      return '读取 source 的用户反馈，在上一版精修图上定向调整，保留原 sketchDecisionRef 和 reviewId。用 show_art_review 重新送审单张 global-style-refinement，直到用户确认最终画面效果。';
+    if (entry.intent === 'revise' && kind === 'global-style-sketches') {
+      return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。沿用原 reviewId 和各图 ID，用 show_art_review 在原草图卡展示更新后的三张图，等待确认。';
     }
-    if (entry.intent === 'revise' && ['global-style-sketches', 'global-character-design', 'global-visual-baseline'].includes(kind)) {
+    if (entry.intent === 'revise' && kind === 'global-character-design') {
+      return '按 source 的反馈只修改涉及的角色和图页，保持其他角色与画风一致。沿用原 reviewId 和 sketchDecisionRef，用 show_art_review 在原角色卡重新展示全套设定图。';
+    }
+    if (entry.intent === 'revise' && kind === 'global-visual-baseline') {
       return '核对 source 的修改意见，修订后沿用原 reviewId，用 show_art_review 重新打开当前局部卡。';
     }
     return entry.intent === 'revise'

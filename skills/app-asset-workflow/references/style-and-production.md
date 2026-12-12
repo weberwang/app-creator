@@ -38,7 +38,7 @@ style recipe 至少约定：
 
 ## 风格草图与选稿
 
-游戏图片路线按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)出三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。按反馈细化选中原图，单独送审一张精修稿。最终代表稿确认时核对主题贴合、受众适配、任务可读、观看舒适和美术完成度，未审为 NOT_RUN。选中稿与适用的角色设定经用户确认后，按[全局基线冻结规则](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#game-visual-freeze)冻结实际稿和制作规格，并保留原画、UI 提示词示例。
+游戏图片路线按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)出三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。用户可直接确认选中稿，或在草图卡提出意见，按需调整后在原卡复审。最终代表稿确认时核对主题贴合、受众适配、任务可读、观看舒适和美术完成度，未审为 NOT_RUN。选中稿与适用的角色设定经用户确认后，按[全局基线冻结规则](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#game-visual-freeze)冻结实际稿和制作规格，并保留原画、UI 提示词示例。
 
 比较整体方向时，固定产品定位、任务、视口、状态和可比制作预算。阶段 4 的三张草图可通过不同冷暖、明暗和光照表现色彩与场景氛围，角色仅用整体形态和姿态体现气质。可实现路线及判断依据写入风格规格。配色或渲染上的单项分歧只改对应维度，通过同条件预览交由用户人工判断。
 

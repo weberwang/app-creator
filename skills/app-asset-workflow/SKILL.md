@@ -7,7 +7,7 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 
 按[公共执行协议](../app-creator-workflow/references/professional-execution.md)执行。涉及文字查[文案](../app-domain-toolkit/references/ui-copy-principles.md)，Unity、Cocos、Roblox 遵循[编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md)。
 
-按[方向与生产前提](references/task-details.md#方向与生产前提)选择路线。游戏阶段 4 按[全局美术设定流程](references/game-art-direction.md#stage-4-art-flow)选稿、精修并确认。生成前核对来源、视角、尺寸、目标状态、系列样本与工具授权。`technical_artist` 见[岗位](references/roles/technical_artist.md)和[交接](references/game-technical-art.md)。
+按[方向与生产前提](references/task-details.md#方向与生产前提)选择路线。游戏阶段 4 按[全局美术设定流程](references/game-art-direction.md#stage-4-art-flow)选稿并按需修改。生成前核对来源、视角、尺寸、目标状态、系列样本与工具授权。`technical_artist` 见[岗位](references/roles/technical_artist.md)和[交接](references/game-technical-art.md)。
 
 ## 生产闭环
 

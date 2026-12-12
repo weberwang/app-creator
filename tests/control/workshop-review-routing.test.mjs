@@ -255,22 +255,20 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   await assert.rejects(receive(style.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
   assert.ok((await receive(style.previous, 'global-style-sketches')).structuredContent.continuationReceipt);
 
-  const selection = await claimReview('global-style-sketches', 'selection', { selectedId: 'B', feedback: '加深远景' });
-  assert.match(selection.instruction, /selectedId.*feedback.*选中草图原图.*细化.*global-style-refinement/u);
-  await assert.rejects(receive(selection.previous, 'global-character-design'), /尚未核实下一张审阅卡/);
-  await assert.rejects(receive(selection.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
-  assert.ok((await receive(selection.previous, 'global-style-refinement')).structuredContent.continuationReceipt);
-  const revision = await claimReview('global-style-refinement', 'revision', { decision: 'REJECTED' });
-  assert.match(revision.instruction, /上一版精修图.*reviewId/u);
-  assert.ok((await receive(revision.previous, 'global-style-refinement')).structuredContent.continuationReceipt);
+  for (const kind of ['global-style-sketches', 'global-character-design']) {
+    const revision = await claimReview(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
+    assert.match(revision.instruction, /reviewId.*show_art_review.*原(草图|角色)卡/u);
+    await assert.rejects(receive(revision.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
+    assert.ok((await receive(revision.previous, kind)).structuredContent.continuationReceipt);
+  }
   for (const hasCharacters of [true, false]) {
-    const manifestPath = await putJson(repo, `proposal/refined-${hasCharacters}.json`, { hasCharacters });
-    const refined = await claimReview('global-style-refinement', `final-${hasCharacters}`, { manifestRef: await frozenReview(repo, manifestPath) });
-    assert.match(refined.instruction, /游戏设计文档.*精修原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致/u);
+    const manifestPath = await putJson(repo, `proposal/sketches-${hasCharacters}.json`, { hasCharacters });
+    const selection = await claimReview('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
+    assert.match(selection.instruction, /游戏设计文档.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef/u);
     const allowed = hasCharacters ? 'global-character-design' : 'global-visual-baseline';
     const skipped = hasCharacters ? 'global-visual-baseline' : 'global-character-design';
-    await assert.rejects(receive(refined.previous, skipped), /尚未核实下一张审阅卡/);
-    assert.ok((await receive(refined.previous, allowed)).structuredContent.continuationReceipt);
+    await assert.rejects(receive(selection.previous, skipped), /尚未核实下一张审阅卡/);
+    assert.ok((await receive(selection.previous, allowed)).structuredContent.continuationReceipt);
   }
   const characters = await claimReview('global-character-design', 'character-sheet');
   assert.match(characters.instruction, /全套角色设定/);

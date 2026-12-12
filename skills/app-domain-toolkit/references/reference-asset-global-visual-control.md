@@ -62,7 +62,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-先按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定一套画面风格，再出三张草图。各稿沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)明确可比较的画面取舍，以所选草图原图为基础按用户反馈调整并细化，单独确认最终画面。冻结时以用户确认的精修图为代表稿，保留原始选稿和修订记录。候选必须关联实际图片和 generated generation record 文件，不要求摘要。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
+先按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定一套画面风格，再出三张草图。各稿沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)明确可比较的画面取舍，用户可在草图卡直接选稿确认或提出调整意见。冻结时以用户确认的最新选中图为代表稿，保留原稿和适用的修订记录。候选必须关联实际图片和 generated generation record 文件，不要求摘要。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
 
 > 适用技术栈：cocos、phaser、threejs。
 

@@ -12,7 +12,7 @@
 
 回填后的图是待审候选。继续用原有代表稿、模块稿或正式资产的清单及人工审阅登记用户选择。正式导入、截图和帧序列沿用各自工作流。[阶段 8 发布图片](../../app-workflow-control/references/platform-release-review.md)在所选平台的材料项中发起和回填。
 
-阶段 4 在调用生图之前，先完成[全局视觉审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作角色设定时，每次生成都传入第 3 步确认的精修原图，按游戏文档列出本图角色和造型特征。优先生成一张全员全身设定图，人数过多时同批分组出图，各组共用同一套画风与比例约束。
+阶段 4 在调用生图之前，先完成[全局视觉审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作角色设定时，每次生成都传入第 2 步确认的草图原图，按游戏文档列出本图角色和造型特征。优先生成一张全员全身设定图，人数过多时同批分组出图，各组共用同一套画风与比例约束。
 
 正式模块在 V2 的文字方案和显示实体清单经用户确认无需修改后，运行 `check-visual-draft --work-item <路径>`。调用生图工具或交付出图提示词前，执行者须完成检查并[自行回答四个出稿问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。显示方案有变化时，先[重新设计并审阅](../../app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)，再按当前版本出图。
 

@@ -116,27 +116,28 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   assert.equal(progress.hidden, false);
   const steps = progress.children[1].children;
   assert.deepEqual(steps.map((item) => item.children[0].textContent),
-    ['确定风格', '生成三张风格草图', '调整草图', '塑造游戏角色', '调整角色设定']);
+    ['确定风格', '生成三张风格草图', '塑造游戏角色']);
   assert.deepEqual(steps.map((item) => item.children[1].textContent),
-    ['已完成', '进行中', '待进行', '不适用', '不适用']);
+    ['已完成', '进行中', '不适用']);
   assert.equal(instance.getNode('visual-checks').hidden, false);
   assert.match(instance.getNode('visual-checks').textContent, /只看颜色效果和场景氛围/u);
   assert.doesNotMatch(instance.getNode('visual-checks').textContent, /角色|图标|数值/u);
   instance.getNode('selection').dispatch('change');
-  assert.equal(instance.getNode('approve').textContent, '选中并细化');
+  assert.equal(instance.getNode('approve').textContent, '确认所选草图');
   instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.decision, 'APPROVED');
   assert.equal(instance.current().params.arguments.selectedId, 'one');
 
   const revision = await panel();
   await open(revision, sample({ stage: '4', kind: 'global-style-sketches', hasCharacters: true }));
-  assert.match(revision.getNode('visual-checks').textContent, /只看颜色效果.*场景氛围.*角色.*第一印象/u);
+  assert.match(revision.getNode('visual-checks').textContent, /只看颜色效果.*场景氛围.*角色.*第一印象.*直接填写修改意见/u);
   revision.getNode('item-nav').children[1].dispatch('click');
   revision.getNode('selection').dispatch('change');
   revision.getNode('feedback').value = '调整画面的色彩';
   revision.getNode('feedback').dispatch('input');
-  assert.equal(revision.getNode('approve').textContent, '选中并细化');
+  assert.equal(revision.getNode('approve').textContent, '提交修改意见');
   revision.getNode('approve').dispatch('click');
-  assert.equal(revision.current().params.arguments.decision, 'APPROVED');
+  assert.equal(revision.current().params.arguments.decision, 'REJECTED');
   assert.equal(revision.current().params.arguments.selectedId, 'two');
   assert.equal(revision.current().params.arguments.feedback, '调整画面的色彩');
 
@@ -144,52 +145,36 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   await open(retry, sample({ stage: '4', kind: 'global-style-sketches', hasCharacters: true }));
   retry.getNode('feedback').value = '重新制作三张草图';
   retry.getNode('feedback').dispatch('input');
-  assert.equal(retry.getNode('approve').textContent, '退回重出草图');
+  assert.equal(retry.getNode('approve').textContent, '提交修改意见');
   retry.getNode('approve').dispatch('click');
   assert.equal(retry.current().params.arguments.decision, 'REJECTED');
   assert.equal(retry.current().params.arguments.selectedId, undefined);
 });
 
-test('阶段 4 细化画面在第三步支持修改意见和最终确认', async () => {
+test('阶段 4 角色卡可整组确认或在原卡修改', async () => {
   const instance = await panel();
-  await open(instance, sample({ stage: '4', kind: 'global-style-refinement', mode: 'all', hasCharacters: false,
-    items: [{ id: 'refined', title: '细化后的画面', hasImage: true }] }));
+  const state = sample({ stage: '4', kind: 'global-character-design', mode: 'all', hasCharacters: true });
+  await open(instance, state);
   const steps = instance.getNode('stage4-art-progress').children[1].children;
   assert.deepEqual(steps.map((item) => item.children[1].textContent),
-    ['已完成', '已完成', '进行中', '不适用', '不适用']);
+    ['已完成', '已完成', '进行中']);
   assert.equal(instance.getNode('visual-checks').hidden, false);
   assert.equal(instance.getNode('selection-label').hidden, true);
-  assert.equal(instance.getNode('approve').textContent, '确认最终画面');
-  assert.match(instance.getNode('visual-checks').textContent, /选中的草图.*修改意见.*细化.*确认最终画面/u);
+  assert.equal(instance.getNode('approve').textContent, '确认角色设定');
+  assert.match(instance.getNode('visual-checks').textContent, /游戏文档.*角色是否齐全.*全身.*画风.*草图一致.*修改意见/u);
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'APPROVED');
+  assert.equal(instance.current().params.arguments.selectedId, undefined);
 
   const revision = await panel();
-  await open(revision, sample({ stage: '4', kind: 'global-style-refinement', mode: 'all', hasCharacters: true,
-    items: [{ id: 'refined', title: '细化后的画面', hasImage: true }] }));
+  await open(revision, state);
   revision.getNode('feedback').value = '提高主角辨识度';
   revision.getNode('feedback').dispatch('input');
   assert.equal(revision.getNode('approve').textContent, '提交修改意见');
   revision.getNode('approve').dispatch('click');
   assert.equal(revision.current().params.arguments.decision, 'REJECTED');
   assert.equal(revision.current().params.arguments.feedback, '提高主角辨识度');
-});
-
-test('阶段 4 角色卡可整组审阅并显示角色设定步骤', async () => {
-  const instance = await panel();
-  await open(instance, sample({ stage: '4', kind: 'global-character-design', mode: 'all', hasCharacters: true }));
-  const steps = instance.getNode('stage4-art-progress').children[1].children;
-  assert.deepEqual(steps.map((item) => item.children[1].textContent),
-    ['已完成', '已完成', '已完成', '已完成', '进行中']);
-  assert.equal(instance.getNode('selection-label').hidden, true);
-  assert.equal(instance.getNode('approve').textContent, '确认角色设定');
-  assert.equal(instance.getNode('visual-checks').hidden, false);
-  assert.match(instance.getNode('visual-checks').textContent, /游戏文档.*角色是否齐全.*全身.*画风.*最终画面一致/u);
-  instance.getNode('feedback').value = '调整角色比例';
-  instance.getNode('feedback').dispatch('input');
-  instance.getNode('approve').dispatch('click');
-  assert.equal(instance.current().params.arguments.decision, 'REJECTED');
-  assert.equal(instance.current().params.arguments.feedback, '调整角色比例');
+  assert.equal(revision.current().params.arguments.selectedId, undefined);
 });
 
 test('Codex 回放恢复原卡，损坏内容只显示提示，错误响应不能打开审阅', async () => {

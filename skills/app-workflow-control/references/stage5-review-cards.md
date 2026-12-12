@@ -18,7 +18,6 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 全局数据实体及属性 | [阶段 4 全局数据实体](foundation-data.md)，有实体时用 `show_stage4_global_entities` 展示并统一确认 |
 | 4 | 游戏或 App 全局风格与配色 | [阶段 4 风格审阅](stage4-style-review.md) |
 | 4 | 三张游戏风格草图 | `show_art_review`，`stage: "4"`，`kind: "global-style-sketches"` |
-| 4 | 选中草图的单张精修稿 | `show_art_review`，`stage: "4"`，`kind: "global-style-refinement"` |
 | 4 | 全套游戏角色设定图及调整稿 | `show_art_review`，`stage: "4"`，`kind: "global-character-design"` |
 | 4 | 正式代表稿、App 代表页或三维空间方向 | `show_art_review`，`stage: "4"`，`kind: "global-visual-baseline"` |
 | 4 | 正式工程设置和公共能力回读 | `show_workflow_evidence_review`，`stage: "4"`，`kind: "foundation-review"` |
@@ -100,11 +99,9 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 阶段 4 正式全局基线可在方案和实施期间审阅。互斥候选用 `select-one`，单一方向或成套资料可用 `all`。将人工决定绑定到实际代表稿、代表页或空间方向，再按原有全局基线合同冻结。阶段 8 候选卡在 RELEASE 工程验证或通过后展示，填 `platformCandidate: {platformId,requestId,mode}`，并在审阅工件中引用该导出的实际候选及构建证据。
 
-游戏先确认画面风格方案，再用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张低细节草图。初轮只比较颜色效果、场景氛围和适用的角色第一印象。用 `styleDecisionRef: {path,sha256}` 引用 `read_stage4_style_review` 返回的当前方案决定。每项绑定原图和生成记录，`hasCharacters` 根据项目角色清单填写 `true` 或 `false`。选稿时可以附上细化意见。未选稿且提出修改时才退回重出三张。
+游戏先确认画面风格方案，再用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张低细节草图。初轮只比较颜色效果、场景氛围和适用的角色第一印象。用 `styleDecisionRef: {path,sha256}` 引用 `read_stage4_style_review` 返回的当前方案决定。每项绑定原图和生成记录，`hasCharacters` 根据项目角色清单填写 `true` 或 `false`。可直接选择一张确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的 `selectedId`，保留原 `reviewId` 和各图 ID，按意见修改对应原图，在原卡展示更新后的三张图。草图卡和角色卡均在没有待修改意见时才提交 `APPROVED`。
 
-以决定中的 `selectedId` 定位原图，按 `feedback` 调整并细化。用 `kind: "global-style-refinement"`、`mode: "all"` 和独立的 `reviewId` 送审一张新图。`sketchDecisionRef` 绑定选稿决定，`hasCharacters` 沿用草图清单。说明保留和调整的内容，附精修图和生成记录。继续修改时在上一版精修图上调整，沿用精修卡的 `reviewId` 和选稿引用，直到用户确认最终画面。
-
-有角色时，按游戏文档和第 3 步确认的精修原图制作全员全身设定图，用 `kind: "global-character-design"` 和 `mode: "all"` 审阅。用 `refinementDecisionRef: {path,sha256}` 引用同一工作项当前已确认的精修稿决定。优先一张全员图，角色过多时同批分组生成多张，各图保持画风一致。每项按画面顺序列明角色并关联角色清单。用户提交反馈后更新对应图页，重新送审全套。角色设定确认后整理正式全局基线。无角色游戏在精修卡确认最终画面后直接整理正式基线。
+有角色时，按游戏文档和第 2 步确认的草图原图制作全员全身设定图，用 `kind: "global-character-design"` 和 `mode: "all"` 审阅。用 `sketchDecisionRef: {path,sha256}` 引用同一工作项当前已确认的草图选稿决定。优先一张全员图，角色过多时同批分组生成多张，各图保持画风一致。每项按画面顺序列明角色并关联角色清单。用户提交反馈后更新对应图页，沿用角色卡的 `reviewId` 重新送审全套。角色设定确认后整理正式全局基线。无角色游戏在草图卡确认代表稿后直接整理正式基线。
 
 需要检查运行录屏时，可在对应卡片呈现基于实际录屏的 GIF 和关键帧，关联原始录屏。需要原始声音或实时交互时，关联正式宿主及对应记录，在卡片登记对应范围的验收决定。
 

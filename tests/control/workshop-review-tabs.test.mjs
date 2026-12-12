@@ -68,7 +68,9 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   await saveWorkshopReviewTab({ token: sketch.token, id: 'ready', operation: 'edit', description: '加深远景' });
   const choice = { token: sketch.token, decision: 'APPROVED', selectedId: 'ready' };
   await assert.rejects(withWorkshopTabSubmission(choice, () => true), /重新打开/);
-  assert.equal(await withWorkshopTabSubmission({ ...choice, feedback: '修改「就绪」[ready]：加深远景' }, () => true), true);
+  const revision = { ...choice, feedback: '修改「就绪」[ready]：加深远景' };
+  await assert.rejects(withWorkshopTabSubmission(revision, () => true), /重新打开/);
+  assert.equal(await withWorkshopTabSubmission({ ...revision, decision: 'REJECTED' }, () => true), true);
 
   let submitted = 0;
   /** 记录是否进入真正的审批动作，过期视图不应改变正式审阅。 */

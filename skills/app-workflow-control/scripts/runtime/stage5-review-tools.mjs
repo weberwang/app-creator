@@ -49,13 +49,13 @@ const KINDS = {
   V5: ['runtime-acceptance'],
 };
 const EVIDENCE_STAGES = {
-  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-style-refinement', 'global-character-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
+  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-character-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
   '6': { kinds: ['cross-module-review'], stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
   '7': { kinds: ['final-acceptance'], stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
   '8': { kinds: ['release-candidate'], stageId: 'release', type: 'RELEASE', label: '阶段 8 · 平台候选验收' },
 };
 const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).flatMap(({ kinds }) => kinds);
-const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-style-refinement', 'global-character-design']);
+const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-character-design']);
 const common = {
   projectPath: { type: 'string', description: '项目绝对路径，缺省使用工作目录。' },
   workItemPath: { type: 'string', description: '项目内工作项相对路径。' },
@@ -81,7 +81,7 @@ export const stage5ReviewTools = [
   },
   {
     name: SHOW_ART, title: '审阅当前图稿',
-    description: '只打开阶段 4 指定清单的局部卡片，用于三张风格草图选稿、单张精修稿确认、整组角色设定或视觉代表稿复审。修订和重开沿用原清单，不打开项目总览。',
+    description: '只打开阶段 4 指定清单的局部卡片，用于三张风格草图选稿、整组角色设定或视觉代表稿复审。草图和角色图直接在原卡提交修改意见，修订后沿用原审阅标识重新送审。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -348,7 +348,7 @@ function panelState(binding, content, slot, token) {
     projectPath: binding.repo, workItemPath: binding.workItemPath,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
-    ...(['global-style-sketches', 'global-style-refinement'].includes(content.manifest.kind) && { hasCharacters: content.manifest.hasCharacters }),
+    ...(content.manifest.kind === 'global-style-sketches' && { hasCharacters: content.manifest.hasCharacters }),
     ...(content.manifest.kind === 'global-character-design' && { hasCharacters: true }),
     ...(v3 ? { v3 } : {}),
     ...(decision?.feedback ? { feedback: decision.feedback } : {}),
@@ -755,8 +755,7 @@ async function submit(args, signal) {
     const changes = content.v3 ? normalizeV3Changes(current.kind, content.v3, args.changes) : [];
     // 变更是对当前工件的返工指令，确认必须对应用户看到且无需修改的版本。
     if (args.decision === 'REJECTED' && !feedback && !changes.length) throw new WorkflowError('请填写修改意见或提交实际修改');
-    // 草图选稿可同时记录修改意见，后续精修稿仍需独立确认。
-    if (args.decision === 'APPROVED' && (changes.length || (feedback && current.kind !== 'global-style-sketches'))) {
+    if (args.decision === 'APPROVED' && (changes.length || feedback)) {
       throw new WorkflowError('请先提交修改，待新工件生成后确认');
     }
     const selectedId = args.selectedId;

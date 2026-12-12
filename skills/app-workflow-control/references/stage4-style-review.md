@@ -43,7 +43,7 @@ node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check
 
 命令通过后，以 `metadata.style`、`metadata.presentation` 和 `metadata.palette` 为实际出稿依据。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。
 
-游戏的方案卡、草图卡、精修卡和角色设定卡均展示阶段 4 的五步进度。方案确认后，生成三张草图，使用 `show_art_review` 打开[草图证据卡](stage5-review-cards.md#提交清单)提交原图供选稿和反馈。按反馈细化选中的原图，单独送审精修稿，直到用户确认最终画面。适用角色设定时，代表稿确认后再送审全套角色图，按反馈更新同一组。修订时沿用各自的 `reviewId`。冻结时在视觉 brief 或风格规格引用确认后的代表稿、适用的角色设定图和人工决定。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
+游戏的方案卡、草图卡和角色设定卡均展示阶段 4 的三步进度。方案确认后，生成三张草图，使用 `show_art_review` 打开[草图证据卡](stage5-review-cards.md#提交清单)提交原图供选稿和反馈。草图和角色图都允许直接填写意见，按反馈更新对应图页，并在原卡重新展示。适用角色设定时，代表稿确认后再送审全套角色图，按反馈更新同一组。修订时沿用各自的 `reviewId`。冻结时在视觉 brief 或风格规格引用确认后的代表稿、适用的角色设定图和人工决定。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
 
 工坊总览的阶段 4 默认展示当前代表稿。可展开「历史确认设计稿」逐张查看同一项目此前已确认且仍可验证的设计稿。
 

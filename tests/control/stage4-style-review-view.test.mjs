@@ -150,9 +150,9 @@ test('游戏展示确定的整套方案并直接确认，忽略旧的预览选�
   const progress = instance.getNode('stage4-art-progress');
   assert.equal(progress.hidden, false);
   assert.deepEqual(progress.children[1].children.map((item) => item.children[0].textContent),
-    ['确定风格', '生成三张风格草图', '调整草图', '塑造游戏角色', '调整角色设定']);
+    ['确定风格', '生成三张风格草图', '塑造游戏角色']);
   assert.equal(progress.children[1].children[0].children[1].textContent, '进行中');
-  assert.equal(progress.children[1].children[3].children[1].textContent, '有角色时进行');
+  assert.equal(progress.children[1].children[2].children[1].textContent, '有角色时进行');
   assert.equal(instance.getNode('group-panel').hidden, true);
   assert.equal(instance.getNode('group-tabs').hidden, true);
   assert.equal(instance.getNode('review-selection').hidden, true);

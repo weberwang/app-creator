@@ -308,51 +308,54 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
   assert.equal(opened.decision, 'PENDING');
   assert.equal(opened.project, undefined);
   assert.equal(opened.hasCharacters, true);
-  const selected = await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED', selectedId: 'sketch-1',
-    feedback: '调整角色轮廓' });
-  assert.equal(selected.feedback, '调整角色轮廓');
-  const refinementPath = 'approval/refinement.json';
-  const refinementImagePath = await put(repo, 'approval/refined.png', syntheticDesignPng('精修图', 24, 24));
-  const refinement = { stage: '4', kind: 'global-style-refinement', reviewId: 'refinement', title: '风格精修',
-    mode: 'all', hasCharacters: true, sketchDecisionRef: selected.decisionRef,
-    items: [{ id: 'refined', title: '风格精修图', image: await frozenReview(repo, refinementImagePath) }] };
-  const refinementArgs = { workItemPath: workPath, manifestPath: refinementPath };
-  await save({ ...refinement, hasCharacters: false }, refinementPath);
-  await assert.rejects(call('show_workflow_evidence_review', refinementArgs), /角色适用性/);
-  await save({ ...refinement, items: images.slice(0, 1) }, refinementPath);
-  await assert.rejects(call('show_workflow_evidence_review', refinementArgs), /新图片/);
-  await save(refinement, refinementPath);
-  const refinementCard = await call('show_art_review', refinementArgs);
-  assert.equal(refinementCard.hasCharacters, true);
-  const refined = await call('submit_stage5_review', { token: refinementCard.token, decision: 'APPROVED' });
+  const edit = { token: opened.token, selectedId: 'sketch-1', feedback: '调整角色轮廓' };
+  await assert.rejects(call('submit_stage5_review', { ...edit, decision: 'APPROVED' }), /请先提交修改/);
+  const returned = await call('submit_stage5_review', { ...edit, decision: 'REJECTED' });
+  assert.equal(returned.feedback, edit.feedback);
+  assert.equal(returned.selectedId, edit.selectedId);
   const characterPath = 'approval/characters.json';
   const characters = { stage: '4', kind: 'global-character-design', reviewId: 'characters', title: '角色设定',
-    mode: 'all', refinementDecisionRef: refined.decisionRef, items: images.slice(0, 2) };
+    mode: 'all', items: images.slice(0, 2) };
   const characterArgs = { workItemPath: workPath, manifestPath: characterPath };
-  await save({ ...characters, refinementDecisionRef: undefined }, characterPath);
-  await assert.rejects(call('show_workflow_evidence_review', characterArgs), /风格精修决定/);
   await save(characters, characterPath);
+  await assert.rejects(call('show_workflow_evidence_review', characterArgs), /风格草图决定/);
+  await save({ ...characters, sketchDecisionRef: returned.decisionRef }, characterPath);
+  await assert.rejects(call('show_art_review', characterArgs), /已确认/);
+  // 只调整选中的草图，原卡其余两幅继续使用先前的图像。
+  const updatedPath = await put(repo, 'approval/revised-sketch.png', syntheticDesignPng('修订草图', 24, 24));
+  const updatedItems = [{ ...images[0], image: await frozenReview(repo, updatedPath) }, ...images.slice(1)];
+  await save({ ...sketch, items: updatedItems }, sketchPath);
+  const revised = await call('show_art_review', sketchArgs);
+  assert.equal(revised.decision, 'PENDING');
+  assert.notEqual(revised.reviewVersion, opened.reviewVersion);
+  assert.deepEqual(revised.items.map(({ id }) => id), images.map(({ id }) => id));
+  const selected = await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED', selectedId: edit.selectedId });
+  await save({ ...characters, sketchDecisionRef: selected.decisionRef }, characterPath);
   const reopened = await call('show_art_review', sketchArgs);
   assert.equal(reopened.selectedId, 'sketch-1');
   assert.equal(reopened.decision, 'APPROVED');
   const characterCard = await call('show_art_review', characterArgs);
   assert.equal(characterCard.kind, 'global-character-design');
   assert.equal(characterCard.hasCharacters, true);
-  const originalSketch = await readFile(join(repo, images[0].image.path));
-  await put(repo, images[0].image.path, syntheticDesignPng('替换后的草图', 24, 24));
-  await assert.rejects(call('submit_stage5_review', { token: characterCard.token, decision: 'APPROVED' }), /变化/);
-  await put(repo, images[0].image.path, originalSketch);
-  await call('submit_stage5_review', { token: characterCard.token, decision: 'APPROVED' });
+  await call('submit_stage5_review', { token: characterCard.token, decision: 'REJECTED', feedback: '调整第二页角色' });
+  const updatedCharacter = await put(repo, 'approval/character-2.png', syntheticDesignPng('新角色图', 24, 24));
+  await save({ ...characters, sketchDecisionRef: selected.decisionRef,
+    items: [images[0], { ...images[1], image: await frozenReview(repo, updatedCharacter) }] }, characterPath);
+  const revisedCharacters = await call('show_art_review', characterArgs);
+  assert.equal(revisedCharacters.decision, 'PENDING');
+  assert.notEqual(revisedCharacters.reviewVersion, characterCard.reviewVersion);
+  const originalSketch = await readFile(join(repo, updatedPath));
+  await put(repo, updatedPath, syntheticDesignPng('替换后的草图', 24, 24));
+  await assert.rejects(call('submit_stage5_review', { token: revisedCharacters.token, decision: 'APPROVED' }), /变化/);
+  await put(repo, updatedPath, originalSketch);
+  await call('submit_stage5_review', { token: revisedCharacters.token, decision: 'APPROVED' });
   assert.equal(call('read_workflow_evidence_review', characterArgs).decision, 'APPROVED');
   await save({ ...sketch, hasCharacters: false }, sketchPath);
   await assert.rejects(call('show_workflow_evidence_review', characterArgs), /变化|已确认|无效/);
   const noCharacters = await call('show_workflow_evidence_review', sketchArgs);
   const noCharactersDecision = await call('submit_stage5_review', { token: noCharacters.token,
     decision: 'APPROVED', selectedId: 'sketch-1' });
-  await save({ ...refinement, hasCharacters: false, sketchDecisionRef: noCharactersDecision.decisionRef }, refinementPath);
-  const noCharacterRefinement = await call('show_workflow_evidence_review', refinementArgs);
-  const noCharacterDecision = await call('submit_stage5_review', { token: noCharacterRefinement.token, decision: 'APPROVED' });
-  await save({ ...characters, refinementDecisionRef: noCharacterDecision.decisionRef }, characterPath);
+  await save({ ...characters, sketchDecisionRef: noCharactersDecision.decisionRef }, characterPath);
   await assert.rejects(call('show_workflow_evidence_review', characterArgs), /包含角色/);
 });
 

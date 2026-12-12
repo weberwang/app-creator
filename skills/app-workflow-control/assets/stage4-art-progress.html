@@ -7,11 +7,11 @@
   .stage4-art-progress span { display: block; color: GrayText; font-size: .8rem; }
 </style>
 <script>
-  /** 根据当前实际卡片和决定，标识全局美术设定的五个步骤。 */
+  /** 图稿返修留在原步骤，由当前卡片和决定标识三步进度。 */
   function renderStage4ArtProgress(container, phase, decision, hasCharacters) {
     if (!phase) { container.hidden = true; return; }
-    const labels = ['确定风格', '生成三张风格草图', '调整草图', '塑造游戏角色', '调整角色设定'];
-    const current = phase === 'style' ? 0 : phase === 'sketches' ? 1 : phase === 'refinement' ? 2 : 4;
+    const labels = ['确定风格', '生成三张风格草图', '塑造游戏角色'];
+    const current = phase === 'style' ? 0 : phase === 'sketches' ? 1 : 2;
     const approved = decision === 'APPROVED';
     const title = document.createElement('h2');
     title.textContent = '全局美术设定';
@@ -22,9 +22,9 @@
       const status = document.createElement('span');
       name.textContent = label;
       // 角色是否存在尚未确定时，避免提前声称角色步骤已跳过。
-      status.textContent = index >= 3 && hasCharacters === false ? '不适用'
+      status.textContent = index === 2 && hasCharacters === false ? '不适用'
         : index < current || (index === current && approved) ? '已完成'
-          : index === current ? '进行中' : index >= 3 && hasCharacters !== true ? '有角色时进行' : '待进行';
+          : index === current ? '进行中' : index === 2 && hasCharacters !== true ? '有角色时进行' : '待进行';
       if (index === current && !approved) item.setAttribute('aria-current', 'step');
       item.append(name, status);
       list.append(item);

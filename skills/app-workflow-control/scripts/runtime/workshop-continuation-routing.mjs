@@ -214,10 +214,10 @@ export function restoreWorkshopContinuation(name, output) {
     ...(workshopContinuation && { workshopContinuation }) } };
 }
 
-/** 只有精修稿确认后才按本轮清单决定是否继续角色设定。 */
-function nextAfterRefinement(repo, source) {
-  const decision = JSON.parse(readReferenced(repo, source, '最终画面决定', 1024 * 1024).bytes);
-  const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '最终画面清单', 1024 * 1024).bytes);
+/** 依据本轮选稿决定读取角色适用性，返修中的草图仍留在原卡。 */
+function nextAfterSketches(repo, source) {
+  const decision = JSON.parse(readReferenced(repo, source, '草图选稿决定', 1024 * 1024).bytes);
+  const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '风格草图清单', 1024 * 1024).bytes);
   return manifest.hasCharacters === true ? 'global-character-design' : 'global-visual-baseline';
 }
 
@@ -234,8 +234,7 @@ function canAdvance(entry, candidate, sameWork, target, repo) {
     if (fromKind === 'global-style') {
       return sameWork && toKind === (GAME_STACKS.includes(target.stack) ? 'global-style-sketches' : 'global-visual-baseline');
     }
-    if (fromKind === 'global-style-sketches') return sameWork && toKind === 'global-style-refinement';
-    if (fromKind === 'global-style-refinement') return sameWork && toKind === nextAfterRefinement(repo, entry.source);
+    if (fromKind === 'global-style-sketches') return sameWork && toKind === nextAfterSketches(repo, entry.source);
     if (fromKind === 'global-character-design') return sameWork && toKind === 'global-visual-baseline';
     if (fromKind === 'sketch') return sameWork && toVisual === 'V2' && toKind === 'formal-design';
   }
