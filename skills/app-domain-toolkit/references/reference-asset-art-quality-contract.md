@@ -70,7 +70,7 @@ brief 中的主题、核心循环、体验目标和预算是内部生成依据�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)在可比较的条件下生成三张风格草图，一并交用户审阅并按反馈修订。逐稿记录下列五项的人工结果与具体原因。每项记录通过、失败或未验证。
+按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)在可比较的条件下生成三张低细节草图。一并提交用户看颜色效果、场景氛围和适用的角色第一印象，并按反馈修订。最终代表稿冻结前，按下列五项记录人工结果与具体原因。每项记录通过、失败或未验证。
 
 > 适用技术栈：cocos、phaser、threejs。
 

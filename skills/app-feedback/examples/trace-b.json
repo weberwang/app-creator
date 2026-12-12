@@ -1,0 +1,11 @@
+{
+  "scenario": "近战命中回放",
+  "environment": "桌面窗口 1280x720，同一设备与构建",
+  "profile": "调整后",
+  "events": [
+    { "id": "hit-1", "event": "hit", "inputMs": 100, "confirmedMs": 110, "feedbackMs": [116], "audioMs": 117, "visualMs": 116 },
+    { "id": "hit-2", "event": "hit", "inputMs": 500, "confirmedMs": 512, "feedbackMs": [520], "audioMs": 521, "visualMs": 520 }
+  ],
+  "frameMs": [16, 17, 16, 17],
+  "budgets": { "maxP95LatencyMs": 30, "maxP95AudioVisualDeltaMs": 10, "maxP95FrameMs": 20, "maxMissing": 0, "maxDuplicate": 0 }
+}

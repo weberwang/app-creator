@@ -33,6 +33,8 @@
     "validate-workflow": "./skills/flutter-domain-contracts/tools/scripts/validate-workflow.js"
   },
   "scripts": {
+    "audit:skills": "node tests/helpers/skill-audit.mjs",
+    "eval:routes": "node tests/helpers/route-eval.mjs",
     "test": "node --test --test-concurrency=4",
     "install:skills": "node packages/installer/install-project-skills.mjs",
     "build:codex-plugin": "node packages/codex-plugin/build.mjs",

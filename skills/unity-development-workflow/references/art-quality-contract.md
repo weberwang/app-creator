@@ -10,7 +10,7 @@ Unity 另须说明已有规范。Visual Bible 的 `artBrief` 遵守 [`game-art-b
 
 `intensityBudget` 必须为 `normal`、`operation`、`peak` 三个层级分别填写 `brightnessContrast`（亮度与对比边界）、`screenCoverage`（占屏范围）、`duration`（持续时长或结束条件）、`triggerFrequency`（触发频率与去重策略）、`maxConcurrent`（允许并发的非负整数上限）、`recovery`（结束、打断或暂停后的恢复方式）和 `blendPolicy`（并发混合、合并、抑制或优先级）。同一预算对象的 `measurementMethod` 说明测量方法、观察条件和记录方式。各值由项目和实际情境确定，不预设通用医学或刺激阈值。
 
-全局视觉基线首次建立时，按[视觉工作流](./visual-workflow.md)制作三张草图并按反馈修订，每张保留五项人工质量结果。选中稿五项全部通过且适用角色设定已确认后冻结。有效人工选稿证据可跨工作项复用；逐场景目标图不能替代全局选择证据。
+全局视觉基线首次建立时，按[视觉工作流](./visual-workflow.md)制作三张低细节草图并按反馈修订。在代表稿确认环节记录五项人工质量结果，选中稿全部通过且适用角色设定已确认后冻结。有效人工选稿证据可跨工作项复用；逐场景目标图不能替代全局选择证据。
 
 ## 五项逐项通过
 

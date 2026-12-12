@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
+import { GAME_STACKS } from './constants.mjs';
 
 const VERSION = '1.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -148,8 +149,29 @@ function taskSummary(entry) {
 }
 
 /** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
-function continuationInstruction(entry) {
+function continuationInstruction(entry, work) {
   if (entry.source) {
+    const [, , kind] = entry.node.split('/');
+    if (entry.intent === 'advance' && GAME_STACKS.includes(work.stack)) {
+      if (kind === 'global-style') {
+        return '核对 source 引用的风格确认。生成三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。使用 show_art_review 局部卡提交 global-style-sketches，等待选稿或修改意见。';
+      }
+      if (kind === 'global-style-sketches') {
+        return '读取 source 的 selectedId、feedback 和原清单，以选中草图原图为编辑输入。按用户反馈调整，保留未要求改变的构图、色调、氛围与角色气质，细化主体、场景层次、光影、材质和适用的界面。没有反馈也要细化。用 show_art_review 送审单张 global-style-refinement，sketchDecisionRef 引用 source，沿用 hasCharacters，等待用户确认最终画面效果。';
+      }
+      if (kind === 'global-style-refinement') {
+        return '核对 source 引用的最终画面和清单。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以第 3 步确认的精修原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 refinementDecisionRef 引用 source，用 show_art_review 送审 global-character-design。没有角色时以确认的精修稿准备 global-visual-baseline 并用 show_art_review 送审。';
+      }
+      if (kind === 'global-character-design') {
+        return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_art_review 送审 global-visual-baseline。';
+      }
+    }
+    if (entry.intent === 'revise' && kind === 'global-style-refinement') {
+      return '读取 source 的用户反馈，在上一版精修图上定向调整，保留原 sketchDecisionRef 和 reviewId。用 show_art_review 重新送审单张 global-style-refinement，直到用户确认最终画面效果。';
+    }
+    if (entry.intent === 'revise' && ['global-style-sketches', 'global-character-design', 'global-visual-baseline'].includes(kind)) {
+      return '核对 source 的修改意见，修订后沿用原 reviewId，用 show_art_review 重新打开当前局部卡。';
+    }
     return entry.intent === 'revise'
       ? '核对 source 引用的真实决定。按意见修订并重新送审受影响的同一节点。'
       : '核对 source 引用的真实决定。完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';
@@ -354,14 +376,14 @@ export function claimWorkshopContinuation(projectPath, args, signal) {
     if (entry.status === 'running' && args.claimId && args.claimId === entry.claimId) {
       if (entry.source) verifySource(current, entry.source);
       return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent,
-        ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry) };
+        ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry, current.work) };
     }
     if (!['registered', 'delivering', 'delivery-unknown', 'waiting'].includes(entry.status)) return { claimed: false };
     if (entry.source) verifySource(current, entry.source);
     entry.claimId = randomUUID();
     entry.status = 'running';
     return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent,
-      ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry) };
+      ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry, current.work) };
   });
 }
 

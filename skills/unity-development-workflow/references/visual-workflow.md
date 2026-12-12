@@ -12,7 +12,7 @@
 
 生成方向候选前，必须按[通用分析的统一执行要求](../../app-creator-workflow/references/professional-conventions.md#product-market-research)核对市场、竞品、受众与参考四项分析及其与当前视觉 brief 的对应关系；有效结论核实后复用，缺失或变化部分由产品策划与视觉制作按职责补齐后再生成。
 
-图片／UI 路线按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定三层规则和画面风格，提交三张可比较的 `generated` 草图并按反馈调整。每张候选记录主题贴合、受众适配、玩法可读、观看舒适和美术完成度。用户作出唯一最终选择，所选候选五项均须为 `PASS`。每张候选的 root generation 记录中，`workItemId` 必须与根证据的 `producerWorkItemId` 匹配。将选择证据写入 `Work.globalVisualBaselineSelectionRef`，对象形如 `{path: "..."}`，路径和内容遵循[视觉基线合同](../../unity-domain-contracts/scripts/runtime/visual-baseline-contract.mjs)。有角色时，风格确认后继续确认角色设定，再将确认稿一并交接。适用的既有选择证据可跨 Work 复用。
+图片／UI 路线按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定三层规则和画面风格，提交三张可比较的 `generated` 草图。初轮只看颜色效果、场景氛围和适用的角色第一印象。按反馈调整后，最终选定的代表稿须在主题贴合、受众适配、玩法可读、观看舒适和美术完成度五项均为 `PASS`。每张候选的 root generation 记录中，`workItemId` 必须与根证据的 `producerWorkItemId` 匹配。将选择证据写入 `Work.globalVisualBaselineSelectionRef`，对象形如 `{path: "..."}`，路径和内容遵循[视觉基线合同](../../unity-domain-contracts/scripts/runtime/visual-baseline-contract.mjs)。有角色时，风格确认后继续确认角色设定，再将确认稿一并交接。适用的既有选择证据可跨 Work 复用。
 
 图片／UI 路线在阶段 4 建立或替换全局基线，场景 V2 沿用该方向制作真实目标图。纯工程 `FOUNDATION` 没有视觉依赖时无需等待选图；只有实施包声明 `visualBaselineRequired=true` 时才要求引用有效的全局选择。
 

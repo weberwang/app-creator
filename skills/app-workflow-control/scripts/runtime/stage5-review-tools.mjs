@@ -15,11 +15,13 @@ import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
 import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
+import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import {
   animationCardState, exportV4Animation, loadV4Animation, normalizeV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
 } from './v4-frame-animation.mjs';
 /** 阶段 5 的通用入口和 V3 两个独立送审入口。 */
 export const STAGE5_REVIEW_SHOW = 'show_stage5_review';
+const SHOW_ART = 'show_art_review';
 const SHOW_EVIDENCE = 'show_workflow_evidence_review';
 const READ_EVIDENCE = 'read_workflow_evidence_review';
 export const STAGE5_REVIEW_UI = { resourceUri: workshopResourceUri('stage5-review.html') };
@@ -47,13 +49,13 @@ const KINDS = {
   V5: ['runtime-acceptance'],
 };
 const EVIDENCE_STAGES = {
-  '4': { kinds: ['foundation-review', 'global-visual-baseline'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
+  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-style-refinement', 'global-character-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
   '6': { kinds: ['cross-module-review'], stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
   '7': { kinds: ['final-acceptance'], stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
   '8': { kinds: ['release-candidate'], stageId: 'release', type: 'RELEASE', label: '阶段 8 · 平台候选验收' },
 };
 const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).flatMap(({ kinds }) => kinds);
-const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline']);
+const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-style-refinement', 'global-character-design']);
 const common = {
   projectPath: { type: 'string', description: '项目绝对路径，缺省使用工作目录。' },
   workItemPath: { type: 'string', description: '项目内工作项相对路径。' },
@@ -63,7 +65,7 @@ const appOnly = { ui: { visibility: ['app'] } };
 
 /** 根据展示工具固定宿主资源，读证据和卡片操作无需挂载新卡片。 */
 export function stage5ReviewResource(name) {
-  if (name === STAGE5_REVIEW_SHOW || name === SHOW_EVIDENCE) return STAGE5_REVIEW_UI;
+  if (name === STAGE5_REVIEW_SHOW || name === SHOW_ART || name === SHOW_EVIDENCE) return STAGE5_REVIEW_UI;
   if (Object.hasOwn(V3_SHOW, name)) return V3_REVIEW_UI;
   if (name === SHOW_ASSETS) return V4_ASSET_UI;
   if (name === SHOW_ANIMATION) return V4_ANIMATION_UI;
@@ -74,6 +76,12 @@ export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
     description: '展示工作项当前阶段的审阅内容。V1 module-plan 首项展示模块设计图。V3 拆解和布局用各自的专用工具。V4 新制模型在建模前用 model-breakdown 整卡确认参考视图和部件拆解。',
+    inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
+    _meta: { ui: STAGE5_REVIEW_UI },
+  },
+  {
+    name: SHOW_ART, title: '审阅当前图稿',
+    description: '只打开阶段 4 指定清单的局部卡片，用于三张风格草图选稿、单张精修稿确认、整组角色设定或视觉代表稿复审。修订和重开沿用原清单，不打开项目总览。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -340,6 +348,8 @@ function panelState(binding, content, slot, token) {
     projectPath: binding.repo, workItemPath: binding.workItemPath,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
+    ...(['global-style-sketches', 'global-style-refinement'].includes(content.manifest.kind) && { hasCharacters: content.manifest.hasCharacters }),
+    ...(content.manifest.kind === 'global-character-design' && { hasCharacters: true }),
     ...(v3 ? { v3 } : {}),
     ...(decision?.feedback ? { feedback: decision.feedback } : {}),
     ...(decision?.selectedId ? { selectedId: decision.selectedId } : {}),
@@ -443,6 +453,7 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
   const work = loadWork(root, workItemPath);
   const content = loadManifest(root, work, args.manifestPath, kind, verifyFiles);
+  validateStage4ArtReview(root, workItemPath, work, content.manifest);
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
   if (binding.kind === 'layout') {
     const { decisionRef, designSource } = approvedDecomposition(root, workItemPath, work, content.v3, binding.reviewId, verifyFiles);
@@ -744,7 +755,8 @@ async function submit(args, signal) {
     const changes = content.v3 ? normalizeV3Changes(current.kind, content.v3, args.changes) : [];
     // 变更是对当前工件的返工指令，确认必须对应用户看到且无需修改的版本。
     if (args.decision === 'REJECTED' && !feedback && !changes.length) throw new WorkflowError('请填写修改意见或提交实际修改');
-    if (args.decision === 'APPROVED' && (changes.length || feedback)) {
+    // 草图选稿可同时记录修改意见，后续精修稿仍需独立确认。
+    if (args.decision === 'APPROVED' && (changes.length || (feedback && current.kind !== 'global-style-sketches'))) {
       throw new WorkflowError('请先提交修改，待新工件生成后确认');
     }
     const selectedId = args.selectedId;
@@ -897,6 +909,8 @@ async function exportAnimation(args, signal) {
 /** 统一分派模型展示、只读查询和卡片实际操作。 */
 export function callStage5ReviewTool(repo, name, args, signal) {
   if (name === STAGE5_REVIEW_SHOW) return show(repo, args, signal);
+  // 局部入口只接受阶段 4 图稿，复用原审阅槽、人工决定和版本校验。
+  if (name === SHOW_ART) return show(repo, args, signal, [...EVIDENCE_SELECTIONS]);
   if (name === SHOW_EVIDENCE) return show(repo, args, signal, EVIDENCE_KINDS);
   if (Object.hasOwn(V3_SHOW, name)) return show(repo, args, signal, V3_SHOW[name].kind);
   if (name === SHOW_ASSETS) return show(repo, args, signal, 'asset-review');

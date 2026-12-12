@@ -138,6 +138,7 @@ test('三张全局风格草图独立生成和回填，重做失败仍保留各�
   assert.equal(allowWorkshopEditorHandoff(`${generation.message}伪造指令`, session), false);
   const request = await call('read_workshop_image_request', { requestId: generation.requestId });
   assert.equal(request.target.method, 'host-tool');
+  assert.match(request.promptInstructions, /低细节风格草图.*颜色效果.*场景氛围.*角色的第一印象.*不细画/u);
   assert.equal(request.target.sources.length, 2);
   await assert.rejects(call('record_workshop_image', { requestId: generation.requestId, status: 'completed', path: 'old.png' }), /请求 ID/u);
   const path = `design-${generation.requestId}.png`;

@@ -11,6 +11,7 @@ import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atl
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 
 /** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
 async function setup(t, { type = 'PAGE', stack } = {}) {
@@ -256,6 +257,7 @@ test('阶段 4、6、7 的工程证据按工作项和层级绑定，统一确认
     await save({ ...manifest, items: [{ ...item, children: [{ id: 'flow', title: '重名项' }] }] }, manifestPath);
     await assert.rejects(call('show_workflow_evidence_review', params), /标识重复/);
     await save(manifest, manifestPath);
+    await assert.rejects(call('show_art_review', params), /类别与卡片入口不匹配/);
     const card = await call('show_workflow_evidence_review', params);
     assert.deepEqual(card.items[0].children.map(({ id }) => id), ['sync', 'failure']);
     assert.match(card.stageLabel, new RegExp(`阶段 ${stage}`));
@@ -263,6 +265,95 @@ test('阶段 4、6、7 的工程证据按工作项和层级绑定，统一确认
     assert.equal(call('read_workflow_evidence_review', params).decision, 'APPROVED');
     assert.equal((await readWork(repo, workPath)).globalState, 'VALIDATING');
   }
+});
+
+test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async (t) => {
+  const { repo, work, workPath, save, call } = await setup(t, { type: 'FOUNDATION', stack: 'phaser' });
+  const oldTokens = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+  process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = join(repo, 'style-tokens');
+  t.after(() => {
+    if (oldTokens === undefined) delete process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+    else process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = oldTokens;
+  });
+  const source = { fileRef: await frozenReview(repo, await put(repo, 'approval/reference.md', '世界设定与玩法依据')) };
+  const visualResearchRef = await frozenReview(repo, await putJson(repo, 'approval/research.json', {
+    schemaVersion: '1.0', stack: work.stack, projectId: work.projectId,
+    productResearch: Object.fromEntries(['market', 'competitor', 'audience'].map((id) => [id, { finding: '目标清晰', source }])),
+    artReferences: [{ source, observation: '背景低饱和', applicability: '突出交互目标' }],
+  }));
+  const proposalPath = await putJson(repo, 'approval/style.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, visualResearchRef,
+    recommendedId: 'pixel-art', reason: '像素剪影', recommendedPresentationId: 'screen-hud',
+    presentationReason: '显示游戏状态', recommendedPaletteId: 'forest-gold', paletteReason: '突出交互目标',
+  });
+  const style = await callStage4StyleReviewTool(repo, 'show_stage4_style_review', { workItemPath: workPath, proposalPath });
+  const confirmed = await callStage4StyleReviewTool(repo, 'submit_stage4_style_review', {
+    token: style.token, decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold',
+  });
+  const images = [];
+  for (const index of [1, 2, 3]) {
+    const path = await put(repo, `approval/sketch-${index}.png`, syntheticDesignPng(`草图${index}`, 24, 24));
+    images.push({ id: `sketch-${index}`, title: `草图 ${index}`, image: await frozenReview(repo, path) });
+  }
+  const sketchPath = 'approval/sketches.json';
+  const sketch = { stage: '4', kind: 'global-style-sketches', reviewId: 'sketches', title: '风格草图',
+    mode: 'select-one', hasCharacters: true, styleDecisionRef: confirmed.decisionRef, items: images };
+  const sketchArgs = { workItemPath: workPath, manifestPath: sketchPath };
+  await save({ ...sketch, items: images.slice(0, 2) }, sketchPath);
+  await assert.rejects(call('show_workflow_evidence_review', sketchArgs), /三张独立图片/);
+  await save(sketch, sketchPath);
+  const opened = await call('show_art_review', sketchArgs);
+  assert.equal(opened.kind, 'global-style-sketches');
+  assert.deepEqual(opened.items.map(({ id }) => id), images.map(({ id }) => id));
+  assert.equal(opened.decision, 'PENDING');
+  assert.equal(opened.project, undefined);
+  assert.equal(opened.hasCharacters, true);
+  const selected = await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED', selectedId: 'sketch-1',
+    feedback: '调整角色轮廓' });
+  assert.equal(selected.feedback, '调整角色轮廓');
+  const refinementPath = 'approval/refinement.json';
+  const refinementImagePath = await put(repo, 'approval/refined.png', syntheticDesignPng('精修图', 24, 24));
+  const refinement = { stage: '4', kind: 'global-style-refinement', reviewId: 'refinement', title: '风格精修',
+    mode: 'all', hasCharacters: true, sketchDecisionRef: selected.decisionRef,
+    items: [{ id: 'refined', title: '风格精修图', image: await frozenReview(repo, refinementImagePath) }] };
+  const refinementArgs = { workItemPath: workPath, manifestPath: refinementPath };
+  await save({ ...refinement, hasCharacters: false }, refinementPath);
+  await assert.rejects(call('show_workflow_evidence_review', refinementArgs), /角色适用性/);
+  await save({ ...refinement, items: images.slice(0, 1) }, refinementPath);
+  await assert.rejects(call('show_workflow_evidence_review', refinementArgs), /新图片/);
+  await save(refinement, refinementPath);
+  const refinementCard = await call('show_art_review', refinementArgs);
+  assert.equal(refinementCard.hasCharacters, true);
+  const refined = await call('submit_stage5_review', { token: refinementCard.token, decision: 'APPROVED' });
+  const characterPath = 'approval/characters.json';
+  const characters = { stage: '4', kind: 'global-character-design', reviewId: 'characters', title: '角色设定',
+    mode: 'all', refinementDecisionRef: refined.decisionRef, items: images.slice(0, 2) };
+  const characterArgs = { workItemPath: workPath, manifestPath: characterPath };
+  await save({ ...characters, refinementDecisionRef: undefined }, characterPath);
+  await assert.rejects(call('show_workflow_evidence_review', characterArgs), /风格精修决定/);
+  await save(characters, characterPath);
+  const reopened = await call('show_art_review', sketchArgs);
+  assert.equal(reopened.selectedId, 'sketch-1');
+  assert.equal(reopened.decision, 'APPROVED');
+  const characterCard = await call('show_art_review', characterArgs);
+  assert.equal(characterCard.kind, 'global-character-design');
+  assert.equal(characterCard.hasCharacters, true);
+  const originalSketch = await readFile(join(repo, images[0].image.path));
+  await put(repo, images[0].image.path, syntheticDesignPng('替换后的草图', 24, 24));
+  await assert.rejects(call('submit_stage5_review', { token: characterCard.token, decision: 'APPROVED' }), /变化/);
+  await put(repo, images[0].image.path, originalSketch);
+  await call('submit_stage5_review', { token: characterCard.token, decision: 'APPROVED' });
+  assert.equal(call('read_workflow_evidence_review', characterArgs).decision, 'APPROVED');
+  await save({ ...sketch, hasCharacters: false }, sketchPath);
+  await assert.rejects(call('show_workflow_evidence_review', characterArgs), /变化|已确认|无效/);
+  const noCharacters = await call('show_workflow_evidence_review', sketchArgs);
+  const noCharactersDecision = await call('submit_stage5_review', { token: noCharacters.token,
+    decision: 'APPROVED', selectedId: 'sketch-1' });
+  await save({ ...refinement, hasCharacters: false, sketchDecisionRef: noCharactersDecision.decisionRef }, refinementPath);
+  const noCharacterRefinement = await call('show_workflow_evidence_review', refinementArgs);
+  const noCharacterDecision = await call('submit_stage5_review', { token: noCharacterRefinement.token, decision: 'APPROVED' });
+  await save({ ...characters, refinementDecisionRef: noCharacterDecision.decisionRef }, characterPath);
+  await assert.rejects(call('show_workflow_evidence_review', characterArgs), /包含角色/);
 });
 
 test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效', async (t) => {

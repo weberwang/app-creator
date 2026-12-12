@@ -190,5 +190,149 @@
     "prompt": "使用现有部件和配置增加第二关，在正式入口验证路径、机关以及完成后能重试。",
     "expected": {"stack": "phaser", "mode": "standard", "primary": "app-gameplay-development", "required": [], "excluded": ["app-asset-workflow", "app-ui-layout"]},
     "installedFiles": ["app-domain-toolkit/references/game-content-playtesting.md", "app-domain-toolkit/references/level-assembly.md"]
+  },
+  {
+    "id": "roblox-prototype-scope",
+    "kind": "combo",
+    "stacks": ["roblox"],
+    "evidence": "已确认 Roblox 游戏的目标玩家和核心想法，范围与商业模式仍有影响实现的分歧。",
+    "prompt": "制定首个可玩版本的产品范围和验收条件，厘清影响范围的必要决策，沿用当前项目工作流。",
+    "expected": {"stack": "roblox", "mode": "standard", "primary": "app-product-planning", "required": ["app-creator-workflow", "grilling"], "excluded": ["app-release"]}
+  },
+  {
+    "id": "workflow-status-query",
+    "kind": "direct",
+    "stacks": ["unity"],
+    "evidence": "当前项目已经有控制器工作项和阶段记录。",
+    "prompt": "只读取当前工作项状态、依赖和阻断原因，不推进状态。",
+    "expected": {"stack": null, "mode": "direct", "primary": "app-workflow-control", "required": [], "excluded": ["app-project-foundation"]}
+  },
+  {
+    "id": "threejs-architecture-dependencies",
+    "kind": "direct",
+    "stacks": ["threejs"],
+    "evidence": "Three.js 游戏现有需求已确认，背包和战斗模块边界尚未确定。",
+    "prompt": "设计背包与战斗的职责、数据流和接口，记录关键取舍及实施依赖。",
+    "expected": {"stack": "threejs", "mode": "standard", "primary": "app-architecture", "required": [], "excluded": ["app-product-planning"]}
+  },
+  {
+    "id": "roblox-model-production",
+    "kind": "near-miss",
+    "stacks": ["roblox"],
+    "evidence": "Roblox 项目已确认单件路灯的尺度和面数预算，尚未有网格。",
+    "prompt": "制作可导入项目的路灯模型并核对层级、坐标和导出，不搭建整条街道。",
+    "expected": {"stack": "roblox", "mode": "direct", "primary": "app-3d-modeling", "required": [], "excluded": ["app-3d-scene-workflow"]}
+  },
+  {
+    "id": "threejs-material-textures",
+    "kind": "near-miss",
+    "stacks": ["threejs"],
+    "evidence": "Three.js 项目的静态木箱已有确认网格和 UV，缺少 PBR 材质贴图。",
+    "prompt": "按现有 UV 制作木箱颜色、粗糙度和法线贴图，交付材质通道。",
+    "expected": {"stack": "threejs", "mode": "standard", "primary": "app-3d-texturing", "required": [], "excluded": ["app-3d-modeling"]}
+  },
+  {
+    "id": "unity-character-skinning",
+    "kind": "near-miss",
+    "stacks": ["unity"],
+    "evidence": "Unity 角色网格和目标动作已确定，尚无可用骨架与权重。",
+    "prompt": "为角色制作骨架与蒙皮，检查关节极限姿态并交接动画挂点。",
+    "expected": {"stack": "unity", "mode": "standard", "primary": "app-character-rigging", "required": [], "excluded": ["app-animation"]}
+  },
+  {
+    "id": "cocos-animation-loading",
+    "kind": "near-miss",
+    "stacks": ["cocos"],
+    "evidence": "Cocos 项目已提供加载进度事件和角色素材。",
+    "prompt": "设计并接入角色主题的加载动画，覆盖进度、完成和失败时的收尾。",
+    "expected": {"stack": "cocos", "mode": "standard", "primary": "app-animation", "required": [], "excluded": ["app-product-planning"]}
+  },
+  {
+    "id": "phaser-game-audio",
+    "kind": "near-miss",
+    "stacks": ["phaser"],
+    "evidence": "Phaser 游戏已有正确的开门事件，缺少一段符合已有风格的开门声。",
+    "prompt": "制作并接入开门音效，验证播放生命周期和失败时继续游戏。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-audio", "required": [], "excluded": ["app-game-balance"]}
+  },
+  {
+    "id": "phaser-economy-balance",
+    "kind": "near-miss",
+    "stacks": ["phaser"],
+    "evidence": "Phaser 游戏已有奖励和升级数值表，需要校准十关内的资源成长。",
+    "prompt": "建立金币产出、消耗和升级成本模型，比较不同玩法路径并提出调整参数。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-game-balance", "required": [], "excluded": ["app-feedback"]}
+  },
+  {
+    "id": "phaser-level-layout",
+    "kind": "combo",
+    "stacks": ["phaser"],
+    "evidence": "Phaser 游戏已确认角色跳跃能力和已有场景部件，尚未设计第二关的路线。",
+    "prompt": "设计并制作第二关的平面路线、跳跃挑战和检查点，并在正式关卡入口核对可达性。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-gameplay-development", "required": ["app-level-design-2d"], "excluded": ["app-3d-scene-workflow"]}
+  },
+  {
+    "id": "cocos-reward-ad-simulation",
+    "kind": "near-miss",
+    "stacks": ["cocos"],
+    "evidence": "Cocos 游戏的产品规格包含奖励广告，当前版本只需要模拟广告接口。",
+    "prompt": "接入奖励广告模拟流程，覆盖请求失败和重复回调时的奖励规则。",
+    "expected": {"stack": "cocos", "mode": "standard", "primary": "app-ad-integration", "required": [], "excluded": ["app-release"]}
+  },
+  {
+    "id": "phaser-spine-reskin",
+    "kind": "near-miss",
+    "stacks": ["phaser"],
+    "evidence": "已有 Spine 角色骨架、动画和原始图集，确定替换衣装。",
+    "prompt": "为该角色换装并保留已有动作，核对部件遮挡和图集。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-spine-reskin", "required": [], "excluded": ["app-character-rigging"]}
+  },
+  {
+    "id": "threejs-lod-mesh",
+    "kind": "near-miss",
+    "stacks": ["threejs"],
+    "evidence": "提供了自包含的静态树木 GLB，本轮只需要生成模型文件。",
+    "prompt": "按原始面数的 100%、50% 和 20% 生成 LOD，报告每档实际面数。",
+    "expected": {"stack": null, "mode": "direct", "primary": "app-meshoptimize", "required": [], "excluded": ["app-3d-asset-pipeline"]}
+  },
+  {
+    "id": "threejs-physics-plugin",
+    "kind": "near-miss",
+    "stacks": ["threejs"],
+    "evidence": "Three.js 项目需要在现有运行时选择并管理物理查询插件。",
+    "prompt": "核对现有插件版本、查询能力、释放时机和资源预算，按项目需要接入。",
+    "expected": {"stack": "threejs", "mode": "standard", "primary": "app-runtime-plugins", "required": [], "excluded": ["app-3d-modeling"]}
+  },
+  {
+    "id": "flutter-page-sketch",
+    "kind": "near-miss",
+    "stacks": ["flutter"],
+    "evidence": "Flutter 项目已有正式应用骨架，当前只需要确认设置页信息层级。",
+    "prompt": "沿用现有组件制作低保真代码草图，检查内容密度与页面操作顺序。",
+    "expected": {"stack": "flutter", "mode": "standard", "primary": "app-ui-code-sketch", "required": [], "excluded": ["app-asset-workflow"]}
+  },
+  {
+    "id": "phaser-feedback-tuning",
+    "kind": "near-miss",
+    "stacks": ["phaser"],
+    "evidence": "Phaser 正式战斗模块的命中判定正确。已有相同输入回放和两套表现预设。",
+    "prompt": "连击时太晃，看不清下一次落点。保留规则，比较两组手感参数并验证关闭震屏后的提示。",
+    "expected": {"stack": "phaser", "mode": "standard", "primary": "app-feedback", "required": [], "excluded": ["app-gameplay-development", "app-game-balance"], "nativeReference": "app-feedback/references/game-feel.md"}
+  },
+  {
+    "id": "unity-feel-movement-rules",
+    "kind": "near-miss",
+    "stacks": ["unity"],
+    "evidence": "Unity 角色松手后逻辑速度仍保持不变，已经排除动画和镜头影响。",
+    "prompt": "修改角色减速和反向转身规则以改善手感，保留现有表现。",
+    "expected": {"stack": "unity", "mode": "standard", "primary": "app-gameplay-development", "required": [], "excluded": ["app-feedback"]}
+  },
+  {
+    "id": "nodejs-project-cleanup",
+    "kind": "near-miss",
+    "stacks": ["nodejs"],
+    "evidence": "Node.js 服务项目存在一批旧测试输出，用户要求核对实际引用后清理指定目录。",
+    "prompt": "梳理这些文件的消费者、清理清单和恢复依据，按明确授权清理并核对引用。",
+    "expected": {"stack": "nodejs", "mode": "standard", "primary": "app-artifact-cleanup", "required": [], "excluded": ["app-project-foundation"]}
   }
 ]

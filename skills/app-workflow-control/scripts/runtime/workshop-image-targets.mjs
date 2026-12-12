@@ -40,6 +40,8 @@ function foundationTarget(repo, workItemPath, work, policy) {
     // 候选使用各自的目标身份，回填和重新生成只会影响对应草图。
     return [1, 2, 3].map((number) => ({ id: `foundation-style-sketch-${number}`,
       label: `全局风格草图 ${number}`, method: policy.designImageMethod,
+      // 三个请求独立执行，每张都要限定草图精度，避免套用正式稿的细化要求。
+      promptFocus: '沿用同一代表场景和镜头，画一张低细节风格草图。只用大色块、冷暖和明暗表现颜色效果与场景氛围。有角色时用剪影、比例和姿态传达角色的第一印象。道具和界面简化占位，不细画五官、服饰纹样或材质纹理。',
       basis: [metadata.proposalRef, metadata.decisionRef] }));
   }
   return [{ id: 'foundation-design', label: '全局视觉代表稿', method: policy.designImageMethod,

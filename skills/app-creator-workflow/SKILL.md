@@ -23,6 +23,8 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 只读命中的章节，复用仍适用的已读规范。根据实际行为和交付物确定[任务主责](references/task-routing.md#task-ownership)。
 
+先用一句话确定本轮交付物和验收入口，再选主责。只有新增独立产物或验证职责才引入协作技能。续作先核对上次停点、输入版本和受影响的消费者，只重读已变化或缺失的约束。两个技能都能处理时，按实际修改对象归属，避免让同一操作重复执行或重复送审。
+
 - **工坊入口**。用户要打开当前项目的工作流时，调用 `show_app_workshop`，将项目本地绝对根目录传给 `projectPath`。在本机 Orca 按[Orca 聊天审阅](../app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)展示入口。
 - **独立素材任务**。压缩指定图片用[通用图片压缩](../app-image-optimization/SKILL.md)，按现成规格核对 PNG 用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。需要接入时再查目标技术栈和消费者。静态 GLB 明确要求减面或生成 LOD 时读取已安装的 `app-meshoptimize/SKILL.md`。
 - **方案、工程与审阅**。V1 模块方案、实体、草图及阶段 5 卡片，体验审查、疑难诊断、新客户端与运行实例，见[方案与工程入口](references/specialist-routing.md#planning-and-foundation)。选型和接入先做[工具能力核实](../app-domain-toolkit/references/tool-capability-verification.md)。

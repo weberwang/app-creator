@@ -222,6 +222,8 @@ Unity 运行时文本及国际化默认使用 [UniText](skills/unity-development
 
 ## 按任务使用专业能力
 
+调整游戏手感时，从[手感诊断](skills/app-feedback/references/game-feel.md)区分玩法判定和表现问题。打开[离线调参工作台](skills/app-feedback/assets/feedback-tuner.html)对比 A/B 预设，再按[项目接入](skills/app-feedback/references/native-tuning.md)和[轨迹验证](skills/app-feedback/references/feedback-validation.md)检查正式消费者。工作台支持本地保存与 JSON 导出，示意效果需在目标项目中复核。
+
 通常从 `$app-creator-workshop:app-creator-workflow` 开始，也可直接调用插件内的专项能力。
 
 | 任务 | 能力入口 |
@@ -270,7 +272,9 @@ npm test
 npm run test:flutter-layout
 ```
 
-维护技术栈或任务路由时，参照[工作流路由评估](tests/task-routing-evals.md)复验安装后的引用与代理选择。
+修改技能后运行 `npm run audit:skills`，检查技能名、描述、相对链接、章节和入口大小。每个入口的仓库预算为 8,000 个 UTF-8 字节。将条件性细节放入同技能的 `references/task-details.md`，入口保留任务选择、关键约束与专项链接。审计命令报告超长警告，仓库测试会阻止超预算的入口通过。
+
+维护技术栈或任务路由时，参照[工作流路由评估](tests/task-routing-evals.md)复验安装后的引用与代理选择。盲测导出和评分只处理本地 JSON，不会调用模型。
 
 Windows 并发测试若出现 `Unable to deserialize cloned data due to invalid or unsupported version`，保留失败日志并核对实际 `process.execPath` 与版本；本机曾在 Node 24.14.1 遇到该问题，上游有[相同报告](https://github.com/nodejs/node/issues/64061)及[修复追踪](https://github.com/nodejs/node/issues/65934)。可用已带修复的 Node 补丁版本重新执行原测试命令与并发数，本次使用已有 Node 24.22.1；父进程和子进程须使用同一版本，`npm.cmd` 可能选择自身目录旁的旧 Node。使用所选 Node 的绝对路径运行实际 `npm-cli.js` 并在本次进程 PATH 前置其目录即可，不要求改系统配置；独立文件复验不能代替完整测试，不删测、吞错或自动重试到通过。
 

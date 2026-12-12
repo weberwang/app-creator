@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>反馈参数调校</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, sans-serif; color: #17213a; background: #f3f5fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1200px; margin: auto; padding: 24px; }
+  h1 { margin: 0 0 8px; font-size: 1.65rem; }
+  h2 { margin: 0 0 14px; font-size: 1.05rem; }
+  p { line-height: 1.6; }
+  .note { color: #59647a; margin: 0 0 20px; }
+  .layout { display: grid; grid-template-columns: minmax(280px, 390px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .panel { background: white; border: 1px solid #dce2ee; border-radius: 14px; padding: 20px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, .upload { border: 1px solid #c8d2e3; border-radius: 8px; background: white; color: #1c2a43; padding: 8px 12px; cursor: pointer; font: inherit; }
+  button:hover, .upload:hover { background: #eff3fb; }
+  button.active, .primary { background: #2d5de0; color: white; border-color: #2d5de0; }
+  button.active:hover, .primary:hover { background: #254fc4; }
+  label { display: block; }
+  .field { margin: 13px 0; }
+  .field > div { display: flex; justify-content: space-between; gap: 12px; }
+  input[type=range] { width: 100%; accent-color: #2d5de0; }
+  input[type=text], input[type=number], select { width: 100%; padding: 8px; border: 1px solid #c8d2e3; border-radius: 7px; font: inherit; }
+  .identity { display: grid; grid-template-columns: 1fr 1fr 76px; gap: 8px; }
+  .identity label, .group-label { font-size: .86rem; color: #4e5a70; }
+  .channels { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+  .channels label { font-size: .88rem; }
+  .preview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .preview { min-width: 0; background: #182338; border-radius: 10px; overflow: hidden; color: #e6edfc; }
+  .preview p { margin: 0; padding: 10px 12px 0; font-weight: 600; }
+  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; }
+  .controls { margin: 16px 0 12px; }
+  #status { min-height: 1.5em; color: #42526d; font-size: .9rem; }
+  .small { color: #657188; font-size: .85rem; }
+  @media (min-width: 761px) and (min-height: 620px) { .panel:last-child { position: sticky; top: 12px; } }
+  @media (max-width: 760px) { main { padding: 14px; } .layout { grid-template-columns: 1fr; } .preview-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>反馈参数调校</h1>
+  <p class="note">两侧使用同一次输入进行示意预览。最终手感、声音和显示效果需要在正式引擎中验证并由用户确认。触觉仅显示强度，不触发设备震动。</p>
+  <div class="layout">
+    <section class="panel" aria-labelledby="editor-title">
+      <h2 id="editor-title">编辑配置</h2>
+      <div class="row" role="group" aria-label="选择编辑槽位"><button id="edit-a" type="button">编辑 A</button><button id="edit-b" type="button">编辑 B</button><button id="copy-a" type="button">用 A 覆盖 B</button></div>
+      <div class="identity field">
+        <label>名称<input id="name" type="text" maxlength="80"></label>
+        <label>事件<input id="event" type="text" maxlength="80"></label>
+        <label>等级<input id="level" type="number" min="0" max="5" step="1"></label>
+      </div>
+      <div class="group-label">反馈通道</div><div class="channels" id="channels"></div>
+      <div id="parameters"></div>
+      <div class="row controls"><button id="reset" type="button">重置当前槽位</button><button id="save" type="button">保存 A/B</button><button id="restore" type="button">恢复 A/B</button></div>
+      <div class="row"><label class="upload">导入当前槽位<input id="import" type="file" accept="application/json,.json" hidden></label><button id="export" type="button">导出当前槽位</button></div>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="panel" aria-labelledby="preview-title">
+      <h2 id="preview-title">A/B 同步预览</h2>
+      <div class="preview-grid"><div class="preview"><p>A <span id="a-label"></span></p><canvas id="canvas-a" width="480" height="360" aria-label="A 的示意预览"></canvas></div><div class="preview"><p>B <span id="b-label"></span></p><canvas id="canvas-b" width="480" height="360" aria-label="B 的示意预览"></canvas></div></div>
+      <div class="row controls"><label>连击次数 <input id="hits" type="number" min="1" max="10" value="1" style="width:72px"></label><button id="play" type="button" class="primary">播放同一次输入</button></div>
+      <p class="small">连击每 180 毫秒触发一次，后一次替换前一次表现。启用声音并点击播放时，先后试听 A、B 各一次。示意画布只读取参数预设，正式时间轴由引擎执行。</p>
+    </section>
+  </div>
+</main>
+<script>
+// 配置格式与外部模板保持一致，所有值只针对示意工作台定义范围。
+const DEFAULT_PROFILE = { name: '普通命中', event: 'hit', level: 2, params: { hitStopMs: 40, shakePx: 4, shakeHz: 20, decayMs: 180, scale: 1.1, particles: 10, speed: 120, lifeMs: 250, easing: 'easeOut', volume: 0.5, pitch: 1, haptic: 0.3, combo: 1.2 }, enabled: { hitStop: true, shake: true, scale: true, particles: true, audio: false, haptic: false } };
+const PARAMETERS = {
+  hitStopMs: ['顿帧时长（毫秒）', 0, 500, 1], shakePx: ['镜头震动幅度（像素）', 0, 100, 1], shakeHz: ['震动频率（赫兹）', 0, 120, 1],
+  decayMs: ['震动与形变衰减（毫秒）', 0, 3000, 1], scale: ['缩放倍率', 0.5, 2, 0.01], particles: ['粒子数量', 0, 500, 1],
+  speed: ['粒子速度（像素/秒）', 0, 2000, 1], lifeMs: ['粒子生命周期（毫秒）', 0, 5000, 1], volume: ['声音音量', 0, 1, 0.01],
+  pitch: ['声音音高倍率', 0.25, 4, 0.01], haptic: ['触觉强度（仅标示）', 0, 1, 0.01], combo: ['连击倍率', 1, 5, 0.01]
+};
+const EASINGS = ['linear', 'easeOut', 'easeInOut'];
+const CHANNELS = { hitStop: '顿帧', shake: '震动', scale: '形变', particles: '粒子', audio: '声音', haptic: '触觉标示' };
+const STORAGE_KEY = 'app-feedback-tuner-v1';
+/** 深拷贝配置，防止 A/B 共用可变对象。 */
+function copyProfile(profile) { return JSON.parse(JSON.stringify(profile)); }
+/** 对导入与恢复执行完整校验，错误输入不会部分覆盖当前配置。 */
+function validateProfile(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) throw new Error('配置必须是对象');
+  // 固定交换字段，避免旧输入被不完整地写回。
+  const sameKeys = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+  if (!sameKeys(profile, ['name', 'event', 'level', 'params', 'enabled'])) throw new Error('配置字段不完整或包含未知字段');
+  for (const key of ['name', 'event']) if (typeof profile[key] !== 'string' || !profile[key].trim() || profile[key].length > 80) throw new Error(`${key} 必须为 1 至 80 个字符`);
+  if (!Number.isInteger(profile.level) || profile.level < 0 || profile.level > 5) throw new Error('等级必须是 0 至 5 的整数');
+  if (!sameKeys(profile.params, [...Object.keys(PARAMETERS), 'easing'])) throw new Error('参数字段不完整或包含未知字段');
+  for (const [key, [, min, max]] of Object.entries(PARAMETERS)) {
+    const value = profile.params[key];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || (key === 'particles' && !Number.isInteger(value))) throw new Error(`${key} 超出允许范围`);
+  }
+  if (!EASINGS.includes(profile.params.easing)) throw new Error('缓动类型无效');
+  if (!sameKeys(profile.enabled, Object.keys(CHANNELS)) || Object.values(profile.enabled).some(value => typeof value !== 'boolean')) throw new Error('通道配置无效');
+  return copyProfile(profile);
+}
+/** 返回衰减比例，零时长时立即结束，避免除零。 */
+function envelope(elapsed, duration, easing) {
+  if (duration <= 0 || elapsed >= duration) return 0;
+  const x = Math.max(0, elapsed / duration);
+  if (easing === 'easeOut') return (1 - x) ** 2;
+  if (easing === 'easeInOut') return 1 - x * x * (3 - 2 * x);
+  return 1 - x;
+}
+/** 将同一个时间采样转换为可复算的画布状态。 */
+function sampleProfile(profile, elapsedMs, hits) {
+  const p = profile.params, enabled = profile.enabled;
+  const elapsed = Math.max(0, elapsedMs - (enabled.hitStop ? p.hitStopMs : 0));
+  // 连击受固定上限控制，避免极端配置造成无界绘制或放大。
+  const strength = Math.min(5, 1 + (Math.max(1, hits) - 1) * (p.combo - 1));
+  const fade = envelope(elapsed, p.decayMs, p.easing);
+  return { elapsed, strength, fade, offset: enabled.shake ? Math.sin(elapsed * p.shakeHz * Math.PI * 2 / 1000) * p.shakePx * fade * strength : 0,
+    scale: enabled.scale ? Math.max(0.5, Math.min(2, 1 + (p.scale - 1) * fade * strength)) : 1, particles: enabled.particles ? p.particles : 0,
+    particleFade: envelope(elapsed, p.lifeMs, p.easing), haptic: enabled.haptic ? p.haptic : 0 };
+}
+/** 绘制示意状态，不读取或修改游戏资源。 */
+function drawPreview(canvas, profile, elapsed, hits) {
+  const ctx = canvas.getContext('2d'), state = sampleProfile(profile, elapsed, hits), w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#182338'; ctx.fillRect(0, 0, w, h);
+  ctx.save(); ctx.translate(w / 2 + state.offset, h / 2); ctx.scale(state.scale, state.scale);
+  ctx.fillStyle = '#7cb4ff'; ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.globalAlpha = state.particleFade; ctx.fillStyle = '#ffc477';
+  for (let i = 0; i < state.particles; i += 1) {
+    const angle = i * 2.399963, distance = state.elapsed * profile.params.speed * state.strength / 1000 * (0.45 + (i % 5) / 10);
+    ctx.beginPath(); ctx.arc(w / 2 + Math.cos(angle) * distance, h / 2 + Math.sin(angle) * distance, 3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1; ctx.fillStyle = '#c5d3ea'; ctx.font = '15px sans-serif';
+  ctx.fillText(`触觉标示 ${state.haptic.toFixed(2)} · 连击强度 ${state.strength.toFixed(2)}`, 16, h - 18);
+}
+/** 在点击播放后按槽位顺序发出短音，避免自动播放及声音互相叠加。 */
+function playSound(profile, delay) {
+  if (!profile.enabled.audio || profile.params.volume === 0) return;
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error('当前浏览器不支持音频');
+    const audio = new AudioContextClass(), osc = audio.createOscillator(), gain = audio.createGain(), start = audio.currentTime + delay;
+    osc.frequency.value = 440 * profile.params.pitch; gain.gain.setValueAtTime(profile.params.volume * 0.15, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12); osc.connect(gain); gain.connect(audio.destination);
+    osc.onended = () => audio.close(); osc.start(start); osc.stop(start + 0.13);
+  } catch (error) { setStatus(`无法播放示意音：${error.message}`); }
+}
+let profiles = [copyProfile(DEFAULT_PROFILE), copyProfile(DEFAULT_PROFILE)];
+let active = 0, playStarted = null, frame = null;
+/** 查找工作台控件。 */
+const get = id => document.getElementById(id);
+/** 在状态区域展示操作结果。 */
+function setStatus(message) { get('status').textContent = message; }
+/** 动态创建参数与开关，减少标签与数据范围漂移。 */
+function createControls() {
+  for (const [key, label] of Object.entries(CHANNELS)) {
+    const wrapper = document.createElement('label'), input = document.createElement('input');
+    input.type = 'checkbox'; input.id = `enabled-${key}`; input.addEventListener('change', () => { profiles[active].enabled[key] = input.checked; startPreview(); });
+    wrapper.append(input, document.createTextNode(` ${label}`)); get('channels').append(wrapper);
+  }
+  for (const [key, [label, min, max, step]] of Object.entries(PARAMETERS)) {
+    const wrapper = document.createElement('label'), heading = document.createElement('div'), text = document.createElement('span'), value = document.createElement('output'), input = document.createElement('input');
+    wrapper.className = 'field'; text.textContent = label; value.id = `value-${key}`; heading.append(text, value);
+    input.type = 'range'; input.id = `param-${key}`; input.min = min; input.max = max; input.step = step;
+    input.addEventListener('input', () => { profiles[active].params[key] = Number(input.value); value.textContent = input.value; startPreview(); });
+    wrapper.append(heading, input); get('parameters').append(wrapper);
+  }
+  const easingLabel = document.createElement('label'), select = document.createElement('select'); easingLabel.className = 'field'; easingLabel.textContent = '缓动曲线'; select.id = 'param-easing';
+  for (const easing of EASINGS) { const option = document.createElement('option'); option.value = easing; option.textContent = easing; select.append(option); }
+  select.addEventListener('change', () => { profiles[active].params.easing = select.value; startPreview(); }); easingLabel.append(select); get('parameters').append(easingLabel);
+}
+/** 将当前槽位反映到控件，切换槽位不会覆盖另一份配置。 */
+function renderEditor() {
+  const profile = profiles[active];
+  for (const key of ['name', 'event', 'level']) get(key).value = profile[key];
+  for (const key of Object.keys(CHANNELS)) get(`enabled-${key}`).checked = profile.enabled[key];
+  for (const key of Object.keys(PARAMETERS)) { get(`param-${key}`).value = profile.params[key]; get(`value-${key}`).textContent = profile.params[key]; }
+  get('param-easing').value = profile.params.easing;
+  for (const [index, id] of ['edit-a', 'edit-b'].entries()) { get(id).classList.toggle('active', active === index); get(id).setAttribute('aria-pressed', String(active === index)); }
+  get('a-label').textContent = profiles[0].name; get('b-label').textContent = profiles[1].name;
+}
+const intervalMs = 180;
+/** 统一采样同一个连击序列，跨过掉帧时只绘制最新命中。 */
+function replayAt(elapsed, count) {
+  const index = Math.min(Math.floor(elapsed / intervalMs), count - 1);
+  return { hits: index + 1, localMs: elapsed - index * intervalMs };
+}
+/** 将文本输入限制为示意面板支持的整数连击数。 */
+function hitCount() {
+  return Math.max(1, Math.min(10, Math.trunc(Number(get('hits').value)) || 1));
+}
+/** 按输入状态重绘；播放中使用动画帧持续采样。 */
+function drawIdle() {
+  const { hits, localMs: elapsed } = replayAt(playStarted === null ? 100000 : performance.now() - playStarted, hitCount());
+  drawPreview(get('canvas-a'), profiles[0], elapsed, hits); drawPreview(get('canvas-b'), profiles[1], elapsed, hits);
+}
+/** 统一驱动画面，参数调整只预览画面，声音必须由播放按钮触发。 */
+function startPreview(withSound = false) {
+  if (frame !== null) cancelAnimationFrame(frame);
+  if (profiles[0].event !== profiles[1].event) {
+    frame = null; playStarted = null; drawIdle();
+    setStatus('请让 A、B 使用同一事件后再比较。');
+    return;
+  }
+  if (!withSound && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    frame = null; playStarted = null; drawIdle();
+    setStatus('已按系统偏好关闭自动预览，可手动播放。');
+    return;
+  }
+  playStarted = performance.now();
+  if (withSound) { playSound(profiles[0], 0); playSound(profiles[1], 0.18); }
+  const duration = (hitCount() - 1) * intervalMs + Math.max(...profiles.map(({ params }) => params.hitStopMs + Math.max(params.decayMs, params.lifeMs)), 300);
+  /** 在同一时间轴更新两侧，播放结束后释放帧回调。 */
+  function tick(now) { drawIdle(); if (now - playStarted < duration) frame = requestAnimationFrame(tick); else { frame = null; playStarted = null; } }
+  frame = requestAnimationFrame(tick);
+}
+/** 连接用户操作，所有导入、恢复与下载均由明确点击触发。 */
+function initialize() {
+  createControls(); renderEditor(); drawIdle();
+  get('copy-a').addEventListener('click', () => {
+    profiles[1] = copyProfile(profiles[0]);
+    get('edit-b').click(); drawIdle(); setStatus('已从 A 复制，正在编辑 B。');
+  });
+  for (const [index, id] of ['edit-a', 'edit-b'].entries()) get(id).addEventListener('click', () => { active = index; renderEditor(); setStatus(`正在编辑 ${index ? 'B' : 'A'}`); });
+  for (const key of ['name', 'event', 'level']) get(key).addEventListener('change', () => {
+    const candidate = copyProfile(profiles[active]); candidate[key] = key === 'level' && get(key).value !== '' ? Number(get(key).value) : get(key).value;
+    try { profiles[active] = validateProfile(candidate); setStatus('配置已更新'); } catch (error) { setStatus(error.message); }
+    renderEditor();
+  });
+  get('hits').addEventListener('input', () => startPreview());
+  get('reset').addEventListener('click', () => { profiles[active] = copyProfile(DEFAULT_PROFILE); renderEditor(); drawIdle(); setStatus('当前槽位已重置'); });
+  get('save').addEventListener('click', () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profiles)); setStatus('已保存到本浏览器'); } catch (error) { setStatus(`保存失败：${error.message}`); } });
+  get('restore').addEventListener('click', () => { try { const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)); if (!Array.isArray(saved) || saved.length !== 2) throw new Error('没有有效的 A/B 配置'); const restored = saved.map(validateProfile); profiles = restored; renderEditor(); drawIdle(); setStatus('已恢复本地 A/B 配置'); } catch (error) { setStatus(`恢复失败：${error.message}`); } });
+  get('import').addEventListener('change', async event => { const slot = active; try { const file = event.target.files[0]; if (!file) return; profiles[slot] = validateProfile(JSON.parse(await file.text())); renderEditor(); drawIdle(); setStatus(`已导入 ${slot ? 'B' : 'A'} 槽位`); } catch (error) { setStatus(`导入失败：${error.message}`); } finally { event.target.value = ''; } });
+  get('export').addEventListener('click', () => { const blob = new Blob([JSON.stringify(profiles[active], null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `feedback-${active ? 'b' : 'a'}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 0); setStatus('已导出当前槽位'); });
+  get('play').addEventListener('click', () => { setStatus('正在同步预览'); startPreview(true); });
+}
+initialize();
+</script>
+</body>
+</html>

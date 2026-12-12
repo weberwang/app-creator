@@ -321,6 +321,13 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   for (const name of ['submit_v1_entity_panel', 'submit_v2_sketch_review', 'submit_stage5_review', 'read_stage5_review_image']) {
     assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
   }
+  const artCard = tools.find(({ name }) => name === 'show_art_review');
+  assert.deepEqual(artCard.inputSchema.required, ['workItemPath', 'manifestPath']);
+  assert.ok(artCard.inputSchema.properties.previousReview);
+  assert.equal(artCard._meta.ui.resourceUri, 'ui://app-workshop/v2/stage5-review.html');
+  assert.notEqual(artCard._meta.ui.resourceUri, projectWorkshop._meta.ui.resourceUri);
+  assert.match(handshake.instructions, /show_art_review/);
+  assert.match(handshake.instructions, /不要自动打开总览/);
   const stage5Card = tools.find(({ name }) => name === 'show_stage5_review');
   assert.equal(stage5Card._meta.ui.resourceUri, 'ui://app-workshop/v2/stage5-review.html');
   assert.equal(tools.find(({ name }) => name === 'show_v4_asset_review')._meta.ui.resourceUri, 'ui://app-workshop/v2/v4-asset-review.html');
@@ -390,6 +397,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(stage5Resource.uri, stage5Card._meta.ui.resourceUri);
   assert.equal(stage5Resource.mimeType, resource.mimeType);
   assert.match(stage5Resource.text, /submit_stage5_review/);
+  assert.match(stage5Resource.text, /function renderStage4ArtProgress/);
   const [stage2Resource] = replies.find(({ id }) => id === 9).result.contents;
   assert.equal(stage2Resource.uri, stage2Card._meta.ui.resourceUri);
   assert.equal(stage2Resource.mimeType, resource.mimeType);
@@ -405,6 +413,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(stage4Resource.uri, stage4Card._meta.ui.resourceUri);
   assert.equal(stage4Resource.mimeType, resource.mimeType);
   assert.match(stage4Resource.text, /submit_stage4_style_review/);
+  assert.match(stage4Resource.text, /function renderStage4ArtProgress/);
   assert.equal(stage4Resource._meta.ui.csp?.resourceDomains, undefined);
   const [, atlas] = /data:image\/webp;base64,([A-Za-z0-9+/=]+)/.exec(stage4Resource.text) ?? [];
   assert.ok(atlas);

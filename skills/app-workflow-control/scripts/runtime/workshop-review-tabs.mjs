@@ -131,6 +131,7 @@ export async function attachWorkshopReviewTabs(value, context) {
     if (readWorkshopReviewToken(root, path, '审阅标签绑定').scope !== scope) throw new WorkflowError('审阅标签令牌已绑定另一版本');
   }
   const binding = { scope, tabs, ...(value.reviewKind === 'global-style' && { presetPolicy: 'stage4' }),
+    ...(value.kind === 'global-style-sketches' && { sketchSelection: true }),
     ...(value.kind === 'decomposition' && { scopedV3Decomposition: true }),
     ...(value.reviewKind === 'technical-plan' && { scopedTechnicalPlan: true }) };
   if (!exists || binding.presetPolicy === 'stage4' || binding.scopedTechnicalPlan || binding.scopedV3Decomposition || sketchLabels) {
@@ -384,7 +385,9 @@ export async function withWorkshopTabSubmission(args, operation, { technicalPlan
     }
     const feedback = edits.filter(needsRework);
     // 文字方案的修改说明可随整卡直接提交，已保存的逐项操作仍须完整包含。
-    if (feedback.length && (args.decision === 'APPROVED' || feedback.some((edit) =>
+    // 草图确认仅选定精修底稿，仍需把已保存的修改意见完整带入下一步。
+    const selectingSketch = binding.sketchSelection && args.selectedId;
+    if (feedback.length && ((args.decision === 'APPROVED' && !selectingSketch) || feedback.some((edit) =>
       !args.feedback?.includes(formatWorkshopTabFeedback(edit))
       || (edit.change && !args.changes?.some((change) => isDeepStrictEqual(change, edit.change)))))) {
       throw new WorkflowError('当前稿件的已保存标签意见已更新，请重新打开审阅卡片后统一提交');

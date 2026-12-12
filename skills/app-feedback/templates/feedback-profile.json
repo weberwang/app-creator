@@ -1,0 +1,28 @@
+{
+  "name": "普通命中",
+  "event": "hit",
+  "level": 2,
+  "params": {
+    "hitStopMs": 40,
+    "shakePx": 4,
+    "shakeHz": 20,
+    "decayMs": 180,
+    "scale": 1.1,
+    "particles": 10,
+    "speed": 120,
+    "lifeMs": 250,
+    "easing": "easeOut",
+    "volume": 0.5,
+    "pitch": 1,
+    "haptic": 0.3,
+    "combo": 1.2
+  },
+  "enabled": {
+    "hitStop": true,
+    "shake": true,
+    "scale": true,
+    "particles": true,
+    "audio": false,
+    "haptic": false
+  }
+}

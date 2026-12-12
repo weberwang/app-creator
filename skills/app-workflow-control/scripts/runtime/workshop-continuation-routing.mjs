@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { STAGES } from './constants.mjs';
+import { GAME_STACKS, STAGES } from './constants.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { loadWork } from './workflow.mjs';
 import { advanceProjectReviewStage } from './project-review-card.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { workshopReviewText } from './workshop-handoff-text.mjs';
+import { readReferenced } from './stage5-review-records.mjs';
 import {
   ackWorkshopContinuationOpened, beginWorkshopContinuationDelivery, claimWorkshopContinuation, finishWorkshopContinuationDelivery,
   readWorkshopContinuation, readWorkshopContinuationForSource, recordWorkshopContinuation, registerWorkshopContinuation, workshopContinuationTools,
@@ -211,8 +212,15 @@ export function restoreWorkshopContinuation(name, output) {
     ...(workshopContinuation && { workshopContinuation }) } };
 }
 
+/** 只有精修稿确认后才按本轮清单决定是否继续角色设定。 */
+function nextAfterRefinement(repo, source) {
+  const decision = JSON.parse(readReferenced(repo, source, '最终画面决定', 1024 * 1024).bytes);
+  const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '最终画面清单', 1024 * 1024).bytes);
+  return manifest.hasCharacters === true ? 'global-character-design' : 'global-visual-baseline';
+}
+
 /** 保留可并行的同阶段工作，只拦截跳过现有门禁和越相位的关联。 */
-function canAdvance(entry, candidate, sameWork, visualRoute) {
+function canAdvance(entry, candidate, sameWork, target, repo) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
   if (entry.intent === 'revise') return sameWork && entry.node === candidate;
@@ -220,10 +228,15 @@ function canAdvance(entry, candidate, sameWork, visualRoute) {
   if (phaseStep < 0 || phaseStep > 1) return false;
   if (entry.intent === 'advance') {
     if (fromKind === 'decomposition') return sameWork && toVisual === 'V3' && toKind === 'layout';
-    if (fromKind === 'global-style') return sameWork && toKind === 'global-visual-baseline';
+    if (fromKind === 'global-style') {
+      return sameWork && toKind === (GAME_STACKS.includes(target.stack) ? 'global-style-sketches' : 'global-visual-baseline');
+    }
+    if (fromKind === 'global-style-sketches') return sameWork && toKind === 'global-style-refinement';
+    if (fromKind === 'global-style-refinement') return sameWork && toKind === nextAfterRefinement(repo, entry.source);
+    if (fromKind === 'global-character-design') return sameWork && toKind === 'global-visual-baseline';
     if (fromKind === 'sketch') return sameWork && toVisual === 'V2' && toKind === 'formal-design';
   }
-  if (sameWork && visualRoute && fromVisual && toVisual) return Number(toVisual[1]) - Number(fromVisual[1]) <= 1
+  if (sameWork && target.visual && fromVisual && toVisual) return Number(toVisual[1]) - Number(fromVisual[1]) <= 1
     && Number(toVisual[1]) >= Number(fromVisual[1]) && (entry.node !== candidate || entry.intent === 'task');
   return !sameWork || entry.node !== candidate || entry.intent === 'task';
 }
@@ -275,7 +288,7 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
   const candidate = { receiptId: randomUUID(), workItemPath: targetPath, node, uri, title: value.title ?? value.scopeName ?? '下一审阅' };
   const state = await recordWorkshopContinuation(root, { ...previous, workItemPath: sourcePath, status: 'review-ready', receipt: candidate }, {
     verifyReceipt: ({ current, entry }) => current.work.projectId === target.projectId && current.work.stack === target.stack
-      && canAdvance(entry, node, sourcePath === targetPath, Boolean(target.visual)),
+      && canAdvance(entry, node, sourcePath === targetPath, target, root),
   }, signal);
   if (state.receipt?.node !== node || state.receipt.workItemPath !== targetPath) throw new WorkflowError('此续作已绑定另一张审阅卡');
   const continuationReceipt = { projectPath: root, workItemPath: sourcePath, requestId: previous.requestId, receiptId: state.receipt.receiptId };

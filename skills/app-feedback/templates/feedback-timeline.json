@@ -1,0 +1,10 @@
+{
+  "event": "hit",
+  "endMs": 250,
+  "tracks": [
+    { "channel": "hitStop", "startMs": 0, "durationMs": 40 },
+    { "channel": "scale", "startMs": 0, "durationMs": 120 },
+    { "channel": "shake", "startMs": 10, "durationMs": 180 },
+    { "channel": "particles", "startMs": 0, "durationMs": 250 }
+  ]
+}

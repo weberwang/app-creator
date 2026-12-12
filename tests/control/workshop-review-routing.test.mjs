@@ -15,8 +15,8 @@ import { createFixture, frozenReview, put, putJson, readWork, projectGrillingFix
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 审阅令牌全部写入当前测试项目，避免与已运行插件共享状态。 */
-async function fixture(t, type) {
-  const result = await createFixture({ type });
+async function fixture(t, type, stack) {
+  const result = await createFixture({ type, stack });
   for (const name of ['STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR', 'STAGE5_REVIEW_TOKENS_DIR',
     'WORKSHOP_CONTINUATION_STATE_DIR']) {
     const previous = process.env[name];
@@ -176,7 +176,7 @@ test('正式基线选稿返修沿用同一节点，下一卡确认打开后才�
     items: [{ id: 'selected', title: '当前代表方案', artifacts: [await frozenReview(repo, draft)] }] };
   const args = { workItemPath: workPath, manifestPath };
   await putJson(repo, manifestPath, manifest);
-  const shown = await callStage5ReviewTool(repo, 'show_workflow_evidence_review', args);
+  const shown = await callStage5ReviewTool(repo, 'show_art_review', args);
   const submitted = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: shown.token, decision: 'REJECTED', feedback: '调整视觉层级' });
   const wrapped = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: submitted });
   const { projectPath, workItemPath, requestId, message } = wrapped.structuredContent.workshopContinuation;
@@ -186,20 +186,68 @@ test('正式基线选稿返修沿用同一节点，下一卡确认打开后才�
   const restoredFromEditor = await prepareWorkshopContinuation({ snapshot: submitted, scope: { view: 'stage5-review.html' } },
     wrapped.structuredContent.handoffText, () => true);
   assert.equal(restoredFromEditor.requestId, requestId);
-  const restored = restoreWorkshopContinuation('show_workflow_evidence_review', { structuredContent: submitted });
+  const restored = restoreWorkshopContinuation('show_art_review', { structuredContent: submitted });
   assert.equal(restored.structuredContent.workshopContinuation.requestId, requestId);
   const id = { projectPath, workItemPath, requestId };
   const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId });
   assert.equal(claim.intent, 'revise');
   assert.deepEqual(claim.source, submitted.decisionRef);
   await putJson(repo, manifestPath, { ...manifest, title: '已修改的全局视觉基线' });
-  const revision = await callStage5ReviewTool(repo, 'show_workflow_evidence_review', args);
+  const revision = await callStage5ReviewTool(repo, 'show_art_review', args);
   const previous = { workItemPath, requestId, claimId: claim.claimId };
-  const response = await attachWorkshopContinuationReceipt(repo, 'show_workflow_evidence_review', args, previous,
+  const response = await attachWorkshopContinuationReceipt(repo, 'show_art_review', args, previous,
     { _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: revision });
   const receipt = response.structuredContent.continuationReceipt;
   assert.equal((await callWorkshopContinuation('read_workshop_continuation', id)).status, 'review-ready');
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
+});
+
+test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角色卡', async (t) => {
+  const { repo, workPath } = await fixture(t, 'FOUNDATION', 'phaser');
+  const scope = { projectPath: repo, workItemPath: workPath };
+  /** 使用隔离决定文件覆盖交接路由；卡片工件和人工决定另由审阅工具测试验证。 */
+  async function claimReview(kind, name, record) {
+    const decision = record?.decision ?? 'APPROVED';
+    const path = await putJson(repo, `proposal/${name}.json`, { decision, ...record });
+    const decisionRef = await frozenReview(repo, path);
+    const { structuredContent } = await attachWorkshopContinuation('submit_stage5_review', {}, {
+      structuredContent: { ...scope, kind, decision, decisionRef },
+    });
+    const { requestId } = structuredContent.workshopContinuation;
+    const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId });
+    return { previous: { workItemPath: workPath, requestId, claimId: claim.claimId }, instruction: claim.instruction };
+  }
+  /** 模拟审阅工具成功准备的新卡快照，核对交接层允许的目标。 */
+  function receive(previous, kind) {
+    return attachWorkshopContinuationReceipt(repo, 'show_art_review', scope, previous, {
+      _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: { ...scope, stage: '4', kind, decision: 'PENDING', token: 'p'.repeat(32) },
+    });
+  }
+  const style = await claimReview('global-style', 'style');
+  assert.match(style.instruction, /三张低细节草图.*颜色效果.*场景氛围.*角色第一印象.*show_art_review/u);
+  await assert.rejects(receive(style.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
+  assert.ok((await receive(style.previous, 'global-style-sketches')).structuredContent.continuationReceipt);
+
+  const selection = await claimReview('global-style-sketches', 'selection', { selectedId: 'B', feedback: '加深远景' });
+  assert.match(selection.instruction, /selectedId.*feedback.*选中草图原图.*细化.*global-style-refinement/u);
+  await assert.rejects(receive(selection.previous, 'global-character-design'), /尚未核实下一张审阅卡/);
+  await assert.rejects(receive(selection.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
+  assert.ok((await receive(selection.previous, 'global-style-refinement')).structuredContent.continuationReceipt);
+  const revision = await claimReview('global-style-refinement', 'revision', { decision: 'REJECTED' });
+  assert.match(revision.instruction, /上一版精修图.*reviewId/u);
+  assert.ok((await receive(revision.previous, 'global-style-refinement')).structuredContent.continuationReceipt);
+  for (const hasCharacters of [true, false]) {
+    const manifestPath = await putJson(repo, `proposal/refined-${hasCharacters}.json`, { hasCharacters });
+    const refined = await claimReview('global-style-refinement', `final-${hasCharacters}`, { manifestRef: await frozenReview(repo, manifestPath) });
+    assert.match(refined.instruction, /游戏设计文档.*精修原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致/u);
+    const allowed = hasCharacters ? 'global-character-design' : 'global-visual-baseline';
+    const skipped = hasCharacters ? 'global-visual-baseline' : 'global-character-design';
+    await assert.rejects(receive(refined.previous, skipped), /尚未核实下一张审阅卡/);
+    assert.ok((await receive(refined.previous, allowed)).structuredContent.continuationReceipt);
+  }
+  const characters = await claimReview('global-character-design', 'character-sheet');
+  assert.match(characters.instruction, /全套角色设定/);
+  assert.ok((await receive(characters.previous, 'global-visual-baseline')).structuredContent.continuationReceipt);
 });
 
 test('纯返修无账本，风格专项只保存授权的执行参数', async (t) => {

@@ -5,6 +5,8 @@ description: "按已确认的玩法规则实现游戏状态、输入响应、实
 
 # 游戏玩法实现
 
+涉及连续输入或重放时，固定初态、种子和逻辑时钟，按序记录输入、权威状态与反馈事件。以不同渲染帧率回放同一输入，比较首次分歧；暂停、切后台或重连后核对是否漏发或重复结算。
+
 游戏大场景与长流程按[分批生产](../app-domain-toolkit/references/incremental-production.md#game-progression)将区域、玩法状态和连续玩家步骤关联至已有规则和用例；每批验证本批路径、受影响邻区及已有内容衔接，按实际成本复用后期状态复现能力，最终正式组合重验必要完整路径与状态转移。业务状态不等于开发单元或视觉目标状态。
 
 将批准的玩法规则转成权威、可读、可测试的游戏状态与事件行为，保持输入、判定、反馈和存档之间一致。
@@ -46,7 +48,4 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 
 ## 当前技术栈的原生流程
 
-先根据仓库实际依赖与项目配置确认当前 `app-stack-*`，再打开同目录的 [native-adapters.json](native-adapters.json)。按 `when` 选择 `mode`，从 `path` 指向的本栈原生手册中定位 `section` 章节，只读取该模式及其明确需要的脚本、模板和校验器；同栈同能力的多个模式在同一本手册内维护。
-使用共用读取工具：`node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-gameplay-development [sourceSkill]`。单模式可省略来源，多模式必须指定清单中的 `sourceSkill`；输出所选章节、直接公共依赖及按需资源路径，不递归加载其他模式。维护本技能仓库时将 `.agents/skills/` 换为 `skills/`。
-若 manifest 未列当前栈，继续使用该栈 `app-stack-*` 中的原生规范/索引及适用公共流程；这本身不代表能力缺失。仅当已声明并选中的原生手册或模式章节未随安装提供时才报告阻断。公共工作流只在 `sharedWorkflows[].stacks` 包含当前栈时读取；`onDemand: true` 的参考按当前任务选择，读取器仅列出路径。不要加载其他栈模式或臆造接口；栈未确认且会影响实现时先澄清。
-
+按实际栈和 [native-adapters.json](native-adapters.json) 的 when 选模式。运行 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-gameplay-development [sourceSkill]`，多模式指定 sourceSkill。只读适用章节和依赖，未列栈沿用本栈规范，选中资料缺失才阻断。

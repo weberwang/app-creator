@@ -1,6 +1,6 @@
 interface:
   display_name: "游戏与应用汁水设计"
-  short_description: "自主选择交互特效，判断设计稿、图片与 V1–V5 流程需求，增强游戏及应用反馈。"
-  default_prompt: "使用 $app-feedback，检查当前技术栈、事件与资源，自主选择要添加或调整的特效，分别判断是否需要新设计稿、新图片及适用的 V1–V5 范围，按现有门禁实施并交付可验证结果。"
+  short_description: "诊断游戏手感，设计反馈节奏，对比调参效果，验证游戏与应用交互反馈。"
+  default_prompt: "使用 $app-feedback 检查当前事件与资源，定位手感或交互反馈问题，按需调参并验证结果。"
 policy:
   allow_implicit_invocation: true

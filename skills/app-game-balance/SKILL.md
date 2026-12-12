@@ -5,6 +5,8 @@ description: "建立可检查的游戏数值模型，分析成长、资源循环
 
 # 游戏数值与经济
 
+比较改动时固定初始资源与随机种子，分别回放保守、常规和高消耗策略。一次只改变一个参数，记录首次资源枯竭、达成目标的轮次和剩余库存。随机结果用多种子复算并报告分布，区分单次极端值与系统性失衡。
+
 将游戏数值设计变成显式公式、约束和可复算情景，避免孤立调参破坏成长节奏、资源循环或公平性。
 
 需要独立委派数值设计且宿主提供 `game_designer` 时，交接已定玩法、参数来源、代表情景和验收指标。策划交付可复算的模型及调整建议，规则变更沿现有[产品与游戏策划](../app-product-planning/SKILL.md)流程确定。
@@ -64,7 +66,4 @@ node skills/app-game-balance/examples/arena/game.mjs --scenario buy --config ski
 
 ## 当前技术栈的原生流程
 
-先根据仓库实际依赖与项目配置确认当前 `app-stack-*`，再打开同目录的 [native-adapters.json](native-adapters.json)。按 `when` 选择 `mode`，从 `path` 指向的本栈原生手册中定位 `section` 章节，只读取该模式及其明确需要的脚本、模板和校验器；同栈同能力的多个模式在同一本手册内维护。
-使用共用读取工具：`node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-game-balance [sourceSkill]`。单模式可省略来源，多模式必须指定清单中的 `sourceSkill`；输出所选章节、直接公共依赖及按需资源路径，不递归加载其他模式。维护本技能仓库时将 `.agents/skills/` 换为 `skills/`。
-若 manifest 未列当前栈，继续使用该栈 `app-stack-*` 中的原生规范/索引及适用公共流程；这本身不代表能力缺失。仅当已声明并选中的原生手册或模式章节未随安装提供时才报告阻断。公共工作流只在 `sharedWorkflows[].stacks` 包含当前栈时读取；`onDemand: true` 的参考按当前任务选择，读取器仅列出路径。不要加载其他栈模式或臆造接口；栈未确认且会影响实现时先澄清。
-
+按实际栈和 [native-adapters.json](native-adapters.json) 的 when 选模式。运行 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-game-balance [sourceSkill]`，多模式指定 sourceSkill。只读适用章节和依赖，未列栈沿用本栈规范，选中资料缺失才阻断。

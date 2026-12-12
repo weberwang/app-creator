@@ -1,0 +1,35 @@
+<style>
+  .stage4-art-progress { margin: 16px 0 20px; }
+  .stage4-art-progress h2 { margin: 0 0 8px; font-size: 1rem; }
+  .stage4-art-progress ol { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .stage4-art-progress li { flex: 1 1 140px; padding: 8px 10px; border: 1px solid GrayText; border-radius: 6px; }
+  .stage4-art-progress li[aria-current="step"] { border-color: Highlight; outline: 1px solid Highlight; }
+  .stage4-art-progress span { display: block; color: GrayText; font-size: .8rem; }
+</style>
+<script>
+  /** 根据当前实际卡片和决定，标识全局美术设定的五个步骤。 */
+  function renderStage4ArtProgress(container, phase, decision, hasCharacters) {
+    if (!phase) { container.hidden = true; return; }
+    const labels = ['确定风格', '生成三张风格草图', '调整草图', '塑造游戏角色', '调整角色设定'];
+    const current = phase === 'style' ? 0 : phase === 'sketches' ? 1 : phase === 'refinement' ? 2 : 4;
+    const approved = decision === 'APPROVED';
+    const title = document.createElement('h2');
+    title.textContent = '全局美术设定';
+    const list = document.createElement('ol');
+    for (const [index, label] of labels.entries()) {
+      const item = document.createElement('li');
+      const name = document.createElement('strong');
+      const status = document.createElement('span');
+      name.textContent = label;
+      // 角色是否存在尚未确定时，避免提前声称角色步骤已跳过。
+      status.textContent = index >= 3 && hasCharacters === false ? '不适用'
+        : index < current || (index === current && approved) ? '已完成'
+          : index === current ? '进行中' : index >= 3 && hasCharacters !== true ? '有角色时进行' : '待进行';
+      if (index === current && !approved) item.setAttribute('aria-current', 'step');
+      item.append(name, status);
+      list.append(item);
+    }
+    container.replaceChildren(title, list);
+    container.hidden = false;
+  }
+</script>

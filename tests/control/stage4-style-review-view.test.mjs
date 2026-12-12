@@ -40,11 +40,13 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
     URL, document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
   });
-  const [shell, tabs] = await Promise.all([
+  const [shell, tabs, progress] = await Promise.all([
     readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8'),
     readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../skills/app-workflow-control/assets/stage4-art-progress.html', import.meta.url), 'utf8'),
   ]);
   const html = shell.replace('<!-- WORKSHOP_REVIEW_TABS -->', () => `<script>${tabs}</script>`)
+    .replace('<!-- STAGE4_ART_PROGRESS -->', () => progress)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', () => `<script>
       function renderWorkshopReviewMarkdown(node, html, fallback) {
         if (typeof html === 'string') node.innerHTML = html;
@@ -104,6 +106,12 @@ test('游戏展示确定的整套方案并直接确认，忽略旧的预览选�
   const state = sample({ previewChoice: { styleId: 'style-6', presentationId: 'board', paletteId: 'palette-2' } });
   await open(instance, state);
   assert.equal(instance.getNode('game-plan').hidden, false);
+  const progress = instance.getNode('stage4-art-progress');
+  assert.equal(progress.hidden, false);
+  assert.deepEqual(progress.children[1].children.map((item) => item.children[0].textContent),
+    ['确定风格', '生成三张风格草图', '调整草图', '塑造游戏角色', '调整角色设定']);
+  assert.equal(progress.children[1].children[0].children[1].textContent, '进行中');
+  assert.equal(progress.children[1].children[3].children[1].textContent, '有角色时进行');
   assert.equal(instance.getNode('group-panel').hidden, true);
   assert.equal(instance.getNode('group-tabs').hidden, true);
   assert.equal(instance.getNode('review-selection').hidden, true);
@@ -283,6 +291,7 @@ test('App 卡片使用三列图集显示九种预设并提交到对应工具', a
   const instance = await panel(view);
   await open(instance, state);
   assert.equal(instance.getNode('review-selection').hidden, false);
+  assert.equal(instance.getNode('stage4-art-progress').hidden, true);
   const grid = instance.getNode('style-grid');
   assert.equal(grid.children.length, 9);
   assert.equal(grid.style['--style-atlas'], 'url("data:image/webp;base64,BAUG")');

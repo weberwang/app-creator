@@ -17,13 +17,7 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 
 ## 仅做动作设计
 
-游戏启动、关卡切换或资源等待需要定制加载动效时，按[游戏加载动画设计](references/game-loading-animation.md)从游戏元素生成分镜，按项目全局视觉基线确定画风，并用加载状态定义进度与收尾。需要制作和接入时沿用本技能的资产模式与现有模块阶段。
-
-用户只要求构思、评审或交付动作方案时，先查阅已有玩法状态、事件与美术基线。由目标感受推导关键姿态、空间路径、阶段节奏和连接条件，再安排时间轴。帧动画按适用的[意图推导方法](../app-domain-toolkit/references/frame-reference-intent-driven-design.md)与分类参考细化；其他路线只在项目约束影响设计时查阅对应技术栈规范。
-
-交付可供制作的动作规格，包括玩法目的与表现意图、起止状态、关键姿态与阶段时长、已有输入/生效/取消/衔接窗口、设计取舍、待决规则和可观察的人工检查点。采用帧动画的多段攻击另按[多段攻击的输入窗口与分岔](../app-domain-toolkit/references/frame-reference-action-timing.md#多段攻击的输入窗口与分岔)记录各条路径。将已有规则与建议值分开记录；玩法规则新增或变更交[玩法／系统策划](../app-product-planning/SKILL.md)明确，再按[游戏玩法工作项](../app-gameplay-development/SKILL.md)接入。缺失且无法推导的玩法条件只阻塞受影响的动作。
-
-有现行工作项时复用其设计工件，独立设计请求可直接交付方案。本分支在交付规格后结束。后续若进入制作，沿用原生流程对当前方案的确认要求及有效确认记录。
+按[动作设计交接](references/task-details.md#动作设计交接)给出动作分段、节奏、事件、循环和中断条件，交代与玩法及绑定的接口。仅设计时不改运行资产。
 
 ## 制作、接入与技术管线
 
@@ -53,10 +47,6 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 
 ## 当前技术栈的原生流程
 
-先根据仓库实际依赖与项目配置确认当前 `app-stack-*`，再打开同目录的 [native-adapters.json](native-adapters.json)。按 `when` 选择 `mode`，从 `path` 指向的本栈原生手册中定位 `section` 章节，只读取该模式及其明确需要的脚本、模板和校验器；同栈同能力的多个模式在同一本手册内维护。
-
 Three.js 的二维位图序列（包括采用 billboard 表现的角色）选择逐帧模式。三维骨骼动画（包括带蒙皮和动画片段的 GLB）按[三维模型与关卡管线](../app-stack-threejs/references/native-contracts.md#mode-threejs-game-model-pipeline--模型接入与优化)交接并用 `AnimationMixer` 接入。读取该模式使用 `node .agents/skills/app-skill-runtime/read-native-mode.mjs threejs app-3d-asset-pipeline threejs-game-model-pipeline`。
 
-使用共用读取工具：`node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-animation [sourceSkill]`。单模式可省略来源，多模式必须指定清单中的 `sourceSkill`；输出所选章节、直接公共依赖及按需资源路径，不递归加载其他模式。维护本技能仓库时将 `.agents/skills/` 换为 `skills/`。
-若 manifest 未列当前栈，继续使用该栈 `app-stack-*` 中的原生规范/索引及适用公共流程；这本身不代表能力缺失。仅当已声明并选中的原生手册或模式章节未随安装提供时才报告阻断。公共工作流只在 `sharedWorkflows[].stacks` 包含当前栈时读取；`onDemand: true` 的参考按当前任务选择，读取器仅列出路径。不要加载其他栈模式或臆造接口；栈未确认且会影响实现时先澄清。
-
+按实际栈和 [native-adapters.json](native-adapters.json) 的 when 选模式。运行 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-animation [sourceSkill]`，多模式指定 sourceSkill。只读适用章节和依赖，未列栈沿用本栈规范，选中资料缺失才阻断。

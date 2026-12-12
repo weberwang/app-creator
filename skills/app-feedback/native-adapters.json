@@ -86,6 +86,36 @@
   },
   "sharedWorkflows": [
     {
+      "id": "game-feel",
+      "path": "references/game-feel.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],
+      "onDemand": true
+    },
+    {
+      "id": "genre-feedback",
+      "path": "references/genre-feedback.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],
+      "onDemand": true
+    },
+    {
+      "id": "feedback-tuning",
+      "path": "references/feedback-tuning.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],
+      "onDemand": true
+    },
+    {
+      "id": "native-tuning",
+      "path": "references/native-tuning.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],
+      "onDemand": true
+    },
+    {
+      "id": "feedback-validation",
+      "path": "references/feedback-validation.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],
+      "onDemand": true
+    },
+    {
       "id": "app-audio",
       "path": "../app-domain-toolkit/references/app-audio.md",
       "stacks": ["flutter", "expo", "esp32", "taro"],

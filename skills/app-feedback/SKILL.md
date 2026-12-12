@@ -1,21 +1,23 @@
 ---
 name: app-feedback
-description: "在游戏与应用的模块实现中设计和验证交互反馈，整合动态表现、文案、可访问性与运行边界。"
+description: "设计与验证游戏手感、汁水、打击感及应用交互反馈，诊断响应与节奏，调校动效、声音和触觉。"
 ---
 
 # 游戏与应用汁水设计
 
-为游戏与应用的关键事件设计可感知、可信且不过载的反馈，使玩家或用户能理解“我做了什么、系统收到什么、最终发生什么”。详细的事件建模、通道预算、并发打断、异步真实性与验证方法统一见[游戏与应用共用的交互反馈规范](references/interaction-feedback.md)。
+按[共用反馈规范](references/interaction-feedback.md)区分输入、确认和结果。普通应用沿用业务反馈流程。
 
-执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
+游戏手感先查[诊断与时间轴](references/game-feel.md)，按需选[类型组合](references/genre-feedback.md)。对比参数用[调参工作台](references/feedback-tuning.md)，项目内切换看[原生接入](references/native-tuning.md)，分析延迟、重复与帧时间看[实测验证](references/feedback-validation.md)。
+
+执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。
 
 涉及用户可见文案时，先读取[通用文案原则](../app-domain-toolkit/references/ui-copy-principles.md)，再设计反馈中的动作与状态表达。
 
 ## 输入
 
-游戏反馈需要新增或修改音效时，向 [app-audio](../app-audio/SKILL.md) 交接事件及触发参数，按[音效设计与生产](../app-audio/references/sfx-production.md#design)确定分层、受控变体与混音关系，并按[情境试听返修](../app-audio/references/sfx-production.md#audition)检查连续操作和真实组合。反馈编排负责语义和同步，音频服务保持播放实例与生命周期的唯一控制权；纯声音任务沿用非视觉分流。
+制作游戏声音时向 [app-audio](../app-audio/SKILL.md) 交接事件与参数，按[音效设计](../app-audio/references/sfx-production.md#design)和[情境试听](../app-audio/references/sfx-production.md#audition)验证连续操作。反馈负责同步，音频服务独占播放生命周期；纯声音任务走非视觉流程。
 
-非游戏 App 的声音反馈仅按已确认需求接入，按[App 音频工作流](../app-domain-toolkit/references/app-audio.md)明确触发、限频、静音、取消和替代反馈，不默认给每个控件配音。内容播放、录音与语音按业务会话管理；共享服务可复用，业务状态不以声音是否播放作为依据，平台通知不由页面提示音代替。
+非游戏应用仅按已确认需求接入[应用音频](../app-domain-toolkit/references/app-audio.md)，明确限频、静音、取消与替代线索。录音、播放及语音按业务会话管理，业务状态独立于声音，保留平台通知职责。
 
 - 交互流程和事件列表；目标端及无障碍要求；现有动画/音效/震动资源；输入频率、性能和显示预算。
 
@@ -55,11 +57,8 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 
 ## 交付
 
-- 按[三项最小约定](../app-creator-workflow/references/output-files.md#每项任务的最小约定)交付本次反馈结果、相关路径及验证结论。仅在实际变化时补反馈事件、表现路线、通道／并发、异步恢复或接入事实，沿用现有计划或矩阵；显示与听感等人工待确认项如实说明，不为每个反馈调整重建完整矩阵或额外文档。
+- 按[三项最小约定](../app-creator-workflow/references/output-files.md#每项任务的最小约定)交付结果、路径与验证结论。沿用原记录，只补变化的事件、通道、并发与恢复规则，标明人工待验项。
 
 ## 当前技术栈的原生流程
 
-先根据仓库实际依赖与项目配置确认当前 `app-stack-*`，再打开同目录的 [native-adapters.json](native-adapters.json)。按 `when` 选择 `mode`，从 `path` 指向的本栈原生手册中定位 `section` 章节，只读取该模式及其明确需要的脚本、模板和校验器；同栈同能力的多个模式在同一本手册内维护。
-使用共用读取工具：`node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-feedback [sourceSkill]`。单模式可省略来源，多模式必须指定清单中的 `sourceSkill`；输出所选章节、直接公共依赖及按需资源路径，不递归加载其他模式。维护本技能仓库时将 `.agents/skills/` 换为 `skills/`。
-若 manifest 未列当前栈，继续使用该栈 `app-stack-*` 中的原生规范/索引及适用公共流程；这本身不代表能力缺失。仅当已声明并选中的原生手册或模式章节未随安装提供时才报告阻断。公共工作流只在 `sharedWorkflows[].stacks` 包含当前栈时读取；`onDemand: true` 的参考按当前任务选择，读取器仅列出路径。不要加载其他栈模式或臆造接口；栈未确认且会影响实现时先澄清。
-
+按实际栈和 [native-adapters.json](native-adapters.json) 的 when 选模式。运行 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-feedback [sourceSkill]`，多模式指定 sourceSkill。只读适用章节和依赖，未列栈沿用本栈规范，选中资料缺失才阻断。

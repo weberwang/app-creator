@@ -1,6 +1,6 @@
 /** 检查自然语言路由用例及已安装的技能入口，语义选择由实际代理单独评估。 */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
@@ -19,6 +19,14 @@ function validateCases() {
   assert.equal(new Set(cases.map(({ id }) => id)).size, cases.length);
   assert.deepEqual(new Set(cases.map(({ kind }) => kind)), new Set(kinds));
   assert.deepEqual(new Set(cases.flatMap(({ expected }) => expected.stack ?? [])), new Set(STACKS));
+  // 统计实际主责和协作入口，技术栈、编排与控制能力通常不承担业务主责。
+  const referenced = new Set(cases.flatMap(({ expected }) => [expected.primary, ...expected.required].filter(Boolean)));
+  // 栈由 stack 字段单独评分，避免要求预测者再把同一技术栈列为协作者。
+  for (const { expected } of cases) if (expected.stack) referenced.add(`app-stack-${expected.stack}`);
+  const skillDirs = readdirSync(join(SOURCE_ROOT, 'skills'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(SOURCE_ROOT, 'skills', entry.name, 'SKILL.md')))
+    .map(({ name }) => name);
+  for (const name of skillDirs) assert.ok(referenced.has(name), `${name} 缺少主责或协作用例`);
   for (const { id, kind, stacks, evidence, prompt, expected } of cases) {
     const { stack, mode, primary, required, excluded } = expected;
     assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)+$/);
@@ -28,17 +36,18 @@ function validateCases() {
     if (kind === 'none') {
       assert.deepEqual([stack, mode, primary, required], [null, 'direct', null, []], `${id} 应直接处理`);
     } else if (stack === null) {
-      // 独立素材任务可使用已安装的公共技能，无需为素材推断引擎。
+      // 离线减面随三维栈安装，但输入文件本身不决定引擎；下方仍检查实际安装产物。
       assert.equal(mode, 'direct');
-      assert.ok([primary, ...required].every((name) => COMMON_SKILLS.includes(name)), `${id} 需要公共能力`);
+      assert.ok([primary, ...required].every((name) => COMMON_SKILLS.includes(name) || name === 'app-meshoptimize'), `${id} 需要独立能力`);
     } else {
       assert.ok(stacks.includes(stack), `${id} 的目标栈须已安装`);
-      assert.ok(['light', 'standard'].includes(mode) && primary, `${id} 缺少编排模式或主能力`);
+      const standaloneModel = primary === 'app-3d-modeling' && mode === 'direct';
+      assert.ok((standaloneModel || ['light', 'standard'].includes(mode)) && primary, `${id} 缺少编排模式或主能力`);
     }
     const capabilities = [...(primary ? [primary] : []), ...required, ...excluded];
     assert.equal(new Set(capabilities).size, capabilities.length, `${id} 重复声明能力或期望互斥`);
     for (const capability of capabilities) {
-      assert.match(capability, /^app-[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      assert.match(capability, /^(?:app-[a-z0-9]+(?:-[a-z0-9]+)*|grilling)$/);
       assert.ok(existsSync(join(SOURCE_ROOT, 'skills', capability, 'SKILL.md')), `${id} 引用未知能力 ${capability}`);
     }
     if (kind === 'combo') assert.ok(required.length > 0, `${id} 缺少必须协作的能力`);
@@ -75,18 +84,28 @@ async function checkInstalledCapabilities(root, { stack, primary, required, nati
     }
     return;
   }
+  assert.ok(existsSync(join(root, `app-stack-${stack}/SKILL.md`)), `未安装技术栈入口 ${stack}`);
   const profile = JSON.parse(readFileSync(join(root, `app-stack-${stack}/profile.json`), 'utf8'));
   const { loadNativeMode } = await import(pathToFileURL(join(root, 'app-skill-runtime/read-native-mode.mjs')).href);
   for (const capability of [primary, ...required]) {
     assert.ok(existsSync(join(root, capability, 'SKILL.md')), `缺少已安装技能 ${capability}`);
+    // 技术栈入口本身不经过公共能力适配器。
+    if (capability === `app-stack-${stack}`) continue;
     // 按源清单区分跨栈方法，避免安装产物漏发适配文件时误跳过原生模式检查。
-    if (COMMON_SKILLS.includes(capability) && !existsSync(join(SOURCE_ROOT, 'skills', capability, 'native-adapters.json'))) continue;
+    const hasAdapter = existsSync(join(SOURCE_ROOT, 'skills', capability, 'native-adapters.json'));
+    if (COMMON_SKILLS.includes(capability) && !hasAdapter) continue;
     assert.ok(profile.capabilitySkills.includes(capability), `${stack} 未声明能力 ${capability}`);
-    // 3D 场景工作流在自身入口按步骤交接给已选择的栈，无需原生模式读取器。
-    if (capability === 'app-3d-scene-workflow') continue;
+    // 没有适配清单的专项入口直接按已选栈交接，仍验证技能已分发。
+    if (!hasAdapter) continue;
     const manifest = JSON.parse(readFileSync(join(root, capability, 'native-adapters.json'), 'utf8'));
+    const sourceManifest = JSON.parse(readFileSync(join(SOURCE_ROOT, 'skills', capability, 'native-adapters.json'), 'utf8'));
     const modes = manifest.adapters[stack];
-    assert.ok(modes?.length, `${stack}/${capability} 缺少原生模式`);
+    // 该栈未声明原生模式时沿用公共流程和技术栈入口，不能虚构模式或跳过指定的原生资料。
+    if (!sourceManifest.adapters[stack]?.length) {
+      assert.ok(capability !== primary || !nativeReference, `${stack}/${capability} 未声明所需原生资料`);
+      continue;
+    }
+    assert.ok(modes?.length, `${stack}/${capability} 缺少已声明的原生模式`);
     for (const { sourceSkill } of modes) {
       const result = loadNativeMode({ stack, capability, sourceSkill, skillsRoot: root });
       assert.equal(result.sourceSkill, sourceSkill);

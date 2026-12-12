@@ -38,9 +38,9 @@ style recipe 至少约定：
 
 ## 风格草图与选稿
 
-游戏图片路线按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)出三张风格草图，按反馈修订选中稿。候选保留主题贴合、受众适配、任务可读、观看舒适和美术完成度五项人工结果，未审为 NOT_RUN。选中稿与适用的角色设定经用户确认后，按[全局基线冻结规则](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#game-visual-freeze)冻结实际稿和制作规格，并保留原画、UI 提示词示例。
+游戏图片路线按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)出三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。按反馈细化选中原图，单独送审一张精修稿。最终代表稿确认时核对主题贴合、受众适配、任务可读、观看舒适和美术完成度，未审为 NOT_RUN。选中稿与适用的角色设定经用户确认后，按[全局基线冻结规则](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#game-visual-freeze)冻结实际稿和制作规格，并保留原画、UI 提示词示例。
 
-比较整体方向时，固定产品定位、任务、视口、状态和可比制作预算。每张提示词写明区分方向的可见特征，例如形体、材质或 UI 图形语言，使差异足以超出单独改色或改光照。可实现路线及判断依据写入风格规格。配色或渲染上的单项分歧只改对应维度，通过同条件预览交由用户人工判断。
+比较整体方向时，固定产品定位、任务、视口、状态和可比制作预算。阶段 4 的三张草图可通过不同冷暖、明暗和光照表现色彩与场景氛围，角色仅用整体形态和姿态体现气质。可实现路线及判断依据写入风格规格。配色或渲染上的单项分歧只改对应维度，通过同条件预览交由用户人工判断。
 
 3D 世界按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)完成人工确认空间依据，再按[生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)确定方向与模型依据。Flutter、Expo、Taro 默认按 [Figma App 流程](../../app-ui-layout/references/figma-app-design.md)先生成一张代表页效果图、人工选稿后忠实重建 Figma，按用户明确要求制作多方向，已有有效确认图可复用。ESP32 按硬件约束可采用同路。效果图不是正式整屏背景，重建预览未人工检查时不得登记视觉通过。
 

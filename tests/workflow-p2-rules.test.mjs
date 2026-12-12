@@ -38,8 +38,11 @@ test('Flutter 安装后的原生策划和布局入口保留增量范围与返修
 
   const layout = loadNativeMode({ skillsRoot, stack: 'flutter', capability: 'app-ui-layout' });
   const layoutSkill = read(layout.capabilityPath);
-  assert.match(layoutSkill, /有效的断点／内容矩阵、导航顺序和运行验证矩阵直接引用/);
-  assert.match(layoutSkill, /仅断点、内容适配、导航或输入发生实际变化时补充对应范围/);
+  // 入口拆分后同时验证安装副本的导航和目标章节，避免规则存在但无法从入口找到。
+  assert.ok(layoutSkill.includes('[布局与适配验证](references/task-details.md#布局与适配验证)'));
+  const layoutRules = extractMarkdownSection(read('app-ui-layout/references/task-details.md'), '布局与适配验证');
+  assert.match(layoutRules, /有效的断点／内容矩阵、导航顺序和运行验证矩阵直接引用/);
+  assert.match(layoutRules, /仅断点、内容适配、导航或输入发生实际变化时补充对应范围/);
   const review = extractMarkdownSection(read('app-asset-workflow/references/art-review.md'), '当前设计稿的单次用户视角审查');
   assert.match(review, /对本轮失败项和修改实际影响的操作、状态、语义与结构自主复验/);
   assert.match(review, /未经明确授权不得自动分析设计稿截图或运行截图/);

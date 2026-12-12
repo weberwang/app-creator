@@ -39,7 +39,7 @@ export const appWorkshopTools = [
   {
     name: SHOW_APP_WORKSHOP,
     title: '打开当前项目的工作流',
-    description: '在项目聊天中展示 App 制作工坊。读取项目工作项、八个阶段和已登记输出。',
+    description: '仅在用户要求总览或需要跨阶段查看、重置、平台操作时打开。单项审阅使用对应局部卡，阶段 4 图稿使用 show_art_review。',
     inputSchema: {
       type: 'object', required: ['projectPath'],
       properties: { projectPath: projectPathInput, workItemPath: workItemPathInput }, additionalProperties: false,
@@ -186,6 +186,11 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
   if (content.text.includes(markdownMarker)) {
     const markup = await readFile(new URL('../../assets/workshop-review-markdown.html', import.meta.url), 'utf8');
     content.text = content.text.replace(markdownMarker, () => markup);
+  }
+  const artProgressMarker = '<!-- STAGE4_ART_PROGRESS -->';
+  if (content.text.includes(artProgressMarker)) {
+    const progress = await readFile(new URL('../../assets/stage4-art-progress.html', import.meta.url), 'utf8');
+    content.text = content.text.replace(artProgressMarker, () => progress);
   }
   const marker = '<!-- WORKSHOP_REVIEW_TABS -->';
   if (content.text.includes(marker)) {

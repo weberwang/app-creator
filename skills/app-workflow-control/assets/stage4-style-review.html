@@ -113,6 +113,7 @@
     <article id="review" hidden>
       <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
       <h1 id="title">全局视觉风格审阅</h1>
+      <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
       <details class="research" id="research" aria-labelledby="research-title">
         <summary id="research-title">已有调研与参考</summary>
         <ul id="research-entries" class="research-list"></ul>
@@ -187,6 +188,7 @@
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
+  <!-- STAGE4_ART_PROGRESS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <script>
     'use strict';
@@ -498,6 +500,7 @@
       elements.summaryPresentation.textContent = snapshot.presentations.find(({ id }) => id === selectedPresentationId)?.label || '待选择';
       elements.summaryPalette.textContent = snapshot.palettes.find(({ id }) => id === selectedPaletteId)?.label || '待选择';
       elements.gamePlan.hidden = !isGame;
+      renderStage4ArtProgress(document.getElementById('stage4-art-progress'), isGame ? 'style' : null, snapshot.decision);
       elements.reviewSelection.hidden = isGame;
       elements.groupTabs.hidden = elements.groupPanel.hidden = isGame;
       if (isGame) renderGamePlan();

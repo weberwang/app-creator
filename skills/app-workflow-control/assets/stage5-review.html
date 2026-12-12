@@ -49,6 +49,7 @@
     <article id="review" hidden>
       <p id="stage" class="meta"></p>
       <h1 id="title">工作流审阅</h1>
+      <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
       <nav id="item-nav" class="item-nav" role="tablist" aria-label="审阅项"></nav>
       <section id="item-panel" class="item" aria-labelledby="item-title">
         <div class="item-heading">
@@ -78,7 +79,7 @@
         <ul id="artifacts" class="artifacts"></ul>
         <div id="tab-actions"></div>
       </section>
-      <label for="feedback">修改说明</label>
+      <label id="feedback-label" for="feedback">修改说明</label>
       <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       <footer class="workshop-review-submit">
         <div class="workshop-review-state" data-workshop-status="card">
@@ -90,6 +91,7 @@
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
+  <!-- STAGE4_ART_PROGRESS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <script>
     'use strict';
@@ -111,7 +113,8 @@
       selectionLabel: document.getElementById('selection-label'), selection: document.getElementById('selection'),
       selectionText: document.getElementById('selection-text'), selectionSummary: document.getElementById('selection-summary'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
-      feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
+      feedback: document.getElementById('feedback'), feedbackLabel: document.getElementById('feedback-label'),
+      approve: document.getElementById('approve'),
     };
     const pending = new Map();
     const images = new Map();
@@ -195,6 +198,10 @@
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
+      const artPhase = snapshot.kind === 'global-style-sketches' ? 'sketches'
+        : snapshot.kind === 'global-style-refinement' ? 'refinement'
+          : snapshot.kind === 'global-character-design' ? 'characters' : null;
+      renderStage4ArtProgress(document.getElementById('stage4-art-progress'), artPhase, snapshot.decision, snapshot.hasCharacters);
       const selectedItem = snapshot.items.find(({ id }) => id === selectedItemId);
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
       const mustSelect = !complete && !needsRevision && snapshot.mode === 'select-one' && !selectedItem;
@@ -204,9 +211,13 @@
             : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
               : mustSelect ? '选择一项后可确认。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
+      elements.feedbackLabel.textContent = artPhase === 'sketches' ? '细化意见（可选）'
+        : artPhase === 'refinement' ? '画面调整意见（可选）' : '修改说明';
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
-          : needsRevision ? '提交修改意见' : snapshot.mode === 'select-one' ? '确认所选' : '确认审阅';
+          : artPhase === 'sketches' ? (!selectedItem && needsRevision ? '退回重出草图' : '选中并细化')
+            : needsRevision ? '提交修改意见' : artPhase === 'refinement' ? '确认最终画面'
+              : artPhase === 'characters' ? '确认角色设定' : snapshot.mode === 'select-one' ? '确认所选' : '确认审阅';
       elements.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || mustSelect);
       elements.approve.hidden = complete && handoffSent;
       if (complete) elements.approve.setAttribute('data-workshop-handoff', '');
@@ -231,7 +242,16 @@
       elements.imageFrame.hidden = true;
       elements.imageActions.hidden = !item.hasImage;
       // 仅视觉方案图展示人工检查提示，避免影响其他类型的图片审阅。
-      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline'].includes(snapshot.kind);
+      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-style-refinement', 'global-character-design'].includes(snapshot.kind);
+      elements.visualChecks.textContent = snapshot.kind === 'global-character-design'
+        ? '请对照游戏文档核对角色是否齐全、全身是否完整可见，检查各图的画风是否与第 3 步确认的最终画面一致。'
+        : snapshot.kind === 'global-style-sketches'
+        ? snapshot.hasCharacters
+          ? '只看颜色效果、场景氛围和角色给你的第一印象。细节留到后续再调整。'
+          : '只看颜色效果和场景氛围。细节留到后续再调整。'
+        : snapshot.kind === 'global-style-refinement'
+          ? '请对照选中的草图和修改意见，检查色调、氛围和细化后的画面是否符合预期。需要调整时请填写意见，满意后确认最终画面。'
+          : '请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。';
       elements.imageRetry.hidden = true;
       elements.imageStatus.textContent = '';
       elements.imageDimensions.hidden = true;
@@ -361,7 +381,8 @@
       if (snapshot.decision !== 'PENDING') return handoff();
       if (tabEdits.pending()) return;
       const feedback = [tabEdits.feedback(), elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
-      const decision = feedback ? 'REJECTED' : 'APPROVED';
+      // 已选草图连同细化意见一并确认，未选且有意见则退回重出。
+      const decision = feedback && !(snapshot.kind === 'global-style-sketches' && selectedItemId) ? 'REJECTED' : 'APPROVED';
       if (decision === 'APPROVED' && snapshot.mode === 'select-one' && !selectedItemId) {
         elements.notice.textContent = '请先选择一项。';
         elements.notice.classList.toggle('error', true);
@@ -376,7 +397,8 @@
         const result = await request('tools/call', {
           name: 'submit_stage5_review',
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
-            ...(decision === 'APPROVED' && selectedItemId ? { selectedId: selectedItemId } : {}) },
+            ...(decision === 'APPROVED' && selectedItemId
+              ? { selectedId: selectedItemId } : {}) },
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;

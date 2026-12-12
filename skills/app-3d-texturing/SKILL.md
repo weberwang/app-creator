@@ -26,9 +26,7 @@ Meshy 游戏低模的两种贴图路线共用[第三张工坊审阅卡](../app-w
 
 ### Meshy 低模的本地 PBR 与法线贴图
 
-1. 读取[第二张工坊审阅卡](../app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)的确认结果，接收该版本的低模、展开后的 UV、材质槽和三角化基准。在版本化派生 `.blend` 中制作，几何、UV 和槽位结构沿用该版本。
-2. 使用本地材质工具按同一 UV 制作基础色、粗糙度、金属度及目标着色器所需的 PBR 通道。按材质分区制作高度细节，生成切线空间法线图，或用低模自身的程序凹凸材质进行同模烘焙。依据实际表面结构制作高度，避免把基础色明暗当作凹凸。法线制作以已确认的低模及其材质为输入。[Blender Bump 节点](https://docs.blender.org/manual/en/4.5/render/shader_nodes/vector/bump.html) · [烘焙与切线空间](https://docs.blender.org/manual/en/4.5/render/cycles/baking.html)
-3. 在正式低模上回贴检查纹理定位、UV 接缝、法线方向和目标着色器的通道约定。基础色按 sRGB，法线与标量按线性数据导出。送审时关联可编辑源、贴图文件和已确认的低模。
+按[低模回贴步骤](references/task-details.md#低模回贴步骤)核对审阅卡、正式 UV、材质通道、接缝与目标引擎法线方向。
 
 ## 输入
 
@@ -63,7 +61,4 @@ Meshy 游戏低模的两种贴图路线共用[第三张工坊审阅卡](../app-w
 
 ## 当前技术栈的原生流程
 
-先根据仓库实际依赖与项目配置确认当前 `app-stack-*`，再打开同目录的 [native-adapters.json](native-adapters.json)。按 `when` 选择 `mode`，从 `path` 指向的本栈原生手册中定位 `section` 章节，只读取该模式及其明确需要的脚本、模板和校验器；同栈同能力的多个模式在同一本手册内维护。
-使用共用读取工具：`node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-3d-texturing [sourceSkill]`。单模式可省略来源，多模式必须指定清单中的 `sourceSkill`；输出所选章节、直接公共依赖及按需资源路径，不递归加载其他模式。维护本技能仓库时将 `.agents/skills/` 换为 `skills/`。
-若 manifest 未列当前栈，继续使用该栈 `app-stack-*` 中的原生规范/索引及适用公共流程；这本身不代表能力缺失。仅当已声明并选中的原生手册或模式章节未随安装提供时才报告阻断。公共工作流只在 `sharedWorkflows[].stacks` 包含当前栈时读取；`onDemand: true` 的参考按当前任务选择，读取器仅列出路径。不要加载其他栈模式或臆造接口；栈未确认且会影响实现时先澄清。
-
+按实际栈和 [native-adapters.json](native-adapters.json) 的 when 选模式。运行 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> app-3d-texturing [sourceSkill]`，多模式指定 sourceSkill。只读适用章节和依赖，未列栈沿用本栈规范，选中资料缺失才阻断。

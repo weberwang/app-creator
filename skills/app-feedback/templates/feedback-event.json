@@ -1,0 +1,11 @@
+{
+  "event": "hit",
+  "owner": "combat.resolveContact",
+  "trigger": "命中规则确认后，每个接触编号仅一次",
+  "anchor": "接触点的局部表现层",
+  "clock": "presentation",
+  "overlap": "merge",
+  "maxConcurrent": 2,
+  "cancelOn": ["pause", "sceneExit", "recycle"],
+  "fallback": "保留静态命中标记及数值变化，关闭震动与形变"
+}
