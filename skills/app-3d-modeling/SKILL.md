@@ -5,6 +5,8 @@ description: "把三维对象需求转成可控几何、清楚层级、目标面
 
 # 三维几何建模
 
+按岗位选读[三维建模师](references/roles/modeler_3d.md)。
+
 将模型简报落成在目标视角下可读、结构正确且满足运行预算的几何资产，减少导出后修复和引擎侧猜测。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。

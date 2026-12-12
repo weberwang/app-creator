@@ -5,6 +5,8 @@ description: "为游戏或应用准备候选版本与平台发布，组织商店
 
 # 候选交付与发布准备
 
+按岗位选读[运营策划](references/roles/live_ops_designer.md)。
+
 从工坊第 8 阶段发起图标、启动页替换、SDK 检查或导出请求时，按[平台审阅卡与回填](../app-workflow-control/references/platform-release-review.md)读取请求并写回实际成果。App Store 的「运行提审预检」使用[工坊内置扫描](references/app-store-preflight.md)。签名密码使用本机安全通道。
 
 已上线游戏涉及活动、远程配置或运营轮次时，按[游戏持续运营](references/game-live-operations.md)准备生效范围、时序、验证、监测和恢复。符合当前委派条件且宿主提供 `live_ops_designer` 时，可将运营策划和限定范围内的本地准备交给该角色；否则由现有执行者按同一流程完成。实际发布及外部写入沿用现有授权，并由主代理协调执行。

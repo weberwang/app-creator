@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import test from 'node:test';
@@ -29,6 +29,8 @@ const workshopAgentSkills = {
 };
 const workshopAgentFiles = Object.keys(workshopAgentSkills).map((name) => `${name}.toml`).sort();
 const originalWorkshopRoles = ['character_animator', 'level_designer_3d', 'modeler_3d', 'rigger_2d'];
+// 角色配置与任务能力分开校验，避免打包后退回旧模型或丢失专项规范。
+const mediumEffortRoles = new Set(['character_animator', 'vfx_artist', 'narrative_designer', 'level_designer_2d']);
 
 /** 读取真实清单与控制器输出。 */
 function readJson(path) {
@@ -103,8 +105,25 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     const config = parseToml(readFileSync(join(output, 'agents', `${name}.toml`), 'utf8'));
     assert.equal(config.name, name);
     assert.ok(config.developer_instructions.trim());
+    assert.equal(config.model, name === 'live_ops_designer' ? 'gpt-6.2-sol' : 'gpt-6.3-astra', `${name} 模型配置错误`);
+    assert.equal(config.model_reasoning_effort, mediumEffortRoles.has(name) ? 'medium' : 'high', `${name} 推理强度错误`);
     const skillPath = join(output, 'skills', skill, 'SKILL.md');
     assert.ok(existsSync(skillPath), `${name} 缺少任务技能 ${skill}`);
+    const rolePath = join(output, 'skills', skill, 'references', 'roles', `${name}.md`);
+    assert.ok(config.developer_instructions.includes(`app-creator-workshop:${skill}`), `${name} 缺少插件技能标识`);
+    assert.ok(config.developer_instructions.includes(`${skill}/SKILL.md`), `${name} 缺少主责技能入口`);
+    assert.ok(config.developer_instructions.includes(`references/roles/${name}.md`), `${name} 缺少角色专项入口`);
+    assert.ok(existsSync(rolePath), `${name} 的角色专项未随插件交付`);
+    const roleText = readFileSync(rolePath, 'utf8');
+    assert.ok(roleText.trim(), `${name} 的角色专项为空`);
+    // 对本地 Markdown 链接检查同文件循环，章节内自引仍可能有合理用途。
+    for (const [, href] of roleText.matchAll(/\]\(([^)]+)\)/g)) {
+      const target = href.split('#')[0];
+      if (!target || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) continue;
+      const linked = resolve(dirname(rolePath), decodeURIComponent(target));
+      assert.notEqual(linked, resolve(rolePath), `${name} 的角色专项存在自循环`);
+      assert.ok(existsSync(linked), `${name} 的角色专项引用缺失 ${href}`);
+    }
     if (!originalWorkshopRoles.includes(name)) {
       assert.ok(config.developer_instructions.includes(skill), `${name} 未引用任务技能 ${skill}`);
       assert.ok(readFileSync(skillPath, 'utf8').includes(name), `${skill} 未接入专用角色 ${name}`);
@@ -136,6 +155,28 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
       assert.deepEqual(installedRole, readFileSync(join(output, 'agents', file)));
       assert.ok(installedRole.toString().includes(`name = "${file.slice(0, -5)}"`));
     }
+  }
+  // 以独立项目为当前目录，全局角色通过插件提供的技能目录解析相对规范。
+  const resolutionHome = join(dirname(project), 'role resolution home');
+  const globalResolution = spawnSync(process.execPath, [join(output, 'init-project-agents.mjs'), '--global'], {
+    cwd: project, encoding: 'utf8', env: { ...process.env, CODEX_HOME: resolutionHome },
+  });
+  assert.equal(globalResolution.status, 0, globalResolution.stderr);
+  for (const [name, skill] of Object.entries(workshopAgentSkills)) {
+    const config = parseToml(readFileSync(join(resolutionHome, 'agents', `${name}.toml`), 'utf8'));
+    const instructions = config.developer_instructions;
+    // 拒绝绑定本机仓库或某次安装的缓存版本，插件升级后应继续可解析。
+    assert.doesNotMatch(instructions, /(?:[a-z]:[\\/]|\/(?:Users|home|mnt)\/|\.codex[\\/]plugins[\\/]cache)/i, `${name} 引用了本机绝对路径或插件缓存`);
+    const pluginName = instructions.match(/app-creator-workshop:(app-[a-z0-9-]+)/)?.[1];
+    const entryName = instructions.match(/(app-[a-z0-9-]+)\/SKILL\.md/)?.[1];
+    const relativeReference = instructions.match(/references\/roles\/[a-z0-9_]+\.md/)?.[0];
+    assert.equal(pluginName, skill, `${name} 的插件技能标识不匹配`);
+    assert.equal(entryName, skill, `${name} 的技能入口不匹配`);
+    assert.equal(relativeReference, `references/roles/${name}.md`, `${name} 的角色规范路径不匹配`);
+    const installedEntry = join(output, 'skills', entryName, 'SKILL.md');
+    const installedReference = resolve(dirname(installedEntry), relativeReference);
+    assert.ok(existsSync(installedEntry), `${name} 的插件技能入口不存在`);
+    assert.ok(existsSync(installedReference), `${name} 的插件角色规范无法解析`);
   }
 
   const linkedProject = join(source, 'linked-project');

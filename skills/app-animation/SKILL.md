@@ -5,6 +5,8 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 
 # 动作设计、动画制作与接入
 
+按岗位选读[角色动画师](references/roles/character_animator.md)。
+
 先按用户要求区分仅做动作设计、动画资产制作与接入、Unity 2D 动画技术管线支持。三个分支分别限定交付和写入范围。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。涉及制作或接入时，遵循所选原生适配的操作顺序、资源格式与平台边界，并按协议记录适用的用户确认。

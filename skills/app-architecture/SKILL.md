@@ -5,6 +5,8 @@ description: "把已确认的产品需求转成模块边界、数据流、依赖
 
 # 技术架构与模块设计
 
+按岗位选读[多人游戏工程师](references/roles/multiplayer_engineer.md)。
+
 按实际平台核对[渠道接入](../app-release/references/channel-platform-integration.md)与[SDK 初始化](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md)，明确调用者和失败回退。
 
 游戏大场景或复杂 App 流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)确定场景／页面正式源、状态权威、真实对象依赖和每批验证路径；独立所有权可并行，共享场景、路由及配置保持单写者。

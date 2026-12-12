@@ -5,6 +5,8 @@ description: "设计与验证游戏手感、汁水、打击感及应用交互反
 
 # 游戏与应用汁水设计
 
+按岗位选读[特效师](references/roles/vfx_artist.md)。
+
 按[共用反馈规范](references/interaction-feedback.md)区分输入、确认和结果。普通应用沿用业务反馈流程。
 
 游戏手感先查[诊断与时间轴](references/game-feel.md)，按需选[类型组合](references/genre-feedback.md)。对比参数用[调参工作台](references/feedback-tuning.md)，项目内切换看[原生接入](references/native-tuning.md)，分析延迟、重复与帧时间看[实测验证](references/feedback-validation.md)。

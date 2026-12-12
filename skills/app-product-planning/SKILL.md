@@ -5,6 +5,8 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 
 # 产品与游戏需求
 
+按岗位选读[游戏策划](references/roles/game_designer.md)、[叙事设计师](references/roles/narrative_designer.md)、[产品策划](references/roles/product_planner.md)。
+
 游戏按[特点识别](../app-domain-toolkit/references/game-characteristics.md#identify)、[玩法探索](../app-domain-toolkit/references/game-design-exploration.md#explore)选择[关卡](../app-domain-toolkit/references/game-content-playtesting.md#levels)和[音效](../app-audio/references/sfx-production.md#design)要求。客户端涉及[应用音频](../app-domain-toolkit/references/app-audio.md)或[渠道接入](../app-release/references/channel-platform-integration.md)时写清范围与限制。
 
 需要独立委派策划且宿主提供对应角色时，游戏玩法、系统和数值交给 `game_designer`，应用、设备 GUI 和无界面服务的产品需求交给 `product_planner`。游戏数值按[游戏数值平衡](../app-game-balance/SKILL.md)深化，叙事、任务对白或分支可单独交给 `narrative_designer`。由主代理协调决定、文件所有权和验收，角色不可用时沿宿主现有流程处理。
