@@ -1,23 +1,26 @@
 import { randomBytes } from 'node:crypto';
 
-/** 卡片只需要进程内快照与授权范围。Codex 无需创建浏览器凭据或启动 HTTP 服务。 */
+/** 仅在当前进程内缓存界面快照，重连时从本地项目重新读取。 */
 export function createWorkshopCardSessions() {
   const sessions = new Map();
   return {
     /** 每次送审独立绑定原始资源和权限，后续操作不能通过界面参数改绑。 */
-    register({ uri, snapshot, scope, projectPath }) {
+    register({ uri, snapshot, scope, projectPath }, id = randomBytes(32).toString('hex')) {
       if (typeof uri !== 'string' || !uri.startsWith('ui://') || !snapshot || typeof snapshot !== 'object') {
         throw new Error('编辑器会话信息无效');
       }
-      const id = randomBytes(32).toString('hex');
+      if (sessions.has(id)) throw new Error('工坊会话已登记');
       sessions.set(id, { uri, snapshot, scope, projectPath, revision: 0 });
       return id;
     },
 
-    /** 历史卡片的会话失效时拒绝操作，不为它重开外部页面。 */
+    /** 已连接的卡片可直接复用当前快照。 */
+    has(id) { return sessions.has(id); },
+
+    /** 不重放失效子卡的提交，用户可以从恢复后的总览打开当前审阅。 */
     getSession(id) {
       const session = sessions.get(id);
-      if (!session) throw new Error('编辑器会话不存在或已结束');
+      if (!session) throw new Error('请返回阶段详情重新打开待审卡。');
       return session;
     },
 

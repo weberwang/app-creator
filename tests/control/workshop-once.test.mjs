@@ -1,30 +1,35 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { rm } from 'node:fs/promises';
+import { access, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createFixture } from './controller-fixture.mjs';
+import { createFixture, putJson, readWork } from './controller-fixture.mjs';
+import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
 const SHOW = 'show_app_workshop';
 
-/** 每个用例只启动一个隔离连接，让同轮、跨轮和显式重开经过同一份服务端状态。 */
-async function workshop(t) {
-  const { repo, workPath } = await createFixture({ type: 'PROJECT', stack: 'threejs', id: 'once' });
+/** 重连用例只复用临时项目，进程内会话随连接关闭彻底释放。 */
+async function workshop(t, fixture) {
+  const { repo, workPath } = fixture ?? await createFixture({ type: 'PROJECT', stack: 'threejs', id: 'once' });
   const child = spawn(process.execPath, [MCP, '--compact-tools'], {
     cwd: repo, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
-    env: { ...process.env, WORKSHOP_REVIEW_TABS_DIR: join(repo, 'tabs'),
-      STAGE1_CONCEPT_REVIEW_TOKENS_DIR: join(repo, 'tokens') },
+    env: { ...process.env, WORKSHOP_REVIEW_TABS_DIR: join(repo, 'tabs'), WORKSHOP_DASHBOARD_DIR: join(repo, 'dashboards'),
+      STAGE1_CONCEPT_REVIEW_TOKENS_DIR: join(repo, 'tokens'), STAGE5_REVIEW_TOKENS_DIR: join(repo, 'module-tokens') },
   });
   const exited = once(child, 'exit');
-  t.after(async () => {
+  /** 先确认前一进程退出，再由新的 MCP 连接接收旧卡请求。 */
+  async function close() {
     child.stdin.end();
     const [code] = await exited;
-    await rm(repo, { recursive: true, force: true });
     assert.equal(code, 0);
+  }
+  t.after(async () => {
+    if (child.exitCode === null) await close();
+    if (!fixture) await rm(repo, { recursive: true, force: true });
   });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let sequence = 0;
@@ -51,7 +56,7 @@ async function workshop(t) {
     return (await batch('tools/call', [{ name, arguments: args, _meta: meta }]))[0];
   }
   await batch('initialize', [{ protocolVersion: '2025-11-25' }]);
-  return { target: { projectPath: repo, workItemPath: workPath }, call, batch };
+  return { target: { projectPath: repo, workItemPath: workPath }, call, batch, close };
 }
 
 /** 首次展示需要真实的工坊外层会话和可挂载资源。 */
@@ -122,4 +127,112 @@ test('没有宿主轮次时并发请求同一项目也只开一次，其他项�
   t.after(() => rm(repo, { recursive: true, force: true }));
   opened(await call(SHOW, { projectPath: repo, workItemPath: workPath }));
   reused(await call(SHOW, target));
+});
+
+test('模块方案重启后按原入口恢复，已换代的模块稿不能复用旧卡', async (t) => {
+  const fixture = await createFixture({ type: 'PAGE' });
+  const { repo, workPath } = fixture;
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
+  await putJson(repo, workPath, work);
+  const { item } = await createModuleDiagramFixture(repo);
+  const manifestPath = await putJson(repo, 'approval/input.json', { schemaVersion: '1.0', workItemId: work.workItemId,
+    stage: 'V1', kind: 'module-plan', reviewId: 'module', title: '模块方案', mode: 'all', items: [item] });
+  const first = await workshop(t, fixture);
+  const meta = { threadId: 'module' };
+  const shown = opened(await first.call(SHOW, { ...first.target, review: 'stage5_review', manifestPath }, meta));
+  const args = { ...first.target, editorId: shown.editorSession, reviewId: shown.focusReviewId };
+  const original = await first.call('open_workshop_inline_review', args, meta);
+  assert.ok(!original.isError, original.content[0].text);
+  await first.close();
+  const next = await workshop(t, fixture);
+  const resumed = await next.call('open_workshop_inline_review', args, meta);
+  assert.ok(!resumed.isError, resumed.content[0].text);
+  assert.equal(resumed.structuredContent.snapshot.reconnectKey, original.structuredContent.snapshot.reconnectKey);
+  await next.close();
+  const current = await readWork(repo, workPath);
+  // 模块重置以证据目录区分轮次，reviewRound 由总览计算，不是工作项输入字段。
+  await putJson(repo, workPath, { ...current, evidenceRoot: current.evidenceRoot + '-next' });
+  const last = await workshop(t, fixture);
+  const retired = await last.call('open_workshop_inline_review', args, meta);
+  await last.close();
+  assert.equal(retired.isError, true);
+});
+
+test('数值工作台直接从本地制作源恢复，无需缓存原会话', async (t) => {
+  const fixture = await createFixture({ type: 'PROJECT', stack: 'threejs', id: 'balance-reconnect' });
+  t.after(() => rm(fixture.repo, { recursive: true, force: true }));
+  await writeFile(join(fixture.repo, 'balance-source.md'), '# 关卡节奏\n玩家完成十关，每关获得金币。\n');
+  const first = await workshop(t, fixture);
+  const meta = { threadId: 'balance' };
+  const shown = opened(await first.call(SHOW, { projectPath: fixture.repo, review: 'game_balance',
+    modelPath: 'balance.json', gddPath: 'balance-source.md' }, meta));
+  const { modelPath, gddPath } = shown.reviewEntries.find((entry) => entry.id === shown.focusReviewId).balanceSource;
+  const args = { projectPath: fixture.repo, editorId: shown.editorSession, workItemPath: '@project',
+    reviewId: shown.focusReviewId, modelPath, gddPath };
+  const before = (await first.call('open_workshop_inline_review', args, meta)).structuredContent.snapshot;
+  await first.close();
+  await assert.rejects(access(join(fixture.repo, 'dashboards')), { code: 'ENOENT' });
+  const next = await workshop(t, fixture);
+  const poll = await next.call('read_workshop_refresh', { ...first.target, editorId: shown.editorSession, revision: 0 }, meta);
+  assert.equal(poll.structuredContent.reconnected, true);
+  const result = await next.call('open_workshop_inline_review', args, meta);
+  assert.ok(!result.isError, result.content[0].text);
+  const after = result.structuredContent.snapshot;
+  assert.equal(after.reconnectKey, before.reconnectKey);
+  assert.notEqual(after.token, before.token);
+  const preview = await next.call('call_workshop_inline_review', { editorId: after.editorSession,
+    name: 'preview_game_balance', arguments: { token: after.token, model: after.model } }, meta);
+  assert.ok(preview.structuredContent?.candidate, preview.content[0].text);
+  await next.close();
+});
+
+test('无凭据重连可更换对话和连接编号，按项目区分同名工作项，不重放提交', async (t) => {
+  const fixture = await createFixture({ type: 'PROJECT', stack: 'threejs', id: 'recover' });
+  const other = await createFixture({ type: 'PROJECT', stack: 'threejs', id: 'recover' });
+  t.after(async () => {
+    for (const { repo } of [fixture, other]) await rm(repo, { recursive: true, force: true });
+  });
+  const first = await workshop(t, fixture);
+  const meta = { threadId: 'original', turnId: 'before' };
+  const input = { ...first.target, review: 'stage1_concept_review', conceptText: '雨夜巡逻，寻找遗失的地图。' };
+  const a = opened(await first.call(SHOW, input, meta));
+  const b = opened(await first.call(SHOW, { ...input, projectPath: other.repo, workItemPath: other.workPath, conceptText: '另一项目。' }, meta));
+  const request = { ...first.target, editorId: a.editorSession, reviewId: a.focusReviewId };
+  const poll = { ...first.target, editorId: a.editorSession, revision: 7 };
+  const child = (await first.call('open_workshop_inline_review', request, meta)).structuredContent.snapshot;
+  await first.close();
+  await assert.rejects(access(join(fixture.repo, 'dashboards')), { code: 'ENOENT' });
+  const next = await workshop(t, fixture);
+  const missing = await next.call('call_workshop_inline_review', {
+    editorId: child.editorSession, name: 'read_stage5_review_image', arguments: {}
+  }, meta);
+  assert.equal(missing.isError, true);
+  assert.equal(missing.structuredContent?.inlineSessionMissing, true, missing.content[0].text);
+  const wrong = { ...request, projectPath: other.repo, editorId: b.editorSession };
+  assert.equal((await next.call('open_workshop_inline_review', wrong, meta)).isError, true);
+  const second = await next.call('open_workshop_inline_review', { ...wrong, reviewId: b.focusReviewId }, meta);
+  assert.equal(second.structuredContent?.snapshot.conceptText, '另一项目。', second.content[0].text);
+  const result = await next.call('open_workshop_inline_review', request, meta);
+  assert.equal(result.structuredContent?.snapshot.conceptText, input.conceptText, result.content[0].text);
+  assert.equal(result.structuredContent.snapshot.decision, 'PENDING');
+  assert.equal((await next.call('open_workshop_inline_review', request, { threadId: 'other' })).structuredContent.snapshot.decision, 'PENDING');
+  const resumed = (await next.call('read_workshop_refresh', poll, meta)).structuredContent;
+  assert.deepEqual(resumed, { revision: 8, reconnected: true });
+  assert.equal(result.structuredContent.snapshot.reconnectKey, child.reconnectKey);
+  reused(await next.call('refresh_app_workshop', { ...input, conceptText: '替换为新方案。' }, meta));
+  assert.equal((await next.call('read_workshop_refresh', { ...poll, revision: 8 }, meta)).structuredContent.revision, 9);
+  assert.equal((await next.call('open_workshop_inline_review', request, meta)).isError, true);
+  opened(await next.call(SHOW, { ...next.target, reopen: true }, meta));
+  assert.equal((await next.call('open_workshop_inline_review', request, meta)).isError, true);
+  await next.close();
+  const last = await workshop(t, fixture);
+  const fresh = { ...first.target, revision: 7 };
+  assert.deepEqual((await last.call('read_workshop_refresh', fresh, { threadId: 'new' })).structuredContent, { revision: 8, reconnected: true });
+  const current = (await last.call('read_app_workshop', first.target)).structuredContent.reviewEntries.find((entry) => entry.openable);
+  const updated = await last.call('open_workshop_inline_review', { ...first.target, reviewId: current.id });
+  assert.equal(updated.structuredContent?.snapshot.conceptText, '替换为新方案。', updated.content[0].text);
+  const noId = await last.call('open_workshop_inline_review', { projectPath: other.repo, workItemPath: other.workPath, reviewId: b.focusReviewId });
+  assert.equal(noId.structuredContent?.snapshot.conceptText, '另一项目。', noId.content[0].text);
+  await last.close();
 });

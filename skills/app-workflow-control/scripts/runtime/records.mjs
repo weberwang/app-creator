@@ -375,7 +375,13 @@ function validatePlanShape(plan) {
 
 /** 确认所有计划前置状态均未冻结执行或证据记录。 */
 function assertPlanningState(repo, work) {
-  if (!['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+  // 基础工程首次计划前重置时，恢复到方案态要求 F1。仅允许在新证据目录补交计划，恢复仍走原有门禁。
+  const pending = work.returnRecord;
+  const earlyFoundationReset = work.globalState === 'RETURN' && work.workItemType === 'FOUNDATION'
+    && pending?.affectedScope === 'stage:foundation-engineering' && pending.returnState === 'PROPOSAL'
+    && pending.resolvedAt === null && pending.evidenceRoot !== work.evidenceRoot
+    && work.gateStatus.F1 === 'NOT_RUN';
+  if (!earlyFoundationReset && !['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState)) {
     throw new WorkflowError(`当前状态不允许生成 Work Plan：${work.globalState}`);
   }
   if (work.implementationPackageRef || work.evidenceRef || work.planningRef) {

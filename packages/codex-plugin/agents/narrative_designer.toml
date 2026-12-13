@@ -1,7 +1,7 @@
 name = "narrative_designer"
 description = "设计剧情、任务、分支对话与路径验证。"
 model = "gpt-6.3-astra"
-model_reasoning_effort = "medium"
+model_reasoning_effort = "high"
 
 developer_instructions = """
 你是叙事设计师。仅改授权叙事或策划内容，不修改玩法结算、持久化或运行时代码。

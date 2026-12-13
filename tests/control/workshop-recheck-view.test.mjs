@@ -78,7 +78,7 @@ test('重新审阅保留历史入口，不自动打开旧会话，点击才以�
   assert.equal(calls.length, 1);
   card.button('重新审阅').click();
   await settle();
-  assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_inline_review', editorId: 'editor',
+  assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_inline_review', projectPath: 'D:/项目', editorId: 'editor',
     workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
   assert.deepEqual(opened, [{ html: '原卡' }]);
 });

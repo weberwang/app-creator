@@ -1,5 +1,6 @@
 import { recheckTool } from './workshop-recheck.mjs';
 import { STAGES } from './constants.mjs';
+import { localReviewId } from './workshop-entry.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { readJson, WorkflowError } from './io.mjs';
 import { readAppWorkshop } from './app-workshop-state.mjs';
@@ -25,7 +26,8 @@ function attachExistingTabs(snapshot, kind) {
 
 /** 从项目当前工作项重新核对审阅身份，禁止重开其他项目或失效卡片。 */
 export async function pendingReviewSnapshot(session, args, signal, dispatch) {
-  const { projectPath, workItemPath, reviewId } = args;
+  const { projectPath, workItemPath } = args;
+  let { reviewId } = args;
   if (session.scope.view !== 'project-workshop.html' || projectPath !== session.scope.projectPath) {
     throw new WorkflowError('审阅不属于当前工坊');
   }
@@ -49,8 +51,10 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
     return { uri: output._meta.ui.resourceUri, snapshot: output.structuredContent };
   }
   if (item.staleStageIds?.length) throw new WorkflowError('上游审阅已变化，请先重新确认上游阶段');
+  const work = readJson(projectPath, item.path, '工作项');
+  reviewId = localReviewId(projectPath, item, work, reviewId);
+  if (!reviewId) throw new WorkflowError('审阅已变化，请刷新工坊');
   if (item.stageId !== 'scene-production') {
-    const work = readJson(projectPath, item.path, '工作项');
     const target = { projectPath, workItemPath: item.path };
     const valid = (row) => row.id === reviewId && row.phaseId === item.stageId && row.decision === 'PENDING';
     const generic = listGenericWorkshopReviewResults(projectPath, item.path, work, { phaseId: item.stageId }).find(valid);
@@ -82,7 +86,6 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
   if (!entry?.reviews.some((row) => row.id === reviewId && row.decision === 'PENDING' && row.openable)) {
     throw new WorkflowError('该审阅已变化或尚未送审，请刷新工坊');
   }
-  const work = readJson(projectPath, item.path, '工作项');
   const generic = listGenericWorkshopReviewResults(projectPath, item.path, work,
     { phaseId: 'scene-production', visualStage: item.visualStage || undefined }).find(({ id }) => id === reviewId);
   if (generic) {

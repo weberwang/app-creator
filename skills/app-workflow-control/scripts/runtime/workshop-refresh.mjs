@@ -1,12 +1,13 @@
-// 仅原卡使用会话能力读取刷新通知。检查版本不会重新读取项目、送审或打开窗口。
+// 连接丢失时用项目路径重新定位，平时仅等待刷新序号变化。
 export const refreshReader = {
   name: 'read_workshop_refresh', title: '等候工坊刷新', description: '原卡只读等待新一次刷新。',
   annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } },
-  inputSchema: { type: 'object', additionalProperties: false, required: ['editorId', 'revision'],
-    properties: { editorId: { type: 'string', pattern: '^[a-f0-9]{64}$' }, revision: { type: 'integer', minimum: 0 } } },
+  inputSchema: { type: 'object', additionalProperties: false, required: ['revision'],
+    properties: { editorId: { type: 'string', minLength: 1 }, revision: { type: 'integer', minimum: 0 },
+      projectPath: { type: 'string' }, workItemPath: { type: 'string' } } },
 };
 
-/** 身份只从宿主元数据和已核验的项目确定，不能用请求编号或消息数量猜测新一轮。 */
+/** 对话与项目只用于分发刷新通知，不参与本地审阅的打开条件。 */
 export function workshopTurn(meta, orca, dashboard) {
   const thread = orca?.sessionId.toLowerCase().replace(/^orca_session_id:/, '')
     ?? meta?.['codex/thread-id'] ?? meta?.threadId ?? process.env.CODEX_THREAD_ID;
@@ -20,6 +21,15 @@ export function workshopTurn(meta, orca, dashboard) {
 export function createWorkshopRefresh() {
   const active = new Map();
   const editors = new Map();
+
+  /** 仅接回当前连接尚未展示的项目，第一次轮询主动通知原卡重新读取项目。 */
+  function resume(key, editorId) {
+    if (active.has(key) || editors.has(editorId)) return false;
+    const state = { editorId, resumed: true, notice: { revision: 0, reconnected: true } };
+    active.set(key, state);
+    editors.set(editorId, state);
+    return true;
+  }
 
   /** 同步登记成功结果，避免并发完成的两次送审同时认领首开。 */
   function publish({ key, turn }, { reopen, silent }, open, update) {
@@ -43,11 +53,16 @@ export function createWorkshopRefresh() {
     return false;
   }
 
-  /** 只向持有原卡随机标识的客户端返回变更，过期卡停止等待；一次仅保留一个等待者。 */
+  /** 每个总览只保留一个等待者，被替换的监听停止轮询，不影响用户手动查看项目。 */
   async function read({ editorId, revision }, signal) {
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('刷新序号无效');
     const state = editors.get(editorId);
     if (!state) return { revision, retired: true };
+    if (state.resumed) {
+      // 客户端可能已消费过多次刷新，重连后的通知必须严格大于它持有的序号。
+      state.resumed = false;
+      state.notice.revision = Math.max(state.notice.revision, revision + 1);
+    }
     if (revision !== state.notice.revision) return state.notice;
     signal.throwIfAborted();
     state.wake?.();
@@ -67,5 +82,5 @@ export function createWorkshopRefresh() {
     return state.notice;
   }
 
-  return { publish, read, has: ({ key }) => active.has(key) };
+  return { publish, read, resume, has: ({ key }) => active.has(key) };
 }

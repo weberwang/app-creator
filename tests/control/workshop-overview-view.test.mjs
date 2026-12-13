@@ -185,11 +185,32 @@ test('Codex 待审入口在卡内打开，失败后可重新尝试', async () =>
   const opens = calls.filter(({ name }) => name === 'open_workshop_inline_review');
   assert.equal(opens.length, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(opens[1].args)), {
-    editorId: 'overview-session', workItemPath: 'work/pending.json', reviewId: 'layout',
+    projectPath: 'D:/项目', editorId: 'overview-session', workItemPath: 'work/pending.json', reviewId: 'layout',
   });
   assert.equal(mounted[1].snapshot.editorSession, 'review-session');
   assert.equal(button.disabled, false);
 });
+test('连接中断后原按钮可重连，成功时清除错误并恢复按钮文案', async () => {
+  let attempts = 0;
+  const mounted = [];
+  const panel = await createView(async (name, args) => {
+    if (name !== 'open_workshop_inline_review') return { stageId: args.stageId, moduleOverview };
+    if (++attempts === 1) throw Object.assign(new Error('请重新连接'), { reconnect: true });
+    return { snapshot: { editorSession: 'restored' } };
+  }, { ...stageSnapshot(), editorSession: 'overview-session' }, () => ({ open(data) { mounted.push(data); } }));
+  await panel.wait();
+  const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
+  button.dispatch('click');
+  await panel.wait();
+  assert.equal(button.textContent, '重新连接');
+  assert.equal(button.disabled, false);
+  button.dispatch('click');
+  await panel.wait();
+  assert.equal(mounted[0].snapshot.editorSession, 'restored');
+  assert.equal(button.textContent, '打开审阅卡');
+  assert.equal(panel.get('workshop-preview-status').textContent, '');
+});
+
 test('阶段切换后保留统一标题、状态及摘要，并忽略旧概览响应', async () => {
   let resolveOverview;
   const panel = await createView((name, args) => {

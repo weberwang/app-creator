@@ -27,12 +27,12 @@ export function productFinalSections(kind) {
     .filter(([key]) => key.startsWith(kind.slice(0, 4)) && key !== kind));
 }
 
-/** 按原始 Markdown 二级标题定位正文，不让重复、缺失或空的章节随其他成员一起过审。 */
-export function productReviewSource(kind, text, ref) {
+/** 两种已冻结记录共用标题和正文边界检查，任何缺失、重复或空章均拒绝。 */
+function sectionTexts(kind, text, titles) {
   const document = kind.startsWith('gdd-') ? 'GDD' : 'PRD';
   const lines = text.split(/\r?\n/);
   const headings = workshopMarkdownHeadingRanges(text);
-  const sections = reviewGroups[kind][1].map((title) => {
+  return titles.map((title) => {
     const matches = headings.filter((heading) => heading.tag === 'h2' && heading.title === title);
     if (matches.length !== 1) throw new WorkflowError(`${document} 须包含唯一的二级标题「${title}」`);
     const { start, end } = matches[0];
@@ -40,7 +40,17 @@ export function productReviewSource(kind, text, ref) {
     if (!lines.slice(end, next).join('\n').trim()) throw new WorkflowError(`${document} 的「${title}」须填写实际内容`);
     return lines.slice(start, next).join('\n').trimEnd();
   });
-  // 分组摘要包含各章边界，其他组独立改稿时不用重审本组。末组仍绑定全文字节。
+}
+
+/** 迁移时仅复核已封存的逐章决定，保留章节原字节与末项全文绑定，不签发新决定。 */
+export function frozenChapterRef(kind, title, text, ref) {
+  const [section] = sectionTexts(kind, text, [title]);
+  return kind === GDD_FINAL_REVIEW ? ref : { path: ref.path, sha256: createHash('sha256').update(section).digest('hex') };
+}
+
+/** 新送审始终按分组摘要绑定各章边界，末组绑定全文字节。 */
+export function productReviewSource(kind, text, ref) {
+  const sections = sectionTexts(kind, text, reviewGroups[kind][1]);
   const groupRef = productFinalSections(kind) ? ref
     : { path: ref.path, sha256: createHash('sha256').update(JSON.stringify(sections)).digest('hex') };
   return { ref: groupRef, text: sections.join('\n\n') };

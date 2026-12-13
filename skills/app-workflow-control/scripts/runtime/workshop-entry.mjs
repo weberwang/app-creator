@@ -1,9 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { listWorkshopReviewResults } from './workshop-review-results.mjs';
 import { readJson } from './io.mjs';
 import { STAGES } from './constants.mjs';
 
 const SHOW = 'show_app_workshop';
+
+/** 工程副本可能沿用相同的审阅代次，入口还须绑定原始项目目录和工作项。 */
+export function projectRoundId(project, workItemPath, generation) {
+  return 'round:' + createHash('sha256').update(JSON.stringify([project, workItemPath, generation])).digest('hex');
+}
 
 /** 对外仅发布一个入口。选定用途后仍按该用途的完整原始模式校验，避免参数跨阶段混用。 */
 export function workshopCatalog(tools) {
@@ -53,9 +58,12 @@ export function createReviewIndex() {
     const projectId = owner?.projectId ?? dashboard.current?.projectId;
     const key = JSON.stringify([project, projectId, workItemPath, value.styleSourceChoice ? 'global-style' : kind, value.reviewId ?? args.manifestPath, args.key, args.modelPath]);
     for (const [id, item] of rows) if (item.key === key) rows.delete(id);
-    const id = randomUUID();
+    // 项目和模块都使用可从本地记录重新计算的入口。数值模型没有工作项，随卡保留相对路径。
+    const balance = name === 'show_game_balance' ? { modelPath: value.sourceLabel, gddPath: value.gdd?.path } : undefined;
+    const id = projectRoundId(project, workItemPath, balance ?? reviewLocation(kind, value.reviewVersion, owner));
     rows.set(id, { key, project, projectId, session, entry: { id, stageId: STAGES[stage - 1], workItemPath, reviewRound: owner?.reviewRound,
-      batchId: value.reviewId, title: value.reviewLabel || value.title || value.scopeName || '数据实体', kind, visualStage } });
+      batchId: value.reviewId, title: value.reviewLabel || value.title || value.scopeName || '数据实体', kind, visualStage,
+      ...(balance && { balanceSource: balance }) } });
     return id;
   }
   /** 仅展示当前项目最近送审的版本，决定状态随卡内提交更新。 */
@@ -118,4 +126,18 @@ export function createReviewIndex() {
     return row.session;
   }
   return { register, decorate, lookup };
+}
+
+/** 专项卡没有统一代次，使用工作项轮次和类型定位，实际稿件仍由各自的读取器核对。 */
+function reviewLocation(kind, version, item) {
+  return ['display-plan', 'entity-review', 'foundation-data'].includes(kind) || version == null
+    ? [kind, item?.reviewRound] : version;
+}
+
+/** 断线后从当前工作项重新找到可操作入口，无需在项目外存储子卡快照。 */
+export function localReviewId(project, item, work, reviewId) {
+  if (!reviewId.startsWith('round:')) return reviewId;
+  const records = listWorkshopReviewResults(project, item.path, work, item.stageId, item.visualStage, item.staleStageIds);
+  return records.find((row) => row.decision === 'PENDING' && row.openable !== false && !row.sourceChanged
+    && projectRoundId(project, item.path, reviewLocation(row.kind, row.reviewVersion, item)) === reviewId)?.id;
 }

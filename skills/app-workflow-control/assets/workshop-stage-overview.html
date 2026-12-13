@@ -175,6 +175,15 @@
       && row.id && row.title && workshopReviewState(row) !== 'NOT_REQUIRED');
   }
 
+  /** 保存不同卡型原有的按钮文案，允许重连失败后继续点击同一个按钮。 */
+  function setWorkshopOpening(button, busy, reconnect = false) {
+    if (!button) return;
+    button.workshopOpenLabel ??= button.textContent;
+    button.disabled = busy;
+    button.setAttribute('aria-busy', String(busy));
+    button.textContent = busy ? '正在打开…' : reconnect ? '重新连接' : button.workshopOpenLabel;
+  }
+
   /** 将待办与阶段记录一一匹配。记录 ID 继续用于重置，打开时只发送对应的会话 ID。 */
   function joinWorkshopReviews(records, entries) {
     const rows = [...records];

@@ -7,7 +7,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stac
 import { response } from './responses.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
-import { GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productReviewSource } from './product-spec-review.mjs';
+import { GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productReviewSource, frozenChapterRef } from './product-spec-review.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
@@ -131,16 +131,26 @@ function checkCardApproval(repo, work, approval, target, label, { stage, directo
   return record;
 }
 
-/** 从已校验的同一份 GDD 重建章节身份，最后的决定须引用前三组实际决定。 */
-function checkGameGddApprovals(repo, work, spec, product) {
+/** 分组迁移前的冻结顺序也参与末项决定的引用校验。 */
+const frozenChapters = Object.freeze({
+  'gdd-positioning': '产品定位与体验目标', 'gdd-game-loop': '完整游戏循环', 'gdd-rules': '核心规则与状态',
+  'gdd-progression': '内容与进程', 'gdd-experience': '体验表达', 'gdd-release-scope': '首版范围与产品决定',
+  'gdd-playtest-acceptance': '试玩证据与验收', [GDD_FINAL_REVIEW]: '持续游玩设计',
+});
+
+/** 仅已校验阶段文件摘要的历史记录可逐章复核，不能用部分旧决定代替新分组。 */
+function checkGameGddApprovals(repo, work, spec, product, frozen) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(product.content);
   const document = { path: product.path, sha256: product.sha256 };
   const sectionDecisions = {};
-  for (const kind of [...Object.keys(productFinalSections(GDD_FINAL_REVIEW)), GDD_FINAL_REVIEW]) {
-    const label = PRODUCT_REVIEW_TITLES[kind];
+  const chapters = frozen && Object.keys(spec.gddReviews ?? {}).length === Object.keys(frozenChapters).length
+    && Object.keys(frozenChapters).every((key) => Object.hasOwn(spec.gddReviews, key));
+  const kinds = chapters ? Object.keys(frozenChapters) : [...Object.keys(productFinalSections(GDD_FINAL_REVIEW)), GDD_FINAL_REVIEW];
+  for (const kind of kinds) {
+    const label = chapters ? frozenChapters[kind] : PRODUCT_REVIEW_TITLES[kind];
     const approval = spec.gddReviews?.[kind];
     if (!approval?.cardDecisionRef) throw new WorkflowError(`GDD 须分组确认「${label}」并附上卡片决定`);
-    const { ref } = productReviewSource(kind, text, document);
+    const ref = chapters ? frozenChapterRef(kind, label, text, document) : productReviewSource(kind, text, document).ref;
     const card = checkCardApproval(repo, work, approval, ref, `GDD「${label}」`, { stage: 2, directory: 'stage2-reviews', kind });
     if (card.basis?.monetizationRef?.path !== spec.monetizationReview?.cardDecisionRef?.path
       || card.basis?.monetizationRef?.sha256 !== spec.monetizationReview?.cardDecisionRef?.sha256) {
@@ -178,7 +188,7 @@ function checkProductApprovals(repo, work, spec, prototype) {
 }
 
 /** 分阶段核实立项、核心循环和技术方案交接证据。 */
-function checkStageSpec(repo, work, phase, spec) {
+function checkStageSpec(repo, work, phase, spec, frozen = false) {
   if (spec?.schemaVersion !== VERSION || spec.workItemId !== work.workItemId || spec.projectId !== work.projectId ||
       spec.stack !== work.stack || spec.stage !== phase) throw new WorkflowError('游戏阶段记录与当前工作项、技术栈或阶段不匹配');
   if (phase === 1) {
@@ -195,7 +205,7 @@ function checkStageSpec(repo, work, phase, spec) {
     if (!['start', 'action', 'resolution', 'feedback', 'result', 'next'].every((key) => typeof spec.gameLoop?.[key] === 'string' && spec.gameLoop[key].trim())) {
       throw new WorkflowError('游戏循环须记录开始、动作、判定、反馈、结果和结算后的下一步');
     }
-    checkGameGddApprovals(repo, work, spec, product);
+    checkGameGddApprovals(repo, work, spec, product, frozen);
     checkProductApprovals(repo, work, spec, prototype);
   } else {
     const architecture = checkRef(repo, spec.architectureRef, '项目架构方案');
@@ -220,7 +230,7 @@ function checkStageSpec(repo, work, phase, spec) {
 function checkCompletedStages(repo, work, count, completedStageIds) {
   for (let phase = 1; phase <= count; phase += 1) {
     const ref = checkRef(repo, work.gameStageRefs?.[phase], `第 ${phase} 阶段记录`);
-    checkStageSpec(repo, work, phase, decode(ref.content, `第 ${phase} 阶段记录`));
+    checkStageSpec(repo, work, phase, decode(ref.content, `第 ${phase} 阶段记录`), true);
     completedStageIds?.push(PROJECT_STAGES[phase - 1]);
   }
 }

@@ -1,7 +1,7 @@
 name = "product_planner"
 description = "设计应用、设备界面与服务的需求和验收。"
 model = "gpt-6.3-astra"
-model_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
 
 developer_instructions = """
 你是产品策划。仅改授权产品规格或数据，不实现运行时代码，不代替用户确认。

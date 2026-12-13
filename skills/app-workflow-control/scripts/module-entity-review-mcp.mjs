@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createWorkshopRefresh, refreshReader, workshopTurn } from './runtime/workshop-refresh.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -30,9 +30,9 @@ import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab
   withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 import { entityDeletionImpactInput } from './runtime/module-entity-deletion.mjs';
 import { createWorkshopCardSessions } from './runtime/workshop-card-sessions.mjs';
-import { GAME_BALANCE_UI, OPEN_GAME_BALANCE, PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE,
+import { GAME_BALANCE_UI, openGameBalance, OPEN_GAME_BALANCE, PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE,
   SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './runtime/game-balance-tools.mjs';
-import { createReviewIndex, workshopCatalog } from './runtime/workshop-entry.mjs';
+import { createReviewIndex, projectRoundId, workshopCatalog } from './runtime/workshop-entry.mjs';
 import { recheckOrcaReview } from './runtime/workshop-orca-recheck.mjs';
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
 import { workshopContinuationTools } from './runtime/workshop-continuation.mjs';
@@ -136,21 +136,40 @@ async function openPendingReview(session, args, signal) {
 }
 
 /** 直接向 Codex 总览返回打包界面和审阅快照，子会话沿用原审阅范围。 */
-async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey }, signal) {
+async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, modelPath, gddPath }, signal) {
   const owner = workshopEditor.getSession(editorId);
   const selection = { projectPath: owner.scope.projectPath, ...(workItemPath !== '@project' && { workItemPath }) };
-  const registered = recheckKey === undefined ? reviewIndex.lookup(owner, callAppWorkshopTool('read_app_workshop', selection), workItemPath, reviewId) : undefined;
-  const { uri, snapshot } = registered ?? await pendingReviewSnapshot(owner, { projectPath: owner.scope.projectPath, workItemPath, reviewId, recheckKey }, signal, dispatchTool);
+  const dashboard = callAppWorkshopTool('read_app_workshop', selection);
+  const registered = recheckKey === undefined ? reviewIndex.lookup(owner, dashboard, workItemPath, reviewId) : undefined;
+  // 数值工作台没有工作项，直接从本地制作源重建，普通审阅从项目的待审记录重建。
+  const balance = !registered && workItemPath === '@project' && modelPath
+    ? { uri: GAME_BALANCE_UI.resourceUri, snapshot: openGameBalance(selection.projectPath, { modelPath, gddPath }) } : null;
+  const { uri, snapshot } = registered ?? balance ?? await pendingReviewSnapshot(owner, { ...selection, workItemPath, reviewId, recheckKey }, signal, dispatchTool);
   const scope = workshopEditorScope(uri, snapshot);
   if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
   const { contents: [{ text: html }] } = await readAppWorkshopResource(uri, { sharedCardClient: true });
   signal.throwIfAborted();
   const childId = registered?.id ?? workshopEditor.register({ uri, snapshot, scope: { ...scope, inlineReview: true } });
-  return result({ html, snapshot: { ...snapshot, editorSession: childId } }, '已准备卡内审阅');
+  // 表单按项目、材料版本和审阅项复用，重启后更换连接编号不影响原稿。
+  const version = uri === GAME_BALANCE_UI.resourceUri
+    ? [snapshot.sourceLabel, snapshot.modelRevision, snapshot.exportRevision, snapshot.gdd]
+    : snapshot.reviewVersion ?? snapshot.reviewRef ?? snapshot.planRef ?? dashboard.current?.reviewRound;
+  // 人工重新审阅已经产生新代次，重连只读取这一代，不能再次触发重审操作。
+  const resumeReviewId = recheckKey && snapshot.reviewVersion
+    ? projectRoundId(selection.projectPath, workItemPath, snapshot.reviewVersion) : reviewId;
+  const identity = [selection.projectPath, uri, workItemPath, resumeReviewId, version, snapshot.kind, snapshot.reviewId];
+  const reconnectKey = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  return result({ html, ...(recheckKey && { resumeReviewId }),
+    snapshot: { ...snapshot, editorSession: childId, reconnectKey } }, '已准备卡内审阅');
 }
 
 /** 子卡只可使用其审阅允许的工具，续作也须绑定同一个子会话。 */
 async function callInlineReview({ editorId, name, arguments: args }, signal) {
+  // 只有尚未进入业务处理器的请求可以明确告知父卡“未执行”，超时和提交异常不能如此处理。
+  if (!orcaNative && !workshopEditor.has(editorId)) {
+    return { isError: true, structuredContent: { inlineSessionMissing: true },
+      content: [{ type: 'text', text: '审阅连接已中断，本次操作未执行。' }] };
+  }
   const session = workshopEditor.getSession(editorId);
   if (!session.scope.inlineReview) throw new Error('当前会话未绑定卡内审阅');
   validateArguments(name, args);
@@ -741,6 +760,28 @@ function attachWorkshopEditor(name, args, response, orca) {
   return { ...response, structuredContent: { ...value, editorSession } };
 }
 
+/** 总览编号只用于消息路由。断线后按页面携带的本地项目路径恢复，无需旧进程的记录。 */
+function resumeDashboard({ editorId, projectPath, workItemPath }, meta) {
+  // 没有窗口编号时直接使用本地项目路由。同名工作项也不能读到另一个目录的快照。
+  const localId = 'local:' + JSON.stringify([projectPath ?? repo, workItemPath]);
+  if (editorId && workshopEditor.has(editorId)) {
+    const { scope } = workshopEditor.getSession(editorId);
+    if (scope.view === 'project-workshop.html' && (!projectPath || scope.projectPath === projectPath)) return editorId;
+    editorId = undefined;
+  }
+  editorId ??= localId;
+  if (workshopEditor.has(editorId)) return editorId;
+  projectPath ??= repo;
+  const target = { projectPath, ...(workItemPath && workItemPath !== '@project' && { workItemPath }) };
+  const card = callAppWorkshopTool('read_app_workshop', target);
+  const uri = PROJECT_WORKSHOP_UI.resourceUri;
+  const scope = workshopEditorScope(uri, card);
+  if (!scope) throw new Error('无法读取本地工坊，请检查项目目录。');
+  workshopEditor.register({ uri, snapshot: card, scope }, editorId);
+  refreshRegistry.resume(workshopTurn(meta, null, card).key, editorId);
+  return editorId;
+}
+
 /** 聊天参数只用于入口路由，审阅草稿和项目存储接收原有业务参数。 */
 async function callChatTool(name, inputArgs, signal, meta) {
   const silent = name === 'refresh_app_workshop';
@@ -763,6 +804,9 @@ async function callChatTool(name, inputArgs, signal, meta) {
   }
   if (!unified && typeof name === 'string' && name.startsWith('show_') && name !== SHOW_APP_WORKSHOP) throw new Error('请使用 show_app_workshop 选择审阅类型');
   validateArguments(name, inputArgs);
+  if (!orcaNative && (name === refreshReader.name || name === 'open_workshop_inline_review')) {
+    inputArgs = { ...inputArgs, editorId: resumeDashboard(inputArgs, meta) };
+  }
   if (name === refreshReader.name) return result(await refreshRegistry.read(inputArgs, signal), '已检查刷新序号。');
   if (compact && name === 'read_workshop') {
     const { query, ...params } = inputArgs;
@@ -818,7 +862,8 @@ function displayWorkshop(response, target, meta, options) {
   const card = response.structuredContent;
   const { focusReviewId, continuationReceipt, editorSelection, entityLinkToken } = card;
   let opened;
-  const reused = refreshRegistry.publish(workshopTurn(meta, null, card), options, () => {
+  const turn = workshopTurn(meta, null, card);
+  const reused = refreshRegistry.publish(turn, options, () => {
     opened = attachWorkshopEditor(SHOW_APP_WORKSHOP, target, {
       ...response, structuredContent: { ...card, refreshRevision: 0 },
     });

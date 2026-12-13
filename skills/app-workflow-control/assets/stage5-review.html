@@ -533,8 +533,16 @@
         else call.resolve(message.result);
       } else if (message.method === 'ui/notifications/tool-result') {
         openResult(message.params);
-        } else if (message.method === 'ui/notifications/workshop-hidden') {
-          player?.pause();
+      } else if (message.method === 'ui/notifications/workshop-reconnected') {
+        // 同代草图原地换证，保留当前查看项、选稿、意见和附件。
+        const next = message.params;
+        if (snapshot?.kind !== 'global-style-sketches' || snapshot.decision !== 'PENDING'
+          || !next?.reviewVersion || snapshot.reviewVersion !== next.reviewVersion || !next.token || !next.editorSession) return;
+        snapshot.token = next.token;
+        snapshot.editorSession = next.editorSession;
+        window.workshopCardClient?.open({ editorSession: next.editorSession }, rawRequest);
+      } else if (message.method === 'ui/notifications/workshop-hidden') {
+        player?.pause();
       }
     }
 

@@ -61,8 +61,9 @@ export const workshopEditorTools = [
   {
     name: 'open_workshop_inline_review', title: '在工坊内打开待审卡', description: '重新核对待审身份并返回当前工坊可直接显示的审阅卡。',
     inputSchema: {
-      type: 'object', required: ['editorId', 'workItemPath', 'reviewId'], additionalProperties: false, properties: {
-        editorId: ID,
+      type: 'object', required: ['workItemPath', 'reviewId'], additionalProperties: false, properties: {
+        editorId: { type: 'string', minLength: 1 }, projectPath: { type: 'string' },
+        modelPath: { type: 'string' }, gddPath: { type: 'string' },
         workItemPath: { type: 'string' }, reviewId: { type: 'string', maxLength: 100 },
         recheckKey: { type: 'string', pattern: '^[a-f0-9]{64}$' },
       },

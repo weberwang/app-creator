@@ -28,7 +28,7 @@ async function createInlineView(rawRequest) {
     return node;
   }
   const root = { hidden: false, after(node) { this.next = node; } };
-  const window = { addEventListener(name, callback) { events.set(name, callback); } };
+  const window = { addEventListener(name, callback) { events.set(name, callback); }, setTimeout(callback) { queueMicrotask(callback); } };
   const document = { createElement: element };
   const context = createContext({ window, document, URL });
   runInContext(clientScript, context);
@@ -45,6 +45,95 @@ async function createInlineView(rawRequest) {
 
 /** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
+
+test('总览连接失败自动重试一次，持续失败给出手动重连，换阶段后不再重试', async () => {
+  const ui = await createInlineView(async () => {});
+  let count = 0;
+  /** 模拟服务端刚重启，首个请求尚未连接。 */
+  async function reconnect() {
+    if (++count % 2 === 1) throw new Error('此工坊会话已失效，请在原对话重新打开工坊。');
+    return '恢复';
+  }
+  assert.equal(await ui.view.connect(reconnect, {}, () => true), '恢复');
+  assert.equal(count, 2);
+  await assert.rejects(ui.view.connect(reconnect, {}, () => false), /已失效/);
+  assert.equal(count, 3);
+  await assert.rejects(ui.view.connect(async () => { count++; throw new Error('工坊连接暂不可用'); }, {}, () => true),
+    (error) => error.reconnect && /重新连接/.test(error.message));
+  assert.equal(count, 5);
+});
+
+/** 模拟工坊按同一送审代次重建的子会话。 */
+function sketch(editorSession, reviewVersion = 'r1') {
+  return { html: '<html>草图</html>', snapshot: { editorSession, token: editorSession + '-token',
+    kind: 'global-style-sketches', stage: '4', projectPath: 'project', workItemPath: 'work.json',
+    reviewId: 'peach', reviewVersion, reconnectKey: 'peach-' + reviewVersion, decision: 'PENDING' } };
+}
+
+test('子会话未执行时同代草图原地换证一次，重连保留窗口与缓存，换稿拒绝复用', async () => {
+  const calls = [];
+  const ui = await createInlineView(async (_, input) => {
+    calls.push(input.arguments);
+    return input.arguments.editorId === 'old' ? { isError: true, structuredContent: { inlineSessionMissing: true } }
+      : { structuredContent: { image: true } };
+  });
+  ui.view.open(sketch('old'), 'item', async () => sketch('new'));
+  const frame = ui.frame;
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send({ id: 1, method: 'tools/call', params: { name: 'read_stage5_review_image', arguments: { token: 'old-token' } } });
+  assert.deepEqual(calls.map((input) => input.arguments.token), ['old-token', 'new-token']);
+  assert.equal(ui.messages.at(-2).method, 'ui/notifications/workshop-reconnected');
+  assert.equal(ui.frame, frame);
+  ui.view.leave();
+  ui.view.open(sketch('again'), 'item');
+  assert.equal(ui.frame, frame);
+  ui.view.leave();
+  ui.view.open(sketch('changed', 'r2'), 'item');
+  assert.notEqual(ui.frame, frame);
+});
+
+test('所有内嵌视图共用自动换证，保留窗口并将原有表单请求绑定至新会话', async () => {
+  for (const name of ['submit_stage1_concept_review', 'submit_stage2_review', 'submit_stage3_review',
+    'submit_stage4_style_review', 'submit_stage4_app_style_review', 'read_v1_entity_panel', 'submit_v2_sketch_review',
+    'read_stage5_review_model', 'read_stage5_review_media', 'read_v4_animation_frame', 'save_workshop_review_tab',
+    'preview_game_balance', 'prepare_workshop_continuation']) {
+    const calls = [];
+    const ui = await createInlineView(async (_, input) => {
+      calls.push(input.arguments);
+      return { structuredContent: {} };
+    });
+    /** 仅凭服务端返回的相同送审身份核对没有通用版本字段的卡片。 */
+    const card = (id) => ({ html: '<html></html>', snapshot: { editorSession: id, token: id + '-token', reconnectKey: name } });
+    let attempts = 0;
+    ui.view.open(card('first'), name, async () => { attempts++; return card('second'); });
+    const frame = ui.frame;
+    await Promise.all([ui.view.reconnect(), ui.view.reconnect()]);
+    assert.equal(attempts, 1);
+    assert.equal(ui.frame, frame);
+    assert.equal(calls.length, 0);
+    const handoff = name === 'prepare_workshop_continuation';
+    const args = handoff ? { editorId: 'first', message: '继续' } : { token: 'first-token', feedback: '保留' };
+    await ui.send({ id: 1, method: 'tools/call', params: { name, arguments: args } });
+    assert.deepEqual(plain(calls), [{ editorId: 'second', name,
+      arguments: handoff ? { editorId: 'second', message: '继续' } : { token: 'second-token', feedback: '保留' } }]);
+  }
+});
+
+test('结果未知或送审代次已变化时绝不重发决定', async () => {
+  for (const missing of [true, false]) {
+    let calls = 0, restored = 0;
+    const ui = await createInlineView(async () => {
+      calls++;
+      if (!missing) throw new Error('连接超时');
+      return { isError: true, structuredContent: { inlineSessionMissing: true } };
+    });
+    ui.view.open(sketch('old'), 'entry', async () => { restored++; return sketch('new', 'r2'); });
+    await ui.send({ id: 1, method: 'tools/call', params: { name: 'submit_stage5_review', arguments: { token: 'old-token' } } });
+    assert.equal(calls, 1);
+    assert.equal(restored, Number(missing));
+    assert.match(ui.messages.at(-1).error.message, /已变化|超时/);
+  }
+});
 
 test('同一审阅会话保留沙箱草稿，切换后拒绝旧消息并按刷新结果清理', async () => {
   const calls = [];

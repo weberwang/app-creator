@@ -1,7 +1,7 @@
 name = "rigger_3d"
 description = "制作三维骨架、蒙皮、挂点和重定向映射。"
 model = "gpt-6.3-astra"
-model_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
 
 developer_instructions = """
 你是三维绑定师。仅通过已连接的建模或引擎工具处理授权绑定。不得改网格、UV 或材质，动作交动画师，运行时交 worker。

@@ -651,32 +651,36 @@
       closeReset();
       const version = previewVersion;
       openingVersion = version;
-      const label = button?.textContent;
-      if (button) {
-        button.disabled = true;
-        button.setAttribute('aria-busy', 'true');
-        button.textContent = '正在打开…';
-      }
+      let reconnect = false;
+      setWorkshopOpening(button, true);
       try {
         const workItemPath = item.workItemPath || '@project';
-        const target = recheck ? { reviewId: review.id, recheckKey: recheck.key } : { reviewId: review.entryId || review.id };
+        let target = recheck ? { reviewId: review.id, recheckKey: recheck.key } : { reviewId: review.entryId || review.id };
         if (window.workshopOrcaNative && window.openWorkshopOrcaReview) {
           return await window.openWorkshopOrcaReview(callTool, { projectPath, workItemPath, ...target },
             elements.previewStatus, () => version === previewVersion);
         }
-        // 旧卡片或脚本加载失败时只提示刷新，不能据此切换到本机网页。
-        if (!inlineReview || !snapshot.editorSession) throw new Error('卡内审阅未就绪，请重新打开工坊。');
-        const data = await callTool('open_workshop_inline_review', { editorId: snapshot.editorSession, workItemPath, ...target });
-        if (version === previewVersion) inlineReview.open(data, recheck?.key || review.entryId || (review.stageId && review.id));
+        if (!inlineReview) throw new Error('卡内审阅未就绪，请重新打开工坊。');
+        const source = currentData.reviewEntries?.find((row) => row.id === target.reviewId)?.balanceSource;
+        /** 重新读取本地项目，保留数值工作台的制作源路径。 */
+        const connect = async () => {
+          const data = await callTool('open_workshop_inline_review', { projectPath, editorId: snapshot.editorSession, workItemPath, ...target, ...source });
+          updates?.resume?.();
+          return data;
+        };
+        const data = await (recheck ? connect() : inlineReview.connect?.(connect, elements.previewStatus, () => version === previewVersion) ?? connect());
+        if (version !== previewVersion) return;
+        if (recheck && data.resumeReviewId !== review.id && data.resumeReviewId) target = { reviewId: data.resumeReviewId };
+        elements.previewStatus.textContent = '';
+        inlineReview.open(data, recheck?.key || review.entryId || (review.stageId && review.id), target.recheckKey ? undefined : connect);
+        return true;
       } catch (error) {
-        if (version === previewVersion) elements.previewStatus.textContent = error.message || '审阅卡暂时无法打开，请重试。';
+        if (version !== previewVersion) return;
+        reconnect = error.reconnect;
+        elements.previewStatus.textContent = error.reconnect && !button ? '自动连接失败，请点击「打开审阅卡」重试。' : error.message || '审阅卡暂时无法打开，请重试。';
       } finally {
         if (openingVersion === version) openingVersion = -1;
-        if (button) {
-          button.disabled = false;
-          button.setAttribute('aria-busy', 'false');
-          button.textContent = label;
-        }
+        setWorkshopOpening(button, false, reconnect);
       }
     }
     /** 模块和 V 阶段各自使用横向同级标签，重置绑定当前所选模块。 */
@@ -988,7 +992,9 @@
       });
     }
     window.refreshWorkshopEditorPreview = (pendingId) => { void refresh(fixedItem, false, pendingId); };
-    const updates = window.watchWorkshopRefresh?.({ root, snapshot, callTool, refresh,
-      busy: () => inlineReview?.active || resetBusy || resetTarget || openingVersion !== -1 || elements.refresh.disabled });
+    /** 避免重连打断用户的重置和手动导航。 */
+    const busy = () => inlineReview?.active || resetBusy || resetTarget || openingVersion !== -1 || elements.refresh.disabled;
+    const updates = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, refresh, busy,
+      reconnect: (focus) => inlineReview?.reconnect?.(focus, openPendingReview, busy) });
   }
 </script>

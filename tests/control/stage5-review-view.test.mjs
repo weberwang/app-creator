@@ -88,6 +88,24 @@ async function open(instance, state = sample(), source) {
   await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
 }
 
+test('草图重连只接收父卡同代凭据并保留选稿和意见', async () => {
+  const ui = await panel();
+  await open(ui, sample({ stage: '4', kind: 'global-style-sketches', reviewVersion: 'same' }));
+  ui.getNode('item-nav').children[1].dispatch('click');
+  ui.getNode('selection').dispatch('change');
+  ui.getNode('feedback').value = '保留当前修改';
+  ui.getNode('feedback').dispatch('input');
+  for (const reviewVersion of ['same', 'other']) {
+    await ui.deliver({ method: 'ui/notifications/workshop-reconnected',
+      params: { reviewVersion, editorSession: 'new', token: reviewVersion } });
+  }
+  assert.equal(ui.getNode('feedback').value, '保留当前修改');
+  ui.getNode('approve').dispatch('click');
+  assert.equal(ui.current().params.arguments.token, 'same');
+  assert.equal(ui.current().params.arguments.selectedId, 'two');
+  assert.match(ui.current().params.arguments.feedback, /保留当前修改/);
+});
+
 test('视觉方案图片提供人工检查提示，其他审阅与无图条目不显示', async () => {
   const visual = await panel();
   await open(visual);

@@ -9,10 +9,10 @@ const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
 /** 只驱动正式视图的工具调用和事件，不使用真实计时器或启动面板服务。 */
-function mount() {
+function mount(initial = {}) {
   const timers = new Map();
   const nodes = new Map();
-  const reads = [], refreshes = [], receipts = [];
+  const reads = [], refreshes = [], receipts = [], opens = [];
   /** 为表单、阶段和内嵌卡提供最小的可交互节点。 */
   function element() {
     const handlers = new Map();
@@ -37,9 +37,13 @@ function mount() {
   for (const asset of [overview, workshop]) {
     for (const [, script] of asset.matchAll(/<script>([\s\S]*?)<\/script>/gu)) runInContext(script, context);
   }
-  const snapshot = { editorSession: 'editor', refreshRevision: 0, workItems: [], stages: [{ id: 'release', label: '发布' }] };
-  /** 仅模拟刷新及平台结果的读取，不允许发送、确认或新开工坊。 */
+  const snapshot = { editorSession: 'editor', refreshRevision: 0, workItems: [], stages: [{ id: 'release', label: '发布' }], ...initial };
+  /** 仅模拟刷新与原卡恢复，不允许发送、确认或新开工坊。 */
   async function callTool(name, args) {
+    if (name === 'open_workshop_inline_review') {
+      opens.push(args);
+      return { html: '<html></html>', snapshot: { token: 'renewed', editorSession: 'renewed', reconnectKey: 'same' } };
+    }
     if (name === 'read_workshop_refresh') return new Promise((resolve, reject) => reads.push({ ...args, resolve, reject }));
     if (name === 'read_app_workshop') {
       refreshes.push(args.workItemPath);
@@ -61,8 +65,20 @@ function mount() {
     timers.delete(timer);
     timer();
   }
-  return { window, document, get, view, reads, refreshes, receipts, timers, tick, settle };
+  return { window, document, get, view, reads, refreshes, receipts, opens, timers, tick, settle };
 }
+
+test('重启通知自动回到原待审项，没有用户点击，也不触发提交或打开新工坊', async () => {
+  const ui = mount({ focusReviewId: 'pending', reviewEntries: [{ id: 'pending', workItemPath: 'work.json', openable: true }] });
+  assert.equal(ui.reads[0].projectPath, 'D:/project');
+  ui.reads[0].resolve({ revision: 1, reconnected: true });
+  await ui.settle();
+  assert.equal(ui.view.active, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.opens)), [{ projectPath: 'D:/project', editorId: 'editor', workItemPath: 'work.json', reviewId: 'pending' }]);
+  assert.equal(ui.refreshes.length, 0);
+  ui.tick(250);
+  assert.equal(ui.reads[1].revision, 1);
+});
 
 test('原卡仅在收到更新版本时刷新一次，重开后旧卡停止监听', async () => {
   const ui = mount();
