@@ -1,3 +1,4 @@
+import { stageRecheckNotice } from './workshop-recheck.mjs';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -377,7 +378,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     for (const ref of Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs : []) {
       try { invalidated.add(fileIdentityKey(root, ref.path)); } catch { /* 忽略无效失效记录。 */ }
     }
-    workItems.push({ work, invalidated, workItemPath: item.path });
+    workItems.push({ work, invalidated, workItemPath: item.path, staleStageIds: item.staleStageIds, waiting: item.waitingRecheckStages });
   }
   if (collectingHistory) {
     // 先排除当前基础工程已经展示的正式稿，再读取其他已完成的基础工程。
@@ -489,8 +490,14 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       if (target?.referenceTarget) add(target.referenceTarget, target.targetId || '场景目标', invalidated, work);
     }
   }
-  const reviews = workItems.flatMap(({ work, workItemPath }) =>
-    listWorkshopReviewResults(root, workItemPath, work, stageId, visualStage));
+  let recheckNotice;
+  const reviews = workItems.flatMap(({ work, workItemPath, staleStageIds, waiting }) => {
+    const rows = listWorkshopReviewResults(root, workItemPath, work, stageId, visualStage, staleStageIds);
+    if (!rows.some((row) => row.recheck)) {
+      recheckNotice ??= stageRecheckNotice(work, stageId, staleStageIds, waiting);
+    }
+    return rows;
+  });
   if (visualStage) {
     // 缩略图逐个压缩，限制图片解码时的并发内存，并维持全响应字节上限。
     return (async () => {
@@ -510,5 +517,5 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       return { stageId, ...identity, ...imageState, outputs, records, summaries, reviews, unavailableCount };
     })();
   }
-  return { stageId, ...identity, ...imageState, outputs, reviews, unavailableCount };
+  return { stageId, ...identity, ...imageState, outputs, reviews, ...(recheckNotice && { recheckNotice }), unavailableCount };
 }

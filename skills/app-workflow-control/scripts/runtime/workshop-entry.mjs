@@ -82,7 +82,7 @@ export function createReviewIndex() {
         || ['COMPLETE', 'PASSED'].includes(item.state)) continue;
       try {
         const work = readJson(dashboard.project.path, item.path, '工作项');
-        const records = listWorkshopReviewResults(dashboard.project.path, item.path, work, item.stageId);
+        const records = listWorkshopReviewResults(dashboard.project.path, item.path, work, item.stageId, undefined, item.staleStageIds);
         for (const record of records) {
           if (record.decision === 'NOT_REQUIRED') continue;
           const index = reviewEntries.findIndex((entry) => entry.workItemPath === item.path && entry.kind === record.kind

@@ -12,6 +12,11 @@ import { runInNewContext } from 'node:vm';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { buildOrcaPlugin } from '../packages/orca-plugin/build.mjs';
 import { createWorkshopPanel } from '../packages/orca-plugin/worker.mjs';
+import { callAppWorkshopTool, PROJECT_WORKSHOP_UI } from '../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { advanceProjectReviewStage } from '../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { initializeWork } from '../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { createOrcaPanelInbox } from '../skills/app-workflow-control/scripts/runtime/workshop-orca-panel-inbox.mjs';
+import { projectGrillingFixture } from './control/controller-fixture.mjs';
 
 const sourceRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -253,6 +258,51 @@ test('Orca 入口仅展示当前项目已就绪的票据，重开前重新核对
   await panel.close();
 });
 
+/** 使用已启动的隔离 MCP 和真实票据验证跨阶段重审，避免额外打开面板或启动服务。 */
+async function checkRecheck({ request, project, directory, sessionId, cliLog }) {
+  const { metadata: { workItemPath } } = await initializeWork({ repo: project, args: {
+    id: 'concept', type: 'PROJECT', stack: 'flutter', objective: '定义协作记录',
+  } });
+  const conceptPath = 'concept.md';
+  writeFileSync(join(project, conceptPath), '个人记录。');
+  const first = (await request('tools/call', { name: 'show_app_workshop', arguments: {
+    projectPath: project, workItemPath, review: 'stage1_concept_review', conceptPath, orcaSessionId: sessionId,
+  } })).result;
+  assert.equal(first.isError, undefined, JSON.stringify(first));
+  const inbox = createOrcaPanelInbox({ directory });
+  const host = { call: async (method) => method === 'workspace.readContext' ? { workspaceId: 'workspace-1' }
+    : { workspaces: [{ id: 'workspace-1', path: project }] } };
+  const panel = createWorkshopPanel({ host }, async () => ({
+    callAppWorkshopTool, PROJECT_WORKSHOP_UI, createOrcaPanelInbox: () => inbox,
+  }));
+  const { workspaceHandle } = await panel.readWorkshop();
+  const original = first.structuredContent;
+  const approved = (await panel.callReview({ workspaceHandle, reviewId: original.editorSession, method: 'tools/call',
+    params: { name: 'submit_stage1_concept_review', arguments: { token: original.token, decision: 'APPROVED' } } })).data.structuredContent;
+  await advanceProjectReviewStage(project, { workItemPath, decisionRef: approved.decisionRef,
+    ...await projectGrillingFixture(project, workItemPath, approved) });
+  writeFileSync(join(project, conceptPath), '多人协作记录。');
+  await panel.readWorkshop({ workspaceHandle });
+  const stage = await panel.readWorkshopStage({ workspaceHandle, workItemPath, stageId: 'commercial-initiation' });
+  const row = stage.data.reviews.find(({ kind }) => kind === 'concept');
+  assert.ok(row.recheck?.returnRequired);
+  const input = { workspaceHandle, workItemPath, reviewId: row.id, recheckKey: row.recheck.key };
+  const before = readFileSync(cliLog, 'utf8');
+  const { data } = await panel.resolvePendingReview(input);
+  assert.notEqual(data.reviewId, original.editorSession);
+  const ticket = await inbox.get(project, data.reviewId);
+  assert.equal(ticket.sessionId, sessionId);
+  assert.equal(ticket.entry.decision, 'PENDING');
+  assert.deepEqual(ticket.workspaceIds, ['workspace-1']);
+  const { snapshot } = (await panel.callReview({ workspaceHandle, reviewId: data.reviewId, method: 'snapshot' })).data;
+  assert.ok(snapshot.token);
+  assert.notEqual(snapshot.token, original.token);
+  assert.notEqual(snapshot.historyId, original.historyId);
+  await assert.rejects(panel.resolvePendingReview(input));
+  assert.equal(readFileSync(cliLog, 'utf8'), before);
+  panel.close();
+}
+
 test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区读取', async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'workshop-orca-bundle-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -365,6 +415,7 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
     assert.equal(rejected.isError, true);
     assert.match(rejected.content[0].text, /工作区/u);
     assert.deepEqual(readdirSync(join(root, 'tokens')).sort(), tokensBefore);
+    await checkRecheck({ request, project, sessionId, cliLog, directory: join(root, '.app-creator-workshop-orca', key) });
   });
 
   // 原生服务配套的卡片入口保留链接，并将标题当作纯文本处理。

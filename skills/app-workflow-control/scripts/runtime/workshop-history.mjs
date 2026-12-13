@@ -117,7 +117,7 @@ async function availableRecords(scope, archived) {
     const work = readJson(scope.project, item.path);
     const stages = item.type === 'PROJECT' ? STAGES.slice(0, 3) : [item.stageId];
     for (const stageId of stages) {
-      const records = listWorkshopReviewResults(scope.project, item.path, work, stageId);
+      const records = listWorkshopReviewResults(scope.project, item.path, work, stageId, undefined, item.staleStageIds);
       for (const record of records) {
         if (ids.has(record.historyId)) {
           // 只标记本条审阅绑定的依据变化，不能从阶段整体失效推断兄弟审阅也已失效。

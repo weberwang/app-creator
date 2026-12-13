@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
+import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -452,4 +454,40 @@ test('阶段 7 只为真实跨模块用例要求对应的阶段 6 覆盖', (t) =
   const scope = { cases, systemCoverageMappings: [{ sourcePackageRef, objectIds: ['level', 'results'], verifications: [{ caseId: 'cross' }] }] };
   assert.throws(() => assertGameIntegrationCoverage(repo, work, scope, packages, new Set()), /阶段 6 集成证据/);
   assert.doesNotThrow(() => assertGameIntegrationCoverage(repo, work, scope, packages, features));
+});
+
+test('游戏立项依据变更可原稿重审，未送审的产品阶段不显示为过期', async (t) => {
+  const { repo, call } = fixture(t);
+  const previous = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+  process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(repo, 'stage1-tokens');
+  t.after(() => {
+    if (previous === undefined) delete process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
+    else process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = previous;
+  });
+  const { metadata: { workItemPath } } = passed(call('init', '--stack', 'phaser', '--type', 'PROJECT',
+    '--id', 'game', '--objective', '采集与撤离'));
+  const target = { projectPath: repo, workItemPath };
+  const conceptRef = write(repo, 'docs/concept.md', '星际采矿。');
+  const prior = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { workItemPath, conceptPath: conceptRef.path });
+  const { approval } = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: prior.token, decision: 'APPROVED' });
+  const grilling = { schemaVersion: '1.0', workItemId: 'game', status: 'CLOSED', userMessageRef: 'user:round',
+    decisions: [{ question: '如何撤离？', answer: '返回飞船', userMessageRef: 'user:answer' }] };
+  const grillingRef = write(repo, 'docs/grilling.json', grilling);
+  const kickoff = write(repo, 'docs/kickoff.json', { schemaVersion: '1.0', workItemId: 'game', projectId: 'default-project',
+    stack: 'phaser', stage: 1, conceptRef, approval, grillingRef, grillingAfterUserMessageRef: approval.userMessageRef });
+  passed(call('game-stage', '--work-item', workItemPath, '--spec', kickoff.path));
+  // 只调整走查，立项稿件本身保持不变。
+  write(repo, grillingRef.path, { ...grilling, userMessageRef: 'user:next-round' });
+  const owner = { scope: { view: 'project-workshop.html', projectPath: repo }, snapshot: readAppWorkshop(repo, { workItemPath }) };
+  const { reviews: [row] } = readAppWorkshopStage(repo, { workItemPath, stageId: 'commercial-initiation' });
+  assert.equal(row.recheck.returnRequired, true);
+  const { snapshot } = await pendingReviewSnapshot(owner, { ...target, reviewId: row.id, recheckKey: row.recheck.key },
+    undefined, async (name, args) => ({ structuredContent: await callStage1ConceptReviewTool(repo, name, args),
+      _meta: { ui: { resourceUri: name } } }));
+  assert.equal(snapshot.decision, 'PENDING');
+  assert.notEqual(snapshot.reviewVersion, prior.reviewVersion);
+  assert.deepEqual(snapshot.conceptRef, conceptRef);
+  const { current, stages } = readAppWorkshop(repo, { workItemPath });
+  assert.equal(current.state, 'RETURN');
+  assert.equal(stages[1].status, 'pending');
 });

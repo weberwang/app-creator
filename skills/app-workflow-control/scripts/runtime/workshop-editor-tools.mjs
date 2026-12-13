@@ -64,6 +64,7 @@ export const workshopEditorTools = [
       type: 'object', required: ['editorId', 'workItemPath', 'reviewId'], additionalProperties: false, properties: {
         editorId: ID,
         workItemPath: { type: 'string' }, reviewId: { type: 'string', maxLength: 100 },
+        recheckKey: { type: 'string', pattern: '^[a-f0-9]{64}$' },
       },
     },
     _meta: { ui: { visibility: ['app'] } },

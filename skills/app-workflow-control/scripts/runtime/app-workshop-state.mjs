@@ -52,7 +52,7 @@ function findWorkItems(repo, warnings) {
 }
 
 /** 与推进共用材料校验。只标记已提交的阶段，合法中途进入的项目不补造历史。 */
-function inspectStageHistory(repo, work) {
+export function inspectStageHistory(repo, work) {
   if (work.workItemType !== 'PROJECT') return { completedStageIds: [] };
   if (!isGameProject(work)) return inspectProductProject(repo, work);
   const count = work.globalState === 'COMPLETE' ? 3 : STAGES.indexOf(work.stageId);
@@ -82,6 +82,9 @@ function itemSnapshot(repo, path) {
   const basis = work.workItemType === 'PROJECT'
     ? work.revision - Number(work.globalState === 'BLOCKED') : work.evidenceRoot;
   const reviewRound = createHash('sha256').update(JSON.stringify([work.workItemId, basis])).digest('hex');
+  // 回退后下游原决定仍待复核，直到重新进入对应阶段。它们不再是已完成的上游阻塞项。
+  const waiting = STAGES.slice(STAGES.indexOf(work.stageId) + 1, 3).filter((stage) =>
+    work.transitionHistory?.findLast((row) => row.resetProductStages?.includes(stage))?.recheckStage);
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
@@ -89,7 +92,7 @@ function itemSnapshot(repo, path) {
     visualStage: work.visual?.stage ?? null, state: work.globalState,
     stateLabel: workflowStateLabel(work.globalState),
     updatedAt: file.mtimeMs, reviewRound,
-    ...inspectStageHistory(repo, work), resetTargets: resetTargets(work),
+    ...inspectStageHistory(repo, work), ...(waiting.length && { waitingRecheckStages: waiting }), resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),
   };
 }
@@ -110,7 +113,7 @@ function sortSnapshots(items) {
 
 /** 从已登记的同项目工作项聚合阶段，不由阶段顺序推断前序完成。 */
 function stageStatus(stageId, current, items) {
-  if (items.some((item) => item.staleStageIds?.includes(stageId))) return 'stale';
+  if (items.some((item) => item.staleStageIds?.includes(stageId) || item.waitingRecheckStages?.includes(stageId))) return 'stale';
   if (stageId === current?.stageId) return 'current';
   const inStage = items.filter((item) => item.stageId === stageId);
   if (inStage.some((item) => item.state === 'BLOCKED' || item.diagnosticStatus === 'BLOCKED')) return 'blocked';

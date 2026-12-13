@@ -33,6 +33,7 @@ import { createWorkshopCardSessions } from './runtime/workshop-card-sessions.mjs
 import { GAME_BALANCE_UI, OPEN_GAME_BALANCE, PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE,
   SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './runtime/game-balance-tools.mjs';
 import { createReviewIndex, workshopCatalog } from './runtime/workshop-entry.mjs';
+import { recheckOrcaReview } from './runtime/workshop-orca-recheck.mjs';
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
 import { workshopContinuationTools } from './runtime/workshop-continuation.mjs';
 import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation,
@@ -114,8 +115,14 @@ async function createOrcaEditor() {
   const { createWorkshopLocalEditor } = await import('./runtime/workshop-local-editor.mjs');
   return createWorkshopLocalEditor({
     readResource: (uri) => readAppWorkshopResource(uri, { orcaNative: true }),
-    callTool: async (name, args, session) => name === 'open_workshop_pending_review'
-      ? result(await openPendingReview(session, args)) : callScopedWorkshopEditor(callTool, name, args, session),
+    callTool: async (name, args, session) => {
+      // 仅已绑定的 Orca 面板能从本机票据发起重审，聊天工具不接收此内部操作。
+      if (name === 'recheck_workshop_pending_review') {
+        return result(await recheckOrcaReview(session, args, { dispatchTool, workshopEditor, orcaInbox, reviewIndex }));
+      }
+      if (name === 'open_workshop_pending_review') return result(await openPendingReview(session, args));
+      return callScopedWorkshopEditor(callTool, name, args, session);
+    },
     allowHandoff: allowWorkshopEditorHandoff,
   });
 }
@@ -129,11 +136,11 @@ async function openPendingReview(session, args, signal) {
 }
 
 /** 直接向 Codex 总览返回打包界面和审阅快照，子会话沿用原审阅范围。 */
-async function openInlineReview({ editorId, workItemPath, reviewId }, signal) {
+async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey }, signal) {
   const owner = workshopEditor.getSession(editorId);
   const selection = { projectPath: owner.scope.projectPath, ...(workItemPath !== '@project' && { workItemPath }) };
-  const registered = reviewIndex.lookup(owner, callAppWorkshopTool('read_app_workshop', selection), workItemPath, reviewId);
-  const { uri, snapshot } = registered ?? await pendingReviewSnapshot(owner, { projectPath: owner.scope.projectPath, workItemPath, reviewId }, signal, dispatchTool);
+  const registered = recheckKey === undefined ? reviewIndex.lookup(owner, callAppWorkshopTool('read_app_workshop', selection), workItemPath, reviewId) : undefined;
+  const { uri, snapshot } = registered ?? await pendingReviewSnapshot(owner, { projectPath: owner.scope.projectPath, workItemPath, reviewId, recheckKey }, signal, dispatchTool);
   const scope = workshopEditorScope(uri, snapshot);
   if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
   const { contents: [{ text: html }] } = await readAppWorkshopResource(uri, { sharedCardClient: true });

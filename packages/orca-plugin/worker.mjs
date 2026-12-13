@@ -220,12 +220,47 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     return prepareResponse(cards, bound.handle);
   }
 
+  /** 重审沿用原项目已经绑定的聊天，只在发起写入前寻找仍在线的会话。 */
+  async function recheckReview(input, workspace, bound) {
+    const { workItemPath, reviewId, recheckKey } = input;
+    const projectId = bound.dashboard.current?.projectId;
+    if (typeof recheckKey !== 'string' || !/^[a-f0-9]{64}$/.test(recheckKey) || !/^project:[a-f0-9]{64}$/.test(reviewId)
+      || !projectId || !bound.dashboard.workItems.some((item) => item.path === workItemPath && item.projectId === projectId)) {
+      throw new Error('重新审阅身份无效，请刷新工坊。');
+    }
+    for (const source of await inbox.list(workspace.path)) {
+      const overview = source.uri === runtime.PROJECT_WORKSHOP_UI.resourceUri;
+      if (!source.workspaceIds.includes(workspace.id) || (!overview
+        && (source.entry?.projectId !== projectId || source.entry.workItemPath !== workItemPath))) continue;
+      try {
+        const { snapshot } = await inbox.request(source, 'snapshot', {});
+        if (!snapshot || (overview && snapshot.current?.projectId !== projectId)) continue;
+      } catch { continue; }
+      await boundWorkspace(bound.handle);
+      // 超时也不能向第二个会话重复发起重审，原会话可能已写入新一轮。
+      const result = await inbox.request(source, 'tools/call', { name: 'recheck_workshop_pending_review',
+        arguments: { sourceId: source.id, workspaceId: workspace.id, workItemPath, reviewId, recheckKey } });
+      const id = result.structuredContent?.reviewId;
+      const ticket = id && await inbox.get(workspace.path, id);
+      const fresh = await runtime.callAppWorkshopTool('read_app_workshop', { projectPath: workspace.path, workItemPath });
+      if (!ticket?.workspaceIds.includes(workspace.id) || ticket.sessionId !== source.sessionId
+        || ticket.entry?.projectId !== projectId || ticket.entry.workItemPath !== workItemPath
+        || !currentTicket(ticket.entry, fresh) || !ticket.entry.openable) throw new Error('重新审阅已变化，请刷新工坊。');
+      await boundWorkspace(bound.handle);
+      // 回到前一阶段会改变审阅轮次，下一次读卡按新轮次核验。
+      bound.dashboard = fresh;
+      return prepareResponse({ reviewId: ticket.id }, bound.handle);
+    }
+    throw new Error('当前项目没有可用的审阅会话，请从原 Orca 聊天刷新工坊后重试。');
+  }
+
   /** 总览入口按当前待审轮次查找原对话票据，禁止凭标题或客户端数据改绑会话。 */
   async function resolvePendingReview(input) {
     const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
     if (typeof input.workItemPath !== 'string' || typeof input.reviewId !== 'string') throw new Error('审阅身份无效。');
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
+    if (Object.hasOwn(input, 'recheckKey')) return recheckReview(input, workspace, bound);
     // 全阶段导航使用不透明票据。模块历史记录仍按原稿件版本寻找所属对话。
     if (/^[a-f0-9]{64}$/.test(input.reviewId)) {
       const ticket = await inbox.get(workspace.path, input.reviewId);
@@ -280,6 +315,9 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
   /** 控制器按原卡范围执行操作，确认回传仍绑定发起审阅的 Orca 对话。 */
   async function callReview(input) {
     const { review, bound } = await boundReview(input);
+    if (input.method === 'tools/call' && input.params?.name === 'recheck_workshop_pending_review') {
+      throw new Error('请从项目总览发起重新审阅。');
+    }
     const result = await inbox.request(review, input.method, input.params);
     const value = result?.structuredContent;
     if (review.entry && !result.isError && input.method === 'tools/call' && input.params?.name?.startsWith('submit_')

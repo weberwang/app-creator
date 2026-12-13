@@ -89,6 +89,7 @@
 <script>
   /** 阶段变更不影响同阶段的其他记录，只有本项的依据变化才使原决定失效。 */
   function workshopReviewState(review) {
+    if (review.recheck) return 'STALE';
     return review.status || (review.sourceChanged ? 'STALE' : review.decision);
   }
 
@@ -134,11 +135,8 @@
     let selectedVisualStage = '';
     let currentModuleOverview = null;
     let fixedItem = snapshot.selection === 'selected' ? snapshot.current?.path : '';
-    let requestVersion = 0;
-    let previewVersion = 0;
-    let historyVersion = 0;
-    let historyPage = 0;
-    let historyTotal = 0;
+    let requestVersion = 0, previewVersion = 0;
+    let historyVersion = 0, historyPage = 0, historyTotal = 0;
     let historyBusy = false;
     let historyFailedPage = 0;
     let resetVersion = 0;
@@ -394,6 +392,7 @@
         typeof review?.id === 'string' && typeof review?.title === 'string' && typeof review?.workItemPath === 'string') : [];
       const selected = activeReviews.find(({ id, entryId }) => (id === selectedReviewId || entryId === selectedReviewId))
         || activeReviews.find((row) => workshopReviewState(row) === 'PENDING' && row.openable)
+        || activeReviews.find((row) => row.recheck?.key) || activeReviews.find((row) => row.recheck)
         || activeReviews.find((row) => workshopReviewState(row) === 'PENDING')
         || activeReviews.find((row) => workshopReviewState(row) === 'REJECTED') || activeReviews[0];
       selectedReviewId = selected?.id || '';
@@ -428,23 +427,16 @@
         card.append(makeWorkshopModuleAction(makeElement, '回看记录', `回看${selected.title}的审阅记录`,
           () => reviewHistory.open(selected.historyId, selected.workItemPath)));
       }
-      if (selected.openable && workshopReviewState(selected) === 'PENDING') {
-        const open = makeWorkshopModuleAction(makeElement, selected.kind === 'game_balance' ? '打开数值工作台' : selected.kind === 'local-reference' ? '选择参考' : '打开审阅卡', `审阅${selected.title}`, (button) => {
-          void openPendingReview(selected, selected, button);
-        });
-        open.className = 'workshop-review-open';
-        card.append(open);
+      if (selected.recheck || (selected.openable && workshopReviewState(selected) === 'PENDING')) {
+        renderWorkshopReviewAction(card, selected, selectedStageId, makeElement, selectStage, openPendingReview);
       }
       if (canResetReview(selected)) {
-        const button = makeElement('button', 'workshop-review-reset', '重置此审阅');
-        button.type = 'button';
-        button.setAttribute('data-workshop-preview-control', '');
+        const button = makeWorkshopModuleAction(makeElement, '重置此审阅', `重置${selected.title}`, () => openReset(selected));
+        button.className = 'workshop-review-reset';
         button.disabled = resetBusy;
-        button.setAttribute('aria-label', `重置${selected.title}`);
-        button.addEventListener('click', () => { void openReset(selected); });
         card.append(button);
         reviewResetButton = button;
-      } else if (selected.resetReason) {
+      } else if (selected.resetReason && !selected.recheck) {
         card.append(makeElement('p', 'workshop-muted', selected.resetReason));
       }
       container.append(card);
@@ -640,7 +632,6 @@
       selectedModulePath = selectedVisualStage = selectedReviewId = '';
       void selectStage('scene-production');
     }
-
     /** 点开工作项后才请求对应的节点材料，应用项目仍以原项目快照为锚。 */
     function openModuleDetails(item) {
       if (resetBusy || selectedStageId !== 'scene-production') return;
@@ -650,10 +641,13 @@
       selectedReviewId = '';
       void selectStage('scene-production');
     }
-
     /** 重复点击只进行一次打开请求，原卡负责后续确认及聊天交接。 */
     async function openPendingReview(item, review, button) {
-      if (openingVersion === previewVersion || resetBusy || workshopReviewState(review) !== 'PENDING' || review.openable === false) return;
+      if (openingVersion === previewVersion || resetBusy) return;
+      // 重新审阅只能由用户点击发起，过期的自动定位或上游阻断都不能打开旧卡。
+      const recheck = review.recheck;
+      if (recheck ? !button || !recheck.key || recheck.upstreamStageId || recheck.upstreamReviewId
+        : workshopReviewState(review) !== 'PENDING' || review.openable === false) return;
       closeReset();
       const version = previewVersion;
       openingVersion = version;
@@ -665,15 +659,15 @@
       }
       try {
         const workItemPath = item.workItemPath || '@project';
-        const reviewId = review.entryId || review.id;
+        const target = recheck ? { reviewId: review.id, recheckKey: recheck.key } : { reviewId: review.entryId || review.id };
         if (window.workshopOrcaNative && window.openWorkshopOrcaReview) {
-          return await window.openWorkshopOrcaReview(callTool, { projectPath, workItemPath, reviewId },
+          return await window.openWorkshopOrcaReview(callTool, { projectPath, workItemPath, ...target },
             elements.previewStatus, () => version === previewVersion);
         }
         // 旧卡片或脚本加载失败时只提示刷新，不能据此切换到本机网页。
         if (!inlineReview || !snapshot.editorSession) throw new Error('卡内审阅未就绪，请重新打开工坊。');
-        const data = await callTool('open_workshop_inline_review', { editorId: snapshot.editorSession, workItemPath, reviewId });
-        if (version === previewVersion) inlineReview.open(data, review.entryId || (review.stageId && review.id));
+        const data = await callTool('open_workshop_inline_review', { editorId: snapshot.editorSession, workItemPath, ...target });
+        if (version === previewVersion) inlineReview.open(data, recheck?.key || review.entryId || (review.stageId && review.id));
       } catch (error) {
         if (version === previewVersion) elements.previewStatus.textContent = error.message || '审阅卡暂时无法打开，请重试。';
       } finally {
@@ -685,7 +679,6 @@
         }
       }
     }
-
     /** 模块和 V 阶段各自使用横向同级标签，重置绑定当前所选模块。 */
     function renderModuleTabs() {
       const modules = moduleItems();
@@ -738,7 +731,7 @@
     }
 
     /** 使用请求序号避免快速切换时旧响应覆盖新模块或阶段。 */
-    async function selectStage(stageId, afterReset = false) {
+    async function selectStage(stageId, afterReset = false, reviewId) {
       const stage = currentData?.stages?.find((item) => item.id === stageId);
       if (!stage || (resetBusy && !afterReset) || inlineReview?.leave?.() === false) return;
       const stageChanged = selectedStageId !== stageId;
@@ -747,6 +740,7 @@
         selectedModulePath = selectedVisualStage = selectedReviewId = '';
       }
       selectedStageId = stageId;
+      if (reviewId) selectedReviewId = reviewId;
       // 仅阶段切换时重新定位，普通刷新保留用户手动浏览的位置。
       for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
       if (stageChanged) revealSelectedStage();
@@ -794,6 +788,7 @@
         const data = { ...await callTool('read_app_workshop_stage', args) };
         if (version !== previewVersion) return;
         if (data?.stageId !== stageId) throw new Error('阶段输出与所选阶段不一致。');
+        if (data.recheckNotice) renderWorkshopRecheckNotice(elements.stageSummary, data.recheckNotice, stageId, makeElement, selectStage);
         // 阶段还没有审阅结果或交付物时，用现有阶段说明提示下一步工作。
         if (!elements.stageSummary.textContent && stage.summary && !data.reviews?.length
           && !data.summaries?.length && !data.outputs?.length && !data.moduleOverview?.length

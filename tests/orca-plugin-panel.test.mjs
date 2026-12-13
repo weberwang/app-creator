@@ -244,3 +244,41 @@ test('同阶段重置后原票据不能再进入 Orca 侧栏或被直接打开',
   await assert.rejects(panel.readReview(input), /失效/);
   await panel.close();
 });
+
+test('Orca 重审拒绝跨项目、伪造票据和子卡直接调用，写入超时不会转发到另一个聊天', async () => {
+  const setup = fixture();
+  const work = setup.snapshot.workItems[0];
+  setup.snapshot.current.projectId = 'demo';
+  Object.assign(work, { projectId: 'demo', stageId: 'commercial-initiation', reviewRound: 'before' });
+  const other = { ...work, path: 'other.json', projectId: 'other' };
+  setup.snapshot.workItems.push(other);
+  setup.review.entry = { projectId: 'other', workItemPath: work.path, reviewRound: work.reviewRound };
+  const inbox = setup.runtime.createOrcaPanelInbox();
+  const tickets = [setup.review, setup.foreign];
+  inbox.list = async () => tickets;
+  setup.runtime.createOrcaPanelInbox = () => inbox;
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle } = await panel.readWorkshop();
+  const input = { workspaceHandle, workItemPath: work.path, reviewId: 'project:' + 'e'.repeat(64), recheckKey: 'a'.repeat(64) };
+  await assert.rejects(panel.resolvePendingReview({ ...input, workItemPath: other.path }), /身份无效/);
+  await assert.rejects(panel.resolvePendingReview({ ...input, recheckKey: '' }), /身份无效/);
+  await assert.rejects(panel.resolvePendingReview({ ...input, reviewId: setup.review.id }), /身份无效/);
+  await assert.rejects(panel.resolvePendingReview(input), /没有可用/);
+  assert.deepEqual(setup.reviewRequests, []);
+  setup.review.entry.projectId = 'demo';
+  tickets.push({ ...setup.review, id: 'c'.repeat(64) });
+  await assert.rejects(panel.callReview({ workspaceHandle, reviewId: setup.review.id, method: 'tools/call',
+    params: { name: 'recheck_workshop_pending_review', arguments: input } }), /项目总览/);
+  const writes = [];
+  /** 原会话已收到请求但回执丢失，不能在其他会话重复写入。 */
+  inbox.request = async (ticket, method, params) => {
+    if (method === 'snapshot') return { snapshot: setup.reviewSnapshot };
+    writes.push({ ticket, params });
+    throw new Error('回执超时');
+  };
+  await assert.rejects(panel.resolvePendingReview({ ...input, sourceId: 'foreign', projectPath: 'D:/foreign' }), /回执超时/);
+  assert.deepEqual(writes, [{ ticket: setup.review, params: { name: 'recheck_workshop_pending_review',
+    arguments: { sourceId: setup.review.id, workspaceId: 'workspace-1', workItemPath: work.path,
+      reviewId: input.reviewId, recheckKey: input.recheckKey } } }]);
+  panel.close();
+});

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { createContext, runInContext } from 'node:vm';
+
+/** 生产视图使用同一组入口和阶段记录，旧会话 ID 不能替代重新审阅的原记录 ID。 */
+const stageId = 'requirements-scope', upstream = 'commercial-initiation';
+const record = { id: 'project:' + 'a'.repeat(64), title: '需求范围', workItemPath: '@project',
+  decision: 'APPROVED', historyId: 'original' };
+const recheck = { key: 'b'.repeat(64), message: '立项依据已变更。' };
+const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
+
+/** 在事件循环下一轮核对异步读取和打开请求。 */
+function settle() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+/** 模拟节点的文本替换、可见性和点击，避免直接调用内部视图函数。 */
+function element(tag) {
+  const handlers = new Map();
+  return {
+    tag, children: [], classList: { add() {}, remove() {}, toggle() {} },
+    set textContent(value) { this.text = value; this.children = []; },
+    get textContent() { return (this.text || '') + this.children.map((node) => node.textContent).join(''); },
+    get childElementCount() { return this.children.length; },
+    setAttribute() {},
+    append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.text = ''; this.children = items; },
+    addEventListener(name, handler) { handlers.set(name, handler); },
+    click() { if (!this.disabled) handlers.get('click')?.(); },
+    button(label) {
+      if (this.hidden) return;
+      if (tag === 'button' && this.textContent === label) return this;
+      for (const child of this.children) {
+        const match = child.button(label);
+        if (match) return match;
+      }
+    },
+  };
+}
+
+/** 只模拟工具边界和子卡挂载，阶段、标签、返回确认与宿主分流都由实际脚本处理。 */
+async function mount({ reviews = [], recheckNotice, previous = [], entry, orca = false, respond } = {}) {
+  const nodes = new Map(), calls = [], history = [], opened = [];
+  /** 每个控件在多次重绘中使用同一个节点。 */
+  const get = (id) => nodes.get(id) ?? nodes.set(id, element(id)).get(id);
+  const window = { workshopOrcaNative: orca,
+    mountWorkshopHistory: () => ({ open: (...args) => history.push(args) }),
+    mountWorkshopInlineReview: () => ({ open: (data) => opened.push(data) }) };
+  const context = createContext({ window, document: { getElementById: get, createElement: element } });
+  for (const file of ['workshop-stage-overview.html', 'app-workshop.html']) {
+    const source = await readFile(new URL(file, assets), 'utf8');
+    for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
+  }
+  if (orca) runInContext(await readFile(new URL('workshop-orca-review.js', assets), 'utf8'), context);
+  const snapshot = { editorSession: 'editor', current: { stageId }, focusReviewId: entry?.id,
+    reviewEntries: entry ? [entry] : [], stages: [{ id: upstream, label: '立项' }, { id: stageId, label: '范围', status: 'stale' }] };
+  /** 分阶段返回材料，所有写入或开卡意图都留下可断言的调用记录。 */
+  async function callTool(name, args) {
+    calls.push({ name, ...args });
+    if (name !== 'read_app_workshop_stage') return respond?.();
+    return args.stageId === stageId ? { stageId, reviews, recheckNotice } : { stageId: upstream, reviews: previous };
+  }
+  context.mountProjectWorkshop({ callTool, projectPath: 'D:/项目', snapshot });
+  await settle();
+  return { calls, opened, history, card: get('workshop-preview-content'),
+    summary: get('workshop-stage-summary'), status: get('workshop-preview-status') };
+}
+
+test('重新审阅保留历史入口，不自动打开旧会话，点击才以原记录和当前校验值打开卡内审阅', async () => {
+  const entry = { ...record, stageId, id: 'old-session', decision: 'PENDING', openable: true };
+  const { card, calls, opened, history } = await mount({ entry,
+    reviews: [{ ...record, decision: 'PENDING', recheck }], respond: () => ({ html: '原卡' }) });
+  assert.match(card.textContent, /需重新确认.*立项依据已变更/);
+  assert.equal(card.button('打开审阅卡'), undefined);
+  card.button('回看记录').click();
+  assert.deepEqual(history, [['original', '@project']]);
+  assert.equal(calls.length, 1);
+  card.button('重新审阅').click();
+  await settle();
+  assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_inline_review', editorId: 'editor',
+    workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
+  assert.deepEqual(opened, [{ html: '原卡' }]);
+});
+
+test('返回阶段先告知影响，可取消，Orca 确认后才透传校验值，等待期间不能重复打开', async () => {
+  let finish;
+  const { card, calls } = await mount({ orca: true, reviews: [{ ...record, recheck: { ...recheck, returnRequired: true } }],
+    respond: () => new Promise((resolve) => { finish = resolve; }) });
+  card.button('重新审阅').click();
+  assert.match(card.textContent, /返回本阶段.*下游阶段需依次重新确认.*历史审阅记录和文件都会保留/);
+  card.button('取消').click();
+  assert.equal(card.button('确认返回并审阅'), undefined);
+  card.button('重新审阅').click();
+  assert.equal(calls.length, 1);
+  const confirm = card.button('确认返回并审阅');
+  confirm.click();
+  confirm.click();
+  assert.equal(confirm.disabled, true);
+  assert.equal(card.button('取消').disabled, true);
+  assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_pending_review', projectPath: 'D:/项目',
+    workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
+  finish({ opened: true });
+  await settle();
+  assert.equal(confirm.disabled, false);
+});
+
+test('工具拒绝过期重审请求时显示错误并恢复按钮', async () => {
+  const { card, status, opened } = await mount({ reviews: [{ ...record, recheck }],
+    respond: () => { throw new Error('阶段已变化，请刷新工坊。'); } });
+  card.button('重新审阅').click();
+  await settle();
+  assert.equal(status.textContent, '阶段已变化，请刷新工坊。');
+  assert.equal(card.button('重新审阅').disabled, false);
+  assert.deepEqual(opened, []);
+});
+
+test('同阶段前置审阅和跨阶段上游均定位指定记录，不提交审阅', async () => {
+  for (const target of [stageId, upstream]) {
+    const blocked = { ...record, recheck: { message: '先核对前置依据。',
+      ...(target !== stageId && { upstreamStageId: target }), upstreamReviewId: 'first' } };
+    const first = { ...record, id: 'first', title: '前置审阅' };
+    const { card, calls } = await mount({ reviews: [blocked, first], previous: [record, first] });
+    assert.equal(card.button('重新审阅'), undefined);
+    card.button(target === stageId ? '查看前置审阅' : '前往上游阶段').click();
+    await settle();
+    assert.match(card.textContent, /^前置审阅/);
+    assert.deepEqual(calls.map(({ name, stageId }) => [name, stageId]),
+      [['read_app_workshop_stage', stageId], ['read_app_workshop_stage', target]]);
+  }
+});
+
+test('材料缺失时只能回看并提示修复后刷新，不能借旧待审入口绕过', async () => {
+  const { card, calls } = await mount({ reviews: [{ ...record, decision: 'PENDING', openable: true,
+    recheck: { message: '缺少需求文件。' } }] });
+  assert.match(card.textContent, /缺少需求文件.*修复审阅材料后刷新/);
+  assert.ok(card.button('回看记录'));
+  assert.equal(card.button('重新审阅'), undefined);
+  assert.equal(card.button('打开审阅卡'), undefined);
+  assert.equal(calls.length, 1);
+});
+
+test('阶段没有记录时仍显示上游提示和可用跳转入口', async () => {
+  const { summary, card, calls } = await mount({ recheckNotice: { message: '立项需要重新确认。', upstreamStageId: upstream },
+    previous: [record] });
+  assert.equal(summary.hidden, false);
+  assert.match(summary.textContent, /立项需要重新确认/);
+  summary.button('前往上游阶段').click();
+  await settle();
+  assert.match(card.textContent, /需求范围/);
+  assert.equal(calls[1].stageId, upstream);
+  assert.equal(summary.hidden, true);
+});

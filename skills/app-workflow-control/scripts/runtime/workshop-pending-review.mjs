@@ -1,4 +1,5 @@
-import { GAME_STACKS, STAGES } from './constants.mjs';
+import { recheckTool } from './workshop-recheck.mjs';
+import { STAGES } from './constants.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { readJson, WorkflowError } from './io.mjs';
 import { readAppWorkshop } from './app-workshop-state.mjs';
@@ -31,9 +32,23 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
   const dashboard = readAppWorkshop(projectPath, { workItemPath });
   const owner = session.snapshot.current;
   const item = dashboard.current;
-  if (!item || item.projectId !== owner?.projectId || item.state === 'COMPLETE') {
+  if (!item || item.projectId !== owner?.projectId || (item.state === 'COMPLETE' && args.recheckKey === undefined)) {
     throw new WorkflowError('审阅不属于当前项目');
   }
+  if (args.recheckKey !== undefined) {
+    // 已完成的项目只允许通过服务端复核的重审入口回到过期阶段。
+    const work = readJson(projectPath, item.path, '工作项');
+    const row = listProjectWorkshopReviewResults(projectPath, item.path, work).find((entry) => entry.id === reviewId);
+    const name = recheckTool(work, row);
+    if (!dispatch || !name || !/^[a-f0-9]{64}$/.test(args.recheckKey)) throw new WorkflowError('重审入口已失效，请刷新工坊');
+    const output = await dispatch(name, { projectPath, workItemPath: item.path,
+      recheck: { id: reviewId, key: args.recheckKey } }, signal);
+    if (output?.structuredContent?.decision !== 'PENDING' || !output.structuredContent.token) {
+      throw new WorkflowError('审阅已变化，请刷新工坊');
+    }
+    return { uri: output._meta.ui.resourceUri, snapshot: output.structuredContent };
+  }
+  if (item.staleStageIds?.length) throw new WorkflowError('上游审阅已变化，请先重新确认上游阶段');
   if (item.stageId !== 'scene-production') {
     const work = readJson(projectPath, item.path, '工作项');
     const target = { projectPath, workItemPath: item.path };
@@ -52,8 +67,7 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
     let output;
     if (source) {
       const stage = STAGES.indexOf(item.stageId);
-      const name = ['show_stage1_concept_review', 'show_stage2_review', 'show_stage3_review',
-        GAME_STACKS.includes(work.stack) ? 'show_stage4_style_review' : 'show_stage4_app_style_review'][stage];
+      const name = recheckTool(work, entry);
       const field = ['conceptPath', 'briefPath', 'architecturePath', 'proposalPath'][stage];
       output = await dispatch(name, { ...target, reopenGeneration: source.generation,
         ...(source.path && { [field]: source.path }), ...(source.prototypePath && { prototypePath: source.prototypePath }),

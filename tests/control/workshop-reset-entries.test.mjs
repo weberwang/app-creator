@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { readWork } from './controller-fixture.mjs';
+import { put, readWork } from './controller-fixture.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
 const stage = 'requirements-scope';
@@ -92,4 +92,33 @@ test('阶段 2 原地重置后，同连接的旧待审入口失效，重送可�
   assert.notEqual(next.focusReviewId, old.reviewId);
   const opened = await call('open_workshop_inline_review', { editorId, workItemPath, reviewId: next.focusReviewId });
   assert.equal(opened.snapshot.decision, 'PENDING');
+});
+
+test('同一工坊内重新审阅当前材料，旧入口失效，新卡可直接提交意见', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'recheck-inline-'));
+  const call = await connect(t, repo);
+  const { metadata: { workItemPath } } = await initializeWork({ repo, args: {
+    id: 'recheck', type: 'PROJECT', stack: 'flutter', stage, objective: '重新审阅收费方案',
+  } });
+  const target = { projectPath: repo, workItemPath };
+  const briefPath = await put(repo, 'docs/pricing.md', '付费下载。');
+  const dashboard = await call('show_app_workshop', { ...target, review: 'stage2_review', kind: 'monetization', briefPath });
+  const editorId = dashboard.editorSession;
+  const old = { editorId, workItemPath, reviewId: dashboard.focusReviewId };
+  const prior = await call('open_workshop_inline_review', old);
+  await put(repo, briefPath, '本版不收费。');
+  const { reviews } = await call('read_app_workshop_stage', { ...target, stageId: stage });
+  const row = reviews.find((item) => item.kind === 'monetization');
+  assert.ok(row.recheck.key);
+  assert.equal(row.openable, false);
+  await call('open_workshop_inline_review', old, /已变化/);
+  const request = { editorId, workItemPath, reviewId: row.id, recheckKey: row.recheck.key };
+  const { snapshot } = await call('open_workshop_inline_review', request);
+  assert.notEqual(snapshot.token, prior.snapshot.token);
+  assert.equal(snapshot.reviewText, '本版不收费。');
+  await call('open_workshop_inline_review', request, /已变化/);
+  await call('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'submit_stage2_review',
+    arguments: { token: snapshot.token, decision: 'REJECTED', feedback: '请补充后续成本说明。' } });
+  const updated = await call('read_app_workshop_stage', { ...target, stageId: stage });
+  assert.equal(updated.reviews.find((item) => item.id === row.id).decision, 'REJECTED');
 });

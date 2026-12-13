@@ -1,3 +1,4 @@
+import { reviewRecheck } from './workshop-recheck.mjs';
 import { linkHistory, resetHistory } from './workshop-history.mjs';
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
@@ -38,7 +39,7 @@ function displayReview(row, workItemPath) {
 }
 
 /** 只显示属于当前阶段的审阅决定，模块预览可进一步收窄至同一 V 阶段。 */
-export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, visualStage) {
+export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, visualStage, staleStageIds) {
   // 通用审阅的重置资格需要读取冻结链，先限定范围避免为其他阶段重复检查。
   const rows = reviewSources.flatMap(([list]) => list === listGenericWorkshopReviewResults
     ? list(repo, workItemPath, work, { phaseId, visualStage }) : list(repo, workItemPath, work))
@@ -46,8 +47,14 @@ export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, vis
   // 同一人工决定若已由交互卡显示，工作项中的冻结引用不再重复生成卡片。
   const panelDecisions = new Set(rows.filter((row) => !row.frozen && row.userMessageRef)
     .map((row) => `${row.visualStage}:${row.userMessageRef}`));
+  const siblings = rows.filter((row) => row.recheckSource);
   const entries = rows.filter((row) => !row.frozen || !panelDecisions.has(`${row.visualStage}:${row.userMessageRef}`))
-    .map((row) => displayReview(row, workItemPath));
+    .map((row) => {
+      const entry = displayReview(row, workItemPath);
+      const recheck = reviewRecheck(repo, work, workItemPath, row, siblings, staleStageIds);
+      // 已失效的待审卡不能再按旧代次打开，历史入口仍保留原决定。
+      return recheck ? { ...entry, sourceChanged: true, openable: false, resettable: false, recheck } : entry;
+    });
   return linkHistory(repo, workItemPath, phaseId, entries);
 }
 

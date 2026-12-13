@@ -13,6 +13,7 @@ import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '..
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
 import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
+import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { allowWorkshopEditorHandoff, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { putFoundationDataFixture } from './controller-fixture.mjs';
@@ -576,4 +577,22 @@ test('无界面服务沿用原工程流程', async (t) => {
   const { card, gate } = await fixture(t, 'nodejs');
   await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /不处于非游戏 App 基础工程/);
   assert.throws(gate, /没有全局视觉风格审阅/);
+});
+
+test('阶段 4 风格稿变化后重审当前文件，保留原审阅记录并重新绑定代次', async (t) => {
+  const { repo, work, workItemPath, proposalPath, proposal, put, card } = await fixture(t);
+  const prior = await card();
+  await put(proposalPath, { ...proposal, reason: '补充动效和可读性依据。' });
+  const target = { projectPath: repo, workItemPath };
+  const { reviews } = await callAppWorkshopTool('read_app_workshop_stage', { ...target, stageId: work.stageId });
+  const row = reviews.find((item) => item.kind === 'global-style');
+  assert.ok(row.recheck?.key);
+  const session = { scope: { view: 'project-workshop.html', projectPath: repo }, snapshot: { current: work } };
+  const { snapshot } = await pendingReviewSnapshot(session, { ...target, reviewId: row.id, recheckKey: row.recheck.key },
+    undefined, async (name, args) => ({ structuredContent: await callStage4StyleReviewTool(repo, name, args),
+      _meta: { ui: { resourceUri: name } } }));
+  assert.equal(snapshot.decision, 'PENDING');
+  assert.notEqual(snapshot.reviewVersion, prior.reviewVersion);
+  assert.notEqual(snapshot.historyId, prior.historyId);
+  assert.equal(snapshot.reason, '补充动效和可读性依据。');
 });

@@ -62,11 +62,18 @@ async function readWorkshopTool(workspace, name, { projectPath: _projectPath, ..
     // 票据解析期间用户可能切换阶段或打开其他卡，迟到的结果不能替换当前视图。
     const opening = ++reviewVersion;
     const preview = workspace.previewVersion;
-    const { data } = await readPreview('resolve-pending-review', input,
-      () => activeWorkspace === workspace && reviewVersion === opening && workspace.previewVersion === preview, stagePreviewRequest);
-    const opened = await openReview(workspace, data.reviewId);
-    if (!opened) throw new Error('审阅卡未能打开，请在原聊天重新发起。');
-    return { opened: true };
+    // 重审会在本次请求内发布新票据，轮询不能抢先把它当成另一张新卡。
+    if (args.recheckKey) workspace.rechecking = opening;
+    try {
+      const { data } = await readPreview('resolve-pending-review', input,
+        () => activeWorkspace === workspace && reviewVersion === opening && workspace.previewVersion === preview, stagePreviewRequest);
+      const opened = await openReview(workspace, data.reviewId);
+      if (!opened) throw new Error('审阅卡未能打开，请在原聊天重新发起。');
+      if (args.recheckKey) workspace.seenReviews.add(data.reviewId);
+      return { opened: true };
+    } finally {
+      if (workspace.rechecking === opening) workspace.rechecking = undefined;
+    }
   }
   if (name !== 'read_app_workshop_stage') {
     const edit = { workspaceHandle: workspace.handle, name, args };
@@ -132,11 +139,13 @@ async function openReview(workspace, reviewId) {
 
 /** 只在当前工作区查询收件列表，新送审可以唤起已有侧栏。 */
 async function refreshReviews(workspace = activeWorkspace) {
-  if (!workspace || workspace.readingReviews) return;
+  if (!workspace || workspace.readingReviews || workspace.rechecking) return;
   workspace.readingReviews = true;
+  const version = reviewVersion;
   try {
     const { data: cards } = await readPreview('list-reviews', { workspaceHandle: workspace.handle,
       ...(activeReviewId && { activeReviewId }) }, () => workspace === activeWorkspace);
+    if (version !== reviewVersion) return;
     const signature = JSON.stringify(cards);
     if (workspace.cards === signature) return;
     workspace.cards = signature;

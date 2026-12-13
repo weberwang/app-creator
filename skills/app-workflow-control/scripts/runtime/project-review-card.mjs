@@ -1,3 +1,5 @@
+import { inspectStageHistory } from './app-workshop-state.mjs';
+import { prepareRecheck } from './workshop-recheck.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { issueProjectReviewToken, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
@@ -133,7 +135,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         || slot.stack !== work.stack || typeof slot.generation !== 'string') continue;
       const phaseId = STAGES[item.stage - 1];
       // 已重置的阶段可能仍保留原卡文件，不能据此显示旧决定或拼装新一轮 PRD。
-      const reset = work.transitionHistory?.findLast((row) => row.resetProductStages?.includes(phaseId));
+      const reset = work.transitionHistory?.findLast((row) => !row.recheckStage && row.resetProductStages?.includes(phaseId));
       if (reset && !(slot.revision >= reset.revision)) continue;
       const active = work.stageId === phaseId && work.globalState !== 'COMPLETE'
         && (item.stage === 4 || slot.revision === work.revision - Number(work.globalState === 'BLOCKED'));
@@ -153,7 +155,13 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
           || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) continue;
         decision = record.decision;
       }
+      // 重新审阅保留原稿供新一轮读取，原决定不能用来推进新一轮。仅保留本阶段未变化的盈利选择。
+      const renewal = work.transitionHistory?.findLast((row) => row.recheckStage && row.resetProductStages?.includes(phaseId));
+      const priorRound = renewal && slot.revision < renewal.revision;
+      const retainChoice = priorRound && renewal.recheckStage === phaseId && item.kind === 'monetization' && decision === 'APPROVED';
       let sourceChanged = false;
+      let unavailable = false;
+      const currentRefs = [];
       for (const ref of [slot.conceptRef, slot.reviewRef, slot.prototypeRef, slot.basis?.globalDataDraftRef].filter(Boolean)) {
         try {
           if (ref.inline) {
@@ -162,11 +170,21 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
           }
           // 附带的 HTML 原型独立按文件摘要校验，不参与文档章节提取。
           const current = readReviewSource(root, ref.path, '审阅来源', ref === slot.prototypeRef ? undefined : item.kind);
+          currentRefs.push(current.ref);
           if (!sameRef(current.ref, ref)) sourceChanged = true;
-        } catch { sourceChanged = true; }
+        } catch { unavailable = sourceChanged = true; }
       }
       try { assertProjectReviewDiagram(root, slot.basis?.reviewDiagram); }
-      catch { sourceChanged = true; }
+      catch {
+        sourceChanged = true;
+        // 图件变化后按当前章节重新解析引用，区分可重新送审与图件缺失。
+        try {
+          const current = readReviewSource(root, slot.reviewRef.path, '审阅来源', item.kind, true);
+          currentRefs.push(readProjectReviewDiagram(root, current.ref.path, current.text, item.kind)?.refs);
+        } catch { unavailable = true; }
+      }
+      const materialChanged = sourceChanged;
+      if (priorRound && !retainChoice) sourceChanged = true;
       if (active && Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind)) {
         // 盈利选择与章节一起冻结，不能把上一版章节带入新方案。
         const choice = results.find((row) => row.kind === 'monetization' && row.monetizationCurrent);
@@ -182,6 +200,10 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
         // 仅内部重开逻辑使用来源和代次，展示接口不向客户端返回文件路径或内联原文。
         ...(sourceChanged && { sourceChanged }),
+        recheckSource: {
+          path: (slot.conceptRef ?? slot.reviewRef)?.path, prototypePath: slot.prototypeRef?.path,
+          unavailable, materialChanged, currentRefs,
+        },
         ...(active && !sourceChanged && !slot.decisionRef && { pendingSource: {
           generation: slot.generation, path: (slot.conceptRef ?? slot.reviewRef)?.path, prototypePath: slot.prototypeRef?.path,
         } }),
@@ -189,7 +211,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         // 仅产品其他部分返工时，原盈利选择仍可作为新章节的依据。
         ...(item.kind === 'monetization' && { monetizationCurrent: decision === 'APPROVED' && !sourceChanged
           && STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === record.selectedId)
-          && (active || Boolean(work.gameReturnReason && work.stageId === phaseId)) }),
+          && (active || Boolean((retainChoice || work.gameReturnReason) && work.stageId === phaseId)) }),
          ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind) && { productPath: slot.reviewRef?.path, productCurrent: active && !sourceChanged }),
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
@@ -304,8 +326,7 @@ function sameBasis(left, right) {
 }
 
 /** 前置选择和正式方案共用项目类型、阶段与完成状态检查。 */
-function reviewWork(config, root, workItemPath) {
-  const work = loadWork(root, workItemPath);
+function reviewWork(config, root, workItemPath, work = loadWork(root, workItemPath)) {
   if (!(config.acceptsWork ?? isGameProject)(work) || work.stageId !== STAGES[config.stage - 1] || work.globalState === 'COMPLETE') {
     throw new WorkflowError(config.stageError);
   }
@@ -313,8 +334,8 @@ function reviewWork(config, root, workItemPath) {
 }
 
 /** 只有实际方案才进入版本与审阅记录校验。 */
-function loadTarget(config, root, workItemPath, args, restore = false) {
-  const work = reviewWork(config, root, workItemPath);
+function loadTarget(config, root, workItemPath, args, restore = false, proposedWork) {
+  const work = reviewWork(config, root, workItemPath, proposedWork);
   const layout = config.variant(args, { root, work });
   const directory = `${repoPath(root, projectReviewRoot(work, config.stage)).relative}/${config.directory}`;
   const location = reviewLocation(directory, digest(fileIdentityKey(root, workItemPath)), config.stage, layout.kind);
@@ -573,8 +594,12 @@ async function archiveProjectPanel(config, target, slot, panel, viewOnly = false
 async function show(config, root, workItemPath, args, signal) {
   return withWorkLock(root, workItemPath, async () => {
     signal?.throwIfAborted();
-    const target = loadTarget(config, root, workItemPath, args, Boolean(args.reopenGeneration));
-    let slot = readSlot(target);
+    // 在工作项锁内复核入口及上游依赖。所有材料通过原送审校验后才允许写入回退。
+    const recheck = args.recheck && prepareRecheck(root, workItemPath, loadWork(root, workItemPath),
+      args.recheck, listProjectWorkshopReviewResults, config.show);
+    const target = loadTarget(config, root, workItemPath, recheck?.args ?? args,
+      Boolean(args.reopenGeneration || recheck), recheck?.nextWork);
+    let slot = recheck ? undefined : readSlot(target);
     // 只允许服务端用当前槽恢复，浏览器不能提交代次或据此创建新轮次。
     if (args.reopenGeneration && (slot?.generation !== args.reopenGeneration || slot.decisionRef)) {
       throw new WorkflowError('待审材料已经变化，请刷新工坊');
@@ -588,7 +613,16 @@ async function show(config, root, workItemPath, args, signal) {
       if (ref.inline) slot.inlineText = target.text;
       // Grilling 改稿后游戏同时需要初次与最终批准，阶段记录写入前也不能回收初次决定。
       if (previous?.initialApprovalRef) slot.initialApprovalRef = previous.initialApprovalRef;
+      signal?.throwIfAborted();
       await saveReviewSlot(root, target.location, slot);
+      if (recheck?.nextWork) {
+        // 工作项写入失败时还原原审阅槽，防止旧决定被半完成的回退遮蔽。
+        try { await atomicWriteJson(root, workItemPath, recheck.nextWork); }
+        catch (error) {
+          await saveReviewSlot(root, target.location, previous);
+          throw error;
+        }
+      }
     }
     if (slot.decisionRef) return archiveProjectPanel(config, target, slot, panelState(config, target, slot), true);
     // 将已核验的输入绑定到令牌，提交入口不接受任何文件路径和确认原文。
@@ -650,6 +684,13 @@ async function submit(config, { token, decision, feedback, selectedId, selection
       return archiveProjectPanel(config, target, slot, existing);
     }
     // 只校验新提交，已绑定的历史决定继续按其实际记录回读。
+    if (decision === 'APPROVED' && (config.stage === 2 || config.stage === 3)) {
+      // 阅读期间上游文件也可能变化，旧卡不能在上一版依据上新增确认。
+      const work = loadWork(root, binding.workItemPath);
+      if (inspectStageHistory(root, work).staleStageIds?.length) {
+        throw new WorkflowError('上游审阅依据已变化，请先重新确认上游阶段');
+      }
+    }
     config.validateSubmission?.({ decision, selectedId, selectionDetails: details, variant: target.variant });
     const { workItemId, projectId, stack, variant, ref, prototypeRef } = target;
     const record = { schemaVersion: VERSION, stage: config.stage, ...(variant.kind ? { kind: variant.kind } : {}),
@@ -700,7 +741,7 @@ export function callProjectReviewTool(config, repo, name, args, signal) {
   if (name === config.submit) return submit(config, args, signal);
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
-  if (name === config.show && config.beforeProposal && args[config.fileField] === undefined) {
+  if (name === config.show && config.beforeProposal && !args.recheck && args[config.fileField] === undefined) {
     reviewWork(config, root, workItemPath);
     return config.beforeProposal(root, workItemPath);
   }
