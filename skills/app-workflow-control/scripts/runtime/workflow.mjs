@@ -826,5 +826,5 @@ export function inspect({ repo, workItem, check = false }) {
   const work = loadWork(repo, workItem);
   const result = inspectWork(repo, work, { strict: check });
   const imageRoutes = readImageRoutePolicy(repo, work);
-  return response({ ...result, work, metadata: { mode: check ? 'check' : 'status', ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
+  return response({ repo, ...result, work, metadata: { mode: check ? 'check' : 'status', ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
 }

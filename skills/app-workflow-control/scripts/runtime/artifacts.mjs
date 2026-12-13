@@ -3,6 +3,7 @@ import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount } 
 import { assertProductProjectReady, assertProjectReady } from './product-stage-gates.mjs';
 import { assertReleaseIntegration } from './release-integration.mjs';
 import { assertEngineeringReviews } from './engineering-review-gate.mjs';
+import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 import { existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { assertModuleRuntimeCoverage, readModulePlan } from './module-plan.mjs';
@@ -679,6 +680,11 @@ export function assertReadyToPass(repo, work, { historical = false } = {}) {
 
 /** 同一次只读门禁共享模型来源核验；后续迁移仍重新读取来源及证据。 */
 function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
+  // 立项和设计阶段只提醒，当前基础工程验收才要求依赖可定位，避免用今天的包状态改判历史证据。
+  if (!historical && work.stack === 'unity' && work.workItemType === 'FOUNDATION') {
+    const dependency = inspectUniTask(repo);
+    if (['MISSING', 'UNVERIFIED', 'DECLARED'].includes(dependency.status)) throw new WorkflowError(dependency.warning);
+  }
   assertEngineeringReviews(repo, work);
   assertVisualReuse(repo, work);
   if (work.visual?.stage === 'V1') {

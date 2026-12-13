@@ -7,6 +7,7 @@ import { workflowStateLabel } from './responses.mjs';
 import { inspectGameProject, isGameProject } from './game-project.mjs';
 import { inspectProductProject } from './product-stage-gates.mjs';
 import { resetTargets } from './workshop-reset-state.mjs';
+import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
 /** 工作流八阶段的成果说明，与控制器的阶段顺序保持一致。 */
 const STAGE_SUMMARIES = Object.freeze([
@@ -167,6 +168,10 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   if (selectedPath && !selected) throw new WorkflowError('指定工作项不存在或无法读取');
   const active = items.find((item) => item.state !== 'COMPLETE');
   const current = selected ?? active ?? items[0] ?? null;
+  if (current?.stack === 'unity') {
+    const { warning } = inspectUniTask(repo);
+    if (warning) warnings.push(warning);
+  }
   const selection = selected ? 'selected' : active ? 'latest-active' : current ? 'latest-record' : null;
   const sameProject = current ? items.filter((item) => item.projectId === current.projectId) : [];
   const stale = sameProject.find((item) => item.staleStageIds?.length);

@@ -135,6 +135,6 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
   validateWork(work, { repo });
   return withInitializedImageRoutes(repo, work, args, { workflowEntry, workPath, probeCodex }, async (imageRoutes) => {
     await atomicWriteJson(repo, workPath, work);
-    return response({ status: 'PASS', work, changed: true, metadata: { workItemPath: workPath, stackProfile: profile.displayName, ...(imageRoutes ? { imageRoutes } : {}) } });
+    return response({ repo, status: 'PASS', work, changed: true, metadata: { workItemPath: workPath, stackProfile: profile.displayName, ...(imageRoutes ? { imageRoutes } : {}) } });
   });
 }

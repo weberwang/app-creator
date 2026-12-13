@@ -22,7 +22,7 @@ Sprite 的 Pixels Per Unit 默认 `100`，uGUI 新建 Canvas 的参考像素单�
 
 Unity 动态玩法镜头统一用官方 Cinemachine 包，按[原生镜头控制规范](references/engineering.md#unity-camera-control)实现和验收。
 
-Unity 运行时新增或修改异步逻辑时，按 [UniTask 优先与回调契约](references/engineering.md#unity-async)选型、实现和验证。
+UniTask 是所有 Unity 项目的必备依赖。项目发现、初始化、技术方案设计和 S00 基础工程检查时，按 [UniTask 优先与回调契约](references/engineering.md#unity-async)核查安装和引用。缺失时立即提醒用户补装，不能略过或改用其他异步方案。新增或修改运行时异步逻辑前重读该契约。
 
 国际化初始化在 `foundation-engineering` / S00 完成实现及结构回读：落实 UniText 引用、正式 JSON 文案加载/校验、启动语言和统一绑定。适用于单场景及全部文案消费者，运行与编译证据按[后续验收](../unity-development-workflow/references/foundation-workflow.md#国际化基础能力验收)在实际模块及集成阶段取得。
 

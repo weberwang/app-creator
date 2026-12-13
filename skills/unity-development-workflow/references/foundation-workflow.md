@@ -13,6 +13,8 @@
 
 ## 执行步骤
 
+先回读 [UniTask 必备依赖](../../app-stack-unity/references/engineering.md#unity-async)的实际版本和使用方程序集引用。缺失时立即提醒用户补装，解析或引用未核实时不得将该项标为通过。
+
 目标包含 Android 或 iOS/iPadOS 时，在基础工程内按[系统启动屏规范](../../app-domain-toolkit/references/system-launch-screen.md#任务安排与完成条件)落实平台配置与随包资源；首帧衔接、运行和人工显示检查由后续适用工作项完成。Unity 内建 Splash 与系统启动屏、首场景之间的显示关系按锁定版本和许可要求核对；Editor/Game View 不能证明原生启动链路通过。
 
 1. 深度校验当前拆分决策的对象 ID、用户确认、模块/场景边界、恢复出口和活动指针；确认仍处于批准状态且用户确认覆盖当前实际范围。版本号、`sourceRevision`、`projectStateVersion` 用于识别来源与记录变更，不单独构成失效或验收阻断条件；只有批准范围实质变化、确认已撤回/被拒绝或对象身份不明时才停止 S00。

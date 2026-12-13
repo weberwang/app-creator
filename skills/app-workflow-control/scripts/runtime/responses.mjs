@@ -1,5 +1,6 @@
 import { GAME_STACKS, STAGES, STAGE_LABELS } from './constants.mjs';
 import { workflowMode } from './task-policy.mjs';
+import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
 /** 区分本批交付、总范围集成和实际发布，避免任务完成被解释为产品整体完成。 */
 function completionKind(work) {
@@ -46,7 +47,9 @@ function progress(work, status) {
 }
 
 /** 产出供 CLI 和工具稳定解析的结果，同时保留当前生产批次身份。 */
-export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {} }) {
+export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {}, repo }) {
+  // 初始化和状态查询都从磁盘重新读取，补装后无需改写工作项来消除提醒。
+  const uniTask = repo && work?.stack === 'unity' ? inspectUniTask(repo) : null;
   const task = sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
   // 只在游戏方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
@@ -115,12 +118,14 @@ export function response({ status, work = null, changed = false, blocking = [], 
     changed,
     blocking,
     next: [
+      ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
       ...(projectDraft ? [projectDraft] : []),
       ...(foundationDraft ? [foundationDraft] : []),
       ...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []),
       ...composition, ...assembly, ...review, ...modelProduction, ...next,
     ],
     metadata: {
+      ...(uniTask && { uniTask }),
       workflowView: work ? {
         phaseId: work.stageId, phaseLabel: isGame
           ? ({ 'commercial-initiation': '玩法与题材立项', 'requirements-scope': '产品定义', 'global-integration-validation': '整体验收' }[work.stageId] ?? STAGE_LABELS[work.stageId])
