@@ -9,7 +9,7 @@ const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
 /** 只驱动正式视图的工具调用和事件，不使用真实计时器或启动面板服务。 */
-function mount(initial = {}) {
+function mount(initial = {}, orca = false) {
   const timers = new Map();
   const nodes = new Map();
   const reads = [], refreshes = [], receipts = [], opens = [];
@@ -30,7 +30,7 @@ function mount(initial = {}) {
   /** 所有脚本共享同一组工坊控件。 */
   const get = (id) => nodes.get(id) ?? nodes.set(id, element()).get(id);
   const document = { ...element(), getElementById: get, createElement: element };
-  const window = { ...element(), workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
+  const window = { ...element(), workshopOrcaNative: orca, workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
   const context = createContext({ window, document, mountPlatformRelease() {} });
   runInContext(inline, context);
@@ -38,6 +38,8 @@ function mount(initial = {}) {
     for (const [, script] of asset.matchAll(/<script>([\s\S]*?)<\/script>/gu)) runInContext(script, context);
   }
   const snapshot = { editorSession: 'editor', refreshRevision: 0, workItems: [], stages: [{ id: 'release', label: '发布' }], ...initial };
+  const stageReads = [];
+  const latest = { ...snapshot };
   /** 仅模拟刷新与原卡恢复，不允许发送、确认或新开工坊。 */
   async function callTool(name, args) {
     if (name === 'open_workshop_inline_review') {
@@ -47,9 +49,12 @@ function mount(initial = {}) {
     if (name === 'read_workshop_refresh') return new Promise((resolve, reject) => reads.push({ ...args, resolve, reject }));
     if (name === 'read_app_workshop') {
       refreshes.push(args.workItemPath);
-      return snapshot;
+      // 模拟工具每次传回独立快照，后续磁盘变化不能提前改写页面已读的版本。
+      return structuredClone(latest);
     }
     assert.equal(name, 'read_app_workshop_stage');
+    stageReads.push(args.visualStage || args.stageId);
+    if (args.stageId !== 'release') return { stageId: args.stageId, reviews: [], outputs: [] };
     return { stageId: 'release', platformRelease: { platforms: [{ id: 'app', requests: [{ id: 'done', status: 'completed' }] }] } };
   }
   let view;
@@ -58,14 +63,7 @@ function mount(initial = {}) {
   context.mountProjectWorkshop({ callTool, projectPath: 'D:/project', snapshot });
   /** 让已返回的读取及后续渲染全部完成。 */
   const settle = () => new Promise((resolve) => setImmediate(resolve));
-  /** 单独触发指定的退避、长轮询或延迟刷新回调。 */
-  function tick(ms) {
-    const timer = [...timers].find(([, delay]) => delay === ms)?.[0];
-    assert.ok(timer, '未找到计时任务 ' + ms);
-    timers.delete(timer);
-    timer();
-  }
-  return { window, document, get, view, reads, refreshes, receipts, opens, timers, tick, settle };
+  return { window, document, get, view, reads, refreshes, receipts, opens, timers, settle, stageReads, latest };
 }
 
 test('重启通知自动回到原待审项，没有用户点击，也不触发提交或打开新工坊', async () => {
@@ -76,7 +74,7 @@ test('重启通知自动回到原待审项，没有用户点击，也不触发�
   assert.equal(ui.view.active, true);
   assert.deepEqual(JSON.parse(JSON.stringify(ui.opens)), [{ projectPath: 'D:/project', editorId: 'editor', workItemPath: 'work.json', reviewId: 'pending' }]);
   assert.equal(ui.refreshes.length, 0);
-  ui.tick(250);
+  assert.equal(ui.timers.size, 0);
   assert.equal(ui.reads[1].revision, 1);
 });
 
@@ -85,9 +83,17 @@ test('原卡仅在收到更新版本时刷新一次，重开后旧卡停止监�
   assert.equal(ui.reads[0].editorId, 'editor');
   assert.equal(ui.reads[0].revision, 0);
   for (const revision of [0, 1, 1, 0]) {
+    const count = ui.reads.length;
+    const previous = ui.reads.at(-1).revision;
     ui.reads.at(-1).resolve({ revision, workItemPath: 'work.json' });
     await ui.settle();
-    ui.tick(250);
+    if (revision <= previous) {
+      assert.equal(ui.reads.length, count);
+      ui.window.emit('focus');
+    }
+    assert.equal(ui.reads.length, count + 1);
+    await ui.settle();
+    assert.equal(ui.timers.size, 0);
   }
   assert.deepEqual(ui.refreshes, ['work.json']);
   assert.equal(ui.reads.at(-1).revision, 1);
@@ -103,7 +109,7 @@ test('编辑中保留原窗口，返回时合并多次送审和原有返回刷�
   for (const revision of [1, 2]) {
     ui.reads.at(-1).resolve({ revision, workItemPath: 'work-' + revision });
     await ui.settle();
-    ui.tick(250);
+    assert.equal(ui.timers.size, 0);
   }
   assert.equal(ui.view.active, true);
   assert.equal(ui.refreshes.length, 0);
@@ -113,11 +119,15 @@ test('编辑中保留原窗口，返回时合并多次送审和原有返回刷�
   assert.equal(ui.timers.size, 0);
 });
 
-test('隐藏时等待，恢复可见后避开输入，网络失败退避，销毁后忽略迟到事件', async () => {
+test('隐藏时等待，恢复可见后避开输入，恢复联网后重新订阅，销毁后忽略迟到事件', async () => {
   const ui = mount();
   ui.reads[0].reject(new Error('连接中断'));
   await ui.settle();
-  ui.tick(1000);
+  assert.equal(ui.timers.size, 0);
+  assert.equal(ui.reads.length, 1);
+  ui.window.emit('online');
+  ui.window.emit('focus');
+  assert.equal(ui.reads.length, 2);
   ui.document.hidden = true;
   ui.document.emit('visibilitychange');
   ui.reads[1].resolve({ revision: 1 });
@@ -129,7 +139,8 @@ test('隐藏时等待，恢复可见后避开输入，网络失败退避，销�
   ui.document.emit('visibilitychange');
   assert.equal(ui.refreshes.length, 0);
   ui.get('app-workshop').querySelector = () => null;
-  ui.tick(750);
+  assert.equal(ui.timers.size, 0);
+  ui.get('app-workshop').emit('focusout');
   await ui.settle();
   assert.equal(ui.refreshes.length, 1);
   ui.window.emit('pagehide');
@@ -145,10 +156,116 @@ test('原卡刷新须精确命中已经渲染的平台结果才发送回执，�
     const editorSelection = { stageId: 'release', platformId: 'app', platformRequestId };
     ui.reads.at(-1).resolve({ revision: ui.reads.length, editorSelection, continuationReceipt: { platformRequestId } });
     await ui.settle();
-    ui.tick(250);
+    assert.equal(ui.timers.size, 0);
   }
   ui.get('workshop-refresh').emit('click');
   await ui.settle();
   assert.equal(ui.receipts.length, 1);
   assert.equal(ui.receipts[0].platformRequestId, 'done');
+});
+
+test('阶段变化跟随正在查看的当前阶段，不重开审阅，手动回看时保留所选阶段', async () => {
+  const stages = ['commercial-initiation', 'requirements-scope', 'global-baseline'].map((id) => ({ id, label: id }));
+  const current = { projectId: 'product', stageId: stages[0].id, path: 'project.json' };
+  const ui = mount({ stages, current, stageStamp: 'start', selection: 'selected' });
+  await ui.settle();
+  ui.latest.current = { ...current, stageId: stages[1].id };
+  ui.latest.stageStamp = 'second';
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'second' });
+  await ui.settle();
+  assert.deepEqual(ui.stageReads, [stages[0].id, stages[1].id]);
+  assert.deepEqual(ui.refreshes, [current.path]);
+  ui.get('workshop-stages').children[0].children[0].emit('click');
+  await ui.settle();
+  ui.latest.current = { ...current, stageId: stages[2].id };
+  ui.latest.stageStamp = 'third';
+  assert.equal(ui.timers.size, 0);
+  ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
+  await ui.settle();
+  assert.equal(ui.stageReads.at(-1), stages[0].id);
+  assert.deepEqual(ui.refreshes, [current.path, current.path]);
+  assert.equal(ui.opens.length, 0);
+});
+
+test('手动读取已覆盖的阶段通知不会重复刷新，审阅中连续变化等返回后只刷新一次', async () => {
+  const ui = mount({ stageStamp: 'initial' });
+  ui.latest.stageStamp = 'manual';
+  ui.get('workshop-refresh').emit('click');
+  await ui.settle();
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'manual' });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  ui.view.open({ html: '<html>保留意见</html>', snapshot: { editorSession: 'child' } }, 'draft');
+  for (const revision of [2, 3]) {
+    assert.equal(ui.timers.size, 0);
+    ui.reads.at(-1).resolve({ revision, stageStamp: String(revision) });
+    await ui.settle();
+  }
+  assert.ok(ui.view.active);
+  assert.equal(ui.refreshes.length, 1);
+  ui.get('workshop-preview').next.children[0].emit('click');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 2);
+  assert.equal(ui.opens.length, 0);
+});
+
+test('Orca 阶段通知在表单录入后合并刷新，不启动 Codex 订阅', async () => {
+  const ui = mount({}, true);
+  ui.get('app-workshop').querySelector = () => ({});
+  ui.window.refreshWorkshopEditorPreview(undefined, true);
+  ui.window.refreshWorkshopEditorPreview(undefined, true);
+  assert.equal(ui.refreshes.length, 0);
+  ui.get('app-workshop').querySelector = () => null;
+  assert.equal(ui.timers.size, 0);
+  ui.get('app-workshop').emit('focusout');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.equal(ui.opens.length + ui.reads.length, 0);
+});
+
+test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转', async () => {
+  const stageId = 'scene-production';
+  const current = { path: 'module.json', stageId, visualStage: 'V1', projectId: 'project' };
+  const ui = mount({ stages: [{ id: stageId, label: '模块' }], current, workItems: [current],
+    editorSelection: { stageId, workItemPath: current.path, visualStage: 'V1' } });
+  await ui.settle();
+  ui.latest.workItems = [{ ...current, visualStage: 'V2' }];
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'second' });
+  await ui.settle();
+  assert.deepEqual(ui.stageReads, ['V1', 'V2']);
+  ui.get('workshop-visual-tabs').children[0].emit('click');
+  await ui.settle();
+  assert.equal(ui.timers.size, 0);
+  ui.latest.workItems = [{ ...current, visualStage: 'V3' }];
+  ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
+  await ui.settle();
+  assert.deepEqual(ui.stageReads, ['V1', 'V2', 'V1', 'V1']);
+});
+
+test('Orca 在隐藏期间只记住阶段变化，恢复可见后合并刷新', async () => {
+  const ui = mount({}, true);
+  ui.document.hidden = true;
+  ui.window.refreshWorkshopEditorPreview(undefined, true);
+  ui.window.refreshWorkshopEditorPreview(undefined, true);
+  assert.equal(ui.timers.size + ui.refreshes.length, 0);
+  ui.document.hidden = false;
+  ui.document.emit('visibilitychange');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.equal(ui.reads.length, 0);
+});
+
+test('重置表单打开时不覆盖输入，取消后无需定时检查即可消费通知', async () => {
+  const current = { path: 'project.json', projectId: 'project', stageId: 'release',
+    resetTargets: [{ id: 'release', label: '发布' }] };
+  const ui = mount({ current, workItems: [current] });
+  await ui.settle();
+  ui.get('workshop-stage-reset').emit('click');
+  assert.equal(ui.get('workshop-reset-panel').hidden, false);
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'changed' });
+  await ui.settle();
+  assert.equal(ui.timers.size + ui.refreshes.length, 0);
+  ui.get('workshop-reset-cancel').emit('click');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
 });

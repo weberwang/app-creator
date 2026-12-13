@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { readAppWorkshop } from './app-workshop-state.mjs';
+export { watchWorkshopStages } from './workshop-file-events.mjs';
+export { readWorkshopStageStamp } from './app-workshop-state.mjs';
 import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
 import { WorkflowError } from './io.mjs';
 import { STAGE1_CONCEPT_REVIEW_UI } from './stage1-concept-review-tools.mjs';

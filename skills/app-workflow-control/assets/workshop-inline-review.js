@@ -18,51 +18,29 @@
   }
 
   /** 同一个工坊只监听自身编辑器的更新，空响应不触发阶段重读，后发的通知覆盖尚未消费的旧版本。 */
-  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, busy, refresh, reconnect }) {
+  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect }) {
     const editorId = snapshot.editorSession;
     let revision = snapshot.refreshRevision;
     if (!Number.isSafeInteger(revision) || window.workshopOrcaNative) return;
     let stopped = false;
     let retired = false;
     let reading = false;
-    let retry = 1000;
-    let pending, nextRead, deferred;
 
-    /** 手动刷新和返回阶段详情也消费同一份通知，避免返回后立即再读一次。 */
-    function take() {
-      window.clearTimeout(deferred);
-      const update = pending;
-      pending = undefined;
-      return update;
-    }
-
-    /** 收到明确重开或卸载通知后丢弃旧卡未消费的请求，迟到的长轮询也不得触发更新。 */
+    /** 收到明确重开或卸载通知时丢弃旧卡请求，忽略迟到的更新。 */
     function stop() {
       stopped = true;
-      take();
-      window.clearTimeout(nextRead);
-      document.removeEventListener('visibilitychange', visibility);
+      queue.take();
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('focus', resume);
       window.removeEventListener('pagehide', stop);
     }
 
-    /** 等用户离开子卡或结束表单操作再刷新，期间不替换正在编辑的 DOM。 */
-    function flush() {
-      window.clearTimeout(deferred);
-      if (stopped || !pending || document.hidden) return;
-      if (!root.isConnected) return stop();
-      if (busy() || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) {
-        deferred = window.setTimeout(flush, 750);
-        return;
-      }
-      void refresh();
-    }
-
-    /** 同时只保留一个长轮询，短时通信失败退避重试，不重复调用实际的工坊刷新。 */
+    /** 一次只挂起一个订阅，收到新版本后立即续订，空闲期间不发请求。 */
     async function read() {
       if (stopped || reading || document.hidden) return;
       if (!root.isConnected) return stop();
       reading = true;
-      let delay = 250;
       try {
         const update = await callTool('read_workshop_refresh', { editorId, revision, projectPath,
           ...(snapshot.current?.path && { workItemPath: snapshot.current.path }) });
@@ -71,44 +49,38 @@
           retired = true;
           return stop();
         }
-        if (!Number.isSafeInteger(update.revision)) throw new Error('工坊刷新版本无效');
-        if (update.revision > revision) {
-          // 已打开的子窗口保留表单。总览重载时从本页定位原先选中的待审项。
-          const focus = snapshot.reviewEntries?.find((entry) => entry.id === snapshot.focusReviewId && entry.openable);
-          if (update.reconnected && await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath })) {
-            revision = update.revision;
-            retry = 1000;
-            return;
-          }
-          revision = update.revision;
-          pending = update;
-          flush();
-        }
-        retry = 1000;
+        // 相同版本表示订阅已被替换，不能让两张卡相互抢占监听。
+        if (!Number.isSafeInteger(update.revision) || update.revision <= revision) return;
+        const focus = snapshot.reviewEntries?.find((entry) => entry.id === snapshot.focusReviewId && entry.openable);
+        const restored = update.reconnected && await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath });
+        if (!stopped && !restored) queue.notify(update);
+        revision = update.revision;
       } catch {
-        delay = retry;
-        retry = Math.min(30000, retry * 2);
+        // 由联网、重新可见及主动操作恢复订阅，避免通信失败时循环请求。
+        return;
       } finally {
         reading = false;
-        if (!stopped && !document.hidden) nextRead = window.setTimeout(read, delay);
       }
-    }
-
-    /** 切回可见状态后继续原版本的监听，隐藏期间到达的通知只消费一次。 */
-    function visibility() {
-      window.clearTimeout(nextRead);
-      flush();
       void read();
     }
+
+    /** 隐藏期间到达的通知只消费一次，已有等待请求时不会重复订阅。 */
+    function resume() {
+      queue.flush();
+      void read();
+    }
+
     /** 按项目重新打开审阅后，再尝试接收本页的刷新通知。 */
     function listen() {
       retired = stopped = false;
-      document.addEventListener('visibilitychange', visibility);
+      document.addEventListener('visibilitychange', resume);
+      window.addEventListener('online', resume);
+      window.addEventListener('focus', resume);
       window.addEventListener('pagehide', stop, { once: true });
       void read();
     }
     listen();
-    return { take, resume() { if (retired && root.isConnected) listen(); } };
+    return { resume() { if (retired && root.isConnected) listen(); else void read(); } };
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
@@ -315,7 +287,7 @@
           try { await reconnectReview(current); }
           catch (error) {
             if (active !== current) return false;
-            // 连接故障由刷新监听退避重试，换稿后保留旧窗口让用户处理未提交意见。
+            // 连接故障待网络或窗口恢复时重试，换稿后保留旧窗口让用户处理未提交意见。
             if (/已变化|已失效|不属于|已替换/.test(error.message)) back.textContent = '审阅已变化，返回阶段详情';
             else throw error;
           }

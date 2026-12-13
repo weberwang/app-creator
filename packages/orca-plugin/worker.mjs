@@ -119,7 +119,7 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
   }
 
   /** 只向面板返回当前项目快照，项目绝对目录留在 worker。 */
-  async function readWorkshop(input = {}) {
+  async function readWorkshop(input = {}, context) {
     const bound = input?.workspaceHandle ? selection : null;
     if (input?.workspaceHandle && (!bound || input.workspaceHandle !== bound.handle)) throw new Error('请刷新当前项目后重试。');
     const workspace = await selectedWorkspace(bound?.workspaceId);
@@ -133,15 +133,28 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     const reviewEntries = workshopEntries(tickets, snapshot);
     const current = await orca.host.call('workspace.readContext', {});
     if (current?.workspaceId !== workspace.id || (bound && selection !== bound)) throw new Error('当前项目已切换，请刷新后重试。');
+    context?.signal?.throwIfAborted();
     // Orca 的工作区 ID 可能包含路径，只向面板发放不可推断的临时句柄。
     if (selection?.workspaceId !== workspace.id) {
-      selection = { workspaceId: workspace.id, handle: randomUUID() };
+      stopWatching(selection);
+      selection = { workspaceId: workspace.id, handle: randomUUID(), views: new Map() };
       transfers.clear();
     }
-    const { project, ...visible } = snapshot;
+    const { project, stageStamp, ...visible } = snapshot;
     selection.dashboard = snapshot;
-    // 记住本次读取已覆盖的总览票据，防止面板初次挂载或重载后重复刷新。
-    selection.overviewId = tickets.find(({ uri }) => uri === runtime.PROJECT_WORKSHOP_UI?.resourceUri)?.id;
+    // 各面板独立记录已读版本，先完成刷新的面板不能替其他面板消费通知。
+    const selected = selection;
+    const panel = context?.panel?.id;
+    const view = { stageStamp, path: snapshot.selection === 'selected' ? snapshot.current?.path : undefined,
+      overviewId: tickets.find(({ uri }) => uri === runtime.PROJECT_WORKSHOP_UI?.resourceUri)?.id };
+    selected.views.set(panel, view);
+    if (panel) {
+      await observeWorkshop(selected, view);
+      // 侧栏在首次订阅期间关闭时还没有句柄，无法主动发送关闭请求。
+      if (context.signal?.aborted && selected.views.get(panel) === view) closeWorkshop({ workspaceHandle: selected.handle }, context);
+      context.signal?.throwIfAborted();
+    }
+    if (selection !== selected) throw new Error('当前项目已切换，请刷新后重试。');
     const first = reviewEntries.find(({ openable }) => openable);
     return prepareResponse({ ...visible, project: { name: project.name }, reviewEntries,
       ...(first && first.id === tickets[0]?.id && { focusReviewId: first.id }) }, selection.handle);
@@ -198,8 +211,100 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     return prepareResponse(structuredContent, bound.handle);
   }
 
+  /** 阶段目录暂时不可读时，其他送审和续期仍可继续。 */
+  function readStamp(dashboard) {
+    try { return runtime.readWorkshopStageStamp(dashboard); }
+    catch { return undefined; }
+  }
+
+  /** 仅在偏离当前面板的已读版本时生成变化标记，绝不下发文件路径或摘要。 */
+  function changedStage(bound, view) {
+    if (typeof view.stageStamp !== 'string') return;
+    const stamp = readStamp(bound.watch?.stages.get(view.path)?.scope ?? bound.dashboard);
+    if (stamp === view.stageStamp) view.stageChange = undefined;
+    else if (typeof stamp === 'string' && view.stageChange?.stamp !== stamp) {
+      view.stageChange = { stamp, id: randomUUID() };
+    }
+    return view.stageChange?.id;
+  }
+
+  /** 切换项目、最后一个侧栏关闭或 worker 退出时，同时撤掉两类文件监听。 */
+  function stopWatching(bound) {
+    const watch = bound?.watch;
+    if (!watch) return;
+    bound.watch = undefined;
+    for (const stage of watch.stages.values()) stage.stop();
+    watch.stopInbox?.();
+  }
+
+  /** 同一工作区可同时查看不同工作项，最后一个使用者离开时再释放对应监听。 */
+  function pruneStages(bound) {
+    if (!bound.views.size) return stopWatching(bound);
+    for (const [path, stage] of bound.watch.stages) {
+      if ([...bound.views.values()].some((view) => view.path === path)) continue;
+      bound.watch.stages.delete(path);
+      stage.stop();
+    }
+  }
+
+  /** 只发送不透明的工作区句柄，具体内容由面板通过原有鉴权入口读取。 */
+  function notifyWorkshop(bound, watch) {
+    if (bound.watch !== watch || watch.queued) return;
+    watch.queued = true;
+    queueMicrotask(() => {
+      watch.queued = false;
+      if (selection !== bound || bound.watch !== watch) return;
+      for (const panel of bound.views.keys()) {
+        try { orca.panels.post('workshop.changed', { workspaceHandle: bound.handle }, { panel }); }
+        catch { /* 宿主正在关闭或限流，面板恢复可见时会补读。 */ }
+      }
+    });
+  }
+
+  /** 一个工作区共用收件监听，只有所选工作项变化时才重新订阅阶段文件。 */
+  async function observeWorkshop(bound, view) {
+    const watch = bound.watch ??= { stages: new Map() };
+    pruneStages(bound);
+    const path = view.path;
+    let stage = watch.stages.get(path);
+    if (!stage) {
+      const { project, selection } = bound.dashboard;
+      stage = { scope: { project, selection, current: { path } }, stamp: view.stageStamp };
+      /** 文件监听可能连续报告同一次写入，真正变化时才唤醒侧栏。 */
+      stage.check = () => {
+        if (bound.watch !== watch || watch.stages.get(path) !== stage) return;
+        const stamp = readStamp(stage.scope);
+        if (typeof stamp !== 'string' || stamp === stage.stamp) return;
+        stage.stamp = stamp;
+        notifyWorkshop(bound, watch);
+      };
+      stage.stop = runtime.watchWorkshopStages(bound.dashboard, stage.check);
+      watch.stages.set(path, stage);
+    }
+    // 收件目录初始化期间可能关闭面板，迟到的监听不得遗留在旧工作区。
+    watch.ready ??= inbox.watch(() => notifyWorkshop(bound, watch)).then((stop) => {
+      if (bound.watch !== watch) stop();
+      else watch.stopInbox = stop;
+    });
+    try {
+      await watch.ready;
+      // 订阅就绪后补查一次，避免漏掉生成快照与安装监听之间发生的写入。
+      stage.check();
+    }
+    catch (error) {
+      if (bound.watch === watch) stopWatching(bound);
+      throw error;
+    }
+  }
+
+  /** 只允许请求所属面板撤销自己的订阅，旧页面不能关闭其他项目的监听。 */
+  function closeWorkshop(input, context) {
+    if (selection?.watch && input?.workspaceHandle === selection.handle && selection.views.delete(context.panel.id)) pruneStages(selection);
+    return {};
+  }
+
   /** 按本机工作区列出审阅，只把标题和不透明标识交给面板。 */
-  async function readReviews(input) {
+  async function readReviews(input, context) {
     const { workspace, bound } = await boundWorkspace(input?.workspaceHandle);
     runtime ??= await resolveRuntime();
     inbox ??= runtime.createOrcaPanelInbox();
@@ -214,10 +319,16 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
       catch { /* 保留失联卡片的输入，下一次列表刷新展示失效状态。 */ }
     }
     await boundWorkspace(bound.handle);
+    const view = bound.views.get(context?.panel?.id);
+    if (!view) throw new Error('请刷新当前项目后重试。');
     const cards = reviews.map(({ id, title }) => ({ id, title }));
     // 总览仅触发原面板刷新，不生成可打开的审阅入口。
-    if (overview && overview.id !== bound.overviewId) cards.push({ id: overview.id, refreshOnly: true });
-    return prepareResponse(cards, bound.handle);
+    if (overview && overview.id !== view.overviewId) cards.push({ id: overview.id, refreshOnly: true });
+    const response = prepareResponse(cards, bound.handle);
+    // 首次挂载、重连和恢复可见时也补查一次，覆盖尚未建立监听的间隙。
+    const stageChange = changedStage(bound, view);
+    if (stageChange) response.stageChange = stageChange;
+    return response;
   }
 
   /** 重审沿用原项目已经绑定的聊天，只在发起写入前寻找仍在线的会话。 */
@@ -299,6 +410,8 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
     if (!review?.workspaceIds.includes(workspace.id) || !currentTicket(review.entry, bound.dashboard)) {
       throw new Error('此审阅已失效，请在原聊天重新发起。');
     }
+    // 用户主动打开或操作子卡时续期，空闲侧栏无需定时访问收件目录。
+    await inbox.renew(workspace.path, input.reviewId, workspace.id);
     await boundWorkspace(bound.handle);
     return { review, bound };
   }
@@ -331,11 +444,12 @@ export function createWorkshopPanel(orca, resolveRuntime = loadRuntime) {
 
   /** 停止 worker 后丢弃旧工作区的句柄、重置授权和预览分片。 */
   function close() {
+    stopWatching(selection);
     selection = undefined;
     transfers.clear();
   }
 
-  return { readWorkshop, readWorkshopStage, readPreviewChunk, editWorkshop, readReviews, resolvePendingReview, readReview, callReview, close };
+  return { readWorkshop, closeWorkshop, readWorkshopStage, readPreviewChunk, editWorkshop, readReviews, resolvePendingReview, readReview, callReview, close };
 }
 
 let activeWorkshop;
@@ -343,11 +457,12 @@ let activeWorkshop;
 /** 向原生面板注册请求入口，由 Orca 按需启动 worker。 */
 export default function activate(orca) {
   activeWorkshop = createWorkshopPanel(orca);
-  orca.panels.handle('read-workshop', (input) => activeWorkshop.readWorkshop(input));
+  orca.panels.handle('read-workshop', (input, context) => activeWorkshop.readWorkshop(input, context));
+  orca.panels.handle('close-workshop', (input, context) => activeWorkshop.closeWorkshop(input, context));
   orca.panels.handle('read-workshop-stage', (input) => activeWorkshop.readWorkshopStage(input));
   orca.panels.handle('read-preview-chunk', (input) => activeWorkshop.readPreviewChunk(input));
   orca.panels.handle('edit-workshop', (input, context) => activeWorkshop.editWorkshop(input, context?.signal));
-  orca.panels.handle('list-reviews', (input) => activeWorkshop.readReviews(input));
+  orca.panels.handle('list-reviews', (input, context) => activeWorkshop.readReviews(input, context));
   orca.panels.handle('resolve-pending-review', (input) => activeWorkshop.resolvePendingReview(input));
   orca.panels.handle('read-review', (input) => activeWorkshop.readReview(input));
   orca.panels.handle('review-rpc', (input) => activeWorkshop.callReview(input));

@@ -70,6 +70,7 @@ async function checkPanelInteraction(html) {
       tag, handlers: {}, children: [], attributes: new Map(), dataset: {},
       classList: { add() {}, remove() {} },
       setAttribute(name, value) { this.attributes.set(name, value); },
+      querySelector() { return this.inputFocused ? {} : null; },
       addEventListener(event, callback) { this.handlers[event] = callback; },
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
@@ -84,7 +85,7 @@ async function checkPanelInteraction(html) {
   const opened = [];
   const reviewId = 'a'.repeat(64);
   let cards = [];
-  let poll;
+  let notify, stageChange;
   let workspaceHandle = 'test-workspace';
   const work = { path: '.workflow-control/work-items/launch.json', projectId: 'demo', stageId: 'commercial-initiation' };
   const snapshot = { project: { name: 'workspace' }, current: work, workItems: [work], warnings: [], visualStages: [],
@@ -107,19 +108,24 @@ async function checkPanelInteraction(html) {
     },
     document: {
       createElement: element,
+      addEventListener() {},
       getElementById(id) {
         if (!nodes.has(id)) nodes.set(id, element());
         return nodes.get(id);
       },
     },
-    window: { setInterval(callback) { poll = callback; }, orca: {
+    window: { orca: {
       on() {},
-      plugin: { request: async (name, args, options) => {
+      plugin: { on(event, callback) {
+        assert.equal(event, 'workshop.changed');
+        notify = callback;
+        return { dispose() {} };
+      }, request: async (name, args, options) => {
         calls.push({ name, args });
         assert.equal(options?.timeoutMs, ['read-workshop-stage', 'read-review', 'review-rpc', 'resolve-pending-review'].includes(name) ? 90_000 : undefined);
         if (name === 'read-workshop') return { workspaceHandle, data: currentSnapshot };
         assert.equal(args.workspaceHandle, workspaceHandle);
-        if (name === 'list-reviews') return { workspaceHandle, data: cards };
+        if (name === 'list-reviews') return { workspaceHandle, data: cards, stageChange };
         if (name === 'read-workshop-stage') {
           assert.equal(args.workItemPath, work.path);
           assert.equal(Object.hasOwn(args, 'projectPath'), false);
@@ -187,7 +193,7 @@ async function checkPanelInteraction(html) {
   cards = [{ id: reviewId, title: '当前审阅' }];
   currentSnapshot = { ...snapshot, reviewEntries: [{ ...cards[0], workItemPath: work.path, stageId: work.stageId,
     decision: 'PENDING', openable: true, kind: 'concept' }] };
-  poll();
+  notify({ workspaceHandle });
   await nextTurn();
   assert.equal(nodes.get('review-layout').hidden, false);
   assert.equal(nodes.get('workshop-layout').hidden, false);
@@ -196,7 +202,7 @@ async function checkPanelInteraction(html) {
   assert.equal(opened.length, 2);
   assert.equal((await opened[1].rpc('tools/call', { name: 'submit_stage1_concept_review' })).saved, true);
   cards = [];
-  poll();
+  notify({ workspaceHandle });
   await nextTurn();
   assert.equal(opened[1].closed, false);
   assert.match(nodes.get('panel-message').textContent, /当前内容仍保留/);
@@ -210,6 +216,23 @@ async function checkPanelInteraction(html) {
     'read-workshop-stage', 'resolve-pending-review', 'read-review', 'read-workshop', 'read-workshop-stage',
     'read-workshop', 'read-workshop-stage', 'resolve-pending-review', 'read-review', 'review-rpc', 'read-workshop', 'read-workshop-stage',
   ]);
+
+  // 真正的共享总览在用户输入时暂存阶段通知，失焦后只补刷一次。
+  const root = nodes.get('app-workshop');
+  const countReads = () => calls.filter(({ name }) => name === 'read-workshop').length;
+  const before = countReads();
+  root.inputFocused = true;
+  stageChange = 'updated';
+  notify({ workspaceHandle });
+  await nextTurn();
+  assert.equal(countReads(), before);
+  root.inputFocused = false;
+  root.handlers.focusout();
+  await nextTurn();
+  assert.equal(countReads(), before + 1);
+  notify({ workspaceHandle });
+  await nextTurn();
+  assert.equal(countReads(), before + 1);
 
   // 模拟 Orca 回收并重新启动 worker，手动刷新须获得新句柄并重新显示阶段。
   cards = [];

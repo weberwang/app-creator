@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { atomicWriteJson } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { createFixture, putJson, readWork } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
@@ -34,7 +35,7 @@ async function workshop(t, fixture) {
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let sequence = 0;
   /** 一次写入同批调用，按请求编号关联乱序响应，避免把并发开卡测试变成串行测试。 */
-  async function batch(method, params) {
+  async function batch(method, params, onFirstResult) {
     const ids = new Set();
     for (const input of params) {
       ids.add(++sequence);
@@ -48,6 +49,7 @@ async function workshop(t, fixture) {
       assert.ok(ids.delete(packet.id));
       assert.ifError(packet.error);
       results.push(packet.result);
+      if (results.length === 1) await onFirstResult?.(packet.result);
     }
     return results;
   }
@@ -103,7 +105,7 @@ test('失败不占首次展示，重复查看和换稿复用同一工坊，原�
     editorId: first.editorSession, workItemPath: target.workItemPath, reviewId: entry.id,
   }, meta);
   assert.equal(current.structuredContent?.snapshot.conceptText, conceptText, current.content[0].text);
-  // 模拟已挂载卡片的长轮询，通知必须随静默刷新返回，不能重新签发外层会话。
+  // 模拟已挂载卡片的订阅，通知必须随静默刷新返回，不能重新签发外层会话。
   const results = await batch('tools/call', [
     { name: 'read_workshop_refresh', arguments: { editorId: first.editorSession, revision: 2 }, _meta: meta },
     { name: 'refresh_app_workshop', arguments: target, _meta: meta },
@@ -127,6 +129,50 @@ test('没有宿主轮次时并发请求同一项目也只开一次，其他项�
   t.after(() => rm(repo, { recursive: true, force: true }));
   opened(await call(SHOW, { projectPath: repo, workItemPath: workPath }));
   reused(await call(SHOW, target));
+});
+
+test('阶段推进和回退自动通知原卡，首轮前的变更不遗漏，已消费的变更不重复刷新', async (t) => {
+  const fixture = await createFixture({ type: 'PROJECT', id: 'stage-refresh' });
+  const { repo, workPath } = fixture;
+  const { target, call, batch } = await workshop(t, fixture);
+  // Windows 不能删除进程的当前工作目录，先执行夹具的关闭钩子再清理项目。
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  const shown = opened(await call(SHOW, target));
+  const poll = { ...target, editorId: shown.editorSession, revision: shown.refreshRevision };
+
+  /** 被动通知只提示原卡重读总览，不携带新卡或自动进入审阅的指令。 */
+  async function verifyNotice(response, previous, stageId) {
+    assert.ok(!response.isError, response.content[0].text);
+    const update = response.structuredContent;
+    assert.equal(update.revision, previous.revision + 1);
+    assert.equal(typeof update.stageStamp, 'string');
+    assert.notEqual(update.stageStamp, previous.stageStamp);
+    assert.equal(update.focusReviewId, undefined);
+    assert.equal(update.editorSession, undefined);
+    assert.equal(response._meta?.ui, undefined);
+    const dashboard = await call('read_app_workshop', target);
+    assert.ok(!dashboard.isError, dashboard.content[0].text);
+    assert.equal(dashboard.structuredContent.current.stageId, stageId);
+    assert.equal(dashboard.structuredContent.stageStamp, update.stageStamp);
+    return update;
+  }
+
+  // 模拟外部控制器在卡片挂载至首次订阅之间已经推进阶段。
+  const advanced = { ...work, stageId: 'requirements-scope', revision: work.revision + 1 };
+  await atomicWriteJson(repo, workPath, advanced);
+  const first = await verifyNotice(await call('read_workshop_refresh', poll),
+    { revision: poll.revision, stageStamp: shown.stageStamp }, advanced.stageId);
+
+  const [, next] = await batch('tools/call', [
+    { name: 'read_workshop_refresh', arguments: { ...poll, revision: first.revision } },
+    { name: 'read_app_workshop', arguments: target },
+  ], async (current) => {
+    // 总览先返回意味着首轮已消费且订阅在等待，此后再从外部回退，无需猜测监听启动耗时。
+    assert.equal(current.structuredContent?.current?.stageId, advanced.stageId, current.content[0].text);
+    await atomicWriteJson(repo, workPath, { ...work, revision: advanced.revision + 1 });
+  });
+  await verifyNotice(next, first, work.stageId);
 });
 
 test('模块方案重启后按原入口恢复，已换代的模块稿不能复用旧卡', async (t) => {

@@ -13,7 +13,8 @@ let callsInFlight = 0;
 
 /** 通过共享工坊的阶段切换钩子关闭对应内容，提交回执返回前不销毁原页面。 */
 window.mountWorkshopInlineReview = function mountWorkshopInlineReview() {
-  return { leave: leaveReview };
+  // 通知可能早于用户打开子卡，延后执行的刷新也必须重新检查当前编辑状态。
+  return { leave: leaveReview, get active() { return Boolean(activeReviewId); } };
 };
 
 /** 关闭详情时保留阶段导航，阻止用户在写入期间切换到其他稿件。 */
@@ -22,7 +23,16 @@ function leaveReview() {
     message.textContent = '正在保存审阅，请等待提交完成。';
     return false;
   }
-  if (activeReviewId) showOverview();
+  if (activeReviewId) {
+    const workspace = activeWorkspace;
+    showOverview();
+    // 导航切换只读阶段详情。若同一操作已主动读取总览，取消这次补刷。
+    if (workspace.deferred) Promise.resolve().then(() => {
+      if (activeWorkspace !== workspace || activeReviewId || !workspace.deferred) return;
+      workspace.deferred = false;
+      window.refreshWorkshopEditorPreview?.(undefined, true);
+    });
+  }
   return true;
 }
 
@@ -42,17 +52,19 @@ async function readPreview(method, input, isCurrent, options, limit = 32) {
     if (typeof result.chunk !== 'string') throw new Error('工坊预览数据不完整，请刷新后重试。');
     parts.push(result.chunk);
   }
-  return { workspaceHandle, data: JSON.parse(parts.join('')) };
+  return { workspaceHandle, data: JSON.parse(parts.join('')), stageChange: response.stageChange };
 }
 
 /** 共享总览通过 worker 读取项目，重置预览和确认复用同一工作区授权。 */
 async function readWorkshopTool(workspace, name, { projectPath: _projectPath, ...args }) {
   const input = { ...args, workspaceHandle: workspace.handle };
   if (name === 'read_app_workshop') {
+    workspace.deferred = false;
     // Orca 回收闲置 worker 后旧句柄会失效，手动刷新先重新取得当前工作区。
     const current = await readPreview('read-workshop', {}, () => activeWorkspace === workspace);
     if (current.workspaceHandle !== workspace.handle) {
       renderWorkspace(current);
+      queueReviewRead();
       throw new Error('已重新连接当前项目。');
     }
     if (!args.workItemPath) return current.data;
@@ -62,7 +74,7 @@ async function readWorkshopTool(workspace, name, { projectPath: _projectPath, ..
     // 票据解析期间用户可能切换阶段或打开其他卡，迟到的结果不能替换当前视图。
     const opening = ++reviewVersion;
     const preview = workspace.previewVersion;
-    // 重审会在本次请求内发布新票据，轮询不能抢先把它当成另一张新卡。
+    // 重审会在本次请求内发布新票据，通知不能抢先把它当成另一张新卡。
     if (args.recheckKey) workspace.rechecking = opening;
     try {
       const { data } = await readPreview('resolve-pending-review', input,
@@ -72,7 +84,10 @@ async function readWorkshopTool(workspace, name, { projectPath: _projectPath, ..
       if (args.recheckKey) workspace.seenReviews.add(data.reviewId);
       return { opened: true };
     } finally {
-      if (workspace.rechecking === opening) workspace.rechecking = undefined;
+      if (workspace.rechecking === opening) {
+        workspace.rechecking = undefined;
+        if (workspace.pendingRead) queueReviewRead(workspace);
+      }
     }
   }
   if (name !== 'read_app_workshop_stage') {
@@ -137,34 +152,61 @@ async function openReview(workspace, reviewId) {
   }
 }
 
+/** 同一批通知只读取一次。读取或重审期间的新事件在当前操作结束后合并补读。 */
+function queueReviewRead(workspace = activeWorkspace) {
+  if (!workspace || workspace !== activeWorkspace) return;
+  workspace.pendingRead = true;
+  if (document.hidden || workspace.scheduled || workspace.readingReviews || workspace.rechecking) return;
+  workspace.scheduled = true;
+  Promise.resolve().then(() => {
+    workspace.scheduled = false;
+    if (workspace === activeWorkspace && !document.hidden && !workspace.rechecking) void refreshReviews(workspace);
+  });
+}
+
 /** 只在当前工作区查询收件列表，新送审可以唤起已有侧栏。 */
-async function refreshReviews(workspace = activeWorkspace) {
-  if (!workspace || workspace.readingReviews || workspace.rechecking) return;
+async function refreshReviews(workspace) {
+  workspace.pendingRead = false;
   workspace.readingReviews = true;
   const version = reviewVersion;
   try {
-    const { data: cards } = await readPreview('list-reviews', { workspaceHandle: workspace.handle,
+    const { data: cards, stageChange } = await readPreview('list-reviews', { workspaceHandle: workspace.handle,
       ...(activeReviewId && { activeReviewId }) }, () => workspace === activeWorkspace);
-    if (version !== reviewVersion) return;
+    if (document.hidden) return;
+    if (version !== reviewVersion) {
+      workspace.pendingRead = true;
+      return;
+    }
     const signature = JSON.stringify(cards);
-    if (workspace.cards === signature) return;
+    const stageChanged = stageChange && stageChange !== workspace.stageChange;
+    if (workspace.cards === signature && !stageChanged) return;
+    if (stageChanged) workspace.stageChange = stageChange;
     workspace.cards = signature;
     const next = cards.find(({ id }) => !workspace.seenReviews.has(id));
     workspace.seenReviews = new Set(cards.map(({ id }) => id));
     if (activeReviewId) {
       // 票据变化时保留尚未提交的输入，等待用户主动离开再刷新阶段入口。
+      if (next || stageChanged) workspace.deferred = true;
       if (!workspace.seenReviews.has(activeReviewId)) {
         message.textContent = '审阅连接已失效，当前内容仍保留。请复制未提交的意见，再从原聊天重新发起审阅。';
-      } else if (next?.refreshOnly) message.textContent = '工坊有更新，返回后刷新。';
-      else if (next) message.textContent = '收到新的审阅，关闭当前审阅后即可查看。';
+      } else if (next && !next.refreshOnly) message.textContent = '收到新的审阅，关闭当前审阅后即可查看。';
+      else if (next || stageChanged) message.textContent = '工坊有更新，返回后刷新。';
     } else if (next) {
       window.refreshWorkshopEditorPreview?.(next.refreshOnly ? undefined : next.id);
+    } else if (stageChanged) {
+      // 新送审优先定位；只有阶段变化时交由总览避开录入、重置和手动刷新。
+      window.refreshWorkshopEditorPreview?.(undefined, true);
     }
   } catch (error) {
     // 旧工作区和闲置 worker 的句柄会失效，刷新项目时重新获取。
-    if (workspace === activeWorkspace && error.message?.includes('刷新当前项目')) void loadWorkspace();
+    if (workspace === activeWorkspace && error.message?.includes('刷新当前项目')) {
+      // 恢复连接也需遵守编辑保护，避免窗口重新聚焦时销毁尚未提交的子卡。
+      if (activeReviewId) workspace.deferred = true;
+      else window.refreshWorkshopEditorPreview?.(undefined, true);
+    }
   } finally {
     workspace.readingReviews = false;
+    if (workspace.pendingRead) queueReviewRead(workspace);
   }
 }
 
@@ -185,6 +227,14 @@ function renderWorkspace({ workspaceHandle, data }) {
   message.textContent = '';
 }
 
+/** 解除本面板订阅，迟到的通知和分片不能再写入已关闭的视图。 */
+function disconnectWorkspace() {
+  const workspace = activeWorkspace;
+  activeWorkspace = undefined;
+  if (workspace) void host.plugin.request('close-workshop', { workspaceHandle: workspace.handle }).catch(() => {});
+  showOverview();
+}
+
 /** 工作区变动后只采纳最新快照，旧请求不能把面板切回之前的项目。 */
 async function loadWorkspace() {
   const version = ++refreshVersion;
@@ -193,12 +243,11 @@ async function loadWorkspace() {
     const response = await readPreview('read-workshop', {}, () => version === refreshVersion);
     if (version === refreshVersion) {
       renderWorkspace(response);
-      void refreshReviews();
+      queueReviewRead();
     }
   } catch (error) {
     if (version !== refreshVersion) return;
-    activeWorkspace = undefined;
-    showOverview();
+    disconnectWorkspace();
     elements.project.textContent = '';
     elements['workshop-layout'].replaceChildren();
     elements.retry.hidden = false;
@@ -208,17 +257,36 @@ async function loadWorkspace() {
 
 /** 绑定原生面板动作，宿主桥接不可用时保留可见错误。 */
 function mount() {
-  if (!host?.plugin?.request) {
+  if (!host?.plugin?.request || !host.plugin.on) {
     message.textContent = 'Orca 面板接口尚未连接，请重新打开工坊面板。';
     return;
   }
   elements.retry.addEventListener('click', () => { void loadWorkspace(); });
   elements.overview.addEventListener('click', () => {
-    if (leaveReview()) window.refreshWorkshopEditorPreview?.();
+    if (leaveReview()) {
+      if (activeWorkspace) activeWorkspace.deferred = false;
+      window.refreshWorkshopEditorPreview?.();
+    }
   });
-  host.on('workspace.changed', () => { void loadWorkspace(); });
-  const poll = window.setInterval?.(() => { if (!document.hidden) void refreshReviews(); }, 2500);
-  window.addEventListener?.('beforeunload', () => { window.clearInterval?.(poll); showOverview(); }, { once: true });
+  // 先订阅再读取首屏，期间错过的消息由挂载后的首次列表请求补齐。
+  const changes = host.plugin.on('workshop.changed', (event) => {
+    if (activeWorkspace && event?.workspaceHandle === activeWorkspace.handle) queueReviewRead();
+  });
+  const workspaces = host.on('workspace.changed', () => { void loadWorkspace(); });
+  /** 隐藏时跳过通知，恢复可见或切回宿主时只补读一次。 */
+  function resume() {
+    if (!document.hidden && (!activeWorkspace?.readingReviews || activeWorkspace.pendingRead)) queueReviewRead();
+  }
+  document.addEventListener?.('visibilitychange', resume);
+  window.addEventListener?.('focus', resume);
+  window.addEventListener?.('beforeunload', () => {
+    refreshVersion += 1;
+    changes.dispose();
+    workspaces.dispose();
+    document.removeEventListener('visibilitychange', resume);
+    window.removeEventListener('focus', resume);
+    disconnectWorkspace();
+  }, { once: true });
   void loadWorkspace();
 }
 

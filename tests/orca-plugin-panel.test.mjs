@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { createWorkshopPanel } from '../packages/orca-plugin/worker.mjs';
 import { callScopedWorkshopEditor, workshopEditorScope } from '../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 
@@ -124,6 +126,7 @@ test('侧栏只展示当前工作区的审阅，由对应会话处理确认与�
   const foreign = { workspaceHandle, reviewId: setup.foreign.id };
   await assert.rejects(panel.readReview(foreign), /原聊天/);
   await assert.rejects(panel.callReview({ ...foreign, method: 'tools/call', params: confirm }), /原聊天/);
+  assert.deepEqual(setup.renewals, Array(5).fill(['D:/project', setup.review.id, 'workspace-1']));
   assert.deepEqual(setup.reviewRequests.map(({ record, method }) => [record.id, method]),
     ['snapshot', 'tools/call', 'ui/message'].map((method) => [setup.review.id, method]));
 });
@@ -224,6 +227,219 @@ test('Orca 总览新票据只刷新现有面板一次，不变成审阅入口', 
   await panel.readWorkshop(input);
   assert.deepEqual((await panel.readReviews(input)).data, []);
   await panel.close();
+});
+
+test('首次加载和恢复可见时补查阶段变化，摘要和项目路径只在 worker 内使用', async () => {
+  const setup = fixture();
+  let stamp = setup.snapshot.stageStamp = 'D:/project/first';
+  setup.runtime.createOrcaPanelInbox = () => ({ list: async () => [] });
+  const stamps = [];
+  setup.runtime.readWorkshopStageStamp = (dashboard) => { stamps.push(dashboard); return stamp; };
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle, data } = await panel.readWorkshop();
+  assert.equal(data.stageStamp, undefined);
+  const input = { workspaceHandle, projectPath: 'D:/foreign' };
+  assert.equal((await panel.readReviews(input)).stageChange, undefined);
+  stamp = 'D:/project/second';
+  const changed = await panel.readReviews(input);
+  assert.deepEqual(changed.data, []);
+  assert.match(changed.stageChange, /^[a-f0-9-]{36}$/u);
+  assert.equal(JSON.stringify(changed).includes('D:/'), false);
+  assert.equal((await panel.readReviews(input)).stageChange, changed.stageChange);
+  stamp = 'D:/project/third';
+  assert.notEqual((await panel.readReviews(input)).stageChange, changed.stageChange);
+  assert.equal(setup.requests.length, 1);
+  assert.ok(stamps.every((dashboard) => dashboard === setup.snapshot));
+  await assert.rejects(panel.readReviews({ workspaceHandle: 'foreign' }), /刷新当前项目/);
+  assert.equal(stamps.length, 4);
+  setup.snapshot.stageStamp = stamp;
+  await panel.readWorkshop({ workspaceHandle });
+  assert.equal((await panel.readReviews(input)).stageChange, undefined);
+  await panel.close();
+});
+
+test('worker 去重推送阶段和收件变化，切换项目或关闭面板后不再投递', async () => {
+  const contextIds = ['workspace-1'];
+  const setup = fixture({ contextIds });
+  const events = [], stages = [], inboxes = [], stopped = [], tickets = [];
+  let stamp = setup.snapshot.stageStamp = 'first';
+  setup.orca.panels = { post(...args) { events.push(args); } };
+  setup.runtime.readWorkshopStageStamp = () => stamp;
+  setup.runtime.watchWorkshopStages = (dashboard, notify) => {
+    assert.equal(dashboard, setup.snapshot);
+    stages.push(notify);
+    return () => stopped.push('stage');
+  };
+  setup.runtime.createOrcaPanelInbox = () => ({ list: async () => tickets, async watch(notify) {
+    inboxes.push(notify);
+    return () => stopped.push('inbox');
+  } });
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const first = { panel: { id: 'sidebar' } }, second = { panel: { id: 'another' } };
+  const { workspaceHandle } = await panel.readWorkshop({}, first);
+  await panel.readWorkshop({ workspaceHandle }, first);
+  assert.equal(stages.length, 1);
+  assert.equal(inboxes.length, 1);
+  stages[0]();
+  await Promise.resolve();
+  assert.deepEqual(events, []);
+  stamp = 'second';
+  stages[0]();
+  await Promise.resolve();
+  stages[0]();
+  await Promise.resolve();
+  assert.deepEqual(events, [['workshop.changed', { workspaceHandle }, { panel: 'sidebar' }]]);
+  // 另一面板先刷新也不能吞掉原面板尚未处理的阶段和总览票据。
+  tickets.push({ ...setup.review, uri: setup.runtime.PROJECT_WORKSHOP_UI.resourceUri });
+  setup.snapshot.stageStamp = stamp;
+  await panel.readWorkshop({}, second);
+  const oldView = await panel.readReviews({ workspaceHandle }, first);
+  assert.ok(oldView.stageChange);
+  assert.deepEqual(oldView.data, [{ id: setup.review.id, refreshOnly: true }]);
+  const newView = await panel.readReviews({ workspaceHandle }, second);
+  assert.equal(newView.stageChange, undefined);
+  assert.deepEqual(newView.data, []);
+  panel.closeWorkshop({ workspaceHandle }, first);
+  assert.deepEqual(stopped, []);
+  inboxes[0]();
+  inboxes[0]();
+  await Promise.resolve();
+  assert.deepEqual(events.slice(1), [['workshop.changed', { workspaceHandle }, { panel: 'another' }]]);
+  contextIds[0] = 'workspace-2';
+  const next = await panel.readWorkshop({}, second);
+  assert.notEqual(next.workspaceHandle, workspaceHandle);
+  assert.deepEqual(stopped, ['stage', 'inbox']);
+  stamp = 'third';
+  stages[0]();
+  inboxes[0]();
+  await Promise.resolve();
+  assert.equal(events.length, 2);
+  panel.closeWorkshop({ workspaceHandle }, second);
+  assert.equal(stopped.length, 2);
+  inboxes[1]();
+  panel.closeWorkshop({ workspaceHandle: next.workspaceHandle }, second);
+  await Promise.resolve();
+  assert.equal(events.length, 2);
+  assert.deepEqual(stopped, ['stage', 'inbox', 'stage', 'inbox']);
+  await panel.readWorkshop({}, second);
+  panel.close();
+  assert.deepEqual(stopped.slice(4), ['stage', 'inbox']);
+});
+
+test('异步订阅就绪后检查遗漏的写入，关闭中的面板不遗留监听', async () => {
+  const setup = fixture();
+  let stamp = setup.snapshot.stageStamp = 'first';
+  const posted = [], stopped = [];
+  const controller = new AbortController();
+  const context = { panel: { id: 'sidebar' }, signal: controller.signal };
+  setup.orca.panels = { post(...args) { posted.push(args); } };
+  setup.runtime.readWorkshopStageStamp = () => stamp;
+  setup.runtime.watchWorkshopStages = () => () => stopped.push('stage');
+  setup.runtime.createOrcaPanelInbox = () => ({ list: async () => [], async watch() {
+    if (stamp === 'first') stamp = 'second';
+    else controller.abort();
+    return () => stopped.push('inbox');
+  } });
+  const panel = createWorkshopPanel(setup.orca, async () => setup.runtime);
+  const { workspaceHandle } = await panel.readWorkshop({}, context);
+  assert.equal(posted.length, 1);
+  assert.ok((await panel.readReviews({ workspaceHandle }, context)).stageChange);
+  panel.closeWorkshop({ workspaceHandle }, context);
+  setup.snapshot.stageStamp = stamp;
+  await assert.rejects(panel.readWorkshop({}, context), { name: 'AbortError' });
+  assert.deepEqual(stopped, ['stage', 'inbox', 'stage', 'inbox']);
+  panel.close();
+});
+
+test('侧栏阶段变化只刷新原总览一次，优先送审并保留已打开的子卡', async () => {
+  const script = await readFile(new URL('../packages/orca-plugin/panel.mjs', import.meta.url), 'utf8');
+  const nodes = new Map();
+  const refreshes = [];
+  let notify, callTool, stageChange;
+  let reads = 0;
+  const cleanup = [];
+  let cards = [];
+  /** 驱动正式侧栏脚本按钮和通知，测试不打开 Orca。 */
+  function getElementById(id) {
+    if (!nodes.has(id)) nodes.set(id, {
+      addEventListener(type, handler) { this[type] = handler; },
+      replaceChildren() {}, content: { cloneNode() { return {}; } },
+    });
+    return nodes.get(id);
+  }
+  /** 阶段通知与票据分片独立传递，确保列表分片时仍能刷新。 */
+  async function request(name, input) {
+    if (name === 'read-workshop') return { workspaceHandle: 'handle', data: { project: { name: '项目' } } };
+    if (name === 'list-reviews') {
+      reads += 1;
+      return { workspaceHandle: 'handle', stageChange, transferId: 'list', count: 2, chunk: '[' };
+    }
+    if (name === 'read-preview-chunk') return { chunk: JSON.stringify(cards).slice(1) };
+    if (name === 'resolve-pending-review') return { data: { reviewId: 'review' } };
+    if (name === 'read-review') return { data: { html: '子卡' } };
+    if (name === 'close-workshop') { cleanup.push(input.workspaceHandle); return {}; }
+    throw new Error('意外消息：' + name);
+  }
+  const target = { addEventListener(type, callback) { this[type] = callback; },
+    removeEventListener(type, callback) { assert.equal(this[type], callback); cleanup.push(type); } };
+  const document = { getElementById, ...target };
+  const window = { ...target, orca: { on(event) { return { dispose() { cleanup.push(event); } }; }, plugin: { request, on(event, callback) {
+    assert.equal(event, 'workshop.changed');
+    notify = callback;
+    return { dispose() { cleanup.push(event); } };
+  } } }, setInterval() { assert.fail('侧栏不能定时轮询'); },
+    refreshWorkshopEditorPreview(...args) { refreshes.push(args); } };
+  runInNewContext(script, {
+    window, document,
+    mountProjectWorkshop(view) { callTool = view.callTool; },
+    mountOrcaReview() { return { close() {} }; },
+  });
+  /** 模拟同一批宿主通知，等待分片和刷新回调完成。 */
+  async function announce() {
+    notify({ workspaceHandle: 'handle' });
+    notify({ workspaceHandle: 'handle' });
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(refreshes, []);
+  assert.equal(reads, 1);
+  stageChange = 'first';
+  notify({ workspaceHandle: 'foreign' });
+  await Promise.resolve();
+  document.hidden = true;
+  await announce();
+  assert.equal(reads, 1);
+  document.hidden = false;
+  document.visibilitychange();
+  window.focus();
+  await new Promise((resolve) => setImmediate(resolve));
+  await announce();
+  assert.equal(reads, 3);
+  assert.deepEqual(refreshes, [[undefined, true]]);
+  cards = [{ id: 'review', title: '送审' }];
+  stageChange = 'second';
+  await announce();
+  assert.deepEqual(refreshes.at(-1), ['review']);
+  const child = window.mountWorkshopInlineReview();
+  await callTool('open_workshop_pending_review', { reviewId: 'review' });
+  assert.equal(child.active, true);
+  stageChange = 'third';
+  await announce();
+  assert.equal(refreshes.length, 2);
+  assert.equal(getElementById('review-layout').hidden, false);
+  assert.match(getElementById('panel-message').textContent, /返回后刷新/);
+  getElementById('overview').click();
+  assert.deepEqual(refreshes, [[undefined, true], ['review'], []]);
+  assert.equal(child.active, false);
+  // 从阶段导航离开时只加载详情，无需等待下一次通知即可补齐总览。
+  await callTool('open_workshop_pending_review', { reviewId: 'review' });
+  stageChange = 'fourth';
+  await announce();
+  assert.equal(child.leave(), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(refreshes.slice(3), [[undefined, true]]);
+  window.beforeunload();
+  assert.deepEqual(cleanup, ['workshop.changed', 'workspace.changed', 'visibilitychange', 'focus', 'handle']);
 });
 
 test('同阶段重置后原票据不能再进入 Orca 侧栏或被直接打开', async () => {

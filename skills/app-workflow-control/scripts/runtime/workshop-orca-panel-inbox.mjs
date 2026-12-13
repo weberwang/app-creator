@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORCA_SESSION_ID_PATTERN } from './workshop-orca-handoff.mjs';
+import { watchWorkshopFiles } from './workshop-file-events.mjs';
 import { WORKSHOP_UI_ROOT } from './workshop-ui.mjs';
 
 /** 票据只在同一安装实例的两个本机进程间共享。 */
@@ -149,6 +150,13 @@ export function createOrcaPanelInbox({ directory, now = Date.now, fetch = global
   }
 
   return {
+    /** 只报告正式票据的变化，临时文件、票据内容和本机路径都不发送给面板。 */
+    async watch(onChange) {
+      await ready(true);
+      return watchWorkshopFiles(folder, [{ directories: [],
+        matches: (file) => file.endsWith('.json') && ID.test(file.slice(0, -5)) }], onChange);
+    },
+
     /** 仅在准备好本机编辑会话后发布，临时文件用原子改名交给 worker。 */
     async publish({ id, projectPath, uri, title, sessionId, workspaceIds, url, entry }) {
       const createdAt = now();

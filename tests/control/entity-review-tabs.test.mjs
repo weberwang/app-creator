@@ -8,14 +8,14 @@ import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/script
 async function createPanel(uri, { codexPreview = false, sharedCardClient = codexPreview, flowWidth = 0 } = {}) {
   const nodes = new Map();
   const requests = [];
-  const listeners = new Map();
+  const listeners = new Map(), timers = new Set();
   let receive;
 
   /** 提供页面读取和渲染所需的最小 DOM 行为。 */
   function element(tagName) {
     const handlers = new Map();
     return {
-      tagName, children: [], hidden: false, value: '', dataset: {}, attributes: new Map(),
+      isConnected: true, querySelector() { return null; }, tagName, children: [], hidden: false, value: '', dataset: {}, attributes: new Map(),
       classList: { toggle() {}, add() {}, remove() {} },
       append(...children) { this.children.push(...children); for (const child of children) child.parentNode = this; },
       after(node) { this.next = node; },
@@ -47,11 +47,18 @@ async function createPanel(uri, { codexPreview = false, sharedCardClient = codex
 
   const parent = { postMessage(message) { requests.push(message); } };
   const context = createContext({
-    document: { getElementById: getNode, createElement: element },
+    document: { getElementById: getNode, createElement: element, addEventListener() {}, removeEventListener() {} },
     window: {
-      parent, setTimeout() {}, clearTimeout() {},
+      parent, setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+      removeEventListener(name, handler) { listeners.get(name)?.delete(handler); },
       setInterval() { return 1; }, clearInterval() {},
-      addEventListener(name, handler) { if (name === 'message') receive = handler; else listeners.set(name, handler); },
+      addEventListener(name, handler) {
+        if (name === 'message') receive = handler;
+        else {
+          if (!listeners.has(name)) listeners.set(name, new Set());
+          listeners.get(name).add(handler);
+        }
+      },
     },
   });
   const { contents: [{ text }] } = await readAppWorkshopResource(uri, { codexPreview, sharedCardClient });
@@ -63,8 +70,10 @@ async function createPanel(uri, { codexPreview = false, sharedCardClient = codex
     await new Promise((resolve) => setImmediate(resolve));
   }
 
-  return { getNode, nodes, requests, deliver, text, current: () => requests.at(-1),
-    resizeFlow(width) { getNode('workshop-flow-scroll').clientWidth = width; listeners.get('resize')?.(); } };
+  /** 允许宿主桥和原卡同时注册页面生命周期事件。 */
+  function emit(name) { for (const listener of listeners.get(name) ?? []) listener(); }
+  return { getNode, nodes, requests, deliver, text, emit, timers, current: () => requests.at(-1),
+    resizeFlow(width) { getNode('workshop-flow-scroll').clientWidth = width; emit('resize'); } };
 }
 
 /** 构造含待处理反馈的实体快照。 */
@@ -961,4 +970,21 @@ test('同阶段确认重置只提交一次，收起旧预览，保留成功回�
   panel.getNode('workshop-stage-reset').dispatch('click');
   assert.equal(node('confirm').hidden, true);
   assert.equal(node('status').textContent, '');
+});
+
+test('Codex 原卡只挂起一个无超时的阶段订阅，页面卸载时取消对应请求', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri, { codexPreview: true });
+  assert.equal(panel.timers.size, 1);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: {
+    project: { path: 'E:/project' }, workItems: [], stages: [], editorSession: 'original', refreshRevision: 0,
+  } } });
+  const wait = panel.current();
+  assert.equal(wait.params.name, 'read_workshop_refresh');
+  assert.equal(panel.timers.size, 0);
+  panel.emit('focus');
+  assert.equal(panel.current(), wait);
+  panel.emit('pagehide');
+  assert.equal(panel.current().method, 'notifications/cancelled');
+  assert.equal(panel.current().params.requestId, wait.id);
 });

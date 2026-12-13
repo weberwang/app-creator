@@ -778,7 +778,7 @@ function resumeDashboard({ editorId, projectPath, workItemPath }, meta) {
   const scope = workshopEditorScope(uri, card);
   if (!scope) throw new Error('无法读取本地工坊，请检查项目目录。');
   workshopEditor.register({ uri, snapshot: card, scope }, editorId);
-  refreshRegistry.resume(workshopTurn(meta, null, card).key, editorId);
+  refreshRegistry.resume(workshopTurn(meta, null, card), editorId);
   return editorId;
 }
 

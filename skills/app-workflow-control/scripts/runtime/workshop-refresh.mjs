@@ -1,4 +1,7 @@
-// 连接丢失时用项目路径重新定位，平时仅等待刷新序号变化。
+import { watchWorkshopStages } from './workshop-file-events.mjs';
+import { readWorkshopStageStamp } from './app-workshop-state.mjs';
+
+/** 原卡挂起一次等待请求，收到送审或文件变更通知才返回。 */
 export const refreshReader = {
   name: 'read_workshop_refresh', title: '等候工坊刷新', description: '原卡只读等待新一次刷新。',
   annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } },
@@ -14,7 +17,10 @@ export function workshopTurn(meta, orca, dashboard) {
   const turn = meta?.['codex/turn-id'] ?? meta?.turnId;
   const path = dashboard.project.path;
   const key = JSON.stringify([thread, process.platform === 'win32' ? path.toLowerCase() : path, dashboard.current?.projectId]);
-  return { key, turn };
+  // 仅保留原卡的可信定位和版本。Orca 由侧栏工作进程直接推送。
+  const watch = !orca && { project: dashboard.project, selection: dashboard.selection,
+    current: { path: dashboard.current?.path }, stageStamp: dashboard.stageStamp };
+  return { key, turn, watch };
 }
 
 /** 只在当前 MCP 连接内保留各项目最近一次展示。无轮次信息时沿用当前会话，直到明确重开。 */
@@ -22,21 +28,22 @@ export function createWorkshopRefresh() {
   const active = new Map();
   const editors = new Map();
 
-  /** 仅接回当前连接尚未展示的项目，第一次轮询主动通知原卡重新读取项目。 */
-  function resume(key, editorId) {
+  /** 仅接回当前连接尚未展示的项目，首次订阅时主动通知原卡重新读取项目。 */
+  function resume({ key, watch }, editorId) {
     if (active.has(key) || editors.has(editorId)) return false;
-    const state = { editorId, resumed: true, notice: { revision: 0, reconnected: true } };
+    const state = { editorId, watch, resumed: true, notice: { revision: 0, reconnected: true } };
     active.set(key, state);
     editors.set(editorId, state);
     return true;
   }
 
   /** 同步登记成功结果，避免并发完成的两次送审同时认领首开。 */
-  function publish({ key, turn }, { reopen, silent }, open, update) {
+  function publish({ key, turn, watch }, { reopen, silent }, open, update) {
     const old = active.get(key);
     if (silent && !old) throw new Error('当前对话尚未打开该项目的工坊');
     if (old && !reopen && (silent || old.turn === turn)) {
       old.turn = turn;
+      old.watch = watch;
       old.notice = { ...update, revision: old.notice.revision + 1 };
       old.wake?.();
       return true;
@@ -47,13 +54,26 @@ export function createWorkshopRefresh() {
       old.notice = { retired: true, revision: old.notice.revision };
       old.wake?.();
     }
-    const state = { turn, editorId, notice: { revision: 0 } };
+    const state = { turn, editorId, watch, notice: { revision: 0 } };
     active.set(key, state);
     editors.set(editorId, state);
     return false;
   }
 
-  /** 每个总览只保留一个等待者，被替换的监听停止轮询，不影响用户手动查看项目。 */
+  /** 后台变化只通知重读，不沿用上次送审的定位、回执或开卡指令。 */
+  function stageChanged(state) {
+    const { watch } = state;
+    if (!watch?.stageStamp) return false;
+    let stageStamp;
+    try { stageStamp = readWorkshopStageStamp(watch); }
+    catch { return false; } // 目录切换或临时不可读时保留现状，下次变更时重试。
+    if (stageStamp === watch.stageStamp) return false;
+    watch.stageStamp = stageStamp;
+    state.notice = { revision: state.notice.revision + 1, stageStamp };
+    return true;
+  }
+
+  /** 每个总览只保留一个等待者，被替换的监听释放文件句柄，不影响用户手动查看项目。 */
   async function read({ editorId, revision }, signal) {
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('刷新序号无效');
     const state = editors.get(editorId);
@@ -67,17 +87,22 @@ export function createWorkshopRefresh() {
     signal.throwIfAborted();
     state.wake?.();
     await new Promise((resolve) => {
-      /** 响应更新、取消或超时后及时释放监听，空闲期间不触发业务刷新。 */
+      let close;
+      /** 显式刷新、重开及取消请求都要释放监听，避免旧卡继续响应文件变动。 */
       function finish() {
-        clearTimeout(timer);
+        close?.();
         signal.removeEventListener('abort', finish);
         state.wake = undefined;
         resolve();
       }
-      const timer = setTimeout(finish, 12000);
-      timer.unref();
+      /** 首次挂载和重连时先监听再比对，覆盖两次订阅之间发生的更新。 */
+      function check() {
+        if (stageChanged(state)) finish();
+      }
+      if (state.watch?.stageStamp) close = watchWorkshopStages(state.watch, check);
       state.wake = finish;
       signal.addEventListener('abort', finish, { once: true });
+      check();
     });
     return state.notice;
   }

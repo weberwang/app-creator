@@ -101,3 +101,18 @@ test('活动卡续期时重新送审，迟到的旧会话回执不能覆盖新�
   await assert.rejects(worker.renew(one, card.id, 'workspace-1'), /会话已变化/);
   assert.equal((await worker.get(one, card.id)).title, '第二轮审阅');
 });
+
+test('Orca 工作进程通过正式票据落盘收到跨进程送审通知', { timeout: 5000 }, async (t) => {
+  const { directory, card, one } = await setup(t);
+  const worker = createOrcaPanelInbox({ directory });
+  let notify;
+  const changed = new Promise((resolve) => { notify = resolve; });
+  const close = await worker.watch(notify);
+  try {
+    await createOrcaPanelInbox({ directory }).publish(card);
+    await changed;
+    assert.equal((await worker.list(one))[0].id, card.id);
+  } finally {
+    close();
+  }
+});

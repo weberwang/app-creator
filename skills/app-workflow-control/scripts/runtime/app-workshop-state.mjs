@@ -61,12 +61,37 @@ export function inspectStageHistory(repo, work) {
   return { completedStageIds, ...(staleStageIds.length && { staleStageIds }) };
 }
 
+/**
+ * 只统计工作项文件本身，收到变更事件时无需读取正文、审阅材料和图件。
+ * 文件身份参与摘要，原子替换、同阶段重置和工作项增删都能触发刷新。
+ */
+function stageIndex(repo, selectedPath, warnings) {
+  const paths = findWorkItems(repo, warnings);
+  if (selectedPath && !paths.includes(selectedPath)) paths.push(selectedPath);
+  const files = new Map();
+  const hash = createHash('sha256');
+  for (const path of paths.sort()) {
+    let file;
+    try { file = lstatSync(resolve(repo, path)); }
+    catch { /* 文件刚被移除时仍记录路径，后续事件以目录内的最新结果为准。 */ }
+    files.set(path, file);
+    hash.update(JSON.stringify([path, file?.ino, file?.size, file?.mtimeMs, file?.ctimeMs]));
+  }
+  return { files, stageStamp: hash.digest('hex') };
+}
+
+/** 只接受原卡在服务端已验证的目录；自定义工作项每次都要重新检查路径边界。 */
+export function readWorkshopStageStamp(dashboard) {
+  const repo = dashboard.project.path;
+  const selectedPath = dashboard.selection === 'selected' ? repoPath(repo, dashboard.current.path, '工作项路径').relative : null;
+  return stageIndex(repo, selectedPath, []).stageStamp;
+}
+
 /** 显式路径也走控制器相同的项目边界检查。 */
-function itemSnapshot(repo, path) {
+function itemSnapshot(repo, path, file) {
   const target = repoPath(repo, path, '工作项路径');
   if (!target.relative.toLowerCase().endsWith('.json')) throw new WorkflowError('工作项路径必须指向 JSON 文件');
-  const file = lstatSync(target.absolute);
-  if (file.isSymbolicLink() || !file.isFile()) throw new WorkflowError('工作项不是普通文件');
+  if (!file || file.isSymbolicLink() || !file.isFile()) throw new WorkflowError('工作项不是普通文件');
   let work;
   try {
     work = readJson(repo, target.relative, '工作项');
@@ -125,14 +150,13 @@ function stageStatus(stageId, current, items) {
 export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   const repo = realpathSync(projectRoot);
   const warnings = [];
-  const paths = findWorkItems(repo, warnings);
   // 自定义路径必须显式选择，并由控制器校验边界和内容。
   const selectedPath = workItemPath === undefined ? null : repoPath(repo, workItemPath, '工作项路径').relative;
-  if (selectedPath && !paths.includes(selectedPath)) paths.push(selectedPath);
+  const { files, stageStamp } = stageIndex(repo, selectedPath, warnings);
   const items = [];
-  for (const path of paths) {
+  for (const [path, file] of files) {
     try {
-      items.push(itemSnapshot(repo, path));
+      items.push(itemSnapshot(repo, path, file));
     } catch (error) {
       if (path === selectedPath) throw error;
       warnings.push(`无法读取工作项 ${path}：${error.message}`);
@@ -153,6 +177,6 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   }));
   const visualStages = VISUAL_STAGES.map((id) => ({ id, label: VISUAL_DETAILS[id][0], summary: VISUAL_DETAILS[id][1] }));
   return {
-    project: { name: basename(repo), path: repo }, stages, visualStages, workItems: items, current, selection, warnings,
+    project: { name: basename(repo), path: repo }, stages, visualStages, workItems: items, current, selection, warnings, stageStamp,
   };
 }

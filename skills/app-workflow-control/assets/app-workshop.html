@@ -130,19 +130,14 @@
     const statusLabels = { current: '当前阶段', completed: '已完成', stale: '需重新确认', active: '进行中', blocked: '受阻', pending: '尚无记录' };
     const stageButtons = new Map();
     let currentData = null;
-    let selectedStageId = '';
-    let selectedModulePath = '';
-    let selectedVisualStage = '';
+    let selectedStageId = '', selectedModulePath = '', selectedVisualStage = '';
     let currentModuleOverview = null;
     let fixedItem = snapshot.selection === 'selected' ? snapshot.current?.path : '';
     let requestVersion = 0, previewVersion = 0;
     let historyVersion = 0, historyPage = 0, historyTotal = 0;
-    let historyBusy = false;
-    let historyFailedPage = 0;
-    let resetVersion = 0;
-    let resetToken = '';
-    let resetBusy = false;
-    let resetTarget = null;
+    let historyBusy = false, historyFailedPage = 0;
+    let resetVersion = 0, resetToken = '';
+    let resetBusy = false, resetTarget = null;
     let activeReviews = [];
     let selectedReviewId = '';
     let openingVersion = -1;
@@ -150,12 +145,13 @@
     let platformResult = snapshot, openedResult;
     let reviewResetButton = null;
     let disposeImages = () => {};
-    let reviewHistory;
+    let reviewHistory, updates;
     elements.resetPanel.hidden = true;
 
     /** 预览及执行期间锁定表单和工作项选择，结果始终对应用户确认的范围。 */
     function setResetBusy(value) {
       resetBusy = value;
+      if (!value) updates?.settled();
       for (const element of [elements.resetReason, elements.resetWorkflowFiles, elements.resetEngineeringFiles,
         elements.resetPreview, elements.resetConfirm, elements.resetCancel, elements.refresh, elements.stageReset]) element.disabled = value;
       if (reviewResetButton) reviewResetButton.disabled = value || !activeReviews.find(({ id }) => id === selectedReviewId)?.resettable;
@@ -196,6 +192,7 @@
       elements.resetPanel.hidden = true;
       elements.resetTarget.textContent = '';
       resetTarget = null;
+      updates?.settled();
       elements.resetReason.value = '';
       elements.resetWorkflowFiles.checked = false;
       elements.resetEngineeringFiles.checked = false;
@@ -680,6 +677,7 @@
         elements.previewStatus.textContent = error.reconnect && !button ? '自动连接失败，请点击「打开审阅卡」重试。' : error.message || '审阅卡暂时无法打开，请重试。';
       } finally {
         if (openingVersion === version) openingVersion = -1;
+        updates?.settled();
         setWorkshopOpening(button, false, reconnect);
       }
     }
@@ -738,6 +736,8 @@
     async function selectStage(stageId, afterReset = false, reviewId) {
       const stage = currentData?.stages?.find((item) => item.id === stageId);
       if (!stage || (resetBusy && !afterReset) || inlineReview?.leave?.() === false) return;
+      // 同阶段导航也可能已退出子卡，此时消费编辑期间合并的变更。
+      updates?.settled();
       const stageChanged = selectedStageId !== stageId;
       if (selectedStageId && selectedStageId !== stageId) {
         closeReset();
@@ -916,10 +916,12 @@
         const data = await callTool('read_app_workshop', args);
         if (version !== requestVersion) return;
         fixedItem = workItemPath;
+        const follow = update?.stageChanged && !pendingId && workshopUpdatedStage(currentData, data, selectedStageId, selectedModulePath, selectedVisualStage);
+        if (follow && follow.visualStage !== selectedVisualStage) { selectedVisualStage = follow.visualStage; selectedReviewId = ''; }
         render(data);
         // 仅对新送审且仍可操作的票据定位，普通刷新维持用户当前选择。
         const next = pendingId && data.reviewEntries?.find((entry) => entry.id === pendingId && entry.openable);
-        if (update) platformResult = update;
+        if (update && !update.stageChanged) platformResult = update;
         if (update?.editorSelection?.stageId) selectedStageId = update.editorSelection.stageId;
         if (next) {
           selectedStageId = next.stageId;
@@ -927,7 +929,7 @@
           selectedReviewId = focusReviewId = next.id;
         }
         elements.notice.textContent = '';
-        if (selectedStageId) void selectStage(selectedStageId, afterReset);
+        if (follow?.stage || selectedStageId) void selectStage(follow?.stage || selectedStageId, afterReset);
         else elements.previewStatus.textContent = '选择阶段查看审阅结果';
       } catch (error) {
         if (version === requestVersion) {
@@ -936,6 +938,7 @@
         }
       } finally {
         if (version === requestVersion) elements.refresh.disabled = false;
+        updates?.settled();
       }
     }
 
@@ -953,22 +956,18 @@
     elements.historyPrev.addEventListener('click', () => { if (historyPage > 1) void loadDesignHistory(historyPage - 1); });
     elements.historyNext.addEventListener('click', () => { if (historyPage < historyTotal) void loadDesignHistory(historyPage + 1); });
     elements.historyRetry.addEventListener('click', () => { if (historyFailedPage) void loadDesignHistory(historyFailedPage); });
-    elements.refresh.addEventListener('click', () => { if (!resetBusy) void refresh(); });
+    elements.refresh.addEventListener('click', () => {
+      if (resetBusy) return;
+      updates?.resume?.();
+      void refresh();
+    });
     render(snapshot);
     root.hidden = false;
-    // 面板可独立改变宽度，只有实际宽度变化时才重新确保选中节点可见。
-    let flowWidth = elements.flowScroll.clientWidth;
-    const checkFlowWidth = () => {
-      const nextWidth = elements.flowScroll.clientWidth;
-      if (nextWidth && nextWidth !== flowWidth) {
-        flowWidth = nextWidth;
-        revealSelectedStage();
-      }
-    };
-    if (typeof window.ResizeObserver === 'function') {
-      const flowObserver = new window.ResizeObserver(checkFlowWidth);
-      flowObserver.observe(elements.flowScroll);
-    } else window.addEventListener?.('resize', checkFlowWidth);
+    observeWorkshopFlow(elements.flowScroll, revealSelectedStage);
+    /** 避免重连打断用户的重置和手动导航。 */
+    const busy = () => inlineReview?.active || resetBusy || resetTarget || openingVersion !== -1 || elements.refresh.disabled;
+    updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, current: () => currentData,
+      reconnect: (focus) => inlineReview?.reconnect?.(focus, openPendingReview, busy) });
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
     const initialSelection = snapshot.editorSelection;
     const focused = snapshot.reviewEntries?.find((entry) => entry.id === focusReviewId);
@@ -991,10 +990,9 @@
         }
       });
     }
-    window.refreshWorkshopEditorPreview = (pendingId) => { void refresh(fixedItem, false, pendingId); };
-    /** 避免重连打断用户的重置和手动导航。 */
-    const busy = () => inlineReview?.active || resetBusy || resetTarget || openingVersion !== -1 || elements.refresh.disabled;
-    const updates = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, refresh, busy,
-      reconnect: (focus) => inlineReview?.reconnect?.(focus, openPendingReview, busy) });
+    window.refreshWorkshopEditorPreview = (pendingId, stageChanged) => {
+      if (stageChanged) updates.notify({ stageChanged });
+      else void refresh(fixedItem, false, pendingId);
+    };
   }
 </script>

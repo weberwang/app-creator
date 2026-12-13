@@ -169,6 +169,81 @@
   }
 </style>
 <script>
+  /** 侧栏宽度和浏览器窗口宽度可独立改变。 */
+  function observeWorkshopFlow(flow, revealSelectedStage) {
+    let flowWidth = flow.clientWidth;
+    /** 仅在可用宽度改变后恢复当前阶段位置，保留手动滚动。 */
+    function checkFlowWidth() {
+      const nextWidth = flow.clientWidth;
+      if (nextWidth && nextWidth !== flowWidth) {
+        flowWidth = nextWidth;
+        revealSelectedStage();
+      }
+    }
+    if (typeof window.ResizeObserver === 'function') {
+      const flowObserver = new window.ResizeObserver(checkFlowWidth);
+      flowObserver.observe(flow);
+    } else window.addEventListener?.('resize', checkFlowWidth);
+  }
+
+  /** 两种宿主共用同一个待刷新位置，自动通知不覆盖用户主动送审时指定的入口。 */
+  function createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, reconnect, current }) {
+    let pending;
+
+    /** 返回子卡、手动刷新和被动更新共用同一次读取。 */
+    function take() {
+      const update = pending;
+      pending = undefined;
+      return update;
+    }
+
+    /** 已经读过的工作项版本不再刷新，编辑中推迟到安全时机。 */
+    function flush() {
+      if (!pending) return;
+      if (root.isConnected === false || (pending.stageStamp && pending.stageStamp === current()?.stageStamp)) return take();
+      if (document.hidden) {
+        // Orca 切换项目会重新挂载总览，仅有积压通知时才需要一次性唤醒。
+        if (window.workshopOrcaNative) document.addEventListener('visibilitychange', settled, { once: true });
+        return;
+      }
+      if (busy() || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) return;
+      void refresh();
+    }
+
+    /** 上游阶段变化只刷新数据，不触发打开审阅卡或重放平台回执。 */
+    function notify(update) {
+      if (update.stageStamp || update.stageChanged) {
+        if (!pending || pending.stageChanged) pending = { stageChanged: true, stageStamp: update.stageStamp };
+      } else pending = update;
+      flush();
+    }
+
+    /** 让焦点切换、表单关闭和导航先完成，再判断能否消费积压的通知。 */
+    function settled() {
+      if (pending) Promise.resolve().then(flush);
+    }
+    root.addEventListener('focusout', settled);
+    root.addEventListener('toggle', settled, true);
+    const queue = { take, flush, notify, settled };
+    const listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, queue, reconnect });
+    return { ...queue, resume: listener?.resume };
+  }
+
+  /** 正在查看当前阶段时跟随工作项推进，用户主动回看其他阶段时保留其位置。 */
+  function workshopUpdatedStage(before, after, selected, modulePath, visualStage) {
+    // 模块详情跟随自己的 V 阶段，不因其他工作项成为最新活动项而跳走。
+    if (selected === 'scene-production' && modulePath) {
+      const previous = before.workItems.find((item) => item.path === modulePath);
+      const latest = after.workItems.find((item) => item.path === modulePath);
+      const follow = previous && latest && previous.visualStage === visualStage;
+      return { stage: selected, visualStage: follow ? latest.visualStage : visualStage };
+    }
+    const next = after.current;
+    const follow = next && (!selected || selected === before.current?.stageId)
+      && (!before.current || before.current.projectId === next.projectId);
+    return { stage: follow ? next.stageId : selected, visualStage };
+  }
+
   /** 只接受当前快照明确给出的有效入口，跳过不适用项，跨阶段提示与详情使用同一份数据。 */
   function workshopStageEntries(snapshot, stageId) {
     return (snapshot.reviewEntries || []).filter((row) => row.stageId === stageId
