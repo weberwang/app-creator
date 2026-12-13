@@ -108,6 +108,20 @@ function validateNativeDriver(plan, node, driver, errors, restoring = false) {
   }
 }
 
+/** 装饰背景以居中矩形为适配基准，不能借普通控件的 STRETCH 策略铺满屏幕。 */
+function validateBackgroundDocking(node, errors) {
+  const { anchor, pivot, axisAlignment, uiLayout } = node.layoutBinding;
+  if (node.renderKind !== "BACKGROUND" || uiLayout.imageSizing?.mode === "SLICED") return;
+  const centered = [anchor.min, anchor.max, pivot].every(({ x, y }) => x === 0.5 && y === 0.5);
+  const rect = node.rectTransform;
+  if (!centered || axisAlignment.horizontal !== "center" || axisAlignment.vertical !== "center"
+      || uiLayout.sizePolicy === "STRETCH"
+      || (rect && (rect.anchoredPosition.some((value) => value !== 0) || rect.sizeDelta.some((value) => value <= 0)
+        || rect.localScale[0] <= 0 || rect.localScale[0] !== rect.localScale[1]))) {
+    errors.push(`背景节点 ${node.id} 必须双轴居中、零偏移并等比覆盖视口，禁止拉伸。`);
+  }
+}
+
 /** 确保 V3 确认的 Unity 锚点与已有布局停靠合同描述同一个节点。 */
 function validateConfirmedRectTransform(plan, node, errors) {
   const expected = node.rectTransform;
@@ -166,6 +180,7 @@ function validateConfirmedRectSnapshot(node, actual, errors) {
 export function validateNativePositionPlan(plan, errors) {
   for (const node of plan.nodes) {
     validateConfirmedRectTransform(plan, node, errors);
+    validateBackgroundDocking(node, errors);
     const layout = node.layoutBinding.uiLayout;
     const driver = layout.positionDriver;
     const behavior = layout.positionBehavior;

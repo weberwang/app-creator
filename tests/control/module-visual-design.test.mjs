@@ -183,6 +183,25 @@ test('同一张确认稿可覆盖多个条目，每条冻结流程仍须单独�
   assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /超出 V1 模块方案.*other-module-flow/);
 });
 
+test('共用草图保留逐态绑定，正式稿须有共同目标，允许附加独立视图', (t) => {
+  const f = fixture(t);
+  f.plan.entries.push({ kind: 'state', id: 'loading' });
+  f.design.modulePlanRef = f.work.visual.modulePlanRef = f.write('plan.json', f.plan);
+  f.work.visual.displayPlanDraftRef = f.write('draft.json', { sketches: [
+    { id: 'start', stateId: 'ready', state: '待机',
+      variants: [{ stateId: 'loading', state: '加载中', difference: '开始按钮禁用并显示进度' }] },
+  ] });
+  f.confirm();
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /遗漏 V1 条目：state:loading/);
+  const loading = { kind: 'state', id: 'loading', targetRef: f.extra };
+  f.design.entries.push(loading);
+  f.confirm();
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /共用草图 start.*共同的正式稿/);
+  loading.additionalTargets = [{ targetRef: f.main }];
+  f.confirm();
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+});
+
 test('拒绝重复或超出方案的状态，并要求每份已确认稿都绑定用途', (t) => {
   const f = fixture(t);
   f.design.entries.push({ ...f.design.entries[0] });
@@ -306,6 +325,25 @@ function worldFixture(t, withHud = false) {
   f.confirm();
   return f;
 }
+
+test('三维状态共用空间方向时，仍需共同的状态设计或 HUD 目标才能合并草图', (t) => {
+  const f = worldFixture(t, true);
+  f.plan.entries.push({ kind: 'state', id: 'loading' });
+  f.design.modulePlanRef = f.work.visual.modulePlanRef = f.write('plan.json', f.plan);
+  f.work.visual.displayPlanDraftRef = f.write('draft.json', { sketches: [
+    { id: 'hud', stateId: 'ready', state: '待机',
+      variants: [{ stateId: 'loading', state: '加载中', difference: '进度替换开始按钮' }] },
+  ] });
+  const loading = { kind: 'state', id: 'loading', targetRef: f.main, designRef: f.write('loading.json', { label: '进度' }) };
+  f.design.entries.push(loading);
+  f.confirm();
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /共用草图 hud/);
+  for (const entry of f.design.entries.filter(({ kind }) => kind === 'state')) {
+    entry.additionalTargets = [{ targetRef: f.work.visual.hud.targets[0].referenceTarget }];
+  }
+  f.confirm();
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+});
 
 test('无图三维方向允许复用，常驻 HUD 仍不得照搬全局图片基线', (t) => {
   const f = worldFixture(t, true);

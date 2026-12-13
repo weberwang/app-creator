@@ -150,7 +150,7 @@
 | F01 | 判 | [规划可重复生产的模块](../skills/app-creator-workflow/references/decision-f.md#decision-f01) | 对照本批代表实例或使用情境，区分稳定规则、内容配置、固定制作源与实际例外。 | 制作期复用、运行时切换和用户自由组合分别判定，不能据样例数量推断全部内容数量。 |
 | F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整局内方案。闯关游戏规划整版关卡体系，V5 交付正式玩法系统、关卡生产能力和首批正式关卡。 | 最小闭环仅供内部开发和回归，正式工程仍须验收。后续关卡按需分批，纯数据扩关复用有效确认，阶段 7 核对首版全部内容。 |
 | F03 | 判 | [确定 V1 交付边界](../skills/app-creator-workflow/references/decision-f.md#decision-f03) | 依据本批产品范围列出适用机制、功能、状态、流程、步骤、转换、进度及可观察验收。 | 数据归属按实体规则判定，完整正式运行和集成验收在 V5 完成。 |
-| F04 | 验 | [登记功能](../skills/app-creator-workflow/references/decision-f.md#decision-f04) | 为每个条目登记可验证的 acceptance，功能同时写 trigger 和 resolution，状态转换写 trigger。 | 只写控件名或页面名称不能说明行为结果。 |
+| F04 | 验 | [登记功能](../skills/app-creator-workflow/references/decision-f.md#decision-f04) | 为每个条目登记可验证的 acceptance，功能同时写 trigger、resolution 和 design，状态转换写 trigger。 | 每个使用该机制的流程都有可观察结果，另核对设计依据、边界、反馈及适用参数。 |
 | F05 | 验 | [定义流程](../skills/app-creator-workflow/references/decision-f.md#decision-f05) | 每条流程至少关联一个已登记的功能、状态和步骤，核对流程 ID 与条目引用。 | 流程步骤允许重复，其他要求唯一的引用按合同去重。 |
 | F06 | 验 | [定义状态转换](../skills/app-creator-workflow/references/decision-f.md#decision-f06) | 为流程指定初态并核对每条转换的起点和终点，保证登记状态可从初态到达。 | 外部对象的边界状态通过依赖引用，避免在本地重复定义权威状态。 |
 | F07 | 验 | [同一流程有多个功能](../skills/app-creator-workflow/references/decision-f.md#decision-f07) | 为同流程每一对功能提供组合覆盖，写清共同作用、互斥、独立或优先级的实际裁决及验证。 | 互斥功能也必须覆盖，验证条目须属于该流程。 |

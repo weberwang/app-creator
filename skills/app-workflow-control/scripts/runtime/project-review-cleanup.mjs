@@ -9,8 +9,43 @@ const MAX_BYTES = 1024 * 1024 * 1024;
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const IGNORED_DIRS = new Set(['.git', 'Library', 'Temp', 'node_modules', 'obj']);
 
+/** 仅沿控制器实际生成的轮次后缀向前查找，避免按项目编号前缀误选其他工作项。 */
+export function reviewRoots(work) {
+  const roots = new Set();
+  for (let root of [work.evidenceRoot, work.returnRecord?.evidenceRoot]) {
+    for (let index = 0; index < 32 && typeof root === 'string' && root; index += 1) {
+      roots.add(root);
+      const parent = root.replace(/(?:-V[245]-r\d+|-return-\d+|-function-r\d+)$/, '');
+      if (parent === root || root === '.workflow-control/evidence/' + work.workItemId) break;
+      root = parent;
+    }
+  }
+  return [...roots];
+}
+
+/** 作废清单用于拒绝复用，不能将同一工作项中的活动字段或其他消费者一并排除。 */
+function activeContent(relative, content, workItemPath, manifests) {
+  if (relative !== workItemPath && !manifests?.has(relative)) return content;
+  const record = JSON.parse(content);
+  if (relative === workItemPath) {
+    delete record.invalidatedRefs;
+    if (record.returnRecord) delete record.returnRecord.invalidatedRefs;
+    // 已被后续重置明确撤销的项目决定仅用于追溯。当前阶段及未重置的上游仍参与核对。
+    const reset = new Set();
+    for (const row of (record.transitionHistory ?? []).toReversed()) {
+      if (reset.has(row.projectReviewStage)) delete row.projectReviewRef;
+      for (const stage of row.resetProductStages ?? []) reset.add(stage);
+    }
+  } else {
+    // 只忽略本次核实过的登记项，清单被替换时停止本次清理。
+    if (JSON.stringify(record) !== manifests.get(relative).content) throw new Error('清理清单已经变化');
+    record.entries = record.entries.filter((entry) => !manifests.get(relative).paths.has(entry?.path));
+  }
+  return JSON.stringify(record);
+}
+
 /** 扫描普通文件中的所有候选文件名，无法核实完整消费者时放弃清理。 */
-function findReferences(repo, candidates) {
+function findReferences(repo, candidates, workItemPath, manifests) {
   const referenced = new Set();
   const queue = [''];
   let fileCount = 0;
@@ -42,7 +77,7 @@ function findReferences(repo, candidates) {
         const swapped = Buffer.from(bytes.subarray(2, bytes.length - bytes.length % 2));
         content = swapped.swap16().toString('utf16le');
       } else content = bytes.toString('utf8');
-      content = content.toLowerCase();
+      content = activeContent(relative, content, workItemPath, manifests).toLowerCase();
       for (const candidate of candidates) {
         if (relative !== candidate.path && candidate.identities.some((identity) => content.includes(identity))) referenced.add(candidate.path);
       }
@@ -52,8 +87,30 @@ function findReferences(repo, candidates) {
   return referenced;
 }
 
+/** 共用引用扫描和删除前复核，任何清理失败都不能推翻已持久化的推进结果。 */
+export function removeUnreferenced(repo, candidates, workItemPath, manifests) {
+  const result = { removed: [], warnings: [] };
+  if (!candidates.length) return result;
+  try {
+    if (candidates.length > MAX_CANDIDATES) throw new Error('失效文件数量超过清理预算');
+    const referenced = findReferences(repo, candidates, workItemPath, manifests);
+    for (const candidate of candidates) {
+      if (referenced.has(candidate.path)) continue;
+      const target = repoPath(repo, candidate.path).absolute;
+      const stat = lstatSync(target);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > MAX_FILE_BYTES
+        || createHash('sha256').update(readFileSync(target)).digest('hex') !== candidate.hash) continue;
+      unlinkSync(target);
+      result.removed.push(candidate.path);
+    }
+  } catch (error) {
+    result.warnings.push('失效文件清理未完成：' + error.message);
+  }
+  return result;
+}
+
 /** 仅在新确认已经落盘后删除本审阅可证明无消费者的旧决定。 */
-export function pruneSupersededReviews({ repo, currentRef, directoryPaths, matchRecord,
+export function pruneSupersededReviews({ repo, currentRef, directoryPaths, matchRecord, workItemPath,
   candidateName = /^decision-[0-9a-f-]{36}\.json$/ }) {
   const result = { removed: [], warnings: [] };
   try {
@@ -85,17 +142,7 @@ export function pruneSupersededReviews({ repo, currentRef, directoryPaths, match
         candidates.push({ path, hash, identities });
       }
     }
-    if (!candidates.length) return result;
-    const referenced = findReferences(repo, candidates);
-    for (const candidate of candidates) {
-      if (referenced.has(candidate.path)) continue;
-      const target = repoPath(repo, candidate.path).absolute;
-      const stat = lstatSync(target);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1
-        || createHash('sha256').update(readFileSync(target)).digest('hex') !== candidate.hash) continue;
-      unlinkSync(target);
-      result.removed.push(candidate.path);
-    }
+    return removeUnreferenced(repo, candidates, workItemPath);
   } catch (error) {
     result.warnings.push(`旧审阅清理未完成：${error.message}`);
   }

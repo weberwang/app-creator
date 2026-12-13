@@ -27,6 +27,8 @@ UGUI 节点可在 `nodes[].rectTransform` 记录 V3 确认的完整配置。按 
 
 每个节点保留原始 `bounds`、稳定的 `decompositionElementId`、实际 `id`、`parentElementId`、`semanticGrouping`、`renderKind` 和完整 `layoutBinding`。`renderKind` 区分 `SPRITE`、`STRUCTURE`、`TEXT`、`BACKGROUND`；底板使用 SPRITE，既保留图片身份也可承担组件根职责。所有几何使用当前包声明的同一种单位，不能把参考图物理像素直接写成 Unity 布局单位。
 
+全屏装饰背景使用 `BACKGROUND`，V3 卡片标记 `role: "background"`。布局以完整视口为参照，双轴 `center`，锚点两端与枢轴均为中心，基准位置零偏移，尺寸保留基准宽高。按视口等比覆盖并裁切，禁止用 `STRETCH` 或双边锚点实现铺满。蒙版与九宫格底板按各自规则处理。
+
 跨工件时按身份逐项对应：布局节点 `decompositionElementId` 必须等于来源 `splitPlan.items[].id`，该 item 的 `targetPrefabNodeIds` 必须包含布局节点 `id`；结构和装配继续使用相同的拆解身份、节点 ID、`semanticGrouping` 与完整 `layoutBinding`。当前 `stateId` 和显示层中的所有屏幕 UI 项都须覆盖，纯结构容器、原生文本及填充也须先有拆解 item，不能只校验有 Sprite 的节点。`parentElementId` 表示实际直接父节点，同一父 ID 即同级表达，`hierarchyRelation` 始终为 `PARENT_CHILD`；`semanticGrouping` 只说明语义归属，不生成额外层级。`viewport`、`safe-area` 是根几何参照，其与结构工件中真实根节点的对应由工具按当前场景绑定，业务节点之间不得使用语义组或视觉距离代替真实父节点 ID。
 
 `roots.viewport` 保存本批完整可见矩形，`roots.safe-area` 保存同批实际安全区矩形。稳定根只是几何参照，不证明有同名 GameObject/VisualElement；它们不能占用业务节点 ID，安全区必须位于视口内。所有节点消费同一份根边界，不能因缺少单节点快照把安全区默认为全屏。

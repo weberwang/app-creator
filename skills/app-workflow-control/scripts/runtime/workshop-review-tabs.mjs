@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { assertV3BackgroundLayout } from './v3-review-model.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { readPendingStage3Review } from './stage3-review-tools.mjs';
 import { approveEntityDeletionPlan, createEntityDeletionPlan, entityDeletionImpactInput } from './module-entity-deletion.mjs';
@@ -63,7 +64,8 @@ function storageRoot({ create = true } = {}) {
 function visibleTabs(value) {
   /** 即使无需显示标签，单项和父级下的子项也可以独立编辑。 */
   const peers = (items, label, prefix = '') => (items || []).flatMap((row) => [
-    { id: `${prefix}${row.id}`, label: row.feedbackLabel ?? row[label] },
+    { id: `${prefix}${row.id}`, label: row.feedbackLabel ?? row[label],
+      ...(prefix === 'layout:' && row.role === 'background' && { role: row.role }) },
     ...globalFields(row.globalEntities), ...peers(row.children, 'title', prefix),
   ]);
   /** 保存实体与字段的从属关系，避免同一份反馈同时要求删除实体和修改其字段。 */
@@ -92,16 +94,29 @@ function visibleTabs(value) {
     ...peers(value.items, 'title', 'material:')];
   if (value.sketches) {
     const states = new Map();
+    const variants = [];
     for (const sketch of value.sketches) {
       const state = sketch.state.trim();
       if (!states.has(state)) states.set(state, { id: sketch.id, label: state });
+      // 同一状态可出现在不同草图，分段编码后让反馈只指向该稿的局部表现。
+      for (const variant of sketch.variants ?? []) {
+        variants.push({
+          id: `sketch-variant:${encodeURIComponent(sketch.id)}:${encodeURIComponent(variant.stateId)}`,
+          label: `${sketch.name || sketch.id} / ${variant.state}的差异表现`,
+        });
+      }
     }
     const labels = (value.sketchLabels ?? []).map(({ id, number, common, state, label }) => ({
       id, label: common ? `公共数字标签 ${number} / ${label}` : `${state} / 数字标签 ${number} / ${label}`,
     }));
-    return [...peers([...states.values()], 'label'), ...peers(
+    const tabs = [...peers([...states.values()], 'label'), ...peers(
       value.sketches.map((sketch) => ({ ...sketch, title: sketch.title || sketch.state })), 'title', 'sketch:',
-    ), ...labels];
+    ), ...variants, ...labels];
+    // 主状态直接使用草图标识，不能让自由填写的标识冒用系统生成的差异项。
+    if (variants.length && new Set(tabs.map(({ id }) => id)).size !== tabs.length) {
+      throw new WorkflowError('V2 草图标识与审阅项标识冲突，请调整草图标识');
+    }
+    return tabs;
   }
   if (value.reviewKind === 'global-style') {
     // 内置预设仅供选择，允许记录与实际风格绑定的 AI 配色候选意见。
@@ -230,6 +245,8 @@ function savedEntry(args, tab) {
     || (!layoutChange && (change.id !== id || change.action !== operation)) || JSON.stringify(change).length > MAX_FEEDBACK)) {
     throw new WorkflowError('结构化修改与当前标签不匹配');
   }
+  // 保存前拦截拉伸草稿，避免重开时恢复到无法通过终审的背景布局。
+  if (tab.role === 'background' && change) assertV3BackgroundLayout(change);
   return { id, label: tab.label || id, operation, ...(description && { description }), ...(change && { change }) };
 }
 

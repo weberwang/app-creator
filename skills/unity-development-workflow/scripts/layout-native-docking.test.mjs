@@ -36,6 +36,24 @@ function createReport(plan) {
       parentRect: plan.roots['safe-area'], referenceRect: plan.roots['safe-area'], actualRect, targetRect: null, tolerance: null, delta: null, status: 'PASS', componentSnapshot: snapshot }] };
 }
 
+test('V3 装饰背景不得借用普通节点的双边拉伸策略，正式锚点与基准位置须居中', () => {
+  const plan = createPlan();
+  const node = plan.nodes[0];
+  node.renderKind = 'BACKGROUND';
+  node.rectTransform = {
+    anchorMin: [.5, .5], anchorMax: [.5, .5], pivot: [.5, .5], anchoredPosition: [0, 0],
+    sizeDelta: [600, 400], anchoredPositionZ: 0, localEulerAngles: [0, 0, 0], localScale: [1, 1, 1],
+  };
+  assert.deepEqual(validateUiLayoutPlan(plan), []);
+  node.rectTransform.anchoredPosition[0] = 10;
+  assert.match(validateUiLayoutPlan(plan).join('\n'), /背景节点.*居中/);
+  delete node.rectTransform;
+  node.layoutBinding.anchor.min.x = 0;
+  node.layoutBinding.anchor.max.x = 1;
+  node.layoutBinding.uiLayout.sizePolicy = 'STRETCH';
+  assert.match(validateUiLayoutPlan(plan).join('\n'), /背景节点.*禁止拉伸/);
+});
+
 test('普通 UI 使用真实 RectTransform 停靠，锚点和实际配置不能错绑', () => {
   const plan = deriveUiLayoutPlan(createPlan());
   const report = createReport(plan);

@@ -535,6 +535,10 @@ test('阶段 3 的全局数据章节统一展示说明和属性表，可提交�
   assert.equal(instance.getNode('entity-description').textContent, '用于恢复玩家进度。');
   instance.getNode('field-add').dispatch('click');
   const additionInput = instance.getNode('field-add-description');
+  const saveAddition = instance.getNode('field-add-save');
+  additionInput.value = '  ';
+  additionInput.dispatch('input');
+  assert.equal(saveAddition.disabled, true);
   additionInput.value = '记录首次通关时间';
   additionInput.dispatch('input');
   assert.equal(instance.getNode('approve').disabled, true);
@@ -542,7 +546,8 @@ test('阶段 3 的全局数据章节统一展示说明和属性表，可提交�
   assert.equal(instance.getNode('approve').disabled, true);
   entityTabs[0].dispatch('click');
   assert.equal(additionInput.value, '记录首次通关时间');
-  instance.getNode('field-add-form').dispatch('submit');
+  assert.equal(saveAddition.disabled, false);
+  saveAddition.dispatch('click');
   assert.equal(instance.current().params.arguments.id, 'global-entity:progress:add-field');
   assert.equal(instance.current().params.arguments.operation, 'add');
   assert.equal(instance.current().params.arguments.description, '记录首次通关时间');
@@ -602,7 +607,7 @@ test('阶段 3 的全局数据章节统一展示说明和属性表，可提交�
   await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [edited, removed, approvedDeletion] } } });
   navigation[0].dispatch('click');
   assert.equal(planNote.value, '补齐启动入口');
-  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.name, 'submit_stage3_review');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');

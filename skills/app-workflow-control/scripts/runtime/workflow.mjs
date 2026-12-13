@@ -1,5 +1,6 @@
 import { response } from './responses.mjs';
 import { enterReturn } from './workflow-return.mjs';
+import { progressCleanup } from './workflow-cleanup.mjs';
 export { inferReturnState } from './workflow-return.mjs';
 export { response } from './responses.mjs';
 export { initializeWork } from './work-initialization.mjs';
@@ -18,6 +19,7 @@ import { createExecutionPlanSnapshot, expectedActiveBatch } from './execution-ba
 import { withWorkLock } from './work-lock.mjs';
 import { assertWorkflowPolicy, workflowMode } from './task-policy.mjs';
 import { assertReleaseTransition } from './release-policy.mjs';
+import { assertResetReviews } from './engineering-review-gate.mjs';
 import { validateFeatureDependencies, dependencyPath } from './feature-dependencies.mjs';
 import { engineeringEvidence, assertEngineeringEvidence, unchangedFunctionSource, sameFunctionDependency, sameFunctionDependencies, sameDependencyPath } from './function-evidence.mjs';
 import { freezeDeletionBaseline } from './deletion-baseline.mjs';
@@ -383,7 +385,9 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
     }
     throw error;
   }
-  return response({ status: 'PASS', work, changed: true });
+  const metadata = to === 'COMPLETE' || from === 'RETURN' || to === 'PASSED'
+    ? progressCleanup(repo, workItem, work, to === 'COMPLETE' ? work.visual?.stage ?? work.stageId : undefined) : {};
+  return response({ status: 'PASS', work, changed: true, metadata });
 }
 
 /** 暂停当前状态并记录恢复入口，未解决阻断之前不再执行生产门禁。 */
@@ -659,7 +663,7 @@ async function refreshLocalFunctionBaseline(repo, work, old, oldRef, spec) {
   if (existsSync(repoPath(repo, path).absolute)) throw new WorkflowError('功能基线文件已存在，拒绝覆盖');
   await atomicWriteJson(repo, path, snapshot);
   work.invalidatedRefs ??= [];
-  work.invalidatedRefs.push({ path: oldRef.path, state: 'V1' });
+  work.invalidatedRefs.push({ path: oldRef.path, state: 'V1', sha256: oldRef.sha256 });
   work.visual.functionBaselineRef = fileDigest(repo, path);
   if (isWorld3D(work)) invalidateWorld3DEvidence(repo, work, work.invalidatedRefs, 'V5');
   // 运行确认针对旧组合，需重审；目标、布局与资源确认仍可保留。
@@ -698,7 +702,8 @@ export async function refreshFunctionBaseline({ repo, workItem, specPath }) {
       if (spec.functionDependencies !== undefined) throw new WorkflowError('本地功能重验不能同时指定功能依赖');
       const nextRef = await refreshLocalFunctionBaseline(repo, work, old, oldRef, spec);
       await atomicWriteJson(repo, workItem, work);
-      return response({ status: 'PASS', work, changed: true, metadata: { functionBaselineRef: nextRef } });
+      return response({ status: 'PASS', work, changed: true,
+        metadata: { functionBaselineRef: nextRef, ...progressCleanup(repo, workItem, work) } });
     }
     if (!['PROPOSAL', 'REVIEW', 'PASSED'].includes(work.globalState) || !Array.isArray(spec.functionDependencies) || !spec.functionDependencies.length) throw new WorkflowError('功能依赖重验须在静止状态提供新功能依赖');
     if (old.mode === 'dependencies' && old.dependencies.some((previous) => !spec.functionDependencies.some((dependency) => dependency.caseId === previous.caseId))) throw new WorkflowError('功能重验不能遗漏已冻结的行为范围');
@@ -735,7 +740,7 @@ export async function refreshFunctionBaseline({ repo, workItem, specPath }) {
     if (!changed) throw new WorkflowError('不能沿用全部旧功能证据冒充新验证记录');
     const nextRef = await freezeFunctionBaseline(repo, candidate, old);
     const invalidated = work.invalidatedRefs ??= [];
-    invalidated.push({ path: oldRef.path, state: 'V1' });
+    invalidated.push({ path: oldRef.path, state: 'V1', sha256: oldRef.sha256 });
     for (const name of ['implementationPackageRef', 'evidenceRef', 'planningRef']) {
       if (work[name]?.path) invalidated.push({ path: work[name].path, state: work.visual.stage });
       work[name] = null;
@@ -759,7 +764,8 @@ export async function refreshFunctionBaseline({ repo, workItem, specPath }) {
     work.transitionHistory ??= [];
     work.transitionHistory.push({ from: 'function-baseline', to: 'function-revalidated', reason: spec.reason, revision: work.revision });
     await atomicWriteJson(repo, workItem, work);
-    return response({ status: 'PASS', work, changed: true, metadata: { functionBaselineRef: nextRef } });
+    return response({ status: 'PASS', work, changed: true,
+      metadata: { functionBaselineRef: nextRef, ...progressCleanup(repo, workItem, work) } });
   });
 }
 
@@ -773,6 +779,7 @@ async function advanceVisualLocked({ repo, workItem, to }) {
   const work = loadWork(repo, workItem);
   if (['BLOCKED', 'RETURN'].includes(work.globalState)) throw new WorkflowError('BLOCKED/RETURN 未解决前不能推进视觉阶段');
   if (!work.visual) throw new WorkflowError('当前工作项没有视觉阶段');
+  assertResetReviews(repo, work, work.visual.stage);
   if (isDesignProposal(work) && work.visual.stage === 'V2') throw new WorkflowError('设计提案在 V2 交付；正式实现须另建具有真实 V1 功能基线的工作项');
   requireOneOf(to, VISUAL_STAGES, '--to');
   const currentIndex = VISUAL_STAGES.indexOf(work.visual.stage);
@@ -819,7 +826,9 @@ async function advanceVisualLocked({ repo, workItem, to }) {
   work.transitionHistory ??= [];
   work.transitionHistory.push({ from: `${previousState}/${VISUAL_STAGES[currentIndex]}`, to: `${work.globalState}/${to}`, revision: work.revision });
   await atomicWriteJson(repo, workItem, work);
-  return response({ status: 'PASS', work, changed: true, metadata: { archivedStage: VISUAL_STAGES[currentIndex], archivePath } });
+  const archivedStage = VISUAL_STAGES[currentIndex];
+  return response({ status: 'PASS', work, changed: true, metadata: { archivedStage, archivePath,
+    ...progressCleanup(repo, workItem, work, archivedStage) } });
 }
 /** status 与 check 共用只读诊断，不执行工作命令也不改 JSON。 */
 export function inspect({ repo, workItem, check = false }) {

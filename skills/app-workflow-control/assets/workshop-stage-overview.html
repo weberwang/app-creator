@@ -163,12 +163,37 @@
   #app-workshop .workshop-reset-fields textarea { min-height: 70px; resize: vertical; }
   #app-workshop .workshop-reset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   #app-workshop .workshop-reset-list { margin: 4px 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
+  #workshop-reset-reviews summary { cursor: pointer; font-weight: 650; padding-block: 4px; }
+  #workshop-reset-reviews .workshop-reset-list { max-height: 18rem; overflow-y: auto; }
   @media (max-width: 520px) {
     #app-workshop { padding: 16px; }
     #app-workshop .workshop-stage { flex-basis: 135px; }
   }
 </style>
 <script>
+  /** 同名审阅可能分属不同模块。用工作项和阶段说明归属，预览只展示服务端已经核实的影响。 */
+  function renderWorkshopResetReviews(container, result, snapshot, makeElement, reviewStatus) {
+    container.replaceChildren();
+    const stages = new Map((snapshot.stages || []).map((stage) => [stage.id, stage.label]));
+    const items = new Map((snapshot.workItems || []).map((item) => [item.path, item]));
+    for (const [title, rows] of [['将重置的审阅', result.affectedReviews], ['保留的审阅', result.retainedReviews]]) {
+      if (!rows?.length) continue;
+      const group = makeElement('details');
+      group.open = rows.length <= 5;
+      group.append(makeElement('summary', '', `${title}（${rows.length} 项）`));
+      const list = makeElement('ul', 'workshop-reset-list');
+      for (const row of rows) {
+        const item = items.get(row.workItemPath);
+        const owner = row.workItemId || item?.id || item?.title || row.workItemPath;
+        const stage = stages.get(row.stage) || (/^[1-8]$/.test(row.stage) ? `阶段 ${row.stage}` : row.stage);
+        const name = [owner, stage, row.title].filter(Boolean).join(' · ');
+        list.append(makeElement('li', '', `${name}（${reviewStatus(row, true)}）`));
+      }
+      group.append(list);
+      container.append(group);
+    }
+  }
+
   /** 侧栏宽度和浏览器窗口宽度可独立改变。 */
   function observeWorkshopFlow(flow, revealSelectedStage) {
     let flowWidth = flow.clientWidth;
@@ -206,7 +231,7 @@
         if (window.workshopOrcaNative) document.addEventListener('visibilitychange', settled, { once: true });
         return;
       }
-      if (busy() || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) return;
+      if (busy(pending) || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) return;
       void refresh();
     }
 

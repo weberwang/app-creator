@@ -28,7 +28,7 @@ async function createProjectView(window) {
   return { get, mount: context.mountProjectWorkshop, wait: () => new Promise((resolve) => setImmediate(resolve)) };
 }
 
-test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
+test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重置当前审阅', async () => {
   const window = {};
   const { get, mount, wait } = await createProjectView(window);
   const work = { projectId: 'project', path: 'foundation.json', stageId: 'foundation-engineering', title: '工程',
@@ -39,7 +39,7 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
     assert.equal(params.workItemPath, work.path);
     return { stageId: work.stageId,
       reviews: [{ id: 'now', title: '风格', decision: 'PENDING', workItemPath: work.path, reviewPath: 'review/stage4.json', resetReason: '当前审阅尚无决定。' },
-        { id: 'ready', title: '交付物', decision: 'APPROVED', resettable: true, workItemPath: work.path }],
+        { id: 'ready', kind: 'foundation-review', title: '交付物', decision: 'APPROVED', resettable: true, workItemPath: work.path }],
       outputs: [{ category: 'stage4-design', kind: 'image', title: '候选', path: 'evidence/design.png', imageData: 'data:image/png;base64,AAAA' },
         { kind: 'markdown', title: '结果', path: 'evidence/report.md', html: '<p>已回读</p>' }] };
   }
@@ -66,8 +66,67 @@ test('阶段 4 只显示阶段重置，当前审阅仍可查看', async () => {
   assert.equal(get('workshop-reset-confirm').hidden, true);
   get('workshop-review-tabs').children[1].listeners.get('click')();
   assert.equal(get('workshop-preview-content').children[0].children[0].textContent, '交付物');
-  assert.equal(get('workshop-preview-content').children[0].children.some(({ tag }) => tag === 'button'), false);
+  assert.equal(get('workshop-preview-content').children[0].children.at(-1).textContent, '重置此审阅');
   assert.equal(get('workshop-design-outputs').children.length, 1);
+});
+
+test('阶段 4 逐卡预览跨模块重置与保留的决定，重新预览清除过期明细', async () => {
+  const { get, mount, wait } = await createProjectView({});
+  const work = { projectId: 'p', path: 'foundation.json', stageId: 'foundation-engineering', title: '基础工程' };
+  const snapshot = { current: work, selection: 'selected', workItems: [work],
+    stages: [{ id: work.stageId, number: 4, label: '基础工程' }] };
+  const reviews = ['global-style-sketches', 'global-character-design', 'global-visual-baseline'].map((kind) => ({
+    kind, id: kind, title: kind, workItemPath: work.path, decision: 'APPROVED', resettable: true,
+  }));
+  reviews.push({ id: 'blocked', title: '未开放的审阅', decision: 'APPROVED', workItemPath: work.path,
+    resettable: false, resetReason: '尚未核实下游引用。' });
+  const downstream = Array.from({ length: 6 }, (_, index) => ({
+    id: 'card-' + index, title: '正式稿', workItemPath: 'w/' + index, workItemId: '场景' + index, stage: 'V2', decision: 'APPROVED',
+  }));
+  let previews = 0;
+  /** 第二轮只影响所选卡，不能沿用上次的关联节点。 */
+  async function callTool(name, args) {
+    if (name === 'read_app_workshop_stage') return { stageId: work.stageId, reviews };
+    assert.equal(name, 'preview_app_workshop_review_reset');
+    assert.equal(args.reviewId, reviews[2].id);
+    assert.equal(args.workItemPath, work.path);
+    const source = { ...reviews[2], stage: work.stageId, workItemId: '全局' };
+    return { token: 'preview-' + ++previews, review: source, affectedStages: [{ id: 'V2' }],
+      affectedReviews: previews === 1 ? [source, ...downstream] : [source],
+      retainedReviews: previews === 1 ? [{ ...downstream[0], workItemId: '未关联场景', title: '<i>正式稿</i>' }] : [],
+      warnings: ['保留工程文件'] };
+  }
+  mount({ callTool, projectPath: 'project', snapshot });
+  await wait();
+  const tabs = get('workshop-review-tabs');
+  const card = get('workshop-preview-content');
+  for (let index = 0; index < 3; index += 1) {
+    tabs.children[index].listeners.get('click')();
+    assert.equal(card.children[0].children.at(-1).textContent, '重置此审阅');
+  }
+  card.children[0].children.at(-1).listeners.get('click')();
+  const node = (id) => get('workshop-reset-' + id);
+  node('reason').value = '修改方向';
+  node('preview').listeners.get('click')();
+  await wait();
+  assert.equal(node('confirm').hidden, false);
+  const [affected, kept] = node('reviews').children;
+  assert.equal(affected.open, false);
+  assert.equal(affected.children[0].textContent, '将重置的审阅（7 项）');
+  assert.match(affected.children[1].children[0].textContent, /全局 · 基础工程/);
+  assert.match(affected.children[1].children[6].textContent, /场景5 · V2 · 正式稿（已确认）/);
+  assert.equal(kept.open, true);
+  assert.match(kept.children[0].textContent, /保留的审阅（1 项）/);
+  assert.equal(kept.children[1].children[0].textContent, '未关联场景 · V2 · <i>正式稿</i>（已确认）');
+  assert.equal(node('warnings').children[0].textContent, '保留工程文件');
+  node('preview').listeners.get('click')();
+  await wait();
+  assert.equal(node('reviews').children.length, 1);
+  assert.equal(node('reviews').children[0].children[1].children.length, 1);
+  tabs.children[3].listeners.get('click')();
+  assert.equal(node('confirm').hidden, true);
+  assert.equal(card.children[0].children.at(-1).textContent, '尚未核实下游引用。');
+  assert.equal(card.children[0].children.some(({ tag }) => tag === 'button'), false);
 });
 
 test('视觉模块的摘要和图片随阶段切换更新，原始记录路径不进入卡片', async () => {

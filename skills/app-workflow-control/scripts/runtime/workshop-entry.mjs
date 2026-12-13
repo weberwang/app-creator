@@ -28,7 +28,7 @@ export function workshopCatalog(tools) {
     name.slice(5) + '（' + (inputSchema.required || []).filter((key) => key !== 'orcaSessionId').join('、') + '）').join('，');
   // 刷新工具不绑定 UI 资源，避免宿主仅凭工具声明再挂载一个空工坊。
   const refresh = { name: 'refresh_app_workshop', title: '刷新原工坊',
-    description: '已有工坊时调用一次，刷新原卡并可送审。参数同 show_app_workshop，不接受 reopen，不打开新卡。',
+    description: '已有工坊时，审阅改稿或下一节点准备好后主动调用一次，带 review 和最新材料刷新原卡并送审。参数同 show_app_workshop，不接受 reopen，不打开新卡。',
     annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: { type: 'object', additionalProperties: false, properties,
       required: properties.orcaSessionId ? ['orcaSessionId'] : [] } };

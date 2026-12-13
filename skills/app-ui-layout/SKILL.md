@@ -7,7 +7,7 @@ description: "设计与验证应用和游戏界面的信息层级、操作、反
 
 Unity、Cocos、Roblox 新增显示元素遵循[编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md)。
 
-让界面在目标尺寸、方向、系统缩放和内容变化下保持层级清楚、操作可达、文字可读和状态可见。
+V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/module-design/common/ui-hud.md)。尺寸、方向、系统缩放及内容变化时，保持层级清楚、操作可达、文字可读和状态可见。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。
 

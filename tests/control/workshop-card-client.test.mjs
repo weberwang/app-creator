@@ -45,8 +45,11 @@ async function client(extra = [], { cardStatus = false } = {}) {
   root.append(field, ...extra.map(({ tag, ...properties }) => Object.assign(element(tag), properties)));
   const statusSlot = cardStatus ? element('div') : null;
   statusSlot?.setAttribute('data-workshop-status', 'card');
-  const document = { body: root, createElement: element, querySelector() { return statusSlot; }, querySelectorAll() { return selectedTabs; } };
+  const messages = [];
+  const document = { body: root, createElement: element, querySelector() { return statusSlot; }, querySelectorAll() { return selectedTabs; },
+    addEventListener(name, handler) { listeners.set(name, handler); } };
   const window = {
+    parent: { postMessage(message) { messages.push(message); } },
     MutationObserver: class { constructor(callback) { observer = callback; } observe() {} },
     btoa(value) { return Buffer.from(value, 'binary').toString('base64'); },
     setInterval() { return 1; }, clearInterval() {},
@@ -54,7 +57,7 @@ async function client(extra = [], { cardStatus = false } = {}) {
   };
   const context = createContext({ document, window, MutationObserver: window.MutationObserver, Uint8Array, Map, WeakSet, WeakMap, Set });
   runInContext(source, context);
-  return { api: window.workshopCardClient, root, field, observer, statusSlot, selectTab(id, label) {
+  return { api: window.workshopCardClient, root, field, observer, statusSlot, messages, listeners, selectTab(id, label) {
     selectedTabs = [{ id, textContent: label, closest() { return null; } }];
   } };
 }
@@ -65,6 +68,16 @@ function paste(field, clipboardData) {
   field.dispatch('paste', { clipboardData, preventDefault() { prevented = true; } });
   return prevented;
 }
+
+test('内嵌卡首次编辑通知外层保护草稿，连续操作不会携带输入内容或重复通知', async () => {
+  const { api, messages, listeners } = await client();
+  listeners.get('input')();
+  assert.equal(messages.length, 0);
+  await api.request(async () => ({ hostCapabilities: { workshopDelivery: true } }), 'ui/initialize', {});
+  listeners.get('paste')({ text: '用户输入' });
+  listeners.get('input')();
+  assert.deepEqual(JSON.parse(JSON.stringify(messages)), [{ jsonrpc: '2.0', method: 'ui/notifications/workshop-editing' }]);
+});
 
 test('附件只紧跟标记为修改意见的文本框，普通参数控件没有入口', async () => {
   const { root } = await client([

@@ -8,7 +8,7 @@
 
 工坊按项目和工作项展示当前适用的审阅，送审时自动定位。未准备好材料时先补齐，校验失败时说明原因，不重复送审。问题跟踪和变更影响预览不代替正式确认或重置。需要对比时在修改前保存阶段基准。
 
-在阶段内修改并确认，按提交结果继续原对话。提交后可刷新阶段状态，交接失败可重试。重置须先预览影响再确认。
+在阶段内修改并确认，按提交结果继续原对话。审阅记录更新后，原工坊自动刷新阶段状态。完成修改回写或下一节点材料后，主动调用一次 `refresh_app_workshop`，带上 `review` 和最新材料定位新稿，无需等待用户手动刷新。正在编辑、保存或交接失败时保留原卡，成功交接或返回阶段详情后显示最新结果。重置须先预览影响再确认。
 
 八阶段共用审阅入口。阶段 5 按模块和 V 节点组织，阶段 8 同时展示平台及准备状态。当前连接内可切换待审材料。Codex 重连后按当前证据重开，Orca 需要原聊天票据。阶段 4 工程检查与阶段 6 集成检查默认依据工程证据自动核验，显式送审后必须确认，退回修改沿用同一 `reviewId` 重新送审。V4 资源批次可在条目设置 `media: {path, sha256}`，本地 WAV、MP3、MP4、WebM 单文件上限 8 MiB，支持按播放时间反馈。
 
@@ -27,7 +27,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
 | V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_app_workshop`（`review: "v1_entity"`），卡片内用标签页展示全部实体 |
 | V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[按风险选用的灰模](world3d-scenes.md#spatial-risk)（可随方案确认，无独立审批要求） | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
-| V2 | 正式出稿前的布局草图和参考，多状态完成草图确认，单状态可使用本地参考继续 | `show_app_workshop`（`review: "v2_sketch_review"`） |
+| V2 | 从冻结的 V1 模块方案[按共用布局登记主体和差异](version-visual-gate.md#v2-state-variants)，逐态绑定 `stateId`，禁止设计稿输入。多状态共用一张稿仍需确认，单状态可使用本地文字参考继续 | `show_app_workshop`（`review: "v2_sketch_review"`） |
 | V2 | 模块独立设计的[正式玩法稿](../../app-creator-workflow/references/workflow.md#gameplay-module-design)、页面效果图、Figma 候选和适用的场景方向稿 | `show_app_workshop`（`review: "stage5_review"`），类型 `formal-design` |
 | V3 | 第一次审阅，调整或删除编号拆解项 | `show_app_workshop`（`review: "v3_decomposition_review"`），类型 `decomposition` |
 | V3 | 第二次审阅，按设计稿编号调整父级、相对停靠和尺寸 | `show_app_workshop`（`review: "v3_layout_review"`），类型 `layout` |
@@ -70,11 +70,15 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 常规技术约定随 `module-plan` 确认。需要用户决定的技术取舍，在同一张卡集中列为审阅项。每项用稳定 ID，说明适用范围、可行选项、拟确认的推荐方案、对后续交付的影响及验收方式。多个并列取舍用 `mode: "all"`，整批批准确认卡上明确展示的方案，用户可逐项保存其他选择或修改意见。用 `read_stage5_review` 读取实际结果并回写方案及决定引用，有修改时仅将受影响项再次送审。共用方案由负责方送审，各消费者引用结果并提交自身差异。
 
-多个同级分组用横向可滚动标签，标签下多项内容用网格，单项直接展示。Markdown 方案以渲染后的正文展示，修改说明框位于方案下方。网格项可独立编辑、标记删除或撤销，父子布局保留树结构，帧序列保留时间轴。点卡底的「确认」后，有修改说明或逐项操作时进入修改流程，否则确认方案并按适用门禁继续。整卡保存成功后自动通知当前 Codex 对话，交接失败可用同一按钮重试。
+多个同级分组用横向可滚动标签，标签下多项内容用网格，单项直接展示。Markdown 方案以渲染后的正文展示，修改说明框位于方案下方。网格项可独立编辑、标记删除或撤销，父子布局保留树结构，帧序列保留时间轴。点卡底的「确认审阅」后，有修改说明或逐项操作时进入修改流程，否则确认方案并按适用门禁继续。整卡保存成功后自动通知当前 Codex 对话，交接失败可用同一按钮重试。
 
 <a id="v1-module-design-diagram"></a>
 
 ## V1 模块设计图
+
+首项的 `description` 概述体验、依据、范围与本轮重点，已绑定 `visual.modulePlanRef` 时首项 `artifacts` 必须包含该路径与摘要。按需附上可直接阅读的完整 Markdown 方案。后续 `items` 以实际领域为标题、`description` 为摘要，领域内独立决定放入 `children`，单项也可直接使用父项。保留稳定 ID，标题开头可组合使用【新增】【变更】【推荐】【待决定】【沿用】【假设】，例如「【变更】【推荐】冲刺冷却」。说明中写明依据、推荐值、代价、关联影响与验收。
+
+总图下方按领域展开本轮重点，点击「打开审阅项」进入原标签编辑。已确认内容仅作为必要上下文，不重新要求选择。按[关联影响](../../app-domain-toolkit/references/module-design/design-dependencies.md)处理修改，再按差异送审。
 
 每个送审模块交付一张完整设计图，以已确认的 GDD 或产品规格为范围依据，以当前模块方案为绘图依据。用带方向的连线标注入口、步骤、操作或事件、判定条件、状态转换和输出。补齐实际适用的选择、失败、中断、恢复、结算及回环。跨模块交接标明调用方向和边界。
 
@@ -99,7 +103,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 | `image` | `{path,sha256}`，绑定实际的 PNG、JPEG、WebP 或 GIF |
 | `artifacts` | `{path,sha256}` 数组，绑定相应的真实方案、正式设计源、节点、决策、采集报告或运行证据 |
 
-填写清单前计算实际文件的 SHA-256，使用 64 位小写十六进制，项目路径使用 `/`。多状态草图各列一项，可使用文字说明、线框预览图或实际原型截图。透过审阅缩放查看图片时，画布、审阅缩放与正式尺寸的关系仍按交付规范记录。大图可另提供从实际工件生成的预览，同时在 `artifacts` 绑定原文件；卡片说明中标明预览用途。
+填写清单前计算实际文件的 SHA-256，使用 64 位小写十六进制，项目路径使用 `/`。V1 显示需求的共用信息只列一次，各状态分别写差异。V2 草图按[主体与变体](version-visual-gate.md#v2-state-variants)登记，正式稿按独立目标列项，注明覆盖状态和差异。透过审阅缩放查看图片时，画布、审阅缩放与正式尺寸的关系仍按交付规范记录。大图可另提供从实际工件生成的预览，同时在 `artifacts` 绑定原文件，卡片说明中标明预览用途。
 
 阶段 4、6、7 的证据卡仅在对应 FOUNDATION 或 INTEGRATION 工作项进入验证或通过时展示，使用 `mode: "all"`。核对正式工程记录或运行证据后制作清单，确认后用 `read_workflow_evidence_review` 读取决定。卡片确认供人工审阅记录使用，控制器仍核对原有工程证据和放行条件。
 
@@ -113,9 +117,13 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ## V3 第一次审阅 · 拆解
 
-使用 `mode: "all"`，在 `items` 中只以 `approved-v2-source` 关联已确认的设计原图。填 `v3.elements`，每项为 `{id,number,title,description?,bounds}`。稳定 `id` 使用拆解元素标识。用 `v3.canvas: {width,height}` 记录原图坐标基准，`bounds: {x,y,width,height}` 按画布左上原点的逻辑像素填写。卡片将可点击编号和选中框叠到原图的对应位置，随图片缩放。
+使用 `mode: "all"`，在 `items` 中只以 `approved-v2-source` 关联已确认的设计原图。填 `v3.elements`，每项为 `{id,number,title,role?,description?,bounds}`。稳定 `id` 使用拆解元素标识。用 `v3.canvas: {width,height}` 记录原图坐标基准，`bounds: {x,y,width,height}` 按画布左上原点的逻辑像素填写。卡片将可点击编号和选中框叠到原图的对应位置，随图片缩放。
 
-点击图上编号打开该项弹窗，可修改说明和区域，也可标记删除或撤销。回读卡片决定的 `changes`，按 `id` 将 `edit` 或 `delete` 应用到本批拆解事实，空说明表示移除该字段。核对关联子项、引用和编号后更新原图标注数据并重新展示。删除操作随卡片提交记录。确认本批实际拆解后才制作并送审布局。
+全屏装饰背景必须标记 `role: "background"`。按本栈已确认的背景层或渲染职责标记，不能靠名称、覆盖面积推断。弹窗蒙版、按钮或面板底板、九宫格皮肤和世界环境不使用此标记。
+
+点击图上编号打开该项弹窗，可修改说明和区域，也可标记删除或撤销。拆解和布局均可逐项保存，也可直接点击卡底「确认审阅」，自动保存本轮各项修改后统一提交。保存失败时保留输入，重试成功后才生成决定。
+
+回读卡片决定的 `changes`，按 `id` 将 `edit` 或 `delete` 应用到本批拆解事实，空说明表示移除该字段。核对关联子项、引用和编号后更新原图标注数据并重新展示。删除操作随卡片提交记录。确认本批实际拆解后才制作并送审布局。
 
 全部拆解项都移除时，在新版本以空 `elements` 和 `noElementsReason` 说明实际范围。用户确认后，布局卡片用同一范围的空节点清单呈现实际画布。
 
@@ -126,6 +134,8 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 用 `mode: "all"`，在 `items` 的首个图片条目放本批实际布局图并关联布局节点、决策和上游参考。每个审阅范围的两张卡共用同一个 `reviewId`。填 `v3.canvas` 及 `v3.decompositionReview: {path,sha256}`，后者指向本 Work Item 同一范围已通过专用卡片确认的拆解清单。任何拆解清单或其有效确认变化后，须核对并重新送审布局。
 
 从实际布局节点填 `v3.nodes`。每个节点提供 `id`、`title`、`parentId` 和下表属性。节点与已确认的拆解元素按 `id` 一一对应，包含适用的结构容器，`parentId: null` 表示以画布为父级。点击左侧已确认设计稿上的编号，在右侧属性面板选择父级并编辑变换。缺少图上编号时，可用左侧的节点选择器切换。
+
+全屏装饰背景沿用拆解的 `role: "background"`，卡片按 `id` 继承。已有拆解未标记时，在对应布局节点明确填写该角色。生成布局事实和审阅节点时都选**居中**，以完整视口为参照，`anchorMin`、`anchorMax`、`pivot` 均为 `[0.5,0.5]`，`anchoredPosition` 为 `[0,0]`，`sizeDelta` 填实际基准宽高。禁止水平、垂直或双向拉伸，禁止沿用拉伸的零尺寸差。宽高适配交给 [cover-v1](../../app-ui-layout/references/relative-layout.md#背景与宽高适配)，裁切焦点独立于布局锚点。只改停靠时重新生成受影响的布局并送审。
 
 | 属性 | 含义 |
 | --- | --- |
@@ -187,7 +197,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ## 用户决定与现有门禁
 
-点击确认或提交修改意见后，插件为当前清单与工件保存真实用户决定。调用 `read_stage5_review` 读取 `decision`、`userMessageRef`、`decisionRef` 和适用的 `selectedId`、`feedback`，按现有领域合同继续登记确认。确认依据使用卡片返回的 `userMessageRef`，按合同关联用户确认的实际目标及其摘要。修改工件或重新送审另一版本后等待新的决定。卡片记录和阶段合同各自保留真实文件路径和摘要。
+点击「确认审阅」后，插件为当前清单与工件保存真实用户决定。调用 `read_stage5_review` 读取 `decision`、`userMessageRef`、`decisionRef` 和适用的 `selectedId`、`feedback`，按现有领域合同继续登记确认。确认依据使用卡片返回的 `userMessageRef`，按合同关联用户确认的实际目标及其摘要。修改工件或重新送审另一版本后等待新的决定。卡片记录和阶段合同各自保留真实文件路径和摘要。
 
 - V2 选定实际稿件后，按目标类型补齐人工确认要求和选稿范围，登记 V2 目标确认。
 - V3 拆解和布局的确认分别绑定实际图和同批技术 JSON。布局决定还绑定此前的拆解决定。带 `changes` 的决定作为返工依据，生成新工件并经用户确认后，按场景或显示层合同登记通过。

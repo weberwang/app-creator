@@ -24,22 +24,58 @@
     .error { color: #b12b42; }
     @media (prefers-color-scheme: dark) { .error { color: #ffabb7; } }
     .box { min-width: 0; padding: 12px; border: 1px solid GrayText; border-radius: 6px; }
-    .node-editor { margin: 16px 0; }
-    /* 内置卡片窄栏仍保留左右关系，三轴输入框随右栏一起收缩。 */
-    .node-editor .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; align-items: start; }
-    .node-editor .box { padding: clamp(6px, 2vw, 12px); overflow-wrap: anywhere; }
-    .node-editor h3 { font-size: 1rem; margin: 0 0 8px; }
-    .node-editor select { max-width: 100%; }
+    .node-editor { margin: 10px 0; }
+    /* 只有设计稿参与行高计算，图像加载、重试和侧栏缩放时两边同步伸缩。 */
+    .node-editor .columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; align-items: stretch; }
+    .node-editor .box { padding: clamp(5px, 1.2vw, 9px); overflow-wrap: anywhere; }
+    .node-editor h3 { font-size: 1rem; margin: 0; }
+    .node-editor :is(select, input, button:not(.v3-source-marker)) { min-width: 0; max-width: 100%; padding: 3px 5px; font: inherit; }
+    #layout-design-title, .inspector-heading { display: flex; align-items: center; min-height: 30px; margin-bottom: 5px; }
+    #layout-design-status:empty { display: none; }
+    #layout-node-selector { margin: 6px 0 0; font-size: 13px; }
+    #layout-node-select { width: 100%; }
+    /* 无原图时保留可操作的空间，正常稿件按画布比例自然撑开。 */
+    #layout-design:has(#layout-design-frame[hidden]) { min-height: 14rem; }
     .layout-design-surface { position: relative; margin-inline: auto; background: color-mix(in srgb, CanvasText 5%, Canvas); }
     .layout-design-surface img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
     #layout-design-overlay .v3-source-marker { margin: 4px; }
     .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
     .fields input, .fields select { width: 100%; }
-    .fields.rect-inspector-fields { grid-template-columns: 1fr; gap: 8px; }
-    .rect-inspector-fields fieldset { min-width: 0; margin: 0; padding: 4px 8px 8px; border: 1px solid GrayText; border-radius: 4px; }
-    .rect-field-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
+    #layout-inspector { container: inspector / size; contain: size; min-height: 0; display: flex; flex-direction: column; font: 13px/1.35 system-ui, sans-serif; }
+    .inspector-heading { flex: none; gap: 8px; }
+    #detail-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #save-layout { flex: none; white-space: nowrap; }
+    #layout-detail { min-height: 0; flex: 1; overflow: auto; scrollbar-width: thin; padding: 2px; }
+    .layout-options, #fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+    #layout-detail label { min-width: 0; margin: 0; display: grid; gap: 2px; }
+    #layout-detail :is(select, input) { width: 100%; min-height: 26px; font-variant-numeric: tabular-nums; }
+    #fields { margin-top: 6px; }
+    #fields.rect-inspector-fields { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .rect-inspector-fields fieldset { min-width: 0; margin: 0; padding: 2px 0 0; border: 0; border-top: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); }
+    .rect-inspector-fields legend { padding: 0 6px 0 0; font-weight: 600; }
+    .rect-field-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 6px; }
     .rect-field-group.two-axes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .rect-field-group label { margin: 4px 0 0; }
+    #size-help { margin: 6px 0 0; font-size: 12px; }
+    /* 以属性栏本身的宽度决定密度，嵌入工坊时不依赖外层窗口宽度。 */
+    @container inspector (max-width: 300px) {
+      .inspector-heading h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      #layout-detail { font-size: 12px; }
+      #layout-detail :is(input, select) { padding-inline: 2px; }
+      #layout-detail input[type="number"]::-webkit-inner-spin-button { appearance: none; }
+    }
+    @container inspector (min-width: 310px) {
+      #layout-detail label { grid-template-columns: auto minmax(0, 1fr); gap: 5px; align-items: center; }
+    }
+    @container inspector (min-width: 540px) {
+      #fields.rect-inspector-fields { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px 12px; }
+      .rect-inspector-fields fieldset { grid-column: span 3; }
+      .rect-inspector-fields [data-group="位置与尺寸"] { grid-column: 1 / -1; }
+      [data-group="位置与尺寸"] .rect-field-group { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      .rect-inspector-fields [data-group="锚点"] { grid-column: span 4; }
+      .rect-inspector-fields [data-group="锚点"] .rect-field-group { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .rect-inspector-fields [data-group="枢轴"] { grid-column: span 2; }
+      #layout-detail [data-group="位置与尺寸"] label { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
     .item-nav { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
     .item-nav button { white-space: nowrap; }
@@ -84,25 +120,27 @@
           <button id="layout-design-retry" type="button" hidden>重新加载设计稿</button>
           <label id="layout-node-selector" hidden>选择节点 <select id="layout-node-select"></select></label>
         </section>
-        <section class="box" aria-labelledby="layout-inspector-title">
-          <h3 id="layout-inspector-title">布局属性</h3>
-          <p id="detail-title" role="status"></p>
-          <div id="layout-detail" hidden>
-            <label for="parent">父级</label>
-            <select id="parent"></select>
-            <label for="preset">锚点预设</label>
-            <select id="preset">
-              <option value="custom">自定义</option>
-              <option value="top-left">左上</option><option value="top-center">顶部居中</option><option value="top-right">右上</option>
-              <option value="middle-left">左侧居中</option><option value="center">居中</option><option value="middle-right">右侧居中</option>
-              <option value="bottom-left">左下</option><option value="bottom-center">底部居中</option><option value="bottom-right">右下</option>
-              <option value="stretch-horizontal-top">顶端水平拉伸</option><option value="stretch-horizontal">居中水平拉伸</option><option value="stretch-horizontal-bottom">底端水平拉伸</option>
-              <option value="stretch-vertical-left">左侧垂直拉伸</option><option value="stretch-vertical">居中垂直拉伸</option><option value="stretch-vertical-right">右侧垂直拉伸</option>
-              <option value="stretch">双向拉伸</option>
-            </select>
+        <section id="layout-inspector" class="box" aria-labelledby="layout-inspector-title">
+          <div class="inspector-heading">
+            <h3 id="layout-inspector-title">布局属性</h3>
+            <p id="detail-title" role="status"></p>
+            <button id="save-layout" type="button" hidden>保存当前节点</button>
+          </div>
+          <div id="layout-detail" role="region" aria-label="节点属性" tabindex="0" hidden>
+            <div class="layout-options">
+              <label>父级<select id="parent"></select></label>
+              <label>锚点预设<select id="preset">
+                <option value="custom">自定义</option>
+                <option value="top-left">左上</option><option value="top-center">顶部居中</option><option value="top-right">右上</option>
+                <option value="middle-left">左侧居中</option><option value="center">居中</option><option value="middle-right">右侧居中</option>
+                <option value="bottom-left">左下</option><option value="bottom-center">底部居中</option><option value="bottom-right">右下</option>
+                <option value="stretch-horizontal-top">顶端水平拉伸</option><option value="stretch-horizontal">居中水平拉伸</option><option value="stretch-horizontal-bottom">底端水平拉伸</option>
+                <option value="stretch-vertical-left">左侧垂直拉伸</option><option value="stretch-vertical">居中垂直拉伸</option><option value="stretch-vertical-right">右侧垂直拉伸</option>
+                <option value="stretch">双向拉伸</option>
+              </select></label>
+            </div>
             <div id="fields" class="fields"></div>
             <p id="size-help" class="muted"></p>
-            <button id="save-layout" type="button" hidden>保存当前节点</button>
           </div>
         </section>
       </div>
@@ -145,7 +183,7 @@
         <p id="status" class="muted"></p>
         <p id="notice" class="notice" role="status" aria-live="polite"></p>
       </div>
-      <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认</button></div>
+      <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认审阅</button></div>
     </footer>
   </article>
 </main>
@@ -261,10 +299,29 @@ function requiresEntrySave(entry) {
   return Boolean(snapshot.tabReview && original.some((item) => item.id === entry.id));
 }
 
-/** 同级节点的草稿必须各自保存后，才能统一提交审阅。 */
-function hasUnsavedEntries(edits, saved) {
-  return draft.some((entry) => requiresEntrySave(entry) &&
-    JSON.stringify(edits.find((item) => item.id === entry.id)) !== JSON.stringify(saved.find((item) => item.id === entry.id)));
+/** 宿主转发 JSON 时可能重排字段。忽略键顺序，但保留数组下标及每个变换值的含义。 */
+function sameChange(left, right) {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object'
+    || Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length
+    && keys.every((key) => Object.hasOwn(right, key) && sameChange(left[key], right[key]));
+}
+
+/** 草稿为准，恢复原值的节点须撤销上次保存，不能把旧意见补回终审。 */
+function pendingChanges(edits) {
+  if (!snapshot.tabReview) return [];
+  const current = new Map(edits.map((entry) => [entry.id, entry]));
+  const saved = new Map(tabEdits.changes().map((entry) => [entry.id, entry]));
+  return draft.flatMap(({ id, title }) => {
+    const change = current.get(id);
+    if (sameChange(change, saved.get(id))) return [];
+    const layout = snapshot.kind === 'layout';
+    return [{ id: layout ? 'layout:' + id : id, change,
+      operation: !change ? 'clear' : layout ? 'edit' : change.action,
+      description: change?.description?.trim() || title }];
+  });
 }
 
 /** 根据当前草稿、保存状态和审阅结果更新操作。 */
@@ -272,21 +329,22 @@ function status() {
   const complete = snapshot.decision !== 'PENDING';
   const savedFeedback = tabEdits.feedback();
   const edits = changes();
-  const saved = tabEdits.changes();
+  const pending = pendingChanges(edits);
   const selectedEntry = draft.find((entry) => entry.id === selected);
   const requireSavedEdits = selectedEntry && requiresEntrySave(selectedEntry);
-  const unsaved = hasUnsavedEntries(edits, saved);
-  const changed = edits.length > 0 || el.feedback.value.trim().length > 0 || Boolean(savedFeedback)
+  const changed = edits.length > 0 || tabEdits.pending() || el.feedback.value.trim().length > 0 || Boolean(savedFeedback)
     || Boolean(window.workshopCardClient?.hasAttachments());
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认当前版本。'
     : snapshot.decision === 'REJECTED' ? '已提交修改，等待调整后重新审阅。'
-      : changed ? '存在待提交修改。' : '等待审阅。';
-  el.approve.textContent = complete ? '重试通知' : changed ? '提交修改意见' : '确认审阅';
-  el.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || unsaved);
+      : busy ? '正在提交审阅…' : tabEdits.saving() ? '正在保存修改…'
+        : pending.length || tabEdits.pending() ? '确认审阅时会自动保存各项修改。'
+          : changed ? '确认后提交修改意见。' : '等待审阅。';
+  el.approve.textContent = complete ? '重试通知' : '确认审阅';
+  el.approve.disabled = busy || (complete ? handoffSent : tabEdits.saving());
   el.feedback.disabled = busy || complete;
   el['save-entry'].hidden = !requireSavedEdits || complete || Boolean(selectedEntry?.deleted);
-  el['save-entry'].disabled = busy || complete || tabEdits.saving() || JSON.stringify(edits.find((item) => item.id === selected))
-    === JSON.stringify(saved.find((item) => item.id === selected));
+  const selectedKey = snapshot.kind === 'layout' ? 'layout:' + selected : selected;
+  el['save-entry'].disabled = busy || complete || tabEdits.saving() || !pending.some(({ id }) => id === selectedKey);
   el['save-layout'].hidden = snapshot.kind !== 'layout' || !requireSavedEdits;
   el['save-layout'].disabled = el['save-entry'].disabled;
 }
@@ -464,22 +522,28 @@ function renderFields(node, complete) {
   for (const [key, label, axis, group] of v3LayoutFields(node, engine)) {
     if (group && !groups.has(group)) {
       const fieldset = make('fieldset');
+      fieldset.setAttribute('data-group', group);
       const rows = make('div');
       rows.className = group === '锚点' || group === '枢轴' ? 'rect-field-group two-axes' : 'rect-field-group';
       fieldset.append(make('legend', group), rows);
       el.fields.append(fieldset);
       groups.set(group, rows);
     }
-    const wrapper = make('label', label);
+    // 组标题已标明属性类型，轴标签使用短名，读屏和悬停仍提供完整字段名。
+    const shortLabel = group ? label.replace(/^(?:Anchor |Pivot |Rotation |Scale )/, '') : label;
+    const wrapper = make('label', shortLabel);
+    wrapper.title = label;
     const input = make('input');
     input.type = 'number';
     input.step = 'any';
     input.value = String(v3LayoutFieldValue(node, key, axis));
-    input.disabled = complete;
+    // 背景的双轴中心是布局约束，焦点裁切不通过锚点或位置偏移调整。
+    input.disabled = complete || (node.role === 'background'
+      && ['anchorMin', 'anchorMax', 'pivot', 'anchoredPosition'].includes(key));
     input.setAttribute('aria-label', label);
     input.setAttribute('data-field', axis === undefined ? key : key + '.' + axis);
     input.addEventListener('change', () => {
-      if (busy || snapshot.decision !== 'PENDING') return;
+      if (input.disabled || busy || snapshot.decision !== 'PENDING') return;
       const value = Number(input.value);
       const parent = parentLayoutRect(node);
       if (!input.value.trim() || !v3SetLayoutField(node, engine, parent, key, axis, value)) {
@@ -505,7 +569,10 @@ function renderFields(node, complete) {
 function showLayoutGeometry(node, rect) {
   el.preset.value = Object.entries(presets).find(([, value]) =>
     JSON.stringify(value) === JSON.stringify([node.anchorMin, node.anchorMax]))?.[0] || 'custom';
-  el['size-help'].textContent = `实际尺寸 ${rect.width.toFixed(1)} × ${rect.height.toFixed(1)}。拉伸轴的尺寸差相对父级锚点范围计算。`;
+  const size = `${rect.width.toFixed(1)} × ${rect.height.toFixed(1)}`;
+  el['size-help'].textContent = node.role === 'background'
+    ? `基准尺寸 ${size}。背景固定居中，等比覆盖完整视口，超出部分按焦点裁切。`
+    : `实际尺寸 ${size}。拉伸轴的尺寸差相对父级锚点范围计算。`;
 }
 
 /** 切换拆解项或布局节点时按当前草稿填充编辑区。 */
@@ -559,6 +626,7 @@ function renderDetail() {
     return;
   }
   el['detail-title'].textContent = item.title;
+  el['detail-title'].title = item.title;
   el['layout-node-select'].value = item.id;
   el.parent.replaceChildren();
   const root = make('option', '根画布');
@@ -572,7 +640,7 @@ function renderDetail() {
   }
   el.parent.value = item.parentId ?? '';
   el.parent.disabled = complete;
-  el.preset.disabled = complete;
+  el.preset.disabled = complete || item.role === 'background';
   renderFields(item, complete);
   showLayoutGeometry(item, v3LayoutRect(item, parentLayoutRect(item)));
 }
@@ -670,21 +738,21 @@ function openResult(result) {
 async function submit() {
   if (!snapshot || busy) return;
   if (snapshot.decision !== 'PENDING') return handoff();
-  if (tabEdits.pending()) return;
-  const saved = tabEdits.changes();
+  if (tabEdits.saving()) return;
+  const current = snapshot;
   const edits = changes();
-  if (hasUnsavedEntries(edits, saved)) {
-    el.notice.textContent = '请先保存各审阅项的修改。';
-    return;
-  }
-  for (const change of saved) if (!edits.some((entry) => entry.id === change.id)) edits.push(change);
-  const savedFeedback = tabEdits.feedback();
-  const feedback = [savedFeedback, el.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
-  const decision = (edits.length || feedback) ? 'REJECTED' : 'APPROVED';
+  const pending = pendingChanges(edits);
   busy = true;
   let savedDecision = false;
   render();
   try {
+    // 先同步全部节点，再用服务端回读的文字提交。跨窗口换稿或保存失败时不生成决定。
+    if (pending.length || tabEdits.pending()) await tabEdits.saveForSubmit(pending);
+    if (snapshot !== current || tabEdits.pending() || pendingChanges(edits).length) {
+      throw new Error('审阅内容已变化，请核对后重试。');
+    }
+    const feedback = [tabEdits.feedback(), el.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
+    const decision = (edits.length || feedback) ? 'REJECTED' : 'APPROVED';
     const result = await request('tools/call', { name: 'submit_stage5_review',
       arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}), ...(edits.length ? { changes: edits } : {}) } });
     if (result?.isError) throw new Error(result.content?.find((entry) => entry.type === 'text')?.text || '提交失败，请重试。');
@@ -787,6 +855,10 @@ el.preset.addEventListener('change', () => {
   const item = draft?.find((entry) => entry.id === selected);
   const preset = presets[el.preset.value];
   if (!item || !preset || busy || snapshot.decision !== 'PENDING') return;
+  if (item.role === 'background') {
+    el.preset.value = 'center';
+    return;
+  }
   const parent = parentLayoutRect(item);
   const before = v3LayoutRect(item, parent);
   item.anchorMin = [...preset[0]];

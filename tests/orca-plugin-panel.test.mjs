@@ -355,7 +355,7 @@ test('侧栏阶段变化只刷新原总览一次，优先送审并保留已打�
   const script = await readFile(new URL('../packages/orca-plugin/panel.mjs', import.meta.url), 'utf8');
   const nodes = new Map();
   const refreshes = [];
-  let notify, callTool, stageChange;
+  let notify, callTool, stageChange, reviewRpc;
   let reads = 0;
   const cleanup = [];
   let cards = [];
@@ -377,6 +377,7 @@ test('侧栏阶段变化只刷新原总览一次，优先送审并保留已打�
     if (name === 'read-preview-chunk') return { chunk: JSON.stringify(cards).slice(1) };
     if (name === 'resolve-pending-review') return { data: { reviewId: 'review' } };
     if (name === 'read-review') return { data: { html: '子卡' } };
+    if (name === 'review-rpc' && input.method === 'ui/message') return { data: { isError: input.params.failed } };
     if (name === 'close-workshop') { cleanup.push(input.workspaceHandle); return {}; }
     throw new Error('意外消息：' + name);
   }
@@ -392,7 +393,7 @@ test('侧栏阶段变化只刷新原总览一次，优先送审并保留已打�
   runInNewContext(script, {
     window, document,
     mountProjectWorkshop(view) { callTool = view.callTool; },
-    mountOrcaReview() { return { close() {} }; },
+    mountOrcaReview(_root, _html, rpc) { reviewRpc = rpc; return { close() {} }; },
   });
   /** 模拟同一批宿主通知，等待分片和刷新回调完成。 */
   async function announce() {
@@ -438,6 +439,17 @@ test('侧栏阶段变化只刷新原总览一次，优先送审并保留已打�
   assert.equal(child.leave(), true);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(refreshes.slice(3), [[undefined, true]]);
+  // 交接失败不能丢稿，成功后无需再点返回，后到的阶段变化也不能覆盖新票据。
+  await callTool('open_workshop_pending_review', { reviewId: 'review' });
+  cards.unshift({ id: 'updated', title: '新稿' });
+  await announce();
+  stageChange = 'fifth';
+  await announce();
+  await reviewRpc('ui/message', { failed: true });
+  assert.equal(child.active, true);
+  await reviewRpc('ui/message', { failed: false });
+  assert.equal(child.active, false);
+  assert.deepEqual(refreshes.slice(4), [['updated']]);
   window.beforeunload();
   assert.deepEqual(cleanup, ['workshop.changed', 'workspace.changed', 'visibilitychange', 'focus', 'handle']);
 });

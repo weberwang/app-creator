@@ -8,7 +8,7 @@
 
 关卡结构草案按[方案探索](../../app-domain-toolkit/references/game-design-exploration.md#explore)制作，关键视角概念图按需使用。第 4 阶段确认全局方向与代表稿，V1 确认完整模块方案，V2 基于全局方向制作并确认模块全部适用状态与进度设计。
 
-V2 依据模块方案和实际二维内容确定目标视口，覆盖本轮全部二维元素及适用的流程、进度和必要状态。一张能清楚容纳相关元素与必要状态时使用一张，不够时拆分多张；共享元素沿用同一设计来源，同一场景保持同一身份。3D 世界按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)独立表达空间、相机与方向。多状态可用多个视图或共享规格表达，不要求穷举数值和无关组合。
+V2 按[多状态设计复用](../../app-creator-workflow/references/workflow.md#state-design-reuse)分组，依据模块方案和实际二维内容确定目标视口，覆盖本轮全部二维元素及适用的流程、进度和必要状态。一张主体稿配合差异说明能清楚覆盖时只出一张，独立构图另行出稿。共享元素沿用同一设计来源，同一场景保持同一身份。3D 世界按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)独立表达空间、相机与方向。
 
 在现有场景规格或视觉设计记录中，沿用[视角与状态约定](../../app-domain-toolkit/references/game-design-exploration.md#views)维护视图清单；直接引用同一套空间依据，不另建清单。空间总览用于说明整体结构，正式图片目标的取景使用玩家实际可达的镜头。以当前任务及玩家路径核对必须展示的玩法、必要常驻 HUD、衔接和未覆盖范围；按本张目的选择少量代表状态。弹窗等瞬态层继续按既有显示层流程处理其宿主上下文，不把互斥状态同时塞入基础场景图。
 

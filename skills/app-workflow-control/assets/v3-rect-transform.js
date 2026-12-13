@@ -75,7 +75,11 @@ function v3SetLayoutField(node, engine, parent, key, axis, value) {
   if ((key === 'anchorMin' && value > node.anchorMax[axis]) || (key === 'anchorMax' && value < node.anchorMin[axis])) return false;
   const result = JSON.parse(JSON.stringify(node));
   const previousRect = v3LayoutRect(node, parent);
-  if (key === 'insetMin' || key === 'insetMax') {
+  // 装饰背景只允许等比缩放，编辑任意平面轴时同步另一轴，保留深度缩放。
+  if (node.role === 'background' && key === 'localScale' && axis < 2) {
+    if (value <= 0) return false;
+    result.localScale[0] = result.localScale[1] = value;
+  } else if (key === 'insetMin' || key === 'insetMax') {
     const min = key === 'insetMin' ? value : v3LayoutFieldValue(node, 'insetMin', axis);
     const max = key === 'insetMax' ? value : v3LayoutFieldValue(node, 'insetMax', axis);
     result.sizeDelta[axis] = -min - max;

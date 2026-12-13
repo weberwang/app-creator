@@ -25,10 +25,13 @@
     let stopped = false;
     let retired = false;
     let reading = false;
+    let retryTimer;
+    let failures = 0;
 
     /** 收到明确重开或卸载通知时丢弃旧卡请求，忽略迟到的更新。 */
     function stop() {
       stopped = true;
+      window.clearTimeout?.(retryTimer);
       queue.take();
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
@@ -40,6 +43,7 @@
     async function read() {
       if (stopped || reading || document.hidden) return;
       if (!root.isConnected) return stop();
+      window.clearTimeout?.(retryTimer);
       reading = true;
       try {
         const update = await callTool('read_workshop_refresh', { editorId, revision, projectPath,
@@ -55,8 +59,12 @@
         const restored = update.reconnected && await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath });
         if (!stopped && !restored) queue.notify(update);
         revision = update.revision;
+        failures = 0;
       } catch {
-        // 由联网、重新可见及主动操作恢复订阅，避免通信失败时循环请求。
+        // 长等待被宿主中断时有限退避重连，不依赖用户切换焦点，也不轮询空闲项目。
+        if (!stopped && !document.hidden && root.isConnected && failures < 3) {
+          retryTimer = window.setTimeout(() => { void read(); }, 1000 * 2 ** failures++);
+        }
         return;
       } finally {
         reading = false;
@@ -66,6 +74,7 @@
 
     /** 隐藏期间到达的通知只消费一次，已有等待请求时不会重复订阅。 */
     function resume() {
+      failures = 0;
       queue.flush();
       void read();
     }
@@ -80,11 +89,11 @@
       void read();
     }
     listen();
-    return { resume() { if (retired && root.isConnected) listen(); else void read(); } };
+    return { resume() { failures = 0; if (retired && root.isConnected) listen(); else void read(); } };
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
-  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose }) {
+  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled }) {
     const panel = document.createElement('section');
     panel.hidden = true;
     panel.setAttribute('aria-label', '审阅卡');
@@ -142,7 +151,7 @@
 
     /** 仅暂存待审材料的原窗口，附件留在沙箱内。限制重型预览的数量，避免占用整项目内存。 */
     function retainDraft(current) {
-      if (!current.entryId || !initialized || current.submitted) return false;
+      if (!current.entryId || !initialized || current.submitted || current.delivered) return false;
       // 缓存草稿时停止仍在后台播放的音视频。
       current.frame.contentWindow?.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-hidden' }, '*');
       current.frame.hidden = true;
@@ -219,11 +228,17 @@
       const current = active;
       if (!current || event.source !== current.frame.contentWindow || event.data?.jsonrpc !== '2.0') return;
       const { id, method, params } = event.data;
+      if (method === 'ui/notifications/workshop-editing') {
+        current.editing = true;
+        current.delivered = false;
+        return;
+      }
       if (method === 'ui/notifications/initialized') {
         if (!initialized) {
           initialized = true;
           current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
             params: { structuredContent: current.snapshot } }, '*');
+          onSettled?.();
         }
         return;
       }
@@ -234,6 +249,8 @@
       if (submitting || sending) {
         window.clearTimeout?.(current.timer);
         current.busy = true;
+        current.delivered = false;
+        current.editing = true;
       }
       try {
         let result;
@@ -254,7 +271,13 @@
           result = await rawRequest(method, params);
         } else throw new Error('当前操作不可用');
         if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id, result }, '*');
-        if (sending) settle(current, !result?.error && !result?.isError);
+        if (sending) {
+          // 决定落盘常早于附件和消息送达。交接成功后才消费积压通知，发送失败仍允许原卡重试。
+          const delivered = !result?.error && !result?.isError && (method !== 'workshop/deliver' || Boolean(result?.state));
+          current.delivered = delivered;
+          settle(current, delivered);
+          if (delivered && active === current) onSettled?.();
+        }
         if (submitting) {
           const value = result?.structuredContent;
           if (!result?.isError && (value?.finalizedAt || ['APPROVED', 'REJECTED'].includes(value?.decision))) {
@@ -294,7 +317,15 @@
         }
         return true;
       },
-      /** 活动子卡可能有尚未提交的输入，后台刷新不能主动关闭它。 */
+      /** 正在编辑时保留原卡；新送审可接替尚未操作的卡片，普通文件变更只在交接成功后切换。 */
+      blocksRefresh(update) {
+        if (!active) return false;
+        if (active.busy) return true;
+        if (active.delivered || (update?.focusReviewId && initialized && !active.editing)) return false;
+        if (update?.focusReviewId) back.textContent = '有新审阅，返回查看';
+        return true;
+      },
+      /** 卡片可见性和是否允许自动刷新分别判断。 */
       get active() { return Boolean(active); },
       /** 刷新后只保留同一工坊仍可操作的送审版本。 */
       prune(entries) {
@@ -306,6 +337,7 @@
       /** 挂载服务端校验过的完整卡片资源和同一轮审阅快照。 */
       open({ html, snapshot }, entryId, reopen) {
         if (active?.busy) throw new Error('正在提交审阅，请等待发送完成。');
+        back.textContent = '返回阶段详情';
         if (typeof html !== 'string' || !html.trim() || typeof snapshot?.editorSession !== 'string'
           || !snapshot.editorSession) throw new Error('审阅卡数据不完整，请刷新后重试。');
         if (active) active.frame.remove();

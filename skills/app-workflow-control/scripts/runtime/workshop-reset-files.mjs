@@ -81,7 +81,7 @@ function collectReferences(value, out, includeResultFiles = true) {
 }
 
 /** 工作项目录中任何无法读取的记录都使候选保持保守状态。 */
-function protectedReferences(repo, workItemPath, work, nextWork, records) {
+function protectedReferences(repo, workItemPath, work, nextWork, records, automatic) {
   const refs = new Set([workItemPath]);
   const owners = [];
   const warnings = [];
@@ -95,6 +95,18 @@ function protectedReferences(repo, workItemPath, work, nextWork, records) {
   /** 控制器已有引用收集涵盖视觉和跨模块合同的特定路径。 */
   function enqueueWork(item, otherWork) {
     if (!item) return;
+    // 失效路径可能已在后续推进中回收，不能再将它们作为必须存在的冻结材料递归读取。
+    if (item.invalidatedRefs || item.returnRecord?.invalidatedRefs) {
+      // 手动重置沿用原保护范围。其他任务已作废但仍存在的材料也不在本次处置范围内。
+      if (!automatic || otherWork) {
+        for (const ref of [...(item.invalidatedRefs ?? []), ...(item.returnRecord?.invalidatedRefs ?? [])]) {
+          try {
+            if (existsSync(repoPath(repo, ref.path).absolute)) enqueue(ref, otherWork);
+          } catch { warnings.push('工作项包含无法核对的失效引用，清理候选已保留。'); }
+        }
+      }
+      item = { ...item, invalidatedRefs: [], returnRecord: { ...item.returnRecord, invalidatedRefs: [] } };
+    }
     enqueue(item, otherWork);
     try { enqueuePaths(collectWorkReferencePaths(item, repo), otherWork); }
     catch { warnings.push('工作项冻结引用无法完整读取，清理候选已保留。'); }
@@ -110,7 +122,7 @@ function protectedReferences(repo, workItemPath, work, nextWork, records) {
     }
   }
   enqueueWork(work, false);
-  enqueueWork(nextWork, false);
+  if (nextWork !== work) enqueueWork(nextWork, false);
   const directory = repoPath(repo, '.workflow-control/work-items').absolute;
   if (existsSync(directory)) {
     const info = lstatSync(directory);
@@ -234,19 +246,24 @@ function deliveryCandidates(repo, work, records) {
 }
 
 /** 根据已登记归属、冻结证据与勾选状态生成只读清理预览。 */
-export function collectResetFiles(repo, { workItemPath, work, nextWork, affectedStages, deleteWorkflowFiles, deleteEngineeringFiles }) {
-  const records = sourceRecords(repo, work);
+export function collectResetFiles(repo, input) {
+  return collectFiles(repo, input, sourceRecords(repo, input.work), false);
+}
+
+/** 重置预览使用当前证据目录，推进清理按已确认归属的历史轮次逐一核对。 */
+function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, deleteWorkflowFiles, deleteEngineeringFiles },
+  records, automatic) {
   if (deleteEngineeringFiles || work.globalState === 'IMPLEMENTING') {
     try { records.verifiedExecution = inspectExecution(repo, work); } catch { /* 未经完整核验的状态不能作为删除依据。 */ }
   }
-  const { refs, owners, warnings } = protectedReferences(repo, workItemPath, work, nextWork, records);
+  const { refs, owners, warnings } = protectedReferences(repo, workItemPath, work, nextWork, records, automatic);
   const activeExecution = work.globalState === 'IMPLEMENTING'
     && (!records.verifiedExecution || records.verifiedExecution.activeBatch.length > 0);
   if (activeExecution) warnings.push('工作项仍有活跃批次或执行状态无法核验，清理候选已保留。');
   if (!records.manifest) warnings.push('缺少阶段清理候选清单，已发现的工程交付将保留。');
   else if (!records.entries.length) warnings.push('阶段清理候选清单为空或身份无效。');
   const visualIndex = ['V1', 'V2', 'V3', 'V4', 'V5'].indexOf(work.visual?.stage);
-  if (visualIndex > 0 && affectedStages.some((stage) => /^V[1-5]$/.test(stage)
+  if (!automatic && visualIndex > 0 && affectedStages.some((stage) => /^V[1-5]$/.test(stage)
     && Number(stage.slice(1)) - 1 < visualIndex)) {
     // 不从目录后缀推断旧归档属于当前执行轮次，避免清理其他轮次的历史。
     warnings.push('本次涉及较早视觉阶段，历史目录来源与引用需要另行核对，原文件已保留。');
@@ -257,13 +274,14 @@ export function collectResetFiles(repo, { workItemPath, work, nextWork, affected
     try {
       const path = safeRelative(repo, entry.path);
       const key = fileIdentityKey(repo, path);
-      if (candidates.has(key) && candidates.get(key).category !== entry.category) {
+      if (candidates.has(key) && (automatic || candidates.get(key).category !== entry.category)) {
         candidates.get(key).conflict = true;
       } else candidates.set(key, { ...candidates.get(key), ...entry, path });
     } catch { warnings.push(`候选路径无效，已跳过：${entry.path}`); }
   }
   const files = [];
   for (const entry of candidates.values()) {
+    if (automatic && (entry.category !== 'workflow' || !affectedStages.includes(entry.stage))) continue;
     const path = entry.path;
     const file = ordinaryFile(repo, path);
     let reason = '';
@@ -294,4 +312,26 @@ export function collectResetFiles(repo, { workItemPath, work, nextWork, affected
       reason: reason || '已核对阶段归属、引用和文件内容。', ...(!reason && { sha256: entry.sha256 }) });
   }
   return { files: files.sort((a, b) => a.path.localeCompare(b.path)), warnings };
+}
+
+/** 阶段结束后只复用清单中登记的临时文件权限，工程清理始终由重置预览单独决定。 */
+export function retiredDrafts(repo, workItemPath, work, root, stage) {
+  const records = sourceRecords(repo, { ...work, evidenceRoot: root });
+  const invalid = new Set(work.invalidatedRefs?.map((ref) => ref.path));
+  const entries = records.entries.filter((entry) => entry?.category === 'workflow' && typeof entry.stage === 'string'
+    && (entry.stage === stage || invalid.has(entry.path)));
+  if (!entries.length) return null;
+  const eligible = new Set(entries.map((entry) => entry.path));
+  const { files, warnings } = collectFiles(repo, { workItemPath, work, nextWork: work,
+    affectedStages: [...new Set(entries.map((entry) => entry.stage))], deleteWorkflowFiles: true, deleteEngineeringFiles: false }, records, true);
+  const paths = new Set();
+  const drafts = [];
+  for (const file of files) {
+    if (file.action !== 'delete' || !eligible.has(file.path)) continue;
+    if (NATIVE_ASSET.test(file.path) || ['.meta', '.import', '.uid'].some((suffix) =>
+      existsSync(repoPath(repo, file.path + suffix).absolute))) continue;
+    paths.add(file.path);
+    drafts.push(file);
+  }
+  return { drafts, warnings, manifestPath: records.manifestPath, content: JSON.stringify(records.manifest), paths };
 }

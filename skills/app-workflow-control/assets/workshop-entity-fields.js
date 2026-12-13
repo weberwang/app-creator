@@ -58,8 +58,8 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
     saveAddition.disabled = !hasAdditionDraft(current);
     updateDraftStatus();
   });
-  addForm.addEventListener('submit', (event) => {
-    event.preventDefault();
+  // 内嵌卡片的沙箱会拦截原生表单提交，按钮激活时直接交给宿主保存。
+  saveAddition.addEventListener('click', () => {
     if (!current || addForm.hidden || saveAddition.disabled) return;
     const { key } = current;
     const description = additionDrafts.get(key)?.trim();
@@ -96,8 +96,8 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
     const plan = pending.deletionPlan;
     const notice = document.createElement('p');
     if (!plan || plan.stale) {
-      notice.textContent = plan?.stale ? '删除影响计划已失效，请点击卡底「确认」重新分析。实体在回写前保留。'
-        : '请点击卡底「确认」请求分析删除影响。实体在计划批准和回写前保留。';
+      notice.textContent = plan?.stale ? '删除影响计划已失效，请点击卡底「确认审阅」重新分析。实体在回写前保留。'
+        : '请点击卡底「确认审阅」请求分析删除影响。实体在计划批准和回写前保留。';
       planSection.append(notice);
       return;
     }
@@ -141,7 +141,8 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
     if (!approved) {
       const confirm = document.createElement('button');
       confirm.type = 'button';
-      confirm.textContent = '确认删除影响计划';
+      confirm.textContent = '确认审阅';
+      confirm.title = '确认当前实体的删除影响计划';
       confirm.disabled = busy || frozen;
       confirm.addEventListener('click', () => {
         void submitAction('approve_entity_deletion', { requestId: pending.id, planVersion: plan.version,

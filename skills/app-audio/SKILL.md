@@ -7,6 +7,8 @@ description: "按已确认需求规划游戏与非游戏 App 音频，区分播�
 
 仅在已确认需求包含音频时安排本能力；普通 App 不默认添加点击音、背景音乐或成功提示音。游戏声音表达玩法状态与反馈，非游戏 App 按实际用途处理提示、内容播放、录音及语音功能。
 
+V1 按[事件推导反馈](../app-domain-toolkit/references/module-design/common/event-feedback.md)，明确哪些声音要提示时机、区分来源或持续表达状态，以及被覆盖或静音后的替代线索。
+
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 
 ## 用途与原生能力分流

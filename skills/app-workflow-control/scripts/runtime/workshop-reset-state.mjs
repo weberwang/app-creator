@@ -4,9 +4,16 @@ import { isGameProject, planGameProjectReturn } from './game-project.mjs';
 import { currentProductReview } from './product-stage-gates.mjs';
 import { planReturn, commitReturn } from './workflow-return.mjs';
 
+/** 平台导出和准备允许重新验证，实际发布开始后不得回滚外部事实。 */
+export function releaseResetBlocked(work) {
+  return work.globalState === 'RELEASING' || work.blockedRecord?.returnState === 'RELEASING'
+    || (work.workItemType === 'RELEASE' && (work.stageId !== 'release'
+      || (work.releaseIntent === 'publish' && work.globalState === 'COMPLETE')));
+}
+
 /** 返回当前工作项实际支持的阶段，其他工作项各自处理自己的回退。 */
 export function resetTargets(work) {
-  if (!work || work.workItemType === 'RELEASE' || work.globalState === 'RELEASING') return [];
+  if (!work || releaseResetBlocked(work)) return [];
   if (work.visual && work.stageId === 'scene-production') {
     const index = VISUAL_STAGES.indexOf(work.visual.stage);
     return VISUAL_STAGES.slice(0, index + 1).map((id) => ({ id, label: `阶段 5 · ${id}` }));
@@ -24,7 +31,7 @@ export function resetTargets(work) {
 }
 
 /** 只计算重置后的工作项与阶段范围，预览不会改写控制记录。 */
-export function planWorkshopReset(repo, workItemPath, work, targetStage, reason) {
+export function planWorkshopReset(repo, workItemPath, work, targetStage, reason, { hud = false } = {}) {
   if (typeof reason !== 'string' || !reason.trim() || reason.length > 4000) throw new WorkflowError('请填写重置原因');
   const targets = resetTargets(work);
   const targetIndex = targets.findIndex(({ id }) => id === targetStage);
@@ -46,7 +53,7 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason)
       resetProductStages: affectedStages, reason: reason.trim() });
     return { nextWork, affectedStages };
   }
-  const scope = work.visual ? `visual:${targetStage}` : `stage:${targetStage}`;
+  const scope = hud ? 'hud:' + targetStage : work.visual ? `visual:${targetStage}` : `stage:${targetStage}`;
   const plan = planReturn({ repo, workItem: workItemPath, work, from: work.globalState,
     args: { reason: reason.trim(), 'affected-scope': scope } });
   return { ...plan, affectedStages };

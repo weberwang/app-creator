@@ -11,7 +11,7 @@ const WORK_FIELDS = new Set([
   'schemaVersion', 'workItemId', 'projectId', 'stack', 'workItemType', 'stageId',
   'globalState', 'objective', 'allowedPaths', 'forbiddenPaths', 'gateStatus', 'revision',
   'implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'foundationVisualRef', 'foundationDesignPreviewRef', 'globalDataRef',
-  'foundationStyleReviewRoot',
+  'foundationStyleReviewRoot', 'reviewStageRoots',
   'grillingRef', 'visual', 'visualBaselineRequired', 'evidenceRoot', 'action',
   'returnRecord', 'blockedRecord', 'invalidatedRefs', 'transitionHistory', 'category',
   'workflowMode', 'releaseIntent', 'planningRef', 'integrationPurpose', 'integrationScopeRef', 'integrationEvidenceRef',
@@ -246,6 +246,18 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (work.globalDataRef !== undefined && (work.workItemType !== 'FOUNDATION' || work.workflowMode === 'light'
     || !/^[a-f0-9]{64}$/.test(work.globalDataRef?.sha256 ?? ''))) {
     throw new WorkflowError('Work Item.globalDataRef 仅用于正式阶段 4 基础工程，须绑定 SHA-256');
+  }
+  if (work.reviewStageRoots !== undefined) {
+    const roots = work.reviewStageRoots;
+    if (!roots || typeof roots !== 'object' || Array.isArray(roots)) throw new WorkflowError('审阅目录映射必须为对象');
+    // 只允许真实轮次的祖先目录，不能用任意目录替换当前审阅依据。
+    for (const [stage, root] of Object.entries(roots)) {
+      if (![...VISUAL_STAGES, '4', '6', '7', '8'].includes(stage) || typeof root !== 'string' || !root
+        || !work.evidenceRoot?.startsWith(root) || !/^(?:-V[245]-r\d+|-return-\d+)*$/.test(work.evidenceRoot.slice(root.length))) {
+        throw new WorkflowError('审阅目录必须绑定当前工作项的有效证据轮次');
+      }
+      if (repo) repoPath(repo, root, '审阅证据目录');
+    }
   }
   if (work.foundationStyleReviewRoot !== undefined) {
     if (work.workItemType !== 'FOUNDATION') throw new WorkflowError('foundationStyleReviewRoot 仅用于阶段 4 基础工程');

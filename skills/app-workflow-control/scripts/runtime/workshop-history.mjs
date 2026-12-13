@@ -69,14 +69,17 @@ export async function recordWorkshopHistory(repo, input) {
 }
 
 /** 按实际重置对象标记旧轮次，其他批次或模块不受影响。 */
-export async function resetHistory(repo, workItemPath, { stages, row, reason }) {
+export async function resetHistory(repo, workItemPath, { stages, row, reviews, reason }) {
   const scope = historyScope(repo, workItemPath);
   if (!historyRows(scope).length) return;
   await changeHistory(scope, (rows) => {
     let changed = false;
     for (const item of rows) {
       if (!item.current) continue;
-      if (row ? !sameReview(item, row.phaseId, row) : !stages.includes(item.visualStage ?? item.stageId)) continue;
+      // 同一工作项的多个决定合并登记，不将兄弟卡片一并标记成历史。
+      const selected = reviews ?? (row ? [row] : null);
+      if (selected ? !selected.some((card) => sameReview(item, card.phaseId, card))
+        : !stages.includes(item.visualStage ?? item.stageId)) continue;
       item.current = false;
       append(item, 'RESET', new Date().toISOString(), { feedback: reason });
       changed = true;

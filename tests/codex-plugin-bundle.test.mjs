@@ -392,7 +392,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(stage3View.text, /renderWorkshopReviewMarkdown\(elements\.concept, snapshot\.reviewBodyHtml, overview\)/u);
   assert.match(stage3View.text, /<table aria-label="数据属性">[\s\S]*?<tbody id="fields">/u);
   assert.match(stage3View.text, /id="section-groups"[\s\S]*?id="section-items"[\s\S]*?id="feedback"/u);
-  assert.match(stage3View.text, /id="approve"[^>]* type="button">确认<\/button>/u);
+  assert.match(stage3View.text, /id="approve"[^>]* type="button">确认审阅<\/button>/u);
   assert.match(stage3View.text, /function createWorkshopEntityReview/u);
   assert.match(stage3View.text, /id="entity-delete"/u);
   assert.match(stage3View.text, /<\/table>[\s\S]*?id="field-add"[\s\S]*?<textarea id="field-add-description"/u);

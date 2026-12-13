@@ -79,7 +79,7 @@
         <p id="status" class="muted" role="status"></p>
         <p id="notice" class="notice" role="status" aria-live="polite"></p>
       </div>
-      <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认</button></div>
+      <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认审阅</button></div>
     </footer>
   </article>
 </main>
@@ -189,8 +189,8 @@ function status() {
   const feedback = el.feedback.value.trim() || window.workshopCardClient?.attachmentFeedback() || '';
   el.status.textContent = snapshot.decision === 'APPROVED' ? '已确认图集。'
     : snapshot.decision === 'REJECTED' ? '修改意见已提交。'
-      : ready ? '已导出当前帧内容，可以确认。' : '调整帧后导出图集，再确认。';
-  el.approve.textContent = complete ? '重试通知' : feedback ? '提交修改意见' : '确认审阅';
+      : feedback ? '确认后提交修改意见。' : ready ? '已导出当前帧内容，可以确认。' : '调整帧后导出图集，再确认。';
+  el.approve.textContent = complete ? '重试通知' : '确认审阅';
   el.approve.disabled = busy || (complete ? handoffSent : (!ready && !feedback));
   el.export.disabled = busy || complete || !frames.some((frame) => frame.selected);
   el.feedback.disabled = busy || complete;

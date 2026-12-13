@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceGameStage } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
+import { listProjectWorkshopReviewResults, advanceProjectReviewStage } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { inspectProductStage } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
+import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
+import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
+import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
+import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
+import { planProjectReviewReset, planStyleReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-project-reset.mjs';
+import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
+import { createFixture, frozenReview, projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
+import { approveGdd, approveMonetization, gddText, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { visualResearchFixture } from './visual-research-fixture.mjs';
+
+/** 只在临时项目中使用实际送审、决定和阶段推进接口，令牌不会写入用户目录。 */
+async function fixture(t, stack = 'flutter', type = 'PROJECT') {
+  const { repo, workPath } = await createFixture({ stack, type });
+  for (const name of ['WORKSHOP_RESET_PREVIEWS_DIR', 'STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR', 'STAGE4_STYLE_REVIEW_TOKENS_DIR']) {
+    const prior = process.env[name];
+    process.env[name] = join(repo, name);
+    t.after(() => { if (prior === undefined) delete process.env[name]; else process.env[name] = prior; });
+  }
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const scope = { workItemPath: workPath };
+  /** 读取持久化后的投影，检查旧决定是否真的失效。 */
+  const rows = () => listProjectWorkshopReviewResults(repo, workPath, loadWork(repo, workPath));
+  /** 用真实卡片创建审阅，并核对需要重新审阅时不会沿用旧决定。 */
+  async function approve(stage, fields, choice = {}) {
+    const tool = [callStage1ConceptReviewTool, callStage2ReviewTool, callStage3ReviewTool, callStage4StyleReviewTool][stage - 1];
+    const name = ['stage1_concept_review', 'stage2_review', 'stage3_review', 'stage4_style_review'][stage - 1];
+    const card = await tool(repo, 'show_' + name, { ...scope, ...fields });
+    assert.equal(card.decision, 'PENDING');
+    return tool(repo, 'submit_' + name, { token: card.token, decision: 'APPROVED', ...choice });
+  }
+  /** 通过工坊真实的预览和确认，核对计划与实际写入的卡片范围一致。 */
+  async function reset(kind, expected) {
+    const work = loadWork(repo, workPath);
+    const before = rows();
+    const selected = before.find((row) => row.kind === kind);
+    const plan = planProjectReviewReset(repo, workPath, work, before, selected, '调整方案');
+    assert.deepEqual(plan, planProjectReviewReset(repo, workPath, work, before, selected, '调整方案'));
+    assert.deepEqual(rows(), before);
+    assert.deepEqual(loadWork(repo, workPath), work);
+    assert.deepEqual(before.filter(({ id }) => plan.affectedIds.includes(id)).map((row) => row.kind), expected);
+    assert.equal(new Set(plan.writes.map(({ path }) => path)).size, plan.writes.length);
+    const preview = await previewWorkshopReviewReset(repo, { ...scope, reviewId: selected.id, reason: '调整方案' });
+    assert.deepEqual(preview.affectedReviews.map(({ id }) => id), plan.affectedIds);
+    await applyWorkshopReviewReset(repo, preview.token);
+    for (const id of plan.affectedIds) assert.equal(rows().find((row) => row.id === id)?.decision, 'PENDING');
+    return loadWork(repo, workPath);
+  }
+  /** 游戏阶段单独登记真实的游戏阶段规格文件。 */
+  async function gameStage(stage, spec) {
+    const work = loadWork(repo, workPath);
+    const specPath = await putJson(repo, 'stages/' + stage + '.json', {
+      schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack, stage, ...spec,
+    });
+    return advanceGameStage({ repo, workItem: workPath, specPath, loadWork });
+  }
+  /** 非游戏阶段只能用真实决定引用推进。 */
+  const advance = (decision, extra) => advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef, ...extra });
+  return { repo, workPath, scope, rows, approve, reset, gameStage, advance };
+}
+
+test('项目完成后仅重置所选 PRD 分组、定稿和技术方案，保留独立分组和立项', async (t) => {
+  const { repo, workPath, rows, approve, reset, advance } = await fixture(t);
+  const concept = await approve(1, { conceptText: '处理待办' });
+  await advance(concept, await projectGrillingFixture(repo, workPath, concept));
+  const mode = await approve(2, { kind: 'monetization', briefText: '免费' }, { selectedId: 'none' });
+  const briefPath = await put(repo, 'docs/product.md', [...prdSections.map(([, title]) => '## ' + title + '\n具体设计'),
+    '## 用户问题与产品价值\n处理待办'].join('\n\n'));
+  const section = { kind: 'prd-positioning', briefPath };
+  const final = { kind: 'prd-release-scope', briefPath };
+  const technical = { architecturePath: await put(repo, 'docs/architecture.md', '本地存储') };
+  await approve(2, section);
+  const sibling = await approve(2, { kind: 'prd-user-journey', briefPath });
+  const oldFinal = await approve(2, final);
+  await advance(oldFinal);
+  const oldTechnical = await approve(3, technical);
+  await advance(oldTechnical);
+  const work = await reset('prd-positioning', ['prd-positioning', 'prd-release-scope', 'technical-plan']);
+  assert.equal(work.stageId, 'requirements-scope');
+  assert.deepEqual([1, 2, 3].map((stage) => inspectProductStage(repo, work, stage)), [true, false, false]);
+  assert.deepEqual(rows().find(({ kind }) => kind === 'monetization').reviewRef, mode.decisionRef);
+  assert.deepEqual(rows().find(({ kind }) => kind === 'prd-user-journey').reviewRef, sibling.decisionRef);
+  await assert.rejects(advance(oldFinal), /当前轮次/);
+  await assert.rejects(approve(2, final), /前置分组/);
+  await approve(2, section);
+  await advance(await approve(2, final));
+  await assert.rejects(advance(oldTechnical), /当前轮次/);
+  await advance(await approve(3, technical));
+  assert.equal(loadWork(repo, workPath).globalState, 'COMPLETE');
+  const back = await reset('technical-plan', ['technical-plan']);
+  assert.equal(inspectProductStage(repo, back, 2), true);
+  await advance(await approve(3, technical));
+});
+
+test('回退游戏 GDD 分组只联动定稿、试玩和后续待审方案，旧轮次不能放行或提交', async (t) => {
+  const { repo, workPath, scope, rows, approve, reset, gameStage } = await fixture(t, 'phaser');
+  const concept = await approve(1, { conceptText: '开采矿石' });
+  await gameStage(1, { conceptRef: concept.approval.targetRef, approval: concept.approval, ...await projectGrillingFixture(repo, workPath, concept) });
+  const monetizationReview = await approveMonetization(repo, workPath, await put(repo, 'docs/business.md', '免费'));
+  const briefPath = await put(repo, 'docs/product.md', gddText());
+  const gddReviews = await approveGdd(repo, workPath, briefPath);
+  const loop = { kind: 'core-loop', briefText: '试玩采矿', prototypePath: await put(repo, 'prototype.html', prototypeHtml) };
+  const spec = { productRef: await frozenReview(repo, briefPath), prototypeRef: await frozenReview(repo, loop.prototypePath),
+    gddReviews, monetizationReview, approval: (await approve(2, loop)).approval,
+    gameLoop: { start: '进场', action: '采矿', resolution: '离场', feedback: '提示', result: '结算', next: '重玩' } };
+  await gameStage(2, spec);
+  const technical = { architecturePath: await put(repo, 'docs/architecture.md', '技术方案') };
+  const previous = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, ...technical });
+  const work = await reset('gdd-game-loop', ['gdd-game-loop', 'gdd-replayability', 'core-loop', 'technical-plan']);
+  assert.equal(work.globalState, 'RETURN');
+  assert.deepEqual(Object.keys(work.gameStageRefs), ['1']);
+  for (const kind of ['gdd-positioning', 'gdd-release-scope']) {
+    assert.deepEqual(rows().find((row) => row.kind === kind).reviewRef, gddReviews[kind].cardDecisionRef);
+  }
+  await assert.rejects(gameStage(2, spec), /重新确认/);
+  for (const kind of ['gdd-game-loop', 'gdd-replayability']) gddReviews[kind] = (await approve(2, { kind, briefPath })).approval;
+  await gameStage(2, { ...spec, approval: (await approve(2, loop)).approval });
+  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: previous.token, decision: 'APPROVED' }), /已变化/);
+  await approve(3, technical);
+});
+
+test('重置关键决定继续沿用立项构想，重新确认前不可复用旧走查推进，重置构想连带关键决定', async (t) => {
+  const { repo, workPath, rows, approve, reset, advance } = await fixture(t);
+  const concept = await approve(1, { conceptText: '活动清单' });
+  const critical = { kind: 'critical-decisions', conceptText: '离线使用' };
+  await approve(1, critical);
+  const grilling = await projectGrillingFixture(repo, workPath, concept);
+  await advance(concept, grilling);
+  const mode = { kind: 'monetization', briefText: '一次付费' };
+  await approve(2, mode, { selectedId: 'paid-download' });
+  await reset('critical-decisions', ['critical-decisions', 'monetization']);
+  assert.deepEqual(rows()[0].reviewRef, concept.decisionRef);
+  await assert.rejects(advance(concept, grilling), /关键决定/);
+  await approve(1, critical);
+  await advance(concept, grilling);
+  await approve(2, mode, { selectedId: 'none' });
+  await reset(undefined, [undefined, 'critical-decisions', 'monetization']);
+  await assert.rejects(advance(concept, grilling), /当前轮次/);
+  assert.equal(rows().find((row) => row.kind === 'critical-decisions').pendingSource, undefined);
+  await assert.rejects(approve(1, critical), /先重新确认立项构想/);
+  const replaced = await approve(1, { conceptText: '活动清单' });
+  await approve(1, critical);
+  await advance(replaced, await projectGrillingFixture(repo, workPath, replaced));
+});
+
+test('同阶段重置拒绝的盈利选择仅切换活动表轮次，仍支持内联稿重开', async (t) => {
+  const { repo, workPath, scope, rows, approve, reset, advance } = await fixture(t);
+  const concept = await approve(1, { conceptText: '任务管理' });
+  await advance(concept, await projectGrillingFixture(repo, workPath, concept));
+  const mode = { kind: 'monetization', briefText: '商店一次付费' };
+  const rejected = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, ...mode });
+  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: rejected.token, decision: 'REJECTED', feedback: '改免费' });
+  const work = loadWork(repo, workPath);
+  assert.deepEqual(await reset('monetization', ['monetization']), work);
+  const pending = rows().find(({ kind }) => kind === 'monetization');
+  const next = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind: mode.kind, reopenGeneration: pending.pendingSource.generation });
+  assert.equal(next.reviewText, mode.briefText);
+  assert.notEqual(next.token, rejected.token);
+  await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: rejected.token, decision: 'APPROVED', selectedId: 'none' }), /轮次已变化/);
+});
+
+test('重置已通过的盈利模式会撤销所有引用它的分组和定稿，待审旧卡也不能再提交', async (t) => {
+  const { repo, workPath, scope, approve, reset, advance } = await fixture(t);
+  const concept = await approve(1, { conceptText: '拍照记录' });
+  await advance(concept, await projectGrillingFixture(repo, workPath, concept));
+  const mode = { kind: 'monetization', briefText: '一次付费' };
+  await approve(2, mode, { selectedId: 'paid-download' });
+  const briefPath = await put(repo, 'docs/prd.md', [...prdSections.map(([, title]) => '## ' + title + '\n具体方案'),
+    '## 用户问题与产品价值\n便捷记录'].join('\n\n'));
+  const positioning = { kind: 'prd-positioning', briefPath };
+  const journey = { kind: 'prd-user-journey', briefPath };
+  const final = { kind: 'prd-release-scope', briefPath };
+  await approve(2, positioning);
+  await approve(2, journey);
+  const old = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, ...final });
+  const initial = loadWork(repo, workPath);
+  const work = await reset('monetization', ['monetization', positioning.kind, journey.kind, final.kind]);
+  assert.deepEqual(work, initial);
+  await assert.rejects(approve(2, positioning), /盈利模式/);
+  await approve(2, mode, { selectedId: 'none' });
+  await approve(2, positioning);
+  await approve(2, journey);
+  await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: old.token, decision: 'APPROVED' }), /已变化/);
+  await advance(await approve(2, final));
+});
+
+test('基础工程回退前的风格槽允许单独重置，沿用原活动表目录和方案', async (t) => {
+  const { repo, workPath, approve } = await fixture(t, 'phaser', 'FOUNDATION');
+  const work = loadWork(repo, workPath);
+  const proposalPath = await putJson(repo, 'docs/style.json', { schemaVersion: '1.0', workItemId: work.workItemId,
+    projectId: work.projectId, stack: work.stack, visualResearchRef: visualResearchFixture(repo, work.projectId, work.stack),
+    recommendedId: 'pixel-art', reason: '轮廓清晰', recommendedPresentationId: 'screen-hud',
+    presentationReason: '状态直观', recommendedPaletteId: 'forest-gold', paletteReason: '明确目标' });
+  const style = await approve(4, { proposalPath }, { selectedId: 'pixel-art:screen-hud:forest-gold' });
+  const baseline = await frozenReview(repo, await putJson(repo, 'docs/baseline.json', { selectionReviewRef: style.decisionRef }));
+  const frozen = { ...work, evidenceRoot: work.evidenceRoot + '-return-1', foundationStyleReviewRoot: work.evidenceRoot,
+    globalState: 'COMPLETE', globalVisualBaselineRef: baseline };
+  await putJson(repo, workPath, frozen);
+  const [row] = listProjectWorkshopReviewResults(repo, workPath, frozen);
+  assert.equal(row.resettable, false);
+  const [{ path, value }] = planStyleReviewReset(repo, workPath, frozen, row);
+  assert.ok(path.startsWith(work.evidenceRoot + '/stage4-style-reviews/'));
+  const preview = await previewWorkshopReviewReset(repo, { workItemPath: workPath, reviewId: row.id, reason: '更新全局美术方向' });
+  await applyWorkshopReviewReset(repo, preview.token);
+  const returned = loadWork(repo, workPath);
+  assert.deepEqual(await readWork(repo, path), value);
+  assert.equal(returned.globalVisualBaselineRef, undefined);
+  assert.equal(returned.globalState, 'RETURN');
+  assert.equal(listProjectWorkshopReviewResults(repo, workPath, returned)[0].decision, 'PENDING');
+  assert.equal((await readWork(repo, style.decisionRef.path)).decision, 'APPROVED');
+});

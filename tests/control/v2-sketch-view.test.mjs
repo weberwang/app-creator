@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 import { buildSketchLabels } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-labels.mjs';
+import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 
 /** 用宿主协议模拟卡片，验证草图展示和真实用户操作。 */
 async function createPanel() {
@@ -68,12 +69,12 @@ function sample(decision = 'PENDING', feedback = '') {
     ...(decision === 'APPROVED' && { continuation: { projectPath: 'E:/workshop', workItemPath: 'work/registration.json',
       decisionRef: { path: 'evidence/sketch-reviewed.json', sha256: 'd'.repeat(64) } } }),
     sketches: [{
-      id: 'ready', name: '填写状态', state: '表单待提交',
+      id: 'ready', name: '填写状态', stateId: 'form-ready', state: '表单待提交',
       regions: [
         { label: '报名表单', x: 10, y: 10, width: 80, height: 60 },
         { label: '提交按钮', x: 30, y: 55, width: 40, height: 10 },
       ],
-    }, { id: 'loading', name: '提交中', state: '提交中', regions: [{ label: '进度', x: 5, y: 5, width: 90, height: 90 }] }],
+    }, { id: 'loading', name: '提交中', stateId: 'form-loading', state: '提交中', regions: [{ label: '进度', x: 5, y: 5, width: 90, height: 90 }] }],
     entities: [{ id: 'registration', name: '报名记录', fields: [{ id: 'name', name: '姓名', type: '文本', meaning: '报名人姓名' }] }],
   };
 }
@@ -84,6 +85,76 @@ async function open(panel, state = sample(), source) {
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: snapshot } }, source);
 }
 
+/** 表单提交期间只改变按钮反馈，两个业务状态使用同一张草图。 */
+function sharedSketch(decision = 'PENDING') {
+  const state = sample(decision);
+  const [ready, loading] = state.sketches;
+  ready.variants = [{ stateId: loading.stateId, state: loading.state, difference: '提交按钮显示进度并阻止重复点击。' }];
+  return { ...state, sketches: [ready], tabReview: { token: state.token, edits: [] } };
+}
+
+test('多个业务状态共用一张草图时显示差异，仍按服务端决定整体确认', async () => {
+  const panel = await createPanel();
+  await open(panel, sharedSketch());
+  assert.equal(panel.getNode('sketches').children.length, 1);
+  assert.equal(panel.getNode('sketch-tabs').hidden, true);
+  assert.equal(panel.getNode('variants-section').hidden, false);
+  const row = panel.getNode('variant-actions');
+  assert.equal(row.children[3].textContent, '填写状态 / 提交中的差异表现');
+  assert.equal(row.children[4].textContent, 'V1 状态 form-loading · 提交按钮显示进度并阻止重复点击。');
+  panel.getNode('approve').dispatch('click');
+  const request = panel.currentRequest();
+  assert.equal(request.params.name, 'submit_v2_sketch_review');
+  assert.equal(request.params.arguments.decision, 'APPROVED');
+  await panel.deliver({ id: request.id, result: { structuredContent: sharedSketch('APPROVED') } });
+  assert.equal(row.children[0].hidden, true);
+  assert.match(row.children[4].textContent, /阻止重复点击/);
+});
+
+test('差异意见跨页签保留，修改与删除分别针对局部表现并统一提交', async () => {
+  const panel = await createPanel();
+  const state = sharedSketch();
+  state.sketches[0].variants.push({ stateId: 'form:invalid', state: '填写有误', difference: '标出待修正的字段。' });
+  state.sketches.push({ id: 'done', name: '完成页', stateId: 'form-done', state: '已提交', regions: [] });
+  await open(panel, state);
+  const grid = panel.getNode('variant-actions');
+  const tabs = panel.getNode('sketch-tabs');
+  assert.equal(grid.children.length, 2);
+  assert.equal(tabs.children.length, 2);
+  grid.children[0].children[0].children[0].dispatch('click');
+  const input = grid.children[0].children[1].children[0];
+  input.value = '按钮内展示进度';
+  input.dispatch('input');
+  tabs.children[1].dispatch('click');
+  assert.equal(panel.getNode('variants-section').hidden, true);
+  assert.equal(tabs.children[0].children[1].textContent, '未保存');
+  assert.equal(panel.getNode('approve').disabled, true);
+  assert.equal(panel.getNode('research').disabled, true);
+  tabs.children[0].dispatch('click');
+  assert.equal(grid.children[0].children[1].children[0].value, input.value);
+  grid.children[0].children[1].children[1].children[0].dispatch('click');
+  let request = panel.currentRequest();
+  const edit = { id: 'sketch-variant:ready:form-loading', label: '填写状态 / 提交中的差异表现',
+    operation: 'edit', description: input.value };
+  assert.equal(request.params.name, 'save_workshop_review_tab');
+  assert.equal(request.params.arguments.id, edit.id);
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [edit] } } });
+  grid.children[1].children[0].children[1].dispatch('click');
+  request = panel.currentRequest();
+  const remove = { id: 'sketch-variant:ready:form%3Ainvalid', label: '填写状态 / 填写有误的差异表现', operation: 'delete' };
+  assert.equal(request.params.arguments.id, remove.id);
+  assert.equal(request.params.arguments.operation, 'delete');
+  await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [edit, remove] } } });
+  assert.equal(grid.children.length, 2);
+  assert.equal(panel.getNode('research').disabled, true);
+  assert.equal(panel.getNode('approve').disabled, false);
+  panel.getNode('approve').dispatch('click');
+  const { decision, feedback } = panel.currentRequest().params.arguments;
+  assert.equal(decision, 'REJECTED');
+  assert.match(feedback, /提交中的差异表现.*按钮内展示进度/);
+  assert.match(feedback, /删除「填写状态 \/ 填写有误的差异表现」/);
+});
+
 test('工具结果展示状态草图及对应图例', async () => {
   const panel = await createPanel();
   await open(panel);
@@ -91,7 +162,7 @@ test('工具结果展示状态草图及对应图例', async () => {
   assert.equal(panel.getNode('title').textContent, '报名页面草图');
   const sketch = panel.getNode('sketches').children[0].children;
   assert.equal(sketch[0].textContent, '填写状态');
-  assert.equal(sketch[1].textContent, '表单待提交');
+  assert.equal(sketch[1].textContent, '表单待提交 · V1 状态 form-ready');
   assert.equal(sketch[2].children[0].style.left, '10%');
   assert.equal(sketch[2].children[1].style.width, '40%');
   const labels = panel.getNode('state-labels');
@@ -229,7 +300,7 @@ test('同状态草图网格可单独编辑删除，和状态意见共同提交',
   request = panel.currentRequest();
   const edit = { id: 'ready', label: '表单待提交', operation: 'edit', description: '调整表单状态' };
   await panel.deliver({ id: request.id, result: { structuredContent: { token: state.token, edits: [deleted, edit] } } });
-  assert.equal(panel.getNode('approve').textContent, '提交修改意见');
+  assert.equal(panel.getNode('approve').textContent, '确认审阅');
   panel.getNode('approve').dispatch('click');
   request = panel.currentRequest();
   assert.equal(request.params.arguments.decision, 'REJECTED');
@@ -240,7 +311,8 @@ test('同状态草图网格可单独编辑删除，和状态意见共同提交',
 test('本地参考始终展示，用户点击后才请求联网并绑定当前状态', async () => {
   const panel = await createPanel();
   panel.enableNativeHandoff();
-  await open(panel);
+  const state = sample();
+  await open(panel, state);
   assert.match(panel.getNode('research-entries').children[0].children[1].textContent, /表单和提交反馈/);
   assert.equal(panel.requests.some((request) => request.method === 'ui/message'), false);
   panel.getNode('sketch-tabs').children[1].dispatch('click');
@@ -250,6 +322,10 @@ test('本地参考始终展示，用户点击后才请求联网并绑定当前�
   assert.match(request.params.content[0].text, /v2-online-reference/);
   assert.match(request.params.content[0].text, /提交中/);
   assert.match(request.params.content[0].text, /work\/plan\.json/);
+  // 宿主逐字核对专项指令，实际卡片消息须能通过交接校验。
+  const session = { scope: { view: 'v2-sketch-review.html' }, snapshot: state };
+  assert.equal(allowWorkshopEditorHandoff(request.params.content[0].text, session), true);
+  assert.equal(allowWorkshopEditorHandoff(request.params.content[0].text.replace('plan.json', 'other.json'), session), false);
   await panel.deliver({ id: request.id, result: { isError: true } });
   assert.equal(panel.getNode('research').disabled, false);
   panel.getNode('research').dispatch('click');

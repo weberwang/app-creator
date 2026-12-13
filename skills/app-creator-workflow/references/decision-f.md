@@ -42,11 +42,11 @@
 
 ## F04 登记功能
 
-**判定** 为每个条目登记可验证的 acceptance，功能同时写 trigger 和 resolution，状态转换写 trigger。
+**判定** 为每个条目登记可验证的 acceptance，功能同时写 trigger、resolution 和 design，状态转换写 trigger。
 
-**核对** 只写控件名或页面名称不能说明行为结果。
+**核对** 每个使用该机制的流程都有可观察结果，另核对设计依据、边界、反馈及适用参数。
 
-例如“点击提交后保存报名并显示结果”需要能核对触发、状态变化及最终反馈，不能只写“提交按钮”。
+例如“点击提交后保存报名并显示结果”需要能核对触发、状态变化及最终反馈，不能只写“提交按钮”。按[设计合同](../../app-workflow-control/references/version-visual-gate.md#v1-确认方案)登记影响目标。
 
 依据见[现行合同](../../app-workflow-control/scripts/runtime/module-plan-rules.mjs)。
 
@@ -142,7 +142,7 @@
 
 **核对** 单纯数值变化不必机械拆分为多个显示状态。
 
-多状态逐状态展示并整体确认，单状态沿用适用的方案和本地参考。业务规则或实体变化返回 V1。
+按[多状态设计复用](workflow.md#state-design-reuse)只展示一次共用结构，逐态写清差异并整体确认。单状态沿用适用的方案和本地参考。业务规则或实体变化返回 V1。
 
 依据见[现行合同](../../app-workflow-control/references/version-visual-gate.md)。
 

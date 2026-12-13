@@ -10,6 +10,28 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { createFixture, put } from './controller-fixture.mjs';
 import { STAGE2_MONETIZATION_OPTIONS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 
+test('布局草稿按绑定的背景身份阻止拉伸，重开仍保留上次居中参数', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-layout-tabs-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const token = 'b'.repeat(32);
+  const snapshot = { token, decision: 'PENDING', kind: 'layout',
+    v3: { nodes: [{ id: 'sky', title: '天空', role: 'background' }] } };
+  await attachWorkshopReviewTabs(snapshot, ['layout']);
+  const change = { id: 'sky', action: 'layout', parentId: null, anchorMin: [0.5, 0.5], anchorMax: [0.5, 0.5],
+    pivot: [0.5, 0.5], anchoredPosition: [0, 0], sizeDelta: [300, 200] };
+  const edit = { token, id: 'layout:sky', operation: 'edit', description: '调整尺寸', change };
+  await saveWorkshopReviewTab(edit);
+  await assert.rejects(saveWorkshopReviewTab({ ...edit, change: { ...change, anchorMin: [0, 0], anchorMax: [1, 1] } }), /背景节点/);
+  const reopened = await attachWorkshopReviewTabs(snapshot, ['layout']);
+  assert.deepEqual(reopened.tabReview.edits[0].change, change);
+});
+
 test('盈利模式不生成编辑和删除入口，附带的方案章节仍可保存意见', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'workshop-stage2-tabs-'));
   const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
@@ -381,6 +403,44 @@ test('阶段 4 旧令牌与旧草稿不能重新提交内置预设操作', async
   await assert.rejects(withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => true), /重新打开/);
   await saveWorkshopReviewTab({ token: reopened.tabReview.token, id: 'palette:ai-court', operation: 'clear' });
   await withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => true);
+});
+
+test('共用草图的状态差异独立保存，重开恢复且修订后不沿用旧反馈', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-sketch-variants-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const context = ['test-project', 'show_v2_sketch_review', { planPath: 'display.json' }];
+  const token = 'g'.repeat(32);
+  const variant = { stateId: 'match:loading', state: '加载中', difference: '开始按钮显示进度' };
+  const sketch = { id: 'hall:main', name: '大厅', stateId: 'ready', state: '待机', variants: [variant] };
+  const alternate = { ...sketch, id: 'hall:side', name: '侧栏' };
+  const snapshot = { token, decision: 'PENDING', sketches: [sketch, alternate] };
+  await attachWorkshopReviewTabs(snapshot, context);
+  const main = 'sketch-variant:hall%3Amain:match%3Aloading';
+  const side = 'sketch-variant:hall%3Aside:match%3Aloading';
+  await assert.rejects(saveWorkshopReviewTab({ token, id: variant.stateId, operation: 'delete' }), /不包含该标签/);
+  await saveWorkshopReviewTab({ token, id: 'sketch:hall:main', operation: 'edit', description: '放大标题' });
+  await saveWorkshopReviewTab({ token, id: main, operation: 'edit', description: '展示百分比' });
+  await saveWorkshopReviewTab({ token, id: side, operation: 'delete' });
+  const reopened = await attachWorkshopReviewTabs({ ...snapshot, token: 'h'.repeat(32) }, context);
+  assert.deepEqual(reopened.tabReview.edits.map(({ id, label, operation }) => [id, label, operation]), [
+    ['sketch:hall:main', '待机', 'edit'],
+    [main, '大厅 / 加载中的差异表现', 'edit'],
+    [side, '侧栏 / 加载中的差异表现', 'delete'],
+  ]);
+  const cleared = await saveWorkshopReviewTab({ token: reopened.token, id: side, operation: 'clear' });
+  assert.deepEqual(cleared.edits.map(({ id }) => id), ['sketch:hall:main', main]);
+  await assert.rejects(withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => {}), /重新打开/);
+  const revised = await attachWorkshopReviewTabs({ ...snapshot, token: 'i'.repeat(32),
+    sketches: [{ ...sketch, variants: [{ ...variant, difference: '显示百分比' }] }, alternate] }, context);
+  assert.deepEqual(revised.tabReview.edits, []);
+  await assert.rejects(attachWorkshopReviewTabs({ ...snapshot, token: 'j'.repeat(32),
+    sketches: [sketch, { ...alternate, id: main, state: '另一状态' }] }, context), /标识冲突/);
 });
 
 test('草图数字标签在服务器持久化并保持原状态草稿', async (t) => {

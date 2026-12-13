@@ -1,19 +1,22 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
-import { buildSketchLabels } from './v2-sketch-labels.mjs';
+import { buildSketchLabels, needsSketchReview } from './v2-sketch-labels.mjs';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
+import { reviewStageRoot } from './stage5-review-records.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
+import { assertFrozenModulePlan } from './module-stages.mjs';
 import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
 
 export const SHOW_V2_SKETCH_REVIEW = 'show_v2_sketch_review';
 export const V2_SKETCH_REVIEW_UI = { resourceUri: workshopResourceUri('v2-sketch-review.html') };
@@ -25,7 +28,7 @@ export const v2SketchReviewTools = [
   {
     name: SHOW_V2_SKETCH_REVIEW,
     title: '展示 V2 草图审阅',
-    description: '在 Codex 中展示正式生图前的 V2 显示状态草图，等待用户确认或提出修改。',
+    description: '只从冻结的 V1 模块方案推导 V2 状态草图，禁止设计稿输入。AI 默认按布局分组，主状态绑定 stateId，共用状态写入 variants（stateId、state、difference）。覆盖全部状态，多状态同批确认。',
     inputSchema: {
       type: 'object', required: ['workItemPath', 'planPath'], additionalProperties: false,
       properties: {
@@ -95,6 +98,8 @@ function requireReviewWork(repo, path) {
     || work.visual?.stage !== 'V2' || !['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
     throw new WorkflowError('当前工作项不处于可审阅草图的正式 V2 阶段');
   }
+  // 开卡、重开和提交都先核对已冻结的方案，避免改绑工作项后沿用错误的草图。
+  assertFrozenModulePlan(repo, work);
   return work;
 }
 
@@ -122,11 +127,6 @@ function activeDecision(repo, work, binding) {
     throw new WorkflowError('V2 草图审阅记录与当前草图不匹配');
   }
   return review;
-}
-
-/** 单状态也可提出修改，是否需要人工确认只取决于显示状态数量。 */
-function needsSketchReview(plan) {
-  return new Set(plan.sketches.map(({ state }) => state.trim())).size > 1;
 }
 
 /** 草图确认后的交接绑定实际项目和工作项中的已保存审阅。 */
@@ -199,7 +199,7 @@ export function reopenV2SketchReview(repo, workItemPath) {
   const { ref, plan } = readDisplayPlanForReview(root, work, draftRef.path);
   if (!samePlanRef(root, ref, draftRef)) throw new WorkflowError('草图已变化，请重新送审');
   const binding = { schemaVersion: '1.0', repo: root, workItemPath: path, workItemId: work.workItemId,
-    objectId: work.visual.objectId, evidenceRoot: repoPath(root, work.evidenceRoot).relative, planRef: ref,
+    objectId: work.visual.objectId, evidenceRoot: repoPath(root, reviewStageRoot(work, 'V2')).relative, planRef: ref,
     draftRevision: work.visual.displayPlanDraftRevision };
   if (activeDecision(root, work, binding)) throw new WorkflowError('草图已有审阅决定，请刷新工坊');
   const panel = panelState(saveMemoryReviewToken(binding), work, plan, null, binding);
@@ -219,7 +219,7 @@ async function show(repo, args, signal) {
       && Number.isSafeInteger(work.visual.displayPlanDraftRevision);
     const binding = {
       schemaVersion: '1.0', repo: root, workItemPath, workItemId: work.workItemId,
-      objectId: work.visual.objectId, evidenceRoot: repoPath(root, work.evidenceRoot).relative, planRef: ref,
+      objectId: work.visual.objectId, evidenceRoot: repoPath(root, reviewStageRoot(work, 'V2')).relative, planRef: ref,
       draftRevision: sameDraft ? work.visual.displayPlanDraftRevision : work.revision + 1,
     };
     // 返工改变 evidenceRoot 后，即使草图字节相同，也要开始新一轮审阅。
@@ -260,7 +260,7 @@ async function submit(args, signal) {
     signal?.throwIfAborted();
     const work = requireReviewWork(root, workItemPath);
     if (work.workItemId !== binding.workItemId || work.visual.objectId !== binding.objectId
-      || repoPath(root, work.evidenceRoot).relative !== binding.evidenceRoot
+      || repoPath(root, reviewStageRoot(work, 'V2')).relative !== binding.evidenceRoot
       || work.visual.displayPlanDraftRevision !== binding.draftRevision
       || !samePlanRef(root, work.visual.displayPlanDraftRef, binding.planRef)) {
       throw new WorkflowError('草图审阅轮次或版本已变化，请重新展示当前草图');
@@ -295,6 +295,18 @@ async function submit(args, signal) {
     await atomicWriteJson(root, workItemPath, work);
     const panel = panelState(args.token, work, plan, review, binding);
     await recordSketchHistory(panel, plan, binding);
+    // 只有新草图确认并完成历史登记后才回收旧收据，退回期间仍可查看上一轮。
+    if (review.decision === 'APPROVED') {
+      const cleanup = pruneSupersededReviews({
+        repo: root, workItemPath, currentRef: work.visual.displayPlanReviewRef,
+        directoryPaths: reviewRoots(work).map((path) => path + '/v2-sketch-review'),
+        candidateName: /^[a-f0-9]{64}-[0-9a-f-]{36}\.json$/,
+        matchRecord: (item) => item?.schemaVersion === '1.0' && item.workItemId === work.workItemId
+          && item.objectId === work.visual.objectId && item.stage === 'V2' && item.purpose === 'display-plan'
+          && ['APPROVED', 'REJECTED'].includes(item.decision) && /^codex-panel:[0-9a-f-]{36}$/.test(item.userMessageRef ?? ''),
+      });
+      if (cleanup.removed.length || cleanup.warnings.length) panel.cleanup = cleanup;
+    }
     return panel;
   });
 }

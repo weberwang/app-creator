@@ -14,9 +14,13 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   const repo = await mkdtemp(join(tmpdir(), 'release-card-'));
   const prior = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const priorState = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+  const previews = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+  process.env.WORKSHOP_RESET_PREVIEWS_DIR = join(repo, 'previews');
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'handoffs');
   t.after(async () => {
+    if (previews === undefined) delete process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+    else process.env.WORKSHOP_RESET_PREVIEWS_DIR = previews;
     if (prior === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
     else process.env.STAGE5_REVIEW_TOKENS_DIR = prior;
     if (priorState === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
@@ -85,6 +89,13 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   assert.equal(card.kind, 'release-candidate');
   const overview = await call('read_app_workshop_stage', { stageId: 'release' });
   assert.equal(overview.reviews.find(({ title }) => title === '平台候选')?.decision, 'PENDING');
+  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  const selected = (await call('read_app_workshop_stage', { stageId: 'release' })).reviews.find(({ title }) => title === '平台候选');
+  assert.equal(selected.resettable, true);
+  const preview = await call('preview_app_workshop_review_reset', { reviewId: selected.id, reason: '复核导出候选' });
+  await call('apply_app_workshop_review_reset', { token: preview.token });
+  assert.equal((await show()).decision, 'PENDING');
+  assert.deepEqual(await current(), overview.platformRelease.platforms.find(({ id }) => id === platformId));
   await writeFile(join(repo, 'dist/candidate.zip'), Buffer.from('504b03040100', 'hex'));
   await assert.rejects(show(), /失效/u);
   assert.equal((await call('read_app_workshop_stage', { stageId: 'release' })).reviews.length, 0);

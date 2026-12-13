@@ -53,6 +53,18 @@
   // 共用客户端先于卡片脚本加载，捕获阶段只规范化本窗口收到的结果，不重发消息。
   window.addEventListener?.('message', restoreHistoryResult, true);
 
+  // 沙箱外层无法读取表单。只发送操作标记，文字、附件和拖动数据始终留在当前卡片。
+  let editing = false;
+  /** 首次交互后锁定当前稿件，直到用户把本轮审阅成功交给宿主。 */
+  function markEditing() {
+    if (!parentDelivery || editing) return;
+    editing = true;
+    window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-editing' }, '*');
+  }
+  for (const event of ['input', 'change', 'pointerdown', 'keydown', 'paste', 'drop']) {
+    document.addEventListener?.(event, markEditing, true);
+  }
+
   /** 从表单自身的可访问名称建立附件归属，动态重建时沿用相同字段身份。 */
   function fieldIdentity(field) {
     const scope = field.closest?.('[role="tabpanel"], section, article, form')?.id || 'card';
@@ -454,6 +466,7 @@
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。');
         showStatus('waiting');
       }
+      editing = false;
       if (!_workshopFeedbackOnly) pendingDelivery = false;
       if (!_workshopForwarded) {
         for (const entry of attachments.values()) {

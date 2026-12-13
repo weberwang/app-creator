@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { readWorkshopStageStamp, watchWorkshopStages } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { createWorkshopRefresh } from '../../skills/app-workflow-control/scripts/runtime/workshop-refresh.mjs';
+import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
+import { atomicWriteJson, fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
+import { recordWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 
 /** 使用真实临时目录检查文件通知，不依赖工坊服务或本机项目。 */
 async function project(t) {
@@ -72,6 +76,86 @@ test('自定义路径监听忽略无关文件和临时文件，关闭后不再�
   await rm(file);
   await delay(120);
   assert.equal(count, 1);
+});
+
+test('只更新阶段审阅槽、轮换目录或实体历史索引也能唤醒原卡，重复展示保持安静', { timeout: 8000 }, async (t) => {
+  const data = await project(t);
+  const repo = data.project.path;
+  const workItemPath = '.workflow-control/work-items/scene.json';
+  const work = { schemaVersion: '1.0', workItemType: 'SCENE', workItemId: 'scene', projectId: 'project',
+    globalState: 'PROPOSAL', stageId: 'scene-production', objective: '场景审阅', visual: { stage: 'V3' },
+    evidenceRoot: 'proof/scene-V2-r1', reviewStageRoots: { V2: 'proof/scene' } };
+  await atomicWriteJson(repo, workItemPath, work);
+  const registry = createWorkshopRefresh();
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const dashboard = readAppWorkshop(repo);
+  const watch = { ...data, stageStamp: dashboard.stageStamp };
+  registry.publish({ key: 'project', watch }, {}, () => 'editor');
+  let revision = 0;
+
+  /** 文件更新可以先于下一次订阅，返回的通知必须匹配只读总览和独立版本读取。 */
+  async function changed(action) {
+    const waiting = registry.read({ editorId: 'editor', revision }, controller.signal);
+    await action();
+    const result = await waiting;
+    assert.deepEqual(result, { revision: ++revision, stageStamp: readAppWorkshop(repo).stageStamp });
+    assert.equal(result.stageStamp, readWorkshopStageStamp(data));
+  }
+  const name = 'a'.repeat(64);
+  const slot = `stage5-card-reviews/${name}.json`;
+  const current = `${work.evidenceRoot}/${slot}`;
+  await changed(() => atomicWriteJson(repo, current, { generation: 'first' }));
+  await changed(() => atomicWriteJson(repo, current, { generation: 'second' }));
+  await changed(() => atomicWriteJson(repo, `proof/scene/${slot}`, { generation: 'previous' }));
+  await changed(() => rm(join(repo, work.evidenceRoot, 'stage5-card-reviews'), { recursive: true }));
+  await atomicWriteJson(repo, current, { generation: 'between-reads' });
+  await changed(async () => {});
+  const input = { workItemPath, kind: 'entity-review', version: '1', snapshot: { title: '实体审阅' }, viewOnly: true };
+  await changed(() => recordWorkshopHistory(repo, input));
+  const pending = registry.read({ editorId: 'editor', revision }, controller.signal);
+  await recordWorkshopHistory(repo, input);
+  await atomicWriteJson(repo, `${work.evidenceRoot}/stage5-card-reviews/${name}-decision.json`, {});
+  await writeFile(join(repo, current + '.tmp'), 'partial');
+  await delay(130);
+  assert.equal(readAppWorkshop(repo).stageStamp, watch.stageStamp);
+  controller.abort();
+  assert.equal((await pending).revision, revision);
+});
+
+test('项目活动表、基础工程保留的风格轮次和实体记录只更新所属工作项的订阅', { timeout: 8000 }, async (t) => {
+  const data = await project(t);
+  const repo = data.project.path;
+  const path = 'custom/selected.json';
+  const selected = { ...data, current: { path }, selection: 'selected' };
+  const work = { schemaVersion: '1.0', workItemType: 'PROJECT', workItemId: 'setup', projectId: 'project',
+    globalState: 'PROPOSAL', stageId: 'global-baseline', objective: '方案审阅', evidenceRoot: 'proof/setup' };
+  await atomicWriteJson(repo, path, work);
+  const key = createHash('sha256').update(fileIdentityKey(repo, path)).digest('hex');
+  let stamp = readWorkshopStageStamp(selected);
+  let notify;
+  const close = watchWorkshopStages(selected, () => notify?.());
+  t.after(close);
+
+  /** 侧栏长驻监听不依赖重新挂载，工作项变化后要主动替换对应的监听目录。 */
+  async function change(file, value = {}) {
+    const signal = new Promise((resolve) => { notify = resolve; });
+    await atomicWriteJson(repo, file, value);
+    await signal;
+    const next = readWorkshopStageStamp(selected);
+    assert.notEqual(next, stamp);
+    stamp = next;
+  }
+  await change(`proof/setup/stage1-concept-reviews/active-reviews-${key}.json`);
+  await change(`proof/setup/stage2-reviews/active-reviews-${key}.json`);
+  await change(`proof/setup/stage3-reviews/active-technical-plan-${key}.json`);
+  await change(path, { ...work, workItemType: 'FOUNDATION', stageId: 'foundation-engineering',
+    evidenceRoot: 'proof/foundation', foundationStyleReviewRoot: 'proof/styles' });
+  await change(`proof/styles/stage4-style-reviews/active-global-style-${key}.json`);
+  await change('proof/foundation/global-data-review.json');
+  await atomicWriteJson(repo, `proof/setup/stage3-reviews/active-technical-plan-${key}.json`, { obsolete: true });
+  await atomicWriteJson(repo, `proof/styles/stage4-style-reviews/active-global-style-${'d'.repeat(64)}.json`, {});
+  assert.equal(readWorkshopStageStamp(selected), stamp);
 });
 
 test('空闲订阅不设置周期检查或超时续查，取消请求释放等待', async (t) => {

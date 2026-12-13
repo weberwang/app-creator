@@ -22,7 +22,7 @@ async function fixture(t, method) {
   return { repo, workItemPath, work: JSON.parse(readFileSync(join(repo, workItemPath), 'utf8')) };
 }
 
-test('V4 只为冻结生产合同中的直接生图项发起候选', async (t) => {
+test('V4 只为冻结生产合同中的直接生图项发起候选，跨状态共用素材仅派发一次', async (t) => {
   const { repo, work, workItemPath } = await fixture(t, 'per-asset');
   /** 写入可回读的冻结生产依据。 */
   function put(path, value) {
@@ -33,6 +33,9 @@ test('V4 只为冻结生产合同中的直接生图项发起候选', async (t) =
     return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
   }
   const document = manifest('image-generation');
+  // 两个状态引用同一个按钮图标，进度由程序驱动。两条使用记录只对应一个制作请求。
+  const [region] = document.coverage_audit.regions;
+  document.coverage_audit.regions = ['ready', 'loading'].map((stateId) => ({ ...region, id: `button-${stateId}`, stateId }));
   document.assets.push({ ...manifest('image-generation', { origin: 'provided' }).assets[0], id: 'reuse' });
   const referenceTarget = put('design-target.png', '合成目标图身份');
   const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: 'scene', targetId: 'scene',

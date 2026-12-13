@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
-import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { createFixture, frozenReview, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
 
 /** 令牌与工作项都落在临时目录，避免正向送审用例影响本机工坊。 */
 async function reviewFixture(t, stage, stack = 'cocos') {
@@ -18,14 +19,15 @@ async function reviewFixture(t, stage, stack = 'cocos') {
     else process.env[key] = previous;
     await rm(repo, { recursive: true, force: true });
   });
+  if (stage === 'V2') {
+    // 先通过正式阶段推进冻结 V1，确保反例命中可见文案限制。
+    await prepareFormalVisualFixture({ repo, workPath });
+    await advanceVisual({ repo, workItem: workPath, to: 'V2' });
+    return { repo, workItemPath: workPath, work: await readWork(repo, workPath) };
+  }
   const work = await readWork(repo, workPath);
   work.globalState = 'PROPOSAL';
   work.visual.stage = stage;
-  if (stage === 'V2') {
-    // 只提供草图审阅要求的文件身份，不必为每个错误状态启动完整的工程验收。
-    work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'plans/module.json', { purpose: '选择关卡' }));
-    work.globalVisualBaselineRef = await frozenReview(repo, await putJson(repo, 'plans/style.json', { style: '街景' }));
-  }
   await putJson(repo, workPath, work);
   return { repo, workItemPath: workPath, work };
 }
@@ -77,9 +79,9 @@ test('游戏 V2 拒绝工程故障草图，不写入草图引用或推进修订�
   async function show(fields) {
     const planPath = await putJson(repo, 'plans/sketch.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
-      modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+      modulePlanRef: work.visual.modulePlanRef,
       designSummary: '选择关卡后等待进场', entities: [], noDisplayEntitiesReason: '沿用关卡配置',
-      sketches: [{ id: 'scene', name: '进入关卡', state: '正在加载', ...fields,
+      sketches: [{ id: 'scene', name: '进入关卡', stateId: 'ready', state: '正在加载', ...fields,
         regions: [{ label: '提示', x: 10, y: 40, width: 80, height: 20 }] }],
     });
     return callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });

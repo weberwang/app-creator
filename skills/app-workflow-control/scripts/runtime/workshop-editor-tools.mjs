@@ -189,7 +189,7 @@ function canHandoffResearch(view, instruction, context, snapshot) {
     const { action, state, ...binding } = context;
     const online = action === 'v2-online-reference' && typeof state === 'string'
       && ['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision)
-      && instruction === '请按「卡片按需联网」查找当前状态所需的参考，并核对当前草图版本后更新同一方案与重新展示。请保留用户确认，等待审阅，不自动出稿。';
+      && instruction === '请按「卡片按需联网」查找当前状态所需的文字规则，只更新参考说明。草图布局只从冻结的 V1 模块方案推导，不得按参考图调整。核对版本后重新展示。请保留用户确认，等待审阅，不自动出稿。';
     const local = action === 'v2-use-local-reference' && snapshot.decision === 'NOT_REQUIRED'
       && instruction === '用户选择使用本地参考继续，请核对当前草图版本并执行出稿门禁。';
     return (online || local) && isDeepStrictEqual(binding, snapshot.researchContext);

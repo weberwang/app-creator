@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -15,7 +15,11 @@ function fixture(t) {
   /** 为不同类型的条目生成已约定的验收依据。 */
   const entry = (kind, id, rule = {}) => ({
     kind, id, description: `规划 ${id}`, acceptance: `按约定观察 ${id}`,
-    requirementId: 'active', command: 'node --test', ...rule,
+    requirementId: 'active', command: 'node --test',
+    ...(kind === 'function' && { design: {
+      basis: '允许在本轮重复操作', boundary: '同帧重复输入只处理一次', feedback: '显示本轮结果',
+      impacts: [{ kind: 'step', id: 'play', effect: '更新本轮可执行操作' }],
+    } }), ...rule,
   });
   const plan = {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
@@ -146,6 +150,56 @@ test('可执行的机制、状态、流程和组合规则使用同一合同，�
   f.plan.rules.flows[0].combinationIds = [];
   f.plan.rules.combinations = [];
   assert.deepEqual(f.read(), f.plan);
+});
+
+test('V1 从已交付的冲刺示例读取设计，检查依据、真实影响与数值起点', (t) => {
+  const f = fixture(t);
+  const file = new URL('../../skills/app-domain-toolkit/references/module-design/examples/combat-scene.md', import.meta.url);
+  const design = JSON.parse(readFileSync(file, 'utf8').split('```json')[1].split('```')[0]);
+  const action = f.plan.entries[0];
+  action.design = design;
+  f.plan.dataLayer = { records: [], noDataReason: '复用技能状态' };
+  // 先拒绝不存在的引用，再在同一方案登记相应状态与独立 HUD 控件。
+  assert.throws(f.read, /影响必须引用已登记/);
+  f.plan.entries.push(f.entry('state', 'cooling'), f.entry('element', 'dash-button'),
+    f.entry('transition', 'release', { fromStateId: 'active', toStateId: 'cooling', trigger: '成功释放' }));
+  f.plan.rules.flows[0].stateIds.push('cooling');
+  f.plan.rules.flows[0].transitionIds.push('release');
+  assert.doesNotThrow(f.read);
+  for (const field of ['basis', 'feedback', 'boundary', 'impacts']) {
+    action.design = { ...design, [field]: '待定' };
+    assert.throws(f.read, /机制 action/);
+  }
+  delete action.design;
+  assert.throws(f.read, /design.basis/);
+  action.design = design;
+  const [param] = design.parameters;
+  for (const bad of [[], [param, param], [{ ...param, value: '6' }], [{ ...param, formula: '配置值' }],
+    [{ ...param, unit: ' ' }], [{ ...param, rationale: 'TODO' }], [{ ...param, value: undefined }]]) {
+    action.design = { ...design, parameters: bad };
+    assert.throws(f.read, /机制 action/);
+  }
+  for (const valid of [{ ...param, value: 0 }, { ...param, value: undefined, formula: 'base * (1 - rate)' }]) {
+    action.design = { ...design, parameters: [valid] };
+    assert.doesNotThrow(f.read);
+  }
+});
+
+test('V1 同一机制复用到第二条流程时必须指明该流程的实际结果', (t) => {
+  const f = fixture(t);
+  const { impacts } = f.plan.entries[0].design;
+  f.plan.entries.push(f.entry('step', 'practice'));
+  f.plan.rules.flows.push({
+    id: 'try', functionIds: ['action'], stateIds: ['ready'], initialStateIds: ['ready'],
+    stepIds: ['practice'], transitionIds: [], progressIds: [], combinationIds: [],
+  });
+  f.plan.dependencies.push('hud');
+  impacts.push({ kind: 'dependency', id: 'hud', effect: '更新展示' });
+  assert.throws(f.read, /机制 action.*流程 try/);
+  impacts.push({ kind: 'step', id: 'practice', effect: '练习时仅更新本地结果' });
+  assert.doesNotThrow(f.read);
+  f.plan.dependencies = [];
+  assert.throws(f.read, /影响必须引用已登记/);
 });
 
 test('没有进度指标的多步骤玩法及各自独立的初始模式可以推进', (t) => {

@@ -5,6 +5,7 @@ import { checkedInlineText, readReviewSlot, reviewLocation } from './project-rev
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stackProfileLocation, WorkflowError } from './io.mjs';
 import { response } from './responses.mjs';
+import { progressCleanup } from './workflow-cleanup.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
 import { GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productReviewSource, frozenChapterRef } from './product-spec-review.mjs';
@@ -303,6 +304,7 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
     if (returnTo !== undefined) work.gameReturnReason = reason;
     else if (phase === PROJECT_STAGES.length) delete work.gameReturnReason;
     await atomicWriteJson(repo, workItem, work);
+    if (returnTo === undefined) Object.assign(metadata, progressCleanup(repo, workItem, work, PROJECT_STAGES[phase - 1]));
     return response({ status: 'PASS', work, changed: true, metadata });
   });
 }

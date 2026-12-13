@@ -6,13 +6,13 @@ import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { bindingFor, currentDecision, currentSlot, digest, HASH, imageType, readReferenced, slotKey, slotPath } from './stage5-review-records.mjs';
+import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, readReferenced, renewedReviewFields, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { validateBreakdownCard } from './v4-model-breakdown.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { loadWork } from './workflow.mjs';
-import { pruneSupersededReviews } from './project-review-cleanup.mjs';
-import { normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
+import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
+import { bindV3LayoutElements, normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
 import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-preview.mjs';
 import { readV4Media } from './v4-media-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
@@ -35,8 +35,8 @@ export const V4_ANIMATION_UI = { resourceUri: workshopResourceUri('v4-frame-anim
 const SHOW_ASSETS = 'show_v4_asset_review';
 const SHOW_ANIMATION = 'show_v4_frame_animation_review';
 const V3_SHOW = {
-  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '在设计原图展示交互编号，支持点击编号查看、修改、删除及整卡确认。' },
-  show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。' },
+  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '在设计原图展示交互编号，支持点击编号查看、修改、删除及整卡确认。全屏装饰背景标记 role 为 background。' },
+  show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。全屏装饰背景固定居中，按 cover-v1 等比覆盖，禁止拉伸。' },
 };
 const READ = 'read_stage5_review';
 const SUBMIT = 'submit_stage5_review';
@@ -298,6 +298,12 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   // 首项固定为总图，沿用卡片默认预览及提交时的工件摘要核验。
   if (manifest.kind === 'module-plan' && (manifest.mode !== 'all' || items[0].id !== 'module-design-diagram' || !items[0].hasImage
     || !items[0].artifacts?.some(({ path }) => /\.drawio$/i.test(path)))) throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
+  // 已绑定方案时，总图必须同时交付该版本的详情，避免调参后仍展示旧方案。
+  const plan = work.visual?.modulePlanRef;
+  if (manifest.kind === 'module-plan' && plan && verifyFiles && !items[0].artifacts.some((ref) =>
+    ref.sha256 === plan.sha256 && fileIdentityKey(repo, ref.path) === fileIdentityKey(repo, plan.path))) {
+    throw new WorkflowError('模块设计图的 artifacts 须包含当前 modulePlanRef 对应的完整方案，请更新路径和摘要');
+  }
   if (manifest.kind === 'model-breakdown') validateBreakdownCard(repo, work, manifest);
   const dedicatedV3 = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (dedicatedV3 && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {
@@ -456,10 +462,7 @@ function approvedDecomposition(repo, workItemPath, work, layout, reviewId, verif
   const binding = bindingFor(repo, workItemPath, work, source.ref, source.manifest);
   const slot = currentSlot(binding);
   if (currentDecision(binding, slot)?.decision !== 'APPROVED') throw new WorkflowError('请先确认当前拆解，再审阅布局');
-  const nodeIds = new Set(layout.nodes.map(({ id }) => id));
-  if (source.v3.elements.length !== nodeIds.size || source.v3.elements.some(({ id }) => !nodeIds.has(id))) {
-    throw new WorkflowError('布局节点必须与当前确认的拆解元素一一对应');
-  }
+  bindV3LayoutElements(layout.nodes, source.v3.elements);
   const item = source.manifest.items.find(({ id, image }) => id === 'approved-v2-source' && image);
   const designSource = item && { image: item.image, preview: { itemId: item.id, canvas: source.v3.canvas,
     elements: source.v3.elements.map(({ id, number, title, bounds }) => ({ id, number, title, bounds })) } };
@@ -532,6 +535,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     if (!slot) {
       // 工程、集成的人工审阅是条件门禁。清单被覆盖或删除后仍须识别已送审的当前范围。
       slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
+        ...renewedReviewFields(binding),
         ...(['foundation-review', 'cross-module-review'].includes(binding.kind) && { reviewKind: binding.kind, reviewId: binding.reviewId }),
         ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
       await atomicWriteJson(root, slotPath(binding), slot);
@@ -572,24 +576,6 @@ function boundState(binding, verifyFiles = true) {
   const slot = currentSlot(current);
   if (!slot || slot.generation !== binding.generation) throw new WorkflowError('审阅版本已变化，请重新打开卡片');
   return { current, content, slot, work };
-}
-
-/** 为清理提供控制器生成过的证据目录，消费者仍逐项核对。 */
-function reviewRoots(work) {
-  const roots = new Set();
-  const add = (root) => {
-    if (typeof root !== 'string') return;
-    let current = root;
-    for (let index = 0; index < 32 && current; index += 1) {
-      roots.add(current);
-      const parent = current.replace(/(?:-V[245]-r\d+|-return-\d+)$/, '');
-      if (parent === current) break;
-      current = parent;
-    }
-  };
-  add(work.evidenceRoot);
-  add(work.returnRecord?.evidenceRoot);
-  return [...roots];
 }
 
 /** 提取冻结记录中的实际引用，跟踪其他工作项的消费者。 */
@@ -687,14 +673,21 @@ function reviewConsumed(row, slots, cache) {
 }
 
 /** 只读取当前证据轮次，冻结的有效决定由工作项引用的独立入口展示。 */
-export function listGenericWorkshopReviewResults(repo, workItemPath, work, { phaseId: requestedPhase, visualStage } = {}) {
+export function listGenericWorkshopReviewResults(repo, workItemPath, work, { phaseId: requestedPhase, visualStage, dependenciesOnly = false } = {}) {
+  // V2、V3 可共享目录，先对目录去重，再逐槽核对本阶段实际映射。
+  const roots = visualStage ? [reviewStageRoot(work, visualStage)]
+    : [...new Set([work.evidenceRoot, ...Object.values(work.reviewStageRoots ?? {})])];
+  return roots.flatMap((evidenceRoot) => listReviewRoot(repo, workItemPath, work, requestedPhase, visualStage, evidenceRoot, dependenciesOnly));
+}
+
+/** 读取已登记轮次，不能以文件名推测哪些历史决定仍然有效。 */
+function listReviewRoot(repo, workItemPath, work, requestedPhase, visualStage, evidenceRoot, dependenciesOnly) {
   const root = projectRoot(repo);
   const canonicalWorkItem = repoPath(root, workItemPath, '工作项路径').relative;
   const rows = [];
   const allSlots = [];
   // 只有面板投影共享同一轮快照。默认列表还用于重置，每张卡都要重新核对消费链。
   const consumptionCache = requestedPhase ? reviewConsumptionCache(root, work, canonicalWorkItem, true) : null;
-  const evidenceRoot = work.evidenceRoot;
   let directory;
   try { directory = repoPath(root, `${evidenceRoot}/stage5-card-reviews`).absolute; } catch { return []; }
   if (!existsSync(directory) || !lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) return [];
@@ -711,7 +704,7 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work, { pha
       const record = slot.decisionRef
         ? JSON.parse(readReferenced(root, slot.decisionRef, '审阅决定', 1024 * 1024).bytes.toString('utf8'))
         : manifest;
-      if (!record || record.workItemId !== work.workItemId || typeof record.reviewId !== 'string'
+      if (!record || reviewStageRoot(work, record.stage) !== evidenceRoot || record.workItemId !== work.workItemId || typeof record.reviewId !== 'string'
         || (Object.hasOwn(EVIDENCE_STAGES, record.stage)
           ? !EVIDENCE_STAGES[record.stage].kinds.includes(record.kind)
           : !KINDS[record.stage]?.includes(record.kind))) continue;
@@ -730,11 +723,14 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work, { pha
         id: slot.slotKey, title: manifest?.title || record.reviewId, phaseId, reviewVersion: slot.generation,
         ...(/^V[1-5]$/.test(record.stage) && { visualStage: record.stage }),
         kind: record.kind, reviewId: record.reviewId, decision: decision?.decision ?? 'PENDING',
+        ...(typeof manifest.targetId === 'string' && { targetId: manifest.targetId }),
+        ...(typeof manifest.assetId === 'string' && { assetId: manifest.assetId }),
         ...(decision?.feedback && { feedback: decision.feedback }),
         ...(decision?.selectedId && { selectedId: decision.selectedId }),
         ...(manifest?.items && { items: manifest.items }),
         ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef }),
         manifestRef: slot.manifestRef, workItemPath: canonicalWorkItem, evidenceRoot,
+        ...(slot.decompositionDecisionRef && { decompositionDecisionRef: slot.decompositionDecisionRef }),
         fingerprint: digest(Buffer.from(JSON.stringify(slot))),
       };
       allSlots.push(slot);
@@ -742,6 +738,8 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work, { pha
       if ((!requestedPhase || phaseId === requestedPhase) && (!visualStage || row.visualStage === visualStage)) rows.push(row);
     } catch { /* 身份、摘要或格式无效的记录不能作为真实审阅结果。 */ }
   }
+  // 反向索引只需要已经核验身份的活动槽，逐卡再扫描整项目会产生平方级开销。
+  if (dependenciesOnly) return rows;
   for (const row of rows) {
     let reason = '';
     if (row.decision === 'PENDING') reason = '当前审阅正在等待确认。';
@@ -784,6 +782,9 @@ async function submit(args, signal) {
   return withWorkLock(projectRoot(binding.repo), binding.workItemPath, async () => {
     signal?.throwIfAborted();
     const { current, content, slot, work } = boundState(binding);
+    if (args.decision === 'APPROVED' && consumesReview(content.manifest, slot.invalidInputs ?? [])) {
+      throw new WorkflowError('清单仍引用已重置的上游决定，请先更新依据再送审');
+    }
     if (args.decision === 'APPROVED') assertGameReviewStates(binding.repo, work, content.manifest);
     if (args.exportRef !== undefined && !content.animation) throw new WorkflowError('导出确认仅适用于 V4 帧动画');
     if (!content.v3 && args.changes !== undefined) throw new WorkflowError('结构化修改仅适用于 V3 拆解和布局');
@@ -845,6 +846,7 @@ async function submit(args, signal) {
         const work = loadWork(current.repo, current.workItemPath);
         const cleanup = pruneSupersededReviews({
           repo: current.repo,
+          workItemPath: current.workItemPath,
           currentRef: slot.decisionRef,
           directoryPaths: reviewRoots(work).map((root) => `${root}/stage5-card-reviews`),
           candidateName: /^[a-f0-9]{64}-[0-9a-f-]{36}\.json$/,

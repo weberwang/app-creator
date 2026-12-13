@@ -35,7 +35,8 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-4. 屏幕装饰背景使用 `cover-v1` 等比适配，按 `scale=max(targetWidth/sourceWidth,targetHeight/sourceHeight)` 计算统一比例。
+4. V3 屏幕装饰背景在完整视口内双轴居中，锚点两端和枢轴均为中心，位置零偏移，保留基准宽高。不得使用两边或四边拉伸。
+   运行时使用 `cover-v1` 等比适配，按 `scale=max(targetWidth/sourceWidth,targetHeight/sourceHeight)` 计算统一比例。
    根据冻结的归一化源图焦点和目标落点计算偏移，再将偏移限制在
    `[targetSize-displaySize, 0]`，避免露边；不允许非等比拉伸。背景是普通 UI 图片原尺寸规则的独立例外。
    图片生产归一化与此运行显示规则独立。实现应复用

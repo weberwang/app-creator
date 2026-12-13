@@ -116,13 +116,16 @@ export async function projectGrillingFixture(repo, workPath, decision, status = 
 export async function confirmDisplayPlanFixture(repo, work) {
   const prefix = `fixtures/${work.workItemId}/display-plan`;
   const planPath = `${prefix}.json`;
+  // 单业务状态也可分成两个显示阶段；有独立处理状态的夹具则沿用第二个 V1 状态。
+  const { entries } = await readWork(repo, work.visual.modulePlanRef.path);
+  const [ready, working = ready] = entries.filter(({ kind }) => kind === 'state');
   await putJson(repo, planPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
-    modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    modulePlanRef: work.visual.modulePlanRef,
     designSummary: '依据模块方案设计显示状态与布局',
     entities: [{ id: 'status', name: '状态', fields: [{ id: 'label', name: '标签', type: 'string', meaning: '当前状态' }] }],
-    sketches: [{ id: 'ready', name: '准备', state: '准备', regions: [{ label: '内容', x: 0, y: 0, width: 100, height: 100 }] },
-      { id: 'working', name: '处理中', state: '处理中', regions: [{ label: '进度', x: 0, y: 0, width: 100, height: 100 }] }],
+    sketches: [{ id: 'ready', name: '准备', stateId: ready.id, state: '准备', regions: [{ label: '内容', x: 0, y: 0, width: 100, height: 100 }] },
+      { id: 'working', name: '处理中', stateId: working.id, state: '处理中', regions: [{ label: '进度', x: 0, y: 0, width: 100, height: 100 }] }],
   });
   const target = await frozenReview(repo, planPath);
   const reviewPath = `${prefix}-review.json`;

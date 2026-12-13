@@ -35,6 +35,15 @@
     #media-frame > * { width: 100%; max-height: 55vh; margin-top: 10px; }
     #media-actions label { margin: auto 0; font-weight: 400; }
     .artifacts { padding-left: 20px; overflow-wrap: anywhere; }
+    .design-overview { margin-block: 16px; overflow-wrap: anywhere; }
+    .design-overview h3 { margin: 0 0 8px; font-size: 1rem; }
+    .design-overview details { border-top: 1px solid GrayText; padding: 4px 0; }
+    .design-overview summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+    .design-overview .design-mark { display: inline-block; margin: 2px 4px; padding: 1px 6px; border: 1px solid GrayText; border-radius: 4px; font-size: .85rem; font-weight: 500; }
+    .design-overview .design-focus { border-color: Highlight; font-weight: 700; }
+    .design-overview .design-detail { padding: 0 0 8px 1rem; }
+    .design-overview .design-choice { margin-top: 12px; font-weight: 600; }
+    .design-overview button { margin-top: 10px; }
     label { display: block; font-weight: 600; margin: 16px 0 6px; }
     .selection { display: flex; align-items: center; gap: 8px; font-weight: 400; }
     textarea { width: 100%; min-height: 5rem; resize: vertical; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
@@ -85,6 +94,7 @@
           <button id="media-mark" type="button">在修改说明中插入时间点</button>
           <button id="media-retry" type="button" hidden>重新加载音视频</button>
         </div>
+        <section id="design-overview" class="design-overview" aria-label="模块设计概览" hidden></section>
         <ul id="artifacts" class="artifacts"></ul>
         <div id="tab-actions"></div>
       </section>
@@ -95,7 +105,7 @@
           <p id="status" class="meta" role="status"></p>
           <p id="notice" class="notice" role="status" aria-live="polite"></p>
         </div>
-        <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认</button></div>
+        <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认审阅</button></div>
       </footer>
     </article>
   </main>
@@ -115,6 +125,7 @@
       imageActions: document.getElementById('image-actions'), imageSize: document.getElementById('image-size'),
       imageRetry: document.getElementById('image-retry'), artifacts: document.getElementById('artifacts'),
       imageDimensions: document.getElementById('image-dimensions'),
+      designOverview: document.getElementById('design-overview'),
       visualChecks: document.getElementById('visual-checks'),
       modelFrame: document.getElementById('model-frame'), modelCanvas: document.getElementById('model-canvas'),
       modelStatus: document.getElementById('model-status'), modelActions: document.getElementById('model-actions'),
@@ -209,6 +220,77 @@
       return node;
     }
 
+    /** 只识别标题开头的约定标记，保留原始标题与标识用于保存意见。 */
+    function designHeading(title) {
+      const marks = new Set();
+      let name = title;
+      let match;
+      while ((match = /^【(新增|变更|推荐|待决定|沿用|假设)】\s*/u.exec(name))) {
+        marks.add(match[1]);
+        name = name.slice(match[0].length);
+      }
+      return { name, marks };
+    }
+
+    /** 重点标记同时展示文字，避免仅依赖颜色表达变化。 */
+    function designMark(mark, count) {
+      const important = mark === '待决定' || mark === '变更';
+      return make('span', important ? 'design-mark design-focus' : 'design-mark', count ? `${mark} ${count}` : mark);
+    }
+
+    /** 在设计图下按实际送审领域展示本轮重点，切换标签时保留展开状态。 */
+    function buildDesignOverview() {
+      const root = elements.designOverview;
+      root.replaceChildren();
+      const [diagram, ...groups] = snapshot.items;
+      if (snapshot.kind !== 'module-plan' || diagram.id !== 'module-design-diagram' || !groups.length) return;
+      root.append(make('h3', '', '本轮审阅重点'));
+      for (const group of groups) {
+        const details = make('details');
+        const summary = make('summary');
+        const { name, marks } = designHeading(group.title);
+        summary.append(make('span', '', name));
+        for (const mark of marks) summary.append(designMark(mark));
+        const counts = new Map();
+        for (const child of group.children ?? []) {
+          for (const mark of designHeading(child.title).marks) counts.set(mark, (counts.get(mark) ?? 0) + 1);
+        }
+        for (const [mark, count] of counts) summary.append(designMark(mark, count));
+        details.append(summary);
+        // 只在首次展开时生成预览正文，不复制附件、媒体或逐项编辑器。
+        details.addEventListener('toggle', () => {
+          if (!details.open || details.children.length > 1) return;
+          const body = make('div', 'design-detail');
+          for (const entry of [group, ...(group.children ?? [])]) {
+            if (entry !== group) {
+              const heading = make('p', 'design-choice');
+              const choice = designHeading(entry.title);
+              for (const mark of choice.marks) heading.append(designMark(mark));
+              heading.append(make('span', '', choice.name));
+              body.append(heading);
+            }
+            if (entry.description || entry.descriptionHtml) {
+              const text = make('div', 'description');
+              renderWorkshopReviewMarkdown(text, entry.descriptionHtml, entry.description || '');
+              body.append(text);
+            }
+          }
+          const jump = make('button', '', '打开审阅项');
+          jump.type = 'button';
+          jump.setAttribute('aria-label', `打开审阅项「${group.title}」`);
+          jump.addEventListener('click', () => {
+            activate(group.id);
+            const tab = elements.itemNav.querySelector?.('[aria-selected="true"]');
+            tab?.focus();
+            tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          });
+          body.append(jump);
+          details.append(body);
+        });
+        root.append(details);
+      }
+    }
+
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
@@ -222,16 +304,14 @@
         : snapshot.decision === 'APPROVED' ? '审阅已确认。'
           : snapshot.feedbackOnly ? (handoffSent ? '修改意见已发送，等待重新送审。' : '修改意见尚未发送。')
             : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
-              : mustSelect ? '选择一项后可确认。' : '等待审阅。';
+              : mustSelect ? '选择一项后可确认。' : needsRevision ? '确认后提交修改意见。' : '等待审阅。';
       elements.feedback.disabled = busy || complete;
       elements.mediaMark.disabled = busy || complete || !player || !player.readyState;
       elements.feedbackLabel.textContent = artPhase === 'sketches' ? '草图修改意见（可选）'
         : artPhase === 'characters' ? '角色修改意见（可选）' : '修改说明';
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
-          : needsRevision ? '提交修改意见'
-            : artPhase === 'sketches' ? '确认所选草图'
-              : artPhase === 'characters' ? '确认角色设定' : snapshot.mode === 'select-one' ? '确认所选' : '确认审阅';
+          : '确认审阅';
       elements.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || mustSelect);
       elements.approve.hidden = complete && handoffSent;
       if (complete) elements.approve.setAttribute('data-workshop-handoff', '');
@@ -248,6 +328,7 @@
       if (!item) return;
       renderTabActions();
       elements.itemTitle.textContent = item.title;
+      elements.designOverview.hidden = item.id !== 'module-design-diagram' || !elements.designOverview.children.length;
       renderWorkshopReviewMarkdown(elements.description, item.descriptionHtml, item.description || '');
       elements.artifacts.replaceChildren();
       elements.artifacts.hidden = !renderWorkshopReviewAttachments(elements.artifacts, item.artifacts, 'li');
@@ -443,6 +524,7 @@
       elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
       elements.connection.hidden = true;
       elements.review.hidden = false;
+      buildDesignOverview();
       activate(next.items[0].id);
     }
 

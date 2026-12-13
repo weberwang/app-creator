@@ -157,6 +157,12 @@
       "description": "正式阶段 4 在开始实施前冻结的全局数据契约",
       "$ref": "#/$defs/visualFileIdentity"
     },
+    "reviewStageRoots": {
+      "description": "执行轮次变更后各阶段仍有效的审阅槽目录，沿用原人工决定的身份",
+      "type": "object",
+      "propertyNames": { "enum": ["4", "V1", "V2", "V3", "V4", "V5", "6", "7", "8"] },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
     "foundationStyleReviewRoot": {
       "description": "阶段 4 仅回退全局数据时继续使用的原风格审阅目录",
       "type": "string",
@@ -326,6 +332,10 @@
           },
           "state": {
             "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "additionalProperties": false

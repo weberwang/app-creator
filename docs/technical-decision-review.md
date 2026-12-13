@@ -148,7 +148,7 @@
 | F01 | 规划可重复生产的模块 | 保留 | 对照两例帮助分离制作期复用、运行时切换和用户组合，不能反推内容数量。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f01) |
 | F02 | 游戏首个正式模块 | 修正 | 沿用阶段 2 试玩结论。闯关游戏首模块交付正式玩法系统、关卡生产能力和首批正式关卡，后续按需分批复用有效确认，阶段 7 核验全部内容。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f02) |
 | F03 | 确定 V1 交付边界 | 保留 | 方案列适用机制与验收。阶段 5 的正式完整运行仍须单独验证。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f03) |
-| F04 | 登记功能 | 补充 | 每个条目有 acceptance。功能需 trigger、resolution，状态转换也需 trigger。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f04) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) readEntryRules |
+| F04 | 登记功能 | 补充 | 每个条目有 acceptance。功能需 trigger、resolution、design，状态转换也需 trigger。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f04) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) readEntryRules、assertMechanismDesign |
 | F05 | 定义流程 | 保留 | 每条流程的功能、状态、步骤各至少一项，步骤允许重复，流程 ID 唯一。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f05) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertResolvedModuleRules |
 | F06 | 定义状态转换 | 保留 | 初态和转换两端须在该流程内，所有登记状态可达。边界状态不得在本地重定义。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f06) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertReachableStates |
 | F07 | 同一流程有多个功能 | 修正 | 同流程所有功能对都须被覆盖，包括互斥情况。多项规则能同时覆盖多对，验证条目必须属于该流程。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f07) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertFlowCombinations |

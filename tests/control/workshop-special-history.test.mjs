@@ -136,9 +136,9 @@ test('单状态草图可从免审退回，改稿后新轮次的确认不会覆�
   const work = await readWork(repo, workPath);
   const planPath = 'fixtures/sketch.json';
   const plan = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
-    modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    modulePlanRef: work.visual.modulePlanRef,
     designSummary: '报名页初稿',
-    sketches: [{ id: 'ready', name: '报名页', state: '可提交', regions: [{ label: '报名表单', x: 5, y: 10, width: 90, height: 65 }] }],
+    sketches: [{ id: 'ready', name: '报名页', stateId: 'ready', state: '可提交', regions: [{ label: '报名表单', x: 5, y: 10, width: 90, height: 65 }] }],
     entities: [{ id: 'form', name: '报名表单', fields: [{ id: 'name', name: '姓名', type: '文本', meaning: '显示填写的姓名' }] }] };
   const show = () => callV2SketchReviewTool(repo, 'show_v2_sketch_review', { workItemPath: workPath, planPath });
   await putJson(repo, planPath, plan);

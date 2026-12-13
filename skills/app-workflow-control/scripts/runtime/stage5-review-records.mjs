@@ -59,10 +59,34 @@ export function slotPath(binding) {
   return `${binding.evidenceRoot}/stage5-card-reviews/${slotKey(binding)}.json`;
 }
 
+/** 执行证据随阶段轮换，保留的审阅仍使用签发决定时的目录和槽身份。 */
+export function reviewStageRoot(work, stage) {
+  return work.reviewStageRoots?.[stage] ?? work.evidenceRoot;
+}
+
+/** 显式引用按路径和冻结摘要或消息身份匹配，不能只凭两份清单使用相同素材推断依赖。 */
+export function consumesReview(value, refs) {
+  if (!refs.length) return false;
+  if (typeof value === 'string') return refs.some((ref) => value === ref.userMessageRef || value === ref.path);
+  if (!value || typeof value !== 'object') return false;
+  if (value.path && value.sha256) return refs.some((ref) => ref.path === value.path && (!ref.sha256 || value.sha256 === ref.sha256));
+  return Object.values(value).some((item) => consumesReview(item, refs));
+}
+
+/** 同一审阅重新送稿时保留重审标记，防止旧输入仅换清单版本就能再次放行。 */
+export function renewedReviewFields(binding) {
+  const path = slotPath(binding);
+  if (!existsSync(repoPath(binding.repo, path).absolute)) return {};
+  const prior = readJson(binding.repo, path, '原审阅槽');
+  if (prior.resetStage !== binding.stage || prior.slotKey !== slotKey(binding)) return {};
+  return { resetStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
+    ...(prior.invalidInputs?.length && { invalidInputs: prior.invalidInputs }) };
+}
+
 /** 从清单和工作项创建用于登记或校验的固定身份。 */
 export function bindingFor(repo, workItemPath, work, ref, manifest) {
   return { schemaVersion: '1.0', repo, workItemPath, workItemId: work.workItemId,
-    evidenceRoot: repoPath(repo, work.evidenceRoot, '工作项证据目录').relative,
+    evidenceRoot: repoPath(repo, reviewStageRoot(work, manifest.stage), '审阅证据目录').relative,
     stage: manifest.stage, kind: manifest.kind, reviewId: manifest.reviewId, manifestRef: ref };
 }
 

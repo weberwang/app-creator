@@ -175,6 +175,26 @@ test('阶段推进和回退自动通知原卡，首轮前的变更不遗漏，�
   await verifyNotice(next, first, work.stageId);
 });
 
+test('原工坊在工作项未推进时也能收到子卡落盘的审阅决定，无需额外调用刷新工具', { timeout: 15000 }, async (t) => {
+  const { target, call } = await workshop(t);
+  const before = await readWork(target.projectPath, target.workItemPath);
+  const shown = opened(await call(SHOW, { ...target, review: 'stage1_concept_review', conceptText: '穿过山谷，收集萤火。' }));
+  const editorId = shown.editorSession;
+  const child = await call('open_workshop_inline_review', { ...target, editorId, reviewId: shown.focusReviewId });
+  const { token, editorSession } = child.structuredContent.snapshot;
+  const submitted = await call('call_workshop_inline_review', { editorId: editorSession, name: 'submit_stage1_concept_review',
+    arguments: { token, decision: 'APPROVED' } });
+  assert.equal(submitted.structuredContent?.decision, 'APPROVED', submitted.content[0].text);
+  assert.deepEqual(await readWork(target.projectPath, target.workItemPath), before);
+  // 模拟决定已经写入、下一轮长等待尚未挂上，必须按磁盘版本补发一次通知。
+  const update = await call('read_workshop_refresh', { ...target, editorId, revision: shown.refreshRevision });
+  assert.equal(update.structuredContent.revision, shown.refreshRevision + 1);
+  assert.notEqual(update.structuredContent.stageStamp, shown.stageStamp);
+  const refreshed = await call('read_app_workshop', target);
+  assert.equal(update.structuredContent.stageStamp, refreshed.structuredContent.stageStamp);
+  assert.ok(!refreshed.structuredContent.reviewEntries.some((entry) => entry.id === shown.focusReviewId && entry.openable));
+});
+
 test('模块方案重启后按原入口恢复，已换代的模块稿不能复用旧卡', async (t) => {
   const fixture = await createFixture({ type: 'PAGE' });
   const { repo, workPath } = fixture;

@@ -81,7 +81,8 @@ function decomposition(value) {
     const number = uniqueId(entry.number, numbers, '拆解编号');
     const title = text(entry.title, '拆解元素名称');
     const description = entry.description === undefined ? undefined : text(entry.description, '拆解元素说明', 4000);
-    return { id, number, title, ...(description === undefined ? {} : { description }),
+    return { id, number, title, ...(entry.role === 'background' && { role: 'background' }),
+      ...(description === undefined ? {} : { description }),
       ...(entry.bounds === undefined ? {} : { bounds: bounds(entry.bounds, rootCanvas) }) };
   });
   const noElementsReason = elements.length ? undefined : text(value.noElementsReason, '空拆解说明', 4000);
@@ -127,6 +128,32 @@ function layoutValues(value, engine, previous) {
   return result;
 }
 
+/** 背景只记录居中基准，构图焦点和视口裁切由运行时 cover-v1 负责。 */
+export function assertV3BackgroundLayout(node) {
+  const centered = [node.anchorMin, node.anchorMax, node.pivot].every((pair) =>
+    Array.isArray(pair) && pair.length === 2 && pair[0] === 0.5 && pair[1] === 0.5);
+  const scale = node.localScale ?? [1, 1];
+  if (!centered || node.anchoredPosition?.[0] !== 0 || node.anchoredPosition?.[1] !== 0
+    || !(node.sizeDelta?.[0] > 0 && node.sizeDelta?.[1] > 0)
+    || !(scale[0] > 0 && scale[0] === scale[1])) {
+    throw new WorkflowError(`背景节点 ${node.id} 必须居中：锚点两端和枢轴均为 [0.5,0.5]，位置为 [0,0]，sizeDelta 填基准宽高，按 cover-v1 等比覆盖，禁止拉伸`);
+  }
+}
+
+/** 按已确认的拆解身份继承背景职责，避免布局改名或漏填角色后绕过校验。 */
+export function bindV3LayoutElements(nodes, elements) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  if (elements.length !== byId.size || elements.some(({ id }) => !byId.has(id))) {
+    throw new WorkflowError('布局节点必须与当前确认的拆解元素一一对应');
+  }
+  for (const { id, role } of elements) {
+    if (role !== 'background') continue;
+    const node = byId.get(id);
+    assertV3BackgroundLayout(node);
+    node.role = role;
+  }
+}
+
 /** 重建完整树并逐级计算实际尺寸，阻止环、悬空父级和无效矩形。 */
 function validateTree(nodes, rootCanvas) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -152,7 +179,10 @@ function validateTree(nodes, rootCanvas) {
     dimensions.set(node.id, size);
     return size;
   }
-  for (const node of nodes) dimensionsOf(node);
+  for (const node of nodes) {
+    if (node.role === 'background') assertV3BackgroundLayout(node);
+    dimensionsOf(node);
+  }
 }
 
 /** 校验布局快照及其明确的上游拆解清单引用。 */
@@ -167,6 +197,7 @@ function layout(value, engine) {
     return {
       id: uniqueId(node.id, ids, '布局节点标识'),
       title: text(node.title, '布局节点名称'),
+      ...(node.role === 'background' && { role: 'background' }),
       ...layoutValues(node, engine),
     };
   });

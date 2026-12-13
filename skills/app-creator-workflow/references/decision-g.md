@@ -58,7 +58,7 @@
 
 **核对** 多状态核对 displayPlanReviewRef，多个条目可共用一张稿。
 
-同一条目需要多张稿时登记 additionalTargets。连续数值可通过关键状态和变化规则表达，无需为每个数值出图。
+按[多状态设计复用](workflow.md#state-design-reuse)区分共用稿与独立目标。同一条目需要多张稿时登记 additionalTargets。连续数值可通过关键状态和变化规则表达，无需为每个数值出图。
 
 依据见[现行合同](../../app-workflow-control/references/version-visual-gate.md)。
 
@@ -82,7 +82,7 @@
 
 **核对** 草图通过只允许继续出稿，不能作为正式稿的用户确认。
 
-多状态按当前显示方案逐项核对并确认整卡，单状态可选择使用本地参考继续出稿。即使只有一张正式候选，也要确认实际稿件及覆盖范围。
+按[主体与变体的全部可见状态](../../app-workflow-control/references/version-visual-gate.md#v2-state-variants)判定是否需要多状态确认。共用一张稿的多状态仍须确认整卡，单状态可选择使用本地参考继续出稿。即使只有一张正式候选，也要确认实际稿件及覆盖范围。
 
 依据见[现行合同](../../app-workflow-control/references/version-visual-gate.md)。
 

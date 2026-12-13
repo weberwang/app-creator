@@ -27,6 +27,11 @@ export function withModuleRules(plan) {
     if (entry.kind === 'function') {
       entry.trigger = '用户触发该机制';
       entry.resolution = '按方案产生可验证结果';
+      entry.design = {
+        basis: '合成流程用于验证模块交接', boundary: '重复进入仍停留在当前步骤',
+        feedback: '进入对应步骤并显示本轮结果',
+        impacts: [{ kind: 'step', id: ids('step')[0], effect: '展示当前流程内容' }],
+      };
     }
     if (entry.kind === 'transition') {
       entry.fromStateId = stateIds[Math.min(transitionIndex, stateIds.length - 1)];

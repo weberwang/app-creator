@@ -89,7 +89,7 @@
         </div>
         <div class="actions">
           <button id="refresh-deletions" type="button" hidden>刷新删除计划</button>
-          <button id="approve" class="workshop-review-primary" type="button">确认</button>
+          <button id="approve" class="workshop-review-primary" type="button">确认审阅</button>
         </div>
       </footer>
     </article>
@@ -319,7 +319,7 @@
     /** 输入时只更新确认入口，保留正在编辑的输入框和光标。 */
     function syncReviewButton() {
       const complete = snapshot.decision !== 'PENDING';
-      elements.approve.textContent = complete ? '重试通知' : reviewFeedback() ? '提交修改意见' : '确认审阅';
+      elements.approve.textContent = complete ? '重试通知' : '确认审阅';
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
         || (snapshot.reviewKind === 'monetization' && !selectedId && !reviewFeedback())

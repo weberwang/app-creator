@@ -1,6 +1,7 @@
 import { lstatSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { repoPath } from './io.mjs';
+import { workshopReviewTargets, workshopStageFiles } from './workshop-stage-files.mjs';
 
 /** Windows 可能按磁盘上的原始大小写报告目录名。 */
 function sameName(left, right) {
@@ -32,7 +33,7 @@ export function watchWorkshopFiles(root, targets, onChange) {
   function bind() {
     for (const watcher of watchers.splice(0)) watcher.close();
     const paths = new Map();
-    for (const { directories, matches } of targets) {
+    for (const { directories, matches, rebind } of targets) {
       let path = root;
       for (const name of [...directories, null]) {
         let entry = paths.get(path);
@@ -43,7 +44,10 @@ export function watchWorkshopFiles(root, targets, onChange) {
             const watcher = watch(path, { persistent: false }, (event, file) => {
               if (!file) return schedule(true);
               if (event === 'rename' && [...entry.folders].some((dir) => sameName(dir, file))) schedule(true);
-              else if (entry.filters.some((accept) => accept(file))) schedule(false);
+              else {
+                const filter = entry.filters.find(({ matches }) => matches(file));
+                if (filter) schedule(filter.rebind);
+              }
             });
             watcher.on('error', () => schedule(true));
             watchers.push(watcher);
@@ -53,7 +57,7 @@ export function watchWorkshopFiles(root, targets, onChange) {
             break;
           }
         }
-        if (name === null) entry.filters.push(matches);
+        if (name === null) entry.filters.push({ matches, rebind });
         else {
           entry.folders.add(name);
           path = join(path, name);
@@ -71,15 +75,21 @@ export function watchWorkshopFiles(root, targets, onChange) {
   };
 }
 
-/** 默认工作项和明确选中的自定义工作项共用同一组项目内监听。 */
+/** 先订阅工作项，再从当前工作项读取精确的审阅路径；工作项换轮时重新绑定。 */
 export function watchWorkshopStages(dashboard, onChange) {
   const root = dashboard.project.path;
-  const targets = [{ directories: ['.workflow-control', 'work-items'],
-    matches: (file) => !file.startsWith('.') && file.endsWith('.json') }];
-  if (dashboard.selection === 'selected') {
-    const directories = repoPath(root, dashboard.current.path, '工作项路径').relative.split('/');
-    const name = directories.pop();
-    targets.push({ directories, matches: (file) => sameName(file, name) });
+  const selected = dashboard.selection === 'selected' ? repoPath(root, dashboard.current.path, '工作项路径').relative : null;
+
+  /** 每次重挂均按最新轮次构造目标，长驻侧栏也能追踪新增工作项的后续送审。 */
+  function* targets() {
+    yield { directories: ['.workflow-control', 'work-items'], rebind: true,
+      matches: (file) => !file.startsWith('.') && file.endsWith('.json') };
+    if (selected) {
+      const directories = selected.split('/');
+      const name = directories.pop();
+      yield { directories, matches: (file) => sameName(file, name), rebind: true };
+    }
+    yield* workshopReviewTargets(root, workshopStageFiles(root, selected));
   }
-  return watchWorkshopFiles(root, targets, onChange);
+  return watchWorkshopFiles(root, { [Symbol.iterator]: targets }, onChange);
 }

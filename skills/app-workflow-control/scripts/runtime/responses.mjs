@@ -48,6 +48,16 @@ function needsModuleComposition(work) {
   return work.workItemType === 'MODULE' || (['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(work.workItemType) && work.visual?.stage === 'V1');
 }
 
+/** 依据真实宿主分流，是否存在战斗、冷却等机制仍由执行者从需求推导。 */
+function designFocus(work, isGame) {
+  if (work.workItemType === 'MODULE') return '沿调用方、权威状态和依赖推导拒绝、重试与恢复，写入实施方案。';
+  if (work.workItemType === 'DISPLAY_LAYER') return '沿宿主推导打开、输入拦截、并发、关闭和恢复，不重复设计宿主。';
+  if (!isGame) return '按应用任务推导数据状态、权限、输入、取消和恢复。';
+  return ['world-2d', 'world-3d'].includes(work.visual.designRoute)
+    ? '结合玩法推导场景动线、镜头、遮挡、交互、数值、世界提示与 HUD 的分工。'
+    : '从玩家决策推导界面交互、信息优先级与反馈，按实际玩法选专项。';
+}
+
 /** 工坊和控制器命令共享状态文案，当前诊断优先显示阻断。 */
 export function workflowStateLabel(globalState, status) {
   return status === 'BLOCKED' || globalState === 'BLOCKED' ? '阻断' : ({
@@ -89,10 +99,11 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const composition = [];
   const composingModule = needsModuleComposition(work);
   if (composingModule) {
+    composition.push(`先读 skills/app-domain-toolkit/references/module-design/overview.md，从粗略需求递归推导隐含机制、边界、反馈与关联影响。${designFocus(work, isGame)}给一套有依据的方案，只复核本批变化及其消费者。`);
     composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再按 #module-data-layer 检查能否复用现有实体、归入现有实体的字段或按需计算。确需独立建模才新增实体并说明理由，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
   }
   // 接手已进入审查的 V1 时也提示按差异送审，避免重新发起整份方案的审阅。
-  if (composingModule || (work?.stageId === 'scene-production' && work.visual?.stage === 'V1'
+  if (composingModule || (work?.stageId === 'scene-production' && (work.visual?.stage === 'V1' || work.workItemType === 'MODULE')
     && work.globalState === 'REVIEW' && work.workflowMode !== 'light')) {
     if (isGame && work.visual?.stage === 'V1') {
       // 工作项顺序不能证明哪个场景承载核心玩法，按职责提示，避免要求每个场景重做首版方案。
@@ -101,7 +112,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
       }
       composition.push(GAME_VISIBLE_STATE_RULE);
     }
-    composition.push('首次送审和返修送审前，按 skills/app-creator-workflow/references/workflow.md#v1-review-deduplication 合并业务含义相同的拆解项并更新引用。沿用有效确认，只提交新增、实质变更或缺少有效确认的内容。');
+    composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md 从原始目标反查遗漏。'
+      + (work.visual?.stage === 'V1' ? '逐项核对 function 的 design 依据、边界、反馈、影响引用及适用参数。' : '')
+      + '首次送审和返修送审前，按 skills/app-creator-workflow/references/workflow.md#v1-review-deduplication 合并业务含义相同的拆解项并更新引用。沿用有效确认，只提交新增、实质变更或缺少有效确认的内容。');
   }
   if (composingModule) {
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
@@ -109,12 +122,22 @@ export function response({ status, work = null, changed = false, blocking = [], 
       if (isGame) {
         composition.push('游戏模块缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 GDD 和当前范围给一套原创推荐模块方案。');
       }
-      composition.push('按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 核对同一显示对象的可见状态。多状态用文字草图按状态送审，单状态需求直接写进方案。');
+      composition.push('按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 核对同一显示对象的可见状态。按 #state-design-reuse 默认由 AI 判断哪些布局可共用。多状态用文字草图展示一次主体和逐态差异，同批送审。逐项保留业务状态、转换和验收条件。单状态需求直接写进方案。');
       composition.push('按 skills/app-creator-workflow/references/workflow.md#module-data-layer 优先复用现有实体、字段、计算规则和局部状态。仅登记确需独立建模的实体，并只引用实际使用的全局实体。有需送审的实体时调用一次 show_app_workshop（review 为 v1_entity），在原卡修改与复核。没有需登记的实体时将 records 留空并填写 noDataReason；已有审阅记录的按记录完成最终确认。');
     }
   }
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
   const visual = work?.visual;
+  // 冻结后只消费当前阶段所需的决定，局部返工不重新启动整套发散。
+  if (work?.stageId === 'scene-production' && work.workflowMode !== 'light'
+    && ['V2', 'V3', 'V4', 'V5'].includes(visual?.stage) && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
+    composition.push(`按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接冻结方案。${{
+      V2: 'AI 按布局分组，主体只画一个可达状态，逐态说明操作、信息优先级、机制反馈和边界。同组状态分别绑定共用正式稿。',
+      V3: '同一目标只拆解和审阅一次共用布局，补齐各状态的动态数据、独立资源、交互区域和事件时序。',
+      V4: '同源同规格素材只制作一次，跨状态复用绑定。仅制作确有视觉差异的变体，核对中断恢复。',
+      V5: '逐个验收 V1 业务状态及转换，覆盖全部共用稿差异。逐机制核对参数、边界、反馈与跨模块消费者，复验变更影响。',
+    }[visual.stage]}`);
+  }
   const reviewExperience = work?.stageId === 'scene-production' && visual?.modulePlanRef?.path
     && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)
     && (visual.stage === 'V1' || (visual.stage === 'V2' && work.globalState === 'PROPOSAL' && !visual.moduleDesignRef));
@@ -125,7 +148,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     if (isGame) {
       review.push('阶段 4 全局稿仅作美术参考。按 skills/app-creator-workflow/references/workflow.md#gameplay-module-design 从 V1 全部适用要素、流程和状态独立设计玩法稿，说明固定布局、程序化生成规则与边界表现。缺少具体视觉要求时按 #game-recommended-design 给一套原创推荐视觉设计。');
     }
-    review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_app_workshop（review 为 v2_sketch_review） 展示状态草图和本地参考。多状态按标签送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
+    review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，按 skills/app-creator-workflow/references/workflow.md#state-design-reuse 默认由 AI 判断合并范围。共用布局的局部变化写入主体草图 variants（stateId、state、difference），独立构图另画。用 show_app_workshop（review 为 v2_sketch_review） 展示状态草图和本地参考。多状态整卡送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
   }
   // 审阅中也可调用出稿检查，须在生成前排除不可达的故障画面。
   if (isGame && visual?.stage === 'V2' && !visual.moduleDesignRef && ['PROPOSAL', 'REVIEW'].includes(work.globalState)) {

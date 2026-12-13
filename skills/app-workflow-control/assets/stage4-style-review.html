@@ -182,7 +182,7 @@
             <p id="status" class="status" role="status"></p>
             <p id="notice" class="notice" role="status" aria-live="polite"></p>
           </div>
-          <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认</button></div>
+          <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认审阅</button></div>
         </div>
       </footer>
     </article>
@@ -505,7 +505,7 @@
       elements.reviewSelection.hidden = isGame;
       elements.groupTabs.hidden = elements.groupPanel.hidden = isGame;
       if (isGame) renderGamePlan();
-      elements.approve.textContent = isGame && !complete ? (hasSavedEdits ? '提交修改意见' : '确认方案') : '确认';
+      elements.approve.textContent = complete ? '重试通知' : '确认审阅';
       if (snapshot.decision === 'PENDING') {
         if (waiting) elements.status.textContent = '等待更新后的审阅卡片。';
         else if (hasSavedEdits) elements.status.textContent = isGame ? '修改意见将交由 Codex 处理。' : '确认后提交修改意见。';

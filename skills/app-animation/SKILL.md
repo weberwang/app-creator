@@ -21,6 +21,8 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 
 按[动作设计交接](references/task-details.md#动作设计交接)给出动作分段、节奏、事件、循环和中断条件，交代与玩法及绑定的接口。仅设计时不改运行资产。
 
+V1 从[事件推导反馈](../app-domain-toolkit/references/module-design/common/event-feedback.md)，明确哪些动作变化必须能被玩家辨认、哪些中断会影响操作。
+
 ## 制作、接入与技术管线
 
 <a id="character-animation-assignment"></a>

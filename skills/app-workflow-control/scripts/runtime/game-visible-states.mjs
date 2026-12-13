@@ -65,6 +65,12 @@ export function assertGameReviewStates(repo, work, manifest) {
 
 /** 核对每张草图的名称、状态和实际显示的区域文字，单状态直接出稿也要检查。 */
 export function assertGameSketchStates(repo, work, sketches) {
-  const rows = sketches.map((item) => ({ item, texts: [item.name, item.state, ...item.regions.map(({ label }) => label)] }));
+  // 差异可能单独引入故障画面，恢复需求只能为它所绑定的状态作证。
+  const rows = sketches.flatMap((item) => [
+    { item, texts: [item.name, item.state, ...item.regions.map(({ label }) => label)] },
+    ...(item.variants ?? []).map((variant) => ({
+      item: { ...variant, id: variant.stateId }, texts: [variant.state, variant.difference],
+    })),
+  ]);
   checkStates(repo, work, rows, 'V2 草图');
 }

@@ -132,7 +132,7 @@ test('拆解按编号修改说明和区域，删除可撤销，修改统一提�
   x.dispatch('change');
   assert.equal(field(instance, 'bounds-fields', 'bounds.x'), x);
   assert.equal(instance.node('source-overlay').children[0].style.left, '7.5%');
-  assert.equal(instance.node('approve').disabled, true);
+  assert.equal(instance.node('approve').disabled, false);
   instance.node('save-entry').dispatch('click');
   const firstSave = instance.current();
   assert.equal(firstSave.params.name, 'save_workshop_review_tab');
@@ -267,7 +267,7 @@ test('缺少图上编号的节点仍可切换并独立保存修改', async () =>
   const width = field(instance, 'fields', 'sizeDelta.0');
   width.value = '60';
   width.dispatch('change');
-  assert.equal(instance.node('approve').disabled, true);
+  assert.equal(instance.node('approve').disabled, false);
   assert.equal(instance.node('save-layout').disabled, false);
 });
 
@@ -355,7 +355,7 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
   width.value = '60';
   width.dispatch('change');
   assert.equal(instance.node('save-layout').hidden, false);
-  assert.equal(instance.node('approve').disabled, true);
+  assert.equal(instance.node('approve').disabled, false);
   instance.node('save-layout').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.name, 'save_workshop_review_tab');
@@ -392,6 +392,96 @@ test('同级布局节点独立保存几何、移动后仍可保存，重开后�
   assert.deepEqual(JSON.parse(JSON.stringify(submit.params.arguments.changes)), [firstEdit.change, secondEdit.change]);
 });
 
+test('拆解弹窗关闭后确认审阅自动保存，失败能重试，字段重排不会卡住提交', async () => {
+  const instance = await panel();
+  const snapshot = decomposition();
+  await open(instance, snapshot);
+  await loadDesign(instance);
+  marker(instance, '01').dispatch('click');
+  instance.node('description').value = '缩小按钮';
+  instance.node('description').dispatch('input');
+  instance.node('close-entry').dispatch('click');
+  const approve = instance.node('approve');
+  assert.equal(approve.textContent, '确认审阅');
+  assert.equal(approve.disabled, false);
+  approve.dispatch('click');
+  const first = instance.current();
+  assert.equal(first.params.name, 'save_workshop_review_tab');
+  assert.equal(approve.disabled, true);
+  approve.dispatch('click');
+  assert.equal(instance.current(), first);
+  await instance.deliver({ id: first.id, error: { message: '无法保存该条修改' } });
+  assert.match(instance.node('notice').textContent, /无法保存该条修改/);
+  assert.equal(approve.disabled, false);
+  assert.equal(instance.current(), first);
+  approve.dispatch('click');
+  const retry = instance.current();
+  assert.equal(retry.params.arguments.change.description, '缩小按钮');
+  const change = { description: '缩小按钮', action: 'edit', id: 'one' };
+  await instance.deliver({ id: retry.id, result: { structuredContent: { token: snapshot.tabReview.token,
+    edits: [{ id: 'one', label: '按钮', operation: 'edit', description: '缩小按钮', change }] } } });
+  const submission = instance.current();
+  assert.equal(submission.params.name, 'submit_stage5_review');
+  assert.equal(submission.params.arguments.decision, 'REJECTED');
+  assert.deepEqual(JSON.parse(JSON.stringify(submission.params.arguments.changes)), [change]);
+});
+
+test('布局整卡确认同步多个节点和切换前的文字意见，不要求逐个点击保存', async () => {
+  const instance = await panel();
+  const snapshot = layout();
+  snapshot.tabReview = { token: snapshot.token, edits: [] };
+  await open(instance, snapshot);
+  selectNode(instance, 'one');
+  const actions = instance.node('tab-actions');
+  actions.children[0].children[0].dispatch('click');
+  const note = actions.children[1].children[0];
+  note.value = '保留内容边距';
+  note.dispatch('input');
+  for (const id of ['one', 'two']) {
+    selectNode(instance, id);
+    const width = field(instance, 'fields', 'sizeDelta.0');
+    width.value = '60';
+    width.dispatch('change');
+  }
+  assert.equal(instance.node('approve').disabled, false);
+  instance.node('approve').dispatch('click');
+  const edits = [];
+  for (const id of ['layout:one', 'layout:two', 'layout-note:one']) {
+    const save = instance.current();
+    assert.equal(save.params.name, 'save_workshop_review_tab');
+    assert.equal(save.params.arguments.id, id);
+    edits.push({ ...save.params.arguments, label: id });
+    await instance.deliver({ id: save.id, result: { structuredContent: { token: snapshot.token, edits: [...edits] } } });
+  }
+  const submission = instance.current();
+  assert.equal(submission.params.name, 'submit_stage5_review');
+  assert.equal(submission.params.arguments.decision, 'REJECTED');
+  assert.match(submission.params.arguments.feedback, /保留内容边距/);
+  assert.deepEqual(Array.from(submission.params.arguments.changes, ({ id }) => id), ['one', 'two']);
+});
+
+test('布局节点恢复原值时先清除旧草稿，再按未修改版本确认', async () => {
+  const instance = await panel();
+  const snapshot = layout();
+  const { title, ...values } = snapshot.v3.nodes[0];
+  snapshot.tabReview = { token: snapshot.token, edits: [{ id: 'layout:one', label: title, operation: 'edit',
+    description: title, change: { ...values, action: 'layout', sizeDelta: [60, 20] } }] };
+  await open(instance, snapshot);
+  assert.equal(instance.node('save-layout').disabled, true);
+  const width = field(instance, 'fields', 'sizeDelta.0');
+  width.value = '40';
+  width.dispatch('change');
+  instance.node('approve').dispatch('click');
+  const clear = instance.current();
+  assert.equal(clear.params.arguments.operation, 'clear');
+  assert.equal(clear.params.arguments.id, 'layout:one');
+  await instance.deliver({ id: clear.id, result: { structuredContent: { token: snapshot.token, edits: [] } } });
+  assert.equal(instance.current().params.name, 'submit_stage5_review');
+  assert.equal(instance.current().params.arguments.decision, 'APPROVED');
+  assert.equal(instance.current().params.arguments.changes, undefined);
+  assert.equal(instance.current().params.arguments.feedback, undefined);
+});
+
 test('父级选择可移到根，恢复原父级后仍可确认', async () => {
   const instance = await panel();
   await open(instance, layout());
@@ -399,7 +489,7 @@ test('父级选择可移到根，恢复原父级后仍可确认', async () => {
   instance.node('parent').value = '';
   instance.node('parent').dispatch('change');
   assert.equal(instance.node('parent').value, '');
-  assert.equal(instance.node('approve').textContent, '提交修改意见');
+  assert.equal(instance.node('approve').textContent, '确认审阅');
   instance.node('parent').value = 'two';
   instance.node('parent').dispatch('change');
   assert.equal(instance.node('approve').disabled, false);
@@ -533,6 +623,40 @@ test('拆解卡只展示设计原图和交互编号，不加载独立编号图�
   assert.equal(instance.node('decomposition-detail').open, true);
 });
 
+test('背景预设固定居中，缩放双轴联动，切换到普通节点恢复拉伸选项', async () => {
+  const instance = await panel();
+  const snapshot = layout();
+  snapshot.v3.engine = 'phaser';
+  for (const node of snapshot.v3.nodes) Object.assign(node, {
+    anchoredPositionZ: 0, localEulerAngles: [0, 0, 0], localScale: [1, 1, 1],
+  });
+  const background = snapshot.v3.nodes.pop();
+  snapshot.v3.nodes.unshift({ ...background, parentId: null, role: 'background' });
+  await open(instance, snapshot);
+  const preset = instance.node('preset');
+  assert.equal(preset.value, 'center');
+  assert.equal(preset.disabled, true);
+  assert.match(instance.node('size-help').textContent, /居中.*等比覆盖/);
+  for (const key of ['anchorMin.0', 'anchorMax.1', 'pivot.0', 'anchoredPosition.1']) {
+    assert.equal(field(instance, 'fields', key).disabled, true);
+  }
+  preset.value = 'stretch-horizontal';
+  preset.dispatch('change');
+  assert.equal(preset.value, 'center');
+  const scale = field(instance, 'fields', 'localScale.1');
+  scale.value = '1.25';
+  scale.dispatch('change');
+  assert.equal(field(instance, 'fields', 'localScale.0').value, '1.25');
+  selectNode(instance, 'one');
+  assert.equal(preset.disabled, false);
+  preset.value = 'stretch';
+  preset.dispatch('change');
+  assert.equal(field(instance, 'fields', 'insetMin.0').disabled, false);
+  selectNode(instance, 'three');
+  assert.equal(preset.value, 'center');
+  assert.equal(field(instance, 'fields', 'localScale.1').value, '1.25');
+});
+
 test('Phaser 工作项共用 Rect Transform 编辑器，并交接边距与三轴变换', async () => {
   const instance = await panel();
   const snapshot = layout();
@@ -542,6 +666,11 @@ test('Phaser 工作项共用 Rect Transform 编辑器，并交接边距与三轴
   });
   await open(instance, snapshot);
   assert.equal(instance.node('layout-inspector-title').textContent, '界面布局变换');
+  // 窄栏和宽栏都使用精简轴名，读屏仍能区分旋转和缩放。
+  const rotation = field(instance, 'fields', 'localEulerAngles.2');
+  assert.equal(rotation.parentNode.textContent, 'Z');
+  assert.equal(rotation.getAttribute('aria-label'), 'Rotation Z');
+  assert.equal(field(instance, 'fields', 'localScale.2').getAttribute('aria-label'), 'Scale Z');
   assert.equal(instance.node('preset').value, 'center');
   assert.equal(field(instance, 'fields', 'sizeDelta.0').getAttribute('aria-label'), 'Width');
   instance.node('preset').value = 'stretch-horizontal';

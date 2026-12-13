@@ -42,6 +42,8 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 ## V1 确认方案
 
+先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)从原始需求发现隐含内容，按实际领域选读专项，完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。非视觉 MODULE 将结论写回现有实施方案，不要求视觉方案 JSON。
+
 执行者先按[阶段 5 模块方案拆解](../../app-creator-workflow/references/workflow.md#module-composition)明确当前对象及变体的组成。将确定的复用方式、可替换部分和例外写入相关条目的 `description`，将可观察的组合结果写入 `acceptance`，跨模块前置归入 `dependencies`。制作时共用模型或部件只影响资源交接；涉及运行时机制同时生效及裁决时，才写入下述 `rules.combinations`。送审前完成[语义去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)，同步合并后的引用，完整方案继续通过现有覆盖和冻结检查。
 
 拆解业务行为时，将模块职责、公开入口、输入输出与依赖方向写入相关条目。反推数据层后，用正常路径和关键失败路径核对权威状态写入者、失败恢复责任及可观察结果，把公开验收入口和预期写回同一方案的 `acceptance` 和 `command`。仍影响交付的取舍沿用 `rules.openQuestions`。
@@ -76,7 +78,13 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/references/module-entity-review.md#entity-review-finalization)核对当前回执和封存后的文件摘要。已有审阅记录时，清空本地实体不能跳过最终确认。
 
-`kind` 包括 `element`、`function`、`state`、`step`、`transition`、`progress`。属于当前模块的 UI、精灵、地块、二维背景与反馈等设计要素逐项用 `element` 登记，常驻或静态要素可独立于流程登记。`function` 登记 `trigger` 与 `resolution`，`transition` 登记 `fromStateId`、`toStateId` 和 `trigger`。每条流程登记实际适用的状态转换和进度，独立模式可以分别定义起点。生产总范围内本对象本批的状态、步骤和转换沿用原有 ID。
+`kind` 包括 `element`、`function`、`state`、`step`、`transition`、`progress`。属于当前模块的 UI、精灵、地块、二维背景与反馈等设计要素逐项用 `element` 登记，常驻或静态要素可独立于流程登记。`function` 登记 `trigger`、`resolution` 与 `design`，`transition` 登记 `fromStateId`、`toStateId` 和 `trigger`。每条流程登记实际适用的状态转换和进度，独立模式可以分别定义起点。生产总范围内本对象本批的状态、步骤和转换沿用原有 ID。
+
+每个 `function` 的 `design` 按[冲刺示例](../../app-domain-toolkit/references/module-design/examples/combat-scene.md)填写。冻结时校验以下字段，实际规则是否充分由执行者结合原需求判断。
+
+- `basis` 说明已确认来源或推导与推荐依据，`boundary` 写明关键边界及处理结果，`feedback` 写清使用者如何得知结果、下一步能做什么。均为非空文本。
+- `impacts` 为非空数组，沿用属性影响的 `{kind,id,effect}` 结构。每个使用该机制的流程至少命中一个本地 `state`、`step`、`transition` 或 `progress`，共用目标可以复用；适用时追加关联要素、机制及已登记的 `dependency`。用目标条目的验收和命令核对效果。
+- 有数值决定时登记非空 `parameters`，每项有机制内唯一 `id`、单位 `unit`、取值依据 `rationale`，并在有限数值 `value` 和文本公式 `formula` 之间选一。派生值或已有配置用公式引用来源，避免复制可变初值。没有数值时省略该数组。
 
 绑定生产总范围时，`transition` 两端必须与总范围中的定义一致，每个流程覆盖其业务步骤的适用状态，已有业务路径保留本对象的步骤顺序及回环。跨对象流程可在 `stateIds` 和 `initialStateIds` 引用总范围中其他对象的边界状态。本对象状态登记为本地 `state` 条目，边界状态由其对应对象负责设计和验收。
 
@@ -94,15 +102,25 @@ V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方�
 
 出稿前在现有 `designSummary` 和状态草图中说明各要素如何支撑操作与反馈，区分固定结构、模板和程序化内容。列出适用的生成条件、数量与位置范围、避让和边界表现。正式稿送审时标明各图对应的状态及样例条件。工坊回填、正式稿审阅和 V2 冻结按路径与 SHA-256 拦截已绑定全局候选原稿及相同内容的副本。稿件的玩法覆盖、构图和生成规则由执行者核对并交用户审阅。
 
-先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_app_workshop`（`review: "v2_sketch_review"`） 登记本轮草图。`referenceNotes` 可记录当前参考及采用规则，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_app_workshop`（`review: "stage5_review"`） 的 `formal-design` 卡片确认实际视觉稿。
+**先做状态草图。** 只读已冻结的 V1 模块方案，逐个状态列出操作、信息、反馈和切换条件，推导区域与相对位置。在 `designSummary` 说明关键区域的功能依据与变化。不得用设计稿、全局场景图、角色图、旧稿或原型截图反推草图。草图计划不填 `globalVisualBaselineRef`，不嵌入图片、设计文件、底图或其他来源字段。调用 `show_app_workshop`（`review: "v2_sketch_review"`） 登记本轮草图。`referenceNotes` 只记录文字规则，不能用参考图决定布局，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。按[多状态设计复用](../../app-creator-workflow/references/workflow.md#state-design-reuse)组织主体与差异，多状态时逐项核对并统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。通过出稿检查后，正式稿才应用全局基线的风格规则。出稿后用 `show_app_workshop`（`review: "stage5_review"`） 的 `formal-design` 卡片确认实际视觉稿。
 
-多状态正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`globalVisualBaselineRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出生产所需的显示定义。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。多状态正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
+多状态正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出生产所需的显示定义。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。多状态正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
 
 草图卡把多个显示状态中说明和位置相同的数字标签放在公共网格，其余标签放在当前状态的网格。修改或删除用编号对应的网格卡登记并统一提交。回写时依据目标稿的标签标识更新受影响区域，修改只替换 `label`，删除设置 `showLabel: false` 并保留区域坐标。
 
-草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。同一可见状态的多张草图使用相同的 `state`，核对已确认的可见状态都有对应草图。卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`，登记 `visual.displayPlanDraftRef` 和 `visual.displayPlanDraftRevision`。出稿以 `check-visual-draft` 的检查结果为准。
+<a id="v2-state-variants"></a>
 
-只交付空间规格的 `world-3d` 场景沿用无图空间合同。制作场景视角稿、HUD 或二维内容时，登记适用的状态草图。已有阶段 5 模块正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
+**主体与变体。** 草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,stateId,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。
+
+共用布局时，在主体草图上追加 `variants: [{stateId,state,difference,recoveryRequirement?}]`。每项 `difference` 必填，写清触发条件、变化的组件、输入限制、反馈和退出或恢复方式，不重复登记区域。例如待机稿的 `variants` 可填写 `[{"stateId":"loading","state":"加载中","difference":"点击开始后，原按钮显示加载进度并禁用，加载完成进入关卡。"}]`。仅明确设计的工程故障恢复操作需要在对应状态填写 `recoveryRequirement`，沿用 V1 的需求原文核对规则。
+
+主体和变体的 `stateId` 都必须逐字匹配当前 V1 方案 `entries` 中 `kind: "state"` 的 `id`，不能用草图名、步骤或稿件 ID 代替。每张草图内主体和各变体的 `stateId` 互不重复。同一状态有多个视图时，可跨草图沿用同一 `stateId`。
+
+每个显示标签 `state` 只对应一个 `stateId`，同一可见状态有多张草图时沿用同一标签。按全部主体和变体中不同的 `state` 标签数判断多状态。即使只有一张草图，或多个可见状态共用同一 `stateId`，只要有多个标签就必须确认整卡并绑定 `displayPlanReviewRef`。
+
+卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`，登记 `visual.displayPlanDraftRef` 和 `visual.displayPlanDraftRevision`。出稿以 `check-visual-draft` 的检查结果为准。
+
+二维草图的主体和变体合计覆盖本模块 V1 的全部 `state` 条目。`world-3d` 场景只登记适用的场景视角、HUD 或二维内容草图，其余状态通过空间合同和正式稿清单逐项核对。只交付空间规格时沿用无图空间合同。已有阶段 5 模块正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
 
 V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
 
@@ -112,7 +130,7 @@ V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于�
 
 若 V1 的一次 grilling 已登记 `module-design` 问题，继续使用原有 `grillingRef` 及其决定、方案和确认引用完成记录。V2–V5 新发现的问题通过已有变更或人工确认流程记录具体决定，不重新发起 grilling；未决定的影响范围保持阻断，独立工作继续。
 
-`visual.moduleDesignRef` 指向带摘要的设计清单，清单记录 `schemaVersion: "1.0"`、`workItemId`、`modulePlanRef`、`baselineRef` 和 `entries`。V1 `entries` 的全部要素、机制、状态、步骤、转换及进度沿用原有 `kind` 和 `id`。`rules.flows` 的每项用 `kind: "flow"` 和该流程的 `id` 登记，步骤及其顺序沿用冻结的 V1 方案。每项绑定已确认的 `targetRef: {path,sha256}`，同一份稿可以对应多项。Figma 图片路线还用 `designRef` 引用对应的可编辑节点快照。同一条目需要多张稿时，用 `additionalTargets` 数组登记其余目标的 `targetRef` 及适用的 `designRef`。V2 图片目标覆盖当前模块全部二维元素和必要状态，单张不能清楚容纳时拆分多张。3D 世界按[场景设计合同](world3d-scenes.md#world-camera-designs)使用空间、方向和适用状态规格，`worldViews` 按需登记。
+`visual.moduleDesignRef` 指向带摘要的设计清单，清单记录 `schemaVersion: "1.0"`、`workItemId`、`modulePlanRef`、`baselineRef` 和 `entries`。V1 `entries` 的全部要素、机制、状态、步骤、转换及进度沿用原有 `kind` 和 `id`。`rules.flows` 的每项用 `kind: "flow"` 和该流程的 `id` 登记，步骤及其顺序沿用冻结的 V1 方案。每项绑定已确认的 `targetRef: {path,sha256}`，同一份稿可以对应多项。Figma 图片路线还用 `designRef` 引用对应的可编辑节点快照。同一条目需要多张稿时，用 `additionalTargets` 数组登记其余目标的 `targetRef` 及适用的 `designRef`。逐张草图核对主体与全部变体对应的状态条目。各条目可以有独立目标，但在主目标和附加目标中必须共同指向至少一份已确认的实际稿。V2 图片目标覆盖当前模块全部二维元素和必要状态，单张不能清楚容纳时拆分多张。3D 世界按[场景设计合同](world3d-scenes.md#world-camera-designs)使用空间、方向和适用状态规格，`worldViews` 按需登记。
 
 `visual.moduleDesignReviewRef` 指向用户确认的记录，字段为 `schemaVersion: "1.0"`、`workItemId`、`stage: "V2"`、`decision: "approved"`、真实 `userMessageRef` 和与清单一致的 `subjectRef: {path,sha256}`。连续进度可用关键帧和变化规则表达，重复表现可引用共享规格。控制器进入 V3 前逐项核对冻结方案和已确认稿件，遗漏、重复、越界或未登记用途的目标均阻断推进。通过后固定 V2 快照，V3–V5 核对同一版本。设计表达及实际预览由用户人工核对。
 

@@ -66,7 +66,19 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
     if (!work.globalVisualBaselineRef) delete work.foundationVisualRef;
   }
   const oldEvidenceRoot = work.evidenceRoot;
+  // 普通整阶段返工不继承该阶段之后的审阅槽。单项重置会另按依赖保留。
+  if (work.reviewStageRoots) {
+    for (const stage of Object.keys(work.reviewStageRoots)) {
+      if (!work.visual || VISUAL_STAGES.indexOf(stage) >= VISUAL_STAGES.indexOf(work.visual.stage)) delete work.reviewStageRoots[stage];
+    }
+    if (!Object.keys(work.reviewStageRoots).length) delete work.reviewStageRoots;
+  }
   const invalidated = [...new Map(invalidatedRefs.map((item) => [item.path, item])).values()];
+  // 失效路径永久阻止复用。仅保存原先已冻结的控制器快照摘要，不能用返工后的文件补算。
+  for (const ref of [sourceWork.visual?.functionBaselineRef, sourceWork.visual?.moduleRuntimeRef]) {
+    const entry = ref?.path && invalidated.find((item) => item.path === ref.path);
+    if (entry && /^[a-f0-9]{64}$/.test(ref.sha256)) entry.sha256 = ref.sha256;
+  }
   work.returnRecord = { reason, affectedScope: affected, returnState, resolvedAt: null, invalidatedRefs: invalidated, evidenceRoot: oldEvidenceRoot };
   work.blockedRecord = null;
   work.invalidatedRefs = invalidated;

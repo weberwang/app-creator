@@ -34,6 +34,7 @@
           <section id="workshop-reset-result" hidden aria-label="重置预览">
             <h3>受影响阶段</h3>
             <ul id="workshop-reset-stages" class="workshop-reset-list"></ul>
+            <div id="workshop-reset-reviews"></div>
             <p id="workshop-reset-file-summary"></p>
             <ul id="workshop-reset-files" class="workshop-reset-list" hidden></ul>
             <ul id="workshop-reset-warnings" class="workshop-warning-list" hidden></ul>
@@ -98,7 +99,7 @@
     const root = document.getElementById('app-workshop');
     // 只替换阶段详情，审阅时仍可查看阶段进度并切换待办。
     const inlineReview = window.mountWorkshopInlineReview?.({ root: document.getElementById('workshop-preview'),
-      rawRequest, onClose: () => { void refresh(); } });
+      rawRequest, onClose: () => { void refresh(); }, onSettled: () => updates?.settled() });
     /** 统一定位重置控件，结果提示独立于可收起的表单。 */
     const resetField = (name) => document.getElementById('workshop-reset-' + name);
     const elements = {
@@ -232,12 +233,7 @@
       elements.stageReset.title = target ? `${target.stageLabel} · ${target.title}` : '';
     }
 
-    /** 全局数据冻结前可单卡返修，阶段 4 的工程及视觉继续使用阶段重置。 */
-    function canResetReview(review) {
-      return review?.resettable === true && (selectedStageId !== 'foundation-engineering' || review.kind === 'foundation-data');
-    }
-
-    /** 预览只展示服务端确定的阶段、文件与保留原因，不触发重置。 */
+    /** 各类审阅的可重置范围由服务端按当前依赖判断，预览不改写工作项。 */
     async function previewReset() {
       if (resetBusy) return;
       const reason = elements.resetReason.value.trim();
@@ -264,15 +260,15 @@
           || !Array.isArray(result.affectedStages)) {
           throw new Error('重置预览内容不完整，请重试。');
         }
-        resetToken = result.token;
-        elements.resetStages.replaceChildren();
-        for (const stage of result.affectedStages) elements.resetStages.append(makeElement('li', '', stage.label || stage.id));
+        renderTextList(elements.resetStages, result.affectedStages.map((stage) => stage.label || stage.id));
+        renderWorkshopResetReviews(resetField('reviews'), result, currentData, makeElement, reviewStatus);
         const files = Array.isArray(result.files) ? result.files : [];
         const willMove = files.some(({ action }) => action === 'delete');
-        elements.resetFileSummary.textContent = willMove ? '选中的可清理文件将移入恢复目录。' : '原审阅记录和项目文件均保留。';
+        elements.resetFileSummary.textContent = willMove ? '选中的可清理文件将移入恢复目录。' : '本次重置保留文件。后续推进时自动删除无引用的失效工作流文件，保留审阅历史和工程文件。';
         renderTextList(elements.resetFiles, files.map(({ path, action, reason }) =>
           `${action === 'delete' ? '移出' : '保留'} ${path}${reason ? `（${reason}）` : ''}`));
         renderTextList(elements.resetWarnings, result.warnings);
+        resetToken = result.token;
         elements.resetResult.hidden = false;
         elements.resetConfirm.textContent = willMove ? '确认重置并清理' : '确认重置';
         elements.resetConfirm.hidden = false;
@@ -427,7 +423,7 @@
       if (selected.recheck || (selected.openable && workshopReviewState(selected) === 'PENDING')) {
         renderWorkshopReviewAction(card, selected, selectedStageId, makeElement, selectStage, openPendingReview);
       }
-      if (canResetReview(selected)) {
+      if (selected.resettable === true) {
         const button = makeWorkshopModuleAction(makeElement, '重置此审阅', `重置${selected.title}`, () => openReset(selected));
         button.className = 'workshop-review-reset';
         button.disabled = resetBusy;
@@ -965,7 +961,8 @@
     root.hidden = false;
     observeWorkshopFlow(elements.flowScroll, revealSelectedStage);
     /** 避免重连打断用户的重置和手动导航。 */
-    const busy = () => inlineReview?.active || resetBusy || resetTarget || openingVersion !== -1 || elements.refresh.disabled;
+    const busy = (update) => (inlineReview?.blocksRefresh?.(update) ?? inlineReview?.active)
+      || resetBusy || resetTarget || openingVersion !== -1 || elements.refresh.disabled;
     updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, current: () => currentData,
       reconnect: (focus) => inlineReview?.reconnect?.(focus, openPendingReview, busy) });
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
@@ -982,7 +979,7 @@
         const { resetMode, resetWorkItemPath, reviewId } = initialSelection || {};
         if (!resetMode || selectedStageId !== initialStage) return;
         const target = resetMode === 'stage' ? stageResetTarget()
-          : activeReviews.find((review) => review.id === reviewId && canResetReview(review));
+          : activeReviews.find((review) => review.id === reviewId && review.resettable === true);
         if (target && target.workItemPath === resetWorkItemPath) {
           void openReset(target);
         } else {

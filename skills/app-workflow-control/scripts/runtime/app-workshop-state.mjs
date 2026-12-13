@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
-import { STAGES, STAGE_LABELS, TRANSITIONS, VERSION, VISUAL_STAGES, WORK_ITEM_TYPES, WORK_STAGES } from './constants.mjs';
-import { readJson, repoPath, WorkflowError } from './io.mjs';
+import { realpathSync } from 'node:fs';
+import { basename } from 'node:path';
+import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
+import { workshopStageFiles, workshopStageStamp } from './workshop-stage-files.mjs';
+import { repoPath, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
 import { inspectGameProject, isGameProject } from './game-project.mjs';
 import { inspectProductProject } from './product-stage-gates.mjs';
@@ -30,28 +31,6 @@ const VISUAL_DETAILS = Object.freeze({
   V5: ['完整实现与验收', '完成模块实现并验收本轮功能与体验。'],
 });
 
-/** 仅发现控制器默认目录下的直接工作项，不进入链接和隐藏文件。 */
-function findWorkItems(repo, warnings) {
-  const control = resolve(repo, '.workflow-control');
-  const directory = resolve(control, 'work-items');
-  for (const path of [control, directory]) {
-    if (!existsSync(path)) return [];
-    const info = lstatSync(path);
-    if (info.isSymbolicLink() || !info.isDirectory()) {
-      warnings.push('工作项目录不是普通目录，未自动扫描。');
-      return [];
-    }
-  }
-  try {
-    return readdirSync(directory, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && entry.name.endsWith('.json'))
-      .map((entry) => `.workflow-control/work-items/${entry.name}`);
-  } catch (error) {
-    warnings.push(`工作项目录无法读取：${error.message}`);
-    return [];
-  }
-}
-
 /** 与推进共用材料校验。只标记已提交的阶段，合法中途进入的项目不补造历史。 */
 export function inspectStageHistory(repo, work) {
   if (work.workItemType !== 'PROJECT') return { completedStageIds: [] };
@@ -62,48 +41,19 @@ export function inspectStageHistory(repo, work) {
   return { completedStageIds, ...(staleStageIds.length && { staleStageIds }) };
 }
 
-/**
- * 只统计工作项文件本身，收到变更事件时无需读取正文、审阅材料和图件。
- * 文件身份参与摘要，原子替换、同阶段重置和工作项增删都能触发刷新。
- */
-function stageIndex(repo, selectedPath, warnings) {
-  const paths = findWorkItems(repo, warnings);
-  if (selectedPath && !paths.includes(selectedPath)) paths.push(selectedPath);
-  const files = new Map();
-  const hash = createHash('sha256');
-  for (const path of paths.sort()) {
-    let file;
-    try { file = lstatSync(resolve(repo, path)); }
-    catch { /* 文件刚被移除时仍记录路径，后续事件以目录内的最新结果为准。 */ }
-    files.set(path, file);
-    hash.update(JSON.stringify([path, file?.ino, file?.size, file?.mtimeMs, file?.ctimeMs]));
-  }
-  return { files, stageStamp: hash.digest('hex') };
-}
-
 /** 只接受原卡在服务端已验证的目录；自定义工作项每次都要重新检查路径边界。 */
 export function readWorkshopStageStamp(dashboard) {
   const repo = dashboard.project.path;
   const selectedPath = dashboard.selection === 'selected' ? repoPath(repo, dashboard.current.path, '工作项路径').relative : null;
-  return stageIndex(repo, selectedPath, []).stageStamp;
+  return workshopStageStamp(repo, workshopStageFiles(repo, selectedPath));
 }
 
 /** 显式路径也走控制器相同的项目边界检查。 */
-function itemSnapshot(repo, path, file) {
+function itemSnapshot(repo, path, { file, work }) {
   const target = repoPath(repo, path, '工作项路径');
   if (!target.relative.toLowerCase().endsWith('.json')) throw new WorkflowError('工作项路径必须指向 JSON 文件');
   if (!file || file.isSymbolicLink() || !file.isFile()) throw new WorkflowError('工作项不是普通文件');
-  let work;
-  try {
-    work = readJson(repo, target.relative, '工作项');
-    if (work?.schemaVersion !== VERSION || !WORK_ITEM_TYPES.includes(work.workItemType)
-      || !WORK_STAGES.includes(work.stageId) || !Object.hasOwn(TRANSITIONS, work.globalState)
-      || [work.workItemId, work.projectId, work.objective].some((field) => typeof field !== 'string' || !field.trim())
-      || (work.visual && !VISUAL_STAGES.includes(work.visual.stage))) throw new WorkflowError('工作项身份或状态无效');
-  } catch {
-    // 避免手填非工作项 JSON 时将解析错误中的文件片段回显给界面。
-    throw new WorkflowError('工作项无法读取或格式不符合控制器规范');
-  }
+  if (!work) throw new WorkflowError('工作项无法读取或格式不符合控制器规范');
   // 项目重置后可能仍停留在同一阶段和状态。入口沿用送审时的版本，其他工作项按证据目录区分轮次。
   const basis = work.workItemType === 'PROJECT'
     ? work.revision - Number(work.globalState === 'BLOCKED') : work.evidenceRoot;
@@ -153,11 +103,12 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   const warnings = [];
   // 自定义路径必须显式选择，并由控制器校验边界和内容。
   const selectedPath = workItemPath === undefined ? null : repoPath(repo, workItemPath, '工作项路径').relative;
-  const { files, stageStamp } = stageIndex(repo, selectedPath, warnings);
+  const files = workshopStageFiles(repo, selectedPath, warnings);
+  const stageStamp = workshopStageStamp(repo, files);
   const items = [];
-  for (const [path, file] of files) {
+  for (const [path, entry] of files) {
     try {
-      items.push(itemSnapshot(repo, path, file));
+      items.push(itemSnapshot(repo, path, entry));
     } catch (error) {
       if (path === selectedPath) throw error;
       warnings.push(`无法读取工作项 ${path}：${error.message}`);

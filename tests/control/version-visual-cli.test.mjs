@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { initializeWork, completeUnit, inspectFunctionSource, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertModuleRuntimeCoverage } from '../../skills/app-workflow-control/scripts/runtime/module-plan.mjs';
+import { validateProductionBatchEvidence } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
 import { confirmDisplayPlanFixture, createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, bindEvidence, putFoundationDataFixture } from './controller-fixture.mjs';
 import { attachFigmaBaselineFixture } from './figma-app-fixture.mjs';
 import { writeSingleDomainFixture } from './single-domain-fixture.mjs';
@@ -153,7 +154,7 @@ async function makeV2(repo, workPath, plan) {
   return { design, saveDesign, decompositionRef, designWork: work };
 }
 
-test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收', async (t) => {
+test('控制器以已确认的基线和共用模块稿贯通 V1 至 V5 并逐态验收', async (t) => {
   const { repo, workPath } = await createFixture({ id: 'module', stack: 'flutter', type: 'PAGE' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   let work = await readWork(repo, workPath);
@@ -288,6 +289,10 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
   assert.equal(checkVisualDraft(repo, workPath).status, 0);
   const displayPlan = await readWork(repo, display.planPath);
   displayPlan.entities[0].fields[0].meaning = '修改后的当前状态';
+  // 两个业务状态共用一个 Figma 目标，后续仅需一套节点、拆解确认及生产合同。
+  const working = displayPlan.sketches.pop();
+  displayPlan.sketches[0].variants = [{ stateId: working.stateId, state: working.state,
+    difference: '提交后原按钮显示进度，处理期间禁用重复操作，处理结束恢复' }];
   await putJson(repo, display.planPath, displayPlan);
   assert.notEqual(checkVisualDraft(repo, workPath).status, 0);
   review.targetSha256 = (await frozenReview(repo, display.planPath)).sha256;
@@ -434,6 +439,13 @@ test('控制器以已确认的基线和模块稿贯通 V1 至 V5 并完成验收
   const v5Manifest = JSON.parse(await readFile(resolve(repo, work.evidenceRef.path), 'utf8'));
   v5Manifest.items.push({ category: 'tests', status: 'PASS', path: v5Output }, { category: 'production-coverage', status: 'PASS', path: coveragePath });
   await putJson(repo, work.evidenceRef.path, v5Manifest);
+  // 主体通过不能替代同组状态的验收，保留转换但删除目标状态也必须被拒绝。
+  const coverage = await readWork(repo, coveragePath);
+  coverage.cases[1].stateIds = ['ready'];
+  await putJson(repo, coveragePath, coverage);
+  assert.throws(() => validateProductionBatchEvidence(repo, work, v5Manifest), /状态覆盖与冻结范围不一致/);
+  coverage.cases[1].stateIds.push('working');
+  await putJson(repo, coveragePath, coverage);
   await transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} });
   await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: {} });
   const completed = await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });

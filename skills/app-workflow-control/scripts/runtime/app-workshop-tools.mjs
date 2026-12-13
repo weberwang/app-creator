@@ -104,7 +104,7 @@ export const appWorkshopTools = [
   {
     name: PREVIEW_REVIEW_RESET,
     title: '预览重置指定审阅',
-    description: '按所选审阅的标识预览单卡重置范围，保留原审阅文件和其他卡片结果。',
+    description: '按当前审阅的真实依赖预览需重新确认的下游审阅和工作项，保留历史及无关决定。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'workItemPath', 'reviewId', 'reason'], additionalProperties: false,
       properties: {

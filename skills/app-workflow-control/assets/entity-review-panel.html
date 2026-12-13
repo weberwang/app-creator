@@ -62,7 +62,7 @@
     </section>
     <section id="final-section" class="final" hidden>
       <div class="actions">
-        <button id="finalize" type="button">确认</button>
+        <button id="finalize" type="button">确认审阅</button>
       </div>
       <p id="final-note" class="meta"></p>
     </section>
@@ -353,7 +353,7 @@
         || entityReview.hasAdditionDraft(item)).map(({ key }) => key));
       entityReview.syncDelete({ entity: selectedEntity(), busy, frozen: finalized, fieldDrafts });
       renderTabs(entities || [], finalized, draftKeys);
-      elements.finalize.textContent = continueFailed && finalized ? '继续处理' : '确认';
+      elements.finalize.textContent = continueFailed && finalized ? '继续处理' : '确认审阅';
       elements.finalize.hidden = finalized ? !continueFailed
         : currentState.reviewScope === 'global' && !all.length && !canFinalize && !pendingCount;
       elements.finalize.disabled = busy || (finalized ? !continueFailed : draftKeys.size > 0 || (!pendingCount && !canFinalize));

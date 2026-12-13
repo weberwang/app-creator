@@ -21,7 +21,8 @@ const DETAIL_FIELDS = new Set([
   'styleId', 'presentationId', 'paletteId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
   'components', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',
-  'state', 'viewport', 'regions', 'showLabel', 'number', 'common', 'targets', 'sketchId', 'regionIndex', 'bounds',
+  // 保留用户在草图卡看到的 V1 状态标识，便于复查同名画面实际依据的状态。
+  'state', 'stateId', 'variants', 'difference', 'viewport', 'regions', 'showLabel', 'number', 'common', 'targets', 'sketchId', 'regionIndex', 'bounds',
   'canvas', 'nodes', 'engine', 'elements', 'design', 'itemId', 'noElementsReason', 'parentId', 'anchorMin',
   'anchorMax', 'pivot', 'anchoredPosition', 'sizeDelta', 'anchoredPositionZ', 'localEulerAngles', 'localScale',
   'x', 'y', 'z', 'width', 'height', 'offset', 'target', 'fps', 'loop', 'frames', 'anchor', 'durationMs', 'rotationSupported',

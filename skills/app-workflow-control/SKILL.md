@@ -5,9 +5,11 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 # 统一工作流控制面
 
-Codex 若提供 `read_workshop`，文档和交接中的查询名按该工具的 `query` 枚举传入，其他参数仍放在同一层。例如读取游戏风格用 `query: "read_stage4_style_review"` 并传项目、工作项和方案路径。普通回复、查询和进度汇报不开卡。每轮仅首次需要展示时用 `show_app_workshop`。已有卡需更新或送审时改用 `refresh_app_workshop` 刷新一次，沿用下文各用途的平铺参数。仅用户明确要求再次打开时传 `reopen: true` 给展示工具。
+Codex 提供 `read_workshop` 时，查询名传给 `query`，其他参数平铺。例如 `query: "read_stage4_style_review"` 同传项目、工作项和方案路径。普通回复、查询和进度汇报不开卡。每轮仅首次展示用 `show_app_workshop`，已有卡更新或送审只用一次 `refresh_app_workshop`，参数平铺。仅用户明确要求重开时用前者传 `reopen: true`。
 
 ## 状态和边界
+
+阶段 5 按[模块设计](../app-domain-toolkit/references/module-design/overview.md)核对方案。默认由 AI 判断[多状态设计复用](../app-creator-workflow/references/workflow.md#state-design-reuse)，草图按[主体与变体](references/version-visual-gate.md#v2-state-variants)登记。
 
 - 控制器是[研发阶段与平台接入](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据的权威。PROJECT 承担立项、需求与基础基线，MODULE 承担功能，INTEGRATION 的 `feature` 对应跨模块集成、`final` 对应整体验收。阶段 8 复用 RELEASE 工作项，实际上线须单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。
@@ -28,12 +30,12 @@ Codex 若提供 `read_workshop`，文档和交接中的查询名按该工具的 
 - 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
 - 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。
 - 已登记 PROJECT 的正式页面、场景及显示层在初始化前按[生产范围](../app-domain-toolkit/references/incremental-production.md)确定本版全部必要对象和行为，传入 `--production-scope` 及 `--production-batch`。最终集成沿用同一范围，不传批次。Node.js 无视觉模块沿用服务端冻结交付清单。
-- 阶段 4、6、7 需要人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_app_workshop`（`review: "workflow_evidence_review"`） 分组展示实际证据，统一确认后读取整卡决定。继续按对应阶段的验证和放行规则推进。
+- 阶段 4、6、7 人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_app_workshop`（`review: "workflow_evidence_review"`）分组展示证据，统一确认后读取整卡决定，按阶段验证和放行。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
-- 在 Codex 工坊按阶段查看审阅结果，直接在卡内编辑和保存，或按[审阅重置规范](references/workshop-stage-reset.md)在总览重置指定审阅。任务阶段回退也先预览失效范围和文件，仅移动本次确认中明确选中且通过核对的文件，保留恢复清单。
-- 对已明确归属的工作项文件需要记录修改前后版本或撤回指定改动时，按[工作项文件版本恢复](references/work-item-changes.md)先冻结文件、预览冲突，再处理选定文件和中断恢复。
+- Codex 工坊可按阶段查看结果、在卡内编辑保存或按[审阅重置规范](references/workshop-stage-reset.md)在总览重置指定审阅。阶段回退先预览范围，仅将勾选并核实的文件移入恢复目录。推进成功后可清理无引用的失效决定、作废的控制器快照和已登记的过期临时稿，保留审阅历史、工程文件和在用材料。
+- 已明确归属的文件按[工作项文件版本恢复](references/work-item-changes.md)记录版本或撤回指定改动。先冻结文件、预览冲突，再处理选定文件和中断恢复。
 - 在本机 Orca 聊天使用 `app-creator-workshop-orca` 原生服务送审或展示总览，按[Orca 聊天审阅](references/stage5-review-cards.md#orca-聊天审阅)打开右侧工坊并绑定原聊天。等待用户在面板确认，收到回传后读回真实审阅决定。
-- 从零游戏项目的阶段 1–3、人工确认和回退按[游戏项目阶段](references/game-project-stages.md)执行，后续工作项绑定相同项目及架构模板。每次触发工作流后最终答复末行只写一行进度，例如 `进度 5/V1·待确认`。非视觉省略 V，发布用 `发布`。优先复用已知状态或 `metadata.progress`，未知时仅调用一次 `status --progress`，仍未知写 `进度 未登记`。纯查询未触发工作流时省略。
+- 新游戏的阶段 1–3、人工确认和回退按[游戏项目阶段](references/game-project-stages.md)执行，后续工作项绑定相同项目及架构模板。触发工作流后，最终答复末行写进度，例如 `进度 5/V1·待确认`。非视觉省略 V，发布用 `发布`。复用已知状态或 `metadata.progress`，未知仅查一次 `status --progress`，仍未知写 `进度 未登记`。纯查询省略。
 
 ## CLI
 

@@ -105,13 +105,13 @@
 
 ## 送审与冻结
 
-清单有实体时，调用 `show_app_workshop`（`review: "stage4_global_entities"`），传入项目相对的 FOUNDATION `workItemPath`，宿主工作目录不同时另传 `projectPath`。切换标签查看实体简要说明和属性表。可修改或删除表中的属性，在表下用自然语言保存新增属性请求，或删除当前实体。点「确认」交接待回写的请求，回写前可撤销。复核更新后的清单后再次确认。审阅过程保存在同一证据目录的 `global-data-review.json`。
+清单有实体时，调用 `show_app_workshop`（`review: "stage4_global_entities"`），传入项目相对的 FOUNDATION `workItemPath`，宿主工作目录不同时另传 `projectPath`。切换标签查看实体简要说明和属性表。可修改或删除表中的属性，在表下用自然语言保存新增属性请求，或删除当前实体。点「确认审阅」交接待回写的请求，回写前可撤销。复核更新后的清单后再次确认。审阅过程保存在同一证据目录的 `global-data-review.json`。
 
 删除全局实体沿用 [D19 实体删除的影响分析与职责迁移](../../app-creator-workflow/references/module-entity-review.md#entity-deletion-impact)。首次确认后列出设计、验收、所有者和各消费模块受影响的功能，逐项写明原职责由哪里接手。用 `prepare_v1_entity_deletion` 登记影响方案，关联 `checkedFlows` 时使用 `entries` 中的 `{ "kind": "flow", "id": "<流程 ID>" }`。用户在原卡确认影响计划后才变更清单和消费方引用。回写后复核保留实体的 `verification` 和各模块的共享引用，保留仍在使用的走查流程及验收。
 
 全局属性变更按 [D18 属性变更与影响判定](../../app-creator-workflow/references/module-entity-review.md#entity-field-changes)核对原字段及所有实际消费者，更新清单和受影响的走查流程，逐条结清请求后重新确认。当前清单没有实体且已写明理由时，首次无需实体终审。已有审阅反馈时仍要结清并按审阅流程处理。
 
-FOUNDATION 正式进入实施时，控制器核对清单身份、流程、实体及适用的统一确认，并将当前清单作为 `globalDataRef` 冻结。尚未冻结的全局实体决定可以从工作流预览中单卡重置。冻结后需要改变共享契约时，让 FOUNDATION 通过 `RETURN --affected-scope global-data` 回到 `PROPOSAL`，重新走查、审阅并冻结；整阶段回退也清除该阶段的全局数据基线。普通工程返修可以复用仍有效的契约，阶段 4 风格审阅按自己的记录处理。
+FOUNDATION 正式进入实施时，控制器核对清单身份、流程、实体及适用的统一确认，并将当前清单作为 `globalDataRef` 冻结。全局实体通过「重置此审阅」预览[下游影响](workshop-stage-reset.md)。冻结后会保留原合同，将草案和审计记录带入新轮次，基础工程回到返工状态，使用该契约的模块按影响范围重新确认。普通工程返修复用仍有效的契约，独立的风格审阅继续有效。
 
 ## 阶段 5 模块引用
 

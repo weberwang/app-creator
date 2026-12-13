@@ -141,7 +141,7 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   assert.match(instance.getNode('visual-checks').textContent, /只看颜色效果和场景氛围/u);
   assert.doesNotMatch(instance.getNode('visual-checks').textContent, /角色|图标|数值/u);
   instance.getNode('selection').dispatch('change');
-  assert.equal(instance.getNode('approve').textContent, '确认所选草图');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'APPROVED');
   assert.equal(instance.current().params.arguments.selectedId, 'one');
@@ -153,7 +153,7 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   revision.getNode('selection').dispatch('change');
   revision.getNode('feedback').value = '调整画面的色彩';
   revision.getNode('feedback').dispatch('input');
-  assert.equal(revision.getNode('approve').textContent, '提交修改意见');
+  assert.equal(revision.getNode('approve').textContent, '确认审阅');
   revision.getNode('approve').dispatch('click');
   assert.equal(revision.current().params.arguments.decision, 'REJECTED');
   assert.equal(revision.current().params.arguments.selectedId, 'two');
@@ -163,7 +163,7 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   await open(retry, sample({ stage: '4', kind: 'global-style-sketches', hasCharacters: true }));
   retry.getNode('feedback').value = '重新制作三张草图';
   retry.getNode('feedback').dispatch('input');
-  assert.equal(retry.getNode('approve').textContent, '提交修改意见');
+  assert.equal(retry.getNode('approve').textContent, '确认审阅');
   retry.getNode('approve').dispatch('click');
   assert.equal(retry.current().params.arguments.decision, 'REJECTED');
   assert.equal(retry.current().params.arguments.selectedId, undefined);
@@ -178,7 +178,7 @@ test('阶段 4 角色卡可整组确认或在原卡修改', async () => {
     ['已完成', '已完成', '进行中']);
   assert.equal(instance.getNode('visual-checks').hidden, false);
   assert.equal(instance.getNode('selection-label').hidden, true);
-  assert.equal(instance.getNode('approve').textContent, '确认角色设定');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   assert.match(instance.getNode('visual-checks').textContent, /游戏文档.*角色是否齐全.*全身.*画风.*草图一致.*修改意见/u);
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'APPROVED');
@@ -188,7 +188,7 @@ test('阶段 4 角色卡可整组确认或在原卡修改', async () => {
   await open(revision, state);
   revision.getNode('feedback').value = '提高主角辨识度';
   revision.getNode('feedback').dispatch('input');
-  assert.equal(revision.getNode('approve').textContent, '提交修改意见');
+  assert.equal(revision.getNode('approve').textContent, '确认审阅');
   revision.getNode('approve').dispatch('click');
   assert.equal(revision.current().params.arguments.decision, 'REJECTED');
   assert.equal(revision.current().params.arguments.feedback, '提高主角辨识度');
@@ -307,7 +307,7 @@ test('并列审阅项独立保存修改与删除后统一提交', async () => {
   assert.equal(secondCall.params.arguments.operation, 'delete');
   const deleted = { id: 'two', label: '状态二', operation: 'delete' };
   await instance.deliver({ id: secondCall.id, result: { structuredContent: { token: state.tabReview.token, edits: [edit, deleted] } } });
-  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   const submit = instance.current();
   assert.equal(submit.params.name, 'submit_stage5_review');
@@ -732,7 +732,7 @@ test('整卡按钮随修改意见切换，提交失败后保留意见并允许�
   assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('feedback').value = '请调整标题位置';
   instance.getNode('feedback').dispatch('input');
-  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
   assert.equal(first.params.arguments.feedback, '请调整标题位置');

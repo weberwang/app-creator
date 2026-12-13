@@ -23,7 +23,7 @@
 没有具体设定时，先按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套原创玩法与题材构想，直接用本卡供用户检查和修改。
 
 1. 在当前游戏 PROJECT 的阶段 1，调用 `show_app_workshop`（`review: "stage1_concept_review"`），传入 `workItemPath` 和包含玩法、题材与核心吸引力的 `conceptText`。已有正式文件可改用 `conceptPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文。
-2. 用户可在方案下方填写修改说明，再点「确认」。填写说明时提交修改，留空时确认构想。决定保存后，插件自动通知当前对话，用 `read_stage1_concept_review` 读取结果。用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
+2. 用户可在方案下方填写修改说明，再点「确认审阅」。填写说明时提交修改，留空时确认构想。决定保存后，插件自动通知当前对话，用 `read_stage1_concept_review` 读取结果。用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
 3. Grilling 实质改变构想时，保留初次确认，直接用同一卡片入口送审修订正文。将最终卡片的 `approval` 写入 `finalApproval`。提交 `game-stage` 时用首次确认的 `userMessageRef` 填写 `grillingAfterUserMessageRef`，并附上已关闭的 Grilling 记录。只有阶段记录校验通过后才推进到阶段 2。
 
 走查后的关键决定可从同一工具用 `kind: "critical-decisions"` 和 `conceptText` 送审。已讨论的实际问题、选项及影响写到决定稿；该审阅有独立版本及记载。把真实决定用于原有 Grilling 记录的收口。
@@ -34,7 +34,7 @@
 
 游戏的每项 GDD 决定和非游戏的每项 PRD 决定均绑定本版盈利模式卡片。更换盈利模式决定后，重新分组确认 GDD 或 PRD，游戏还须重新确认完整循环试玩。只调整其他产品内容时仍可沿用未变的盈利决定。
 
-阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染说明。有修改时在方案下方填写意见后点「确认」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
+阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染说明。有修改时在方案下方填写意见后点「确认审阅」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
 缺少具体产品设计时，以已确认构想和实际范围为依据，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)交付一套 GDD 设计。在同一工坊按下列顺序送审。
 
@@ -93,14 +93,14 @@
 游戏未指定具体技术路线时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)将已确认 GDD、试玩结果、固定架构模板和平台约束落实为一套推荐技术方案，通过本卡审阅。
 
 1. 走查代表玩家路径和适用异常，把模块职责、接口、共享状态归属、运行与显示、风险预算及交接写入实际 UTF-8 技术方案。用 `show_app_workshop`（`review: "stage3_review"`） 送审，传入项目相对路径 `workItemPath` 和 `architecturePath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文，并展示当前固定架构模板版本。
-2. 用户点击「确认」保存本轮决定后，插件自动通知当前对话。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案路径与摘要、关联审阅材料和本栈模板，依据变化时重新确认。
+2. 用户点击「确认审阅」保存本轮决定后，插件自动通知当前对话。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案路径与摘要、关联审阅材料和本栈模板，依据变化时重新确认。
 3. 把工具返回的完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`。通过 `game-stage` 提交并核对确认记录，阶段 3 完成后进入基础工程。
 
 游戏和非游戏项目涉及跨模块、客户端与服务端、异步调用或共享状态等需要解释的技术交接时，在技术方案中输出[设计图](#project-review-diagrams)。按实际要确认的问题选择架构图或时序图，标明实际参与方、调用方向、数据权威与适用失败恢复。技术方案原卡直接展示设计图，与正文一并确认。
 
 技术方案先确认共享数据的归属、写入边界和影响架构的取舍，日常字段细化在阶段 4 完成。按 [D08 全局共享实体归属](../../app-creator-workflow/references/workflow.md#shared-entity-ownership)沿本期流程指出权威所有者、实际消费者和交接时点。确有需要提前确认的实体或字段时，可用链接名「全局数据实体草案」关联同项目的相对 JSON 路径，清单格式沿用[全局数据实体](foundation-data.md)。正文下方的修改说明随当前章节保留，切换页签后仍可继续填写。数据章节按实体展示简要说明和属性表。可在表内修改或删除属性，也可在表下点击「新增属性」，用自然语言说明所需数据和用途后保存请求。已保存的操作可在回写前撤销。
 
-从实体表下申请删除后，首次「确认」只请求影响分析。用原卡令牌调用 `read_stage3_entity_deletions`，根据技术方案正文和全局数据草案核对功能、设计、验收和消费方。用 `prepare_stage3_entity_deletion` 逐个登记影响、关联条目和接手方式，等待用户刷新原卡并点击「确认删除影响计划」。整卡提交后回读 `deletionPlans`，按已确认的接手方案修改正文、草案和引用，再送审。依据 `approval.cancelImpactIds` 移除明确取消功能的专属设计与验收，继续保留其余功能。阶段 4 以基础工程的全局实体卡确认并冻结正式清单。
+从实体表下申请删除后，首次「确认审阅」只请求影响分析。用原卡令牌调用 `read_stage3_entity_deletions`，根据技术方案正文和全局数据草案核对功能、设计、验收和消费方。用 `prepare_stage3_entity_deletion` 逐个登记影响、关联条目和接手方式，等待用户刷新原卡并在删除影响计划下点击「确认审阅」。整卡提交后回读 `deletionPlans`，按已确认的接手方案修改正文、草案和引用，再送审。依据 `approval.cancelImpactIds` 移除明确取消功能的专属设计与验收，继续保留其余功能。阶段 4 以基础工程的全局实体卡确认并冻结正式清单。
 
 <a id="project-review-diagrams"></a>
 

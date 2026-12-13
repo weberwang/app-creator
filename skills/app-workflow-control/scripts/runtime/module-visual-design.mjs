@@ -212,6 +212,19 @@ function assertWorldSupplementalDesigns(repo, work, contract, design) {
   }
 }
 
+/** 同组状态必须共同指向一份实际稿件。允许附加独立视图，不能只靠各自不同的目标满足覆盖。 */
+function assertSharedStateTargets(repo, visual, stateTargets) {
+  if (!visual.displayPlanDraftRef || stateTargets.size < 2) return;
+  const draft = frozenJson(repo, visual.displayPlanDraftRef, 'V2 状态草图');
+  for (const sketch of draft.sketches ?? []) {
+    if (!sketch.variants?.length) continue;
+    // 必须全组有交集，避免主体分别与两个状态共用不同稿件时误算为一组。
+    const common = [...(stateTargets.get(sketch.stateId) ?? [])].some((target) =>
+      sketch.variants.every(({ stateId }) => stateTargets.get(stateId)?.has(target)));
+    if (!common) throw new WorkflowError(`V2 共用草图 ${sketch.id} 的主体和差异状态须绑定至少一份共同的正式稿`);
+  }
+}
+
 /** V2 的模块稿按冻结的 V1 要素、机制、状态和流程逐项核对并绑定用户确认。 */
 export function assertModuleVisualDesign(repo, work, plan) {
   const visual = work.visual;
@@ -238,6 +251,7 @@ export function assertModuleVisualDesign(repo, work, plan) {
   const designs = approvedDesigns(repo, work, worldContract, design);
   if (!designs.length) throw new WorkflowError('V2 尚无已确认的设计目标');
   const usedDesigns = new Set();
+  const stateTargets = new Map();
   for (const item of design.entries) {
     const key = JSON.stringify([item?.kind, item?.id]);
     if (!pending.delete(key)) throw new WorkflowError(`模块设计稿条目重复或超出 V1 模块方案：${key}`);
@@ -247,6 +261,7 @@ export function assertModuleVisualDesign(repo, work, plan) {
     }
     // 同一条目可以跨多张确认稿表达，仍只占据 V1 清单中的一个位置。
     const usedByItem = new Set();
+    const bindings = item.kind === 'state' ? new Set() : null;
     for (const target of moduleDesignTargets(item)) {
       productionIdentity(repo, target?.targetRef, '模块设计目标');
       if (target.designRef !== undefined) productionIdentity(repo, target.designRef, '模块状态设计');
@@ -260,10 +275,14 @@ export function assertModuleVisualDesign(repo, work, plan) {
       for (const candidate of matches) {
         usedByItem.add(candidate);
         usedDesigns.add(candidate);
+        // Figma 按已匹配的节点稿区分。三维方向和空间可跨状态共用，实际状态设计由独立工件标识。
+        bindings?.add(candidate.world ? fileIdentityKey(repo, target.designRef.path) : candidate);
       }
     }
+    if (bindings) stateTargets.set(item.id, bindings);
   }
   if (pending.size) throw new WorkflowError(`V2 模块设计稿遗漏 V1 条目：${[...pending.values()].join('、')}`);
+  assertSharedStateTargets(repo, visual, stateTargets);
   // 逐目标反查清单，避免确认了额外状态稿却没有交接任何适用项目。
   const unused = designs.filter((candidate) => !usedDesigns.has(candidate));
   if (unused.length) throw new WorkflowError(`V2 已确认的设计稿未登记模块方案用途：${unused.map(({ targetRef }) => targetRef.path).join('、')}`);

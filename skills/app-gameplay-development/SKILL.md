@@ -9,7 +9,7 @@ description: "按已确认的玩法规则实现游戏状态、输入响应、实
 
 闯关游戏按[关卡分批生产](../app-domain-toolkit/references/level-assembly.md#level-batches)交付正式玩法系统、生产能力和首批关卡，纯数据扩关沿用已验收场景。大场景与长流程按[分批生产](../app-domain-toolkit/references/incremental-production.md#game-progression)关联区域、玩法状态和连续操作的用例，逐批验证路径与邻区衔接，最终重验完整路径及状态转移。
 
-将批准的玩法规则转成权威、可读、可测试的游戏状态与事件行为，保持输入、判定、反馈和存档之间一致。
+V1 先按[玩法类型](../app-domain-toolkit/references/module-design/game-types/index.md)组合适用专项，再沿[具体机制](../app-domain-toolkit/references/module-design/mechanisms/index.md)补齐隐含规则、参数、操作与显示。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 
@@ -21,7 +21,7 @@ description: "按已确认的玩法规则实现游戏状态、输入响应、实
 
 按[正式游戏方案](../app-creator-workflow/references/workflow.md#game-module-implementation)实现本批场景和关卡，不受稿件取景限制。致命错误只做防错和测试。
 
-视觉模块在 V1 按本轮规格、玩法、模式、内容和配置确定适用机制及变体、可达状态与转换、流程进度和生命周期。检查同流程机制组合的触发、互斥、优先级与结果，明确状态所有权、存档／恢复、玩家可感知的反馈和可复现验收预期。已有规则直接写入方案，实质歧义用 [grilling](../grilling/SKILL.md) 澄清并更新产品资料；按[模块阶段门禁](../app-workflow-control/references/version-visual-gate.md#v1-确认方案)覆盖后进入 V2。按风险验证关键机制。V2 基于阶段 4 全局方向生成并确认覆盖本批适用状态和进度的设计稿；V5 实现本批约定功能与反馈并在实际宿主验收。
+视觉模块按本批模式、内容和配置确定机制变体、可达状态与转换、流程进度和生命周期。核对同流程机制组合的触发、互斥、优先级与结果，明确状态归属、存档恢复、可感知反馈和可复现验收预期。沿用已定规则，实质歧义用 [grilling](../grilling/SKILL.md) 澄清并更新产品资料。按风险验证关键机制，通过[模块阶段门禁](../app-workflow-control/references/version-visual-gate.md#v1-确认方案)后进入 V2。V2 沿阶段 4 方向出稿并确认本批状态和进度，V5 完成功能与反馈并在实际宿主验收。
 
 1. 先定位玩法状态的唯一权威来源、输入入口、场景生命周期、存档接口和既有事件总线，复用已存在的实体与组件。按[稳定机制与内容装配](../app-creator-workflow/references/readable-functional-prototype.md#mechanism-content-assembly)区分规则组件、配置驱动内容与固定制作部分，先实现本批必要机制及数据消费，再接入正式表现，不等待图片拆解后逐关重建玩法或固定实例布局。
 2. 把规则写成状态表或前置条件—动作—结果：明确合法状态、边界数值、顺序、取消/重复输入及同时事件的优先级。

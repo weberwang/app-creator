@@ -17,7 +17,7 @@ function hasText(value) {
 /** 明确待定规则使用原有拷问流程，已有依据直接记录规则。 */
 function requireRuleText(value, label) {
   if (!hasText(value) || /^(?:(?:待定|未定|不明确|待明确|待确定|待(?:用户)?确认|未确认|尚未决定|待澄清|待补充|待填写)(?:$|[：:。\s])|(?:TBD|TODO|N\/?A)(?:$|\b)|PENDING(?:\s+CONFIRMATION)?$|<[^>]+>$)/i.test(value.trim())) {
-    throw new WorkflowError(`${label} 尚未明确，须在 V1 做 grilling 并补齐方案`, 'V1_GRILLING_REQUIRED');
+    throw new WorkflowError(`${label} 尚未明确，先按 V1 设计依据补齐方案，实质取舍仍未决时再做 grilling`, 'V1_GRILLING_REQUIRED');
   }
 }
 
@@ -27,6 +27,62 @@ function referencesEntry(reference, entries) {
   if (!hasText(kind) || !hasText(id)) return false;
   const entry = entries.get(`${kind}:${id}`);
   return entry?.kind === kind && entry.id === id;
+}
+
+/** 属性与机制共用同一份影响引用，外部消费者只能指向已声明的依赖。 */
+function assertImpacts(impacts, label, entries, dependencies) {
+  if (!Array.isArray(impacts) || !impacts.length) {
+    throw new WorkflowError(`${label} 必须登记具体影响`, 'V1_GRILLING_REQUIRED');
+  }
+  for (const impact of impacts) {
+    const knownTarget = impact?.kind === 'dependency'
+      ? dependencies.has(impact.id)
+      : referencesEntry(impact, entries);
+    if (!knownTarget) throw new WorkflowError(`${label} 的影响必须引用已登记的方案条目或依赖`, 'V1_GRILLING_REQUIRED');
+    requireRuleText(impact.effect, `${label} 的影响结果`);
+  }
+}
+
+/** 只核实采用的参数有可执行的起点，实际公式、范围与调优依据由策划核对。 */
+function assertDesignParameters(parameters, label) {
+  if (parameters === undefined) return;
+  if (!Array.isArray(parameters) || !parameters.length) throw new WorkflowError(`${label} 无数值参数时应省略 parameters`);
+  const ids = new Set();
+  for (const param of parameters) {
+    requireRuleText(param?.id, `${label} 的参数标识`);
+    const id = param.id.trim();
+    const name = `${label} 的参数 ${id}`;
+    if (ids.has(id)) throw new WorkflowError(`${name} 重复`);
+    ids.add(id);
+    requireRuleText(param.unit, `${name} 的单位`);
+    requireRuleText(param.rationale, `${name} 的取值依据`);
+    // 零值合法；计算型参数只保留公式，防止两套初值在调参时分离。
+    if (param.value === undefined) requireRuleText(param.formula, `${name} 的计算公式`);
+    else if (!Number.isFinite(param.value) || param.formula !== undefined) {
+      throw new WorkflowError(`${name} 必须二选一填写有限数值 value 或计算公式 formula`);
+    }
+  }
+}
+
+/** 机制需要落到真实流程中的可验收结果，不能只引用自身、装饰元素或外部依赖。 */
+function assertMechanismDesign(plan, entries, dependencies) {
+  for (const entry of entries.values()) {
+    if (entry.kind !== 'function') continue;
+    const { id, design } = entry;
+    const label = `V1 机制 ${id}`;
+    requireRuleText(design?.basis, `${label} 的设计依据 design.basis`);
+    requireRuleText(design.boundary, `${label} 的边界处理 design.boundary`);
+    requireRuleText(design.feedback, `${label} 的操作或调用反馈 design.feedback`);
+    assertDesignParameters(design.parameters, label);
+    assertImpacts(design.impacts, label, entries, dependencies);
+    const results = design.impacts.filter(({ kind }) => ['state', 'transition', 'step', 'progress'].includes(kind));
+    for (const flow of plan.rules.flows) {
+      if (!flow.functionIds.includes(id)) continue;
+      if (!results.some((target) => flow[flowFields[target.kind]].includes(target.id))) {
+        throw new WorkflowError(`${label} 的 design.impacts 缺少流程 ${flow.id} 内的状态、转换、步骤或进度结果`);
+      }
+    }
+  }
 }
 
 /** 核对属性基本定义，并验证实际提供的规则与影响引用。 */
@@ -46,23 +102,15 @@ function assertRecordFields(record, entries, dependencies) {
     // 仅在业务需要时补充约束、更新时机和影响，已填写的内容仍须明确可追溯。
     if (field.constraints !== undefined) requireRuleText(field.constraints, `${label} 的取值约束`);
     if (field.update !== undefined) requireRuleText(field.update, `${label} 的来源或更新时机`);
-    if (field.impacts === undefined) continue;
-    if (!Array.isArray(field.impacts) || !field.impacts.length) {
-      throw new WorkflowError(`${label} 必须登记具体影响`, 'V1_GRILLING_REQUIRED');
-    }
-    for (const impact of field.impacts) {
-      const knownTarget = impact?.kind === 'dependency'
-        ? dependencies.has(impact.id)
-        : referencesEntry(impact, entries);
-      if (!knownTarget) throw new WorkflowError(`${label} 的影响必须引用已登记的方案条目或依赖`, 'V1_GRILLING_REQUIRED');
-      requireRuleText(impact.effect, `${label} 的影响结果`);
-    }
+    if (field.impacts !== undefined) assertImpacts(field.impacts, label, entries, dependencies);
   }
 }
 
 /** 冻结 V1 前核对模块目的、实体基本定义及适用的验收引用。 */
 export function assertModuleDomain(plan, entries) {
   requireRuleText(plan.purpose, 'V1 模块目的');
+  const dependencies = new Set(plan.dependencies);
+  assertMechanismDesign(plan, entries, dependencies);
   const { dataLayer } = plan;
   if (!Array.isArray(dataLayer?.records)) {
     throw new WorkflowError('V1 模块数据层必须登记 dataLayer.records；有疑问先向用户拷问', 'V1_GRILLING_REQUIRED');
@@ -74,7 +122,6 @@ export function assertModuleDomain(plan, entries) {
   if (dataLayer.noDataReason !== undefined) {
     throw new WorkflowError('已登记数据实体的 V1 模块不能同时填写 noDataReason');
   }
-  const dependencies = new Set(plan.dependencies);
   const ids = new Set();
   for (const record of dataLayer.records) {
     requireRuleText(record?.id, 'V1 模块数据项标识');

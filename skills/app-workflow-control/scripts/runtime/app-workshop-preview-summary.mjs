@@ -48,9 +48,13 @@ function designSummary(manifest) {
   const source = Array.isArray(manifest.sketches) ? manifest.sketches.slice(0, 20) : [];
   const sketches = source.map(sketchPreview).filter(Boolean);
   const shown = new Set(sketches.map(({ state }) => state));
+  // 概览只列同一布局下的变化，完整差异和反馈由草图审阅卡承载。
+  const differences = source.flatMap((sketch) => Array.isArray(sketch?.variants)
+    ? sketch.variants.map((item) => [brief(item?.state), brief(item?.difference)].filter(Boolean).join(' · ')) : []);
   return {
     text: brief(manifest.designSummary ?? manifest.summary),
-    items: labels(source, (sketch) => sketch?.state || sketch?.name).filter((name) => !shown.has(name)),
+    items: [...labels(source, (sketch) => sketch?.state || sketch?.name).filter((name) => !shown.has(name)),
+      ...labels(differences, (item) => item)],
     ...(sketches.length && { sketches }),
   };
 }

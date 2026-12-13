@@ -86,10 +86,16 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const base = { schemaVersion: '1.0', workItemId: 'game', projectId: 'default-project', stack: 'phaser' };
   const submit = (name, spec) => call('game-stage', ...shared, '--spec', write(repo, `docs/${name}.json`, { ...base, ...spec }).path);
   const kickoff = { stage: 1, conceptRef, approval, grillingRef };
+  const root = loadWork(repo, projectPath).evidenceRoot;
+  const conceptPreview = write(repo, root + '/previews/abandoned.txt', '已替换的立项预览');
+  write(repo, root + '/stage-reset-cleanup.json', { schemaVersion: '1.0', workItemId: 'game',
+    entries: [{ ...conceptPreview, category: 'workflow', kind: 'preview', stage: 'commercial-initiation' }] });
   assert.notEqual(submit('missing-order', kickoff).status, 0);
+  assert.equal(readFileSync(join(repo, conceptPreview.path), 'utf8'), '已替换的立项预览');
   assert.notEqual(submit('same-message', { ...kickoff, approval: { ...approval, userMessageRef: 'user:grilling' },
     grillingAfterUserMessageRef: 'user:grilling' }).status, 0);
   const productStage = passed(submit('kickoff', { ...kickoff, grillingAfterUserMessageRef: approval.userMessageRef }));
+  assert.deepEqual(productStage.metadata.cleanup?.removed, [conceptPreview.path], JSON.stringify(productStage.metadata.cleanup));
   assert.match(productStage.metadata.progress, /^进度 2·/);
   assert.ok(productStage.next.some((step) => step.includes('一套原创推荐 GDD')));
   const workshop = readAppWorkshop(repo, { workItemPath: projectPath });

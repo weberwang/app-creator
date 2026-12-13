@@ -20,13 +20,13 @@
   <button id="entity-delete" type="button">删除实体</button>
   <button id="entity-revert" type="button" hidden>撤销实体请求</button>
 </div>
-<form id="field-add-form" class="field-add-form" hidden>
-  <label for="field-add-description">新增属性说明</label>
+<div id="field-add-form" class="field-add-form" role="group" aria-labelledby="field-add-label" hidden>
+  <label id="field-add-label" for="field-add-description">新增属性说明</label>
   <textarea id="field-add-description" data-workshop-attachments maxlength="4000" placeholder="例如：记录首次通关时间，用于计算通关排名。"></textarea>
   <div class="actions entity-review-actions">
-    <button id="field-add-save" type="submit">保存新增请求</button>
+    <button id="field-add-save" type="button">保存新增请求</button>
     <button id="field-add-cancel" type="button">取消</button>
   </div>
-</form>
+</div>
 <p id="entity-change-note" class="field-note" role="status" hidden></p>
 <section id="entity-deletion-plan" class="entity-deletion-plan" aria-label="实体删除影响计划" hidden></section>

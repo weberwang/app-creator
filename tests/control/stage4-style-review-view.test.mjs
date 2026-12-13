@@ -156,7 +156,7 @@ test('游戏展示确定的整套方案并直接确认，忽略旧的预览选�
   assert.equal(instance.getNode('group-panel').hidden, true);
   assert.equal(instance.getNode('group-tabs').hidden, true);
   assert.equal(instance.getNode('review-selection').hidden, true);
-  assert.equal(instance.getNode('approve').textContent, '确认方案');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   assert.equal(instance.getNode('style-grid').children.length, 0);
   assert.equal(instance.getNode('palette-grid').children.length, 0);
   assert.equal(instance.getNode('presentation-options').children.length, 0);
@@ -187,7 +187,7 @@ test('游戏自定义风格直接展示方案原文并绑定确认', async () =>
   assert.equal(instance.getNode('game-style-description').textContent, '纸艺拼贴与墨色轮廓');
   assert.equal(instance.getNode('game-style-image').hidden, true);
   assert.equal(instance.getNode('approve').disabled, false);
-  assert.equal(instance.getNode('approve').textContent, '确认方案');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   const sent = instance.current().params.arguments;
   assert.equal(sent.selectedId, 'custom:world:palette-1');
@@ -269,7 +269,7 @@ test('本地资料有缺口时可请求补查或提交修改意见', async () =>
   instance.getNode('feedback').value = '调整已选方向';
   instance.getNode('feedback').dispatch('input');
   assert.equal(instance.getNode('approve').disabled, false);
-  assert.equal(instance.getNode('approve').textContent, '提交修改意见');
+  assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');
   assert.equal(instance.current().params.arguments.feedback, '调整已选方向');

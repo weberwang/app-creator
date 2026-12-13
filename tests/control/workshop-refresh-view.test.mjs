@@ -20,7 +20,8 @@ function mount(initial = {}, orca = false) {
       isConnected: true, children: [], style: {}, classList: { add() {}, remove() {} },
       addEventListener(type, handler) { handlers.set(type, handler); },
       removeEventListener(type) { handlers.delete(type); },
-      emit(type) { handlers.get(type)?.(); },
+      emit(type, event) { return handlers.get(type)?.(event); },
+      contentWindow: { postMessage() {} },
       setAttribute() {}, querySelector() { return null; },
       append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; },
@@ -60,11 +61,83 @@ function mount(initial = {}, orca = false) {
   let view;
   const create = window.mountWorkshopInlineReview;
   window.mountWorkshopInlineReview = (args) => (view = create(args));
-  context.mountProjectWorkshop({ callTool, projectPath: 'D:/project', snapshot });
+  /** 驱动真实内嵌卡消息入口，工具答复由当前测试控制。 */
+  const bridge = { request() { throw new Error('未预期的子卡请求'); } };
+  function send(method, params) {
+    const frame = get('workshop-preview').next.children.at(-1);
+    return window.emit('message', { source: frame.contentWindow, data: { jsonrpc: '2.0', id: 1, method, params } });
+  }
+  context.mountProjectWorkshop({ callTool, rawRequest: (...args) => bridge.request(...args), projectPath: 'D:/project', snapshot });
   /** 让已返回的读取及后续渲染全部完成。 */
   const settle = () => new Promise((resolve) => setImmediate(resolve));
-  return { window, document, get, view, reads, refreshes, receipts, opens, timers, settle, stageReads, latest };
+  return { window, document, get, view, reads, refreshes, receipts, opens, timers, settle, stageReads, latest, bridge, send };
 }
+
+/** 在原卡视图中登记下一张可打开的审阅，模拟服务端发来明确定位。 */
+function announceReview(ui, id, revision) {
+  const stageId = 'commercial-initiation';
+  ui.latest.stages = [{ id: stageId, label: '立项' }];
+  ui.latest.reviewEntries = [{ id, title: '构想', stageId, kind: 'concept', decision: 'PENDING', openable: true }];
+  ui.reads.at(-1).resolve({ revision, focusReviewId: id });
+}
+
+test('新送审直接接替未操作的旧卡，有输入时保留原窗口和最新送审位置', async () => {
+  const ui = mount();
+  ui.view.open({ html: '初稿', snapshot: { editorSession: 'child' } }, 'first');
+  await ui.send('ui/notifications/initialized');
+  announceReview(ui, 'second', 1);
+  await ui.settle();
+  assert.deepEqual(ui.opens.map((row) => row.reviewId), ['second']);
+  await ui.send('ui/notifications/initialized');
+  await ui.send('ui/notifications/workshop-editing');
+  announceReview(ui, 'third', 2);
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.equal(ui.view.active, true);
+  const back = ui.get('workshop-preview').next.children[0];
+  assert.match(back.textContent, /有新审阅/);
+  back.emit('click');
+  await ui.settle();
+  assert.deepEqual(ui.opens.map((row) => row.reviewId), ['second', 'third']);
+});
+
+test('决定落盘和新送审早于发送完成，发送失败保留子卡，成功重试后自动进入最新稿', async () => {
+  const ui = mount();
+  ui.view.open({ html: '原稿', snapshot: { editorSession: 'child' } }, 'first');
+  await ui.send('ui/notifications/initialized');
+  ui.bridge.request = async () => ({ structuredContent: { decision: 'REJECTED', workshopContinuation: { requestId: 'next' } } });
+  await ui.send('tools/call', { name: 'submit_stage5_review' });
+  ui.reads.at(-1).resolve({ revision: 1, stageStamp: 'recorded' });
+  await ui.settle();
+  announceReview(ui, 'second', 2);
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 0);
+  ui.window.workshopCardClient.deliver = async () => ({ error: '发送失败' });
+  await ui.send('workshop/deliver', {});
+  await ui.settle();
+  assert.equal(ui.view.active, true);
+  assert.equal(ui.refreshes.length, 0);
+  ui.window.workshopCardClient.deliver = async () => ({ state: { status: 'waiting' } });
+  await ui.send('workshop/deliver', {});
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.deepEqual(ui.opens.map((row) => row.reviewId), ['second']);
+  assert.equal(ui.timers.size, 0);
+});
+
+test('实体交接成功后收到独立审阅记录变化，原工坊无需手动返回即可刷新', async () => {
+  const ui = mount({ stageStamp: 'before' });
+  ui.view.open({ html: '实体', snapshot: { editorSession: 'child' } }, 'entity');
+  await ui.send('ui/notifications/initialized');
+  ui.bridge.request = async () => ({});
+  await ui.send('ui/message', { role: 'user' });
+  ui.latest.stageStamp = 'after';
+  ui.reads.at(-1).resolve({ revision: 1, stageStamp: 'after' });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.equal(ui.view.active, false);
+  assert.equal(ui.opens.length, 0);
+});
 
 test('重启通知自动回到原待审项，没有用户点击，也不触发提交或打开新工坊', async () => {
   const ui = mount({ focusReviewId: 'pending', reviewEntries: [{ id: 'pending', workItemPath: 'work.json', openable: true }] });
@@ -119,14 +192,38 @@ test('编辑中保留原窗口，返回时合并多次送审和原有返回刷�
   assert.equal(ui.timers.size, 0);
 });
 
+test('订阅中断可自动恢复，空闲期间不轮询，连续失败只重试三次', async () => {
+  const ui = mount();
+  ui.reads[0].reject(new Error('订阅超时'));
+  await ui.settle();
+  const [retry] = ui.timers.keys();
+  retry();
+  assert.equal(ui.reads.length, 2);
+  assert.equal(ui.reads[1].revision, 0);
+  ui.reads[1].resolve({ revision: 1, stageStamp: 'changed' });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.equal(ui.timers.size, 0);
+  for (const delay of [1000, 2000, 4000]) {
+    ui.reads.at(-1).reject(new Error('通信中断'));
+    await ui.settle();
+    assert.deepEqual([...ui.timers.values()], [delay]);
+    ui.timers.keys().next().value();
+  }
+  ui.reads.at(-1).reject(new Error('通信中断'));
+  await ui.settle();
+  assert.equal(ui.timers.size, 0);
+});
+
 test('隐藏时等待，恢复可见后避开输入，恢复联网后重新订阅，销毁后忽略迟到事件', async () => {
   const ui = mount();
   ui.reads[0].reject(new Error('连接中断'));
   await ui.settle();
-  assert.equal(ui.timers.size, 0);
+  assert.equal(ui.timers.size, 1);
   assert.equal(ui.reads.length, 1);
   ui.window.emit('online');
   ui.window.emit('focus');
+  assert.equal(ui.timers.size, 0);
   assert.equal(ui.reads.length, 2);
   ui.document.hidden = true;
   ui.document.emit('visibilitychange');

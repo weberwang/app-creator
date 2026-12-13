@@ -8,6 +8,8 @@
 
 ## 游戏特点识别
 
+阶段 5 从实际操作选读[游戏类型](module-design/game-types/index.md)和[机制专项](module-design/mechanisms/index.md)，主动判断必要配套规则与交互。按[深度设计](module-design/overview.md)写回现有模块方案，类型本身不写入控制器。
+
 新游戏在需求与全局基线中识别特点；已有项目先读现有规则、配置和测试，仅补当前功能真实缺失的信息，不为换素材或局部修复重做全游戏分类。
 
 特点识别与[系统模块覆盖](../../app-creator-workflow/references/system-module-coverage.md)共用原始需求和 GDD：由核心循环反向确定必要经济、战斗、成长及支持模块，逐项说明实际适用性；本批实施前补齐规则设计，并将模块关联到执行任务与验收命令。类型分析或文字审查本身不能代替必填 `systemCoverage`，不默认新增所有类型系统。

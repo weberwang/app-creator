@@ -7,9 +7,9 @@ description: "建立可检查的游戏数值模型，分析成长、资源循环
 
 比较改动时固定初始资源与随机种子，分别回放保守、常规和高消耗策略。一次只改变一个参数，记录首次资源枯竭、达成目标的轮次和剩余库存。随机结果用多种子复算并报告分布，区分单次极端值与系统性失衡。
 
-将游戏数值设计变成显式公式、约束和可复算情景，避免孤立调参破坏成长节奏、资源循环或公平性。
+V1 按[属性与资源](../app-domain-toolkit/references/module-design/mechanisms/attributes-resources.md)从节奏倒推初值与公式，追查关联影响。
 
-需要独立委派数值设计且宿主提供 `game_designer` 时，交接已定玩法、参数来源、代表情景和验收指标。策划交付可复算的模型及调整建议，规则变更沿现有[产品与游戏策划](../app-product-planning/SKILL.md)流程确定。
+独立委派给可用的 `game_designer` 时，交接玩法、参数来源、情景和验收指标。策划交付可复算的模型与调整建议。规则变更沿用[产品与游戏策划](../app-product-planning/SKILL.md)流程。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 

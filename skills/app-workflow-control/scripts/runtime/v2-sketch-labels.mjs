@@ -1,3 +1,15 @@
+/** 审阅按实际显示状态计数。共用一张草图仍需确认，多视图的同名状态只计一次。 */
+export function needsSketchReview(plan) {
+  if (!Array.isArray(plan?.sketches)) return false;
+  const labels = new Set();
+  for (const sketch of plan.sketches) {
+    for (const row of [sketch, ...(Array.isArray(sketch?.variants) ? sketch.variants : [])]) {
+      if (typeof row?.state === 'string' && row.state.trim()) labels.add(row.state.trim());
+    }
+  }
+  return labels.size > 1;
+}
+
 /** 以说明和绘制位置识别同一个区域，重名但位置不同的区域各自审阅。 */
 function markerKey(region) {
   return JSON.stringify([region.label.trim(), region.x, region.y, region.width, region.height]);

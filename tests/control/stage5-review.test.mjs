@@ -12,13 +12,18 @@ import { createFixture, frozenReview, put, putJson, readWork } from './controlle
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
+import { applyWorkshopReviewReset, previewWorkshopReviewReset, listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 
 /** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
 async function setup(t, { type = 'PAGE', stack } = {}) {
   const { repo, workPath } = await createFixture({ type, ...(stack && { stack }) });
   const savedTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  const previousPreviews = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+  process.env.WORKSHOP_RESET_PREVIEWS_DIR = join(repo, 'previews');
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   t.after(async () => {
+    if (previousPreviews === undefined) delete process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+    else process.env.WORKSHOP_RESET_PREVIEWS_DIR = previousPreviews;
     if (savedTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
     else process.env.STAGE5_REVIEW_TOKENS_DIR = savedTokens;
     await rm(repo, { recursive: true, force: true });
@@ -62,6 +67,24 @@ test('V1 模块方案须在首项呈现完整设计图并冻结可编辑源', as
   });
   await put(repo, diagramPath, '<mxGraphModel><root/></mxGraphModel>');
   await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /变化/);
+});
+
+test('V1 设计图随已绑定的当前方案送审，换版后旧卡不能代为确认', async (t) => {
+  const { repo, work, workPath, manifest, call, save } = await setup(t);
+  const path = 'approval/plan.json';
+  await putJson(repo, path, { purpose: '冲刺冷却' });
+  work.visual.modulePlanRef = await frozenReview(repo, path);
+  await putJson(repo, workPath, work);
+  await assert.rejects(call('show_stage5_review'), /modulePlanRef/);
+  manifest.items[0].artifacts.push(work.visual.modulePlanRef);
+  await save();
+  const card = await call('show_stage5_review');
+  // 内容相同的其他方案也不能替换已绑定的工作项来源。
+  const other = 'approval/revised.json';
+  await putJson(repo, other, { purpose: '冲刺冷却' });
+  work.visual.modulePlanRef = await frozenReview(repo, other);
+  await putJson(repo, workPath, work);
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /modulePlanRef|变化/);
 });
 
 test('通用卡片在适用阶段送审，用户决定不会推进工作项', async (t) => {
@@ -350,6 +373,14 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
   await put(repo, updatedPath, originalSketch);
   await call('submit_stage5_review', { token: revisedCharacters.token, decision: 'APPROVED' });
   assert.equal(call('read_workflow_evidence_review', characterArgs).decision, 'APPROVED');
+  // 风格、选稿和角色图串联，基础工程独立的全局实体无需重复确认。
+  const rows = listWorkshopReviewResults(repo, workPath, await readWork(repo, workPath), 'foundation-engineering');
+  const styleReset = await previewWorkshopReviewReset(repo, {
+    workItemPath: workPath, reviewId: rows.find((row) => row.kind === 'global-style').id, reason: '调整美术方向',
+  });
+  assert.deepEqual(new Set(styleReset.affectedReviews.map(({ id }) => id)), new Set(rows
+    .filter((row) => ['global-style', 'global-style-sketches', 'global-character-design'].includes(row.kind)).map((row) => row.id)));
+  assert.equal(styleReset.affectedReviews.length, 3);
   await save({ ...sketch, hasCharacters: false }, sketchPath);
   await assert.rejects(call('show_workflow_evidence_review', characterArgs), /变化|已确认|无效/);
   const noCharacters = await call('show_workflow_evidence_review', sketchArgs);
@@ -357,6 +388,10 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
     decision: 'APPROVED', selectedId: 'sketch-1' });
   await save({ ...characters, sketchDecisionRef: noCharactersDecision.decisionRef }, characterPath);
   await assert.rejects(call('show_workflow_evidence_review', characterArgs), /包含角色/);
+  await assert.rejects(applyWorkshopReviewReset(repo, styleReset.token), /变化/);
+  const next = await previewWorkshopReviewReset(repo, { workItemPath: workPath, reviewId: styleReset.review.id, reason: '重新选择风格' });
+  await applyWorkshopReviewReset(repo, next.token);
+  await assert.rejects(call('show_art_review', sketchArgs), /全局风格方案/);
 });
 
 test('V2 正式稿送审拒绝阶段 4 原图和分组中的副本，允许独立稿', async (t) => {
@@ -622,6 +657,14 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   const revised = await call('show_v3_layout_review', layoutArgs);
   const layoutApproved = await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' });
   assert.equal(layoutApproved.decision, 'APPROVED');
+  const request = { workItemPath: workPath, reviewId: decompositionRow.id, reason: '调整拆解' };
+  const impact = await previewWorkshopReviewReset(repo, request);
+  assert.equal(impact.affectedReviews.length, 2);
+  const layoutOnly = await previewWorkshopReviewReset(repo, {
+    ...request, reviewId: impact.affectedReviews.find(({ id }) => id !== decompositionRow.id).id,
+  });
+  assert.equal(layoutOnly.affectedReviews.length, 1);
+  assert.equal(layoutOnly.retainedReviews[0].id, decompositionRow.id);
   await save({ ...decomposition, title: '后续拆解变化', v3: { canvas, elements: updated } });
   const nextDecomposition = await call('show_v3_decomposition_review');
   await assert.rejects(call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' }), /拆解清单已变化/);
@@ -631,6 +674,31 @@ test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解�
   assert.equal((await readWork(repo, workPath)).visual.stage, 'V3');
 });
 
+
+test('V3 按已确认拆解的稳定编号约束背景，改名或省略角色不能改成拉伸', async (t) => {
+  const { repo, work, workPath, manifestPath, call, save } = await setup(t, { type: 'SCENE', stack: 'unity' });
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V3', targets: [{ targetId: 'fixture' }] } });
+  const canvas = { width: 600, height: 400 };
+  const elements = [{ id: 'sky', number: '01', title: '天空', role: 'background', bounds: { x: 0, y: 0, ...canvas } }];
+  await save({ stage: 'V3', kind: 'decomposition', reviewId: 'sky', v3: { canvas, elements } });
+  const source = await call('show_v3_decomposition_review');
+  assert.equal(source.v3.elements[0].role, 'background');
+  await call('submit_stage5_review', { token: source.token, decision: 'APPROVED' });
+  const args = { workItemPath: workPath, manifestPath: 'approval/sky-layout.json' };
+  const decompositionReview = await frozenReview(repo, manifestPath);
+  const node = { id: 'sky', title: '夜色', parentId: null, anchoredPosition: [0, 0], sizeDelta: [600, 400] };
+  const stretch = { anchorMin: [0, 0.5], anchorMax: [1, 0.5], sizeDelta: [0, 400] };
+  const layout = { stage: 'V3', kind: 'layout', reviewId: 'sky' };
+  await save({ ...layout, v3: { canvas, decompositionReview, nodes: [{ ...node, ...stretch }] } }, args.manifestPath);
+  await assert.rejects(call('show_v3_layout_review', args), /背景节点 sky 必须居中/);
+  await save({ ...layout, v3: { canvas, decompositionReview, nodes: [node] } }, args.manifestPath);
+  const opened = await call('show_v3_layout_review', args);
+  assert.equal(opened.v3.nodes[0].role, 'background');
+  assert.deepEqual(opened.v3.nodes[0].anchorMax, [0.5, 0.5]);
+  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED',
+    changes: [{ ...node, ...stretch, role: 'panel', action: 'layout' }] }), /背景节点 sky 必须居中/);
+  assert.equal((await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' })).decision, 'APPROVED');
+});
 
 test('V3 布局引擎取自工作项并在审阅收据保留 Unity 三维参数', async (t) => {
   const { repo, work, workPath, manifestPath, call, save } = await setup(t, { type: 'SCENE', stack: 'unity' });

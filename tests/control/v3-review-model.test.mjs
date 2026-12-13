@@ -25,6 +25,26 @@ function change(node, values = {}) {
   return { ...position, action: 'layout', ...values };
 }
 
+test('全屏背景只允许居中等比覆盖，弹窗蒙版和普通底板仍可按边拉伸', () => {
+  const value = layoutFixture();
+  const background = { ...value.nodes[2], role: 'background', localScale: [1.5, 1.5, 1] };
+  const mask = { ...value.nodes[0], title: '弹窗背景蒙版', anchorMin: [0, 0], anchorMax: [1, 1], sizeDelta: [0, 0] };
+  const skin = { ...value.nodes[1], title: '按钮背景', role: 'button', anchorMin: [0, 0.5], anchorMax: [1, 0.5] };
+  value.nodes = [mask, skin, background];
+  const review = normalizeV3Review('layout', value, 'phaser');
+  assert.deepEqual(review.nodes[0].anchorMax, [1, 1]);
+  assert.deepEqual(review.nodes[1].anchorMin, [0, 0.5]);
+  assert.equal(normalizeV3Changes('layout', review, [change(background, { sizeDelta: [400, 300] })]).length, 1);
+  for (const invalid of [
+    { anchorMin: [0, 0.5], anchorMax: [1, 0.5] }, { anchorMin: [0.5, 0], anchorMax: [0.5, 1] },
+    { anchorMin: [0, 0], anchorMax: [1, 1] }, { pivot: [0, 0] }, { anchoredPosition: [0, 10] },
+    { localScale: [1, 2, 1] }, { sizeDelta: [0, 0] },
+  ]) {
+    assert.throws(() => normalizeV3Review('layout', { ...value, nodes: [{ ...background, ...invalid }] }, 'phaser'), /背景节点/);
+    assert.throws(() => normalizeV3Changes('layout', review, [change(background, invalid)]), /背景节点/);
+  }
+});
+
 test('拆解编号唯一且修改逐项绑定元素，忽略无关字段', () => {
   const review = { elements: [
     { id: 'heading', number: '01', title: '标题', description: '顶部', extra: '忽略' },

@@ -248,6 +248,19 @@ test('阶段 4 单卡重置只撤销全局实体决定，重新确认后才能�
   const current = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token: card.token });
   await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, planSha256: current.planSha256, action: 'finalize' });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
+  // 冻结后改走影响预览和阶段返工，原合同不覆盖，新草案须再次确认。
+  const frozen = await readWork(repo, workPath);
+  const original = await readFile(join(repo, frozen.globalDataRef.path));
+  const renewed = list().find(({ id }) => id === row.id);
+  assert.equal(renewed.resettable, true);
+  const cascade = await call('preview_app_workshop_review_reset', { workItemPath: workPath, reviewId: row.id, reason: '修订共享契约' });
+  await call('apply_app_workshop_review_reset', { token: cascade.token });
+  const returned = await readWork(repo, workPath);
+  assert.equal(returned.globalState, 'RETURN');
+  assert.equal(returned.globalDataRef, undefined);
+  assert.deepEqual(await readFile(join(repo, frozen.globalDataRef.path)), original);
+  assert.equal(list().find(({ id }) => id === row.id).decision, 'PENDING');
+  assert.throws(() => readFoundationData(repo, returned, { requireApproved: true }), /尚未统一确认/);
 });
 
 test('已审阅的全局清单可先存于证据目录，再通过正式 plan 进入实施', async (t) => {

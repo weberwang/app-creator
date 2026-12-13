@@ -241,12 +241,20 @@ test('仅展示本模块有效的冻结人工决定，过滤绑定已失效的�
   const [review] = await listRuntime();
   assert.equal(review.decision, 'APPROVED');
   assert.equal(review.summary, approved.userText);
-  assert.equal(review.resettable, false);
-  await assert.rejects(call('preview_app_workshop_review_reset', {
+  assert.equal(review.resettable, true);
+  const preview = await call('preview_app_workshop_review_reset', {
     workItemPath: workPath, reviewId: review.id, reason: '重新运行验收',
-  }), /冻结依据/);
+  });
+  assert.deepEqual(preview.affectedReviews.map((row) => row.id), [review.id]);
   await putJson(repo, receipt, { ...approved, workItemId: 'another-module' });
   assert.deepEqual(await listRuntime(), []);
+  await assert.rejects(call('apply_app_workshop_review_reset', { token: preview.token }), /已变化/);
+  await putJson(repo, receipt, approved);
+  await call('apply_app_workshop_review_reset', { token: preview.token });
+  const after = await readWork(repo, workPath);
+  assert.equal(after.globalState, 'RETURN');
+  assert.equal(after.visual.reviews.V5, undefined);
+  assert.ok(after.invalidatedRefs.some((ref) => ref.path === receipt));
 });
 
 test('阶段 4 只读取当前活动轮次，历史决定不进入卡片', async (t) => {

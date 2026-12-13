@@ -413,7 +413,7 @@ test('非视觉模块直接预览其审阅结果', async () => {
   assert.match(panelText(panel.getNode('workshop-preview-content')), /接口方案审阅.*已确认/);
 });
 
-test('阶段四仅为尚未冻结的全局实体决定提供单卡重置', async () => {
+test('阶段四的全局实体和视觉审阅均可按服务端授权重置', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
   const foundation = { path: 'work/foundation.json', projectId: 'p', stageId: 'foundation-engineering', title: '基础工程' };
   const stages = [{ id: foundation.stageId, number: 4, label: '基础工程', status: 'current' }];
@@ -427,14 +427,15 @@ test('阶段四仅为尚未冻结的全局实体决定提供单卡重置', async
     stageId: foundation.stageId,
     reviews: [
       { id: 'data', kind: 'foundation-data', title: '全局数据实体审阅', workItemPath: foundation.path, decision: 'APPROVED', resettable: true },
-      { id: 'style', title: '全局视觉风格审阅', workItemPath: foundation.path, decision: 'APPROVED', resettable: true },
+      { id: 'style', kind: 'global-style', title: '全局视觉风格审阅', workItemPath: foundation.path, decision: 'APPROVED', resettable: true },
     ],
   } } });
   const content = panel.getNode('workshop-preview-content');
   assert.match(panelText(content), /全局数据实体审阅.*已确认.*重置此审阅/);
   panel.getNode('workshop-review-tabs').children[1].dispatch('click');
-  assert.match(panelText(content), /全局视觉风格审阅.*已确认/);
-  assert.equal(content.children[0].children.some(({ className }) => className === 'workshop-review-reset'), false);
+  assert.match(panelText(content), /全局视觉风格审阅.*已确认.*重置此审阅/);
+  content.children[0].children.find(({ className }) => className === 'workshop-review-reset').dispatch('click');
+  assert.equal(panel.getNode('workshop-reset-target').textContent, '全局视觉风格审阅');
 });
 
 test('预览返回其他审阅时不能确认，切换审阅会作废未决预览', async () => {
@@ -543,7 +544,7 @@ test('属性以表格展示，单项删除后可以撤回', async () => {
     ...initial, pendingCount: 1, canFinalize: false, entities: [changed],
   } } });
   const confirm = panel.getNode('finalize');
-  assert.equal(confirm.textContent, '确认');
+  assert.equal(confirm.textContent, '确认审阅');
   assert.equal(confirm.hidden, false);
   confirm.dispatch('click');
   await acceptEntityHandoff(panel, initial.token, /处理卡片中的待回写请求/u);
@@ -585,12 +586,13 @@ test('自然语言新增请求随实体保留草稿，保存后由整卡确认�
   const initial = { ...snapshot, pendingCount: 0, canFinalize: true, entities: [first, second] };
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
   const form = panel.getNode('field-add-form');
+  const save = panel.getNode('field-add-save');
   const input = panel.getNode('field-add-description');
   const confirm = panel.getNode('finalize');
   const description = '记录首次报名时间，用于按提交顺序确认资格。';
   panel.getNode('field-add').dispatch('click');
   assert.equal(form.hidden, false);
-  assert.equal(panel.getNode('field-add-save').disabled, true);
+  assert.equal(save.disabled, true);
   input.value = `  ${description}  `;
   input.dispatch('input');
   assert.equal(confirm.disabled, true);
@@ -601,14 +603,19 @@ test('自然语言新增请求随实体保留草稿，保存后由整卡确认�
   assert.equal(confirm.disabled, true);
   tabs[0].dispatch('click');
   assert.equal(input.value.trim(), description);
-  form.dispatch('submit');
-  const args = panel.current().params.arguments;
-  assert.deepEqual({ ...args }, {
+  // 工坊沙箱禁止原生表单提交，必须从按钮点击走到宿主调用。
+  assert.match(panel.text, /id="field-add-save" type="button"/u);
+  save.dispatch('click');
+  const requestCount = panel.requests.length;
+  save.dispatch('click');
+  assert.equal(panel.requests.length, requestCount);
+  assert.deepEqual({ ...panel.current().params.arguments }, {
     token: initial.token, planSha256: initial.planSha256, key: first.key, sha256: first.sha256, action: 'add_field', description,
   });
   await panel.deliver({ id: panel.current().id, error: { message: '保存失败，请重试' } });
   assert.equal(input.value.trim(), description);
-  form.dispatch('submit');
+  save.dispatch('click');
+  assert.equal(panel.requests.length, requestCount + 1);
   await panel.deliver({ id: panel.current().id, result: { structuredContent: {
     ...initial, pendingCount: 1, canFinalize: false, entities: [{ ...first, status: 'change-requested',
       pendingFieldChanges: [{ action: 'add', description, requestId: 'new-field' }],
@@ -842,7 +849,7 @@ test('删除计划缺失或失效时保留实体并提示重新分析', async ()
   state.entity.pendingEntityChange = { id: 'delete-record', operation: 'delete' };
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
   const section = panel.getNode('entity-deletion-plan');
-  assert.match(section.children[0].textContent, /卡底「确认」请求分析/);
+  assert.match(section.children[0].textContent, /卡底「确认审阅」请求分析/);
   assert.equal(panel.getNode('fields').children.length, 1);
   panel.getNode('refresh').dispatch('click');
   const read = panel.current();
@@ -863,6 +870,8 @@ test('阶段 4 全局实体确认删除计划时默认不取消任何功能', as
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
   const section = panel.getNode('entity-deletion-plan');
   assert.match(section.children[1].textContent, /当前没有依赖功能/);
+  assert.equal(section.children[2].textContent, '确认审阅');
+  assert.match(section.children[2].title, /删除影响计划/);
   section.children[2].dispatch('click');
   assert.equal(panel.current().params.arguments.action, 'approve_entity_deletion');
   assert.deepEqual(Array.from(panel.current().params.arguments.cancelImpactIds), []);

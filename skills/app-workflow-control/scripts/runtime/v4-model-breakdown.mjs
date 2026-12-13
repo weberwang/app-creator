@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { bindingFor, currentDecision, currentSlot, imageType, readReferenced, slotKey } from './stage5-review-records.mjs';
+import { bindingFor, currentDecision, currentSlot, imageType, readReferenced, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { frozenJson, modelBreakdownBasis } from './world3d-production-basis.mjs';
 
@@ -33,7 +33,7 @@ export function validateBreakdownCard(repo, work, manifest) {
 
 /** 计划前允许已有同轮拆解卡及其历次退回记录，不能借此引入旧工程证据或别的工作项。 */
 export function assertPlanningBreakdownFiles(repo, workItemPath, work) {
-  const directory = `${work.evidenceRoot}/stage5-card-reviews`;
+  const directory = `${reviewStageRoot(work, 'V4')}/stage5-card-reviews`;
   const entries = readdirSync(repoPath(repo, directory).absolute, { withFileTypes: true });
   const names = new Set(entries.map(({ name }) => name));
   /** 目录中存在不属于本轮的文件时，沿用规划入口的拒绝复用语义。 */

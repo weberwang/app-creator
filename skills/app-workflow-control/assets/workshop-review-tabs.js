@@ -181,8 +181,9 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
   }
 
   /** 等服务器保存成功后才更新标签状态，失败则保留草稿。 */
-  async function persist(id, operation, feedback, change) {
-    if (!state || blocked || state.busy || !id || (['edit', 'add'].includes(operation) && !feedback)) return false;
+  async function persist(id, operation, feedback, change, submitting = false) {
+    // 整卡提交已锁住交互，只有本次提交内部的草稿同步可以继续写入。
+    if (!state || (blocked && !submitting) || state.busy || !id || (['edit', 'add'].includes(operation) && !feedback)) return false;
     const session = state;
     const token = session.token;
     session.busy = true;
@@ -276,6 +277,20 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
     pending() { return Boolean(state?.busy) || [...drafts.values()].some(({ value, original }) => value !== original); },
     /** V3 拆解继续使用原有结构化变更。 */
     saveChange: persist,
+    /** 按顺序保存整卡中的结构化改动和跨标签文字，失败时保留未写入的输入供重试。 */
+    async saveForSubmit(entries) {
+      const session = state;
+      const notes = [...drafts].flatMap(([id, { value, original }]) => {
+        if (value === original) return [];
+        const description = value.trim();
+        return [{ id, operation: description ? 'edit' : 'clear', description }];
+      });
+      for (const { id, operation, description, change } of [...entries, ...notes]) {
+        if (session !== state || !await persist(id, operation, description, change, true)) {
+          throw new Error(messages.get(id) || '未能保存审阅修改，请重试。');
+        }
+      }
+    },
     /** 章节和实体字段共用同一轮服务端保存状态。 */
     savedEdits() { return state?.edits ?? []; },
     /** 更新同一令牌的服务端结果，保留当前未提交输入和其他网格的共享状态。 */

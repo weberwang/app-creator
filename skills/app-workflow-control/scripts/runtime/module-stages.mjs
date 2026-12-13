@@ -1,4 +1,5 @@
-import { atomicWriteJson, fileIdentityKey, readJson, WorkflowError } from './io.mjs';
+import { existsSync } from 'node:fs';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readModulePlan, samePlanRef } from './module-plan.mjs';
 import { assertFoundationVisual } from './foundation-visual.mjs';
@@ -13,6 +14,11 @@ import { assertDisplayPlanReview, needsDisplayPlanReview } from './display-plan-
 
 /** 沿用阶段归档固定视觉与模型依据，V3 同时固定真实关卡部件交接。 */
 export async function archiveModuleVisual(repo, work, to, fileDigest) {
+  // 保留已经走过的阶段对应的卡片身份，后续仍能从原卡发起定向重置。
+  if ((work.visual.stage === 'V2' && work.visual.displayPlanReviewRef)
+    || existsSync(repoPath(repo, work.evidenceRoot + '/stage5-card-reviews').absolute)) {
+    (work.reviewStageRoots ??= {})[work.visual.stage] ??= work.evidenceRoot;
+  }
   const archive = {
     visualStage: work.visual.stage, implementationPackageRef: work.implementationPackageRef,
     evidenceRef: work.evidenceRef, planningRef: work.planningRef ?? null, revision: work.revision,
@@ -155,6 +161,8 @@ export function assertModuleStage(repo, work, {
   if (enteringV2 || work.workItemType === 'FOUNDATION') return;
   const plan = assertFrozenModulePlan(repo, work, undefined, { historical });
   if (work.visual.stage === 'V2') {
+    // 返工保留草案时先恢复审阅入口。出稿和推进 V3 仍须核验新一轮的正式决定。
+    if (work.globalState === 'RETURN' && !confirmingV2 && !draftingV2 && !work.visual.displayPlanReviewRef) return;
     if (confirmingV2) {
       assertVisualReview(repo, work, 'V2');
       assertConfirmedDesign(repo, work, plan, validateHumanReview);

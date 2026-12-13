@@ -13,6 +13,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, Work
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews } from './project-review-cleanup.mjs';
+import { progressCleanup } from './workflow-cleanup.mjs';
 import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdownLabel } from './app-workshop-markdown.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
@@ -115,6 +116,12 @@ function usedByAnotherWork(repo, workItemPath, decisionPath) {
   return false;
 }
 
+/** 构想与关键决定一起被重置时，必须先取得新一轮构想决定。 */
+function waitingForConcept(slot, rows) {
+  return slot?.reviewReset && !rows.some((row) => row.phaseId === STAGES[0] && !row.kind
+    && row.currentDecision && row.decision === 'APPROVED');
+}
+
 /** 从单个证据轮次只读投影真实审阅槽。 */
 function projectReviewResultsAtRoot(repo, workItemPath, work) {
   if (!work?.evidenceRoot || !['PROJECT', 'FOUNDATION'].includes(work.workItemType)) return [];
@@ -194,6 +201,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         && !sameBasis(slot.basis?.sectionDecisions, productSectionDecisionRefs(results, item.kind, slot.reviewRef?.path))) sourceChanged = true;
       if (active && item.kind === 'core-loop'
         && (!slot.basis?.gddDecisionRef || !sameRef(slot.basis.gddDecisionRef, currentGddDecisionRef(results)))) sourceChanged = true;
+      const waiting = active && item.kind === 'critical-decisions' && waitingForConcept(slot, results);
       const consumed = !active || (item.stage === 4 && (work.globalVisualBaselineRef || work.foundationVisualRef))
         || sourceChanged || (slot.decisionRef && usedByAnotherWork(root, source, slot.decisionRef.path));
       const resettable = Boolean(slot.decisionRef) && !consumed;
@@ -204,7 +212,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
           path: (slot.conceptRef ?? slot.reviewRef)?.path, prototypePath: slot.prototypeRef?.path,
           unavailable, materialChanged, currentRefs,
         },
-        ...(active && !sourceChanged && !slot.decisionRef && { pendingSource: {
+        ...(active && !waiting && !sourceChanged && !slot.decisionRef && { pendingSource: {
           generation: slot.generation, path: (slot.conceptRef ?? slot.reviewRef)?.path, prototypePath: slot.prototypeRef?.path,
         } }),
         ...(item.stage <= 3 && { currentDecision: active && !sourceChanged && Boolean(slot.decisionRef) }),
@@ -216,8 +224,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
-        ...(slot.decisionRef ? { reviewRef: slot.decisionRef } : {}), resettable,
-        ...(!resettable && { reason: sourceChanged ? '审阅来源已发生变化。'
+        ...(slot.decisionRef ? { reviewRef: slot.decisionRef, userMessageRef: record.userMessageRef } : {}), resettable,
+        ...(!resettable && { reason: waiting ? '请先重新确认立项构想。' : sourceChanged ? '审阅来源已发生变化。'
           : slot.decisionRef ? '该审阅已进入冻结或其他工作项的依据。' : '当前审阅尚无决定。' }),
         fingerprint: digest(JSON.stringify(slot)) });
     } catch { /* 损坏或无法核验的记录不投影为真实审阅。 */ }
@@ -249,25 +257,46 @@ export function assertPlanningStyleReviewFiles(repo, workItemPath, work, evidenc
   }
 }
 
+/** 汇总每份活动表的最终内容，避免同一阶段的多张审阅先后覆盖彼此。 */
+export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, resumed) {
+  const root = projectRoot(repo);
+  const workKey = digest(fileIdentityKey(root, repoPath(root, workItemPath).relative));
+  const tables = new Map();
+  for (const row of rows) {
+    const reset = affected.has(row.id);
+    const resume = resumed?.stageId === row.phaseId && (reset || !row.sourceChanged);
+    if (!reset && !resume) continue;
+    const spec = PROJECT_REVIEW_SLOTS.find((item) => STAGES[item.stage - 1] === row.phaseId
+      && item.kind === row.kind && item.title === row.title);
+    if (!spec) throw new WorkflowError('当前审阅不属于项目卡片');
+    const directory = `${repoPath(root, projectReviewRoot(work, spec.stage)).relative}/${spec.directory}`;
+    const location = reviewLocation(directory, workKey, spec.stage, spec.kind);
+    const slot = readReviewSlot(root, location, tables);
+    if (!slot || digest(JSON.stringify(slot)) !== row.fingerprint) throw new WorkflowError('审阅结果已变化，请重新预览');
+    // 回到已通过阶段时，保留无依赖且来源未变的同组原决定，只重新绑定活动轮次。
+    if (resume) slot.revision = resumed.revision;
+    if (!reset) continue;
+    const ref = slot.conceptRef ?? slot.reviewRef;
+    if (ref?.inline) slot.inlineText = currentInlineText(root, slot, ref);
+    // 预览和确认须计算出相同计划，旧轮次参与摘要使重复重置也不会复活旧令牌。
+    slot.generation = digest('review-reset:' + row.fingerprint);
+    slot.reviewReset = true;
+    delete slot.decisionRef;
+    delete slot.initialApprovalRef;
+  }
+  return [...tables].map(([path, value]) => {
+    if (Buffer.byteLength(JSON.stringify(value, null, 2)) + 1 > 1024 * 1024) throw new WorkflowError('审阅状态超过大小上限');
+    return { path, value };
+  });
+}
+
 /** 工作项锁内仅重新开启所选审阅槽，保留其原决定文件与其他审阅。 */
 export async function resetProjectWorkshopReview(repo, workItemPath, work, row) {
   const current = listProjectWorkshopReviewResults(repo, workItemPath, work).find(({ id }) => id === row?.id);
   if (!current || current.fingerprint !== row.fingerprint) throw new WorkflowError('审阅结果已变化，请重新预览');
   if (!current.resettable) throw new WorkflowError(current.reason || '当前审阅不能重置');
-  const spec = PROJECT_REVIEW_SLOTS.find((item) => STAGES[item.stage - 1] === current.phaseId
-    && item.kind === current.kind && item.title === current.title);
-  const root = projectRoot(repo);
-  const source = repoPath(root, workItemPath).relative;
-  const location = reviewLocation(`${repoPath(root, projectReviewRoot(work, spec.stage)).relative}/${spec.directory}`,
-    digest(fileIdentityKey(root, source)), spec.stage, spec.kind);
-  const slot = readReviewSlot(root, location);
-  const ref = slot.conceptRef ?? slot.reviewRef;
-  if (ref?.inline) slot.inlineText = currentInlineText(root, slot, ref);
-  // 旧令牌绑定原代次；真实决定仍留在原路径以支持审计。
-  slot.generation = randomUUID();
-  delete slot.decisionRef;
-  slot.reviewReset = true;
-  await saveReviewSlot(root, location, slot);
+  const [{ path, value }] = planProjectSlotWrites(repo, workItemPath, work, [current], new Set([current.id]));
+  await atomicWriteJson(repo, path, value);
   return { reset: true, id: current.id };
 }
 
@@ -339,6 +368,8 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
   const layout = config.variant(args, { root, work });
   const directory = `${repoPath(root, projectReviewRoot(work, config.stage)).relative}/${config.directory}`;
   const location = reviewLocation(directory, digest(fileIdentityKey(root, workItemPath)), config.stage, layout.kind);
+  if (layout.kind === 'critical-decisions' && waitingForConcept(readReviewSlot(root, location),
+    projectReviewResultsAtRoot(root, workItemPath, work))) throw new WorkflowError('请先重新确认立项构想');
   const path = args[config.fileField];
   let body = config.textField && args[config.textField];
   // 读取和提交可按当前轮次恢复正文，展示新稿必须显式提供内容。
@@ -576,7 +607,8 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     work.transitionHistory.push({ from, to: work.globalState, revision: work.revision, projectReviewStage,
       projectReviewRef: decision.reviewRef, ...(phase === 0 && { grillingRef, grillingAfterUserMessageRef }) });
     await atomicWriteJson(root, source, work);
-    return { stageId: work.stageId, state: work.globalState, changed: true };
+    return { stageId: work.stageId, state: work.globalState, changed: true,
+      ...progressCleanup(root, source, work, projectReviewStage) };
   });
 }
 
@@ -722,7 +754,8 @@ async function submit(config, { token, decision, feedback, selectedId, selection
           directories.push(`${repoPath(root, previousRoot).relative}/${config.directory}`);
         }
         // 确认已绑定当前轮次后，清理不影响确认结果及仍被引用的旧决定。
-        const cleanup = pruneSupersededReviews({ repo: root, currentRef: slot.decisionRef, directoryPaths: directories,
+        const cleanup = pruneSupersededReviews({ repo: root, workItemPath: binding.workItemPath,
+          currentRef: slot.decisionRef, directoryPaths: directories,
           matchRecord: (item) => item?.schemaVersion === VERSION && item.stage === config.stage
             && item.kind === variant.kind && item.workItemId === workItemId
             && item.projectId === projectId && item.stack === stack && DECISIONS.includes(item.decision)

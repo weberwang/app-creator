@@ -10,6 +10,7 @@ let reviewVersion = 0;
 let reviewView;
 let activeReviewId = '';
 let callsInFlight = 0;
+let delivered = false;
 
 /** 通过共享工坊的阶段切换钩子关闭对应内容，提交回执返回前不销毁原页面。 */
 window.mountWorkshopInlineReview = function mountWorkshopInlineReview() {
@@ -106,6 +107,7 @@ async function readWorkshopTool(workspace, name, { projectPath: _projectPath, ..
 /** 关闭当前审阅并失效其未完成的加载和回执。 */
 function showOverview() {
   reviewVersion += 1;
+  delivered = false;
   reviewView?.close();
   reviewView = undefined;
   elements['review-layout'].replaceChildren();
@@ -137,9 +139,14 @@ async function openReview(workspace, reviewId) {
       if (!current()) throw new Error('当前审阅已切换。');
       callsInFlight += 1;
       try {
-        return (await readPreview('review-rpc', { ...input, method, params }, current, stagePreviewRequest, 96)).data;
+        const { data } = await readPreview('review-rpc', { ...input, method, params }, current, stagePreviewRequest, 96);
+        if (method === 'ui/message') delivered = !data?.isError && !data?.error;
+        return data;
       } finally {
-        if (current()) callsInFlight -= 1;
+        if (current()) {
+          callsInFlight -= 1;
+          flushDeliveredReview(workspace);
+        }
       }
     });
     if (!current()) { view.close(); return; }
@@ -150,6 +157,16 @@ async function openReview(workspace, reviewId) {
     if (current()) message.textContent = error.message || '无法打开工坊审阅。';
     return false;
   }
+}
+
+/** 交接与新稿通知乱序到达时，等最后一个调用结算再切换，保留明确指定的新稿入口。 */
+function flushDeliveredReview(workspace) {
+  if (!delivered || !workspace.deferred || callsInFlight || document.hidden || workspace !== activeWorkspace) return;
+  const next = workspace.deferred;
+  workspace.deferred = false;
+  showOverview();
+  if (next.id) window.refreshWorkshopEditorPreview?.(next.id);
+  else window.refreshWorkshopEditorPreview?.(undefined, true);
 }
 
 /** 同一批通知只读取一次。读取或重审期间的新事件在当前操作结束后合并补读。 */
@@ -185,8 +202,11 @@ async function refreshReviews(workspace) {
     const next = cards.find(({ id }) => !workspace.seenReviews.has(id));
     workspace.seenReviews = new Set(cards.map(({ id }) => id));
     if (activeReviewId) {
-      // 票据变化时保留尚未提交的输入，等待用户主动离开再刷新阶段入口。
-      if (next || stageChanged) workspace.deferred = true;
+      // 尚未交接时保留输入，纯阶段通知不能覆盖新稿定位。
+      if (next && !next.refreshOnly) workspace.deferred = { id: next.id };
+      else if (next || stageChanged) workspace.deferred ||= true;
+      flushDeliveredReview(workspace);
+      if (!activeReviewId) return;
       if (!workspace.seenReviews.has(activeReviewId)) {
         message.textContent = '审阅连接已失效，当前内容仍保留。请复制未提交的意见，再从原聊天重新发起审阅。';
       } else if (next && !next.refreshOnly) message.textContent = '收到新的审阅，关闭当前审阅后即可查看。';
@@ -201,7 +221,7 @@ async function refreshReviews(workspace) {
     // 旧工作区和闲置 worker 的句柄会失效，刷新项目时重新获取。
     if (workspace === activeWorkspace && error.message?.includes('刷新当前项目')) {
       // 恢复连接也需遵守编辑保护，避免窗口重新聚焦时销毁尚未提交的子卡。
-      if (activeReviewId) workspace.deferred = true;
+      if (activeReviewId) workspace.deferred ||= true;
       else window.refreshWorkshopEditorPreview?.(undefined, true);
     }
   } finally {
@@ -262,6 +282,10 @@ function mount() {
     return;
   }
   elements.retry.addEventListener('click', () => { void loadWorkspace(); });
+  // 已交接的可编辑实体卡再次录入时，保护新一轮草稿。
+  for (const event of ['pointerdown', 'keydown', 'input', 'drop']) {
+    elements['review-layout'].addEventListener(event, () => { delivered = false; }, true);
+  }
   elements.overview.addEventListener('click', () => {
     if (leaveReview()) {
       if (activeWorkspace) activeWorkspace.deferred = false;
@@ -275,6 +299,7 @@ function mount() {
   const workspaces = host.on('workspace.changed', () => { void loadWorkspace(); });
   /** 隐藏时跳过通知，恢复可见或切回宿主时只补读一次。 */
   function resume() {
+    if (activeWorkspace) flushDeliveredReview(activeWorkspace);
     if (!document.hidden && (!activeWorkspace?.readingReviews || activeWorkspace.pendingRead)) queueReviewRead();
   }
   document.addEventListener?.('visibilitychange', resume);

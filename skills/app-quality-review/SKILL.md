@@ -5,6 +5,8 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 # 质量审核与性能验证
 
+阶段 5 按[模块设计完整性](../app-domain-toolkit/references/module-design/design-completeness.md)从原始目标反查遗漏，沿实际机制的影响引用检查显示、数据与下游验收。区分设计提案、程序验证和用户体验结论。
+
 游戏按[专项验证](../app-domain-toolkit/references/game-characteristics.md#qa)安排[内容试玩](../app-domain-toolkit/references/game-content-playtesting.md#playtest)。涉及[渠道接入](../app-release/references/channel-platform-integration.md)时分开记录模拟、测试环境及真实平台证据。
 
 游戏大场景及复杂 App 流程按[分批生产与整体收口](../app-domain-toolkit/references/incremental-production.md#批次完成与整体收口)分别核对本批功能、累计覆盖和当前正式组合；对照冻结的必要路径、状态及步骤报告已覆盖和未验证范围，用户视觉／体验确认独立记录。

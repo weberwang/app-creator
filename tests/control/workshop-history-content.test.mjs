@@ -48,7 +48,7 @@ test('实体、V2 草图与 V3 布局保留属性、标记及坐标，任意清�
   const attributes = [{ name: '来源', value: '计分' }, { name: '验收引用', value: { kind: 'flow', id: 'save' } }];
   const snapshot = {
     entities: [{ key: 'record:game', fields, attributes: [...attributes, { name: 'apiToken', value: '敏感字段' }] }],
-    designSummary: '关卡结算', sketches: [{ id: 'result', name: '得分', state: '结束', viewport: { width: 320, height: 640 },
+    designSummary: '关卡结算', sketches: [{ id: 'result', name: '得分', stateId: 'end', state: '结束', viewport: { width: 320, height: 640 },
       regions: [{ label: '返回', x: 0, y: 20, width: 50, height: 15, showLabel: false }] }],
     sketchLabels: [{ number: 1, label: '返回', targets: [{ sketchId: 'result', regionIndex: 0 }] }],
     v3: { canvas: { width: 320, height: 640 }, nodes: [{ id: 'button', parentId: null, pivot: [0.5, 0.5], localScale: [1, 1, 1] }] },

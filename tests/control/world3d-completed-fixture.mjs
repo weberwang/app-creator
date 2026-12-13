@@ -75,14 +75,15 @@ export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
   const targets = [contract.directionRef, contract.spatialSpecRef];
   if (work.visual.hud?.targets?.length) targets.push(work.visual.hud.targets[0].referenceTarget);
   const plan = fixture.read(work.visual.modulePlanRef);
+  const stateId = plan.entries.find(({ kind }) => kind === 'state').id;
   // 二维稿和 HUD 复用同一份合成显示清单，纯空间场景也允许携带该确认。
   const displayPlan = fixture.write(`spec/display-plan${suffix}.json`, {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
-    modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    modulePlanRef: work.visual.modulePlanRef,
     designSummary: '根据模块和空间设计显示内容',
     entities: [{ id: 'hud', name: '显示状态', fields: [{ id: 'label', name: '标签', type: 'string', meaning: '当前状态' }] }],
-    sketches: [{ id: 'ready', name: '场景准备', state: '场景准备', regions: [{ label: '场景', x: 0, y: 0, width: 100, height: 100 }] },
-      { id: 'working', name: '场景进行', state: '场景进行', regions: [{ label: '场景', x: 0, y: 0, width: 100, height: 100 }] }],
+    sketches: [{ id: 'ready', name: '场景准备', stateId, state: '场景准备', regions: [{ label: '场景', x: 0, y: 0, width: 100, height: 100 }] },
+      { id: 'working', name: '场景进行', stateId, state: '场景进行', regions: [{ label: '场景', x: 0, y: 0, width: 100, height: 100 }] }],
   });
   work.visual.displayPlanDraftRef = displayPlan;
   work.visual.displayPlanDraftRevision = work.revision + 1;
