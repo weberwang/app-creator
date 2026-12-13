@@ -361,7 +361,12 @@ test('盈利模式卡接受完整选项并提交付费下载', async () => {
   const items = instance.getNode('option-list').children;
   assert.equal(items.length, STAGE2_MONETIZATION_OPTIONS.length);
   const index = STAGE2_MONETIZATION_OPTIONS.findIndex(({ id }) => id === 'paid-download');
-  items[index].firstChild.firstChild.dispatch('change');
+  for (const label of items) {
+    assert.equal(label.tagName, 'label');
+    assert.deepEqual(label.children.map((node) => node.tagName), ['input', 'span']);
+    assert.equal(label.firstChild.type, 'radio');
+  }
+  items[index].firstChild.dispatch('change');
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.selectedId, 'paid-download');
 });
@@ -372,7 +377,7 @@ test('盈利模式必须明确选择，确认后自动交接实际选择', async
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.getNode('options').hidden, false);
   assert.equal(instance.getNode('concept').textContent, '推荐广告，优先在自然间隙展示。');
-  const option = instance.getNode('option-list').children[1].firstChild.firstChild;
+  const option = instance.getNode('option-list').children[1].firstChild;
   option.dispatch('change');
   assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
@@ -385,13 +390,14 @@ test('盈利模式必须明确选择，确认后自动交接实际选择', async
   }) } });
   assert.match(instance.getNode('status').textContent, /盈利模式已确认/);
   assert.equal(option.checked, true);
+  assert.equal(option.disabled, true);
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.current().method, 'ui/message');
   assert.match(instance.current().params.content[0].text, /审阅《盈利模式选择》已确认/);
   assert.doesNotMatch(instance.current().params.content[0].text, /reviews\/mode\.json/);
 });
 
-test('盈利模式网格逐项保存修改或删除，最终提交汇总意见', async () => {
+test('盈利模式仅可单选，方案章节仍能单独提交修改意见', async () => {
   const instance = await panel();
   const token = 'e'.repeat(32);
   const items = [
@@ -413,23 +419,9 @@ test('盈利模式网格逐项保存修改或删除，最终提交汇总意见',
   instance.getNode('section-navigation').children[0].children[0].dispatch('click');
   const cards = instance.getNode('option-list').children;
   assert.equal(cards.length, 4);
-  cards[0].children[1].children[0].dispatch('click');
-  const form = instance.getNode('option-actions').children[1];
-  form.children[0].value = '保留首次购买奖励';
-  form.children[0].dispatch('input');
-  form.children[1].children[0].dispatch('click');
-  assert.equal(instance.current().params.arguments.id, 'purchase');
-  assert.equal(instance.current().params.arguments.operation, 'edit');
-  const saved = { id: 'purchase', label: '内购', operation: 'edit', description: '保留首次购买奖励' };
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [sectionDelete, saved] } } });
-  cards[1].children[1].children[1].dispatch('click');
-  assert.equal(instance.current().params.arguments.id, 'ads');
-  const deleted = { id: 'ads', label: '广告', operation: 'delete' };
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: { token, edits: [sectionDelete, saved, deleted] } } });
+  assert.ok(cards.every((label) => label.children.length === 2 && label.firstChild.type === 'radio'));
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');
-  assert.match(instance.current().params.arguments.feedback, /内购.*保留首次购买奖励/);
-  assert.match(instance.current().params.arguments.feedback, /删除「广告」/);
   assert.match(instance.current().params.arguments.feedback, /删除「奖励」/);
 });
 

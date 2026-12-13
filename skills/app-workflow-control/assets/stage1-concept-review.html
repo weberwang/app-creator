@@ -22,10 +22,8 @@
     #prototype-frame { width: 100%; min-height: 540px; margin-top: 10px; border: 1px solid GrayText; background: white; }
     .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
     .option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-    .option-card { border: 1px solid GrayText; border-radius: 6px; padding: 10px; min-width: 0; }
-    .option-card label { display: flex; align-items: center; gap: 6px; }
-    .option-actions { display: flex; flex-wrap: wrap; gap: 5px; }
-    .option-status { color: GrayText; font-size: .85rem; }
+    .option-card { display: flex; align-items: center; gap: 6px; border: 1px solid GrayText; border-radius: 6px; padding: 10px; min-width: 0; }
+
     .review-grid-description { white-space: pre-wrap; overflow-wrap: anywhere; }
     #global-field-review { border: 1px solid GrayText; border-radius: 6px; margin: 12px 0; padding: 12px; }
     #global-field-review h2 { margin: 0 0 6px; font-size: 1rem; }
@@ -78,9 +76,6 @@
       <fieldset id="options" hidden>
         <legend>选择本版盈利模式</legend>
         <div id="option-list" class="option-grid" aria-label="盈利模式"></div>
-        <div id="option-panel">
-          <div id="option-actions"></div>
-        </div>
       </fieldset>
       <div id="feedback-editor">
         <label for="feedback" id="feedback-label">修改说明</label>
@@ -132,7 +127,6 @@
     let busy = false;
     let handoffSent = false;
     let selectedId = null;
-    let activeId = null;
     let sectionPath = [];
     let activePlanSection;
     let activeGlobalEntity;
@@ -142,8 +136,7 @@
     const globalFieldDrafts = new Map();
     const globalEditingFields = new Map();
     let globalEntityForReview;
-    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('option-actions'), callTool: callTabTool, onChange: render });
-    const sectionEdits = createWorkshopReviewTabEdits({
+    const tabEdits = createWorkshopReviewTabEdits({
       root: elements.sectionGroups, callTool: callTabTool, onChange: render, renderDescription: renderPlanBody,
     });
     const childEdits = createWorkshopReviewTabEdits({
@@ -295,8 +288,6 @@
         : technicalPlan && snapshot.templateVersion ? `架构模板版本：${snapshot.templateVersion}` : '';
       elements.prototypePlayer.hidden = !hasPrototype(snapshot);
       elements.prototypeFrame.title = coreLoop ? 'HTML 游戏原型' : 'HTML 交互原型';
-      const active = snapshot.options?.find(({ id }) => id === activeId);
-      tabEdits.render(snapshot.tabReview, active, busy || complete);
       renderSections(busy || complete);
       elements.feedbackEditor.hidden = complete;
       elements.feedback.disabled = busy || complete;
@@ -304,15 +295,10 @@
       elements.feedback.value = planNotes.get(activePlanSection?.id)?.value || '';
       elements.submittedFeedback.textContent = complete ? snapshot.feedback || '' : '';
       elements.submittedFeedback.hidden = !elements.submittedFeedback.textContent;
-      for (const card of elements.optionList.children) {
-        const input = card.firstChild.firstChild;
-        const [edit, remove, undo, status] = card.children[1].children;
-        const saved = tabEdits.status(input.value);
+      for (const label of elements.optionList.children) {
+        const input = label.firstChild;
         input.checked = input.value === selectedId;
         input.disabled = busy || complete;
-        edit.disabled = remove.disabled = undo.disabled = busy || complete || !snapshot.tabReview || pendingEdits();
-        undo.hidden = !saved || saved === '未保存';
-        status.textContent = saved || '';
       }
       syncReviewButton();
       elements.status.textContent = snapshot.decision === 'APPROVED'
@@ -321,7 +307,7 @@
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
     }
 
-    /** 修改意见随所在章节保留，点击整卡确认后与已保存的属性和选项操作一起提交。 */
+    /** 修改意见随所在章节保留，点击整卡确认后与已保存的章节和属性操作一起提交。 */
     function reviewFeedback() {
       const notes = [...planNotes].flatMap(([id, { title, value }]) => {
         const note = value.trim();
@@ -383,10 +369,12 @@
       // 文本修改框跟随当前可见方案，数据章节也能提交文字意见。
       activePlanSection = groups.at(-1);
       if (snapshot.reviewKind === 'technical-plan') {
+        // 技术方案的章节只展示正文，实体和字段仍使用同一轮的审阅状态。
+        tabEdits.renderGrid(snapshot.tabReview, [], disabled);
         renderPlanSections(elements.sectionGroups, groups);
         renderPlanSections(elements.sectionItems, children);
       } else {
-        sectionEdits.renderGrid(snapshot.tabReview, groups.map((item) => ({ ...item, label: item.title })), disabled);
+        tabEdits.renderGrid(snapshot.tabReview, groups.map((item) => ({ ...item, label: item.title })), disabled);
         childEdits.renderGrid(snapshot.tabReview, children.map((item) => ({ ...item, label: item.title })), disabled);
       }
       renderGlobalFields(entities, disabled);
@@ -394,6 +382,7 @@
 
     /** 章节统一使用 Markdown 正文，修改框放在本次展示的方案之后。 */
     function renderPlanSections(root, sections) {
+      root.className = '';
       root.hidden = sections.length === 0;
       root.replaceChildren(...sections.map(({ title, description, descriptionHtml }) => {
         const section = document.createElement('article');
@@ -525,7 +514,7 @@
 
     /** 多个审阅区共享已保存意见，但各自的未保存草稿均阻止整卡提交。 */
     function pendingEdits() {
-      return tabEdits.pending() || sectionEdits.pending() || childEdits.pending()
+      return tabEdits.pending() || childEdits.pending()
         || globalEntityReview.hasPendingAdditionDraft()
         || [...globalFieldDrafts.values()].some(({ description, original }) => description !== original);
     }
@@ -565,16 +554,14 @@
       window.workshopCardClient?.open(next, rawRequest);
       if (next.decision !== 'PENDING') planNotes.clear();
       selectedId = next.selectedId || null;
-      activeId = null;
       elements.optionList.replaceChildren(...(next.options || []).map(createOptionCard));
       render();
     }
 
-    /** 候选以网格展示，单项修改保存为意见，选中结果在整卡确认时提交。 */
+    /** 盈利模式是固定选项，点击整张标签即可选择，确认时只提交所选模式。 */
     function createOptionCard(item) {
-      const card = document.createElement('div');
-      card.className = 'option-card';
       const label = document.createElement('label');
+      label.className = 'option-card';
       const input = document.createElement('input');
       input.type = 'radio';
       input.name = 'monetization';
@@ -583,25 +570,7 @@
       const name = document.createElement('span');
       name.textContent = item.label;
       label.append(input, name);
-      const actions = document.createElement('div');
-      actions.className = 'option-actions';
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.textContent = '编辑';
-      edit.addEventListener('click', () => { activeId = item.id; render(); tabEdits.edit(item.id); });
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.textContent = '删除';
-      remove.addEventListener('click', () => { void tabEdits.saveChange(item.id, 'delete'); });
-      const undo = document.createElement('button');
-      undo.type = 'button';
-      undo.textContent = '撤销';
-      undo.addEventListener('click', () => { void tabEdits.saveChange(item.id, 'clear'); });
-      const status = document.createElement('span');
-      status.className = 'option-status';
-      actions.append(edit, remove, undo, status);
-      card.append(label, actions);
-      return card;
+      return label;
     }
 
     /** 确认或修改意见仅由用户点击提交，失败时保留输入。 */

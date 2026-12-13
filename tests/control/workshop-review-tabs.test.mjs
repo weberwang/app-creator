@@ -8,6 +8,31 @@ import { buildSketchLabels } from '../../skills/app-workflow-control/scripts/run
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab, withWorkshopTabSubmission } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { createFixture, put } from './controller-fixture.mjs';
+import { STAGE2_MONETIZATION_OPTIONS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
+
+test('盈利模式不生成编辑和删除入口，附带的方案章节仍可保存意见', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-stage2-tabs-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const context = ['test-project', 'show_stage2_review', { workItemPath: 'product.json' }];
+  const snapshot = { token: 'p'.repeat(32), decision: 'PENDING', reviewKind: 'monetization', options: STAGE2_MONETIZATION_OPTIONS };
+  assert.equal((await attachWorkshopReviewTabs(snapshot, context)).tabReview, undefined);
+  const { tabReview: { token } } = await attachWorkshopReviewTabs({ ...snapshot,
+    items: [{ id: 'pricing', title: '定价说明' }] }, context);
+  // 即使正文可编辑，也不能借用同一令牌修改固定选项。
+  for (const { id } of snapshot.options) {
+    for (const operation of ['edit', 'delete']) {
+      await assert.rejects(saveWorkshopReviewTab({ token, id, operation, description: '修改' }), /不包含该标签/);
+    }
+  }
+  const saved = await saveWorkshopReviewTab({ token, id: 'pricing', operation: 'edit', description: '补充定价依据' });
+  assert.equal(saved.edits[0].description, '补充定价依据');
+});
 
 test('标签操作独立保存，重新打开同版可恢复且新版隔离', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'workshop-tabs-'));

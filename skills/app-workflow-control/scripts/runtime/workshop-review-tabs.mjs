@@ -109,7 +109,9 @@ function visibleTabs(value) {
       typeof id === 'string' && id.startsWith('ai-') && typeof styleId === 'string' && styleId), 'label', 'palette:');
   }
   if (value.presets || value.palettes) return [...peers(value.presets, 'label', 'style:'), ...peers(value.palettes, 'label', 'palette:')];
-  return [...peers(value.options, 'label'), ...peers(value.items, 'title'), ...globalFields(value.globalEntities)];
+  // 盈利模式由工作流固定定义，只允许单选。方案正文中的章节仍能单独提交意见。
+  const options = value.reviewKind === 'monetization' ? [] : peers(value.options, 'label');
+  return [...options, ...peers(value.items, 'title'), ...globalFields(value.globalEntities)];
 }
 
 /** 令牌定位当前审阅，稿件指纹让重新打开同一版时仍可读到已保存操作。 */
