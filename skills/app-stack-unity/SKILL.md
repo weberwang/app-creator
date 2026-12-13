@@ -20,6 +20,8 @@ Unity 6 与 URP 是此规范的默认起点；尊重项目已安装版本和配�
 
 Sprite 的 Pixels Per Unit 默认 `100`，uGUI 新建 Canvas 的参考像素单位默认 `100`；覆盖条件与导入回读要求见[默认像素单位](references/assets-and-ui.md#默认像素单位)。
 
+Unity 的动画片段与动作过渡统一由 [Animancer Pro](references/engineering.md#unity-animation-playback) 播放，包括二维序列帧、骨骼动画、三维角色和界面动画片段。UI 转场、缩放、位移、淡入淡出等程序缓动统一用 [DOTween](references/engineering.md#unity-tween)。接入前分别核实所需插件及程序集引用。
+
 Unity 动态玩法镜头统一用官方 Cinemachine 包，按[原生镜头控制规范](references/engineering.md#unity-camera-control)实现和验收。
 
 UniTask 是所有 Unity 项目的必备依赖。项目发现、初始化、技术方案设计和 S00 基础工程检查时，按 [UniTask 优先与回调契约](references/engineering.md#unity-async)核查安装和引用。缺失时立即提醒用户补装，不能略过或改用其他异步方案。新增或修改运行时异步逻辑前重读该契约。

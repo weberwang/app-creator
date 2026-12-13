@@ -4,6 +4,7 @@ import { repoPath, requireFile, WorkflowError } from './io.mjs';
 import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { requireText } from './validation.mjs';
+import { assertGameSketchStates } from './game-visible-states.mjs';
 
 /** 根据当前草图中不同的可见状态决定是否需要人工审阅。 */
 export function needsDisplayPlanReview(repo, work, { requiresDraft = true } = {}) {
@@ -98,7 +99,10 @@ export function readDisplayPlanForReview(repo, work, file, { requireSketches = t
     });
   });
   if (!plan.entities.length) requireText(plan.noDisplayEntitiesReason, 'V2 无显示实体原因');
-  if (requireSketches || plan.sketches !== undefined) assertSketches(plan.sketches);
+  if (requireSketches || plan.sketches !== undefined) {
+    assertSketches(plan.sketches);
+    if (visual.stage === 'V2') assertGameSketchStates(repo, work, plan.sketches);
+  }
   if (requireSketches) {
     productionIdentity(repo, visual.modulePlanRef, 'V1 模块方案');
     productionIdentity(repo, globalVisualBaselineRef, '全局视觉基线');

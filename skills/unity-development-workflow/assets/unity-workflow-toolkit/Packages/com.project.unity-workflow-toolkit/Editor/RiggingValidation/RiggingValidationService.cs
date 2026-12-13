@@ -1,4 +1,5 @@
 using System;
+using Project.UnityWorkflow.Core;
 using Project.UnityWorkflow.Core.Models;
 using UnityEditor;
 using UnityEngine;
@@ -7,7 +8,7 @@ using UnityEngine.U2D.Animation;
 namespace Project.UnityWorkflow.RiggingValidation
 {
     /// <summary>
-    /// 只读检查角色 Prefab、骨骼网格、动画 Controller 与 Sprite 变体，并返回工程事实报告。
+    /// 只读检查角色 Prefab、骨骼网格、Animancer Pro 播放器与 Sprite 变体，并返回工程事实报告。
     /// </summary>
     public sealed class RiggingValidationService
     {
@@ -44,7 +45,7 @@ namespace Project.UnityWorkflow.RiggingValidation
 
             // 工程报告不把未执行的运行或视觉检查误记成骨骼资产失败或通过。
             RiggingValidationReportBuilder.AddCheck(report, "engineering-only-scope", "scope", "PASS",
-                "本报告只陈述骨骼资产工程事实；仅接受角色层级中的唯一 Animator。运行行为为 NOT_RUN，由独立角色回归测试验证；视觉表现为 NOT_RUN，由人工预览验收。");
+                "本报告只陈述骨骼资产工程事实；仅接受角色层级中的唯一 Animator 及绑定的 Animancer Pro 播放器。运行行为为 NOT_RUN，由独立角色回归测试验证；视觉表现为 NOT_RUN，由人工预览验收。");
             RiggingValidationReportBuilder.Complete(report);
             return report;
         }
@@ -126,7 +127,7 @@ namespace Project.UnityWorkflow.RiggingValidation
             }
         }
 
-        /// <summary>检查角色 SpriteSkin、骨骼网格、唯一 Animator、Controller 与变体。</summary>
+        /// <summary>检查角色 SpriteSkin、骨骼网格、唯一 Animator、Animancer Pro 播放器与变体。</summary>
         /// <param name="root">临时加载的角色 Prefab 根节点。</param>
         /// <param name="request">动画与变体检查要求。</param>
         /// <param name="report">接收结果的报告。</param>
@@ -164,22 +165,14 @@ namespace Project.UnityWorkflow.RiggingValidation
                     ? "角色层级中存在唯一 Animator，可确定动画绑定根节点。"
                     : $"角色层级应包含唯一 Animator；当前发现 {animators.Length} 个，无法可靠确定角色动画根节点。");
 
-            if (!uniqueAnimator)
-            {
-                RiggingValidationReportBuilder.AddCheck(report, "animator-controller", "animation", "FAIL",
-                    "Animator 数量不是一，无法确定唯一的运行时 Controller。");
-                RiggingClipValidator.AddUnavailableChecks(request == null ? null : request.Clips, report);
-            }
-            else
-            {
-                Animator animator = animators[0];
-                RuntimeAnimatorController controller = animator.runtimeAnimatorController;
-                bool hasController = controller != null;
-                RiggingValidationReportBuilder.AddCheck(report, "animator-controller", "animation",
-                    hasController ? "PASS" : "FAIL",
-                    hasController ? "唯一 Animator 已引用运行时 Controller。" : "唯一 Animator 没有运行时 Controller。");
-                RiggingClipValidator.Validate(animator, controller, request == null ? null : request.Clips, report);
-            }
+            // 播放器与 Animator 必须指向同一绑定根。播放器缺失时仍检查曲线与事件，避免掩盖独立缺陷。
+            bool available = AnimancerPlayback.TryRead(root, out Animator output, out AnimationClip[] clips, out string error);
+            bool valid = available && uniqueAnimator && output == animators[0];
+            RiggingValidationReportBuilder.AddCheck(report, "animancer-playback", "animation",
+                valid ? "PASS" : "FAIL",
+                valid ? "Animancer Pro 播放器已绑定唯一 Animator，并已回读登记片段。"
+                      : error ?? "无法确定 Animancer Pro 播放器的唯一 Animator 输出。");
+            RiggingClipValidator.Validate(uniqueAnimator ? animators[0] : null, valid ? clips : null, request?.Clips, report);
 
             RiggingVariantValidator.Validate(root, request == null ? null : request.Variants, report);
         }
@@ -209,7 +202,7 @@ namespace Project.UnityWorkflow.RiggingValidation
         {
             RiggingValidationReportBuilder.AddCheck(report, "sprite-skin-presence", "rigging", "BLOCKED", reason);
             RiggingValidationReportBuilder.AddCheck(report, "animator-presence", "animation", "BLOCKED", reason);
-            RiggingValidationReportBuilder.AddCheck(report, "animator-controller", "animation", "BLOCKED", reason);
+            RiggingValidationReportBuilder.AddCheck(report, "animancer-playback", "animation", "BLOCKED", reason);
         }
     }
 }

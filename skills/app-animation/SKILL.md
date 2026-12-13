@@ -32,7 +32,7 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 1. 资产模式按所属对象的现有流程定位本次增量 V1 方案与 V2 已确认视觉目标，再选择资源路线；Unity 2D TA模式读取已有候选、制作约定和待解决的工具/校验问题，不接管具体角色资产。
 2. 资产模式在 V3 先按[动画拆解清单](../app-domain-toolkit/references/frame-animation-execution.md#v3-animation-inventory)列出需动画的对象、状态和事件，再用同一份动作时间轴记录可见变化、关键姿势、时长、衔接和可观察的验收点。二维动画选用帧动画，每个动作在[生图与视频抽帧之间二选一](../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)，采样及正式播放不超过 24 FPS。正式制作前，向用户确认影响玩法体验的关键时点、分支、结束去向和待决项。TA 模式列清所需检查或工具的输入、输出、变更影响和可复现诊断。
 3. 资产模式冻结源文件、导出序列/骨架、命名、帧序、透明边缘、尺寸、压缩、变体和资源归属；TA模式只围绕获准范围改造共用工具、导入导出规则或校验，不写角色动画资产。
-4. 资产模式在 V4 按已确认的时间轴、来源路线和游戏显示条件制作、审阅并导入正式素材。生图先确认关键帧再补帧，视频路线需要新素材时通过[视频 MCP](../app-domain-toolkit/references/frame-animation-execution.md#video-mcp-generation)生成，验收实际输入后抽帧。需要逐帧对齐、重排或生成紧凑图集时，在正式导入前使用 [V4 帧动画调试器](../app-domain-toolkit/references/frame-atlas-editor.md)编辑、导出并回读。检查帧或骨架映射，并在目标尺寸和播放速度下审阅轮廓、节奏与衔接。TA 模式复用现有候选验证约束、工具结果和诊断能力，不创作 Clip、Controller 或角色动画内容。
+4. 资产模式在 V4 按已确认的时间轴、来源路线和游戏显示条件制作、审阅并导入正式素材。生图先确认关键帧再补帧，视频路线需要新素材时通过[视频 MCP](../app-domain-toolkit/references/frame-animation-execution.md#video-mcp-generation)生成，验收实际输入后抽帧。需要逐帧对齐、重排或生成紧凑图集时，在正式导入前使用 [V4 帧动画调试器](../app-domain-toolkit/references/frame-atlas-editor.md)编辑、导出并回读。检查帧或骨架映射，并在目标尺寸和播放速度下审阅轮廓、节奏与衔接。TA 模式复用现有候选验证约束、工具结果和诊断能力，不创作 Clip、Animancer 播放配置或角色动画内容。
 5. 资产模式在 V5 按同一时间轴核对正式游戏中的触发、事件、循环和状态切换，按需检查暂停恢复、缩放与资源预算，并由用户在实际镜头、显示尺寸和播放速度下检查表现。将复现步骤、预期与实际结果、运行证据和用户视觉结论绑定到同一正式场景及当前动作版本，记入现有工作项。TA模式交付可复现的工程验证。
 6. 交付对应模式所需的时间轴和源/导出映射，或工具/校验器改动及复现样例，并列出运行验证与待人工判断。
 
@@ -48,6 +48,8 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 - 按[三项最小约定](../app-creator-workflow/references/output-files.md#每项任务的最小约定)交付当前模式的结果、涉及文件的实际路径及验证结论。仅动作设计可直接交付规格；资产模式保留动作时间轴、源／导出身份、状态接入及实际人工审查事实；TA模式保留获准的工具／校验改动、输入输出及代表性诊断。复用已有工件和记录，局部任务不强制新建全部材料；委派或跨角色交接时才明确分工。
 
 ## 当前技术栈的原生流程
+
+Unity 统一用 [Animancer Pro](../app-stack-unity/references/engineering.md#unity-animation-playback) 播放正式动画片段。程序缓动统一使用 [DOTween](../app-stack-unity/references/engineering.md#unity-tween)。序列帧和原生 2D 骨骼使用 `NamedAnimancerComponent` 登记片段，3D 保留 Avatar 与 Animator 输出，运行时通过 Animancer 控制动作和过渡。
 
 Three.js 的二维位图序列（包括采用 billboard 表现的角色）选择逐帧模式。三维骨骼动画（包括带蒙皮和动画片段的 GLB）按[三维模型与关卡管线](../app-stack-threejs/references/native-contracts.md#mode-threejs-game-model-pipeline--模型接入与优化)交接并用 `AnimationMixer` 接入。读取该模式使用 `node .agents/skills/app-skill-runtime/read-native-mode.mjs threejs app-3d-asset-pipeline threejs-game-model-pipeline`。
 

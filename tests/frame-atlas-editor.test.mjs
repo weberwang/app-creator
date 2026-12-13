@@ -125,5 +125,20 @@ test("V4 服务导出、重新读回与 Unity 原生序列来源相连", async (
     assert.ok(exported.length >= 2);
     assert.ok(!exported.some(({ name }) => name.includes(".test.")));
     assert.equal((await fetch(url + exported[0].url)).status, 200);
+    const player = exported.find(({ name }) => name === "Editor/AnimancerPlayback.cs");
+    if (target !== "unity") {
+      assert.equal(player, undefined);
+      continue;
+    }
+    // 独立导出须包含和 Toolkit 验收一致的绑定实现，不能只附一个无法编译的导入器。
+    const binding = await fetch(url + player.url);
+    assert.equal(binding.status, 200);
+    const source = await binding.text();
+    assert.equal(source, await readFile(player.path, "utf8"));
+    assert.match(source, /NamedAnimancerComponent/);
+    const importer = await readFile(exported.find(({ name }) => name === "Editor/FrameAtlasImporter.cs").path, "utf8");
+    assert.match(importer, /AnimancerPlayback\.Configure\(/);
+    assert.match(importer, /AnimancerPlayback\.TryRead\(/);
+    assert.doesNotMatch(importer, /AnimatorController|FrameAnimation\.controller/);
   }
 });

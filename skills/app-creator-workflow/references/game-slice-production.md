@@ -8,7 +8,7 @@
 
 | 阶段 | 工作与交接 |
 | --- | --- |
-| V1 | 玩法负责人交接权威状态、事件与命令。3D 世界沿用[白模流程](readable-functional-prototype.md)，2D 在平面布局和正式工程里接通代表路径。能复验的输入与结果留给 V5。 |
+| V1 | 玩法负责人交接权威状态、事件与命令。3D 世界按需进行[空间验证](readable-functional-prototype.md)，2D 在平面布局和正式工程里接通代表路径。能复验的输入与结果留给 V5。 |
 | V2–V3 | 策划、关卡、界面与美术按已稳定的依据并行。UI 先确定所需状态和交互，正式绑定消费玩法的公开入口。显式安排资产规格、实际消费者、触发、锚点和适用碰撞。 |
 | V4 | 正式素材按现有风险规则制作和试接，高风险首件通过后放行依赖批次。已选择付费且能回读供应商任务时，沿用[生成回执](../../app-asset-workflow/references/generation-receipts.md)恢复查单或取回。共享依据改动时，按[资产来源与消费者](../../app-asset-workflow/references/asset-provenance.md)核对受影响的派生项。 |
 | V5 | 从当前正式入口以相同或可解释的等效初始状态重跑 V1 路径，再验证新资源和适用异常。Web 适用时按[隔离试玩](../../app-quality-review/references/web-playtest.md)复用项目预览和真实输入。 |

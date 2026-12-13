@@ -16,7 +16,7 @@
 
 当前视觉设计稿完成后、提交用户确认前，按[单次用户视角审查](../references/art-review.md#当前设计稿的单次用户视角审查)核对真实内容、可编辑结构及可测事实。设计稿截图与运行截图默认交用户人工检查；未经明确授权不得自动分析截图或代写视觉 PASS。代理结构检查不代替人工视觉确认。
 
-游戏世界先按[空间方案与结构检查](../../app-domain-toolkit/references/game-design-exploration.md#sequence)确定结构草案、尺度规则和镜头依据；前期在同一场景规格记录必要对象需求，不按稿逐物件切图或生成单体资产，关键视角概念图按需制作。3D 白模、2D 平面布局及人工确认按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)执行，正式资产按[生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)处理；偏离依据时回原方案解决，不倒推玩法。实际涉及生图时继续遵守宿主生图技能及图片委派规则。
+游戏世界先按[空间方案与结构检查](../../app-domain-toolkit/references/game-design-exploration.md#sequence)确定结构草案、尺度规则和镜头依据；前期在同一场景规格记录必要对象需求，不按稿逐物件切图或生成单体资产，关键视角概念图按需制作。3D 空间验证、2D 平面布局及人工确认按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)执行，正式资产按[生产交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)处理；偏离依据时回原方案解决，不倒推玩法。实际涉及生图时继续遵守宿主生图技能及图片委派规则。
 
 3D 世界的本批整体空间与方向经人工确认、V3 规格完成后，按上述生产交接安排现有建模、按需贴图、代表样本、分批导入及正式替换职责；本栈声明的能力读取对应原生模式，不能仅登记 `world-3d` 合同后省略实际生产和交接。相关技能或工具未安装／不可用时，记录受影响范围并继续不依赖它的工作。
 
@@ -26,7 +26,7 @@
 
 V3 对照 V2 已确认目标，关联适用设计项、状态、真实父子、参照、素材或模型、消费者和选择依据。3D 世界以已确认整体空间、正式视觉目标及模型／材质和替换接口交接，2D 世界图片与游戏 UI 按适用拆解和布局规则执行。非游戏 App 的 [Figma 设计流程](../../app-ui-layout/references/figma-app-design.md)直接提取确认稿的可编辑节点和已表达布局；交接资料缺失时补充资料，模块设计目标缺失则返回 V2 补齐并确认，全局方向变化时返回第 4 阶段。适用图片拆解时抽象组件框图不能代替拆解，不能未经逐项分析宣布全部原生或仅需头像，也不能将文字、按钮一律切图；V4 才取得、制作、导入并核实实际来源和加载。
 
-五个游戏栈的 3D 世界 `SCENE` 可显式选用公共[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)，绑定真实白模、单次审查、用户空间与方向确认及模型证据。2D、UI 与已选图片目标仍执行各自合同；旧原生图片工具若不支持该路线，应如实报告其适用限制，不伪造图片、证据或用户确认。不得以 Figma 路线或其他对象类型绕过门禁。
+五个游戏栈的 3D 世界 `SCENE` 可显式选用公共[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)，绑定空间规格及适用的风险验证、单次审查、用户空间与方向确认及模型证据。2D、UI 与已选图片目标仍执行各自合同；旧原生图片工具若不支持该路线，应如实报告其适用限制，不伪造图片、证据或用户确认。不得以 Figma 路线或其他对象类型绕过门禁。
 
 涉及用户可见文案时，先读取[通用文案原则](../../app-domain-toolkit/references/ui-copy-principles.md)，再按当前技术栈完成规格、设计与实现。
 

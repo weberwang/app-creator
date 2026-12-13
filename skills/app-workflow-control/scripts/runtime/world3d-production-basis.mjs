@@ -49,7 +49,7 @@ export function modelBreakdownBasis(repo, work, assetId) {
   return modelSpecRef;
 }
 
-/** HUD 可重做上下文预览，空间、白模与世界方向仍须引用已用于模型生产的依据。 */
+/** HUD 可重做上下文预览，空间、灰模与世界方向仍须引用已用于模型生产的依据。 */
 export function assertWorld3DSpaceForHudReturn(repo, work, contract) {
   const previous = readWorld3DProductionBasis(repo, work);
   for (const field of ['spatialSpecRef', 'blockoutRef', 'blockoutRunRef', 'reviewRef', 'spaceApprovalRef', 'directionRef', 'directionApprovalRef']) {

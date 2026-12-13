@@ -13,6 +13,9 @@
     "transition": {"type": "object", "additionalProperties": false, "required": ["transitionId", "fromStateId", "toStateId"], "properties": {"transitionId": {"$ref": "#/$defs/text"}, "fromStateId": {"$ref": "#/$defs/text"}, "toStateId": {"$ref": "#/$defs/text"}}},
     "path": {"type": "object", "additionalProperties": false, "required": ["pathId", "stepIds"], "properties": {"pathId": {"$ref": "#/$defs/text"}, "stepIds": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}}},
     "ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"], "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
-    "case": {"type": "object", "additionalProperties": false, "required": ["caseId", "objectIds", "stepIds", "stateIds", "transitions", "evidenceRef"], "properties": {"caseId": {"$ref": "#/$defs/text"}, "objectIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}]}, "stepIds": {"$ref": "#/$defs/ids"}, "stateIds": {"$ref": "#/$defs/ids"}, "transitions": {"type": "array", "items": {"$ref": "#/$defs/transition"}}, "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}}, "evidenceRef": {"$ref": "#/$defs/ref"}}}
+    "case": {"type": "object", "additionalProperties": false, "required": ["caseId", "objectIds", "stepIds", "stateIds", "transitions", "evidenceRef"], "properties": {
+      "caseId": {"$ref": "#/$defs/text"}, "objectIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}]},
+      "levelIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}], "description": "按关卡批次核对该用例实际覆盖的关卡编号"},
+      "stepIds": {"$ref": "#/$defs/ids"}, "stateIds": {"$ref": "#/$defs/ids"}, "transitions": {"type": "array", "items": {"$ref": "#/$defs/transition"}}, "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}}, "evidenceRef": {"$ref": "#/$defs/ref"}}}
   }
 }

@@ -143,7 +143,7 @@ export function rawEvidence(repo, ref, label, work, root, forbiddenRefs = []) {
   return path;
 }
 
-/** 二维布局和三维白模共用运行记录规则，不据文件宣称真实引擎已执行。 */
+/** 二维布局和三维灰模共用运行记录规则，不据文件宣称真实引擎已执行。 */
 export function runRecord(repo, work, ref, phase, sceneRef, root, forbiddenRefs = [], { producerWorkItemId = work.workItemId } = {}) {
   const record = frozenJson(repo, ref, `${phase} 运行记录`, work);
   withinEvidenceRoot(repo, ref.path, root, `${phase} 运行记录`);

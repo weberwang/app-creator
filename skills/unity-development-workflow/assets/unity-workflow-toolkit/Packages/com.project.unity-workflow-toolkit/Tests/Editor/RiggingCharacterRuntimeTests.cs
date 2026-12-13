@@ -8,7 +8,7 @@ using UnityEngine.U2D.Animation;
 
 namespace Project.UnityWorkflow.Tests.Rigging
 {
-    /// <summary>在 Unity PlayMode 中回归真实 Animator、SpriteSkin 和动画事件实例行为。</summary>
+    /// <summary>在 Unity PlayMode 中回归真实 Animancer Pro、SpriteSkin 和动画事件实例行为。</summary>
     public sealed class RiggingCharacterRuntimeTests
     {
         private const string RootPathSessionKey = "UwtRiggingRuntimeFixtureRoot";
@@ -34,7 +34,7 @@ namespace Project.UnityWorkflow.Tests.Rigging
 
                 // Unity 在 EnterPlayMode 域重载后可能再次运行 [SetUp]；继续复用原夹具以免丢失清理路径。
                 assets = RiggingTestAssets.Restore(existingRootPath);
-                if (assets.Prefab == null || assets.BaseSprite == null || assets.ActionClip == null || assets.Controller == null)
+                if (assets.Prefab == null || assets.BaseSprite == null || assets.IdleClip == null || assets.ActionClip == null || assets.HitClip == null)
                 {
                     throw new System.InvalidOperationException("域重载后无法恢复原运行时夹具，保留其 SessionState 供 TearDown 清理。");
                 }
@@ -60,6 +60,9 @@ namespace Project.UnityWorkflow.Tests.Rigging
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            // 缺插件而跳过的用例没有设置全局时间，无需覆盖项目的原始配置。
+            if (assets == null && string.IsNullOrEmpty(SessionState.GetString(RootPathSessionKey, string.Empty)))
+                yield break;
             if (EditorApplication.isPlaying)
             {
                 Time.timeScale = 1f;
@@ -71,9 +74,9 @@ namespace Project.UnityWorkflow.Tests.Rigging
             CleanupAssets();
         }
 
-        /// <summary>在真实 Animator 中验证循环、过渡、事件、中断、暂停、变体、实例隔离和池复用重置。</summary>
+        /// <summary>在真实 Animancer Pro 中验证循环、过渡、事件、中断、暂停、变体、实例隔离和池复用重置。</summary>
         [UnityTest]
-        public IEnumerator CharacterAnimatorRuntime_TransitionsEventsPauseVariantsIsolationAndPoolReuse()
+        public IEnumerator CharacterAnimancerRuntime_TransitionsEventsPauseVariantsIsolationAndPoolReuse()
         {
             yield return new EnterPlayMode();
             // EnterPlayMode 会触发域重载；只从持久 SessionState 恢复标识，避免依赖协程局部变量。
@@ -90,29 +93,30 @@ namespace Project.UnityWorkflow.Tests.Rigging
             GameObject second = Object.Instantiate(assets.Prefab);
             second.name = instancePrefix + "_Second";
 
-            Animator firstAnimator = first.GetComponent<Animator>();
-            Animator secondAnimator = second.GetComponent<Animator>();
+            Component firstPlayer = RiggingTestAssets.GetPlayer(first);
+            Component secondPlayer = RiggingTestAssets.GetPlayer(second);
             SpriteSkin firstSkin = first.GetComponentInChildren<SpriteSkin>(true);
             SpriteSkin secondSkin = second.GetComponentInChildren<SpriteSkin>(true);
             SpriteRenderer firstRenderer = first.GetComponentInChildren<SpriteRenderer>(true);
             RiggingAnimationEventProbe firstProbe = first.GetComponent<RiggingAnimationEventProbe>();
             RiggingAnimationEventProbe secondProbe = second.GetComponent<RiggingAnimationEventProbe>();
-            Assert.That(firstAnimator, Is.Not.Null);
-            Assert.That(secondAnimator, Is.Not.Null);
+            Assert.That(first.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+            Assert.That(second.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
             Assert.That(firstSkin.boneTransforms[0], Is.Not.SameAs(secondSkin.boneTransforms[0]),
-                "每個角色实例必须拥有独立骨骼 Transform。");
+                "每个角色实例必须拥有独立骨骼 Transform。");
 
-            yield return null;
-            yield return null;
-            Assert.That(firstAnimator.GetCurrentAnimatorStateInfo(0).IsName("Idle"), Is.True);
-            Assert.That(secondAnimator.GetCurrentAnimatorStateInfo(0).IsName("Idle"), Is.True);
+            object idle = Play(firstPlayer, assets.IdleClip);
+            Play(secondPlayer, assets.IdleClip);
+            yield return AdvanceFrames(2);
+            Assert.That(IsPlaying(firstPlayer, assets.IdleClip), Is.True);
+            Assert.That(IsPlaying(secondPlayer, assets.IdleClip), Is.True);
             yield return WaitForDeformedVertices(firstSkin);
             Vector3[] idleVertices = ReadDeformedVertices(firstSkin);
 
             yield return AdvanceFrames(70);
-            Assert.That(firstAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime, Is.GreaterThan(1f),
+            Assert.That(NormalizedTime(idle), Is.GreaterThan(1f),
                 "待机状态应真实跨过一个循环周期并继续运行。");
-            Assert.That(firstAnimator.GetCurrentAnimatorStateInfo(0).IsName("Idle"), Is.True);
+            Assert.That(IsPlaying(firstPlayer, assets.IdleClip), Is.True);
 
             firstRenderer.sprite = assets.VariantSprite;
             yield return null;
@@ -127,21 +131,19 @@ namespace Project.UnityWorkflow.Tests.Rigging
             Assert.That(firstSkin.SetBoneTransforms(firstSkin.boneTransforms), Is.EqualTo(SpriteSkinState.Ready));
             yield return WaitForDeformedVertices(firstSkin);
 
-            firstAnimator.ResetTrigger("Action");
-            firstAnimator.SetTrigger("Action");
             float actionStartedAt = Time.time;
-            yield return WaitForState(firstAnimator, "Action");
-            Assert.That(secondAnimator.GetCurrentAnimatorStateInfo(0).IsName("Idle"), Is.True,
-                "触发一个实例的动作不得改变另一个实例的 Animator 状态。");
+            object action = Play(firstPlayer, assets.ActionClip);
+            Assert.That(IsPlaying(secondPlayer, assets.IdleClip), Is.True,
+                "触发一个实例的动作不得改变另一个实例的 Animancer 状态。");
             Assert.That(firstProbe.ImpactCount, Is.EqualTo(0), "AnimationEvent 不应在动作片段进入时立即触发。");
 
             yield return AdvanceFrames(3);
-            float pausedNormalizedTime = firstAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+            float pausedNormalizedTime = NormalizedTime(action);
             float pausedArmAngle = firstSkin.boneTransforms[1].localEulerAngles.z;
             Time.timeScale = 0f;
             yield return AdvanceFrames(5);
-            Assert.That(firstAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime,
-                Is.EqualTo(pausedNormalizedTime).Within(0.0001f), "暂停时 Animator 进度应保持不变。");
+            Assert.That(NormalizedTime(action),
+                Is.EqualTo(pausedNormalizedTime).Within(0.0001f), "暂停时 Animancer 进度应保持不变。");
             Assert.That(Mathf.DeltaAngle(pausedArmAngle, firstSkin.boneTransforms[1].localEulerAngles.z),
                 Is.EqualTo(0f).Within(0.01f), "暂停时骨骼姿势应保持不变。");
             Time.timeScale = 1f;
@@ -156,32 +158,29 @@ namespace Project.UnityWorkflow.Tests.Rigging
                 "骨骼动作应在运行时产生实际 Sprite 顶点变形。");
             Assert.That(secondProbe.ImpactCount, Is.EqualTo(0), "一个角色收到的事件不得串到另一个实例。");
 
-            yield return WaitForState(firstAnimator, "Idle");
-            firstAnimator.ResetTrigger("Action");
-            firstAnimator.SetTrigger("Action");
-            yield return WaitForState(firstAnimator, "Action");
+            // 由播放调用者决定单次动作结束后的状态，先等待片段走完再显式切回待机。
+            yield return WaitForEnd(action);
+            Play(firstPlayer, assets.IdleClip);
+            yield return null;
+            Play(firstPlayer, assets.ActionClip);
             yield return AdvanceFrames(2);
-            firstAnimator.SetTrigger("Interrupt");
-            yield return WaitForState(firstAnimator, "Hit");
+            object hit = Play(firstPlayer, assets.HitClip);
+            Assert.That(IsPlaying(firstPlayer, assets.ActionClip), Is.False);
+            yield return WaitForEnd(hit);
             Assert.That(firstProbe.ImpactCount, Is.EqualTo(1), "受击中断应在 Action 事件到达前取消该事件。");
-            Assert.That(secondAnimator.GetCurrentAnimatorStateInfo(0).IsName("Idle"), Is.True);
+            Assert.That(IsPlaying(secondPlayer, assets.IdleClip), Is.True);
 
-            yield return WaitForState(firstAnimator, "Idle");
-            firstAnimator.ResetTrigger("Action");
-            firstAnimator.ResetTrigger("Interrupt");
-            firstAnimator.SetTrigger("Action");
-            yield return WaitForState(firstAnimator, "Action");
+            Play(firstPlayer, assets.ActionClip);
             yield return AdvanceFrames(2);
+            // 归池时停止并回卷所有 Animancer 状态，不能依赖 Animator.Rebind 或默认禁用行为。
+            var stop = firstPlayer.GetType().GetMethod("Stop", System.Type.EmptyTypes);
+            Assert.That(stop, Is.Not.Null, "当前 Animancer Pro 缺少 Stop()。");
+            stop.Invoke(firstPlayer, null);
             first.SetActive(false);
-            firstAnimator.ResetTrigger("Action");
-            firstAnimator.ResetTrigger("Interrupt");
-            firstAnimator.Rebind();
             first.SetActive(true);
-            firstAnimator.Update(0f);
-            Assert.That(firstAnimator.GetCurrentAnimatorStateInfo(0).IsName("Idle"), Is.True,
-                "对象池租用流程必须显式重置 Animator；本测试调用 Rebind 后应回到默认待机状态。");
-            Assert.That(firstAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime,
-                Is.EqualTo(0f).Within(0.001f), "池复用时不得继承上一次租用的动画进度。");
+            idle = Play(firstPlayer, assets.IdleClip);
+            Assert.That(NormalizedTime(idle), Is.EqualTo(0f).Within(0.001f),
+                "池复用时不得继承上一次租用的动画进度。");
             yield return AdvanceFrames(20);
             Assert.That(firstProbe.ImpactCount, Is.EqualTo(1), "池重置后不应收到上一次租用遗留的动画事件。");
             Assert.That(secondProbe.ImpactCount, Is.EqualTo(0));
@@ -191,24 +190,43 @@ namespace Project.UnityWorkflow.Tests.Rigging
             yield return new ExitPlayMode();
         }
 
-        /// <summary>等待指定 Animator 状态，超时后以断言失败结束而不依赖静态曲线读取。</summary>
-        /// <param name="animator">实际运行的角色 Animator。</param>
-        /// <param name="stateName">Controller 中的状态名。</param>
-        /// <param name="maxFrames">允许等待的最大帧数。</param>
-        /// <returns>逐帧检查状态的 Unity 协程。</returns>
-        private static IEnumerator WaitForState(Animator animator, string stateName, int maxFrames = 120)
+        /// <summary>只在编辑器测试内按公开方法签名调用插件，通用测试程序集不硬引用商业包。</summary>
+        private static object Play(Component player, AnimationClip clip)
         {
-            for (int frame = 0; frame < maxFrames; frame++)
-            {
-                if (animator.GetCurrentAnimatorStateInfo(0).IsName(stateName))
-                {
-                    yield break;
-                }
+            var play = player.GetType().GetMethod("Play", new[] { typeof(AnimationClip) });
+            Assert.That(play, Is.Not.Null, "当前 Animancer Pro 缺少 Play(AnimationClip)。");
+            object state = play.Invoke(player, new object[] { clip });
+            Assert.That(state, Is.Not.Null);
+            Assert.That(IsPlaying(player, clip), Is.True, "Animancer Pro 未开始播放 " + clip.name);
+            return state;
+        }
 
+        /// <summary>查询当前播放器的指定片段，防止实例之间串用播放状态。</summary>
+        private static bool IsPlaying(Component player, AnimationClip clip)
+        {
+            var method = player.GetType().GetMethod("IsPlaying", new[] { typeof(AnimationClip) });
+            Assert.That(method, Is.Not.Null, "当前 Animancer Pro 缺少 IsPlaying(AnimationClip)。");
+            return (bool)method.Invoke(player, new object[] { clip });
+        }
+
+        /// <summary>只读取实际 AnimancerState 进度，不根据协程等待时长推测播放结果。</summary>
+        private static float NormalizedTime(object state)
+        {
+            var property = state.GetType().GetProperty("NormalizedTime");
+            Assert.That(property, Is.Not.Null, "当前 AnimancerState 缺少 NormalizedTime。");
+            return (float)property.GetValue(state);
+        }
+
+        /// <summary>等待非循环动作到达片段末尾，限制等待帧数以发现状态停滞。</summary>
+        private static IEnumerator WaitForEnd(object state)
+        {
+            for (int frame = 0; frame < 120; frame++)
+            {
+                if (NormalizedTime(state) >= 1f) yield break;
                 yield return null;
             }
 
-            Assert.Fail("Animator 在 " + maxFrames + " 帧内未进入状态 " + stateName + "。");
+            Assert.Fail("Animancer Pro 未在 120 帧内完成动作。");
         }
 
         /// <summary>等待指定实例收到真实 AnimationEvent。</summary>
@@ -231,7 +249,7 @@ namespace Project.UnityWorkflow.Tests.Rigging
                 yield return null;
             }
 
-            Assert.Fail("Animator 在 " + maxFrames + " 帧内未派发预期动画事件。");
+            Assert.Fail("Animancer Pro 在 " + maxFrames + " 帧内未派发预期动画事件。");
         }
 
         /// <summary>等待 Unity 实际生成 SpriteSkin 变形顶点，避免读取尚未准备的缓冲区。</summary>
@@ -287,7 +305,7 @@ namespace Project.UnityWorkflow.Tests.Rigging
             return false;
         }
 
-        /// <summary>逐帧推进 Unity PlayMode，并让 Animator 和 SpriteSkin 执行真实更新。</summary>
+        /// <summary>逐帧推进 Unity PlayMode，并让 Animancer Pro 和 SpriteSkin 执行真实更新。</summary>
         /// <param name="frameCount">需要推进的帧数。</param>
         /// <returns>逐帧等待协程。</returns>
         private static IEnumerator AdvanceFrames(int frameCount)

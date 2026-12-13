@@ -1,5 +1,6 @@
-import { GAME_STACKS, STAGES, STAGE_LABELS } from './constants.mjs';
+import { GAME_STACKS, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { workflowMode } from './task-policy.mjs';
+import { validateProductionScope } from './production-scope.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
 /** 区分本批交付、总范围集成和实际发布，避免任务完成被解释为产品整体完成。 */
@@ -18,6 +19,26 @@ function sceneDesignTask(work) {
     || !['world-2d', 'world-3d'].includes(visual.designRoute)
     || ['COMPLETE', 'RETURN', 'BLOCKED'].includes(work.globalState)) return null;
   return { stage: 'V1', workItemId: work.workItemId, objectId: visual.objectId, designRoute: visual.designRoute };
+}
+
+/** 只从冻结总范围读取关卡分工，不能按工作项顺序或名称猜测首批。 */
+function levelBatchTask(repo, work) {
+  if (!repo || !work?.productionScopeRef || !GAME_STACKS.includes(work.stack)
+    || !['scene-production', 'global-integration-validation'].includes(work.stageId)
+    || ['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)) return null;
+  const { batch, batches } = validateProductionScope(repo, work);
+  if (!batch) {
+    if (![...batches.values()].some((item) => item.levelContent)) return null;
+    return '阶段 7 对照 GDD 核齐全部关卡批次及来源，按用例汇总 levelIds，验证跨批解锁、进度与续玩。';
+  }
+  const content = batch.levelContent;
+  if (!content) return null;
+  const guidance = {
+    first: '走 V1–V5，交付正式玩法系统、关卡生产能力和首批正式关卡。后续批次可与其他就绪模块穿插推进。',
+    content: '沿用已完成 V5 的正式场景，按非视觉 MODULE 扩关，无需重走 V1–V5。只改既有规则内的数据，验证全部新增关卡及相邻关卡衔接。新机制、资源或空间约束变化须另按影响范围处理。',
+    scene: '沿用已验收的共用部分，按新增机制、空间或视觉差异更新正式场景及适用验收。',
+  };
+  return `按 skills/app-workflow-control/references/level-batches.md 推进关卡批次 ${batch.batchId}。${guidance[content.kind]}本批在 ${content.caseId} 核对 ${content.levelIds.length} 个关卡标识和实际运行证据。`;
 }
 
 /** 只在正式模块的方案阶段提示拆解，避免把后续验收或局部修复当作新方案。 */
@@ -51,6 +72,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 初始化和状态查询都从磁盘重新读取，补装后无需改写工作项来消除提醒。
   const uniTask = repo && work?.stack === 'unity' ? inspectUniTask(repo) : null;
   const task = sceneDesignTask(work);
+  const levelTask = levelBatchTask(repo, work);
   const isGame = GAME_STACKS.includes(work?.stack);
   // 只在游戏方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
   const draftingGame = isGame && ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState);
@@ -72,6 +94,13 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 接手已进入审查的 V1 时也提示按差异送审，避免重新发起整份方案的审阅。
   if (composingModule || (work?.stageId === 'scene-production' && work.visual?.stage === 'V1'
     && work.globalState === 'REVIEW' && work.workflowMode !== 'light')) {
+    if (isGame && work.visual?.stage === 'V1') {
+      // 工作项顺序不能证明哪个场景承载核心玩法，按职责提示，避免要求每个场景重做首版方案。
+      if (work.workItemType === 'SCENE') {
+        composition.push('承载首版局内循环时，按 skills/app-creator-workflow/references/workflow.md#game-app-first-module 沿用阶段 2 试玩结论，直接设计 GDD 首版完整局内方案。闯关游戏规划整版关卡体系，首模块交付正式玩法系统、关卡生产能力和首批正式关卡，后续按需分批。代表路径用于内部开发和回归，不单独送审。保留适用的引擎风险验证和 V5 正式试玩。');
+      }
+      composition.push(GAME_VISIBLE_STATE_RULE);
+    }
     composition.push('首次送审和返修送审前，按 skills/app-creator-workflow/references/workflow.md#v1-review-deduplication 合并业务含义相同的拆解项并更新引用。沿用有效确认，只提交新增、实质变更或缺少有效确认的内容。');
   }
   if (composingModule) {
@@ -94,17 +123,25 @@ export function response({ status, work = null, changed = false, blocking = [], 
     : [];
   if (reviewExperience && visual.stage === 'V2') {
     if (isGame) {
-      review.push('游戏模块缺少具体视觉要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 V1 和阶段 4 基线给一套原创推荐视觉设计，覆盖适用状态。');
+      review.push('阶段 4 全局稿仅作美术参考。按 skills/app-creator-workflow/references/workflow.md#gameplay-module-design 从 V1 全部适用要素、流程和状态独立设计玩法稿，说明固定布局、程序化生成规则与边界表现。缺少具体视觉要求时按 #game-recommended-design 给一套原创推荐视觉设计。');
     }
     review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，并用 show_app_workshop（review 为 v2_sketch_review） 展示状态草图和本地参考。多状态按标签送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
   }
-  // 接手世界场景时先提示装配方案，避免直接从确认稿逐个生成资源。
+  // 审阅中也可调用出稿检查，须在生成前排除不可达的故障画面。
+  if (isGame && visual?.stage === 'V2' && !visual.moduleDesignRef && ['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+    review.push(GAME_VISIBLE_STATE_RULE);
+  }
+  // 游戏界面与世界都按正式规则实现，场景装配另有对应的验证步骤。
+  if (isGame && work.stageId === 'scene-production' && ['V3', 'V4', 'V5'].includes(visual?.stage)
+    && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)) {
+    review.push('按 skills/app-creator-workflow/references/workflow.md#game-module-implementation 交付本批正式方案的完整范围。保留确认的视觉特征和固定布局，动态内容按玩法与配置生成，不照搬示例摆放或删减未出镜内容。');
+  }
   const assembly = visual?.levelAssemblyRequired === true
     && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)
     ? ({
       V1: ['按 skills/app-domain-toolkit/references/level-assembly.md 在 V1 模块方案定装配来源、代表关卡和所需部件。沿用装配时写明已有入口和依据。'],
       V3: ['先读取 V1 冻结的关卡装配方案，决定各部件的复用、制作与正式消费者，再对照 V2 确认稿交接外观和状态。'],
-      V5: ['有装配变化时，从正式入口验收代表关卡，再按实际装配方式改变一项有效组合，复验部件、碰撞和交互。'],
+      V5: ['从正式入口核对本批各关差异、场景衔接和可玩性。有装配变化时，验收代表关卡，再按实际装配方式改变一项有效组合，复验部件、碰撞和交互。'],
     }[visual.stage] ?? [])
     : [];
   // 恢复 V4 执行时也先读取冻结的逐模型路线，避免按当前可用工具自行切换。
@@ -121,7 +158,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
       ...(projectDraft ? [projectDraft] : []),
       ...(foundationDraft ? [foundationDraft] : []),
-      ...(task ? ['尝试开展场景／关卡设计。按本轮范围核对可复用方案，必要时在 V1 新增或修订。'] : []),
+      ...(levelTask ? [levelTask] : []),
+      ...(task ? ['在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。'] : []),
+      ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。沿用空间确认和 V5 正式验收。'] : []),
       ...composition, ...assembly, ...review, ...modelProduction, ...next,
     ],
     metadata: {

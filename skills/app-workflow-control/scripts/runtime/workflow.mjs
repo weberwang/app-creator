@@ -482,7 +482,7 @@ async function freezeFunctionBaseline(repo, work, sceneDesignBaseline = null) {
     withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V1'] }, () => {});
     snapshot.world3dBlockoutEvidenceRoot = work.evidenceRoot;
     snapshot.world3dSnapshotVersion = '1.0';
-    const contract = readJson(repo, work.visual.domainEvidenceRef.path, 'V1 白模合同');
+    const contract = readJson(repo, work.visual.domainEvidenceRef.path, 'V1 空间合同');
     snapshot.world3dBlockoutRefs = Object.fromEntries(['spatialSpecRef', 'blockoutRef', 'blockoutRunRef'].map((name) => [name, contract[name]]));
   }
   if (work.workItemType === 'DISPLAY_LAYER') Object.assign(snapshot, { hostId: work.visual.hostId, layerType: work.visual.layerType });
@@ -533,7 +533,7 @@ export function assertFunctionBaseline(repo, work, { historical = false } = {}) 
   return withWorld3DFileSnapshots(repo, work, { historical }, () => assertFunctionBaselineInContext(repo, work, { historical }));
 }
 
-/** 按冻结的 V1 白模版本核验功能证据，其他工作项仍沿用原有文件校验。 */
+/** 按冻结的 V1 灰模版本核验功能证据，其他工作项仍沿用原有文件校验。 */
 function assertFunctionBaselineInContext(repo, work, { historical = false } = {}) {
   if (!work.visual || isDesignProposal(work) || work.visual.stage === 'V1') return;
   const ref = work.visual.functionBaselineRef;
@@ -573,7 +573,7 @@ function assertFunctionBaselineInContext(repo, work, { historical = false } = {}
     assertGates(original, ['F0', 'F1', 'F2', 'F3']);
     validateEvidence(repo, original, { requireEngineering: true, requireVisual: false, requireAssetImport: false });
   }
-  // V1 文件已由功能快照逐项校验；三维场景允许执行结果引用受控的旧白模版本。
+  // V1 文件已由功能快照逐项校验；三维场景允许执行结果引用受控的旧灰模版本。
   inspectExecution(repo, original, { requireComplete: true, historical: historical || isWorld3D(work) });
   assertFunctionHostResults(repo, original, { historical });
 }

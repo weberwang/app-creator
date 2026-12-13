@@ -8,8 +8,8 @@ import { createWorld3DFixture } from './world3d-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
 import { moduleDesignItems, withModuleRules } from './module-rules-fixture.mjs';
 
-test('三维模块须在 V1 提交白模，白模运行可按风险省略', async (t) => {
-  const f = createWorld3DFixture(t);
+test('低风险三维模块可从 V1 直达正式设计，V2 无需灰模但仍须确认空间和方向', async (t) => {
+  const f = createWorld3DFixture(t, { spatialRisk: 'low' });
   const { repo, context } = f;
   const direction = f.write('spec/global-direction.md', '仅供测试的全局方向\n');
   const selection = f.write('reviews/global-selection.json', { schemaVersion: '1.0', projectId: context.projectId,
@@ -32,13 +32,9 @@ test('三维模块须在 V1 提交白模，白模运行可按风险省略', asyn
   work.globalVisualBaselineRef = baseline;
   work.visual.modulePlanRef = planRef;
   work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
-  const { spatialSpecRef, blockoutRef } = f.contract;
-  const spatialBasis = { ...context, designRoute: 'world-3d', stage: 'V1', scopeIds: f.scopeIds, spatialSpecRef };
+  const { spatialSpecRef } = f.contract;
   work.visual.candidateId = context.candidateId;
-  work.visual.domainEvidenceRef = f.write('spec/module-world-v1-without-blockout.json', spatialBasis);
-  await putJson(repo, workPath, work);
-  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V2' }), /blockoutRef/);
-  work.visual.domainEvidenceRef = f.write('spec/module-world-v1.json', { ...spatialBasis, blockoutRef });
+  work.visual.domainEvidenceRef = f.work.visual.domainEvidenceRef;
   await putJson(repo, workPath, work);
   await advanceVisual({ repo, workItem: workPath, to: 'V2' });
   work = await readWork(repo, workPath);
@@ -47,14 +43,14 @@ test('三维模块须在 V1 提交白模，白模运行可按风险省略', asyn
   assert.equal(work.implementationPackageRef, null);
 
   const review = f.write('reviews/module-space-review.json', { ...context, kind: 'world-3d-design-review',
-    rounds: 1, status: 'COMPLETE', basisRefs: [spatialSpecRef, blockoutRef], issues: [] });
+    rounds: 1, status: 'COMPLETE', basisRefs: [spatialSpecRef], issues: [] });
   const spaceApproval = f.write('reviews/module-space-approval.json', { ...context, stage: 'V2', purpose: 'space-baseline',
-    decision: 'APPROVED', userMessageRef: 'test-only://space', subjectRef: spatialSpecRef, basisRefs: [blockoutRef, review] });
+    decision: 'APPROVED', userMessageRef: 'test-only://space', subjectRef: spatialSpecRef, basisRefs: [review] });
   const directionApproval = f.write('reviews/module-direction-approval.json', { ...context, stage: 'V2', purpose: 'visual-direction',
     decision: 'APPROVED', userMessageRef: 'test-only://direction', subjectRef: direction, basisRefs: [spaceApproval] });
   work.visual.candidateId = context.candidateId;
   work.visual.domainEvidenceRef = f.write('spec/module-world-v2.json', { ...context, designRoute: 'world-3d', stage: 'V2',
-    scopeIds: f.scopeIds, spatialSpecRef, blockoutRef, reviewRef: review, spaceApprovalRef: spaceApproval,
+    scopeIds: f.scopeIds, spatialSpecRef, reviewRef: review, spaceApprovalRef: spaceApproval,
     directionRef: direction, directionApprovalRef: directionApproval, functionBaselineRef: work.visual.functionBaselineRef });
   const stateDesign = f.write('spec/state-design.md', '合成状态的构图与反馈描述\n');
   const stepDesign = f.write('spec/step-design.md', '合成步骤的空间与时序描述\n');
@@ -72,6 +68,15 @@ test('三维模块须在 V1 提交白模，白模运行可按风险省略', asyn
   await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /HUD.*存在.*V1/);
   delete work.visual.hud;
   const contract = f.read(work.visual.domainEvidenceRef);
+  // 直接制作也要绑定 V1 的空间规格，不能在 V2 添加未经确认的灰模作为新依据。
+  const extra = f.write('spec/late-blockout.ts', '// 合成临时灰模\n');
+  work.visual.domainEvidenceRef = f.write('spec/module-world-late-blockout.json', { ...contract, blockoutRef: extra });
+  await putJson(repo, workPath, work);
+  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /blockoutRef|灰模|空间依据/);
+  const { spaceApprovalRef, ...withoutSpaceApproval } = contract;
+  work.visual.domainEvidenceRef = f.write('spec/module-world-no-space-confirmation.json', withoutSpaceApproval);
+  await putJson(repo, workPath, work);
+  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /spaceApprovalRef|空间确认/);
   const unapproved = f.write('reviews/unapproved-direction.json', { ...context, stage: 'V2', purpose: 'visual-direction',
     decision: 'REJECTED', userMessageRef: 'test-only://rejected', subjectRef: direction, basisRefs: [spaceApproval] });
   work.visual.domainEvidenceRef = f.write('spec/module-world-rejected.json', { ...contract, directionApprovalRef: unapproved });

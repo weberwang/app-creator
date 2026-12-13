@@ -2,7 +2,7 @@
 
 3D 模型接入沿用 `$app-workflow-control` 的现有 Work Item、Implementation Package、风险门与 V1-V5；本技能不新增状态、审批阶段或单独的资产状态机。可以提议、审查，并在当前任务、A 等级和允许路径范围内生产/接入；结论、实际修改和证据回到控制面。范围变化按现有 Change Request 与 `repair`/`revalidate`/`return` 规则处理。
 
-Cocos Creator 同时支持 3D 世界、2D 和 UI；按实际内容而非引擎名称分流。`world-3d` 本批 V1 白模、功能方案、适用空间验证和整体空间人工确认完成后，V2 正式方向经人工确认，V3 模型接口规格完成，才安排依赖这些事实的正式模型生产。沿用[正式资产与替换交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)，已有有效模型与白模可复用，局部模型修订不重建整个空间。
+Cocos Creator 同时支持 3D 世界、2D 和 UI；按实际内容而非引擎名称分流。`world-3d` 本批 V1 功能方案、适用空间验证和整体空间人工确认完成后，V2 正式方向经人工确认，V3 模型接口规格完成，才安排依赖这些事实的正式模型生产。沿用[正式资产与替换交接](../../app-domain-toolkit/references/game-design-exploration.md#production-handoff)，已有有效模型与灰模可复用，局部模型修订不重建整个空间。
 
 主代理在既有实施包中交接本批场景规格、对象身份、尺寸、轴向、原点、连接、预算、目标消费者及源文件路径：调用[公共建模能力](../../app-3d-modeling/SKILL.md)的 Cocos 原生模式，按公共模型来源规则确定制作路线；需要贴图时衔接[公共贴图能力](../../app-3d-texturing/SKILL.md)，交接实际 UV、材质槽与版本化源文件，按当前 Creator 渲染和工具能力处理，不假定存在 Cocos 专用贴图适配。调用者遵守各能力自身工具和委派约束。
 

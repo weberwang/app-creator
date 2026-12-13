@@ -23,12 +23,12 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 游戏或 App 全局风格与配色 | [阶段 4 风格审阅](stage4-style-review.md) |
 | 4 | 三张游戏风格草图 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-style-sketches"` |
 | 4 | 全套游戏角色设定图及调整稿 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
-| 4 | 正式代表稿、App 代表页或三维空间方向 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
+| 4 | 全局美术参考稿、App 代表页或三维空间方向 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
 | V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_app_workshop`（`review: "v1_entity"`），卡片内用标签页展示全部实体 |
-| V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、白模 | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
+| V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[按风险选用的灰模](world3d-scenes.md#spatial-risk)（可随方案确认，无独立审批要求） | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
 | V2 | 正式出稿前的布局草图和参考，多状态完成草图确认，单状态可使用本地参考继续 | `show_app_workshop`（`review: "v2_sketch_review"`） |
-| V2 | 正式效果图、Figma 候选和适用的场景方向稿 | `show_app_workshop`（`review: "stage5_review"`），类型 `formal-design` |
+| V2 | 模块独立设计的[正式玩法稿](../../app-creator-workflow/references/workflow.md#gameplay-module-design)、页面效果图、Figma 候选和适用的场景方向稿 | `show_app_workshop`（`review: "stage5_review"`），类型 `formal-design` |
 | V3 | 第一次审阅，调整或删除编号拆解项 | `show_app_workshop`（`review: "v3_decomposition_review"`），类型 `decomposition` |
 | V3 | 第二次审阅，按设计稿编号调整父级、相对停靠和尺寸 | `show_app_workshop`（`review: "v3_layout_review"`），类型 `layout` |
 | V3 | Figma 原生结构交接、纯三维场景的模型与空间规格 | `show_app_workshop`（`review: "stage5_review"`），类型 `native-handoff`，关联当前实际交接文件 |
@@ -78,7 +78,9 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 每个送审模块交付一张完整设计图，以已确认的 GDD 或产品规格为范围依据，以当前模块方案为绘图依据。用带方向的连线标注入口、步骤、操作或事件、判定条件、状态转换和输出。补齐实际适用的选择、失败、中断、恢复、结算及回环。跨模块交接标明调用方向和边界。
 
-在同一画布分区展示模块内全部适用要素，包含方案已登记的规则及组合、进度、可见对象与反馈、数据与配置、依赖及内容变体。用可追溯的名称或方案 ID 标明每项对应的流程节点、状态或作用范围。静态和常驻要素标明适用范围，动态内容注明生成或配置规则。图上的未决项和延期项标明当前状态，归属其他模块的部分标明负责方。游戏首个模块在同一图上标注「最小闭环」路径与「正式首版补齐」的要素及接入点，具体内容按 GDD 确定。
+在同一画布分区展示模块内全部适用要素，包含方案已登记的规则及组合、进度、可见对象与反馈、数据与配置、依赖及内容变体。用可追溯的名称或方案 ID 标明每项对应的流程节点、状态或作用范围。静态和常驻要素标明适用范围，动态内容注明生成或配置规则。图上的未决项和延期项标明当前状态，归属其他模块的部分标明负责方。
+
+游戏[首个正式模块](../../app-creator-workflow/references/workflow.md#game-app-first-module)在同一图上展示 GDD 首版完整局内循环，标明适用的场景衔接、关卡差异、生成规则、机制组合和局后去向。闯关游戏标出关卡生产方式、首批正式关卡范围和后续接入条件。说明中引用阶段 2 已确认的试玩结论，集中审阅正式方案中的新增设计与变化。内部开发顺序无需分图或分轮送审。[后续批次](level-batches.md)仅沿用既有规则扩充关卡数据时，复用仍有效的方案与确认，无需逐关重画或重审。
 
 保存一页可编辑的 `.drawio` 源图，并从同一画布输出完整 PNG 预览。使用 `kind: "module-plan"` 和 `mode: "all"`，将首项设为 `id: "module-design-diagram"`，标题写「模块设计图」。在 `image` 绑定预览，在同项 `artifacts` 绑定源图及当前完整模块方案。说明写明 GDD 或产品规格依据、本轮着重确认的变化及必要图例。用户打开卡片即可查看整图，也可按原始尺寸查看细节，使用同一张卡确认或提出修改。
 

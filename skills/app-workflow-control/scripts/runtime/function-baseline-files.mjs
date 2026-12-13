@@ -29,7 +29,7 @@ export function assertFunctionSnapshotFiles(repo, source, identities, { historic
   for (const identity of identities) {
     if (!identity || !/^[a-f0-9]{64}$/.test(identity.sha256 ?? '')) throw new WorkflowError(`${label}冻结文件摘要无效`);
     const pathKey = key(identity.path);
-    // 三维白模与正式场景共用路径时，V1 依据由其真实阶段快照验证。
+    // 三维灰模与正式场景共用路径时，V1 依据由其真实阶段快照验证。
     if (source.visual?.designRoute === 'world-3d' && !records.has(pathKey) && hasWorld3DFileSnapshot(repo, identity, label, source)) continue;
     // 同时被列为交付和验收输出的文件仍是记录，不能借交付身份跳过校验。
     if (historical && deliveries.has(pathKey) && !records.has(pathKey)) continue;

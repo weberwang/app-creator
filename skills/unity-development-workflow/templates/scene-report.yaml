@@ -12,10 +12,6 @@ sceneManifest:
   path: Artifacts/Scenes/scene.arena-intro.yaml
   subjectId: scene.arena-intro
   subjectVersion: scene-v1
-greybox:
-  id: scene.greybox
-  status: NOT_RUN
-  evidence: []
 gameVisual:
   id: visual.game
   status: NOT_RUN

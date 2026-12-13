@@ -20,7 +20,25 @@
 
 在技术设计和工作包中登记目录、模块/程序集边界、资源和文件所有权、场景周期、输入、保存、错误处理、测试入口和平台预算。只为用户选定的平台实现平台服务。
 
-<a id="unity-camera-control"></a>
+<a id="unity-animation-playback"></a>
+## Animancer Pro 动画播放
+
+Unity 运行时动画片段统一由 **Animancer Pro** 播放。二维帧动画、骨骼动作、三维角色、场景对象和 UI 的动画片段都遵守此约定。动画源文件制作、模型导入、图集切片和静态显示沿用各自流程。
+
+1. **检查依赖。** 技术设计中登记项目实际导入的 Pro 版本、程序集与消费方。接入前验证插件已编译且消费方可引用。缺包、仅有 Lite 或版本未核实时提示用户导入已获授权的 Pro 包，暂停受影响的播放接入和验收。不要下载或分发商业源码。Lite 在 Editor 中能试用部分 Pro 功能，不能据此认定目标构建可用。见[官方版本差异](https://kybernetik.com.au/animancer/docs/introduction/features)。
+2. **绑定输出。** 输出节点保留 Unity 的 `Animator`，按模型配置 Avatar 和 Root Motion，Controller 留空。给 `AnimancerComponent` 明确绑定该 Animator。以序列化引用或项目既有资源加载接口取得非 Legacy 的 `AnimationClip`，通过 [Animancer 播放接口](https://kybernetik.com.au/animancer/docs/manual/playing/) 调用 `animancer.Play(clip)`。禁止由 Animator Controller、`Animator.Play`、旧版 `Animation` 或自行逐帧换图驱动同一动作。
+3. **登记可回读片段。** 序列帧交接和原生 2D 骨骼交付使用 [NamedAnimancerComponent](https://kybernetik.com.au/animancer/api/Animancer/NamedAnimancerComponent/) 作为唯一播放组件，与 Animator 位于同一节点。在 Animations 登记正式片段，保证动作键唯一。展示用循环可启用 Play Automatically 播放首个片段，受玩法控制的动作由所属状态显式触发。三维角色按动作需要使用过渡、混合、分层和遮罩。
+4. **验证播放。** 玩法负责状态与触发，表现层处理过渡、中断、事件订阅和退出清理。不要在每帧重启动作。保存并重新加载 Prefab，核对实际片段、绑定路径和播放根。在目标工程验证首次播放、循环、打断恢复、暂停、禁用重启、对象池复用及多实例事件隔离。结构读回、运行验证与用户视觉验收分别记录。
+
+<a id="unity-tween"></a>
+## DOTween 程序缓动
+
+Unity 中的 UI 开关、飘字、缩放回弹、位移、颜色与透明度等程序缓动统一用 **DOTween**。动画片段、动作混合与交叉淡化由 Animancer Pro 控制。缓动只改变表现，不接管物理、玩法位移、命中判定或 Cinemachine 的镜头控制。
+
+1. 接入前核对项目已安装的 DOTween 版本、所需模块及消费程序集引用。缺包时提示补装，按[官方接入说明](https://dotween.demigiant.com/getstarted.php)完成 Setup 并验证 `DG.Tweening` 可用。仅使用基础缓动无需 DOTween Pro。不要用协程或逐帧插值另写缓动器。
+2. 每个属性同一时刻只允许一个写入方。布局控制父节点时，在独立子节点上做偏移或缩放，避开动画片段正在写入的属性。声明起止值、时长、曲线、重复触发和减少动态效果时的行为。
+3. 单项持有 `Tween`，组合用 `Sequence` 的 `Append` 或 `Join`。在根缓动上按暂停规则设置 `SetUpdate`，仅需在暂停时继续的表现使用非缩放时间。用 `OnComplete` 处理正常完成，`OnKill` 清理引用。详见 [DOTween API](https://dotween.demigiant.com/documentation.php)。
+4. 打断、禁用、关闭和回池前仅对自己持有的缓动调用 `Kill(false)`，恢复临时属性或落到已确认的界面状态。禁止全局清理。验证连续触发、反向切换、暂停、取消及对象复用，确保旧回调不会覆盖新状态。
 
 <a id="unity-async"></a>
 ## UniTask 优先与回调契约
@@ -37,6 +55,7 @@
 - 移动 SDK、渠道 SDK 和 TapTap 原生广告交付模板依赖 `com.cysharp.unitask`。使用 Unity Package Manager 加入 [Cysharp UniTask 2.5.11](https://github.com/Cysharp/UniTask/tree/2.5.11/src/UniTask/Assets/Plugins/UniTask)，已有项目按当前锁定版本和实际编译结果核实，使用自定义程序集时需配置 UniTask 引用，并使三个模板共享同一套异步辅助源码。
 - 涉及回调适配的实现，验收同步回调、重复与迟到回调、调用方取消与超时竞态、主线程续跑、终态与清理次数。使用真实 UniTask 的 Play Mode 验证 PlayerLoop 行为，并区分厂商替身与真实宿主的证据。
 
+<a id="unity-camera-control"></a>
 ## Unity 原生镜头控制
 
 Unity 2D 和 3D 项目的动态玩法镜头统一使用 Unity 官方包 **Cinemachine**（`com.unity.cinemachine`）。在首次实现动态镜头前，通过 Unity Package Manager 核实并使用与目标 Editor 兼容的版本，将实际解析版本纳入工程依赖。只需固定机位的场景可直接配置 Unity `Camera`。[Unity 官方包说明](https://github.com/Unity-Technologies/com.unity.cinemachine/blob/main/appcollector.yaml)

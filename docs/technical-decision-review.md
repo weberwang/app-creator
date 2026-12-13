@@ -146,7 +146,7 @@
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
 | F01 | 规划可重复生产的模块 | 保留 | 对照两例帮助分离制作期复用、运行时切换和用户组合，不能反推内容数量。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f01) |
-| F02 | 游戏首个正式模块 | 修正 | 首个模块补齐的是 GDD 首版内的局内循环及其组合。大厅等其他模块不必塞进首个模块。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f02) |
+| F02 | 游戏首个正式模块 | 修正 | 沿用阶段 2 试玩结论。闯关游戏首模块交付正式玩法系统、关卡生产能力和首批正式关卡，后续按需分批复用有效确认，阶段 7 核验全部内容。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f02) |
 | F03 | 确定 V1 交付边界 | 保留 | 方案列适用机制与验收。阶段 5 的正式完整运行仍须单独验证。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f03) |
 | F04 | 登记功能 | 补充 | 每个条目有 acceptance。功能需 trigger、resolution，状态转换也需 trigger。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f04) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) readEntryRules |
 | F05 | 定义流程 | 保留 | 每条流程的功能、状态、步骤各至少一项，步骤允许重复，流程 ID 唯一。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f05) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertResolvedModuleRules |
@@ -197,7 +197,7 @@
 
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
-| H01 | 申请三维世界路线 | 保留 | 先检查 SCENE 和适用游戏栈，按阶段要求验证白盒。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h01) |
+| H01 | 申请三维世界路线 | 保留 | 先检查 SCENE 和适用游戏栈，按空间风险选择灰模或关键组件验证。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h01) |
 | H02 | 三维世界包含 HUD | 保留 | HUD 与纯世界证据分开，保留同一工作项的追踪关系。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h02) |
 | H03 | 确定三维资产单位 | 保留 | 多视图描述同一资产，资产身份由制作与消费单位决定。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h03) · [场景检查](../skills/app-workflow-control/scripts/runtime/world3d-contract.mjs) |
 | H04 | 确定模型来源 | 保留 | 资产来源决定生产路线，授权范围单独判断。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h04) |

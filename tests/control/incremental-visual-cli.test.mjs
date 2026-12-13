@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { unityLayoutFixture, unityLayoutMeasurement } from './unity-text-fixture.mjs';
-import { prepareFormalVisualFixture } from './controller-fixture.mjs';
+import { prepareFormalVisualFixture, putUnityDependencyFixture } from './controller-fixture.mjs';
 import { confirmModuleDesignFixture } from './module-design-fixture.mjs';
 import { initializeWork, loadWork, advanceVisual, transitionWork, completeUnit, inspectVisualReuseSource } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 
@@ -229,6 +229,7 @@ function stageTargets(repo, work, stage, { inherited = [] } = {}) {
 
 test('同一正式场景两批通过真实 CLI 与累计 V2/V3 复用，修改共享源后历史确认仍可追溯', async (t) => {
   const repo = temporaryProject(t);
+  await putUnityDependencyFixture(repo);
   const init = async (id) => (await initializeWork({ repo, args: { id, stack: 'unity', type: 'SCENE', 'design-route': 'game-ui', objective: '合成场景测试', 'project-id': 'p1', 'object-id': 'Main' } })).metadata.workItemPath;
   const sourcePath = await init('first');
   const baselineRef = baseline(repo, loadWork(repo, sourcePath));

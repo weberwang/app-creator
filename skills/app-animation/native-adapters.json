@@ -30,7 +30,7 @@
         "path": "../app-stack-unity/references/native-contracts.md",
         "section": "mode-unity-game-2d-rigging",
         "mode": "2D 角色动作生产",
-        "when": "需要制作或修订 Unity 2D 角色的 AnimationClip、AnimatorController、动作变体及真实角色播放时读取；骨架绑定本身仍由角色绑定能力维护。",
+        "when": "需要制作或修订 Unity 2D 角色的 AnimationClip、Animancer Pro 播放配置、动作变体及真实角色播放时读取；骨架绑定本身仍由角色绑定能力维护。",
         "reused": true
       }
     ],

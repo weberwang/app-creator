@@ -8,7 +8,7 @@
 
 游戏场景、App 页面和独立显示层各自建立 Work Item。第 4 阶段冻结全局方向，第 5 阶段按 V1–V5 完成对象闭环。多个 `PAGE` 按[多页面推进顺序](../../app-domain-toolkit/references/incremental-production.md#多页面推进顺序)选代表页、复用共享部分并按依赖独立推进。实施包批次门禁约束包内单元。
 
-游戏 3D 世界可显式选择[无图场景路线](world3d-scenes.md)：`init --design-route world-3d`，仅用于五游戏栈 SCENE。它以 V1 必需的白模、空间规格、单次审查、人工空间／方向确认、模型规格、导入与运行记录替代图片目标和 V3 两图硬门；不改变 2D、UI 或 Figma 默认流程。以下游戏图片候选条款适用于图片路线，world-3d 采用其方向确认规则；原工程门和用户最终显示确认保持。世界模型不伪装成原生 UI。
+游戏 3D 世界可显式选择[无图场景路线](world3d-scenes.md)：`init --design-route world-3d`，仅用于五游戏栈 SCENE。它以 V1 空间规格和按风险选择的验证材料、单次审查、人工空间／方向确认、模型规格、导入与运行记录替代图片目标和 V3 两图硬门；不改变 2D、UI 或 Figma 默认流程。以下游戏图片候选条款适用于图片路线，world-3d 采用其方向确认规则；原工程门和用户最终显示确认保持。世界模型不伪装成原生 UI。
 
 游戏 `SCENE` 默认使用 `world-2d`，纯界面场景使用 `init --design-route game-ui`。二维世界可用 `visual.sceneDesignRef:{path,sha256}` 引用[二维空间合同](../schemas/world2d-scene.schema.json)，三维世界沿用其场景合同。V1 确认模块空间、状态、进度与验收方案，按风险选择原型、运行验证及必要的空间确认；V2 制作并确认模块稿，V5 验证实际运行。
 
@@ -50,11 +50,19 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 将标注完整流程并展示当前模块全部适用要素的[模块设计图](stage5-review-cards.md#v1-module-design-diagram)放在 `module-plan` 卡首项，与方案同轮送审。调整模块范围、流程或要素时一并修订设计图。
 
-游戏模块缺少具体设计要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)依据已确认 GDD 和本轮范围先给一套可审阅的模块方案。
+游戏[首个正式模块](../../app-creator-workflow/references/workflow.md#game-app-first-module)直接依据 GDD 和阶段 2 试玩结论确认首版完整局内方案。进入 V2 按现有方案、空间和适用的风险验证要求检查，无需另交简化版或再次确认玩法方向。缺少具体设计要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)提出一套可审阅的方案。
+
+闯关游戏首模块沿用 V1–V5。V1 规划整版关卡体系与难度，区分首批交付和后续范围。V2 用代表稿及变化规则覆盖本批全部适用要素和可达状态，无需按关数重复出稿。V5 验收正式玩法系统、关卡生产能力和首批全部正式关卡。后续按[关卡批次规则](level-batches.md)推进。仅在已验收机制、场景、资源和组合规则内扩充数据时，可由非视觉 `MODULE` 绑定生产批次，复用有效确认并验证实际运行。新增机制、视觉或资源按影响范围完成相应阶段，不以数据批次绕过验收。
 
 本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)审阅同一显示对象的多状态文字草图，单状态需求直接登记。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
 
-游戏世界 `SCENE` 在 V1 尝试启动[场景／关卡设计任务](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。执行者核对现有方案能否复用，必要时在当前模块任务内新增或修订设计，并沿用现有确认和冻结流程。
+游戏世界 `SCENE` 在 V1 完成或核实复用本批[正式场景与关卡方案](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。控制器在可继续的 V1 工作项响应中提供 `next` 和 `metadata.sceneDesignTask`，其中记录 `stage`、`workItemId`、`objectId` 与 `designRoute`。将场景关系、关卡规则、可玩条件、生成方式和验收落实到当前模块计划，随原方案确认和冻结。
+
+<a id="game-recovery-requirement"></a>
+
+游戏 V1 状态登记和 V2 草图共用[可见状态判定](../../app-creator-workflow/references/workflow.md#game-visible-states)。先核对正常游戏中实际存在的触发条件，再登记 `rules.flows` 并确定显示状态数。工程故障默认只写入相关功能的工程验收。重试能力本身不能证明需要玩家操作。重置、迁移或复用时重新核对生产范围和模块方案，先修正受影响的状态、步骤、转换、路径与覆盖引用，再送审。
+
+控制器核对状态图的连通性，并拦截状态说明、转换触发条件、审阅标题和草图中常见的工程故障表述。执行者仍须核对语义和实际可达性，不能用改名绕过。若产品明确设计了玩家恢复操作，在对应的 V1 条目、审阅项或 V2 草图上填写 `recoveryRequirement`，逐字引用包含该故障和恢复操作的需求句子，例如「存档损坏时，玩家可选择备份恢复进度」。控制器从当前阶段 2 的 GDD 核对原文，独立增量任务从本轮计划的 `systemCoverage.requirementsRef` 核对。正常加载、战败重试和业务重连无需填写。
 
 `visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
 
@@ -76,13 +84,15 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 
 `rules.combinations` 登记流程中机制组合的适用触发及裁决，每条记录 `id`、`functionIds`、`trigger`、`resolution` 以及指向该流程内 V1 条目的 `verification: {kind,id}`。逐对核对同一流程的机制是否能同时生效，以及结果、互斥、相互独立或优先级。若流程含三个及以上机制，`simultaneousGroups` 列出会共同触发的机制 ID 组，每组引用覆盖整体裁决的组合规则；已确认无此类组合时用空数组。单机制流程的组合清单可为空。正常、异常、暂停恢复、数据归属和玩家感知按实际需求归入流程、规则与可验证预期。
 
-对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1 并进入 V2。所有 3D 世界场景须在 V1 建立或复用有效白模，再推进 V2。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
+对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1 并进入 V2。3D 世界默认直接制作正式场景，按[空间风险](world3d-scenes.md#spatial-risk)选择关键组件验证或局部、分区、完整灰模。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
 
 ## V2 生成并确认模块稿
 
 V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方案的遗漏，按现有变更路径返回受影响的 V1 范围。已接受的表现建议随模块稿交接。
 
-游戏模块缺少具体视觉要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)在阶段 4 冻结的全局基线和 V1 已定行为内给出一套设计。该设计应覆盖本模块全部适用状态和视图。
+游戏模块按[正式玩法稿要求](../../app-creator-workflow/references/workflow.md#gameplay-module-design)独立设计。阶段 4 的全局稿仅作美术参考，即使场景相同也不继承布局、实例摆放或选稿确认。缺少具体视觉要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套覆盖全部适用状态和视图的设计。
+
+出稿前在现有 `designSummary` 和状态草图中说明各要素如何支撑操作与反馈，区分固定结构、模板和程序化内容。列出适用的生成条件、数量与位置范围、避让和边界表现。正式稿送审时标明各图对应的状态及样例条件。工坊回填、正式稿审阅和 V2 冻结按路径与 SHA-256 拦截已绑定全局候选原稿及相同内容的副本。稿件的玩法覆盖、构图和生成规则由执行者核对并交用户审阅。
 
 先根据 V1 确认的模块方案、数据实体和全局视觉基线，形成当前显示对象的文字设计方案及低保真布局草图。调用 `show_app_workshop`（`review: "v2_sketch_review"`） 登记本轮草图。`referenceNotes` 可记录当前参考及采用规则，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。有多个可见状态时，每个状态用一个标签，可分别保存修改和删除请求，再统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。出稿后用 `show_app_workshop`（`review: "stage5_review"`） 的 `formal-design` 卡片确认实际视觉稿。
 
@@ -92,11 +102,11 @@ V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方�
 
 草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。同一可见状态的多张草图使用相同的 `state`，核对已确认的可见状态都有对应草图。卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`，登记 `visual.displayPlanDraftRef` 和 `visual.displayPlanDraftRevision`。出稿以 `check-visual-draft` 的检查结果为准。
 
-只交付空间规格的 `world-3d` 场景沿用无图空间合同。制作场景视角稿、HUD 或二维内容时，登记适用的状态草图。已有正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
+只交付空间规格的 `world-3d` 场景沿用无图空间合同。制作场景视角稿、HUD 或二维内容时，登记适用的状态草图。已有阶段 5 模块正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
 
 V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
 
-`modulePlanRef` 提供 V1 的功能和覆盖依据。出稿按[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)独立设计，V1 草稿、线框、原型截图和临时视觉规则不得用作 V2 参考或底稿。3D 白模按场景合同提供已确认的空间与功能约束。生成或改稿前，由执行者[自行回答四个出稿问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。
+`modulePlanRef` 提供 V1 的功能和覆盖依据。出稿按[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)独立设计，V1 草稿、线框、原型截图和临时视觉规则不得用作 V2 参考或底稿。3D 空间规格及适用的灰模验证结果按场景合同提供已确认的空间与功能约束。生成或改稿前，由执行者[自行回答四个出稿问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。
 
 出稿或实施前发现方案无法从已确认依据中明确时，执行[模块设计方案决策](../../app-creator-workflow/references/workflow.md#module-design-decision)，待用户选择调研或人工调整并明确方案后再推进受影响的设计。变更沿用 V1、V2 和现有用户确认记录。
 
@@ -107,6 +117,8 @@ V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于�
 `visual.moduleDesignReviewRef` 指向用户确认的记录，字段为 `schemaVersion: "1.0"`、`workItemId`、`stage: "V2"`、`decision: "approved"`、真实 `userMessageRef` 和与清单一致的 `subjectRef: {path,sha256}`。连续进度可用关键帧和变化规则表达，重复表现可引用共享规格。控制器进入 V3 前逐项核对冻结方案和已确认稿件，遗漏、重复、越界或未登记用途的目标均阻断推进。通过后固定 V2 快照，V3–V5 核对同一版本。设计表达及实际预览由用户人工核对。
 
 ## 实现、验收与返工
+
+游戏以[正式方案](../../app-creator-workflow/references/workflow.md#game-module-implementation)确定本批实现和验收范围。V2 稿中的样例只用于对应画面的视觉交接，不能限制关卡范围、动态装配和玩法行为。
 
 需要拆解和布局的 V3 目标使用[全局工坊内的两个顺序审阅步骤](stage5-review-cards.md#v3-layout-review)。先确认编号拆解，再从已确认的版本生成布局送审。父子关系、停靠和尺寸改动先由布局卡片登记，再更新相应工件；影响已确认拆解事实的改动按原门禁重新确认受影响部分。
 

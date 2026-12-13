@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { advanceVisual, completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { bindEvidence, bindImplementation, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
+import { bindEvidence, bindImplementation, putJson, putUnityDependencyFixture, readWork, submitPassingUnits } from './controller-fixture.mjs';
 import { attachWorld3DPhase, attachWorld3DPreflight, createWorld3DFixture } from './world3d-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
 import { moduleDesignItems, withModuleRules } from './module-rules-fixture.mjs';
@@ -37,11 +37,18 @@ export function attachLevelAssembly(fixture, work) {
   });
 }
 
+/** 仅存在灰模运行时记录其原始证据根，直接制作场景不生成灰模占位文件。 */
+function bindSpatialPlan(fixture, work) {
+  const ref = fixture.contract.blockoutRunRef;
+  if (ref) {
+    fixture.contract.blockoutRunRef = fixture.write(ref.path, { ...fixture.read(ref), evidenceRoot: work.evidenceRoot });
+  }
+  work.visual.domainEvidenceRef = fixture.write('spec/world-v1-plan.json', { ...fixture.contract, stage: 'V1' });
+}
+
 /** 按正式入口建立全局方向和 V1 模块方案，供三维生命周期用例复用。 */
 export async function prepareWorldModule(fixture, work, additionalBaselines = []) {
-  const blockoutRun = fixture.read(fixture.contract.blockoutRunRef);
-  fixture.contract.blockoutRunRef = fixture.write(fixture.contract.blockoutRunRef.path, { ...blockoutRun, evidenceRoot: work.evidenceRoot });
-  work.visual.domainEvidenceRef = fixture.write('spec/world-v1-plan.json', { ...fixture.contract, stage: 'V1' });
+  bindSpatialPlan(fixture, work);
   const originalContract = fixture.contract;
   const originalWork = fixture.work;
   attachWorld3DPhase(fixture, 'V2', structuredClone(work));
@@ -165,6 +172,8 @@ export async function prepareWorld3DStage(t, stage, options = {}) {
 async function buildWorld3D(t, { stack = 'unity', fixture: existingFixture, beforeEngineering, beforePassed, v1UnitPaths, stopBeforeStage } = {}) {
   const fixture = existingFixture ?? createWorld3DFixture(t, { stack });
   stack = fixture.work.stack;
+  // 临时 Unity 工程也要满足基础依赖检查，避免场景用例在到达空间验证前被拦截。
+  if (stack === 'unity') await putUnityDependencyFixture(fixture.repo);
   const result = await initializeWork({ repo: fixture.repo, args: {
     id: fixture.context.workItemId, stack, type: 'SCENE', objective: '合成三维来源闭环',
     'project-id': fixture.context.projectId, 'object-id': fixture.context.objectId, 'design-route': 'world-3d',
@@ -179,10 +188,7 @@ async function buildWorld3D(t, { stack = 'unity', fixture: existingFixture, befo
   work.visual.candidateId = fixture.context.candidateId;
   work.visual.domainEvidenceRef = fixture.identity('spec/world-V1.json');
   await beforeEngineering?.({ fixture, context, work, stage: 'V1' });
-  // 可选白模运行需要记录其原始证据根，供后续阶段按实际路径重新核验。
-  const blockoutRun = fixture.read(fixture.contract.blockoutRunRef);
-  fixture.contract.blockoutRunRef = fixture.write(fixture.contract.blockoutRunRef.path, { ...blockoutRun, evidenceRoot: work.evidenceRoot });
-  work.visual.domainEvidenceRef = fixture.write('spec/world-v1-plan.json', { ...fixture.contract, stage: 'V1' });
+  bindSpatialPlan(fixture, work);
   // 全局方向先由基础工程确认，模块方案在 V1 冻结为后续覆盖依据。
   const baselineWork = structuredClone(work);
   attachWorld3DPhase(fixture, 'V2', baselineWork);

@@ -11,7 +11,8 @@ import {
 import { isValidFrameAnimationFps, MAX_FRAME_ANIMATION_FPS } from "../../app-domain-toolkit/scripts/animation/frame-rate.mjs";
 
 const COMPONENT_TYPES = new Set(["SpriteRenderer", "Image"]);
-const CONSUMER_TYPES = new Set(["Animator", "Animation"]);
+// 计划和实测分别限定播放组件，防止两份同样错误的材料因相互匹配而放行。
+const CONSUMER_TYPE = "NamedAnimancerComponent";
 const EPSILON = 1e-4;
 
 /** 对照序列帧计划与 Unity 实际 Clip、Sprite 身份、消费者绑定和可选图集读回。 */
@@ -72,7 +73,7 @@ function validateConsumerPlan(consumer, animationId, errors) {
   }
   if (!isProjectAssetPath(consumer.prefabPath)) errors.push(`计划动作 ${animationId} 的 consumer.prefabPath 必须是 Assets 路径。`);
   if (!isGuid(consumer.prefabGuid)) errors.push(`计划动作 ${animationId} 的 consumer.prefabGuid 无效。`);
-  if (!CONSUMER_TYPES.has(consumer.componentType)) errors.push(`计划动作 ${animationId} 的消费者 componentType 必须是 Animator 或 Animation。`);
+  if (consumer.componentType !== CONSUMER_TYPE) errors.push(`计划动作 ${animationId} 的消费者 componentType 必须是 Animancer Pro 的 ${CONSUMER_TYPE}。`);
 }
 
 /** 校验可选 SpriteAtlas 身份；其存在仅表示指定图集必须能绑定全部帧。 */
@@ -164,7 +165,7 @@ function validateConsumerObservation(consumer, animationId, errors) {
   }
   if (!isProjectAssetPath(consumer.prefabPath)) errors.push(`实测动作 ${animationId} 的 consumer.prefabPath 无效。`);
   if (!isGuid(consumer.prefabGuid)) errors.push(`实测动作 ${animationId} 的 consumer.prefabGuid 无效。`);
-  if (!CONSUMER_TYPES.has(consumer.componentType)) errors.push(`实测动作 ${animationId} 的消费者 componentType 无效。`);
+  if (consumer.componentType !== CONSUMER_TYPE) errors.push(`实测动作 ${animationId} 的消费者 componentType 必须是 Animancer Pro 的 ${CONSUMER_TYPE}。`);
   if (consumer.referencesClip !== true) errors.push(`实测动作 ${animationId} 的 Prefab 消费者没有实际引用该 Clip。`);
   if (consumer.bindingResolved !== true) errors.push(`实测动作 ${animationId} 的 Prefab bindingPath 未解析到目标组件。`);
 }
@@ -209,7 +210,7 @@ function compareAnimation(plan, actual, animationId, errors) {
   compareFrames(plan.frames, actual.frames, animationId, errors);
 }
 
-/** 对比计划消费者与实际 Animator/Animation 组件、Clip 引用和绑定解析结果。 */
+/** 对比计划消费者与实际 Animancer 组件、Clip 引用和绑定解析结果。 */
 function compareConsumer(expected, actual, animationId, errors) {
   if (!isRecord(expected) || !isRecord(actual)) return;
   comparePath(actual.prefabPath, expected.prefabPath, `动作 ${animationId} consumer.prefabPath`, errors);

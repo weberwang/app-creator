@@ -5,7 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using UnityEditor;
-using UnityEditor.Animations;
+using Project.UnityWorkflow.Core;
 using UnityEditor.U2D.Sprites;
 using UnityEngine;
 
@@ -69,7 +69,7 @@ namespace FrameAtlas
             return Path.GetFileName(AssetDatabase.GetAssetPath(Selection.activeObject)) == "animation.json";
         }
 
-        /// <summary>预检清单后生成图集切片、动画、控制器和示例 Prefab。</summary>
+        /// <summary>预检清单与播放器后生成图集切片、动画和可播放的 Prefab。</summary>
         internal static void Import(string manifestPath)
         {
             if (!manifestPath.StartsWith("Assets/", StringComparison.Ordinal) ||
@@ -79,6 +79,9 @@ namespace FrameAtlas
             AtlasManifest manifest = JsonUtility.FromJson<AtlasManifest>(File.ReadAllText(manifestPath));
             string directory = Path.GetDirectoryName(manifestPath).Replace('\\', '/');
             Validate(manifest, directory);
+            // 缺少插件时不修改图集切片和现有生成物。
+            if (!AnimancerPlayback.IsAvailable)
+                throw new InvalidOperationException("帧动画播放需要 Animancer Pro。请先导入插件并确认编译成功。");
             string output = directory + "/" + OutputFolder;
             if (!AssetDatabase.IsValidFolder(output))
                 AssetDatabase.CreateFolder(directory, OutputFolder);
@@ -88,8 +91,7 @@ namespace FrameAtlas
                 ImportPage(directory, manifest, page, sprites);
 
             AnimationClip clip = CreateClip(output, manifest, sprites);
-            AnimatorController controller = CreateController(output, clip);
-            CreatePrefab(output, controller, sprites[manifest.frames[0].id]);
+            CreatePrefab(output, clip, sprites[manifest.frames[0].id]);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("帧图集导入完成：" + output);
@@ -229,6 +231,7 @@ namespace FrameAtlas
                 AssetDatabase.CreateAsset(clip, path);
             }
             clip.ClearCurves();
+            clip.legacy = false;
             clip.frameRate = manifest.fps;
             var keys = new List<ObjectReferenceKeyframe>();
             double seconds = 0;
@@ -247,31 +250,20 @@ namespace FrameAtlas
             return clip;
         }
 
-        /// <summary>创建或更新示例 Animator 的默认状态。</summary>
-        private static AnimatorController CreateController(string directory, AnimationClip clip)
-        {
-            string path = directory + "/FrameAnimation.controller";
-            AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
-            if (controller == null) controller = AnimatorController.CreateAnimatorControllerAtPath(path);
-            AnimatorStateMachine stateMachine = controller.layers[0].stateMachine;
-            AnimatorState state = stateMachine.states.Select(item => item.state).FirstOrDefault(item => item.name == "FrameAnimation");
-            if (state == null) state = stateMachine.AddState("FrameAnimation");
-            state.motion = clip;
-            stateMachine.defaultState = state;
-            EditorUtility.SetDirty(controller);
-            return controller;
-        }
-
-        /// <summary>创建包含真实 SpriteRenderer 与 Animator 引用的可运行示例。</summary>
-        private static void CreatePrefab(string directory, AnimatorController controller, Sprite initialSprite)
+        /// <summary>将首个片段登记为启用时自动播放的动作，保存后核对实际引用。</summary>
+        private static void CreatePrefab(string directory, AnimationClip clip, Sprite initialSprite)
         {
             var instance = new GameObject("FrameAnimation");
             try
             {
                 instance.AddComponent<SpriteRenderer>().sprite = initialSprite;
-                instance.AddComponent<Animator>().runtimeAnimatorController = controller;
-                PrefabUtility.SaveAsPrefabAsset(instance, directory + "/FrameAnimation.prefab", out bool success);
-                if (!success) throw new InvalidOperationException("播放 Prefab 保存失败。");
+                AnimancerPlayback.Configure(instance.AddComponent<Animator>(), new[] { clip }, true);
+                var saved = PrefabUtility.SaveAsPrefabAsset(instance, directory + "/FrameAnimation.prefab", out bool success);
+                if (!success || saved == null) throw new InvalidOperationException("播放 Prefab 保存失败。");
+                if (!AnimancerPlayback.TryRead(saved, out _, out var clips, out string error, expectedAutoPlay: true))
+                    throw new InvalidOperationException(error);
+                if (clips.Length != 1 || clips[0] != clip)
+                    throw new InvalidOperationException("Animancer Pro 播放片段与导入结果不一致。");
             }
             finally
             {

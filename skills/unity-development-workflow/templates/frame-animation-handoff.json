@@ -13,7 +13,7 @@
     "consumer": {
       "prefabPath": "Assets/Art/Runtime/Prefabs/Coin.prefab",
       "prefabGuid": "22222222222222222222222222222222",
-      "componentType": "Animator"
+      "componentType": "NamedAnimancerComponent"
     },
     "frames": [
       {"time": 0, "assetPath": "Assets/Art/Runtime/Animations/CoinFrames.png", "assetGuid": "33333333333333333333333333333333", "localId": "1001", "pivot": {"x": 0.5, "y": 0.5}, "pixelsPerUnit": 100},

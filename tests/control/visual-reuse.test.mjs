@@ -297,8 +297,8 @@ function removeAuditFixtureAfterTest(t, repo) {
   });
 }
 
-test('整期白模等待期间复用 V1 阻塞与恢复，保留已通过的工程证据', async (t) => {
-  const { repo, workPath } = await createFixture({ id: 'whitebox-awaiting-review' });
+test('整期灰模等待期间复用 V1 阻塞与恢复，保留已通过的工程证据', async (t) => {
+  const { repo, workPath } = await createFixture({ id: 'greybox-awaiting-review' });
   removeAuditFixtureAfterTest(t, repo);
   await prepareFunctionalStage(repo, workPath, { stopAtV1: true });
   const passed = loadWork(repo, workPath);

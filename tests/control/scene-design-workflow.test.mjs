@@ -89,6 +89,13 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
     for (const output of [result, inspect({ repo, workItem }), inspect({ repo, workItem, check: true })]) {
       assert.deepEqual(output.metadata.sceneDesignTask, task);
       assert.equal(output.next.filter((step) => step.includes('场景／关卡设计')).length, expected ? 1 : 0);
+      // 纯界面游戏也可能承载整局玩法，弹窗和非游戏工作项不承担首模块交付。
+      assert.equal(output.next.some((step) => step.includes('#game-app-first-module')), type === 'SCENE');
+      if (expected) assert.match(output.next.join(' '), /正式场景／关卡设计.*胜负条件.*场景衔接.*生成规则/);
+      // 三维空间风险只在世界路线分流，二维、纯界面和非游戏路线不增加灰模前置。
+      for (const hint of ['默认直接制作正式场景', '灰模', 'spatialRisk']) {
+        assert.equal(output.next.some((step) => step.includes(hint)), expected === 'world-3d', hint);
+      }
       assert.equal(output.next.filter((step) => step.includes('#module-composition')).length, 1);
       assert.equal(output.next.filter((step) => step.includes('#v1-review-deduplication')).length, 1);
       assert.equal(output.next.some((step) => step.includes('一套原创推荐模块方案')), ['cocos', 'threejs'].includes(stack));
@@ -140,8 +147,38 @@ test('V2 只在游戏模块准备新视觉方案时提示单套原创推荐设�
   const hasRecommendation = (candidate) => response({ status: 'PASS', work: candidate }).next
     .some((step) => step.includes('一套原创推荐视觉设计'));
   assert.equal(hasRecommendation(work), true);
+  assert.match(response({ status: 'PASS', work }).next.join(' '), /阶段 4 全局稿仅作美术参考.*全部适用要素.*独立设计玩法稿.*程序化生成规则/);
   assert.equal(hasRecommendation({ ...work, stack: 'flutter', workItemType: 'PAGE' }), false);
   assert.equal(hasRecommendation({ ...work, visual: { ...work.visual, moduleDesignRef: { path: 'approved-design.json' } } }), false);
+});
+
+test('游戏方案只列可达状态，正式实现按完整玩法范围交付，应用不受影响', () => {
+  /** 同时检查新建方案和接手审阅，避免遗漏直接从审阅进入出稿的会话。 */
+  function guidance(stage, globalState, stack = 'cocos') {
+    const game = stack === 'cocos';
+    const work = { stack, stageId: 'scene-production', workItemType: game ? 'SCENE' : 'PAGE', globalState,
+      visual: { stage, designRoute: game ? 'world-2d' : 'figma-app', levelAssemblyRequired: game, modulePlanRef: { path: 'plan.json' } } };
+    return response({ status: 'PASS', work }).next.join(' ');
+  }
+  for (const stage of ['V1', 'V2']) {
+    for (const state of ['PROPOSAL', 'REVIEW']) {
+      const steps = guidance(stage, state);
+      assert.match(steps, /实际可达.*失败结算、重试与恢复.*致命错误.*不列入多状态/);
+      assert.match(steps, /存档损坏.*场景加载失败.*即使可重试.*产品需求明确/);
+      if (stage === 'V1') {
+        assert.match(steps, /沿用阶段 2 试玩结论.*首版完整局内方案.*内部开发和回归.*不单独送审.*V5 正式试玩/);
+      } else {
+        assert.doesNotMatch(steps, /game-app-first-module/);
+      }
+      assert.doesNotMatch(guidance(stage, state, 'flutter'), /致命错误/);
+    }
+  }
+  for (const stage of ['V3', 'V4', 'V5']) {
+    assert.match(guidance(stage, 'IMPLEMENTING'), /完整范围.*动态内容按玩法与配置生成.*未出镜内容/);
+    assert.doesNotMatch(guidance(stage, 'IMPLEMENTING', 'flutter'), /game-module-implementation/);
+    assert.doesNotMatch(guidance(stage, 'COMPLETE'), /game-module-implementation/);
+  }
+  assert.match(guidance('V5', 'VALIDATING'), /各关差异、场景衔接和可玩性/);
 });
 
 test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {
@@ -177,7 +214,7 @@ test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继�
   assert.deepEqual(archive.versionVisualSnapshot.visual.sceneDesignRef, work.visual.sceneDesignRef);
 });
 
-test('二维世界使用布局合同并拒绝白模与白模运行字段', async (t) => {
+test('二维世界使用布局合同并拒绝灰模与灰模运行字段', async (t) => {
   const f = await fixture(t);
   await f.bind();
   const current = await readWork(f.repo, f.workPath);

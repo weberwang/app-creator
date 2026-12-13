@@ -1,6 +1,6 @@
 # Unity 视觉工作流
 
-3D／2D 世界与 UI 先按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)区分：每个 3D 世界场景在 V1 搭建或复用有效白模，按风险选择运行验证；2D 使用平面布局、正式工程及功能用例，不制作白模。HUD、菜单及 App 按原界面流程推进。整体场景联合单次审查及人工空间／方向确认后，再安排模型规格并按风险确定首件验证。公共控制器可显式选择[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)，无需图片目标或 V3 双图确认。下文图片目标、全局选稿及 V3 双图条款适用于图片／UI 路线；Unity 旧原生图片工具若不支持无图合同，保留其适用限制，不伪造图片或证据。
+3D／2D 世界与 UI 先按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)区分。3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程及功能用例，不制作灰模。HUD、菜单及 App 按原界面流程推进。整体场景联合单次审查及人工空间／方向确认后，再安排模型规格并按风险确定首件验证。公共控制器可显式选择[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)，无需图片目标或 V3 双图确认。下文图片目标、全局选稿及 V3 双图条款适用于图片／UI 路线；Unity 旧原生图片工具若不支持无图合同，保留其适用限制，不伪造图片或证据。
 
 第 4 阶段制作并冻结全局视觉方向及代表稿；V1 确认模块完整方案，V2 生成并确认全状态、全进度模块稿，V3 拆解，V4 准备资源，V5 完整实现并验收。A0–A6 表示动作风险，F0–F4 表示质量门。
 
@@ -26,11 +26,11 @@ Visual Bible 记录色彩、材质、光照、镜头、字体、图标、动效�
 
 ## V1 模块方案确认
 
-确认本轮范围、规则、输入、进度、跨场景交互、状态与验收用例；3D 世界场景搭建或复用白模并按风险运行验证，2D 和界面使用正式工程与功能用例。完整功能在 V5 实现并验收。
+确认本轮范围、规则、输入、进度、跨场景交互、状态与验收用例；3D 世界按空间风险核对适用的验证结果，2D 和界面使用正式工程与功能用例。完整功能在 V5 实现并验收。
 
 ## V2 场景定义
 
-生成全局方向候选、场景完整效果图或显示层宿主上下文图前，按[游戏内文案](./game-copy.md#效果图生成)先明确判断、场景线索、行动、反馈与精确信息，再分离内部规格与玩家可见表达。实际提示词列明承载面、朝向、归属、触发范围、代表状态及允许文字、图标和数值，不直接继承白模调试标签、阶段说明与任务解释。位置相关交互保持真实空间语义，贴地付款区不能任意换成悬浮牌或屏幕卡。多个候选共用同一内容与示例数值，各自描述完整视觉方案；真实生成记录保留实际提示词。原方案覆盖相关状态的显隐与恢复，静态图不证明动态行为；实现后验证，显示是否正确仍由用户看图确认。
+生成全局方向候选、场景完整效果图或显示层宿主上下文图前，按[游戏内文案](./game-copy.md#效果图生成)先明确判断、场景线索、行动、反馈与精确信息，再分离内部规格与玩家可见表达。实际提示词列明承载面、朝向、归属、触发范围、代表状态及允许文字、图标和数值，不直接继承灰模调试标签、阶段说明与任务解释。位置相关交互保持真实空间语义，贴地付款区不能任意换成悬浮牌或屏幕卡。多个候选共用同一内容与示例数值，各自描述完整视觉方案；真实生成记录保留实际提示词。原方案覆盖相关状态的显隐与恢复，静态图不证明动态行为；实现后验证，显示是否正确仍由用户看图确认。
 
 图片／UI 路线记录已验证的功能契约、目标视口、相机、状态和输入轨迹；需要时可查看静态草图。新建且包含可见画面的图片目标 Work Item 先生成完整 V2 效果图；已确认的 V2 图是 V3 拆解与布局、V4 资源验收、V5 正式接入的持续视觉目标。草图用于表达结构，交互通过正式工程验证。同时给出稳定节点 ID、`parentElementId`、语义分组、渲染顺序、Anchor、Pivot、安全区、遮罩、资源槽，以及适用的 UXML/USS/UIDocument、Canvas/RectTransform 或 GameObject/Component 结构。屏幕 UI 按[布局与节点树规则](./ui-layout-and-hierarchy.md)区分全屏背景、安全区内容、常驻 HUD 和独立显示层；父子须有实际布局或行为依赖。
 
@@ -98,7 +98,7 @@ Visual Bible 记录色彩、材质、光照、镜头、字体、图标、动效�
 
 新增显示元素，包括普通增量、复用素材、原生组件与程序生成内容，均按[编辑器显示元素还原](../../app-domain-toolkit/references/editor-display-authoring.md)保存并回读其正式结构、资源和绑定；动态内容使用同源可编辑模板或生成配置及代表性编辑态预览。编辑态预览不得触发真实 SDK、网络或业务操作；缺少编辑器、保存或回读证据时标记未验证，用户人工确认显示效果。
 
-单写者完成正式 Scene/Prefab/UI/玩法接入，删除灰盒、占位 Mesh/Sprite/Material、临时对象和残留引用。随后在编译、导入和域重载稳定后运行 EditMode/PlayMode、Game View 多分辨率、交互轨迹、性能和资源消费验证；真实记录 Screen/GameView/backbuffer 或 RenderTexture、Camera pixelRect/orthographicSize/projection、CanvasScaler 或 PanelSettings、Screen.safeArea、方向/resize、EventSystem/InputSystem 命中、截图和状态轨迹。截图交由用户检查显示效果；除非用户明确要求自动视觉验证，代理不分析截图或判定视觉通过。
+单写者完成正式 Scene/Prefab/UI/玩法接入，删除灰模、占位 Mesh/Sprite/Material、临时对象和残留引用。随后在编译、导入和域重载稳定后运行 EditMode/PlayMode、Game View 多分辨率、交互轨迹、性能和资源消费验证；真实记录 Screen/GameView/backbuffer 或 RenderTexture、Camera pixelRect/orthographicSize/projection、CanvasScaler 或 PanelSettings、Screen.safeArea、方向/resize、EventSystem/InputSystem 命中、截图和状态轨迹。截图交由用户检查显示效果；除非用户明确要求自动视觉验证，代理不分析截图或判定视觉通过。
 
 modal、popup、drawer、toast 等显示层在自己的 `DISPLAY_LAYER` Work Item 中验证打开、交互、关闭，以及焦点、输入、时间缩放和底层状态恢复；`hostSceneId` 只作上下文，显示层不阻断场景 V5。研发期不自动启动 Standalone/Player 或真机；设备证据仅在独立发布 Work Item 获明确授权后产生。
 

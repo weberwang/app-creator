@@ -54,9 +54,9 @@ unity command uwt_validate_2d_rigging --project-path D:\Projects\my-game --calle
 
 正式交付按工作流的[骨骼交付门禁](../../../../../unity-domain-contracts/references/rigging-delivery-gate.md)绑定当前候选。报告通过现有 `evidence` 记录实际 Prefab/GUID 和 Assets 依赖；Job 的 `taskId` 对应 Work Item ID，`sourceRevision` 对应当前角色候选。独立 QA 还须提交目标项目正式角色的 Editor PlayMode 结果；报告失败、缺失、陈旧或身份不符会阻断交接并按岗位退修，公共夹具通过不能放行正式角色。
 
-当前检查协议要求角色层级中只有一个 Animator。变体按同一 SpriteSkin 直接替换检查；未声明补偿协议的 Pivot 局部位置差异会记录为 `BLOCKED`，需要技术美术核对局部坐标与补偿方案后再交接，不能据此认定不同视角必须使用相同画布。
+角色播放需要目标工程已安装且编译通过的 Animancer Pro。角色层级中只保留一个 Animator，Controller 留空，由同节点的 NamedAnimancerComponent 登记并播放正式片段。检查器只读实际绑定，未安装插件不能通过播放检查。变体按同一 SpriteSkin 直接替换检查；未声明补偿协议的 Pivot 局部位置差异会记录为 `BLOCKED`，需要技术美术核对局部坐标与补偿方案后再交接，不能据此认定不同视角必须使用相同画布。
 
-独立 QA 可复用已打开的隔离宿主，通过发现到的 `run_tests` 命令运行 `Project.UnityWorkflow.Tests.Rigging` 测试并查询 `test_status`；没有可复用宿主时使用下方 `unity test`。测试会创建独占的临时角色资产、保存重导入、执行 Animator 与骨骼变形，并通过 Editor 内的 PlayMode 验证适用的循环、事件、打断／恢复、部件切换、暂停、对象池复用和多实例隔离；不启动 Standalone 或真机，不自动分析截图。命令行／API 的参数以目标版本实际目录为准。
+独立 QA 可复用已打开的隔离宿主，通过发现到的 `run_tests` 命令运行 `Project.UnityWorkflow.Tests.Rigging` 测试并查询 `test_status`；没有可复用宿主时使用下方 `unity test`。测试会创建独占的临时角色资产、保存重导入、执行 Animancer 播放并核对骨骼变形，并通过 Editor 内的 PlayMode 验证适用的循环、事件、打断／恢复、部件切换、暂停、对象池复用和多实例隔离；不启动 Standalone 或真机，不自动分析截图。命令行／API 的参数以目标版本实际目录为准。
 
 ## 图片导入边界
 

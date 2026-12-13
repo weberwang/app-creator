@@ -99,10 +99,7 @@
                 "pattern": "^[a-fA-F0-9]{32}$"
               },
               "componentType": {
-                "enum": [
-                  "Animator",
-                  "Animation"
-                ]
+                "const": "NamedAnimancerComponent"
               }
             }
           },

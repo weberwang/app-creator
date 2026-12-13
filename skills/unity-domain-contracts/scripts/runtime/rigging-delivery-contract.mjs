@@ -16,7 +16,7 @@ const REQUIRED_ASSET_CHECKS = Object.freeze([
   'prefab-load',
   'sprite-skin-presence',
   'animator-presence',
-  'animator-controller',
+  'animancer-playback',
   'asset-source-evidence',
   'engineering-only-scope',
 ]);
@@ -408,6 +408,13 @@ function inspectAssetReport(repo, record, work, character) {
       ids.add(check.id);
     }
     if (REQUIRED_ASSET_CHECKS.some((id) => !ids.has(id))) return invalidAssetReport();
+    // 角色必须有动作，且每一个实际解析的片段都应在同一 Animancer 播放器上读回引用。
+    if (report.status === 'PASS') {
+      const resources = [...ids].filter((id) => /^clip-\d{2,}-resource$/.test(id));
+      const references = [...ids].filter((id) => /^clip-\d{2,}-animancer-reference$/.test(id));
+      if (!ids.has('clip-00-resource') || resources.length !== references.length ||
+          resources.some((id) => !ids.has(id.replace(/resource$/, 'animancer-reference')))) return invalidAssetReport();
+    }
     const environments = new Set(report.checks.map((check) => check.environment));
     if (environments.size !== 1) return invalidAssetReport();
     const environment = parseUnityEnvironment([...environments][0]);

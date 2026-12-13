@@ -4,7 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using UnityEditor;
-using UnityEditor.Animations;
+using NUnit.Framework;
+using Project.UnityWorkflow.Core;
 using UnityEditor.U2D.Sprites;
 using UnityEngine;
 using UnityEngine.U2D;
@@ -20,10 +21,14 @@ namespace Project.UnityWorkflow.Tests.Rigging
         private const int TextureSize = 32;
         private const float PixelsPerUnit = 100f;
 
-        /// <summary>创建并导入一组骨骼、网格、动画、控制器和变体资产。</summary>
+        /// <summary>创建并导入一组骨骼、网格、动画、Animancer Pro 播放器和变体资产。</summary>
         /// <returns>当前测试独占的资源目录及其关键资产路径。</returns>
         public static RiggingTestAssets Create()
         {
+            // 缺少商业插件的环境仍可运行无关测试，不能将未验证的角色用例计为通过。
+            if (!AnimancerPlayback.IsAvailable)
+                Assert.Ignore("需导入 Animancer Pro 并完成编译，未运行骨骼角色验收夹具。");
+
             var assets = new RiggingTestAssets();
             assets.RootPath = "Assets/__UwtRiggingTests_" + Guid.NewGuid().ToString("N");
             assets.AbsoluteRootPath = Path.Combine(Application.dataPath, Path.GetFileName(assets.RootPath));
@@ -38,7 +43,6 @@ namespace Project.UnityWorkflow.Tests.Rigging
                 assets.IdleClipPath = assets.RootPath + "/Idle.anim";
                 assets.ActionClipPath = assets.RootPath + "/Action.anim";
                 assets.HitClipPath = assets.RootPath + "/Hit.anim";
-                assets.ControllerPath = assets.RootPath + "/Actor.controller";
                 assets.PrefabPath = assets.RootPath + "/Actor.prefab";
 
                 assets.BaseSprite = CreateSkinnedSprite(assets.BaseSpritePath, "BaseSprite", "Arm");
@@ -47,11 +51,10 @@ namespace Project.UnityWorkflow.Tests.Rigging
                 assets.IdleClip = CreateClip(assets.IdleClipPath, "Idle", 1f, true, 0f, 18f, 0f, null);
                 assets.ActionClip = CreateClip(assets.ActionClipPath, "Action", 0.8f, false, 0f, 85f, 0f, "OnImpact");
                 assets.HitClip = CreateClip(assets.HitClipPath, "Hit", 0.45f, false, 0f, -55f, 0f, null);
-                assets.Controller = CreateController(assets.ControllerPath, assets.IdleClip, assets.ActionClip, assets.HitClip);
                 assets.Prefab = CreateCharacterPrefab(
                     assets.PrefabPath,
                     assets.BaseSprite,
-                    assets.Controller,
+                    new[] { assets.IdleClip, assets.ActionClip, assets.HitClip },
                     out SpriteSkinState skinState);
                 assets.InitialSkinState = skinState;
 
@@ -82,7 +85,6 @@ namespace Project.UnityWorkflow.Tests.Rigging
                 IdleClipPath = rootPath + "/Idle.anim",
                 ActionClipPath = rootPath + "/Action.anim",
                 HitClipPath = rootPath + "/Hit.anim",
-                ControllerPath = rootPath + "/Actor.controller",
                 PrefabPath = rootPath + "/Actor.prefab"
             };
 
@@ -92,7 +94,6 @@ namespace Project.UnityWorkflow.Tests.Rigging
             assets.IdleClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(assets.IdleClipPath);
             assets.ActionClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(assets.ActionClipPath);
             assets.HitClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(assets.HitClipPath);
-            assets.Controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(assets.ControllerPath);
             assets.Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assets.PrefabPath);
             return assets;
         }
@@ -178,9 +179,6 @@ namespace Project.UnityWorkflow.Tests.Rigging
         /// <summary>获取受击动画片段路径。</summary>
         public string HitClipPath { get; private set; }
 
-        /// <summary>获取 Animator Controller 路径。</summary>
-        public string ControllerPath { get; private set; }
-
         /// <summary>获取角色 Prefab 路径。</summary>
         public string PrefabPath { get; private set; }
 
@@ -201,9 +199,6 @@ namespace Project.UnityWorkflow.Tests.Rigging
 
         /// <summary>获取受击动画资源。</summary>
         public AnimationClip HitClip { get; private set; }
-
-        /// <summary>获取角色 Animator Controller。</summary>
-        public AnimatorController Controller { get; private set; }
 
         /// <summary>获取角色 Prefab。</summary>
         public GameObject Prefab { get; private set; }
@@ -382,7 +377,7 @@ namespace Project.UnityWorkflow.Tests.Rigging
             }
         }
 
-        /// <summary>创建可驱动骨骼旋转的真实 Animator Clip，并可添加动画事件。</summary>
+        /// <summary>创建可驱动骨骼旋转的真实 AnimationClip，并可添加动画事件。</summary>
         /// <param name="assetPath">动画资源路径。</param>
         /// <param name="name">动画资源名称。</param>
         /// <param name="duration">动画时长。</param>
@@ -432,79 +427,30 @@ namespace Project.UnityWorkflow.Tests.Rigging
             return clip;
         }
 
-        /// <summary>创建含待机、动作、受击状态及真实过渡条件的 Animator Controller。</summary>
-        /// <param name="assetPath">Controller 资源路径。</param>
-        /// <param name="idleClip">循环待机片段。</param>
-        /// <param name="actionClip">触发动作片段。</param>
-        /// <param name="hitClip">可中断动作的受击片段。</param>
-        /// <returns>已保存的 Controller。</returns>
-        private static AnimatorController CreateController(
-            string assetPath,
-            AnimationClip idleClip,
-            AnimationClip actionClip,
-            AnimationClip hitClip)
+        /// <summary>只定位当前测试角色的播放组件，避免直接引用商业插件程序集。</summary>
+        public static Component GetPlayer(GameObject actor)
         {
-            AnimatorController controller = AnimatorController.CreateAnimatorControllerAtPath(assetPath);
-            controller.AddParameter("Action", AnimatorControllerParameterType.Trigger);
-            controller.AddParameter("Interrupt", AnimatorControllerParameterType.Trigger);
-
-            AnimatorStateMachine machine = controller.layers[0].stateMachine;
-            AnimatorState idle = machine.defaultState;
-            if (idle == null)
-            {
-                idle = machine.AddState("Idle");
-                machine.defaultState = idle;
-            }
-
-            idle.name = "Idle";
-            idle.motion = idleClip;
-            AnimatorState action = machine.AddState("Action", new Vector3(240f, 0f, 0f));
-            action.motion = actionClip;
-            AnimatorState hit = machine.AddState("Hit", new Vector3(240f, 100f, 0f));
-            hit.motion = hitClip;
-
-            AnimatorStateTransition actionTransition = idle.AddTransition(action);
-            actionTransition.AddCondition(AnimatorConditionMode.If, 0f, "Action");
-            actionTransition.hasExitTime = false;
-            actionTransition.duration = 0f;
-
-            AnimatorStateTransition actionReturn = action.AddTransition(idle);
-            actionReturn.hasExitTime = true;
-            actionReturn.exitTime = 1f;
-            actionReturn.duration = 0f;
-
-            AnimatorStateTransition interruptTransition = machine.AddAnyStateTransition(hit);
-            interruptTransition.AddCondition(AnimatorConditionMode.If, 0f, "Interrupt");
-            interruptTransition.hasExitTime = false;
-            interruptTransition.duration = 0f;
-            interruptTransition.canTransitionToSelf = false;
-
-            AnimatorStateTransition hitReturn = hit.AddTransition(idle);
-            hitReturn.hasExitTime = true;
-            hitReturn.exitTime = 1f;
-            hitReturn.duration = 0f;
-
-            EditorUtility.SetDirty(controller);
-            return controller;
+            return actor.GetComponents<MonoBehaviour>().Single(component =>
+                component != null && component.GetType().FullName == "Animancer." + AnimancerPlayback.ComponentName);
         }
 
         /// <summary>创建包含真实 SpriteSkin 绑定、Animator 和目标组件层级的角色 Prefab。</summary>
         /// <param name="assetPath">Prefab 资源路径。</param>
         /// <param name="sprite">角色当前使用的骨骼 Sprite。</param>
-        /// <param name="controller">实际 Animator Controller。</param>
+        /// <param name="clips">待机、动作和受击片段，按此顺序登记到播放器。</param>
         /// <param name="skinState">接收 Unity SpriteSkin 的绑定状态。</param>
         /// <returns>保存并重新加载的角色 Prefab。</returns>
         private static GameObject CreateCharacterPrefab(
             string assetPath,
             Sprite sprite,
-            AnimatorController controller,
+            AnimationClip[] clips,
             out SpriteSkinState skinState)
         {
             var actor = new GameObject("Actor");
             try
             {
                 Animator animator = actor.AddComponent<Animator>();
-                animator.runtimeAnimatorController = controller;
+                AnimancerPlayback.Configure(animator, clips, false);
                 actor.AddComponent<RiggingAnimationEventProbe>();
 
                 var visualRig = new GameObject("VisualRig");

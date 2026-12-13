@@ -14,6 +14,10 @@
 
 所有 Unity 项目都要按 [UniTask 必备依赖检查](../../app-stack-unity/references/engineering.md#unity-async)记录安装来源、版本和引用情况。未安装时立即提醒用户补装，即使本次任务不涉及异步代码。
 
+涉及程序缓动时，按 [DOTween 缓动规范](../../app-stack-unity/references/engineering.md#unity-tween) 核实插件版本、模块、程序集引用和现有缓动的清理方式。缺失时提示补装。
+
+涉及动画片段播放时，按 [Animancer Pro 播放规范](../../app-stack-unity/references/engineering.md#unity-animation-playback) 检查已安装的版本、程序集引用及现有播放组件，缺少 Pro 时明确提示补装。
+
 1. 按 `unity:unity-cli` 的当前说明只读发现 Editor，并按规范化项目绝对路径绑定唯一目标；确认 Unity 6、URP、活动 BuildTarget 和现有平台配置，只记录事实，不从当前开发机或 BuildTarget 推断最终交付平台。
 2. 检查包清单、Assets 目录、场景目录、测试目录、uGUI/UniText 资源及按需的 UI Toolkit 编辑器资源，以及现有模型/贴图/材质/骨架/动画/Prefab 目录、模型与动画导入约定和渲染相关包；仅在 3D 建模、贴图、绑定或动画生产任务中检查 Blender 源文件索引。文本任务同时按[UniText 与固定 JSON](text-and-localization.md)记录真实安装、依赖、编译和所需能力；未正确安装时提供修复或 TMP 回退选项，由用户选择，不静默采用旧方案。
 3. 读取插件发现的项目状态命令，记录 Console 基线，确认编译、导入、域重载、PlayMode、连接陈旧状态是否正在运行或失败。

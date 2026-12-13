@@ -98,10 +98,7 @@
             ]
           },
           "consumerComponent": {
-            "enum": [
-              "Animator",
-              "Animation"
-            ]
+            "const": "NamedAnimancerComponent"
           },
           "bindingPath": {
             "type": "string"
@@ -413,10 +410,7 @@
               "pattern": "^[a-fA-F0-9]{32}$"
             },
             "componentType": {
-              "enum": [
-                "Animator",
-                "Animation"
-              ]
+              "const": "NamedAnimancerComponent"
             },
             "referencesClip": {
               "type": "boolean"

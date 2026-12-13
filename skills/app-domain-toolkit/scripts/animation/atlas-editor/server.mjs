@@ -17,7 +17,15 @@ export async function listAdapterFiles(target) {
     .map(({ parentPath, name }) => join(parentPath, name).slice(folder.length + 1).replaceAll("\\", "/"))
     .filter((file) => /^(?:[\w-]+\/)*[\w.-]+\.(?:mjs|ts|cs|md|html|json)$/u.test(file) && !/\.(?:test|spec)\./u.test(file))
     .sort();
-  return paths.map((name) => ({ name, path: join(folder, name), url: `/adapters/${target}/${name}` }));
+  const files = paths.map((name) => ({ name, path: join(folder, name), url: `/adapters/${target}/${name}` }));
+  if (target === "unity") {
+    // 独立导出也使用 Toolkit 的同一份绑定代码，避免导入器与验收器对播放器的要求分叉。
+    const name = "Editor/AnimancerPlayback.cs";
+    const path = join(base, "../../../../unity-development-workflow/assets/unity-workflow-toolkit/Packages",
+      "com.project.unity-workflow-toolkit/Editor/Core/AnimancerPlayback.cs");
+    files.push({ name, path, url: `/adapters/unity/${name}` });
+  }
+  return files;
 }
 
 /** 输出 JSON 响应，一律禁止缓存以免复用旧工程的帧文件。 */

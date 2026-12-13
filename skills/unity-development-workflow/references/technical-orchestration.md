@@ -35,9 +35,9 @@ description: Unity 6 游戏领域编排角色；在 app-workflow-control 已建�
 
 ## 场景 V1-V5
 
-图片目标的 `SCENE` 和 `DISPLAY_LAYER` 的 范围在模块任务中记录，V2–V5 按[阶段人工确认](../../unity-domain-contracts/references/stage-confirmation.md)推进：V2 确认目标图、V3 先后确认拆解图和布局图。3D 世界可显式采用公共[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)，以真实白模、联合单次审查及用户空间／方向确认、模型规格和正式资源证据推进，不走 V3 双图；旧 Unity 原生图片工具若不支持无图合同，如实报告限制。V4 可生产资源级 Prefab 和临时预览，正式宿主接入与布局校准在 V5；实际运行交付仍由用户确认，技术 PASS、初始授权或沉默不能代替。
+图片目标的 `SCENE` 和 `DISPLAY_LAYER` 的 范围在模块任务中记录，V2–V5 按[阶段人工确认](../../unity-domain-contracts/references/stage-confirmation.md)推进：V2 确认目标图、V3 先后确认拆解图和布局图。3D 世界可显式采用公共[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)，以空间规格、适用的风险验证、联合单次审查及用户空间／方向确认、模型规格和正式资源证据推进，不走 V3 双图；旧 Unity 原生图片工具若不支持无图合同，如实报告限制。V4 可生产资源级 Prefab 和临时预览，正式宿主接入与布局校准在 V5；实际运行交付仍由用户确认，技术 PASS、初始授权或沉默不能代替。
 
-3D 世界按第 4 阶段全局方向、V1 模块方案、V2 模块设计与确认、V3 模型规格、V4 资源准备、V5 完整实现及运行验收推进；必要时用白模验证空间风险。2D 与 UI 同样按各自介质覆盖模块状态和进度。视觉任务读取[视觉工作流](./visual-workflow.md)和[场景闭环](./scene-loop.md)。
+3D 世界按第 4 阶段全局方向、V1 模块方案、V2 模块设计与确认、V3 模型规格、V4 资源准备、V5 完整实现及运行验收推进；按空间风险选择灰模或关键组件验证。2D 与 UI 同样按各自介质覆盖模块状态和进度。视觉任务读取[视觉工作流](./visual-workflow.md)和[场景闭环](./scene-loop.md)。
 
 公共资源按[登记与使用规则](./shared-asset-usage.md)从功能/场景规划贯穿 V1-V5：早期识别共享候选，V3 先查项目资源总表再选择复用或统一生产，V4 用真实产物复核；资源交接时由指定单写者同步登记，场景/显示层记录实际消费关系，替换后只重验受影响消费者。
 
@@ -45,9 +45,9 @@ description: Unity 6 游戏领域编排角色；在 app-workflow-control 已建�
 
 屏幕 UI 的 V3–V5 沿用原生布局计划；V5 按[布局控制权与真实组件快照](./ui-layout-runtime.md)回读位置、宽度、高度的实际写入者和同批几何，并显式运行原生布局报告检查。Unity 原生合同可用 `uiLayoutPlanRef` 与 `uiLayoutMeasurementRef` 引用计划和报告，但公共控制器当前不自动执行该布局引用链检查。uGUI 与 UI Toolkit 分别按原生机制取证，不以计划、静态参数或测试夹具代替运行事实。
 
-- V1 确认完整玩法方案；3D 世界须搭建或复用有效白模，2D 使用平面布局与正式工程。V2 确认视觉目标及适用的 Scene/Prefab/UI 结构、稳定节点 ID、宿主上下文、响应式布局、安全区、多语言文本策略和验收轨迹；`world-3d` 使用空间与方向依据。屏幕 UI 继续按[布局参照规则](./ui-layout-and-hierarchy.md#布局参照选择)确定定位。
+- V1 确认完整玩法方案；3D 世界默认直接制作正式场景，按空间风险选择灰模，2D 使用平面布局与正式工程。V2 确认视觉目标及适用的 Scene/Prefab/UI 结构、稳定节点 ID、宿主上下文、响应式布局、安全区、多语言文本策略和验收轨迹；`world-3d` 使用空间与方向依据。屏幕 UI 继续按[布局参照规则](./ui-layout-and-hierarchy.md#布局参照选择)确定定位。
 - 图片／UI 路线 V3 按[文本与色彩拆分路线](./visual-decomposition-routes.md)识别独立部件，冻结节点职责、实际层级依赖、语义分组、布局和视觉来源；屏幕 UI 使用[节点树与组件分组规则](./ui-layout-and-hierarchy.md)。`world-3d` 按公共合同记录模型及模块接口，不要求图片拆解／布局图确认。
-- V4 验证正式资源生产、实际 Importer 回读、资源级序列化引用和导入结果；可生产并验证资源级 Prefab、提供临时组合预览，不在本阶段实施正式宿主 Scene/场景装配 Prefab/UXML 或校准布局。不得以灰盒或整张效果图冒充正式资源。
+- V4 验证正式资源生产、实际 Importer 回读、资源级序列化引用和导入结果；可生产并验证资源级 Prefab、提供临时组合预览，不在本阶段实施正式宿主 Scene/场景装配 Prefab/UXML 或校准布局。不得以灰模或整张效果图冒充正式资源。
 - V5 在 Editor/PlayMode 中完成正式接入、交互轨迹、清理、Console、响应式与性能证据；美术质量五项逐项通过，并按适用性验收正常游玩、重复反馈、事件峰值和同屏叠加。动态证据与人工显示确认通过公共 Evidence Manifest 的 `art-experience-acceptance` 条目绑定当前工作项/候选/场景；机器参数不能代替视觉确认。场景只闭环自身画面与常驻 HUD；modal、popup、drawer、toast 建立独立 `DISPLAY_LAYER` Work Item 和 Implementation Package，其 `hostSceneId` 只表示上下文，未完成不阻断宿主场景 V5。
 
 ## 领域协作
@@ -56,9 +56,9 @@ description: Unity 6 游戏领域编排角色；在 app-workflow-control 已建�
 
 3D 模型与 PBR 贴图制作遵循[3D 资源工作流](./3d-asset-workflow.md)。新制网格先交用户确认，贴图按[`$app-3d-texturing`](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。按[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)冻结几何、UV、槽位、烘焙输入与返修依赖。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证；正式模型和贴图按目标风格与预算执行生产流程，简单基础体拼搭赋色不构成模型成品。
 
-3D 角色由 [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-rigging) 通过 Blender MCP 制作骨架、控制 Rig、蒙皮和角色模型导出，由 [`$app-animation`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-animation) 制作动作、烘焙运行时曲线与逐 Clip 导出。按[角色共同交接](./3d-character-handoff.md)绑定模型/UV、贴图、骨架/权重、Root 和挂点来源，按[Unity 角色导入合同](./3d-character-unity-import.md)接入 Avatar、Clips、Animator、材质与 SkinnedMeshRenderer。模型/UV 缺陷退建模、表面缺陷退贴图、Rig/权重缺陷退绑定、动作/曲线缺陷退动画；只重验实际受影响依赖。动作方案确认和实际素材人工验收沿用[动画意图合同](./animation-intent-contract.md)，不新增阶段，不套用 2D 专用检查器或 `riggingDelivery`。
+3D 角色由 [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-rigging) 通过 Blender MCP 制作骨架、控制 Rig、蒙皮和角色模型导出，由 [`$app-animation`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-animation) 制作动作、烘焙运行时曲线与逐 Clip 导出。按[角色共同交接](./3d-character-handoff.md)绑定模型/UV、贴图、骨架/权重、Root 和挂点来源，按[Unity 角色导入合同](./3d-character-unity-import.md)接入 Avatar、Clips、Animancer Pro 播放组件、Animator、材质与 SkinnedMeshRenderer。模型/UV 缺陷退建模、表面缺陷退贴图、Rig/权重缺陷退绑定、动作/曲线缺陷退动画；只重验实际受影响依赖。动作方案确认和实际素材人工验收沿用[动画意图合同](./animation-intent-contract.md)，不新增阶段，不套用 2D 专用检查器或 `riggingDelivery`。
 
-Unity 原生 2D 骨骼、蒙皮和角色动画交给 [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-2d-rigging)：拆件前确定项目视角、方向及实际使用场景，玩法与骨骼角色提前评审接口；由视觉资产角色生产部件，骨骼角色按场景设计动作与节奏，保证目标运动范围内的部件无缝组合，交付 Prefab、动画与 Animator 接口。正式生产前验证最小资产链路；QA 分资产交付前与玩法接入后两轮独立检查，显示效果交用户人工验收。拆件和代表性动画分别取得当前版本确认；沿用现有工作项及实施单元，不新增角色资产状态机或非法工作项类型。
+Unity 原生 2D 骨骼、蒙皮和角色动画交给 [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-2d-rigging)：拆件前确定项目视角、方向及实际使用场景，玩法与骨骼角色提前评审接口；由视觉资产角色生产部件，骨骼角色按场景设计动作与节奏，保证目标运动范围内的部件无缝组合，交付 Prefab、动画与 Animancer Pro 接口。正式生产前验证最小资产链路；QA 分资产交付前与玩法接入后两轮独立检查，显示效果交用户人工验收。拆件和代表性动画分别取得当前版本确认；沿用现有工作项及实施单元，不新增角色资产状态机或非法工作项类型。
 
 正式原生 2D 骨骼资产交玩法前执行[骨骼交付门禁](../../unity-domain-contracts/references/rigging-delivery-gate.md)，将当前角色的资产检查与目标项目播放回归接入 F3，缺证或失败按岗位退修。门禁读取既有 Work Item/Evidence 的 `riggingDelivery`，不把工具夹具通过当成角色就绪，也不替代既有人工确认。
 

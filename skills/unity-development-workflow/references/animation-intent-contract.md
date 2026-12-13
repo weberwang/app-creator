@@ -12,7 +12,7 @@
 - **时间约束**：动作总时长、关键事件检查点、循环与过渡要求，以及使用的时间来源。各动作独立设定时长、FPS 和事件位置，不因批量生产而强制等长或同步。
 - **验收点**：在实际素材/Unity 预览中需要观察的姿势、节奏、连接区、可读性和可恢复状态。
 
-V3 将动作时间轴及事件语义与拆解编号、消费方、资源负责人和 Animator/Clip 接口对应。角色动画事件可通知表现或玩法入口，但命中、伤害、位移规则和状态裁定由玩法负责，不能由视觉资产或动画自行定义。
+V3 将动作时间轴及事件语义与拆解编号、消费方、资源负责人和播放接口对应。动画片段与动作过渡由 Animancer Pro 驱动，程序缓动由 [DOTween](../../app-stack-unity/references/engineering.md#unity-tween) 驱动，明确各自控制的属性。角色动画事件可通知表现或玩法入口，但命中、伤害、位移规则和状态裁定由玩法负责，不能由视觉资产或动画自行定义。
 
 ## 按使用场景设计骨骼动画
 
@@ -41,10 +41,10 @@ V3 按[动画拆解清单](../../app-domain-toolkit/references/frame-animation-e
 | 路线 | 制作与交接责任 |
 | --- | --- |
 | 2D 序列帧 | `$app-asset-workflow` 按确认路线生成并补齐图片帧，或调用视频 MCP 获取新视频并用 `ffmpeg` 按目标 FPS 抽帧。交付有序帧、帧率、时长、Pivot 与导入信息，玩法消费已验收 Clip 或播放接口。 |
-| Unity 原生 2D 骨骼 | 由 [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-2d-rigging) 负责骨架、蒙皮、动画 Clip、角色 Controller 内部参数/状态/过渡/中断和角色 Prefab；视觉资产角色负责独立部件，玩法通过接口驱动动作并拥有权威玩法状态与规则。 |
+| Unity 原生 2D 骨骼 | 由 [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-2d-rigging) 负责骨架、蒙皮、动画 Clip、Animancer Pro 状态/过渡/中断和角色 Prefab；视觉资产角色负责独立部件，玩法通过接口驱动动作并拥有权威玩法状态与规则。 |
 | Spine | 现有 `$app-spine-reskin` 仅在骨骼、网格、约束、动画固定时负责换皮。需要新动画或修改骨架/Clip 时，必须在 Work Item 明确指定动画生产者、资源版本、运行时导入责任和验收接口；不得把换皮 Skill 当作新动画生产者。 |
-| 3D 绑定与动画 | [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-rigging) 用 Blender MCP 负责骨架/蒙皮/控制 Rig 和角色模型导出；[`$app-animation`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-animation) 用 Blender MCP 负责动作、运行时骨架曲线烘焙与逐 Clip 导出。按[角色共同交接](./3d-character-handoff.md)绑定模型/UV、贴图、骨架/权重、Root、Clip 和事件，按[导入合同](./3d-character-unity-import.md)接入 Avatar、Animator 和角色 Prefab；Work Item 明确具体生产者与集成单写者，模型/贴图角色不接管绑定或动画。 |
+| 3D 绑定与动画 | [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-rigging) 用 Blender MCP 负责骨架/蒙皮/控制 Rig 和角色模型导出；[`$app-animation`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-animation) 用 Blender MCP 负责动作、运行时骨架曲线烘焙与逐 Clip 导出。按[角色共同交接](./3d-character-handoff.md)绑定模型/UV、贴图、骨架/权重、Root、Clip 和事件，按[导入合同](./3d-character-unity-import.md)接入 Avatar、Animator、Animancer Pro 和角色 Prefab；Work Item 明确具体生产者与集成单写者，模型/贴图角色不接管绑定或动画。 |
 
 不同路线的资源生产方式可以不同，时间轴、事件含义、消费接口和 V5 动态检查点应保持一致。需要外部动画服务、付费或上传时遵循现有精确授权规则。
 
-序列帧的机器交接使用[资源加载与序列帧合同](./resource-loading-and-frame-handoff.md)：生产者声明帧序、各动作 FPS/时长、归一化 Pivot/PPU、Sprite GUID+localId 与正式 Clip；Toolkit 只读实际曲线和 Prefab 的 Animator/Animation 引用与绑定。帧文件移动、重排、重新切片或图集调整后同步合同并重验；该工具不制作动画、不接管既有生产岗位，工程通过不替代播放与人工显示确认。
+序列帧的机器交接使用[资源加载与序列帧合同](./resource-loading-and-frame-handoff.md)：生产者声明帧序、各动作 FPS/时长、归一化 Pivot/PPU、Sprite GUID+localId 与正式 Clip；Toolkit 只读实际曲线和 Prefab 的 NamedAnimancerComponent 片段引用与 Animator 绑定。帧文件移动、重排、重新切片或图集调整后同步合同并重验；该工具不制作动画、不接管既有生产岗位，工程通过不替代播放与人工显示确认。

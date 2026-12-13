@@ -11,7 +11,6 @@ using Project.UnityWorkflow.PipelineCommands;
 using Project.UnityWorkflow.ResourceInspection;
 using Project.UnityWorkflow.Tests.Rigging;
 using UnityEditor;
-using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -146,10 +145,9 @@ namespace Project.UnityWorkflow.Tests
                 rendererPrefabPath,
                 "Target",
                 typeof(SpriteRenderer),
-                true,
                 LoadClip(rendererClipPath),
                 includeLifecycleProbe: true);
-            CreateAnimationPrefab(imagePrefabPath, "Target", typeof(Image), true, LoadClip(imageClipPath));
+            CreateAnimationPrefab(imagePrefabPath, "Target", typeof(Image), LoadClip(imageClipPath));
 
             string wirePath = "Artifacts/TestResults/resource-handoff-wire-" + Guid.NewGuid().ToString("N") + ".json";
             ResourceHandoffLifecycleProbe.ResetCounts();
@@ -177,6 +175,7 @@ namespace Project.UnityWorkflow.Tests
 
             foreach (JObject animation in report["animations"].Cast<JObject>())
             {
+                Assert.That((string)animation["consumer"]["componentType"], Is.EqualTo("NamedAnimancerComponent"));
                 Assert.That((bool)animation["consumer"]["referencesClip"], Is.True);
                 Assert.That((bool)animation["consumer"]["bindingResolved"], Is.True);
                 Assert.That((string)animation["propertyName"], Is.EqualTo("m_Sprite"));
@@ -202,67 +201,42 @@ namespace Project.UnityWorkflow.Tests
             Assert.That(ResourceHandoffLifecycleProbe.OnDestroyCount, Is.Zero);
         }
 
-        /// <summary>真实 AnimatorController 应引用并读取非 Legacy Clip 的帧与绑定。</summary>
+        /// <summary>只有 Animator 的 Prefab 无法冒充 Animancer；错误组件名和 Legacy Clip 也必须拒绝。</summary>
         [Test]
-        public void InspectAnimator_ReadsNonLegacyClipFromAnimatorController()
-        {
-            string texturePath = assetRoot + "/Animator/sprite.png";
-            CreateSpriteTexture(texturePath, SpriteImportMode.Single);
-            Sprite sprite = LoadSprites(texturePath).Single();
-            string clipPath = assetRoot + "/Clips/mecanim.anim";
-            string controllerPath = assetRoot + "/Controllers/mecanim.controller";
-            string prefabPath = assetRoot + "/Prefabs/animator.prefab";
-            CreateClip(clipPath, "Target", typeof(SpriteRenderer), new[] { sprite }, legacy: false);
-            AnimationClip clip = LoadClip(clipPath);
-            AnimatorController controller = CreateAnimatorController(controllerPath, clip);
-            CreateAnimatorPrefab(prefabPath, controller, "Target", typeof(SpriteRenderer));
-
-            JObject report = RunRequest(new ResourceHandoffInspectionRequest
-            {
-                taskId = "WI-FRAME_animator",
-                animations = new List<ResourceHandoffAnimationRequest>
-                {
-                    AnimationRequest("mecanim", clipPath, prefabPath, "SpriteRenderer", "Animator")
-                }
-            });
-
-            Assert.That((string)report["status"], Is.EqualTo("MEASURED"));
-            Assert.That((bool)report["animations"][0]["consumer"]["referencesClip"], Is.True);
-            Assert.That((bool)report["animations"][0]["consumer"]["bindingResolved"], Is.True);
-            Assert.That(report["animations"][0]["frames"].Count(), Is.EqualTo(2));
-            Assert.That((float)report["animations"][0]["duration"], Is.GreaterThan(0f));
-        }
-
-        /// <summary>Legacy Animation 和 Animator Controller 必须拒绝相反类型的 Clip。</summary>
-        [Test]
-        public void InspectAnimation_RejectsLegacyAndMecanimConsumerMismatches()
+        public void InspectAnimation_RejectsUnverifiedPlayerAndLegacyClips()
         {
             string texturePath = assetRoot + "/Modes/sprite.png";
             CreateSpriteTexture(texturePath, SpriteImportMode.Single);
             Sprite sprite = LoadSprites(texturePath).Single();
-            string mecanimClipPath = assetRoot + "/Clips/mecanim.anim";
+            string clipPath = assetRoot + "/Clips/sequence.anim";
             string legacyClipPath = assetRoot + "/Clips/legacy.anim";
-            string animationPrefabPath = assetRoot + "/Prefabs/legacy-consumer.prefab";
-            string animatorPrefabPath = assetRoot + "/Prefabs/mecanim-consumer.prefab";
-            CreateClip(mecanimClipPath, "Target", typeof(SpriteRenderer), new[] { sprite }, legacy: false);
+            string prefabPath = assetRoot + "/Prefabs/missing-player.prefab";
+            CreateClip(clipPath, "Target", typeof(SpriteRenderer), new[] { sprite });
             CreateClip(legacyClipPath, "Target", typeof(SpriteRenderer), new[] { sprite }, legacy: true);
-            CreateAnimationPrefab(animationPrefabPath, "Target", typeof(SpriteRenderer), false, null);
-            CreateAnimatorPrefab(animatorPrefabPath, null, "Target", typeof(SpriteRenderer));
+            CreateAnimationPrefab(prefabPath, "Target", typeof(SpriteRenderer), null);
 
             JObject report = RunRequest(new ResourceHandoffInspectionRequest
             {
-                taskId = "WI-FRAME_mode-mismatch",
+                taskId = "WI-FRAME_invalid-player",
                 animations = new List<ResourceHandoffAnimationRequest>
                 {
-                    AnimationRequest("legacy-needs-legacy", mecanimClipPath, animationPrefabPath, "SpriteRenderer"),
-                    AnimationRequest("animator-needs-mecanim", legacyClipPath, animatorPrefabPath, "SpriteRenderer", "Animator")
+                    AnimationRequest("missing-player", clipPath, prefabPath, "SpriteRenderer"),
+                    AnimationRequest("legacy-clip", legacyClipPath, prefabPath, "SpriteRenderer"),
+                    AnimationRequest("old-animator", clipPath, prefabPath, "SpriteRenderer", "Animator"),
+                    AnimationRequest("old-animation", clipPath, prefabPath, "SpriteRenderer", "Animation")
                 }
             });
 
             Assert.That((string)report["status"], Is.EqualTo("FAIL"));
-            Assert.That((bool)report["animations"][0]["consumer"]["referencesClip"], Is.False);
-            Assert.That((bool)report["animations"][1]["consumer"]["referencesClip"], Is.False);
-            Assert.That((string)report["message"], Does.Contain("只能引用 legacy AnimationClip"));
+            Assert.That(report["animations"].Count(), Is.EqualTo(4));
+            foreach (JObject animation in report["animations"].Cast<JObject>())
+            {
+                Assert.That(animation["consumer"]["componentType"].Type, Is.EqualTo(JTokenType.Null));
+                Assert.That((bool)animation["consumer"]["referencesClip"], Is.False);
+                Assert.That((bool)animation["consumer"]["bindingResolved"], Is.False);
+            }
+
+            Assert.That((string)report["message"], Does.Contain("NamedAnimancerComponent"));
             Assert.That((string)report["message"], Does.Contain("不能引用 legacy AnimationClip"));
         }
 
@@ -279,7 +253,10 @@ namespace Project.UnityWorkflow.Tests
             string prefabPath = assetRoot + "/Prefabs/consumer.prefab";
             CreateClip(emptyClipPath, "Target", typeof(SpriteRenderer), Array.Empty<Sprite>());
             CreateClip(unreferencedClipPath, "Target", typeof(SpriteRenderer), new[] { sprite });
-            CreateAnimationPrefab(prefabPath, "Target", typeof(SpriteRenderer), false, null);
+            // 有效片段和待查片段使用同一 Sprite，必须按 Clip 对象身份判断是否真正登记。
+            string registeredPath = assetRoot + "/Clips/registered.anim";
+            CreateClip(registeredPath, "Target", typeof(SpriteRenderer), new[] { sprite });
+            CreateAnimationPrefab(prefabPath, "Target", typeof(SpriteRenderer), LoadClip(registeredPath));
 
             JObject report = RunRequest(new ResourceHandoffInspectionRequest
             {
@@ -296,6 +273,8 @@ namespace Project.UnityWorkflow.Tests
             Assert.That(report["animations"][0]["frames"].Count(), Is.EqualTo(0));
             Assert.That((float)report["animations"][0]["duration"], Is.EqualTo(LoadClip(emptyClipPath).length));
             Assert.That((bool)report["animations"][1]["consumer"]["referencesClip"], Is.False);
+            Assert.That((bool)report["animations"][1]["consumer"]["bindingResolved"], Is.True);
+            Assert.That((string)report["message"], Does.Contain("未引用同一个 AnimationClip"));
         }
 
         /// <summary>独立 .anim 以外的 AnimationClip 容器不支持被序列帧读回选取。</summary>
@@ -447,12 +426,13 @@ namespace Project.UnityWorkflow.Tests
         /// <param name="bindingPath">动画绑定相对路径。</param>
         /// <param name="componentType">SpriteRenderer 或 Image 类型。</param>
         /// <param name="sprites">要按顺序绑定的真实 Sprite 对象。</param>
+        /// <param name="legacy">仅在构造错误片段时启用旧版动画标记。</param>
         private static void CreateClip(
             string clipPath,
             string bindingPath,
             Type componentType,
             Sprite[] sprites,
-            bool legacy = true)
+            bool legacy = false)
         {
             EnsureParent(clipPath);
             var clip = new AnimationClip
@@ -491,25 +471,29 @@ namespace Project.UnityWorkflow.Tests
             return AssetDatabase.LoadAllAssetsAtPath(clipPath).OfType<AnimationClip>().Single();
         }
 
-        /// <summary>创建真实 Animation 消费者 Prefab，并可选择写入 Clip 引用。</summary>
+        /// <summary>创建真实 Animancer 序列帧 Prefab，空片段用于构造缺少播放器的错误输入。</summary>
         /// <param name="prefabPath">项目内 Prefab 路径。</param>
         /// <param name="bindingName">目标子节点名称。</param>
         /// <param name="rendererType">SpriteRenderer 或 Image。</param>
-        /// <param name="attachClip">是否将 Clip 注册为消费者的实际 state。</param>
         /// <param name="clip">需要引用的实际 Clip 对象。</param>
+        /// <param name="includeLifecycleProbe">是否检查读回过程未触发实例化。</param>
         private static void CreateAnimationPrefab(
             string prefabPath,
             string bindingName,
             Type rendererType,
-            bool attachClip,
             AnimationClip clip,
             bool includeLifecycleProbe = false)
         {
             EnsureParent(prefabPath);
+            if (clip != null && !AnimancerPlayback.IsAvailable)
+            {
+                Assert.Ignore("此 Prefab 回归需要在工程中安装 Animancer Pro。");
+            }
+
             var root = new GameObject("AnimationRoot");
             try
             {
-                Animation animation = root.AddComponent<Animation>();
+                Animator animator = root.AddComponent<Animator>();
                 if (includeLifecycleProbe)
                 {
                     root.AddComponent<ResourceHandoffLifecycleProbe>();
@@ -526,10 +510,9 @@ namespace Project.UnityWorkflow.Tests
                     target.AddComponent<Image>();
                 }
 
-                if (attachClip)
+                if (clip != null)
                 {
-                    animation.AddClip(clip, "Sequence");
-                    animation.clip = clip;
+                    AnimancerPlayback.Configure(animator, new[] { clip }, true);
                 }
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
@@ -541,63 +524,15 @@ namespace Project.UnityWorkflow.Tests
 
             AssetDatabase.SaveAssets();
             AssetDatabase.ImportAsset(prefabPath);
-        }
-
-        /// <summary>创建引用指定非 Legacy Clip 的真实 AnimatorController 资产。</summary>
-        /// <param name="controllerPath">项目内 Controller 资产路径。</param>
-        /// <param name="clip">已保存的非 Legacy AnimationClip。</param>
-        /// <returns>写入默认状态并保存后的 Controller。</returns>
-        private static AnimatorController CreateAnimatorController(string controllerPath, AnimationClip clip)
-        {
-            EnsureParent(controllerPath);
-            AnimatorController controller = AnimatorController.CreateAnimatorControllerAtPath(controllerPath);
-            AnimatorStateMachine stateMachine = controller.layers[0].stateMachine;
-            AnimatorState state = stateMachine.AddState("ResourceHandoffSequence");
-            state.motion = clip;
-            stateMachine.defaultState = state;
-            EditorUtility.SetDirty(controller);
-            AssetDatabase.SaveAssets();
-            AssetDatabase.ImportAsset(controllerPath);
-            return AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
-        }
-
-        /// <summary>创建含 SpriteRenderer 绑定目标和可选 Controller 的 Animator 消费者 Prefab。</summary>
-        /// <param name="prefabPath">项目内 Prefab 路径。</param>
-        /// <param name="controller">Prefab Animator 应引用的 Controller；兼容性失败夹具传 null。</param>
-        /// <param name="bindingName">Sprite 曲线绑定的子节点名。</param>
-        /// <param name="rendererType">SpriteRenderer 或 Image。</param>
-        private static void CreateAnimatorPrefab(
-            string prefabPath,
-            RuntimeAnimatorController controller,
-            string bindingName,
-            Type rendererType)
-        {
-            EnsureParent(prefabPath);
-            var root = new GameObject("AnimatorRoot");
-            try
+            if (clip != null)
             {
-                Animator animator = root.AddComponent<Animator>();
-                animator.runtimeAnimatorController = controller;
-                var target = new GameObject(bindingName);
-                target.transform.SetParent(root.transform, false);
-                if (rendererType == typeof(SpriteRenderer))
-                {
-                    target.AddComponent<SpriteRenderer>();
-                }
-                else if (rendererType == typeof(Image))
-                {
-                    target.AddComponent<Image>();
-                }
-
-                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                // 保存并重新导入后核实起播方式，防止片段登记正确但拖入场景后静止。
+                var saved = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                bool bound = AnimancerPlayback.TryRead(saved, out _, out var clips, out string error, expectedAutoPlay: true);
+                Assert.That(bound, Is.True, error);
+                Assert.That(clips, Is.EqualTo(new[] { clip }));
+                Assert.That(AnimancerPlayback.TryRead(saved, out _, out _, out _, expectedAutoPlay: false), Is.False);
             }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(root);
-            }
-
-            AssetDatabase.SaveAssets();
-            AssetDatabase.ImportAsset(prefabPath);
         }
 
         /// <summary>生成与实际资源文件夹结构对应的请求对象。</summary>
@@ -605,13 +540,14 @@ namespace Project.UnityWorkflow.Tests
         /// <param name="clipPath">Clip 路径。</param>
         /// <param name="prefabPath">消费者 Prefab 路径。</param>
         /// <param name="componentType">SpriteRenderer 或 Image。</param>
+        /// <param name="consumerComponent">期望的实际播放组件类型。</param>
         /// <returns>指向实际测试资产的动画请求。</returns>
         private static ResourceHandoffAnimationRequest AnimationRequest(
             string animationId,
             string clipPath,
             string prefabPath,
             string componentType,
-            string consumerComponent = "Animation")
+            string consumerComponent = AnimancerPlayback.ComponentName)
         {
             return new ResourceHandoffAnimationRequest
             {

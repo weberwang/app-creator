@@ -67,6 +67,15 @@ for (const stack of STACKS) {
     assert.equal(native.length, 1);
     assert.equal(native[0].path, `app-stack-${stack}/references/native-contracts.md`);
 
+    // 从单栈安装目录核对缓动入口与配套示例，避免开发仓库掩盖交付缺件。
+    if (stack === 'unity') {
+      assert.ok(profile.frameworkPolicy.some((rule) => rule.includes('DOTween')));
+      assert.match(native[0].content, /engineering\.md#unity-tween/);
+      const engineering = readFileSync(join(skillsRoot, 'app-stack-unity/references/engineering.md'), 'utf8');
+      assert.match(extractMarkdownSection(engineering, 'unity-tween'), /DOTween/);
+      assert.ok(existsSync(join(skillsRoot, 'app-feedback/templates/bridges/DOTweenScaleFeedback.cs')));
+    }
+
     // Expo 引用完整参考，按本次任务选择分流片段；其他栈直接引用该章节。
     const selected = stack === 'expo'
       ? loadNativeMode({ skillsRoot, stack, capability: 'app-feedback', references: [`${REFERENCE}#${SECTION}`] })

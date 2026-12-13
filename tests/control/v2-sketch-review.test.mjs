@@ -6,7 +6,8 @@ import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { checkVisualDraft, advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
-import { createFixture, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork } from './controller-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { timeout: 90000 }, async (t) => {
   const { repo, workPath: workItemPath } = await createFixture({ type: 'PAGE', id: 'sketch-review', designImageMethod: 'host-tool' });
@@ -82,6 +83,8 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
     targetId: 'sketch:loading', revision: imageGeneration.revision });
   const job = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: generation.requestId });
   assert.equal(job.target.sketchId, 'loading');
+  assert.match(job.promptInstructions, /阶段 4.*仅作全局美术参考.*V1 全部适用要素.*独立设计/);
+  assert.doesNotMatch(job.promptInstructions, /致命错误/);
   assert.match(job.promptInstructions, /优先用图形.*数值、位置和次数.*画面无文字/);
   const sketchReview = reviews.find(({ title }) => title === '多状态草图审阅');
   assert.equal(sketchReview.decision, 'APPROVED');
@@ -104,6 +107,49 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   await putJson(repo, planPath, { ...plan, designSummary: '再次修改' });
   assert.throws(gate, /草图已变化/);
   await assert.rejects(submit(reopened.token, 'APPROVED'), /更新|变化/);
+});
+
+test('游戏 V2 仅将全局稿作为美术参考，拒收改名副本并允许独立模块稿继续修订', { timeout: 90000 }, async (t) => {
+  const fixture = await createFixture({ type: 'SCENE', stack: 'cocos', id: 'module-draft', designImageMethod: 'host-tool' });
+  const { repo, workPath: workItemPath } = fixture;
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await prepareFormalVisualFixture(fixture);
+  await advanceVisual({ repo, workItem: workItemPath, to: 'V2' });
+  const work = await readWork(repo, workItemPath);
+  const baseline = await readWork(repo, work.globalVisualBaselineRef.path);
+  const chosen = baseline.candidates.find(({ candidateId }) => candidateId === baseline.selectedCandidateId);
+  // 模拟单草图工作项误把全局稿登记为上一版，仍应允许独立出稿。
+  work.visual.referenceTarget = await frozenReview(repo, chosen.path);
+  const planPath = await putJson(repo, 'fixtures/game-sketch.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
+    modulePlanRef: work.visual.modulePlanRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    designSummary: '按格位排列可变数量的关卡入口', entities: [], noDisplayEntitiesReason: '已有配置提供关卡数量',
+    sketches: [{ id: 'ready', name: '关卡选择', state: '准备', regions: [{ label: '关卡列表', x: 5, y: 5, width: 90, height: 90 }] }],
+  });
+  work.visual.displayPlanDraftRef = await frozenReview(repo, planPath);
+  work.visual.displayPlanDraftRevision = work.revision + 1;
+  await putJson(repo, workItemPath, work);
+  const scope = { projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2' };
+  /** 通过工坊同一请求检查回填失败后的重试与下一轮旧稿。 */
+  const call = (name, args) => callAppWorkshopTool(name, { ...scope, ...args });
+  const targetId = 'sketch:ready';
+  const { requestId, imageGeneration } = await call('request_workshop_image', { targetId, revision: 0 });
+  assert.equal(imageGeneration.targets[0].output, undefined);
+  const request = await call('read_workshop_image_request', { requestId });
+  assert.equal(request.previousPath, undefined);
+  assert.equal(request.target.previous, undefined);
+  assert.ok(request.target.sources.some(({ path }) => path === work.globalVisualBaselineRef.path));
+  assert.match(request.promptInstructions, /固定布局.*程序化生成.*数量、位置和边界.*当前状态/);
+  assert.match(request.promptInstructions, /实际可达.*失败结算.*致命错误.*不列入多状态方案或出稿/);
+  const path = await put(repo, `draft-${requestId}.png`, await readFile(join(repo, chosen.path)));
+  await assert.rejects(call('record_workshop_image', { requestId, path, status: 'completed' }), /全局美术参考/);
+  await put(repo, path, syntheticDesignPng('独立关卡选择稿'));
+  const saved = await call('record_workshop_image', { requestId, path, status: 'completed' });
+  assert.equal(saved.imageGeneration.targets[0].output.path, path);
+  const retry = await call('request_workshop_image', { targetId, revision: saved.imageGeneration.revision });
+  assert.equal((await call('read_workshop_image_request', { requestId: retry.requestId })).previousPath, path);
+  await put(repo, path, await readFile(join(repo, chosen.path)));
+  assert.equal((await call('read_workshop_image_request', { requestId: retry.requestId })).previousPath, undefined);
 });
 
 test('单一显示状态无需人工审阅，相同状态的多张草图仍计为一个状态', { timeout: 90000 }, async (t) => {

@@ -38,6 +38,8 @@
 
 ## 取得并绑定证据
 
+按 [Animancer Pro 播放规范](../../app-stack-unity/references/engineering.md#unity-animation-playback) 检查角色 Prefab 的唯一 NamedAnimancerComponent、同节点 Animator 输出和实际登记的非 Legacy 片段。`animancer-playback` 与各要求片段的资源及引用检查均须通过。
+
 1. 技术美术提供 `uwt_validate_2d_rigging` 调用入口；骨骼制作维护当前角色检查 Job，其 `taskId` 等于 Work Item ID，`projectId`、`sourceRevision` 和 `prefabPath` 对应当前交付。独立 QA 复验并保存原始工程报告。报告使用现有 `evidence` 数组记录实际 Prefab 的 GUID，以及 Prefab、Clip、变体图片的实际 Assets 依赖。
 2. 独立 QA 在目标项目编写或复用真正加载该 Prefab 的角色回归，按所声明情境进入 Editor PlayMode 执行。保存实际 `test_status --format json` 原始信封，等待 `completed`；不能使用启动响应、零测试、跳过测试或工具夹具代替。
 3. 将双方结果写入既有 Evidence Manifest 的 `riggingDelivery`，与原来的 Work Item、基线和实施包证据一起校验。外层 `verdict`、F3 或 `unityEvidence.playMode` 写成 `PASS`，不能覆盖子报告失败。
@@ -84,7 +86,7 @@
 | 问题 | 返修责任 | 复验 |
 | --- | --- | --- |
 | 公共检查工具、导入规则、诊断或回归设施缺陷 | `technicalArt`：技术美术 | 独立 QA 重跑工具与受影响角色 |
-| 骨架、网格、权重、Clip、Controller、挂点或角色切换缺陷 | `rigging`：骨骼制作 | 独立 QA 重跑资产与受影响情境 |
+| 骨架、网格、权重、Clip、Animancer 播放配置、挂点或角色切换缺陷 | `rigging`：骨骼制作 | 独立 QA 重跑资产与受影响情境 |
 | 缺图、角度/形变部件、遮挡补全或连接区绘制缺陷 | `visualAssets`：视觉资产 | 骨骼接入后由独立 QA 复验，显示效果交人工 |
 | 触发、权威状态、判定、事件消费或玩法生命周期缺陷 | `gameplay`：玩法开发 | 独立 QA 重跑实际消费情境 |
 | 缺失、未执行、陈旧、格式错误或未绑定当前对象的证据 | `qa`：独立 QA | `revalidate` 补证；不能代替生产者修内容 |

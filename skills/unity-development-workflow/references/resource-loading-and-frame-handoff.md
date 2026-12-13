@@ -26,9 +26,9 @@
 
 Pivot 使用 `Sprite.pivot / Sprite.rect.size` 的比例，允许画外枢轴；不将源像素 Pivot 与归一化坐标混用。时间严格递增，首帧为零，关键帧在声明的 FPS 网格内且不超过实际 Clip 时长；合法停帧不自动补图或改速。
 
-合同绑定正式独立 `.anim` 主资产的路径/GUID/localId、`m_Sprite` 曲线的 bindingPath 与 SpriteRenderer/Image 类型，以及真实 Prefab 上的 Animator/Animation 消费入口。帧率和时长必须为正值；不遍历任意自定义资产容器加载 Clip 子资产。可选 SpriteAtlas 核对实际身份和每帧 CanBindTo；这只能证明可绑定成员，不表示平台图集打包或播放表现已验收。工具不接管抽帧、动画制作，也不扩展 2D 骨骼 TA 的岗位职责。
+合同绑定正式独立 `.anim` 主资产的路径/GUID/localId、`m_Sprite` 曲线的 bindingPath 与 SpriteRenderer/Image 类型，以及真实 Prefab 上的 Animancer Pro 播放组件。帧率和时长必须为正值；不遍历任意自定义资产容器加载 Clip 子资产。可选 SpriteAtlas 核对实际身份和每帧 CanBindTo；这只能证明可绑定成员，不表示平台图集打包或播放表现已验收。工具不接管抽帧、动画制作，也不扩展 2D 骨骼 TA 的岗位职责。
 
-消费类型必须匹配：Animation 使用 Legacy Clip，Animator 使用非 Legacy Clip。检查器直接读取 Prefab 资产层级，不实例化 Prefab 内容，以免触发用户脚本的编辑器生命周期；实际播放仍在既有 V5 验收中验证。
+计划的 `consumer.componentType` 和检查请求的 `consumerComponent` 均填写 `NamedAnimancerComponent`。按 [Animancer Pro 播放规范](../../app-stack-unity/references/engineering.md#unity-animation-playback) 核对同节点 Animator、空 Controller 和 Animations 内真实的非 Legacy Clip 引用。检查器直接读取 Prefab 资产层级，不实例化 Prefab 内容，以免触发用户脚本的编辑器生命周期；实际播放仍在既有 V5 验收中验证。
 
 ## 真实读回与同源校验
 

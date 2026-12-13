@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 /** 构建隔离项目，文件摘要与用户消息均仅用于测试协议。 */
-export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, workItemId = 'world-task', controlPrefix = '', productionRisk = 'low', modelRoute = 'blender' } = {}) {
+export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, workItemId = 'world-task', controlPrefix = '', spatialRisk = 'high', productionRisk = 'low', modelRoute = 'blender' } = {}) {
   const repo = sharedRepo ?? mkdtempSync(join(tmpdir(), 'world3d-contract-'));
   if (!sharedRepo) t.after(() => {
     // 只删除本测试创建且确认位于系统临时目录下的独占目录。
@@ -55,26 +55,29 @@ export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, w
   const context = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId };
   const scopeIds = ['world-scope'];
   const spatialSpecRef = write('spec/world-space.json', {
-    ...context, dimension: 3, units: 'm', scopeIds,
+    ...context, dimension: 3, units: 'm', scopeIds, spatialRisk,
     regions: [{ id: 'entry' }],
     camera: { position: [0, 5, 10], target: [0, 0, 0] }, playerScale: [0.6, 1.8, 0.6],
   });
-  const blockoutRef = write('src/game/blockout-source.ts', '// 合成测试用三维白模源，不代表真实场景\n');
+  const contract = { ...context, designRoute: 'world-3d', stage: 'V1', scopeIds, spatialSpecRef };
+  // 低风险用例连灰模文件都不生成，避免控制器暗中依赖未绑定的灰模路径。
   const logs = {};
-  for (const name of ['command', 'camera', 'navigation', 'collision', 'interaction']) {
-    logs[name] = write(`${work.evidenceRoot}/blockout-${name}.txt`, `仅测试合同引用：${name}\n`);
+  let run;
+  if (spatialRisk !== 'low') {
+    contract.blockoutRef = write('src/game/blockout-source.ts', '// 合成测试用三维灰模源，不代表真实场景\n');
   }
-  const run = {
-    ...context, phase: 'blockout', executionMode: 'engine', engineSessionId: 'synthetic-session',
-    startedAt: '2026-11-15T00:00:00Z', completedAt: '2026-11-15T00:01:00Z',
-    sceneRef: blockoutRef, commandEvidenceRef: logs.command,
-    checks: ['camera', 'navigation', 'collision', 'interaction'].map((id) => ({ id, status: 'PASS', evidenceRef: logs[id] })),
-  };
-  const blockoutRunRef = write(`${work.evidenceRoot}/blockout-run.json`, run);
-  const contract = {
-    ...context, designRoute: 'world-3d', stage: 'V1', scopeIds,
-    spatialSpecRef, blockoutRef, blockoutRunRef,
-  };
+  if (spatialRisk === 'high') {
+    for (const name of ['command', 'camera', 'navigation', 'collision', 'interaction']) {
+      logs[name] = write(`${work.evidenceRoot}/blockout-${name}.txt`, `仅测试合同引用：${name}\n`);
+    }
+    run = {
+      ...context, phase: 'blockout', executionMode: 'engine', engineSessionId: 'synthetic-session',
+      startedAt: '2026-11-15T00:00:00Z', completedAt: '2026-11-15T00:01:00Z',
+      sceneRef: contract.blockoutRef, commandEvidenceRef: logs.command,
+      checks: ['camera', 'navigation', 'collision', 'interaction'].map((id) => ({ id, status: 'PASS', evidenceRef: logs[id] })),
+    };
+    contract.blockoutRunRef = write(`${work.evidenceRoot}/blockout-run.json`, run);
+  }
   work.visual.domainEvidenceRef = write('spec/world-V1.json', contract);
   return { repo, work, paths, context, scopeIds, contract, run, logs, write, read, identity, productionRisk, modelRoute, sequence: 0 };
 }
@@ -122,10 +125,10 @@ function attachDesign(fixture, work, contract) {
   if (!fixture.reviewRef) {
     fixture.reviewRef = fixture.write('reviews/design-review.json', {
       ...fixture.context, kind: 'world-3d-design-review', rounds: 1, status: 'COMPLETE',
-      basisRefs: [contract.spatialSpecRef, contract.blockoutRef, contract.blockoutRunRef], issues: [],
+      basisRefs: [contract.spatialSpecRef, contract.blockoutRef, contract.blockoutRunRef].filter(Boolean), issues: [],
     });
     fixture.spaceApprovalRef = writeApproval(fixture, 'space', 'V2', 'space-baseline', contract.spatialSpecRef,
-      [contract.blockoutRef, contract.blockoutRunRef, fixture.reviewRef]);
+      [contract.blockoutRef, contract.blockoutRunRef, fixture.reviewRef].filter(Boolean));
   }
   attachBaseline(fixture, work);
   fixture.directionApprovalRef ??= writeApproval(fixture, 'direction', 'V2', 'visual-direction', fixture.directionRef,
@@ -136,10 +139,10 @@ function attachDesign(fixture, work, contract) {
 export function attachWorld3DPreflight(fixture, work) {
   fixture.reviewRef = fixture.write('reviews/design-review.json', {
     ...fixture.context, kind: 'world-3d-design-review', rounds: 1, status: 'COMPLETE',
-    basisRefs: [fixture.contract.spatialSpecRef, fixture.contract.blockoutRef, fixture.contract.blockoutRunRef], issues: [],
+    basisRefs: [fixture.contract.spatialSpecRef, fixture.contract.blockoutRef, fixture.contract.blockoutRunRef].filter(Boolean), issues: [],
   });
   fixture.spaceApprovalRef = writeApproval(fixture, 'space', 'V2', 'space-baseline', fixture.contract.spatialSpecRef,
-    [fixture.contract.blockoutRef, fixture.contract.blockoutRunRef, fixture.reviewRef]);
+    [fixture.contract.blockoutRef, fixture.contract.blockoutRunRef, fixture.reviewRef].filter(Boolean));
   const contract = { ...fixture.contract, stage: 'V1', reviewRef: fixture.reviewRef, spaceApprovalRef: fixture.spaceApprovalRef };
   work.visual.domainEvidenceRef = fixture.write('spec/world-preflight.json', contract);
 }
@@ -234,7 +237,7 @@ function attachModel(fixture, work) {
   });
 }
 
-/** 使用同一白模与空间依据建立当前阶段的新冻结合同，不覆盖历史阶段文件。 */
+/** 使用同一灰模与空间依据建立当前阶段的新冻结合同，不覆盖历史阶段文件。 */
 export function attachWorld3DPhase(fixture, stage, work = fixture.work) {
   const index = ['V1', 'V2', 'V3', 'V4', 'V5'].indexOf(stage);
   assert.ok(index >= 0);

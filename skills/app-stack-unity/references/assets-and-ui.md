@@ -12,7 +12,7 @@ uGUI 新建 Canvas 的参考像素单位默认采用 `CanvasScaler.referencePixe
 
 涉及场景切换或弹出层加载时读取[统一加载与过渡显示](../../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)，将应用级加载服务与视图、场景激活／卸载、Prefab 实例和共享资源引用分别落实到项目已有 Unity 生命周期；加载入口不得随内容 Scene 卸载。
 
-V1 按[3D、2D 与 UI 分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)：每个 3D 世界场景搭建或复用有效白模，按风险选择运行验证；2D 使用平面布局、正式工程与功能用例，不制作白模。HUD、菜单及 App 沿用界面流程。3D 白模按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)复用 Scene/Prefab 和功能接口。整体空间人工确认后进入模型生产，正式资源与最终显示按阶段验收。
+按[3D、2D 与 UI 分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程与功能用例，不制作灰模。HUD、菜单及 App 沿用界面流程。需要灰模时按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)复用 Scene/Prefab 和功能接口。整体空间人工确认后进入模型生产，正式资源与最终显示按阶段验收。
 
 遵循[场景与显示层职责](../../app-domain-toolkit/references/reference-domain-display-ownership.md)：代码目录、功能切片和运行时显示树分别描述归属、行为和装配。功能可跨多个显示分支，每个实际显示实例仍须明确挂载、卸载和状态清理的唯一所有者；共享代码或 Prefab 不代表共享同一个运行时实例。
 

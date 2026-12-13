@@ -74,7 +74,7 @@ namespace Project.UnityWorkflow.Tests.Rigging
             CollectionAssert.AreEqual(sourceSnapshot, File.ReadAllBytes(AbsolutePath(job.SourcePath)),
                 "命令不得覆盖或重写源契约。");
             CollectionAssert.AreEquivalent(assetSnapshot, assets.CaptureSourceSnapshot(),
-                "角色 Prefab、Sprite、Clip、Controller 与 Meta 文件均应保持只读。");
+                "含 Animancer Pro 的角色 Prefab、Sprite、Clip 与 Meta 文件均应保持只读。");
         }
 
         /// <summary>确认合法 Job 的业务检查失败仍写出可供机器读取的 FAIL 报告。</summary>

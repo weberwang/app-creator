@@ -34,7 +34,7 @@ function addCase(cases, caseId, objectIds, stateIds, stepId, transition) {
 }
 
 /** 从事先冻结的总范围推导本批或完整组合的必要行为，不从结果反推范围。 */
-function expectedCases(result, { batch, objectId } = {}) {
+function expectedCases(result, { batch, objectId, includeLevels = true } = {}) {
   const cases = new Map();
   const stepIds = batch ? batch.stepIds : [...result.steps.keys()];
   const transitionIds = batch ? batch.transitionIds : [...result.transitions.keys()];
@@ -59,6 +59,17 @@ function expectedCases(result, { batch, objectId } = {}) {
     const stateIds = [...new Set(steps.flatMap((step) => step.stateIds))];
     for (const stepId of path.stepIds) addCase(cases, path.caseId, objectIds, stateIds, stepId, null);
     cases.get(path.caseId).paths.set(path.pathId, [...path.stepIds]);
+  }
+  // 多批可以复用同一用例。批次验收只核对本批，最终集成按用例合并所有关卡。
+  if (includeLevels) {
+    for (const current of batch ? [batch] : result.batches.values()) {
+      const content = current.levelContent;
+      if (!content) continue;
+      const expected = cases.get(content.caseId);
+      if (!expected) throw new WorkflowError(`关卡批次 ${current.batchId} 缺少适用的验收用例`);
+      expected.levelIds ??= new Set();
+      for (const id of content.levelIds) expected.levelIds.add(id);
+    }
   }
   return cases;
 }
@@ -165,6 +176,9 @@ function rawEvidence(repo, work, manifest, ref, excludedPaths, label) {
 
 /** 核对步骤及实际转移身份；原始输出仍须由执行者如实提供。 */
 function validateCase(repo, work, manifest, actual, expected, excludedPaths, label) {
+  if (expected.levelIds && !equalIds(actual?.levelIds, expected.levelIds)) {
+    throw new WorkflowError(`${label} 的关卡 levelIds 遗漏、重复或超出冻结范围`);
+  }
   if (!actual || !equalIds(actual.stepIds, expected.stepIds) || !equalIds(actual.stateIds, expected.stateIds)) throw new WorkflowError(`${label}的步骤或状态覆盖与冻结范围不一致`);
   if (!Array.isArray(actual.transitions) || actual.transitions.length !== expected.transitions.size) throw new WorkflowError(`${label}缺少实际状态转移`);
   const seen = new Set();
@@ -188,7 +202,8 @@ function validateCase(repo, work, manifest, actual, expected, excludedPaths, lab
 export function validateVersionFunctionCoverage(repo, work, definition, verified) {
   const batch = definition.batches.get(work.productionBatchId);
   if (!batch) throw new WorkflowError('版本功能来源缺少当前生产批次');
-  const expected = expectedCases(definition, { batch, objectId: work.visual.objectId });
+  // 共享功能的早期验证不承担未来正式关卡的交付。
+  const expected = expectedCases(definition, { batch, objectId: work.visual.objectId, includeLevels: false });
   if (!expected.size) throw new WorkflowError('版本功能来源未声明当前对象的必要行为');
   for (const [caseId, wanted] of expected) {
     const result = verified.find((entry) => entry.caseId === caseId);
@@ -223,7 +238,7 @@ export function validateProductionBatchEvidence(repo, work, manifest) {
   }
   if (!work.implementationPackageRef?.path || !coverage.implementationPackageRef || pathKey(repo, coverage.implementationPackageRef) !== pathKey(repo, work.implementationPackageRef.path)) throw new WorkflowError('生产批次覆盖记录未绑定当前实施包');
   if (work.visual ? coverage.visualStage !== work.visual.stage : coverage.visualStage !== undefined) throw new WorkflowError('生产批次覆盖记录的视觉阶段不匹配');
-  const expected = expectedCases(result, { batch: result.batch, objectId: work.visual?.objectId });
+  const expected = expectedCases(result, { batch: result.batch, objectId: work.visual?.objectId, includeLevels: work.visual?.stage !== 'V1' });
   if (!expected.size || !Array.isArray(coverage.cases) || coverage.cases.length !== expected.size) throw new WorkflowError('生产批次覆盖记录未覆盖本批必要行为');
   const seen = new Set();
   for (const actual of coverage.cases) {

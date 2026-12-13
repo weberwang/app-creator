@@ -18,6 +18,8 @@ import { readV4Media } from './v4-media-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { validateStage4ArtReview } from './stage4-art-review.mjs';
+import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
+import { assertGameReviewStates } from './game-visible-states.mjs';
 import {
   animationCardState, exportV4Animation, loadV4Animation, normalizeV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
 } from './v4-frame-animation.mjs';
@@ -287,6 +289,12 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
       ...(item.media !== undefined && { hasMedia: true }),
       ...(artifacts && { artifacts }), ...(children && { children }) };
   });
+  // 正式稿可能随分组工件提交，送审和提交决定时都要阻止全局稿冒充模块稿。
+  if (verifyFiles && manifest.kind === 'formal-design') {
+    assertIndependentModuleDrafts(repo, work, manifest.items.flatMap((item) => [
+      item.image, ...(item.artifacts ?? []), ...(item.children ?? []).flatMap((child) => child.artifacts ?? []),
+    ]));
+  }
   // 首项固定为总图，沿用卡片默认预览及提交时的工件摘要核验。
   if (manifest.kind === 'module-plan' && (manifest.mode !== 'all' || items[0].id !== 'module-design-diagram' || !items[0].hasImage
     || !items[0].artifacts?.some(({ path }) => /\.drawio$/i.test(path)))) throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
@@ -511,7 +519,8 @@ async function show(repo, args, signal, kind, reopen = false) {
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
   const open = async () => {
     signal?.throwIfAborted();
-    const { binding, content } = loadCurrent(root, { ...args, projectPath: root }, kind);
+    const { binding, content, work } = loadCurrent(root, { ...args, projectPath: root }, kind);
+    if (!reopen) assertGameReviewStates(root, work, content.manifest);
     if (!kind && EVIDENCE_KINDS.includes(binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
     if (!kind && content.v3) throw new WorkflowError('V3 拆解和布局须通过各自的专用审阅卡片展示');
     if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V4 正式资产卡片');
@@ -554,7 +563,7 @@ function read(repo, args, kind, verifyFiles = true) {
 function boundState(binding, verifyFiles = true) {
   const root = projectRoot(binding.repo);
   if (root !== binding.repo) throw new WorkflowError('审阅项目身份已变化');
-  const { binding: current, content } = loadCurrent(root, { workItemPath: binding.workItemPath, manifestPath: binding.manifestRef.path },
+  const { binding: current, content, work } = loadCurrent(root, { workItemPath: binding.workItemPath, manifestPath: binding.manifestRef.path },
     undefined, verifyFiles);
   if (slotKey(current) !== slotKey(binding) || current.manifestRef.sha256 !== binding.manifestRef.sha256
     || current.decompositionDecisionRef?.sha256 !== binding.decompositionDecisionRef?.sha256) {
@@ -562,7 +571,7 @@ function boundState(binding, verifyFiles = true) {
   }
   const slot = currentSlot(current);
   if (!slot || slot.generation !== binding.generation) throw new WorkflowError('审阅版本已变化，请重新打开卡片');
-  return { current, content, slot };
+  return { current, content, slot, work };
 }
 
 /** 为清理提供控制器生成过的证据目录，消费者仍逐项核对。 */
@@ -774,7 +783,8 @@ async function submit(args, signal) {
   const feedback = args.feedback?.trim();
   return withWorkLock(projectRoot(binding.repo), binding.workItemPath, async () => {
     signal?.throwIfAborted();
-    const { current, content, slot } = boundState(binding);
+    const { current, content, slot, work } = boundState(binding);
+    if (args.decision === 'APPROVED') assertGameReviewStates(binding.repo, work, content.manifest);
     if (args.exportRef !== undefined && !content.animation) throw new WorkflowError('导出确认仅适用于 V4 帧动画');
     if (!content.v3 && args.changes !== undefined) throw new WorkflowError('结构化修改仅适用于 V3 拆解和布局');
     const changes = content.v3 ? normalizeV3Changes(current.kind, content.v3, args.changes) : [];

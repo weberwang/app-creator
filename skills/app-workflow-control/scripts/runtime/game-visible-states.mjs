@@ -1,0 +1,70 @@
+import { GAME_STACKS } from './constants.mjs';
+import { readGameRequirements } from './game-project.mjs';
+import { readJson, WorkflowError } from './io.mjs';
+import { productionIdentity } from './production-scope.mjs';
+
+// 只识别有明确故障对象的表现，不用“失败”“重试”判断业务性质。
+// 存档写入、奖励待入账、断线重连和战败重开各有产品语义，不能被一并拦截。
+const faults = [
+  /(?:无法|未能|不能)读取(?:本地|玩家|游戏)?(?:档案|存档|文件)|(?:档案|存档|主档|备份|本地文件)(?:文件)?(?:读取|加载|解析)?(?:失败|损坏|不可读|异常)|读档(?:失败|异常)|(?:save file|profile|local file) (?:corrupt|read (?:failed|error))|failed to (?:read|load) (?:save|profile|local file)/iu,
+  /(?:场景|地图|关卡|城区)(?:加载|载入|切换)(?:失败|异常|出错)|(?:无法|未能)(?:加载|载入)(?:本地|游戏|目标)?(?:场景|地图|关卡|城区)|^(?:无法|未能)进入(?:场景|城区)$|(?:scene|level|map) load(?:ing)? (?:failed|error)|failed to load (?:scene|level|map)/iu,
+  /(?:资源|配置)(?:文件|包)?(?:缺失|丢失|损坏|不存在|(?:加载|解析|读取)失败)|配置(?:文件)?错误|(?:missing|corrupt) (?:asset|config)|(?:asset|config) (?:missing|corrupt)/iu,
+];
+
+/** 只检查状态本身。正常状态对失败去向的补充说明、工程验收用例均不属于新画面。 */
+function stateLabel(text) {
+  if (typeof text !== 'string') return '';
+  const label = text.trim().replace(/^[\d\s.、·：:【】()\[\]（）#*-]+/u, '');
+  return /^(?:不展示|不显示|无需展示|排除|仅测试|不设|不包含)/u.test(label) ? '' : label;
+}
+
+/** 例外须能回查到当前产品需求中同类故障及玩家的恢复操作，技术方案和重试接口不能作证。 */
+function checkStates(repo, work, rows, label) {
+  if (!GAME_STACKS.includes(work.stack)) return;
+  let requirements;
+  for (const { item, texts } of rows) {
+    const labels = texts.map(stateLabel);
+    const matches = faults.filter((fault) => labels.some((text) => fault.test(text)));
+    if (!matches.length) continue;
+    const quote = item.recoveryRequirement;
+    if (typeof quote === 'string' && matches.every((fault) => fault.test(quote) || labels.some((text) => fault.test(text) && quote.includes(text)))
+      && !/自动重试|后台重试|无需玩家|无需交互|不显示|不提示|automatic retry/iu.test(quote)
+      && /重试|重读|重新加载|恢复|修复|选择备份|retry|restore|recover/iu.test(quote)) {
+      requirements ??= readGameRequirements(repo, work);
+      if (requirements.includes(quote)) continue;
+    }
+    throw new WorkflowError(`${label}「${item.id}」包含工程故障。请移至工程防错与测试，同步修正状态、转换和覆盖路径。产品明确要求玩家处理时，请用 recoveryRequirement 引用本轮需求原文。`, 'GAME_TECHNICAL_FAULT');
+  }
+}
+
+/** 状态说明和转移触发条件决定可达性。验收字段仍可要求故障注入测试。 */
+export function assertGameModuleStates(repo, work, entries) {
+  const rows = entries.filter((entry) => entry?.kind === 'state' || entry?.kind === 'transition')
+    .map((item) => ({ item, texts: [item.kind === 'state' ? item.description : item.trigger] }));
+  checkStates(repo, work, rows, 'V1 状态或转换');
+}
+
+/** 仅在新送审或确认时核对当前卡片，保留历史回读与退回修订能力。 */
+export function assertGameReviewStates(repo, work, manifest) {
+  if (!GAME_STACKS.includes(work.stack) || !work.visual
+    || !['display-requirements', 'module-plan', 'formal-design'].includes(manifest.kind)) return;
+  // 已绑定的方案可能把故障藏在通用“重试”标题下。送审前只核对状态，避免提前要求实体审批完成。
+  if (work.visual.modulePlanRef) {
+    const path = productionIdentity(repo, work.visual.modulePlanRef, 'V1 模块方案');
+    const plan = readJson(repo, path, 'V1 模块方案');
+    if (Array.isArray(plan.entries)) assertGameModuleStates(repo, work, plan.entries);
+  }
+  const items = manifest.items.flatMap((item) => [item, ...(item.children ?? [])]);
+  checkStates(repo, work, items.map((item) => {
+    // 线框中的实际提示也属于画面。说明正文可讨论故障防护和离开本状态的条件。
+    const lines = manifest.kind === 'display-requirements'
+      ? (item.description ?? '').split('\n').filter((line) => line.includes('│')).map((line) => line.split('│').at(-1)) : [];
+    return { item, texts: [item.title, ...lines] };
+  }), '游戏审阅项');
+}
+
+/** 核对每张草图的名称、状态和实际显示的区域文字，单状态直接出稿也要检查。 */
+export function assertGameSketchStates(repo, work, sketches) {
+  const rows = sketches.map((item) => ({ item, texts: [item.name, item.state, ...item.regions.map(({ label }) => label)] }));
+  checkStates(repo, work, rows, 'V2 草图');
+}

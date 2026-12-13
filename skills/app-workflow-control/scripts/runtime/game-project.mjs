@@ -377,13 +377,7 @@ export function assertGameProjectReady(repo, work, verifyFoundation) {
         findWork(repo, (item) => matchesGameProject(work, item)).length) throw new WorkflowError('当前游戏已有 PROJECT，后续工作项必须绑定游戏阶段基线');
     return;
   }
-  const project = readJson(repo, work.gameProjectRef.path, '游戏项目方案');
-  if (!matchesGameProject(work, project) ||
-      project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE' ||
-      gameProjectDigest(project) !== work.gameProjectRef.sha256) {
-    throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更');
-  }
-  checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  currentGameProject(repo, work);
   if (work.workItemType === 'FOUNDATION') return;
   const foundations = findWork(repo, (item) => item.workItemType === 'FOUNDATION' && item.stack === work.stack && item.projectId === work.projectId &&
     item.gameProjectRef?.path === work.gameProjectRef.path && item.gameProjectRef.sha256 === work.gameProjectRef.sha256 && item.globalState === 'COMPLETE');
@@ -397,6 +391,30 @@ export function assertGameProjectReady(repo, work, verifyFoundation) {
     }
   }
   throw new WorkflowError('同一架构的阶段 4 工程证据已失效');
+}
+
+/** 核对本轮游戏项目的绑定，避免用已被重置的产品定义解释当前状态。 */
+function currentGameProject(repo, work) {
+  const project = readJson(repo, work.gameProjectRef.path, '游戏项目方案');
+  if (!matchesGameProject(work, project) ||
+      project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE' ||
+      gameProjectDigest(project) !== work.gameProjectRef.sha256) {
+    throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更');
+  }
+  checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  return project;
+}
+
+/** 工程恢复只有产品明确要求时才单独出稿。独立增量任务使用本轮计划绑定的需求来源。 */
+export function readGameRequirements(repo, work) {
+  if (work.gameProjectRef) {
+    const project = currentGameProject(repo, work);
+    const stage = decode(checkRef(repo, project.gameStageRefs[2], '阶段 2 产品规格').content, '阶段 2 产品规格');
+    return checkRef(repo, stage.productRef, '产品定义').content.toString('utf8');
+  }
+  if (!work.planningRef) return '';
+  const plan = decode(checkRef(repo, work.planningRef, '实施计划').content, '实施计划');
+  return checkRef(repo, plan.systemCoverage?.requirementsRef, '产品需求').content.toString('utf8');
 }
 
 /** 检查阶段 4 原生回读是否覆盖固定入口、必需挂载点和空弹窗层。 */

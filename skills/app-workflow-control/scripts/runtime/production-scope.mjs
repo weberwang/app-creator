@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { GAME_STACKS } from './constants.mjs';
 import { isWorld3D, world3dScopeIds } from './world3d-contract.mjs';
 import { readFileSync } from 'node:fs';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -39,6 +40,69 @@ function index(items, key, label, { empty = false } = {}) {
     result.set(item[key], item);
   }
   return result;
+}
+
+/** 按实际场景分配关卡，避免把首批已完成的关卡再次计成后批交付。 */
+function validateLevelBatches({ scope, objects, batches, steps, transitions, paths }) {
+  const firstByScene = new Map();
+  const assigned = new Set();
+  const caseLevels = new Set();
+  for (const batch of batches.values()) {
+    const content = batch.levelContent;
+    if (content === undefined) continue;
+    const label = `关卡批次 ${batch.batchId}`;
+    const [scene] = batch.objectIds;
+    if (!GAME_STACKS.includes(scope.stack) || batch.objectIds.length !== 1 || objects.get(scene).workItemType !== 'SCENE') {
+      throw new WorkflowError(`${label} 须绑定一个游戏玩法场景`);
+    }
+    if (!content || typeof content !== 'object' || Array.isArray(content)) throw new WorkflowError(`${label}.levelContent 必须是对象`);
+    fields(content, ['kind', 'mode', 'levelIds', 'caseId'], label);
+    if (!['first', 'scene', 'content'].includes(content.kind)) throw new WorkflowError(`${label} 的 kind 无效`);
+    if (!['configured', 'generated', 'bespoke', 'mixed'].includes(content.mode)
+      || (content.kind === 'content' && content.mode === 'bespoke')) throw new WorkflowError(`${label} 的生产模式与交付类型不符`);
+    // 允许跨批复用同一条试玩路径，具体交付范围由关卡编号区分。
+    const hasCase = batch.stepIds.some((id) => steps.get(id).caseId === content.caseId)
+      || batch.transitionIds.some((id) => transitions.get(id).caseId === content.caseId)
+      || batch.pathIds?.some((id) => paths.get(id).caseId === content.caseId);
+    if (!hasCase) throw new WorkflowError(`${label}.caseId 未关联本批实际行为`);
+    for (const id of ids(content.levelIds, `${label}.levelIds`)) {
+      const key = JSON.stringify([scene, id]);
+      const behavior = JSON.stringify([content.caseId, id]);
+      if (assigned.has(key) || caseLevels.has(behavior)) throw new WorkflowError(`${label} 重复分配关卡 ${id}`);
+      assigned.add(key);
+      caseLevels.add(behavior);
+    }
+    if (content.kind === 'first') {
+      if (firstByScene.has(scene)) throw new WorkflowError(`玩法场景 ${scene} 重复声明首批关卡`);
+      firstByScene.set(scene, batch.batchId);
+    }
+  }
+  // 按依赖图核对先后关系，不能依赖清单书写顺序，也不强制各内容批次串行。
+  for (const batch of batches.values()) {
+    if (!batch.levelContent || batch.levelContent.kind === 'first') continue;
+    const [scene] = batch.objectIds;
+    const first = firstByScene.get(scene);
+    const dependencies = new Set(batch.dependsOn);
+    if (batch.levelContent.kind === 'content' && ![...dependencies].some((id) => {
+      const source = batches.get(id);
+      return source.objectIds[0] === scene && ['first', 'scene'].includes(source.levelContent?.kind);
+    })) throw new WorkflowError(`关卡内容批次 ${batch.batchId} 须直接依赖同一场景的正式制作批次`);
+    for (const id of dependencies) {
+      for (const parent of batches.get(id).dependsOn ?? []) dependencies.add(parent);
+    }
+    if (!first || !dependencies.has(first)) throw new WorkflowError(`后续关卡批次 ${batch.batchId} 未依赖本场景首批关卡`);
+  }
+}
+
+/** 扩关只能复用已交付的场景，首批和新增视觉仍按 SCENE 保留正式阶段与验收。 */
+function validateLevelWork(batch, work) {
+  if (!batch.levelContent) return;
+  if (batch.levelContent.kind === 'content') {
+    if (work.workItemType !== 'MODULE' || work.visual) throw new WorkflowError('纯关卡内容批次须使用非视觉 MODULE');
+  } else if (work.workItemType !== 'SCENE' || work.visual?.objectId !== batch.objectIds[0]
+    || work.visual.designIntent === 'proposal' || work.gameMount === 'hud') {
+    throw new WorkflowError('首批关卡和新增场景表现须使用正式玩法 SCENE');
+  }
 }
 
 /** 严格识别总范围及其业务状态、步骤、转移与开发批次关系。 */
@@ -118,7 +182,7 @@ export function validateProductionDefinition(scope, work) {
 
   const seenObjects = new Set(); const seenSteps = new Set(); const seenTransitions = new Set(); const seenPaths = new Set();
   for (const batch of batches.values()) {
-    fields(batch, ['batchId', 'objectIds', 'stepIds', 'transitionIds', 'pathIds', 'dependsOn'], `生产批次 ${batch.batchId}`);
+    fields(batch, ['batchId', 'objectIds', 'stepIds', 'transitionIds', 'pathIds', 'dependsOn', 'levelContent'], `生产批次 ${batch.batchId}`);
     ids(batch.objectIds, `生产批次 ${batch.batchId}.objectIds`);
     ids(batch.stepIds, `生产批次 ${batch.batchId}.stepIds`, { empty: true });
     ids(batch.transitionIds, `生产批次 ${batch.batchId}.transitionIds`, { empty: true });
@@ -162,7 +226,9 @@ export function validateProductionDefinition(scope, work) {
     visiting.delete(id); visited.add(id);
   }
   for (const id of batches.keys()) visit(id);
-  return { scope, objects, regions, states, steps, transitions, paths, batches };
+  const result = { scope, objects, regions, states, steps, transitions, paths, batches };
+  validateLevelBatches(result);
+  return result;
 }
 
 /** 核对已绑定总范围；普通工作项无引用时不增加任何阶段要求。 */
@@ -179,6 +245,7 @@ export function validateProductionScope(repo, work) {
   text(work.productionBatchId, 'productionBatchId');
   const batch = result.batches.get(work.productionBatchId);
   if (!batch) throw new WorkflowError('工作项绑定了未知生产批次');
+  validateLevelWork(batch, work);
   const expectedDependencies = batch.dependsOn ?? [];
   const dependencies = work.productionDependencies === undefined ? [] : work.productionDependencies;
   if (!Array.isArray(dependencies) || dependencies.length !== expectedDependencies.length || new Set(dependencies.map((item) => item?.batchId)).size !== expectedDependencies.length) throw new WorkflowError('生产批次依赖必须逐项绑定来源工作项');
@@ -246,6 +313,7 @@ export function assertProductionDependencies(repo, work, inspectSource) {
     const earlyVisual = result.scope.versionVisual && work.visual && ['V1', 'V2', 'V3'].includes(work.visual.stage);
     const path = earlyVisual ? requireFile(repo, dependency.workItemRef.path, '生产依赖工作项') : productionIdentity(repo, dependency.workItemRef, `生产依赖 ${dependency.batchId}`);
     const source = readJson(repo, path, '生产依赖工作项');
+    validateLevelWork(result.batches.get(dependency.batchId), source);
     // 整版 V1/V2 同步完成前不能等待视觉前批 V5，业务前置依旧严格检查。
     if (earlyVisual && source.visual) {
       if (source.projectId !== work.projectId || source.stack !== work.stack || source.productionBatchId !== dependency.batchId || source.productionScopeRef?.sha256 !== work.productionScopeRef.sha256 || repoPath(repo, source.productionScopeRef?.path, '生产依赖总范围').relative !== repoPath(repo, work.productionScopeRef.path).relative) throw new WorkflowError(`生产依赖 ${dependency.batchId} 的视觉来源身份不匹配`);

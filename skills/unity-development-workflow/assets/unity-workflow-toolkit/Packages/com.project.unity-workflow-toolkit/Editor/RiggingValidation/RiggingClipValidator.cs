@@ -4,34 +4,30 @@ using System.Linq;
 using System.Reflection;
 using Project.UnityWorkflow.Core.Models;
 using UnityEditor;
-using UnityEditor.Animations;
 using UnityEngine;
 
 namespace Project.UnityWorkflow.RiggingValidation
 {
     /// <summary>
-    /// 只读核查角色 Controller 图、动画片段曲线、循环设置和 AnimationEvent 接收方法。
+    /// 只读核查角色 Animancer 登记片段、动画片段曲线、循环设置和 AnimationEvent 接收方法。
     /// </summary>
     internal static class RiggingClipValidator
     {
-        /// <summary>检查请求动画及唯一 Animator 使用的 Controller。</summary>
+        /// <summary>检查请求动画及其在角色 Animancer Pro 播放器上的登记情况。</summary>
         /// <param name="animator">角色唯一 Animator；不可确定时传入 null。</param>
-        /// <param name="controller">Animator 实际引用的运行时 Controller。</param>
-        /// <param name="requirements">必须由 Controller 使用的动画需求。</param>
+        /// <param name="clips">播放器实际登记的动画；无法读取时传入 null。</param>
+        /// <param name="requirements">必须由播放器使用的动画需求。</param>
         /// <param name="report">接收检查结果的质量报告。</param>
         public static void Validate(
             Animator animator,
-            RuntimeAnimatorController controller,
+            AnimationClip[] clips,
             IList<RiggingClipRequirement> requirements,
             QualityReportDto report)
         {
-            ControllerSnapshot snapshot = InspectController(controller);
-            AddControllerChecks(snapshot, report);
-
             int count = requirements == null ? 0 : requirements.Count;
             for (int index = 0; index < count; index++)
             {
-                ValidateRequirement(animator, requirements[index], index, snapshot, report);
+                ValidateRequirement(animator, requirements[index], index, clips, report);
             }
         }
 
@@ -43,17 +39,17 @@ namespace Project.UnityWorkflow.RiggingValidation
             Validate(null, null, requirements, report);
         }
 
-        /// <summary>从项目资源中唯一解析 AnimationClip，并检查其工程属性与 Controller 引用。</summary>
+        /// <summary>从项目资源中唯一解析 AnimationClip，并检查其工程属性与 Animancer 引用。</summary>
         /// <param name="animator">角色唯一 Animator。</param>
         /// <param name="requirement">待验证片段要求。</param>
         /// <param name="index">请求列表位置，用于生成稳定检查 ID。</param>
-        /// <param name="snapshot">已读取的 Controller 图快照。</param>
+        /// <param name="clips">当前角色的 Animancer 序列化片段。</param>
         /// <param name="report">接收检查结果的质量报告。</param>
         private static void ValidateRequirement(
             Animator animator,
             RiggingClipRequirement requirement,
             int index,
-            ControllerSnapshot snapshot,
+            AnimationClip[] clips,
             QualityReportDto report)
         {
             string prefix = "clip-" + index.ToString("D2");
@@ -85,7 +81,7 @@ namespace Project.UnityWorkflow.RiggingValidation
                     ? $"AnimationClip 时长为 {clip.length:0.###} 秒。"
                     : "AnimationClip 时长必须为有限正数，空片段不能判定为有效动画。");
 
-            ValidateControllerReference(clip, prefix, snapshot, report);
+            ValidatePlaybackReference(clip, prefix, clips, report);
             ValidateLoopSetting(clip, requirement, prefix, report);
             ValidateFloatCurves(clip, animator, prefix, report);
             ValidateObjectCurves(clip, animator, prefix, report);
@@ -93,39 +89,27 @@ namespace Project.UnityWorkflow.RiggingValidation
             ValidateEvents(clip, animator, requirement, prefix, report);
         }
 
-        /// <summary>确认请求片段在实际 Animator Controller 图中恰好出现一次。</summary>
-        /// <param name="clip">唯一解析的资源片段。</param>
-        /// <param name="prefix">片段检查 ID 前缀。</param>
-        /// <param name="snapshot">Controller 图快照。</param>
-        /// <param name="report">接收检查结果的质量报告。</param>
-        private static void ValidateControllerReference(
+        /// <summary>匹配真实资源对象，防止同名片段或仅在项目目录中存在的片段误通过。</summary>
+        private static void ValidatePlaybackReference(
             AnimationClip clip,
             string prefix,
-            ControllerSnapshot snapshot,
+            AnimationClip[] clips,
             QualityReportDto report)
         {
-            if (!snapshot.CanInspectReferences || !snapshot.GraphValid)
+            string id = prefix + "-animancer-reference";
+            if (clips == null)
             {
-                RiggingValidationReportBuilder.AddCheck(report, prefix + "-controller-reference", "animation", "BLOCKED",
-                    "当前 Controller 类型或图结构无法通过公开状态图接口完整枚举，片段引用次数未验证。");
+                RiggingValidationReportBuilder.AddCheck(report, id, "animation", "BLOCKED",
+                    "无法核实 Animancer Pro 播放器，未验证片段引用。");
                 return;
             }
 
-            int referenceCount = 0;
-            foreach (AnimationClip referencedClip in snapshot.EffectiveClips)
-            {
-                if (referencedClip == clip)
-                {
-                    referenceCount++;
-                }
-            }
-
-            bool valid = referenceCount > 0;
-            RiggingValidationReportBuilder.AddCheck(report, prefix + "-controller-reference", "animation",
-                valid ? "PASS" : "FAIL",
-                valid
-                    ? $"请求片段在角色 Animator 的有效状态图中引用 {referenceCount} 次；多个状态或层复用同一片段是允许的。"
-                    : "请求片段没有出现在角色 Animator 的有效状态图中。");
+            bool registered = !clip.legacy && clips.Any(candidate => candidate == clip);
+            RiggingValidationReportBuilder.AddCheck(report, id, "animation",
+                registered ? "PASS" : "FAIL",
+                registered
+                    ? "Animancer Pro 已登记请求的非 Legacy 动画片段。"
+                    : "Animancer Pro 未登记同一动画资产，或请求片段属于 Legacy 动画。");
         }
 
         /// <summary>读取 AnimationClip 实际 loopTime 标志并与请求预期比较。</summary>
@@ -501,387 +485,6 @@ namespace Project.UnityWorkflow.RiggingValidation
             return (weightedMode & direction) == 0 || (IsFinite(weight) && weight >= 0f && weight <= 1f);
         }
 
-        /// <summary>读取 Animator Controller 的状态图并统计各状态有效片段引用。</summary>
-        /// <param name="controller">Animator 实际引用的运行时 Controller。</param>
-        /// <returns>图结构、参数检查结果及有效片段清单。</returns>
-        private static ControllerSnapshot InspectController(RuntimeAnimatorController controller)
-        {
-            ControllerSnapshot snapshot = new ControllerSnapshot();
-            if (controller == null)
-            {
-                snapshot.Failure = "Animator 未引用 Controller。";
-                return snapshot;
-            }
-
-            AnimatorController animatorController;
-            Dictionary<AnimationClip, AnimationClip> overrides = null;
-            if (controller is AnimatorOverrideController overrideController)
-            {
-                animatorController = overrideController.runtimeAnimatorController as AnimatorController;
-                if (animatorController == null)
-                {
-                    snapshot.Failure = "嵌套或非 AnimatorController 基础的 Override Controller 不在当前工程检查范围内。";
-                    return snapshot;
-                }
-
-                try
-                {
-                    List<KeyValuePair<AnimationClip, AnimationClip>> entries = new List<KeyValuePair<AnimationClip, AnimationClip>>();
-                    overrideController.GetOverrides(entries);
-                    overrides = new Dictionary<AnimationClip, AnimationClip>();
-                    foreach (KeyValuePair<AnimationClip, AnimationClip> entry in entries)
-                    {
-                        if (entry.Key != null)
-                        {
-                            overrides[entry.Key] = entry.Value;
-                        }
-                    }
-                }
-                catch (Exception)
-                {
-                    snapshot.Failure = "Unity 无法读取 Override Controller 的片段替换映射。";
-                    return snapshot;
-                }
-            }
-            else
-            {
-                animatorController = controller as AnimatorController;
-                if (animatorController == null)
-                {
-                    snapshot.Failure = "当前运行时 Controller 类型不支持公开 Animator 状态图枚举。";
-                    return snapshot;
-                }
-            }
-
-            try
-            {
-                AnimatorControllerLayer[] layers = animatorController.layers ?? Array.Empty<AnimatorControllerLayer>();
-                if (layers.Length == 0)
-                {
-                    snapshot.Failure = "Animator Controller 不含状态机层。";
-                    return snapshot;
-                }
-
-                Dictionary<string, AnimatorControllerParameterType> parameterTypes = snapshot.ParameterTypes;
-                AnimatorControllerParameter[] parameters = animatorController.parameters ?? Array.Empty<AnimatorControllerParameter>();
-                foreach (AnimatorControllerParameter parameter in parameters)
-                {
-                    if (parameter == null || string.IsNullOrWhiteSpace(parameter.name) ||
-                        parameterTypes.ContainsKey(parameter.name))
-                    {
-                        snapshot.ParametersValid = false;
-                        continue;
-                    }
-
-                    parameterTypes.Add(parameter.name, parameter.type);
-                }
-
-                foreach (AnimatorCondition condition in EnumerateConditions(animatorController))
-                {
-                    if (!parameterTypes.ContainsKey(condition.parameter))
-                    {
-                        snapshot.ParametersValid = false;
-                    }
-                }
-
-                for (int layerIndex = 0; layerIndex < layers.Length; layerIndex++)
-                {
-                    AnimatorStateMachine stateMachine = layers[layerIndex].stateMachine;
-                    if (stateMachine == null)
-                    {
-                        snapshot.GraphValid = false;
-                        continue;
-                    }
-
-                    CollectStateMachine(stateMachine, layerIndex, animatorController, overrides,
-                        new HashSet<AnimatorStateMachine>(), new HashSet<Motion>(), snapshot);
-                }
-
-                snapshot.CanInspectReferences = true;
-            }
-            catch (Exception)
-            {
-                snapshot.CanInspectReferences = false;
-                snapshot.GraphValid = false;
-                snapshot.Failure = "Unity 无法完整枚举 Animator Controller 的层、状态、转场或 Motion。";
-            }
-
-            return snapshot;
-        }
-
-        /// <summary>递归检查状态机、有效状态 Motion 和子状态机转场。</summary>
-        /// <param name="stateMachine">待遍历的状态机。</param>
-        /// <param name="layerIndex">当前 Controller 层索引。</param>
-        /// <param name="controller">基础 Animator Controller。</param>
-        /// <param name="overrides">可选的单层 Override Controller 映射。</param>
-        /// <param name="stateMachineStack">当前递归链，用于识别状态机环。</param>
-        /// <param name="motionStack">当前 BlendTree 递归链，用于识别 Motion 环。</param>
-        /// <param name="snapshot">累积检查结果。</param>
-        private static void CollectStateMachine(
-            AnimatorStateMachine stateMachine,
-            int layerIndex,
-            AnimatorController controller,
-            Dictionary<AnimationClip, AnimationClip> overrides,
-            HashSet<AnimatorStateMachine> stateMachineStack,
-            HashSet<Motion> motionStack,
-            ControllerSnapshot snapshot)
-        {
-            if (!stateMachineStack.Add(stateMachine))
-            {
-                snapshot.GraphValid = false;
-                return;
-            }
-
-            foreach (AnimatorState state in EnumerateStates(stateMachine))
-            {
-                if (state == null)
-                {
-                    snapshot.GraphValid = false;
-                    snapshot.StateMotionsValid = false;
-                    continue;
-                }
-
-                Motion motion = controller.GetStateEffectiveMotion(state, layerIndex);
-                if (motion == null)
-                {
-                    snapshot.StateMotionsValid = false;
-                }
-                else
-                {
-                    CollectMotion(motion, overrides, motionStack, snapshot);
-                }
-
-            }
-
-            foreach (ChildAnimatorStateMachine child in stateMachine.stateMachines)
-            {
-                if (child.stateMachine == null)
-                {
-                    snapshot.GraphValid = false;
-                    continue;
-                }
-
-                CollectStateMachine(child.stateMachine, layerIndex, controller, overrides,
-                    stateMachineStack, motionStack, snapshot);
-            }
-
-            stateMachineStack.Remove(stateMachine);
-        }
-
-        /// <summary>递归收集 Clip 引用，并拒绝空子 Motion 或循环 BlendTree。</summary>
-        /// <param name="motion">状态或 BlendTree 子节点 Motion。</param>
-        /// <param name="overrides">可选的单层 Override Controller 映射。</param>
-        /// <param name="motionStack">当前 Motion 递归链。</param>
-        /// <param name="snapshot">累积检查结果。</param>
-        private static void CollectMotion(
-            Motion motion,
-            Dictionary<AnimationClip, AnimationClip> overrides,
-            HashSet<Motion> motionStack,
-            ControllerSnapshot snapshot)
-        {
-            if (motion is AnimationClip clip)
-            {
-                if (overrides != null && overrides.TryGetValue(clip, out AnimationClip replacement) && replacement != null)
-                {
-                    snapshot.EffectiveClips.Add(replacement);
-                }
-                else
-                {
-                    snapshot.EffectiveClips.Add(clip);
-                }
-
-                return;
-            }
-
-            if (!(motion is BlendTree blendTree))
-            {
-                snapshot.StateMotionsValid = false;
-                snapshot.GraphValid = false;
-                return;
-            }
-
-            if (!motionStack.Add(blendTree))
-            {
-                snapshot.StateMotionsValid = false;
-                snapshot.GraphValid = false;
-                return;
-            }
-
-            if (!RiggingBlendTreeParameterValidator.ValidateParameters(blendTree, snapshot.ParameterTypes))
-            {
-                snapshot.ParametersValid = false;
-            }
-
-            ChildMotion[] children = blendTree.children ?? Array.Empty<ChildMotion>();
-            if (children.Length == 0)
-            {
-                snapshot.StateMotionsValid = false;
-            }
-
-            foreach (ChildMotion child in children)
-            {
-                if (child.motion == null)
-                {
-                    snapshot.StateMotionsValid = false;
-                    continue;
-                }
-
-                CollectMotion(child.motion, overrides, motionStack, snapshot);
-            }
-
-            motionStack.Remove(blendTree);
-        }
-
-        /// <summary>枚举当前状态机直接包含的状态。</summary>
-        /// <param name="stateMachine">状态机。</param>
-        /// <returns>直接状态。</returns>
-        private static IEnumerable<AnimatorState> EnumerateStates(AnimatorStateMachine stateMachine)
-        {
-            ChildAnimatorState[] states = stateMachine.states ?? Array.Empty<ChildAnimatorState>();
-            foreach (ChildAnimatorState child in states)
-            {
-                yield return child.state;
-            }
-        }
-
-        /// <summary>枚举状态机 Any State、Entry 及子状态机转场的条件。</summary>
-        /// <param name="stateMachine">状态机。</param>
-        /// <returns>所有可读取转场条件。</returns>
-        private static IEnumerable<AnimatorCondition> EnumerateMachineConditions(AnimatorStateMachine stateMachine)
-        {
-            AnimatorStateTransition[] anyStateTransitions = stateMachine.anyStateTransitions ?? Array.Empty<AnimatorStateTransition>();
-            foreach (AnimatorStateTransition transition in anyStateTransitions)
-            {
-                foreach (AnimatorCondition condition in transition.conditions)
-                {
-                    yield return condition;
-                }
-            }
-
-            AnimatorTransition[] entryTransitions = stateMachine.entryTransitions ?? Array.Empty<AnimatorTransition>();
-            foreach (AnimatorTransition transition in entryTransitions)
-            {
-                foreach (AnimatorCondition condition in transition.conditions)
-                {
-                    yield return condition;
-                }
-            }
-        }
-
-        /// <summary>递归收集所有状态及状态机转场条件，用于检查参数名是否存在。</summary>
-        /// <param name="controller">Animator Controller。</param>
-        /// <returns>状态图中的所有转场条件。</returns>
-        private static IEnumerable<AnimatorCondition> EnumerateConditions(AnimatorController controller)
-        {
-            foreach (AnimatorControllerLayer layer in controller.layers ?? Array.Empty<AnimatorControllerLayer>())
-            {
-                if (layer.stateMachine == null)
-                {
-                    continue;
-                }
-
-                foreach (AnimatorCondition condition in EnumerateConditionsInMachine(layer.stateMachine, new HashSet<AnimatorStateMachine>()))
-                {
-                    yield return condition;
-                }
-            }
-        }
-
-        /// <summary>遍历当前状态机及其子状态机中的全部转场条件。</summary>
-        /// <param name="stateMachine">当前状态机。</param>
-        /// <param name="visited">当前递归链。</param>
-        /// <returns>所有可读取转场条件。</returns>
-        private static IEnumerable<AnimatorCondition> EnumerateConditionsInMachine(
-            AnimatorStateMachine stateMachine,
-            HashSet<AnimatorStateMachine> visited)
-        {
-            if (!visited.Add(stateMachine))
-            {
-                yield break;
-            }
-
-            foreach (AnimatorCondition condition in EnumerateMachineConditions(stateMachine))
-            {
-                yield return condition;
-            }
-
-            foreach (AnimatorState state in EnumerateStates(stateMachine))
-            {
-                if (state == null)
-                {
-                    continue;
-                }
-
-                foreach (AnimatorStateTransition transition in state.transitions)
-                {
-                    foreach (AnimatorCondition condition in transition.conditions)
-                    {
-                        yield return condition;
-                    }
-                }
-            }
-
-            foreach (ChildAnimatorStateMachine child in stateMachine.stateMachines)
-            {
-                if (child.stateMachine == null)
-                {
-                    continue;
-                }
-
-                foreach (AnimatorTransition transition in stateMachine.GetStateMachineTransitions(child.stateMachine))
-                {
-                    foreach (AnimatorCondition condition in transition.conditions)
-                    {
-                        yield return condition;
-                    }
-                }
-
-                foreach (AnimatorCondition condition in EnumerateConditionsInMachine(child.stateMachine, visited))
-                {
-                    yield return condition;
-                }
-            }
-
-            visited.Remove(stateMachine);
-        }
-
-        /// <summary>记录 Controller 图和可明确验证的状态 Motion、转场参数结果。</summary>
-        /// <param name="snapshot">Controller 图快照。</param>
-        /// <param name="report">接收检查结果的质量报告。</param>
-        private static void AddControllerChecks(ControllerSnapshot snapshot, QualityReportDto report)
-        {
-            string graphStatus = !snapshot.CanInspectReferences ? "BLOCKED" : snapshot.GraphValid ? "PASS" : "FAIL";
-            RiggingValidationReportBuilder.AddCheck(report, "controller-graph", "animation", graphStatus,
-                snapshot.CanInspectReferences
-                    ? snapshot.GraphValid
-                        ? "已通过公开接口枚举 Animator Controller 状态机、状态 Motion、BlendTree 与单层 override 替换。"
-                        : "Animator Controller 含无法完整遍历的状态机或图结构异常。"
-                    : snapshot.Failure ?? "Controller 图不可枚举。");
-
-            RiggingValidationReportBuilder.AddCheck(report, "controller-state-motions", "animation",
-                !snapshot.CanInspectReferences ? "BLOCKED" :
-                !snapshot.GraphValid ? "BLOCKED" : snapshot.StateMotionsValid ? "PASS" : "FAIL",
-                !snapshot.CanInspectReferences
-                    ? "Controller 图不可枚举，无法检查缺失状态 Motion。"
-                    : !snapshot.GraphValid
-                        ? "状态机图不完整，状态 Motion 检查未覆盖所有状态。"
-                        : snapshot.StateMotionsValid
-                        ? "所有状态及 BlendTree 子项都引用了有效 Motion。"
-                        : "Controller 含空状态 Motion、空 BlendTree 子项、空 BlendTree 或循环 Motion 引用。");
-
-            RiggingValidationReportBuilder.AddCheck(report, "controller-transition-parameters", "animation",
-                !snapshot.CanInspectReferences || !snapshot.GraphValid
-                    ? "BLOCKED"
-                    : snapshot.ParametersValid ? "PASS" : "FAIL",
-                !snapshot.CanInspectReferences
-                    ? "Controller 图不可枚举，无法检查转场参数。"
-                    : !snapshot.GraphValid
-                        ? "状态机图不完整，转场参数检查未覆盖所有条件。"
-                        : snapshot.ParametersValid
-                        ? "所有状态图条件与 BlendTree 输入都引用了已声明且类型匹配的 Controller 参数。"
-                        : "Controller 参数名称重复或未声明，或转场/BlendTree 输入引用了不存在或类型不匹配的参数。");
-        }
-
         /// <summary>将资源路径限制在项目 Assets/ 后唯一解析 AnimationClip 子资源。</summary>
         /// <param name="path">项目相对动画资源路径。</param>
         /// <param name="failure">失败时的固定诊断信息。</param>
@@ -921,7 +524,7 @@ namespace Project.UnityWorkflow.RiggingValidation
         private static void AddClipDependentChecks(string prefix, QualityReportDto report, string reason)
         {
             RiggingValidationReportBuilder.AddCheck(report, prefix + "-duration", "animation", "BLOCKED", reason);
-            RiggingValidationReportBuilder.AddCheck(report, prefix + "-controller-reference", "animation", "BLOCKED", reason);
+            RiggingValidationReportBuilder.AddCheck(report, prefix + "-animancer-reference", "animation", "BLOCKED", reason);
             RiggingValidationReportBuilder.AddCheck(report, prefix + "-loop", "animation", "BLOCKED", reason);
             RiggingValidationReportBuilder.AddCheck(report, prefix + "-float-curves", "animation", "BLOCKED", reason);
             RiggingValidationReportBuilder.AddCheck(report, prefix + "-object-curves", "animation", "BLOCKED", reason);
@@ -934,32 +537,6 @@ namespace Project.UnityWorkflow.RiggingValidation
         private static bool IsFinite(float value)
         {
             return !float.IsNaN(value) && !float.IsInfinity(value);
-        }
-
-        /// <summary>保存 Controller 可验证范围与片段引用的内部快照。</summary>
-        private sealed class ControllerSnapshot
-        {
-            /// <summary>记录有效层级中的最终 Clip 引用；重复项表示允许的多状态或多层复用。</summary>
-            public readonly List<AnimationClip> EffectiveClips = new List<AnimationClip>();
-
-            /// <summary>保存有效且唯一的 Controller 参数名称和类型，供转场与 BlendTree 输入校验。</summary>
-            public readonly Dictionary<string, AnimatorControllerParameterType> ParameterTypes =
-                new Dictionary<string, AnimatorControllerParameterType>(StringComparer.Ordinal);
-
-            /// <summary>Controller 类型及状态图能否通过受支持的公开 API 完整枚举。</summary>
-            public bool CanInspectReferences;
-
-            /// <summary>状态机结构是否可递归遍历。</summary>
-            public bool GraphValid = true;
-
-            /// <summary>所有状态和 BlendTree 是否都有可读取 Motion。</summary>
-            public bool StateMotionsValid = true;
-
-            /// <summary>所有转场条件是否引用唯一已声明参数。</summary>
-            public bool ParametersValid = true;
-
-            /// <summary>无法覆盖时给出的固定诊断信息。</summary>
-            public string Failure;
         }
     }
 }

@@ -37,7 +37,7 @@ namespace Project.UnityWorkflow.RiggingValidation
         /// <summary>获取或设置仅供命令层写入报告的项目内输出路径。</summary>
         public string OutputPath { get => outputPath; set => outputPath = value; }
 
-        /// <summary>获取或设置必须存在于角色 Controller 中的动画需求。</summary>
+        /// <summary>获取或设置必须登记到角色 Animancer Pro 播放器的动画需求。</summary>
         public List<RiggingClipRequirement> Clips
         {
             get => clips;
@@ -53,7 +53,7 @@ namespace Project.UnityWorkflow.RiggingValidation
     }
 
     /// <summary>
-    /// 声明一个必须由角色 Animator Controller 驱动的动画片段及其检查要求。
+    /// 声明一个必须由角色 Animancer Pro 播放器驱动的动画片段及其检查要求。
     /// </summary>
     [Serializable]
     public sealed class RiggingClipRequirement

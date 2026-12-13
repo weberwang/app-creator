@@ -39,6 +39,8 @@ export const TRANSITIONS = Object.freeze({
 export const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'expo', 'esp32', 'nodejs', 'roblox', 'taro']);
 /** 使用游戏专属项目阶段与基础工程证据的技术栈。 */
 export const GAME_STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'roblox']);
+/** 状态图只能验证连通性，方案与出稿还须核对游戏中的实际触发条件。 */
+export const GAME_VISIBLE_STATE_RULE = '只设计程序正常、资源有效、数据合法时玩家可见且实际可达的状态。保留玩法规则允许的失败结算、重试与恢复。存档损坏、读档失败、本地场景加载失败、资源或配置缺失等工程故障，即使可重试也只做工程防错与测试。只有产品需求明确要求玩家处理时才单独设计恢复交互，并引用需求原文。崩溃、卡死、非法生成等致命错误不列入多状态方案或出稿。';
 /** 执行中副作用较高的动作必须显式停止等待人工决定。 */
 export const PROTECTED_ACTIONS = new Set([
   'external-write', 'device', 'sign', 'upload', 'publish', 'payment', 'destructive',

@@ -164,6 +164,9 @@ function continuationInstruction(entry, work) {
       if (kind === 'global-character-design') {
         return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_app_workshop（review 为 art_review） 送审 global-visual-baseline。';
       }
+      if (kind === 'global-visual-baseline') {
+        return '核对 source 引用的全局方向确认并冻结基线。阶段 4 全局稿仅作美术参考。按控制器继续基础工程，阶段 5 依据 V1 全部适用要素与程序化规则独立设计、送审正式玩法稿。';
+      }
     }
     if (entry.intent === 'revise' && kind === 'global-style-sketches') {
       return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。沿用原 reviewId 和各图 ID，用 show_app_workshop（review 为 art_review） 在原草图卡展示更新后的三张图，等待确认。';

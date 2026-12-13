@@ -52,12 +52,13 @@ function previousOutput(repo, work, reference) {
 }
 
 /** 保留最近一次成功的图片，保护旧依据生成的结果不会被标成新依据的待审稿。 */
-function projectState(repo, { scope, work, targets }, state) {
+function projectState(repo, { scope, work, targets, isGlobalDraft }, state) {
   let budget = PREVIEW_BUDGET;
   return { ...scope, revision: state.revision, targets: targets.map((target) => {
     const saved = state.items[target.id];
     const request = saved?.request;
-    const savedOutput = saved?.output && releaseFileCurrent(repo, saved.output) ? saved.output : undefined;
+    const savedOutput = saved?.output && releaseFileCurrent(repo, saved.output)
+      && !isGlobalDraft?.([saved.output]) ? saved.output : undefined;
     const output = savedOutput ?? previousOutput(repo, work, target.previous);
     const preview = output?.preview?.length <= budget ? output.preview : undefined;
     if (preview) budget -= preview.length;
@@ -111,11 +112,17 @@ export function allowWorkshopImageHandoff(repo, text, dashboard) {
 
 /** 给当前聊天返回可核对的生成依据和旧候选路径。 */
 export function readWorkshopImageRequest(repo, args) {
-  const { scope, targets } = resolveWorkshopImageTargets(repo, args);
+  const { scope, work, targets, isGlobalDraft } = resolveWorkshopImageTargets(repo, args);
   const { target, saved, request } = pendingRequest(loadState(repo, scope), targets, args.requestId);
   const { basis, promptFocus = '', ...recipe } = target;
+  // 换过基线或被覆盖的旧图可能已是全局稿，交给执行会话前须再次核对实际文件。
+  let previous = saved.output;
+  if (isGlobalDraft) {
+    if (previous && (!releaseFileCurrent(repo, previous, true) || isGlobalDraft([previous]))) previous = undefined;
+    if (recipe.previous && !previousOutput(repo, work, recipe.previous)) delete recipe.previous;
+  }
   // 执行会话先按目标确定文案，不能把尚未填写的清单当成用户要求无字。
-  return { ...scope, requestId: request.id, target: recipe, previousPath: saved.output?.path ?? target.previous?.path,
+  return { ...scope, requestId: request.id, target: recipe, previousPath: previous?.path ?? recipe.previous?.path,
     promptInstructions: promptFocus + VISUAL_COPY_RULE + '发送前列明允许绘制的原文、数值、位置和次数。没有文案时明确要求画面无文字。' };
 }
 
@@ -155,7 +162,7 @@ export function requestWorkshopImage(repo, args, signal) {
 
 /** 仅在新图片可解码并属于本次请求后回填，候选状态由独立人工审阅决定。 */
 export function recordWorkshopImage(repo, args, signal) {
-  return mutate(repo, args, signal, async ({ targets }, state) => {
+  return mutate(repo, args, signal, async ({ targets, isGlobalDraft }, state) => {
     const { target, saved, request } = pendingRequest(state, targets, args.requestId);
     if (args.detail !== undefined && (typeof args.detail !== 'string' || args.detail.length > 1000)) throw new WorkflowError('生图结果说明无效');
     if (args.status === 'completed') {
@@ -163,7 +170,9 @@ export function recordWorkshopImage(repo, args, signal) {
       // 一次请求只接收单独命名的结果，避免覆盖有效旧版或上游参考图。
       if (!basename(path).includes(request.id) || [saved.output?.path, target.previous?.path].some((previous) => previous
         && fileIdentityKey(repo, previous) === fileIdentityKey(repo, path))) throw new WorkflowError('新图须另存为包含请求 ID 的文件');
-      saved.output = await releaseImage(repo, path);
+      const output = await releaseImage(repo, path);
+      if (isGlobalDraft?.([output])) throw new WorkflowError('阶段 4 代表稿仅作全局美术参考，请为当前模块独立制作 V2 设计稿');
+      saved.output = output;
     } else if (args.status !== 'failed' || !args.detail?.trim()) throw new WorkflowError('失败时须提供实际原因');
     request.status = args.status;
     if (args.detail) request.detail = args.detail;

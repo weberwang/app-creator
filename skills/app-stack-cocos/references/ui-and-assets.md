@@ -4,7 +4,7 @@
 
 涉及场景切换或弹出层加载时读取[统一加载与过渡显示](../../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)，复用项目场景与资源加载入口，明确全局视图跨场景的归属、Prefab 实例销毁和资源依赖释放；资源加载完成与场景运行就绪分别验证。
 
-按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)在 V1 为每个 3D 世界场景搭建或复用有效白模，按风险选择运行验证。2D 使用平面布局、正式工程与功能用例，不制作白模；HUD、菜单及 App 沿用界面流程。白模按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)用 Creator 节点和可复用 Prefab 表达对象、状态与反馈，沿用实际场景输入与功能接口。模拟数据只证明实际覆盖范围。
+按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程与功能用例，不制作灰模；HUD、菜单及 App 沿用界面流程。需要灰模时按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)用 Creator 节点和可复用 Prefab 表达对象、状态与反馈，沿用实际场景输入与功能接口。模拟数据只证明实际覆盖范围。
 
 代码结构之外，正式 Scene/Prefab 还须按[显示结构与层级](../../cocos-game-ui-layout/references/display-object-layering.md#scene-与-prefab-显示结构)组织世界、Canvas、页面/HUD、导航和瞬态层的实际挂载、输入及生命周期；在已有技术设计与 V3 材料中落实，不另建结构审批链。
 

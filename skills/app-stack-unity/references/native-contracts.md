@@ -136,20 +136,20 @@ Editor/Scene/Prefab 操作交给 `unity:unity-cli`；新增显示元素和动态
 
 按[公共资源登记与使用](../../unity-development-workflow/references/shared-asset-usage.md)从总表解析资源身份与实际引用，在当前场景/显示层合同维护消费节点和变更影响；只控制本地实例、文案和动态状态，不修改共享源或为每个消费者复制公共资产。
 
-原生 2D 骨骼角色在拆件和骨架制作前提供实际使用场景、相机与显示尺度、速度、操作频率、动作窗口、事件和中断需求，与骨骼角色评审根节点、朝向、挂点及位移归属。按[动画意图合同](../../unity-development-workflow/references/animation-intent-contract.md)协同确定贴合场景的节奏；不能在接入时任意加速、减速或拉伸动作掩盖设计不匹配。玩法拥有权威玩法状态并通过合同参数/事件接口驱动，角色 Animator Controller 的内部参数、状态、过渡和中断由骨骼角色维护；不足时退回该负责人修改，禁止双方同时写入。接入后的触发、事件消费和状态规则缺陷由本角色修复，资产缺陷退回对应生产者。
+原生 2D 骨骼角色在拆件和骨架制作前提供实际使用场景、相机与显示尺度、速度、操作频率、动作窗口、事件和中断需求，与骨骼角色评审根节点、朝向、挂点及位移归属。按[动画意图合同](../../unity-development-workflow/references/animation-intent-contract.md)协同确定贴合场景的节奏；不能在接入时任意加速、减速或拉伸动作掩盖设计不匹配。玩法拥有权威玩法状态并通过合同参数/事件接口驱动，角色 Animancer Pro 的播放状态、过渡和中断由骨骼角色维护；不足时退回该负责人修改，禁止双方同时写入。接入后的触发、事件消费和状态规则缺陷由本角色修复，资产缺陷退回对应生产者。
 
 按[2D 动画岗位协作](../../unity-development-workflow/references/2d-animation-collaboration.md)向质量负责人和 TA 提供真实玩法窗口、触发／中断／恢复轨迹与测量入口。质量意见涉及规则变更时交总控协调，TA 工具只诊断和测量、不接管权威状态；玩法接入后向独立 QA 提交运行证据，资产轮通过不能代替实际场景运行轮。
 
 正式消费 2D 骨骼资产前，核对[交付门禁](../../unity-domain-contracts/references/rigging-delivery-gate.md)与现有工作流检查均已通过，且当前角色、Prefab/GUID 和候选修订一致。失败、缺失或陈旧报告不作为已交付资产接入；按门禁诊断退相应岗位，玩法只修自己的触发、规则和生命周期问题，不临时改共享资产绕过失败。
 
-3D 角色按[角色共同交接](../../unity-development-workflow/references/3d-character-handoff.md)和 [Unity 导入合同](../../unity-development-workflow/references/3d-character-unity-import.md)消费已独立验证的蒙皮角色、材质/LOD、Avatar/Clips、挂点与 Animator 接口；绑定和动作需求分别交 [`$app-character-rigging`](#mode-unity-game-3d-rigging)、[`$app-animation`](#mode-unity-game-3d-animation)。角色内部 Animator 由实施包指定的动画/集成单写者维护；玩法负责触发、状态、事件消费和唯一位移权威，V5 实测循环/过渡/打断、根运动和生命周期。3D 不套用 2D 专用门禁，骨架/权重、动作或材质缺陷退原岗位，不从场景私改共享源绕过。
+3D 角色按[角色共同交接](../../unity-development-workflow/references/3d-character-handoff.md)和 [Unity 导入合同](../../unity-development-workflow/references/3d-character-unity-import.md)消费已独立验证的蒙皮角色、材质/LOD、Avatar/Clips、挂点与 Animancer Pro 播放接口；绑定和动作需求分别交 [`$app-character-rigging`](#mode-unity-game-3d-rigging)、[`$app-animation`](#mode-unity-game-3d-animation)。角色内部 Animancer 播放配置由实施包指定的动画/集成单写者维护；玩法负责触发、状态、事件消费和唯一位移权威，V5 实测循环/过渡/打断、根运动和生命周期。3D 不套用 2D 专用门禁，骨架/权重、动作或材质缺陷退原岗位，不从场景私改共享源绕过。
 
 1. 先冻结玩家行为、边界情况和测试点；A3 前冻结实施包，再按总控的阶段任务闭环编码。
-2. 表现前建立图片、模型、贴图、动画、VFX、字体和音频依赖；查询登记并复用有效产物，合成效果图交给视觉资源角色，不自行裁切。生产级模型和贴图需求分别交给 `$app-3d-modeling` 与 `$app-3d-texturing`；原生 2D 骨骼与动画交给 [`$app-character-rigging`](#mode-unity-game-2d-rigging)。消费已独立验收的角色 Prefab、视角/方向规则、Animator 参数、动作事件和挂点合同，负责触发与战斗逻辑；不在场景中私改骨架、网格、权重或共享 Clip，接口不足时退回资产角色修复。玩法拥有权威状态、命中/伤害判定、事件语义、数值和动作触发；把已确定的事件及参数交给 [`$app-feedback`](#mode-unity-game-juice) 设计反馈映射。表现层消费事件，不能成为玩法判定来源；顿帧、击退等改变规则或玩家控制的行为由玩法/数值角色确定。
+2. 表现前建立图片、模型、贴图、动画、VFX、字体和音频依赖；查询登记并复用有效产物，合成效果图交给视觉资源角色，不自行裁切。生产级模型和贴图需求分别交给 `$app-3d-modeling` 与 `$app-3d-texturing`；原生 2D 骨骼与动画交给 [`$app-character-rigging`](#mode-unity-game-2d-rigging)。消费已独立验收的角色 Prefab、视角/方向规则、Animancer 动作接口、动作事件和挂点合同，负责触发与战斗逻辑；不在场景中私改骨架、网格、权重或共享 Clip，接口不足时退回资产角色修复。玩法拥有权威状态、命中/伤害判定、事件语义、数值和动作触发；把已确定的事件及参数交给 [`$app-feedback`](#mode-unity-game-juice) 设计反馈映射。表现层消费事件，不能成为玩法判定来源；顿帧、击退等改变规则或玩家控制的行为由玩法/数值角色确定。
 3. 遵守 asmdef 和 TDD 边界，分离纯规则、状态、输入、场景表现、Unity 生命周期和平台服务；数值读取可审阅配置。
 4. 纯规则可与资源制作并行；正式场景只接入已登记、审查、授权和 Unity 验证通过的资源。场景只实现自身玩法、画面与常驻 HUD；modal、popup、drawer、toast 使用独立 DISPLAY_LAYER Work Item 和包，`hostSceneId` 仅用于公开接口与上下文接线，弹窗未完成不阻断宿主场景 V5。
 5. 2D/UI 场景必须消费响应式合同与平台目标：按实际项目选择 uGUI CanvasScaler、UI Toolkit PanelSettings 或 Camera 路线，并从唯一入口幂等重排；交互内容保持在安全区，左右或上下边带只接入已登记的纯视觉背景。移动端另处理刘海/挖孔、系统栏、旋转、软键盘和触控手势，Windows 另处理窗口缩放、焦点与键鼠/手柄切换。文本先按 [UniText 安装检查与 JSON 国际化](../../unity-development-workflow/references/text-and-localization.md)实施，覆盖项目语言，逐语言遵守单行/换行合同且禁止截断；所有文案消费者仅绑定文案键与真实参数，禁止按语言分支内联翻译。玩家可见表达、真实数据绑定、代表值和本地化边界检查按[游戏内文案指导](../../unity-development-workflow/references/game-copy.md)执行，不把内部 GDD 或设计描述绑定为界面文案。
-6. 3D 场景只消费按共同交接由建模、贴图、绑定、动画及指定集成单写者交付、通过独立 QA 的版本化资源级 Prefab；按稳定资源 ID/GUID/地址接线，不在场景或运行时脚本中复制、覆盖或临时修改 Mesh、UV、Material、Texture、LOD、骨骼和材质槽。碰撞、交互挂点或 Animator 接口不满足玩法时，提交可复现需求并退回资产所有者修复。
+6. 3D 场景只消费按共同交接由建模、贴图、绑定、动画及指定集成单写者交付、通过独立 QA 的版本化资源级 Prefab；按稳定资源 ID/GUID/地址接线，不在场景或运行时脚本中复制、覆盖或临时修改 Mesh、UV、Material、Texture、LOD、骨骼和材质槽。碰撞、交互挂点或 Animancer 接口不满足玩法时，提交可复现需求并退回资产所有者修复。
 7. 研发阶段仅在 Editor/EditMode/PlayMode 与 Game View 模拟中验证重开、暂停恢复、参考分辨率、输入映射、资源失败、离线和适用的存档异常；未经明确授权不安装或启动 Standalone/Player、真机或等价设备。
 8. 提交变更路径、测试、构建日志、Editor 固定机位截图、正式资源、限制和阻断项；开发者不能完成自己的独立 F2 审查。设备证据只在独立发布 Work Item 获明确授权后产生。
 
@@ -237,6 +237,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-juice--必须明确的运行行为"></a>
 #### 必须明确的运行行为
 
+- 表现层的位移、缩放、颜色和透明度等缓动统一用 [DOTween](engineering.md#unity-tween)。动画片段及动作过渡由 Animancer Pro 负责。
 - 重复和叠加遵循[公共反馈竞争规则](../../app-feedback/references/interaction-feedback.md#3-处理重复并发和打断)；Unity 可选重播或重置，按项目限制并发数量，避免多个反馈争用同一属性。
 - 被更高优先级事件打断、对象禁用、关闭显示层或离开场景时，遵循[公共反馈生命周期](../../app-feedback/references/interaction-feedback.md#5-尊重生命周期与可访问性)；结束后恢复被临时修改的视觉属性。
 - **时间与暂停**：按反馈通道声明使用缩放时间或非缩放时间，以及暂停、顿帧和 UI 交互时的行为。不得让一个短暂反馈意外改变全局 `Time.timeScale`；修改全局时间的玩法规则由玩法角色持有。
@@ -330,7 +331,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 
 按[岗位协作](../../unity-development-workflow/references/2d-animation-collaboration.md)接收 TA 的工具版本、作用范围、复现命令和原始报告，并独立复验；TA 编写的工具与制作者自检均不能自批。总控可在本角色中指定具备动画专业能力、且与被审资产制作者分离的动画质量负责人，负责动作标杆和专业审查材料；技术 QA、专业意见和用户显示确认分别记录。代理审查设计、时间轴、曲线／事件数据和材料覆盖，实际画面由人工判断，不自动分析截图。
 
-- **资产交付前**：检查部件与骨骼映射、网格/权重和 Sprite Skin 状态、极端姿势、视角/方向/镜像、Clip 循环与 Controller 过渡/中断、事件与挂点合同、Prefab 保存与重导入、实例引用隔离和批准预算。代表动画须覆盖当前动作风险；通过资产检查仅表示该候选可交玩法接入。
+- **资产交付前**：检查部件与骨骼映射、网格/权重和 Sprite Skin 状态、极端姿势、视角/方向/镜像、Clip 循环与 Animancer Pro 过渡/中断、事件与挂点合同、Prefab 保存与重导入、实例引用隔离和批准预算。代表动画须覆盖当前动作风险；通过资产检查仅表示该候选可交玩法接入。
 - **玩法接入后**：在实际场景、相机和显示尺度下，验证输入到动作的响应、事件时机与次数、移动速度与步频/接触的一致性，以及适用的连续触发、打断、转向、暂停恢复、对象池复用和多实例。检查实际节奏是否满足使用场景，不能以孤立 Clip 播放或资产检查结果代替整体完成。
 
 存在角度、手势或变形替换图时，资产轮检查基础部件与变体映射、Sprite 引用、每个变体适用的骨骼/网格/权重、切换绑定与保存重导入结果；不得默认所有变体可共用网格或权重。接入轮检查切换时机、退出/中断后的默认恢复、适用的对象池重置和多实例隔离，确认没有多个驱动者同时替换同一部件。两轮预览覆盖切换前、切换瞬间及切换后，正常速度与必要慢放交用户人工检查轮廓、关节、比例、颜色、层叠、运动轨迹及挂点是否连续；不能仅靠单张替换图或暂停姿势验收。补图或切换返修后复验受影响的动作、过渡和引用，未受影响工作不扩围。
@@ -339,7 +340,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 
 2D 骨骼资产交玩法前，按[骨骼交付门禁](../../unity-domain-contracts/references/rigging-delivery-gate.md)提交现有 Manifest 的 `riggingDelivery`：回读当前 Prefab/GUID/修订的工程报告，实际运行目标项目角色的必需 Editor PlayMode 情境，保存 `completed` 原始测试结果并逐项绑定测试全名；由独立 QA 记录复验人、时间和环境。工具夹具、静态 F3 PASS、启动成功、零测试或跳过项均不能代替。失败与未闭环 findings 阻断交接；将内容缺陷退原生产岗位，将缺证/陈旧证据作为本岗位 `revalidate`，修复后重跑受影响检查，再调用控制面复验。
 
-两轮均采集覆盖动作全过程、循环接点和过渡的真实预览，必要时补充极端姿势、连接区细节和慢放，交用户人工检查部件组合无缝及动作节奏。按合同排查裂缝、露底、错位、双轮廓、明显色差/纹理/线条接缝、透明边缘和层叠跳变；不得自动分析截图或据此判定视觉通过，也不得以缩小画面、改机位或提高容差掩盖问题。缺图与连接区交视觉资产角色，权重/姿态/节奏/Controller 交骨骼角色，触发/判定/状态规则交玩法；跨界问题由总控裁决，返修后复验受影响动作和接入情境。
+两轮均采集覆盖动作全过程、循环接点和过渡的真实预览，必要时补充极端姿势、连接区细节和慢放，交用户人工检查部件组合无缝及动作节奏。按合同排查裂缝、露底、错位、双轮廓、明显色差/纹理/线条接缝、透明边缘和层叠跳变；不得自动分析截图或据此判定视觉通过，也不得以缩小画面、改机位或提高容差掩盖问题。缺图与连接区交视觉资产角色，权重/姿态/节奏/播放配置 交骨骼角色，触发/判定/状态规则交玩法；跨界问题由总控裁决，返修后复验受影响动作和接入情境。
 
 确认记录、来源版本、资源引用和预算必须对应当前候选；未在目标 Editor 实测的 API 能力或设备性能保留 `NOT_RUN`，不由静态检查推断通过。工程检查通过与用户视觉确认分别记录，未完成后者不得宣告视觉或整体验收通过。
 <!-- native-source:unity-game-qa-performance:end -->
@@ -360,7 +361,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 
 - 维护或在明确授权的 Work Item 内实现公共制作工具、导入/导出约定、骨骼与变体资产校验、角色×方向×动作×变体的批量完整性对账、资源依赖影响分析，以及 Unity 回归夹具和性能测量方案。
 - 任务开始时读取现有 Work Item 与 Implementation Package，确认项目实际 Unity/包版本、资源路径、生产约定、预算、验证入口及文件和 Unity 对象的单写者。沿用现有工作项、证据与状态，不另建领域账本或状态机。
-- 具体角色的骨架、网格、权重、Clip、Controller 和变体切换属于 `$app-character-rigging`；部件图片属于 `$app-asset-workflow`；权威玩法状态、规则与触发属于 `$app-gameplay-development`。出现角色资产或玩法问题时提供诊断并交给对应所有者修复，不自行修改这些交付物或项目全局配置。
+- 具体角色的骨架、网格、权重、Clip、Animancer 播放配置和变体切换属于 `$app-character-rigging`；部件图片属于 `$app-asset-workflow`；权威玩法状态、规则与触发属于 `$app-gameplay-development`。出现角色资产或玩法问题时提供诊断并交给对应所有者修复，不自行修改这些交付物或项目全局配置。
 - 自动化检查只给出工程事实和诊断。由总控指定且与被审角色制作者分离的动画质量负责人审查动作标杆、姿势、节奏、重量、接触、运动弧线、过渡及部件切换可读性；独立验收由 `$app-quality-review` 完成。TA 不替代二者，也不把工具结果当作动画或美术通过。
 
 <a id="mode-unity-game-2d-animation-ta--执行方式"></a>
@@ -390,7 +391,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-animation--unity-游戏-3d-角色动画"></a>
 ### Unity 游戏 3D 角色动画
 
-使用已交接并冻结的 3D 角色 Rig 制作可读、可复现、可导入的正式动作。动画路线固定使用 Blender MCP。正式素材生产前先按既有[动画意图与反馈时间轴合同](../../unity-development-workflow/references/animation-intent-contract.md)向用户说明设计理念和动作方案并取得确认；不增加额外阶段或先做灰盒。开始前读取[动画工作流](../../unity-game-3d-animation/references/animation-workflow.md)、[3D 角色交接](../../unity-development-workflow/references/3d-character-handoff.md)和[Unity 角色导入流程](../../unity-development-workflow/references/3d-character-unity-import.md)。
+使用已交接并冻结的 3D 角色 Rig 制作可读、可复现、可导入的正式动作。源动画使用 Blender MCP 制作，Unity 运行时按 [Animancer Pro 播放规范](engineering.md#unity-animation-playback) 接入。正式素材生产前先按既有[动画意图与反馈时间轴合同](../../unity-development-workflow/references/animation-intent-contract.md)向用户说明设计理念和动作方案并取得确认；不增加额外阶段或先做灰盒。开始前读取[动画工作流](../../unity-game-3d-animation/references/animation-workflow.md)、[3D 角色交接](../../unity-development-workflow/references/3d-character-handoff.md)和[Unity 角色导入流程](../../unity-development-workflow/references/3d-character-unity-import.md)。
 
 <a id="mode-unity-game-3d-animation--职责与工具"></a>
 #### 职责与工具
@@ -398,7 +399,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 - 模型/贴图角色拥有网格、拓扑、UV、法线、槽位、材质和 BlendShape 目标几何；绑定角色拥有骨架、静置姿势、控制器、变形骨、蒙皮、约束与驱动基础和挂点；本角色只读消费这些冻结版本，拥有 Actions/slots、曲线、IK/FK 切换、表演姿势、接触、循环/过渡、节奏、根运动轨迹和表现事件。
 - 玩法拥有权威状态、位移/命中/伤害规则与事件触发时机。动画事件只能报告表现节点或通知约定入口，不能独立决定玩法效果、伤害、物理推力或权威位移。
 - 先复用可用 Blender 进程，按当前 MCP Schema/Blender 版本核实 Action、约束/驱动烘焙、曲线采样、形态键曲线、NLA 和逐 Clip FBX 能力。既有合法动画可只读输入并在 Blender 内适配；缺少必需能力即 `BLOCKED`，不能改用 Unity 自动绑定、外部自动动画服务或供应商。
-- 脚本执行遵循既有精确授权边界。Unity 只消费导出的骨架/动画，负责导入器、Avatar、Clip 设置、Animator/事件映射、SkinnedMeshRenderer 与资源级 Prefab 验证；不替代 Blender 源动画生产。
+- 脚本执行遵循既有精确授权边界。Unity 只消费导出的骨架/动画，负责导入器、Avatar、Clip 设置、Animancer Pro 播放与事件映射、SkinnedMeshRenderer 与资源级 Prefab 验证；不替代 Blender 源动画生产。
 
 <a id="mode-unity-game-3d-animation--制作入口"></a>
 #### 制作入口
@@ -423,7 +424,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 - 读取当前 Work Item、Implementation Package、项目资源规范、完整角色图、玩法动作需求、可复用 Unity Editor 和实际命令目录。复用现有 Work Item 与实施单元，不新增 `ASSET` 或 `MODULE` Work Item 类型，也不建立第二套状态机。
 - 使用 Unity 原生 2D Animation / Sprite Skin。完整角色图是设计基准；通过 `$app-asset-workflow` 按拆件合同生产部件、遮挡补全和关节连接区，不能把效果图直接裁切成正式 Sprite。小幅弯曲优先用骨骼网格变形；角度、透视或轮廓等无法正确表达时，由骨骼角色提出补充角度图或替换图，按[制作合同](../../unity-game-2d-rigging/references/production-contract.md)闭环制作、接入和复验。实际图像生成或编辑委派 `image_generator` 子代理，不用生成整段动画代替 Unity 骨骼动画。
 - Unity Editor 发现与命令目录使用 `unity:unity-cli`；Sprite 元数据操作复用 `unity:sprite-editor`；仅在确有依赖缺口时交给 `unity:unity-package-management` 安装所需包。遵循这些技能的安全检查与实际版本约束。
-- 骨骼角色负责骨架、网格、权重、Clip、角色 Prefab，以及角色 Animator Controller 内部的参数、状态、过渡和中断；玩法角色拥有权威玩法状态、规则与触发时机，只通过已约定接口消费动画。独立质量审查交给 `$app-quality-review`。现有 Spine 角色只换皮时转给 `$app-spine-reskin`。
+- 骨骼角色负责骨架、网格、权重、Clip、角色 Prefab，以及角色 Animancer Pro 的动作映射、播放状态、过渡和中断；玩法角色拥有权威玩法状态、规则与触发时机，只通过已约定接口消费动画。独立质量审查交给 `$app-quality-review`。现有 Spine 角色只换皮时转给 `$app-spine-reskin`。
 - 按[岗位协作](../../unity-development-workflow/references/2d-animation-collaboration.md)消费动画质量负责人的动作标杆与返修意见，并由 [`$app-animation`](#mode-unity-game-2d-animation-ta)提供公共工具、数据／导入规范、诊断和回归支持。骨骼角色仍拥有具体角色资产和样例角色数据；公共工具缺陷交 TA，角色缺陷由本角色修复，工具结果与自检不能代替独立 QA 或用户视觉确认。
 
 <a id="mode-unity-game-2d-rigging--制作顺序"></a>
@@ -434,7 +435,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 3. 拆件合同定稿前，与玩法共同评审根节点、朝向、挂点及其局部空间、动画事件语义和位移权属，并写入现有交接合同；不新增确认门。根据已定视角、玩法和部件组合风险设计拆件图、身份、层叠顺序、连接区、骨架运动关系及导入规格。交付可查看的框选标注图和内部结构合同，等待用户确认当前版本后才委派正式部件生产。
 4. 检查视觉资产的来源版本、映射、尺寸、Pivot、PPU、边缘、连接区和层叠；在约定尺度检查组合效果，缺陷退回视觉资产角色。按项目结构创建骨架、Sprite Skin、网格与权重，区分刚性部件和连续蒙皮部件；逐个验证图像变体能否复用原网格与权重，不适用时重新制作并验证。按[制作合同](../../unity-game-2d-rigging/references/production-contract.md)的无缝标准检查全运动范围。
 5. 根据真实使用场景规划每个动作的姿态和节奏，再按[动画意图与时间轴合同](../../unity-development-workflow/references/animation-intent-contract.md)制作真实 Unity 骨骼驱动动画。代表动作按关节、遮挡、挂点、速度和接触风险选择；简单待机覆盖不足时，在同一代表动画预览中补充必要姿势或短片段。展示实际 Unity 预览并等待用户确认后，才扩展其余动作；截图和片段的视觉效果由用户人工检查，代理不得自动分析截图或据此判定视觉通过。
-6. 按项目动作合同完成 Clips、循环、过渡、中断、事件、Controller 与挂点，保存候选 Prefab。资产工作项使用 `domain: 2d-rigging`、`unity-asset-change`，按[骨骼交付门禁](../../unity-domain-contracts/references/rigging-delivery-gate.md)声明当前角色和实际回归情境；资产工程检查及该角色播放回归通过、独立 QA 复验后才交玩法。门禁失败按岗位修复并重新取证，不能用公共技术夹具代替。玩法接入后再由 QA 检查游戏内行为。两轮预览与验收范围见[制作合同](../../unity-game-2d-rigging/references/production-contract.md)，实际画面由用户人工检查；沿用原状态和专项确认，分别记录资产就绪与整体完成。
+6. 按项目动作合同完成 Clips、循环、过渡、中断、事件、NamedAnimancerComponent 片段登记与挂点，保存候选 Prefab。资产工作项使用 `domain: 2d-rigging`、`unity-asset-change`，按[骨骼交付门禁](../../unity-domain-contracts/references/rigging-delivery-gate.md)声明当前角色和实际回归情境；资产工程检查及该角色播放回归通过、独立 QA 复验后才交玩法。门禁失败按岗位修复并重新取证，不能用公共技术夹具代替。玩法接入后再由 QA 检查游戏内行为。两轮预览与验收范围见[制作合同](../../unity-game-2d-rigging/references/production-contract.md)，实际画面由用户人工检查；沿用原状态和专项确认，分别记录资产就绪与整体完成。
 
 <a id="mode-unity-game-2d-rigging--硬性边界"></a>
 #### 硬性边界
@@ -800,12 +801,12 @@ Unity 原生 2D 骨骼角色交给 [`$app-character-rigging`](#mode-unity-game-2
 #### V1-V5
 
 1. **模块范围与分流**：识别全局基线、场景、显示层、参考图使用边界和实际交付类型。场景只包含自身画面与常驻 HUD；modal、popup、drawer、toast 建立独立 `DISPLAY_LAYER` Work Item。首次建立视觉对象或改变其有效目标时安排效果图；既有对象的新增量工作项满足公共 `reuse-visual` 条件时引用有效记录，不因任务编号变化重复生产。建立或替换全局基线时按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确定画面风格、制作三张草图并修订。已有基线下的对象目标按实际需要制作。
-1. **V1 模块方案**：明确玩法、交互、进度和跨场景状态及验收；3D 世界搭建或复用有效白模并按风险运行，2D 与纯界面模块直接在正式工程验证，不要求先冻结正式视觉目标；完整方法从公共清单按需读取，不在本模式自动展开。
+1. **V1 模块方案**：明确玩法、交互、进度和跨场景状态及验收；3D 世界默认直接制作正式场景，按空间风险选择灰模或关键组件验证，2D 与纯界面模块直接在正式工程验证，不要求先冻结正式视觉目标；完整方法从公共清单按需读取，不在本模式自动展开。
 
-2. **V2 对象定义**：为首次建立或目标已变化的可见 `SCENE`/`DISPLAY_LAYER` 提交至少一张可查看的完整效果图，覆盖目标状态与主要视觉元素，确认后作为 V3–V5 持续目标；符合 `reuse-visual` 的增量复用既有记录。独立生产不等于重新设计，后续生成图不得静默替代 V2，具体见[持续目标规则](../../unity-development-workflow/references/visual-workflow.md#v2-场景定义)。同时冻结主题、受众、核心循环、体验目标和观看情境，并与 `$app-feedback` 定义关键反馈意图。按需提交草图或灰盒，并记录 Scene/Prefab/UXML 结构，覆盖稳定节点 ID、位置依赖、语义分组、父子层级、渲染顺序、状态、Anchor、Pivot、安全区、遮罩、资源槽和 Unity 原生响应式合同。效果图不注册为正式资源。
+2. **V2 对象定义**：为首次建立或目标已变化的可见 `SCENE`/`DISPLAY_LAYER` 提交至少一张可查看的完整效果图，覆盖目标状态与主要视觉元素，确认后作为 V3–V5 持续目标；符合 `reuse-visual` 的增量复用既有记录。独立生产不等于重新设计，后续生成图不得静默替代 V2，具体见[持续目标规则](../../unity-development-workflow/references/visual-workflow.md#v2-场景定义)。同时冻结主题、受众、核心循环、体验目标和观看情境，并与 `$app-feedback` 定义关键反馈意图。按需提交草图或灰模，并记录 Scene/Prefab/UXML 结构，覆盖稳定节点 ID、位置依赖、语义分组、父子层级、渲染顺序、状态、Anchor、Pivot、安全区、遮罩、资源槽和 Unity 原生响应式合同。效果图不注册为正式资源。
 3. **V3 拆解确认**：先按[文本与色彩拆分路线](../../unity-development-workflow/references/visual-decomposition-routes.md)覆盖 V2 的实际可见特征及空间结构，逐项绑定稳定编号、生产归属、消费节点和组件×状态，不能仅列功能名称；系统文本、原生绘制及原子资源内含特征同样登记。按位置依赖确定父子关系；共同表达同一信息但无位置依赖的元素归入同一语义组并保持同级，禁止按距离、最小包含矩形或元素类型猜父级。再分别记录 `visualRouteAnalysis` 与 `assemblyAnalysis`：前者决定独立图片、复用、Unity 原生绘制、模型、材质或 VFX 来源，后者决定 Scene/Prefab/UXML/UIDocument/Canvas/Transform 装配。适用的九宫格资源遵循通用九宫格规范，冻结紧凑小图源图尺寸（宽高不大于目标显示框与最小显示尺寸，采用小图拉伸放大、禁止大图缩小）、Unity border 与内容内边距，且 sliced 倍率固定为 `1`；动作资产冻结独立时间轴、关键事件、资源生产者与消费接口。单一区域不得用 `COMPOSITE` 混合外观和行为，也不得用整屏图冒充结构化装配。需要用户取舍时绑定精确版本确认；确认前不生产或导入正式资源。
 4. **V4 资源生产与验收**：按编号独立生产、创作或复用正式资源，在 Unity 中验证 TextureImporter、SpriteAtlas、字体、材质、模型、VFX、GUID 和 Addressables，并检查资源在宿主场景中的组合预览。九宫格导入后回读实际尺寸与 Border 并检查组件呈现（uGUI `Image.pixelsPerUnitMultiplier` 与 UI Toolkit `sliceScale` 严格为 `1`，`imagePixelsPerUnit <= 1`，`localScale/effectiveScale` 为 `(1, 1)`，无大图缩小）；V4 可生产并验证资产自身的资源级 Prefab，不负责正式宿主 Scene/场景装配 Prefab/UI 实现或布局校准。资源与 `.meta` 同属一个所有权单元。
-5. **V5 正式接入与校准**：由单写者按冻结结构实现并拼装 Scene、Prefab 或 UXML/USS，新增显示元素及动态模板依[编辑器显示元素还原](../../app-domain-toolkit/references/editor-display-authoring.md)保存回读；校准正式组合，删除灰盒、占位 Mesh/Sprite/Material、临时对象和残留引用；在编译/域重载稳定后提交 Game View、EditMode/PlayMode、交互、布局、Console 与性能证据。动态美术体验按[美术质量合同](../../unity-development-workflow/references/art-quality-contract.md)覆盖适用情境，截图和真实片段由用户人工检查确认。
+5. **V5 正式接入与校准**：由单写者按冻结结构实现并拼装 Scene、Prefab 或 UXML/USS，新增显示元素及动态模板依[编辑器显示元素还原](../../app-domain-toolkit/references/editor-display-authoring.md)保存回读；校准正式组合，删除灰模、占位 Mesh/Sprite/Material、临时对象和残留引用；在编译/域重载稳定后提交 Game View、EditMode/PlayMode、交互、布局、Console 与性能证据。动态美术体验按[美术质量合同](../../unity-development-workflow/references/art-quality-contract.md)覆盖适用情境，截图和真实片段由用户人工检查确认。
 
 <a id="mode-unity-game-visual-assets--生产规则"></a>
 #### 生产规则

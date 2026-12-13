@@ -83,22 +83,24 @@ function sourceRefs(repo, work, { mutableOnly = false } = {}) {
   return [...unique.values()];
 }
 
-/** V1 白模身份由功能基线直接冻结，后续局部重验的 work 不一定仍有场景封套。 */
+/** V1 只为实际制作的灰模回读业务文件，直接制作路线仅冻结空间规格。 */
 function blockoutSourceRefs(repo, work, refs) {
-  if (!refs || typeof refs !== 'object') throw new WorkflowError('功能基线缺少冻结的 V1 白模依据');
-  const names = ['spatialSpecRef', 'blockoutRef'];
-  if (!work.visual.modulePlanRef || refs.blockoutRunRef !== undefined) names.push('blockoutRunRef');
+  if (!refs || typeof refs !== 'object') throw new WorkflowError('功能基线缺少冻结的 V1 空间依据');
+  const names = ['spatialSpecRef'];
+  if (refs.blockoutRef !== undefined || refs.blockoutRunRef !== undefined) names.push('blockoutRef');
+  if (refs.blockoutRunRef !== undefined) names.push('blockoutRunRef');
   for (const name of names) {
     const ref = refs[name];
-    if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`功能基线白模依据 ${name} 无效`);
-    if (repoPath(repo, ref.path, `功能基线白模依据 ${name}`).relative !== ref.path) throw new WorkflowError(`功能基线白模依据 ${name} 路径不规范`);
+    if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`功能基线空间依据 ${name} 无效`);
+    if (repoPath(repo, ref.path, `功能基线空间依据 ${name}`).relative !== ref.path) throw new WorkflowError(`功能基线空间依据 ${name} 路径不规范`);
   }
   const candidate = refs.blockoutRef;
+  if (!candidate) return [];
   const protectedRefs = [refs.spatialSpecRef, refs.blockoutRunRef, work.visual?.domainEvidenceRef,
     work.visual?.functionBaselineRef, work.visual?.modelProductionBasisRef, work.visual?.modelBaselineRef, work.globalVisualBaselineRef,
     work.assetReviewRef, work.evidenceRef, work.implementationPackageRef, work.planningRef];
   const identity = fileIdentityKey(repo, candidate.path);
-  // 不能因白模路径与控制记录别名重叠而允许历史快照覆盖审批或运行证据。
+  // 不能因灰模路径与控制记录别名重叠而允许历史快照覆盖审批或运行证据。
   if (controlPath(repo, work, candidate.path) || protectedRefs.some((ref) => ref?.path && fileIdentityKey(repo, ref.path) === identity)) return [];
   return [{ path: candidate.path, sha256: candidate.sha256 }];
 }

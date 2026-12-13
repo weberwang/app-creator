@@ -217,7 +217,7 @@ function legacySource(source) {
   return { ...source, work, ref };
 }
 
-test('已完成高风险来源及旧格式有效首件可复用，白模或空间变化会阻止高风险复用', async (t) => {
+test('已完成高风险来源及旧格式有效首件可复用，灰模或空间变化会阻止高风险复用', async (t) => {
   const fixture = createWorld3DFixture(t, { stack: 'unity', productionRisk: 'high', workItemId: 'high-risk-source' });
   const source = await createCompletedWorld3D(t, { fixture });
   const legacy = legacySource(source);
@@ -231,7 +231,7 @@ test('已完成高风险来源及旧格式有效首件可复用，白模或空�
     space.playerScale[1] += 0.1;
     f.contract.spatialSpecRef = f.write('spec/changed-clearance.json', space);
     bindReuse(f, candidate.ref);
-    assert.throws(() => world3DModelReuse(f.repo, f.work), /白模或空间条件已变化/);
+    assert.throws(() => world3DModelReuse(f.repo, f.work), /灰模或空间条件已变化/);
   }
 });
 

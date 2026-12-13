@@ -76,7 +76,7 @@ node .agents/plugins/app-creator-workflow/init-project-agents.mjs --project 'D:\
 
 - **启动项目**：梳理目标、平台、核心流程、语言和验收范围，建立工程与任务计划。
 - **探索游戏方案**：复杂游戏先形成[关卡结构草案与空间规则](skills/app-domain-toolkit/references/game-design-exploration.md)，持续推敲路线、空间节奏与玩家视角；概念图按需，本批方案审查后交人工修改或确认。
-- **先明确模块方案**：按用户行为确定本轮功能、交互状态、进度和验收。所有 3D 世界场景在 V1 搭建或复用有效白模，按风险选择运行验证；2D 与界面使用平面布局、正式工程和功能用例。
+- **先明确模块方案**：按用户行为确定本轮功能、交互状态、进度和验收。3D 世界在 V1 确认空间方案，默认直接制作正式场景，按空间风险选用灰模或关键组件验证；2D 与界面使用平面布局、正式工程和功能用例。
 - **制作视觉与资源**：空间确认后确定正式方向，3D 按[模型与材质交接](skills/app-domain-toolkit/references/game-design-exploration.md#production-handoff)组织制作。低风险批次正常导入，高风险批次先验证首件或复用有效证据，再扩展依赖批次。2D／UI 保留适用图片和布局流程。
 - **按需处理音频**：非游戏客户端按[App 音频工作流](skills/app-domain-toolkit/references/app-audio.md)区分提示、播放、录音／语音和平台通知，无需求则跳过；游戏按[音效生产流程](skills/app-audio/references/sfx-production.md)设计与制作适用素材。分别记录文件技术、实际运行与用户听感，不默认增加声音或后台能力。
 - **组织跨场景功能**：明确导航框架、主页、共享路由和弹窗的职责，复用共享实现并验证实际组合。
@@ -178,7 +178,7 @@ Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务�
 | V4 实施准备 | 准备资源、共享组件、接口和测试数据，按风险开展首件或技术验证 |
 | V5 完整实现与验收 | 接入实际宿主，完成本轮全部功能及体验整合，验证状态、进度、正常与异常路径并完成人工视觉验收 |
 
-大场景按需要用静态布局、3D 白模视角或设计图描述不同区域与状态，共享同一正式场景和资源。新项目先确定关键功能与结构，减少正式生产随空间变化反复返工。
+大场景按需要用静态布局、3D 灰模视角或设计图描述不同区域与状态，共享同一正式场景和资源。新项目先确定关键功能与结构，减少正式生产随空间变化反复返工。
 
 关卡制作在 V1 确定玩家路径、装配来源和可复用部件。V3 优先按已冻结的装配方案决定素材与预制件的复用、制作和接入，再从 V2 核对外观与必要状态。首关在正式入口验证，再用实际部件组合或配置变化复验复用，后续关卡按差异补资源。[关卡装配与素材交接](skills/app-domain-toolkit/references/level-assembly.md)
 
@@ -186,9 +186,9 @@ Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务�
 
 大场景、长游戏流程和复杂 App 流程按[多状态与多步骤的分批生产](skills/app-domain-toolkit/references/incremental-production.md)明确整体骨架、关键状态与依赖，再按连续可玩／可操作路径分批实施；同一正式场景／页面可持续增量生产，每批核对受影响的邻区／页面连接与已有内容组合。游戏按风险复用后期状态复现、运行断言及持续运行检查，并在既有试玩中跟进跨批节奏和重复负担。本批完成仅代表该批范围，整体交付还须核对必要路径和当前正式组合。
 
-3D 世界沿[同一条可玩路径](skills/app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)交接白模、资源首件和正式组合，按风险验证并分批复查受影响的邻区连接。
+3D 世界沿[同一条可玩路径](skills/app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)交接空间方案、适用的灰模和资源首件及正式组合，按风险验证并分批复查受影响的邻区连接。
 
-V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过白模、空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都在多视图之后按主体拆出可单独制作的部件，用[主体拆解卡](skills/app-workflow-control/references/stage5-review-cards.md#model-breakdown)展示编号图、分件清单、装配关系和原始视图。用户确认后才按清单制作并回装。选择 Meshy 时，直接生成符合游戏预算的无贴图低模，由 Blender 整理拓扑、展开 UV 并回读运行时网格。需要贴图的资产默认在本地制作 PBR 材质和切线空间法线图，也可在确认 Blender 低模与 UV 后选用 Meshy 重贴图生成 PBR。三步各用一张[工坊审阅卡](skills/app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)，确认当前输出后再继续。其他模型来源按贴图路线确定工具。建模路线需变更时由用户决定并更新 V3。[网格检查与修整](skills/app-3d-modeling/SKILL.md#meshy-生成与优化) · [贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
+V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都在多视图之后按主体拆出可单独制作的部件，用[主体拆解卡](skills/app-workflow-control/references/stage5-review-cards.md#model-breakdown)展示编号图、分件清单、装配关系和原始视图。用户确认后才按清单制作并回装。选择 Meshy 时，直接生成符合游戏预算的无贴图低模，由 Blender 整理拓扑、展开 UV 并回读运行时网格。需要贴图的资产默认在本地制作 PBR 材质和切线空间法线图，也可在确认 Blender 低模与 UV 后选用 Meshy 重贴图生成 PBR。三步各用一张[工坊审阅卡](skills/app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)，确认当前输出后再继续。其他模型来源按贴图路线确定工具。建模路线需变更时由用户决定并更新 V3。[网格检查与修整](skills/app-3d-modeling/SKILL.md#meshy-生成与优化) · [贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
 
 跨设计稿出现的相同元素按[共享设计来源](skills/app-asset-workflow/references/asset-provenance.md#shared-design-elements)沿用同一有效设计与固定空间关系，视角及已定义状态可以变化；改版时核对受影响稿件、资源和消费者，复用现有确认与回归，不逐稿重新设计或增加逐元素审批。
 

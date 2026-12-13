@@ -9,7 +9,7 @@ description: "为已确认网格本地制作材质或通过 Meshy 重贴图，�
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 
-3D 世界白模、空间方案和方向按[正式生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)获人工确认、模型材质槽与 UV 已交接后，在当前工作项的 V4 按需安排材质贴图。独立素材或不改变世界空间的局部修改按原范围处理，不要求重建整体白模。
+3D 世界空间方案和方向按[正式生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)获人工确认、模型材质槽与 UV 已交接后，在当前工作项的 V4 按需安排材质贴图。独立素材或不改变世界空间的局部修改按原范围处理，无需重建整个场景。
 
 新制模型先完成网格并交用户人工确认，再对已确认的网格版本制作贴图；确认记录关联实际模型和版本。用户提供或先前明确确认的定稿模型可复用已有确认。建模返修改变已确认的造型、尺寸、拓扑或 UV 时，交用户重新确认对应版本后再贴图。仅需网格时直接交付。
 

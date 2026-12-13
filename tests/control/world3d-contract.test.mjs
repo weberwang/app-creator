@@ -30,7 +30,7 @@ function changeApproval(fixture, field, change) {
   rebind(fixture, contract);
 }
 
-test('V1 三维白模和真实文件引用可独立通过合同检查，无需图片', (t) => {
+test('V1 三维灰模和真实文件引用可独立通过合同检查，无需图片', (t) => {
   const f = createWorld3DFixture(t);
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V1'));
   assert.deepEqual(world3dScopeIds(f.repo, f.work), ['world-scope']);
@@ -39,13 +39,50 @@ test('V1 三维白模和真实文件引用可独立通过合同检查，无需�
   assert.equal(f.work.visual.reviews, undefined);
 });
 
-test('V1 必须有空间规格与白模，实际引擎运行不能用模拟声明替代', (t) => {
+test('V1 中风险可验证局部灰模或关键组件，验证文件必须来自当前证据目录', (t) => {
+  const f = createWorld3DFixture(t, { spatialRisk: 'medium' });
+  const { blockoutRef, ...withoutBlockout } = f.contract;
+  assert.ok(blockoutRef?.sha256);
+  assert.equal(f.contract.blockoutRunRef, undefined);
+  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V1'));
+  rebind(f, withoutBlockout);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V1'), /componentCheckRef/);
+  const spatial = f.read(withoutBlockout.spatialSpecRef);
+  const log = f.write(`${f.work.evidenceRoot}/clearance.log`, '合成组件通行测量 2.4 m\n');
+  // 验证文件必须与冻结内容一致，不能取用外部路径或拿控制记录代替运行观察。
+  for (const componentCheckRef of [
+    f.write('outside/clearance.log', '合成外部测量'),
+    f.write(`${f.work.evidenceRoot}/spec-copy.json`, spatial),
+    { ...log, sha256: '0'.repeat(64) },
+  ]) {
+    const spatialSpecRef = f.write('spec/bad-check.json', { ...spatial, componentCheckRef });
+    rebind(f, { ...withoutBlockout, spatialSpecRef });
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V1'), /componentCheckRef/);
+  }
+  const spatialSpecRef = f.write('spec/checked.json', { ...spatial, componentCheckRef: log });
+  rebind(f, { ...withoutBlockout, spatialSpecRef });
+  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V1'));
+  // 组件验证随空间规格交接，后续不得删除原始依据或重新改报为低风险。
+  f.contract = { ...withoutBlockout, spatialSpecRef };
+  attachWorld3DPhase(f, 'V2');
+  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V2'));
+  rebind(f, { ...f.contract, spatialSpecRef: f.write('spec/lower-risk.json', { ...spatial, spatialRisk: 'low' }) });
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /功能基线空间依据/);
+  rebind(f, f.contract);
+  f.write(log.path, '其他批次的测量');
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /componentCheckRef/);
+  const invalidated = [];
+  invalidateWorld3DVisual(f.repo, f.work, 'visual:V1', invalidated);
+  assert.ok(invalidated.some((ref) => ref.path === log.path));
+});
+
+test('V1 高风险必须有空间规格、灰模及真实运行，实际引擎运行不能用模拟声明替代', (t) => {
   for (const field of ['spatialSpecRef', 'blockoutRef', 'blockoutRunRef']) {
     const f = createWorld3DFixture(t);
     const contract = structuredClone(f.contract);
     delete contract[field];
     rebind(f, contract);
-    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V1'), /路径|SHA|合同|blockoutRef/, field);
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V1'), new RegExp(field), field);
   }
   const f = createWorld3DFixture(t);
   const run = { ...f.run, executionMode: 'simulation' };
@@ -67,7 +104,7 @@ test('仅 HUD 返修核对已冻结的真实空间依据', (t) => {
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /仅 HUD 返修须保留三维空间依据 spatialSpecRef/);
 });
 
-test('三维模型样本规划和正式运行验收均要求白模依据', (t) => {
+test('高空间风险的三维模型样本规划和正式运行验收均保留灰模依据', (t) => {
   const f = createWorld3DFixture(t, { productionRisk: 'high' });
   attachWorld3DPhase(f, 'V4');
   const { blockoutRef, ...productionWithoutBlockout } = f.contract;
@@ -80,7 +117,7 @@ test('三维模型样本规划和正式运行验收均要求白模依据', (t) =
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)), /blockoutRef/);
 });
 
-test('白模源、实际运行场景和命令证据必须绑定当前内容', (t) => {
+test('灰模源、实际运行场景和命令证据必须绑定当前内容', (t) => {
   const f = createWorld3DFixture(t);
   const original = readFileSync(resolve(f.repo, f.contract.blockoutRef.path));
   writeFileSync(resolve(f.repo, f.contract.blockoutRef.path), '替换过的场景内容');
@@ -95,6 +132,7 @@ test('白模源、实际运行场景和命令证据必须绑定当前内容', (t
 test('范围、三维空间与运行检查不得缺失或伪装', (t) => {
   for (const change of [
     { dimension: 2 }, { scopeIds: ['unapproved-region'] }, { regions: [] },
+    { spatialRisk: undefined }, { spatialRisk: 'unknown' },
     { playerScale: [0, 1, 1] }, { camera: { position: [1, 1, 1], target: [1, 1, 1] } },
   ]) {
     const f = createWorld3DFixture(t);
@@ -150,7 +188,7 @@ test('未确认、拒绝、缺用户消息或错绑候选都不能进入正式�
   }
 });
 
-test('同一轮审查必须完整绑定白模依据，阻断问题未解决不得确认', (t) => {
+test('同一轮审查必须完整绑定灰模依据，阻断问题未解决不得确认', (t) => {
   for (const change of [
     { rounds: 2 }, { status: 'PENDING' }, { basisRefs: [] },
     { issues: [{ id: 'blocked-route', blocking: true, status: 'UNRESOLVED', reason: '尚未解决' }] },
@@ -311,6 +349,7 @@ test('合同 Schema 的阶段必需项与实际无图记录一致', (t) => {
   const validate = new Ajv2020({ strict: false }).compile(schema);
   const template = JSON.parse(readFileSync(resolve('skills/app-workflow-control/templates/world3d-scene.json'), 'utf8'));
   assert.equal(validate(template), true);
+  assert.equal(template.blockoutRef, undefined);
   for (const stage of ['V1', 'V2', 'V3', 'V4', 'V5']) {
     const contract = stage === 'V1' ? f.contract : attachWorld3DPhase(f, stage);
     assert.equal(validate(contract), true, `${stage}: ${JSON.stringify(validate.errors)}`);
@@ -318,9 +357,10 @@ test('合同 Schema 的阶段必需项与实际无图记录一致', (t) => {
     delete missing[stage === 'V1' ? 'spatialSpecRef' : stage === 'V2' ? 'spaceApprovalRef' : stage === 'V3' ? 'modelSpecRef' : stage === 'V4' ? 'productionRisk' : 'displayApprovalRef'];
     assert.equal(validate(missing), false, `${stage} 不应接受缺失前置`);
     const { blockoutRunRef, ...withoutRun } = contract;
-    assert.equal(validate(withoutRun), true, `${stage} 白模运行按风险安排`);
+    assert.equal(validate(withoutRun), true, `${stage} 灰模运行按风险安排`);
     const { blockoutRef, ...withoutBlockout } = withoutRun;
-    assert.equal(validate(withoutBlockout), false, `${stage} 必须绑定白模来源`);
+    assert.equal(validate(withoutBlockout), true, `${stage} 支持无灰模直接制作`);
+    assert.equal(validate({ ...withoutBlockout, blockoutRunRef }), false, `${stage} 灰模运行必须对应灰模文件`);
   }
   const high = { ...f.contract, productionRisk: 'high' };
   assert.equal(validate(high), false);
@@ -396,7 +436,7 @@ test('V4 返修仍须作废当前 V4 封套和模型评审', (t) => {
   assert.ok(paths.has(f.assetReviewRef.path));
 });
 
-test('作为 V2 条目设计引用的白模成为只读输入，附加稿硬链接也受保护', (t) => {
+test('作为 V2 条目设计引用的灰模成为只读输入，附加稿硬链接也受保护', (t) => {
   const f = createWorld3DFixture(t);
   const blockout = f.contract.blockoutRef;
   assert.ok(collectWorld3DMutableSourcePaths(f.repo, f.work).includes(blockout.path));
@@ -464,7 +504,7 @@ test('超五兆领域合同或资源评审拒绝读取，不能漏过结果路�
   const f = createWorld3DFixture(t);
   attachWorld3DPhase(f, 'V4');
   const largeValue = 'x'.repeat(5 * 1024 * 1024 + 1);
-  const protectedBlockout = f.write(`${f.work.evidenceRoot}/protected-blockout.txt`, '合成白模源');
+  const protectedBlockout = f.write(`${f.work.evidenceRoot}/protected-blockout.txt`, '合成灰模源');
   const protectedOutput = f.write(`${f.work.evidenceRoot}/protected-model.txt`, '合成模型输出');
   const protectedSource = f.write(`${f.work.evidenceRoot}/protected-source.txt`, '合成模型来源');
   const previousContract = f.work.visual.domainEvidenceRef;
@@ -486,15 +526,15 @@ test('超五兆领域合同或资源评审拒绝读取，不能漏过结果路�
   for (const ref of [protectedSource, protectedOutput]) assert.ok(protectedPaths.includes(ref.path), ref.path);
 });
 
-test('V2 不能在功能基线之后重绑空间、白模或白模运行', (t) => {
+test('V2 不能在功能基线之后重绑空间、灰模或灰模运行', (t) => {
   for (const field of ['spatialSpecRef', 'blockoutRef', 'blockoutRunRef']) {
     const f = createWorld3DFixture(t);
     attachWorld3DPhase(f, 'V2');
     const previous = f.contract[field];
-    const value = field === 'blockoutRef' ? '合成的另一版白模' : f.read(previous);
+    const value = field === 'blockoutRef' ? '合成的另一版灰模' : f.read(previous);
     const next = f.write(`${f.work.evidenceRoot}/changed-${field}.${field === 'blockoutRef' ? 'txt' : 'json'}`, value);
     rebind(f, { ...f.contract, [field]: next });
-    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /功能基线白模依据/);
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /功能基线空间依据/);
   }
 });
 

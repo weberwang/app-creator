@@ -10,12 +10,12 @@ import { bindProductionScope, freezeProductionDependencies, assertProductionDepe
 import { validateProductionBatchEvidence } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
 import { bindWorkSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { validateFinalIntegration, validateIntegrationScope } from '../../skills/app-workflow-control/scripts/runtime/final-integration.mjs';
-import { initializeWork, inspectProductionDependencySource } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, inspect, inspectProductionDependencySource } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { coverageMappings, putCoverageExecution, putCoveragePackage } from './integration-coverage-fixture.mjs';
 import { collectIntegrationSystemSources } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
 
 /** 创建独占系统临时项目，只允许清理经过核对的测试目录。 */
-function fixture(t, { app = false } = {}) {
+function fixture(t, { app = false, levels = false } = {}) {
   const root = realpathSync(tmpdir());
   const repo = mkdtempSync(join(root, 'production-scope-'));
   t.after(() => {
@@ -62,6 +62,11 @@ function fixture(t, { app = false } = {}) {
       { batchId: 'second', objectIds: [objectId], stepIds: ['start', 'fail', 'retry', 'finish'], transitionIds: ['failure', 'retry', 'finish'], pathIds: ['retry-path'], dependsOn: ['first'] },
     ],
   };
+  // 两批可共用同一玩法和验证路径，关卡身份独立于步骤、视觉目标及用例编号。
+  if (levels) {
+    scope.batches[0].levelContent = { kind: 'first', mode: 'configured', caseId: 'case-start', levelIds: ['01', '02'] };
+    scope.batches[1].levelContent = { kind: 'content', mode: 'generated', caseId: 'case-start', levelIds: ['03', '04'] };
+  }
   const ref = write('spec/scope.json', scope);
   const work = { schemaVersion: '1.0', projectId: scope.projectId, stack, workItemId: 'first-work', workItemType, globalState: 'IMPLEMENTING', productionBatchId: 'first', productionScopeRef: ref, evidenceRoot: 'evidence/first', implementationPackageRef: { path: 'packages/first.json' }, visual: { objectId, stage: 'V1' } };
   const pack = { productionScopeRef: ref, productionBatchId: 'first' };
@@ -256,6 +261,95 @@ test('V2–V4 不要求未来运行记录，V5 不能冒用 V1 的覆盖', (t) =
   assert.doesNotThrow(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest));
 });
 
+test('闯关首批由正式场景交付，后续纯数据批次使用无视觉模块且依赖真实 V5', async (t) => {
+  const f = fixture(t, { levels: true });
+  const { repo, work, scope, write } = f;
+  const opening = await initializeWork({ repo, args: {
+    id: 'level-opening', type: 'SCENE', stack: f.stack, 'project-id': scope.projectId, 'object-id': f.objectId,
+    objective: '首批关卡', 'production-scope': 'spec/scope.json', 'production-batch': 'first',
+  } });
+  assert.equal(opening.metadata.workflowView.visualStage, 'V1');
+  assert.match(opening.next.join(' '), /V1–V5.*正式玩法系统、关卡生产能力和首批正式关卡/);
+  assert.equal(validateProductionScope(repo, work).batch.levelContent.kind, 'first');
+  assert.throws(() => validateProductionScope(repo, { ...work, visual: { ...work.visual, designIntent: 'proposal' } }), /关卡/);
+  assert.throws(() => validateProductionScope(repo, { ...work, workItemType: 'MODULE', visual: undefined }), /关卡/);
+  work.visual.stage = f.coverage.visualStage = 'V5';
+  f.saveCoverage();
+  assert.throws(() => validateProductionBatchEvidence(repo, work, f.manifest), /关卡/);
+  f.coverage.cases[0].levelIds = ['02', '01'];
+  f.saveCoverage();
+  assert.doesNotThrow(() => validateProductionBatchEvidence(repo, work, f.manifest));
+  f.coverage.cases[0].levelIds = ['01', '03'];
+  f.saveCoverage();
+  assert.throws(() => validateProductionBatchEvidence(repo, work, f.manifest), /关卡/);
+
+  write('spec/dependencies.json', [{ batchId: 'first', workItemRef: { path: 'first.json' } }]);
+  const result = await initializeWork({ repo, args: {
+    id: 'level-expansion', type: 'MODULE', stack: f.stack, 'project-id': scope.projectId, objective: '复用既有场景新增两关',
+    'production-scope': 'spec/scope.json', 'production-batch': 'second', 'production-dependencies': 'spec/dependencies.json',
+  } });
+  const next = JSON.parse(readFileSync(join(repo, result.metadata.workItemPath), 'utf8'));
+  assert.equal(next.visual, undefined);
+  assert.equal(next.stageId, 'scene-production');
+  assert.ok(result.next.some((step) => step.includes('second') && step.includes('MODULE') && step.includes('case-start')));
+  assert.equal(result.metadata.sceneDesignTask, undefined);
+  // 中途接手内容任务也要沿用相同分流，不重新要求设计稿和场景装配。
+  const resumed = inspect({ repo, workItem: result.metadata.workItemPath });
+  assert.match(resumed.next.join(' '), /无需重走 V1–V5/);
+  assert.doesNotMatch(resumed.next.join(' '), /#v1-display-requirements|场景／关卡设计/);
+  assert.equal(validateProductionScope(repo, next).batch.levelContent.kind, 'content');
+  // 单单元可简化流程，但仍须验证本批关卡，不能省略覆盖记录。
+  const light = { ...next, workflowMode: 'light' };
+  assert.doesNotThrow(() => validateProductionScope(repo, light));
+  assert.throws(() => validateProductionBatchEvidence(repo, light, { items: [] }), /production-coverage/);
+  assert.throws(() => validateProductionScope(repo, { ...next, workItemType: 'SCENE', visual: work.visual }), /关卡/);
+  // 即使历史检查器接受了合成来源，普通模块或仅有 V2 的场景也不能充当首批。
+  const acceptSyntheticSource = () => ({ status: 'PASS', blocking: [] });
+  for (const source of [
+    { ...work, workItemType: 'MODULE', visual: undefined },
+    { ...work, visual: { ...work.visual, stage: 'V2' } },
+  ]) {
+    write('first.json', { ...source, globalState: 'COMPLETE' });
+    assert.throws(() => freezeProductionDependencies(repo, structuredClone(next), acceptSyntheticSource), /关卡|实际 V5/);
+  }
+  write('first.json', { ...work, globalState: 'COMPLETE' });
+  assert.doesNotThrow(() => freezeProductionDependencies(repo, next, acceptSyntheticSource));
+});
+
+test('关卡批次拒绝错配、重复、无依赖或冒用其他批次的验收用例', (t) => {
+  const f = fixture(t, { levels: true });
+  for (const change of [
+    ([first]) => { first.levelContent.levelIds = []; },
+    ([first]) => { first.levelContent.caseId = 'case-finish'; },
+    ([first]) => { delete first.levelContent; },
+    ([, second]) => { second.levelContent.kind = 'first'; },
+    ([, second]) => { second.levelContent.mode = 'bespoke'; },
+    ([, second]) => { second.levelContent.levelIds = ['02', '03']; },
+    ([, second]) => { delete second.dependsOn; },
+  ]) {
+    const scope = structuredClone(f.scope);
+    change(scope.batches);
+    const productionScopeRef = f.write('spec/invalid-levels.json', scope);
+    assert.throws(() => validateProductionScope(f.repo, { ...f.work, productionScopeRef }), /关卡/);
+  }
+  const app = fixture(t, { app: true, levels: true });
+  assert.throws(() => validateProductionScope(app.repo, app.work), /关卡/);
+});
+
+test('新增独立场景表现可经内容批次间接依赖首批，后续扩关须直接绑定正式场景', (t) => {
+  const f = fixture(t, { levels: true });
+  const scene = { ...f.scope.batches[1], batchId: 'new-theme', dependsOn: ['second'],
+    levelContent: { kind: 'scene', mode: 'bespoke', levelIds: ['05'], caseId: 'case-retry-path' } };
+  f.scope.batches.push(scene);
+  const work = { ...f.work, productionBatchId: scene.batchId, productionScopeRef: f.write('spec/theme.json', f.scope),
+    productionDependencies: [{ batchId: 'second', workItemRef: { path: 'second.json' } }] };
+  assert.doesNotThrow(() => validateProductionScope(f.repo, work));
+  assert.throws(() => validateProductionScope(f.repo, { ...work, workItemType: 'MODULE', visual: undefined }), /关卡/);
+  scene.levelContent = { ...scene.levelContent, kind: 'content', mode: 'mixed' };
+  work.productionScopeRef = f.write('spec/indirect-content.json', f.scope);
+  assert.throws(() => validateProductionScope(f.repo, { ...work, workItemType: 'MODULE', visual: undefined }), /关卡/);
+});
+
 test('范围与批次冻结后不得改写，普通工作项不引入生产范围', (t) => {
   const f = fixture(t);
   assert.equal(validateProductionScope(f.repo, { stack: 'nodejs' }), null);
@@ -336,6 +430,41 @@ function finalFixture(t, options) {
   f.write(work.evidenceRef.path, manifest);
   return { ...f, work, source, sourceRef, integrationScope, evidence, manifest, cases, inspect: () => ({ status: 'PASS', blocking: [] }) };
 }
+
+test('无视觉扩关只交付本批关卡，阶段 7 对同一用例合并各批验证范围', (t) => {
+  const f = finalFixture(t, { levels: true });
+  const work = JSON.parse(readFileSync(join(f.repo, 'final/previous-source.json'), 'utf8'));
+  work.evidenceRoot = 'evidence/previous-work';
+  const log = f.write(`${work.evidenceRoot}/levels.log`, '合成的扩关验证输出');
+  const path = `${work.evidenceRoot}/coverage.json`;
+  const coverage = {
+    schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, scopeId: f.scope.scopeId,
+    productionBatchId: work.productionBatchId, implementationPackageRef: work.implementationPackageRef.path, status: 'PASS',
+    // 首批已单独覆盖 begin，后批复用 start 步骤，测试的关卡集合与最终集成不同。
+    cases: f.cases.map((item) => ({ ...item, transitions: item.transitions.filter((entry) => entry.transitionId !== 'begin'), evidenceRef: log })),
+  };
+  const manifest = { items: [{ category: 'production-coverage', status: 'PASS', path }, { category: 'tests', status: 'PASS', path: log.path }] };
+  const start = coverage.cases.find((entry) => entry.caseId === 'case-start');
+  start.levelIds = ['04', '03'];
+  f.write(path, coverage);
+  assert.doesNotThrow(() => validateProductionBatchEvidence(f.repo, work, manifest));
+  for (const ids of [['01', '02'], ['03'], ['03', '03'], ['03', '04', '05']]) {
+    start.levelIds = ids;
+    f.write(path, coverage);
+    assert.throws(() => validateProductionBatchEvidence(f.repo, work, manifest), /关卡/);
+  }
+
+  const entry = f.evidence.cases.find((item) => item.caseId === 'case-start');
+  const actual = JSON.parse(readFileSync(join(f.repo, entry.evidenceRef.path), 'utf8'));
+  // 每次改写后重新绑定真实摘要，确认失败来自关卡遗漏，而非文件版本失效。
+  for (const ids of [undefined, ['01', '02'], ['03', '04'], ['04', '03', '01', '02']]) {
+    actual.production.levelIds = ids;
+    entry.evidenceRef = f.write(entry.evidenceRef.path, actual);
+    f.work.integrationEvidenceRef = f.write('evidence/final/result.json', f.evidence);
+    if (ids?.length === 4) assert.doesNotThrow(() => validateFinalIntegration(f.repo, f.work, f.inspect));
+    else assert.throws(() => validateFinalIntegration(f.repo, f.work, f.inspect), /关卡/);
+  }
+});
 
 test('最终游戏场景与 App 页面必须覆盖完整总范围及当前版本用例', (t) => {
   for (const app of [false, true]) {
@@ -461,4 +590,12 @@ test('公开 schema 认可实际范围与批次覆盖，拒绝未知字段', (t)
   assert.equal(scope(f.scope), true, JSON.stringify(scope.errors));
   assert.equal(coverage(f.coverage), true, JSON.stringify(coverage.errors));
   assert.equal(scope({ ...f.scope, misspelled: true }), false);
+  const game = fixture(t, { levels: true });
+  game.coverage.cases[0].levelIds = ['01', '02'];
+  assert.equal(scope(game.scope), true, JSON.stringify(scope.errors));
+  assert.equal(coverage(game.coverage), true, JSON.stringify(coverage.errors));
+  game.scope.batches[0].levelContent.levelIds = [];
+  game.coverage.cases[0].levelIds.push('02');
+  assert.equal(scope(game.scope), false);
+  assert.equal(coverage(game.coverage), false);
 });

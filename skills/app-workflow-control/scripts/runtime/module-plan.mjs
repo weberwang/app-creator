@@ -7,6 +7,7 @@ import { validateLevelAssemblyPlan } from './level-assembly.mjs';
 import { assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertModuleGlobalData } from './foundation-data.mjs';
+import { assertGameModuleStates } from './game-visible-states.mjs';
 
 // 二维要素独立登记并沿用现有验收字段，避免只靠流程或状态名称推断画面内容。
 const kinds = ['element', 'function', 'state', 'step', 'transition', 'progress'];
@@ -46,6 +47,8 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
   for (const kind of ['function', 'state', 'step']) {
     if (!plan.entries.some((entry) => entry.kind === kind)) throw new WorkflowError(`V1 模块方案必须登记 ${kind}`);
   }
+  // 在冻结及首次出稿前排除只靠故障才能到达的分支，历史快照仍按原始身份读取。
+  if (!historical && ['V1', 'V2'].includes(work.visual.stage)) assertGameModuleStates(repo, work, plan.entries);
   const production = validateProductionScope(repo, work);
   if (production) assertProductionPlanCoverage(repo, work, entries, production);
   // 规则和数据层在 V1 冻结时核对，后续阶段按已冻结的方案身份验收。

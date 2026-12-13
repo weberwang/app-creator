@@ -1,5 +1,5 @@
 name = "level_designer_3d"
-description = "在编辑器搭建三维场景、白模与动线。"
+description = "在编辑器搭建正式三维场景与动线，按风险验证灰模。"
 model = "gpt-6.3-astra"
 model_reasoning_effort = "xhigh"
 

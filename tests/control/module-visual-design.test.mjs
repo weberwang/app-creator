@@ -149,6 +149,26 @@ test('三维场景独立二维稿需要拆解确认，共用 HUD 稿和机位预
   assert.doesNotThrow(check);
 });
 
+test('全局候选原图和改名副本均不能作为玩法主稿或进度稿，即使已确认整套模块稿', (t) => {
+  const f = fixture(t);
+  const copy = f.write('global-progress.png', '已确认进度稿');
+  const original = f.write('global-style.png', '独立全局美术参考');
+  /** 保持 V1 覆盖与确认链有效，只改变阶段 4 的候选集合。 */
+  function check(chosen, alternate = original) {
+    f.design.baselineRef = f.work.globalVisualBaselineRef = f.write('baseline.json', {
+      selectedCandidateId: 'chosen', candidates: [{ candidateId: 'chosen', path: chosen.path },
+        { candidateId: 'alternate', path: alternate.path }],
+      selectionReviewRef: f.write('selection.json', { targetRef: chosen.path, targetSha256: chosen.sha256 }),
+    });
+    f.confirm();
+    assertModuleVisualDesign(f.repo, f.work, f.plan);
+  }
+  assert.throws(() => check(f.main), /阶段 4 全局稿仅作美术参考/);
+  assert.throws(() => check(copy), /阶段 4 全局稿仅作美术参考/);
+  assert.throws(() => check(original, copy), /阶段 4 全局稿仅作美术参考/);
+  assert.doesNotThrow(() => check(original, f.write('other.png', '其他风格')));
+});
+
 test('同一张确认稿可覆盖多个条目，每条冻结流程仍须单独绑定', (t) => {
   const f = fixture(t);
   f.plan.rules.flows.push({ id: 'retry-flow' });
@@ -286,6 +306,18 @@ function worldFixture(t, withHud = false) {
   f.confirm();
   return f;
 }
+
+test('无图三维方向允许复用，常驻 HUD 仍不得照搬全局图片基线', (t) => {
+  const f = worldFixture(t, true);
+  const hud = f.work.visual.hud;
+  f.design.baselineRef = f.work.globalVisualBaselineRef = f.write('world-baseline.json', {
+    designRoute: 'world-3d', directionRef: f.main,
+  });
+  f.confirm();
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+  hud.globalVisualBaselineRef = f.write('hud-baseline.json', { candidates: [{ path: hud.targets[0].referenceTarget.path }] });
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /阶段 4 全局稿/);
+});
 
 test('三维场景的非 HUD 二维内容可独立出稿，无需机位预览', (t) => {
   const f = worldFixture(t, true);

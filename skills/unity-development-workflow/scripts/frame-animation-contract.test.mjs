@@ -27,6 +27,38 @@ function fixture() {
   return { plan, report };
 }
 
+test("Unity 序列帧模板、检查请求和实测报告统一使用 Animancer Pro 登记的片段", () => {
+  const { plan, report } = fixture();
+  const request = JSON.parse(readFileSync(new URL("../templates/resource-handoff-inspection.json", import.meta.url), "utf8"));
+  const planSchema = JSON.parse(readFileSync(new URL("../schemas/frame-animation-handoff.schema.json", import.meta.url), "utf8"));
+  const inspectionSchema = JSON.parse(readFileSync(new URL("../schemas/resource-handoff-inspection.schema.json", import.meta.url), "utf8"));
+  const expected = "NamedAnimancerComponent";
+  assert.equal(request.animations[0].consumerComponent, expected);
+  assert.equal(plan.animations[0].consumer.componentType, expected);
+  assert.equal(planSchema.properties.animations.items.properties.consumer.properties.componentType.const, expected);
+  assert.equal(inspectionSchema.properties.animations.items.properties.consumerComponent.const, expected);
+  assert.equal(inspectionSchema.$defs.animation.properties.consumer.properties.componentType.const, expected);
+  assert.deepEqual(validateFrameAnimationHandoff(plan, report), []);
+});
+
+test("消费者类型相互匹配也不能绕过 Animancer Pro 登记、片段引用或绑定核验", () => {
+  for (const driver of ["Animator", "Animation", "AnimancerComponent", "Animancer.NamedAnimancerComponent"]) {
+    const { plan, report } = fixture();
+    plan.animations[0].consumer.componentType = driver;
+    report.animations[0].consumer.componentType = driver;
+    const errors = validateFrameAnimationHandoff(plan, report);
+    assert(errors.some((error) => /计划动作.*NamedAnimancerComponent/.test(error)));
+    assert(errors.some((error) => /实测动作.*NamedAnimancerComponent/.test(error)));
+  }
+  const { plan, report } = fixture();
+  const consumer = report.animations[0].consumer;
+  consumer.referencesClip = false;
+  assert.match(validateFrameAnimationHandoff(plan, report).join("\n"), /没有实际引用该 Clip/);
+  consumer.referencesClip = true;
+  consumer.bindingResolved = false;
+  assert.match(validateFrameAnimationHandoff(plan, report).join("\n"), /bindingPath 未解析/);
+});
+
 test("Unity Sprite 帧序列交接允许 24 FPS，计划或实际播放超限均被拒绝", () => {
   const { plan, report } = fixture();
   assert.deepEqual(validateFrameAnimationHandoff(plan, report), []);

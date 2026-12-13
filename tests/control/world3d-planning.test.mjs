@@ -9,11 +9,11 @@ import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { prepareWorld3DStage } from './world3d-completed-fixture.mjs';
 import { attachWorld3DPhase } from './world3d-fixture.mjs';
 
-/** 以正式 Unity 场景路径承载白模，V5 规划沿用同一场景而非复制运行世界。 */
+/** 以正式 Unity 场景路径承载灰模，V5 规划沿用同一场景而非复制运行世界。 */
 async function planningFixture(t) {
   return prepareWorld3DStage(t, 'V5', { beforeEngineering: ({ fixture, work, stage }) => {
     if (stage !== 'V1') return;
-    const blockoutRef = fixture.write('Assets/Scenes/world.unity', '合成白模场景');
+    const blockoutRef = fixture.write('Assets/Scenes/world.unity', '合成灰模场景');
     fixture.run = { ...fixture.run, sceneRef: blockoutRef };
     const blockoutRunRef = fixture.write(`${work.evidenceRoot}/blockout-run.json`, fixture.run);
     fixture.contract = { ...fixture.contract, blockoutRef, blockoutRunRef };

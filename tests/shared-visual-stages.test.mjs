@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import YAML from '../skills/app-skill-runtime/yaml.mjs';
 import { validateDisplayLayerPlanning } from '../skills/app-domain-toolkit/scripts/visual/display-layer-planning-contract.mjs';
 import { requiresVisualFileGate } from '../skills/app-domain-toolkit/scripts/visual/visual-file-gate.mjs';
 import { earliestVisualReturnStage } from '../skills/app-domain-toolkit/scripts/visual/visual-human-review-contract.mjs';
@@ -33,8 +36,9 @@ test('三栈项目模板先验证功能并声明完整 V1–V5', async () => {
     const design = templates.CORE_TEMPLATES['visual-design.md'];
     const tdd = templates.CORE_TEMPLATES['TDD.md'];
     const assets = templates.OPTIONAL_TEMPLATES.assets['asset-license-register.md'];
-    // 世界场景按实际维度验证，UI 不因项目使用 3D 而被强制增加白模步骤。
-    assert.match(design, /3D 世界先白模，2D／UI 原型按需；世界场景先完成整体空间人工确认，纯 UI 沿原流程/);
+    // 世界场景按空间风险选用灰模，不给纯界面增加空间确认要求。
+    assert.match(design, /3D 世界默认直接制作正式场景，按空间风险选用灰模，2D／UI 原型按需；世界场景先完成整体空间人工确认，纯 UI 沿原流程/);
+    assert.match(tdd, /低风险直接制作正式场景，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行/);
     assert.match(tdd, /世界场景在整体空间人工确认后进入正式生产，纯 UI 沿原流程/);
     assert.doesNotMatch(design, /UI 原型按需）→ 本批整体空间人工确认/);
     assert.doesNotMatch(tdd, /不得注册正式入口或实现正式场景功能/);
@@ -42,6 +46,30 @@ test('三栈项目模板先验证功能并声明完整 V1–V5', async () => {
     const manifest = JSON.parse(templates.OPTIONAL_TEMPLATES.assets['visual-assets.json']);
     assert.deepEqual(Object.keys(manifest.visualStageEvidenceRefs).sort(), ['V3', 'V4', 'V5']);
   }
+});
+
+test('Unity 正式场景报告允许直接制作，已使用的灰模仍需通过验证', () => {
+  const root = new URL('../skills/unity-development-workflow/', import.meta.url);
+  const ajv = new Ajv2020({ strict: false });
+  addFormats(ajv);
+  ajv.addSchema(JSON.parse(readFileSync(new URL('schemas/common.schema.json', root), 'utf8')));
+  const validate = ajv.compile(JSON.parse(readFileSync(new URL('schemas/scene-report.schema.json', root), 'utf8')));
+  const report = YAML.parse(readFileSync(new URL('templates/scene-report.yaml', root), 'utf8'));
+  assert.equal(Object.hasOwn(report, 'greybox'), false);
+  report.reportPurpose = 'SCENE_COMPLETION';
+  report.status = 'PASS';
+  // 固定其余验收结果，只改变灰模的适用性和证据。
+  for (const key of ['gameVisual', 'implementation', 'uiVisual', 'editorComparison', 'tests', 'performance']) {
+    report[key].status = 'PASS';
+    report[key].evidence = [{ type: 'test-report', path: `Artifacts/${key}.json` }];
+  }
+  assert.equal(validate(report), true, JSON.stringify(validate.errors));
+  report.greybox = { id: 'scene.greybox', status: 'NOT_RUN', evidence: [] };
+  assert.equal(validate(report), false);
+  report.greybox.status = 'PASS';
+  assert.equal(validate(report), false);
+  report.greybox.evidence.push({ type: 'test-report', path: 'Artifacts/greybox.json' });
+  assert.equal(validate(report), true, JSON.stringify(validate.errors));
 });
 
 test('游戏项目初始化预留三张风格草图，选择证据草稿版本与领域合同一致', async () => {

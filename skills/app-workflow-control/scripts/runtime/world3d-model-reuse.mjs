@@ -48,7 +48,7 @@ function modelDefinitions(spec) {
   })).sort((left, right) => String(left.assetId).localeCompare(String(right.assetId)));
 }
 
-/** 高风险首件复用还要求当前白模及空间事实处于相同验证条件。 */
+/** 高风险首件复用还要求当前灰模及空间事实处于相同验证条件。 */
 function spatialFacts(repo, ref) {
   const { schemaVersion, workItemId, projectId, stack, objectId, candidateId, ...facts } = frozenJson(repo, ref, '空间规格');
   return { ...facts, scopeIds: [...facts.scopeIds].sort(), regions: [...facts.regions].sort((left, right) => left.id.localeCompare(right.id)) };
@@ -107,7 +107,7 @@ function inspectReuse(repo, work) {
     if (firstItem.productionRisk !== 'high' && !hasLegacySample) throw new WorkflowError('模型复用：来源未通过高风险首件验证');
     if (firstItem.blockoutRef?.sha256 !== contract.blockoutRef?.sha256
       || !isDeepStrictEqual(spatialFacts(repo, firstItem.spatialSpecRef), spatialFacts(repo, contract.spatialSpecRef))) {
-      throw new WorkflowError('模型复用：高风险首件的白模或空间条件已变化');
+      throw new WorkflowError('模型复用：高风险首件的灰模或空间条件已变化');
     }
   }
   const currentSpec = frozenJson(repo, contract.modelSpecRef, '当前模型规格');

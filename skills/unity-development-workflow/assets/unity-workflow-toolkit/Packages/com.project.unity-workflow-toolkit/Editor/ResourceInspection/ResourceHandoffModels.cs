@@ -47,7 +47,7 @@ namespace Project.UnityWorkflow.ResourceInspection
         /// <summary>项目内消费该动画的 Prefab 路径。</summary>
         public string consumerPrefabPath = string.Empty;
 
-        /// <summary>实际消费者组件类型，只允许 Animator 或 Animation。</summary>
+        /// <summary>序列帧播放组件类型，固定为 Animancer Pro 的 NamedAnimancerComponent。</summary>
         public string consumerComponent = string.Empty;
 
         /// <summary>动画根节点下的相对绑定路径；空字符串代表根节点。</summary>

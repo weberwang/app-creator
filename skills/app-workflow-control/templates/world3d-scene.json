@@ -8,6 +8,5 @@
   "candidateId": "replace-with-candidate-id",
   "stage": "V1",
   "scopeIds": ["replace-with-scope-id"],
-  "spatialSpecRef": { "path": "docs/replace-spatial-spec.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
-  "blockoutRef": { "path": "docs/replace-blockout-source.unity", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }
+  "spatialSpecRef": { "path": "docs/replace-spatial-spec.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }
 }

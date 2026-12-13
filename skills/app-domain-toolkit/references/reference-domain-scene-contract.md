@@ -2,7 +2,7 @@
 
 执行公共规则时，同时读取当前技术栈参考中的原生补充和“本栈配套资料”。各段仅适用于标注的技术栈；结构化证据不代替用户对显示效果的人工验收。
 
-各技术栈统一按 V1–V5 推进；V1 先验证功能，3D 世界按[实现分流](game-design-exploration.md#implementation-routes)搭建或复用有效白模，2D 世界和 UI 按需选择占位方式。3D 本批整体场景经人工确认后按[生产交接](game-design-exploration.md#production-handoff)处理模型；V2–V5 依当前合同完成视觉目标、交接、资源导入和运行验收。现有机器字段及图像工件要求按[工具边界](game-design-exploration.md#tooling-boundary)执行，无法满足时保留阻断。
+各技术栈统一按 V1–V5 推进；V1 先验证功能，3D 世界按[实现分流](game-design-exploration.md#implementation-routes)默认直接制作正式场景，按空间风险选用灰模或关键组件验证，2D 世界和 UI 按需选择占位方式。3D 本批整体场景经人工确认后按[生产交接](game-design-exploration.md#production-handoff)处理模型；V2–V5 依当前合同完成视觉目标、交接、资源导入和运行验收。现有机器字段及图像工件要求按[工具边界](game-design-exploration.md#tooling-boundary)执行，无法满足时保留阻断。
 
 ## 结构化 Schema
 

@@ -11,6 +11,7 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { GAME_STACKS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
+import { unitySdkAsyncPackage } from '../../skills/app-skill-runtime/unity-sdk-async.mjs';
 
 const qualityDimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'];
 
@@ -46,6 +47,13 @@ export async function readWork(repo, workPath) {
 /** 写出机器可读记录，自动建立项目内父目录。 */
 export async function putJson(repo, path, value) {
   return put(repo, path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** 仅在模拟完整 Unity 基础工程的临时项目中提供必备依赖清单与解析记录。 */
+export async function putUnityDependencyFixture(repo) {
+  const { id, source } = unitySdkAsyncPackage;
+  await putJson(repo, 'Packages/manifest.json', { dependencies: { [id]: source } });
+  await putJson(repo, 'Packages/packages-lock.json', { dependencies: { [id]: { version: source, depth: 0 } } });
 }
 
 /** 提供测试用的真实空清单，由正式阶段迁移负责冻结。 */

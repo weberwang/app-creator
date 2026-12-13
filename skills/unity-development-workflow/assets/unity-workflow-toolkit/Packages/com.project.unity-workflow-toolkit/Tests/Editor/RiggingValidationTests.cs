@@ -2,13 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using Project.UnityWorkflow.Core;
 using Project.UnityWorkflow.Core.Models;
 using Project.UnityWorkflow.RiggingValidation;
 using UnityEditor;
-using UnityEditor.Animations;
 using UnityEditor.U2D.Sprites;
 using UnityEngine;
-using UnityEngine.TestTools;
 using UnityEngine.U2D;
 using UnityEngine.U2D.Animation;
 
@@ -37,7 +36,7 @@ namespace Project.UnityWorkflow.Tests.Rigging
             }
         }
 
-        /// <summary>确认实际导入的蒙皮角色、控制器、片段、事件接收器和兼容变体可通过工程检查。</summary>
+        /// <summary>确认实际导入的蒙皮角色、Animancer Pro 播放器、片段、事件接收器和兼容变体可通过工程检查。</summary>
         [Test]
         public void Validate_CompleteImportedCharacter_PassesEngineeringChecksAndDoesNotModifySources()
         {
@@ -49,6 +48,12 @@ namespace Project.UnityWorkflow.Tests.Rigging
             QualityReportDto report = Validate(CreateRequest());
 
             Assert.That(report.Status, Is.EqualTo("PASS"), FormatChecks(report));
+            Assert.That(assets.Prefab.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+            // 角色动作由玩法主动触发，不能在启用时抢先播放。
+            bool bound = AnimancerPlayback.TryRead(assets.Prefab, out _, out _, out string error, expectedAutoPlay: false);
+            Assert.That(bound, Is.True, error);
+            AssertCheckStatus(report, "animancer-playback", "PASS");
+            AssertCheckStatus(report, "clip-01-animancer-reference", "PASS");
             Assert.That(report.Checks, Is.Not.Empty);
             Assert.That(report.Checks.All(check => check.Status == "PASS"), Is.True, FormatChecks(report));
             QualityCheckDto scope = FindCheck(report, "engineering-only-scope");
@@ -84,7 +89,6 @@ namespace Project.UnityWorkflow.Tests.Rigging
                 "Prefab 只应使用专用 rigging-prefab 类型记录。");
             foreach (string expectedPath in new[]
                      {
-                         assets.ControllerPath,
                          assets.IdleClipPath,
                          assets.ActionClipPath,
                          assets.HitClipPath,
@@ -221,22 +225,22 @@ namespace Project.UnityWorkflow.Tests.Rigging
             AssertAnyFailedCheck(report, id => id.EndsWith("-mesh-topology", StringComparison.Ordinal));
         }
 
-        /// <summary>确认 Controller 未引用请求动作片段时报告绑定失败。</summary>
+        /// <summary>同名、同内容的另一个动画资产不能代替播放器中登记的对象。</summary>
         [Test]
-        public void Validate_ControllerStateWithoutRequestedClip_FailsClipBinding()
+        public void Validate_RegisteredClipHasDifferentIdentity_FailsClipBinding()
         {
-            AnimatorState actionState = assets.Controller.layers[0].stateMachine.states
-                .Select(child => child.state)
-                .Single(state => state.name == "Action");
-            actionState.motion = null;
-            EditorUtility.SetDirty(assets.Controller);
-            AssetDatabase.SaveAssets();
+            string folder = AssetDatabase.CreateFolder(assets.RootPath, "Other");
+            string otherPath = AssetDatabase.GUIDToAssetPath(folder) + "/Action.anim";
+            Assert.That(AssetDatabase.CopyAsset(assets.ActionClipPath, otherPath), Is.True);
+            RiggingValidationRequest request = CreateRequest();
+            request.Clips[1].ClipPath = otherPath;
 
-            QualityReportDto report = Validate(CreateRequest());
+            QualityReportDto report = Validate(request);
 
             AssertFailure(report);
-            AssertAnyFailedCheck(report, id => id.StartsWith("clip-01-", StringComparison.Ordinal) &&
-                id.EndsWith("controller-reference", StringComparison.Ordinal));
+            AssertCheckStatus(report, "animancer-playback", "PASS");
+            AssertCheckStatus(report, "clip-01-resource", "PASS");
+            AssertCheckStatus(report, "clip-01-animancer-reference", "FAIL");
         }
 
         /// <summary>确认缺少必需动画事件的动作片段失败。</summary>
@@ -326,61 +330,34 @@ namespace Project.UnityWorkflow.Tests.Rigging
             AssertCheckStatus(report, "clip-01-events", "PASS");
         }
 
-        /// <summary>确认 Simple1D BlendTree 的 Float 参数缺失或声明为 Trigger 都会失败。</summary>
-        /// <param name="parameterName">BlendTree 实际使用的参数。</param>
-        /// <param name="expectedType">参数若存在时应为 Float；测试夹具故意创建其他类型。</param>
-        [TestCase("MissingBlendWeight", AnimatorControllerParameterType.Float)]
-        [TestCase("Action", AnimatorControllerParameterType.Trigger)]
-        public void Validate_BlendTreeWithMissingOrWrongFloatParameter_FailsControllerGraph(
-            string parameterName,
-            AnimatorControllerParameterType expectedType)
+        /// <summary>只有 Animator 输出而缺少 Animancer Pro 时，仍应检查已绑定的曲线与事件。</summary>
+        [Test]
+        public void Validate_AnimatorWithoutPlayer_FailsPlayback()
         {
-            var blendTree = new BlendTree
-            {
-                name = "ActionBlendTree",
-                blendType = BlendTreeType.Simple1D,
-                blendParameter = parameterName,
-                useAutomaticThresholds = false
-            };
-            blendTree.AddChild(assets.IdleClip, 0f);
-            blendTree.AddChild(assets.ActionClip, 1f);
-            AssetDatabase.AddObjectToAsset(blendTree, assets.Controller);
-            AnimatorState actionState = assets.Controller.layers[0].stateMachine.states
-                .Select(child => child.state)
-                .Single(state => state.name == "Action");
-            actionState.motion = blendTree;
-            EditorUtility.SetDirty(blendTree);
-            EditorUtility.SetDirty(assets.Controller);
-            AssetDatabase.SaveAssets();
-            AssetDatabase.ImportAsset(assets.ControllerPath,
-                ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            MutatePrefab(root => UnityEngine.Object.DestroyImmediate(RiggingTestAssets.GetPlayer(root)));
 
-            AnimatorController persistedController = AssetDatabase.LoadAssetAtPath<AnimatorController>(assets.ControllerPath);
-            AnimatorState persistedAction = persistedController.layers[0].stateMachine.states
-                .Select(child => child.state)
-                .Single(state => state.name == "Action");
-            Assert.That(persistedAction.motion, Is.TypeOf<BlendTree>(), "负例必须是已保存的真实 BlendTree。");
-            AnimatorControllerParameter persistedParameter = persistedController.parameters
-                .SingleOrDefault(parameter => parameter.name == parameterName);
-            if (expectedType == AnimatorControllerParameterType.Trigger)
-            {
-                Assert.That(persistedParameter, Is.Not.Null, "错误类型负例参数需在 Controller 重载后仍然存在。");
-                Assert.That(persistedParameter.type, Is.EqualTo(expectedType));
-            }
-            else
-            {
-                Assert.That(persistedParameter, Is.Null, "缺失参数需在 Controller 重载后仍然缺失。");
-            }
-
-            string expectedControllerError = expectedType == AnimatorControllerParameterType.Trigger
-                ? "BlendTree \"ActionBlendTree\" in state \"Action\" in Controller \"Actor\" uses parameter \"Action\" which is not float type."
-                : "BlendTree \"ActionBlendTree\" in state \"Action\" in Controller \"Actor\" uses parameter \"MissingBlendWeight\" which does not exist.";
-            LogAssert.Expect(LogType.Error, expectedControllerError);
             QualityReportDto report = Validate(CreateRequest());
 
             AssertFailure(report);
-            AssertCheckStatus(report, "controller-transition-parameters", "FAIL");
-            AssertCheckStatus(report, "clip-01-controller-reference", "PASS");
+            AssertCheckStatus(report, "animator-presence", "PASS");
+            AssertCheckStatus(report, "animancer-playback", "FAIL");
+            AssertCheckStatus(report, "clip-01-animancer-reference", "BLOCKED");
+            AssertCheckStatus(report, "clip-01-events", "PASS");
+        }
+
+        /// <summary>播放驱动绑定到同一个输出时必须拒绝，并保留可核实的资源检查结果。</summary>
+        [Test]
+        public void Validate_CompetingPlaybackDriver_FailsPlayback()
+        {
+            var controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(
+                assets.RootPath + "/Competing.controller");
+            MutatePrefab(root => root.GetComponent<Animator>().runtimeAnimatorController = controller);
+
+            QualityReportDto report = Validate(CreateRequest());
+
+            AssertFailure(report);
+            AssertCheckStatus(report, "animancer-playback", "FAIL");
+            AssertCheckStatus(report, "clip-01-resource", "PASS");
         }
 
         /// <summary>确认 Unity 持久化时扩展片段时长以覆盖事件时间，检查器按重导入后的边界接受它。</summary>

@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { moduleDesignInputRefs, moduleDesignTargets } from './module-design-targets.mjs';
+import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
 import { world3dFile } from './world3d-contract.mjs';
 import { withWorld3DFileSnapshots, world3DFileIdentity } from './world3d-file-snapshots.mjs';
@@ -266,6 +267,11 @@ export function assertModuleVisualDesign(repo, work, plan) {
   // 逐目标反查清单，避免确认了额外状态稿却没有交接任何适用项目。
   const unused = designs.filter((candidate) => !usedDesigns.has(candidate));
   if (unused.length) throw new WorkflowError(`V2 已确认的设计稿未登记模块方案用途：${unused.map(({ targetRef }) => targetRef.path).join('、')}`);
+  // 独立核对实际确认的全部目标，防止绕过工坊直接登记清单，或只替换主稿。
+  assertIndependentModuleDrafts(repo, work, [
+    ...designs.flatMap(({ targetRef, designRef }) => [targetRef, designRef]),
+    ...(worldContract ? (design.worldViews ?? []).map((view) => view.designRef) : []),
+  ]);
   return design;
 }
 
@@ -305,7 +311,7 @@ function assertSceneBasisUnchanged(repo, beforeRef, afterRef, fields, label, wor
     if (!sameOptionalRef(repo, before[field], after[field])) throw new WorkflowError(`${label}依据 ${field} 已变化`);
     if (!before[field]) continue;
     if (world && field === 'blockoutRef') {
-      // 仅白模可按冻结字节交接；空间规格、审批和运行记录继续核验原文件。
+      // 仅灰模可按冻结字节交接；空间规格、审批和运行记录继续核验原文件。
       withWorld3DFileSnapshots(repo, world, {}, () => world3dFile(repo, before[field], `${label}依据 ${field}`, world));
     } else productionIdentity(repo, before[field], `${label}依据 ${field}`);
   }

@@ -36,7 +36,7 @@
 | 岗位 | 技能入口 | 交付边界 |
 | --- | --- | --- |
 | 2D 关卡设计 `level_designer_2d` | [2D 关卡设计与制作](../../app-level-design-2d/SKILL.md)、当前引擎技能 | 平面布局与正式入口，标出练习、应用和变化的顺序、可见线索、通行、交互、检查点及失败恢复 |
-| 3D 关卡／场景设计 `level_designer_3d` | `app-3d-scene-workflow`、[关卡与场景方案](../../app-domain-toolkit/references/game-design-exploration.md)、当前引擎技能 | 白模、地标、动线、视线、镜头与碰撞、资产摆位规格。用代表路径检查目标发现、选路和失败恢复 |
+| 3D 关卡／场景设计 `level_designer_3d` | `app-3d-scene-workflow`、[关卡与场景方案](../../app-domain-toolkit/references/game-design-exploration.md)、当前引擎技能 | 正式场景布局、地标、动线、视线、镜头与碰撞、资产摆位规格及适用灰模。用代表路径检查目标发现、选路和失败恢复 |
 | 3D 模型 `modeler_3d`、纹理材质 | `app-3d-modeling`、`app-3d-texturing`，按需使用 `app-3d-asset-pipeline` | 版本化模型或可编辑材质源、正式导出、轴向、UV、材质槽、消费者、实际镜头中的轮廓与交互线索及碰撞参考 |
 | 2D 绑定 `rigger_2d`、3D 绑定 `rigger_3d` | `app-character-rigging`、本栈原生绑定模式，既有 Spine 换皮按需读 `app-spine-reskin` | 骨骼、蒙皮、约束、映射和导出，向动画与运行时交接关键姿态、过渡及打断样例。2D 检查代表尺寸，3D 检查视角、挂点及适用重定向 |
 | 角色动画 `character_animator`、动画导演 | [动作设计与动画](../../app-animation/SKILL.md)、[动画导演与动作指导](../../app-domain-toolkit/references/frame-reference-animation-direction.md) | 可编辑片段或帧序、动作预兆、生效、取消与恢复时点。绑定师负责骨骼与权重，`worker` 接入并核对动作和规则同步 |

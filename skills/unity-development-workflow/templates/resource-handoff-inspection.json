@@ -7,7 +7,7 @@
     "animationId": "coin-idle",
     "clipPath": "Assets/Art/Runtime/Animations/CoinIdle.anim",
     "consumerPrefabPath": "Assets/Art/Runtime/Prefabs/Coin.prefab",
-    "consumerComponent": "Animator",
+    "consumerComponent": "NamedAnimancerComponent",
     "bindingPath": "Visual",
     "componentType": "SpriteRenderer"
   }]

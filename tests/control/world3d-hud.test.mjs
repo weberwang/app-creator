@@ -15,7 +15,7 @@ import { invalidateWorld3DVisual } from '../../skills/app-workflow-control/scrip
 import { validateWorld3DProductionBasis, world3dModelArchiveEvidenceRoot } from '../../skills/app-workflow-control/scripts/runtime/world3d-contract.mjs';
 import { assertFrozenWorldHud, captureWorldHudAssets, collectWorldHudReferences, validateWorldHud, validateWorldHudShape } from '../../skills/app-workflow-control/scripts/runtime/world3d-hud.mjs';
 import { attachWorld3DPhase, attachWorld3DPreflight, createWorld3DFixture } from './world3d-fixture.mjs';
-import { putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
+import { putJson, putUnityDependencyFixture, readWork, submitPassingUnits } from './controller-fixture.mjs';
 import { attachWorldModuleDesign, prepareWorldModule } from './world3d-completed-fixture.mjs';
 import { validManifest } from '../../skills/threejs-game-asset-integration/scripts/visual-manifest-test-fixtures.mjs';
 
@@ -400,6 +400,7 @@ test('3D 样本准备复用 V3 世界前置，不等待尚未存在的 V4 资源
 for (const scenario of ['V5', 'V3', 'firstV2', 'firstV4']) test(`公共控制器完成 3D 世界与 HUD，${scenario} 返工后完成 V5`, async (t) => {
   const returnStage = ['firstV2', 'firstV4'].includes(scenario) ? 'V5' : scenario;
   const f = createWorld3DFixture(t, { stack: 'unity' });
+  await putUnityDependencyFixture(f.repo);
   const created = await initializeWork({ repo: f.repo, args: {
     id: f.context.workItemId, stack: 'unity', type: 'SCENE', objective: '验证世界和 HUD 同宿主闭环',
     'project-id': f.context.projectId, 'object-id': f.context.objectId, 'design-route': 'world-3d',

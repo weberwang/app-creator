@@ -62,7 +62,7 @@
 <a id="mode-cocos-game-production--领域边界"></a>
 #### 领域边界
 
-- 涉及正式 3D 模型时，按[建模工作流接入](./workflow-integration.md)在既有 GDD/场景资源规划中交接模型用途、机位与观看距离、参考尺寸、交互体积、视觉基线、面数/材质/LOD 预算和验收条件；交给建模领域形成可执行规格，不能把灰盒或材质效果当作正式模型完成。贴图、绑定和动画只有明确属于任务范围时才另行安排。
+- 涉及正式 3D 模型时，按[建模工作流接入](./workflow-integration.md)在既有 GDD/场景资源规划中交接模型用途、机位与观看距离、参考尺寸、交互体积、视觉基线、面数/材质/LOD 预算和验收条件；交给建模领域形成可执行规格，不能把灰模或材质效果当作正式模型完成。贴图、绑定和动画只有明确属于任务范围时才另行安排。
 - [公共策划范围与验收约定](../../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)
 - 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/game-production.md#完整流程)。
 - 全局静态基线、场景方向和高保真证据由控制面统一校验；本领域只提供体验意图、功能事实和范围，不用文字或根摘要替代机器证据。

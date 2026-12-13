@@ -17,6 +17,8 @@
 
 把 [C# 示例](../templates/bridges/FeedbackBridge.cs)按项目约定放入仅开发构建使用的程序集。已验证的 JSON 原文以本地开发资源输入构造器，类型参数使用项目既有的事件数据。`Current`、`Select`、`Fire`、`Rollback`、`Dispose` 是对应操作。
 
+Unity 程序缓动统一使用 DOTween，动画片段与动作混合由 Animancer Pro 驱动。缩放通道可将 [DOTween 缩放示例](../templates/bridges/DOTweenScaleFeedback.cs) 与桥一起放入能引用 `DG.Tweening` 的开发程序集。挂到独立表现子节点后调用 `Bind(jsonA, jsonB)`，用 `Select("B")` 切换，`Select("A")` 回退。事件触发时调用 `Play(unscaledTime, reduceMotion)`，根据暂停策略和减少动态效果偏好传值。示例用原缩放乘以 `scale`，再按 `decayMs` 和 `easing` 回到原值。连续触发先复位，关闭或回池时停止。
+
 在已有命中或 UI 反馈消费者中使用参数，订阅原有确认事件。调用方缓存 `Fire` 返回的 `Action` 并在完成、禁用和销毁时调用，随后在组件销毁时释放桥。相机效果接已有 Cinemachine 所有者；不要直接重置镜头位姿。为每个通道明确使用缩放或非缩放时间，暂停时如何处理由现有规则决定。桥不改 `Time.timeScale`，顿帧若影响玩法由玩法拥有者明确批准并执行。
 
 ## Cocos Creator

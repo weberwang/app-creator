@@ -260,7 +260,6 @@ namespace Project.UnityWorkflow.ResourceInspection
             {
                 prefabPath = request.consumerPrefabPath,
                 prefabGuid = null,
-                componentType = request.consumerComponent,
                 referencesClip = false,
                 bindingResolved = false
             };
@@ -284,24 +283,27 @@ namespace Project.UnityWorkflow.ResourceInspection
 
             try
             {
-                // 直接读取 AssetDatabase 返回的持久对象，避免加载 Prefab Contents 触发 ExecuteAlways 生命周期。
-                if (!TryFindUniqueConsumer(prefabAsset, request.consumerComponent, out Component component))
+                if (!string.Equals(request.consumerComponent, AnimancerPlayback.ComponentName, StringComparison.Ordinal))
                 {
-                    error = "Prefab 中没有唯一的指定 Animator 或 Animation 组件。";
+                    error = $"序列帧消费者必须为 Animancer Pro 的 {AnimancerPlayback.ComponentName}。";
                     return consumer;
                 }
 
-                bool expectsLegacyClip = component is Animation;
-                if (clip.legacy != expectsLegacyClip)
+                if (clip.legacy)
                 {
-                    error = expectsLegacyClip
-                        ? "Legacy Animation 消费者只能引用 legacy AnimationClip。"
-                        : "Animator Controller 消费者不能引用 legacy AnimationClip。";
+                    error = "Animancer Pro 不能引用 legacy AnimationClip。";
                     return consumer;
                 }
 
-                consumer.referencesClip = ConsumerReferencesClip(component, clip);
-                if (!TryResolveBinding(component.transform, request.bindingPath, out Transform target) ||
+                // 只读持久 Prefab，避免实例化触发 ExecuteAlways。仅在读回真实组件后报告类型。
+                if (!AnimancerPlayback.TryRead(prefabAsset, out Animator animator, out AnimationClip[] clips, out error))
+                {
+                    return consumer;
+                }
+
+                consumer.componentType = AnimancerPlayback.ComponentName;
+                consumer.referencesClip = clips.Any(candidate => candidate == clip);
+                if (!TryResolveBinding(animator.transform, request.bindingPath, out Transform target) ||
                     !HasUniqueRenderer(target, request.componentType))
                 {
                     error = "Prefab 动画根下不存在唯一的指定 SpriteRenderer 或 Image 绑定目标。";
@@ -322,68 +324,8 @@ namespace Project.UnityWorkflow.ResourceInspection
             return consumer;
         }
 
-        /// <summary>确认 Prefab 中只存在一个请求的 Animator 或 Animation 组件。</summary>
-        /// <param name="root">AssetDatabase 返回的持久 Prefab 根对象。</param>
-        /// <param name="componentType">Animator 或 Animation。</param>
-        /// <param name="component">找到的唯一组件。</param>
-        /// <returns>组件类型合法且唯一时为 true。</returns>
-        private static bool TryFindUniqueConsumer(GameObject root, string componentType, out Component component)
-        {
-            component = null;
-            if (string.Equals(componentType, "Animator", StringComparison.Ordinal))
-            {
-                Animator[] matches = root.GetComponentsInChildren<Animator>(true);
-                if (matches.Length != 1)
-                {
-                    return false;
-                }
-
-                component = matches[0];
-                return true;
-            }
-
-            if (string.Equals(componentType, "Animation", StringComparison.Ordinal))
-            {
-                Animation[] matches = root.GetComponentsInChildren<Animation>(true);
-                if (matches.Length != 1)
-                {
-                    return false;
-                }
-
-                component = matches[0];
-                return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>读取 Animator Controller 或 Animation State 中实际引用的 Clip 对象。</summary>
-        /// <param name="consumer">Prefab 中唯一消费者组件。</param>
-        /// <param name="clip">请求的实际 AnimationClip 对象。</param>
-        /// <returns>消费者配置包含同一个对象引用时为 true。</returns>
-        private static bool ConsumerReferencesClip(Component consumer, AnimationClip clip)
-        {
-            if (consumer is Animator animator)
-            {
-                return animator.runtimeAnimatorController != null &&
-                       animator.runtimeAnimatorController.animationClips.Any(candidate => candidate == clip);
-            }
-
-            if (consumer is Animation animation)
-            {
-                // 组件重载仅查询 Legacy Animation Player；GameObject 重载还会合并其它 IAnimationClipSource。
-#pragma warning disable CS0618
-                AnimationClip[] referencedClips = AnimationUtility.GetAnimationClips(animation);
-#pragma warning restore CS0618
-                return referencedClips
-                    .Any(candidate => candidate == clip);
-            }
-
-            return false;
-        }
-
         /// <summary>按 Unity 动画根和相对路径唯一解析绑定 Transform。</summary>
-        /// <param name="root">Animator 或 Animation 所在根节点。</param>
+        /// <param name="root">Animancer 实际驱动的 Animator 所在根节点。</param>
         /// <param name="bindingPath">相对路径；空字符串表示根节点自身。</param>
         /// <param name="target">成功解析到的唯一 Transform。</param>
         /// <returns>每一级层级名称都唯一且存在时为 true。</returns>

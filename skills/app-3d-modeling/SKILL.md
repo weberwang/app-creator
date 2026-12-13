@@ -13,7 +13,7 @@ description: "把三维对象需求转成可控几何、清楚层级、目标面
 
 同一模型批次由同一负责人完成制作与返修，制作会话、可编辑源、导出路径和正式引擎场景分别明确唯一写者。需要协作时按[协作与交接](../app-creator-workflow/references/handoffs.md)明确规格、允许修改的范围和引擎接入责任。
 
-3D 世界白模、空间方案和方向确认后的正式模型任务，按[生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)评估本批结构、材质和接入风险。低风险批次正常制作并导入，高风险批次先在目标引擎验证首件或复用有效证据，再启动依赖它的批量制作。独立模型和不改变空间的局部修订沿用自身范围，不重建整场景。
+3D 世界空间方案和方向确认后的正式模型任务，按[生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)评估本批结构、材质和接入风险。低风险批次正常制作并导入，高风险批次先在目标引擎验证首件或复用有效证据，再启动依赖它的批量制作。独立模型和不改变空间的局部修订沿用自身范围，不重建整场景。
 
 整体制作或模块／组团制作按[场景制作单元](../app-domain-toolkit/references/game-design-exploration.md#scene-production-units)选择。按当前栈原生规范组织可编辑源及交付单元。Roblox 的原生 Part／Model 按 Studio 流程制作，外部网格按下节选路。
 

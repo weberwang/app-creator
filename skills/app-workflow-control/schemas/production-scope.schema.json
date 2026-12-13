@@ -41,6 +41,32 @@
     "step": {"type": "object", "additionalProperties": false, "required": ["stepId", "objectIds", "stateIds", "precondition", "action", "expectedResult", "caseId"], "properties": {"stepId": {"$ref": "#/$defs/text"}, "objectIds": {"$ref": "#/$defs/ids"}, "stateIds": {"$ref": "#/$defs/ids"}, "precondition": {"$ref": "#/$defs/text"}, "action": {"$ref": "#/$defs/text"}, "expectedResult": {"$ref": "#/$defs/text"}, "caseId": {"$ref": "#/$defs/text"}}},
     "transition": {"type": "object", "additionalProperties": false, "required": ["transitionId", "fromStateId", "toStateId", "trigger", "expectedResult", "caseId"], "properties": {"transitionId": {"$ref": "#/$defs/text"}, "fromStateId": {"$ref": "#/$defs/text"}, "toStateId": {"$ref": "#/$defs/text"}, "trigger": {"$ref": "#/$defs/text"}, "expectedResult": {"$ref": "#/$defs/text"}, "caseId": {"$ref": "#/$defs/text"}}},
     "path": {"type": "object", "additionalProperties": false, "required": ["pathId", "stepIds", "caseId"], "properties": {"pathId": {"$ref": "#/$defs/text"}, "stepIds": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}, "caseId": {"$ref": "#/$defs/text"}}},
-    "batch": {"type": "object", "additionalProperties": false, "required": ["batchId", "objectIds", "stepIds", "transitionIds"], "properties": {"batchId": {"$ref": "#/$defs/text"}, "objectIds": {"$ref": "#/$defs/ids"}, "stepIds": {"$ref": "#/$defs/optionalIds"}, "transitionIds": {"$ref": "#/$defs/optionalIds"}, "pathIds": {"$ref": "#/$defs/optionalIds"}, "dependsOn": {"$ref": "#/$defs/optionalIds"}}}
+    "levelContent": {
+      "description": "闯关游戏的首批、纯数据扩关或场景增量，关联已有的实际验收用例。",
+      "type": "object", "additionalProperties": false, "required": ["kind", "mode", "caseId", "levelIds"],
+      "properties": {
+        "kind": {"enum": ["first", "content", "scene"]},
+        "mode": {"enum": ["configured", "generated", "bespoke", "mixed"]},
+        "caseId": {"$ref": "#/$defs/text"},
+        "levelIds": {"$ref": "#/$defs/ids"}
+      },
+      "if": {"properties": {"kind": {"const": "content"}}},
+      "then": {"properties": {"mode": {"not": {"const": "bespoke"}}}}
+    },
+    "batch": {
+      "type": "object", "additionalProperties": false, "required": ["batchId", "objectIds", "stepIds", "transitionIds"],
+      "properties": {
+        "batchId": {"$ref": "#/$defs/text"}, "objectIds": {"$ref": "#/$defs/ids"},
+        "stepIds": {"$ref": "#/$defs/optionalIds"}, "transitionIds": {"$ref": "#/$defs/optionalIds"},
+        "pathIds": {"$ref": "#/$defs/optionalIds"}, "dependsOn": {"$ref": "#/$defs/optionalIds"},
+        "levelContent": {"$ref": "#/$defs/levelContent"}
+      },
+      "if": {"required": ["levelContent"]},
+      "then": {
+        "properties": {"objectIds": {"maxItems": 1}},
+        "if": {"properties": {"levelContent": {"properties": {"kind": {"enum": ["scene", "content"]}}}}},
+        "then": {"required": ["dependsOn"], "properties": {"dependsOn": {"$ref": "#/$defs/ids"}}}
+      }
+    }
   }
 }

@@ -43,6 +43,8 @@ export function invalidateWorld3DEvidence(repo, work, invalidatedRefs, earliestS
   // 依据链已在上游冻结；不递归 basisRefs，避免 V5 返修误伤空间确认或正式模型。
   // 正式方向返修不重开未受影响的空间审查或确认，真实空间变化仍须回 V1。
   const stages = { blockoutRunRef: 1, reviewRef: 1, spaceApprovalRef: 1, directionApprovalRef: 2, modelSpecRef: 3, sampleRef: 4, formalRunRef: 5, displayApprovalRef: 5 };
+  // 组件试验与灰模运行同属 V1 空间依据，方向返修时继续复用。
+  if (stageNumber === 1 && contract?.spatialSpecRef) mark(historicalJson(repo, contract.spatialSpecRef)?.componentCheckRef);
   for (const [name, stage] of Object.entries(stages)) if (stage >= stageNumber) mark(contract?.[name]);
   if (stageNumber <= 3 && work.visual.modelProductionBasisRef) {
     // 规格返修必须重新冻结 V3，HUD 局部返修只作废 V5 因而保留该依据。
@@ -95,7 +97,7 @@ export function invalidateWorld3DVisual(repo, work, scope, invalidatedRefs) {
   return earliest;
 }
 
-/** 功能快照锁定设计路线，禁止中途把已通过的二维功能改标为三维白模验证。 */
+/** 功能快照锁定设计路线，禁止中途把已通过的二维功能改标为三维灰模验证。 */
 export function assertFunctionDesignRoute(work, snapshot) {
   const source = snapshot.designRoute ?? snapshot.work?.visual?.designRoute;
   if ((source ?? null) !== (work.visual?.designRoute ?? null)) throw new WorkflowError('功能基线设计路线已变化，必须重新验证 V1');

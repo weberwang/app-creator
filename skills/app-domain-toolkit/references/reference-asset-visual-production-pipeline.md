@@ -4,7 +4,7 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-各技术栈统一使用 V1–V5；V1 验证功能，3D 世界按[实现分流](game-design-exploration.md#implementation-routes)搭建或复用有效白模，2D 世界与 UI 按需选择占位方式。3D 本批整体场景经人工确认后按[生产交接](game-design-exploration.md#production-handoff)处理模型；V2–V5 按实际合同完成视觉目标、交接、资源导入和运行验收。公共控制器可显式使用[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)；其他工具的实际能力及受阻阶段按[工具边界](game-design-exploration.md#tooling-boundary)处理。
+各技术栈统一使用 V1–V5；V1 验证功能，3D 世界按[实现分流](game-design-exploration.md#implementation-routes)默认直接制作正式场景，按空间风险选用灰模或关键组件验证，2D 世界与 UI 按需选择占位方式。3D 本批整体场景经人工确认后按[生产交接](game-design-exploration.md#production-handoff)处理模型；V2–V5 按实际合同完成视觉目标、交接、资源导入和运行验收。公共控制器可显式使用[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)；其他工具的实际能力及受阻阶段按[工具边界](game-design-exploration.md#tooling-boundary)处理。
 
 ## 视觉生产管线
 
@@ -70,7 +70,7 @@ F2 的机器出口必须由确定性验证执行，并绑定当前 baseline/diff
 
 > 适用技术栈：cocos、phaser、threejs。
 
-3. V1 确认本批完整模块方案并按风险验证；3D 世界按[实现分流](game-design-exploration.md#implementation-routes)搭建或复用有效白模；2D 世界与 UI 使用平面布局和正式实现验证。
+3. V1 确认本批完整模块方案并按风险验证；3D 世界按[实现分流](game-design-exploration.md#implementation-routes)默认直接制作正式场景，按空间风险选用灰模或关键组件验证；2D 世界与 UI 使用平面布局和正式实现验证。
 
 > 适用技术栈：cocos、phaser、threejs。
 

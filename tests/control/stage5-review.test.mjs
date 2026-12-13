@@ -359,6 +359,28 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
   await assert.rejects(call('show_workflow_evidence_review', characterArgs), /包含角色/);
 });
 
+test('V2 正式稿送审拒绝阶段 4 原图和分组中的副本，允许独立稿', async (t) => {
+  const { repo, work, workPath, manifest, call, save } = await setup(t, { type: 'SCENE', stack: 'cocos' });
+  const data = syntheticDesignPng('全局代表稿');
+  const path = await put(repo, 'approval/style.png', data);
+  const copy = await put(repo, 'approval/renamed.png', data);
+  const baseline = await putJson(repo, 'approval/global.json', { candidates: [{ candidateId: 'style', path }] });
+  work.globalVisualBaselineRef = await frozenReview(repo, baseline);
+  work.visual.stage = 'V2';
+  await putJson(repo, workPath, work);
+  const card = { stage: 'V2', kind: 'formal-design' };
+  const item = { id: 'play', title: '游玩中', image: await frozenReview(repo, path) };
+  await save({ ...card, items: [item] });
+  await assert.rejects(call('show_stage5_review'), /阶段 4 全局稿/);
+  item.image = manifest.items[0].image;
+  await save({ ...card, items: [{ ...item, children: [
+    { id: 'full', title: '满载', artifacts: [await frozenReview(repo, copy)] },
+  ] }] });
+  await assert.rejects(call('show_stage5_review'), /阶段 4 全局稿/);
+  await save({ ...card, items: [item] });
+  assert.equal((await call('show_stage5_review')).kind, 'formal-design');
+});
+
 test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效', async (t) => {
   const { repo, work, workPath, reportPath, manifest, image, call, save } = await setup(t);
   await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });

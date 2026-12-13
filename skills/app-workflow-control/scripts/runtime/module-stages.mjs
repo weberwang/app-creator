@@ -4,7 +4,7 @@ import { readModulePlan, samePlanRef } from './module-plan.mjs';
 import { assertFoundationVisual } from './foundation-visual.mjs';
 import { assertModuleDraftUnchanged, assertModuleVisualDesign } from './module-visual-design.mjs';
 import { assertFunctionSnapshotFiles } from './function-baseline-files.mjs';
-import { freezeWorld3DModuleBlockout, isWorld3D, world3dModelArchiveEvidenceRoot } from './world3d-contract.mjs';
+import { freezeWorld3DModuleSpace, isWorld3D, world3dModelArchiveEvidenceRoot } from './world3d-contract.mjs';
 import { assertFrozenWorldHud, captureWorldHudAssets, isWorldHudReturn } from './world3d-hud.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { validateVisualResearch } from './visual-research.mjs';
@@ -67,7 +67,7 @@ export async function freezeModulePlan(repo, work, fileDigest) {
     modulePlanRef: work.visual.modulePlanRef,
     ...(work.visual.designRoute === 'world-3d' && {
       world3dHudScopeIds: work.visual.hud?.scopeIds ?? null,
-      ...freezeWorld3DModuleBlockout(repo, work),
+      ...freezeWorld3DModuleSpace(repo, work),
     }),
   });
   return fileDigest(repo, path);

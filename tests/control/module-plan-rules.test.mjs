@@ -68,6 +68,47 @@ function fixture(t) {
   return { work, plan, entry, freeze, read };
 }
 
+// 图上可达并不能证明玩家在正常流程中会遇到该状态。
+test('游戏 V1 冻结时拦截工程故障分支，工程验收仍可注入同一故障', (t) => {
+  const f = fixture(t);
+  Object.assign(f.work, { stack: 'unity', workItemType: 'SCENE' });
+  const state = f.plan.entries.find(({ id }) => id === 'active');
+  const edge = f.plan.entries.find(({ id }) => id === 'start');
+  state.description = '正在读取档案';
+  state.acceptance = '模拟存档损坏和本地文件读取失败，验证原件保留';
+  assert.doesNotThrow(f.read);
+  edge.trigger = '城区加载失败';
+  assert.throws(f.read, /工程故障/);
+  edge.trigger = '执行有效操作';
+  for (const label of ['无法读取档案', '本地文件读取失败', '配置文件缺失', '配置错误', '资源损坏', '场景加载失败']) {
+    state.description = label;
+    assert.throws(f.read, /工程故障/);
+  }
+});
+
+// 引用的原文必须属于当前需求，不能拿技术方案或其他故障的重试要求放行。
+test('游戏恢复交互按冻结的产品原文放行，伪造、错配或过期内容不能放行', (t) => {
+  const f = fixture(t);
+  Object.assign(f.work, { stack: 'phaser', workItemType: 'SCENE' });
+  const state = f.plan.entries.find(({ id }) => id === 'active');
+  const quote = '存档损坏时，玩家可选择备份恢复进度。';
+  const automatic = '存档损坏由系统自动重试。';
+  const requirementsRef = f.freeze('requirements.json', { requirement: quote, automatic });
+  f.work.planningRef = f.freeze('work-plan.json', { systemCoverage: { requirementsRef } });
+  state.description = '存档损坏';
+  state.recoveryRequirement = '存档损坏时可手动重试';
+  assert.throws(f.read, /工程故障/);
+  state.recoveryRequirement = automatic;
+  assert.throws(f.read, /工程故障/);
+  state.recoveryRequirement = quote;
+  assert.doesNotThrow(f.read);
+  state.description = '场景加载失败';
+  assert.throws(f.read, /工程故障/);
+  state.description = '存档损坏';
+  f.freeze('requirements.json', { requirement: '不再显示恢复入口' });
+  assert.throws(f.read, /SHA-256/);
+});
+
 test('V1 缺少任一数据实体的确认或尚有修改和新增时不能冻结', (t) => {
   const f = fixture(t);
   assert.throws(() => f.read(f.plan), /缺少绑定当前模块的实体审阅记录/);

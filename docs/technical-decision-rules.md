@@ -148,7 +148,7 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | F01 | 判 | [规划可重复生产的模块](../skills/app-creator-workflow/references/decision-f.md#decision-f01) | 对照本批代表实例或使用情境，区分稳定规则、内容配置、固定制作源与实际例外。 | 制作期复用、运行时切换和用户自由组合分别判定，不能据样例数量推断全部内容数量。 |
-| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 在目标技术栈跑通最小玩法循环后，在同一模块补齐 GDD 首版范围内的局内机制和适用组合。 | 阶段 2 的 HTML 原型属于产品验证，不替代目标工程的正式实现。 |
+| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整局内方案。闯关游戏规划整版关卡体系，V5 交付正式玩法系统、关卡生产能力和首批正式关卡。 | 最小闭环仅供内部开发和回归，正式工程仍须验收。后续关卡按需分批，纯数据扩关复用有效确认，阶段 7 核对首版全部内容。 |
 | F03 | 判 | [确定 V1 交付边界](../skills/app-creator-workflow/references/decision-f.md#decision-f03) | 依据本批产品范围列出适用机制、功能、状态、流程、步骤、转换、进度及可观察验收。 | 数据归属按实体规则判定，完整正式运行和集成验收在 V5 完成。 |
 | F04 | 验 | [登记功能](../skills/app-creator-workflow/references/decision-f.md#decision-f04) | 为每个条目登记可验证的 acceptance，功能同时写 trigger 和 resolution，状态转换写 trigger。 | 只写控件名或页面名称不能说明行为结果。 |
 | F05 | 验 | [定义流程](../skills/app-creator-workflow/references/decision-f.md#decision-f05) | 每条流程至少关联一个已登记的功能、状态和步骤，核对流程 ID 与条目引用。 | 流程步骤允许重复，其他要求唯一的引用按合同去重。 |
@@ -170,10 +170,10 @@
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
-| G01 | 判 | [选择游戏场景路线](../skills/app-creator-workflow/references/decision-g.md#decision-g01) | 按实际对象选择 world-2d、game-ui 或显式 world-3d，三维场景使用对应空间合同。 | 二维世界无需三维白盒，三维世界中的真实 HUD 仍按自身图片链路处理。 |
+| G01 | 判 | [选择游戏场景路线](../skills/app-creator-workflow/references/decision-g.md#decision-g01) | 按实际对象选择 world-2d、game-ui 或显式 world-3d，三维场景使用对应空间合同。 | 二维世界无需三维灰模，三维世界中的真实 HUD 仍按自身图片链路处理。 |
 | G02 | 判 | [选择应用页面路线](../skills/app-creator-workflow/references/decision-g.md#decision-g02) | Flutter 和 Expo 的 PAGE 默认 figma-app，ESP32 按实际需求选择，纯设计提案明确标记 proposal。 | 交付等级与出图工具分别判定，提案不能冒充工程验收。 |
 | G03 | 审 | [应用确定稿件来源](../skills/app-creator-workflow/references/decision-g.md#decision-g03) | App 默认使用 imagegen，直接采用 Figma 设计时记录用户明确决定、实际范围和来源。 | 设计路线名称本身不能推导稿件由 Figma 制作。 |
-| G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为和全局视觉基线独立形成文字方案及视觉设计。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
+| G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为独立形成文字方案及视觉设计。阶段 4 全局稿仅作美术参考，不能作为正式候选、编辑底稿或模块确认依据。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
 | G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 全部适用要素、功能、状态、流程、步骤、转换及进度登记正式稿和目标引用。 | 多状态核对 displayPlanReviewRef，多个条目可共用一张稿。 |
 | G06 | 验 | [二维场景包含多个目标](../skills/app-creator-workflow/references/decision-g.md#decision-g06) | 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际摘要。 | 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。 |
 | G07 | 审 | [选择 V2 正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | 用 show_app_workshop（review 为 v2_sketch_review） 审阅文字方案和适用状态草图，出稿前执行 check-visual-draft。正式稿再用 show_app_workshop（review 为 stage5_review） 的 formal-design 卡确认。 | 草图通过只允许继续出稿，不能作为正式稿的用户确认。 |
@@ -199,7 +199,7 @@
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
-| H01 | 验 | [申请三维世界路线](../skills/app-creator-workflow/references/decision-h.md#decision-h01) | 确认工作项是五个游戏技术栈中的世界 SCENE，再登记 world-3d 路线和本批空间范围。V1 搭建或复用有效白模，并按空间风险选择运行验证。 | 页面、瞬态显示层和普通游戏界面沿各自路线，不以三维路线跳过门禁。 |
+| H01 | 验 | [申请三维世界路线](../skills/app-creator-workflow/references/decision-h.md#decision-h01) | 确认工作项是五个游戏技术栈中的世界 SCENE，再登记 world-3d 路线和本批空间范围。V1 确认空间方案，默认直接制作正式场景，按空间风险选用灰模或关键组件验证。 | 页面、瞬态显示层和普通游戏界面沿各自路线，不以三维路线跳过门禁。 |
 | H02 | 判 | [三维世界包含 HUD](../skills/app-creator-workflow/references/decision-h.md#decision-h02) | 在同一场景工作项分别登记世界空间和 HUD 的范围、来源与目标，V2 确认各自适用的状态和视口。 | 纯世界无需补造二维目标，世界与 HUD 的最终组合须在 V5 验证。 |
 | H03 | 判 | [确定三维资产单位](../skills/app-creator-workflow/references/decision-h.md#decision-h03) | 按能够独立制作、复用和装配的对象或组团确定稳定 assetId，记录单位、尺寸、轴向、原点、连接与消费接口。 | 同一资产的正视、侧视等参考视图共用一个资产身份，部件编号另作拆解标识。 |
 | H04 | 审 | [确定模型来源](../skills/app-creator-workflow/references/decision-h.md#decision-h04) | 对每个资产核对实际来源，选择已有资产、目标栈原生构件、Meshy 新制或 Blender 直接建模，并记录适用范围和决定依据。 | 新制路线须有用户真实选择，路线选择不自动授权付费、上传或其他外部操作。 |

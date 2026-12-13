@@ -44,4 +44,4 @@ Cocos、Phaser 和 Three.js 的 `visual-manifest` 继续通过源图集 `sprites
 }
 ```
 
-Unity 将导出目录中的编辑器导入器连同图集与清单一起接入项目，生成正式 `Sprite` 子资源、独立 `.anim`、Animator Controller 和播放 Prefab，再执行既有的 [Unity 资源交接读回](../../unity-development-workflow/references/resource-loading-and-frame-handoff.md)。若图集重排导致帧跨页，按实际 GUID + localId 更新交接合同。
+Unity 将导出目录中的编辑器导入器连同图集与清单一起接入项目，生成正式 `Sprite` 子资源、独立 `.anim`、由 Animancer Pro 的 `NamedAnimancerComponent` 驱动的播放 Prefab，再执行既有的 [Unity 资源交接读回](../../unity-development-workflow/references/resource-loading-and-frame-handoff.md)。若图集重排导致帧跨页，按实际 GUID + localId 更新交接合同。

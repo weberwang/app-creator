@@ -431,7 +431,7 @@ test('三维 V2 进入 V3 前分别需要一次审查和人工空间确认', asy
   await putJson(context.repo, context.workPath, work);
   await assert.rejects(advanceVisual({ ...context, workItem: context.workPath, to: 'V2' }), /空间规格\.objectId.*不一致/);
   const run = f.read(v1.blockoutRunRef);
-  run.sceneRef = f.write('src/game/wrong-blockout.ts', '// 测试错误的白模绑定\n');
+  run.sceneRef = f.write('src/game/wrong-blockout.ts', '// 测试错误的灰模绑定\n');
   work.visual.domainEvidenceRef = f.write('spec/v1-wrong-run.json', { ...v1,
     blockoutRunRef: f.write(`${work.evidenceRoot}/wrong-run.json`, run) });
   await putJson(context.repo, context.workPath, work);

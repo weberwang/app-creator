@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { GAME_STACKS } from './constants.mjs';
+import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { validateHumanReview } from './artifacts.mjs';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
 import { assertFormalImageManifestRoute, formalImageGenerationTargets } from './formal-image-route.mjs';
@@ -7,6 +7,7 @@ import { readImageRoutePolicy } from './image-route-policy.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { checkStage4StyleDraft } from './stage4-style-review-tools.mjs';
 import { readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
+import { createGlobalDraftCheck } from './visual-baseline-identity.mjs';
 import { checkVisualDraft, loadWork } from './workflow.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 
@@ -59,17 +60,21 @@ function previousFoundationImage(repo, work) {
 }
 
 /** V2 逐张沿用实际出稿门禁与状态草图，已选 Figma 和三维世界不派发整屏生图。 */
-function moduleDesignTargets(repo, workItemPath, work, policy) {
+function moduleDesignTargets(repo, workItemPath, work, policy, isGlobalDraft) {
   const { visual } = work;
   if (visual.designSource?.kind === 'figma-direct' || visual.designRoute === 'world-3d' || visual.moduleDesignReviewRef) return [];
   checkVisualDraft({ repo, workItem: workItemPath });
   const draft = visual.displayPlanDraftRef;
   const sketches = draft ? readDisplayPlanForReview(repo, work, draft.path).plan.sketches : [];
-  const basis = [visual.modulePlanRef, work.globalVisualBaselineRef, draft, visual.displayPlanReviewRef];
-  if (!sketches.length) return [{ id: 'module-design', label: '模块效果稿', method: policy.designImageMethod, basis }];
+  const common = { method: policy.designImageMethod,
+    basis: [visual.modulePlanRef, work.globalVisualBaselineRef, draft, visual.displayPlanReviewRef],
+    promptFocus: '阶段 4 代表稿仅作全局美术参考，不得直接沿用或照搬构图。依据 V1 全部适用要素、交互、状态和进度独立设计模块稿。区分固定布局与程序化生成的内容，按生成规则核对数量、位置和边界，只绘制当前状态所需的画面。'
+      + (GAME_STACKS.includes(work.stack) ? GAME_VISIBLE_STATE_RULE : '') };
+  if (!sketches.length) return [{ id: 'module-design', label: '模块效果稿', ...common }];
+  // 单张草图也只能从本模块的旧稿继续修订，基线图保留在美术参考依据中。
+  const previous = sketches.length === 1 && visual.referenceTarget;
   return sketches.map(({ id, name, state }) => ({ id: `sketch:${id}`, label: name,
-    method: policy.designImageMethod, basis, sketchId: id, state,
-    ...(sketches.length === 1 && { previous: visual.referenceTarget }) }));
+    ...common, sketchId: id, state, ...(previous && !isGlobalDraft([previous]) && { previous }) }));
 }
 
 /** 正式静态素材来自当前对象的冻结生产合同，逐项沿用已选生图路线。 */
@@ -135,13 +140,15 @@ export function resolveWorkshopImageTargets(repo, { workItemPath, stageId, visua
   }
   const scope = { workItemPath: path, stageId, ...(visualStage && { visualStage }) };
   const policy = readImageRoutePolicy(repo, work);
+  // 同一轮出稿的所有状态和历史候选共用基线比对，避免逐张重复读取全局图。
+  const isGlobalDraft = visualStage === 'V2' ? createGlobalDraftCheck(repo, work) : undefined;
   let targets = [];
   if (stageId === work.stageId && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState) && policy) {
     if (stageId === FOUNDATION_STAGE) targets = foundationTarget(repo, path, work, policy);
     else if (work.visual?.stage === visualStage) targets = visualStage === 'V2'
-      ? moduleDesignTargets(repo, path, work, policy) : productionTargets(repo, work, policy);
+      ? moduleDesignTargets(repo, path, work, policy, isGlobalDraft) : productionTargets(repo, work, policy);
   }
-  return { scope, work, targets: targets.map((target) => ({ ...target, sources: target.basis.filter(Boolean),
+  return { scope, work, isGlobalDraft, targets: targets.map((target) => ({ ...target, sources: target.basis.filter(Boolean),
     basis: createHash('sha256').update(JSON.stringify([work.workItemId, work.projectId, work.stack, work.visual?.candidateId,
       scope, target.id, work.imageRoutesRef, target.basis])).digest('hex') })) };
 }

@@ -41,7 +41,21 @@ async function completedFixture(t, { productionRisk = 'low' } = {}) {
   return fixture;
 }
 
-test('同一路径更新白模后，仅历史上下文可以验证真实 V1 版本', async (t) => {
+test('低空间风险场景不生成灰模即可走完 V5，模型高风险首件与正式运行仍须验证', async (t) => {
+  const fixture = createWorld3DFixture(t, { stack: 'unity', spatialRisk: 'low', productionRisk: 'high' });
+  const { work } = await createCompletedWorld3D(t, { fixture });
+  assert.equal(work.globalState, 'COMPLETE');
+  assert.equal(work.visual.stage, 'V5');
+  assert.equal(fixture.paths.some((path) => path.includes('blockout')), false);
+  const contract = fixture.read(work.visual.domainEvidenceRef);
+  assert.ok(contract.sampleRef?.sha256);
+  assert.equal(fixture.read(contract.formalRunRef).phase, 'formal');
+  // 直接制作只免去灰模步骤，已完成的正式运行证据被改写时仍须阻断。
+  fixture.write(contract.formalRunRef.path, { phase: 'formal' });
+  assert.throws(() => validateWorld3DStage(fixture.repo, work, 'V5', syntheticCallbacks(fixture)), /内容已变化|SHA/);
+});
+
+test('同一路径更新灰模后，仅历史上下文可以验证真实 V1 版本', async (t) => {
   const fixture = createWorld3DFixture(t, { stack: 'unity' });
   stateFixture(fixture);
   await captureWorld3DFileSnapshots(fixture.repo, fixture.work);
@@ -110,9 +124,9 @@ test('另一工作项不能借用当前历史上下文的同路径旧文件', as
   other.workItemId = 'other-work';
   fixture.write(ref.path, '其他工作项的当前场景');
   assert.doesNotThrow(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
-    () => world3dFile(fixture.repo, ref, '本工作项白模', fixture.work)));
+    () => world3dFile(fixture.repo, ref, '本工作项灰模', fixture.work)));
   assert.throws(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
-    () => world3dFile(fixture.repo, ref, '其他工作项白模', other)), /内容已变化/);
+    () => world3dFile(fixture.repo, ref, '其他工作项灰模', other)), /内容已变化/);
 });
 
 test('不能向执行状态注入审批或原始日志快照掩盖历史记录变化', async (t) => {
@@ -200,10 +214,10 @@ test('同一检查链缓存已验证清单，后续独立检查和快照字节�
     delete state.world3dFileSnapshots.V1;
     fixture.write(statePath, state);
     assert.doesNotThrow(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
-      () => world3dFile(fixture.repo, fixture.contract.blockoutRef, '白模', fixture.work)));
+      () => world3dFile(fixture.repo, fixture.contract.blockoutRef, '灰模', fixture.work)));
     writeFileSync(resolve(fixture.repo, snapshotPath), '损坏的快照');
     assert.throws(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
-      () => world3dFile(fixture.repo, fixture.contract.blockoutRef, '白模', fixture.work)), /内容已变化/);
+      () => world3dFile(fixture.repo, fixture.contract.blockoutRef, '灰模', fixture.work)), /内容已变化/);
     writeFileSync(resolve(fixture.repo, snapshotPath), snapshotBytes);
   });
   fixture.work.globalState = 'PASSED';
@@ -223,11 +237,11 @@ test('发布冲突失败后只清理本次临时文件，修复冲突可重试',
   await captureWorld3DFileSnapshots(fixture.repo, fixture.work);
 });
 
-test('V1 模块方案的实现返修保留白模身份并拒绝旧功能基线刷新', async (t) => {
+test('V1 模块方案的实现返修保留灰模身份并拒绝旧功能基线刷新', async (t) => {
   const { repo, workPath, fixture } = await prepareWorld3DStage(t, 'V5');
   let work = await readWork(repo, workPath);
   const original = fixture.read(work.visual.functionBaselineRef);
-  fixture.write(original.world3dBlockoutRefs.blockoutRef.path, '同一白模路径的正式装配');
+  fixture.write(original.world3dBlockoutRefs.blockoutRef.path, '同一灰模路径的正式装配');
   await transitionWork({ repo, workItem: workPath, to: 'RETURN', args: { reason: '局部功能返修', 'affected-scope': 'implementation' } });
   work = await readWork(repo, workPath);
   assert.ok(!work.visual.domainEvidenceRef);
@@ -259,11 +273,11 @@ test('V1 模块方案的实现返修保留白模身份并拒绝旧功能基线�
 
 test('控制器 HUD 返修复用同路径正式装配前的 V4 消费场景快照', async (t) => {
   const options = {
-    /** 模拟白模、消费场景和正式装配先后写入同一场景路径。 */
+    /** 模拟灰模、消费场景和正式装配先后写入同一场景路径。 */
     beforeEngineering: ({ fixture: f, work, stage }) => {
       if (stage === 'V1') {
         const contract = structuredClone(f.contract);
-        const blockoutRef = f.write('Assets/Scenes/shared-world.unity', '同路径的 V1 白模');
+        const blockoutRef = f.write('Assets/Scenes/shared-world.unity', '同路径的 V1 灰模');
         const run = f.read(contract.blockoutRunRef);
         run.sceneRef = blockoutRef;
         Object.assign(contract, { blockoutRef, blockoutRunRef: f.write(`${work.evidenceRoot}/shared-blockout-run.json`, run) });
@@ -359,14 +373,14 @@ test('控制器 HUD 返修复用同路径正式装配前的 V4 消费场景快�
   assert.throws(() => withWorld3DFileSnapshots(repo, work, { stages: ['V4'] }, () => {}), /快照.*内容已变化/);
 });
 
-test('控制器实际阶段流保留同路径白模与正式场景，并允许后批修改而不降低当前验收', async (t) => {
+test('控制器实际阶段流保留同路径灰模与正式场景，并允许后批修改而不降低当前验收', async (t) => {
   const completed = await createCompletedWorld3D(t, {
     v1UnitPaths: ({ fixture }) => [fixture.contract.blockoutRef.path, 'Assets/Scripts/v1-logic.cs'],
-    /** 在真实 V5 执行前模拟场景装配，原白模路径身份保持不变。 */
+    /** 在真实 V5 执行前模拟场景装配，原灰模路径身份保持不变。 */
     beforeEngineering: ({ fixture, work, stage }) => {
       if (stage === 'V1') {
         const contract = structuredClone(fixture.contract);
-        const blockoutRef = fixture.write('Assets/Scenes/world.unity', '同一正式场景的 V1 白模版本');
+        const blockoutRef = fixture.write('Assets/Scenes/world.unity', '同一正式场景的 V1 灰模版本');
         const run = fixture.read(contract.blockoutRunRef);
         run.sceneRef = blockoutRef;
         const blockoutRunRef = fixture.write(`${work.evidenceRoot}/same-scene-blockout-run.json`, run);

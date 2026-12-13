@@ -29,12 +29,12 @@
 | 表演/时间设计 | 基于场景、玩法窗口、相机和操作频率编排准备、主动作、关键姿势、接触、收势、循环或可中断点；这些段落按动作意图选用，不套固定模板。为此动作记录 FPS、范围、关键时间点、循环接点和过渡目标 | 已确认的动画方案与逐动作参数/验收点相符；玩法事件语义和权威规则分开 |
 | Blocking 到精修 | 在实际 Blender Rig 上从关键姿势和重心/节奏关系推进到连续曲线，再按观看尺度检查重心转移、惯性、关节次序、空间路径、剪影、接触和收势。Blocking 仅为制作中间步骤，不作为交付或替代灰盒确认 | 正式 Action 有可读的起势、主表演和收束；关键帧、插值与速度曲线能解释目标动作，不是简单周期摆动 |
 | 步态/接触/物体交互 | 移动按实际速度规划落脚节奏、步幅、承重和支撑/摆动相；检查足部锁定和滑动。握持、碰撞、坐卧、攀爬及道具交接按实际项目需要检查接触点、挂点空间和主体反作用 | 记录场景速度、步频/步幅或接触参照；常速与慢放检查无未解释的足滑、穿插、悬空或接触断开 |
-| 循环/过渡/中断 | 逐 Clip 检查循环首尾姿势、曲线值/斜率和根位移连续；为实际消费者规划过渡条件、可打断区和返回状态。按需要检查对象池重用、Animator 重入、角色并行实例不共享或污染状态 | Clip 循环标记/帧范围与实际曲线一致，入口/出口姿势可过渡；中断后恢复到正确状态，符合已确定的消费接口 |
+| 循环/过渡/中断 | 逐 Clip 检查循环首尾姿势、曲线值/斜率和根位移连续；为实际消费者规划过渡条件、可打断区和返回状态。按需要检查对象池重用、Animancer 状态重入、角色并行实例不共享或污染状态 | Clip 循环标记/帧范围与实际曲线一致，入口/出口姿势可过渡；中断后恢复到正确状态，符合已确定的消费接口 |
 | IK/FK 与校正曲线 | 控制端可用 IK/FK、约束和驱动辅助表演，但输出前必须将不能在目标 Unity 中直接读取的控制关系烘焙到运行时 deform bones；按需把交接的 BlendShape 通道采样为 Unity 可读曲线 | 逐关节/通道核对烘焙前后代表帧；导出的变形骨/形态曲线无需 Blender constraints/drivers 即能表达结果 |
 | NLA 与 Action 管理 | 将每个 Clip 映射到明确 Action 与 slot（当前 Blender 版本使用 slot 时），说明 source Action、活动 slot、目标帧范围、采样率和目标对象；显式确认 NLA tracks/strips 的 mute/solo/evaluate 状态，遵循[导入合同的逐 Clip 导出选择](../../unity-development-workflow/references/3d-character-unity-import.md#导出职责与统一基准) | 每个导出只包含目标 Clip 的骨骼/形态曲线，不含其他 Action 或意外叠加的 NLA 内容；命名、帧区间与表格一致 |
 | 技术回放 | 在 Blender 中逐 Clip 播放并抽样检查关键帧、根曲线、脚/手接触、挂点、循环边界、中断姿势、多 LOD 和面部通道。权重、几何问题返回绑定或建模 | 每个动作有技术检查记录及对应 LOD/姿势覆盖；显示素材由用户人工检查，不自动看图判定视觉通过 |
 | 烘焙与逐 Clip FBX | 选定导出副本与目标骨架，显式设置 Action/slot/NLA 静音、对象范围、起止帧、每帧采样、骨骼/形态曲线和 root 策略；每个 Clip 单独导出，不依赖 `All Actions` 自动打包 | 每个 FBX 只含合同中指定 Clip；逐文件回读曲线绑定、帧率/时长、循环范围、root 轨迹、事件映射输入和 BlendShape 曲线 |
-| Unity 导入 | 按[Unity 角色导入流程](../../unity-development-workflow/references/3d-character-unity-import.md)检查模型导入、Avatar/Generic/Humanoid、Clip 切分/循环/root 配置、Animator 接口、SkinnedMeshRenderer 和角色资源级 Prefab | Editor 实际回读各 Clip 与 Avatar/Renderer 映射、Console 和必要播放；正式场景装配留在 V5 |
+| Unity 导入 | 按[Unity 角色导入流程](../../unity-development-workflow/references/3d-character-unity-import.md)检查模型导入、Avatar/Generic/Humanoid、Clip 切分/循环/root 配置、[Animancer Pro 播放接口](../../app-stack-unity/references/engineering.md#unity-animation-playback)、SkinnedMeshRenderer 和角色资源级 Prefab | Editor 实际回读各 Clip 与 Avatar/Renderer 映射、Console 和必要播放；正式场景装配留在 V5 |
 
 ### Blender 曲线烘焙规则
 
@@ -50,7 +50,7 @@
 - 每个 Clip 清楚标记 `in-place` 或 `root displacement`。记录实际 root 骨命名、坐标轴、起止位移、循环方式与允许的方向；Unity 导入设置及游戏内位移系统按共享合同确认唯一权威，禁止角色控制器与 root curve 双重驱动。
 - 每个 Clip 独立定义速度、步幅/步频、FPS、帧数、过渡和循环接点；逐动作验证，不为批量一致性统一时长或 FPS。
 - 表现事件记录时间/帧、语义、消费接口、可否重复、打断/对象池/多实例行为。事件只表达表现或向约定入口通知节点；伤害、命中、权威位移和状态判定仍由玩法处理。
-- Unity 导入验证要检查 Avatar/骨骼映射、曲线路径、Loop Time/姿势匹配、Root Transform、BlendShape 绑定、事件与 Animator 接线，以及 SkinnedMeshRenderer/LOD。具体 Unity Editor/插件命令以共享导入流程及当时实际能力为准。
+- Unity 导入验证要检查 Avatar/骨骼映射、曲线路径、Loop Time/姿势匹配、Root Transform、BlendShape 绑定、事件、Animancer 播放接线与 Animator 输出，以及 SkinnedMeshRenderer/LOD。具体 Unity Editor/插件命令以共享导入流程及当时实际能力为准。
 
 ## 质量门与交付
 
