@@ -35,14 +35,18 @@ codex plugin add app-creator-workshop@app-creator
 
 ### 让 AI 帮你安装
 
-可以从 GitHub 页面直接复制这段提示词发给 Codex。当前打开的项目可以是任意目录。
+可以从 GitHub 页面直接复制这段提示词发给 Codex，当前打开的项目可以是任意目录。提示词默认**全局配置工坊子代理**。若只想在指定项目中使用，请将提示词中最后两段替换为下方的[项目级配置命令](#启用工坊专用子代理)，并填入实际项目路径。
 
 ```text
 请帮我从 https://github.com/weberwang/app-creator.git 获取「App 制作工坊」源码并在本机安装。若本机已有该仓库，核对远端地址后复用，并保留未提交改动。否则将仓库克隆到用户目录下独立的 app-creator 文件夹，保留该目录供本地市场使用。若目录已被其他项目占用，另选空目录。
 
 进入这份源码的根目录，检查 Node.js 和 npm 是否可用。Node.js 需要 20.11.0 起的 20.x 版本，或 21.2.0 及以上版本。再运行 npm ci 和 npm run build:codex-plugin。核对生成的插件清单和本地市场路径，然后从源码根目录运行 codex plugin marketplace add .。
 
-先检查 codex plugin --help。如果支持 add，请安装 app-creator-workshop@app-creator，并验证安装结果。如果命令行只能注册市场，请告诉我如何在 Codex 桌面端从 App Creator 来源安装「App 制作工坊」。保留当前项目文件和工作流记录，最后告诉我源码路径、安装结果和还需要我操作的步骤。
+先检查 codex plugin --help。如果支持 add，请安装 app-creator-workshop@app-creator 并验证安装结果。如果命令行只能注册市场，请指导我在 Codex 桌面端从 App Creator 来源安装「App 制作工坊」，等我确认安装完成后继续。
+
+确认插件已安装后，请在工坊源码根目录运行 node .agents/plugins/app-creator-workflow/init-project-agents.mjs --global，为当前 Codex 用户全局配置工坊子代理。保留已有同名角色的配置，只补齐缺失的角色。不要修改当前项目的文件和工作流记录。
+
+请对照插件随附的角色清单核对配置结果，告诉我源码路径、插件安装结果、全局子代理目录，以及哪些角色已新增、保留或未能配置。最后提醒我开启新聊天以加载角色。
 ```
 
 安装后，用 Codex 打开目标项目，在聊天中调用 `$app-creator-workshop:app-creator-workflow`。从旧版迁移时，确认新市场中的插件可用后，可以移除旧插件和旧市场注册。已有的 `.workflow-control/` 工作流记录可继续使用。
