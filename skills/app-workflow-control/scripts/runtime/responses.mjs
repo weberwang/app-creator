@@ -90,7 +90,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
       'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 用已确认的构想和版本约束给一套原创推荐 GDD。',
-      'global-baseline': '缺少具体技术要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据已确认玩法、目标平台和固定架构模板给一套推荐技术方案。',
+      'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，把用户选定的路线汇总为一套推荐技术方案。',
     }[work.stageId] : undefined;
   const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
@@ -179,6 +179,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
     blocking,
     next: [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
+      // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
+      ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
+        ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。多条可行路线须列出取舍及推荐理由，由用户逐项选择。草稿用「- 待选路线：目标及选项」标记未决项，全部选定并写回后再送审。'] : []),
       ...(projectDraft ? [projectDraft] : []),
       ...(foundationDraft ? [foundationDraft] : []),
       ...(levelTask ? [levelTask] : []),

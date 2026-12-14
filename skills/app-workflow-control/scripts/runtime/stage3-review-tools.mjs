@@ -16,7 +16,7 @@ export const STAGE3_REVIEW_UI = { resourceUri: workshopResourceUri(STAGE3_REVIEW
 const config = {
   stage: 3,
   title: '阶段 3 技术方案审阅',
-  description: '展示走查后的技术方案及适用的技术设计图。游戏附固定架构模板版本，非游戏附本栈的实际架构与公共契约。',
+  description: '同一目标有多条可行路线时，先由用户逐项选择并写回，再展示技术方案及适用的技术设计图。游戏附固定架构模板版本，非游戏附本栈的实际架构与公共契约。',
   show: SHOW_STAGE3_REVIEW,
   read: 'read_stage3_review',
   submit: 'submit_stage3_review',
@@ -51,6 +51,9 @@ const config = {
 
 /** 使用技术方案中登记的清单生成实体标签和属性表，反馈 ID 对应实际实体与字段。 */
 function prepareGlobalFields({ work, ref, text, basis, readText }) {
+  // 只识别草稿约定的待选条目，避免把正文中对已排除路线的讨论当作待办。
+  const pending = /^[ \t]*[-*+]\s+待选路线[ \t]*[：:](.*)$/mu.exec(text);
+  if (pending) throw new WorkflowError(`请先由用户选择并写回待选路线：${pending[1].trim()}`);
   const match = /\[全局数据实体草案\]\(([^)\r\n]+)\)/u.exec(text);
   if (!match) return undefined;
   const [linkText, link] = match;

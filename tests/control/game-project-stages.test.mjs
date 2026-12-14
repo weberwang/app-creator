@@ -148,11 +148,15 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     ...definition, approval: approvedLoop.approval,
   }));
   assert.match(technicalStage.metadata.progress, /^进度 3·/);
+  assert.match(technicalStage.next[0], /多条可行路线.*由用户逐项选择.*写回后再送审/u);
   assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
 
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
   const architecturePath = 'docs/architecture.md';
   const architectureTarget = { workItemPath: projectPath, architecturePath };
+  // 即使第一项目标已选定，另一项未决也不能提交整卡，且无需关联实体草案。
+  write(repo, architecturePath, '# 技术方案\n- 已选路线：角色跑步采用骨骼动画\n- 待选路线：水花使用视频抽帧或直接绘制多帧');
+  await assert.rejects(callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget), /用户选择.*待选路线：水花/u);
   const globalDataPath = 'plans/global-data.json';
   const globalData = { schemaVersion: '1.0', scope: 'global', projectId: base.projectId, stack: 'phaser',
     checkedFlows: [{ id: 'restore', description: '重启后可恢复关卡和余额' }],
@@ -171,7 +175,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const globalDataText = `\uFEFF${JSON.stringify(globalData)}`;
   const globalDataRef = write(repo, globalDataPath, globalDataText);
   const draft = write(repo, architecturePath, [
-    '# 技术方案', '采矿、撤离和显示挂载。', '', '## 模块接口', '采矿模块和撤离接口。', '',
+    '# 技术方案', '采矿、撤离和显示挂载。', '- 已选路线：用户选择角色跑步采用骨骼动画，水花直接绘制多帧。', '', '## 模块接口', '采矿模块和撤离接口。', '',
     '## 全局数据', '| 数据实体 | 所有者 |', '| --- | --- |', '| 玩家进度 | **进度服务** |',
     '', '<script>保留原文</script>', '', link, '', diagramLinks,
   ].join('\n'));

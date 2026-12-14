@@ -24,12 +24,13 @@ description: "把已确认的产品需求转成模块边界、数据流、依赖
 ## 共用操作步骤
 
 1. 按本次范围读取工程结构、版本、运行／构建入口与已有约定，依照[增量变化影响](../app-creator-workflow/references/professional-conventions.md#incremental-change-impact)追踪受影响依赖和确定重验范围；复用已有说明，只有需要图示才能清楚交接时再补图，不为局部任务重画全项目架构。
+   阶段 3 先按[方案取舍与依赖](references/task-details.md#方案取舍与依赖)逐个目标识别可行实现路径。有多条路径时，在对话中请用户逐项明确选择，写回技术方案后再送整卡确认。
 2. 按 [C03 模块边界与职责归属](../app-creator-workflow/references/professional-conventions.md#module-responsibility-boundary)沿需求路径逐项确定业务决定和权威状态的所有者，写明各模块的职责与非目标、公开接口、依赖方向和失败恢复责任。
    选取实际调用方和一条代表性正常／失败路径，逐步核对调用方必须了解的参数、不变量、顺序、错误与恢复。按 [C02 公共模块抽取条件](../app-creator-workflow/references/professional-conventions.md#shared-module-extraction)核实多个调用方的稳定复用需求或独立的运行职责，优先由合适的现有模块承接。分别记录共享规则、状态归属和验证入口。
    按 [C04 实例差异判定](../app-creator-workflow/references/readable-functional-prototype.md#instance-variation)识别可复用机制、正式配置／业务数据与独立制作源，明确实际加载、组件装配和状态写者。按已确认的操作范围区分制作期复用、运行时切换和用户自由组合，不按设计稿实例重复实现规则或预建通用框架。
    涉及可见内容时，同时按[显示结构约定](../app-domain-toolkit/references/reference-domain-display-ownership.md#公共显示结构约定)规划实际显示树，明确导航宿主、内容槽、页面/世界、常驻 UI、瞬态层及组件的挂载、输入和生命周期；分别交付代码组织与显示组织，沿用当前栈原生结构和已有合同。
 3. 沿主要用户流程或游戏事件追踪数据产生、校验、存储、观察、生命周期与恢复责任；具体数据流约定见[架构模块契约](../app-creator-workflow/references/professional-conventions.md#architecture-module-contracts)。
-4. 按[方案取舍与依赖](references/task-details.md#方案取舍与依赖)比较现有能力与候选依赖，记录变更成本、验证依据和撤销条件。
+4. 核对所选路径的现有能力与候选依赖，记录变更成本、验证依据和撤销条件。
 
 5. 按[协作与交接](../app-creator-workflow/references/handoffs.md)为并行实施拆出有序交接包，明确文件/对象所有权、接口冻结点、先决任务、可独立验证的结果及集成责任。
    客户端需要弹窗或 Toast 时，按[弹窗公共设计方案](../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗公共设计方案)安排“全局视觉设计稿冻结 → 所需弹窗公共方案 → Toast 方案 → 各自实现与验收 → 业务接入”。提前提供最小宿主并验证相关功能 V1，确定公共外壳、内容槽、统一接口及组件与资源的唯一所有者；设计方案明确后各自满足阶段条件即可并行实现，其他宿主按实际接入范围验证组合。早期业务功能实施及 V1 不等待公共显示层的视觉交付。
