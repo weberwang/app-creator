@@ -30,7 +30,13 @@ const workshopAgentSkills = {
 const workshopAgentFiles = Object.keys(workshopAgentSkills).map((name) => `${name}.toml`).sort();
 const originalWorkshopRoles = ['character_animator', 'level_designer_3d', 'modeler_3d', 'rigger_2d'];
 // 角色配置与任务能力分开校验，避免打包后退回旧模型或丢失专项规范。
-const highEffortRoles = new Set(['character_animator', 'vfx_artist', 'narrative_designer', 'level_designer_2d', 'live_ops_designer']);
+const effortByRole = {
+  character_animator: 'high',
+  vfx_artist: 'high',
+  narrative_designer: 'high',
+  level_designer_2d: 'high',
+  live_ops_designer: 'medium',
+};
 
 /** 读取真实清单与控制器输出。 */
 function readJson(path) {
@@ -105,8 +111,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     const config = parseToml(readFileSync(join(output, 'agents', `${name}.toml`), 'utf8'));
     assert.equal(config.name, name);
     assert.ok(config.developer_instructions.trim());
-    assert.equal(config.model, name === 'live_ops_designer' ? 'gpt-6.2-sol' : 'gpt-6.3-astra', `${name} 模型配置错误`);
-    assert.equal(config.model_reasoning_effort, highEffortRoles.has(name) ? 'high' : 'xhigh', `${name} 推理强度错误`);
+    assert.equal(config.model, 'gpt-6.3-astra', `${name} 模型配置错误`);
+    assert.equal(config.model_reasoning_effort, effortByRole[name] ?? 'xhigh', `${name} 推理强度错误`);
     const skillPath = join(output, 'skills', skill, 'SKILL.md');
     assert.ok(existsSync(skillPath), `${name} 缺少任务技能 ${skill}`);
     const rolePath = join(output, 'skills', skill, 'references', 'roles', `${name}.md`);
