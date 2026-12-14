@@ -202,6 +202,10 @@ test('V3 世界场景按维度交给关卡设计师，界面和已停止的工�
   }
   assert.equal(route('game-ui').metadata.sceneHandoff, undefined);
   assert.match(route('game-ui').next.join(' '), /同一目标只拆解/);
+  // 关卡任务与页面任务均可包含界面，换稿时必须向接手者交代标注底图的选择。
+  for (const name of ['world-2d', 'world-3d', 'game-ui']) {
+    assert.match(route(name).next.join(' '), /保留 V2 原图.*修订图上标注.*沿用该图审阅布局/);
+  }
 });
 
 test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {

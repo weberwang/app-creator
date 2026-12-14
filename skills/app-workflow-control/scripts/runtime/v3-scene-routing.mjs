@@ -1,6 +1,7 @@
 import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { assertDynamicContent } from './v3-dynamic-content.mjs';
+import { verifyRevisionImage } from './v3-review-image.mjs';
 
 /** 按正式世界维度确定搭建责任，不能从画面透视或引擎名称猜测。 */
 export function sceneOwner(work) {
@@ -63,7 +64,7 @@ function checkWorld2D(repo, work, manifest, image) {
 }
 
 /** 场景交接和界面拆解共用一张原稿，但交接资料不进入编号、父子关系或锚点。 */
-export function assertV3Scope(repo, work, manifest, model) {
+export function assertV3Scope(repo, work, manifest, model, reader) {
   const owner = sceneOwner(work);
   const native = manifest.kind === 'native-handoff';
   if (native && !owner) return;
@@ -72,6 +73,13 @@ export function assertV3Scope(repo, work, manifest, model) {
     throw new WorkflowError('场景由 ' + owner + ' 负责，界面拆解项须声明 scope 为 ui，无界面时用 native-handoff');
   }
   const image = manifest.items.find((item) => item.id === 'approved-v2-source')?.image;
+  // 当审阅标识就是已登记的目标时，不能用同一模块另一状态的合法原图替代当前目标。
+  const targets = owner === 'level_designer_3d' ? work.visual.hud?.targets : work.visual?.targets;
+  const target = targets?.find((entry) => entry.targetId === manifest.reviewId);
+  if (!native && target?.referenceTarget && !sameRef(repo, target.referenceTarget, image)) {
+    throw new WorkflowError('拆解须使用当前目标的 V2 原图，不能引用其他状态的底图');
+  }
+  if (model?.revised) verifyRevisionImage(repo, manifest, reader);
   if (owner === 'level_designer_3d' && !native) assertWorld3DImage(repo, work, image);
   if (owner !== 'level_designer_2d' && manifest.sceneHandoff !== undefined) {
     throw new WorkflowError('sceneHandoff 只用于二维世界，三维搭景沿用空间规格交接');

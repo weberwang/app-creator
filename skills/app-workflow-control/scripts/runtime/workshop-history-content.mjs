@@ -23,7 +23,7 @@ const DETAIL_FIELDS = new Set([
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',
   // 保留用户在草图卡看到的 V1 状态标识，便于复查同名画面实际依据的状态。
   'state', 'stateId', 'variants', 'difference', 'viewport', 'regions', 'showLabel', 'number', 'common', 'targets', 'sketchId', 'regionIndex', 'bounds',
-  'canvas', 'nodes', 'engine', 'elements', 'design', 'itemId', 'noElementsReason', 'parentId', 'anchorMin',
+  'canvas', 'nodes', 'engine', 'elements', 'design', 'revised', 'itemId', 'noElementsReason', 'parentId', 'anchorMin',
   'anchorMax', 'pivot', 'anchoredPosition', 'sizeDelta', 'anchoredPositionZ', 'localEulerAngles', 'localScale',
   'x', 'y', 'z', 'width', 'height', 'offset', 'target', 'fps', 'loop', 'frames', 'anchor', 'durationMs', 'rotationSupported',
 ]);
@@ -126,7 +126,7 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
     await freeze('风格参考图集', () => styleAtlas(snapshot.presets));
   }
   if (snapshot.kind === 'layout' && snapshot.v3?.design?.itemId) {
-    await freeze('已确认的设计原图', () => media(repo, snapshot, 'read_stage5_review_image',
+    await freeze(snapshot.v3.design.revised ? '已确认的拆解修订图' : '已确认的设计原图', () => media(repo, snapshot, 'read_stage5_review_image',
       { itemId: snapshot.v3.design.itemId, source: 'approved-design' }));
   }
   for (const item of snapshot.items ?? []) {

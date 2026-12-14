@@ -6,7 +6,8 @@ import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, readReferenced, readReviewSlotFiles, renewedReviewFields, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
+import { bindingFor, consumesReview, currentDecision, currentSlot, digest, displayedImageHash, HASH, imageType, previewFields,
+  readReferenced, readReviewSlotFiles, renewedReviewFields, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { validateBreakdownCard } from './v4-model-breakdown.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
@@ -14,6 +15,9 @@ import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
 import { bindV3LayoutElements, normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
 import { assertV3Scope } from './v3-scene-routing.mjs';
+import { assertRevisionCanvas, decompositionImage, layoutDesignSource, resolveDecompositionImage } from './v3-review-image.mjs';
+import { readAssetImage, setFormalImageDimensions, verifyAssetImage } from './v4-image-preview.mjs';
+import { collectPreviewSources, verifyPreviewSources } from './review-preview-sources.mjs';
 import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-preview.mjs';
 import { readV4Media } from './v4-media-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
@@ -36,7 +40,7 @@ export const V4_ANIMATION_UI = { resourceUri: workshopResourceUri('v4-frame-anim
 const SHOW_ASSETS = 'show_v4_asset_review';
 const SHOW_ANIMATION = 'show_v4_frame_animation_review';
 const V3_SHOW = {
-  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '只拆界面项，声明 assembly 为 fixed 或 dynamic-container。世界场景仅标记 scope 为 ui 的界面，搭景交关卡设计师。全屏装饰背景标记 role 为 background。' },
+  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '保留 V2 原图，当前拆解附件标 role 为 decomposition 自动取 source，或指定 v3.revisionImage。只拆界面项，声明 assembly 为 fixed 或 dynamic-container。世界场景仅标记 scope 为 ui 的界面，搭景交关卡设计师。全屏装饰背景标记 role 为 background。' },
   show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。全屏装饰背景固定居中，按 cover-v1 等比覆盖，禁止拉伸。' },
 };
 const READ = 'read_stage5_review';
@@ -81,7 +85,7 @@ export function stage5ReviewResource(name) {
 export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: '展示工作项当前阶段的审阅内容。V1 module-plan 首项展示模块设计图。V3 拆解和布局用各自的专用工具。V4 新制模型在建模前用 model-breakdown 整卡确认参考视图和部件拆解。',
+    description: '展示工作项当前阶段的审阅内容。V1 module-plan 首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。V3 拆解和布局用各自的专用工具。V4 新制模型在建模前用 model-breakdown 整卡确认参考视图和部件拆解。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -110,7 +114,7 @@ export const stage5ReviewTools = [
   })),
   {
     name: SHOW_ASSETS, title: '展示 V4 正式资产审阅',
-    description: '按批审阅图片、模型及音视频。音视频项使用 media: {path, sha256}，支持不超过 8 MiB 的 WAV、MP3、MP4 或 WebM。',
+    description: '按批审阅图片、模型及音视频。图片由 image 正式原图自动预览，另有模型原件时在 model.sourceHashes 登记来源摘要数组。音视频项使用 media: {path, sha256}，支持不超过 8 MiB 的 WAV、MP3、MP4 或 WebM。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: V4_ASSET_UI },
   },
@@ -274,11 +278,12 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader) {
     text(item.title, '审阅项标题', 300);
     if (item.description !== undefined) text(item.description, '审阅项说明', 4000);
     if (item.imagePreview !== undefined && (manifest.kind !== 'asset-review' || item.image === undefined)) {
-      throw new WorkflowError('缩小预览必须指向同一条目的 V4 正式原图');
+      throw new WorkflowError('审阅图片须在 image 中登记正式原图');
     }
     if (verifyFiles && item.image !== undefined) {
-      if (item.imagePreview) read(repo, item.image, `审阅项 ${id} 的正式图片`);
-      imageType(read(repo, item.imagePreview ?? item.image, `审阅项 ${id} 的图片`, 15 * 1024 * 1024).bytes);
+      // 缩略图仅由正式字节生成，清单夹带的独立预览不参与读取和归档。
+      if (manifest.kind === 'asset-review') verifyAssetImage(repo, item.image, `审阅项 ${id} 的正式图片`, read);
+      else imageType(read(repo, item.image, `审阅项 ${id} 的图片`, 15 * 1024 * 1024).bytes);
     }
     if (item.model !== undefined) {
       if (manifest.kind !== 'asset-review') throw new WorkflowError('正式模型预览须使用 V4 正式资产卡片');
@@ -320,13 +325,14 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader) {
     || !items.some((item) => item.artifacts?.length || item.children?.some(({ artifacts }) => artifacts?.length)))) {
     throw new WorkflowError('原生交接须整组确认并引用实际结构或空间规格');
   }
+  manifest = resolveDecompositionImage(repo, manifest, read);
   const v3 = dedicatedV3 ? normalizeV3Review(manifest.kind, manifest.v3, work.stack) : undefined;
-  if (verifyFiles && ['decomposition', 'native-handoff'].includes(manifest.kind)) assertV3Scope(repo, work, manifest, v3);
+  if (verifyFiles && ['decomposition', 'native-handoff'].includes(manifest.kind)) assertV3Scope(repo, work, manifest, v3, reader);
   const animation = manifest.kind === 'frame-animation' ? normalizeV4Animation(manifest.animation) : undefined;
   if (manifest.kind === 'asset-review' && manifest.mode !== 'all') throw new WorkflowError('正式资产须整批逐项审阅');
   if (animation && manifest.mode !== 'all') throw new WorkflowError('一张帧动画卡片编辑并确认一个完整动作');
   if (animation && animation.target !== work.stack) throw new WorkflowError('帧动画适配器须匹配当前工作项的目标引擎');
-  return { manifest, items, v3, animation };
+  return { manifest, items, v3, animation, previewSources: collectPreviewSources(manifest) };
 }
 
 /** 组和网格项共用唯一标识，意见回写时可直接定位条目。 */
@@ -464,7 +470,7 @@ function readBinding(token) {
   return binding;
 }
 
-/** 布局复用同一范围内已确认的设计原图、画布及原始拆解编号。 */
+/** 布局复用同一范围内已确认的拆解底图、画布和编号。 */
 function approvedDecomposition(repo, workItemPath, work, layout, reviewId, verifyFiles) {
   const reference = layout.decompositionReview;
   const source = loadManifest(repo, work, reference.path, 'decomposition', verifyFiles);
@@ -474,10 +480,7 @@ function approvedDecomposition(repo, workItemPath, work, layout, reviewId, verif
   const slot = currentSlot(binding);
   if (currentDecision(binding, slot)?.decision !== 'APPROVED') throw new WorkflowError('请先确认当前拆解，再审阅布局');
   bindV3LayoutElements(layout.nodes, source.v3.elements);
-  const item = source.manifest.items.find(({ id, image }) => id === 'approved-v2-source' && image);
-  const designSource = item && { image: item.image, preview: { itemId: item.id, canvas: source.v3.canvas,
-    elements: source.v3.elements.map(({ id, number, title, bounds }) => ({ id, number, title, bounds })) } };
-  return { decisionRef: slot.decisionRef, designSource };
+  return { decisionRef: slot.decisionRef, designSource: layoutDesignSource(source) };
 }
 
 /** 工具传参只影响当前项目和已登记的单个工作项。 */
@@ -498,23 +501,6 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
     }
   }
   return { root, workItemPath, work, content, binding };
-}
-
-/** 从实际原图取得像素尺寸，缩小预览不会影响正式尺寸。 */
-async function setFormalImageDimensions(repo, content) {
-  const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
-  for (const [index, { image }] of content.manifest.items.entries()) {
-    if (!image) continue;
-    const filename = repoPath(repo, image.path, '正式图片').absolute;
-    let metadata;
-    try { metadata = await sharp(filename).metadata(); }
-    catch { throw new WorkflowError('无法读取正式图片的像素尺寸'); }
-    const { width, height, format } = metadata;
-    if (!width || !height || !['png', 'jpeg', 'webp', 'gif'].includes(format)) {
-      throw new WorkflowError('正式图片须为 PNG、JPEG、WebP 或 GIF');
-    }
-    content.items[index].imageDimensions = { width, height };
-  }
 }
 
 /** 每个批次仅首次送审冻结材料，决定和纯文字返修追加到当前版本。 */
@@ -540,6 +526,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V4 正式资产卡片');
     if (!kind && content.animation) throw new WorkflowError('帧动画须使用 V4 专用审阅卡片');
     if (kind === 'asset-review') await setFormalImageDimensions(root, content);
+    if (content.v3?.revised) await assertRevisionCanvas(root, content);
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
     let slot = currentSlot(binding);
     // 定位与打开之间可能发生重置，不能换用同名的新一轮或已作废的上游材料。
@@ -550,7 +537,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     if (!slot) {
       // 工程、集成的人工审阅是条件门禁。清单被覆盖或删除后仍须识别已送审的当前范围。
       slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
-        ...renewedReviewFields(binding),
+        ...renewedReviewFields(binding, content),
         ...(['foundation-review', 'cross-module-review', 'decomposition', 'layout', 'native-handoff'].includes(binding.kind) && { reviewKind: binding.kind, reviewId: binding.reviewId }),
         ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
       await atomicWriteJson(root, slotPath(binding), slot);
@@ -597,7 +584,8 @@ function boundState(binding, verifyFiles = true) {
 export function isCurrentReviewBatch(binding, work, slot, manifest, reader) {
   const { repo, workItemPath, kind, reviewId } = binding;
   if (reviewStageRoot(work, manifest.stage) !== binding.evidenceRoot || consumesReview(manifest, slot.invalidInputs ?? [])) return false;
-  const { v3 } = validateManifest(repo, work, manifest, kind, true, reader);
+  const { v3, manifest: resolved } = validateManifest(repo, work, manifest, kind, true, reader);
+  if (slot.displayedImageHash !== displayedImageHash(resolved)) return false;
   validateStage4ArtReview(repo, workItemPath, work, manifest);
   const decomposition = kind === 'layout' ? approvedDecomposition(repo, workItemPath, work, v3, reviewId, true) : undefined;
   return decomposition?.decisionRef.sha256 === slot.decompositionDecisionRef?.sha256;
@@ -794,6 +782,7 @@ export async function resetGenericWorkshopReview(repo, workItemPath, work, row) 
   const old = readJson(repo, path, '审阅槽');
   await atomicWriteJson(repo, path, { schemaVersion: old.schemaVersion, slotKey: old.slotKey,
     generation: randomUUID(), manifestRef: old.manifestRef,
+    ...previewFields(old),
     ...(old.reviewKind && { reviewKind: old.reviewKind, reviewId: old.reviewId }),
     ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) });
 }
@@ -901,14 +890,16 @@ function readImage(args) {
   const binding = readBinding(args.token);
   const { current, content } = boundState(binding, false);
   if (current.kind === 'decomposition' && args.itemId !== 'approved-v2-source') {
-    throw new WorkflowError('V3 拆解卡只提供已确认的设计原图');
+    throw new WorkflowError('V3 拆解卡只提供当前拆解底图');
   }
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
   const design = content.designSource;
   const image = args.source === 'approved-design'
     ? (design?.preview.itemId === args.itemId ? design.image : undefined)
-    : item?.imagePreview ?? item?.image;
+    : current.kind === 'decomposition' ? decompositionImage(content.manifest) : item?.image;
   if (!image) throw new WorkflowError('当前审阅项没有图片');
+  if (current.kind === 'asset-review') return readAssetImage(current.repo, image);
+  if (current.kind === 'module-plan') verifyPreviewSources(current.repo, current.kind, item);
   const { bytes } = readReferenced(current.repo, image, '审阅图片', 15 * 1024 * 1024);
   return { mimeType: imageType(bytes), data: bytes.toString('base64') };
 }
@@ -918,6 +909,7 @@ function readModel(args) {
   const { current, content } = boundState(readBinding(args.token), false);
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
   if (!item?.model) throw new WorkflowError('当前审阅项没有模型预览');
+  verifyPreviewSources(current.repo, current.kind, item);
   return { mimeType: 'model/gltf-binary', data: readModelBytes(current.repo, item.model).toString('base64') };
 }
 

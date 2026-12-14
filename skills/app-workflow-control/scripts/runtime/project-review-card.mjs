@@ -657,6 +657,13 @@ async function show(config, root, workItemPath, args, signal) {
     if (!slot) {
       const { workItemId, projectId, stack, revision, ref, prototypeRef, variant } = target;
       const previous = readReviewSlot(root, target.location);
+      // 章节文字和图源可分别返修。图源变化时仅更新链接或文件名仍会让用户看到旧画布。
+      const before = previous?.basis?.reviewDiagram;
+      const after = variant.basis?.reviewDiagram;
+      if (before && after && before.sourceRef.sha256 !== after.sourceRef.sha256 &&
+        before.previewRef.sha256 === after.previewRef.sha256) {
+        throw new WorkflowError('审阅图源文件已变化，PNG 预览仍为上一版，请重新导出当前画布');
+      }
       slot = { schemaVersion: VERSION, workItemId, projectId, stack, revision, [config.refField]: ref,
         ...(prototypeRef ? { prototypeRef } : {}), ...(variant.basis ? { basis: variant.basis } : {}),
         ...(previous?.reviewReset ? { reviewReset: true } : {}), generation: randomUUID() };

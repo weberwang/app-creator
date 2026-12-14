@@ -111,19 +111,46 @@ export function consumesReview(value, refs) {
   return Object.values(value).some((item) => consumesReview(item, refs));
 }
 
+/** 清单同时含有两种可展示的图时，决定还须绑定实际展示版本，避免把旧图的确认套到新图。 */
+export function displayedImageHash(manifest) {
+  if (manifest.kind === 'decomposition') return manifest.v3?.revisionImage?.sha256;
+  if (manifest.kind === 'asset-review' && manifest.items?.some((item) => item.imagePreview !== undefined)) {
+    return digest(Buffer.from(JSON.stringify(manifest.items.map((item) => [item.id, item.image?.sha256]))));
+  }
+}
+
+/** 重置只撤销决定，不能丢失返修时需要比较的上轮图源。 */
+export function previewFields({ previewSources, displayedImageHash }) {
+  return { ...(previewSources && { previewSources }), ...(displayedImageHash && { displayedImageHash }) };
+}
+
 /** 同一审阅重新送稿时保留重审标记，防止旧输入仅换清单版本就能再次放行。 */
-export function renewedReviewFields(binding) {
+export function renewedReviewFields(binding, { manifest, previewSources }) {
   const path = slotPath(binding);
-  if (!existsSync(repoPath(binding.repo, path).absolute)) return {};
+  const fields = previewFields({ previewSources, displayedImageHash: binding.displayedImageHash });
+  if (!existsSync(repoPath(binding.repo, path).absolute)) return fields;
   const prior = readJson(binding.repo, path, '原审阅槽');
-  if (prior.resetStage !== binding.stage || prior.slotKey !== slotKey(binding)) return {};
-  return { resetStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
+  if (prior.slotKey !== slotKey(binding)) throw new WorkflowError('原审阅槽与当前批次不匹配');
+  // 已经切换过底图的拆解不能因漏填字段静默回退。确实还原时，由本轮拆解数据明确指定原图。
+  if (binding.kind === 'decomposition' && prior.displayedImageHash && !binding.displayedImageHash &&
+    !manifest.items.some((item) => item.id === 'approved-v2-source' && item.artifacts?.some((ref) => ref.role === 'decomposition'))) {
+    throw new WorkflowError('上一轮使用了修订图，请明确指定本轮拆解底图，避免误用 V2 原图');
+  }
+  // 清单可以原地更新。独立保留上轮预览和来源的摘要，防止只改声明或重命名就沿用旧图。
+  for (const [hash, source] of Object.entries(previewSources ?? {})) {
+    if (prior.previewSources?.[hash] && prior.previewSources[hash] !== source) {
+      throw new WorkflowError('源文件已换版，但仍在使用上一版预览，请从当前源文件重新导出');
+    }
+  }
+  if (prior.resetStage !== binding.stage) return fields;
+  return { ...fields, resetStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
     ...(prior.invalidInputs?.length && { invalidInputs: prior.invalidInputs }) };
 }
 
 /** 从清单和工作项创建用于登记或校验的固定身份。 */
 export function bindingFor(repo, workItemPath, work, ref, manifest) {
   return { schemaVersion: '1.0', repo, workItemPath, workItemId: work.workItemId,
+    displayedImageHash: displayedImageHash(manifest),
     evidenceRoot: repoPath(repo, reviewStageRoot(work, manifest.stage), '审阅证据目录').relative,
     stage: manifest.stage, kind: manifest.kind, reviewId: manifest.reviewId, manifestRef: ref };
 }
@@ -137,6 +164,7 @@ export function currentSlot(binding) {
     || typeof slot.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(slot.generation)) {
     throw new WorkflowError('阶段 5 审阅状态格式或身份无效');
   }
+  if (binding.displayedImageHash && slot.displayedImageHash !== binding.displayedImageHash) return null;
   return slot.manifestRef?.path === binding.manifestRef.path && slot.manifestRef?.sha256 === binding.manifestRef.sha256
     && slot.decompositionDecisionRef?.sha256 === binding.decompositionDecisionRef?.sha256 ? slot : null;
 }

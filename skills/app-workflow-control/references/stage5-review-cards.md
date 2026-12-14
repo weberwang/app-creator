@@ -124,6 +124,8 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 保存一页可编辑的 `.drawio` 源图，并从同一画布输出完整 PNG 预览。使用 `kind: "module-plan"` 和 `mode: "all"`，将首项设为 `id: "module-design-diagram"`，标题写「模块设计图」。在 `image` 绑定预览，在同项 `artifacts` 绑定源图及当前完整模块方案。说明写明 GDD 或产品规格依据、本轮着重确认的变化及必要图例。用户打开卡片即可查看整图，也可按原始尺寸查看细节，使用同一张卡确认或提出修改。
 
+在 `image.sourceHashes` 填入同项所有 `.drawio` 源图的 SHA-256 数组，去重后每个摘要保留一次，不包括模块方案。例如 `image: {path: "design/module.png", sha256: "<PNG 摘要>", sourceHashes: ["<drawio 摘要>"]}`。源图换版后重新导出 PNG 并同步两个摘要。只改路径或来源声明，沿用上轮预览，无法重新送审。
+
 送审前按方案逐项核对覆盖、流程走向和分支标注。改动方案时同步更新源图、预览和摘要，沿用同一 `reviewId` 重新送审。卡片校验图件引用与摘要，图中规则与产品规格的符合性由执行者核对并由用户确认。
 
 ## 提交清单
@@ -162,7 +164,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 - 二维场景带界面填 `sceneHandoff.ui: "hud"`，在界面拆解卡随附整体交接。第二张布局卡沿用已确认拆解的引用。两份记录分别引用各自的真实决定。
 - 三维世界由 `level_designer_3d` 负责。沿用 `native-handoff` 交接空间和模型规格，不填二维的 `sceneHandoff`。只有已登记在 `visual.hud.targets` 或模块 `scene2dDesignRefs` 中的二维界面稿可进拆解卡，禁止使用机位图。独立模型的制作和验收照常进行。
 
-**界面拆解。** 使用 `mode: "all"`，在 `items` 中只以 `approved-v2-source` 关联已确认的设计原图。填 `v3.elements`，每项为 `{id,number,title,assembly,scope?,role?,description?,bounds,dynamic?}`。世界场景中的每个界面项必须写 `scope: "ui"`。以稳定 `id` 标识元素，用 `v3.canvas: {width,height}` 记录原图尺寸，`bounds: {x,y,width,height}` 按画布左上原点的逻辑像素填写。卡片将可点击编号和选中框叠到原图的对应位置，随图片缩放。
+**界面拆解。** 使用 `mode: "all"`，在 `items` 中以 `approved-v2-source` 关联已确认的设计原图。填 `v3.elements`，每项为 `{id,number,title,assembly,scope?,role?,description?,bounds,dynamic?}`。世界场景中的每个界面项必须写 `scope: "ui"`。以稳定 `id` 标识元素，用 `v3.canvas: {width,height}` 记录当前拆解底图尺寸，`bounds: {x,y,width,height}` 按画布左上原点的逻辑像素填写。卡片将可点击编号和选中框叠到当前底图的对应位置，随图片缩放。
 
 - 固定界面填 `assembly: "fixed"`。会刷新数字的计数栏仍有固定的位置。全屏装饰背景必须标记 `role: "background"`。按本栈已确认的背景层或渲染职责标记，不能靠名称、覆盖面积推断。弹窗蒙版、按钮或面板底板、九宫格皮肤和世界环境不使用此标记。
 - 动态列表按宿主编号，填 `assembly: "dynamic-container"` 和 `dynamic.source: "data"`。关卡仅在场景交接中使用 `levelData.source: "level-data"`。两者的 `dataSource` 写数据入口，`rule` 写生成规则。`templates` 中每个 `collection` 是相对样本根的 JSON Pointer，指向实例数组。同源同集合共用同一 `templateId`。按样本根、集合路径和数组下标保留实例对应关系。
@@ -193,7 +195,14 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 点击图上编号打开该项弹窗，可修改说明和区域，也可标记删除或撤销。拆解和布局均可逐项保存，也可直接点击卡底「确认审阅」，自动保存本轮各项修改后统一提交。保存失败时保留输入，重试成功后才生成决定。
 
-回读卡片决定的 `changes`，按 `id` 将 `edit` 或 `delete` 应用到本批拆解事实，空说明表示移除该字段。核对关联子项、引用和编号后更新原图标注数据并重新展示。删除操作随卡片提交记录。确认本批实际拆解后才制作并送审布局。
+回读卡片决定的 `changes`，按 `id` 将 `edit` 或 `delete` 应用到本批拆解事实，空说明表示移除该字段。核对关联子项、引用和编号后更新标注并重新展示。删除操作随卡片提交记录。确认本批实际拆解后才制作并送审布局。
+
+**修订图送审。** 保留 `approved-v2-source.image` 的 V2 原图和摘要作为来源依据。画面改变时导出本轮不带编号的完整图，按实际像素尺寸更新 `v3.canvas` 及全部受影响的 `bounds`。仅改说明时沿用当前底图。
+
+- 有拆解数据时，在该项的 `artifacts` 中只标记一份 `{path,sha256,role: "decomposition"}`。附件是至多 1 MiB 的 JSON，填写 `stage: "V3"`、同一 `workItemId`、与 `reviewId` 相同的 `targetId`、`originalV2Source` 和当前 `source`，两张图均用 `{path,sha256}`。卡片自动展示 `source`。数据中的 `canvas` 及每项 `elements` 的 `id`、`number`、`bounds` 须与清单一致。
+- 没有拆解数据时，直接在清单填写 `v3.revisionImage: {path,sha256}`。若同时填写两处，两者须指向同一份文件。均未指定时使用 V2 原图。普通图片附件可能展示其他状态，工坊不会按附件顺序或修改时间猜测底图。
+
+拆解卡在修订图上叠加编号。确认后，布局卡和审阅历史沿用同一张图。修订图缺失、摘要变化或尺寸与画布不符时先修正清单再送审。上轮已用修订图时，下一轮仍须明确底图。确需恢复 V2 原图时，将当前拆解数据的 `source` 指回该原图。布局卡不能单独指定 `revisionImage`。换图后沿用同一 `reviewId` 重审拆解和布局。涉及 V2 目标本身变化时仍须回到 V2 确认。
 
 世界场景的最后一个界面项移除时改用场景整体交接。其他路线全部拆解项都移除时，在新版本以空 `elements` 和 `noElementsReason` 说明实际范围。用户确认后，布局卡片用同一范围的空节点清单呈现实际画布。
 
@@ -235,9 +244,11 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ## V4 正式图片与模型
 
-以 `asset-review` 分批覆盖本轮所有正式生成的图片和 3D 模型。每个实际资产对应一个 `items` 条目。图片的 `image: {path,sha256}` 指向正式原图，卡片从原图读取像素宽高。大图可另填 `imagePreview: {path,sha256}` 指向同一原图的缩小预览。
+以 `asset-review` 分批覆盖本轮所有正式生成的图片和 3D 模型。每个实际资产对应一个 `items` 条目。图片的 `image: {path,sha256}` 指向正式原图。卡片、尺寸和历史均以原图为准，不读取独立的 `imagePreview`。原图上限为 128 MiB、1 亿像素。15 MiB 以内传原图，超限静态图由工坊在内存中等比缩小，保留透明通道，不改原件。动图须在 15 MiB 以内，避免只显示首帧。
 
-模型以 `model: {path,sha256}` 关联可在卡片旋转与缩放的自包含 GLB 2.0。正式输出是 FBX、OBJ、引擎原生文件或依赖专用压缩解码器时，把原件登记在同项 `artifacts`，从该原件导出嵌入几何和贴图的普通 GLB 作为预览。对预览体积较大的模型，可按实际输出制作轻量预览，并关联真实原件。确认前逐项浏览本批所有适用资产。
+模型以 `model: {path,sha256}` 关联可在卡片旋转与缩放的自包含 GLB 2.0，预览上限 16 MiB。直接展示正式 GLB 时无需另填来源。正式输出是 FBX、OBJ、其他建模文件或依赖专用压缩解码器时，在同项 `artifacts` 登记原件，从本轮原件导出嵌入几何和贴图的普通 GLB。必要时可以导出轻量预览。
+
+在 `model.sourceHashes` 填入所有导出来源的 SHA-256 去重数组。工坊自动识别同项 FBX、OBJ、MTL、另一份 GLB、glTF、Blend 等模型文件。对自定义格式及依赖的贴图在附件上增加 `role: "model-source"`。不计入预览自身和检查报告。原件换版须同步导出 GLB，同批不同来源不可共用一份预览。摘要用于核对文件版本，确认前仍需逐项查看预览与正式内容是否相符。
 
 <a id="meshy-production-reviews"></a>
 

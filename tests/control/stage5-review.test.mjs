@@ -4,49 +4,17 @@ import { access, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callStage5ReviewTool, listGenericWorkshopReviewResults, resetGenericWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { listGenericWorkshopReviewResults, resetGenericWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { assertWorldReviewCards } from '../../skills/app-workflow-control/scripts/runtime/v3-world-review.mjs';
+import { freezeReviewContent } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-content.mjs';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
-import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { setup, glb } from './stage5-review-fixture.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset, listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
-
-/** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
-async function setup(t, { type = 'PAGE', stack, designRoute } = {}) {
-  const { repo, workPath } = await createFixture({ type, designRoute, ...(stack && { stack }) });
-  const savedTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
-  const previousPreviews = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
-  process.env.WORKSHOP_RESET_PREVIEWS_DIR = join(repo, 'previews');
-  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
-  t.after(async () => {
-    if (previousPreviews === undefined) delete process.env.WORKSHOP_RESET_PREVIEWS_DIR;
-    else process.env.WORKSHOP_RESET_PREVIEWS_DIR = previousPreviews;
-    if (savedTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
-    else process.env.STAGE5_REVIEW_TOKENS_DIR = savedTokens;
-    await rm(repo, { recursive: true, force: true });
-  });
-  // init 建立工作项后尚在接收状态，卡片测试从送审所处的方案状态开始。
-  const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
-  await putJson(repo, workPath, work);
-  const manifestPath = 'approval/input.json';
-  const { item: diagram, image, diagramPath } = await createModuleDiagramFixture(repo);
-  const reportPath = await put(repo, 'approval/report.txt', '测试仅提供实际文件作为证据');
-  const manifest = {
-    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
-    reviewId: 'module', title: '模块方案', mode: 'all',
-    items: [{ ...diagram, artifacts: [...diagram.artifacts, await frozenReview(repo, reportPath)] }],
-  };
-  /** 同一组工具以项目当前工作目录解析路径。 */
-  const call = (name, args = { workItemPath: workPath, manifestPath }) => callStage5ReviewTool(repo, name, args);
-  /** 同一审阅标识可以对应不同送审版本。 */
-  const save = (patch = {}, path = manifestPath) => putJson(repo, path, { ...manifest, ...patch });
-  await save();
-  return { repo, work, workPath, reportPath, manifestPath, manifest, image, diagramPath, call, save };
-}
 
 test('V1 模块方案须在首项呈现完整设计图并冻结可编辑源', async (t) => {
   const { repo, manifest, image, diagramPath, call, save } = await setup(t);
@@ -467,19 +435,6 @@ test('V4 通过同一卡片提供实际 GIF 文件', async (t) => {
   });
 });
 
-/** 构造 GLB 容器，供实际 MCP 预览路径检查类型和嵌入来源。 */
-function glb(data) {
-  const json = JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], ...data });
-  const bytes = Buffer.from(json.padEnd(Math.ceil(Buffer.byteLength(json) / 4) * 4, ' '));
-  const header = Buffer.alloc(20);
-  header.write('glTF', 0, 'ascii');
-  header.writeUInt32LE(2, 4);
-  header.writeUInt32LE(header.length + bytes.length, 8);
-  header.writeUInt32LE(bytes.length, 12);
-  header.write('JSON', 16, 'ascii');
-  return Buffer.concat([header, bytes]);
-}
-
 test('V4 逐项绑定实际模型和原图尺寸，外部资源不能作为模型预览', async (t) => {
   const { repo, work, workPath, manifest, call, save } = await setup(t);
   await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V4' } });
@@ -566,6 +521,62 @@ test('V4 帧动画卡片确认本轮实际导出并带目标适配器，旧导�
   await writeFile(join(repo, adapter.path), '适配器已修改');
   await assert.rejects(call('read_stage5_review'), /导出文件内容已变化/);
   await assert.rejects(call('show_v4_frame_animation_review'), /导出文件内容已变化/);
+});
+
+test('V3 修订图供拆解与布局共用，原稿仍需有效，旧图不能代替失效的修订图', async (t) => {
+  const { repo, work, workPath, manifestPath, manifest, image, call, save } = await setup(t);
+  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V3' } });
+  const itemId = 'approved-v2-source';
+  const original = { ...manifest.items[0], id: itemId };
+  const canvas = { width: 300, height: 500 };
+  const bytes = syntheticDesignPng('新版', canvas.width, canvas.height);
+  const revisionImage = await frozenReview(repo, await put(repo, 'approval/revision.png', bytes));
+  const elements = [{ id: 'home', number: '10', title: '回大厅', assembly: 'fixed',
+    bounds: { x: 10, y: 20, width: 78, height: 58 } }];
+  const v3 = { canvas, elements, revisionImage };
+  const card = { stage: 'V3', kind: 'decomposition', items: [original], v3 };
+  await save({ ...card, items: manifest.items });
+  await assert.rejects(call('show_v3_decomposition_review'), /approved-v2-source/);
+  await save({ ...card, v3: { ...v3, canvas: { width: 320, height: 500 } } });
+  await assert.rejects(call('show_v3_decomposition_review'), /像素尺寸/);
+  await save({ ...card, v3: { ...v3, revisionImage: await frozenReview(repo, 'approval/report.txt') } });
+  await assert.rejects(call('show_v3_decomposition_review'), /审阅图片/);
+  await save(card);
+  const opened = await call('show_v3_decomposition_review');
+  assert.equal(opened.v3.revised, true);
+  const request = { token: opened.token, itemId };
+  assert.equal(call('read_stage5_review_image', request).data, bytes.toString('base64'));
+  // 即使修订图仍有效，也不能在用户确认前偷换上游原图。
+  await put(repo, original.image.path, bytes);
+  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' }), /变化/);
+  await put(repo, original.image.path, image);
+  await put(repo, revisionImage.path, image);
+  assert.throws(() => call('read_stage5_review_image', request), /变化/);
+  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' }), /变化/);
+  await put(repo, revisionImage.path, bytes);
+  await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' });
+  const args = { workItemPath: workPath, manifestPath: 'approval/layout.json' };
+  const nodes = [{ id: 'home', title: '回大厅', parentId: null, anchorMin: [0, 1], anchorMax: [0, 1],
+    pivot: [0.5, 0.5], anchoredPosition: [49, -49], sizeDelta: [78, 58] }];
+  const layout = { stage: 'V3', kind: 'layout', items: [{ ...original, image: revisionImage }],
+    v3: { canvas, nodes, decompositionReview: await frozenReview(repo, manifestPath) } };
+  await save({ ...layout, v3: { ...layout.v3, revisionImage: original.image } }, args.manifestPath);
+  await assert.rejects(call('show_v3_layout_review', args), /沿用已确认的拆解图/);
+  await save(layout, args.manifestPath);
+  const editable = await call('show_v3_layout_review', args);
+  assert.equal(editable.items[0].shownInLayout, true);
+  assert.equal(editable.v3.design.revised, true);
+  assert.deepEqual(editable.v3.design.elements[0].bounds, elements[0].bounds);
+  const design = { token: editable.token, itemId, source: 'approved-design' };
+  assert.equal(call('read_stage5_review_image', design).data, bytes.toString('base64'));
+  // 历史应保存用户看到的字节，即使原图仍在清单中也不能把它归档成当前底图。
+  for (const panel of [opened, editable]) {
+    const { assets } = await freezeReviewContent(repo, panel, (data) => data.toString('base64'));
+    assert.deepEqual(assets.map(({ id }) => id), [bytes.toString('base64')]);
+  }
+  await rm(join(repo, revisionImage.path));
+  assert.throws(() => call('read_stage5_review_image', design), /不存在/);
+  await assert.rejects(call('submit_stage5_review', { token: editable.token, decision: 'APPROVED' }), /不存在/);
 });
 
 test('V3 分两次确认，修改和删除按编号绑定，旧布局随拆解修订失效', async (t) => {
@@ -703,7 +714,8 @@ test('V3 动态棋盘交给关卡设计师，跨关配置随原稿复核，编�
   await assert.rejects(call('show_v3_decomposition_review'), /scope/);
   await save({ ...card, sceneHandoff, v3: { canvas, elements: [{ ...board, scope: 'ui', assembly: 'dynamic-container', dynamic }] } });
   await assert.rejects(call('show_v3_decomposition_review'), /关卡装配/);
-  await save({ ...card, sceneHandoff, v3: { canvas, elements } });
+  const revised = await put(repo, 'approval/board-revised.png', syntheticDesignPng('新版棋盘', canvas.width, canvas.height));
+  await save({ ...card, sceneHandoff, v3: { canvas, elements, revisionImage: await frozenReview(repo, revised) } });
   const opened = await call('show_v3_decomposition_review');
   assert.deepEqual(opened.v3.elements.map(({ id, assembly }) => [id, assembly]), [['total', 'fixed']]);
   // 打开后仅更换另一关的数据，原稿和清单均未修改，也必须阻止过期确认。
@@ -730,6 +742,10 @@ test('V3 动态棋盘交给关卡设计师，跨关配置随原稿复核，编�
     V3Layout: { path: await putJson(repo, 'review/layout.json', { workItemId: work.workItemId, userMessageRef: confirmed.userMessageRef }) },
   };
   assert.doesNotThrow(() => assertWorldReviewCards(repo, current));
+  const approvedBoard = await readFile(join(repo, revised));
+  await put(repo, revised, syntheticDesignPng('替换棋盘', canvas.width, canvas.height));
+  assert.throws(() => assertWorldReviewCards(repo, current), /修订图.*变化/);
+  await put(repo, revised, approvedBoard);
   await putJson(repo, second, { cats: [] });
   assert.throws(() => assertWorldReviewCards(repo, current), /变化/);
 });
@@ -785,6 +801,12 @@ test('三维场景不能拿机位图做拆解，只允许已登记的界面稿',
   await putJson(repo, workPath, { ...work, visual: { ...visual, hud } });
   await save(card);
   assert.equal((await call('show_v3_decomposition_review')).v3.elements[0].id, 'score');
+  // 两张图都能用于 HUD，但指名具体状态后仍须对应本目标的原图。
+  const another = await frozenReview(repo, await put(repo, 'approval/another.png', syntheticDesignPng('另一状态')));
+  hud.targets.push({ targetId: 'other', referenceTarget: another });
+  await putJson(repo, workPath, { ...work, visual: { ...visual, hud } });
+  await save({ ...card, reviewId: 'other' });
+  await assert.rejects(call('show_v3_decomposition_review'), /当前目标的 V2 原图/);
 });
 
 test('V3 按已确认拆解的稳定编号约束背景，改名或省略角色不能改成拉伸', async (t) => {

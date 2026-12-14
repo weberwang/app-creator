@@ -296,6 +296,26 @@ test('阶段变化跟随正在查看的当前阶段，不重开审阅，手动�
   assert.equal(ui.opens.length, 0);
 });
 
+test('原工坊绑定已完成的基础工程时跟随新模块，手动回看后不反复跳转', async () => {
+  const stages = ['foundation-engineering', 'scene-production'].map((id) => ({ id, label: id }));
+  const current = { projectId: 'project', path: 'base.json', stageId: stages[0].id, state: 'COMPLETE' };
+  const ui = mount({ stages, current, selection: 'selected', stageStamp: 'before' });
+  await ui.settle();
+  ui.latest.stages = [{ ...stages[0], status: 'completed' }, { ...stages[1], status: 'current' }];
+  ui.latest.workItems = [current, { ...current, path: 'home.json', stageId: stages[1].id, state: 'INTAKE', visualStage: 'V1' }];
+  ui.latest.stageStamp = 'created';
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'created' });
+  await ui.settle();
+  assert.deepEqual(ui.stageReads, [stages[0].id, stages[1].id]);
+  ui.get('workshop-stages').children[0].children[0].emit('click');
+  await ui.settle();
+  ui.latest.stageStamp = 'updated';
+  ui.reads[1].resolve({ revision: 2, stageStamp: 'updated' });
+  await ui.settle();
+  assert.equal(ui.stageReads.at(-1), stages[0].id);
+  assert.equal(ui.opens.length, 0);
+});
+
 test('手动读取已覆盖的阶段通知不会重复刷新，审阅中连续变化等返回后只刷新一次', async () => {
   const ui = mount({ stageStamp: 'initial' });
   ui.latest.stageStamp = 'manual';

@@ -6,7 +6,7 @@ import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { loadWork } from './workflow.mjs';
 import { validateWork } from './validation.mjs';
 import { planEntityReviewReset } from './entity-review-reset.mjs';
-import { consumesReview, readReferenced } from './stage5-review-records.mjs';
+import { consumesReview, previewFields, readReferenced } from './stage5-review-records.mjs';
 import { planWorkshopReset, releaseResetBlocked } from './workshop-reset-state.mjs';
 import { planProjectReviewReset, planStyleReviewReset } from './workshop-project-reset.mjs';
 import { findReviewConsumers, isReviewFrozen } from './workshop-review-consumers.mjs';
@@ -21,6 +21,7 @@ function pendingSlot(repo, row) {
   const generation = createHash('sha256').update('reset:' + fingerprint).digest('hex').slice(0, 32)
     .replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
   return { path, value: { schemaVersion: old.schemaVersion, slotKey: old.slotKey, generation, manifestRef: old.manifestRef,
+    ...previewFields(old),
     reviewKind: row.kind, reviewId: row.reviewId, resetStage: row.visualStage ?? String(STAGES.indexOf(row.phaseId) + 1),
     ...(old.invalidInputs?.length && { invalidInputs: old.invalidInputs }),
     ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) } };

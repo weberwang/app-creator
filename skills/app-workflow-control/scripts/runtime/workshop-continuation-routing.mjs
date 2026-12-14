@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { GAME_STACKS, STAGES } from './constants.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
-import { loadWork } from './workflow.mjs';
+import { inspectWork, loadWork } from './workflow.mjs';
 import { advanceProjectReviewStage } from './project-review-card.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { workshopReviewText } from './workshop-handoff-text.mjs';
@@ -222,13 +222,17 @@ function nextAfterSketches(repo, source) {
 }
 
 /** 保留可并行的同阶段工作，只拦截跳过现有门禁和越相位的关联。 */
-function canAdvance(entry, candidate, sameWork, target, repo) {
+function canAdvance(entry, candidate, sameWork, target, repo, source) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
   if (entry.intent === 'revise') return sameWork && entry.node === candidate;
   if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);
   if (phaseStep < 0 || phaseStep > 1) return false;
+  // 跨工作项的回执须以仍有效的基础工程为依据。卡片确认本身不能代替工程放行。
+  if (fromPhase === 'foundation-engineering' && toPhase === 'scene-production') {
+    return !sameWork && source.globalState === 'COMPLETE' && inspectWork(repo, source).status === 'PASS';
+  }
   if (entry.intent === 'advance') {
     if (fromKind === 'decomposition') return sameWork && toVisual === 'V3' && toKind === 'layout';
     if (fromKind === 'global-style') {
@@ -291,7 +295,7 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
   const state = await recordWorkshopContinuation(root, { ...previous, workItemPath: sourcePath, status: 'review-ready', receipt: candidate }, {
     verifyReceipt: ({ current, entry }) => current.work.projectId === target.projectId && current.work.stack === target.stack
       && !(entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice)
-      && canAdvance(entry, node, sourcePath === targetPath, target, root),
+      && canAdvance(entry, node, sourcePath === targetPath, target, root, current.work),
   }, signal);
   if (state.receipt?.node !== node || state.receipt.workItemPath !== targetPath) throw new WorkflowError('此续作已绑定另一张审阅卡');
   const continuationReceipt = { projectPath: root, workItemPath: sourcePath, requestId: previous.requestId, receiptId: state.receipt.receiptId };

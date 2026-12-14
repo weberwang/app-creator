@@ -625,6 +625,24 @@ test('布局审阅材料使用独立命名空间保存修改', async () => {
   assert.match(submission.params.arguments.feedback, /删除.*资源样本/);
 });
 
+test('拆解和布局标明修订图，沿用同一个编号底图入口', async () => {
+  const instance = await panel();
+  const source = decomposition();
+  source.v3.revised = true;
+  source.items[0].title = '自由揉捏';
+  await open(instance, source);
+  await loadDesign(instance);
+  assert.equal(instance.node('item-title').textContent, '自由揉捏 · 修订图');
+  // 每张卡只接收首次快照，布局审阅由独立的宿主实例打开。
+  const layoutPanel = await panel();
+  const next = layout();
+  next.v3.design = { itemId: source.items[0].id, ...source.v3 };
+  await open(layoutPanel, next);
+  assert.equal(layoutPanel.node('layout-design-title').textContent, '已确认的拆解修订图');
+  assert.equal(layoutPanel.current().params.arguments.source, 'approved-design');
+  await loadDesign(layoutPanel);
+});
+
 test('拆解卡只展示设计原图和交互编号，不加载独立编号图或网格', async () => {
   const instance = await panel();
   const snapshot = decomposition();

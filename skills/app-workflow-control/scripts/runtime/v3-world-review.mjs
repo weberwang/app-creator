@@ -4,6 +4,7 @@ import { getWorkSource } from './work-source.mjs';
 import { bindingFor, currentDecision, currentSlot, readReferenced, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { normalizeV3Review, bindV3LayoutElements } from './v3-review-model.mjs';
 import { assertV3Scope } from './v3-scene-routing.mjs';
+import { resolveDecompositionImage } from './v3-review-image.mjs';
 
 /** 只索引本轮专用卡的活动决定，拒绝历史决定、被替换的清单或不同工作项的同名卡。 */
 function approvedCards(repo, work) {
@@ -28,7 +29,11 @@ function approvedCards(repo, work) {
 function readCard(repo, work, cards, review, kind) {
   const slot = cards.get(review.userMessageRef);
   if (!slot || slot.reviewKind !== kind) throw new WorkflowError('二维场景 V3 确认须关联本轮已通过的专用审阅卡：' + kind);
-  const manifest = JSON.parse(readReferenced(repo, slot.manifestRef, 'V3 专用卡清单', 1024 * 1024).bytes);
+  const raw = JSON.parse(readReferenced(repo, slot.manifestRef, 'V3 专用卡清单', 1024 * 1024).bytes);
+  const manifest = resolveDecompositionImage(repo, raw);
+  if (kind === 'decomposition' && slot.displayedImageHash !== manifest.v3?.revisionImage?.sha256) {
+    throw new WorkflowError('拆解确认与本轮展示的修订图不匹配');
+  }
   if (manifest.reviewId !== slot.reviewId || manifest.workItemId !== work.workItemId
     || manifest.stage !== 'V3' || manifest.kind !== kind) throw new WorkflowError('V3 专用卡身份不匹配');
   const model = kind === 'native-handoff' ? undefined : normalizeV3Review(kind, manifest.v3, work.stack);

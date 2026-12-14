@@ -6,7 +6,9 @@ import { createReviewIndex } from '../../skills/app-workflow-control/scripts/run
 import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { assertEngineeringReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
-import { initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { foundationNext } from '../../skills/app-workflow-control/scripts/runtime/foundation-handoff.mjs';
+import { initializeWork, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 
@@ -72,6 +74,76 @@ test('工程检查自动进行，显式送审后只能以当前批次用户确�
   await assert.rejects(move('COMPLETE'), /工程审阅附件内容已变化/);
   await put(repo, 'check/extra.txt', '追加');
   await move('COMPLETE');
+});
+
+test('标准服务端基础工程交给非视觉模块，独立轻量修复和返工不扩展范围', () => {
+  const work = { workItemType: 'FOUNDATION', stageId: 'foundation-engineering', stack: 'nodejs', globalState: 'COMPLETE' };
+  assert.match(foundationNext(work), /非视觉 MODULE/);
+  assert.equal(foundationNext({ ...work, workflowMode: 'light' }), undefined);
+  assert.equal(foundationNext({ ...work, globalState: 'RETURN' }), undefined);
+});
+
+test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复创建模块或绕过失效证据', async (t) => {
+  const context = await fixture(t);
+  const { repo, workPath: workItem } = context;
+  await runEngineeringStage(context, 'foundation');
+  assert.match(inspect({ repo, workItem }).next.join(''), /transition --to COMPLETE/);
+  const done = await transitionWork({ repo, workItem, to: 'COMPLETE', args: {} });
+  assert.match(done.next.join(''), /自动进入阶段 5.*init.*PAGE.*V1/);
+  assert.deepEqual(inspect({ repo, workItem, check: true }).next, done.next);
+  const dashboard = readAppWorkshop(repo);
+  assert.equal(dashboard.stages[3].status, 'completed');
+  assert.equal(dashboard.stages[4].status, 'pending');
+  assert.equal(dashboard.workItems.length, 1);
+  await initializeWork({ repo, args: { id: 'other', stack: 'flutter', type: 'PAGE', 'project-id': 'other', objective: '其他项目' } });
+  assert.equal(readAppWorkshop(repo, { workItemPath: workItem }).stages[4].status, 'pending');
+  await initializeWork({ repo, args: { id: 'home', stack: 'flutter', type: 'PAGE', objective: '首页' } });
+  const pinned = readAppWorkshop(repo, { workItemPath: workItem });
+  assert.equal(pinned.current.path, workItem);
+  assert.equal(pinned.stages[3].status, 'completed');
+  assert.equal(pinned.stages[4].status, 'current');
+  const work = await readWork(repo, workItem);
+  await rm(join(repo, work.evidenceRoot, 'execution-state.json'));
+  const blocked = inspect({ repo, workItem });
+  assert.equal(blocked.status, 'BLOCKED');
+  assert.doesNotMatch(blocked.next.join(''), /自动进入阶段 5/);
+});
+
+test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和过期证据不能跨阶段', async (t) => {
+  const context = await fixture(t);
+  const { repo, workPath, send, submit } = context;
+  const directory = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+  process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'continuations');
+  t.after(() => {
+    if (directory === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+    else process.env.WORKSHOP_CONTINUATION_STATE_DIR = directory;
+  });
+  /** 使用真实工程卡的提交结果领取续作，保留原工作项身份。 */
+  async function decide(decision) {
+    const card = await send(decision);
+    const result = await submit(card.token, decision);
+    const output = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: result });
+    const { requestId } = output.structuredContent.workshopContinuation;
+    return callWorkshopContinuation('claim_workshop_continuation', { requestId });
+  }
+  await runEngineeringStage(context, 'foundation');
+  const rejected = await decide('REJECTED');
+  assert.doesNotMatch(rejected.instruction, /自动进入阶段 5/);
+  const approved = await decide('APPROVED');
+  assert.match(approved.instruction, /foundation-review.*COMPLETE.*自动进入阶段 5.*refresh_app_workshop.*previousReview/);
+  const previous = { workItemPath: workPath, requestId: approved.requestId, claimId: approved.claimId };
+  const page = await initializeWork({ repo, args: { type: 'PAGE', id: 'home', stack: 'flutter', objective: '首页' } });
+  /** 模拟已准备好的 V1 待审快照，验证服务端对原卡与目标卡的绑定。 */
+  const receive = () => attachWorkshopContinuationReceipt(repo, 'show_stage5_review', {}, previous, {
+    _meta: { ui: { resourceUri: 'ui://test/module' } },
+    structuredContent: { projectPath: repo, workItemPath: page.metadata.workItemPath, stage: 'V1', kind: 'module-plan', token: 'pending' },
+  });
+  await assert.rejects(receive(), /尚未核实下一张/);
+  await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });
+  await put(repo, 'check/flow.txt', '已换稿');
+  await assert.rejects(receive(), /尚未核实下一张/);
+  await put(repo, 'check/flow.txt', 'APPROVED');
+  assert.equal((await receive()).structuredContent.continuationReceipt.requestId, approved.requestId);
 });
 
 test('集成不强制创建审阅，前一证据轮次已退回的历史决定不影响新轮次', async (t) => {

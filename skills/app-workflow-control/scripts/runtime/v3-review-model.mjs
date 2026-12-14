@@ -89,7 +89,15 @@ function decomposition(value) {
   });
   const noElementsReason = elements.length ? undefined : text(value.noElementsReason, '空拆解说明', 4000);
   if (value.assemblySource !== undefined) throw new WorkflowError('场景来源请在 sceneHandoff.assemblySource 交接');
+  // 面板只暴露修订状态。文件引用始终从令牌绑定的拆解清单读取。
+  if (value.revisionImage !== undefined) {
+    const revision = object(value.revisionImage, '拆解修订图');
+    text(revision.path, '拆解修订图路径', 2000);
+    if (!HASH.test(revision.sha256 ?? '')) throw new WorkflowError('拆解修订图须提供 SHA-256 摘要');
+    if (!rootCanvas) throw new WorkflowError('拆解修订图须提供画布尺寸');
+  }
   return { elements, ...(rootCanvas === undefined ? {} : { canvas: rootCanvas }),
+    ...(value.revisionImage !== undefined && { revised: true }),
     ...(noElementsReason && { noElementsReason }) };
 }
 
@@ -203,6 +211,7 @@ function validateTree(nodes, rootCanvas) {
 
 /** 校验布局快照及其明确的上游拆解清单引用。 */
 function layout(value, engine) {
+  if (value.revisionImage !== undefined) throw new WorkflowError('布局沿用已确认的拆解图，换图请先重新送审拆解');
   const review = object(value.decompositionReview, '拆解清单引用');
   const path = text(review.path, '拆解清单路径', 2000);
   if (!HASH.test(review.sha256 ?? '')) throw new WorkflowError('拆解清单摘要必须为 64 位小写 SHA-256');

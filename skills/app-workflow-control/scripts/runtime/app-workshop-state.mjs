@@ -5,6 +5,7 @@ import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
 import { workshopStageFiles, workshopStageStamp } from './workshop-stage-files.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
+import { isStandardFoundation } from './foundation-handoff.mjs';
 import { inspectGameProject, isGameProject } from './game-project.mjs';
 import { inspectProductProject } from './product-stage-gates.mjs';
 import { resetTargets } from './workshop-reset-state.mjs';
@@ -133,11 +134,16 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   }
   const selection = selected ? 'selected' : active ? 'latest-active' : current ? 'latest-record' : null;
   const sameProject = current ? items.filter((item) => item.projectId === current.projectId) : [];
+  // 原卡仍需绑定基础工程以便回查决定，但阶段进度跟随同项目同栈的真实模块。未建模块时只标记工程完成。
+  const closedFoundation = current?.state === 'COMPLETE' && isStandardFoundation(files.get(current.path)?.work);
+  const progressItem = closedFoundation
+    ? sameProject.find((item) => item.stack === current.stack && item.stageId === 'scene-production' && item.state !== 'COMPLETE')
+    : current;
   const stale = sameProject.find((item) => item.staleStageIds?.length);
   if (stale) warnings.push(`「${STAGE_LABELS[stale.staleStageIds[0]]}」的审阅依据已变化或缺失，请核对材料并重新确认。`);
   const stages = STAGES.map((id, index) => ({
     id, number: index + 1, label: STAGE_LABELS[id], summary: STAGE_SUMMARIES[index],
-    status: stageStatus(id, current, sameProject),
+    status: stageStatus(id, progressItem, sameProject),
   }));
   const visualStages = VISUAL_STAGES.map((id) => ({ id, label: VISUAL_DETAILS[id][0], summary: VISUAL_DETAILS[id][1] }));
   return {

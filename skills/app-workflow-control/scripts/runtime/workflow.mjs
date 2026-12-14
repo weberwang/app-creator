@@ -39,6 +39,7 @@ import { freezeGameGrilling, inspectGameProject, isGameProject } from './game-pr
 import { assertProjectReady, inspectProductProject } from './product-stage-gates.mjs';
 import { assertReleaseIntegration } from './release-integration.mjs';
 import { assertFrozenFoundationData, needsFoundationData, readFoundationData } from './foundation-data.mjs';
+import { foundationNext } from './foundation-handoff.mjs';
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
 function moduleStage(repo, work, options) {
   if (work.workItemType !== 'FOUNDATION' && !work.visual) return;
@@ -217,7 +218,12 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
       try { assertFinalCompletion(repo, work); } catch (error) { blocking.push(error.message); }
     }
   }
-  if (!blocking.length && !next.length && safeNext.length) next.push(...safeNext.map((state) => `可按门禁显式迁移到 ${state}`));
+  // 标准基础工程按专用交接步骤关闭，不把通用集成和发布分支列为下一步。
+  if (!blocking.length && !next.length) {
+    const handoff = foundationNext(work);
+    if (handoff) next.push(handoff);
+    else next.push(...safeNext.map((state) => `可按门禁显式迁移到 ${state}`));
+  }
   if (!blocking.length && work.globalState === 'REVIEW') next.push('工作流在生产实现前停止；显式迁移到 IMPLEMENTING 并生成新证据目录');
   return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, next: [...new Set(next)], activeBatch };
 }
@@ -387,7 +393,8 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   }
   const metadata = to === 'COMPLETE' || from === 'RETURN' || to === 'PASSED'
     ? progressCleanup(repo, workItem, work, to === 'COMPLETE' ? work.visual?.stage ?? work.stageId : undefined) : {};
-  return response({ status: 'PASS', work, changed: true, metadata });
+  const handoff = foundationNext(work);
+  return response({ status: 'PASS', work, changed: true, metadata, next: handoff ? [handoff] : [] });
 }
 
 /** 暂停当前状态并记录恢复入口，未解决阻断之前不再执行生产门禁。 */

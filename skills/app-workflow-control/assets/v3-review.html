@@ -153,8 +153,8 @@
     <p id="image-status" class="muted" role="status"></p>
     <div id="image-frame" class="image-frame" hidden>
       <div class="image-surface">
-        <img id="image" alt="当前审阅原图">
-        <div id="source-overlay" class="source-overlay" aria-label="原图拆解编号" hidden></div>
+        <img id="image" alt="当前拆解图">
+        <div id="source-overlay" class="source-overlay" aria-label="拆解图编号" hidden></div>
       </div>
     </div>
     <div class="actions">
@@ -229,7 +229,7 @@ const sourceOverlay = createV3DecompositionOverlay({ root: el['source-overlay'],
 } });
 const layoutDesignOverlay = createV3DecompositionOverlay({ root: el['layout-design-overlay'], onSelect: selectLayoutNode });
 
-/** 拆解编号只绑定已确认的设计原图。 */
+/** 固定条目标识，交由服务端按本轮清单选择原图或修订图。 */
 function decompositionSource() {
   return snapshot.items.find((item) => item.id === 'approved-v2-source' && item.hasImage);
 }
@@ -397,6 +397,7 @@ async function imageSource(itemId, source) {
 /** 先按设计坐标建立编号层，原图加载和重试期间仍可用编号选择节点。 */
 async function loadLayoutDesign() {
   const design = snapshot.v3.design;
+  document.getElementById('layout-design-title').textContent = design?.revised ? '已确认的拆解修订图' : '设计稿';
   const frame = el['layout-design-frame'];
   frame.hidden = !design;
   el['layout-design-image'].hidden = true;
@@ -435,7 +436,7 @@ async function loadImage(item) {
     el['image-status'].textContent = '';
     return;
   }
-  el['image-status'].textContent = '正在读取原图…';
+  el['image-status'].textContent = snapshot.v3.revised ? '正在读取修订图…' : '正在读取原图…';
   try {
     const source = await imageSource(item.id);
     if (version !== imageRequest || activeItemId !== item.id) return;
@@ -460,7 +461,7 @@ function selectItem(itemId) {
   activeItemId = item.id;
   reviewTarget = 'material';
   renderTabActions();
-  el['item-title'].textContent = item.title;
+  el['item-title'].textContent = snapshot.v3.revised ? item.title + ' · 修订图' : item.title;
   renderWorkshopReviewMarkdown(el['item-description'], item.descriptionHtml, item.description || '');
   el.artifacts.replaceChildren();
   el.artifacts.hidden = !renderWorkshopReviewAttachments(el.artifacts, item.artifacts, 'li');

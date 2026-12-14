@@ -150,11 +150,13 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 冻结后只消费当前阶段所需的决定，局部返工不重新启动整套发散。
   if (work?.stageId === 'scene-production' && work.workflowMode !== 'light'
     && ['V2', 'V3', 'V4', 'V5'].includes(visual?.stage) && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
+    // 场景中的独立界面和普通页面都须核对状态差异，避免返修后把新编号叠在旧图上。
+    const interfaceReview = '同一目标只拆解和审阅一次共用布局，逐态核对动态数据、独立资源、交互区域和事件时序。画面返修时保留 V2 原图，在本轮修订图上标注，确认后沿用该图审阅布局。';
     composition.push(`按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接冻结方案。${{
       V2: 'AI 按布局分组，主体只画一个可达状态，逐态说明操作、信息优先级、机制反馈和边界。同组状态分别绑定共用正式稿。',
       V3: sceneOwner(work)
-        ? `将场景搭建交给 ${sceneOwner(work)}，复用已确认空间依据。地形、道路、摆件、关卡实体均不做界面拆解。只有独立界面进入编号和布局卡，分别核对图文组、底板四边内距和热区。纯场景用 native-handoff 整体交接。`
-        : '同一目标只拆解和审阅一次共用布局，补齐各状态的动态数据、独立资源、交互区域和事件时序。界面按 skills/app-ui-layout/references/relative-layout.md#compact-controls 分别确定图文组、底板四边内距和热区。',
+        ? `将场景搭建交给 ${sceneOwner(work)}，复用已确认空间依据。地形、道路、摆件、关卡实体均不做界面拆解。纯场景用 native-handoff 整体交接。只有独立界面进入编号和布局卡，分别核对图文组、底板四边内距和热区。${interfaceReview}`
+        : `${interfaceReview}界面按 skills/app-ui-layout/references/relative-layout.md#compact-controls 分别确定图文组、底板四边内距和热区。`,
       V4: '同源同规格素材只制作一次，跨状态复用绑定。仅制作确有视觉差异的变体，核对中断恢复。',
       V5: '逐个验收 V1 业务状态及转换，覆盖全部共用稿差异。逐机制核对参数、边界、反馈与跨模块消费者，复验变更影响。界面核对重复图注、短标签与底板四边间距、面板占地和实际热区，显示效果交用户确认。',
     }[visual.stage]}`);

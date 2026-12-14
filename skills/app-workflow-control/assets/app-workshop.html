@@ -968,7 +968,7 @@
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
     const initialSelection = snapshot.editorSelection;
     const focused = currentData.reviewEntries.find((entry) => entry.id === focusReviewId);
-    const initialStage = initialSelection?.stageId || focused?.stageId || snapshot.current?.stageId
+    const initialStage = initialSelection?.stageId || focused?.stageId || workshopProgressStage(snapshot)
       || currentData.reviewEntries.find((entry) => entry.openable && entry.decision === 'PENDING')?.stageId;
     if (snapshot.stages.some(({ id }) => id === initialStage)) {
       selectedModulePath = initialSelection?.workItemPath || '';

@@ -100,6 +100,8 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
       assert.deepEqual(Buffer.from(snapshot.reviewDiagram.previewData, 'base64'), originalPreview);
       await put(repo, diagramSource, `${originalDiagram}\n`);
       await assert.rejects(approve(snapshot));
+      await assert.rejects(show(kind), /PNG 预览仍为上一版/);
+      await put(repo, diagramPreview, syntheticDesignPng('流程重新导出', 6, 6));
       snapshot = await show(kind);
       await put(repo, diagramPreview, syntheticDesignPng('用户流程修订', 6, 6));
       await assert.rejects(approve(snapshot));
@@ -144,6 +146,7 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   assert.deepEqual(Buffer.from(technical.reviewDiagram.previewData, 'base64'), originalArchitecturePreview);
   await put(repo, architectureSource, `${originalArchitecture}\n`);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' }));
+  await assert.rejects(callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath }), /PNG 预览仍为上一版/);
   await put(repo, architectureSource, originalArchitecture);
   technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   const techDecision = await callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' });
@@ -344,6 +347,8 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   assert.ok((await receive(revision.previous, 'loading-design')).structuredContent.continuationReceipt);
   const loading = await claimReview('loading-design', 'approved-loading');
   assert.match(loading.instruction, /阶段 4 实现统一加载服务/u);
+  assert.match(loading.instruction, /COMPLETE.*自动进入阶段 5.*SCENE.*完整局内循环/u);
+  assert.doesNotMatch(revision.instruction, /自动进入阶段 5/u);
 });
 
 test('纯返修无账本，风格专项只保存授权的执行参数', async (t) => {
