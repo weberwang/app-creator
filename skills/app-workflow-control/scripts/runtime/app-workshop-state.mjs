@@ -73,6 +73,14 @@ function itemSnapshot(repo, path, { file, work }) {
   };
 }
 
+/** 总览与阶段详情必须选中同一基础工程，其他轮次只能从历史查看。 */
+export function currentFoundation(items, current) {
+  const foundations = items.filter((item) => item.projectId === current?.projectId
+    && item.stageId === 'foundation-engineering' && item.type === 'FOUNDATION');
+  return foundations.find(({ path }) => path === current?.path)
+    ?? foundations.find(({ state }) => state !== 'COMPLETE') ?? foundations[0];
+}
+
 /** 阶段 8 沿用当前选中的项目身份，优先取同项目 RELEASE 工作项作为导出依据。 */
 export function platformReleaseContext(dashboard) {
   const current = dashboard.current;

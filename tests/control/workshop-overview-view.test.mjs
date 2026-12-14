@@ -262,7 +262,7 @@ test('同阶段的记录与入口合并，只有可用的待审项使用新的�
   const row = { stageId, title: '立项', kind: 'concept', workItemPath: 'p.json', decision: 'PENDING' };
   const entries = [{ ...row, id: 'open', openable: true },
     { ...row, kind: 'another', title: '等待送审', id: 'wait', openable: false },
-    { ...row, id: 'past', decision: 'APPROVED', title: '历史版本', openable: true },
+    { ...row, kind: 'direction', id: 'direction', decision: 'APPROVED', title: '当前方向', openable: true },
     { ...row, id: 'skip', decision: 'NOT_REQUIRED', title: '无需审阅' }];
   const panel = await createView(async (name, args) => {
     calls.push({ name, args });
@@ -281,7 +281,7 @@ test('同阶段的记录与入口合并，只有可用的待审项使用新的�
     tab.dispatch('click');
     assert.equal(buttonFor(content, '打开审阅卡'), null);
   }
-  assert.match(textOf(content), /历史版本.*已确认/);
+  assert.match(textOf(content), /当前方向.*已确认/);
 });
 
 test('数值工作台和实体链接没有工作项时仍可定位、自动打开及返回重开', async () => {
@@ -443,7 +443,7 @@ test('已完成模块可直达只读归档，原型只显示源码，媒体按�
   assert.ok(calls.every(({ name }) => name === 'read_workshop_history'));
 });
 
-test('当前卡片按自身状态标记，已重置项不再自动打开，缺失快照只展示可核实信息', async () => {
+test('阶段回读排除旧审阅和失效焦点，仅保留本轮已确认及返修项，回看仍可用', async () => {
   const stageId = 'commercial-initiation';
   const entry = { stageId, id: 'focus', workItemPath: 'p.json', title: '构想', decision: 'PENDING', openable: true };
   const calls = [];
@@ -451,21 +451,64 @@ test('当前卡片按自身状态标记，已重置项不再自动打开，缺�
     calls.push({ name, ...args });
     if (name === 'read_app_workshop_stage') return { stageId, outputs: [], reviews: [
       { ...entry, id: 'stored', status: 'RESET', historyId: 'old' },
-      { ...entry, id: 'another', title: '方向', decision: 'APPROVED' },
-      { ...entry, id: 'changed', title: '交互', sourceChanged: true, decision: 'APPROVED' },
+      { ...entry, id: 'another', title: '方向', decision: 'APPROVED', historyId: 'valid' },
+      { ...entry, id: 'revision', title: '关卡', decision: 'REJECTED', feedback: '调整难度' },
+      { ...entry, id: 'superseded', title: '旧主题', status: 'SUPERSEDED' },
+      { ...entry, id: 'inactive', title: '退出本轮', current: false },
+      { ...entry, id: 'stale', title: '已过期', status: 'STALE' },
+      { ...entry, id: 'changed', title: '交互', sourceChanged: true, status: 'APPROVED', decision: 'APPROVED' },
     ] };
-    if (name === 'read_workshop_history') return { record: { ...entry, id: 'old', status: 'RESET',
+    if (name === 'read_workshop_history') return { record: { ...entry, id: 'valid', status: 'APPROVED',
       incomplete: true, notice: '原稿未保存', content: { summary: '可核验的摘要' } } };
     throw new Error('不应打开编辑器');
   }, { ...stageSnapshot(), current: { stageId }, reviewEntries: [entry], editorSession: 'main', focusReviewId: 'focus' }, () => ({}));
   await panel.wait();
-  assert.match(textOf(panel.get('workshop-review-tabs')), /构想.*已重置.*方向.*已确认.*交互.*需重新确认/);
+  const tabs = panel.get('workshop-review-tabs');
+  assert.equal(tabs.children.length, 2);
+  assert.match(textOf(tabs), /方向.*已确认.*关卡.*待修改/);
+  assert.match(textOf(panel.get('workshop-preview-content')), /调整难度/);
+  assert.doesNotMatch(textOf(panel.get('workshop-counts')), /待审阅/);
+  tabs.children[0].dispatch('click');
   assert.equal(buttonFor(panel.get('workshop-preview-content'), '打开审阅卡'), null);
   buttonFor(panel.get('workshop-preview-content'), '回看记录').dispatch('click');
   await panel.wait();
   assert.deepEqual(calls.map(({ name }) => name), ['read_app_workshop_stage', 'read_workshop_history']);
-  assert.equal(calls.at(-1).recordId, 'old');
+  assert.equal(calls.at(-1).recordId, 'valid');
   assert.match(textOf(panel.get('workshop-history')), /只读回看.*原稿未保存.*可核验的摘要/);
+});
+
+test('读取阶段详情时审阅已撤下，不从带代次的总览缓存恢复入口或焦点', async () => {
+  const stageId = 'commercial-initiation';
+  const entry = { stageId, id: 'old', workItemPath: 'p.json', title: '旧构想', decision: 'PENDING',
+    reviewVersion: 'first', openable: true };
+  const calls = [];
+  const panel = await createView(async (name) => {
+    calls.push(name);
+    return { stageId, reviews: [], outputs: [] };
+  }, { ...stageSnapshot(), current: { stageId }, reviewEntries: [entry], editorSession: 'main', focusReviewId: entry.id }, () => ({}));
+  await panel.wait();
+  assert.deepEqual(calls, ['read_app_workshop_stage']);
+  assert.doesNotMatch(textOf(panel.get('workshop-preview-content')), /旧构想/);
+  assert.doesNotMatch(textOf(panel.get('workshop-counts')), /待审阅/);
+});
+
+test('模块概览按批次排除同名失效记录，不将晚到的旧入口挂到有效批次', async () => {
+  const entry = { id: 'obsolete', stageId: 'scene-production', kind: 'layout', title: '布局审阅',
+    workItemPath: 'work/pending.json', visualStage: 'V3', decision: 'PENDING', batchId: 'old', openable: true };
+  const calls = [];
+  const panel = await createView(async (name) => {
+    calls.push(name);
+    return { stageId: entry.stageId, moduleOverview: [{ ...moduleOverview[2], reviews: [
+      { ...entry, id: 'layout-old', sourceChanged: true, decision: 'APPROVED', historyId: 'archive' },
+      { ...entry, id: 'layout-new', batchId: 'new', openable: false },
+    ] }] };
+  }, { ...stageSnapshot(), reviewEntries: [entry], focusReviewId: entry.id }, () => ({}));
+  await panel.wait();
+  const content = panel.get('workshop-preview-content');
+  assert.equal(textOf(content).match(/布局审阅/g)?.length, 1);
+  assert.equal(buttonFor(content, '打开审阅卡'), null);
+  assert.equal(buttonFor(content, '回看记录'), null);
+  assert.deepEqual(calls, ['read_app_workshop_stage']);
 });
 
 test('未绑定实体查询使用项目范围，切换筛选或关闭后不回填过期响应，错误详情可重试', async () => {

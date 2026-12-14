@@ -10,15 +10,30 @@ export function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** 每次列举审阅单独创建，列表返回后即释放；提交和重置不使用列表的核验结果。 */
+export function createReviewReader() {
+  const cache = { files: new Map(), bytes: 0 };
+  return (repo, ref, label, limit) => readReferenced(repo, ref, label, limit, cache);
+}
+
 /** 检查一次读取的实际字节和引用摘要，并限制图片大小。 */
-export function readReferenced(repo, ref, label, limit) {
+export function readReferenced(repo, ref, label, limit, cache) {
   if (!ref || typeof ref !== 'object' || Array.isArray(ref) || !HASH.test(ref.sha256 ?? '')) {
     throw new WorkflowError(`${label}必须包含路径和 SHA-256`);
   }
   const path = repoPath(repo, ref.path, label);
-  if (!existsSync(path.absolute) || !lstatSync(path.absolute).isFile()) throw new WorkflowError(`${label}不存在或不是普通文件`);
-  const size = lstatSync(path.absolute).size;
+  const stat = lstatSync(path.absolute, { throwIfNoEntry: false, bigint: Boolean(cache) });
+  if (!stat?.isFile()) throw new WorkflowError(`${label}不存在或不是普通文件`);
+  const { size } = stat;
   if (!size || (limit && size > limit)) throw new WorkflowError(`${label}为空或超出允许大小`);
+  // 命中前仍检查路径边界、文件身份、纳秒时间和本次大小上限，不能按摘要跨路径复用。
+  const prior = cache?.files.get(path.absolute);
+  if (prior && prior.sha256 === ref.sha256 && prior.stat.dev === stat.dev && prior.stat.ino === stat.ino
+    && prior.stat.size === size && prior.stat.mtimeNs === stat.mtimeNs && prior.stat.ctimeNs === stat.ctimeNs
+    && (!limit || prior.bytes)) {
+    return { path: path.relative, sha256: ref.sha256, ...(limit && { bytes: prior.bytes }) };
+  }
+  let bytes;
   if (!limit) {
     // 录屏或模型可能比卡片图片大，只流式核验其摘要，无需把整个工件装入内存。
     const fd = openSync(path.absolute, 'r');
@@ -31,11 +46,34 @@ export function readReferenced(repo, ref, label, limit) {
     } finally {
       closeSync(fd);
     }
-    return { path: path.relative, sha256: ref.sha256 };
+  } else {
+    bytes = readFileSync(path.absolute);
+    if (!bytes.length || bytes.length > limit || digest(bytes) !== ref.sha256) throw new WorkflowError(`${label}内容已变化或超出允许大小`);
   }
-  const bytes = readFileSync(path.absolute);
-  if (!bytes.length || (limit && bytes.length > limit) || digest(bytes) !== ref.sha256) throw new WorkflowError(`${label}内容已变化或超出允许大小`);
-  return { path: path.relative, sha256: ref.sha256, bytes };
+  // 录屏等大文件只留核验信息，限制共享图片和正文的总驻留量。
+  if (cache && cache.files.size < 1024) {
+    const entry = { stat, sha256: ref.sha256 };
+    if (bytes && cache.bytes + bytes.length <= 16 * 1024 * 1024) {
+      entry.bytes = bytes;
+      cache.bytes += bytes.length;
+    }
+    cache.files.set(path.absolute, entry);
+  }
+  return { path: path.relative, sha256: ref.sha256, ...(bytes && { bytes }) };
+}
+
+/** 列表只解析一次登记槽和清单，按清单身份绑定后再用 currentDecision 核实决定。 */
+export function readReviewSlotFiles(repo, path) {
+  const file = repoPath(repo, path, '审阅槽').absolute;
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.size > 1024 * 1024) throw new WorkflowError('审阅槽无效');
+  const slot = JSON.parse(readFileSync(file, 'utf8'));
+  if (slot.schemaVersion !== '1.0' || typeof slot.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(slot.generation)) {
+    throw new WorkflowError('审阅登记代次无效');
+  }
+  const source = readReferenced(repo, slot.manifestRef, '审阅清单', 1024 * 1024);
+  if (source.path !== slot.manifestRef.path) throw new WorkflowError('审阅清单路径无效');
+  return { slot, manifest: JSON.parse(source.bytes) };
 }
 
 /** 只接受可由宿主直接显示的真实位图格式。 */

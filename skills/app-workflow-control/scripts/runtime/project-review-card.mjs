@@ -89,31 +89,39 @@ function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** 扫描其他工作项的结构化引用，无法读取时保守保留已有决定。 */
-function usedByAnotherWork(repo, workItemPath, decisionPath) {
-  const directory = repoPath(repo, '.workflow-control/work-items').absolute;
-  if (!existsSync(directory)) return false;
-  const info = lstatSync(directory);
-  if (!info.isDirectory() || info.isSymbolicLink()) return true;
-  const files = readdirSync(directory);
-  if (files.length > 1000) return true;
-  for (const name of files) {
-    if (!name.endsWith('.json')) continue;
-    const path = `.workflow-control/work-items/${name}`;
-    if (fileIdentityKey(repo, path) === fileIdentityKey(repo, workItemPath)) continue;
-    try {
+/** 一次遍历核对本轮所有可重置决定，只保留命中的路径，不缓存其他工作项的正文。 */
+function consumedDecisions(repo, workItemPath, paths) {
+  const used = new Set();
+  if (!paths.size) return used;
+  try {
+    const directory = repoPath(repo, '.workflow-control/work-items').absolute;
+    if (!existsSync(directory)) return used;
+    const info = lstatSync(directory);
+    if (!info.isDirectory() || info.isSymbolicLink()) return paths;
+    const files = readdirSync(directory);
+    if (files.length > 1000) return paths;
+    const owner = fileIdentityKey(repo, workItemPath);
+    for (const name of files) {
+      if (!name.endsWith('.json')) continue;
+      const path = `.workflow-control/work-items/${name}`;
+      if (fileIdentityKey(repo, path) === owner) continue;
       const file = repoPath(repo, path).absolute;
       const stat = lstatSync(file);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 2 * 1024 * 1024) return true;
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 2 * 1024 * 1024) return paths;
       const text = readFileSync(file, 'utf8');
       const item = JSON.parse(text);
-      // 已有其他工作项依赖项目或其基础视觉，阶段决定已进入共享链。
-      if (text.includes(decisionPath)
-        || item?.gameProjectRef?.path === workItemPath
-        || item?.foundationVisualRef?.path === decisionPath) return true;
-    } catch { return true; }
+      // 项目级依赖冻结所有决定，单条引用只影响对应的审阅。
+      if (item?.gameProjectRef?.path === workItemPath) return paths;
+      for (const decisionPath of paths) {
+        if (!used.has(decisionPath) && (text.includes(decisionPath) || item?.foundationVisualRef?.path === decisionPath)) used.add(decisionPath);
+      }
+      if (used.size === paths.size) break;
+    }
+  } catch {
+    // 目录或任一工作项无法安全核实，不能把未查明的引用当作可重置。
+    return paths;
   }
-  return false;
+  return used;
 }
 
 /** 构想与关键决定一起被重置时，必须先取得新一轮构想决定。 */
@@ -131,6 +139,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
   const workKey = digest(fileIdentityKey(root, source));
   const results = [];
   const cache = new Map();
+  const documents = new Map();
   for (const item of PROJECT_REVIEW_SLOTS) {
     if ((item.stage === 4) !== (work.workItemType === 'FOUNDATION')) continue;
     const location = reviewLocation(`${evidenceRoot}/${item.directory}`, workKey, item.stage, item.kind);
@@ -151,7 +160,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       if (slot.decisionRef) {
         const file = reviewFile(root, slot.decisionRef.path, '审阅结果');
         if (file.ref.sha256 !== slot.decisionRef.sha256) continue;
-        record = JSON.parse(readFileSync(repoPath(root, file.ref.path).absolute, 'utf8'));
+        record = JSON.parse(file.bytes);
         const targetRef = slot.prototypeRef ?? slot.conceptRef ?? slot.reviewRef;
         const reviewRef = slot.prototypeRef ? slot.reviewRef : undefined;
         if (record.schemaVersion !== VERSION || record.stage !== item.stage || record.kind !== item.kind
@@ -176,7 +185,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
             continue;
           }
           // 附带的 HTML 原型独立按文件摘要校验，不参与文档章节提取。
-          const current = readReviewSource(root, ref.path, '审阅来源', ref === slot.prototypeRef ? undefined : item.kind);
+          const current = readReviewSource(root, ref.path, '审阅来源', ref === slot.prototypeRef ? undefined : item.kind, false, documents);
           currentRefs.push(current.ref);
           if (!sameRef(current.ref, ref)) sourceChanged = true;
         } catch { unavailable = sourceChanged = true; }
@@ -186,7 +195,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         sourceChanged = true;
         // 图件变化后按当前章节重新解析引用，区分可重新送审与图件缺失。
         try {
-          const current = readReviewSource(root, slot.reviewRef.path, '审阅来源', item.kind, true);
+          const current = readReviewSource(root, slot.reviewRef.path, '审阅来源', item.kind, true, documents);
           currentRefs.push(readProjectReviewDiagram(root, current.ref.path, current.text, item.kind)?.refs);
         } catch { unavailable = true; }
       }
@@ -202,8 +211,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       if (active && item.kind === 'core-loop'
         && (!slot.basis?.gddDecisionRef || !sameRef(slot.basis.gddDecisionRef, currentGddDecisionRef(results)))) sourceChanged = true;
       const waiting = active && item.kind === 'critical-decisions' && waitingForConcept(slot, results);
-      const consumed = !active || (item.stage === 4 && (work.globalVisualBaselineRef || work.foundationVisualRef))
-        || sourceChanged || (slot.decisionRef && usedByAnotherWork(root, source, slot.decisionRef.path));
+      const consumed = !active || (item.stage === 4 && (work.globalVisualBaselineRef || work.foundationVisualRef)) || sourceChanged;
       const resettable = Boolean(slot.decisionRef) && !consumed;
       results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
         // 仅内部重开逻辑使用来源和代次，展示接口不向客户端返回文件路径或内联原文。
@@ -229,6 +237,13 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
           : slot.decisionRef ? '该审阅已进入冻结或其他工作项的依据。' : '当前审阅尚无决定。' }),
         fingerprint: digest(JSON.stringify(slot)) });
     } catch { /* 损坏或无法核验的记录不投影为真实审阅。 */ }
+  }
+  const candidates = results.filter((row) => row.resettable);
+  const used = consumedDecisions(root, source, new Set(candidates.map((row) => row.reviewRef.path)));
+  for (const row of candidates) {
+    if (!used.has(row.reviewRef.path)) continue;
+    row.resettable = false;
+    row.reason = '该审阅已进入冻结或其他工作项的依据。';
   }
   return results;
 }
@@ -310,13 +325,14 @@ function projectRoot(path) {
 
 /** 原文和原型引用都来自同一次文件读取，只有需要在卡片展示的文本受字数限制。 */
 function reviewFile(root, file, label, asText = false) {
-  const path = requireFile(root, file, label);
-  const { absolute } = repoPath(root, path);
-  if (asText && lstatSync(absolute).size > MAX_TEXT_BYTES) throw new WorkflowError(`${label}须小于或等于 64 KiB`);
+  const { absolute, relative: path } = repoPath(root, file, label);
+  const stat = lstatSync(absolute, { throwIfNoEntry: false });
+  if (!stat?.isFile()) throw new WorkflowError(`${label}不存在：${file}`, 'NOT_FOUND');
+  if (asText && stat.size > MAX_TEXT_BYTES) throw new WorkflowError(`${label}须小于或等于 64 KiB`);
   const bytes = readFileSync(absolute);
   if (!bytes.length) throw new WorkflowError(`${label}不能为空`);
   const ref = { path, sha256: digest(bytes) };
-  if (!asText) return { ref };
+  if (!asText) return { ref, bytes };
   let text;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -330,9 +346,11 @@ function reviewFile(root, file, label, asText = false) {
 }
 
 /** 按审阅类别读取全文或章节，保证发卡与证据失效判断使用同一来源。 */
-function readReviewSource(root, path, label, kind, asText = false) {
+function readReviewSource(root, path, label, kind, asText = false, documents) {
   if (!Object.hasOwn(PRODUCT_REVIEW_TITLES, kind)) return reviewFile(root, path, label, asText);
-  const { ref, text } = reviewFile(root, path, label, true);
+  // 同一次投影的分组使用同一份文档字节，各章节独立提取正文和摘要。
+  const { ref, text } = documents?.get(path) ?? reviewFile(root, path, label, true);
+  documents?.set(path, { ref, text });
   return productReviewSource(kind, text, ref);
 }
 
@@ -346,7 +364,7 @@ function currentInlineText(root, slot, ref) {
   if (!slot.decisionRef) return checkedInlineText(ref, slot.inlineText);
   const file = reviewFile(root, slot.decisionRef.path, '审阅决定');
   if (!sameRef(file.ref, slot.decisionRef)) throw new WorkflowError('卡片审阅决定已变化');
-  return checkedInlineText(ref, readJson(root, file.ref.path, '审阅决定').inlineText);
+  return checkedInlineText(ref, JSON.parse(file.bytes).inlineText);
 }
 
 /** 核对各阶段登记的固定依据，避免复用旧基线上的审阅。 */

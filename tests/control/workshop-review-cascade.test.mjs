@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { previewWorkshopReviewReset, applyWorkshopReviewReset, listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
+import { previewWorkshopReviewReset, applyWorkshopReviewReset, listWorkshopReviewResults, listWorkshopCardReviews } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { applyWorkshopReset, previewWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset.mjs';
 import { resetTargets } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
@@ -172,10 +172,15 @@ test('未冻结跨模块决定只重置直接消费卡，旧历史和同一输�
   assert.equal(callStage5ReviewTool(repo, 'read_stage5_review', used.args).decision, 'PENDING');
   assert.equal(callStage5ReviewTool(repo, 'read_stage5_review', sibling.args).decision, 'APPROVED');
   const outdated = await callStage5ReviewTool(repo, 'show_stage5_review', used.args);
+  /** 旧清单依然有待审槽，但其依据被重置，只有更新依据后才可重新进入卡片。 */
+  const visible = () => listWorkshopCardReviews(repo, target, loadWork(repo, target), 'scene-production', 'V1')
+    .map((row) => row.title).sort();
+  assert.deepEqual(visible(), ['sibling']);
   await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', { token: outdated.token, decision: 'APPROVED' }), /已重置的上游决定/);
   const fresh = await card(workPath, 'source', [shared]);
   const updated = await card(target, 'used', [fresh.result.decisionRef, shared]);
   assert.equal(updated.result.decision, 'APPROVED');
+  assert.deepEqual(visible(), ['sibling', 'used']);
 });
 
 test('V4 通过已确认输出逐步传到 UV、贴图和接入，同名输入不牵连独立资产', async (t) => {

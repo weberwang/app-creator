@@ -85,6 +85,30 @@ test('集成不强制创建审阅，前一证据轮次已退回的历史决定�
   assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
 });
 
+test('附件换稿或清单消失时剔除旧会话和焦点，保留同类的其他批次及其重连入口', async (t) => {
+  const { repo, workPath, send } = await fixture(t, true);
+  const index = createReviewIndex();
+  const dashboard = readAppWorkshop(repo, { workItemPath: workPath });
+  const owner = { snapshot: dashboard, scope: { view: 'project-workshop.html', projectPath: repo } };
+  /** 模拟同一工坊连续送审两个批次，只有其中一个批次的附件发生变化。 */
+  async function register(title, batch) {
+    const snapshot = await send(title, batch);
+    return index.register('show_workflow_evidence_review', {}, { snapshot, scope: { token: snapshot.token } }, dashboard);
+  }
+  const old = await register('第一批', 'first');
+  const sibling = await register('第二批', 'second');
+  assert.equal(index.decorate(dashboard, old).focusReviewId, old);
+  await put(repo, 'check/first.txt', '未送审的内容');
+  const fresh = index.decorate(dashboard, old);
+  assert.equal(fresh.focusReviewId, undefined);
+  assert.deepEqual(fresh.reviewEntries.map((entry) => entry.id), [sibling]);
+  assert.deepEqual(createReviewIndex().decorate(dashboard).reviewEntries.map((entry) => entry.batchId), ['second']);
+  assert.throws(() => index.lookup(owner, dashboard, workPath, old), /已变化/);
+  await rm(join(repo, 'check/second.json'));
+  assert.deepEqual(index.decorate(dashboard).reviewEntries, []);
+  assert.throws(() => index.lookup(owner, dashboard, workPath, sibling), /已变化/);
+});
+
 test('阶段 4 和 6 重连后按实际批次重开，服务端已有决定优先于旧窗口', async (t) => {
   for (const integration of [false, true]) {
     const { repo, workPath, send, submit } = await fixture(t, integration);

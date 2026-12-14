@@ -5,6 +5,9 @@ import { STAGE_LABELS } from './constants.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { readResetPreview, saveResetPreview, saveResetReceipt } from './workshop-reset-previews.mjs';
 import { reviewNodes, resetRestriction } from './workshop-review-dependencies.mjs';
+import { isCurrentReviewBatch } from './stage5-review-tools.mjs';
+import { createReviewReader } from './stage5-review-records.mjs';
+import { loadWork } from './workflow.mjs';
 import { planReviewReset } from './workshop-review-plan.mjs';
 import { commitReviewWrites, withReviewLocks } from './workshop-review-transaction.mjs';
 
@@ -29,13 +32,45 @@ function displayReview(row, workItemPath) {
   };
 }
 
+/** 同一工作项的同步列表查询只加载一次栈配置，核验失败的材料仍在历史中标为失效。 */
+function batchCheck(work) {
+  const reader = createReviewReader();
+  let validated;
+  /** 已离开当前节点的决定仍可回看，旧待审项不能继续作为当前入口。 */
+  return function checkBatch(row, binding, slot, manifest) {
+    if (row.phaseId !== work.stageId || (work.visual && row.visualStage !== work.visual.stage)
+      || ['COMPLETE', 'PASSED'].includes(work.globalState)) return row.decision !== 'PENDING';
+    if (row.decision !== 'PENDING' && !['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) return true;
+    try {
+      validated ??= loadWork(binding.repo, binding.workItemPath);
+      return isCurrentReviewBatch(binding, validated, slot, manifest, reader);
+    } catch { return false; }
+  };
+}
+
 /** 只显示属于当前阶段的审阅决定，模块预览可进一步收窄至同一 V 阶段。 */
 export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, visualStage, staleStageIds) {
-  const rows = reviewNodes(repo, workItemPath, work, { phaseId, visualStage })
-    .filter((row) => row.phaseId === phaseId && (!visualStage || row.visualStage === visualStage));
+  const nodes = reviewNodes(repo, workItemPath, work, { phaseId, visualStage, checkBatch: batchCheck(work) });
+  const entries = stageEntries(repo, workItemPath, work, nodes, phaseId, visualStage, staleStageIds);
+  return linkHistory(repo, workItemPath, phaseId, entries);
+}
+
+/** 历史列表只扫描一次工作项，跨阶段复用读取结果，前置关系仍按各阶段单独计算。 */
+export function historyReviewGroups(repo, workItemPath, work, stages, staleStageIds) {
+  const nodes = reviewNodes(repo, workItemPath, work, { checkBatch: batchCheck(work) });
+  return stages.map((stage) => [stage, stageEntries(repo, workItemPath, work, nodes, stage, undefined, staleStageIds)]);
+}
+
+/** 跨阶段的旧记录不能参与本阶段的重新确认。 */
+function stageEntries(repo, workItemPath, work, nodes, phaseId, visualStage, staleStageIds) {
+  const rows = nodes.filter((row) => row.phaseId === phaseId && (!visualStage || row.visualStage === visualStage));
   const siblings = rows.filter((row) => row.recheckSource);
-  const entries = rows.map((row) => {
+  return rows.map((row) => {
     const entry = displayReview(row, workItemPath);
+    // 清单文件仍存在时，引用的图片、附件或上游决定也可能已被替换。历史保留失效标记。
+    if (row.manifestRef && row.sourceChanged) {
+      return { ...entry, sourceChanged: true, openable: false, resettable: false };
+    }
     const restriction = resetRestriction(work, row);
     entry.resettable = !restriction;
     if (restriction) entry.resetReason = restriction;
@@ -43,7 +78,11 @@ export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, vis
     const recheck = reviewRecheck(repo, work, workItemPath, row, siblings, staleStageIds);
     return recheck ? { ...entry, sourceChanged: true, openable: false, resettable: false, recheck } : entry;
   });
-  return linkHistory(repo, workItemPath, phaseId, entries);
+}
+
+/** 重审提示由阶段详情单独展示，失效决定只供历史查询，不进入当前卡片。 */
+export function listWorkshopCardReviews(...args) {
+  return listWorkshopReviewResults(...args).filter((row) => row.recheck || !row.sourceChanged);
 }
 
 /** 阶段列表保留工作项身份，即使下游没有独立交互卡也要列出回退范围。 */

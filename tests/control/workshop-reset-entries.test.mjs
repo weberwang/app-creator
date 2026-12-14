@@ -107,6 +107,8 @@ test('同一工坊内重新审阅当前材料，旧入口失效，新卡可直�
   const old = { editorId, workItemPath, reviewId: dashboard.focusReviewId };
   const prior = await call('open_workshop_inline_review', old);
   await put(repo, briefPath, '本版不收费。');
+  // 旧会话从总览退出，阶段内仍可针对新材料发起重审。
+  assert.deepEqual((await call('read_app_workshop', target)).reviewEntries, []);
   const { reviews } = await call('read_app_workshop_stage', { ...target, stageId: stage });
   const row = reviews.find((item) => item.kind === 'monetization');
   assert.ok(row.recheck.key);
@@ -121,4 +123,5 @@ test('同一工坊内重新审阅当前材料，旧入口失效，新卡可直�
     arguments: { token: snapshot.token, decision: 'REJECTED', feedback: '请补充后续成本说明。' } });
   const updated = await call('read_app_workshop_stage', { ...target, stageId: stage });
   assert.equal(updated.reviews.find((item) => item.id === row.id).decision, 'REJECTED');
+  assert.deepEqual((await call('read_app_workshop', target)).reviewEntries.map((entry) => entry.decision), ['REJECTED']);
 });

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -180,6 +182,41 @@ test('盈利模式必须有当前有效的人工作出选择，待审、退回�
   const nextGdd = await approveGdd(repo, workItemPath, productRef.path);
   const nextLoop = await submit(await card(core), { decision: 'APPROVED' });
   assert.match((await advance(2, { ...spec, gddReviews: nextGdd, approval: nextLoop.approval, monetizationReview: approved.approval })).metadata.progress, /^进度 3·/);
+});
+
+test('多组审阅只读取一次共用文档、决定和其他工作项，下一次查询重新核对依赖', async (t) => {
+  const { repo, workItemPath, productRef, put } = await fixture(t);
+  await approveGdd(repo, workItemPath, productRef.path);
+  const work = loadWork(repo, workItemPath);
+  const other = '.workflow-control/work-items/other.json';
+  await put(other, {});
+  const original = fs.readFileSync;
+  const reads = new Map();
+  /** 仅在同步读取期间记录实际打开的路径，避免把建档或后续换稿计入结果。 */
+  fs.readFileSync = function (path, ...args) {
+    reads.set(path, (reads.get(path) ?? 0) + 1);
+    return original.call(this, path, ...args);
+  };
+  syncBuiltinESMExports();
+  let rows;
+  try {
+    rows = listProjectWorkshopReviewResults(repo, workItemPath, work);
+  } finally {
+    fs.readFileSync = original;
+    syncBuiltinESMExports();
+  }
+  const groups = rows.filter((row) => gddGroups.includes(row.kind));
+  assert.equal(groups.length, gddGroups.length);
+  assert.ok(groups.every((row) => row.resettable));
+  for (const path of [other, productRef.path, ...groups.map((row) => row.reviewRef.path)]) {
+    assert.equal(reads.get(join(repo, path)), 1, path);
+  }
+  await put(other, { source: groups[0].reviewRef });
+  const next = listProjectWorkshopReviewResults(repo, workItemPath, work);
+  assert.equal(next.find((row) => row.kind === groups[0].kind).resettable, false);
+  assert.equal(next.find((row) => row.kind === groups[1].kind).resettable, true);
+  await put(other, '{');
+  assert.ok(listProjectWorkshopReviewResults(repo, workItemPath, work).every((row) => !row.resettable));
 });
 
 test('单卡重置盈利模式使 GDD 和核心循环依据失效', async (t) => {

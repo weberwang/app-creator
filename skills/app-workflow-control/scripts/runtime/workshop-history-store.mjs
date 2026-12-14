@@ -56,14 +56,24 @@ function indexRows(scope, path) {
   return index.rows;
 }
 
+/** 查询整项目时同一索引只读一次，按工作项路径和身份取回，不依赖历史行自报的归属。 */
+export function historyRows(scope, indexes) {
+  const path = indexPath(scope);
+  return indexes ? indexes.get(path) ?? [] : indexRows(scope, path);
+}
+
 /** 列表只读取轻量记录，详情和资源由用户点开时单独加载。 */
-export function historyRows(scope, all = false) {
-  if (!all) return indexRows(scope, indexPath(scope));
-  if (!existsSync(scope.repo)) return [];
+export function historyIndexes(scope) {
+  const indexes = new Map();
+  if (!existsSync(scope.repo)) return indexes;
   const dir = repoPath(scope.repo, scope.dir + '/indexes', '审阅历史').absolute;
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((file) => /^[a-f0-9]{64}\.json$/.test(file))
-    .flatMap((file) => indexRows(scope, scope.dir + '/indexes/' + file));
+  if (!existsSync(dir)) return indexes;
+  for (const file of readdirSync(dir)) {
+    if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
+    const path = scope.dir + '/indexes/' + file;
+    indexes.set(path, indexRows(scope, path));
+  }
+  return indexes;
 }
 
 /** 同一批次的重送、重置和最终决定在同一个索引事务内追加，保留当时的决定。 */

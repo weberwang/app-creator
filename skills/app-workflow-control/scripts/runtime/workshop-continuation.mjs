@@ -50,8 +50,10 @@ async function withContinuationLock(directory, operation, signal) {
         return operation();
       });
     } catch (error) {
-      // 操作内部的 BUSY 不代表此锁竞争，不能整体重跑已有副作用。
-      if (entered || error.code !== 'BUSY' || attempt === 4) throw error;
+      // 另一进程可能在存在性检查和 realpath 之间释放锁。只重试取得该锁，绝不重放已进入的操作。
+      const released = error.code === 'ENOENT' && ['realpath', 'lstat'].includes(error.syscall)
+        && error.path === join(directory, 'continuations.lock');
+      if (entered || (error.code !== 'BUSY' && !released) || attempt === 4) throw error;
       await delay(25 * (2 ** attempt), undefined, { signal });
     }
   }

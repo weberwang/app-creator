@@ -22,7 +22,7 @@ function mediaType(path, bytes) {
 }
 
 /** 送审、读取与提交均核验原始摘要，卡片只能按条目标识读取本轮绑定的文件。 */
-export function readV4Media(repo, ref) {
-  const { bytes, path } = readReferenced(repo, ref, 'V4 音视频预览（最大 8 MiB）', MAX_MEDIA_BYTES);
+export function readV4Media(repo, ref, read = readReferenced) {
+  const { bytes, path } = read(repo, ref, 'V4 音视频预览（最大 8 MiB）', MAX_MEDIA_BYTES);
   return { bytes, mimeType: mediaType(path, bytes) };
 }

@@ -69,14 +69,16 @@ async function mount({ reviews = [], recheckNotice, previous = [], entry, orca =
 
 test('重新审阅保留历史入口，不自动打开旧会话，点击才以原记录和当前校验值打开卡内审阅', async () => {
   const entry = { ...record, stageId, id: 'old-session', decision: 'PENDING', openable: true };
-  const { card, calls, opened, history } = await mount({ entry,
-    reviews: [{ ...record, decision: 'PENDING', recheck }], respond: () => ({ html: '原卡' }) });
-  assert.match(card.textContent, /需重新确认.*立项依据已变更/);
+  const { card, summary, calls, opened, history } = await mount({ entry,
+    reviews: [{ ...record, decision: 'PENDING', recheck, summary: '旧稿', feedback: '旧意见' }], respond: () => ({ html: '原卡' }) });
+  assert.match(summary.textContent, /需重新确认.*立项依据已变更/);
+  assert.doesNotMatch(summary.textContent, /旧稿|旧意见/);
+  assert.equal(card.textContent, '');
   assert.equal(card.button('打开审阅卡'), undefined);
-  card.button('回看记录').click();
+  summary.button('回看记录').click();
   assert.deepEqual(history, [['original', '@project']]);
   assert.equal(calls.length, 1);
-  card.button('重新审阅').click();
+  summary.button('重新审阅').click();
   await settle();
   assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_inline_review', projectPath: 'D:/项目', editorId: 'editor',
     workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
@@ -85,19 +87,19 @@ test('重新审阅保留历史入口，不自动打开旧会话，点击才以�
 
 test('返回阶段先告知影响，可取消，Orca 确认后才透传校验值，等待期间不能重复打开', async () => {
   let finish;
-  const { card, calls } = await mount({ orca: true, reviews: [{ ...record, recheck: { ...recheck, returnRequired: true } }],
+  const { summary, calls } = await mount({ orca: true, reviews: [{ ...record, recheck: { ...recheck, returnRequired: true } }],
     respond: () => new Promise((resolve) => { finish = resolve; }) });
-  card.button('重新审阅').click();
-  assert.match(card.textContent, /返回本阶段.*下游阶段需依次重新确认.*历史审阅记录和文件都会保留/);
-  card.button('取消').click();
-  assert.equal(card.button('确认返回并审阅'), undefined);
-  card.button('重新审阅').click();
+  summary.button('重新审阅').click();
+  assert.match(summary.textContent, /返回本阶段.*下游阶段需依次重新确认.*历史审阅记录和文件都会保留/);
+  summary.button('取消').click();
+  assert.equal(summary.button('确认返回并审阅'), undefined);
+  summary.button('重新审阅').click();
   assert.equal(calls.length, 1);
-  const confirm = card.button('确认返回并审阅');
+  const confirm = summary.button('确认返回并审阅');
   confirm.click();
   confirm.click();
   assert.equal(confirm.disabled, true);
-  assert.equal(card.button('取消').disabled, true);
+  assert.equal(summary.button('取消').disabled, true);
   assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_pending_review', projectPath: 'D:/项目',
     workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
   finish({ opened: true });
@@ -106,12 +108,12 @@ test('返回阶段先告知影响，可取消，Orca 确认后才透传校验值
 });
 
 test('工具拒绝过期重审请求时显示错误并恢复按钮', async () => {
-  const { card, status, opened } = await mount({ reviews: [{ ...record, recheck }],
+  const { summary, status, opened } = await mount({ reviews: [{ ...record, recheck }],
     respond: () => { throw new Error('阶段已变化，请刷新工坊。'); } });
-  card.button('重新审阅').click();
+  summary.button('重新审阅').click();
   await settle();
   assert.equal(status.textContent, '阶段已变化，请刷新工坊。');
-  assert.equal(card.button('重新审阅').disabled, false);
+  assert.equal(summary.button('重新审阅').disabled, false);
   assert.deepEqual(opened, []);
 });
 
@@ -120,9 +122,9 @@ test('同阶段前置审阅和跨阶段上游均定位指定记录，不提交�
     const blocked = { ...record, recheck: { message: '先核对前置依据。',
       ...(target !== stageId && { upstreamStageId: target }), upstreamReviewId: 'first' } };
     const first = { ...record, id: 'first', title: '前置审阅' };
-    const { card, calls } = await mount({ reviews: [blocked, first], previous: [record, first] });
-    assert.equal(card.button('重新审阅'), undefined);
-    card.button(target === stageId ? '查看前置审阅' : '前往上游阶段').click();
+    const { card, summary, calls } = await mount({ reviews: [blocked, first], previous: [record, first] });
+    assert.equal(summary.button('重新审阅'), undefined);
+    summary.button(target === stageId ? '查看前置审阅' : '前往上游阶段').click();
     await settle();
     assert.match(card.textContent, /^前置审阅/);
     assert.deepEqual(calls.map(({ name, stageId }) => [name, stageId]),
@@ -131,11 +133,11 @@ test('同阶段前置审阅和跨阶段上游均定位指定记录，不提交�
 });
 
 test('材料缺失时只能回看并提示修复后刷新，不能借旧待审入口绕过', async () => {
-  const { card, calls } = await mount({ reviews: [{ ...record, decision: 'PENDING', openable: true,
+  const { card, summary, calls } = await mount({ reviews: [{ ...record, decision: 'PENDING', openable: true,
     recheck: { message: '缺少需求文件。' } }] });
-  assert.match(card.textContent, /缺少需求文件.*修复审阅材料后刷新/);
-  assert.ok(card.button('回看记录'));
-  assert.equal(card.button('重新审阅'), undefined);
+  assert.match(summary.textContent, /缺少需求文件.*修复审阅材料后刷新/);
+  assert.ok(summary.button('回看记录'));
+  assert.equal(summary.button('重新审阅'), undefined);
   assert.equal(card.button('打开审阅卡'), undefined);
   assert.equal(calls.length, 1);
 });

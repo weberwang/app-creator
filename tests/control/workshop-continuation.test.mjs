@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -169,6 +171,32 @@ test('一次性续作禁止将对话或生成的指令正文写入账本', async
   await assert.rejects(registerWorkshopContinuation(repo, { ...details, payload: { action: 'stage4-palette', context: {
     proposalPath: 'style.json', proposalSha256: 'a'.repeat(64), instruction: '原始完整交接消息',
   } } }), /专项续作参数无效/);
+});
+
+test('交接锁在路径核验过程中释放时，重新取得锁后只登记一次', async (t) => {
+  const { repo, details } = await fixture();
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const exists = fs.existsSync;
+  const lock = join(stateDirectory, 'continuations.lock');
+  let released = false;
+  /** 模拟检查时文件尚在，随后对同一路径的真实解析遇到文件已被移除。 */
+  fs.existsSync = function checkLock(path) {
+    if (!released && path === lock) {
+      released = true;
+      return true;
+    }
+    return exists(path);
+  };
+  syncBuiltinESMExports();
+  try {
+    const result = await registerWorkshopContinuation(repo, details);
+    assert.equal(released, true);
+    const state = JSON.parse(await readFile(join(stateDirectory, 'continuations.json'), 'utf8'));
+    assert.equal(state.requests.filter((row) => row.id === result.requestId).length, 1);
+  } finally {
+    fs.existsSync = exists;
+    syncBuiltinESMExports();
+  }
 });
 
 test('不同进程共享单一账本且只有一个发送者', async () => {

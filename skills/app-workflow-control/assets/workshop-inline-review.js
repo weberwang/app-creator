@@ -18,7 +18,7 @@
   }
 
   /** 同一个工坊只监听自身编辑器的更新，空响应不触发阶段重读，后发的通知覆盖尚未消费的旧版本。 */
-  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect }) {
+  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect, current }) {
     const editorId = snapshot.editorSession;
     let revision = snapshot.refreshRevision;
     if (!Number.isSafeInteger(revision) || window.workshopOrcaNative) return;
@@ -55,7 +55,8 @@
         }
         // 相同版本表示订阅已被替换，不能让两张卡相互抢占监听。
         if (!Number.isSafeInteger(update.revision) || update.revision <= revision) return;
-        const focus = snapshot.reviewEntries?.find((entry) => entry.id === snapshot.focusReviewId && entry.openable);
+        // 重启通知可能晚于阶段回读，初次挂载的快照仍持有已重置的入口。
+        const focus = current().reviewEntries.find((entry) => entry.id === snapshot.focusReviewId && entry.openable);
         const restored = update.reconnected && await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath });
         if (!stopped && !restored) queue.notify(update);
         revision = update.revision;

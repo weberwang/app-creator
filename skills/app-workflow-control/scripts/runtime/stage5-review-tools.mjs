@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, readReferenced, renewedReviewFields, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
+import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, readReferenced, readReviewSlotFiles, renewedReviewFields, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { validateBreakdownCard } from './v4-model-breakdown.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
@@ -203,8 +203,8 @@ function text(value, label, max = 1000) {
 }
 
 /** 从当前清单读取并检查 GLB，导出的其他引擎格式仍作为关联工件。 */
-function readModelBytes(repo, ref) {
-  const { bytes } = readReferenced(repo, ref, 'V4 模型预览', V4_MODEL_PREVIEW_LIMIT);
+function readModelBytes(repo, ref, read = readReferenced) {
+  const { bytes } = read(repo, ref, 'V4 模型预览', V4_MODEL_PREVIEW_LIMIT);
   validateV4ModelPreview(bytes);
   return bytes;
 }
@@ -250,6 +250,12 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   if (!bytes.length || bytes.length > 1024 * 1024) throw new WorkflowError('阶段 5 审阅清单为空或超出允许大小');
   let manifest;
   try { manifest = JSON.parse(bytes); } catch { throw new WorkflowError('阶段 5 审阅清单不是有效 JSON'); }
+  return { ...validateManifest(repo, work, manifest, kind, verifyFiles), ref: { path: file.relative, sha256: digest(bytes) } };
+}
+
+/** 总览复用本轮已核验的清单，只做内容校验，打开详情时才渲染正文。 */
+function validateManifest(repo, work, manifest, kind, verifyFiles, reader) {
+  const read = reader ?? readReferenced;
   if (manifest?.schemaVersion !== '1.0' || manifest.workItemId !== work.workItemId) throw new WorkflowError('审阅清单与工作项不匹配');
   validateWorkStage(work, manifest.stage, manifest.kind);
   if (kind && ![kind].flat().includes(manifest.kind)) throw new WorkflowError('审阅清单类别与卡片入口不匹配');
@@ -271,21 +277,21 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
       throw new WorkflowError('缩小预览必须指向同一条目的 V4 正式原图');
     }
     if (verifyFiles && item.image !== undefined) {
-      if (item.imagePreview) readReferenced(repo, item.image, `审阅项 ${id} 的正式图片`);
-      imageType(readReferenced(repo, item.imagePreview ?? item.image, `审阅项 ${id} 的图片`, 15 * 1024 * 1024).bytes);
+      if (item.imagePreview) read(repo, item.image, `审阅项 ${id} 的正式图片`);
+      imageType(read(repo, item.imagePreview ?? item.image, `审阅项 ${id} 的图片`, 15 * 1024 * 1024).bytes);
     }
     if (item.model !== undefined) {
       if (manifest.kind !== 'asset-review') throw new WorkflowError('正式模型预览须使用 V4 正式资产卡片');
-      if (verifyFiles) readModelBytes(repo, item.model);
+      if (verifyFiles) readModelBytes(repo, item.model, read);
     }
     if (item.media !== undefined) {
       if (manifest.kind !== 'asset-review') throw new WorkflowError('音视频预览须使用 V4 正式资产卡片');
-      if (verifyFiles) readV4Media(repo, item.media);
+      if (verifyFiles) readV4Media(repo, item.media, read);
     }
-    const artifacts = reviewArtifacts(repo, item, verifyFiles);
-    const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles);
+    const artifacts = reviewArtifacts(repo, item, verifyFiles, reader);
+    const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles, reader);
     return { id, title: item.title, ...(item.description !== undefined
-      ? { description: item.description, descriptionHtml: renderWorkshopMarkdown(item.description) } : {}),
+      ? { description: item.description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(item.description) } : {}),
       hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
       ...(item.media !== undefined && { hasMedia: true }),
       ...(artifacts && { artifacts }), ...(children && { children }) };
@@ -320,7 +326,7 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
   if (manifest.kind === 'asset-review' && manifest.mode !== 'all') throw new WorkflowError('正式资产须整批逐项审阅');
   if (animation && manifest.mode !== 'all') throw new WorkflowError('一张帧动画卡片编辑并确认一个完整动作');
   if (animation && animation.target !== work.stack) throw new WorkflowError('帧动画适配器须匹配当前工作项的目标引擎');
-  return { manifest, items, v3, animation, ref: { path: file.relative, sha256: digest(bytes) } };
+  return { manifest, items, v3, animation };
 }
 
 /** 组和网格项共用唯一标识，意见回写时可直接定位条目。 */
@@ -332,7 +338,7 @@ function readReviewItemId(item, seen) {
 }
 
 /** 分组和子项引用同样按路径与摘要绑定正式证据。 */
-function reviewArtifacts(repo, item, verifyFiles) {
+function reviewArtifacts(repo, item, verifyFiles, reader) {
   if (item.artifacts !== undefined && (!Array.isArray(item.artifacts) || item.artifacts.length > 100)) {
     throw new WorkflowError('审阅项的产物引用必须是数组');
   }
@@ -340,17 +346,17 @@ function reviewArtifacts(repo, item, verifyFiles) {
     // 生成卡片快照时核验 Markdown 摘要后解析，逐帧和图像读取无需加载全部正文。
     const markdown = /\.(?:md|markdown)$/i.test(ref?.path ?? '');
     const { path, sha256, bytes } = verifyFiles
-      ? readReferenced(repo, ref, `审阅项 ${item.id} 的产物`, markdown ? 1024 * 1024 : undefined) : ref;
+      ? (reader ?? readReferenced)(repo, ref, `审阅项 ${item.id} 的产物`, markdown ? 1024 * 1024 : undefined) : ref;
     if (!markdown || !verifyFiles) return { path, sha256 };
     let content;
     try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
     catch { throw new WorkflowError(`审阅项 ${item.id} 的 Markdown 必须是 UTF-8`); }
-    return { path, sha256, html: renderWorkshopMarkdown(content) };
+    return reader ? { path, sha256 } : { path, sha256, html: renderWorkshopMarkdown(content) };
   });
 }
 
 /** 父标签下的网格承载独立证据和意见，一层子项对应实际分组。 */
-function readReviewChildren(repo, children, seen, verifyFiles) {
+function readReviewChildren(repo, children, seen, verifyFiles, reader) {
   if (!Array.isArray(children) || !children.length || children.length > 100) throw new WorkflowError('分组必须提供 1 至 100 个子项');
   return children.map((child) => {
     if (!child || typeof child !== 'object' || Array.isArray(child) || child.children !== undefined) {
@@ -359,8 +365,8 @@ function readReviewChildren(repo, children, seen, verifyFiles) {
     const id = readReviewItemId(child, seen);
     const title = text(child.title, '审阅子项标题', 300);
     const description = child.description === undefined ? '' : text(child.description, '审阅子项说明', 4000);
-    const artifacts = reviewArtifacts(repo, child, verifyFiles);
-    return { id, title, description, descriptionHtml: renderWorkshopMarkdown(description), ...(artifacts && { artifacts }) };
+    const artifacts = reviewArtifacts(repo, child, verifyFiles, reader);
+    return { id, title, description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(description), ...(artifacts && { artifacts }) };
   });
 }
 
@@ -536,7 +542,11 @@ async function show(repo, args, signal, kind, reopen = false) {
     if (kind === 'asset-review') await setFormalImageDimensions(root, content);
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
     let slot = currentSlot(binding);
-    if (!slot && reopen) throw new WorkflowError('审阅已变化，请刷新工坊');
+    // 定位与打开之间可能发生重置，不能换用同名的新一轮或已作废的上游材料。
+    if (reopen && (!slot || (args.generation !== undefined && slot.generation !== args.generation)
+      || consumesReview(content.manifest, slot.invalidInputs ?? []))) {
+      throw new WorkflowError('审阅已变化，请刷新工坊');
+    }
     if (!slot) {
       // 工程、集成的人工审阅是条件门禁。清单被覆盖或删除后仍须识别已送审的当前范围。
       slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
@@ -581,6 +591,16 @@ function boundState(binding, verifyFiles = true) {
   const slot = currentSlot(current);
   if (!slot || slot.generation !== binding.generation) throw new WorkflowError('审阅版本已变化，请重新打开卡片');
   return { current, content, slot, work };
+}
+
+/** 列表已核验槽、清单和决定的绑定，仅补查当前工作项、实际材料及上游依赖。 */
+export function isCurrentReviewBatch(binding, work, slot, manifest, reader) {
+  const { repo, workItemPath, kind, reviewId } = binding;
+  if (reviewStageRoot(work, manifest.stage) !== binding.evidenceRoot || consumesReview(manifest, slot.invalidInputs ?? [])) return false;
+  const { v3 } = validateManifest(repo, work, manifest, kind, true, reader);
+  validateStage4ArtReview(repo, workItemPath, work, manifest);
+  const decomposition = kind === 'layout' ? approvedDecomposition(repo, workItemPath, work, v3, reviewId, true) : undefined;
+  return decomposition?.decisionRef.sha256 === slot.decompositionDecisionRef?.sha256;
 }
 
 /** 响应丢失时凭原令牌只读核对决定，重置或换稿后不能取回旧轮次。 */
@@ -684,37 +704,30 @@ function reviewConsumed(row, slots, cache) {
 }
 
 /** 只读取当前证据轮次，冻结的有效决定由工作项引用的独立入口展示。 */
-export function listGenericWorkshopReviewResults(repo, workItemPath, work, { phaseId: requestedPhase, visualStage, dependenciesOnly = false } = {}) {
+export function listGenericWorkshopReviewResults(repo, workItemPath, work, options = {}) {
+  const { visualStage } = options;
   // V2、V3 可共享目录，先对目录去重，再逐槽核对本阶段实际映射。
   const roots = visualStage ? [reviewStageRoot(work, visualStage)]
     : [...new Set([work.evidenceRoot, ...Object.values(work.reviewStageRoots ?? {})])];
-  return roots.flatMap((evidenceRoot) => listReviewRoot(repo, workItemPath, work, requestedPhase, visualStage, evidenceRoot, dependenciesOnly));
+  return roots.flatMap((evidenceRoot) => listReviewRoot(repo, workItemPath, work, evidenceRoot, options));
 }
 
 /** 读取已登记轮次，不能以文件名推测哪些历史决定仍然有效。 */
-function listReviewRoot(repo, workItemPath, work, requestedPhase, visualStage, evidenceRoot, dependenciesOnly) {
+function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: requestedPhase, visualStage, dependenciesOnly, checkBatch, pendingId }) {
   const root = projectRoot(repo);
   const canonicalWorkItem = repoPath(root, workItemPath, '工作项路径').relative;
   const rows = [];
   const allSlots = [];
   // 只有面板投影共享同一轮快照。默认列表还用于重置，每张卡都要重新核对消费链。
-  const consumptionCache = requestedPhase ? reviewConsumptionCache(root, work, canonicalWorkItem, true) : null;
+  const consumptionCache = requestedPhase && !dependenciesOnly ? reviewConsumptionCache(root, work, canonicalWorkItem, true) : null;
   let directory;
   try { directory = repoPath(root, `${evidenceRoot}/stage5-card-reviews`).absolute; } catch { return []; }
   if (!existsSync(directory) || !lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) return [];
   for (const name of readdirSync(directory).filter((entry) => /^[a-f0-9]{64}\.json$/.test(entry)).slice(0, 500)) {
+    if (pendingId && name !== pendingId + '.json') continue;
     const path = `${evidenceRoot}/stage5-card-reviews/${name}`;
     try {
-      const file = repoPath(root, path).absolute;
-      if (!lstatSync(file).isFile() || lstatSync(file).size > 1024 * 1024) continue;
-      const slot = readJson(root, path, '审阅槽');
-      let manifest;
-      try { manifest = JSON.parse(readReferenced(root, slot.manifestRef, '审阅清单', 1024 * 1024).bytes.toString('utf8')); } catch { /* 清单变化或失效后不加载旧决定。 */ }
-      if (!manifest) continue;
-      if (manifest.kind === 'release-candidate') assertPlatformReleaseCandidate(root, work, manifest);
-      const record = slot.decisionRef
-        ? JSON.parse(readReferenced(root, slot.decisionRef, '审阅决定', 1024 * 1024).bytes.toString('utf8'))
-        : manifest;
+      const { slot, manifest: record } = readReviewSlotFiles(root, path);
       if (!record || reviewStageRoot(work, record.stage) !== evidenceRoot || record.workItemId !== work.workItemId || typeof record.reviewId !== 'string'
         || (Object.hasOwn(EVIDENCE_STAGES, record.stage)
           ? !EVIDENCE_STAGES[record.stage].kinds.includes(record.kind)
@@ -722,31 +735,32 @@ function listReviewRoot(repo, workItemPath, work, requestedPhase, visualStage, e
       const binding = { repo: root, workItemPath: canonicalWorkItem, workItemId: work.workItemId,
         evidenceRoot, stage: record.stage, kind: record.kind, reviewId: record.reviewId,
         manifestRef: slot.manifestRef, decompositionDecisionRef: slot.decompositionDecisionRef };
-      if (slotKey(binding) !== name.slice(0, -5) || slot.slotKey !== name.slice(0, -5)
-        || typeof slot.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(slot.generation)) continue;
+      if (slotKey(binding) !== name.slice(0, -5) || slot.slotKey !== name.slice(0, -5)) continue;
+      const phaseId = EVIDENCE_STAGES[record.stage]?.stageId ?? 'scene-production';
+      const inScope = (!requestedPhase || phaseId === requestedPhase) && (!visualStage || record.stage === visualStage);
+      if (dependenciesOnly && !inScope) continue;
+      if (record.kind === 'release-candidate') assertPlatformReleaseCandidate(root, work, record);
+      // 决定只读一次，currentDecision 会逐项核对工作项、清单、阶段、类别、批次与代次。
       const decision = currentDecision(binding, slot);
-      if (manifest && (manifest.workItemId !== work.workItemId || manifest.stage !== record.stage
-        || manifest.kind !== record.kind || manifest.reviewId !== record.reviewId)) continue;
-      const phaseId = Object.hasOwn(EVIDENCE_STAGES, record.stage)
-        ? EVIDENCE_STAGES[record.stage].stageId : 'scene-production';
-      if (!Object.hasOwn(EVIDENCE_STAGES, record.stage) && !Object.hasOwn(KINDS, record.stage)) continue;
       const row = {
-        id: slot.slotKey, title: manifest?.title || record.reviewId, phaseId, reviewVersion: slot.generation,
+        id: slot.slotKey, title: record.title || record.reviewId, phaseId, reviewVersion: slot.generation,
         ...(/^V[1-5]$/.test(record.stage) && { visualStage: record.stage }),
         kind: record.kind, reviewId: record.reviewId, decision: decision?.decision ?? 'PENDING',
-        ...(typeof manifest.targetId === 'string' && { targetId: manifest.targetId }),
-        ...(typeof manifest.assetId === 'string' && { assetId: manifest.assetId }),
+        ...(typeof record.targetId === 'string' && { targetId: record.targetId }),
+        ...(typeof record.assetId === 'string' && { assetId: record.assetId }),
         ...(decision?.feedback && { feedback: decision.feedback }),
         ...(decision?.selectedId && { selectedId: decision.selectedId }),
-        ...(manifest?.items && { items: manifest.items }),
+        ...(record.items && { items: record.items }),
         ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef }),
         manifestRef: slot.manifestRef, workItemPath: canonicalWorkItem, evidenceRoot,
         ...(slot.decompositionDecisionRef && { decompositionDecisionRef: slot.decompositionDecisionRef }),
         fingerprint: digest(Buffer.from(JSON.stringify(slot))),
       };
-      allSlots.push(slot);
+      if (!dependenciesOnly) allSlots.push(slot);
       // 跨阶段槽仍参与布局消费者检查，但只对本次要展示的审阅核验重置资格。
-      if ((!requestedPhase || phaseId === requestedPhase) && (!visualStage || row.visualStage === visualStage)) rows.push(row);
+      if (!inScope) continue;
+      if (checkBatch && !checkBatch(row, binding, slot, record)) row.sourceChanged = true;
+      rows.push(row);
     } catch { /* 身份、摘要或格式无效的记录不能作为真实审阅结果。 */ }
   }
   // 反向索引只需要已经核验身份的活动槽，逐卡再扫描整项目会产生平方级开销。

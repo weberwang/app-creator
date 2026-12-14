@@ -151,6 +151,18 @@ test('重启通知自动回到原待审项，没有用户点击，也不触发�
   assert.equal(ui.reads[1].revision, 1);
 });
 
+test('刷新和断线恢复不以旧快照的失效焦点重开审阅', async () => {
+  const entry = { id: 'old', stageId: 'release', workItemPath: 'work.json', title: '旧候选',
+    openable: true, decision: 'PENDING', sourceChanged: true };
+  const ui = mount({ focusReviewId: entry.id, reviewEntries: [entry] });
+  ui.reads[0].resolve({ revision: 1, reconnected: true, focusReviewId: entry.id });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.equal(ui.view.active, false);
+  assert.equal(ui.opens.length, 0);
+  assert.equal(ui.stageReads.length, 0);
+});
+
 test('原卡仅在收到更新版本时刷新一次，重开后旧卡停止监听', async () => {
   const ui = mount();
   assert.equal(ui.reads[0].editorId, 'editor');

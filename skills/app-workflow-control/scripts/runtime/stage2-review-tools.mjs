@@ -53,21 +53,23 @@ const config = {
   },
   /** 末组冻结同一份文档中仍有效的前置分组决定。 */
   prepare({ root, workItemPath, work, kind, ref }) {
+    // 同一份末组材料的盈利方案与前置决定共用本次读取，下一次请求重新核对。
+    if (kind === 'monetization') return;
+    const results = listProjectWorkshopReviewResults(root, workItemPath, work);
     let monetizationRef;
     if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind)) {
       // 每一章绑定实际选择，盈利方案改变后旧章节无法拼装成新定稿。
-      const choice = listProjectWorkshopReviewResults(root, workItemPath, work)
-        .find((row) => row.kind === 'monetization' && row.monetizationCurrent);
+      const choice = results.find((row) => row.kind === 'monetization' && row.monetizationCurrent);
       monetizationRef = choice?.reviewRef;
       if (!monetizationRef) throw new WorkflowError(`请先确认当前盈利模式，再审阅 ${kind.startsWith('gdd-') ? 'GDD' : 'PRD'}`);
     }
     if (kind === 'core-loop') {
-      const gddDecisionRef = currentGddDecisionRef(listProjectWorkshopReviewResults(root, workItemPath, work));
+      const gddDecisionRef = currentGddDecisionRef(results);
       if (!gddDecisionRef) throw new WorkflowError('请先确认 GDD 四组方案，再进行最后的完整循环试玩');
       return { basis: { gddDecisionRef } };
     }
     if (!productFinalSections(kind)) return monetizationRef ? { basis: { monetizationRef } } : undefined;
-    const sectionDecisions = productSectionDecisionRefs(listProjectWorkshopReviewResults(root, workItemPath, work), kind, ref.path);
+    const sectionDecisions = productSectionDecisionRefs(results, kind, ref.path);
     if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档的前置分组确认');
     return { basis: { sectionDecisions, ...(monetizationRef && { monetizationRef }) } };
   },

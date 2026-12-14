@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { listWorkshopReviewResults } from './workshop-review-results.mjs';
+import { currentFoundation } from './app-workshop-state.mjs';
+import { listWorkshopCardReviews } from './workshop-review-results.mjs';
+import { reviewNodes } from './workshop-review-dependencies.mjs';
 import { readJson } from './io.mjs';
 import { STAGES } from './constants.mjs';
 
@@ -66,10 +68,11 @@ export function createReviewIndex() {
       ...(balance && { balanceSource: balance }) } });
     return id;
   }
-  /** 仅展示当前项目最近送审的版本，决定状态随卡内提交更新。 */
+  /** 本地会话只提供打开凭据。材料或轮次失效后，不能用缓存快照补回已消失的审阅。 */
   function decorate(dashboard, focusReviewId) {
     const reviewEntries = [];
     const warnings = [...dashboard.warnings];
+    const sessions = new Map();
     for (const { project, projectId, entry, session } of rows.values()) {
       if (project !== dashboard.project.path || projectId !== dashboard.current?.projectId) continue;
       const item = dashboard.workItems.find((row) => row.path === entry.workItemPath);
@@ -77,42 +80,57 @@ export function createReviewIndex() {
       if (entry.workItemPath !== '@project' && (!item || item.reviewRound !== entry.reviewRound)) continue;
       if (item && (item.projectId !== projectId || item.stageId !== entry.stageId
         || (entry.visualStage && item.visualStage && entry.visualStage !== item.visualStage))) continue;
-      if (item?.state === 'COMPLETE') continue;
+      if (item && (['PASSED', 'COMPLETE'].includes(item.state) || item.staleStageIds?.length)) continue;
       const value = session.snapshot;
       // 单状态草图无需签署确认，但仍需打开参考选择器，保留原始快照的免审状态。
       const chooseReference = value.decision === 'NOT_REQUIRED' && Array.isArray(value.sketches);
       const decision = value.finalizedAt ? 'APPROVED' : chooseReference ? 'PENDING' : value.decision || 'PENDING';
-      reviewEntries.push({ ...entry, decision, ...(value.historyId && { historyId: value.historyId }), ...(chooseReference && { kind: 'local-reference' }), openable: decision === 'PENDING' && Boolean(session.scope.token) });
+      const local = { ...entry, decision, ...(value.historyId && { historyId: value.historyId }),
+        ...(chooseReference && { kind: 'local-reference' }), openable: decision === 'PENDING' && Boolean(session.scope.token) };
+      if (!item) reviewEntries.push(local);
+      else {
+        if (!sessions.has(item.path)) sessions.set(item.path, []);
+        sessions.get(item.path).push(local);
+      }
     }
-    // 断线重连后，从活动工作项的决定槽恢复入口。模块的图像和模型仍由模块概览按需核验。
+    // 普通工作项按当前记录恢复入口。未打开过的模块留给模块概览，避免总览扫描整个项目的资源。
+    const foundation = currentFoundation(dashboard.workItems, dashboard.current);
     for (const item of dashboard.workItems) {
-      if (item.projectId !== dashboard.current?.projectId || item.stageId === 'scene-production'
-        || ['COMPLETE', 'PASSED'].includes(item.state)) continue;
+      if (item.stageId === 'foundation-engineering' && item !== foundation) continue;
+      const local = sessions.get(item.path) ?? [];
+      const module = item.stageId === 'scene-production';
+      if (item.projectId !== dashboard.current?.projectId || (module && !local.length)
+        || item.staleStageIds?.length || ['COMPLETE', 'PASSED'].includes(item.state)) continue;
       try {
         const work = readJson(dashboard.project.path, item.path, '工作项');
-        const records = listWorkshopReviewResults(dashboard.project.path, item.path, work, item.stageId, undefined, item.staleStageIds);
+        const records = listWorkshopCardReviews(dashboard.project.path, item.path, work, item.stageId, item.visualStage, item.staleStageIds);
+        // 参考来源选择没有决定槽，正式画法或新草图出现后不再沿用旧选择器。
+        for (const entry of local) {
+          const snapshot = rows.get(entry.id).session.snapshot;
+          if (entry.kind === 'style-source' && !records.some((row) => row.kind === 'global-style')) reviewEntries.push(entry);
+          if (entry.kind === 'local-reference' && snapshot.reviewVersion === work.visual?.displayPlanDraftRevision
+            && snapshot.researchContext?.planRef?.sha256 === work.visual?.displayPlanDraftRef?.sha256) reviewEntries.push(entry);
+        }
         for (const record of records) {
-          if (record.decision === 'NOT_REQUIRED') continue;
-          const index = reviewEntries.findIndex((entry) => entry.workItemPath === item.path && entry.kind === record.kind
-            && (!record.batchId || entry.batchId === record.batchId));
-          if (index !== -1) {
-            const local = reviewEntries[index];
-            const current = rows.get(local.id)?.session.snapshot;
-            if (record.sourceChanged) local.sourceChanged = true;
-            if (local.decision === record.decision && record.openable !== false
-              && (!record.reviewVersion || record.reviewVersion === current?.reviewVersion)) continue;
-            // 另一连接已重置、退回或替换了材料，必须重新读取已绑定的新轮次。
-            reviewEntries.splice(index, 1);
+          if (record.recheck || record.decision === 'NOT_REQUIRED' || record.openable === false) continue;
+          const entry = local.find((candidate) => {
+            if (candidate.kind !== record.kind || candidate.batchId !== record.batchId || candidate.decision !== record.decision) return false;
+            const value = rows.get(candidate.id).session.snapshot;
+            if (candidate.kind === 'display-plan') return value.reviewVersion === work.visual?.displayPlanDraftRevision;
+            return record.reviewVersion == null || record.reviewVersion === value.reviewVersion;
+          });
+          if (entry) reviewEntries.push({ ...entry, ...(record.reviewVersion && { reviewVersion: record.reviewVersion }) });
+          else if (!module && record.decision !== 'APPROVED') {
+            const { id, title, kind, decision, openable, historyId, batchId, reviewVersion } = record;
+            reviewEntries.push({ id, historyId, stageId: item.stageId, workItemPath: item.path, title, kind, decision, openable,
+              ...(batchId && { batchId }), ...(reviewVersion && { reviewVersion }) });
           }
-          if (record.decision === 'APPROVED') continue;
-          const { id, title, kind, decision, openable } = record;
-          reviewEntries.push({ id, historyId: record.historyId, ...(record.sourceChanged && { sourceChanged: true }), stageId: item.stageId, workItemPath: item.path, title, kind, decision, openable });
         }
       } catch (error) {
         warnings.push('无法恢复「' + item.title + '」的审阅入口：' + error.message);
       }
     }
-    return { ...dashboard, warnings, reviewEntries, ...(focusReviewId && { focusReviewId }) };
+    return { ...dashboard, warnings, reviewEntries, ...(reviewEntries.some((row) => row.id === focusReviewId) && { focusReviewId }) };
   }
   /** 已替换的入口及跨项目访问一律拒绝，旧的模块记录由原有重开逻辑核对。 */
   function lookup(owner, dashboard, workItemPath, reviewId) {
@@ -134,10 +152,17 @@ function reviewLocation(kind, version, item) {
     ? [kind, item?.reviewRound] : version;
 }
 
-/** 断线后从当前工作项重新找到可操作入口，无需在项目外存储子卡快照。 */
-export function localReviewId(project, item, work, reviewId) {
-  if (!reviewId.startsWith('round:')) return reviewId;
-  const records = listWorkshopReviewResults(project, item.path, work, item.stageId, item.visualStage, item.staleStageIds);
-  return records.find((row) => row.decision === 'PENDING' && row.openable !== false && !row.sourceChanged
-    && projectRoundId(project, item.path, reviewLocation(row.kind, row.reviewVersion, item)) === reviewId)?.id;
+/** 重连只定位当前工作项的待审记录，由原打开流程核验目标材料，不生成其他模块的预览。 */
+export function localPendingReview(project, item, work, reviewId) {
+  if (item.state === 'PASSED') return;
+  const round = reviewId.startsWith('round:');
+  const records = reviewNodes(project, item.path, work, { phaseId: item.stageId, visualStage: item.visualStage,
+    pendingId: round ? undefined : reviewId });
+  return records.find((row) => {
+    if (row.decision !== 'PENDING' || row.sourceChanged || row.phaseId !== item.stageId
+      || (item.visualStage && row.visualStage !== item.visualStage)) return false;
+    if (!round) return row.id === reviewId;
+    const location = reviewLocation(row.kind ?? 'concept', row.pendingSource?.generation ?? row.reviewVersion, item);
+    return projectRoundId(project, item.path, location) === reviewId;
+  });
 }

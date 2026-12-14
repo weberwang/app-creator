@@ -226,6 +226,10 @@ test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌、�
   assert.equal(recovered.structuredContent.workshopContinuation.requestId, saved.structuredContent.workshopContinuation.requestId);
   await putJson(repo, manifestPath, { ...manifest, title: '下一版方案' });
   assert.equal((await invoke(read)).isError, true);
+  // 即使模块和 V 节点不变，未重新送审的清单也不能从原连接恢复上一版的退回意见。
+  assert.deepEqual((await call('read_app_workshop', target)).structuredContent.reviewEntries, []);
+  const overview = await call('read_app_workshop_stage', { ...target, stageId: 'scene-production', moduleOverview: true });
+  assert.deepEqual(overview.structuredContent.moduleOverview.find((row) => row.workItemPath === workPath).reviews, []);
 });
 
 test('模块方案重启后按原入口恢复，已换代的模块稿不能复用旧卡', async (t) => {

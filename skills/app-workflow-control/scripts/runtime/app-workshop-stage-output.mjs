@@ -5,10 +5,10 @@ import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
+import { currentFoundation, platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
 import { previewWorkshopImages } from './workshop-image-generation.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
-import { listWorkshopReviewResults } from './workshop-review-results.mjs';
+import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { summarizeWorkshopManifest } from './app-workshop-preview-summary.mjs';
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
@@ -91,7 +91,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     const reviews = dashboard.workItems.filter((item) => item.type === 'RELEASE'
       && item.projectId === dashboard.current?.projectId && item.stack === dashboard.current?.stack)
       .flatMap((item) => {
-        try { return listWorkshopReviewResults(root, item.path, readJson(root, item.path, '发布工作项'), stageId); }
+        try { return listWorkshopCardReviews(root, item.path, readJson(root, item.path, '发布工作项'), stageId); }
         catch { return []; }
       });
     return { stageId, outputs: [], reviews, unavailableCount: 0,
@@ -362,8 +362,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const foundationItems = stageId === 'foundation-engineering'
     ? projectItems.filter((item) => item.stageId === stageId && item.type === 'FOUNDATION') : [];
   // 阶段 4 只读选中的基础工作项，避免旧基础工程的审阅和图片随当前卡片加载。
-  const foundation = foundationItems.find(({ path }) => path === current.path)
-    ?? foundationItems.find(({ state }) => state !== 'COMPLETE') ?? foundationItems[0];
+  const foundation = currentFoundation(foundationItems, current);
   const scopedItems = stageId === 'foundation-engineering' ? (foundation ? [foundation] : [])
     : stageId === 'scene-production' ? [current] : projectItems;
   const workItems = [];
@@ -492,7 +491,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   }
   let recheckNotice;
   const reviews = workItems.flatMap(({ work, workItemPath, staleStageIds, waiting }) => {
-    const rows = listWorkshopReviewResults(root, workItemPath, work, stageId, visualStage, staleStageIds);
+    const rows = listWorkshopCardReviews(root, workItemPath, work, stageId, visualStage, staleStageIds);
     if (!rows.some((row) => row.recheck)) {
       recheckNotice ??= stageRecheckNotice(work, stageId, staleStageIds, waiting);
     }

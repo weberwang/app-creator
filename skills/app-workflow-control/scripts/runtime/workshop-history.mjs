@@ -1,6 +1,6 @@
 import { STAGES } from './constants.mjs';
 import { WorkflowError, readJson } from './io.mjs';
-import { historyScope, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES } from './workshop-history-store.mjs';
+import { historyScope, historyIndexes, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES } from './workshop-history-store.mjs';
 
 const READ = 'read_workshop_history';
 const key = { type: 'string', pattern: '^[a-f0-9]{64}$' };
@@ -100,7 +100,12 @@ function sameReview(item, stage, row) {
 export function linkHistory(repo, path, stage, records) {
   if (!records.length) return records;
   const scope = historyScope(repo, path);
-  const rows = historyRows(scope);
+  return matchHistory(scope, stage, records, historyRows(scope));
+}
+
+/** 仅在同一工作项的索引中匹配当前记录，缺失时沿用稳定的只读标识。 */
+function matchHistory(scope, stage, records, rows) {
+  const path = scope.workItemPath;
   return records.map((record) => {
     const match = rows.find((item) => item.current && sameReview(item, stage, record));
     return { ...record, historyId: match?.id ?? historyDigest([scope.key, path, stage, record.id, record.decision, record.reviewPath]) };
@@ -108,32 +113,36 @@ export function linkHistory(repo, path, stage, records) {
 }
 
 /** 补充工作流当前仍持有的真实审阅记录，不能根据阶段完成情况捏造任何决定。 */
-async function availableRecords(scope, archived) {
+async function availableRecords(scope, archived, indexes, filter) {
   if (!scope.work.workItemId) return archived;
   // 按需加载，避免历史写入反向初始化各阶段审阅工具。
   const { readAppWorkshop } = await import('./app-workshop-state.mjs');
-  const { listWorkshopReviewResults } = await import('./workshop-review-results.mjs');
+  const { historyReviewGroups } = await import('./workshop-review-results.mjs');
   const dashboard = readAppWorkshop(scope.project, { workItemPath: scope.workItemPath });
-  const ids = new Set(archived.map((item) => item.id));
+  const byId = new Map(archived.map((item) => [item.id, item]));
   const items = dashboard.workItems.filter((item) => item.projectId === scope.work.projectId);
   for (const item of items) {
+    const stages = (item.type === 'PROJECT' ? STAGES.slice(0, 3) : [item.stageId]).filter((stage) => !filter || stage === filter);
+    if (!stages.length) continue;
     const work = readJson(scope.project, item.path);
-    const stages = item.type === 'PROJECT' ? STAGES.slice(0, 3) : [item.stageId];
-    for (const stageId of stages) {
-      const records = listWorkshopReviewResults(scope.project, item.path, work, stageId, undefined, item.staleStageIds);
+    if (work.projectId !== scope.work.projectId || work.workItemId !== item.id) throw new WorkflowError('审阅工作项已变化，请刷新工坊');
+    const owner = { ...scope, work, workItemPath: item.path };
+    const rows = historyRows(owner, indexes);
+    for (const [stageId, group] of historyReviewGroups(scope.project, item.path, work, stages, item.staleStageIds)) {
+      const records = matchHistory(owner, stageId, group, rows);
       for (const record of records) {
-        if (ids.has(record.historyId)) {
+        const archivedRow = byId.get(record.historyId);
+        if (archivedRow) {
           // 只标记本条审阅绑定的依据变化，不能从阶段整体失效推断兄弟审阅也已失效。
-          const archivedRow = archived.find((row) => row.id === record.historyId);
           if (record.sourceChanged && archivedRow.current) archivedRow.status = 'STALE';
           continue;
         }
-        ids.add(record.historyId);
         archived.push({ id: record.historyId, stageId, visualStage: record.visualStage, kind: record.kind,
           workItemPath: item.path, workItemTitle: item.title, title: record.title, decision: record.decision,
           status: record.sourceChanged ? 'STALE' : record.decision, current: true, feedback: record.feedback, selectedId: record.selectedId,
           incomplete: true, notice: '此记录没有独立快照，仅展示可核验的审阅信息。',
           content: { summary: record.summary, reviewPath: record.reviewPath }, events: [], assets: [] });
+        byId.set(record.historyId, archived.at(-1));
       }
     }
   }
@@ -147,13 +156,17 @@ export async function readWorkshopHistory(args) {
     || (status && !HISTORY_STATES.includes(status)) || (stageId && !STAGES.includes(stageId))
     || (assetId && !recordId)) throw new WorkflowError('历史查询参数无效');
   const scope = historyScope(projectPath, workItemPath);
-  const rows = historyRows(scope, true);
+  const indexes = historyIndexes(scope);
+  const rows = [...indexes.values()].flat();
   if (assetId) {
     const row = rows.find((item) => item.id === recordId);
     if (!row) throw new WorkflowError('记录不属于当前项目');
     return historyDetail(scope, row, assetId);
   }
-  const entries = await availableRecords(scope, rows);
+  // 已归档的旧轮次无需再核验活动材料，当前轮仍须检查依据是否发生变化。
+  const saved = recordId && rows.find((item) => item.id === recordId);
+  if (saved && !saved.current) return historyDetail(scope, saved);
+  const entries = await availableRecords(scope, rows, indexes, recordId ? saved?.stageId : stageId);
   if (recordId) {
     const row = entries.find((item) => item.id === recordId);
     if (!row) throw new WorkflowError('记录不属于当前项目');

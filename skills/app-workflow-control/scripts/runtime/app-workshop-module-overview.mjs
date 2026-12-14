@@ -1,7 +1,5 @@
 import { readJson } from './io.mjs';
-import { callStage5ReviewTool, listGenericWorkshopReviewResults } from './stage5-review-tools.mjs';
-import { listWorkshopReviewResults } from './workshop-review-results.mjs';
-import { listSpecialWorkshopReviewResults } from './workshop-special-review-results.mjs';
+import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 
 /** 汇总当前项目的工作项，审阅身份始终来自现有记录。 */
@@ -13,28 +11,15 @@ export function readModuleOverview(root, dashboard) {
     try {
       const work = readJson(root, item.path, '工作项');
       const stage = item.visualStage || undefined;
-      const generic = listGenericWorkshopReviewResults(root, item.path, work, { phaseId: 'scene-production', visualStage: stage });
-      const special = listSpecialWorkshopReviewResults(root, item.path, work);
-      const reviews = listWorkshopReviewResults(root, item.path, work, 'scene-production', stage).filter((review) => {
-        if (review.decision !== 'PENDING') return true;
-        if (['PASSED', 'COMPLETE'].includes(item.state)) return false;
-        const row = generic.find(({ id }) => id === review.id);
-        if (!row) return true;
-        try {
-          // 重读清单会验证当前 V 节点及 V3 布局依赖，避免展示已经失效的待审卡。
-          const currentReview = callStage5ReviewTool(root, 'read_stage5_review', {
-            projectPath: root, workItemPath: item.path, manifestPath: row.manifestRef.path, overviewOnly: true,
-          });
-          return currentReview?.decision === 'PENDING' && typeof currentReview.reviewVersion === 'string';
-        } catch { return false; }
-      });
-      const entries = reviews.map(({ id, historyId, title, decision, summary, feedback }) => {
-        const raw = generic.find((row) => row.id === id) || special.find((row) => row.id === id);
-        const openable = decision === 'PENDING' && Boolean(raw && (generic.includes(raw)
-          || (raw.kind === 'display-plan' && Number.isSafeInteger(work.visual?.displayPlanDraftRevision))
-          || (raw.kind === 'entity-review' && findEntityPanelToken(root, item.path, work.visual?.modulePlanRef?.path))));
-        return { id, historyId, title, decision, openable, ...(raw?.kind && { kind: raw.kind, visualStage: stage }),
-          ...(raw?.reviewId && { batchId: raw.reviewId }), ...(summary && { summary: summary.slice(0, 500) }),
+      // 与阶段详情共用本轮校验结果，避免再扫描一次所有模块清单和审阅槽。
+      const reviews = listWorkshopCardReviews(root, item.path, work, 'scene-production', stage)
+        .filter((review) => review.decision !== 'PENDING' || !['PASSED', 'COMPLETE'].includes(item.state));
+      const entries = reviews.map(({ id, historyId, title, decision, summary, feedback, kind, batchId, reviewVersion }) => {
+        const openable = decision === 'PENDING' && Boolean((batchId && reviewVersion)
+          || (kind === 'display-plan' && Number.isSafeInteger(work.visual?.displayPlanDraftRevision))
+          || (kind === 'entity-review' && findEntityPanelToken(root, item.path, work.visual?.modulePlanRef?.path)));
+        return { id, historyId, title, decision, openable, ...(kind && { kind, visualStage: stage }),
+          ...(batchId && { batchId }), ...(summary && { summary: summary.slice(0, 500) }),
           ...(feedback && { feedback: feedback.slice(0, 500) }) };
       });
       const stageDetail = dashboard.visualStages.find(({ id }) => id === stage);
