@@ -164,6 +164,7 @@
     <p id="empty-decomposition" class="muted" hidden></p>
     <dialog id="decomposition-detail" class="decomposition-dialog box" aria-labelledby="decomposition-title">
       <h2 id="decomposition-title"></h2>
+      <p id="assembly-summary" class="muted"></p>
       <div id="description-preview" hidden></div>
       <label for="description">修改说明</label>
       <textarea id="description" data-workshop-attachments maxlength="4000"></textarea>
@@ -357,7 +358,7 @@ function mayParent(nodeId, parentId) {
     if (cursor === nodeId || seen.has(cursor)) return false;
     seen.add(cursor);
     const node = draft.find((item) => item.id === cursor);
-    if (!node) return false;
+    if (!node || node.assembly === 'dynamic-container') return false;
     cursor = node.parentId;
   }
   return true;
@@ -367,7 +368,9 @@ function mayParent(nodeId, parentId) {
 function setParent(nodeId, parentId) {
   const node = draft.find((item) => item.id === nodeId);
   if (!node || !mayParent(nodeId, parentId)) {
-    el.notice.textContent = '不能将节点放到自身或其子节点。';
+    el.notice.textContent = draft.some((entry) => entry.id === parentId && entry.assembly === 'dynamic-container')
+      ? '动态容器按数据生成内容，请将固定项放在共同外层。'
+      : '不能将节点放到自身或其子节点。';
     return;
   }
   node.parentId = parentId;
@@ -582,6 +585,11 @@ function renderDetail() {
   if (!item) return;
   if (snapshot.kind === 'decomposition') {
     el['decomposition-title'].textContent = `${item.number}  ${item.title}`;
+    // 将装配依据与可修改说明分开，避免调整区域时把实例误当成永久节点。
+    const config = item.dynamic;
+    document.getElementById('assembly-summary').textContent = config
+      ? `动态容器 · ${config.templates.length} 组模板，${config.samples.length} 份样本。来源为 ${config.dataSource}。生成规则为${config.rule}。实例随数据变化。`
+      : '固定布局元素';
     el.description.value = item.description;
     const descriptionPreview = document.getElementById('description-preview');
     const originalEntry = original.find((entry) => entry.id === item.id);

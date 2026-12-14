@@ -92,7 +92,7 @@ node .agents/skills/app-domain-toolkit/scripts/scene-placement-check.mjs scene-m
 
 `scope: "assembly"` 的工作项在现有 V3 清单或支持资料中关联 `visual.levelAssemblyRef`。记录使用 `schemaVersion: "1.0"`、当前 `workItemId`、`objectId`、与冻结 V1 相同的 `modulePlanRef: {path, sha256}` 和 `bindings`。每项绑定 `partId`、`assetId`、`source`（`reuse`、`produce` 或 `native`）、项目相对 `resourcePath` 及正式 `consumerPath`。同一部件只登记一条绑定。可用 `placements` 中的 `placementId` 与 `partId` 指出代表图中实例，多个实例引用同一部件。复用资源核对真实来源、许可和适用性；生产资源在 V4 取得正式文件并验证导入。沿用既有资源、模型、布局与人工审阅合同，机器引用不证明显示效果。
 
-`scope: "unchanged"` 沿用原装配来源及覆盖当前范围的有效证据，V3 只处理实际变化的素材或设计。场景结构、正式入口或绑定发生变化时，回 V1 修订方案并按实际影响重新交接。
+`scope: "unchanged"` 沿用原装配来源及覆盖当前范围的有效证据，V3 只处理实际变化的素材或设计。二维世界仍按[拆解卡规范](../../app-workflow-control/references/stage5-review-cards.md#v3-decomposition-review)注明原有装配来源。二维场景交给 `level_designer_2d`，三维场景交给 `level_designer_3d`。固定空间、动态棋盘和关卡实体均留在场景源中，不在界面树中登记。配置驱动时由关卡设计师使用同一组模板读取代表关与对照关，实例位置和数量从关卡数据取得。场景结构、正式入口或绑定发生变化时，回 V1 修订方案并按实际影响重新交接。
 
 三种来源均填写正式 `resourcePath` 和 `consumerPath`。复用来源的资源文件在 V3 已存在；生产或引擎原生来源可指向本批待创建的正式资源。每个部件绑定一次，`placementId` 在交接资料中唯一。
 

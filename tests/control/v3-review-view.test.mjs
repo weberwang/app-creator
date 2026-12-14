@@ -116,6 +116,19 @@ function field(instance, group, name) {
   }
 }
 
+test('动态容器编号展示配置依据，切换固定项后清除上一项的样本说明', async () => {
+  const instance = await panel();
+  const snapshot = decomposition();
+  snapshot.v3.elements[0].dynamic = { templates: [{}], samples: [{}, {}], dataSource: '关卡表', rule: '按格排列' };
+  await open(instance, snapshot);
+  await loadDesign(instance);
+  marker(instance, '01').dispatch('click');
+  assert.match(instance.node('assembly-summary').textContent, /动态容器.*2 份样本.*关卡表.*按格排列/);
+  instance.node('close-entry').dispatch('click');
+  marker(instance, '02').dispatch('click');
+  assert.equal(instance.node('assembly-summary').textContent, '固定布局元素');
+});
+
 test('拆解按编号修改说明和区域，删除可撤销，修改统一提交', async () => {
   const instance = await panel();
   const snapshot = decomposition();
@@ -314,6 +327,19 @@ test('布局编辑左侧复用设计稿编号，选中后同步右侧 Rect Trans
   assert.equal(instance.current().params.arguments.itemId, 'extra');
   assert.equal(instance.node('layout-design-frame').hidden, false);
   assert.equal(button.getAttribute('aria-pressed'), 'true');
+});
+
+test('动态容器不出现在父级选项中，直接指定时说明装配限制', async () => {
+  const instance = await panel();
+  const snapshot = layout();
+  snapshot.v3.nodes[2].assembly = 'dynamic-container';
+  snapshot.v3.nodes[2].parentId = null;
+  await open(instance, snapshot);
+  const parent = instance.node('parent');
+  assert.deepEqual(parent.children.map(({ value }) => value), ['']);
+  parent.value = 'three';
+  parent.dispatch('change');
+  assert.match(instance.node('notice').textContent, /动态容器按数据生成/);
 });
 
 test('父级选择阻断成环，提交锚点和相对尺寸', async () => {

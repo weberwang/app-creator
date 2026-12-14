@@ -7,6 +7,7 @@ import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 import { existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { assertModuleRuntimeCoverage, readModulePlan } from './module-plan.mjs';
+import { assertWorldReviewCards } from './v3-world-review.mjs';
 import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
 import { moduleDesignInputRefs, supplementalDecompositionReferencePaths } from './module-design-targets.mjs';
 import { assertModuleDesignDecisions, moduleDesignDecisionPaths } from './grilling-design.mjs';
@@ -594,7 +595,7 @@ export function assertVisualReview(repo, work, stage, { historical = false } = {
   if (work.workItemType === 'SCENE') {
     const manifest = ['V4', 'V5'].includes(stage)
       ? validateEvidence(repo, work, { requireEngineering: true, requireVisual: stage === 'V5' }).manifest : undefined;
-    return validateMultiVisualStage(repo, work, stage, {
+    const result = validateMultiVisualStage(repo, work, stage, {
       validateDomainTarget,
       validateAssetReview: assertAssetReview,
       validateReuseReview: validateSceneReuseReview,
@@ -602,6 +603,10 @@ export function assertVisualReview(repo, work, stage, { historical = false } = {
       manifest,
       visualCategories: stage === 'V5' ? loadProfile(repo, work.stack).evidenceRequirements.visual : undefined,
     });
+    if (stage === 'V3' && !historical && isWorld2D(work) && work.visual.levelAssemblyRequired) {
+      assertWorldReviewCards(repo, work);
+    }
+    return result;
   }
   const reviews = work.visual.reviews ?? {};
   // 页面和显示层也必须重新核对已确认目标及其派生图，不能只检查当前阶段的路径。

@@ -47,11 +47,11 @@ test('全屏背景只允许居中等比覆盖，弹窗蒙版和普通底板仍�
 
 test('拆解编号唯一且修改逐项绑定元素，忽略无关字段', () => {
   const review = { elements: [
-    { id: 'heading', number: '01', title: '标题', description: '顶部', extra: '忽略' },
-    { id: 'badge', number: '02', title: '角标' },
+    { id: 'heading', number: '01', assembly: 'fixed', title: '标题', description: '顶部', extra: '忽略' },
+    { id: 'badge', number: '02', assembly: 'fixed', title: '角标' },
   ] };
   assert.deepEqual(normalizeV3Review('decomposition', review).elements[0],
-    { id: 'heading', number: '01', title: '标题', description: '顶部' });
+    { id: 'heading', number: '01', assembly: 'fixed', title: '标题', description: '顶部' });
   assert.deepEqual(normalizeV3Changes('decomposition', review, [
     { id: 'heading', action: 'edit', description: '改为居中', ignored: true },
     { id: 'badge', action: 'delete' },
@@ -81,8 +81,8 @@ test('删完最后一项后可送审有说明的空拆解范围与空布局', ()
 
 test('拆解区域按原图画布校验，并可单独或与说明一起修改', () => {
   const review = { canvas: { width: 400, height: 300 }, elements: [
-    { id: 'one', number: '01', title: '标题', bounds: { x: 10, y: 20, width: 100, height: 30 } },
-    { id: 'two', number: '02', title: '角标' },
+    { id: 'one', number: '01', assembly: 'fixed', title: '标题', bounds: { x: 10, y: 20, width: 100, height: 30 } },
+    { id: 'two', number: '02', assembly: 'fixed', title: '角标' },
   ] };
   const changedBounds = { x: 0, y: 1.5, width: 400, height: 298.5 };
   assert.deepEqual(normalizeV3Changes('decomposition', review, [
@@ -108,7 +108,7 @@ test('拆解区域按原图画布校验，并可单独或与说明一起修改',
 
 test('修改内容字节超限时在写入收据前拒绝', () => {
   const elements = Array.from({ length: 100 }, (_, index) => ({
-    id: String(index), number: String(index), title: '条目',
+    id: String(index), number: String(index), assembly: 'fixed', title: '条目',
   }));
   const changes = elements.map(({ id }) => ({ id, action: 'edit', description: '字'.repeat(4000) }));
   assert.throws(() => normalizeV3Changes('decomposition', { elements }, changes), /修改内容超出允许大小/);

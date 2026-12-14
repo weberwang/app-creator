@@ -1,4 +1,5 @@
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
+import { sceneOwner } from './v3-scene-routing.mjs';
 import { workflowMode } from './task-policy.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { validateProductionScope } from './production-scope.mjs';
@@ -151,7 +152,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && ['V2', 'V3', 'V4', 'V5'].includes(visual?.stage) && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
     composition.push(`按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接冻结方案。${{
       V2: 'AI 按布局分组，主体只画一个可达状态，逐态说明操作、信息优先级、机制反馈和边界。同组状态分别绑定共用正式稿。',
-      V3: '同一目标只拆解和审阅一次共用布局，补齐各状态的动态数据、独立资源、交互区域和事件时序。界面按 skills/app-ui-layout/references/relative-layout.md#compact-controls 分别确定图文组、底板四边内距和热区。',
+      V3: sceneOwner(work)
+        ? `将场景搭建交给 ${sceneOwner(work)}，复用已确认空间依据。地形、道路、摆件、关卡实体均不做界面拆解。只有独立界面进入编号和布局卡，分别核对图文组、底板四边内距和热区。纯场景用 native-handoff 整体交接。`
+        : '同一目标只拆解和审阅一次共用布局，补齐各状态的动态数据、独立资源、交互区域和事件时序。界面按 skills/app-ui-layout/references/relative-layout.md#compact-controls 分别确定图文组、底板四边内距和热区。',
       V4: '同源同规格素材只制作一次，跨状态复用绑定。仅制作确有视觉差异的变体，核对中断恢复。',
       V5: '逐个验收 V1 业务状态及转换，覆盖全部共用稿差异。逐机制核对参数、边界、反馈与跨模块消费者，复验变更影响。界面核对重复图注、短标签与底板四边间距、面板占地和实际热区，显示效果交用户确认。',
     }[visual.stage]}`);
@@ -183,7 +186,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && !['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)
     ? ({
       V1: ['按 skills/app-domain-toolkit/references/level-assembly.md 在 V1 模块方案定装配来源、代表关卡和所需部件。沿用装配时写明已有入口和依据。'],
-      V3: ['先读取 V1 冻结的关卡装配方案，决定各部件的复用、制作与正式消费者，再对照 V2 确认稿交接外观和状态。'],
+      V3: ['先读取 V1 冻结的关卡装配方案，决定各部件的复用、制作与正式消费者，再对照 V2 确认稿交接外观和状态。',
+        ...(visual.designRoute === 'world-2d' ? ['按 skills/app-workflow-control/references/stage5-review-cards.md 以 sceneHandoff 交接。沿用装配也要声明 assemblySource，配置驱动时由关卡设计师用同一模板对照两份配置。'] : [])],
       V5: ['从正式入口核对本批各关差异、场景衔接和可玩性。有装配变化时，验收代表关卡，再按实际装配方式改变一项有效组合，复验部件、碰撞和交互。'],
     }[visual.stage] ?? [])
     : [];
@@ -206,7 +210,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(foundationDraft ? [foundationDraft] : []),
       ...(loadingStep ? [loadingStep] : []),
       ...(levelTask ? [levelTask] : []),
-      ...(task ? ['在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。'] : []),
+      ...(task ? [`由 ${sceneOwner(work)} 在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。`] : []),
       ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。沿用空间确认和 V5 正式验收。'] : []),
       ...composition, ...assembly, ...review, ...modelProduction, ...next,
     ],
@@ -222,6 +226,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
         ...(work.productionScopeRef ? { productionScopeRef: work.productionScopeRef, productionBatchId: work.productionBatchId ?? null } : {}),
       } : null,
       ...(task && { sceneDesignTask: task }),
+      ...(sceneOwner(work) && ['V1', 'V3'].includes(visual.stage) && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState)
+        && { sceneHandoff: { owner: sceneOwner(work), objectId: visual.objectId, stage: visual.stage } }),
       ...metadata,
       ...(work && { progress: progress(work, status) }),
     },

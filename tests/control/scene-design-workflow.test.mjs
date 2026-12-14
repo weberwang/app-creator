@@ -188,6 +188,22 @@ test('游戏方案只列可达状态，正式实现按完整玩法范围交付�
   }
 });
 
+test('V3 世界场景按维度交给关卡设计师，界面和已停止的工作项不派发场景任务', () => {
+  /** 使用相同技术栈验证岗位由场景维度决定。 */
+  function route(designRoute, globalState = 'PROPOSAL') {
+    return response({ status: 'PASS', work: { stack: 'unity', workItemType: 'SCENE', stageId: 'scene-production',
+      globalState, visual: { stage: 'V3', objectId: 'scene', designRoute } } });
+  }
+  for (const [routeId, owner] of [['world-2d', 'level_designer_2d'], ['world-3d', 'level_designer_3d']]) {
+    const result = route(routeId);
+    assert.deepEqual(result.metadata.sceneHandoff, { owner, objectId: 'scene', stage: 'V3' });
+    assert.match(result.next.join(' '), /关卡实体均不做界面拆解.*native-handoff/);
+    assert.equal(route(routeId, 'BLOCKED').metadata.sceneHandoff, undefined);
+  }
+  assert.equal(route('game-ui').metadata.sceneHandoff, undefined);
+  assert.match(route('game-ui').next.join(' '), /同一目标只拆解/);
+});
+
 test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {
   const f = await fixture(t);
   await assert.rejects(runEngineeringStage(f, 'V1'), /sceneDesignRef|空间|设计/i);

@@ -1,4 +1,5 @@
 import { WorkflowError } from './io.mjs';
+import { normalizeAssembly } from './v3-dynamic-content.mjs';
 
 const MAX_NODES = 300;
 const MAX_DIMENSION = 1000000;
@@ -78,14 +79,16 @@ function decomposition(value) {
   const elements = list(value.elements, '拆解元素').map((entry) => {
     object(entry, '拆解元素');
     const id = uniqueId(entry.id, ids, '拆解元素标识');
+    if (entry.scope !== undefined && entry.scope !== 'ui') throw new WorkflowError('场景搭建不进入界面拆解：' + id);
     const number = uniqueId(entry.number, numbers, '拆解编号');
     const title = text(entry.title, '拆解元素名称');
     const description = entry.description === undefined ? undefined : text(entry.description, '拆解元素说明', 4000);
-    return { id, number, title, ...(entry.role === 'background' && { role: 'background' }),
+    return { id, number, title, ...normalizeAssembly(entry), ...(entry.scope && { scope: entry.scope }), ...(entry.role === 'background' && { role: 'background' }),
       ...(description === undefined ? {} : { description }),
       ...(entry.bounds === undefined ? {} : { bounds: bounds(entry.bounds, rootCanvas) }) };
   });
   const noElementsReason = elements.length ? undefined : text(value.noElementsReason, '空拆解说明', 4000);
+  if (value.assemblySource !== undefined) throw new WorkflowError('场景来源请在 sceneHandoff.assemblySource 交接');
   return { elements, ...(rootCanvas === undefined ? {} : { canvas: rootCanvas }),
     ...(noElementsReason && { noElementsReason }) };
 }
@@ -146,17 +149,30 @@ export function bindV3LayoutElements(nodes, elements) {
   if (elements.length !== byId.size || elements.some(({ id }) => !byId.has(id))) {
     throw new WorkflowError('布局节点必须与当前确认的拆解元素一一对应');
   }
-  for (const { id, role } of elements) {
+  for (const { id, role, assembly } of elements) {
+    // 只有已确认的宿主进入布局。关卡实例不能另挂在宿主下固定位置。
+    byId.get(id).assembly = assembly;
     if (role !== 'background') continue;
     const node = byId.get(id);
     assertV3BackgroundLayout(node);
     node.role = role;
+  }
+  assertContainerChildren(nodes, byId);
+}
+
+/** 用户编辑父级也要遵守装配边界，静态覆盖层与动态容器应放在同一外层。 */
+function assertContainerChildren(nodes, byId) {
+  for (const node of nodes) {
+    if (byId.get(node.parentId)?.assembly === 'dynamic-container') {
+      throw new WorkflowError('动态容器内不能固化布局子节点：' + node.id);
+    }
   }
 }
 
 /** 重建完整树并逐级计算实际尺寸，阻止环、悬空父级和无效矩形。 */
 function validateTree(nodes, rootCanvas) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
+  assertContainerChildren(nodes, byId);
   const visiting = new Set();
   const dimensions = new Map();
   /** 回溯父级后计算节点在当前父级尺寸中的实际宽高。 */
@@ -194,9 +210,14 @@ function layout(value, engine) {
   const ids = new Set();
   const nodes = list(value.nodes, '布局节点').map((node) => {
     object(node, '布局节点');
+    if ((node.scope !== undefined && node.scope !== 'ui') || (node.assembly !== undefined && !['fixed', 'dynamic-container'].includes(node.assembly))
+      || ['dynamic', 'placementId', 'instanceId', 'templateId', 'collection', 'placements'].some((key) => Object.hasOwn(node, key))) {
+      throw new WorkflowError('布局只接收已拆解的固定项和动态容器，不能携带实例或模板');
+    }
     return {
       id: uniqueId(node.id, ids, '布局节点标识'),
       title: text(node.title, '布局节点名称'),
+      ...(node.assembly && { assembly: node.assembly }),
       ...(node.role === 'background' && { role: 'background' }),
       ...layoutValues(node, engine),
     };

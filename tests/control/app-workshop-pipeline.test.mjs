@@ -112,7 +112,7 @@ test('阶段 5 待审 V3 直达复核原轮次且不创建令牌文件', async (
     schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V3', kind: 'decomposition',
     reviewId: 'main', title: '拆解审阅', mode: 'all',
     items: [{ id: 'approved-v2-source', title: '已确认稿', image: await frozenReview(repo, image) }],
-    v3: { canvas: { width: 600, height: 400 }, elements: [{ id: 'panel', number: '01', title: '面板' }] },
+    v3: { canvas: { width: 600, height: 400 }, elements: [{ id: 'panel', number: '01', assembly: 'fixed', title: '面板' }] },
   });
   const args = { projectPath: repo, workItemPath: workPath, manifestPath };
   const original = await callStage5ReviewTool(repo, 'show_v3_decomposition_review', args);

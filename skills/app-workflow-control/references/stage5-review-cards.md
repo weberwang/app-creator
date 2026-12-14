@@ -32,7 +32,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | V2 | 模块独立设计的[正式玩法稿](../../app-creator-workflow/references/workflow.md#gameplay-module-design)、页面效果图、Figma 候选和适用的场景方向稿 | `show_app_workshop`（`review: "stage5_review"`），类型 `formal-design` |
 | V3 | 第一次审阅，调整或删除编号拆解项 | `show_app_workshop`（`review: "v3_decomposition_review"`），类型 `decomposition` |
 | V3 | 第二次审阅，按设计稿编号调整父级、相对停靠和尺寸 | `show_app_workshop`（`review: "v3_layout_review"`），类型 `layout` |
-| V3 | Figma 原生结构交接、纯三维场景的模型与空间规格 | `show_app_workshop`（`review: "stage5_review"`），类型 `native-handoff`，关联当前实际交接文件 |
+| V3 | Figma 原生结构交接、纯二维场景交接、三维场景的模型与空间规格 | `show_app_workshop`（`review: "stage5_review"`），类型 `native-handoff`，关联当前实际交接文件 |
 | V4 | 新制外部网格的参考视图和[主体拆解](#model-breakdown) | `show_app_workshop`（`review: "stage5_review"`），类型 `model-breakdown`，几何制作前确认 |
 | V4 | 本批每张正式图片与每个正式 3D 模型 | `show_app_workshop`（`review: "v4_asset_review"`），类型 `asset-review` |
 | V4 | Meshy 原始低模、Blender 低模与 UV、PBR 与法线贴图 | [Meshy 三步审阅](#meshy-production-reviews)，依次用三张 `asset-review` 卡 |
@@ -149,17 +149,51 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 需要检查运行录屏时，可在对应卡片呈现基于实际录屏的 GIF 和关键帧，关联原始录屏。需要原始声音或实时交互时，关联正式宿主及对应记录，在卡片登记对应范围的验收决定。
 
+<a id="v3-decomposition-review"></a>
+
 ## V3 第一次审阅 · 拆解
 
-使用 `mode: "all"`，在 `items` 中只以 `approved-v2-source` 关联已确认的设计原图。填 `v3.elements`，每项为 `{id,number,title,role?,description?,bounds}`。稳定 `id` 使用拆解元素标识。用 `v3.canvas: {width,height}` 记录原图坐标基准，`bounds: {x,y,width,height}` 按画布左上原点的逻辑像素填写。卡片将可点击编号和选中框叠到原图的对应位置，随图片缩放。
+先按[岗位交接](../../app-creator-workflow/references/handoffs.md)区分世界与界面。世界使用既有空间规格、可编辑源和正式入口。地形、道路、建筑、摆件、关卡实体、相机和碰撞均由关卡设计师处理。即使位置固定，也不要给它们编界面编号、建布局节点或切成整屏贴图。
 
-全屏装饰背景必须标记 `role: "background"`。按本栈已确认的背景层或渲染职责标记，不能靠名称、覆盖面积推断。弹窗蒙版、按钮或面板底板、九宫格皮肤和世界环境不使用此标记。
+- 二维世界由 `level_designer_2d` 负责。清单顶层填 `sceneHandoff`，用 `approved-v2-source` 引用当前目标图，并在 `artifacts` 关联当前 `visual.sceneDesignRef`。核对[关卡装配方案](../../app-domain-toolkit/references/level-assembly.md#v1-plan)及真实入口。`assemblySource` 与 V1 一致，沿用装配也要填写实际来源。固定搭景填 `editor`，省略 `levelData`。配置或混合装配填 `level-data` 或 `mixed`，把配置样本交给设计师，填在 `sceneHandoff.levelData`。
+- 纯二维场景填 `sceneHandoff.ui: "none"`，以 `stage5_review` 送 `native-handoff`，不传 `v3`。同卡呈现场景素材依据与空间布局依据，供用户一次确认。两份领域记录 `V3Decomposition` 与 `V3Layout` 各自关联实际材料，共用该次确认的 `userMessageRef`，后者仍绑定前者。无需虚构界面节点或额外送两张空卡。
+- 二维场景带界面填 `sceneHandoff.ui: "hud"`，在界面拆解卡随附整体交接。第二张布局卡沿用已确认拆解的引用。两份记录分别引用各自的真实决定。
+- 三维世界由 `level_designer_3d` 负责。沿用 `native-handoff` 交接空间和模型规格，不填二维的 `sceneHandoff`。只有已登记在 `visual.hud.targets` 或模块 `scene2dDesignRefs` 中的二维界面稿可进拆解卡，禁止使用机位图。独立模型的制作和验收照常进行。
+
+**界面拆解。** 使用 `mode: "all"`，在 `items` 中只以 `approved-v2-source` 关联已确认的设计原图。填 `v3.elements`，每项为 `{id,number,title,assembly,scope?,role?,description?,bounds,dynamic?}`。世界场景中的每个界面项必须写 `scope: "ui"`。以稳定 `id` 标识元素，用 `v3.canvas: {width,height}` 记录原图尺寸，`bounds: {x,y,width,height}` 按画布左上原点的逻辑像素填写。卡片将可点击编号和选中框叠到原图的对应位置，随图片缩放。
+
+- 固定界面填 `assembly: "fixed"`。会刷新数字的计数栏仍有固定的位置。全屏装饰背景必须标记 `role: "background"`。按本栈已确认的背景层或渲染职责标记，不能靠名称、覆盖面积推断。弹窗蒙版、按钮或面板底板、九宫格皮肤和世界环境不使用此标记。
+- 动态列表按宿主编号，填 `assembly: "dynamic-container"` 和 `dynamic.source: "data"`。关卡仅在场景交接中使用 `levelData.source: "level-data"`。两者的 `dataSource` 写数据入口，`rule` 写生成规则。`templates` 中每个 `collection` 是相对样本根的 JSON Pointer，指向实例数组。同源同集合共用同一 `templateId`。按样本根、集合路径和数组下标保留实例对应关系。
+- `samples` 引用实际 JSON 配置或正式入口导出的样本。单文件不超过 8 MiB，每卡合计不超过 32 MiB。可用 `root` 在同一文件内选关。普通动态数据至少一份，关卡至少给代表关与对照关各一份。用同样的集合和模板读取两关，数量、位置或其他实例数据须有变化。没有第二个正式关卡时可用同规则的有效测试样本，注明来源。字段缺失、摘要变化或只换关卡名称会被拒绝。
+
+下例为二维关卡带计数栏的清单片段。摘要需替换为真实 SHA-256。
+
+~~~json
+{
+  "sceneHandoff": {
+    "owner": "level_designer_2d", "ui": "hud", "assemblySource": "level-data",
+    "levelData": {
+      "source": "level-data", "dataSource": "src/levels/registry.ts",
+      "rule": "按关卡行列计算格宽，按格坐标和颜色放置猫与拼块",
+      "templates": [{"collection": "/cats", "templateId": "cat"}, {"collection": "/pieces", "templateId": "piece"}],
+      "samples": [{"path": "levels/1.json", "sha256": "代表关摘要"}, {"path": "levels/2.json", "sha256": "对照关摘要"}]
+    }
+  },
+  "v3": {
+    "canvas": {"width": 400, "height": 800},
+    "elements": [{"id": "total", "number": "01", "title": "余量", "scope": "ui", "assembly": "fixed",
+      "bounds": {"x": 20, "y": 40, "width": 90, "height": 40}}]
+  }
+}
+~~~
+
+送审、提交决定和关联布局时重新核对配置。二维世界推进 V3 时回读对应卡片与关卡样本。结构检查只证明声明的数据能按同一模板分组，V5 仍须在正式入口切换关卡，核对实际布局、资源复用、交互及状态变化。
 
 点击图上编号打开该项弹窗，可修改说明和区域，也可标记删除或撤销。拆解和布局均可逐项保存，也可直接点击卡底「确认审阅」，自动保存本轮各项修改后统一提交。保存失败时保留输入，重试成功后才生成决定。
 
 回读卡片决定的 `changes`，按 `id` 将 `edit` 或 `delete` 应用到本批拆解事实，空说明表示移除该字段。核对关联子项、引用和编号后更新原图标注数据并重新展示。删除操作随卡片提交记录。确认本批实际拆解后才制作并送审布局。
 
-全部拆解项都移除时，在新版本以空 `elements` 和 `noElementsReason` 说明实际范围。用户确认后，布局卡片用同一范围的空节点清单呈现实际画布。
+世界场景的最后一个界面项移除时改用场景整体交接。其他路线全部拆解项都移除时，在新版本以空 `elements` 和 `noElementsReason` 说明实际范围。用户确认后，布局卡片用同一范围的空节点清单呈现实际画布。
 
 <a id="v3-layout-review"></a>
 
@@ -167,7 +201,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 用 `mode: "all"`，在 `items` 的首个图片条目放本批实际布局图并关联布局节点、决策和上游参考。每个审阅范围的两张卡共用同一个 `reviewId`。填 `v3.canvas` 及 `v3.decompositionReview: {path,sha256}`，后者指向本 Work Item 同一范围已通过专用卡片确认的拆解清单。任何拆解清单或其有效确认变化后，须核对并重新送审布局。
 
-从实际布局节点填 `v3.nodes`。每个节点提供 `id`、`title`、`parentId` 和下表属性。节点与已确认的拆解元素按 `id` 一一对应，包含适用的结构容器，`parentId: null` 表示以画布为父级。点击左侧已确认设计稿上的编号，在右侧属性面板选择父级并编辑变换。缺少图上编号时，可用左侧的节点选择器切换。
+从实际布局节点填 `v3.nodes`。每个节点提供 `id`、`title`、`parentId` 和下表属性。节点与已确认的拆解元素按 `id` 一一对应，继承固定项与动态容器的分类。动态容器内部由数据生成，固定装饰或覆盖层放在共同外层。`parentId: null` 表示以画布为父级。点击左侧已确认设计稿上的编号，在右侧属性面板选择父级并编辑变换。缺少图上编号时，可用左侧的节点选择器切换。
 
 全屏装饰背景沿用拆解的 `role: "background"`，卡片按 `id` 继承。已有拆解未标记时，在对应布局节点明确填写该角色。生成布局事实和审阅节点时都选**居中**，以完整视口为参照，`anchorMin`、`anchorMax`、`pivot` 均为 `[0.5,0.5]`，`anchoredPosition` 为 `[0,0]`，`sizeDelta` 填实际基准宽高。禁止水平、垂直或双向拉伸，禁止沿用拉伸的零尺寸差。宽高适配交给 [cover-v1](../../app-ui-layout/references/relative-layout.md#背景与宽高适配)，裁切焦点独立于布局锚点。只改停靠时重新生成受影响的布局并送审。
 

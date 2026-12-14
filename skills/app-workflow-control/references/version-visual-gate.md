@@ -150,7 +150,7 @@ Unity、Cocos、Phaser、Three.js、Flutter、Expo 和 ESP32 的 V4 资源评审
 
 含应显示文字的 Cocos、Phaser 和 Three.js 视觉单位在 V3 通过 `layoutSpecRef` 冻结 `formalTarget: {entryPath, rootComponentPath}`，分别填写正式入口文件和目标的原生组件根。V4 的 `formalIntegration.entryRef.path` 与 `rootComponentPath` 须匹配，采集时保留根下的图片消费者和文字组件路径。此类视觉单位通过 `app-workflow` 完成 V4 正式图文接入验收。独立素材命令可按[跨栈 V4 验收合同](visual-v4-acceptance.md)绑定当前工作项和目标。用户授权复核历史生图或已确认文字试装时，资源评审引用共用决议及各栈实际采集证据。V3 的原始参考事实保留，V5 独立采集正式运行证据。
 
-同一工作项的所有正式设计稿须完成 V3 拆解确认后才能进入 V4。图片场景和常驻 HUD 沿用各视觉目标自身的确认链。单目标路线的附加稿、三维场景单独出稿且未纳入 HUD 的二维内容，以及多稿 Figma 路线的每张稿，在 `visual.supplementalDecompositionReviews` 登记各自的 `{path,sha256}` 确认引用。记录采用 [human-review](../templates/human-review.json)，使用当前工作项、对象、候选和适用宿主身份，`stage` 为 `V3`、`purpose` 为 `decomposition`，`referenceTarget` 绑定该张 V2 确认稿，`targetRef` 和 `targetSha256` 绑定用户确认的拆解材料。Figma 还需以 `figmaDesignRef` 指明对应的可编辑稿，并引用当前原生拆解交接。三维机位预览与空间规格沿三维场景合同校验。
+同一工作项的所有正式设计稿须在 V3 完成相应交接后才能进入 V4。世界搭建交给对应维度的关卡设计师。纯场景按[场景整体交接](stage5-review-cards.md#v3-decomposition-review)确认，有界面时仅拆解界面。图片场景和常驻 HUD 沿用各视觉目标自身的确认链。单目标路线的附加稿、三维场景单独出稿且未纳入 HUD 的二维内容，以及多稿 Figma 路线的每张稿，在 `visual.supplementalDecompositionReviews` 登记各自的 `{path,sha256}` 确认引用。记录采用 [human-review](../templates/human-review.json)，使用当前工作项、对象、候选和适用宿主身份，`stage` 为 `V3`、`purpose` 为 `decomposition`，`referenceTarget` 绑定该张 V2 确认稿，`targetRef` 和 `targetSha256` 绑定用户确认的拆解材料。Figma 还需以 `figmaDesignRef` 指明对应的可编辑稿，并引用当前原生拆解交接。三维机位预览与空间规格沿三维场景合同校验。
 
 V3 在原拆解记录落实[动画清单](../../app-domain-toolkit/references/frame-animation-execution.md#v3-animation-inventory)，将需要动画的对象与冻结的状态、事件和正式消费者对应。二维采用帧动画，每个动作从[生图和视频抽帧](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)中二选一。V4 按确认的来源制作，采样和正式播放最高 24 FPS。
 

@@ -13,6 +13,7 @@ import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewTok
 import { loadWork } from './workflow.mjs';
 import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
 import { bindV3LayoutElements, normalizeV3Changes, normalizeV3Review } from './v3-review-model.mjs';
+import { assertV3Scope } from './v3-scene-routing.mjs';
 import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-preview.mjs';
 import { readV4Media } from './v4-media-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
@@ -35,7 +36,7 @@ export const V4_ANIMATION_UI = { resourceUri: workshopResourceUri('v4-frame-anim
 const SHOW_ASSETS = 'show_v4_asset_review';
 const SHOW_ANIMATION = 'show_v4_frame_animation_review';
 const V3_SHOW = {
-  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '在设计原图展示交互编号，支持点击编号查看、修改、删除及整卡确认。全屏装饰背景标记 role 为 background。' },
+  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '只拆界面项，声明 assembly 为 fixed 或 dynamic-container。世界场景仅标记 scope 为 ui 的界面，搭景交关卡设计师。全屏装饰背景标记 role 为 background。' },
   show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。全屏装饰背景固定居中，按 cover-v1 等比覆盖，禁止拉伸。' },
 };
 const READ = 'read_stage5_review';
@@ -229,8 +230,8 @@ function validateWorkStage(work, stage, kind) {
     if (work.visual.stage !== stage || !['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING', 'PASSED'].includes(work.globalState)) {
       throw new WorkflowError('工作项未处于可审阅的当前视觉阶段');
     }
-    if (kind === 'native-handoff' && !['figma-app', 'world-3d'].includes(work.visual.designRoute)) {
-      throw new WorkflowError('原生交接审阅只适用于 Figma 或三维空间路线');
+    if (kind === 'native-handoff' && !['figma-app', 'world-2d', 'world-3d'].includes(work.visual.designRoute)) {
+      throw new WorkflowError('原生交接审阅只适用于 Figma 或二维、三维世界路线');
     }
   } else if (work.workItemType === 'MODULE') {
     const allowed = stage === 'V1' && kind === 'module-plan' && ['PROPOSAL', 'REVIEW'].includes(work.globalState)
@@ -314,6 +315,7 @@ function loadManifest(repo, work, manifestPath, kind, verifyFiles = true) {
     throw new WorkflowError('原生交接须整组确认并引用实际结构或空间规格');
   }
   const v3 = dedicatedV3 ? normalizeV3Review(manifest.kind, manifest.v3, work.stack) : undefined;
+  if (verifyFiles && ['decomposition', 'native-handoff'].includes(manifest.kind)) assertV3Scope(repo, work, manifest, v3);
   const animation = manifest.kind === 'frame-animation' ? normalizeV4Animation(manifest.animation) : undefined;
   if (manifest.kind === 'asset-review' && manifest.mode !== 'all') throw new WorkflowError('正式资产须整批逐项审阅');
   if (animation && manifest.mode !== 'all') throw new WorkflowError('一张帧动画卡片编辑并确认一个完整动作');
@@ -539,7 +541,7 @@ async function show(repo, args, signal, kind, reopen = false) {
       // 工程、集成的人工审阅是条件门禁。清单被覆盖或删除后仍须识别已送审的当前范围。
       slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
         ...renewedReviewFields(binding),
-        ...(['foundation-review', 'cross-module-review'].includes(binding.kind) && { reviewKind: binding.kind, reviewId: binding.reviewId }),
+        ...(['foundation-review', 'cross-module-review', 'decomposition', 'layout', 'native-handoff'].includes(binding.kind) && { reviewKind: binding.kind, reviewId: binding.reviewId }),
         ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
       await atomicWriteJson(root, slotPath(binding), slot);
     }
