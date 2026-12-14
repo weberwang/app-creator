@@ -25,7 +25,7 @@ import { callStage2ReviewTool, SHOW_STAGE2_REVIEW, stage2ReviewTools, STAGE2_REV
 import { callStage3ReviewTool, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REVIEW_UI } from './runtime/stage3-review-tools.mjs';
 import { callStage4StyleReviewTool, SHOW_STAGE4_STYLE_REVIEW, stage4StyleReviewResource, stage4StyleReviewTools } from './runtime/stage4-style-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
-import { callStage5ReviewTool, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
+import { callStage5ReviewTool, readStage5Submission, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
 import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab, stage3DeletionTools,
   withWorkshopTabSubmission, workshopReviewTabTools } from './runtime/workshop-review-tabs.mjs';
 import { entityDeletionImpactInput } from './runtime/module-entity-deletion.mjs';
@@ -172,6 +172,20 @@ async function callInlineReview({ editorId, name, arguments: args }, signal) {
   }
   const session = workshopEditor.getSession(editorId);
   if (!session.scope.inlineReview) throw new Error('当前会话未绑定卡内审阅');
+  if (name === 'read_stage5_submission') {
+    const { scope, snapshot } = session;
+    if (scope.view !== 'stage5-review.html' || !scope.token || args.token !== scope.token || Object.keys(args).length !== 1) {
+      throw new Error('审阅回读超出当前卡片的范围');
+    }
+    // 仅恢复本会话已经登记的续作，不能把重置前的内存快照或其他窗口的决定交接出去。
+    const panel = readStage5Submission(scope.token);
+    const continuation = scope.continuations?.get(snapshot.workshopContinuation?.requestId);
+    if (!continuation || !panel.decisionRef || panel.decisionRef.path !== snapshot.decisionRef?.path
+      || panel.decisionRef.sha256 !== snapshot.decisionRef.sha256) {
+      throw new Error('尚未核实本次审阅的保存结果，请刷新工坊核对。');
+    }
+    return result({ ...panel, workshopContinuation: continuation }, '已核实本次审阅决定');
+  }
   validateArguments(name, args);
   if (name === 'prepare_workshop_continuation') {
     if (args.editorId !== editorId) throw new Error('续作请求超出当前卡内审阅的范围');

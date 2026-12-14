@@ -195,6 +195,39 @@ test('原工坊在工作项未推进时也能收到子卡落盘的审阅决定�
   assert.ok(!refreshed.structuredContent.reviewEntries.some((entry) => entry.id === shown.focusReviewId && entry.openable));
 });
 
+test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌、未提交和换稿后的请求', async (t) => {
+  const fixture = await createFixture({ type: 'PAGE' });
+  const { repo, workPath } = fixture;
+  const { call, target } = await workshop(t, fixture);
+  // Windows 要先关闭以临时项目为当前目录的服务进程。
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
+  await putJson(repo, workPath, work);
+  const { item } = await createModuleDiagramFixture(repo);
+  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
+    reviewId: 'module', title: '模块方案', mode: 'all', items: [item] };
+  const manifestPath = await putJson(repo, 'approval/input.json', manifest);
+  const shown = opened(await call(SHOW, { ...target, review: 'stage5_review', manifestPath }));
+  const child = await call('open_workshop_inline_review', { ...target, editorId: shown.editorSession, reviewId: shown.focusReviewId });
+  const { editorSession, token } = child.structuredContent.snapshot;
+  /** 所有请求都经过同一个已授权的真实子会话。 */
+  const invoke = (name, args = {}) => call('call_workshop_inline_review', { editorId: editorSession, name, arguments: { token, ...args } });
+  const read = 'read_stage5_submission';
+  assert.equal((await invoke(read)).isError, true);
+  const saved = await invoke('submit_stage5_review', { decision: 'REJECTED', feedback: '调整模块' });
+  assert.ok(!saved.isError, saved.content[0].text);
+  assert.equal((await invoke(read, { token: 'other' })).isError, true);
+  const recovered = await invoke(read);
+  assert.ok(!recovered.isError, recovered.content[0].text);
+  assert.equal(recovered.structuredContent.feedback, '调整模块');
+  assert.deepEqual(recovered.structuredContent.decisionRef, saved.structuredContent.decisionRef);
+  assert.equal(recovered.structuredContent.workshopContinuation.projectPath, child.structuredContent.snapshot.projectPath);
+  assert.equal(recovered.structuredContent.workshopContinuation.workItemPath, child.structuredContent.snapshot.workItemPath);
+  assert.equal(recovered.structuredContent.workshopContinuation.requestId, saved.structuredContent.workshopContinuation.requestId);
+  await putJson(repo, manifestPath, { ...manifest, title: '下一版方案' });
+  assert.equal((await invoke(read)).isError, true);
+});
+
 test('模块方案重启后按原入口恢复，已换代的模块稿不能复用旧卡', async (t) => {
   const fixture = await createFixture({ type: 'PAGE' });
   const { repo, workPath } = fixture;

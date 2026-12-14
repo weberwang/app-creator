@@ -528,6 +528,38 @@
       activate(next.items[0].id);
     }
 
+    /** 只有当前卡片同一轮、同一选择和意见的结果才能触发交接。 */
+    function matchesSubmission(next, input) {
+      if (next?.token !== snapshot.token || next.decision !== input.decision || !Array.isArray(next.items) || !next.items.length
+        || (next.feedback ?? '') !== (input.feedback ?? '').trim() || next.selectedId !== input.selectedId
+        || ['projectPath', 'workItemPath', 'stage', 'kind', 'reviewId', 'reviewVersion'].some((key) => next[key] !== snapshot[key])) return false;
+      if (next.feedbackOnly) return snapshot.kind === 'asset-review' && input.decision === 'REJECTED';
+      if (!next.decisionRef?.path) return false;
+      const target = next.workshopContinuation;
+      return !snapshot.reconnectKey || (target?.requestId && target.projectPath === snapshot.projectPath
+        && target.workItemPath === snapshot.workItemPath);
+    }
+
+    /** 写入结果不明时只回读一次。核实前不把返回的续作绑定到当前窗口。 */
+    async function submitOnce(input) {
+      let result;
+      try {
+        result = await rawRequest('tools/call', { name: 'submit_stage5_review', arguments: { token: snapshot.token, ...input } });
+      } catch (error) {
+        if (!snapshot.reconnectKey) throw error;
+      }
+      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
+      const next = result?.structuredContent;
+      if (matchesSubmission(next, input)) return next;
+      if (snapshot.reconnectKey && snapshot.reviewVersion) {
+        const read = await rawRequest('tools/call', { name: 'read_stage5_submission', arguments: { token: snapshot.token } });
+        const saved = read?.structuredContent;
+        if (read?.isError) throw new Error(read.content?.find((item) => item.type === 'text')?.text || '暂时无法核实审阅结果。');
+        if (saved?.decisionRef?.path && !saved.feedbackOnly && matchesSubmission(saved, input)) return saved;
+      }
+      throw new Error('无法核实本次审阅结果，已保留输入，请刷新工坊核对。');
+    }
+
     /** 真实按钮操作才会提交审阅，失败时保留当前意见及选项。 */
     async function submit() {
       if (!snapshot || busy) return;
@@ -547,16 +579,12 @@
       elements.notice.classList.toggle('error', false);
       renderTabActions();
       try {
-        const result = await request('tools/call', {
-          name: 'submit_stage5_review',
-          arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
-            ...((decision === 'APPROVED' || snapshot.kind === 'global-style-sketches') && selectedItemId
-              ? { selectedId: selectedItemId } : {}) },
+        snapshot = await submitOnce({
+          decision, ...(feedback ? { feedback } : {}),
+          ...((decision === 'APPROVED' || snapshot.kind === 'global-style-sketches') && selectedItemId
+            ? { selectedId: selectedItemId } : {}),
         });
-        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
-        const next = result?.structuredContent;
-        if (!next || next.token !== snapshot.token || next.decision !== decision) throw new Error('服务返回的审阅结果无法读取。');
-        snapshot = next;
+        window.workshopCardClient?.open(snapshot, rawRequest);
         saved = true;
       } catch (error) {
         elements.notice.textContent = error.message;
@@ -616,9 +644,9 @@
       } else if (message.method === 'ui/notifications/tool-result') {
         openResult(message.params);
       } else if (message.method === 'ui/notifications/workshop-reconnected') {
-        // 同代草图原地换证，保留当前查看项、选稿、意见和附件。
+        // 父卡已核对审阅身份，所有共用本页的待审稿都要同步同代凭据，包括提交途中的重连。
         const next = message.params;
-        if (snapshot?.kind !== 'global-style-sketches' || snapshot.decision !== 'PENDING'
+        if (snapshot?.decision !== 'PENDING'
           || !next?.reviewVersion || snapshot.reviewVersion !== next.reviewVersion || !next.token || !next.editorSession) return;
         snapshot.token = next.token;
         snapshot.editorSession = next.editorSession;

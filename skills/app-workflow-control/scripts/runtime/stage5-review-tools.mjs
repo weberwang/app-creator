@@ -578,6 +578,12 @@ function boundState(binding, verifyFiles = true) {
   return { current, content, slot, work };
 }
 
+/** 响应丢失时凭原令牌只读核对决定，重置或换稿后不能取回旧轮次。 */
+export function readStage5Submission(token) {
+  const { current, content, slot } = boundState(readBinding(token));
+  return panelState(current, content, slot, token);
+}
+
 /** 提取冻结记录中的实际引用，跟踪其他工作项的消费者。 */
 function reviewReferences(value, paths) {
   if (Array.isArray(value)) {

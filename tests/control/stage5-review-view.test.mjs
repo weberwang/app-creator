@@ -106,6 +106,93 @@ test('草图重连只接收父卡同代凭据并保留选稿和意见', async ()
   assert.match(ui.current().params.arguments.feedback, /保留当前修改/);
 });
 
+/** 模拟重置后通过工坊父卡重新打开的角色设计。 */
+function characterReview() {
+  return sample({ stage: '4', kind: 'global-character-design', mode: 'all', reviewVersion: 'round-2',
+    reviewId: 'player', workItemPath: 'work.json', projectPath: 'project', editorSession: 'old', reconnectKey: 'binding',
+    items: [{ id: 'player', title: '球员', hasImage: false }] });
+}
+
+test('角色设计提交途中重连，同轮新凭据可直接交接返修，旧轮和其他窗口不能换证', async () => {
+  const ui = await panel();
+  const state = characterReview();
+  await open(ui, state);
+  ui.getNode('feedback').value = '简化人物';
+  ui.getNode('feedback').dispatch('input');
+  ui.getNode('approve').dispatch('click');
+  const submit = ui.current();
+  const method = 'ui/notifications/workshop-reconnected';
+  const params = { reviewVersion: state.reviewVersion, editorSession: 'new', token: 'new' };
+  await ui.deliver({ method, params });
+  await ui.deliver({ method, params: { ...params, token: 'old', reviewVersion: 'round-1' } });
+  await ui.deliver({ method, params: { ...params, token: 'foreign' } }, {});
+  await ui.deliver({ id: submit.id, result: { structuredContent: {
+    ...state, ...submit.params.arguments, token: 'new', decisionRef: { path: 'decision.json' },
+    workshopContinuation: { requestId: 'original', projectPath: state.projectPath, workItemPath: state.workItemPath },
+  } } });
+  assert.equal(ui.current().method, 'ui/message');
+  assert.match(ui.current().params.content[0].text, /简化人物/);
+  assert.equal(ui.requests.filter((request) => request.params?.name === 'submit_stage5_review').length, 1);
+});
+
+test('响应丢失只回读一次，仅同轮同意见的原续作可以自动交接', async () => {
+  for (const mismatch of [null, { feedback: '其他意见' }, { reviewVersion: 'round-1' }, { selectedId: 'other' },
+    { workItemPath: 'other.json' }, { decision: 'APPROVED' }, { workshopContinuation: undefined }]) {
+    const ui = await panel();
+    const state = characterReview();
+    await open(ui, state);
+    ui.getNode('feedback').value = '简化人物';
+    ui.getNode('feedback').dispatch('input');
+    ui.getNode('approve').dispatch('click');
+    const submit = ui.current();
+    await ui.deliver({ id: submit.id, ...(mismatch ? { result: {} } : { error: { message: '连接中断' } }) });
+    const read = ui.current();
+    assert.equal(read.params.name, 'read_stage5_submission');
+    assert.equal(read.params.arguments.token, state.token);
+    await ui.deliver({ id: read.id, result: { structuredContent: {
+      ...state, ...submit.params.arguments, decisionRef: { path: 'decision.json' },
+      workshopContinuation: { requestId: 'original', message: '继续原返修',
+        projectPath: state.projectPath, workItemPath: state.workItemPath }, ...mismatch,
+    } } });
+    assert.equal(ui.requests.filter((request) => request.params?.name === 'submit_stage5_review').length, 1);
+    assert.equal(ui.requests.filter((request) => request.params?.name === 'read_stage5_submission').length, 1);
+    assert.equal(ui.requests.filter((request) => request.method === 'ui/message').length, mismatch ? 0 : 1);
+    if (mismatch) {
+      assert.equal(ui.getNode('feedback').value, '简化人物');
+      assert.match(ui.getNode('notice').textContent, /无法核实/);
+    } else assert.equal(ui.current().params.content[0].text, '继续原返修');
+  }
+});
+
+test('确认结果缺少续作时回读已保存的确认，迟到的原响应不能再次交接', async () => {
+  const ui = await panel();
+  const state = characterReview();
+  await open(ui, state);
+  ui.getNode('approve').dispatch('click');
+  const submit = ui.current();
+  const panelState = { ...state, decision: 'APPROVED', decisionRef: { path: 'decision.json' } };
+  await ui.deliver({ id: submit.id, result: { structuredContent: panelState } });
+  const read = ui.current();
+  assert.equal(read.params.name, 'read_stage5_submission');
+  const result = { structuredContent: { ...panelState, workshopContinuation: {
+    requestId: 'original', message: '继续本次确认', projectPath: state.projectPath, workItemPath: state.workItemPath,
+  } } };
+  await ui.deliver({ id: read.id, result });
+  await ui.deliver({ id: submit.id, result });
+  assert.equal(ui.requests.filter((request) => request.method === 'ui/message').length, 1);
+  assert.equal(ui.current().params.content[0].text, '继续本次确认');
+});
+
+test('明确拒绝提交时保留服务错误，不发起恢复或自动通过', async () => {
+  const ui = await panel();
+  await open(ui, characterReview());
+  ui.getNode('approve').dispatch('click');
+  const submit = ui.current();
+  await ui.deliver({ id: submit.id, result: { isError: true, content: [{ type: 'text', text: '稿件已失效' }] } });
+  assert.equal(ui.current(), submit);
+  assert.match(ui.getNode('notice').textContent, /稿件已失效/);
+});
+
 test('视觉方案图片提供人工检查提示，其他审阅与无图条目不显示', async () => {
   const visual = await panel();
   await open(visual);
