@@ -170,6 +170,57 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   assert.deepEqual(readAppWorkshop(repo, scope).current.staleStageIds, ['global-baseline']);
 });
 
+/** 真实读写卡片决定，验证两份设计稿的归属、批次和基线变更。 */
+test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项目交接到实现', async (t) => {
+  const { repo, workPath } = await fixture(t, 'FOUNDATION', 'flutter');
+  const work = await readWork(repo, workPath);
+  await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
+  /** 仅生成文件身份夹具，不作视觉判断。 */
+  const image = async (id) => frozenReview(repo, await put(repo, 'proposal/' + id + '.png', syntheticDesignPng(id, 6, 6)));
+  const args = { workItemPath: workPath, manifestPath: 'proposal/loading.json' };
+  const base = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '4', mode: 'all',
+    kind: 'global-visual-baseline', reviewId: 'visual', title: '全局视觉', items: [{ id: 'direction', title: '方向', image: await image('direction') }] };
+  const items = [
+    { id: 'scene-wait', title: '场景内等待', description: '背包接口与广告共用等待层', image: await image('wait') },
+    { id: 'navigation-progress', title: '跳转进度', description: '进入地图按已加载资源显示进度', image: await image('progress') },
+  ];
+  const loadingIdeas = [
+    { name: '出航', source: '送信航线', 'scene-wait': '罗盘轻摆', 'navigation-progress': '按地图包进度航行' },
+    { name: '折船', source: '出航前折信', 'scene-wait': '掀起信纸一角', 'navigation-progress': '资源分组就绪后逐步折出纸船' },
+  ];
+  const draft = { ...base, kind: 'loading-design', reviewId: 'loading', title: '加载显示', items,
+    loadingIdeas, recommendationReason: '地图包能报告连续进度，航线更易读。' };
+  /** 每次从磁盘重读清单，不能用上一轮的审核结果冒充当前稿。 */
+  async function show(changes = {}) {
+    await putJson(repo, args.manifestPath, { ...draft, ...changes });
+    return callStage5ReviewTool(repo, 'show_art_review', args);
+  }
+  await assert.rejects(show(), /baselineDecisionRef/u);
+  const basePath = await putJson(repo, 'proposal/base.json', base);
+  const card = await callStage5ReviewTool(repo, 'show_art_review', { ...args, manifestPath: basePath });
+  const decision = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  draft.baselineDecisionRef = decision.decisionRef;
+  await assert.rejects(show({ mode: 'select-one' }), /整批确认/u);
+  await assert.rejects(show({ items: items.slice(0, 1) }), /不适用原因/u);
+  await assert.rejects(show({ items: [items[0], { ...items[1], image: items[0].image }] }), /独立设计图/u);
+  await assert.rejects(show({ loadingIdeas: loadingIdeas.slice(0, 1) }), /至少两种/u);
+  await assert.rejects(show({ recommendationReason: ' ' }), /推荐理由/u);
+  await assert.rejects(show({ loadingIdeas: [loadingIdeas[0], { ...loadingIdeas[1], source: '' }] }), /项目内容来源/u);
+  await assert.rejects(show({ loadingIdeas: [loadingIdeas[0], { ...loadingIdeas[0], name: '远航', 'scene-wait': '罗盘 轻摆' }] }), /不能重复/u);
+  const waitOnly = loadingIdeas.map(({ name, source, 'scene-wait': wait }) => ({ name, source, 'scene-wait': wait }));
+  await assert.rejects(show({ loadingIdeas: waitOnly }), /具体表现/u);
+  const single = await show({ reviewId: 'wait-only', items: items.slice(0, 1), omittedReason: '单场景无跳转', loadingIdeas: waitOnly });
+  assert.deepEqual(single.loadingIdeas, waitOnly);
+  const ready = await show();
+  assert.deepEqual(ready.loadingIdeas, loadingIdeas);
+  assert.equal(ready.recommendationReason, draft.recommendationReason);
+  assert.deepEqual(ready.items.map(({ id }) => id), ['scene-wait', 'navigation-progress']);
+  const result = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: ready.token, decision: 'APPROVED' });
+  assert.equal(result.decision, 'APPROVED');
+  await putJson(repo, basePath, { ...base, title: '新全局方向' });
+  await assert.rejects(show(), /全局视觉决定或清单已变化/u);
+});
+
 test('正式基线选稿返修沿用同一节点，下一卡确认打开后才结束等待', async (t) => {
   const { repo, workPath } = await fixture(t, 'FOUNDATION');
   const work = await readWork(repo, workPath);
@@ -284,6 +335,15 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   const characters = await claimReview('global-character-design', 'character-sheet');
   assert.match(characters.instruction, /全套角色设定/);
   assert.ok((await receive(characters.previous, 'global-visual-baseline')).structuredContent.continuationReceipt);
+  const baseline = await claimReview('global-visual-baseline', 'approved-visual');
+  assert.match(baseline.instruction, /脑暴至少两种.*loadingIdeas.*recommendationReason/u);
+  assert.match(baseline.instruction, /分别设计共用等待层.*跳转加载进度页.*loading-design/u);
+  assert.ok((await receive(baseline.previous, 'loading-design')).structuredContent.continuationReceipt);
+  const revision = await claimReview('loading-design', 'revise-loading', { decision: 'REJECTED', feedback: '改用折船' });
+  assert.match(revision.instruction, /改选备选创意.*loadingIdeas 首项.*稿件.*原 reviewId/u);
+  assert.ok((await receive(revision.previous, 'loading-design')).structuredContent.continuationReceipt);
+  const loading = await claimReview('loading-design', 'approved-loading');
+  assert.match(loading.instruction, /阶段 4 实现统一加载服务/u);
 });
 
 test('纯返修无账本，风格专项只保存授权的执行参数', async (t) => {

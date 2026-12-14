@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 
 const decodedImages = new Set();
 let validateSource;
@@ -46,6 +46,7 @@ export function readAppVisualSource(repo, ref, work, { file, validateBrief }, vi
   inspectImage(repo, source.imageRef);
   if (source.origin === 'generated') {
     for (const key of ['prompt', 'generator', 'generatorVersion']) if (!actualText(source[key])) throw new WorkflowError(`实际生成记录缺少 ${key}`);
+    if (source.generationInputs == null && needsAdCopyCheck(source.prompt)) throw new WorkflowError('广告图标与观看文案同时出现，须提供 generationInputs 核对文字归属');
     if (source.generationInputs != null) {
       const issues = validateGenerationPromptProjection(source.generationInputs, source.prompt);
       if (issues.length) throw new WorkflowError(`App 生图输入与实际提示词不一致：${issues.join('；')}`);

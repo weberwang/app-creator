@@ -54,13 +54,13 @@ const KINDS = {
   V5: ['runtime-acceptance'],
 };
 const EVIDENCE_STAGES = {
-  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-character-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
+  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
   '6': { kinds: ['cross-module-review'], stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
   '7': { kinds: ['final-acceptance'], stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
   '8': { kinds: ['release-candidate'], stageId: 'release', type: 'RELEASE', label: '阶段 8 · 平台候选验收' },
 };
 const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).flatMap(({ kinds }) => kinds);
-const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-character-design']);
+const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design']);
 const common = {
   projectPath: { type: 'string', description: '项目绝对路径，缺省使用工作目录。' },
   workItemPath: { type: 'string', description: '项目内工作项相对路径。' },
@@ -86,7 +86,7 @@ export const stage5ReviewTools = [
   },
   {
     name: SHOW_ART, title: '审阅当前图稿',
-    description: '定位工坊阶段 4 的指定清单，用于三张风格草图选稿、整组角色设定或视觉代表稿复审。草图和角色图直接在原卡提交修改意见，修订后沿用原审阅标识重新送审。',
+    description: '阶段 4 审阅风格草图、角色设定、全局视觉或加载显示。全局视觉确认后，loading-design 用 baselineDecisionRef 绑定该决定，在 loadingIdeas 比较至少两种项目创意，用 recommendationReason 说明取舍，整批审阅首项的场景内等待层与跳转加载进度页。修订沿用原审阅标识。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -375,6 +375,9 @@ function panelState(binding, content, slot, token) {
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
     ...(content.manifest.kind === 'global-style-sketches' && { hasCharacters: content.manifest.hasCharacters }),
     ...(content.manifest.kind === 'global-character-design' && { hasCharacters: true }),
+    ...(content.manifest.kind === 'loading-design' && {
+      loadingIdeas: content.manifest.loadingIdeas, recommendationReason: content.manifest.recommendationReason,
+    }),
     ...(v3 ? { v3 } : {}),
     ...(decision?.feedback ? { feedback: decision.feedback } : {}),
     ...(decision?.selectedId ? { selectedId: decision.selectedId } : {}),

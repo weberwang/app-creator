@@ -48,8 +48,67 @@ function requireSketchDecision(repo, workItemPath, work, ref) {
   requireStyleDecision(repo, workItemPath, work, manifest.styleDecisionRef);
 }
 
-/** 游戏阶段 4 将整批实际图片和当前上游人工决定绑定到同一工作项。 */
+/** 核对每个构思的项目来源与适用画面，语义差异和视觉效果仍交由审阅者判断。 */
+function validateLoadingIdeas({ loadingIdeas, recommendationReason, items }) {
+  if (!Array.isArray(loadingIdeas) || loadingIdeas.length < 2 || typeof recommendationReason !== 'string' || !recommendationReason.trim()) {
+    throw new WorkflowError('加载设计须提供至少两种项目创意 loadingIdeas 和推荐理由 recommendationReason');
+  }
+  const names = new Set();
+  const actions = new Set();
+  const views = items.map(({ id }) => id);
+  for (const idea of loadingIdeas) {
+    if (!['name', 'source', ...views].every((key) => typeof idea?.[key] === 'string' && idea[key].trim())) {
+      throw new WorkflowError('每种加载创意须写明名称、项目内容来源和每个适用视图的具体表现');
+    }
+    // 只换名称或灵感描述不能算作另一套呈现方式。
+    const name = idea.name.trim();
+    const action = JSON.stringify(views.map((id) => idea[id].replace(/\s+/gu, '')));
+    if (names.has(name) || actions.has(action)) throw new WorkflowError('加载创意名称和整组画面表现不能重复');
+    names.add(name);
+    actions.add(action);
+  }
+}
+
+/** 加载显示是两个不同的使用场景，不能选一张替代另一张或沿用失效的全局方向。 */
+function validateLoadingDesign(repo, workItemPath, work, manifest) {
+  if (work.stack === 'nodejs' || work.workflowMode === 'light') throw new WorkflowError('加载设计仅适用于标准客户端基础工程');
+  const ref = manifest.baselineDecisionRef;
+  if (!ref?.path) throw new WorkflowError('加载设计须绑定已确认的全局视觉决定 baselineDecisionRef');
+  let decision;
+  let baseline;
+  try {
+    decision = JSON.parse(readReferenced(repo, ref, '全局视觉决定', 1024 * 1024).bytes);
+    baseline = JSON.parse(readReferenced(repo, decision.manifestRef, '全局视觉清单', 1024 * 1024).bytes);
+  } catch {
+    throw new WorkflowError('加载设计引用的全局视觉决定或清单已变化，请重新核对');
+  }
+  if (baseline?.stage !== '4' || baseline.kind !== 'global-visual-baseline' || baseline.workItemId !== work.workItemId) {
+    throw new WorkflowError('加载设计须引用同一基础工程的全局视觉基线');
+  }
+  const binding = bindingFor(repo, workItemPath, work, decision.manifestRef, baseline);
+  const slot = currentSlot(binding);
+  if (!slot || !sameRef(slot.decisionRef, ref) || currentDecision(binding, slot)?.decision !== 'APPROVED') {
+    throw new WorkflowError('加载设计引用的全局视觉决定未通过或已失效');
+  }
+  // 清单本身未改时也要复查已选稿件，防止原路径换图后仍按旧基线继续制作。
+  for (const item of baseline.items) {
+    if (decision.selectedId && item.id !== decision.selectedId) continue;
+    if (item.image) imageType(readReferenced(repo, item.image, '已确认全局视觉稿', 15 * 1024 * 1024).bytes);
+    for (const file of item.artifacts ?? []) readReferenced(repo, file, '全局视觉依据');
+  }
+  const items = manifest.items;
+  if (manifest.mode !== 'all' || !items.every(({ id, image, description }) =>
+    ['scene-wait', 'navigation-progress'].includes(id) && image && description?.trim())
+    || new Set(items.map(({ image }) => image.sha256)).size !== items.length
+    || (items.length === 1 && !(typeof manifest.omittedReason === 'string' && manifest.omittedReason.trim()))) {
+    throw new WorkflowError('场景内等待层与跳转加载进度页须分项提供独立设计图及项目分析，整批确认；缺一项时须说明不适用原因');
+  }
+  validateLoadingIdeas(manifest);
+}
+
+/** 阶段 4 将整批实际图片和当前上游人工决定绑定到同一工作项。 */
 export function validateStage4ArtReview(repo, workItemPath, work, manifest) {
+  if (manifest.kind === 'loading-design') return validateLoadingDesign(repo, workItemPath, work, manifest);
   if (!['global-style-sketches', 'global-character-design'].includes(manifest.kind)) return;
   if (!GAME_STACKS.includes(work.stack)) throw new WorkflowError('全局美术草图与角色设定仅适用于游戏');
   if (!manifest.items.every((item) => item.image)) throw new WorkflowError('全局美术审阅每项均须提供实际图片');

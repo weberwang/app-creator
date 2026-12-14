@@ -72,6 +72,7 @@
         </div>
         <p id="selection-summary" class="meta" hidden></p>
         <div id="item-description" class="description"></div>
+        <section id="loading-ideas" class="design-overview" aria-label="加载创意对比" hidden></section>
         <p id="image-status" class="meta" role="status"></p>
         <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
         <p id="image-dimensions" class="meta" hidden></p>
@@ -126,6 +127,7 @@
       imageRetry: document.getElementById('image-retry'), artifacts: document.getElementById('artifacts'),
       imageDimensions: document.getElementById('image-dimensions'),
       designOverview: document.getElementById('design-overview'),
+      loadingIdeas: document.getElementById('loading-ideas'),
       visualChecks: document.getElementById('visual-checks'),
       modelFrame: document.getElementById('model-frame'), modelCanvas: document.getElementById('model-canvas'),
       modelStatus: document.getElementById('model-status'), modelActions: document.getElementById('model-actions'),
@@ -322,12 +324,30 @@
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 
+    /** 同一创意在两个场景中有不同表现，只展示当前标签的动作，备选不占用稿件预览空间。 */
+    function renderLoadingIdeas(item) {
+      const root = elements.loadingIdeas;
+      root.replaceChildren();
+      root.hidden = snapshot.kind !== 'loading-design' || !snapshot.loadingIdeas?.length;
+      if (root.hidden) return;
+      const [chosen, ...alternatives] = snapshot.loadingIdeas;
+      root.append(make('h3', '', '本稿 · ' + chosen.name), make('div', 'description', chosen[item.id]));
+      const comparison = make('details');
+      comparison.append(make('summary', '', '创意来源、取舍与备选方向'),
+        make('p', '', chosen.source), make('p', '', snapshot.recommendationReason));
+      for (const idea of alternatives) {
+        comparison.append(make('h3', '', idea.name), make('div', 'description', idea[item.id]), make('p', 'meta', idea.source));
+      }
+      root.append(comparison);
+    }
+
     /** 切换条目只更新导航和明细，保留输入与已选定的方案。 */
     function renderItem() {
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
       if (!item) return;
       renderTabActions();
       elements.itemTitle.textContent = item.title;
+      renderLoadingIdeas(item);
       elements.designOverview.hidden = item.id !== 'module-design-diagram' || !elements.designOverview.children.length;
       renderWorkshopReviewMarkdown(elements.description, item.descriptionHtml, item.description || '');
       elements.artifacts.replaceChildren();
@@ -337,8 +357,11 @@
       elements.imageFrame.hidden = true;
       elements.imageActions.hidden = !item.hasImage;
       // 仅视觉方案图展示人工检查提示，避免影响其他类型的图片审阅。
-      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-character-design'].includes(snapshot.kind);
-      elements.visualChecks.textContent = snapshot.kind === 'global-character-design'
+      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design'].includes(snapshot.kind);
+      elements.visualChecks.textContent = snapshot.kind === 'loading-design'
+        ? (item.id === 'scene-wait' ? '能从小动作认出项目特色吗？请检查是否挡住原场景或让人误以为操作已完成。'
+          : '画面如何衔接下一幕？请检查进度是否清楚、失败时能否找到恢复入口。可在修改说明中指定备选方向。')
+        : snapshot.kind === 'global-character-design'
         ? '请对照游戏文档核对角色是否齐全、全身是否完整可见，检查各图的画风是否与已确认的草图一致。可直接填写角色名称和修改意见。'
         : snapshot.kind === 'global-style-sketches'
           ? (snapshot.hasCharacters ? '同一画法、场景和镜头下，比较配色、光影、氛围和角色给你的第一印象，选中后定稿。' : '同一画法、场景和镜头下，比较配色、光影和氛围，选中后定稿。')

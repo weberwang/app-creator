@@ -31,7 +31,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 开始新界面或实质调整前，回读本批[功能状态反馈方案](../app-feedback/references/interaction-feedback.md#feature-feedback-design)。发现冷却、就绪、处理进度或其他会影响下一步的状态没有可见线索时，先补齐现有方案与适用状态，再确定布局和表现。
 
-按[布局与适配验证](references/task-details.md#布局与适配验证)从真实文案、状态及设备约束推导布局。复用项目字号、间距和组件变体。用最窄可用宽度、长文本、空态和错误态验证边界、滚动、焦点及命中。
+按[布局与适配验证](references/task-details.md#布局与适配验证)和[紧凑布局](references/relative-layout.md#compact-controls)从真实内容推导控件与底板尺寸。复用项目字号、间距和组件变体。用窄屏、长文本、空态和错误态验证边界、滚动、焦点及命中。
 
 <a id="game-ui-design-rules"></a>
 
@@ -41,7 +41,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 ## 关键边界
 
-- 场景／页面切换与弹出层遵循[统一加载与过渡显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)：同一全局加载层按任务切换场景不透明背景与弹窗半透明蒙层，并发时场景优先；缓存命中且同步打开不闪现蒙层，后台预取静默。加载层覆盖 Toast、弹窗及安全区并阻断下层输入，纳入真实宿主的层序、进度、失败后备入口和焦点交接设计；弹窗只缓存预制体，关闭销毁实例并清理任务，重开创建新实例。
+- 按[统一加载与过渡显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)在同一宿主调度两个独立视图。场景内资源、异步弹窗、广告及远程请求的前台等待共用一个等待层。页面或场景跳转用独立全屏进度页，优先且不叠加。隔离下层输入，覆盖 Toast、弹窗和安全区；后台预取静默，同步就绪不闪现。弹窗只缓存预制体，关闭销毁实例。
 
 - 编辑器已有布局、新增元素或脚本初始化时查[编辑器与增量布局](references/task-details.md#编辑器与增量布局)，保护已确认的布局控制权。
 
@@ -56,7 +56,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 ## 交付
 
-- 加载显示按[任务拆解与交接](../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)明确实际设计结果、相关文件路径及验收方式，交付适用的两种加载样式目标、拆解／布局和进度／失败入口；已有事实直接引用，分工与前置依赖在实际协作时补充。不能只提及蒙层而遗漏正式视图交付，也不为无关内容新增文件。
+- 阶段 4 全局视觉确定后，按[项目内容脑暴加载创意](../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)，将推荐方向分别画成实际宿主上的紧凑等待层和独立跳转加载进度页。确认后在基础工程实现，后续模块复用。
 - 页面/组件结构、布局约束和断点、极值内容用例、目标尺寸回归与用户检查点；按[三类验收结论](../app-creator-workflow/references/verification.md#三类验收结论)分别报告结构完成、工程通过和视觉通过，用户未确认时记录视觉待确认。
 
 ## 当前技术栈的原生流程

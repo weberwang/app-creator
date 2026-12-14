@@ -73,7 +73,7 @@ V4 使用已获授权且提供可查询任务的供应商时，按[生成回执]
 
 开场、过场或宣传 CG 选择付费视频生成时，按[镜头单预检](../references/generation-receipts.md#cg-镜头单预检)核对时序、对白和真实参考文件，再登记生成回执。
 
-涉及加载显示时，按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)明确实际视觉与素材交付及验收；跨角色交接时指定负责人，按实际需要传递有效目标、布局依赖和消费入口。复用合格素材或原生实现时沿用已有依据，不强制新增图片。素材完成后交接实际路径及导入结果，不能用加载服务已实现代替显示设计与资源交付。
+阶段 4 全局视觉确定后，按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析项目场景，为场景内等待层和跳转加载进度页分别出稿，确认后交付所需素材、正式视图及验证；跨角色交接时指定负责人，按实际需要传递有效目标、布局依赖和消费入口。复用合格素材或原生实现时沿用已有依据，不强制新增图片。素材完成后交接实际路径及导入结果，不能用加载服务已实现代替显示设计与资源交付。
 
 生产规格使用 [style-recipe.json](../templates/style-recipe.json) 与 [asset-task.json](../templates/asset-task.json)，作为控制器记录的支持资料；它们不引入第二套状态。图片与 UI 路线沿用既有基线、素材评审及阶段确认；`world-3d` 按[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)绑定方向、场景合同和模型评审。真实用户消息只记录来源，不能由代理伪造批准。
 

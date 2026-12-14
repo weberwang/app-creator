@@ -7,6 +7,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName = 'Generate')][string]$Prompt,
     [Parameter(Mandatory, ParameterSetName = 'Generate')][string]$OutputPath,
+    [Parameter(ParameterSetName = 'Generate')][string]$GenerationTaskPath,
     [Parameter(ParameterSetName = 'Generate')][ValidateCount(0, 5)][string[]]$ReferencePath = @(),
     [Parameter(ParameterSetName = 'Generate')][ValidateRange(1, 1800)][int]$TimeoutSeconds = 600,
     [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$CheckOnly,
@@ -112,6 +113,14 @@ if ($CheckOnly) {
 
 $promptText = $Prompt
 if (-not $promptText.Trim()) { throw '图稿提示词不能为空。' }
+# 仅在涉及广告或明确提供任务时加载共用检查器，避免普通素材额外启动进程。
+if ($GenerationTaskPath -or $promptText -match '广告|廣告|\bad\b') {
+    $checker = Join-Path $PSScriptRoot '../../app-domain-toolkit/scripts/visual/generation-prompt.mjs'
+    $checkArgs = @($checker, '--check-stdin')
+    if ($GenerationTaskPath) { $checkArgs += @('--task', (Resolve-Path -LiteralPath $GenerationTaskPath).ProviderPath) }
+    $promptText | & node @checkArgs
+    if ($LASTEXITCODE -ne 0) { throw '图标文案检查未通过，未发送生图请求。' }
+}
 $destination = [IO.Path]::GetFullPath($OutputPath, (Get-Location).ProviderPath)
 if ([IO.Path]::GetExtension($destination) -ine '.png') { throw '工作流交付路径必须指定 PNG 文件名。' }
 if (Test-Path -LiteralPath $destination) { throw "交付文件已存在，请选择工作流允许的新候选或新版本路径。$destination" }
@@ -151,7 +160,9 @@ try {
     })
     $instruction = '使用 $imagegen 技能调用 Codex 内置生图工具一次，按下方图稿要求生成一张静态 PNG。调用端回收原图，工具调用完成后直接简短回复结果。'
     # 纯文本调用也要传递图形优先原则，同时保留已定稿的文案与无字要求。
-    $instruction += '实际生图时优先用图形、图标和状态表达操作。只绘制图稿指定的文案和数值，保留业务正文与关键条件。不得添加重复标签、说明或伪文字。'
+    $instruction += '实际生图时优先用图形、图标和状态表达操作。只绘制图稿指定的文案和数值，保留业务正文与关键条件。不得添加重复标签、说明或伪文字。激励广告入口用可辨认的广告标识配实际奖励或动作，不追加观看说明，不绘制读屏名称。'
+    # 直接提交的图稿可能未经过提示词准备器，局部编辑和还原仍以原稿范围为准。
+    $instruction += '仅在新设计界面布局时，图标已表意就省去同义图注，数值紧邻图标，按钮底板紧凑包围内容并保留适量内边距。编辑和还原遵守指定范围。'
     if ($stagedNames.Count) {
         $argumentList += @('--image', ($stagedNames -join ','))
         $attachmentLines = for ($i = 0; $i -lt $stagedNames.Count; $i++) {

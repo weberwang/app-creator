@@ -179,6 +179,13 @@ test('游戏方案只列可达状态，正式实现按完整玩法范围交付�
     assert.doesNotMatch(guidance(stage, 'COMPLETE'), /game-module-implementation/);
   }
   assert.match(guidance('V5', 'VALIDATING'), /各关差异、场景衔接和可玩性/);
+  // 游戏和应用共用界面规则，出稿、拆解、验收各自只交接本阶段的检查项。
+  for (const stack of ['cocos', 'flutter']) {
+    assert.match(guidance('V2', 'REVIEW', stack), /图标已表意.*收回空槽.*按钮底板.*热区/u);
+    assert.match(guidance('V3', 'IMPLEMENTING', stack), /图文组、底板四边内距和热区/u);
+    assert.match(guidance('V5', 'VALIDATING', stack), /重复图注.*底板四边间距.*用户确认/u);
+    assert.doesNotMatch(guidance('V5', 'COMPLETE', stack), /重复图注/u);
+  }
 });
 
 test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {

@@ -6,7 +6,7 @@
  * 这样场景主图、显示层上下文图和原子资产会共享同一套身份，而不会各自
  * 创建新的状态机或局部风格真值。
  */
-import { validateGenerationPromptProjection } from './generation-prompt.mjs';
+import { needsAdCopyCheck, validateGenerationPromptProjection } from './generation-prompt.mjs';
 
 /** 全局静态基线唯一允许的冻结状态。它不是 V3 方向冻结状态。 */
 export const GLOBAL_VISUAL_BASELINE_STATUS = "global-static-baseline-frozen";
@@ -220,6 +220,7 @@ export function validateGlobalVisualGenerationRecord(record, context = {}) {
   if (record.global_visual_consistency_prompt !== GLOBAL_VISUAL_CONSISTENCY_PROMPT) errors.push(`${label}.generation_record.global_visual_consistency_prompt 必须使用 canonical 全局一致性提示词`);
   if (record.style_drift_policy !== GLOBAL_VISUAL_STYLE_DRIFT_POLICY) errors.push(`${label}.generation_record.style_drift_policy 必须为 forbid`);
   const fullPrompt = readActualFullPrompt(record);
+  if (record.generationInputs == null && needsAdCopyCheck(fullPrompt)) errors.push('广告图标与观看文案同时出现，须提供 generationInputs 核对文字归属');
   if (record.generationInputs != null) {
     // 游戏允许在文案清单后附固定全局段，其他追加内容仍交给共用校验拒绝。
     const body = typeof fullPrompt === 'string' && fullPrompt.trimEnd().endsWith(GLOBAL_VISUAL_CONSISTENCY_PROMPT)

@@ -1,4 +1,5 @@
 import { sketchComparison } from './stage4-sketch-directions.mjs';
+import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { createHash } from 'node:crypto';
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { validateHumanReview } from './artifacts.mjs';
@@ -49,6 +50,7 @@ function foundationTarget(repo, workItemPath, work, policy) {
     }));
   }
   return [{ id: 'foundation-design', label: '全局视觉代表稿', method: policy.designImageMethod,
+    promptFocus: UI_LAYOUT_RULE,
     basis: [metadata.proposalRef, metadata.decisionRef], previous: previousFoundationImage(repo, work) }];
 }
 
@@ -73,7 +75,7 @@ function moduleDesignTargets(repo, workItemPath, work, policy, isGlobalDraft) {
     // 风格基线独立参与版本核对，绝不作为草图构图来源或自动带入的参考图片。
     basis: [visual.modulePlanRef, draft, visual.displayPlanReviewRef], styleBaselineRef: work.globalVisualBaselineRef,
     promptFocus: '构图只依据冻结的 V1 模块方案和当前 stateId 对应的 V2 布局草图。阶段 4 代表稿仅作全局美术参考，提取文字风格规则，不得将全局场景图、代表页或其副本传给生图工具，不得沿用原构图。依据 V1 全部适用要素、交互、状态和进度独立设计模块稿。区分固定布局与程序化生成的内容，按生成规则核对数量、位置和边界，只绘制当前状态所需的画面。'
-      + (GAME_STACKS.includes(work.stack) ? GAME_VISIBLE_STATE_RULE : '') };
+      + UI_LAYOUT_RULE + (GAME_STACKS.includes(work.stack) ? GAME_VISIBLE_STATE_RULE : '') };
   if (!sketches.length) return [{ id: 'module-design', label: '模块效果稿', ...common }];
   // 单张草图也只能从本模块的旧稿继续修订，基线图保留在美术参考依据中。
   const previous = sketches.length === 1 && visual.referenceTarget;

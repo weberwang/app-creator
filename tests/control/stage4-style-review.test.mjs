@@ -38,6 +38,26 @@ test('全局视觉推荐仅提示仍在准备方案的标准游戏基础工程',
   assert.equal(hasRecommendation({ ...work, foundationVisualRef: { path: 'frozen-visual.json' } }), false);
 });
 
+/** 仅给已绑定全局视觉的标准客户端交接加载设计，不能把风格预览当成定稿。 */
+test('阶段 4 全局视觉之后分别交接共享等待层和跳转加载进度页', () => {
+  const base = { stack: 'phaser', workItemType: 'FOUNDATION', stageId: 'foundation-engineering',
+    workflowMode: 'standard', globalState: 'PROPOSAL', foundationVisualRef: { path: 'frozen-visual.json' } };
+  /** 直接读取状态响应，覆盖首次出稿和跨会话恢复。 */
+  const next = (changes) => response({ status: 'PASS', work: { ...base, ...changes } }).next.join(' ');
+  for (const stack of ['phaser', 'flutter', 'esp32']) {
+    assert.match(next({ stack }), /场景内加载、广告、远程请求.*共用场景内等待层.*独立的跳转加载进度页.*分别出设计稿.*确认后在阶段 4 实现/u);
+    assert.match(next({ stack }), /脑暴至少两种.*真实事件.*推荐一组.*分别出设计稿/u);
+    assert.match(next({ stack, globalState: 'IMPLEMENTING' }), /designRefs/u);
+    assert.match(next({ stack, globalState: 'VALIDATING' }), /进度来源.*跳转优先、两者互斥.*广告接管/u);
+  }
+  assert.match(next({ foundationVisualRef: null, globalVisualBaselineRef: { path: 'baseline.json' } }), /场景内等待层/u);
+  for (const change of [{ foundationVisualRef: null, foundationDesignPreviewRef: { path: 'preview.png' } },
+    { stack: 'nodejs' }, { workflowMode: 'light' }, { globalState: 'BLOCKED' }, { globalState: 'RETURN' },
+    { globalState: 'COMPLETE' }, { workItemType: 'SCENE', stageId: 'scene-production' }]) {
+    assert.doesNotMatch(next(change), /加载显示任务拆解与交接/u);
+  }
+});
+
 /** 以相对亮度核对游戏和应用配色的正文、面板与主要操作可读性。 */
 function contrast(first, second) {
   const luminance = (color) => {

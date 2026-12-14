@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { visibleTextBlock, prepareGenerationPrompt, validateGenerationPromptProjection } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { visibleTextBlock, prepareGenerationPrompt, validateGenerationPromptProjection, needsAdCopyCheck } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { GLOBAL_VISUAL_CONSISTENCY_PROMPT, validateGlobalVisualGenerationRecord } from '../skills/app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
 import { readAppVisualSource } from '../skills/app-workflow-control/scripts/runtime/app-visual-source.mjs';
 import { syntheticDesignPng } from './control/visual-image-fixture.mjs';
@@ -44,6 +44,88 @@ test('投影保留实际内容与参考作用，内部来源不进入画面，�
   assert.ok(validateGenerationPromptProjection(sample(), result.prompt.replace('保留品牌图标身份', '沿用参考')).some((issue) => issue.includes('参考作用')));
 });
 
+/** 设计稿需要布局引导，单独素材和局部改图不应收到重排指令。 */
+test('界面探索先去重复图注再收紧底板，保持准确文案清单', () => {
+  const value = sample();
+  value.requiredVisibleText = ['购买', '120'];
+  const { prompt, issues } = prepareGenerationPrompt(value);
+  assert.deepEqual(issues, []);
+  assert.match(prompt, /图标已表意.*同义标题.*底板.*内边距.*面板随内容收拢/u);
+  assert.ok(prompt.endsWith(visibleTextBlock(['购买', '120'])));
+  assert.deepEqual(validateGenerationPromptProjection(value, prompt), []);
+  value.artifact.kind = '独立图标';
+  assert.doesNotMatch(prepareGenerationPrompt(value).prompt, /按钮底板/u);
+});
+
+/** 广告按钮只承载奖励动作，正文、读屏和其他控件不共用它的可见文案。 */
+function rewardInput(label) {
+  const input = sample();
+  input.sections = [{ id: 'reward', origin: 'decision', text: '结算按钮内激励广告图标紧邻奖励。',
+    iconMeaning: '观看广告', visibleTextIndexes: [0], basis: '读屏时说看广告领取奖励' }];
+  input.requiredVisibleText = [label];
+  return input;
+}
+
+/** 负面示例不能触发误报，也不能让其他实际绘字要求跳过检查。 */
+test('直接提示词区别禁画说明和实际观看文案', () => {
+  const negative = '激励广告图标紧邻 x3，不要显示「看广告」。';
+  assert.equal(needsAdCopyCheck(negative), false);
+  assert.equal(needsAdCopyCheck(negative + '按钮上另加「观看广告」。'), true);
+  assert.equal(needsAdCopyCheck('禁止添加“广告图标”，显示「看广告」。'), false);
+});
+
+/** 即使清单和实际请求逐字一致，也不能放行事先写入的重复文案。 */
+test('广告图标拦截同义观看文案，保留动作、倍率和独立正文', () => {
+  for (const label of ['看广告', '观看广告获得三倍奖励', '看 广 告 +500', '看视频复活', 'Watch Ad']) {
+    const input = rewardInput(label);
+    const { prompt, issues } = prepareGenerationPrompt(input);
+    assert.match(issues.join(), /重复图标含义/u);
+    assert.match(validateGenerationPromptProjection(input, prompt).join(), /重复图标含义/u);
+  }
+  for (const label of ['+500', 'x3', '复活', '广告不可用']) {
+    const input = rewardInput(label);
+    input.requiredVisibleText.push('观看广告将使用流量');
+    input.sections.push({ id: 'notice', origin: 'fact', text: '独立的流量说明。', visibleTextIndexes: [1] });
+    const { prompt, issues } = prepareGenerationPrompt(input);
+    assert.deepEqual(issues, []);
+    assert.doesNotMatch(prompt, /读屏时说/u);
+    assert.deepEqual(validateGenerationPromptProjection(input, prompt), []);
+  }
+  const missing = rewardInput('看广告');
+  missing.sections[0].visibleTextIndexes = [];
+  assert.match(prepareGenerationPrompt(missing).issues.join(), /标明归属/u);
+  delete missing.sections[0].visibleTextIndexes;
+  delete missing.sections[0].iconMeaning;
+  assert.match(prepareGenerationPrompt(missing).issues.join(), /标明归属/u);
+  missing.sections[0].text = '普通播放键与回放入口并列。';
+  assert.deepEqual(prepareGenerationPrompt(missing).issues, []);
+});
+
+/** 同义标签按控件和出现次数核实，例外不能跨位置、改文案或泄露依据。 */
+test('图标文字例外仅适用于有依据的当前清单项', () => {
+  const input = rewardInput('设置');
+  const control = input.sections[0];
+  Object.assign(control, { text: '工具栏齿轮图标。', iconMeaning: '设置' });
+  assert.match(prepareGenerationPrompt(input).issues.join(), /重复图标含义/u);
+  const entry = { index: 0, text: '设置', reason: 'user', basis: '用户第 3 条要求工具栏齿轮下显示原文' };
+  for (const bad of [{ reason: 'guess' }, { reason: 'clarity' }, { basis: '更保险' }, { text: '旧标题' }, { index: 1 }]) {
+    control.iconCopyExceptions = [{ ...entry, ...bad }];
+    assert.match(prepareGenerationPrompt(input).issues.join(), /文字例外/u);
+  }
+  for (const valid of [entry, { ...entry, reason: 'platform', basis: '测试平台第 2 条规定工具栏必须显示标签' },
+    { ...entry, reason: 'clarity', basis: '用户仍将入口误认为设备诊断', adjustment: '已更换图形并与设备操作分组' }]) {
+    control.iconCopyExceptions = [valid];
+    const { prompt, issues } = prepareGenerationPrompt(input);
+    assert.deepEqual(issues, []);
+    assert.ok(!prompt.includes(valid.basis));
+  }
+  input.requiredVisibleText.push('设置');
+  control.visibleTextIndexes.push(1);
+  assert.match(prepareGenerationPrompt(input).issues.join(), /重复图标含义/u);
+  control.visibleTextIndexes = [0, 0, 7];
+  assert.match(prepareGenerationPrompt(input).issues.join(), /有效文案下标/u);
+});
+
 test('自然语序覆盖明确内容和输出即可，宽高写反或漏文字仍失败', () => {
   const value = {
     artifact: { kind: '图标', purpose: '背包医疗包' }, mode: 'explore',
@@ -71,6 +153,7 @@ test('参考附件交换顺序时编号与用途同步，内部身份和路径�
   ];
   const first = prepareGenerationPrompt(value);
   assert.deepEqual(first.issues, []);
+  assert.doesNotMatch(first.prompt, /按钮底板/u);
   assert.ok(first.prompt.includes('参考图1（source-target）：保留原图人物身份'));
   assert.ok(first.prompt.includes('参考图2（style）：借鉴纸艺材质'));
   value.references.reverse();
@@ -242,6 +325,8 @@ test('App 实际来源校验已声明的制作片段，未声明时不增加生�
   assert.doesNotThrow(() => read(source));
   delete source.generationInputs;
   assert.doesNotThrow(() => read(source));
+  source.prompt = '激励广告图标旁写上「看广告」';
+  assert.throws(() => read(source), /核对文字归属/u);
 });
 
 test('游戏生成记录同时校验实际投影与现有不可变全局约束', () => {
@@ -257,6 +342,8 @@ test('游戏生成记录同时校验实际投影与现有不可变全局约束',
   assert.ok(validateGlobalVisualGenerationRecord(record, { baseline }).some((issue) => issue.includes('准备材料')));
   delete record.generationInputs;
   assert.deepEqual(validateGlobalVisualGenerationRecord(record, { baseline }), []);
+  record.full_prompt = '广告图标旁显示「看广告」' + GLOBAL_VISUAL_CONSISTENCY_PROMPT;
+  assert.match(validateGlobalVisualGenerationRecord(record, { baseline }).join(), /核对文字归属/u);
 });
 
 test('游戏真实消费者分别核对原图与风格组的身份和组内顺序', () => {

@@ -72,7 +72,7 @@ style recipe 至少约定：
 
 发送前把涉及用途、当前状态和已确认决定的要求写成可见结果。调研过程、选择理由、其他方案和实现说明留在原有 brief 或制作记录中。核对是否引入未确认的功能或布局约束，排除项聚焦本图确实需要避免的画面内容。正式界面或可运行对象仍交付原生来源。单图只表达一个明确瞬间，动态与其他状态在原有设计交接中说明。
 
-可选地在已有 `asset-task.json` 或 App 效果图来源的 `generationInputs` 中记录结构化准备数据，用 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <已有 JSON 路径>`（维护本仓库时去掉 `.agents/` 前缀）在标准输出准备提示词和客观问题；该命令不写文件、不调用生图、不登记发送或视觉通过。`artifact` 含 `kind`、`purpose`；`mode` 为 `explore`、`edit` 或 `reproduce`；`sections` 每项含稳定 `id`、`origin`（`fact` 或 `decision`）、真正要发送的 `text`，以及可选追溯 `basis`。声明 `generationInputs` 时必须提供 `requiredVisibleText` 字符串数组，无字图传 `[]`。适用时使用 `references`（每项含 `id`、`role`、`purpose`、`ref`，参考图作用进入提示词，来源标识仅用于追溯）、`preserve`、`allowedChanges`、`avoid` 与 `output`（`format`、`transparentBackground`、`width`、`height`、`aspectRatio`）。`references` 按实际附件调用顺序编号；原图和风格图分别说明作用，实际图片仍须作为附件单独传入，编号不是要画进图片的标签。编辑/还原的原图以 `role: source-target`、局部图以 `source-detail`、风格参考以 `style` 或 `style-anchor` 标示；编辑同时明确保持和允许变化的部分。按实际任务选择字段，不为填表虚构内容；无图、用户提供及复用素材不必准备新提示词。
+[图标控件出稿](#icon-copy-check)必须在已有 `asset-task.json` 或 App 效果图来源的 `generationInputs` 中记录结构化准备数据，其他稿件按需使用。用 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <已有 JSON 路径>`（维护本仓库时去掉 `.agents/` 前缀）在标准输出准备提示词和客观问题；该命令不写文件、不调用生图、不登记发送或视觉通过。`artifact` 含 `kind`、`purpose`；`mode` 为 `explore`、`edit` 或 `reproduce`；`sections` 每项含稳定 `id`、`origin`（`fact` 或 `decision`）、真正要发送的 `text`，以及可选追溯 `basis`。声明 `generationInputs` 时必须提供 `requiredVisibleText` 字符串数组，无字图传 `[]`。适用时使用 `references`（每项含 `id`、`role`、`purpose`、`ref`，参考图作用进入提示词，来源标识仅用于追溯）、`preserve`、`allowedChanges`、`avoid` 与 `output`（`format`、`transparentBackground`、`width`、`height`、`aspectRatio`）。`references` 按实际附件调用顺序编号；原图和风格图分别说明作用，实际图片仍须作为附件单独传入，编号不是要画进图片的标签。编辑/还原的原图以 `role: source-target`、局部图以 `source-detail`、风格参考以 `style` 或 `style-anchor` 标示；编辑同时明确保持和允许变化的部分。按实际任务选择字段，不为填表虚构内容；无图、用户提供及复用素材不必准备新提示词。
 
 `sections.text` 只登记定稿后实际要求发送、且需要逐字核对的内容。探索备选、未确认的视觉描述和模板核对项留在原有 brief，同一要求集中写一次。准备器的 `output` 用于需要在提示词中表达的输出条件，通过工具参数设置的条件按实际调用与产物记录。
 
@@ -94,16 +94,29 @@ style recipe 至少约定：
 
 ### 生图文案约束
 
+<a id="icon-copy-check"></a>
+
+**图标控件出稿检查。** 带图标控件的界面稿必须使用上文的 `generationInputs`，其他稿件按需使用。发送前运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，有问题先改清单和描述再出稿。用 `invoke-codex-imagegen.ps1` 发送此类稿件时传 `-GenerationTaskPath <同一任务 JSON>`。游戏与应用生成记录保留这份输入。原生界面直接核对正式组件的可见标签和读屏属性。
+
+每个图标控件单独占一条 `sections`。用 `iconMeaning` 写图标本身传达的含义，用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如清单为 `["+20","x3","下一关"]` 时，奖励按钮一项写成
+
+```json
+{"id":"bonus","origin":"decision","text":"奖励按钮内激励广告图标紧邻倍率。","iconMeaning":"观看广告","visibleTextIndexes":[1]}
+```
+
+同屏独立正文如需说明观看流程，在对应正文项用 `visibleTextIndexes` 单独标明归属。不同控件不能共用同一次出现。核对器识别同名复述和常见观看措辞，其他近义表达仍按控件逐项审查。按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)保留的说明在该项 `iconCopyExceptions` 数组中逐条填写 `index`、准确原文 `text`、原因 `reason`（`user`、`platform` 或 `clarity`）和具体依据 `basis`。辨认困难还要填已尝试的 `adjustment`。这些依据不进入画面提示词，随原审阅核实。
+
 按[最少必要文字](../../app-domain-toolkit/references/ui-copy-principles.md#最少必要文字)确定当前画面所需的信息。每张效果图的提示词写明当前场景与可达的业务状态，逐项指定各控件在这一帧显示的图形、数值和文字。同一控件只呈现此时实际生效的状态特征，互斥的状态变体分开出图或在既有设计交接中说明。不同状态稿复用[同一控件的状态表达](../../app-domain-toolkit/references/ui-copy-principles.md#control-state-expression)中约定的布局和图形基准。
 
-**生图前的控件语义审查。** 草稿写完后，按以下核对项检查画面确需呈现的内容。核对项留在文本准备环节。
+**生图前的控件语义审查。** 草稿写完后，按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)和以下核对项检查画面确需呈现的内容。核对项和例外依据留在文本准备环节。
 
 ~~~text
 先明确控件语义并设计图形表达，再锁定画面文字。
 
 1. 为每个控件确定玩家或用户需要知道的操作、结果、数量、状态或条件，先设计适合目标用户的图形、图标、位置和状态变化，再补充必要数值、单位与文字。
 2. 保留用户明确指定的文案、业务正文、表单标签，以及平台要求显示的内容。检查补充文案与控件的图标、位置、数值和相邻标签。
-3. 删掉文字后，用户仍能理解该控件的操作和结果时，去除非指定的重复文字。图标含义有歧义，或费用、广告、授权、删除等条件和后果需要文字说明时，保留必要说明。无障碍名称和状态语义按真实内容交接。
+3. 图标已清楚表意时，画面只放图标及必要数值或动作，不把控件名、图例、读屏名称或同义说明写进绘字清单。先改善图标和布局。仅用户明确指定、平台强制或必要条件与后果仍无法辨认时，逐项核实依据并保留最少文字。
+   新设计的界面在构图要求中说明图文如何紧邻、底板如何包围内容。删字同时收回空槽和内距，避免短标签撑满整行、面板层层加框挤占主内容。还原与局部编辑遵守确认稿和允许修改的范围。
 4. 按位置列出唯一的最终文案清单，注明准确原文、示例数值和出现次数。同步检查草稿正文，移除已删文案的绘制指令，保留理解控件所需的功能描述。
 ~~~
 
@@ -117,9 +130,9 @@ style recipe 至少约定：
 
 第 5 阶段 V2 游戏模块生图时，从玩家在当前可达状态下实际看到的画面写提示词。先说清玩家此刻需要看懂什么、能做什么、会看到什么反馈，再指定承载这些信息的对象、图形、位置关系及状态变化。优先让场景、图标、构图和数值传达信息，只保留玩家理解当前状态、做决定或继续操作所需的最短文字。设计说明、评审标注和玩法规则细节留在方案中。
 
-画面涉及已规划的广告入口时，提示词优先在对应按钮或入口内放置清晰可辨的广告图标，并保留玩家需要知道的奖励、倍率或操作结果。图标含义不清时先调整图形、位置和分组。图标及上下文仍无法清晰表达观看条件，或用户、适用平台要求文字时，补充「看广告」等必要可见文字，并纳入当前画面的文案清单。无障碍名称按实际动作、条件和奖励交接。
+已规划的激励广告入口用可辨认的广告图标紧邻奖励增量、倍率或实际动作。普通播放键可能表示回放，先改用有明确广告特征的图标并调整分组。观看条件已清楚时，禁止把观看动作重复写入按钮、图注或文案清单。确需补字按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)逐项说明依据。完整的读屏名称单独交接，不送入绘字清单。
 
-例如图标及上下文已能清楚表达观看条件时，结算稿可在提示词中写「以金币图标和 +20 显示本次奖励。可选奖励按钮内并排放置广告图标和 x3。主按钮只显示『下一关』。画面仅显示上述数值和按钮文案。」不能清楚表达时，将「看广告」加入按钮和文案清单。
+例如结算稿的金币图标旁显示已到账金额，可选奖励按钮内并排放置激励广告图标和总奖励倍率，主按钮显示下一步动作。该画面的可见文字清单仅含 `["+20", "x3", "下一关"]`。
 
 ### 选稿后的正式生图
 

@@ -7,7 +7,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } f
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { GAME_STACKS } from './constants.mjs';
-import { sketchComparison } from './stage4-sketch-directions.mjs';
+import { loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
 
 const VERSION = '1.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -155,6 +155,17 @@ function taskSummary(entry) {
 function continuationInstruction(entry, work) {
   if (entry.source) {
     const [, , kind] = entry.node.split('/');
+    // 游戏和应用在全局方向确认后均先交付公共加载显示，再接入基础工程。
+    if (entry.intent === 'advance' && kind === 'global-visual-baseline') {
+      return '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、广告、远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
+        + loadingIdeation + '分别设计共用等待层和独立跳转加载进度页。按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 记录 loadingIdeas 和 recommendationReason，以 baselineDecisionRef 引用 source，用 show_app_workshop（review 为 art_review）同批确认。'
+        + (GAME_STACKS.includes(work.stack) ? '阶段 4 全局稿仅作美术参考。阶段 5 依据 V1 全部适用要素与程序化规则独立设计、送审正式玩法稿。' : '');
+    }
+    if (kind === 'loading-design') {
+      return entry.intent === 'revise'
+        ? '按 source 的逐图反馈修改受影响的加载设计。若用户改选备选创意，将选定方向移至 loadingIdeas 首项，同步更新取舍和受影响的稿件。保留其他确认内容和原 reviewId，用 art_review 重新送审 loading-design。'
+        : '读取 source 指向的确认决定，按 manifestRef 核对清单中 loadingIdeas 首项及设计稿，将稿件和决定纳入基础工程 designRefs。在阶段 4 实现统一加载服务、场景内等待层及独立跳转加载进度页，按适用范围绑定真实进度与完成事件，核对快速跳过、慢速循环和中断恢复。';
+    }
     if (entry.intent === 'advance' && GAME_STACKS.includes(work.stack)) {
       if (kind === 'global-style') {
         return '核对 source 引用的画法确认。' + sketchComparison
@@ -165,9 +176,6 @@ function continuationInstruction(entry, work) {
       }
       if (kind === 'global-character-design') {
         return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_app_workshop（review 为 art_review） 送审 global-visual-baseline。';
-      }
-      if (kind === 'global-visual-baseline') {
-        return '核对 source 引用的全局方向确认并冻结基线。阶段 4 全局稿仅作美术参考。按控制器继续基础工程，阶段 5 依据 V1 全部适用要素与程序化规则独立设计、送审正式玩法稿。';
       }
     }
     if (entry.intent === 'revise' && kind === 'global-style-sketches') {

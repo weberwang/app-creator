@@ -221,9 +221,9 @@
 | --- | --- | --- | --- | --- |
 | I01 | 审 | [确定客户端显示语言](../skills/app-creator-workflow/references/decision-i.md#decision-i01) | 新建有界面的客户端时确认支持语言清单和默认语言，已有明确选择直接沿用。未指定时以简体中文作为推荐候选。 | 默认语言必须包含在支持清单中，无界面任务不新增显示语言选择。 |
 | I02 | 判 | [自有移动端启动链](../skills/app-creator-workflow/references/decision-i.md#decision-i02) | 新建或改变自有移动端启动链时，核对系统启动屏资源、原生配置及过渡到首个实际画面的时机。 | 平台托管的加载使用宿主能力，不能把自建页面冒充系统启动屏。 |
-| I03 | 判 | [前台切换场景或页面](../skills/app-creator-workflow/references/decision-i.md#decision-i03) | 前台阻塞切换由统一加载服务及全局不透明过渡协调，说明目标就绪条件、替代请求和失败恢复。 | 同步完成不人为延时，后台预取不占用全局阻塞层。 |
-| I04 | 判 | [异步打开弹窗](../skills/app-creator-workflow/references/decision-i.md#decision-i04) | 首次异步加载弹窗模板或仍需等待打开所必需的数据时，显示半透明前台加载层。所有必要内容可同步就绪时直接打开。 | 模板缓存命中不能单独证明数据已就绪，后台预取和自动重试保持静默。 |
-| I05 | 判 | [多个加载请求重叠](../skills/app-creator-workflow/references/decision-i.md#decision-i05) | 每次前台请求取得独立标识或令牌并配对释放，重叠时按场景切换优先的规则计算当前样式。 | 较早请求完成或取消不能关闭仍在等待的新请求遮罩。 |
+| I03 | 判 | [前台切换场景或页面](../skills/app-creator-workflow/references/decision-i.md#decision-i03) | 页面或场景跳转使用独立全屏加载进度页，目标所需的远程请求归入该次跳转。进度依据真实总量或当前阶段，说明就绪条件、请求替代和失败恢复。 | 同步完成不人为延时，后台预取不占用全局阻塞层。 |
+| I04 | 判 | [异步打开弹窗](../skills/app-creator-workflow/references/decision-i.md#decision-i04) | 首次异步加载弹窗或等待打开所需的数据，和场景内资源、已受理广告操作、远程请求的前台等待共用一个场景内等待层。同步就绪时直接打开。 | 模板缓存命中不能单独证明数据已就绪，后台预取和自动重试保持静默。 |
+| I05 | 判 | [多个加载请求重叠](../skills/app-creator-workflow/references/decision-i.md#decision-i05) | 每次前台请求取得独立令牌并配对释放。跳转加载进度页优先，和场景内等待层互斥。交接后按有效宿主及剩余令牌恢复显示和输入。 | 较早请求完成或取消不能关闭仍在等待的新请求遮罩。 |
 | I06 | 判 | [自有弹窗生命周期](../skills/app-creator-workflow/references/decision-i.md#decision-i06) | 宿主保留空弹窗层，每次打开通过模板创建独立实例。关闭时停止任务、解绑事件并在退场后移除销毁。 | 可以缓存模板，不保留隐藏运行实例，需恢复的业务状态由对应所有者保存。 |
 | I07 | 判 | [业务错误与提示方式](../skills/app-creator-workflow/references/decision-i.md#decision-i07) | 普通业务错误使用 Toast，需要用户明确确认或选择时使用弹窗。后台加载与自动重试失败按约定静默处理。 | 同一文案的每次有效触发立即显示独立实例，不因文案相同去重或排队。 |
 | I08 | 判 | [交付弹窗或提示层](../skills/app-creator-workflow/references/decision-i.md#decision-i08) | 真实弹窗和提示层以 DISPLAY_LAYER 工作项覆盖 V1 至 V5，Toast 按实际类型声明 layerType 并关联宿主。 | 公共样式与组件存在不能代替各实际宿主的运行组合验证。 |

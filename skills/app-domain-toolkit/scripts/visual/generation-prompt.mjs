@@ -14,6 +14,85 @@ function object(value) { return value !== null && typeof value === 'object' && !
 /** 卡片任务和提示词使用同一规则，避免游戏与应用各写一套文案要求。 */
 export const VISUAL_COPY_RULE = '优先用图形、图标和状态表达操作，避免重复标签。保留指定文案、业务正文、关键条件和必要数值。不要绘制设计说明、额外文字、占位字或伪文字。';
 
+/** 设计时先收紧内容与容器，已冻结的还原稿和独立部件不重新排版。 */
+export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加同义标题、图注或操作说明。激励广告入口用可辨认的专用标识配倍率、增量或实际动作，不复述观看条件，不画读屏名称。必要数值紧邻图标，去掉空槽。按钮底板按图文组加适量内边距紧凑排布，面板随内容收拢，避免短标签配大底板、层层留白或遮挡主内容。遵守指定文案和布局。';
+
+/** 只识别明确的广告图形，普通播放键可能代表回放，不能据此省掉观看条件。 */
+function hasAdIcon(text) {
+  return /(?:广告|廣告|广告视频|\bad)\s*(?:图标|圖標|标识|徽标|icon\b)/iu.test(text);
+}
+
+/** 仅匹配明确的观看动作，不把广告不可用、隐私说明等独立状态当作按钮副本。 */
+function adAction(value) {
+  const label = value.normalize('NFKC').replace(/\s+/gu, '');
+  return /(?:看|观看完?|觀賞|觀看|播放)(?:一段|一次|完整|激励|视频|影片)*(?:广告|廣告)|^(?:广告|廣告)$|watch(?:an?)?(?:rewarded)?ads?\b/iu.test(label);
+}
+
+/** 未附结构化清单时，图标与观看文案同时出现须先说明归属，不能推断整页都在复述。 */
+export function needsAdCopyCheck(prompt) {
+  if (typeof prompt !== 'string' || !hasAdIcon(prompt)) return false;
+  // 只剔除明确禁止绘制的短语；同一段后面的正向指令仍需检查。
+  const visible = prompt.replace(/(?:不|不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许)\s*(?:显示|绘制|写上|写|添加|另加|标注|加上?)\s*(?:文字|标签|文案)?[：:]?\s*(?:[「“『"‘']([^」”』"’'\n]+)[」”』"’']|(?:观看|看)广告)/gu, '');
+  return hasAdIcon(visible) && adAction(visible);
+}
+
+/** 同一按钮可有真实动作或收益，只拦截复述图标的部分，不修改原始绘字清单。 */
+function repeatsIcon(meaning, value, ad) {
+  const label = value.normalize('NFKC').replace(/\s+/gu, '');
+  const icon = meaning.normalize('NFKC').replace(/\s+/gu, '');
+  if (ad && (adAction(value) || /^(?:观看|看)视频/u.test(label))) return true;
+  return label === icon || label === '点击' + icon || label === '点击进入' + icon;
+}
+
+/** 按控件和出现位置绑定例外，不能凭一处用户指定放行整页相同文案。 */
+function checkIconCopy(inputs, issues, prompt) {
+  const values = inputs.requiredVisibleText;
+  if (!Array.isArray(values) || !Array.isArray(inputs.sections)) return;
+  const used = new Set();
+  let adPresent = hasAdIcon(prompt);
+  for (const section of inputs.sections) {
+    if (!object(section)) continue;
+    const { id, text, iconMeaning, visibleTextIndexes, iconCopyExceptions = [] } = section;
+    const ad = hasAdIcon(text) || /^(?:看广告|观看广告|激励广告|广告)$/u.test(iconMeaning);
+    adPresent ||= ad;
+    if (iconMeaning === undefined && visibleTextIndexes === undefined && section.iconCopyExceptions === undefined) continue;
+    // 同屏的业务说明也可单独声明文字归属，不与图标按钮共用同一次出现。
+    const isControl = ad || iconMeaning !== undefined || section.iconCopyExceptions !== undefined;
+    if ((isControl && !meaningful(iconMeaning)) || !Array.isArray(visibleTextIndexes) || !Array.isArray(iconCopyExceptions)) {
+      issues.push('图标控件 ' + id + ' 须声明 iconMeaning 和 visibleTextIndexes，无可见文字时传 []，iconCopyExceptions 须为数组');
+      continue;
+    }
+    const exceptions = new Set();
+    for (const entry of iconCopyExceptions) {
+      const { index, reason, basis, adjustment } = entry ?? {};
+      // 依据只留在制作记录中。可辨性例外还要说明调整过的图形或布局，真实性由原审阅核实。
+      if (!Number.isSafeInteger(index) || !visibleTextIndexes.includes(index) || exceptions.has(index)
+        || values[index] !== entry?.text || !['user', 'platform', 'clarity'].includes(reason)
+        || !meaningful(basis) || /^(?:可能看不懂|更保险|图标不清楚|用户要求|平台要求)$/u.test(basis.trim())
+        || (reason === 'clarity' && !meaningful(adjustment))) {
+        issues.push('图标控件 ' + id + ' 的文字例外须逐项绑定清单下标、原文、原因和具体依据，辨认困难时还须记录已做的调整');
+        continue;
+      }
+      exceptions.add(index);
+    }
+    for (const index of visibleTextIndexes) {
+      if (!Number.isSafeInteger(index) || index < 0 || !meaningful(values[index]) || used.has(index)) {
+        issues.push('图标控件 ' + id + ' 的 visibleTextIndexes 必须指向未占用的有效文案下标');
+        continue;
+      }
+      used.add(index);
+      if (isControl && !exceptions.has(index) && repeatsIcon(iconMeaning, values[index], ad)) {
+        issues.push('图标控件 ' + id + ' 的 requiredVisibleText[' + index + '] 重复图标含义，请仅保留必要数值或动作，确需文字时逐项说明依据');
+      }
+    }
+  }
+  if (adPresent) values.forEach((value, index) => {
+    if (meaningful(value) && adAction(value) && !used.has(index)) {
+      issues.push('广告图标与观看文案同时出现，requiredVisibleText[' + index + '] 须用 visibleTextIndexes 标明归属，删除重复文案或逐项说明依据');
+    }
+  });
+}
+
 /** 用有序清单保留大小写、空格和重复次数，避免把尺寸或描述里的数字认作画面文字。 */
 export function visibleTextBlock(values) {
   const instruction = values.length
@@ -83,6 +162,7 @@ export function prepareGenerationPrompt(inputs) {
   }
   if (inputs.requiredVisibleText === undefined) issues.push('须声明 requiredVisibleText，无文字时传空数组');
   const requiredVisibleText = appendList('requiredVisibleText');
+  checkIconCopy(inputs, issues, lines.join('\n'));
   const preserve = appendList('preserve', '保持');
   const allowedChanges = appendList('allowedChanges', '允许变化');
   const avoid = appendList('avoid', '避免');
@@ -122,6 +202,10 @@ export function prepareGenerationPrompt(inputs) {
     }
   }
   checkCopyInstructions(lines.join('\n'), requiredVisibleText, issues);
+  // 只给明确的界面探索稿补充排版建议，避免独立图标或背景被画成带按钮的界面。
+  if (inputs.mode === 'explore' && /界面|页面|弹窗|菜单|工具栏|按钮|面板|\b(?:UI|HUD|screen|page|dialog|menu|button|panel)\b/iu.test(artifact?.kind)) {
+    lines.push(UI_LAYOUT_RULE);
+  }
   lines.push(visibleTextBlock(requiredVisibleText));
   return { prompt: lines.join('\n'), issues: [...new Set(issues)] };
 }
@@ -171,6 +255,8 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
     else {
       actualPrompt = normalized.slice(0, -block.length);
       checkCopyInstructions(actualPrompt, inputs.requiredVisibleText, issues);
+      // 实际发送时可能又加入了图标，按去掉文案清单的正文重查，避免检查规则本身被当作画面描述。
+      if (hasAdIcon(actualPrompt)) checkIconCopy(inputs, issues, actualPrompt);
     }
   }
   /** 只检查声明的原子内容，不能把提示词格式差异当作信息缺失。 */
@@ -216,7 +302,23 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
 }
 
 /** 从既有任务或来源 JSON 准备文本；只向标准输出返回结果，不写入记录。 */
-function main(args) {
+async function main(args) {
+  // 直接生图入口在发起调用前核对实际文本，依据留在任务文件中，绝不附到画面提示词。
+  if (args[0] === '--check-stdin') {
+    const prompt = readFileSync(0, 'utf8');
+    if (args.length === 1) {
+      if (needsAdCopyCheck(prompt)) throw new Error('广告图标与观看文案同时出现，请删除重复说明或用 -GenerationTaskPath 提供含 generationInputs 的任务核对文字归属');
+      return;
+    }
+    if (args.length !== 3 || args[1] !== '--task') throw new Error('用法：--check-stdin [--task <任务 JSON>]');
+    const { generationInputs } = JSON.parse(readFileSync(resolve(args[2]), 'utf8'));
+    // 与游戏生成记录共用固定全局段，不能把任意尾注都当成批准的文案。
+    const { GLOBAL_VISUAL_CONSISTENCY_PROMPT: suffix } = await import('./global-visual-consistency-contract.mjs');
+    const body = prompt.trimEnd().endsWith(suffix) ? prompt.trimEnd().slice(0, -suffix.length) : prompt;
+    const issues = validateGenerationPromptProjection(generationInputs, body);
+    if (issues.length) throw new Error(issues.join('；'));
+    return;
+  }
   if (args.length !== 2 || args[0] !== '--task') throw new Error('用法：node generation-prompt.mjs --task <已有任务或来源 JSON>');
   const record = JSON.parse(readFileSync(resolve(args[1]), 'utf8'));
   const result = prepareGenerationPrompt(record.generationInputs);
@@ -225,5 +327,5 @@ function main(args) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  try { main(process.argv.slice(2)); } catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 1; }
+  main(process.argv.slice(2)).catch((error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
 }

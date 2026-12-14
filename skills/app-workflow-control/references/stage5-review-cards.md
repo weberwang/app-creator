@@ -24,6 +24,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 三张游戏风格草图 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-style-sketches"` |
 | 4 | 全套游戏角色设定图及调整稿 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
 | 4 | 全局美术参考稿、App 代表页或三维空间方向 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
+| 4 | [场景内等待层与跳转加载进度页](#loading-design) | `art_review`，`stage: "4"`，`kind: "loading-design"`，`mode: "all"` |
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
 | V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_app_workshop`（`review: "v1_entity"`），卡片内用标签页展示全部实体 |
 | V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[按风险选用的灰模](world3d-scenes.md#spatial-risk)（可随方案确认，无独立审批要求） | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
@@ -41,6 +42,39 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 6 | 跨模块集成批次、流程回归和实际接入证据，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "6"`，`kind: "cross-module-review"` |
 | 7 | 当前验收候选、需求结果、人工体验和未验证事项，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "7"`，`kind: "final-acceptance"` |
 | 8 | 真实本地平台构建候选及构建证据 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "8"`，`kind: "release-candidate"` |
+
+<a id="loading-design"></a>
+
+## 阶段 4 加载显示设计稿
+
+全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的 `global-visual-baseline` 卡片决定（路径与摘要）。两项均填写标题、实际稿件 `image` 和针对项目的 `description`。
+
+- `scene-wait` 展示当前场景中共用等待层，说明哪些资源、广告及远程请求会触发，如何退出。
+- `navigation-progress` 展示独立全屏进度页，说明跳转目标、可度量进度或不定进度、失败恢复。
+
+出稿前[结合项目内容脑暴](../../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)至少两种动作或叙事不同的创意。清单顶层的 `loadingIdeas` 按推荐顺序记录名称、具体内容来源和各适用视图的表现，`recommendationReason` 说明项目条件如何影响选择。只为首项出稿，卡片按当前视图展示本稿动作，展开可看来源、取舍和备选。以下为清单片段，分析文字不入画。
+
+```json
+{
+  "loadingIdeas": [
+    {
+      "name": "沿航线送信",
+      "source": "群岛邮差的航海图和下一关的灯塔码头",
+      "scene-wait": "罗盘指针小幅摆动，结束即收起",
+      "navigation-progress": "纸船按地图包下载进度驶向码头，场景就绪才点亮灯塔"
+    },
+    {
+      "name": "折信成船",
+      "source": "玩家出航前折纸船的操作",
+      "scene-wait": "信纸一角掀起再落下",
+      "navigation-progress": "地图、角色和音频分组就绪时逐步折出船身，入场时落水"
+    }
+  ],
+  "recommendationReason": "地图包有连续进度，资源分组回调顺序不固定。沿航线送信更容易看出还剩多远，也能接上码头开场。"
+}
+```
+
+两项同批确认。若项目只有其中一种入口，在清单顶层写明另一项不适用的 `omittedReason`，每个创意只需描述适用视图。两种都不涉及时在原方案说明，不建空卡。用户可在修改意见里改选备选方向，返修时将选定创意移到首项，更新取舍和受影响的稿件，沿用原标识。确认后在阶段 4 实施包引用决定与实际稿件，按确认的范围实现。
 
 ## Codex 卡片交接与下一审阅
 

@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { encodePngRgba } from '../skills/app-asset-workflow/scripts/png-raster.mjs';
+import { prepareGenerationPrompt } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 
 const threadId = '12345678-1234-4234-8234-123456789012';
 
@@ -29,7 +30,14 @@ function Invoke-ImagegenCodex {
   const script = source.slice(0, start) + fake + source.slice(end);
   const isolatedScript = script.replace("$userProfile = [Environment]::GetFolderPath('UserProfile')", "$userProfile = $env:IMAGEGEN_TEST_PROFILE");
   assert.notEqual(script, isolatedScript);
-  const scriptPath = join(root, 'invoke.ps1');
+  // 保持与真实安装相同的相对路径，在离线替身发起请求前执行原版文案检查。
+  const scriptPath = join(root, 'app-asset-workflow/scripts/invoke.ps1');
+  await mkdir(dirname(scriptPath), { recursive: true });
+  const visual = join(root, 'app-domain-toolkit/scripts/visual');
+  await mkdir(visual, { recursive: true });
+  for (const name of ['generation-prompt.mjs', 'global-visual-consistency-contract.mjs']) {
+    await writeFile(join(visual, name), await readFile(new URL('../skills/app-domain-toolkit/scripts/visual/' + name, import.meta.url)));
+  }
   const prompt = '实际提交的提示词 '.repeat(100);
   const referencePath = join(root, 'reference.png');
   const destination = join(root, 'output', 'image.png');
@@ -45,7 +53,8 @@ function Invoke-ImagegenCodex {
 /** 在隔离目录运行脚本，测试不会调用真实生图进程。 */
 function run(fixture, collision = false) {
   return spawnSync('pwsh.exe', ['-NoProfile', '-File', fixture.scriptPath, '-CodexPath', process.execPath,
-    '-Prompt', fixture.prompt, '-OutputPath', fixture.destination, '-ReferencePath', fixture.referencePath], {
+    '-Prompt', fixture.prompt, '-OutputPath', fixture.destination, '-ReferencePath', fixture.referencePath,
+    ...(fixture.task ? ['-GenerationTaskPath', fixture.task] : [])], {
     encoding: 'utf8', env: { ...process.env, IMAGEGEN_TEST_PROFILE: fixture.root,
       IMAGEGEN_TEST_DESTINATION: fixture.destination, IMAGEGEN_TEST_COLLISION: collision ? '1' : '0' },
   });
@@ -55,6 +64,26 @@ function run(fixture, collision = false) {
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
+
+/** 绕过准备器直接传提示词也必须先核实，驳回时不会产生交付文件。 */
+test('直接调用拒绝重复广告说明，修正清单后允许发送', { skip: process.platform !== 'win32' }, async () => {
+  const fixture = await setup();
+  try {
+    fixture.prompt = '广告图标旁显示「看广告」';
+    const rejected = run(fixture);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /GenerationTaskPath/u);
+    await assert.rejects(readFile(fixture.destination), { code: 'ENOENT' });
+    const generationInputs = { artifact: { kind: '弹窗', purpose: '展示奖励' }, mode: 'explore',
+      sections: [{ id: 'bonus', origin: 'decision', text: '奖励按钮使用广告图标。', iconMeaning: '观看广告', visibleTextIndexes: [0] }],
+      requiredVisibleText: ['x3'] };
+    fixture.task = join(fixture.root, '任务.json');
+    await writeFile(fixture.task, JSON.stringify({ generationInputs }));
+    fixture.prompt = prepareGenerationPrompt(generationInputs).prompt;
+    const accepted = run(fixture);
+    assert.equal(accepted.status, 0, accepted.stderr);
+  } finally { await rm(fixture.root, { recursive: true, force: true }); }
+});
 
 test('成功交付紧凑输出与可追溯的请求记录', { skip: process.platform !== 'win32' }, async () => {
   const fixture = await setup();
@@ -73,6 +102,7 @@ test('成功交付紧凑输出与可追溯的请求记录', { skip: process.plat
     assert.equal(record.threadId, threadId);
     assert.ok(record.submittedPrompt.includes(fixture.prompt));
     assert.match(record.submittedPrompt, /优先用图形.*只绘制图稿指定的文案和数值.*关键条件/);
+    assert.match(record.submittedPrompt, /仅在新设计界面布局时.*同义图注.*按钮底板.*内边距/u);
     assert.equal(record.submittedReferenceInputs[0].path, fixture.referencePath);
     assert.equal(record.submittedReferenceInputs[0].sha256, sha256(fixture.png));
     await assert.rejects(readFile(fixture.original), { code: 'ENOENT' });

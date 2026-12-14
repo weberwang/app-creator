@@ -19,6 +19,8 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 
 ## 仅做动作设计
 
+阶段 4 全局视觉确定后，按[游戏加载动画设计](references/game-loading-animation.md)从玩法脑暴等待层与跳转进度页的成对创意，选定方向后分别出稿。
+
 按[动作设计交接](references/task-details.md#动作设计交接)给出动作分段、节奏、事件、循环和中断条件，交代与玩法及绑定的接口。仅设计时不改运行资产。
 
 V1 从[事件推导反馈](../app-domain-toolkit/references/module-design/common/event-feedback.md)，明确哪些动作变化必须能被玩家辨认、哪些中断会影响操作。

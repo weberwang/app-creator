@@ -1,5 +1,6 @@
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { workflowMode } from './task-policy.mjs';
+import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { validateProductionScope } from './production-scope.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
@@ -77,6 +78,22 @@ function progress(work, status) {
   return `进度 ${phase}${visual}·${workflowStateLabel(work.globalState, status)}`;
 }
 
+/** 全局视觉确定后，在基础工程交付两类加载显示，避免把公共设计推迟到业务模块。 */
+function foundationLoadingStep(work) {
+  if (work?.workItemType !== 'FOUNDATION' || work.stageId !== 'foundation-engineering'
+    || work.stack === 'nodejs' || workflowMode(work) === 'light') return;
+  // 预览稿和风格提案不代表全局视觉已确定。引用只用于指引下一步，确认仍按原基线校验。
+  if (!work.foundationVisualRef?.path && !work.globalVisualBaselineRef?.path) return;
+  const guide = '按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接 ';
+  if (['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW', 'IMPLEMENTING'].includes(work.globalState)) {
+    return guide + '核实全局视觉确认，分析本项目场景内加载、广告、远程请求和页面跳转。前台等待共用场景内等待层，导航用独立的跳转加载进度页。'
+      + loadingIdeation + '两者分别出设计稿，按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 同批送审。用户确认后在阶段 4 实现，将适用稿件和确认依据纳入 designRefs。';
+  }
+  if (work.globalState === 'VALIDATING') {
+    return guide + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥、失败恢复和广告接管；运行及人工显示未验项单独交接。';
+  }
+}
+
 /** 产出供 CLI 和工具稳定解析的结果，同时保留当前生产批次身份。 */
 export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {}, repo }) {
   // 初始化和状态查询都从磁盘重新读取，补装后无需改写工作项来消除提醒。
@@ -96,6 +113,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
     ? '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，选稿后定稿。'
     : undefined;
+  const loadingStep = foundationLoadingStep(work);
   const composition = [];
   const composingModule = needsModuleComposition(work);
   if (composingModule) {
@@ -133,9 +151,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && ['V2', 'V3', 'V4', 'V5'].includes(visual?.stage) && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
     composition.push(`按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接冻结方案。${{
       V2: 'AI 按布局分组，主体只画一个可达状态，逐态说明操作、信息优先级、机制反馈和边界。同组状态分别绑定共用正式稿。',
-      V3: '同一目标只拆解和审阅一次共用布局，补齐各状态的动态数据、独立资源、交互区域和事件时序。',
+      V3: '同一目标只拆解和审阅一次共用布局，补齐各状态的动态数据、独立资源、交互区域和事件时序。界面按 skills/app-ui-layout/references/relative-layout.md#compact-controls 分别确定图文组、底板四边内距和热区。',
       V4: '同源同规格素材只制作一次，跨状态复用绑定。仅制作确有视觉差异的变体，核对中断恢复。',
-      V5: '逐个验收 V1 业务状态及转换，覆盖全部共用稿差异。逐机制核对参数、边界、反馈与跨模块消费者，复验变更影响。',
+      V5: '逐个验收 V1 业务状态及转换，覆盖全部共用稿差异。逐机制核对参数、边界、反馈与跨模块消费者，复验变更影响。界面核对重复图注、短标签与底板四边间距、面板占地和实际热区，显示效果交用户确认。',
     }[visual.stage]}`);
   }
   const reviewExperience = work?.stageId === 'scene-production' && visual?.modulePlanRef?.path
@@ -150,9 +168,11 @@ export function response({ status, work = null, changed = false, blocking = [], 
     }
     review.push('需要视觉稿时，依据 V1 方案和数据实体完成文字设计，按 skills/app-creator-workflow/references/workflow.md#state-design-reuse 默认由 AI 判断合并范围。共用布局的局部变化写入主体草图 variants（stateId、state、difference），独立构图另画。用 show_app_workshop（review 为 v2_sketch_review） 展示状态草图和本地参考。多状态整卡送审，单状态由用户在卡片选择继续。联网仅由用户点击补充参考触发。出稿前运行 check-visual-draft。');
   }
-  // 审阅中也可调用出稿检查，须在生成前排除不可达的故障画面。
-  if (isGame && visual?.stage === 'V2' && !visual.moduleDesignRef && ['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
-    review.push(GAME_VISIBLE_STATE_RULE);
+  // 先筛可见文字再算占地，避免草图中的功能名进入绘字清单并撑大控件。
+  if (visual?.stage === 'V2' && !visual.moduleDesignRef && ['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+    review.push('设计界面时，图标已表意就删除同义标签和说明。可辨认的激励广告图标只配收益或实际动作，读屏名称单独交接。出稿前按 skills/app-asset-workflow/references/style-and-production.md#icon-copy-check 核对清单和例外依据。按 skills/app-ui-layout/references/relative-layout.md#compact-controls 收回空槽，按真实图文和必要内距确定按钮底板及面板大小，热区单独核对。');
+    // 审阅中也可调用出稿检查，须在生成前排除不可达的故障画面。
+    if (isGame) review.push(GAME_VISIBLE_STATE_RULE);
   }
   // 游戏界面与世界都按正式规则实现，场景装配另有对应的验证步骤。
   if (isGame && work.stageId === 'scene-production' && ['V3', 'V4', 'V5'].includes(visual?.stage)
@@ -184,6 +204,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。多条可行路线须列出取舍及推荐理由，由用户逐项选择。草稿用「- 待选路线：目标及选项」标记未决项，全部选定并写回后再送审。'] : []),
       ...(projectDraft ? [projectDraft] : []),
       ...(foundationDraft ? [foundationDraft] : []),
+      ...(loadingStep ? [loadingStep] : []),
       ...(levelTask ? [levelTask] : []),
       ...(task ? ['在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。'] : []),
       ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。沿用空间确认和 V5 正式验收。'] : []),
