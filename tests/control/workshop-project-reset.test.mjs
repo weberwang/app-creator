@@ -196,9 +196,8 @@ test('基础工程回退前的风格槽允许单独重置，沿用原活动表�
   const work = loadWork(repo, workPath);
   const proposalPath = await putJson(repo, 'docs/style.json', { schemaVersion: '1.0', workItemId: work.workItemId,
     projectId: work.projectId, stack: work.stack, visualResearchRef: visualResearchFixture(repo, work.projectId, work.stack),
-    recommendedId: 'pixel-art', reason: '轮廓清晰', recommendedPresentationId: 'screen-hud',
-    presentationReason: '状态直观', recommendedPaletteId: 'forest-gold', paletteReason: '明确目标' });
-  const style = await approve(4, { proposalPath }, { selectedId: 'pixel-art:screen-hud:forest-gold' });
+    recommendedId: 'pixel-art', reason: '轮廓清晰' });
+  const style = await approve(4, { proposalPath }, { selectedId: 'pixel-art' });
   const baseline = await frozenReview(repo, await putJson(repo, 'docs/baseline.json', { selectionReviewRef: style.decisionRef }));
   const frozen = { ...work, evidenceRoot: work.evidenceRoot + '-return-1', foundationStyleReviewRoot: work.evidenceRoot,
     globalState: 'COMPLETE', globalVisualBaselineRef: baseline };

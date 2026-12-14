@@ -306,12 +306,11 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
   }));
   const proposalPath = await putJson(repo, 'approval/style.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, visualResearchRef,
-    recommendedId: 'pixel-art', reason: '像素剪影', recommendedPresentationId: 'screen-hud',
-    presentationReason: '显示游戏状态', recommendedPaletteId: 'forest-gold', paletteReason: '突出交互目标',
+    recommendedId: 'pixel-art', reason: '像素剪影',
   });
   const style = await callStage4StyleReviewTool(repo, 'show_stage4_style_review', { workItemPath: workPath, proposalPath });
   const confirmed = await callStage4StyleReviewTool(repo, 'submit_stage4_style_review', {
-    token: style.token, decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold',
+    token: style.token, decision: 'APPROVED', selectedId: 'pixel-art',
   });
   const images = [];
   for (const index of [1, 2, 3]) {

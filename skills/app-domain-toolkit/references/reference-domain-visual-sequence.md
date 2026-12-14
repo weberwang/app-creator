@@ -15,7 +15,7 @@
 ```text
 第 4 阶段：SHARED 项目骨架 + MODULE 场景无关基础模块
   → 依据已确认产品和状态规格建立全局视觉基线 brief
-  → 确定画面风格并生成三张可比较的草图
+  → 确认画法并生成三张探索不同配色、光影与氛围的草图
   → 根据反馈修订，由用户确认代表稿，写入唯一 SINGLE_HUMAN/CONFIRMED 决定
   → 有角色时同图生成全员设定，角色过多时在同一批次分图，按反馈修订并确认
   → 正式冻结全局静态 visual_baseline（global-static-baseline-frozen）

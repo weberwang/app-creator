@@ -109,7 +109,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 阶段 4 正式全局基线可在方案和实施期间审阅。互斥候选用 `select-one`，单一方向或成套资料可用 `all`。将人工决定绑定到实际代表稿、代表页或空间方向，再按原有全局基线合同冻结。阶段 8 候选卡在 RELEASE 工程验证或通过后展示，填 `platformCandidate: {platformId,requestId,mode}`，并在审阅工件中引用该导出的实际候选及构建证据。
 
-游戏先确认画面风格方案，再用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张低细节草图。初轮只比较颜色效果、场景氛围和适用的角色第一印象。用 `styleDecisionRef: {path,sha256}` 引用 `read_stage4_style_review` 返回的当前方案决定。每项绑定原图和生成记录，`hasCharacters` 根据项目角色清单填写 `true` 或 `false`。可直接选择一张确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的 `selectedId`，保留原 `reviewId` 和各图 ID，按意见修改对应原图，在原卡展示更新后的三张图。草图卡和角色卡均在没有待修改意见时才提交 `APPROVED`。
+游戏先确认画法，再用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张低细节草图，分别探索不同的配色、光影和氛围。初轮比较三组视觉效果与适用的角色第一印象。用 `styleDecisionRef: {path,sha256}` 引用 `read_stage4_style_review` 返回的当前画法决定。每项绑定原图和生成记录，`hasCharacters` 根据项目角色清单填写 `true` 或 `false`。可直接选择一张确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的 `selectedId`，保留原 `reviewId` 和各图 ID，按意见修改对应原图，在原卡展示更新后的三张图。草图卡和角色卡均在没有待修改意见时才提交 `APPROVED`。
 
 有角色时，按游戏文档和第 2 步确认的草图原图制作全员全身设定图，用 `kind: "global-character-design"` 和 `mode: "all"` 审阅。用 `sketchDecisionRef: {path,sha256}` 引用同一工作项当前已确认的草图选稿决定。优先一张全员图，角色过多时同批分组生成多张，各图保持画风一致。每项按画面顺序列明角色并关联角色清单。用户提交反馈后更新对应图页，沿用角色卡的 `reviewId` 重新送审全套。角色设定确认后整理正式全局基线。无角色游戏在草图卡确认代表稿后直接整理正式基线。
 

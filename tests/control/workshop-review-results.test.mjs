@@ -319,13 +319,11 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
     schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack,
     visualResearchRef: await frozenReview(repo, researchPath),
     recommendedId: 'low-poly', reason: '低多边形适合球场',
-    recommendedPresentationId: 'screen-hud', presentationReason: '状态置于顶部',
-    recommendedPaletteId: 'harbor-night', paletteReason: '夜景适合本轮方向',
   };
   /** 通过正常审阅工具创建真实决定和新轮次。 */
   const show = () => callStage4StyleReviewTool(repo, 'show_stage4_style_review', { workItemPath: workPath, proposalPath });
   const submit = (panel, values) => callStage4StyleReviewTool(repo, 'submit_stage4_style_review', { token: panel.token, ...values });
-  const choice = { decision: 'APPROVED', selectedId: 'low-poly:screen-hud:harbor-night' };
+  const choice = { decision: 'APPROVED', selectedId: 'low-poly' };
   await putJson(repo, proposalPath, proposal);
   const first = await submit(await show(), choice);
   const oldRecord = JSON.parse(await readFile(join(repo, first.decisionRef.path), 'utf8'));

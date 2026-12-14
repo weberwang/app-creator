@@ -1,3 +1,4 @@
+import { sketchComparison } from './stage4-sketch-directions.mjs';
 import { createHash } from 'node:crypto';
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { validateHumanReview } from './artifacts.mjs';
@@ -38,12 +39,14 @@ function foundationTarget(repo, workItemPath, work, policy) {
   const decision = readVisualAcceptanceJson(repo, work, approved.reviewRef, '全局风格审阅决定');
   const { metadata } = checkStage4StyleDraft({ repo, workItem: workItemPath, proposalPath: decision.targetRef?.path });
   if (GAME_STACKS.includes(work.stack)) {
-    // 候选使用各自的目标身份，回填和重新生成只会影响对应草图。
-    return [1, 2, 3].map((number) => ({ id: `foundation-style-sketch-${number}`,
-      label: `全局风格草图 ${number}`, method: policy.designImageMethod,
-      // 三个请求独立执行，每张都要限定草图精度，避免套用正式稿的细化要求。
-      promptFocus: '沿用同一代表场景和镜头，画一张低细节风格草图。只用大色块、冷暖和明暗表现颜色效果与场景氛围。有角色时用剪影、比例和姿态传达角色的第一印象。道具和界面简化占位，不细画五官、服饰纹样或材质纹理。',
-      basis: [metadata.proposalRef, metadata.decisionRef] }));
+    // 保留各自的请求 ID，先统一构思再按编号取用，重出单张时无需重排其他两稿。
+    return ['A', 'B', 'C'].map((slot, index) => ({
+      id: `foundation-style-sketch-${index + 1}`,
+      label: `草图 ${slot}`, method: policy.designImageMethod,
+      promptFocus: sketchComparison + `本次只生成草图 ${slot}，保持低细节，用大色块表现层次。`
+        + '角色用剪影和姿态，道具和界面简化占位。',
+      basis: [metadata.proposalRef, metadata.decisionRef],
+    }));
   }
   return [{ id: 'foundation-design', label: '全局视觉代表稿', method: policy.designImageMethod,
     basis: [metadata.proposalRef, metadata.decisionRef], previous: previousFoundationImage(repo, work) }];

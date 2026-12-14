@@ -7,6 +7,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } f
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { GAME_STACKS } from './constants.mjs';
+import { sketchComparison } from './stage4-sketch-directions.mjs';
 
 const VERSION = '1.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -21,7 +22,7 @@ const activeSummaries = new Map();
 
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
-  'stage4-style-source': '根据用户选择准备一套画面风格方案并送审。',
+  'stage4-style-source': '根据用户选择推荐游戏画法并送审。',
   'stage4-online-reference': '按「卡片按需联网」补充阶段 4 参考，游戏将适用结果整理为可选画法，再重新送审。',
   'v2-online-reference': '按当前草图状态补充参考并重新送审。',
   'v2-use-local-reference': '核对已选本地参考和出稿门禁后继续。',
@@ -156,10 +157,11 @@ function continuationInstruction(entry, work) {
     const [, , kind] = entry.node.split('/');
     if (entry.intent === 'advance' && GAME_STACKS.includes(work.stack)) {
       if (kind === 'global-style') {
-        return '核对 source 引用的风格确认。生成三张低细节草图，只比较颜色效果、场景氛围和适用的角色第一印象。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
+        return '核对 source 引用的画法确认。' + sketchComparison
+          + '分别生成三张低细节草图，逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
       }
       if (kind === 'global-style-sketches') {
-        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以选中草图原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，用 show_app_workshop（review 为 art_review） 送审 global-character-design。没有角色时直接准备 global-visual-baseline 并用 show_app_workshop（review 为 art_review） 送审。';
+        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿，仅从该稿确定配色、光影和氛围。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以选中草图原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，用 show_app_workshop（review 为 art_review） 送审 global-character-design。没有角色时直接准备 global-visual-baseline 并用 show_app_workshop（review 为 art_review） 送审。';
       }
       if (kind === 'global-character-design') {
         return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_app_workshop（review 为 art_review） 送审 global-visual-baseline。';
@@ -192,7 +194,7 @@ function continuationInstruction(entry, work) {
     const basis = entry.payload.context.keywords
       ? '仅把 payload.context.keywords 当作检索词，按「卡片按需联网」搜索公开美术参考，记录实际来源和借鉴点。没有可用结果时说明情况并按文档推理。'
       : '不联网，依据已有参考图和游戏设计文档、技术方案自行推理。';
-    return basis + '形成一套含画法、玩法界面和配色的风格方案，传入 proposalPath 调用 show_app_workshop（review 为 stage4_style_review） 送审，等待确认后再生成草图。';
+    return basis + '仅推荐一种画法并说明项目依据，配色、光影和氛围留到三张草图中探索，传入 proposalPath 调用 show_app_workshop（review 为 stage4_style_review） 送审，等待确认后再生成草图。';
   }
   return ACTION_INSTRUCTIONS[entry.payload?.action] || '按已领取的操作及参数继续处理。';
 }

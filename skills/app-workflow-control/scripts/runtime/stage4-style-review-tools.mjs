@@ -122,7 +122,6 @@ function prepareProposal({ root, work, text }, config) {
   if (!referenceResearch.missing.length) validateVisualResearch(root, proposal);
   const { presets, sha256 } = readCatalog(config);
   const onlineStyles = prepareOnlineStyles(config.kind, proposal.onlineStyles);
-  const { presentations, sha256: presentationCatalogSha256 } = readPresentations(config.kind);
   const { recommendedId, reason, recommendedPresentationId, presentationReason, customDirection } = proposal;
   if (recommendedId !== 'custom' && ![...presets, ...onlineStyles].some(({ id }) => id === recommendedId)) {
     throw new WorkflowError('推荐的视觉风格必须选自预设目录、联网画法或自定义方向');
@@ -130,42 +129,50 @@ function prepareProposal({ root, work, text }, config) {
   if (typeof reason !== 'string' || !reason.trim() || reason.length > 4000) {
     throw new WorkflowError('须提供本次选择该风格的项目理由，最多 4000 字');
   }
+  if ((customDirection !== undefined && (typeof customDirection !== 'string' || !customDirection.trim() || customDirection.length > 2000))
+    || (recommendedId === 'custom' && customDirection === undefined)) {
+    throw new WorkflowError('推荐的自定义方向须填写不超过 2000 字的内容');
+  }
+  const shared = { recommendedId, reason, presets, onlineStyles, referenceResearch,
+    ...(customDirection === undefined ? {} : { customDirectionDraft: customDirection.trim() }) };
+  const basis = { catalogSha256: sha256, gameProjectSha256: work.gameProjectRef?.sha256 ?? null };
+  const styles = [...presets, ...onlineStyles, { id: 'custom', label: '自定义方向' }];
+  // 游戏先锁定画法。避免把未审阅的色板或界面方案通过原始 JSON 带进草图生成依据。
+  if (config.kind === 'game') {
+    const excluded = ['recommendedPresentationId', 'presentationReason', 'recommendedPaletteId', 'paletteReason',
+      'generatedPalettes', 'previewChoice'];
+    if (excluded.some((key) => Object.hasOwn(proposal, key))) {
+      throw new WorkflowError('游戏画法方案只提交画法与理由，请移除承载方式、配色和预览选择，选稿后再确定配色、光影和氛围');
+    }
+    return { ...shared, options: styles, optionLabel: '游戏画法', basis };
+  }
+  const { presentations, sha256: presentationCatalogSha256 } = readPresentations(config.kind);
   if (!presentations.some(({ id }) => id === recommendedPresentationId)) {
     throw new WorkflowError('推荐的承载方式必须选自当前类型预设');
   }
   if (typeof presentationReason !== 'string' || !presentationReason.trim() || presentationReason.length > 4000) {
     throw new WorkflowError('须提供本次承载方式的项目理由，最多 4000 字');
   }
-  if ((customDirection !== undefined && (typeof customDirection !== 'string' || !customDirection.trim() || customDirection.length > 2000))
-    || (recommendedId === 'custom' && customDirection === undefined)) {
-    throw new WorkflowError('推荐的自定义方向须填写不超过 2000 字的内容');
-  }
-  if (config.kind !== 'game' && proposal.previewChoice?.presentationId !== undefined
+  if (proposal.previewChoice?.presentationId !== undefined
     && !presentations.some(({ id }) => id === proposal.previewChoice.presentationId)) {
     throw new WorkflowError('预览承载方式必须选自当前类型预设');
   }
-  const styles = [...presets, ...onlineStyles, { id: 'custom', label: '自定义方向' }];
-  // 游戏由方案推荐字段确定整套内容，旧的预览选择不会覆盖实际方案。
-  const paletteProposal = config.kind === 'game' ? { ...proposal, previewChoice: undefined } : proposal;
-  const { paletteCatalogSha256, ...paletteReview } = prepareStage4Palettes(config.kind, styles, paletteProposal);
+  const { paletteCatalogSha256, ...paletteReview } = prepareStage4Palettes(config.kind, styles, proposal);
   // 一个审阅决定固定三项选择，避免不同轮次的单轴结果被拼接。
   const options = styles.flatMap((style) => presentations.flatMap((presentation) => paletteReview.palettes
     .filter(({ styleId }) => !styleId || styleId === style.id)
     .map((palette) => ({ id: `${style.id}:${presentation.id}:${palette.id}`,
       label: `${style.label} / ${presentation.label} / ${palette.label}` }))));
-  return { recommendedId, reason, presets, onlineStyles, presentations, recommendedPresentationId, presentationReason, referenceResearch,
-    presentationLabel: config.kind === 'game' ? '玩法界面' : '核心任务承载方式',
-    ...(customDirection === undefined ? {} : { customDirectionDraft: customDirection.trim() }), options, ...paletteReview,
-    basis: { catalogSha256: sha256, paletteCatalogSha256, presentationCatalogSha256, gameProjectSha256: work.gameProjectRef?.sha256 ?? null } };
+  return { ...shared, presentations, recommendedPresentationId, presentationReason, presentationLabel: '核心任务承载方式',
+    options, ...paletteReview, basis: { ...basis, paletteCatalogSha256, presentationCatalogSha256 } };
 }
 
-/** 游戏确认只接纳当前方案的完整组合和原样自定义描述。 */
+/** 游戏只允许确认本次推荐的画法，改选时先反馈再送审。 */
 function validateGameSubmission({ decision, selectedId, selectionDetails, variant }) {
   if (decision !== 'APPROVED') return;
-  const expected = [variant.recommendedId, variant.recommendedPresentationId, variant.recommendedPaletteId].join(':');
-  if (selectedId !== expected || (variant.recommendedId === 'custom'
+  if (selectedId !== variant.recommendedId || (variant.recommendedId === 'custom'
     && selectionDetails?.customDirection !== variant.customDirectionDraft)) {
-    throw new WorkflowError('确认内容须与当前完整视觉方案一致，请提交修改意见后调整方案');
+    throw new WorkflowError('确认内容须与当前推荐画法一致，请提交修改意见后调整方案');
   }
 }
 
@@ -197,16 +204,18 @@ const common = {
     recommendedId: variant.recommendedId, reason: variant.reason, reasonHtml: renderWorkshopMarkdown(variant.reason),
     presets: variant.presets.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
     ...(variant.onlineStyles.length ? { onlineStyles: variant.onlineStyles } : {}),
-    palettes: variant.palettes.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
-    recommendedPaletteId: variant.recommendedPaletteId, paletteReason: variant.paletteReason,
-    paletteReasonHtml: renderWorkshopMarkdown(variant.paletteReason),
     referenceResearch: { ...variant.referenceResearch, entries: variant.referenceResearch.entries.map((item) => ({
       ...item, summaryHtml: renderWorkshopMarkdown(item.summary),
     })) },
-    presentationLabel: variant.presentationLabel,
-    presentations: variant.presentations.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
-    recommendedPresentationId: variant.recommendedPresentationId, presentationReason: variant.presentationReason,
-    presentationReasonHtml: renderWorkshopMarkdown(variant.presentationReason),
+    ...(variant.presentations && {
+      presentationLabel: variant.presentationLabel,
+      presentations: variant.presentations.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
+      recommendedPresentationId: variant.recommendedPresentationId, presentationReason: variant.presentationReason,
+      presentationReasonHtml: renderWorkshopMarkdown(variant.presentationReason),
+      palettes: variant.palettes.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
+      recommendedPaletteId: variant.recommendedPaletteId, paletteReason: variant.paletteReason,
+      paletteReasonHtml: renderWorkshopMarkdown(variant.paletteReason),
+    }),
     ...(variant.customDirectionDraft ? { customDirectionDraft: variant.customDirectionDraft } : {}),
     ...(variant.previewChoice ? { previewChoice: variant.previewChoice } : {}) }),
 };
@@ -215,10 +224,10 @@ const common = {
 function styleConfig({ kind, stacks, columns, show, read, submit, ui, tokenDirectory, tokenEnv, stageError }) {
   const config = { ...common, kind, show, read, submit, ui, tokenDirectory, tokenEnv, stageError, columns, rows: 3,
     ...(kind === 'game' && {
-      description: '已有参考时直接传 proposalPath。需用户明确来源时才省略 proposalPath，让用户选择关键词搜索或按文档推理。收到选择后再传 proposalPath 审阅整套画法、玩法界面和配色。',
+      description: '已有参考时直接传 proposalPath。需用户明确来源时才省略 proposalPath，让用户选择关键词搜索或按文档推理。收到选择后再传 proposalPath 只审阅游戏画法。确认后在同一场景探索三种不同的配色、光影和氛围组合。',
       /** 前置选择只用于卡片交接，不签发可提交风格确认的审阅凭据。 */
       beforeProposal: (projectPath, workItemPath) => ({
-        projectPath, workItemPath, title: '确定风格 · 参考来源', reviewKind: 'global-style', styleSourceChoice: true,
+        projectPath, workItemPath, title: '确认画法 · 参考来源', reviewKind: 'global-style', styleSourceChoice: true,
         decision: 'PENDING', token: randomBytes(24).toString('hex'),
       }),
     }),
@@ -272,9 +281,9 @@ export function callStage4StyleReviewTool(repo, name, args, signal) {
   return result instanceof Promise ? result.then(presentSelection) : presentSelection(result);
 }
 
-/** 卡片和出稿门禁读取三项实际选择，确认记录仍绑定整组选择。 */
+/** 游戏直接传递画法 ID，非游戏应用再拆分已确认的三项选择。 */
 function presentSelection(result) {
-  if (!result.selectedId) return result;
+  if (!result.selectedId || !result.presentations) return result;
   const [selectedId, selectedPresentationId, selectedPaletteId] = result.selectedId.split(':');
   return { ...result, selectedId, selectedPresentationId, selectedPaletteId };
 }
@@ -293,11 +302,17 @@ export function checkStage4StyleDraft({ repo, workItem, proposalPath }) {
   const config = configs.find(({ acceptsWork }) => acceptsWork(work));
   if (!config) throw new WorkflowError('当前基础工程没有全局视觉风格审阅');
   const review = callStage4StyleReviewTool(repo, config.read, { workItemPath: workItem, proposalPath });
-  if (review.decision !== 'APPROVED') throw new WorkflowError('当前风格、承载方式和配色未获确认，请先打开阶段 4 审阅卡片');
+  if (review.decision !== 'APPROVED') {
+    throw new WorkflowError(config.kind === 'game' ? '当前画法未获确认，请先打开阶段 4 审阅卡片'
+      : '当前风格、承载方式和配色未获确认，请先打开阶段 4 审阅卡片');
+  }
   return { status: 'PASS', changed: false,
     metadata: { style: review.selectedId === 'custom'
       ? { id: 'custom', label: '自定义方向', description: review.selectionDetails.customDirection }
       : selectedPreset([...review.presets, ...(review.onlineStyles ?? [])], review.selectedId),
-    presentation: selectedPreset(review.presentations, review.selectedPresentationId),
-    palette: selectedPreset(review.palettes, review.selectedPaletteId), proposalRef: review.reviewRef, decisionRef: review.decisionRef } };
+    ...(config.kind === 'app' && {
+      presentation: selectedPreset(review.presentations, review.selectedPresentationId),
+      palette: selectedPreset(review.palettes, review.selectedPaletteId),
+    }),
+    proposalRef: review.reviewRef, decisionRef: review.decisionRef } };
 }

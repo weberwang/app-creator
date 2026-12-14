@@ -132,7 +132,7 @@
 | E02 | 游戏存在多个显示层 | 修正 | 固定层级适用于从零游戏及明确采用相应模板的项目。既有其他工程先核实真实层级与职责。 | [查看判定](../skills/app-creator-workflow/references/game-architecture.md#game-display-layer-ownership) |
 | E03 | 纯服务、脚本或任务队列 | 保留 | 无界面任务检查真实启动及退出，不引入虚构视图。 | [查看判定](../skills/app-creator-workflow/references/decision-e.md#decision-e03) |
 | E04 | 产品需要全局视觉方向 | 修正 | 缺材料可预审。冻结前四部分均须有可追溯分析或有效复用依据，标为缺失不能直接通过。 | [查看判定](../skills/app-creator-workflow/references/decision-e.md#decision-e04) |
-| E05 | 游戏确定全局风格 | 补充 | 先确认画法、玩法界面和色板整套方案，再从三份草图中选定方向。 | [查看判定](../skills/app-creator-workflow/references/decision-e.md#decision-e05) |
+| E05 | 游戏确定全局风格 | 补充 | 先确认画法，再比较三张草图的配色、光影和氛围，以选中稿确定视觉方向。 | [查看判定](../skills/app-creator-workflow/references/decision-e.md#decision-e05) |
 | E06 | 应用确定全局风格 | 保留 | 代表稿确定共用视觉规则，具体构图留给模块。 | [查看判定](../skills/app-creator-workflow/references/decision-e.md#decision-e06) |
 | E07 | 修改某模块视觉 | 保留 | 先区分局部稿与全局基线，再选择返修入口。 | [查看判定](../skills/app-creator-workflow/references/decision-e.md#decision-e07) |
 | E08 | 后续对象引用基础工程 | 补充 | 同时引用视觉和共享数据时才要求两者指向同一基础工程，不能要求每项都填两种引用。 | [查看判定](../skills/app-creator-workflow/references/decision-e.md#decision-e08) · [全局校验](../skills/app-workflow-control/scripts/runtime/foundation-data.mjs) assertModuleGlobalData |

@@ -11,7 +11,7 @@
 | V1 | 玩法负责人交接权威状态、事件与命令。3D 世界按需进行[空间验证](readable-functional-prototype.md)，2D 在平面布局和正式工程里接通代表路径。能复验的输入与结果留给 V5。 |
 | V2–V3 | 策划、关卡、界面与美术按已稳定的依据并行。UI 先确定所需状态和交互，正式绑定消费玩法的公开入口。显式安排资产规格、实际消费者、触发、锚点和适用碰撞。 |
 | V4 | 正式素材按现有风险规则制作和试接，高风险首件通过后放行依赖批次。已选择付费且能回读供应商任务时，沿用[生成回执](../../app-asset-workflow/references/generation-receipts.md)恢复查单或取回。共享依据改动时，按[资产来源与消费者](../../app-asset-workflow/references/asset-provenance.md)核对受影响的派生项。 |
-| V5 | 从当前正式入口以相同或可解释的等效初始状态重跑 V1 路径，再验证新资源和适用异常。Web 适用时按[隔离试玩](../../app-quality-review/references/web-playtest.md)复用项目预览和真实输入。 |
+| V5 | 从当前正式入口以相同或可解释的等效初始状态重跑 V1 路径，再验证新资源和适用异常。完整游戏或关键体验重做时，按[正式内容试玩](../../app-domain-toolkit/references/complete-game-experience.md#formal-content-playtest)用接近成品质量的代表切片验证规则、操控、内容及适用音画的组合体验。Web 适用时按[隔离试玩](../../app-quality-review/references/web-playtest.md)复用项目预览和真实输入。 |
 
 主代理在已有实施包记录每个单元的目标、允许写入路径、前置产物和验收命令。共享玩法状态、正式场景和配置各有唯一写入者。按实际依赖安排批次，前置与消费者不能放在同一可提交批次。无需等待素材才能验证的规则可先实施，确认后的正式资产继续通过本栈导入及既有人工审阅。
 

@@ -94,7 +94,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     }[work.stageId] : undefined;
   const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
-    ? '首次确定风格默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 将画法、玩法界面和配色组成一套全局视觉推荐。'
+    ? '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，选稿后定稿。'
     : undefined;
   const composition = [];
   const composingModule = needsModuleComposition(work);

@@ -134,11 +134,11 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   assert.equal(progress.hidden, false);
   const steps = progress.children[1].children;
   assert.deepEqual(steps.map((item) => item.children[0].textContent),
-    ['确定风格', '生成三张风格草图', '塑造游戏角色']);
+    ['确认画法', '探索三种配色与光影', '塑造游戏角色']);
   assert.deepEqual(steps.map((item) => item.children[1].textContent),
     ['已完成', '进行中', '不适用']);
   assert.equal(instance.getNode('visual-checks').hidden, false);
-  assert.match(instance.getNode('visual-checks').textContent, /只看颜色效果和场景氛围/u);
+  assert.match(instance.getNode('visual-checks').textContent, /比较配色、光影和氛围/u);
   assert.doesNotMatch(instance.getNode('visual-checks').textContent, /角色|图标|数值/u);
   instance.getNode('selection').dispatch('change');
   assert.equal(instance.getNode('approve').textContent, '确认审阅');
@@ -148,7 +148,7 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
 
   const revision = await panel();
   await open(revision, sample({ stage: '4', kind: 'global-style-sketches', hasCharacters: true }));
-  assert.match(revision.getNode('visual-checks').textContent, /只看颜色效果.*场景氛围.*角色.*第一印象.*直接填写修改意见/u);
+  assert.match(revision.getNode('visual-checks').textContent, /比较配色、光影、氛围.*角色.*第一印象.*直接填写修改意见/u);
   revision.getNode('item-nav').children[1].dispatch('click');
   revision.getNode('selection').dispatch('change');
   revision.getNode('feedback').value = '调整画面的色彩';

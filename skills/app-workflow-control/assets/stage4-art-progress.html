@@ -10,7 +10,7 @@
   /** 图稿返修留在原步骤，由当前卡片和决定标识三步进度。 */
   function renderStage4ArtProgress(container, phase, decision, hasCharacters) {
     if (!phase) { container.hidden = true; return; }
-    const labels = ['确定风格', '生成三张风格草图', '塑造游戏角色'];
+    const labels = ['确认画法', '探索三种配色与光影', '塑造游戏角色'];
     const current = phase === 'style' ? 0 : phase === 'sketches' ? 1 : 2;
     const approved = decision === 'APPROVED';
     const title = document.createElement('h2');

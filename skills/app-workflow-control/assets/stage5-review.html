@@ -341,7 +341,7 @@
       elements.visualChecks.textContent = snapshot.kind === 'global-character-design'
         ? '请对照游戏文档核对角色是否齐全、全身是否完整可见，检查各图的画风是否与已确认的草图一致。可直接填写角色名称和修改意见。'
         : snapshot.kind === 'global-style-sketches'
-          ? (snapshot.hasCharacters ? '只看颜色效果、场景氛围和角色给你的第一印象。' : '只看颜色效果和场景氛围。')
+          ? (snapshot.hasCharacters ? '同一画法、场景和镜头下，比较配色、光影、氛围和角色给你的第一印象，选中后定稿。' : '同一画法、场景和镜头下，比较配色、光影和氛围，选中后定稿。')
             + '选中草图后可直接填写修改意见，满意后确认。'
           : '请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。';
       elements.imageRetry.hidden = true;

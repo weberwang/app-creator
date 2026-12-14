@@ -205,11 +205,12 @@ function canHandoffResearch(view, instruction, context, snapshot) {
   }
   const online = context.action === 'stage4-online-reference'
     && instruction === '请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。';
-  // 游戏配色随整套方案反馈修订，只有 App 卡可以单独生成候选。
+  // 游戏在三张草图里探索配色，只有 App 卡可以单独生成色板。
   const palette = view === 'stage4-app-style-review.html' && context.action === undefined
     && instruction === '请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_app_workshop（review 为 stage4_app_style_review） 在当前对话重新打开卡片。';
   const fields = ['action', 'projectPath', 'workItemPath', 'proposalPath', 'proposalSha256',
-    'styleId', 'presentationId', 'paletteId', 'customDirection'];
+    'styleId', 'customDirection'];
+  if (view === 'stage4-app-style-review.html') fields.push('presentationId', 'paletteId');
   return (online || palette) && context.projectPath === snapshot.projectPath && context.workItemPath === snapshot.workItemPath
     && context.proposalPath === snapshot.reviewRef?.path && context.proposalSha256 === snapshot.reviewRef?.sha256
     && Object.entries(context).every(([key, value]) => fields.includes(key) && typeof value === 'string');

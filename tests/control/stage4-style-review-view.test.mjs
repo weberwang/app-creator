@@ -140,17 +140,19 @@ test('非游戏卡拒绝风格来源选择快照', async () => {
   assert.match(instance.getNode('connection').textContent, /无法读取风格方案/);
 });
 
-test('游戏展示确定的整套方案并直接确认，忽略旧的预览选择', async () => {
+test('游戏仅展示和确认画法，不依赖界面或配色字段', async () => {
   const shell = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8');
   assert.match(shell, /\.style-image\.game-style-image\s*\{[^}]*width:\s*min\(220px,\s*100%\)/);
   const instance = await panel();
-  const state = sample({ previewChoice: { styleId: 'style-6', presentationId: 'board', paletteId: 'palette-2' } });
+  const state = sample();
+  for (const field of ['presentationLabel', 'presentationReason', 'recommendedPresentationId', 'presentations',
+    'recommendedPaletteId', 'paletteReason', 'palettes']) delete state[field];
   await open(instance, state);
   assert.equal(instance.getNode('game-plan').hidden, false);
   const progress = instance.getNode('stage4-art-progress');
   assert.equal(progress.hidden, false);
   assert.deepEqual(progress.children[1].children.map((item) => item.children[0].textContent),
-    ['确定风格', '生成三张风格草图', '塑造游戏角色']);
+    ['确认画法', '探索三种配色与光影', '塑造游戏角色']);
   assert.equal(progress.children[1].children[0].children[1].textContent, '进行中');
   assert.equal(progress.children[1].children[2].children[1].textContent, '有角色时进行');
   assert.equal(instance.getNode('group-panel').hidden, true);
@@ -161,18 +163,14 @@ test('游戏展示确定的整套方案并直接确认，忽略旧的预览选�
   assert.equal(instance.getNode('palette-grid').children.length, 0);
   assert.equal(instance.getNode('presentation-options').children.length, 0);
   assert.equal(instance.getNode('game-style').textContent, '风格 2');
-  assert.equal(instance.getNode('game-presentation').textContent, '世界交互');
-  assert.equal(instance.getNode('game-palette').textContent, '柔和色');
-  assert.equal(instance.getNode('game-colors').children.length, 6);
-  assert.equal(instance.getNode('game-colors').children[0].textContent, '背景 #112233');
   assert.equal(instance.getNode('game-style-image').style.backgroundPosition, '66.66666666666667% 0%');
   instance.getNode('custom-style').dispatch('change');
   instance.getNode('random-palette').dispatch('click');
   instance.getNode('approve').dispatch('click');
   const submitted = instance.current();
-  assert.equal(submitted.params.arguments.selectedId, 'style-2:world:palette-1');
+  assert.equal(submitted.params.arguments.selectedId, 'style-2');
   await instance.deliver({ id: submitted.id, result: { structuredContent: {
-    ...state, decision: 'APPROVED', selectedId: 'style-2', selectedPresentationId: 'world', selectedPaletteId: 'palette-1',
+    ...state, decision: 'APPROVED', selectedId: 'style-2',
     decisionRef: { path: 'reviews/style.json', sha256: 'c'.repeat(64) },
   } } });
   assert.match(instance.getNode('status').textContent, /已确认/);
@@ -190,7 +188,7 @@ test('游戏自定义风格直接展示方案原文并绑定确认', async () =>
   assert.equal(instance.getNode('approve').textContent, '确认审阅');
   instance.getNode('approve').dispatch('click');
   const sent = instance.current().params.arguments;
-  assert.equal(sent.selectedId, 'custom:world:palette-1');
+  assert.equal(sent.selectedId, 'custom');
   assert.equal(sent.selectionDetails.customDirection, '纸艺拼贴与墨色轮廓');
 });
 
@@ -237,7 +235,7 @@ test('用户主动补查才发送联网请求，失败后可以重试', async ()
   assert.equal(first.method, 'ui/message');
   assert.match(first.params.content[0].text, /卡片按需联网.*stage4-online-reference/);
   assert.match(first.params.content[0].text, /"proposalSha256":"a{64}"/);
-  assert.match(first.params.content[0].text, /"presentationId":"world"/);
+  assert.doesNotMatch(first.params.content[0].text, /"(?:presentationId|paletteId)"/);
   assert.match(first.params.content[0].text, /"styleId":"style-2"/);
   assert.doesNotMatch(first.params.content[0].text, /b{32}/);
   await instance.deliver({ id: first.id, error: { message: '暂时无法连接' } });
@@ -314,7 +312,6 @@ test('无令牌重开已确认卡片，并保持已选风格', async () => {
   }));
   assert.equal(instance.getNode('game-style').textContent, '风格 11');
   assert.equal(instance.getNode('approve').disabled, false);
-  assert.equal(instance.getNode('game-palette').textContent, '明快色');
   assert.equal(instance.getNode('random-palette').disabled, true);
   instance.getNode('approve').dispatch('click');
   assert.match(instance.current().params.content[0].text, /审阅《推荐游戏美术方向》已确认/);
@@ -416,15 +413,18 @@ test('本机编辑器使用浏览器打开风格参考', async () => {
 });
 
 test('拒绝无效色值和跨风格已确认配色', async () => {
-  const base = sample();
-  const malformed = await panel();
+  const view = { columns: 3, rows: 3, atlasDataUrl: 'data:image/webp;base64,BAUG', submitTool: 'submit_stage4_app_style_review' };
+  const presets = Array.from({ length: 9 }, (_, index) => ({ id: `style-${index}`, label: `风格 ${index}`,
+    description: `视觉特征 ${index}`, column: index % 3, row: Math.floor(index / 3) }));
+  const base = sample({ presentationLabel: '核心任务承载方式', presets });
+  const malformed = await panel(view);
   const invalidColors = { ...base.palettes[0], colors: { ...base.palettes[0].colors, primary: 'red' } };
-  await open(malformed, sample({ palettes: [invalidColors] }));
+  await open(malformed, { ...base, palettes: [invalidColors] });
   assert.match(malformed.getNode('connection').textContent, /无法读取风格方案/);
-  const mismatch = await panel();
+  const mismatch = await panel(view);
   const candidate = { ...base.palettes[1], styleId: 'style-6' };
-  await open(mismatch, sample({ decision: 'APPROVED', selectedId: 'style-5', selectedPaletteId: 'palette-2',
-    palettes: [base.palettes[0], candidate], decisionRef: { path: 'reviews/style.json', sha256: 'c'.repeat(64) } }));
+  await open(mismatch, { ...base, decision: 'APPROVED', selectedId: 'style-5', selectedPaletteId: 'palette-2',
+    palettes: [base.palettes[0], candidate], decisionRef: { path: 'reviews/style.json', sha256: 'c'.repeat(64) } });
   assert.match(mismatch.getNode('connection').textContent, /无法读取风格方案/);
 });
 

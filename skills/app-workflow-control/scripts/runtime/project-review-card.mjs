@@ -35,7 +35,7 @@ const PROJECT_REVIEW_SLOTS = [
   ...Object.entries(PRODUCT_REVIEW_TITLES).map(([kind, title]) => ({ stage: 2, directory: 'stage2-reviews', prefix: `${kind}-`, title, kind })),
   { stage: 2, directory: 'stage2-reviews', prefix: 'core-loop-', title: '核心循环试玩', kind: 'core-loop' },
   { stage: 3, directory: 'stage3-reviews', prefix: 'technical-plan-', title: '技术方案', kind: 'technical-plan' },
-  { stage: 4, directory: FOUNDATION_STYLE_REVIEW_DIRECTORY, prefix: 'global-style-', title: '全局视觉风格、承载方式与配色', kind: 'global-style' },
+  { stage: 4, directory: FOUNDATION_STYLE_REVIEW_DIRECTORY, prefix: 'global-style-', title: '全局视觉方向', kind: 'global-style' },
 ];
 
 /** 末项只使用同一份产品文档中仍有效且已通过的逐项决定。 */

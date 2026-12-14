@@ -67,10 +67,9 @@ export function prepareStage4Palettes(kind, styles, proposal) {
     return { ...palette, styleId: entry.styleId };
   });
   const palettes = [...presets, ...generated];
-  // 游戏可直接推荐已生成的配色，且该配色须属于当前画面风格。
-  const recommended = palettes.find(({ id }) => id === recommendedPaletteId);
-  if (!recommended || (recommended.styleId && (kind !== 'game' || recommended.styleId !== proposal.recommendedId))) {
-    throw new WorkflowError('推荐配色必须选自当前类型的预设或绑定当前游戏风格的生成配色');
+  // 非游戏应用的推荐来自预设，新增配色由用户在预览中选择。
+  if (!presets.some(({ id }) => id === recommendedPaletteId)) {
+    throw new WorkflowError('推荐配色必须选自当前类型的预设');
   }
   const ids = new Set(palettes.map(({ id }) => id));
   const combinations = new Set(palettes.map(({ colors }) => Object.values(colors).join(',')));

@@ -25,9 +25,6 @@
     .recommendation > div { margin-top: 4px; }
     .game-plan { display: grid; gap: 12px; }
     .style-image.game-style-image { display: block; width: min(220px, 100%); margin-top: 10px; }
-    .game-colors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .game-color { display: grid; gap: 4px; font-size: .8rem; }
-    .game-color::before { content: ''; height: 24px; border: 1px solid var(--line); border-radius: 4px; background: var(--color); }
     .research { margin: 16px 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
     .research summary, .revision summary { cursor: pointer; font-weight: 600; }
     .research-list { padding-left: 22px; overflow-wrap: anywhere; }
@@ -122,9 +119,8 @@
         <div class="actions"><button id="research-online" type="button">联网补充参考</button></div>
       </details>
       <div id="game-plan" class="game-plan" hidden>
-        <section class="recommendation"><h2>画面风格</h2><strong id="game-style"></strong><div id="game-style-description"></div><span id="game-style-image" class="style-image game-style-image" aria-hidden="true"></span><div id="game-style-reason"></div><div id="game-style-references"></div></section>
-        <section class="recommendation"><h2>玩法界面</h2><strong id="game-presentation"></strong><div id="game-presentation-description"></div><div id="game-presentation-reason"></div></section>
-        <section class="recommendation"><h2>配色</h2><strong id="game-palette"></strong><div id="game-palette-description"></div><div id="game-palette-reason"></div><div id="game-colors" class="game-colors"></div></section>
+        <section class="recommendation"><h2>推荐画法</h2><strong id="game-style"></strong><div id="game-style-description"></div><span id="game-style-image" class="style-image game-style-image" aria-hidden="true"></span><div id="game-style-reason"></div><div id="game-style-references"></div></section>
+        <p>本次只确认画法。随后用同一场景和镜头对比三种配色、光影和氛围组合，选中草图后再确定用色与光影。</p>
       </div>
       <div id="group-tabs" aria-label="视觉方案分类"></div>
       <div id="group-panel">
@@ -226,10 +222,7 @@
       gamePlan: document.getElementById('game-plan'), gameStyle: document.getElementById('game-style'),
       gameStyleDescription: document.getElementById('game-style-description'), gameStyleImage: document.getElementById('game-style-image'),
       gameStyleReferences: document.getElementById('game-style-references'),
-      gameStyleReason: document.getElementById('game-style-reason'), gamePresentation: document.getElementById('game-presentation'),
-      gamePresentationDescription: document.getElementById('game-presentation-description'), gamePresentationReason: document.getElementById('game-presentation-reason'),
-      gamePalette: document.getElementById('game-palette'), gamePaletteDescription: document.getElementById('game-palette-description'),
-      gamePaletteReason: document.getElementById('game-palette-reason'), gameColors: document.getElementById('game-colors'),
+      gameStyleReason: document.getElementById('game-style-reason'),
       groupTabs: document.getElementById('group-tabs'), groupPanel: document.getElementById('group-panel'),
     };
     const pendingCalls = new Map();
@@ -331,7 +324,6 @@
         || typeof value.reason !== 'string' || !value.reason.trim() || !validRef(value.reviewRef)
         || typeof value.projectPath !== 'string' || !value.projectPath.trim()
         || typeof value.workItemPath !== 'string' || !value.workItemPath.trim()
-        || typeof value.paletteReason !== 'string' || !value.paletteReason.trim()
         || !['PENDING', 'APPROVED', 'REJECTED'].includes(value.decision)
         || (value.decision === 'PENDING' && typeof value.token !== 'string')
         || (value.decision !== 'PENDING' && !validRef(value.decisionRef))
@@ -361,7 +353,19 @@
       }
       ids.add('custom');
       if (ids.size !== value.presets.length + onlineStyles.length + 1 || cells.size !== value.presets.length || !ids.has(value.recommendedId)
-        || !Array.isArray(value.palettes) || !value.palettes.length) return false;
+        || (value.customDirectionDraft !== undefined && (typeof value.customDirectionDraft !== 'string' || value.customDirectionDraft.length > 2000))) return false;
+      const research = value.referenceResearch;
+      if (!research || !Array.isArray(research.entries) || !Array.isArray(research.missing)
+        || research.entries.some((item) => typeof item?.label !== 'string' || !item.label.trim()
+          || typeof item.summary !== 'string' || !item.summary.trim()
+          || (item.source !== undefined && typeof item.source !== 'string'))
+        || research.missing.some((item) => typeof item !== 'string' || !item.trim())) return false;
+      // 游戏仅确认画法，非游戏继续校验承载方式及配色。
+      if (isGame) return value.decision !== 'APPROVED' || (ids.has(value.selectedId)
+        && (value.selectedId !== 'custom' || (typeof value.selectionDetails?.customDirection === 'string'
+          && Boolean(value.selectionDetails.customDirection.trim()) && value.selectionDetails.customDirection.length <= 2000)));
+      if (!Array.isArray(value.palettes) || !value.palettes.length
+        || typeof value.paletteReason !== 'string' || !value.paletteReason.trim()) return false;
       if (value.presentationLabel !== (view.columns === 4 ? '玩法界面' : '核心任务承载方式')
         || typeof value.presentationReason !== 'string' || !value.presentationReason.trim()
         || !Array.isArray(value.presentations) || !value.presentations.length) return false;
@@ -372,14 +376,7 @@
           || typeof item.description !== 'string' || !item.description.trim()) return false;
         presentationIds.add(item.id);
       }
-      if (presentationIds.size !== value.presentations.length || !presentationIds.has(value.recommendedPresentationId)
-        || (value.customDirectionDraft !== undefined && (typeof value.customDirectionDraft !== 'string' || value.customDirectionDraft.length > 2000))) return false;
-      const research = value.referenceResearch;
-      if (!research || !Array.isArray(research.entries) || !Array.isArray(research.missing)
-        || research.entries.some((item) => typeof item?.label !== 'string' || !item.label.trim()
-          || typeof item.summary !== 'string' || !item.summary.trim()
-          || (item.source !== undefined && typeof item.source !== 'string'))
-        || research.missing.some((item) => typeof item !== 'string' || !item.trim())) return false;
+      if (presentationIds.size !== value.presentations.length || !presentationIds.has(value.recommendedPresentationId)) return false;
       const paletteIds = new Set();
       for (const palette of value.palettes) {
         if (!palette || typeof palette.id !== 'string' || !palette.id.trim() || palette.id.includes(':')
@@ -402,15 +399,11 @@
           && Boolean(value.selectionDetails.customDirection.trim()) && value.selectionDetails.customDirection.length <= 2000)));
     }
 
-    /** 游戏整套方案只展示当前确定的内容，色值按职责列出供用户审阅。 */
+    /** 游戏首卡展示当前推荐画法和依据。 */
     function renderGamePlan() {
       const style = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])].find((item) => item.id === selectedId);
-      const presentation = snapshot.presentations.find((item) => item.id === selectedPresentationId);
-      const palette = snapshot.palettes.find((item) => item.id === selectedPaletteId);
       // 旧版已确认的选择可能和原推荐不同，不显示对应不上的推荐理由。
       elements.gameStyleReason.hidden = selectedId !== snapshot.recommendedId;
-      elements.gamePresentationReason.hidden = selectedPresentationId !== snapshot.recommendedPresentationId;
-      elements.gamePaletteReason.hidden = selectedPaletteId !== snapshot.recommendedPaletteId;
       elements.gameStyle.textContent = style?.label || '自定义方向';
       renderWorkshopReviewMarkdown(elements.gameStyleDescription, style?.descriptionHtml, style?.description || elements.customDirection.value);
       renderWorkshopReviewMarkdown(elements.gameStyleReason, snapshot.reasonHtml, snapshot.reason);
@@ -443,19 +436,6 @@
         elements.gameStyleImage.style.backgroundSize = `${view.columns * 100}% ${view.rows * 100}%`;
         elements.gameStyleImage.style.backgroundPosition = `${style.column * 100 / (view.columns - 1)}% ${style.row * 100 / (view.rows - 1)}%`;
       }
-      elements.gamePresentation.textContent = presentation.label;
-      renderWorkshopReviewMarkdown(elements.gamePresentationDescription, presentation.descriptionHtml, presentation.description);
-      renderWorkshopReviewMarkdown(elements.gamePresentationReason, snapshot.presentationReasonHtml, snapshot.presentationReason);
-      elements.gamePalette.textContent = palette.label;
-      renderWorkshopReviewMarkdown(elements.gamePaletteDescription, palette.descriptionHtml, palette.description);
-      renderWorkshopReviewMarkdown(elements.gamePaletteReason, snapshot.paletteReasonHtml, snapshot.paletteReason);
-      elements.gameColors.replaceChildren(...Object.entries({ background: '背景', surface: '面板', text: '文字', primary: '主色', onPrimary: '主色文字', accent: '强调' }).map(([key, label]) => {
-        const swatch = document.createElement('span');
-        swatch.className = 'game-color';
-        swatch.style.setProperty('--color', palette.colors[key]);
-        swatch.textContent = `${label} ${palette.colors[key]}`;
-        return swatch;
-      }));
     }
 
     /** 渲染已选状态，用户提交后锁定输入并开放主动交接。 */
@@ -468,12 +448,14 @@
       elements.recommended.textContent = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])]
         .find((preset) => preset.id === snapshot.recommendedId)?.label || '自定义方向';
       renderWorkshopReviewMarkdown(elements.reason, snapshot.reasonHtml, snapshot.reason);
-      elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
-      renderWorkshopReviewMarkdown(elements.paletteReason, snapshot.paletteReasonHtml, snapshot.paletteReason);
-      elements.status.textContent = snapshot.decision === 'APPROVED' ? '视觉方向、承载方式和配色已确认。'
-        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : isGame ? '请审阅画面风格、玩法界面和配色。' : '请选择视觉方向、承载方式和配色并确认。';
-      const editableIds = new Set(snapshot.palettes.filter((palette) => !isGame && isEditablePalette(palette)).map(({ id }) => `palette:${id}`));
-      const active = snapshot.palettes.find(({ id }) => `palette:${id}` === activeEditId && editableIds.has(activeEditId));
+      if (!isGame) {
+        elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
+        renderWorkshopReviewMarkdown(elements.paletteReason, snapshot.paletteReasonHtml, snapshot.paletteReason);
+      }
+      elements.status.textContent = snapshot.decision === 'APPROVED' ? (isGame ? '画法已确认。' : '视觉方向、承载方式和配色已确认。')
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : isGame ? '请审阅画法，随后比较配色、光影与氛围。' : '请选择视觉方向、承载方式和配色并确认。';
+      const editableIds = new Set((snapshot.palettes ?? []).filter((palette) => !isGame && isEditablePalette(palette)).map(({ id }) => `palette:${id}`));
+      const active = (snapshot.palettes ?? []).find(({ id }) => `palette:${id}` === activeEditId && editableIds.has(activeEditId));
       const tabReview = snapshot.tabReview && {
         ...snapshot.tabReview,
         edits: (snapshot.tabReview.edits || []).filter(({ id }) => editableIds.has(id)),
@@ -483,10 +465,12 @@
       elements.researchOnline.textContent = '联网补充参考';
       elements.randomPalette.textContent = '随机配色';
       elements.styleLegend.textContent = `选择${styleLabel}`;
-      elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
-      elements.recommendedPresentation.textContent = `推荐：${snapshot.presentations.find((item) => item.id === snapshot.recommendedPresentationId).label}`;
-      renderWorkshopReviewMarkdown(elements.presentationReason, snapshot.presentationReasonHtml, snapshot.presentationReason);
-      groupTabs.render([{ id: 'style', label: styleLabel }, { id: 'presentation', label: snapshot.presentationLabel }, { id: 'palette', label: '配色方案' }], activeGroup);
+      if (!isGame) {
+        elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
+        elements.recommendedPresentation.textContent = `推荐：${snapshot.presentations.find((item) => item.id === snapshot.recommendedPresentationId).label}`;
+        renderWorkshopReviewMarkdown(elements.presentationReason, snapshot.presentationReasonHtml, snapshot.presentationReason);
+        groupTabs.render([{ id: 'style', label: styleLabel }, { id: 'presentation', label: snapshot.presentationLabel }, { id: 'palette', label: '配色方案' }], activeGroup);
+      }
       elements.styleGroup.hidden = activeGroup !== 'style';
       elements.presentationGroup.hidden = activeGroup !== 'presentation';
       elements.paletteGroup.hidden = activeGroup !== 'palette';
@@ -497,9 +481,11 @@
       elements.summaryStyleTitle.textContent = styleLabel;
       elements.summaryStyle.textContent = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])].find(({ id }) => id === selectedId)?.label
         || (selectedId === 'custom' ? '自定义方向' : '待选择');
-      elements.summaryPresentationTitle.textContent = snapshot.presentationLabel;
-      elements.summaryPresentation.textContent = snapshot.presentations.find(({ id }) => id === selectedPresentationId)?.label || '待选择';
-      elements.summaryPalette.textContent = snapshot.palettes.find(({ id }) => id === selectedPaletteId)?.label || '待选择';
+      if (!isGame) {
+        elements.summaryPresentationTitle.textContent = snapshot.presentationLabel;
+        elements.summaryPresentation.textContent = snapshot.presentations.find(({ id }) => id === selectedPresentationId)?.label || '待选择';
+        elements.summaryPalette.textContent = snapshot.palettes.find(({ id }) => id === selectedPaletteId)?.label || '待选择';
+      }
       elements.gamePlan.hidden = !isGame;
       renderStage4ArtProgress(document.getElementById('stage4-art-progress'), isGame ? 'style' : null, snapshot.decision);
       elements.reviewSelection.hidden = isGame;
@@ -517,7 +503,7 @@
       // 已保存决定时同一按钮只重试交接，避免重复提交。
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : waiting || tabEdits.pending()
-        || (!hasSavedEdits && (!selectedId || !selectedPresentationId || !selectedPaletteId || customMissing || researchMissing)));
+        || (!hasSavedEdits && (!selectedId || (!isGame && (!selectedPresentationId || !selectedPaletteId)) || customMissing || researchMissing)));
       elements.randomPalette.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits || customMissing;
       elements.researchOnline.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits;
       elements.customStyle.disabled = busy || complete;
@@ -816,7 +802,7 @@
       const savedFeedback = isGame ? '' : tabEdits.feedback();
       const feedback = [elements.feedback.value.trim(), savedFeedback, window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
       if (decision === 'APPROVED' && (feedback || snapshot.referenceResearch.missing.length
-        || !selectedId || !selectedPresentationId || !selectedPaletteId
+        || !selectedId || (!isGame && (!selectedPresentationId || !selectedPaletteId))
         || (selectedId === 'custom' && !elements.customDirection.value.trim()))) return;
       if (decision === 'REJECTED' && !feedback) return;
       busy = true;
@@ -827,7 +813,7 @@
         const result = await request('tools/call', {
           name: view.submitTool,
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
-            ...(decision === 'APPROVED' ? { selectedId: `${selectedId}:${selectedPresentationId}:${selectedPaletteId}`,
+            ...(decision === 'APPROVED' ? { selectedId: isGame ? selectedId : `${selectedId}:${selectedPresentationId}:${selectedPaletteId}`,
               ...(selectedId === 'custom' ? { selectionDetails: { customDirection: elements.customDirection.value.trim() } } : {}) } : {}) },
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
@@ -844,12 +830,12 @@
           && JSON.stringify(next.referenceResearch) === JSON.stringify(snapshot.referenceResearch)
           && next.presentationLabel === snapshot.presentationLabel && next.presentationReason === snapshot.presentationReason
           && next.recommendedPresentationId === snapshot.recommendedPresentationId
-          && (decision !== 'APPROVED' || (next.selectedId === selectedId && next.selectedPaletteId === selectedPaletteId
-            && next.selectedPresentationId === selectedPresentationId
+          && (decision !== 'APPROVED' || (next.selectedId === selectedId
+            && (isGame || (next.selectedPaletteId === selectedPaletteId && next.selectedPresentationId === selectedPresentationId))
             && (selectedId !== 'custom' || next.selectionDetails?.customDirection === elements.customDirection.value.trim())));
         if (!matches) throw new Error('服务返回的审阅结果与当前方案不一致。');
         snapshot = next;
-        elements.notice.textContent = decision === 'APPROVED' ? '已保存视觉方向、承载方式和配色确认。' : '已保存修改意见。';
+        elements.notice.textContent = decision === 'APPROVED' ? (isGame ? '已保存画法确认。' : '已保存视觉方向、承载方式和配色确认。') : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
         elements.notice.classList.toggle('error', true);
@@ -872,7 +858,7 @@
         if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const context = { projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
           proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
-          styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
+          styleId: selectedId, ...(!isGame ? { presentationId: selectedPresentationId, paletteId: selectedPaletteId } : {}),
           ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
         const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_app_workshop（review 为 stage4_app_style_review） 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
@@ -900,7 +886,7 @@
         if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const context = { action: 'stage4-online-reference', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
           proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
-          styleId: selectedId, presentationId: selectedPresentationId, paletteId: selectedPaletteId,
+          styleId: selectedId, ...(!isGame ? { presentationId: selectedPresentationId, paletteId: selectedPaletteId } : {}),
           ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
         const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${JSON.stringify(context)}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -30,7 +30,7 @@ test('全局视觉推荐仅提示仍在准备方案的标准游戏基础工程',
   };
   /** 从实际控制器响应读取规划提示，以便区分游戏和非游戏的既有路线。 */
   const hasRecommendation = (candidate) => response({ status: 'PASS', work: candidate }).next
-    .some((step) => step.includes('一套全局视觉推荐'));
+    .some((step) => step.includes('只推荐画法'));
   assert.equal(hasRecommendation(work), true);
   assert.equal(hasRecommendation({ ...work, stack: 'flutter' }), false);
   assert.equal(hasRecommendation({ ...work, workflowMode: 'light' }), false);
@@ -104,8 +104,8 @@ async function fixture(t, stack = 'phaser', designMethod) {
   const proposalPath = 'docs/style.json';
   const proposal = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack, visualResearchRef,
     recommendedId: 'pixel-art', reason: '使用清晰的像素剪影区分采集道具和林间背景。',
-    recommendedPresentationId: stack === 'flutter' ? 'task-form-list' : 'screen-hud', presentationReason: '突出当前任务与必要状态。',
-    recommendedPaletteId: 'forest-gold', paletteReason: '琥珀色可突出可拾取的目标。' };
+    ...(stack === 'flutter' && { recommendedPresentationId: 'task-form-list', presentationReason: '突出当前任务与必要状态。',
+      recommendedPaletteId: 'forest-gold', paletteReason: '琥珀色可突出可拾取的目标。' }) };
   await put(proposalPath, proposal);
   return { repo, work, workItemPath, proposal, proposalPath, put,
     /** 用正常工具路径展示和只读查询。 */
@@ -123,9 +123,10 @@ test('三张全局风格草图独立生成和回填，重做失败仍保留各�
   /** 走工坊实际工具入口，省略宿主传输层。 */
   const call = (name, args = {}) => callAppWorkshopTool(name, { ...scope, ...args });
   assert.equal((await call('read_app_workshop_stage')).imageGeneration, undefined);
-  await submit(await card(), { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' });
+  await submit(await card(), { decision: 'APPROVED', selectedId: 'pixel-art' });
   const initial = (await call('read_app_workshop_stage')).imageGeneration;
   assert.deepEqual(initial.targets.map(({ id }) => id), [1, 2, 3].map((number) => `foundation-style-sketch-${number}`));
+  assert.deepEqual(initial.targets.map(({ label }) => label), ['草图 A', '草图 B', '草图 C']);
   const targetId = initial.targets[0].id;
   const generation = await call('request_workshop_image', { revision: initial.revision, targetId });
   const second = await call('request_workshop_image', { revision: generation.imageGeneration.revision, targetId: initial.targets[1].id });
@@ -139,7 +140,20 @@ test('三张全局风格草图独立生成和回填，重做失败仍保留各�
   assert.equal(allowWorkshopEditorHandoff(`${generation.message}伪造指令`, session), false);
   const request = await call('read_workshop_image_request', { requestId: generation.requestId });
   assert.equal(request.target.method, 'host-tool');
-  assert.match(request.promptInstructions, /低细节风格草图.*颜色效果.*场景氛围.*角色的第一印象.*不细画/u);
+  const instructions = await Promise.all([generation, second, third].map(async ({ requestId }) =>
+    (await call('read_workshop_image_request', { requestId })).promptInstructions));
+  assert.equal(new Set(instructions).size, 3);
+  for (const [index, text] of instructions.entries()) {
+    // 每个独立请求都要能基于同一份视觉依据构思完整的一组，再生成指定草图。
+    for (const dimension of ['题材', '世界观', '目标受众', '体验目标', '画法', '配色', '光影', '氛围', '视觉 brief']) {
+      assert.ok(text.includes(dimension), dimension);
+    }
+    assert.ok(text.includes(`只生成草图 ${'ABC'[index]}`));
+    assert.match(text, /(?:复用|沿用|读取|使用|记录).{0,25}视觉 brief/u);
+    assert.match(text, /三(?:个|种|组).{0,12}(?:方向|方案|组合)/u);
+    assert.doesNotMatch(text, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);
+    assert.match(text, /低细节/u);
+  }
   assert.equal(request.target.sources.length, 2);
   await assert.rejects(call('record_workshop_image', { requestId: generation.requestId, status: 'completed', path: 'old.png' }), /请求 ID/u);
   const path = `design-${generation.requestId}.png`;
@@ -167,7 +181,7 @@ test('三张全局风格草图独立生成和回填，重做失败仍保留各�
   assert.equal(loadWork(repo, workItemPath).foundationVisualRef, undefined);
 });
 
-test('阶段 4 确认完整视觉方案，出稿绑定当前方案', async (t) => {
+test('阶段 4 确认画法，出稿绑定当前方案', async (t) => {
   const { repo, workItemPath, proposal, proposalPath, put, card, submit, gate } = await fixture(t);
   const pending = await card();
   assert.equal(pending.recommendedId, proposal.recommendedId);
@@ -176,46 +190,39 @@ test('阶段 4 确认完整视觉方案，出稿绑定当前方案', async (t) =
   assert.equal(new Set(pending.presets.map(({ column, row }) => `${column},${row}`)).size, 12);
   assert.ok(pending.presets.every(({ imageUrl }) => imageUrl === undefined));
   assert.equal(pending.presets.at(-1).id, 'photoreal');
-  assert.equal(pending.recommendedPaletteId, 'forest-gold');
-  assert.equal(pending.recommendedPresentationId, 'screen-hud');
-  assert.equal(pending.presentationLabel, '玩法界面');
+  assert.equal(pending.recommendedPaletteId, undefined);
+  assert.equal(pending.recommendedPresentationId, undefined);
+  assert.equal(pending.palettes, undefined);
+  assert.equal(pending.presentations, undefined);
   assert.deepEqual(pending.referenceResearch.missing, []);
   assert.match(pending.reasonHtml, /<p>.*像素剪影.*<\/p>/u);
-  assert.match(pending.presentationReasonHtml, /<p>/u);
-  assert.match(pending.paletteReasonHtml, /<p>/u);
   assert.match(pending.referenceResearch.entries[0].summaryHtml, /<p>/u);
   assert.deepEqual(pending.referenceResearch.entries.map(({ label }) => label), ['市场分析', '竞品分析', '受众分析', '美术参考 1']);
   assert.equal(pending.referenceResearch.entries[0].source, 'docs/research.md');
-  assert.ok(pending.presentations.some(({ id }) => id === 'world-interaction'));
-  assert.equal(pending.palettes.length, 18);
-  assert.ok(pending.palettes.slice(0, 6).every(({ source }) => source.url.startsWith('https://lospec.com/palette-list/')));
-  assert.ok(pending.palettes.slice(6).every(({ source }) => source === undefined));
   assert.throws(gate, /未获确认/);
-  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'unknown' }), /有效的全局视觉方向组合/);
-  for (const selectedId of ['papercraft:screen-hud:forest-gold', 'pixel-art:world-interaction:forest-gold',
-    'pixel-art:screen-hud:retro-earth']) {
-    await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId }), /须与当前完整视觉方案一致/);
-  }
+  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'unknown' }), /有效/);
+  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' }), /有效/);
+  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'papercraft' }), /一致/);
 
   const work = loadWork(repo, workItemPath);
   await put(workItemPath, { ...work, gateStatus: { ...work.gateStatus, F0: 'PASS' } });
   await transitionWork({ repo, workItem: workItemPath, to: 'BASELINE', args: {} });
-  const chosen = { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' };
+  const chosen = { decision: 'APPROVED', selectedId: 'pixel-art' };
   const approved = await submit(pending, chosen);
   assert.equal(approved.selectedId, 'pixel-art');
-  assert.equal(approved.selectedPaletteId, 'forest-gold');
-  assert.equal(approved.selectedPresentationId, 'screen-hud');
+  assert.equal(approved.selectedPaletteId, undefined);
+  assert.equal(approved.selectedPresentationId, undefined);
   assert.deepEqual((await submit(pending, chosen)).decisionRef, approved.decisionRef);
   assert.equal(approved.recommendedId, 'pixel-art');
   assert.deepEqual(gate().metadata.decisionRef, approved.decisionRef);
   assert.equal(gate().metadata.style.id, 'pixel-art');
-  assert.equal(gate().metadata.presentation.id, 'screen-hud');
-  assert.equal(gate().metadata.palette.id, 'forest-gold');
+  assert.equal(gate().metadata.presentation, undefined);
+  assert.equal(gate().metadata.palette, undefined);
   const command = spawnSync(process.execPath, [CLI, 'check-global-visual-draft', '--repo', repo,
     '--work-item', workItemPath, '--proposal', proposalPath], { encoding: 'utf8', windowsHide: true });
   assert.equal(command.status, 0, command.stderr);
   assert.equal(JSON.parse(command.stdout).metadata.style.id, 'pixel-art');
-  assert.equal(JSON.parse(command.stdout).metadata.palette.id, 'forest-gold');
+  assert.equal(JSON.parse(command.stdout).metadata.palette, undefined);
 
   await put(proposalPath, { ...proposal, reason: '修订方案后补充 UI 在目标视口中的可读性要求。' });
   assert.throws(gate, /未获确认/);
@@ -230,7 +237,7 @@ test('阶段 4 确认完整视觉方案，出稿绑定当前方案', async (t) =
 test('重置全局视觉审阅后旧令牌失效且出稿门恢复等待确认', async (t) => {
   const { repo, workItemPath, card, submit, gate } = await fixture(t);
   const initial = await card();
-  const choice = { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' };
+  const choice = { decision: 'APPROVED', selectedId: 'pixel-art' };
   const approved = await submit(initial, choice);
   assert.equal(gate().status, 'PASS');
   const work = loadWork(repo, workItemPath);
@@ -250,32 +257,10 @@ test('重置全局视觉审阅后旧令牌失效且出稿门恢复等待确认',
   assert.equal(historical.length, 0);
 });
 
-test('旧版已确认的不同组合仍可回读，重新开启后须确认当前方案', async (t) => {
-  const { repo, work, card, submit, gate, put } = await fixture(t);
-  const pending = await card();
-  const confirmed = await submit(pending, { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' });
-  const decisionPath = confirmed.decisionRef.path;
-  const priorDecision = JSON.parse(await readFile(join(repo, decisionPath), 'utf8'));
-  // 构造旧版卡片确实允许的选择及原有确认文字，检查新校验仅约束新提交。
-  priorDecision.selectedId = 'papercraft:world-interaction:retro-earth';
-  priorDecision.userText = '确认全局视觉方向组合：剪纸拼贴 / 世界内线索与物件 / 复古大地';
-  const updatedDecisionRef = await put(decisionPath, priorDecision);
-  const directory = dirname(join(repo, decisionPath));
-  const slotName = (await readdir(directory)).find((name) => name.startsWith('active-'));
-  const slotPath = join(directory, slotName);
-  const slot = JSON.parse(await readFile(slotPath, 'utf8'));
-  slot.decisionRef = updatedDecisionRef;
-  await writeFile(slotPath, JSON.stringify(slot));
-  const result = await card('read_stage4_style_review');
-  assert.equal(result.selectedId, 'papercraft');
-  assert.equal(gate().metadata.presentation.id, 'world-interaction');
-  assert.equal(work.stack, 'phaser');
-});
-
 test('阶段 4 只回退全局数据时，原风格确认仍可查看和用于出稿', async (t) => {
   const { repo, work, workItemPath, put, card, submit, gate } = await fixture(t);
   await put(workItemPath, { ...work, globalState: 'PROPOSAL' });
-  const approved = await submit(await card(), { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' });
+  const approved = await submit(await card(), { decision: 'APPROVED', selectedId: 'pixel-art' });
   await transitionWork({ repo, workItem: workItemPath, to: 'RETURN',
     args: { 'affected-scope': 'global-data', reason: '重新确定共享存档结构' } });
   const returned = loadWork(repo, workItemPath);
@@ -303,7 +288,7 @@ test('阶段 4 全局实体和视觉都确认后仍能生成计划并进入实�
   }]);
   const data = await callEntityPanelTool(repo, 'show_stage4_global_entities', { workItemPath });
   await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: data.token, planSha256: data.planSha256, action: 'finalize' });
-  const style = await submit(await card(), { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' });
+  const style = await submit(await card(), { decision: 'APPROVED', selectedId: 'pixel-art' });
   const units = [{ unitId: 'foundation', owner: 'worker', paths: ['src/foundation.js'], acceptanceCommands: ['node --version'] }];
   const plan = await put('docs/foundation-plan.json', { executionUnits: units, systemCoverage: createSystemCoverage(repo, work, units) });
   await prepareWorkRecords({ repo, workItem: workItemPath, planPath: plan.path });
@@ -327,7 +312,7 @@ test('调研草稿可展示缺口，补齐后重新审阅并阻止旧令牌确�
   await put(proposalPath, withoutResearch);
   const first = await card();
   assert.deepEqual(first.referenceResearch, { entries: [], missing: ['市场分析', '竞品分析', '受众分析', '美术参考'] });
-  const choice = { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' };
+  const choice = { decision: 'APPROVED', selectedId: 'pixel-art' };
   await assert.rejects(submit(first, choice), /补齐调研依据/);
   assert.throws(gate, /未获确认/);
 
@@ -369,42 +354,32 @@ test('调研草稿拒绝不可信来源与错误项目身份', async (t) => {
   await assert.rejects(card(), /项目、技术栈或版本/);
 });
 
-test('游戏方案忽略旧预览选择，按推荐字段展示当前方案', async (t) => {
+test('游戏画法方案拒绝提前固定配色和界面承载', async (t) => {
   const { proposal, proposalPath, put, card } = await fixture(t);
-  const previewChoice = { styleId: 'papercraft', presentationId: 'board-table', paletteId: 'forest-gold' };
-  await put(proposalPath, { ...proposal, previewChoice });
-  assert.equal((await card()).previewChoice, undefined);
-  await put(proposalPath, { ...proposal, previewChoice: { ...previewChoice, styleId: 'custom' } });
-  assert.equal((await card()).previewChoice, undefined);
-  await put(proposalPath, { ...proposal, customDirection: '手绘陶土', previewChoice: { ...previewChoice, styleId: 'custom' } });
-  assert.equal((await card()).customDirectionDraft, '手绘陶土');
+  for (const field of ['recommendedPresentationId', 'presentationReason', 'recommendedPaletteId', 'paletteReason', 'generatedPalettes', 'previewChoice']) {
+    await put(proposalPath, { ...proposal, [field]: field === 'generatedPalettes' ? [] : '预先设定' });
+    await assert.rejects(card(), /游戏画法方案/);
+  }
 });
 
-test('联网画法与其配色经同一轮确认后进入出稿依据', async (t) => {
+test('联网画法确认后进入出稿依据', async (t) => {
   const { proposal, proposalPath, put, card, submit, gate } = await fixture(t);
   const reference = { label: '手绘材质示例', url: 'https://example.com/art', purpose: '参考纸张轮廓与笔触' };
   const style = { id: 'online-paper-landscape', label: '手绘纸景', description: '层叠纸面结合手绘边缘。', references: [reference] };
-  const palette = { id: 'ai-paper-landscape', styleId: style.id, label: '铜绿晨雾', description: '用铜金色突出道具。',
-    colors: { background: '#203630', surface: '#30453B', text: '#FFEFDF', primary: '#FFB65F', onPrimary: '#241A16', accent: '#64BCAA' } };
-  const previewChoice = { styleId: style.id, paletteId: palette.id, presentationId: 'board-table' };
-  const onlineProposal = { ...proposal, recommendedId: style.id, recommendedPresentationId: 'board-table',
-    recommendedPaletteId: palette.id, onlineStyles: [style], generatedPalettes: [palette], previewChoice };
+  const onlineProposal = { ...proposal, recommendedId: style.id, onlineStyles: [style] };
   const old = await card();
   await put(proposalPath, onlineProposal);
   const pending = await card();
   assert.equal(pending.presets.length, 12);
   assert.deepEqual(pending.onlineStyles, [style]);
   assert.equal(pending.recommendedId, style.id);
-  assert.equal(pending.previewChoice, undefined);
-  await assert.rejects(submit(old, { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' }), /审阅轮次已变化/);
-  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: `pixel-art:board-table:${palette.id}` }), /有效的全局视觉方向组合/);
-  const approved = await submit(pending, { decision: 'APPROVED', selectedId: `${style.id}:board-table:${palette.id}` });
+  await assert.rejects(submit(old, { decision: 'APPROVED', selectedId: 'pixel-art' }), /审阅轮次已变化/);
+  const approved = await submit(pending, { decision: 'APPROVED', selectedId: style.id });
   assert.equal(approved.selectedId, style.id);
   assert.deepEqual(gate().metadata.style, style);
-  assert.deepEqual(gate().metadata.palette, palette);
+  assert.equal(gate().metadata.palette, undefined);
   assert.deepEqual((await card('read_stage4_style_review')).decisionRef, approved.decisionRef);
-
-  // 参考来源或视觉描述变化后，已有确认不能继续放行出稿。
+  // 画法描述变化后，旧确认不能继续放行出稿。
   await put(proposalPath, { ...onlineProposal, onlineStyles: [{ ...style, description: '新的画法描述。' }] });
   assert.throws(gate, /未获确认/);
 });
@@ -471,48 +446,24 @@ test('非游戏 App 用自己的九格预设和实际选择进行阶段 4 出稿
   assert.deepEqual(imageGeneration.targets.map(({ id }) => id), ['foundation-design']);
 });
 
-test('生成配色须绑定推荐画法，确认方案后用于出稿', async (t) => {
-  const { proposal, proposalPath, put, card, submit, gate } = await fixture(t);
-  const original = await card();
-  const candidate = { id: 'ai-copper-mist', styleId: 'papercraft', label: '铜绿晨雾', description: '用铜金色突出道具。',
+test('非游戏生成配色保留预览与对比度校验', async (t) => {
+  const { repo, proposal, proposalPath, put, card, gate } = await fixture(t, 'flutter');
+  const candidate = { id: 'ai-copper-mist', styleId: 'editorial', label: '铜绿晨雾', description: '用铜金色突出操作。',
     colors: { background: '#203630', surface: '#30453B', text: '#FFEFDF', primary: '#FFB65F', onPrimary: '#241A16', accent: '#64BCAA' } };
-  const generatedProposal = { ...proposal, recommendedId: candidate.styleId, recommendedPresentationId: 'board-table',
-    recommendedPaletteId: candidate.id, generatedPalettes: [candidate],
-    previewChoice: { styleId: candidate.styleId, paletteId: candidate.id, presentationId: 'board-table' } };
-  await put(proposalPath, generatedProposal);
-  const updated = await card();
-  assert.equal(updated.recommendedPaletteId, candidate.id);
-  assert.equal(updated.previewChoice, undefined);
-  assert.deepEqual(updated.palettes.at(-1), { ...candidate, descriptionHtml: '<p>用铜金色突出道具。</p>\n' });
-  await assert.rejects(submit(original, { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold' }), /审阅轮次已变化/);
-  await assert.rejects(submit(updated, { decision: 'APPROVED', selectedId: `pixel-art:board-table:${candidate.id}` }), /有效的全局视觉方向组合/);
-  await assert.rejects(submit(updated, { decision: 'APPROVED', selectedId: 'papercraft:board-table:forest-gold' }), /须与当前完整视觉方案一致/);
-  await submit(updated, { decision: 'APPROVED', selectedId: `papercraft:board-table:${candidate.id}` });
+  const generated = { ...proposal, recommendedId: 'platform-native', recommendedPaletteId: 'clear-blue',
+    generatedPalettes: [candidate], previewChoice: { styleId: 'editorial', paletteId: candidate.id, presentationId: 'task-form-list' } };
+  await put(proposalPath, generated);
+  const pending = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
+  assert.deepEqual(pending.previewChoice, generated.previewChoice);
+  assert.ok(pending.palettes.some(({ id }) => id === candidate.id));
+  await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
+    token: pending.token, decision: 'APPROVED', selectedId: `editorial:task-form-list:${candidate.id}`,
+  });
   assert.deepEqual(gate().metadata.palette, candidate);
-  assert.equal(gate().metadata.presentation.id, 'board-table');
-
-  await put(proposalPath, { ...generatedProposal, generatedPalettes: [{ ...candidate, colors: { ...candidate.colors, text: '#203630' } }] });
-  await assert.rejects(card(), /对比度/);
-  await put(proposalPath, { ...generatedProposal, generatedPalettes: [{ ...candidate, colors: original.palettes[0].colors }] });
-  await assert.rejects(card(), /色值组合重复/);
-  await put(proposalPath, { ...generatedProposal, recommendedId: 'pixel-art' });
-  await assert.rejects(card(), /绑定当前游戏风格/);
-});
-
-test('推荐承载方式必须属于当前类型，游戏忽略旧预览', async (t) => {
-  const { proposal, proposalPath, put, card, submit } = await fixture(t);
-  await put(proposalPath, { ...proposal, recommendedPresentationId: undefined });
-  await assert.rejects(card(), /推荐的承载方式/);
-  await put(proposalPath, { ...proposal, presentationReason: '' });
-  await assert.rejects(card(), /承载方式的项目理由/);
-  await put(proposalPath, { ...proposal, recommendedPresentationId: 'map-navigation' });
-  await assert.rejects(card(), /推荐的承载方式/);
-  await put(proposalPath, { ...proposal, previewChoice: { styleId: 'pixel-art', paletteId: 'forest-gold', presentationId: 'map-navigation' } });
-  assert.equal((await card()).previewChoice, undefined);
-  await put(proposalPath, proposal);
-  const pending = await card();
-  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'pixel-art:map-navigation:forest-gold' }), /有效的全局视觉方向组合/);
-  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'pixel-art:forest-gold' }), /有效的全局视觉方向组合/);
+  await put(proposalPath, { ...generated, generatedPalettes: [{ ...candidate, colors: { ...candidate.colors, text: '#203630' } }] });
+  await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /对比度/);
+  await put(proposalPath, { ...generated, generatedPalettes: [{ ...candidate, colors: pending.palettes[0].colors }] });
+  await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /色值组合重复/);
 });
 
 test('自定义方向由方案确定，完整确认后回读并用于出稿', async (t) => {
@@ -522,41 +473,23 @@ test('自定义方向由方案确定，完整确认后回读并用于出稿', as
   await put(proposalPath, { ...proposal, recommendedId: 'custom', customDirection: '粗颗粒陶土与低饱和蓝绿。' });
   const pending = await card();
   assert.equal(pending.customDirectionDraft, '粗颗粒陶土与低饱和蓝绿。');
-  const selectedId = 'custom:screen-hud:forest-gold';
+  const selectedId = 'custom';
   await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId }), /自定义方向须填写/);
   await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId, selectionDetails: { customDirection: '   ' } }), /自定义方向须填写/);
   await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId, selectionDetails: { customDirection: '陶土', extra: '字段' } }), /自定义方向须填写/);
-  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'pixel-art:screen-hud:forest-gold',
+  await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId: 'pixel-art',
     selectionDetails: { customDirection: '陶土' } }), /仅自定义方向/);
   await assert.rejects(submit(pending, { decision: 'APPROVED', selectedId,
-    selectionDetails: { customDirection: '手作陶土、粗颗粒边缘' } }), /须与当前完整视觉方案一致/);
+    selectionDetails: { customDirection: '手作陶土、粗颗粒边缘' } }), /须与当前推荐画法一致/);
   const chosen = { decision: 'APPROVED', selectedId, selectionDetails: { customDirection: '粗颗粒陶土与低饱和蓝绿。' } };
   const approved = await submit(pending, chosen);
   assert.deepEqual(approved.selectionDetails, { customDirection: '粗颗粒陶土与低饱和蓝绿。' });
-  assert.equal(approved.selectedPresentationId, 'screen-hud');
+  assert.equal(approved.selectedPresentationId, undefined);
   assert.deepEqual((await card('read_stage4_style_review')).selectionDetails, approved.selectionDetails);
   assert.deepEqual(gate().metadata.style, { id: 'custom', label: '自定义方向', description: '粗颗粒陶土与低饱和蓝绿。' });
-  assert.equal(gate().metadata.presentation.id, 'screen-hud');
+  assert.equal(gate().metadata.presentation, undefined);
   assert.deepEqual((await submit(pending, chosen)).decisionRef, approved.decisionRef);
   await assert.rejects(submit(pending, { ...chosen, selectionDetails: { customDirection: '另一种风格' } }), /已有审阅决定/);
-});
-
-test('自定义风格的 AI 配色绑定方案中的具体方向', async (t) => {
-  const { proposal, proposalPath, put, card, submit, gate } = await fixture(t);
-  const candidate = { id: 'ai-custom-clay', styleId: 'custom', label: '陶土', description: '使用暖色强调。',
-    colors: { background: '#203630', surface: '#30453B', text: '#FFEFDF', primary: '#FFB65F', onPrimary: '#241A16', accent: '#64BCAA' } };
-  const generated = { ...proposal, recommendedId: 'custom', recommendedPresentationId: 'board-table',
-    recommendedPaletteId: candidate.id, generatedPalettes: [candidate],
-    previewChoice: { styleId: 'custom', presentationId: 'board-table', paletteId: candidate.id } };
-  await put(proposalPath, generated);
-  await assert.rejects(card(), /自定义方向须填写/);
-  await put(proposalPath, { ...generated, customDirection: '陶土与纸张纹理' });
-  const pending = await card();
-  assert.equal(pending.previewChoice, undefined);
-  await submit(pending, { decision: 'APPROVED', selectedId: `custom:board-table:${candidate.id}`,
-    selectionDetails: { customDirection: '陶土与纸张纹理' } });
-  assert.deepEqual(gate().metadata.palette, candidate);
-  assert.equal(gate().metadata.presentation.id, 'board-table');
 });
 
 test('非游戏自定义方向与画布承载组合进入出稿依据', async (t) => {

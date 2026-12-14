@@ -288,7 +288,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
 
   write(repo, '.workflow-control/work-items/unrelated-broken.json', '{');
   const created = passed(call('init', '--stack', 'phaser', '--type', 'FOUNDATION', '--id', 'foundation', '--objective', '架构回读'));
-  assert.ok(created.next.some((step) => step.includes('画法、玩法界面和配色组成一套全局视觉推荐')));
+  assert.ok(created.next.some((step) => step.includes('只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合')));
   const foundation = loadWork(repo, created.metadata.workItemPath);
   assert.equal(foundation.gameProjectRef.path, projectPath);
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));

@@ -224,6 +224,7 @@ test('游戏阶段 4 先选择关键词搜索或文档推理，再交接到正�
     const record = await prepareWorkshopContinuation(session, message(keywords), allowWorkshopEditorHandoff);
     const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
     assert.deepEqual(claim.payload, { action: 'stage4-style-source', context: { keywords } });
+    assert.match(claim.instruction, /仅推荐一种画法.*三张草图/u);
     assert.match(claim.instruction, keywords ? /搜索公开美术参考/ : /不联网.*自行推理/);
     const previous = { workItemPath: workPath, requestId: record.requestId, claimId: claim.claimId };
     const receive = (value) => attachWorkshopContinuationReceipt(repo, 'show_stage4_style_review', args, previous,
@@ -255,7 +256,13 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
     });
   }
   const style = await claimReview('global-style', 'style');
-  assert.match(style.instruction, /三张低细节草图.*颜色效果.*场景氛围.*角色第一印象.*show_app_workshop.*art_review/u);
+  for (const dimension of ['题材', '世界观', '目标受众', '体验目标', '画法', '配色', '光影', '氛围', '视觉 brief']) {
+    assert.ok(style.instruction.includes(dimension), dimension);
+  }
+  assert.match(style.instruction, /(?:复用|沿用|读取|使用|记录).{0,25}视觉 brief/u);
+  assert.match(style.instruction, /三(?:个|种|组).{0,12}(?:方向|方案|组合)/u);
+  assert.doesNotMatch(style.instruction, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);
+  assert.match(style.instruction, /三张低细节草图.*角色第一印象.*show_app_workshop.*art_review/u);
   await assert.rejects(receive(style.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
   assert.ok((await receive(style.previous, 'global-style-sketches')).structuredContent.continuationReceipt);
 
@@ -268,7 +275,7 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   for (const hasCharacters of [true, false]) {
     const manifestPath = await putJson(repo, `proposal/sketches-${hasCharacters}.json`, { hasCharacters });
     const selection = await claimReview('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
-    assert.match(selection.instruction, /游戏设计文档.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef/u);
+    assert.match(selection.instruction, /仅从该稿确定配色、光影和氛围.*游戏设计文档.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef/u);
     const allowed = hasCharacters ? 'global-character-design' : 'global-visual-baseline';
     const skipped = hasCharacters ? 'global-visual-baseline' : 'global-character-design';
     await assert.rejects(receive(selection.previous, skipped), /尚未核实下一张审阅卡/);
@@ -301,7 +308,7 @@ test('纯返修无账本，风格专项只保存授权的执行参数', async (t
   assert.doesNotMatch(await readFile(ledger, 'utf8'), /当前选择|调整纹理|"instruction"|"summary"/u);
 });
 
-test('游戏色板随整套方案修订，只有 App 可单独发起配色续作', async (t) => {
+test('游戏画法卡不绑定色板，只有 App 可单独发起配色续作', async (t) => {
   const { repo, workPath } = await fixture(t, 'FOUNDATION');
   const reviewRef = { path: 'proposal/styles.json', sha256: 'a'.repeat(64) };
   const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef, decision: 'PENDING' };
