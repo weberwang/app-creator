@@ -7,6 +7,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } f
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { GAME_STACKS } from './constants.mjs';
+import { persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
 import { loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
@@ -159,8 +160,13 @@ function taskSummary(entry) {
   return '';
 }
 
-/** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
+/** 原审阅卡可能已过期，按领取时的实际模块阶段提示执行方式，不沿用旧卡阶段。 */
 export function continuationInstruction(entry, work, record) {
+  return persistentModuleInstruction(work) + continuationAction(entry, work, record);
+}
+
+/** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
+function continuationAction(entry, work, record) {
   // 续领原请求时基础工程可能已关闭，不能再次制作已确认稿件或重放工程实施。
   const advanceFoundation = entry.intent === 'advance' && isStandardFoundation(work);
   if (advanceFoundation && work.globalState === 'COMPLETE') return foundationContinuation(work);

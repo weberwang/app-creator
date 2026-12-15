@@ -6,6 +6,28 @@ export function workflowMode(work) {
   return work.workflowMode ?? 'standard';
 }
 
+/** 宿主控制会话模式。只从模块当前进度推导执行要求，不把它当成已开启的状态写入工程。 */
+export function persistentModulePhase(work) {
+  if (work?.stageId !== 'scene-production' || workflowMode(work) !== 'standard'
+    || ['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState)) return;
+  const phase = work.visual?.stage ?? work.moduleStage;
+  if (['V1', 'V2', 'V3'].includes(phase)) return phase;
+}
+
+/** 控制器与工坊续作沿用同一提醒，恢复时以当前阶段为准，不重复索取已生效的确认。 */
+export function persistentModuleInstruction(work) {
+  const phase = persistentModulePhase(work);
+  if (!phase) return '';
+  const start = '阶段 5 ' + phase + ' 使用 Codex 持续模式。仅开始或恢复执行时，若未开启，提示用户用 /persistent 或 ∞ 开启，同一会话只提醒一次。客户端不支持时说明限制。';
+  // 仅交付设计提案的任务在 V2 结束，不能按正式模块要求自动进入工程实现。
+  if (work.visual?.designIntent === 'proposal') return start + '按设计提案范围推进，交付 V2 后停止。';
+  return start + ({
+    V1: '持续设计并送审，核对所有适用的人工确认后才能进入 V2，随后连续推进至 V4 人工验收。',
+    V2: '按组生产并接续 V3 实现与验证，不逐组索取确认。',
+    V3: '持续实现、验证、修复并复验，进入 V4 后停止自主推进，等待人工验收。',
+  })[phase];
+}
+
 /** 轻量任务必须是单个本地工程工作项，保留完整的范围门、质量门和真实执行证据。 */
 export function assertWorkflowPolicy(work, pack = null) {
   const mode = workflowMode(work);

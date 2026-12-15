@@ -2,7 +2,7 @@ import { uiGuidance } from './module-ui.mjs';
 import { feedbackGuidance } from './module-feedback.mjs';
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
-import { workflowMode } from './task-policy.mjs';
+import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { getWorkMonetization } from './work-source.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
@@ -98,6 +98,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 初始化和状态查询都从磁盘重新读取，补装后无需改写工作项来消除提醒。
   const uniTask = repo && work?.stack === 'unity' ? inspectUniTask(repo) : null;
   const levelTask = levelGuidance(repo, work);
+  // 阻断和首关放行条件优先，不能用持续模式替代依赖或人工授权。
+  const persistent = status === 'PASS' && !levelTask?.pending && persistentModuleInstruction(work);
   const task = levelTask?.pending ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
   // 只在游戏方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
@@ -160,7 +162,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     const prompt = {
       V2: '按组整理 UI、HUD、游戏内容和业务能力，按依赖复用结构、局部变体及素材。按需出稿，直接完成生产，无需逐稿确认。',
       V3: '从正式入口逐态验证 V1 的操作、转换与恢复，记录各组的运行证据，修复后复验。',
-      V4: '向用户提供实际体验入口、覆盖清单和未验证项。收到修改意见先 assess-change，核对联动后用 revise-module 局部修改，最终显示与体验由用户确认。',
+      V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。收到修改意见先 assess-change，核对联动后用 revise-module 局部修改，最终显示与体验由用户确认。',
     }[phase];
     if (prompt && !contentOnly) composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
     if (isGame && phase === 'V2' && visual?.modulePlanRef && !visual.moduleDesignRef) {
@@ -174,6 +176,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     blocking,
     next: levelTask?.pending ? [levelTask.instruction] : [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
+      ...(persistent ? [persistent] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。多条可行路线须列出取舍及推荐理由，由用户逐项选择。草稿用「- 待选路线：目标及选项」标记未决项，全部选定并写回后再送审。'] : []),
@@ -193,6 +196,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
           ? ({ 'commercial-initiation': '玩法与题材立项', 'requirements-scope': '产品定义', 'global-integration-validation': '整体验收' }[work.stageId] ?? STAGE_LABELS[work.stageId])
           : STAGE_LABELS[work.stageId],
         visualStage: phase ?? null, moduleStage: phase ?? null, workItemType: work.workItemType,
+        ...(persistent && { requestedExecutionMode: 'persistent' }),
         workflowMode: workflowMode(work), releaseIntent: work.releaseIntent ?? null,
         completionKind: completionKind(work),
         ...(work.productionScopeRef ? { productionScopeRef: work.productionScopeRef, productionBatchId: work.productionBatchId ?? null } : {}),

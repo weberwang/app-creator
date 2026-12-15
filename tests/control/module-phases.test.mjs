@@ -33,6 +33,13 @@ test('多步流程按组分批，局部变化只影响单步，共享变化覆�
   assert.throws(() => checkGroupCoverage(plan, data), /双向/);
 });
 
+/** 推进、恢复和返修均从控制器响应读取模式要求，不把要求误当客户端开关。 */
+function assertPersistentStep(result, stage) {
+  assert.equal(result.metadata.workflowView.moduleStage, stage);
+  assert.equal(result.metadata.workflowView.requestedExecutionMode, 'persistent');
+  assert.match(result.next.join(''), new RegExp(stage + ' 使用 Codex 持续模式.*?/persistent'));
+}
+
 for (const type of ['PAGE', 'MODULE']) {
   test(type + ' 仅两端人工决定，运行交接冻结证据，退回后旧决定无效', async t => {
     const context = await createFixture({ type });
@@ -48,7 +55,8 @@ for (const type of ['PAGE', 'MODULE']) {
       work.modulePlanRef = await frozenReview(repo, path);
       await putJson(repo, workPath, work);
     }
-    await approvePlan(repo, workPath);
+    assertPersistentStep(inspect(binding), 'V1');
+    assertPersistentStep(await approvePlan(repo, workPath), 'V2');
     const work = await readWork(repo, workPath);
     const sourceRef = await frozenReview(repo, await put(repo, 'lib/component.dart'));
     const states = work.visual ? [{ stateId: 'ready', groupIds: ['main'] }] : [];
@@ -58,10 +66,13 @@ for (const type of ['PAGE', 'MODULE']) {
       states, noAssetsReason: '完全由原生组件实现',
     });
     await assert.rejects(advanceVisual({ ...binding, to: 'V4' }), /相邻/);
-    await advanceVisual({ ...binding, to: 'V3', groups });
+    assertPersistentStep(await advanceVisual({ ...binding, to: 'V3', groups }), 'V3');
     await runEngineeringStage(context, 'V3');
     await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: {} }), /V4/);
-    await advanceVisual({ ...binding, to: 'V4' });
+    const review = await advanceVisual({ ...binding, to: 'V4' });
+    assert.equal(review.metadata.workflowView.requestedExecutionMode, undefined);
+    assert.doesNotMatch(review.next.join(''), /\/persistent/);
+    assert.match(review.next.join(''), /停止自主推进.*用户确认/);
     assert.equal(inspect(binding).status, 'PASS');
     await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: {} }));
     const rejected = await moduleDecision(repo, workPath, 'V4', '请修改主体');
@@ -73,7 +84,7 @@ for (const type of ['PAGE', 'MODULE']) {
       display: { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation'], reason: '修正已有交互，保留原布局约束' },
     } : { noDisplayReason: '内部逻辑调整，保持业务输出不变' }) };
     await putJson(repo, spec, change);
-    await reviseModule({ ...binding, spec });
+    assertPersistentStep(await reviseModule({ ...binding, spec }), 'V3');
     const revised = await readWork(repo, workPath);
     assert.equal(revised.visual?.stage ?? revised.moduleStage, 'V3');
     assert.equal(revised.modulePlanDecisionRef.sha256, work.modulePlanDecisionRef.sha256);

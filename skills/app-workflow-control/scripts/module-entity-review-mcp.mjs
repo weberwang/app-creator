@@ -913,7 +913,7 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 按模块步骤送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
+        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V1–V3 使用持续模式，V1 方案须人工确认，V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
           + (orcaNative ? orcaNativeInstructions() : ' 收到工坊交接后，先生成并私下保存独立的随机 UUIDv4 作为 claimId，带 requestId 和 claimId 调用 claim_workshop_continuation，响应丢失时原样重试。读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef。阶段 2 使用 PRD 用户问题与产品价值的决定。后续送审沿用原工坊，在刷新工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后刷新同一节点同一批次的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。'),
       } });
       return;

@@ -33,6 +33,6 @@
 3. 按真实复核结果创建独立 JSON 文件，例如 `{"gateAssessments":{"F0":{"status":"PASS","reason":"已核对变更后的接口归属和可写范围"}}}`。仅填写已评估的门，状态可为 `PASS`、`FAIL` 或 `NOT_RUN`。用 `reassess --spec <复核记录路径>` 补交。已有完整新计划时也可直接用新路径执行 `plan`。实施前已确认的阶段 4 设计卡、V1 方案可留在本轮审阅目录，旧执行状态及无关文件不可复用。
 4. 按 `next` 执行 `transition --to <恢复点> --return-resolution <实际解决说明>`。F3 仍需工程执行证据，F4 仍需精确授权。
 
-正式模块按[四阶段命令](version-visual-gate.md#视觉工作项字段)推进。V1 与 V4 绑定人工决定。V2、V3 自主执行，沿用 F0–F4 的真实检查与授权。
+正式模块按[四阶段命令](version-visual-gate.md#视觉工作项字段)推进。恢复或返修回到 V1–V3 时沿用[持续模式](../../app-creator-workflow/references/workflow.md#stage5-persistent)，从当前节点接续。V1 与 V4 绑定人工决定。V2、V3 自主执行，沿用 F0–F4 的真实检查与授权。
 
 发布在 `RELEASING` 暂停时，先核对原动作、批准和平台回执。只可恢复到同一 `RELEASING`，不得普通回滚、重绑或重复发布。收到回执后按原动作登记 `release-result` 并复核，结果未明时继续核实。

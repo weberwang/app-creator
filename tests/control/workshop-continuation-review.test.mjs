@@ -86,7 +86,9 @@ test('旧批准被重置、换版或附件失效后不能领取，其他活动�
     await assert.rejects(callWorkshopContinuation('begin_workshop_continuation_delivery', expired), /交接依据/);
     assert.equal(callWorkshopContinuation('read_workshop_continuation', expired).status, 'registered');
   }
-  assert.equal((await callWorkshopContinuation('claim_workshop_continuation', independent)).claimed, true);
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', independent);
+  assert.equal(claim.claimed, true);
+  assert.match(claim.instruction, /V1 使用 Codex 持续模式.*人工确认后才能进入 V2.*核对 source/);
 });
 
 test('领取后重置原批准，原凭据不能续领，也不能用其他卡签发回执', async (t) => {

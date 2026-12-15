@@ -91,6 +91,7 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
   assert.match(inspect({ repo, workItem }).next.join(''), /transition --to COMPLETE/);
   const done = await transitionWork({ repo, workItem, to: 'COMPLETE', args: {} });
   assert.match(done.next.join(''), /自动进入阶段 5.*init.*PAGE.*V1/);
+  assert.match(done.next.join(''), /V1–V3 使用 Codex 持续模式/);
   assert.deepEqual(inspect({ repo, workItem, check: true }).next, done.next);
   const dashboard = readAppWorkshop(repo);
   assert.equal(dashboard.stages[3].status, 'completed');

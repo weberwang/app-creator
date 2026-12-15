@@ -171,6 +171,8 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 适用时，工坊从有效模块方案提取[数据容器与平台输入](ui-data-input.md)摘要，在阶段详情和现有 V1、V4 卡片提示用户。首次审阅讲清条目和操作方式，验收时提供可操作的代表数据与入口。无需按条目、数量或输入设备拆卡。
 
+阶段 5 的 V1–V3 按[持续模式](../../app-creator-workflow/references/workflow.md#stage5-persistent)执行。V1 送审后等待用户决定，收到反馈按当前节点续作。V2 进入 V3 无需另行确认。V4 送审后停止自主推进，等待人工验收。开启模式、查看卡片或收到刷新回执都不算批准。
+
 阶段 5 只向用户提交 V1 方案与 V4 结果。`read_stage5_review` 回读 `decision`、`userMessageRef`、`decisionRef` 和反馈。V1 用 `module-plan` 的真实批准进入设计与生产。V4 用 `runtime-acceptance` 展示当前版本可体验入口、功能清单、验收路径、视觉检查要点及未验证项。已送审内容变化须刷新决定，自动检查不产生用户结论。
 
 用户要求修改时，保留具体反馈和涉及的组，先按[修改前评估](change-impact.md)执行 `assess-change`，判断直接修改、同步调整和仅复验的组后执行 `revise-module`。本轮影响在 V2 至 V4 的工坊详情和最终体验卡中展示，沿用原有确认。对修改与受影响的消费者进行复验，更新证据，再提交本轮结果。仅当前决定通过后定稿。

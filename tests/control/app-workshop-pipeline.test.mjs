@@ -87,7 +87,7 @@ test('阶段 5 概览隔离不同项目并包含同项目其他技术栈', async
     projectPath: repo, stageId: 'scene-production', workItemPath: workPath, moduleOverview: true,
   });
   assert.deepEqual(new Set(result.moduleOverview.map(({ workItemPath: path }) => path)), new Set([workPath, otherStack.metadata.workItemPath]));
-  assert.ok(result.moduleOverview.every(({ nextStep }) => nextStep));
+  assert.ok(result.moduleOverview.every(({ nextStep }) => nextStep.includes('/persistent')));
 });
 
 test('阶段 5 待审 V2 直达复核原轮次且不创建令牌文件', async (t) => {
