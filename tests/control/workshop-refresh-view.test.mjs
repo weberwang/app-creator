@@ -400,3 +400,77 @@ test('重置表单打开时不覆盖输入，取消后无需定时检查即可�
   await ui.settle();
   assert.equal(ui.refreshes.length, 1);
 });
+
+/** 运行项目外层入口，手动交错初始化和工具结果，避免真实宿主的消息时序影响测试。 */
+async function projectPanel() {
+  const template = await readFile(new URL('entity-review-panel.html', assets), 'utf8');
+  const script = template.match(/<script>([\s\S]*?)<\/script>/u)[1].replace('/* PROJECT_WORKSHOP_VIEW */ false', 'true');
+  const requests = [], mounts = [], receipts = [];
+  const parent = { postMessage(message) { requests.push(message); } };
+  const connection = { hidden: false };
+  let receive;
+  const window = {
+    parent, setTimeout() {}, clearTimeout() {},
+    addEventListener(type, handler) { if (type === 'message') receive = handler; },
+    workshopCardClient: {
+      request(raw, ...args) { return raw(...args); },
+      open(snapshot) { receipts.push(snapshot); },
+    },
+  };
+  const document = { getElementById(id) { return id === 'connection-status' ? connection : { addEventListener() {} }; } };
+  runInContext(script, createContext({ window, document, createWorkshopEntityReview() {},
+    mountProjectWorkshop({ snapshot }) { mounts.push(snapshot); } }));
+  /** 只从受信父窗口投递标准协议消息。 */
+  function deliver(data) { receive({ source: parent, data: { jsonrpc: '2.0', ...data } }); }
+  return {
+    connection, mounts, receipts, requests,
+    /** 模拟宿主异步完成初始化。 */
+    async ready() {
+      deliver({ id: requests[0].id, result: {} });
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    /** 复用回执和完整快照使用同一宿主通知。 */
+    result(structuredContent, isError = false) {
+      deliver({ method: 'ui/notifications/tool-result', params: { structuredContent, isError } });
+    },
+  };
+}
+
+test('复用回执先于初始化答复到达时保留原卡提示，后续完整快照只挂载一次', async () => {
+  const panel = await projectPanel();
+  const receipt = { reused: true, focusReviewId: 'x' };
+  panel.result(receipt);
+  assert.match(panel.connection.textContent, /原工坊|原卡片/u);
+  await panel.ready();
+  assert.equal(panel.connection.hidden, false);
+  assert.match(panel.connection.textContent, /原工坊|原卡片/u);
+  // 已完成握手的标签页也可能收到不含焦点信息的普通复用回执。
+  panel.result({ reused: true });
+  assert.match(panel.connection.textContent, /原工坊|原卡片/u);
+  assert.deepEqual(panel.requests.map(({ method }) => method), ['ui/initialize', 'ui/notifications/initialized']);
+  assert.equal(panel.mounts.length + panel.receipts.length, 0);
+
+  const snapshot = { project: { path: 'D:/项目' }, stages: [], workItems: [], editorSession: 'active' };
+  panel.result(snapshot);
+  panel.result(receipt);
+  panel.result({ ...snapshot, editorSession: 'later' });
+  assert.equal(panel.connection.hidden, true);
+  assert.deepEqual(panel.mounts, [snapshot]);
+  assert.deepEqual(panel.receipts, [snapshot]);
+});
+
+test('无效快照和非布尔复用标记仍报错，Orca 复用的完整项目可正常打开', async () => {
+  const panel = await projectPanel();
+  await panel.ready();
+  // 每次先切回正常提示，防止沿用前一次报错而掩盖本次消息被忽略的问题。
+  for (const [invalid, isError] of [[{}], [{ reused: 'true' }], [{ reused: true, workItems: [] }], [{ reused: true }, true]]) {
+    panel.result({ reused: true });
+    assert.match(panel.connection.textContent, /原工坊|原卡片/u);
+    panel.result(invalid, isError);
+    assert.match(panel.connection.textContent, /未能读取项目工作流/u);
+  }
+  const snapshot = { reused: true, orcaPanel: { opened: true }, project: { path: 'D:/项目' }, stages: [], workItems: [] };
+  panel.result(snapshot);
+  assert.deepEqual(panel.mounts, [snapshot]);
+  assert.equal(panel.connection.hidden, true);
+});

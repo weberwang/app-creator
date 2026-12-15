@@ -102,7 +102,8 @@
     let busy = false;
     let readGeneration = 0;
     let fileResourceUri = null;
-    let projectWorkshopOpened = false;
+    // 工具结果可能先于初始化答复到达，等待提示只能在尚未收到结果时写入。
+    let projectPanelState = 'waiting';
     let continueFailed = false;
 
     /** 向宿主发送一条 MCP Apps 消息。 */
@@ -480,15 +481,23 @@
 
     /** 项目面板只接收本次工具结果中的目录，后续消息不改变绑定。 */
     function openProjectWorkshop(result) {
-      if (projectWorkshopOpened) return;
+      if (projectPanelState === 'opened') return;
       const snapshot = result?.structuredContent;
+      // Codex 刷新原卡只返回回执，不消耗本面板的首次挂载机会。Orca 复用时仍可带完整快照。
+      if (!result?.isError && snapshot?.reused === true
+        && !('project' in snapshot || 'workItems' in snapshot || 'stages' in snapshot)) {
+        projectPanelState = 'reused';
+        elements.connection.textContent = '已请求刷新原工坊，请在原卡片中继续。';
+        return;
+      }
       const projectPath = snapshot?.project?.path;
-      if (typeof projectPath !== 'string' || !projectPath || !Array.isArray(snapshot.workItems)
+      if (result?.isError || typeof projectPath !== 'string' || !projectPath || !Array.isArray(snapshot.workItems)
         || !Array.isArray(snapshot.stages)) {
+        projectPanelState = 'invalid';
         elements.connection.textContent = '未能读取项目工作流，请从项目聊天重新打开。';
         return;
       }
-      projectWorkshopOpened = true;
+      projectPanelState = 'opened';
       const openReceipt = () => window.workshopCardClient?.open(snapshot, rawRequest);
       if (!snapshot.editorSelection?.platformRequestId) openReceipt();
       elements.connection.hidden = true;
@@ -578,7 +587,7 @@
         send({ method: 'ui/notifications/initialized', params: {} });
         if (fileView) {
           elements.connection.textContent = '正在等待 Codex 加载实体…';
-        } else if (projectView && !projectWorkshopOpened) {
+        } else if (projectView && projectPanelState === 'waiting') {
           elements.connection.textContent = '正在等待 Codex 加载项目工作流…';
         }
       } catch (error) {
