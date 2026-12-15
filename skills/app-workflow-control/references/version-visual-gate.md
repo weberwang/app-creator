@@ -38,6 +38,8 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## V1 确认方案
 
+每个模块在确定显示需求和接口前，依据本版已确认的盈利模式[设计触发点和盈利功能点](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)。在原 `module-plan` 卡说明取舍。适用时把触发事件、资格与抑制条件、操作、收益及回退写入功能与状态条目，沿 `requirementId` 关联验收，核对同一场景下触发与不触发的结果。只有间接影响时标明依赖和回归范围，无合适机会时保留正常路径。
+
 先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。
 
 执行者先按[阶段 5 模块方案拆解](../../app-creator-workflow/references/workflow.md#module-composition)明确当前对象及变体的组成。将确定的复用方式、可替换部分和例外写入相关条目的 `description`，将可观察的组合结果写入 `acceptance`，跨模块前置归入 `dependencies`。制作时共用模型或部件只影响资源交接；涉及运行时机制同时生效及裁决时，才写入下述 `rules.combinations`。送审前完成[语义去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)，同步合并后的引用，完整方案继续通过现有覆盖和冻结检查。

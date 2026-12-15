@@ -2,6 +2,22 @@ import { createHash } from 'node:crypto';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { WorkflowError } from './io.mjs';
 
+/** 阶段 2 只确定本版承诺，避免在具体模块设计前固定收费流程。 */
+const monetizationScope = {
+  iap: '内购明确免费体验与增值权益的边界，保障已购权益。',
+  ads: '广告明确不受广告阻断的核心体验，区分初期模拟与后续真实接入。',
+  hybrid: '混合模式区分内购和广告的价值范围，明确免费体验及已购权益保障。',
+  'paid-download': '付费下载明确商店购买覆盖的使用范围，已购内容不重复收费。',
+  none: '本版暂无商业化，确认免费路径可达承诺结果，不增加收费或广告依赖。',
+};
+
+/** 供审阅回读与续作共用，按正式选择出题，不从推荐文案猜测用户决定。 */
+export function monetizationDesignInstruction(selectedId) {
+  if (!Object.hasOwn(monetizationScope, selectedId)) throw new WorkflowError('缺少有效的盈利模式决定');
+  return '阶段 2 只在 GDD 或 PRD 记录本版盈利模式、适用范围和体验保障。' + monetizationScope[selectedId]
+    + (selectedId === 'none' ? '' : '具体触发点和盈利功能点留到阶段 5 V1 结合各模块设计。');
+}
+
 /** 每组共用一次人工决定，标题列表规定卡片展示顺序及参与摘要的原始章节。 */
 const reviewGroups = {
   'gdd-positioning': ['产品方案', ['产品定位与体验目标', '体验表达']],

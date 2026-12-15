@@ -1,5 +1,17 @@
 // 记录真实加载位置，不把控制器内部路径添加到持久化工作项 Schema。
 const sources = new WeakMap();
+// 以本次加载的基线引用为键。重新加载或更换基线后须再次核验，工作项文件不保存选择副本。
+const monetizationBySource = new WeakMap();
+
+/** 复用阶段校验中读取的盈利决定，避免模块初始化和状态查询重复打开产品文档。 */
+export function bindMonetizationSource(reference, selectedId) {
+  monetizationBySource.set(reference, selectedId);
+}
+
+/** 独立增量可能没有已登记的产品基线，应由策划核对原需求。 */
+export function getWorkMonetization(work) {
+  return monetizationBySource.get(work.gameProjectRef ?? work.productProjectRef);
+}
 
 /** 绑定已加载工作项的项目相对路径，供保护控制文件及原始证据边界使用。 */
 export function bindWorkSource(work, relativePath) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, inspect, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { rebindUpstream } from '../../skills/app-workflow-control/scripts/runtime/upstream-rebinding.mjs';
@@ -41,7 +41,8 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
     return tool(repo, `submit_stage${stage}_review`, { token: card.token, decision: 'APPROVED' });
   }
   const mode = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind: 'monetization', briefText: '本版暂无商业化。' });
-  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: mode.token, decision: 'APPROVED', selectedId: 'none' });
+  // 用户实际选择与推荐不同，V1 应读取已冻结的选择。
+  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: mode.token, decision: 'APPROVED', selectedId: 'hybrid' });
   for (const kind of [...Object.keys(productFinalSections(PRD_FINAL_REVIEW)), PRD_FINAL_REVIEW]) {
     const result = await approve(2, callStage2ReviewTool, { kind, briefPath });
     if (kind === PRD_FINAL_REVIEW) await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
@@ -57,6 +58,9 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   // 同一个模块必须能接续重审后的基线，不能靠新建同名任务、替换摘要或继承旧结论恢复。
   const module = await initializeWork({ repo, args: { type: 'MODULE', stack: 'flutter', id: 'original', objective: '原模块' } });
   const workItem = module.metadata.workItemPath;
+  for (const result of [module, inspect({ repo, workItem })]) {
+    assert.match(result.next.join(' '), /混合模式.*内购和广告.*触发点.*盈利功能点/u);
+  }
   const input = { repo, workItem, reason: '按新技术方案重验模块' };
   const original = loadWork(repo, workItem);
   await assert.rejects(rebindUpstream(input), /未变化/);

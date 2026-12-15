@@ -75,6 +75,12 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   await approve(await show('prd-positioning'));
   // 改选后，即使章节内容未变也要按新盈利决定重审。
   await approveMonetization(repo, scope.workItemPath, await put(repo, 'paid.md', '下载前付费。'), 'paid-download');
+  const paid = callStage2ReviewTool(repo, 'read_stage2_review', { ...scope, kind: 'monetization', briefPath: 'paid.md' });
+  const handoff = await attachWorkshopContinuation('submit_stage2_review', {}, { structuredContent: paid });
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', {
+    requestId: handoff.structuredContent.workshopContinuation.requestId, claimId: randomUUID(),
+  });
+  assert.match(claim.instruction, /付费下载.*不重复收费.*留到阶段 5 V1.*PRD 分组/u);
   assert.equal((await show('prd-positioning')).decision, 'PENDING');
   await assert.rejects(show(finalKind), /前置分组/);
   await assert.rejects(show('gdd-positioning'), /PRD/);

@@ -357,6 +357,9 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(overlay.visual.designRoute, 'game-ui');
   assert.equal(overlay.visual.levelAssemblyRequired, undefined);
   assert.doesNotMatch(counter.next.join(' '), /场景／关卡设计/);
+  // 已确认免费版本的 HUD 只核对体验，不主动安排商业入口。
+  assert.match(counter.next.join(' '), /本版暂无商业化，不新增收费或广告入口/u);
+  assert.doesNotMatch(counter.next.join(' '), /主动分析盈利机会/u);
   assert.match(call('visual-stage', '--work-item', module, '--to', 'V2').stderr, /阶段 4 基础工程/);
   const facts = write(repo, 'docs/scene-facts.json', { gateAssessments: {
     F0: { status: 'PASS', reason: '首批范围已确认' }, F1: { status: 'PASS', reason: '已核对入口和批次' },

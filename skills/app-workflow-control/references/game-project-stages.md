@@ -36,6 +36,8 @@
 
 阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。按[审阅卡内容](stage5-review-cards.md#review-presentation)组织分组、流程和试玩说明。有修改时在方案下方填写意见后点「确认审阅」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
+游戏和非游戏的盈利卡说明推荐理由和体验取舍。确认后以 `read_stage2_review` 返回的 `approval.selectedId` 为准，按 `designInstruction` 在「首版范围与产品决定」记下本版模式、商业化边界及免费或已购体验保障。试玩和验收核对这些承诺。具体触发点、商品、广告位与奖励规则留到[阶段 5 V1 按模块设计](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，不作为阶段 2 分组或原型的必填内容。
+
 缺少具体产品设计时，以已确认构想和实际范围为依据，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)交付一套 GDD 设计。在同一工坊按下列顺序送审。
 
 完整游戏或核心体验改版按[完整游戏体验设计](../../app-domain-toolkit/references/complete-game-experience.md)深化各章。将体验曲线与分阶段试玩计划写入对应章节正文，可用表格或列表随当前卡片一起送审。

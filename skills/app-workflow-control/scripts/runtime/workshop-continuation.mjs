@@ -7,6 +7,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } f
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { GAME_STACKS } from './constants.mjs';
+import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
 import { loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
@@ -127,20 +128,18 @@ function verifySource(current, source, entry, receipt) {
   if (!info?.isFile() || info.size === 0 || info.size > MAX_SOURCE_SIZE) throw new WorkflowError('交接依据不存在或超出大小限制');
   const bytes = readFileSync(file.absolute);
   if (createHash('sha256').update(bytes).digest('hex') !== source.sha256) throw new WorkflowError('交接依据已变化，请重新送审');
-  if (entry) {
-    let record;
-    try { record = JSON.parse(bytes); } catch { throw new WorkflowError('交接依据不是有效的审阅决定'); }
-    assertContinuationDecision(current, entry, record, receipt);
-  }
-  return { path: file.relative, sha256: source.sha256 };
+  let record;
+  try { record = JSON.parse(bytes); } catch { throw new WorkflowError('交接依据不是有效的审阅决定'); }
+  if (entry) assertContinuationDecision(current, entry, record, receipt);
+  // 只在本次请求消费已核验的决定。账本仅保存引用，续领时重新核对原文件。
+  return { reference: { path: file.relative, sha256: source.sha256 }, record };
 }
 
 /** 重新核对正式决定后生成摘要，文件被修改时状态查询继续可用。 */
 function sourceSummary(current, entry) {
   if (!entry.source) return '';
   try {
-    const reference = verifySource(current, entry.source);
-    const record = JSON.parse(readFileSync(repoPath(current.repo, reference.path).absolute, 'utf8'));
+    const { record } = verifySource(current, entry.source);
     const title = current.work.objective || '当前卡片';
     const feedback = record.feedback || (record.decision === 'REJECTED' ? record.userText : '');
     if (record.decision === 'REJECTED') {
@@ -161,12 +160,17 @@ function taskSummary(entry) {
 }
 
 /** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
-export function continuationInstruction(entry, work) {
+export function continuationInstruction(entry, work, record) {
   // 续领原请求时基础工程可能已关闭，不能再次制作已确认稿件或重放工程实施。
   const advanceFoundation = entry.intent === 'advance' && isStandardFoundation(work);
   if (advanceFoundation && work.globalState === 'COMPLETE') return foundationContinuation(work);
   if (entry.source) {
     const [, , kind] = entry.node.split('/');
+    // 仅确认后展开实际选择，退回仍按原意见修改盈利方案。
+    if (entry.intent === 'advance' && kind === 'monetization') {
+      const product = GAME_STACKS.includes(work.stack) ? 'GDD' : 'PRD';
+      return monetizationDesignInstruction(record?.selectedId) + `按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
+    }
     if (advanceFoundation && kind === 'foundation-review') {
       return '核对 source 对应的 foundation-review 决定、当前清单和附件。' + foundationContinuation(work);
     }
@@ -288,7 +292,7 @@ function repositoryIdentity(repo) {
 /** 只读取当前审阅来源已有的交接，历史记录保持可查看。 */
 export function readWorkshopContinuationForSource(projectPath, { workItemPath, node, intent, source }) {
   const current = context(projectPath, workItemPath);
-  const reference = verifySource(current, source);
+  const { reference } = verifySource(current, source);
   const key = sourceKey(current, node, intent, reference);
   const entry = loadState(stateDirectory()).requests.find((item) => item.key === key);
   return entry ? present(current, entry) : undefined;
@@ -313,7 +317,7 @@ export async function registerWorkshopContinuation(projectPath, { workItemPath, 
   return withContinuationLock(directory, async () => {
     signal?.throwIfAborted();
     const current = context(initial.repo, initial.workItemPath);
-    const reference = source && verifySource(current, source, { node, intent, source });
+    const reference = source && verifySource(current, source, { node, intent, source }).reference;
     const key = reference ? sourceKey(current, node, intent, reference)
       : createHash('sha256').update(JSON.stringify([repositoryIdentity(current.repo), fileIdentityKey(current.repo, current.workItemPath),
         node, intent, dedupeKey ?? payloadText])).digest('hex');
@@ -442,11 +446,11 @@ export function claimWorkshopContinuation(projectPath, args, signal) {
     }
     const resume = entry.status === 'running' && args.claimId === entry.claimId;
     if (!resume && !['registered', 'delivering', 'delivery-unknown', 'waiting'].includes(entry.status)) return { claimed: false };
-    if (entry.source) verifySource(current, entry.source, entry);
+    const record = entry.source && verifySource(current, entry.source, entry).record;
     entry.claimId = args.claimId;
     entry.status = 'running';
     return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent,
-      ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry, current.work) };
+      ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry, current.work, record) };
   });
 }
 

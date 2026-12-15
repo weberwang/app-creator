@@ -10,6 +10,7 @@ import { advanceVisual, initializeWork, inspect, transitionWork } from '../../sk
 import { validateWork } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { validateWorld2DDesign } from '../../skills/app-workflow-control/scripts/runtime/scene-design-contract.mjs';
 import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
+import { bindMonetizationSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { reuseVisualReviews } from '../../skills/app-workflow-control/scripts/runtime/visual-reuse.mjs';
 import { minimalPng, validManifest } from '../../skills/cocos-game-asset-integration/scripts/visual-manifest-test-fixtures.mjs';
 import { fixtureLayoutDocument } from '../../skills/cocos-domain-contracts/scripts/v2-layout-source-test-fixtures.mjs';
@@ -137,6 +138,29 @@ test('模块拆解提示仅覆盖正式方案阶段，恢复或后续状态不�
   assert.match(reviewGuidance(review)[0], /只提交新增、实质变更或缺少有效确认的内容/);
   assert.equal(reviewGuidance({ ...review, workflowMode: 'light' }).length, 0);
   assert.equal(reviewGuidance({ ...review, visual: { ...review.visual, stage: 'V2' } }).length, 0);
+});
+
+/** 同一产品可以有不同类型的模块，盈利设计只能在本轮 V1 策划时发起。 */
+test('V1 根据本轮盈利选择推演具体模块，缺少产品决定时不擅自添加商业功能', () => {
+  const work = { stack: 'flutter', stageId: 'scene-production', workItemType: 'PAGE', workflowMode: 'standard',
+    globalState: 'PROPOSAL', visual: { stage: 'V1' } };
+  /** 只提取盈利专项，避免将其他设计步骤的措辞当成验证结果。 */
+  const guidance = (candidate, status = 'PASS') => response({ status, work: candidate }).next
+    .filter((step) => step.includes('#feature-monetization-impact')).join('');
+  assert.match(guidance(work), /先核对本版已确认的盈利模式.*不擅自加入/u);
+  for (const [id, expected] of [
+    ['iap', /商品、价格.*购买确认.*发放与恢复/u], ['ads', /激励广告.*频控.*中断/u],
+    ['hybrid', /内购和广告.*优先级.*叠加/u], ['paid-download', /商店完成.*资格恢复.*不在产品内再次收费/u],
+  ]) {
+    const productProjectRef = {};
+    bindMonetizationSource(productProjectRef, id);
+    const current = { ...work, productProjectRef };
+    assert.match(guidance(current), expected);
+    assert.match(guidance({ ...current, workItemType: 'DISPLAY_LAYER' }), /触发点.*抑制条件.*盈利功能点.*恢复及验收.*无合适机会时保留原路径/u);
+    assert.equal(guidance({ ...current, workflowMode: 'light' }), '');
+    assert.equal(guidance(current, 'BLOCKED'), '');
+    for (const stage of ['V2', 'V3', 'V4']) assert.equal(guidance({ ...current, visual: { stage } }), '');
+  }
 });
 
 test('V2 只在游戏模块准备新视觉方案时提示单套原创推荐设计', () => {

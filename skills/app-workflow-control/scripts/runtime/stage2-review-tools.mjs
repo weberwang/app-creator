@@ -3,7 +3,7 @@ import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults, productSectionDecisionRefs, projectReviewTools } from './project-review-card.mjs';
 import { isGameProject } from './game-project.mjs';
-import { PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections } from './product-spec-review.mjs';
+import { PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, monetizationDesignInstruction, productFinalSections } from './product-spec-review.mjs';
 
 /** 阶段 2 工具入口及卡片资源。 */
 export const SHOW_STAGE2_REVIEW = 'show_stage2_review';
@@ -13,7 +13,7 @@ export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-revie
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '先确认本版盈利模式，再确认 GDD 四组或 PRD 三组。游戏最后试玩 HTML，非游戏可在交付范围与验收组附交互原型。',
+  description: '先确认本版盈利模式和体验边界，再确认 GDD 四组或 PRD 三组。游戏最后试玩 HTML，非游戏可在交付范围与验收组附交互原型。具体盈利点在阶段 5 V1 按模块设计。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -87,5 +87,10 @@ export const stage2ReviewTools = projectReviewTools(config);
 
 /** 通过共用审阅机制处理当前阶段 2 工具调用。 */
 export function callStage2ReviewTool(repo, name, args, signal) {
-  return callProjectReviewTool(config, repo, name, args, signal);
+  const result = callProjectReviewTool(config, repo, name, args, signal);
+  // 只读查询同步返回已核验的决定，策划提示不进入用户签署的 approval 或原始稿件。
+  if (name === config.read && result.reviewKind === 'monetization' && result.approval) {
+    return { ...result, designInstruction: monetizationDesignInstruction(result.approval.selectedId) };
+  }
+  return result;
 }

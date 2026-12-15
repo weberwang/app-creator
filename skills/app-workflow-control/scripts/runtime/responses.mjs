@@ -3,6 +3,7 @@ import { feedbackGuidance } from './module-feedback.mjs';
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { workflowMode } from './task-policy.mjs';
+import { getWorkMonetization } from './work-source.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
@@ -40,6 +41,21 @@ function designFocus(work, isGame) {
   return ['world-2d', 'world-3d'].includes(work.visual.designRoute)
     ? '结合玩法推导场景动线、镜头、遮挡、交互、数值、世界提示与 HUD 的分工。'
     : '从玩家决策推导界面交互、信息优先级与反馈，按实际玩法选专项。';
+}
+
+/** 只在模块方案起草时推导具体盈利机会。独立增量和恢复会话先回查规格，不把缺少依据当成默认同意。 */
+function moduleMonetizationGuidance(selectedId) {
+  const guide = '按 skills/app-creator-workflow/references/domain-production.md#feature-monetization-impact ';
+  if (selectedId === 'none') return guide + '核对本模块的免费路径和既有权益。本版暂无商业化，不新增收费或广告入口。';
+  const focus = {
+    iap: '内购从用户主动选择增值内容或能力的时刻切入，明确商品、价格、购买确认、发放与恢复，已拥有永久权益时直接使用。',
+    ads: '广告只选适用形式。激励广告由用户主动选择，奖励只发一次。插屏限自然间隙，常驻位避开关键操作。明确频控、无填充和中断后的去向，初期只模拟。',
+    hybrid: '混合模式分别评估内购和广告的价值、同场优先级、互斥和叠加。若有去广告权益，核对覆盖范围和自愿激励是否保留。',
+    'paid-download': '付费下载的交易在商店完成。只在相关模块设计已购使用、重装与资格恢复，区分未购买和暂时无法核验，不在产品内再次收费。',
+  }[selectedId];
+  return guide + (focus ?? '先核对本版已确认的盈利模式与体验边界。暂无商业化时只验证免费路径，未确定时不擅自加入商业功能。')
+    + '在 V1 沿本模块的实际操作或调用路径主动分析盈利机会。适用时把触发点、抑制条件、盈利功能点、用户所得、跳过或失败后的恢复及验收写入模块方案。'
+    + '仅间接影响时追踪资源和权益的消费方，无合适机会时保留原路径。';
 }
 
 /** 工坊和控制器命令共享状态文案，当前诊断优先显示阻断。 */
@@ -103,6 +119,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const composingModule = !contentOnly && needsModuleComposition(work);
   if (composingModule) {
     composition.push(`先读 skills/app-domain-toolkit/references/module-design/overview.md，从粗略需求递归推导隐含机制、边界、反馈与关联影响。${designFocus(work, isGame)}给一套有依据的方案，只复核本批变化及其消费者。`);
+    if (status !== 'BLOCKED') composition.push(moduleMonetizationGuidance(getWorkMonetization(work)));
     composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再按 #module-data-layer 检查能否复用现有实体、归入现有实体的字段或按需计算。确需独立建模才新增实体并说明理由，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
   }
   // 接手已进入审查的 V1 时也提示按差异送审，避免重新发起整份方案的审阅。

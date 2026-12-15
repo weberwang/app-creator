@@ -8,6 +8,8 @@
 2. 对照[设计维度](design-dimensions.md)发现缺失的领域，从下表选读实际命中的专项。按[递归推导](design-expansion.md)把对象、行为、状态、参数和表现具体化，沿[关联影响](design-dependencies.md)追到所有实际消费者。每轮产生的新对象继续展开，直至达到[停止条件](design-completeness.md)。增量只重算变化及其影响。
 3. 给出一套完整推荐，先定业务与显示需求，再反推数据、技术方案及内容生产。将可见方案写回[模块方案合同](../../../app-workflow-control/references/version-visual-gate.md#v1-确认方案)，非视觉 MODULE 写回原实施方案。用[完整性审查与交接](design-completeness.md)反查，关键取舍随原卡集中审阅。后续阶段沿冻结方案制作，不重新发散已确认范围。
 
+在第 1 步梳理路径后，每个模块都按[本版盈利模式分析盈利机会](../../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)。直接提供增值体验时设计触发点和盈利功能点，间接影响时追到资源或权益的消费方。没有适合的机会时说明理由并保留原路径。无界面模块从调用和状态变化推演，不额外创建界面。
+
 ## 按信号选读
 
 | 当前设计信号 | 进入方向 | 避免误用 |

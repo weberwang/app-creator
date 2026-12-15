@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -14,6 +14,7 @@ import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '..
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { approveGdd, approveMonetization, gddGroups, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
+import { attachWorkshopContinuation, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 
 /** 在隔离项目通过阶段 1，生成真实可校验的阶段 2 工件。 */
 async function fixture(t) {
@@ -74,6 +75,51 @@ async function fixture(t) {
     submit: (card, args) => callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, ...args }),
   };
 }
+
+/** 每次换稿都使用相同的推荐模式，确保设计只来自用户的实际选择。 */
+test('盈利卡回读和续作只确定本版边界，具体盈利点留到模块 V1，退回和换稿不沿用旧方案', async (t) => {
+  const { repo, card, submit } = await fixture(t);
+  const original = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+  process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'continuations');
+  t.after(() => {
+    if (original === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+    else process.env.WORKSHOP_CONTINUATION_STATE_DIR = original;
+  });
+  /** 通过原卡登记真实来源，领取时不携带任何来自调用方的推荐或选择。 */
+  async function register(result) {
+    const wrapped = await attachWorkshopContinuation('submit_stage2_review', {}, { structuredContent: result });
+    return { requestId: wrapped.structuredContent.workshopContinuation.requestId, claimId: randomUUID() };
+  }
+  const target = { kind: 'monetization' };
+  const first = await card({ ...target, briefText: '推荐广告，等待确认。' });
+  assert.equal((await card(target, 'read_stage2_review')).designInstruction, undefined);
+  const rejected = await submit(first, { decision: 'REJECTED', feedback: '重新说明选择依据' });
+  assert.equal((await card(target, 'read_stage2_review')).designInstruction, undefined);
+  assert.match((await callWorkshopContinuation('claim_workshop_continuation', await register(rejected))).instruction, /按意见修订/u);
+  let prior;
+  let revision = 0;
+  for (const [selectedId, expected] of [
+    ['iap', /内购.*免费体验.*增值权益/u], ['ads', /广告.*核心体验.*初期模拟/u],
+    ['hybrid', /内购和广告.*免费体验.*已购权益/u], ['paid-download', /商店购买.*不重复收费/u],
+    ['none', /免费路径.*不增加收费或广告依赖/u],
+  ]) {
+    const pending = await card({ ...target, briefText: `第 ${++revision} 稿仍推荐广告。` });
+    if (prior) await assert.rejects(callWorkshopContinuation('claim_workshop_continuation', prior), /交接依据/u);
+    const approved = await submit(pending, { decision: 'APPROVED', selectedId });
+    const read = await card(target, 'read_stage2_review');
+    assert.deepEqual(read.approval, approved.approval);
+    assert.match(read.designInstruction, expected);
+    assert.doesNotMatch(read.designInstruction, /定价|频控|发放|叠加|资格恢复/u);
+    if (selectedId !== 'none') assert.match(read.designInstruction, /触发点和盈利功能点留到阶段 5 V1/u);
+    else assert.doesNotMatch(read.designInstruction, /盈利功能点/u);
+    prior = await register(approved);
+    const claim = await callWorkshopContinuation('claim_workshop_continuation', prior);
+    assert.ok(claim.instruction.startsWith(read.designInstruction));
+    assert.match(claim.instruction, /GDD 分组/u);
+  }
+  // 续作账本仅存决定引用，不保存策划指令或选择副本。
+  assert.doesNotMatch(await readFile(join(repo, 'continuations/continuations.json'), 'utf8'), /盈利功能点|selectedId/u);
+});
 
 test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片失效', async (t) => {
   const { repo, workItemPath, card, submit, put, core, monetization, prototype, productRef } = await fixture(t);

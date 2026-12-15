@@ -30,6 +30,8 @@
 
 **核对** 本版不变现仍须有对应决定。已明确的模式不自动授权接入 SDK 或真实交易。
 
+阶段 2 确认商业化边界、免费体验和已购权益。到阶段 5 V1 再[按具体功能模块设计触发点和盈利功能点](domain-production.md#feature-monetization-impact)。
+
 通过阶段 2 的 `monetization` 卡片说明推荐理由和体验代价。付费下载是独立选项，不能并入内购。游戏保留完整的 `monetizationReview`。 参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)和[选项定义](../../app-workflow-control/scripts/runtime/constants.mjs)。
 
 <a id="decision-b04"></a>

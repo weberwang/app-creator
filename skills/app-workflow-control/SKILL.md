@@ -27,7 +27,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
 - 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
 - [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再完成 Grilling 并保存答复。
-- [阶段 2](references/game-project-stages.md#stage-2-product-review) 用 `stage2_review` 先确认盈利模式。游戏分四组确认 GDD，再试玩完整 HTML 原型。非游戏分三组确认 PRD，可附原型。归档真实决定。
+- [阶段 2](references/game-project-stages.md#stage-2-product-review) 用 `stage2_review` 确认盈利模式与边界，V1 按模块设计盈利点。GDD 分四组确认后试玩完整 HTML 原型。PRD 分三组确认，可附原型。归档决定。
 - [阶段 3](references/game-project-stages.md#stage-3-technical-plan-review) 多条路线可行时由用户逐项选择，再用 `stage3_review` 确认技术方案与模块规划，游戏附固定模板版本。
 - 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
 - 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。
