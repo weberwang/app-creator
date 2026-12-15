@@ -1,10 +1,11 @@
+import { approvePlan } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
-import { checkVisualDraft, advanceVisual, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { checkVisualDraft } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callV2SketchReviewTool, reopenV2SketchReview, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork } from './controller-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
@@ -19,7 +20,7 @@ async function prepareFormReview(repo, workPath) {
   const work = await readWork(repo, workPath);
   work.visual.modulePlanRef = await frozenReview(repo, planPath);
   await putJson(repo, workPath, work);
-  await advanceVisual({ repo, workItem: workPath, to: 'V2' });
+  await approvePlan(repo, workPath);
   return readWork(repo, workPath);
 }
 
@@ -100,13 +101,13 @@ test('V2 拒绝未冻结的来源、错误的状态绑定和隐藏图稿，不�
   const current = await readWork(repo, workItemPath);
   await putJson(repo, modulePlanRef.path, { ...modulePlan, purpose: '修改冻结后的方案' });
   assert.throws(() => reopenV2SketchReview(repo, workItemPath), /V1 模块方案.*变化/);
-  await assert.rejects(callV2SketchReviewTool(repo, 'submit_v2_sketch_review', {
+  await assert.rejects(callV2SketchReviewTool(repo, 'submit_production_sketch_review', {
     token: card.token, decision: 'REJECTED', feedback: '调整表单布局',
   }), /V1 模块方案.*变化/);
   assert.deepEqual(await readWork(repo, workItemPath), current);
 });
 
-test('待机与局部加载共用一稿，多状态仍须确认，历史保留差异且仅派发一个生图任务', { timeout: 90000 }, async (t) => {
+test('待机与局部加载共用一稿，可选查看无需先确认，历史保留差异且仅派发一个生图任务', { timeout: 90000 }, async (t) => {
   const { repo, workPath: workItemPath } = await createFixture({
     stack: 'cocos', type: 'SCENE', id: 'shared-states', designImageMethod: 'host-tool',
   });
@@ -135,13 +136,13 @@ test('待机与局部加载共用一稿，多状态仍须确认，历史保留�
   const card = await show();
   assert.equal(card.decision, 'PENDING');
   assert.deepEqual(card.sketches, [sketch]);
-  assert.throws(gate, /人工确认/);
+  assert.equal(gate().status, 'PASS');
   const pending = await callAppWorkshopTool('read_app_workshop_stage', scope);
-  assert.equal(pending.reviews.find(({ kind }) => kind === 'display-plan')?.decision, 'PENDING');
+  assert.equal(pending.reviews.find(({ kind }) => kind === 'display-plan'), undefined);
   const summary = pending.summaries.find((item) => item.sketches?.length);
   assert.equal(summary.sketches.length, 1);
   assert.deepEqual(summary.items, [`加载中 · ${variants[0].difference}`]);
-  await callV2SketchReviewTool(repo, 'submit_v2_sketch_review', { token: card.token, decision: 'APPROVED' });
+  await callV2SketchReviewTool(repo, 'submit_production_sketch_review', { token: card.token, decision: 'APPROVED' });
   assert.equal(gate().status, 'PASS');
   const { record } = await callAppWorkshopTool('read_workshop_history', { projectPath: repo, workItemPath, recordId: card.historyId });
   assert.deepEqual(record.content.sketches, [sketch]);
@@ -154,11 +155,11 @@ test('待机与局部加载共用一稿，多状态仍须确认，历史保留�
   assert.match(job.promptInstructions, /只绘制主状态/);
   variants[0].difference = '点击开始后显示可取消的加载进度';
   await putJson(repo, planPath, plan);
-  assert.throws(gate, /草图已变化/);
+  assert.equal(gate().status, 'PASS');
   assert.equal((await show()).decision, 'PENDING');
 });
 
-test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { timeout: 90000 }, async (t) => {
+test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeout: 90000 }, async (t) => {
   const { repo, workPath: workItemPath } = await createFixture({ type: 'PAGE', id: 'sketch-review', designImageMethod: 'host-tool' });
   const tokens = await mkdtemp(join(tmpdir(), 'v2-sketch-tokens-'));
   const previous = process.env.V2_SKETCH_REVIEW_TOKENS_DIR;
@@ -186,10 +187,11 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   };
   await putJson(repo, planPath, plan);
   const show = () => callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });
-  const submit = (token, decision, feedback) => callV2SketchReviewTool(repo, 'submit_v2_sketch_review',
+  /** 让修改意见与本次送审签发的令牌对应，复用同一提交入口。 */
+  const submit = (token, decision, feedback) => callV2SketchReviewTool(repo, 'submit_production_sketch_review',
     { token, decision, ...(feedback ? { feedback } : {}) });
   const gate = () => checkVisualDraft({ repo, workItem: workItemPath });
-  assert.deepEqual(v2SketchReviewTools.find(({ name }) => name === 'submit_v2_sketch_review')._meta.ui.visibility, ['app']);
+  assert.deepEqual(v2SketchReviewTools.find(({ name }) => name === 'submit_production_sketch_review')._meta.ui.visibility, ['app']);
   const first = await show();
   assert.deepEqual(first.sketches, plan.sketches);
   assert.deepEqual(first.referenceResearch.entries.map(({ summaryHtml, ...entry }) => entry), plan.referenceNotes);
@@ -200,11 +202,11 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   assert.match(first.researchContext.planRef.sha256, /^[a-f0-9]{64}$/);
   assert.equal(first.researchContext.reviewVersion, first.reviewVersion);
   assert.equal(first.decision, 'PENDING');
-  assert.throws(gate, /人工确认/);
+  assert.equal(gate().status, 'PASS');
   await assert.rejects(submit(first.token, 'REJECTED'), /修改意见/);
   const rejected = await submit(first.token, 'REJECTED', '调整表单布局');
   assert.equal(rejected.feedback, '调整表单布局');
-  assert.throws(gate, /未获用户确认/);
+  assert.equal(gate().status, 'PASS');
   await assert.rejects(submit(first.token, 'APPROVED'), /已有审阅决定/);
 
   // 方案更新后必须产生新轮次，旧卡片不能确认新稿。
@@ -212,7 +214,7 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   const revised = await show();
   assert.equal(revised.decision, 'PENDING');
   await assert.rejects(submit(first.token, 'APPROVED'), /变化/);
-  assert.throws(gate, /人工确认/);
+  assert.equal(gate().status, 'PASS');
   const approved = await submit(revised.token, 'APPROVED');
   assert.equal(approved.decision, 'APPROVED');
   assert.deepEqual(approved.cleanup?.removed, [rejected.decisionRef.path]);
@@ -259,49 +261,16 @@ test('V2 卡片登记真实决定，草图变更和退回均阻断出稿', { tim
   assert.deepEqual(resetWork.visual.displayPlanDraftRef, current.visual.displayPlanDraftRef);
   assert.equal(resetWork.visual.displayPlanReviewRef, undefined);
   assert.equal(JSON.parse(await readFile(join(repo, current.visual.displayPlanReviewRef.path), 'utf8')).decision, 'APPROVED');
-  assert.throws(gate, /人工确认/);
-  await assert.rejects(async () => callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: generation.requestId }), /人工确认/u);
+  assert.equal(gate().status, 'PASS');
+  await assert.rejects(async () => callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: generation.requestId }), /变化|失效|更新|重新/u);
   await assert.rejects(submit(revised.token, 'APPROVED'), /变化/);
   const reopened = await show();
   assert.equal(reopened.decision, 'PENDING');
   assert.equal((await submit(reopened.token, 'APPROVED')).decision, 'APPROVED');
 
-  // 正式稿返工沿用草图原收据，单独回退草图时必须能先恢复到可送审状态。
-  const bound = await readWork(repo, workItemPath);
-  for (const kind of ['design', 'display-plan']) {
-    const before = await readWork(repo, workItemPath);
-    // 每轮换稿使用新路径，不能将已作废的设计稿引用重新绑回原位。
-    const prefix = 'fixtures/design-' + kind;
-    before.visual.moduleDesignRef = await frozenReview(repo, await putJson(repo, prefix + '.json', { design: kind }));
-    before.visual.moduleDesignReviewRef = await frozenReview(repo, await putJson(repo, prefix + '-confirmed.json', {
-      schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, stage: 'V2',
-      subjectRef: before.visual.moduleDesignRef, decision: 'APPROVED', userMessageRef: 'chat:' + kind,
-    }));
-    await putJson(repo, workItemPath, before);
-    const page = await callAppWorkshopTool('read_app_workshop_stage', scope);
-    const row = page.reviews.find((item) => kind === 'design' ? item.title === '模块设计稿审阅' : item.kind === kind);
-    const preview = await callAppWorkshopTool('preview_app_workshop_review_reset', {
-      projectPath: repo, workItemPath, reviewId: row.id, reason: '调整本轮交付',
-    });
-    await callAppWorkshopTool('apply_app_workshop_review_reset', { projectPath: repo, token: preview.token });
-    const returned = await readWork(repo, workItemPath);
-    assert.equal(returned.globalState, 'RETURN');
-    assert.deepEqual(returned.visual.displayPlanReviewRef, kind === 'design' ? bound.visual.displayPlanReviewRef : undefined);
-    returned.gateStatus.F2 = 'PASS';
-    await putJson(repo, workItemPath, returned);
-    await transitionWork({ repo, workItem: workItemPath, to: 'REVIEW', args: { 'return-resolution': '完成返工材料核对' } });
-    const check = await show();
-    assert.equal(check.decision, kind === 'design' ? 'APPROVED' : 'PENDING');
-    if (kind === 'display-plan') {
-      const replacement = await submit(check.token, 'APPROVED');
-      // 本轮的作废清单不构成消费者。仍被生成请求引用的更早收据继续保留。
-      assert.ok(replacement.cleanup?.removed.includes(bound.visual.displayPlanReviewRef.path));
-      await readFile(join(repo, current.visual.displayPlanReviewRef.path));
-    }
-  }
-
+  // 可选编辑不会成为默认门禁；换版后原令牌仍不能继续签发决定。
   await putJson(repo, planPath, { ...plan, designSummary: '再次修改' });
-  assert.throws(gate, /草图已变化/);
+  assert.equal(gate().status, 'PASS');
   await assert.rejects(submit(reopened.token, 'APPROVED'), /更新|变化/);
 });
 
@@ -310,7 +279,7 @@ test('游戏 V2 仅将全局稿作为美术参考，拒收改名副本并允许�
   const { repo, workPath: workItemPath } = fixture;
   t.after(() => rm(repo, { recursive: true, force: true }));
   await prepareFormalVisualFixture(fixture);
-  await advanceVisual({ repo, workItem: workItemPath, to: 'V2' });
+  await approvePlan(repo, workItemPath);
   const work = await readWork(repo, workItemPath);
   const baseline = await readWork(repo, work.globalVisualBaselineRef.path);
   const chosen = baseline.candidates.find(({ candidateId }) => candidateId === baseline.selectedCandidateId);
@@ -365,7 +334,7 @@ test('单一显示状态无需人工审阅，相同状态的多张草图仍计�
     await Promise.all([rm(repo, { recursive: true, force: true }), rm(tokens, { recursive: true, force: true })]);
   });
   await prepareFormalVisualFixture({ repo, workPath: workItemPath });
-  await advanceVisual({ repo, workItem: workItemPath, to: 'V2' });
+  await approvePlan(repo, workItemPath);
   const work = await readWork(repo, workItemPath);
   const planPath = 'fixtures/single-state-sketch.json';
   const sketch = { id: 'ready', name: '初始状态', stateId: 'ready', state: '可提交', regions: [{ label: '表单', x: 5, y: 5, width: 90, height: 90 }] };
@@ -379,19 +348,19 @@ test('单一显示状态无需人工审阅，相同状态的多张草图仍计�
   assert.deepEqual(shown.referenceResearch.entries, []);
   assert.equal(shown.researchContext.planRef.path, planPath);
   assert.equal(checkVisualDraft({ repo, workItem: workItemPath }).status, 'PASS');
-  await assert.rejects(callV2SketchReviewTool(repo, 'submit_v2_sketch_review', { token: shown.token, decision: 'APPROVED' }), /无需审阅/);
-  const rejected = await callV2SketchReviewTool(repo, 'submit_v2_sketch_review', {
+  await assert.rejects(callV2SketchReviewTool(repo, 'submit_production_sketch_review', { token: shown.token, decision: 'APPROVED' }), /无需审阅/);
+  const rejected = await callV2SketchReviewTool(repo, 'submit_production_sketch_review', {
     token: shown.token, decision: 'REJECTED', feedback: '调整单状态方案',
   });
   assert.equal(rejected.decision, 'REJECTED');
   assert.ok(rejected.decisionRef.path);
-  assert.throws(() => checkVisualDraft({ repo, workItem: workItemPath }), /确认|修改|审阅/);
+  assert.equal(checkVisualDraft({ repo, workItem: workItemPath }).status, 'PASS');
   // 增加可见标签，即使仍来自同一 V1 状态，也要重新进行多状态审阅。
   await putJson(repo, planPath, { ...plan, sketches: [...plan.sketches, { ...sketch, id: 'failure', state: '失败' }] });
-  assert.throws(() => checkVisualDraft({ repo, workItem: workItemPath }), /草图已变化/);
+  assert.equal(checkVisualDraft({ repo, workItem: workItemPath }).status, 'PASS');
   const updated = await callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });
   assert.equal(updated.decision, 'PENDING');
-  assert.throws(() => checkVisualDraft({ repo, workItem: workItemPath }), /人工确认/);
+  assert.equal(checkVisualDraft({ repo, workItem: workItemPath }).status, 'PASS');
   await putJson(repo, planPath, { ...plan, referenceNotes: [{ label: '<img>', summary: '' }] });
   await assert.rejects(callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath }), /参考说明/);
 });

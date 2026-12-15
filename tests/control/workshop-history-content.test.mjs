@@ -43,7 +43,7 @@ test('项目历史保留原文、选项、原型源码和图表，丢弃令牌�
   assert.match(changed.content.unavailable[0], /模块关系图.*无法核验/u);
 });
 
-test('实体、V2 草图与 V3 布局保留属性、标记及坐标，任意清单引用无权触发文件读取', async () => {
+test('实体、V2 草图与 V2 布局保留属性、标记及坐标，任意清单引用无权触发文件读取', async () => {
   const fields = [{ id: 'total', name: '总分', type: '整数', meaning: '当前得分' }];
   const attributes = [{ name: '来源', value: '计分' }, { name: '验收引用', value: { kind: 'flow', id: 'save' } }];
   const snapshot = {
@@ -94,7 +94,7 @@ function modelBytes() {
   return Buffer.concat([header, data]);
 }
 
-test('V4 仅冻结持有令牌的当轮预览，锁内读取不重入，来源被覆盖后拒绝使用新文件', async (t) => {
+test('V2 仅冻结持有令牌的当轮预览，锁内读取不重入，来源被覆盖后拒绝使用新文件', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE' });
   const saved = process.env.STAGE5_REVIEW_TOKENS_DIR;
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
@@ -105,7 +105,7 @@ test('V4 仅冻结持有令牌的当轮预览，锁内读取不重入，来源�
   });
   const work = await readWork(repo, workPath);
   work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V4';
+  work.visual.stage = 'V2';
   await putJson(repo, workPath, work);
   const png = syntheticDesignPng('首次', 56, 56);
   const model = modelBytes();
@@ -115,8 +115,8 @@ test('V4 仅冻结持有令牌的当轮预览，锁内读取不重入，来源�
     { id: 'shape', title: '立体', model: await frozenReview(repo, await put(repo, 'review/m.glb', model)) },
     { id: 'music', title: '提示', media: await frozenReview(repo, await put(repo, 'review/s.wav', wave)) }];
   const manifestPath = await putJson(repo, 'review/list.json', { schemaVersion: '1.0', workItemId: work.workItemId,
-    stage: 'V4', kind: 'asset-review', reviewId: 'batch', title: '资源', mode: 'all', items });
-  const card = await callStage5ReviewTool(repo, 'show_v4_asset_review', { workItemPath: workPath, manifestPath });
+    stage: 'V2', kind: 'asset-review', reviewId: 'batch', title: '资源', mode: 'all', items });
+  const card = await callStage5ReviewTool(repo, 'show_production_asset_review', { workItemPath: workPath, manifestPath });
   const frozen = await withWorkLock(repo, workPath, () => freezeReviewContent(repo, card, digest));
   assert.deepEqual(frozen.assets.map(({ id, mimeType }) => [id, mimeType]), [
     [digest(png), 'image/png'], [digest(model), 'model/gltf-binary'], [digest(wave), 'audio/wav'],

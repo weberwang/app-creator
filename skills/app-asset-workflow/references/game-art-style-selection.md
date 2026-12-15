@@ -7,7 +7,7 @@
 - **阶段 4 推荐**。游戏视觉工作首次定义全局方向，或已确认方向发生实质变化时，完成或核实复用[调研与参考](game-art-direction.md#调研与参考交付)。按题材和制作条件确定主要画法，可用[带图预设](../../app-workflow-control/assets/game-style-presets.json)、本项目采用的[联网画法](../../app-workflow-control/references/visual-reference-research.md#游戏方案采用的联网画法)或自定义方向。结合玩家的操作对象及反馈说明画法，用[工坊全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)提交画法方案，供用户确认或提出修改。三张草图探索不同配色、光影和氛围，选稿后再确定。已有冻结方向仍适用时直接引用。
 - **手动输出**。用户可直接说「列出游戏和 UI 风格」「按这个玩法推荐一套美术和 UI」或「原画指定像素，帮我配 UI」。列清单时按用户需要输出全表或对应部分。手动指定的方向按原意保留，只补齐未指定项。指定组合与已确认的玩法或平台条件冲突时说明具体影响，请用户决定取舍。
 
-手动查看或推荐只输出文字。进入阶段 4 出稿时，按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)执行。3D 世界用[方向规格](../../app-workflow-control/references/world3d-scenes.md#方向人工确认和单次审查)记录正式基线。建议可写入现有视觉 brief，最终确认的规则写入现有风格规格。
+手动查看或推荐只输出文字。进入阶段 4 出稿时，按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)执行。3D 世界用[方向规格](../../app-workflow-control/references/world3d-scenes.md#v2-场景设计与机位预览)记录正式基线。建议可写入现有视觉 brief，最终确认的规则写入现有风格规格。
 
 ## 游戏画面风格
 

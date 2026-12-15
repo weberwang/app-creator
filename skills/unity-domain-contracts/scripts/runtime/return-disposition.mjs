@@ -9,7 +9,7 @@ const STAGE_TARGET = Object.freeze({
   'commercial-initiation': 'BASELINE', 'requirements-scope': 'BASELINE', 'global-baseline': 'BASELINE',
   'foundation-engineering': 'IMPLEMENTING', 'scene-production': 'PROPOSAL',
   'cross-module-integration': 'IMPLEMENTING', 'global-integration-validation': 'IMPLEMENTING', release: 'REVIEW',
-  V1: 'IMPLEMENTING', V2: 'PROPOSAL', V3: 'REVIEW', V4: 'IMPLEMENTING', V5: 'IMPLEMENTING',
+  V1: 'PROPOSAL', V2: 'PROPOSAL', V3: 'IMPLEMENTING', V4: 'REVIEW',
 });
 
 /** 严格解析影响范围；未知范围不能被当成可以安全继续的局部修复。 */
@@ -89,19 +89,17 @@ export function assertActiveReferences(work, { repo = '.', pkg, evidence, packag
 function firstAffectedVisualStage(work, record) {
   const current = work.workItemType === 'SCENE' ? work.scene?.stage : work.workItemType === 'DISPLAY_LAYER' ? work.displayLayer?.stage : null;
   if (!current) return null;
-  // 纯工程返修和明确的运行修复只撤销 V5，保留已有视觉决策。
-  const runtimeOnly = record.affectedScope.every((scope) => scope.startsWith('artifact:') || scope === 'stage:V5');
-  let first = runtimeOnly ? 5 : { BASELINE: 2, PROPOSAL: 2, REVIEW: 3, IMPLEMENTING: 4 }[record.returnState];
-  if (record.returnState === 'IMPLEMENTING' && current === 'V5' && !record.affectedScope.some((scope) => ['stage:V4', 'stage:foundation-engineering'].includes(scope))) first = 5;
+  // 工程返修只重做实现和最终验收，显式变更基础或方案时重开更早的阶段。
+  let first = { BASELINE: 1, PROPOSAL: 2, REVIEW: 4, IMPLEMENTING: 3 }[record.returnState];
   // 显式影响阶段必须优先于笼统恢复状态，功能变化应回到 V1。
   for (const scope of record.affectedScope) {
-    const match = /^stage:V([1-5])$/.exec(scope);
+    const match = /^stage:V([1-4])$/.exec(scope);
     if (match) first = Math.min(first, Number(match[1]));
   }
   return first;
 }
 
-/** 只撤销真实受影响阶段的确认；工程返修保留 V2–V4 确认。 */
+/** 只撤销真实受影响阶段的确认；工程返修保留 V1 确认。 */
 export function invalidateStageReviews(work, record) {
   const first = firstAffectedVisualStage(work, record);
   if (first === null) return work.stageReviews ?? [];

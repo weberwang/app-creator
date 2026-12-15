@@ -128,7 +128,7 @@ test("原生可表达时拒绝共享或静态绕过，仅接受待运行矩阵�
   const nonUnit = iconNode({ ui_layout: { layout_owner: "SELF", position_driver: "SHARED", size_policy: "FIXED", widget_fallback: "non-unit-transform" } });
   const planned = plans([viewportNode(), panelNode(), nonUnit]);
   assert.equal(planned[2].layout_execution.position_driver, "SHARED");
-  assert.match(planned[2].layout_execution.reason, /V5.*实际节点与参照矩阵/);
+  assert.match(planned[2].layout_execution.reason, /V3.*实际节点与参照矩阵/);
   assert.throws(() => plans([viewportNode(), panelNode(), iconNode({ ui_layout: { layout_owner: "SELF", position_driver: "SHARED", widget_fallback: "随意理由", size_policy: "FIXED" } })]), /只支持 non-unit-transform/);
   assert.throws(() => plans([viewportNode(), panelNode(), iconNode({ reference_id: "viewport", ui_layout: { layout_owner: "SELF", position_driver: "SHARED", widget_fallback: "non-unit-transform", size_policy: "FIXED" } })]), /仅用于其他条件满足 Widget/);
   assert.throws(() => plans([viewportNode(), panelNode(), iconNode({ ui_layout: { layout_owner: "SELF", position_driver: "WIDGET", widget_fallback: "non-unit-transform", size_policy: "FIXED" } })]), /仅适用于 SHARED/);

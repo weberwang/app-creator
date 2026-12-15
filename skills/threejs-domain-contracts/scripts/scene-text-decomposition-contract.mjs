@@ -3,7 +3,7 @@
  *
  * 文本既可能是 DOM 或项目文本适配器，也可能是固定图片字标；如果只把
  * 文本当成 coverage region 的附属事实，区域 bounds 通过仍然无法说明字形、
- * 基线和字体是否一致。本模块把可观察文本事实与 V4/V4/V5 的实现证据
+ * 基线和字体是否一致。本模块把可观察文本事实与 ASSETS/ASSETS/V3 的实现证据
  * 绑定在同一个 text_node 上，并只由 scene reconstruction 合同调用。
  */
 
@@ -93,12 +93,12 @@ function contractError(stage, contract, node, message, details = {}) {
   const missing = details.missing ? ` 缺失视觉事实=${details.missing}` : "";
   const expected = details.expected ?? "完整文本拆解事实与运行时证据";
   const actual = details.actual ?? "missing";
-  const returnStage = details.returnStage ?? (stage === "V2" || stage === "V3" ? "V2/PROPOSAL" : stage);
-  const rootCause = details.rootCause ?? (returnStage === "V2/PROPOSAL" ? "方案缺失" : stage === "V4" ? "执行问题" : stage === "V5" || stage === "VALIDATING" ? "验收问题" : "方案缺失");
+  const returnStage = details.returnStage ?? (stage === "V2" || stage === "LAYOUT" ? "V2/PROPOSAL" : stage);
+  const rootCause = details.rootCause ?? (returnStage === "V2/PROPOSAL" ? "方案缺失" : stage === "ASSETS" ? "执行问题" : stage === "V3" || stage === "VALIDATING" ? "验收问题" : "方案缺失");
   return `[${stage}] scene/state=${scene}/${state} annotation_number=${annotation} region_id=${regionId} 根因=${rootCause} ${message}${missing} 预期证据=${expected} 实际证据=${actual} 应退回阶段=${returnStage}`;
 }
 
-/** 记录规划阶段错误；V4 路线缺失也必须回到可修复的方案边界。 */
+/** 记录规划阶段错误；ASSETS 路线缺失也必须回到可修复的方案边界。 */
 function pushPlanError(errors, stage, contract, node, message, details = {}) {
   errors.push(contractError(stage, contract, node, message, {
     ...details,
@@ -107,12 +107,12 @@ function pushPlanError(errors, stage, contract, node, message, details = {}) {
   }));
 }
 
-/** 记录 V4/V5 运行时错误，避免把执行或验收问题错误退回素材规划。 */
+/** 记录 ASSETS/V3 运行时错误，避免把执行或验收问题错误退回素材规划。 */
 function pushRuntimeError(errors, stage, contract, node, message, details = {}) {
   errors.push(contractError(stage, contract, node, message, {
     ...details,
-    returnStage: details.returnStage ?? (stage === "V5" || stage === "VALIDATING" ? "VALIDATING" : "V4/V5"),
-    rootCause: details.rootCause ?? (stage === "V5" || stage === "VALIDATING" ? "验收问题" : "执行问题"),
+    returnStage: details.returnStage ?? (stage === "V3" || stage === "VALIDATING" ? "VALIDATING" : "ASSETS/V3"),
+    rootCause: details.rootCause ?? (stage === "V3" || stage === "VALIDATING" ? "验收问题" : "执行问题"),
   }));
 }
 
@@ -157,7 +157,7 @@ function regionIndex(contract, regions) {
   return result;
 }
 
-/** 读取预声明容差定义，V5 不允许文本节点自行发明数值阈值。 */
+/** 读取预声明容差定义，V3 不允许文本节点自行发明数值阈值。 */
 function toleranceIndex(contract, definitions) {
   if (definitions instanceof Map) return definitions;
   const source = definitions ?? field(contract, "predeclared_tolerances", "predeclaredTolerances", "tolerance_set", "toleranceSet", "tolerances");
@@ -313,7 +313,7 @@ function validateTypography(node, contract, stage, errors) {
   return { typography, fontIdentity };
 }
 
-/** 验证 V4 路线、资源、所有权和 unresolved 字体的替代方案。 */
+/** 验证 ASSETS 路线、资源、所有权和 unresolved 字体的替代方案。 */
 function validateImplementationRoute(node, contract, stage, errors, { typography, fontIdentity }) {
   const route = String(field(node, "implementation_route", "implementationRoute", "route") ?? "").trim().toLowerCase();
   if (!TEXT_ROUTES.has(route)) {
@@ -369,7 +369,7 @@ function validateImplementationRoute(node, contract, stage, errors, { typography
   return route;
 }
 
-/** 验证 V4/V5 的实际 renderer、字体加载、bounds、基线、测试 ID 和证据。 */
+/** 验证 ASSETS/V3 的实际 renderer、字体加载、bounds、基线、测试 ID 和证据。 */
 function validateRuntimeVerification(node, contract, stage, errors, route, region, toleranceDefinitions, options) {
   const raw = field(node, "runtime_verification", "runtimeVerification", "runtime_measurement", "runtimeMeasurement", "measurement");
   if (!isObject(raw)) {
@@ -399,7 +399,7 @@ function validateRuntimeVerification(node, contract, stage, errors, route, regio
   if (!passed) pushRuntimeError(errors, stage, contract, node, "runtime_verification 必须明确 passed", { missing: "runtime_verification.passed=true", actual: JSON.stringify(read("passed", "result", "status")) });
 
   if (route === "image-text") {
-    if (read("asset_consumed", "assetConsumed", "image_consumed", "imageConsumed") !== true) pushRuntimeError(errors, stage, contract, node, stage === "V4" ? "image-text 必须证明图片资产已在 V4 试装中实际显示" : "image-text 必须证明图片资产已被正式 Scene 消费", { missing: "runtime_verification.asset_consumed=true" });
+    if (read("asset_consumed", "assetConsumed", "image_consumed", "imageConsumed") !== true) pushRuntimeError(errors, stage, contract, node, stage === "ASSETS" ? "image-text 必须证明图片资产已在 ASSETS 试装中实际显示" : "image-text 必须证明图片资产已被正式 Scene 消费", { missing: "runtime_verification.asset_consumed=true" });
     if (!hasEvidence(read("semantic_evidence", "semanticEvidence", "accessible_semantic_evidence", "accessibleSemanticEvidence"))) pushRuntimeError(errors, stage, contract, node, "image-text 必须提供可访问语义证据", { missing: "runtime_verification.semantic_evidence" });
   }
 
@@ -414,7 +414,7 @@ function validateRuntimeVerification(node, contract, stage, errors, route, regio
   }
 }
 
-/** 验证单个 text_node 的稳定身份、目标事实、引用完整性和 V4/V4/V5 规则。 */
+/** 验证单个 text_node 的稳定身份、目标事实、引用完整性和 ASSETS/ASSETS/V3 规则。 */
 export function validateTextNode(node, context = {}) {
   const { contract, stage = "V2", regions, layoutInfo, toleranceDefinitions } = context;
   const errors = [];
@@ -422,7 +422,7 @@ export function validateTextNode(node, context = {}) {
   const layoutMap = layoutIndex(contract, layoutInfo);
   const toleranceMap = toleranceIndex(contract, toleranceDefinitions);
   const stageName = String(stage).toUpperCase();
-  const routeRequired = ["V4", "V5", "VALIDATING"].includes(stageName);
+  const routeRequired = ["ASSETS", "V3", "VALIDATING"].includes(stageName);
   if (!isObject(node)) {
     pushPlanError(errors, stage, contract, node, "text_node 必须是对象", { missing: "text_nodes[]" });
     return errors;
@@ -467,8 +467,8 @@ export function validateTextNode(node, context = {}) {
   const typographyResult = validateTypography(node, contract, stage, errors);
   let route;
   if (routeRequired) route = validateImplementationRoute(node, contract, stage, errors, typographyResult);
-  // V4 资源验收复用同一文字比较器，试装和正式运行各自核对实际读数。
-  if (["V5", "VALIDATING"].includes(stageName) || (stageName === "V4" && context.requireNativeTextReadback)) {
+  // ASSETS 资源验收复用同一文字比较器，试装和正式运行各自核对实际读数。
+  if (["V3", "VALIDATING"].includes(stageName) || (stageName === "ASSETS" && context.requireNativeTextReadback)) {
     validateRuntimeVerification(node, contract, stageName, errors, route, region, toleranceMap, context);
   }
   return errors;
@@ -495,7 +495,7 @@ export function validateSceneTextDecomposition(contract, options = {}) {
   const typedNodes = Array.isArray(layoutNodes) ? layoutNodes.filter(isDeclaredTextNode) : [];
   const typedRegions = (Array.isArray(options.regions) ? options.regions : []).filter(isDeclaredTextNode);
   const decomposition = field(contract, "text_decomposition", "textDecomposition");
-  if (!effectImage && (!["V3", "V4", "V5", "VALIDATING"].includes(String(stage).toUpperCase())
+  if (!effectImage && (!["LAYOUT", "ASSETS", "V3", "VALIDATING"].includes(String(stage).toUpperCase())
     || (!typedNodes.length && !typedRegions.length && decomposition === undefined))) return [];
   const errors = [];
   // 普通路线仍使用已冻结布局节点作为文字来源，显式文字不能声明为无文字。

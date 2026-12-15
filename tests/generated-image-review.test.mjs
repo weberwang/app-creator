@@ -8,11 +8,11 @@ import test from 'node:test';
 import loadDependency from '../skills/app-skill-runtime/dependencies.cjs';
 import { assertAssetReview } from '../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 
-test('V4 正式生图拒绝风格代替原图、附件错绑和生成画布误用', async (t) => {
+test('V2 正式生图专业校验拒绝风格代替原图、附件错绑和生成画布误用', async (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'generated-image-review-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const sharp = loadDependency('sharp');
-  /** 用实际可解码的位图确认 V4 会核对最终文件尺寸。 */
+  /** 用实际可解码的位图确认资源合同会核对最终文件尺寸。 */
   async function image(path, width, height) {
     await sharp({ create: { width, height, channels: 3, background: 'blue' } }).png().toFile(join(repo, path));
   }
@@ -42,11 +42,11 @@ test('V4 正式生图拒绝风格代替原图、附件错绑和生成画布误�
   };
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({ dimension, status: 'PASS', evidenceRef: 'v2-review.json' }));
   const antiAiChecks = ['structure-fidelity', 'intentional-detail', 'material-lighting', 'series-consistency', 'ui-specificity', 'product-character', 'edge-quality', 'integration-cohesion'].map((id) => ({ id, status: 'PASS', evidenceRef: 'v2-review.json' }));
-  /** 通过控制器正式的 V4 资产评审入口复验生成证据。 */
+  /** 通过独立的 ASSETS 专业合同复验生成证据。 */
   function validate(record) {
     const { path, sha256 } = freeze('generation.json', record);
     work.assetReviewRef = freeze('assets.json', {
-      schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'V4', candidateId: work.visual.candidateId,
+      schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'ASSETS', candidateId: work.visual.candidateId,
       technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef: 'user-review-1', qualityChecks,
       assets: [{ assetId: 'action', assetType: 'image', output: 'icon.png', sourceRef: 'source.png', sourceKind: 'ai-generated', designItemIds: ['action-icon'], generationRecord: path, generationRecordSha256: sha256, antiAiChecks }],
     });

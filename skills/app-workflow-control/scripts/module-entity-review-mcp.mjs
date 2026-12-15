@@ -129,7 +129,7 @@ async function createOrcaEditor() {
 
 /** Orca 的本机工坊入口沿用原有独立审阅会话。 */
 async function openPendingReview(session, args, signal) {
-  const { uri, snapshot } = await pendingReviewSnapshot(session, args, signal);
+  const { uri, snapshot } = await pendingReviewSnapshot(session, args, signal, dispatchTool);
   const scope = workshopEditorScope(uri, snapshot);
   if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
   return workshopEditor.openChild(session, { uri, snapshot, scope });
@@ -154,8 +154,8 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
   const version = uri === GAME_BALANCE_UI.resourceUri
     ? [snapshot.sourceLabel, snapshot.modelRevision, snapshot.exportRevision, snapshot.gdd]
     : snapshot.reviewVersion ?? snapshot.reviewRef ?? snapshot.planRef ?? dashboard.current?.reviewRound;
-  // 人工重新审阅已经产生新代次，重连只读取这一代，不能再次触发重审操作。
-  const resumeReviewId = recheckKey && snapshot.reviewVersion
+  // 总览按原记录返回，自动重连按代次读取。两条路径只在同一稿件上共享草稿，不能重放重审操作。
+  const resumeReviewId = reviewId.startsWith('project:') && snapshot.reviewVersion
     ? projectRoundId(selection.projectPath, workItemPath, snapshot.reviewVersion) : reviewId;
   const identity = [selection.projectPath, uri, workItemPath, resumeReviewId, version, snapshot.kind, snapshot.reviewId];
   const reconnectKey = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
@@ -684,7 +684,7 @@ async function dispatchTool(name, args, signal) {
     const resource = stage5ReviewResource(name);
     if (resource) return reviewTabResult(name, args, value, resource);
     // 卡片按需读取图片，原始字节单独通过 MCP 图片内容返回。
-    if (name === 'read_stage5_review_image' || name === 'read_v4_animation_frame') return { content: [{ type: 'image', ...value }] };
+    if (name === 'read_stage5_review_image' || name === 'read_production_animation_frame') return { content: [{ type: 'image', ...value }] };
     if (name === 'read_stage5_review_media') return result(value, '已读取音视频预览');
     if (name === 'read_stage5_review_model') return result(value, '已读取正式模型预览');
     return result(value);
@@ -754,7 +754,7 @@ async function reviewTabResult(name, args, value, ui) {
     ? [value.projectPath, name, value.workItemPath] : [repo, name, target];
   const snapshot = await attachWorkshopReviewTabs(value, identity);
   // 先关联当前源稿和已有草稿，再向拆解卡发送原图这一项材料。
-  const card = name === 'show_v3_decomposition_review'
+  const card = name === 'show_production_decomposition_review'
     ? { ...snapshot, items: snapshot.items.filter(({ id }) => id === 'approved-v2-source') } : snapshot;
   return { ...result(card, value.title), _meta: { ui } };
 }

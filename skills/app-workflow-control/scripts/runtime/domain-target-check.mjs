@@ -13,8 +13,8 @@ import { readTargetRuntimeLayoutRef } from './runtime-layout-evidence.mjs';
 
 const STACKS = Object.freeze({ cocos: 'cocos', phaser: 'phaser4', threejs: 'threejs' });
 const SKILLS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-// V1 用于功能验证；视觉领域门直接接收统一的 V2–V5 阶段。
-const VISUAL_STAGES = Object.freeze(['V2', 'V3', 'V4', 'V5']);
+// V1 用于功能验证；视觉领域门直接接收统一的 V2–V3 阶段。
+const VISUAL_STAGES = Object.freeze(['V2', 'LAYOUT', 'ASSETS', 'V3']);
 
 /** 校验目标引用与当前项目内实际文件的一致性，防止路径或文件内容漂移。 */
 function validateTargetFile(repo, reference, expected, label) {
@@ -31,7 +31,7 @@ function validateWebIdentity(repo, manifest, work, target, stage) {
   const ref = manifest?.reference_target;
   const conditions = manifest?.scene_reconstruction_contract?.target_conditions;
   // V2 目标阶段不会调用完整资源清单门，必须在身份入口同样拒绝旧阶段语义。
-  if (manifest?.visualStageModel !== 'function-first-v1') throw new WorkflowError('领域清单缺少统一视觉阶段语义标记');
+  if (manifest?.visualStageModel !== 'module-four-phase-v1') throw new WorkflowError('领域清单缺少统一视觉阶段语义标记');
   if (manifest?.visualStage !== stage) throw new WorkflowError('领域清单视觉阶段与当前目标阶段不匹配');
   if (manifest?.workItemId !== work.workItemId || manifest?.candidateVersion !== target.candidateId) throw new WorkflowError('领域清单的工作项或候选版本错绑');
   if (!ref || typeof ref.original_file !== 'string' || !conditions) throw new WorkflowError('领域清单缺少冻结目标或场景目标条件');
@@ -49,14 +49,17 @@ function validateUnityIdentity(repo, envelope, work, target, stage) {
   }
   if (envelope.viewport?.width !== target.viewport?.width || envelope.viewport?.height !== target.viewport?.height) throw new WorkflowError('Unity 领域包装 viewport 错绑');
   validateTargetFile(repo, envelope.referenceTarget, target.referenceTarget, 'Unity 领域目标');
+  // 布局与资源在 Unity 原生工作项中同属 V2，子任务身份由外层证据单独区分。
+  const phase = stage === 'V3' ? 'V3' : 'V2';
   const native = readJson(repo, envelope.nativeWorkItemRef?.path, 'Unity 原生 Work Item');
-  if (native.workItemId !== work.workItemId || native.projectId !== work.projectId || native.workItemType !== 'SCENE' || native.scene?.sceneId !== target.sceneId || native.scene?.stage !== stage) throw new WorkflowError('Unity 原生 Work Item 项目、场景、工作项或阶段错绑');
+  if (native.workItemId !== work.workItemId || native.projectId !== work.projectId || native.workItemType !== 'SCENE' || native.scene?.sceneId !== target.sceneId || native.scene?.stage !== phase) throw new WorkflowError('Unity 原生 Work Item 项目、场景、工作项或阶段错绑');
   let evidence = null;
   if (stage !== 'V2') {
     evidence = readJson(repo, envelope.nativeEvidenceRef?.path, 'Unity 原生 Evidence Manifest');
-    if (evidence.workItemId !== work.workItemId || evidence.workItemType !== 'SCENE' || evidence.visualStage !== stage || evidence.verdict !== 'PASS') throw new WorkflowError('Unity 原生证据工作项、阶段或验收状态错绑');
+    if (evidence.workItemId !== work.workItemId || evidence.workItemType !== 'SCENE' || evidence.visualStage !== phase || evidence.verdict !== 'PASS') throw new WorkflowError('Unity 原生证据工作项、阶段或验收状态错绑');
     if (evidence.candidateId !== undefined && evidence.candidateId !== target.candidateId) throw new WorkflowError('Unity 原生证据候选身份错绑');
-    if (stage === 'V5') {
+    // V3 不等待视觉决定。已提交的显式人工观察须与当前目标一致。
+    if (stage === 'V3' && work.evidenceRef?.path && readJson(repo, work.evidenceRef.path, '运行清单').items?.some(row => row.category === 'art-experience-acceptance')) {
       validatePublicArtExperience(repo, work, target);
     }
   }
@@ -80,12 +83,12 @@ async function runDomainChecks({ repo, work, target, stage }) {
     nativeValidator.validateWorkItem(native);
     if (evidence) nativeValidator.validateEvidence(evidence, native, null, repo);
     const promptApprovals = loadHistoricalPromptApprovals(repo, work, target, null, stage);
-    if (stage === 'V5' && promptApprovals) {
+    if (stage === 'V3' && promptApprovals) {
       // 正式运行不得由两个各自通过、却来自不同批次的布局文件拼接证明。
       const nativeLayoutPath = evidence.uiLayoutMeasurementRef?.path;
       const runtime = readTargetRuntimeLayoutRef(repo, work, target.targetId);
       if (!nativeLayoutPath || !runtime || fileIdentityKey(repo, nativeLayoutPath) !== fileIdentityKey(repo, runtime.path)) {
-        throw new WorkflowError('Unity V5 图片的原生布局与当前目标运行证据须来自同一次采集');
+        throw new WorkflowError('Unity V3 图片的原生布局与当前目标运行证据须来自同一次采集');
       }
     }
     const { validateUnityTextStage } = await import('./unity-text-stage.mjs');
@@ -115,8 +118,8 @@ async function runDomainChecks({ repo, work, target, stage }) {
   const options = {
     stage, authority, workItemId: work.workItemId, candidateVersion: target.candidateId,
     svgPlanContext: {
-      layoutReviewRef: target.reviews?.V3Layout, workItemId: work.workItemId, candidateId: target.candidateId,
-      resolveLayoutOwner: reuseLayout && ((ref, review) => reuseLayout(repo, work, target, 'V3Layout', ref, review)),
+      layoutReviewRef: target.reviews?.LAYOUTLayout, workItemId: work.workItemId, candidateId: target.candidateId,
+      resolveLayoutOwner: reuseLayout && ((ref, review) => reuseLayout(repo, work, target, 'LAYOUTLayout', ref, review)),
     },
     ...webTextReadbackOptions(repo, work, document, target, stage),
     ...(promptApprovals ? { verifiedHistoricalPromptApprovals: promptApprovals } : {}),
@@ -139,13 +142,13 @@ export function validateDomainTarget(repo, work, target, stage) {
 
 /** 三栈素材命令按本栈使用同一工作项和领域门，禁止绑定另一份清单放行。 */
 export async function validateBoundVisualManifest(repo, manifestFile, binding, stage, expectedStack) {
-  if (binding?.schemaVersion !== '1.0' || !['V4', 'V5'].includes(stage) || !Object.hasOwn(STACKS, expectedStack)) {
+  if (binding?.schemaVersion !== '1.0' || !['ASSETS', 'V3'].includes(stage) || !Object.hasOwn(STACKS, expectedStack)) {
     throw new WorkflowError('视觉清单工作项绑定或阶段无效');
   }
   const { loadWork } = await import('./workflow.mjs');
   const work = loadWork(repo, binding.workItemPath);
   const target = work.visual?.targets?.find((item) => item.targetId === binding.targetId);
-  if (!target || work.stack !== expectedStack || work.workItemType !== 'SCENE' || work.visual.stage !== stage) {
+  if (!target || work.stack !== expectedStack || work.workItemType !== 'SCENE' || work.visual.stage !== (stage === 'ASSETS' ? 'V2' : 'V3')) {
     throw new WorkflowError('视觉清单未绑定同技术栈、同阶段工作项和场景目标');
   }
   const projectFile = relative(repo, resolve(manifestFile)).replaceAll('\\', '/');
@@ -155,8 +158,8 @@ export async function validateBoundVisualManifest(repo, manifestFile, binding, s
   const assetReview = assertAssetReview(repo, work, target);
   const validateReuseReview = work.visual.reuse && work.visual.designRoute !== 'world-3d'
     ? (await import('./visual-reuse-binding.mjs')).validateSceneReuseReview : undefined;
-  // 独立素材命令复用当前目标通过 V4 所需的确认链，V5 再由领域门读取正式运行证据。
-  validateSceneTargetReviews(repo, work, target, 'V4', { validateAssetReview: () => assetReview, validateReuseReview });
+  // 独立素材命令复用当前目标通过 ASSETS 所需的确认链，V3 再由领域门读取正式运行证据。
+  validateSceneTargetReviews(repo, work, target, 'ASSETS', { validateAssetReview: () => assetReview, validateReuseReview });
   return validateDomainTarget(repo, work, target, stage);
 }
 

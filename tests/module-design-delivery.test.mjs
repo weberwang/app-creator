@@ -36,7 +36,8 @@ test('从 V1 入口可达全部专项、真实锚点和 15 种游戏类型', () 
 function guidance(workItemType, stack, designRoute, overrides = {}) {
   const work = {
     workItemType, stack, stageId: 'scene-production', globalState: 'PROPOSAL', workflowMode: 'standard',
-    ...(designRoute && { visual: { stage: 'V1', designRoute } }), ...overrides,
+    // 非视觉标准模块使用独立阶段字段，不需要伪造视觉对象。
+    ...(workItemType === 'MODULE' ? { moduleStage: 'V1' } : { visual: { stage: 'V1', designRoute } }), ...overrides,
   };
   return response({ status: 'PASS', work }).next.filter((line) => line.includes('/module-design/')).join(' ');
 }
@@ -58,13 +59,12 @@ test('正式模块按宿主推导，审阅只反查，轻量任务和阻断状�
     { globalState: 'RETURN' }, { globalState: 'COMPLETE' }]) assert.equal(guidance('SCENE', 'unity', 'world-2d', patch), '');
 });
 
-test('V2 至 V5 只交接当前层的制作约束，不重新发起 V1', () => {
+test('V2 至 V4 只交接当前层的制作约束，不重新发起 V1', () => {
   // 复用设计后，阶段交接仍须给出该阶段的制作约束并保留完整验收。
   const expected = {
-    V2: ['信息优先级', '按布局分组', '共用正式稿'],
-    V3: ['动态数据', '只拆解和审阅一次'],
-    V4: ['变体', '同源同规格素材只制作一次'],
-    V5: ['跨模块消费者', '逐个验收 V1 业务状态及转换'],
+    V2: ['按组整理', '局部变体', '无需逐稿确认'],
+    V3: ['逐态验证', '修复后复验'],
+    V4: ['实际体验', '局部修改'],
   };
   for (const [stage, phrases] of Object.entries(expected)) {
     const next = guidance('SCENE', 'unity', 'world-2d', { visual: { stage, designRoute: 'world-2d' } });

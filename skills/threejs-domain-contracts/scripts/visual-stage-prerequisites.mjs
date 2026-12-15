@@ -18,7 +18,7 @@ export { VISUAL_REMEDIATION };
 export const {
   VISUAL_STAGE_IDS, VISUAL_STAGE_STATES, VISUAL_STAGE_STATE_FOR, VISIBLE_VISUAL_BEHAVIORS,
   normalizeVisualStage, readVisualStage, validateVisualStageDeclaration, classifyVisibleVisualProductionIntegration,
-  loadImmutableVisualStageReference, visualPrerequisiteSnapshot, validateStandardV3ProductionPlan,
+  loadImmutableVisualStageReference, visualPrerequisiteSnapshot, validateStandardLayoutProductionPlan,
   validateVisualStagePrerequisites, VisualStagePrerequisiteError, assertVisualStagePrerequisites,
   structuredVisualStageFailure, enforceVisualStageGate,
 } = gates;

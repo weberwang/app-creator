@@ -6,8 +6,7 @@ import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/script
 
 /** 使用隔离 DOM 和宿主消息执行实际资源脚本。 */
 async function createPanel(uri, { codexPreview = false, sharedCardClient = codexPreview, flowWidth = 0 } = {}) {
-  const nodes = new Map();
-  const requests = [];
+  const nodes = new Map(), requests = [];
   const listeners = new Map(), timers = new Set();
   let receive;
 
@@ -18,7 +17,7 @@ async function createPanel(uri, { codexPreview = false, sharedCardClient = codex
       isConnected: true, querySelector() { return null; }, tagName, children: [], hidden: false, value: '', dataset: {}, attributes: new Map(),
       classList: { toggle() {}, add() {}, remove() {} },
       append(...children) { this.children.push(...children); for (const child of children) child.parentNode = this; },
-      after(node) { this.next = node; },
+      before(node) { this.previous = node; }, after(node) { this.next = node; },
       replaceChildren(...children) { this.children = children; for (const child of children) child.parentNode = this; },
       get childElementCount() { return this.children.length; },
       setAttribute(name, value) { this.attributes.set(name, String(value)); },
@@ -155,6 +154,10 @@ function panelText(node) {
   return [node.textContent ?? '', ...node.children.map(panelText)].join(' ');
 }
 
+/** 进入、回看和重置共用操作栏，冻结的卡片可完全省略该栏。 */
+function reviewReset(card) {
+  return card.children.find((row) => row.className === 'workshop-review-actions')?.children.find((button) => button.className === 'workshop-review-reset');
+}
 /** 阶段 5 先加载概览，再通过用户操作进入指定工作项详情。 */
 async function enterModuleDetails(panel, items, target) {
   const request = panel.current();
@@ -302,7 +305,7 @@ test('聊天面板隐藏当前工作项，刷新和阶段预览沿用项目路�
 
 test('审阅之间切换并预览对应审阅后才能确认重置', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
-  const current = { path: 'work/one.json', projectId: 'p', stageId: 'scene-production', title: '报名模块', visualStage: 'V3' };
+  const current = { path: 'work/one.json', projectId: 'p', stageId: 'scene-production', title: '报名模块', visualStage: 'V2' };
   const dashboard = { project: { path: 'E:/project' }, current, workItems: [current],
     stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
   await panel.deliver({ id: panel.current().id, result: {} });
@@ -311,7 +314,7 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
   await enterModuleDetails(panel, [current], current);
   const stageRequest = panel.current();
   await panel.deliver({ id: stageRequest.id, result: { structuredContent: {
-    stageId: 'scene-production', workItemPath: current.path, visualStage: 'V3',
+    stageId: 'scene-production', workItemPath: current.path, visualStage: 'V2',
     reviews: [
       { id: 'decomposition', title: '拆解审阅', workItemPath: current.path, decision: 'APPROVED', summary: '拆解已确认', resettable: true },
       { id: 'layout', title: '布局审阅', workItemPath: current.path, decision: 'REJECTED', feedback: '移动标题', resettable: true },
@@ -321,8 +324,7 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
   assert.deepEqual(tabs.children.map(({ textContent }) => textContent), ['拆解审阅', '布局审阅']);
   tabs.children[1].dispatch('click');
   assert.match(panelText(panel.getNode('workshop-preview-content')), /布局审阅.*修改意见已提交.*移动标题/);
-  const reviewCard = panel.getNode('workshop-preview-content').children[0];
-  reviewCard.children.find(({ className }) => className === 'workshop-review-reset').dispatch('click');
+  reviewReset(panel.getNode('workshop-preview-content').children[0]).dispatch('click');
   const node = (id) => panel.getNode('workshop-reset-' + id);
   assert.equal(node('panel').hidden, false);
   assert.equal(node('target').textContent, '布局审阅');
@@ -337,10 +339,10 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
   assert.equal(node('confirm').hidden, true);
   await panel.deliver({ id: preview.id, result: { structuredContent: {
     token: 'preview-layout', review: { id: 'layout', title: '布局审阅', decision: 'REJECTED' },
-    affectedStages: [{ id: 'V3', label: 'V3 布局' }], files: [{ path: 'reviews/layout.json', action: 'keep' }], warnings: [],
+    affectedStages: [{ id: 'V2', label: 'V2 设计与生产' }], files: [{ path: 'reviews/layout.json', action: 'keep' }], warnings: [],
   } } });
   assert.equal(node('confirm').hidden, false);
-  assert.match(panelText(node('stages')), /V3 布局/);
+  assert.match(panelText(node('stages')), /V2 设计与生产/);
   assert.match(panelText(node('files')), /reviews\/layout\.json/);
   node('reason').value = '重新决定布局';
   node('reason').dispatch('input');
@@ -364,8 +366,8 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
 
 test('阶段五按模块、V 阶段预览审阅，旧响应和禁止重置原因正确展示', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
-  const first = { path: 'work/one.json', projectId: 'p', stageId: 'scene-production', title: '编辑页', visualStage: 'V5' };
-  const second = { path: 'work/two.json', projectId: 'p', stageId: 'scene-production', title: '报名页', visualStage: 'V4' };
+  const first = { path: 'work/one.json', projectId: 'p', stageId: 'scene-production', title: '编辑页', visualStage: 'V4' };
+  const second = { path: 'work/two.json', projectId: 'p', stageId: 'scene-production', title: '报名页', visualStage: 'V3' };
   const dashboard = { project: { path: 'E:/project' }, current: first, workItems: [first, second],
     stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
   await panel.deliver({ id: panel.current().id, result: {} });
@@ -375,21 +377,21 @@ test('阶段五按模块、V 阶段预览审阅，旧响应和禁止重置原因
   const old = panel.current();
   panel.getNode('workshop-module-tabs').children[1].dispatch('click');
   assert.equal(panel.current().params.arguments.workItemPath, second.path);
-  panel.getNode('workshop-visual-tabs').children[2].dispatch('click');
+  panel.getNode('workshop-visual-tabs').children[1].dispatch('click');
   const request = panel.current();
-  assert.equal(request.params.arguments.visualStage, 'V3');
+  assert.equal(request.params.arguments.visualStage, 'V2');
   await panel.deliver({ id: request.id, result: { structuredContent: {
-    stageId: 'scene-production', workItemPath: second.path, visualStage: 'V3',
+    stageId: 'scene-production', workItemPath: second.path, visualStage: 'V2',
     reviews: [{ id: 'layout', title: '报名页布局审阅', workItemPath: second.path, decision: 'APPROVED',
       resettable: false, resetReason: '该审阅已冻结' }],
   } } });
   await panel.deliver({ id: old.id, result: { structuredContent: {
-    stageId: 'scene-production', workItemPath: first.path, visualStage: 'V5',
+    stageId: 'scene-production', workItemPath: first.path, visualStage: 'V4',
     reviews: [{ id: 'old', title: '其他模块审阅', workItemPath: first.path }],
   } } });
   const card = panel.getNode('workshop-preview-content').children[0];
   assert.match(panelText(card), /报名页布局审阅.*已确认.*该审阅已冻结/);
-  assert.equal(card.children.some(({ className }) => className === 'workshop-review-reset'), false);
+  assert.equal(reviewReset(card), undefined);
   assert.doesNotMatch(panelText(card), /其他模块审阅/);
 });
 
@@ -434,7 +436,7 @@ test('阶段四的全局实体和视觉审阅均可按服务端授权重置', as
   assert.match(panelText(content), /全局数据实体审阅.*已确认.*重置此审阅/);
   panel.getNode('workshop-review-tabs').children[1].dispatch('click');
   assert.match(panelText(content), /全局视觉风格审阅.*已确认.*重置此审阅/);
-  content.children[0].children.find(({ className }) => className === 'workshop-review-reset').dispatch('click');
+  reviewReset(content.children[0]).dispatch('click');
   assert.equal(panel.getNode('workshop-reset-target').textContent, '全局视觉风格审阅');
 });
 
@@ -455,9 +457,7 @@ test('预览返回其他审阅时不能确认，切换审阅会作废未决预�
       { id: 'second', title: '布局', workItemPath: item.path, decision: 'APPROVED', resettable: true },
     ],
   } } });
-  const button = () => panel.getNode('workshop-preview-content').children[0].children
-    .find(({ className }) => className === 'workshop-review-reset');
-  button().dispatch('click');
+  reviewReset(panel.getNode('workshop-preview-content').children[0]).dispatch('click');
   panel.getNode('workshop-reset-reason').value = '重审拆解';
   panel.getNode('workshop-reset-preview').dispatch('click');
   const invalid = panel.current();

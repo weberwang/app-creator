@@ -4,7 +4,7 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V5 完整实现与验收；图片／UI 拆解布局要求只适用于相应内容。
+V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
 
 ## 全局响应式视口合同
 
@@ -28,19 +28,19 @@ Camera 合同必须说明逻辑 viewport 如何映射到物理 backing，zoom �
 
 `performanceBudget` 至少记录最大 Canvas backing、最大像素总量、RenderTexture、全屏滤镜、透明全屏层、代表性设备和真实测量结果。`representativeViewports` 按 `orientationPolicy.allowed` 覆盖类别：支持竖屏时要求窄/标准竖屏，支持横屏时要求横屏/桌面宽屏；单方向项目用该方向的窄宽尺寸覆盖，并仍包含 DPR 1、1.25/1.5、2 和原始 DPR 大于 2 的封顶样本。`requiredRuntimeEvidence` 必须要求 `viewportRect`、`canvasRect`、`designTransform`、`logicalSize`、`backingSize`、`cssDisplaySize`、原始/有效 DPR、两段缩放、Camera、safe area、边距、背景覆盖、关键 UI、输入命中、resize 轨迹、`pageReloaded`、截图及 scene/state、候选标识、合同/基线版本；`designTransform` 记录实际方向、设计宽高、适配轴、比例、可见逻辑区域及居中偏移，必须与当前 CSS 视口一致。缺少真实运行测量只能标记 `unverified`。
 
-## V3 串行拆解与布局标注
+## V2 串行拆解与布局标注
 
 > 适用技术栈：cocos、phaser、threejs。
 
-布局图也允许按图上反馈人工修改；修改后必须重新生成最终布局图，并以独立 `layout-annotation-confirmation/1.0` 确认。用户在工坊布局卡片检查实际 PNG，不需要先确认文字对齐方案或阅读技术决策。该确认同时绑定实际布局图文件、尺寸、schema/layout、metadata identity、`visual-decomposition-confirmation` 的 ID、proposal 文件、scene/state/target、用户原文和 receipt。任一图、元数据、布局关系或上游拆解身份变化都使旧确认失效；V3 最终完成门必须同时看到拆解图和布局图的两次人工确认。
+正式模块在 V2 按组维护组件与布局，同一结构只拆解一次，其他步骤和状态仅登记差异。原生结构足够时直接复用。需要从图片还原时，先识别元素和父子关系，再确定位置、适配及资源绑定。两个操作都由代理自主完成。
 
 > 适用技术栈：phaser、threejs。
 
-冻结目标进入 V3 后，机器门固定执行两个串行阶段：阶段 A 先从冻结原图、区域与组件事实生成拆解标注图及技术 JSON，并产出有序 `decomposition_elements`；代理内部维护完整技术事实，用户只看拆解 PNG，可按图号提出修改，修改后重新生成 PNG，再以 `visual-decomposition-confirmation/1.0` 确认。阶段 B 只有在阶段 A 的最终图像确认通过后才能启动，布局入口必须按原顺序消费该确认绑定的 `proposal.decomposition_elements`，再推导后置布局节点，不得从预存 `layout_nodes`、未确认清单草案或原图自行识别元素。
+以下布局 PNG 生成及回执条款仅适用于用户明确要求的独立标注审阅。按实际专项工具要求绑定 `visual-decomposition-confirmation/1.0` 和 `layout-annotation-confirmation/1.0`，只记录用户实际审阅的图稿与意见。布局标注按该次 `proposal.decomposition_elements` 原顺序派生，不能凭空补元素。常规 V2 不依赖两张卡或其回执，专项决定不能替代 V4。
 
 > 适用技术栈：phaser、threejs。
 
-阶段 B 生成独立 `layout-annotation/png/1` PNG：原图作为左侧底图，所有已确认父容器、子组件和空容器均需框出；相同层级使用相同确定性颜色，不同层级使用不同确定性颜色。PNG 元数据绑定 `layout_node_id`/`element_id`、`parent_layout_node_id`、`depth`、`color`、`bounds`、`empty_container`、`relative_position` 四边距离、显式 `axis_alignment`、锚点、布局决策文件身份及上游拆解确认身份。
+专项布局工具生成独立 `layout-annotation/png/1` PNG：原图作为左侧底图，所有已确认父容器、子组件和空容器均需框出；相同层级使用相同确定性颜色，不同层级使用不同确定性颜色。PNG 元数据绑定 `layout_node_id`/`element_id`、`parent_layout_node_id`、`depth`、`color`、`bounds`、`empty_container`、`relative_position` 四边距离、显式 `axis_alignment`、锚点、布局决策文件身份及上游拆解确认身份。
 
 > 适用技术栈：phaser、threejs。
 
@@ -48,11 +48,11 @@ Camera 合同必须说明逻辑 viewport 如何映射到物理 backing，zoom �
 
 > 适用技术栈：phaser、threejs。
 
-布局 PNG 生成时必须在 `--output` 所在的同一候选目录同步产出 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；在工坊布局审阅卡片中送审同批 PNG。卡片绑定本批实际布局 PNG、冻结参考与节点数据；送审步骤和工件身份见“布局卡片与工件”（见本栈配套资料）。
+布局 PNG 生成时必须在 `--output` 所在的同一候选目录同步产出 `layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；用户要求查看时在工坊展示同批 PNG。卡片绑定本批实际布局 PNG、冻结参考与节点数据；送审步骤和工件身份见“布局卡片与工件”（见本栈配套资料）。
 
 > 适用技术栈：phaser、threejs。
 
-阶段 B 先依据明确设计参数、用户已确认标注或经明确授权的自动截图分析结果，结合确认后的 `proposal.decomposition_elements`，按该列表逐项产出唯一的 `automatic-layout-decision/1.0` JSON：每个元素必须显式给出 `horizontal_alignment=left|center|right` 和 `vertical_alignment=top|center|bottom`。未经明确授权不得分析截图；事实不足时标记待定并集中澄清，不得按几何距离猜测。随后使用 `scripts/generate_layout_annotation.mjs` 生成布局 PNG；命令必须显式传入 manifest、project root、scene/state、输出路径、拆解确认 ID 和 `--layout-decision-file`；摘要参数不再必填。生成器拒绝缺失决策、非法枚举、元素漏绑、新增伪造、调序、越界或跨场景输入，不会按测量结果兜底猜测对齐，也不会生成多个布局候选或新的视觉参考图。
+制作专项布局标注时，先依据明确设计参数、用户已确认标注或经明确授权的自动截图分析结果，结合确认后的 `proposal.decomposition_elements`，按该列表逐项产出唯一的 `automatic-layout-decision/1.0` JSON：每个元素必须显式给出 `horizontal_alignment=left|center|right` 和 `vertical_alignment=top|center|bottom`。未经明确授权不得分析截图；事实不足时标记待定并集中澄清，不得按几何距离猜测。随后使用 `scripts/generate_layout_annotation.mjs` 生成布局 PNG；命令必须显式传入 manifest、project root、scene/state、输出路径、拆解确认 ID 和 `--layout-decision-file`；摘要参数不再必填。生成器拒绝缺失决策、非法枚举、元素漏绑、新增伪造、调序、越界或跨场景输入，不会按测量结果兜底猜测对齐，也不会生成多个布局候选或新的视觉参考图。
 
 > 适用技术栈：phaser、threejs。
 
@@ -137,7 +137,7 @@ Camera 合同必须说明逻辑 viewport 如何映射到物理 backing，zoom �
 
 > 适用技术栈：cocos、phaser、threejs。
 
-`platform_insets` 记录系统栏、圆角、刘海、Home Indicator、键盘、折叠和分屏输入，并覆盖零安全区与非零安全区。固定、悬浮或停靠元素在 `overlay_rules` 中记录遮挡检测、回退和输入优先级；区域的 `layout_participation` 为 `fixed-overlay`、`floating-overlay` 或 `docked-overlay` 时，必须存在相同元素和模式的覆盖规则。弹窗、抽屉和 Toast 的宿主关系、生命周期、遮罩、焦点恢复与上下文效果图不写成另一套布局状态机，而是在场景 `display_layer_planning` 中绑定对应 `layer_id`；V5 必须把这些 overlay 放回宿主场景同屏验证。
+`platform_insets` 记录系统栏、圆角、刘海、Home Indicator、键盘、折叠和分屏输入，并覆盖零安全区与非零安全区。固定、悬浮或停靠元素在 `overlay_rules` 中记录遮挡检测、回退和输入优先级；区域的 `layout_participation` 为 `fixed-overlay`、`floating-overlay` 或 `docked-overlay` 时，必须存在相同元素和模式的覆盖规则。弹窗、抽屉和 Toast 的宿主关系、生命周期、遮罩、焦点恢复与上下文效果图不写成另一套布局状态机，而是在场景 `display_layer_planning` 中绑定对应 `layer_id`；V3 必须把这些 overlay 放回宿主场景同屏验证。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -146,6 +146,8 @@ Camera 合同必须说明逻辑 viewport 如何映射到物理 backing，zoom �
 ## 动态内容与文字
 
 > 适用技术栈：cocos、phaser、threejs。
+
+数据生成的 UI 与 HUD 条目按[阶段 5 生产组](../../app-workflow-control/references/ui-data-input.md)绑定容器与模板。布局规格描述容器的可用区域、条目尺寸与排布、空态及溢出规则。沿用已有滚动轴、覆盖规则和重排验证，按实际数据变化检查首尾条目和操作区仍可达。模板键与数据来源留在生产组，避免向布局合同追加实例字段。
 
 `dynamic_content.localization` 记录默认语言、最长文案、程序化文本开关、必需语言、增长、换行与截断策略。`programmatic_text=true` 时，`required_languages` 与项目已确认的语言清单一致；新项目默认简体中文 `zh-CN`，英语 `en` 等其他语言可选，既有项目沿用已确认的语言范围；`wrap` 为每种必需语言记录 `single-line` 或 `wrap`，按[文本宽度、缩放与换行](../../app-ui-layout/references/relative-layout.md#文本宽度缩放与换行)保持确认的基准排版，再声明单行固定字号或有界缩小，长描述自动换行，各语言沿用同一用途；`truncate_policy=forbid`、`growth=locale-adaptive`，后者不授权文本随内容撑宽，并通过 `display_fit_evidence` 绑定全部所选语言的真实字形宽度、字体回退、基线、断行和容器适配证据。
 
@@ -177,19 +179,19 @@ Camera 合同必须说明逻辑 viewport 如何映射到物理 backing，zoom �
 
 ## 文本运行验收
 
-> 适用技术栈：cocos、phaser、threejs；由场景 `text_decomposition` 的 V4 资源验收和 V5 正式运行入口调用共享文本比较器，不将本协议套到 Unity 或 Flutter 的原生记录。
+> 适用技术栈：cocos、phaser、threejs；由场景 `text_decomposition` 的 V2 资源验收和 V3 正式运行入口调用共享文本比较器，不将本协议套到 Unity 或 Flutter 的原生记录。
 
-V3 拆解的原生文本区域使用 `production_method=runtime-program` 和 `delivery_kind=runtime-program`，并由 `text_decomposition_ref` 绑定文字节点。文字节点的 `implementation_route` 记录实际文字渲染方式。
+V2 拆解的原生文本区域使用 `production_method=runtime-program` 和 `delivery_kind=runtime-program`，并由 `text_decomposition_ref` 绑定文字节点。文字节点的 `implementation_route` 记录实际文字渲染方式。
 
-V4 试装和 V5 正式运行的读数与各自的 `runtime_verification` 都要记录 `actual_visible`。按当前状态从实际文字或图片组件及父级读取有效显示状态。组件自身启用、父级可见、有效透明度和视口或裁切范围共同决定文字是否实际显示。已确认应显示的文字缺少组件、缺少读数或 `actual_visible` 不为 `true` 时，该节点保持未通过。
+V2 试装和 V3 正式运行的读数与各自的 `runtime_verification` 都要记录 `actual_visible`。按当前状态从实际文字或图片组件及父级读取有效显示状态。组件自身启用、父级可见、有效透明度和视口或裁切范围共同决定文字是否实际显示。已确认应显示的文字缺少组件、缺少读数或 `actual_visible` 不为 `true` 时，该节点保持未通过。
 
-独立视觉清单命令用于清单与文件检查。公共工作流在 V4 将与资源一起还原的实际文字报告冻结到 Asset Review 的 `textRestorationRef: {path, sha256}`，报告声明 `visualStage: V4`。V5 复验正式组件，用新的采集批次并绑定到同批 `runtime-layout`。
+独立视觉清单命令用于清单与文件检查。公共工作流在 V2 将与资源一起还原的实际文字报告冻结到 Asset Review 的 `textRestorationRef: {path, sha256}`，报告声明 `visualStage: V2`。V3 复验正式组件，用新的采集批次并绑定到同批 `runtime-layout`。
 
 目标只读取冻结文本节点的 `target_bounds`、`typography_target`、文案/来源和资源；候选只读取 `runtime_verification` 的实际值。可选的 `target_*`/`candidate_*` 副本必须分别与冻结目标/实际测量一致，禁止通过 `target_measurement`、`candidate_measurement` 或空对象替换比较事实。基准条件应与目标一致；适配所需的目标变化先更新受影响规格与证据，不能把运行结果反写为目标。
 
 程序文本、位图字体和混合路线必须提交 `actual_content`、`actual_font_resources` 和 `actual_typography`。后者包括 `font_family`、`font_size`、`font_size_unit`、`font_weight`、`font_style`、`line_height`、`letter_spacing`、`alignment`、`fill`、`stroke`、`shadow`、`wrap`、`line_count`，分别核对冻结事实；字体资源消费路径绑定同一节点的 `required_resources`。原字体未识别时保留观察事实，程序文字的明确替代字体写入 `font_resolution.family`，不能冒充原字体。实际字形框、基线、字体加载状态、渲染器、测试身份与证据仍按对应路线核对；`actual_geometry_unit` 与 `actual_coordinate_space` 必须绑定冻结的几何单位与空间，不能只给出无单位矩形。
 
-Cocos、Phaser、Three.js 的普通视觉路线中，布局或覆盖区域明确分类为文字时，同样按 `text_decomposition` 为对应节点和状态交接样式；确认稿是位图时由人工登记其中的文字，无法核实的字重、字形、行高、字距、对齐、描边、阴影或换行，在 `typography_target.pending_attributes` 中逐项记录 `property` 和 `reason`，无需填写猜测值。V4 和 V5 都在该节点的 `runtime_verification.evidence` 中引用唯一原生运行 JSON 的 `{path, sha256}`。V4 与当前资源评审的 `textRestorationRef` 一致，V5 与当前目标的公共 `runtime-layout` 一致。该文件以 `web-native-text-readback/1.0` 记录 `measurementSource: runtime-component`、实际 `runId`、`workItemId`、`stack`、`sceneId`、`stateId`、`candidateId` 和 `referenceTarget`。其 `nodes` 条目使用 `textNodeId`、`layoutNodeId`、实际 `componentPath` 与 `measurement` 保存本节点运行属性，字段值与 `runtime_verification` 逐项一致并与 V3 目标比较。不同目标、候选、状态或实际属性不能复用旧读数。待确认属性和字体样式差异均保持未通过，其他视觉差异的例外和通用容差不能替代样式匹配。截图继续交用户人工验收。
+Cocos、Phaser、Three.js 的普通视觉路线中，布局或覆盖区域明确分类为文字时，同样按 `text_decomposition` 为对应节点和状态交接样式；确认稿是位图时由人工登记其中的文字，无法核实的字重、字形、行高、字距、对齐、描边、阴影或换行，在 `typography_target.pending_attributes` 中逐项记录 `property` 和 `reason`，无需填写猜测值。V2、V3 都在该节点的 `runtime_verification.evidence` 中引用唯一原生运行 JSON 的 `{path, sha256}`。V2 与当前资源评审的 `textRestorationRef` 一致，V3 与当前目标的公共 `runtime-layout` 一致。该文件以 `web-native-text-readback/1.0` 记录 `measurementSource: runtime-component`、实际 `runId`、`workItemId`、`stack`、`sceneId`、`stateId`、`candidateId` 和 `referenceTarget`。其 `nodes` 条目使用 `textNodeId`、`layoutNodeId`、实际 `componentPath` 与 `measurement` 保存本节点运行属性，字段值与 `runtime_verification` 逐项一致并与 V2 目标比较。不同目标、候选、状态或实际属性不能复用旧读数。待确认属性和字体样式差异均保持未通过，其他视觉差异的例外和通用容差不能替代样式匹配。截图继续交用户人工验收。
 
 图片字标的 `typography_target.image_tint` 使用 0–1 的 `{r, g, b}`，`image_opacity` 使用 0–1 的比例。试装和正式原生测量均记录 `actual_image_tint`、`actual_image_opacity`、`actual_image_path` 和 `actual_image_sha256`，与冻结目标及图片资源内容核对。图片字形和烘焙效果仍由用户人工确认。
 
@@ -237,7 +239,7 @@ specified 可只做结构检查；verified 必须追加 `--check-files --project
 
 > 适用技术栈：phaser、threejs。
 
-V3→V4 合同回对必须校验该绑定；`legacy_layout_reused`、`uses_generic_layout` 等真实还原方案不满足要求时退回 `V2/PROPOSAL`，不能沿用旧响应式骨架。
+V2 合同回对必须校验该绑定；`legacy_layout_reused`、`uses_generic_layout` 等真实还原方案不满足要求时退回 `V2/PROPOSAL`，不能沿用旧响应式骨架。
 
 > 适用技术栈：phaser、threejs。
 

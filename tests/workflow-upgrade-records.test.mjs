@@ -120,35 +120,42 @@ test('RETURN 工作项保留当前规划引用，作废清单和历史记录不�
   assert.deepEqual(result.workItems[0].references, [{ path: 'plans/current.json', kind: 'planningRef' }]);
 });
 
-test('按视觉合同收集目标和各阶段审阅，并忽略无关对象中的 path', (t) => {
+test('按四阶段合同收集模块记录、目标和原生任务，并忽略无关对象中的 path', (t) => {
   const root = fixture(t);
+  /** 构造盘点所需的路径身份，摘要由运行时校验。 */
   const identity = (path) => ({ path, sha256: 'fixture' });
+  const moduleRefs = ['modulePlanDecisionRef', 'productionGroupsRef', 'moduleRunRef', 'moduleAcceptanceRef'];
+  const visualRefs = ['modulePlanRef', 'versionDesignSnapshotRef', 'moduleRuntimeRef'];
   write(root, '.workflow-control/work-items/visual.json', JSON.stringify({
-    workItemId: 'visual', globalState: 'REVIEW',
+    workItemId: 'visual', globalState: 'VALIDATING',
+    ...Object.fromEntries(moduleRefs.map(key => [key, identity(key + '.json')])),
     visual: {
-      reviews: { V2: identity('reviews/v2.json'), V4: identity('reviews/v4.json') },
+      ...Object.fromEntries(visualRefs.map(key => [key, identity(key + '.json')])),
+      reviews: { V2: identity('reviews/v2.json'), ASSETS: identity('reviews/assets.json') },
       targets: [{
         referenceTarget: identity('design/reference.png'),
-        reviews: { V3Layout: identity('reviews/layout.json'), V5: identity('reviews/v5.json') },
+        reviews: { LAYOUTLayout: identity('reviews/layout.json'), V3: identity('reviews/runtime.json') },
         unrelated: { path: 'unexpected/omitted.json' },
       }],
       hud: { targets: [{
         referenceTarget: identity('design/hud.png'),
-        reviews: { V3Decomposition: identity('reviews/split.json') },
+        reviews: { LAYOUTDecomposition: identity('reviews/split.json') },
       }] },
       unrelated: { reviews: { V2: identity('unexpected/other.json') } },
     },
   }));
-  for (const path of ['reviews/v2.json', 'reviews/v4.json', 'reviews/layout.json', 'reviews/v5.json', 'reviews/split.json', 'design/reference.png', 'design/hud.png']) write(root, path, '{}');
+  for (const key of [...moduleRefs, ...visualRefs]) write(root, key + '.json', '{}');
+  for (const path of ['reviews/v2.json', 'reviews/assets.json', 'reviews/layout.json', 'reviews/runtime.json', 'reviews/split.json', 'design/reference.png', 'design/hud.png']) write(root, path, '{}');
   const result = inspectUpgradeRecords(root);
   assert.deepEqual(result.issues, []);
   assert.deepEqual(result.workItems[0].references, [
+    ...[...moduleRefs, ...visualRefs].map(kind => ({ path: kind + '.json', kind })),
     { path: 'reviews/v2.json', kind: 'reviews.V2' },
-    { path: 'reviews/v4.json', kind: 'reviews.V4' },
+    { path: 'reviews/assets.json', kind: 'reviews.ASSETS' },
     { path: 'design/reference.png', kind: 'referenceTarget' },
-    { path: 'reviews/layout.json', kind: 'reviews.V3Layout' },
-    { path: 'reviews/v5.json', kind: 'reviews.V5' },
+    { path: 'reviews/layout.json', kind: 'reviews.LAYOUTLayout' },
+    { path: 'reviews/runtime.json', kind: 'reviews.V3' },
     { path: 'design/hud.png', kind: 'referenceTarget' },
-    { path: 'reviews/split.json', kind: 'reviews.V3Decomposition' },
+    { path: 'reviews/split.json', kind: 'reviews.LAYOUTDecomposition' },
   ]);
 });

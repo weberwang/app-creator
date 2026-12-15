@@ -1,8 +1,10 @@
 # flutter 原生技术合同
 
+按[修改前影响评估](../../app-workflow-control/references/change-impact.md)区分同步修改与仅复验。改组件前，沿约束检查父级尺寸、文本换行、滚动和定位，复验键盘、安全区、大字号和命中范围。共享组件的其他状态只复验受影响的约束。
+
 本手册按公共能力组织技术栈专属规则；每个模式保留来源边界，脚本、模板和校验器继续由对应技术栈目录提供。
 
-各技术栈统一使用 V1–V5：V1 确认完整模块方案、V2 生成并确认模块全部适用状态和进度稿、V3 拆解布局、V4 资源导入、V5 正式运行验收。Flutter 使用正式工程、直接功能用例及必要的静态布局线框验证。包含视觉阶段的领域记录必须声明 `visualStageModel: function-first-v1`，无阶段的纯资源协议不需要该字段。
+各技术栈统一使用 V1–V4：V1 确认完整模块方案、V2 按组设计生产与导入、V3 实现与验证、V4 审阅与定稿。Flutter 使用正式工程、直接功能用例及必要的静态布局线框验证。包含视觉阶段的领域记录必须声明 `visualStageModel: module-four-phase-v1`，无阶段的纯资源协议不需要该字段。
 
 ## 能力索引
 
@@ -141,7 +143,7 @@ Explicitly address applicable account lifecycle, privacy-sensitive data, payment
 
 先遵守[公共执行协议](../../app-creator-workflow/references/professional-execution.md)，再将[游戏与应用共用的交互反馈规范](../../app-feedback/references/interaction-feedback.md)应用到 Flutter 项目。本文件只规定 Flutter 的实现映射；产品语义、事件矩阵、通道预算与异步真实性原则以共用规范为准。
 
-按[资源与视觉流程分流](../../app-feedback/references/interaction-feedback.md#资源与视觉流程分流)自主选择控件、状态过渡等适用特效，分别判断新设计稿、新图片和 V1–V5 范围；复用有效目标、布局与资源，只更新受影响阶段，不默认重走页面生产全链或重新生图。常规 Widget 动画不强制升级为图片生产；适用阶段确认与人工体验验收仍保留。
+按[资源与视觉流程分流](../../app-feedback/references/interaction-feedback.md#资源与视觉流程分流)自主选择控件、状态过渡等适用特效，分别判断新设计稿、新图片和 V1–V4 范围；复用有效目标、布局与资源，只更新受影响阶段，不默认重走页面生产全链或重新生图。常规 Widget 动画不强制升级为图片生产；适用阶段确认与人工体验验收仍保留。
 
 <a id="mode-flutter-feedback--flutter-中的实现边界"></a>
 #### Flutter 中的实现边界
@@ -334,7 +336,7 @@ UX/UI Lead 负责页面语义与视觉输入，不写页面代码。
 <a id="mode-flutter-ux-ui-quality--完成条件"></a>
 #### 完成条件
 
-页面按实际范围提交结构、功能、已确认目标及适用资产证据，分别报告[三类验收结论](../../app-creator-workflow/references/verification.md#三类验收结论)。V5 核对当前正式组合与目标，绑定视口、状态、语言、文字倍率和适配条件。`usability` 仍须还原布局、层级、形状、排版及视觉特征；仅 `exact` 强制完整像素级矩阵。独立 Visual QA、Golden、功能测试、静态合同、截图采集或摘要均不能替代用户对实际组合画面的人工确认；没有人工确认时记录视觉待确认。低保真几何不能覆盖已冻结的正式目标。
+页面按实际范围提交结构、功能、已确认目标及适用资产证据，分别报告[三类验收结论](../../app-creator-workflow/references/verification.md#三类验收结论)。V3 核对当前正式组合与目标，绑定视口、状态、语言、文字倍率和适配条件。`usability` 仍须还原布局、层级、形状、排版及视觉特征；仅 `exact` 强制完整像素级矩阵。独立 Visual QA、Golden、功能测试、静态合同、截图采集或摘要均不能替代用户对实际组合画面的人工确认；没有人工确认时记录视觉待确认。低保真几何不能覆盖已冻结的正式目标。
 <!-- native-source:flutter-ux-ui-quality:end -->
 
 
@@ -347,6 +349,8 @@ UX/UI Lead 负责页面语义与视觉输入，不写页面代码。
 ### Adaptive Layout Implementation
 
 **交互与命中**。优先使用 `IconButton`、按钮或表单 Widget，将激活、禁用、焦点与反馈留给该控件。图标尺寸与按钮约束分别配置，按当前 Material 版本和实际布局测量触控范围。卡片或列表项有独立操作时，可用 `Row` 组织主内容入口与独立 `IconButton`，保持区域和语义分离。自定义手势按 `GestureDetector` 的布局尺寸、`behavior` 和手势竞争处理。改变 `behavior` 不会扩大布局边界，也不能解决父子识别器竞争。滚动接管后应取消点击反馈。[IconButton](https://api.flutter.dev/flutter/material/IconButton-class.html) · [GestureDetector](https://api.flutter.dev/flutter/widgets/GestureDetector-class.html)
+
+按[数据容器与平台输入](../../app-workflow-control/references/ui-data-input.md)组织集合。V2 可用 `ListView.builder` 或 `GridView.builder` 按需构建列表或网格条目，以业务 ID 生成稳定的 `ValueKey`，重排时维护键与新位置的映射。移动端优先点按和滑动，桌面支持指针、滚轮及键盘焦点。V3 结合空列表、追加和重排操作，验证滚动接管后不会误选，焦点和编辑状态仍属于原条目。
 
 文本任务必须读取[Flutter 文本属性与配置](text-layout.md)，落实真实宽度约束、Text 行模式、TextScaler、有界字号能力缺口及正文行数继承检查。
 
@@ -500,7 +504,7 @@ Do not finish initialization until FVM commands work, selected dependencies matc
 <a id="mode-flutter-code-sketch--高保真交接"></a>
 #### 高保真交接
 
-1. 选择草图路线时，完成 Code Sketch Review 后再交接；其他路线直接以 V1 完整模块方案和页面语义进入 V2，由用户确认视觉目标。
+V1 确认页面语义，V2 按组产出需要的设计与布局，V3 验证原生宿主，V4 用户验收。
 2. 将冻结目标与已审语义合同及 sketch layout-spec 回对。若范围、状态、导航语义、滚动 owner、断点、无障碍或 data/UI/asset ownership 改变，回到语义/草图阶段更新并重审，不得静默继续。
 3. 从已确认原图对应的真实 Figma 重建节点完成必要资产和布局交接后，在同一 Flutter 骨架上实现；已表达内容不重画或重复批准。仅明确要求 exact 时将同一 `layout-spec.yaml` 升级为 `phase: fidelity`，禁止用 `Stack/Positioned` 覆盖旧草图凑像素。
 4. 最终通过实际 Widget 关系和功能验证，由用户检查截图；仅明确要求 exact 时执行 fidelity validator 和完整同视口 parity。validator 只证明规格结构与元数据，不证明实际视觉一致。
@@ -537,16 +541,16 @@ UI 布局与位置统一遵循[公共相对布局规范](../../app-ui-layout/ref
 2. Asset planning agent 只读执行 ownership-first decomposition、全视觉覆盖审计与现有品牌/应用/共享资产复用检查。运行时 data 只记录 renderer、placeholder、loading 和 fallback。
 3. 逐项比较原生、独立图片、共享素材和动态内容；全原生或只需头像等结论必须由每项分析支持，文字及控件也不能一律切图。无 bitmap 时仍完成所有原生设计项的拆解、规格和确认。
 4. 复用组件或素材须以当前目标核对其结构、样式与状态；仅换 Theme、颜色或沿用默认控件不足以证明还原。原生项声明设计元素、尺寸、间距、字体、颜色、边框、形状、状态、实现源码及当前验证依据；不要求为原生文本或按钮制作图片。
-5. 按需填写 [asset manifest](../../flutter-asset-atlas/references/asset-manifest-template.md) 与设计还原合同；直接引用已选 Figma 节点和已表达的边界与关系，不强制重新画图或重复批准。V3 制定规格，实际素材在 V4 取得、制作和导入。
+5. 按需填写 [asset manifest](../../flutter-asset-atlas/references/asset-manifest-template.md) 与设计还原合同；直接引用已选 Figma 节点和已表达的边界与关系，不强制重新画图或重复批准。V2 制定规格，实际素材在 V2 取得、制作和导入。
 6. 确认后由生产执行者只处理获批设计项：依次选择 reuse、adapt、variant、new generation、atlas、或经明确批准的 target extraction。根据当前目标和消费规则声明资源密度与输出尺寸，不以固定密度取代逐项规格。
 7. 需要透明合成时优先原生透明输出；否则记录 mask/removal 方法，清理 alpha、matte、color spill，保留 shadow/glow/translucency，并在 checkerboard、亮/暗和实际背景检查。
-8. 图片按适用性记录源图位置、源帧或有效范围、独立/共享身份及消费者、输出与逻辑尺寸和密度、背景、透明边距、边缘、切片或帧序；V4 记录实际来源、许可、正式路径、导入验证与适用的 loading/error fallback。测量、估计、适配和用户批准的变更分别标明。
+8. 图片按适用性记录源图位置、源帧或有效范围、独立/共享身份及消费者、输出与逻辑尺寸和密度、背景、透明边距、边缘、切片或帧序；V2 记录实际来源、许可、正式路径、导入验证与适用的 loading/error fallback。测量、估计、适配和用户批准的变更分别标明。
 9. 对照已选 Figma 节点、冻结快照和 manifest 核对覆盖；缺失映射或边界时定向补齐，现有明确节点无需重画编号图或重复批准。实质改变已选视觉目标或交互方案才重新确认；截图默认交用户人工检查。
 
 <a id="mode-flutter-asset-atlas--门禁"></a>
 #### 门禁
 
-用户确认效果图、授权忠实重建并完成结构及规格交接后才进入正式素材制作；稿内已表达的拆解和布局不重复审批。不得从代表性 runtime data 生产像素，不得把页面截图作为默认生产资产。设计项覆盖缺失、素材来源或许可不清、透明边缘损坏、尺寸不符或当前还原依据缺失时阻断受影响阶段。代表样本确认不代表整页通过，单项替换只改变相应项；V4 正式资源和 V5 完整组合仍分别验收。上游缺失或偏离时 RETURN 至最早受影响阶段，保留历史并作废下游引用。
+用户确认效果图、授权忠实重建并完成结构及规格交接后才进入正式素材制作；稿内已表达的拆解和布局不重复审批。不得从代表性 runtime data 生产像素，不得把页面截图作为默认生产资产。设计项覆盖缺失、素材来源或许可不清、透明边缘损坏、尺寸不符或当前还原依据缺失时阻断受影响阶段。代表样本确认不代表整页通过，单项替换只改变相应项；V2 正式资源和 V3 完整组合仍分别验收。上游缺失或偏离时 RETURN 至最早受影响阶段，保留历史并作废下游引用。
 <!-- native-source:flutter-asset-atlas:end -->
 
 <!-- native-source:flutter-hifi-mockup:start -->
@@ -570,9 +574,9 @@ UI 布局与位置统一遵循[公共相对布局规范](../../app-ui-layout/ref
 1. 读取输入和真实约束，围绕目标用户与主要任务组织内容，不预先要求用户批准文字视觉方案。只有实质改变范围或交互时才重新确认。
 2. 首次定调或实质改版，研究真实内容、硬约束和参考的设计规律，将布局、字体、配色、比例、组件形态和留白交给 imagegen 探索，先制作一张专业代表页效果图；仅用户明确要求比较时才按指定数量制作多方向，保持同任务、主要内容和比较条件并体现实质差异。局部增量复用有效方向，生图或重建工具不可用／额度不足时如实记录阻塞，不用其他产物冒充完成。
 3. 用真实可编辑文字、组件、实例、矢量、自动布局及实际绑定变量构成界面，确认字体可用与平台替代；重复项组件化并按职责命名。插画、照片、角色等独立素材按需制作或复用，不把整页图片当作可编辑设计。
-4. 展示实际效果图供用户选择或明确组合；原图确认并授权忠实重建后，核对节点、交付链接及重建预览即可提取 V3，不重复选稿，不将未看新预览填为视觉通过。代理不自动分析设计稿或运行截图，未经明确授权不代写视觉 PASS。
+4. 展示实际效果图供用户选择或明确组合；原图确认并授权忠实重建后，核对节点、交付链接及重建预览即可提取 V2，不重复选稿，不将未看新预览填为视觉通过。代理不自动分析设计稿或运行截图，未经明确授权不代写视觉 PASS。
 5. 冻结真实 fileKey、nodeId、状态、视口及对应预览快照和摘要；从所选节点直接提取结构、布局、组件、样式与适配。已表达清楚的信息不重画草图、拆解图或布局图，也不重复批准；缺失部分定向补齐。
-6. V3 声明必要实现及图片生产规格，V4 才按需制作独立素材并接入真实组件；代表组件先试接，再分批扩展，按需登记素材来源与消费者。正式实现继续验证 V1 功能、状态、导航、滚动和无障碍。
+6. V2 声明必要实现及图片生产规格，按需制作独立素材并接入真实组件；代表组件先试接，再分批扩展，按需登记素材来源与消费者。正式实现继续验证 V1 功能、状态、导航、滚动和无障碍。
 7. 在正式 Flutter 工程完成组件与用户交互并对照所选设计；仅明确要求 exact 时执行完整 fidelity parity。提交当前运行组合及目标条件，由用户人工检查视觉效果；工具成功、截图或测试通过均不等于视觉验收。
 
 <a id="mode-flutter-hifi-mockup--禁止"></a>

@@ -15,12 +15,12 @@ async function setup(t, type = 'FOUNDATION') {
   async function record(path, value) {
     return frozenReview(repo, await putJson(repo, path, value));
   }
-  /** 页面从 V5 回溯，上游项目、集成与非视觉模块沿正式阶段编号。 */
+  /** 页面从 V4 回溯，上游项目、集成与非视觉模块沿正式阶段编号。 */
   async function item(id, kind, links, extra = {}) {
     const { metadata: { workItemPath } } = await initializeWork({ repo,
       args: { id, type: kind, stack: 'flutter', objective: '核对真实工作项依赖', ...extra } });
     const work = await readWork(repo, workItemPath);
-    if (work.visual) Object.assign(work.visual, { stage: 'V5', ...links.visual });
+    if (work.visual) Object.assign(work.visual, { stage: 'V4', ...links.visual });
     return record(workItemPath, { ...work, ...links, ...(work.visual && { visual: work.visual }) });
   }
   /** 同一组材料在预览和确认之间重新计算，确保没有落盘操作或失效缓存。 */
@@ -30,6 +30,16 @@ async function setup(t, type = 'FOUNDATION') {
   }
   return { repo, workPath, record, item, find };
 }
+
+test('已归档的修改依据与仅复验的工作项不成为当前审阅的实际依赖', async t => {
+  const { workPath, record, item, find } = await setup(t);
+  const source = await record('old-source.json', { kind: 'old' });
+  const archiveRef = await record('archive.json', { work: { modulePlanRef: source } });
+  const past = { archiveRef, assessment: { relatedWorkItems: [{ workItemPath: workPath, action: 'verify' }] } };
+  const plan = await record('plan.json', { older: { moduleRevision: past } });
+  await item('unrelated', 'PAGE', { visual: { modulePlanRef: plan } });
+  assert.deepEqual(find([source]), []);
+});
 
 test('同一基础工程的全局数据实体和美术基线分别按首次真实消费阶段回退', async (t) => {
   const { repo, workPath, record, item, find } = await setup(t);
@@ -104,8 +114,8 @@ test('只跟踪当前轮次有效引用，已失效、同路径不同摘要、�
     transitionHistory: [{ reviewRef: decision }], invalidatedRefs: [invalidated], visual: { moduleDesignRef: design, modulePlanRef: stale },
   });
   const original = await record('cycle.json', { next: { path: 'cycle.json' }, ref: decision });
-  await item('active', 'PAGE', { visual: { reviews: { V3Layout: original } } });
-  assert.deepEqual(find([decision]), [['active', 'V3']]);
+  await item('active', 'PAGE', { productionGroupsRef: original });
+  assert.deepEqual(find([decision]), [['active', 'V2']]);
   assert.deepEqual(find([{ ...decision, sha256: '9'.repeat(64) }]), []);
   assert.deepEqual(find([]), []);
   await putJson(repo, original.path, { unrelated: true });
@@ -141,14 +151,14 @@ test('未冻结清单只重置实际使用决定的卡片，沿活动决定传�
   });
   const sourceDecision = await record('source-review.json', { userMessageRef: 'source-approval' });
   const shared = await record('common.json', { general: '共享功能说明' });
-  const first = await item('chapter', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V4' } });
+  const first = await item('chapter', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V2' } });
   const next = await item('next', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V1' } });
   /** 用真实送审和决定文件建立跨卡引用，避免直接拼写活动槽。 */
   async function card(workItemPath, reviewId, artifacts, kind, submit = false) {
     const work = loadWork(repo, workItemPath);
     const manifestPath = await putJson(repo, reviewId + '.json', { schemaVersion: '1.0', workItemId: work.workItemId,
       stage: work.visual.stage, kind, reviewId, title: reviewId, mode: 'all', items: [{ id: 'view', title: '页面', artifacts }] });
-    const name = kind === 'asset-review' ? 'show_v4_asset_review' : 'show_stage5_review';
+    const name = kind === 'asset-review' ? 'show_production_asset_review' : 'show_stage5_review';
     const { token } = await callStage5ReviewTool(repo, name, { workItemPath, manifestPath });
     if (submit) await callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision: 'APPROVED' });
     return listGenericWorkshopReviewResults(repo, workItemPath, work, { dependenciesOnly: true }).find((row) => row.reviewId === reviewId);
@@ -160,8 +170,8 @@ test('未冻结清单只重置实际使用决定的卡片，沿活动决定传�
   const pending = await card(next.path, 'pending', [integration.decisionRef], 'display-requirements');
   const inspect = () => findReviewConsumers(repo, workPath, loadWork(repo, workPath), [sourceDecision])
     .map(({ work, targetStage, reviewIds }) => [work.workItemId, targetStage, reviewIds]);
-  assert.deepEqual(inspect(), [['chapter', 'V4', [reviewed.id]], ['next', 'V1', [pending.id]]]);
+  assert.deepEqual(inspect(), [['chapter', 'V2', [reviewed.id]], ['next', 'V1', [pending.id]]]);
   const frozen = await record('frozen.json', { approved: reviewed.decisionRef });
   await putJson(repo, first.path, { ...loadWork(repo, first.path), planningRef: frozen });
-  assert.deepEqual(inspect(), [['chapter', 'V4', undefined], ['next', 'V1', [pending.id]]]);
+  assert.deepEqual(inspect(), [['chapter', 'V2', undefined], ['next', 'V1', [pending.id]]]);
 });

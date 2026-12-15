@@ -55,7 +55,10 @@ export function assertContinuationDecision(current, entry, record, receipt) {
   if (revise && (receipt.workItemPath !== entry.workItemPath || receipt.node !== entry.node
     || !receipt.reviewVersion || receipt.reviewVersion === record.generation)) throw invalid();
   if (record.slotKey) {
-    const row = batch(current, record.slotKey, entry.intent === 'advance');
+    // 局部修订会换执行证据目录，V4 新卡以同一业务批次和新目录定位，原退回决定仍按旧摘要复核。
+    const runtimeRevision = revise && record.stage === 'V4' && record.kind === 'runtime-acceptance';
+    const activeKey = runtimeRevision ? slotKey(bindingFor(repo, current.workItemPath, work, undefined, record)) : record.slotKey;
+    const row = batch(current, activeKey, entry.intent === 'advance');
     if (!row || row.kind !== record.kind || row.reviewId !== record.reviewId || row.phaseId !== work.stageId
       || entry.node !== [row.phaseId, row.visualStage ?? '', row.kind].join('/')) throw invalid();
     if (revise) {

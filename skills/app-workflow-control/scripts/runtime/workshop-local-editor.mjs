@@ -155,7 +155,7 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       const text = blocks[0].text;
       const feedbackOnly = _workshopFeedbackOnly === true && session.snapshot.feedbackOnly === true;
       let continuation = feedbackOnly ? undefined : [...(session.scope.continuations?.values() ?? [])].find((entry) => entry.message === text);
-      if (role !== 'user' || (session.orca && blocks.length !== 1) || (_workshopFeedbackOnly && !feedbackOnly)
+      if (role !== 'user' || ((session.handoffOwner ?? session).orca && blocks.length !== 1) || (_workshopFeedbackOnly && !feedbackOnly)
         || (!continuation && !(await allowHandoff(text, session)))) {
         throw new Error('当前审阅尚不能请求继续');
       }
@@ -175,7 +175,8 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
         // 仅已登记实际阻断的任务可在补齐缺项后重新入队，已送达或未知状态保持防重。
         if (observed.structuredContent?.status === 'blocked') receiver.delivered.delete(key);
       }
-      return session.orca ? deliverOrcaHandoff(session.orca, text, key) : queueHandoff(receiver, blocks, key, continuation, feedbackOnly);
+      const orca = receiver.orca;
+      return orca ? deliverOrcaHandoff(orca, text, key) : queueHandoff(receiver, blocks, key, continuation, feedbackOnly);
     }
     throw new Error('当前操作不可用');
   }
@@ -257,8 +258,10 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       const parent = typeof owner === 'string' ? sessionFor(owner) : owner;
       if (!parent || parent.scope.view !== 'project-workshop.html') throw new Error('当前会话不是工坊总览');
       const id = this.register({ uri, snapshot, scope });
-      sessionFor(id).handoffOwner = parent;
-      return this.open(id);
+      const child = sessionFor(id);
+      child.handoffOwner = parent;
+      // 由已授权的总览在原位置挂载子卡。访问凭据只交给父级传输层，不另开浏览器窗口。
+      return { embedded: true, editorSession: id, url: await editorUrl(child) };
     },
 
     /** 仅供主进程核对会话绑定，浏览器拿不到会话对象。 */

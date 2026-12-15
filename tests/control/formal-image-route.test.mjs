@@ -1,3 +1,5 @@
+import { prepareFormalVisualFixture, readWork } from './controller-fixture.mjs';
+import { approvePlan } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -22,8 +24,11 @@ async function fixture(t, method) {
   return { repo, workItemPath, work: JSON.parse(readFileSync(join(repo, workItemPath), 'utf8')) };
 }
 
-test('V4 只为冻结生产合同中的直接生图项发起候选，跨状态共用素材仅派发一次', async (t) => {
-  const { repo, work, workItemPath } = await fixture(t, 'per-asset');
+test('V2 只为冻结生产合同中的直接生图项发起候选，跨状态共用素材仅派发一次', async (t) => {
+  const { repo, workItemPath } = await fixture(t, 'per-asset');
+  await prepareFormalVisualFixture({ repo, workPath: workItemPath });
+  await approvePlan(repo, workItemPath);
+  const work = await readWork(repo, workItemPath);
   /** 写入可回读的冻结生产依据。 */
   function put(path, value) {
     const file = join(repo, path);
@@ -38,17 +43,12 @@ test('V4 只为冻结生产合同中的直接生图项发起候选，跨状态�
   document.coverage_audit.regions = ['ready', 'loading'].map((stateId) => ({ ...region, id: `button-${stateId}`, stateId }));
   document.assets.push({ ...manifest('image-generation', { origin: 'provided' }).assets[0], id: 'reuse' });
   const referenceTarget = put('design-target.png', '合成目标图身份');
-  const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: 'scene', targetId: 'scene',
-    candidateId: 'revision-1', stage: 'V3', decision: 'APPROVED', userMessageRef: '测试人工确认', targetRef: referenceTarget.path };
-  Object.assign(work.visual, { stage: 'V4', objectId: 'scene', targets: [{ targetId: 'scene', candidateId: 'revision-1', referenceTarget,
-    domainEvidenceRef: put('production.json', document), reviews: {
-      V3Decomposition: put('decomposition.json', { ...review, purpose: 'decomposition' }),
-      V3Layout: put('layout.json', { ...review, purpose: 'layout' }),
-    } }] });
+  Object.assign(work.visual, { stage: 'V2', objectId: 'scene', targets: [{ targetId: 'scene', candidateId: 'revision-1', referenceTarget,
+    domainEvidenceRef: put('production.json', document) }] });
   put(workItemPath, work);
-  const scope = { projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V4' };
+  const scope = { projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2' };
   const { imageGeneration } = await callAppWorkshopTool('read_workshop_images', scope);
-  assert.deepEqual(imageGeneration.targets.map(({ id }) => id), ['asset:scene:icon']);
+  assert.deepEqual(imageGeneration.targets.map(({ id }) => id).filter(id => id.startsWith('asset:')), ['asset:scene:icon']);
   const result = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: imageGeneration.revision });
   const stateDirectory = join(repo, '.workflow-control', 'workshop-images');
   const statePath = join(stateDirectory, readdirSync(stateDirectory)[0]);
@@ -84,10 +84,10 @@ function manifest(method, { origin = 'generated', svg = false, route } = {}) {
   };
 }
 
-test('初始化冻结 SVG 后 V3 到 V5 拒绝直接生图和缺少 SVG 来源的独立单图', async (t) => {
+test('初始化冻结 SVG 后 LAYOUT 到 V3 拒绝直接生图和缺少 SVG 来源的独立单图', async (t) => {
   const { repo, work } = await fixture(t, 'svg-to-png');
   const direct = manifest('image-generation');
-  for (const stage of ['V3', 'V4', 'V5']) {
+  for (const stage of ['LAYOUT', 'ASSETS', 'V3']) {
     assert.throws(() => assertFormalImageManifestRoute(repo, work, direct, stage), /冻结 SVG 转 PNG/);
     assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('authored-raster'), stage), /缺少.*svg_source_file/);
     assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, manifest('authored-raster', { svg: true }), stage));
@@ -97,9 +97,9 @@ test('初始化冻结 SVG 后 V3 到 V5 拒绝直接生图和缺少 SVG 来源�
 
 test('直接生图路线拒绝 SVG，评审中的明确 SVG 源同样受约束', async (t) => {
   const { repo, work } = await fixture(t, 'direct-image-generation');
-  assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('authored-raster', { svg: true }), 'V3'), /冻结直接生图/);
-  assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('authored-raster'), 'V3'), /冻结直接生图/);
-  assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, manifest('image-generation'), 'V4'));
+  assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('authored-raster', { svg: true }), 'LAYOUT'), /冻结直接生图/);
+  assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('authored-raster'), 'LAYOUT'), /冻结直接生图/);
+  assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, manifest('image-generation'), 'ASSETS'));
   const asset = { assetId: 'icon', assetType: 'image', sourceKind: 'hand-authored', sourceRef: 'art/icon.svg' };
   assert.throws(() => assertFormalImageReviewRoute(repo, work, asset), /冻结直接生图/);
   assert.doesNotThrow(() => assertFormalImageReviewRoute(repo, work, { ...asset, sourceKind: 'existing' }));
@@ -120,7 +120,7 @@ test('按素材选型允许同一模块混用 SVG 与直接生图，同一资源
   });
   mixed.coverage_audit.regions.push(region);
   mixed.assets.push(asset);
-  for (const stage of ['V3', 'V4', 'V5']) {
+  for (const stage of ['LAYOUT', 'ASSETS', 'V3']) {
     assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, mixed, stage));
   }
   assert.doesNotThrow(() => assertFormalImageReviewRoute(repo, work, {
@@ -129,39 +129,39 @@ test('按素材选型允许同一模块混用 SVG 与直接生图，同一资源
 
   const svg = mixed.coverage_audit.regions[0].expected_assets[0];
   delete svg.svg_source_file;
-  assert.throws(() => assertFormalImageManifestRoute(repo, work, mixed, 'V3'), /icon.*缺少.*svg_source_file/);
+  assert.throws(() => assertFormalImageManifestRoute(repo, work, mixed, 'LAYOUT'), /icon.*缺少.*svg_source_file/);
   svg.svg_source_file = 'art/icon.svg';
   const iconAsset = mixed.assets[0];
   iconAsset.production_method = 'image-generation';
   iconAsset.image_generation_required = true;
-  assert.throws(() => assertFormalImageManifestRoute(repo, work, mixed, 'V4'), /icon.*制作路线冲突/);
+  assert.throws(() => assertFormalImageManifestRoute(repo, work, mixed, 'ASSETS'), /icon.*制作路线冲突/);
 });
 
 test('复用、提供资源、帧动画和文字资源沿原有专用合同', async (t) => {
   const { repo, work } = await fixture(t, 'svg-to-png');
   for (const options of [{ origin: 'provided' }, { origin: 'existing' }, { route: 'frame-animation' }]) {
-    assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, manifest('image-generation', options), 'V4'));
+    assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, manifest('image-generation', options), 'ASSETS'));
   }
   const reused = manifest('image-generation');
   reused.coverage_audit.regions[0].implementation_plan = { mode: 'reuse-existing' };
   reused.assets[0].origin = 'existing';
-  assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, reused, 'V4'));
+  assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, reused, 'ASSETS'));
   const text = manifest('image-generation');
   text.scene_reconstruction_contract = { text_decomposition: { text_nodes: [{ required_resources: [{ kind: 'image', path: 'assets/icon.png' }] }] } };
-  assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, text, 'V4'));
+  assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, text, 'ASSETS'));
 });
 
 test('控制器在使用时复核冻结策略摘要', async (t) => {
   const { repo, work } = await fixture(t, 'svg-to-png');
   work.imageRoutesRef.sha256 = '0'.repeat(64);
-  assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('image-generation'), 'V4'), /图片路线/);
+  assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('image-generation'), 'ASSETS'), /图片路线/);
 });
 
-test('Cocos 场景的 V3 领域入口拒绝偏离冻结路线的正式单图计划', async (t) => {
+test('Cocos 场景的 LAYOUT 领域入口拒绝偏离冻结路线的正式单图计划', async (t) => {
   const { repo, work } = await fixture(t, 'svg-to-png');
   const draft = validAiManifest();
   draft.workItemId = work.workItemId;
-  draft.visualStage = 'V3';
+  draft.visualStage = 'LAYOUT';
   const conditions = draft.scene_reconstruction_contract.target_conditions;
   const original = draft.reference_target.original_file;
   const image = minimalPng(conditions.viewport.width, conditions.viewport.height);
@@ -173,5 +173,5 @@ test('Cocos 场景的 V3 领域入口拒绝偏离冻结路线的正式单图计�
   writeFileSync(join(repo, domainEvidenceRef.path), JSON.stringify(draft));
   const target = { targetId: 'scene-view', candidateId: draft.candidateVersion, sceneId: conditions.scene_id,
     stateId: conditions.state_id, viewport: conditions.viewport, referenceTarget, domainEvidenceRef };
-  assert.throws(() => validateDomainTarget(repo, work, target, 'V3'), /冻结 SVG 转 PNG/);
+  assert.throws(() => validateDomainTarget(repo, work, target, 'LAYOUT'), /冻结 SVG 转 PNG/);
 });

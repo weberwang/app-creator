@@ -45,9 +45,9 @@
   </style>
 </head>
 <body>
-  <main>
+  <main class="workshop-review-surface">
     <h1 id="title">游戏数值工作台</h1>
-    <p id="source" class="muted"></p>
+    <div id="source" class="muted"></div>
     <p id="status" class="status" role="status">正在连接…</p>
     <div id="content" hidden>
       <details id="model-details" class="panel">
@@ -55,7 +55,7 @@
         <div id="model-editor"></div>
       </details>
       <div class="layout">
-        <section class="panel" aria-label="数值曲线">
+        <section class="panel workshop-review-evidence" aria-label="数值曲线">
           <h2>数值曲线</h2>
           <p id="axis-description" class="muted"></p>
           <p class="muted">点击图表选择节点。上下拖动共享指标的实线点可调节单点，按 Esc 取消。虚线为基线。</p>
@@ -65,9 +65,15 @@
           <section class="panel">
             <h2>调整节点</h2>
             <label><span id="axis-label"></span><select id="stage"></select></label>
-            <p id="stage-detail" class="muted"></p>
+            <details id="stage-comparison">
+              <summary>节点基线对比</summary>
+              <div id="stage-detail" class="muted"></div>
+            </details>
             <div id="metric-editors"></div>
-            <p id="stage-scenarios" class="scenario-summary"></p>
+            <details id="scenario-comparison">
+              <summary>情景对比</summary>
+              <div id="stage-scenarios" class="scenario-summary"></div>
+            </details>
             <p class="muted">修改单点值会覆盖该节点的计算值。留空或选择恢复可移除覆盖。</p>
           </section>
           <section class="panel"><h2>公式变量</h2><div id="parameters"></div><p class="muted">变量修改会影响引用它的所有节点。</p></section>

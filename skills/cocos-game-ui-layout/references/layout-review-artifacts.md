@@ -1,6 +1,6 @@
 # 布局卡片与工件
 
-本栈的 V3 布局工件和送审顺序使用[通用布局卡片规则](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)。先在工坊确认拆解图，再根据本栈冻结的布局决策生成标注图，通过独立的 `layout` 卡片收集确认或修改意见。
+本栈 V2 按组生产组件和布局，保留结构、状态变体与实际消费关系。[布局卡片](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)只在用户明确要求查看时使用。
 
 ## 生成目录与产物
 
@@ -16,7 +16,7 @@
 
 ## 身份绑定与独立确认
 
-布局生成结果、V3 场景根计划、布局合同和 `layout-annotation-confirmation/1.0` 共同保存以下同批身份。字段名以机器 Schema 为准，实际路径须指向可读取文件，SHA 仅作可选记录。节点元素/渲染类型、图片资产身份、独立容器理由和九点停靠决策属于本批布局事实；它们随对应节点 JSON、PNG metadata 和拆解确认身份绑定。额外纯结构容器若包裹可用底板与内容，机器只验证 `ui_layout.independent_container_reason` 是适用位置上的非空说明，不以该字符串代替人工对职责的判断。已有确认的元素/关系不因新默认策略自动删除或改写，确需调整时沿原确认流程更新受影响工件：
+布局生成结果、V2 场景根计划、布局合同和 `layout-annotation-confirmation/1.0` 共同保存以下同批身份。字段名以机器 Schema 为准，实际路径须指向可读取文件，SHA 仅作可选记录。节点元素/渲染类型、图片资产身份、独立容器理由和九点停靠决策属于本批布局事实；它们随对应节点 JSON、PNG metadata 和拆解确认身份绑定。额外纯结构容器若包裹可用底板与内容，机器只验证 `ui_layout.independent_container_reason` 是适用位置上的非空说明，不以该字符串代替人工对职责的判断。已有确认的元素/关系不因新默认策略自动删除或改写，确需调整时沿原确认流程更新受影响工件：
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#身份绑定与独立确认)。
 

@@ -2,7 +2,7 @@
 
 本规范是列入迁移清单的技术栈共用的完整规则。每段标明适用栈；执行时同时读取本栈技能的原生约束与“本栈配套资料”，资料路径和具体工具由栈入口维护。公共状态与授权仍由 app-workflow-control 管理。
 
-V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V5 完整实现与验收；图片／UI 拆解布局要求只适用于相应内容。
+V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
 
 ## 完整流程
 
@@ -20,7 +20,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 ### 视觉语言默认原则（cocos、phaser、threejs）
 
-布局验收默认使用 `visual_validation.mode=usability`：位置、尺寸、边距、换行和少量对齐差异只要保持清晰、可读、可操作且不越界、裁切或关键遮挡即可通过；effect-image 也不自动启用 `exact`。只有用户明确要求像素级还原或项目合同明确指定时才选择 `exact`，启用严格容差、逐项 delta 和全视口/全状态矩阵。V3 仍必须保留拆解顺序、父子归属、锚点语义和内部几何一致性。
+布局验收默认使用 `visual_validation.mode=usability`：位置、尺寸、边距、换行和少量对齐差异只要保持清晰、可读、可操作且不越界、裁切或关键遮挡即可通过；effect-image 也不自动启用 `exact`。只有用户明确要求像素级还原或项目合同明确指定时才选择 `exact`，启用严格容差、逐项 delta 和全视口/全状态矩阵。V2 仍必须保留拆解顺序、父子归属、锚点语义和内部几何一致性。
 
 普通游戏 UI 的[相对停靠与原生机制](../../app-ui-layout/references/relative-layout.md#游戏-ui-的停靠与原生机制)是必须保持的布局关系。`usability` 的视觉容差不允许遗漏双轴停靠、绕过可用原生布局或让已声明固定边距随父级变化而漂移；适用数值预算由当前栈的原生采样合同确定。容器重排和功能行为按正式规则验证，不依据布局所有者标签跳过检查。
 
@@ -30,15 +30,15 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 ### 视觉语言默认原则（cocos、phaser、threejs）
 
-九宫格 UI 的源图生产尺寸、切片边宽和目标显示框分别声明，读取“拆解时确定九宫格”（见本栈配套资料）。V3 节点和 V4 expected asset 使用同一合同，V5 直接按此合同装配；文字默认禁止实际内容超出目标框，显式允许溢出时仍需人工检查邻项与留白。
+九宫格 UI 的源图生产尺寸、切片边宽和目标显示框分别声明，读取“拆解时确定九宫格”（见本栈配套资料）。V2 节点和 V2 expected asset 使用同一合同，V3 直接按此合同装配；文字默认禁止实际内容超出目标框，显式允许溢出时仍需人工检查邻项与留白。
 
 ### 核心流程（cocos、phaser、threejs）
 
-按 “证据矩阵”（见本栈配套资料） 生成 `orientationPolicy.allowed` 对应的代表性视口、关键状态和窄/宽尺寸证据；只支持单一方向时不验证另一方向，但仍覆盖同方向尺寸、DPR 和同页连续 resize。关键 UI/HUD 记录稳定 element/reference ID、双轴关系、目标/运行测量、实际测试 ID/状态、视觉证据和项目定义容差。V5 还必须记录 CSS/backing 尺寸、raw/effective DPR、Camera、输入命中、同页 resize 和独立 DISPLAY_LAYER 轨迹。`exact` 或明确的全覆盖需求才扩展到完整矩阵和严格 delta，方向轴仅覆盖项目支持方向。
+按 “证据矩阵”（见本栈配套资料） 生成 `orientationPolicy.allowed` 对应的代表性视口、关键状态和窄/宽尺寸证据；只支持单一方向时不验证另一方向，但仍覆盖同方向尺寸、DPR 和同页连续 resize。关键 UI/HUD 记录稳定 element/reference ID、双轴关系、目标/运行测量、实际测试 ID/状态、视觉证据和项目定义容差。V3 还必须记录 CSS/backing 尺寸、raw/effective DPR、Camera、输入命中、同页 resize 和独立 DISPLAY_LAYER 轨迹。`exact` 或明确的全覆盖需求才扩展到完整矩阵和严格 delta，方向轴仅覆盖项目支持方向。
 
 ### 核心流程（cocos、phaser、threejs）
 
-按 “工作流门禁”（见本栈配套资料） 接入 V1、V2、V3、V4、V5、F0–F4 和 G0–G3；只有布局结构、父子归属或参照关系真实变化才退回最早受影响的 V2/V3，普通位置/尺寸调整更新正式布局配置并重验受影响区域，F3 只接受绑定当前候选的工程证据。
+按 “工作流门禁”（见本栈配套资料） 接入 V1–V4、F0–F4 和 G0–G3；只有布局结构、父子归属或参照关系真实变化才退回最早受影响的 V2，普通位置/尺寸调整更新正式布局配置并重验受影响区域，F3 只接受绑定当前候选的工程证据。
 
 ### 核心流程（cocos、phaser）
 
@@ -46,11 +46,11 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 ### effect-image 场景绑定（cocos、phaser、threejs）
 
-V3 的布局决策顺序固定为“代理内部生成拆解事实和技术 JSON → 展示编号拆解图并人工确认 → 代理自动生成双轴对齐决策及独立布局图 → 展示布局图并独立确认 → 冻结 V3”。用户可直接按图号指出拆解或布局需要调整，代理更新技术事实并重出相应图片；不另行等待文字方案确认。布局生成入口仍拒绝未确认拆解、缺失决策、元素漏绑或未绑定当前 scene/state/target 的输入；两次图像确认分别绑定上游拆解、视觉决策文件和最终布局图身份。
+V2 从实际结构或指定目标提取布局，关联组件标识、参照和消费者。V3 核对实际宿主与运行适配，V4 由用户确认视觉效果。
 
 ### 资源导航（cocos、phaser、threejs）
 
-场景 `display_layer_planning` 只记录 scene master 与常驻 HUD。modal/popup 等瞬态弹窗建立独立 DISPLAY_LAYER Work Item，在自身合同中记录宿主场景、生命周期、输入阻断、层级、遮罩、焦点恢复和响应式事实，并于自身 V5 同屏验证打开→交互→关闭后的底层布局恢复。弹窗证据仍绑定 scene/layer/host，但不进入宿主场景验收。
+场景 `display_layer_planning` 只记录 scene master 与常驻 HUD。modal/popup 等瞬态弹窗建立独立 DISPLAY_LAYER Work Item，在自身合同中记录宿主场景、生命周期、输入阻断、层级、遮罩、焦点恢复和响应式事实，并于自身 V3 同屏验证打开→交互→关闭后的底层布局恢复。弹窗证据仍绑定 scene/layer/host，但不进入宿主场景验收。
 
 ### 资源导航（cocos、phaser、threejs）
 
@@ -62,7 +62,7 @@ V3 的布局决策顺序固定为“代理内部生成拆解事实和技术 JSON
 
 ### 资源导航（cocos、phaser、threejs）
 
-- 需要 UI 根节点、父容器职责、`ui_layout` 字段或 V2/V3/V4/V5 节点组织规则时，读取 “references/layout-hierarchy.md”（见本栈配套资料）。
+- 需要 UI 根节点、父容器职责、`ui_layout` 字段或 V2–V4 节点组织规则时，读取 “references/layout-hierarchy.md”（见本栈配套资料）。
 
 ### 资源导航（cocos、phaser、threejs）
 
@@ -90,4 +90,4 @@ UI 布局参照按“场景与弹窗尺寸参照”（见本栈配套资料）�
 
 ### effect-image 场景绑定（phaser、threejs）
 
-当 Work Item 的 `effect_image_reconstruction.applicability=effect-image` 时，布局合同必须携带 `scene_reconstruction_binding`：记录冻结目标文件、scene/state、visual baseline、reconstruction contract 版本、`layout_decomposition_version` 和目标 viewport。`layout_nodes` 中每个节点必须同时绑定一个 `regions`/`scope.ui_ids` 区域和已声明坐标空间，记录参照、双轴锚点、目标 bounds、尺寸策略、层级、裁切、响应式规则与计划测试 ID；同一 coverage region 可以承载多个 layout nodes，但节点间必须使用唯一 `layout_node_id`，多节点区域不能用 region ID 作为有歧义的参照；关键对齐通过 `layout_node_id` 复用这些几何事实。该绑定描述正式 Scene 的目标关系，不能用旧通用布局合同、整屏截图、隐藏覆盖层或绝对叠图代替；只有实际目标内容、父子归属、构图关系或响应式不变量真实变化时，V3→V4 才退回 V2/PROPOSAL。其他 viewport 默认验证合同声明的不变量和可用性；只有 `visual_validation.mode=exact` 或明确精确需求时才要求目标 viewport 的严格还原。
+当 Work Item 的 `effect_image_reconstruction.applicability=effect-image` 时，布局合同必须携带 `scene_reconstruction_binding`：记录冻结目标文件、scene/state、visual baseline、reconstruction contract 版本、`layout_decomposition_version` 和目标 viewport。`layout_nodes` 中每个节点必须同时绑定一个 `regions`/`scope.ui_ids` 区域和已声明坐标空间，记录参照、双轴锚点、目标 bounds、尺寸策略、层级、裁切、响应式规则与计划测试 ID；同一 coverage region 可以承载多个 layout nodes，但节点间必须使用唯一 `layout_node_id`，多节点区域不能用 region ID 作为有歧义的参照；关键对齐通过 `layout_node_id` 复用这些几何事实。该绑定描述正式 Scene 的目标关系，不能用旧通用布局合同、整屏截图、隐藏覆盖层或绝对叠图代替；只有实际目标内容、父子归属、构图关系或响应式不变量真实变化时，V2 才退回 V2/PROPOSAL。其他 viewport 默认验证合同声明的不变量和可用性；只有 `visual_validation.mode=exact` 或明确精确需求时才要求目标 viewport 的严格还原。

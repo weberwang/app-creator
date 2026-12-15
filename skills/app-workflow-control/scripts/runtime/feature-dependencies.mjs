@@ -1,3 +1,4 @@
+import { bindWorkSource } from './work-source.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, existsSync, lstatSync } from 'node:fs';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -91,10 +92,11 @@ export function validateFeatureDependencies(repo, work, inspectSource) {
     if (source.projectId !== work.projectId || source.stack !== work.stack) throw new WorkflowError('功能来源项目或技术栈不匹配');
     // 只允许非显示工作项作为来源，避免原型功能依赖场景视觉完成形成环路。
     if (!['MODULE', 'INTEGRATION'].includes(source.workItemType) || source.visual !== undefined) throw new WorkflowError('功能来源必须是无视觉阶段的 MODULE 或 INTEGRATION 工作项');
-    // 最终集成等待对象 V5，不能反向作为这些对象的 V1 功能来源。
+    // 最终集成等待对象 V4，不能反向作为这些对象的 V1 功能来源。
     if (source.workItemType === 'INTEGRATION' && source.integrationPurpose !== 'feature') throw new WorkflowError('功能来源集成工作项必须用于早期功能验证');
     if (!['PASSED', 'COMPLETE'].includes(source.globalState)) throw new WorkflowError('功能来源工作项尚未通过');
-    const inspected = inspectSource(repo, source, { strict: true });
+    // 工坊决定绑定工作项所在路径，跨对象复核时同样需要保留该身份。
+    const inspected = inspectSource(repo, bindWorkSource(source, sourcePath), { strict: true });
     if (!inspected || typeof inspected.then === 'function' || inspected.status !== 'PASS' || (Array.isArray(inspected.blocking) && inspected.blocking.length)) {
       throw new WorkflowError('功能来源工作项严格检查未通过');
     }

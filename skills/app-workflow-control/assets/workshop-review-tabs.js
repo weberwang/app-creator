@@ -80,7 +80,7 @@ function createWorkshopReviewEditor(root, handlers, renderDescription, mode) {
   const description = document.createElement('textarea');
   description.setAttribute('data-workshop-attachments', '');
   description.placeholder = mode === 'label' ? '填写数字标签说明' : '填写修改说明';
-  const status = document.createElement('p');
+  const status = document.createElement('div');
   status.className = 'tab-action-status';
   status.setAttribute('role', 'status');
 
@@ -135,6 +135,7 @@ function createWorkshopReviewEditor(root, handlers, renderDescription, mode) {
       cancel.hidden = mode === 'chapter' && !draft;
       cancel.disabled = busy;
       status.textContent = message || saved?.description || (saved?.operation === 'delete' ? '已标记删除。' : '');
+      if (!message && saved?.description) window.workshopReviewVisual?.compact(status, '查看已保存的修改意见');
     },
     /** 启动编辑后将焦点移到对应条目的输入区域。 */
     focus() { description.focus?.(); },
@@ -275,7 +276,7 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
     },
     /** 防止统一提交遗漏正在写入或尚未保存的操作。 */
     pending() { return Boolean(state?.busy) || [...drafts.values()].some(({ value, original }) => value !== original); },
-    /** V3 拆解继续使用原有结构化变更。 */
+    /** V2 拆解继续使用原有结构化变更。 */
     saveChange: persist,
     /** 按顺序保存整卡中的结构化改动和跨标签文字，失败时保留未写入的输入供重试。 */
     async saveForSubmit(entries) {

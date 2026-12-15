@@ -38,7 +38,7 @@ function checkedPath(project, value) {
 function referencesOf(record) {
   const found = [];
   const history = new Set(['invalidatedRefs', 'returnRecord', 'transitionHistory']);
-  const visualReviews = /^visual\.(?:reviews|targets\[\]\.reviews|hud\.targets\[\]\.reviews)\.(V2|V3Decomposition|V3Layout|V4|V5)$/;
+  const visualReviews = /^visual\.(?:reviews|targets\[\]\.reviews|hud\.targets\[\]\.reviews)\.(V2|LAYOUTDecomposition|LAYOUTLayout|ASSETS|V3)$/;
   const visualTarget = /^visual\.(?:targets\[\]|hud\.targets\[\])\.referenceTarget$/;
   /** 引用集合可能嵌套在视觉、阶段、数组或集成结构中。 */
   function visit(value, key = '', ref = '', location = '') {

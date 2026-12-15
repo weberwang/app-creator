@@ -1,0 +1,83 @@
+import { join } from 'node:path';
+import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { prepareFormalVisualFixture, put, frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+
+/** 在隔离项目通过实际工坊接口提交决定，避免把人工批准字段伪造为机器结果。 */
+export async function moduleDecision(repo, workPath, stage, feedback = '') {
+  const work = await readWork(repo, workPath);
+  const prefix = 'approval/' + work.workItemId + '-' + stage + '-' + work.revision;
+  const manifestPath = prefix + '/manifest.json';
+  const first = stage === 'V1';
+  const item = first ? (await createModuleDiagramFixture(repo, prefix)).item
+    : { id: 'runtime', title: '实际体验与验收', description: '验证各操作状态及恢复', artifacts: [] };
+  const ref = first ? work.visual?.modulePlanRef ?? work.modulePlanRef : await frozenReview(repo, work.evidenceRef.path);
+  item.artifacts.push(ref);
+  await putJson(repo, manifestPath, {
+    schemaVersion: '1.0', workItemId: work.workItemId, stage, kind: first ? 'module-plan' : 'runtime-acceptance',
+    reviewId: 'module', mode: 'all', title: first ? '模块方案' : '审阅与定稿', items: [item],
+    ...(!first && { evidenceRef: ref, productionGroupsRef: work.productionGroupsRef }),
+  });
+  const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  try {
+    const args = { workItemPath: workPath, manifestPath };
+    const card = await callStage5ReviewTool(repo, 'show_stage5_review', args);
+    await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token,
+      ...(feedback ? { decision: 'REJECTED', feedback } : { decision: 'APPROVED' }) });
+    return callStage5ReviewTool(repo, 'read_stage5_review', args).decisionRef;
+  } finally {
+    if (previous === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = previous;
+  }
+}
+
+/** 复用已准备的 V1 方案及项目基线，只在工坊审批后推进生产。 */
+export async function approvePlan(repo, workPath) {
+  const work = await readWork(repo, workPath);
+  if (['INTAKE', 'BASELINE'].includes(work.globalState)) {
+    work.globalState = 'PROPOSAL';
+    await putJson(repo, workPath, work);
+  }
+  const ref = await moduleDecision(repo, workPath, 'V1');
+  return advanceVisual({ repo, workItem: workPath, to: 'V2', decision: ref.path });
+}
+
+/** 创建一套最小正式生产材料，支持普通业务、应用页面和游戏界面共用。 */
+export async function prepareImplementation(repo, workPath, { command = 'node --version' } = {}) {
+  let work = await readWork(repo, workPath);
+  const prefix = 'fixture-production/' + work.workItemId;
+  if (work.visual && !work.visual.modulePlanRef) await prepareFormalVisualFixture({ repo, workPath });
+  else if (!work.visual && !work.modulePlanRef) {
+    const path = await putJson(repo, prefix + '/plan.json', {
+      schemaVersion: '1.0', workItemId: work.workItemId,
+      entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command }],
+    });
+    work.modulePlanRef = await frozenReview(repo, path);
+    work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
+    await putJson(repo, workPath, work);
+  }
+  if ((work.visual?.stage ?? work.moduleStage) === 'V1') await approvePlan(repo, workPath);
+  work = await readWork(repo, workPath);
+  const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
+  const sourceRef = await frozenReview(repo, await put(repo, prefix + '/component.txt'));
+  const { entries } = await readWork(repo, ref.path);
+  // 游戏场景按责任组只交接一次事件，跨状态复用同一响应。
+  const feedback = work.workItemType === 'SCENE' ? { feedbackEvents: [{
+    event: 'enter', functionId: entries.find(row => row.kind === 'function').id, gameFeel: '接收输入后立即切换',
+    juice: '入口高亮，连续操作时合并提示', fallback: '保留状态文字',
+  }] } : {};
+  const stateIds = entries.filter(row => row.kind === 'state').map(row => row.id);
+  const hud = work.visual?.hud?.scopeIds?.length ? [{
+    id: 'overlay', name: '常驻 HUD', kind: 'hud', stateIds, dependsOn: ['main'],
+    sourceRef: await frozenReview(repo, await put(repo, prefix + '/hud.txt')),
+  }] : [];
+  const groups = await putJson(repo, prefix + '/groups.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: ref,
+    groups: [{ id: 'main', name: '主体', kind: work.visual?.designRoute?.startsWith('world-') ? 'world' : work.visual ? 'ui' : 'logic', stateIds, dependsOn: [], sourceRef, ...feedback }, ...hud],
+    states: stateIds.map(stateId => ({ stateId, groupIds: ['main', ...hud.map(item => item.id)] })), noAssetsReason: '复用原生控件',
+  });
+  await advanceVisual({ repo, workItem: workPath, to: 'V3', groups });
+  return readWork(repo, workPath);
+}

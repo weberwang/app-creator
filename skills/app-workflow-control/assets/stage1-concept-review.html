@@ -45,18 +45,25 @@
 <body>
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
-    <article id="review" hidden>
+    <article id="review" class="workshop-review-surface" hidden>
       <p id="review-path" class="review-path"></p>
       <h1 id="title">立项构想审阅</h1>
-      <section id="review-diagram" hidden>
+      <nav id="section-navigation" aria-label="方案章节" hidden></nav>
+      <section id="review-diagram" class="workshop-review-evidence" hidden>
         <h2 id="diagram-title"></h2>
         <div id="diagram-viewport"><img id="diagram-image" alt=""></div>
         <div class="actions"><button id="diagram-size" type="button">查看原始尺寸</button></div>
+        <p id="diagram-error" class="notice error" role="alert" hidden>原图无法显示。下方图解来自送审正文，请重试原图或提交修改意见。</p>
         <p id="diagram-source" class="review-path"></p>
+      </section>
+      <div id="plan-visual" class="workshop-review-evidence" hidden></div>
+      <p id="prototype" class="prototype" hidden></p>
+      <section id="prototype-player" hidden aria-label="HTML 原型试玩">
+        <button id="open-prototype" type="button">打开 HTML 原型</button>
+        <iframe id="prototype-frame" title="HTML 游戏原型" sandbox="allow-scripts" hidden></iframe>
       </section>
       <div id="concept" class="concept"></div>
       <section id="section-review" hidden aria-label="方案章节">
-        <div id="section-navigation"></div>
         <div id="section-groups"></div>
         <div id="section-items"></div>
         <section id="global-field-review" aria-labelledby="global-field-title" hidden>
@@ -68,11 +75,6 @@
           </div>
         </section>
       </section>
-      <p id="prototype" class="prototype" hidden></p>
-      <section id="prototype-player" hidden aria-label="HTML 原型试玩">
-        <button id="open-prototype" type="button">打开 HTML 原型</button>
-        <iframe id="prototype-frame" title="HTML 游戏原型" sandbox="allow-scripts" hidden></iframe>
-      </section>
       <fieldset id="options" hidden>
         <legend>选择本版盈利模式</legend>
         <div id="option-list" class="option-grid" aria-label="盈利模式"></div>
@@ -81,7 +83,7 @@
         <label for="feedback" id="feedback-label">修改说明</label>
         <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       </div>
-      <p id="submitted-feedback" class="review-grid-description" hidden></p>
+      <div id="submitted-feedback" class="review-grid-description" hidden></div>
       <footer class="workshop-review-submit">
         <div class="workshop-review-state" data-workshop-status>
           <p id="status" class="status" role="status"></p>
@@ -103,8 +105,10 @@
     const elements = {
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), concept: document.getElementById('concept'),
+      planVisual: document.getElementById('plan-visual'),
       diagram: document.getElementById('review-diagram'), diagramTitle: document.getElementById('diagram-title'),
       diagramImage: document.getElementById('diagram-image'), diagramSize: document.getElementById('diagram-size'),
+      diagramError: document.getElementById('diagram-error'),
       diagramSource: document.getElementById('diagram-source'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), feedbackEditor: document.getElementById('feedback-editor'),
@@ -132,6 +136,7 @@
     let activeGlobalEntity;
     let prototypeOpened = false;
     let diagramOriginalSize = false;
+    let diagramFailed = false;
     const planNotes = new Map();
     const globalFieldDrafts = new Map();
     const globalEditingFields = new Map();
@@ -151,6 +156,7 @@
     /** 保持共享条目组件的参数顺序，正文使用服务端生成的 Markdown HTML。 */
     function renderPlanBody(element, text, html) {
       renderWorkshopReviewMarkdown(element, html, text ?? '');
+      window.workshopReviewVisual?.compact(element, '查看章节原文', { diagram: elements.planVisual });
     }
 
     /** 按宿主协议保存当前盈利模式的独立操作。 */
@@ -258,12 +264,15 @@
       elements.title.textContent = snapshot.title;
       const diagram = snapshot.reviewDiagram;
       elements.diagram.hidden = !diagram;
+      elements.diagramError.hidden = !diagramFailed;
+      elements.diagramImage.hidden = diagramFailed;
       if (diagram) {
         elements.diagramTitle.textContent = diagram.title;
         elements.diagramImage.alt = diagram.title;
-        elements.diagramImage.src = `data:image/png;base64,${diagram.previewData}`;
+        const source = 'data:image/png;base64,' + diagram.previewData;
+        if (!diagramFailed && elements.diagramImage.src !== source) elements.diagramImage.src = source;
         elements.diagramImage.classList.toggle('original', diagramOriginalSize);
-        elements.diagramSize.textContent = diagramOriginalSize ? '适应卡片' : '查看原始尺寸';
+        elements.diagramSize.textContent = diagramFailed ? '重新加载原图' : diagramOriginalSize ? '适应卡片' : '查看原始尺寸';
         elements.diagramSource.textContent = `可编辑源图：${diagram.sourceRef.path}`;
       } else {
         elements.diagramImage.removeAttribute('src');
@@ -290,12 +299,15 @@
       elements.prototypePlayer.hidden = !hasPrototype(snapshot);
       elements.prototypeFrame.title = coreLoop ? 'HTML 游戏原型' : 'HTML 交互原型';
       renderSections(busy || complete);
+      if (overview) window.workshopReviewVisual?.compact(elements.concept, '查看方案原文',
+        { force: Boolean(snapshot.items?.length), diagram: elements.planVisual });
       elements.feedbackEditor.hidden = complete;
       elements.feedback.disabled = busy || complete;
       elements.feedbackLabel.textContent = activePlanSection ? `${activePlanSection.title}的修改说明` : '修改说明';
       elements.feedback.value = planNotes.get(activePlanSection?.id)?.value || '';
       elements.submittedFeedback.textContent = complete ? snapshot.feedback || '' : '';
       elements.submittedFeedback.hidden = !elements.submittedFeedback.textContent;
+      if (!elements.submittedFeedback.hidden) window.workshopReviewVisual?.compact(elements.submittedFeedback, '查看已提交意见');
       for (const label of elements.optionList.children) {
         const input = label.firstChild;
         input.checked = input.value === selectedId;
@@ -363,12 +375,31 @@
       }
       sectionPath.length = level;
       elements.sectionNavigation.replaceChildren(...rows);
+      elements.sectionNavigation.hidden = !rows.length;
       const linkedSection = groups.findLast((item) => item.globalEntities?.length)
         ?? children.find((item) => item.globalEntities?.length);
       const entities = linkedSection?.globalEntities ?? snapshot.globalEntities ?? [];
       elements.sectionReview.hidden = !roots.length && !entities.length;
       // 文本修改框跟随当前可见方案，数据章节也能提交文字意见。
       activePlanSection = groups.at(-1);
+      // 正式图件优先。没有原图时，仅用当前章节、下级条目或整卡文稿绘图，切换章节立即同步。
+      elements.planVisual.hidden = Boolean(snapshot.reviewDiagram && !diagramFailed) || !window.workshopReviewVisual;
+      if (!elements.planVisual.hidden) {
+        window.workshopReviewVisual.render(elements.planVisual, {
+          title: activePlanSection?.title || snapshot.title, showTitle: Boolean(activePlanSection),
+          kind: snapshot.reviewKind,
+          text: activePlanSection ? activePlanSection.description : snapshot.reviewText ?? snapshot.conceptText,
+          items: activePlanSection ? children : snapshot.options?.map(({ label }) => label),
+        });
+        if (elements.planVisual.hidden) {
+          // 只有标题时展示真实同级章节或当前稿件入口，不推断空文稿的业务流程。
+          const peers = groups.at(-2)?.children || roots;
+          window.workshopReviewVisual.render(elements.planVisual, {
+            title: groups.at(-2)?.title || elements.reviewPath.textContent,
+            items: peers.length ? peers : [snapshot.title, ...(hasPrototype(snapshot) ? [elements.prototypeFrame.title] : [])],
+          });
+        }
+      }
       if (snapshot.reviewKind === 'technical-plan') {
         // 技术方案的章节只展示正文，实体和字段仍使用同一轮的审阅状态。
         tabEdits.renderGrid(snapshot.tabReview, [], disabled);
@@ -391,7 +422,7 @@
         heading.textContent = title;
         const body = document.createElement('div');
         body.className = 'review-grid-description';
-        renderWorkshopReviewMarkdown(body, descriptionHtml, description);
+        renderPlanBody(body, description, descriptionHtml);
         body.hidden = !description;
         section.append(heading, body);
         return section;
@@ -417,7 +448,7 @@
         const pendingFieldChanges = edits.filter(({ id, targetId }) => ids.has(id) || targetId === `${selected.id}:add-field`)
           .map(({ id, operation, description }) => ({ fieldId: id, requestId: id, action: operation, description }));
         globalEntityForReview = {
-          key: selected.id, description: selected.description, descriptionHtml: selected.descriptionHtml,
+          key: selected.id, name: selected.title, description: selected.description, descriptionHtml: selected.descriptionHtml,
           sha256: snapshot.reviewVersion, fields, pendingFieldChanges,
           pendingEntityChange: edits.find(({ id }) => id === selected.id),
         };
@@ -550,6 +581,7 @@
       snapshot = next;
       prototypeOpened = false;
       diagramOriginalSize = false;
+      diagramFailed = false;
       elements.prototypeFrame.hidden = true;
       elements.prototypeFrame.removeAttribute('srcdoc');
       window.workshopCardClient?.open(next, rawRequest);
@@ -700,10 +732,18 @@
       syncReviewButton();
     });
     elements.approve.addEventListener('click', () => { void submit(); });
-    // 用户明确点击后才从工坊读取当前版本，历史卡本身不会重放操作。
+    // 原图解码失败时仍可阅读对应文稿，派生图始终标明来源，不能伪装成原件。
+    elements.diagramImage.addEventListener('error', () => {
+      if (!snapshot?.reviewDiagram || diagramFailed || !elements.diagramImage.src) return;
+      diagramFailed = true;
+      render();
+    });
     elements.diagramSize.addEventListener('click', () => {
       if (!snapshot?.reviewDiagram) return;
-      diagramOriginalSize = !diagramOriginalSize;
+      if (diagramFailed) {
+        diagramFailed = false;
+        elements.diagramImage.removeAttribute('src');
+      } else diagramOriginalSize = !diagramOriginalSize;
       render();
     });
     // 沙箱使用独立源，先注入策略限制原型访问外部网络和宿主资源。

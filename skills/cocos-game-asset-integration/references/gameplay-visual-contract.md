@@ -21,9 +21,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-gameplay-visual-contract.md#动态可玩样片)。
 
-## V5 验收
+## V3 验收
 
-- 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-gameplay-visual-contract.md#v5-验收)。
+- 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-gameplay-visual-contract.md#v3-验收)。
 
 ## 本栈配套资料
 

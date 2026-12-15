@@ -19,7 +19,7 @@
     button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
     textarea { width: 100%; min-height: 70px; resize: vertical; }
     .muted { color: GrayText; }
-    .columns { display: grid; grid-template-columns: minmax(220px, .9fr) minmax(260px, 1.3fr); gap: 12px; margin-top: 14px; }
+    .columns { display: grid; grid-template-columns: minmax(260px, 1.3fr) minmax(220px, .9fr); gap: 12px; margin-top: 14px; }
     .box { min-width: 0; padding: 12px; border: 1px solid GrayText; border-radius: 6px; }
     .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; max-height: 420px; overflow: auto; }
     .frame { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border: 1px solid GrayText; border-radius: 4px; }
@@ -43,19 +43,15 @@
 <body>
 <main>
   <p id="connection" role="status" class="notice">正在连接 Codex…</p>
-  <article id="review" hidden>
+  <article id="review" class="workshop-review-surface" hidden>
     <h1 id="title">帧动画审阅</h1>
     <p id="meta" class="muted"></p>
     <div class="columns">
-      <section class="box">
-        <h2>帧顺序</h2>
-        <p class="muted workshop-editor-only">按时间顺序排列，选择帧可编辑偏移，拖动或使用按钮调整顺序。</p>
-        <div id="frames" class="frames review-grid"></div>
-      </section>
-      <section class="box">
+      <section class="box workshop-review-evidence">
         <h2 id="frame-title">当前帧</h2>
         <p id="image-status" class="muted" role="status"></p>
         <div id="preview" class="preview" aria-label="动画画布"><img id="image" alt="当前帧" draggable="false"></div>
+        <div id="frame-map" hidden></div>
         <button id="image-retry" type="button" hidden>重新加载图片</button>
         <div class="actions"><button id="play" type="button">播放已选帧</button></div>
         <div class="fields workshop-editor-only">
@@ -65,13 +61,21 @@
         <p class="muted workshop-editor-only">拖动帧图片或输入偏移。偏移以像素计，向右和向下为正。</p>
         <p id="offset-warning" class="muted" hidden>画面偏移可能超出画布，超出画布的像素仍会导出。</p>
       </section>
+      <section class="box">
+        <h2>帧顺序</h2>
+        <p class="muted workshop-editor-only">按时间顺序排列，选择帧可编辑偏移，拖动或使用按钮调整顺序。</p>
+        <div id="frames" class="frames review-grid"></div>
+      </section>
     </div>
     <p class="workshop-editor-only">导出时自动裁剪透明边缘，保留各帧偏移和播放时序。</p>
     <label id="rotation-label" class="workshop-editor-only"><input id="rotation" type="checkbox"> 允许图集帧旋转排布</label>
     <p id="rotation-help" class="muted workshop-editor-only"></p>
     <div class="actions"><button id="export" type="button">导出图集</button></div>
     <p id="export-status" class="notice" role="status"></p>
-    <section id="review-materials" aria-label="审阅方案" hidden></section>
+    <details id="material-notes" hidden>
+      <summary>帧动画说明与附件</summary>
+      <section id="review-materials" aria-label="审阅方案"></section>
+    </details>
     <label for="feedback">修改意见</label>
     <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="需要返工时填写修改意见"></textarea>
     <footer class="workshop-review-submit">
@@ -160,7 +164,7 @@ function renderMaterials(items) {
     if (hasPreview) sections.push(section);
   }
   el['review-materials'].replaceChildren(...sections);
-  el['review-materials'].hidden = sections.length === 0;
+  document.getElementById('material-notes').hidden = sections.length === 0;
 }
 
 /** 导出只包含勾选帧，帧列表顺序决定最终播放顺序。 */
@@ -221,7 +225,7 @@ async function frameSource(frame) {
   if (images.has(frame.id)) return images.get(frame.id);
   if (imageLoads.has(frame.id)) return imageLoads.get(frame.id);
   const loading = (async () => {
-    const result = await request('tools/call', { name: 'read_v4_animation_frame', arguments: { token: snapshot.token, frameId: frame.id } });
+    const result = await request('tools/call', { name: 'read_production_animation_frame', arguments: { token: snapshot.token, frameId: frame.id } });
     const source = imageSource(result);
     const image = new Image();
     image.src = source;
@@ -237,9 +241,24 @@ async function frameSource(frame) {
   }
 }
 
+/** 帧读取失败时只画已知参数，明确保留错误与原图重试入口。 */
+function showFrameInfo(frame) {
+  const map = document.getElementById('frame-map');
+  map.hidden = !frame;
+  el.preview.hidden = Boolean(frame);
+  if (!frame) return;
+  const { width, height } = snapshot.animation.canvas;
+  window.workshopReviewVisual?.render(map, { title: frame.name, kind: '帧参数', items: [
+    { title: '动画画布', description: width + ' × ' + height },
+    { title: '帧时长', description: frame.durationMs + ' ms' },
+    { title: '帧尺寸', description: frame.width + ' × ' + frame.height },
+  ] });
+}
+
 /** 只显示当前帧，较早的异步响应不能覆盖用户刚选择的帧。 */
 async function loadImage(frame) {
   const version = ++imageVersion;
+  showFrameInfo();
   el['image-status'].textContent = '正在读取帧图片…';
   el['image-retry'].hidden = true;
   try {
@@ -251,6 +270,7 @@ async function loadImage(frame) {
   } catch (error) {
     if (version !== imageVersion || activeId !== frame.id) return;
     el['image-status'].textContent = error.message;
+    showFrameInfo(frame);
     retryFrameId = frame.id;
     el['image-retry'].hidden = false;
   }
@@ -305,6 +325,7 @@ async function playFrame(frame, version) {
     const source = await frameSource(frame);
     if (!playing || version !== playbackVersion) return;
     activeId = frame.id;
+    showFrameInfo();
     el.image.src = source;
     el['image-status'].textContent = '';
     retryFrameId = undefined;
@@ -416,7 +437,7 @@ function openResult(result) {
   if (snapshot) return;
   const next = result?.structuredContent;
   const animation = next?.animation;
-  if (result?.isError || typeof next?.token !== 'string' || next.stage !== 'V4' || next.kind !== 'frame-animation'
+  if (result?.isError || typeof next?.token !== 'string' || next.stage !== 'V2' || next.kind !== 'frame-animation'
     || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision) || !Array.isArray(animation?.frames) || !animation.frames.length
     || !(animation.canvas?.width > 0) || !(animation.canvas?.height > 0)) {
     el.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取帧动画，请重新打开。';
@@ -488,7 +509,7 @@ async function exportAtlas() {
   status();
   renderFrames();
   try {
-    const result = await request('tools/call', { name: 'export_v4_animation_atlas', arguments: { token: snapshot.token, edits: draft } });
+    const result = await request('tools/call', { name: 'export_production_animation_atlas', arguments: { token: snapshot.token, edits: draft } });
     if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '导出失败，请重试。');
     const value = result?.structuredContent;
     if (!value?.exportRef?.path || !value?.exportRef?.sha256 || !Array.isArray(value.files)) throw new Error('导出结果无法读取。');
@@ -540,7 +561,7 @@ async function handoff() {
     const path = snapshot.decisionRef?.path;
     if (typeof path !== 'string' || !path.trim()) throw new Error('缺少已保存的审阅记录路径。');
     const text = window.workshopOrcaNative
-      ? `$app-creator-workshop:app-workflow-control 请读取 V4 帧动画审阅结果并继续处理。审阅记录 ${path}`
+      ? `$app-creator-workshop:app-workflow-control 请读取 V2 帧动画审阅结果并继续处理。审阅记录 ${path}`
       : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
         || (snapshot.decision === 'REJECTED'
           ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`

@@ -17,7 +17,7 @@ async function setup(t) {
   await mkdir(one);
   await mkdir(two);
   const directory = join(parent, 'inbox');
-  const card = { id: 'a'.repeat(64), title: '送审', uri: 'ui://app-workshop/v2/v3-review.html',
+  const card = { id: 'a'.repeat(64), title: '送审', uri: 'ui://app-workshop/v3/v3-review.html',
     workspaceIds: ['workspace-1'], sessionId, url, projectPath: one };
   return { directory, one, two, card };
 }

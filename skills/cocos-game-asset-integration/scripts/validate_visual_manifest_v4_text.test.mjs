@@ -12,8 +12,8 @@ async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'v4-text-cli-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const manifest = validOrdinaryManifest();
-  manifest.visualStage = 'V4';
-  manifest.visualStageState = 'v4-formal-acceptance-complete';
+  manifest.visualStage = 'ASSETS';
+  manifest.visualStageState = 'assets-ready';
   manifest.scene_reconstruction_contract = {};
   await createFixtureFiles(root, false, manifest);
   assert.ok((await stat(join(root, 'public/assets/hero.png'))).size > 0);
@@ -34,11 +34,11 @@ async function fixture(t) {
   return { root, manifest, run };
 }
 
-test('V4 正式图片存在而文字未接入时独立清单不应报告通过', async (t) => {
+test('ASSETS 正式图片存在而文字未接入时独立清单不应报告通过', async (t) => {
   const { manifest, run } = await fixture(t);
   const contract = manifest.scene_reconstruction_contract;
   contract.text_decomposition = { applicability: 'has-text', text_nodes: [{ text_node_id: 'title' }] };
-  for (const args of [[], ['--stage', 'V4']]) {
+  for (const args of [[], ['--stage', 'ASSETS']]) {
     const result = await run(args);
     assert.equal(result.code, 1);
     assert.match(result.message, /workflow_binding/);
@@ -46,39 +46,39 @@ test('V4 正式图片存在而文字未接入时独立清单不应报告通过',
   delete contract.text_decomposition;
   contract.textDecomposition = { textNodes: [{ textNodeId: 'title' }] };
   delete manifest.visualStage;
-  manifest.visual_stage = 'V4';
+  manifest.visual_stage = 'ASSETS';
   assert.match((await run()).message, /workflow_binding/);
   delete contract.textDecomposition;
   contract.coverage_regions = [{ region_id: 'title', render_kind: 'text' }];
   assert.match((await run()).message, /workflow_binding/);
 });
 
-test('V4 无文字的独立清单仍可完成素材检查', async (t) => {
+test('ASSETS 无文字的独立清单仍可完成素材检查', async (t) => {
   const { run } = await fixture(t);
-  assert.equal((await run(['--stage', 'V4'])).code, 0);
+  assert.equal((await run(['--stage', 'ASSETS'])).code, 0);
 });
 
-test('V4 声明不可用 V3 参数降级，绑定清单进入工作流检查', async (t) => {
+test('ASSETS 声明不可用 LAYOUT 参数降级，绑定清单进入工作流检查', async (t) => {
   const { manifest, run } = await fixture(t);
   manifest.scene_reconstruction_contract.text_decomposition = { applicability: 'has-text', text_nodes: [{ text_node_id: 'title' }] };
-  const downgrade = await run(['--stage', 'V3']);
+  const downgrade = await run(['--stage', 'LAYOUT']);
   assert.equal(downgrade.code, 1);
-  assert.match(downgrade.message, /workflow_binding|visualStage=V4.*V3|阶段.*不一致/);
+  assert.match(downgrade.message, /workflow_binding|visualStage=ASSETS.*LAYOUT|阶段.*不一致/);
   manifest.workflow_binding = { schemaVersion: '1.0', workItemPath: 'missing-work.json', targetId: 'scene' };
   const bound = await run();
   assert.equal(bound.code, 1);
   assert.match(bound.message, /missing-work\.json|工作项/);
-  assert.doesNotMatch(bound.message, /V4 文字正式接入须通过/);
+  assert.doesNotMatch(bound.message, /ASSETS 文字正式接入须通过/);
 });
 
-test('V3 无文字的独立清单可继续检查', async (t) => {
+test('LAYOUT 无文字的独立清单可继续检查', async (t) => {
   const { manifest, run } = await fixture(t);
-  manifest.visualStage = 'V3';
-  manifest.visualStageState = 'v3-production-planning-complete';
-  assert.equal((await run(['--stage', 'V3'])).code, 0);
+  manifest.visualStage = 'LAYOUT';
+  manifest.visualStageState = 'layout-ready';
+  assert.equal((await run(['--stage', 'LAYOUT'])).code, 0);
 });
 
-test('V4 加载实际布局源中的文字节点后要求工作流验收', async (t) => {
+test('ASSETS 加载实际布局源中的文字节点后要求工作流验收', async (t) => {
   const { root, manifest, run } = await fixture(t);
   const contract = validManifest().scene_reconstruction_contract;
   const nodes = structuredClone(fixtureLayoutNodes(contract));

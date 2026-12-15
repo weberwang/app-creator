@@ -1,12 +1,136 @@
+import { fileIdentityKey } from './io.mjs';
+import { assertUIPlan, summarizeUIPlan } from './module-ui.mjs';
+import { getLevelPlan } from './level-production.mjs';
+import { readRevisionImpact } from './change-assessment.mjs';
+import { readReferenced } from './stage5-review-records.mjs';
+
 /** 摘要只投影可供人工复核的字段，限制长文本和清单，避免把运行记录重新铺满预览。 */
 const MAX_TEXT = 240;
 const MAX_ITEMS = 6;
+/** 大型清单仍核对摘要，只为能直接预览的分组生成工坊短文。 */
+export const MAX_VISUAL_MANIFEST = 256 * 1024;
 
 /** 对已登记的短文本做截断，界面按纯文本呈现。 */
-function brief(value) {
+function brief(value, limit = MAX_TEXT) {
   if (typeof value !== 'string') return '';
   const text = value.trim().replace(/\s+/gu, ' ');
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT).trimEnd()}…` : text;
+  return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+}
+
+/** 概览和详情只投影当前批次的计划，不将计划数量归入运行证据或审阅结果。 */
+export function workshopLevelPlan(repo, work) {
+  if (!work.productionScopeRef) return '';
+  try {
+    const key = fileIdentityKey(repo, work.productionScopeRef.path);
+    if (work.invalidatedRefs?.some((ref) => ref?.path && fileIdentityKey(repo, ref.path) === key)) return '';
+    return brief(getLevelPlan(repo, work)?.summary);
+  } catch {
+    // 失效的生产范围只隐藏该摘要，仍允许用户查看其余材料和审阅记录。
+    return '';
+  }
+}
+
+/** V1 与 V4 共用同一份已登记方案。先核对来源，再投影为人可读的简短提示。 */
+export function workshopUIPlan(repo, work) {
+  const ref = work.visual?.modulePlanRef;
+  if (!ref) return null;
+  try {
+    const key = fileIdentityKey(repo, ref.path);
+    if (work.invalidatedRefs?.some(row => row?.path && fileIdentityKey(repo, row.path) === key)) return null;
+    const plan = JSON.parse(readReferenced(repo, ref, '模块方案', MAX_VISUAL_MANIFEST).bytes);
+    if (plan.schemaVersion !== '1.0' || plan.workItemId !== work.workItemId || plan.objectId !== work.visual.objectId
+        || (work.workItemType === 'DISPLAY_LAYER' && plan.hostId !== work.visual.hostId)) return null;
+    assertUIPlan(plan);
+    return summarizeUIPlan(plan);
+  } catch {
+    // 源文件失效或过大时仍可查看其他预览，阶段放行单独校验完整方案。
+    return null;
+  }
+}
+
+/** 显示层检查项用同一组名称，方便对照生产方案和复验卡。 */
+const DISPLAY_LABELS = { layout: '布局', size: '尺寸', position: '位置', input: '命中区域', adaptation: '适配' };
+
+/** 同一段文字既在详情以纯文本展示，又要进入复验卡的 Markdown。隐藏文件信息，阻止嵌入链接。 */
+function impactText(value, limit = 80) {
+  if (typeof value !== 'string' || /[\\/]|[a-f0-9]{64}|\.[a-z]\w{0,11}\b/iu.test(value)) return '';
+  return brief(value.replace(/[\[\]<>&*_~\x60\p{Cf}]/gu, ''), limit);
+}
+
+/** 生产修改会撤回旧分组，名称只取自归档所绑定的原版本。超出预览上限仍保留分组计数。 */
+function previousGroupNames(repo, ref) {
+  try {
+    const { bytes } = readReferenced(repo, ref, '修改前的生产分组', MAX_VISUAL_MANIFEST);
+    return new Map(JSON.parse(bytes).groups.map(group => [group.id, impactText(group.name, 24)]));
+  } catch {
+    return new Map();
+  }
+}
+
+/** 只展示已核验的修订计划。分组多时摘录首批样例，关联工作项只汇总数量，不暴露工作路径。 */
+export function workshopRevisionImpact(repo, work) {
+  try {
+    const impact = readRevisionImpact(repo, work);
+    if (!impact) return null;
+    const archiveKey = fileIdentityKey(repo, impact.archiveRef.path);
+    if (work.invalidatedRefs?.some(ref => ref?.path && fileIdentityKey(repo, ref.path) === archiveKey)) return null;
+    const { directGroupIds, decisions, relatedWorkItems, display, noDisplayReason } = impact.assessment;
+    const names = previousGroupNames(repo, impact.previousGroupsRef);
+    const scope = impact.scope === 'production' ? 'V2 生产调整' : 'V3 实现调整';
+    const text = [scope, '影响 ' + impact.stateIds.length + ' 个状态', impactText(impact.reason)].filter(Boolean).join(' · ');
+    /** 样例只从同一条决定中选取，避免把一组的理由套到其他组。 */
+    function groupLine(label, rows) {
+      const count = rows.reduce((sum, row) => sum + row.groupIds.length, 0);
+      const sample = rows[0]?.groupIds.slice(0, 3).map(id => names.get(id)).filter(Boolean) ?? [];
+      const examples = sample.length && sample.length < count ? '例如' : '';
+      const reason = impactText(rows[0]?.reason);
+      return [label + ' ' + count + ' 组', examples + sample.join('、'), reason && (rows.length > 1 ? '示例依据 · ' : '') + reason]
+        .filter(Boolean).join(' · ');
+    }
+    const items = [
+      groupLine('直接修改', [{ groupIds: directGroupIds }]),
+      groupLine('同步修改', decisions.filter(row => row.action === 'modify')),
+      groupLine('仅复验', decisions.filter(row => row.action === 'verify')),
+    ];
+    if (display) {
+      /** 没有调整项或保留项时省略该分句，避免空清单被误解为遗漏评估。 */
+      const checks = keys => keys.map(key => DISPLAY_LABELS[key]).join('、');
+      items.push([display.adjust.length && '需调整' + checks(display.adjust),
+        display.verify.length && '保持并复验' + checks(display.verify), impactText(display.reason)].filter(Boolean).join(' · '));
+    } else {
+      items.push(['不涉及显示层', impactText(noDisplayReason)].filter(Boolean).join(' · '));
+    }
+    if (relatedWorkItems.length) {
+      const modify = relatedWorkItems.filter(row => row.action === 'modify').length;
+      items.push('关联工作项 · 同步修改 ' + modify + ' 项，仅复验 ' + (relatedWorkItems.length - modify) + ' 项');
+    }
+    return { title: '本轮修改影响', text, items };
+  } catch {
+    // 归档失效时仅隐藏本轮计划，不影响查看其他材料，也不回退到未验证的工作项字段。
+    return null;
+  }
+}
+
+/** 跨生产组按登记顺序摘录事件，分栏截断以免长手感说明挤掉表现和降级方案。 */
+export function workshopFeedbackPlan(work, manifest) {
+  if (manifest?.schemaVersion !== '1.0' || manifest.workItemId !== work.workItemId || !Array.isArray(manifest.groups)) return null;
+  const items = [];
+  let count = 0;
+  for (const group of manifest.groups) {
+    if (!Array.isArray(group?.feedbackEvents)) continue;
+    for (const row of group.feedbackEvents) {
+      const event = brief(row?.event, 24);
+      const feel = brief(row?.gameFeel, 60);
+      const juice = brief(row?.juice, 60);
+      const fallback = brief(row?.fallback, 48);
+      if (!event || !feel || !juice || !fallback) continue;
+      count += 1;
+      if (items.length < 3) items.push(`${event}｜操作手感 · ${feel}｜表现反馈 · ${juice}｜降级 · ${fallback}`);
+    }
+  }
+  if (!count) return null;
+  const text = `生产方案涵盖 ${count} 个事件` + (count > items.length ? `，展示前 ${items.length} 个` : '');
+  return { title: '操作手感与反馈', text, items };
 }
 
 /** 从同类项目中挑选少量有名称的条目，保留提交时的顺序。 */
@@ -98,8 +222,20 @@ function runtimeSummary(manifest) {
   return { text: brief(manifest.summary), items };
 }
 
+/** 设计、布局和素材归并到同一生产视图，以组件组列出跨状态复用范围。 */
+function productionSummary(manifest) {
+  const design = designSummary(manifest);
+  const groups = labels(manifest.groups, (group) => {
+    const name = brief(group?.name ?? group?.id);
+    if (!name) return '';
+    const count = Array.isArray(group.stateIds) ? group.stateIds.length : 0;
+    return [brief(group.kind), name, count ? '覆盖 ' + count + ' 个状态' : ''].filter(Boolean).join(' · ');
+  });
+  return { ...design, items: [...groups, ...design.items, ...layoutSummary(manifest).items, ...assetSummary(manifest).items] };
+}
+
 /** 各阶段仅使用对应业务字段生成预览，空记录只保留文件路径。 */
-const projectors = { V1: moduleSummary, V2: designSummary, V3: layoutSummary, V4: assetSummary, V5: runtimeSummary };
+const projectors = { V1: moduleSummary, V2: productionSummary, V3: runtimeSummary, V4: runtimeSummary };
 
 /** 投影一个经阶段读取校验的清单，避免暴露原始内容。 */
 export function summarizeWorkshopManifest(visualStage, title, manifest) {

@@ -1,0 +1,87 @@
+{
+  "schemaVersion": "1.0",
+  "workItemId": "checkout",
+  "modulePlanRef": {
+    "path": "design/checkout-plan.json",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "groups": [
+    {
+      "id": "shell",
+      "name": "共享导航",
+      "inputTargets": ["phone"],
+      "kind": "ui",
+      "sourceRef": {
+        "path": "src/CheckoutShell.tsx",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "dependsOn": [],
+      "stateIds": [
+        "address",
+        "confirm"
+      ],
+      "variants": [
+        {
+          "stateId": "confirm",
+          "difference": "返回编辑地址，主按钮改为提交"
+        }
+      ]
+    },
+    {
+      "id": "address",
+      "name": "地址表单",
+      "kind": "ui",
+      "sourceRef": {
+        "path": "src/address.tsx",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "dependsOn": [
+        "shell"
+      ],
+      "stateIds": [
+        "address"
+      ]
+    },
+    {
+      "id": "confirm",
+      "name": "订单摘要",
+      "assembly": "dynamic-container",
+      "dynamic": {
+        "source": "data",
+        "dataSource": "confirm",
+        "container": "订单商品列表 FlatList",
+        "rule": "从本组订单快照读取商品，按稳定行标识增删和重排。空态显示返回购物车入口，溢出时纵向滚动。",
+        "templates": [{"collection": "/lines", "templateId": "order-line", "itemKey": "lineId"}]
+      },
+      "inputTargets": ["phone"],
+      "kind": "ui",
+      "sourceRef": {
+        "path": "src/confirm.tsx",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "dependsOn": [
+        "shell"
+      ],
+      "stateIds": [
+        "confirm"
+      ]
+    }
+  ],
+  "states": [
+    {
+      "stateId": "address",
+      "groupIds": [
+        "shell",
+        "address"
+      ]
+    },
+    {
+      "stateId": "confirm",
+      "groupIds": [
+        "shell",
+        "confirm"
+      ]
+    }
+  ],
+  "noAssetsReason": "只使用现有原生组件和系统文字"
+}

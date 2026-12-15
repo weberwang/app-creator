@@ -3,13 +3,14 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
-import { STAGES, VISUAL_STAGES } from './constants.mjs';
+import { GAME_STACKS, STAGES, VISUAL_STAGES } from './constants.mjs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { currentFoundation, platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
 import { previewWorkshopImages } from './workshop-image-generation.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
-import { summarizeWorkshopManifest } from './app-workshop-preview-summary.mjs';
+import { MAX_VISUAL_MANIFEST, summarizeWorkshopManifest, workshopFeedbackPlan, workshopLevelPlan,
+  workshopRevisionImpact, workshopUIPlan } from './app-workshop-preview-summary.mjs';
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { readModuleOverview } from './app-workshop-module-overview.mjs';
@@ -19,7 +20,6 @@ const MAX_READ = 8 * 1024 * 1024;
 const MAX_IMAGE = 2 * 1024 * 1024;
 const MAX_TEXT = 48 * 1024;
 const MAX_VISUAL_TEXT = 8 * 1024;
-const MAX_VISUAL_MANIFEST = 256 * 1024;
 const MAX_SUMMARIES = 384 * 1024;
 const MAX_TOTAL = 4 * 1024 * 1024;
 const MAX_OUTPUTS = 30;
@@ -78,7 +78,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   if (moduleOverview !== undefined && (moduleOverview !== true || stageId !== 'scene-production'
     || visualStage !== undefined || designHistoryPage !== undefined)) throw new WorkflowError('工作项概览只能用于阶段 5');
   if (visualStage !== undefined && (stageId !== 'scene-production' || !workItemPath || !VISUAL_STAGES.includes(visualStage))) {
-    throw new WorkflowError('视觉阶段预览须指定阶段 5 的工作项和 V1–V5');
+    throw new WorkflowError('模块预览须指定阶段 5 的工作项和 V1–V4');
   }
   if (designHistoryPage !== undefined && (stageId !== 'foundation-engineering'
     || !Number.isSafeInteger(designHistoryPage) || designHistoryPage < 1 || visualStage !== undefined)) {
@@ -100,7 +100,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const current = dashboard.current;
   if (!current) return { stageId, outputs: [], reviews: [], unavailableCount: 0,
     ...(designHistoryPage !== undefined && { designHistory: { page: 1, total: 0 } }) };
-  if (visualStage && (current.stageId !== 'scene-production' || !current.visualStage)) throw new WorkflowError('当前工作项没有视觉阶段');
+  if (visualStage && (current.stageId !== 'scene-production' || !current.visualStage)) throw new WorkflowError('当前工作项没有模块阶段');
   const identity = stageId === 'scene-production' ? { workItemPath: current.path, ...(visualStage && { visualStage }) } : {};
   const showModuleArtifacts = Boolean(visualStage || (stageId === 'scene-production' && current.stageId === stageId && !current.visualStage));
   const outputs = [];
@@ -320,19 +320,22 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     for (const target of Array.isArray(manifest.approvedTargetRefs) ? manifest.approvedTargetRefs.slice(0, MAX_OUTPUTS) : []) {
       if (target) add(target, '已确认目标', invalidated, work);
     }
-    if (visualStage === 'V4') for (const asset of Array.isArray(manifest.assets) ? manifest.assets.slice(0, MAX_OUTPUTS) : []) {
+    if (visualStage === 'V2') for (const group of Array.isArray(manifest.groups) ? manifest.groups.slice(0, MAX_OUTPUTS) : []) {
+      if (group?.sourceRef?.sha256) add(group.sourceRef, group.name || group.id || '组件组', invalidated, work);
+    }
+    if (visualStage === 'V2') for (const asset of Array.isArray(manifest.assets) ? manifest.assets.slice(0, MAX_OUTPUTS) : []) {
       if (asset?.assetType === 'image' && typeof asset.output === 'string') {
         const ref = { path: asset.output, ...(asset.outputSha256 && { sha256: asset.outputSha256 }) };
         add(ref, asset.assetId || '正式资源', invalidated, work);
       }
     }
-    if (visualStage === 'V5') for (const evidence of Array.isArray(manifest.evidence) ? manifest.evidence.slice(0, MAX_OUTPUTS * 3) : []) {
+    if (['V3', 'V4'].includes(visualStage)) for (const evidence of Array.isArray(manifest.evidence) ? manifest.evidence.slice(0, MAX_OUTPUTS * 3) : []) {
       // 冻结运行记录的证据必须绑定摘要，不能将裸路径作为已确认材料。
       if (typeof evidence?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(evidence.sha256)) {
         add(evidence, '运行证据', invalidated, work);
       }
     }
-    if (visualStage === 'V5' && work.stack === 'flutter'
+    if (['V3', 'V4'].includes(visualStage) && work.stack === 'flutter'
       && typeof manifest.comparisonRef?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(manifest.comparisonRef.sha256)) {
       // 记录可能先作为其他证据出现；显示去重后仍需重新核验内容并展开截图。
       const comparison = add(manifest.comparisonRef, '运行对照记录', invalidated, work)
@@ -424,42 +427,48 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       if (manifest) addChildren(manifest, work, invalidated);
     }
     if (work.stageId !== stageId) continue;
+    if (stageId === 'scene-production') {
+      const levelPlan = workshopLevelPlan(root, work);
+      if (levelPlan) addSummary({ title: '关卡计划', text: levelPlan });
+    }
     if (visualStage) {
+      // 两类模块共用阶段详情。V1 只展示原方案，不混入后续修订的计划。
+      if (visualStage !== 'V1') addSummary(workshopRevisionImpact(root, work));
       const visual = work.visual || {};
-      const reviews = visual.reviews || {};
       const refs = {
-        V1: [[visual.modulePlanRef, '模块方案'], [visual.functionBaselineRef, '功能基线'], [visual.sceneDesignRef, '场景设计']],
-        V2: [[visual.displayPlanDraftRef, '显示设计方案'], [visual.displayPlanReviewRef, '显示方案审阅'],
-          [visual.moduleDesignRef, '模块设计清单'], [visual.moduleDesignReviewRef, '模块设计审阅'], [reviews.V2, 'V2 审阅记录']],
-        V3: [[visual.levelAssemblyRef, '关卡制作交接'], [visual.levelAssemblySnapshotRef, '关卡交接记录'],
-          [reviews.V3Decomposition, 'V3 拆解审阅'], [reviews.V3Layout, 'V3 布局审阅'],
-          ...(Array.isArray(visual.supplementalDecompositionReviews) ? visual.supplementalDecompositionReviews : [])
-            .map((ref) => [ref, '补充拆解审阅'])],
-        V4: [[work.assetReviewRef, '资源审阅记录'], [reviews.V4, 'V4 审阅记录']],
-        V5: [[visual.moduleRuntimeRef, '模块运行记录'], [visual.integrationEvidenceRef, '模块集成证据'], [reviews.V5, 'V5 审阅记录']],
+        V1: [[visual.modulePlanRef ?? work.modulePlanRef, '模块方案'], [visual.functionBaselineRef, '功能基线'],
+          [visual.sceneDesignRef, '场景设计'], [work.modulePlanDecisionRef, '模块方案确认']],
+        V2: [[work.productionGroupsRef, '生产分组'], [visual.displayPlanDraftRef, '显示设计方案'],
+          [visual.moduleDesignRef, '模块设计清单'], [visual.levelAssemblyRef, '关卡制作交接'],
+          [visual.levelAssemblySnapshotRef, '关卡交接记录'], [work.assetReviewRef, '生产资源']],
+        V3: [[work.planningRef, '实施计划'], [work.implementationPackageRef, '实施包'],
+          [work.evidenceRef, '验收证据清单'], [visual.domainEvidenceRef, '领域运行记录'],
+          [work.moduleRunRef ?? visual.moduleRuntimeRef, '模块运行记录'], [visual.integrationEvidenceRef, '模块集成证据']],
+        V4: [[work.moduleAcceptanceRef, '定稿决定'], [visual.domainEvidenceRef, '领域运行记录'], [work.moduleRunRef ?? visual.moduleRuntimeRef, '模块运行记录'],
+          [work.evidenceRef, '验收证据清单'], [visual.integrationEvidenceRef, '模块集成证据']],
       };
-      // 计划及工程证据绑定工作项的当前阶段，历史阶段只展示已冻结的独立引用。
-      if (visual.stage === visualStage) refs[visualStage].push(
-        [work.planningRef, '实施计划'], [work.implementationPackageRef, '实施包'], [work.evidenceRef, '验收证据清单'],
-        [visual.domainEvidenceRef, '领域设计记录'],
-      );
+      if (visualStage === 'V2' && visual.stage === 'V2') refs.V2.push([visual.domainEvidenceRef, '领域设计记录']);
       const targets = [...(Array.isArray(visual.targets) ? visual.targets : []),
         ...(Array.isArray(visual.hud?.targets) ? visual.hud.targets : [])].slice(0, MAX_OUTPUTS * 3);
       for (const target of targets) {
         if (!target || typeof target !== 'object') continue;
         if (visualStage === 'V2') refs.V2.push([target.referenceTarget, target.targetId || '场景设计目标']);
-        if (visualStage === 'V4') refs.V4.push([target.assetReviewRef, target.targetId || '场景资源审阅']);
-        for (const [name, ref] of Object.entries(target.reviews || {})) {
-          if (name === visualStage || (visualStage === 'V3' && ['V3Decomposition', 'V3Layout'].includes(name))) {
-            refs[visualStage].push([ref, `${target.targetId || '场景目标'} ${name} 审阅`]);
-          }
-        }
+        if (visualStage === 'V2') refs.V2.push([target.assetReviewRef, target.targetId || '场景资源']);
       }
       const manifests = [];
+      let productionGroups;
       for (const [ref, title] of refs[visualStage]) {
         if (!ref) continue;
         const manifest = add(ref, title, invalidated, work);
+        if (ref === work.productionGroupsRef) productionGroups = manifest;
         if (manifest) manifests.push(manifest);
+      }
+      addSummary(workshopUIPlan(root, work));
+      // V2 复用已核验的生产清单，后续阶段只读冻结方案，避免将其列为运行或验收记录。
+      if (visualStage !== 'V1' && GAME_STACKS.includes(work.stack) && work.productionGroupsRef?.sha256) {
+        const groups = visualStage === 'V2' ? productionGroups
+          : frozenManifest(work.productionGroupsRef, invalidated, work, MAX_VISUAL_MANIFEST);
+        addSummary(workshopFeedbackPlan(work, groups));
       }
       // 顶层引用优先登记，避免运行记录提前占用证据清单而漏掉清单下的材料。
       for (const manifest of manifests) addChildren(manifest, work, invalidated);
@@ -516,5 +525,6 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       return { stageId, ...identity, ...imageState, outputs, records, summaries, reviews, unavailableCount };
     })();
   }
-  return { stageId, ...identity, ...imageState, outputs, reviews, ...(recheckNotice && { recheckNotice }), unavailableCount };
+  return { stageId, ...identity, ...imageState, outputs, reviews, ...(summaries.length && { summaries }),
+    ...(recheckNotice && { recheckNotice }), unavailableCount };
 }

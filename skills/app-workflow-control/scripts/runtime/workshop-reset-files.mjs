@@ -262,8 +262,8 @@ function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, dele
   if (activeExecution) warnings.push('工作项仍有活跃批次或执行状态无法核验，清理候选已保留。');
   if (!records.manifest) warnings.push('缺少阶段清理候选清单，已发现的工程交付将保留。');
   else if (!records.entries.length) warnings.push('阶段清理候选清单为空或身份无效。');
-  const visualIndex = ['V1', 'V2', 'V3', 'V4', 'V5'].indexOf(work.visual?.stage);
-  if (!automatic && visualIndex > 0 && affectedStages.some((stage) => /^V[1-5]$/.test(stage)
+  const visualIndex = ['V1', 'V2', 'V3', 'V4'].indexOf(work.visual?.stage ?? work.moduleStage);
+  if (!automatic && visualIndex > 0 && affectedStages.some((stage) => /^V[1-4]$/.test(stage)
     && Number(stage.slice(1)) - 1 < visualIndex)) {
     // 不从目录后缀推断旧归档属于当前执行轮次，避免清理其他轮次的历史。
     warnings.push('本次涉及较早视觉阶段，历史目录来源与引用需要另行核对，原文件已保留。');

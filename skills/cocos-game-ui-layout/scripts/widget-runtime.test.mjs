@@ -241,7 +241,7 @@ test("共享布局不能通过逻辑矩阵放大 RAW 图片", () => {
   assert.ok(errorsFor([item], [row]).some((message) => message.includes("逻辑变换不得缩放")));
 });
 
-test("V5 必须用实际非单位矩阵证明共享回退，单位路径不能绕过原生 Widget", () => {
+test("V3 必须用实际非单位矩阵证明共享回退，单位路径不能绕过原生 Widget", () => {
   const parent = node("panel", { parent: "viewport", position: "SHARED", size: "FIXED", geometry: null, widget: null, bounds: { x: 0, y: 0, width: 100, height: 80 } });
   const child = node("content", { parent: "panel", position: "SHARED", size: "FIXED", geometry: null, widget: null,
     ui_layout: { layout_owner: "SELF", position_driver: "SHARED", widget_fallback: "non-unit-transform" } });

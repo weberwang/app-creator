@@ -78,8 +78,8 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
     return { uri: output._meta.ui.resourceUri, snapshot: output.structuredContent };
   }
   if (entry.manifestRef) {
-    const names = { decomposition: 'show_v3_decomposition_review', layout: 'show_v3_layout_review',
-      'asset-review': 'show_v4_asset_review', 'frame-animation': 'show_v4_frame_animation_review' };
+    const names = { decomposition: 'show_production_decomposition_review', layout: 'show_production_layout_review',
+      'asset-review': 'show_production_asset_review', 'frame-animation': 'show_production_frame_animation_review' };
     const name = names[entry.kind] || 'show_stage5_review';
     const kind = names[entry.kind] ? entry.kind : undefined;
     const snapshot = await reopenStage5Review(projectPath,

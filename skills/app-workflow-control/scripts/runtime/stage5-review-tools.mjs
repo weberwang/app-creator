@@ -24,10 +24,13 @@ import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import { assertGameReviewStates } from './game-visible-states.mjs';
+import { GAME_STACKS } from './constants.mjs';
+import { assertUIPlan } from './module-ui.mjs';
+import { productionIdentity } from './production-scope.mjs';
 import {
   animationCardState, exportV4Animation, loadV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
 } from './v4-frame-animation.mjs';
-/** 阶段 5 的通用入口和 V3 两个独立送审入口。 */
+/** 阶段 5 的通用入口和 V2 两个独立送审入口。 */
 export const STAGE5_REVIEW_SHOW = 'show_stage5_review';
 const SHOW_ART = 'show_art_review';
 const SHOW_EVIDENCE = 'show_workflow_evidence_review';
@@ -36,19 +39,19 @@ export const STAGE5_REVIEW_UI = { resourceUri: workshopResourceUri('stage5-revie
 export const V3_REVIEW_UI = { resourceUri: workshopResourceUri('v3-review.html') };
 export const V4_ASSET_UI = { resourceUri: workshopResourceUri('v4-asset-review.html') };
 export const V4_ANIMATION_UI = { resourceUri: workshopResourceUri('v4-frame-animation.html') };
-const SHOW_ASSETS = 'show_v4_asset_review';
-const SHOW_ANIMATION = 'show_v4_frame_animation_review';
+const SHOW_ASSETS = 'show_production_asset_review';
+const SHOW_ANIMATION = 'show_production_frame_animation_review';
 const V3_SHOW = {
-  show_v3_decomposition_review: { kind: 'decomposition', title: '展示 V3 拆解审阅', description: '保留 V2 原图，当前拆解附件标 role 为 decomposition 自动取 source，或指定 v3.revisionImage。只拆界面项，声明 assembly 为 fixed 或 dynamic-container。世界场景仅标记 scope 为 ui 的界面，搭景交关卡设计师。全屏装饰背景标记 role 为 background。' },
-  show_v3_layout_review: { kind: 'layout', title: '展示 V3 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。全屏装饰背景固定居中，按 cover-v1 等比覆盖，禁止拉伸。' },
+  show_production_decomposition_review: { kind: 'decomposition', title: '展示 V2 拆解审阅', description: '保留 V2 原图，当前拆解附件标 role 为 decomposition 自动取 source，或指定 v3.revisionImage。只拆界面项，声明 assembly 为 fixed 或 dynamic-container。世界场景仅标记 scope 为 ui 的界面，搭景交关卡设计师。全屏装饰背景标记 role 为 background。' },
+  show_production_layout_review: { kind: 'layout', title: '展示 V2 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。全屏装饰背景固定居中，按 cover-v1 等比覆盖，禁止拉伸。' },
 };
 const READ = 'read_stage5_review';
 const SUBMIT = 'submit_stage5_review';
 const IMAGE = 'read_stage5_review_image';
 const MODEL = 'read_stage5_review_model';
 const MEDIA = 'read_stage5_review_media';
-const FRAME = 'read_v4_animation_frame';
-const EXPORT_ANIMATION = 'export_v4_animation_atlas';
+const FRAME = 'read_production_animation_frame';
+const EXPORT_ANIMATION = 'export_production_animation_atlas';
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const common = {
   projectPath: { type: 'string', description: '项目绝对路径，缺省使用工作目录。' },
@@ -69,7 +72,7 @@ export function stage5ReviewResource(name) {
 export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: '展示工作项当前阶段的审阅内容。V1 module-plan 首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。V3 拆解和布局用各自的专用工具。V4 新制模型在建模前用 model-breakdown 整卡确认参考视图和部件拆解。',
+    description: '展示工作项当前阶段的审阅内容。数据驱动的 UI 和 HUD 按容器复用条目模板，交互按目标平台选择，移动端优先触摸与手势。V1 module-plan 首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。关卡批次绑定 productionBatchId 和范围附件。只先实现首关，首关所有场景完成 V4 人工验收并归档后可分批扩关，纯扩关首项用 level-content 说明差异。V2 生产材料仅按需编辑，V3 自主验证。V4 runtime-acceptance 以当前 evidenceRef、productionGroupsRef 路径与摘要整卡验收。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -97,13 +100,13 @@ export const stage5ReviewTools = [
     _meta: { ui: V3_REVIEW_UI },
   })),
   {
-    name: SHOW_ASSETS, title: '展示 V4 正式资产审阅',
+    name: SHOW_ASSETS, title: '展示 V2 正式资产审阅',
     description: '按批审阅图片、模型及音视频。图片由 image 正式原图自动预览，另有模型原件时在 model.sourceHashes 登记来源摘要数组。音视频项使用 media: {path, sha256}，支持不超过 8 MiB 的 WAV、MP3、MP4 或 WebM。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: V4_ASSET_UI },
   },
   {
-    name: SHOW_ANIMATION, title: '展示 V4 帧动画审阅',
+    name: SHOW_ANIMATION, title: '展示 V2 帧动画审阅',
     description: '从本工作项绑定的正式帧来源打开动画编辑、图集导出与确认卡片。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: V4_ANIMATION_UI },
@@ -121,9 +124,9 @@ export const stage5ReviewTools = [
       type: 'object', properties: {
         token: { type: 'string', pattern: TOKEN.source }, decision: { enum: ['APPROVED', 'REJECTED'], type: 'string' },
         feedback: { type: 'string', maxLength: 4000 }, selectedId: { type: 'string' },
-        changes: { type: 'array', items: { type: 'object' }, description: 'V3 卡片提交的结构化修改。' },
+        changes: { type: 'array', items: { type: 'object' }, description: 'V2 卡片提交的结构化修改。' },
         exportRef: { type: 'object', properties: { path: { type: 'string' }, sha256: { type: 'string' } },
-          required: ['path', 'sha256'], additionalProperties: false, description: 'V4 帧动画卡片返回的导出清单引用。' },
+          required: ['path', 'sha256'], additionalProperties: false, description: 'V2 帧动画卡片返回的导出清单引用。' },
       }, required: ['token', 'decision'], additionalProperties: false,
     },
     _meta: appOnly,
@@ -138,8 +141,8 @@ export const stage5ReviewTools = [
     annotations: { readOnlyHint: true }, _meta: appOnly,
   },
   ...[
-    [MODEL, '读取 V4 模型预览', '按卡片令牌读取同一审阅项的本地 GLB。'],
-    [MEDIA, '读取 V4 音视频预览', '只读取本轮审阅项中已核验的本地音视频。'],
+    [MODEL, '读取 V2 模型预览', '按卡片令牌读取同一审阅项的本地 GLB。'],
+    [MEDIA, '读取 V2 音视频预览', '只读取本轮审阅项中已核验的本地音视频。'],
   ].map(([name, title, description]) => ({
     name, title, description,
     inputSchema: {
@@ -149,7 +152,7 @@ export const stage5ReviewTools = [
     annotations: { readOnlyHint: true }, _meta: appOnly,
   })),
   {
-    name: FRAME, title: '读取 V4 动画帧', description: '读取帧动画卡片当前来源中的单帧。',
+    name: FRAME, title: '读取 V2 动画帧', description: '读取帧动画卡片当前来源中的单帧。',
     inputSchema: {
       type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, frameId: { type: 'string' } },
       required: ['token', 'frameId'], additionalProperties: false,
@@ -157,7 +160,7 @@ export const stage5ReviewTools = [
     annotations: { readOnlyHint: true }, _meta: appOnly,
   },
   {
-    name: EXPORT_ANIMATION, title: '导出 V4 帧动画图集',
+    name: EXPORT_ANIMATION, title: '导出 V2 帧动画图集',
     description: '按卡片中的帧选取、顺序与偏移导出正式图集和对应引擎的适配器。',
     inputSchema: {
       type: 'object', properties: {
@@ -300,7 +303,7 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
 async function archiveDelivery(binding, slot, panel, viewOnly = false) {
   const historyId = await recordWorkshopHistory(binding.repo, {
     workItemPath: binding.workItemPath, kind: binding.kind, title: panel.title, batchId: binding.reviewId,
-    visualStage: /^V[1-5]$/.test(binding.stage) ? binding.stage : undefined,
+    visualStage: /^V[1-4]$/.test(binding.stage) ? binding.stage : undefined,
     version: slot.generation, snapshot: panel, viewOnly, changes: panel.changes ?? panel.exported?.edits,
   });
   return viewOnly ? { ...panel, historyId } : panel;
@@ -309,7 +312,15 @@ async function archiveDelivery(binding, slot, panel, viewOnly = false) {
 /** 只在正式送审和批准时复核工程依赖，允许在上游失效后查阅原稿或退回。 */
 function assertSubmissionReady(repo, work, manifest) {
   if (manifest.stage === 'V1') assertProjectReady(repo, work, verifyFoundation);
-  assertGameReviewStates(repo, work, manifest);
+  const moduleCard = manifest.kind === 'module-plan';
+  const gameDraft = work.visual && GAME_STACKS.includes(work.stack)
+    && ['display-requirements', 'formal-design'].includes(manifest.kind);
+  if (!moduleCard && !gameDraft) return;
+  // 提前检查已声明的容器和输入，避免用户批准后才发现无法进入 V2。草稿不提前要求实体审批。
+  const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
+  const plan = ref && readJson(repo, productionIdentity(repo, ref, 'V1 模块方案'), 'V1 模块方案');
+  if (moduleCard && ref) assertUIPlan(plan, Boolean(work.visual));
+  assertGameReviewStates(repo, work, manifest, plan?.entries);
 }
 
 /** 展示时锁定当前版本；切换回旧清单也必须使用新一代令牌。 */
@@ -321,9 +332,9 @@ async function show(repo, args, signal, kind, reopen = false) {
     const { binding, content, work } = loadCurrent(root, { ...args, projectPath: root }, kind);
     if (!reopen) assertSubmissionReady(root, work, content.manifest);
     if (!kind && EVIDENCE_KINDS.includes(binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
-    if (!kind && content.v3) throw new WorkflowError('V3 拆解和布局须通过各自的专用审阅卡片展示');
-    if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V4 正式资产卡片');
-    if (!kind && content.animation) throw new WorkflowError('帧动画须使用 V4 专用审阅卡片');
+    if (!kind && content.v3) throw new WorkflowError('V2 拆解和布局须通过各自的专用审阅卡片展示');
+    if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V2 正式资产卡片');
+    if (!kind && content.animation) throw new WorkflowError('帧动画须使用 V2 专用审阅卡片');
     if (kind === 'asset-review') await setFormalImageDimensions(root, content);
     if (content.v3?.revised) await assertRevisionCanvas(root, content);
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
@@ -337,6 +348,7 @@ async function show(repo, args, signal, kind, reopen = false) {
       // 清单被覆盖或删除时，仍能从槽定位本轮已送审的阶段、类别和批次。
       slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
         ...renewedReviewFields(binding, content),
+        ...(binding.moduleRunRef && { moduleRunRef: binding.moduleRunRef }),
         reviewStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
         ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
       await atomicWriteJson(root, slotPath(binding), slot);
@@ -484,7 +496,7 @@ function reviewConsumed(row, slots, cache) {
 /** 只读取当前证据轮次，冻结的有效决定由工作项引用的独立入口展示。 */
 export function listGenericWorkshopReviewResults(repo, workItemPath, work, options = {}) {
   const { visualStage } = options;
-  // V2、V3 可共享目录，先对目录去重，再逐槽核对本阶段实际映射。
+  // 多个阶段可共享目录，先对目录去重，再逐槽核对本阶段实际映射。
   const roots = visualStage ? [reviewStageRoot(work, visualStage)]
     : [...new Set([work.evidenceRoot, ...Object.values(work.reviewStageRoots ?? {})])];
   return roots.flatMap((evidenceRoot) => listReviewRoot(repo, workItemPath, work, evidenceRoot, options));
@@ -513,6 +525,8 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
       const binding = { repo: root, workItemPath: canonicalWorkItem, workItemId: work.workItemId,
         evidenceRoot, stage: record.stage, kind: record.kind, reviewId: record.reviewId,
         manifestRef: slot.manifestRef, decompositionDecisionRef: slot.decompositionDecisionRef };
+      if (record.stage === 'V4' && (slot.moduleRunRef?.path !== work.moduleRunRef?.path
+        || slot.moduleRunRef?.sha256 !== work.moduleRunRef?.sha256)) continue;
       if (slotKey(binding) !== name.slice(0, -5) || slot.slotKey !== name.slice(0, -5)) continue;
       const phaseId = EVIDENCE_STAGES[record.stage]?.stageId ?? 'scene-production';
       const inScope = (!requestedPhase || phaseId === requestedPhase) && (!visualStage || record.stage === visualStage);
@@ -522,7 +536,7 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
       const decision = currentDecision(binding, slot);
       const row = {
         id: slot.slotKey, title: record.title || record.reviewId, phaseId, reviewVersion: slot.generation,
-        ...(/^V[1-5]$/.test(record.stage) && { visualStage: record.stage }),
+        ...(/^V[1-4]$/.test(record.stage) && { visualStage: record.stage }),
         kind: record.kind, reviewId: record.reviewId, decision: decision?.decision ?? 'PENDING',
         ...(typeof record.targetId === 'string' && { targetId: record.targetId }),
         ...(typeof record.assetId === 'string' && { assetId: record.assetId }),
@@ -573,6 +587,7 @@ export async function resetGenericWorkshopReview(repo, workItemPath, work, row) 
   await atomicWriteJson(repo, path, { schemaVersion: old.schemaVersion, slotKey: old.slotKey,
     generation: randomUUID(), manifestRef: old.manifestRef,
     ...previewFields(old),
+    ...(old.moduleRunRef && { moduleRunRef: old.moduleRunRef }),
     reviewStage: old.reviewStage, reviewKind: old.reviewKind, reviewId: old.reviewId, resetStage: old.reviewStage,
     ...(old.invalidInputs?.length && { invalidInputs: old.invalidInputs }),
     ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) });
@@ -590,9 +605,15 @@ async function submit(args, signal) {
     if (args.decision === 'APPROVED' && consumesReview(content.manifest, slot.invalidInputs ?? [])) {
       throw new WorkflowError('清单仍引用已重置的上游决定，请先更新依据再送审');
     }
-    if (args.decision === 'APPROVED') assertSubmissionReady(binding.repo, work, content.manifest);
-    if (args.exportRef !== undefined && !content.animation) throw new WorkflowError('导出确认仅适用于 V4 帧动画');
-    if (!content.v3 && args.changes !== undefined) throw new WorkflowError('结构化修改仅适用于 V3 拆解和布局');
+    if (args.decision === 'APPROVED') {
+      assertSubmissionReady(binding.repo, work, content.manifest);
+      // 只有草稿展示和退回可暂缺方案，禁止签发不能用于 V2 的无效批准。
+      if (current.kind === 'module-plan' && !(work.visual?.modulePlanRef ?? work.modulePlanRef)) {
+        throw new WorkflowError('确认 V1 前须绑定当前 modulePlanRef');
+      }
+    }
+    if (args.exportRef !== undefined && !content.animation) throw new WorkflowError('导出确认仅适用于 V2 帧动画');
+    if (!content.v3 && args.changes !== undefined) throw new WorkflowError('结构化修改仅适用于 V2 拆解和布局');
     const changes = content.v3 ? normalizeV3Changes(current.kind, content.v3, args.changes) : [];
     // 变更是对当前工件的返工指令，确认必须对应用户看到且无需修改的版本。
     if (args.decision === 'REJECTED' && !feedback && !changes.length) throw new WorkflowError('请填写修改意见或提交实际修改');
@@ -631,6 +652,7 @@ async function submit(args, signal) {
       workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
       manifestRef: current.manifestRef, decision: args.decision, userMessageRef: `codex-panel:${randomUUID()}`,
       submittedAt: new Date().toISOString(),
+      ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),
       ...(current.kind === 'model-breakdown' && { workItemPath: current.workItemPath }),
       ...(current.decompositionDecisionRef && { decompositionDecisionRef: current.decompositionDecisionRef }),
       ...(changes.length ? { changes } : {}),
@@ -681,7 +703,7 @@ function readImage(args) {
   const binding = readBinding(args.token);
   const { current, content } = boundState(binding, false);
   if (current.kind === 'decomposition' && args.itemId !== 'approved-v2-source') {
-    throw new WorkflowError('V3 拆解卡只提供当前拆解底图');
+    throw new WorkflowError('V2 拆解卡只提供当前拆解底图');
   }
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
   const design = content.designSource;

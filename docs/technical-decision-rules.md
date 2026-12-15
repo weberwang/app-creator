@@ -28,7 +28,7 @@
 | [D](#rules-d) | 20 | [数据实体、属性与状态归属](#rules-d) |
 | [E](#rules-e) | 8 | [阶段 4 · 基础工程与全局视觉](#rules-e) |
 | [F](#rules-f) | 14 | [阶段 5 · V1 功能、流程与依赖](#rules-f) |
-| [G](#rules-g) | 20 | [阶段 5 · V2–V5 视觉、布局与素材](#rules-g) |
+| [G](#rules-g) | 20 | [阶段 5 · V2–V4 视觉、布局与素材](#rules-g) |
 | [H](#rules-h) | 11 | [阶段 5 · 三维场景、主体拆解与部件制作](#rules-h) |
 | [I](#rules-i) | 9 | [跨阶段 · 客户端启动、加载、弹层与反馈](#rules-i) |
 | [J](#rules-j) | 11 | [跨阶段 · 玩法、关卡、动画与资源专项](#rules-j) |
@@ -148,8 +148,8 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | F01 | 判 | [规划可重复生产的模块](../skills/app-creator-workflow/references/decision-f.md#decision-f01) | 对照本批代表实例或使用情境，区分稳定规则、内容配置、固定制作源与实际例外。 | 制作期复用、运行时切换和用户自由组合分别判定，不能据样例数量推断全部内容数量。 |
-| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整局内方案。闯关游戏规划整版关卡体系，V5 交付正式玩法系统、关卡生产能力和首批正式关卡。 | 最小闭环仅供内部开发和回归，正式工程仍须验收。后续关卡按需分批，纯数据扩关复用有效确认，阶段 7 核对首版全部内容。 |
-| F03 | 判 | [确定 V1 交付边界](../skills/app-creator-workflow/references/decision-f.md#decision-f03) | 依据本批产品范围列出适用机制、功能、状态、流程、步骤、转换、进度及可观察验收。 | 数据归属按实体规则判定，完整正式运行和集成验收在 V5 完成。 |
+| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整局内方案。闯关游戏规划整版关卡体系，V2、V3 只制作和验证第一关及必需的玩法系统与制关能力。 | 最小闭环仅供内部开发和回归。首关所有必要场景通过 V4 人工验收并归档后才能分批制作后续关卡，纯数据扩关复用有效确认，阶段 7 核对首版全部内容。 |
+| F03 | 判 | [确定 V1 交付边界](../skills/app-creator-workflow/references/decision-f.md#decision-f03) | 依据本批产品范围列出适用机制、功能、状态、流程、步骤、转换、进度及可观察验收。 | 数据归属按实体规则判定，完整正式运行和集成验收在 V3 完成。 |
 | F04 | 验 | [登记功能](../skills/app-creator-workflow/references/decision-f.md#decision-f04) | 为每个条目登记可验证的 acceptance，功能同时写 trigger、resolution 和 design，状态转换写 trigger。 | 每个使用该机制的流程都有可观察结果，另核对设计依据、边界、反馈及适用参数。 |
 | F05 | 验 | [定义流程](../skills/app-creator-workflow/references/decision-f.md#decision-f05) | 每条流程至少关联一个已登记的功能、状态和步骤，核对流程 ID 与条目引用。 | 流程步骤允许重复，其他要求唯一的引用按合同去重。 |
 | F06 | 验 | [定义状态转换](../skills/app-creator-workflow/references/decision-f.md#decision-f06) | 为流程指定初态并核对每条转换的起点和终点，保证登记状态可从初态到达。 | 外部对象的边界状态通过依赖引用，避免在本地重复定义权威状态。 |
@@ -164,9 +164,9 @@
 
 <a id="rules-g"></a>
 
-## G 阶段 5 · V2–V5 视觉、布局与素材
+## G 阶段 5 · V2–V4 视觉、布局与素材
 
-依据见 [视觉路线](../skills/app-workflow-control/references/version-visual-gate.md)、[多目标](../skills/app-workflow-control/references/multi-target-visual.md)、[审阅顺序](../skills/app-workflow-control/references/stage5-review-cards.md)、[资源制作](../skills/app-asset-workflow/SKILL.md)、[布局](../skills/app-ui-layout/SKILL.md)、[九宫格](../skills/app-workflow-control/references/app-nine-slice.md)、[正式接入](../skills/app-workflow-control/references/visual-v4-acceptance.md)。
+依据见 [视觉路线](../skills/app-workflow-control/references/version-visual-gate.md)、[多目标](../skills/app-workflow-control/references/multi-target-visual.md)、[审阅顺序](../skills/app-workflow-control/references/stage5-review-cards.md)、[资源制作](../skills/app-asset-workflow/SKILL.md)、[布局](../skills/app-ui-layout/SKILL.md)、[九宫格](../skills/app-workflow-control/references/app-nine-slice.md)、[正式接入](../skills/app-workflow-control/references/visual-asset-acceptance.md)。
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
@@ -174,21 +174,21 @@
 | G02 | 判 | [选择应用页面路线](../skills/app-creator-workflow/references/decision-g.md#decision-g02) | Flutter 和 Expo 的 PAGE 默认 figma-app，ESP32 按实际需求选择，纯设计提案明确标记 proposal。 | 交付等级与出图工具分别判定，提案不能冒充工程验收。 |
 | G03 | 审 | [应用确定稿件来源](../skills/app-creator-workflow/references/decision-g.md#decision-g03) | App 默认使用 imagegen，直接采用 Figma 设计时记录用户明确决定、实际范围和来源。 | 设计路线名称本身不能推导稿件由 Figma 制作。 |
 | G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为独立形成文字方案及视觉设计。阶段 4 全局稿仅作美术参考，不能作为正式候选、编辑底稿或模块确认依据。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
-| G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 全部适用要素、功能、状态、流程、步骤、转换及进度登记正式稿和目标引用。 | 多状态核对 displayPlanReviewRef，多个条目可共用一张稿。 |
+| G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 的要素、步骤、状态及转换登记生产组和实际来源。 | 多状态核对 groups 和 states 的使用关系，同一组只维护一份结构。 |
 | G06 | 验 | [二维场景包含多个目标](../skills/app-creator-workflow/references/decision-g.md#decision-g06) | 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际摘要。 | 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。 |
-| G07 | 审 | [选择 V2 正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | 用 show_app_workshop（review 为 v2_sketch_review） 审阅文字方案和适用状态草图，出稿前执行 check-visual-draft。正式稿再用 show_app_workshop（review 为 stage5_review） 的 formal-design 卡确认。 | 草图通过只允许继续出稿，不能作为正式稿的用户确认。 |
-| G08 | 验 | [V3 图片拆解后进入布局](../skills/app-creator-workflow/references/decision-g.md#decision-g08) | 需要编号图片拆解的路线先确认拆解，再以同一目标与已批准版本作为布局审阅依据。 | 已选 Figma 节点充分表达结构时沿用其合同，避免重复要求图片拆解。 |
+| G07 | 审 | [判断是否需要出稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | V2 按组复用现有组件和布局，复杂构图或外观需要设计时只补局部或代表稿。 | 所有状态均有对应生产组及真实来源，不逐稿审批。 |
+| G08 | 验 | [V2 图片拆解后进入布局](../skills/app-creator-workflow/references/decision-g.md#decision-g08) | 还原外部图片时将实际图稿绑定到对应组件组，按同一来源核对结构、相对布局和适配。 | 已选 Figma 节点充分表达结构时沿用其合同，避免重复要求图片拆解。 |
 | G09 | 验 | [拆解后无保留元素](../skills/app-creator-workflow/references/decision-g.md#decision-g09) | 确无需保留的拆解元素时显式填写空 elements 和 noElementsReason，并在对应布局范围保留空节点。 | 空清单必须有实际记录和理由，缺记录不能等同于空清单。 |
-| G10 | 验 | [同一工作项有多张正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g10) | 按适用图片拆解合同逐张确认正式稿拆解，单目标路线的附加稿另登记确认引用。 | 纯三维世界的无图空间和模型沿其专用合同，不能强加图片拆解。 |
+| G10 | 验 | [同一工作项有多张正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g10) | 多张稿件中的共用结构只提取一次，每个组记录实例、布局差异与实际消费者。 | 纯三维世界的无图空间和模型沿其专用合同，不能强加图片拆解。 |
 | G11 | 判 | [决定静态图制作方式](../skills/app-creator-workflow/references/decision-g.md#decision-g11) | 先查能满足当前用途的正式资源，需要新制时遵从已确认的统一路线或逐素材选择 SVG 转 PNG、直接生图。 | 按素材用途核对透明度、尺寸、像素边界和目标中的实际加载。 |
 | G12 | 判 | [图中含交互或动态内容](../skills/app-creator-workflow/references/decision-g.md#decision-g12) | 将可操作区域做成独立控件，把可变内容交给模板、配置或真实业务数据及运行挂点。 | 动态文字、按钮状态和可变实例不能烘进不可更新的背景。 |
-| G13 | 验 | [Flutter、Expo、ESP32 采用九宫格](../skills/app-creator-workflow/references/decision-g.md#decision-g13) | 核对源图宽高不大于最小显示框与各实际显示框，固定角边及合成倍率为 1，中心尺寸为正。 | V5 按实际消费者采样，样本分别覆盖最小宽度和最小高度。 |
+| G13 | 验 | [Flutter、Expo、ESP32 采用九宫格](../skills/app-creator-workflow/references/decision-g.md#decision-g13) | 核对源图宽高不大于最小显示框与各实际显示框，固定角边及合成倍率为 1，中心尺寸为正。 | V3 按实际消费者采样，样本分别覆盖最小宽度和最小高度。 |
 | G14 | 判 | [选择布局约束](../skills/app-creator-workflow/references/decision-g.md#decision-g14) | 根据真实父子关系、内容变化、视口、安全区、输入与焦点选择原生容器或约束。 | 游戏屏幕界面使用双轴停靠或适用的原生容器。 |
-| G15 | 判 | [使用一次性布局脚本](../skills/app-creator-workflow/references/decision-g.md#decision-g15) | 首次写入后保存并回读目标，立即停用该目标的布局写入脚本并解除自动调用。 | V4 检查重复执行会跳过写入，后续直接增量修改正式布局源。 |
+| G15 | 判 | [使用一次性布局脚本](../skills/app-creator-workflow/references/decision-g.md#decision-g15) | 首次写入后保存并回读目标，立即停用该目标的布局写入脚本并解除自动调用。 | V2 检查重复执行会跳过写入，后续直接增量修改正式布局源。 |
 | G16 | 判 | [选择文字实现](../skills/app-creator-workflow/references/decision-g.md#decision-g16) | Unity 按 UniText 和 JSON 约定核对，Cocos、Phaser、Three.js 的静态文字按用途评估位图字体或文字图，Flutter 和 Expo 优先原生文本。 | 确有需要时可使用文字图片，动态文案仍须支持实际更新。 |
-| G17 | 验 | [V4 接入正式目标](../skills/app-creator-workflow/references/decision-g.md#decision-g17) | 按当前栈的正式图文采集合同绑定正式入口、图片输出及其实际消费者，并与本批文字报告关联。 | 纯原生实现可以没有图片，不能套用不适用的其他栈采集字段。 |
-| G18 | 验 | [Cocos、Phaser、Three.js 有文字](../skills/app-creator-workflow/references/decision-g.md#decision-g18) | V3 冻结正式入口和组件根，V4 比对正式集成来源，V5 独立采集当前运行的文字布局。 | V4 同次报告不能充当 V5 实际运行结果。 |
-| G19 | 验 | [申请 reuse-visual](../skills/app-creator-workflow/references/decision-g.md#decision-g19) | 逐跳核对来源链的项目、技术栈、对象、宿主、确认材料与当前目标是否仍有效。 | 符合条件可复用 V2 和 V3 确认，当前工作项的 V4 和 V5 仍须验收。 |
+| G17 | 验 | [V2 接入正式目标](../skills/app-creator-workflow/references/decision-g.md#decision-g17) | 按当前栈的正式图文采集合同绑定正式入口、图片输出及其实际消费者，并与本批文字报告关联。 | 纯原生实现可以没有图片，不能套用不适用的其他栈采集字段。 |
+| G18 | 验 | [Cocos、Phaser、Three.js 有文字](../skills/app-creator-workflow/references/decision-g.md#decision-g18) | V2 冻结正式入口和组件根，V2 比对正式集成来源，V3 独立采集当前运行的文字布局。 | V2 同次报告不能充当 V3 实际运行结果。 |
+| G19 | 验 | [复用生产组](../skills/app-creator-workflow/references/decision-g.md#decision-g19) | 逐跳核对来源链的项目、技术栈、对象、宿主、确认材料与当前目标是否仍有效。 | 当前工作项复用有效来源，V3 重新验证消费者，V4 确认正式组合。 |
 | G20 | 审 | [判断显示质量](../skills/app-creator-workflow/references/decision-g.md#decision-g20) | 提供与当前目标对应的截图和检查要点，由用户检查画面并确认显示结果。 | 技术测量与人工视觉结论分开记录，未获明确授权不自动分析截图。 |
 
 <a id="rules-h"></a>
@@ -200,16 +200,16 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | H01 | 验 | [申请三维世界路线](../skills/app-creator-workflow/references/decision-h.md#decision-h01) | 确认工作项是五个游戏技术栈中的世界 SCENE，再登记 world-3d 路线和本批空间范围。V1 确认空间方案，默认直接制作正式场景，按空间风险选用灰模或关键组件验证。 | 页面、瞬态显示层和普通游戏界面沿各自路线，不以三维路线跳过门禁。 |
-| H02 | 判 | [三维世界包含 HUD](../skills/app-creator-workflow/references/decision-h.md#decision-h02) | 在同一场景工作项分别登记世界空间和 HUD 的范围、来源与目标，V2 确认各自适用的状态和视口。 | 纯世界无需补造二维目标，世界与 HUD 的最终组合须在 V5 验证。 |
+| H02 | 判 | [三维世界包含 HUD](../skills/app-creator-workflow/references/decision-h.md#decision-h02) | 在同一场景工作项分别登记世界空间和 HUD 的范围、来源与目标，V2 确认各自适用的状态和视口。 | 纯世界无需补造二维目标，世界与 HUD 的最终组合须在 V3 验证。 |
 | H03 | 判 | [确定三维资产单位](../skills/app-creator-workflow/references/decision-h.md#decision-h03) | 按能够独立制作、复用和装配的对象或组团确定稳定 assetId，记录单位、尺寸、轴向、原点、连接与消费接口。 | 同一资产的正视、侧视等参考视图共用一个资产身份，部件编号另作拆解标识。 |
 | H04 | 审 | [确定模型来源](../skills/app-creator-workflow/references/decision-h.md#decision-h04) | 对每个资产核对实际来源，选择已有资产、目标栈原生构件、Meshy 新制或 Blender 直接建模，并记录适用范围和决定依据。 | 新制路线须有用户真实选择，路线选择不自动授权付费、上传或其他外部操作。 |
 | H05 | 判 | [判定三维首件风险](../skills/app-creator-workflow/references/decision-h.md#decision-h05) | 依据本批尺寸、接口、碰撞、通行、绑定和导入变化区分高低风险。高风险先用代表件或必要组合在目标引擎验证，再安排扩量。 | 覆盖同一范围和版本的有效首件证据可以复用，无需每次重新制作。 |
-| H06 | 审 | [送审主体拆解](../skills/app-creator-workflow/references/decision-h.md#decision-h06) | 每个新制外部网格在多视图齐备后，以一张卡展示编号拆解图、原始视图、部件说明和冻结模型规格。当前整卡由用户确认且决定为 APPROVED 后再制作几何。 | 可以逐件反馈，但批准覆盖全部部件及组合关系。已有资产、原生构件和有效模型复用按适用合同处理。 |
-| H07 | 验 | [绑定主体拆解决定](../skills/app-creator-workflow/references/decision-h.md#decision-h07) | 用 V3 资产的 assetId 作为拆解 reviewId，读取当前整卡通过决定，并在 V4 模型资源评审中以 breakdownDecisionRef 绑定决定文件。 | 制作前等待用户批准属于流程要求，控制器在 V4 验收核验决定与当前规格及图件，不拦截外部建模工具调用。 |
+| H06 | 审 | [整理主体拆解](../skills/app-creator-workflow/references/decision-h.md#decision-h06) | 新制外部网格在 V2 按组记录主体结构、参考视图、部件和装配关系。 | 复用模型、原生构件和新制部件分别记录来源与消费者。 |
+| H07 | 验 | [绑定主体拆解来源](../skills/app-creator-workflow/references/decision-h.md#decision-h07) | 将模型来源、部件和导入事实绑定到当前资产组。 | V2 核对实际规格、图件和工程来源，不逐件等待批准。 |
 | H08 | 判 | [按拆解制作部件](../skills/app-creator-workflow/references/decision-h.md#decision-h08) | 按批准的部件编号分配制作范围，向制作者交接对应视图、尺寸、连接面、枢轴、装配位置和交付要求。 | 每个部件保持可追溯编号并装回所属主体，整件 assetId 保持稳定。 |
-| H09 | 审 | [Meshy 新制模型](../skills/app-creator-workflow/references/decision-h.md#decision-h09) | 先确认 Meshy 原始无贴图低模，再确认 Blender 整理后的低模、拓扑和 UV，确需贴图时另确认 PBR 与法线。 | 每一步绑定实际工件和上一步决定，当前工件获批准后进入下一步。 |
+| H09 | 审 | [Meshy 新制模型](../skills/app-creator-workflow/references/decision-h.md#decision-h09) | 依次核对 Meshy 原始网格、Blender 整理后的拓扑与 UV，以及适用的 PBR 与法线。 | 各步绑定实际工件，V4 在正式工程中检查最终效果。 |
 | H10 | 判 | [简化网格或制作 LOD](../skills/app-creator-workflow/references/decision-h.md#decision-h10) | 先依据目标平台及实际预算判断减面需要，保留原模型，再对适用静态网格生成候选并检查轮廓、接缝、材质分区和 UV。 | 本仓库减面工具仅接受自包含静态三角网格 GLB。蒙皮、动画、形变目标、外部贴图或不支持的扩展须走相应建模流程。 |
-| H11 | 验 | [组装并验证三维场景](../skills/app-creator-workflow/references/decision-h.md#decision-h11) | V5 从正式场景入口追踪当前冻结资产、模型绑定和实际消费者，验证导入、挂载、运行及适用交互，并取得用户显示确认。 | 仅 HUD 返修且模型规格及绑定未变时可保留有效模型证据，当前场景组合仍须复验。 |
+| H11 | 验 | [组装并验证三维场景](../skills/app-creator-workflow/references/decision-h.md#decision-h11) | V3 从正式场景入口跟踪当前资产、模型绑定和实际消费者，验证导入、挂载、运行及交互，V4 取得用户显示确认。 | 仅 HUD 返修且模型规格及绑定未变时可保留有效模型证据，当前场景组合仍须复验。 |
 
 <a id="rules-i"></a>
 
@@ -226,7 +226,7 @@
 | I05 | 判 | [多个加载请求重叠](../skills/app-creator-workflow/references/decision-i.md#decision-i05) | 每次前台请求取得独立令牌并配对释放。跳转加载进度页优先，和场景内等待层互斥。交接后按有效宿主及剩余令牌恢复显示和输入。 | 较早请求完成或取消不能关闭仍在等待的新请求遮罩。 |
 | I06 | 判 | [自有弹窗生命周期](../skills/app-creator-workflow/references/decision-i.md#decision-i06) | 宿主保留空弹窗层，每次打开通过模板创建独立实例。关闭时停止任务、解绑事件并在退场后移除销毁。 | 可以缓存模板，不保留隐藏运行实例，需恢复的业务状态由对应所有者保存。 |
 | I07 | 判 | [业务错误与提示方式](../skills/app-creator-workflow/references/decision-i.md#decision-i07) | 普通业务错误使用 Toast，需要用户明确确认或选择时使用弹窗。后台加载与自动重试失败按约定静默处理。 | 同一文案的每次有效触发立即显示独立实例，不因文案相同去重或排队。 |
-| I08 | 判 | [交付弹窗或提示层](../skills/app-creator-workflow/references/decision-i.md#decision-i08) | 真实弹窗和提示层以 DISPLAY_LAYER 工作项覆盖 V1 至 V5，Toast 按实际类型声明 layerType 并关联宿主。 | 公共样式与组件存在不能代替各实际宿主的运行组合验证。 |
+| I08 | 判 | [交付弹窗或提示层](../skills/app-creator-workflow/references/decision-i.md#decision-i08) | 真实弹窗和提示层以 DISPLAY_LAYER 工作项覆盖 V1–V4，Toast 按实际类型声明 layerType 并关联宿主。 | 公共样式与组件存在不能代替各实际宿主的运行组合验证。 |
 | I09 | 判 | [多种反馈同时触发](../skills/app-creator-workflow/references/decision-i.md#decision-i09) | 为同一业务事件明确权威结果、视觉和音频反馈的触发关系，以及取消、退出和场景切换时的清理责任。 | 先核对业务只生效约定次数，再核对反馈不会因重复回调残留或重复结算。 |
 
 <a id="rules-j"></a>
@@ -240,8 +240,8 @@
 | J01 | 判 | [玩法循环影响资源或进度](../skills/app-creator-workflow/references/decision-j.md#decision-j01) | 沿输入、合法条件、资源消耗、权威结算、反馈和终局追踪一轮玩法，分别定义成功、失败、重试及重开后的状态。 | 动画和特效消费权威结果，快速重复输入与中断恢复须按规则处理，不能让同一业务事件重复扣除或发放。 |
 | J02 | 判 | [判断难度或经济异常](../skills/app-creator-workflow/references/decision-j.md#decision-j02) | 记录规则的单位、收入、消耗、成长曲线和玩家行为假设，比较典型路径与会暴露问题的极端路径。 | 资源负值、溢出、死锁和无限循环需按实际规则检查，模型推演与真实试玩结果分别记录。 |
 | J03 | 判 | [新增二维关卡](../skills/app-creator-workflow/references/decision-j.md#decision-j03) | 在正式关卡数据或编辑器中组织起终点、可达路线、碰撞、挑战、检查点和复活条件，交付可编辑来源。 | 配置和摆放调整与新增玩法机制分别追踪，规则变化交还相应玩法职责。 |
-| J04 | 判 | [识别动画需求](../skills/app-creator-workflow/references/decision-j.md#decision-j04) | 在 V3 对照状态、流程和反馈列出需制作、修订或复用的动作，记录触发、时长、循环、打断、关键事件和消费者。 | V4 资源制作与 V5 实际运行分别留证，动作设计完成不代表接入完成。 |
-| J05 | 审 | [选择二维帧动画来源](../skills/app-creator-workflow/references/decision-j.md#decision-j05) | 在 V3 为每个动作选择生图或视频抽帧并随动作方案确认。目标采样和正式播放帧率均须大于零且不超过 24 FPS。 | 同一动作的最终帧序列沿用已选来源，切换路线时更新方案和受影响确认。 |
+| J04 | 判 | [识别动画需求](../skills/app-creator-workflow/references/decision-j.md#decision-j04) | 在 V2 对照状态、流程和反馈列出需制作、修订或复用的动作，记录触发、时长、循环、打断、关键事件和消费者。 | V2 资源制作与 V3 实际运行分别留证，动作设计完成不代表接入完成。 |
+| J05 | 审 | [选择二维帧动画来源](../skills/app-creator-workflow/references/decision-j.md#decision-j05) | 在 V2 为每个动作选择生图或视频抽帧并随动作方案确认。目标采样和正式播放帧率均须大于零且不超过 24 FPS。 | 同一动作的最终帧序列沿用已选来源，切换路线时更新方案和受影响确认。 |
 | J06 | 判 | [角色变形与挂接](../skills/app-creator-workflow/references/decision-j.md#decision-j06) | 根据目标动作确定二维或三维绑定路线，核对骨架、权重、变形范围、挂点、姿势和适用重定向映射。 | 按目标运行环境检查极限姿势、穿插和变形，静止姿势不能证明动态可用。 |
 | J07 | 判 | [Spine 换皮](../skills/app-creator-workflow/references/decision-j.md#decision-j07) | 对照目标 Spine 版本、骨架、槽位、附件与图集建立映射，只重建受影响的源文件和产物。 | 在目标运行环境验证实际动画、替换和姿态，静态贴图可见不足以证明动作可用。 |
 | J08 | 判 | [声音需求分流](../skills/app-creator-workflow/references/decision-j.md#decision-j08) | 区分声音素材制作、播放、录音和实时语音，按实际能力确定触发、停止、音量、前后台行为及适用权限。 | 单纯播放不自动增加录音权限，分别报告资源交付、试听和目标平台验证。 |
@@ -294,7 +294,7 @@
 | --- | --- | --- | --- | --- |
 | M01 | 判 | [核对跨模块交接](../skills/app-creator-workflow/references/decision-m.md#decision-m01) | 从真实入口追踪上游输出、下游消费、返回和适用异常恢复，验证状态与控制权交接。 | 按实际路径覆盖重复进入、加载、网络中断和资源清理，未涉及的分支不虚构。 |
 | M02 | 判 | [同一功能用于多个宿主](../skills/app-creator-workflow/references/decision-m.md#decision-m02) | 对每个实际宿主分别核对触发、上下文、状态交接、关闭和恢复。 | 共享实现或单对象通过不能自动证明其他宿主的组合行为。 |
-| M03 | 验 | [收集正式视觉对象](../skills/app-creator-workflow/references/decision-m.md#decision-m03) | 最终组合的正式页面、场景和显示层引用同项目同栈已完成 V5 的实际对象及当前功能基线。 | 只完成 V2 的设计提案可作为设计交付，不能冒充正式生产对象完成。 |
+| M03 | 验 | [收集正式视觉对象](../skills/app-creator-workflow/references/decision-m.md#decision-m03) | 最终组合的正式页面、场景和显示层引用同项目同栈已完成 V4 的实际对象及当前功能基线。 | 只完成 V2 的设计提案可作为设计交付，不能冒充正式生产对象完成。 |
 | M04 | 验 | [纳入独立非视觉模块](../skills/app-creator-workflow/references/decision-m.md#decision-m04) | 使用 systemSources 登记实际独立模块或集成工作项，核对项目、技术栈、来源版本及证据。 | 非视觉模块使用真实工作项和实施包，不创建虚构页面占位。 |
 | M05 | 验 | [冻结最终范围](../skills/app-creator-workflow/references/decision-m.md#decision-m05) | 实施前冻结对象及用例，核对项目、技术栈、版本和所需生产范围。 | 对象和用例集合非空且标识唯一，状态和步骤按实际登记的生产范围判断。 |
 | M06 | 验 | [建立最终覆盖映射](../skills/app-creator-workflow/references/decision-m.md#decision-m06) | 逐来源将本批需求及完整模块集合映射到最终用例、执行单元和冻结验收命令。 | 纳入实际功能基线、共享模块、跨模块及前批来源，按来源版本双向追溯。 |
@@ -309,7 +309,7 @@
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
-| N01 | 判 | [定位最早失效依据](../skills/app-creator-workflow/references/decision-n.md#decision-n01) | 根据实际变化追踪需求、全局基线、模块方案和工程证据，确定最早失效的决定及受影响消费者。 | 记录返工原因、影响范围和依赖，保留与变化无关且仍有效的依据。 |
+| N01 | 判 | [定位最早失效依据](../skills/app-creator-workflow/references/decision-n.md#decision-n01) | 任何修改先评估影响。根据实际变化追踪需求、全局基线、模块方案和工程证据，确定最早失效的决定、需要同步修改的消费者与只需复验的路径。 | 记录返工原因、影响范围和依赖，保留与变化无关且仍有效的依据。 |
 | N02 | 验 | [判定返工门禁失效](../skills/app-creator-workflow/references/decision-n.md#decision-n02) | 按恢复状态与实际影响域计算 F 门禁失效范围，视觉阶段编号单独判断。 | 需求影响 F0 至 F4，恢复到基线、方案或实施分别从 F1、F2 或 F3 起失效，具体视觉与对象影响域按控制器分支核对。 |
 | N03 | 验 | [恢复受阻或返工](../skills/app-creator-workflow/references/decision-n.md#decision-n03) | BLOCKED 按原状态恢复并核验所需条件，RETURN 按原因和影响范围准备新的证据轮次。 | 按允许的状态转换操作，COMPLETE 无直接后继，阶段重置有单独入口。 |
 | N04 | 判 | [局部对象发生变化](../skills/app-creator-workflow/references/decision-n.md#decision-n04) | 核对变化对象的源、宿主、消费者和引用版本，保留仍有效的决定并补做受影响验证。 | 共享依赖、实际组合或资源版本变化时，旧通过范围不能自动沿用。 |

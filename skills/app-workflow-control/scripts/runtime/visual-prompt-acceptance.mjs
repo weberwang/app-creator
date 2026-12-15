@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, WorkflowError } from './io.mjs';
-import { isVisualComponentPath, matchesVisualAcceptance, readV4AcceptanceDecision, readVisualAcceptanceFile, readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
-import { validateV4FormalIntegration } from './v4-text-restoration.mjs';
+import { isVisualComponentPath, matchesVisualAcceptance, readAssetAcceptanceDecision, readVisualAcceptanceFile, readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
+import { validateAssetFormalIntegration } from './asset-text-restoration.mjs';
 import { validateWebTextStage } from './web-text-stage.mjs';
 import { readUnityImagePlacements } from './unity-image-acceptance.mjs';
 
@@ -69,7 +69,7 @@ function readImportedAssets(repo, work, ref, identity, screenshot) {
   const expected = work.stack === 'cocos'
     ? { workItemId: identity.workItemId, sceneId: identity.sceneId, stateId: identity.stateId,
       candidateId: identity.candidateId, referenceTarget: identity.referenceTarget, screenshotRef: screenshot }
-    : { ...identity, schemaVersion: 'visual-image-readback/1.0', measurementSource: 'runtime-component', visualStage: 'V4', screenshotRef: screenshot };
+    : { ...identity, schemaVersion: 'visual-image-readback/1.0', measurementSource: 'runtime-component', visualStage: 'ASSETS', screenshotRef: screenshot };
   const creatorScreenshot = captured.labels?.screenshot;
   const actual = work.stack === 'cocos'
     ? { ...captured, screenshotRef: { path: creatorScreenshot?.path, sha256: creatorScreenshot?.sha256 } }
@@ -80,18 +80,18 @@ function readImportedAssets(repo, work, ref, identity, screenshot) {
   return { imported, integrationRef: captured.formalIntegrationRef };
 }
 
-/** 核对原始图片读回与 V3 冻结入口、同批实际消费者的对应关系。 */
+/** 核对原始图片读回与 LAYOUT 冻结入口、同批实际消费者的对应关系。 */
 function verifyPortableImageIntegration(repo, work, target, manifest, stage, review, ref, identity, screenshot) {
-  const layoutReviewRef = target.reviews?.V3Layout;
-  readVisualAcceptanceFile(repo, work, layoutReviewRef, 'V3 正式布局确认');
+  const layoutReviewRef = target.reviews?.LAYOUTLayout;
+  readVisualAcceptanceFile(repo, work, layoutReviewRef, 'LAYOUT 正式布局确认');
   const formalTarget = validateWebTextStage(repo, manifest, layoutReviewRef, target, { requireFormalTarget: true });
   const capture = readVisualAcceptanceJson(repo, work, ref, '同批正式图片接入采集');
   if (!matchesVisualAcceptance(capture, { ...identity, schemaVersion: 'visual-image-integration/1.0',
-    visualStage: 'V4', measurementSource: 'runtime-component', screenshotRef: screenshot })
+    visualStage: 'ASSETS', measurementSource: 'runtime-component', screenshotRef: screenshot })
     || capture.formalIntegration?.rootComponentPath !== formalTarget.rootComponentPath) {
-    throw new WorkflowError('图片接入采集未绑定同一试装截图及 V3 正式组件根');
+    throw new WorkflowError('图片接入采集未绑定同一试装截图及 LAYOUT 正式组件根');
   }
-  validateV4FormalIntegration(repo, work, review, capture, { stage, entryPaths: [formalTarget.entryPath] });
+  validateAssetFormalIntegration(repo, work, review, capture, { stage, entryPaths: [formalTarget.entryPath] });
   const root = formalTarget.rootComponentPath;
   if (capture.formalIntegration.images.some(({ componentPath }) => !isVisualComponentPath(componentPath)
     || (componentPath !== root && !componentPath.startsWith(`${root}/`)))) {
@@ -102,11 +102,11 @@ function verifyPortableImageIntegration(repo, work, target, manifest, stage, rev
 
 /** 由控制器逐图复核授权、原始生成记录和实际运行消费者。 */
 export function loadHistoricalPromptApprovals(repo, work, target, manifest, stage, loadedReview = null) {
-  if (!target?.assetReviewRef || !['V4', 'V5'].includes(stage)) return undefined;
+  if (!target?.assetReviewRef || !['ASSETS', 'V3'].includes(stage)) return undefined;
   const assetReview = loadedReview ?? readVisualAcceptanceJson(repo, work, target.assetReviewRef, '正式素材评审');
   const ref = assetReview.promptAcceptanceRef;
   if (ref === undefined) return undefined;
-  const { decision, identity, screenshot } = readV4AcceptanceDecision(repo, work, target, assetReview, ref, 'visual-prompt-acceptance/1.0');
+  const { decision, identity, screenshot } = readAssetAcceptanceDecision(repo, work, target, assetReview, ref, 'visual-prompt-acceptance/1.0');
   const { imported, integrationRef } = readImportedAssets(repo, work, decision.runtimeReadbackRef, identity, screenshot);
   let placements;
   if (work.stack === 'unity') placements = readUnityImagePlacements(repo, work, target, stage, assetReview, integrationRef, identity, screenshot);

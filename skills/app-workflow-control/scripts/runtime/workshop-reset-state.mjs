@@ -14,8 +14,8 @@ export function releaseResetBlocked(work) {
 /** 返回当前工作项实际支持的阶段，其他工作项各自处理自己的回退。 */
 export function resetTargets(work) {
   if (!work || releaseResetBlocked(work)) return [];
-  if (work.visual && work.stageId === 'scene-production') {
-    const index = VISUAL_STAGES.indexOf(work.visual.stage);
+  if ((work.visual || work.moduleStage) && work.stageId === 'scene-production') {
+    const index = VISUAL_STAGES.indexOf(work.visual?.stage ?? work.moduleStage);
     return VISUAL_STAGES.slice(0, index + 1).map((id) => ({ id, label: `阶段 5 · ${id}` }));
   }
   if (work.workItemType === 'PROJECT') {
@@ -36,7 +36,8 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason,
   const targets = resetTargets(work);
   const targetIndex = targets.findIndex(({ id }) => id === targetStage);
   if (targetIndex < 0) throw new WorkflowError('当前工作项不能重置到所选阶段');
-  const affectedStages = targets.slice(targetIndex).map(({ id }) => id);
+  // 重置定稿会清空本轮执行证据，预览必须同时告知用户实际会重新进入 V3 验证。
+  const affectedStages = targets.slice(targetStage === 'V4' ? targetIndex - 1 : targetIndex).map(({ id }) => id);
   if (isGameProject(work)) {
     return { nextWork: planGameProjectReturn(work, STAGES.indexOf(targetStage) + 1, reason.trim()), affectedStages };
   }
@@ -53,7 +54,7 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason,
       resetProductStages: affectedStages, reason: reason.trim() });
     return { nextWork, affectedStages };
   }
-  const scope = hud ? 'hud:' + targetStage : work.visual ? `visual:${targetStage}` : `stage:${targetStage}`;
+  const scope = hud ? 'hud:' + targetStage : work.visual || work.moduleStage ? `visual:${targetStage}` : `stage:${targetStage}`;
   const plan = planReturn({ repo, workItem: workItemPath, work, from: work.globalState,
     args: { reason: reason.trim(), 'affected-scope': scope } });
   return { ...plan, affectedStages };

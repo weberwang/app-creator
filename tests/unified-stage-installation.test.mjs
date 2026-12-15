@@ -14,6 +14,7 @@ for (const stack of STACKS) test(`${stack} 单栈安装保留功能集成及对�
   installSkills({ projectRoot: project, stacks: [stack] });
   const skills = join(project, '.agents', 'skills');
   const shared = [
+    'app-domain-toolkit/scripts/visual/module-contract.mjs',
     'app-experience-review/SKILL.md',
     'app-experience-review/agents/openai.yaml',
     'app-diagnosing-bugs/SKILL.md',
@@ -73,7 +74,7 @@ for (const stack of STACKS) test(`${stack} 单栈安装保留功能集成及对�
     const domain = join(skills, `${stack}-domain-contracts`, 'scripts');
     const prerequisites = await import(pathToFileURL(join(domain, 'visual-stage-prerequisites.mjs')).href);
     const reviews = await import(pathToFileURL(join(domain, 'visual-confirmation-reuse-gates.mjs')).href);
-    assert.deepEqual(prerequisites.VISUAL_STAGE_IDS, ['V1', 'V2', 'V3', 'V4', 'V5']);
+    assert.deepEqual(prerequisites.VISUAL_STAGE_IDS, ['V1', 'V2', 'V3', 'V4']);
     assert.equal(typeof reviews.validateVisualConfirmationGate, 'function');
   }
   const workSchema = JSON.parse(readFileSync(join(skills, 'app-workflow-control/schemas/work-item.schema.json'), 'utf8'));

@@ -221,7 +221,7 @@ test('已提交的标签再次提交时读取相同正式决定', async (t) => {
   await assert.rejects(saveWorkshopReviewTab({ token: panel.token, id, operation: 'clear' }), /已经提交/);
 });
 
-test('V3 拆解保留编号草稿，已移除的材料页签不参与保存或提交', async (t) => {
+test('V2 拆解保留编号草稿，已移除的材料页签不参与保存或提交', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'workshop-v3-tabs-'));
   const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
   process.env.WORKSHOP_REVIEW_TABS_DIR = root;
@@ -234,7 +234,7 @@ test('V3 拆解保留编号草稿，已移除的材料页签不参与保存或�
   const snapshot = { decision: 'PENDING', kind: 'decomposition', items: [
     { id: 'decomposition-diagram', title: '编号图' }, { id: 'approved-v2-source', title: '设计原图' },
   ], v3: { elements: [{ id: 'gear', title: '设置' }] } };
-  const context = ['test-project', 'show_v3_decomposition_review', { workItemPath: 'module.json' }];
+  const context = ['test-project', 'show_production_decomposition_review', { workItemPath: 'module.json' }];
   const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
   const gear = { id: 'gear', label: '设置', operation: 'delete', change: { id: 'gear', action: 'delete' } };
   await mkdir(join(root, 'drafts'));
@@ -414,7 +414,7 @@ test('共用草图的状态差异独立保存，重开恢复且修订后不沿�
     else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
     await rm(root, { recursive: true, force: true });
   });
-  const context = ['test-project', 'show_v2_sketch_review', { planPath: 'display.json' }];
+  const context = ['test-project', 'show_production_sketch_review', { planPath: 'display.json' }];
   const token = 'g'.repeat(32);
   const variant = { stateId: 'match:loading', state: '加载中', difference: '开始按钮显示进度' };
   const sketch = { id: 'hall:main', name: '大厅', stateId: 'ready', state: '待机', variants: [variant] };
@@ -462,7 +462,7 @@ test('草图数字标签在服务器持久化并保持原状态草稿', async (t
   assert.deepEqual(sketchLabels.map(({ id, common, number, targets }) => [id, common, number, targets.length]),
     [['sketch-label:ready:1', true, 1, 2], ['sketch-label:open:2', false, 2, 1]]);
   const token = 'z'.repeat(32);
-  const context = ['test-project', 'show_v2_sketch_review', { planPath: 'display.json' }];
+  const context = ['test-project', 'show_production_sketch_review', { planPath: 'display.json' }];
   const old = { sketches, token, decision: 'PENDING' };
   await attachWorkshopReviewTabs(old, context);
   await saveWorkshopReviewTab({ token, id: 'ready', operation: 'edit', description: '局前说明' });

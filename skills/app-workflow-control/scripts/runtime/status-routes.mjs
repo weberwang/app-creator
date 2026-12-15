@@ -22,7 +22,7 @@ function getSceneWorkflowPath(repo) {
 /** 只在当前栈安装了相应能力时给出阶段阅读入口，不改变工作项门禁。 */
 export function inspectStatusRoutes(repo, work) {
   if (work.stageId !== 'scene-production' || work.workItemType !== 'SCENE'
-    || work.visual?.designRoute !== 'world-3d' || !/^V[1-5]$/.test(work.visual?.stage ?? '')
+    || work.visual?.designRoute !== 'world-3d' || !/^V[1-4]$/.test(work.visual?.stage ?? '')
     || ['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState)) return {};
 
   const profile = loadProfile(repo, work.stack);

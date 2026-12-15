@@ -1,6 +1,6 @@
 # 布局执行计划
 
-V5 在实例化 DOM/HUD 布局前，必须从已确认的业务节点和 `ui_layout` 推导每个属性的唯一控制者。`layout_execution` 是可重复计算的派生结果，不是第二份可手工编辑的布局合同；不得从 PNG、演示 JSON 或目标 bounds 推断运行计划。
+V3 在实例化 DOM/HUD 布局前，必须从已确认的业务节点和 `ui_layout` 推导每个属性的唯一控制者。`layout_execution` 是可重复计算的派生结果，不是第二份可手工编辑的布局合同；不得从 PNG、演示 JSON 或目标 bounds 推断运行计划。
 
 ## 驱动声明
 
@@ -20,7 +20,7 @@ V5 在实例化 DOM/HUD 布局前，必须从已确认的业务节点和 `ui_lay
 
 `ANIMATION` 要求 `layout_owner=EXTERNAL`，并填写 `ui_layout.position_behavior`：`kind` 为 `drag|pointer-follow|world-follow|transition`，`reason`、`trigger`、`restore_rule` 明确用途及交接，`properties` 只含当前节点的 `x/y` 且非空无重复，`restore_driver` 为 `DOM_LAYOUT|SHARED`。行为期间维持唯一位置写入者；该记录不能授权普通静态坐标或改变其他节点、尺寸。
 
-V5 活动 DOM 节点的 `component_snapshot.dom_layout` 保留实际计算样式：`parent_id`、`position`、`parent_display`；绝对/固定 CSS 定位还须记录实际 `containing_block_id` 及 `inset.left/right/top/bottom`。双轴至少各有一个实际非 auto 的有限 px/% 边距，包含块与本节点的真实布局父级一致。自然流、Flex/Grid 由真实父容器排布。采样从同一节点的 `getComputedStyle`、真实 DOM 父级和包含块取得，不能按计划回填；原生机制记录与实际矩形仍按各自合同核对。数据一致性不认证采集来源，也不等同完整 CSS 求解或全部视口运行通过。
+V3 活动 DOM 节点的 `component_snapshot.dom_layout` 保留实际计算样式：`parent_id`、`position`、`parent_display`；绝对/固定 CSS 定位还须记录实际 `containing_block_id` 及 `inset.left/right/top/bottom`。双轴至少各有一个实际非 auto 的有限 px/% 边距，包含块与本节点的真实布局父级一致。自然流、Flex/Grid 由真实父容器排布。采样从同一节点的 `getComputedStyle`、真实 DOM 父级和包含块取得，不能按计划回填；原生机制记录与实际矩形仍按各自合同核对。数据一致性不认证采集来源，也不等同完整 CSS 求解或全部视口运行通过。
 
 实际 DOM 固定边距沿用本栈中心采样的 `0.5 logical-px` 量化预算，容纳原生小数布局读数；Canvas HUD 保留其原有数值精度。该预算不适用于其他引擎，也不授权修改停靠方向或设计间距。
 

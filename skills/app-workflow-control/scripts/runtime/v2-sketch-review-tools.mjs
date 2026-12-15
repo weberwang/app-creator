@@ -18,9 +18,9 @@ import { loadWork } from './workflow.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
 import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
 
-export const SHOW_V2_SKETCH_REVIEW = 'show_v2_sketch_review';
+export const SHOW_V2_SKETCH_REVIEW = 'show_production_sketch_review';
 export const V2_SKETCH_REVIEW_UI = { resourceUri: workshopResourceUri('v2-sketch-review.html') };
-const SUBMIT = 'submit_v2_sketch_review';
+const SUBMIT = 'submit_production_sketch_review';
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 
 /** 展示工具登记待审草图，决定工具只由卡片的用户操作触发。 */
@@ -28,7 +28,7 @@ export const v2SketchReviewTools = [
   {
     name: SHOW_V2_SKETCH_REVIEW,
     title: '展示 V2 草图审阅',
-    description: '只从冻结的 V1 模块方案推导 V2 状态草图，禁止设计稿输入。AI 默认按布局分组，主状态绑定 stateId，共用状态写入 variants（stateId、state、difference）。覆盖全部状态，多状态同批确认。',
+    description: '只从冻结的 V1 模块方案推导 V2 状态草图，禁止设计稿输入。AI 默认按布局分组，主状态绑定 stateId，共用状态写入 variants（stateId、state、difference）。仅在用户希望编辑时打开，不阻断生产。',
     inputSchema: {
       type: 'object', required: ['workItemPath', 'planPath'], additionalProperties: false,
       properties: {

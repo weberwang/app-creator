@@ -37,16 +37,29 @@ async function fixture(edge = "glow", alphas = [0, 80, 200, 255]) {
     await writeFile(join(root, `${mode}.png`), preview);
     generation.transparency_preview[mode] = { file: `${mode}.png`, sha256: `sha256:${createHash("sha256").update(preview).digest("hex")}`, background_color: color };
   }
-  return { root, generation, expected, options: { checkFiles: true, projectRoot: root, stage: "V4" } };
+  return { root, generation, expected, options: { checkFiles: true, projectRoot: root, stage: "ASSETS" } };
 }
 
 for (const edge of ["hard-edge", "semi-transparent", "glow"]) {
-  test(`${edge} 真实 Alpha 和同候选深浅底可进入生产但等待视觉验收`, async () => {
+  test(`${edge} 真实 Alpha 和同候选深浅底允许 V3 待审，V4 核对人工验收`, async () => {
     const item = await fixture(edge);
     try {
       assert.deepEqual(validateTransparencyRoute(item.generation, item.expected, item.options), []);
       assert.deepEqual(validateTransparencyPreview(item.generation, item.expected, item.options), []);
-      assert(validateTransparencyPreview(item.generation, item.expected, { ...item.options, stage: "V5" }).some((error) => error.includes("视觉验收")));
+      const runtime = { ...item.options, stage: "V3" };
+      const final = { ...item.options, stage: "V4" };
+      assert.deepEqual(validateTransparencyPreview(item.generation, item.expected, runtime), []);
+      assert.equal(item.generation.transparency_preview.inspection.status, "pending");
+      assert(validateTransparencyPreview(item.generation, item.expected, final).some((error) => error.includes("视觉验收")));
+      // 声称已通过时必须有检查依据；V3 也会拒绝不完整的人工记录。
+      item.generation.transparency_preview.inspection = { status: "passed" };
+      for (const options of [runtime, final]) {
+        assert(validateTransparencyPreview(item.generation, item.expected, options).some(error => error.includes("检查证据")));
+      }
+      item.generation.transparency_preview.inspection = { status: "passed", evidence: "本地测试的人工审阅记录",
+        checks: { subject_integrity: "passed", background_residue: "passed", color_fringe: "passed",
+          semi_transparency: edge === "hard-edge" ? "not-applicable" : "passed" } };
+      assert.deepEqual(validateTransparencyPreview(item.generation, item.expected, final), []);
     } finally { await rm(item.root, { recursive: true, force: true }); }
   });
 }

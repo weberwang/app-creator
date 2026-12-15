@@ -58,7 +58,11 @@
   /** 选择和文字意见既可来自整条记录，也可来自某一步事件。 */
   function appendDecision(node, record) {
     if (record.selectedId) node.append(element('p', '已选 ' + record.selectedId));
-    if (record.feedback) node.append(element('p', record.feedback, 'history-text'));
+    if (record.feedback) {
+      const text = element('div', record.feedback, 'history-text');
+      window.workshopReviewVisual?.compact(text, '查看审阅意见');
+      node.append(text);
+    }
     if (record.changes) node.append(disclosure('查看修改项', record.changes));
   }
 
@@ -75,23 +79,49 @@
     return fields;
   }
 
-  /** 整体说明和条目正文优先展示，复杂结构可以展开查看归档的全部字段。 */
-  function renderContent(container, record) {
+  /** 从本次归档正文读取业务事实，绝不借用新稿或项目当前的实体与图片。 */
+  function historyEvidence(record) {
+    const content = record.content || {};
+    const visual = element('div', undefined, 'workshop-review-evidence');
+    const text = typeof content === 'string' ? content : content.conceptText || content.reviewText
+      || content.designSummary || content.reviewOverview || content.noDataReason || content.description || content.summary;
+    const source = [content.items, content.entities, content.globalEntities, content.entity?.fields, content.options,
+      content.v3?.elements, content.sketches, content.animation?.frames, content.presets, content.checkedFlows]
+      .find((rows) => Array.isArray(rows) && rows.length);
+    const items = source?.map((item) => typeof item === 'string' ? item : {
+      title: item?.title || item?.label || item?.name, description: item?.description || item?.meaning || item?.role,
+      children: (Array.isArray(item?.fields) ? item.fields : Array.isArray(item?.children) ? item.children : [])
+        .map((entry) => entry?.title || entry?.name || entry?.label),
+    });
+    window.workshopReviewVisual?.render(visual, { title: record.title, kind: '归档', text, items });
+    if (visual.hidden) {
+      // 材料不完整时仅关联可核验的附件、真实决定和状态，不补造原设计。
+      const facts = (Array.isArray(record.assets) ? record.assets : []).map((row) => row.title).filter(Boolean);
+      if (record.selectedId) facts.push({ title: '已选方案', description: record.selectedId });
+      facts.push({ title: stateLabels[record.status] || '归档记录', description: record.workItemTitle || timestamp(record.createdAt) });
+      window.workshopReviewVisual?.render(visual, { title: record.title, kind: '记录范围', items: facts });
+    }
+    return { visual, text };
+  }
+
+  /** 长文字段保持可查，折叠原文不影响原型源码和媒体的独立查看。 */
+  function renderContent(container, record, text) {
     const content = record.content;
     if (record.notice || record.incomplete || !content) {
       container.append(element('p', record.notice || '原始材料未完整归档，仅展示可核实的记录。', 'workshop-muted'));
     }
     if (!content) return;
-    const text = typeof content === 'string' ? content : content.conceptText || content.reviewText
-      || content.designSummary || content.reviewOverview || content.description || content.summary;
-    if (typeof text === 'string') {
-      container.append(element('h4', '送审内容'), element('p', text, 'history-text'));
+    const full = element('div');
+    if (typeof text === 'string') full.append(element('h4', '送审内容'), element('p', text, 'history-text'));
+    for (const item of Array.isArray(content.items) ? content.items : []) {
+      if (item?.title) full.append(element('h4', item.title));
+      if (item?.description) full.append(element('p', item.description, 'history-text'));
+    }
+    if (full.childElementCount) {
+      window.workshopReviewVisual?.compact(full, '查看送审原文', { force: true });
+      container.append(full);
     }
     if (typeof content !== 'object') return;
-    for (const item of Array.isArray(content.items) ? content.items : []) {
-      if (item?.title) container.append(element('h4', item.title));
-      if (item?.description) container.append(element('p', item.description, 'history-text'));
-    }
     if (content.prototypeHtml) container.append(disclosure('查看原型源码', content.prototypeHtml));
     for (const note of Array.isArray(content.unavailable) ? content.unavailable : []) {
       container.append(element('p', note, 'workshop-muted'));
@@ -220,46 +250,57 @@
       }
     }
 
-    /** 音视频与图片只在点选后传输，快速切换附件时只保留最后一次请求。 */
-    function renderAssets(container, record, seq) {
+    /** 点开记录后仅取首张归档图片；模型、音视频与其他图片仍由用户点选，切换后拒绝旧响应。 */
+    function renderAssets(container, record, seq, visual) {
       const choices = element('div', undefined, 'history-toolbar');
       const preview = element('div', undefined, 'history-media');
       let request = 0;
+      let firstImage;
+
+      /** 图片解码失败或媒体格式不符时，保留同一份归档的结构图和重试入口。 */
+      async function select(asset) {
+        const pending = ++request;
+        stopPreview();
+        visual.hidden = false;
+        preview.replaceChildren(element('p', '正在读取附件…', 'workshop-muted'));
+        try {
+          const { dataUrl } = await read({ recordId: record.id, assetId: asset.id });
+          if (seq !== version || pending !== request) return;
+          player = mediaNode(asset, dataUrl);
+          player.addEventListener('error', () => {
+            if (seq !== version || pending !== request) return;
+            visual.hidden = false;
+            preview.replaceChildren(element('p', '附件无法解码。'));
+          });
+          preview.replaceChildren(player);
+          if (asset.mimeType.startsWith('image/')) visual.hidden = true;
+          if (asset.mimeType === 'model/gltf-binary') {
+            if (!window.createV4ModelViewer) throw new Error('模型预览组件不可用。');
+            viewer = window.createV4ModelViewer(player);
+            await viewer.load(dataUrl.split(',')[1]);
+          }
+        } catch (error) {
+          if (seq === version && pending === request) {
+            stopPreview();
+            visual.hidden = false;
+            preview.replaceChildren(element('p', error.message || '读取附件失败。'));
+          }
+        }
+      }
       for (const asset of record.assets) {
         if (!mediaTypes.test(asset.mimeType)) {
           choices.append(element('span', asset.title + '（暂不支持预览）', 'workshop-muted'));
           continue;
         }
-        choices.append(action(asset.title || '查看附件', async () => {
-          const pending = ++request;
-          stopPreview();
-          preview.replaceChildren(element('p', '正在读取附件…', 'workshop-muted'));
-          try {
-            const { dataUrl } = await read({ recordId: record.id, assetId: asset.id });
-            if (seq !== version || pending !== request) return;
-            player = mediaNode(asset, dataUrl);
-            player.addEventListener('error', () => {
-              if (seq === version && pending === request) preview.replaceChildren(element('p', '附件无法解码。'));
-            });
-            preview.replaceChildren(player);
-            if (asset.mimeType === 'model/gltf-binary') {
-              if (!window.createV4ModelViewer) throw new Error('模型预览组件不可用。');
-              viewer = window.createV4ModelViewer(player);
-              await viewer.load(dataUrl.split(',')[1]);
-            }
-          } catch (error) {
-            if (seq === version && pending === request) {
-              stopPreview();
-              preview.replaceChildren(element('p', error.message || '读取附件失败。'));
-            }
-          }
-        }));
+        if (asset.mimeType.startsWith('image/')) firstImage ||= asset;
+        choices.append(action(asset.title || '查看附件', () => select(asset)));
       }
-      container.append(element('h4', '归档附件'), choices, preview);
+      container.append(preview, element('h4', '归档附件'), choices);
+      if (firstImage) void select(firstImage);
     }
 
     /** 可从当前稿件直达该版本，关闭及返回列表都不改变送审状态。 */
-    async function open(recordId, owner) {
+    async function open(recordId, owner, origin) {
       // 从当前卡直接打开另一范围的记录时，返回列表也应看到该范围的记录。
       if (scope && owner && (owner === '@project') !== (scope.value === '@project')) {
         scope.value = owner === '@project' ? '@project' : '';
@@ -271,8 +312,20 @@
       panel.open = true;
       filters.hidden = true;
       notice.textContent = '正在读取审阅记录…';
-      const back = action('返回记录列表', () => list(offset));
-      body.append(back);
+      const bar = element('nav', undefined, 'workshop-review-bar');
+      bar.setAttribute('aria-label', '归档导航');
+      const records = action('返回记录列表', () => list(offset));
+      const back = origin ? action(origin.label, () => {
+        // 关闭只读回看，返回进入前的选中项，不刷新送审数据或改写任何决定。
+        panel.open = false;
+        dispose();
+        origin.button.focus?.({ preventScroll: true });
+        origin.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }) : records;
+      back.className = 'workshop-review-back';
+      bar.append(back);
+      if (origin) bar.append(records);
+      body.append(bar);
       panel.scrollIntoView?.({ block: 'nearest' });
       back.focus?.({ preventScroll: true });
       try {
@@ -280,11 +333,12 @@
         if (seq !== version) return;
         if (!record || record.id !== recordId) throw new Error('返回的审阅版本不匹配。');
         notice.textContent = '只读回看';
-        const detail = element('article', undefined, 'history-detail');
-        detail.append(heading(record));
+        const detail = element('article', undefined, 'history-detail workshop-review-surface');
+        const { visual, text } = historyEvidence(record);
+        detail.append(heading(record), visual);
+        if (Array.isArray(record.assets) && record.assets.length) renderAssets(detail, record, seq, visual);
         appendDecision(detail, record);
-        renderContent(detail, record);
-        if (Array.isArray(record.assets) && record.assets.length) renderAssets(detail, record, seq);
+        renderContent(detail, record, text);
         if (Array.isArray(record.events) && record.events.length) {
           const events = element('ol');
           for (const event of record.events) {
@@ -293,13 +347,16 @@
             appendDecision(item, event);
             events.append(item);
           }
-          detail.append(element('h4', '状态变更'), events);
+          const timeline = element('div');
+          timeline.append(element('h4', '状态变更'), events);
+          window.workshopReviewVisual?.compact(timeline, '查看状态变更');
+          detail.append(timeline);
         }
         body.append(detail);
       } catch (error) {
         if (seq !== version) return;
         notice.textContent = error.message || '读取记录失败。';
-        body.append(action('重试', () => open(recordId)));
+        body.append(action('重试', () => open(recordId, owner, origin)));
       }
     }
 

@@ -75,7 +75,7 @@ export function validateArtBrief(brief) {
   return errors;
 }
 
-/** 检查 V5 人工美术验收与当前工作项、候选及真实动态文件绑定。 */
+/** 检查 V3 人工美术验收与当前工作项、候选及真实动态文件绑定。 */
 export function validateArtExperienceAcceptance(acceptance, work, repo, target) {
   const errors = [];
   if (!shape(acceptance, ['schemaVersion', 'workItemId', 'candidateId', 'candidateVersion', 'sceneId', 'displayLayerId', 'artBriefRef', 'qualityResults', 'scenarios', 'confirmedBy', 'confirmedAt', 'userMessageRef', 'userText'], 'artExperienceAcceptance', errors)) return errors;
@@ -149,7 +149,7 @@ export function validatePublicArtExperience(repo, work, target, manifest = undef
     try { readArtEvidenceFile(repo, manifestPath); } catch { throw new WorkflowError('Evidence Manifest 路径不能经过链接'); }
   }
   const source = manifest ?? readJson(repo, work.evidenceRef?.path, 'Evidence Manifest');
-  if (source.workItemId !== work.workItemId || source.stack !== work.stack || source.visualStage !== 'V5' || !Array.isArray(source.items)) throw new WorkflowError('公共美术证据清单工作项、技术栈或阶段错绑');
+  if (source.workItemId !== work.workItemId || source.stack !== work.stack || source.visualStage !== 'V3' || !Array.isArray(source.items)) throw new WorkflowError('公共美术证据清单工作项、技术栈或阶段错绑');
   if (work.implementationPackageRef?.path && source.implementationPackageRef !== work.implementationPackageRef.path) throw new WorkflowError('公共美术证据清单实施包错绑');
   const targetId = work.workItemType === 'SCENE' ? target.targetId : undefined;
   const artItems = source.items.filter((item) => item?.category === 'art-experience-acceptance');

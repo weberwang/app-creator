@@ -3,7 +3,7 @@
  *
  * 资源生产合同只能说明“文件如何产出”，不能说明资源在正式 Scene 中
  * 应该呈现成什么画面。本模块把冻结效果图的构图、区域事实、运行时事实
- * 和比较证据收敛成独立的机器门，供 V2-V5 入口共享。
+ * 和比较证据收敛成独立的机器门，供 V2-V4 入口共享。
  */
 
 import { validateVisualPostApprovalReviewFields } from "./visual-human-review-contract.mjs";
@@ -56,7 +56,7 @@ function requiredString(value, names, label, errors, context = {}) {
     const stage = context.stage ?? "V2";
     const contract = context.contract ?? value;
     const region = context.region ?? value;
-    const returnStage = context.returnStage ?? (stage === "V2" || stage === "V3" ? "V2/PROPOSAL" : stage);
+    const returnStage = context.returnStage ?? (stage === "V2" || stage === "LAYOUT" ? "V2/PROPOSAL" : stage);
     errors.push(contractError(stage, contract, region, `${label} 缺失`, {
       missing: context.missing ?? label,
       expected: context.expected ?? "冻结场景合同字段中的非空字符串",
@@ -88,8 +88,8 @@ function contractError(stage, contract, region, message, details = {}) {
   const missing = details.missing ? ` 缺失视觉事实=${details.missing}` : "";
   const expected = details.expected ?? "完整冻结场景合同与对应证据";
   const actual = details.actual ?? "missing";
-  const returnStage = details.returnStage ?? (stage === "V2" || stage === "V3" ? "V2/PROPOSAL" : stage);
-  const rootCause = details.rootCause ?? (returnStage === "V2/PROPOSAL" ? "方案缺失" : stage === "V4" ? "执行问题" : stage === "V5" || stage === "VALIDATING" ? "验收问题" : "方案缺失");
+  const returnStage = details.returnStage ?? (stage === "V2" || stage === "LAYOUT" ? "V2/PROPOSAL" : stage);
+  const rootCause = details.rootCause ?? (returnStage === "V2/PROPOSAL" ? "方案缺失" : stage === "ASSETS" ? "执行问题" : stage === "V3" || stage === "VALIDATING" ? "验收问题" : "方案缺失");
   return `[${stage}] scene/state=${scene}/${state} annotation_number=${annotation} region_id=${regionId} 根因=${rootCause} ${message}${missing} 预期证据=${expected} 实际证据=${actual} 应退回阶段=${returnStage}`;
 }
 
@@ -120,16 +120,16 @@ function validateReferenceTechnicalConflicts(contract, stage, errors) {
   });
 }
 
-/** 判断 V3 拆解方案字段是否包含可复核内容。 */
+/** 判断 LAYOUT 拆解方案字段是否包含可复核内容。 */
 function hasEvidenceValue(value) {
   return nonEmptyString(value) || (Array.isArray(value) && value.length > 0) || (isObject(value) && Object.keys(value).length > 0) || typeof value === "boolean";
 }
 
-/** V3 必须提供拆解图、技术 JSON、coverage 和生产方案，缺任一项均退回 V2。 */
-function validateV3StageArtifacts(contract, stage, errors) {
-  // V3 是从冻结图拆出的生产方案门，不再接受旧的 Cocos 候选或方向审批工件。
+/** LAYOUT 必须提供拆解图、技术 JSON、coverage 和生产方案，缺任一项均退回 V2。 */
+function validateLayoutStageArtifacts(contract, stage, errors) {
+  // LAYOUT 是从冻结图拆出的生产方案门，不再接受旧的 Cocos 候选或方向审批工件。
   for (const oldKey of ["v2_scene_candidate", "v2SceneCandidate", "v2_dynamic_sample", "v2DynamicSample", "v2_structured_review", "v2StructuredReview", "visual_human_approval", "visualHumanApproval"]) {
-    if (Object.hasOwn(contract, oldKey)) errors.push(contractError(stage, contract, null, `V3 不再接受旧式工件 ${oldKey}`, { missing: "decomposition_annotation/technical_decomposition/visual_decomposition_confirmation", returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
+    if (Object.hasOwn(contract, oldKey)) errors.push(contractError(stage, contract, null, `LAYOUT 不再接受旧式工件 ${oldKey}`, { missing: "decomposition_annotation/technical_decomposition/visual_decomposition_confirmation", returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
   }
   for (const [names, text] of [
     [["decomposition_annotation", "decompositionAnnotation", "v2_decomposition_annotation", "v2DecompositionAnnotation"], "拆解标注图"],
@@ -140,42 +140,42 @@ function validateV3StageArtifacts(contract, stage, errors) {
     [["coverage_audit", "coverageAudit", "coverage"], "coverage 审计"],
   ]) {
     const value = field(contract, ...names);
-    if (!hasEvidenceValue(value)) errors.push(contractError(stage, contract, null, `V3 还原方案缺少 ${text}`, { missing: names[0], returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
+    if (!hasEvidenceValue(value)) errors.push(contractError(stage, contract, null, `LAYOUT 还原方案缺少 ${text}`, { missing: names[0], returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
   }
   const confirmation = field(contract, "visual_decomposition_confirmation", "visualDecompositionConfirmation", "decomposition_confirmation", "decompositionConfirmation") ?? {};
   const status = field(confirmation, "status", "verdict", "result");
   const mode = field(confirmation, "confirmation_mode", "confirmationMode", "mode");
   if (isObject(confirmation)) {
-    if (!["accepted", "PASS", "passed"].includes(String(status))) errors.push(contractError(stage, contract, null, "V3 拆解确认必须 accepted/PASS", { missing: "visual_decomposition_confirmation.status", returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
-    if (mode !== undefined && mode !== "manual") errors.push(contractError(stage, contract, null, "V3 拆解确认必须来自 manual 用户确认", { missing: "visual_decomposition_confirmation.confirmation_mode=manual", returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
+    if (!["accepted", "PASS", "passed"].includes(String(status))) errors.push(contractError(stage, contract, null, "LAYOUT 拆解确认必须 accepted/PASS", { missing: "visual_decomposition_confirmation.status", returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
+    if (mode !== undefined && mode !== "manual") errors.push(contractError(stage, contract, null, "LAYOUT 拆解确认必须来自 manual 用户确认", { missing: "visual_decomposition_confirmation.confirmation_mode=manual", returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
   }
-  errors.push(...validateVisualPostApprovalReviewFields(contract, { stage: "V3" }));
+  errors.push(...validateVisualPostApprovalReviewFields(contract, { stage: "LAYOUT" }));
 }
 
-/** V3 阶段 B 的最终门：布局图必须以后置生成，并绑定已通过的拆解确认。 */
-function validateV3LayoutStage(contract, targetInfo, stage, errors, requireFinalLayout = true, layoutInfo = {}, options = {}) {
+/** LAYOUT 阶段 B 的最终门：布局图必须以后置生成，并绑定已通过的拆解确认。 */
+function validateLayoutLayoutStage(contract, targetInfo, stage, errors, requireFinalLayout = true, layoutInfo = {}, options = {}) {
   if (!requireFinalLayout) return;
   const decomposition = field(contract, "layout_decomposition", "layoutDecomposition");
   const annotation = decomposition?.layout_annotation ?? decomposition?.layoutAnnotation;
   const layoutSource = decomposition?.layout_source ?? decomposition?.layoutSource;
   const decompositionConfirmation = field(contract, "visual_decomposition_confirmation", "visualDecompositionConfirmation", "decomposition_confirmation", "decompositionConfirmation");
   if (!isObject(annotation)) {
-    errors.push(contractError(stage, contract, decomposition, "V3 缺少后置布局标注图产物；拆解确认后才可生成布局图", { missing: "layout_decomposition.layout_annotation", returnStage: "V3/PROPOSAL", rootCause: "方案缺失" }));
+    errors.push(contractError(stage, contract, decomposition, "LAYOUT 缺少后置布局标注图产物；拆解确认后才可生成布局图", { missing: "layout_decomposition.layout_annotation", returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
   } else {
-    for (const key of ["layout_annotation_file", "layout_annotation_width", "layout_annotation_height", "layout_annotation_schema", "layout_annotation_layout", "layout_nodes_file", "decomposition_confirmation_id", "layout_decision_file", "layout_decision_id", "scene_id", "state_id"]) if (!hasContractField(annotation, [key])) errors.push(contractError(stage, contract, annotation, `V3 布局标注图缺少 ${key}`, { missing: `layout_annotation.${key}`, returnStage: "V3/PROPOSAL", rootCause: "方案缺失" }));
+    for (const key of ["layout_annotation_file", "layout_annotation_width", "layout_annotation_height", "layout_annotation_schema", "layout_annotation_layout", "layout_nodes_file", "decomposition_confirmation_id", "layout_decision_file", "layout_decision_id", "scene_id", "state_id"]) if (!hasContractField(annotation, [key])) errors.push(contractError(stage, contract, annotation, `LAYOUT 布局标注图缺少 ${key}`, { missing: `layout_annotation.${key}`, returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
     // 可选网页及摘要不能以半声明形式绕过身份关联。
-    if ((Object.hasOwn(annotation, "layout_review_file") && (!nonEmptyString(annotation.layout_review_file) || !/\.html?$/i.test(annotation.layout_review_file))) || (!Object.hasOwn(annotation, "layout_review_file") && ["layout_review_sha256", "layout_review_identity_sha256"].some((key) => Object.hasOwn(annotation, key)))) errors.push(contractError(stage, contract, annotation, "布局审阅页字段不完整", { missing: "layout_annotation.layout_review_file", returnStage: "V3/PROPOSAL" }));
-    if (annotation.decomposition_confirmation_id !== decompositionConfirmation?.confirmation_id) errors.push(contractError(stage, contract, annotation, "布局标注图未绑定当前已确认拆解 ID", { missing: "decomposition_confirmation_id", returnStage: "V3/PROPOSAL", rootCause: "方案缺失" }));
-    if (!nonEmptyString(layoutSource?.nodes_file) || annotation.layout_nodes_file !== layoutSource.nodes_file) errors.push(contractError(stage, contract, annotation, "布局标注必须引用唯一 layout_source.nodes_file", { expected: layoutSource?.nodes_file ?? "layout_source.nodes_file", actual: annotation.layout_nodes_file, returnStage: "V3/PROPOSAL", rootCause: "方案缺失" }));
+    if ((Object.hasOwn(annotation, "layout_review_file") && (!nonEmptyString(annotation.layout_review_file) || !/\.html?$/i.test(annotation.layout_review_file))) || (!Object.hasOwn(annotation, "layout_review_file") && ["layout_review_sha256", "layout_review_identity_sha256"].some((key) => Object.hasOwn(annotation, key)))) errors.push(contractError(stage, contract, annotation, "布局审阅页字段不完整", { missing: "layout_annotation.layout_review_file", returnStage: "LAYOUT/PROPOSAL" }));
+    if (annotation.decomposition_confirmation_id !== decompositionConfirmation?.confirmation_id) errors.push(contractError(stage, contract, annotation, "布局标注图未绑定当前已确认拆解 ID", { missing: "decomposition_confirmation_id", returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
+    if (!nonEmptyString(layoutSource?.nodes_file) || annotation.layout_nodes_file !== layoutSource.nodes_file) errors.push(contractError(stage, contract, annotation, "布局标注必须引用唯一 layout_source.nodes_file", { expected: layoutSource?.nodes_file ?? "layout_source.nodes_file", actual: annotation.layout_nodes_file, returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
   }
   if (!isObject(decompositionConfirmation) || !["accepted", "passed", "PASS"].includes(String(field(decompositionConfirmation, "status", "verdict", "result"))) || field(decompositionConfirmation, "confirmation_mode", "confirmationMode", "mode") !== "manual") errors.push(contractError(stage, contract, decompositionConfirmation, "布局阶段前置拆解确认必须是 manual accepted", { missing: "visual_decomposition_confirmation", returnStage: "V2/PROPOSAL", rootCause: "方案缺失" }));
   const layoutConfirmation = decomposition?.layout_annotation_confirmation ?? decomposition?.layoutAnnotationConfirmation;
-  if (isObject(layoutConfirmation) && layoutConfirmation.layout_nodes_file !== layoutSource?.nodes_file) errors.push(contractError(stage, contract, layoutConfirmation, "布局确认必须引用同一个 layout_source.nodes_file", { expected: layoutSource?.nodes_file ?? "layout_source.nodes_file", actual: layoutConfirmation.layout_nodes_file, returnStage: "V3/PROPOSAL", rootCause: "方案缺失" }));
+  if (isObject(layoutConfirmation) && layoutConfirmation.layout_nodes_file !== layoutSource?.nodes_file) errors.push(contractError(stage, contract, layoutConfirmation, "布局确认必须引用同一个 layout_source.nodes_file", { expected: layoutSource?.nodes_file ?? "layout_source.nodes_file", actual: layoutConfirmation.layout_nodes_file, returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
   validateLayoutAnnotationConfirmation(layoutConfirmation, { sceneId: targetInfo?.sceneId, stateId: targetInfo?.stateId, viewport: targetInfo?.viewport, referenceFile: contract?.reference_target?.original_file, proposalFile: decompositionConfirmation?.proposal_file, decompositionConfirmationId: decompositionConfirmation?.confirmation_id, layoutNodes: layoutInfo.nodes, layoutSourceFile: layoutInfo.sourcePath, projectRoot: options.projectRoot, checkFiles: options.forceLayoutSourceFiles === true && options.checkFiles === true }, errors, "layout_decomposition.layout_annotation_confirmation");
   if (isObject(annotation) && isObject(layoutConfirmation)) {
     // 独立布局确认必须逐字段锁定同一最终 PNG，不能只复用上游拆解确认。
-    if (Object.hasOwn(annotation, "layout_review_file") !== Object.hasOwn(layoutConfirmation, "layout_review_file")) errors.push(contractError(stage, contract, layoutConfirmation, "布局审阅页必须在标注与确认中同时声明", { missing: "layout_annotation_confirmation.layout_review_file", returnStage: "V3/PROPOSAL" }));
-    for (const key of ["layout_annotation_file", "layout_annotation_width", "layout_annotation_height", "layout_annotation_schema", "layout_annotation_layout", "layout_review_file", "layout_nodes_file", "decomposition_confirmation_id", "layout_decision_file", "layout_decision_id", "scene_id", "state_id"]) if (annotation[key] !== layoutConfirmation[key]) errors.push(contractError(stage, contract, layoutConfirmation, `布局确认未绑定布局图字段 ${key}`, { missing: `layout_annotation_confirmation.${key}`, returnStage: "V3/PROPOSAL", rootCause: "方案缺失" }));
+    if (Object.hasOwn(annotation, "layout_review_file") !== Object.hasOwn(layoutConfirmation, "layout_review_file")) errors.push(contractError(stage, contract, layoutConfirmation, "布局审阅页必须在标注与确认中同时声明", { missing: "layout_annotation_confirmation.layout_review_file", returnStage: "LAYOUT/PROPOSAL" }));
+    for (const key of ["layout_annotation_file", "layout_annotation_width", "layout_annotation_height", "layout_annotation_schema", "layout_annotation_layout", "layout_review_file", "layout_nodes_file", "decomposition_confirmation_id", "layout_decision_file", "layout_decision_id", "scene_id", "state_id"]) if (annotation[key] !== layoutConfirmation[key]) errors.push(contractError(stage, contract, layoutConfirmation, `布局确认未绑定布局图字段 ${key}`, { missing: `layout_annotation_confirmation.${key}`, returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
   }
 }
 
@@ -329,18 +329,18 @@ function passedCombinationFact(value) {
   return false;
 }
 
-/** 读取 V4 同屏组合中的正式资产、布局、视觉事实和提示词绑定。 */
+/** 读取 ASSETS 同屏组合中的正式资产、布局、视觉事实和提示词绑定。 */
 function validateEffectImageCombinationFacts(contract, preacceptance, stage, errors, manifest = null) {
   const formalAssets = field(preacceptance, "formal_assets", "formalAssets", "formal_asset_ids", "formalAssetIds", "actual_formal_assets", "actualFormalAssets");
-  if (!(Array.isArray(formalAssets) && formalAssets.length > 0 || isObject(formalAssets) && Object.keys(formalAssets).length > 0)) errors.push(contractError(stage, contract, preacceptance, "V4 同屏组合必须使用当前正式资产清单", { missing: "formal_assets", returnStage: "V3/V4", rootCause: "执行问题" }));
+  if (!(Array.isArray(formalAssets) && formalAssets.length > 0 || isObject(formalAssets) && Object.keys(formalAssets).length > 0)) errors.push(contractError(stage, contract, preacceptance, "ASSETS 同屏组合必须使用当前正式资产清单", { missing: "formal_assets", returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
   const currentAssetIds = new Set((Array.isArray(manifest?.assets) ? manifest.assets : []).map((asset) => field(asset, "id", "asset_id", "assetId")).filter(nonEmptyString));
   if (currentAssetIds.size > 0 && Array.isArray(formalAssets)) {
     const declaredAssetIds = formalAssets.map((asset) => isObject(asset) ? field(asset, "id", "asset_id", "assetId") : asset).filter(nonEmptyString);
-    if (declaredAssetIds.length === 0 || declaredAssetIds.some((assetId) => !currentAssetIds.has(assetId))) errors.push(contractError(stage, contract, preacceptance, "V4 同屏组合 formal_assets 未绑定当前正式资产身份", { missing: "formal_assets.current_asset_ids", returnStage: "V3/V4", rootCause: "执行问题" }));
+    if (declaredAssetIds.length === 0 || declaredAssetIds.some((assetId) => !currentAssetIds.has(assetId))) errors.push(contractError(stage, contract, preacceptance, "ASSETS 同屏组合 formal_assets 未绑定当前正式资产身份", { missing: "formal_assets.current_asset_ids", returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
   }
   const formalLayout = field(preacceptance, "formal_layout_structure", "formalLayoutStructure", "formal_layout", "formalLayout", "layout_structure", "layoutStructure")
     ?? field(field(preacceptance, "layout_geometry", "layoutGeometry"), "formal_layout_structure", "formalLayoutStructure", "formal_layout", "formalLayout");
-  if (!(nonEmptyString(formalLayout) || isObject(formalLayout))) errors.push(contractError(stage, contract, preacceptance, "V4 同屏组合必须使用正式布局结构", { missing: "formal_layout_structure", returnStage: "V3/V4", rootCause: "执行问题" }));
+  if (!(nonEmptyString(formalLayout) || isObject(formalLayout))) errors.push(contractError(stage, contract, preacceptance, "ASSETS 同屏组合必须使用正式布局结构", { missing: "formal_layout_structure", returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
 
   const fidelity = field(preacceptance, "visual_fidelity", "visualFidelity", "fidelity_checks", "fidelityChecks", "visual_checks", "visualChecks") ?? {};
   const fidelityNames = [
@@ -348,47 +348,47 @@ function validateEffectImageCombinationFacts(contract, preacceptance, stage, err
   ];
   for (const [names, label] of fidelityNames) {
     const value = field(fidelity, names, names === "icon_semantics" ? "iconSemantics" : names === "full_scene_composition" ? "fullSceneComposition" : names);
-    if (!passedCombinationFact(value)) errors.push(contractError(stage, contract, preacceptance, `V4 同屏组合缺少${label}未偏离冻结目标的确定性事实`, { missing: `visual_fidelity.${names}`, returnStage: "V3/V4", rootCause: "执行问题" }));
+    if (!passedCombinationFact(value)) errors.push(contractError(stage, contract, preacceptance, `ASSETS 同屏组合缺少${label}未偏离冻结目标的确定性事实`, { missing: `visual_fidelity.${names}`, returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
   }
   const redesign = field(preacceptance, "redesign_check", "redesignCheck", "redesign_status", "redesignStatus", "unapproved_redesign", "unapprovedRedesign", "redesign_detected", "redesignDetected");
-  if (redesign === undefined) errors.push(contractError(stage, contract, preacceptance, "V4 同屏组合缺少未经批准重新设计检查", { missing: "redesign_check", returnStage: "V3/V4", rootCause: "执行问题" }));
-  else if (!passedCombinationFact(redesign) && !(isObject(redesign) && redesign.approved === true && nonEmptyString(redesign.change_request_id ?? redesign.changeRequestId))) errors.push(contractError(stage, contract, preacceptance, "V4 同屏组合存在未经批准的重新设计", { missing: "approved_change_request", returnStage: "V3/V4", rootCause: "执行问题" }));
+  if (redesign === undefined) errors.push(contractError(stage, contract, preacceptance, "ASSETS 同屏组合缺少未经批准重新设计检查", { missing: "redesign_check", returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
+  else if (!passedCombinationFact(redesign) && !(isObject(redesign) && redesign.approved === true && nonEmptyString(redesign.change_request_id ?? redesign.changeRequestId))) errors.push(contractError(stage, contract, preacceptance, "ASSETS 同屏组合存在未经批准的重新设计", { missing: "approved_change_request", returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
 
   const coverageRegions = field(contract, "coverage_regions", "coverageRegions", "regions") ?? [];
   const hasImageGeneration = Array.isArray(coverageRegions) && coverageRegions.some((region) => field(region, "production_method", "productionMethod") === "image-generation" || field(region, "image_generation_required", "imageGenerationRequired") === true);
   const binding = field(preacceptance, "prompt_contract_binding", "promptContractBinding", "prompt_contract_audit", "promptContractAudit", "generation_record_bindings", "generationRecordBindings");
   const bindings = Array.isArray(binding) ? binding : isObject(binding) ? [binding] : [];
-  if (hasImageGeneration && bindings.length === 0) errors.push(contractError(stage, contract, preacceptance, "V4 同屏组合缺少提示词合同与实际生成记录绑定", { missing: "prompt_contract_binding", returnStage: "V3/V4", rootCause: "执行问题" }));
+  if (hasImageGeneration && bindings.length === 0) errors.push(contractError(stage, contract, preacceptance, "ASSETS 同屏组合缺少提示词合同与实际生成记录绑定", { missing: "prompt_contract_binding", returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
   const knownRegions = new Set(coverageRegions.map((item) => field(item, "region_id", "regionId", "id")).filter(nonEmptyString));
   for (const [index, item] of bindings.entries()) {
     const record = field(item, "generation_record", "generationRecord", "actual_generation_record", "actualGenerationRecord") ?? item;
     const bindingRecordId = field(item, "record_id", "recordId", "generation_record_id", "generationRecordId") ?? field(record, "record_id", "recordId", "generation_record_id", "generationRecordId");
     const bindingRegion = field(item, "region_id", "regionId", "region_ids", "regionIds") ?? field(record, "region_id", "regionId", "region_ids", "regionIds");
     const hasRegion = Array.isArray(bindingRegion) ? bindingRegion.length > 0 && bindingRegion.every((regionId) => knownRegions.size === 0 || knownRegions.has(regionId)) : nonEmptyString(bindingRegion) && (knownRegions.size === 0 || knownRegions.has(bindingRegion));
-    if (!hasRegion) errors.push(contractError(stage, contract, preacceptance, `提示词合同绑定[${index}] 缺少当前 region ID`, { missing: `prompt_contract_binding[${index}].region_id`, returnStage: "V3/V4", rootCause: "执行问题" }));
-    if (!nonEmptyString(bindingRecordId)) errors.push(contractError(stage, contract, preacceptance, `提示词合同绑定[${index}] 缺少实际 generation_record ID`, { missing: `prompt_contract_binding[${index}].record_id`, returnStage: "V3/V4", rootCause: "执行问题" }));
+    if (!hasRegion) errors.push(contractError(stage, contract, preacceptance, `提示词合同绑定[${index}] 缺少当前 region ID`, { missing: `prompt_contract_binding[${index}].region_id`, returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
+    if (!nonEmptyString(bindingRecordId)) errors.push(contractError(stage, contract, preacceptance, `提示词合同绑定[${index}] 缺少实际 generation_record ID`, { missing: `prompt_contract_binding[${index}].record_id`, returnStage: "LAYOUT/ASSETS", rootCause: "执行问题" }));
   }
 }
 
-/** 验证 V5 同屏组合预验收必须使用正式 Scene 结构。 */
-export function validateSceneCombinationPreacceptance(contract, stage = "V5", options = {}) {
+/** 验证 V3 同屏组合预验收必须使用正式 Scene 结构。 */
+export function validateSceneCombinationPreacceptance(contract, stage = "V3", options = {}) {
   const errors = [];
-  if (String(stage).toUpperCase() !== "V5") {
-    return [contractError(stage, contract, null, "同屏正式 Scene 组合只允许在 V5 运行验收，不属于 V4 资源门", { returnStage: "V5", rootCause: "验收问题" })];
+  if (String(stage).toUpperCase() !== "V3") {
+    return [contractError(stage, contract, null, "同屏正式 Scene 组合只允许在 V3 运行验收，不属于 ASSETS 资源门", { returnStage: "V3", rootCause: "验收问题" })];
   }
   const mode = resolveVisualValidationMode(options, options.manifest, contract);
   validateVisualValidationPolicy(errors, "visual_validation", options, options.manifest, contract);
   const preacceptance = field(contract, "combination_preacceptance", "combinationPreacceptance", "same_screen_preacceptance", "sameScreenPreacceptance");
   if (!isObject(preacceptance)) {
-    errors.push(contractError(stage, contract, null, "缺少同屏组合预验收", { missing: "combination_preacceptance", returnStage: "V3/V4" }));
+    errors.push(contractError(stage, contract, null, "缺少同屏组合预验收", { missing: "combination_preacceptance", returnStage: "LAYOUT/ASSETS" }));
     return errors;
   }
   for (const [names, text] of [[["status", "conclusion"], "status"], [["formal_scene_structure", "formalSceneStructure", "scene_structure", "sceneStructure"], "formal Scene structure"], [["layout_calculation_identity", "layoutCalculationIdentity", "layout_identity", "layoutIdentity"], "layout calculation identity"], [["evidence", "evidence_paths", "evidencePaths"], "组合样片 evidence"]]) {
     const value = field(preacceptance, ...names);
-    if (!(nonEmptyString(value) || (isObject(value) && Object.keys(value).length > 0) || (Array.isArray(value) && value.length > 0))) errors.push(contractError(stage, contract, null, `同屏组合预验收缺少 ${text}`, { missing: text, returnStage: "V3/V4" }));
+    if (!(nonEmptyString(value) || (isObject(value) && Object.keys(value).length > 0) || (Array.isArray(value) && value.length > 0))) errors.push(contractError(stage, contract, null, `同屏组合预验收缺少 ${text}`, { missing: text, returnStage: "LAYOUT/ASSETS" }));
   }
-  if (!['passed', 'PASS'].includes(String(field(preacceptance, "status", "conclusion")))) errors.push(contractError(stage, contract, null, "同屏组合预验收必须通过", { actual: field(preacceptance, "status", "conclusion"), returnStage: "V3/V4" }));
-  if (field(preacceptance, "formal_scene_structure", "formalSceneStructure", "scene_structure", "sceneStructure") === "screenshot" || field(preacceptance, "formal_scene_structure", "formalSceneStructure", "scene_structure", "sceneStructure") === "full-screen-image") errors.push(contractError(stage, contract, null, "禁止使用整屏截图作为正式 Scene 结构", { actual: "screenshot", returnStage: "V3/V4" }));
+  if (!['passed', 'PASS'].includes(String(field(preacceptance, "status", "conclusion")))) errors.push(contractError(stage, contract, null, "同屏组合预验收必须通过", { actual: field(preacceptance, "status", "conclusion"), returnStage: "LAYOUT/ASSETS" }));
+  if (field(preacceptance, "formal_scene_structure", "formalSceneStructure", "scene_structure", "sceneStructure") === "screenshot" || field(preacceptance, "formal_scene_structure", "formalSceneStructure", "scene_structure", "sceneStructure") === "full-screen-image") errors.push(contractError(stage, contract, null, "禁止使用整屏截图作为正式 Scene 结构", { actual: "screenshot", returnStage: "LAYOUT/ASSETS" }));
   const effectImage = isEffectImageContract(contract, options.manifest, options);
   const hasImageGeneration = Array.isArray(field(contract, "coverage_regions", "coverageRegions", "regions"))
     && field(contract, "coverage_regions", "coverageRegions", "regions").some((region) => field(region, "production_method", "productionMethod") === "image-generation" || field(region, "image_generation_required", "imageGenerationRequired") === true);
@@ -400,7 +400,7 @@ export function validateSceneCombinationPreacceptance(contract, stage = "V5", op
     try {
       nodes = resolveSceneV2LayoutSource(contract, options).nodes;
     } catch (error) {
-      errors.push(contractError(stage, contract, null, `V5 同屏组合无法解析唯一 V3 布局源：${error.message}`, { missing: "layout_source.nodes_file", returnStage: "V3/V4", rootCause: "方案缺失" }));
+      errors.push(contractError(stage, contract, null, `V3 同屏组合无法解析唯一 LAYOUT 布局源：${error.message}`, { missing: "layout_source.nodes_file", returnStage: "LAYOUT/ASSETS", rootCause: "方案缺失" }));
     }
     const nodeById = new Map(nodes.map((node) => [field(node, "layout_node_id", "layoutNodeId"), node]).filter(([id]) => nonEmptyString(id)));
     validateLayoutGeometryFacts(contract, preacceptance, stage, errors, { nodes, nodeById }, { visual_validation: { mode } });
@@ -408,10 +408,10 @@ export function validateSceneCombinationPreacceptance(contract, stage = "V5", op
   return errors;
 }
 
-/** 校验 V5 正式 Scene 中的资源显示、组合和运行消费条件。 */
-export function validateSceneAssetUsageContract(region, unit, stage = "V5") {
-  // V4 不存在正式 Scene 消费事实；该合同只在 V5 实际运行验收时生效。
-  if (String(stage).toUpperCase() !== "V5") return [];
+/** 校验 V3 正式 Scene 中的资源显示、组合和运行消费条件。 */
+export function validateSceneAssetUsageContract(region, unit, stage = "V3") {
+  // ASSETS 不存在正式 Scene 消费事实；该合同只在 V3 实际运行验收时生效。
+  if (String(stage).toUpperCase() !== "V3") return [];
   const errors = [];
   if (!isObject(region)) return errors;
   const usage = { ...(isObject(region.scene_asset_usage ?? region.sceneAssetUsage) ? (region.scene_asset_usage ?? region.sceneAssetUsage) : {}), ...(isObject(unit?.scene_asset_usage ?? unit?.sceneAssetUsage) ? (unit.scene_asset_usage ?? unit.sceneAssetUsage) : {}) };
@@ -431,30 +431,30 @@ export function validateSceneAssetUsageContract(region, unit, stage = "V5") {
     const value = field(usage, ...names) ?? field(labelRegion, ...names);
     // 邻接关系可以明确声明为空数组，表示该资源在目标构图中没有必需邻居；未声明仍然失败。
     const valid = Array.isArray(value) ? (value.length > 0 || text === "neighbor relationships") : isObject(value) ? Object.keys(value).length > 0 : nonEmptyString(value) || typeof value === "number" || typeof value === "boolean";
-    if (!valid) errors.push(contractError(stage, labelRegion, labelRegion, `V4 场景资源使用合同缺少 ${text}`, { missing: text, returnStage: "V3/V4" }));
+    if (!valid) errors.push(contractError(stage, labelRegion, labelRegion, `ASSETS 场景资源使用合同缺少 ${text}`, { missing: text, returnStage: "LAYOUT/ASSETS" }));
   }
   const origin = field(usage, "origin", "target_origin", "targetOrigin") ?? field(labelRegion, "origin", "target_origin", "targetOrigin");
   if (origin !== undefined && (!isObject(origin) || !Number.isFinite(origin.x) || !Number.isFinite(origin.y) || origin.x < 0 || origin.x > 1 || origin.y < 0 || origin.y > 1)) {
-    errors.push(contractError(stage, labelRegion, labelRegion, "V4 场景资源 origin 必须是 0..1 范围内的有限数值 x/y", { actual: origin, returnStage: "V3/V4" }));
+    errors.push(contractError(stage, labelRegion, labelRegion, "ASSETS 场景资源 origin 必须是 0..1 范围内的有限数值 x/y", { actual: origin, returnStage: "LAYOUT/ASSETS" }));
   } else if (isObject(origin) && (origin.x !== 0.5 || origin.y !== 0.5)) {
     // 中心锚点是默认规则；非中心坐标必须同时解释例外原因和坐标换算方式，避免资产放置基准含糊。
     if (!nonEmptyString(field(usage, "origin_exception_reason", "originExceptionReason"))) {
-      errors.push(contractError(stage, labelRegion, labelRegion, "V4 场景资源 origin 非中心值必须提供非空 origin_exception_reason", { missing: "origin_exception_reason", returnStage: "V3/V4" }));
+      errors.push(contractError(stage, labelRegion, labelRegion, "ASSETS 场景资源 origin 非中心值必须提供非空 origin_exception_reason", { missing: "origin_exception_reason", returnStage: "LAYOUT/ASSETS" }));
     }
     if (!nonEmptyString(field(usage, "origin_coordinate_conversion", "originCoordinateConversion"))) {
-      errors.push(contractError(stage, labelRegion, labelRegion, "V4 场景资源 origin 非中心值必须提供非空 origin_coordinate_conversion", { missing: "origin_coordinate_conversion", returnStage: "V3/V4" }));
+      errors.push(contractError(stage, labelRegion, labelRegion, "ASSETS 场景资源 origin 非中心值必须提供非空 origin_coordinate_conversion", { missing: "origin_coordinate_conversion", returnStage: "LAYOUT/ASSETS" }));
     }
   }
   return errors;
 }
 
-/** 校验 V3/V4 冻结场景方案，正式运行证据只在 V5 执行。 */
+/** 校验 LAYOUT/ASSETS 冻结场景方案，正式运行证据只在 V3 执行。 */
 export function validateSceneReconstructionContract(contract, manifest = null, options = {}) {
   const stage = options.stage ?? "V2";
   const errors = [];
-  if (!["V2", "V3", "V4", "V5"].includes(String(stage).toUpperCase())) errors.push(contractError(stage, contract, null, "场景视觉合同只接受 V2–V5；V1 功能验证不得冒充视觉目标", { missing: "stage", returnStage: "V2/PROPOSAL" }));
+  if (!["V2", "LAYOUT", "ASSETS", "V3"].includes(String(stage).toUpperCase())) errors.push(contractError(stage, contract, null, "场景视觉合同只接受 V2–V4；V1 功能验证不得冒充视觉目标", { missing: "stage", returnStage: "V2/PROPOSAL" }));
   // 视觉记录必须明确新阶段语义，不能把旧 V2 拆解记录当成目标阶段。
-  if (isObject(manifest) && manifest.visualStageModel !== "function-first-v1") errors.push(contractError(stage, contract, null, "视觉清单必须声明 visualStageModel=function-first-v1", { missing: "visualStageModel", returnStage: "V2/PROPOSAL" }));
+  if (isObject(manifest) && manifest.visualStageModel !== "module-four-phase-v1") errors.push(contractError(stage, contract, null, "视觉清单必须声明 visualStageModel=module-four-phase-v1", { missing: "visualStageModel", returnStage: "V2/PROPOSAL" }));
   // 独立合同允许不传清单；传入清单时必须匹配实际校验阶段。
   if (manifest !== null && (!isObject(manifest) || manifest.visualStage !== stage)) errors.push(contractError(stage, contract, null, "视觉清单 visualStage 必须与校验阶段完全一致", { missing: "visualStage", returnStage: "V2/PROPOSAL" }));
   if (!isObject(contract)) {
@@ -466,18 +466,18 @@ export function validateSceneReconstructionContract(contract, manifest = null, o
   const version = contractVersion(contract);
   if (!nonEmptyString(version)) errors.push(contractError(stage, contract, null, "scene_reconstruction_contract 缺少版本", { missing: "contract_version", returnStage: "V2/PROPOSAL" }));
   const effectImage = isEffectImageContract(contract, manifest, options);
-  // V2 先冻结冲突记录；V3 产物必须在 V3→V4 回对时完整绑定，不能用独立资源计划代替。
+  // V2 先冻结冲突记录；LAYOUT 产物必须在 LAYOUT→ASSETS 回对时完整绑定，不能用独立资源计划代替。
   validateReferenceTechnicalConflicts(contract, stage, errors);
-  if (["V3", "V4", "V5"].includes(String(stage).toUpperCase())) {
-    validateV3StageArtifacts(contract, stage, errors);
-    if (String(stage).toUpperCase() !== "V3") errors.push(...validateVisualPostApprovalReviewFields(manifest ?? contract, { stage }));
+  if (["LAYOUT", "ASSETS", "V3"].includes(String(stage).toUpperCase())) {
+    validateLayoutStageArtifacts(contract, stage, errors);
+    if (String(stage).toUpperCase() !== "LAYOUT") errors.push(...validateVisualPostApprovalReviewFields(manifest ?? contract, { stage }));
   }
   const targetInfo = validateTargetConditions(contract, manifest, stage, errors, effectImage);
-  const requireFinalLayout = options.requireFinalLayout ?? (String(stage).toUpperCase() === "V5" || (String(stage).toUpperCase() === "V3" && (manifest?.visualStageState === "v3-production-planning-complete" || manifest?.visual_stage_state === "v3-production-planning-complete")));
+  const requireFinalLayout = options.requireFinalLayout ?? (String(stage).toUpperCase() === "V3" || (String(stage).toUpperCase() === "LAYOUT" && (manifest?.visualStageState === "layout-ready" || manifest?.visual_stage_state === "layout-ready")));
   // 场景只盘点自身常驻显示层；独立弹窗由调用方按 DISPLAY_LAYER 工作项作用域单独验收。
   const lifecycle = manifest?.effect_image_reconstruction?.lifecycle;
   const normalizedStage = String(stage).toUpperCase();
-  const displayLayerStage = normalizedStage === "V5" ? "V5" : normalizedStage;
+  const displayLayerStage = normalizedStage === "V3" ? "V3" : normalizedStage;
   errors.push(...validateDisplayLayerPlanning(field(contract, "display_layer_planning"), targetInfo, { stage: displayLayerStage, scope: options.displayLayerScope ?? "scene", visual_baseline: manifest?.visual_baseline, reference_target: manifest?.reference_target }));
   const toleranceBlock = field(contract, "predeclared_tolerances", "predeclaredTolerances", "tolerance_set", "toleranceSet", "tolerances");
   const toleranceIds = Array.isArray(toleranceBlock) ? new Set(toleranceBlock.map((item) => item?.id ?? item?.tolerance_id ?? item?.toleranceId).filter(nonEmptyString)) : new Set();
@@ -498,11 +498,11 @@ export function validateSceneReconstructionContract(contract, manifest = null, o
     }
   }
   const layoutInfo = validateLayoutDecomposition(contract, targetInfo, stage, errors, effectImage, { ...options, requireLayout: requireFinalLayout });
-  if (effectImage && ["V3", "V5"].includes(String(stage).toUpperCase())) validateV3LayoutStage(contract, targetInfo, stage, errors, requireFinalLayout, layoutInfo, options);
+  if (effectImage && ["LAYOUT", "V3"].includes(String(stage).toUpperCase())) validateLayoutLayoutStage(contract, targetInfo, stage, errors, requireFinalLayout, layoutInfo, options);
   validateLayoutRegionBindings(regions, layoutInfo, contract, stage, errors, effectImage);
   // 普通路线也读取已有唯一布局源，才能发现明确标记为文字的节点。
   let textLayoutInfo = layoutInfo;
-  if (!effectImage && ['V3', 'V4', 'V5', 'VALIDATING'].includes(String(stage).toUpperCase()) && contract.layout_decomposition?.layout_source) {
+  if (!effectImage && ['LAYOUT', 'ASSETS', 'V3', 'VALIDATING'].includes(String(stage).toUpperCase()) && contract.layout_decomposition?.layout_source) {
     try {
       const source = resolveSceneV2LayoutSource(contract, options, targetInfo);
       textLayoutInfo = { nodes: source.nodes, nodeById: new Map(source.nodes.map((node) => [node.layout_node_id, node])) };
@@ -518,12 +518,12 @@ export function validateSceneReconstructionContract(contract, manifest = null, o
   const responsiveBinding = field(responsive, "layout_contract_binding", "layoutContractBinding", "layout_contract", "layoutContract");
   validateLayoutBindingConsistency(responsiveBinding, layoutInfo.binding, contract, stage, errors, "responsive_contract layout binding", "layout_decomposition binding", effectImage);
   validateRootLayoutIdentity(contract, targetInfo, responsiveBinding, layoutInfo.binding, stage, errors, effectImage);
-  if (["V4", "V5"].includes(String(stage).toUpperCase())) {
+  if (["ASSETS", "V3"].includes(String(stage).toUpperCase())) {
     const lifecycle = field(contract, "status", "lifecycle", "stage_status", "stageStatus");
     if (lifecycle === "proposal-missing" || lifecycle === "missing") errors.push(contractError(stage, contract, null, "还原方案缺失，不能进入生产", { actual: lifecycle, returnStage: "V2/PROPOSAL" }));
   }
-  // 同屏运行组合属于正式验收；V4 只验收正式资源，V5 直接实施与验收正式场景。
-  if (String(stage).toUpperCase() === "V5") errors.push(...validateSceneCombinationPreacceptance(contract, "V5", { ...options, effectImage, manifest, visual_validation: { mode } }));
+  // 同屏运行组合属于正式验收；ASSETS 只验收正式资源，V3 直接实施与验收正式场景。
+  if (String(stage).toUpperCase() === "V3") errors.push(...validateSceneCombinationPreacceptance(contract, "V3", { ...options, effectImage, manifest, visual_validation: { mode } }));
   return errors;
 }
 
@@ -688,12 +688,12 @@ function factBounds(value) {
   return isObject(value.bounds) ? value.bounds : isObject(value.rect) ? value.rect : value;
 }
 
-/** 校验 V5 结构化 fidelity case，禁止只凭资源加载或模糊 tolerance 放行。 */
+/** 校验 V3 结构化 fidelity case，禁止只凭资源加载或模糊 tolerance 放行。 */
 export function validateStructuredFidelityCases(cases, manifest = null, options = {}) {
   const errors = [];
-  const stage = options.stage ?? "V5";
-  if (!(["V5", "VALIDATING"].includes(String(stage).toUpperCase()))) {
-    return [contractError(stage, manifest?.scene_reconstruction_contract, null, "结构化 fidelity 运行验收只允许在 V5/VALIDATING", { returnStage: "V5", rootCause: "验收问题" })];
+  const stage = options.stage ?? "V3";
+  if (!(["V3", "VALIDATING"].includes(String(stage).toUpperCase()))) {
+    return [contractError(stage, manifest?.scene_reconstruction_contract, null, "结构化 fidelity 运行验收只允许在 V3/VALIDATING", { returnStage: "V3", rootCause: "验收问题" })];
   }
   if (!Array.isArray(cases) || cases.length === 0) {
     errors.push(contractError(stage, null, null, "fidelity_cases 必须是非空结构化数组", { missing: "fidelity_cases", returnStage: "VALIDATING" }));
@@ -713,7 +713,7 @@ export function validateStructuredFidelityCases(cases, manifest = null, options 
   for (const [index, item] of cases.entries()) {
     const label = `fidelity_cases[${index}]`;
     if (!isObject(item)) { errors.push(contractError(stage, null, null, `${label} 必须是对象`, { missing: label, returnStage: "VALIDATING" })); continue; }
-    // fidelity case 属于 V5 机器验证事实；V3 拆解确认后不得再挂 human_review 或 reviewer。
+    // fidelity case 属于 V3 机器验证事实；LAYOUT 拆解确认后不得再挂 human_review 或 reviewer。
     errors.push(...validateVisualPostApprovalReviewFields(item, { stage }));
     const targetIdentity = field(item, "target_identity", "targetIdentity") ?? {};
     const candidateIdentity = field(item, "candidate_identity", "candidateIdentity") ?? {};
@@ -819,14 +819,14 @@ export function validateStructuredFidelityCases(cases, manifest = null, options 
   return errors;
 }
 
-/** 对 V5 必须具备的场景合同执行完整门，供 manifest 和实施包共同调用。 */
+/** 对 V3 必须具备的场景合同执行完整门，供 manifest 和实施包共同调用。 */
 export function validateSceneReconstructionGate(manifest, options = {}) {
-  const stage = options.stage ?? "V3";
-  if (String(stage).toUpperCase() === "V4") return [];
-  if (!["V3", "V4", "V5"].includes(String(stage).toUpperCase())) return [contractError(stage, null, null, "场景还原阶段只能为 V3、V4 或 V5", { returnStage: "V3" })];
+  const stage = options.stage ?? "LAYOUT";
+  if (String(stage).toUpperCase() === "ASSETS") return [];
+  if (!["LAYOUT", "ASSETS", "V3"].includes(String(stage).toUpperCase())) return [contractError(stage, null, null, "场景还原阶段只能为 LAYOUT、ASSETS 或 V3", { returnStage: "LAYOUT" })];
   const mode = resolveVisualValidationMode(options, manifest, manifest?.scene_reconstruction_contract);
   const visualValidation = { visual_validation: { mode } };
   const errors = validateSceneReconstructionContract(manifest?.scene_reconstruction_contract, manifest, { ...options, ...visualValidation, stage });
-  if (stage === "V5") errors.push(...validateStructuredFidelityCases(manifest?.fidelity_cases, manifest, { ...options, stage: "V5", ...visualValidation }));
+  if (stage === "V3") errors.push(...validateStructuredFidelityCases(manifest?.fidelity_cases, manifest, { ...options, stage: "V3", ...visualValidation }));
   return errors;
 }

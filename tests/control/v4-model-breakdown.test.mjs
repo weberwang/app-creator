@@ -1,28 +1,41 @@
 import assert from 'node:assert/strict';
-import { unlinkSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { callStage5ReviewTool, listGenericWorkshopReviewResults, reopenStage5Review } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { collectWorld3DReferences, validateWorld3DStage } from '../../skills/app-workflow-control/scripts/runtime/world3d-contract.mjs';
-import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
-import { createSystemCoverage } from './system-coverage-fixture.mjs';
-import { prepareWorld3DStage } from './world3d-completed-fixture.mjs';
-import { attachWorld3DPhase, buildingBreakdown, createWorld3DFixture, syntheticCallbacks } from './world3d-fixture.mjs';
+import { assertBreakdownApproval } from '../../skills/app-workflow-control/scripts/runtime/v4-model-breakdown.mjs';
+import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
-test('V4 使用冻结规格展示拆解、退回单件、重审并绑定实际决定，改图后失效', async (t) => {
-  const { repo, workPath, work, fixture: f } = await prepareWorld3DStage(t, 'V4');
+test('V2 使用冻结规格展示拆解、退回单件、重审并绑定实际决定，改图后失效', async (t) => {
+  const { repo, workPath } = await createFixture({ type: 'SCENE', stack: 'unity', designRoute: 'world-3d' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  work.globalState = 'PROPOSAL';
+  work.visual.stage = 'V2';
+  const modelSpecRef = await frozenReview(repo, await putJson(repo, 'model.json',
+    { modelingRoutes: [{assetId: 'building-a', route: 'blender'}] }));
+  work.visual.domainEvidenceRef = await frozenReview(repo, await putJson(repo, 'domain.json', {
+    workItemId: work.workItemId, objectId: work.visual.objectId, stack: work.stack, stage: 'V2', modelSpecRef }));
+  await putJson(repo, workPath, work);
   const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   t.after(() => {
     if (previous === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
     else process.env.STAGE5_REVIEW_TOKENS_DIR = previous;
   });
-  // 磁盘工作项仍处于刚进入 V4 的状态，卡片只能依赖 V3 归档，不要求先有成品。
-  const draft = buildingBreakdown(f);
+  // 建模前允许先看参考图，限当前规格声明的外部网格。
+  const image = await frozenReview(repo, await put(repo, 'front.png', syntheticDesignPng('参考', 16, 16)));
+  const draft = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V2', kind: 'model-breakdown',
+    reviewId: 'building-a', mode: 'all', title: '建筑主体拆解', items: [
+      { id: 'parts', title: '部件拆解图', image, artifacts: [modelSpecRef], children: [
+        { id: 'body', title: '房体', description: '底面中心为原点。' },
+        { id: 'door', title: '门板', description: '保留门洞。' },
+      ] }, { id: 'views', title: '正面与侧面', image }] };
   const args = { workItemPath: workPath, manifestPath: 'reviews/new-parts.json' };
   /** 每轮保留同一资产标识，按变化后的字节开启新审阅。 */
-  const show = (manifest) => {
-    f.write(args.manifestPath, manifest);
+  const show = async (manifest) => {
+    await putJson(repo, args.manifestPath, manifest);
     return callStage5ReviewTool(repo, 'show_stage5_review', args);
   };
   const [first, view] = draft.items;
@@ -32,7 +45,7 @@ test('V4 使用冻结规格展示拆解、退回单件、重审并绑定实际�
     [{ items: [first] }, /参考视图/],
     [{ items: [{ ...first, image: undefined }, view] }, /拆解图/],
     [{ items: [{ ...first, children: undefined }, view] }, /部件/],
-    [{ items: [{ ...first, artifacts: [] }, view] }, /V3 模型规格/],
+    [{ items: [{ ...first, artifacts: [] }, view] }, /V2 模型规格/],
     [{ items: [{ ...first, children: [first.children[0], first.children[0]] }, view] }, /重复/],
   ]) await assert.rejects(show({ ...draft, ...patch }), expected);
   const opened = await show(draft);
@@ -51,52 +64,13 @@ test('V4 使用冻结规格展示拆解、退回单件、重审并绑定实际�
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: revised.token, decision: 'APPROVED' });
   const result = callStage5ReviewTool(repo, 'read_stage5_review', args);
   assert.equal(result.decision, 'APPROVED');
-  // 验证先审拆解再计划，只有本轮工坊记录允许预先占用证据目录。
-  work.gateStatus.F2 = 'PASS';
-  f.write(workPath, work);
-  const executionUnits = [{ unitId: 'building', owner: 'fixture', paths: ['Assets/Models/building.glb'], acceptanceCommands: ['node --version'] }];
-  const plan = f.write('spec/plan.json', { executionUnits, systemCoverage: createSystemCoverage(repo, work, executionUnits) });
-  const planArgs = { repo, workItem: workPath, planPath: plan.path };
-  const foreign = f.write(`${work.evidenceRoot}/stage5-card-reviews/other.json`, {});
-  await assert.rejects(prepareWorkRecords(planArgs), /拒绝复用/);
-  unlinkSync(join(repo, foreign.path));
-  assert.equal((await prepareWorkRecords(planArgs)).status, 'PASS');
-  f.breakdownDecisionRef = result.decisionRef;
-  attachWorld3DPhase(f, 'V4', work);
-  const review = f.read(work.assetReviewRef);
-  /** 模拟正式资源验收，保持控制器校验真实清单、审阅槽和关联文件。 */
-  const check = (decisionRef) => {
-    review.assets[0].breakdownDecisionRef = decisionRef;
-    work.assetReviewRef = f.write('reviews/current.json', review);
-    validateWorld3DStage(repo, work, 'V4', syntheticCallbacks(f));
-  };
-  assert.throws(() => check(rejected.decisionRef), /主体拆解/);
+  /** 用户选择主动审阅时，已退回的模型意见不能覆盖新版本。 */
+  const check = breakdownDecisionRef => assertBreakdownApproval(repo, work,
+    { assetId: draft.reviewId, breakdownDecisionRef }, modelSpecRef, work.evidenceRoot);
+  assert.throws(() => check(rejected.decisionRef), /主体拆解|变化/);
   check(result.decisionRef);
-  const paths = collectWorld3DReferences(repo, work);
-  for (const path of [args.manifestPath, first.image.path, view.image.path]) assert.ok(paths.includes(path));
-  assert.ok(listGenericWorkshopReviewResults(repo, workPath, work).some((row) => row.kind === draft.kind && row.decision === 'APPROVED'));
-  f.write(view.image.path, '新版本参考视图');
+  assert.ok(listGenericWorkshopReviewResults(repo, workPath, work).some(row => row.kind === draft.kind && row.decision === 'APPROVED'));
+  await writeFile(join(repo, view.image.path), '新版本参考视图');
   assert.throws(() => callStage5ReviewTool(repo, 'read_stage5_review', args), /变化/);
   assert.throws(() => check(result.decisionRef), /变化/);
-});
-
-test('V4 两条新制路线都要求拆解决定，原生和已有模型无需拆解', (t) => {
-  for (const route of ['blender', 'meshy', 'native', 'existing']) {
-    const f = createWorld3DFixture(t, { modelRoute: route });
-    attachWorld3DPhase(f, 'V4');
-    const review = f.read(f.work.assetReviewRef);
-    const asset = review.assets[0];
-    delete asset.breakdownDecisionRef;
-    if (route === 'existing') asset.sourceKind = 'existing';
-    if (route === 'meshy') {
-      const record = f.write('spec/meshy.json', { assetId: asset.assetId, provider: route,
-        originalOutputRef: { path: asset.sourceRef, sha256: asset.sourceSha256 } });
-      Object.assign(asset, { sourceKind: 'ai-generated', generationRecord: record.path, generationRecordSha256: record.sha256 });
-    }
-    f.work.assetReviewRef = f.write('reviews/no-breakdown.json', review);
-    /** 真实模型校验从 V3 的路线判断是否需要拆解。 */
-    const check = () => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f));
-    if (['blender', 'meshy'].includes(route)) assert.throws(check, /主体拆解决定/);
-    else assert.doesNotThrow(check);
-  }
 });

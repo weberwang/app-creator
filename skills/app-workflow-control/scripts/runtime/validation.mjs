@@ -1,7 +1,9 @@
 import { GAME_STACKS, GATES, STACKS, STAGES, VERSION, VISUAL_STAGES, WORK_ITEM_TYPES, WORK_STAGES, TRANSITIONS, workCategory } from './constants.mjs';
 import { readFileSync } from 'node:fs';
-import { repoPath, fileIdentityKey, stackProfileLocation, WorkflowError } from './io.mjs';
+export { pathMatch } from './io.mjs';
+import { pathMatch, repoPath, fileIdentityKey, stackProfileLocation, WorkflowError } from './io.mjs';
 import { assertWorkflowPolicy } from './task-policy.mjs';
+import { readRevisionImpact } from './change-assessment.mjs';
 import { validateProductionScope } from './production-scope.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
 import { validateWorldHudShape } from './world3d-hud.mjs';
@@ -12,6 +14,7 @@ const WORK_FIELDS = new Set([
   'globalState', 'objective', 'allowedPaths', 'forbiddenPaths', 'gateStatus', 'revision',
   'implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'foundationVisualRef', 'foundationDesignPreviewRef', 'globalDataRef',
   'foundationStyleReviewRoot', 'reviewStageRoots',
+  'moduleStage', 'modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'productionGroupsRef', 'moduleRevision', 'moduleRunRef',
   'grillingRef', 'visual', 'visualBaselineRequired', 'evidenceRoot', 'action',
   'returnRecord', 'blockedRecord', 'invalidatedRefs', 'transitionHistory', 'category',
   'workflowMode', 'releaseIntent', 'planningRef', 'integrationPurpose', 'integrationScopeRef', 'integrationEvidenceRef',
@@ -116,7 +119,8 @@ function validateVisual(work) {
   const route = work.visual.designRoute;
   const world3d = route === 'world-3d';
   const gameScene = work.workItemType === 'SCENE' && ['unity', 'cocos', 'phaser', 'threejs', 'roblox'].includes(work.stack);
-  // 世界与纯界面都可能使用 SCENE，必须在功能基线前分类；纯界面继续原图片确认链。
+  // 单独挂到 HUD 的工作项只交付界面。与游戏世界一同交付的 HUD 留在内容场景内分组。
+  if (work.gameMount === 'hud' && route !== 'game-ui') throw new WorkflowError('独立 HUD 须使用 game-ui 路线，世界场景挂到 content');
   if (work.workItemType === 'SCENE' && (!gameScene || !['world-2d', 'world-3d', 'game-ui'].includes(route))) throw new WorkflowError('游戏 SCENE 必须明确 world-2d、world-3d 或 game-ui 设计路线');
   if (!gameScene && route !== undefined && (route !== 'figma-app' || !isFigmaApp(work))) throw new WorkflowError('Figma 设计路线仅用于非游戏 App PAGE/DISPLAY_LAYER；世界和游戏界面路线仅用于游戏 SCENE');
   if (work.visual.designIntent !== undefined && (gameScene ? work.visual.designIntent !== 'implementation' : !isFigmaApp(work) || !['implementation', 'proposal'].includes(work.visual.designIntent))) throw new WorkflowError('designIntent 仅允许 Figma App 的 implementation/proposal 或游戏 SCENE 的 implementation');
@@ -124,8 +128,8 @@ function validateVisual(work) {
     if (!isFigmaApp(work) || !['imagegen', 'figma-direct'].includes(work.visual.designSource?.kind)) throw new WorkflowError('designSource 仅允许 Figma App 的有效设计来源');
     if (work.visual.designSource.kind === 'figma-direct' && (!work.visual.designSource.userMessageRef?.trim() || !work.visual.designSource.scope?.trim())) throw new WorkflowError('其他设计路线必须记录真实用户指令及范围');
   }
-  if (isDesignProposal(work) && (!['V1', 'V2'].includes(work.visual.stage) || ['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASING'].includes(work.globalState))) throw new WorkflowError('仅设计提案不得推进正式实现或冒充 V5 工程完成');
-  if (work.visual.stageModel !== 'function-first-v1') throw new WorkflowError('视觉阶段缺少 function-first-v1 语义标记，旧工作项不能按新阶段解释');
+  if (isDesignProposal(work) && (!['V1', 'V2'].includes(work.visual.stage) || ['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASING'].includes(work.globalState))) throw new WorkflowError('仅设计提案不得推进正式实现或冒充 V3 工程完成');
+  if (work.visual.stageModel !== 'module-four-phase-v1') throw new WorkflowError('视觉阶段缺少 module-four-phase-v1 语义标记，旧工作项不能按新阶段解释');
   requireText(work.visual.objectId, 'visual.objectId');
   requireOneOf(work.visual.stage, VISUAL_STAGES, 'visual.stage');
   if (world3d) {
@@ -133,10 +137,10 @@ function validateVisual(work) {
     if (work.visual.targets !== undefined && (!Array.isArray(work.visual.targets) || work.visual.targets.length)) throw new WorkflowError('world-3d 不能绑定图片目标');
     if (work.visual.reviews !== undefined && (!work.visual.reviews || typeof work.visual.reviews !== 'object' || Array.isArray(work.visual.reviews) || Object.keys(work.visual.reviews).length)) throw new WorkflowError('world-3d 不能绑定图片目标确认');
     if (work.visual.coverageRef !== undefined || work.visual.integrationEvidenceRef !== undefined || work.visual.reuse !== undefined) throw new WorkflowError('world-3d 不能绑定图片覆盖、衔接或复用记录');
-    if (!['V1', 'V2'].includes(work.visual.stage)) requireText(work.visual.candidateId, 'visual.candidateId');
+
   } else if (work.workItemType === 'SCENE') {
     // 场景统一使用目标数组，避免单图字段形成第二份相互冲突的真源。
-    if (!Array.isArray(work.visual.targets) || (!['V1', 'V2'].includes(work.visual.stage) && !work.visual.targets.length)) throw new WorkflowError('SCENE 必须提供目标数组，V3 起至少包含一个视觉目标');
+    if (!Array.isArray(work.visual.targets)) throw new WorkflowError('SCENE 必须提供目标数组');
     if (work.visual.candidateId !== undefined || work.visual.reviews !== undefined || work.assetReviewRef?.path) throw new WorkflowError('SCENE 禁止使用单目标候选、确认或资源评审字段');
     const identities = new Set();
     for (const target of work.visual.targets) {
@@ -155,7 +159,6 @@ function validateVisual(work) {
   if (!work.visual.levelAssemblyRequired && (work.visual.levelAssemblyRef || work.visual.levelAssemblySnapshotRef)) throw new WorkflowError('关卡装配引用必须绑定已声明的关卡装配方案');
   for (const name of ['modulePlanRef', 'displayPlanDraftRef', 'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'moduleRuntimeRef', 'versionDesignSnapshotRef', 'visualResearchRef', 'levelAssemblyRef', 'levelAssemblySnapshotRef']) if (work.visual[name] !== undefined && (!work.visual[name]?.path || !/^[a-f0-9]{64}$/.test(work.visual[name].sha256 ?? ''))) throw new WorkflowError(`${name} 必须绑定路径和 SHA-256`);
   if (work.visual.displayPlanDraftRef && (!Number.isSafeInteger(work.visual.displayPlanDraftRevision) || work.visual.displayPlanDraftRevision < 1)) throw new WorkflowError('V2 当前草图必须绑定登记修订号');
-  if (work.visual.supplementalDecompositionReviews !== undefined && !Array.isArray(work.visual.supplementalDecompositionReviews)) throw new WorkflowError('visual.supplementalDecompositionReviews 必须为数组');
   if (work.visual.sceneDesignRef !== undefined && (route !== 'world-2d' || !work.visual.sceneDesignRef?.path || !/^[a-f0-9]{64}$/.test(work.visual.sceneDesignRef.sha256 ?? ''))) throw new WorkflowError('场景设计引用仅用于 world-2d，且必须绑定路径和 SHA-256');
   if (work.visual.modelBaselineRef !== undefined && (!world3d || !work.visual.modelBaselineRef?.path || !/^[a-f0-9]{64}$/.test(work.visual.modelBaselineRef.sha256 ?? ''))) throw new WorkflowError('模型基线仅用于 world-3d，且必须绑定路径和 SHA-256');
   if (work.visual.modelProductionBasisRef !== undefined && (!world3d || !work.visual.modelProductionBasisRef?.path || !/^[a-f0-9]{64}$/.test(work.visual.modelProductionBasisRef.sha256 ?? ''))) throw new WorkflowError('模型生产基线仅用于 world-3d，且必须绑定路径和 SHA-256');
@@ -168,7 +171,7 @@ function validateVisual(work) {
     requireText(reuse.sourceWorkItemRef?.path, 'visual.reuse.sourceWorkItemRef.path');
     requireOneOf(reuse.impact, ['implementation', 'layout', 'assets', 'target'], 'visual.reuse.impact');
     requireText(reuse.reason, 'visual.reuse.reason');
-    if (!Array.isArray(reuse.inheritedReviews) || new Set(reuse.inheritedReviews).size !== reuse.inheritedReviews.length || reuse.inheritedReviews.some((name) => !['V2', 'V3Decomposition', 'V3Layout'].includes(name))) throw new WorkflowError('visual.reuse.inheritedReviews 只能包含唯一的目标、拆解及布局确认');
+    if (!Array.isArray(reuse.inheritedReviews) || new Set(reuse.inheritedReviews).size !== reuse.inheritedReviews.length || reuse.inheritedReviews.some((name) => !['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'].includes(name))) throw new WorkflowError('visual.reuse.inheritedReviews 只能包含唯一的目标、拆解及布局确认');
     if (reuse.targetIds !== undefined && (work.workItemType !== 'SCENE' || reuse.impact === 'target' || !Array.isArray(reuse.targetIds) || !reuse.targetIds.length || new Set(reuse.targetIds).size !== reuse.targetIds.length || reuse.targetIds.some((id) => typeof id !== 'string' || !id.trim()))) {
       throw new WorkflowError('visual.reuse.targetIds 仅允许场景继承非空、唯一的来源目标');
     }
@@ -253,7 +256,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     // 只允许真实轮次的祖先目录，不能用任意目录替换当前审阅依据。
     for (const [stage, root] of Object.entries(roots)) {
       if (![...VISUAL_STAGES, '4', '6', '7', '8'].includes(stage) || typeof root !== 'string' || !root
-        || !work.evidenceRoot?.startsWith(root) || !/^(?:-V[245]-r\d+|-return-\d+)*$/.test(work.evidenceRoot.slice(root.length))) {
+        || !work.evidenceRoot?.startsWith(root) || !/^(?:-V[23]-r\d+|-return-\d+)*$/.test(work.evidenceRoot.slice(root.length))) {
         throw new WorkflowError('审阅目录必须绑定当前工作项的有效证据轮次');
       }
       if (repo) repoPath(repo, root, '审阅证据目录');
@@ -275,6 +278,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (repo) {
     if (typeof work.evidenceRoot !== 'string') throw new WorkflowError('Work Item.evidenceRoot 必须绑定当前证据目录');
     repoPath(repo, work.evidenceRoot, 'Work Item.evidenceRoot');
+    readRevisionImpact(repo, work);
     if (work.visual?.reuse) repoPath(repo, work.visual.reuse.sourceWorkItemRef.path, '视觉复用来源');
   }
   if (work.action && typeof work.action !== 'object') throw new WorkflowError('Work Item.action 必须为对象');
@@ -289,10 +293,20 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     throw new WorkflowError('Work Item.action.effects 含未知动作类型');
   }
   validateVisual(work);
+  if (work.workflowMode !== undefined) requireOneOf(work.workflowMode, ['standard', 'light'], 'workflowMode');
+  const business = work.workItemType === 'MODULE' && work.workflowMode !== 'light';
+  if (business) requireOneOf(work.moduleStage, VISUAL_STAGES, 'moduleStage');
+  else if (work.moduleStage !== undefined || work.modulePlanRef !== undefined) throw new WorkflowError('仅正式非视觉模块使用 moduleStage 和 modulePlanRef');
+  for (const key of ['modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'productionGroupsRef', 'moduleRunRef']) {
+    const ref = work[key];
+    if (ref === undefined) continue;
+    if (!(business || work.visual) || !ref?.path || !/^[0-9a-f]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(key + ' 需要模块身份、路径及摘要');
+    if (repo) repoPath(repo, ref.path, key);
+  }
   validateWorldHudShape(work, { repo });
   if (work.visual?.reviews !== undefined) {
     for (const [name, ref] of Object.entries(work.visual.reviews)) {
-      requireOneOf(name, ['V2', 'V3Decomposition', 'V3Layout', 'V4', 'V5'], 'visual.reviews key');
+      requireOneOf(name, ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS', 'V3'], 'visual.reviews key');
       if (ref === null) continue;
       if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`visual.reviews.${name} 必须绑定人工记录路径及 SHA-256`);
       if (repo) repoPath(repo, ref.path, `visual.reviews.${name}.path`);
@@ -301,7 +315,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (work.invalidatedRefs !== undefined && (!Array.isArray(work.invalidatedRefs) || work.invalidatedRefs.some((item) => typeof item?.path !== 'string'))) {
     throw new WorkflowError('Work Item.invalidatedRefs 必须由路径引用组成');
   }
-  for (const field of ['implementationPackageRef', 'evidenceRef', 'assetReviewRef', 'globalVisualBaselineRef', 'foundationDesignPreviewRef', 'planningRef']) {
+  for (const field of ['implementationPackageRef', 'evidenceRef', 'assetReviewRef', 'globalVisualBaselineRef', 'foundationDesignPreviewRef', 'planningRef', 'moduleRunRef', 'moduleAcceptanceRef', 'modulePlanDecisionRef', 'productionGroupsRef']) {
     if (work[field]?.path && work.invalidatedRefs?.some((item) => item.path === work[field].path)) {
       throw new WorkflowError(`${field} 重新绑定了 RETURN 已作废引用`);
     }
@@ -326,13 +340,6 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     if (ref?.path && repo) repoPath(repo, ref.path, 'visual 场景证据引用');
     if (ref?.path && work.invalidatedRefs?.some((item) => item.path === ref.path)) throw new WorkflowError('visual 重新绑定了 RETURN 已作废引用');
     if (ref?.path && work.invalidatedRefs?.some((item) => repo ? fileIdentityKey(repo, item.path) === fileIdentityKey(repo, ref.path) : item.path === ref.path)) throw new WorkflowError(`视觉清单重新绑定已作废引用：${ref.path}`);
-  }
-  // 返修已撤销的拆解确认不可借同一个文件路径重新绑定。
-  for (const ref of work.visual?.supplementalDecompositionReviews ?? []) {
-    requireText(ref?.path, 'V3 补充拆解确认路径');
-    if (!/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('V3 补充拆解确认必须绑定 SHA-256');
-    if (repo) repoPath(repo, ref.path, 'V3 补充拆解确认路径');
-    if (work.invalidatedRefs?.some((item) => repo ? fileIdentityKey(repo, item.path) === fileIdentityKey(repo, ref.path) : item.path === ref.path)) throw new WorkflowError(`V3 拆解确认重新绑定已作废引用：${ref.path}`);
   }
   if (work.assetReviewRef && !/^[a-f0-9]{64}$/.test(work.assetReviewRef.sha256 ?? '')) throw new WorkflowError('assetReviewRef 必须绑定 SHA-256');
   if (work.transitionHistory !== undefined && !Array.isArray(work.transitionHistory)) throw new WorkflowError('Work Item.transitionHistory 必须为数组');
@@ -383,28 +390,6 @@ export function assertOwnedPath(repo, work, profile, value) {
   // profile.runtimeRoots 仅作为初始化默认范围；明确授权的其他路径由 Work Item 控制。
   return normalized;
 }
-
-/** 支持目录前缀、精确路径与 glob 星号，不启动 shell 解释器。 */
-export function pathMatch(path, pattern) {
-  const normalized = String(pattern).replaceAll('\\', '/').replace(/\/+$/, '');
-  if (normalized === '**' || normalized === '*') return true;
-  if (!normalized.includes('*')) return path === normalized || path.startsWith(`${normalized}/`);
-  let expressionText = '';
-  for (let index = 0; index < normalized.length; index += 1) {
-    const character = normalized[index];
-    if (character === '*' && normalized[index + 1] === '*') {
-      index += 1;
-      if (normalized[index + 1] === '/') { expressionText += '(?:.*/)?'; index += 1; }
-      else expressionText += '.*';
-    } else if (character === '*') expressionText += '[^/]*';
-    else expressionText += escapeRegex(character);
-  }
-  const expression = new RegExp(`^${expressionText}(?:/.*)?$`);
-  return expression.test(path);
-}
-
-/** 转义用户声明的 glob 片段以免将其解释为正则代码。 */
-function escapeRegex(value) { return value.replace(/[.+?^${}()|[\]\\]/g, '\\$&'); }
 
 /** 判断类型是否需要视觉目标和阶段确认。 */
 export function needsVisual(work) { return ['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(work.workItemType); }

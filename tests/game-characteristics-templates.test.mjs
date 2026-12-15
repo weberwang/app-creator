@@ -78,7 +78,7 @@ for (const [stack, skill] of Object.entries(STACKS)) {
       const licenses = readFileSync(join(docsRoot, 'asset-license-register.md'), 'utf8');
       assert.doesNotMatch([tdd, visual, licenses].join('\n'), /\bV0\b/);
       assert.match(tdd, /阶段 5 在 V1 启动时按需集中做一次 grilling/);
-      assert.match(tdd, /V2–V5 的新增取舍按现有变更或人工确认处理/);
+      assert.match(tdd, /V2–V3 自主推进，重大取舍回到 V1，V4 集中审阅和修改/);
       assert.match(tdd, /阶段 4 回读固定工程入口、显示宿主、配置与接口/);
       assert.match(tdd, /编译、打包及运行检查由后续适用工作承担/);
       assert.doesNotMatch(tdd, /仅有实质用户取舍时停止受影响实现并进入 grilling/);
@@ -97,6 +97,10 @@ for (const [stack, skill] of Object.entries(STACKS)) {
       // 静态 Markdown 可能保留 Windows 换行，统一换行后严格比较模板内容。
       const actual = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
       assert.ok(actual.endsWith(common.GAME_CHARACTERISTICS_TEMPLATE_SECTIONS[name]), `${stack}/${name} 公共表格不一致`);
+      // 公共段落与独立模板即使同时被改写，也要保留从首关制作到后续扩关的验收边界。
+      if (name === 'GDD.md') assert.match(actual, /先制作首关.*全部场景经 V4 人工验收并归档后再分批扩关/);
+      if (name === 'TDD.md') assert.match(actual, /首关的装配入口.*不预制后续关卡/);
+      if (name === 'qa-plan.md') assert.match(actual, /首关试玩.*扩关时再验证跨关解锁/);
       verifyReference(project, path, fragment);
       if (name !== 'GDD.md') verifyReference(project, path, 'regression');
       for (const contentFragment of contentFragments) verifyReference(project, path, contentFragment, 'game-content-playtesting.md');

@@ -26,12 +26,12 @@ function fixture(t, stack) {
   const target = { targetId: 'lobby-ready', candidateId: 'frozen', sceneId: 'Lobby', stateId: 'ready', referenceTarget, reviews: {} };
   const identity = { workItemId: 'lobby', candidateId: 'frozen', sceneId: 'Lobby', stateId: 'ready', referenceTarget };
   const userMessageRef = 'chat:thread/message:reviewed';
-  const reviewRef = target.reviews.V4 = save('review.json', {
-    schemaVersion: '1.0', ...identity, objectId: 'Lobby', targetId: target.targetId, stage: 'V4', purpose: 'imported-assets',
+  const reviewRef = target.reviews.ASSETS = save('review.json', {
+    schemaVersion: '1.0', ...identity, objectId: 'Lobby', targetId: target.targetId, stage: 'ASSETS', purpose: 'imported-assets',
     decision: 'APPROVED', userMessageRef, targetRef: screenshot.path, targetSha256: screenshot.sha256,
   });
   const consent = { schemaVersion: '1.0', stack, targetId: target.targetId, workItemId: 'lobby', candidateId: 'frozen', reviewRef,
-    decision: 'APPROVED', scope: 'verify-v4-original-prompts-and-approved-trial', userMessageRef: 'chat:thread/message:rule' };
+    decision: 'APPROVED', scope: 'verify-asset-original-prompts-and-approved-trial', userMessageRef: 'chat:thread/message:rule' };
   const prompt = '保持完整原稿中的元素';
   const receipt = { assetId: 'backdrop', candidateId: 'frozen', tool: 'image_gen', prompt, actualReferenceInputs: [referenceTarget], rawOutput: raw };
   const receiptRef = save('generation.json', receipt);
@@ -39,19 +39,19 @@ function fixture(t, stack) {
     generation_record: { asset_id: 'backdrop', region_id: 'background', raw_source_file: raw.path,
       full_prompt: prompt, actual_prompt: prompt, prompt, receipt_refs: [receiptRef] } }] };
   const readback = stack === 'cocos' ? { ...identity, labels: { screenshot }, assets: [{ assetId: 'backdrop', source, runtime, meta }] }
-    : { schemaVersion: 'visual-image-readback/1.0', stack, ...identity, targetId: target.targetId, visualStage: 'V4',
+    : { schemaVersion: 'visual-image-readback/1.0', stack, ...identity, targetId: target.targetId, visualStage: 'ASSETS',
       measurementSource: 'runtime-component', screenshotRef: screenshot, assets: [{ assetId: 'backdrop', source, runtime, componentPath: 'Canvas/Backdrop' }] };
   let integration;
   if (stack !== 'cocos') {
-    // 为独立采集保留 V3 冻结入口和 V4 同批正式图片消费者。
+    // 为独立采集保留 LAYOUT 冻结入口和 ASSETS 同批正式图片消费者。
     const entryRef = save('scene.js', '正式场景');
-    const layoutSpecRef = save('layout.json', { visualStage: 'V3', candidateVersion: target.candidateId,
+    const layoutSpecRef = save('layout.json', { visualStage: 'LAYOUT', candidateVersion: target.candidateId,
       reference_target: { original_file: referenceTarget.path, target_sha256: referenceTarget.sha256 },
       scene_reconstruction_contract: { target_conditions: { scene_id: target.sceneId, state_id: target.stateId } },
       formalTarget: { entryPath: entryRef.path, rootComponentPath: 'Canvas' } });
-    target.reviews.V3Layout = save('layout-review.json', { layoutSpecRef });
+    target.reviews.LAYOUTLayout = save('layout-review.json', { layoutSpecRef });
     integration = { schemaVersion: 'visual-image-integration/1.0', stack, ...identity, targetId: target.targetId,
-      visualStage: 'V4', measurementSource: 'runtime-component', screenshotRef: screenshot,
+      visualStage: 'ASSETS', measurementSource: 'runtime-component', screenshotRef: screenshot,
       formalIntegration: { entryRef, rootComponentPath: 'Canvas', images: [{ assetId: 'backdrop', outputRef: runtime, componentPath: 'Canvas/Backdrop' }] } };
     readback.formalIntegrationRef = save('integration.json', integration);
   }
@@ -59,7 +59,7 @@ function fixture(t, stack) {
   const acceptance = { schemaVersion: 'visual-prompt-acceptance/1.0', stack, targetId: target.targetId, ...identity, userMessageRef,
     reviewRef, acceptedScreenshot: screenshot, ruleApprovalRef: save('consent.json', consent), runtimeReadbackRef,
     assets: [{ assetId: 'backdrop', source, runtime, receiptRefs: [receiptRef] }] };
-  const review = { schemaVersion: '1.0', visualStage: 'V4', stack, workItemId: 'lobby', candidateId: 'frozen', technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef,
+  const review = { schemaVersion: '1.0', visualStage: 'ASSETS', stack, workItemId: 'lobby', candidateId: 'frozen', technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef,
     assets: [{ assetId: 'backdrop', assetType: 'image', sourceKind: 'ai-generated', sourceRef: source.path,
       output: runtime.path, visualReviewScope: 'combined-runtime-trial' }] };
   /** 重新冻结已更动的测试决议，模拟资料本身有一致摘要但属于另一身份。 */
@@ -68,18 +68,18 @@ function fixture(t, stack) {
   }
   bind();
   /** 正式控制器入口必须自行回读实际项目证据。 */
-  function load(stage = 'V4') {
+  function load(stage = 'ASSETS') {
     return loadHistoricalPromptApprovals(root, work, target, manifest, stage);
   }
   return { save, work, target, acceptance, consent, manifest, readback, integration, review, load, bind };
 }
 
 for (const stack of ['cocos', 'phaser', 'threejs']) {
-test(`${stack} 已确认的实际运行图与真实提示词可以核对，V3 不能使用此决议`, (t) => {
+test(`${stack} 已确认的实际运行图与真实提示词可以核对，LAYOUT 不能使用此决议`, (t) => {
   const { load } = fixture(t, stack);
   assert.equal(load().get('backdrop').regionId, 'background');
-  assert.equal(load('V5').get('backdrop').regionId, 'background');
-  assert.equal(load('V3'), undefined);
+  assert.equal(load('V3').get('backdrop').regionId, 'background');
+  assert.equal(load('LAYOUT'), undefined);
 });
 
 test(`${stack} 历史提示词决议拒绝运行图变动、作废引用和仅内联授权`, (t) => {
@@ -131,15 +131,15 @@ test(`${stack} 历史提示词决议必须对应资源评审中逐项确认的�
 
 test(`${stack} 历史提示词验收只接受被允许的能力与技术通过的资源评审`, (t) => {
   const { save, acceptance, consent, review, bind, load } = fixture(t, stack);
-  consent.scope = 'verify-v4-original-prompts';
+  consent.scope = 'verify-asset-original-prompts';
   acceptance.ruleApprovalRef = save('consent.json', consent);
   bind();
   assert.equal(load().get('backdrop').assetId, 'backdrop');
-  consent.scope = 'accept-v4-text-trial';
+  consent.scope = 'accept-asset-text-trial';
   acceptance.ruleApprovalRef = save('consent.json', consent);
   bind();
   assert.throws(load, /授权|范围/);
-  consent.scope = 'verify-v4-original-prompts';
+  consent.scope = 'verify-asset-original-prompts';
   acceptance.ruleApprovalRef = save('consent.json', consent);
   review.technicalStatus = 'FAIL';
   bind();
@@ -159,7 +159,7 @@ if (stack !== 'cocos') test(`${stack} 原始运行采集必须绑定同一截图
   assert.throws(load, /组件|绑定|读回/);
 });
 
-if (stack !== 'cocos') test(`${stack} 图片运行采集必须对照 V3 入口和 V4 正式组件`, (t) => {
+if (stack !== 'cocos') test(`${stack} 图片运行采集必须对照 LAYOUT 入口和 ASSETS 正式组件`, (t) => {
   const { save, acceptance, readback, integration, bind, load } = fixture(t, stack);
   integration.formalIntegration.images[0].componentPath = 'Canvas/Other';
   readback.formalIntegrationRef = save('integration.json', integration);

@@ -1,6 +1,7 @@
+import { addLevelRequirements, verifyLevelRuns } from './level-runs.mjs';
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { productionIdentity, validateProductionScope } from './production-scope.mjs';
+import { matchesProductionSource, productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { registeredProjects } from './project-presence.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { isWorld3D, world3dScopeIds, collectWorld3DReferences } from './world3d-contract.mjs';
@@ -8,7 +9,6 @@ import { isWorld2D, collectSceneDesignReferences } from './scene-design-contract
 import { collectWorldHudReferences } from './world3d-hud.mjs';
 import { collectSampleReferences, collectSampleControlReferences } from './production-samples.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
-import { supplementalDecompositionReferencePaths } from './module-design-targets.mjs';
 import { collectVisualResearchPaths } from './visual-research.mjs';
 import { moduleDesignDecisionPaths } from './grilling-design.mjs';
 
@@ -67,8 +67,7 @@ function expectedCases(result, { batch, objectId, includeLevels = true } = {}) {
       if (!content) continue;
       const expected = cases.get(content.caseId);
       if (!expected) throw new WorkflowError(`关卡批次 ${current.batchId} 缺少适用的验收用例`);
-      expected.levelIds ??= new Set();
-      for (const id of content.levelIds) expected.levelIds.add(id);
+      addLevelRequirements(expected, result, current);
     }
   }
   return cases;
@@ -79,7 +78,7 @@ function reservedEvidencePaths(repo, work) {
   const paths = [];
   const add = (value) => { if (typeof value === 'string' && value.trim()) paths.push(value); };
   add(getWorkSource(work));
-  for (const key of ['evidenceRef', 'implementationPackageRef', 'planningRef', 'productionScopeRef', 'integrationScopeRef', 'integrationEvidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'grillingRef']) add(work[key]?.path);
+  for (const key of ['modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'moduleRunRef', 'productionGroupsRef', 'evidenceRef', 'implementationPackageRef', 'planningRef', 'productionScopeRef', 'integrationScopeRef', 'integrationEvidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'grillingRef']) add(work[key]?.path);
   if (work.evidenceRoot) {
     add(`${work.evidenceRoot}/manifest.json`);
     add(`${work.evidenceRoot}/execution-state.json`);
@@ -89,12 +88,13 @@ function reservedEvidencePaths(repo, work) {
   const visual = work.visual;
   for (const key of ['coverageRef', 'integrationEvidenceRef', 'functionBaselineRef', 'modulePlanRef', 'displayPlanDraftRef', 'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'moduleRuntimeRef', 'versionDesignSnapshotRef', 'modelBaselineRef', 'modelProductionBasisRef', 'sceneDesignRef', 'domainEvidenceRef', 'levelAssemblyRef', 'levelAssemblySnapshotRef']) add(visual?.[key]?.path);
   if (visual?.displayPlanReviewRef?.path) add(readJson(repo, visual.displayPlanReviewRef.path, 'V2 显示清单确认').targetRef);
-  const versionVisual = work.productionScopeRef ? validateProductionScope(repo, work)?.scope.versionVisual : null;
+  const definition = validateProductionScope(repo, work);
+  for (const { ref } of definition?.levelOrigins?.values() ?? []) add(ref.path);
+  const versionVisual = definition?.scope.versionVisual;
   if (versionVisual) {
     versionVisual.workItemPaths.forEach(add);
   }
   for (const ref of Object.values(visual?.reviews ?? {})) add(ref?.path);
-  for (const path of supplementalDecompositionReferencePaths(work, repo)) add(path);
   for (const path of [
     ...collectVisualResearchPaths(repo, work.globalVisualBaselineRef),
     ...collectVisualResearchPaths(repo, visual?.hud?.globalVisualBaselineRef),
@@ -175,8 +175,9 @@ function rawEvidence(repo, work, manifest, ref, excludedPaths, label) {
 }
 
 /** 核对步骤及实际转移身份；原始输出仍须由执行者如实提供。 */
-function validateCase(repo, work, manifest, actual, expected, excludedPaths, label) {
-  if (expected.levelIds && !equalIds(actual?.levelIds, expected.levelIds)) {
+function validateCase(repo, work, manifest, actual, expected, excludedPaths, label, levelCheck) {
+  // 有机器逐关结果时直接推导覆盖，额外提供的汇总也必须与实际范围一致。
+  if (actual?.levelIds !== undefined && (!expected.levelIds || !equalIds(actual.levelIds, expected.levelIds))) {
     throw new WorkflowError(`${label} 的关卡 levelIds 遗漏、重复或超出冻结范围`);
   }
   if (!actual || !equalIds(actual.stepIds, expected.stepIds) || !equalIds(actual.stateIds, expected.stateIds)) throw new WorkflowError(`${label}的步骤或状态覆盖与冻结范围不一致`);
@@ -196,6 +197,7 @@ function validateCase(repo, work, manifest, actual, expected, excludedPaths, lab
     pathIds.add(path.pathId);
   }
   rawEvidence(repo, work, manifest, actual.evidenceRef, excludedPaths, `${label}原始输出`);
+  if (expected.levelScenes) verifyLevelRuns(repo, work, actual.evidenceRef, expected, levelCheck.caseId, levelCheck);
 }
 
 /** 跨模块功能来源必须逐行为证明本批当前对象的步骤、状态、转移与路径。 */
@@ -218,12 +220,12 @@ export function validateVersionFunctionCoverage(repo, work, definition, verified
   }
 }
 
-/** 核对本批当前实施包及 V1/V5 的实际覆盖，V2–V4 不要求未来运行结果。 */
-export function validateProductionBatchEvidence(repo, work, manifest) {
+/** 核对本批当前实施包及 V1/V3 的实际覆盖，V2 不要求未来运行结果。 */
+export function validateProductionBatchEvidence(repo, work, manifest, { historical = false } = {}) {
   const result = validateProductionScope(repo, work);
   if (!result || !result.batch) return;
-  if (work.visual && !['V1', 'V5'].includes(work.visual.stage)) return;
-  // V1 可验证局部风险，整批实际覆盖在 V5 核对。
+  if (work.visual && !['V1', 'V3', 'V4'].includes(work.visual.stage)) return;
+  // V1 可验证局部风险，整批实际覆盖在 V3 核对。
   if (work.visual?.stage === 'V1' && work.visual.modulePlanRef) return;
   if (!work.visual && !['MODULE', 'INTEGRATION'].includes(work.workItemType)) return;
   if (!manifest || !Array.isArray(manifest.items)) throw new WorkflowError('生产批次缺少证据清单');
@@ -237,7 +239,7 @@ export function validateProductionBatchEvidence(repo, work, manifest) {
     if (coverage[key] !== expected) throw new WorkflowError(`生产批次覆盖记录 ${key} 与工作项不匹配`);
   }
   if (!work.implementationPackageRef?.path || !coverage.implementationPackageRef || pathKey(repo, coverage.implementationPackageRef) !== pathKey(repo, work.implementationPackageRef.path)) throw new WorkflowError('生产批次覆盖记录未绑定当前实施包');
-  if (work.visual ? coverage.visualStage !== work.visual.stage : coverage.visualStage !== undefined) throw new WorkflowError('生产批次覆盖记录的视觉阶段不匹配');
+  if (work.visual ? coverage.visualStage !== (work.visual.stage === 'V4' ? 'V3' : work.visual.stage) : coverage.visualStage !== undefined) throw new WorkflowError('生产批次覆盖记录的视觉阶段不匹配');
   const expected = expectedCases(result, { batch: result.batch, objectId: work.visual?.objectId, includeLevels: work.visual?.stage !== 'V1' });
   if (!expected.size || !Array.isArray(coverage.cases) || coverage.cases.length !== expected.size) throw new WorkflowError('生产批次覆盖记录未覆盖本批必要行为');
   const seen = new Set();
@@ -245,8 +247,26 @@ export function validateProductionBatchEvidence(repo, work, manifest) {
     const wanted = expected.get(actual?.caseId);
     if (!wanted || seen.has(actual.caseId) || !equalIds(actual.objectIds, wanted.objectIds)) throw new WorkflowError('生产批次行为或对象覆盖不匹配');
     seen.add(actual.caseId);
-    validateCase(repo, work, manifest, actual, wanted, [recordPath], `生产批次行为 ${actual.caseId}`);
+    validateCase(repo, work, manifest, actual, wanted, [recordPath], `生产批次行为 ${actual.caseId}`, { caseId: actual.caseId, historical });
   }
+}
+
+/** 从正式显示分组及已装配的领域目标归并场景覆盖，多个关卡共享目标时只计一次。 */
+function sceneTargets(repo, source) {
+  const declared = isWorld3D(source) ? world3dScopeIds(repo, source)
+    : (source.visual?.targets ?? []).map(target => target.targetId);
+  const targets = new Set(declared);
+  if (targets.size !== declared.length) throw new WorkflowError('场景目标不得重复');
+  if (source.productionGroupsRef) {
+    const file = productionIdentity(repo, source.productionGroupsRef, '最终场景生产分组');
+    const data = readJson(repo, file, '最终场景生产分组');
+    if (data.workItemId !== source.workItemId || !Array.isArray(data.groups)) throw new WorkflowError('最终场景生产分组未绑定当前来源');
+    for (const group of data.groups) {
+      if (!['world', 'ui', 'hud'].includes(group.kind) || !group.stateIds?.length || !Array.isArray(group.targetIds)) continue;
+      for (const id of group.targetIds) targets.add(id);
+    }
+  }
+  return [...targets];
 }
 
 /** 在执行前核对最终集成范围与事先冻结的生产总范围。 */
@@ -271,8 +291,8 @@ export function validateProductionIntegrationScope(repo, work, integrationScope)
     const source = readJson(repo, sourcePath, '生产对象当前工作项');
     if (source.projectId !== work.projectId || source.stack !== work.stack || source.workItemType !== object.workItemType || source.visual?.objectId !== object.objectId) throw new WorkflowError(`生产对象 ${object.objectId} 与当前工作项不一致`);
     if (object.workItemType === 'DISPLAY_LAYER' && (source.visual.hostId !== object.hostId || source.visual.layerType !== object.layerType)) throw new WorkflowError(`生产对象 ${object.objectId} 的宿主或类型与总范围不一致`);
-    if (!source.productionScopeRef || source.productionScopeRef.sha256 !== work.productionScopeRef.sha256 || pathKey(repo, source.productionScopeRef.path) !== pathKey(repo, work.productionScopeRef.path)) throw new WorkflowError(`生产对象 ${object.objectId} 未绑定当前冻结的生产总范围`);
-    if (object.workItemType === 'SCENE' && !equalIds(isWorld3D(source) ? world3dScopeIds(repo, source) : source.visual?.targets?.map((item) => item.targetId), object.targetIds)) throw new WorkflowError(`生产对象 ${object.objectId} 的累计目标未覆盖总范围`);
+    if (!matchesProductionSource(repo, work, source, result)) throw new WorkflowError(`生产对象 ${object.objectId} 未绑定当前冻结的生产总范围`);
+    if (object.workItemType === 'SCENE' && !equalIds(sceneTargets(repo, source), object.targetIds)) throw new WorkflowError(`生产对象 ${object.objectId} 的累计目标未覆盖总范围`);
   }
   const scopeCases = new Map(integrationScope.cases.map((entry) => [entry.caseId, entry]));
   for (const [caseId, wanted] of expectedCasesMap) {
@@ -294,6 +314,6 @@ export function validateProductionIntegration(repo, work, integrationScope, mani
     if (!entry) throw new WorkflowError(`最终集成缺少生产行为 ${caseId} 的实际结果`);
     const path = productionIdentity(repo, entry.evidenceRef, `生产行为 ${caseId} 实际记录`);
     const actual = readJson(repo, path, `生产行为 ${caseId} 实际记录`);
-    validateCase(repo, work, manifest, actual.production, wanted, [path, work.integrationEvidenceRef.path, ...casePaths], `最终生产行为 ${caseId}`);
+    validateCase(repo, work, manifest, actual.production, wanted, [path, work.integrationEvidenceRef.path, ...casePaths], `最终生产行为 ${caseId}`, { caseId });
   }
 }

@@ -2,7 +2,6 @@ import { sketchComparison } from './stage4-sketch-directions.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { createHash } from 'node:crypto';
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
-import { validateHumanReview } from './artifacts.mjs';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
 import { assertFormalImageManifestRoute, formalImageGenerationTargets } from './formal-image-route.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
@@ -25,7 +24,7 @@ export function workshopImageSelection(dashboard, stageId, visualStage) {
       && item.projectId === current.projectId && item.stack === current.stack && item.state !== 'COMPLETE');
     if (foundation) return { stageId, workItemPath: foundation.path };
   }
-  if (stageId === MODULE_STAGE && current.stageId === stageId && ['V2', 'V4'].includes(visualStage)) {
+  if (stageId === MODULE_STAGE && current.stageId === stageId && visualStage === 'V2') {
     return { stageId, workItemPath: current.path, visualStage };
   }
   return undefined;
@@ -70,7 +69,10 @@ function moduleDesignTargets(repo, workItemPath, work, policy, isGlobalDraft) {
   if (visual.designSource?.kind === 'figma-direct' || visual.designRoute === 'world-3d' || visual.moduleDesignReviewRef) return [];
   checkVisualDraft({ repo, workItem: workItemPath });
   const draft = visual.displayPlanDraftRef;
-  const sketches = draft ? readDisplayPlanForReview(repo, work, draft.path).plan.sketches : [];
+  // 草图按需登记，出稿时仍须核对版本，防止未登记的修改改变本次构图。
+  const checked = draft && readDisplayPlanForReview(repo, work, draft.path);
+  if (draft && checked.ref.sha256 !== draft.sha256) throw new WorkflowError('V2 状态草图已变化，请重新登记');
+  const sketches = checked?.plan.sketches ?? [];
   const common = { method: policy.designImageMethod,
     // 风格基线独立参与版本核对，绝不作为草图构图来源或自动带入的参考图片。
     basis: [visual.modulePlanRef, draft, visual.displayPlanReviewRef], styleBaselineRef: work.globalVisualBaselineRef,
@@ -96,27 +98,19 @@ function productionTargets(repo, work, policy) {
   const scopes = visual.designRoute === 'world-3d' ? visual.hud?.targets ?? []
     : visual.targets ?? [{ ...visual, targetId: visual.objectId, assetReviewRef: work.assetReviewRef }];
   return scopes.flatMap((scope) => {
-    const review = scope.reviews?.V3Decomposition;
-    const layout = scope.reviews?.V3Layout;
-    if (!scope.domainEvidenceRef || !review || !layout) return [];
+    if (!scope.domainEvidenceRef) return [];
     try {
-      for (const [purpose, reference] of [['decomposition', review], ['layout', layout]]) {
-        readVisualAcceptanceJson(repo, work, reference, 'V3 确认');
-        const verified = validateHumanReview(repo, reference, { objectId: visual.objectId, stage: 'V3', purpose,
-          candidateId: scope.candidateId, requireTarget: true });
-        if (verified.targetId !== scope.targetId) return [];
-      }
       const envelope = readVisualAcceptanceJson(repo, work, scope.domainEvidenceRef, '当前生产合同');
       const manifestRef = envelope.manifestRef ?? envelope.assetManifestRef ?? scope.domainEvidenceRef;
       const manifest = manifestRef === scope.domainEvidenceRef ? envelope
         : readVisualAcceptanceJson(repo, work, manifestRef, '静态素材清单');
-      assertFormalImageManifestRoute(repo, work, manifest, 'V4');
+      assertFormalImageManifestRoute(repo, work, manifest, 'V2');
       const plans = formalImageGenerationTargets(manifest);
       const previous = reviewedGeneratedImages(repo, work, scope);
       // 原生工程也可从现有正式生图记录重新生成，保留首版原件供对照。
       const entries = new Map([...previous.values(), ...plans].map((entry) => [entry.id, entry]));
       return [...entries.values()].map(({ id, label, regionId }) => ({ id: `asset:${scope.targetId}:${id}`,
-        label, method: 'direct-image-generation', basis: [review, layout, manifestRef, scope.referenceTarget, previous.get(id)?.receipt],
+        label, method: 'direct-image-generation', basis: [work.productionGroupsRef, scope.domainEvidenceRef, manifestRef, scope.referenceTarget, previous.get(id)?.receipt],
         previous: previous.get(id)?.image, assetId: id, regionId, visualTargetId: scope.targetId }));
     } catch { return []; }
   });
@@ -128,7 +122,7 @@ function reviewedGeneratedImages(repo, work, scope) {
   if (!scope.assetReviewRef) return entries;
   try {
     const record = readVisualAcceptanceJson(repo, work, scope.assetReviewRef, '正式资产审阅');
-    if (record.workItemId !== work.workItemId || record.candidateId !== scope.candidateId || record.visualStage !== 'V4') return entries;
+    if (record.workItemId !== work.workItemId || record.candidateId !== scope.candidateId || record.visualStage !== 'V2') return entries;
     for (const asset of record.assets ?? []) {
       if (asset?.assetType !== 'image' || asset.sourceKind !== 'ai-generated' || !asset.assetId || !asset.generationRecord) continue;
       const receipt = { path: asset.generationRecord, sha256: asset.generationRecordSha256 };
@@ -147,7 +141,7 @@ function reviewedGeneratedImages(repo, work, scope) {
 export function resolveWorkshopImageTargets(repo, { workItemPath, stageId, visualStage }) {
   const path = repoPath(repo, workItemPath, '工作项路径').relative;
   const work = loadWork(repo, path);
-  if (!((stageId === FOUNDATION_STAGE && visualStage === undefined) || (stageId === MODULE_STAGE && ['V2', 'V4'].includes(visualStage)))) {
+  if (!((stageId === FOUNDATION_STAGE && visualStage === undefined) || (stageId === MODULE_STAGE && visualStage === 'V2'))) {
     throw new WorkflowError('当前阶段没有适用的生图操作');
   }
   const scope = { workItemPath: path, stageId, ...(visualStage && { visualStage }) };
@@ -157,8 +151,9 @@ export function resolveWorkshopImageTargets(repo, { workItemPath, stageId, visua
   let targets = [];
   if (stageId === work.stageId && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState) && policy) {
     if (stageId === FOUNDATION_STAGE) targets = foundationTarget(repo, path, work, policy);
-    else if (work.visual?.stage === visualStage) targets = visualStage === 'V2'
-      ? moduleDesignTargets(repo, path, work, policy, isGlobalDraft) : productionTargets(repo, work, policy);
+    else if (work.visual?.stage === visualStage) targets = [
+      ...moduleDesignTargets(repo, path, work, policy, isGlobalDraft), ...productionTargets(repo, work, policy),
+    ];
   }
   return { scope, work, isGlobalDraft, targets: targets.map((target) => ({ ...target, sources: target.basis.filter(Boolean),
     basis: createHash('sha256').update(JSON.stringify([work.workItemId, work.projectId, work.stack, work.visual?.candidateId,

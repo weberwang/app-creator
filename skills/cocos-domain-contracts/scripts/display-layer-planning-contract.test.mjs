@@ -31,7 +31,7 @@ function planning({ inventory = [], persistentLayerIds = [] } = {}) {
   };
 }
 
-/** 构造带宿主上下文图和 V5 运行轨迹的完整瞬态显示层。 */
+/** 构造带宿主上下文图和 V3 运行轨迹的完整瞬态显示层。 */
 function completeTransientLayer(overrides = {}) {
   return {
     layer_id: "pause-modal",
@@ -169,7 +169,7 @@ function hashFile(path) {
   return `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 }
 
-/** 构造高保真前置所需的最小场景 V3 证据及临时仓库。 */
+/** 构造高保真前置所需的最小场景 LAYOUT 证据及临时仓库。 */
 function highFidelityFixture(unitType, displayLayerIds) {
   const repo = mkdtempSync(join(tmpdir(), "cocos-deferred-display-layer-"));
   const docs = join(repo, "docs");
@@ -195,11 +195,11 @@ function highFidelityFixture(unitType, displayLayerIds) {
     },
   });
   const evidence = {
-    visualStageModel: "function-first-v1",
+    visualStageModel: "module-four-phase-v1",
     schemaVersion: "cocos-scene-v2-reconstruction-plan/1.0",
     workItemId: "WI-DEFERRED",
     status: "COMPLETE",
-    stage: "V3",
+    stage: "LAYOUT",
     frozen: true,
     sceneId: "main",
     targetSha256: SHA,
@@ -210,8 +210,8 @@ function highFidelityFixture(unitType, displayLayerIds) {
     decompositionAnnotation: relativeArtifact(files.annotation),
     technicalDecomposition: relativeArtifact(files.technical),
     visualDecompositionConfirmation: {
-      confirmationId: "V3-CONFIRM",
-      confirmationMode: "manual",
+      confirmationId: "LAYOUT-CONFIRM",
+      confirmationMode: "machine",
       status: "PASS",
       targetSha256: SHA,
       candidateSha256: SHA,
@@ -236,10 +236,10 @@ function highFidelityFixture(unitType, displayLayerIds) {
     displayLayerId: expected.displayLayerId,
     hostSceneId: expected.hostSceneId,
     highFidelityPrerequisite: {
-      visualStageModel: "function-first-v1",
+      visualStageModel: "module-four-phase-v1",
       workItemId: "WI-DEFERRED",
       status: "COMPLETE",
-      stage: "V3",
+      stage: "LAYOUT",
       frozen: true,
       ...expected,
       targetSha256: SHA,
@@ -251,7 +251,7 @@ function highFidelityFixture(unitType, displayLayerIds) {
   };
   const work = {
     workItemId: "WI-DEFERRED",
-    visualStageEvidenceRefs: { V3: { path: "docs/v2-plan.json", sha256: evidenceSha, workItemId: "WI-DEFERRED" } },
+    visualStageEvidenceRefs: { LAYOUT: { path: "docs/v2-plan.json", sha256: evidenceSha, workItemId: "WI-DEFERRED" } },
   };
   return {
     repo,
@@ -268,7 +268,7 @@ test("场景规划拒绝 deferred_layers，弹窗必须拆为独立工作项", (
   assert.ok(errors.some((item) => item.includes("deferred_layers 已移除")), errors.join(" | "));
 });
 
-test("独立弹窗工作项仍校验完整上下文与自身 V5 轨迹", () => {
+test("独立弹窗工作项仍校验完整上下文与自身 V3 轨迹", () => {
   const complete = completeTransientLayer();
   delete complete.states[0].contextual_effect_image;
   const missingContext = validateDisplayLayerPlanning(planning({ inventory: [complete] }), targetInfo(), { stage: "V2" });
@@ -276,10 +276,10 @@ test("独立弹窗工作项仍校验完整上下文与自身 V5 轨迹", () => {
 
   const withoutReplay = completeTransientLayer();
   delete withoutReplay.runtime_replay;
-  const v4Errors = validateDisplayLayerPlanning(planning({ inventory: [withoutReplay] }), targetInfo(), { stage: "V5" });
+  const v4Errors = validateDisplayLayerPlanning(planning({ inventory: [withoutReplay] }), targetInfo(), { stage: "V3" });
   assert.ok(v4Errors.some((item) => item.includes("runtime_replay")));
 
-  assert.deepEqual(validateDisplayLayerPlanning(planning({ inventory: [completeTransientLayer()] }), targetInfo(), { stage: "V5" }), []);
+  assert.deepEqual(validateDisplayLayerPlanning(planning({ inventory: [completeTransientLayer()] }), targetInfo(), { stage: "V3" }), []);
 });
 
 test("独立弹窗可以引用其他工作项的 HUD 或弹窗关系", () => {

@@ -34,6 +34,9 @@
     button:disabled { opacity: 0.55; }
     textarea { width: 100%; resize: vertical; min-height: 5rem; border: 1px solid GrayText; border-radius: 4px; padding: 8px; }
     .final { border-top: 1px solid GrayText; padding-top: 16px; }
+    .final[hidden] { display: none; }
+    #entity-global-flows { margin-top: 12px; overflow-wrap: anywhere; }
+    #entity-global-flows summary { cursor: pointer; }
     @media (max-width: 600px) { main { padding: 14px; } }
   </style>
 </head>
@@ -42,7 +45,7 @@
   <!-- WORKSHOP_ENTITY_FIELDS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <!-- APP_WORKSHOP_VIEW -->
-  <main id="entity-review" hidden>
+  <main id="entity-review" class="workshop-review-surface" hidden>
     <header>
       <h1 id="entity-name">数据实体审阅</h1>
       <div class="actions">
@@ -50,22 +53,23 @@
       </div>
     </header>
     <p id="summary" class="meta">正在连接 Codex…</p>
-    <section id="entity-global-flows" hidden>
-      <h2>已走查的数据流</h2>
-      <ul id="entity-global-flow-list"></ul>
-    </section>
+    <div id="flow-visual" class="workshop-review-evidence" hidden></div>
     <div id="entity-tabs" class="entity-tabs" role="tablist" aria-label="数据实体" hidden></div>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <section id="details" hidden>
       <!-- WORKSHOP_ENTITY_REVIEW -->
       <dl id="entity-attributes" class="entity-attributes" hidden></dl>
     </section>
-    <section id="final-section" class="final" hidden>
+    <details id="entity-global-flows" hidden>
+      <summary>查看已走查的数据流</summary>
+      <ul id="entity-global-flow-list"></ul>
+    </details>
+    <footer id="final-section" class="final workshop-review-submit" hidden>
+      <div id="final-note" class="meta workshop-review-state"></div>
       <div class="actions">
-        <button id="finalize" type="button">确认审阅</button>
+        <button id="finalize" class="workshop-review-primary" type="button">确认审阅</button>
       </div>
-      <p id="final-note" class="meta"></p>
-    </section>
+    </footer>
   </main>
   <script>
     'use strict';
@@ -77,6 +81,7 @@
       panel: document.getElementById('entity-review'),
       connection: document.getElementById('connection-status'),
       name: document.getElementById('entity-name'), summary: document.getElementById('summary'),
+      flowVisual: document.getElementById('flow-visual'),
       globalFlows: document.getElementById('entity-global-flows'), globalFlowList: document.getElementById('entity-global-flow-list'),
       attributes: document.getElementById('entity-attributes'),
       notice: document.getElementById('notice'),
@@ -367,6 +372,7 @@
               : all.length ? '当前卡片等待处理。'
                 : currentState.reviewScope === 'global' ? `无需独立全局实体：${currentState.noDataReason || ''}`
                   : '当前模块没有需审阅的数据实体。';
+      if (currentState.noDataReason) window.workshopReviewVisual?.compact(elements.finalNote, '查看无独立实体的依据');
     }
 
     /** 仅在本次封存成功或用户重试时交接，失败保留已封存状态。 */
@@ -401,6 +407,7 @@
         const detail = document.createElement('dd');
         if (Array.isArray(value)) detail.textContent = value.join('、');
         else detail.textContent = typeof value === 'object' ? JSON.stringify(value) : String(value);
+        window.workshopReviewVisual?.compact(detail, '查看完整属性值');
         return [label, detail];
       }));
     }
@@ -432,6 +439,14 @@
           item.textContent = `${id} · ${description}`;
           return item;
         }));
+      }
+      // 没有独立实体时保留走查依据，不能把空清单画成存在字段的实体。
+      elements.flowVisual.hidden = Boolean(entity) || !window.workshopReviewVisual;
+      if (!elements.flowVisual.hidden) {
+        window.workshopReviewVisual.render(elements.flowVisual, {
+          title: scopeName, kind: '数据流', text: currentState.noDataReason || status,
+          items: elements.globalFlows.hidden ? [] : currentState.checkedFlows.map(({ description }) => description),
+        });
       }
       if (entity) renderAttributes(entity);
       entityReview.render({

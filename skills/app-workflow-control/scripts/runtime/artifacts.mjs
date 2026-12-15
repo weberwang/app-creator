@@ -1,3 +1,4 @@
+import { currentModuleStage, executionStage, modulePlan, verifyModuleRun } from './module-production.mjs';
 import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectBinding } from './game-project.mjs';
 import { assertProductProjectReady, assertProjectReady } from './product-stage-gates.mjs';
@@ -9,9 +10,8 @@ import { createHash } from 'node:crypto';
 import { assertModuleRuntimeCoverage, readModulePlan } from './module-plan.mjs';
 import { assertWorldReviewCards } from './v3-world-review.mjs';
 import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
-import { moduleDesignInputRefs, supplementalDecompositionReferencePaths } from './module-design-targets.mjs';
+import { moduleDesignInputRefs } from './module-design-targets.mjs';
 import { assertModuleDesignDecisions, moduleDesignDecisionPaths } from './grilling-design.mjs';
-import { assertSupplementalDecompositionReviews } from './module-visual-design.mjs';
 import { readFileSync } from 'node:fs';
 import { readJson, requireFile, repoPath, WorkflowError } from './io.mjs';
 import { assertOwnedPath, loadProfile, pathMatch, requireOneOf, requireText } from './validation.mjs';
@@ -78,7 +78,7 @@ export function loadPackage(repo, work) {
   if (pack.schemaVersion !== VERSION || pack.workItemId !== work.workItemId || pack.stack !== work.stack || pack.workItemType !== work.workItemType) {
     throw new WorkflowError('Implementation Package 版本、工作项或技术栈错绑');
   }
-  if (work.visual && pack.visualStage !== work.visual.stage) throw new WorkflowError('Implementation Package.visualStage 与当前视觉阶段不匹配');
+  if (work.visual && pack.visualStage !== executionStage(work)) throw new WorkflowError('Implementation Package.visualStage 与当前视觉阶段不匹配');
   validateProductionPackage(repo, work, pack);
   assertProductionDependencies(repo, work, inspectProductionDependencySource);
   if (!Array.isArray(pack.executionUnits) || !pack.executionUnits.length) throw new WorkflowError('Implementation Package.executionUnits 不能为空');
@@ -108,9 +108,9 @@ export function loadPackage(repo, work) {
   buildExecutionBatches(pack.executionUnits, { repo });
   // 所有实施入口共用检查，手写实施包也不能跳过系统识别与设计覆盖。
   assertSystemCoverageBindings(repo, work, pack);
-  if (work.visual?.stage === 'V5' && work.visual.modulePlanRef) {
+  if (['V3', 'V4'].includes(currentModuleStage(work))) {
     // 在开始实施前就发现漏项，此后仍验证同一实施包中的真实执行结果。
-    assertModuleRuntimeCoverage(readModulePlan(repo, work), pack);
+    assertModuleRuntimeCoverage(modulePlan(repo, work), pack);
   }
   validateSamplePlan(repo, work, pack, { validateGlobalBaseline });
   assertWorkflowPolicy(work, pack);
@@ -174,9 +174,11 @@ export function collectWorkReferencePaths(work, repo) {
   const collect = (reference) => {
     if (typeof reference?.path === 'string' && reference.path.trim()) paths.push(reference.path);
   };
-  for (const name of ['implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'foundationVisualRef', 'globalDataRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'integrationScopeRef', 'integrationEvidenceRef', 'productionScopeRef', 'imageRoutesRef', 'gameProjectRef', 'productProjectRef', 'finalIntegrationRef']) {
+  for (const name of ['modulePlanRef', 'productionGroupsRef', 'moduleRunRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'foundationVisualRef', 'globalDataRef', 'assetReviewRef', 'grillingRef', 'planningRef', 'integrationScopeRef', 'integrationEvidenceRef', 'productionScopeRef', 'imageRoutesRef', 'gameProjectRef', 'productProjectRef', 'finalIntegrationRef']) {
     collect(work[name]);
   }
+  collect(work.moduleRevision?.archiveRef);
+  collect(work.moduleRevision?.previousGroupsRef);
   for (const reference of Object.values(work.visual?.reviews ?? {})) collect(reference);
   if (repo) paths.push(
     ...collectVisualResearchPaths(repo, work.globalVisualBaselineRef),
@@ -184,7 +186,6 @@ export function collectWorkReferencePaths(work, repo) {
     ...collectVisualResearchInputPaths(repo, work.visual?.visualResearchRef),
     ...moduleDesignDecisionPaths(repo, work),
   );
-  paths.push(...supplementalDecompositionReferencePaths(work, repo));
   for (const dependency of work.productionDependencies ?? []) collect(dependency.workItemRef);
   collect(work.visual?.coverageRef);
   collect(work.visual?.integrationEvidenceRef);
@@ -204,7 +205,9 @@ export function collectWorkReferencePaths(work, repo) {
   collect(work.visual?.versionDesignSnapshotRef);
   collect(work.visual?.domainEvidenceRef);
   if (repo && work.productionScopeRef) {
-    const versionVisual = validateProductionScope(repo, work)?.scope.versionVisual;
+    const scope = validateProductionScope(repo, work);
+    for (const { ref } of scope?.levelOrigins?.values() ?? []) collect(ref);
+    const versionVisual = scope?.scope.versionVisual;
     if (versionVisual) paths.push(...versionVisual.workItemPaths);
   }
   // 保护设计输入，实施单元不能将设计和批准材料登记成可写交付。
@@ -297,7 +300,7 @@ export function validateEvidence(repo, work, { requireEngineering = true, requir
     throw new WorkflowError('Evidence Manifest 版本、工作项或技术栈错绑');
   }
   if (manifest.implementationPackageRef !== work.implementationPackageRef.path) throw new WorkflowError('Evidence Manifest 实施包错绑');
-  if (work.visual && manifest.visualStage !== work.visual.stage) throw new WorkflowError('Evidence Manifest.visualStage 与当前视觉阶段不匹配');
+  if (work.visual && manifest.visualStage !== executionStage(work)) throw new WorkflowError('Evidence Manifest.visualStage 与当前视觉阶段不匹配');
   if (!Array.isArray(manifest.items)) throw new WorkflowError('Evidence Manifest.items 必须为数组');
   const profile = loadProfile(repo, work.stack);
   const validItems = manifest.items.filter((item) => {
@@ -310,9 +313,9 @@ export function validateEvidence(repo, work, { requireEngineering = true, requir
   if (requireEngineering) requireKinds(gameFoundation ? ['architecture-structure'] : profile.evidenceRequirements.engineering, validItems, 'engineering');
   if (requireVisual) {
     requireKinds(profile.evidenceRequirements.visual, validItems, 'visual');
-    if (work.visual?.stage === 'V5') assertGameMount(repo, work, validItems);
+    if (executionStage(work) === 'V3') assertGameMount(repo, work, validItems);
   }
-  if (requireAssetImport && work.visual?.stage === 'V4' && profile.evidenceRequirements.assetImport?.length) {
+  if (requireAssetImport && work.visual?.stage === 'V2' && profile.evidenceRequirements.assetImport?.length) {
     requireKinds(profile.evidenceRequirements.assetImport, validItems, 'assetImport');
   }
   // Roblox 的 V1 和无视觉模块也核对原生运行材料，类别和非空文件本身不能证明 Studio 执行。
@@ -385,10 +388,10 @@ export function assertNoOpenGrilling(repo, work) {
 /** 校验正式资源的技术导入和人工视觉评审都已完成。 */
 export function assertAssetReview(repo, work, target = null) {
   const reference = target ? target.assetReviewRef : work.assetReviewRef;
-  if (!reference?.path) throw new WorkflowError('V4/V5 需要绑定 assetReviewRef');
+  if (!reference?.path) throw new WorkflowError('ASSETS/V3 需要绑定 assetReviewRef');
   verifySingleVisualFile(repo, reference, 'Asset Review 确认记录');
   const record = readJson(repo, reference.path, 'Asset Review');
-  if (record.schemaVersion !== VERSION || record.workItemId !== work.workItemId || record.stack !== work.stack || record.visualStage !== 'V4' || record.candidateId !== (target?.candidateId ?? work.visual.candidateId)) {
+  if (record.schemaVersion !== VERSION || record.workItemId !== work.workItemId || record.stack !== work.stack || record.visualStage !== 'ASSETS' || record.candidateId !== (target?.candidateId ?? work.visual.candidateId)) {
     throw new WorkflowError('Asset Review 版本、工作项、技术栈或视觉阶段错绑');
   }
   for (const field of ['technicalStatus', 'humanStatus']) {
@@ -578,13 +581,12 @@ export function assertGates(work, gates) {
   if (missing.length) throw new WorkflowError(`状态迁移缺少已通过的质量门：${missing.join(', ')}`, 'GATE_BLOCKED');
 }
 
-/** 视觉人工确认按唯一对象与阶段绑定，V3 拆解和布局必须分别确认。 */
+/** 独立设计提案和用户指定的专项审阅按对象核对真实记录。正式模块使用分组与运行验收，不为附加稿逐一建立拆解决定。 */
 export function assertVisualReview(repo, work, stage, { historical = false } = {}) {
-  if (['V3', 'V5'].includes(stage) && work.visual?.levelAssemblyRequired) {
-    assertLevelAssemblyHandoff(repo, work, readModulePlan(repo, work, { historical }), { historical, verifyOutputs: stage === 'V5' });
+  if (['LAYOUT', 'V3'].includes(stage) && work.visual?.levelAssemblyRequired) {
+    assertLevelAssemblyHandoff(repo, work, readModulePlan(repo, work, { historical }), { historical, verifyOutputs: stage === 'V3' });
   }
   if (!work.visual) return;
-  if (['V3', 'V4', 'V5'].includes(stage)) assertSupplementalDecompositionReviews(repo, work, validateHumanReview);
   if (isWorld2D(work)) validateWorld2DDesign(repo, work, { requireConfirmation: true });
   if (isWorld3D(work)) {
     assertWorld3DShape(work);
@@ -594,70 +596,70 @@ export function assertVisualReview(repo, work, stage, { historical = false } = {
       validateGlobalBaseline,
       validateDomainTarget: (root, _hud, target, phase) => validateDomainTarget(root, work, target, phase),
       validateAssetReview: (root, _hud, target) => assertAssetReview(root, work, target),
-      manifest: ['V4', 'V5'].includes(stage) ? validateEvidence(repo, work, { requireEngineering: true, requireVisual: stage === 'V5' }).manifest : undefined,
-      visualCategories: stage === 'V5' ? loadProfile(repo, work.stack).evidenceRequirements.visual : undefined,
+      manifest: ['ASSETS', 'V3'].includes(stage) ? validateEvidence(repo, work, { requireEngineering: true, requireVisual: stage === 'V3' }).manifest : undefined,
+      visualCategories: stage === 'V3' ? loadProfile(repo, work.stack).evidenceRequirements.visual : undefined,
     });
     return contract;
   }
   if (work.workItemType === 'SCENE') {
-    const manifest = ['V4', 'V5'].includes(stage)
-      ? validateEvidence(repo, work, { requireEngineering: true, requireVisual: stage === 'V5' }).manifest : undefined;
+    const manifest = ['ASSETS', 'V3'].includes(stage)
+      ? validateEvidence(repo, work, { requireEngineering: true, requireVisual: stage === 'V3' }).manifest : undefined;
     const result = validateMultiVisualStage(repo, work, stage, {
       validateDomainTarget,
       validateAssetReview: assertAssetReview,
       validateReuseReview: validateSceneReuseReview,
       validateReuseCoverage: validateSceneReuseCoverage,
       manifest,
-      visualCategories: stage === 'V5' ? loadProfile(repo, work.stack).evidenceRequirements.visual : undefined,
+      visualCategories: stage === 'V3' ? loadProfile(repo, work.stack).evidenceRequirements.visual : undefined,
     });
-    if (stage === 'V3' && !historical && isWorld2D(work) && work.visual.levelAssemblyRequired) {
+    if (stage === 'LAYOUT' && !historical && isWorld2D(work) && work.visual.levelAssemblyRequired) {
       assertWorldReviewCards(repo, work);
     }
     return result;
   }
   const reviews = work.visual.reviews ?? {};
   // 页面和显示层也必须重新核对已确认目标及其派生图，不能只检查当前阶段的路径。
-  if (['V2', 'V3', 'V4', 'V5'].includes(stage)) assertSingleVisualIdentity(repo, work, stage);
+  if (['V2', 'LAYOUT', 'ASSETS', 'V3'].includes(stage)) assertSingleVisualIdentity(repo, work, stage);
   // 单目标也执行本栈真实领域合同；公共确认不能替代宿主与布局校验。
   validateSingleDomainTarget(repo, work, stage, { historical });
   if (stage === 'V2') {
     requireText(work.visual.candidateId, 'visual.candidateId');
     validateHumanReview(repo, reviews.V2, { objectId: work.visual.objectId, stage: 'V2', purpose: 'target', candidateId: work.visual.candidateId, requireTarget: true, requireQuality: !isFigmaApp(work), allowUnreviewedQuality: isFigmaApp(work) });
   }
-  if (stage === 'V3' && !isFigmaApp(work)) {
-    validateHumanReview(repo, reviews.V3Decomposition, { objectId: work.visual.objectId, stage: 'V3', purpose: 'decomposition', candidateId: work.visual.candidateId, requireTarget: true });
-    validateHumanReview(repo, reviews.V3Layout, { objectId: work.visual.objectId, stage: 'V3', purpose: 'layout', candidateId: work.visual.candidateId, requireTarget: true });
+  if (stage === 'LAYOUT' && !isFigmaApp(work)) {
+    validateHumanReview(repo, reviews.LAYOUTDecomposition, { objectId: work.visual.objectId, stage: 'LAYOUT', purpose: 'decomposition', candidateId: work.visual.candidateId, requireTarget: true });
+    validateHumanReview(repo, reviews.LAYOUTLayout, { objectId: work.visual.objectId, stage: 'LAYOUT', purpose: 'layout', candidateId: work.visual.candidateId, requireTarget: true });
   }
-  if (stage === 'V4') {
+  if (stage === 'ASSETS') {
     const assetRecord = assertAssetReview(repo, work);
     validateEvidence(repo, work, { requireEngineering: true, requireVisual: false });
-    verifySingleVisualFile(repo, reviews.V4, 'V4 确认记录');
-    const review = validateHumanReview(repo, reviews.V4, { objectId: work.visual.objectId, stage: 'V4', purpose: 'imported-assets', candidateId: work.visual.candidateId });
-    if (review.userMessageRef !== assetRecord.userMessageRef) throw new WorkflowError('V4 阶段确认必须绑定资产评审已记录的用户消息');
+    verifySingleVisualFile(repo, reviews.ASSETS, 'ASSETS 确认记录');
+    const review = validateHumanReview(repo, reviews.ASSETS, { objectId: work.visual.objectId, stage: 'ASSETS', purpose: 'imported-assets', candidateId: work.visual.candidateId });
+    if (review.userMessageRef !== assetRecord.userMessageRef) throw new WorkflowError('ASSETS 阶段确认必须绑定资产评审已记录的用户消息');
   }
-  if (stage === 'V5') {
+  if (stage === 'V3') {
     const assetRecord = assertAssetReview(repo, work);
-    verifySingleVisualFile(repo, reviews.V4, 'V4 确认记录');
-    const v3 = validateHumanReview(repo, reviews.V4, { objectId: work.visual.objectId, stage: 'V4', purpose: 'imported-assets', candidateId: work.visual.candidateId });
-    if (v3.userMessageRef !== assetRecord.userMessageRef) throw new WorkflowError('V4 阶段确认必须绑定资产评审已记录的用户消息');
+    verifySingleVisualFile(repo, reviews.ASSETS, 'ASSETS 确认记录');
+    const v3 = validateHumanReview(repo, reviews.ASSETS, { objectId: work.visual.objectId, stage: 'ASSETS', purpose: 'imported-assets', candidateId: work.visual.candidateId });
+    if (v3.userMessageRef !== assetRecord.userMessageRef) throw new WorkflowError('ASSETS 阶段确认必须绑定资产评审已记录的用户消息');
     validateEvidence(repo, work, { requireEngineering: true, requireVisual: true });
-    validateHumanReview(repo, reviews.V5, { objectId: work.visual.objectId, stage: 'V5', purpose: 'runtime-acceptance', candidateId: work.visual.candidateId });
+    validateHumanReview(repo, reviews.V3, { objectId: work.visual.objectId, stage: 'V3', purpose: 'runtime-acceptance', candidateId: work.visual.candidateId });
   }
 }
 
 /** 验证单目标对象的人工确认、目标图和拆解确认链的实际文件身份。 */
 function assertSingleVisualIdentity(repo, work, stage) {
-  const names = stage === 'V2' ? ['V2'] : ['V2', ...(!isFigmaApp(work) ? ['V3Decomposition', 'V3Layout'] : []), ...(stage === 'V5' ? ['V5'] : [])];
+  const names = stage === 'V2' ? ['V2'] : ['V2', ...(!isFigmaApp(work) ? ['LAYOUTDecomposition', 'LAYOUTLayout'] : []), ...(stage === 'V3' ? ['V3'] : [])];
   const reviews = work.visual.reviews ?? {};
   let frozenTarget = null;
   for (const name of names) {
     const path = reviews[name]?.path;
     if (!path) throw new WorkflowError(`${name} 尚未记录人工验收`);
     verifySingleVisualFile(repo, reviews[name], `${name} 确认记录`);
-    const purpose = { V2: 'target', V3Decomposition: 'decomposition', V3Layout: 'layout', V5: 'runtime-acceptance' }[name];
-    const review = validateHumanReview(repo, reviews[name], { objectId: work.visual.objectId, candidateId: work.visual.candidateId, stage: name.startsWith('V3') ? 'V3' : name, purpose, requireTarget: true, requireQuality: name === 'V2' && !isFigmaApp(work), allowUnreviewedQuality: name === 'V2' && isFigmaApp(work) });
+    const purpose = { V2: 'target', LAYOUTDecomposition: 'decomposition', LAYOUTLayout: 'layout', V3: 'runtime-acceptance' }[name];
+    const review = validateHumanReview(repo, reviews[name], { objectId: work.visual.objectId, candidateId: work.visual.candidateId, stage: name.startsWith('LAYOUT') ? 'LAYOUT' : name, purpose, requireTarget: true, requireQuality: name === 'V2' && !isFigmaApp(work), allowUnreviewedQuality: name === 'V2' && isFigmaApp(work) });
     let expectedOwner = work.workItemId;
-    if (review.workItemId !== work.workItemId && ['V2', 'V3Decomposition', 'V3Layout'].includes(name) && work.visual.reuse?.inheritedReviews?.includes(name)) {
+    if (review.workItemId !== work.workItemId && ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'].includes(name) && work.visual.reuse?.inheritedReviews?.includes(name)) {
       expectedOwner = resolveReuseOwner(repo, work, review.workItemId, name);
     }
     if (review.workItemId !== expectedOwner || review.targetId !== work.visual.objectId) throw new WorkflowError(`${name} 人工记录未绑定当前对象及工作项`);
@@ -669,9 +671,9 @@ function assertSingleVisualIdentity(repo, work, stage) {
     } else if (review.referenceTarget.sha256 !== frozenTarget.sha256 || currentTarget !== repoPath(repo, frozenTarget.path).relative) {
       throw new WorkflowError(`${name} 未绑定 V2 冻结目标图`);
     }
-    if (name === 'V3Layout') {
+    if (name === 'LAYOUTLayout') {
       const original = review.decompositionReviewRef;
-      if (!original || repoPath(repo, original.path).relative !== repoPath(repo, reviews.V3Decomposition.path).relative) throw new WorkflowError('布局确认未绑定拆解确认');
+      if (!original || repoPath(repo, original.path).relative !== repoPath(repo, reviews.LAYOUTDecomposition.path).relative) throw new WorkflowError('布局确认未绑定拆解确认');
       verifySingleVisualFile(repo, original, '拆解确认记录');
     }
   }
@@ -698,46 +700,27 @@ function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
     if (['MISSING', 'UNVERIFIED', 'DECLARED'].includes(dependency.status)) throw new WorkflowError(dependency.warning);
   }
   assertEngineeringReviews(repo, work);
-  assertVisualReuse(repo, work);
-  if (work.visual?.stage === 'V1') {
-    assertGates(work, ['F0', 'F1', 'F2', 'F3']);
-    const { manifest } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: false });
-    if (isWorld3D(work)) validateWorld3DStage(repo, work, 'V1', { validateEvidence, validateAssetReview: assertAssetReview });
-    if (isWorld2D(work)) validateWorld2DDesign(repo, work);
-    validateProductionBatchEvidence(repo, work, manifest);
-    return;
-  }
-  if (work.visual && ['V2', 'V3'].includes(work.visual.stage)) {
-    assertGates(work, ['F0', 'F1']);
-    if (work.visual.stage === 'V2') assertVisualReview(repo, work, 'V2');
-    if (work.visual.stage === 'V3') assertVisualReview(repo, work, 'V3', { historical });
-    validateGlobalBaseline(repo, work, { required: true });
-    return;
-  }
   assertGates(work, ['F0', 'F1', 'F2', 'F3']);
-  if (work.visual && work.visual.stage === 'V4') {
-    assertVisualReview(repo, work, 'V4');
-    validateEvidence(repo, work, { requireEngineering: true, requireVisual: false });
-  } else {
-    const { manifest } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: Boolean(work.visual) });
-    validateProductionBatchEvidence(repo, work, manifest);
-    if (work.visual) assertVisualReview(repo, work, 'V5', { historical });
-  }
+  const stage = currentModuleStage(work);
+  if (stage && !['V3', 'V4'].includes(stage)) throw new WorkflowError('须完成 V2 生产后才能验证运行结果');
+  const { manifest } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: Boolean(work.visual) });
+  validateProductionBatchEvidence(repo, work, manifest, { historical });
+  if (stage) verifyModuleRun(repo, work, manifest, { historical });
   validateGlobalBaseline(repo, work);
   assertFrozenFoundationData(repo, work);
 }
 
-/** 最终整项关闭必须完成所有用户可见对象的 V5 展示与人工验收。 */
+/** 最终整项关闭必须完成所有用户可见对象的 V4 展示与人工验收。 */
 export function assertFinalCompletion(repo, work, { historical = false } = {}) {
   if (isDesignProposal(work)) {
-    if (work.visual.stage !== 'V2') throw new WorkflowError('仅设计提案只允许在 V2 完成，不代表工程或 V5 通过');
+    if (work.visual.stage !== 'V2') throw new WorkflowError('仅设计提案只允许在 V2 完成，不代表工程或 V4 通过');
     assertStageReviews(repo, work, 'V2');
     assertGates(work, ['F0', 'F1']);
     validateGlobalBaseline(repo, work, { required: true });
     assertVisualReview(repo, work, 'V2');
     return;
   }
-  if (work.visual && work.visual.stage !== 'V5') throw new WorkflowError('最终关闭前，可见 PAGE/SCENE/DISPLAY_LAYER 必须到达 V5');
+  if (currentModuleStage(work) && currentModuleStage(work) !== 'V4') throw new WorkflowError('最终关闭前必须到达 V4 审阅与定稿');
   assertReadyToPass(repo, work, { historical });
   if (work.workItemType === 'RELEASE') {
     if (work.releaseIntent === 'prepare') assertReleasePreparation(repo, work);

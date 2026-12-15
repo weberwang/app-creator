@@ -37,7 +37,7 @@
         "required": ["purpose"]
       },
       "then": {
-        "properties": {"stage": {"const": "V4"}},
+        "properties": {"stage": {"const": "ASSETS"}},
         "required": ["workItemId", "candidateId", "targetRef", "targetSha256"]
       }
     },
@@ -66,9 +66,8 @@
       "enum": [
         "BASELINE",
         "V2",
-        "V3",
-        "V4",
-        "V5"
+        "LAYOUT",
+        "ASSETS", "V3", "V4"
       ]
     },
     "purpose": {

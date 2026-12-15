@@ -37,7 +37,7 @@ export async function encodePng({ width, height, data }) {
   return sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
 }
 
-/** 导入 V4 已确认的原始 PNG 清单，供 Unity 等直接产出序列图的项目使用。 */
+/** 导入 ASSETS 已确认的原始 PNG 清单，供 Unity 等直接产出序列图的项目使用。 */
 export async function loadSourceSequence(options) {
   const root = await realpath(options.projectRoot ?? process.cwd());
   const bytes = await readFile(await withinProject(root, options.source));
@@ -65,7 +65,7 @@ export async function loadSourceSequence(options) {
   return { project, images };
 }
 
-/** 根据报告和真实 PNG 建立 V4 编辑工程，帧序与播放配置来自报告。 */
+/** 根据报告和真实 PNG 建立 ASSETS 编辑工程，帧序与播放配置来自报告。 */
 export async function loadWorkflow(options) {
   const root = await realpath(options.projectRoot ?? process.cwd());
   const reportPath = await withinProject(root, options.report);
@@ -74,7 +74,7 @@ export async function loadWorkflow(options) {
   const schema = /^(cocos|phaser4|threejs)-(image|video)-atlas\/(1|2)$/.exec(report?.schema);
   const target = options.target ?? TARGET_BY_PREFIX[schema?.[1]];
   if (!schema || schema[3] !== (schema[1] === "cocos" ? "2" : "1") || report.status !== "PASS" || !TARGETS.includes(target)) {
-    throw new Error("需要 Cocos、Phaser 或 Three.js 的 V4 图片/视频图集 PASS 报告");
+    throw new Error("需要 Cocos、Phaser 或 Three.js 的 ASSETS 图片/视频图集 PASS 报告");
   }
   const { animation, frames, cell, artifacts } = report;
   const sheet = artifacts?.sheet;
@@ -83,12 +83,12 @@ export async function loadWorkflow(options) {
     || !Number.isSafeInteger(cell.width) || cell.width <= 0 || !Number.isSafeInteger(cell.height) || cell.height <= 0
     || sheet.width !== cell.width * frames.length || sheet.height !== cell.height
     || frames.some((frame, index) => frame.index !== index || frame.width !== cell.width || frame.height !== cell.height)) {
-    throw new Error("V4 报告的水平图集尺寸或帧序不一致");
+    throw new Error("ASSETS 报告的水平图集尺寸或帧序不一致");
   }
   const sheetPath = await withinProject(root, options.sheet ?? sheet.file);
   const sheetBytes = await readFile(sheetPath);
   const sheetSha256 = digest(sheetBytes);
-  if (sheetSha256 !== sheet.sha256) throw new Error("V4 图集 SHA-256 与报告不符");
+  if (sheetSha256 !== sheet.sha256) throw new Error("ASSETS 图集 SHA-256 与报告不符");
   const source = await decodePng(sheetBytes, sheet.width, sheet.height);
   const project = validateProject({
     schema: PROJECT_SCHEMA, name: animation?.key,
@@ -115,13 +115,13 @@ export async function loadWorkflow(options) {
 /** 允许选择帧、重排与偏移，锁定来源身份、各帧时长和公共播放参数。 */
 export function bindWorkflowProject(project, sourceProject) {
   validateProject(project);
-  /** 提取 V4 输入确定的公共配置。 */
+  /** 提取 ASSETS 输入确定的公共配置。 */
   const header = (value) => [value.name, value.canvas, value.anchor, value.fps, value.loop, value.origin];
   if (!isDeepStrictEqual(header(project), header(sourceProject))) {
-    throw new Error("工程配置的来源、公共锚点或播放参数与 V4 输入不一致");
+    throw new Error("工程配置的来源、公共锚点或播放参数与 ASSETS 输入不一致");
   }
   // 导出时携带的适配器必须与来源审阅选择的目标引擎一致。
-  if (project.settings.target !== sourceProject.settings.target) throw new Error("图集目标引擎与 V4 输入不一致");
+  if (project.settings.target !== sourceProject.settings.target) throw new Error("图集目标引擎与 ASSETS 输入不一致");
   validateFrameSources(project.frames, sourceProject.frames, { lockDuration: true, allowSubset: true });
   return project;
 }
@@ -144,11 +144,11 @@ export async function verifyWorkflowBundle(workflow, project, runtimeFile, proje
   const expected = await buildWorkflowBundle(workflow, project);
   const folder = dirname(runtimeFile);
   const actual = validateAtlasManifest(JSON.parse(runtimeBytes ?? await readFile(runtimeFile)));
-  if (!isDeepStrictEqual(actual, expected.manifest)) throw new Error("运行时清单与 V4 工程配置的复建结果不一致");
+  if (!isDeepStrictEqual(actual, expected.manifest)) throw new Error("运行时清单与 ASSETS 工程配置的复建结果不一致");
   for (const [index, { file, bytes }] of expected.files.entries()) {
     const candidate = await readFile(await withinProject(projectRoot, resolve(folder, file)));
     if (digest(candidate) !== actual.pages[index].sha256 || !candidate.equals(bytes)) {
-      throw new Error(`实际图集页与 V4 工程配置的复建结果不一致：${file}`);
+      throw new Error(`实际图集页与 ASSETS 工程配置的复建结果不一致：${file}`);
     }
   }
   return actual;

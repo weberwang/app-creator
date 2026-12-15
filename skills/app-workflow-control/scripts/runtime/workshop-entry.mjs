@@ -35,7 +35,7 @@ export function workshopCatalog(tools) {
     inputSchema: { type: 'object', additionalProperties: false, properties,
       required: properties.orcaSessionId ? ['orcaSessionId'] : [] } };
   const entry = { ...main, title: '应用创作工坊', annotations: { readOnlyHint: false, destructiveHint: false },
-    description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。送审选择 review，参数按用途独立校验。' + description
+    description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。阶段 5 只在 V1 和 V4 默认调用 stage5_review，production_ 系列仅在用户要求时编辑生产材料。送审选择 review，参数按用途独立校验。' + description
       + '。v1_entity 传 planPath 和 reviewPath 或单独传 linkToken。' + (properties.orcaSessionId?.description ?? ''),
     inputSchema: { ...refresh.inputSchema, properties: { ...properties,
       reopen: { type: 'boolean', description: '仅当用户明确要求再次打开时传 true。' } } } };
@@ -53,8 +53,8 @@ export function createReviewIndex() {
     const workItemPath = value.workItemPath || args.workItemPath || '@project';
     const kind = value.styleSourceChoice ? 'style-source' : value.kind || value.reviewKind || args.kind || ({
       show_stage1_concept_review: 'concept', show_stage4_global_entities: 'foundation-data', show_v1_entity: 'entity-review',
-      show_v2_sketch_review: 'display-plan' })[name] || name.slice(5);
-    const visualStage = value.stage?.toString().match(/^V[1-5]$/)?.[0] || name.match(/^show_(v[1-5])/)?.[1].toUpperCase();
+      show_production_sketch_review: 'display-plan' })[name] || name.slice(5);
+    const visualStage = value.stage?.toString().match(/^V[1-4]$/)?.[0] || (name.startsWith('show_production_') ? 'V2' : name.match(/^show_(v[1-4])/)?.[1].toUpperCase());
     const project = dashboard.project.path;
     const owner = dashboard.workItems.find((row) => row.path === workItemPath);
     const projectId = owner?.projectId ?? dashboard.current?.projectId;

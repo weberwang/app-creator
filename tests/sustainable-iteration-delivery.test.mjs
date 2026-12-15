@@ -79,37 +79,37 @@ function checkIterationRules(root) {
   const workflow = read(root, 'app-creator-workflow/references/workflow.md');
   const slice = extractMarkdownSection(workflow, '功能切片与跨对象依赖');
   assert.match(slice, /正式入口[\s\S]*状态所有者[\s\S]*测试入口/);
-  assert.match(slice, /不在 V5 另写一套/);
+  assert.match(slice, /不在 V3 另写一套/);
   const stages = extractMarkdownSection(workflow, '对象闭环');
-  assert.deepEqual([...stages.matchAll(/^\| (V\d) \|/gm)].map((match) => match[1]), ['V1', 'V2', 'V3', 'V4', 'V5']);
+  assert.deepEqual([...stages.matchAll(/^\| (V\d) \|/gm)].map((match) => match[1]), ['V1', 'V2', 'V3', 'V4']);
   const assets = read(root, 'app-asset-workflow/SKILL.md');
   const production = extractMarkdownSection(assets, '生产闭环');
   const assetRoles = production.match(/^\d+\. \*\*明确资产角色\*\*：(.+)$/m)?.[1];
   assert.ok(assetRoles, '生产闭环缺少资产角色与交接说明');
   // 游戏 UI 与图片目标保留原合同；3D 世界模型交接不等同于逐物件切图。
-  assert.match(assetRoles, /图片视觉目标.*\[多张场景设计稿\]\(references\/multi-image-scene-design\.md\).*拆解／布局确认/);
+  assert.match(assetRoles, /图片视觉目标.*\[多张场景设计稿\]\(references\/multi-image-scene-design\.md\).*按组提取结构和布局/);
   assert.match(assetRoles, /3D 世界模型按已确认场景.*生产交接.*替换规格/);
   assert.match(assetRoles, /游戏 UI 保持原有设计、拆解与布局规则/);
   assert.match(assetRoles, /非游戏 App 从 V2 已选 Figma 节点提取/);
   assert.match(assetRoles, /不再机械绘图或重复确认/);
   const gameStages = extractMarkdownSection(read(root, 'app-asset-workflow/references/multi-image-scene-design.md'), '拆解、实现与验收');
-  assert.match(gameStages, /第 4 阶段确认全局方向[\s\S]*V1 确认模块方案[^。]*V2[^。]*确认模块目标及状态和进度覆盖[^。]*V3 从该确认稿拆解[^。]*V4 准备资源[^。]*V5 完整实现并验证正式场景/);
-  // V4 接入验证按风险分流，同时保留图片与界面的既有试接路线。
+  assert.match(gameStages, /第 4 阶段确认全局方向.*V1 确认模块方案.*V2 按组设计与生产.*V3 完整实现并验证正式场景.*V4 由用户体验并定稿/);
+  // V2 接入验证按风险分流，同时保留图片与界面的既有试接路线。
   const sampleStep = production.match(/^\d+\. \*\*按风险安排接入验证\*\*：(.+)$/m)?.[1];
-  assert.ok(sampleStep, '生产闭环缺少 V4 接入验证步骤');
-  assert.match(sampleStep, /V3 交接完成后，在 V4/);
+  assert.ok(sampleStep, '生产闭环缺少 V2 接入验证步骤');
+  assert.match(sampleStep, /V2 内/);
   assert.match(sampleStep, /低风险批次正常制作与导入，高风险批次先验证首件或复用有效证据/);
   const sample = extractMarkdownSection(assets, '代表性接入与分批协作');
   assert.match(sample, /真实原生组件、父子关系和代表性数据/);
-  assert.match(sample, /3D 世界.*V3 模型替换规格交接后/);
-  assert.match(sample, /游戏图片路线及 UI 沿用原 V3 拆解与布局确认/);
+  assert.match(sample, /3D 世界.*V2 模型替换规格交接后/);
+  assert.match(sample, /游戏图片路线及 UI 在 V2 按组提取结构与布局/);
   assert.match(sample, /非游戏 App 以已选 Figma 稿和必要交接为依据.*不重复画图和批准/);
   // 未决结果只阻断依赖它的扩展；技术检查不能自动形成用户批准或视觉通过。
-  assert.match(sample, /必要人工确认待定时，暂停依赖该结果的批量扩展，继续不受影响的工作/);
+  assert.match(sample, /缺少必要授权时，暂停依赖该结果的批量扩展，继续不受影响的工作/);
   assert.match(assets, /真实用户消息只记录来源，不能由代理伪造批准/);
-  assert.match(sample, /样本及单批通过不替代 V5/);
+  assert.match(sample, /样本及单批通过不替代 V3/);
   assert.match(sample, /单写者/);
-  assert.match(sample, /用户人工视觉验收/);
+  assert.match(sample, /V4 人工视觉验收/);
   extractMarkdownSection(workflow, '持续迭代与可接手收尾');
 }
 

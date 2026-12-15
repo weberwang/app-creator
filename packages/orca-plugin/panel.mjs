@@ -11,11 +11,25 @@ let reviewView;
 let activeReviewId = '';
 let callsInFlight = 0;
 let delivered = false;
+const drafts = new Map();
+const navigation = window.workshopReviewShell?.navigation(elements.overview, resetDraft);
 
 /** 通过共享工坊的阶段切换钩子关闭对应内容，提交回执返回前不销毁原页面。 */
-window.mountWorkshopInlineReview = function mountWorkshopInlineReview() {
-  // 通知可能早于用户打开子卡，延后执行的刷新也必须重新检查当前编辑状态。
-  return { leave: leaveReview, get active() { return Boolean(activeReviewId); } };
+window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ onClose } = {}) {
+  const workspace = activeWorkspace;
+  if (workspace && onClose) workspace.onClose = onClose;
+  return {
+    leave: leaveReview,
+    get active() { return Boolean(activeReviewId); },
+    /** 返回目标从当前阶段选择推导，永远不接受卡片传来的外部地址。 */
+    prepare(route) { if (workspace === activeWorkspace) workspace.route = route; },
+    /** 只保留仍可从本项目进入的待审票据。 */
+    prune(entries) {
+      if (workspace !== activeWorkspace) return;
+      const valid = new Set(entries.filter((row) => row.openable && row.decision === 'PENDING').map((row) => row.id));
+      for (const id of drafts.keys()) if (!valid.has(id)) discardDraft(id);
+    },
+  };
 };
 
 /** 关闭详情时保留阶段导航，阻止用户在写入期间切换到其他稿件。 */
@@ -26,7 +40,7 @@ function leaveReview() {
   }
   if (activeReviewId) {
     const workspace = activeWorkspace;
-    showOverview();
+    showOverview(true);
     // 导航切换只读阶段详情。若同一操作已主动读取总览，取消这次补刷。
     if (workspace.deferred) Promise.resolve().then(() => {
       if (activeWorkspace !== workspace || activeReviewId || !workspace.deferred) return;
@@ -104,13 +118,32 @@ async function readWorkshopTool(workspace, name, { projectPath: _projectPath, ..
     () => activeWorkspace === workspace && workspace[sequence] === version, stagePreviewRequest)).data;
 }
 
-/** 关闭当前审阅并失效其未完成的加载和回执。 */
-function showOverview() {
+/** 仅同一张未提交票据的输入可以保留在内存；已失效、完成或换工作区都要释放。 */
+function discardDraft(id) {
+  drafts.get(id)?.view.close();
+  drafts.delete(id);
+}
+
+/** 身份仅在侧栏内用于核对，不写入 DOM、浏览器缓存或日志。 */
+function draftIdentity(snapshot) {
+  if (!window.workshopReviewShell?.editable(snapshot)) return;
+  if (!snapshot.token && !snapshot.editorSession) return;
+  return JSON.stringify([snapshot.projectPath, snapshot.workItemPath, snapshot.editorSession, snapshot.token,
+    snapshot.reviewVersion, snapshot.planSha256, snapshot.stage, snapshot.kind, snapshot.reviewKind,
+    snapshot.sourceLabel, snapshot.modelRevision, snapshot.exportRevision, snapshot.gdd]);
+}
+
+/** 关闭详情时解除通信绑定。主动返回可保留原视图，确认后的重新送审绝不继承旧输入。 */
+function showOverview(retain = false) {
   reviewVersion += 1;
+  if (retain && !delivered && reviewView?.dirty && !reviewView.submitted && reviewView.identity && reviewView.view?.suspend) {
+    reviewView.view.suspend();
+    drafts.set(activeReviewId, reviewView);
+    if (drafts.size > 3) discardDraft(drafts.keys().next().value);
+  } else reviewView?.view?.close();
   delivered = false;
-  reviewView?.close();
   reviewView = undefined;
-  elements['review-layout'].replaceChildren();
+  navigation?.hide();
   elements['review-layout'].hidden = true;
   elements['workshop-layout'].hidden = false;
   activeReviewId = '';
@@ -121,36 +154,82 @@ function showOverview() {
   message.textContent = '';
 }
 
-/** 从 worker 取可信的已打包视图，给卡片提供绑定原会话的受限工具协议。 */
-async function openReview(workspace, reviewId) {
+/** 仅在用户明确清空本地草稿时重建视图，不调用决定或阶段重置工具。 */
+async function resetDraft() {
+  const current = reviewView;
+  if (!current?.dirty || current.wrote || callsInFlight || !activeReviewId || !activeWorkspace) {
+    throw new Error('当前卡片已更新，请返回阶段详情核对。');
+  }
+  await openReview(activeWorkspace, activeReviewId, current.context, current.html);
+}
+
+/** 转发绑定本次挂载的请求，隐藏卡、切换前的回执和卸载后的消息都不得作用于当前工作区。 */
+async function reviewRequest(session, method, params) {
+  const { workspace, reviewId, version } = session;
+  /** 严格按本次激活的版本结算，旧卡迟到的分片不可拼入新内容。 */
+  const current = () => reviewView === session && workspace === activeWorkspace && version === reviewVersion;
+  if (!current()) throw new Error('当前审阅已切换。');
+  callsInFlight += 1;
+  navigation?.setBusy(true);
+  if (method === 'ui/message' || (method === 'tools/call' && !window.workshopReviewShell?.readOnly(params?.name))) {
+    session.wrote = true;
+    navigation?.draft(false);
+  }
+  try {
+    const { data } = await readPreview('review-rpc', { workspaceHandle: workspace.handle, reviewId, method, params },
+      current, stagePreviewRequest, 96);
+    if (method === 'snapshot') session.identity = draftIdentity(data?.snapshot);
+    if (method === 'ui/message') delivered = !data?.isError && !data?.error;
+    const content = data?.structuredContent;
+    if (!data?.isError && (content?.finalizedAt || ['APPROVED', 'REJECTED'].includes(content?.decision))) {
+      session.submitted = true;
+    }
+    return data;
+  } finally {
+    if (current()) {
+      callsInFlight -= 1;
+      navigation?.setBusy(callsInFlight > 0);
+      flushDeliveredReview(workspace);
+    }
+  }
+}
+
+/** 从 worker 取可信的已打包视图，重进同卡时先向原会话核对当前稿件。 */
+async function openReview(workspace, reviewId, context = workspace?.route, resetHtml) {
+  if (!reviewId || !workspace || workspace !== activeWorkspace || callsInFlight) return;
   showOverview();
-  if (!reviewId || !workspace || workspace !== activeWorkspace) return;
   const version = reviewVersion;
+  /** 离开等候中的稿件后，任何成功或失败响应都不再更新新卡。 */
   const current = () => workspace === activeWorkspace && version === reviewVersion;
   const input = { workspaceHandle: workspace.handle, reviewId };
   activeReviewId = reviewId;
   document.getElementById('workshop-preview').hidden = true;
   elements['review-layout'].hidden = false;
   elements.overview.hidden = false;
+  navigation?.show(context);
   message.textContent = '正在打开审阅…';
   try {
-    const { data: { html } } = await readPreview('read-review', input, current, stagePreviewRequest, 96);
-    const view = await mountOrcaReview(elements['review-layout'], html, async (method, params) => {
-      if (!current()) throw new Error('当前审阅已切换。');
-      callsInFlight += 1;
-      try {
-        const { data } = await readPreview('review-rpc', { ...input, method, params }, current, stagePreviewRequest, 96);
-        if (method === 'ui/message') delivered = !data?.isError && !data?.error;
-        return data;
-      } finally {
-        if (current()) {
-          callsInFlight -= 1;
-          flushDeliveredReview(workspace);
-        }
+    const draft = drafts.get(reviewId);
+    if (draft && !resetHtml) {
+      const { data } = await readPreview('review-rpc', { ...input, method: 'snapshot', params: {} }, current, stagePreviewRequest, 96);
+      if (!current()) return;
+      if (draft.identity === draftIdentity(data?.snapshot) && drafts.get(reviewId) === draft) {
+        drafts.delete(reviewId);
+        reviewView = Object.assign(draft, { version, context });
+        draft.view.resume();
+        navigation?.draft(!draft.wrote);
+        message.textContent = '';
+        return true;
       }
-    });
+      discardDraft(reviewId);
+    }
+    const html = resetHtml ?? (await readPreview('read-review', input, current, stagePreviewRequest, 96)).data.html;
+    if (!current()) return;
+    const session = { workspace, reviewId, version, context, html };
+    reviewView = session;
+    const view = await mountOrcaReview(elements['review-layout'], html, (method, params) => reviewRequest(session, method, params));
     if (!current()) { view.close(); return; }
-    reviewView = view;
+    session.view = view;
     message.textContent = '';
     return true;
   } catch (error) {
@@ -201,6 +280,7 @@ async function refreshReviews(workspace) {
     workspace.cards = signature;
     const next = cards.find(({ id }) => !workspace.seenReviews.has(id));
     workspace.seenReviews = new Set(cards.map(({ id }) => id));
+    for (const id of drafts.keys()) if (!workspace.seenReviews.has(id)) discardDraft(id);
     if (activeReviewId) {
       // 尚未交接时保留输入，纯阶段通知不能覆盖新稿定位。
       if (next && !next.refreshOnly) workspace.deferred = { id: next.id };
@@ -235,6 +315,7 @@ function renderWorkspace({ workspaceHandle, data }) {
   if (activeWorkspace?.handle === workspaceHandle) return;
   const workspace = { handle: workspaceHandle, previewVersion: 0, historyVersion: 0, seenReviews: new Set((data.reviewEntries || []).map(({ id }) => id)) };
   showOverview();
+  for (const id of drafts.keys()) discardDraft(id);
   elements['workshop-layout'].replaceChildren(elements['workshop-template'].content.cloneNode(true));
   activeWorkspace = workspace;
   mountProjectWorkshop({
@@ -251,6 +332,7 @@ function renderWorkspace({ workspaceHandle, data }) {
 function disconnectWorkspace() {
   const workspace = activeWorkspace;
   activeWorkspace = undefined;
+  for (const id of drafts.keys()) discardDraft(id);
   if (workspace) void host.plugin.request('close-workshop', { workspaceHandle: workspace.handle }).catch(() => {});
   showOverview();
 }
@@ -284,12 +366,19 @@ function mount() {
   elements.retry.addEventListener('click', () => { void loadWorkspace(); });
   // 已交接的可编辑实体卡再次录入时，保护新一轮草稿。
   for (const event of ['pointerdown', 'keydown', 'input', 'drop']) {
-    elements['review-layout'].addEventListener(event, () => { delivered = false; }, true);
+    elements['review-layout'].addEventListener(event, () => {
+      delivered = false;
+      if (!reviewView || reviewView.submitted) return;
+      reviewView.dirty = true;
+      navigation?.draft(!reviewView.wrote && Boolean(reviewView.identity));
+    }, true);
   }
   elements.overview.addEventListener('click', () => {
+    const origin = reviewView?.context?.origin;
     if (leaveReview()) {
       if (activeWorkspace) activeWorkspace.deferred = false;
-      window.refreshWorkshopEditorPreview?.();
+      if (activeWorkspace?.onClose) void activeWorkspace.onClose(origin);
+      else window.refreshWorkshopEditorPreview?.();
     }
   });
   // 先订阅再读取首屏，期间错过的消息由挂载后的首次列表请求补齐。

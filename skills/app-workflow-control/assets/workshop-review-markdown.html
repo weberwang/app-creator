@@ -18,11 +18,16 @@
   }
 
   /** 审阅只展示可读的附件正文，文件引用继续由审阅工具用于核对。 */
-  function renderWorkshopReviewAttachments(container, artifacts, tag = 'div') {
+  function renderWorkshopReviewAttachments(container, artifacts, tag = 'div', onPreview) {
     const readable = (artifacts || []).filter(({ html }) => typeof html === 'string' && html.trim());
-    for (const { html } of readable) {
+    for (const [index, { html }] of readable.entries()) {
       const body = document.createElement(tag);
       renderWorkshopReviewMarkdown(body, html);
+      // 图解只读取已安全渲染的正文，排除折叠控件文字和内部文件路径。
+      onPreview?.(body);
+      const heading = body.querySelector?.('h1, h2, h3')?.textContent?.trim().slice(0, 40);
+      const label = readable.length > 1 ? '查看附件 ' + (index + 1) : '查看附件正文';
+      window.workshopReviewVisual?.compact(body, heading ? label + ' · ' + heading : label, { force: true });
       container.append(body);
     }
     return readable.length > 0;

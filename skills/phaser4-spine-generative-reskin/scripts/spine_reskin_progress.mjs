@@ -379,7 +379,7 @@ async function assertSourceIntegrity(document, manifestPath) {
 /** 初始化清单并默认导出候选目录下的源 Cell 结构参考。 */
 async function commandInit(args) {
   if ((!args.atlas && !args.assetDir) || !args.output) throw new ReskinError("init 需要 --atlas 或 --asset-dir，以及 --output");
-  if (!args.controlManifest) throw new ReskinError("init 需要 --control-manifest，以绑定 Work Item、production contract 和 V3 approval");
+  if (!args.controlManifest) throw new ReskinError("init 需要 --control-manifest，以绑定 Work Item、production contract 和 LAYOUT approval");
   const output = resolve(args.output);
   const assetInput = args.assetDir ? await prepareSpineAsset(args.assetDir, args.normalizedDir ?? join(dirname(output), "normalized-source")) : { format: "independent", source_dir: dirname(resolve(args.atlas)), atlas_path: resolve(args.atlas), skeleton_path: resolve(args.skeleton?.[0] ?? "") };
   const atlas = resolve(assetInput.atlas_path);

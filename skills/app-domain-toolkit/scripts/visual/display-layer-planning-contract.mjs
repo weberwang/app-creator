@@ -75,7 +75,7 @@ function validateContextualEffectImage(image, layer, state, sceneMaster, targetI
   }));
 }
 
-/** 校验 V5 的真实打开→交互→关闭→恢复轨迹。 */
+/** 校验 V3 的真实打开→交互→关闭→恢复轨迹。 */
 function validateRuntimeReplay(replay, layer, sceneMaster, stage, errors) {
   if (!isObject(replay)) {
     errors.push(planningError(stage, layer, "transient 显示层缺少宿主场景运行轨迹", "缺失=runtime_replay"));
@@ -145,7 +145,7 @@ function validateLayer(layer, sceneMaster, targetInfo, stage, errors, layerIds, 
     const relationIds = layer.relations?.[relationType];
     if (!Array.isArray(relationIds) || relationIds.some((id) => !nonEmptyString(id)) || new Set(relationIds).size !== relationIds.length) errors.push(planningError(stage, layer, `relations.${relationType} 必须是无重复非空 layer_id 数组`));
   }
-  if (stage === "V5" && layer.persistence === "transient") validateRuntimeReplay(layer.runtime_replay, layer, sceneMaster, stage, errors);
+  if (stage === "V3" && layer.persistence === "transient") validateRuntimeReplay(layer.runtime_replay, layer, sceneMaster, stage, errors);
 }
 
 /**

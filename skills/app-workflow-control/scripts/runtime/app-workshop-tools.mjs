@@ -1,3 +1,4 @@
+import { workshopReviewPresentation } from './workshop-review-presentation.mjs';
 import { historyTool, readWorkshopHistory } from './workshop-history.mjs';
 import { trackingTools, callTrackingTool } from './workshop-tracking.mjs';
 import { workshopResourceUri, ENTITY_FILE_URI, ENTITY_FILE_EXTENSION } from './workshop-ui.mjs';
@@ -92,7 +93,7 @@ export const appWorkshopTools = [
       type: 'object', required: ['projectPath', 'stageId'], additionalProperties: false,
       properties: {
         stageId: { type: 'string', enum: STAGES },
-        visualStage: { type: 'string', enum: VISUAL_STAGES, description: '仅第 5 阶段的显示模块使用，须与模块 workItemPath 一起提供。' },
+        visualStage: { type: 'string', enum: VISUAL_STAGES, description: '第 5 阶段模块进度，含无视觉的扩关与服务模块，须与模块 workItemPath 一起提供。' },
         moduleOverview: { type: 'boolean', description: '只读汇总当前项目阶段 5 工作项及其当前审阅。' },
         designHistoryPage: { type: 'integer', minimum: 1, description: '仅阶段 4 使用，按页读取一张已确认的历史设计稿。' },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
@@ -168,9 +169,9 @@ export const appWorkshopResources = [
   { uri: STAGE4_APP_STYLE_REVIEW_UI.resourceUri, name: '阶段 4 非游戏 App 风格审阅', mimeType: MIME_TYPE },
   { uri: V2_SKETCH_REVIEW_UI.resourceUri, name: 'V2 草图审阅', mimeType: MIME_TYPE },
   { uri: STAGE5_REVIEW_UI.resourceUri, name: '阶段 5 审阅', mimeType: MIME_TYPE },
-  { uri: V3_REVIEW_UI.resourceUri, name: 'V3 拆解与布局审阅', mimeType: MIME_TYPE },
-  { uri: V4_ASSET_UI.resourceUri, name: 'V4 正式资产审阅', mimeType: MIME_TYPE },
-  { uri: V4_ANIMATION_UI.resourceUri, name: 'V4 帧动画审阅', mimeType: MIME_TYPE },
+  { uri: V3_REVIEW_UI.resourceUri, name: 'V2 拆解与布局审阅', mimeType: MIME_TYPE },
+  { uri: V4_ASSET_UI.resourceUri, name: 'V2 正式资产审阅', mimeType: MIME_TYPE },
+  { uri: V4_ANIMATION_UI.resourceUri, name: 'V2 帧动画审阅', mimeType: MIME_TYPE },
   { uri: GAME_BALANCE_UI.resourceUri, name: '游戏数值工作台', mimeType: MIME_TYPE },
 ];
 
@@ -179,12 +180,12 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
   const result = await readWorkshopView(uri);
   const [content] = result.contents;
   if (orcaNative) content.text = content.text.replace('</head>', '<script>window.workshopOrcaNative = true;</script></head>');
+  // 图解和版式属于所有审阅视图，独立打开、Orca 与 Codex 均不依赖聊天续作能力。
+  const { style, script } = workshopReviewPresentation({ dashboard: uri === PROJECT_WORKSHOP_UI.resourceUri });
+  content.text = content.text.replace('</head>', () => `<style>${style}</style><script>${script}</script></head>`);
   if (sharedCardClient) {
-    const [cardStyles, cardClient] = await Promise.all([
-      readFile(new URL('../../assets/workshop-card-client.css', import.meta.url), 'utf8'),
-      readFile(new URL('../../assets/workshop-card-client.js', import.meta.url), 'utf8'),
-    ]);
-    content.text = content.text.replace('</head>', () => `<style>${cardStyles}</style><script>${cardClient}</script></head>`);
+    const cardClient = await readFile(new URL('../../assets/workshop-card-client.js', import.meta.url), 'utf8');
+    content.text = content.text.replace('</head>', () => `<script>${cardClient}</script></head>`);
   }
   const markdownMarker = '<!-- WORKSHOP_REVIEW_MARKDOWN -->';
   if (content.text.includes(markdownMarker)) {
@@ -218,9 +219,11 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
     content.text = content.text.replace(entityMarker, () => entityReview);
   }
   if ((codexPreview || orcaNative) && uri === PROJECT_WORKSHOP_UI.resourceUri) {
-    // 宿主在组装资源时确定导航方式，Codex 卡片不携带本机网页入口。
-    const asset = orcaNative ? 'workshop-orca-review.js' : 'workshop-inline-review.js';
-    const navigation = await readFile(new URL(`../../assets/${asset}`, import.meta.url), 'utf8');
+    // 本机总览与 Codex 共用沙箱和草稿管理，回环地址只允许在本机通道的父卡内解析。
+    const assets = ['workshop-inline-review.js', ...(orcaNative ? ['workshop-orca-review.js'] : [])];
+    // 保持挂载脚本顺序，避免本机适配器初始化时找不到共用导航。
+    const navigation = (await Promise.all(assets.map((asset) =>
+      readFile(new URL(`../../assets/${asset}`, import.meta.url), 'utf8')))).join('\n;\n');
     content.text = content.text.replace('</head>', () => `<script>${navigation}</script></head>`);
   }
   return result;
@@ -264,8 +267,9 @@ async function readWorkshopView(uri) {
       readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8'),
       readFile(new URL('../../assets/v4-model-viewer.bundle.js', import.meta.url), 'utf8'),
     ]);
-    // 内嵌浏览器构建产物时避免字符串内容提前关闭宿主脚本元素。
-    const text = card.replace('/* V4_MODEL_VIEWER */', () => viewer.replace(/<\/script/gi, '<\\/script'));
+    // 独立窗口需要离线查看器。侧栏已在总览装载同一份库，挂载时按标记跳过重复执行。
+    const text = card.replace('</head>', () => '<script data-workshop-model-viewer>'
+      + viewer.replace(/<\/script/gi, '<\\/script') + '</script></head>');
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === V4_ANIMATION_UI.resourceUri) {
@@ -301,9 +305,9 @@ async function readWorkshopView(uri) {
     readFile(new URL('../../assets/workshop-tracking.' + extension, import.meta.url), 'utf8')));
   const [historyStyle, historyScript] = await Promise.all(['css', 'js'].map((extension) =>
     readFile(new URL('../../assets/workshop-history.' + extension, import.meta.url), 'utf8')));
-  // 构建产物内复用 V4 离线查看器，历史模型无需重新签发审阅令牌。
+  // 构建产物内复用 V2 离线查看器，历史模型无需重新签发审阅令牌。
   const bundle = new URL('../../assets/v4-model-viewer.bundle.js', import.meta.url);
-  const viewer = existsSync(bundle) ? (await readFile(bundle, 'utf8')).replace(/<\/script/gi, '<\\/script') : '';
+  const viewer = projectView && existsSync(bundle) ? (await readFile(bundle, 'utf8')).replace(/<\/script/gi, '<\\/script') : '';
   const overview = dashboard.replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseStyle}\n${trackingStyle}\n${historyStyle}</style><script>${viewer}\n${historyScript}\n${trackingScript}\n${cardActions}\n${releaseScript}</script>`)
     .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', () => `<script>${imageScript}</script>`)
     .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => stageOverview);

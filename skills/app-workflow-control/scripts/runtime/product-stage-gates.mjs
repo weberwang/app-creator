@@ -72,6 +72,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
       // 盈利说明与 PRD 可独立修改，冻结后仍需核对原始方案及各章节所依据的同一次选择。
       const choiceRef = record.basis?.monetizationRef;
       const choice = checkedDecision(repo, work, choiceRef, 2, 'monetization');
+      assertProjectReviewDiagram(repo, choice.basis?.reviewDiagram);
       if (!STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === choice.selectedId)) return false;
       if (choice.targetRef?.inline) checkedInlineText(choice.targetRef, choice.inlineText);
       else checkedFile(repo, choice.targetRef);

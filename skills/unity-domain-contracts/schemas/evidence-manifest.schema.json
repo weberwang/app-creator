@@ -11,8 +11,8 @@
     "workItemId": {"type": "string", "minLength": 1},
     "packageId": {"type": "string", "minLength": 1},
     "workItemType": {"enum": ["PROJECT", "FOUNDATION", "SCENE", "DISPLAY_LAYER", "INTEGRATION", "RELEASE"]},
-    "visualStageModel": {"const": "function-first-v1"},
-    "visualStage": {"enum": ["V1", "V2", "V3", "V4", "V5"]},
+    "visualStageModel": {"const": "module-four-phase-v1"},
+    "visualStage": {"enum": ["V1", "V2", "V3", "V4"]},
     "contractVersions": {"$ref": "#/$defs/contractVersions"},
     "baselineHash": {"type": "string", "minLength": 1},
     "recordedAt": {"type": "string", "minLength": 1},
@@ -57,7 +57,7 @@
   "allOf": [
   {
     "if": {"properties": {"workItemType": {"enum": ["SCENE", "DISPLAY_LAYER"]}}, "required": ["workItemType"]},
-    "then": {"required": ["visualStageModel"]}
+    "then": {"required": ["visualStageModel"], "properties": {"visualStage": {"enum": ["V1", "V2", "V3"]}}}
   },
   {
     "if": {
@@ -69,7 +69,7 @@
           ]
         },
         "visualStage": {
-          "const": "V5"
+          "const": "V3"
         },
         "verdict": {
           "const": "PASS"
@@ -109,7 +109,7 @@
     }
   },
   {
-    "if": {"properties": {"workItemType": {"enum": ["SCENE", "DISPLAY_LAYER"]}, "visualStage": {"enum": ["V2", "V3", "V4", "V5"]}}, "required": ["workItemType", "visualStage"]},
+    "if": {"properties": {"workItemType": {"enum": ["SCENE", "DISPLAY_LAYER"]}, "visualStage": {"enum": ["V2", "V3"]}}, "required": ["workItemType", "visualStage"]},
     "then": {"required": ["contractVersions"], "properties": {"contractVersions": {"required": ["responsiveContract"]}}}
   }
 ],

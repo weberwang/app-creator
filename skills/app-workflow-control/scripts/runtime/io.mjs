@@ -69,6 +69,28 @@ function ensureNoSymlinkEscape(repo, target, label) {
   }
 }
 
+/** 支持目录前缀、精确路径与 glob 星号，不启动 shell 解释器。 */
+export function pathMatch(path, pattern) {
+  const normalized = String(pattern).replaceAll('\\', '/').replace(/\/+$/, '');
+  if (normalized === '**' || normalized === '*') return true;
+  if (!normalized.includes('*')) return path === normalized || path.startsWith(`${normalized}/`);
+  let expressionText = '';
+  for (let index = 0; index < normalized.length; index += 1) {
+    const character = normalized[index];
+    if (character === '*' && normalized[index + 1] === '*') {
+      index += 1;
+      if (normalized[index + 1] === '/') { expressionText += '(?:.*/)?'; index += 1; }
+      else expressionText += '.*';
+    } else if (character === '*') expressionText += '[^/]*';
+    else expressionText += escapeRegex(character);
+  }
+  const expression = new RegExp(`^${expressionText}(?:/.*)?$`);
+  return expression.test(path);
+}
+
+/** 转义用户声明的 glob 片段以免将其解释为正则代码。 */
+function escapeRegex(value) { return value.replace(/[.+?^${}()|[\]\\]/g, '\\$&'); }
+
 /** 读取并解析 JSON 项目文件，拒绝非普通文件和符号链接文件。 */
 export function readJson(repo, value, label = 'JSON 文件') {
   const target = repoPath(repo, value, label);

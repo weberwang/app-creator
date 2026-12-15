@@ -51,14 +51,23 @@
       const value = item.text;
       if (!previous || before === after) text.textContent = value;
       else text.append(value.slice(0, start), element('mark', value.slice(start, value.length - end)), value.slice(value.length - end));
-      column.append(text);
-      for (const image of item.images) {
-        if (!/^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(image.url)) continue;
+      const images = item.images.filter((image) => /^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(image.url));
+      if (!images.length && window.workshopReviewVisual) {
+        const diagram = element('div', undefined, 'workshop-review-evidence');
+        window.workshopReviewVisual.render(diagram, { title: item === current ? '当前预览' : '修改前', text: value });
+        column.append(diagram);
+      }
+      for (const image of images) {
         const node = element('img');
         node.alt = image.title;
         node.src = image.url;
         column.append(element('p', image.title), node);
       }
+      // 版本差异的高亮仍留在完整原文中，不根据图解判断修改是否合格。
+      const body = element('div');
+      body.append(text);
+      window.workshopReviewVisual?.compact(body, '查看原文与差异');
+      column.append(body);
       if (item.omitted) column.append(element('p', '有内容未完整展示，请回到阶段成果核对原件。', 'workshop-muted'));
       grid.append(column);
     }
@@ -125,14 +134,19 @@
       for (const row of records) {
         const details = element('details');
         const marked = row.blocking && row.status !== 'resolved' ? ' · 标记阻塞' : '';
-        details.append(element('summary', `${labels[row.status]}${marked} · ${row.kind === 'issue' ? '问题' : '变更'} · ${row.history[0].note}`));
+        const noteTitle = Array.from(row.history[0].note.replace(/\s+/gu, ' '));
+        const shortNote = noteTitle.length > 52 ? noteTitle.slice(0, 52).join('') + '…' : noteTitle.join('');
+        details.append(element('summary', `${labels[row.status]}${marked} · ${row.kind === 'issue' ? '问题' : '变更'} · ${shortNote}`));
         details.append(element('p', [row.source.title, row.source.visualStage, row.source.workItemId].filter(Boolean).join(' · '), 'workshop-muted'));
         if (row.impact) details.append(element('p', '自' + row.impact.start + '起需核对的工作项：'
           + (row.impact.targets.map((item) => item.title).join('、') || '暂无已登记工作项')));
+        const full = element('div');
         for (const event of row.history) {
-          details.append(element('p', [new Date(event.at).toLocaleString(), event.revision != null ? '版本 ' + event.revision : '',
+          full.append(element('p', [new Date(event.at).toLocaleString(), event.revision != null ? '版本 ' + event.revision : '',
             labels[event.status], event.note].filter(Boolean).join(' · ')));
         }
+        window.workshopReviewVisual?.compact(full, '查看完整记录');
+        details.append(full);
         if (source.value === row.source.workItemPath) {
           const note = noteInput('修复说明、复验结果或重新打开的原因');
           const actions = element('div', undefined, 'tracking-row');
@@ -160,8 +174,11 @@
         form.append(stage, mark, button('预览影响范围', () => request('impact', { stageId: stage.value }, (plan) => {
           const targets = element('ul');
           for (const item of plan.targets) targets.append(element('li', item.title));
+          const sequence = plan.stages.map((item) => item.label).join(' → ');
+          const diagram = element('div', undefined, 'workshop-review-evidence');
+          window.workshopReviewVisual?.render(diagram, { title: '变更影响范围', text: sequence });
           impact.replaceChildren(element('p', '按阶段顺序列出可能影响的范围，请逐项核对实际依赖。', 'workshop-muted'),
-            element('p', plan.stages.map((item) => item.label).join(' → ')), targets,
+            diagram, element('p', sequence), targets,
             button('登记变更，不重置阶段', () => request('change',
               { note: note.value, blocking: blocking.checked, stageId: stage.value, preview: plan.preview, version }, showRecords, true)));
         })));

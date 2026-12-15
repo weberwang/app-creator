@@ -164,7 +164,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         sourceChanged = true;
         // 图件变化后按当前章节重新解析引用，区分可重新送审与图件缺失。
         try {
-          const current = readReviewSource(root, slot.reviewRef.path, '审阅来源', item.kind, true, documents);
+          // 立项与关键决定的原稿登记在 conceptRef，其余阶段使用 reviewRef。
+          const current = readReviewSource(root, (slot.conceptRef ?? slot.reviewRef).path, '审阅来源', item.kind, true, documents);
           currentRefs.push(readProjectReviewDiagram(root, current.ref.path, current.text, item.kind)?.refs);
         } catch { unavailable = true; }
       }

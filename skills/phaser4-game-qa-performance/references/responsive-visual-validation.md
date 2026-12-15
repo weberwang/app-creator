@@ -19,7 +19,7 @@
   代表性视口，以及动态文本、显隐、滚动、触控、resize 和项目支持方向策略。方向以
   `orientationPolicy.allowed` 为准；单方向项目只覆盖该方向，双方向项目才要求方向切换。
   只有 `exact` 或项目明确要求时才冻结完整的基准/最窄/最宽/支持方向/安全区矩阵。缺少影响可用性的核心关系才输出
-  `响应式契约缺失`，阻断 V3。
+  `响应式契约缺失`，阻断 V2。
 - 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/responsive-visual-validation.md#适用阶段与结论)。
 
 ## 契约输入

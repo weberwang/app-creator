@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
+import { rm, readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { advanceVisual, assessChange, inspect, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assertGroupDomains, checkGroupCoverage, revisionImpact } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
+import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
+import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
+import { approvePlan, moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
+
+/** 共享导航和两个互斥内容区，按引用组合，不复制整页。 */
+function groupData(sourceRef) {
+  return {
+    groups: [
+      { id: 'base', name: '共用骨架', kind: 'ui', stateIds: ['a', 'b'], dependsOn: [], sourceRef, variants: [{ stateId: 'b', difference: '第二步显示返回' }] },
+      ...['a', 'b'].map(id => ({ id, name: '步骤 ' + id, kind: 'ui', stateIds: [id], dependsOn: ['base'], sourceRef })),
+    ],
+    states: ['a', 'b'].map(stateId => ({ stateId, groupIds: ['base', stateId] })),
+  };
+}
+
+test('多步流程按组分批，局部变化只影响单步，共享变化覆盖全部消费者', () => {
+  const plan = { entries: ['a', 'b'].map(id => ({ id, kind: 'state' })) };
+  const data = groupData({ path: 'main.ts', sha256: 'a'.repeat(64) });
+  assert.deepEqual(checkGroupCoverage(plan, data), [['base'], ['a', 'b']]);
+  assert.deepEqual(revisionImpact(data, ['a']), { groupIds: ['a'], stateIds: ['a'] });
+  assert.deepEqual(revisionImpact(data, ['base']).stateIds, ['a', 'b']);
+  assert.throws(() => checkGroupCoverage(plan, { ...data, states: data.states.slice(1) }), /覆盖/);
+  data.groups[0].dependsOn.push('a');
+  assert.throws(() => checkGroupCoverage(plan, data), /循环/);
+  data.groups[0].dependsOn = [];
+  data.groups[1].stateIds.push('b');
+  assert.throws(() => checkGroupCoverage(plan, data), /双向/);
+});
+
+for (const type of ['PAGE', 'MODULE']) {
+  test(type + ' 仅两端人工决定，运行交接冻结证据，退回后旧决定无效', async t => {
+    const context = await createFixture({ type });
+    const { repo, workPath } = context;
+    t.after(() => rm(repo, { recursive: true, force: true }));
+    const binding = { repo, workItem: workPath };
+    if (type === 'PAGE') await prepareFormalVisualFixture(context);
+    else {
+      const work = await readWork(repo, workPath);
+      work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
+      const path = await putJson(repo, 'module.json', { schemaVersion: '1.0', workItemId: work.workItemId,
+        entries: [{ kind: 'function', id: 'submit', command: 'node --version', requirementId: 'fixture-requirement-1' }] });
+      work.modulePlanRef = await frozenReview(repo, path);
+      await putJson(repo, workPath, work);
+    }
+    await approvePlan(repo, workPath);
+    const work = await readWork(repo, workPath);
+    const sourceRef = await frozenReview(repo, await put(repo, 'lib/component.dart'));
+    const states = work.visual ? [{ stateId: 'ready', groupIds: ['main'] }] : [];
+    const groups = await putJson(repo, 'production.json', {
+      schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.visual?.modulePlanRef ?? work.modulePlanRef,
+      groups: [{ id: 'main', name: '主体', kind: work.visual ? 'ui' : 'logic', dependsOn: [], sourceRef, stateIds: states.map(row => row.stateId) }],
+      states, noAssetsReason: '完全由原生组件实现',
+    });
+    await assert.rejects(advanceVisual({ ...binding, to: 'V4' }), /相邻/);
+    await advanceVisual({ ...binding, to: 'V3', groups });
+    await runEngineeringStage(context, 'V3');
+    await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: {} }), /V4/);
+    await advanceVisual({ ...binding, to: 'V4' });
+    assert.equal(inspect(binding).status, 'PASS');
+    await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: {} }));
+    const rejected = await moduleDecision(repo, workPath, 'V4', '请修改主体');
+    const change = { scope: 'implementation', groupIds: ['main'], reason: '请修改主体' };
+    const spec = await putJson(repo, 'revise.json', change);
+    await assert.rejects(reviseModule({ ...binding, spec }), /assess-change/);
+    const { basisSha256 } = assessChange({ ...binding, spec }).metadata.impact;
+    change.assessment = { basisSha256, ...(type === 'PAGE' ? {
+      display: { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation'], reason: '修正已有交互，保留原布局约束' },
+    } : { noDisplayReason: '内部逻辑调整，保持业务输出不变' }) };
+    await putJson(repo, spec, change);
+    await reviseModule({ ...binding, spec });
+    const revised = await readWork(repo, workPath);
+    assert.equal(revised.visual?.stage ?? revised.moduleStage, 'V3');
+    assert.equal(revised.modulePlanDecisionRef.sha256, work.modulePlanDecisionRef.sha256);
+    await runEngineeringStage(context, 'V3');
+    await advanceVisual({ ...binding, to: 'V4' });
+    await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: rejected.path } }));
+    const approved = await moduleDecision(repo, workPath, 'V4');
+    await transitionWork({ ...binding, to: 'PASSED', args: { decision: approved.path } });
+    await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
+    assert.equal(inspect(binding).status, 'PASS');
+    const done = await readWork(repo, workPath);
+    await put(repo, done.evidenceRoot + '/runtime.json', '{}');
+    assert.equal(inspect(binding).status, 'BLOCKED');
+  });
+}
+
+test('两步表单模板符合分组合同，游戏场景与 HUD 独立交付', async () => {
+  const base = new URL('../../skills/app-workflow-control/', import.meta.url);
+  const schema = JSON.parse(await readFile(new URL('schemas/production-groups.schema.json', base), 'utf8'));
+  const data = JSON.parse(await readFile(new URL('templates/production-groups.json', base), 'utf8'));
+  const validate = new Ajv2020({ strict: false }).compile(schema);
+  assert.ok(validate(data), JSON.stringify(validate.errors));
+  assert.deepEqual(checkGroupCoverage({ entries: data.states.map(({ stateId }) => ({ kind: 'state', id: stateId })) }, data),
+    [['shell'], ['address', 'confirm']]);
+  const world = { visual: { designRoute: 'world-3d', hud: { scopeIds: ['health'] } } };
+  assert.throws(() => assertGroupDomains(world, data), /world/);
+  data.groups[0].kind = 'world';
+  assert.throws(() => assertGroupDomains(world, data), /hud/);
+  data.groups[1].kind = 'hud';
+  assert.doesNotThrow(() => assertGroupDomains(world, data));
+  // 单独维护 HUD 时，分组仍须能识别 HUD，但世界与关卡不得随界面再次交付。
+  const overlay = { gameMount: 'hud', visual: { designRoute: 'game-ui' } };
+  assert.throws(() => assertGroupDomains(overlay, data), /world/);
+  data.groups[0].kind = 'ui';
+  assert.doesNotThrow(() => assertGroupDomains(overlay, data));
+  data.groups[1].kind = 'ui';
+  assert.throws(() => assertGroupDomains(overlay, data), /hud/);
+  assert.throws(() => assertGroupDomains({}, data), /非视觉/);
+  data.groups[1].stateIds = [];
+  assert.equal(validate(data), false);
+});
+
+test('多步业务只返修指定组，保留共用组和 V1 决定，并重验新组合', async t => {
+  const context = await createFixture({ type: 'MODULE' });
+  const { repo, workPath } = context;
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const binding = { repo, workItem: workPath };
+  const work = await readWork(repo, workPath);
+  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
+  const entries = ['flow', 'a', 'b'].map(id => ({
+    id, kind: id === 'flow' ? 'function' : 'state', command: 'node --version', requirementId: 'fixture-requirement-1',
+  }));
+  work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'plan.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, entries,
+  }));
+  await putJson(repo, workPath, work);
+  await approvePlan(repo, workPath);
+  const original = await readWork(repo, workPath);
+  const data = { schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.modulePlanRef,
+    ...groupData(await frozenReview(repo, await put(repo, 'lib/flow.dart'))) };
+  for (const group of data.groups) group.kind = 'logic';
+  const groups = await putJson(repo, 'v2.json', data);
+  await advanceVisual({ ...binding, to: 'V3', groups });
+  await runEngineeringStage(context, 'V3');
+  await advanceVisual({ ...binding, to: 'V4' });
+  const stale = await moduleDecision(repo, workPath, 'V4');
+  const change = { scope: 'production', groupIds: ['b'], reason: '第二步增加校验' };
+  const spec = await putJson(repo, 'revise.json', change);
+  const preview = assessChange({ ...binding, spec }).metadata.impact;
+  assert.deepEqual(preview.groupIds, ['base', 'a', 'b']);
+  // 三组共用文件，但只改第二步，其他两组仅需复验，禁止改动其分组记录。
+  change.assessment = { basisSha256: preview.basisSha256, noDisplayReason: '校验逻辑保留返回值和界面状态',
+    decisions: [{ groupIds: ['base', 'a'], action: 'verify', reason: '共用实现文件，复验路由和第一步' }] };
+  await putJson(repo, spec, change);
+  const result = await reviseModule({ ...binding, spec });
+  assert.deepEqual(result.metadata.impact.assessment.directGroupIds, ['b']);
+  assert.deepEqual(result.metadata.impact.stateIds, ['b']);
+  const next = await readWork(repo, workPath);
+  assert.equal(next.moduleStage, 'V2');
+  assert.deepEqual(next.modulePlanDecisionRef, original.modulePlanDecisionRef);
+  assert.equal(next.productionGroupsRef, undefined);
+  data.groups[1].name = '未登记修改';
+  const revision = await putJson(repo, 'v2-r2.json', data);
+  await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups: revision }), /超出本轮生产组范围/);
+  data.groups[1].name = '步骤 a';
+  data.groups[2].sourceRef = await frozenReview(repo, await put(repo, 'lib/validation.dart'));
+  await putJson(repo, revision, data);
+  await advanceVisual({ ...binding, to: 'V3', groups: revision });
+  await runEngineeringStage(context, 'V3');
+  await advanceVisual({ ...binding, to: 'V4' });
+  await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: stale.path } }));
+  const confirmed = await moduleDecision(repo, workPath, 'V4');
+  await transitionWork({ ...binding, to: 'PASSED', args: { decision: confirmed.path } });
+});
+
+test('游戏场景从 V2 反馈事件到 V4 一次试玩，工坊给出关注点并保留原清单', async t => {
+  const context = await createFixture({ type: 'SCENE', stack: 'cocos', designRoute: 'game-ui' });
+  const { repo, workPath } = context;
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const binding = { repo, workItem: workPath };
+  await prepareFormalVisualFixture(context);
+  const production = await approvePlan(repo, workPath);
+  assert.match(production.next.join(' '), /Game Feel.*Juice/);
+  const handoff = await prepareImplementation(repo, workPath);
+  assert.equal(handoff.visual.stage, 'V3');
+  assert.match(inspect(binding).next.join(' '), /module-runtime.*feedbackEvents/);
+  const ready = await runEngineeringStage(context, 'V3');
+  const runtime = (await readWork(repo, ready.evidenceRef.path)).items.find(item => item.category === 'module-runtime');
+  const report = await readWork(repo, runtime.path);
+  // 模拟主操作有结果却未观测到表现事件，不得以一般动作验证代替事件验证。
+  const missing = structuredClone(report);
+  delete missing.observations[0].feedbackEvents;
+  await putJson(repo, runtime.path, missing);
+  await assert.rejects(advanceVisual({ ...binding, to: 'V4' }), /缺少反馈事件/);
+  await putJson(repo, runtime.path, report);
+  await advanceVisual({ ...binding, to: 'V4' });
+  const approval = await moduleDecision(repo, workPath, 'V4');
+  const record = await readWork(repo, approval.path);
+  const work = await readWork(repo, workPath);
+  const { items, manifest } = loadManifest(repo, work, record.manifestRef.path, 'runtime-acceptance');
+  assert.equal(items.length, 1);
+  assert.equal(manifest.items[0].description, '验证各操作状态及恢复');
+  assert.match(items[0].descriptionHtml, /试玩关注点[\s\S]*接收输入后立即切换.*入口高亮.*保留状态文字/);
+  assert.equal((items[0].description.match(/试玩关注点/g) ?? []).length, 1);
+  await transitionWork({ ...binding, to: 'PASSED', args: { decision: approval.path } });
+  await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
+  assert.equal(inspect(binding).status, 'PASS');
+});

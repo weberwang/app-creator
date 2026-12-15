@@ -218,8 +218,8 @@ function cumulativeFixture(t, { stack = 'unity', type = 'SCENE' } = {}) {
   const oldBaseline = f.put('sources/old-baseline.json', { schemaVersion: '1.0', systemCoverageOrigins: [oldV1.ref] });
   const currentBaseline = f.put('sources/current-baseline.json', { schemaVersion: '1.0' });
   const base = { projectId: 'project-a', stack, workItemType: type, globalState: 'COMPLETE' };
-  const old = { ...base, workItemId: 'old', implementationPackageRef: { path: oldPack.ref.path }, visual: { objectId: 'first', stage: 'V5', functionBaselineRef: oldBaseline } };
-  const current = { ...base, workItemId: 'current', implementationPackageRef: { path: currentPack.ref.path }, visual: { objectId: 'first', stage: 'V5', functionBaselineRef: currentBaseline } };
+  const old = { ...base, workItemId: 'old', implementationPackageRef: { path: oldPack.ref.path }, visual: { objectId: 'first', stage: 'V4', functionBaselineRef: oldBaseline } };
+  const current = { ...base, workItemId: 'current', implementationPackageRef: { path: currentPack.ref.path }, visual: { objectId: 'first', stage: 'V4', functionBaselineRef: currentBaseline } };
   const oldRef = f.put('sources/old-work.json', old);
   const currentRef = f.put('sources/current-work.json', current);
   f.scope.objects = [{ objectId: 'first', workItemRef: currentRef, functionBaselineRef: currentBaseline }];
@@ -287,7 +287,7 @@ test('页面历史批次必须与当前对象同类型、同身份且真实完�
     ['页面不匹配', (old) => { old.visual.objectId = 'other'; }],
     ['同一工作项', (old) => { old.workItemId = 'current'; }],
     ['仅通过未完成', (old) => { old.globalState = 'PASSED'; }],
-    ['阶段未完成', (old) => { old.visual.stage = 'V4'; }],
+    ['阶段未完成', (old) => { old.visual.stage = 'V3'; }],
     ['设计提案', (old) => { old.visual.designIntent = 'proposal'; }],
     ['绑定其他范围', (old) => { old.productionScopeRef = { path: 'other.json', sha256: 'a'.repeat(64) }; }],
   ]) {
@@ -346,7 +346,7 @@ test('未绑定总范围的历史来源必须是当前对象的不同已完成�
     ['空工作项标识', (old) => { old.workItemId = '  '; }],
     ['已绑定其他范围', (old) => { old.productionScopeRef = { path: 'other.json', sha256: 'a'.repeat(64) }; }],
     ['尚未完成', (old) => { old.globalState = 'PASSED'; }],
-    ['尚未到 V5', (old) => { old.visual.stage = 'V4'; }],
+    ['尚未到 V4', (old) => { old.visual.stage = 'V3'; }],
     ['仅设计提案', (old) => { old.visual.designIntent = 'proposal'; }],
   ];
   for (const [label, mutate] of variants) {

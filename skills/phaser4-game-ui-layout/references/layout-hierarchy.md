@@ -15,7 +15,7 @@
 | `CLIP` | 父级定义需要裁切的边界 | 只将需裁切的内容放入裁切区；须保持完整的文字、预览和提示作为同级内容。 |
 | `REUSE` | 子树作为整体重复实例化或复用 | 将稳定的可复用 UI 单元封装为组件；仅仅使用相同资源不构成复用关系。 |
 
-同一组件中的图标与文字可以保持同级，位置依赖由独立参照表达。父级必须来自人工确认的功能、状态、交互、生命周期或真实布局职责，几何包含、视觉距离和元素类型不能决定归属。一个节点可以有多个真实职责；不能用笼统的“分组”代替职责说明。
+同一组件中的图标与文字可以保持同级，位置依赖由独立参照表达。父级必须来自 V1 约定的功能、状态、交互、生命周期或真实布局职责，几何包含、视觉距离和元素类型不能决定归属。一个节点可以有多个真实职责；不能用笼统的“分组”代替职责说明。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#节点树与父容器职责)。
 
@@ -41,9 +41,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#推荐根节点)。
 
-## V3 组织事实
+## V2 组织事实
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v3-组织事实)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2-组织事实)。
 
 | 字段 | 记录内容 |
 | --- | --- |
@@ -57,7 +57,7 @@
 | `interaction_policy` | `HIT_TARGET`、`DELEGATE_TO_PARENT` 或 `NONE`。 |
 | `minimum_size` | 可选的最小可读/可点击尺寸，宽高须为正数逻辑像素；声明后任何视口下都不得低于该值。 |
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v3-组织事实)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2-组织事实)。
 
 ## Phaser 组件例子
 
@@ -73,9 +73,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#血条)。
 
-## V2、V3、V4、V5 阶段接入
+## V2–V4 阶段接入
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2v3v4v5-阶段接入)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2v4-阶段接入)。
 
 ## Phaser 适配边界
 

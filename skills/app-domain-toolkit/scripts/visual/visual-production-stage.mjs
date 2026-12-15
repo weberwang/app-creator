@@ -8,16 +8,16 @@ const ACTUAL_OUTPUT_FIELDS = [
   "normalization_record", "normalizationRecord", "output", "output_metadata", "outputMetadata",
 ];
 
-/** V3 计划单元可以声明预定路径。提交实际生成、输出或运行事实后仍须完整核验。 */
+/** LAYOUT 计划单元可以声明预定路径。提交实际生成、输出或运行事实后仍须完整核验。 */
 export function isPlannedVisualAsset(asset, stage) {
-  return stage === "V3" && asset?.status === "planned"
+  return stage === "LAYOUT" && asset?.status === "planned"
     && ACTUAL_OUTPUT_FIELDS.every((field) => asset[field] === undefined);
 }
-/** 从阶段和拆解识别必须由工作流完成正式文字验收的 V4 清单。 */
-export function hasFormalV4Text(manifest, stage, layoutNodes = []) {
-  const isV4 = [stage, manifest.visualStage, manifest.visual_stage].some((value) => String(value).toUpperCase() === 'V4')
+/** 从阶段和拆解识别必须由工作流完成正式文字验收的 ASSETS 清单。 */
+export function hasFormalAssetText(manifest, stage, layoutNodes = []) {
+  const isAssetTask = [stage, manifest.visualStage, manifest.visual_stage].some((value) => String(value).toUpperCase() === 'ASSETS')
     || [manifest.visualStageState, manifest.visual_stage_state].some((value) => String(value).startsWith('v4-'));
-  if (!isV4) return false;
+  if (!isAssetTask) return false;
   const contract = manifest.scene_reconstruction_contract;
   const text = contract?.text_decomposition ?? contract?.textDecomposition;
   const nodes = text?.text_nodes ?? text?.textNodes;

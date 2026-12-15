@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { isPlannedVisualAsset } from "../../cocos-domain-contracts/scripts/visual-planned-asset.mjs";
-import { hasFormalV4Text } from "../../app-domain-toolkit/scripts/visual/visual-production-stage.mjs";
+import { hasFormalAssetText } from "../../app-domain-toolkit/scripts/visual/visual-production-stage.mjs";
 import { readFile } from "node:fs/promises";
 import { validateSvgRasterManifest, checkSvgRasterManifestFiles } from "../../app-domain-toolkit/scripts/visual/svg-raster-contract.mjs";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
@@ -16,8 +16,8 @@ import { productionFileGateError } from "../../cocos-domain-contracts/scripts/vi
 import { buildVisualConfirmationAuthorityByRegion, validateVisualDecompositionConfirmations } from "../../cocos-domain-contracts/scripts/visual-decomposition-confirmation.mjs";
 import { validateReuseProductionGate } from "../../cocos-domain-contracts/scripts/visual-confirmation-reuse-gates.mjs";
 import { validateFormalAnnotationPng } from "./visual-annotation-evidence.mjs";
-import { auditProductionContractByGroups, confirmationAuthorityBase, validateConfirmationGroups, validateImplementationPlan as validateImplementationPlanContract, validateManualConfirmationEvidence, validateReusePlanRelation, validateV5ProductionGateByGroups } from "./visual-manifest-confirmation.mjs";
-import { atomicImageRequirementsEqual, auditProductionContract, deriveAtomicImageRequirements, manifestEvidenceIdentity, normalizeComponentExpectedAsset, normalizeProjectRelativePath, resolveOutputMetadata, resolveProductionContract, validateEvidenceIdentity, validateImageGenerationContract, validateProductionAuditShape, validateProductionMethodChangeRequest, validateProductionContract, validateTransparentBackgroundContract, validateVisualComponentContract, validateVisualProductionCoverage, validateV5ProductionGate } from "../../cocos-domain-contracts/scripts/visual-production-contract.mjs";
+import { auditProductionContractByGroups, confirmationAuthorityBase, validateConfirmationGroups, validateImplementationPlan as validateImplementationPlanContract, validateManualConfirmationEvidence, validateReusePlanRelation, validateV3ProductionGateByGroups } from "./visual-manifest-confirmation.mjs";
+import { atomicImageRequirementsEqual, auditProductionContract, deriveAtomicImageRequirements, manifestEvidenceIdentity, normalizeComponentExpectedAsset, normalizeProjectRelativePath, resolveOutputMetadata, resolveProductionContract, validateEvidenceIdentity, validateImageGenerationContract, validateProductionAuditShape, validateProductionMethodChangeRequest, validateProductionContract, validateTransparentBackgroundContract, validateVisualComponentContract, validateVisualProductionCoverage, validateV3ProductionGate } from "../../cocos-domain-contracts/scripts/visual-production-contract.mjs";
 import { validateVisualPostApprovalReviewFields } from "../../cocos-domain-contracts/scripts/visual-human-review-contract.mjs";
 import { validateSceneReconstructionGate, validateSceneReconstructionContract, validateStructuredFidelityCases } from "../../cocos-domain-contracts/scripts/scene-reconstruction-contract.mjs";
 import { validateSceneTextDecomposition } from "../../cocos-domain-contracts/scripts/scene-text-decomposition-contract.mjs";
@@ -28,10 +28,10 @@ import { checkManifestFileEvidence, collectManifestFileEvidenceEntries } from ".
 import { validateImageGenerationSizeManifest } from "../../cocos-domain-contracts/scripts/visual-generation-size-contract.mjs";
 import { isWorkflowDpr, workflowDprError } from "../../cocos-domain-contracts/scripts/workflow-dpr-contract.mjs";
 import { VISUAL_STAGE_IDS, VISUAL_STAGE_STATES } from "../../cocos-domain-contracts/scripts/visual-stage-prerequisites.mjs";
-import { validateEffectImageLayoutBindings, validatePngLayoutMetadata, validateTechnicalLayoutNodeIds, validateTechnicalRegionLayout, validateV5LayoutMeasurements } from "./validate_visual_layout_mapping.mjs";
+import { validateEffectImageLayoutBindings, validatePngLayoutMetadata, validateTechnicalLayoutNodeIds, validateTechnicalRegionLayout, validateV3LayoutMeasurements } from "./validate_visual_layout_mapping.mjs";
 import { checkFrameAnimationWorkflowFiles, validateFrameAnimationWorkflowContract } from "./frame-animation-workflow-contract.mjs";
 export { computeRegionDefinitionSha256 } from "./effect_image_annotation_core.mjs";
-export { atomicImageRequirementsEqual, auditProductionContract, deriveAtomicImageRequirements, manifestEvidenceIdentity, normalizeComponentExpectedAsset, normalizeProjectRelativePath, resolveOutputMetadata, resolveProductionContract, validateEvidenceIdentity, validateImageGenerationContract, validateProductionAuditShape, validateProductionMethodChangeRequest, validateProductionContract, validateVisualComponentContract, validateVisualProductionCoverage, validateV5ProductionGate } from "../../cocos-domain-contracts/scripts/visual-production-contract.mjs";
+export { atomicImageRequirementsEqual, auditProductionContract, deriveAtomicImageRequirements, manifestEvidenceIdentity, normalizeComponentExpectedAsset, normalizeProjectRelativePath, resolveOutputMetadata, resolveProductionContract, validateEvidenceIdentity, validateImageGenerationContract, validateProductionAuditShape, validateProductionMethodChangeRequest, validateProductionContract, validateVisualComponentContract, validateVisualProductionCoverage, validateV3ProductionGate } from "../../cocos-domain-contracts/scripts/visual-production-contract.mjs";
 export { validateSceneReconstructionGate, validateSceneReconstructionContract, validateStructuredFidelityCases } from "../../cocos-domain-contracts/scripts/scene-reconstruction-contract.mjs";
 export { calculateComponentDisplaySize, validateImageGenerationSizeContract, validateImageGenerationSizeManifest } from "../../cocos-domain-contracts/scripts/visual-generation-size-contract.mjs";
 export const ALLOWED_ROUTES = new Set(["ui-icon-font", "pixel-art", "frame-animation", "skeletal-animation", "scene-tilemap", "vfx-particle-shader", "decorative-full-bleed", "gameplay-environment", "ai-composite-raster"]);
@@ -78,14 +78,14 @@ function validateReferenceTarget(target, errors, baseline = null) {
   if (!isObject(target)) { errors.push("reference_target 必须是对象"); return null; }
   for (const field of ["candidate_id", "original_file", "frozen_at"]) if (!nonEmptyString(target[field])) errors.push(`reference_target.${field} 必须是非空字符串`);
   if (nonEmptyString(target.frozen_at) && Number.isNaN(Date.parse(target.frozen_at))) errors.push("reference_target.frozen_at 必须是可解析时间");
-  if (target.status !== "reference-target-frozen") errors.push("reference_target.status 必须为 reference-target-frozen；裸 frozen 不代表 V3");
+  if (target.status !== "reference-target-frozen") errors.push("reference_target.status 必须为 reference-target-frozen；裸 frozen 不代表 LAYOUT");
   for (const field of ["scene_ids", "state_ids"]) if (!Array.isArray(target[field]) || target[field].length === 0 || !target[field].every(nonEmptyString)) errors.push(`reference_target.${field} 必须是非空字符串列表`);
   // 外部提供的冻结图只记录 provided 身份；只有真正由生成器产出的目标才能声明生成记录。
   errors.push(...validateVisualEffectImageOrigin(target, { label: "reference_target", visual_baseline: baseline, target_sha256: target.target_sha256, output_sha256: target.target_sha256 }));
   return target;
 }
 
-/** 验证 V3 冻结后、V4 前的合同回对门。 */
+/** 验证 LAYOUT 冻结后、ASSETS 前的合同回对门。 */
 function validateContractReconciliation(gate, errors) {
   if (!isObject(gate)) { errors.push("contract_reconciliation 必须是对象"); return; }
   for (const field of ["decision_id", "reconciled_at", "rollback"]) if (!nonEmptyString(gate[field])) errors.push(`contract_reconciliation.${field} 必须是非空字符串`);
@@ -183,7 +183,7 @@ function validateCoverageAudit(audit, target, assetIds, errors, assetById = new 
     }
     const planMode = validateImplementationPlan(region.implementation_plan, region, assetById, baseline, label, errors);
     // 区域先完成状态分析，再按可复用部件建立资产清单；编号本身不代表资产数量。
-    errors.push(...validateVisualComponentContract(region, { stage: "V3", annotation_number: region.annotation_number, region_id: region.id }, { requireImageAssets: true, referenceTargetSha: target?.target_sha256, canvas: canvases.get(pair) }));
+    errors.push(...validateVisualComponentContract(region, { stage: "LAYOUT", annotation_number: region.annotation_number, region_id: region.id }, { requireImageAssets: true, referenceTargetSha: target?.target_sha256, canvas: canvases.get(pair) }));
     const confirmation = region.confirmation;
     // 效果图的每个编号都必须等待同一套人工 accepted 确认；编号、生产标签和文件身份
     // 由 workflow-control 文件门继续复算，旧 AUTO/USER_DECISION 记录不再兼容。
@@ -217,7 +217,7 @@ function rectangleUnionArea(rectangles) {
   return area;
 }
 
-/** V4 资源审计只接收固定视觉生产单元；运行数据/运行渲染的编号仍由确认文件门覆盖。 */
+/** ASSETS 资源审计只接收固定视觉生产单元；运行数据/运行渲染的编号仍由确认文件门覆盖。 */
 function fixedVisualAuditManifest(data) {
   if (!isObject(data?.coverage_audit)) return data;
   return { ...data, coverage_audit: { ...data.coverage_audit, regions: (data.coverage_audit.regions ?? []).filter((region) => normalizeVisualRegionDefinition(region).owner_type === "fixed-production-visual") } };
@@ -234,7 +234,7 @@ function validateReconstructionLifecycle(data, errors) {
     return reconstruction;
   }
   if (reconstruction.applicability !== "effect-image") { errors.push("effect_image_reconstruction.applicability 必须为 not-applicable 或 effect-image"); return reconstruction; }
-  if (!["v3-ready", "v5-complete"].includes(reconstruction.lifecycle)) errors.push("effect-image lifecycle 必须为 v3-ready 或 v5-complete");
+  if (!["layout-ready", "runtime-complete"].includes(reconstruction.lifecycle)) errors.push("effect-image lifecycle 必须为 layout-ready 或 runtime-complete");
   return reconstruction;
 }
 
@@ -253,27 +253,27 @@ function validateVisualBaseline(baseline, errors) {
   if (!isObject(baseline)) { errors.push("visual_baseline 必须是对象"); return null; }
   for (const field of ["id", "version", "document"]) if (!nonEmptyString(baseline[field])) errors.push(`visual_baseline.${field} 必须是非空字符串`);
   if (nonEmptyString(baseline.document) && baseline.document !== GLOBAL_VISUAL_BASELINE_DOCUMENT) errors.push(`visual_baseline.document 必须指向不可变 ${GLOBAL_VISUAL_BASELINE_DOCUMENT}，阶段证据不得参与哈希`);
-  if (baseline.status !== "global-static-baseline-frozen") errors.push("visual_baseline.status 必须为 global-static-baseline-frozen；静态基线冻结不代表 V3 拆解方案完成");
+  if (baseline.status !== "global-static-baseline-frozen") errors.push("visual_baseline.status 必须为 global-static-baseline-frozen；静态基线冻结不代表 LAYOUT 拆解方案完成");
   // 共享合同负责锚点去重、对象格式和全局身份，避免资产文件门与提示词门各自解释基线。
   errors.push(...validateGlobalVisualBaseline(baseline, { label: "visual_baseline" }));
   return baseline;
 }
 
-/** 校验资源清单的显式阶段，正式运行直接消费 V3/V4 合同。 */
+/** 校验资源清单的显式阶段，正式运行直接消费 LAYOUT/ASSETS 合同。 */
 function validateVisualStageMetadata(data, requestedStage, errors) {
   const stage = data.visualStage ?? data.visual_stage; const state = data.visualStageState ?? data.visual_stage_state; const stageId = String(stage ?? "").toUpperCase();
   const isVisualManifest = data.effect_image_reconstruction?.applicability === "effect-image"; const stageState = String(state ?? "");
   if (!isVisualManifest && stage === undefined && state === undefined) return;
-  if (data.visualStageModel !== "function-first-v1") errors.push("阶段记录必须声明 visualStageModel=function-first-v1");
-  if (!VISUAL_STAGE_IDS.includes(stageId)) errors.push("visualStage 必须显式使用已知的 V0→V5 阶段，不能从 stageId/文本推断");
-  if (!VISUAL_STAGE_STATES.includes(stageState)) errors.push("visualStageState 必须使用有语义的 V0→V5 状态，裸 frozen 或未知状态均失败");
-  if (isVisualManifest && !["V3", "V4", "V5"].includes(stageId)) errors.push("effect-image manifest 阶段只能为 V3、V4 或 V5");
+  if (data.visualStageModel !== "module-four-phase-v1") errors.push("阶段记录必须声明 visualStageModel=module-four-phase-v1");
+  if (!VISUAL_STAGE_IDS.includes(stageId) && !["LAYOUT", "ASSETS"].includes(stageId)) errors.push("visualStage 必须显式使用已知的 V1→V4 阶段，不能从 stageId/文本推断");
+  if (!VISUAL_STAGE_STATES.includes(stageState)) errors.push("visualStageState 必须使用有语义的 V1→V4 状态，裸 frozen 或未知状态均失败");
+  if (isVisualManifest && !["LAYOUT", "ASSETS", "V3"].includes(stageId)) errors.push("effect-image manifest 阶段只能为 LAYOUT、ASSETS 或 V3");
   if (stage && requestedStage && stageId !== String(requestedStage).toUpperCase()) errors.push(`visualStage=${stage} 与 --stage=${requestedStage} 冲突`);
-  if (stageState === "global-static-baseline-frozen" && stageId === "V3") errors.push("global-static-baseline-frozen 只表示静态基线冻结，不能冒充 v3-production-planning-complete");
+  if (stageState === "global-static-baseline-frozen" && stageId === "LAYOUT") errors.push("global-static-baseline-frozen 只表示静态基线冻结，不能冒充 layout-ready");
   if (isVisualManifest && (!stage || !state)) errors.push("effect-image 清单必须同时提供 visualStage 与 visualStageState，缺失时不允许继续生产");
-  if (stageId === "V3" && stageState !== "v3-production-planning-complete") errors.push("V3 必须声明 v3-production-planning-complete，静态基线或笼统 frozen 不足");
-  if (stageId === "V4" && stageState !== "v4-formal-acceptance-complete") errors.push("V4 必须声明 v4-formal-acceptance-complete");
-  if (stageId === "V5" && stageState !== "v5-runtime-integration-candidate") errors.push("V5 必须声明 v5-runtime-integration-candidate");
+  if (stageId === "LAYOUT" && stageState !== "layout-ready") errors.push("LAYOUT 必须声明 layout-ready，静态基线或笼统 frozen 不足");
+  if (stageId === "ASSETS" && stageState !== "assets-ready") errors.push("ASSETS 必须声明 assets-ready");
+  if (stageId === "V3" && stageState !== "v3-runtime-integration-candidate") errors.push("V3 必须声明 v3-runtime-integration-candidate");
 }
 
 /** 验证生产中及已验收资源绑定当前根基线。 */
@@ -346,8 +346,8 @@ export function validateManifest(data, options = {}) {
   const visualValidationMode = resolveVisualValidationMode(data, data.scene_reconstruction_contract);
   validateVisualValidationPolicy(errors, "visual_validation", data, data.scene_reconstruction_contract);
   const requestedStage = options.stage === undefined ? null : String(options.stage).toUpperCase();
-  errors.push(...validateSvgRasterManifest(data, requestedStage ?? data.visualStage ?? data.visual_stage ?? (data.effect_image_reconstruction?.lifecycle === "v5-complete" ? "V5" : "V3"), options));
-  if (requestedStage && !["V3", "V4", "V5"].includes(requestedStage)) errors.push("--stage 只能是 V3、V4 或 V5");
+  errors.push(...validateSvgRasterManifest(data, requestedStage ?? data.visualStage ?? data.visual_stage ?? (data.effect_image_reconstruction?.lifecycle === "runtime-complete" ? "V3" : "LAYOUT"), options));
+  if (requestedStage && !["LAYOUT", "ASSETS", "V3"].includes(requestedStage)) errors.push("--stage 只能是 LAYOUT、ASSETS 或 V3");
   if (data.schema_version !== SCHEMA_VERSION) errors.push(`schema_version 必须为 ${SCHEMA_VERSION}`);
   const baseline = validateVisualBaseline(data.visual_baseline, errors);
   validateVisualStageMetadata(data, requestedStage, errors);
@@ -380,21 +380,21 @@ export function validateManifest(data, options = {}) {
   } : {};
   const assetIds = new Set(data.assets.filter(isObject).map((item) => item.id).filter(nonEmptyString));
   const assetById = new Map(data.assets.filter(isObject).filter((item) => nonEmptyString(item.id)).map((item) => [item.id, item]));
-  const fixedMappings = reconstruction?.applicability === "effect-image" ? validateCoverageAudit(data.coverage_audit, target, assetIds, errors, assetById, baseline) : new Map(); const layoutBindings = reconstruction?.applicability === "effect-image" && requestedStage !== "V4" ? validateEffectImageLayoutBindings(data, errors, { ...options, stage: requestedStage, visual_validation: { mode: visualValidationMode } }) : null;
+  const fixedMappings = reconstruction?.applicability === "effect-image" ? validateCoverageAudit(data.coverage_audit, target, assetIds, errors, assetById, baseline) : new Map(); const layoutBindings = reconstruction?.applicability === "effect-image" && requestedStage !== "ASSETS" ? validateEffectImageLayoutBindings(data, errors, { ...options, stage: requestedStage, visual_validation: { mode: visualValidationMode } }) : null;
   const coverageRegions = Array.isArray(data.coverage_audit?.regions) ? data.coverage_audit.regions : [];
   const fixedRegionAssetIds = (region) => (Array.isArray(region?.asset_ids) ? region.asset_ids : [region?.asset_id]).filter(nonEmptyString);
   const bitmapAssetIds = new Set(coverageRegions.filter((region) => isObject(region) && region.owner_type === "fixed-production-visual" && region.production_origin === "bitmap-decomposition").flatMap(fixedRegionAssetIds));
   const independentAssetIds = new Set(coverageRegions.filter((region) => isObject(region) && region.owner_type === "fixed-production-visual" && region.production_origin === "independent-production").flatMap(fixedRegionAssetIds));
   if (reconstruction?.applicability === "effect-image" && data.fidelity_cases != null && !Array.isArray(data.fidelity_cases)) errors.push("fidelity_cases 必须是数组");
-  if (reconstruction?.lifecycle === "v5-complete") {
+  if (reconstruction?.lifecycle === "runtime-complete") {
     validateVisualManifestFidelityCases(data.fidelity_cases, target, candidate, baseline, errors, { requireCompleteCoverage: true, mode: visualValidationMode });
-    if (Array.isArray(data.fidelity_cases) && data.fidelity_cases.some((item) => item?.conclusion !== "passed")) errors.push("V5 complete 的 fidelity_cases 必须全部 passed");
+    if (Array.isArray(data.fidelity_cases) && data.fidelity_cases.some((item) => item?.conclusion !== "passed")) errors.push("V3 complete 的 fidelity_cases 必须全部 passed");
   } else if (Array.isArray(data.fidelity_cases) && data.fidelity_cases.length > 0) validateVisualManifestFidelityCases(data.fidelity_cases, target, candidate, baseline, errors, { mode: visualValidationMode });
   const strictProductionContract = reconstruction?.applicability === "effect-image";
-  const stage = requestedStage ?? data.visualStage ?? data.visual_stage ?? (reconstruction?.lifecycle === "v5-complete" ? "V5" : "V3");
-  // V4 公共验收只加入文字与资源的试装核对，其他正式场景证据仍由 V5 检查。
-  const verifyTrialText = requestedStage === "V4" && options.requireNativeTextReadback === true;
-  if (data.scene_reconstruction_contract && (verifyTrialText || (!strictProductionContract && ["V3", "V5"].includes(requestedStage)))) {
+  const stage = requestedStage ?? data.visualStage ?? data.visual_stage ?? (reconstruction?.lifecycle === "runtime-complete" ? "V3" : "LAYOUT");
+  // ASSETS 公共验收只加入文字与资源的试装核对，其他正式场景证据仍由 V3 检查。
+  const verifyTrialText = requestedStage === "ASSETS" && options.requireNativeTextReadback === true;
+  if (data.scene_reconstruction_contract && (verifyTrialText || (!strictProductionContract && ["LAYOUT", "V3"].includes(requestedStage)))) {
     const contract = data.scene_reconstruction_contract;
     let layoutInfo;
     if (contract.layout_decomposition?.layout_source) {
@@ -406,22 +406,22 @@ export function validateManifest(data, options = {}) {
     errors.push(...validateSceneTextDecomposition(contract, { ...options, stage: requestedStage, manifest: data, regions: contract.coverage_regions, layoutInfo }));
   }
   if (strictProductionContract) {
-    // 清单声明的阶段是实际身份，生命周期不能把 V5 记录降级为 V3。
-    // V3 拆解图确认之后，清单上的所有后续证据都只能是确定性机器验证；旧复核字段 fail closed。
+    // 清单声明的阶段是实际身份，生命周期不能把 V3 记录降级为 LAYOUT。
+    // LAYOUT 拆解图确认之后，清单上的所有后续证据都只能是确定性机器验证；旧复核字段 fail closed。
     errors.push(...validateVisualPostApprovalReviewFields(data, { stage }));
-    // 正式 Scene 和运行时消费由 V5 检查，V4 文字试装在上方单独核对。
-    if (stage !== "V4") errors.push(...validateSceneReconstructionGate(data, { ...layoutSourceOptions, ...textReadbackOptions, stage, displayLayerScope, requireFinalLayout: stage === "V5" || reconstruction.lifecycle === "v5-complete" || (stage === "V3" && [data.visualStageState, data.visual_stage_state].includes("v3-production-planning-complete")), visual_validation: { mode: visualValidationMode } }));
+    // 正式 Scene 和运行时消费由 V3 检查，ASSETS 文字试装在上方单独核对。
+    if (stage !== "ASSETS") errors.push(...validateSceneReconstructionGate(data, { ...layoutSourceOptions, ...textReadbackOptions, stage, displayLayerScope, requireFinalLayout: stage === "V3" || reconstruction.lifecycle === "runtime-complete" || (stage === "LAYOUT" && [data.visualStageState, data.visual_stage_state].includes("layout-ready")), visual_validation: { mode: visualValidationMode } }));
     const fileGateError = productionFileGateError(data, options, stage);
     if (fileGateError) errors.push(fileGateError);
     errors.push(...validateVisualProductionCoverage(fixedVisualAuditManifest(data), { stage, requireManualConfirmation: false, verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals }));
     errors.push(...validateImageGenerationSizeManifest(data, { stage }));
-    const requireAudit = stage === "V4" || stage === "V5" || reconstruction.lifecycle === "v5-complete";
-    const requireRuntime = stage === "V5" || reconstruction.lifecycle === "v5-complete";
-    if (requireRuntime) { validateV5LayoutMeasurements(data, layoutBindings, errors, { visual_validation: { mode: visualValidationMode } });
-      // 显式传入 V5，让生产审计同时校验每个区域的运行时消费身份。
-      errors.push(...validateProductionAuditShape(fixedVisualAuditManifest(data), { ...options, stage: "V5", projectRoot: options.projectRoot, checkFiles: options.checkFiles }));
+    const requireAudit = stage === "ASSETS" || stage === "V3" || reconstruction.lifecycle === "runtime-complete";
+    const requireRuntime = stage === "V3" || reconstruction.lifecycle === "runtime-complete";
+    if (requireRuntime) { validateV3LayoutMeasurements(data, layoutBindings, errors, { visual_validation: { mode: visualValidationMode } });
+      // 显式传入 V3，让生产审计同时校验每个区域的运行时消费身份。
+      errors.push(...validateProductionAuditShape(fixedVisualAuditManifest(data), { ...options, stage: "V3", projectRoot: options.projectRoot, checkFiles: options.checkFiles }));
       const structuralGate = { ...data, coverage_audit: isObject(data.coverage_audit) ? { ...data.coverage_audit, regions: [] } : data.coverage_audit };
-      errors.push(...validateV5ProductionGate(structuralGate, { ...layoutSourceOptions, ...textReadbackOptions, requireEvidenceIdentity: true, requireSceneReconstruction: true, displayLayerScope }));
+      errors.push(...validateV3ProductionGate(structuralGate, { ...layoutSourceOptions, ...textReadbackOptions, requireEvidenceIdentity: true, requireSceneReconstruction: true, displayLayerScope }));
     } else if (requireAudit) {
       errors.push(...validateProductionAuditShape(fixedVisualAuditManifest(data), { ...options, projectRoot: options.projectRoot, checkFiles: options.checkFiles }));
     } else if (isObject(data.production_contract_audit)) errors.push(...validateProductionAuditShape(data));
@@ -456,7 +456,7 @@ export function validateManifest(data, options = {}) {
     } else if ("ownership_type" in asset || "coverage_region_ids" in asset) errors.push(`${label} 非效果图项目不得声明 ownership_type 或 coverage_region_ids`);
     const assetContract = strictProductionContract ? resolveProductionContract(asset) : {};
     if (strictProductionContract && assetContract.owner_type === "fixed-production-visual") {
-      // V3 只读计划。实际生成来源和证据随 V4 产物核对。
+      // LAYOUT 只读计划。实际生成来源和证据随 ASSETS 产物核对。
       if (assetContract.image_generation_required !== true || !isPlannedVisualAsset(asset, stage)) errors.push(...validateVisualEffectImageOrigin(asset, {
         label,
         visual_baseline: baseline,
@@ -816,14 +816,14 @@ async function checkBitmapEvidenceFiles(projectRoot, label, region, confirmation
 }
 /** 检查全局基线与已验收资源声明的本地文件是否存在。 */
 export async function checkManifestFiles(data, projectRoot, options = {}) {
-  const errors = await checkSvgRasterManifestFiles(data, projectRoot, options.stage ?? data.visualStage ?? data.visual_stage ?? (data.effect_image_reconstruction?.lifecycle === "v5-complete" ? "V5" : "V3"), options);
-  if ((data?.visualStage !== undefined || data?.visual_stage !== undefined || data?.visualStageState !== undefined || data?.effect_image_reconstruction?.applicability === "effect-image") && data.visualStageModel !== "function-first-v1") errors.push("阶段记录必须声明 visualStageModel=function-first-v1");
+  const errors = await checkSvgRasterManifestFiles(data, projectRoot, options.stage ?? data.visualStage ?? data.visual_stage ?? (data.effect_image_reconstruction?.lifecycle === "runtime-complete" ? "V3" : "LAYOUT"), options);
+  if ((data?.visualStage !== undefined || data?.visual_stage !== undefined || data?.visualStageState !== undefined || data?.effect_image_reconstruction?.applicability === "effect-image") && data.visualStageModel !== "module-four-phase-v1") errors.push("阶段记录必须声明 visualStageModel=module-four-phase-v1");
   // 文件审计必须使用清单声明的阶段，与结构门保持一致。
-  const requestedStage = options.stage === undefined ? null : String(options.stage).toUpperCase(); if (requestedStage && !["V3", "V4", "V5"].includes(requestedStage)) errors.push("--stage 只能是 V3、V4 或 V5"); const lifecycle = data.effect_image_reconstruction?.lifecycle; const stage = requestedStage ?? data.visualStage ?? data.visual_stage ?? (lifecycle === "v5-complete" ? "V5" : "V3");
+  const requestedStage = options.stage === undefined ? null : String(options.stage).toUpperCase(); if (requestedStage && !["LAYOUT", "ASSETS", "V3"].includes(requestedStage)) errors.push("--stage 只能是 LAYOUT、ASSETS 或 V3"); const lifecycle = data.effect_image_reconstruction?.lifecycle; const stage = requestedStage ?? data.visualStage ?? data.visual_stage ?? (lifecycle === "runtime-complete" ? "V3" : "LAYOUT");
   if (requestedStage && (data.visualStage ?? data.visual_stage) && requestedStage !== String(data.visualStage ?? data.visual_stage).toUpperCase()) errors.push("文件门请求阶段与清单声明阶段不一致");
   const isEffectImage = data.effect_image_reconstruction?.applicability === "effect-image";
-  const requireAudit = isEffectImage && (["V4", "V5"].includes(stage) || lifecycle === "v5-complete"); const requireRuntime = isEffectImage && (stage === "V5" || lifecycle === "v5-complete");
-  // V3/V4/V5 文件门直接读取资源清单，不依赖额外草图文件。
+  const requireAudit = isEffectImage && (["ASSETS", "V3"].includes(stage) || lifecycle === "runtime-complete"); const requireRuntime = isEffectImage && (stage === "V3" || lifecycle === "runtime-complete");
+  // LAYOUT/ASSETS/V3 文件门直接读取资源清单，不依赖额外草图文件。
   if (isEffectImage) errors.push(...validateVisualPostApprovalReviewFields(data, { stage }));
   const baseline = data.visual_baseline; const target = data.reference_target;
   let referenceTargetFile = null;
@@ -849,9 +849,9 @@ export async function checkManifestFiles(data, projectRoot, options = {}) {
   // 文件门把清单根身份传给共享确认器；逐组校验时再注入该组 authorityByRegion。
   const confirmationAuthority = confirmationAuthorityBase(data, projectRoot, options);
   if (requireRuntime) {
-    errors.push(...validateVisualPostApprovalReviewFields(data, { stage: "V5" }));
+    errors.push(...validateVisualPostApprovalReviewFields(data, { stage: "V3" }));
     errors.push(...validateProductionAuditShape(data, { ...options, ...confirmationAuthority, stage, projectRoot, checkFiles: true }));
-    errors.push(...validateV5ProductionGateByGroups(data, { ...options, ...confirmationAuthority, stage, projectRoot, checkFiles: true, requireEvidenceIdentity: true, identity: manifestEvidenceIdentity(data) }));
+    errors.push(...validateV3ProductionGateByGroups(data, { ...options, ...confirmationAuthority, stage, projectRoot, checkFiles: true, requireEvidenceIdentity: true, identity: manifestEvidenceIdentity(data) }));
   } else if (requireAudit) {
     errors.push(...validateProductionAuditShape(data, { ...options, ...confirmationAuthority, stage, projectRoot, checkFiles: true }));
   }
@@ -973,7 +973,7 @@ function requiresBitmapFileGate(data) {
 export async function main(argv = process.argv.slice(2)) {
   try {
     const args = parseArgs(argv); const data = await loadManifest(args.manifest);
-    if (!args.checkFiles && requiresBitmapFileGate(data)) { console.error("检测到 bitmap-decomposition：未运行文件证据校验，不予放行。必须使用 --stage V3 --check-files --project-root ."); return 2; }
+    if (!args.checkFiles && requiresBitmapFileGate(data)) { console.error("检测到 bitmap-decomposition：未运行文件证据校验，不予放行。必须使用 --stage LAYOUT --check-files --project-root ."); return 2; }
     // 工作项绑定提供原生读回及确认链；普通独立清单仍走原有严格校验。
     if (data.workflow_binding !== undefined) {
       if (!args.checkFiles) throw new ManifestValidationError("绑定工作项的素材清单必须运行 --check-files");
@@ -983,21 +983,21 @@ export async function main(argv = process.argv.slice(2)) {
       return 0;
     }
     // 独立素材校验没有当前工作项的原生组件证据，有文字时须交给工作流验收。
-    const stage = String(args.stage ?? data.visualStage ?? data.visual_stage ?? (data.effect_image_reconstruction?.lifecycle === "v5-complete" ? "V5" : "V3")).toUpperCase();
+    const stage = String(args.stage ?? data.visualStage ?? data.visual_stage ?? (data.effect_image_reconstruction?.lifecycle === "runtime-complete" ? "V3" : "LAYOUT")).toUpperCase();
     const contract = data.scene_reconstruction_contract;
     const text = contract?.text_decomposition ?? contract?.textDecomposition;
     const nodes = text?.text_nodes ?? text?.textNodes;
-    const isV4 = [stage, data.visualStage, data.visual_stage].some((value) => String(value).toUpperCase() === "V4") || [data.visualStageState, data.visual_stage_state].some((value) => String(value).startsWith("v4-"));
+    const isAssetTask = [stage, data.visualStage, data.visual_stage].some((value) => String(value).toUpperCase() === "ASSETS") || [data.visualStageState, data.visual_stage_state].some((value) => String(value).startsWith("v4-"));
     const layoutContract = contract?.layout_decomposition ?? contract?.layoutDecomposition ?? contract?.layout_decomposition_contract ?? contract?.layoutDecompositionContract;
-    const layout = layoutContract?.layout_source && isV4 ? resolveSceneV2LayoutSource(contract, { projectRoot: args.projectRoot ?? resolve(args.manifest, "..", ".."), forceLayoutSourceFiles: true }).nodes : [];
-    if (hasFormalV4Text(data, stage, layout)) throw new ManifestValidationError("V4 文字正式接入须通过 app-workflow 或绑定 workflow_binding 验收");
+    const layout = layoutContract?.layout_source && isAssetTask ? resolveSceneV2LayoutSource(contract, { projectRoot: args.projectRoot ?? resolve(args.manifest, "..", ".."), forceLayoutSourceFiles: true }).nodes : [];
+    if (hasFormalAssetText(data, stage, layout)) throw new ManifestValidationError("ASSETS 文字正式接入须通过 app-workflow 或绑定 workflow_binding 验收");
     const errors = validateManifest(data, { stage: args.stage, checkFiles: args.checkFiles, forceLayoutSourceFiles: true, projectRoot: args.projectRoot ?? resolve(args.manifest, "..", ".."), workItemType: args.workItemType });
     if (args.checkFiles) errors.push(...await checkManifestFiles(data, args.projectRoot ?? resolve(args.manifest, "..", ".."), { stage: args.stage }));
     const uniqueErrors = [...new Set(errors)];
     if (uniqueErrors.length) { console.error("视觉资源清单无效："); for (const error of uniqueErrors) console.error(`- ${error}`); return 1; }
     console.log("视觉资源清单验证通过。");
-    if (stage === "V5" && Array.isArray(nodes) && nodes.length) {
-      console.log("正式 V5 文字验收须通过 app-workflow 绑定同批 runtime-layout 组件读数。");
+    if (stage === "V3" && Array.isArray(nodes) && nodes.length) {
+      console.log("正式 V3 文字验收须通过 app-workflow 绑定同批 runtime-layout 组件读数。");
     }
     return 0;
   } catch (error) { console.error(`视觉资源清单无效：${error.message}`); return 1; }

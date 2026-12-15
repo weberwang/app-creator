@@ -232,7 +232,7 @@ function stage4Binding(token, binding) {
   return binding;
 }
 
-/** 结构化拆解编辑仍由 V3 合同终审，本工具仅约束草稿的标签和长度。 */
+/** 结构化拆解编辑仍由 V2 合同终审，本工具仅约束草稿的标签和长度。 */
 function savedEntry(args, tab) {
   const { id, operation, change } = args;
   const description = args.description?.trim();

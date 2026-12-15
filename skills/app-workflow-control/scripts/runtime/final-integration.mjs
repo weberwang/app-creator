@@ -56,7 +56,7 @@ function inspectIntegrationScope(repo, work, { inspectSource = inspectFunctionSo
       continue;
     }
     // 开始回归前冻结实际完成版本与功能基线，防止相同对象名换绑新实现。
-    if (source.workItemId === work.workItemId || source.projectId !== work.projectId || source.stack !== work.stack || !['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(source.workItemType) || source.visual?.objectId !== object.objectId || source.visual?.stage !== 'V5' || source.globalState !== 'COMPLETE') throw new WorkflowError(`范围对象 ${object.objectId} 必须属于当前项目与技术栈并已完成 V5`);
+    if (source.workItemId === work.workItemId || source.projectId !== work.projectId || source.stack !== work.stack || !['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(source.workItemType) || source.visual?.objectId !== object.objectId || source.visual?.stage !== 'V4' || source.globalState !== 'COMPLETE') throw new WorkflowError(`范围对象 ${object.objectId} 必须属于当前项目与技术栈并已完成 V4`);
     verifyIdentity(repo, object.functionBaselineRef, `范围对象 ${object.objectId} 功能基线`);
     if (!sameIdentity(repo, source.visual.functionBaselineRef, object.functionBaselineRef)) throw new WorkflowError(`范围对象 ${object.objectId} 功能基线未绑定当前版本`);
     objectIds.add(object.objectId);
@@ -78,7 +78,7 @@ function inspectIntegrationScope(repo, work, { inspectSource = inspectFunctionSo
   return { scope, pack, systemMappings };
 }
 
-/** 仅在最终正式组合上要求完整覆盖；早期功能集成不能依赖显示对象 V5。 */
+/** 仅在最终正式组合上要求完整覆盖；早期功能集成不能依赖显示对象 V4。 */
 export function validateFinalIntegration(repo, work, inspectSource) {
   if (work?.workItemType !== 'INTEGRATION') return;
   const checkedScope = inspectIntegrationScope(repo, work, { inspectSource });
@@ -117,7 +117,7 @@ export function validateFinalIntegration(repo, work, inspectSource) {
     const source = readJson(repo, verifyIdentity(repo, entry.workItemRef, '参与对象工作项'), '参与对象工作项');
     if (work.stack === 'nodejs') validateNodeScopeObject(repo, work, entry, source, { verifyIdentity });
     else {
-      if (source.workItemId === work.workItemId || source.projectId !== work.projectId || source.stack !== work.stack || !['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(source.workItemType) || source.visual?.objectId !== entry.objectId || source.visual?.stage !== 'V5' || source.globalState !== 'COMPLETE') throw new WorkflowError(`参与对象 ${entry.objectId} 必须属于当前项目与技术栈并已完成 V5`);
+      if (source.workItemId === work.workItemId || source.projectId !== work.projectId || source.stack !== work.stack || !['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(source.workItemType) || source.visual?.objectId !== entry.objectId || source.visual?.stage !== 'V4' || source.globalState !== 'COMPLETE') throw new WorkflowError(`参与对象 ${entry.objectId} 必须属于当前项目与技术栈并已完成 V4`);
       verifyIdentity(repo, entry.functionBaselineRef, `参与对象 ${entry.objectId} 功能基线`);
       if (source.visual.functionBaselineRef?.sha256 !== entry.functionBaselineRef.sha256 || samePath(source.visual.functionBaselineRef?.path) !== samePath(entry.functionBaselineRef.path)) throw new WorkflowError(`参与对象 ${entry.objectId} 功能基线未绑定当前版本`);
     }

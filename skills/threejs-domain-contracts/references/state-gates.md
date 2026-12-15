@@ -14,21 +14,21 @@ Work Item 状态、阶段、用户决定、BLOCKED/RETURN 与恢复规则以[当
 
 ## 统一阶段
 
-G0–G3 是[游戏生产里程碑](../../app-domain-toolkit/references/reference-orchestration-quality-gates.md)；工作项统一使用 V1–V5，其中 V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V3–V5 分别对应拆解布局、资源准备和完整实现验收。实际阶段、状态和迁移使用[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)。
+G0–G3 是[游戏生产里程碑](../../app-domain-toolkit/references/reference-orchestration-quality-gates.md)；工作项统一使用 V1–V4，其中 V1 确认完整模块方案并按需验证风险，V2 分开整理 UI、HUD 和游戏内容，复用共享结构，只为变化的部分补充设计与素材。V3 在正式场景实现并验证，V4 由用户试玩、反馈和定稿。实际阶段、状态和迁移使用[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)。
 
-## V1/V2/V3/V4/V5 机器状态依赖
+## V1–V4 机器状态依赖
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#v0v1v2v3v4v5-机器状态依赖)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#v1v4-机器状态依赖)。
 
 ## 全局视觉冻结与实施顺序
 
-全局选择的 brief/质量门按[Schema](./schemas.md#视觉阶段-schema)和[游戏美术体验与质量契约](../../threejs-game-asset-integration/references/art-quality-contract.md)执行：结构化 brief 必须绑定生产者并定义三层刺激预算，所选候选的主题、受众、可读性、静态舒适和完成度人工结果全部通过，且根与实际决定文件一致，才可冻结。全不合格或缺少实际人工评价时不得放行。静态基线通过不推导持续游玩通过；V5 实际运行候选内的 `artExperienceAcceptance` 必须绑定当前身份、真实动态片段与通过的实际用户结果，缺失、失败或未验证都阻断完成门。该材料属于既有运行验收，不新增审批阶段。
+全局选择的 brief/质量门按[Schema](./schemas.md#视觉阶段-schema)和[游戏美术体验与质量契约](../../threejs-game-asset-integration/references/art-quality-contract.md)执行：结构化 brief 必须绑定生产者并定义三层刺激预算，所选候选的主题、受众、可读性、静态舒适和完成度人工结果全部通过，且根与实际决定文件一致，才可冻结。全不合格或缺少实际人工评价时不得放行。静态基线通过不推导持续游玩通过；V4 定稿时，V3 运行候选内的 `artExperienceAcceptance` 必须绑定当前身份、真实动态片段与通过的实际用户结果，缺失、失败或未验证都不能定稿。该材料属于既有运行验收，不新增审批阶段。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#全局视觉冻结与实施顺序)。
 
 ## 高保真前置
 
-`highFidelityPrerequisite` 必须是不可变引用：`workItemId`、`status=COMPLETE`、`stage=V3`、`frozen=true`、`sceneId`/`displayLayerId`/`hostSceneId`、仓库内相对 `evidenceFile`；摘要字段可选且不参与验收。证据文件须为 `threejs-scene-v2-reconstruction-plan/1.0` 的单一场景根结果：根提供 `sceneMaster`、`sceneReconstructionContract`、`decompositionAnnotation`、`technicalDecomposition`、`visualDecompositionConfirmation`、`visualProductionContract`、`visualProductionUnits` 和 `displayLayerContexts[]`。
+使用独立的高保真还原工具时，`highFidelityPrerequisite` 必须是不可变引用：`workItemId`、`status=COMPLETE`、`stage=LAYOUT`、`frozen=true`、`sceneId`/`displayLayerId`/`hostSceneId`、仓库内相对 `evidenceFile`；摘要字段可选且不参与验收。证据文件须为 `threejs-scene-v2-reconstruction-plan/1.0` 的单一场景根结果：根提供 `sceneMaster`、`sceneReconstructionContract`、`decompositionAnnotation`、`technicalDecomposition`、`visualDecompositionConfirmation`、`visualProductionContract`、`visualProductionUnits` 和 `displayLayerContexts[]`。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-admission.md#高保真前置)。
 

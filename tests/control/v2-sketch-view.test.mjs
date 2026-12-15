@@ -44,6 +44,8 @@ async function createPanel() {
   const html = await readFile(new URL('../../skills/app-workflow-control/assets/v2-sketch-review.html', import.meta.url), 'utf8');
   const tabs = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
+  // 让卡片运行共享图解代码，核对送审内容与当前选中项的实际绑定。
+  runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-visual.js', import.meta.url), 'utf8'), context);
   runInContext(tabs, context);
   for (const [, script] of markdown.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
@@ -104,7 +106,7 @@ test('多个业务状态共用一张草图时显示差异，仍按服务端决�
   assert.equal(row.children[4].textContent, 'V1 状态 form-loading · 提交按钮显示进度并阻止重复点击。');
   panel.getNode('approve').dispatch('click');
   const request = panel.currentRequest();
-  assert.equal(request.params.name, 'submit_v2_sketch_review');
+  assert.equal(request.params.name, 'submit_production_sketch_review');
   assert.equal(request.params.arguments.decision, 'APPROVED');
   await panel.deliver({ id: request.id, result: { structuredContent: sharedSketch('APPROVED') } });
   assert.equal(row.children[0].hidden, true);
@@ -193,7 +195,7 @@ test('用户在卡片中提交确认及修改意见，失败时保留输入', as
   panel.getNode('feedback').value = '将按钮移到页面底部';
   panel.getNode('approve').dispatch('click');
   let request = panel.currentRequest();
-  assert.equal(request.params.name, 'submit_v2_sketch_review');
+  assert.equal(request.params.name, 'submit_production_sketch_review');
   assert.equal(request.params.arguments.decision, 'REJECTED');
   assert.equal(request.params.arguments.feedback, '将按钮移到页面底部');
   await panel.deliver({ id: request.id, result: { isError: true, content: [{ type: 'text', text: '重试' }] } });
@@ -272,7 +274,7 @@ test('每个状态的修改或删除可单独保存并在统一提交时带上',
     edits: [first, { id: 'loading', label: '提交中', operation: 'delete' }] } } });
   panel.getNode('approve').dispatch('click');
   request = panel.currentRequest();
-  assert.equal(request.params.name, 'submit_v2_sketch_review');
+  assert.equal(request.params.name, 'submit_production_sketch_review');
   assert.equal(request.params.arguments.decision, 'REJECTED');
   assert.match(request.params.arguments.feedback, /改为可编辑的表单/);
   assert.match(request.params.arguments.feedback, /删除「提交中」/);
@@ -378,7 +380,7 @@ test('单状态填写修改说明后由确认提交并自动交接', async () =>
   panel.getNode('feedback').dispatch('input');
   panel.getNode('approve').dispatch('click');
   const request = panel.currentRequest();
-  assert.equal(request.params.name, 'submit_v2_sketch_review');
+  assert.equal(request.params.name, 'submit_production_sketch_review');
   assert.equal(request.params.arguments.decision, 'REJECTED');
   assert.equal(request.params.arguments.feedback, '调整表单标题');
   await panel.deliver({ id: request.id, result: { structuredContent: {
@@ -436,7 +438,7 @@ test('已保存的草图和状态意见阻止联网，保留意见供统一提�
     assert.match(panel.getNode('notice').textContent, /先提交修改意见/);
     panel.getNode('approve').dispatch('click');
     const request = panel.currentRequest();
-    assert.equal(request.params.name, 'submit_v2_sketch_review');
+    assert.equal(request.params.name, 'submit_production_sketch_review');
     assert.equal(request.params.arguments.decision, 'REJECTED');
     assert.match(request.params.arguments.feedback, /调整标题/);
   }
@@ -491,4 +493,33 @@ test('公共标签跨状态使用同一编号，独有标签分别编辑、删�
   const submitted = panel.currentRequest();
   assert.match(submitted.params.arguments.feedback, /sketch-label:ready:1.*报名信息/);
   assert.doesNotMatch(submitted.params.arguments.feedback, /sketch-label:loading:2/);
+});
+
+test('有区域先看草图，切换到无区域的状态时只展示对应状态和差异图', async () => {
+  const panel = await createPanel();
+  const state = sample();
+  state.sketches[1].regions = [];
+  state.sketches[1].variants = [{ stateId: 'form-checking', state: '校验中', difference: '等待校验结果' }];
+  await open(panel, state);
+  const sketches = panel.getNode('sketches');
+  assert.equal(sketches.children[0].children[2].className, 'canvas');
+  assert.equal(panel.getNode('sketch-map').hidden, true);
+  panel.getNode('sketch-tabs').children[1].dispatch('click');
+  const graph = sketches.children[0].children[2].children[0];
+  assert.equal(graph.children[0].children[1].textContent, '提交中');
+  const nodes = graph.children[1].children;
+  assert.equal(nodes[1].children[0].children[0].textContent, '校验中');
+  assert.equal(nodes[1].children[0].children[1].textContent, '等待校验结果');
+});
+
+test('无草图的单状态方案展示参考和实际实体，仍保留原始设计说明', async () => {
+  const panel = await createPanel();
+  const state = sample('NOT_REQUIRED');
+  state.sketches = [];
+  await open(panel, state);
+  const map = panel.getNode('sketch-map');
+  assert.equal(map.hidden, false);
+  const nodes = map.children[0].children[1].children;
+  assert.deepEqual(nodes.slice(0, 2).map((item) => item.children[0].children[0].textContent), ['本地方案', '报名记录']);
+  assert.equal(panel.getNode('summary').textContent, state.designSummary);
 });

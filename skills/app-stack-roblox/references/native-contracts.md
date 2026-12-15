@@ -1,11 +1,13 @@
 # Roblox Studio 原生能力合同
 
+按[修改前影响评估](../../app-workflow-control/references/change-impact.md)区分同步修改与仅复验。改界面或场景前，核对父容器、AnchorPoint、自动布局、缩放约束及安全区。复验触控与手柄焦点，检查共享模板在其他场景的实例。
+
 公共编排负责工作项、阶段与审批；本手册只规定 Roblox 原生路线。按当前任务读取[工程与 Studio](engineering.md)、[内容与地形](content.md)、[文本布局](text-layout.md)、[验证与交付](verification.md)和 [Roblox 领域证据](../../roblox-domain-contracts/references/domain-validation.md)。工具名和平台能力以当前实例发现结果为准，以下模式不代表对应工具已经连接或运行。
 
 <!-- native-source:roblox-workflow:start -->
 ## mode-roblox-workflow
 
-选择目标 Studio 和 Place 后沿用公共七阶段/V1–V5；真实游戏对象使用 `SCENE`，独立瞬态层使用 `DISPLAY_LAYER`，数据及平台能力使用 `MODULE`。同一 Place 的不同数据关卡或功能可以共享宿主，不按关卡数虚构 Place 或状态机。先按[工程与 Studio](engineering.md)确认正式源和 `studio_id`，有显示时按[内容与地形](content.md)衔接阶段；V1 与非视觉模块也要提交实际工程/运行证据。
+选择目标 Studio 和 Place 后沿用公共七阶段/V1–V4；真实游戏对象使用 `SCENE`，独立瞬态层使用 `DISPLAY_LAYER`，数据及平台能力使用 `MODULE`。同一 Place 的不同数据关卡或功能可以共享宿主，不按关卡数虚构 Place 或状态机。先按[工程与 Studio](engineering.md)确认正式源和 `studio_id`，有显示时按[内容与地形](content.md)衔接阶段；V1 与非视觉模块也要提交实际工程/运行证据。
 <!-- native-source:roblox-workflow:end -->
 
 <!-- native-source:roblox-game-production:start -->
@@ -55,15 +57,17 @@
 
 按[内容与地形](content.md#gui-与世界)明确 `ScreenGui`、安全区、父子关系、位置参照、层序、真实输入及 Edit 模板与 PlayerGui 运行克隆。世界空间使用 studs 和相机，不混作屏幕布局单位。按[文本布局](text-layout.md)验证实际字体、换行、目标语言与视口。文字颜色和透明度按[屏幕 GUI 合同](../../roblox-domain-contracts/references/domain-validation.md#屏幕-gui-的相对停靠)分别冻结并回读；正式显示和可读性由用户人工检查。
 
+按[数据容器与平台输入](../../app-workflow-control/references/ui-data-input.md)处理背包等集合。V2 复用条目模板，按业务键更新 `PlayerGui` 中的实例，滚动集合使用 `ScrollingFrame` 与列表或网格布局。按玩家当前输入切换提示，触屏优先轻触和滑动，手柄支持方向导航、确认与返回。V3 在客户端记录增删、切换输入后选中项与焦点，验证滚动不会激活条目或操控相机。
+
 按[布局与空间](../../app-asset-workflow/references/interface-intent.md#layout-space)核对正式 GuiObject 与运行克隆的父子、容器及输入；在适用客户端运行证据中检查 HUD 与相机画面的遮挡，世界对象按空间和相机关系处理。
 
-普通 GuiObject 必须按真实父级或允许的参照相对停靠；原生可表达时使用 `UDim2`、`AnchorPoint` 或父容器的 `UIListLayout`/`UIGridLayout`，列表项与其 Flex 尺寸权限按[屏幕 GUI 合同](../../roblox-domain-contracts/references/domain-validation.md#屏幕-gui-的相对停靠)回读。`ScreenGui` 自身以实际 `ScreenInsets` 绑定视口边界；其子项分别声明位置和双轴尺寸控制者。不得用未验证的相对标记、锚点原点或固定屏幕坐标代替停靠规则；兄弟参照才使用已绑定正式源码的共享计算，实际受控行为记录触发、独占与恢复。V3 冻结计划，V4/V5 校验同一正式源及客户端属性；一次快照不能证明多尺寸运行或视觉通过。
+普通 GuiObject 必须按真实父级或允许的参照相对停靠；原生可表达时使用 `UDim2`、`AnchorPoint` 或父容器的 `UIListLayout`/`UIGridLayout`，列表项与其 Flex 尺寸权限按[屏幕 GUI 合同](../../roblox-domain-contracts/references/domain-validation.md#屏幕-gui-的相对停靠)回读。`ScreenGui` 自身以实际 `ScreenInsets` 绑定视口边界；其子项分别声明位置和双轴尺寸控制者。不得用未验证的相对标记、锚点原点或固定屏幕坐标代替停靠规则；兄弟参照才使用已绑定正式源码的共享计算，实际受控行为记录触发、独占与恢复。V2 冻结计划，V2、V3 校验同一正式源及客户端属性；一次快照不能证明多尺寸运行或视觉通过。
 <!-- native-source:roblox-game-ui-layout:end -->
 
 <!-- native-source:roblox-game-asset-integration:start -->
 ## mode-roblox-game-asset-integration
 
-按[内容与地形](content.md)选择 Part/Model、平台资产、参数模型、生成网格或已有正式源，明确来源、所有权、用途和消费者；每个新增实例保存于正式 Place 并回读。导入、审核、上传和实际运行加载分别记录；未经授权不执行云写入。V2 目标、V3 结构、V4 正式资源和 V5 组合验收沿用当前工作项。
+按[内容与地形](content.md)选择 Part/Model、平台资产、参数模型、生成网格或已有正式源，明确来源、所有权、用途和消费者；每个新增实例保存于正式 Place 并回读。导入、审核、上传和实际运行加载分别记录；未经授权不执行云写入。V2 目标、V2 结构、V2 正式资源和 V3 组合验收沿用当前工作项。
 <!-- native-source:roblox-game-asset-integration:end -->
 
 <!-- native-source:roblox-game-3d-modeling:start -->

@@ -9,9 +9,9 @@ Unity、Cocos、Roblox 新增显示元素遵循[编辑器优先](../app-domain-t
 
 V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/module-design/common/ui-hud.md)。尺寸、方向、系统缩放及内容变化时，保持层级清楚、操作可达、文字可读和状态可见。
 
-执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。
+执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。任何修改前先按[显示层影响评估](../app-creator-workflow/references/change-impact.md#display)判断布局、尺寸、位置、输入及适配是否需要同步调整。
 
-涉及交互组件时，按[可交互组件结构、命中与输入职责](../app-domain-toolkit/references/ui-interaction.md)确定语义控件、有效命中范围、输入竞争与验收。具体 API 使用当前栈的原生章节。
+数据生成的 UI 或 HUD 条目共用[数据容器与模板](../app-workflow-control/references/ui-data-input.md)。交互按[平台首选操作、命中与输入职责](../app-domain-toolkit/references/ui-interaction.md)设计，移动端优先用触摸和手势。具体 API 使用当前栈的原生章节。
 
 涉及用户可见文案时，先读取[通用文案原则](../app-domain-toolkit/references/ui-copy-principles.md)，再按当前技术栈完成规格、设计与实现。
 
@@ -23,7 +23,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 ## 共用操作步骤
 
-非游戏 App 默认先按[Figma App 流程](references/figma-app-design.md)在 V2 完成分析任务书、imagegen 代表页效果图、反馈修订、用户选图与忠实重建，再进入以下规格提取和实现步骤。业务、内容与平台是硬约束，布局、字体、配色、比例和留白留给模型探索；已确认原图与忠实重建授权有效时不重复选稿。原图确认、重建结构校验和新预览未人工检查分别记录，V4/V5 仍独立验收。
+非游戏 App 默认按[Figma App 流程](references/figma-app-design.md)复用第 4 阶段已确认的全局方向。V2 按组复用组件、按需补稿并提取规格，V3 实现并验证，V4 由用户审阅实际体验。模块中间稿无需逐一确认。原图确认、重建结构校验和新预览未人工检查分别记录。
 
 按本次增量应用[设计依据](../app-asset-workflow/references/interface-intent.md#design-basis)，先理解用户、任务、使用压力与真实行为，区分硬约束、视觉方向和可探索细节；只补受影响事实，不等待全项目完成分析。
 

@@ -83,7 +83,7 @@ test('只更新阶段审阅槽、轮换目录或实体历史索引也能唤醒�
   const repo = data.project.path;
   const workItemPath = '.workflow-control/work-items/scene.json';
   const work = { schemaVersion: '1.0', workItemType: 'SCENE', workItemId: 'scene', projectId: 'project',
-    globalState: 'PROPOSAL', stageId: 'scene-production', objective: '场景审阅', visual: { stage: 'V3' },
+    globalState: 'PROPOSAL', stageId: 'scene-production', objective: '场景审阅', visual: { stage: 'V3', stageModel: 'module-four-phase-v1' },
     evidenceRoot: 'proof/scene-V2-r1', reviewStageRoots: { V2: 'proof/scene' } };
   await atomicWriteJson(repo, workItemPath, work);
   const registry = createWorkshopRefresh();

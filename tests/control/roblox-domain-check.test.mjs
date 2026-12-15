@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { assertReadyToPass, validateEvidence } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
-import { createRobloxFixture, writeRobloxFixture } from '../helpers/roblox-fixture.mjs';
+import { validateRobloxEngineeringEvidence } from '../../skills/app-workflow-control/scripts/runtime/roblox-domain-check.mjs';
+import { validateEvidence } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
+import { createRobloxFixture, createRobloxVisualFixture, writeRobloxFixture } from '../helpers/roblox-fixture.mjs';
 
 /** 将领域夹具接到真实初始化的公共工作项、实施包及证据清单上。 */
 async function controllerFixture(t, options = {}) {
@@ -53,17 +54,17 @@ for (const workItemType of ['MODULE', 'INTEGRATION']) {
   });
 }
 
-test('SCENE 的 V1 完成门拒绝只有源码、状态查询或自填 PASS 的材料', async (t) => {
-  const fixture = await controllerFixture(t, { workItemType: 'SCENE', stage: 'V1' });
-  assert.doesNotThrow(() => assertReadyToPass(fixture.repo, fixture.work));
+test('SCENE 的 V3 工程门拒绝只有源码、状态查询或自填 PASS 的材料', async (t) => {
+  const fixture = await controllerFixture(t, { workItemType: 'SCENE', stage: 'V3' });
+  assert.doesNotThrow(() => validateRobloxEngineeringEvidence(fixture.repo, fixture.work, fixture.manifest, fixture.pack));
   const statusOnly = fixture.capture({ context: 'Server', toolName: 'get_studio_state' });
   fixture.doc.checks[0].captureRef = statusOnly.ref;
   fixture.save();
-  assert.throws(() => assertReadyToPass(fixture.repo, fixture.work), /Roblox 工程领域校验未通过/);
+  assert.throws(() => validateRobloxEngineeringEvidence(fixture.repo, fixture.work, fixture.manifest, fixture.pack), /Roblox 工程领域校验未通过/);
   fixture.doc.checks[0].captureRef = fixture.runtime.ref;
   fixture.doc.checks[0].expected = '未发生的规则结果';
   fixture.save();
-  assert.throws(() => assertReadyToPass(fixture.repo, fixture.work), /Roblox 工程领域校验未通过/);
+  assert.throws(() => validateRobloxEngineeringEvidence(fixture.repo, fixture.work, fixture.manifest, fixture.pack), /Roblox 工程领域校验未通过/);
 });
 
 test('公共门拒绝将离线校验输出作为实际 Roblox 运行记录', async (t) => {
@@ -85,3 +86,20 @@ test('公共门拒绝工程来源脱离执行单元与正式 Place 文件变化'
   writeRobloxFixture(fixture.repo, fixture.snapshotRef.path, '不同候选的 Place 合成内容');
   assert.throws(() => validateEvidence(fixture.repo, fixture.work), /SHA-256/);
 });
+
+for (const layer of [false, true]) {
+  test('Roblox 分组运行证据在 V4 复用 V3 实例和输入轨迹，拒绝空运行报告 ' + (layer ? '显示层' : '场景'), (t) => {
+    const fixture = createRobloxVisualFixture(t, { layer, stage: 'V3' });
+    /** 通过控制器实际子进程入口复核合成证据，不调用 Studio。 */
+    const check = () => validateRobloxEngineeringEvidence(fixture.repo, fixture.work, fixture.manifest, fixture.pack);
+    assert.equal(check(), true);
+    fixture.work.visual.stage = 'V4';
+    assert.equal(check(), true);
+    fixture.runtime.interactions = [];
+    fixture.saveVisual();
+    assert.throws(check, /缺少实际输入/);
+    const item = fixture.manifest.items.find(row => row.category === 'roblox-runtime');
+    writeRobloxFixture(fixture.repo, item.path, {});
+    assert.throws(check, /工程实例或目标/);
+  });
+}

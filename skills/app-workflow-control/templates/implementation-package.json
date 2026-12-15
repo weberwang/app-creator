@@ -74,6 +74,14 @@
     }
   ],
   "systemCoverage": {
+    "impact": {
+      "directModuleIds": ["primary-module"],
+      "display": {
+        "adjust": ["layout", "size", "position"],
+        "verify": ["input", "adaptation"],
+        "reason": "结算摘要增加一行，需增高容器并下移操作区，保留原命中尺寸和安全区规则，复验窄屏点击。"
+      }
+    },
     "requirementsRef": {
       "path": "docs/requirements.md",
       "sha256": "replace-with-real-sha256"

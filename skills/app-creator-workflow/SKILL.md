@@ -11,24 +11,24 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 ## 进入任务
 
-从[技术判定索引](references/decision-index.md)查适用范围、前置条件与验收证据，沿用已有工作项和确认记录。
+从[技术判定索引](references/decision-index.md)查适用范围、前置条件与验收证据，沿用已有工作项和确认记录。修改前先[评估联动范围](references/change-impact.md)。
 
 1. 核对项目约束、已有状态、可复用进程和[技术栈证据](references/task-routing.md#stack-evidence)。按实际入口、依赖或编辑器识别技术栈。多栈按模块和接口拆分，按文件或编辑器保持单写者。
-2. 按[任务编排](references/workflow.md#按任务选择编排)选择直接处理、`light` 或 `standard`。查询、文案、注释与独立模型直接处理。单个无视觉的本地工程修复用 `light`，正式功能、视觉和跨模块工作按实际[七阶段](references/workflow.md#七阶段)推进。
+2. 按[任务编排](references/workflow.md#按任务选择编排)选择直接处理、`light` 或 `standard`。查询、无显示影响的文案、注释与独立模型直接处理。单个无视觉的本地工程修复用 `light`，正式功能、视觉和跨模块工作按实际[七阶段](references/workflow.md#七阶段)推进。
 3. 明确[目标、路径与验收](references/output-files.md#每项任务的最小约定)，追踪[增量影响](references/professional-conventions.md#incremental-change-impact)。按阶段安排 [grilling](../grilling/SKILL.md)，待决定期间继续独立工作。`light` 和 `standard` 写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation)。
-4. 以[控制器](../app-workflow-control/SKILL.md)为状态、门禁和证据来源。核对[系统与模块覆盖](references/system-module-coverage.md)，用 `plan --spec` 冻结方案，用 `record --report` 登记结果。新游戏按[首个正式模块](references/workflow.md#game-app-first-module)推进，其他新项目先贯通[功能切片](references/workflow.md#功能切片与跨对象依赖)。
+4. 以[控制器](../app-workflow-control/SKILL.md)为状态、门禁和证据来源。核对[系统与模块覆盖](references/system-module-coverage.md)，用 `plan --spec` 冻结方案，用 `record --report` 登记结果。新游戏按[首个正式模块](references/workflow.md#game-app-first-module)推进。闯关游戏首关通过 V4 验收归档后再扩关。其他新项目先贯通[功能切片](references/workflow.md#功能切片与跨对象依赖)。
    阶段 4 完成后[同轮进入阶段 5](references/workflow.md#foundation-to-module)。
 5. 按[验证与交付](references/verification.md)推荐 T0–T3、范围和命令，再执行本地验证。按[持续迭代收尾](references/workflow.md#持续迭代与可接手收尾)更新受影响的说明，按[精简交付](references/output-files.md#精简交付)报告结果和未验证项。
 
 ## 按任务读规范
 
-用一句话明确交付物和验收入口，按修改对象选[任务主责](references/task-routing.md#task-ownership)，新增独立产物或验证才引入协作技能。只读命中章节。续作核对停点、输入版本和消费者，仅读变化或缺失的约束，避免重复执行和送审。
+说明交付物和验收入口，按对象选[任务主责](references/task-routing.md#task-ownership)，仅新增独立产物或验证时引入协作技能。只读适用章节。续作核对停点、输入版本、消费者和约束变化，避免重复执行和送审。
 
-- **工坊入口**。每轮仅首次需要展示时用 `show_app_workshop`。已有卡需更新或送审只用一次 `refresh_app_workshop`。仅用户明确要求重开时用前者传 `reopen: true`。普通回复不开卡。查看项目时将本地绝对根目录传给 `projectPath`，送审时另传 `review` 选择用途，按[工坊审阅](../app-workflow-control/references/stage5-review-cards.md)平铺传入材料参数。在本机 Orca 按[Orca 聊天审阅](../app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)展示入口。
+- **工坊入口**。普通回复不开卡。每轮首次展示用一次 `show_app_workshop`，仅用户明确要求重开时传 `reopen: true`。已有卡更新或送审只用一次 `refresh_app_workshop`。`projectPath` 传项目绝对根目录，送审另传 `review` 和平铺材料参数。各阶段[工坊审阅图示优先](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。见[Orca 聊天审阅](../app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)。
 - **独立素材任务**。压缩指定图片用[通用图片压缩](../app-image-optimization/SKILL.md)，按现成规格核对 PNG 用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。需要接入时再查目标技术栈和消费者。静态 GLB 明确要求减面或生成 LOD 时读取已安装的 `app-meshoptimize/SKILL.md`。
-- **方案与工程**。阶段 5 先做[模块深度设计](../app-domain-toolkit/references/module-design/overview.md)。V1–V5 默认由 AI 判断[多状态设计复用](references/workflow.md#state-design-reuse)，保留全部业务状态和验收覆盖。实体、草图、卡片、体验审查、诊断与工程实例见[方案与工程入口](references/specialist-routing.md#planning-and-foundation)。选型和接入先做[工具能力核实](../app-domain-toolkit/references/tool-capability-verification.md)。
-- **游戏默认设计**。阶段 1–4 和阶段 5 的 V1、V2 没有具体要求时，按[游戏设计默认推荐规则](references/workflow.md#game-recommended-design)主动给出一套推荐方案并沿用原审阅入口。
-- **显示、玩法与资产**。按[增量显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)和[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)处理相关变化。场景和关卡按[方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)、[实现路线](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与[游戏特点识别](../app-domain-toolkit/references/game-characteristics.md)。App 页面、编辑器、加载、关卡装配和音频详见[视觉与内容生产](references/specialist-routing.md#visual-and-content)。[编辑器制作规范](../app-domain-toolkit/references/editor-display-authoring.md)、[游戏音效](../app-audio/references/sfx-production.md#design)和[App 音频](../app-domain-toolkit/references/app-audio.md)按需读取。
+- **方案与工程**。阶段 5 先做[模块深度设计](../app-domain-toolkit/references/module-design/overview.md)。V1 确认方案，AI 连续完成 V2 设计生产和 V3 实现验证，V4 审阅定稿。按组判断[多状态设计复用](references/workflow.md#state-design-reuse)并逐态验证。见[方案与工程入口](references/specialist-routing.md#planning-and-foundation)。选型和接入先做[工具能力核实](../app-domain-toolkit/references/tool-capability-verification.md)。
+- **游戏默认设计**。阶段 1–4 和 V1、V2 无具体要求时，按[游戏设计默认推荐规则](references/workflow.md#game-recommended-design)推荐一套方案，V2 自主采用。
+- **显示、玩法与资产**。按[增量显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)和[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)处理相关变化。场景和关卡按[方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)、[实现路线](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与[游戏特点识别](../app-domain-toolkit/references/game-characteristics.md)。页面、编辑器、加载、关卡装配与音频见[视觉与内容生产](references/specialist-routing.md#visual-and-content)。[编辑器制作规范](../app-domain-toolkit/references/editor-display-authoring.md)、[游戏音效](../app-audio/references/sfx-production.md#design)和[App 音频](../app-domain-toolkit/references/app-audio.md)按需读取。
 - **迭代、交接与发布**。性能、资源溯源、产物清理、项目升级与交接见[迭代与分发](references/specialist-routing.md#maintenance-and-release)。限时游戏或单问题原型读[游戏原型与设计维护](references/game-production-extensions.md)。发布按[渠道接入](../app-release/references/channel-platform-integration.md)创建独立 `RELEASE` 工作项。
 
 按实际项目选择对应的 `app-stack-*` 及其 `profile.json`。Node.js 指实际服务端进程，七阶段使用非视觉合同。ESP32 指设备自带屏幕 GUI。其他游戏引擎按[引擎参考入口](references/other-game-engines.md)核对。
@@ -36,10 +36,10 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 ## 交接与状态
 
 - 按[协作与交接](references/handoffs.md)分配职责，续作沿用控制器的 Schema、模板与有效记录。
-- 组建团队或按岗位交办任务时，按[工坊岗位与任务技能](references/game-team-skills.md)定位入口、交付边界与本栈能力。多个岗位共同交付一段游戏功能时，用[可玩切片交付](references/game-slice-production.md)串联 V1 代表路径、V4 资产接入和 V5 复验，并按[心流体验的岗位交接](references/game-team-skills.md#game-flow-role-handoff)明确体验目标与试玩标准。
+- 按[工坊岗位与任务技能](references/game-team-skills.md)查入口、交付边界与本栈能力。用[可玩切片交付](references/game-slice-production.md)串联 V1 代表路径、V2 资产接入和 V3 复验。按[心流体验的岗位交接](references/game-team-skills.md#game-flow-role-handoff)明确体验目标与试玩标准。
 - `status/check` 只读，`run` 只推进控制状态。真机、签名、上传、外部写入、付费、破坏性操作及实际发布须明确授权。Git 提交、推送、全局技能安装与修改源技能仓库按用户明确要求执行。
-- 分别报告[结构、工程和人工视觉结论](references/verification.md#三类验收结论)。截图由用户检查，自动分析须经用户明确授权。失败先修复再复验，上游目标或范围失效用 `RETURN`。
-- 触发工作流后，最终答复末行写当前进度，例如 `进度 5/V1·待确认`。非视觉省略 V，发布用 `发布`。复用已知状态或 `metadata.progress`，未知仅查一次 `status --progress`，仍未知写 `进度 未登记`。纯查询省略。
+- 分别报告[结构、工程和人工视觉结论](references/verification.md#三类验收结论)。截图由用户检查，自动分析须经用户明确授权。失败先评估再修复、复验，上游目标或范围失效用 `RETURN`。
+- 触发工作流后，最终答复末行写当前进度，例如 `进度 5/V1·待确认`。标准 MODULE 同样显示 V，发布用 `发布`。复用已知状态或 `metadata.progress`，未知仅查一次 `status --progress`，仍未知写 `进度 未登记`。纯查询省略。
 
 <!-- capability-route:start -->
 ## 技术栈原生能力路由

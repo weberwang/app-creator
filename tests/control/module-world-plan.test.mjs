@@ -1,14 +1,16 @@
+import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 /** 真实控制器生命周期使用合成空间和人工记录，不执行引擎或声称人工验收。 */
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import test from 'node:test';
-import { advanceVisual, initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceVisual, initializeWork, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { putJson, readWork } from './controller-fixture.mjs';
 import { createWorld3DFixture } from './world3d-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
-import { moduleDesignItems, withModuleRules } from './module-rules-fixture.mjs';
+import { withModuleRules } from './module-rules-fixture.mjs';
+import { prepareWorld3DStage, runWorld3DEngineering } from './world3d-completed-fixture.mjs';
 
-test('低风险三维模块可从 V1 直达正式设计，V2 无需灰模但仍须确认空间和方向', async (t) => {
+test('低风险三维模块沿用全局方向与 V1 空间方案，V2 无需灰模但须交接关卡装配', async (t) => {
   const f = createWorld3DFixture(t, { spatialRisk: 'low' });
   const { repo, context } = f;
   const direction = f.write('spec/global-direction.md', '仅供测试的全局方向\n');
@@ -36,56 +38,54 @@ test('低风险三维模块可从 V1 直达正式设计，V2 无需灰模但仍�
   work.visual.candidateId = context.candidateId;
   work.visual.domainEvidenceRef = f.work.visual.domainEvidenceRef;
   await putJson(repo, workPath, work);
-  await advanceVisual({ repo, workItem: workPath, to: 'V2' });
+  await approvePlan(repo, workPath);
   work = await readWork(repo, workPath);
   assert.equal(work.visual.stage, 'V2');
   assert.equal(work.evidenceRef, null);
   assert.equal(work.implementationPackageRef, null);
 
-  const review = f.write('reviews/module-space-review.json', { ...context, kind: 'world-3d-design-review',
-    rounds: 1, status: 'COMPLETE', basisRefs: [spatialSpecRef], issues: [] });
-  const spaceApproval = f.write('reviews/module-space-approval.json', { ...context, stage: 'V2', purpose: 'space-baseline',
-    decision: 'APPROVED', userMessageRef: 'test-only://space', subjectRef: spatialSpecRef, basisRefs: [review] });
-  const directionApproval = f.write('reviews/module-direction-approval.json', { ...context, stage: 'V2', purpose: 'visual-direction',
-    decision: 'APPROVED', userMessageRef: 'test-only://direction', subjectRef: direction, basisRefs: [spaceApproval] });
-  work.visual.candidateId = context.candidateId;
-  work.visual.domainEvidenceRef = f.write('spec/module-world-v2.json', { ...context, designRoute: 'world-3d', stage: 'V2',
-    scopeIds: f.scopeIds, spatialSpecRef, reviewRef: review, spaceApprovalRef: spaceApproval,
-    directionRef: direction, directionApprovalRef: directionApproval, functionBaselineRef: work.visual.functionBaselineRef });
-  const stateDesign = f.write('spec/state-design.md', '合成状态的构图与反馈描述\n');
-  const stepDesign = f.write('spec/step-design.md', '合成步骤的空间与时序描述\n');
-  const design = f.write('spec/module-design.json', { schemaVersion: '1.0', workItemId: work.workItemId,
-    modulePlanRef: planRef, baselineRef: baseline, entries: moduleDesignItems(plan).map((entry) => ({
-      ...entry, targetRef: entry.kind === 'step' ? spatialSpecRef : direction,
-      designRef: entry.kind === 'step' ? stepDesign : stateDesign,
-    })) });
-  work.visual.moduleDesignRef = design;
-  work.visual.moduleDesignReviewRef = f.write('reviews/module-design-confirm.json', { schemaVersion: '1.0',
-    workItemId: work.workItemId, stage: 'V2', decision: 'approved', userMessageRef: 'test-only://design', subjectRef: design });
-  assert.equal(f.read(work.visual.domainEvidenceRef).blockoutRunRef, undefined);
-  work.visual.hud = { scopeIds: ['late-hud'] };
+  // 无需灰模和逐张审图，但不能漏掉 V1 确定的关卡装配关系。
+  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /装配/);
+  f.write('src/game/level.ts', '关卡入口');
+  f.write('assets/walkway.glb', '测试关卡资源');
+  work.visual.levelAssemblyRef = f.write('spec/level.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, modulePlanRef: planRef,
+    bindings: [{ partId: 'walkway', assetId: 'walkway-art', source: 'produce', resourcePath: 'assets/walkway.glb', consumerPath: 'src/game/level.ts' }],
+    placements: [{ placementId: 'left', partId: 'walkway' }],
+  });
   await putJson(repo, workPath, work);
-  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /HUD.*存在.*V1/);
-  delete work.visual.hud;
-  const contract = f.read(work.visual.domainEvidenceRef);
-  // 直接制作也要绑定 V1 的空间规格，不能在 V2 添加未经确认的灰模作为新依据。
-  const extra = f.write('spec/late-blockout.ts', '// 合成临时灰模\n');
-  work.visual.domainEvidenceRef = f.write('spec/module-world-late-blockout.json', { ...contract, blockoutRef: extra });
+  const current = await prepareImplementation(repo, workPath);
+  assert.equal(current.visual.stage, 'V3');
+  assert.ok(current.visual.levelAssemblySnapshotRef.sha256);
+});
+
+test('三维原生场景沿用 V1 空间规格，分组实施到 V4 无需额外模型审阅或第二份运行报告', async (t) => {
+  const fixture = createWorld3DFixture(t, { stack: 'unity', spatialRisk: 'low' });
+  const context = await prepareWorld3DStage(t, 'V2', { fixture });
+  const { repo, workPath, work } = context;
+  const binding = { repo, workItem: workPath };
+  // 新规格即使文件和摘要都有效，也不能替换已批准的空间范围。
+  const original = work.visual.domainEvidenceRef;
+  const envelope = fixture.read(original);
+  const spec = fixture.read(envelope.spatialSpecRef);
+  const spatialSpecRef = fixture.write('spec/wider-world.json', { ...spec, playerScale: [1, 2, 1] });
+  work.visual.domainEvidenceRef = fixture.write('spec/other-world.json', { ...envelope, spatialSpecRef });
   await putJson(repo, workPath, work);
-  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /blockoutRef|灰模|空间依据/);
-  const { spaceApprovalRef, ...withoutSpaceApproval } = contract;
-  work.visual.domainEvidenceRef = f.write('spec/module-world-no-space-confirmation.json', withoutSpaceApproval);
+  await assert.rejects(prepareImplementation(repo, workPath), /空间依据.*spatialSpecRef.*V1/);
+  work.visual.domainEvidenceRef = original;
   await putJson(repo, workPath, work);
-  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /spaceApprovalRef|空间确认/);
-  const unapproved = f.write('reviews/unapproved-direction.json', { ...context, stage: 'V2', purpose: 'visual-direction',
-    decision: 'REJECTED', userMessageRef: 'test-only://rejected', subjectRef: direction, basisRefs: [spaceApproval] });
-  work.visual.domainEvidenceRef = f.write('spec/module-world-rejected.json', { ...contract, directionApprovalRef: unapproved });
-  await putJson(repo, workPath, work);
-  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /确认|批准|APPROVED/);
-  work.visual.domainEvidenceRef = f.identity('spec/module-world-v2.json');
-  await putJson(repo, workPath, work);
-  await advanceVisual({ repo, workItem: workPath, to: 'V3' });
-  work = await readWork(repo, workPath);
-  assert.equal(work.visual.stage, 'V3');
-  assert.ok(work.visual.versionDesignSnapshotRef?.sha256);
+
+  const handoff = await prepareImplementation(repo, workPath);
+  assert.equal(handoff.visual.stage, 'V3');
+  assert.deepEqual(handoff.visual.domainEvidenceRef, original);
+  assert.equal(handoff.visual.modelBaselineRef, undefined);
+  const accepted = await runWorld3DEngineering(context, 'V3');
+  assert.equal(accepted.visual.stage, 'V4');
+  assert.ok(accepted.moduleRunRef.sha256);
+  await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
+  assert.equal(inspect(binding).status, 'PASS');
+  // 通用运行证据仍按真实文件冻结，省去专项模型报告不能放松验收。
+  const runtime = fixture.read(accepted.evidenceRef).items.find(item => item.category === 'module-runtime');
+  fixture.write(runtime.path, {});
+  assert.equal(inspect(binding).status, 'BLOCKED');
 });

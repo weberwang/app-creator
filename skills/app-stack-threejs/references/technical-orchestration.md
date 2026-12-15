@@ -22,11 +22,11 @@ description: three.js 游戏领域编排角色；在全局控制面已建立 Wor
 
 策划、效果图和实现交接同一份[玩家可见表达](../../threejs-game-ui-layout/references/game-copy.md#工作流接入)。委派生成任务时附带可见文字范围与禁止绘制内部说明的约束，委派界面实现时附带短标签、数值来源和显示条件；内部 GDD/brief 全文不能替代这份交接，也不能直接进入画面。
 
-图片交付按[图片优先的确认方式](../../threejs-domain-contracts/references/simplified-workflow.md#图片优先的确认方式)执行：领域代理内部整理记录并直接产图或真实预览，主代理展示候选及少量检查点，不以文字提案确认作为常规制作前置；已确认目标内返修直接提交前后对照。真实图片与素材依赖仍按对应阶段确认。
+图片交付按[图片优先的确认方式](../../threejs-domain-contracts/references/simplified-workflow.md#图片优先的确认方式)执行。V1 方案确认后，在授权范围内自主制作。V4 展示真实体验和少量检查点，反馈涉及局部修改时仅复核受影响的组与消费者。
 
 效果图还原和正式 Scene 接入属于当前场景 Work Item；常驻 HUD 随场景闭环。modal/popup 等弹窗按[独立工作项规则](../../threejs-domain-contracts/references/control-model.md#弹窗工作项与场景解耦)另建 DISPLAY_LAYER Work Item，独立提交宿主上下文、组件/状态、布局合同和运行态证据，不影响大厅或其他宿主场景验收。
 
-场景 V3 的布局交付必须同时提供标准布局 PNG、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`；在工坊布局审阅卡片中送审同批 PNG，并在独立布局确认及场景根计划中关联同批参考、拆解、决策、节点、PNG 和审阅卡片决定。屏幕 UI 还按[ThreeJS UI 节点组织](../../threejs-game-ui-layout/references/layout-hierarchy.md)在 V2 定义根层级，在 V3 确认父级职责与 `ui_layout` 字段，在 V5 正式场景中检查职责、输入、裁切边界及视口变化下的运行结果。编排只引用[布局卡片与工件](../../threejs-game-ui-layout/references/layout-review-artifacts.md)的通用规则，使用工坊卡片收集人工决定；卡片决定关联实际候选及工件摘要。
+V2 分开整理 UI、常驻 HUD 和游戏内容。共享结构只拆解一次，按状态记录显隐、位置或交互差异。屏幕 UI 还按[ThreeJS UI 节点组织](../../threejs-game-ui-layout/references/layout-hierarchy.md)在 V2 定义根层级、父级职责与 `ui_layout` 字段，在 V3 正式场景中检查职责、输入、裁切边界及视口变化下的运行结果。仅当用户明确要求查看或调整布局时，按[布局卡片与工件](../../threejs-game-ui-layout/references/layout-review-artifacts.md)展示同批 PNG、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`。专项决定关联实际候选及工件摘要，不新增正式模块的阶段门。
 
 ## 汁水感与动态反馈路由
 

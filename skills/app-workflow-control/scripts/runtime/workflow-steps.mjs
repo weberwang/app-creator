@@ -30,30 +30,34 @@ export function recoveryInstruction(work) {
   const missing = returning ? transitionGates(record.returnState).filter((gate) => work.gateStatus[gate] !== 'PASS') : [];
   const assessment = missing.length ? '先用 reassess --spec 补交 ' + missing.join('、') + ' 的复核结论，再' : '';
   const note = record.returnState === 'RELEASING' ? '先核实平台是否已执行原动作及原回执，不得重复发布。' : '';
-  return note + assessment + '解决' + (returning ? '返工' : '阻断') + '原因后提供 --return-resolution 并恢复 ' + record.returnState;
+  // 返工只能走原恢复点，影响评估并入同一条指令，避免状态页把它显示为另一条恢复路径。
+  const impact = returning ? '修改前先评估影响范围，核对同步修改与仅复验的部分。涉及显示时检查宿主、布局、尺寸、位置、输入和适配。' : '';
+  return note + impact + assessment + '解决' + (returning ? '返工' : '阻断') + '原因后提供 --return-resolution 并恢复 ' + record.returnState;
 }
 
-/** 视觉设计使用相邻阶段推进。V4 验收通过后仍有独立的 V5 运行闭环。 */
+/** 方案和定稿由用户决定，设计与实现之间不产生待审卡。 */
 export function visualHandoff(work) {
-  const stage = work.visual?.stage;
+  const stage = work.visual?.stage ?? work.moduleStage;
   if (!stage) return;
-  if (work.globalState === 'PASSED' && stage === 'V4') return '复核资源验收后执行 visual-stage --to V5，进入运行实现与验收。';
-  if (!['PROPOSAL', 'REVIEW'].includes(work.globalState) && !(stage === 'V1' && work.globalState === 'PASSED')) return;
-  if (stage === 'V1') return '确认模块方案和适用的实体审阅后执行 visual-stage --to V2。';
+  if (work.globalState === 'VALIDATING') {
+    if (stage === 'V3') return '核对运行验证后执行 visual-stage --to V4，交付实际体验。';
+    if (stage === 'V4') return '在工坊审阅当前版本。有修改先执行 assess-change --spec 评估关联影响，再执行 revise-module --spec，确认后执行 transition --to PASSED --decision <决定路径>。';
+  }
+  if (!['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
+  if (stage === 'V1') return '在工坊确认模块方案后执行 visual-stage --to V2 --decision <决定路径>。';
   if (stage === 'V2') return isDesignProposal(work)
     ? '确认设计提案后执行 transition --to COMPLETE，交付 V2 提案。'
-    : '送审并确认 V2 模块稿后执行 visual-stage --to V3。';
-  if (stage === 'V3') return '完成 V3 拆解与布局的适用审阅后执行 visual-stage --to V4。';
+    : '自主完成组件分组、布局与资源接入后执行 visual-stage --to V3 --groups <生产分组路径>。';
 }
 
-/** 将共用状态图收窄到本工作项的真实动作，供迁移与只读指引同时使用。 */
+/** 工程实施只在 V3 进入，V4 复用同一轮机器证据，不得直接越过最终审阅。 */
 export function assertApplicableTransition(work, to) {
-  const stage = work.visual?.stage;
-  if (['V2', 'V3'].includes(stage) && ['IMPLEMENTING', 'VALIDATING'].includes(to)) {
-    throw new WorkflowError('V2/V3 完成设计与拆解，请按 visual-stage 相邻推进');
+  const stage = work.visual?.stage ?? work.moduleStage;
+  if (stage && work.globalState !== 'BLOCKED' && stage !== 'V3' && ['IMPLEMENTING', 'VALIDATING'].includes(to)) {
+    throw new WorkflowError('模块仅在 V3 实现与验证，请按 visual-stage 相邻推进');
   }
-  if (stage && stage !== 'V5' && !isDesignProposal(work) && ['INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'COMPLETE'].includes(to)) {
-    throw new WorkflowError('集成或最终关闭前，可见 PAGE/SCENE/DISPLAY_LAYER 必须到达 V5');
+  if (stage && stage !== 'V4' && !isDesignProposal(work) && ['PASSED', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'COMPLETE'].includes(to)) {
+    throw new WorkflowError('模块通过、集成或最终关闭前必须到达 V4 审阅与定稿');
   }
   if (['RELEASE_APPROVAL_REQUIRED', 'RELEASING'].includes(to) && (work.workItemType !== 'RELEASE' || work.releaseIntent !== 'publish')) {
     throw new WorkflowError('只有实际发布工作项可以进入发布批准或发布中状态');

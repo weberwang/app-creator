@@ -1,3 +1,4 @@
+import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 /** 通过合成材料检验公共控制器协议；不启动引擎，也不代替用户验收。 */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -5,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { advanceVisual, initializeWork, inspect, refreshFunctionBaseline, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceVisual, initializeWork, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { validateWork } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { validateWorld2DDesign } from '../../skills/app-workflow-control/scripts/runtime/scene-design-contract.mjs';
 import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
@@ -52,7 +53,7 @@ async function fixture(t) {
 async function confirmSceneDesign(f) {
   const work = await readWork(f.repo, f.workPath);
   const manifest = validManifest();
-  Object.assign(manifest, { visualStageModel: 'function-first-v1', visualStage: 'V2', visualStageState: 'in-progress', workItemId: work.workItemId });
+  Object.assign(manifest, { visualStageModel: 'module-four-phase-v1', visualStage: 'V2', visualStageState: 'in-progress', workItemId: work.workItemId });
   await putJson(f.repo, manifest.scene_reconstruction_contract.layout_decomposition.layout_source.nodes_file, fixtureLayoutDocument(manifest.scene_reconstruction_contract));
   const domainPath = await putJson(f.repo, 'spec/cocos-v2.json', manifest);
   const image = await put(f.repo, 'evidence/visual/mockup.png', minimalPng(390, 844));
@@ -152,93 +153,16 @@ test('V2 只在游戏模块准备新视觉方案时提示单套原创推荐设�
   assert.equal(hasRecommendation({ ...work, visual: { ...work.visual, moduleDesignRef: { path: 'approved-design.json' } } }), false);
 });
 
-test('游戏方案只列可达状态，正式实现按完整玩法范围交付，应用不受影响', () => {
-  /** 同时检查新建方案和接手审阅，避免遗漏直接从审阅进入出稿的会话。 */
-  function guidance(stage, globalState, stack = 'cocos') {
-    const game = stack === 'cocos';
-    const work = { stack, stageId: 'scene-production', workItemType: game ? 'SCENE' : 'PAGE', globalState,
-      visual: { stage, designRoute: game ? 'world-2d' : 'figma-app', levelAssemblyRequired: game, modulePlanRef: { path: 'plan.json' } } };
-    return response({ status: 'PASS', work }).next.join(' ');
+test('游戏分组交接在 V2 分开世界与界面，运行验证覆盖状态转换', () => {
+  const base = { stack: 'cocos', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'PROPOSAL' };
+  for (const [designRoute, owner] of [['world-2d', 'level_designer_2d'], ['world-3d', 'level_designer_3d']]) {
+    const result = response({ status: 'PASS', work: { ...base, visual: { stage: 'V2', designRoute } } });
+    assert.equal(result.metadata.sceneHandoff.owner, owner);
+    assert.match(result.next.join(' '), /按组整理 UI、HUD、游戏内容/);
+    assert.doesNotMatch(result.next.join(' '), /等待.*确认|逐张.*送审/);
   }
-  for (const stage of ['V1', 'V2']) {
-    for (const state of ['PROPOSAL', 'REVIEW']) {
-      const steps = guidance(stage, state);
-      assert.match(steps, /实际可达.*失败结算、重试与恢复.*致命错误.*不列入多状态/);
-      assert.match(steps, /存档损坏.*场景加载失败.*即使可重试.*产品需求明确/);
-      if (stage === 'V1') {
-        assert.match(steps, /沿用阶段 2 试玩结论.*首版完整局内方案.*内部开发和回归.*不单独送审.*V5 正式试玩/);
-      } else {
-        assert.doesNotMatch(steps, /game-app-first-module/);
-      }
-      assert.doesNotMatch(guidance(stage, state, 'flutter'), /致命错误/);
-    }
-  }
-  for (const stage of ['V3', 'V4', 'V5']) {
-    assert.match(guidance(stage, 'IMPLEMENTING'), /完整范围.*动态内容按玩法与配置生成.*未出镜内容/);
-    assert.doesNotMatch(guidance(stage, 'IMPLEMENTING', 'flutter'), /game-module-implementation/);
-    assert.doesNotMatch(guidance(stage, 'COMPLETE'), /game-module-implementation/);
-  }
-  assert.match(guidance('V5', 'VALIDATING'), /各关差异、场景衔接和可玩性/);
-  // 游戏和应用共用界面规则，出稿、拆解、验收各自只交接本阶段的检查项。
-  for (const stack of ['cocos', 'flutter']) {
-    assert.match(guidance('V2', 'REVIEW', stack), /图标已表意.*收回空槽.*按钮底板.*热区/u);
-    assert.match(guidance('V3', 'IMPLEMENTING', stack), /图文组、底板四边内距和热区/u);
-    assert.match(guidance('V5', 'VALIDATING', stack), /重复图注.*底板四边间距.*用户确认/u);
-    assert.doesNotMatch(guidance('V5', 'COMPLETE', stack), /重复图注/u);
-  }
-});
-
-test('V3 世界场景按维度交给关卡设计师，界面和已停止的工作项不派发场景任务', () => {
-  /** 使用相同技术栈验证岗位由场景维度决定。 */
-  function route(designRoute, globalState = 'PROPOSAL') {
-    return response({ status: 'PASS', work: { stack: 'unity', workItemType: 'SCENE', stageId: 'scene-production',
-      globalState, visual: { stage: 'V3', objectId: 'scene', designRoute } } });
-  }
-  for (const [routeId, owner] of [['world-2d', 'level_designer_2d'], ['world-3d', 'level_designer_3d']]) {
-    const result = route(routeId);
-    assert.deepEqual(result.metadata.sceneHandoff, { owner, objectId: 'scene', stage: 'V3' });
-    assert.match(result.next.join(' '), /关卡实体均不做界面拆解.*native-handoff/);
-    assert.equal(route(routeId, 'BLOCKED').metadata.sceneHandoff, undefined);
-  }
-  assert.equal(route('game-ui').metadata.sceneHandoff, undefined);
-  assert.match(route('game-ui').next.join(' '), /同一目标只拆解/);
-  // 关卡任务与页面任务均可包含界面，换稿时必须向接手者交代标注底图的选择。
-  for (const name of ['world-2d', 'world-3d', 'game-ui']) {
-    assert.match(route(name).next.join(' '), /保留 V2 原图.*修订图上标注.*沿用该图审阅布局/);
-  }
-});
-
-test('二维世界 V1 需空间依据，V2 需单次审查和人工确认并继续核对图片', async (t) => {
-  const f = await fixture(t);
-  await assert.rejects(runEngineeringStage(f, 'V1'), /sceneDesignRef|空间|设计/i);
-  assert.equal((await readWork(f.repo, f.workPath)).globalState, 'VALIDATING');
-  await f.bind();
-  // 前一次失败发生在 PASSED 检查，按实际控制器状态继续完成同一功能门。
-  let work = await readWork(f.repo, f.workPath);
-  if (work.globalState === 'VALIDATING') await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'PASSED', args: {} });
-  else await runEngineeringStage(f, 'V1');
-  await prepareFormalVisualFixture(f);
-  const enteredV2 = await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V2' });
-  assert.equal(enteredV2.metadata.sceneDesignTask, undefined);
-  // 新会话可能只看到 V2 的只读状态，也应知道出稿前去哪里找已有体验结论。
-  assert.ok(enteredV2.next.some((step) => step.includes('$app-experience-review')));
-  assert.ok(inspect({ repo: f.repo, workItem: f.workPath }).next.some((step) => step.includes('$app-experience-review')));
-  await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /review|审查|确认/i);
-  await f.approve({ reviewOnly: true });
-  await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /approval|确认/i);
-  await f.approve();
-  work = await readWork(f.repo, f.workPath);
-  assert.equal(work.visual.stage, 'V2');
-  const snapshot = JSON.parse(await readFile(resolve(f.repo, work.visual.functionBaselineRef.path), 'utf8'));
-  assert.equal(snapshot.mode, 'module-plan');
-  assert.equal(snapshot.evidenceRoot, f.evidenceRoot);
-  await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /目标|target|范围/);
-  await confirmSceneDesign(f);
-  assert.ok(!inspect({ repo: f.repo, workItem: f.workPath }).next.some((step) => step.includes('$app-experience-review')));
-  await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' });
-  work = await readWork(f.repo, f.workPath);
-  const archive = await readWork(f.repo, work.visual.versionDesignSnapshotRef.path);
-  assert.deepEqual(archive.versionVisualSnapshot.visual.sceneDesignRef, work.visual.sceneDesignRef);
+  const run = response({ status: 'PASS', work: { ...base, visual: { stage: 'V3', designRoute: 'game-ui' } } });
+  assert.match(run.next.join(' '), /逐态验证.*转换与恢复/);
 });
 
 test('二维世界使用布局合同并拒绝灰模与灰模运行字段', async (t) => {
@@ -280,24 +204,7 @@ test('显式游戏 UI 不接受世界空间记录，也不增加空间前置', a
   await putJson(f.repo, f.workPath, work);
 
   await prepareFormalVisualFixture(f);
-  await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V2' });
-});
-
-test('二维场景实现返修不能替换 V2 已冻结的布局', async (t) => {
-  const f = await fixture(t);
-  await prepareFormalVisualFixture(f);
-  await f.approve();
-  await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V2' });
-  await confirmSceneDesign(f);
-  await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' });
-  await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'RETURN', args: { reason: '更改布局', 'affected-scope': 'implementation' } });
-  const before = await readWork(f.repo, f.workPath);
-  f.contract.layoutRef = await f.json('spec/alternate-layout.json', { description: '与冻结稿不同的布局' });
-  await f.bind('spec/changed-design.json');
-  await assert.rejects(transitionWork({ repo: f.repo, workItem: f.workPath, to: 'REVIEW', args: { 'return-resolution': '重新验证布局' } }), /二维空间依据 layoutRef 已变化/);
-  await putJson(f.repo, f.workPath, { ...before, gateStatus: { ...before.gateStatus, F2: 'PASS' } });
-  await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'REVIEW', args: { 'return-resolution': '沿用已确认的布局并重做实现' } });
-  assert.equal((await readWork(f.repo, f.workPath)).globalState, 'REVIEW');
+  await approvePlan(f.repo, f.workPath);
 });
 
 test('二维世界与游戏 UI 不得跨路线复用视觉确认', async (t) => {
@@ -313,7 +220,7 @@ test('二维场景不能用新的 MODULE 功能证据替换已冻结的 V1 方�
   const f = await fixture(t);
   await prepareFormalVisualFixture(f);
   await f.approve();
-  await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V2' });
+  await approvePlan(f.repo, f.workPath);
   const { visual } = await readWork(f.repo, f.workPath);
   const init = await initializeWork({ repo: f.repo, args: { id: 'function-module', stack: 'cocos', type: 'MODULE', objective: '合成行为回归', 'project-id': f.context.projectId } });
   const source = { repo: f.repo, workPath: init.metadata.workItemPath };
@@ -321,14 +228,19 @@ test('二维场景不能用新的 MODULE 功能证据替换已冻结的 V1 方�
   moduleWork.globalState = 'REVIEW';
   moduleWork.gateStatus.F0 = moduleWork.gateStatus.F1 = 'PASS';
   await putJson(f.repo, source.workPath, moduleWork);
-  moduleWork = await runEngineeringStage(source, 'feature');
+  await prepareImplementation(source.repo, source.workPath);
+  moduleWork = await runEngineeringStage(source, 'V3');
   const casePath = `${moduleWork.evidenceRoot}/case.json`;
   await putJson(f.repo, casePath, { schemaVersion: '1.0', workItemId: moduleWork.workItemId, projectId: moduleWork.projectId, stack: moduleWork.stack, caseId: 'walk', status: 'PASS', objectIds: [f.context.objectId] });
   const manifest = JSON.parse(await readFile(resolve(f.repo, moduleWork.evidenceRef.path), 'utf8'));
   manifest.items.push({ category: 'feature-case', status: 'PASS', path: casePath });
   await putJson(f.repo, moduleWork.evidenceRef.path, manifest);
-  await putJson(f.repo, 'spec/feature-refresh.json', { visualImpact: 'none', reason: '用新功能结果重验', functionDependencies: [{ workItemRef: { path: source.workPath }, caseId: 'walk', evidenceRef: await frozenReview(f.repo, casePath) }] });
-  await assert.rejects(refreshFunctionBaseline({ repo: f.repo, workItem: f.workPath, specPath: 'spec/feature-refresh.json' }), /使用 V1 模块方案.*返回 V1/);
+  // 业务模块的实例不能替代本场景已获批准的方案。
+  const candidate = await readWork(f.repo, f.workPath);
+  candidate.visual.modulePlanRef = moduleWork.modulePlanRef;
+  await putJson(f.repo, f.workPath, candidate);
+  await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /方案|工作项|绑定|决定/);
+  await putJson(f.repo, f.workPath, { ...candidate, visual });
   assert.deepEqual((await readWork(f.repo, f.workPath)).visual, visual);
 });
 
@@ -336,7 +248,7 @@ test('二维方向 RETURN 保留空间审查和确认，失效的方向批准不
   const f = await fixture(t);
   await prepareFormalVisualFixture(f);
   await f.approve();
-  await advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V2' });
+  await approvePlan(f.repo, f.workPath);
   let work = await readWork(f.repo, f.workPath);
   const spaceRef = work.visual.sceneDesignRef;
   const directionApprovalRef = await f.json('review/target.json', { stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: 'test-only://direction' });
@@ -347,6 +259,8 @@ test('二维方向 RETURN 保留空间审查和确认，失效的方向批准不
   assert.deepEqual(work.visual.sceneDesignRef, spaceRef);
   assert.ok(!work.invalidatedRefs.some((entry) => [f.contract.reviewRef.path, f.contract.spaceApprovalRef.path].includes(entry.path)));
   assert.ok(work.invalidatedRefs.some((entry) => entry.path === directionApprovalRef.path));
-  work.visual.targets[0].reviews.V2 = directionApprovalRef;
+  assert.deepEqual(work.visual.targets, []);
+  work.visual.targets.push({ targetId: 'entry', candidateId: 'candidate', sceneId: 'entry', stateId: 'default',
+    viewport: { width: 1280, height: 720 }, scope: 'entry', reviews: { V2: directionApprovalRef } });
   assert.throws(() => validateWork(work, { repo: f.repo }), /已作废/);
 });

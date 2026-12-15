@@ -1,6 +1,6 @@
 # 布局卡片与工件
 
-本栈的 V3 布局工件和送审顺序使用[通用布局卡片规则](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)。先在工坊确认拆解图，再根据本栈冻结的布局决策生成标注图，通过独立的 `layout` 卡片收集确认或修改意见。
+本栈 V2 按组生产组件和布局，保留结构、状态变体与实际消费关系。[布局卡片](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)只在用户明确要求查看时使用。
 
 ## 生成目录与产物
 

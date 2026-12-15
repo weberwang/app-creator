@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { readTargetRuntimeLayoutRef } from './runtime-layout-evidence.mjs';
-import { readV4TextRestoration } from './v4-text-restoration.mjs';
+import { readAssetTextRestoration } from './asset-text-restoration.mjs';
 import { isVisualComponentPath } from './visual-acceptance-evidence.mjs';
 import { readApprovedTextTrial, verifyApprovedTextRuntime } from './visual-text-acceptance.mjs';
 
@@ -16,7 +16,7 @@ const TEXT_TARGET_FIELDS = [
   ['localizable', 'localizable_text', 'localizableText'], ['content_cases', 'contentCases'], ['planned_test_id', 'plannedTestId'],
 ];
 
-/** 提取 V3 已定的文字目标，试装与正式实测属于各自的交付阶段。 */
+/** 提取 LAYOUT 已定的文字目标，试装与正式实测属于各自的交付阶段。 */
 function textTargets(manifest) {
   const contract = manifest.scene_reconstruction_contract;
   const decomposition = contract?.text_decomposition ?? contract?.textDecomposition;
@@ -31,10 +31,10 @@ function textTargets(manifest) {
 /** 核对正式目标的一次采集同时覆盖图片与可见文字组件。 */
 function assertWebTrial(report, identity, targets, root) {
   if (report.schemaVersion !== 'web-native-text-readback/1.0' || report.measurementSource !== 'runtime-component'
-    || report.visualStage !== 'V4' || typeof report.runId !== 'string' || !report.runId.trim()
+    || report.visualStage !== 'ASSETS' || typeof report.runId !== 'string' || !report.runId.trim()
     || Object.entries(identity).some(([key, value]) => !isDeepStrictEqual(report[key], value))
     || !Array.isArray(report.nodes)) {
-    throw new WorkflowError('V4 文字试装未绑定当前工作项、候选、场景、状态和确认稿');
+    throw new WorkflowError('ASSETS 文字试装未绑定当前工作项、候选、场景、状态和确认稿');
   }
   const actual = new Map(report.nodes.map((node) => [node?.textNodeId, node]));
   const paths = new Set();
@@ -42,16 +42,16 @@ function assertWebTrial(report, identity, targets, root) {
   const withinRoot = (path) => isVisualComponentPath(path) && (path === root || path.startsWith(`${root}/`));
   if (report.formalIntegration.rootComponentPath !== root
     || report.formalIntegration.images.some((image) => !withinRoot(image.componentPath))) {
-    throw new WorkflowError('V4 图片消费者未绑定 V3 冻结的正式目标根');
+    throw new WorkflowError('ASSETS 图片消费者未绑定 LAYOUT 冻结的正式目标根');
   }
-  if (actual.size !== report.nodes.length || actual.size !== targets.size) throw new WorkflowError('V4 文字试装的节点范围与冻结目标不一致');
+  if (actual.size !== report.nodes.length || actual.size !== targets.size) throw new WorkflowError('ASSETS 文字试装的节点范围与冻结目标不一致');
   for (const [nodeId, target] of targets) {
     const node = actual.get(nodeId);
     const measurement = node?.measurement;
     if (node?.layoutNodeId !== target.layout_node_id || !withinRoot(node?.componentPath)
       || paths.has(node.componentPath) || measurement?.actual_visible !== true
       || ![measurement.actual_content, measurement.actual_image_path].some((value) => typeof value === 'string' && value.trim())) {
-      throw new WorkflowError(`V4 文字节点 ${nodeId} 缺少本次试装的可见内容或实际组件`);
+      throw new WorkflowError(`ASSETS 文字节点 ${nodeId} 缺少本次试装的可见内容或实际组件`);
     }
     paths.add(node.componentPath);
   }
@@ -70,28 +70,28 @@ function verifyDomainImageCoverage(repo, manifest, target, images) {
     const files = [asset.output_file, ...(Array.isArray(asset.runtime_outputs) ? asset.runtime_outputs : [])];
     for (const file of files) {
       if (typeof file === 'string' && /\.(?:png|webp|jpe?g|gif|avif|svg|bmp|ktx2)$/i.test(file)
-        && !captured.has(fileIdentityKey(repo, file))) throw new WorkflowError(`V4 正式图文回读缺少当前领域清单图片 ${file}`);
+        && !captured.has(fileIdentityKey(repo, file))) throw new WorkflowError(`ASSETS 正式图文回读缺少当前领域清单图片 ${file}`);
     }
   }
 }
 
-/** V4 文字与图片共用正式接入回读，V5 另取完整运行的公共布局证据。 */
+/** ASSETS 文字与图片共用正式接入回读，V3 另取完整运行的公共布局证据。 */
 export function webTextReadbackOptions(repo, work, manifest, target, stage) {
   const { targetId, sceneId, stateId, candidateId, referenceTarget, assetReviewRef } = target;
   const targets = textTargets(manifest);
   const hasText = targets.size > 0;
   const contract = manifest.scene_reconstruction_contract;
   const declaredText = contract?.text_decomposition ?? contract?.textDecomposition;
-  if (stage === 'V4' && !hasText && declaredText?.applicability === 'has-text') throw new WorkflowError('V4 已声明的文字缺少逐节点还原范围');
-  const formalTarget = validateWebTextStage(repo, manifest, target.reviews?.V3Layout, target);
-  const trial = stage === 'V4' && hasText;
-  if (!hasText && ['V4', 'V5'].includes(stage) && assetReviewRef?.path
-    && readJson(repo, assetReviewRef.path, 'V4 资源评审').textAcceptanceRef !== undefined) {
+  if (stage === 'ASSETS' && !hasText && declaredText?.applicability === 'has-text') throw new WorkflowError('ASSETS 已声明的文字缺少逐节点还原范围');
+  const formalTarget = validateWebTextStage(repo, manifest, target.reviews?.LAYOUTLayout, target);
+  const trial = stage === 'ASSETS' && hasText;
+  if (!hasText && ['ASSETS', 'V3'].includes(stage) && assetReviewRef?.path
+    && readJson(repo, assetReviewRef.path, 'ASSETS 资源评审').textAcceptanceRef !== undefined) {
     throw new WorkflowError('文字试装决议缺少当前目标的文字用例');
   }
   const identity = { stack: work.stack, workItemId: work.workItemId, sceneId, stateId, candidateId, referenceTarget };
-  const restored = hasText && ['V4', 'V5'].includes(stage)
-    ? readV4TextRestoration(repo, work, candidateId, {
+  const restored = hasText && ['ASSETS', 'V3'].includes(stage)
+    ? readAssetTextRestoration(repo, work, candidateId, {
       stage, entryPaths: [formalTarget.entryPath], assetReviewRef: work.workItemType === 'SCENE' ? assetReviewRef ?? null : work.assetReviewRef,
     })
     : null;
@@ -99,56 +99,56 @@ export function webTextReadbackOptions(repo, work, manifest, target, stage) {
   if (trial) verifyDomainImageCoverage(repo, manifest, target, restored.report.formalIntegration.images);
   const approvedTextTrial = restored && work.workItemType === 'SCENE' ? readApprovedTextTrial(repo, work, target, restored, targets, manifest) : null;
   const runtimeEvidenceRef = trial ? restored.ref
-    : stage === 'V5' ? readTargetRuntimeLayoutRef(repo, work, targetId) : null;
-  if (stage === 'V5' && approvedTextTrial) {
+    : stage === 'V3' ? readTargetRuntimeLayoutRef(repo, work, targetId) : null;
+  if (stage === 'V3' && approvedTextTrial) {
     verifyApprovedTextRuntime(repo, work, identity, restored.report.runId, runtimeEvidenceRef, approvedTextTrial);
   }
   return {
-    requireNativeTextReadback: trial || stage === 'V5',
+    requireNativeTextReadback: trial || stage === 'V3',
     ...(approvedTextTrial ? { approvedTextTrial } : {}),
-    textTrialRunId: stage === 'V5' ? restored?.report?.runId : undefined,
+    textTrialRunId: stage === 'V3' ? restored?.report?.runId : undefined,
     textReadbackIdentity: {
       ...identity,
-      ...(trial ? { visualStage: 'V4' } : {}), runtimeEvidenceRef,
+      ...(trial ? { visualStage: 'ASSETS' } : {}), runtimeEvidenceRef,
     },
   };
 }
 
-/** 核对 V3 冻结的接入目标、文字样式及适用节点。 */
+/** 核对 LAYOUT 冻结的接入目标、文字样式及适用节点。 */
 export function validateWebTextStage(repo, manifest, layoutReviewRef, { candidateId, sceneId, stateId, referenceTarget }, { requireFormalTarget = false } = {}) {
   const current = textTargets(manifest);
   if (!layoutReviewRef?.path && !current.size && !requireFormalTarget) return;
-  const review = readJson(repo, layoutReviewRef?.path, 'V3 文字布局确认');
+  const review = readJson(repo, layoutReviewRef?.path, 'LAYOUT 文字布局确认');
   const reference = review.layoutSpecRef;
   if (!reference && !current.size && !requireFormalTarget) return;
-  if (!reference?.path || !/^[a-f0-9]{64}$/.test(reference.sha256 ?? '')) throw new WorkflowError('V3 文字布局确认须用 layoutSpecRef 冻结目标清单');
-  const path = requireFile(repo, reference.path, 'V3 文字目标清单');
+  if (!reference?.path || !/^[a-f0-9]{64}$/.test(reference.sha256 ?? '')) throw new WorkflowError('LAYOUT 文字布局确认须用 layoutSpecRef 冻结目标清单');
+  const path = requireFile(repo, reference.path, 'LAYOUT 文字目标清单');
   const bytes = readFileSync(repoPath(repo, path).absolute);
-  if (createHash('sha256').update(bytes).digest('hex') !== reference.sha256) throw new WorkflowError('V3 文字目标清单摘要已变化');
+  if (createHash('sha256').update(bytes).digest('hex') !== reference.sha256) throw new WorkflowError('LAYOUT 文字目标清单摘要已变化');
   const frozen = JSON.parse(bytes.toString('utf8'));
   const upstream = textTargets(frozen);
   if (!upstream.size && !current.size && !requireFormalTarget) return;
   const target = frozen.reference_target;
   const conditions = frozen.scene_reconstruction_contract?.target_conditions;
-  if (frozen.visualStage !== 'V3' || frozen.candidateVersion !== candidateId || target?.original_file !== referenceTarget.path
+  if (frozen.visualStage !== 'LAYOUT' || frozen.candidateVersion !== candidateId || target?.original_file !== referenceTarget.path
     || String(target?.target_sha256 ?? '').replace(/^sha256:/, '') !== referenceTarget.sha256
     || conditions?.scene_id !== sceneId || (stateId !== undefined && conditions?.state_id !== stateId)) {
-    throw new WorkflowError('V3 文字目标清单未绑定当前候选、场景、状态和已确认目标');
+    throw new WorkflowError('LAYOUT 文字目标清单未绑定当前候选、场景、状态和已确认目标');
   }
   const differences = [];
   for (const nodeId of new Set([...upstream.keys(), ...current.keys()])) {
     const before = upstream.get(nodeId);
     const after = current.get(nodeId);
-    if (!before || !after) differences.push(`文字节点 ${nodeId} 缺少 V3 目标或当前交接`);
+    if (!before || !after) differences.push(`文字节点 ${nodeId} 缺少 LAYOUT 目标或当前交接`);
     else for (const [field, value] of Object.entries(before)) {
-      if (!isDeepStrictEqual(value, after[field])) differences.push(`文字节点 ${nodeId} 的 ${field} 已偏离 V3 冻结目标`);
+      if (!isDeepStrictEqual(value, after[field])) differences.push(`文字节点 ${nodeId} 的 ${field} 已偏离 LAYOUT 冻结目标`);
     }
   }
   if (differences.length) throw new WorkflowError(differences.join('；'));
   const formalTarget = frozen.formalTarget;
   if (typeof formalTarget?.entryPath !== 'string' || !isVisualComponentPath(formalTarget.rootComponentPath)) {
-    throw new WorkflowError('V3 文字布局规格缺少 formalTarget 正式入口和组件根');
+    throw new WorkflowError('LAYOUT 文字布局规格缺少 formalTarget 正式入口和组件根');
   }
-  repoPath(repo, formalTarget.entryPath, 'V3 正式视觉入口');
+  repoPath(repo, formalTarget.entryPath, 'LAYOUT 正式视觉入口');
   return formalTarget;
 }

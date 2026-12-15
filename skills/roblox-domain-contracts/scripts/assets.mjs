@@ -19,15 +19,15 @@ function validateSliceSource(repo, item, node) {
   } else if (sourceSize.width !== info.width || sourceSize.height !== info.height) throw new WorkflowError('九宫格整图源帧与实际上传图片尺寸不一致');
 }
 
-/** 读取 V4 素材清单，要求实例、引用和工具读取可追溯到当前已确认布局。 */
+/** 读取 V2 素材清单，要求实例、引用和工具读取可追溯到当前已确认布局。 */
 export function validateRobloxAssets(repo, work, doc, nodes) {
   const { doc: assets } = jsonIdentity(repo, doc.assetManifestRef, 'Roblox 资源清单', work.evidenceRoot);
-  if (assets.schemaVersion !== 'roblox-assets/1.0' || assets.visualStage !== 'V4') throw new WorkflowError('Roblox 资源清单版本或阶段无效');
+  if (assets.schemaVersion !== 'roblox-assets/1.0' || assets.visualStage !== 'V2') throw new WorkflowError('Roblox 资源清单版本或阶段无效');
   workIdentity(assets, work, { visualStage: null, implementation: false });
   if (assets.objectId !== doc.objectId || assets.targetId !== doc.targetId || assets.candidateId !== doc.candidateId) throw new WorkflowError('Roblox 资源清单对象或候选错绑');
   studioIdentity(repo, assets.studio, '资源读取 Studio');
   samePlace(assets.studio.place, doc.studio.place);
-  sameRef(repo, assets.layoutSpecRef, doc.layoutSpecRef, '资源所消费的 V3 布局');
+  sameRef(repo, assets.layoutSpecRef, doc.layoutSpecRef, '资源所消费的 V2 布局');
   if (!['none', 'present'].includes(assets.externalAssets)) throw new WorkflowError('资源清单必须明确外部资产是否存在');
   if (!Array.isArray(assets.items) || !assets.items.length) throw new WorkflowError('资源清单至少需要一个有回读的正式实例');
   const ids = new Set();
@@ -38,10 +38,10 @@ export function validateRobloxAssets(repo, work, doc, nodes) {
     ids.add(item.id);
     if (!['native-instance', 'roblox-asset'].includes(item.kind)) throw new WorkflowError('Roblox 资源项类型无效');
     const node = nodes.get(item.nodeId);
-    if (!node || JSON.stringify(instancePath(item.instancePath, '资源实例路径')) !== JSON.stringify(node.instancePath)) throw new WorkflowError('资源实例未绑定当前 V3 节点');
+    if (!node || JSON.stringify(instancePath(item.instancePath, '资源实例路径')) !== JSON.stringify(node.instancePath)) throw new WorkflowError('资源实例未绑定当前 V2 节点');
     const capture = captureRef(repo, item.inspectionRef, work, assets.studio, { context: 'Edit', tools: ['inspect_instance', 'execute_luau'], targetPath: item.instancePath, savedReadback: true });
     const observation = observedNode(capture, item.instancePath, '资源实例实际回读');
-    if (observation.className !== node.className) throw new WorkflowError('资源实例实际类型与 V3 节点不一致');
+    if (observation.className !== node.className) throw new WorkflowError('资源实例实际类型与 V2 节点不一致');
     // 实例已暴露资源 ID 时，不能通过声明纯原生内容隐藏外部资产。
     const visibleIds = [...JSON.stringify(observation.properties).matchAll(/rbxassetid:\/\/([1-9]\d*)/gi)].map((match) => match[1]);
     if (item.kind === 'native-instance') {

@@ -47,7 +47,7 @@ function rewriteEvidence(fixture, record) {
 
 /** 对当前区域执行正式生产文件门。 */
 function check(fixture) {
-  return fixture.validateReuseProductionGate(fixture.region, { stage: "V4" }, fixture.options);
+  return fixture.validateReuseProductionGate(fixture.region, { stage: "ASSETS" }, fixture.options);
 }
 
 for (const stack of stacks) {
@@ -59,7 +59,7 @@ for (const stack of stacks) {
       assert.deepEqual(check(f), []);
       const errors = f.validateSceneVisualRouteAnalysis(
         f.sceneRegion, f.manifest.scene_reconstruction_contract,
-        { stage: "V3", reuseRegion: f.region }
+        { stage: "LAYOUT", reuseRegion: f.region }
       );
       assert.deepEqual(errors, []);
     });
@@ -69,7 +69,7 @@ for (const stack of stacks) {
       const contract = f.manifest.scene_reconstruction_contract;
       const drawing = structuredClone(contract.coverage_regions.find((item) =>
         item.visual_route_analysis.native_suitability.primitive_basis.includes("basic-geometry")));
-      const options = { stage: "V3", reuseRegion: f.region };
+      const options = { stage: "LAYOUT", reuseRegion: f.region };
       assert.deepEqual(f.validateSceneVisualRouteAnalysis(drawing, contract, options), []);
       // 沿用合成的已验收快照，只改变该区域声明的实现路线。
       drawing.region_id = f.sceneRegion.region_id;
@@ -86,7 +86,7 @@ for (const stack of stacks) {
       const f = await makeFixture(st, stack);
       const analysis = f.sceneRegion.visual_route_analysis;
       analysis.reuse_suitability.exact_asset_identity.asset_id = "unrelated-asset";
-      assert(f.validateSceneVisualRouteAnalysis(f.sceneRegion, f.manifest.scene_reconstruction_contract, { stage: "V3", reuseRegion: f.region })
+      assert(f.validateSceneVisualRouteAnalysis(f.sceneRegion, f.manifest.scene_reconstruction_contract, { stage: "LAYOUT", reuseRegion: f.region })
         .some((message) => message.includes("exact_asset_identity")));
       rewriteEvidence(f, { status: "passed" });
       assert(check(f).some((message) => message.includes("compatibility") || message.includes("兼容")));
@@ -123,10 +123,10 @@ for (const stack of stacks) {
       const f = await makeFixture(st, stack);
       writeFileSync(join(f.root, f.region.expected_assets[0].runtime_file), f.minimalPng(128, 192));
       assert(check(f).some((message) => message.includes("runtime_file") && message.includes("SHA-256")));
-      assert.deepEqual(f.validateReuseProductionGate(f.region, { stage: "V3" }, f.options), []);
+      assert.deepEqual(f.validateReuseProductionGate(f.region, { stage: "LAYOUT" }, f.options), []);
     });
 
-    await t.test("字段别名与嵌套合同同样校验 V4/V5 运行图片", async (st) => {
+    await t.test("字段别名与嵌套合同同样校验 ASSETS/V3 运行图片", async (st) => {
       for (const variant of ["expectedAssets", "production_contract.expected_assets"]) {
         await st.test(variant, async (child) => {
           const f = await makeFixture(child, stack);
@@ -136,12 +136,12 @@ for (const stack of stacks) {
           else f.region.production_contract = { expected_assets: assets };
           const runtimePath = join(f.root, assets[0].runtime_file);
           writeFileSync(runtimePath, f.minimalPng(128, 192));
-          for (const stage of ["V4", "V5"]) {
+          for (const stage of ["ASSETS", "V3"]) {
             const errors = f.validateReuseProductionGate(f.region, { stage }, f.options);
             assert(errors.some((message) => message.includes("runtime_file") && message.includes("SHA-256")), variant + " " + stage);
           }
           delete assets[0].runtime_file;
-          for (const stage of ["V4", "V5"]) {
+          for (const stage of ["ASSETS", "V3"]) {
             const errors = f.validateReuseProductionGate(f.region, { stage }, f.options);
             assert(errors.some((message) => message.includes("runtime_file")), variant + " " + stage + " 缺少运行路径");
           }
@@ -149,7 +149,7 @@ for (const stack of stacks) {
       }
     });
 
-    await t.test("实施单元在 V3 允许未装配图片，V4 核查运行文件", async (st) => {
+    await t.test("实施单元在 LAYOUT 允许未装配图片，ASSETS 核查运行文件", async (st) => {
       const f = await makeFixture(st, stack);
       const runtimeFile = f.region.expected_assets[0].runtime_file;
       unlinkSync(join(f.root, runtimeFile));
@@ -157,8 +157,8 @@ for (const stack of stacks) {
       const unit = { ...structuredClone(f.region), region_id: f.region.id, unitId: "reuse-unit",
         owner: "art", ownedPaths: ["art"], outputPaths: ["public"], format: "png" };
       const pkg = { visualProductionUnits: [unit] };
-      const v3 = f.validateVisualProductionUnits(pkg, f.manifest, { ...f.options, stage: "V3" });
-      const v4 = f.validateVisualProductionUnits(pkg, f.manifest, { ...f.options, stage: "V4" });
+      const v3 = f.validateVisualProductionUnits(pkg, f.manifest, { ...f.options, stage: "LAYOUT" });
+      const v4 = f.validateVisualProductionUnits(pkg, f.manifest, { ...f.options, stage: "ASSETS" });
       assert(!v3.some((message) => message.includes("runtime_file") && message.includes("无法读取")), v3.join("\n"));
       assert(v4.some((message) => message.includes("runtime_file") && message.includes("无法读取")), v4.join("\n"));
     });

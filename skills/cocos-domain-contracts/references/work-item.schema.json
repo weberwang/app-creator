@@ -59,7 +59,7 @@
     "changeRequestFiles"
   ],
   "properties": {
-    "visualStageModel": {"const": "function-first-v1"},
+    "visualStageModel": {"const": "module-four-phase-v1"},
     "workItemId": {
       "type": "string",
       "minLength": 1
@@ -87,31 +87,14 @@
       "not": {"const": "V0"}
     },
     "visualStage": {
-      "enum": [
-        "V1",
-        "V2",
-        "V3",
-        "V4",
-        "V5"
-      ]
+      "enum": ["V1","V2","V3","V4"]
     },
     "visualStageState": {
-      "enum": [
-        "not-started",
-        "in-progress",
-        "pending",
-        "failed",
-        "stale",
-        "invalid",
-        "global-static-baseline-frozen",
-        "v3-production-planning-complete",
-        "v4-formal-acceptance-complete",
-        "v5-runtime-integration-candidate"
-      ]
+      "enum": ["not-started","in-progress","pending","failed","stale","invalid","global-static-baseline-frozen","layout-ready","assets-ready","v3-runtime-integration-candidate","reviewed"]
     },
     "globalStaticBaselineState": {
       "const": "global-static-baseline-frozen",
-      "description": "全局静态 visual_baseline 的冻结声明；只有候选效果图经过唯一人工选择确认后才能写入。该字段不等同于逐场景 V3。"
+      "description": "全局静态 visual_baseline 的冻结声明；只有候选效果图经过唯一人工选择确认后才能写入。该字段不等同于逐场景 LAYOUT。"
     },
     "globalVisualBaselineSelectionRef": {
       "$ref": "#/$defs/globalVisualBaselineSelectionReference",
@@ -119,17 +102,7 @@
     },
     "visualStageEvidenceRefs": {
       "type": "object",
-      "properties": {
-        "V3": {
-          "$ref": "#/$defs/visualStageEvidenceReference"
-        },
-        "V4": {
-          "$ref": "#/$defs/visualStageEvidenceReference"
-        },
-        "V5": {
-          "$ref": "#/$defs/visualStageEvidenceReference"
-        }
-      },
+      "properties": {"LAYOUT":{"$ref":"#/$defs/visualStageEvidenceReference"},"ASSETS":{"$ref":"#/$defs/visualStageEvidenceReference"},"V3":{"$ref":"#/$defs/visualStageEvidenceReference"}},
       "additionalProperties": false
     },
     "visualIntegration": {
@@ -188,7 +161,7 @@
     },
     "sceneReconstructionContract": {
       "type": "object",
-      "description": "effect-image V2-V5 场景还原合同；缺失时不得把独立资源工件视为完整还原。",
+      "description": "effect-image V2-V4 场景还原合同；缺失时不得把独立资源工件视为完整还原。",
       "required": [
         "contract_version",
         "reference_technical_conflicts",
@@ -271,7 +244,7 @@
     },
     "scene_reconstruction_contract": {
       "type": "object",
-      "description": "effect-image V2-V5 场景还原合同；snake_case 入口同样必须显式提供完整合同。",
+      "description": "effect-image V2-V4 场景还原合同；snake_case 入口同样必须显式提供完整合同。",
       "required": [
         "contract_version",
         "reference_technical_conflicts",
@@ -391,7 +364,7 @@
     },
     "visualConfirmationPrerequisiteFiles": {
       "$ref": "#/$defs/strings",
-      "description": "V3 人工确认文件的工作项前置引用；仅用于复核文件身份，不代表额外授权。"
+      "description": "LAYOUT 人工确认文件的工作项前置引用；仅用于复核文件身份，不代表额外授权。"
     },
     "visualConfirmationPrerequisiteFilesSha256": {
       "description": "仅作为可选摘要记录，不参与验收或放行。"
@@ -750,750 +723,29 @@
     }
   },
   "allOf": [
-    {"if": {"required": ["visualStage"]}, "then": {"required": ["visualStageModel"]}},
-    {
-      "if": {"required": ["visualStage"], "properties": {"visualStage": {"enum": ["V1"]}}},
-      "then": {"required": ["visualStageState"], "not": {"required": ["globalStaticBaselineState"]}, "properties": {"visualStageState": {"enum": ["not-started", "in-progress", "pending", "failed", "stale", "invalid"]}}}
-    },
-    {
-      "if": {
-        "required": [
-          "visualStage"
-        ],
-        "properties": {
-          "visualStage": {
-            "const": "V5"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "visualStageEvidenceRefs"
-        ],
-        "properties": {
-          "visualStageEvidenceRefs": {
-            "required": [
-              "V3",
-              "V4"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "visualStageState"
-        ],
-        "properties": {
-          "visualStageState": {
-            "const": "v5-runtime-integration-candidate"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "visualStageEvidenceRefs"
-        ],
-        "properties": {
-          "visualStageEvidenceRefs": {
-            "required": [
-              "V5"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "anyOf": [
-          {
-            "required": [
-              "responsiveViewportContract"
-            ]
-          },
-          {
-            "required": [
-              "responsiveContract"
-            ]
-          },
-          {
-            "required": [
-              "visibleVisualProductionIntegration"
-            ],
-            "properties": {
-              "visibleVisualProductionIntegration": {
-                "const": true
-              }
-            }
-          }
-        ]
-      },
-      "then": {
-        "required": [
-          "responsiveContractVersion",
-          "layoutContractVersion",
-          "visualBaselineVersion",
-          "logicalViewportSpace",
-          "designResolutionPolicy",
-          "canvasBackingPolicy",
-          "runtimeDprPolicy",
-          "maxRuntimeDpr",
-          "scaleMode",
-          "cameraViewportPolicy",
-          "cameraZoomPolicy",
-          "cameraOriginPolicy",
-          "inputCoordinatePolicy",
-          "safeAreaPolicy",
-          "resizePolicy",
-          "orientationPolicy",
-          "textResolutionPolicy",
-          "assetResolutionPolicy",
-          "performanceBudget",
-          "representativeViewports",
-          "requiredRuntimeEvidence"
-        ]
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "globalState": {
-            "const": "RETURN"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "returnRecord",
-          "pendingApprovalStatus"
-        ],
-        "properties": {
-          "pendingApprovalStatus": {
-            "const": "invalid"
-          }
-        }
-      },
-      "else": {
-        "if": {
-          "required": [
-            "returnRecord"
-          ]
-        },
-        "then": {
-          "properties": {
-            "returnRecord": {
-              "properties": {
-                "resolvedAt": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "anyOf": [
-          {
-            "required": [
-              "globalStaticBaselineState"
-            ]
-          },
-          {
-            "required": [
-              "visualStage",
-              "visualStageState"
-            ],
-            "properties": {
-              "visualStage": {
-                "enum": [
-                  "V2"
-                ]
-              },
-              "visualStageState": {
-                "const": "global-static-baseline-frozen"
-              }
-            }
-          }
-        ]
-      },
-      "then": {
-        "required": [
-          "globalVisualBaselineSelectionRef"
-        ]
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "visualStage"
-        ],
-        "properties": {
-          "visualStage": {
-            "enum": [
-              "V2"
-            ]
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "visualStageState"
-        ],
-        "properties": {
-          "visualStageState": {
-            "enum": [
-              "not-started",
-              "in-progress",
-              "pending",
-              "failed",
-              "stale",
-              "invalid",
-              "global-static-baseline-frozen"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "visualStage"
-        ],
-        "properties": {
-          "visualStage": {
-            "const": "V3"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "visualStageState"
-        ],
-        "properties": {
-          "visualStageState": {
-            "enum": [
-              "not-started",
-              "in-progress",
-              "pending",
-              "failed",
-              "stale",
-              "invalid",
-              "v3-production-planning-complete"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "visualStage"
-        ],
-        "properties": {
-          "visualStage": {
-            "const": "V4"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "visualStageState"
-        ],
-        "properties": {
-          "visualStageState": {
-            "enum": [
-              "not-started",
-              "in-progress",
-              "pending",
-              "failed",
-              "stale",
-              "invalid",
-              "v4-formal-acceptance-complete"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "visualStage"
-        ],
-        "properties": {
-          "visualStage": {
-            "const": "V5"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "visualStageState"
-        ],
-        "properties": {
-          "visualStageState": {
-            "enum": [
-              "not-started",
-              "in-progress",
-              "pending",
-              "failed",
-              "stale",
-              "invalid",
-              "v5-runtime-integration-candidate"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "stageId"
-        ],
-        "properties": {
-          "stageId": {
-            "pattern": "^V[0-9]+$"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "visualStage",
-          "visualStageState"
-        ],
-        "properties": {
-          "visualStage": {
-            "enum": [
-              "V1",
-              "V2",
-              "V3",
-              "V4",
-              "V5"
-            ]
-          },
-          "visualStageState": {
-            "not": {
-              "const": "frozen"
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "anyOf": [
-          {
-            "required": [
-              "stageId"
-            ],
-            "properties": {
-              "stageId": {
-                "enum": [
-                  "V4",
-                  "V5"
-                ]
-              }
-            }
-          },
-          {
-            "required": [
-              "stageId",
-              "visualStageState"
-            ],
-            "properties": {
-              "stageId": {
-                "const": "V3"
-              },
-              "visualStageState": {
-                "const": "v3-production-planning-complete"
-              }
-            }
-          }
-        ]
-      },
-      "then": {
-        "anyOf": [
-          {
-            "required": [
-              "sceneReconstructionContract"
-            ],
-            "properties": {
-              "sceneReconstructionContract": {
-                "required": [
-                  "v2_decomposition_annotation",
-                  "v2_technical_decomposition",
-                  "v2_decomposition_confirmation",
-                  "layout_decomposition"
-                ],
-                "properties": {
-                  "layout_decomposition": {
-                    "required": [
-                      "layout_annotation",
-                      "layout_annotation_confirmation"
-                    ]
-                  }
-                }
-              }
-            }
-          },
-          {
-            "required": [
-              "scene_reconstruction_contract"
-            ],
-            "properties": {
-              "scene_reconstruction_contract": {
-                "required": [
-                  "v2_decomposition_annotation",
-                  "v2_technical_decomposition",
-                  "v2_decomposition_confirmation",
-                  "layout_decomposition"
-                ],
-                "properties": {
-                  "layout_decomposition": {
-                    "required": [
-                      "layout_annotation",
-                      "layout_annotation_confirmation"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        ]
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "stageId"
-        ],
-        "properties": {
-          "stageId": {
-            "const": "V5"
-          }
-        }
-      },
-      "then": {
-        "anyOf": [
-          {
-            "required": [
-              "sceneReconstructionContract"
-            ],
-            "properties": {
-              "sceneReconstructionContract": {
-                "required": [
-                  "combination_preacceptance"
-                ]
-              }
-            }
-          },
-          {
-            "required": [
-              "scene_reconstruction_contract"
-            ],
-            "properties": {
-              "scene_reconstruction_contract": {
-                "required": [
-                  "combination_preacceptance"
-                ]
-              }
-            }
-          }
-        ]
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "stageId"
-        ],
-        "properties": {
-          "stageId": {
-            "enum": [
-              "V3",
-              "V4",
-              "V5"
-            ]
-          }
-        }
-      },
-      "then": {
-        "anyOf": [
-          {
-            "required": [
-              "sceneReconstructionContract"
-            ],
-            "properties": {
-              "sceneReconstructionContract": {
-                "properties": {
-                  "text_decomposition": {
-                    "properties": {
-                      "text_nodes": {
-                        "items": {
-                          "required": [
-                            "implementation_route",
-                            "route_reason",
-                            "ownership",
-                            "required_resources"
-                          ]
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          {
-            "required": [
-              "scene_reconstruction_contract"
-            ],
-            "properties": {
-              "scene_reconstruction_contract": {
-                "properties": {
-                  "text_decomposition": {
-                    "properties": {
-                      "text_nodes": {
-                        "items": {
-                          "required": [
-                            "implementation_route",
-                            "route_reason",
-                            "ownership",
-                            "required_resources"
-                          ]
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        ]
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "stageId"
-        ],
-        "properties": {
-          "stageId": {
-            "const": "V5"
-          }
-        }
-      },
-      "then": {
-        "anyOf": [
-          {
-            "required": [
-              "sceneReconstructionContract"
-            ],
-            "properties": {
-              "sceneReconstructionContract": {
-                "properties": {
-                  "text_decomposition": {
-                    "properties": {
-                      "text_nodes": {
-                        "items": {
-                          "required": [
-                            "runtime_verification"
-                          ]
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          {
-            "required": [
-              "scene_reconstruction_contract"
-            ],
-            "properties": {
-              "scene_reconstruction_contract": {
-                "properties": {
-                  "text_decomposition": {
-                    "properties": {
-                      "text_nodes": {
-                        "items": {
-                          "required": [
-                            "runtime_verification"
-                          ]
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        ]
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "enum": [
-              "A4",
-              "A5",
-              "A6"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalImpactSummary": {
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionType": {
-            "enum": [
-              "cocos-inspect"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "const": "A0"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionType": {
-            "enum": [
-              "cocos-spec-candidate"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "const": "A1"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionType": {
-            "enum": [
-              "cocos-prototype"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "const": "A2"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionType": {
-            "enum": [
-              "cocos-code-change",
-              "cocos-asset-change",
-              "cocos-ui-change",
-              "cocos-audio-change",
-              "cocos-balance-change",
-              "cocos-qa-build"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "const": "A3"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionType": {
-            "enum": [
-              "cocos-integration"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "const": "A4"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionType": {
-            "enum": [
-              "cocos-build-upload",
-              "cocos-backend-config",
-              "cocos-channel-config"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "const": "A5"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pendingApprovalActionType": {
-            "enum": [
-              "cocos-device-test",
-              "cocos-store-submit",
-              "cocos-release",
-              "cocos-game-rollback"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "pendingApprovalActionLevel": {
-            "const": "A6"
-          }
-        }
-      }
-    }
+    {"if":{"required":["visualStage"]},"then":{"required":["visualStageModel"]}},
+    {"if":{"required":["visualStage"],"properties":{"visualStage":{"enum":["V1"]}}},"then":{"required":["visualStageState"],"not":{"required":["globalStaticBaselineState"]},"properties":{"visualStageState":{"enum":["not-started","in-progress","pending","failed","stale","invalid"]}}}},
+    {"if":{"required":["visualStage"],"properties":{"visualStage":{"const":"V3"}}},"then":{"required":["visualStageEvidenceRefs"],"properties":{"visualStageEvidenceRefs":{"required":["LAYOUT","ASSETS"]}}}},
+    {"if":{"required":["visualStageState"],"properties":{"visualStageState":{"const":"v3-runtime-integration-candidate"}}},"then":{"required":["visualStageEvidenceRefs"],"properties":{"visualStageEvidenceRefs":{"required":["V3"]}}}},
+    {"if":{"anyOf":[{"required":["responsiveViewportContract"]},{"required":["responsiveContract"]},{"required":["visibleVisualProductionIntegration"],"properties":{"visibleVisualProductionIntegration":{"const":true}}}]},"then":{"required":["responsiveContractVersion","layoutContractVersion","visualBaselineVersion","logicalViewportSpace","designResolutionPolicy","canvasBackingPolicy","runtimeDprPolicy","maxRuntimeDpr","scaleMode","cameraViewportPolicy","cameraZoomPolicy","cameraOriginPolicy","inputCoordinatePolicy","safeAreaPolicy","resizePolicy","orientationPolicy","textResolutionPolicy","assetResolutionPolicy","performanceBudget","representativeViewports","requiredRuntimeEvidence"]}},
+    {"if":{"properties":{"globalState":{"const":"RETURN"}}},"then":{"required":["returnRecord","pendingApprovalStatus"],"properties":{"pendingApprovalStatus":{"const":"invalid"}}},"else":{"if":{"required":["returnRecord"]},"then":{"properties":{"returnRecord":{"properties":{"resolvedAt":{"type":"string"}}}}}}},
+    {"if":{"anyOf":[{"required":["globalStaticBaselineState"]},{"required":["visualStage","visualStageState"],"properties":{"visualStage":{"enum":["V2"]},"visualStageState":{"const":"global-static-baseline-frozen"}}}]},"then":{"required":["globalVisualBaselineSelectionRef"]}},
+    {"if":{"required":["visualStage"],"properties":{"visualStage":{"enum":["V2"]}}},"then":{"required":["visualStageState"],"properties":{"visualStageState":{"enum":["not-started","in-progress","pending","failed","stale","invalid","global-static-baseline-frozen","layout-ready","assets-ready"]}}}},
+    {"if":{"required":["visualStage"],"properties":{"visualStage":{"const":"V3"}}},"then":{"required":["visualStageState"],"properties":{"visualStageState":{"enum":["not-started","in-progress","pending","failed","stale","invalid","v3-runtime-integration-candidate"]}}}},
+    {"if":{"required":["stageId"],"properties":{"stageId":{"pattern":"^V[0-9]+$"}}},"then":{"required":["visualStage","visualStageState"],"properties":{"visualStage":{"enum":["V1","V2","V3","V4"]},"visualStageState":{"not":{"const":"frozen"}}}}},
+    {"if":{"anyOf":[{"required":["stageId"],"properties":{"stageId":{"enum":["V3","V4"]}}},{"required":["stageId","visualStageState"],"properties":{"stageId":{"const":"V2"},"visualStageState":{"enum":["layout-ready","assets-ready"]}}}]},"then":{"anyOf":[{"required":["sceneReconstructionContract"],"properties":{"sceneReconstructionContract":{"required":["v2_decomposition_annotation","v2_technical_decomposition","v2_decomposition_confirmation","layout_decomposition"],"properties":{"layout_decomposition":{"required":["layout_annotation","layout_annotation_confirmation"]}}}}},{"required":["scene_reconstruction_contract"],"properties":{"scene_reconstruction_contract":{"required":["v2_decomposition_annotation","v2_technical_decomposition","v2_decomposition_confirmation","layout_decomposition"],"properties":{"layout_decomposition":{"required":["layout_annotation","layout_annotation_confirmation"]}}}}}]}},
+    {"if":{"required":["stageId"],"properties":{"stageId":{"const":"V3"}}},"then":{"anyOf":[{"required":["sceneReconstructionContract"],"properties":{"sceneReconstructionContract":{"required":["combination_preacceptance"]}}},{"required":["scene_reconstruction_contract"],"properties":{"scene_reconstruction_contract":{"required":["combination_preacceptance"]}}}]}},
+    {"if":{"required":["stageId"],"properties":{"stageId":{"enum":["V2","V3","V4"]}}},"then":{"anyOf":[{"required":["sceneReconstructionContract"],"properties":{"sceneReconstructionContract":{"properties":{"text_decomposition":{"properties":{"text_nodes":{"items":{"required":["implementation_route","route_reason","ownership","required_resources"]}}}}}}}},{"required":["scene_reconstruction_contract"],"properties":{"scene_reconstruction_contract":{"properties":{"text_decomposition":{"properties":{"text_nodes":{"items":{"required":["implementation_route","route_reason","ownership","required_resources"]}}}}}}}}]}},
+    {"if":{"required":["stageId"],"properties":{"stageId":{"const":"V3"}}},"then":{"anyOf":[{"required":["sceneReconstructionContract"],"properties":{"sceneReconstructionContract":{"properties":{"text_decomposition":{"properties":{"text_nodes":{"items":{"required":["runtime_verification"]}}}}}}}},{"required":["scene_reconstruction_contract"],"properties":{"scene_reconstruction_contract":{"properties":{"text_decomposition":{"properties":{"text_nodes":{"items":{"required":["runtime_verification"]}}}}}}}}]}},
+    {"if":{"properties":{"pendingApprovalActionLevel":{"enum":["A4","A5","A6"]}}},"then":{"properties":{"pendingApprovalImpactSummary":{"minItems":1,"items":{"type":"string","minLength":1}}}}},
+    {"if":{"properties":{"pendingApprovalActionType":{"enum":["cocos-inspect"]}}},"then":{"properties":{"pendingApprovalActionLevel":{"const":"A0"}}}},
+    {"if":{"properties":{"pendingApprovalActionType":{"enum":["cocos-spec-candidate"]}}},"then":{"properties":{"pendingApprovalActionLevel":{"const":"A1"}}}},
+    {"if":{"properties":{"pendingApprovalActionType":{"enum":["cocos-prototype"]}}},"then":{"properties":{"pendingApprovalActionLevel":{"const":"A2"}}}},
+    {"if":{"properties":{"pendingApprovalActionType":{"enum":["cocos-code-change","cocos-asset-change","cocos-ui-change","cocos-audio-change","cocos-balance-change","cocos-qa-build"]}}},"then":{"properties":{"pendingApprovalActionLevel":{"const":"A3"}}}},
+    {"if":{"properties":{"pendingApprovalActionType":{"enum":["cocos-integration"]}}},"then":{"properties":{"pendingApprovalActionLevel":{"const":"A4"}}}},
+    {"if":{"properties":{"pendingApprovalActionType":{"enum":["cocos-build-upload","cocos-backend-config","cocos-channel-config"]}}},"then":{"properties":{"pendingApprovalActionLevel":{"const":"A5"}}}},
+    {"if":{"properties":{"pendingApprovalActionType":{"enum":["cocos-device-test","cocos-store-submit","cocos-release","cocos-game-rollback"]}}},"then":{"properties":{"pendingApprovalActionLevel":{"const":"A6"}}}},
+    {"if":{"required":["visualStage"],"properties":{"visualStage":{"const":"V4"}}},"then":{"properties":{"visualStageState":{"enum":["not-started","in-progress","pending","failed","stale","invalid","reviewed"]},"visualStageEvidenceRefs":{"required":["LAYOUT","ASSETS","V3"]}},"required":["visualStageState","visualStageEvidenceRefs"]}}
   ],
   "$defs": {
     "nineSliceDecision": {
@@ -3112,7 +2364,7 @@
         },
         "layout_source": {
           "type": "object",
-          "description": "唯一确认的 V3 layout-nodes.json；下游只引用，不复制分组、父子、定位参照或布局策略。",
+          "description": "唯一确认的 LAYOUT layout-nodes.json；下游只引用，不复制分组、父子、定位参照或布局策略。",
           "required": [
             "nodes_file"
           ],

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { STAGES, VERSION } from './constants.mjs';
 import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
+import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { getWorkSource } from './work-source.mjs';
 
@@ -22,6 +23,7 @@ function assertResetCriticalDecision(repo, work) {
     || record.stage !== 1 || record.workItemId !== work.workItemId || record.projectId !== work.projectId
     || record.stack !== work.stack || record.targetRef?.sha256 !== slot.conceptRef?.sha256
     || record.targetRef?.path !== slot.conceptRef?.path || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) throw invalid();
+  assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
   if (slot.conceptRef.inline) checkedInlineText(slot.conceptRef, record.inlineText);
   else if (createHash('sha256').update(readFileSync(repoPath(repo, slot.conceptRef.path).absolute)).digest('hex') !== slot.conceptRef.sha256) throw invalid();
 }

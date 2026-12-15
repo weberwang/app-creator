@@ -5,8 +5,9 @@
   "description": "冻结需求来源，并关联系统设计、本批实施单元及验收命令。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["requirementsRef", "requirements", "modules", "areas"],
+  "required": ["requirementsRef", "requirements", "modules", "areas", "impact"],
   "properties": {
+    "impact": {"$ref": "#/$defs/impact"},
     "requirementsRef": {"$ref": "#/$defs/frozenRef"},
     "requirements": {"type": "array", "minItems": 1, "uniqueItems": true, "contains": {"properties": {"scope": {"const": "current"}}, "required": ["scope"]}, "minContains": 1, "items": {"$ref": "#/$defs/requirement"}},
     "modules": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/module"}},
@@ -15,6 +16,36 @@
   "$defs": {
     "text": {"type": "string", "pattern": "\\S"},
     "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "impact": {
+      "description": "先识别直接修改和联动范围。仅在运行时能从已冻结的 V4 修订继承时可省略显示判断。",
+      "type": "object", "additionalProperties": false, "required": ["directModuleIds"],
+      "properties": {
+        "directModuleIds": {"$ref": "#/$defs/ids", "minItems": 1, "description": "直接修改的 implement 模块。仅复验时指向有既有证据的 reuse 模块。"},
+        "display": {"$ref": "#/$defs/displayImpact"},
+        "noDisplayReason": {"$ref": "#/$defs/text", "description": "纯非视觉修改不会影响显示或交互的依据。"}
+      },
+      "not": {"required": ["display", "noDisplayReason"]}
+    },
+    "displayChecks": {
+      "type": "array", "uniqueItems": true,
+      "items": {"enum": ["layout", "size", "position", "input", "adaptation"]}
+    },
+    "displayImpact": {
+      "description": "布局、尺寸、位置、输入和适配逐项判定为同步调整或保持并复验。",
+      "type": "object", "additionalProperties": false, "required": ["adjust", "verify", "reason"],
+      "properties": {
+        "adjust": {"$ref": "#/$defs/displayChecks"},
+        "verify": {"$ref": "#/$defs/displayChecks"},
+        "reason": {"$ref": "#/$defs/text"}
+      },
+      "allOf": [
+        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "layout"}}}}, {"properties": {"verify": {"contains": {"const": "layout"}}}}]},
+        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "size"}}}}, {"properties": {"verify": {"contains": {"const": "size"}}}}]},
+        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "position"}}}}, {"properties": {"verify": {"contains": {"const": "position"}}}}]},
+        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "input"}}}}, {"properties": {"verify": {"contains": {"const": "input"}}}}]},
+        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "adaptation"}}}}, {"properties": {"verify": {"contains": {"const": "adaptation"}}}}]}
+      ]
+    },
     "frozenRef": {
       "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
       "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}

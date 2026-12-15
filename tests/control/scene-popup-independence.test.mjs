@@ -1,3 +1,4 @@
+import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 /** 使用合成资料验证同一宿主下场景和弹窗的独立阶段推进。 */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -47,7 +48,7 @@ for (const [advancing, blocked, name, blockedName] of [
     assert.equal(blockedBefore.visual.stage, 'V1');
     await assert.rejects(advanceVisual({ repo: f.repo, workItem: f[blocked], to: 'V2' }), /BLOCKED/);
 
-    await advanceVisual({ repo: f.repo, workItem: f[advancing], to: 'V2' });
+    await approvePlan(f.repo, f[advancing]);
     const advanced = await readWork(f.repo, f[advancing]);
     assert.equal(advanced.visual.stage, 'V2');
     assert.equal(advanced.revision, advancingBefore.revision + 1);

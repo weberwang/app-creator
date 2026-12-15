@@ -72,6 +72,8 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
   }
   if (existsSync(workTarget.absolute)) throw new WorkflowError(`拒绝覆盖现有 Work Item：${workPath}`, 'ALREADY_EXISTS');
   const visualType = ['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(type);
+  // 独立 HUD 共享玩法场景的世界与关卡，不能因 SCENE 的默认值再次触发世界制作。
+  const sceneRoute = args['design-route'] ?? (args['mount-layer'] === 'hud' ? 'game-ui' : 'world-2d');
   const integrationPurpose = type === 'INTEGRATION' ? (args['integration-purpose'] ?? 'feature') : undefined;
   if (integrationPurpose !== undefined) requireOneOf(integrationPurpose, ['feature', 'final'], '--integration-purpose');
   if (type !== 'INTEGRATION' && args['integration-purpose'] !== undefined) throw new WorkflowError('只有 INTEGRATION 可以使用 --integration-purpose');
@@ -93,6 +95,7 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
     stageId: type === 'PROJECT' ? (args.stage ?? 'commercial-initiation') : type === 'INTEGRATION' ? (integrationPurpose === 'final' ? 'global-integration-validation' : 'cross-module-integration') : type === 'RELEASE' ? 'release' : type === 'FOUNDATION' ? 'foundation-engineering' : 'scene-production',
     globalState: mode === 'light' ? 'REVIEW' : 'INTAKE',
     workflowMode: mode,
+    ...(type === 'MODULE' && mode === 'standard' ? { moduleStage: 'V1' } : {}),
     ...(type === 'RELEASE' ? { releaseIntent: args['release-intent'] ?? 'prepare' } : {}),
     ...(type === 'INTEGRATION' ? { integrationPurpose } : {}),
     objective,
@@ -111,15 +114,15 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
     evidenceRoot: `.workflow-control/evidence/${id}`,
     ...(visualType ? { visual: {
       objectId: args['object-id'] ?? id,
-      stageModel: 'function-first-v1',
+      stageModel: 'module-four-phase-v1',
       stage: 'V1',
-      // 游戏场景默认按二维世界处理；纯 UI 必须显式分类，避免靠遗漏声明绕过空间前置。
       ...(type === 'SCENE'
-        ? { designRoute: args['design-route'] ?? 'world-2d', ...(!args['design-route'] || ['world-2d', 'world-3d'].includes(args['design-route']) ? { levelAssemblyRequired: true } : {}), ...(args['design-intent'] !== undefined ? { designIntent: args['design-intent'] } : {}) }
+        ? { designRoute: sceneRoute, ...(sceneRoute !== 'game-ui' ? { levelAssemblyRequired: true } : {}),
+            ...(args['design-intent'] !== undefined ? { designIntent: args['design-intent'] } : {}) }
         : ['flutter', 'expo', 'taro'].includes(stack) || args['design-route'] || args['design-intent']
           ? { designRoute: args['design-route'] ?? 'figma-app', designIntent: args['design-intent'] ?? 'implementation', designSource: args['design-source'] === 'figma-direct' ? { kind: 'figma-direct', userMessageRef: args['design-source-message'], scope: args['design-source-scope'] } : { kind: 'imagegen' } } : {}),
       ...(type === 'DISPLAY_LAYER' ? { hostId: args['host-id'], layerType: args['layer-type'] } : {}),
-      ...(type === 'SCENE' ? (args['design-route'] === 'world-3d' ? {} : { targets: [] }) : { reviews: {} }),
+      ...(type === 'SCENE' ? (sceneRoute === 'world-3d' ? {} : { targets: [] }) : { reviews: {} }),
     } } : {}),
   };
   bindGameArchitecture(repo, work, { source: args['game-project'], mount: args['mount-layer'] });

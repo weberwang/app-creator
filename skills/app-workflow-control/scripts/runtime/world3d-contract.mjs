@@ -6,11 +6,11 @@ import { assertFrozenWorldHud, isWorldHudReturn } from './world3d-hud.mjs';
 import { reusedWorld3DAsset, withWorld3DModelReuse, world3DModelReuse } from './world3d-model-reuse.mjs';
 import { assertWorld3DModelProductionBasis, assertWorld3DSpaceForHudReturn } from './world3d-production-basis.mjs';
 import { assertBreakdownApproval } from './v4-model-breakdown.mjs';
-import { collectWorld3DFileSnapshotPaths, hasWorld3DFileSnapshot, isArchivedWorld3DSource, withLiveWorld3DFiles, withoutWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
+import { collectWorld3DFileSnapshotPaths, hasWorld3DFileSnapshot, withLiveWorld3DFiles, withoutWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
 
 // 路线仅服务真实游戏世界；声明本身不证明场景已搭建或运行。
 const GAME_STACKS = new Set(['unity', 'cocos', 'phaser', 'threejs', 'roblox']);
-const STAGES = ['V1', 'V2', 'V3', 'V4', 'V5'];
+const STAGES = ['V1', 'V2', 'LAYOUT', 'ASSETS', 'V3'];
 const CONTRACT_FIELDS = new Set([
   'schemaVersion', 'designRoute', 'workItemId', 'projectId', 'stack', 'objectId', 'candidateId', 'stage', 'scopeIds',
   'spatialSpecRef', 'blockoutRef', 'blockoutRunRef', 'reviewRef', 'spaceApprovalRef', 'directionRef',
@@ -65,7 +65,7 @@ export function assertWorld3DShape(work) {
   insist(visual.targets === undefined || (Array.isArray(visual.targets) && visual.targets.length === 0), '不能混入图片目标');
   insist(visual.reviews === undefined || (visual.reviews && typeof visual.reviews === 'object' && !Array.isArray(visual.reviews) && Object.keys(visual.reviews).length === 0), '不能混入图片阶段确认');
   for (const name of ['coverageRef', 'integrationEvidenceRef', 'reuse']) insist(visual[name] == null, `不能混入 ${name}`);
-  if (['V3', 'V4', 'V5'].includes(visual.stage) || (visual.stage === 'V2' && !visual.modulePlanRef)) {
+  if (['LAYOUT', 'ASSETS', 'V3'].includes(visual.stage) || (visual.stage === 'V2' && !visual.modulePlanRef)) {
     text(visual.candidateId, 'visual.candidateId');
     insist(visual.domainEvidenceRef?.path && /^[a-f0-9]{64}$/.test(visual.domainEvidenceRef.sha256 ?? ''), '缺少冻结的领域合同引用');
   }
@@ -115,20 +115,16 @@ export function readWorld3DProductionEnvelope(repo, work) {
   identifiers(record.scopeIds, 'scopeIds');
   // 灰模仅服务有风险的空间验证，独立运行记录无法说明验证了哪个版本。
   insist(record.blockoutRunRef === undefined || record.blockoutRef !== undefined, '灰模运行记录必须绑定 blockoutRef');
-  // 已完成来源中的旧式封套仍以当时强制验证的真实样本为准。
-  const legacy = record.stage === 'V5' && record.productionRisk === undefined && record.modelReuseRef === undefined
-    && record.sampleRef !== undefined && isArchivedWorld3DSource(repo, work);
-  if (legacy) return record;
-  if (STAGES.indexOf(record.stage) >= 2) insist(['low', 'high'].includes(record.productionRisk), 'V3 至 V5 缺少有效 productionRisk');
-  if (record.modelReuseRef !== undefined) insist(['V4', 'V5'].includes(record.stage), '仅 V4/V5 可声明模型复用来源');
-  if (record.sampleRef !== undefined) insist(['V4', 'V5'].includes(record.stage) && record.productionRisk === 'high' && record.modelReuseRef === undefined, '仅未复用的 V4/V5 高风险批次可绑定 sampleRef');
+  if (STAGES.indexOf(record.stage) >= 2) insist(['low', 'high'].includes(record.productionRisk), 'LAYOUT 至 V3 缺少有效 productionRisk');
+  if (record.modelReuseRef !== undefined) insist(['ASSETS', 'V3'].includes(record.stage), '仅 ASSETS/V3 可声明模型复用来源');
+  if (record.sampleRef !== undefined) insist(['ASSETS', 'V3'].includes(record.stage) && record.productionRisk === 'high' && record.modelReuseRef === undefined, '仅未复用的 ASSETS/V3 高风险批次可绑定 sampleRef');
   return record;
 }
 
 /** 从冻结封套读取当前阶段合同；未知字段不能偷偷引入第二套状态。 */
 export function readWorld3DContract(repo, work, stage) {
   insist(STAGES.includes(stage), `不支持阶段 ${stage}`);
-  insist(work.visual.stage === stage, '请求校验的阶段与当前工作项阶段不一致');
+  insist((work.visual.stage === stage || (work.visual.stage === 'V4' && stage === 'V3')), '请求校验的阶段与当前工作项阶段不一致');
   const record = readWorld3DProductionEnvelope(repo, work);
   insist(record.stage === stage, '场景领域合同路线或阶段错绑');
   const required = ['spatialSpecRef'];
@@ -163,7 +159,7 @@ function spatialSpec(repo, work, contract) {
   vector(spec.camera?.target, '镜头目标');
   insist(spec.camera.position.some((value, index) => value !== spec.camera.target[index]), '镜头位置与目标不能重合');
   vector(spec.playerScale, '角色尺度', true);
-  // 空间风险随规格进入 V1 冻结，与 V3 决定模型首件的 productionRisk 相互独立。
+  // 空间风险随规格进入 V1 冻结，与 LAYOUT 决定模型首件的 productionRisk 相互独立。
   insist(['low', 'medium', 'high'].includes(spec.spatialRisk), '空间规格.spatialRisk 须为 low、medium 或 high');
   if (spec.spatialRisk === 'medium') {
     insist(contract.blockoutRef || spec.componentCheckRef, '中风险空间须绑定局部灰模 blockoutRef 或关键组件验证 componentCheckRef');
@@ -174,15 +170,41 @@ function spatialSpec(repo, work, contract) {
   return spec;
 }
 
+/** 不允许在已批准的模块内悄然换成另一份空间规格或降低验证范围。 */
+function assertSpaceReferences(repo, snapshot, contract) {
+  for (const field of ['spatialSpecRef', 'blockoutRef', 'blockoutRunRef']) {
+    insist(sameOptionalRef(repo, snapshot.world3dBlockoutRefs?.[field], contract[field]), `功能基线空间依据 ${field} 已变化，须返回 V1`);
+  }
+}
+
+/** 专项模型与分组生产共同使用 V1 的组件试验和灰模记录。 */
+function assertSpatialEvidence(repo, work, contract, spatial, root) {
+  // 组件试验和灰模运行都必须能追溯到本次 V1，不允许用规格或审批记录代替原始观测。
+  if (spatial.componentCheckRef !== undefined) {
+    rawEvidence(repo, spatial.componentCheckRef, '空间规格.componentCheckRef', work, root,
+      [contract.spatialSpecRef, contract.blockoutRef, contract.blockoutRunRef, work.visual.domainEvidenceRef]);
+  }
+  if (contract.blockoutRunRef) {
+    runRecord(repo, work, contract.blockoutRunRef, 'blockout', contract.blockoutRef, root, [contract.spatialSpecRef]);
+  }
+}
+
+/** 分组模块只核对已冻结的空间事实。全局视觉由阶段 4 确认，V2 不再索要单独的方向批准。 */
+export function assertFrozenWorldSpace(repo, work, snapshot) {
+  if (!isWorld3D(work)) return;
+  const contract = readWorld3DProductionEnvelope(repo, work);
+  assertSpaceReferences(repo, snapshot, contract);
+  const spatial = spatialSpec(repo, work, contract);
+  assertSpatialEvidence(repo, work, contract, spatial, snapshot.evidenceRoot);
+}
+
 /** 冻结空间规格和实际选择的验证范围，防止 V2 后删除灰模或重报低风险。 */
 function spatialEvidenceRoot(repo, work, contract, stage) {
   if (stage === 'V1') return work.evidenceRoot;
   insist(sameRef(repo, contract.functionBaselineRef, work.visual.functionBaselineRef), work.visual.modulePlanRef ? '未绑定当前模块方案' : '未绑定当前功能基线');
   const snapshot = frozenJson(repo, contract.functionBaselineRef, '功能基线', work);
   insist(snapshot.schemaVersion === '1.0' && snapshot.workItemId === work.workItemId && snapshot.projectId === work.projectId && snapshot.stack === work.stack && snapshot.objectId === work.visual.objectId, '功能基线身份错绑');
-  for (const field of ['spatialSpecRef', 'blockoutRef', 'blockoutRunRef']) {
-    insist(sameOptionalRef(repo, snapshot.world3dBlockoutRefs?.[field], contract[field]), `功能基线空间依据 ${field} 已变化，须返回 V1`);
-  }
+  assertSpaceReferences(repo, snapshot, contract);
   if (work.visual.modulePlanRef) {
     insist(snapshot.designRoute === 'world-3d' && snapshot.mode === 'module-plan'
       && sameRef(repo, snapshot.modulePlanRef, work.visual.modulePlanRef), '未绑定当前三维模块方案');
@@ -196,45 +218,45 @@ function spatialEvidenceRoot(repo, work, contract, stage) {
   if (snapshot.mode === 'local') {
     insist(original.visual.stage === 'V1' && original.globalState === 'PASSED' && fileIdentityKey(repo, original.evidenceRoot) === fileIdentityKey(repo, root), '功能基线不是已完成的 V1 空间验证');
   } else {
-    insist(['V4', 'V5'].includes(original.visual.stage) && ['IMPLEMENTING', 'VALIDATING'].includes(original.globalState), '功能重验记录的阶段或状态错误');
+    insist(['ASSETS', 'V3'].includes(original.visual.stage) && ['IMPLEMENTING', 'VALIDATING'].includes(original.globalState), '功能重验记录的阶段或状态错误');
   }
   return repoPath(repo, root, 'V1 空间证据根').relative;
 }
 
-/** 从冻结的 V4 资源评审提取试接阶段根，V5 不信任新合同自报的历史目录。 */
+/** 从冻结的 ASSETS 资源评审提取试接阶段根，V3 不信任新合同自报的历史目录。 */
 function modelEvidenceRoot(repo, work) {
   const review = frozenJson(repo, work.assetReviewRef, '模型资源评审', work);
-  insist(review.schemaVersion === '1.0' && review.workItemId === work.workItemId && review.stack === work.stack && review.candidateId === work.visual.candidateId && review.visualStage === 'V4', '模型资源评审身份错绑');
+  insist(review.schemaVersion === '1.0' && review.workItemId === work.workItemId && review.stack === work.stack && review.candidateId === work.visual.candidateId && review.visualStage === 'ASSETS', '模型资源评审身份错绑');
   const root = text(review.evidenceRoot, '模型资源评审.evidenceRoot');
   repoPath(repo, root, '模型资源证据根');
-  // 只有存在旧归档时才走 HUD 返修复用；尚未到过 V4 的首次制作继续验证当前根。
+  // 只有存在旧归档时才走 HUD 返修复用；尚未到过 ASSETS 的首次制作继续验证当前根。
   const reuseArchive = isWorldHudReturn(work) && work.visual.modelBaselineRef !== undefined;
-  if (work.visual.stage === 'V4' && !reuseArchive) insist(fileIdentityKey(repo, root) === fileIdentityKey(repo, work.evidenceRoot), 'V4 模型资源证据根与当前阶段不一致');
+  if (work.visual.stage === 'ASSETS' && !reuseArchive) insist(fileIdentityKey(repo, root) === fileIdentityKey(repo, work.evidenceRoot), 'ASSETS 模型资源证据根与当前阶段不一致');
   else {
-    // V5 只信任控制器冻结的 V4 归档，不能接受资源评审自报历史证据根。
-    const snapshot = frozenJson(repo, work.visual.modelBaselineRef, 'V4 模型基线', work);
+    // V3 只信任控制器冻结的 ASSETS 归档，不能接受资源评审自报历史证据根。
+    const snapshot = frozenJson(repo, work.visual.modelBaselineRef, 'ASSETS 模型基线', work);
     const baseline = snapshot.world3dModelBaseline;
-    insist(snapshot.visualStage === 'V4' && baseline && typeof baseline === 'object', '模型基线不是 V4 归档');
+    insist(snapshot.visualStage === 'ASSETS' && baseline && typeof baseline === 'object', '模型基线不是 ASSETS 归档');
     for (const [field, expected] of Object.entries({ workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId })) {
       insist(baseline[field] === expected, `模型基线 ${field} 身份错绑`);
     }
     insist(fileIdentityKey(repo, text(baseline.evidenceRoot, '模型基线.evidenceRoot')) === fileIdentityKey(repo, root), '模型基线证据根错绑');
     insist(sameRef(repo, baseline.assetReviewRef, work.assetReviewRef), '模型基线资源评审错绑');
-    const oldContract = frozenJson(repo, baseline.domainEvidenceRef, 'V4 场景领域合同', work);
-    identity(oldContract, work, 'V4 场景领域合同');
-    insist(oldContract.designRoute === 'world-3d' && oldContract.stage === 'V4' && sameOptionalRef(repo, oldContract.sampleRef, review.modelSampleRef), '模型基线首件证据错绑');
+    const oldContract = frozenJson(repo, baseline.domainEvidenceRef, 'ASSETS 场景领域合同', work);
+    identity(oldContract, work, 'ASSETS 场景领域合同');
+    insist(oldContract.designRoute === 'world-3d' && oldContract.stage === 'ASSETS' && sameOptionalRef(repo, oldContract.sampleRef, review.modelSampleRef), '模型基线首件证据错绑');
     const current = readWorld3DProductionEnvelope(repo, work);
     insist(current.productionRisk === oldContract.productionRisk
       && sameOptionalRef(repo, oldContract.sampleRef, current.sampleRef)
-      && sameOptionalRef(repo, oldContract.modelReuseRef, current.modelReuseRef), '不能更换 V4 已验收的模型风险、首件或复用来源');
-    if (work.visual.stage === 'V5') {
-      // 正式场景沿用 V4 已验收的尺寸、接口和方向依据。
-      insist(current.stage === 'V5', '正式模型必须绑定当前 V5 封套');
-      insist(sameRef(repo, oldContract.modelSpecRef, current.modelSpecRef) && sameRef(repo, oldContract.directionRef, current.directionRef), 'V5 不能更换 V4 已验收的模型规格或方向');
+      && sameOptionalRef(repo, oldContract.modelReuseRef, current.modelReuseRef), '不能更换 ASSETS 已验收的模型风险、首件或复用来源');
+    if (work.visual.stage === 'V3') {
+      // 正式场景沿用 ASSETS 已验收的尺寸、接口和方向依据。
+      insist(current.stage === 'V3', '正式模型必须绑定当前 V3 封套');
+      insist(sameRef(repo, oldContract.modelSpecRef, current.modelSpecRef) && sameRef(repo, oldContract.directionRef, current.directionRef), 'V3 不能更换 ASSETS 已验收的模型规格或方向');
     }
-    if (work.visual.stage === 'V4') {
-      // 仅 HUD 返修可沿用历史模型，换模型规格须重新经过 V4。
-      insist(current.stage === 'V4', 'HUD 返修模型必须绑定当前 V4 封套');
+    if (work.visual.stage === 'ASSETS') {
+      // 仅 HUD 返修可沿用历史模型，换模型规格须重新经过 ASSETS。
+      insist(current.stage === 'ASSETS', 'HUD 返修模型必须绑定当前 ASSETS 封套');
       insist(sameRef(repo, oldContract.modelSpecRef, current.modelSpecRef), 'HUD 返修不能更换世界模型规格');
     }
   }
@@ -257,9 +279,9 @@ function approval(repo, work, ref, options) {
   return validateSceneApproval(repo, work, ref, options);
 }
 
-/** V3 每件模型绑定来源路线，外部新制网格绑定真实用户选择。 */
+/** LAYOUT 每件模型绑定来源路线，外部新制网格绑定真实用户选择。 */
 function readModelingRoutes(spec, stage) {
-  if (stage === 'V5' && spec.modelingRoutes === undefined) return new Map();
+  if (stage === 'V3' && spec.modelingRoutes === undefined) return new Map();
   const { models, modelingRoutes } = spec;
   insist(Array.isArray(modelingRoutes) && modelingRoutes.length === models.length, '模型规格 modelingRoutes 必须逐件登记制作路线');
   identifiers(modelingRoutes.map((item) => item?.assetId), '模型制作路线 assetId');
@@ -272,7 +294,7 @@ function readModelingRoutes(spec, stage) {
   return new Map(modelingRoutes.map(({ assetId, route }) => [assetId, route]));
 }
 
-/** V4 核对交付来源，Meshy 网格用 Blender 修整时仍沿用原始生成记录。 */
+/** ASSETS 核对交付来源，Meshy 网格用 Blender 修整时仍沿用原始生成记录。 */
 function assertModelingRouteEvidence(repo, work, route, asset) {
   const { assetId, sourceKind } = asset;
   const matches = {
@@ -293,7 +315,7 @@ function assertModelingRouteEvidence(repo, work, route, asset) {
   }
 }
 
-/** 冻结规格的模型身份同时供 V4 普通计划、首件及正式验收使用。 */
+/** 冻结规格的模型身份同时供 ASSETS 普通计划、首件及正式验收使用。 */
 function readWorld3DModelSpec(repo, work, contract) {
   const spec = frozenJson(repo, contract.modelSpecRef, '模型规格', work);
   identity(spec, work, '模型规格');
@@ -302,9 +324,9 @@ function readWorld3DModelSpec(repo, work, contract) {
   return spec;
 }
 
-/** 普通 V4 计划也必须核对逐件路线，空间和工程证据由正式阶段核验。 */
+/** 普通 ASSETS 计划也必须核对逐件路线，空间和工程证据由正式阶段核验。 */
 export function validateWorld3DModelingRoutes(repo, work, contract) {
-  readModelingRoutes(readWorld3DModelSpec(repo, work, contract), 'V4');
+  readModelingRoutes(readWorld3DModelSpec(repo, work, contract), 'ASSETS');
 }
 
 /** 确定模型清单、物理尺寸和局部连接接口，作为实际资产替换依据。 */
@@ -362,7 +384,7 @@ function validateWorld3DModelInContext(repo, work, asset) {
   identity(consumer, work, `${id} 消费者证据`);
   insist(consumer.assetId === id && consumer.status === 'PASS', `${id} 消费记录身份或状态错误`);
   text(consumer.nodeId, `${id}.nodeId`);
-  withWorld3DFileSnapshots(repo, work, { stages: ['V4'] }, () => world3dFile(repo, consumer.sceneRef, `${id} 消费场景`, work));
+  withWorld3DFileSnapshots(repo, work, { stages: ['ASSETS'] }, () => world3dFile(repo, consumer.sceneRef, `${id} 消费场景`, work));
   withLiveWorld3DFiles(() => world3dFile(repo, consumer.outputRef, `${id} 消费模型`, work));
   insist(sameRef(repo, consumer.outputRef, output), `${id} 消费记录未绑定当前模型`);
   return { source, output, consumer };
@@ -371,21 +393,17 @@ function validateWorld3DModelInContext(repo, work, asset) {
 /** 在已确认空间内验证代表模块、实际导入及试接记录。 */
 function sampleRecord(repo, work, contract, models, assets, root) {
   const sample = frozenJson(repo, contract.sampleRef, '高风险模型首件', work);
-  const legacy = contract.productionRisk === undefined;
-  const producerWorkItemId = legacy ? work.workItemId : text(sample.workItemId, '高风险模型首件.workItemId');
+  const producerWorkItemId = text(sample.workItemId, '高风险模型首件.workItemId');
   identity(sample, { ...work, workItemId: producerWorkItemId }, '高风险模型首件');
   insist(sample.phase === 'sample', '高风险模型首件阶段错误');
-  // 原流程已有冻结的运行与模型绑定。新产生的首件还要同执行计划和风险范围逐项绑定。
-  const sampleRoot = legacy ? root : text(sample.evidenceRoot, '高风险模型首件.evidenceRoot');
-  if (!legacy) {
-    insist(sample.kind === 'production-sample', '高风险模型首件记录类型错误');
-    insist(sameRef(repo, sample.basisRef, contract.modelSpecRef), '高风险模型首件未绑定当前模型规格');
-    identifiers(sample.scopeIds, '高风险模型首件.scopeIds');
-    insist(models.every((model) => sample.scopeIds.includes(model.assetId)), '高风险模型首件未覆盖本批模型');
-  }
-  if (producerWorkItemId === work.workItemId) insist(fileIdentityKey(repo, sampleRoot) === fileIdentityKey(repo, root), '当前首件证据根与 V4 不一致');
+  // 高风险首件须能逐项追溯到当前规格和实际模型范围。
+  const sampleRoot = text(sample.evidenceRoot, '高风险模型首件.evidenceRoot');
+  insist(sample.kind === 'production-sample', '高风险模型首件记录类型错误');
+  insist(sameRef(repo, sample.basisRef, contract.modelSpecRef), '高风险模型首件未绑定当前模型规格');
+  identifiers(sample.scopeIds, '高风险模型首件.scopeIds');
+  insist(models.every((model) => sample.scopeIds.includes(model.assetId)), '高风险模型首件未覆盖本批模型');
+  if (producerWorkItemId === work.workItemId) insist(fileIdentityKey(repo, sampleRoot) === fileIdentityKey(repo, root), '当前首件证据根与 ASSETS 不一致');
   withinEvidenceRoot(repo, contract.sampleRef.path, sampleRoot, '高风险模型首件');
-  if (legacy && sample.sourceWorkItemRef !== undefined && world3DModelReuse(repo, work)) return;
   const asset = assets.find((item) => item.assetType === 'model' && item.assetId === sample.assetId);
   insist(asset && models.some((item) => item.assetId === sample.assetId), '代表模块不属于当前模型规格与验收清单');
   world3dFile(repo, sample.sceneRef, '代表模块场景', work);
@@ -397,10 +415,8 @@ function sampleRecord(repo, work, contract, models, assets, root) {
   insist(sample.outputs.some((ref) => sameRef(repo, ref, { path: asset.output, sha256: asset.outputSha256 })), '代表模块未绑定已验收模型产物');
   const consumer = validateWorld3DModel(repo, work, asset).consumer;
   insist(sameRef(repo, consumer.sceneRef, sample.sceneRef), '代表模块消费者未绑定试接场景');
-  if (!legacy) {
-    const bindings = Array.isArray(runtime.modelBindings) ? runtime.modelBindings.filter((item) => item?.assetId === sample.assetId) : [];
-    insist(bindings.length === 1 && bindings[0].nodeId === consumer.nodeId && sameRef(repo, bindings[0].outputRef, consumer.outputRef), '首件运行未绑定已验收的模型输出和消费节点');
-  }
+  const bindings = Array.isArray(runtime.modelBindings) ? runtime.modelBindings.filter((item) => item?.assetId === sample.assetId) : [];
+  insist(bindings.length === 1 && bindings[0].nodeId === consumer.nodeId && sameRef(repo, bindings[0].outputRef, consumer.outputRef), '首件运行未绑定已验收的模型输出和消费节点');
   return runtime;
 }
 
@@ -425,14 +441,7 @@ function validateWorld3DUpstream(repo, work, contract, stage) {
   const spatial = spatialSpec(repo, work, contract);
   if (stage === 'V2' && isWorldHudReturn(work) && work.visual.modelProductionBasisRef) assertWorld3DSpaceForHudReturn(repo, work, contract);
   const root = spatialEvidenceRoot(repo, work, contract, stage);
-  // 组件试验和灰模运行都必须能追溯到本次 V1，不允许用规格或审批记录代替原始观测。
-  if (spatial.componentCheckRef !== undefined) {
-    rawEvidence(repo, spatial.componentCheckRef, '空间规格.componentCheckRef', work, root,
-      [contract.spatialSpecRef, contract.blockoutRef, contract.blockoutRunRef, work.visual.domainEvidenceRef]);
-  }
-  if (contract.blockoutRunRef) {
-    runRecord(repo, work, contract.blockoutRunRef, 'blockout', contract.blockoutRef, root, [contract.spatialSpecRef]);
-  }
+  assertSpatialEvidence(repo, work, contract, spatial, root);
   if (STAGES.indexOf(stage) >= 1) {
     // 空间工作项和全局方向须消费同一份冻结依据，防止选定方向被其他文件悄然替换。
     const baseline = frozenJson(repo, work.globalVisualBaselineRef, '全局方向基线', work);
@@ -452,23 +461,23 @@ function validateWorld3DUpstream(repo, work, contract, stage) {
   return { spatial, models: spec.models, modelingRoutes: readModelingRoutes(spec, stage) };
 }
 
-/** V4 规划沿用 V3 世界依据，资源完成前也能区分本批模型风险。 */
+/** ASSETS 规划沿用 LAYOUT 世界依据，资源完成前也能区分本批模型风险。 */
 export function validateWorld3DProductionBasis(repo, work) {
   return withWorld3DFileSnapshots(repo, work, {}, () => validateWorld3DProductionBasisInContext(repo, work));
 }
 
 /** 在已绑定的 V1 灰模版本内检查当前样本生产依据。 */
 function validateWorld3DProductionBasisInContext(repo, work) {
-  insist(work.visual?.stage === 'V4', '模型样本准备需要 V4 工作项');
+  insist(work.visual?.stage === 'ASSETS', '模型样本准备需要 ASSETS 工作项');
   const contract = readWorld3DProductionEnvelope(repo, work);
-  insist(['V3', 'V4'].includes(contract.stage), '模型样本须引用当前 V3 或 V4 封套');
+  insist(['LAYOUT', 'ASSETS'].includes(contract.stage), '模型样本须引用当前 LAYOUT 或 ASSETS 封套');
   assertWorld3DModelProductionBasis(repo, work, contract);
   if (contract.modelReuseRef !== undefined) world3dFile(repo, contract.modelReuseRef, '模型复用来源', work);
   for (const field of ['spatialSpecRef', 'blockoutRef', 'blockoutRunRef', 'reviewRef', 'spaceApprovalRef', 'directionRef', 'directionApprovalRef', 'functionBaselineRef', 'modelSpecRef']) {
     if (['blockoutRef', 'blockoutRunRef'].includes(field) && contract[field] === undefined) continue;
     world3dFile(repo, contract[field], `场景领域合同.${field}`, work);
   }
-  const { models } = validateWorld3DUpstream(repo, work, contract, 'V3');
+  const { models } = validateWorld3DUpstream(repo, work, contract, 'LAYOUT');
   return { contract, models };
 }
 
@@ -483,9 +492,9 @@ function validateWorld3DStageInContext(repo, work, stage, { validateEvidence, va
   const { models, modelingRoutes } = validateWorld3DUpstream(repo, work, contract, stage);
   let assets;
   if (STAGES.indexOf(stage) >= 3) {
-    if (contract.productionRisk !== undefined) assertWorld3DModelProductionBasis(repo, work, contract);
+    assertWorld3DModelProductionBasis(repo, work, contract);
     insist(typeof validateEvidence === 'function' && typeof validateAssetReview === 'function', '必须执行当前工程证据与资源评审');
-    validateEvidence(repo, work, { requireEngineering: true, requireVisual: stage === 'V5' });
+    validateEvidence(repo, work, { requireEngineering: true, requireVisual: stage === 'V3' });
     const reviewed = validateAssetReview(repo, work);
     insist(reviewed && Array.isArray(reviewed.assets), '缺少实际资源评审');
     const { root, review } = modelEvidenceRoot(repo, work);
@@ -505,11 +514,11 @@ function validateWorld3DStageInContext(repo, work, stage, { validateEvidence, va
       }
     }
     if (contract.sampleRef !== undefined) {
-      if (stage === 'V5' || (isWorldHudReturn(work) && work.visual.modelBaselineRef)) withWorld3DFileSnapshots(repo, work, { stages: ['V4'] }, () => sampleRecord(repo, work, contract, models, assets, root));
+      if (stage === 'V3' || (isWorldHudReturn(work) && work.visual.modelBaselineRef)) withWorld3DFileSnapshots(repo, work, { stages: ['ASSETS'] }, () => sampleRecord(repo, work, contract, models, assets, root));
       else sampleRecord(repo, work, contract, models, assets, root);
     }
   }
-  if (stage === 'V5') {
+  if (stage === 'V3') {
     return withLiveWorld3DFiles(() => validateFormalWorld3D(repo, work, contract, models, assets));
   }
   return contract;
@@ -530,7 +539,7 @@ function validateFormalWorld3D(repo, work, contract, models, assets) {
     insist(sameRef(repo, matches[0].outputRef, { path: asset.output, sha256: asset.outputSha256 }), `${model.assetId} 正式场景模型版本错绑`);
   }
   approval(repo, work, contract.displayApprovalRef, {
-    stage: 'V5', purpose: 'runtime-acceptance', subjectRef: contract.formalSceneRef,
+    stage: 'V3', purpose: 'runtime-acceptance', subjectRef: contract.formalSceneRef,
     basisRefs: [contract.formalRunRef, work.assetReviewRef],
   });
   return contract;
@@ -563,10 +572,10 @@ export function freezeWorld3DModuleSpace(repo, work) {
 /** 返回冻结的空间覆盖身份；调用方仍须先校验该阶段的完整人工与工程证据。 */
 export function world3dScopeIds(repo, work) {
   const contract = readWorld3DProductionEnvelope(repo, work);
-  const current = STAGES.indexOf(work.visual.stage);
+  const current = STAGES.indexOf(work.visual.stage === 'V4' ? 'V3' : work.visual.stage);
   const previous = STAGES.indexOf(contract.stage);
   // 阶段刚推进时仍引用上一阶段封套；不能用未来或过旧封套冒充当前范围。
-  insist(current >= 0 && (previous === current || previous === current - 1), '场景范围封套阶段错绑');
+  insist(current >= 0 && (previous === current || previous === current - 1 || (work.productionGroupsRef && previous >= 0 && previous <= current)), '场景范围封套阶段错绑');
   spatialSpec(repo, work, contract);
   return [...contract.scopeIds];
 }

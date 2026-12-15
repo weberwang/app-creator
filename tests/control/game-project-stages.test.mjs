@@ -339,6 +339,24 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const module = passed(call('init', ...sceneArgs, '--production-scope', scopePath, '--production-batch', 'first')).metadata.workItemPath;
   const scene = loadWork(repo, module);
   assert.equal(scene.gameMount, 'content');
+  assert.equal(scene.visual.levelAssemblyRequired, true);
+  // 独立 HUD 使用同一游戏架构，无需再为计数器设计一个二维世界和一套关卡。
+  const hudScope = write(repo, 'docs/hud-production.json', {
+    schemaVersion: '1.0', scopeId: 'counters', projectId: base.projectId, stack: base.stack,
+    objects: [{ objectId: 'score', workItemType: 'SCENE', targetIds: ['count'] }],
+    states: [{ stateId: 'active', objectId: 'score', description: '显示数量' }],
+    steps: [{ stepId: 'gain', objectIds: ['score'], stateIds: ['active'], precondition: '已进场', action: '拾取', expectedResult: '数量增加', caseId: 'gain' }],
+    transitions: [], batches: [{ batchId: 'counter', objectIds: ['score'], stepIds: ['gain'], transitionIds: [] }],
+  }).path;
+  const hudArgs = ['--stack', 'phaser', '--type', 'SCENE', '--id', 'score', '--objective', '采矿计数器',
+    '--mount-layer', 'hud', '--production-scope', hudScope, '--production-batch', 'counter'];
+  assert.match(call('init', ...hudArgs, '--design-route', 'world-2d').stderr, /独立 HUD.*game-ui/);
+  const counter = passed(call('init', ...hudArgs));
+  const overlay = loadWork(repo, counter.metadata.workItemPath);
+  assert.equal(overlay.gameMount, 'hud');
+  assert.equal(overlay.visual.designRoute, 'game-ui');
+  assert.equal(overlay.visual.levelAssemblyRequired, undefined);
+  assert.doesNotMatch(counter.next.join(' '), /场景／关卡设计/);
   assert.match(call('visual-stage', '--work-item', module, '--to', 'V2').stderr, /阶段 4 基础工程/);
   const facts = write(repo, 'docs/scene-facts.json', { gateAssessments: {
     F0: { status: 'PASS', reason: '首批范围已确认' }, F1: { status: 'PASS', reason: '已核对入口和批次' },
@@ -346,6 +364,10 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   passed(call('reassess', '--work-item', module, '--spec', facts.path));
   for (const state of ['BASELINE', 'PROPOSAL']) passed(call('transition', '--work-item', module, '--to', state));
   const { item } = await createModuleDiagramFixture(repo, 'docs/scene');
+  const proposal = loadWork(repo, module);
+  proposal.visual.modulePlanRef = write(repo, 'docs/level.json', { purpose: '首批采矿场景' });
+  item.artifacts.push(proposal.visual.modulePlanRef);
+  write(repo, module, proposal);
   const scenePlan = write(repo, 'docs/scene-plan.json', { schemaVersion: '1.0', stage: 'V1', kind: 'module-plan',
     workItemId: scene.workItemId, reviewId: 'level', title: '首批采矿场景', mode: 'all', items: [item] });
   /** 同一份 V1 正式稿应在工程完成后才能送审。 */
@@ -465,7 +487,7 @@ test('E02 未绑定模板的游戏沿用原生结构，绑定后须提供固定�
 });
 
 /** Roblox 的保存模板和玩家实例有不同的根，层名一致仍须核对实际宿主。 */
-test('E02 Roblox V5 拒绝 StarterGui 模板路径，只接受玩家实例挂载', (t) => {
+test('E02 Roblox V4 拒绝 StarterGui 模板路径，只接受玩家实例挂载', (t) => {
   const { repo } = fixture(t);
   const work = { workItemId: 'hud', stack: 'roblox', gameMount: 'hud', visual: { objectId: 'score' } };
   const path = 'evidence/mount.json';
@@ -480,7 +502,7 @@ test('E02 Roblox V5 拒绝 StarterGui 模板路径，只接受玩家实例挂载
   assert.doesNotThrow(() => assertGameMount(repo, work, evidence));
 });
 
-test('V5 回读须匹配冻结挂载层和实际宿主', (t) => {
+test('V4 回读须匹配冻结挂载层和实际宿主', (t) => {
   const { repo } = fixture(t);
   const work = { workItemId: 'hud', stack: 'phaser', gameMount: 'hud', visual: { objectId: 'hud-display' } };
   const report = { schemaVersion: '1.0', workItemId: 'hud', stack: 'phaser', hostId: 'hud-display',

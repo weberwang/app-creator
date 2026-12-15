@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
+import { PRODUCT_REVIEW_TITLES } from './product-spec-review.mjs';
 import { workshopMarkdownLinks } from './app-workshop-markdown.mjs';
 import { drawioContentHash } from './drawio-preview.mjs';
 import { repoPath, requireFile, WorkflowError } from './io.mjs';
 
-/** 流程图与技术设计图各跟随现有产品或技术方案审阅。 */
+/** 立项构想没有 kind。各组只解析本次送审原文，独立图件与原卡共用一次决定。 */
 const titles = new Map([
-  ['gdd-game-loop', '游戏循环图'], ['prd-user-journey', '用户流程图'], ['technical-plan', '技术设计图'],
+  [undefined, '立项构想图'], ['critical-decisions', '关键决定图'], ['monetization', '盈利方案图'],
+  ['core-loop', '核心循环试玩图'], ['technical-plan', '技术设计图'],
+  ...Object.entries(PRODUCT_REVIEW_TITLES).map(([kind, title]) => [kind, title + '图']),
+  ['gdd-game-loop', '游戏循环图'], ['prd-user-journey', '用户流程图'],
 ]);
 const sourceLabel = '审阅图源文件';
 const previewLabel = '审阅图预览';
@@ -53,6 +57,7 @@ export function readProjectReviewDiagram(repo, documentPath, text, kind) {
   const sources = links.filter(({ label }) => label === sourceLabel);
   const previews = links.filter(({ label }) => label === previewLabel);
   if (!sources.length && !previews.length) return;
+  if (!documentPath) throw new WorkflowError('内联稿由工坊直接生成图解；登记独立审阅图请使用项目内的 Markdown 文件');
   if (sources.length !== 1 || previews.length !== 1) {
     throw new WorkflowError('审阅图须各登记一个「审阅图源文件」与「审阅图预览」链接');
   }

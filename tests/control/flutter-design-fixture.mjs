@@ -1,4 +1,4 @@
-import { formalIntegrationFixture } from './v4-formal-integration-fixture.mjs';
+import { formalIntegrationFixture } from './asset-formal-integration-fixture.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -69,10 +69,10 @@ export function attachFlutterDesignFixture(repo, work, doc) {
     implementation.requirements.size.value = { ...condition.viewport }; implementation.requirements.structure.value.children = [element.id];
     plan.elements.push(element, root); plan.implementations[0].designItemIds.push(element.id); plan.implementations.push(implementation);
   }
-  // 原始 V3 复用计划保持身份；仅在测试确有继承确认时沿用来源冻结计划。
-  const inherited = work.visual.reuse?.inheritedReviews?.includes('V3Decomposition');
+  // 原始 LAYOUT 复用计划保持身份；仅在测试确有继承确认时沿用来源冻结计划。
+  const inherited = work.visual.reuse?.inheritedReviews?.includes('LAYOUTDecomposition');
   if (inherited) {
-    const review = JSON.parse(readFileSync(join(repo, work.visual.reviews.V3Decomposition.path), 'utf8'));
+    const review = JSON.parse(readFileSync(join(repo, work.visual.reviews.LAYOUTDecomposition.path), 'utf8'));
     if (review.designReconstructionRef) {
       Object.assign(plan, JSON.parse(readFileSync(join(repo, review.designReconstructionRef.path), 'utf8')));
       doc.designReconstructionRef = review.designReconstructionRef;
@@ -90,9 +90,9 @@ export function attachFlutterDesignFixture(repo, work, doc) {
       scope, referenceTarget: doc.referenceTarget, designReconstructionRef: doc.designReconstructionRef, ...extra,
     });
   }
-  review('V3Decomposition', 'V3', 'decomposition');
-  review('V3Layout', 'V3', 'layout', { layoutSpecRef: doc.layoutSpecRef, decompositionReviewRef: work.visual.reviews.V3Decomposition });
-  if (doc.visualStage === 'V3') return { plan, review };
+  review('LAYOUTDecomposition', 'LAYOUT', 'decomposition');
+  review('LAYOUTLayout', 'LAYOUT', 'layout', { layoutSpecRef: doc.layoutSpecRef, decompositionReviewRef: work.visual.reviews.LAYOUTDecomposition });
+  if (doc.visualStage === 'LAYOUT') return { plan, review };
   const reports = plan.implementations.map((implementation) => {
     const report = { ...identity, implementationId: implementation.id, designReconstructionRef: doc.designReconstructionRef,
       sourceRefs: [...new Set(implementation.consumers.map((item) => item.sourcePath))].map((path) => writeDesignFixture(repo, path, '// 合成协议夹具\nclass Heading {}\n')),
@@ -103,11 +103,11 @@ export function attachFlutterDesignFixture(repo, work, doc) {
     return { report, ref: writeDesignFixture(repo, `${base}/${implementation.id}-report.json`, report) };
   });
   doc.implementationEvidenceRefs = reports.map((item) => item.ref);
-  review('V4', 'V4', 'imported-assets');
+  review('ASSETS', 'ASSETS', 'imported-assets');
   const oldAsset = work.assetReviewRef && existsSync(join(repo, work.assetReviewRef.path)) ? JSON.parse(readFileSync(join(repo, work.assetReviewRef.path), 'utf8')) : {};
-  const asset = { schemaVersion: '1.0', workItemId: work.workItemId, stack: 'flutter', visualStage: 'V4', candidateId: work.visual.candidateId,
+  const asset = { schemaVersion: '1.0', workItemId: work.workItemId, stack: 'flutter', visualStage: 'ASSETS', candidateId: work.visual.candidateId,
     technicalStatus: 'PASS', humanStatus: 'PASS', ...oldAsset,
-    userMessageRef: JSON.parse(readFileSync(join(repo, work.visual.reviews.V4.path), 'utf8')).userMessageRef,
+    userMessageRef: JSON.parse(readFileSync(join(repo, work.visual.reviews.ASSETS.path), 'utf8')).userMessageRef,
     assets: plan.implementations.map((item, index) => ({ assetId: item.id, assetType: 'native-component', output: item.consumers[0].sourcePath,
       componentEvidenceRef: reports[index].ref.path, implementationEvidenceRef: reports[index].ref, designItemIds: item.designItemIds, consumerIds: item.consumers.map((consumer) => consumer.id) })),
   };
@@ -123,9 +123,9 @@ export function attachFlutterDesignFixture(repo, work, doc) {
     designReconstructionRef: doc.designReconstructionRef, runId: 'synthetic-v4', entries: textEntries,
     formalIntegration: formalIntegrationFixture(repo, asset.assets[0].output, asset.assets),
   });
-  work.assetReviewRef = writeDesignFixture(repo, work.assetReviewRef?.path ?? `${base}/assets.json`, asset);
-  review('V4', 'V4', 'imported-assets', { assetReviewRef: work.assetReviewRef });
-  if (doc.visualStage === 'V5') {
+  work.assetReviewRef = writeDesignFixture(repo, work.assetReviewRef?.path ?? `${base}/registered-assets.json`, asset);
+  review('ASSETS', 'ASSETS', 'imported-assets', { assetReviewRef: work.assetReviewRef });
+  if (doc.visualStage === 'V3') {
     const comparison = { ...identity, designReconstructionRef: doc.designReconstructionRef, implementationEvidenceRefs: doc.implementationEvidenceRefs,
       cases: plan.conditions.map((conditions) => {
         const runtimeRef = writeDesignFixture(repo, `${base}/runtime-${conditions.id}.png`, encodePngRgba(conditions.viewport.width, conditions.viewport.height, Buffer.alloc(conditions.viewport.width * conditions.viewport.height * 4)));
@@ -149,7 +149,7 @@ export function attachFlutterDesignFixture(repo, work, doc) {
       }),
     };
     doc.comparisonRef = writeDesignFixture(repo, `${base}/comparison.json`, comparison);
-    review('V5', 'V5', 'runtime-acceptance', { comparisonRef: doc.comparisonRef });
+    review('V3', 'V3', 'runtime-acceptance', { comparisonRef: doc.comparisonRef });
   }
   return { plan, reports, asset, review };
 }

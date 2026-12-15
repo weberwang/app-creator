@@ -51,8 +51,8 @@ export function validateNativeTextEvidence(node, read, route, options) {
   const reports = entries.filter((item) => object(item) && text(item.path) && /^[a-f0-9]{64}$/.test(item.sha256 ?? ''));
   if (reports.length !== 1) return ['原生文字读数必须唯一引用含 path 与 sha256 的运行 JSON'];
   // 试装与正式运行各用当前阶段冻结的报告，避免旧批次借用当前证据。
-  if (!equal(reports[0], identity.runtimeEvidenceRef)) return [identity.visualStage === "V4"
-    ? "原生文字试装 JSON 未绑定当前 V4 资源评审的 textRestorationRef"
+  if (!equal(reports[0], identity.runtimeEvidenceRef)) return [identity.visualStage === "ASSETS"
+    ? "原生文字试装 JSON 未绑定当前 ASSETS 资源评审的 textRestorationRef"
     : "原生文字运行 JSON 未绑定当前目标的 runtime-layout 证据"];
   try {
     const root = realpathSync(options.textReadbackProjectRoot ?? options.projectRoot);
@@ -66,8 +66,8 @@ export function validateNativeTextEvidence(node, read, route, options) {
     const report = JSON.parse(bytes.toString('utf8'));
     if (report.schemaVersion !== 'web-native-text-readback/1.0' || report.measurementSource !== 'runtime-component'
       || !text(report.runId) || !Array.isArray(report.nodes)) throw new Error('运行 JSON 缺少原生采集来源、runId 或节点');
-    if (identity.visualStage !== "V4" && (report.visualStage === "V4" || report.runId === options.textTrialRunId)) {
-      throw new Error("V4 试装读数不能作为 V5 正式运行证据");
+    if (identity.visualStage !== "ASSETS" && (report.visualStage === "ASSETS" || report.runId === options.textTrialRunId)) {
+      throw new Error("ASSETS 试装读数不能作为 V3 正式运行证据");
     }
     for (const [key, expected] of Object.entries(identity)) {
       if (key !== 'runtimeEvidenceRef' && !equal(report[key], expected)) throw new Error(`运行 JSON 的 ${key} 未绑定当前目标`);
@@ -274,7 +274,7 @@ function expectedContent(node, read, errors) {
   return item.expected_content;
 }
 
-/** 检查 V5 三栈共用目标与实际事实；返回错误供调用者附加场景上下文。 */
+/** 检查 V3 三栈共用目标与实际事实；返回错误供调用者附加场景上下文。 */
 export function validateTextFidelity({ node, raw, read, route, region, toleranceDefinitions, actualBounds, actualGlyphBounds, actualBaseline, approvedTextTrial }) {
   const errors = [];
   if (read("actual_visible") !== true) errors.push("actual_visible 必须为 true，确认稿文字须在当前运行状态实际可见");

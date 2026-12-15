@@ -1,4 +1,4 @@
-/** Unity 场景与显示层 V2–V5 视觉阶段的人工作业确认合同。 */
+/** Unity 场景与显示层 V1 和 V4 视觉阶段的人工作业确认合同。 */
 
 import { VISUAL_STAGES } from './visible-contract.mjs';
 import { isValidIsoTimestamp } from './timestamp-contract.mjs';
@@ -6,8 +6,8 @@ import { isValidIsoTimestamp } from './timestamp-contract.mjs';
 export { VISUAL_STAGES };
 
 const VISIBLE_TYPES = new Set(['SCENE', 'DISPLAY_LAYER']);
-const REVIEW_STAGES = Object.freeze(['V2', 'V3', 'V4', 'V5']);
-const REVIEW_FIELDS = new Set(['stage', 'confirmation', 'decompositionConfirmation', 'layoutConfirmation']);
+const REVIEW_STAGES = Object.freeze(['V1', 'V4']);
+const REVIEW_FIELDS = new Set(['stage', 'confirmation']);
 const CONFIRMATION_FIELDS = new Set([
   'workItemId', 'stage', 'confirmedBy', 'confirmedAt', 'userMessageRef',
 ]);
@@ -51,24 +51,10 @@ export function validateStageReviewsShape(work) {
       continue;
     }
     for (const key of Object.keys(review)) if (!REVIEW_FIELDS.has(key)) errors.push(`${label} 含未声明字段：${key}`);
-    if (!REVIEW_STAGES.includes(review.stage)) errors.push(`${label}.stage 只能是 V2、V3、V4 或 V5`);
+    if (!REVIEW_STAGES.includes(review.stage)) errors.push(`${label}.stage 只能是 V1 或 V4`);
     else if (seenStages.has(review.stage)) errors.push(`Work Item.stageReviews 不能重复阶段：${review.stage}`);
     else seenStages.add(review.stage);
-    if (review.stage === 'V3') {
-      if (review.confirmation !== undefined) errors.push(`${label}.V3 必须分别使用 decompositionConfirmation 和 layoutConfirmation`);
-      const decomposition = review.decompositionConfirmation === undefined
-        ? null
-        : validateConfirmation(review.decompositionConfirmation, `${label}.decompositionConfirmation`, 'V3', errors);
-      const layout = review.layoutConfirmation === undefined
-        ? null
-        : validateConfirmation(review.layoutConfirmation, `${label}.layoutConfirmation`, 'V3', errors);
-      if (decomposition && layout && Date.parse(layout.confirmedAt) < Date.parse(decomposition.confirmedAt)) {
-        errors.push(`${label}.layoutConfirmation 不能早于 decompositionConfirmation`);
-      }
-    } else {
-      if (review.decompositionConfirmation !== undefined || review.layoutConfirmation !== undefined) errors.push(`${label}.${review.stage} 只能使用 confirmation`);
-      if (review.confirmation !== undefined) validateConfirmation(review.confirmation, `${label}.confirmation`, review.stage, errors);
-    }
+    validateConfirmation(review.confirmation, label, review.stage, errors);
   }
   return errors;
 }
@@ -78,44 +64,29 @@ export function stageConfirmationBlockers(work, evidence = null, targetState = w
   if (!VISIBLE_TYPES.has(work.workItemType)) return [];
   const currentStage = work.workItemType === 'SCENE' ? work.scene?.stage : work.displayLayer?.stage;
   const blockers = [];
-  if ((work.globalState === 'COMPLETE' || targetState === 'COMPLETE') && currentStage !== 'V5') {
-    blockers.push({ code: 'STAGE_COMPLETE_REQUIRES_V5', message: '可见 Work Item 必须到达 V5 并完成全部阶段确认后才能 COMPLETE', next: '推进到 V5 并完成逐阶段人工确认' });
+  if ((work.globalState === 'COMPLETE' || targetState === 'COMPLETE') && currentStage !== 'V4') {
+    blockers.push({ code: 'STAGE_COMPLETE_REQUIRES_V4', message: '可见 Work Item 必须到达 V4 并完成全部阶段确认后才能 COMPLETE', next: '在 V4 确认最终交付' });
   }
-  // V1 功能验证不强制视觉人工确认。
-  if (!REVIEW_STAGES.includes(currentStage)) return blockers;
+  // 生产和实现自动推进，使用 V1 已确认的方案。
   const currentStatus = work.workItemType === 'SCENE' ? work.scene?.status : work.displayLayer?.status;
   const currentNeedsConfirmation = currentStatus === 'PASS'
     || evidence?.verdict === 'PASS' && evidence?.visualStage === currentStage
     || ['PASSED', 'INTEGRATING', 'COMPLETE'].includes(work.globalState)
     || ['PASSED', 'INTEGRATING', 'COMPLETE'].includes(targetState);
   const reviews = new Map((work.stageReviews ?? []).map((review) => [review.stage, review]));
-  const currentReviewIndex = REVIEW_STAGES.indexOf(currentStage);
-  const lastRequiredIndex = currentNeedsConfirmation ? currentReviewIndex : currentReviewIndex - 1;
-  for (let index = 0; index <= lastRequiredIndex; index += 1) {
-    const stage = REVIEW_STAGES[index];
-    const review = reviews.get(stage);
-    const fields = stage === 'V3'
-      ? [['decompositionConfirmation', 'V3 拆解'], ['layoutConfirmation', 'V3 布局']]
-      : [['confirmation', stage]];
-    for (const [field, confirmationLabel] of fields) {
-      const confirmation = review?.[field];
-      if (!isRecord(confirmation)) {
-        blockers.push({ code: 'STAGE_CONFIRMATION_PENDING', message: `等待 ${confirmationLabel} 人工确认`, next: `由编排者根据用户确认更新 ${stage} 的 stageReviews 后重新 check` });
-        continue;
-      }
-      const bindingsMatch = confirmation.workItemId === work.workItemId && confirmation.stage === stage;
-      if (!bindingsMatch) {
-        blockers.push({ code: 'STAGE_CONFIRMATION_STALE', message: `${confirmationLabel} 人工确认与当前 Work Item 或阶段不匹配`, next: `由原确认人确认当前 ${confirmationLabel}，或记录对应阶段的用户确认` });
-      }
+  const required = currentStage === 'V1' && !currentNeedsConfirmation ? [] : ['V1'];
+  if (currentStage === 'V4' && currentNeedsConfirmation) required.push('V4');
+  for (const stage of required) {
+    const confirmation = reviews.get(stage)?.confirmation;
+    if (!isRecord(confirmation)) {
+      blockers.push({ code: 'STAGE_CONFIRMATION_PENDING', message: stage + ' 等待人工确认', next: '登记当前版本对应的真实用户决定' });
+      continue;
     }
-    if (stage === 'V3') {
-      const decomposition = review?.decompositionConfirmation;
-      const layout = review?.layoutConfirmation;
-      if (isRecord(decomposition) && isRecord(layout)
-        && isValidIsoTimestamp(decomposition.confirmedAt) && isValidIsoTimestamp(layout.confirmedAt)
-        && Date.parse(layout.confirmedAt) < Date.parse(decomposition.confirmedAt)) {
-        blockers.push({ code: 'STAGE_CONFIRMATION_ORDER_INVALID', message: 'V3 布局确认不得早于拆解确认', next: '在拆解确认之后重新取得布局确认并更新 V3 记录' });
-      }
+    // 迁移入口独立复查确认形状，不能只验证 workItemId 后信任自报状态。
+    const errors = [];
+    validateConfirmation(confirmation, stage, stage, errors);
+    if (confirmation.workItemId !== work.workItemId || errors.length) {
+      blockers.push({ code: 'STAGE_CONFIRMATION_STALE', message: stage + ' 确认缺失或错绑', next: '核对当前工作项和阶段' });
     }
   }
   return blockers;

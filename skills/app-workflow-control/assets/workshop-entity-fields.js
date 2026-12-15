@@ -21,6 +21,7 @@ function workshopEntityHasFieldDraft(entity, drafts) {
 
 /** 各阶段共用属性表及表外的新增、删除入口，保存方式由宿主注入。 */
 function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}) {
+  const visual = document.getElementById('entity-visual');
   const description = document.getElementById('entity-description');
   const table = document.getElementById('entity-field-table');
   const rows = document.getElementById('fields');
@@ -35,6 +36,7 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
   const revert = document.getElementById('entity-revert');
   const note = document.getElementById('entity-change-note');
   const planSection = document.getElementById('entity-deletion-plan');
+  const impactVisual = document.getElementById('entity-impact-visual');
   const additionDrafts = new Map();
   const deletionDrafts = new Map();
   let current;
@@ -90,6 +92,8 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
 
   /** 每个版本默认保留全部功能，跨标签切换只保留当前计划的勾选。 */
   function renderDeletionPlan(entity, pending, busy, frozen) {
+    impactVisual.hidden = true;
+    impactVisual.replaceChildren();
     planSection.replaceChildren();
     planSection.hidden = !deletionPlans || pending?.operation !== 'delete';
     if (planSection.hidden) return;
@@ -101,6 +105,16 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
       planSection.append(notice);
       return;
     }
+    // 只绘制当前有效计划的影响，勾选和提交仍以版本绑定的原清单为准。
+    const impacts = Array.isArray(plan.impacts) ? plan.impacts : [];
+    if (impacts.length || plan.noImpactReason) {
+      window.workshopReviewVisual?.render(impactVisual, {
+        title: entity.name || entity.key, kind: '删除影响', text: plan.noImpactReason,
+        items: impacts.map((impact) => ({
+          title: impact.function, description: impact.takeover, children: [impact.design, impact.acceptance],
+        })),
+      });
+    }
     const approved = Boolean(plan.approval);
     notice.textContent = approved ? '删除影响计划已确认，等待执行回写。'
       : '请核对删除影响。默认保留所有功能，只有主动勾选才会取消对应功能。';
@@ -109,17 +123,21 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
     if (!deletionDrafts.has(draftKey)) deletionDrafts.set(draftKey, new Set());
     const selected = deletionDrafts.get(draftKey);
     if (plan.noImpactReason) {
-      const reason = document.createElement('p');
+      const reason = document.createElement('div');
       reason.textContent = `无影响说明：${plan.noImpactReason}`;
+      window.workshopReviewVisual?.compact(reason, '查看无影响说明');
       planSection.append(reason);
     }
     const list = document.createElement('ul');
-    for (const impact of Array.isArray(plan.impacts) ? plan.impacts : []) {
+    for (const impact of impacts) {
       const item = document.createElement('li');
       for (const [label, value] of [['功能', impact.function], ['影响设计', impact.design],
         ['影响验收', impact.acceptance], ['接手方式', impact.takeover]]) {
-        const text = document.createElement('p');
+        const text = document.createElement('div');
+        text.className = 'field-note';
         text.textContent = `${label}：${value || '未说明'}`;
+        // 勾选会取消功能，功能名称和复选框必须始终可见。
+        if (label !== '功能') window.workshopReviewVisual?.compact(text, '查看' + label);
         item.append(text);
       }
       const label = document.createElement('label');
@@ -137,7 +155,7 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
       item.append(label);
       list.append(item);
     }
-    if (plan.impacts?.length) planSection.append(list);
+    if (impacts.length) planSection.append(list);
     if (!approved) {
       const confirm = document.createElement('button');
       confirm.type = 'button';
@@ -171,17 +189,29 @@ function createWorkshopEntityReview(submitAction, { deletionPlans = false } = {}
       addInput.disabled = busy || Boolean(pending);
       saveAddition.disabled = addInput.disabled || !hasAdditionDraft(entity);
       cancelAddition.disabled = busy;
+      // 阶段 3 和单独实体卡共用一份当前定义，未提交草稿不应提前成为图中的事实。
+      const fields = entity?.fields ?? [];
+      visual.hidden = !entity || !window.workshopReviewVisual;
+      if (!visual.hidden) {
+        window.workshopReviewVisual.render(visual, {
+          title: entity.name || entity.key, kind: '数据实体', text: entity.description,
+          items: fields.length ? fields.map((field) => ({
+            title: field.name || field.id, description: [field.type, field.meaning].filter(Boolean).join(' · '),
+          })) : [{ title: '暂无属性', description: entity.description }],
+        });
+      }
       renderWorkshopReviewMarkdown(description, entity?.descriptionHtml, entity?.description || '');
       description.hidden = !entity?.description;
+      if (entity?.description) window.workshopReviewVisual?.compact(description, '查看实体说明');
       remove.hidden = frozen || Boolean(pending);
       revert.hidden = frozen || !pending?.id;
       revert.disabled = busy || frozen;
       note.textContent = pending?.operation === 'delete' ? '实体待删除'
         : pending ? `实体修改待回写：${pending.description || ''}` : '';
       note.hidden = !note.textContent;
+      if (pending?.description) window.workshopReviewVisual?.compact(note, '查看待回写的实体修改');
       renderDeletionPlan(entity, pending, busy, frozen);
       syncDelete({ entity, busy, frozen, fieldDrafts });
-      const fields = entity?.fields ?? [];
       table.hidden = fields.length === 0;
       emptyFields.hidden = fields.length > 0;
       rows.replaceChildren(...fields.map((field) => renderWorkshopEntityFieldRow({
@@ -201,6 +231,7 @@ function renderDetachedFieldRequests(list, entity, busy, frozen, submitAction) {
     const item = document.createElement('li');
     item.textContent = action === 'add' ? `新增属性待回写：${description}`
       : `属性 ${fieldId} ${action === 'delete' ? '删除待回写' : '修改待回写'}`;
+    if (action === 'add') window.workshopReviewVisual?.compact(item, '查看待回写的新增属性');
     if (requestId && !frozen) item.append(fieldButton('撤销', fieldId || '新增请求', busy, () => {
       void submitAction('cancel_request', { requestId });
     }));
@@ -267,6 +298,7 @@ function renderWorkshopEntityFieldRow({
     }));
   } else {
     renderWorkshopReviewMarkdown(meaning, field.meaningHtml, field.meaning || '未填写');
+    window.workshopReviewVisual?.compact(meaning, '查看属性说明');
     if (draft && draft.description !== draft.original) {
       const note = document.createElement('span');
       note.className = 'field-note';
@@ -288,9 +320,10 @@ function renderWorkshopEntityFieldRow({
     }
   }
   if (change) {
-    const note = document.createElement('span');
+    const note = document.createElement('div');
     note.className = 'field-note';
     note.textContent = change.action === 'delete' ? '删除待回写' : `修改待回写：${change.description || ''}`;
+    window.workshopReviewVisual?.compact(note, '查看待回写的属性修改');
     meaning.append(note);
     if (change.requestId && !frozen) group.append(fieldButton('撤销', label, busy, () => {
       void submitAction('cancel_request', { requestId: change.requestId });

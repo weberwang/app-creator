@@ -75,9 +75,9 @@ function formalImageRows(manifest) {
   return selected;
 }
 
-/** V3 到 V5 的新制单图核对实际制作方式，允许按素材选型或继承明确的项目路线。 */
+/** LAYOUT 到 V3 的新制单图核对实际制作方式，允许按素材选型或继承明确的项目路线。 */
 export function assertFormalImageManifestRoute(repo, work, manifest, stage) {
-  if (!['V3', 'V4', 'V5'].includes(stage)) return;
+  if (!['LAYOUT', 'ASSETS', 'V3'].includes(stage)) return;
   const policy = readImageRoutePolicy(repo, work);
   if (!policy) return;
   const methodsByAsset = new Map();

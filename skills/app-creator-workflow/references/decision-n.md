@@ -6,11 +6,11 @@
 
 ## N01 定位最早失效依据
 
-**判定** 根据实际变化追踪需求、全局基线、模块方案和工程证据，确定最早失效的决定及受影响消费者。
+**判定** 任何修改先评估影响。根据实际变化追踪需求、全局基线、模块方案和工程证据，确定最早失效的决定、需要同步修改的消费者与只需复验的路径。
 
 **核对** 记录返工原因、影响范围和依赖，保留与变化无关且仍有效的依据。
 
-例如改变业务规则先检查功能方案和相关消费方，纯实现缺陷从受影响工程路径修复。依据 [返工计划](../../app-workflow-control/scripts/runtime/workflow-return.mjs)。
+例如改变业务规则先检查功能方案和相关消费方，纯实现缺陷从受影响工程路径修复。依据[修改前评估](change-impact.md)和[返工计划](../../app-workflow-control/scripts/runtime/workflow-return.mjs)。
 
 <a id="decision-n02"></a>
 
@@ -20,7 +20,7 @@
 
 **核对** 需求影响 F0 至 F4，恢复到基线、方案或实施分别从 F1、F2 或 F3 起失效，具体视觉与对象影响域按控制器分支核对。
 
-视觉 V1 至 V3、三维 HUD 的 V2 或 V3、功能及具体页面或场景影响域会重算 F2 至 F4。F 与 V 表示不同维度，不能简单按工程层级推断。依据 [返工门禁计算](../../app-workflow-control/scripts/runtime/workflow-return.mjs)。
+视觉 V1、V2、三维 HUD 的 V2、功能及具体页面或场景影响域会重算 F2 至 F4。F 与 V 表示不同维度，不能简单按工程层级推断。依据 [返工门禁计算](../../app-workflow-control/scripts/runtime/workflow-return.mjs)。
 
 <a id="decision-n03"></a>
 

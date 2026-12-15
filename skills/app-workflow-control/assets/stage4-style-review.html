@@ -40,7 +40,7 @@
     .style-image { display: block; width: 100%; aspect-ratio: 1; background-image: var(--style-atlas); background-size: var(--style-atlas-size); background-repeat: no-repeat; }
     .style-name { display: block; font-weight: 650; margin: 7px 2px 0; }
     .style-description { display: block; font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
-    .style-option input:disabled ~ .style-name, .style-option input:disabled ~ .style-description { opacity: .75; }
+    .style-option input:disabled ~ .style-name { opacity: .75; }
     .palette-option { display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
     .palette-option input { position: absolute; opacity: 0; }
     .palette-frame { border: 2px solid transparent; border-radius: 9px; overflow: hidden; }
@@ -63,20 +63,13 @@
     .presentation-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
     .presentation-option { position: relative; display: block; min-width: 0; cursor: pointer; }
     .presentation-option > input { position: absolute; opacity: 0; }
-    .presentation-card {
-      display: grid; gap: 8px; height: 100%; padding: 13px;
-      background: Canvas; border: 1px solid var(--line); border-radius: 10px;
-    }
+    .presentation-card { display: grid; height: 100%; padding: 13px; background: Canvas; border: 1px solid var(--line); border-radius: 10px; }
     .presentation-option input:checked + .presentation-card { border-color: Highlight; background: var(--selected); }
     .presentation-option input:focus-visible + .presentation-card { outline: 2px solid Highlight; outline-offset: 3px; }
     .presentation-option input:disabled + .presentation-card { cursor: default; }
     .presentation-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
     .presentation-title strong { font-size: 1rem; }
     .presentation-badge { color: var(--muted); font-size: .78rem; }
-    .presentation-description { color: var(--muted); font-size: .87rem; }
-    .presentation-roles { display: grid; gap: 3px; border-top: 1px solid var(--line); padding-top: 8px; font-size: .82rem; }
-    .presentation-role { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 8px; }
-    .presentation-role strong { color: var(--muted); font-weight: 550; }
     .palette-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .palette-toolbar .palette-count { color: var(--muted); font-size: .84rem; margin-inline-end: auto; }
     select { font: inherit; color: CanvasText; background: Canvas; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
@@ -107,23 +100,16 @@
 <body>
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
-    <article id="review" hidden>
+    <article id="review" class="workshop-review-surface" hidden>
       <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
       <h1 id="title">全局视觉风格审阅</h1>
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
-      <details class="research" id="research" aria-labelledby="research-title">
-        <summary id="research-title">已有调研与参考</summary>
-        <ul id="research-entries" class="research-list"></ul>
-        <p id="research-empty" class="status" hidden>当前没有调研记录。</p>
-        <p id="research-missing" class="status" role="status"></p>
-        <div class="actions"><button id="research-online" type="button">联网补充参考</button></div>
-      </details>
-      <div id="game-plan" class="game-plan" hidden>
-        <section class="recommendation"><h2>推荐画法</h2><strong id="game-style"></strong><div id="game-style-description"></div><span id="game-style-image" class="style-image game-style-image" aria-hidden="true"></span><div id="game-style-reason"></div><div id="game-style-references"></div></section>
+      <div id="game-plan" class="game-plan workshop-review-evidence" hidden>
+        <section class="recommendation"><h2>推荐画法</h2><strong id="game-style"></strong><span id="game-style-image" class="style-image game-style-image" role="img"></span><div id="game-style-map" hidden></div><div id="game-style-description"></div><div id="game-style-reason"></div><div id="game-style-references"></div></section>
         <p>本次只确认画法。随后用同一场景和镜头对比三种配色、光影和氛围组合，选中草图后再确定用色与光影。</p>
       </div>
       <div id="group-tabs" aria-label="视觉方案分类"></div>
-      <div id="group-panel">
+      <div id="group-panel" class="workshop-review-evidence">
       <fieldset id="style-group">
         <legend id="style-legend">选择视觉风格</legend>
         <section class="recommendation" aria-labelledby="recommendation-title">
@@ -144,7 +130,9 @@
           <strong id="recommended-presentation"></strong>
           <div id="presentation-reason"></div>
         </div>
+        <div id="presentation-map"></div>
         <div id="presentation-options" class="presentation-options"></div>
+        <details><summary>查看全部承载说明</summary><dl id="presentation-detail"></dl></details>
       </fieldset>
       <fieldset id="palette-group">
         <legend>选择配色方案</legend>
@@ -162,6 +150,13 @@
         <div id="palette-grid" class="grid"></div>
       </fieldset>
       </div>
+      <details class="research" id="research" aria-labelledby="research-title">
+        <summary id="research-title">已有调研与参考</summary>
+        <div id="research-notes"><ul id="research-entries" class="research-list"></ul></div>
+        <p id="research-empty" class="status" hidden>当前没有调研记录。</p>
+        <p id="research-missing" class="status" role="status"></p>
+        <div class="actions"><button id="research-online" type="button">联网补充参考</button></div>
+      </details>
       <div id="style-tab-actions"></div>
       <div class="revision" id="revision">
         <label for="feedback">修改意见</label>
@@ -431,7 +426,20 @@
         item.append(link, purpose);
         return item;
       }));
+      const map = document.getElementById('game-style-map');
       elements.gameStyleImage.hidden = !Number.isInteger(style?.column);
+      map.hidden = !elements.gameStyleImage.hidden;
+      // 自定义或联网画法没有图集坐标，只展示方案的真实特征与参考用途。
+      if (!map.hidden) window.workshopReviewVisual?.render(map, {
+        title: elements.gameStyle.textContent, text: style?.description || elements.customDirection.value,
+        items: [{ title: '画法特征', description: style?.description || elements.customDirection.value },
+          ...(!elements.gameStyleReason.hidden ? [{ title: '推荐依据', description: snapshot.reason }] : []),
+          ...(style?.references ?? []).map(({ label, purpose }) => ({ title: label, description: purpose }))],
+      });
+      elements.gameStyleImage.setAttribute('aria-label', elements.gameStyle.textContent + '参考图');
+      window.workshopReviewVisual?.compact(elements.gameStyleDescription, '画法说明', { force: !map.hidden });
+      window.workshopReviewVisual?.compact(elements.gameStyleReason, '推荐依据');
+      window.workshopReviewVisual?.compact(elements.gameStyleReferences, '参考来源');
       if (!elements.gameStyleImage.hidden) {
         elements.gameStyleImage.style.backgroundImage = `url("${view.atlasDataUrl}")`;
         elements.gameStyleImage.style.backgroundSize = `${view.columns * 100}% ${view.rows * 100}%`;
@@ -448,10 +456,8 @@
       elements.title.textContent = snapshot.title;
       elements.recommended.textContent = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])]
         .find((preset) => preset.id === snapshot.recommendedId)?.label || '自定义方向';
-      renderWorkshopReviewMarkdown(elements.reason, snapshot.reasonHtml, snapshot.reason);
       if (!isGame) {
         elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
-        renderWorkshopReviewMarkdown(elements.paletteReason, snapshot.paletteReasonHtml, snapshot.paletteReason);
       }
       elements.status.textContent = snapshot.decision === 'APPROVED' ? (isGame ? '画法已确认。' : '视觉方向、承载方式和配色已确认。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : isGame ? '请审阅画法，随后比较配色、光影与氛围。' : '请选择视觉方向、承载方式和配色并确认。';
@@ -469,7 +475,6 @@
       if (!isGame) {
         elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
         elements.recommendedPresentation.textContent = `推荐：${snapshot.presentations.find((item) => item.id === snapshot.recommendedPresentationId).label}`;
-        renderWorkshopReviewMarkdown(elements.presentationReason, snapshot.presentationReasonHtml, snapshot.presentationReason);
         groupTabs.render([{ id: 'style', label: styleLabel }, { id: 'presentation', label: snapshot.presentationLabel }, { id: 'palette', label: '配色方案' }], activeGroup);
       }
       elements.styleGroup.hidden = activeGroup !== 'style';
@@ -491,7 +496,6 @@
       renderStage4ArtProgress(document.getElementById('stage4-art-progress'), isGame ? 'style' : null, snapshot.decision);
       elements.reviewSelection.hidden = isGame;
       elements.groupTabs.hidden = elements.groupPanel.hidden = isGame;
-      if (isGame) renderGamePlan();
       elements.approve.textContent = complete ? '重试通知' : '确认审阅';
       if (snapshot.decision === 'PENDING') {
         if (waiting) elements.status.textContent = '等待更新后的审阅卡片。';
@@ -525,7 +529,7 @@
         const input = card.firstChild.firstChild;
         input.disabled = busy || complete;
         input.checked = input.value === selectedPaletteId;
-        if (card.children[1]) updateOptionActions(card, `palette:${input.value}`, busy || complete);
+        if (card.children[2]) updateOptionActions(card, `palette:${input.value}`, busy || complete);
       }
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
@@ -552,8 +556,8 @@
       const description = document.createElement('div');
       description.className = 'style-description';
       renderWorkshopReviewMarkdown(description, preset.descriptionHtml, preset.description);
-      label.append(input, frame, name, description);
-      return createOptionCard(label);
+      label.append(input, frame, name);
+      return createOptionCard(label, description);
     }
 
     /** 仅展示通用预设以及属于当前风格的 AI 候选。 */
@@ -616,15 +620,17 @@
       const detail = document.createElement('div');
       detail.className = 'palette-description';
       renderWorkshopReviewMarkdown(detail, palette.descriptionHtml, palette.description);
-      label.append(input, frame, name, detail);
-      return createOptionCard(label, isEditablePalette(palette) ? `palette:${palette.id}` : null);
+      label.append(input, frame, name);
+      return createOptionCard(label, detail, isEditablePalette(palette) ? `palette:${palette.id}` : null);
     }
 
     /** 网格项的修改保存为审阅意见，选择和修改互不影响。 */
-    function createOptionCard(label, id) {
+    function createOptionCard(label, detail, id) {
       const card = document.createElement('div');
       card.className = 'option-card';
-      card.append(label);
+      // 说明折叠控件置于单选标签外，点击展开不会改变选择。
+      window.workshopReviewVisual?.compact(detail, '查看说明');
+      card.append(label, detail);
       if (!id) return card;
       const actions = document.createElement('div');
       actions.className = 'option-actions';
@@ -653,7 +659,7 @@
 
     /** 每个候选独立显示其保存状态，最终决定仍由整卡提交。 */
     function updateOptionActions(card, id, disabled) {
-      const [edit, remove, undo, status] = card.children[1].children;
+      const [edit, remove, undo, status] = card.children[2].children;
       const saved = tabEdits.status(id);
       edit.disabled = remove.disabled = disabled || !snapshot.tabReview || tabEdits.pending();
       undo.disabled = disabled || !snapshot.tabReview || tabEdits.pending();
@@ -699,6 +705,17 @@
       filterPalettes();
     }
 
+    /** 图解随当前选择切换，未知类型只展示方案原文中实际定义的职责。 */
+    function renderPresentationMap() {
+      const current = snapshot.presentations.find((item) => item.id === selectedPresentationId);
+      if (!current) return;
+      const roles = Object.hasOwn(presentationRoles, current.id) ? presentationRoles[current.id] : null;
+      window.workshopReviewVisual?.render(document.getElementById('presentation-map'), {
+        title: current.label, text: current.description,
+        items: roles?.map((description, index) => ({ title: ['操作入口', '关键信息', '结果反馈'][index], description })) ?? [{ title: snapshot.presentationLabel, description: current.description }],
+      });
+    }
+
     /** 承载方式使用独立单选组，切换时保留画法和配色。 */
     function createPresentationOption(item) {
       const label = document.createElement('label');
@@ -710,6 +727,7 @@
       input.addEventListener('change', () => {
         if (isGame || busy || snapshot?.decision !== 'PENDING') return;
         selectedPresentationId = item.id;
+        renderPresentationMap();
         render();
       });
       const card = document.createElement('span');
@@ -725,25 +743,12 @@
         badge.textContent = '项目推荐';
         title.append(badge);
       }
-      const description = document.createElement('div');
-      description.className = 'presentation-description';
-      renderWorkshopReviewMarkdown(description, item.descriptionHtml, item.description);
-      card.append(title, description);
-      if (Object.hasOwn(presentationRoles, item.id)) {
-        const roles = document.createElement('span');
-        roles.className = 'presentation-roles';
-        for (const [index, key] of ['操作入口', '关键信息', '结果反馈'].entries()) {
-          const row = document.createElement('span');
-          row.className = 'presentation-role';
-          const heading = document.createElement('strong');
-          heading.textContent = key;
-          const detail = document.createElement('span');
-          detail.textContent = presentationRoles[item.id][index];
-          row.append(heading, detail);
-          roles.append(row);
-        }
-        card.append(roles);
-      }
+      // 已确认的单选组不可切换，仍需能够查看所有候选的原文。
+      const term = document.createElement('dt'), detail = document.createElement('dd');
+      term.textContent = item.label;
+      renderWorkshopReviewMarkdown(detail, item.descriptionHtml, item.description);
+      document.getElementById('presentation-detail').append(term, detail);
+      card.append(title);
       label.append(input, card);
       return label;
     }
@@ -766,7 +771,8 @@
       elements.researchEntries.replaceChildren(...rows);
       elements.researchEmpty.hidden = rows.length > 0;
       elements.researchMissing.textContent = research.missing.length ? `待补充：${research.missing.join('、')}` : '调研资料已齐备。';
-      if (research.missing.length) elements.research.open = true;
+      elements.research.open = research.missing.length > 0;
+      window.workshopReviewVisual?.compact(document.getElementById('research-notes'), '调研记录');
     }
 
     const styleSource = createStage4StyleSource(request);
@@ -793,7 +799,16 @@
       elements.grid.replaceChildren(...(isGame ? [] : next.presets.map(createStyleOption)));
       elements.presentationOptions.replaceChildren(...(isGame ? [] : next.presentations.map(createPresentationOption)));
       renderResearch(next.referenceResearch);
-      if (!isGame) renderPalettes();
+      // 静态说明只在新快照到达时更新，输入修改意见不会收起正在阅读的内容。
+      renderWorkshopReviewMarkdown(elements.reason, next.reasonHtml, next.reason);
+      if (isGame) renderGamePlan();
+      else {
+        renderWorkshopReviewMarkdown(elements.paletteReason, next.paletteReasonHtml, next.paletteReason);
+        renderWorkshopReviewMarkdown(elements.presentationReason, next.presentationReasonHtml, next.presentationReason);
+        for (const node of [elements.reason, elements.paletteReason, elements.presentationReason]) window.workshopReviewVisual?.compact(node, '推荐依据');
+        renderPresentationMap();
+        renderPalettes();
+      }
       render();
     }
 

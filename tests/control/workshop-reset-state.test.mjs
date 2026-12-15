@@ -14,7 +14,8 @@ test('视觉工作项从所选阶段开始回退，预览不改写文件且保�
   work.globalState = 'IMPLEMENTING';
   work.visual.stage = 'V4';
   const ref = (path) => ({ path, sha256: 'a'.repeat(64) });
-  work.visual.reviews = { V2: ref('review/v2.json'), V3Decomposition: ref('review/v3.json'), V4: ref('review/v4.json') };
+  work.productionGroupsRef = ref('review/v2.json');
+  work.moduleRunRef = ref('review/runtime.json');
   await putJson(repo, workPath, work);
   await putJson(repo, `${work.evidenceRoot}/execution-state.json`, { active: true });
   await put(repo, 'review/v2.json', '上游记录');
@@ -23,8 +24,8 @@ test('视觉工作项从所选阶段开始回退，预览不改写文件且保�
   assert.deepEqual(plan.affectedStages, ['V3', 'V4']);
   assert.equal(plan.nextWork.globalState, 'RETURN');
   assert.equal(plan.nextWork.visual.stage, 'V3');
-  assert.equal(plan.nextWork.visual.reviews.V2.path, 'review/v2.json');
-  assert.equal(plan.nextWork.visual.reviews.V3Decomposition, undefined);
+  assert.equal(plan.nextWork.productionGroupsRef.path, 'review/v2.json');
+  assert.equal(plan.nextWork.moduleRunRef, undefined);
   assert.notEqual(plan.nextWork.evidenceRoot, work.evidenceRoot);
   assert.equal(await readFile(join(repo, workPath), 'utf8'), original);
   await withWorkLock(repo, workPath, () => commitWorkshopReset(repo, workPath, plan));

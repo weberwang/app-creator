@@ -36,11 +36,11 @@
 !/.workflow-control/work-items/WI-1.json
 !/.workflow-control/evidence/WI-1/execution-state.json
 !/.workflow-control/evidence/WI-1/units/result-1.json
-!/.workflow-control/evidence/WI-1/attachments/V4/run-1/test.log
+!/.workflow-control/evidence/WI-1/attachments/V2/run-1/test.log
 !/Artifacts/reviews/WI-1/V2/candidate-1/review.html
 !/Artifacts/reviews/WI-1/V2/candidate-1/layout.png
-!/Artifacts/validation/WI-1/V4/run-1/screenshot.png
-!/Artifacts/validation/WI-1/V4/run-1/test.log
+!/Artifacts/validation/WI-1/V2/run-1/screenshot.png
+!/Artifacts/validation/WI-1/V2/run-1/test.log
 !/docs/confirmed/scenes/battle/layout-target/v1/layout.png
 # 工作流必要文件结束
 ```

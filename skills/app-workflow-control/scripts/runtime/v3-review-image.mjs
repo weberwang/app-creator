@@ -22,7 +22,7 @@ export function resolveDecompositionImage(repo, manifest, read = readReferenced)
   let draft;
   try { draft = JSON.parse(bytes); } catch { throw new WorkflowError('当前拆解数据必须是 JSON'); }
   const spec = manifest.v3;
-  if (draft?.stage !== 'V3' || draft.workItemId !== manifest.workItemId || draft.targetId !== manifest.reviewId
+  if (draft?.stage !== 'V2' || draft.workItemId !== manifest.workItemId || draft.targetId !== manifest.reviewId
     || !sameImage(repo, draft.originalV2Source, item.image) || !draft.source?.path
     || !Array.isArray(draft.elements) || !Array.isArray(spec?.elements) || !spec.canvas
     || !isDeepStrictEqual(draft.canvas, spec?.canvas)) {

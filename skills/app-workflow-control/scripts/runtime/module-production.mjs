@@ -1,0 +1,219 @@
+import { assertRetainedSources, assertRevisionGroups, retainedSources } from './change-boundary.mjs';
+import { confirmRevisionImpact } from './change-assessment.mjs';
+import { changeFileIdentity } from './change-peers.mjs';
+import { checkLayoutPeers } from './change-groups.mjs';
+export { revisionImpact } from './change-groups.mjs';
+import { assertGameFeedback } from './module-feedback.mjs';
+import { assertUIPlan, assertUIProduction } from './module-ui.mjs';
+import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
+import { productionIdentity, validateProductionScope } from './production-scope.mjs';
+import { levelDataSources } from './level-production.mjs';
+import { readModulePlan, samePlanRef } from './module-plan.mjs';
+import { requireOneOf, requireText } from './validation.mjs';
+import { assertModuleDecision } from './stage5-review-validation.mjs';
+import { assertNativeModule } from '../../../app-domain-toolkit/scripts/visual/module-contract.mjs';
+
+/** 视觉对象和正式业务模块共享阶段，但不为服务端虚构显示对象。 */
+export function currentModuleStage(work) {
+  return work.visual?.stage ?? work.moduleStage;
+}
+
+/** 进入审阅后沿用已验证的 V3 实施包，绝不把审阅当成新一轮执行。 */
+export function executionStage(work) {
+  return work.visual?.stage === 'V4' ? 'V3' : work.visual?.stage;
+}
+
+/** 单独校验非视觉方案，复用同一份需求到验收命令的映射。 */
+export function modulePlan(repo, work, options) {
+  if (work.visual) return readModulePlan(repo, work, options);
+  const plan = readJson(repo, productionIdentity(repo, work.modulePlanRef, 'V1 业务方案'), 'V1 业务方案');
+  if (plan?.schemaVersion !== '1.0' || plan.workItemId !== work.workItemId || !Array.isArray(plan.entries)
+    || !plan.entries.some(row => row?.kind === 'function')) throw new WorkflowError('V1 业务方案需绑定当前工作项并声明功能');
+  const keys = new Set();
+  for (const row of plan.entries) {
+    requireOneOf(row?.kind, ['function', 'state', 'step', 'transition'], '业务条目类型');
+    for (const field of ['id', 'requirementId', 'command']) requireText(row[field], '业务条目 ' + field);
+    const key = row.kind + ':' + row.id;
+    if (keys.has(key)) throw new WorkflowError('V1 业务条目重复 ' + key);
+    keys.add(key);
+  }
+  assertUIPlan(plan, false);
+  return plan;
+}
+
+/** 空集合仅用于无业务状态的逻辑组、无依赖的叶节点。 */
+function uniqueIds(ids, label, nonempty = false) {
+  if (!Array.isArray(ids) || (nonempty && !ids.length) || new Set(ids).size !== ids.length) {
+    throw new WorkflowError(label + ' 必须是不含重复项的标识数组');
+  }
+  for (const id of ids) requireText(id, label);
+  return new Set(ids);
+}
+
+/** 按组件依赖分批，生产顺序不依赖清单排列，状态只负责组合。 */
+export function productionBatches(groups) {
+  const waiting = new Map(groups.map(group => [group.id, uniqueIds(group.dependsOn, group.id + ' 依赖')]));
+  const batches = [];
+  while (waiting.size) {
+    const ready = [...waiting].filter(([, deps]) => !deps.size).map(([id]) => id);
+    if (!ready.length) throw new WorkflowError('生产组依赖不存在或形成循环 ' + [...waiting.keys()].join('、'));
+    for (const id of ready) waiting.delete(id);
+    for (const deps of waiting.values()) for (const id of ready) deps.delete(id);
+    batches.push(ready);
+  }
+  return batches;
+}
+
+/** 核对双向覆盖，防止复用主体时漏掉局部变体、互斥状态或隐藏依赖。 */
+export function checkGroupCoverage(plan, data) {
+  if (!Array.isArray(data?.groups) || !Array.isArray(data?.states)) throw new WorkflowError('缺少 groups 或 states');
+  const groupIds = uniqueIds(data.groups.map(row => row?.id), '生产组', true);
+  const states = uniqueIds(data.states.map(row => row?.stateId), '状态');
+  const expected = plan.entries.filter(row => row.kind === 'state').map(row => row.id);
+  if (states.size !== expected.length || expected.some(id => !states.has(id))) throw new WorkflowError('状态清单必须逐项覆盖 V1 状态');
+  const usages = new Map([...groupIds].map(id => [id, new Set()]));
+  for (const state of data.states) {
+    for (const id of uniqueIds(state.groupIds, state.stateId + ' 组件组', true)) {
+      if (!groupIds.has(id)) throw new WorkflowError('状态引用未知生产组 ' + id);
+      usages.get(id).add(state.stateId);
+    }
+  }
+  for (const group of data.groups) {
+    requireText(group.name, '生产组名称');
+    requireOneOf(group.kind, ['ui', 'hud', 'world', 'asset', 'logic', 'data', 'service'], '生产组类型');
+    const actual = uniqueIds(group.stateIds, group.id + ' 状态', ['ui', 'hud', 'world'].includes(group.kind));
+    const mapped = usages.get(group.id);
+    if (actual.size !== mapped.size || group.stateIds.some(id => !mapped.has(id))) throw new WorkflowError('状态与组双向引用不一致 ' + group.id);
+    if (!Array.isArray(group.variants ?? [])) throw new WorkflowError('局部变体必须为数组');
+    const variations = group.variants ?? [];
+    uniqueIds(variations.map(row => row?.stateId), '局部变体');
+    for (const variant of variations) {
+      if (!actual.has(variant.stateId)) throw new WorkflowError('变体超出组的适用状态 ' + group.id);
+      requireText(variant.difference, '变体差异');
+    }
+    requireText(group.sourceRef?.path, '生产组来源');
+    if (!/^[a-f0-9]{64}$/.test(group.sourceRef.sha256)) throw new WorkflowError('生产组来源缺少摘要 ' + group.id);
+  }
+  checkLayoutPeers(data.groups);
+  return productionBatches(data.groups);
+}
+
+/** 依据实际宿主区分界面、常驻 HUD 和玩法内容，防止仅登记逻辑组就跳过显示生产。 */
+export function assertGroupDomains(work, data) {
+  const kinds = new Set(data.groups.map(group => group.kind));
+  if (!work.visual) {
+    if (['ui', 'hud', 'world'].some(kind => kinds.has(kind))) throw new WorkflowError('非视觉模块不能代替界面、HUD 或游戏世界工作项');
+    return;
+  }
+  const world = ['world-2d', 'world-3d'].includes(work.visual.designRoute);
+  if (world && !kinds.has('world')) throw new WorkflowError('游戏场景须单独登记 world 生产组');
+  if (!world && kinds.has('world')) throw new WorkflowError('纯界面不应重复登记 world 生产组，请复用宿主场景');
+  if ((work.gameMount === 'hud' || work.visual.hud?.scopeIds?.length) && !kinds.has('hud')) {
+    throw new WorkflowError('已声明 HUD，须独立登记 hud 生产组');
+  }
+  if (!world && !kinds.has('ui') && !kinds.has('hud')) throw new WorkflowError('显示模块须有 ui 或 hud 生产组');
+}
+
+/** 生产组承接关卡数据源和场景目标，复用范围内的扩关只能改变数据。 */
+export function validateScopedGroups(repo, work, data) {
+  const production = validateProductionScope(repo, work);
+  const content = production?.batch?.levelContent;
+  if (content?.kind === 'content' && data.groups.some(group => group.kind !== 'data')) {
+    throw new WorkflowError('纯扩关只接受关卡 data 组，机制或资源变化须交由正式制作批次');
+  }
+  // 一个生产组可负责一组场景目标，不再为每个变式强制出一张图。
+  for (const group of data.groups) {
+    if (group.sceneIds !== undefined && (!content || group.kind !== 'data')) {
+      throw new WorkflowError('只有关卡 data 组可声明消费场景 sceneIds');
+    }
+    if (group.targetIds === undefined) continue;
+    const declared = production?.objects.get(work.visual?.objectId)?.targetIds;
+    if (!declared || !['ui', 'world', 'hud'].includes(group.kind)) throw new WorkflowError('只有正式场景的显示组可绑定 targetIds');
+    for (const id of uniqueIds(group.targetIds, group.id + ' 目标', true)) {
+      if (!declared.includes(id)) throw new WorkflowError('生产组目标超出场景范围 ' + id);
+    }
+  }
+  if (content) {
+    const sources = levelDataSources(repo, data.groups, production.batch.objectIds);
+    if (!sources.size && content.mode !== 'bespoke') {
+      throw new WorkflowError('数据装配的关卡须登记正式关卡 data 组，若与界面共用数据请用 sceneIds 声明消费场景');
+    }
+  }
+}
+
+/** 复核冻结的审批身份与分组版本。正式源码在 V3 可继续编辑，原始生产清单不可静默替换。 */
+export function readProduction(repo, work, { producing = false, historical = false } = {}) {
+  assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
+  const plan = modulePlan(repo, work, { historical });
+  const data = readJson(repo, productionIdentity(repo, work.productionGroupsRef, 'V2 生产分组'), 'V2 生产分组');
+  if (data?.schemaVersion !== '1.0' || data.workItemId !== work.workItemId
+    || !samePlanRef(repo, data.modulePlanRef, work.visual?.modulePlanRef ?? work.modulePlanRef)) {
+    throw new WorkflowError('生产组未绑定当前工作项和已确认的 V1 方案');
+  }
+  const batches = checkGroupCoverage(plan, data);
+  assertGroupDomains(work, data);
+  validateScopedGroups(repo, work, data);
+  assertGameFeedback(work, plan, data);
+  assertUIProduction(repo, plan, data, { producing });
+  if (producing) {
+    assertRevisionGroups(repo, work.moduleRevision, data);
+    assertNativeModule(repo, work, 'V2', data);
+  }
+  return { data, batches };
+}
+
+/** 验证机器运行结果，人工决定仅用于正式定稿。 */
+export function verifyModuleRun(repo, work, manifest, options) {
+  const { data } = readProduction(repo, work, options);
+  // 历史批次允许后继任务更新源码，复核当前候选时仍需遵守本轮修改边界。
+  if (!options?.historical) assertRetainedSources(repo, work.moduleRevision);
+  assertNativeModule(repo, work, 'V3', data, manifest);
+  if (currentModuleStage(work) === 'V4') {
+    assertModuleDecision(repo, work, 'V4', 'runtime-acceptance', work.moduleAcceptanceRef);
+  }
+}
+
+/** 在工作项锁内开启局部修订。归档旧执行轮次，保留原决定和反馈供再次审阅。 */
+export async function reviseModuleLocked(repo, workItem, work, spec) {
+  if (currentModuleStage(work) !== 'V4' || work.globalState !== 'VALIDATING') throw new WorkflowError('仅 V4 待审阅时可发起局部修改');
+  requireOneOf(spec?.scope, ['implementation', 'production'], '修订范围');
+  requireText(spec.reason, '修改意见');
+  const { data } = readProduction(repo, work);
+  const { impact, preview } = confirmRevisionImpact(repo, workItem, work, spec, data);
+  const stage = spec.scope === 'production' ? 'V2' : 'V3';
+  const revision = work.revision + 1;
+  const archive = work.evidenceRoot + '/revision-' + revision + '.json';
+  // 归档实际来源、完整判断和上一轮工作项。后续复验仍以修改前的依据为准。
+  const retained = retainedSources(repo, data, impact, preview);
+  await atomicWriteJson(repo, archive, { work, preview, impact, retainedSources: retained });
+  work.moduleRevision = { ...impact, archiveRef: changeFileIdentity(repo, archive) };
+  if (work.visual) {
+    work.visual.stage = stage;
+    delete work.visual.moduleRuntimeRef;
+    if (stage === 'V2') {
+      delete work.visual.versionDesignSnapshotRef;
+      delete work.visual.levelAssemblySnapshotRef;
+    }
+  } else work.moduleStage = stage;
+  // 新一轮不能把旧包识别成待恢复的中断写入，也不能再次采用历史运行结论。
+  const superseded = ['planningRef', 'implementationPackageRef', 'evidenceRef', 'moduleRunRef', 'moduleAcceptanceRef'];
+  if (stage === 'V2') superseded.push('productionGroupsRef');
+  for (const key of superseded) {
+    if (work[key]?.path) (work.invalidatedRefs ??= []).push({ path: work[key].path, state: 'V4' });
+  }
+  if (stage === 'V2') delete work.productionGroupsRef;
+  if (work.reviewStageRoots) {
+    for (const phase of stage === 'V2' ? ['V2', 'V3'] : ['V3']) delete work.reviewStageRoots[phase];
+  }
+  delete work.moduleRunRef;
+  delete work.moduleAcceptanceRef;
+  if (work.reviewStageRoots) delete work.reviewStageRoots.V4;
+  work.planningRef = work.implementationPackageRef = work.evidenceRef = null;
+  work.evidenceRoot += '-return-' + revision;
+  work.gateStatus.F2 = work.gateStatus.F3 = 'NOT_RUN';
+  work.globalState = 'PROPOSAL';
+  work.revision = revision;
+  (work.transitionHistory ??= []).push({ from: 'VALIDATING/V4', to: 'PROPOSAL/' + stage, revision });
+  await atomicWriteJson(repo, workItem, work);
+  return impact;
+}

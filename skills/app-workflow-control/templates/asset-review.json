@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "workItemId": "replace-with-work-id",
   "stack": "flutter",
-  "visualStage": "V4",
+  "visualStage": "ASSETS",
   "candidateId": "replace-with-selected-candidate-id",
   "technicalStatus": "NOT_RUN",
   "humanStatus": "NOT_RUN",

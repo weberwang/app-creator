@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, WorkflowError } from './io.mjs';
-import { matchesVisualAcceptance, readV4AcceptanceDecision, readVisualAcceptanceFile, readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
+import { matchesVisualAcceptance, readAssetAcceptanceDecision, readVisualAcceptanceFile, readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
 
 const CASE_FIELDS = ['renderer', 'font_loaded', 'fallback_detected', 'actual_visible', 'actual_bounds', 'glyph_bounds', 'baseline',
   'actual_geometry_unit', 'actual_coordinate_space', 'actual_test_id', 'actual_content', 'actual_font_resources',
@@ -65,7 +65,7 @@ function verifyCocosReadback(repo, work, target, report, raw, targets, declarati
   }
 }
 
-/** 按用例核对冻结内容和可见性，防止试装决议改写 V3 文字预期。 */
+/** 按用例核对冻结内容和可见性，防止试装决议改写 LAYOUT 文字预期。 */
 function collectApprovedCases(report, targets) {
   const approved = new Map();
   for (const [id, target] of targets) {
@@ -91,7 +91,7 @@ function collectApprovedCases(report, targets) {
 
 /** 通用原始格式逐节点核对运行消费者、字体及原始读数。 */
 function verifyPortableReadback(repo, work, report, raw, identity, screenshot, declarations) {
-  if (!matchesVisualAcceptance(raw, { ...identity, schemaVersion: 'visual-text-readback/1.0', visualStage: 'V4',
+  if (!matchesVisualAcceptance(raw, { ...identity, schemaVersion: 'visual-text-readback/1.0', visualStage: 'ASSETS',
     measurementSource: 'runtime-component', runId: report.runId, screenshotRef: screenshot,
     formalIntegration: report.formalIntegration, fontResources: report.fontResources })
     || !Array.isArray(raw.nodes) || !Array.isArray(report.fontResources)) throw new WorkflowError('原始试装读数未绑定同次运行和确认截图');
@@ -127,12 +127,12 @@ function verifyPortableReadback(repo, work, report, raw, identity, screenshot, d
   }
 }
 
-/** 载入共用文字决议，并验证已绑定的原始证据可供 V5 直接复验。 */
+/** 载入共用文字决议，并验证已绑定的原始证据可供 V3 直接复验。 */
 export function readApprovedTextTrial(repo, work, target, restored, targets, manifest) {
   const { review, report } = restored;
   const ref = review.textAcceptanceRef;
   if (ref === undefined) return null;
-  const { decision, identity, screenshot } = readV4AcceptanceDecision(repo, work, target, review, ref, 'visual-text-acceptance/1.0');
+  const { decision, identity, screenshot } = readAssetAcceptanceDecision(repo, work, target, review, ref, 'visual-text-acceptance/1.0');
   if (!isDeepStrictEqual(decision.textRestorationRef, restored.ref) || !isDeepStrictEqual(report.acceptedScreenshot, screenshot)) {
     throw new WorkflowError('文字试装决议未绑定同一份回读报告和已确认截图');
   }
@@ -146,12 +146,12 @@ export function readApprovedTextTrial(repo, work, target, restored, targets, man
   return approved;
 }
 
-/** V5 必须从同一目标的新运行批次复验每个已确认文字用例。 */
+/** V3 必须从同一目标的新运行批次复验每个已确认文字用例。 */
 export function verifyApprovedTextRuntime(repo, work, identity, trialRunId, runtimeRef, approved) {
-  const current = readVisualAcceptanceJson(repo, work, runtimeRef, 'V5 文字运行读数');
-  if (!matchesVisualAcceptance(current, { ...identity, visualStage: 'V5', measurementSource: 'runtime-component' })
+  const current = readVisualAcceptanceJson(repo, work, runtimeRef, 'V3 文字运行读数');
+  if (!matchesVisualAcceptance(current, { ...identity, visualStage: 'V3', measurementSource: 'runtime-component' })
     || typeof current.runId !== 'string' || !current.runId.trim() || current.runId === trialRunId || !Array.isArray(current.nodes)) {
-    throw new WorkflowError('V5 必须独立采集同一目标的正式运行文字');
+    throw new WorkflowError('V3 必须独立采集同一目标的正式运行文字');
   }
   for (const [id, trial] of approved) {
     const nodes = current.nodes.filter((entry) => entry?.textNodeId === id);
@@ -159,7 +159,7 @@ export function verifyApprovedTextRuntime(repo, work, identity, trialRunId, runt
     for (const expected of trial.cases) {
       const matches = cases.filter((item) => item?.content_case_id === expected.content_case_id);
       if (matches.length !== 1 || !sameMeasurement(matches[0], expected)) {
-        throw new WorkflowError(`V5 文字节点 ${id} 的用例 ${expected.content_case_id} 未复验已确认试装`);
+        throw new WorkflowError(`V3 文字节点 ${id} 的用例 ${expected.content_case_id} 未复验已确认试装`);
       }
     }
   }

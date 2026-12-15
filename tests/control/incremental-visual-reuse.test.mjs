@@ -33,7 +33,7 @@ async function fixture(t) {
   const source = loadWork(repo, first.metadata.workItemPath);
   const work = loadWork(repo, second.metadata.workItemPath);
   source.globalState = 'COMPLETE';
-  source.visual.stage = 'V5';
+  source.visual.stage = 'V3';
   work.visual.stage = 'V2';
 
   const baselineTarget = put(repo, 'baseline/image.txt', '合成视觉候选');
@@ -44,13 +44,13 @@ async function fixture(t) {
   const quality = put(repo, 'quality.txt', '合成质量检查');
   const checks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({ dimension, status: 'PASS', evidenceRef: quality.path }));
 
-  /** 按目标身份构造 V2/V3/V4/V5 合成确认。 */
+  /** 按目标身份构造 V2/LAYOUT/ASSETS/V3 合成确认。 */
   const target = (id, owner) => {
     const referenceTarget = put(repo, `targets/${id}.png`, `合成目标 ${id}`);
     const item = { targetId: id, candidateId: `candidate-${id}`, sceneId: 'scene', stateId: 'default', viewport: { width: 390, height: 844 }, scope: id, referenceTarget, domainEvidenceRef: { path: put(repo, `domain/${owner}-${id}.json`, '{}').path }, reviews: {} };
-    for (const [name, stage, purpose] of [['V2', 'V2', 'target'], ['V3Decomposition', 'V3', 'decomposition'], ['V3Layout', 'V3', 'layout'], ['V4', 'V4', 'imported-assets'], ['V5', 'V5', 'runtime-acceptance']]) {
+    for (const [name, stage, purpose] of [['V2', 'V2', 'target'], ['LAYOUTDecomposition', 'LAYOUT', 'decomposition'], ['LAYOUTLayout', 'LAYOUT', 'layout'], ['ASSETS', 'ASSETS', 'imported-assets'], ['V3', 'V3', 'runtime-acceptance']]) {
       const review = { schemaVersion: '1.0', workItemId: owner, objectId: 'scene', targetId: id, candidateId: item.candidateId, stage, purpose, decision: 'APPROVED', userMessageRef: `synthetic-${owner}`, referenceTarget, targetRef: referenceTarget.path, targetSha256: referenceTarget.sha256, ...(name === 'V2' ? { qualityChecks: checks } : {}) };
-      if (name === 'V3Layout') review.decompositionReviewRef = item.reviews.V3Decomposition;
+      if (name === 'LAYOUTLayout') review.decompositionReviewRef = item.reviews.LAYOUTDecomposition;
       item.reviews[name] = put(repo, `reviews/${owner}-${id}-${name}.json`, review);
     }
     return item;
@@ -59,10 +59,10 @@ async function fixture(t) {
   const old = source.visual.targets;
   source.visual.coverageRef = put(repo, 'coverage/old.json', { workItemId: source.workItemId, sceneId: 'scene', status: 'CONFIRMED', userMessageRef: 'synthetic-old', targetIds: old.map((item) => item.targetId), targets: old });
   work.visual.targets = [structuredClone(old[0]), target('b', work.workItemId), target('c', work.workItemId)];
-  work.visual.targets[0].reviews = Object.fromEntries(['V2', 'V3Decomposition', 'V3Layout'].map((name) => [name, old[0].reviews[name]]));
-  for (const item of work.visual.targets.slice(1)) delete item.reviews.V4;
-  for (const item of work.visual.targets.slice(1)) delete item.reviews.V5;
-  work.visual.reuse = { sourceWorkItemRef: { path: first.metadata.workItemPath }, impact: 'implementation', reason: '保留未变化目标', inheritedReviews: ['V2', 'V3Decomposition', 'V3Layout'], targetIds: ['a'] };
+  work.visual.targets[0].reviews = Object.fromEntries(['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'].map((name) => [name, old[0].reviews[name]]));
+  for (const item of work.visual.targets.slice(1)) delete item.reviews.ASSETS;
+  for (const item of work.visual.targets.slice(1)) delete item.reviews.V3;
+  work.visual.reuse = { sourceWorkItemRef: { path: first.metadata.workItemPath }, impact: 'implementation', reason: '保留未变化目标', inheritedReviews: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'], targetIds: ['a'] };
   const coverage = { workItemId: work.workItemId, sceneId: 'scene', status: 'CONFIRMED', userMessageRef: 'synthetic-current', targetIds: work.visual.targets.map((item) => item.targetId), targets: work.visual.targets };
   work.visual.coverageRef = put(repo, 'coverage/current.json', coverage);
   put(repo, first.metadata.workItemPath, source);
@@ -70,11 +70,11 @@ async function fixture(t) {
   return { repo, source, work, options, first, second, put: (path, value) => put(repo, path, value) };
 }
 
-test('累计场景保留旧目标确认并在同一 V2/V3 门核对新目标', async (t) => {
+test('累计场景保留旧目标确认并在同一 V2/LAYOUT 门核对新目标', async (t) => {
   const f = await fixture(t);
   assert.doesNotThrow(() => assertVisualReuse(f.repo, f.work));
   assert.equal(validateMultiVisualStage(f.repo, f.work, 'V2', f.options).length, 3);
-  assert.equal(validateMultiVisualStage(f.repo, f.work, 'V3', f.options).length, 3);
+  assert.equal(validateMultiVisualStage(f.repo, f.work, 'LAYOUT', f.options).length, 3);
   assert.equal(resolveReuseOwner(f.repo, f.work, f.source.workItemId, 'V2', 'a'), f.source.workItemId);
   assert.throws(() => resolveReuseOwner(f.repo, f.work, f.source.workItemId, 'V2', 'b'), /未声明为可继承目标/);
   f.source.invalidatedRefs = [{ path: f.source.visual.targets[0].reviews.V2.path }];
@@ -122,7 +122,7 @@ test('累计范围、目标身份、选择列表和不可继承阶段不能被�
   work.visual.targets[1].reviews.V2 = f.source.visual.targets[1].reviews.V2;
   assert.throws(() => assertVisualReuse(f.repo, work), /不能复用来源确认/);
   work.visual.targets[1].reviews = {};
-  work.visual.targets[0].reviews.V4 = f.source.visual.targets[0].reviews.V4;
+  work.visual.targets[0].reviews.ASSETS = f.source.visual.targets[0].reviews.ASSETS;
   assert.throws(() => assertVisualReuse(f.repo, work), /不能复用来源确认/);
 });
 

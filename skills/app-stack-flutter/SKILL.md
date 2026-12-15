@@ -14,7 +14,7 @@ description: 规划或实现 Flutter 应用页面、Widget 状态、导航、自
 
 先读公共 [`app-creator-workflow`](../app-creator-workflow/SKILL.md) 与 [`app-workflow-control`](../app-workflow-control/SKILL.md)，然后依任务读取[工程与架构](references/engineering.md)、[PAGE 工作项与布局](references/pages-and-layout.md)、[页面素材与视觉质量](references/assets-and-visual-quality.md)或[验证](references/verification.md)。
 
-Flutter 页面使用 `PAGE`、独立瞬态层使用 `DISPLAY_LAYER`。按 [Figma App 设计流程](../app-ui-layout/references/figma-app-design.md)直接制作可编辑方向，由用户选稿；V3 从选稿提取必要还原交接，V4 正式组件试接和素材导入，V5 验收当前组合。正式实现的 V1 完整模块方案确认必需，草图按风险选用；仅设计提案不先建设运行工程。页面没有实际视觉变化时，不强迫进入完整视觉评审链。
+Flutter 页面使用 `PAGE`、独立瞬态层使用 `DISPLAY_LAYER`。按 [Figma App 设计流程](../app-ui-layout/references/figma-app-design.md)直接制作可编辑方向，由用户选稿；V2 从选稿提取必要还原交接，V2 正式组件试接和素材导入，V3 验收当前组合。正式实现的 V1 完整模块方案确认必需，草图按风险选用；仅设计提案不先建设运行工程。页面没有实际视觉变化时，不强迫进入完整视觉评审链。
 
 使用 FVM 运行项目已固定的 Flutter/Dart；源技术栈不预设具体版本。代码实现、技术设计、新增依赖或插件替换时读取[插件与技术方案选型](references/plugin-selection.md)：命中触发边界后优先采用通过准入的插件，未触发的简单局部逻辑使用 SDK，自研须记录例外证据。按能力档记录平台准入和替代方案，复用现有状态管理和导航，不从 `pub get`、公开 Widget 或模拟截图推测兼容或运行结果。
 

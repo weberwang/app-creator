@@ -56,7 +56,7 @@ async function panel(viewerFactory, codexPreview = false) {
   const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
     .replace('<!-- STAGE4_ART_PROGRESS -->', progress)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
-  const page = codexPreview ? (await readAppWorkshopResource('ui://app-workshop/v2/stage5-review.html', { codexPreview })).contents[0].text : html;
+  const page = codexPreview ? (await readAppWorkshopResource('ui://app-workshop/v3/stage5-review.html', { codexPreview })).contents[0].text : html;
   for (const [, script] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 等待消息回调和 Promise 结果完成。 */
@@ -227,7 +227,7 @@ test('视觉方案图片提供人工检查提示，其他审阅与无图条目�
   assert.equal(foundation.getNode('visual-checks').hidden, false);
 
   const other = await panel();
-  await open(other, sample({ stage: 'V3', kind: 'decomposition' }));
+  await open(other, sample({ stage: 'V2', kind: 'decomposition' }));
   assert.equal(other.getNode('visual-checks').hidden, true);
   assert.equal(other.getNode('stage4-art-progress').hidden, true);
 
@@ -427,7 +427,7 @@ test('并列审阅项独立保存修改与删除后统一提交', async () => {
   assert.match(submit.params.arguments.feedback, /删除.*状态二/);
 });
 
-test('V4 资产的逐项文字仅保留在当前页面，切换后随整卡提交', async () => {
+test('V2 资产的逐项文字仅保留在当前页面，切换后随整卡提交', async () => {
   const instance = await panel();
   const state = sample({ kind: 'asset-review', mode: 'all', tabReview: { token: 't'.repeat(32), edits: [], transient: true }, items: [
     { id: 'one', title: '纹理一' }, { id: 'two', title: '纹理二' },
@@ -525,10 +525,10 @@ test('缩略预览单独标注正式图片的真实尺寸和预览尺寸', async
   assert.equal(instance.getNode('image-size').textContent, '查看预览原始尺寸');
 });
 
-test('V4 音视频仅加载当前项，切换暂停播放并将时间点加入整批意见', async () => {
+test('V2 音视频仅加载当前项，切换暂停播放并将时间点加入整批意见', async () => {
   const instance = await panel();
   const { getNode, deliver, current } = instance;
-  await open(instance, sample({ stage: 'V4', kind: 'asset-review', mode: 'all', items: [
+  await open(instance, sample({ stage: 'V2', kind: 'asset-review', mode: 'all', items: [
     { id: 'spark', title: '星光', hasMedia: true }, { id: 'music', title: '音乐', hasMedia: true },
   ] }));
   const first = current();
@@ -571,7 +571,7 @@ test('模型从宿主按需读取，重置视角并在切换条目时释放资�
       dispose() { state.disposed = true; },
     };
   });
-  await open(instance, sample({ stage: 'V4', mode: 'all', items: [
+  await open(instance, sample({ stage: 'V2', mode: 'all', items: [
     { id: 'model', title: '模型', hasModel: true },
     { id: 'image', title: '图片', hasImage: true },
   ] }));
@@ -879,7 +879,7 @@ test('用户修改意见直接发送原文，并优先使用已登记的续作�
 
 test('资产纯文字返修发送原始意见并在失败后重试，消息不包含文件路径', async () => {
   const instance = await panel();
-  const state = sample({ title: '首关球员可换装', stage: 'V4', kind: 'asset-review', mode: 'all',
+  const state = sample({ title: '首关球员可换装', stage: 'V2', kind: 'asset-review', mode: 'all',
     items: [{ id: 'one', title: '球员材质', hasImage: false }] });
   await open(instance, state);
   instance.getNode('feedback').value = '对比三视图修改prb纹理';

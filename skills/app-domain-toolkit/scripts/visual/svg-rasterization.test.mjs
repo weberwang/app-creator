@@ -52,7 +52,7 @@ test('拒绝外部资源、执行内容、实体和缺失的内部引用', async
   for (const input of invalid) await assert.rejects(rasterizeSvg(Buffer.from(input), { width: 1, height: 1, alpha: 'transparent' }));
 });
 
-test('CLI 等待当前 SVG 源稿人工确认，再记录确认与 PNG 的摘要', (t) => {
+test('CLI 核对当前 SVG 源稿冻结记录，再记录来源与 PNG 的摘要', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'svg-raster-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, 'source.svg'), svg);
@@ -64,23 +64,25 @@ test('CLI 等待当前 SVG 源稿人工确认，再记录确认与 PNG 的摘要
   const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
   const reviewPath = 'source.review.json';
   const reviewArgs = ['--source-review', reviewPath];
-  /** 写入测试审批或退回记录，绑定当前源稿的实际字节。 */
-  function recordReview(bytes, decision = 'APPROVED') {
-    const record = JSON.stringify({ schemaVersion: '1.0', stage: 'V4', purpose: 'svg-source', decision, objectId: 'icon',
-      workItemId: 'test-work', candidateId: 'test-candidate', targetRef: 'source.svg', targetSha256: sha(bytes), userMessageRef: 'test://svg-review' });
+  /** 写入机器冻结或失败记录，绑定当前源稿的实际字节。 */
+  function recordReview(bytes, status = 'PASS', extra = {}) {
+    const record = JSON.stringify({ schemaVersion: '1.0', stage: 'ASSETS', purpose: 'svg-source', status, ...extra, objectId: 'icon',
+      workItemId: 'test-work', candidateId: 'test-candidate', targetRef: 'source.svg', targetSha256: sha(bytes) });
     writeFileSync(join(root, reviewPath), record);
     return { path: reviewPath, sha256: sha(record) };
   }
   const pending = run('source.svg', 'out/icon.png');
   assert.notEqual(pending.status, 0);
-  assert.match(pending.stderr, /SVG 源稿人工确认/);
+  assert.match(pending.stderr, /SVG 源稿冻结记录/);
   const missingReview = run('source.svg', 'out/icon.png', ...reviewArgs);
   assert.notEqual(missingReview.status, 0);
-  assert.match(missingReview.stderr, /等待用户确认/);
-  recordReview(svg, 'REJECTED');
+  assert.match(missingReview.stderr, /先冻结当前源稿/);
+  recordReview(svg, 'PASS', { decision: 'APPROVED', userMessageRef: 'fake' });
+  assert.notEqual(run('source.svg', 'out/icon.png', ...reviewArgs).status, 0);
+  recordReview(svg, 'FAIL');
   const rejected = run('source.svg', 'out/icon.png', ...reviewArgs);
   assert.notEqual(rejected.status, 0);
-  assert.match(rejected.stderr, /未批准/);
+  assert.match(rejected.stderr, /未通过机器检查/);
   assert.equal(existsSync(join(root, 'out')), false);
   const reviewRef = recordReview(svg);
   const result = run('source.svg', 'out/icon.png', ...reviewArgs);
@@ -96,7 +98,7 @@ test('CLI 等待当前 SVG 源稿人工确认，再记录确认与 PNG 的摘要
   writeFileSync(join(root, 'source.svg'), changed);
   const staleReview = run('source.svg', 'out/icon.png', ...reviewArgs, '--overwrite');
   assert.notEqual(staleReview.status, 0);
-  assert.match(staleReview.stderr, /须重新审阅/);
+  assert.match(staleReview.stderr, /须重新冻结/);
   assert.deepEqual(readFileSync(join(root, 'out/icon.png')), saved);
   recordReview(changed);
   const protectedOutput = run('source.svg', 'out/icon.png', ...reviewArgs);

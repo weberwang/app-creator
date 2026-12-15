@@ -1,0 +1,153 @@
+/* 只约束卡片外层，画布、热点、模型和图片使用各自的实际坐标与比例。 */
+:root {
+  --review-edge: color-mix(in srgb, CanvasText 16%, Canvas);
+  --review-soft: color-mix(in srgb, CanvasText 4%, Canvas);
+  --review-muted: color-mix(in srgb, CanvasText 72%, Canvas);
+  --review-accent: color-mix(in srgb, Highlight 80%, CanvasText);
+}
+main.workshop-review-surface, main:has(> .workshop-review-surface) {
+  width: 100%;
+  max-width: 1120px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: clamp(12px, 2.7vw, 22px);
+}
+.workshop-review-surface, .workshop-review-surface > *, .workshop-review-evidence {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workshop-review-surface :is(h1, h2, h3) { text-wrap: pretty; }
+.workshop-review-surface h1 {
+  font-size: 1.2rem;
+  line-height: 1.35;
+  font-weight: 680;
+  margin: 0;
+}
+.workshop-review-surface > h1, .workshop-review-surface > header {
+  border-bottom: 1px solid var(--review-edge);
+  padding-block-end: 12px;
+  margin-block-end: 14px;
+}
+.workshop-review-surface > :is(.meta, #stage, #review-path) {
+  color: var(--review-muted);
+  font-size: .85rem;
+  line-height: 1.45;
+}
+.workshop-review-surface > :is(#stage, #review-path) { margin: 0 0 4px; }
+.workshop-review-surface :is(button, textarea, select):focus-visible,
+.workshop-review-bar :focus-visible, .workshop-review-actions :focus-visible, .workshop-detail summary:focus-visible {
+  outline: 2px solid var(--review-accent);
+  outline-offset: 3px;
+}
+.workshop-review-surface :is(.actions, .final-review, .workshop-review-submit) button,
+.workshop-review-surface > header button, .workshop-review-bar button, .workshop-review-actions button {
+  cursor: pointer;
+  min-height: 38px;
+  border: 1px solid var(--review-edge);
+  border-radius: 8px;
+  padding: 8px 13px;
+  font: inherit;
+  color: CanvasText;
+  background: Canvas;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+.workshop-review-surface :is(.actions, .final-review, .workshop-review-submit) button:hover:not(:disabled),
+.workshop-review-actions button:hover:not(:disabled), .workshop-review-bar button:hover:not(:disabled) {
+  border-color: var(--review-accent);
+}
+.workshop-review-surface button:disabled, .workshop-review-bar button:disabled { cursor: default; opacity: .55; }
+.workshop-review-surface :is(.workshop-review-submit, #final-section) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin: 16px 0 0;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--review-edge);
+}
+.workshop-review-surface :is(.workshop-review-submit, .final-review, #final-section) .actions {
+  margin: 0 0 0 auto;
+  justify-content: flex-end;
+}
+.workshop-review-surface :is(.workshop-review-submit, .final-review, #final-section, .actions)
+  :is(.workshop-review-primary, #approve, #finalize, #confirm),
+#app-workshop .workshop-review-open, .workshop-review-bar .workshop-confirm-draft {
+  color: HighlightText;
+  background: Highlight;
+  border-color: Highlight;
+  font-weight: 620;
+}
+.workshop-review-surface > textarea, .workshop-review-surface #feedback-editor textarea {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--review-edge);
+  border-radius: 9px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.workshop-review-surface [hidden], .workshop-review-bar[hidden], .workshop-review-bar [hidden],
+.workshop-review-panel[hidden], .workshop-review-panel > iframe[hidden] { display: none !important; }
+/* 风格卡的已选方案放在提交栏上方，窄屏输入时让出键盘空间。 */
+.workshop-review-surface > .final-review { position: static; padding: 0; border-top: 0; }
+.workshop-review-surface #final-section > .meta { flex: 1 1 12rem; order: -1; }
+@media (min-width: 420px) and (min-height: 580px) {
+  .workshop-review-surface > footer.workshop-review-submit, .workshop-review-surface > #final-section,
+  .workshop-review-surface > .final-review {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: Canvas;
+    padding-block: 10px;
+  }
+}
+.workshop-review-panel { margin-top: 14px; min-width: 0; }
+.workshop-review-panel > iframe {
+  display: block;
+  width: 100%;
+  height: min(82vh, 1080px);
+  min-height: min(540px, 74vh);
+  border: 0;
+  background: Canvas;
+}
+.workshop-review-bar, .workshop-review-actions, .workshop-draft-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workshop-review-bar {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  background: Canvas;
+  color: CanvasText;
+  border-bottom: 1px solid var(--review-edge);
+  padding-block: 8px;
+  scroll-margin-block-start: 8px;
+}
+.workshop-review-bar .workshop-review-back::before { content: '‹'; margin-inline-end: 6px; font-weight: 700; }
+.workshop-review-location { flex: 1 1 10rem; font-size: .86rem; color: var(--review-muted); overflow-wrap: anywhere; }
+.workshop-draft-check { flex: 1 0 100%; padding: 10px; background: var(--review-soft); border-radius: 9px; box-sizing: border-box; }
+.workshop-draft-check > span { flex: 1 1 14rem; overflow-wrap: anywhere; }
+.workshop-review-actions { margin-top: 12px; }
+#app-workshop .workshop-review-actions .workshop-review-reset { margin-inline-start: auto; }
+#app-workshop .workshop-review-actions .workshop-review-open:hover:not(:disabled) { color: HighlightText; background: Highlight; }
+#app-workshop .workshop-review-entry .workshop-preview-heading { justify-content: space-between; flex-wrap: wrap; }
+#app-workshop .workshop-review-entry .workshop-review-label {
+  border-radius: 100px; padding: 3px 9px; font-size: .84rem; background: var(--review-soft); color: var(--review-muted);
+}
+#app-workshop .workshop-review-entry .workshop-detail-content { white-space: pre-wrap; }
+#app-workshop .workshop-review-entry .workshop-detail { white-space: normal; }
+@media (pointer: coarse), (max-width: 520px) {
+  .workshop-review-surface :is(.actions, .workshop-review-submit, [role="tablist"]) button,
+  .workshop-review-bar button, #app-workshop .workshop-review-actions button { min-height: 44px; }
+  .workshop-review-surface > textarea, .workshop-review-surface #feedback-editor textarea { font-size: 1rem; }
+  .workshop-review-location { flex-basis: 100%; order: 2; }
+  .workshop-review-bar { justify-content: space-between; }
+  .workshop-draft-check { order: 3; }
+  .workshop-review-surface .workshop-review-submit > .actions { width: 100%; }
+  .workshop-review-surface .workshop-review-submit .workshop-review-primary { flex: 1; }
+}

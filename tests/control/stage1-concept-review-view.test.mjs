@@ -58,7 +58,7 @@ async function panel() {
     document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(event, handler) { listeners.set(event, handler); } },
   });
-  const { contents: [{ text: html }] } = await readAppWorkshopResource('ui://app-workshop/v2/stage1-concept-review.html');
+  const { contents: [{ text: html }] } = await readAppWorkshopResource('ui://app-workshop/v3/stage1-concept-review.html');
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 模拟宿主响应并等待异步处理完成。 */
@@ -463,7 +463,7 @@ test('核心循环打开隔离的 HTML 原型并核对整卡提交的结果绑�
 });
 
 test('试玩 iframe 仅允许脚本且无原型时拒绝打开审阅', async () => {
-  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v2/stage2-review.html');
+  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v3/stage2-review.html');
   assert.match(text, /<iframe id="prototype-frame"[^>]*sandbox="allow-scripts"/u);
   assert.doesNotMatch(text, /sandbox="[^"]*(?:allow-same-origin|allow-popups|allow-forms)/u);
   const instance = await panel();

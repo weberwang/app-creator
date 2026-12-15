@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://app-creator-skills.local/app-workflow-control/production-groups.schema.json",
+  "title": "V2 模块生产分组与状态组合",
+  "type": "object",
+  "required": ["schemaVersion", "workItemId", "modulePlanRef", "groups", "states"],
+  "if": {"required": ["noFeedbackReason"]},
+  "then": {"properties": {"groups": {"items": {"not": {"required": ["feedbackEvents"]}}}}},
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "workItemId": {"$ref": "#/$defs/text"},
+    "modulePlanRef": {"$ref": "#/$defs/ref"},
+    "groups": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "sourceRef", "dependsOn", "stateIds"],
+        "properties": {
+          "id": {"$ref": "#/$defs/text"},
+          "name": {"$ref": "#/$defs/text"},
+          "kind": {"enum": ["ui", "hud", "world", "asset", "logic", "data", "service"]},
+          "sourceRef": {"$ref": "#/$defs/ref"},
+          "dependsOn": {"$ref": "#/$defs/ids"},
+          "layoutPeers": {"$ref": "#/$defs/ids", "minItems": 1, "description": "跨状态或双向约束的显示组，只影响修改前评估，不改变生产顺序。"},
+          "stateIds": {"$ref": "#/$defs/ids"},
+          "sceneIds": {"$ref": "#/$defs/ids", "minItems": 1, "description": "关卡数据组的实际场景。与界面容器共用时总须声明，其他单场景或单源情况可省略。"},
+          "targetIds": {"$ref": "#/$defs/ids", "minItems": 1, "description": "本显示组在正式场景中实现的生产目标，可跨关和状态共用"},
+          "assembly": {"enum": ["fixed", "dynamic-container"], "description": "集合生成条目时绑定 V1 同名 element，固定展示可省略。"},
+          "dynamic": {"$ref": "#/$defs/dynamic"},
+          "inputTargets": {"$ref": "#/$defs/ids", "minItems": 1, "description": "引用 V1 输入目标，由实际处理操作的显示组登记。"},
+          "feedbackEvents": {
+            "description": "游戏按事件在负责的组交接一次。其他组复用事件，不按状态重复登记。",
+            "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/feedback"}
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["stateId", "difference"],
+              "properties": {"stateId": {"$ref": "#/$defs/text"}, "difference": {"$ref": "#/$defs/text"}}
+            }
+          }
+        },
+        "dependentSchemas": {
+          "layoutPeers": {"properties": {"kind": {"enum": ["world", "ui", "hud"]}}},
+          "assembly": {
+            "properties": {"kind": {"enum": ["ui", "hud"]}},
+            "if": {"properties": {"assembly": {"const": "dynamic-container"}}},
+            "then": {"required": ["dynamic"]}
+          },
+          "dynamic": {"required": ["assembly"], "properties": {"assembly": {"const": "dynamic-container"}}},
+          "inputTargets": {"properties": {"kind": {"enum": ["world", "ui", "hud"]}}},
+          "feedbackEvents": {"properties": {"kind": {"enum": ["world", "ui", "hud", "logic"]}}},
+          "sceneIds": {"properties": {"kind": {"const": "data"}}},
+          "targetIds": {"properties": {"kind": {"enum": ["world", "ui", "hud"]}}}
+        },
+        "allOf": [{
+          "if": {"properties": {"kind": {"enum": ["ui", "hud"]}}},
+          "then": {"properties": {
+            "placementId": false, "instanceId": false, "templateId": false, "collection": false,
+            "itemKey": false, "placements": false, "instances": false, "templates": false
+          }}
+        }],
+        "if": {"properties": {"kind": {"enum": ["ui", "hud", "world"]}}},
+        "then": {"properties": {"stateIds": {"type": "array", "minItems": 1}}}
+      }
+    },
+    "states": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["stateId", "groupIds"],
+        "properties": {"stateId": {"$ref": "#/$defs/text"}, "groupIds": {"$ref": "#/$defs/ids", "minItems": 1}}
+      }
+    },
+    "noFeedbackReason": {"$ref": "#/$defs/text", "description": "游戏场景纯静态或完全沿用已有反馈时说明依据，与反馈事件互斥"},
+    "noAssetsReason": {"$ref": "#/$defs/text"},
+    "productionEvidence": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/ref", "required": ["category"], "properties": {"category": {"$ref": "#/$defs/text"}}}
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "dynamicText": {"type": "string", "maxLength": 2000, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
+    "pointer": {"type": "string", "maxLength": 2000, "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
+    "dynamic": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "dataSource", "container", "rule", "templates"],
+      "properties": {
+        "source": {"const": "data"},
+        "dataSource": {"$ref": "#/$defs/dynamicText", "description": "本组局部数据使用自身 id，外来数据引用 dependsOn 中供数的组。"},
+        "container": {"$ref": "#/$defs/dynamicText"},
+        "rule": {"$ref": "#/$defs/dynamicText"},
+        "templates": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["collection", "templateId", "itemKey"],
+            "properties": {
+              "collection": {"$ref": "#/$defs/pointer"},
+              "templateId": {"$ref": "#/$defs/dynamicText"},
+              "itemKey": {"$ref": "#/$defs/dynamicText", "not": {"pattern": "^\\$?[Ii][Nn][Dd][Ee][Xx]$"}}
+            }
+          }
+        },
+        "samples": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+            "properties": {
+              "path": {"$ref": "#/$defs/dynamicText"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "root": {"$ref": "#/$defs/pointer"}
+            }
+          }
+        }
+      }
+    },
+    "feedback": {
+      "type": "object", "required": ["event", "functionId", "gameFeel", "juice", "fallback"],
+      "properties": {
+        "event": {"$ref": "#/$defs/text"}, "functionId": {"$ref": "#/$defs/text"},
+        "gameFeel": {"$ref": "#/$defs/text"}, "juice": {"$ref": "#/$defs/text"}, "fallback": {"$ref": "#/$defs/text"}
+      }
+    },
+    "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "ref": {
+      "type": "object", "required": ["path", "sha256"],
+      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+    }
+  }
+}

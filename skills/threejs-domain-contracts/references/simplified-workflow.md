@@ -4,20 +4,20 @@
 
 ## 图片优先的确认方式
 
-除帧动画设计确认外，图片和动画任务按“内部整理 → 直接展示真实图片或预览 → 用户确认 → 继续”推进。帧动画在方案完成后先说明设计理念与目标感受，取得当前动作方案确认后再制作真实素材；真实素材仍需人工验收。分析、提示词、技术 JSON、来源和确认回执由代理维护，不要求用户先阅读或确认文字提案；用户主动索要时再展开。实际图片确认只记录一次，不再要求确认文字复述。
+阶段 5 正式模块由 V1 确认方案。V2 将 UI、HUD 和游戏内容分组，各组共用的结构和素材只制作一次，局部变化写入状态差异。V3 验证实际运行，V4 在同一张工坊卡中展示体验入口、代表性材料和检查要点。用户明确要求时才展开中间图片、拆解或布局。
 
-游戏画面中的内容按[游戏内文案](../../threejs-game-ui-layout/references/game-copy.md)贯穿策划、效果图和实现：内部规格分开保存，图片/图标/数字/符号优先，文字只补充必要语义；生成前指定可见文字范围，正式场景沿用同一表达，不把策划详细说明复制到画面。此规则不影响拆解标注、流程说明或 V3 布局审阅。
+游戏画面中的内容按[游戏内文案](../../threejs-game-ui-layout/references/game-copy.md)贯穿策划、效果图和实现：内部规格分开保存，图片/图标/数字/符号优先，文字只补充必要语义；生成前指定可见文字范围，正式场景沿用同一表达，不把策划详细说明复制到画面。此规则不影响拆解标注、流程说明或用户主动要求的布局预览。
 
 | 任务 | 用户看到的候选 | 内部处理 |
 | --- | --- | --- |
 | 场景目标 | 效果图或宿主上下文预览 | 明确需求与基线按 AUTO 推导；真实方向、玩法或结构歧义才询问 |
 | 拆解 | 编号拆解 PNG 与图中简短说明 | 先完成状态分析、组件清单、生产路线和技术 JSON，直接产图 |
-| 布局 | 在工坊卡片审阅拆解确认后的布局 PNG | 自动维护父子关系和对齐决策，不先请求文字方案确认 |
+| 布局 | 在工坊卡片审阅拆解完成后的布局 PNG | 自动维护父子关系和对齐决策，不先请求文字方案确认 |
 | 静态资源 | 批量图片画廊或可放大的参考/输出对照 | 保留独立资产与工程检查，文字只列失败、缺项和待处理项 |
 | 返修 | 参考、修改前与修改后对照 | 已确认目标范围内直接修复，不单独确认文字修复方案 |
-| 动画 | 动作方案说明，确认后展示真实视频、首尾/关键帧及序列预览 | 先说明目标感受、动作依据和节奏取舍，等待当前方案明确确认后制作；实际素材再人工验收 |
+| 动画 | 真实视频、首尾/关键帧及序列预览 | 先说明目标感受、动作依据和节奏取舍，依据 V1 已定目标制作；实际素材在 V4 人工验收 |
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-gates.md#图片优先的确认方式)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-gates.md#生产与人工验收)。
 
 ## 七阶段项目视图
 
@@ -36,21 +36,21 @@ Git 收尾按[最小提交集](../../threejs-game-architecture/references/artifa
 
 ## 四步单场景视图
 
-本栈统一使用 V1–V5；V1 可直接实现和验证功能，白盒可选。
+V1 确认模块范围、流程、关键事件与验收标准。按风险验证，白盒可选。
 
 对象视觉阶段及实际产物见[公共工作流](../../app-creator-workflow/references/workflow.md)。
 
-V1 先验证功能，白盒可选；V2→V3→V4→V5 在同一场景 Work Item 内按[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)相邻推进。每阶段保留各自确认、实施结果及实际证据；V4 与 V5 使用独立实施包和执行闭环，不能跳过视觉目标和布局前置。
+在同一场景 Work Item 内按[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)相邻推进。V2 按组冻结生产清单与导入证据，V3 依此生成实施包并从正式入口验证。V4 由用户试玩、提出修改并确认当前版本。
 
-V5 在正式 Scene 中组合 V3 结构和 V4 资源，按实际运行画面调整布局、资源呈现和动态状态；布局或素材偏差由其真实来源所属阶段修复，并对受影响的正式运行证据复验。用户人工检查当前实际画面，机器检查不代替视觉验收。具体见[正式场景视觉还原与校准](../../threejs-game-asset-integration/references/visual-alignment-authoring.md)。
+V3 在正式 Scene 中组合 V2 结构和 V2 资源，按实际运行画面调整布局、资源呈现和动态状态；布局或素材偏差由其真实来源所属阶段修复，并对受影响的正式运行证据复验。V4 由用户检查当前实际画面，机器检查不代替视觉验收。具体见[正式场景视觉还原与校准](../../threejs-game-asset-integration/references/visual-alignment-authoring.md)。
 
-场景路线还需在 V2 确定[显示对象默认中心锚点与渲染分层](../../threejs-game-ui-layout/references/display-object-layering.md)：对象例外、背景/世界/特效/HUD/瞬态层顺序和每层的坐标、输入、生命周期归属。V3 固化布局与显示层合同，V5 在实际场景中用遮挡、命中和恢复轨迹验证；渲染分层不新增全局阶段，也不把普通世界层误记为独立 `DISPLAY_LAYER` Work Item。
+场景路线还需在 V2 确定[显示对象默认中心锚点与渲染分层](../../threejs-game-ui-layout/references/display-object-layering.md)：对象例外、背景/世界/特效/HUD/瞬态层顺序和每层的坐标、输入、生命周期归属。V2 固化布局与显示层合同，V3 在实际场景中用遮挡、命中和恢复轨迹验证；渲染分层不新增全局阶段，也不把普通世界层误记为独立 `DISPLAY_LAYER` Work Item。
 
 ### 序列帧路线映射
 
-帧动画阶段与统一工作流一致，V3–V5 依次处理拆解、资源与运行验收。
+V2 按动作事件制作动画资源，V3 验证正式播放与中断恢复，V4 由用户验收完整序列。
 
-通用帧动画沿用全局状态机，按[分类入口](../../app-stack-threejs/references/native-contracts.md#mode-threejs-frame-animation--分类入口)选择用途。V3 依据 V1 状态、事件和已确认 V2 稿整理本轮[动画清单](../../app-domain-toolkit/references/frame-animation-execution.md#v3-animation-inventory)，本轮二维动画采用帧动画，确定时间轴、区域、分辨率及采样和播放帧率。方案完成后说明目标感受与动作依据，沿原流程确认。V3 按[来源路线选择](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)为每个动作选择生图补帧或视频抽帧并记录依据。V4 沿选定路线制作并复用有效来源。视频路线通过支持生成的视频 MCP 制作新增源视频，用户验收实际输入后抽帧。生图路线生成关键帧及补帧，按原流程确认素材。两条路线均验收完整序列。目标采样和正式播放不超过 24 FPS。生成工具支持设置时源视频选择不超过 24 FPS，固定较高源帧率保留实际记录并按目标帧率抽样。视频分辨率、条数和预算见[区域规划](../resources/frame-animation/references/region-planning.md)，图集、来源、时间映射、声音和 V5 Three.js 接入见[通用帧动画接入合同](../resources/frame-animation/references/workflow-integration.md)。
+通用帧动画沿用全局状态机，按[分类入口](../../app-stack-threejs/references/native-contracts.md#mode-threejs-frame-animation--分类入口)选择用途。V2 依据 V1 状态、事件和已冻结的 V2 稿整理本轮[动画清单](../../app-domain-toolkit/references/frame-animation-execution.md#animation-inventory)，本轮二维动画采用帧动画，确定时间轴、区域、分辨率及采样和播放帧率。在设计记录中说明目标感受与动作依据。V2 按[来源路线选择](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)为每个动作选择生图补帧或视频抽帧并记录依据。V2 沿选定路线制作并复用有效来源。视频路线通过支持生成的视频 MCP 制作新增源视频，核对真实输入和采样区间后抽帧。生图路线按依赖生成关键帧和补帧，保留父图及来源。目标采样和正式播放不超过 24 FPS。生成工具支持设置时源视频选择不超过 24 FPS，固定较高源帧率保留实际记录并按目标帧率抽样。视频分辨率、条数和预算见[区域规划](../resources/frame-animation/references/region-planning.md)，图集、来源、时间映射、声音和 V3 Three.js 接入见[通用帧动画接入合同](../resources/frame-animation/references/workflow-integration.md)。
 
 视觉阶段命令和迁移以[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)为准。
 

@@ -90,6 +90,7 @@ export function reviewRecord({ objectId, stage, purpose, userMessageRef, targetR
 
 /** 将合成审阅与真实文件摘要绑定，模拟用户确认时冻结的目标和图像。 */
 export async function putVisualReview(repo, path, review, workItemId, targetPath, decompositionPath, targetId = review.objectId) {
+  /** 按文件真实内容冻结测试引用，确保更换来源会使审批失效。 */
   const identity = async (value) => ({ path: value, sha256: createHash('sha256').update(await readFile(resolve(repo, ...value.split('/')))).digest('hex') });
   const target = await identity(review.targetRef);
   const referenceTarget = await identity(targetPath);
@@ -214,7 +215,7 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
 
 /** 建立当前阶段的唯一实施包与执行结果路径。 */
 export async function bindImplementation({ repo, work, workPath, stage, commands = ['node --version'], unitPaths = ['lib/sample.dart'], resultPaths }) {
-  const packPath = `.workflow-control/implementation-packages/${work.workItemId}-${stage}.json`;
+  const packPath = `.workflow-control/implementation-packages/${work.workItemId}-${stage}${work.moduleRevision ? "-r" + work.revision : ""}.json`;
   const units = unitPaths.map((path, index) => ({
     unitId: `unit-${index + 1}`, sequence: index + 1,
     type: work.workItemType === 'PAGE' ? 'PAGE' : work.workItemType === 'SCENE' ? 'SCENE' : 'MODULE',
@@ -260,8 +261,8 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
   const categories = [...new Set([
     ...(work.workItemType === 'FOUNDATION' && GAME_STACKS.includes(work.stack)
       ? ['architecture-structure'] : profile.evidenceRequirements.engineering),
-    ...(stage === 'V4' ? profile.evidenceRequirements.assetImport ?? [] : []),
-    ...(stage === 'V5' ? profile.evidenceRequirements.visual : []),
+    ...(stage === 'ASSETS' ? profile.evidenceRequirements.assetImport ?? [] : []),
+    ...(stage === 'V3' && work.visual ? profile.evidenceRequirements.visual : []),
     ...extraCategories,
   ])];
   const items = [];
@@ -270,7 +271,21 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
     await put(repo, path, `${category}：此固定文件只作为合同测试夹具。\n`);
     items.push({ category, status: 'PASS', path });
   }
-  const manifestPath = `.workflow-control/evidence/${work.workItemId}/${stage}-manifest.json`;
+  if (stage === 'V3' && work.productionGroupsRef) {
+    const data = await readWork(repo, work.productionGroupsRef.path);
+    const outputRef = await frozenReview(repo, items[0].path);
+    const observations = data.groups.flatMap(group => (group.stateIds.length ? group.stateIds : [undefined])
+      .map((stateId, index) => ({ groupId: group.id, stateId, consumer: group.name, action: '触发操作', result: '已记录输出', outputRef,
+        // 现有逐组观察模拟一次空态到有数据的切换，共用输入目标只在首个适用状态登记。
+        ...(index === 0 && group.assembly === 'dynamic-container' && { itemCounts: [0, 2] }),
+        ...(index === 0 && group.inputTargets && { inputTargets: group.inputTargets }),
+        ...(index === 0 && group.feedbackEvents && { feedbackEvents: group.feedbackEvents.map(row => row.event) }) })));
+    const path = await putJson(repo, work.evidenceRoot + '/runtime.json', {
+      workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef, observations,
+    });
+    items.push({ category: 'module-runtime', status: 'PASS', path });
+  }
+  const manifestPath = work.productionGroupsRef ? work.evidenceRoot + '/manifest.json' : `.workflow-control/evidence/${work.workItemId}/${stage}-manifest.json`;
   await putJson(repo, manifestPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack,
     implementationPackageRef: packPath, ...(work.visual ? { visualStage: stage } : {}), items,
@@ -304,6 +319,7 @@ export async function runEngineeringStage(context, stage, { beforePassed } = {})
   await bindEvidence({ repo: context.repo, work, workPath: context.workPath, packPath, stage });
   const validating = await transitionWork({ repo: context.repo, workItem: context.workPath, to: 'VALIDATING', args: {} });
   assert.ok(validating.stage.endsWith('/VALIDATING'));
+  if (stage === 'V3' && work.productionGroupsRef) return readWork(context.repo, context.workPath);
   if (beforePassed) await beforePassed(await readWork(context.repo, context.workPath));
   const passed = await transitionWork({ repo: context.repo, workItem: context.workPath, to: 'PASSED', args: {} });
   assert.ok(passed.stage.endsWith('/PASSED'));

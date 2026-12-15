@@ -1,0 +1,102 @@
+import { assertUIObservations } from '../../../app-workflow-control/scripts/runtime/module-ui.mjs';
+import { assertFeedbackObservations } from '../../../app-workflow-control/scripts/runtime/module-feedback.mjs';
+import { fileIdentityKey, readJson, WorkflowError } from '../../../app-workflow-control/scripts/runtime/io.mjs';
+import { productionIdentity } from '../../../app-workflow-control/scripts/runtime/production-scope.mjs';
+import { loadProfile, requireText } from '../../../app-workflow-control/scripts/runtime/validation.mjs';
+
+/** 限定机器报告的来源，不把中间生产记录当成人工决定。 */
+function nativeReport(repo, work, path, label) {
+  const report = readJson(repo, path, label);
+  if (report?.workItemId !== work.workItemId || report.stack !== work.stack) {
+    throw new WorkflowError(`${label}工作项或技术栈错绑`);
+  }
+  if (['decision', 'userMessageRef', 'confirmedBy'].some((key) => Object.hasOwn(report, key)) ||
+      (report.status !== undefined && report.status !== 'PASS') || (report.verdict !== undefined && report.verdict !== 'PASS')) {
+    throw new WorkflowError(label + '机器报告不能携带人工决定或失败结论');
+  }
+  return report;
+}
+
+/** 生产时核对各组正式源和本栈实际导入文件。实现阶段可继续编辑已交付的源文件。 */
+function checkProduction(repo, work, plan, requirements) {
+  const groups = new Set(plan.groups.map(({ id }) => id));
+  for (const group of plan.groups) productionIdentity(repo, group.sourceRef, `V2 组件组 ${group.id} 正式源`);
+  const assets = new Set(plan.groups.filter(({ kind }) => kind === 'asset').map(({ id }) => id));
+  if (!work.visual && !assets.size) return;
+  const reports = plan.productionEvidence ?? [];
+  if (!Array.isArray(reports)) throw new WorkflowError('V2 productionEvidence 须为数组');
+  if (!reports.length) {
+    if (assets.size) throw new WorkflowError('V2 已声明素材组，须提交资源导入报告');
+    requireText(plan.noAssetsReason, 'V2 纯原生无素材理由 noAssetsReason');
+    return;
+  }
+  if (plan.noAssetsReason !== undefined) throw new WorkflowError('V2 已登记资源导入，不能同时声明无素材');
+  const seen = new Set();
+  for (const ref of reports) {
+    const report = nativeReport(repo, work, productionIdentity(repo, ref, 'V2 资源导入'), 'V2 资源导入');
+    if (!requirements.assetImport.includes(ref.category) || report.category !== ref.category) {
+      throw new WorkflowError(`V2 资源报告类别与 ${work.stack} 不匹配`);
+    }
+    if (!Array.isArray(report.groupIds) || !report.groupIds.length || report.groupIds.some((id) => !groups.has(id))) {
+      throw new WorkflowError('V2 资源报告须关联当前正式组件组');
+    }
+    if (!Array.isArray(report.outputs) || !report.outputs.length) throw new WorkflowError('V2 资源报告缺少正式输出');
+    for (const output of report.outputs) productionIdentity(repo, output, 'V2 资源输出');
+    for (const id of report.groupIds) assets.delete(id);
+    seen.add(ref.category);
+  }
+  if (assets.size) throw new WorkflowError('V2 资源导入报告未覆盖素材组 ' + [...assets].join('、'));
+  for (const category of requirements.assetImport) {
+    if (!seen.has(category)) throw new WorkflowError(`V2 缺少 ${work.stack} 导入报告 ${category}`);
+  }
+}
+
+/** 与业务状态按组合逐项比对，公共源可复用，观察结果必须能定位到真实消费者。 */
+function checkObservations(repo, plan, report, passPaths) {
+  const expected = new Map(plan.groups.map(({ id }) => [id, new Set()]));
+  for (const state of plan.states ?? []) {
+    for (const id of state.groupIds) {
+      if (!expected.has(id)) throw new WorkflowError(`V3 状态引用未知组件组 ${id}`);
+      expected.get(id).add(state.stateId);
+    }
+  }
+  // 无视觉模块可能没有业务状态，每个组仍须提供执行输出。
+  for (const states of expected.values()) if (!states.size) states.add(undefined);
+  if (!Array.isArray(report.observations)) throw new WorkflowError('V3 缺少 observations');
+  for (const row of report.observations) {
+    if (!expected.get(row?.groupId)?.has(row.stateId)) throw new WorkflowError('V3 观察结果未绑定有效组件组和状态');
+    for (const name of ['consumer', 'action', 'result']) requireText(row[name], `V3 观察结果 ${name}`);
+    const output = productionIdentity(repo, row.outputRef, 'V3 运行输出');
+    if (!passPaths.has(fileIdentityKey(repo, output))) throw new WorkflowError('V3 运行输出须绑定当前清单中的独立 PASS 文件');
+    expected.get(row.groupId).delete(row.stateId);
+  }
+  for (const [id, states] of expected) {
+    if (states.size) throw new WorkflowError(`V3 缺少组件组 ${id} 运行观察：${[...states].join('、')}`);
+  }
+}
+
+/** 统一驱动十栈的生产和运行校验，工程、宿主、受保护动作另由控制器核对。 */
+export function assertNativeModule(repo, work, phase, plan, manifest) {
+  const requirements = loadProfile(repo, work.stack).evidenceRequirements;
+  if (phase === 'V2') return checkProduction(repo, work, plan, requirements);
+  if (phase !== 'V3') throw new WorkflowError('原生模块机器检查仅适用 V2 或 V3');
+  const pass = manifest.items.filter((item) => item.status === 'PASS');
+  for (const category of [...requirements.engineering, ...(work.visual ? requirements.visual : [])]) {
+    if (!pass.some((item) => item.category === category)) throw new WorkflowError(`V3 缺少 ${work.stack} 的 ${category} 证据`);
+  }
+  const runtime = pass.filter((item) => item.category === 'module-runtime');
+  if (runtime.length !== 1) throw new WorkflowError('V3 须登记一份 module-runtime 运行报告');
+  const report = nativeReport(repo, work, runtime[0].path, 'V3 运行报告');
+  if (!work.productionGroupsRef || report.productionGroupsRef?.sha256 !== work.productionGroupsRef.sha256 ||
+      fileIdentityKey(repo, report.productionGroupsRef.path) !== fileIdentityKey(repo, work.productionGroupsRef.path)) {
+    throw new WorkflowError('V3 运行报告未绑定本轮生产分组');
+  }
+  // 组清单或生产源本身不能作为执行输出，防止用静态源码伪装运行观察。
+  const passPaths = new Set(pass.map((item) => fileIdentityKey(repo, item.path)));
+  for (const ref of [runtime[0], work.productionGroupsRef, ...plan.groups.map(group => group.sourceRef)]) {
+    passPaths.delete(fileIdentityKey(repo, ref.path));
+  }
+  checkObservations(repo, plan, report, passPaths);
+  assertFeedbackObservations(plan, report.observations);
+  assertUIObservations(plan, report.observations);
+}

@@ -483,7 +483,7 @@ test("24x16 来源缩放到 12x12 cell 时，frame 尺寸保持输出尺寸并�
   }, { sourceWidth: 24, sourceHeight: 16, cellWidth: 12, cellHeight: 12 });
 });
 
-test("编辑后的图集和配置通过真实 V4 资产文件门，替换图集后被拒绝", async () => {
+test("编辑后的图集和配置通过真实 ASSETS 资产文件门，替换图集后被拒绝", async () => {
   await withFixture(async (fixture) => {
     const { buildWorkflowBundle, loadWorkflow } = await import("../../app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs");
     const workflow = await loadWorkflow({

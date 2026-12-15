@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * V3 阶段 B 布局标注图入口。
+ * LAYOUT 阶段 B 布局标注图入口。
  *
  * 该入口只在拆解人工确认通过后运行。它读取确认过 proposal 中的
  * decomposition_elements，并消费智能视觉判断生成的显式双轴对齐决策，随后

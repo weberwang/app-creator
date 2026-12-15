@@ -24,7 +24,7 @@ function fixture(t) {
     writeFileSync(absolute, typeof value === 'string' ? value : JSON.stringify(value));
     return { path, sha256: createHash('sha256').update(readFileSync(absolute)).digest('hex') };
   };
-  const work = { workItemId: 'level', visual: { objectId: 'world', designRoute: 'world-2d', levelAssemblyRequired: true, stage: 'V3' } };
+  const work = { workItemId: 'level', visual: { objectId: 'world', designRoute: 'world-2d', levelAssemblyRequired: true, stage: 'V2' } };
   const plan = { levelAssembly: {
     scope: 'assembly', assemblySource: 'level-data', entryPath: 'src/level.ts', representativeLevelId: 'first',
     parts: [
@@ -78,29 +78,29 @@ test('V1 关卡方案声明真实部件与装配入口，外观不变使用已�
   assert.doesNotThrow(() => assertLevelAssemblyHandoff(repo, { ...work, visual: { ...work.visual, levelAssemblyRef: undefined } }, unchanged));
 });
 
-test('V3 同一部件可有多个摆放，未制作的新部件可登记目标路径', (t) => {
+test('V2 同一部件可有多个摆放，未制作的新部件可登记目标路径', (t) => {
   const { repo, work, plan } = fixture(t);
   assert.doesNotThrow(() => assertLevelAssemblyHandoff(repo, work, plan));
 });
 
-test('V4 必须读取同一工作项冻结的 V3 交接', (t) => {
+test('V3 必须读取同一工作项冻结的 V2 交接', (t) => {
   const { repo, work, plan, handoff, write, bind } = fixture(t);
   work.visual.levelAssemblySnapshotRef = write('spec/archive.json', {
-    visualStage: 'V3', levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId,
+    visualStage: 'V2', levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId,
     levelAssemblyRef: work.visual.levelAssemblyRef,
   });
-  work.visual.stage = 'V4';
+  work.visual.stage = 'V3';
   assert.doesNotThrow(() => assertLevelAssemblyHandoff(repo, work, plan));
   bind({ ...handoff, placements: [{ placementId: 'replacement', partId: 'wall' }] });
   assert.throws(() => assertLevelAssemblyHandoff(repo, work, plan), /冻结|变化/);
 });
 
-test('HUD 返工后的 V3 继续核对世界装配快照，拒绝重新绑定', (t) => {
+test('HUD 返工后的 V2 继续核对世界装配快照，拒绝重新绑定', (t) => {
   const { repo, work, plan, handoff, write, bind } = fixture(t);
   work.visual.designRoute = 'world-3d';
-  work.returnRecord = { affectedScope: 'hud:V3' };
+  work.returnRecord = { affectedScope: 'hud:V2' };
   work.visual.levelAssemblySnapshotRef = write('spec/hud-archive.json', {
-    visualStage: 'V3', levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId,
+    visualStage: 'V2', levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId,
     levelAssemblyRef: work.visual.levelAssemblyRef,
   });
   assert.doesNotThrow(() => assertLevelAssemblyHandoff(repo, work, plan));
@@ -108,13 +108,13 @@ test('HUD 返工后的 V3 继续核对世界装配快照，拒绝重新绑定', 
   assert.throws(() => assertLevelAssemblyHandoff(repo, work, plan), /冻结|变化/);
 });
 
-test('V5 正式验收检查产物和消费者，历史引用不要求旧正式文件仍存在', (t) => {
+test('V4 正式验收检查产物和消费者，历史引用不要求旧正式文件仍存在', (t) => {
   const { repo, work, plan, write } = fixture(t);
   work.visual.levelAssemblySnapshotRef = write('spec/v3-archive.json', {
-    visualStage: 'V3', levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId,
+    visualStage: 'V2', levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId,
     levelAssemblyRef: work.visual.levelAssemblyRef,
   });
-  work.visual.stage = 'V5';
+  work.visual.stage = 'V4';
   assert.throws(() => assertLevelAssemblyHandoff(repo, work, plan, { verifyOutputs: true }), /消费者/);
   write('src/level.ts', '正式关卡入口');
   assert.throws(() => assertLevelAssemblyHandoff(repo, work, plan, { verifyOutputs: true }), /资源/);
@@ -125,10 +125,10 @@ test('V5 正式验收检查产物和消费者，历史引用不要求旧正式�
   assert.doesNotThrow(() => assertLevelAssemblyHandoff(repo, work, plan, { historical: true, verifyOutputs: true }));
 });
 
-test('工程与 HUD 返工保留装配交接，V1–V3 视觉或功能返工使其失效', (t) => {
+test('工程与 HUD 返工保留装配交接，V1–V2 视觉或功能返工使其失效', (t) => {
   const { work, write } = fixture(t);
   work.visual.levelAssemblySnapshotRef = write('spec/frozen.json', '{}');
-  for (const scope of ['implementation', 'engineering', 'hud:V2', 'hud:V5']) {
+  for (const scope of ['implementation', 'engineering', 'hud:V2', 'hud:V4']) {
     const current = structuredClone(work);
     const invalidated = [];
     invalidateLevelAssembly(current, invalidated, scope);
@@ -136,7 +136,7 @@ test('工程与 HUD 返工保留装配交接，V1–V3 视觉或功能返工使�
     assert.ok(current.visual.levelAssemblySnapshotRef, scope);
     assert.deepEqual(invalidated, [], scope);
   }
-  for (const scope of ['function', 'visual:V2', 'visual:V3', 'scene:all']) {
+  for (const scope of ['function', 'visual:V2', 'visual:V2', 'scene:all']) {
     const current = structuredClone(work);
     const invalidated = [];
     invalidateLevelAssembly(current, invalidated, scope);
@@ -146,7 +146,7 @@ test('工程与 HUD 返工保留装配交接，V1–V3 视觉或功能返工使�
   }
 });
 
-test('V3 图集可服务不同部件，同一资源身份的来源与路径须一致', (t) => {
+test('V2 图集可服务不同部件，同一资源身份的来源与路径须一致', (t) => {
   const { repo, work, plan, handoff, bind } = fixture(t);
   const atlas = structuredClone(handoff);
   atlas.bindings[1].assetId = 'gate-art';
@@ -160,7 +160,7 @@ test('V3 图集可服务不同部件，同一资源身份的来源与路径须�
   assert.throws(() => assertLevelAssemblyHandoff(repo, work, plan));
 });
 
-test('V3 拒绝错绑 V1、遗漏或重复部件、缺失复用资源与非法摆放', (t) => {
+test('V2 拒绝错绑 V1、遗漏或重复部件、缺失复用资源与非法摆放', (t) => {
   const { repo, work, plan, handoff, bind, write } = fixture(t);
   const other = write('spec/other.json', plan);
   const cases = [

@@ -173,7 +173,8 @@ function releaseModel(root) {
 }
 
 /** 创建离线 GLB 模型预览器，支持旋转、平移、缩放及恢复视角。 */
-function createV4ModelViewer(canvas) {
+function createV4ModelViewer(canvas, frameHost = window) {
+  // 同一侧栏中的模型共用引擎，但绘制帧归当前卡片管理，挂起草稿或关闭时各自停止。
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -220,9 +221,9 @@ function createV4ModelViewer(canvas) {
     previous = time;
     controls.update();
     renderer.render(scene, camera);
-    frame = window.requestAnimationFrame(draw);
+    frame = frameHost.requestAnimationFrame(draw);
   }
-  frame = window.requestAnimationFrame(draw);
+  frame = frameHost.requestAnimationFrame(draw);
 
   return {
     /** 基于实际 GLB 计算镜头，默认播放文件的首个动画。 */
@@ -268,7 +269,7 @@ function createV4ModelViewer(canvas) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      window.cancelAnimationFrame(frame);
+      frameHost.cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
       mixer?.stopAllAction();

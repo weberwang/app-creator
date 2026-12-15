@@ -9,18 +9,18 @@ import { loadWork } from './workflow.mjs';
 import { affectedNodes, nodeRefs, reviewNodes } from './workshop-review-dependencies.mjs';
 
 /** 历史和失效记录只用于追溯，不能把它们变成下一轮的输入。 */
-const HISTORY = new Set(['transitionHistory', 'invalidatedRefs', 'returnRecord', 'blockedRecord', 'history', 'archive']);
+const HISTORY = new Set(['transitionHistory', 'invalidatedRefs', 'returnRecord', 'blockedRecord', 'history', 'archive', 'moduleRevision']);
 /** 依赖按首次实际使用的环节归属，不能将全局画风的变化扩大到模块功能。 */
 const VISUAL_INPUTS = new Map([
   ['V1', ['gameProjectRef', 'productProjectRef', 'productionDependencies', 'functionDependencies',
-    'modulePlanRef', 'functionBaselineRef', 'spaceApprovalRef', 'blockoutRunRef']],
+    'modulePlanRef', 'modulePlanDecisionRef', 'functionBaselineRef', 'spaceApprovalRef', 'blockoutRunRef']],
   ['V2', ['foundationVisualRef', 'globalVisualBaselineRef', 'visualResearchRef', 'displayPlanDraftRef',
     'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'versionDesignSnapshotRef',
-    'coverageRef', 'sceneDesignRef', 'directionApprovalRef', 'V2']],
-  ['V3', ['V3Decomposition', 'V3Layout', 'levelAssemblyRef', 'levelAssemblySnapshotRef',
-    'modelProductionBasisRef', 'modelSpecRef', 'supplementalDecompositionReviews']],
-  ['V4', ['assetReviewRef', 'modelBaselineRef', 'sampleRef', 'V4']],
-  ['V5', ['moduleRuntimeRef', 'integrationEvidenceRef', 'formalRunRef', 'displayApprovalRef', 'V5']],
+    'coverageRef', 'sceneDesignRef', 'directionApprovalRef', 'productionGroupsRef', 'V2',
+    'levelAssemblyRef', 'levelAssemblySnapshotRef', 'modelProductionBasisRef', 'modelSpecRef',
+    'assetReviewRef', 'modelBaselineRef', 'sampleRef']],
+  ['V3', ['moduleRuntimeRef', 'moduleRunRef', 'integrationEvidenceRef', 'formalRunRef', 'implementationPackageRef', 'evidenceRef']],
+  ['V4', ['moduleAcceptanceRef']],
 ].flatMap(([stage, names]) => names.map((name) => [name, stage])));
 
 /** 路径以控制器的项目内身份比较，跨模块功能依赖允许等效的相对写法。 */
@@ -60,11 +60,11 @@ function indexConsumer(repo, node, workKeys, read, register) {
   const { work } = node;
   const closed = new Set(Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs.map((ref) => referenceKey(repo, ref?.path)) : []);
   const visited = new Set();
-  const pending = [{ value: work, stage: work.visual?.stage ?? work.stageId }];
+  const pending = [{ value: work, stage: work.visual?.stage ?? work.moduleStage ?? work.stageId }];
   const final = work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final';
   // 未冻结的活动卡只核对其真实清单和明确引用。共享另一张卡的输入不构成上下游关系。
   for (const row of node.frozenOnly ? [] : listGenericWorkshopReviewResults(repo, node.workItemPath, work, { dependenciesOnly: true })) {
-    const stage = work.visual ? row.visualStage : work.stageId;
+    const stage = work.visual || work.moduleStage ? row.visualStage : work.stageId;
     const manifest = read(referenceKey(repo, row.manifestRef.path), row.manifestRef.sha256);
     pending.push({ value: manifest, stage, row });
     if (row.decompositionDecisionRef) pending.push({ value: row.decompositionDecisionRef, stage, row });
@@ -98,7 +98,7 @@ function indexConsumer(repo, node, workKeys, read, register) {
       if (name === 'userMessageRef' && typeof item === 'string') register('message:' + item, { node, stage, row });
       if (name === 'foundationWorkItemPath') {
         // 全局数据仅以来源工作项和已用实体登记；视觉引用则沿各模块实际采用的清单和基线核对。
-        if (Array.isArray(value.records) && value.records.length) link(item, work.visual ? 'V1' : stage, undefined, row, 'data');
+        if (Array.isArray(value.records) && value.records.length) link(item, work.visual || work.moduleStage ? 'V1' : stage, undefined, row, 'data');
         continue;
       }
       // 共用的生产范围会列出全部模块，只有最终验收要求这些对象全部交付。
@@ -113,7 +113,7 @@ function indexConsumer(repo, node, workKeys, read, register) {
       if (typeof item !== 'object') continue;
       // 视觉复用已经逐项登记继承的批准，来源后续运行验收变化不影响继承的旧设计。
       if (name === 'sourceWorkItemRef' && Array.isArray(value.inheritedReviews)) continue;
-      const next = work.visual && !row ? VISUAL_INPUTS.get(name) ?? stage : stage;
+      const next = (work.visual || work.moduleStage) && !row ? VISUAL_INPUTS.get(name) ?? stage : stage;
       pending.push({ value: item, stage: next, row });
     }
   }
@@ -143,23 +143,23 @@ function decisionOutputs(repo, node, row) {
     if (!root) throw new WorkflowError('审阅清单已变化，请重新预览。');
     return affectedNodes(repo, node.cards, root).flatMap(nodeRefs);
   }
-  return node.cards.filter((item) => !work.visual || VISUAL_STAGES.indexOf(item.visualStage) >= VISUAL_STAGES.indexOf(targetStage))
+  return node.cards.filter((item) => (!work.visual && !work.moduleStage) || VISUAL_STAGES.indexOf(item.visualStage) >= VISUAL_STAGES.indexOf(targetStage))
     .flatMap(nodeRefs);
 }
 
 /** 工作项回退后，固定了其执行包或验收输出的集成任务也需要重验，普通输入不得反向传播。 */
 function affectedOutputs(repo, node) {
   const { work, targetStage: stage } = node;
-  const refs = [work.implementationPackageRef, work.evidenceRef, work.integrationEvidenceRef, work.visual?.moduleRuntimeRef];
-  if (stage === 'V1') refs.push(work.visual.functionBaselineRef);
-  if (stage === 'V1' || stage === 'V2') refs.push(work.visual.versionDesignSnapshotRef);
+  const refs = [work.implementationPackageRef, work.evidenceRef, work.integrationEvidenceRef, work.moduleRunRef, work.moduleAcceptanceRef, work.visual?.moduleRuntimeRef];
+  if (stage === 'V1') refs.push(work.visual?.functionBaselineRef, work.modulePlanDecisionRef);
+  if (stage === 'V1' || stage === 'V2') refs.push(work.visual?.versionDesignSnapshotRef, work.productionGroupsRef);
   if (work.workItemType === 'FOUNDATION') refs.push(work.foundationVisualRef, work.globalVisualBaselineRef, work.globalDataRef);
   return refs.filter(Boolean).concat(decisionOutputs(repo, node));
 }
 
 /** 仅当前环节的活动卡可以单独撤销；已进入执行的非视觉模块也须重新登记方案。 */
 function mustRewind(work, row, stage) {
-  if (!row || (work.visual && stage !== work.visual.stage)) return true;
+  if (!row || ((work.visual || work.moduleStage) && stage !== (work.visual?.stage ?? work.moduleStage))) return true;
   if (['PASSED', 'COMPLETE', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING'].includes(work.globalState)) return true;
   return !work.visual && row.kind === 'module-plan' && !['PROPOSAL', 'REVIEW'].includes(work.globalState);
 }
@@ -214,8 +214,8 @@ export function findReviewConsumers(repo, workItemPath, work, refs) {
         // 本项的同层卡片已由 affectedNodes 覆盖，不能再次将它们加入跨项队列。
         if ((node === parent && (rollback || row)) || (sha256 && edge.sha256 && sha256 !== edge.sha256)) continue;
         if (parent !== node) node.parents.add(parent);
-        const targetStage = node.work.visual && VISUAL_STAGES.indexOf(stage) > VISUAL_STAGES.indexOf(node.work.visual.stage)
-          ? node.work.visual.stage : stage;
+        const targetStage = (node.work.visual || node.work.moduleStage) && VISUAL_STAGES.indexOf(stage) > VISUAL_STAGES.indexOf((node.work.visual?.stage ?? node.work.moduleStage))
+          ? (node.work.visual?.stage ?? node.work.moduleStage) : stage;
         const earlier = !node.targetStage || VISUAL_STAGES.indexOf(node.targetStage) > VISUAL_STAGES.indexOf(targetStage);
         if (earlier) {
           node.targetStage = targetStage;

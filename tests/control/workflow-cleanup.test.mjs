@@ -1,3 +1,4 @@
+import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { link, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -42,7 +43,7 @@ test('只有视觉阶段保存成功才直接删除已登记的过期草稿，�
   await assert.rejects(advanceVisual(args));
   await readFile(join(repo, expired));
   await prepareFormalVisualFixture(f);
-  const result = await advanceVisual(args);
+  const result = await approvePlan(repo, workPath);
   assert.deepEqual(result.metadata.cleanup?.removed, [expired], JSON.stringify(result.metadata.cleanup));
   await assert.rejects(readFile(join(repo, expired)), { code: 'ENOENT' });
   await assert.rejects(readFile(join(repo, '.workflow-control/reset-backups')), { code: 'ENOENT' });
@@ -53,7 +54,7 @@ test('回退保留冻结快照，恢复推进后直接删除失效副本，保�
   const f = await fixture(t);
   const { repo, workPath } = f;
   const { planPath } = await prepareFormalVisualFixture(f);
-  await advanceVisual({ repo, workItem: workPath, to: 'V2' });
+  await approvePlan(repo, workPath);
   const before = await readWork(repo, workPath);
   const snapshot = before.visual.functionBaselineRef;
   await transitionWork({ repo, workItem: workPath, to: 'RETURN', args: { reason: '修订玩法', 'affected-scope': 'function' } });

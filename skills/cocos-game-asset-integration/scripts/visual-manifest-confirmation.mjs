@@ -8,7 +8,7 @@ import { validateReuseSnapshot } from "../../app-domain-toolkit/scripts/visual/a
 import { buildVisualConfirmationAuthorityByRegion, validateVisualDecompositionConfirmations } from "../../cocos-domain-contracts/scripts/visual-decomposition-confirmation.mjs";
 import { validateLayoutAnnotationConfirmation } from "../../cocos-domain-contracts/scripts/layout_annotation_confirmation.mjs";
 import { resolveSceneV2LayoutSource } from "../../cocos-domain-contracts/scripts/scene-layout-decomposition-contract.mjs";
-import { auditProductionContract, resolveProductionContract, validateV5ProductionGate } from "../../cocos-domain-contracts/scripts/visual-production-contract.mjs";
+import { auditProductionContract, resolveProductionContract, validateV3ProductionGate } from "../../cocos-domain-contracts/scripts/visual-production-contract.mjs";
 
 
 /** 判断普通对象。 */
@@ -122,7 +122,7 @@ export function validateConfirmationGroups(data, options = {}) {
     const scoped = scopedConfirmationManifest(data, group.regions);
     const base = confirmationAuthorityBase(data, options.projectRoot, options, group);
     const authorityByRegion = buildVisualConfirmationAuthorityByRegion(scoped, base);
-    errors.push(...validateVisualDecompositionConfirmations(scoped, { ...options, ...base, authorityByRegion, stage: options.stage ?? "V4", requireManualConfirmation: true }));
+    errors.push(...validateVisualDecompositionConfirmations(scoped, { ...options, ...base, authorityByRegion, stage: options.stage ?? "ASSETS", requireManualConfirmation: true }));
     const first = group.regions[0]?.confirmation;
     const decomposition = data.scene_reconstruction_contract?.layout_decomposition;
     const layoutConfirmation = decomposition?.layout_annotation_confirmation ?? decomposition?.layoutAnnotationConfirmation;
@@ -142,14 +142,14 @@ export function validateConfirmationGroups(data, options = {}) {
       const value = first[field];
       if (!nonEmptyString(value)) continue;
       const previous = seen.get(field);
-      if (previous && previous.value === value) errors.push(`[${options.stage ?? "V4"}] scene_id=${group.sceneId} state_id=${group.stateId} confirmation ${field} 不得复用其他 scene/state 组文件或身份（已被 ${previous.group} 使用）`);
+      if (previous && previous.value === value) errors.push(`[${options.stage ?? "ASSETS"}] scene_id=${group.sceneId} state_id=${group.stateId} confirmation ${field} 不得复用其他 scene/state 组文件或身份（已被 ${previous.group} 使用）`);
       else if (!previous) seen.set(field, { value, group: `${group.sceneId}/${group.stateId}` });
     }
   }
   return [...new Set(errors)];
 }
 
-/** 逐 scene/state 运行 V4 资源审计，使每组只比较自己的确认文件和编号集合。 */
+/** 逐 scene/state 运行 ASSETS 资源审计，使每组只比较自己的确认文件和编号集合。 */
 export async function auditProductionContractByGroups(data, options = {}) {
   const groups = confirmationRegionGroups(data);
   if (groups.length === 0) return auditProductionContract(data, options);
@@ -167,15 +167,15 @@ export async function auditProductionContractByGroups(data, options = {}) {
   return [...new Set(errors)];
 }
 
-/** 逐 scene/state 运行 V5 总门，避免不同确认文件互相串联。 */
-export function validateV5ProductionGateByGroups(data, options = {}) {
+/** 逐 scene/state 运行 V3 总门，避免不同确认文件互相串联。 */
+export function validateV3ProductionGateByGroups(data, options = {}) {
   const groups = confirmationRegionGroups(data);
-  if (groups.length === 0) return validateV5ProductionGate(data, options);
+  if (groups.length === 0) return validateV3ProductionGate(data, options);
   const errors = [];
   for (const group of groups) {
     const scoped = scopedConfirmationManifest(data, group.regions);
     const base = confirmationAuthorityBase(data, options.projectRoot, options, group);
-    errors.push(...validateV5ProductionGate(scoped, { ...options, ...base, projectRoot: options.projectRoot, checkFiles: options.checkFiles === true || base.checkFiles === true, authorityByRegion: buildVisualConfirmationAuthorityByRegion(scoped, base) }));
+    errors.push(...validateV3ProductionGate(scoped, { ...options, ...base, projectRoot: options.projectRoot, checkFiles: options.checkFiles === true || base.checkFiles === true, authorityByRegion: buildVisualConfirmationAuthorityByRegion(scoped, base) }));
   }
   return [...new Set(errors)];
 }

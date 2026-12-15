@@ -39,7 +39,7 @@ function batchCheck(work) {
   /** 已离开当前节点的决定仍可回看，旧待审项不能继续作为当前入口。 */
   return function checkBatch(row, binding, slot, manifest) {
     // PASSED 后可以追加验收，重连时仍需从当前工作项恢复待审卡。
-    if (row.phaseId !== work.stageId || (work.visual && row.visualStage !== work.visual.stage)
+    if (row.phaseId !== work.stageId || ((work.visual || work.moduleStage) && row.visualStage !== (work.visual?.stage ?? work.moduleStage))
       || work.globalState === 'COMPLETE') return row.decision !== 'PENDING';
     if (row.decision !== 'PENDING' && !['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING', 'PASSED'].includes(work.globalState)) return true;
     try {

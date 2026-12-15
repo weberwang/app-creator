@@ -4,7 +4,7 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V5 完整实现与验收；图片／UI 拆解布局要求只适用于相应内容。
+V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
 
 ## UI 布局证据矩阵
 
@@ -18,7 +18,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：phaser、threejs。
 
-布局卡片用于收集 V3 人工决定：必须与冻结参考图、拆解 proposal、布局决策、节点 JSON 和标准布局 PNG 关联同批实际文件；它帮助人工检查关系，但不替代 PNG、F2 机器验收或 V5 运行证据。产物目录、坐标映射、审阅页身份和确认字段详见“布局卡片与工件”（见本栈配套资料）。
+V2 按组保存来源、元素、实际布局和适配规则，V3 在真实消费处核对，V4 提交人工视觉审阅。
 
 ## 默认高分屏运行矩阵
 
@@ -28,7 +28,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-同一页面必须执行连续 resize、DPR 降至 1、DPR 不变时再次 resize，并证明 CSS 尺寸与 backing 尺寸同步更新且页面未 reload。缺少真实运行测量时标记 `unverified`；源码存在 DPR 计算、Canvas 存在、Canvas 未溢出、构建/类型/单测通过、单张截图或 AI 审查都不能单独驱动 V5 PASS。
+同一页面必须执行连续 resize、DPR 降至 1、DPR 不变时再次 resize，并证明 CSS 尺寸与 backing 尺寸同步更新且页面未 reload。缺少真实运行测量时标记 `unverified`；源码存在 DPR 计算、Canvas 存在、Canvas 未溢出、构建/类型/单测通过、单张截图或 AI 审查都不能单独驱动 V3 PASS。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -36,7 +36,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-effect-image 的 parity case 不能退化为 `structured-layout-and-independent-review`：默认 `usability` 必须提供代表性 viewport reference/candidate、关键 coverage region 的关系事实、可读性和交互证据；`exact` 或明确精确需求时才提供完整 viewport、side-by-side、overlay/diff 及全部 coverage region 的 target/candidate fact、delta、tolerance、result、evidence。关键证据缺失、明显越界/裁切/遮挡或交互失效使 V5/F2 失败；小幅位置和尺寸差异在 `usability` 下不单独阻断。
+effect-image 的 parity case 不能退化为 `structured-layout-and-independent-review`：默认 `usability` 必须提供代表性 viewport reference/candidate、关键 coverage region 的关系事实、可读性和交互证据；`exact` 或明确精确需求时才提供完整 viewport、side-by-side、overlay/diff 及全部 coverage region 的 target/candidate fact、delta、tolerance、result、evidence。关键证据缺失、明显越界/裁切/遮挡或交互失效使 V3/F2 失败；小幅位置和尺寸差异在 `usability` 下不单独阻断。
 
 > 适用技术栈：phaser、threejs。
 

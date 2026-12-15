@@ -10,6 +10,8 @@ uGUI 新建 Canvas 的参考像素单位默认采用 `CanvasScaler.referencePixe
 
 ## 运行时显示结构
 
+背包、任务列表等由数据创建的 UI 和 HUD 按[集合与交互实现](native-contracts.md#mode-unity-gameplay-development--实现与交接)复用容器和条目模板。单个计数只更新绑定值，场景生成由关卡装配负责。
+
 按[统一加载与过渡显示](../../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)分析项目等待路径，阶段 4 全局视觉确定后分别出稿，确认后实现。应用级加载服务调度两个独立视图。场景内阻塞加载、异步弹窗、广告准备与前台远程请求共用等待层，场景或页面跳转优先使用全屏加载进度页。将服务与视图、场景激活／卸载、Prefab 实例和共享资源引用分别落实到项目已有 Unity 生命周期，加载入口不得随内容 Scene 卸载。
 
 按[3D、2D 与 UI 分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程与功能用例，不制作灰模。HUD、菜单及 App 沿用界面流程。需要灰模时按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)复用 Scene/Prefab 和功能接口。整体空间人工确认后进入模型生产，正式资源与最终显示按阶段验收。
@@ -26,13 +28,13 @@ uGUI 新建 Canvas 的参考像素单位默认采用 `CanvasScaler.referencePixe
 └─ 浮窗层：Toast 等全局短时提示（按需）
 ```
 
-场景内容由实际场景拥有；跨场景常驻导航的显示实例由实际宿主或明确的持久上下文管理，不能把主页内容和共享导航混为一体。无视觉共享路由使用 MODULE，跨对象行为也可由 `integrationPurpose: feature` 的 INTEGRATION 验证；它只提供共享行为，不替代正式导航资源和各宿主组合验收。瞬态层工作项绑定单一真实宿主；复用 Prefab 时分别验证宿主上下文，不让弹窗交付成为宿主 V5 的前置条件。
+场景内容由实际场景拥有；跨场景常驻导航的显示实例由实际宿主或明确的持久上下文管理，不能把主页内容和共享导航混为一体。无视觉共享路由使用 MODULE，跨对象行为也可由 `integrationPurpose: feature` 的 INTEGRATION 验证；它只提供共享行为，不替代正式导航资源和各宿主组合验收。瞬态层工作项绑定单一真实宿主；复用 Prefab 时分别验证宿主上下文，不让弹窗交付成为宿主 V3 的前置条件。
 
 uGUI 使用 Scene/GameObject、Canvas 和 Prefab 表达实际树；UI Toolkit 使用 UIDocument、Panel 和 VisualElement 树；World Space UI 单独说明其世界对象、相机与输入关系。同父级顺序、Canvas 排序和跨 Camera/Panel 的合成由实际配置共同决定，不用一处节点顺序推断全局遮挡。记录各显示根的坐标空间、遮挡与输入接收关系、打开关闭、切换及卸载清理；模态关闭时按实际适用性验证焦点、输入和宿主状态恢复。
 
 屏幕内默认从后到前为游戏层/内容层、HUD、弹窗层、浮窗层；非模态面板及模态遮罩与弹窗归弹窗层，Toast 等全局短时提示归最上方浮窗层。非模态面板不穿越模态遮罩；附属 tooltip、下拉菜单跟随所属组件，不进入全局浮窗层。层职责不与 `layerType` 一一对应，Toast 沿用 `toast` 类型；遮罩、模态堆叠与浮窗的输入和焦点边界遵循[公共显示结构](../../app-domain-toolkit/references/reference-domain-display-ownership.md)。在 uGUI 中结合 Canvas、同级节点和实际 Raycast 配置，在 UI Toolkit 中结合 Panel、元素顺序和命中配置，核验跨渲染域的覆盖和输入；浮窗默认不交互、不抢焦点、不阻断下层或遮挡关键操作；需要用户确认的提示使用模态弹窗；可交互的全局提示须明确命中与焦点策略，并遵守模态隔离。模态存在时，仅最顶模态及其附属浮层接收交互。World Space HUD 留在世界深度和对应相机的合成域，不能默认等同于屏幕 HUD。
 
-在模块任务中识别显示范围、宿主和职责；V1 用正式工程和功能用例验证路由、交互及关闭恢复，按需保留静态布局线框；V2 确定实际视觉分层；V3 在既有拆解与布局材料中说明实际结构，并分别确认拆解与布局；V4 导入正式资源，V5 检查正式组合及运行，并由用户人工验收显示效果。领域证据沿用[单目标领域合同](../../app-workflow-control/references/single-target-domain.md)及现有场景合同，不额外建立一套显示树证据。
+在模块任务中识别显示范围、宿主和职责；V1 用正式工程和功能用例验证路由、交互及关闭恢复，按需保留静态布局线框；V2 确定实际视觉分层；V2 在既有拆解与布局材料中说明实际结构，并按组记录结构与布局；V2 导入正式资源，V3 检查正式组合及运行，并由用户人工验收显示效果。领域证据沿用[单目标领域合同](../../app-workflow-control/references/single-target-domain.md)及现有场景合同，不额外建立一套显示树证据。
 
 ## UI 与布局
 
@@ -60,6 +62,6 @@ Unity 的资源像素、Sprite 导入密度、UI 原生尺寸、Canvas／Panel �
 
 先盘点原有共享资源与许可，登记正式来源、导入规格、稳定身份、唯一所有者和所有消费者。资源移动后同步运行引用、资源目录与验证记录。正式运行内容从项目登记的资源位置加载，不能从临时候选或审阅产物读取；仅在实际需要时启用 `Resources` 或 Addressables。
 
-公共 V4 的资源导入证据与 V5 的 Scene/Prefab 运行证据分别保留：资源通过不能代替最终组合和播放检查。将视觉候选、导入/机器证据、F2 美术判断、F3 工程/运行证据分别记录。生成记录可追溯，但哈希仅作取证线索，不作为视觉合格、用户确认或授权凭证。
+公共 V2 的资源导入证据与 V3 的 Scene/Prefab 运行证据分别保留：资源通过不能代替最终组合和播放检查。将视觉候选、导入/机器证据、F2 美术判断、F3 工程/运行证据分别记录。生成记录可追溯，但哈希仅作取证线索，不作为视觉合格、用户确认或授权凭证。
 
 来源：`skills/app-stack-unity/references/native-contracts.md#mode-unity-game-visual-assets`、`skills/app-stack-unity/references/native-contracts.md#mode-unity-game-3d-modeling`、`unity-game-3d-texturing/references/pbr-texture-workflow.md`、`unity-development-workflow/references/artifact-storage.md`、`unity-development-workflow/references/resource-loading-and-frame-handoff.md`、`unity-development-workflow/references/3d-asset-workflow.md`。

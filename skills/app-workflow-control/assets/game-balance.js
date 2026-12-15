@@ -5,7 +5,7 @@
   const elements = Object.fromEntries(['title', 'source', 'status', 'content', 'charts', 'stage', 'stage-detail',
     'axis-label', 'axis-description', 'metric-editors', 'parameters', 'stage-scenarios', 'columns',
     'export-path', 'baseline-mode', 'undo', 'save-model', 'export', 'rows', 'rows-previous', 'rows-next', 'rows-range',
-    'model-details', 'model-editor']
+    'model-details', 'model-editor', 'stage-comparison', 'scenario-comparison']
     .map((id) => [id, document.getElementById(id)]));
   const pending = new Map();
   const charts = [];
@@ -592,12 +592,16 @@
     }
     syncSelectedStage();
     render();
+    // 只在重建模型时决定初始展开状态。拖动和实时重算只更新数值，保留用户的阅读选择。
+    elements['stage-comparison'].open = elements['stage-detail'].textContent.length <= 100;
+    elements['scenario-comparison'].open = elements['stage-scenarios'].textContent.length <= 100;
   }
 
   /** 显示当前草稿实际采用的设计章节。 */
   function updateSourceLabel() {
     const gdd = snapshot.gdd || model.gdd;
     elements.source.textContent = [snapshot.sourceLabel, gdd && `GDD ${gdd.path} · ${gdd.section}`].filter(Boolean).join(' · ');
+    window.workshopReviewVisual?.compact(elements.source, '设计依据');
   }
 
   /** 展示宿主送入的基线、当前模型与关联章节。 */
@@ -823,7 +827,10 @@
   /** 初始化后等待宿主推送工具结果。 */
   async function initialize() {
     try {
-      await request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: '游戏数值工作台', version: '1.0.0' }, appCapabilities: {} });
+      // 通过共用握手识别内嵌工坊，让拖动曲线等本地编辑也能触发返回保留和重置草稿。
+      const params = { protocolVersion: '2026-01-26', appInfo: { name: '游戏数值工作台', version: '1.0.0' }, appCapabilities: {} };
+      if (window.workshopCardClient) await window.workshopCardClient.request(request, 'ui/initialize', params);
+      else await request('ui/initialize', params);
       window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
       if (!snapshot && !statusError) status('正在等待数值模型…');
     } catch (error) { status(`无法连接工坊。${error.message}`, true); }

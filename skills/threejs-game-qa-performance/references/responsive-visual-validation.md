@@ -19,7 +19,7 @@
   代表性视口，以及动态文本、显隐、滚动、触控、resize 和项目支持方向策略。方向以
   `orientationPolicy.allowed` 为准；单方向项目只覆盖该方向，双方向项目才要求方向切换。
   只有 `exact` 或项目明确要求时才冻结完整的基准/最窄/最宽/支持方向/安全区矩阵。缺少影响可用性的核心关系才输出
-  `响应式契约缺失`，阻断 V3。
+  `响应式契约缺失`，阻断 V2。
 - 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/responsive-visual-validation.md#适用阶段与结论)。
 
 ## 契约输入
@@ -84,7 +84,7 @@
 
 ## 只读验证 Hook
 
-effect-image 候选的 Hook 须返回 `layoutRuntime: { runtime_batch, component_snapshots }`，由[同步运行采集器](../../threejs-game-ui-layout/references/layout-runtime-evidence.md)产生；与 V5 组合几何共用同一事实来源。它绑定本次 scene/state/candidate、实际 viewport 和 revision，候选 ID 按原值比较，不要求文件摘要。仅返回关键 UI 矩形而缺少该快照时结果为 `unverified`；驱动冲突、参照错绑或跨批次证据为失败。普通非 effect-image 合同保持原验证范围。截图显示效果仍由用户人工检查。
+effect-image 候选的 Hook 须返回 `layoutRuntime: { runtime_batch, component_snapshots }`，由[同步运行采集器](../../threejs-game-ui-layout/references/layout-runtime-evidence.md)产生；与 V3 组合几何共用同一事实来源。它绑定本次 scene/state/candidate、实际 viewport 和 revision，候选 ID 按原值比较，不要求文件摘要。仅返回关键 UI 矩形而缺少该快照时结果为 `unverified`；驱动冲突、参照错绑或跨批次证据为失败。普通非 effect-image 合同保持原验证范围。截图显示效果仍由用户人工检查。
 
 ThreeJS 内部背景、安全区、逻辑尺寸和关键 UI 无法从通用 DOM 泛化时，项目必须在
 `window.__THREEJS_VISUAL_VALIDATION__` 提供只读 Hook（可通过 `--hook` 改名）：

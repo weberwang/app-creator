@@ -173,7 +173,7 @@ export function attachFigmaAppFixture(repo, work, doc, options = {}) {
   }
   attachFigmaBaselineFixture(repo, work);
   if (options.designOnly || doc.visualStage === 'V2') return { snapshot };
-  for (const name of ['V4', 'V5']) {
+  for (const name of ['ASSETS', 'V3']) {
     const review = read(repo, work.visual.reviews[name]);
     if (review) work.visual.reviews[name] = writeFigmaFixture(repo, work.visual.reviews[name].path, { ...review, figmaDesignRef: doc.figmaDesignRef });
   }

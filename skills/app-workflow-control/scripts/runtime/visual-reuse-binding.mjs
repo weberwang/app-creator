@@ -6,9 +6,9 @@ import { isWorld3D } from './world3d-contract.mjs';
 import { isWorld2D, validateWorld2DDesign } from './scene-design-contract.mjs';
 
 const REVIEW_NAMES = Object.freeze({
-  implementation: ['V2', 'V3Decomposition', 'V3Layout'],
-  assets: ['V2', 'V3Decomposition', 'V3Layout'],
-  layout: ['V2', 'V3Decomposition'],
+  implementation: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'],
+  assets: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'],
+  layout: ['V2', 'LAYOUTDecomposition'],
   target: [],
 });
 
@@ -37,8 +37,8 @@ export function assertVisualReuse(repo, work, visited = new Set()) {
   // 每一跳都独立核验来源身份、允许继承的阶段和完成状态。
   assertVisualReuse(repo, source, visited);
   if (source.workItemId === work.workItemId) throw new WorkflowError('视觉复用来源必须是不同的 Work Item');
-  if (source.globalState !== 'COMPLETE' || source.visual.stage !== 'V5') {
-    throw new WorkflowError('视觉复用来源必须已完成全局流程及 V5 人工验收');
+  if (source.globalState !== 'COMPLETE' || source.visual.stage !== 'V3') {
+    throw new WorkflowError('视觉复用来源必须已完成全局流程及 V3 人工验收');
   }
 
   const sourceBaseline = source.globalVisualBaselineRef?.path;
@@ -77,8 +77,8 @@ export function assertVisualReuse(repo, work, visited = new Set()) {
     }
   }
 
-  // 未列入 lineage 的视觉引用不能悄悄指回来源，特别是 V4/V5 必须由当前项目重做。
-  for (const name of ['V2', 'V3Decomposition', 'V3Layout', 'V4', 'V5']) {
+  // 未列入 lineage 的视觉引用不能悄悄指回来源，特别是 ASSETS/V3 必须由当前项目重做。
+  for (const name of ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS', 'V3']) {
     if (inherited.includes(name)) continue;
     const sourceRef = source.visual.reviews?.[name];
     const targetRef = work.visual.reviews?.[name];
@@ -89,7 +89,7 @@ export function assertVisualReuse(repo, work, visited = new Set()) {
   }
 
   if (inherited.length && work.visual.candidateId !== source.visual.candidateId) {
-    throw new WorkflowError('继承 V2/V3 确认时，目标 candidateId 必须与来源一致');
+    throw new WorkflowError('继承 V2/LAYOUT 确认时，目标 candidateId 必须与来源一致');
   }
 }
 
@@ -124,7 +124,7 @@ function assertSceneReuseBinding(repo, work, source, reuse) {
     const inheritTarget = inherited.length && (selected === undefined || selected.includes(target.targetId));
     if (inheritTarget && (!original || target.candidateId !== original.candidateId || !sameFileIdentity(repo, target.referenceTarget, original.referenceTarget) || target.sceneId !== original.sceneId || target.stateId !== original.stateId || target.scope !== original.scope || target.viewport?.width !== original.viewport?.width || target.viewport?.height !== original.viewport?.height)) throw new WorkflowError(`场景目标 ${target.targetId} 与来源不一致`);
     if (inheritTarget) for (const name of inherited) if (!sameFileIdentity(repo, target.reviews?.[name], original.reviews?.[name])) throw new WorkflowError(`场景目标 ${target.targetId} 的 ${name} 确认未绑定来源`);
-    for (const name of ['V2', 'V3Decomposition', 'V3Layout', 'V4', 'V5']) {
+    for (const name of ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS', 'V3']) {
       if ((!inheritTarget || !inherited.includes(name)) && target.reviews?.[name]?.path && samePath(repo, target.reviews[name].path, original?.reviews?.[name]?.path)) throw new WorkflowError(`场景目标 ${target.targetId} 的 ${name} 不能复用来源确认`);
     }
     if (target.assetReviewRef?.path && samePath(repo, target.assetReviewRef.path, original?.assetReviewRef?.path)) throw new WorkflowError(`场景目标 ${target.targetId} 不能复用来源资产评审`);

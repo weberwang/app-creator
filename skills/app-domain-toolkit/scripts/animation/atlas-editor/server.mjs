@@ -73,7 +73,7 @@ export function createEditorServer(workflow = null) {
     try {
       const { pathname } = new URL(req.url, `http://${host}`);
       if (req.method === "POST" && pathname === "/api/workflow/export") {
-        if (!workflow) return json(res, { error: "当前会话没有 V4 来源" }, 404);
+        if (!workflow) return json(res, { error: "当前会话没有 ASSETS 来源" }, 404);
         const bundle = await buildWorkflowBundle(workflow, await readProject(req));
         return json(res, {
           manifest: bundle.manifest,

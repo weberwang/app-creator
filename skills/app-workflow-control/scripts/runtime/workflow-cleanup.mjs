@@ -8,7 +8,7 @@ import { retiredDrafts } from './workshop-reset-files.mjs';
 function evidenceRoots(work) {
   const base = '.workflow-control/evidence/' + work.workItemId;
   return reviewRoots(work).filter((root) => root.startsWith(base)
-    && /^(?:-V[245]-r\d+|-return-\d+|-function-r\d+)*$/.test(root.slice(base.length)));
+    && /^(?:-V[23]-r\d+|-return-\d+|-function-r\d+)*$/.test(root.slice(base.length)));
 }
 
 /** 仅回收已撤销且仍对应原冻结版本的自动快照，业务方案、素材与验收原件均不按路径推断。 */

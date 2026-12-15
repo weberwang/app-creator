@@ -32,7 +32,7 @@ export function createRobloxFixture(t, { workItemType = 'MODULE', stage, publish
     implementationPackageRef: { path: '.workflow-control/implementation-packages/work-a.json' },
     action: { actionId: 'local-edit', effects: ['local-write'] },
   };
-  if (stage) work.visual = { stageModel: 'function-first-v1', stage, objectId: 'object-a', candidateId: 'candidate-a', reviews: {} };
+  if (stage) work.visual = { stageModel: 'module-four-phase-v1', stage, objectId: 'object-a', candidateId: 'candidate-a', reviews: {} };
   if (workItemType === 'DISPLAY_LAYER') Object.assign(work.visual, { hostId: 'scene-a', layerType: 'modal' });
   const snapshotRef = writeRobloxFixture(repo, 'places/main.rbxl', '合成 Place 文件；不能用于实际验收。');
   const luauRef = writeRobloxFixture(repo, 'src/main.server.luau', '-- 合成 Luau 文件，仅供合同测试。\n');
@@ -82,7 +82,7 @@ export function createRobloxFixture(t, { workItemType = 'MODULE', stage, publish
 }
 
 /** 构造 SCENE 或 DISPLAY_LAYER 各阶段原生材料，所有响应均为合成测试数据。 */
-export function createRobloxVisualFixture(t, { stage = 'V5', layer = false, published = false } = {}) {
+export function createRobloxVisualFixture(t, { stage = 'V3', layer = false, published = false } = {}) {
   const fixture = createRobloxFixture(t, { workItemType: layer ? 'DISPLAY_LAYER' : 'SCENE', stage, published });
   const { repo, work, studio, capture, manifest, pack } = fixture;
   const evidenceRoot = work.evidenceRoot;
@@ -118,32 +118,24 @@ export function createRobloxVisualFixture(t, { stage = 'V5', layer = false, publ
   const editObservation = capture({ context: 'Edit', toolName: 'execute_luau', targetPath: objectPath, actual: JSON.stringify({ nodes: [{ instancePath: objectPath, className, properties: rootProperties }, { instancePath: sourceChild, className: childClass, properties: childProperties }] }) });
   if (layer) layout.editObservationRef = editObservation.ref;
   const rootInspection = capture({ context: 'Edit', toolName: 'execute_luau', targetPath: objectPath, actual: JSON.stringify({ nodes: [{ instancePath: objectPath, className, properties: {} }] }) });
-  const assets = { schemaVersion: 'roblox-assets/1.0', visualStage: 'V4', ...id, studio: structuredClone(studio), externalAssets: 'none', items: [{ id: 'native-a', kind: 'native-instance', nodeId: work.visual.objectId, instancePath: objectPath, observed: 'fixture-observation', inspectionRef: rootInspection.ref }] };
+  const assets = { schemaVersion: 'roblox-assets/1.0', visualStage: 'V2', ...id, studio: structuredClone(studio), externalAssets: 'none', items: [{ id: 'native-a', kind: 'native-instance', nodeId: work.visual.objectId, instancePath: objectPath, observed: 'fixture-observation', inspectionRef: rootInspection.ref }] };
   const observation = capture({ context: 'Client', toolName: 'execute_luau', targetPath: runtimePath, actual: JSON.stringify({ nodes: [{ instancePath: runtimePath, className, properties: rootProperties }, { instancePath: runtimeChild, className: childClass, properties: childProperties }] }) });
   const input = capture({ context: 'Client', toolName: 'user_mouse_input', targetPath: runtimeChild });
   const result = capture({ context: 'Client', toolName: 'inspect_instance', targetPath: runtimeChild, actual: 'activated' });
-  const runtime = { schemaVersion: 'roblox-runtime/1.0', visualStage: 'V5', ...id, studio: structuredClone(studio), clientId: 'player-a', rootInstancePath: runtimePath, observationRef: observation.ref,
+  const runtime = { schemaVersion: 'roblox-runtime/1.0', visualStage: 'V3', ...id, studio: structuredClone(studio), clientId: 'player-a', rootInstancePath: runtimePath, observationRef: observation.ref,
     bindings: [{ nodeId: work.visual.objectId, sourceInstancePath: objectPath, runtimeInstancePath: runtimePath, className }, { nodeId: 'child-a', sourceInstancePath: sourceChild, runtimeInstancePath: runtimeChild, className: childClass }],
     interactions: [{ nodeId: 'child-a', expected: 'activated', actual: 'activated', status: 'PASS', inputRef: input.ref, resultRef: result.ref }] };
   const state = target ? { sceneId: target.sceneId, stateId: target.stateId, viewport: target.viewport } : { stateId: 'normal', viewport: { width: 1280, height: 720 } };
   const visual = { schemaVersion: 'roblox-visual/1.0', ...id, visualStage: stage, ...host, ...state, referenceTarget: targetRef, studio: structuredClone(studio), object: { id: work.visual.objectId, className, instancePath: objectPath }, editReadbackRef: edit.ref };
-  const envelope = { schemaVersion: '1.0', ...id, visualStageModel: 'function-first-v1', visualStage: stage, ...host, ...state, referenceTarget: targetRef };
+  const envelope = { schemaVersion: '1.0', ...id, visualStageModel: 'module-four-phase-v1', visualStage: stage, ...host, ...state, referenceTarget: targetRef };
 
-  /** 按引用依赖顺序重写布局、资源、运行及用户确认的合成数据。 */
+  /** 按引用依赖顺序重写布局、资源、运行的合成数据。 */
   function saveVisual() {
     const layoutSpecRef = writeRobloxFixture(repo, `${evidenceRoot}/layout.json`, layout);
     assets.layoutSpecRef = layoutSpecRef;
     const assetManifestRef = writeRobloxFixture(repo, `${evidenceRoot}/assets.json`, assets);
     runtime.layoutSpecRef = layoutSpecRef; runtime.assetManifestRef = assetManifestRef;
     const runtimeContextRef = writeRobloxFixture(repo, `${evidenceRoot}/runtime.json`, runtime);
-    const base = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, targetId, candidateId: 'candidate-a', decision: 'APPROVED', userMessageRef: 'synthetic-user-message', targetRef: targetRef.path, targetSha256: targetRef.sha256, referenceTarget: targetRef, ...host };
-    const dimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'];
-    const qualityChecks = dimensions.map((dimension) => ({ dimension, status: 'PASS', evidenceRef: writeRobloxFixture(repo, `${evidenceRoot}/quality-${dimension}.txt`, '合成测试证据').path }));
-    reviews.V2 = writeRobloxFixture(repo, `${evidenceRoot}/review-v2.json`, { ...base, stage: 'V2', purpose: 'target', qualityChecks });
-    reviews.V3Decomposition = writeRobloxFixture(repo, `${evidenceRoot}/review-v3-decomposition.json`, { ...base, stage: 'V3', purpose: 'decomposition' });
-    reviews.V3Layout = writeRobloxFixture(repo, `${evidenceRoot}/review-v3-layout.json`, { ...base, stage: 'V3', purpose: 'layout', layoutSpecRef, decompositionReviewRef: reviews.V3Decomposition });
-    reviews.V4 = writeRobloxFixture(repo, `${evidenceRoot}/review-v4.json`, { ...base, stage: 'V4', purpose: 'imported-assets', assetManifestRef });
-    reviews.V5 = writeRobloxFixture(repo, `${evidenceRoot}/review-v5.json`, { ...base, stage: 'V5', purpose: 'runtime-acceptance', runtimeContextRef });
     visual.layoutSpecRef = layoutSpecRef; visual.assetManifestRef = assetManifestRef; visual.runtimeContextRef = runtimeContextRef;
     envelope.robloxEvidenceRef = writeRobloxFixture(repo, `${evidenceRoot}/native-visual.json`, visual);
     const envelopeRef = writeRobloxFixture(repo, `${evidenceRoot}/envelope.json`, envelope);

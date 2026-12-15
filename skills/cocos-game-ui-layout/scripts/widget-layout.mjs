@@ -310,7 +310,7 @@ function deriveNodePlan(node, byId, centerMembers, label) {
   const structuralAvailability = describeWidgetAvailability(node, byId, centerMembers, label, { ignoreOwnership: true });
   const fixedParentOffset = canUseFixedParentOffset(node, byId, centerMembers);
 
-  // 路径矩阵在 V3 尚不可观察，唯一允许的显式回退须留到 V5 用实际矩阵证实。
+  // 路径矩阵在 LAYOUT 尚不可观察，唯一允许的显式回退须留到 V3 用实际矩阵证实。
   const widgetCandidate = structuralAvailability.reason === null;
   if (uiLayout.widget_fallback !== undefined && !widgetCandidate) {
     throw new TypeError(`${label}.ui_layout.widget_fallback 仅用于其他条件满足 Widget 的非单位变换路径`);
@@ -336,7 +336,7 @@ function deriveNodePlan(node, byId, centerMembers, label) {
   }
   if (widgetCandidate && positionDriver === "SHARED" && uiLayout.widget_fallback !== "non-unit-transform") {
     // PARENT/EXTERNAL 是职责标签，不证明可由 Widget 表达的停靠必须改用共享计算。
-    throw new TypeError(`${label} 原生 Widget 可表达当前停靠，SHARED 仅可声明待 V5 核实的 non-unit-transform 回退`);
+    throw new TypeError(`${label} 原生 Widget 可表达当前停靠，SHARED 仅可声明待 V3 核实的 non-unit-transform 回退`);
   }
   if (positionDriver === "WIDGET" && owner !== "SELF") {
     throw new TypeError(`${label}.ui_layout.position_driver=WIDGET 要求 layout_owner=SELF`);
@@ -413,7 +413,7 @@ function deriveNodePlan(node, byId, centerMembers, label) {
   } else if (background) {
     reason = "背景职责不使用 Widget 参与普通 UI 定位，由共享布局保留冻结几何。";
   } else if (explicitDriver === "SHARED") {
-    reason = "计划按非单位变换使用 SHARED；V5 必须从实际节点与参照矩阵证实该回退。";
+    reason = "计划按非单位变换使用 SHARED；V3 必须从实际节点与参照矩阵证实该回退。";
   } else {
     reason = `layout_owner=${owner ?? "未声明"} 不由节点自身控制位置，交由共享布局入口计算。`;
   }

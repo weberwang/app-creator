@@ -57,7 +57,7 @@
 <body>
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
-    <article id="review" hidden>
+    <article id="review" class="workshop-review-surface" hidden>
       <p id="stage" class="meta"></p>
       <h1 id="title">工作流审阅</h1>
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
@@ -71,8 +71,7 @@
           </label>
         </div>
         <p id="selection-summary" class="meta" hidden></p>
-        <div id="item-description" class="description"></div>
-        <section id="loading-ideas" class="design-overview" aria-label="加载创意对比" hidden></section>
+        <div id="item-visual" class="workshop-review-evidence" hidden></div>
         <p id="image-status" class="meta" role="status"></p>
         <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
         <p id="image-dimensions" class="meta" hidden></p>
@@ -95,6 +94,8 @@
           <button id="media-mark" type="button">在修改说明中插入时间点</button>
           <button id="media-retry" type="button" hidden>重新加载音视频</button>
         </div>
+        <section id="loading-ideas" class="design-overview" aria-label="加载创意对比" hidden></section>
+        <div id="item-description" class="description"></div>
         <section id="design-overview" class="design-overview" aria-label="模块设计概览" hidden></section>
         <ul id="artifacts" class="artifacts"></ul>
         <div id="tab-actions"></div>
@@ -115,12 +116,12 @@
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <script>
     'use strict';
-    /* V4_MODEL_VIEWER */
 
     const elements = {
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), stage: document.getElementById('stage'),
       itemNav: document.getElementById('item-nav'), itemTitle: document.getElementById('item-title'),
+      itemVisual: document.getElementById('item-visual'),
       description: document.getElementById('item-description'), imageStatus: document.getElementById('image-status'),
       imageFrame: document.getElementById('image-frame'), image: document.getElementById('image'),
       imageActions: document.getElementById('image-actions'), imageSize: document.getElementById('image-size'),
@@ -146,6 +147,7 @@
     let sequence = 0;
     let snapshot = null;
     let activeItemId = null;
+    let attachmentText = '';
     let selectedItemId = null;
     let imageRequest = 0;
     let modelRequest = 0;
@@ -172,6 +174,7 @@
       if (text || typeof html === 'string') {
         const body = make('div', 'description');
         renderWorkshopReviewMarkdown(body, html, text || '');
+        window.workshopReviewVisual?.compact(body, '查看子项说明');
         node.append(body);
       }
       renderWorkshopReviewAttachments(node, entry.artifacts);
@@ -311,10 +314,11 @@
       elements.feedback.disabled = busy || complete;
       elements.mediaMark.disabled = busy || complete || !player || !player.readyState;
       elements.feedbackLabel.textContent = artPhase === 'sketches' ? '草图修改意见（可选）'
-        : artPhase === 'characters' ? '角色修改意见（可选）' : '修改说明';
+        : artPhase === 'characters' ? '角色修改意见（可选）'
+        : snapshot.kind === 'runtime-acceptance' ? '体验后填写修改意见，可注明步骤和影响区域' : '修改说明';
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
-          : '确认审阅';
+          : snapshot.kind === 'runtime-acceptance' ? (needsRevision ? '提交修改意见' : '确认完成') : '确认审阅';
       elements.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || mustSelect);
       elements.approve.hidden = complete && handoffSent;
       if (complete) elements.approve.setAttribute('data-workshop-handoff', '');
@@ -332,7 +336,9 @@
       root.hidden = snapshot.kind !== 'loading-design' || !snapshot.loadingIdeas?.length;
       if (root.hidden) return;
       const [chosen, ...alternatives] = snapshot.loadingIdeas;
-      root.append(make('h3', '', '本稿 · ' + chosen.name), make('div', 'description', chosen[item.id]));
+      const action = make('div', 'description', chosen[item.id]);
+      window.workshopReviewVisual?.compact(action, '查看本稿动作');
+      root.append(make('h3', '', '本稿 · ' + chosen.name), action);
       const comparison = make('details');
       comparison.append(make('summary', '', '创意来源、取舍与备选方向'),
         make('p', '', chosen.source), make('p', '', snapshot.recommendationReason));
@@ -342,17 +348,47 @@
       root.append(comparison);
     }
 
+    /** 原图和模型优先，读取失败时补充当前项图解，错误和重试入口仍保留。 */
+    function renderItemVisual(item, failed = false) {
+      const visual = elements.itemVisual;
+      visual.hidden = !window.workshopReviewVisual || (!failed && Boolean(item.hasImage || item.hasModel));
+      if (visual.hidden) {
+        visual.replaceChildren();
+        return;
+      }
+      const text = [item.description, attachmentText].filter(Boolean).join('\n');
+      // 只有标题的审阅项仍可从本卡实际分组看出范围，不能据此虚构操作顺序或验收结果。
+      window.workshopReviewVisual.render(visual, { title: item.title, kind: snapshot.kind, text, items: item.children, showTitle: false });
+      if (!visual.hidden) return;
+      const items = snapshot.items.length > 1 ? snapshot.items.map(({ title }) => title) : [item.title];
+      if (item.hasMedia) items.push({ title: '音视频预览', children: ['循环播放', '标记时间点'] });
+      if (item.artifacts?.length) items.push({ title: '审阅依据', description: item.artifacts.length + ' 份附件' });
+      const scope = snapshot.title === item.title ? elements.stage.textContent : snapshot.title;
+      window.workshopReviewVisual.render(visual, { title: scope || '审阅范围', items });
+    }
+
     /** 切换条目只更新导航和明细，保留输入与已选定的方案。 */
     function renderItem() {
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
       if (!item) return;
       renderTabActions();
       elements.itemTitle.textContent = item.title;
+      elements.itemTitle.hidden = snapshot.items.length === 1 && snapshot.title === item.title;
       renderLoadingIdeas(item);
       elements.designOverview.hidden = item.id !== 'module-design-diagram' || !elements.designOverview.children.length;
       renderWorkshopReviewMarkdown(elements.description, item.descriptionHtml, item.description || '');
+      elements.description.hidden = !item.description && !item.descriptionHtml;
       elements.artifacts.replaceChildren();
-      elements.artifacts.hidden = !renderWorkshopReviewAttachments(elements.artifacts, item.artifacts, 'li');
+      attachmentText = '';
+      // 多份长附件只取少量正文用于概览，完整内容在原附件内按需展开。
+      elements.artifacts.hidden = !renderWorkshopReviewAttachments(elements.artifacts, item.artifacts, 'li', (body) => {
+        if (attachmentText.length < 4096 && body.textContent) {
+          const source = window.workshopReviewVisual?.sourceText?.(body) || body.textContent;
+          attachmentText += source.slice(0, 1024) + '\n';
+        }
+      });
+      renderItemVisual(item);
+      window.workshopReviewVisual?.compact(elements.description, '查看审阅说明', { diagram: elements.itemVisual });
       elements.selectionLabel.hidden = snapshot.mode !== 'select-one';
       elements.selection.checked = item.id === selectedItemId;
       elements.imageFrame.hidden = true;
@@ -415,12 +451,14 @@
         if (version !== imageRequest || activeItemId !== item.id) return;
         elements.image.src = source;
         elements.imageFrame.hidden = false;
+        elements.itemVisual.hidden = true;
         elements.imageRetry.hidden = true;
         elements.imageStatus.textContent = '';
       } catch (error) {
         if (version !== imageRequest || activeItemId !== item.id) return;
         elements.imageStatus.textContent = error.message;
         elements.imageRetry.hidden = false;
+        renderItemVisual(item, true);
       }
     }
 
@@ -450,6 +488,7 @@
         }
         elements.modelRetry.hidden = true;
         elements.modelStatus.textContent = '模型预览已加载。';
+        elements.itemVisual.hidden = true;
       } catch (error) {
         if (version !== modelRequest || activeItemId !== item.id) return;
         if (modelViewer) modelViewer.dispose();
@@ -457,6 +496,7 @@
         elements.modelFrame.hidden = true;
         elements.modelStatus.textContent = error.message;
         elements.modelRetry.hidden = false;
+        renderItemVisual(item, true);
       }
     }
 
@@ -709,6 +749,11 @@
       elements.imageDimensions.hidden = false;
     });
     elements.image.addEventListener('error', () => {
+      const item = snapshot?.items.find((entry) => entry.id === activeItemId);
+      if (!item?.hasImage || !elements.image.src) return;
+      images.delete(item.id);
+      elements.imageFrame.hidden = true;
+      renderItemVisual(item, true);
       elements.imageDimensions.hidden = true;
       elements.imageStatus.textContent = '图片无法解码，请重新加载。';
       elements.imageRetry.hidden = false;

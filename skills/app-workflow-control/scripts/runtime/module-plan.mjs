@@ -8,6 +8,7 @@ import { assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertModuleGlobalData } from './foundation-data.mjs';
 import { assertGameModuleStates } from './game-visible-states.mjs';
+import { assertUIPlan } from './module-ui.mjs';
 
 // 二维要素独立登记并沿用现有验收字段，避免只靠流程或状态名称推断画面内容。
 const kinds = ['element', 'function', 'state', 'step', 'transition', 'progress'];
@@ -47,6 +48,7 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
   for (const kind of ['function', 'state', 'step']) {
     if (!plan.entries.some((entry) => entry.kind === kind)) throw new WorkflowError(`V1 模块方案必须登记 ${kind}`);
   }
+  assertUIPlan(plan);
   // 在冻结及首次出稿前排除只靠故障才能到达的分支，历史快照仍按原始身份读取。
   if (!historical && ['V1', 'V2'].includes(work.visual.stage)) assertGameModuleStates(repo, work, plan.entries);
   const production = validateProductionScope(repo, work);
@@ -133,7 +135,7 @@ function assertProductionFlowScope(work, flows, production) {
   }
 }
 
-/** 正式验收使用当前包已完成的执行单元，准备阶段的同名命令不能代替 V5。 */
+/** 正式验收使用当前包已完成的执行单元，准备阶段的同名命令不能代替 V3。 */
 export function assertModuleRuntimeCoverage(plan, pack) {
   const modules = new Map(pack.systemCoverage.modules.map((module) => [module.moduleId, module]));
   const current = new Map(pack.systemCoverage.requirements.filter((requirement) => requirement.scope === 'current')
@@ -141,6 +143,6 @@ export function assertModuleRuntimeCoverage(plan, pack) {
   for (const entry of plan.entries) {
     const matches = current.get(entry.requirementId)?.moduleIds.some((moduleId) =>
       modules.get(moduleId)?.verifications.some((verification) => verification.command === entry.command));
-    if (!matches) throw new WorkflowError(`V5 执行结果遗漏 V1 验收项 ${entry.kind}:${entry.id}`);
+    if (!matches) throw new WorkflowError(`V3 执行结果遗漏 V1 验收项 ${entry.kind}:${entry.id}`);
   }
 }

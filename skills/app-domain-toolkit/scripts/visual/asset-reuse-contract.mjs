@@ -107,7 +107,7 @@ function usesProgramDrawing(analysis) {
     ["pure-color", "basic-geometry", "regular-line", "regular-gradient", "progress-fill", "program-effect"].includes(item)));
 }
 
-/** 核对 V3 路线分析引用的是当前区域的同一份结构化比较证据。 */
+/** 核对 LAYOUT 路线分析引用的是当前区域的同一份结构化比较证据。 */
 export function validateReuseSuitability(analysis, region) {
   const suitability = analysis?.reuse_suitability;
   if (!isRecord(suitability)) return ["visual_route_analysis.reuse_suitability 必须是对象"];
@@ -221,7 +221,7 @@ export function validateReuseProductionGate(region = {}, context = {}, options =
   const method = region?.production_method ?? region?.productionMethod ?? production?.production_method ?? production?.productionMethod;
   const mode = (region?.implementation_plan ?? region?.implementationPlan)?.mode;
   if (method !== "reuse" && mode !== "reuse-existing") return [];
-  const stage = context.stage ?? "V4";
+  const stage = context.stage ?? "ASSETS";
   const annotation = region.annotation_number ?? context.annotation_number ?? "?";
   const id = region.region_id ?? region.id ?? context.region_id ?? "?";
   /** 让所有入口用同一阶段和区域身份定位失败。 */
@@ -257,7 +257,7 @@ export function validateReuseProductionGate(region = {}, context = {}, options =
     if (hasText(asset.runtime_file)) runtimePaths.add(asset.runtime_file);
   }
   // 标注阶段允许尚未装配，接入及运行验收必须仍消费同版本的图片。
-  if (["V4", "V5"].includes(stage)) {
+  if (["ASSETS", "V3"].includes(stage)) {
     if (!runtimePaths.size || expectedAssets.some((asset) => !hasText(asset.runtime_file))) errors.push("复用区域须声明实际消费的 expected_assets.runtime_file");
     for (const path of runtimePaths) readProjectFile(projectRoot, path, `runtime_file ${path}`, errors, snapshot.source_sha256);
   }

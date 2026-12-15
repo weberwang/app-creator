@@ -11,6 +11,8 @@ description: 在 Cocos Creator 项目中实现或审查场景、节点、Compone
 
 大场景和多状态流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)安排，沿用同一正式 Scene、Prefab 与 AssetDB 身份；共享编辑器源保持单写者并在每批保存、回读。
 
+按[制关与验收](../app-workflow-control/references/level-batches.md)只先实现首关。首关涉及的全部场景经 V4 人工验收并归档后，后续关卡可分批制作。复用 Creator 场景和 Prefab 布置空间，用稳定标识把关卡表关联到部件。核对 AssetDB 导入、切场清理和重开后的源文件，数据变化无需为每关复制 Scene。
+
 完整专业入口和原工具见[专业技能与工具索引](references/specialist-skills.md)，不要用本技术栈概览替代专业技能。
 
 
@@ -20,6 +22,6 @@ description: 在 Cocos Creator 项目中实现或审查场景、节点、Compone
 
 公共工作项和控制记录由统一工作流维护。Creator 编辑器、AssetDB、组件、布局和平台打包行为只由本技术规范界定。
 
-各技术栈共用 V1–V5：V1 先验证功能，世界场景按[3D／2D 分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)落实搭建、整体确认和正式交接；UI 保留原图片与布局流程。
+各技术栈共用 V1–V4：V1 先验证功能，世界场景按[3D／2D 分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)落实搭建、整体确认和正式交接；UI 保留原图片与布局流程。
 
 来源：`README.md`、`skills/cocos-game-architecture/references/project-structure.md`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-ui-layout`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-asset-integration`、`skills/cocos-game-workflow-control/references/cocos-mcp-protocol.md`。

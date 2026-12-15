@@ -9,7 +9,7 @@ import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/v
 import { completeUnit, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { validateEvidence } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
-import { prepareFlutterModuleV5 } from './module-design-fixture.mjs';
+import { prepareImplementation } from './module-phase-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { putFoundationDataFixture } from './controller-fixture.mjs';
 
@@ -18,10 +18,11 @@ async function createFixture({ id = 'records-sample', type = 'FOUNDATION', state
   const repo = await mkdtemp(resolve(tmpdir(), 'app-workflow-records-'));
   const initialized = await initializeWork({
     repo,
-    args: { id, stack, type, objective: '验证自动生成计划与执行记录', ...(type === 'DISPLAY_LAYER' ? { 'host-id': 'home', 'layer-type': 'modal' } : {}) },
+    args: { id, stack, type, ...(type === 'SCENE' && { 'design-route': 'game-ui' }), objective: '验证自动生成计划与执行记录', ...(type === 'DISPLAY_LAYER' ? { 'host-id': 'home', 'layer-type': 'modal' } : {}) },
   });
   const workPath = initialized.metadata.workItemPath;
-  const work = await readJson(repo, workPath);
+  const work = ['SCENE','PAGE','DISPLAY_LAYER'].includes(type)
+    ? await prepareImplementation(repo, workPath) : await readJson(repo, workPath);
   if (type === 'FOUNDATION') await putFoundationDataFixture(repo, work);
   work.globalState = state;
   work.gateStatus.F0 = 'PASS';
@@ -155,7 +156,7 @@ test('从 Work Item 推导包身份、阶段、序号与结果路径，并收窄
   assert.equal(pack.workItemId, 'page-records');
   assert.equal(pack.stack, 'flutter');
   assert.equal(pack.workItemType, 'PAGE');
-  assert.equal(pack.visualStage, 'V1');
+  assert.equal(pack.visualStage, 'V3');
   assert.equal(pack.executionUnits[0].sequence, 1);
   assert.equal(pack.executionUnits[0].type, 'PAGE');
   assert.equal(pack.executionUnits[0].resultPath, `${work.evidenceRoot}/unit-screen.json`);
@@ -273,13 +274,13 @@ test('锁冲突和已占用目标不覆盖文件；冻结校验失败会回滚�
   const rollbackWork = await loadWork(rollback.repo, rollback.workPath);
   assert.equal(rollbackWork.implementationPackageRef, null);
   assert.equal(rollbackWork.evidenceRef, null);
-  await assert.rejects(readFile(resolve(rollback.repo, '.workflow-control/implementation-packages/rollback-records-r1.json')));
+  await assert.rejects(readFile(resolve(rollback.repo, `.workflow-control/implementation-packages/rollback-records-r${rollbackWork.revision + 1}.json`)));
   await assert.rejects(readFile(resolve(rollback.repo, '.workflow-control/evidence/rollback-records/manifest.json')));
-  await assert.rejects(readdir(resolve(rollback.repo, '.workflow-control/evidence/rollback-records')), { code: 'ENOENT' });
+  await assert.rejects(readdir(resolve(rollback.repo, rollbackWork.evidenceRoot)), { code: 'ENOENT' });
   await putPlan(rollback, 'docs/work-plan.json', [unit('one')]);
   const retry = await prepareWorkRecords({ repo: rollback.repo, workItem: rollback.workPath, planPath: 'docs/work-plan.json' });
   assert.equal(retry.status, 'PASS');
-  assert.equal((await loadWork(rollback.repo, rollback.workPath)).implementationPackageRef.path, '.workflow-control/implementation-packages/rollback-records-r1.json');
+  assert.equal((await loadWork(rollback.repo, rollback.workPath)).implementationPackageRef.path, `.workflow-control/implementation-packages/rollback-records-r${rollbackWork.revision + 1}.json`);
 });
 
 test('RETURN 后使用新计划源和 evidenceRoot 可冻结同一工作项的新包', async (t) => {
@@ -315,35 +316,7 @@ test('RETURN 后使用新计划源和 evidenceRoot 可冻结同一工作项的�
   assert.equal((await readJson(fixture.repo, replanned.evidenceRef.path)).items.length, 0);
 });
 
-test('V4→V5 阶段归档能授权重计划，未作废历史包仍会阻断', async (t) => {
-  const fixture = await createFixture({ id: 'visual-replan', type: 'PAGE', state: 'PROPOSAL' });
-  t.after(() => rm(fixture.repo, { recursive: true, force: true }));
-  // 在真实 V4 执行完成后进入 V5，验证阶段归档记录的包可以安全替换。
-  let oldPackagePath;
-  let v4EvidenceRoot;
-  const work = await prepareFlutterModuleV5(fixture, { beforeAdvance: async (passed) => {
-    oldPackagePath = passed.implementationPackageRef.path;
-    v4EvidenceRoot = passed.evidenceRoot;
-    assert.equal(passed.globalState, 'PASSED');
-    assert.equal((await readJson(fixture.repo, oldPackagePath)).visualStage, 'V4');
-  } });
-  assert.equal(work.visual.stage, 'V5');
-  assert.ok(work.invalidatedRefs.some((reference) => reference.path === oldPackagePath));
-  const archives = (await readdir(resolve(fixture.repo, v4EvidenceRoot))).filter((name) => /^archive-V4-.*\.json$/.test(name));
-  assert.equal(archives.length, 1);
-  const archive = await readJson(fixture.repo, `${v4EvidenceRoot}/${archives[0]}`);
-  assert.equal(archive.implementationPackageRef.path, oldPackagePath);
-  // 移除直接失效索引，确认阶段归档本身也能证明该包已过期。
-  work.invalidatedRefs = [];
-  await putJson(fixture.repo, fixture.workPath, work);
-
-  const newPlanPath = 'docs/v4-work-plan.json';
-  await putPlan(fixture, newPlanPath, [unit('v4', { type: 'PAGE', paths: ['lib/page.dart'] })]);
-  await prepareWorkRecords({ repo: fixture.repo, workItem: fixture.workPath, planPath: newPlanPath });
-  const replanned = await loadWork(fixture.repo, fixture.workPath);
-  assert.equal(replanned.planningRef.path, newPlanPath);
-  assert.equal((await readJson(fixture.repo, replanned.implementationPackageRef.path)).visualStage, 'V5');
-
+test('未作废的历史包不能被重新规划覆盖', async (t) => {
   const orphan = await createFixture({ id: 'orphan-replan' });
   t.after(() => rm(orphan.repo, { recursive: true, force: true }));
   const orphanWork = await loadWork(orphan.repo, orphan.workPath);

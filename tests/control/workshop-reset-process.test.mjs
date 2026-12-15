@@ -32,7 +32,7 @@ test('重置预览可跨 MCP 重连确认，返工模块仍可改选更早的 V 
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'reset-reconnect' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
-  work.visual.stage = 'V5';
+  work.visual.stage = 'V4';
   work.globalState = 'REVIEW';
   await putJson(repo, workPath, work);
   const previewTool = 'preview_app_workshop_reset';
@@ -40,7 +40,7 @@ test('重置预览可跨 MCP 重连确认，返工模块仍可改选更早的 V 
   const inputs = { workItemPath: workPath, reason: '重新审阅当前模块' };
 
   const initial = resetCall(repo, previewTool, { ...inputs, targetStage: 'V3' });
-  assert.deepEqual(initial.affectedStages.map(({ id }) => id), ['V3', 'V4', 'V5']);
+  assert.deepEqual(initial.affectedStages.map(({ id }) => id), ['V3', 'V4']);
   const confirmed = resetCall(repo, applyTool, { token: initial.token });
   assert.equal(confirmed.targetStage, 'V3');
   const returned = await readWork(repo, workPath);

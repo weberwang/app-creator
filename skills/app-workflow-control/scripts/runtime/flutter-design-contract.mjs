@@ -10,7 +10,7 @@ import { isFigmaApp, readFigmaSnapshot } from './figma-app-contract.mjs';
 import { assertRunnableCommand } from './runnable-command.mjs';
 import { flutterTextColorIssues } from './text-paint.mjs';
 import { flutterTextStyle, validateTextPresence } from './native-text-appearance.mjs';
-import { readV4TextRestoration } from './v4-text-restoration.mjs';
+import { readAssetTextRestoration } from './asset-text-restoration.mjs';
 import { validateAppNineSlicePlan, validateAppNineSliceMeasurements, validateAppNineSliceMinimums } from './app-nine-slice.mjs';
 
 let validatePlan;
@@ -133,7 +133,7 @@ function json(repo, work, ref, label) {
   return readJson(repo, file(repo, work, ref, label).path, label);
 }
 
-/** 读取 V3 固定的生产计划；V4 实际证据放在领域封套，不改写已确认计划。 */
+/** 读取 LAYOUT 固定的生产计划；ASSETS 实际证据放在领域封套，不改写已确认计划。 */
 function planFor(repo, work, doc) {
   // 公共控制器也安装于非 Flutter 工程，仅在消费 Flutter 合同时读取该领域 Schema。
   if (!validatePlan) {
@@ -143,13 +143,13 @@ function planFor(repo, work, doc) {
   }
   const plan = json(repo, work, doc.designReconstructionRef, '设计拆解');
   check(validatePlan(plan), `设计拆解 Schema 失败：${JSON.stringify(validatePlan.errors)}`);
-  // Figma 方案的交接无需额外 V3 批准；跨工作项复用计划仍须追溯 V2 的真实拥有者。
+  // Figma 方案的交接无需额外 LAYOUT 批准；跨工作项复用计划仍须追溯 V2 的真实拥有者。
   const figma = isFigmaApp(work);
-  const owner = figma ? plan.workItemId : (work.visual.reuse?.inheritedReviews?.includes('V3Decomposition')
-    ? readJson(repo, work.visual.reviews.V3Decomposition.path).workItemId : work.workItemId);
+  const owner = figma ? plan.workItemId : (work.visual.reuse?.inheritedReviews?.includes('LAYOUTDecomposition')
+    ? readJson(repo, work.visual.reviews.LAYOUTDecomposition.path).workItemId : work.workItemId);
   if (owner !== work.workItemId) {
     assertVisualReuse(repo, work);
-    resolveReuseOwner(repo, work, owner, figma ? 'V2' : 'V3Decomposition');
+    resolveReuseOwner(repo, work, owner, figma ? 'V2' : 'LAYOUTDecomposition');
     if (figma) {
       let source = work;
       while (source.workItemId !== owner) source = readJson(repo, source.visual.reuse.sourceWorkItemRef.path, '设计计划复用来源');
@@ -241,7 +241,7 @@ function planFor(repo, work, doc) {
         const review = json(repo, work, requirement.approvalRef, '设计变更确认');
         context(work, review, '设计变更确认');
         check(review.purpose === 'design-change' && review.decision === 'APPROVED' && review.userMessageRef?.trim(), '设计变更缺少真实用户决定');
-        check(['V2', 'V3', 'V4', 'V5'].includes(review.stage), '设计变更确认阶段无效');
+        check(['V2', 'LAYOUT', 'ASSETS', 'V3'].includes(review.stage), '设计变更确认阶段无效');
         check(sameRef(review.referenceTarget, plan.referenceTarget), '设计变更目标错绑');
         check(review.scope?.kind === 'design-items', '设计变更必须是设计项局部授权');
         scopeSubset(review.scope.properties, PROPERTIES, '设计变更属性');
@@ -279,9 +279,9 @@ function reviewFor(repo, work, doc, plan, name, purpose, stage) {
   sameIds(review.scope.designItemIds, plan.elements.map((item) => item.id), `${name} 设计项`);
   sameIds(review.scope.conditionIds, plan.conditions.map((item) => item.id), `${name} 条件`);
   check(sameRef(review.referenceTarget, doc.referenceTarget) && sameRef(review.designReconstructionRef, doc.designReconstructionRef), `${name} 未绑定当前目标和设计拆解`);
-  if (name === 'V3Layout') check(sameRef(review.layoutSpecRef, doc.layoutSpecRef), 'V3Layout 未绑定当前布局');
-  if (name === 'V4') check(sameRef(review.assetReviewRef, work.assetReviewRef), 'V4 确认未绑定当前正式资源验收身份');
-  if (name === 'V5') check(sameRef(review.comparisonRef, doc.comparisonRef), 'V5 未绑定当前完整组合对照');
+  if (name === 'LAYOUTLayout') check(sameRef(review.layoutSpecRef, doc.layoutSpecRef), 'LAYOUTLayout 未绑定当前布局');
+  if (name === 'ASSETS') check(sameRef(review.assetReviewRef, work.assetReviewRef), 'ASSETS 确认未绑定当前正式资源验收身份');
+  if (name === 'V3') check(sameRef(review.comparisonRef, doc.comparisonRef), 'V3 未绑定当前完整组合对照');
   return review;
 }
 
@@ -347,7 +347,7 @@ export function validateFlutterAssetReview(repo, work, record, supplied) {
   }
 }
 
-/** V4 逐状态核对正式组件文字，只采信与当前实现源码关联的实际读数。 */
+/** ASSETS 逐状态核对正式组件文字，只采信与当前实现源码关联的实际读数。 */
 function validateFlutterTextRestoration(repo, work, stage, doc, plan, reports) {
   const targets = plan.elements.flatMap((element) => {
     const implementation = plan.implementations.find((item) => item.id === element.implementationId);
@@ -356,49 +356,49 @@ function validateFlutterTextRestoration(repo, work, stage, doc, plan, reports) {
   });
   if (!targets.length) return;
   const entryPaths = reports.flatMap(({ report }) => report.sourceRefs.map(({ path }) => path));
-  const { report } = readV4TextRestoration(repo, work, work.visual.candidateId, { stage, entryPaths });
+  const { report } = readAssetTextRestoration(repo, work, work.visual.candidateId, { stage, entryPaths });
   check(report.format === 'flutter-text-restoration-v1' && report.workItemId === work.workItemId
     && report.candidateId === work.visual.candidateId && sameRef(report.designReconstructionRef, doc.designReconstructionRef)
     && typeof report.runId === 'string' && report.runId.trim() && Array.isArray(report.entries),
-    'Flutter V4 文字试装未绑定当前工作项、候选、设计和采集批次');
+    'Flutter ASSETS 文字试装未绑定当前工作项、候选、设计和采集批次');
   sameIds(report.entries.map((item) => `${item?.designItemId}/${item?.conditionId}`),
-    targets.map((item) => `${item.designItemId}/${item.conditionId}`), 'Flutter V4 文字节点和状态');
+    targets.map((item) => `${item.designItemId}/${item.conditionId}`), 'Flutter ASSETS 文字节点和状态');
   const components = new Set();
   for (const target of targets) {
     const actual = report.entries.find((item) => item.designItemId === target.designItemId && item.conditionId === target.conditionId);
     const key = `${target.conditionId}/${actual.runtimeNodeId}`;
-    check(typeof actual.runtimeNodeId === 'string' && actual.runtimeNodeId.trim() && !components.has(key), `Flutter V4 ${target.designItemId} 缺少唯一实际文字组件`);
+    check(typeof actual.runtimeNodeId === 'string' && actual.runtimeNodeId.trim() && !components.has(key), `Flutter ASSETS ${target.designItemId} 缺少唯一实际文字组件`);
     components.add(key);
-    validateTextPresence(actual, `Flutter V4 文字 ${target.designItemId}/${target.conditionId}`);
+    validateTextPresence(actual, `Flutter ASSETS 文字 ${target.designItemId}/${target.conditionId}`);
     for (const [name, expected] of Object.entries(target.style)) {
       const source = actual.propertySources?.[name];
-      check(typeof source?.componentType === 'string' && source.componentType.trim() && typeof source.propertyPath === 'string' && source.propertyPath.trim(), `Flutter V4 ${target.designItemId}/${name} 缺少组件属性回读`);
-      check(isDeepStrictEqual(actual.values?.[name], expected), `Flutter V4 ${target.designItemId}/${name} 试装值与目标不一致`);
+      check(typeof source?.componentType === 'string' && source.componentType.trim() && typeof source.propertyPath === 'string' && source.propertyPath.trim(), `Flutter ASSETS ${target.designItemId}/${name} 缺少组件属性回读`);
+      check(isDeepStrictEqual(actual.values?.[name], expected), `Flutter ASSETS ${target.designItemId}/${name} 试装值与目标不一致`);
     }
   }
   return report.runId;
 }
 
-/** V3 规划、V4 正式接入、V5 完整运行均覆盖已确认设计。 */
+/** LAYOUT 规划、ASSETS 正式接入、V3 完整运行均覆盖已确认设计。 */
 export function validateFlutterDesign(repo, work, stage, doc) {
   const plan = planFor(repo, work, doc);
   // Figma 稿的结构和布局由公共交接合同冻结；不重复要求两张图与两份人工确认。
   if (!isFigmaApp(work)) {
-    reviewFor(repo, work, doc, plan, 'V3Decomposition', 'decomposition', 'V3');
-    reviewFor(repo, work, doc, plan, 'V3Layout', 'layout', 'V3');
+    reviewFor(repo, work, doc, plan, 'LAYOUTDecomposition', 'decomposition', 'LAYOUT');
+    reviewFor(repo, work, doc, plan, 'LAYOUTLayout', 'layout', 'LAYOUT');
   }
-  if (stage === 'V3') return;
+  if (stage === 'LAYOUT') return;
   const reports = implementationEvidence(repo, work, doc, plan);
   const assets = json(repo, work, work.assetReviewRef, '正式资源验收');
   validateFlutterAssetReview(repo, work, assets, { doc, plan, reports });
-  reviewFor(repo, work, doc, plan, 'V4', 'imported-assets', 'V4');
-  const v4RunId = validateFlutterTextRestoration(repo, work, stage, doc, plan, reports);
-  if (stage !== 'V5') return;
+  reviewFor(repo, work, doc, plan, 'ASSETS', 'imported-assets', 'ASSETS');
+  const trialRunId = validateFlutterTextRestoration(repo, work, stage, doc, plan, reports);
+  if (stage !== 'V3') return;
   const comparison = json(repo, work, doc.comparisonRef, '当前组合对照');
   context(work, comparison, '当前组合对照');
   check(sameRef(comparison.designReconstructionRef, doc.designReconstructionRef), '当前组合对照设计错绑');
   sameIds(comparison.implementationEvidenceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), doc.implementationEvidenceRefs.map((ref) => `${ref.path}:${ref.sha256}`), '当前组合实现身份');
-  sameIds(comparison.cases?.map((item) => item.conditionId), plan.conditions.map((item) => item.id), 'V5 对照条件');
+  sameIds(comparison.cases?.map((item) => item.conditionId), plan.conditions.map((item) => item.id), 'V3 对照条件');
   const sliceExpected = plan.implementations.filter((entry) => entry.production?.nineSlice).flatMap((entry) => entry.designItemIds.flatMap((nodeId) => {
     const production = entry.production;
     const slice = { sourcePath: production.outputPath, sourceSize: production.outputSize, border: production.slice, minimumSize: production.nineSlice.minimumSize };
@@ -407,34 +407,34 @@ export function validateFlutterDesign(repo, work, stage, doc) {
   const sliceActual = [];
   for (const item of comparison.cases) {
     const condition = plan.conditions.find((entry) => entry.id === item.conditionId);
-    check(isDeepStrictEqual(item.conditions, condition), 'V5 视口/状态/语言/文字倍率或适配条件错绑');
-    check(sameRef(item.targetRef, condition.targetRef ?? plan.referenceTarget), 'V5 未绑定已确认目标');
-    file(repo, work, item.targetRef, 'V5 目标图'); file(repo, work, item.runtimeRef, 'V5 当前正式组合截图');
+    check(isDeepStrictEqual(item.conditions, condition), 'V3 视口/状态/语言/文字倍率或适配条件错绑');
+    check(sameRef(item.targetRef, condition.targetRef ?? plan.referenceTarget), 'V3 未绑定已确认目标');
+    file(repo, work, item.targetRef, 'V3 目标图'); file(repo, work, item.runtimeRef, 'V3 当前正式组合截图');
     // 独立采集可能恰好与目标同字节；拒绝直接复用目标路径，来源仍核对采集上下文。
-    check(fileIdentityKey(repo, item.runtimeRef.path) !== fileIdentityKey(repo, item.targetRef.path), 'V5 不能把目标图冒充运行截图');
-    const capture = json(repo, work, item.captureRef, 'V5 实际采集上下文');
-    context(work, capture, 'V5 实际采集上下文');
-    check(capture.format === 'flutter-runtime-capture-v1' && sameRef(capture.runtimeRef, item.runtimeRef) && sameRef(capture.designReconstructionRef, doc.designReconstructionRef), 'V5 采集未绑定当前正式组合');
-    check(isDeepStrictEqual(capture.conditions, condition), 'V5 采集条件与当前对照不一致');
-    sameIds(capture.implementationEvidenceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), doc.implementationEvidenceRefs.map((ref) => `${ref.path}:${ref.sha256}`), 'V5 采集实现证据');
+    check(fileIdentityKey(repo, item.runtimeRef.path) !== fileIdentityKey(repo, item.targetRef.path), 'V3 不能把目标图冒充运行截图');
+    const capture = json(repo, work, item.captureRef, 'V3 实际采集上下文');
+    context(work, capture, 'V3 实际采集上下文');
+    check(capture.format === 'flutter-runtime-capture-v1' && sameRef(capture.runtimeRef, item.runtimeRef) && sameRef(capture.designReconstructionRef, doc.designReconstructionRef), 'V3 采集未绑定当前正式组合');
+    check(isDeepStrictEqual(capture.conditions, condition), 'V3 采集条件与当前对照不一致');
+    sameIds(capture.implementationEvidenceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), doc.implementationEvidenceRefs.map((ref) => `${ref.path}:${ref.sha256}`), 'V3 采集实现证据');
     const sourceRefs = reports.flatMap(({ report }) => report.sourceRefs);
-    sameIds(capture.sourceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), [...new Set(sourceRefs.map((ref) => `${ref.path}:${ref.sha256}`))], 'V5 采集源码');
-    check(typeof capture.captureMethod === 'string' && capture.captureMethod.trim() && Number.isFinite(capture.pixelRatio) && capture.pixelRatio > 0, 'V5 缺少实际采集方式或像素倍率');
-    file(repo, work, capture.captureOutputRef, 'V5 采集原始输出');
+    sameIds(capture.sourceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), [...new Set(sourceRefs.map((ref) => `${ref.path}:${ref.sha256}`))], 'V3 采集源码');
+    check(typeof capture.captureMethod === 'string' && capture.captureMethod.trim() && Number.isFinite(capture.pixelRatio) && capture.pixelRatio > 0, 'V3 缺少实际采集方式或像素倍率');
+    file(repo, work, capture.captureOutputRef, 'V3 采集原始输出');
     const textTargets = plan.elements.filter((element) => element.conditionIds.includes(item.conditionId)).flatMap((element) => {
       const implementation = plan.implementations.find((entry) => entry.id === element.implementationId);
       const style = flutterTextStyle(implementation.requirements.appearance.value);
       return style ? [{ designItemId: element.id, style }] : [];
     });
     if (textTargets.length) {
-      // 文本读数使用当前截图的同一采集输出，不能以 V4 源码观测或旧运行日志代替。
-      check(typeof capture.runId === 'string' && capture.runId.trim(), `V5 ${condition.id} 文字运行缺少 runId`);
-      check(capture.runId !== v4RunId, `V5 ${condition.id} 文字运行不能复用 V4 采集批次`);
-      const output = json(repo, work, capture.captureOutputRef, 'V5 文字组件原始回读');
+      // 文本读数使用当前截图的同一采集输出，不能以 ASSETS 源码观测或旧运行日志代替。
+      check(typeof capture.runId === 'string' && capture.runId.trim(), `V3 ${condition.id} 文字运行缺少 runId`);
+      check(capture.runId !== trialRunId, `V3 ${condition.id} 文字运行不能复用 ASSETS 采集批次`);
+      const output = json(repo, work, capture.captureOutputRef, 'V3 文字组件原始回读');
       check(output.format === 'flutter-text-readback-v1' && output.runId === capture.runId
         && sameRef(output.runtimeRef, item.runtimeRef) && sameRef(output.designReconstructionRef, doc.designReconstructionRef)
-        && isDeepStrictEqual(output.conditions, condition), `V5 ${condition.id} 文字回读未绑定当前计划、截图及运行条件`);
-      sameIds(output.entries?.map((entry) => entry.designItemId), textTargets.map((target) => target.designItemId), `V5 ${condition.id} 文字节点`);
+        && isDeepStrictEqual(output.conditions, condition), `V3 ${condition.id} 文字回读未绑定当前计划、截图及运行条件`);
+      sameIds(output.entries?.map((entry) => entry.designItemId), textTargets.map((target) => target.designItemId), `V3 ${condition.id} 文字节点`);
       const runtimeNodes = new Set();
       for (const target of textTargets) {
         const actual = output.entries.find((entry) => entry.designItemId === target.designItemId);
@@ -453,14 +453,14 @@ export function validateFlutterDesign(repo, work, stage, doc) {
     // 同一视口的采集上下文必须覆盖该条件下的全部九宫格消费者。
     const expected = sliceExpected.filter((entry) => entry.conditionId === item.conditionId);
     if (expected.length || capture.nineSliceMeasurements !== undefined) {
-      validateAppNineSliceMeasurements(expected, capture.nineSliceMeasurements, 'Flutter V5');
+      validateAppNineSliceMeasurements(expected, capture.nineSliceMeasurements, 'Flutter V3');
       sliceActual.push(...capture.nineSliceMeasurements);
     }
-    const screenshot = imageInfo(repo, work, item.runtimeRef, 'V5 运行截图');
-    check(screenshot.width === Math.round(condition.viewport.width * capture.pixelRatio) && screenshot.height === Math.round(condition.viewport.height * capture.pixelRatio), 'V5 截图实际尺寸与采集视口或像素倍率不符');
-    sameIds(item.designItemIds, plan.elements.filter((element) => element.conditionIds.includes(item.conditionId)).map((element) => element.id), 'V5 对照设计项');
+    const screenshot = imageInfo(repo, work, item.runtimeRef, 'V3 运行截图');
+    check(screenshot.width === Math.round(condition.viewport.width * capture.pixelRatio) && screenshot.height === Math.round(condition.viewport.height * capture.pixelRatio), 'V3 截图实际尺寸与采集视口或像素倍率不符');
+    sameIds(item.designItemIds, plan.elements.filter((element) => element.conditionIds.includes(item.conditionId)).map((element) => element.id), 'V3 对照设计项');
   }
-  validateAppNineSliceMinimums(sliceExpected, sliceActual, 'Flutter V5');
+  validateAppNineSliceMinimums(sliceExpected, sliceActual, 'Flutter V3');
   // 只核验真实人工确认的范围与材料，不读取截图判断美观，也不写入视觉 PASS。
-  reviewFor(repo, work, doc, plan, 'V5', 'runtime-acceptance', 'V5');
+  reviewFor(repo, work, doc, plan, 'V3', 'runtime-acceptance', 'V3');
 }

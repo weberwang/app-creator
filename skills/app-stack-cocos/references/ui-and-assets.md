@@ -6,7 +6,7 @@
 
 按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程与功能用例，不制作灰模；HUD、菜单及 App 沿用界面流程。需要灰模时按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)用 Creator 节点和可复用 Prefab 表达对象、状态与反馈，沿用实际场景输入与功能接口。模拟数据只证明实际覆盖范围。
 
-代码结构之外，正式 Scene/Prefab 还须按[显示结构与层级](../../cocos-game-ui-layout/references/display-object-layering.md#scene-与-prefab-显示结构)组织世界、Canvas、页面/HUD、导航和瞬态层的实际挂载、输入及生命周期；在已有技术设计与 V3 材料中落实，不另建结构审批链。
+代码结构之外，正式 Scene/Prefab 还须按[显示结构与层级](../../cocos-game-ui-layout/references/display-object-layering.md#scene-与-prefab-显示结构)组织世界、Canvas、页面/HUD、导航和瞬态层的实际挂载、输入及生命周期；在已有技术设计与 V2 材料中落实，不另建结构审批链。
 
 根据目标引擎验证 `Canvas`、`Widget`、`UITransform`、节点/组件布局与坐标行为。构建布局合同需记录锚点、偏移、父容器、Widget 对齐、设备可用区、显示方向、逻辑尺寸和点击目标所有者。Widget、Creator Layout 与代码控制器可能竞争同一节点的位置/尺寸；每个属性只指定一个权威驱动者。
 
@@ -19,7 +19,7 @@
 1. 先明确对齐轴和参照物，例如框体中心或相邻图标中心。Label 的 `HorizontalAlign` 和 `VerticalAlign` 决定文字在内容框内的排版位置，`UITransform` 和 `Widget` 决定节点的布局位置。数字、标题或图文组合的视觉对齐以可见字形和指定参照物为准。
 2. 有视觉偏差时，先核对节点内容框、锚点和 `Widget` 设置，再按项目的 Creator 版本与实际字体类型检查排版度量。BMFont 重点检查 `.fnt` 中的 `xoffset`、`yoffset`、字形宽高及实际字号相对原始字号的缩放。
 3. 确认偏差来自字形度量后，可对文字设置局部位置补偿。按实际字体、字号和节点尺寸确定补偿值。倒计时等动态文字选取多个代表值检查，覆盖有差异的字形或位数。
-4. 在现有 V5 视觉验收中提供实际运行截图，标明对齐参照物，由用户人工确认视觉结果。属性值和几何计算用于定位偏差。
+4. 在 V3 提供实际运行截图并标明对齐参照物，V4 由用户确认视觉结果。属性值和几何计算用于定位偏差。
 
 例如，倒计时显示 `03:00` 时，在该字体、字号和框高下，`VerticalAlign.CENTER` 会使可见数字的中心比框中心约低 16 个 UI 单位，`VerticalAlign.TOP` 则让数字更接近视觉居中。这里的对齐选择和偏差数值仅适用于该配置。
 

@@ -8,13 +8,13 @@
 
 1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-game-feel-quality-gate.md#门禁原则)。
 
-## V2 与 V3 的结构边界
+## V2 的结构边界
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-game-feel-quality-gate.md#v2-与-v3-的结构边界)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-game-feel-quality-gate.md#v2-的结构边界)。
 
-## V3 领域质量检查
+## V2 领域质量检查
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-game-feel-quality-gate.md#v3-领域质量检查)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-game-feel-quality-gate.md#v2-领域质量检查)。
 
 ## 核心审核项与评分
 

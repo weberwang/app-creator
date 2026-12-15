@@ -54,18 +54,18 @@ test("视觉生产词汇表由共享核心集中维护", () => {
 });
 
 test("视觉阶段、根因和处置映射保持稳定", () => {
-  assert.equal(deriveVisualReturnStage("V3"), "V2/PROPOSAL");
-  assert.equal(deriveVisualReturnStage("V5", { validationStages: ["V5"] }), "VALIDATING");
-  assert.equal(deriveVisualReturnStage("V5"), "V5");
+  assert.equal(deriveVisualReturnStage("LAYOUT"), "V2/PROPOSAL");
+  assert.equal(deriveVisualReturnStage("V3", { validationStages: ["V3"] }), "VALIDATING");
+  assert.equal(deriveVisualReturnStage("V3"), "V3");
   assert.equal(deriveVisualRootCause("V2", "V2/PROPOSAL"), VISUAL_ROOT_CAUSES.PLAN_MISSING);
-  assert.equal(deriveVisualRootCause("V5", "V5"), VISUAL_ROOT_CAUSES.ACCEPTANCE);
-  assert.equal(deriveVisualRootCause("V5", "VALIDATING", { acceptanceStages: ["V5", "VALIDATING"] }), VISUAL_ROOT_CAUSES.ACCEPTANCE);
+  assert.equal(deriveVisualRootCause("V3", "V3"), VISUAL_ROOT_CAUSES.ACCEPTANCE);
+  assert.equal(deriveVisualRootCause("V3", "VALIDATING", { acceptanceStages: ["V3", "VALIDATING"] }), VISUAL_ROOT_CAUSES.ACCEPTANCE);
   assert.equal(deriveVisualDisposition({}), VISUAL_REMEDIATION.REPAIR);
   assert.equal(deriveVisualDisposition({ missingEvidence: ["机器验证结果缺失"] }), VISUAL_REMEDIATION.REVALIDATE);
-  assert.equal(deriveVisualDisposition({ identityChanges: ["V3 target identity"] }), VISUAL_REMEDIATION.RETURN);
-  assert.equal(deriveVisualDisposition({ changed: ["V3PlanCandidateHash"] }), VISUAL_REMEDIATION.RETURN);
-  assert.equal(earliestVisualReturnStage(["V5 evidence", "V4 layout"]), "V4");
-  assert.equal(earliestVisualReturnStage([], "V5"), "V5");
+  assert.equal(deriveVisualDisposition({ identityChanges: ["LAYOUT target identity"] }), VISUAL_REMEDIATION.RETURN);
+  assert.equal(deriveVisualDisposition({ changed: ["LAYOUTPlanCandidateHash"] }), VISUAL_REMEDIATION.RETURN);
+  assert.equal(earliestVisualReturnStage(["V3 evidence", "ASSETS layout"]), "ASSETS");
+  assert.equal(earliestVisualReturnStage([], "V3"), "V3");
   assert.equal(VISUAL_REMEDIATION_LABEL.repair, "REPAIR_REQUIRED");
   assert.equal(VISUAL_REMEDIATION_NEXT_ACTION.return.includes("最早受影响阶段"), true);
 });

@@ -57,7 +57,7 @@ export function canUseFixedParentOffset(node, byId, centerMembers) {
     && !(layout.widget_stretch_axes?.length > 0);
 }
 
-/** 推导行为结束后可能恢复的布局驱动，组件实际状态仍须在 V5 回读。 */
+/** 推导行为结束后可能恢复的布局驱动，组件实际状态仍须在 V3 回读。 */
 export function positionBehaviorBaseDrivers(node, byId, centerMembers, label) {
   const availability = describeWidgetAvailability(node, byId, centerMembers, label, { ignoreOwnership: true });
   const baseDrivers = ["SHARED"];

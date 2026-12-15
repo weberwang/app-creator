@@ -132,7 +132,7 @@
     "runtimeMeasurement": {
       "$ref": "./common.schema.json#/$defs/runtimeMeasurement"
     },
-    "v5Status": {
+    "v3Status": {
       "enum": [
         "PASS",
         "FAIL",
@@ -207,12 +207,12 @@
     {
       "if": {
         "properties": {
-          "v5Status": {
+          "v3Status": {
             "const": "PASS"
           }
         },
         "required": [
-          "v5Status"
+          "v3Status"
         ]
       },
       "then": {
@@ -325,10 +325,10 @@
           "candidateSnapshot",
           "grillingEvidence",
           "runtimeMeasurement",
-          "v5Status"
+          "v3Status"
         ],
         "properties": {
-          "v5Status": {
+          "v3Status": {
             "const": "PASS"
           },
           "runtimeMeasurement": {

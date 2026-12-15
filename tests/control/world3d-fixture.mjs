@@ -20,7 +20,7 @@ export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, w
   const work = {
     schemaVersion: '1.0', workItemId, projectId: 'world-project',
     stack, workItemType: 'SCENE', evidenceRoot: `.workflow-control/evidence/${workItemId}`,
-    visual: { objectId: 'world-scene', designRoute: 'world-3d', stageModel: 'function-first-v1', stage: 'V1', candidateId: 'world-candidate' },
+    visual: { objectId: 'world-scene', designRoute: 'world-3d', stageModel: 'module-four-phase-v1', stage: 'V1', candidateId: 'world-candidate' },
   };
   const paths = [];
 
@@ -160,7 +160,7 @@ function attachModelSpec(fixture) {
 /** 建模前只提供参考图、分件清单和规格，不能依赖模型成品。 */
 export function buildingBreakdown(fixture) {
   return {
-    schemaVersion: '1.0', workItemId: fixture.context.workItemId, stage: 'V4', kind: 'model-breakdown',
+    schemaVersion: '1.0', workItemId: fixture.context.workItemId, stage: 'V2', kind: 'model-breakdown',
     reviewId: 'building-a', mode: 'all', title: '建筑主体拆解',
     items: [
       { id: 'parts', title: '部件拆解图', image: fixture.write('spec/parts.png', syntheticDesignPng('拆解', 16, 16)),
@@ -175,7 +175,8 @@ export function buildingBreakdown(fixture) {
 
 /** 合成已审阅的两件式建筑，真实卡片提交与退回另由集成测试覆盖。 */
 function attachBreakdown(fixture, work) {
-  const { workItemId, evidenceRoot } = work;
+  const { workItemId } = work;
+  const evidenceRoot = work.reviewStageRoots?.V2 ?? work.evidenceRoot;
   const workItemPath = `.workflow-control/work-items/${workItemId}.json`;
   const manifest = buildingBreakdown(fixture);
   const { schemaVersion, stage, kind, reviewId } = manifest;
@@ -231,7 +232,7 @@ function attachModel(fixture, work) {
     });
   }
   fixture.assetReviewRef = fixture.write('reviews/assets.json', {
-    schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'V4',
+    schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'ASSETS',
     candidateId: work.visual.candidateId, technicalStatus: 'PASS', humanStatus: 'PASS',
     userMessageRef: 'test-only://model-approval', qualityChecks, assets: [fixture.model],
     evidenceRoot: work.evidenceRoot, ...(fixture.sampleRef ? { modelSampleRef: fixture.sampleRef } : {}),
@@ -240,13 +241,13 @@ function attachModel(fixture, work) {
 
 /** 使用同一灰模与空间依据建立当前阶段的新冻结合同，不覆盖历史阶段文件。 */
 export function attachWorld3DPhase(fixture, stage, work = fixture.work) {
-  const index = ['V1', 'V2', 'V3', 'V4', 'V5'].indexOf(stage);
+  const index = ['V1', 'V2', 'LAYOUT', 'ASSETS', 'V3'].indexOf(stage);
   assert.ok(index >= 0);
-  if (stage === 'V5' && !work.visual.modelBaselineRef) {
-    // 仅单元测试构造合成 V4 归档；公共流程由控制器自行冻结真实阶段归档。
-    attachWorld3DPhase(fixture, 'V4', work);
+  if (stage === 'V3' && !work.visual.modelBaselineRef) {
+    // 仅单元测试构造合成 ASSETS 归档；公共流程由控制器自行冻结真实阶段归档。
+    attachWorld3DPhase(fixture, 'ASSETS', work);
     work.visual.modelBaselineRef = fixture.write('spec/synthetic-v4-archive.json', {
-      visualStage: 'V4', revision: 1,
+      visualStage: 'ASSETS', revision: 1,
       world3dModelBaseline: {
         workItemId: work.workItemId, projectId: work.projectId, stack: work.stack,
         objectId: work.visual.objectId, candidateId: work.visual.candidateId,
@@ -288,7 +289,7 @@ export function attachWorld3DPhase(fixture, stage, work = fixture.work) {
     const formalRunRef = writeRun(fixture, work, 'formal', formalSceneRef, {
       modelBindings: [{ assetId: fixture.model.assetId, nodeId: 'World/Building', outputRef: { path: fixture.model.output, sha256: fixture.model.outputSha256 } }],
     });
-    const displayApprovalRef = writeApproval(fixture, 'display', 'V5', 'runtime-acceptance', formalSceneRef,
+    const displayApprovalRef = writeApproval(fixture, 'display', 'V3', 'runtime-acceptance', formalSceneRef,
       [formalRunRef, fixture.assetReviewRef]);
     Object.assign(contract, { formalSceneRef, formalRunRef, displayApprovalRef });
   }
@@ -296,12 +297,12 @@ export function attachWorld3DPhase(fixture, stage, work = fixture.work) {
   fixture.sequence += 1;
   work.visual.domainEvidenceRef = fixture.write(`spec/world-${stage}-${fixture.sequence}.json`, contract);
   if (index >= 3 && !work.visual.modelProductionBasisRef) {
-    // 直接构造 V4/V5 的合同测试没有经过真实 V3 推进，单独补齐同形状的合成归档。
-    const previous = { ...contract, stage: 'V3' };
+    // 直接构造 ASSETS/V3 的合同测试没有经过真实 LAYOUT 推进，单独补齐同形状的合成归档。
+    const previous = { ...contract, stage: 'LAYOUT' };
     for (const name of ['sampleRef', 'modelReuseRef', 'formalSceneRef', 'formalRunRef', 'displayApprovalRef']) delete previous[name];
     const domainEvidenceRef = fixture.write(`spec/synthetic-world-v3-${fixture.sequence}.json`, previous);
     work.visual.modelProductionBasisRef = fixture.write(`spec/synthetic-production-basis-${fixture.sequence}.json`, {
-      visualStage: 'V3',
+      visualStage: 'LAYOUT',
       world3dModelProductionBasis: {
         workItemId: work.workItemId, projectId: work.projectId, stack: work.stack,
         objectId: work.visual.objectId, candidateId: work.visual.candidateId, domainEvidenceRef,

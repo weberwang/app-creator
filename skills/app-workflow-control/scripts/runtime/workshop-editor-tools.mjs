@@ -28,11 +28,11 @@ const reviewActions = {
   [STAGE3_REVIEW_VIEW]: ['submit_stage3_review', 'read_stage3_entity_deletions', 'approve_stage3_entity_deletion'],
   'stage4-style-review.html': ['submit_stage4_style_review'],
   'stage4-app-style-review.html': ['submit_stage4_app_style_review'],
-  [SKETCH]: ['submit_v2_sketch_review'],
+  [SKETCH]: ['submit_production_sketch_review'],
   'stage5-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
   'v3-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
   'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model', 'read_stage5_review_media'],
-  'v4-frame-animation.html': ['submit_stage5_review', 'read_v4_animation_frame', 'export_v4_animation_atlas'],
+  'v4-frame-animation.html': ['submit_stage5_review', 'read_production_animation_frame', 'export_production_animation_atlas'],
 };
 const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply,
   'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
@@ -257,9 +257,9 @@ export function allowWorkshopEditorHandoff(text, { scope: { view, projectPath },
     'stage4-style-review.html': HANDOFF_STYLE,
     'stage4-app-style-review.html': HANDOFF_STYLE,
     'stage5-review.html': '请读取当前审阅决定并继续处理。审阅记录 ',
-    'v3-review.html': '请读取 V3 审阅决定并继续处理。审阅记录 ',
+    'v3-review.html': '请读取 V2 审阅决定并继续处理。审阅记录 ',
     'v4-asset-review.html': '请读取当前审阅决定并继续处理。审阅记录 ',
-    'v4-frame-animation.html': '请读取 V4 帧动画审阅结果并继续处理。审阅记录 ',
+    'v4-frame-animation.html': '请读取 V2 帧动画审阅结果并继续处理。审阅记录 ',
   };
   return Boolean(leads[view] && snapshot.decisionRef?.path
     && instruction === `${leads[view]}${snapshot.decisionRef.path}`);

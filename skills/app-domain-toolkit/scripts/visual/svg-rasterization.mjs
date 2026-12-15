@@ -137,7 +137,7 @@ export async function main(argv = process.argv.slice(2)) {
       || !argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('参数无效或重复');
     args[name] = argv[++i];
   }
-  if (!args['--source-review']) throw new Error('转换正式图片前必须通过 --source-review 提供 SVG 源稿人工确认');
+  if (!args['--source-review']) throw new Error('转换正式图片前必须通过 --source-review 提供 SVG 源稿冻结记录');
   if (Object.keys(args).length !== 6 || !/^[1-9]\d*$/.test(args['--width']) || !/^[1-9]\d*$/.test(args['--height'])
     || extname(args['--source']).toLowerCase() !== '.svg' || extname(args['--output']).toLowerCase() !== '.png') throw new Error('源必须为 SVG，输出必须为 PNG 且尺寸为正整数');
   const projectRoot = process.cwd();

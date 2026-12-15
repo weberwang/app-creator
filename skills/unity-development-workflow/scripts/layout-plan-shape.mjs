@@ -245,7 +245,7 @@ function checkTextAttributes(attributes, path, errors) {
   });
 }
 
-/** 检查经 V3 确认的 Unity 原生属性，防止交接时丢失轴或未经声明的字段。 */
+/** 检查经 V2 确认的 Unity 原生属性，防止交接时丢失轴或未经声明的字段。 */
 function checkRectTransform(value, path, errors) {
   const keys = ["anchorMin", "anchorMax", "pivot", "anchoredPosition", "sizeDelta", "anchoredPositionZ", "localEulerAngles", "localScale"];
   if (!checkObject(value, path, new Set(keys), keys, errors)) return;

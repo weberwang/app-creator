@@ -114,7 +114,7 @@ test('不接受未通过、视觉来源、异步或伪造的来源检查', (t) =
   const f = fixture(t);
   f.put('source/work.json', { ...f.source, globalState: 'IMPLEMENTING' });
   assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /尚未通过/);
-  f.put('source/work.json', { ...f.source, workItemType: 'SCENE', visual: { stage: 'V5' } });
+  f.put('source/work.json', { ...f.source, workItemType: 'SCENE', visual: { stage: 'V4' } });
   assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /无视觉阶段/);
   f.put('source/work.json', { ...f.source, visual: {} });
   assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /无视觉阶段/);

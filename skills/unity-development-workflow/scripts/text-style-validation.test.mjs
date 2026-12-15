@@ -97,7 +97,7 @@ test('共用样式逐节点验证，位图未确认项仍阻止通过', () => {
   assert.match(validateTextStyle(node, observations, styles).join('\n'), /shadow.*待人工确认.*位图/);
 });
 
-test('V5 布局入口对活动文字节点校验样式回读', () => {
+test('V3 布局入口对活动文字节点校验样式回读', () => {
   const { node: styleNode, observations } = fixture();
   const template = JSON.parse(readFileSync(new URL('../templates/ui-layout-plan.json', import.meta.url), 'utf8'));
   template.nodes = [template.nodes[0]];

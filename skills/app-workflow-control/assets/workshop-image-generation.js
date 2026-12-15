@@ -102,7 +102,11 @@ function mountWorkshopImageGeneration({ container, data, callTool, projectPath, 
         card.append(image);
       }
       if (target.request?.status) card.append(element('p', labels[target.request.status] || '状态待核对'));
-      if (workshopCardDetail(target.request?.detail)) card.append(element('p', target.request.detail));
+      if (workshopCardDetail(target.request?.detail)) {
+        const note = element('div', target.request.detail);
+        window.workshopReviewVisual?.compact(note, '查看生成说明');
+        card.append(note);
+      }
       const message = handoffs.get(target.request?.id) || (target.request?.status === 'pending' && target.request?.message);
       if (message && !delivered.has(target.request?.id)) {
         const copy = element('button', '复制生成请求');

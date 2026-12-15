@@ -4,9 +4,9 @@
 
 ## 合同身份与范围
 
-schema 1.2.0 根对象包含 `fidelity`、`frozen_visual_target`、`layout_nodes`、`critical_alignments` 和 `parity_cases`。普通布局使用 `not-applicable/not-applicable`，`layout_nodes`、`critical_alignments` 和 `parity_cases` 都是空数组；冻结目标使用 `specified` 或 `verified`，场景先绑定拆解确认中的 `decomposition_elements`，再登记后置生成的布局节点。冻结目标还记录 `visual_baseline_version`。verified parity 的 scene/state 必须属于 scope，合同版本和视觉基线版本必须分别等于根合同与冻结目标；`actual_test_id` 必须等于 `planned_test_id`。冻结目标节点的 `ui_layout` 按[节点组织规则](./layout-hierarchy.md)声明，并纳入布局合同身份哈希；职责变化须重新确认受影响的 V3 方案。
+schema 1.2.0 根对象包含 `fidelity`、`frozen_visual_target`、`layout_nodes`、`critical_alignments` 和 `parity_cases`。普通布局使用 `not-applicable/not-applicable`，`layout_nodes`、`critical_alignments` 和 `parity_cases` 都是空数组；冻结目标使用 `specified` 或 `verified`，场景先绑定本组拆解记录中的 `decomposition_elements`，再登记后置生成的布局节点。冻结目标还记录 `visual_baseline_version`。verified parity 的 scene/state 必须属于 scope，合同版本和视觉基线版本必须分别等于根合同与冻结目标；`actual_test_id` 必须等于 `planned_test_id`。冻结目标节点的 `ui_layout` 按[节点组织规则](./layout-hierarchy.md)声明，并纳入布局合同身份哈希；职责变化须重新确认受影响的 V2 方案。
 
-`regions` 是声明式布局区域；`decomposition_elements` 是效果图拆解阶段确认的元素事实，`layout_nodes` 则是确认后由元素 bounds 与显式功能归属推导出的可装配几何节点。普通布局 `fidelity.applicability=not-applicable` 必须使用空数组；`frozen-target` 合同在布局完成门才声明至少一个布局节点。布局节点把效果图的目标几何与 Phaser 运行时的唯一布局入口绑定，不能用整屏截图、隐藏覆盖层或散落的绝对坐标替代。
+`regions` 是声明式布局区域；`decomposition_elements` 记录组内元素，`layout_nodes` 由元素 bounds 与显式功能归属推导。不同状态共用同一结构，只记录实际变化的部分。普通布局 `fidelity.applicability=not-applicable` 必须使用空数组；`frozen-target` 合同在布局完成门才声明至少一个布局节点。布局节点把效果图的目标几何与 Phaser 运行时的唯一布局入口绑定，不能用整屏截图、隐藏覆盖层或散落的绝对坐标替代。
 
 ## 全局响应式视口合同
 
@@ -20,25 +20,25 @@ Canvas 必须填满真实 CSS 视口，布局合同的 `scaleMode` 固定为项�
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#全局响应式视口合同)。
 
-## V3 串行拆解与布局标注
+## V2 串行拆解与布局标注
 
 拆解先按[功能语义分组约束](./functional-semantic-grouping.md)确认区域、功能组件、部件和独立元素。最终元素包含显式 `parent_element_id` 与 `semantic_grouping.kind/rationale`，父级表达实际功能或布局归属；独立位置依赖写入 `ui_layout.position_reference_id`。图标与文字可以同属按钮 Container 并相互参照定位。布局不按几何包含、类型或位置依赖自动改父级；父级、独立参照或显式溢出发生变化时重新确认受影响拆解。
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v3-串行拆解与布局标注)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v2-串行拆解与布局标注)。
 
 效果图还原节点分别建立实际父级与定位参照：父级只能是已声明容器或稳定根 `viewport`/`safe-area`；有效 `reference_id` 来自独立 `position_reference_id` 或默认父级。独立参照允许同 scene/state、同坐标空间的兄弟、祖先或稳定根，不能指向任意跨分支叶子、全屏装饰背景或自身；父边与参照边合并后无环。`parent_target_bounds` 与真实父框逐字段一致，`reference_target_bounds` 与定位框逐字段一致。所有入口消费同一份 viewport/safe-area 根矩形，安全区必须位于 viewport 内，不得将已有安全区扩大为画布。无显式溢出时子框须完整落在父框内；`ui_layout.visual_overflow` 只允许越出非根父框。`relative_position` 按真实父框计算四边有符号距离，允许溢出产生负值但不得伪填；`offset` 按有效定位参照计算。浮点误差不超过 `1e-6`。
 
 `axis_alignment.horizontal` 显式选择 `left/center/right`，`vertical` 显式选择 `top/center/bottom`，不按最近边或测量阈值推断。中心轴按[居中策略](./center-alignment.md)默认 strict，有意偏移使用带数值和理由的 reference；组合按联合矩形整体计算。生成器仅平移布局目标并复算几何，不回写 proposal 原始 bounds。`offset` 按有效参照计算，`self_anchor`、`reference_anchor` 为 `${vertical}-${horizontal}`。确认器从 proposal 与决策复算，结构、中心策略或成员变化后重新确认受影响布局。
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v3-串行拆解与布局标注)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v2-串行拆解与布局标注)。
 
 普通布局的 `reference_id` 可以指向已声明区域或具体布局节点；effect-image 使用已确认的具体节点或稳定根，并分别检查功能归属与定位参照。当一个区域绑定多个布局节点时，普通布局也必须指定具体节点以消除歧义。所有依赖都必须有可读取的同批次几何，禁止自引用或循环引用。
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v3-串行拆解与布局标注)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v2-串行拆解与布局标注)。
 
 `regions.origin_applicability` 必须区分 `display-object` 与 `layout-only`：可设置资源原点的对象默认将 `origin` 写为 `center`，运行时对应 `(0.5, 0.5)`；非中心值须在该稳定 ID 的区域中填写 `origin_exception.reason` 与 `origin_exception.coordinate_conversion`。纯布局边界与无资源原点的 Container 使用 `layout-only` 和 `origin=not-applicable`，只表达布局参照，不调用不存在的原点接口。跨层的背景、世界、特效、HUD 和瞬态层顺序按[显示对象锚点与显示层分层](./display-object-layering.md)规划；局部 `z_index`/`z_order` 不得替代跨层合成顺序。
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v3-串行拆解与布局标注)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#v2-串行拆解与布局标注)。
 
 ## 目标与尺寸
 
@@ -58,9 +58,9 @@ Canvas 必须填满真实 CSS 视口，布局合同的 `scaleMode` 固定为项�
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#动态内容与文字)。
 
-效果图还原的可见文字由场景合同中的 `text_decomposition` 独立管理：有文本时使用 `applicability=has-text` 并逐项登记稳定 `text_node_id`、`region_id`、`layout_node_id`、文案来源、语义角色、动态/本地化标记、目标 bounds 和完整 typography facts；确实没有文本时使用 `not-applicable` 并填写 reason。V4 必须为每个文本节点选择 `phaser-text`、`bitmap-text`、`image-text` 或 `hybrid`，说明路线理由、所有权和实际资源依赖。动态或本地化文字不能烘焙为 `image-text`；图片字标仍要保留可访问语义。原字体未知时保留 `observable_facts`，不能猜填 family，并明确替代字体或位图方案。V5 按所选路线逐节点记录实际 renderer、actual bounds、适用的字体加载/fallback、glyph bounds/baseline、测试 ID 和证据，并把 target/candidate 差异绑定预声明 tolerance 或精确例外。
+效果图还原的可见文字由场景合同中的 `text_decomposition` 独立管理：有文本时使用 `applicability=has-text` 并逐项登记稳定 `text_node_id`、`region_id`、`layout_node_id`、文案来源、语义角色、动态/本地化标记、目标 bounds 和完整 typography facts；确实没有文本时使用 `not-applicable` 并填写 reason。V2 必须为每个文本节点选择 `phaser-text`、`bitmap-text`、`image-text` 或 `hybrid`，说明路线理由、所有权和实际资源依赖。动态或本地化文字不能烘焙为 `image-text`；图片字标仍要保留可访问语义。原字体未知时保留 `observable_facts`，不能猜填 family，并明确替代字体或位图方案。V3 按所选路线逐节点记录实际 renderer、actual bounds、适用的字体加载/fallback、glyph bounds/baseline、测试 ID 和证据，并把 target/candidate 差异绑定预声明 tolerance 或精确例外。
 
-V5 的实际文案、字体与完整排版快照、动态输入用例、图片语义/消费路径及逐属性容差执行[文本运行验收](../../app-domain-toolkit/references/reference-ui-layout-contract.md#文本运行验收)。目标值只读取冻结节点，运行报告不得覆盖目标或更换容差；图片字标不要求伪造字体与基线事实。
+V3 的实际文案、字体与完整排版快照、动态输入用例、图片语义/消费路径及逐属性容差执行[文本运行验收](../../app-domain-toolkit/references/reference-ui-layout-contract.md#文本运行验收)。目标值只读取冻结节点，运行报告不得覆盖目标或更换容差；图片字标不要求伪造字体与基线事实。
 
 ### 文字路线判定
 

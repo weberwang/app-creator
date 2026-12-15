@@ -46,12 +46,12 @@ function fixture({ hostId = 'local', workspacePath = 'D:/project', contextIds = 
     outputs: [{ kind: 'image', imageData: `data:image/png;base64,${'a'.repeat(5 * 1024 * 1024)}` }],
     reviews: [{ id: 'review-1', title: '草图' }],
   };
-  const review = { id: 'a'.repeat(64), title: '草图审阅', workspaceIds: ['workspace-1'], uri: 'ui://app-workshop/v2/v2-sketch-review.html' };
+  const review = { id: 'a'.repeat(64), title: '草图审阅', workspaceIds: ['workspace-1'], uri: 'ui://app-workshop/v3/v2-sketch-review.html' };
   const foreign = { ...review, id: 'b'.repeat(64), workspaceIds: ['workspace-2'] };
   const reviewSnapshot = { title: review.title, projectPath: 'D:/project', workItemPath: '.workflow-control/work-items/registration.json',
     reviewVersion: 3, decision: 'PENDING', researchContext: { planRef: { path: 'plan.json', sha256: 'a'.repeat(64) } } };
   const runtime = {
-    PROJECT_WORKSHOP_UI: { resourceUri: 'ui://app-workshop/v2/project-workshop.html' },
+    PROJECT_WORKSHOP_UI: { resourceUri: 'ui://app-workshop/v3/project-workshop.html' },
     /** 记录输入，确认只读取当前工作区。 */
     async callAppWorkshopTool(name, args) {
       requests.push({ name, args });
@@ -120,7 +120,7 @@ test('侧栏只展示当前工作区的审阅，由对应会话处理确认与�
   assert.deepEqual(setup.renewals, [['D:/project', setup.review.id, 'workspace-1']]);
   assert.deepEqual((await panel.readReview(input)).data, { html: '<p>草图审阅</p>' });
   assert.deepEqual((await panel.callReview({ ...input, method: 'snapshot', params: {} })).data, { snapshot: setup.reviewSnapshot });
-  const confirm = { name: 'submit_v2_sketch_review', arguments: { token: 'fixture' } };
+  const confirm = { name: 'submit_production_sketch_review', arguments: { token: 'fixture' } };
   await panel.callReview({ ...input, method: 'tools/call', params: confirm });
   await panel.callReview({ ...input, method: 'ui/message', params: { role: 'user', content: [{ type: 'text', text: '继续' }] } });
   const foreign = { workspaceHandle, reviewId: setup.foreign.id };
@@ -509,4 +509,104 @@ test('Orca 重审拒绝跨项目、伪造票据和子卡直接调用，写入超
     arguments: { sourceId: setup.review.id, workspaceId: 'workspace-1', workItemPath: work.path,
       reviewId: input.reviewId, recheckKey: input.recheckKey } } }]);
   panel.close();
+});
+
+test('Orca 仅恢复同一项目、同一票据和同一版本的草稿，确认清空后重读而不重放提交', async () => {
+  const panel = await readFile(new URL('../packages/orca-plugin/panel.mjs', import.meta.url), 'utf8');
+  const toolbar = await readFile(new URL('../skills/app-workflow-control/assets/workshop-review-shell.js', import.meta.url), 'utf8');
+  const nodes = new Map();
+  const created = [];
+  const views = [];
+  const requests = [];
+  const events = {};
+  let handle = 'project1';
+  let version = 'v1';
+  let callTool, child;
+  /** 只提供面板操作和焦点所需的 DOM，不连接真实侧栏。 */
+  function element() {
+    const item = { children: [], content: { cloneNode() { return {}; } },
+      setAttribute(key, value) { this[key] = value; },
+      before(node) { this.beforeNode = node; }, append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      addEventListener(key, callback) { this[key] = callback; },
+    };
+    created.push(item);
+    return item;
+  }
+  /** 模拟工作区重新签发相同标题的卡片，每次实际请求都必须重新核对范围。 */
+  async function request(name, args) {
+    requests.push([name, args?.method]);
+    if (name === 'read-workshop') return { workspaceHandle: handle, data: { project: { name: '商店' } } };
+    if (name === 'list-reviews') return { data: [{ id: 'pay' }] };
+    if (name === 'resolve-pending-review') return { data: { reviewId: 'pay' } };
+    if (name === 'read-review') return { data: { html: '<div>付款</div>' } };
+    if (name === 'review-rpc' && args.method === 'snapshot') {
+      return { data: { snapshot: { decision: 'PENDING', token: 'token', reviewVersion: version } } };
+    }
+    if (name === 'review-rpc' && args.method === 'tools/call' && args.params?.name === 'preview_game_balance') {
+      return { data: { structuredContent: { candidate: {} } } };
+    }
+    throw new Error('不应执行写入或重放消息');
+  }
+  /** 重复查询同一元素保留挂载时注册的动作。 */
+  const get = (id) => nodes.get(id) ?? nodes.set(id, element()).get(id);
+  /** 记录工作区和稿件切换通知。 */
+  const on = (name, callback) => { events[name] = callback; return { dispose() {} }; };
+  const window = { orca: { on, plugin: { request, on } } };
+  const document = { getElementById: get, createElement: element };
+  runInNewContext(toolbar + '\n' + panel, {
+    document, window,
+    /** 用真实挂载参数建立父视图回调。 */
+    mountProjectWorkshop(args) { callTool = args.callTool; child = window.mountWorkshopInlineReview({ onClose() {} }); },
+    /** 每次真正重建时才读取原稿，恢复由面板重新核验后控制。 */
+    async mountOrcaReview(_root, _html, rpc) {
+      const view = { rpc, suspend() { this.hidden = true; }, resume() { this.hidden = false; }, close() { this.closed = true; } };
+      views.push(view);
+      await rpc('snapshot', {});
+      return view;
+    },
+  });
+  /** 等待面板读取与消息队列完成本轮处理。 */
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  await tick();
+  /** 从工作项列表进入同一个标题，确保返回目的地随真实入口改变。 */
+  async function enter() {
+    child.prepare({ location: '模块制作 · 商店 · V4', back: '返回工作项概览' });
+    await callTool('open_workshop_pending_review', { reviewId: 'pay' });
+    assert.equal(get('overview').textContent, '返回工作项概览');
+  }
+  await enter();
+  const first = views[0];
+  get('review-layout').input();
+  get('overview').click();
+  assert.equal(first.hidden, true);
+  await assert.rejects(first.rpc('snapshot', {}), /已切换/u);
+  await enter();
+  assert.equal(views.length, 1);
+  assert.equal(first.hidden, false);
+  get('overview').click();
+  version = 'v2';
+  await enter();
+  assert.equal(first.closed, true);
+  assert.equal(views.length, 2);
+  get('review-layout').input();
+  /** 根据可见名称定位统一操作栏中的按钮。 */
+  const button = (text) => created.find((node) => node.textContent === text);
+  // 预览只计算模型，不应让同一份尚未保存的本地输入失去重置入口。
+  await views[1].rpc('tools/call', { name: 'preview_game_balance' });
+  assert.equal(button('重置草稿').hidden, false);
+  button('重置草稿').click();
+  await button('确认重置草稿').click();
+  assert.equal(views[1].closed, true);
+  assert.equal(views.length, 3);
+  get('review-layout').input();
+  get('overview').click();
+  handle = 'project2';
+  events['workspace.changed']();
+  await tick();
+  assert.equal(views[2].closed, true);
+  await enter();
+  assert.equal(views.length, 4);
+  assert.deepEqual(requests.filter(([, method]) => method === 'tools/call' || method === 'ui/message'),
+    [['review-rpc', 'tools/call']]);
 });

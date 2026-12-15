@@ -29,11 +29,15 @@ function identity(repo, ref, label) {
 function readEnvelope(repo, work, stage) {
   const path = identity(repo, work.visual.domainEvidenceRef, '单目标领域证据');
   const doc = readJson(repo, path, '单目标领域证据');
-  for (const [key, expected] of Object.entries({ schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, workItemType: work.workItemType, visualStageModel: 'function-first-v1', visualStage: stage, objectId: work.visual.objectId, candidateId: work.visual.candidateId })) {
+  for (const [key, expected] of Object.entries({ schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, workItemType: work.workItemType, visualStageModel: 'module-four-phase-v1', visualStage: stage, objectId: work.visual.objectId, candidateId: work.visual.candidateId })) {
     if (doc?.[key] !== expected) throw new WorkflowError(`单目标领域证据 ${key} 未绑定当前对象或阶段`);
   }
-  const review = readJson(repo, work.visual.reviews?.V2?.path, 'V2 目标确认');
-  if (identity(repo, doc.referenceTarget, '领域目标') !== identity(repo, review.referenceTarget, 'V2 目标') || doc.referenceTarget.sha256 !== review.referenceTarget.sha256) throw new WorkflowError('领域证据未绑定 V2 已确认目标');
+  // Roblox 正式源由领域封套和 Studio 同批回读绑定，生产中不要求额外选图。
+  const targetPath = identity(repo, doc.referenceTarget, '领域目标');
+  if (work.stack !== 'roblox') {
+    const review = readJson(repo, work.visual.reviews?.V2?.path, 'V2 目标确认');
+    if (targetPath !== identity(repo, review.referenceTarget, 'V2 目标') || doc.referenceTarget.sha256 !== review.referenceTarget.sha256) throw new WorkflowError('领域证据未绑定 V2 已确认目标');
+  }
   if (work.workItemType === 'DISPLAY_LAYER' && (doc.hostId !== work.visual.hostId || doc.layerType !== work.visual.layerType)) throw new WorkflowError('领域证据显示层宿主或类型错绑');
   return doc;
 }
@@ -41,13 +45,14 @@ function readEnvelope(repo, work, stage) {
 /** 校验 Unity 独立显示层的原生工作项和阶段证据。 */
 async function validateUnity(repo, work, stage, doc) {
   if (work.workItemType !== 'DISPLAY_LAYER') throw new WorkflowError('Unity 单目标领域合同仅适用于 DISPLAY_LAYER');
+  const phase = stage === 'V3' ? 'V3' : 'V2';
   const native = readJson(repo, identity(repo, doc.nativeWorkItemRef, 'Unity 原生工作项'), 'Unity 原生工作项');
-  if (native.workItemId !== work.workItemId || native.projectId !== work.projectId || native.workItemType !== 'DISPLAY_LAYER' || native.displayLayer?.displayLayerId !== work.visual.objectId || native.displayLayer?.hostSceneId !== work.visual.hostId || native.displayLayer?.type !== work.visual.layerType || native.displayLayer?.stage !== stage) throw new WorkflowError('Unity 显示层原生身份、宿主或阶段错绑');
+  if (native.workItemId !== work.workItemId || native.projectId !== work.projectId || native.workItemType !== 'DISPLAY_LAYER' || native.displayLayer?.displayLayerId !== work.visual.objectId || native.displayLayer?.hostSceneId !== work.visual.hostId || native.displayLayer?.type !== work.visual.layerType || native.displayLayer?.stage !== phase) throw new WorkflowError('Unity 显示层原生身份、宿主或阶段错绑');
   const full = await import(pathToFileURL(resolve(SKILLS_ROOT, 'unity-domain-contracts/scripts/unity-contract-validation.mjs')).href);
   full.validateWorkItem(native);
   if (stage !== 'V2') {
     const evidence = readJson(repo, identity(repo, doc.nativeEvidenceRef, 'Unity 原生证据'), 'Unity 原生证据');
-    if (evidence.workItemId !== work.workItemId || evidence.workItemType !== 'DISPLAY_LAYER' || evidence.visualStage !== stage || evidence.verdict !== 'PASS') throw new WorkflowError('Unity 显示层原生证据身份或阶段错绑');
+    if (evidence.workItemId !== work.workItemId || evidence.workItemType !== 'DISPLAY_LAYER' || evidence.visualStage !== phase || evidence.verdict !== 'PASS') throw new WorkflowError('Unity 显示层原生证据身份或阶段错绑');
     // 原生候选仅服务布局实测；存在时仍必须对应当前显示层候选。
     if (evidence.candidateId !== undefined && evidence.candidateId !== work.visual.candidateId) throw new WorkflowError('Unity 显示层布局候选身份错绑');
     full.validateEvidence(evidence, native, null, repo);
@@ -56,7 +61,8 @@ async function validateUnity(repo, work, stage, doc) {
       targetId: work.visual.objectId, candidateId: work.visual.candidateId, sceneId: work.visual.hostId,
       stateId: doc.stateId, referenceTarget: doc.referenceTarget, reviews: work.visual.reviews,
     }, stage, native, evidence);
-    if (stage === 'V5') {
+    // V3 不等待视觉决定。已提交的显式人工观察须与当前目标一致。
+    if (stage === 'V3' && work.evidenceRef?.path && readJson(repo, work.evidenceRef.path, '运行清单').items?.some(row => row.category === 'art-experience-acceptance')) {
       validatePublicArtExperience(repo, work, { targetId: work.visual.objectId, candidateId: work.visual.candidateId, stateId: doc.stateId, viewport: doc.viewport, referenceTarget: doc.referenceTarget });
     }
   }
@@ -66,7 +72,7 @@ async function validateUnity(repo, work, stage, doc) {
 async function validateWeb(repo, work, stage, doc) {
   if (work.workItemType !== 'DISPLAY_LAYER') throw new WorkflowError('游戏技术栈单目标领域合同仅适用于 DISPLAY_LAYER');
   const manifest = readJson(repo, identity(repo, doc.manifestRef, '显示层视觉清单'), '显示层视觉清单');
-  if (manifest.visualStageModel !== 'function-first-v1' || manifest.visualStage !== stage || manifest.workItemId !== work.workItemId || manifest.candidateVersion !== work.visual.candidateId) throw new WorkflowError('显示层清单的阶段、工作项或候选错绑');
+  if (manifest.visualStageModel !== 'module-four-phase-v1' || manifest.visualStage !== stage || manifest.workItemId !== work.workItemId || manifest.candidateVersion !== work.visual.candidateId) throw new WorkflowError('显示层清单的阶段、工作项或候选错绑');
   const { assertFormalImageManifestRoute } = await import('./formal-image-route.mjs');
   assertFormalImageManifestRoute(repo, work, manifest, stage);
   const target = manifest.reference_target;
@@ -85,9 +91,9 @@ async function validateWeb(repo, work, stage, doc) {
     const verifiedOptions = {
       ...options, authority, workItemId: work.workItemId, candidateVersion: work.visual.candidateId,
       svgPlanContext: {
-        layoutReviewRef: work.visual.reviews?.V3Layout, workItemId: work.workItemId, candidateId: work.visual.candidateId,
+        layoutReviewRef: work.visual.reviews?.LAYOUTLayout, workItemId: work.workItemId, candidateId: work.visual.candidateId,
         // 显示层只能继承其已声明复用链中的布局确认。
-        resolveLayoutOwner: (_ref, review) => resolveReuseOwner(repo, work, review.workItemId, 'V3Layout'),
+        resolveLayoutOwner: (_ref, review) => resolveReuseOwner(repo, work, review.workItemId, 'LAYOUTLayout'),
       },
       ...webTextReadbackOptions(repo, work, manifest, {
         targetId: work.visual.objectId, sceneId: work.visual.hostId, stateId: doc.stateId,
@@ -100,7 +106,7 @@ async function validateWeb(repo, work, stage, doc) {
   if (errors.length) throw new WorkflowError(`显示层领域合同失败：${[...new Set(errors)].join('；')}`);
 }
 
-/** Flutter 页面和独立显示层从 V3 起校验真实布局规格；V2 不预造未来布局。 */
+/** Flutter 页面和独立显示层从 LAYOUT 起校验真实布局规格；V2 不预造未来布局。 */
 function validateFlutter(repo, work, stage, doc) {
   if (!['PAGE', 'DISPLAY_LAYER'].includes(work.workItemType)) throw new WorkflowError('Flutter 单目标领域合同仅适用于 PAGE 或 DISPLAY_LAYER');
   if (work.workItemType === 'DISPLAY_LAYER') validateFlutterLayerContext(repo, work, stage, doc);
@@ -115,7 +121,7 @@ function validateFlutter(repo, work, stage, doc) {
   const mode = doc.visualValidationMode ?? 'usability';
   if (!['usability', 'exact'].includes(mode)) throw new WorkflowError('Flutter 视觉验收模式必须是 usability 或 exact');
   // 只有显式精确还原才要求完整 fidelity 矩阵，普通可用性验收不强制像素对齐。
-  if (stage === 'V5' && mode === 'exact' && spec.phase !== 'fidelity') throw new WorkflowError('Flutter exact 模式需要真实 fidelity 布局规格');
+  if (stage === 'V3' && mode === 'exact' && spec.phase !== 'fidelity') throw new WorkflowError('Flutter exact 模式需要真实 fidelity 布局规格');
   const validator = require(resolve(SKILLS_ROOT, 'adaptive-layout-implementation/scripts/validate-layout-spec.js'));
   const [errors] = validator.validate(spec);
   if (errors.length) throw new WorkflowError(`Flutter 布局合同失败：${errors.join('；')}`);
@@ -169,18 +175,18 @@ function validateFlutter(repo, work, stage, doc) {
 
 /** 把显示层的人工确认和运行证据冻结到实际宿主，防止迁移后沿用旧验收。 */
 function validateFlutterLayerContext(repo, work, stage, doc) {
-  const names = ['V2', ...(stage !== 'V2' && !isFigmaApp(work) ? ['V3Decomposition', 'V3Layout'] : []), ...(['V4', 'V5'].includes(stage) ? ['V4'] : []), ...(stage === 'V5' ? ['V5'] : [])];
+  const names = ['V2', ...(stage !== 'V2' && !isFigmaApp(work) ? ['LAYOUTDecomposition', 'LAYOUTLayout'] : []), ...(['ASSETS', 'V3'].includes(stage) ? ['ASSETS'] : []), ...(stage === 'V3' ? ['V3'] : [])];
   let runtimeReview;
   for (const name of names) {
     const path = identity(repo, work.visual.reviews?.[name], `${name} 显示层确认`);
     const review = readJson(repo, path, `${name} 显示层确认`);
     if (review.hostId !== work.visual.hostId || review.layerType !== work.visual.layerType) throw new WorkflowError(`${name} 显示层确认未绑定当前宿主或层类型`);
-    if (name === 'V5') runtimeReview = review;
+    if (name === 'V3') runtimeReview = review;
   }
-  if (stage !== 'V5') return;
+  if (stage !== 'V3') return;
   const path = identity(repo, doc.runtimeContextRef, 'Flutter 显示层运行上下文');
   const context = readJson(repo, path, 'Flutter 显示层运行上下文');
-  if (identity(repo, runtimeReview.runtimeContextRef, 'V5 运行上下文确认') !== path || runtimeReview.runtimeContextRef.sha256 !== doc.runtimeContextRef.sha256) throw new WorkflowError('V5 显示层确认未绑定当前运行上下文');
+  if (identity(repo, runtimeReview.runtimeContextRef, 'V3 运行上下文确认') !== path || runtimeReview.runtimeContextRef.sha256 !== doc.runtimeContextRef.sha256) throw new WorkflowError('V3 显示层确认未绑定当前运行上下文');
   for (const [key, expected] of Object.entries({ schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, candidateId: work.visual.candidateId, hostId: work.visual.hostId, layerType: work.visual.layerType })) {
     if (context?.[key] !== expected) throw new WorkflowError(`Flutter 显示层运行上下文 ${key} 未绑定当前对象或宿主`);
   }
@@ -196,7 +202,7 @@ function validateFlutterLayerContext(repo, work, stage, doc) {
 
 /** 在独立进程中运行异步领域合同，调用方同步等待结果。 */
 async function run(repo, work, stage, { historical = false } = {}) {
-  if (!['V2', 'V3', 'V4', 'V5'].includes(stage)) throw new WorkflowError('单目标领域检查只适用于 V2–V5');
+  if (!['V2', 'LAYOUT', 'ASSETS', 'V3'].includes(stage)) throw new WorkflowError('单目标领域检查只适用于 V2–V3');
   const doc = readEnvelope(repo, work, stage);
   const figma = validateFigmaAppStage(repo, work, stage, doc);
   /** 当前阶段的领域引用不可重新使用 RETURN 已撤销的历史证据。 */

@@ -21,7 +21,7 @@
       "const": "1.0"
     },
     "visualStageModel": {
-      "const": "function-first-v1"
+      "const": "module-four-phase-v1"
     },
     "workItemId": {
       "type": "string",
@@ -100,8 +100,7 @@
             "V1",
             "V2",
             "V3",
-            "V4",
-            "V5"
+            "V4"
           ]
         },
         "status": {
@@ -132,22 +131,7 @@
             "contains": {
               "properties": {
                 "stage": {
-                  "const": "V2"
-                }
-              },
-              "required": [
-                "stage"
-              ]
-            },
-            "minContains": 2
-          }
-        },
-        {
-          "not": {
-            "contains": {
-              "properties": {
-                "stage": {
-                  "const": "V3"
+                  "const": "V1"
                 }
               },
               "required": [
@@ -163,21 +147,6 @@
               "properties": {
                 "stage": {
                   "const": "V4"
-                }
-              },
-              "required": [
-                "stage"
-              ]
-            },
-            "minContains": 2
-          }
-        },
-        {
-          "not": {
-            "contains": {
-              "properties": {
-                "stage": {
-                  "const": "V5"
                 }
               },
               "required": [
@@ -487,8 +456,24 @@
   },
   "allOf": [
     {
-      "if": {"properties": {"workItemType": {"enum": ["SCENE", "DISPLAY_LAYER"]}}, "required": ["workItemType"]},
-      "then": {"required": ["visualStageModel"]}
+      "if": {
+        "properties": {
+          "workItemType": {
+            "enum": [
+              "SCENE",
+              "DISPLAY_LAYER"
+            ]
+          }
+        },
+        "required": [
+          "workItemType"
+        ]
+      },
+      "then": {
+        "required": [
+          "visualStageModel"
+        ]
+      }
     },
     {
       "if": {
@@ -586,8 +571,7 @@
                       "enum": [
                         "V2",
                         "V3",
-                        "V4",
-                        "V5"
+                        "V4"
                       ]
                     }
                   },
@@ -644,8 +628,7 @@
                       "enum": [
                         "V2",
                         "V3",
-                        "V4",
-                        "V5"
+                        "V4"
                       ]
                     }
                   },
@@ -822,24 +805,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "stage"
+        "stage",
+        "confirmation"
       ],
       "properties": {
         "stage": {
           "enum": [
-            "V2",
-            "V3",
-            "V4",
-            "V5"
+            "V1",
+            "V4"
           ]
         },
         "confirmation": {
-          "$ref": "#/$defs/stageConfirmation"
-        },
-        "decompositionConfirmation": {
-          "$ref": "#/$defs/stageConfirmation"
-        },
-        "layoutConfirmation": {
           "$ref": "#/$defs/stageConfirmation"
         }
       },
@@ -848,55 +824,7 @@
           "if": {
             "properties": {
               "stage": {
-                "const": "V3"
-              }
-            }
-          },
-          "then": {
-            "not": {
-              "required": [
-                "confirmation"
-              ]
-            },
-            "properties": {
-              "decompositionConfirmation": {
-                "properties": {
-                  "stage": {
-                    "const": "V3"
-                  }
-                }
-              },
-              "layoutConfirmation": {
-                "properties": {
-                  "stage": {
-                    "const": "V3"
-                  }
-                }
-              }
-            }
-          },
-          "else": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "decompositionConfirmation"
-                  ]
-                },
-                {
-                  "required": [
-                    "layoutConfirmation"
-                  ]
-                }
-              ]
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "stage": {
-                "const": "V2"
+                "const": "V1"
               }
             }
           },
@@ -905,7 +833,7 @@
               "confirmation": {
                 "properties": {
                   "stage": {
-                    "const": "V2"
+                    "const": "V1"
                   }
                 }
               }
@@ -931,26 +859,6 @@
               }
             }
           }
-        },
-        {
-          "if": {
-            "properties": {
-              "stage": {
-                "const": "V5"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "confirmation": {
-                "properties": {
-                  "stage": {
-                    "const": "V5"
-                  }
-                }
-              }
-            }
-          }
         }
       ]
     },
@@ -971,10 +879,8 @@
         },
         "stage": {
           "enum": [
-            "V2",
-            "V3",
-            "V4",
-            "V5"
+            "V1",
+            "V4"
           ]
         },
         "confirmedBy": {
@@ -1023,8 +929,7 @@
             "V1",
             "V2",
             "V3",
-            "V4",
-            "V5"
+            "V4"
           ]
         },
         "status": {

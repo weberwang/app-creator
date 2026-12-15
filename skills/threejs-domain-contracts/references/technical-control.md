@@ -4,7 +4,7 @@
 
 
 # 本栈技术控制补充
-三维世界使用独立的嵌套 `responsiveContract.renderSpace=world-3d`，按[世界视口 Schema](./world-viewport-contract.schema.json)和[范例](./world-viewport-example.json)起草。V4 运行证据核对相机投影、NDC 输入、渲染预算与场景归属；二维固定设计合同仅用于 HUD。机器合同不能替代人工视觉或实际设备验收，摘要不参与验收。
+三维世界使用独立的嵌套 `responsiveContract.renderSpace=world-3d`，按[世界视口 Schema](./world-viewport-contract.schema.json)和[范例](./world-viewport-example.json)起草。V2 运行证据核对相机投影、NDC 输入、渲染预算与场景归属；二维固定设计合同仅用于 HUD。机器合同不能替代人工视觉或实际设备验收，摘要不参与验收。
 
 公共工作流和控制器以[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)为准；本参考只保留本栈技术补充。
 
@@ -30,4 +30,4 @@
 
 效果图生成与界面实现共用[游戏内文案](../../threejs-game-ui-layout/references/game-copy.md)规则：内部策划说明与玩家可见表达分开，生成提示词明确可见文字范围，正式界面绑定同一表达与动态数据。全局候选、场景主图、弹窗及无效果图路径均适用；复用现有生成记录、领域文档与人工验收，不新增审批门，也不把机器检查视为文案显示通过。
 
-视觉任务遵循[图片优先的确认方式](./simplified-workflow.md#图片优先的确认方式)：代理内部维护分析、技术记录与提示词，直接交付真实图片或预览供人工确认，不设常规文字提案、拆解记录或布局决策的制作前确认门。帧动画例外：按[动画设计理念说明](../resources/frame-animation/references/intent-driven-design.md#方案完成后阐述设计理念)先说明目标感受、动作依据及节奏取舍，取得当前动作方案的明确确认后才制作真实素材。已确认目标范围内的返修直接给前后对照；有决定性需求歧义才暂停受影响部分。实际拆解、布局、资源、父帧与视频确认及操作授权沿用原门，不能以内部记录替代真实候选。
+视觉制作遵循[图片优先的确认方式](./simplified-workflow.md#图片优先的确认方式)。V2 在 V1 已确认的范围内按组完成拆解、布局和素材生产，保留来源与技术记录。V3 从正式入口复验，V4 交由用户集中确认实际图片、动画和操作体验。用户明确要求审阅中间材料时才采用相应专项合同。涉及范围变化或受保护动作时，仅暂停依赖该决定的工作。

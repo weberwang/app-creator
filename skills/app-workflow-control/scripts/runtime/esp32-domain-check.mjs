@@ -1,7 +1,7 @@
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { hasPreciseApproval } from './approval.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
-import { collectLayoutTextAppearance, validateNativeTextReadback, validateV4NativeTextRestoration } from './native-text-appearance.mjs';
+import { collectLayoutTextAppearance, validateNativeTextReadback, validateAssetNativeTextRestoration } from './native-text-appearance.mjs';
 import { collectAppNineSliceNodes, validateAppLayoutNineSlices, validateAppNineSliceAsset } from './app-nine-slice.mjs';
 import { createRequire } from 'node:module';
 
@@ -32,7 +32,7 @@ function readLayout(repo, work, stage, doc, board, identity) {
   if (layout.schemaVersion !== '1.0' || layout.objectId !== work.visual.objectId) throw new WorkflowError('ESP32 布局规格未绑定当前对象');
   sameRef(repo, layout.boardProfileRef, doc.boardProfileRef, '布局设备配置', identity);
   if (layout.screen?.width !== board.screen.width || layout.screen?.height !== board.screen.height) throw new WorkflowError('ESP32 布局分辨率与设备配置不一致');
-  if (isFigmaApp(work) && stage === 'V3') {
+  if (isFigmaApp(work) && stage === 'LAYOUT') {
     // Figma 交接不预设运行源码已完成，设备约束和相对布局仍必须通过。
     if (layout.sourcePath !== undefined) repoPath(repo, layout.sourcePath, 'ESP32 计划布局源');
     if (doc.layoutSourceRef !== undefined) identity(repo, doc.layoutSourceRef, 'ESP32 已有布局源快照');
@@ -43,7 +43,7 @@ function readLayout(repo, work, stage, doc, board, identity) {
   }
   // 采用 Figma 路线时直接关联所选设计，硬件分辨率和布局规则仍独立核验。
   if (isFigmaApp(work)) sameRef(repo, layout.figmaDesignRef, doc.figmaDesignRef, '布局 Figma 设计', identity);
-  else sameRef(repo, layout.decompositionRef, work.visual.reviews?.V3Decomposition, '拆解确认', identity);
+  else sameRef(repo, layout.decompositionRef, work.visual.reviews?.LAYOUTDecomposition, '拆解确认', identity);
   if (!Array.isArray(layout.nodes) || !layout.nodes.length) throw new WorkflowError('ESP32 布局节点不能为空');
   const nodes = new Map();
   for (const node of layout.nodes) {
@@ -105,7 +105,7 @@ function readAssets(repo, work, doc, identity) {
 
 /** 显示层每次人工确认必须对应实际宿主，不能从另一页面迁移。 */
 function checkLayerReviews(repo, work, stage, identity) {
-  const names = ['V2', ...(stage !== 'V2' && !isFigmaApp(work) ? ['V3Decomposition', 'V3Layout'] : []), ...(['V4', 'V5'].includes(stage) ? ['V4'] : []), ...(stage === 'V5' ? ['V5'] : [])];
+  const names = ['V2', ...(stage !== 'V2' && !isFigmaApp(work) ? ['LAYOUTDecomposition', 'LAYOUTLayout'] : []), ...(['ASSETS', 'V3'].includes(stage) ? ['ASSETS'] : []), ...(stage === 'V3' ? ['V3'] : [])];
   for (const name of names) {
     const review = readJson(repo, identity(repo, work.visual.reviews?.[name], `ESP32 ${name} 显示层确认`), `ESP32 ${name} 显示层确认`);
     if (review.hostId !== work.visual.hostId || review.layerType !== work.visual.layerType) throw new WorkflowError(`ESP32 ${name} 显示层确认未绑定当前宿主或层类型`);
@@ -119,7 +119,7 @@ function checkConfirmedRef(repo, work, reviewName, field, expected, identity) {
 }
 
 /** 核对真实运行上下文及审批引用；主机模拟不表示硬件运行通过。 */
-async function checkRuntime(repo, work, doc, identity, textAppearance, slices, v4RunId) {
+async function checkRuntime(repo, work, doc, identity, textAppearance, slices, trialRunId) {
   const runtime = readJson(repo, identity(repo, doc.runtimeContextRef, 'ESP32 运行上下文'), 'ESP32 运行上下文');
   for (const [key, expected] of Object.entries({ schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, candidateId: work.visual.candidateId })) {
     if (runtime[key] !== expected) throw new WorkflowError(`ESP32 运行上下文 ${key} 未绑定当前对象`);
@@ -136,10 +136,10 @@ async function checkRuntime(repo, work, doc, identity, textAppearance, slices, v
     // 复用控制器已有精确批准语义，日志和本地 JSON 不构成执行授权。
     if (!work.action?.effects?.includes('device') || !hasPreciseApproval(work) || runtime.deviceTarget !== work.action.target || runtime.approvalUserMessageRef !== work.action.approval?.userMessageRef) throw new WorkflowError('ESP32 设备运行缺少当前目标的明确 device 授权');
   }
-  const review = readJson(repo, identity(repo, work.visual.reviews?.V5, 'ESP32 V5 用户确认'), 'ESP32 V5 用户确认');
-  sameRef(repo, review.runtimeContextRef, doc.runtimeContextRef, 'V5 用户确认运行上下文', identity);
-  validateNativeTextReadback(repo, runtime, textAppearance, 'esp32', identity, v4RunId);
-  if (slices.length || runtime.nineSliceMeasurements !== undefined) validateAppLayoutNineSlices(slices, runtime.nineSliceMeasurements, 'ESP32 V5');
+  const review = readJson(repo, identity(repo, work.visual.reviews?.V3, 'ESP32 V3 用户确认'), 'ESP32 V3 用户确认');
+  sameRef(repo, review.runtimeContextRef, doc.runtimeContextRef, 'V3 用户确认运行上下文', identity);
+  validateNativeTextReadback(repo, runtime, textAppearance, 'esp32', identity, trialRunId);
+  if (slices.length || runtime.nineSliceMeasurements !== undefined) validateAppLayoutNineSlices(slices, runtime.nineSliceMeasurements, 'ESP32 V3');
   if (work.workItemType !== 'DISPLAY_LAYER') return;
   if (runtime.hostId !== work.visual.hostId || runtime.layerType !== work.visual.layerType) throw new WorkflowError('ESP32 运行上下文未绑定显示层宿主或类型');
   for (const action of ['open', 'close', 'focus-restore']) {
@@ -159,15 +159,15 @@ export async function validateEsp32(repo, work, stage, doc, identity, figmaTextA
   if (stage === 'V2') return;
   const layout = readLayout(repo, work, stage, doc, board, identity);
   const slices = collectAppNineSliceNodes(layout, 'ESP32');
-  const textAppearance = isFigmaApp(work) ? figmaTextAppearance : collectLayoutTextAppearance(layout, doc.layoutSpecRef, doc.referenceTarget, { allowPending: stage !== 'V5' });
-  if (!isFigmaApp(work)) checkConfirmedRef(repo, work, 'V3Layout', 'layoutSpecRef', doc.layoutSpecRef, identity);
-  if (stage === 'V3') return;
+  const textAppearance = isFigmaApp(work) ? figmaTextAppearance : collectLayoutTextAppearance(layout, doc.layoutSpecRef, doc.referenceTarget, { allowPending: stage !== 'V3' });
+  if (!isFigmaApp(work)) checkConfirmedRef(repo, work, 'LAYOUTLayout', 'layoutSpecRef', doc.layoutSpecRef, identity);
+  if (stage === 'LAYOUT') return;
   const assets = readAssets(repo, work, doc, identity);
   for (const { slice } of slices) {
     if (!assets.items.some((item) => item.sourceRef.path === slice.sourcePath)) throw new WorkflowError('ESP32 九宫格未绑定资源清单中的源图片');
     validateAppNineSliceAsset(repo, slice, 'ESP32');
   }
-  checkConfirmedRef(repo, work, 'V4', 'assetManifestRef', doc.assetManifestRef, identity);
-  const v4RunId = validateV4NativeTextRestoration(repo, work, textAppearance, stage, layout.sourcePath);
-  if (stage === 'V5') await checkRuntime(repo, work, doc, identity, textAppearance, slices, v4RunId);
+  checkConfirmedRef(repo, work, 'ASSETS', 'assetManifestRef', doc.assetManifestRef, identity);
+  const trialRunId = validateAssetNativeTextRestoration(repo, work, textAppearance, stage, layout.sourcePath);
+  if (stage === 'V3') await checkRuntime(repo, work, doc, identity, textAppearance, slices, trialRunId);
 }

@@ -72,7 +72,7 @@ function runtimePaths(asset) {
   return result.filter((value) => value !== undefined);
 }
 
-/** 将转换输出与同一素材计划核对，V3 允许只冻结计划。 */
+/** 将转换输出与同一素材计划核对，LAYOUT 允许只冻结计划。 */
 function collectConversions(manifest, stage) {
   const errors = [];
   const plans = collectPlans(manifest, stage, errors);
@@ -85,14 +85,14 @@ function collectConversions(manifest, stage) {
     const record = asset.svg_rasterization;
     const label = `[${stage}] SVG 单图 ${id ?? '(缺少资源 ID)'}`;
     if (!plan) {
-      if (record !== undefined) errors.push(`${label}的 svg_rasterization 缺少 V3 冻结的 svg_source_file`);
+      if (record !== undefined) errors.push(`${label}的 svg_rasterization 缺少 LAYOUT 冻结的 svg_source_file`);
       continue;
     }
     if (observed.has(id)) errors.push(`${label}重复声明正式资源身份`);
     observed.add(id);
     const runtime = runtimePaths(asset);
     const source = asset.source_file ?? asset.sourceFile;
-    if (stage === 'V3' && asset.status === 'planned' && record === undefined) {
+    if (stage === 'LAYOUT' && asset.status === 'planned' && record === undefined) {
       if ((source !== undefined && source !== plan.source) || runtime.some((path) => path !== plan.output)) {
         errors.push(`${label}的计划 PNG 路径与冻结的制作件或运行输出不一致`);
       }
@@ -108,20 +108,20 @@ function collectConversions(manifest, stage) {
       || record.width !== plan.width || record.height !== plan.height || record.alpha !== plan.alpha
       || !isSvgSourceReviewRef(record.source_review_ref)
       || ![record.source_sha256, record.output_sha256].every((sha) => typeof sha === 'string' && /^[a-f0-9]{64}$/.test(sha))) {
-      errors.push(`${label}缺少与已确认 SVG、PNG、尺寸和 Alpha 一致的 svg_rasterization 或 SVG 人工确认引用`);
+      errors.push(`${label}缺少与已冻结 SVG、PNG、尺寸和 Alpha 一致的 svg_rasterization 或 SVG 机器冻结引用`);
       continue;
     }
     converted.push({ id, label, plan, record });
   }
-  if (stage !== 'V3') for (const id of plans.keys()) if (!observed.has(id)) errors.push(`[${stage}] SVG 单图 ${id}缺少正式 PNG 资源记录`);
+  if (stage !== 'LAYOUT') for (const id of plans.keys()) if (!observed.has(id)) errors.push(`[${stage}] SVG 单图 ${id}缺少正式 PNG 资源记录`);
   return { plans, converted, errors };
 }
 
 /** 检查 SVG 单图路线与阶段绑定，并由现有清单门汇总诊断。 */
 export function validateSvgRasterManifest(manifest, stage, { checkFiles, projectRoot } = {}) {
-  const phase = String(stage ?? 'V3').toUpperCase();
+  const phase = String(stage ?? 'LAYOUT').toUpperCase();
   const { errors, plans, converted } = collectConversions(manifest, phase);
-  if ((plans.size > 0 && (phase === 'V4' || phase === 'V5')) || converted.length > 0) {
+  if ((plans.size > 0 && (phase === 'ASSETS' || phase === 'V3')) || converted.length > 0) {
     if (checkFiles !== true || typeof projectRoot !== 'string' || !projectRoot.trim()) {
       errors.push(`[${phase}] SVG 单图验收必须提供 checkFiles=true 和 projectRoot，以复验实际源文件和 PNG`);
     }
@@ -140,37 +140,37 @@ async function frozenBytes(projectRoot, path, expectedSha, label, maxBytes) {
   return file;
 }
 
-/** 受工作流管理的正式阶段以 V3 已确认布局清单为准，防止同时改写当期各份副本。 */
+/** 受工作流管理的正式阶段以 LAYOUT 已冻结布局清单为准，防止同时改写当期各份副本。 */
 async function verifyFrozenPlans(projectRoot, phase, plans, context, errors) {
-  if (!context || !['V3', 'V4', 'V5'].includes(phase) || (phase === 'V3' && !plans.size)) return;
+  if (!context || !['LAYOUT', 'ASSETS', 'V3'].includes(phase) || (phase === 'LAYOUT' && !plans.size)) return;
   let previousUsesSvg = false;
   try {
     const reviewRef = context.layoutReviewRef;
-    if (!reviewRef?.path) throw new Error('缺少 V3 布局确认');
-    const reviewFile = checkedPath(projectRoot, reviewRef.path, 'V3 布局确认').absolute;
+    if (!reviewRef?.path) throw new Error('缺少 LAYOUT 布局冻结记录');
+    const reviewFile = checkedPath(projectRoot, reviewRef.path, 'LAYOUT 布局冻结记录').absolute;
     const reviewBytes = await readFile(reviewFile);
     const review = JSON.parse(reviewBytes.toString('utf8'));
     const specRef = review?.layoutSpecRef;
-    if (!specRef?.path) throw new Error('V3 布局确认缺少 layoutSpecRef');
-    const specFile = checkedPath(projectRoot, specRef.path, 'V3 SVG 生产清单').absolute;
+    if (!specRef?.path) throw new Error('LAYOUT 布局冻结记录缺少 layoutSpecRef');
+    const specFile = checkedPath(projectRoot, specRef.path, 'LAYOUT SVG 生产清单').absolute;
     const bytes = await readFile(specFile);
     const manifest = JSON.parse(bytes.toString('utf8'));
     const upstreamErrors = [];
-    const previousPlans = collectPlans(manifest, 'V3', upstreamErrors);
+    const previousPlans = collectPlans(manifest, 'LAYOUT', upstreamErrors);
     previousUsesSvg = previousPlans.size > 0 || upstreamErrors.length > 0;
     if (!plans.size && !previousUsesSvg) return;
     if (createHash('sha256').update(reviewBytes).digest('hex') !== reviewRef.sha256
-      || createHash('sha256').update(bytes).digest('hex') !== specRef.sha256 || review.stage !== 'V3' || review.purpose !== 'layout'
-      || review.decision !== 'APPROVED' || review.candidateId !== context.candidateId || (manifest.visualStage ?? manifest.visual_stage) !== 'V3'
+      || createHash('sha256').update(bytes).digest('hex') !== specRef.sha256 || review.stage !== 'LAYOUT' || review.purpose !== 'layout'
+      || review.status !== 'PASS' || 'decision' in review || 'userMessageRef' in review || review.candidateId !== context.candidateId || (manifest.visualStage ?? manifest.visual_stage) !== 'LAYOUT'
       || typeof review.workItemId !== 'string' || !review.workItemId || manifest.workItemId !== review.workItemId
       || manifest.candidateVersion !== context.candidateId || upstreamErrors.length) {
-      throw new Error('V3 SVG 生产清单未绑定已确认的工作项、候选和文件摘要');
+      throw new Error('LAYOUT SVG 生产清单未绑定已冻结的工作项、候选和文件摘要');
     }
     // 跨工作项布局只能沿工作流认可的复用链继承，不能只凭记录自报来源。
     if (review.workItemId !== context.workItemId && context.resolveLayoutOwner?.(reviewRef, review) !== review.workItemId) {
-      throw new Error('V3 SVG 布局确认的拥有者未获授权复用');
+      throw new Error('LAYOUT SVG 布局冻结记录的拥有者未获授权复用');
     }
-    if (!isDeepStrictEqual(plans, previousPlans)) throw new Error('当前 SVG 来源、PNG 规格或资产范围偏离 V3 冻结计划');
+    if (!isDeepStrictEqual(plans, previousPlans)) throw new Error('当前 SVG 来源、PNG 规格或资产范围偏离 LAYOUT 冻结计划');
   } catch (error) {
     // 无 SVG 的旧素材仍由原阶段门处理布局文件；声明了 SVG 才增加这条路线的证据要求。
     if (plans.size || previousUsesSvg) errors.push(`[${phase}] SVG 单图 ${error.message}`);
@@ -179,12 +179,12 @@ async function verifyFrozenPlans(projectRoot, phase, plans, context, errors) {
 
 /** 从实际 SVG 复算最终 PNG，避免只把两份无关联文件的摘要写进转换记录。 */
 export async function checkSvgRasterManifestFiles(manifest, projectRoot, stage, { svgPlanContext } = {}) {
-  const phase = String(stage ?? 'V3').toUpperCase();
+  const phase = String(stage ?? 'LAYOUT').toUpperCase();
   const { plans, converted, errors } = collectConversions(manifest, phase);
   await verifyFrozenPlans(projectRoot, phase, plans, svgPlanContext, errors);
-  if (phase === 'V3') for (const [id, plan] of plans) {
+  if (phase === 'LAYOUT') for (const [id, plan] of plans) {
     try {
-      // V3 只冻结路径，允许源与成品尚未制作；现有父级仍须处于项目边界。
+      // LAYOUT 只冻结路径，允许源与成品尚未制作；现有父级仍须处于项目边界。
       for (const path of new Set([plan.svg, plan.source, plan.output])) checkedPath(projectRoot, path, '计划 SVG/PNG 路径');
     } catch (error) {
       errors.push(`[${phase}] SVG 单图 ${id} ${error.message}`);
@@ -192,10 +192,10 @@ export async function checkSvgRasterManifestFiles(manifest, projectRoot, stage, 
   }
   for (const { id, label, plan, record } of converted) {
     try {
-      // 验收时重新核对用户确认，防止替换确认记录或将其他素材的授权挪用到本图。
+      // 验收时重新核对机器冻结记录，防止替换记录或将其他素材的身份挪用到本图。
       if (typeof manifest.workItemId !== 'string' || !manifest.workItemId.trim()
         || typeof manifest.candidateVersion !== 'string' || !manifest.candidateVersion.trim()) {
-        throw new Error('SVG 人工确认缺少当前工作项或候选身份');
+        throw new Error('SVG 机器冻结缺少当前工作项或候选身份');
       }
       readSvgSourceReview(projectRoot, record.source_review_ref.path, {
         sourcePath: plan.svg, sourceSha256: record.source_sha256, reviewSha256: record.source_review_ref.sha256,

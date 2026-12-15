@@ -31,9 +31,9 @@ test('场景工作项的阶段入口随状态查询返回，且查询不更改�
   const workItem = initialized.metadata.workItemPath;
   const path = join(repo, workItem);
   const work = JSON.parse(readFileSync(path, 'utf8'));
-  for (const stage of ['V1', 'V2', 'V3', 'V4', 'V5']) {
+  for (const stage of ['V1', 'V2', 'V3', 'V4']) {
     work.visual.stage = stage;
-    if (['V3', 'V4', 'V5'].includes(stage)) work.visual.candidateId = 'synthetic-candidate';
+    if (['V3', 'V4'].includes(stage)) work.visual.candidateId = 'synthetic-candidate';
     writeFileSync(path, JSON.stringify(work, null, 2));
     const before = readFileSync(path);
     const status = inspect({ repo, workItem });

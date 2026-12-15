@@ -21,12 +21,12 @@ const TASKS = {
 const REVIEWS = {
   submit_stage1_concept_review: 'concept', submit_stage2_review: 'requirements', submit_stage3_review: 'technical-plan',
   submit_stage4_style_review: 'global-style', submit_stage4_app_style_review: 'global-style', submit_v1_entity_panel: 'entities',
-  submit_v2_sketch_review: 'sketch', submit_stage5_review: 'module-review',
+  submit_production_sketch_review: 'sketch', submit_stage5_review: 'module-review',
 };
 const SHOW_FALLBACK = {
   show_stage1_concept_review: 'concept', show_stage2_review: 'requirements', show_stage3_review: 'technical-plan',
   show_stage4_style_review: 'global-style', show_stage4_app_style_review: 'global-style',
-  show_stage4_global_entities: 'entities', show_v1_entity: 'entities', show_v2_sketch_review: 'sketch',
+  show_stage4_global_entities: 'entities', show_v1_entity: 'entities', show_production_sketch_review: 'sketch',
 };
 
 /** 机器动作可在对话里说明目的，真实参数仅在领取后交给执行工具。 */
@@ -85,7 +85,7 @@ export function withWorkshopContinuationTarget(tool) {
 
 /** 所有标识使用同一项目工作项和受控审阅类别。 */
 function reviewNode(work, value, fallback) {
-  return [work.stageId, value.stage?.match?.(/^V[1-5]$/u)?.[0] ?? work.visual?.stage ?? '',
+  return [work.stageId, value.stage?.match?.(/^V[1-4]$/u)?.[0] ?? work.visual?.stage ?? work.moduleStage ?? '',
     value.kind ?? value.reviewKind ?? fallback].join('/');
 }
 
@@ -236,15 +236,19 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
     return !sameWork && source.globalState === 'COMPLETE' && inspectWork(repo, source).status === 'PASS';
   }
   if (entry.intent === 'advance') {
-    if (fromKind === 'decomposition') return sameWork && toVisual === 'V3' && toKind === 'layout';
+
     if (fromKind === 'global-style') {
       return sameWork && toKind === (GAME_STACKS.includes(target.stack) ? 'global-style-sketches' : 'global-visual-baseline');
     }
     if (fromKind === 'global-style-sketches') return sameWork && toKind === nextAfterSketches(repo, entry.source);
     if (fromKind === 'global-character-design') return sameWork && toKind === 'global-visual-baseline';
-    if (fromKind === 'sketch') return sameWork && toVisual === 'V2' && toKind === 'formal-design';
+
   }
-  if (sameWork && target.visual && fromVisual && toVisual) return Number(toVisual[1]) - Number(fromVisual[1]) <= 1
+  // 两次人工决策之间 AI 连续完成 V2、V3，不必提交中间卡片来接续原会话。
+  if (sameWork && ['V1', 'V2'].includes(fromVisual) && toVisual === 'V4') {
+    return toKind === 'runtime-acceptance' && (target.visual?.stage ?? target.moduleStage) === 'V4';
+  }
+  if (sameWork && (target.visual || target.moduleStage) && fromVisual && toVisual) return Number(toVisual[1]) - Number(fromVisual[1]) <= 1
     && Number(toVisual[1]) >= Number(fromVisual[1]) && (entry.node !== candidate || entry.intent === 'task');
   return !sameWork || entry.node !== candidate || entry.intent === 'task';
 }

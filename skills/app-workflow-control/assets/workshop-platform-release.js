@@ -276,7 +276,21 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', `platform-release-tab-${platform.id}`);
     const title = node('h3', '', platform.label);
-    panel.append(title, node('p', 'workshop-muted', platform.description));
+    const description = node('div', 'workshop-muted', platform.description);
+    panel.append(title);
+    if (window.workshopReviewVisual) {
+      // 只展示真实平台清单和所选构建模式。图中列出栏目不代表 SDK 已接入或发布已授权。
+      const diagram = node('div', 'workshop-review-evidence');
+      const items = [];
+      if (platform.materials.length) items.push({ title: '文件与材料', children: platform.materials.map((row) => row.label) });
+      if (platform.sdks.length) items.push({ title: 'SDK 接入', children: platform.sdks.map((row) => row.label) });
+      const selected = platform.modes?.[mode];
+      if (selected) items.push({ title: selected.label, children: selected.fields?.map((row) => row.label) });
+      window.workshopReviewVisual.render(diagram, { title: platform.label, kind: '提审范围', text: platform.description, items });
+      panel.append(diagram);
+      window.workshopReviewVisual.compact(description, '查看平台说明');
+    }
+    panel.append(description);
     const actionsDisabled = !platform.supported || !data.workItemPath;
     if (actionsDisabled) panel.append(node('p', 'workshop-notice', data.stack ? '当前技术栈未确认支持此平台。' : '请选择已登记的项目工作项。'));
     const media = node('section', 'platform-release-section');

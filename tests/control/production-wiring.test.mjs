@@ -1,3 +1,5 @@
+import { prepareImplementation, moduleDecision } from './module-phase-fixture.mjs';
+import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 /** 验证真实控制器的生产范围、计划冻结和跨批次依赖接线。 */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -60,7 +62,7 @@ async function prepare(repo, id, batchId, dependenciesPath, paths = ['src/flow.t
     ...(dependenciesPath ? { 'production-dependencies': dependenciesPath } : {}),
   } });
   const workPath = initialized.metadata.workItemPath;
-  const work = loadWork(repo, workPath);
+  const work = await prepareImplementation(repo, workPath);
   work.globalState = 'PROPOSAL';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
   put(repo, workPath, work);
@@ -81,6 +83,8 @@ async function completeFirst(context, { deleted = false } = {}) {
   if (deleted) unlinkSync(join(repo, 'src/flow.ts'));
   else put(repo, 'src/flow.ts', '// 合同测试的合成代码\n');
   const raw = put(repo, `${root}/raw.txt`, '合同测试合成输出，不代表真实 App 已运行\n');
+  put(repo, root + '/runtime.json', { workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef,
+    observations: [{ groupId: 'main', consumer: '业务单元', action: '编辑', result: '已完成', outputRef: raw }] });
   const coverage = {
     schemaVersion: '1.0', scopeId: 'edit-flow', workItemId: work.workItemId, projectId: 'fixture', stack: 'expo',
     productionBatchId: 'edit', implementationPackageRef: work.implementationPackageRef.path, status: 'PASS',
@@ -91,7 +95,7 @@ async function completeFirst(context, { deleted = false } = {}) {
   put(repo, reportPath, {
     files: deleted ? [] : ['src/flow.ts'], ...(deleted ? { deletedFiles: ['src/flow.ts'] } : {}), commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: raw.path }],
     evidence: [
-      { category: 'typecheck', path: raw.path }, { category: 'tests', path: raw.path },
+      { category: 'module-runtime', path: root + '/runtime.json' }, { category: 'typecheck', path: raw.path }, { category: 'tests', path: raw.path },
       { category: 'production-coverage', path: `${root}/coverage.json` }, { category: 'production-output', path: raw.path },
     ],
   });
@@ -100,7 +104,12 @@ async function completeFirst(context, { deleted = false } = {}) {
   work = loadWork(repo, workPath);
   work.gateStatus.F3 = 'PASS';
   put(repo, workPath, work);
-  for (const to of ['VALIDATING', 'PASSED', 'COMPLETE']) await transitionWork({ repo, workItem: workPath, to, args: {} });
+  const binding = { repo, workItem: workPath };
+  await transitionWork({ ...binding, to: 'VALIDATING', args: {} });
+  await advanceVisual({ ...binding, to: 'V4' });
+  const decision = await moduleDecision(repo, workPath, 'V4');
+  await transitionWork({ ...binding, to: 'PASSED', args: { decision: decision.path } });
+  await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
   return loadWork(repo, workPath);
 }
 

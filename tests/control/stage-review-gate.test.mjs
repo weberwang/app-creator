@@ -9,6 +9,7 @@ import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWork
 import { slotPath } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { advanceVisual, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
+import { prepareImplementation } from './module-phase-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 /** 隔离项目和令牌，所有决定都由真实卡片生成。 */
@@ -27,9 +28,11 @@ async function setup(t, type = 'MODULE', stack = 'flutter') {
     const work = loadWork(repo, workItem);
     const item = kind === 'module-plan' ? (await createModuleDiagramFixture(repo, 'cards/' + reviewId)).item
       : { id: 'details', title: '结果', artifacts: [await frozenReview(repo, await put(repo, 'cards/' + reviewId + '.txt'))] };
-    if (kind === 'module-plan' && work.visual?.modulePlanRef) item.artifacts.push(work.visual.modulePlanRef);
+    const plan = work.visual?.modulePlanRef ?? work.modulePlanRef;
+    if (kind === 'module-plan' && plan) item.artifacts.push(plan);
     const manifestPath = await putJson(repo, 'cards/' + reviewId + '.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, stage, kind, reviewId, title, mode: 'all', items: [item],
+      ...(stage === 'V4' && { evidenceRef: await frozenReview(repo, work.evidenceRef.path), productionGroupsRef: work.productionGroupsRef }),
     });
     return callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: workItem, manifestPath });
   }
@@ -57,14 +60,15 @@ test('可见 V1 按当前批次阻止退回、换版待审及已确认附件变�
   const { repo, workItem, show, submit, propose } = context;
   await prepareFormalVisualFixture(context);
   await propose();
+  let decision;
   /** 失败时不得写入视觉阶段或生成冻结方案引用。 */
-  const advance = () => advanceVisual({ repo, workItem, to: 'V2' });
+  const advance = () => advanceVisual({ repo, workItem, to: 'V2', decision });
   await submit(await show('V1', 'module-plan', 'plan'), 'REJECTED');
   await submit(await show('V1', 'display-requirements', 'detail'));
   await assert.rejects(advance(), /plan.*已退回/);
   const revised = await show('V1', 'module-plan', 'plan', '修订方案');
   await assert.rejects(advance(), /修订方案.*待用户确认/);
-  await submit(revised);
+  decision = (await submit(revised)).decisionRef.path;
   await put(repo, 'cards/detail.txt', '未送审的新稿');
   await assert.rejects(advance(), /内容已变化/);
   assert.equal(loadWork(repo, workItem).visual.stage, 'V1');
@@ -89,7 +93,7 @@ test('V1 确认后跨证据目录推进 V2，同一交接能恢复并打开正�
   const previous = await callWorkshopContinuation('claim_workshop_continuation', request);
   assert.ok(previous.claimed);
   const before = loadWork(repo, workItem);
-  await advanceVisual({ repo, workItem, to: 'V2' });
+  await advanceVisual({ repo, workItem, to: 'V2', decision: result.decisionRef.path });
   const after = loadWork(repo, workItem);
   assert.notEqual(before.evidenceRoot, after.evidenceRoot);
   assert.ok((await callWorkshopContinuation('claim_workshop_continuation', request)).claimed);
@@ -100,27 +104,31 @@ test('V1 确认后跨证据目录推进 V2，同一交接能恢复并打开正�
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
 });
 
-test('非视觉 V1 退回阻止实施，V5 首审与通过后追加的独立批次分别阻止通过和关闭', async (t) => {
+test('非视觉 V1 退回阻止生产，V4 退回或追加待审版本阻止通过', async (t) => {
   const context = await setup(t);
   const { repo, workItem, show, submit, propose, move } = context;
   await propose();
   await submit(await show('V1', 'module-plan', 'plan'), 'REJECTED');
-  await assert.rejects(runEngineeringStage(context, 'module'), /plan.*已退回/);
-  assert.equal(loadWork(repo, workItem).globalState, 'REVIEW');
-  await submit(await show('V1', 'module-plan', 'plan', '已修订'));
-  await runEngineeringStage(context, 'module', { beforePassed: async () => {
-    await submit(await show('V5', 'runtime-acceptance', 'main'), 'REJECTED');
-    await assert.rejects(move('PASSED'), /main.*已退回/);
-    assert.equal(loadWork(repo, workItem).globalState, 'VALIDATING');
-    await submit(await show('V5', 'runtime-acceptance', 'main', '已复验'));
-  } });
-  const extra = await show('V5', 'runtime-acceptance', 'extra');
-  await assert.rejects(move('COMPLETE'), /extra.*待用户确认/);
+  await assert.rejects(advanceVisual({ repo, workItem, to: 'V2' }), /plan.*已退回/);
+  const work = loadWork(repo, workItem);
+  work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'cards/plan-source.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId,
+    entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command: 'node --version' }],
+  }));
+  await putJson(repo, workItem, work);
+  const plan = await submit(await show('V1', 'module-plan', 'plan', '已修订'));
+  await advanceVisual({ repo, workItem, to: 'V2', decision: plan.decisionRef.path });
+  await prepareImplementation(repo, workItem);
+  await runEngineeringStage(context, 'V3');
+  await advanceVisual({ repo, workItem, to: 'V4' });
+  await submit(await show('V4', 'runtime-acceptance', 'main'), 'REJECTED');
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workItem)), /main.*已退回/);
+  const approved = await submit(await show('V4', 'runtime-acceptance', 'main', '已复验'));
+  const extra = await show('V4', 'runtime-acceptance', 'extra');
+  await assert.rejects(transitionWork({ repo, workItem, to: 'PASSED', args: { decision: approved.decisionRef.path } }), /extra.*待用户确认/);
+  assert.equal(loadWork(repo, workItem).globalState, 'VALIDATING');
   await submit(extra);
-  await put(repo, 'cards/extra.json', '{}');
-  await assert.rejects(move('COMPLETE'), /清单内容已变化/);
-  assert.equal(loadWork(repo, workItem).globalState, 'PASSED');
-  await submit(await show('V5', 'runtime-acceptance', 'extra', '追加验收'));
+  await transitionWork({ repo, workItem, to: 'PASSED', args: { decision: approved.decisionRef.path } });
   await move('COMPLETE');
 });
 
@@ -142,21 +150,22 @@ test('活动槽身份缺失或改写不能把已送审批次伪装成其他阶�
   const card = await show('V1', 'module-plan', 'plan');
   const path = slotPath({ ...card, workItemId: work.workItemId, evidenceRoot: work.evidenceRoot });
   const slot = await readWork(repo, path);
-  for (const change of [{ reviewId: undefined }, { reviewStage: 'V5' }, { reviewKind: 'blockout' }]) {
+  for (const change of [{ reviewId: undefined }, { reviewStage: 'V4' }, { reviewKind: 'blockout' }]) {
     await putJson(repo, path, { ...slot, ...change });
     assert.throws(() => assertEngineeringReviews(repo, work), /批次身份/);
   }
 });
 
-test('可见 V2 至 V5 的当前首次送审均须确认，其他阶段的待审稿不占用本阶段', async (t) => {
+test('可见 V2 按需审阅不会阻止自主推进，V3 不再受理中间审阅', async (t) => {
   const { repo, workItem, show, submit } = await setup(t, 'PAGE');
-  for (const [stage, kind] of [['V2', 'formal-design'], ['V3', 'native-handoff'], ['V4', 'integration-review'], ['V5', 'runtime-acceptance']]) {
-    const work = loadWork(repo, workItem);
-    work.globalState = 'PROPOSAL';
-    work.visual.stage = stage;
-    await putJson(repo, workItem, work);
-    assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
-    await submit(await show(stage, kind, stage), 'REJECTED');
-    assert.throws(() => assertEngineeringReviews(repo, work), /已退回/);
-  }
+  const work = loadWork(repo, workItem);
+  work.globalState = 'PROPOSAL';
+  work.visual.stage = 'V2';
+  await putJson(repo, workItem, work);
+  await submit(await show('V2', 'formal-design', 'design'), 'REJECTED');
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
+  work.visual.stage = 'V3';
+  await putJson(repo, workItem, work);
+  await assert.rejects(show('V3', 'native-handoff', 'handoff'), /阶段|类别|类型/);
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
 });

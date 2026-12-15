@@ -47,31 +47,31 @@ function attachHud(f, { stateId = 'play', viewport = { width: 1280, height: 720 
     const record = {
       schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
       targetId: target.targetId, candidateId: target.candidateId,
-      stage: name.startsWith('V3') ? 'V3' : name, purpose, decision: 'APPROVED',
+      stage: name.startsWith('LAYOUT') ? 'LAYOUT' : name, purpose, decision: 'APPROVED',
       userMessageRef: 'test-only://hud-decision', referenceTarget,
       targetRef: imageRef.path, targetSha256: imageRef.sha256,
     };
     if (name === 'V2') record.qualityChecks = qualityChecks;
-    if (name === 'V3Layout') record.decompositionReviewRef = target.reviews.V3Decomposition;
+    if (name === 'LAYOUTLayout') record.decompositionReviewRef = target.reviews.LAYOUTDecomposition;
     target.reviews[name] = f.write(`hud/${name}.json`, record);
   }
   review('V2', 'target');
-  review('V3Decomposition', 'decomposition', f.write('hud/decomposition.txt', '合成拆解'));
-  review('V3Layout', 'layout', f.write('hud/layout.txt', '合成布局'));
+  review('LAYOUTDecomposition', 'decomposition', f.write('hud/decomposition.txt', '合成拆解'));
+  review('LAYOUTLayout', 'layout', f.write('hud/layout.txt', '合成布局'));
   if (work.stack === 'unity') {
     const plan = unityLayoutFixture((path, value) => f.write(path, value), target, { prefix: 'hud/unity' });
-    const record = f.read(target.reviews.V3Layout);
-    target.reviews.V3Layout = f.write('hud/V3Layout.json', { ...record, layoutSpecRef: plan.planRef });
+    const record = f.read(target.reviews.LAYOUTLayout);
+    target.reviews.LAYOUTLayout = f.write('hud/LAYOUTLayout.json', { ...record, layoutSpecRef: plan.planRef });
   }
   const component = f.write('src/hud/component.ts', '// 合成 HUD 原生组件');
   const componentEvidence = f.write('hud/component-check.log', '合成组件检查');
-  target.assetReviewRef = f.write('hud/assets.json', {
-    schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'V4',
+  target.assetReviewRef = f.write('hud/asset-index.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'ASSETS',
     candidateId: target.candidateId, technicalStatus: 'PASS', humanStatus: 'PASS',
     userMessageRef: 'test-only://hud-decision', qualityChecks,
     assets: [{ assetType: 'native-component', assetId: 'hud-component', output: component.path, componentEvidenceRef: componentEvidence.path }],
   });
-  review('V4', 'imported-assets', f.write('hud/v4.txt', '合成资源检查'));
+  review('ASSETS', 'imported-assets', f.write('hud/v4.txt', '合成资源检查'));
   const coverageRef = f.write('hud/coverage.json', {
     workItemId: work.workItemId, sceneId: work.visual.objectId, status: 'CONFIRMED', userMessageRef: 'test-only://hud-decision',
     targetIds: [target.targetId], targets: [{ ...target }],
@@ -99,18 +99,18 @@ function options(f, extra = {}) {
 function reissueHudConfirmations(f, work, previous, earliest) {
   const target = work.visual.hud.targets[0];
   const old = previous.targets[0];
-  const index = ['V0', 'V1', 'V2', 'V3', 'V4', 'V5'].indexOf(earliest);
+  const index = ['V0', 'V1', 'V2', 'LAYOUT', 'ASSETS', 'V3'].indexOf(earliest);
   if (index <= 2) {
     target.reviews.V2 = f.write(`hud/revised-${earliest}-v2.json`, f.read(old.reviews.V2));
     work.visual.hud.coverageRef = f.write(`hud/revised-${earliest}-coverage.json`, f.read(previous.coverageRef));
   }
   if (index <= 3) {
-    target.reviews.V3Decomposition = f.write(`hud/revised-${earliest}-decomposition.json`, f.read(old.reviews.V3Decomposition));
-    target.reviews.V3Layout = f.write(`hud/revised-${earliest}-layout.json`, { ...f.read(old.reviews.V3Layout), decompositionReviewRef: target.reviews.V3Decomposition });
+    target.reviews.LAYOUTDecomposition = f.write(`hud/revised-${earliest}-decomposition.json`, f.read(old.reviews.LAYOUTDecomposition));
+    target.reviews.LAYOUTLayout = f.write(`hud/revised-${earliest}-layout.json`, { ...f.read(old.reviews.LAYOUTLayout), decompositionReviewRef: target.reviews.LAYOUTDecomposition });
   }
   if (index <= 4) {
     target.assetReviewRef = f.write(`hud/revised-${earliest}-assets.json`, f.read(old.assetReviewRef));
-    target.reviews.V4 = f.write(`hud/revised-${earliest}-v4.json`, f.read(old.reviews.V4));
+    target.reviews.ASSETS = f.write(`hud/revised-${earliest}-v4.json`, f.read(old.reviews.ASSETS));
   }
 }
 
@@ -141,7 +141,7 @@ function attachUnityHudDomain(f, work, stage) {
   const evidenceFile = `${work.evidenceRoot}/hud-synthetic.bin`;
   f.write(evidenceFile, '测试用引擎记录，不代表真实运行');
   const native = {
-    schemaVersion: '1.0', visualStageModel: 'function-first-v1', workItemId: work.workItemId, projectId: work.projectId,
+    schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: work.workItemId, projectId: work.projectId,
     workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: work.visual.objectId, stage, status: 'IN_PROGRESS' },
     responsiveContract: unityResponsiveContract(), baselineHash: 'sha256:abc', revision: 0, objective: '合成 HUD 合同',
     moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'],
@@ -149,13 +149,13 @@ function attachUnityHudDomain(f, work, stage) {
   };
   const nativeWork = f.write(`hud/native-work-${stage}.json`, native);
   const evidence = {
-    schemaVersion: '1.0', visualStageModel: 'function-first-v1', evidenceId: 'hud-evidence', workItemId: work.workItemId,
+    schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', evidenceId: 'hud-evidence', workItemId: work.workItemId,
     packageId: 'hud-package', workItemType: 'SCENE', visualStage: stage, contractVersions: { responsiveContract: 'unity-responsive/1.0' },
     baselineHash: 'sha256:abc', recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
     gateResults: Object.fromEntries(['F0', 'F1', 'F2', 'F3', 'F4'].map((gate) => [gate, { status: gate === 'F4' ? 'NOT_RUN' : 'PASS', summary: '合成夹具', evidenceRefs: [] }])),
     unityEvidence: { editorStable: 'PASS', compile: 'PASS', domainReload: 'PASS', console: 'PASS', scenePrefabImporterGuid: 'PASS' }, candidateId: target.candidateId,
   };
-  if (stage === 'V5') {
+  if (stage === 'V3') {
     const artifact = (source) => ({ source, measured: true, path: evidenceFile });
     evidence.responsiveEvidence = {
       gameView: artifact('GameView'), screen: artifact('Screen'), backbuffer: artifact('backbuffer'),
@@ -217,7 +217,7 @@ async function runUnityEngineering(f, workPath, stage, { hudRuntime = false } = 
   await completeUnit({ repo: f.repo, workItem: workPath, resultPath: units[0].resultPath });
   work = await readWork(f.repo, workPath);
   const requirements = loadProfile(f.repo, work.stack).evidenceRequirements;
-  const categories = [...new Set([...requirements.engineering, ...(stage === 'V4' ? requirements.assetImport ?? [] : []), ...(stage === 'V5' ? requirements.visual : [])])];
+  const categories = [...new Set([...requirements.engineering, ...(stage === 'ASSETS' ? requirements.assetImport ?? [] : []), ...(stage === 'V3' ? requirements.visual : [])])];
   const items = categories.map((category) => ({ category, status: 'PASS', path: f.write(`${work.evidenceRoot}/${stage}-${category}.txt`, `合成证据：${category}`).path }));
   const path = `${work.evidenceRoot}/hud-engineering-manifest.json`;
   await putJson(f.repo, path, { schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, implementationPackageRef: packPath, visualStage: stage, items });
@@ -252,20 +252,20 @@ test('HUD 声明属于 3D 场景且功能快照冻结范围', (t) => {
 test('HUD 使用原三候选、目标、拆解布局及资源人工链', (t) => {
   const f = createWorld3DFixture(t);
   const { target } = attachHud(f);
-  for (const stage of ['V2', 'V3', 'V4']) {
+  for (const stage of ['V2', 'LAYOUT', 'ASSETS']) {
     f.work.visual.stage = stage;
     assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, stage, options(f)));
   }
-  const v3 = target.reviews.V3Layout;
-  delete target.reviews.V3Layout;
-  assert.throws(() => validateWorldHud(f.repo, f.work, 'V4', options(f)), /V3Layout/);
-  target.reviews.V3Layout = v3;
+  const v3 = target.reviews.LAYOUTLayout;
+  delete target.reviews.LAYOUTLayout;
+  assert.throws(() => validateWorldHud(f.repo, f.work, 'ASSETS', options(f)), /LAYOUTLayout/);
+  target.reviews.LAYOUTLayout = v3;
   const asset = target.assetReviewRef;
   delete target.assetReviewRef;
-  assert.throws(() => validateWorldHud(f.repo, f.work, 'V4', options(f)), /素材评审/);
+  assert.throws(() => validateWorldHud(f.repo, f.work, 'ASSETS', options(f)), /素材评审/);
   target.assetReviewRef = asset;
   target.sceneId = 'other-scene';
-  assert.throws(() => validateWorldHud(f.repo, f.work, 'V4', options(f)), /宿主场景/);
+  assert.throws(() => validateWorldHud(f.repo, f.work, 'ASSETS', options(f)), /宿主场景/);
 });
 
 test('HUD 不借三维单方向或伪造原生领域材料通过 UI 门', (t) => {
@@ -300,38 +300,38 @@ test('HUD 在同一三维宿主上调用真实 Three.js V2 领域合同', (t) =>
   assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, 'V2', options(f, { validateDomainTarget })));
 });
 
-test('HUD V5 复验 V4 归档、各目标运行证据与最终用户确认', (t) => {
+test('HUD V3 复验 ASSETS 归档、各目标运行证据与最终用户确认', (t) => {
   const f = createWorld3DFixture(t);
   const { target, review } = attachHud(f);
-  f.work.visual.stage = 'V4';
-  const archive = f.write('hud/archive.json', { visualStage: 'V4', world3dModelBaseline: { workItemId: f.work.workItemId, objectId: f.work.visual.objectId }, world3dHudAssets: captureWorldHudAssets(f.work) });
+  f.work.visual.stage = 'ASSETS';
+  const archive = f.write('hud/archive.json', { visualStage: 'ASSETS', world3dModelBaseline: { workItemId: f.work.workItemId, objectId: f.work.visual.objectId }, world3dHudAssets: captureWorldHudAssets(f.work) });
   f.work.visual.modelBaselineRef = archive;
-  f.work.visual.stage = 'V5';
-  review('V5', 'runtime-acceptance', f.write('hud/runtime.txt', '合成最终组合'));
+  f.work.visual.stage = 'V3';
+  review('V3', 'runtime-acceptance', f.write('hud/runtime.txt', '合成最终组合'));
   f.work.visual.hud.integrationEvidenceRef = f.write('hud/integration.json', {
     workItemId: f.work.workItemId, sceneId: f.work.visual.objectId, status: 'APPROVED',
     userMessageRef: 'test-only://final', targetIds: [target.targetId],
   });
   const log = f.write('hud/runtime.log', '合成运行输出');
-  const manifest = { workItemId: f.work.workItemId, stack: f.work.stack, visualStage: 'V5', items: [{ targetId: target.targetId, category: 'runtime', status: 'PASS', path: log.path }] };
+  const manifest = { workItemId: f.work.workItemId, stack: f.work.stack, visualStage: 'V3', items: [{ targetId: target.targetId, category: 'runtime', status: 'PASS', path: log.path }] };
   const opts = options(f, { manifest, visualCategories: ['runtime'] });
-  assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, 'V5', opts));
+  assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, 'V3', opts));
   const original = target.assetReviewRef;
   target.assetReviewRef = { sha256: original.sha256, path: original.path };
-  assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, 'V5', opts));
+  assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, 'V3', opts));
   target.assetReviewRef = f.write('hud/other-asset.json', JSON.parse(readFileSync(resolve(f.repo, original.path), 'utf8')));
-  assert.throws(() => validateWorldHud(f.repo, f.work, 'V5', opts), /V4/);
+  assert.throws(() => validateWorldHud(f.repo, f.work, 'V3', opts), /ASSETS/);
   target.assetReviewRef = original;
-  delete target.reviews.V5;
-  assert.throws(() => validateWorldHud(f.repo, f.work, 'V5', opts), /V5/);
+  delete target.reviews.V3;
+  assert.throws(() => validateWorldHud(f.repo, f.work, 'V3', opts), /V3/);
 });
 
 test('HUD 局部 RETURN 保留世界空间、方向及模型，撤销受影响的 HUD 和最终运行', (t) => {
-  for (const stage of ['V2', 'V3', 'V4', 'V5']) {
+  for (const stage of ['V2', 'LAYOUT', 'ASSETS', 'V3']) {
     const f = createWorld3DFixture(t);
-    attachWorld3DPhase(f, 'V5');
+    attachWorld3DPhase(f, 'V3');
     const { target, review } = attachHud(f);
-    review('V5', 'runtime-acceptance', f.write('hud/runtime.txt', '合成最终组合'));
+    review('V3', 'runtime-acceptance', f.write('hud/runtime.txt', '合成最终组合'));
     f.work.visual.hud.integrationEvidenceRef = f.write('hud/integration.json', { status: 'APPROVED' });
     const contract = structuredClone(f.contract);
     const modelReview = structuredClone(f.work.assetReviewRef);
@@ -344,16 +344,16 @@ test('HUD 局部 RETURN 保留世界空间、方向及模型，撤销受影响�
     assert.ok(invalid.has(contract.displayApprovalRef.path));
     assert.deepEqual(f.work.assetReviewRef, modelReview);
     assert.deepEqual(f.work.visual.modelBaselineRef, modelBaseline);
-    assert.equal(target.reviews.V5, undefined);
+    assert.equal(target.reviews.V3, undefined);
     assert.equal(f.work.visual.hud.integrationEvidenceRef, undefined);
   }
 });
 
-test('HUD 返修只接受原 V4 模型归档及同一规格、试接', (t) => {
+test('HUD 返修只接受原 ASSETS 模型归档及同一规格、试接', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V5');
-  f.work.returnRecord = { affectedScope: 'hud:V3' };
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'V3');
+  f.work.returnRecord = { affectedScope: 'hud:LAYOUT' };
+  attachWorld3DPhase(f, 'ASSETS');
   f.work.evidenceRoot = '.workflow-control/evidence/hud-new-v4';
   assert.equal(world3dModelArchiveEvidenceRoot(f.repo, f.work), '.workflow-control/evidence/world-task');
   const contract = { ...f.contract, modelSpecRef: f.write('hud/other-model-spec.json', { different: true }) };
@@ -361,10 +361,10 @@ test('HUD 返修只接受原 V4 模型归档及同一规格、试接', (t) => {
   assert.throws(() => world3dModelArchiveEvidenceRoot(f.repo, f.work), /规格|风险|试接/);
 });
 
-test('首个 V4 的 HUD 返工没有旧模型归档时只接受当前证据根', (t) => {
+test('首个 ASSETS 的 HUD 返工没有旧模型归档时只接受当前证据根', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V4');
-  f.work.returnRecord = { affectedScope: 'hud:V4' };
+  attachWorld3DPhase(f, 'ASSETS');
+  f.work.returnRecord = { affectedScope: 'hud:ASSETS' };
   assert.equal(f.work.visual.modelBaselineRef, undefined);
   assert.equal(world3dModelArchiveEvidenceRoot(f.repo, f.work), f.work.evidenceRoot);
   f.work.evidenceRoot = '.workflow-control/evidence/new-root';
@@ -373,19 +373,19 @@ test('首个 V4 的 HUD 返工没有旧模型归档时只接受当前证据根',
   assert.throws(() => world3dModelArchiveEvidenceRoot(f.repo, f.work), /不存在|基线/);
 });
 
-test('3D 样本准备复用 V3 世界前置，不等待尚未存在的 V4 资源', (t) => {
+test('3D 样本准备复用 LAYOUT 世界前置，不等待尚未存在的 ASSETS 资源', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V3');
+  attachWorld3DPhase(f, 'LAYOUT');
   f.work.visual.modelProductionBasisRef = f.write('hud/production-basis.json', {
-    visualStage: 'V3', world3dModelProductionBasis: {
+    visualStage: 'LAYOUT', world3dModelProductionBasis: {
       workItemId: f.work.workItemId, projectId: f.work.projectId, stack: f.work.stack,
       objectId: f.work.visual.objectId, candidateId: f.work.visual.candidateId,
       domainEvidenceRef: f.work.visual.domainEvidenceRef,
     },
   });
-  f.work.visual.stage = 'V4';
+  f.work.visual.stage = 'ASSETS';
   assert.deepEqual(validateWorld3DProductionBasis(f.repo, f.work).contract.modelSpecRef, f.modelSpecRef);
-  const v4 = { ...f.contract, stage: 'V4' };
+  const v4 = { ...f.contract, stage: 'ASSETS' };
   f.work.visual.domainEvidenceRef = f.write('hud/preproduction-v4.json', v4);
   assert.deepEqual(validateWorld3DProductionBasis(f.repo, f.work).contract.modelSpecRef, f.modelSpecRef);
   const noDirection = { ...v4 };
@@ -395,148 +395,6 @@ test('3D 样本准备复用 V3 世界前置，不等待尚未存在的 V4 资源
   const wrongSpec = { ...f.read(f.modelSpecRef), objectId: 'other-scene' };
   f.work.visual.domainEvidenceRef = f.write('hud/wrong-model-v4.json', { ...v4, modelSpecRef: f.write('hud/wrong-model-spec.json', wrongSpec) });
   assert.throws(() => validateWorld3DProductionBasis(f.repo, f.work), /模型规格/);
-});
-
-for (const scenario of ['V5', 'V3', 'firstV2', 'firstV4']) test(`公共控制器完成 3D 世界与 HUD，${scenario} 返工后完成 V5`, async (t) => {
-  const returnStage = ['firstV2', 'firstV4'].includes(scenario) ? 'V5' : scenario;
-  const f = createWorld3DFixture(t, { stack: 'unity' });
-  await putUnityDependencyFixture(f.repo);
-  const created = await initializeWork({ repo: f.repo, args: {
-    id: f.context.workItemId, stack: 'unity', type: 'SCENE', objective: '验证世界和 HUD 同宿主闭环',
-    'project-id': f.context.projectId, 'object-id': f.context.objectId, 'design-route': 'world-3d',
-  } });
-  const workPath = created.metadata.workItemPath;
-  let work = await readWork(f.repo, workPath);
-  work.globalState = 'REVIEW';
-  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
-  work.visual.hud = { scopeIds: ['persistent-controls'] };
-  await putJson(f.repo, workPath, work);
-
-  work = await readWork(f.repo, workPath);
-  work.visual.candidateId = f.context.candidateId;
-  work.visual.domainEvidenceRef = f.identity('spec/world-V1.json');
-  f.work = work;
-  attachHud(f, { stateId: 'default', viewport: { width: 1920, height: 1080 } });
-  const hudBaseline = work.visual.hud.globalVisualBaselineRef;
-  work.visual.hud = { scopeIds: ['persistent-controls'] };
-  await prepareWorldModule(f, work, [{ route: 'image', ref: hudBaseline }]);
-  await putJson(f.repo, workPath, work);
-  await runUnityEngineering(f, workPath, 'V1');
-  work = await readWork(f.repo, workPath);
-  attachWorld3DPreflight(f, work);
-  await putJson(f.repo, workPath, work);
-  await advanceVisual({ repo: f.repo, workItem: workPath, to: 'V2' });
-
-  work = await readWork(f.repo, workPath);
-  attachWorld3DPhase(f, 'V2', work);
-  attachHud(f, { stateId: 'default', viewport: { width: 1920, height: 1080 } });
-  attachUnityHudDomain(f, work, 'V2');
-  attachWorldModuleDesign(f, work);
-  await putJson(f.repo, workPath, work);
-  if (scenario === 'firstV2') {
-    const previous = structuredClone(work.visual.hud);
-    await transitionWork({ repo: f.repo, workItem: workPath, to: 'RETURN', args: { reason: '首次目标确认需修改', 'affected-scope': 'hud:V2' } });
-    work = await readWork(f.repo, workPath);
-    assert.equal(work.visual.modelBaselineRef, undefined);
-    reissueHudConfirmations(f, work, previous, 'V2');
-    attachWorld3DPhase(f, 'V2', work);
-    attachUnityHudDomain(f, work, 'V2');
-    // V2 返工使模块稿与用户确认失效，新稿绑定本次重新确认的 HUD 目标。
-    attachWorldModuleDesign(f, work, { suffix: '-first-v2-return' });
-    work.gateStatus.F2 = 'PASS';
-    await putJson(f.repo, workPath, work);
-    await transitionWork({ repo: f.repo, workItem: workPath, to: 'REVIEW', args: { 'return-resolution': '重新确认 HUD 目标' } });
-  }
-  await advanceVisual({ repo: f.repo, workItem: workPath, to: 'V3' });
-  work = await readWork(f.repo, workPath);
-  attachWorld3DPhase(f, 'V3', work);
-  attachUnityHudDomain(f, work, 'V3');
-  await putJson(f.repo, workPath, work);
-  await advanceVisual({ repo: f.repo, workItem: workPath, to: 'V4' });
-  work = await readWork(f.repo, workPath);
-  attachWorld3DPhase(f, 'V4', work);
-  attachUnityHudDomain(f, work, 'V4');
-  await putJson(f.repo, workPath, work);
-  if (scenario === 'firstV4') {
-    const previous = structuredClone(work.visual.hud);
-    await transitionWork({ repo: f.repo, workItem: workPath, to: 'RETURN', args: { reason: '首批 HUD 资源需修改', 'affected-scope': 'hud:V4' } });
-    work = await readWork(f.repo, workPath);
-    assert.equal(work.visual.modelBaselineRef, undefined);
-    reissueHudConfirmations(f, work, previous, 'V4');
-    // 首次世界模型尚无完整 V4 归档，在新的当前证据根完成试接。
-    f.model = undefined;
-    f.sampleRef = undefined;
-    f.assetReviewRef = undefined;
-    attachWorld3DPhase(f, 'V4', work);
-    attachUnityHudDomain(f, work, 'V4');
-    work.gateStatus.F2 = 'PASS';
-    await putJson(f.repo, workPath, work);
-    await transitionWork({ repo: f.repo, workItem: workPath, to: 'REVIEW', args: { 'return-resolution': '重新验证首批资源' } });
-  }
-  await runUnityEngineering(f, workPath, 'V4');
-  await advanceVisual({ repo: f.repo, workItem: workPath, to: 'V5' });
-  work = await readWork(f.repo, workPath);
-  const modelBaseline = structuredClone(work.visual.modelBaselineRef);
-  const modelReview = structuredClone(work.assetReviewRef);
-  const levelAssemblyRef = structuredClone(work.visual.levelAssemblyRef);
-  const levelAssemblySnapshotRef = structuredClone(work.visual.levelAssemblySnapshotRef);
-  const previousHud = structuredClone(work.visual.hud);
-  const archived = f.read(modelBaseline);
-  assert.ok(archived.world3dHudAssets?.targets?.length);
-  await transitionWork({ repo: f.repo, workItem: workPath, to: 'RETURN', args: { reason: '只修 HUD 当前范围', 'affected-scope': `hud:${returnStage}` } });
-  work = await readWork(f.repo, workPath);
-  assert.deepEqual(work.visual.modelBaselineRef, modelBaseline);
-  assert.deepEqual(work.assetReviewRef, modelReview);
-  if (returnStage === 'V3') {
-    // 只重建受影响 HUD 的确认引用；用户消息仍须真实覆盖本次内容。
-    reissueHudConfirmations(f, work, previousHud, 'V3');
-    attachWorld3DPhase(f, 'V3', work);
-    attachUnityHudDomain(f, work, 'V3');
-    work.gateStatus.F2 = 'PASS';
-    await putJson(f.repo, workPath, work);
-    await transitionWork({ repo: f.repo, workItem: workPath, to: 'REVIEW', args: { 'return-resolution': '重新确认 HUD 布局' } });
-    work = await readWork(f.repo, workPath);
-    const modifiedAssembly = structuredClone(f.read(levelAssemblyRef));
-    modifiedAssembly.placements.push({ placementId: 'unapproved-change', partId: 'walkway' });
-    work.visual.levelAssemblyRef = f.write('spec/changed-during-hud-return.json', modifiedAssembly);
-    await putJson(f.repo, workPath, work);
-    await assert.rejects(advanceVisual({ repo: f.repo, workItem: workPath, to: 'V4' }), /关卡装配交接已变化/);
-    work.visual.levelAssemblyRef = levelAssemblyRef;
-    await putJson(f.repo, workPath, work);
-    await advanceVisual({ repo: f.repo, workItem: workPath, to: 'V4' });
-    work = await readWork(f.repo, workPath);
-    assert.deepEqual(work.visual.levelAssemblySnapshotRef, levelAssemblySnapshotRef);
-    attachWorld3DPhase(f, 'V4', work);
-    attachUnityHudDomain(f, work, 'V4');
-    await putJson(f.repo, workPath, work);
-    await runUnityEngineering(f, workPath, 'V4');
-    await advanceVisual({ repo: f.repo, workItem: workPath, to: 'V5' });
-    work = await readWork(f.repo, workPath);
-    const newArchive = f.read(work.visual.modelBaselineRef);
-    assert.deepEqual(newArchive.world3dModelBaseline.assetReviewRef, modelReview);
-    assert.equal(newArchive.world3dModelBaseline.evidenceRoot, archived.world3dModelBaseline.evidenceRoot);
-  }
-  attachWorld3DPhase(f, 'V5', work);
-  const target = work.visual.hud.targets[0];
-  const finalVisual = f.write('hud/final-visual.txt', '合成运行组合');
-  target.reviews.V5 = f.write('hud/final-review.json', {
-    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, targetId: target.targetId,
-    candidateId: target.candidateId, stage: 'V5', purpose: 'runtime-acceptance', decision: 'APPROVED',
-    userMessageRef: 'test-only://final-hud', referenceTarget: target.referenceTarget, targetRef: finalVisual.path, targetSha256: finalVisual.sha256,
-  });
-  work.visual.hud.integrationEvidenceRef = f.write('hud/final-integration.json', {
-    workItemId: work.workItemId, sceneId: work.visual.objectId, status: 'APPROVED', userMessageRef: 'test-only://final-hud', targetIds: [target.targetId],
-  });
-  attachUnityHudDomain(f, work, 'V5');
-  work.gateStatus.F2 = 'PASS';
-  await putJson(f.repo, workPath, work);
-  if (returnStage === 'V5') await transitionWork({ repo: f.repo, workItem: workPath, to: 'REVIEW', args: { 'return-resolution': '重新验证 HUD 和正式组合' } });
-  await runUnityEngineering(f, workPath, 'V5', { hudRuntime: true });
-  await transitionWork({ repo: f.repo, workItem: workPath, to: 'COMPLETE', args: {} });
-  work = await readWork(f.repo, workPath);
-  assert.equal(work.globalState, 'COMPLETE');
-  if (returnStage === 'V5') assert.deepEqual(work.visual.modelBaselineRef, modelBaseline);
-  assert.deepEqual(work.assetReviewRef, modelReview);
 });
 
 test('HUD 引用覆盖基线、确认与素材，文件身份失效不能重绑', (t) => {

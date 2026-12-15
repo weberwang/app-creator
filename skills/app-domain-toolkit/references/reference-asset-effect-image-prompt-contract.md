@@ -4,7 +4,7 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V5 完整实现与验收；图片／UI 拆解布局要求只适用于相应内容。
+V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
 
 ## Effect-image 生成式位图忠实还原提示词合同
 
@@ -54,7 +54,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-生成记录按实际路线记录 `generator`/`generator_version`、工具参数、输入/输出路径及 SHA、`edge_profile`、`edge_evidence` 和后处理；未暴露的版本、参数或种子记录 `not-provided`。边缘连通去背路线限定 `hard-edge`，记录 `source_background_mode=opaque`、`source_background_color`、`color_separation_verified=true` 及真实 `background_removal_attempts`。每次尝试记录状态、源/输出路径、Alpha、背景颜色、时间、失败原因和证据。绿底毛发按[抠图与逐轮确认](../../app-asset-workflow/references/transparency-rounds.md)生成软 Alpha 遮罩，绑定 `mask-composition` 和 `edge_profile=hair`。其它复杂透明边缘按实际 Alpha 或独立遮罩方案处理。
+生成记录按实际路线记录 `generator`/`generator_version`、工具参数、输入/输出路径及 SHA、`edge_profile`、`edge_evidence` 和后处理；未暴露的版本、参数或种子记录 `not-provided`。边缘连通去背路线限定 `hard-edge`，记录 `source_background_mode=opaque`、`source_background_color`、`color_separation_verified=true` 及真实 `background_removal_attempts`。每次尝试记录状态、源/输出路径、Alpha、背景颜色、时间、失败原因和证据。绿底毛发按[透明处理路线](../../app-asset-workflow/references/transparency-rounds.md)生成软 Alpha 遮罩，绑定 `mask-composition` 和 `edge_profile=hair`。其它复杂透明边缘按实际 Alpha 或独立遮罩方案处理。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -134,7 +134,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-已在 V3 确认的九宫格皮肤按“九宫格合同”（见本栈配套资料）生产：调用 `buildEffectImageFullPrompt` 时传入完整 `expectedAsset`，构建器把最终小图 `source_size`、四边切片值与固定角边要求加入实际提示词。保留完整参考图作为视觉输入；皮肤源图的切片生产比例与最终显示框比例分别记录，最终外形由冻结显示框和九宫格规则还原。生成记录缺少实际切片段会阻断；正式场景实现须消费冻结参数，不临时改写九宫格。
+已在 V2 采用的九宫格皮肤按“九宫格合同”（见本栈配套资料）生产：调用 `buildEffectImageFullPrompt` 时传入完整 `expectedAsset`，构建器把最终小图 `source_size`、四边切片值与固定角边要求加入实际提示词。保留完整参考图作为视觉输入；皮肤源图的切片生产比例与最终显示框比例分别记录，最终外形由冻结显示框和九宫格规则还原。生成记录缺少实际切片段会阻断；正式场景实现须消费冻结参数，不临时改写九宫格。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -160,7 +160,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-完整效果图中的小部件往往只占少量像素。生产时应同时提供从同一冻结原图按已确认 region bounds 导出的局部细节参考，作为额外的 `reference_inputs`；完整原图仍须同时发送，以保留构图、尺度和相邻关系。细节参考只供模型观察，不能当作资产输出或可复用素材。记录裁取范围、冻结原图 SHA、细节图路径与 SHA，以及实际发送的输入顺序；不得放大裁图后声称获得了原图中不存在的细节。原图分辨率不足以辨认轮廓或纹饰时，先标记该视觉事实不确定并修正 V2/V3 目标或取得更清晰的参考，不能让模型自由补画。
+完整效果图中的小部件往往只占少量像素。生产时应同时提供从同一冻结原图按已确认 region bounds 导出的局部细节参考，作为额外的 `reference_inputs`；完整原图仍须同时发送，以保留构图、尺度和相邻关系。细节参考只供模型观察，不能当作资产输出或可复用素材。记录裁取范围、冻结原图 SHA、细节图路径与 SHA，以及实际发送的输入顺序；不得放大裁图后声称获得了原图中不存在的细节。原图分辨率不足以辨认轮廓或纹饰时，先标记该视觉事实不确定并修正 V2 目标或取得更清晰的参考，不能让模型自由补画。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -170,7 +170,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 记录必须保存实际发送的完整提示词（`full_prompt` 或 `actual_prompt`）和真实 `reference_inputs`，不能在生成后拼一份未实际使用的文本。完整提示词至少可复核地包含 canonical 全局段、当前 region 事实资产段、状态段和 canonical 负向段；透明资产的提示词段按冻结策略生成：纯色背景段只用于符合条件的 `background-removal + hard-edge`，直接 Alpha 需表达透明输出与边缘保留，遮罩合成需分别说明主体和 mask 输入。记录绑定实际目标文件、`region_id`、候选版本与实际 `record_id`；`target_sha256`、`candidate_sha256`、`diff_fingerprint` 仅作可选追踪。`generator`/`generator_version` 必须记录系统按提示词、参考输入、材质、透明需求和已验证能力实际选择的工具身份；未暴露时写 `not-provided`。
 
-公共 V4 资产评审直接使用同一份[正式生图记录](../../app-asset-workflow/references/style-and-production.md#选稿后的正式生图)，并核对实际附件的完整顺序和最终解码尺寸。
+公共 V2 资产评审直接使用同一份[正式生图记录](../../app-asset-workflow/references/style-and-production.md#选稿后的正式生图)，并核对实际附件的完整顺序和最终解码尺寸。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -178,11 +178,11 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-透明单图按冻结的 `transparency_strategy` 生成或合成，再执行 Sharp 尺寸归一化、V4/final/runtime。归一化记录绑定处理输入；`source_file` 指向最终归一化 PNG，摘要可选且不参与验收，实际输出、`runtime_file` 与 `normalization_record.output_file` 身份一致。归一化须保持 Alpha、比例和主体边界，不得把棋盘格烘焙背景当作透明。生成失败或路线处理失败时保留实际失败记录；能力不足就报告缺口，不以更高容差、硬抠边缘或删除光效重试。
+透明单图按冻结的 `transparency_strategy` 生成或合成，再执行 Sharp 尺寸归一化、V2/final/runtime。归一化记录绑定处理输入；`source_file` 指向最终归一化 PNG，摘要可选且不参与验收，实际输出、`runtime_file` 与 `normalization_record.output_file` 身份一致。归一化须保持 Alpha、比例和主体边界，不得把棋盘格烘焙背景当作透明。生成失败或路线处理失败时保留实际失败记录；能力不足就报告缺口，不以更高容差、硬抠边缘或删除光效重试。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-每条透明路线为同一候选制作浅底（`#F2E9DF`）和深底（`#16202E`）预览，记录实际候选、归一化 PNG 和两张预览路径，SHA 仅作可选追踪。V4 可记录 `inspection.status=pending`；V5 必须人工检查主体缺损、残留背景、色边和半透明区域，状态改为 `passed` 并附证据。机器格式或 Alpha 检查不能替代视觉检查。
+每条透明路线为同一候选制作浅底（`#F2E9DF`）和深底（`#16202E`）预览，记录实际候选、归一化 PNG 和两张预览路径。V3 核对真实预览、Alpha 和实际消费，允许 `inspection.status=pending`。V4 由用户检查主体缺损、残留背景、色边和半透明区域。只有真实检查通过并附证据才能写 `passed`。独立逐轮抠图仍需实际用户回复。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -198,8 +198,8 @@ effect-image 生成必须在生成前绑定已完成人工选稿且由 `globalVi
 
 实际生成记录至少包含 `origin=generated`、四个基线身份字段、`global_visual_consistency_prompt`、`style_drift_policy=forbid`、实际发送的 `full_prompt`、`consistency_status=passed` 与实际文件路径的 `consistency_evidence`；`target_sha256`、`output_sha256` 及证据 SHA 仅作可选追踪。`full_prompt` 必须同时含本文件既有的忠实重建 canonical 段、全局一致性段、asset/state/negative 段；缺少实际发送证明、漏传/多传锚点、允许风格迁移或身份漂移均失败。用户/外部提供图使用 `origin=provided`，不得补写伪生成记录。共享常量和合同位于 `global-visual-consistency-contract.mjs`。
 
-## V5 同屏组合
+## V3 同屏组合
 
 > 适用技术栈：cocos、phaser、threejs。
 
-V5 不得只凭文件存在、MIME、尺寸、Alpha、component×state 齐全、运行时登记或 `missing=0` 判定视觉通过。`combination_preacceptance` 必须绑定 V5 正式运行画面所使用的当前资产与布局结构，并以机器可复核事实检查轮廓、比例、姿态、图标语义和整屏构图与冻结目标的关系；还必须记录无未经批准的重新设计。提示词合同/实际 generation record 的绑定必须同时覆盖当前目标文件、region ID 和候选标识。提示词合同失败属于执行问题，先在 V4/V5 原地修复或重验当前门；只有冻结 target/方向/候选身份真实变化时才进入必要回退。
+V3 不得只凭文件存在、MIME、尺寸、Alpha、component×state 齐全、运行时登记或 `missing=0` 判定视觉通过。`combination_preacceptance` 必须绑定 V3 正式运行画面所使用的当前资产与布局结构，并以机器可复核事实检查轮廓、比例、姿态、图标语义和整屏构图与冻结目标的关系；还必须记录无未经批准的重新设计。提示词合同/实际 generation record 的绑定必须同时覆盖当前目标文件、region ID 和候选标识。提示词合同失败属于执行问题，先在 V2、V3 原地修复或重验当前门；只有冻结 target/方向/候选身份真实变化时才进入必要回退。

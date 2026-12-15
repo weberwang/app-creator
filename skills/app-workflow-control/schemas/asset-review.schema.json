@@ -38,7 +38,7 @@
       ]
     },
     "visualStage": {
-      "const": "V4"
+      "const": "ASSETS"
     },
     "candidateId": {
       "type": "string",

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0",
+  "workItemId": "islands-more-work",
+  "caseId": "island-run",
+  "status": "PASS",
+  "scenes": [
+    {
+      "sceneId": "shore",
+      "sourceRef": {"path": "assets/levels/shore.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+      "levels": [
+        {"levelId": "L02", "status": "PASS", "result": "港口任务牌返航后显示 2/2，解锁下一关"},
+        {"levelId": "L03", "status": "PASS", "result": "重入港口后本关进度仍为 3/3"}
+      ]
+    },
+    {
+      "sceneId": "reef",
+      "sourceRef": {"path": "assets/levels/reef.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+      "levels": [
+        {"levelId": "L02", "status": "PASS", "result": "进入礁石区后可采集两个目标并返航"},
+        {"levelId": "L03", "status": "PASS", "result": "进入礁石区后可采集三个目标并返航"}
+      ]
+    }
+  ]
+}

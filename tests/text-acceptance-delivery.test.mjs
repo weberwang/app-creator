@@ -13,7 +13,7 @@ function installed(skillsRoot, file) {
 }
 
 for (const stack of ['cocos', 'phaser', 'threejs']) {
-  test(`${stack} 单栈安装后的 V5 文本门保留目标与样式约束`, async (t) => {
+  test(`${stack} 单栈安装后的 V3 文本门保留目标与样式约束`, async (t) => {
     const project = mkdtempSync(join(tmpdir(), `text-acceptance-${stack}-`));
     // 回收范围只限本测试创建的独占目录，安装不会触及用户项目。
     t.after(() => rmSync(project, { recursive: true, force: true }));
@@ -28,9 +28,9 @@ for (const stack of ['cocos', 'phaser', 'threejs']) {
     const { validateSceneReconstructionContract } = await installed(skillsRoot, `${root}/scene-reconstruction-contract.mjs`);
     const contract = textEffectImageContract();
     const options = stack === 'cocos'
-      ? (await installed(skillsRoot, `${root}/v2-layout-source-test-fixtures.mjs`)).fixtureLayoutSourceOptions({ stage: 'V5' })
-      : { stage: 'V5' };
-    const manifest = { ...effectImageManifest(contract), visualStage: 'V5' };
+      ? (await installed(skillsRoot, `${root}/v2-layout-source-test-fixtures.mjs`)).fixtureLayoutSourceOptions({ stage: 'V3' })
+      : { stage: 'V3' };
+    const manifest = { ...effectImageManifest(contract), visualStage: 'V3' };
     assert.deepEqual(validateSceneReconstructionContract(contract, manifest, options), []);
 
     const runtime = contract.text_decomposition.text_nodes[0].runtime_verification;

@@ -236,23 +236,23 @@ function layout(value, engine) {
     ...(engine === undefined ? {} : { engine }) };
 }
 
-/** 返回适合卡片展示和版本绑定的 V3 数据投影。 */
+/** 返回适合卡片展示和版本绑定的 V2 数据投影。 */
 export function normalizeV3Review(kind, value, engine) {
-  object(value, 'V3 审阅内容');
+  object(value, 'V2 审阅内容');
   if (kind === 'decomposition') return decomposition(value);
   if (kind === 'layout') return layout(value, engine);
-  throw new WorkflowError('V3 审阅类型无效');
+  throw new WorkflowError('V2 审阅类型无效');
 }
 
 /** 校验单次编辑的编号及布局值，再核对编辑后的完整树。 */
 export function normalizeV3Changes(kind, v3, changes) {
   const review = normalizeV3Review(kind, v3, v3?.engine);
   if (changes === undefined) return [];
-  if (!Array.isArray(changes) || changes.length > MAX_NODES) throw new WorkflowError('V3 修改列表无效');
+  if (!Array.isArray(changes) || changes.length > MAX_NODES) throw new WorkflowError('V2 修改列表无效');
   const current = new Map((kind === 'layout' ? review.nodes : review.elements).map((entry) => [entry.id, entry]));
   const seen = new Set();
   const normalized = changes.map((change) => {
-    object(change, 'V3 修改项');
+    object(change, 'V2 修改项');
     const id = uniqueId(change.id, seen, '修改项标识');
     if (!current.has(id)) throw new WorkflowError(`修改项不存在：${id}`);
     if (kind === 'decomposition' && change.action === 'edit') {
@@ -271,11 +271,11 @@ export function normalizeV3Changes(kind, v3, changes) {
     if (kind === 'layout' && change.action === 'layout') {
       return { id, action: 'layout', ...layoutValues(change, review.engine, current.get(id)) };
     }
-    throw new WorkflowError('V3 修改动作无效');
+    throw new WorkflowError('V2 修改动作无效');
   });
   // 留出决定元数据和 JSON 格式化空间，避免正常的收据超过 1 MB。
   if (Buffer.byteLength(JSON.stringify(normalized), 'utf8') > MAX_CHANGE_BYTES) {
-    throw new WorkflowError('V3 修改内容超出允许大小');
+    throw new WorkflowError('V2 修改内容超出允许大小');
   }
   if (kind === 'layout') {
     const replacements = new Map(normalized.map(({ id, action, ...values }) => [id, values]));

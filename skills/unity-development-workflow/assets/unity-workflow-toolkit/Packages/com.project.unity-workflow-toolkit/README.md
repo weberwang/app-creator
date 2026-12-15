@@ -66,7 +66,7 @@ unity command uwt_validate_2d_rigging --project-path D:\Projects\my-game --calle
 
 正式资源不会直接从源目录复制到 `Assets`：管线先写入 `Library/UnityWorkflow/Staging/Images/<transaction-id>/`，检查实际图片格式、尺寸与透明要求，再获取 `Library/UnityWorkflow/Locks/AssetTargets/` 下的确定性跨进程目标锁，最后以同卷无覆盖移动原子落位。锁内会再次检查目标和 `.meta`，因此并行 Unity 实例不能同时创建同一正式路径。失败只清理当前事务创建的暂存文件、正式资源、对应新 `.meta` 和登记记录，不删除 processed 源文件或调用前已存在的目标。
 
-成功报告包含资产 GUID 和从 Unity 重新读取的 TextureImporter 设置。每次成功导入还会在 `Artifacts/AssetRegistry/records/<record-id>.json` 写入一份禁止覆盖的资源登记事实，包含资源 ID、来源版本、实际源路径、批准证据、正式路径、GUID、许可证待确认状态和 Unity 验证状态。并发任务只新增独立记录，不直接修改 `docs/asset-register.yaml`；当前 V3 资源交接由实施包指定的资源登记单写者审查并合并，不必等到项目最终全局集成。Toolkit 不自动合并总表或汇总消费者，消费关系由各场景/显示层拆解与装配合同维护；导入 `PASS` 不代表许可或人工视觉确认已完成。
+成功报告包含资产 GUID 和从 Unity 重新读取的 TextureImporter 设置。每次成功导入还会在 `Artifacts/AssetRegistry/records/<record-id>.json` 写入一份禁止覆盖的资源登记事实，包含资源 ID、来源版本、实际源路径、批准证据、正式路径、GUID、许可证待确认状态和 Unity 验证状态。并发任务只新增独立记录，不直接修改 `docs/asset-register.yaml`；当前 V2 资源交接由实施包指定的资源登记单写者审查并合并，不必等到项目最终全局集成。Toolkit 不自动合并总表或汇总消费者，消费关系由各场景/显示层拆解与装配合同维护；导入 `PASS` 不代表许可或人工视觉确认已完成。
 
 Sprite 任务显式提供 `unityImport.border`，顺序为 `[left, bottom, right, top]`，普通 Sprite 为四零。非零边框同时声明 `nineSlice: { mode: "stretch", reason, sourceSize, border }`；边框一致性、正尺寸中心、实际源图大小及导入后真实 Sprite 均须核对。九宫格仅使用 Single Sprite，小图生产尺寸与目标显示框分别声明；被平台缩放、裁切或改写的结果不能登记通过。
 
@@ -74,7 +74,7 @@ Sprite 任务显式提供 `unityImport.border`，顺序为 `[left, bottom, right
 
 布局测量的 uGUI 坐标是屏幕像素，UI Toolkit 坐标是同一 UIDocument 的逻辑点；均明确左上原点，不混用不同文档或测量空间。每项可声明 `targetRect` 与 `tolerance.maxAbsDelta`。已声明的容差超差为失败，没有容差的节点仅为 `MEASURED`；报告不修改布局或判断图像轮廓、字体墨迹及显示质量。编辑校准仍使用 Inspector、Rect 工具、UI Builder 与 Unity Undo。
 
-V4 机器布局证据设置 `includeComponentSnapshots: true`、`stateId` 和项目内 `evidenceRoot`，每个目标绑定稳定 `referenceId` 与实际参照路径；输出严格位于该证据根内且禁止覆盖。几何单独测量继续使用 `Artifacts/Visual/`。非活动节点保留配置与空写入者，不伪造几何。外部脚本/动画通过 Runtime `LayoutWriterRegistration` 绑定真实 Behaviour 与控制属性；该登记不执行布局，也不能证明不存在未登记写入。完整字段、原尺寸与控制面交接见[布局运行合同](../../../../references/ui-layout-runtime.md)。
+V2 机器布局证据设置 `includeComponentSnapshots: true`、`stateId` 和项目内 `evidenceRoot`，每个目标绑定稳定 `referenceId` 与实际参照路径；输出严格位于该证据根内且禁止覆盖。几何单独测量继续使用 `Artifacts/Visual/`。非活动节点保留配置与空写入者，不伪造几何。外部脚本/动画通过 Runtime `LayoutWriterRegistration` 绑定真实 Behaviour 与控制属性；该登记不执行布局，也不能证明不存在未登记写入。完整字段、原尺寸与控制面交接见[布局运行合同](../../../../references/ui-layout-runtime.md)。
 
 Game View 采集只消费已有的非 Batch Editor PlayMode，要求可用 Game View 与活动场景一致，不切换播放模式或分辨率。工具在帧末采集最终画面，覆盖实际进入该帧的 Overlay、摄像机 UI 和 runtime Panel；不能证明未激活或独立 RenderTexture UI 可见。PNG 与配套 JSON 都落盘后才返回采集 `PASS`，输出不可覆盖；退出、域重载或超时取消请求。原有 `uwt_capture_visual` 仅覆盖摄像机及摄像机空间，不能作为 Overlay UI 的完整证据。采集成功、几何通过与人工显示效果验收分别记录。
 
@@ -97,7 +97,7 @@ unity test .\tests\UnityHost --mode EditMode --report-format junit --output .\Ar
 - uGUI：在全屏 Canvas 下建立直接子节点 `SafeAreaRoot`，挂载 `SafeAreaRectTransform`。HUD、页面和弹窗的关键内容放入该节点；背景、全屏遮罩与装饰保留在节点外。
 - UI Toolkit：在全屏 `UIDocument` 的根元素下建立名为 `SafeAreaRoot` 的直接子元素，并在同一 GameObject 挂载 `SafeAreaVisualElement`。如使用其他名称，在组件中设置 `Safe Area Element Name`。
 - 组件根据 `Screen.safeArea`、屏幕尺寸和 Panel 实际尺寸更新。仅用于主显示器的全屏屏幕 UI；World Space Canvas、RenderTexture 和局部 Panel 应按各自坐标空间单独设计。
-- 不要在嵌套的安全区容器上重复挂载组件。EditMode 的 `SafeAreaLayoutTests` 验证归一化计算；场景 V4 仍需实际检查设备安全区与命中区域。
+- 不要在嵌套的安全区容器上重复挂载组件。EditMode 的 `SafeAreaLayoutTests` 验证归一化计算；场景 V2 仍需实际检查设备安全区与命中区域。
 
 ## TMP 多语言字形图集（用户选择的回退）
 

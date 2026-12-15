@@ -15,7 +15,7 @@
 | `CLIP` | 父级定义需要裁切的边界 | 只将需裁切的内容放入裁切区；须保持完整的文字、预览和提示作为同级内容。 |
 | `REUSE` | 子树作为整体重复实例化或复用 | 将稳定的可复用 UI 单元封装为组件；仅仅使用相同资源不构成复用关系。 |
 
-同组且没有相互位置依赖的元素应作为同级子项，不可为了“看起来更整齐”把一个视觉元素设成另一个的父级。父级必须来自人工确认的功能、状态、交互或布局管理职责，几何包含、视觉距离和元素类型只能帮助检查，不能决定归属。一个节点可以有多个真实职责；不能用笼统的“分组”代替职责说明。
+同组且没有相互位置依赖的元素应作为同级子项，不可为了“看起来更整齐”把一个视觉元素设成另一个的父级。父级必须来自 V1 约定的功能、状态、交互或布局管理职责，几何包含、视觉距离和元素类型只能帮助检查，不能决定归属。一个节点可以有多个真实职责；不能用笼统的“分组”代替职责说明。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#节点树与父容器职责)。
 
@@ -39,9 +39,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#推荐根节点)。
 
-## V3 组织事实
+## V2 组织事实
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v3-组织事实)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2-组织事实)。
 
 | 字段 | 记录内容 |
 | --- | --- |
@@ -56,7 +56,7 @@
 | `visual_overflow` | 可选的 `{reason}`，仅允许有理由的装饰越出普通父框；viewport/safe-area 仍是硬边界。 |
 | `independent_container_reason` | 可选理由；当额外纯结构根可复用明确绘制的 Sprite 底板时，解释为何仍需该结构容器。 |
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v3-组织事实)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2-组织事实)。
 
 `parent_element_id` 表示真实结构与功能父级，`position_reference_id` 只影响停靠几何，两者分别进入确认和节点事实。显式安全区引用须绑定同批唯一实际矩形，即使 inset 为零也须有快照。严格中心策略默认应用于 `center` 对齐；带理由的 reference 偏移和 `member_ids` 整体图文居中按[中心对齐合同](./center-alignment.md)生成。
 
@@ -74,9 +74,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#血条)。
 
-## V2、V3、V4、V5 阶段接入
+## V2–V4 阶段接入
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2v3v4v5-阶段接入)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-hierarchy.md#v2v4-阶段接入)。
 
 ## ThreeJS 适配边界
 

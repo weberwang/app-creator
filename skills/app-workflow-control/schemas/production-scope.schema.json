@@ -4,9 +4,28 @@
   "description": "冻结实际对象、业务状态、必要步骤和开发批次；区域仅在适用时声明。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "scopeId", "projectId", "stack", "objects", "states", "steps", "transitions", "batches"],
+  "required": ["schemaVersion", "batches"],
+  "if": {"required": ["extendsLevelScopeRef"]},
+  "then": {
+    "properties": {
+      "batches": {"items": {"required": ["levelContent"], "properties": {"levelContent": {"properties": {"kind": {"enum": ["scene", "content"]}}}}}}
+    },
+    "if": {"properties": {"batches": {"contains": {"properties": {"levelContent": {"properties": {"kind": {"const": "scene"}}}}}}}},
+    "then": {"propertyNames": {"enum": ["schemaVersion", "extendsLevelScopeRef", "batches", "objects", "regions", "states", "steps", "transitions", "paths", "versionVisual"]}},
+    "else": {"propertyNames": {"enum": ["schemaVersion", "extendsLevelScopeRef", "batches"]}}
+  },
+  "else": {
+    "required": ["scopeId", "projectId", "stack", "objects", "states", "steps", "transitions"],
+    "if": {"properties": {"batches": {"contains": {"required": ["levelContent"]}}}},
+    "then": {"properties": {"batches": {"contains": {"required": ["levelContent"], "properties": {"levelContent": {"properties": {"kind": {"const": "first"}}}}}}}}
+  },
   "properties": {
     "schemaVersion": {"const": "1.0"},
+    "extendsLevelScopeRef": {
+      "description": "引用上一份完整冻结范围或扩关文件，仅追加后续关卡批次。新增独立场景时可追加对象和行为，沿用数据时只加批次。",
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+    },
     "scopeId": {"$ref": "#/$defs/text"},
     "projectId": {"$ref": "#/$defs/text"},
     "stack": {"$ref": "#/$defs/text"},
@@ -41,17 +60,33 @@
     "step": {"type": "object", "additionalProperties": false, "required": ["stepId", "objectIds", "stateIds", "precondition", "action", "expectedResult", "caseId"], "properties": {"stepId": {"$ref": "#/$defs/text"}, "objectIds": {"$ref": "#/$defs/ids"}, "stateIds": {"$ref": "#/$defs/ids"}, "precondition": {"$ref": "#/$defs/text"}, "action": {"$ref": "#/$defs/text"}, "expectedResult": {"$ref": "#/$defs/text"}, "caseId": {"$ref": "#/$defs/text"}}},
     "transition": {"type": "object", "additionalProperties": false, "required": ["transitionId", "fromStateId", "toStateId", "trigger", "expectedResult", "caseId"], "properties": {"transitionId": {"$ref": "#/$defs/text"}, "fromStateId": {"$ref": "#/$defs/text"}, "toStateId": {"$ref": "#/$defs/text"}, "trigger": {"$ref": "#/$defs/text"}, "expectedResult": {"$ref": "#/$defs/text"}, "caseId": {"$ref": "#/$defs/text"}}},
     "path": {"type": "object", "additionalProperties": false, "required": ["pathId", "stepIds", "caseId"], "properties": {"pathId": {"$ref": "#/$defs/text"}, "stepIds": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}, "caseId": {"$ref": "#/$defs/text"}}},
+    "editor": {
+      "description": "仅建立装配能力或改变制作方式时指定。配置和程序生成默认直接编辑数据，独立场景与混合装配默认复用引擎编辑器。",
+      "type": "object", "additionalProperties": false, "required": ["kind", "reason"],
+      "properties": {
+        "kind": {"enum": ["none", "engine", "existing", "extension", "custom"]},
+        "reason": {"$ref": "#/$defs/text"},
+        "entryPath": {"$ref": "#/$defs/text"}
+      },
+      "if": {"properties": {"kind": {"enum": ["extension", "custom"]}}},
+      "then": {"required": ["entryPath"]}, "else": {"not": {"required": ["entryPath"]}}
+    },
     "levelContent": {
-      "description": "闯关游戏的首批、纯数据扩关或场景增量，关联已有的实际验收用例。",
+      "description": "整版先制作一个首关。多个 first 场景共用同一编号，全部完成 V4 人工验收后才能制作后续 scene 或 content。",
       "type": "object", "additionalProperties": false, "required": ["kind", "mode", "caseId", "levelIds"],
       "properties": {
         "kind": {"enum": ["first", "content", "scene"]},
         "mode": {"enum": ["configured", "generated", "bespoke", "mixed"]},
         "caseId": {"$ref": "#/$defs/text"},
+        "editor": {"$ref": "#/$defs/editor"},
         "levelIds": {"$ref": "#/$defs/ids"}
       },
-      "if": {"properties": {"kind": {"const": "content"}}},
-      "then": {"properties": {"mode": {"not": {"const": "bespoke"}}}}
+      "if": {"properties": {"kind": {"const": "first"}}},
+      "then": {"properties": {"levelIds": {"maxItems": 1}}},
+      "else": {
+        "if": {"properties": {"kind": {"const": "content"}}},
+        "then": {"not": {"required": ["editor"]}, "properties": {"mode": {"not": {"const": "bespoke"}}}}
+      }
     },
     "batch": {
       "type": "object", "additionalProperties": false, "required": ["batchId", "objectIds", "stepIds", "transitionIds"],
@@ -63,7 +98,10 @@
       },
       "if": {"required": ["levelContent"]},
       "then": {
-        "properties": {"objectIds": {"maxItems": 1}},
+        "allOf": [{
+          "if": {"properties": {"levelContent": {"properties": {"kind": {"enum": ["first", "scene"]}}}}},
+          "then": {"properties": {"objectIds": {"maxItems": 1}}}
+        }],
         "if": {"properties": {"levelContent": {"properties": {"kind": {"enum": ["scene", "content"]}}}}},
         "then": {"required": ["dependsOn"], "properties": {"dependsOn": {"$ref": "#/$defs/ids"}}}
       }

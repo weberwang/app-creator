@@ -54,8 +54,11 @@ export const STAGE_LABELS = Object.freeze({
   'cross-module-integration': '跨模块集成', 'global-integration-validation': '模块集成与整体验收', release: '接入平台',
 });
 /** 视觉阶段按用户可见交付顺序推进。 */
-export const VISUAL_STAGES = Object.freeze(['V1', 'V2', 'V3', 'V4', 'V5']);
+export const VISUAL_STAGES = Object.freeze(['V1', 'V2', 'V3', 'V4']);
 /** 类型到领域类别映射，供技术报告区分游戏与应用验收。 */
 export function workCategory(type) {
   return type === 'PAGE' ? 'app' : ['SCENE', 'DISPLAY_LAYER'].includes(type) ? 'game' : 'project';
 }
+
+/** 专用原生工件的失效顺序，布局与资产只是 V2 内的两种资料，不是可推进的阶段。 */
+export const NATIVE_ARTIFACT_ORDER = Object.freeze(['V1', 'V2', 'LAYOUT', 'ASSETS', 'V3']);

@@ -1,6 +1,6 @@
 # Blender MCP 生产级建模流程
 
-模型来源按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定，选用 Blender MCP 直接建模时执行本流程。Cocos Creator 负责真实资源导入核验和工作项要求的运行接入。沿用同一个 Work Item、资源 ID、Implementation Package 和 V1-V5 阶段。角色边界和交接字段见[模型交接](./model-handoff.md)，阶段与登记规则见[工作流接入](./workflow-integration.md)。
+模型来源按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定，选用 Blender MCP 直接建模时执行本流程。Cocos Creator 负责真实资源导入核验和工作项要求的运行接入。沿用同一个 Work Item、资源 ID、Implementation Package 和 V1–V4 阶段。角色边界和交接字段见[模型交接](./model-handoff.md)，阶段与登记规则见[工作流接入](./workflow-integration.md)。
 
 ## 执行前发现
 
@@ -25,7 +25,7 @@
 
 结构、轮廓、拓扑、UV、LOD、碰撞和导出回读按[公共建模生产](../../app-domain-toolkit/references/modeling-production.md#生产流程)执行，保留实际模型和版本证据。
 
-建模方提交导出回读；Cocos 资产接入负责人按实时 Creator MCP Schema 导入、刷新并回读 AssetDB 资源、类型、UUID 与实际子资源。V4 回传资源级结果，V5 记录正式消费；详细证据边界见[工作流接入](./workflow-integration.md)。
+建模方提交导出回读；Cocos 资产接入负责人按实时 Creator MCP Schema 导入、刷新并回读 AssetDB 资源、类型、UUID 与实际子资源。V2 回传资源级结果，V3 记录正式消费；详细证据边界见[工作流接入](./workflow-integration.md)。
 
 高模、重拓扑、额外 UV 集、多个 LOD、高低模烘焙和碰撞代理按资产需求决定；不适用时记明原因，不虚造工件。任何导入格式或引擎侧设置均依据目标 Creator 项目实时可用能力与读回结果，不预设 Unity Importer 或其他引擎设置。
 

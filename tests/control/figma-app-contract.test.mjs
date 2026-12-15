@@ -239,19 +239,19 @@ test('默认使用效果图，其他路线须明确来源指令与适用范围',
   assert.equal(loadWork(f.repo, selected.metadata.workItemPath).visual.designSource.scope, '单页设计');
 });
 
-test('已确认效果图且授权忠实重建可进入 V3，预览无需第二次人工选稿', (t) => {
+test('已确认效果图且授权忠实重建可进入 LAYOUT，预览无需第二次人工选稿', (t) => {
   const f = fixture(t); const preview = write(f.repo, 'rebuilt-preview.png', encodePngRgba(2, 2, Buffer.alloc(16, 9)));
   const snapshot = structuredClone(f.snapshot); snapshot.previewRef = preview;
   f.doc.figmaDesignRef = snapshotRef(f, snapshot);
   Object.assign(f.doc, { schemaVersion: '1.0', workItemId: f.work.workItemId, projectId: f.work.projectId, stack: f.work.stack,
-    workItemType: f.work.workItemType, visualStageModel: 'function-first-v1', visualStage: 'V2', objectId: f.work.visual.objectId, candidateId: f.work.visual.candidateId });
+    workItemType: f.work.workItemType, visualStageModel: 'module-four-phase-v1', visualStage: 'V2', objectId: f.work.visual.objectId, candidateId: f.work.visual.candidateId });
   f.work.visual.domainEvidenceRef = write(f.repo, 'v2-domain.json', f.doc);
   const review = JSON.parse(readFileSync(join(f.repo, f.work.visual.reviews.V2.path), 'utf8'));
   assert.equal(review.figmaDesignRef, undefined);
   assert.notEqual(snapshot.previewRef.path, f.doc.referenceTarget.path);
   assert.doesNotThrow(() => assertVisualReview(f.repo, f.work, 'V2'));
   assert.equal(review.qualityChecks, undefined);
-  assert.equal(f.work.visual.reviews.V5, undefined);
+  assert.equal(f.work.visual.reviews.V3, undefined);
   const changed = write(f.repo, 'different-target.png', encodePngRgba(2, 2, Buffer.alloc(16, 10)));
   const changedDoc = { ...f.doc, referenceTarget: changed };
   assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V2', changedDoc), /未绑定源效果图/);
@@ -365,50 +365,50 @@ test('原始导出与节点声明不符被阻止，截图不替代实际可编�
   assert.throws(() => readFigmaSnapshot(f.repo, snapshotRef(f, snapshot)), /节点、变量/);
 });
 
-test('已选Figma稿直接形成V3交接，无需独立拆解和布局批准', (t) => {
-  const f = fixture(t, 'expo', 'V3');
+test('已选Figma稿直接形成LAYOUT交接，无需独立拆解和布局批准', (t) => {
+  const f = fixture(t, 'expo', 'LAYOUT');
   const layout = { nodes: [{ id: 'screen', parentId: null, x: 0, y: 0, width: 390, height: 844 }, { id: 'title', parentId: 'screen', x: 16, y: 32, width: 240, height: 48 }] };
   f.doc.layoutSpecRef = write(f.repo, 'native-layout.json', layout);
   attachFigmaAppFixture(f.repo, f.work, f.doc);
-  assert.equal(f.work.visual.reviews.V3Decomposition, undefined); assert.equal(f.work.visual.reviews.V3Layout, undefined);
-  assert.doesNotThrow(() => validateFigmaAppStage(f.repo, f.work, 'V3', f.doc));
+  assert.equal(f.work.visual.reviews.LAYOUTDecomposition, undefined); assert.equal(f.work.visual.reviews.LAYOUTLayout, undefined);
+  assert.doesNotThrow(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', f.doc));
   const handoff = JSON.parse(readFileSync(join(f.repo, f.doc.figmaHandoffRef.path), 'utf8')); handoff.mappings.pop();
   f.doc.figmaHandoffRef = write(f.repo, 'missing-native-node.json', handoff);
-  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V3', f.doc), /原生布局节点交接/);
+  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', f.doc), /原生布局节点交接/);
 });
 
 test('Expo交接须保留源节点字体和组件形态，几何相同也不能只换色或用默认字形', (t) => {
-  const f = fixture(t, 'expo', 'V3');
+  const f = fixture(t, 'expo', 'LAYOUT');
   f.doc.layoutSpecRef = write(f.repo, 'native-layout.json', { nodes: [{ id: 'screen', parentId: null, x: 0, y: 0, width: 390, height: 844 }, { id: 'title', parentId: 'screen', x: 16, y: 32, width: 240, height: 48 }] });
   attachFigmaAppFixture(f.repo, f.work, f.doc);
   const handoff = JSON.parse(readFileSync(join(f.repo, f.doc.figmaHandoffRef.path), 'utf8'));
   handoff.mappings.find((item) => item.designItemId === 'title').nativeStyle.typography.size = 12;
   f.doc.figmaHandoffRef = write(f.repo, 'old-default-style.json', handoff);
-  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V3', f.doc), /字体、颜色或形态/);
+  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', f.doc), /字体、颜色或形态/);
 });
 
 test('Figma节点的尺寸和字体必须进入原生规格，旧页面规格不能只换节点ID', (t) => {
-  const f = fixture(t, 'flutter', 'V3'); f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', '合成布局规格');
+  const f = fixture(t, 'flutter', 'LAYOUT'); f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', '合成布局规格');
   attachFlutterDesignFixture(f.repo, f.work, f.doc); attachFigmaAppFixture(f.repo, f.work, f.doc);
-  delete f.work.visual.reviews.V3Decomposition; delete f.work.visual.reviews.V3Layout;
-  assert.doesNotThrow(() => validateFigmaAppStage(f.repo, f.work, 'V3', f.doc));
+  delete f.work.visual.reviews.LAYOUTDecomposition; delete f.work.visual.reviews.LAYOUTLayout;
+  assert.doesNotThrow(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', f.doc));
   for (const property of ['size', 'typography']) {
     const snapshot = structuredClone(f.snapshot);
     if (property === 'size') snapshot.nodes[1].width = 300;
     else snapshot.nodes[1].font.size = 30;
     f.doc.figmaDesignRef = snapshotRef(f, snapshot);
     attachFigmaAppFixture(f.repo, f.work, f.doc);
-    assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V3', f.doc), property === 'size' ? /heading.*(?:size|目标区域)/ : /heading\.typography.*不一致/);
+    assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', f.doc), property === 'size' ? /heading.*(?:size|目标区域)/ : /heading\.typography.*不一致/);
   }
 });
 
 test('Figma中仍有未映射的可见元素时不能只交付一个旧标题', (t) => {
-  const f = fixture(t, 'flutter', 'V3'); f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', '合成布局规格');
+  const f = fixture(t, 'flutter', 'LAYOUT'); f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', '合成布局规格');
   attachFlutterDesignFixture(f.repo, f.work, f.doc);
   const snapshot = structuredClone(f.snapshot); snapshot.nodes.push({ id: '1:3', type: 'VECTOR', name: '必要功能图标', parentId: '1:1', x: 16, y: 100, width: 24, height: 24, vectorPaths: [{ data: 'M0 0L24 24' }] });
   f.doc.figmaDesignRef = snapshotRef(f, snapshot);
   attachFigmaAppFixture(f.repo, f.work, f.doc);
-  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V3', f.doc), /可见元素 1:3.*覆盖/);
+  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', f.doc), /可见元素 1:3.*覆盖/);
 });
 
 test('机器结构成功不能代替V2人工选择，样本范围不能提升为整页', (t) => {
@@ -560,7 +560,7 @@ test('仅设计提案沿现有控制器V2交付，不预建工程且不能进入
   write(f.repo, path, work);
   await advanceVisual({ repo: f.repo, workItem: path, to: 'V2' });
   work = loadWork(f.repo, path); work.visual.candidateId = 'direction-a';
-  const doc = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: 'flutter', workItemType: 'PAGE', visualStageModel: 'function-first-v1', visualStage: 'V2', objectId: work.visual.objectId, candidateId: 'direction-a', referenceTarget: f.doc.referenceTarget };
+  const doc = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: 'flutter', workItemType: 'PAGE', visualStageModel: 'module-four-phase-v1', visualStage: 'V2', objectId: work.visual.objectId, candidateId: 'direction-a', referenceTarget: f.doc.referenceTarget };
   attachFigmaAppFixture(f.repo, work, doc, { designOnly: true });
   const proposalFixture = { ...f, work, doc, snapshot: JSON.parse(readFileSync(join(f.repo, doc.figmaDesignRef.path), 'utf8')) };
   work.globalVisualBaselineRef = write(f.repo, 'proposal-baseline.json', baseline(proposalFixture));
@@ -568,7 +568,7 @@ test('仅设计提案沿现有控制器V2交付，不预建工程且不能进入
   assert.equal(work.implementationPackageRef, null); assert.equal(work.visual.functionBaselineRef, undefined);
   const next = inspectWork(f.repo, work, { strict: true }).next.join(' ');
   assert.match(next, /transition --to COMPLETE/);
-  assert.doesNotMatch(next, /visual-stage --to V3|IMPLEMENTING/);
+  assert.doesNotMatch(next, /visual-stage --to LAYOUT|IMPLEMENTING/);
   await assert.rejects(advanceVisual({ repo: f.repo, workItem: path, to: 'V3' }), /设计提案/);
   await assert.rejects(transitionWork({ repo: f.repo, workItem: path, to: 'REVIEW', args: {} }).then(() => transitionWork({ repo: f.repo, workItem: path, to: 'IMPLEMENTING', args: {} })), /F2|提案/);
   await transitionWork({ repo: f.repo, workItem: path, to: 'COMPLETE', args: {} });

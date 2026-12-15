@@ -66,7 +66,7 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   await put(repo, architecturePath, '接口与状态，更新边界及所有权');
   const replacement = await approve(3, callStage3ReviewTool, { architecturePath });
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: replacement.decisionRef });
-  await commitWorkshopReset(repo, workItem, planWorkshopReset(repo, workItem, original, 'scene-production', '重审模块'));
+  await commitWorkshopReset(repo, workItem, planWorkshopReset(repo, workItem, original, 'V1', '重审模块'));
   const stale = loadWork(repo, workItem);
   assert.match(inspectWork(repo, stale).blocking.join(' '), /rebind-upstream/);
   await assert.rejects(rebindUpstream({ ...input, finalIntegration: workPath }), /仅适用于/);

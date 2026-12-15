@@ -46,7 +46,7 @@ function fixture(t, uiSystem) {
   }
   const plan = deriveUiLayoutPlan(source);
   const planRef = save('review/layout.json', plan);
-  target.reviews.V3Layout = save('review/layout-review.json', { layoutSpecRef: planRef });
+  target.reviews.LAYOUTLayout = save('review/layout-review.json', { layoutSpecRef: planRef });
   const node = plan.nodes[0];
   const actualRect = { ...node.targetBounds };
   const driver = uiSystem === 'UGUI' ? 'RECT_TRANSFORM' : 'UITOOLKIT_LAYOUT';
@@ -74,7 +74,7 @@ function fixture(t, uiSystem) {
       referenceId: 'safe-area', referencePath: 'safe-area', parentRect: plan.roots['safe-area'], referenceRect: plan.roots['safe-area'],
       actualRect, targetRect: null, tolerance: null, delta: null, status: 'PASS', componentSnapshot: snapshot }] };
   const placement = { assetId: 'picture', outputRef: image, componentPath, ...(uiSystem === 'UI_TOOLKIT' ? { importMetadataRef: meta } : {}) };
-  const capture = { schemaVersion: 'visual-image-integration/1.0', ...identity, visualStage: 'V4',
+  const capture = { schemaVersion: 'visual-image-integration/1.0', ...identity, visualStage: 'ASSETS',
     measurementSource: 'runtime-component', screenshotRef: screenshot, runId: report.runId,
     nativeLayoutRef: save(report.outputPath, report), formalIntegration: { entryRef,
       rootComponentPath: uiSystem === 'UGUI' ? 'Canvas' : 'Canvas/SafeArea/Panel', images: [placement] } };
@@ -88,38 +88,38 @@ function fixture(t, uiSystem) {
   }
   let integrationRef = bind();
   /** 使用当前冻结证据运行指定视觉阶段检查。 */
-  function check(stage = 'V4') {
+  function check(stage = 'ASSETS') {
     return readUnityImagePlacements(repo, work, target, stage, review, integrationRef, identity, screenshot);
   }
   /** 在工作项当前证据目录模拟一份独立运行布局采集。 */
-  function bindV5(current) {
+  function bindV3(current) {
     const path = `${work.evidenceRoot}/layout.json`;
     const reference = save(path, { ...current, outputPath: path });
-    work.evidenceRef = save('evidence/manifest.json', { workItemId: work.workItemId, stack: work.stack, visualStage: 'V5',
+    work.evidenceRef = save('evidence/manifest.json', { workItemId: work.workItemId, stack: work.stack, visualStage: 'V3',
       items: [{ category: 'runtime-layout', targetId: target.targetId, status: 'PASS', path: reference.path }] });
   }
-  return { repo, save, work, target, screenshot, identity, image, plan, report, capture, placement, review, check, bindV5,
+  return { repo, save, work, target, screenshot, identity, image, plan, report, capture, placement, review, check, bindV3,
     rebind(options) { integrationRef = bind(options); }, get integrationRef() { return integrationRef; } };
 }
 
 for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
-  test(`${uiSystem} 图片验收绑定正式组件，V5 使用独立批次复验`, (t) => {
+  test(`${uiSystem} 图片验收绑定正式组件，V3 使用独立批次复验`, (t) => {
     const f = fixture(t, uiSystem);
     assert.equal(f.check()[0].assetId, 'picture');
-    f.bindV5({ ...f.report, runId: 'runtime' });
-    assert.equal(f.check('V5')[0].assetId, 'picture');
-    f.bindV5({ ...f.report, runId: 'trial' });
-    assert.throws(() => f.check('V5'), /复用|批次/);
+    f.bindV3({ ...f.report, runId: 'runtime' });
+    assert.equal(f.check('V3')[0].assetId, 'picture');
+    f.bindV3({ ...f.report, runId: 'trial' });
+    assert.throws(() => f.check('V3'), /复用|批次/);
     const current = structuredClone(f.report);
     current.runId = 'runtime';
     current.measurements[0].componentSnapshot.active = false;
-    f.bindV5(current);
-    assert.throws(() => f.check('V5'), /活动|布局采集/);
+    f.bindV3(current);
+    assert.throws(() => f.check('V3'), /活动|布局采集/);
     if (uiSystem === 'UGUI') {
       current.measurements[0].componentSnapshot.active = true;
       current.measurements[0].componentSnapshot.image.localId = '2';
-      f.bindV5(current);
-      assert.throws(() => f.check('V5'), /Sprite 子资源/);
+      f.bindV3(current);
+      assert.throws(() => f.check('V3'), /Sprite 子资源/);
     }
   });
 
@@ -172,8 +172,8 @@ test('Unity 图文联合决议和 UI Toolkit 宿主必须绑定同一原生目�
   const current = structuredClone(f.report);
   current.runId = 'runtime';
   current.measurements[0].objectPath = 'Canvas/OtherDocument';
-  f.bindV5(current);
-  assert.throws(() => f.check('V5'), /UIDocument/);
+  f.bindV3(current);
+  assert.throws(() => f.check('V3'), /UIDocument/);
 });
 
 for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
@@ -184,12 +184,12 @@ for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
     const source = save('Assets/source.png', '真实生图成品');
     const raw = save('evidence/generated.png', '生成原图');
     const userMessageRef = 'chat:thread/message:review';
-    target.reviews.V4 = save('review/review.json', { schemaVersion: '1.0', ...identity, objectId: target.sceneId,
-      stage: 'V4', purpose: 'imported-assets', decision: 'APPROVED', userMessageRef,
+    target.reviews.ASSETS = save('review/review.json', { schemaVersion: '1.0', ...identity, objectId: target.sceneId,
+      stage: 'ASSETS', purpose: 'imported-assets', decision: 'APPROVED', userMessageRef,
       targetRef: screenshot.path, targetSha256: screenshot.sha256 });
     const consent = { schemaVersion: '1.0', stack: 'unity', workItemId: work.workItemId, targetId: target.targetId,
-      candidateId: target.candidateId, reviewRef: target.reviews.V4, decision: 'APPROVED',
-      scope: 'verify-v4-original-prompts', userMessageRef: 'chat:thread/message:rule' };
+      candidateId: target.candidateId, reviewRef: target.reviews.ASSETS, decision: 'APPROVED',
+      scope: 'verify-asset-original-prompts', userMessageRef: 'chat:thread/message:rule' };
     const prompt = '按已确认参考制作实际背景';
     const receipt = { assetId: 'picture', candidateId: target.candidateId, tool: 'image_gen', prompt,
       actualReferenceInputs: [target.referenceTarget], rawOutput: raw };
@@ -197,13 +197,13 @@ for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
       region: { id: 'backdrop' }, runtimePath: image.path, prompt, rawOutput: raw,
       actualReferenceInputs: [target.referenceTarget], receiptRefs: [save('review/receipt.json', receipt)] };
     const acceptedAsset = { assetId: 'picture', source, runtime: image, receiptRefs: generation.receiptRefs };
-    const readback = { schemaVersion: 'visual-image-readback/1.0', ...identity, visualStage: 'V4',
+    const readback = { schemaVersion: 'visual-image-readback/1.0', ...identity, visualStage: 'ASSETS',
       measurementSource: 'runtime-component', screenshotRef: screenshot, formalIntegrationRef: f.integrationRef,
       assets: [{ assetId: 'picture', source, runtime: image, componentPath: placement.componentPath }] };
-    const decision = { schemaVersion: 'visual-prompt-acceptance/1.0', ...identity, reviewRef: target.reviews.V4,
+    const decision = { schemaVersion: 'visual-prompt-acceptance/1.0', ...identity, reviewRef: target.reviews.ASSETS,
       acceptedScreenshot: screenshot, userMessageRef, ruleApprovalRef: save('review/consent.json', consent),
       runtimeReadbackRef: save('review/readback.json', readback), assets: [acceptedAsset] };
-    const record = { ...review, schemaVersion: '1.0', visualStage: 'V4', stack: work.stack, workItemId: work.workItemId,
+    const record = { ...review, schemaVersion: '1.0', visualStage: 'ASSETS', stack: work.stack, workItemId: work.workItemId,
       candidateId: target.candidateId, technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef,
       assets: [{ assetId: 'picture', assetType: 'image', sourceKind: 'ai-generated', sourceRef: source.path,
         output: image.path, visualReviewScope: 'combined-runtime-trial', designItemIds: ['backdrop'] }] };
@@ -217,7 +217,8 @@ for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
       target.assetReviewRef = save('review/assets.json', record);
     }
     bind();
-    const approvals = () => loadHistoricalPromptApprovals(repo, work, target, null, 'V4');
+    /** 每次从当前目标加载历史授权，防止缓存掩盖被替换的证据。 */
+    const approvals = () => loadHistoricalPromptApprovals(repo, work, target, null, 'ASSETS');
     assert.equal(approvals().get('picture').sourceFile, source.path);
     generation.prompt = '被改写的提示词';
     bind();

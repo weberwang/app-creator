@@ -6,7 +6,7 @@ import test from 'node:test';
 const clientScript = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
 
 /** 构造可控的消息宿主并执行正式内嵌视图脚本。 */
-async function createInlineView(rawRequest) {
+async function createInlineView(rawRequest, fetch) {
   const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-inline-review.js', import.meta.url), 'utf8');
   const events = new Map();
   const elements = [];
@@ -19,9 +19,12 @@ async function createInlineView(rawRequest) {
       setAttribute(name, value) { this.attributes.set(name, value); },
       removeAttribute(name) { this.attributes.delete(name); delete this[name]; },
       append(...items) { this.children.push(...items); },
+      before(sibling) { this.previousSibling = sibling; },
+      focus() { this.focused = true; },
+      scrollIntoView() { this.revealed = true; },
       addEventListener(name, fn) { handlers.set(name, fn); },
       remove() { this.removed = true; },
-      dispatch(name) { handlers.get(name)?.(); },
+      dispatch(name, event) { return handlers.get(name)?.(event); },
     };
     if (tag === 'iframe') node.contentWindow = { postMessage(message) { messages.push(message); } };
     elements.push(node);
@@ -38,17 +41,27 @@ async function createInlineView(rawRequest) {
     clearTimeout,
   };
   const document = { createElement: element };
-  const context = createContext({ window, document, URL });
+  const context = createContext({ window, document, URL, fetch });
+  const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
+  runInContext(await readFile(new URL('workshop-review-shell.js', assets), 'utf8'), context);
+  if (fetch) {
+    window.location = new URL('http://127.0.0.1:8888/');
+    runInContext(await readFile(new URL('workshop-orca-review.js', assets), 'utf8'), context);
+  }
   runInContext(clientScript, context);
   runInContext(script, context);
   let closes = 0;
   const view = window.mountWorkshopInlineReview({ root, rawRequest, onClose() { closes += 1; } });
   const [panel, back] = elements;
+  /** 重新进入旧草稿时，当前沙箱可能早于其他隐藏草稿创建。 */
+  function currentFrame() {
+    return elements.findLast((node) => node.tag === 'iframe' && !node.hidden && !node.removed) || elements.at(-1);
+  }
   /** 模拟当前卡片消息并等待宿主桥完成异步响应。 */
-  async function send(data, source = elements.at(-1).contentWindow) {
+  async function send(data, source = currentFrame().contentWindow) {
     await events.get('message')({ source, data: { jsonrpc: '2.0', ...data } });
   }
-  return { root, panel, back, get frame() { return elements.at(-1); }, messages, view, send, closes: () => closes };
+  return { root, panel, back, window, find: (name) => elements.find((node) => node.className === name), get frame() { return currentFrame(); }, messages, view, send, closes: () => closes };
 }
 
 /** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
@@ -102,8 +115,8 @@ test('子会话未执行时同代草图原地换证一次，重连保留窗口�
 
 test('所有内嵌视图共用自动换证，保留窗口并将原有表单请求绑定至新会话', async () => {
   for (const name of ['submit_stage1_concept_review', 'submit_stage2_review', 'submit_stage3_review',
-    'submit_stage4_style_review', 'submit_stage4_app_style_review', 'read_v1_entity_panel', 'submit_v2_sketch_review',
-    'read_stage5_review_model', 'read_stage5_review_media', 'read_v4_animation_frame', 'save_workshop_review_tab',
+    'submit_stage4_style_review', 'submit_stage4_app_style_review', 'read_v1_entity_panel', 'submit_production_sketch_review',
+    'read_stage5_review_model', 'read_stage5_review_media', 'read_production_animation_frame', 'save_workshop_review_tab',
     'preview_game_balance', 'prepare_workshop_continuation']) {
     const calls = [];
     const ui = await createInlineView(async (_, input) => {
@@ -307,4 +320,179 @@ test('子卡仅可打开公开参考链接', async () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'ui/open-link');
   assert.equal(calls[0].params.url, 'https://example.com/reference');
+});
+
+test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期确认不触发写入', async () => {
+  const ui = await createInlineView(() => assert.fail('本地重置不应调用任何工具'));
+  ui.view.prepare({ back: '返回工作项概览', location: '模块制作 · 商店 · V4' });
+  ui.view.open(sketch('old'), 'review');
+  const original = ui.frame;
+  const reset = ui.find('workshop-reset-draft');
+  const preview = ui.find('workshop-draft-check');
+  const confirm = ui.find('workshop-confirm-draft');
+  const cancel = preview.children[1];
+  assert.equal(reset.hidden, true);
+  assert.equal(ui.back.textContent, '返回工作项概览');
+  assert.equal(ui.find('workshop-review-location').textContent, '模块制作 · 商店 · V4');
+  assert.equal(ui.find('workshop-review-bar').revealed, true);
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send({ method: 'ui/notifications/workshop-editing' });
+  assert.equal(reset.hidden, false);
+  await reset.dispatch('click');
+  assert.equal(preview.hidden, false);
+  assert.equal(cancel.focused, true);
+  await preview.dispatch('keydown', { key: 'Escape' });
+  await confirm.dispatch('click');
+  assert.equal(ui.frame, original);
+  await reset.dispatch('click');
+  await confirm.dispatch('click');
+  assert.equal(original.removed, true);
+  assert.notEqual(ui.frame, original);
+  assert.equal(ui.frame.srcdoc, original.srcdoc);
+  assert.equal(preview.hidden, true);
+  assert.equal(reset.hidden, true);
+  assert.equal(ui.back.textContent, '返回工作项概览');
+  await ui.send({ id: 10, method: 'tools/call', params: { name: 'submit_stage5_review' } }, original.contentWindow);
+  assert.equal(ui.messages.length, 1);
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send({ method: 'ui/notifications/workshop-editing' });
+  await reset.dispatch('click');
+  ui.back.dispatch('click');
+  const draft = ui.frame;
+  await confirm.dispatch('click');
+  assert.equal(ui.frame, draft);
+  assert.equal(ui.closes(), 1);
+  assert.equal(ui.root.hidden, false);
+  ui.view.open(sketch('old'), 'review');
+  assert.equal(ui.frame, draft);
+  assert.equal(preview.hidden, true);
+  assert.equal(ui.back.textContent, '返回阶段详情');
+});
+
+test('已发出写入的草稿不能依据初始快照清空或绕过回执', async () => {
+  let resolve;
+  const ui = await createInlineView(() => new Promise((done) => { resolve = done; }));
+  ui.view.open(sketch('current'), 'review');
+  const before = ui.frame;
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send({ method: 'ui/notifications/workshop-editing' });
+  const reset = ui.find('workshop-reset-draft');
+  reset.dispatch('click');
+  const request = ui.send({ id: 1, method: 'tools/call', params: { name: 'submit_stage2_review', arguments: {} } });
+  assert.equal(reset.hidden, true);
+  assert.equal(ui.view.leave(), false);
+  await ui.find('workshop-confirm-draft').dispatch('click');
+  assert.equal(ui.frame, before);
+  resolve({ structuredContent: { decision: 'APPROVED' } });
+  await request;
+  assert.equal(reset.hidden, true);
+  assert.equal(ui.view.leave(), true);
+  assert.equal(before.removed, true);
+});
+
+test('本机总览只把同源会话装入共用沙箱，换稿和外部地址不得复用传输能力', async () => {
+  const requests = [];
+  const ui = await createInlineView(() => assert.fail('本机子卡不能转给总览的工具范围'), async (url, options) => {
+    requests.push({ url: url.href, options });
+    assert.equal(options.redirect, 'error');
+    if (url.pathname.endsWith('/frame')) return { ok: true, text: async () => '<p>本机预览</p>' };
+    const call = JSON.parse(options.body);
+    const data = call.method === 'snapshot' ? { snapshot: { reviewVersion: 'p1', token: 'abc', decision: 'PENDING' } }
+      : { structuredContent: { title: '已读取' } };
+    return { ok: true, json: async () => data };
+  });
+  const path = '/' + 'a'.repeat(64) + '/';
+  const data = { embedded: true, editorSession: 'b'.repeat(64) };
+  /** 模拟本机总览收到的受限打开响应。 */
+  const open = (url) => ui.window.openWorkshopOrcaReview(async () => ({ ...data, url }),
+    { reviewId: 'design', workItemPath: 'work.json' }, {}, () => true, ui.view);
+  for (const origin of ['http://127.0.0.1:9999', 'https://example.org', 'http://u:p@127.0.0.1:8888']) {
+    await assert.rejects(open(origin + path), /地址无效/u);
+  }
+  assert.equal(requests.length, 0);
+  await open(ui.window.location.origin + path);
+  const frame = ui.frame;
+  assert.equal(frame.srcdoc, '<p>本机预览</p>');
+  assert.equal(frame.attributes.get('sandbox'), 'allow-scripts allow-downloads');
+  await ui.send({ id: 1, method: 'ui/initialize' });
+  assert.equal(ui.messages.at(-1).result.hostInfo.name, 'App 制作工坊');
+  await ui.send({ method: 'ui/notifications/initialized' });
+  assert.equal(JSON.stringify(ui.messages).includes(path), false);
+  await ui.send({ id: 2, method: 'tools/call', params: { name: 'read_stage5_review_image', arguments: { token: 'abc' } } });
+  assert.equal(requests.at(-1).url, ui.window.location.origin + path + 'rpc');
+  assert.equal(JSON.parse(requests.at(-1).options.body).params.name, 'read_stage5_review_image');
+  assert.equal(ui.messages.at(-1).result.structuredContent.title, '已读取');
+  ui.back.dispatch('click');
+  assert.equal(ui.root.hidden, false);
+});
+
+test('同一编辑器换稿或返回已决定结果时也必须释放原草稿', async () => {
+  const ui = await createInlineView(() => assert.fail('不得提交'));
+  for (const revised of [sketch('same', 'r2'), { ...sketch('same'), snapshot: { ...sketch('same').snapshot, decision: 'APPROVED' } }]) {
+    ui.view.open(sketch('same'), 'same');
+    const original = ui.frame;
+    await ui.send({ method: 'ui/notifications/initialized' });
+    ui.view.leave();
+    ui.view.open(revised, 'same');
+    assert.notEqual(ui.frame, original);
+    assert.equal(original.removed, true);
+    ui.view.leave();
+  }
+});
+
+test('计算数值和选择参考仍可重置，已保存的模型或已确认的审阅不能清空', async () => {
+  const calls = [];
+  const ui = await createInlineView(async (_method, params) => {
+    calls.push(params.arguments.name);
+    return { structuredContent: {} };
+  });
+  const reset = ui.find('workshop-reset-draft');
+  let id = 0;
+  /** 模拟卡片初始化并发生本地输入。 */
+  async function edit(snapshot) {
+    ui.view.open({ html: '<main>预览</main>', snapshot: { editorSession: 'current', token: 'draft', ...snapshot } }, 'tool');
+    await ui.send({ method: 'ui/notifications/initialized' });
+    await ui.send({ method: 'ui/notifications/workshop-editing' });
+  }
+  await edit({ modelRevision: 'one' });
+  for (const name of ['preview_game_balance', 'suggest_game_balance_model', 'save_game_balance_model']) {
+    await ui.send({ id: ++id, method: 'tools/call', params: { name, arguments: { token: 'draft' } } });
+    assert.equal(reset.hidden, name === 'save_game_balance_model');
+  }
+  await edit({ decision: 'NOT_REQUIRED', sketches: [{}] });
+  assert.equal(reset.hidden, false);
+  await edit({ decision: 'APPROVED' });
+  assert.equal(reset.hidden, true);
+  await edit({ decision: 'NOT_REQUIRED' });
+  assert.equal(reset.hidden, true);
+  assert.deepEqual(calls, ['preview_game_balance', 'suggest_game_balance_model', 'save_game_balance_model']);
+});
+
+test('按需读取的模块可在概览与详情之间恢复草稿，同名记录、阶段或工作项轮次变化不能串用', async () => {
+  const ui = await createInlineView(() => assert.fail('草稿不产生写入'));
+  const owner = { stageId: 'scene-production', path: 'work/shop.json', projectId: 'shop',
+    reviewRound: 'first', visualStage: 'V4', state: 'REVIEW' };
+  const other = { ...owner, path: 'work/orders.json' };
+  /** 真实总览只包含模块轮次，未在当前进程送审的卡片需在打开时重新读取。 */
+  async function enter(module, label) {
+    ui.view.prepare({ back: label }, module);
+    ui.view.open(sketch(module.path), 'review');
+    await ui.send({ method: 'ui/notifications/initialized' });
+    await ui.send({ method: 'ui/notifications/workshop-editing' });
+    return ui.frame;
+  }
+  const original = await enter(owner, '返回工作项概览');
+  ui.back.dispatch('click');
+  ui.view.prune([], [owner, other]);
+  const sibling = await enter(other, '返回工作项概览');
+  assert.notEqual(sibling, original);
+  ui.back.dispatch('click');
+  assert.equal(await enter(owner, '返回阶段详情'), original);
+  assert.equal(ui.back.textContent, '返回阶段详情');
+  ui.back.dispatch('click');
+  ui.view.prune([], [{ ...owner, reviewRound: 'second' }, other]);
+  assert.equal(original.removed, true);
+  assert.notEqual(sibling.removed, true);
+  ui.view.prune([], [{ ...other, state: 'COMPLETE' }]);
+  assert.equal(sibling.removed, true);
 });

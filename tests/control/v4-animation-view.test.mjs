@@ -46,6 +46,8 @@ async function panel() {
       addEventListener(_type, handler) { listener = handler; },
     },
   });
+  // 让卡片运行共享图解代码，核对送审内容与当前选中项的实际绑定。
+  runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-visual.js', import.meta.url), 'utf8'), context);
   const html = await readFile(new URL('../../skills/app-workflow-control/assets/v4-frame-animation.html', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
   for (const [, script] of markdown.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
@@ -56,13 +58,13 @@ async function panel() {
     await new Promise((resolve) => setImmediate(resolve));
   }
   await deliver({ id: requests.at(-1).id, result: {} });
-  return { node, requests, deliver, current: () => requests.at(-1), timers };
+  return { html, node, requests, deliver, current: () => requests.at(-1), timers };
 }
 
 /** 生成具有不同图帧和可旋转目标的送审快照。 */
 function sample(overrides = {}) {
   return {
-    token: 'a'.repeat(32), title: '角色跑步', stage: 'V4', kind: 'frame-animation', decision: 'PENDING',
+    token: 'a'.repeat(32), title: '角色跑步', stage: 'V2', kind: 'frame-animation', decision: 'PENDING',
     animation: {
       name: '跑步', fps: 12, loop: true, canvas: { width: 200, height: 100 }, anchor: { x: 100, y: 80 },
       target: 'cocos', rotationSupported: true, frames: [
@@ -94,7 +96,7 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
   const ui = await panel();
   await open(ui);
   const image = ui.current();
-  assert.equal(image.params.name, 'read_v4_animation_frame');
+  assert.equal(image.params.name, 'read_production_animation_frame');
   await ui.deliver({ id: image.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
   assert.equal(ui.node('image').src, 'data:image/png;base64,AQID');
   assert.match(ui.node('meta').textContent, /200 × 100/);
@@ -109,7 +111,7 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
   ui.node('rotation').dispatch('change');
   ui.node('export').dispatch('click');
   const exporting = ui.current();
-  assert.equal(exporting.params.name, 'export_v4_animation_atlas');
+  assert.equal(exporting.params.name, 'export_production_animation_atlas');
   assert.deepEqual(JSON.parse(JSON.stringify(exporting.params.arguments.edits)), {
     frames: [{ id: 'three', x: 0, y: 0 }, { id: 'one', x: 15, y: 0 }], allowRotation: true,
   });
@@ -143,6 +145,8 @@ test('帧动画卡片展示方案及附件正文，省略只有路径的工件',
     ], children: [{ id: 'child', title: '关键帧', description: '*落地*',
       descriptionHtml: '<p><em>落地</em></p>', artifacts: [{ path: 'child.md', html: '<p>细节</p>' }] }] }] }));
   const materials = ui.node('review-materials');
+  assert.equal(ui.node('material-notes').hidden, false);
+  assert.match(ui.html, /id="preview"[\s\S]*id="frames"[\s\S]*<details id="material-notes" hidden>[\s\S]*id="review-materials"[\s\S]*<\/details>[\s\S]*id="feedback"/u);
   assert.equal(materials.hidden, false);
   const [parent, child] = materials.children[0].children;
   assert.equal(parent.children[1].innerHTML, '<p><strong>跑步</strong></p>');
@@ -298,4 +302,29 @@ test('选择完全部帧会阻止空导出，非旋转引擎不显示旋转选�
   assert.equal(ui.node('export').disabled, true);
   ui.node('play').dispatch('click');
   assert.match(ui.node('notice').textContent, /至少选择一帧/);
+});
+
+test('没有说明的动画只保留播放和帧编辑，隐藏空白材料入口', async () => {
+  const ui = await panel();
+  await open(ui);
+  assert.equal(ui.node('material-notes').hidden, true);
+  assert.equal(ui.node('frames').children.length, 3);
+});
+
+test('帧图片读取失败显示实际参数，重试后恢复原图和可编辑画布', async () => {
+  const ui = await panel();
+  await open(ui);
+  await ui.deliver({ id: ui.current().id, result: { isError: true, content: [{ type: 'text', text: '图片不可用' }] } });
+  assert.equal(ui.node('preview').hidden, true);
+  assert.equal(ui.node('image-retry').hidden, false);
+  const map = ui.node('frame-map');
+  assert.equal(map.hidden, false);
+  const nodes = map.children[0].children[1].children;
+  assert.equal(nodes[0].children[0].children[1].textContent, '200 × 100');
+  assert.equal(nodes[1].children[0].children[1].textContent, '80 ms');
+  ui.node('image-retry').dispatch('click');
+  await ui.deliver({ id: ui.current().id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  assert.equal(map.hidden, true);
+  assert.equal(ui.node('preview').hidden, false);
+  assert.equal(ui.node('image').src, 'data:image/png;base64,AQID');
 });

@@ -9,9 +9,9 @@ import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { prepareWorld3DStage } from './world3d-completed-fixture.mjs';
 import { attachWorld3DPhase } from './world3d-fixture.mjs';
 
-/** 以正式 Unity 场景路径承载灰模，V5 规划沿用同一场景而非复制运行世界。 */
+/** 以正式 Unity 场景路径承载灰模，V3 规划沿用同一场景而非复制运行世界。 */
 async function planningFixture(t) {
-  return prepareWorld3DStage(t, 'V5', { beforeEngineering: ({ fixture, work, stage }) => {
+  return prepareWorld3DStage(t, 'V3', { beforeEngineering: ({ fixture, work, stage }) => {
     if (stage !== 'V1') return;
     const blockoutRef = fixture.write('Assets/Scenes/world.unity', '合成灰模场景');
     fixture.run = { ...fixture.run, sceneRef: blockoutRef };
@@ -31,7 +31,7 @@ async function plan(context, paths) {
   return prepareWorkRecords({ repo: context.repo, workItem: context.workPath, planPath });
 }
 
-test('正式世界源可以作为 V5 唯一写者的计划交付', async (t) => {
+test('正式世界源可以作为 V3 唯一写者的计划交付', async (t) => {
   const context = await planningFixture(t);
   const result = await plan(context, ['Assets/Scenes/world.unity']);
   assert.equal(result.status, 'PASS');
@@ -68,17 +68,14 @@ test('正式源可作交付但不能冒充命令输出或验收证据', async (t
 
 test('可变世界源的规划例外不允许覆盖冻结控制记录或快照副本', async (t) => {
   const context = await planningFixture(t);
-  const archive = context.fixture.read(context.work.visual.modelBaselineRef);
-  const state = readJson(context.repo, `${archive.world3dModelBaseline.evidenceRoot}/execution-state.json`);
-  const snapshot = state.world3dFileSnapshots.V4[0].snapshotPath;
   for (const path of [context.work.visual.domainEvidenceRef.path, context.work.visual.functionBaselineRef.path,
-    archive.world3dModelBaseline.assetReviewRef.path, snapshot]) {
+    context.work.modulePlanDecisionRef.path, context.work.productionGroupsRef.path]) {
     await assert.rejects(plan(context, [path]), /不能覆盖工作流控制记录/);
   }
   const design = context.fixture.read(context.work.visual.moduleDesignRef);
   // 合成待接入场景的材料放在计划证据目录之外，避免提前占用新执行目录。
   const future = { ...structuredClone(context.work), evidenceRoot: 'spec/future-world-evidence' };
-  const contract = attachWorld3DPhase(context.fixture, 'V5', future);
+  const contract = attachWorld3DPhase(context.fixture, 'V3', future);
   const formalSceneRef = design.worldViews[0].designRef;
   context.work.visual.domainEvidenceRef = context.fixture.write('spec/formal-aliases-camera-design.json', { ...contract, formalSceneRef });
   await assert.rejects(plan(context, [formalSceneRef.path]), /不能覆盖工作流控制记录/);

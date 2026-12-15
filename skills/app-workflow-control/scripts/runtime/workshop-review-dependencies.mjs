@@ -26,7 +26,7 @@ export function resetRestriction(work, row) {
   if (releaseResetBlocked(work)) return '已经进入实际发布，保留发布记录，不能回滚。';
   if (!['APPROVED', 'REJECTED'].includes(row.decision)) return row.resetReason || row.reason || '当前没有可重置的决定。';
   if (row.sourceChanged) return row.reason || '材料已变化，请重新审阅。';
-  if (row.visualStage && work.visual && VISUAL_STAGES.indexOf(row.visualStage) > VISUAL_STAGES.indexOf(work.visual.stage)) {
+  if (row.visualStage && (work.visual || work.moduleStage) && VISUAL_STAGES.indexOf(row.visualStage) > VISUAL_STAGES.indexOf(work.visual?.stage ?? work.moduleStage)) {
     return '请先完成当前视觉阶段。';
   }
   if (/无法完整核对|无法核对|超出检查上限|版本已变化/.test(row.resetReason)) return row.resetReason;
@@ -78,16 +78,12 @@ function follows(upstream, row, manifest) {
   if (hudOnly(upstream) && ['native-handoff', 'model-breakdown'].includes(row.kind)) return false;
   if (row.visualStage !== upstream.visualStage) return VISUAL_STAGES.indexOf(row.visualStage) > VISUAL_STAGES.indexOf(upstream.visualStage);
   if (kind === 'entity-review') return row.kind === 'module-plan';
-  if (upstream.reviewKey === 'spaceApprovalRef') return row.reviewKey !== 'spaceApprovalRef';
-  if (kind === 'display-plan') return row.kind === 'formal-design' || (row.frozen && row.reviewKey !== 'spaceApprovalRef');
-  if (upstream.reviewKey === 'V3Decomposition' || kind === 'decomposition') {
-    if (row.decompositionDecisionRef) return false;
-    return row.reviewKey === 'V3Layout' || (row.kind === 'layout' && upstream.reviewId === row.reviewId);
-  }
-  if (row.visualStage !== 'V4') return false;
+  if (kind === 'display-plan') return row.kind === 'formal-design';
+  if (kind === 'decomposition') return row.kind === 'layout' && upstream.reviewId === row.reviewId;
+  if (row.visualStage !== 'V2') return false;
   // 同阶段按资产区分；跨资产组合只有显式引用或未限定范围的整体验收会被联动。
   if (upstream.assetId && row.assetId && upstream.assetId !== row.assetId) return false;
-  if (row.kind === 'integration-review' || row.reviewKey === 'V4') return kind !== 'integration-review' && !upstream.frozen;
+  if (row.kind === 'integration-review') return kind !== 'integration-review' && !upstream.frozen;
   return kind === 'model-breakdown' && row.kind === 'asset-review' && upstream.reviewId === (row.assetId ?? row.reviewId);
 }
 

@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 
-const REVIEW_STAGES = Object.freeze({ V2: ['V2'], V3: ['V2', 'V3Decomposition', 'V3Layout'], V4: ['V2', 'V3Decomposition', 'V3Layout', 'V4'], V5: ['V2', 'V3Decomposition', 'V3Layout', 'V4', 'V5'] });
-const REVIEW_PURPOSES = Object.freeze({ V2: 'target', V3Decomposition: 'decomposition', V3Layout: 'layout', V4: 'imported-assets', V5: 'runtime-acceptance' });
+const REVIEW_STAGES = Object.freeze({ V2: ['V2'], LAYOUT: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'], ASSETS: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS'], V3: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS', 'V3'] });
+const REVIEW_PURPOSES = Object.freeze({ V2: 'target', LAYOUTDecomposition: 'decomposition', LAYOUTLayout: 'layout', ASSETS: 'imported-assets', V3: 'runtime-acceptance' });
 const QUALITY_DIMENSIONS = Object.freeze(['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion']);
 
 /** 校验非空文字，避免空标识在多个目标之间形成隐式绑定。 */
@@ -60,11 +60,11 @@ function validateReview(repo, work, target, name, validateReuseReview) {
   if (!ref?.path) throw new WorkflowError(`${target.targetId} 缺少 ${name} 确认`);
   verifyFileIdentity(repo, ref, `${target.targetId} ${name} 确认记录`);
   const review = readJson(repo, ref.path, `${target.targetId} ${name} 确认`);
-  const expectedStage = name.startsWith('V3') ? 'V3' : name;
+  const expectedStage = name.startsWith('LAYOUT') ? 'LAYOUT' : name;
   let reviewOwner = work.workItemId;
   if (review.workItemId !== work.workItemId) {
-    // 来源确认只能由已验证的复用链证明，V4/V5 永远需要当前工作项重新验收。
-    if (!['V2', 'V3Decomposition', 'V3Layout'].includes(name) || typeof validateReuseReview !== 'function') throw new WorkflowError(`${target.targetId} ${name} 不允许跨工作项复用`);
+    // 来源确认只能由已验证的复用链证明，ASSETS/V3 永远需要当前工作项重新验收。
+    if (!['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'].includes(name) || typeof validateReuseReview !== 'function') throw new WorkflowError(`${target.targetId} ${name} 不允许跨工作项复用`);
     reviewOwner = validateReuseReview(repo, work, target, name, ref, review);
     if (typeof reviewOwner !== 'string' || !reviewOwner || reviewOwner !== review.workItemId) throw new WorkflowError(`${target.targetId} ${name} 复用来源身份无效`);
   }
@@ -83,8 +83,8 @@ function validateReview(repo, work, target, name, validateReuseReview) {
       if (!statSync(repoPath(repo, evidence).absolute).size) throw new WorkflowError(`${target.targetId} ${dimension} 证据不能为空`);
     }
   }
-  if (name === 'V3Layout') {
-    const decompositionPath = target.reviews?.V3Decomposition?.path;
+  if (name === 'LAYOUTLayout') {
+    const decompositionPath = target.reviews?.LAYOUTDecomposition?.path;
     if (!decompositionPath || !review.decompositionReviewRef || repoPath(repo, review.decompositionReviewRef.path).relative !== repoPath(repo, decompositionPath).relative) throw new WorkflowError(`${target.targetId} 布局确认未绑定本目标拆解确认`);
     verifyFileIdentity(repo, review.decompositionReviewRef, `${target.targetId} 拆解确认记录`);
   }
@@ -98,11 +98,11 @@ export { validateReview as validateSceneReviewRecord, validateCoverage as valida
 export function validateSceneTargetReviews(repo, work, target, stage, { validateAssetReview, validateReuseReview }) {
   for (const name of REVIEW_STAGES[stage]) {
     const review = validateReview(repo, work, target, name, validateReuseReview);
-    if (name === 'V4') {
-      if (typeof validateAssetReview !== 'function') throw new WorkflowError('V4 必须执行目标素材评审');
+    if (name === 'ASSETS') {
+      if (typeof validateAssetReview !== 'function') throw new WorkflowError('ASSETS 必须执行目标素材评审');
       verifyFileIdentity(repo, target.assetReviewRef, `${target.targetId} 素材评审记录`);
       const asset = validateAssetReview(repo, work, target);
-      if (!asset || asset.userMessageRef !== review.userMessageRef) throw new WorkflowError(`${target.targetId} V4 确认与目标素材评审消息不一致`);
+      if (!asset || asset.userMessageRef !== review.userMessageRef) throw new WorkflowError(`${target.targetId} ASSETS 确认与目标素材评审消息不一致`);
     }
   }
 }
@@ -132,24 +132,24 @@ export function validateMultiVisualStage(repo, work, stage, { validateDomainTarg
     validateSceneTargetReviews(repo, work, target, stage, { validateAssetReview, validateReuseReview });
   }
   validateCoverage(repo, work, targets, validateReuseCoverage);
-  if (stage === 'V5') validateRuntimeEvidence(repo, work, targets, manifest, visualCategories);
+  if (stage === 'V3') validateRuntimeEvidence(repo, work, targets, manifest, visualCategories);
   return targets;
 }
 
 /** 逐目标核对每类运行证据和整体衔接审阅，不能由单个画面冒充全部目标。 */
 function validateRuntimeEvidence(repo, work, targets, manifest, visualCategories) {
-  if (!manifest || manifest.workItemId !== work.workItemId || manifest.stack !== work.stack || manifest.visualStage !== 'V5' || !Array.isArray(manifest.items)) throw new WorkflowError('V5 运行证据未绑定当前工作项和阶段');
-  if (!Array.isArray(visualCategories) || !visualCategories.length || visualCategories.some((category) => typeof category !== 'string' || !category.trim())) throw new WorkflowError('V5 必须提供当前技术栈的视觉证据类别');
+  if (!manifest || manifest.workItemId !== work.workItemId || manifest.stack !== work.stack || manifest.visualStage !== 'V3' || !Array.isArray(manifest.items)) throw new WorkflowError('V3 运行证据未绑定当前工作项和阶段');
+  if (!Array.isArray(visualCategories) || !visualCategories.length || visualCategories.some((category) => typeof category !== 'string' || !category.trim())) throw new WorkflowError('V3 必须提供当前技术栈的视觉证据类别');
   for (const target of targets) {
     for (const category of visualCategories) {
       const item = manifest.items.find((entry) => entry?.targetId === target.targetId && entry.category === category && entry.status === 'PASS');
-      if (!item) throw new WorkflowError(`${target.targetId} 缺少 V5 运行证据 ${category}`);
+      if (!item) throw new WorkflowError(`${target.targetId} 缺少 V3 运行证据 ${category}`);
       const file = requireFile(repo, item.path, `${target.targetId} ${category} 运行证据`);
       if (!statSync(repoPath(repo, file).absolute).size) throw new WorkflowError(`${target.targetId} ${category} 运行证据不能为空`);
     }
   }
   const integrationRef = work.visual.integrationEvidenceRef;
-  if (!integrationRef?.path) throw new WorkflowError('V5 缺少场景目标衔接审阅');
+  if (!integrationRef?.path) throw new WorkflowError('V3 缺少场景目标衔接审阅');
   verifyFileIdentity(repo, integrationRef, '场景目标衔接审阅');
   const integration = readJson(repo, integrationRef.path, '场景目标衔接审阅');
   if (integration.workItemId !== work.workItemId || integration.sceneId !== work.visual.objectId || integration.status !== 'APPROVED') throw new WorkflowError('场景目标衔接审阅身份或确认状态不匹配');

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0",
+  "extendsLevelScopeRef": {"path": "spec/level-extension.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "objects": [
+    {"objectId": "lighthouse", "workItemType": "SCENE", "targetIds": ["lantern"]}
+  ],
+  "states": [
+    {"stateId": "at-lantern", "objectId": "lighthouse", "description": "灯塔中可转动透镜并保存当前角度"}
+  ],
+  "steps": [
+    {
+      "stepId": "light", "objectIds": ["lighthouse"], "stateIds": ["at-lantern"], "caseId": "light-tower",
+      "precondition": "已从关卡入口进入灯塔", "action": "调整透镜", "expectedResult": "光束对准航标后完成本关"
+    }
+  ],
+  "batches": [
+    {
+      "batchId": "tower", "objectIds": ["lighthouse"], "stepIds": ["light"],
+      "transitionIds": [], "dependsOn": ["shore-first", "reef-first"],
+      "levelContent": {"kind": "scene", "mode": "bespoke", "caseId": "light-tower", "levelIds": ["L06"]}
+    }
+  ]
+}

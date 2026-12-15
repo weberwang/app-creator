@@ -15,4 +15,5 @@
 | 客户端交互、玩法和资源怎样落地 | [I 启动、加载、弹窗与反馈](decision-i.md) · [J 玩法、关卡、动画与资源](decision-j.md) |
 | 何时可接入平台能力 | [K 渠道、广告与 SDK](decision-k.md) |
 | 哪些任务可以并行，如何证明执行和集成 | [L 批次和证据](decision-l.md) · [M 跨模块与最终集成](decision-m.md) |
+| 修改前如何判断需要联动和仅需复验的范围 | [影响评估](change-impact.md) |
 | 变更后哪些结论失效，是否可以发布 | [N 返工、复用与重置](decision-n.md) · [P 发布准备与实际发布](decision-p.md) |

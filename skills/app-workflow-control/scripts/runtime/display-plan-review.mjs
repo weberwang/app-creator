@@ -177,20 +177,3 @@ export function readDisplayPlanForReview(repo, work, file, { requireSketches = t
   }
   return { ref: { path, sha256: createHash('sha256').update(bytes).digest('hex') }, plan };
 }
-
-/** 出稿许可锁定人工决定、当前草图版本及 V1 来源，正式稿另行核对全局风格。 */
-export function assertDisplayPlanReview(repo, work, validateHumanReview) {
-  const { visual, workItemId } = work;
-  const ref = visual.displayPlanReviewRef;
-  if (!ref) throw new WorkflowError('V2 须先审阅草图及显示清单，并取得本轮无需修改的人工确认', 'V2_DISPLAY_PLAN_REVIEW_REQUIRED');
-  productionIdentity(repo, ref, 'V2 显示清单确认');
-  const review = validateHumanReview(repo, ref, {
-    objectId: visual.objectId, stage: 'V2', purpose: 'display-plan', requireTarget: true,
-  });
-  const target = { path: review.targetRef, sha256: review.targetSha256 };
-  if (review.workItemId !== workItemId || (visual.displayPlanDraftRef && !samePlanRef(repo, target, visual.displayPlanDraftRef))) {
-    throw new WorkflowError('V2 人工确认未绑定当前工作项及草图版本');
-  }
-  const { ref: actual } = readDisplayPlanForReview(repo, work, target.path, { requireSketches: Boolean(visual.displayPlanDraftRef) });
-  if (!samePlanRef(repo, target, actual)) throw new WorkflowError('V2 已确认的文字设计方案内容已变化，必须重新审阅');
-}

@@ -7,7 +7,7 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 
 按岗位选读[角色动画师](references/roles/character_animator.md)。
 
-先按用户要求区分仅做动作设计、动画资产制作与接入、Unity 2D 动画技术管线支持。三个分支分别限定交付和写入范围。
+按用户要求选择动作设计、资产制作与接入或 Unity 2D 技术管线支持。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。涉及制作或接入时，遵循所选原生适配的操作顺序、资源格式与平台边界，并按协议记录适用的用户确认。
 
@@ -33,12 +33,12 @@ V1 从[事件推导反馈](../app-domain-toolkit/references/module-design/common
 
 游戏特效的时间轴与素材按[交互反馈](../app-feedback/SKILL.md#自主判断特效与生产范围)交接。在宿主提供 `vfx_artist` 且满足委派条件时，独立特效制作使用该角色，实际图片生成或编辑由 `image_generator` 执行，正式事件消费与运行时接入交 `worker`。
 
-1. 资产模式按所属对象的现有流程定位本次增量 V1 方案与 V2 已确认视觉目标，再选择资源路线；Unity 2D TA模式读取已有候选、制作约定和待解决的工具/校验问题，不接管具体角色资产。
-2. 资产模式在 V3 先按[动画拆解清单](../app-domain-toolkit/references/frame-animation-execution.md#v3-animation-inventory)列出需动画的对象、状态和事件，再用同一份动作时间轴记录可见变化、关键姿势、时长、衔接和可观察的验收点。二维动画选用帧动画，每个动作在[生图与视频抽帧之间二选一](../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)，采样及正式播放不超过 24 FPS。正式制作前，向用户确认影响玩法体验的关键时点、分支、结束去向和待决项。TA 模式列清所需检查或工具的输入、输出、变更影响和可复现诊断。
+1. 资产模式按所属对象的现有流程定位本次增量 V1 方案与 V2 已确定视觉目标，再选择资源路线；Unity 2D TA模式读取已有候选、制作约定和待解决的工具/校验问题，不接管具体角色资产。
+2. 资产模式在 V2 先按[动画拆解清单](../app-domain-toolkit/references/frame-animation-execution.md#animation-inventory)列出需动画的对象、状态和事件，再用同一份动作时间轴记录可见变化、关键姿势、时长、衔接和可观察的验收点。二维动画选用帧动画，每个动作在[生图与视频抽帧之间二选一](../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)，采样及正式播放不超过 24 FPS。影响玩法的关键时点、分支和结束去向在 V1 随模块方案确认。V2 按动作与事件分组复用，局部差异只记录一次。TA 模式列清所需检查或工具的输入、输出、变更影响和可复现诊断。
 3. 资产模式冻结源文件、导出序列/骨架、命名、帧序、透明边缘、尺寸、压缩、变体和资源归属；TA模式只围绕获准范围改造共用工具、导入导出规则或校验，不写角色动画资产。
-4. 资产模式在 V4 按已确认的时间轴、来源路线和游戏显示条件制作、审阅并导入正式素材。生图先确认关键帧再补帧，视频路线需要新素材时通过[视频 MCP](../app-domain-toolkit/references/frame-animation-execution.md#video-mcp-generation)生成，验收实际输入后抽帧。需要逐帧对齐、重排或生成紧凑图集时，在正式导入前使用 [V4 帧动画调试器](../app-domain-toolkit/references/frame-atlas-editor.md)编辑、导出并回读。检查帧或骨架映射，并在目标尺寸和播放速度下审阅轮廓、节奏与衔接。TA 模式复用现有候选验证约束、工具结果和诊断能力，不创作 Clip、Animancer 播放配置或角色动画内容。
-5. 资产模式在 V5 按同一时间轴核对正式游戏中的触发、事件、循环和状态切换，按需检查暂停恢复、缩放与资源预算，并由用户在实际镜头、显示尺寸和播放速度下检查表现。将复现步骤、预期与实际结果、运行证据和用户视觉结论绑定到同一正式场景及当前动作版本，记入现有工作项。TA模式交付可复现的工程验证。
-6. 交付对应模式所需的时间轴和源/导出映射，或工具/校验器改动及复现样例，并列出运行验证与待人工判断。
+4. 资产模式在 V2 根据时间轴、来源路线和游戏显示条件自主制作并导入正式素材。生图按父图依赖核对真实来源再补帧，视频路线需要新素材时通过[视频 MCP](../app-domain-toolkit/references/frame-animation-execution.md#video-mcp-generation)生成，核对实际输入和时间映射后抽帧。只有用户明确要求专项审阅或手动编辑时使用 [V2 帧动画调试器](../app-domain-toolkit/references/frame-atlas-editor.md)编辑、导出并回读。核对帧或骨架映射。TA 模式复用现有候选验证约束、工具结果和诊断能力，不创作 Clip、Animancer 播放配置或角色动画内容。
+5. 资产模式在 V3 按同一时间轴核对正式游戏中的触发、事件、循环和状态切换，按需检查暂停恢复、缩放与资源预算。V4 由用户在实际镜头、显示尺寸和播放速度下检查表现。将复现步骤、预期与实际结果、运行证据和用户视觉结论绑定到同一正式场景及当前动作版本，记入现有工作项。TA模式交付可复现的工程验证。
+6. 列出运行验证和待人工判断项。
 
 Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素的编辑器还原](../app-domain-toolkit/references/editor-display-authoring.md)，同步交付正式可编辑源及适用的动态预览。
 
@@ -49,7 +49,7 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 
 ## 交付
 
-- 按[三项最小约定](../app-creator-workflow/references/output-files.md#每项任务的最小约定)交付当前模式的结果、涉及文件的实际路径及验证结论。仅动作设计可直接交付规格；资产模式保留动作时间轴、源／导出身份、状态接入及实际人工审查事实；TA模式保留获准的工具／校验改动、输入输出及代表性诊断。复用已有工件和记录，局部任务不强制新建全部材料；委派或跨角色交接时才明确分工。
+- 按[三项最小约定](../app-creator-workflow/references/output-files.md#每项任务的最小约定)交付结果、实际路径和验证结论。设计模式交付规格，资产模式保留时间轴、源与导出映射、状态接入及实际人工意见，TA 模式提供工具变更和复现样例。复用已有工件，委派或交接时明确分工。
 
 ## 当前技术栈的原生流程
 

@@ -7,7 +7,7 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-orchestration-delivery-artifacts.md#产物落盘)。
 
-游戏资源在记录 V4 `accepted` 前安装到计划中的正式路径，并更新尚未冻结的生产/归一化记录后重验实际文件；安装到通过之间不得进入正式场景加载、构建或发布。通过后冻结路径，返修用新版本，不覆盖仍被有效确认引用的资源，也不在通过后再搬迁文件。
+游戏资源在记录 V2 `accepted` 前安装到计划中的正式路径，并更新尚未冻结的生产/归一化记录后重验实际文件；安装到通过之间不得进入正式场景加载、构建或发布。通过后冻结路径，返修用新版本，不覆盖仍被有效确认引用的资源，也不在通过后再搬迁文件。
 
 ## 最小入库范围
 
@@ -20,7 +20,7 @@
 | `docs/project-profile.yaml` | 项目身份、渠道和约束 |
 | `docs/GDD.md` | 已批准需求、完整功能/场景清单、范围、玩法、验收与端到端追踪；分开内部规则与[玩家可见表达](../../phaser4-game-ui-layout/references/game-copy.md#工作流接入)，供生成与界面实现共用 |
 | `docs/visual-baseline.md` | 不可变冻结全局视觉规则正文；完整文件 SHA-256 形成风格指纹 |
-| `docs/visual-design.md` | 可追加的方向探索、基线索引与 V3/V4/V5 阶段证据，不参与风格指纹 |
+| `docs/visual-design.md` | 可追加的方向探索、基线索引与 V2–V4 阶段证据，不参与风格指纹 |
 | `docs/TDD.md` | 模块、公共基础、场景依赖/实施序列、分项完成事实、能力、平台和服务边界 |
 | `docs/balance.md` | 数值模型与验证 |
 | `docs/game-feel.md`（按需） | 当前任务需要独立记录动态反馈意图、事件语义或组合规则时使用；也可复用 GDD/视觉设计文档，不是默认工件或机器必需字段，参考[汁水感设计指南](../../phaser4-game-juice/references/design-guide.md) |

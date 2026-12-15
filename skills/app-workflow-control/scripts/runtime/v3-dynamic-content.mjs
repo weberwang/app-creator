@@ -26,39 +26,54 @@ function pointer(value, label) {
   return value;
 }
 
-/** 实例由集合位置唯一定位，同一集合只允许声明一套参数化模板。 */
-export function normalizeAssembly(entry) {
-  const { id, assembly, dynamic } = entry;
-  if (['placementId', 'instanceId', 'templateId', 'collection', 'placements'].some((key) => Object.hasOwn(entry, key))) {
-    throw new WorkflowError(id + ' 的动态实例不能列为固定拆解项，请在容器内声明模板与配置');
+/** 固定节点和动态容器都不可在组顶层摊开实例，否则会绕开条目复用。 */
+export function assertNoInlineInstances(entry) {
+  const instanceFields = ['placementId', 'instanceId', 'templateId', 'collection', 'itemKey', 'placements', 'instances', 'templates'];
+  if (instanceFields.some((key) => Object.hasOwn(entry, key))) {
+    throw new WorkflowError(entry.id + ' 的动态实例不能列为固定拆解项，请在容器内声明模板与配置');
   }
-  if (assembly === 'fixed' && dynamic === undefined) return { assembly };
+}
+
+/** 补充拆解可含固定项，常规生产调用时只处理已标明动态装配的组。 */
+export function normalizeAssembly(entry, { production = false } = {}) {
+  const { id, assembly, dynamic } = entry;
+  assertNoInlineInstances(entry);
+  if (!production && assembly === 'fixed' && dynamic === undefined) return { assembly };
   if (assembly !== 'dynamic-container' || entry.role === 'background') {
     throw new WorkflowError(id + ' 须声明 assembly 为 fixed 或 dynamic-container，背景和固定项不得携带动态配置');
   }
-  validateDynamic(id, dynamic);
+  validateDynamic(id, dynamic, production);
   return { assembly, dynamic };
 }
 
 /** 界面列表和关卡样本共用数据合同，场景样本不生成任何界面节点。 */
-function validateDynamic(id, dynamic) {
-  fields(dynamic, ['source', 'dataSource', 'rule', 'templates', 'samples'], id + ' 的动态配置');
+function validateDynamic(id, dynamic, production = false) {
+  const allowed = ['source', 'dataSource', 'rule', 'templates', 'samples'];
+  if (production) allowed.push('container');
+  fields(dynamic, allowed, id + ' 的动态配置');
   if (!['level-data', 'data'].includes(dynamic.source)) throw new WorkflowError(id + ' 须区分关卡配置 level-data 和普通数据 data');
+  if (production) {
+    if (dynamic.source !== 'data') throw new WorkflowError(id + ' 的 UI/HUD 生产容器只能使用普通数据 data');
+    required(dynamic.container, id + ' 的展示容器');
+  }
   required(dynamic.dataSource, id + ' 的数据来源');
   required(dynamic.rule, id + ' 的生成规则');
   if (!Array.isArray(dynamic.templates) || !dynamic.templates.length) throw new WorkflowError(id + ' 缺少可复用模板');
   const collections = new Set();
   for (const template of dynamic.templates) {
-    fields(template, ['collection', 'templateId'], '动态模板');
+    fields(template, production ? ['collection', 'templateId', 'itemKey'] : ['collection', 'templateId'], '动态模板');
     const path = pointer(template.collection, '模板集合');
     required(template.templateId, '模板标识');
+    // 重排和局部更新时，数组下标会让选择、焦点或动画绑定到另一条数据。
+    if (production && /^\$?index$/i.test(required(template.itemKey, '条目标识 itemKey'))) {
+      throw new WorkflowError(id + ' 的 itemKey 须使用稳定标识，不能使用数组下标');
+    }
     if (collections.has(path)) throw new WorkflowError(id + ' 同一集合不得重复定义模板或独立资源：' + path);
     collections.add(path);
   }
-  const minimum = dynamic.source === 'level-data' ? 2 : 1;
-  if (!Array.isArray(dynamic.samples) || dynamic.samples.length < minimum) {
-    throw new WorkflowError(id + ' 至少需要 ' + minimum + ' 份配置样本，关卡须包含代表关与对照关');
-  }
+  // API 等运行时数据由 V3 实测，补充审阅卡仍须有可复核的实际样本。
+  if (production && dynamic.samples === undefined) return;
+  if (!Array.isArray(dynamic.samples) || !dynamic.samples.length) throw new WorkflowError(id + ' 至少需要 1 份配置样本');
   for (const sample of dynamic.samples) {
     fields(sample, ['path', 'sha256', 'root'], '配置样本');
     required(sample.path, '配置样本路径');
@@ -80,7 +95,23 @@ function select(value, path, collection = false) {
   return value;
 }
 
-/** 用同一组模板读取不同关卡，仅比较参与装配的集合，改关卡名或格式不算验证。 */
+/** 每次更新独立检查键，同一条数据在前后样本重复出现是正常复用。 */
+function checkItemKeys(id, values, itemKey) {
+  const keys = new Set();
+  for (const item of values) {
+    const key = itemKey === '$value' ? item
+      : (item && typeof item === 'object' && !Array.isArray(item) && Object.hasOwn(item, itemKey) ? item[itemKey] : undefined);
+    if (!(typeof key === 'string' && key.trim()) && !Number.isSafeInteger(key)) {
+      throw new WorkflowError(id + ' 的 itemKey ' + itemKey + ' 必须对应非空字符串或安全整数');
+    }
+    // 原生控件可能把标识转换为文本，避免数字 1 与字符串“1”指向同一节点。
+    const identity = String(key);
+    if (keys.has(identity)) throw new WorkflowError(id + ' 的同一集合内 itemKey 重复：' + itemKey);
+    keys.add(identity);
+  }
+}
+
+/** 仅比较参与装配的集合，改关卡名或格式不算验证。 */
 function checkSamples(repo, { id, dynamic }, cache) {
   const { files } = cache;
   let first;
@@ -97,9 +128,10 @@ function checkSamples(repo, { id, dynamic }, cache) {
       catch { throw new WorkflowError(id + ' 的配置样本必须是有效 JSON'); }
     }
     const root = select(files.get(key), sample.root ?? '');
-    const groups = dynamic.templates.map(({ collection }) => {
+    const groups = dynamic.templates.map(({ collection, itemKey }) => {
       const values = select(root, collection, true);
       if (!Array.isArray(values)) throw new WorkflowError(id + ' 的模板集合必须指向数组：' + collection);
+      if (itemKey !== undefined) checkItemKeys(id, values, itemKey);
       if (values.length) populated = true;
       return values;
     });
@@ -107,8 +139,9 @@ function checkSamples(repo, { id, dynamic }, cache) {
     if (!isDeepStrictEqual(first, groups)) changed = true;
   }
   if (!populated) throw new WorkflowError(id + ' 的配置样本未提供任何代表实例');
-  if (dynamic.source === 'level-data' && !changed) {
-    throw new WorkflowError(id + ' 的跨关配置没有实例差异，请提供数量、位置或状态不同的对照关');
+  // 首关验收前只制作一个逻辑关卡。选择补充对照样本时可用同一关内的不同状态。
+  if (dynamic.source === 'level-data' && dynamic.samples.length > 1 && !changed) {
+    throw new WorkflowError(id + ' 的多份关卡样本没有实例差异，可只提交首关或提供同关不同数量、位置或状态的样本');
   }
 }
 
@@ -123,17 +156,30 @@ export function assertDynamicContent(repo, review, levelData) {
     if (levelData.source !== 'level-data') throw new WorkflowError('关卡交接必须使用 level-data 来源');
     containers.push({ id: '关卡交接', dynamic: levelData });
   }
+  checkContainers(repo, containers);
+}
+
+/** V2 冻结时核验可选样本。复读历史分组只核对声明，避免依赖后续可变的数据文件。 */
+export function assertProductionContainers(repo, groups, { verifySamples = false } = {}) {
+  checkContainers(repo, groups, { production: true, verifySamples });
+}
+
+/** 同一来源和集合跨组复用模板与稳定键，即使没有本地样本也能检查声明冲突。 */
+function checkContainers(repo, containers, { production = false, verifySamples = true } = {}) {
   const templates = new Map();
   const cache = { files: new Map(), bytes: 0 };
   for (const container of containers) {
+    // 卡片已在规范化时校验结构，生产分组直接从冻结清单读取，需在此检查。
+    if (production) normalizeAssembly(container, { production });
     const { source, dataSource, templates: groups } = container.dynamic;
-    for (const { collection, templateId } of groups) {
+    for (const { collection, templateId, itemKey } of groups) {
       const key = JSON.stringify([source, dataSource, collection]);
-      if (templates.has(key) && templates.get(key) !== templateId) {
-        throw new WorkflowError('同一数据源的同类实例须复用相同模板：' + collection);
+      const previous = templates.get(key);
+      if (previous && (previous.templateId !== templateId || previous.itemKey !== itemKey)) {
+        throw new WorkflowError('同一数据源的同类实例须复用相同模板与条目标识：' + collection);
       }
-      templates.set(key, templateId);
+      templates.set(key, { templateId, itemKey });
     }
-    checkSamples(repo, container, cache);
+    if (verifySamples && (!production || container.dynamic.samples)) checkSamples(repo, container, cache);
   }
 }

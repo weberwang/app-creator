@@ -6,7 +6,7 @@
 | --- | --- | --- | --- | --- |
 | UI/图标与字体 `ui-icon-font` | Figma/SVG/矢量源、字体工程、九宫格源图 | SVG 或 PNG/WebP、字体子集、九宫格与布局配置 | 像素密度、透明边缘、图标语法、字体授权、文本安全区、停靠关系 | 纹理尺寸、九宫格数量、Draw Call |
 | 像素美术 `pixel-art` | Aseprite/PSD 分层源、调色板 | PNG/WebP、图集与帧数据 | 整数缩放、最近邻采样、调色板、帧边界、像素抖动 | 图集、帧数、纹理内存、采样模式 |
-| 通用逐帧动画 [`frame-animation`](../../app-stack-cocos/references/native-contracts.md#mode-cocos-frame-animation) | 动画清单、时间轴与尺寸/区域计划，生图补帧或视频抽帧的来源、选用依据及复用记录 | 独立 PNG 图集、JSON 报告；阶段 5 用工坊审阅卡片展示播放预览，并维护 Cocos 合同 | V3 清点并确认动作方案，按[来源路线选择](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)二选一并记录依据；V4 复用有效来源或沿选定路线生成素材，按原流程人工验收视频输入或图片关键帧，输出及播放不超过 24 FPS；V5 接入 Cocos 并验收 | 区域像素预算、FPS、帧数、生成调用数、图集尺寸、纹理内存 |
+| 通用逐帧动画 [`frame-animation`](../../app-stack-cocos/references/native-contracts.md#mode-cocos-frame-animation) | 动画清单、时间轴与尺寸/区域计划，生图补帧或视频抽帧的来源、选用依据及复用记录 | 独立 PNG 图集、JSON 报告；V4 在工坊集中展示播放预览，并维护 Cocos 合同 | V2 依据 V1 动作目标清点所需动画，按[来源路线选择](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)二选一并记录依据；V2 复用有效来源或沿选定路线生成素材，核对真实视频输入或图片关键帧，输出及播放不超过 24 FPS；V3 接入 Cocos 并验证，V4 由用户验收 | 区域像素预算、FPS、帧数、生成调用数、图集尺寸、纹理内存 |
 | 骨骼动画 `skeletal-animation` | Spine/DragonBones 等工程与依赖贴图 | 骨骼数据、atlas、纹理 | 骨骼层级、蒙皮、混合、事件、运行时版本与许可 | 骨骼/插槽数、贴图、采样、CPU/GPU 成本 |
 | 场景/Tilemap `scene-tilemap` | Tiled/LDtk 工程、tileset 源图 | 地图 JSON、tileset、碰撞/对象层数据 | 接缝、碰撞语义、对象层、坐标系、分块加载 | 图块/图集、地图数据、可见层、Draw Call |
 | VFX/粒子/Shader `vfx-particle-shader` | 粒子配置、shader 源码、噪声/遮罩源图 | 配置、GLSL、纹理 | 动态时序、混合模式、降级、遮挡、色觉差异、设备兼容 | 粒子峰值、过绘、纹理、Draw Call、GPU 时间 |
@@ -24,7 +24,7 @@
 
 ### effect-image 全元素视觉路线
 
-`effect-image` 的忠实还原以冻结参考中的可观察视觉事实为准，由 Cocos 装配、布局、交互和状态行为；它不把普通游戏 UI 一律图片化，也不改变非效果图工作流的默认路线。每个 `scene_reconstruction_contract.coverage_regions[]` 必须填写唯一的 `visual_route_analysis`，在 V2/V3/V4+ 逐阶段回对元素类别、观察到的材质/轮廓/光影/装饰特征、是否具有明显美术特征、动态要求、原生适用性证据、复用适用性证据、最终 owner、`implementation_plan.mode`、生产方式和交付类型。路线结论必须能从冻结图中的可观察事实和 Cocos 实际支持的绘制能力复核；“按钮”“面板”等语义名称，以及单独的静态/动态标记，均不能决定路线。
+`effect-image` 的忠实还原以冻结参考中的可观察视觉事实为准，由 Cocos 装配、布局、交互和状态行为；它不把普通游戏 UI 一律图片化，也不改变非效果图工作流的默认路线。每个 `scene_reconstruction_contract.coverage_regions[]` 必须填写唯一的 `visual_route_analysis`，在 V2+ 逐阶段回对元素类别、观察到的材质/轮廓/光影/装饰特征、是否具有明显美术特征、动态要求、原生适用性证据、复用适用性证据、最终 owner、`implementation_plan.mode`、生产方式和交付类型。路线结论必须能从冻结图中的可观察事实和 Cocos 实际支持的绘制能力复核；“按钮”“面板”等语义名称，以及单独的静态/动态标记，均不能决定路线。
 
 视觉来源与场景装配是两个独立决策。每个 coverage region 只能根据冻结参考图的可观察事实选择 `image-asset` 或 `cocos-native`，再用独立的 `assembly_analysis` 证明正式 Scene 采用原子装配且没有整屏捕获。文本交给 `text_decomposition` 判断运行时字体或固定字图。边框、几何、填充、可见遮罩与动态效果按[正式视觉实现优先级](../../app-domain-toolkit/references/reference-asset-asset-production-routes.md#正式视觉实现优先级)先评估素材。只有复用和独立制作均无法满足约束，且 Cocos 实际绘制能力能完整还原外观和状态时，才选 `cocos-native` 承担可见外观。不得仅凭元素名称或静态/动态标记选择路线。`uses_full_screen_capture=false` 不得推导 `runtime-program`；原子 Sprite、NineSlice、独立背景块和其他图片部件仍是结构化实现。
 

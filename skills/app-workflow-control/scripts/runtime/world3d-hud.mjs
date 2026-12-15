@@ -4,7 +4,7 @@ import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from 
 import { validateMultiVisualStage } from './multi-visual-contract.mjs';
 
 const HUD_FIELDS = new Set(['scopeIds', 'globalVisualBaselineRef', 'targets', 'coverageRef', 'integrationEvidenceRef']);
-const REVIEW_NAMES = ['V2', 'V3Decomposition', 'V3Layout', 'V4'];
+const REVIEW_NAMES = ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS'];
 
 /** HUD 身份只属于真实三维场景，错误记录不能靠可选字段被忽略。 */
 function insist(condition, message) {
@@ -66,12 +66,12 @@ export function assertFrozenWorldHud(work, snapshot) {
   insist(Array.isArray(previous) && new Set(previous).size === previous.length && JSON.stringify([...previous].sort()) === JSON.stringify([...current.scopeIds].sort()), 'HUD 范围已变化，必须返回 V1');
 }
 
-/** 为现有 V4 归档记录精确 HUD 目标及其已验收资产，不创建另一个状态机。 */
+/** 为现有 ASSETS 归档记录精确 HUD 目标及其已验收资产，不创建另一个状态机。 */
 export function captureWorldHudAssets(work) {
   const hud = work?.visual?.hud;
   if (!hud) return null;
   validateWorldHudShape(work);
-  insist(Array.isArray(hud.targets) && hud.targets.length, 'V4 缺少 HUD 目标');
+  insist(Array.isArray(hud.targets) && hud.targets.length, 'ASSETS 缺少 HUD 目标');
   // 固定属性顺序和 Windows 路径大小写，避免等价引用仅因 JSON 排列触发返工。
   const ref = (value) => value ? { path: process.platform === 'win32' ? value.path.toLowerCase() : value.path, sha256: value.sha256 } : null;
   return {
@@ -88,12 +88,12 @@ export function captureWorldHudAssets(work) {
   };
 }
 
-/** V5 不允许替换成未经过本场景 V4 工程闭环的 HUD 目标或资源。 */
+/** V3 不允许替换成未经过本场景 ASSETS 工程闭环的 HUD 目标或资源。 */
 function assertHudArchive(repo, work) {
-  const path = frozenFile(repo, work, work.visual.modelBaselineRef, 'V4 场景归档');
-  const archive = readJson(repo, path, 'V4 场景归档');
-  insist(archive.visualStage === 'V4' && archive.world3dModelBaseline?.workItemId === work.workItemId && archive.world3dModelBaseline?.objectId === work.visual.objectId, 'HUD 归档与场景身份不一致');
-  insist(JSON.stringify(archive.world3dHudAssets) === JSON.stringify(captureWorldHudAssets(work)), 'HUD 目标或资源已变化，必须返回 V4');
+  const path = frozenFile(repo, work, work.visual.modelBaselineRef, 'ASSETS 场景归档');
+  const archive = readJson(repo, path, 'ASSETS 场景归档');
+  insist(archive.visualStage === 'ASSETS' && archive.world3dModelBaseline?.workItemId === work.workItemId && archive.world3dModelBaseline?.objectId === work.visual.objectId, 'HUD 归档与场景身份不一致');
+  insist(JSON.stringify(archive.world3dHudAssets) === JSON.stringify(captureWorldHudAssets(work)), 'HUD 目标或资源已变化，必须返回 ASSETS');
 }
 
 /** 在同一 SCENE 下复用原图片目标合同；工程包与领域回调始终接收真实 3D 工作项。 */
@@ -101,13 +101,13 @@ export function validateWorldHud(repo, work, stage, { validateGlobalBaseline, va
   validateWorldHudShape(work, { repo });
   const hud = work.visual.hud;
   if (!hud) return null;
-  insist(work.visual.stage === stage && ['V2', 'V3', 'V4', 'V5'].includes(stage), 'HUD 阶段与场景当前阶段不一致');
+  insist(work.visual.stage === stage && ['V2', 'LAYOUT', 'ASSETS', 'V3'].includes(stage), 'HUD 阶段与场景当前阶段不一致');
   insist(typeof validateGlobalBaseline === 'function' && typeof validateDomainTarget === 'function' && typeof validateAssetReview === 'function', '缺少真实图片、领域或资源校验器');
   frozenFile(repo, work, hud.globalVisualBaselineRef, 'HUD 图片基线');
   // 只读投影供原图片基线/多目标合约使用，不允许它替代工作项身份及工程证据。
   const imageWork = { ...work, globalVisualBaselineRef: hud.globalVisualBaselineRef, visual: { ...work.visual, designRoute: 'game-ui', targets: hud.targets, coverageRef: hud.coverageRef, integrationEvidenceRef: hud.integrationEvidenceRef } };
   validateGlobalBaseline(repo, imageWork, { required: true });
-  if (stage === 'V5') assertHudArchive(repo, work);
+  if (stage === 'V3') assertHudArchive(repo, work);
   return validateMultiVisualStage(repo, imageWork, stage, {
     validateDomainTarget: (_root, _projected, target, phase) => validateDomainTarget(repo, work, target, phase),
     validateAssetReview: (_root, _projected, target) => {
@@ -121,16 +121,16 @@ export function validateWorldHud(repo, work, stage, { validateGlobalBaseline, va
 
 /** 判断当前 RETURN 是否仅影响常驻 HUD，用于复用仍有效的世界模型归档。 */
 export function isWorldHudReturn(work) {
-  return work?.visual?.designRoute === 'world-3d' && /^hud:V[2-5]$/i.test(work.returnRecord?.affectedScope ?? '');
+  return work?.visual?.designRoute === 'world-3d' && /^hud:(?:V[23]|LAYOUT|ASSETS)$/i.test(work.returnRecord?.affectedScope ?? '');
 }
 
 /** 按最早受影响阶段撤销 HUD 确认；世界空间、方向和模型确认保持原有依据。 */
 export function invalidateWorldHud(repo, work, invalidatedRefs, stage) {
   const hud = work.visual?.hud;
   if (!hud) throw new WorkflowError('当前 3D 场景没有可返修的 HUD');
-  const index = Number(stage.slice(1));
+  const index = ['V0', 'V1', 'V2', 'LAYOUT', 'ASSETS', 'V3'].indexOf(stage);
   if (index < 2) return;
-  const order = { V2: 2, V3Decomposition: 3, V3Layout: 3, V4: 4, V5: 5 };
+  const order = { V2: 2, LAYOUTDecomposition: 3, LAYOUTLayout: 3, ASSETS: 4, V3: 5 };
   /** 保留原始源文件，避免未受影响资源因局部返修被重新制作。 */
   function mark(ref, affected) {
     if (!ref?.path) return;
@@ -139,17 +139,17 @@ export function invalidateWorldHud(repo, work, invalidatedRefs, stage) {
   }
   for (const target of hud.targets ?? []) {
     for (const [name, ref] of Object.entries(target.reviews ?? {})) if (order[name] >= index) { mark(ref, name); delete target.reviews[name]; }
-    if (index <= 4 && target.assetReviewRef) { mark(target.assetReviewRef, 'V4'); delete target.assetReviewRef; }
+    if (index <= 4 && target.assetReviewRef) { mark(target.assetReviewRef, 'ASSETS'); delete target.assetReviewRef; }
   }
   if (index <= 2 && hud.coverageRef) { mark(hud.coverageRef, 'V2'); delete hud.coverageRef; }
-  if (hud.integrationEvidenceRef) { mark(hud.integrationEvidenceRef, 'V5'); delete hud.integrationEvidenceRef; }
+  if (hud.integrationEvidenceRef) { mark(hud.integrationEvidenceRef, 'V3'); delete hud.integrationEvidenceRef; }
 }
 
 /** 深入 HUD 控制记录引用，避免输出或原始证据覆盖目标、资产及真实人工决定。 */
 export function collectWorldHudReferences(repo, work) {
   const hud = work?.visual?.hud;
   if (!hud) return [];
-  const controls = new Set(['globalVisualBaselineRef', 'coverageRef', 'integrationEvidenceRef', 'domainEvidenceRef', 'assetReviewRef', 'selectionReviewRef', ...REVIEW_NAMES, 'V5']);
+  const controls = new Set(['globalVisualBaselineRef', 'coverageRef', 'integrationEvidenceRef', 'domainEvidenceRef', 'assetReviewRef', 'selectionReviewRef', ...REVIEW_NAMES, 'V3']);
   const stringPaths = new Set(['sourceRef', 'output', 'generationRecord', 'evidenceRef', 'targetRef', 'componentEvidenceRef']);
   const found = new Map();
   const scanned = new Set();

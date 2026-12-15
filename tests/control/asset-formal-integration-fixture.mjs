@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-/** 创建正式入口及图片的合成身份，供 V4 同批接入测试复用。 */
+/** 创建正式入口及图片的合成身份，供 ASSETS 同批接入测试复用。 */
 export function formalIntegrationFixture(repo, entryPath, assets = []) {
   const entryFile = join(repo, entryPath);
   if (!existsSync(entryFile)) {

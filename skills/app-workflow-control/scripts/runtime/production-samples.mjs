@@ -60,23 +60,23 @@ function frozenJson(repo, work, ref, label) {
   return readJson(repo, path, label);
 }
 
-/** 从当前 V3 交接或已确认目标读取当前规格，不接收任意历史文件冒充制作依据。 */
+/** 从当前 LAYOUT 交接或已确认目标读取当前规格，不接收任意历史文件冒充制作依据。 */
 function currentBasisRefs(work, world) {
   const visual = work.visual;
   if (!visual) return [];
   const refs = [];
   if (world) refs.push({ ref: world.contract.modelSpecRef });
   for (const target of [...(visual.targets ?? []), ...(visual.hud?.targets ?? [])]) {
-    if (target?.reviews?.V3Layout) refs.push({ ref: target.reviews.V3Layout, target });
+    if (target?.reviews?.LAYOUTLayout) refs.push({ ref: target.reviews.LAYOUTLayout, target });
   }
   return refs.filter((entry) => entry.ref);
 }
 
-/** 复用场景原 V2/V3 人工确认链；3D HUD 不得跨工作项继承旧批准。 */
+/** 复用场景原 V2/LAYOUT 人工确认链；3D HUD 不得跨工作项继承旧批准。 */
 function validateTargetBasis(repo, work, target) {
   insist(target.sceneId === work.visual.objectId, '样本布局目标没有绑定当前宿主场景');
   const validateReuseReview = work.visual.designRoute === 'world-3d' ? undefined : validateSceneReuseReview;
-  for (const name of ['V2', 'V3Decomposition', 'V3Layout']) validateSceneReviewRecord(repo, work, target, name, validateReuseReview);
+  for (const name of ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout']) validateSceneReviewRecord(repo, work, target, name, validateReuseReview);
 }
 
 /** 复用覆盖清单核验状态、视口和范围；HUD 投影仍绑定同一真实宿主。 */
@@ -106,9 +106,25 @@ function validateWorldModelPlan(repo, work, units, world) {
   }
   insist(samples[0].sampleScopeIds.length === assetIds.size, '高风险模型首件范围未覆盖本批模型');
   for (const unit of units) {
-    const hudUnit = work.visual.hud?.targets?.some((target) => target.reviews?.V3Layout && sameRef(repo, target.reviews.V3Layout, unit.sampleBasisRef));
+    const hudUnit = work.visual.hud?.targets?.some((target) => target.reviews?.LAYOUTLayout && sameRef(repo, target.reviews.LAYOUTLayout, unit.sampleBasisRef));
     if (!hudUnit) insist(modelUnits.includes(unit), `${unit.unitId} 高风险批次单元须声明首件或扩批依赖`);
   }
+}
+
+/** 仅对登记了模型制作资料的模块套用专业合同，普通 V3 执行不受首件规则影响。 */
+function modelSampleWork(repo, work, declared) {
+  if (!isWorld3D(work)) return null;
+  if (work.visual.stage === 'ASSETS') return work;
+  if (!['V3', 'V4'].includes(work.visual.stage) || !work.visual.modelProductionBasisRef) return null;
+  const contract = readWorld3DProductionEnvelope(repo, work);
+  if (!declared && !['LAYOUT', 'ASSETS'].includes(contract.stage)) return null;
+  // 运行封套已替换交接封套时，复核同一份制作基线和规格，不能沿用其他批次。
+  const visual = { ...work.visual, stage: 'ASSETS' };
+  if (contract.stage === 'V3') {
+    assertWorld3DModelProductionBasis(repo, work, contract);
+    visual.domainEvidenceRef = frozenJson(repo, work, visual.modelProductionBasisRef, '模型生产基线').world3dModelProductionBasis.domainEvidenceRef;
+  }
+  return { ...work, visual };
 }
 
 /** 高风险世界批次强制首件，其余路线仍在显式声明时启用样本依赖。 */
@@ -116,22 +132,26 @@ export function validateSamplePlan(repo, work, pack, { validateGlobalBaseline } 
   insist(Array.isArray(pack?.executionUnits), '实施包缺少执行单元');
   const units = pack.executionUnits;
   const declared = units.filter((unit) => FIELDS.some((field) => unit?.[field] !== undefined));
-  if (isWorld3D(work) && work.visual.stage === 'V4' && !declared.length) {
+  const modelWork = modelSampleWork(repo, work, declared.length);
+  if (modelWork && !declared.length) {
     const contract = readWorld3DProductionEnvelope(repo, work);
     if (contract.productionRisk === 'low' && contract.modelReuseRef === undefined) {
       // 普通导入计划核对冻结分类及路线，完整的空间、引擎和资源证据仍由阶段验收执行。
-      insist(['V3', 'V4'].includes(contract.stage), '模型生产必须绑定 V3 或 V4 封套');
+      insist(['LAYOUT', 'ASSETS'].includes(contract.stage), '模型生产必须绑定 LAYOUT 或 ASSETS 封套');
       assertWorld3DModelProductionBasis(repo, work, contract);
       validateWorld3DModelingRoutes(repo, work, contract);
       return;
     }
   }
-  const world = isWorld3D(work) && work.visual.stage === 'V4' ? validateWorld3DProductionBasis(repo, work) : null;
+  const world = modelWork ? validateWorld3DProductionBasis(repo, modelWork) : null;
   if (world) validateWorldModelPlan(repo, work, units, world);
   if (!declared.length) return;
   insist(work.workItemType === 'SCENE' && ['world-2d', 'world-3d', 'game-ui'].includes(work.visual?.designRoute), '当前样本依赖只支持游戏 SCENE 的世界及 UI 路线');
   insist(typeof work.visual.objectId === 'string' && work.visual.objectId.trim(), '样本生产必须绑定当前真实视觉对象');
-  insist(work.visual.stage === 'V4' && pack.visualStage === 'V4', '样本及正式批量生产必须绑定当前 V4');
+  const moduleRun = ['V3', 'V4'].includes(work.visual.stage);
+  insist(moduleRun ? pack.visualStage === 'V3' : work.visual.stage === 'ASSETS' && pack.visualStage === 'ASSETS',
+    '样本及正式批量生产必须绑定同一实施包');
+  if (moduleRun) insist(!declared.some((unit) => unit.sampleDecisionRequired), '模块样本不能新增中间人工确认');
   const bases = currentBasisRefs(work, world);
   const checked = new Set();
   let checkedCoverage = false;
@@ -140,7 +160,7 @@ export function validateSamplePlan(repo, work, pack, { validateGlobalBaseline } 
     identifiers(unit.sampleScopeIds, `${unit.unitId}.sampleScopeIds`);
     frozenFile(repo, work, unit.sampleBasisRef, `${unit.unitId}.sampleBasisRef`);
     const basis = bases.find((entry) => sameRef(repo, entry.ref, unit.sampleBasisRef));
-    insist(basis, `${unit.unitId} 未绑定当前 V3 制作或布局依据`);
+    insist(basis, `${unit.unitId} 未绑定当前 LAYOUT 制作或布局依据`);
     const key = fileIdentityKey(repo, unit.sampleBasisRef.path);
     if (basis.target && !checked.has(key)) {
       if (!checkedCoverage) {
@@ -192,7 +212,7 @@ function decisionRefs(repo, work, unit, sample, sources) {
   const ref = sample.humanDecisionRef;
   if (!ref) { insist(!unit.sampleDecisionRequired, '样本尚需真实人工判断'); return []; }
   const review = frozenJson(repo, work, ref, '样本人工确认');
-  insist(review.schemaVersion === '1.0' && review.workItemId === sample.workItemId && review.objectId === sample.objectId && review.stage === 'V4', '样本人工确认身份或阶段错绑');
+  insist(review.schemaVersion === '1.0' && review.workItemId === sample.workItemId && review.objectId === sample.objectId && review.stage === 'ASSETS', '样本人工确认身份或阶段错绑');
   insist(['representative-sample', 'imported-assets'].includes(review.purpose) && review.decision === 'APPROVED' && typeof review.userMessageRef === 'string' && review.userMessageRef.trim(), '样本人工判断未通过或缺少真实消息');
   const target = { path: review.targetRef, sha256: review.targetSha256 };
   frozenFile(repo, work, target, '样本人工确认展示文件');
@@ -253,15 +273,15 @@ export function validateSampleResult(repo, work, unit, result) {
   insist(unit.sampleScopeIds.every((id) => sample.scopeIds.includes(id)), '样本记录未覆盖计划范围');
   frozenFile(repo, work, sample.basisRef, '样本制作依据');
   insist(sameRef(repo, sample.basisRef, unit.sampleBasisRef), '样本未绑定当前制作依据版本');
-  const contract = isWorld3D(work) && work.visual.stage === 'V4' ? readWorld3DProductionEnvelope(repo, work) : null;
+  const contract = isWorld3D(work) && ['ASSETS', 'V3', 'V4'].includes(work.visual.stage) ? readWorld3DProductionEnvelope(repo, work) : null;
   const modelSample = Boolean(contract && sameRef(repo, contract.modelSpecRef, unit.sampleBasisRef));
   if (modelSample) {
     insist(sample.phase === 'sample' && sample.candidateId === contract.candidateId && unit.sampleScopeIds.includes(sample.assetId), '高风险模型首件未绑定当前候选及代表模型');
     insist(Array.isArray(sample.outputs) && sample.outputs.length > 0, '高风险模型首件缺少正式模型输出');
-    if (contract.sampleRef !== undefined) insist(sameRef(repo, contract.sampleRef, sampleRef), 'V4 封套首件与通过的执行结果不一致');
+    if (contract.sampleRef !== undefined) insist(sameRef(repo, contract.sampleRef, sampleRef), 'ASSETS 封套首件与通过的执行结果不一致');
   }
   insist(typeof sample.evidenceRoot === 'string' && sample.evidenceRoot.trim(), '样本缺少试接证据根');
-  if (modelSample && sample.workItemId === work.workItemId) insist(fileIdentityKey(repo, sample.evidenceRoot) === fileIdentityKey(repo, work.evidenceRoot), '当前首件证据根与 V4 不一致');
+  if (modelSample && sample.workItemId === work.workItemId) insist(fileIdentityKey(repo, sample.evidenceRoot) === fileIdentityKey(repo, work.evidenceRoot), '当前首件证据根与 ASSETS 不一致');
   withinEvidenceRoot(repo, sampleRef.path, sample.evidenceRoot, '样本试接记录');
   insist(Array.isArray(sample.sourceRefs) && sample.sourceRefs.length > 0, '样本缺少实际源文件');
   insist(sample.outputs === undefined || Array.isArray(sample.outputs), '样本 outputs 必须是数组');

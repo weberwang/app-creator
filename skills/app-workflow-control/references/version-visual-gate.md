@@ -1,24 +1,18 @@
 # 全局视觉与模块阶段门禁
 
-在 V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)核对路径、互斥与同时触发。V2–V5 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)核对适用路线，分别确认草图和正式稿。
+阶段 5 使用四个阶段。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)自主设计与生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
 
 所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。局部工作可复用有效基线和设计文件。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
 
 ## 视觉路由与初始化
 
-游戏场景、App 页面和独立显示层各自建立 Work Item。第 4 阶段冻结全局方向，第 5 阶段按 V1–V5 完成对象闭环。多个 `PAGE` 按[多页面推进顺序](../../app-domain-toolkit/references/incremental-production.md#多页面推进顺序)选代表页、复用共享部分并按依赖独立推进。实施包批次门禁约束包内单元。
+游戏场景、App 页面和独立显示层各自建立 Work Item。第 4 阶段冻结全局方向，第 5 阶段按 V1–V4 完成对象闭环。多个 `PAGE` 按[多页面推进顺序](../../app-domain-toolkit/references/incremental-production.md#多页面推进顺序)选代表页、复用共享部分并按依赖独立推进。实施包批次门禁约束包内单元。
 
-游戏 3D 世界可显式选择[无图场景路线](world3d-scenes.md)：`init --design-route world-3d`，仅用于五游戏栈 SCENE。它以 V1 空间规格和按风险选择的验证材料、单次审查、人工空间／方向确认、模型规格、导入与运行记录替代图片目标和 V3 两图硬门；不改变 2D、UI 或 Figma 默认流程。以下游戏图片候选条款适用于图片路线，world-3d 采用其方向确认规则；原工程门和用户最终显示确认保持。世界模型不伪装成原生 UI。
+游戏世界 `SCENE` 默认 `world-2d`，纯界面用 `--design-route game-ui`。独立的 `--mount-layer hud` 自动使用 `game-ui`，不重复装配关卡。三维空间按[无图场景路线](world3d-scenes.md)用 `--design-route world-3d`，只适用于五游戏栈 SCENE。V1 保留空间、玩法、进度与风险要求，常驻 HUD 和场景分组，世界模型不建界面节点。按需关联[样本依赖](implementation-execution.md#sample-dependencies)。
 
-游戏 `SCENE` 默认使用 `world-2d`，纯界面场景使用 `init --design-route game-ui`。二维世界可用 `visual.sceneDesignRef:{path,sha256}` 引用[二维空间合同](../schemas/world2d-scene.schema.json)，三维世界沿用其场景合同。V1 确认模块空间、状态、进度与验收方案，按风险选择原型、运行验证及必要的空间确认；V2 制作并确认模块稿，V5 验证实际运行。
+`init` 创建 Work Item，并在首次适用的视觉初始化固定项目图片路线。设计稿默认使用预检通过的 Codex，预检失败时在初始化选择 `--design-image-method host-tool` 或 `prompt-handoff`。正式 2D 静态单图默认 `--formal-image-method per-asset`，在 V2 按素材选型，统一选用 SVG 或直接生图时分别使用 `svg-to-png` 或 `direct-image-generation`。后续工作项通过 `imageRoutesRef` 继承，使用 `status` 查看冻结值。详见[图片路线初始化](../../app-asset-workflow/references/image-generation.md)。正式 PAGE／SCENE／DISPLAY_LAYER 绑定已确认的第 4 阶段全局视觉基线和 V1 模块方案；无视觉生产的局部工程任务使用非视觉工作项。
 
-`world-3d` 中真实存在的常驻 HUD 使用同一工作项的 `visual.hud`，按[HUD 交接](world3d-scenes.md#persistent-hud)继续原 UI 图片、拆解布局、资源与运行确认链；没有 HUD 不生图。代表样本及批量范围按需使用[样本依赖声明](implementation-execution.md#sample-dependencies)，在原执行批次中检查覆盖、依据版本和有效样本，不新增审批或自动确认。
-
-`init` 创建 Work Item，并在首次适用的视觉初始化固定项目图片路线。设计稿默认使用预检通过的 Codex，预检失败时在初始化选择 `--design-image-method host-tool` 或 `prompt-handoff`。正式 2D 静态单图默认 `--formal-image-method per-asset`，在 V3 按素材选型，统一选用 SVG 或直接生图时分别使用 `svg-to-png` 或 `direct-image-generation`。后续工作项通过 `imageRoutesRef` 继承，使用 `status` 查看冻结值。详见[图片路线初始化](../../app-asset-workflow/references/image-generation.md)。正式 PAGE／SCENE／DISPLAY_LAYER 绑定已确认的第 4 阶段全局视觉基线和 V1 模块方案；无视觉生产的局部工程任务使用非视觉工作项。
-
-Flutter/Expo 的页面默认 `visual.designRoute: figma-app`；ESP32 可用 `--design-route figma-app`。仅设计提案用 `--design-intent proposal`，按委托范围交付。正式实现 V1 确认完整模块方案，V2 生成并确认模块设计，V5 完整实现与验收。Figma 工具按当前宿主实际能力使用。
-
-App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段全局基线生成并确认[效果图来源](../templates/app-visual-source.json)、可解码图片及摘要、任务书和真实选稿。用户明确要求直接 Figma 时，初始化使用 `--design-source figma-direct --design-source-message <真实消息引用> --design-source-scope <实际范围>`；其他生图工具按实际来源记录。源图确认与忠实重建授权绑定同一 `visualSourceRef`，V3 拆解该确认版本，V4/V5 独立验收。
+Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用的原生结构，有 Figma 来源时按实际节点及结构交接。按需出稿，外部写入须明确授权。
 
 无图 3D 世界使用 `init --design-route world-3d --type SCENE`，不支持仅设计提案冒充运行，也不自动迁移已有图片工作项。完整字段见[场景 Schema](../schemas/world3d-scene.schema.json)，阶段资料由现有记录维护，不由 `run` 生成批准。
 
@@ -44,19 +38,21 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 ## V1 确认方案
 
-先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)从原始需求发现隐含内容，按实际领域选读专项，完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。非视觉 MODULE 将结论写回现有实施方案，不要求视觉方案 JSON。
+先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。
 
 执行者先按[阶段 5 模块方案拆解](../../app-creator-workflow/references/workflow.md#module-composition)明确当前对象及变体的组成。将确定的复用方式、可替换部分和例外写入相关条目的 `description`，将可观察的组合结果写入 `acceptance`，跨模块前置归入 `dependencies`。制作时共用模型或部件只影响资源交接；涉及运行时机制同时生效及裁决时，才写入下述 `rules.combinations`。送审前完成[语义去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)，同步合并后的引用，完整方案继续通过现有覆盖和冻结检查。
 
 拆解业务行为时，将模块职责、公开入口、输入输出与依赖方向写入相关条目。反推数据层后，用正常路径和关键失败路径核对权威状态写入者、失败恢复责任及可观察结果，把公开验收入口和预期写回同一方案的 `acceptance` 和 `command`。仍影响交付的取舍沿用 `rules.openQuestions`。
 
-按[V1 模块技术方案](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)在同一份方案确定场景或页面各部分的构建方式、配置及变体、复用模块及宿主契约、适用的游戏运行规则。已确认的共用方案以来源为准，消费者写明依赖和本模块差异。将适用决定写入相关 `entries` 的 `description`，将跨模块前置写入 `dependencies`，用已有 `acceptance`、`requirementId` 和 `command` 关联可观察结果与 V5 的验证。执行者在冻结前核对这些决定能否支撑出稿、制作及验收，并通过现有 `module-plan` 卡确认新增或实质变化的内容。技术取舍仍待用户决定时沿用 `rules.openQuestions`，依赖范围暂停，独立工作继续。
+按[V1 模块技术方案](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)在同一份方案确定场景或页面各部分的构建方式、配置及变体、复用模块及宿主契约、适用的游戏运行规则。已确认的共用方案以来源为准，消费者写明依赖和本模块差异。将适用决定写入相关 `entries` 的 `description`，将跨模块前置写入 `dependencies`，用已有 `acceptance`、`requirementId` 和 `command` 关联可观察结果与 V3 的验证。执行者在冻结前核对这些决定能否支撑出稿、制作及验收，并通过现有 `module-plan` 卡确认新增或实质变化的内容。技术取舍仍待用户决定时沿用 `rules.openQuestions`，依赖范围暂停，独立工作继续。
 
-将标注完整流程并展示当前模块全部适用要素的[模块设计图](stage5-review-cards.md#v1-module-design-diagram)放在 `module-plan` 卡首项，与方案同轮送审。调整模块范围、流程或要素时一并修订设计图。
+纯数据扩关使用[增量说明](level-batches.md)。其余模块将标注完整流程并展示当前模块全部适用要素的[模块设计图](stage5-review-cards.md#v1-module-design-diagram)放在 `module-plan` 卡首项，与方案同轮送审。调整模块范围、流程或要素时一并修订设计图。
+
+按[数据容器与平台输入](ui-data-input.md)确定数据生成的 UI、HUD 如何呈现，按设备选择主操作。V1 标记集合与输入目标，V2 按组交付容器、模板和操作归属，V3 沿用运行观察，V4 合并确认。
 
 游戏[首个正式模块](../../app-creator-workflow/references/workflow.md#game-app-first-module)直接依据 GDD 和阶段 2 试玩结论确认首版完整局内方案。进入 V2 按现有方案、空间和适用的风险验证要求检查，无需另交简化版或再次确认玩法方向。缺少具体设计要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)提出一套可审阅的方案。
 
-闯关游戏首模块沿用 V1–V5。V1 规划整版关卡体系与难度，区分首批交付和后续范围。V2 用代表稿及变化规则覆盖本批全部适用要素和可达状态，无需按关数重复出稿。V5 验收正式玩法系统、关卡生产能力和首批全部正式关卡。后续按[关卡批次规则](level-batches.md)推进。仅在已验收机制、场景、资源和组合规则内扩充数据时，可由非视觉 `MODULE` 绑定生产批次，复用有效确认并验证实际运行。新增机制、视觉或资源按影响范围完成相应阶段，不以数据批次绕过验收。
+闯关游戏首模块沿用 V1–V4。V1 规划整版关卡体系与难度，只细化首关。V2 用代表稿及变化规则覆盖本批全部适用要素和可达状态，无需按关数重复出稿。V2 以显示组的 `targetIds` 关联场景目标，以 `data` 组交接配置或生成参数。V2 只生产首关及所需共用能力，V3 从正式入口验证首关和装配方式。首关所有必要场景完成 V4 人工验收并归档后，后续按[关卡批次规则](level-batches.md)制作。整版视觉来源清单不放宽此条件。仅在已验收机制、场景、资源和组合规则内扩充数据时，可由非视觉 `MODULE` 绑定生产批次，复用有效确认并验证实际运行。新增机制、视觉或资源按影响范围完成相应阶段，不以数据批次绕过验收。
 
 本批新增或变化的可见交互，按[V1 显示需求确认](../../app-creator-workflow/references/workflow.md#v1-display-requirements)审阅同一显示对象的多状态文字草图，单状态需求直接登记。将真实答复和已定需求写回现有方案，未确认的显示需求保留在 `rules.openQuestions`，确认后再定稿依赖的数据及显示方案。V2 使用方案中已确认的状态、信息、操作和行为约束。
 
@@ -68,7 +64,7 @@ App 初始化默认 `visual.designSource.kind:imagegen`，V2 根据第 4 阶段�
 
 控制器核对状态图的连通性，并拦截状态说明、转换触发条件、审阅标题和草图中常见的工程故障表述。执行者仍须核对语义和实际可达性，不能用改名绕过。若产品明确设计了玩家恢复操作，在对应的 V1 条目、审阅项或 V2 草图上填写 `recoveryRequirement`，逐字引用包含该故障和恢复操作的需求句子，例如「存档损坏时，玩家可选择备份恢复进度」。控制器从当前阶段 2 的 GDD 核对原文，独立增量任务从本轮计划的 `systemCoverage.requirementsRef` 核对。正常加载、战败重试和业务重连无需填写。
 
-`visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V5 运行的 `command`。
+`visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V3 运行的 `command`。
 
 按[V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。一张模块审阅卡片按标签展示全部实体，用户分别提交属性新增、修改、删除。有修改时返回详细设计，调整受影响的方案并在原卡片刷新。没有待处理请求时，用户点击「统一确认」，插件在同一次操作中确认当前实体并封存，随后通知当前对话继续。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。
 
@@ -96,77 +92,59 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 
 对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1 并进入 V2。3D 世界默认直接制作正式场景，按[空间风险](world3d-scenes.md#spatial-risk)选择关键组件验证或局部、分区、完整灰模。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
 
-## V2 生成并确认模块稿
-
-V2 出稿前回读 V1 的体验结论和表现约束。若发现影响核心方案的遗漏，按现有变更路径返回受影响的 V1 范围。已接受的表现建议随模块稿交接。
-
-游戏模块按[正式玩法稿要求](../../app-creator-workflow/references/workflow.md#gameplay-module-design)独立设计。阶段 4 的全局稿仅作美术参考，即使场景相同也不继承布局、实例摆放或选稿确认。缺少具体视觉要求时，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套覆盖全部适用状态和视图的设计。
-
-出稿前在现有 `designSummary` 和状态草图中说明各要素如何支撑操作与反馈，区分固定结构、模板和程序化内容。列出适用的生成条件、数量与位置范围、避让和边界表现。正式稿送审时标明各图对应的状态及样例条件。工坊回填、正式稿审阅和 V2 冻结按路径与 SHA-256 拦截已绑定全局候选原稿及相同内容的副本。稿件的玩法覆盖、构图和生成规则由执行者核对并交用户审阅。
-
-**先做状态草图。** 只读已冻结的 V1 模块方案，逐个状态列出操作、信息、反馈和切换条件，推导区域与相对位置。在 `designSummary` 说明关键区域的功能依据与变化。不得用设计稿、全局场景图、角色图、旧稿或原型截图反推草图。草图计划不填 `globalVisualBaselineRef`，不嵌入图片、设计文件、底图或其他来源字段。调用 `show_app_workshop`（`review: "v2_sketch_review"`） 登记本轮草图。`referenceNotes` 只记录文字规则，不能用参考图决定布局，供用户直接使用本地结果或选择[联网补充参考](visual-reference-research.md)。按[多状态设计复用](../../app-creator-workflow/references/workflow.md#state-design-reuse)组织主体与差异，多状态时逐项核对并统一提交整张卡片。单状态点击「使用本地参考继续」后沿用原有出稿检查。显示实体及属性用于方案交接。业务规则或数据实体变化时返回 V1。通过出稿检查后，正式稿才应用全局基线的风格规则。出稿后用 `show_app_workshop`（`review: "stage5_review"`） 的 `formal-design` 卡片确认实际视觉稿。
-
-多状态正式模块在出新视觉稿前用 `visual.displayPlanReviewRef: {path,sha256}` 绑定人工审阅记录。记录沿用 [human-review](../schemas/human-review.schema.json) 的 `schemaVersion`、`workItemId`、`objectId`、`stage: "V2"`、`purpose: "display-plan"`、`decision: "APPROVED"`、真实 `userMessageRef`、文字方案 JSON 路径 `targetRef` 和文件摘要 `targetSha256`。文字方案填写 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`modulePlanRef`、`designSummary`，用 `entities: [{id,name,fields:[{id,name,type,meaning}]}]` 列出生产所需的显示定义。确无显示实体时填写空数组和 `noDisplayEntitiesReason`。出稿前运行 `check-visual-draft --work-item <路径>`，必要时指定 `--repo`。多状态正式稿清单的 `displayPlanReviewRef` 引用出稿时依据的确认。
-
-草图卡把多个显示状态中说明和位置相同的数字标签放在公共网格，其余标签放在当前状态的网格。修改或删除用编号对应的网格卡登记并统一提交。回写时依据目标稿的标签标识更新受影响区域，修改只替换 `label`，删除设置 `showLabel: false` 并保留区域坐标。
+## V2 设计与生产
 
 <a id="v2-state-variants"></a>
 
-**主体与变体。** 草图在同一文字方案 JSON 的 `sketches` 数组中登记。每张填写 `{id,name,stateId,state,regions:[{label,x,y,width,height}]}`，可用 `viewport: {width,height}` 指定目标视口比例。`x`、`y` 从画布左上角起算，四个数字均以画布百分比表示，区域须完全位于画布内。
+### 分组与变体
 
-共用布局时，在主体草图上追加 `variants: [{stateId,state,difference,recoveryRequirement?}]`。每项 `difference` 必填，写清触发条件、变化的组件、输入限制、反馈和退出或恢复方式，不重复登记区域。例如待机稿的 `variants` 可填写 `[{"stateId":"loading","state":"加载中","difference":"点击开始后，原按钮显示加载进度并禁用，加载完成进入关卡。"}]`。仅明确设计的工程故障恢复操作需要在对应状态填写 `recoveryRequirement`，沿用 V1 的需求原文核对规则。
+从 V1 的业务路径出发，先按宿主、职责、使用范围、结构和变化条件分组。公共框架、操作区、内容、HUD、游戏世界、独立资源和逻辑分开维护，稳定标识贯穿生产、实现与返修。新页面复用现有设计系统；已有布局可直接使用，外部效果图按需拆解，共用部件只做一次。状态数量不决定出图数量。按依赖安排独立工作，不逐组审批。
 
-主体和变体的 `stateId` 都必须逐字匹配当前 V1 方案 `entries` 中 `kind: "state"` 的 `id`，不能用草图名、步骤或稿件 ID 代替。每张草图内主体和各变体的 `stateId` 互不重复。同一状态有多个视图时，可跨草图沿用同一 `stateId`。
+分组文件可从[两步表单示例](../templates/production-groups.json)开始，按[分组结构](../schemas/production-groups.schema.json)填写并替换示例摘要。游戏世界单列 `world`，声明常驻 HUD 时另列 `hud`。独立挂载到 HUD 的模块必须有 `hud` 组，界面按需登记 `ui`。纯界面复用宿主世界。分组文件供 `visual-stage --to V3 --groups` 读取并绑定 `productionGroupsRef`。所有文件引用使用项目相对路径与实际内容的 SHA-256。
 
-每个显示标签 `state` 只对应一个 `stateId`，同一可见状态有多张草图时沿用同一标签。按全部主体和变体中不同的 `state` 标签数判断多状态。即使只有一张草图，或多个可见状态共用同一 `stateId`，只要有多个标签就必须确认整卡并绑定 `displayPlanReviewRef`。
+| 字段 | 填写要求 |
+| --- | --- |
+| `schemaVersion`、`workItemId`、`modulePlanRef` | `"1.0"`、当前工作项标识及所依据的 V1 方案文件引用 |
+| `groups` | 每组有唯一 `id`、`name`、`kind`、`stateIds`、`dependsOn`、`sourceRef`。类型选 `ui`、`hud`、`world`、`asset`、`logic`、`data` 或 `service`。依赖用组标识，不可循环。`ui`、`hud`、`world` 组须关联至少一个状态 |
+| `layout`、`variants` | 按需在组内记录布局及 `[{stateId,difference}]`。局部差异写明触发、变动部件、输入限制、反馈与恢复。无变化的节点不重复声明 |
+| `states` | `[{stateId,groupIds}]`，逐状态列出实际使用的组，与各组 `stateIds` 对照。无状态模块可用空数组 |
+| `productionEvidence` | `[{category,path,sha256}]`，按技术栈的 `evidenceRequirements.assetImport` 提供实际导入记录。每份 JSON 记录 `workItemId`、`stack`、`category`、`groupIds` 和 `outputs:[{path,sha256}]`。无素材的原生实现说明 `noAssetsReason` |
 
-卡片工具接收当前工作目录内的相对路径 `workItemPath` 和 `planPath`，登记 `visual.displayPlanDraftRef` 和 `visual.displayPlanDraftRevision`。出稿以 `check-visual-draft` 的检查结果为准。
+例如填写和提交共用 `shell` 与 `editor`。两组都列出 `edit`、`saving`，两条状态都引用相同组。只在 `editor.variants` 记录提交中禁用输入、显示进度、失败后恢复表单的差异。完成后替换为 `result` 内容，保留 `shell`。边界数据、重排和显隐由组内规则决定。
 
-二维草图的主体和变体合计覆盖本模块 V1 的全部 `state` 条目。`world-3d` 场景只登记适用的场景视角、HUD 或二维内容草图，其余状态通过空间合同和正式稿清单逐项核对。只交付空间规格时沿用无图空间合同。已有阶段 5 模块正式稿可按原范围规则提前登记复用，进入 V3 前将适用的复用稿与当前确认绑定。
+<a id="game-feedback"></a>
 
-V2 展示 V1 已确认的当前模块全部适用要素和必要状态，用于用户确认及 V3 拆解交接。全局视觉方向沿用第 4 阶段的冻结基线。跨模块内容只引用当前交互、状态或布局所需的宿主上下文；同一场景含多个模块时，按当前模块的范围确认稿件。
+### 游戏手感与表现反馈
 
-`modulePlanRef` 提供 V1 的功能和覆盖依据。出稿按[正式出稿输入](../../app-creator-workflow/references/workflow.md#v2-design-inputs)独立设计，V1 草稿、线框、原型截图和临时视觉规则不得用作 V2 参考或底稿。3D 空间规格及适用的灰模验证结果按场景合同提供已确认的空间与功能约束。生成或改稿前，由执行者[自行回答四个出稿问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。
+游戏模块主动应用 [app-feedback](../../app-feedback/SKILL.md)。V1 在功能的 `design.feedback` 明确玩家如何分辨按下、规则生效、拒绝和恢复。V2 将操作手感（Game Feel）和表现反馈（Juice）落到实际生产组与可调参数，不等待用户列出特效清单。先保障响应、判断和可读性，再按需要选择动作、镜头、粒子、声音和触觉。沿用 V1 已确认的玩法边界。
 
-出稿或实施前发现方案无法从已确认依据中明确时，执行[模块设计方案决策](../../app-creator-workflow/references/workflow.md#module-design-decision)，待用户选择调研或人工调整并明确方案后再推进受影响的设计。变更沿用 V1、V2 和现有用户确认记录。
+每个关键事件只在负责的 `world`、`logic`、`ui` 或 `hud` 组的 `feedbackEvents` 记录一次。跨组通过 `dependsOn` 复用。用 `functionId` 绑定 V1 功能，给出触发时机、可调范围、并发或中断策略，以及减少动态效果时的替代线索。以下是连续拾取的示例，时长按实际玩法调试。
 
-若 V1 的一次 grilling 已登记 `module-design` 问题，继续使用原有 `grillingRef` 及其决定、方案和确认引用完成记录。V2–V5 新发现的问题通过已有变更或人工确认流程记录具体决定，不重新发起 grilling；未决定的影响范围保持阻断，独立工作继续。
+~~~json
+{
+  "event": "pickup.accepted",
+  "functionId": "collect",
+  "gameFeel": "拾取判定成功即更新数量，移动与下次拾取不等待演出。拒绝时保持原计数。",
+  "juice": "确认后图标轻弹 100 毫秒，连续 200 毫秒内合并提示，数值逐项入账，切场时清除动画。",
+  "fallback": "减少动态效果时保留静态增量和总数，静音时仍可辨认。"
+}
+~~~
 
-`visual.moduleDesignRef` 指向带摘要的设计清单，清单记录 `schemaVersion: "1.0"`、`workItemId`、`modulePlanRef`、`baselineRef` 和 `entries`。V1 `entries` 的全部要素、机制、状态、步骤、转换及进度沿用原有 `kind` 和 `id`。`rules.flows` 的每项用 `kind: "flow"` 和该流程的 `id` 登记，步骤及其顺序沿用冻结的 V1 方案。每项绑定已确认的 `targetRef: {path,sha256}`，同一份稿可以对应多项。Figma 图片路线还用 `designRef` 引用对应的可编辑节点快照。同一条目需要多张稿时，用 `additionalTargets` 数组登记其余目标的 `targetRef` 及适用的 `designRef`。逐张草图核对主体与全部变体对应的状态条目。各条目可以有独立目标，但在主目标和附加目标中必须共同指向至少一份已确认的实际稿。V2 图片目标覆盖当前模块全部二维元素和必要状态，单张不能清楚容纳时拆分多张。3D 世界按[场景设计合同](world3d-scenes.md#world-camera-designs)使用空间、方向和适用状态规格，`worldViews` 按需登记。
+正式游戏 `SCENE` 纯静态或全部沿用现有反馈时，在分组文件顶层用 `noFeedbackReason` 说明复用来源或不适用的依据。游戏的独立显示层仅在新增交互时交接自己的反馈事件，宿主已有的事件直接复用。纯数据扩关无需重填。密度或节奏变化时复测高频反馈、视觉遮挡和重入清理。普通应用按已有交互反馈规则处理。
 
-`visual.moduleDesignReviewRef` 指向用户确认的记录，字段为 `schemaVersion: "1.0"`、`workItemId`、`stage: "V2"`、`decision: "approved"`、真实 `userMessageRef` 和与清单一致的 `subjectRef: {path,sha256}`。连续进度可用关键帧和变化规则表达，重复表现可引用共享规格。控制器进入 V3 前逐项核对冻结方案和已确认稿件，遗漏、重复、越界或未登记用途的目标均阻断推进。通过后固定 V2 快照，V3–V5 核对同一版本。设计表达及实际预览由用户人工核对。
+V3 在正式消费者核对单次、高频、拒绝、中断、换场和恢复。用原有 `module-runtime` 的组观察记录实际动作、结果和 `outputRef`，在 `observations[].feedbackEvents` 关联事件名，如 `["pickup.accepted"]`。每个事件至少有一次所属组的真实观察，多状态共用同一事件无需重复登记。需要量化时按[实测验证](../../app-feedback/references/feedback-validation.md)记录响应、漏发、重复和帧时间。V4 交付可重复试玩的入口，手感、节奏和强弱由用户判断，返修只覆盖事件所在组和受影响的消费者。
 
 ## 实现、验收与返工
 
-游戏以[正式方案](../../app-creator-workflow/references/workflow.md#game-module-implementation)确定本批实现和验收范围。V2 稿中的样例只用于对应画面的视觉交接，不能限制关卡范围、动态装配和玩法行为。
+**V3 实现与验证。** 复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path,sha256}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
 
-需要拆解和布局的 V3 目标使用[全局工坊内的两个顺序审阅步骤](stage5-review-cards.md#v3-layout-review)。先确认编号拆解，再从已确认的版本生成布局送审。父子关系、停靠和尺寸改动先由布局卡片登记，再更新相应工件；影响已确认拆解事实的改动按原门禁重新确认受影响部分。
-
-按[初始布局只写入一次](../../app-domain-toolkit/references/editor-display-authoring.md#layout-script-stop-after-v4)逐目标检查初始化记录。首次写入并保存回读后，该目标立即停用布局写入脚本。V4 验收时复核重复执行会跳过写入、自动调用已解除；V5 和返工均在正式布局源中增量修改。
-
-V3 拆解 V2 确认的稿件，V4 准备资源、接口、共享组件与适用的风险验证。当前视觉单位及状态的图片与应显示文字按批接入正式目标源并保存，逐批核对同次采集的实际文字和图片消费者。V5 完整实现本轮功能，用 V1 的 `requirementId` 和 `command` 将每项验收关联到当前实施包的需求、验证单元与真实执行输出。通过后固定执行证据摘要，以便第 7 阶段复核来源及正式组合的跨模块状态与端到端路径。
-
-Unity、Cocos、Phaser、Three.js、Flutter、Expo 和 ESP32 的 V4 资源评审以 `textRestorationRef: {path, sha256}` 冻结同一份完整原生采集报告。该报告保留各栈规定的工作项、候选、状态、采集批次及文字读数，并记录 `formalIntegration: {entryRef: {path, sha256}, images: [{assetId, outputRef: {path, sha256}, componentPath}]}`。`entryRef` 指向已保存的当前正式场景、页面或组件源，Unity 与 V3 布局计划 `scenePath` 一致，Expo 和 ESP32 与当前正式布局 `layout.sourcePath` 一致，Flutter 与已登记 `implementationEvidence` 的正式源码引用一致，Cocos、Phaser 和 Three.js 使用正式场景、Prefab 或 TypeScript/JavaScript 场景或显示层入口。临时演示、证据目录和未保存状态不能充当正式目标源。`images` 逐项绑定资源评审的图片 `assetId` 和 `output`，并记录该目标中同次采集的实际消费者组件路径；纯原生实现填写空数组。V4 核对源文件和图片实际内容及摘要，V5 保留冻结的 V4 报告并独立采集正式运行证据，V4 之后正式源可继续演进。
-
-含应显示文字的 Cocos、Phaser 和 Three.js 视觉单位在 V3 通过 `layoutSpecRef` 冻结 `formalTarget: {entryPath, rootComponentPath}`，分别填写正式入口文件和目标的原生组件根。V4 的 `formalIntegration.entryRef.path` 与 `rootComponentPath` 须匹配，采集时保留根下的图片消费者和文字组件路径。此类视觉单位通过 `app-workflow` 完成 V4 正式图文接入验收。独立素材命令可按[跨栈 V4 验收合同](visual-v4-acceptance.md)绑定当前工作项和目标。用户授权复核历史生图或已确认文字试装时，资源评审引用共用决议及各栈实际采集证据。V3 的原始参考事实保留，V5 独立采集正式运行证据。
-
-同一工作项的所有正式设计稿须在 V3 完成相应交接后才能进入 V4。世界搭建交给对应维度的关卡设计师。纯场景按[场景整体交接](stage5-review-cards.md#v3-decomposition-review)确认，有界面时仅拆解界面。图片场景和常驻 HUD 沿用各视觉目标自身的确认链。单目标路线的附加稿、三维场景单独出稿且未纳入 HUD 的二维内容，以及多稿 Figma 路线的每张稿，在 `visual.supplementalDecompositionReviews` 登记各自的 `{path,sha256}` 确认引用。记录采用 [human-review](../templates/human-review.json)，使用当前工作项、对象、候选和适用宿主身份，`stage` 为 `V3`、`purpose` 为 `decomposition`，`referenceTarget` 绑定该张 V2 确认稿，`targetRef` 和 `targetSha256` 绑定用户确认的拆解材料。Figma 还需以 `figmaDesignRef` 指明对应的可编辑稿，并引用当前原生拆解交接。三维机位预览与空间规格沿三维场景合同校验。
-
-V3 在原拆解记录落实[动画清单](../../app-domain-toolkit/references/frame-animation-execution.md#v3-animation-inventory)，将需要动画的对象与冻结的状态、事件和正式消费者对应。二维采用帧动画，每个动作从[生图和视频抽帧](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)中二选一。V4 按确认的来源制作，采样和正式播放最高 24 FPS。
-
-业务规则有实质歧义时通过具体变更和必要的用户决定更新 V1，再回到 V2。模块稿变更走 `RETURN` 的 `visual:V2` 并重新确认。全局方向变更先更新第 4 阶段，再复核受影响的模块。
+**V4 审阅与定稿。** 展示正式体验入口、已实现范围、验证结果、检查要点和未验证项。绑定当前生产分组与运行证据，提交[审阅卡](stage5-review-cards.md#用户决定与现有门禁)。截图、录屏由用户检查。普通反馈先按[修改前评估](change-impact.md)核对分组、布局约束、宿主与消费者，确定联动和复验后再执行 `revise-module`。实施问题回 V3，布局、资源和配置等生产变化回 V2，保留已确认 V1 及无关组。局部返修保留组标识，需增删组时通过 RETURN 回到 V2。更新本轮证据并重新送审，旧决定不能放行新候选。实质需求变化通过 `RETURN` 回 V1，全局方向变化回阶段 4。外部写入、付费、真机、签名、上传和发布仍需单独授权。
 
 ## 视觉工作项字段
 
-提交阶段变更使用 `visual-stage --work-item <工作项路径> --to <阶段>`。复用使用 `reuse-visual --work-item <新工作项路径> --source-work-item <来源路径> --impact <implementation|layout|assets|target> --reason <事实说明>`；累计生产的图片场景按[多目标记录](multi-target-visual.md)指定 `--target-ids`。
+标准视觉对象声明 `visual.stageModel: "module-four-phase-v1"`，使用 `visual.stage` 和 `visual.modulePlanRef`，标准无视觉 MODULE 使用 `moduleStage` 和 `modulePlanRef`。二者都在工作项根记录 `productionGroupsRef`。`light` 局部工程修复独立执行。以下命令均传入 `--work-item <工作项路径>`，需要时使用 `--repo`。
 
-- `visual.functionDependencies` → 按行为范围引用同项目同栈的非视觉功能工作项及其实际通过的证据；详见[功能范围与跨对象依赖](function-dependencies.md)。V1 记录依赖方案，V5 验证真实功能来源及模块组合，已实现的共享功能可明确复用。
-- PAGE 和 DISPLAY_LAYER 的 `visual.domainEvidenceRef` → 当前 V2–V5 阶段的实际领域输入；具体合同及技术栈适用性见[单目标领域合同](single-target-domain.md)。
-- `globalVisualBaselineRef` → 用 `{path,sha256}` 冻结方向及真实选择。非游戏 App 使用 [figma-app-baseline 模板](../templates/figma-app-baseline.json)，默认一张代表页效果图，用户确认后重建可编辑 Figma；用户明确要求比较时按其数量制作实质不同的方向，并允许明确组合及有效局部复用，每项绑定冻结原图、来源与真实选稿依据；选中目标再关联重建节点。游戏图片路线使用 [global-visual-baseline 模板](../templates/global-visual-baseline.json)，登记三张草图及实际选中稿的五项人工判断；world-3d 使用[无图方向模板](../templates/world3d-visual-baseline.json)。选择绑定真实用户消息，结构或工具成功不能生成视觉 PASS。
-- `visual.targets` → 二维世界及游戏 UI 的完整图片目标与累计覆盖，继续原领域合同；world-3d 改用其场景合同。PAGE／DISPLAY_LAYER 使用 `visual.reviews`；Figma 领域封套以 `figmaDesignRef` 冻结 fileKey、nodeId、状态、视口、结构与预览，V3 的 `figmaHandoffRef` 将节点属性实际对照原生规格。同稿状态可用 V2 `approvedTargetRefs` 精确覆盖已确认源图。同一工作项的多稿须全部完成[拆解确认](version-visual-gate.md#实现验收与返工)才可进入 V4，Figma 多稿可共用同一交接。V4/V5 仍验当前原生资源和运行材料，样本不提升为整页通过。摘要不证明用户身份或视觉质量。
-- 目标清单、确认链、各栈领域证据和逐视图运行记录的具体字段见[场景多目标记录](multi-target-visual.md)。
-- `assetReviewRef` → PAGE/DISPLAY_LAYER 的 V4 已导入素材、技术报告和同一候选的人工结果；图片 SCENE 在各视觉目标下分别绑定素材评审，world-3d 在工作项根绑定模型评审。素材评审及图片场景 `integrationEvidenceRef` 均记录 `{path,sha256}`，重验文件内容；确认身份仍以真实用户消息为准。AI 位图记录生成来源及去 AI 味审阅；控制器只检查记录和文件，不自动判断图像是否有 AI 味。原生 UI 可以记录真实组件源码与组件检查。V4 将当前视觉单位和状态的文字及图片同批接入正式目标源并保存，资源评审以 `textRestorationRef: {path, sha256}` 冻结同次原生读数及正式接入身份，字段见[阶段门禁](version-visual-gate.md#实现验收与返工)。
-
-原图片及 Figma 路线在当前 V1 方案确认后，可用 `reuse-visual` 校验来源并引用未变化的基线和 V2/V3 确认；同项目、技术栈、对象、候选及显示层宿主必须匹配。新增或变化的模块设计在 V2 补齐并确认，V3 引用同一确认版本，当前 V4/V5 和工程证据独立产生。完整规则见[统一流程](../../app-creator-workflow/references/workflow.md#视觉确认的增量复用)。
-
-Unity 可见对象 V5 另读取[公共美术验收](art-experience-acceptance.md)，通过公共 Manifest 条目逐目标引用真实记录；其他栈不新增强制任务。
+1. V1 用工坊 `stage5_review` 的 `module-plan` 确认实际方案。用 `visual-stage --to V2 --decision <决定路径>` 冻结本版。
+2. V2 按组设计与生产，用 `visual-stage --to V3 --groups <生产分组文件>` 交接。组和状态覆盖应与 V1 一致。
+3. V3 按[实施批次](implementation-execution.md)执行 `plan --spec`、实际工程命令和 `record --report`。完成实施后 `transition --to VALIDATING`，复核有效证据再 `visual-stage --to V4`。保留实施包、证据清单和本轮结果。
+4. V4 通过 `stage5_review` 的 `runtime-acceptance` 确认。需要修改时先用 `assess-change --spec <修改文件>` 预览，在同一文件补齐[修改结论](change-impact.md#v4-意见先预览再修改)，再用 `revise-module --spec <修改文件>` 登记。取得当前候选的真实人工决定后执行 `transition --to PASSED --decision <决定路径>`，再 `transition --to COMPLETE`。

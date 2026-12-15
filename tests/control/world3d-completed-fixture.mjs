@@ -1,3 +1,4 @@
+import { approvePlan, prepareImplementation, moduleDecision } from './module-phase-fixture.mjs';
 /** 通过真实控制器阶段生成合成已完成来源；不运行引擎或取得真实人工验收。 */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -128,7 +129,7 @@ export async function runWorld3DEngineering(context, stage, unitPaths, beforePas
   }
   const defaultPath = work.stack === 'unity' ? `Assets/Scripts/${work.workItemId}-${stage}.cs` : `src/game/${work.workItemId}-${stage}.ts`;
   const { packPath, units } = await bindImplementation({ repo, work, workPath, stage, unitPaths: unitPaths ?? [defaultPath] });
-  const contract = stage === 'V4' ? await readWork(repo, work.visual.domainEvidenceRef.path) : null;
+  const contract = stage === 'ASSETS' ? await readWork(repo, work.visual.domainEvidenceRef.path) : null;
   if (contract?.sampleRef) {
     // 通过公开执行入口登记合成首件，默认唯一单元对应无需扩批的高风险场景。
     const { scopeIds } = await readWork(repo, contract.sampleRef.path);
@@ -155,11 +156,13 @@ export async function runWorld3DEngineering(context, stage, unitPaths, beforePas
   await bindEvidence({ repo, work, workPath, packPath, stage });
   await transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} });
   await beforePassed?.(await readWork(repo, workPath));
-  await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: {} });
+  await advanceVisual({ repo, workItem: workPath, to: 'V4' });
+  const ref = await moduleDecision(repo, workPath, 'V4');
+  await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: { decision: ref.path } });
   return readWork(repo, workPath);
 }
 
-/** 从 V1 推进到真实 COMPLETE/V5，阶段钩子只构造合成的待验证条件。 */
+/** 从 V1 推进到真实 COMPLETE/V4，阶段钩子只构造合成的待验证条件。 */
 export async function createCompletedWorld3D(t, options = {}) {
   return buildWorld3D(t, options);
 }
@@ -206,23 +209,20 @@ async function buildWorld3D(t, { stack = 'unity', fixture: existingFixture, befo
   work.visual.modulePlanRef = fixture.write('spec/module-plan.json', plan);
   attachLevelAssembly(fixture, work);
   await putJson(context.repo, context.workPath, work);
-  await runWorld3DEngineering(context, 'V1', typeof v1UnitPaths === 'function' ? v1UnitPaths({ fixture, context, work }) : v1UnitPaths);
+  await approvePlan(context.repo, context.workPath);
   work = await readWork(context.repo, context.workPath);
-  attachWorld3DPreflight(fixture, work);
+  if (stopBeforeStage === 'V2') return { ...context, fixture, work, ref: fixture.identity(context.workPath) };
+  // 只有显式使用模型专用资料的场景才会生成细化的制作依据，不再按工件类型推进模块。
+  attachWorld3DPhase(fixture, 'V2', work);
+  attachWorldModuleDesign(fixture, work);
+  await beforeEngineering?.({ fixture, context, work, stage: 'V2' });
   await putJson(context.repo, context.workPath, work);
-  await advanceVisual({ repo: context.repo, workItem: context.workPath, to: 'V2' });
-  for (const stage of ['V2', 'V3', 'V4', 'V5']) {
-    work = await readWork(context.repo, context.workPath);
-    if (stage === stopBeforeStage) return { ...context, fixture, work, ref: fixture.identity(context.workPath) };
-    attachWorld3DPhase(fixture, stage, work);
-    if (stage === 'V2') {
-      attachWorldModuleDesign(fixture, work);
-    }
-    await beforeEngineering?.({ fixture, context, work, stage });
-    await putJson(context.repo, context.workPath, work);
-    if (['V4', 'V5'].includes(stage)) await runWorld3DEngineering(context, stage, undefined, (current) => beforePassed?.({ fixture, context, work: current, stage }));
-    if (stage !== 'V5') await advanceVisual({ repo: context.repo, workItem: context.workPath, to: `V${Number(stage.slice(1)) + 1}` });
-  }
+  work = await prepareImplementation(context.repo, context.workPath);
+  if (stopBeforeStage === 'V3') return { ...context, fixture, work, ref: fixture.identity(context.workPath) };
+  attachWorld3DPhase(fixture, 'V3', work);
+  await beforeEngineering?.({ fixture, context, work, stage: 'V3' });
+  await putJson(context.repo, context.workPath, work);
+  await runWorld3DEngineering(context, 'V3', undefined, (current) => beforePassed?.({ fixture, context, work: current, stage: 'V3' }));
   await transitionWork({ repo: context.repo, workItem: context.workPath, to: 'COMPLETE', args: {} });
   work = await readWork(context.repo, context.workPath);
   return { ...context, fixture, work, ref: fixture.identity(context.workPath) };

@@ -1,5 +1,5 @@
 # 复用本证据与既有布局计划：记录有效设计版本、参考画布、语言、文案状态和安全区，不另建布局源。
-# V5 分别记录基准目标/正式源/运行值核对及适配检查；仅补受影响项，未知值不编造。
+# V3 分别记录基准目标/正式源/运行值核对及适配检查；仅补受影响项，未知值不编造。
 # 交付分别报告结构完成、工程通过、用户人工视觉通过；采集成功不等于视觉验收，示例不授权设备或 Player 运行。
 schemaVersion: "1.0"
 projectId: starfall-arena
@@ -49,6 +49,6 @@ contractVersions:
   visualBaseline: visual-v1
   schema: "2.0"
 status: REVIEWING
-v5Status: NOT_RUN
+v3Status: NOT_RUN
 reviews: []
 userApprovals: []

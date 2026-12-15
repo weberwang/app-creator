@@ -56,7 +56,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   const { plan, sha256: planSha256 } = readCoveragePlan(repo, sourcePath);
   validatePlanShape(plan);
   // 先检查需求、设计与任务闭环，缺项时不创建实施包或证据目录。
-  validateSystemCoverage(repo, work, plan);
+  const systemCoverage = validateSystemCoverage(repo, work, plan);
   if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, plan);
   assertPlanningState(repo, work);
   if (work.gameProjectRef && work.visual?.stage === 'V1') freezeGameGrilling(repo, work);
@@ -114,7 +114,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
     workItemId: work.workItemId,
     stack: work.stack,
     workItemType: work.workItemType,
-    systemCoverage: structuredClone(plan.systemCoverage),
+    systemCoverage: structuredClone(systemCoverage),
     ...(work.visual ? { visualStage: work.visual.stage } : {}),
     ...(work.productionScopeRef ? {
       productionScopeRef: { ...work.productionScopeRef },
@@ -166,7 +166,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   }
 
   return response({
-    status: 'PASS', work: plannedWork, changed: true,
+    repo, status: 'PASS', work: plannedWork, changed: true,
     metadata: {
       workItemPath: workSourcePath,
       planningRef: sourcePath,
@@ -191,7 +191,7 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
 
   const pack = loadPackage(repo, work);
   // 记录新回归时旧源码摘要可能已失效；最终阶段门仍会要求先刷新基线。
-  const inspection = ['V4', 'V5'].includes(work.visual?.stage) ? inspectPendingRegressionExecution(repo, work) : inspectWork(repo, work);
+  const inspection = work.visual?.stage === 'V3' ? inspectPendingRegressionExecution(repo, work) : inspectWork(repo, work);
   if (inspection.blocking.length) throw new WorkflowError(`Execution State 无效：${inspection.blocking[0]}`);
   const activeBatch = inspection.activeBatch;
   if (!Array.isArray(activeBatch) || !activeBatch.length) throw new WorkflowError('当前没有可登记结果的活动执行批次');
@@ -326,7 +326,7 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
   }
 
   return response({
-    status: 'PASS', work: plannedWork, changed: true,
+    repo, status: 'PASS', work: plannedWork, changed: true,
     metadata: {
       recordedUnit: unit.unitId,
       sequence: unit.sequence,
@@ -404,12 +404,14 @@ export async function reassessWork({ repo, workItem, specPath }) {
       revision: work.revision, gateAssessments: spec.gateAssessments });
     validateWork(work, { repo });
     await atomicWriteJson(repo, workItem, work);
-    return response({ status: 'PASS', work, changed: true, metadata: { assessed: Object.keys(spec.gateAssessments) } });
+    return response({ repo, status: 'PASS', work, changed: true, metadata: { assessed: Object.keys(spec.gateAssessments) } });
   });
 }
 
 /** 重新计划也只能提交一份新包，不能覆盖仍受冻结保护的工作计划。 */
 function assertPlanningState(repo, work) {
+  const phase = work.visual?.stage ?? work.moduleStage;
+  if (phase && phase !== 'V3') throw new WorkflowError('正式模块仅在 V3 冻结实施计划');
   if (work.implementationPackageRef || work.evidenceRef || work.planningRef) {
     throw new WorkflowError('Work Item 已绑定计划、实施包或证据，拒绝覆盖已有记录');
   }

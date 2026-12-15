@@ -102,11 +102,11 @@ async function selectRegions(manifest, sceneId, stateId, projectRoot) {
     if (plan.mode === "reuse-existing" && region.owner_type !== "fixed-production-visual") throw new Error(`区域 ${region.id} 的 reuse-existing 必须由 fixed-production-visual 负责`);
     if (plan.mode === "runtime-program" && (!["runtime-program", "runtime-data", "runtime-rendered"].includes(region.owner_type) || Object.hasOwn(region, "asset_id"))) throw new Error(`区域 ${region.id} 的 runtime-program 不得映射生产位图`);
     if (plan.mode === "reuse-existing") {
-      const reuseErrors = validateReuseProductionGate(region, { stage: "V3" }, { projectRoot, checkFiles: true, reuseManifest: manifest });
+      const reuseErrors = validateReuseProductionGate(region, { stage: "LAYOUT" }, { projectRoot, checkFiles: true, reuseManifest: manifest });
       if (reuseErrors.length) throw new Error(reuseErrors[0]);
     }
     if (region.owner_type === "fixed-production-visual") {
-      const componentErrors = validateVisualComponentContract(region, { stage: "V4", annotation_number: region.annotation_number, region_id: region.id }, { canvas });
+      const componentErrors = validateVisualComponentContract(region, { stage: "ASSETS", annotation_number: region.annotation_number, region_id: region.id }, { canvas });
       if (componentErrors.length) throw new Error(componentErrors[0]);
     }
   }

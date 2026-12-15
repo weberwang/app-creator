@@ -1,10 +1,10 @@
+import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { approveRelease, createFixture, prepareFormalVisualFixture, putJson, readWork, readyForRelease, runEngineeringStage } from './controller-fixture.mjs';
-import { prepareFlutterModuleV4, prepareFlutterModuleV5 } from './module-design-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { initializeWork, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
@@ -41,7 +41,7 @@ async function assess(context, gateAssessments) {
 }
 
 test('需求返工只能从唯一入口恢复，补交计划不替代显式解决或重用旧执行记录', async (t) => {
-  const c = await createFixture({ type: 'MODULE' });
+  const c = await createFixture({ type: 'FOUNDATION' });
   t.after(() => rm(c.repo, { recursive: true, force: true }));
   await plan(c, 'original');
   command(c, 'run');
@@ -51,6 +51,7 @@ test('需求返工只能从唯一入口恢复，补交计划不替代显式解�
   const blocked = command(c, 'check', [], 2);
   assert.match(blocked.blocking.join(' '), /F0/);
   assert.equal(blocked.next.length, 1);
+  assert.match(blocked.next[0], /修改前先评估影响范围.*同步修改.*仅复验.*布局.*尺寸.*位置/);
   assert.match(blocked.next[0], /--return-resolution.*BASELINE/);
   assert.doesNotMatch(blocked.next[0], /PROPOSAL|REVIEW/);
   command(c, 'transition', ['--to', 'BASELINE', '--return-resolution', '证据尚缺'], 2);
@@ -72,7 +73,7 @@ test('V2 返工无需提前冻结实施包，显式补交 F2 后 run 与状态�
   const c = await createFixture({ type: 'PAGE' });
   t.after(() => rm(c.repo, { recursive: true, force: true }));
   await prepareFormalVisualFixture(c);
-  command(c, 'visual-stage', ['--to', 'V2']);
+  await approvePlan(c.repo, c.workPath);
   assert.equal(command(c, 'run').status, 'STOPPED');
   assert.equal(loadWork(c.repo, c.workPath).globalState, 'PROPOSAL');
   command(c, 'transition', ['--to', 'RETURN', '--affected-scope', 'visual:V2', '--reason', '修改画面方案']);
@@ -100,49 +101,11 @@ test('V2 返工无需提前冻结实施包，显式补交 F2 后 run 与状态�
   for (const target of ['IMPLEMENTING', 'VALIDATING']) command(c, 'transition', ['--to', target], 2);
 });
 
-test('V4 通过后拒绝误入集成、发布和关闭，原状态仍能直接进入 V5', async (t) => {
-  const c = await createFixture({ type: 'PAGE' });
-  t.after(() => rm(c.repo, { recursive: true, force: true }));
-  await prepareFlutterModuleV5(c, { beforeAdvance: async (passed) => {
-    const advice = command(c, 'status').next.join(' ');
-    assert.match(advice, /visual-stage --to V5/);
-    assert.doesNotMatch(advice, /INTEGRATING|RELEASE_APPROVAL_REQUIRED|COMPLETE/);
-    for (const to of ['INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'COMPLETE']) {
-      await assert.rejects(transitionWork({ repo: c.repo, workItem: c.workPath, to, args: {} }), /V5/);
-      assert.deepEqual(loadWork(c.repo, c.workPath), passed);
-    }
-  } });
-  assert.equal(loadWork(c.repo, c.workPath).visual.stage, 'V5');
-  // 回退链每轮只补交被清空的结论。V5/V4 仍须实施，V3/V1 继续下一设计阶段。
-  for (const [stage, advice] of [['V5', /Implementation Package/], ['V4', /Implementation Package/],
-    ['V3', /visual-stage --to V4/], ['V1', /visual-stage --to V2/]]) {
-    command(c, 'transition', ['--to', 'RETURN', '--affected-scope', 'visual:' + stage, '--reason', '复核当前阶段的输入']);
-    const pending = loadWork(c.repo, c.workPath);
-    assert.equal(pending.visual.stage, stage);
-    if (pending.gateStatus.F2 !== 'PASS') {
-      const spec = await putJson(c.repo, 'recheck-' + stage + '.json', { gateAssessments: assessments('F2') });
-      command(c, 'reassess', ['--spec', spec]);
-    }
-    command(c, 'transition', ['--to', 'REVIEW', '--return-resolution', '已核对本轮恢复条件']);
-    const result = command(c, 'status');
-    assert.equal(result.status, 'PASS', result.blocking.join(' '));
-    assert.match(result.next.join(' '), advice);
-    if (stage === 'V3') {
-      assert.match(command(c, 'run').next.join(' '), advice);
-      // V2 归档只能帮助恢复审阅，缺少新拆解材料时不能直接推进或写回旧证据。
-      command(c, 'visual-stage', ['--to', 'V4'], 2);
-      const current = loadWork(c.repo, c.workPath);
-      assert.equal(current.visual.stage, 'V3');
-      assert.equal(current.visual.domainEvidenceRef, undefined);
-    }
-  }
-});
-
 test('未启动的模块提前重置后仍须先调查范围，不能只补交 F1 越过 F0', async (t) => {
   const c = await createFixture({ type: 'MODULE' });
   t.after(() => rm(c.repo, { recursive: true, force: true }));
   const work = loadWork(c.repo, c.workPath);
-  await commitWorkshopReset(c.repo, c.workPath, planWorkshopReset(c.repo, c.workPath, work, work.stageId, '提前调整方案'));
+  await commitWorkshopReset(c.repo, c.workPath, planWorkshopReset(c.repo, c.workPath, work, 'V1', '提前调整方案'));
   assert.match(command(c, 'check', [], 2).next[0], /F0.*F1.*PROPOSAL/);
   const spec = await putJson(c.repo, 'baseline.json', { gateAssessments: assessments('F1') });
   command(c, 'reassess', ['--spec', spec]);
@@ -176,38 +139,16 @@ test('上游结论撤回后，状态、检查和实际迁移都停在原阶段�
   command(c, 'transition', ['--to', 'REVIEW']);
 });
 
-test('V1 至 V3 材料齐备后撤回 F1，出稿与相邻推进都不能跳过复核', async (t) => {
-  const c = await createFixture({ type: 'PAGE' });
-  t.after(() => rm(c.repo, { recursive: true, force: true }));
-  const final = await prepareFlutterModuleV4(c, { beforeDesignAdvance: async (to) => {
-    if (to === 'V2') command(c, 'run');
-    await assess(c, { F1: { status: 'NOT_RUN', reason: '本次基线需要重新核对' } });
-    const before = loadWork(c.repo, c.workPath);
-    assert.match(command(c, 'check', [], 2).blocking.join(' '), /F1/);
-    if (to === 'V3') assert.match(command(c, 'check-visual-draft', [], 2).blocking.join(' '), /F1/);
-    assert.match(command(c, 'visual-stage', ['--to', to], 2).blocking.join(' '), /F1/);
-    assert.deepEqual(loadWork(c.repo, c.workPath), before);
-    await assess(c, assessments('F1'));
-  } });
-  assert.equal(final.visual.stage, 'V4');
-});
-
-test('V1 已启动执行时先完成验证，推进 V2 前重验已通过的证据', async (t) => {
+test('正式模块不能在 V1 直接冻结实施计划或跳过风险门', async (t) => {
   const c = await createFixture({ type: 'PAGE' });
   t.after(() => rm(c.repo, { recursive: true, force: true }));
   await prepareFormalVisualFixture(c);
-  command(c, 'run');
-  const passed = await runEngineeringStage(c, 'V1', { beforePassed: async (validating) => {
-    assert.match(command(c, 'visual-stage', ['--to', 'V2'], 2).blocking.join(' '), /PASSED/);
-    assert.deepEqual(loadWork(c.repo, c.workPath), validating);
-  } });
-  const path = passed.evidenceRef.path;
-  const evidence = await readWork(c.repo, path);
-  await putJson(c.repo, path, { ...evidence, items: [] });
-  command(c, 'visual-stage', ['--to', 'V2'], 2);
-  assert.deepEqual(loadWork(c.repo, c.workPath), passed);
-  await putJson(c.repo, path, evidence);
-  command(c, 'visual-stage', ['--to', 'V2']);
+  await approvePlan(c.repo, c.workPath);
+  const work = loadWork(c.repo, c.workPath);
+  work.gateStatus.F1 = 'FAIL';
+  await putJson(c.repo, c.workPath, work);
+  assert.match(command(c, 'visual-stage', ['--to', 'V3'], 2).blocking.join(' '), /F1/);
+  assert.equal(loadWork(c.repo, c.workPath).visual.stage, 'V2');
 });
 
 test('轻量任务在补门前暂停可原路恢复，恢复不会批准任何门或直接开放实施', async (t) => {

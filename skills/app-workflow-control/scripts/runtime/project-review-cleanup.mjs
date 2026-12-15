@@ -15,7 +15,7 @@ export function reviewRoots(work) {
   for (let root of [work.evidenceRoot, work.returnRecord?.evidenceRoot]) {
     for (let index = 0; index < 32 && typeof root === 'string' && root; index += 1) {
       roots.add(root);
-      const parent = root.replace(/(?:-V[245]-r\d+|-return-\d+|-function-r\d+)$/, '');
+      const parent = root.replace(/(?:-V[23]-r\d+|-return-\d+|-function-r\d+)$/, '');
       if (parent === root || root === '.workflow-control/evidence/' + work.workItemId) break;
       root = parent;
     }

@@ -4,7 +4,7 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V5 完整实现与验收；图片／UI 拆解布局要求只适用于相应内容。
+V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
 
 ## UI 布局阶段门
 
@@ -36,17 +36,17 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-effect-image 例外：V2–V4 必须先验证 `scene_reconstruction_contract`、必填 `display_layer_planning` 和 target-bound layout binding；scene master 只包含基础场景与常驻 HUD，瞬态层必须按 required state 提供宿主场景上下文效果图。V5 直接消费 V3 布局和 V4 正式资源，在正式场景中提交与 `visual_validation.mode` 匹配的 fidelity 证据，并重放显示层打开→交互→关闭/恢复轨迹。默认 `usability` 检查关系、可读性和交互，已确认关键目标、已声明容差及适配规则仍必须满足；只有 `exact` 或明确精确需求时才要求逐区域严格 delta。旧通用布局或“资源 loaded/used”工程证据只能作为子门，不能单独产生视觉 PASS 或 COMPLETE。
+effect-image 例外：V2 必须先验证 `scene_reconstruction_contract`、必填 `display_layer_planning` 和 target-bound layout binding；scene master 只包含基础场景与常驻 HUD，瞬态层按 required state 绑定真实宿主，代表图和局部变体可共享同一上下文，实质构图差异才补图。V3 直接消费 V2 布局和 V2 正式资源，在正式场景中提交与 `visual_validation.mode` 匹配的 fidelity 证据，并重放显示层打开→交互→关闭/恢复轨迹。默认 `usability` 检查关系、可读性和交互，已确认关键目标、已声明容差及适配规则仍必须满足；只有 `exact` 或明确精确需求时才要求逐区域严格 delta。旧通用布局或“资源 loaded/used”工程证据只能作为子门，不能单独产生视觉 PASS 或 COMPLETE。
 
 ## 高分屏与响应式阶段门
 
 > 适用技术栈：cocos、phaser、threejs。
 
-- V4：每项资源登记逻辑显示范围、最大 intended scale、生产分辨率、source/runtime 尺寸、代表性视口放大风险和资源不足阻断条件；简单插值放大不能作为清晰度修复，性能预算必须绑定机器/结果证据。
+- V2：每项资源登记逻辑显示范围、最大 intended scale、生产分辨率、source/runtime 尺寸、代表性视口放大风险和资源不足阻断条件；简单插值放大不能作为清晰度修复，性能预算必须绑定机器/结果证据。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-- V4/V5 处于 `IMPLEMENTING`、`VALIDATING`、`PASSED`、`INTEGRATING`。
+- V2、V3 处于 `IMPLEMENTING`、`VALIDATING`、`PASSED`、`INTEGRATING`。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -58,12 +58,12 @@ effect-image 例外：V2–V4 必须先验证 `scene_reconstruction_contract`、
 
 > 适用技术栈：phaser、threejs。
 
-- V3：机器门确认布局节点使用逻辑 CSS 像素，不能依赖物理像素硬编码；按“节点组织规则”（见本栈配套资料）核对 `ui_layout` 与确认拆解的父级、容器职责、尺寸、溢出、安全区和唯一输入目标一致；确认 HUD/弹窗与宿主 Scene、Camera/输入合同的关系；确认资源生产 DPR=1 与运行时 DPR 动态封顶 2 分离，资源生产分辨率覆盖 intended scale。
+- V2：机器门确认布局节点使用逻辑 CSS 像素，不能依赖物理像素硬编码；按“节点组织规则”（见本栈配套资料）核对 `ui_layout` 与组内拆解记录的父级、容器职责、尺寸、溢出、安全区和唯一输入目标一致；确认 HUD/弹窗与宿主 Scene、Camera/输入合同的关系；确认资源生产 DPR=1 与运行时 DPR 动态封顶 2 分离，资源生产分辨率覆盖 intended scale。
 
 > 适用技术栈：phaser、threejs。
 
-- V5：直接使用当前 V3 节点布局和 V4 验收资源实现正式 Scene；提交真实运行证据，记录 `requiredRuntimeEvidence` 全部字段、`designTransform` 主轴比例和可见逻辑区域、raw/effective DPR、CSS/backing 尺寸、Camera、背景完整覆盖、输入命中、resize 轨迹和候选身份。默认 usability 覆盖四类代表性视口、DPR 1/1.25 或 1.5/2/大于 2 封顶、连续 resize、DPR 降至 1、同 DPR 再 resize，以及独立 DISPLAY_LAYER 的打开/交互/resize/关闭/宿主恢复；缺测量为 `unverified`。
+- V3：直接使用当前 V2 节点布局和 V2 验收资源实现正式 Scene；提交真实运行证据，记录 `requiredRuntimeEvidence` 全部字段、`designTransform` 主轴比例和可见逻辑区域、raw/effective DPR、CSS/backing 尺寸、Camera、背景完整覆盖、输入命中、resize 轨迹和候选身份。默认 usability 覆盖四类代表性视口、DPR 1/1.25 或 1.5/2/大于 2 封顶、连续 resize、DPR 降至 1、同 DPR 再 resize，以及独立 DISPLAY_LAYER 的打开/交互/resize/关闭/宿主恢复；缺测量为 `unverified`。
 
 > 适用技术栈：phaser、threejs。
 
-- V2/V3 处于 `PROPOSAL`、`REVIEW`；V3 固定先生成并人工确认拆解图和技术 JSON，再依据明确设计参数、用户已确认标注或经明确授权的自动截图分析结果生成逐元素双轴对齐决策；未经明确授权不得分析截图，事实不足时标记待定并集中澄清，不得按几何距离猜测。最后消费已确认元素与该决策在同一候选目录生成布局标注 PNG、节点 JSON、决策 JSON 和生成结果；在工坊布局审阅卡片中送审同批 PNG。布局决策或任一布局产物人工修改后必须重新生成并通过独立 `layout-annotation-confirmation/1.0`；缺失视觉决策时不得按距离兜底。卡片及工件合同见“布局卡片与工件”（见本栈配套资料）。
+V2 从组件结构与实际来源推导布局。工坊中间材料只按明确要求展示。V3 验证正式界面组合，V4 由用户定稿。

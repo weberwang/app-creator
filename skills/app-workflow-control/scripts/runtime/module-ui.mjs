@@ -1,0 +1,155 @@
+import { DISPLAY_KINDS } from './change-groups.mjs';
+import { WorkflowError } from './io.mjs';
+import { requireOneOf, requireText } from './validation.mjs';
+import { assertNoInlineInstances, assertProductionContainers } from './v3-dynamic-content.mjs';
+
+/** 技术栈不能决定用户拿什么设备操作。只有显式目标参与校验，专用设备可按实际能力选择。 */
+const platforms = {
+  mobile: { name: '移动端', preferred: ['touch'] },
+  desktop: { name: '桌面端', preferred: ['pointer', 'keyboard'] },
+  console: { name: '主机', preferred: ['gamepad'] },
+  tv: { name: '电视', preferred: ['remote', 'gamepad'] },
+  device: { name: '嵌入式设备', preferred: ['hardware', 'touch'] },
+  other: { name: '其他平台', preferred: [] },
+};
+
+/** 工坊只用已知输入名称生成提示，不把任意方案文本当成卡片标记。 */
+const controls = {
+  touch: '触摸与手势', pointer: '鼠标或指针', keyboard: '键盘', gamepad: '手柄',
+  remote: '遥控器', hardware: '硬件控件', other: '专用输入',
+};
+
+/** 静态展示和无界面服务无需声明输入。新增或改变操作时按目标设备一次约定主要方式。 */
+export function assertUIPlan(plan, visible = true) {
+  // 工坊可先展示只有目的说明的草案，正式冻结仍由 readModulePlan 核对完整条目和验收命令。
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan) || (plan.entries !== undefined && !Array.isArray(plan.entries))) {
+    throw new WorkflowError('V1 模块方案或 entries 结构无效');
+  }
+  for (const entry of plan.entries ?? []) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new WorkflowError('V1 模块方案条目无效');
+    if (entry.dynamic !== undefined || entry.inputTargets !== undefined) {
+      throw new WorkflowError('V1 方案统一登记 inputTargets，容器制作细节 dynamic 仅在 V2 登记');
+    }
+    if (entry.assembly === undefined) continue;
+    if (!visible || entry.kind !== 'element') throw new WorkflowError('V1 只在可见 element 标记数据容器');
+    requireOneOf(entry.assembly, ['fixed', 'dynamic-container'], 'V1 ' + entry.id + ' 的 assembly');
+  }
+  if (plan.inputTargets === undefined) return;
+  if (!visible || !Array.isArray(plan.inputTargets) || !plan.inputTargets.length) {
+    throw new WorkflowError('V1 inputTargets 仅用于可见模块，须按实际操作设备登记');
+  }
+  const ids = new Set();
+  for (const target of plan.inputTargets) {
+    requireText(target?.id, 'V1 输入目标 id');
+    const { id, platform, primary, interaction, reason } = target;
+    if (id !== id.trim() || ids.has(id)) throw new WorkflowError('输入目标标识须唯一且无首尾空白 ' + id);
+    ids.add(id);
+    requireOneOf(platform, Object.keys(platforms), 'V1 目标平台 platform');
+    requireOneOf(primary, Object.keys(controls), 'V1 主要输入 primary');
+    requireText(interaction, 'V1 ' + id + ' 的操作和交互约定 interaction');
+    // 允许触屏电脑、外接手柄等特殊配置，偏离平台常规输入时保留设备或用户需求依据。
+    if (!platforms[platform].preferred.includes(primary) || reason !== undefined) {
+      requireText(reason, 'V1 ' + id + ' 选择非常规主要输入的依据 reason');
+    }
+  }
+}
+
+/** 一套交互可跨多个组和状态复用，引用仍须能反查本组的实际输入目标。 */
+function targetIds(value, allowed, label) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length) {
+    throw new WorkflowError(label + ' 的 inputTargets 须为非空且不重复的标识数组');
+  }
+  for (const id of value) {
+    if (!allowed.has(id)) throw new WorkflowError(label + ' 未登记输入目标 ' + id);
+  }
+  return value;
+}
+
+/** V1 的集合元素在 V2 只交接一组。将数据来源纳入正式依赖，以便数据变化自动追踪布局消费者。 */
+export function assertUIProduction(repo, plan, data, { producing = false } = {}) {
+  const planned = new Set(plan.entries.filter(row => row.assembly === 'dynamic-container').map(row => row.id));
+  const targets = new Set((plan.inputTargets ?? []).map(target => target.id));
+  const missing = new Set(targets);
+  const kinds = new Map(data.groups.map(group => [group.id, group.kind]));
+  const containers = [];
+  for (const group of data.groups) {
+    if (group.inputTargets !== undefined && !DISPLAY_KINDS.has(group.kind)) {
+      throw new WorkflowError('V2 输入目标须绑定实际操作所在的 ui、hud 或 world 组');
+    }
+    for (const id of targetIds(group.inputTargets, targets, 'V2 ' + group.id)) missing.delete(id);
+    if (!['ui', 'hud'].includes(group.kind)) {
+      if (group.assembly !== undefined || group.dynamic !== undefined) {
+        throw new WorkflowError('数据容器只用于 ui 或 hud 组，世界装配沿用关卡合同');
+      }
+      continue;
+    }
+    if ((group.assembly === 'fixed' || group.assembly === undefined) && group.dynamic === undefined) {
+      assertNoInlineInstances(group);
+      continue;
+    }
+    if (group.assembly !== 'dynamic-container' || !planned.delete(group.id)) {
+      throw new WorkflowError('V2 数据容器须匹配 V1 同名 dynamic-container 元素 ' + group.id);
+    }
+    containers.push(group);
+  }
+  if (planned.size) throw new WorkflowError('V2 缺少 V1 的数据容器 ' + [...planned].join('、'));
+  if (missing.size) throw new WorkflowError('V2 缺少负责操作的显示组 ' + [...missing].join('、'));
+  assertProductionContainers(repo, containers, { verifySamples: producing });
+  for (const group of containers) {
+    const source = group.dynamic.dataSource;
+    // 局部派生数据由容器自身维护，不制造循环依赖，也不为了列表新建持久化实体。
+    if (source !== group.id && (!group.dependsOn.includes(source) || !['data', 'service', 'logic', 'world'].includes(kinds.get(source)))) {
+      throw new WorkflowError('V2 ' + group.id + ' 的 dataSource 须为自身或 dependsOn 中实际供数的组');
+    }
+  }
+}
+
+/** 复用带真实输出的逐组观察。空态和有内容的状态可以分开验证，输入覆盖按责任组汇总。 */
+export function assertUIObservations(data, observations) {
+  const targets = new Map();
+  const remaining = new Map();
+  const containers = new Set();
+  for (const group of data.groups) {
+    targets.set(group.id, new Set(group.inputTargets));
+    remaining.set(group.id, new Set(group.inputTargets));
+    if (group.assembly === 'dynamic-container') containers.add(group.id);
+  }
+  const populated = new Set();
+  for (const row of observations) {
+    const id = row.groupId;
+    for (const target of targetIds(row.inputTargets, targets.get(id), 'V3 ' + id)) remaining.get(id).delete(target);
+    if (row.itemCounts === undefined) continue;
+    if (!containers.has(id) || !Array.isArray(row.itemCounts) || !row.itemCounts.length ||
+        row.itemCounts.some(n => !Number.isSafeInteger(n) || n < 0)) {
+      throw new WorkflowError('V3 itemCounts 仅用于数据容器，须记录实测的非负整数条目数量 ' + id);
+    }
+    if (row.itemCounts.some(n => n > 0)) populated.add(id);
+  }
+  for (const id of containers) {
+    if (!populated.has(id)) throw new WorkflowError('V3 缺少数据容器实际生成条目的观察 itemCounts ' + id);
+  }
+  for (const [id, pending] of remaining) {
+    if (pending.size) throw new WorkflowError('V3 ' + id + ' 缺少实际输入观察 ' + [...pending].join('、'));
+  }
+}
+
+/** 汇总可核对的容器数量和主要操作，不输出文件路径、自由文本或未确认的运行结论。 */
+export function summarizeUIPlan(plan) {
+  const count = (plan.entries ?? []).filter(entry => entry.assembly === 'dynamic-container').length;
+  const modes = new Set((plan.inputTargets ?? []).map(({ platform, primary }) => platforms[platform].name + ' · ' + controls[primary]));
+  if (!count && !modes.size) return null;
+  const text = [count && '数据容器 ' + count + ' 组', ...[...modes].slice(0, 6), modes.size > 6 && '共 ' + modes.size + ' 种操作环境']
+    .filter(Boolean).join('，');
+  return { title: '数据展示与操作', text };
+}
+
+/** 在已有阶段提示中分配制作和验证职责，复用宿主的展示层无需重复声明继承的交互。 */
+export function uiGuidance(work, stage) {
+  if (!work.visual || work.visual.designIntent === 'proposal' || work.workflowMode === 'light') return;
+  return {
+    V1: '按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
+    V2: '数据集合用原生容器和带稳定键的模板，按组绑定数据依赖与 inputTargets，处理重排、滚动和手势冲突，实例不单独拆图。',
+    V3: '在获准环境验证目标平台的主要操作、取消和焦点恢复，检查适用的空态、增删、重排和滚动。把实测 itemCounts、inputTargets 合入已有观察，真机运行另需明确授权。',
+  }[stage];
+}

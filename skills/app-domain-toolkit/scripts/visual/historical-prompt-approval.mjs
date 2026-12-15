@@ -24,7 +24,7 @@ export function hasVerifiedHistoricalPromptApproval(asset, generation, context =
   const stage = String(options.stage ?? context.stage ?? "").toUpperCase();
   const prompt = generation?.full_prompt ?? generation?.actual_prompt ?? generation?.prompt;
   const sentFields = [generation?.full_prompt, generation?.actual_prompt, generation?.prompt].filter(nonEmptyString);
-  if (!approval || !["V4", "V5"].includes(stage) || !nonEmptyString(id) || !nonEmptyString(candidate) || !nonEmptyString(regionId)
+  if (!approval || !["ASSETS", "V3"].includes(stage) || !nonEmptyString(id) || !nonEmptyString(candidate) || !nonEmptyString(regionId)
     || !nonEmptyString(reference) || !/^[a-f0-9]{64}$/.test(referenceSha) || !/^[a-f0-9]{64}$/.test(outputSha)
     || !nonEmptyString(prompt) || sentFields.some((item) => item !== prompt)) return false;
   const digest = createHash("sha256").update(prompt).digest("hex");

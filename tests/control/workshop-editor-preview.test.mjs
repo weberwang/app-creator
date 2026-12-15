@@ -28,6 +28,15 @@ async function createProjectView(window) {
   return { get, mount: context.mountProjectWorkshop, wait: () => new Promise((resolve) => setImmediate(resolve)) };
 }
 
+/** 操作放在统一按钮栏内，递归定位能同时检查待审和受限时没有嵌套的重置。 */
+function resetAction(element) {
+  if (element.tag === 'button' && element.className === 'workshop-review-reset') return element;
+  for (const child of element.children) {
+    const found = resetAction(child);
+    if (found) return found;
+  }
+}
+
 test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重置当前审阅', async () => {
   const window = {};
   const { get, mount, wait } = await createProjectView(window);
@@ -56,7 +65,7 @@ test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重�
   const stageButton = get('workshop-stage-reset');
   assert.equal(stageButton.hidden, false);
   assert.equal(stageButton.disabled, false);
-  assert.equal(get('workshop-preview-content').children[0].children.some(({ tag }) => tag === 'button'), false);
+  assert.equal(resetAction(get('workshop-preview-content')), undefined);
   assert.match(get('workshop-preview-content').children[0].children.at(-1).textContent, /尚无决定/);
   stageButton.listeners.get('click')();
   await wait();
@@ -65,8 +74,8 @@ test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重�
   assert.equal(get('workshop-reset-title').textContent, '重置阶段');
   assert.equal(get('workshop-reset-confirm').hidden, true);
   get('workshop-review-tabs').children[1].listeners.get('click')();
-  assert.equal(get('workshop-preview-content').children[0].children[0].textContent, '交付物');
-  assert.equal(get('workshop-preview-content').children[0].children.at(-1).textContent, '重置此审阅');
+  assert.equal(get('workshop-preview-content').children[0].children[0].children[0].textContent, '交付物');
+  assert.equal(resetAction(get('workshop-preview-content')).textContent, '重置此审阅');
   assert.equal(get('workshop-design-outputs').children.length, 1);
 });
 
@@ -102,9 +111,9 @@ test('阶段 4 逐卡预览跨模块重置与保留的决定，重新预览清�
   const card = get('workshop-preview-content');
   for (let index = 0; index < 3; index += 1) {
     tabs.children[index].listeners.get('click')();
-    assert.equal(card.children[0].children.at(-1).textContent, '重置此审阅');
+    assert.equal(resetAction(card).textContent, '重置此审阅');
   }
-  card.children[0].children.at(-1).listeners.get('click')();
+  resetAction(card).listeners.get('click')();
   const node = (id) => get('workshop-reset-' + id);
   node('reason').value = '修改方向';
   node('preview').listeners.get('click')();
@@ -126,7 +135,7 @@ test('阶段 4 逐卡预览跨模块重置与保留的决定，重新预览清�
   tabs.children[3].listeners.get('click')();
   assert.equal(node('confirm').hidden, true);
   assert.equal(card.children[0].children.at(-1).textContent, '尚未核实下游引用。');
-  assert.equal(card.children[0].children.some(({ tag }) => tag === 'button'), false);
+  assert.equal(resetAction(card), undefined);
 });
 
 test('视觉模块的摘要和图片随阶段切换更新，原始记录路径不进入卡片', async () => {
@@ -148,8 +157,8 @@ test('视觉模块的摘要和图片随阶段切换更新，原始记录路径�
   mount({ callTool, snapshot, projectPath: 'project' });
   await wait();
   const outputs = get('workshop-outputs');
-  assert.equal(outputs.children[0].children[1].textContent, '<b>纯文本</b>');
-  assert.deepEqual(outputs.children[0].children[2].children.map(({ textContent }) => textContent), ['状态一', '状态二']);
+  assert.equal(outputs.children[0].children[1].children[0].textContent, '<b>纯文本</b>');
+  assert.deepEqual(outputs.children[0].children[1].children[1].children.map(({ textContent }) => textContent), ['状态一', '状态二']);
   assert.equal(outputs.children[1].children[1].tag, 'img');
   assert.equal(outputs.children[1].children[0].textContent, '设计稿');
   assert.equal(outputs.children[2].children[1].innerHTML, '<p>方案</p>');
@@ -249,7 +258,7 @@ test('阶段 4 展开历史时才请求已确认设计稿，分页不改变当�
 
 test('编辑器严格区分阶段和审阅的重置令牌', async () => {
   const projectPath = 'project';
-  const scope = workshopEditorScope('ui://app-workshop/v2/project-workshop.html', { project: { path: projectPath } });
+  const scope = workshopEditorScope('ui://app-workshop/v3/project-workshop.html', { project: { path: projectPath } });
   const session = { scope, revision: 0 };
   /** 用独立模拟令牌隔离浏览器会话层的授权逻辑。 */
   const dispatch = async (tool) => ({ structuredContent: tool.includes('preview') ? { token: tool } : { reset: true } });

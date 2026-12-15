@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "1.0",
+  "extendsLevelScopeRef": {"path": "spec/level-production-scope.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "batches": [
+    {
+      "batchId": "islands-expansion", "objectIds": ["shore", "reef"], "stepIds": ["dock", "collect"],
+      "transitionIds": ["depart", "return"], "pathIds": ["round-trip"], "dependsOn": ["shore-first", "reef-first"],
+      "levelContent": {"kind": "content", "mode": "configured", "caseId": "island-run", "levelIds": ["L04", "L05"]}
+    }
+  ]
+}

@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WorkflowError } from './io.mjs';
-import { validatePublicArtExperience } from './art-experience.mjs';
 
 const SKILLS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -30,7 +29,7 @@ export async function validateRobloxScene(repo, work, target, stage, envelope, i
   // 公共场景领域入口沿用 path 引用；原生证据内容通过包装内的摘要引用单独绑定。
   const expected = {
     schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId,
-    stack: 'roblox', workItemType: 'SCENE', visualStageModel: 'function-first-v1',
+    stack: 'roblox', workItemType: 'SCENE', visualStageModel: 'module-four-phase-v1',
     visualStage: stage, objectId: work.visual?.objectId, targetId: target.targetId,
     candidateId: target.candidateId, sceneId: target.sceneId, stateId: target.stateId,
   };
@@ -41,7 +40,6 @@ export async function validateRobloxScene(repo, work, target, stage, envelope, i
   identity(repo, envelope.referenceTarget, target.referenceTarget, 'Roblox 冻结目标');
   const { validateRobloxVisual } = await loadValidator('validate-visual.mjs');
   validateRobloxVisual(repo, work, { stage, target, envelope });
-  if (stage === 'V5') validatePublicArtExperience(repo, work, target);
   return true;
 }
 
@@ -50,13 +48,6 @@ export async function validateRobloxLayer(repo, work, stage, envelope) {
   if (work.workItemType !== 'DISPLAY_LAYER') throw new WorkflowError('Roblox 单目标领域合同仅支持 DISPLAY_LAYER');
   const { validateRobloxVisual } = await loadValidator('validate-visual.mjs');
   validateRobloxVisual(repo, work, { stage, envelope });
-  if (stage === 'V5') {
-    // 运行结构通过不能替代人工美术验收，显示层同样绑定当前宿主和动态情境。
-    validatePublicArtExperience(repo, work, {
-      targetId: work.visual.objectId, candidateId: work.visual.candidateId,
-      stateId: envelope.stateId, viewport: envelope.viewport, referenceTarget: envelope.referenceTarget,
-    });
-  }
   return true;
 }
 
@@ -65,8 +56,9 @@ async function runEngineeringWorker() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
   const { repo, work, manifest, pack } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  const { validateRobloxEngineering } = await loadValidator('validate-evidence.mjs');
+  const { validateRobloxEngineering, validateModuleRuntimes } = await loadValidator('validate-evidence.mjs');
   validateRobloxEngineering(repo, work, manifest, pack);
+  validateModuleRuntimes(repo, work, manifest);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === '--roblox-engineering-worker') {

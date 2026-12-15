@@ -1,12 +1,12 @@
 # Widget 与布局组件运行快照
 
-本合同规定 V5 如何证明 Creator 中实际安装的 Widget、Layout、Sprite 和 UITransform 与 V3 布局计划一致。它补充[Widget 定位策略](./widget-layout.md)，不以静态计划、组件截图或自报 `passed` 代替运行时读取。
+本合同规定 V3 如何证明 Creator 中实际安装的 Widget、Layout、Sprite 和 UITransform 与 V2 布局计划一致。它补充[Widget 定位策略](./widget-layout.md)，不以静态计划、组件截图或自报 `passed` 代替运行时读取。
 
 ## 稳定根与安全区几何
 
 `viewport` 和 `safe-area` 是合成布局根，不是实际 Node，也不能成为 Widget target。跳过节点执行计划的合成根只能满足 `layout_node_id` 为 `viewport` 或 `safe-area`、`is_root_container: true` 且显式 `parent_layout_node_id: null`；业务节点不得标记 `is_root_container: true`，也不得占用这两个保留 ID（快照可以明确记录 `false`）。`root_nodes` 中的记录只表达根几何，不证明存在同名 Creator 节点。
 
-`viewport` 始终使用当前批次的完整逻辑视口矩形。`safe-area` 使用同一运行批次实际读取的安全区矩形，必须完全落在 viewport 内。凡是父级或位置参照为 `safe-area` 的节点，其全部 `parent_target_bounds`、`reference_target_bounds` 和合成根 `target_bounds` 必须逐字段相同；生成、中心计算、审阅和 V5 校验都消费这份矩形。不得因某个节点没有重复快照而将安全区扩大为全屏。直接相对这两个合成根布局时使用 `SHARED`；已存在的 Canvas 等真实父/祖先 Node 才可作为 Widget target。
+`viewport` 始终使用当前批次的完整逻辑视口矩形。`safe-area` 使用同一运行批次实际读取的安全区矩形，必须完全落在 viewport 内。凡是父级或位置参照为 `safe-area` 的节点，其全部 `parent_target_bounds`、`reference_target_bounds` 和合成根 `target_bounds` 必须逐字段相同；生成、中心计算、审阅和 V3 校验都消费这份矩形。不得因某个节点没有重复快照而将安全区扩大为全屏。直接相对这两个合成根布局时使用 `SHARED`；已存在的 Canvas 等真实父/祖先 Node 才可作为 Widget target。
 
 ```json
 {
@@ -29,9 +29,9 @@
 
 ## 位置与尺寸控制权
 
-`ui_layout.position_driver` 与可选的 `ui_layout.size_driver` 是两项独立决定。固定尺寸直接父子可使用 `STATIC` 保持固定本地偏移；V5 核对实际父框尺寸及偏移，父 Layout 不能同时排布该子项。父级尺寸变化时使用相应的 `WIDGET` 或共享布局。V3 自动选型假设 Widget target 路径为 `scale=1`、`rotation=0`、`skew=0`。已知路径非单位变换时，显式选择 `SHARED` 且声明 `widget_fallback: non-unit-transform`，V5 以实际矩阵核实。逻辑根、兄弟定位和整体组合可用 `SHARED`。Creator 原生父 Layout 负责排列子节点时，子节点使用 `position_driver: LAYOUT`，不能另用 Widget 写同一位置。独立定位浮层仅由具体位置行为临时控制，背景按自身边界处理。
+`ui_layout.position_driver` 与可选的 `ui_layout.size_driver` 是两项独立决定。固定尺寸直接父子可使用 `STATIC` 保持固定本地偏移；V3 核对实际父框尺寸及偏移，父 Layout 不能同时排布该子项。父级尺寸变化时使用相应的 `WIDGET` 或共享布局。V2 自动选型假设 Widget target 路径为 `scale=1`、`rotation=0`、`skew=0`。已知路径非单位变换时，显式选择 `SHARED` 且声明 `widget_fallback: non-unit-transform`，V3 以实际矩阵核实。逻辑根、兄弟定位和整体组合可用 `SHARED`。Creator 原生父 Layout 负责排列子节点时，子节点使用 `position_driver: LAYOUT`，不能另用 Widget 写同一位置。独立定位浮层仅由具体位置行为临时控制，背景按自身边界处理。
 
-正式节点的 `axis_alignment` 及当前批次实际 `layout_bounds`、`reference_bounds` 必须与 Widget 已冻结的双轴边距一致；父框或视口变化后重新采集，不能仅凭组件 flag 声称停靠生效。位置行为的 `position_behavior`、可恢复驱动和组件条件遵循[Widget 定位策略](./widget-layout.md)：V5 核查可用组件、目标及矩阵，触发和恢复是否真实发生仍需在现有运行用例中验证。
+正式节点的 `axis_alignment` 及当前批次实际 `layout_bounds`、`reference_bounds` 必须与 Widget 已冻结的双轴边距一致；父框或视口变化后重新采集，不能仅凭组件 flag 声称停靠生效。位置行为的 `position_behavior`、可恢复驱动和组件条件遵循[Widget 定位策略](./widget-layout.md)：V3 核查可用组件、目标及矩阵，触发和恢复是否真实发生仍需在现有运行用例中验证。
 
 有效位置行为活动时，仅当节点 active、行为和恢复资格通过且实际位置写入者唯一为 `ANIMATION`、无原生组件争写，才暂缓其声明接管轴的静态居中或边距比较；未声明的轴、节点尺寸、引用和其他节点仍逐项检查。虚拟居中组当前不支持成员独立行为，整体过渡由实际宿主节点控制。结束后按恢复驱动重新核对停靠；单帧记录本身不能证明结束与交接已经发生。
 
@@ -45,7 +45,7 @@
 
 因此，Widget 与 Layout 可以在不同阶段管理不同属性，但不能争写同一属性。Widget 定位与当前节点 `Layout.CONTAINER` 计算自身尺寸是合法的顺序协作；父级 Layout 排布子项位置与子项 Widget 定位则是位置所有权冲突。
 
-## V5 组件快照
+## V3 组件快照
 
 唯一规范证据写在 `scene_reconstruction_contract.combination_preacceptance.layout_geometry.component_snapshots`。每个业务 `layout_node_id` 恰有一项：
 
@@ -103,11 +103,11 @@
 - `layout_bounds` 与 `reference_bounds` 是实际 UITransform 完整矩形经既有坐标合同换算到冻结布局逻辑坐标空间后的几何；它们用于校验严格中心、中心参照和组合 union。业务节点的 `reference_bounds` 必须等于其实际参照节点快照的 `layout_bounds`；引用逻辑根时，使用同一批次唯一的根矩形。
 - `node_to_layout` 与 `reference_to_layout` 是从节点和 Widget 参照路径映射到冻结布局逻辑坐标空间的线性部分；先按现有 `designTransform`、Camera 和逻辑视口合同换算，不得直接把含屏幕适配缩放或 DPR 的 `worldMatrix` 当成逻辑矩阵。`position_driver: WIDGET` 的节点及其 Widget target 参照路径必须为单位变换；`SHARED` 可换算位置。非背景图片节点（包括九宫格）到逻辑空间的线性矩阵必须保持单位轴长与正交，允许旋转但不得缩放或剪切；九宫格仅通过切片改变目标框，独立背景节点允许 cover 等比缩放。不能把全局 bounds 差值直接写入 Widget 局部值。
 
-实际 Widget 对齐开关和值还须与已确认执行计划逐项匹配。若某严格居中轴由 Widget 控制，该轴必须启用对应的 `horizontal_center`/`vertical_center`，活动值为 `0`；但正确的开关和值本身不证明实际居中。V5 使用实际 `layout_bounds`、`reference_bounds` 校验严格中心、中心参照偏移及组 union，所有位置驱动器均适用。原生 Layout 也按其实际几何效果验证，不要求 align flag 单独证明对齐。允许中心参照偏移时，实际中心关系按坐标转换后的已确认 `offset` 匹配，且理由沿用[严格居中与中心参照合同](./center-alignment.md)。
+实际 Widget 对齐开关和值还须与已确认执行计划逐项匹配。若某严格居中轴由 Widget 控制，该轴必须启用对应的 `horizontal_center`/`vertical_center`，活动值为 `0`；但正确的开关和值本身不证明实际居中。V3 使用实际 `layout_bounds`、`reference_bounds` 校验严格中心、中心参照偏移及组 union，所有位置驱动器均适用。原生 Layout 也按其实际几何效果验证，不要求 align flag 单独证明对齐。允许中心参照偏移时，实际中心关系按坐标转换后的已确认 `offset` 匹配，且理由沿用[严格居中与中心参照合同](./center-alignment.md)。
 
 活动业务节点的 `position_writers` 和 `size_writers` 各恰有一个对应计划的唯一驱动器；非活动节点两者都为空。Widget/Layout 的 `enabled` 记录实际组件开关，并与 `activeInHierarchy` 一起判断有效写入者；非活动节点仍需如实记录实际组件快照，但不能将禁用组件报告成有效写入者。`component_snapshots` 的业务节点覆盖不受 `visual_validation.mode` 的几何容差矩阵影响：`usability` 与 `exact` 都必须覆盖全部业务布局节点。该覆盖要求不等于要求每个 `layout_bounds` 都与目标框相等；它用于实际中心关系与组件几何规则，不把 `usability` 升级成完整 exact 测量。`node_measurements` 仍独立负责既有几何验收：`usability` 可按关键节点和可用性规则验收，`exact` 要求完整节点测量与预声明容差。二者不是同一份矩阵，也不能以某种模式缺少完整几何测量为由减少组件快照覆盖。
 
-V5 effect-image 的运行组件证据只保存在 scene contract 的 `combination_preacceptance.layout_geometry.component_snapshots`，由结构与几何校验共同消费。schema 2.0.0 UI 合同仍只有两个文件引用和三项身份字段，不内联 `fidelity` 或 `component_snapshots`；V3 检查布局意图时读取其引用的唯一 `layout-nodes.json`，V5 才要求从真实 Creator 场景采集运行快照。不得另造第二份手写快照，或让结构检查与几何检查读取互不一致的采集结果。文档中的运行证据规则不代表已执行 Creator 运行或完成截图视觉验收；截图效果仍由用户人工检查。
+V3 effect-image 的运行组件证据只保存在 scene contract 的 `combination_preacceptance.layout_geometry.component_snapshots`，由结构与几何校验共同消费。schema 2.0.0 UI 合同仍只有两个文件引用和三项身份字段，不内联 `fidelity` 或 `component_snapshots`；V2 检查布局意图时读取其引用的唯一 `layout-nodes.json`，V3 才要求从真实 Creator 场景采集运行快照。不得另造第二份手写快照，或让结构检查与几何检查读取互不一致的采集结果。文档中的运行证据规则不代表已执行 Creator 运行或完成截图视觉验收；截图效果仍由用户人工检查。
 
 ## Creator 3.8.9 参考
 

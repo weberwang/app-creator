@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://app-creator-skills.local/app-workflow-control/work-plan.schema.json",
   "title": "工作计划输入",
-  "description": "由 Work Item 身份和阶段上下文生成冻结实施包；计划只提供执行单元和可选 F0–F2 自评。",
+  "description": "由 Work Item 身份和阶段上下文生成冻结实施包；计划提供执行单元、系统覆盖、修改影响和可选 F0–F2 自评。",
   "type": "object",
   "additionalProperties": false,
   "required": ["executionUnits", "systemCoverage"],

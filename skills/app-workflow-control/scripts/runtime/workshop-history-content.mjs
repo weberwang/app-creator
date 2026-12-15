@@ -147,7 +147,7 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
       // 帧序列加载器将原始相对路径用作帧名，回看只展示文件名。
       const archived = content.animation.frames[index];
       if (typeof archived.name === 'string') archived.name = archived.name.split(/[\\/]/u).at(-1);
-      await freeze(`第 ${index + 1} 帧`, () => media(repo, snapshot, 'read_v4_animation_frame', { frameId: frame.id }));
+      await freeze(`第 ${index + 1} 帧`, () => media(repo, snapshot, 'read_production_animation_frame', { frameId: frame.id }));
     }
   }
   if (unavailable.length) content.unavailable = unavailable;

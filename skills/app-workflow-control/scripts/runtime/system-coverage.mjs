@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
+import { assertDisplayAssessment } from './change-display.mjs';
+import { workCategory } from './constants.mjs';
 import { repoPath, requireFile, WorkflowError } from './io.mjs';
 
 /** 游戏和应用都必须从真实使用流程及生命周期反向检查覆盖。 */
@@ -145,10 +147,45 @@ function validateModule(repo, module, units, mappedUnits) {
   }
 }
 
+/** 计划可引用已冻结的修订判断。写入包和回读比对时仅补足显示判断，不改动计划原文或复制分组信息。 */
+export function resolvedSystemCoverage(work, coverage) {
+  const assessment = work.moduleRevision?.assessment;
+  const impact = coverage?.impact;
+  if (!assessment || !impact || Object.hasOwn(impact, 'display') || Object.hasOwn(impact, 'noDisplayReason')) return coverage;
+  const key = Object.hasOwn(assessment, 'display') ? 'display' : 'noDisplayReason';
+  return { ...coverage, impact: { ...impact, [key]: assessment[key] } };
+}
+
+/** 用已验证的模块状态区分直接修改、同步实施与保留复验，避免新增第二套任务和验收映射。 */
+function validateImpact(work, pack, modules, impact) {
+  const label = 'systemCoverage.impact';
+  const optional = ['display', 'noDisplayReason'].filter((key) => Object.hasOwn(impact ?? {}, key));
+  fields(impact, ['directModuleIds', ...optional], label);
+  ids(impact.directModuleIds, label + '.directModuleIds', { nonEmpty: true });
+  // 只有本批完全没有实施模块时，才允许把有既有证据和本批验收的复用模块作为复验目标。
+  const targetStatus = pack.systemCoverage.modules.some((module) => module.status === 'implement') ? 'implement' : 'reuse';
+  for (const id of impact.directModuleIds) {
+    if (modules.get(id)?.status !== targetStatus) throw new WorkflowError(`${label}.directModuleIds 必须引用本批 ${targetStatus} 模块：${id}`);
+  }
+  const types = [work.workItemType, pack.workItemType, ...pack.executionUnits.map((unit) => unit.type)];
+  const required = Boolean(work.visual || pack.visualStage) || types.some((type) => workCategory(type) !== 'project');
+  assertDisplayAssessment(impact, required);
+  const frozen = work.moduleRevision?.assessment;
+  if (!frozen) return;
+  assertDisplayAssessment(frozen, required);
+  // 完整性与互斥已由共用校验保证，保持项是调整项的补集。清单换序不改变评估结论。
+  if (impact.noDisplayReason !== frozen.noDisplayReason || impact.display?.reason !== frozen.display?.reason
+    || impact.display?.adjust.length !== frozen.display?.adjust.length
+    || impact.display?.adjust.some((key) => !frozen.display.adjust.includes(key))) {
+    throw new WorkflowError('systemCoverage.impact 显示评估与已冻结的 V4 修订不一致');
+  }
+}
+
 /** 校验需求到模块、设计、当前单元和验收命令的完整声明与冻结来源。 */
 export function validateSystemCoverage(repo, work, pack) {
-  const coverage = pack?.systemCoverage;
-  fields(coverage, ['requirementsRef', 'requirements', 'modules', 'areas'], 'systemCoverage');
+  // 仅计划允许省略已冻结的显示判断。实施包后续会被最终集成独立读取，必须自带完整评估。
+  const coverage = pack?.workItemId ? pack.systemCoverage : resolvedSystemCoverage(work, pack?.systemCoverage);
+  fields(coverage, ['requirementsRef', 'requirements', 'modules', 'areas', 'impact'], 'systemCoverage');
   frozenRef(repo, coverage.requirementsRef, 'systemCoverage.requirementsRef');
   const requirements = indexBy(coverage.requirements, 'requirementId', 'requirements', { nonEmpty: true });
   const modules = indexBy(coverage.modules, 'moduleId', 'modules', { nonEmpty: true });
@@ -199,6 +236,7 @@ export function validateSystemCoverage(repo, work, pack) {
   }
   validateModuleDependencies(modules);
   assertReuseEvidenceSeparation(repo, coverage);
+  validateImpact(work, pack, modules, coverage.impact);
   for (const unitId of units.keys()) if (!mappedUnits.has(unitId)) throw new WorkflowError(`实施单元缺少系统模块关联：${unitId}`);
   return coverage;
 }

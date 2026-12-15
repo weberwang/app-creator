@@ -1,7 +1,7 @@
-<main id="style-source" hidden>
+<main id="style-source" class="workshop-review-surface" hidden>
   <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
   <h1>确认画法</h1>
-  <p>可输入关键词搜索画法参考，或根据游戏文档推理画法方案。</p>
+  <div id="style-source-map" class="workshop-review-evidence"></div>
   <label for="style-source-keywords">搜索关键词</label>
   <input id="style-source-keywords" type="text" maxlength="120" placeholder="例如：童话森林、手绘">
   <div class="actions">
@@ -65,6 +65,14 @@
         busy = sent = false;
         keywords.value = status.textContent = '';
         search.disabled = infer.disabled = false;
+        // 两种来源互斥，分别标明所需输入，避免把选择误解为先后步骤。
+        window.workshopReviewVisual?.render(document.getElementById('style-source-map'), {
+          title: '画法依据',
+          items: [
+            { title: search.textContent, description: '输入关键词，查找画法参考' },
+            { title: infer.textContent, description: '直接使用已有游戏文档' },
+          ],
+        });
         panel.hidden = false;
         return true;
       },

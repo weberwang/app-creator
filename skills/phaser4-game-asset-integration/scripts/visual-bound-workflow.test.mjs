@@ -7,11 +7,11 @@ import { main as phaserMain } from './validate_visual_manifest.mjs';
 import { main as threejsMain } from '../../threejs-game-asset-integration/scripts/validate_visual_manifest.mjs';
 
 for (const [stack, main] of [['phaser', phaserMain], ['threejs', threejsMain]]) {
-  test(`${stack} 绑定清单进入工作项检查并保留独立 V4 文字门`, async (t) => {
+  test(`${stack} 绑定清单进入工作项检查并保留独立 ASSETS 文字门`, async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'visual-bound-workflow-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const manifest = {
-      visualStage: 'V4',
+      visualStage: 'ASSETS',
       scene_reconstruction_contract: { text_decomposition: { applicability: 'has-text', text_nodes: [{ text_node_id: 'title' }] } },
     };
     const path = join(root, 'visual-assets.json');
@@ -26,7 +26,7 @@ for (const [stack, main] of [['phaser', phaserMain], ['threejs', threejsMain]]) 
     }
     const unbound = await run(['--check-files']);
     assert.equal(unbound.code, 1);
-    assert.match(unbound.message, /V4 文字正式接入/);
+    assert.match(unbound.message, /ASSETS 文字正式接入/);
     manifest.workflow_binding = { schemaVersion: '1.0', workItemPath: 'missing-work.json', targetId: 'scene' };
     const noFiles = await run();
     assert.equal(noFiles.code, 1);
@@ -34,6 +34,6 @@ for (const [stack, main] of [['phaser', phaserMain], ['threejs', threejsMain]]) 
     const bound = await run(['--check-files']);
     assert.equal(bound.code, 1);
     assert.match(bound.message, /missing-work\.json|工作项/);
-    assert.doesNotMatch(bound.message, /V4 文字正式接入须通过/);
+    assert.doesNotMatch(bound.message, /ASSETS 文字正式接入须通过/);
   });
 }

@@ -20,7 +20,7 @@ function fixture(t) {
     put(baselinePath, { schemaVersion: '1.0', objectId });
     const functionBaselineRef = identity(baselinePath);
     const path = `${objectId}/work.json`;
-    const source = { ...project, workItemId: objectId, workItemType: 'SCENE', globalState: 'COMPLETE', visual: { objectId, designRoute: 'game-ui', stage: 'V5', functionBaselineRef } };
+    const source = { ...project, workItemId: objectId, workItemType: 'SCENE', globalState: 'COMPLETE', visual: { objectId, designRoute: 'game-ui', stage: 'V4', functionBaselineRef } };
     const packPath = `${objectId}/pack.json`;
     putCoveragePackage(repo, source, { path: packPath, resultPath: `${objectId}/unit.json`, ownedPath: `assets/${objectId}.ts` });
     source.implementationPackageRef = { path: packPath };
@@ -48,7 +48,7 @@ function fixture(t) {
   return { repo, put, identity, work, scope, result, save, inspect: () => ({ status: 'PASS', blocking: [] }) };
 }
 
-test('早期功能集成不依赖对象 V5，最终组合必须使用已覆盖的当前对象和基线', (t) => {
+test('早期功能集成不依赖对象 V4，最终组合必须使用已覆盖的当前对象和基线', (t) => {
   const f = fixture(t);
   assert.doesNotThrow(() => validateFinalIntegration(f.repo, { workItemType: 'INTEGRATION', integrationPurpose: 'feature' }));
   assert.doesNotThrow(() => validateFinalIntegration(f.repo, f.work, f.inspect));
@@ -80,9 +80,9 @@ test('对象未完成、严格校验失败或任何冻结文件变化都阻断�
   assert.throws(() => validateFinalIntegration(f.repo, f.work, f.inspect), /功能基线内容已变化/);
   const f2 = fixture(t);
   const lobby = JSON.parse(readFileSync(join(f2.repo, 'lobby/work.json'), 'utf8'));
-  lobby.visual.stage = 'V4'; f2.put('lobby/work.json', lobby); f2.result.objects[0].workItemRef = f2.identity('lobby/work.json');
+  lobby.visual.stage = 'V3'; f2.put('lobby/work.json', lobby); f2.result.objects[0].workItemRef = f2.identity('lobby/work.json');
   f2.scope.objects[0].workItemRef = f2.identity('lobby/work.json'); f2.put('final/scope.json', f2.scope); f2.work.integrationScopeRef = f2.identity('final/scope.json'); f2.save();
-  assert.throws(() => validateFinalIntegration(f2.repo, f2.work, f2.inspect), /已完成 V5/);
+  assert.throws(() => validateFinalIntegration(f2.repo, f2.work, f2.inspect), /已完成 V4/);
   const f3 = fixture(t);
   f3.put('battle/work.json', { changed: true });
   assert.throws(() => validateFinalIntegration(f3.repo, f3.work, f3.inspect), /范围对象 battle 工作项内容已变化/);

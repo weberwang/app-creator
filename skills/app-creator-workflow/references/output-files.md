@@ -89,7 +89,7 @@
 
 默认选择能直接看清结果的形式；展示方式不改变产物身份、原有确认或工程接入要求：
 
-阶段 5 需要用户审阅、选稿、确认或提出修改的交付物，统一通过[工坊审阅卡片](../../app-workflow-control/references/stage5-review-cards.md)展示。本节通用展示形式适用于其余任务。
+阶段 5 需要用户审阅、选稿、确认或提出修改的交付物，统一通过[工坊审阅卡片](../../app-workflow-control/references/stage5-review-cards.md)展示。各阶段送审均按[图示优先](../../app-workflow-control/references/stage5-review-cards.md#review-presentation)组织材料，完整依据可展开查看。下表适用于工坊审阅之外的任务。
 
 | 结果 | 默认展示 |
 | --- | --- |

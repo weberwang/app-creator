@@ -1,5 +1,7 @@
 # Taro 原生技术合同
 
+按[修改前影响评估](../../app-workflow-control/references/change-impact.md)区分同步修改与仅复验。修改页面或浮层前，核对宿主窗口、换行、弹性布局、滚动区、键盘和安全区。复验适用小程序及网页端的尺寸换算与触控区域。
+
 公共入口负责状态和工作项，本手册补充 Taro 应用的实施与验证方式。实际 Taro 版本、框架、构建器、包管理器和目标端以项目依赖及锁文件为准。新项目优先评估 Taro 4.x 官方 React 与 TypeScript 模板，微信小程序和 H5 使用其实际编译配置；已有工程沿用真实技术选择。查阅 [Taro 4.x 安装与使用](https://docs.taro.zone/docs/GETTING-STARTED) 和[编译配置](https://docs.taro.zone/docs/config)。
 
 ## 能力索引
@@ -19,7 +21,7 @@
 <!-- native-source:taro-creator-workflow:start -->
 ## mode-taro-creator-workflow
 
-以公共控制器为唯一状态机。使用 `PAGE` 表示页面，独立浮层使用 `DISPLAY_LAYER` 并绑定实际宿主，业务与平台适配使用 `MODULE`。V1 核对用户任务、真实导航、状态和输入；V2 按[非游戏 App 设计流程](../../app-ui-layout/references/figma-app-design.md)确认代表性页面和状态；V3 提取布局及组件交接；V4 接入素材和实际组件；V5 在选定的各目标端验证正式组合及人工视觉结果。按[控制器 Taro 领域合同](../../app-workflow-control/references/taro-domain-validation.md)提交 V2–V5 适用证据。
+以公共控制器为唯一状态机。使用 `PAGE` 表示页面，独立浮层使用 `DISPLAY_LAYER` 并绑定实际宿主，业务与平台适配使用 `MODULE`。V1 核对用户任务、真实导航、状态和输入；V2 按[非游戏 App 设计流程](../../app-ui-layout/references/figma-app-design.md)确认代表性页面和状态；V2 提取布局及组件交接；V2 接入素材和实际组件；V3 在选定的各目标端验证正式组合及人工视觉结果。按[控制器 Taro 领域合同](../../app-workflow-control/references/taro-domain-validation.md)提交 V2–V4 适用证据。
 
 明确本次实际包含的端与代表设备，微信小程序 `weapp`、H5 分别形成构建与运行证据。控制器视觉门支持这两个目标，其他端需先核实项目的目标、依赖和宿主能力，并说明控制器覆盖范围。小游戏、后端及移动客户端按其各自工程路线处理。
 <!-- native-source:taro-creator-workflow:end -->
@@ -53,7 +55,9 @@
 
 依据实际组件树、视口、设计尺寸与样式配置实现父子布局、滚动、层级、状态和命中区域。检查所选端的安全区、导航栏、系统返回、键盘遮挡、长文本及字号缩放。平台原生组件的层级和能力按目标宿主核实。
 
-按[非游戏 App 设计流程](../../app-ui-layout/references/figma-app-design.md)将已选 Figma 节点交接为真实组件与状态，缺失信息定向补齐。V5 分别记录目标端工程证据和用户人工视觉结论，不以 H5 显示证明小程序布局。
+按[数据容器与平台输入](../../app-workflow-control/references/ui-data-input.md)确定滚动所有者。V2 复用条目组件，以稳定业务键渲染到页面列表或有明确可用高度的纵向 `ScrollView`，长集合按宿主能力分页或窗口化。手机优先轻触、滑动和宿主返回，桌面 H5 同时核对鼠标与键盘。V3 分端记录刷新、分页后选中与焦点的归属，验证滚动触底、下拉刷新与条目点击互不误触。
+
+按[非游戏 App 设计流程](../../app-ui-layout/references/figma-app-design.md)将已选 Figma 节点交接为真实组件与状态，缺失信息定向补齐。V3 分别记录目标端工程证据和用户人工视觉结论，不以 H5 显示证明小程序布局。
 <!-- native-source:taro-ui-layout:end -->
 
 <!-- native-source:taro-asset-workflow:start -->
@@ -61,7 +65,7 @@
 
 以本批设计、实际组件和目标宿主为依据复用图片、图标、字体与媒体。记录可编辑源、许可、运行文件、引用、构建输出和对应消费者；检查平台资源路径、包体与加载限制，以构建结果确认资源进入实际目标产物。
 
-保留可交互组件及真实文字，按公共 V2–V5 交付素材与正式组合。需压缩或格式调整时按明确需求使用现有资源能力，用户人工确认目标端显示。
+保留可交互组件及真实文字，按公共 V2–V4 交付素材与正式组合。需压缩或格式调整时按明确需求使用现有资源能力，用户人工确认目标端显示。
 <!-- native-source:taro-asset-workflow:end -->
 
 <!-- native-source:taro-feedback:start -->

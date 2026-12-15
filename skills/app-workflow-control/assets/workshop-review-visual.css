@@ -1,0 +1,187 @@
+.workshop-visual {
+  --diagram-line: color-mix(in srgb, Highlight 50%, CanvasText);
+  --diagram-edge: color-mix(in srgb, CanvasText 20%, Canvas);
+  --diagram-step: 1.5rem;
+  container-type: inline-size;
+  margin: .75rem 0;
+  padding: .75rem;
+  min-width: 0;
+  border: 1px solid var(--diagram-edge);
+  border-radius: 12px;
+  color: CanvasText;
+  background: color-mix(in srgb, Highlight 4%, Canvas);
+  font-size: .925rem;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workshop-visual .workshop-visual-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .65rem;
+  margin: 0;
+  padding: .55rem .7rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, Highlight 12%, Canvas);
+}
+.workshop-visual-type, .workshop-visual-number {
+  padding: .18rem .5rem;
+  background: Highlight;
+  color: HighlightText;
+  font-size: .78rem;
+  font-weight: 650;
+  border-radius: 6px;
+}
+.workshop-visual-title { flex: 1 1 9rem; min-width: 0; }
+.workshop-visual .workshop-visual-list {
+  display: grid;
+  list-style: none;
+  gap: .5rem;
+  margin: 0;
+  padding: .5rem 0 0 1.7rem;
+}
+.workshop-visual .workshop-visual-node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-width: 0;
+  margin: 0;
+  padding: .55rem .7rem;
+  border-radius: 8px;
+  border: 1px solid var(--diagram-edge);
+  background: Canvas;
+}
+.workshop-visual-content { min-width: 0; }
+.workshop-visual-description { display: block; margin-top: .15rem; font-size: .875rem; }
+.workshop-visual-fields { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
+.workshop-visual-field {
+  font-size: .8rem;
+  padding: .14rem .42rem;
+  border-radius: 5px;
+  background: color-mix(in srgb, CanvasText 7%, Canvas);
+}
+.workshop-visual-count { display: block; font-size: .8rem; margin-top: .55rem; text-align: end; }
+
+/* 结构图左侧干线只接到最后一个节点中点，不暗示并列项间有执行顺序。 */
+.workshop-visual-node::before, .workshop-visual-node::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.workshop-visual-tree .workshop-visual-node::before {
+  left: -1rem;
+  top: calc(-.5rem - 2px);
+  bottom: -1px;
+  border-left: 2px solid var(--diagram-line);
+}
+.workshop-visual-tree .workshop-visual-node:last-child::before { bottom: 50%; }
+.workshop-visual-tree .workshop-visual-node::after {
+  left: -1rem;
+  top: calc(50% - 1px);
+  width: 1rem;
+  border-top: 2px solid var(--diagram-line);
+}
+
+/* 以图的可用宽度为准，窄侧栏也使用纵向箭头，触摸阅读无需横向拖动。 */
+.workshop-visual-flow .workshop-visual-list { padding: .6rem 0 0; gap: var(--diagram-step); }
+.workshop-visual-number { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.workshop-visual-flow .workshop-visual-node:not(:first-child)::before {
+  left: calc(50% - 1px);
+  top: calc(-1 * var(--diagram-step) + .18rem);
+  height: calc(var(--diagram-step) - .45rem);
+  border-left: 2px solid var(--diagram-line);
+}
+.workshop-visual-flow .workshop-visual-node:not(:first-child)::after {
+  width: .5rem;
+  height: .5rem;
+  left: 50%;
+  top: -.35rem;
+  border-right: 2px solid var(--diagram-line);
+  border-bottom: 2px solid var(--diagram-line);
+  transform: translate(-50%, -100%) rotate(45deg);
+}
+@container (min-width: 38rem) {
+  .workshop-visual-flow .workshop-visual-list:not(:has(:nth-child(5))) {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  .workshop-visual-flow .workshop-visual-list:not(:has(:nth-child(5))) > .workshop-visual-node {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+  }
+  .workshop-visual-flow .workshop-visual-list:not(:has(:nth-child(5))) > .workshop-visual-node:not(:first-child)::before {
+    top: calc(50% - 1px);
+    left: calc(-1 * var(--diagram-step) + .18rem);
+    width: calc(var(--diagram-step) - .45rem);
+    height: 0;
+    border-left: 0;
+    border-top: 2px solid var(--diagram-line);
+  }
+  .workshop-visual-flow .workshop-visual-list:not(:has(:nth-child(5))) > .workshop-visual-node:not(:first-child)::after {
+    left: -.35rem;
+    top: 50%;
+    transform: translate(-100%, -50%) rotate(-45deg);
+  }
+}
+.workshop-visual-flow .workshop-visual-list + .workshop-visual-list {
+  margin-top: .7rem;
+  padding-top: .7rem;
+  border-top: 1px dashed var(--diagram-edge);
+}
+
+/* 宽屏上少量平级功能沿同一条干线展开，窄侧栏和大列表继续使用纵向树。 */
+@container (min-width: 42rem) {
+  .workshop-visual-tree .workshop-visual-list:has(> :nth-child(2)):not(:has(> :nth-child(5))) {
+    position: relative;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    padding: 1.7rem 0 0;
+  }
+  .workshop-visual-tree .workshop-visual-list:has(> :nth-child(2)):not(:has(> :nth-child(5)))::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 0;
+    height: .85rem;
+    border-left: 2px solid var(--diagram-line);
+  }
+  .workshop-visual-tree .workshop-visual-list:has(> :nth-child(2)):not(:has(> :nth-child(5))) > li {
+    align-items: flex-start;
+  }
+  .workshop-visual-tree .workshop-visual-list:has(> :nth-child(2)):not(:has(> :nth-child(5))) > li::before {
+    top: calc(-.85rem - 1px);
+    left: 50%;
+    bottom: auto;
+    height: .85rem;
+  }
+  .workshop-visual-tree .workshop-visual-list:has(> :nth-child(2)):not(:has(> :nth-child(5))) > li::after {
+    top: calc(-.85rem - 1px);
+    left: calc(-.25rem - 1px);
+    width: calc(100% + .5rem + 2px);
+  }
+  .workshop-visual-tree .workshop-visual-list:has(> :nth-child(2)):not(:has(> :nth-child(5))) > li:first-child::after {
+    left: 50%;
+    width: calc(50% + .25rem + 1px);
+  }
+  .workshop-visual-tree .workshop-visual-list:has(> :nth-child(2)):not(:has(> :nth-child(5))) > li:last-child::after {
+    width: calc(50% + .25rem + 2px);
+  }
+}
+.workshop-detail { min-width: 0; margin: .25rem 0; overflow-wrap: anywhere; }
+.workshop-detail > .workshop-detail-summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: .65rem .25rem;
+  font-size: .9rem;
+  line-height: 1.5;
+  font-weight: 600;
+  white-space: normal;
+}
+.workshop-detail-summary::marker { color: Highlight; }
+.workshop-detail-summary:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+.workshop-detail-content { min-width: 0; overflow-x: auto; padding-block: .25rem; }
+.workshop-detail-content > :first-child { margin-top: 0; }
+.workshop-detail-content > :last-child { margin-bottom: 0; }

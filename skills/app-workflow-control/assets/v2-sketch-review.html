@@ -37,18 +37,12 @@
 <body>
   <main>
     <p id="connection" class="notice" role="status">正在连接 Codex…</p>
-    <article id="review" hidden>
+    <article id="review" class="workshop-review-surface" hidden>
       <h1 id="title">V2 草图审阅</h1>
-      <div id="summary" class="summary"></div>
-      <h2>文字参考</h2>
-      <div id="research-entries"></div>
-      <p id="empty-research" class="meta">当前方案没有登记参考说明。</p>
-      <div class="actions"><button id="research" type="button">联网补充参考</button></div>
-      <h2>草图与状态</h2>
-      <p class="meta">请按 V1 模块方案核对操作、信息与反馈。草图不采用设计稿的布局，正式出稿时再应用全局风格。</p>
       <div id="sketch-tabs" role="tablist" aria-label="显示状态"></div>
       <div id="sketch-panel">
-        <div id="sketches" class="sketches"></div>
+        <div id="sketches" class="sketches workshop-review-evidence"></div>
+        <div id="sketch-map" hidden></div>
         <p id="empty-sketches" class="meta" hidden>当前没有草图。</p>
         <section class="sketch-labels" id="variants-section" aria-labelledby="variants-title" hidden>
           <h3 id="variants-title">共用草图的状态差异</h3>
@@ -66,6 +60,14 @@
         <div id="sketch-actions"></div>
         <div id="tab-actions"></div>
       </div>
+      <details>
+        <summary>设计说明与参考</summary>
+        <p class="meta">按 V1 方案核对操作、信息与反馈。草图仅表达功能分区，正式出稿时再应用全局风格。</p>
+        <div id="summary" class="summary"></div>
+        <div id="research-entries"></div>
+        <p id="empty-research" class="meta">当前方案没有登记参考说明。</p>
+      </details>
+      <div class="actions"><button id="research" type="button">联网补充参考</button></div>
       <label for="feedback">修改说明</label>
       <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       <footer class="workshop-review-submit">
@@ -206,6 +208,17 @@
       const section = make('section', 'sketch');
       section.append(make('h3', '', sketch.name || sketch.id));
       if (sketch.state) section.append(make('p', 'meta', `${sketch.state} · V1 状态 ${sketch.stateId}`));
+      if (!sketch.regions?.length) {
+        // 缺少区域坐标时展示真实状态与变体，不按推测位置绘制空画布。
+        const map = make('div');
+        section.append(map);
+        window.workshopReviewVisual?.render(map, {
+          title: sketch.name || '草图状态', text: snapshot.designSummary,
+          items: [{ title: '显示状态', description: sketch.state },
+            ...(sketch.variants ?? []).map(({ state, difference }) => ({ title: state, description: difference }))],
+        });
+        return section;
+      }
       const canvas = make('div', 'canvas');
       canvas.setAttribute('aria-hidden', 'true');
       // 手机竖屏按原视口比例预览，并限制在卡片内的最大绘制高度。
@@ -238,17 +251,6 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title || 'V2 草图审阅';
-      renderWorkshopReviewMarkdown(elements.summary, snapshot.designSummaryHtml, snapshot.designSummary || '');
-      const references = snapshot.referenceResearch.entries;
-      elements.researchEntries.replaceChildren(...references.map((entry) => {
-        const item = make('div', 'meta');
-        item.append(make('strong', '', entry.label));
-        const body = make('div', 'reference-summary');
-        renderWorkshopReviewMarkdown(body, entry.summaryHtml, entry.summary);
-        item.append(body);
-        return item;
-      }));
-      elements.emptyResearch.hidden = references.length > 0;
       const groups = stateGroups();
       if (!groups.some(({ id }) => id === selectedId)) selectedId = groups[0]?.id || null;
       const active = groups.find(({ id }) => id === selectedId);
@@ -301,6 +303,28 @@
       }
       snapshot = next;
       window.workshopCardClient?.open(next, rawRequest);
+      // 说明与参考属于整卡，在状态切换和输入意见时保留其阅读位置。
+      renderWorkshopReviewMarkdown(elements.summary, snapshot.designSummaryHtml, snapshot.designSummary || '');
+      const references = snapshot.referenceResearch.entries;
+      elements.researchEntries.replaceChildren(...references.map((entry) => {
+        const item = make('div', 'meta');
+        item.append(make('strong', '', entry.label));
+        const body = make('div', 'reference-summary');
+        renderWorkshopReviewMarkdown(body, entry.summaryHtml, entry.summary);
+        item.append(body);
+        return item;
+      }));
+      elements.emptyResearch.hidden = references.length > 0;
+      const map = document.getElementById('sketch-map');
+      map.hidden = Boolean(next.sketches.length);
+      if (!map.hidden) window.workshopReviewVisual?.render(map, {
+        title: next.title || '草图方案', text: next.designSummary,
+        items: [
+          ...references.map(({ label, summary }) => ({ title: label, description: summary })),
+          ...(next.entities ?? []).map(({ name, fields }) => ({ title: name, children: fields?.map((field) => field.name) })),
+          { title: '已登记草图', description: '0 张' },
+        ],
+      });
       render();
     }
 
@@ -324,7 +348,7 @@
       let saved = false;
       try {
         const result = await request('tools/call', {
-          name: 'submit_v2_sketch_review',
+          name: 'submit_production_sketch_review',
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}) },
         });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');

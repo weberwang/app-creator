@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * V3 阶段 B 独立布局确认合同。
+ * LAYOUT 阶段 B 独立布局确认合同。
  *
  * 拆解确认、布局候选和人工布局确认是三个串行身份。确认门会把实际
  * review.html、layout-nodes.json、布局决策副本、PNG、参考图和 proposal
@@ -243,7 +243,7 @@ function validateLayoutCandidateFiles(record, context, files, image, errors, lab
 
 /** 校验独立布局确认；布局阶段必须提供上游拆解和完整审阅页上下文。 */
 export function validateLayoutAnnotationConfirmation(record, context = {}, errors = [], label = "layout_annotation_confirmation") {
-  if (!isObject(record)) { errors.push(`${label} 必须是对象；V3 最终门缺少独立布局确认`); return null; }
+  if (!isObject(record)) { errors.push(`${label} 必须是对象；LAYOUT 最终门缺少独立布局确认`); return null; }
   for (const field of REQUIRED_FIELDS) if (!Object.hasOwn(record, field)) errors.push(`${label}.${field} 必须存在`);
   for (const field of ["confirmation_id", "confirmation_mode", "layout_annotation_file", "layout_annotation_schema", "layout_annotation_layout", "layout_nodes_file", "decomposition_confirmation_id", "layout_decision_file", "layout_decision_id", "scene_id", "state_id", "user_original_text", "decision_record_file", "user_decision_receipt_file", "accepted_at"]) if (!nonEmptyString(record[field])) errors.push(`${label}.${field} 必须是非空字符串`);
   // 只允许完整省略网页，部分声明或空路径均视为错误。

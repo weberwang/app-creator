@@ -241,7 +241,7 @@ function validate2D(repo, work, requireConfirmation, snapshot) {
   const contract = world2dEnvelope(repo, work);
   world2dSpatialSpec(repo, work, contract);
   if (work.visual.modulePlanRef) {
-    // 空间来源随 V2 稿件冻结。V5 的实际运行仍由完整工程验收记录验证。
+    // 空间来源随 V2 稿件冻结。V3 的实际运行仍由完整工程验收记录验证。
     const basisRefs = [contract.spatialSpecRef, contract.layoutRef];
     if (contract.layoutRunRef) {
       const evidenceRoot = moduleSceneEvidenceRoot(repo, work, contract.layoutRunRef);

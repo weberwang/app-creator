@@ -1,4 +1,5 @@
 import { readJson } from './io.mjs';
+import { workshopLevelPlan } from './app-workshop-preview-summary.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 
@@ -10,6 +11,7 @@ export function readModuleOverview(root, dashboard) {
     && item.projectId === current.projectId).map((item) => {
     try {
       const work = readJson(root, item.path, '工作项');
+      const levelPlan = workshopLevelPlan(root, work);
       const stage = item.visualStage || undefined;
       // 与阶段详情共用本轮校验结果，避免再扫描一次所有模块清单和审阅槽。
       const reviews = listWorkshopCardReviews(root, item.path, work, 'scene-production', stage)
@@ -23,10 +25,14 @@ export function readModuleOverview(root, dashboard) {
           ...(feedback && { feedback: feedback.slice(0, 500) }) };
       });
       const stageDetail = dashboard.visualStages.find(({ id }) => id === stage);
-      const nextStep = item.state === 'COMPLETE' ? '本工作项已完成' : entries.some(({ decision, openable }) => decision === 'PENDING' && !openable)
+      const autonomous = stage === 'V2' || stage === 'V3';
+      const nextStep = item.state === 'COMPLETE' ? '本工作项已完成'
+        : autonomous ? stageDetail.summary
+        : entries.some(({ decision, openable }) => decision === 'PENDING' && !openable)
         ? '待审材料尚未建立可打开的审阅卡，请继续送审' : entries.some(({ decision }) => decision === 'PENDING')
         ? '等待审阅' : item.state === 'REVIEW' ? '等待送审' : stageDetail?.summary || '继续当前工作项';
       return { workItemPath: item.path, title: item.title, state: item.state, stateLabel: item.stateLabel,
+        ...(levelPlan && { levelPlan }),
         ...(stage && { visualStage: stage }), ...(item.blocking?.length && { blockedReason: item.blocking[0] }), nextStep, reviews: entries };
     } catch {
       return { workItemPath: item.path, title: item.title, state: item.state, stateLabel: item.stateLabel,

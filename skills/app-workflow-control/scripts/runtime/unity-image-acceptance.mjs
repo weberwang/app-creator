@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, WorkflowError } from './io.mjs';
 import { isVisualComponentPath, matchesVisualAcceptance, readVisualAcceptanceFile, readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
 import { readTargetRuntimeLayoutRef } from './runtime-layout-evidence.mjs';
-import { validateV4FormalIntegration } from './v4-text-restoration.mjs';
+import { validateAssetFormalIntegration } from './asset-text-restoration.mjs';
 import { verifyUnityTrialCapture } from './unity-trial-capture-evidence.mjs';
 
 const require = createRequire(import.meta.url);
@@ -73,42 +73,42 @@ function verifyImagePlacements(repo, work, plan, report, placements, root) {
   return sprites;
 }
 
-/** 用 Unity 原生布局证据绑定 V4 图片试装，并在 V5 独立复验实际消费者。 */
+/** 用 Unity 原生布局证据绑定 ASSETS 图片试装，并在 V3 独立复验实际消费者。 */
 export function readUnityImagePlacements(repo, work, target, stage, review, integrationRef, identity, screenshot) {
-  if (work?.stack !== 'unity' || work.workItemType !== 'SCENE' || !['V4', 'V5'].includes(stage)) {
-    throw new WorkflowError('Unity 图片试装必须绑定当前场景和 V4/V5 阶段');
+  if (work?.stack !== 'unity' || work.workItemType !== 'SCENE' || !['ASSETS', 'V3'].includes(stage)) {
+    throw new WorkflowError('Unity 图片试装必须绑定当前场景和 ASSETS/V3 阶段');
   }
   const capture = readVisualAcceptanceJson(repo, work, integrationRef, 'Unity 同批图片正式接入采集');
   if (!matchesVisualAcceptance(capture, { ...identity, schemaVersion: 'visual-image-integration/1.0',
-    visualStage: 'V4', measurementSource: 'runtime-component', screenshotRef: screenshot })
+    visualStage: 'ASSETS', measurementSource: 'runtime-component', screenshotRef: screenshot })
     || typeof capture.runId !== 'string' || !capture.runId.trim()) {
     throw new WorkflowError('Unity 图片接入采集未绑定已确认截图和运行批次');
   }
-  const layoutReview = readVisualAcceptanceJson(repo, work, target.reviews?.V3Layout, 'Unity V3 正式布局确认');
+  const layoutReview = readVisualAcceptanceJson(repo, work, target.reviews?.LAYOUTLayout, 'Unity LAYOUT 正式布局确认');
   const planRef = layoutReview.layoutSpecRef;
-  const plan = readVisualAcceptanceJson(repo, work, planRef, 'Unity V3 冻结布局计划');
+  const plan = readVisualAcceptanceJson(repo, work, planRef, 'Unity LAYOUT 冻结布局计划');
   if (!['UGUI', 'UI_TOOLKIT'].includes(plan.uiSystem) || plan.sceneId !== target.sceneId || plan.stateId !== target.stateId
     || !plan.scenePath || plan.displayLayerId !== undefined) {
-    throw new WorkflowError('Unity V3 布局计划未绑定当前屏幕场景和状态');
+    throw new WorkflowError('Unity LAYOUT 布局计划未绑定当前屏幕场景和状态');
   }
   const root = capture.formalIntegration?.rootComponentPath;
   if (!isVisualComponentPath(root)) throw new WorkflowError('Unity 图片试装缺少有效的正式组件根');
   if (review.textAcceptanceRef !== undefined && !isDeepStrictEqual(capture.nativeLayoutRef, review.textRestorationRef)) {
     throw new WorkflowError('Unity 图片与文字试装决议须绑定同一份原生采集报告');
   }
-  validateV4FormalIntegration(repo, work, review, capture, { stage, entryPaths: [plan.scenePath] });
+  validateAssetFormalIntegration(repo, work, review, capture, { stage, entryPaths: [plan.scenePath] });
   if (!capture.formalIntegration.images.length) throw new WorkflowError('Unity 图片试装未登记正式图片消费者');
   const report = readUnityLayout(repo, work, target, plan, planRef, capture.nativeLayoutRef);
   if (report.runId !== capture.runId) throw new WorkflowError('Unity 图片原生布局与已确认采集批次不一致');
   verifyUnityTrialCapture(repo, work, target, screenshot, capture.nativeLayoutRef, report, capture.gameViewCaptureRef);
   const placements = capture.formalIntegration.images;
   const trialSprites = verifyImagePlacements(repo, work, plan, report, placements, root);
-  if (stage === 'V5') {
+  if (stage === 'V3') {
     const currentRef = readTargetRuntimeLayoutRef(repo, work, target.targetId);
     const current = readUnityLayout(repo, work, target, plan, planRef, currentRef);
-    if (current.runId === report.runId) throw new WorkflowError('Unity V5 图片运行不能复用 V4 试装采集批次');
+    if (current.runId === report.runId) throw new WorkflowError('Unity V3 图片运行不能复用 ASSETS 试装采集批次');
     const currentSprites = verifyImagePlacements(repo, work, plan, current, placements, root);
-    if (!isDeepStrictEqual(currentSprites, trialSprites)) throw new WorkflowError('Unity V5 图片未复验同一 Sprite 子资源');
+    if (!isDeepStrictEqual(currentSprites, trialSprites)) throw new WorkflowError('Unity V3 图片未复验同一 Sprite 子资源');
   }
   return placements;
 }

@@ -10,11 +10,11 @@
 
 平台代码按 Web、Android、iOS 或小游戏适配边界选用。浏览器可见性、ResizeObserver、存档和返回导航采用平台独立服务，不在具体 Scene 内重复初始化第三方 SDK。
 
-真实大厅或主菜单按 SCENE 管理；跨场景路由、常驻导航逻辑及可复用 HUD/DOM 资源由共享模块维护，分别在实际宿主验证输入、生命周期和显示，不为导航虚构场景或常驻 DISPLAY_LAYER。瞬态层工作项绑定单一 `visual.hostId`，组件在多个宿主复用时分别核对上下文。V1 先验证本批次跳转、参数、返回和状态恢复，白盒可选；临时目标只证明通路，目的地功能另测，正式组合在 `final` INTEGRATION 重验，不等待无关场景 V5。
+真实大厅或主菜单按 SCENE 管理；跨场景路由、常驻导航逻辑及可复用 HUD/DOM 资源由共享模块维护，分别在实际宿主验证输入、生命周期和显示，不为导航虚构场景或常驻 DISPLAY_LAYER。瞬态层工作项绑定单一 `visual.hostId`，组件在多个宿主复用时分别核对上下文。V1 先验证本批次跳转、参数、返回和状态恢复，白盒可选；临时目标只证明通路，目的地功能另测，正式组合在 `final` INTEGRATION 重验，不等待无关场景 V3。
 
 ## 世界空间 vs HUD
 
-按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。需要灰模时在正式 Scene 复用有效模型或基础几何，接入实际 Camera、角色尺度和必要通行／交互。UI／HUD 原型按风险选择。按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)表达对象用途、状态与操作反馈，复用现有世界交互和路由接口，调试信息按需显示。临时对象与模拟数据只证明实际验证范围。整体空间与方向人工确认后交接模型规格，按 V4 计划试接。
+按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。需要灰模时在正式 Scene 复用有效模型或基础几何，接入实际 Camera、角色尺度和必要通行／交互。UI／HUD 原型按风险选择。按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)表达对象用途、状态与操作反馈，复用现有世界交互和路由接口，调试信息按需显示。临时对象与模拟数据只证明实际验证范围。整体空间与方向人工确认后交接模型规格，按 V2 计划试接。
 
 按[世界树与 HUD 显示结构](../../threejs-game-ui-layout/references/display-object-layering.md#世界树与-hud-显示结构)分别交付 Object3D 世界树和实际 HUD/DOM 树，说明挂载、组合、输入及资源释放责任，不能以代码目录或单一场景图代替全部显示结构。
 

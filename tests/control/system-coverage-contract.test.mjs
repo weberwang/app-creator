@@ -34,6 +34,7 @@ function fixture(t, stack = 'flutter') {
     executionUnits: [{ unitId: 'implementation', acceptanceCommands: ['node --test tests/behavior.test.mjs'] }],
     systemCoverage: {
       requirementsRef,
+      impact: { directModuleIds: ['main'], noDisplayReason: '仅调整离线存储索引，读写接口和返回内容均不变' },
       requirements: [{ requirementId: 'req', description: '实现主要流程', scope: 'current', reason: '本批交付', moduleIds: ['main'] }],
       modules: [{
         moduleId: 'main', status: 'implement', reason: '由当前单元实现', dependsOn: [], designRefs: [designRef],
@@ -53,6 +54,104 @@ test('游戏和非游戏合同各自覆盖适用领域并符合独立 Schema', (
     assert.deepEqual(collectSystemCoverageReferences(f.pack), ['docs/requirements.md', 'docs/design.md']);
   }
   assert.deepEqual(collectSystemCoverageReferences({}), []);
+});
+
+/** 用同一个显示层变更检查调整范围和复验边界，避免空理由或漏项造成假通过。 */
+function displayImpact() {
+  return {
+    adjust: ['layout', 'size', 'position'], verify: ['input', 'adaptation'],
+    reason: '新增计数行需加高容器并下移操作区，原热区和安全区规则在窄屏复验',
+  };
+}
+
+test('影响范围必填，直接修改只允许引用本批实施模块，联动和复验都有真实归属', (t) => {
+  const { repo, work, pack, evidenceRef } = fixture(t);
+  const coverage = pack.systemCoverage;
+  const { impact, modules } = coverage;
+  delete coverage.impact;
+  assert.equal(validateShape(coverage), false);
+  assert.throws(() => validateSystemCoverage(repo, work, pack), /systemCoverage.*impact/);
+  coverage.impact = impact;
+  for (const ids of [[], ['main', 'main'], [' ']]) {
+    impact.directModuleIds = ids;
+    assert.equal(validateShape(coverage), false);
+    assert.throws(() => validateSystemCoverage(repo, work, pack), /directModuleIds/);
+  }
+  const sync = { ...structuredClone(modules[0]), moduleId: 'host', dependsOn: ['main'], reason: '宿主需同步更新计数' };
+  const reused = { ...structuredClone(modules[0]), moduleId: 'cache', status: 'reuse', reason: '缓存接口不变，回归读取',
+    implementationUnitIds: [], evidenceRefs: [evidenceRef] };
+  modules.push(sync, reused);
+  coverage.requirements[0].moduleIds.push('host', 'cache');
+  coverage.areas[0].moduleIds.push('host', 'cache');
+  for (const id of ['absent', 'cache']) {
+    impact.directModuleIds = ['main', id];
+    assert.throws(() => validateSystemCoverage(repo, work, pack), /directModuleIds.*implement/);
+  }
+  impact.directModuleIds = ['main'];
+  assert.doesNotThrow(() => validateSystemCoverage(repo, work, pack));
+  sync.implementationUnitIds = [];
+  assert.throws(() => validateSystemCoverage(repo, work, pack), /host 缺少实施单元/);
+  sync.implementationUnitIds = ['implementation'];
+  reused.verifications = [];
+  assert.throws(() => validateSystemCoverage(repo, work, pack), /cache 缺少本批验证/);
+});
+
+test('视觉工作和视觉单元强制显示判断，五项互斥且完整，纯非视觉需说明依据', (t) => {
+  const { repo, work, pack } = fixture(t);
+  const coverage = pack.systemCoverage;
+  const { impact } = coverage;
+  for (const workItemType of ['PAGE', 'DISPLAY_LAYER', 'SCENE']) {
+    assert.throws(() => validateSystemCoverage(repo, { ...work, workItemType }, pack), /display/);
+    assert.throws(() => validateSystemCoverage(repo, work, { ...pack, workItemType }), /display/);
+    assert.throws(() => validateSystemCoverage(repo, work, { ...pack, executionUnits: [{ ...pack.executionUnits[0], type: workItemType }] }), /display/);
+  }
+  assert.throws(() => validateSystemCoverage(repo, { ...work, visual: { stage: 'V2' } }, pack), /display/);
+  impact.noDisplayReason = ' ';
+  assert.equal(validateShape(coverage), false);
+  assert.throws(() => validateSystemCoverage(repo, work, pack), /noDisplayReason/);
+  delete impact.noDisplayReason;
+  assert.throws(() => validateSystemCoverage(repo, work, pack), /noDisplayReason/);
+  work.workItemType = 'DISPLAY_LAYER';
+  impact.display = displayImpact();
+  impact.noDisplayReason = '仅改后台';
+  assert.equal(validateShape(coverage), false);
+  assert.throws(() => validateSystemCoverage(repo, work, pack), /不能同时/);
+  delete impact.noDisplayReason;
+  assert.equal(validateShape(coverage), true, JSON.stringify(validateShape.errors));
+  assert.doesNotThrow(() => validateSystemCoverage(repo, work, pack));
+  for (const invalid of [
+    { verify: ['input'] }, { verify: ['input', 'adaptation', 'size'] }, { verify: ['input', 'input'] },
+    { verify: ['input', 'unknown'] }, { reason: ' ' }, { note: '忽略' },
+  ]) {
+    impact.display = { ...displayImpact(), ...invalid };
+    assert.equal(validateShape(coverage), false);
+    assert.throws(() => validateSystemCoverage(repo, work, pack), /display/);
+  }
+});
+
+test('V4 只继承显示判断，计划仍须声明直接范围，独立实施包必须带齐且不能覆盖冻结判断', (t) => {
+  for (const assessment of [{ display: displayImpact() }, { noDisplayReason: '仅修改后台审计保留天数' }]) {
+    const { repo, work, pack } = fixture(t);
+    work.moduleRevision = { assessment: { ...assessment, groups: ['不得复制'] } };
+    if (assessment.display) work.visual = { stage: 'V2' };
+    const { impact } = pack.systemCoverage;
+    delete impact.noDisplayReason;
+    const resolved = validateSystemCoverage(repo, work, pack);
+    assert.deepEqual(resolved.impact, { directModuleIds: ['main'], ...assessment });
+    assert.deepEqual(impact, { directModuleIds: ['main'] });
+    const actual = { ...pack, workItemId: 'revision' };
+    assert.throws(() => validateSystemCoverage(repo, work, actual), /[dD]isplay/);
+    assert.doesNotThrow(() => validateSystemCoverage(repo, work, { ...actual, systemCoverage: resolved }));
+    Object.assign(impact, structuredClone(assessment));
+    if (impact.display) {
+      impact.display.adjust.reverse();
+      assert.doesNotThrow(() => validateSystemCoverage(repo, work, pack));
+      impact.display.verify.push(impact.display.adjust.pop());
+    } else impact.noDisplayReason = '擅自改为存储索引';
+    assert.throws(() => validateSystemCoverage(repo, work, pack), /已冻结的 V4/);
+    delete impact.directModuleIds;
+    assert.throws(() => validateSystemCoverage(repo, work, pack), /directModuleIds/);
+  }
 });
 
 test('缺少合同或检查领域时阻止实施', (t) => {

@@ -4,7 +4,7 @@
 
 以下字段描述当前技术栈的领域证据合同；公共控制器的工作项、实施包和结果 Schema 以公共控制规范为准。
 
-第 4 阶段确认全局视觉方向；V1 确认模块完整方案，V2 生成并确认模块全部适用状态及进度稿，V3 拆解同一版本，V4 准备资源，V5 完整实现与验收。图片／UI 拆解布局要求只适用于相应内容。
+第 4 阶段确认全局视觉方向；V1 确认模块完整方案，V2 按组设计与生产，V3 完整实现与验证，V4 由用户审阅与定稿。图片／UI 拆解布局要求只适用于相应内容。
 
 ## 视觉阶段 Schema
 
@@ -16,4 +16,4 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-本栈领域 Evidence Manifest、Implementation Package 与 Work Item JSON Schema 共用 `transparentBackgroundProductionRecord`、`transparencyEdgeProfile`、`transparencyGenerationCapability`、`transparencyMaskRecord` 与 `transparencyPreview`。生成资产 `expected_assets.alpha=true` 必须冻结 `transparency_requirements.strategy`（`background-removal|direct-alpha|mask-composition`）和 `edge_profile`（`hard-edge|semi-transparent|glow|soft-shadow|hair|glass|mixed`），记录必须镜像两项并提供非空 `edge_evidence`。所有策略的 generation record 顶层只记录实际 `generator/generator_version`、`parameters`、`postprocess`、`raw_source_file/raw_source_sha256` 和最终归一化 `source_file/source_sha256`；不重复要求顶层 `tool/tool_version`。透明输出声明 PNG 且由验证器解码证明 Alpha。背景去除条件 Schema 仅允许 `edge_profile=hard-edge`，要求不透明源图、背景 HEX、`color_separation_verified=true` 和实际尝试记录；直接 Alpha 的 `capability.tool/tool_version` 必须与 `generator/generator_version` 一致，并要求 `supports_true_alpha=true`、PNG 输出格式、已验证边缘类型及证据；遮罩路线单独记录源、mask、输出各自路径/SHA、处理工具/版本、参数和证据。只有去背路线可以带 `source_background_color` 和 `background_removal_attempts`。`raw_source_has_alpha` 仅表示原始文件是否有 Alpha 通道：RGBA 不透明背景允许为 `true`，不能由 `source_background_mode=opaque` 推断为 `false`。三个策略都要求同一实际候选的浅底、深底预览；构建与 PNG SHA 仅作可选追踪；V4 可 `inspection.status=pending`，V5 必须 `passed` 并附视觉证据。模式、边缘类型、能力和实际文件的跨字段一致性由工作流验证器复核；Schema 不会把工具声明当作真实 Alpha 像素证据。
+本栈领域 Evidence Manifest、Implementation Package 与 Work Item JSON Schema 共用 `transparentBackgroundProductionRecord`、`transparencyEdgeProfile`、`transparencyGenerationCapability`、`transparencyMaskRecord` 与 `transparencyPreview`。生成资产 `expected_assets.alpha=true` 必须冻结 `transparency_requirements.strategy`（`background-removal|direct-alpha|mask-composition`）和 `edge_profile`（`hard-edge|semi-transparent|glow|soft-shadow|hair|glass|mixed`），记录必须镜像两项并提供非空 `edge_evidence`。所有策略的 generation record 顶层只记录实际 `generator/generator_version`、`parameters`、`postprocess`、`raw_source_file/raw_source_sha256` 和最终归一化 `source_file/source_sha256`；不重复要求顶层 `tool/tool_version`。透明输出声明 PNG 且由验证器解码证明 Alpha。背景去除条件 Schema 仅允许 `edge_profile=hard-edge`，要求不透明源图、背景 HEX、`color_separation_verified=true` 和实际尝试记录；直接 Alpha 的 `capability.tool/tool_version` 必须与 `generator/generator_version` 一致，并要求 `supports_true_alpha=true`、PNG 输出格式、已验证边缘类型及证据；遮罩路线单独记录源、mask、输出各自路径/SHA、处理工具/版本、参数和证据。只有去背路线可以带 `source_background_color` 和 `background_removal_attempts`。`raw_source_has_alpha` 仅表示原始文件是否有 Alpha 通道：RGBA 不透明背景允许为 `true`，不能由 `source_background_mode=opaque` 推断为 `false`。三个策略都要求同一实际候选的浅底、深底预览；构建与 PNG SHA 仅作可选追踪；V3 核对真实预览，允许 `inspection.status=pending`。V4 由用户验收，只有实际检查通过并附视觉证据才可写 `passed`。模式、边缘类型、能力和实际文件的跨字段一致性由工作流验证器复核；Schema 不会把工具声明当作真实 Alpha 像素证据。

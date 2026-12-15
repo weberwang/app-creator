@@ -17,7 +17,7 @@ test("组件、placement 和 expected asset 规范化时保留已冻结九宫格
   assert.deepEqual(normalizeComponentExpectedAsset({ asset_id: "panel", component_id: "panel", nine_slice: nineSlice }).nine_slice, nineSlice);
 });
 
-test("V3 派生标记参与规范化身份，false 不能与 true 决策等价", () => {
+test("LAYOUT 派生标记参与规范化身份，false 不能与 true 决策等价", () => {
   const region = { component_inventory: { components: [{ component_id: "panel", role: "panel-frame", nine_slice_decision_required: true, nine_slice: nineSlice, placements: [{ placement_id: "panel-main", nine_slice_decision_required: true, nine_slice: nineSlice }] }] }, expected_assets: [{ asset_id: "panel", component_id: "panel", nine_slice: nineSlice }] };
   const normalized = normalizeVisualComponentContract(region);
   assert.equal(normalized.component_inventory.components[0].nine_slice_decision_required, true);
@@ -42,7 +42,7 @@ test("底板功能根在资产规范化和身份比较中保留渲染身份", ()
   assert(visualComponentContractDifferences(region, changed).includes("component_inventory"));
 });
 
-/** 构造只用于验证 V4 九宫格职责边界的最小生产区域。 */
+/** 构造只用于验证 ASSETS 九宫格职责边界的最小生产区域。 */
 function nineSliceRegion(role, layer = "hud", routeType = undefined) {
   return {
     id: "panel-region", owner_type: "fixed-production-visual", layer, safe_area_policy: "FULL_BLEED",
@@ -52,24 +52,24 @@ function nineSliceRegion(role, layer = "hud", routeType = undefined) {
   };
 }
 
-test("V4沿用权威视觉路线判断角色冲突，并拒绝真实背景层和结构容器", () => {
-  const skinErrors = validateVisualComponentContract(nineSliceRegion("background-frame"), { stage: "V4", region_id: "panel-region" });
+test("ASSETS沿用权威视觉路线判断角色冲突，并拒绝真实背景层和结构容器", () => {
+  const skinErrors = validateVisualComponentContract(nineSliceRegion("background-frame"), { stage: "ASSETS", region_id: "panel-region" });
   assert.equal(skinErrors.some((item) => item.includes("九宫格 stretch")), false);
 
-  const routeOverrideErrors = validateVisualComponentContract(nineSliceRegion("background", "hud", "panel"), { stage: "V4", region_id: "panel-region" });
-  assert.equal(routeOverrideErrors.some((item) => item.includes("九宫格 stretch")), false, "panel route 应覆盖可变 role 文本，与 V3/V4 判定一致");
+  const routeOverrideErrors = validateVisualComponentContract(nineSliceRegion("background", "hud", "panel"), { stage: "ASSETS", region_id: "panel-region" });
+  assert.equal(routeOverrideErrors.some((item) => item.includes("九宫格 stretch")), false, "panel route 应覆盖可变 role 文本，与 LAYOUT/ASSETS 判定一致");
 
-  const backgroundErrors = validateVisualComponentContract(nineSliceRegion("background", "background", "panel"), { stage: "V4", region_id: "panel-region" });
+  const backgroundErrors = validateVisualComponentContract(nineSliceRegion("background", "background", "panel"), { stage: "ASSETS", region_id: "panel-region" });
   assert(backgroundErrors.some((item) => item.includes("九宫格 stretch")));
 
-  const containerErrors = validateVisualComponentContract(nineSliceRegion("container", "hud", "panel"), { stage: "V4", region_id: "panel-region" });
+  const containerErrors = validateVisualComponentContract(nineSliceRegion("container", "hud", "panel"), { stage: "ASSETS", region_id: "panel-region" });
   assert(containerErrors.some((item) => item.includes("九宫格 stretch")));
 });
 
-test("V4允许图片底板兼任九宫格容器，拒绝丢失图片身份的同一组件", () => {
+test("ASSETS允许图片底板兼任九宫格容器，拒绝丢失图片身份的同一组件", () => {
   const region = nineSliceRegion("panel-frame");
   Object.assign(region.component_inventory.components[0], { element_type: "container", is_container: true, render_kind: "sprite" });
-  assert.equal(validateVisualComponentContract(region, { stage: "V4", region_id: "panel-region" }).some((message) => /九宫格 stretch|render_kind/.test(message)), false);
+  assert.equal(validateVisualComponentContract(region, { stage: "ASSETS", region_id: "panel-region" }).some((message) => /九宫格 stretch|render_kind/.test(message)), false);
   delete region.component_inventory.components[0].render_kind;
-  assert(validateVisualComponentContract(region, { stage: "V4", region_id: "panel-region" }).some((message) => message.includes("render_kind")));
+  assert(validateVisualComponentContract(region, { stage: "ASSETS", region_id: "panel-region" }).some((message) => message.includes("render_kind")));
 });

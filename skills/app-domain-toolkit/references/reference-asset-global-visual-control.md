@@ -4,13 +4,13 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V5 完整实现与验收；图片／UI 拆解布局要求只适用于相应内容。
+V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
 
 ## 全局视觉控制约束
 
 > 适用技术栈：cocos、phaser、threejs。
 
-为每个项目维护单一、版本化的全局视觉基线。候选选择、冻结状态和跨 Work Item 引用以“控制模型”（见本栈配套资料）及对应 Schema 为准；本文件只补充全局视觉基线的锚点、风格和生成记录要求。`docs/global-visual-baseline-selection.json` 是唯一选择根证据模板；`docs/visual-baseline.md` 只保存不可变冻结规则正文，`docs/visual-design.md` 保存可追加的方向探索、版本索引及 V3/V4/V5 证据，`docs/visual-assets.json` 只保存机器绑定与选择证据索引；选择根证据单独保存，不在其中内嵌第二份根对象。
+为每个项目维护单一、版本化的全局视觉基线。候选选择、冻结状态和跨 Work Item 引用以“控制模型”（见本栈配套资料）及对应 Schema 为准；本文件只补充全局视觉基线的锚点、风格和生成记录要求。`docs/global-visual-baseline-selection.json` 是唯一选择根证据模板；`docs/visual-baseline.md` 只保存不可变冻结规则正文，`docs/visual-design.md` 保存可追加的方向探索、版本索引及 V2–V4 证据，`docs/visual-assets.json` 只保存机器绑定与选择证据索引；选择根证据单独保存，不在其中内嵌第二份根对象。
 
 ## 生产者与消费者绑定
 
@@ -46,7 +46,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-基线 ID 表达视觉系统身份，版本表达已批准规则集合，风格指纹只计算 `docs/visual-baseline.md` 完整文件字节。不得把摘要或 V3/V4/V5 留痕写回被哈希正文；阶段证据追加到 `visual-design.md`。规则实际变化时更新版本并重验受影响部分；摘要变化不影响验收。`--check-files` 重新计算冻结正文 SHA-256。
+基线 ID 表达视觉系统身份，版本表达已批准规则集合，风格指纹只计算 `docs/visual-baseline.md` 完整文件字节。不得把摘要或 V2–V4 留痕写回被哈希正文；阶段证据追加到 `visual-design.md`。规则实际变化时更新版本并重验受影响部分；摘要变化不影响验收。`--check-files` 重新计算冻结正文 SHA-256。
 
 <a id="game-visual-freeze"></a>
 
@@ -74,7 +74,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-人工确认完成前，`visual_baseline.status` 和 Work Item `globalStaticBaselineState` 只能保持 draft/pending，不能写入 `global-static-baseline-frozen`。确认后冻结身份必须同时绑定 baseline ID/version、`docs/visual-baseline.md`、冻结正文实际文件、primary anchor 和 selected candidate；候选、决定、brief、正文或锚点实际内容变化时按影响验证，单纯摘要变化不使引用失效或重新选稿。该全局人工选择是独立硬门，不能替代每个场景 V3 的拆解图确认。
+人工确认完成前，`visual_baseline.status` 和 Work Item `globalStaticBaselineState` 只能保持 draft/pending，不能写入 `global-static-baseline-frozen`。确认后冻结身份必须同时绑定 baseline ID/version、`docs/visual-baseline.md`、冻结正文实际文件、primary anchor 和 selected candidate；候选、决定、brief、正文或锚点实际内容变化时按影响验证，单纯摘要变化不使引用失效或重新选稿。该全局人工选择是独立硬门，不能替代各场景 V2 的生产分组与来源核对。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -95,7 +95,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-第 4 阶段依据已确认范围建立或复用视觉 brief。游戏完成三张风格草图及其修订，由用户确认代表稿与适用的角色设定后冻结全局规则。模块 V1 确认完整方案，V2 生成并确认覆盖适用状态和进度的模块稿，V3 从同一稿件拆解。设计依据列出规则、变量、范围及实际证据。
+第 4 阶段依据已确认范围建立或复用视觉 brief。游戏完成三张风格草图及其修订，由用户确认代表稿与适用的角色设定后冻结全局规则。模块 V1 确认完整方案，V2 按需设计覆盖适用状态和进度的模块稿，V2 从同一稿件拆解。设计依据列出规则、变量、范围及实际证据。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -134,7 +134,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-4. 原子资源必须绑定当前有效基线、锚点，以及适用的 V2/V3 `AUTO` 或 `USER_DECISION` 记录与视觉可交付结论。
+4. 原子资源必须绑定当前有效基线、锚点，以及适用的 V2 `AUTO` 或 `USER_DECISION` 记录与视觉可交付结论。
 
 ## AI 生成包契约
 
@@ -170,7 +170,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-V5 为每个生产包提交多资源联系表，并至少生成一张同屏组合截图。运行态默认使用 `visual_validation.mode=usability`，检查跨资源关系、可读性、边界、遮挡和交互；只有明确 `exact` 需求时才要求严格像素差异或完整视口/状态覆盖：
+V3 为每个生产包提交多资源联系表，并至少生成一张同屏组合截图。运行态默认使用 `visual_validation.mode=usability`，检查跨资源关系、可读性、边界、遮挡和交互；只有明确 `exact` 需求时才要求严格像素差异或完整视口/状态覆盖：
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -179,7 +179,7 @@ V5 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-同屏截图必须覆盖会同时出现或由玩家连续看到的角色、图标、面板、按钮、场景对象与 VFX，并提供人工检查区域和要点。V5 再按“持续游玩验收”（见本栈配套资料）提交目标视口、重复操作、关键事件和叠加状态的动态片段，由用户确认运行态一致性与观看舒适；静态候选通过不代表持续游玩通过，孤立透明图、单图文件检查或作者声明不得单独通过。
+同屏截图必须覆盖会同时出现或由玩家连续看到的角色、图标、面板、按钮、场景对象与 VFX，并提供人工检查区域和要点。V3 再按“持续游玩验收”（见本栈配套资料）提交目标视口、重复操作、关键事件和叠加状态的动态片段，V4 由用户确认运行态一致性与观看舒适；静态候选通过不代表持续游玩通过，孤立透明图、单图文件检查或作者声明不得单独通过。
 
 ## 漂移判定与处置
 
@@ -213,7 +213,7 @@ V5 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-按根因处置：字段、路径、绑定或生成包记录缺失先 `repair`；上游事实未变的正式文件、执行或机器证据偏差按 `revalidate` 重验当前门。只有方向/全局规则、冻结生产规格、构图、信息层级、资源槽或布局结构真实变化时才 `return` 到 V2/V3/V4/V5 中最早受影响阶段；普通候选身份变化只重验受影响证据，不触发回退。总控只核对绑定、版本和证据完整性；F2 机器出口只判断可确定性测量的合同事实，不代替用户对主题、质感、一致性与舒适度的视觉确认。
+按根因处置：字段、路径、绑定或生成包记录缺失先 `repair`；上游事实未变的正式文件、执行或机器证据偏差按 `revalidate` 重验当前门。只有方向/全局规则、冻结生产规格、构图、信息层级、资源槽或布局结构真实变化时才 `return` 到 V2–V4 中最早受影响阶段；普通候选身份变化只重验受影响证据，不触发回退。总控只核对绑定、版本和证据完整性；F2 机器出口只判断可确定性测量的合同事实，不代替用户对主题、质感、一致性与舒适度的视觉确认。
 
 ## 基线变更提案
 
@@ -221,7 +221,7 @@ V5 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-禁止直接修改冻结基线。变更提案必须建立 Change Request，列出新旧基线、原因、影响、需要失效的高影响操作批准/证据、迁移计划、成本与重新执行 V3 拆解图确认的要求；V2/V3 使用 `AUTO` 或 `USER_DECISION` 记录，不写操作审批 pending。无副作用本地集成不因 A4 等级标签额外等待批准，外部写入、付费、真机、破坏性或外部删除、发布才进入精确操作批准。
+禁止直接修改冻结基线。变更提案必须建立 Change Request，列出新旧基线、原因、影响、需要失效的高影响操作批准/证据、迁移计划、成本与重新执行 V2 拆解图记录的要求；V2 使用 `AUTO` 或 `USER_DECISION` 记录，不写操作审批 pending。无副作用本地集成不因 A4 等级标签额外等待批准，外部写入、付费、真机、破坏性或外部删除、发布才进入精确操作批准。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -249,7 +249,7 @@ V5 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 ## 结论
 
 - 漂移：无 / 方向规则 / 生产规格 / 资源执行 / 结构根因
-- 处置：repair / revalidate / return（仅 return 填 V2/V3/V4/V5）
+- 处置：repair / revalidate / return（仅 return 填 V2–V4）
 - 基线变更提案：无 / 路径与版本
 - 失效证据与影响面重验：
 - 一致性机器事实 F2：通过 / 失败 / 缺少机器事实
@@ -277,4 +277,4 @@ V5 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-生成式单图在绑定全局基线后按冻结路线交付：保留原始生成输入，执行透明处理，再由 Sharp 按合同归一化。比例不符时最多重生一次；第二次仍不符时，只有冻结焦点和安全事实允许才使用 `crop-and-resize-to-contract` 并绑定两次真实原始生成 attempt、尺寸、focus 和 `crop_rect`；若裁切会损伤主体、文字或透明轮廓，报告能力缺口并重新制定路线。适用于所有生成式位图的归一化规则仍为 `padding_policy=none`，禁止非等比拉伸、padding、contain、复制边缘及裁切冻结 `reference_target`。最终透明 PNG 的实际原始输入、归一化运行时文件、工具参数和后处理按实际路线登记，SHA 仅可选追踪；归一化保持比例、Alpha 和主体边界，不烘焙棋盘格。所有透明路线为同一实际候选生成深浅底预览，候选构建 SHA 与最终 PNG SHA 仅作可选追踪；V5 必须记录主体完整性、背景残留、色边和半透明区域检查，不能用格式检查替代。
+生成式单图在绑定全局基线后按冻结路线交付：保留原始生成输入，执行透明处理，再由 Sharp 按合同归一化。比例不符时最多重生一次；第二次仍不符时，只有冻结焦点和安全事实允许才使用 `crop-and-resize-to-contract` 并绑定两次真实原始生成 attempt、尺寸、focus 和 `crop_rect`；若裁切会损伤主体、文字或透明轮廓，报告能力缺口并重新制定路线。适用于所有生成式位图的归一化规则仍为 `padding_policy=none`，禁止非等比拉伸、padding、contain、复制边缘及裁切冻结 `reference_target`。最终透明 PNG 的实际原始输入、归一化运行时文件、工具参数和后处理按实际路线登记，SHA 仅可选追踪；归一化保持比例、Alpha 和主体边界，不烘焙棋盘格。所有透明路线为同一实际候选生成深浅底预览，候选构建 SHA 与最终 PNG SHA 仅作可选追踪；V3 核对真实预览，允许 `inspection.status=pending`。V4 由用户检查主体完整性、背景残留、色边和半透明区域，不能用格式检查替代。

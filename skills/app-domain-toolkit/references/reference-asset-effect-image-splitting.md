@@ -4,23 +4,23 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 生成并确认模块全部适用状态和进度稿，V5 完整实现与验收；图片／UI 拆解布局要求只适用于相应内容。
+V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
 
 ## AI 合成栅格效果图拆分
 
 > 适用技术栈：cocos、phaser、threejs。
 
-本文件只在 V4 明确选择 `ai-composite-raster` 路线后按需读取。框选拆图是把合成栅格输入转换为独立资源的一种办法，不是 UI、动画、Tilemap、VFX 或全部视觉任务的默认管线。
+本文件只在 V2 明确选择 `ai-composite-raster` 路线后按需读取。框选拆图是把合成栅格输入转换为独立资源的一种办法，不是 UI、动画、Tilemap、VFX 或全部视觉任务的默认管线。
 
 ## 输入
 
 > 适用技术栈：cocos、phaser、threejs。
 
-- 当前仍适用的 V2/V3 `AUTO` 或 `USER_DECISION` 记录，以及已通过的关键画面、拆解图确认、全局基线和适用范围。
+- 当前仍适用的 V2 `AUTO` 或 `USER_DECISION` 记录，以及实际关键画面、组内结构和来源、全局基线和适用范围。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-- V4 schema 1.5 资源清单、ownership-first 覆盖区域、稳定 `annotation_number`、`implementation_plan`（`generate-now`、`reuse-existing`、`runtime-program`）、`production_origin`、来源版本、目标尺寸、透明要求、锚点、九宫格、纹理键和预算。
+- V2 schema 1.5 资源清单、ownership-first 覆盖区域、稳定 `annotation_number`、`implementation_plan`（`generate-now`、`reuse-existing`、`runtime-program`）、`production_origin`、来源版本、目标尺寸、透明要求、锚点、九宫格、纹理键和预算。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -28,7 +28,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 ## 状态先行与拆解粒度
 
-游戏世界的适用合成栅格区域先读取已冻结的[关卡装配方案与 V3 交接](level-assembly.md#v3-handoff)，从玩法用途决定部件、复用关系及需求缺口，再对照 V2 实际画面完成本路线的区域和状态分析。原子部件的资源身份可由多个画面实例引用；按关卡需求重复摆放由正式场景或数据负责。
+游戏世界的适用合成栅格区域先读取已冻结的[关卡装配方案与 V2 交接](level-assembly.md#group-handoff)，从玩法用途决定部件、复用关系及需求缺口，再对照 V2 实际画面完成本路线的区域和状态分析。原子部件的资源身份可由多个画面实例引用；按关卡需求重复摆放由正式场景或数据负责。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -40,7 +40,7 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-默认 `component_inventory.delivery_mode=individual`，共享一张横向组图会被拒绝。生成式位图统一要求 `delivery_mode=individual` 且 `atlas_allowed=false`，不能使用图集。只有其他生产方法，才可在显式声明 `delivery_mode=atlas`、`atlas_allowed=true` 后使用图集，并为每个部件×状态填写唯一 `atlas_slice`（图集资产 ID、切片 ID、`atlas_size.width/height`、x/y/width/height）；x/y 必须不小于 0，切片右/下边界不得越过 `atlas_size`，V5 还要与正式 atlas 资产真实尺寸一致。没有切片元数据的组图不具备合同效力。
+默认 `component_inventory.delivery_mode=individual`，共享一张横向组图会被拒绝。生成式位图统一要求 `delivery_mode=individual` 且 `atlas_allowed=false`，不能使用图集。只有其他生产方法，才可在显式声明 `delivery_mode=atlas`、`atlas_allowed=true` 后使用图集，并为每个部件×状态填写唯一 `atlas_slice`（图集资产 ID、切片 ID、`atlas_size.width/height`、x/y/width/height）；x/y 必须不小于 0，切片右/下边界不得越过 `atlas_size`，V3 还要与正式 atlas 资产真实尺寸一致。没有切片元数据的组图不具备合同效力。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -62,17 +62,17 @@ V1–V5 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-4. 按“ownership/F2 事实与实现分类（region 绑定 `ownership_evidence`）→ 先完成状态分析 → 按唯一原子部件登记 placements → 生成左原图+右说明栏 PNG → 等待 `bitmap-decomposition` 的 `generate-now` 区域一次精确确认 → 完整文件校验 → 生产”的顺序执行。用无新增依赖的确定性栅格脚本生成 PNG：
+4. V2 从 ownership/F2 事实与实现分类开始，先做状态分析，按唯一原子部件登记 placements，核对来源和真实文件后生产。用户明确要求独立标注审阅时，以下专项工具条款才适用。使用确定性栅格脚本生成左侧原图、右侧说明的 PNG。
    `node scripts/generate_effect_image_annotation.mjs docs/visual-assets.json --project-root . --scene-id <scene> --state-id <state> --output evidence/coverage/<scene>-<state>-annotation.png --proposal evidence/coverage/<scene>-<state>-proposal.json`。正式生成必须带 `--proposal <file>.json`；省略该参数直接失败，不生成只有用户图示的成功产物。
-   标注图必须同时可见三类用户标签：`generate-now`（新建图片资产）、`reuse-existing`（复用现有图片）和 `runtime-program`（程序绘制或动态逻辑）；后两者不触发位图拆解确认，但不能从标注图中省略。PNG 右侧每个编号只显示用户摘要和上述中文标签，左侧只画区域/原子框与稳定编号，不显示 placement ID、坐标尺寸、组件/实例/状态/资产 ID 或英文结构字段。`--proposal` 输出的是拆解分析技术 JSON，必须完整保存画布尺寸、区域和 component/placement bounds、状态分析、生产合同、atomic requirements 与资源映射；它与 PNG 元数据、实际区域定义及 confirmation 的任务归属共同构成技术审计链。复用区域按[图片复用证据合同](reference-asset-asset-production-routes.md#图片复用证据合同)核对已验收素材、源文件与兼容证据的实际摘要，并在技术提案冻结当前区域的复用快照。
+   标注图必须同时可见三类用户标签：`generate-now`（新建图片资产）、`reuse-existing`（复用现有图片）和 `runtime-program`（程序绘制或动态逻辑）；后两者不触发位图拆解确认，但不能从专项标注图中省略。PNG 右侧每个编号只显示用户摘要和上述中文标签，左侧只画区域/原子框与稳定编号，不显示 placement ID、坐标尺寸、组件/实例/状态/资产 ID 或英文结构字段。`--proposal` 输出的是拆解分析技术 JSON，必须完整保存画布尺寸、区域和 component/placement bounds、状态分析、生产合同、atomic requirements 与资源映射；它与 PNG 元数据、实际区域定义及 confirmation 的任务归属共同构成技术审计链。复用区域按[图片复用证据合同](reference-asset-asset-production-routes.md#图片复用证据合同)核对已验收素材、源文件与兼容证据的实际摘要，并在技术提案冻结当前区域的复用快照。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-5. `bitmap-decomposition` 确认必须把 `proposal_id`、实际目标文件、`region_id`、区域定义、提案/决定记录文件、PNG 文件/MIME/版本 和决定 ID 写入对应覆盖区域；决定记录还必须绑定 `decision_source=user-message`、实际用户原文、`thread_id`、`work_item_id`，且决定时间不早于冻结时间和提案 `created_at`。这些实际用户消息/任务身份由编排器写入，验证器只核验完整性与绑定，不宣称能密码学证明来源。
+5. 独立标注工具的 `bitmap-decomposition` 确认必须把 `proposal_id`、实际目标文件、`region_id`、区域定义、提案/决定记录文件、PNG 文件/MIME/版本 和决定 ID 写入对应覆盖区域；决定记录还必须绑定 `decision_source=user-message`、实际用户原文、`thread_id`、`work_item_id`，且决定时间不早于冻结时间和提案 `created_at`。这些实际用户消息/任务身份由编排器写入，验证器只核验完整性与绑定，不宣称能密码学证明来源。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-6. 在开始任何裁切、抠图、分层、AI 分割/补全或生产派生位图前，必须运行 `node scripts/validate_visual_manifest.mjs docs/visual-assets.json --stage V4 --check-files --project-root .`；只有结构校验和文件证据均通过才可执行。bitmap-decomposition 确认只接受生成器产出的标准 PNG，必须包含正式 PNG 魔数/MIME/尺寸和实际原图记录；冻结原图必须是完整合法 PNG，且 PNG IHDR 宽高与选定 scene/state 画布一致。标注图逐区域复核编号、分类、中文摘要、bounds、placements、生产方式和实际区域定义；编号对应的“编号 + 中文摘要”及“新生成/复用”必须真实绘制在 PNG 右侧说明栏，并分别绑定 `production_method`、`production_origin`、`delivery_kind`，不能只藏在 iTXt；正式流程不生成或接受 SVG 标注。右栏中文使用随包的 OFL 点阵字库，覆盖 GB2312、ASCII 和中文标点；未知字符必须在生成阶段报错，不得绘制缺字框继续通过。非拆解 USER_DECISION 的普通图片证据仍按普通路径检查。确认前禁止上述生产操作；提案、冻结目标或区域变化会使确认失效并重新请求；确认只授权位图拆解范围，不授权改变玩法、布局或视觉事实。效果图清单根节点还必须绑定 `workItemId`、`candidateVersion`，不得使用旧 snake_case 根字段。
+6. 使用该独立工具时，在开始任何裁切、抠图、分层、AI 分割/补全或生产派生位图前，必须运行 `node scripts/validate_visual_manifest.mjs docs/visual-assets.json --stage LAYOUT --check-files --project-root .`；只有结构校验和文件证据均通过才可执行。bitmap-decomposition 确认只接受生成器产出的标准 PNG，必须包含正式 PNG 魔数/MIME/尺寸和实际原图记录；冻结原图必须是完整合法 PNG，且 PNG IHDR 宽高与选定 scene/state 画布一致。标注图逐区域复核编号、分类、中文摘要、bounds、placements、生产方式和实际区域定义；编号对应的“编号 + 中文摘要”及“新生成/复用”必须真实绘制在 PNG 右侧说明栏，并分别绑定 `production_method`、`production_origin`、`delivery_kind`，不能只藏在 iTXt；正式流程不生成或接受 SVG 标注。右栏中文使用随包的 OFL 点阵字库，覆盖 GB2312、ASCII 和中文标点；未知字符必须在生成阶段报错，不得绘制缺字框继续通过。非拆解 USER_DECISION 的普通图片证据仍按普通路径检查。提案、冻结目标或区域变化时，该次专项确认失效。决定只覆盖本次位图拆解范围，不授权改变玩法、布局或视觉事实。效果图清单根节点还必须绑定 `workItemId`、`candidateVersion`，不得使用旧 snake_case 根字段。
 
 > 适用技术栈：cocos、phaser、threejs。
 

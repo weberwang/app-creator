@@ -1,3 +1,4 @@
+import { prepareImplementation } from './module-phase-fixture.mjs';
 /** 本文件仅用合成材料验证控制协议，不运行引擎或代替用户验收。 */
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
@@ -9,11 +10,13 @@ import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { validateGlobalBaseline } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { createExecutionPlanSnapshot } from '../../skills/app-workflow-control/scripts/runtime/execution-batches.mjs';
 import { validateSamplePlan, validateSampleResult, freezeSampleResult, assertSampleResult, collectSampleReferences, collectSampleControlReferences } from '../../skills/app-workflow-control/scripts/runtime/production-samples.mjs';
-import { advanceVisual, completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { put, putJson, readWork } from './controller-fixture.mjs';
 import { attachWorld3DPhase, createWorld3DFixture } from './world3d-fixture.mjs';
-import { attachWorldModuleDesign, prepareWorldModule } from './world3d-completed-fixture.mjs';
+import { finishWorldFoundation } from './module-world-fixture.mjs';
+import { withModuleRules } from './module-rules-fixture.mjs';
+import { attachLevelAssembly, prepareWorld3DStage } from './world3d-completed-fixture.mjs';
 
 /** 构造覆盖一组模型或图片的样本、稳定批量执行单元。 */
 function units(basis, decisionRequired = true) {
@@ -27,12 +30,12 @@ function units(basis, decisionRequired = true) {
 /** 在真实项目相对路径中构造当前三维规格及任务包。 */
 function fixture(t, productionRisk = 'high') {
   const f = createWorld3DFixture(t, { productionRisk });
-  attachWorld3DPhase(f, 'V3');
+  attachWorld3DPhase(f, 'LAYOUT');
   const handoff = f.work.visual.domainEvidenceRef;
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   f.work.visual.domainEvidenceRef = handoff;
   const executionUnits = units(f.modelSpecRef);
-  return { ...f, pack: { visualStage: 'V4', executionUnits }, unit: executionUnits[0] };
+  return { ...f, pack: { visualStage: 'ASSETS', executionUnits }, unit: executionUnits[0] };
 }
 
 /** 按现有图片目标合同构造一套与宿主绑定的合成人工确认链。 */
@@ -43,8 +46,8 @@ function imageTarget(f) {
   const common = { schemaVersion: '1.0', workItemId: f.work.workItemId, objectId, targetId: target.targetId, candidateId: target.candidateId, decision: 'APPROVED', userMessageRef: 'test-only://ui-review', targetRef: referenceTarget.path, targetSha256: referenceTarget.sha256, referenceTarget };
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({ dimension, status: 'PASS', evidenceRef: f.write(`reviews/quality-${dimension}.txt`, '合成质量记录').path }));
   target.reviews.V2 = f.write('reviews/ui-V2.json', { ...common, stage: 'V2', purpose: 'target', qualityChecks });
-  target.reviews.V3Decomposition = f.write('reviews/ui-decomposition.json', { ...common, stage: 'V3', purpose: 'decomposition' });
-  target.reviews.V3Layout = f.write('reviews/ui-layout.json', { ...common, stage: 'V3', purpose: 'layout', decompositionReviewRef: target.reviews.V3Decomposition });
+  target.reviews.LAYOUTDecomposition = f.write('reviews/ui-decomposition.json', { ...common, stage: 'LAYOUT', purpose: 'decomposition' });
+  target.reviews.LAYOUTLayout = f.write('reviews/ui-layout.json', { ...common, stage: 'LAYOUT', purpose: 'layout', decompositionReviewRef: target.reviews.LAYOUTDecomposition });
   return target;
 }
 
@@ -86,7 +89,7 @@ function trial(f, { producer = f.work.workItemId, scopeIds = ['building-a'], dec
   }) : runtimeRef;
   const displayRef = f.write(`reviews/${producer}-sample-view.txt`, '合成的用户展示记录');
   const review = {
-    schemaVersion: '1.0', workItemId: producer, objectId: f.work.visual.objectId, stage: 'V4',
+    schemaVersion: '1.0', workItemId: producer, objectId: f.work.visual.objectId, stage: 'ASSETS',
     purpose: 'representative-sample', decision, userMessageRef: 'test-only://sample-confirmation',
     scope: { kind: 'representative-sample', designItemIds: scopeIds, conditionIds: [] },
     targetRef: displayRef.path, targetSha256: displayRef.sha256, runtimeContextRef: runRef,
@@ -113,7 +116,7 @@ test('仅声明批量时要求更早样本、完整覆盖与相同当前制作�
     ['范围超出模型规格', (pack) => { pack.executionUnits[1].sampleScopeIds = ['building-a', 'building-b']; }, /当前模型规格/],
     ['样本不早于批量', (pack) => { pack.executionUnits[0].sequence = 3; }, /更早批次/],
     ['同一并行批次', (pack) => { pack.executionUnits.forEach((unit) => { unit.parallelGroup = 'same'; }); }, /更早批次/],
-    ['当前依据已变化', (pack) => { pack.executionUnits[1].sampleBasisRef = f.write('spec/wrong.json', { wrong: true }); }, /须声明|当前 V3/],
+    ['当前依据已变化', (pack) => { pack.executionUnits[1].sampleBasisRef = f.write('spec/wrong.json', { wrong: true }); }, /须声明|当前 LAYOUT/],
     ['缺少人工判断适用性', (pack) => { delete pack.executionUnits[0].sampleDecisionRequired; }, /人工判断/],
     ['范围重复', (pack) => { pack.executionUnits[0].sampleScopeIds = ['building-a', 'building-a']; }, /不能重复/],
   ];
@@ -122,24 +125,37 @@ test('仅声明批量时要求更早样本、完整覆盖与相同当前制作�
     mutate(bad);
     assert.throws(() => validateSamplePlan(f.repo, f.work, bad), reason);
   });
-  const ui = { ...f.work, workItemType: 'SCENE', visual: { objectId: f.work.visual.objectId, designRoute: 'game-ui', stage: 'V4', targets: [] } };
+  const ui = { ...f.work, workItemType: 'SCENE', visual: { objectId: f.work.visual.objectId, designRoute: 'game-ui', stage: 'ASSETS', targets: [] } };
   assert.doesNotThrow(() => validateSamplePlan(f.repo, ui, { executionUnits: [{ unitId: 'normal' }] }));
 });
 
+test('V4 从运行记录复核 V3 样本计划，模型制作基线变化时禁止换版', (t) => {
+  const f = fixture(t);
+  attachWorld3DPhase(f, 'V3');
+  f.work.visual.stage = 'V4';
+  const pack = { visualStage: 'V3', executionUnits: units(f.modelSpecRef, false) };
+  assert.doesNotThrow(() => validateSamplePlan(f.repo, f.work, pack));
+  assert.throws(() => validateSamplePlan(f.repo, f.work, { ...pack, visualStage: 'V4' }), /同一实施包/);
+  const contract = f.read(f.work.visual.domainEvidenceRef);
+  contract.modelSpecRef = f.write('spec/other-models.json', f.read(contract.modelSpecRef));
+  f.work.visual.domainEvidenceRef = f.write('spec/replaced-world.json', contract);
+  assert.throws(() => validateSamplePlan(f.repo, f.work, pack), /模型规格.*不一致/);
+});
+
 test('低风险模型正常导入，高风险不能把扩批写成无依赖普通场景单元', (t) => {
-  const normal = { visualStage: 'V4', executionUnits: [{ type: 'SCENE', unitId: 'ordinary' }] };
+  const normal = { visualStage: 'ASSETS', executionUnits: [{ type: 'SCENE', unitId: 'ordinary' }] };
   const low = fixture(t, 'low');
   assert.doesNotThrow(() => validateSamplePlan(low.repo, low.work, normal));
   assert.throws(() => validateSamplePlan(low.repo, low.work, low.pack), /低风险导入/);
   low.write(low.modelSpecRef.path, '计划前原地替换规格');
   assert.throws(() => validateSamplePlan(low.repo, low.work, normal), /模型规格.*内容已变化/);
-  // 已在 V4 的低风险任务也可能仍持有缺少路线的冻结规格。
+  // 已在 ASSETS 的低风险任务也可能仍持有缺少路线的冻结规格。
   const missing = createWorld3DFixture(t, { productionRisk: 'low' });
-  const v3 = attachWorld3DPhase(missing, 'V3');
+  const v3 = attachWorld3DPhase(missing, 'LAYOUT');
   const spec = missing.read(v3.modelSpecRef);
   delete spec.modelingRoutes;
   missing.modelSpecRef = missing.write('spec/no-modeling-routes.json', spec);
-  attachWorld3DPhase(missing, 'V4');
+  attachWorld3DPhase(missing, 'ASSETS');
   assert.throws(() => validateSamplePlan(missing.repo, missing.work, normal), /逐件登记制作路线/);
   const high = fixture(t);
   assert.throws(() => validateSamplePlan(high.repo, high.work, normal), /高风险模型批次需要一个/);
@@ -159,18 +175,18 @@ test('低风险模型正常导入，高风险不能把扩批写成无依赖普�
   const result = trial(high).result;
   const contract = high.read(high.work.visual.domainEvidenceRef);
   const unrelated = trial(high, { producer: 'other-first-item' }).result.sampleEvidenceRef;
-  high.work.visual.domainEvidenceRef = high.write('spec/finalized-v4.json', { ...contract, stage: 'V4', sampleRef: unrelated });
+  high.work.visual.domainEvidenceRef = high.write('spec/finalized-v4.json', { ...contract, stage: 'ASSETS', sampleRef: unrelated });
   assert.throws(() => validateSampleResult(high.repo, high.work, high.unit, result), /封套首件与通过的执行结果不一致/);
 });
 
 test('二维世界使用自己的布局依据，不能借三维规格充当当前方案', (t) => {
   const f = fixture(t);
   const target = imageTarget(f);
-  const layout = target.reviews.V3Layout;
+  const layout = target.reviews.LAYOUTLayout;
   const coverageRef = imageCoverage(f, target);
   const globalVisualBaselineRef = imageBaseline(f, target);
-  const work = { ...f.work, globalVisualBaselineRef, visual: { objectId: f.work.visual.objectId, designRoute: 'world-2d', stage: 'V4', targets: [target], coverageRef } };
-  const pack = { visualStage: 'V4', executionUnits: units(layout) };
+  const work = { ...f.work, globalVisualBaselineRef, visual: { objectId: f.work.visual.objectId, designRoute: 'world-2d', stage: 'ASSETS', targets: [target], coverageRef } };
+  const pack = { visualStage: 'ASSETS', executionUnits: units(layout) };
   const options = { validateGlobalBaseline };
   assert.doesNotThrow(() => validateSamplePlan(f.repo, work, pack, options));
   delete work.globalVisualBaselineRef;
@@ -179,14 +195,14 @@ test('二维世界使用自己的布局依据，不能借三维规格充当当�
   assert.throws(() => validateSamplePlan(f.repo, work, pack, options), /不得引用无图 3D/);
   work.globalVisualBaselineRef = globalVisualBaselineRef;
   pack.executionUnits[0].sampleBasisRef = f.modelSpecRef;
-  assert.throws(() => validateSamplePlan(f.repo, work, pack, options), /当前 V3/);
+  assert.throws(() => validateSamplePlan(f.repo, work, pack, options), /当前 LAYOUT/);
   pack.executionUnits[0].sampleBasisRef = layout;
   const review = f.read(layout);
   review.decision = 'REJECTED';
-  target.reviews.V3Layout = f.write('reviews/rejected-layout.json', review);
-  pack.executionUnits.forEach((unit) => { unit.sampleBasisRef = target.reviews.V3Layout; });
+  target.reviews.LAYOUTLayout = f.write('reviews/rejected-layout.json', review);
+  pack.executionUnits.forEach((unit) => { unit.sampleBasisRef = target.reviews.LAYOUTLayout; });
   assert.throws(() => validateSamplePlan(f.repo, work, pack, options), /人工确认|状态错绑/);
-  target.reviews.V3Layout = layout;
+  target.reviews.LAYOUTLayout = layout;
   pack.executionUnits.forEach((unit) => { unit.sampleBasisRef = layout; });
   target.sceneId = 'other-scene';
   assert.throws(() => validateSamplePlan(f.repo, work, pack, options), /宿主场景|目标范围/);
@@ -206,8 +222,8 @@ test('三维场景的 HUD 样本继续核对独立图片基线和同宿主确认
   f.work.visual.functionBaselineRef = f.write('spec/hud-function-baseline.json', snapshot);
   const contract = f.read(f.work.visual.domainEvidenceRef);
   contract.functionBaselineRef = f.work.visual.functionBaselineRef;
-  f.work.visual.domainEvidenceRef = f.write('spec/hud-world-V3.json', contract);
-  const pack = { visualStage: 'V4', executionUnits: units(target.reviews.V3Layout) };
+  f.work.visual.domainEvidenceRef = f.write('spec/hud-world-LAYOUT.json', contract);
+  const pack = { visualStage: 'ASSETS', executionUnits: units(target.reviews.LAYOUTLayout) };
   const options = { validateGlobalBaseline };
   assert.doesNotThrow(() => validateSamplePlan(f.repo, f.work, pack, options));
   f.work.visual.hud.globalVisualBaselineRef = f.baselineRef;
@@ -248,27 +264,39 @@ test('公开计划入口拒绝同路径摘要已更新但确认错宿主的二�
   const target = imageTarget(f);
   const coverageRef = imageCoverage(f, target);
   const globalVisualBaselineRef = imageBaseline(f, target);
-  const valid = target.reviews.V3Layout;
+  const foundation = await finishWorldFoundation(f, globalVisualBaselineRef, [], 'image');
+  work.foundationVisualRef = foundation.visual;
+  work.globalVisualBaselineRef = globalVisualBaselineRef;
+  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
+  work.visual.modulePlanRef = f.write('spec/module-plan.json', withModuleRules({
+    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
+    levelAssembly: { scope: 'assembly', assemblySource: 'editor', entryPath: 'src/game/level.ts',
+      representativeLevelId: 'fixture-level', parts: [{ partId: 'walkway', kind: 'reusable', purpose: '可通行区域', constraints: '保持路径与碰撞' }] },
+    entries: ['function', 'state', 'step'].map((kind) => ({ kind, id: kind + '-one', description: '验证二维布局',
+      acceptance: '符合当前场景', requirementId: 'fixture-requirement-1', command: 'node --version' })),
+  }));
+  attachLevelAssembly(f, work);
+  await putJson(f.repo, result.metadata.workItemPath, work);
+  work = await prepareImplementation(f.repo, result.metadata.workItemPath);
+  const valid = target.reviews.LAYOUTLayout;
   const bad = f.read(valid);
   bad.objectId = 'wrong-scene';
-  target.reviews.V3Layout = f.write('reviews/wrong-host-layout.json', bad);
+  target.reviews.LAYOUTLayout = f.write('reviews/wrong-host-layout.json', bad);
   work.globalState = 'REVIEW';
   work.gateStatus.F0 = work.gateStatus.F1 = work.gateStatus.F2 = 'PASS';
-  work.visual.stage = 'V4';
+  assert.equal(work.visual.stage, 'V3');
   work.visual.targets = [target];
   work.visual.coverageRef = coverageRef;
   work.globalVisualBaselineRef = globalVisualBaselineRef;
-  // 测试工作项另用空证据根；试接结果尚不存在，不代表引擎或用户验收。
-  work.evidenceRoot = '.workflow-control/evidence/sample-preflight';
   await putJson(f.repo, result.metadata.workItemPath, work);
-  const plan = { executionUnits: units(target.reviews.V3Layout).map(({ sequence, resultPath, ...entry }) => entry) };
+  const plan = { executionUnits: units(target.reviews.LAYOUTLayout, false).map(({ sequence, resultPath, ...entry }) => entry) };
   plan.systemCoverage = createSystemCoverage(f.repo, work, plan.executionUnits);
   await putJson(f.repo, 'spec/invalid-ui-plan.json', plan);
   await assert.rejects(prepareWorkRecords({ repo: f.repo, workItem: result.metadata.workItemPath, planPath: 'spec/invalid-ui-plan.json' }), /人工确认|状态错绑/);
   work = await readWork(f.repo, result.metadata.workItemPath);
   assert.equal(work.implementationPackageRef, null);
   assert.equal(existsSync(join(f.repo, ...work.evidenceRoot.split('/'))), false);
-  target.reviews.V3Layout = valid;
+  target.reviews.LAYOUTLayout = valid;
   target.viewport.width += 1;
   work.visual.targets = [target];
   await putJson(f.repo, result.metadata.workItemPath, work);
@@ -278,6 +306,11 @@ test('公开计划入口拒绝同路径摘要已更新但确认错宿主的二�
   target.viewport.width -= 1;
   work.visual.targets = [target];
   await putJson(f.repo, result.metadata.workItemPath, work);
+  // V3 可以验证专业样本，但不得通过实施计划把人工审批重新插入自主生产。
+  const blocked = structuredClone(plan);
+  blocked.executionUnits[0].sampleDecisionRequired = true;
+  await putJson(f.repo, 'spec/approval-ui-plan.json', blocked);
+  await assert.rejects(prepareWorkRecords({ repo: f.repo, workItem: result.metadata.workItemPath, planPath: 'spec/approval-ui-plan.json' }), /中间人工确认/);
   const prepared = await prepareWorkRecords({ repo: f.repo, workItem: result.metadata.workItemPath, planPath: 'spec/valid-ui-plan.json' });
   assert.equal(prepared.status, 'PASS');
 });
@@ -310,11 +343,11 @@ test('待人工决定、拒绝、错宿主或用控制记录自证运行不能�
   assert.doesNotThrow(() => validateSampleResult(f.repo, f.work, f.unit, data.result));
 });
 
-test('有效旧样本复用同一对象与当前依据，不依赖旧工作项 COMPLETE/V5', (t) => {
+test('有效旧样本复用同一对象与当前依据，不依赖旧工作项 COMPLETE/V4', (t) => {
   const f = fixture(t);
   const data = trial(f, { producer: 'previous-task' });
   assert.doesNotThrow(() => validateSampleResult(f.repo, f.work, f.unit, data.result));
-  f.work.invalidatedRefs = [{ path: data.runtimeRef.path, state: 'V4' }];
+  f.work.invalidatedRefs = [{ path: data.runtimeRef.path, state: 'ASSETS' }];
   assert.throws(() => validateSampleResult(f.repo, f.work, f.unit, data.result), /已作废/);
 });
 
@@ -375,40 +408,28 @@ test('未声明样本的普通任务不读取执行状态，已声明样本仍�
   assert.throws(() => collectSampleReferences(f.repo, f.work), /不是有效 JSON/);
 });
 
-/** 用真实控制器完成基础视觉、V1 方案和 V2 场景设计，准备样本生产阶段。 */
+/** 通过真实 V1 与 V2 进入 V3，将专业模型规格作为实施包内首件的依据。 */
 async function preparePublic(t) {
   const f = createWorld3DFixture(t, { productionRisk: 'high' });
-  const initialized = await initializeWork({ repo: f.repo, args: { id: f.context.workItemId, stack: f.context.stack, type: 'SCENE', objective: '核对代表样本依赖', 'project-id': f.context.projectId, 'object-id': f.context.objectId, 'design-route': 'world-3d' } });
-  const context = { repo: f.repo, workPath: initialized.metadata.workItemPath };
-  let work = await readWork(context.repo, context.workPath);
-  work.visual.candidateId = f.context.candidateId;
-  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
-  await prepareWorldModule(f, work);
-  await putJson(context.repo, context.workPath, work);
-  await advanceVisual({ repo: context.repo, workItem: context.workPath, to: 'V2' });
-  work = await readWork(context.repo, context.workPath);
-  attachWorld3DPhase(f, 'V2', work);
-  attachWorldModuleDesign(f, work);
-  await putJson(context.repo, context.workPath, work);
-  await advanceVisual({ repo: context.repo, workItem: context.workPath, to: 'V3' });
-  work = await readWork(context.repo, context.workPath);
-  attachWorld3DPhase(f, 'V3', work);
-  await putJson(context.repo, context.workPath, work);
-  await advanceVisual({ repo: context.repo, workItem: context.workPath, to: 'V4' });
-  work = await readWork(context.repo, context.workPath);
+  const { repo, workPath, work } = await prepareWorld3DStage(t, 'V3', { fixture: f });
+  // 专业资料的 LAYOUT 和 ASSETS 是工件类别，不得改变工作项的公开阶段。
+  const source = structuredClone(work);
+  source.evidenceRoot += '-professional';
+  attachWorld3DPhase(f, 'LAYOUT', source);
+  work.visual.domainEvidenceRef = source.visual.domainEvidenceRef;
+  attachWorld3DPhase(f, 'ASSETS', source);
+  work.visual.modelProductionBasisRef = source.visual.modelProductionBasisRef;
   work.globalState = 'REVIEW';
-  work.gateStatus.F0 = work.gateStatus.F1 = work.gateStatus.F2 = 'PASS';
-  work.gateStatus.F3 = 'NOT_RUN';
-  await putJson(context.repo, context.workPath, work);
+  work.gateStatus.F2 = 'PASS';
+  await putJson(repo, workPath, work);
   f.work = work;
-  f.unit = units(f.modelSpecRef)[0];
-  return { ...context, f };
+  return { repo, workPath, f };
 }
 
 test('公开计划、记录与单元检查先冻结样本，再开放覆盖相同依据的批量', async (t) => {
   for (const producer of ['current', 'previous-task']) await t.test(producer, async (st) => {
   const { repo, workPath, f } = await preparePublic(st);
-  const plan = { executionUnits: units(f.modelSpecRef).map(({ sequence, resultPath, ...entry }) => entry) };
+  const plan = { executionUnits: units(f.modelSpecRef, false).map(({ sequence, resultPath, ...entry }) => entry) };
   plan.systemCoverage = createSystemCoverage(repo, await readWork(repo, workPath), plan.executionUnits);
   const plain = { ...plan, executionUnits: plan.executionUnits.map(({ sampleRole, sampleScopeIds, sampleBasisRef, sampleDecisionRequired, ...unit }) => unit) };
   await putJson(repo, 'spec/missing-first-item-plan.json', plain);
@@ -423,13 +444,13 @@ test('公开计划、记录与单元检查先冻结样本，再开放覆盖相�
   work = await readWork(repo, workPath);
   f.work = work;
   f.unit = pack.executionUnits[0];
-  const data = trial(f, { producer: producer === 'current' ? f.work.workItemId : producer, writeResult: false });
+  const data = trial(f, { producer: producer === 'current' ? f.work.workItemId : producer, writeResult: false, includeDecision: false });
   // 该消费文件是当前单元的真实交付；试接记录及日志独立保存在 evidenceRoot。
   await put(repo, 'src/game/sample-consumer.ts', '// 合成样本接入');
   const output = `${work.evidenceRoot}/sample-command.log`;
   await put(repo, output, '合成命令输出');
   const forged = `${work.evidenceRoot}/review-alias.log`;
-  linkSync(join(repo, ...data.humanDecisionRef.path.split('/')), join(repo, ...forged.split('/')));
+  linkSync(join(repo, ...data.result.sampleEvidenceRef.path.split('/')), join(repo, ...forged.split('/')));
   const report = { files: ['src/game/sample-consumer.ts'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: output }], evidence: [{ category: 'tests', path: forged }], sampleEvidenceRef: data.result.sampleEvidenceRef };
   await putJson(repo, 'spec/sample-report.json', report);
   await assert.rejects(recordWorkResult({ repo, workItem: workPath, unitId: 'sample', reportPath: 'spec/sample-report.json' }), /控制记录/);

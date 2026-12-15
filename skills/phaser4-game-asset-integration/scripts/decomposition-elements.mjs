@@ -1,7 +1,7 @@
 import relativeLayoutPolicy from "../../app-ui-layout/scripts/relative-layout-policy.cjs";
 const { validateRelativeLayoutNodes } = relativeLayoutPolicy;
 /**
- * V3 阶段 A 的拆解元素清单。
+ * LAYOUT 阶段 A 的拆解元素清单。
  *
  * 拆解元素是人工确认的事实；布局节点只是阶段 B 根据这些元素重新推导的
  * 几何结果。该模块不读取 layout_decomposition，避免两个阶段共享旧节点。
@@ -85,7 +85,7 @@ function normalizeElement(element, region, index = 0) {
   const nineSlice = field(element, "nine_slice", "nineSlice");
   const normalizedNineSlice = nineSlice === undefined ? undefined : validateNineSliceContract(nineSlice, `decomposition_elements.${field(element, "element_id", "elementId") ?? index}.nine_slice`);
   if (isNineSliceStretch(normalizedNineSlice) && elementType !== "component") throw new TypeError("九宫格 stretch 只能声明在叶子 component 图片皮肤上，不能用于结构容器");
-  if (routeDecisionRequired && normalizedNineSlice === undefined) throw new TypeError(`decomposition_elements.${field(element, "element_id", "elementId") ?? index} 属于固定生产 UI 皮肤，V3 必须确认 nine_slice 或 not-applicable`);
+  if (routeDecisionRequired && normalizedNineSlice === undefined) throw new TypeError(`decomposition_elements.${field(element, "element_id", "elementId") ?? index} 属于固定生产 UI 皮肤，LAYOUT 必须确认 nine_slice 或 not-applicable`);
   const coordinateSpace = field(element, "coordinate_space", "coordinateSpace");
   const parentId = parentElementId(element);
   // 拆解清单的显式顶层参照必须保留，供语义校验和后续布局生成共同复核。
@@ -140,10 +140,10 @@ export function validateDecompositionElements(elements, regions = [], canvas = n
     if (regionOwnerType !== undefined && element.owner_type !== undefined && element.owner_type !== regionOwnerType) errors.push(`${itemLabel}.owner_type 不得覆盖所属区域的权威归属`);
     if (regionLayer !== undefined && element.region_layer !== undefined && element.region_layer !== regionLayer) errors.push(`${itemLabel}.region_layer 不得覆盖所属区域的权威 layer`);
     if (regionRouteType !== undefined && element.visual_route_element_type !== undefined && element.visual_route_element_type !== regionRouteType) errors.push(`${itemLabel}.visual_route_element_type 不得覆盖所属区域的权威视觉路线`);
-    // V3 原始区域是权威来源；布局重算缺少 region 时才依赖元素已冻结的派生上下文。
+    // LAYOUT 原始区域是权威来源；布局重算缺少 region 时才依赖元素已冻结的派生上下文。
     const roleDecisionRequired = requiresNineSliceDecision({ owner_type: regionOwnerType ?? element.owner_type, element_type: element.element_type, role: element.role, region_layer: regionLayer ?? element.region_layer, visual_route_element_type: regionRouteType || element.visual_route_element_type });
     if (element.nine_slice_decision_required !== undefined && element.nine_slice_decision_required !== true) errors.push(`${itemLabel}.nine_slice_decision_required 是派生必评估标记，不接受 false 覆盖`);
-    if (roleDecisionRequired && element.nine_slice_decision_required !== true) errors.push(`${itemLabel}.nine_slice_decision_required 缺少 V3 派生必评估标记`);
+    if (roleDecisionRequired && element.nine_slice_decision_required !== true) errors.push(`${itemLabel}.nine_slice_decision_required 缺少 LAYOUT 派生必评估标记`);
     if ((roleDecisionRequired || element.nine_slice_decision_required === true) && element.nine_slice === undefined) errors.push(`${itemLabel} 固定生产 UI 皮肤必须冻结 nine_slice 或 not-applicable`);
     if (element.nine_slice !== undefined) {
       try {
@@ -172,7 +172,7 @@ export function validateDecompositionElements(elements, regions = [], canvas = n
   for (const element of elements) {
     if (!isObject(element)) continue;
     if (backgrounds.has(element.parent_element_id)) errors.push(`${label} 元素 ${element.element_id} 不得相对背景 ${element.parent_element_id} 布局，请改用视口、安全区或功能容器`);
-    // 背景的叶子职责与是否已有子元素无关，空容器同样不得冻结进入 V3。
+    // 背景的叶子职责与是否已有子元素无关，空容器同样不得冻结进入 LAYOUT。
     if (backgrounds.has(element.element_id) && (explicitlyContainer(element) || element.empty_container === true)) errors.push(`${label} 背景 ${element.element_id} 不能声明为容器（含空容器）`);
     if (backgrounds.has(element.element_id) && element.parent_element_id !== "viewport") errors.push(`${label} 背景 ${element.element_id} 必须独立归属 viewport`);
     if (isNineSliceStretch(element.nine_slice) && elements.some((child) => child?.parent_element_id === element.element_id)) {

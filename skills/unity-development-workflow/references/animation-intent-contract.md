@@ -1,6 +1,6 @@
 # 动画意图与反馈时间轴合同
 
-本合同把玩法目的转为可制作、可接入和可验收的动作时间轴，供 V1 功能意图、V2 视觉目标和 V3 场景拆解、V4 正式资源生产与导入、V5 场景接入和动态验收使用。V4 可生产资源级 Prefab 并提供组合预览；正式宿主 Scene/场景装配 Prefab/UI 实现与校准属于 V5。沿用现有 Work Item 和阶段确认；不建立动画资产状态机，也不要求先制作动画灰盒。
+本合同把玩法目的转为可制作、可接入和可验收的动作时间轴，供 V1 功能意图、V2 视觉目标和 V2 场景拆解、V2 正式资源生产与导入、V3 场景接入和动态验收使用。V2 可生产资源级 Prefab 并提供组合预览；正式宿主 Scene/场景装配 Prefab/UI 实现与校准属于 V3。沿用现有 Work Item 和阶段确认；不建立动画资产状态机，也不要求先制作动画灰盒。
 
 ## 动画意图
 
@@ -12,7 +12,7 @@
 - **时间约束**：动作总时长、关键事件检查点、循环与过渡要求，以及使用的时间来源。各动作独立设定时长、FPS 和事件位置，不因批量生产而强制等长或同步。
 - **验收点**：在实际素材/Unity 预览中需要观察的姿势、节奏、连接区、可读性和可恢复状态。
 
-V3 将动作时间轴及事件语义与拆解编号、消费方、资源负责人和播放接口对应。动画片段与动作过渡由 Animancer Pro 驱动，程序缓动由 [DOTween](../../app-stack-unity/references/engineering.md#unity-tween) 驱动，明确各自控制的属性。角色动画事件可通知表现或玩法入口，但命中、伤害、位移规则和状态裁定由玩法负责，不能由视觉资产或动画自行定义。
+V2 将动作时间轴及事件语义与拆解编号、消费方、资源负责人和播放接口对应。动画片段与动作过渡由 Animancer Pro 驱动，程序缓动由 [DOTween](../../app-stack-unity/references/engineering.md#unity-tween) 驱动，明确各自控制的属性。角色动画事件可通知表现或玩法入口，但命中、伤害、位移规则和状态裁定由玩法负责，不能由视觉资产或动画自行定义。
 
 ## 按使用场景设计骨骼动画
 
@@ -32,9 +32,9 @@ Unity 原生 2D 骨骼路线在拆件和骨架制作前，由玩法与骨骼角�
 
 动作分析、阶段表、时长、FPS、尺寸、时间映射与提示词由代理内部维护。正式素材生产前，导演或兼任导演的设计师先向用户说明设计理念与动作方案，至少覆盖目标感受、关键表演与姿态变化、空间路径、节奏依据、动画路线间的配合及验收重点；用户明确确认方案后才制作真实视频、关键帧或 Unity 动画。确认沿用当前工作项的用户消息和阶段记录，不增加动画状态机或新的全局阶段。无法推导的玩法事件、时长或行为权限仍只暂停受影响动作并提出具体问题。真实素材完成后仍须交用户人工检查实际表现；文字方案、静态图、专业审查和工具成功都不能替代素材验收。
 
-V3 按[动画拆解清单](../../app-domain-toolkit/references/frame-animation-execution.md#v3-animation-inventory)确认需要动画的对象、状态和事件。新增二维动画使用序列帧，每个动作从[生图和视频抽帧](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)中二选一。V4 按确认路线制作并人工验收实际素材，采样和 Clip 播放均不超过 24 FPS。输入内容或时间映射改变时重验。既有 2D 骨骼资产维护沿用对应确认。所有路线最终在 Unity 按当前 Clip 或播放接口检查实际播放。
+V2 按[动画拆解清单](../../app-domain-toolkit/references/frame-animation-execution.md#animation-inventory)确认需要动画的对象、状态和事件。新增二维动画使用序列帧，每个动作从[生图和视频抽帧](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)中二选一。V2 按选定路线制作素材，V3 验证运行，V4 人工验收，采样和 Clip 播放均不超过 24 FPS。输入内容或时间映射改变时重验。既有 2D 骨骼资产维护沿用对应确认。所有路线最终在 Unity 按当前 Clip 或播放接口检查实际播放。
 
-合理参数、分辨率与批次在已授权工具和预算内直接确定，未知费用不得虚构；新增费用、超预算或外部上传仍遵循现有授权边界。同目标返修直接修复并展示前后预览，不增加文字返修方案审批，也不因取消文字确认跳过 V1–V5 前序阶段或专项素材确认。
+合理参数、分辨率与批次在已授权工具和预算内直接确定，未知费用不得虚构；新增费用、超预算或外部上传仍遵循现有授权边界。同目标返修直接修复并展示前后预览，不增加文字返修方案审批，也不因取消文字确认跳过 V1–V4 前序阶段或专项素材确认。
 
 ## 按资产路线分配责任
 
@@ -45,6 +45,6 @@ V3 按[动画拆解清单](../../app-domain-toolkit/references/frame-animation-e
 | Spine | 现有 `$app-spine-reskin` 仅在骨骼、网格、约束、动画固定时负责换皮。需要新动画或修改骨架/Clip 时，必须在 Work Item 明确指定动画生产者、资源版本、运行时导入责任和验收接口；不得把换皮 Skill 当作新动画生产者。 |
 | 3D 绑定与动画 | [`$app-character-rigging`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-rigging) 用 Blender MCP 负责骨架/蒙皮/控制 Rig 和角色模型导出；[`$app-animation`](../../app-stack-unity/references/native-contracts.md#mode-unity-game-3d-animation) 用 Blender MCP 负责动作、运行时骨架曲线烘焙与逐 Clip 导出。按[角色共同交接](./3d-character-handoff.md)绑定模型/UV、贴图、骨架/权重、Root、Clip 和事件，按[导入合同](./3d-character-unity-import.md)接入 Avatar、Animator、Animancer Pro 和角色 Prefab；Work Item 明确具体生产者与集成单写者，模型/贴图角色不接管绑定或动画。 |
 
-不同路线的资源生产方式可以不同，时间轴、事件含义、消费接口和 V5 动态检查点应保持一致。需要外部动画服务、付费或上传时遵循现有精确授权规则。
+不同路线的资源生产方式可以不同，时间轴、事件含义、消费接口和 V3 动态检查点应保持一致。需要外部动画服务、付费或上传时遵循现有精确授权规则。
 
 序列帧的机器交接使用[资源加载与序列帧合同](./resource-loading-and-frame-handoff.md)：生产者声明帧序、各动作 FPS/时长、归一化 Pivot/PPU、Sprite GUID+localId 与正式 Clip；Toolkit 只读实际曲线和 Prefab 的 NamedAnimancerComponent 片段引用与 Animator 绑定。帧文件移动、重排、重新切片或图集调整后同步合同并重验；该工具不制作动画、不接管既有生产岗位，工程通过不替代播放与人工显示确认。

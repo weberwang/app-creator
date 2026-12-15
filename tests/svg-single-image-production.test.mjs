@@ -21,12 +21,12 @@ async function writeRef(root, path, value) {
   return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
-/** 构建测试用户确认并绑定本次实际 SVG 字节和素材身份。 */
+/** 构建机器冻结记录并绑定本次实际 SVG 字节和素材身份。 */
 async function svgReview(root, sourcePath, source, { assetId, workItemId, candidateId }) {
   return writeRef(root, 'svg-review.json', {
-    schemaVersion: '1.0', stage: 'V4', purpose: 'svg-source', decision: 'APPROVED',
+    schemaVersion: '1.0', stage: 'ASSETS', purpose: 'svg-source', status: 'PASS',
     objectId: assetId, workItemId, candidateId, targetRef: sourcePath,
-    targetSha256: createHash('sha256').update(source).digest('hex'), userMessageRef: 'test://svg-approved',
+    targetSha256: createHash('sha256').update(source).digest('hex'),
   });
 }
 
@@ -37,30 +37,30 @@ function selectSvg(container, expected) {
   Object.assign(expected, { svg_source_file: svgPath, mime_type: 'image/png', width: 64, height: 96, alpha: true });
 }
 
-test('V3 可冻结 SVG 路线与正式 PNG 规格，V4 缺正式资产或漂移时阻断', async (t) => {
+test('LAYOUT 可冻结 SVG 路线与正式 PNG 规格，ASSETS 缺正式资产或漂移时阻断', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'svg-route-plan-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const expected = { asset_id: 'icon', source_file: 'art/icon.png', runtime_file: 'assets/icon.png' };
   const region = { owner_type: 'fixed-production-visual', expected_assets: [expected] };
   selectSvg(region, expected);
   const manifest = { assets: [], coverage_audit: { regions: [region] } };
-  assert.deepEqual(validateSvgRasterManifest(manifest, 'V3'), []);
-  assert.deepEqual(await checkSvgRasterManifestFiles(manifest, root, 'v3'), []);
+  assert.deepEqual(validateSvgRasterManifest(manifest, 'LAYOUT'), []);
+  assert.deepEqual(await checkSvgRasterManifestFiles(manifest, root, 'layout'), []);
   expected.width = 4096;
-  assert.deepEqual(validateSvgRasterManifest(manifest, 'V3'), []);
+  assert.deepEqual(validateSvgRasterManifest(manifest, 'LAYOUT'), []);
   expected.width = 4097;
-  assert.match(validateSvgRasterManifest(manifest, 'V3').join('\n'), /4096 像素/);
+  assert.match(validateSvgRasterManifest(manifest, 'LAYOUT').join('\n'), /4096 像素/);
   expected.width = 64;
-  assert.match(validateSvgRasterManifest(manifest, 'V4').join('\n'), /缺少正式 PNG 资源记录/);
+  assert.match(validateSvgRasterManifest(manifest, 'ASSETS').join('\n'), /缺少正式 PNG 资源记录/);
   const copy = structuredClone(region);
   manifest.scene_reconstruction_contract = { coverage_regions: [copy] };
   copy.expected_assets[0].svg_source_file = 'art/drift.svg';
-  assert.match(validateSvgRasterManifest(manifest, 'V3').join('\n'), /交接中的 SVG 来源或 PNG 规格不一致/);
+  assert.match(validateSvgRasterManifest(manifest, 'LAYOUT').join('\n'), /交接中的 SVG 来源或 PNG 规格不一致/);
   delete copy.expected_assets[0].svg_source_file;
-  assert.match(validateSvgRasterManifest(manifest, 'V3').join('\n'), /交接缺少冻结的 svg_source_file/);
+  assert.match(validateSvgRasterManifest(manifest, 'LAYOUT').join('\n'), /交接缺少冻结的 svg_source_file/);
   delete manifest.scene_reconstruction_contract;
   region.image_generation_required = true;
-  assert.match(validateSvgRasterManifest(manifest, 'V3').join('\n'), /生成标记均为 false/);
+  assert.match(validateSvgRasterManifest(manifest, 'LAYOUT').join('\n'), /生成标记均为 false/);
 });
 
 for (const stack of ['cocos', 'phaser4', 'threejs']) {
@@ -78,26 +78,26 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
       if (method === 'authored-raster') selectSvg(region, expected);
       const asset = { id: 'icon', status: 'planned' };
       const manifest = { assets: [asset], coverage_audit: { regions: [region] } };
-      assert.deepEqual(validateSizes(manifest, { stage: 'V3' }), [], method);
+      assert.deepEqual(validateSizes(manifest, { stage: 'LAYOUT' }), [], method);
       expected.width = 128;
-      assert.match(validateSizes(manifest, { stage: 'V3' }).join('\n'), /精确使用机器计算的最小尺寸/, method);
+      assert.match(validateSizes(manifest, { stage: 'LAYOUT' }).join('\n'), /精确使用机器计算的最小尺寸/, method);
       expected.width = 64;
       usage.padding_policy = 'bleed';
-      assert.match(validateSizes(manifest, { stage: 'V3' }).join('\n'), /padding_policy=none/, method);
+      assert.match(validateSizes(manifest, { stage: 'LAYOUT' }).join('\n'), /padding_policy=none/, method);
       usage.padding_policy = 'none';
       Object.assign(asset, { status: 'accepted', width: 64, height: 96 });
-      assert.deepEqual(validateSizes(manifest, { stage: 'V4' }), [], method);
+      assert.deepEqual(validateSizes(manifest, { stage: 'ASSETS' }), [], method);
       if (method === 'authored-raster') {
         // 正式尺寸可从已登记的 SVG 转换中读取，不能忽略另一份显式冲突的数据。
         const conversion = { id: 'icon', status: 'accepted', svg_rasterization: { width: 64, height: 96 } };
         manifest.assets = [conversion];
-        assert.deepEqual(validateSizes(manifest, { stage: 'V4' }), []);
+        assert.deepEqual(validateSizes(manifest, { stage: 'ASSETS' }), []);
         conversion.output_metadata = { width: 65, height: 96 };
-        assert.match(validateSizes(manifest, { stage: 'V4' }).join('\n'), /output_metadata 实际输出尺寸与冻结规格不一致/);
+        assert.match(validateSizes(manifest, { stage: 'ASSETS' }).join('\n'), /output_metadata 实际输出尺寸与冻结规格不一致/);
         manifest.assets = [asset];
       }
       asset.width = 65;
-      assert.match(validateSizes(manifest, { stage: 'V5' }).join('\n'), /实际输出尺寸/, method);
+      assert.match(validateSizes(manifest, { stage: 'V3' }).join('\n'), /实际输出尺寸/, method);
 
       // 九宫格以确认的源帧为准，弹窗业务缩放不改变角边原始尺寸。
       const nineSlice = { mode: 'stretch', reason: '保留角边', source_size: { width: 24, height: 32 },
@@ -105,7 +105,7 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
       component.nine_slice = nineSlice;
       Object.assign(expected, { ...nineSlice.source_size, nine_slice: nineSlice });
       Object.assign(asset, nineSlice.source_size);
-      assert.deepEqual(validateSizes(manifest, { stage: 'V4' }), [], method);
+      assert.deepEqual(validateSizes(manifest, { stage: 'ASSETS' }), [], method);
     }
   });
 
@@ -116,8 +116,8 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
     const { validOrdinaryManifest, createFixtureFiles } = await import(new URL('visual-manifest-test-fixtures.mjs', base));
     const { validateManifest, checkManifestFiles } = await import(new URL('validate_visual_manifest.mjs', base));
     const manifest = validOrdinaryManifest();
-    manifest.visualStage = 'V4';
-    manifest.visualStageState = 'v4-formal-acceptance-complete';
+    manifest.visualStage = 'ASSETS';
+    manifest.visualStageState = 'assets-ready';
     delete manifest.scene_reconstruction_contract;
     const [asset] = manifest.assets;
     const contract = asset.production_contract ?? asset;
@@ -138,16 +138,16 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
     const png = await rasterizeSvg(Buffer.from(svgSource), { width: 64, height: 96, alpha: 'transparent' });
     await writeFile(join(root, expected.source_file), png);
     asset.sha256 = receipt.output_sha256;
-    const options = { stage: 'V4', projectRoot: root, checkFiles: true };
+    const options = { stage: 'ASSETS', projectRoot: root, checkFiles: true };
     assert.match(validateManifest(manifest, options).join('\n'), /缺少.*svg_rasterization/);
     asset.svg_rasterization = receipt;
     assert.deepEqual(receipt.source_review_ref, reviewRef);
-    assert.match(validateManifest(manifest, { stage: 'V4' }).join('\n'), /必须提供 checkFiles=true 和 projectRoot/);
+    assert.match(validateManifest(manifest, { stage: 'ASSETS' }).join('\n'), /必须提供 checkFiles=true 和 projectRoot/);
     assert.deepEqual(validateManifest(manifest, options), []);
     assert.deepEqual(await checkManifestFiles(manifest, root, options), []);
     const noReview = structuredClone(manifest);
     delete noReview.assets[0].svg_rasterization.source_review_ref;
-    assert.match(validateManifest(noReview, options).join('\n'), /SVG 人工确认引用/);
+    assert.match(validateManifest(noReview, options).join('\n'), /SVG 机器冻结引用/);
     const otherAsset = structuredClone(manifest);
     otherAsset.assets[0].id = 'other-asset';
     (otherAsset.assets[0].production_contract ?? otherAsset.assets[0]).expected_assets[0].asset_id = 'other-asset';
@@ -157,22 +157,22 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
     const missingWork = { ...manifest, workItemId: undefined };
     assert.match((await checkManifestFiles(missingWork, root, options)).join('\n'), /缺少当前工作项或候选身份/);
     const tamperedReview = await readFile(join(root, reviewRef.path), 'utf8');
-    await writeFile(join(root, reviewRef.path), tamperedReview.replace('test://svg-approved', 'test://other-message'));
-    assert.match((await checkManifestFiles(manifest, root, options)).join('\n'), /确认/);
+    await writeFile(join(root, reviewRef.path), tamperedReview.replace('PASS', 'FAIL'));
+    assert.match((await checkManifestFiles(manifest, root, options)).join('\n'), /冻结/);
     await writeFile(join(root, reviewRef.path), tamperedReview);
 
-    const v3 = structuredClone(manifest);
-    v3.visualStage = 'V3';
-    v3.assets[0].status = 'planned';
-    delete v3.assets[0].svg_rasterization;
-    const layoutReview = { workItemId: manifest.workItemId, candidateId: manifest.candidateVersion, stage: 'V3', purpose: 'layout', decision: 'APPROVED' };
-    const layoutSpecRef = await writeRef(root, 'confirmed-layout.json', v3);
+    const layoutStage = structuredClone(manifest);
+    layoutStage.visualStage = 'LAYOUT';
+    layoutStage.assets[0].status = 'planned';
+    delete layoutStage.assets[0].svg_rasterization;
+    const layoutReview = { workItemId: manifest.workItemId, candidateId: manifest.candidateVersion, stage: 'LAYOUT', purpose: 'layout', status: 'PASS' };
+    const layoutSpecRef = await writeRef(root, 'confirmed-layout.json', layoutStage);
     const layoutReviewRef = await writeRef(root, 'layout-review.json', { ...layoutReview, layoutSpecRef });
     const workflowOptions = { ...options, svgPlanContext: { layoutReviewRef, workItemId: layoutReview.workItemId, candidateId: layoutReview.candidateId } };
-    const v3Options = { ...workflowOptions, stage: 'V3' };
-    const unconfirmed = { ...v3Options, svgPlanContext: { ...v3Options.svgPlanContext, layoutReviewRef: undefined } };
-    assert.match((await checkManifestFiles(v3, root, unconfirmed)).join('\n'), /缺少 V3 布局确认/);
-    assert.deepEqual(await checkManifestFiles(v3, root, v3Options), []);
+    const layoutOptions = { ...workflowOptions, stage: 'LAYOUT' };
+    const unconfirmed = { ...layoutOptions, svgPlanContext: { ...layoutOptions.svgPlanContext, layoutReviewRef: undefined } };
+    assert.match((await checkManifestFiles(layoutStage, root, unconfirmed)).join('\n'), /缺少 LAYOUT 布局冻结记录/);
+    assert.deepEqual(await checkManifestFiles(layoutStage, root, layoutOptions), []);
     assert.deepEqual(await checkManifestFiles(manifest, root, workflowOptions), []);
     const reused = { ...workflowOptions, svgPlanContext: { ...workflowOptions.svgPlanContext, workItemId: 'next-work-item' } };
     assert.match((await checkManifestFiles(manifest, root, reused)).join('\n'), /拥有者未获授权复用/);
@@ -182,11 +182,11 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
     const changedAsset = changed.assets[0];
     delete changedAsset.svg_rasterization;
     delete (changedAsset.production_contract ?? changedAsset).expected_assets[0].svg_source_file;
-    assert.match((await checkManifestFiles(changed, root, workflowOptions)).join('\n'), /资产范围偏离 V3 冻结计划/);
+    assert.match((await checkManifestFiles(changed, root, workflowOptions)).join('\n'), /资产范围偏离 LAYOUT 冻结计划/);
 
-    manifest.visualStage = 'V5';
-    manifest.visualStageState = 'v5-runtime-integration-candidate';
-    const finalOptions = { ...workflowOptions, stage: 'V5' };
+    manifest.visualStage = 'V3';
+    manifest.visualStageState = 'v3-runtime-integration-candidate';
+    const finalOptions = { ...workflowOptions, stage: 'V3' };
     assert.deepEqual(await checkManifestFiles(manifest, root, finalOptions), []);
 
     const otherPng = await rasterizeSvg(Buffer.from(svgSource.replace('#da7e44', '#32a7a3')), { width: 64, height: 96, alpha: 'transparent' });

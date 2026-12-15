@@ -1,4 +1,4 @@
-/** 通过三栈真实 V5 场景入口验证文本事实、素材和容差绑定。 */
+/** 通过三栈真实 V3 场景入口验证文本事实、素材和容差绑定。 */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -43,17 +43,17 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
   });
   const validateSchema = validators[0];
 
-  test(`${stack} V4 资源验收要求实际文字试装，V5 拒绝沿用试装批次`, (t) => {
+  test(`${stack} ASSETS 资源验收要求实际文字试装，V3 拒绝沿用试装批次`, (t) => {
     const { contract, node, runtime, validate } = scenario();
-    const projectRoot = mkdtempSync(join(tmpdir(), 'v4-text-trial-'));
+    const projectRoot = mkdtempSync(join(tmpdir(), 'asset-text-trial-'));
     t.after(() => rmSync(projectRoot, { recursive: true, force: true }));
     const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a',
       referenceTarget: { path: 'target.png', sha256: 'a'.repeat(64) } };
-    const trialIdentity = { ...identity, visualStage: 'V4' };
+    const trialIdentity = { ...identity, visualStage: 'V2' };
     const measurement = structuredClone(runtime);
     const report = { ...trialIdentity, schemaVersion: 'web-native-text-readback/1.0', measurementSource: 'runtime-component', runId: 'trial-a',
       nodes: [{ textNodeId: node.text_node_id, layoutNodeId: node.layout_node_id, componentPath: 'Canvas/title', measurement }] };
-    const options = sourceOptions({ projectRoot, requireNativeTextReadback: true, textReadbackIdentity: trialIdentity, stage: 'V4' });
+    const options = sourceOptions({ projectRoot, requireNativeTextReadback: true, textReadbackIdentity: trialIdentity, stage: 'ASSETS' });
     const manifest = { schema_version: '1.5', assets: [], scene_reconstruction_contract: contract };
     /** 保存同一试装批次的当前读数与资源评审引用。 */
     function saveTrial() {
@@ -80,20 +80,21 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     delete report.visualStage;
     saveTrial();
     assert.match(v4(), /visualStage 未绑定当前目标/);
-    assert.match(validate({ ...options, stage: 'V5', textReadbackIdentity: { ...identity, runtimeEvidenceRef: trialIdentity.runtimeEvidenceRef }, textTrialRunId: report.runId }).join('\n'), /V4 试装读数不能作为 V5/);
+    assert.match(validate({ ...options, stage: 'V3', textReadbackIdentity: { ...identity, runtimeEvidenceRef: trialIdentity.runtimeEvidenceRef }, textTrialRunId: report.runId }).join('\n'), /ASSETS 试装读数不能作为 V3/);
   });
 
-  /** 构造有效文本，并通过真实场景合同的 V5 门检查。 */
+  /** 构造有效文本，并通过真实场景合同的 V3 门检查。 */
   function scenario() {
     const contract = textEffectImageContract();
     const node = contract.text_decomposition.text_nodes[0];
-    const validate = (options = {}) => validateSceneReconstructionContract(contract, { ...effectImageManifest(contract), visualStage: "V5" }, sourceOptions({ stage: "V5", ...options }));
+    /** 用同一份设计输入验证 V3 的文字还原，单次只替换待测选项。 */
+    const validate = (options = {}) => validateSceneReconstructionContract(contract, { ...effectImageManifest(contract), visualStage: "V3" }, sourceOptions({ stage: "V3", ...options }));
     return { contract, node, runtime: node.runtime_verification, validate };
   }
 
-  test(`${stack} V5 清单的重复复核保留已批准试装与独立运行读数`, (t) => {
+  test(`${stack} V3 清单的重复复核保留已批准试装与独立运行读数`, (t) => {
     const { contract, node, runtime } = scenario();
-    const projectRoot = mkdtempSync(join(tmpdir(), 'cocos-approved-v5-'));
+    const projectRoot = mkdtempSync(join(tmpdir(), 'cocos-approved-runtime-'));
     t.after(() => rmSync(projectRoot, { recursive: true, force: true }));
     node.typography_target.font_identity = { status: 'unresolved', confidence: 'unknown', observable_facts: { text: '可见' } };
     node.font_resolution = { strategy: 'project-font', family: 'Game Sans' };
@@ -101,16 +102,16 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     const approvedTextTrial = new Map([[node.text_node_id, { cases: [structuredClone(runtime)] }]]);
     const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a',
       referenceTarget: { path: 'target.png', sha256: 'a'.repeat(64) } };
-    const report = { ...identity, schemaVersion: 'web-native-text-readback/1.0', measurementSource: 'runtime-component', visualStage: 'V5',
+    const report = { ...identity, schemaVersion: 'web-native-text-readback/1.0', measurementSource: 'runtime-component', visualStage: 'V3',
       runId: 'formal-run', nodes: [{ textNodeId: node.text_node_id, layoutNodeId: node.layout_node_id, componentPath: 'Canvas/Title',
         measurement: structuredClone(runtime) }] };
     const bytes = JSON.stringify(report);
     writeFileSync(join(projectRoot, 'runtime-text.json'), bytes);
     identity.runtimeEvidenceRef = { path: 'runtime-text.json', sha256: createHash('sha256').update(bytes).digest('hex') };
     runtime.evidence = [identity.runtimeEvidenceRef];
-    const manifest = { ...effectImageManifest(contract), schema_version: '1.5', assets: [], visualStage: 'V5',
-      visualStageState: 'v5-runtime-integration-candidate', visual_production_gate: {} };
-    const options = sourceOptions({ projectRoot, stage: 'V5', requireNativeTextReadback: true,
+    const manifest = { ...effectImageManifest(contract), schema_version: '1.5', assets: [], visualStage: 'V3',
+      visualStageState: 'v3-runtime-integration-candidate', visual_production_gate: {} };
+    const options = sourceOptions({ projectRoot, stage: 'V3', requireNativeTextReadback: true,
       textReadbackIdentity: identity, textTrialRunId: 'v4-trial', approvedTextTrial });
     assert.doesNotMatch(validateManifest(manifest, options).join('\n'), /字体目标仍待人工确认|原生文字运行证据无效|文字试装对比不一致/);
     assert.match(validateManifest(manifest, { ...options, approvedTextTrial: undefined }).join('\n'), /字体目标仍待人工确认/);
@@ -128,22 +129,22 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     const layoutNode = { layout_node_id: node.layout_node_id, region_id: node.region_id, element_type: 'text', target_bounds: node.target_bounds };
     const region = { region_id: node.region_id, layout_node_ids: [node.layout_node_id] };
     const contract = { target_conditions: source.target_conditions, predeclared_tolerances: source.predeclared_tolerances };
-    const options = { stage: 'V3', regions: [region], layoutInfo: { nodes: [layoutNode], nodeById: new Map([[node.layout_node_id, layoutNode]]) } };
+    const options = { stage: 'LAYOUT', regions: [region], layoutInfo: { nodes: [layoutNode], nodeById: new Map([[node.layout_node_id, layoutNode]]) } };
     assert.match(validateSceneTextDecomposition(contract, options).join('\n'), /缺少 text_node/);
     contract.text_decomposition = { applicability: 'has-text', text_nodes: [node] };
     assert.deepEqual(validateSceneTextDecomposition(contract, options), []);
     delete node.typography_target.fill;
     assert.match(validateSceneTextDecomposition(contract, options).join('\n'), /fill/);
     node.typography_target.fill = '#ffffffff';
-    options.stage = 'V5';
+    options.stage = 'V3';
     node.runtime_verification.actual_typography.font_size = 12;
     assert.match(validateSceneTextDecomposition(contract, options).join('\n'), /font_size/);
     node.runtime_verification.actual_typography.font_size = node.typography_target.font_size;
     assert.deepEqual(validateSceneTextDecomposition(contract, options), []);
-    assert.deepEqual(validateSceneTextDecomposition({}, { stage: 'V5', layoutInfo: { nodes: [] } }), []);
+    assert.deepEqual(validateSceneTextDecomposition({}, { stage: 'V3', layoutInfo: { nodes: [] } }), []);
   });
 
-  test(`${stack} 正式 V5 从原生运行文件核对当前文字和目标`, (t) => {
+  test(`${stack} 正式 V3 从原生运行文件核对当前文字和目标`, (t) => {
     const value = scenario();
     const projectRoot = mkdtempSync(join(tmpdir(), 'text-readback-test-'));
     t.after(() => rmSync(projectRoot, { recursive: true, force: true }));
@@ -177,7 +178,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     // 实际视觉清单入口也必须把原生读数选项传到同一文本校验器。
     delete value.contract.effect_image_reconstruction;
     const manifest = { schema_version: '1.5', assets: [], scene_reconstruction_contract: value.contract };
-    const manifestOptions = sourceOptions({ ...options, stage: 'V5' });
+    const manifestOptions = sourceOptions({ ...options, stage: 'V3' });
     assert.doesNotMatch(validateManifest(manifest, manifestOptions).join('\n'), /原生文字/);
     value.runtime.evidence = ['screenshot.png'];
     assert.match(validateManifest(manifest, manifestOptions).join('\n'), /运行 JSON/);
@@ -250,7 +251,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     assert.match(value.validate(options).join('\n'), /图片内容摘要不一致/);
   });
 
-  test(`${stack} V5 只比较冻结目标和实际测量，禁止覆盖镜像或注入空比较`, () => {
+  test(`${stack} V3 只比较冻结目标和实际测量，禁止覆盖镜像或注入空比较`, () => {
     const value = scenario();
     assert.deepEqual(value.validate(), []);
     value.runtime.glyph_bounds.x += 100;
@@ -270,7 +271,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     rejects(value, "target_baseline 未绑定");
   });
 
-  test(`${stack} V5 必须核对真实文案、字体及完整排版事实`, () => {
+  test(`${stack} V3 必须核对真实文案、字体及完整排版事实`, () => {
     for (const [field, bad] of Object.entries({ font_family: "Wrong Sans", font_size: 12, font_weight: 100, fill: "#000000", line_count: 3, letter_spacing: 4, font_style: "italic", line_height: 44, alignment: "left", font_size_unit: "physical-px", stroke: { enabled: false }, shadow: { enabled: true }, wrap: { mode: "wrap", width: 390 } })) {
       const value = scenario();
       delete value.runtime.actual_typography[field];
@@ -305,13 +306,13 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     rejects(value, '字体目标仍待人工确认');
   });
 
-  test(`${stack} V3 交接位图中未确认样式，V5 报告属性与原因`, () => {
+  test(`${stack} LAYOUT 交接位图中未确认样式，V3 报告属性与原因`, () => {
     const value = scenario();
     delete value.node.typography_target.shadow;
     value.node.typography_target.pending_attributes = [{ property: 'shadow', reason: '位图无法区分阴影与材质' }];
-    const v3 = validateSceneReconstructionContract(value.contract, effectImageManifest(value.contract), sourceOptions({ stage: 'V3' }));
+    const v3 = validateSceneReconstructionContract(value.contract, effectImageManifest(value.contract), sourceOptions({ stage: 'LAYOUT' }));
     assert.doesNotMatch(v3.join('\n'), /typography 缺少或无效 shadow/);
-    assert.ok(validators.every((validate) => validate(value.node)), '待确认样式须通过各类 V3 合同');
+    assert.ok(validators.every((validate) => validate(value.node)), '待确认样式须通过各类 LAYOUT 合同');
     rejects(value, 'shadow 待人工确认：位图无法区分阴影与材质');
     value.node.approved_exception_ids = ['other'];
     value.runtime.exception_ids = ['other'];

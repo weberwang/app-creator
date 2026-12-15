@@ -40,6 +40,8 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
     URL, document: { getElementById: getNode, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
   });
+  // 让卡片运行共享图解代码，核对送审内容与当前选中项的实际绑定。
+  runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-visual.js', import.meta.url), 'utf8'), context);
   const [shell, tabs, progress, source] = await Promise.all([
     readFile(new URL('../../skills/app-workflow-control/assets/stage4-style-review.html', import.meta.url), 'utf8'),
     readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8'),
@@ -106,8 +108,12 @@ test('游戏风格方案前可搜索关键词或选择文档推理，搜索失�
   instance.enableNativeHandoff();
   const source = { reviewKind: 'global-style', styleSourceChoice: true, token: 'b'.repeat(32),
     projectPath: 'E:/projects/demo', workItemPath: '.work/items/foundation.json', decision: 'PENDING' };
+  instance.getNode('style-source-search').textContent = '搜索参考';
+  instance.getNode('style-source-infer').textContent = '根据文档推理';
   await open(instance, source);
   assert.equal(instance.getNode('style-source').hidden, false);
+  const branches = instance.getNode('style-source-map').children[0].children[1].children;
+  assert.deepEqual(branches.map((branch) => branch.children[0].children[0].textContent), ['搜索参考', '根据文档推理']);
   instance.getNode('style-source-search').dispatch('click');
   assert.match(instance.getNode('style-source-status').textContent, /请输入/);
   instance.getNode('style-source-keywords').value = '  童话森林 手绘  ';
@@ -149,6 +155,7 @@ test('游戏仅展示和确认画法，不依赖界面或配色字段', async ()
     'recommendedPaletteId', 'paletteReason', 'palettes']) delete state[field];
   await open(instance, state);
   assert.equal(instance.getNode('game-plan').hidden, false);
+  assert.equal(instance.getNode('game-style-map').hidden, true);
   const progress = instance.getNode('stage4-art-progress');
   assert.equal(progress.hidden, false);
   assert.deepEqual(progress.children[1].children.map((item) => item.children[0].textContent),
@@ -183,6 +190,12 @@ test('游戏自定义风格直接展示方案原文并绑定确认', async () =>
   await open(instance, state);
   assert.equal(instance.getNode('game-style').textContent, '自定义方向');
   assert.equal(instance.getNode('game-style-description').textContent, '纸艺拼贴与墨色轮廓');
+  const graph = instance.getNode('game-style-map');
+  assert.equal(graph.hidden, false);
+  assert.equal(graph.children[0].children[1].children[0].children[0].children[1].textContent, state.customDirectionDraft);
+  const current = graph.children[0];
+  instance.getNode('feedback').dispatch('input');
+  assert.equal(graph.children[0], current, '输入意见不重建图解');
   assert.equal(instance.getNode('game-style-image').hidden, true);
   assert.equal(instance.getNode('approve').disabled, false);
   assert.equal(instance.getNode('approve').textContent, '确认审阅');
@@ -337,7 +350,12 @@ test('App 卡片使用三列图集显示九种预设并提交到对应工具', a
   assert.equal(grid.children[5].firstChild.children[1].children[0].style.backgroundPosition, '100% 50%');
   assert.equal(grid.children[8].firstChild.children[1].children[0].style.backgroundPosition, '100% 100%');
   grid.children[5].firstChild.firstChild.dispatch('change');
+  const presentation = instance.getNode('presentation-map');
+  assert.equal(presentation.children[0].children[0].children[1].textContent, '世界交互');
   instance.getNode('presentation-options').children[1].firstChild.dispatch('change');
+  assert.equal(presentation.children[0].children[0].children[1].textContent, '棋盘交互');
+  assert.deepEqual(instance.getNode('presentation-detail').children.map((node) => node.textContent),
+    ['世界交互', '贴近场景操作', '棋盘交互', '在棋盘上操作']);
   assert.equal(grid.children[5].firstChild.firstChild.checked, true);
   instance.getNode('approve').dispatch('click');
   const submitted = instance.current();

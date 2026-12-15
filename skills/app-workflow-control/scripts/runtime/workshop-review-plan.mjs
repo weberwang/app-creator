@@ -22,6 +22,7 @@ function pendingSlot(repo, row) {
     .replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
   return { path, value: { schemaVersion: old.schemaVersion, slotKey: old.slotKey, generation, manifestRef: old.manifestRef,
     ...previewFields(old),
+    ...(old.moduleRunRef && { moduleRunRef: old.moduleRunRef }),
     reviewStage: old.reviewStage, reviewKind: row.kind, reviewId: row.reviewId, resetStage: row.visualStage ?? String(STAGES.indexOf(row.phaseId) + 1),
     ...(old.invalidInputs?.length && { invalidInputs: old.invalidInputs }),
     ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) } };
@@ -52,17 +53,6 @@ function preserveVisualInputs(work, next, affected, keepFrozen) {
   function keep(object, key, ref) {
     if (ref && !invalid.has(ref.path)) preserve(next, object, key, ref);
   }
-  if (original.supplementalDecompositionReviews) {
-    const retained = [];
-    for (const ref of original.supplementalDecompositionReviews) {
-      if (keepFrozen.has(ref.path)) keep(retained, retained.length, ref);
-      else if (!next.invalidatedRefs.some((entry) => entry.path === ref.path)) {
-        next.invalidatedRefs.push({ path: ref.path, state: 'V3Decomposition' });
-      }
-    }
-    if (retained.length) visual.supplementalDecompositionReviews = retained;
-    else delete visual.supplementalDecompositionReviews;
-  }
   if (visual.stage === 'V1' && (affected.some((row) => row.kind === 'entity-review') || keepFrozen.has(original.modulePlanRef?.path))) {
     preserve(next, visual, 'modulePlanRef', original.modulePlanRef);
   }
@@ -74,28 +64,6 @@ function preserveVisualInputs(work, next, affected, keepFrozen) {
       visual.displayPlanDraftRevision = original.displayPlanDraftRevision;
       (next.reviewStageRoots ??= {}).V2 = work.reviewStageRoots?.V2 ?? work.evidenceRoot;
     } else if (visual.displayPlanDraftRef) visual.displayPlanDraftRevision = next.revision;
-  }
-  // 场景、页面和 HUD 各自保存决定；布局返工不撤销同目标的拆解。
-  const pairs = [[original, visual]];
-  for (const [before, after] of [[original.targets, visual.targets], [original.hud?.targets, visual.hud?.targets]]) {
-    for (const target of before ?? []) pairs.push([target, after?.find((item) => item.targetId === target.targetId)]);
-  }
-  for (const [before, after] of pairs) {
-    if (!after) continue;
-    for (const [key, ref] of Object.entries(before.reviews ?? {})) {
-      if (!ref) continue;
-      if (invalid.has(ref.path)) {
-        // 部分路线将 HUD 与场景分开保存，组合回退时同样要撤销命中的界面决定。
-        delete after.reviews?.[key];
-        if (!next.invalidatedRefs.some((item) => item.path === ref.path)) next.invalidatedRefs.push({ path: ref.path, state: key });
-        continue;
-      }
-      // 不复活缺失或无法核验、未出现在保留列表中的冻结决定。
-      if (!after.reviews?.[key] && !keepFrozen.has(ref.path)) continue;
-      keep(after.reviews ??= {}, key, ref);
-      if (key === 'V2' && before.candidateId) after.candidateId = before.candidateId;
-      if (key === 'V4') keep(after, 'assetReviewRef', before.assetReviewRef);
-    }
   }
 }
 
@@ -188,7 +156,7 @@ function invalidRefs(item) {
 
 /** 处于已通过、冻结或实际执行状态的工作项不能只删除卡片决定。 */
 function needsRewind(repo, workItemPath, work, selected, affected) {
-  if (work.visual && selected.visualStage !== work.visual.stage) return true;
+  if ((work.visual || work.moduleStage) && selected.visualStage !== (work.visual?.stage ?? work.moduleStage)) return true;
   if (['PASSED', 'COMPLETE', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED'].includes(work.globalState)) return true;
   if (affected.some((row) => row.frozen || row.frozenRows?.length)) return true;
   if (affected.some((row) => row.decision !== 'PENDING' && row.resettable === false)) return true;
@@ -216,7 +184,7 @@ export function planReviewReset(repo, input) {
   } else {
     origin.affected = affectedNodes(repo, rows, selected);
     if (needsRewind(repo, workItemPath, work, selected, origin.affected)) {
-      rewindItem(repo, origin, work.visual?.stage ? selected.visualStage : work.stageId, reason, selected);
+      rewindItem(repo, origin, work.visual || work.moduleStage ? selected.visualStage : work.stageId, reason, selected);
     }
     prepareWrites(repo, origin, input);
   }

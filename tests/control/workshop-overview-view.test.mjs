@@ -58,8 +58,8 @@ function buttonFor(node, label) {
 /** 建立含视觉和非视觉工作项的阶段快照。 */
 function stageSnapshot() {
   const workItems = [
-    { path: 'work/done.json', title: '完成页', projectId: 'p', stack: 'flutter', stageId: 'scene-production', state: 'COMPLETE', visualStage: 'V5' },
-    { path: 'work/pending.json', title: '首页', projectId: 'p', stack: 'flutter', stageId: 'scene-production', state: 'REVIEW', visualStage: 'V3' },
+    { path: 'work/done.json', title: '完成页', projectId: 'p', stack: 'flutter', stageId: 'scene-production', state: 'COMPLETE', visualStage: 'V4' },
+    { path: 'work/pending.json', title: '首页', projectId: 'p', stack: 'flutter', stageId: 'scene-production', state: 'REVIEW', visualStage: 'V2' },
     { path: 'work/blocked.json', title: '登录服务', projectId: 'p', stack: 'flutter', stageId: 'scene-production', state: 'BLOCKED' },
   ];
   return { current: workItems[1], workItems, visualStages: [], warnings: [],
@@ -70,9 +70,9 @@ function stageSnapshot() {
 }
 
 const moduleOverview = [
-  { workItemPath: 'work/done.json', title: '完成页', state: 'COMPLETE', visualStage: 'V5', reviews: [] },
+  { workItemPath: 'work/done.json', title: '完成页', state: 'COMPLETE', visualStage: 'V4', reviews: [] },
   { workItemPath: 'work/blocked.json', title: '登录服务', state: 'BLOCKED', blockedReason: '等待接口', reviews: [] },
-  { workItemPath: 'work/pending.json', title: '首页', state: 'REVIEW', visualStage: 'V3',
+  { workItemPath: 'work/pending.json', title: '首页', state: 'REVIEW', visualStage: 'V2',
     reviews: [{ id: 'layout', title: '布局审阅', decision: 'PENDING' }] },
 ];
 
@@ -89,9 +89,9 @@ test('阶段 5 默认列出工作项并将待审和阻塞排在完成项之前',
   assert.equal(calls[0].args.workItemPath, 'work/pending.json');
   const cards = panel.get('workshop-preview-content').children;
   assert.equal(cards.length, 3);
-  assert.match(textOf(cards[0]), /首页.*V3.*待审阅.*布局审阅/);
+  assert.match(textOf(cards[0]), /首页.*V2.*待审阅.*布局审阅/);
   assert.match(textOf(cards[1]), /登录服务.*受阻.*等待接口/);
-  assert.match(textOf(cards[2]), /完成页.*V5.*已完成/);
+  assert.match(textOf(cards[2]), /完成页.*V4.*已完成/);
   assert.equal(buttonFor(cards[1], '打开审阅卡'), null);
   assert.equal(panel.get('workshop-module-overview-back').hidden, true);
 });
@@ -107,13 +107,13 @@ test('工作项详情按需读取，返回后旧的异步响应不能覆盖概�
   await panel.wait();
   buttonFor(panel.get('workshop-preview-content').children[0], '查看详情').dispatch('click');
   assert.equal(calls[1].args.workItemPath, 'work/pending.json');
-  assert.equal(calls[1].args.visualStage, 'V3');
+  assert.equal(calls[1].args.visualStage, 'V2');
   assert.equal(calls[1].args.moduleOverview, undefined);
   assert.equal(panel.get('workshop-module-overview-back').hidden, false);
   panel.get('workshop-module-overview-back').dispatch('click');
   await panel.wait();
   assert.equal(calls[2].args.moduleOverview, true);
-  resolveDetails({ stageId: 'scene-production', workItemPath: 'work/pending.json', visualStage: 'V3',
+  resolveDetails({ stageId: 'scene-production', workItemPath: 'work/pending.json', visualStage: 'V2',
     reviews: [{ id: 'old', title: '过期详情', decision: 'PENDING', workItemPath: 'work/pending.json' }], outputs: [] });
   await panel.wait();
   const result = textOf(panel.get('workshop-preview-content'));
@@ -317,7 +317,7 @@ test('新送审进入已有模块的同名待审行，切换阶段忽略延迟�
   const opened = [];
   let finish;
   const entry = { id: 'session', stageId: 'scene-production', workItemPath: 'work/pending.json',
-    title: '布局审阅', visualStage: 'V3', kind: 'layout', decision: 'PENDING', openable: true };
+    title: '布局审阅', visualStage: 'V2', kind: 'layout', decision: 'PENDING', openable: true };
   const panel = await createView(async (name, args) => {
     if (name === 'open_workshop_inline_review') {
       assert.equal(args.reviewId, 'session');
@@ -341,7 +341,7 @@ function historyNodes(root, tag) {
 
 /** 构造同名、状态不同的独立送审版本。 */
 function historyRecord(id, status, decision = status) {
-  return { id, title: '首页设计', stageId: 'scene-production', visualStage: 'V3', workItemTitle: '首页',
+  return { id, title: '首页设计', stageId: 'scene-production', visualStage: 'V2', workItemTitle: '首页',
     status, decision, createdAt: '2026-03-05T01:30:00Z' };
 }
 
@@ -364,7 +364,7 @@ test('历史按需查询，区分同名轮次、单项状态与原决定，重�
   await panel.wait();
   assert.deepEqual(calls[0], { name: 'read_workshop_history', projectPath: 'D:/项目', workItemPath: 'work/pending.json',
     offset: 0, limit: 10 });
-  assert.match(textOf(history), /首页设计.*已重置.*原决定 已确认.*V3.*送审.*#a0000001/);
+  assert.match(textOf(history), /首页设计.*已重置.*原决定 已确认.*V2.*送审.*#a0000001/);
   assert.match(textOf(history), /首页设计.*已失效.*原决定 已退回.*#a0000002/);
   assert.equal(buttonFor(history, '上一页').disabled, true);
   buttonFor(history, '下一页').dispatch('click');
@@ -391,7 +391,7 @@ test('历史按需查询，区分同名轮次、单项状态与原决定，重�
   assert.equal(calls.at(-1).stageId, undefined);
 });
 
-test('已完成模块可直达只读归档，原型只显示源码，媒体按需读取且拒绝外链', async () => {
+test('已完成模块可直达只读归档，首图按记录打开，原型只显示源码，其他媒体按需读取且拒绝外链', async () => {
   const calls = [];
   const record = { ...historyRecord('edition1', 'APPROVED'), selectedId: 'dark', feedback: '保留深色主题',
     content: { reviewText: '主题方案', prototypeHtml: '<script>throw 1</scr' + 'ipt>', unavailable: ['配图已丢失'] },
@@ -415,7 +415,9 @@ test('已完成模块可直达只读归档，原型只显示源码，媒体按�
   const history = panel.get('workshop-history').children[0];
   assert.equal(history.open, true);
   assert.deepEqual(calls, [{ name: 'read_workshop_history', projectPath: 'D:/项目',
-    workItemPath: 'work/pending.json', recordId: 'edition1' }]);
+    workItemPath: 'work/pending.json', recordId: 'edition1' },
+  { name: 'read_workshop_history', projectPath: 'D:/项目', workItemPath: 'work/pending.json', recordId: 'edition1', assetId: 'image' }]);
+  assert.equal(historyNodes(history, 'img')[0].src, dataUrls.image);
   assert.match(textOf(history), /只读回看.*已选 dark.*保留深色主题.*主题方案.*配图已丢失.*状态变更.*调整对比度/);
   assert.equal(buttonFor(history, '重置此审阅'), null);
   for (const details of historyNodes(history, 'details').slice(1)) {
@@ -441,6 +443,10 @@ test('已完成模块可直达只读归档，原型只显示源码，媒体按�
   assert.equal(historyNodes(history, 'img').length, 0);
   assert.match(textOf(history), /归档媒体无效/);
   assert.ok(calls.every(({ name }) => name === 'read_workshop_history'));
+  buttonFor(history, '返回工作项概览').dispatch('click');
+  assert.equal(history.open, false);
+  assert.ok(buttonFor(modules, '回看记录'));
+  assert.equal(historyNodes(history, 'img').length, 0);
 });
 
 test('阶段回读排除旧审阅和失效焦点，仅保留本轮已确认及返修项，回看仍可用', async () => {
@@ -494,7 +500,7 @@ test('读取阶段详情时审阅已撤下，不从带代次的总览缓存恢�
 
 test('模块概览按批次排除同名失效记录，不将晚到的旧入口挂到有效批次', async () => {
   const entry = { id: 'obsolete', stageId: 'scene-production', kind: 'layout', title: '布局审阅',
-    workItemPath: 'work/pending.json', visualStage: 'V3', decision: 'PENDING', batchId: 'old', openable: true };
+    workItemPath: 'work/pending.json', visualStage: 'V2', decision: 'PENDING', batchId: 'old', openable: true };
   const calls = [];
   const panel = await createView(async (name) => {
     calls.push(name);
@@ -570,4 +576,25 @@ test('有当前工作项时独立实体仍可从当前卡直达并返回自己�
   assert.ok(buttonFor(history, '回看'));
   assert.equal(calls[0].recordId, entry.historyId);
   assert.deepEqual(calls.map(({ workItemPath }) => workItemPath), ['@project', '@project']);
+});
+
+test('从按需读取的工作项打开时，原记录和制作轮次共同标记本地输入', async () => {
+  const snapshot = { ...stageSnapshot(), editorSession: 'main' };
+  snapshot.current.reviewRound = 'first';
+  let route;
+  let identity;
+  const panel = await createView(async (name, args) => {
+    if (name === 'open_workshop_inline_review') return { html: '<main>布局</main>', snapshot: { editorSession: 'review' } };
+    return { stageId: args.stageId, moduleOverview };
+  }, snapshot, () => ({
+    /** 只观察导航携带的项目与模块归属。 */
+    prepare(context, owner) { route = [context.back, owner.path, owner.reviewRound]; },
+    /** 按需打开没有预登记的会话编号，沿用服务端记录编号。 */
+    open(_data, id) { identity = id; },
+  }));
+  await panel.wait();
+  buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡').dispatch('click');
+  await panel.wait();
+  assert.deepEqual(route, ['返回工作项概览', 'work/pending.json', 'first']);
+  assert.equal(identity, 'layout');
 });

@@ -1,7 +1,6 @@
 import { GAME_STACKS } from './constants.mjs';
 import { readGameRequirements } from './game-project.mjs';
-import { readJson, WorkflowError } from './io.mjs';
-import { productionIdentity } from './production-scope.mjs';
+import { WorkflowError } from './io.mjs';
 
 // 只识别有明确故障对象的表现，不用“失败”“重试”判断业务性质。
 // 存档写入、奖励待入账、断线重连和战败重开各有产品语义，不能被一并拦截。
@@ -45,15 +44,10 @@ export function assertGameModuleStates(repo, work, entries) {
 }
 
 /** 仅在新送审或确认时核对当前卡片，保留历史回读与退回修订能力。 */
-export function assertGameReviewStates(repo, work, manifest) {
-  if (!GAME_STACKS.includes(work.stack) || !work.visual
-    || !['display-requirements', 'module-plan', 'formal-design'].includes(manifest.kind)) return;
-  // 已绑定的方案可能把故障藏在通用“重试”标题下。送审前只核对状态，避免提前要求实体审批完成。
-  if (work.visual.modulePlanRef) {
-    const path = productionIdentity(repo, work.visual.modulePlanRef, 'V1 模块方案');
-    const plan = readJson(repo, path, 'V1 模块方案');
-    if (Array.isArray(plan.entries)) assertGameModuleStates(repo, work, plan.entries);
-  }
+export function assertGameReviewStates(repo, work, manifest, entries) {
+  if (!GAME_STACKS.includes(work.stack) || !work.visual) return;
+  // 已绑定的方案可能把故障藏在通用“重试”标题下，与输入预检共用同一次读出的 V1 条目。
+  if (Array.isArray(entries)) assertGameModuleStates(repo, work, entries);
   const items = manifest.items.flatMap((item) => [item, ...(item.children ?? [])]);
   checkStates(repo, work, items.map((item) => {
     // 线框中的实际提示也属于画面。说明正文可讨论故障防护和离开本状态的条件。

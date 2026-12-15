@@ -6,7 +6,7 @@ const scope = {
   projectPath: { type: 'string' },
   workItemPath: { type: 'string' },
   stageId: { type: 'string', enum: ['foundation-engineering', 'scene-production'] },
-  visualStage: { type: 'string', enum: ['V2', 'V4'] },
+  visualStage: { type: 'string', enum: ['V2'] },
 };
 const requestId = { type: 'string', pattern: '^[a-f0-9-]{36}$' };
 
@@ -30,7 +30,7 @@ export const workshopImageTools = [
     ['requestId', 'status']),
   {
     name: 'generation_receipt', title: '记录或恢复供应商生成任务',
-    description: '为 V4 付费生成登记意图、任务、结果及产物，返回允许的下一步。供应商请求由调用者执行。',
+    description: '为 V2 付费生成登记意图、任务、结果及产物，返回允许的下一步。供应商请求由调用者执行。',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       projectPath: { type: 'string' }, workItemPath: { type: 'string' },
       action: { type: 'string', enum: ['inspect', 'start', 'task', 'result', 'artifact'] },

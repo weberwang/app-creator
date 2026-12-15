@@ -15,7 +15,7 @@
     "stack": { "enum": ["unity", "cocos", "phaser", "threejs", "roblox"] },
     "objectId": { "type": "string", "minLength": 1 },
     "candidateId": { "type": "string", "minLength": 1 },
-    "stage": { "enum": ["V1", "V2", "V3", "V4", "V5"] },
+    "stage": { "enum": ["V1", "V2", "LAYOUT", "ASSETS", "V3"] },
     "scopeIds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
     "spatialSpecRef": { "$ref": "#/$defs/frozenRef", "description": "空间规格须声明 spatialRisk。low 默认直接制作，medium 提供局部灰模或在规格内绑定 componentCheckRef，high 须提供灰模与运行记录。" },
     "blockoutRef": { "$ref": "#/$defs/frozenRef", "description": "按空间风险选择的局部、分区或完整灰模来源" },
@@ -35,27 +35,27 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "stage": { "enum": ["V2", "V3", "V4", "V5"] } }, "required": ["stage"] },
+      "if": { "properties": { "stage": { "enum": ["V2", "LAYOUT", "ASSETS", "V3"] } }, "required": ["stage"] },
       "then": {
         "properties": { "reviewRef": true, "spaceApprovalRef": true, "directionRef": true, "directionApprovalRef": true, "functionBaselineRef": true },
         "required": ["reviewRef", "spaceApprovalRef", "directionRef", "directionApprovalRef", "functionBaselineRef"]
       }
     },
     {
-      "if": { "properties": { "stage": { "enum": ["V3", "V4", "V5"] } }, "required": ["stage"] },
+      "if": { "properties": { "stage": { "enum": ["LAYOUT", "ASSETS", "V3"] } }, "required": ["stage"] },
       "then": { "required": ["modelSpecRef", "productionRisk"] }
     },
     {
-      "if": { "properties": { "stage": { "enum": ["V4", "V5"] }, "productionRisk": { "const": "high" } }, "required": ["stage", "productionRisk"] },
+      "if": { "properties": { "stage": { "enum": ["ASSETS", "V3"] }, "productionRisk": { "const": "high" } }, "required": ["stage", "productionRisk"] },
       "then": { "oneOf": [{ "required": ["sampleRef"] }, { "required": ["modelReuseRef"] }] },
       "else": { "properties": { "sampleRef": false } }
     },
     {
       "if": { "required": ["modelReuseRef"] },
-      "then": { "properties": { "stage": { "enum": ["V4", "V5"] } } }
+      "then": { "properties": { "stage": { "enum": ["ASSETS", "V3"] } } }
     },
     {
-      "if": { "properties": { "stage": { "const": "V5" } }, "required": ["stage"] },
+      "if": { "properties": { "stage": { "const": "V3" } }, "required": ["stage"] },
       "then": {
         "properties": { "formalSceneRef": true, "formalRunRef": true, "displayApprovalRef": true },
         "required": ["formalSceneRef", "formalRunRef", "displayApprovalRef"]

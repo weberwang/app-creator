@@ -1,3 +1,6 @@
+import { moduleDecision } from './module-phase-fixture.mjs';
+import { assertModuleDecision } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
+import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -46,6 +49,9 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   const { repo, workPath, work, call, list } = await setup(t);
   const cards = [];
   const { item: diagram } = await createModuleDiagramFixture(repo, 'reviews');
+  work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'reviews/plan.json', { purpose: '模块方案' }));
+  diagram.artifacts.push(work.visual.modulePlanRef);
+  await putJson(repo, workPath, work);
   for (const kind of ['module-plan', 'display-requirements']) {
     const manifestPath = await putJson(repo, `reviews/${kind}.json`, {
       schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind, reviewId: kind,
@@ -63,7 +69,7 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   const before = await readFile(join(repo, workPath));
   const snapshot = { project: { path: repo }, current: { projectId: work.projectId },
     workItems: [{ path: workPath, projectId: work.projectId }] };
-  const uri = 'ui://app-workshop/v2/project-workshop.html';
+  const uri = 'ui://app-workshop/v3/project-workshop.html';
   const session = { scope: workshopEditorScope(uri, snapshot), snapshot };
   const differentSession = { scope: workshopEditorScope(uri, snapshot), snapshot };
   /** 使用本机浏览器的实际范围校验，再调用原有重置入口。 */
@@ -131,7 +137,7 @@ test('撤销数据实体决定后保留模块方案，旧表单版本不能重�
 
 test('编辑器只有提交真实决定后才能向原聊天交接', async () => {
   const snapshot = { token: 'same-review-token', decision: 'PENDING' };
-  const uri = 'ui://app-workshop/v2/stage5-review.html';
+  const uri = 'ui://app-workshop/v3/stage5-review.html';
   const session = { snapshot, scope: workshopEditorScope(uri, snapshot) };
   const handoff = '$app-creator-workshop:app-workflow-control 请读取当前审阅决定并继续处理。审阅记录 decisions/current.json';
   /** 模拟底层保存结果，验证浏览器适配层不能跨卡或自行构造决定。 */
@@ -140,7 +146,7 @@ test('编辑器只有提交真实决定后才能向原聊天交接', async () =>
   }
   assert.equal(allowWorkshopEditorHandoff(handoff, session), false);
   await assert.rejects(callScopedWorkshopEditor(dispatch, 'submit_stage5_review', { token: 'other' }, session), /范围/);
-  await assert.rejects(callScopedWorkshopEditor(dispatch, 'submit_v2_sketch_review', { token: snapshot.token }, session), /范围/);
+  await assert.rejects(callScopedWorkshopEditor(dispatch, 'submit_production_sketch_review', { token: snapshot.token }, session), /范围/);
   await callScopedWorkshopEditor(dispatch, 'submit_stage5_review', { token: snapshot.token }, session);
   assert.equal(session.revision, 1);
   assert.equal(allowWorkshopEditorHandoff(handoff, session), true);
@@ -149,14 +155,14 @@ test('编辑器只有提交真实决定后才能向原聊天交接', async () =>
 
 test('编辑器按真实拒绝记录交接 V2 单状态方案的修改意见', async () => {
   const snapshot = { token: 'single-state-review', decision: 'NOT_REQUIRED' };
-  const session = { snapshot, scope: workshopEditorScope('ui://app-workshop/v2/v2-sketch-review.html', snapshot) };
+  const session = { snapshot, scope: workshopEditorScope('ui://app-workshop/v3/v2-sketch-review.html', snapshot) };
   const instruction = '$app-creator-workshop:app-workflow-control 请读取 V2 草图审阅决定并继续处理。审阅记录 decisions/refine.json';
   /** 仅记录本次卡片的真实决定，交接阶段不得改换决定文件。 */
   async function dispatch() {
     return { structuredContent: { decision: 'REJECTED', decisionRef: { path: 'decisions/refine.json' } } };
   }
   assert.equal(allowWorkshopEditorHandoff(instruction, session), false);
-  await callScopedWorkshopEditor(dispatch, 'submit_v2_sketch_review', {
+  await callScopedWorkshopEditor(dispatch, 'submit_production_sketch_review', {
     token: snapshot.token, decision: 'REJECTED', feedback: '请调整单状态方案',
   }, session);
   assert.equal(allowWorkshopEditorHandoff(instruction, session), true);
@@ -223,38 +229,27 @@ test('实体文件预览派生的本机编辑器可封存实体，并向原卡�
   assert.equal(editor.handoff(editorId).handoff, null);
 });
 
-test('仅展示本模块有效的冻结人工决定，过滤绑定已失效的记录', async (t) => {
+test('V4 修改意见不能定稿，换版后仅接受当前运行批次的实际确认', async (t) => {
   const { repo, workPath, work, call } = await setup(t);
-  const approved = {
-    schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
-    stage: 'V5', purpose: 'runtime-acceptance', decision: 'APPROVED', userMessageRef: 'chat:verified',
-    userText: '已通过本模块运行验收',
-  };
-  const receipt = await putJson(repo, 'reviews/runtime.json', approved);
-  work.visual.stage = 'V5';
-  work.visual.reviews = { V5: await frozenReview(repo, receipt) };
+  work.visual.stage = 'V4';
+  work.globalState = 'VALIDATING';
+  for (const key of ['moduleRunRef', 'productionGroupsRef', 'evidenceRef']) {
+    work[key] = await frozenReview(repo, await putJson(repo, key + '.json', { workItemId: work.workItemId }));
+  }
   await putJson(repo, workPath, work);
-  /** 通过同一个阶段入口加载登记的运行验收。 */
-  const listRuntime = async () => (await call('read_app_workshop_stage', {
-    workItemPath: workPath, stageId: 'scene-production', visualStage: 'V5',
-  })).reviews;
-  const [review] = await listRuntime();
-  assert.equal(review.decision, 'APPROVED');
-  assert.equal(review.summary, approved.userText);
-  assert.equal(review.resettable, true);
-  const preview = await call('preview_app_workshop_review_reset', {
-    workItemPath: workPath, reviewId: review.id, reason: '重新运行验收',
-  });
-  assert.deepEqual(preview.affectedReviews.map((row) => row.id), [review.id]);
-  await putJson(repo, receipt, { ...approved, workItemId: 'another-module' });
-  assert.deepEqual(await listRuntime(), []);
-  await assert.rejects(call('apply_app_workshop_review_reset', { token: preview.token }), /已变化/);
-  await putJson(repo, receipt, approved);
-  await call('apply_app_workshop_review_reset', { token: preview.token });
-  const after = await readWork(repo, workPath);
-  assert.equal(after.globalState, 'RETURN');
-  assert.equal(after.visual.reviews.V5, undefined);
-  assert.ok(after.invalidatedRefs.some((ref) => ref.path === receipt));
+  /** 阶段放行从实际工作项重读活动槽，绝不接受另一个版本的决定。 */
+  const check = ref => assertModuleDecision(repo, loadWork(repo, workPath), 'V4', 'runtime-acceptance', ref);
+  const rejected = await moduleDecision(repo, workPath, 'V4', '顶部留白过大');
+  assert.throws(() => check(rejected), /人工确认/);
+  const result = await call('read_app_workshop_stage', { workItemPath: workPath, stageId: 'scene-production', visualStage: 'V4' });
+  assert.equal(result.reviews[0].feedback, '顶部留白过大');
+  work.moduleRunRef = await frozenReview(repo, await putJson(repo, 'run2.json', { workItemId: work.workItemId, version: 2 }));
+  await putJson(repo, workPath, work);
+  const approved = await moduleDecision(repo, workPath, 'V4');
+  assert.equal(check(approved).decision, 'APPROVED');
+  assert.throws(() => check(rejected), /人工确认|不存在/);
+  await putJson(repo, work.evidenceRef.path, { workItemId: work.workItemId, version: 3 });
+  assert.throws(() => check(approved), /变化/);
 });
 
 test('阶段 4 只读取当前活动轮次，历史决定不进入卡片', async (t) => {

@@ -1,6 +1,6 @@
 # 资源加载与序列帧交接
 
-在 V4 正式资源导入交接、V5 消费者接入或资源路径/动画变更时读取。沿用资源总表、Implementation Package 和 Evidence Manifest，不新增阶段、确认账本或动画生产岗位。
+在 V2 正式资源导入交接、V3 消费者接入或资源路径/动画变更时读取。沿用资源总表、Implementation Package 和 Evidence Manifest，不新增阶段、确认账本或动画生产岗位。
 
 ## 加载方式与实际路径
 
@@ -18,7 +18,7 @@
 
 ## 序列帧合同
 
-从已确认的原始序列制作紧凑图集时，可用 [V4 帧动画调试器](../../app-domain-toolkit/references/frame-atlas-editor.md)导出 Unity 预设，再用随包的编辑器导入器生成下述原生资产。导入后仍按本节记录和读回实际身份。
+从已确认的原始序列制作紧凑图集时，可用 [V2 帧动画调试器](../../app-domain-toolkit/references/frame-atlas-editor.md)导出 Unity 预设，再用随包的编辑器导入器生成下述原生资产。导入后仍按本节记录和读回实际身份。
 
 视觉资产生产者交付[序列帧合同模板](../templates/frame-animation-handoff.json)，按实际动作独立声明 FPS、时长、循环、帧序与停留时间，不要求动作等长。每个实际关键帧记录时间、正式路径、GUID、字符串 localId、归一化 Pivot 和 PPU。同图集多个 Sprite 共用 GUID，必须同时使用 localId，不能只凭文件名或 GUID 判断帧身份。
 
@@ -28,7 +28,7 @@ Pivot 使用 `Sprite.pivot / Sprite.rect.size` 的比例，允许画外枢轴；
 
 合同绑定正式独立 `.anim` 主资产的路径/GUID/localId、`m_Sprite` 曲线的 bindingPath 与 SpriteRenderer/Image 类型，以及真实 Prefab 上的 Animancer Pro 播放组件。帧率和时长必须为正值；不遍历任意自定义资产容器加载 Clip 子资产。可选 SpriteAtlas 核对实际身份和每帧 CanBindTo；这只能证明可绑定成员，不表示平台图集打包或播放表现已验收。工具不接管抽帧、动画制作，也不扩展 2D 骨骼 TA 的岗位职责。
 
-计划的 `consumer.componentType` 和检查请求的 `consumerComponent` 均填写 `NamedAnimancerComponent`。按 [Animancer Pro 播放规范](../../app-stack-unity/references/engineering.md#unity-animation-playback) 核对同节点 Animator、空 Controller 和 Animations 内真实的非 Legacy Clip 引用。检查器直接读取 Prefab 资产层级，不实例化 Prefab 内容，以免触发用户脚本的编辑器生命周期；实际播放仍在既有 V5 验收中验证。
+计划的 `consumer.componentType` 和检查请求的 `consumerComponent` 均填写 `NamedAnimancerComponent`。按 [Animancer Pro 播放规范](../../app-stack-unity/references/engineering.md#unity-animation-playback) 核对同节点 Animator、空 Controller 和 Animations 内真实的非 Legacy Clip 引用。检查器直接读取 Prefab 资产层级，不实例化 Prefab 内容，以免触发用户脚本的编辑器生命周期；实际播放仍在既有 V3 验收中验证。
 
 ## 真实读回与同源校验
 
@@ -65,4 +65,4 @@ node .\.agents\skills\unity-development-workflow\scripts\workflow-files.mjs fram
 
 两项按需至少声明一项；没有序列帧的工作不虚构动画合同。Unity 原生证据可用 `resourceHandoffInspectionRef: {path}` 引用当前 evidenceRoot 中的报告；执行者应核对 taskId 对应当前 Work Item、outputPath 与实际路径一致，并显式运行上述适用的文件检查命令、保留结果。公共 Evidence Manifest 不提供该字段，公共控制器 `check/status/run` 和状态迁移目前不会自动读取并验证这条原生资源交接链；原生引用字段形状通过也不能证明实际报告已检查。无资源交接的工作项不扩大范围。
 
-V4 核对正式导入与资源事实，V5 再核对正式消费者及运行表现。失败按实际所有权修复并重新读回，不自动退回 V3 或改写历史确认；公共控制器对受影响的冻结目标和确认引用仍按合同核对内容摘要。工具夹具与工程通过不能替代正式游戏播放、独立 QA 或用户对显示效果的人工验收。
+V2 核对正式导入与资源事实，V3 再核对正式消费者及运行表现。失败按实际所有权修复并重新读回，不自动退回 V2 或改写历史确认；公共控制器对受影响的冻结目标和确认引用仍按合同核对内容摘要。工具夹具与工程通过不能替代正式游戏播放、独立 QA 或用户对显示效果的人工验收。

@@ -16,6 +16,8 @@ async function panel() {
     return {
       children: [], style: {}, hidden: false, value: '', disabled: false, open: false,
       showModal() { this.open = true; },
+      /** 记录弹窗真正打开后的键盘落点。 */
+      focus() { this.focused = true; },
       close() { this.open = false; },
       classList: { add(name) { classes.add(name); }, contains(name) { return classes.has(name); },
         toggle(name, active) { if (active) classes.add(name); else classes.delete(name); } },
@@ -39,6 +41,8 @@ async function panel() {
     document: { getElementById: node, createElement: element },
     window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_type, handler) { listener = handler; } },
   });
+  // 让卡片运行共享图解代码，核对送审内容与当前选中项的实际绑定。
+  runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-visual.js', import.meta.url), 'utf8'), context);
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/v3-review.html', import.meta.url), 'utf8');
   const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
@@ -60,7 +64,7 @@ async function panel() {
 /** 生成包含多个编号的拆解审阅快照。 */
 function decomposition() {
   return {
-    token: 'a'.repeat(32), title: '拆解审阅', stage: 'V3', kind: 'decomposition', decision: 'PENDING',
+    token: 'a'.repeat(32), title: '拆解审阅', stage: 'V2', kind: 'decomposition', decision: 'PENDING',
     tabReview: { token: 't'.repeat(32), edits: [] },
     items: [{ id: 'approved-v2-source', title: '设计原图', hasImage: true }],
     v3: { canvas: { width: 200, height: 100 }, elements: [
@@ -75,7 +79,7 @@ function layout() {
   const node = (id, title, parentId) => ({ id, title, parentId, anchorMin: [.5, .5], anchorMax: [.5, .5],
     pivot: [.5, .5], anchoredPosition: [0, 0], sizeDelta: [40, 20] });
   return {
-    token: 'b'.repeat(32), title: '布局审阅', stage: 'V3', kind: 'layout', decision: 'PENDING', items: [],
+    token: 'b'.repeat(32), title: '布局审阅', stage: 'V2', kind: 'layout', decision: 'PENDING', items: [],
     v3: { canvas: { width: 200, height: 100 }, nodes: [
       node('one', '容器', null), node('two', '按钮', 'one'), node('three', '文字', 'two'),
     ] },
@@ -199,9 +203,11 @@ test('从设计图查看编号，关闭弹窗后统一确认并交接', async ()
   await loadDesign(instance);
   assert.equal(instance.node('approve').textContent, '确认审阅');
   assert.equal(instance.node('decomposition-detail').open, false);
+  assert.equal(instance.node('close-entry').focused, undefined);
   const previous = instance.current();
   marker(instance, '02').dispatch('click');
   assert.equal(instance.node('decomposition-detail').open, true);
+  assert.equal(instance.node('close-entry').focused, true);
   assert.equal(instance.node('description').disabled, false);
   assert.equal(instance.node('description').value, '状态图标');
   assert.equal(instance.current(), previous);
@@ -326,6 +332,7 @@ test('布局编辑左侧复用设计稿编号，选中后同步右侧 Rect Trans
   instance.node('item-nav').children[1].dispatch('click');
   assert.equal(instance.current().params.arguments.itemId, 'extra');
   assert.equal(instance.node('layout-design-frame').hidden, false);
+  assert.equal(instance.node('node-map').hidden, true);
   assert.equal(button.getAttribute('aria-pressed'), 'true');
 });
 
@@ -532,9 +539,13 @@ test('拒绝外部消息和越界区域，图片错误可重试', async () => {
   const call = instance.current();
   await instance.deliver({ id: call.id, result: { content: [{ type: 'image', mimeType: 'image/svg+xml', data: 'AQID' }] } });
   assert.match(instance.node('image-status').textContent, /无法读取/);
+  const map = instance.node('material-map');
+  assert.equal(map.hidden, false);
+  assert.equal(map.children[0].children[1].children[0].children[0].children[0].textContent, '按钮');
   instance.node('image-retry').dispatch('click');
   assert.equal(instance.current().params.name, 'read_stage5_review_image');
   await loadDesign(instance);
+  assert.equal(map.hidden, true);
   marker(instance, '01').dispatch('click');
   const width = field(instance, 'bounds-fields', 'bounds.width');
   width.value = '999';
@@ -591,6 +602,9 @@ test('布局卡片切换审阅材料时保留节点草稿和最新图片', async
   instance.node('item-nav').children[2].dispatch('click');
   assert.equal(instance.node('image-frame').hidden, true);
   assert.equal(instance.node('item-description').textContent, '查看说明文档');
+  const graph = instance.node('material-map');
+  assert.equal(graph.hidden, false);
+  assert.equal(graph.children[0].children[0].children[1].textContent, '资源说明');
   assert.equal(instance.node('artifacts').children[0].innerHTML, '<p>资源说明正文</p>');
   assert.equal(instance.node('artifacts').children[0].textContent ?? '', '');
   assert.equal(field(instance, 'fields', 'sizeDelta.0').value, '55');
@@ -598,6 +612,7 @@ test('布局卡片切换审阅材料时保留节点草稿和最新图片', async
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(instance.current().id, second.id);
   assert.equal(instance.node('image').src, 'data:image/jpeg;base64,AQID');
+  assert.equal(graph.hidden, true);
   assert.equal(instance.node('artifacts').hidden, true);
 });
 
@@ -740,4 +755,18 @@ test('Phaser 工作项共用 Rect Transform 编辑器，并交接边距与三轴
   assert.deepEqual(Array.from(change.localScale), [1,-1.25,1]);
   assert.deepEqual(Array.from(change.anchoredPosition), [-10,0]);
   assert.deepEqual(Array.from(change.sizeDelta), [-140,20]);
+});
+
+test('缺少底图时节点结构展示画布与草稿父级，改父级不会残留旧关系', async () => {
+  const instance = await panel();
+  await open(instance, layout());
+  const graph = instance.node('node-map');
+  assert.equal(graph.hidden, false);
+  /** 图中实际的节点说明。 */
+  const descriptions = () => graph.children[0].children[1].children.map((node) => node.children[0].children[1].textContent);
+  assert.deepEqual(descriptions(), ['200 × 100', '父级 · 根画布', '父级 · 容器', '父级 · 按钮']);
+  selectNode(instance, 'two');
+  instance.node('parent').value = '';
+  instance.node('parent').dispatch('change');
+  assert.equal(descriptions()[2], '父级 · 根画布');
 });

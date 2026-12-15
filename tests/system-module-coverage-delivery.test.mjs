@@ -1,6 +1,8 @@
+import { prepareImplementation } from './control/module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -35,7 +37,7 @@ test('安装诊断拒绝缺失的系统覆盖与最终映射合同文件', (t) =
 });
 
 for (const stack of ['unity', 'flutter', 'nodejs']) {
-  test(`${stack} 单栈安装保留防遗漏资料并通过实际 CLI 强制覆盖门禁`, (t) => {
+  test(`${stack} 单栈安装保留防遗漏资料并通过实际 CLI 强制覆盖门禁`, async (t) => {
     const repo = mkdtempSync(join(resolve(tmpdir()), `coverage-delivery-${stack}-`));
     // 目录由本用例独占创建，清理前核对其父级和前缀，避免越出测试范围。
     t.after(() => {
@@ -44,8 +46,12 @@ for (const stack of ['unity', 'flutter', 'nodejs']) {
     });
     installSkills({ projectRoot: repo, stacks: [stack] });
     const root = join(repo, '.agents/skills');
+    // 实际 CLI 会复核工坊 V1 清单，沿用本地已安装的渲染依赖，避免测试联网。
+    symlinkSync(fileURLToPath(new URL('../node_modules', import.meta.url)), join(root, 'app-skill-runtime', 'node_modules'),
+      process.platform === 'win32' ? 'junction' : 'dir');
     for (const path of [
       'app-creator-workflow/references/system-module-coverage.md',
+      'app-workflow-control/scripts/runtime/change-display.mjs',
       'app-workflow-control/scripts/runtime/system-coverage.mjs',
       'app-workflow-control/scripts/runtime/system-coverage-binding.mjs',
       'app-workflow-control/schemas/system-coverage.schema.json',
@@ -54,7 +60,7 @@ for (const stack of ['unity', 'flutter', 'nodejs']) {
     const initialized = cli(repo, 'init', '--stack', stack, '--id', 'feature', '--type', 'MODULE', '--objective', '验证已安装系统覆盖门禁');
     assert.equal(initialized.code, 0);
     const workPath = initialized.data.metadata.workItemPath;
-    const work = JSON.parse(readFileSync(join(repo, workPath), 'utf8'));
+    const work = await prepareImplementation(repo, workPath);
     work.globalState = 'REVIEW';
     for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
     const path = stack === 'unity' ? 'Assets/Code/Feature.cs' : 'lib/feature.dart';
@@ -66,9 +72,16 @@ for (const stack of ['unity', 'flutter', 'nodejs']) {
     assert.notEqual(rejected.code, 0);
     assert.match(JSON.stringify(rejected.data), /systemCoverage/);
     const systemCoverage = createSystemCoverage(repo, work, executionUnits);
+    const incomplete = structuredClone(systemCoverage);
+    delete incomplete.impact;
+    writeFileSync(join(repo, 'plan.json'), JSON.stringify({ executionUnits, systemCoverage: incomplete }));
+    const missingImpact = cli(repo, 'plan', '--work-item', workPath, '--spec', 'plan.json');
+    assert.notEqual(missingImpact.code, 0);
+    assert.match(JSON.stringify(missingImpact.data), /systemCoverage.*impact/);
     writeFileSync(join(repo, 'plan.json'), JSON.stringify({ executionUnits, systemCoverage }));
     assert.equal(cli(repo, 'plan', '--work-item', workPath, '--spec', 'plan.json').code, 0);
-    assert.equal(cli(repo, 'transition', '--work-item', workPath, '--to', 'IMPLEMENTING').code, 0);
+    const start = cli(repo, 'transition', '--work-item', workPath, '--to', 'IMPLEMENTING');
+    assert.equal(start.code, 0, JSON.stringify(start.data).slice(0, 550));
     const state = JSON.parse(readFileSync(join(repo, work.evidenceRoot, 'execution-state.json'), 'utf8'));
     assert.deepEqual(state.executionPlan.systemCoverage, systemCoverage);
   });

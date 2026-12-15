@@ -1,3 +1,4 @@
+import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
@@ -7,16 +8,17 @@ import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { loadPackage } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { inspectExecution } from '../../skills/app-workflow-control/scripts/runtime/execution-state.mjs';
-import { transitionWork, loadWork, completeUnit, inspectWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceVisual, transitionWork, loadWork, completeUnit, inspectWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, readWork, putJson, put, frozenReview, submitPassingUnits, bindEvidence } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
-import { readCoveragePlan } from '../../skills/app-workflow-control/scripts/runtime/system-coverage-binding.mjs';
+import { assertSystemCoverageBindings, readCoveragePlan } from '../../skills/app-workflow-control/scripts/runtime/system-coverage-binding.mjs';
 
 /** 创建已具备实际范围门事实的本地控制器夹具，不启动服务或设备。 */
 async function fixture(t, stack = 'flutter', mode = 'standard') {
   const f = await createFixture({ stack, type: 'MODULE', id: `coverage-${stack}` });
   t.after(() => rm(f.repo, { recursive: true, force: true }));
-  const work = await readWork(f.repo, f.workPath);
+  const work = mode === 'light' ? await readWork(f.repo, f.workPath) : await prepareImplementation(f.repo, f.workPath);
+  if (mode === 'light') delete work.moduleStage;
   work.globalState = 'REVIEW';
   work.workflowMode = mode;
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';
@@ -93,6 +95,44 @@ test('来源变化、计划与包不一致均阻断启动，不能用当前控�
   await assert.rejects(prepare(self), /系统需求、设计或复用证据不能引用当前控制记录/);
 });
 
+test('轻量计划、手写包和执行前回读均不能漏评影响或擅改复验范围', async (t) => {
+  const f = await fixture(t, 'flutter', 'light');
+  const { impact } = f.plan.systemCoverage;
+  delete f.plan.systemCoverage.impact;
+  await assert.rejects(prepare(f), /systemCoverage.*impact/);
+  assert.equal(existsSync(resolve(f.repo, f.work.evidenceRoot)), false);
+  f.plan.systemCoverage.impact = impact;
+  const { work, pack } = await prepare(f);
+  delete pack.systemCoverage.impact;
+  await putJson(f.repo, work.implementationPackageRef.path, pack);
+  const manual = { ...work };
+  delete manual.planningRef;
+  assert.throws(() => loadPackage(f.repo, manual), /systemCoverage.*impact/);
+  pack.systemCoverage.impact = { directModuleIds: impact.directModuleIds, noDisplayReason: '仅改内部存储' };
+  await putJson(f.repo, work.implementationPackageRef.path, pack);
+  await assert.rejects(transitionWork({ repo: f.repo, workItem: f.workPath, to: 'IMPLEMENTING', args: {} }), /冻结计划来源/);
+  assert.equal(existsSync(resolve(f.repo, work.evidenceRoot, 'execution-state.json')), false);
+});
+
+test('V4 计划省略继承判断时，冻结原文和归档包仍可独立核对', async (t) => {
+  const f = await fixture(t);
+  const { work, pack } = await prepare(f);
+  // 在绑定层分别提供冻结计划和已含评估的归档包，工坊修订的来源由工作项合同另行核验。
+  const { noDisplayReason } = pack.systemCoverage.impact;
+  // 仅改实现时沿用 V2 冻结的分组和源文件，绑定层须能同时核验原分组与本轮修改范围。
+  const { groups: [group] } = await readWork(f.repo, work.productionGroupsRef.path);
+  work.moduleRevision = {
+    scope: 'implementation', previousGroupsRef: work.productionGroupsRef, groupIds: [group.id],
+    assessment: { directGroupIds: [group.id], decisions: [], relatedWorkItems: [], noDisplayReason },
+  };
+  delete f.plan.systemCoverage.impact.noDisplayReason;
+  await putJson(f.repo, f.planPath, f.plan);
+  work.planningRef = await frozenReview(f.repo, f.planPath);
+  assert.doesNotThrow(() => assertSystemCoverageBindings(f.repo, work, pack));
+  pack.systemCoverage.impact.noDisplayReason = '不再复核原接口';
+  assert.throws(() => assertSystemCoverageBindings(f.repo, work, pack), /已冻结的 V4/);
+});
+
 test('冻结来源不得落入实施单元写入范围，结果也不得覆盖设计文件', async (t) => {
   const f = await fixture(t);
   f.work.allowedPaths.push('test-fixtures');
@@ -151,6 +191,7 @@ test('复用前置允许在组合阶段验证，不要求消费实现反向依�
   f.plan.executionUnits.push({ unitId: 'integration', owner: 'test-owner', paths: ['lib/integration.dart'], acceptanceCommands: ['node --version'], dependsOn: ['feature'] });
   const coverage = createSystemCoverage(f.repo, f.work, f.plan.executionUnits);
   const [reused, consumer] = coverage.modules;
+  coverage.impact.directModuleIds = [consumer.moduleId];
   reused.status = 'reuse';
   reused.implementationUnitIds = [];
   await put(f.repo, 'test-fixtures/reuse-evidence.json', '已有模块的独立工程验证记录');
@@ -174,6 +215,7 @@ test('复用模块不能截断其依赖的本批实现任务', async (t) => {
   f.plan.executionUnits.push(provider, integration);
   const coverage = createSystemCoverage(f.repo, f.work, f.plan.executionUnits);
   const [consumerModule, providerModule, reusedModule] = coverage.modules;
+  coverage.impact.directModuleIds = [consumerModule.moduleId];
   reusedModule.status = 'reuse';
   reusedModule.implementationUnitIds = [];
   await put(f.repo, 'test-fixtures/reuse-evidence.json', '已有模块的独立工程验证记录');
@@ -214,9 +256,11 @@ test('启动后同步改写计划与包仍被快照阻断，来源变化也阻�
   await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'IMPLEMENTING', args: {} });
   const results = await submitPassingUnits({ repo: g.repo, work: prepared.work, workPath: g.workPath, packPath: prepared.work.implementationPackageRef.path, units: prepared.pack.executionUnits });
   await completeUnit({ repo: g.repo, workItem: g.workPath, resultPath: results[0] });
-  await bindEvidence({ repo: g.repo, work: await loadWork(g.repo, g.workPath), workPath: g.workPath, packPath: prepared.work.implementationPackageRef.path, stage: 'module' });
+  await bindEvidence({ repo: g.repo, work: await loadWork(g.repo, g.workPath), workPath: g.workPath, packPath: prepared.work.implementationPackageRef.path, stage: 'V3' });
   await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'VALIDATING', args: {} });
-  await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'PASSED', args: {} });
+  await advanceVisual({ repo: g.repo, workItem: g.workPath, to: 'V4' });
+  const decision = await moduleDecision(g.repo, g.workPath, 'V4');
+  await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'PASSED', args: { decision: decision.path } });
   await put(g.repo, g.plan.systemCoverage.modules[0].designRefs[0].path, '设计发生实质变化');
   assert.equal(inspectWork(g.repo, await loadWork(g.repo, g.workPath)).status, 'BLOCKED');
   await assert.rejects(transitionWork({ repo: g.repo, workItem: g.workPath, to: 'COMPLETE', args: {} }), /冻结摘要/);
@@ -234,5 +278,8 @@ test('计划与实施包 Schema 都强制包含系统覆盖合同', async (t) =>
     const missing = { ...value };
     delete missing.systemCoverage;
     assert.equal(validate(missing), false);
+    const unassessed = structuredClone(value);
+    delete unassessed.systemCoverage.impact;
+    assert.equal(validate(unassessed), false);
   }
 });

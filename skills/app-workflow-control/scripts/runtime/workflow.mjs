@@ -1,3 +1,8 @@
+import { productionIdentity } from './production-scope.mjs';
+import { assertLevelRelease } from './level-production.mjs';
+import { buildChangeScope } from './change-scope.mjs';
+import { currentModuleStage, modulePlan, readProduction, reviseModuleLocked } from './module-production.mjs';
+import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { response } from './responses.mjs';
 import { enterReturn } from './workflow-return.mjs';
 import { progressCleanup } from './workflow-cleanup.mjs';
@@ -5,13 +10,12 @@ export { inferReturnState } from './workflow-return.mjs';
 export { response } from './responses.mjs';
 export { initializeWork } from './work-initialization.mjs';
 export { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
-import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname } from 'node:path';
 import { PROTECTED_ACTIONS, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
-import { assertFinalCompletion, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, assertVisualReview, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateHumanReview, validateUnitResult, verifyFoundation } from './artifacts.mjs';
+import { assertFinalCompletion, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
 import { validateFinalIntegration, validateIntegrationScope } from './final-integration.mjs';
-import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
+import { atomicWriteJson, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { captureWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
 import { withWorld3DModelReuse } from './world3d-model-reuse.mjs';
 import { requireOneOf, requireText, validateWork } from './validation.mjs';
@@ -22,18 +26,15 @@ import { assertReleaseTransition, releaseIdentity } from './release-policy.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { assertStageReviews } from './engineering-review-gate.mjs';
 import { assertPlanningReviews } from './planning-review-files.mjs';
-import { validateFeatureDependencies, dependencyPath } from './feature-dependencies.mjs';
-import { engineeringEvidence, assertEngineeringEvidence, unchangedFunctionSource, sameFunctionDependency, sameFunctionDependencies, sameDependencyPath } from './function-evidence.mjs';
+import { validateFeatureDependencies } from './feature-dependencies.mjs';
+import { engineeringEvidence } from './function-evidence.mjs';
 import { freezeDeletionBaseline } from './deletion-baseline.mjs';
 import { inspectExecution, validateExecutionState } from './execution-state.mjs';
-import { assertFunctionSnapshotFiles } from './function-baseline-files.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
-import { isWorld3D, validateWorld3DDesignPreflight } from './world3d-contract.mjs';
-import { invalidateWorld3DEvidence, assertFunctionDesignRoute } from './world3d-lifecycle.mjs';
-import { isWorld2D, validateWorld2DDesign, freezeWorld2DDesign, assertFrozenWorld2DDesign } from './scene-design-contract.mjs';
-import { isWorldHudReturn } from './world3d-hud.mjs';
+import { isWorld3D } from './world3d-contract.mjs';
+import { assertFunctionDesignRoute } from './world3d-lifecycle.mjs';
+
 import { freezeSampleResult } from './production-samples.mjs';
-import { functionCoverageOrigins } from './integration-system-sources.mjs';
 import { freezeModulePlan, assertModuleStage, assertFoundationDesignPack, assertFrozenModulePlan, freezeModuleRuntime, assertModuleRuntime, archiveModuleVisual } from './module-stages.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
 import { inspectStatusRoutes } from './status-routes.mjs';
@@ -45,8 +46,16 @@ import { foundationNext } from './foundation-handoff.mjs';
 import { assertApplicableTransition, nextTransitions, rebindInstruction, recoveryInstruction, transitionGates, visualHandoff } from './workflow-steps.mjs';
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
 function moduleStage(repo, work, options) {
+  // V1 → V2 发生在 PROPOSAL/REVIEW，早于实施包。开始生产和重新出稿都须检查首关。
+  if (options?.enteringV2 || currentModuleStage(work) === 'V2') assertLevelRelease(repo, work, options);
+  if (work.moduleStage) {
+    if (work.moduleStage !== 'V1') assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
+    if (['V3', 'V4'].includes(work.moduleStage)) readProduction(repo, work, options);
+    if (work.moduleStage === 'V4') assertModuleRuntime(repo, work, options);
+    return;
+  }
   if (work.workItemType !== 'FOUNDATION' && !work.visual) return;
-  assertModuleStage(repo, work, { loadWork, validateGlobalBaseline, assertVisualReview, validateHumanReview, verifyFoundation }, options);
+  assertModuleStage(repo, work, { loadWork, validateGlobalBaseline, verifyFoundation }, options);
 }
 /** 将项目内工作项读入并验证栈 profile 与路径合同。 */
 export function loadWork(repo, file) {
@@ -73,7 +82,7 @@ export function checkProtectedAction({ repo, workItem, actionId, effect, target 
   if (!figmaEditing && !['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASING'].includes(work.globalState)) {
     throw new WorkflowError('当前工作项尚未到达可执行受保护动作的阶段', 'ACTION_NOT_READY');
   }
-  if (figmaTarget) moduleStage(repo, work, { draftingV2: true });
+  if (figmaTarget) moduleStage(repo, work, {});
   if (effect === 'publish' && (work.workItemType !== 'RELEASE' || work.globalState !== 'RELEASING')) {
     throw new WorkflowError('发布动作只能在 RELEASE 的 RELEASING 阶段执行', 'ACTION_NOT_READY');
   }
@@ -90,7 +99,7 @@ export function checkProtectedAction({ repo, workItem, actionId, effect, target 
       throw new WorkflowError('已有发布结果，请核实原回执，不得重复发布', 'ACTION_NOT_READY');
     }
   }
-  return response({ status: 'PASS', work, changed: false, metadata: { actionId, effect, target } });
+  return response({ repo, status: 'PASS', work, changed: false, metadata: { actionId, effect, target } });
 }
 
 /** 只读核对当前工作项能否开始制作 V2 正式视觉稿。 */
@@ -99,8 +108,8 @@ export function checkVisualDraft({ repo, workItem }) {
   if (work.visual?.stage !== 'V2' || !['PROPOSAL', 'REVIEW'].includes(work.globalState)) throw new WorkflowError('当前工作项未处于可出稿的 V2 阶段');
   assertNoOpenGrilling(repo, work);
   assertGates(work, transitionGates('PROPOSAL'));
-  moduleStage(repo, work, { draftingV2: true });
-  return response({ status: 'PASS', work });
+  moduleStage(repo, work, {});
+  return response({ repo, status: 'PASS', work });
 }
 
 /** 批准等待期间准备证据仍可能失效，实际发布前重新核对工程门及全部已完成单元。 */
@@ -116,13 +125,13 @@ export function inspectWork(repo, work, { strict = false } = {}) {
 
 /** 实施中仅为登记新的阶段执行证据检查计划；不得用于通过阶段门。 */
 export function inspectPendingRegressionExecution(repo, work) {
-  if (work?.globalState !== 'IMPLEMENTING' || !['V4', 'V5'].includes(work.visual?.stage)) throw new WorkflowError('仅 V4/V5 实施期间可检查待登记回归');
+  if (work?.globalState !== 'IMPLEMENTING' || !['V3'].includes(work.visual?.stage)) throw new WorkflowError('仅 V3 实施期间可检查待登记回归');
   return inspectWorkCore(repo, work, { strict: false, checkFunctionBaseline: false });
 }
 
 /** 将已完成来源的功能基线、视觉和执行问题统一纳入复用诊断。 */
 export function inspectVisualReuseSource(repo, work) {
-  if (work?.globalState !== 'COMPLETE' || work.visual?.stage !== 'V5') throw new WorkflowError('视觉复用来源必须为已完成的 V5 工作项');
+  if (work?.globalState !== 'COMPLETE' || work.visual?.stage !== 'V4') throw new WorkflowError('视觉复用来源必须为已完成的 V4 工作项');
   return inspectWorkCore(repo, work, { strict: true, checkFunctionBaseline: true, historical: true });
 }
 
@@ -155,7 +164,7 @@ function inspectWorkCore(repo, work, options) {
       next: work.globalState === 'BLOCKED' ? [recoveryInstruction(work)] : blocking.length ? [] : [step], activeBatch: null };
   }
   return withWorld3DModelReuse(() => {
-    if (options.historical && isWorld3D(work)) return withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V1', 'V4', 'V5'] }, () => inspectWorkCoreInContext(repo, work, options));
+    if (options.historical && isWorld3D(work)) return withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V1'] }, () => inspectWorkCoreInContext(repo, work, options));
     return inspectWorkCoreInContext(repo, work, options);
   });
 }
@@ -177,11 +186,13 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
     // 诊断与真正的推进都必须读回已送审的决定，不能在退回后继续指引实施。
     if (['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
       if (work.stageId === 'scene-production' && (work.gameProjectRef || work.productProjectRef)) assertProjectReady(repo, work, verifyFoundation);
-      if (visualStep) assertStageReviews(repo, work, work.visual.stage);
+      if (visualStep) {
+        if (currentModuleStage(work) === 'V1') assertStageReviews(repo, work, 'V1');
+      }
       else assertPlanningReviews(repo, work);
     }
     if (checkFunctionBaseline) assertFunctionBaseline(repo, work, { historical });
-    if (work.globalState !== 'RETURN' && ((work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work, { historical });
+    if (work.globalState !== 'RETURN' && (work.moduleStage || (work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work, { historical });
     if (needsFoundationData(work)) {
       // 只读诊断和实际迁移采用同一基线，缺少设计或冻结后篡改都会明确阻断。
       if (work.globalState === 'REVIEW') readFoundationData(repo, work, { requireApproved: true });
@@ -230,7 +241,7 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
   if (['VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING', 'COMPLETE'].includes(work.globalState)) {
     try {
       if (work.globalState === 'COMPLETE') assertFinalCompletion(repo, work, { historical });
-      else assertReadyToPass(repo, work, { historical });
+      else if (currentModuleStage(work) !== 'V4' || work.globalState !== 'VALIDATING') assertReadyToPass(repo, work, { historical });
     } catch (error) { blocking.push(error.message); }
   }
   if (['PASSED', 'INTEGRATING', 'COMPLETE'].includes(work.globalState)) {
@@ -314,7 +325,7 @@ async function completeUnitLocked({ repo, workItem, resultPath }) {
     }
     throw error;
   }
-  return response({ status: 'PASS', work, changed: true, metadata: { completedUnit: unit.unitId, sequence: unit.sequence, activeBatch: state.activeBatch } });
+  return response({ repo, status: 'PASS', work, changed: true, metadata: { completedUnit: unit.unitId, sequence: unit.sequence, activeBatch: state.activeBatch } });
 }
 
 /** 按显式门禁迁移全局状态，自动推导 RETURN 恢复入口。 */
@@ -339,21 +350,15 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   // RETURN/BLOCKED 是恢复控制记录，应允许登记上游失效或未决问题。
   if (to === 'RETURN') return enterReturn({ repo, workItem, work, from, args });
   if (to === 'BLOCKED') return enterBlocked({ repo, workItem, work, from, args });
+  if (args?.decision) {
+    if (to !== 'PASSED' || currentModuleStage(work) !== 'V4') throw new WorkflowError('定稿决定仅在 V4 进入 PASSED 时有效');
+    work.moduleAcceptanceRef = fileDigest(repo, args.decision);
+  }
   assertApplicableTransition(work, to);
   if (from === 'RETURN' || from === 'BLOCKED') resolveReturn(work, from, to, args);
   assertTransitionInputs(repo, work, to, inspectFunctionSource);
-  try {
-    assertFunctionBaseline(repo, work);
-  } catch (error) {
-    // 仅允许实现返修进入新的执行闭环，不能借此通过验证或完成门。
-    const record = work.returnRecord;
-    const recovery = ['V4', 'V5'].includes(work.visual?.stage) && ['implementation', 'engineering', 'stage:implementation', 'stage:engineering'].includes(record?.affectedScope)
-      && record?.resolvedAt && record.evidenceRoot !== work.evidenceRoot
-      && ((from === 'RETURN' && to === 'REVIEW') || (from === 'REVIEW' && to === 'IMPLEMENTING'));
-    if (!recovery) throw error;
-    assertRecoverableLocalBaseline(repo, work);
-  }
-  if (work.workItemType === 'FOUNDATION' || (work.visual && work.visual.stage !== 'V1')) moduleStage(repo, work);
+  assertFunctionBaseline(repo, work);
+  if (work.moduleStage || work.workItemType === 'FOUNDATION' || (work.visual && work.visual.stage !== 'V1')) moduleStage(repo, work);
   // 暂停前可能仍在补门（如轻量任务直接从 REVIEW 起步）。原路恢复不提升状态，后续推进仍校验全部前置门。
   if (from !== 'BLOCKED') assertGates(work, transitionGates(to));
   if (needsFoundationData(work)) {
@@ -370,13 +375,12 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   if (to === 'PASSED') {
     // 进入通过态前重验执行快照，不能在 VALIDATING 后替换最终集成范围。
     const { pack } = inspectExecution(repo, work, { requireComplete: true });
-    if (work.visual?.stage === 'V5') assertFunctionHostResults(repo, work);
+    if (work.visual?.stage === 'V4') assertFunctionHostResults(repo, work);
     if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, pack);
     assertReadyToPass(repo, work);
     validateFinalIntegration(repo, work, inspectFunctionSource);
     // 仅在原阶段全部验证通过时保留可变业务源；审批及原始日志仍按原文件核验。
-    await captureWorld3DFileSnapshots(repo, work);
-    if (work.visual?.stage === 'V5' && work.visual.modulePlanRef) await freezeModuleRuntime(repo, work, collectFunctionFiles(repo, work), fileDigest);
+    if (!currentModuleStage(work)) await captureWorld3DFileSnapshots(repo, work);
   }
   // 普通准备不执行受保护动作；发布与关闭前仍须核对精确批准与 F4。
   if (requiresProtectedActionApproval(work, to)) assertGates(work, ['F4']);
@@ -410,7 +414,7 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
     }
     assertFinalCompletion(repo, work);
     validateFinalIntegration(repo, work, inspectFunctionSource);
-    if (isWorld3D(work)) withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V5'] }, () => {});
+
   }
   let createdExecutionStatePath = null;
   if (to === 'IMPLEMENTING') {
@@ -440,7 +444,7 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   const metadata = to === 'COMPLETE' || from === 'RETURN' || to === 'PASSED'
     ? progressCleanup(repo, workItem, work, to === 'COMPLETE' ? work.visual?.stage ?? work.stageId : undefined) : {};
   const handoff = recoveryState === 'RELEASING' ? '核对原动作的平台回执，按实际结果登记 release-result，不得重复发布。' : foundationNext(work);
-  return response({ status: 'PASS', work, changed: true, metadata, next: handoff ? [handoff] : [] });
+  return response({ repo, status: 'PASS', work, changed: true, metadata, next: handoff ? [handoff] : [] });
 }
 
 /** 暂停当前状态并记录恢复入口，未解决阻断之前不再执行生产门禁。 */
@@ -453,7 +457,7 @@ async function enterBlocked({ repo, workItem, work, from, args }) {
   work.revision += 1;
   validateWork(work, { repo });
   await atomicWriteJson(repo, workItem, work);
-  return response({ status: 'PASS', work, changed: true, metadata: { blockedFrom: from } });
+  return response({ repo, status: 'PASS', work, changed: true, metadata: { blockedFrom: from } });
 }
 
 /** 启动前关闭范围门并初始化新证据根内的执行状态。 */
@@ -528,56 +532,6 @@ function collectFunctionFiles(repo, work) {
   return [...new Set(paths)].map((path) => fileDigest(repo, path));
 }
 
-/** 在进入视觉设计前固化功能验证；外部来源必须是已验证的非视觉工作项。 */
-async function freezeFunctionBaseline(repo, work, sceneDesignBaseline = null) {
-  assertGates(work, ['F0', 'F1']);
-  const dependencies = work.visual.functionDependencies ?? [];
-  if (isWorld3D(work) && dependencies.length) throw new WorkflowError('3D 世界须直接核对本场景空间依据，不能以模块功能依赖替代本次 V1');
-  const snapshot = { schemaVersion: VERSION, workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId };
-  // 替换共享功能来源时也保留旧系统身份，不能只保留同名 case 就丢掉原需求。
-  if (sceneDesignBaseline) snapshot.systemCoverageOrigins = functionCoverageOrigins(repo, sceneDesignBaseline);
-  if (work.visual.designRoute) snapshot.designRoute = work.visual.designRoute;
-  if (isWorld3D(work)) {
-    // V1 已通过但快照缺失或被改写时，不能冻结带缺口的功能基线。
-    withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V1'] }, () => {});
-    snapshot.world3dBlockoutEvidenceRoot = work.evidenceRoot;
-    snapshot.world3dSnapshotVersion = '1.0';
-    const contract = readJson(repo, work.visual.domainEvidenceRef.path, 'V1 空间合同');
-    snapshot.world3dBlockoutRefs = Object.fromEntries(['spatialSpecRef', 'blockoutRef', 'blockoutRunRef'].map((name) => [name, contract[name]]));
-  }
-  if (work.workItemType === 'DISPLAY_LAYER') Object.assign(snapshot, { hostId: work.visual.hostId, layerType: work.visual.layerType });
-  if (dependencies.length) {
-    if (!['REVIEW', 'PASSED'].includes(work.globalState)) throw new WorkflowError('引用功能证据时须先完成当前工作项范围复核');
-    validateFeatureDependencies(repo, work, inspectFunctionSource);
-    snapshot.mode = 'dependencies';
-    snapshot.dependencies = dependencies;
-    // 功能来源的交付文件与执行证据一起冻结，防止源码被替换后沿用旧 PASS。
-    snapshot.sources = dependencies.map((dependency) => {
-      const source = readJson(repo, dependencyPath(repo, dependency.workItemRef.path), '功能来源工作项');
-      return { workItemRef: dependency.workItemRef, revision: source.revision, implementationPackageRef: source.implementationPackageRef, evidenceRef: source.evidenceRef, evidenceRoot: source.evidenceRoot, files: collectFunctionFiles(repo, source), engineeringEvidence: engineeringEvidence(repo, source) };
-    });
-  } else {
-    if (work.globalState !== 'PASSED') throw new WorkflowError('V1 直接实现必须先通过功能工程验证');
-    assertReadyToPass(repo, work);
-    assertFunctionHostResults(repo, work);
-    snapshot.mode = 'local';
-    snapshot.work = structuredClone(work);
-    snapshot.files = collectFunctionFiles(repo, work);
-    snapshot.engineeringEvidence = engineeringEvidence(repo, work);
-  }
-  // 世界场景在进入正式方向阶段前复用已有单次审查及人工空间决定，功能 PASS 本身不代替确认。
-  if (isWorld3D(work)) validateWorld3DDesignPreflight(repo, work);
-  if (isWorld2D(work)) {
-    // 只更新功能依赖时沿用已核验的原空间根，不能用当前阶段目录重绑旧布局运行。
-    if (sceneDesignBaseline) { assertFrozenWorld2DDesign(repo, work, sceneDesignBaseline); Object.assign(snapshot, { sceneDesignEvidenceRoot: sceneDesignBaseline.sceneDesignEvidenceRoot, sceneDesignRefs: sceneDesignBaseline.sceneDesignRefs }); }
-    else Object.assign(snapshot, freezeWorld2DDesign(repo, work));
-  }
-  const path = `${work.evidenceRoot}/function-baseline-r${work.revision + 1}.json`;
-  if (existsSync(repoPath(repo, path).absolute)) throw new WorkflowError('功能基线文件已存在，拒绝覆盖');
-  await atomicWriteJson(repo, path, snapshot);
-  return fileDigest(repo, path);
-}
-
 /** 显示层执行结果必须明确记录实际验证的宿主与层类型。 */
 function assertFunctionHostResults(repo, work, { historical = false } = {}) {
   if (work.workItemType !== 'DISPLAY_LAYER') return;
@@ -588,12 +542,12 @@ function assertFunctionHostResults(repo, work, { historical = false } = {}) {
   }
 }
 
-/** V2 起重验功能来源及 V1 工程记录；仅历史来源可允许业务交付增量变化。 */
+/** V2 起复核 V1 方案，仅历史来源可允许业务交付增量变化。 */
 export function assertFunctionBaseline(repo, work, { historical = false } = {}) {
   return withWorld3DFileSnapshots(repo, work, { historical }, () => assertFunctionBaselineInContext(repo, work, { historical }));
 }
 
-/** 按冻结的 V1 灰模版本核验功能证据，其他工作项仍沿用原有文件校验。 */
+/** 核对 V1 方案、生产组和本轮运行记录，禁止跳过规划审批。 */
 function assertFunctionBaselineInContext(repo, work, { historical = false } = {}) {
   if (!work.visual || isDesignProposal(work) || work.visual.stage === 'V1') return;
   const ref = work.visual.functionBaselineRef;
@@ -602,227 +556,13 @@ function assertFunctionBaselineInContext(repo, work, { historical = false } = {}
   assertFunctionDesignRoute(work, snapshot);
   if (snapshot.schemaVersion !== VERSION || snapshot.workItemId !== work.workItemId || snapshot.projectId !== work.projectId || snapshot.stack !== work.stack || snapshot.objectId !== work.visual.objectId) throw new WorkflowError('功能基线工作项、项目或对象身份错绑');
   if (snapshot.mode === 'module-plan') {
+    if (['V3', 'V4'].includes(work.visual.stage)) readProduction(repo, work, { historical });
     assertFrozenModulePlan(repo, work, snapshot, { historical });
     assertModuleRuntime(repo, work, { historical });
-    if (work.visual.stage === 'V5' && (work.visual.functionDependencies ?? []).length) validateFeatureDependencies(repo, work, historical ? (root, source) => inspectFunctionSource(root, source, { historical: true }) : inspectFunctionSource);
+    if (work.visual.stage === 'V4' && (work.visual.functionDependencies ?? []).length) validateFeatureDependencies(repo, work, historical ? (root, source) => inspectFunctionSource(root, source, { historical: true }) : inspectFunctionSource);
     return;
   }
-  if (isWorld2D(work)) assertFrozenWorld2DDesign(repo, work, snapshot);
-  if (work.workItemType === 'DISPLAY_LAYER' && (snapshot.hostId !== work.visual.hostId || snapshot.layerType !== work.visual.layerType)) throw new WorkflowError('显示层宿主或类型已变化，必须重新验证功能');
-  if (snapshot.mode === 'dependencies') {
-    if (!sameFunctionDependencies(repo, snapshot.dependencies, work.visual.functionDependencies)) throw new WorkflowError('功能依赖已变化，必须重新验证 V1');
-    validateFeatureDependencies(repo, work, historical ? (root, source) => inspectFunctionSource(root, source, { historical: true }) : inspectFunctionSource);
-    if (!Array.isArray(snapshot.sources) || snapshot.sources.length !== snapshot.dependencies.length) throw new WorkflowError('功能基线缺少来源执行记录');
-    for (const [index, sourceSnapshot] of snapshot.sources.entries()) {
-      const source = readJson(repo, dependencyPath(repo, snapshot.dependencies[index].workItemRef.path), '功能来源工作项');
-      // PASSED→COMPLETE 只改变生命周期 revision；计划或证据引用变化才需要重验。
-      if (!sameDependencyPath(repo, sourceSnapshot.workItemRef?.path, snapshot.dependencies[index].workItemRef?.path) || source.implementationPackageRef?.path !== sourceSnapshot.implementationPackageRef?.path || source.evidenceRef?.path !== sourceSnapshot.evidenceRef?.path || source.evidenceRoot !== sourceSnapshot.evidenceRoot || !Array.isArray(sourceSnapshot.files) || !sourceSnapshot.files.length) throw new WorkflowError('功能来源计划或证据已变化，必须重新验证');
-      assertEngineeringEvidence(repo, source, sourceSnapshot.engineeringEvidence);
-      assertFunctionSnapshotFiles(repo, source, sourceSnapshot.files, { historical, label: '功能来源交付或证据' });
-    }
-    return;
-  }
-  if (!['local', 'local-regression'].includes(snapshot.mode) || !snapshot.work || !Array.isArray(snapshot.files) || !snapshot.files.length || (work.visual.functionDependencies ?? []).length) throw new WorkflowError('功能基线内容无效或功能依赖已改变');
-  const original = snapshot.work;
-  assertEngineeringEvidence(repo, original, snapshot.engineeringEvidence);
-  validateWork(original, { repo });
-  if (original.workItemId !== work.workItemId || original.projectId !== work.projectId || original.stack !== work.stack || original.workItemType !== work.workItemType || original.visual?.objectId !== work.visual.objectId || (work.workItemType === 'DISPLAY_LAYER' && (original.visual.hostId !== snapshot.hostId || original.visual.layerType !== snapshot.layerType)) || (snapshot.mode === 'local' ? original.visual?.stage !== 'V1' || original.globalState !== 'PASSED' : !['V4', 'V5'].includes(original.visual?.stage) || !['IMPLEMENTING', 'VALIDATING'].includes(original.globalState))) throw new WorkflowError('V1 功能基线身份或状态无效');
-  assertFunctionSnapshotFiles(repo, original, snapshot.files, { historical, label: 'V1 功能证据' });
-  if (snapshot.mode === 'local') assertReadyToPass(repo, original);
-  else {
-    assertGates(original, ['F0', 'F1', 'F2', 'F3']);
-    validateEvidence(repo, original, { requireEngineering: true, requireVisual: false, requireAssetImport: false });
-  }
-  // V1 文件已由功能快照逐项校验；三维场景允许执行结果引用受控的旧灰模版本。
-  inspectExecution(repo, original, { requireComplete: true, historical: historical || isWorld3D(work) });
-  assertFunctionHostResults(repo, original, { historical });
-}
-
-/** 从不可变执行记录提取每个交付文件及其原有功能验收命令。 */
-function functionScope(repo, snapshot) {
-  if (snapshot.mode === 'local-regression') return snapshot.functionScope;
-  const identities = new Map(snapshot.files.map((item) => [item.path, item.sha256]));
-  const checkRecord = (path) => {
-    if (!identities.has(path) || fileDigest(repo, path).sha256 !== identities.get(path)) throw new WorkflowError(`原功能记录已变化：${path}`);
-  };
-  checkRecord(snapshot.work.implementationPackageRef.path);
-  const { pack } = inspectExecution(repo, snapshot.work, { requireComplete: true });
-  return pack.executionUnits.map((unit) => {
-    checkRecord(unit.resultPath);
-    const result = readJson(repo, unit.resultPath, '原功能执行结果');
-    return { files: result.files, commands: unit.acceptanceCommands };
-  });
-}
-
-/** 恢复实施前只容许原交付文件变化，禁止把记录篡改或跨场景依赖失效伪装成返修。 */
-function assertRecoverableLocalBaseline(repo, work) {
-  const ref = work.visual.functionBaselineRef;
-  if (!ref?.path || fileDigest(repo, ref.path).sha256 !== ref.sha256) throw new WorkflowError('旧功能基线身份无效，不能恢复实施');
-  const old = readJson(repo, ref.path, '旧功能基线');
-  assertFunctionDesignRoute(work, old);
-  if (isWorld2D(work)) assertFrozenWorld2DDesign(repo, work, old);
-  if (!['local', 'local-regression'].includes(old.mode) || old.workItemId !== work.workItemId || old.projectId !== work.projectId || old.stack !== work.stack || old.objectId !== work.visual.objectId || (work.visual.functionDependencies ?? []).length) throw new WorkflowError('功能基线或功能依赖已改变，不能恢复实施');
-  const scope = functionScope(repo, old);
-  if (!Array.isArray(scope) || !scope.length || scope.some((item) => !Array.isArray(item.files) || !item.files.length || !Array.isArray(item.commands) || !item.commands.length)) throw new WorkflowError('原功能范围无效，不能恢复实施');
-  const deliveryFiles = new Set(scope.flatMap((item) => item.files));
-  for (const identity of old.files) if (!deliveryFiles.has(identity.path) && fileDigest(repo, identity.path).sha256 !== identity.sha256) throw new WorkflowError(`原功能记录已变化：${identity.path}`);
-  assertEngineeringEvidence(repo, old.work, old.engineeringEvidence);
-}
-
-/** 用当前阶段完整的执行闭环重验原功能范围，保留既有视觉确认。 */
-async function refreshLocalFunctionBaseline(repo, work, old, oldRef, spec) {
-  if (!['local', 'local-regression'].includes(old.mode) || (work.visual.functionDependencies ?? []).length) throw new WorkflowError('本地功能重验不能替换或改变功能依赖');
-  if (!['V4', 'V5'].includes(work.visual.stage) || !['IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) throw new WorkflowError('本地功能重验仅适用于 V4/V5 的实施或验证状态');
-  assertGates(work, ['F0', 'F1', 'F2', 'F3']);
-  const scope = functionScope(repo, old);
-  if (!Array.isArray(scope) || !scope.length || scope.some((item) => !Array.isArray(item.files) || !item.files.length || !Array.isArray(item.commands) || !item.commands.length)) throw new WorkflowError('原功能范围无效，不能重验');
-  const deliveryFiles = new Set(scope.flatMap((item) => item.files));
-  // 只允许交付源码变化；篡改既有执行记录不能通过新回归掩盖。
-  for (const identity of old.files) if (!deliveryFiles.has(identity.path) && fileDigest(repo, identity.path).sha256 !== identity.sha256) throw new WorkflowError(`原功能记录已变化：${identity.path}`);
-  assertEngineeringEvidence(repo, old.work, old.engineeringEvidence);
-  const { pack } = inspectExecution(repo, work, { requireComplete: true });
-  validateEvidence(repo, work, { requireEngineering: true, requireVisual: false, requireAssetImport: false });
-  assertFunctionHostResults(repo, work);
-  const oldFiles = new Set(old.files.map((item) => item.path));
-  const oldTime = statSync(repoPath(repo, oldRef.path).absolute).mtimeMs;
-  const current = pack.executionUnits.map((unit) => ({ unit, result: readJson(repo, unit.resultPath, '当前功能执行结果') }));
-  for (const previous of scope) for (const file of previous.files) {
-    const match = current.find(({ unit, result }) => result.files.includes(file) && previous.commands.every((command) => unit.acceptanceCommands.includes(command)));
-    if (!match) throw new WorkflowError(`新功能回归未覆盖原交付文件及验收命令：${file}`);
-  }
-  for (const { unit, result } of current) {
-    // 新增交付物也必须在最终修改后执行命令，不能用较早的日志冻结新源码。
-    const sourceTime = Math.max(...result.files.map((file) => statSync(repoPath(repo, file).absolute).mtimeMs));
-    for (const path of [unit.resultPath, ...result.commandOutputs.map((output) => output.outputFile)]) {
-      const record = requireFile(repo, path, '新功能执行记录');
-      const recordTime = statSync(repoPath(repo, record).absolute).mtimeMs;
-      if (oldFiles.has(record) || recordTime < oldTime || recordTime < sourceTime) throw new WorkflowError('功能重验需要源码修改及旧基线之后产生的新执行结果与命令输出');
-    }
-  }
-  // 后续返修须将本次新增交付物视作可重验源码，同时继续保留原 V1 命令范围。
-  const nextScope = [...scope];
-  for (const { unit, result } of current) {
-    const addedFiles = result.files.filter((file) => !deliveryFiles.has(file));
-    if (addedFiles.length) nextScope.push({ files: addedFiles, commands: unit.acceptanceCommands });
-    for (const file of addedFiles) deliveryFiles.add(file);
-  }
-  const snapshot = { schemaVersion: VERSION, workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, mode: 'local-regression', functionScope: nextScope, systemCoverageOrigins: functionCoverageOrigins(repo, old), work: structuredClone(work), files: collectFunctionFiles(repo, work), engineeringEvidence: engineeringEvidence(repo, work) };
-  if (work.visual.designRoute) snapshot.designRoute = work.visual.designRoute;
-  if (isWorld3D(work)) {
-    snapshot.world3dBlockoutEvidenceRoot = old.world3dBlockoutEvidenceRoot ?? old.work.evidenceRoot;
-    snapshot.world3dBlockoutRefs = old.world3dBlockoutRefs;
-    snapshot.world3dSnapshotVersion = old.world3dSnapshotVersion;
-  }
-  if (isWorld2D(work)) Object.assign(snapshot, { sceneDesignEvidenceRoot: old.sceneDesignEvidenceRoot, sceneDesignRefs: old.sceneDesignRefs });
-  if (work.workItemType === 'DISPLAY_LAYER') Object.assign(snapshot, { hostId: work.visual.hostId, layerType: work.visual.layerType });
-  const path = `${work.evidenceRoot}/function-baseline-r${work.revision + 1}.json`;
-  if (existsSync(repoPath(repo, path).absolute)) throw new WorkflowError('功能基线文件已存在，拒绝覆盖');
-  await atomicWriteJson(repo, path, snapshot);
-  work.invalidatedRefs ??= [];
-  work.invalidatedRefs.push({ path: oldRef.path, state: 'V1', sha256: oldRef.sha256 });
-  work.visual.functionBaselineRef = fileDigest(repo, path);
-  if (isWorld3D(work)) invalidateWorld3DEvidence(repo, work, work.invalidatedRefs, 'V5');
-  // 运行确认针对旧组合，需重审；目标、布局与资源确认仍可保留。
-  if (work.visual.reviews?.V5?.path) work.invalidatedRefs.push({ path: work.visual.reviews.V5.path, state: 'V5' });
-  if (work.visual.reviews) delete work.visual.reviews.V5;
-  for (const target of work.visual.targets ?? []) {
-    if (target.reviews?.V5?.path) work.invalidatedRefs.push({ path: target.reviews.V5.path, state: 'V5' });
-    if (target.reviews) delete target.reviews.V5;
-  }
-  if (work.visual.integrationEvidenceRef?.path) work.invalidatedRefs.push({ path: work.visual.integrationEvidenceRef.path, state: 'V5' });
-  delete work.visual.integrationEvidenceRef;
-  work.revision += 1;
-  work.transitionHistory ??= [];
-  work.transitionHistory.push({ from: 'function-baseline', to: 'function-revalidated', reason: spec.reason, revision: work.revision });
-  return work.visual.functionBaselineRef;
-}
-
-/** 显式用新通过的功能证据重建基线，保留未受影响的视觉目标与拆解确认。 */
-export async function refreshFunctionBaseline({ repo, workItem, specPath }) {
-  return withWorkLock(repo, workItem, async () => {
-    const work = loadWork(repo, workItem);
-    if (!work.visual || work.visual.stage === 'V1' || !['PROPOSAL', 'REVIEW', 'PASSED', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) throw new WorkflowError('功能重验仅适用于 V2–V5 的未完成工作项');
-    assertProjectReady(repo, work, verifyFoundation);
-    assertNoOpenGrilling(repo, work);
-    const oldRef = work.visual.functionBaselineRef;
-    if (!oldRef?.path || fileDigest(repo, oldRef.path).sha256 !== oldRef.sha256) throw new WorkflowError('旧功能基线身份无效，不能直接重绑');
-    const old = readJson(repo, oldRef.path, '旧功能基线');
-    if (old.mode === 'module-plan') throw new WorkflowError('当前工作项使用 V1 模块方案；行为变化请返回 V1，实现返修请在 V5 重新执行验收');
-    assertFunctionDesignRoute(work, old);
-    if (isWorld2D(work)) assertFrozenWorld2DDesign(repo, work, old);
-    if (old.workItemId !== work.workItemId || old.objectId !== work.visual.objectId || old.projectId !== work.projectId || old.stack !== work.stack) throw new WorkflowError('旧功能基线身份不匹配');
-    if (old.mode === 'dependencies' && !sameFunctionDependencies(repo, old.dependencies, work.visual.functionDependencies)) throw new WorkflowError('当前功能依赖已被直接修改，不能重绑');
-    const spec = readJson(repo, specPath, '功能重验规格');
-    if (spec.visualImpact !== 'none' || typeof spec.reason !== 'string' || !spec.reason.trim()) throw new WorkflowError('功能重验须提供不影响视觉的结论及原因');
-    if (spec.localRegression === true) {
-      if (spec.functionDependencies !== undefined) throw new WorkflowError('本地功能重验不能同时指定功能依赖');
-      const nextRef = await refreshLocalFunctionBaseline(repo, work, old, oldRef, spec);
-      await atomicWriteJson(repo, workItem, work);
-      return response({ status: 'PASS', work, changed: true,
-        metadata: { functionBaselineRef: nextRef, ...progressCleanup(repo, workItem, work) } });
-    }
-    if (!['PROPOSAL', 'REVIEW', 'PASSED'].includes(work.globalState) || !Array.isArray(spec.functionDependencies) || !spec.functionDependencies.length) throw new WorkflowError('功能依赖重验须在静止状态提供新功能依赖');
-    if (old.mode === 'dependencies' && old.dependencies.some((previous) => !spec.functionDependencies.some((dependency) => dependency.caseId === previous.caseId))) throw new WorkflowError('功能重验不能遗漏已冻结的行为范围');
-    const candidate = structuredClone(work);
-    candidate.globalState = 'REVIEW';
-    candidate.visual.stage = 'V1';
-    candidate.visual.functionDependencies = spec.functionDependencies;
-    validateFeatureDependencies(repo, candidate, inspectFunctionSource);
-    const oldTime = statSync(repoPath(repo, oldRef.path).absolute).mtimeMs;
-    const oldFiles = new Set((['local', 'local-regression'].includes(old.mode) ? old.files : (old.sources ?? []).flatMap((source) => source.files ?? [])).map((item) => item.path));
-    let changed = 0;
-    for (const dependency of spec.functionDependencies) {
-      const source = readJson(repo, dependencyPath(repo, dependency.workItemRef.path), '功能来源工作项');
-      const previousIndex = old.mode === 'dependencies' ? old.dependencies.findIndex((item) => item.caseId === dependency.caseId) : -1;
-      const previous = previousIndex >= 0 ? old.dependencies[previousIndex] : null;
-      if (previous && sameFunctionDependency(repo, previous, dependency) && unchangedFunctionSource(repo, source, old.sources[previousIndex])) continue;
-      changed += 1;
-      const { pack } = inspectExecution(repo, source, { requireComplete: true });
-      for (const unit of pack.executionUnits) {
-        const result = readJson(repo, unit.resultPath, '新功能执行结果');
-        // 必须有基线建立后新产生的执行记录及日志，不能重读或触碰旧摘要冒充重验。
-        for (const path of [unit.resultPath, ...result.commandOutputs.map((output) => output.outputFile)]) {
-          const file = requireFile(repo, path, '新功能执行记录');
-          if (oldFiles.has(file) || statSync(repoPath(repo, file).absolute).mtimeMs < oldTime) throw new WorkflowError('功能重验需要旧基线之后产生的新执行结果与命令输出');
-        }
-      }
-      if (previous && sameFunctionDependency(repo, previous, dependency)) throw new WorkflowError('不能仅重新计算旧功能证据摘要，须提供新验证记录');
-      if (previous && sameDependencyPath(repo, previous.workItemRef.path, dependency.workItemRef.path)) {
-        const priorSource = old.sources[previousIndex];
-        const currentSource = source;
-        if (!priorSource || currentSource.revision <= priorSource.revision) throw new WorkflowError('功能来源没有新的已完成验证版本');
-      }
-    }
-    if (!changed) throw new WorkflowError('不能沿用全部旧功能证据冒充新验证记录');
-    const nextRef = await freezeFunctionBaseline(repo, candidate, old);
-    const invalidated = work.invalidatedRefs ??= [];
-    invalidated.push({ path: oldRef.path, state: 'V1', sha256: oldRef.sha256 });
-    for (const name of ['implementationPackageRef', 'evidenceRef', 'planningRef']) {
-      if (work[name]?.path) invalidated.push({ path: work[name].path, state: work.visual.stage });
-      work[name] = null;
-    }
-    // 最终运行确认必须基于重新验证后的组合，目标及布局确认仍可保留。
-    if (work.visual.reviews?.V5?.path) invalidated.push({ path: work.visual.reviews.V5.path, state: 'V5' });
-    if (work.visual.reviews) delete work.visual.reviews.V5;
-    for (const target of work.visual.targets ?? []) {
-      if (target.reviews?.V5?.path) invalidated.push({ path: target.reviews.V5.path, state: 'V5' });
-      if (target.reviews) delete target.reviews.V5;
-    }
-    if (work.visual.integrationEvidenceRef?.path) invalidated.push({ path: work.visual.integrationEvidenceRef.path, state: 'V5' });
-    delete work.visual.integrationEvidenceRef;
-    work.visual.functionDependencies = spec.functionDependencies;
-    work.visual.functionBaselineRef = nextRef;
-    work.evidenceRoot = `${work.evidenceRoot}-function-r${work.revision + 1}`;
-    work.gateStatus.F2 = 'NOT_RUN';
-    work.gateStatus.F3 = 'NOT_RUN';
-    work.globalState = 'PROPOSAL';
-    work.revision += 1;
-    work.transitionHistory ??= [];
-    work.transitionHistory.push({ from: 'function-baseline', to: 'function-revalidated', reason: spec.reason, revision: work.revision });
-    await atomicWriteJson(repo, workItem, work);
-    return response({ status: 'PASS', work, changed: true,
-      metadata: { functionBaselineRef: nextRef, ...progressCleanup(repo, workItem, work) } });
-  });
+  throw new WorkflowError('当前模块需要已确认的 V1 模块方案，请返回 V1');
 }
 
 /** 相邻推进一个视觉阶段，并在阶段变化时作废旧包与执行证据。 */
@@ -830,70 +570,87 @@ export async function advanceVisual(args) {
   return withWorkLock(args.repo, args.workItem, () => advanceVisualLocked(args));
 }
 
-/** 在工作项锁内推进视觉阶段，避免并发推进覆盖引用失效记录。 */
-async function advanceVisualLocked({ repo, workItem, to }) {
+/** 当前阶段全部前置条件通过后才写入下一个阶段，V4 复用 V3 同一证据目录。 */
+async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
   const work = loadWork(repo, workItem);
-  if (['BLOCKED', 'RETURN'].includes(work.globalState)) throw new WorkflowError('BLOCKED/RETURN 未解决前不能推进视觉阶段');
-  if (!work.visual) throw new WorkflowError('当前工作项没有视觉阶段');
-  assertStageReviews(repo, work, work.visual.stage);
-  if (isDesignProposal(work) && work.visual.stage === 'V2') throw new WorkflowError('设计提案在 V2 交付；正式实现须另建具有真实 V1 功能基线的工作项');
+  const from = currentModuleStage(work);
+  if (!from) throw new WorkflowError('当前工作项没有模块阶段');
   requireOneOf(to, VISUAL_STAGES, '--to');
-  const currentIndex = VISUAL_STAGES.indexOf(work.visual.stage);
-  if (currentIndex < 0 || VISUAL_STAGES[currentIndex + 1] !== to) throw new WorkflowError(`视觉阶段必须相邻推进：${work.visual.stage} -> ${to}`);
-  // V1 可仅冻结方案。已经开始实施时必须走完执行闭环，避免换阶段直接丢弃未完成的实施包。
-  if (work.visual.stage === 'V1' && ['IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
-    throw new WorkflowError('V1 已开始实施，请先完成验证并进入 PASSED，再推进 V2');
-  }
+  if (VISUAL_STAGES[VISUAL_STAGES.indexOf(from) + 1] !== to) throw new WorkflowError('模块阶段必须相邻推进 ' + from + ' -> ' + to);
+  if (isDesignProposal(work) && from === 'V2') throw new WorkflowError('设计提案在 V2 交付，不能进入正式实现');
   assertProjectReady(repo, work, verifyFoundation);
+  if (to === 'V4' ? work.globalState !== 'VALIDATING' : !['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+    throw new WorkflowError('当前状态不能推进模块阶段 ' + work.globalState);
+  }
+  if ((decision && to !== 'V2') || (groups && to !== 'V3')) throw new WorkflowError('决定仅用于 V1，分组仅在 V2 冻结');
+  // 优先核对审批所绑定的原始方案，避免用另一工作项的方案驱动装配检查。
+  if (from === 'V2') assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
+  assertTransitionInputs(repo, work, work.globalState, inspectFunctionSource);
   assertNoOpenGrilling(repo, work);
-  const isModule = !isDesignProposal(work);
+  assertGates(work, transitionGates('PROPOSAL'));
   moduleStage(repo, work, { enteringV2: to === 'V2', confirmingV2: to === 'V3' });
-  // 从 V1 到 V3 都可能在送审后撤回质量门，须在冻结任何文件或归档前重新检查。
-  if (work.visual.stage !== 'V4') assertGates(work, transitionGates('PROPOSAL'));
-  let functionBaselineRef;
-  if (to === 'V2' && isModule) {
-    if (work.globalState === 'PASSED') {
-      inspectExecution(repo, work, { requireComplete: true });
-      assertReadyToPass(repo, work);
-    }
-    freezeGameGrilling(repo, work);
-    functionBaselineRef = await freezeModulePlan(repo, work, fileDigest);
-  }
-  if (work.visual.stage === 'V3') assertVisualReview(repo, work, 'V3');
-  if (work.visual.stage === 'V4') {
-    if (work.globalState !== 'PASSED') throw new WorkflowError('V4 正式资源验收需通过当前实现与导入验证');
-    assertGates(work, ['F0', 'F1', 'F2', 'F3']);
-    // V4 的执行证据可能在 PASSED 后失效，阶段推进前必须重新核对。
-    inspectExecution(repo, work, { requireComplete: true });
-    assertVisualReview(repo, work, 'V4');
-    if (isWorld3D(work)) withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V4'] }, () => {});
-  }
   const previousState = work.globalState;
+  let batches;
+  if (to === 'V2' && !isDesignProposal(work)) {
+    assertStageReviews(repo, work, 'V1');
+    if (decision) work.modulePlanDecisionRef = fileDigest(repo, decision);
+    assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
+    if (work.visual) {
+      freezeGameGrilling(repo, work);
+      work.visual.functionBaselineRef = await freezeModulePlan(repo, work, fileDigest);
+    } else modulePlan(repo, work);
+  } else if (to === 'V3') {
+    if (groups) work.productionGroupsRef = fileDigest(repo, groups);
+    ({ batches } = readProduction(repo, work, { producing: true }));
+  } else if (to === 'V4') {
+    assertFunctionBaseline(repo, work);
+    inspectExecution(repo, work, { requireComplete: true });
+    assertFunctionHostResults(repo, work);
+    assertReadyToPass(repo, work);
+    if (isWorld3D(work)) await captureWorld3DFileSnapshots(repo, work);
+    await freezeModuleRuntime(repo, work, collectFunctionFiles(repo, work), fileDigest);
+  }
   const archivePath = await archiveModuleVisual(repo, work, to, fileDigest);
-  if (work.implementationPackageRef?.path) (work.invalidatedRefs ??= []).push({ path: work.implementationPackageRef.path, state: work.visual.stage });
-  if (work.evidenceRef?.path) (work.invalidatedRefs ??= []).push({ path: work.evidenceRef.path, state: work.visual.stage });
-  if (work.planningRef?.path) (work.invalidatedRefs ??= []).push({ path: work.planningRef.path, state: work.visual.stage });
-  work.visual.stage = to;
-  if (functionBaselineRef) work.visual.functionBaselineRef = functionBaselineRef;
-  work.implementationPackageRef = null;
-  work.evidenceRef = null;
-  work.planningRef = null;
-  // HUD 局部返工沿用已核验的世界模型，当前界面仍需自己的资源与组合验收。
-  work.assetReviewRef = to === 'V5' || isWorldHudReturn(work) ? work.assetReviewRef : null;
-  if (['V2', 'V4', 'V5'].includes(to)) {
-    // V4 与 V5 各自有独立执行闭环，切换时不复用前一阶段的 execution-state。
-    work.evidenceRoot = `${work.evidenceRoot}-${to}-r${work.revision + 1}`;
+  if (work.visual) work.visual.stage = to;
+  else work.moduleStage = to;
+  if (to !== 'V4') {
+    work.evidenceRoot = work.evidenceRoot + '-' + to + '-r' + (work.revision + 1);
     work.globalState = 'PROPOSAL';
-    work.gateStatus.F2 = 'NOT_RUN';
-    work.gateStatus.F3 = 'NOT_RUN';
+    work.gateStatus.F2 = work.gateStatus.F3 = 'NOT_RUN';
   }
   work.revision += 1;
-  work.transitionHistory ??= [];
-  work.transitionHistory.push({ from: `${previousState}/${VISUAL_STAGES[currentIndex]}`, to: `${work.globalState}/${to}`, revision: work.revision });
+  (work.transitionHistory ??= []).push({ from: previousState + '/' + from, to: work.globalState + '/' + to, revision: work.revision });
+  validateWork(work, { repo });
   await atomicWriteJson(repo, workItem, work);
-  const archivedStage = VISUAL_STAGES[currentIndex];
-  return response({ status: 'PASS', work, changed: true, metadata: { archivedStage, archivePath,
-    ...progressCleanup(repo, workItem, work, archivedStage) } });
+  return response({ repo, status: 'PASS', work, changed: true, metadata: { archivedStage: from, archivePath, ...(batches && { batches }),
+    ...progressCleanup(repo, workItem, work, from) } });
+}
+
+/** 所有工作项都能在实际修改前预览依赖。读取已有清单，既不写入锁也不推进阶段。 */
+export function assessChange({ repo, workItem, spec }) {
+  const work = loadWork(repo, workItem);
+  const plan = readJson(repo, spec, '修改计划');
+  // 刚退到 V2 时新分组还未交接，仍能从原清单追查受影响的邻组和消费者。
+  const previous = work.moduleRevision?.previousGroupsRef;
+  const data = work.productionGroupsRef ? readProduction(repo, work).data
+    : previous ? readJson(repo, productionIdentity(repo, previous, '修改前生产分组')) : undefined;
+  const impact = buildChangeScope(repo, workItem, work, plan, data);
+  const next = ['核对关联组、使用方和未登记依赖，区分同步修改与保持复验，写清判断依据。'];
+  if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入和适配是否需要调整。');
+  next.push(currentModuleStage(work) === 'V4' && work.globalState === 'VALIDATING'
+    ? '在同一计划填入 assessment 后执行 revise-module，联动范围扩大先重算。'
+    : '把评估结论写入当前任务约定或 systemCoverage.impact，再实施修改。');
+  return response({ repo, work, status: 'PASS', metadata: { impact }, next });
+}
+
+/** 意见按组登记，不允许用局部修订替换已批准的业务范围。 */
+export async function reviseModule({ repo, workItem, spec }) {
+  return withWorkLock(repo, workItem, async () => {
+    const work = loadWork(repo, workItem);
+    assertLevelRelease(repo, work);
+    const impact = await reviseModuleLocked(repo, workItem, work, readJson(repo, spec, '修订计划'));
+    return response({ repo, work, changed: true, status: 'PASS', metadata: { impact } });
+  });
 }
 /** status 与 check 共用只读诊断，不执行工作命令也不改 JSON。 */
 export function inspect({ repo, workItem, check = false }) {

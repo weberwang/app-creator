@@ -123,7 +123,7 @@ for (const stack of STACKS) {
     const routeRows = [...routes.matchAll(/^\| (3D 世界场景|2D 世界场景|UI[^|]*) \|(.+)$/gm)];
     assert.equal(routeRows.length, 3, '3D、2D 与 UI 均须有独立的可安装分流');
     // 只检查各路线的关键区别，其他工作流约束继续由原有章节和合同承载。
-    assert.match(routeRows[0][2], /V1.*默认直接制作正式场景.*按空间风险选择灰模或关键组件验证.*V2.*确认/);
+    assert.match(routeRows[0][2], /V1.*默认直接制作正式场景.*按空间风险选择灰模或关键组件验证.*V2.*按组/);
     // 空间验证范围随实际风险变化，不能从模型首件的生产风险推断。
     assert.match(routes, /低风险 `low`.*省去灰模与灰模运行记录/);
     assert.match(routes, /中风险 `medium`.*局部灰模.*关键组件.*componentCheckRef/);
@@ -132,15 +132,18 @@ for (const stack of STACKS) {
     assert.match(routeRows[2][2], /不增加世界场景灰模步骤/);
     const handoff = extractMarkdownSection(exploration, 'production-handoff');
     // 分开核对正式方向、首件验证和整批验收，首件只约束高风险批次。
-    assert.match(handoff, /V1 确认模块方案.*V2 基于全局方向确认本批空间和状态设计/);
+    assert.match(handoff, /V1 确认模块方案.*V2 基于全局方向按组组织本批空间和状态设计/);
     const firstArticle = handoff.match(/^\| 首件验证 \|(.+)$/m)?.[1] ?? '';
     assert.match(firstArticle, /高风险批次.*目标镜头.*通过后再补齐依赖批次/);
     assert.match(handoff, /三维低风险批次正常生产和导入/);
     const batch = handoff.match(/^\| 分批制作与导入 \|(.+)$/m)?.[1] ?? '';
-    assert.match(batch, /V4 完成时[\s\S]*本批模型[\s\S]*证据/);
+    assert.match(batch, /V2 完成时[\s\S]*本批模型[\s\S]*证据/);
     const tooling = extractMarkdownSection(exploration, 'tooling-boundary');
-    assert.match(tooling, /world-3d 无图场景合同.*仅游戏世界 SCENE 可选择.*人工空间／方向确认.*替代图片目标/);
-    assert.match(tooling, /缺少适用表达[\s\S]*受阻阶段/);
+    // 三维世界按空间风险验证，UI 仅在需要还原时拆解，用户在 V4 检查组合结果。
+    assert.match(tooling, /world-3d 无图场景合同.*仅适用于游戏世界 .?SCENE.*V1 确认空间方案.*空间风险/);
+    assert.match(tooling, /V2 按组交接.*HUD.*V3 验证引擎.*二维和 UI 原生结构可直接复用.*V4.*用户检查/);
+    assert.match(tooling, /人工回执仅用于用户明确要求.*不是正式模块 V2 生产分组的前置/);
+    assert.match(tooling, /缺少.*能力.*受阻范围.*继续不受影响的工作/);
     // 声明的按需参考丢失必须报错，不能悄悄退回源仓库或当作可选检查跳过。
     for (const rule of RULES) {
       const missing = resolve(root, rule.path);

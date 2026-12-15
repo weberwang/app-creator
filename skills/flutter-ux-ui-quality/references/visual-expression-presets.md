@@ -93,7 +93,7 @@ Confirmed business scope, necessary functions, states, and interactions remain c
 
 正式冻结使用公共控制器的用户选稿记录及真实 Figma 节点和冻结预览；文字方向、预设和成本说明不是独立冻结门。正式实现须验证相关 V1 功能，仅设计提案不强制先建工程。既有有效方向的局部增量可复用。
 
-建立或替换公共基线时，复用一次真实效果图选择消息及其适用范围，并在忠实重建后关联节点转换引用；原图确认并授权忠实重建后，结构核对即可继续 V3，不新增相同目标的 Figma 预览选稿。仅记录实际涉及的决定：
+建立或替换公共基线时，复用一次真实效果图选择消息及其适用范围，并在忠实重建后关联节点转换引用；原图确认并授权忠实重建后，结构核对即可继续 V2，不新增相同目标的 Figma 预览选稿。仅记录实际涉及的决定：
 
 1. Selected global direction.
 2. Accept or reject the direction's visual signature and implementation-cost commitment.

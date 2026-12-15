@@ -49,7 +49,7 @@ function validateNode(node, nodes, rootId, externalParent) {
   if (reference.id === node.id) throw new WorkflowError('节点不能引用自身定位');
 }
 
-/** 读取 V3 已确认的正式布局规格，检查身份、坐标和所有节点关系。 */
+/** 读取 V2 已确认的正式布局规格，检查身份、坐标和所有节点关系。 */
 export function validateRobloxLayout(repo, work, doc) {
   const { doc: layout } = jsonIdentity(repo, doc.layoutSpecRef, 'Roblox 布局规格', work.evidenceRoot);
   if (layout.schemaVersion !== 'roblox-layout/1.0') throw new WorkflowError('Roblox 布局规格版本无效');

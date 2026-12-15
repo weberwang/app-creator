@@ -48,9 +48,9 @@ function annotationManifest(targetSha) {
     schema_version: "1.5",
     workItemId: "work-item-1",
     candidateVersion: "candidate-1",
-    visualStageModel: 'function-first-v1', visualStage: "V4",
-    visualStageState: "v3-production-planning-complete",
-    effect_image_reconstruction: { applicability: "effect-image", lifecycle: "v3-ready" },
+    visualStageModel: 'module-four-phase-v1', visualStage: "ASSETS",
+    visualStageState: "layout-ready",
+    effect_image_reconstruction: { applicability: "effect-image", lifecycle: "layout-ready" },
     visual_baseline: { id: "fixture-baseline", version: "1.0" },
     reference_target: { candidate_id: "candidate-1", original_file: "reference.png", target_sha256: targetSha, frozen_at: "2026-08-15T00:00:00Z", status: "reference-target-frozen", scene_ids: ["main"], state_ids: ["default"] },
     coverage_audit: {

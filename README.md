@@ -2,7 +2,7 @@
 
 App 制作工坊是 Codex 插件，覆盖从立项、产品定义、架构和功能实现到整体验收、接入平台的八阶段工作流。插件内置统一入口、十个技术栈、流程控制器和工坊审阅卡片。
 
-你可以用自然语言描述想做的游戏、应用或服务器，由统一入口组织产品、架构、玩法、视觉、资源和测试。可见对象共用 V1–V5，各技术栈沿用自身工程规则。Node.js 无界面服务器使用非视觉模块和集成流程。
+你可以用自然语言描述想做的游戏、应用或服务器。正式模块统一执行 V1–V4，用户在 V1 确认方案，在 V4 体验结果并定稿。中间由 AI 按组完成设计、生产、实现和验证。各技术栈沿用自己的工程检查和操作授权。
 
 ## 本地安装 Codex 插件
 
@@ -72,7 +72,7 @@ node .agents/plugins/app-creator-workflow/init-project-agents.mjs --project 'D:\
 
 在源码根目录运行 `npm ci` 和 `npm run build:orca-plugin`。在 Orca 1.4.291 或更新版本打开「设置 → 插件 → 开发目录」，添加 `.agents/orca-plugins/app-creator-workshop/plugin` 并批准权限。也可以运行 `orca plugin dev load .agents/orca-plugins/app-creator-workshop/plugin` 登记目录后，在插件设置中批准。插件名为「App 制作工坊」，右侧有同名面板。
 
-原生面板读取当前本机工作区。点击阶段节点可查看审阅记录、设计稿和其他结果输出，模块可切换 V1–V5。聊天审阅使用 Orca「设置 → MCP 服务器」的插件来源 `app-creator-workshop-orca`。在启用该服务的目标工作区新建 Orca Codex 聊天，并发送「打开当前项目的工作流」。右侧工坊可查看审阅、提交决定或预览并确认重置。原生服务可独立运行，审阅决定通知发起审阅的 Orca 聊天。[Orca 聊天审阅](skills/app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)
+原生面板读取当前本机工作区。点击阶段节点可查看审阅记录、设计稿和其他结果输出，模块可切换 V1–V4。聊天审阅使用 Orca「设置 → MCP 服务器」的插件来源 `app-creator-workshop-orca`。在启用该服务的目标工作区新建 Orca Codex 聊天，并发送「打开当前项目的工作流」。右侧工坊可查看审阅、提交决定或预览并确认重置。原生服务可独立运行，审阅决定通知发起审阅的 Orca 聊天。[Orca 聊天审阅](skills/app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)
 
 构建产物包含原生 `plugin` 目录及同级 `runtime`。原生清单所用的运行时路径绑定本次构建位置。更新时先在 Orca 中移除原开发目录，释放目录监听，再重新构建和登记。移动仓库或换机器后，在目标位置执行同样的步骤。聊天 MCP 服务结束后，在新会话重新发起审阅，右侧面板会读取新会话的卡片。
 
@@ -179,30 +179,37 @@ Node.js 服务器沿用公共控制器与质量门，通过 MODULE 实现业务�
 | 阶段 | 主要成果 |
 | --- | --- |
 | V1 确认模块方案 | 详细设计模块，明确业务规则、流程、状态和验收条件。优先复用现有实体、归入现有实体的字段或按需计算，确需独立建模才新增实体。用一张 [Codex 审阅卡片](skills/app-creator-workflow/references/module-entity-review.md)按标签展示全部已登记实体，分别确认后再提交模块最终确认。没有需登记的实体时留空并说明原因 |
-| V2 制作并确认模块稿 | 沿用第 4 阶段全局视觉方向，展示 V1 确认的当前模块全部适用要素、状态、步骤、转换和进度，供 V3 拆解交接 |
-| V3 拆解与布局 | 拆解 V2 确认的同一稿件。3D 交接模型与材质接口，图片／UI 保留适用拆解与布局确认，Figma 提取原生结构 |
-| V4 实施准备 | 准备资源、共享组件、接口和测试数据，按风险开展首件或技术验证 |
-| V5 完整实现与验收 | 接入实际宿主，完成本轮全部功能及体验整合，验证状态、进度、正常与异常路径并完成人工视觉验收 |
+| V2 设计与生产 | 按依赖分组，优先复用现有组件、配置及资源。按需设计局部或代表稿，完成布局、资源接入和工程搭建 |
+| V3 实现与验证 | 完成真实业务与交互，覆盖每个状态、转换和关键异常，自动修复并复验 |
+| V4 审阅与定稿 | 提供体验入口、功能清单与验证记录，收集意见并只修改受影响的组，由用户确认当前结果 |
+
+任何修改都先[评估影响范围](skills/app-workflow-control/references/change-impact.md)。AI 区分直接修改、需要同步修改和只需复验的部分。显示层逐项检查布局、尺寸、位置、输入和适配，沿用现有确认节点。
+
+例如五步表单共用导航、进度条和底栏。第二步的错误提示变长，先检查换行、容器高度与按钮位置。若局部滚动能承接变化，只改第二步并复验外框。若底栏必须增高，再把调整传到其他使用底栏的步骤。无界面的标准 MODULE 按逻辑、数据和服务分组，不要求设计图。参见[阶段 5 四阶段命令与证据](skills/app-workflow-control/references/version-visual-gate.md#视觉工作项字段)。
+
+由数据生成的列表、背包网格、队伍栏等 UI 或 HUD 共用[数据容器与条目模板](skills/app-workflow-control/references/ui-data-input.md)，记录增删或重排时无需重新拆解。交互优先遵循目标平台惯例，手机用触摸和手势，桌面用键鼠，主机和电视按手柄或遥控器设计焦点导航。V3 在实际组合中检查数据更新、滚动和输入冲突，V4 集中验收。
 
 大场景按需要用静态布局、3D 灰模视角或设计图描述不同区域与状态，共享同一正式场景和资源。新项目先确定关键功能与结构，减少正式生产随空间变化反复返工。
 
-关卡制作在 V1 确定玩家路径、装配来源和可复用部件。V3 优先按已冻结的装配方案决定素材与预制件的复用、制作和接入，再从 V2 核对外观与必要状态。首关在正式入口验证，再用实际部件组合或配置变化复验复用，后续关卡按差异补资源。[关卡装配与素材交接](skills/app-domain-toolkit/references/level-assembly.md)
+游戏的 UI、常驻 HUD 和游戏世界分组制作。V2 主动设计[操作手感与表现反馈](skills/app-workflow-control/references/version-visual-gate.md#game-feedback)，每个关键事件登记一次。V3 在正式玩法里调试响应、节奏和反馈强度，V4 集中试玩确认。
 
-初期广告按已规划点位调用统一接口并返回模拟成功；规划了真实广告的后续版本，再按目标平台接入 SDK。V3 完成模型或界面交接后，3D 世界按[风险决定 V4 首件验证](skills/app-workflow-control/references/world3d-scenes.md#model-sample-reuse)，其他路线按[代表性接入验证](skills/app-asset-workflow/SKILL.md#代表性接入与分批协作)选择适用工作。V5 完成模块组合、回归和用户人工视觉验收。
+多关卡游戏在 V1 确定玩家路径和[关卡装配方式](skills/app-domain-toolkit/references/level-assembly.md)。V2、V3 先只做第一关和必要的共用机制。一关可跨场景，首关所有必要场景均通过 V4 人工验收并归档后才开始制作后续关卡。独立场景按需走 V1–V4，沿用原机制、组件及资源的扩关按数据批次交付。配置或生成类关卡优先直接编辑数据，空间摆放优先复用引擎和已有工具。确需扩展或自研编辑器时，验证保存、重开和正式加载。参见[关卡批次与编辑器选型](skills/app-workflow-control/references/level-batches.md)。
+
+初期广告按已规划点位调用统一接口并返回模拟成功。后续真实广告按目标平台接入 SDK。3D 世界按[风险选择首件](skills/app-workflow-control/references/world3d-scenes.md#model-sample-reuse)，其他路线按[代表性接入验证](skills/app-asset-workflow/SKILL.md#代表性接入与分批协作)准备。V3 验证正式组合，V4 由用户确认实际效果。
 
 大场景、长游戏流程和复杂 App 流程按[多状态与多步骤的分批生产](skills/app-domain-toolkit/references/incremental-production.md)明确整体骨架、关键状态与依赖，再按连续可玩／可操作路径分批实施；同一正式场景／页面可持续增量生产，每批核对受影响的邻区／页面连接与已有内容组合。游戏按风险复用后期状态复现、运行断言及持续运行检查，并在既有试玩中跟进跨批节奏和重复负担。本批完成仅代表该批范围，整体交付还须核对必要路径和当前正式组合。
 
 3D 世界沿[同一条可玩路径](skills/app-domain-toolkit/references/incremental-production.md#world-3d-playable-path)交接空间方案、适用的灰模和资源首件及正式组合，按风险验证并分批复查受影响的邻区连接。
 
-V2 的图片目标覆盖本轮所有二维元素及适用必要状态，一张无法清楚容纳时拆分多张并沿用共享来源。3D 空间通过空间规格及相机路径表达，按需提供机位预览。V3 按已确认空间拆分模型，区分可复用资产、本栈原生资产和新制外部网格。新制外部网格沿用用户已选的 Meshy 生成或 Blender MCP 直接建模路线，尚未选择时说明选项与推荐并取得答复；V4 制作前回读当前资产的决定。两条路线都在多视图之后按主体拆出可单独制作的部件，用[主体拆解卡](skills/app-workflow-control/references/stage5-review-cards.md#model-breakdown)展示编号图、分件清单、装配关系和原始视图。用户确认后才按清单制作并回装。选择 Meshy 时，直接生成符合游戏预算的无贴图低模，由 Blender 整理拓扑、展开 UV 并回读运行时网格。需要贴图的资产默认在本地制作 PBR 材质和切线空间法线图，也可在确认 Blender 低模与 UV 后选用 Meshy 重贴图生成 PBR。三步各用一张[工坊审阅卡](skills/app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)，确认当前输出后再继续。其他模型来源按贴图路线确定工具。建模路线需变更时由用户决定并更新 V3。[网格检查与修整](skills/app-3d-modeling/SKILL.md#meshy-生成与优化) · [贴图制作路线](skills/app-3d-texturing/SKILL.md#贴图制作路线) · [3D 设计与模型交接](skills/app-workflow-control/references/world3d-scenes.md#world-camera-designs) · [建模参考图](skills/app-3d-modeling/SKILL.md#建模参考图)
+三维场景以空间规格、实际机位和关卡配置为依据。外部网格沿用已选建模路线，按组交接模型、UV 和材质。按需提供[模型参考与结构说明](skills/app-3d-modeling/SKILL.md#建模参考图)。付费、外部写入或其他受保护动作仍须单独授权。
 
 跨设计稿出现的相同元素按[共享设计来源](skills/app-asset-workflow/references/asset-provenance.md#shared-design-elements)沿用同一有效设计与固定空间关系，视角及已定义状态可以变化；改版时核对受影响稿件、资源和消费者，复用现有确认与回归，不逐稿重新设计或增加逐元素审批。
 
-第 4 阶段用全局视觉设计稿建立并冻结共同视觉基线，App 多页面可用代表页表达。游戏和有界面的非游戏 App 在全局视觉出稿前打开[风格与配色审阅卡片](skills/app-workflow-control/references/stage4-style-review.md)，查看推荐、理由和本地预设，确认采用的风格与配色。V1 数据实体审阅有修改时返回调整方案并重新审阅。V2 依据 V1 方案、数据实体和全局基线登记文字设计方案和草图。有多个可见状态的显示对象用标签逐项审阅，单状态直接做出稿检查。正式稿制作后另行送审。详见[草图与多状态审阅](skills/app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)及[多页面推进顺序](skills/app-domain-toolkit/references/incremental-production.md#多页面推进顺序)。
+第 4 阶段用全局视觉设计稿建立并冻结共同视觉基线，App 多页面可用代表页表达。游戏和有界面的非游戏 App 在全局视觉出稿前打开[风格与配色审阅卡片](skills/app-workflow-control/references/stage4-style-review.md)，查看推荐、理由和本地预设，确认采用的风格与配色。V2 按[多状态复用规则](skills/app-creator-workflow/references/workflow.md#state-design-reuse)进行设计，沿用冻结风格，按[多页面推进顺序](skills/app-domain-toolkit/references/incremental-production.md#多页面推进顺序)组织依赖。
 
-跨场景功能先验证跳转、参数、状态与返回等行为，再支持相关对象的视觉工作；不要求目的地先完成 V5。导航共享机制、常驻框架、主页内容和瞬态显示层按实际职责划分，最终在正式组合中重跑完整路径。详见[功能范围与跨对象依赖](skills/app-workflow-control/references/function-dependencies.md)。
+跨场景功能先验证跳转、参数、状态与返回等行为，再支持相关对象的视觉工作；不要求目的地先完成 V3。导航共享机制、常驻框架、主页内容和瞬态显示层按实际职责划分，最终在正式组合中重跑完整路径。详见[功能范围与跨对象依赖](skills/app-workflow-control/references/function-dependencies.md)。
 
-正式 2D 静态单图在 V3 按素材及状态选择制作方式。规则几何与精确边缘用 SVG 重绘，复杂插画、纹理和光影用生图工具。项目已明确冻结统一路线时沿用该决定，V4 按确认稿和逐素材计划制作。[正式单图选型](skills/app-domain-toolkit/references/svg-single-image-reconstruction.md)
+正式 2D 静态单图在 V2 按素材及状态选择制作方式。规则几何与精确边缘用 SVG 重绘，复杂插画、纹理和光影用生图工具。项目已明确冻结统一路线时沿用该决定，V2 按确认稿和逐素材计划制作。[正式单图选型](skills/app-domain-toolkit/references/svg-single-image-reconstruction.md)
 
 后续增量可复用同项目、技术栈及对象中仍有效的视觉确认，仅重做受影响的部分。功能代码变化时按实际范围回归，未变化的共享来源继续复用；数组重排和安全的等价路径不会要求改写合同证据。详见[完整工作流](skills/app-creator-workflow/references/workflow.md)。
 

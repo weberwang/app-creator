@@ -97,6 +97,7 @@
   window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled }) {
     const panel = document.createElement('section');
     panel.hidden = true;
+    panel.className = 'workshop-review-panel';
     panel.setAttribute('aria-label', '审阅卡');
     const back = document.createElement('button');
     back.type = 'button';
@@ -107,6 +108,34 @@
     let active;
     let initialized = false;
     const drafts = new Map();
+    const navigation = window.workshopReviewShell?.navigation(back, resetDraft);
+    let nextContext;
+
+    /** 草稿重置只重建已打开的同一版沙箱，不触发开卡、重新送审或任何写入。 */
+    function resetDraft() {
+      const current = active;
+      if (!current || !initialized || !current.editing || current.busy || current.submitted || current.delivered
+        || current.reconnecting || current.wrote || !current.frame.srcdoc) {
+        throw new Error('当前卡片已更新，请返回阶段详情核对。');
+      }
+      const { frame, snapshot, entryId, reopen, context } = current;
+      mountFrame({ html: frame.srcdoc, snapshot, localRpc: current.localRpc }, entryId, reopen, context);
+      frame.remove();
+    }
+
+    /** 每次新稿或确认清空后都创建独立窗口，旧窗口消息无法作用于新稿。 */
+    function mountFrame({ html, snapshot, localRpc }, entryId, reopen, context) {
+      const frame = document.createElement('iframe');
+      frame.title = '工坊审阅卡';
+      frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
+      active = { snapshot, initial: snapshot, frame, entryId, reopen, context, localRpc };
+      initialized = false;
+      frame.srcdoc = html;
+      panel.append(frame);
+      root.hidden = true;
+      panel.hidden = false;
+      navigation?.show(context);
+    }
 
     /** 仅重试打开原卡的只读请求。切换阶段后取消本次重试，不重放提交或交接。 */
     async function connect(open, status, current) {
@@ -132,12 +161,21 @@
       const previous = current.snapshot;
       if (current.submitted || !next?.token || !next.editorSession || !previous.reconnectKey
         || previous.reconnectKey !== next.reconnectKey || previous.reviewVersion !== next.reviewVersion
-        || next.finalizedAt || ['APPROVED', 'REJECTED'].includes(next.decision)) return false;
+        || !window.workshopReviewShell?.editable(next)) return false;
       current.snapshot = next;
       // 保留子窗口及其表单，只通知它切换至服务端刚核对的凭据。
       current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-reconnected',
         params: { editorSession: next.editorSession, token: next.token, reviewVersion: next.reviewVersion } }, '*');
       return true;
+    }
+
+    /** 同一编辑器也可能已发布新稿，不能只凭会话编号沿用草稿或已失效的按钮。 */
+    function canResume(draft, snapshot) {
+      if (!window.workshopReviewShell?.editable(snapshot)
+        || draft.snapshot.reviewVersion !== snapshot.reviewVersion
+        || draft.snapshot.reconnectKey !== snapshot.reconnectKey) return false;
+      if (draft.snapshot.editorSession === snapshot.editorSession && draft.snapshot.token === snapshot.token) return true;
+      return restoreReview(draft, snapshot);
     }
 
     /** 并发读取和自动重连共用一次恢复。旧请求返回时不得覆盖已经切换的卡片。 */
@@ -150,9 +188,17 @@
       return current.reconnecting;
     }
 
+    /** 总览不会展开扫描所有模块。按需打开的记录先核对工作项轮次，重进时还要核对服务端稿件。 */
+    function moduleScope(item) {
+      if (item?.stageId !== 'scene-production' || !item.projectId || !item.path || !item.reviewRound
+        || item.staleStageIds?.length || ['PASSED', 'COMPLETE'].includes(item.state)) return;
+      return JSON.stringify([item.projectId, item.path, item.reviewRound, item.visualStage]);
+    }
+
     /** 仅暂存待审材料的原窗口，附件留在沙箱内。限制重型预览的数量，避免占用整项目内存。 */
     function retainDraft(current) {
-      if (!current.entryId || !initialized || current.submitted || current.delivered) return false;
+      if (!current.entryId || !initialized || current.submitted || current.delivered
+        || !window.workshopReviewShell?.editable(current.snapshot)) return false;
       // 缓存草稿时停止仍在后台播放的音视频。
       current.frame.contentWindow?.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-hidden' }, '*');
       current.frame.hidden = true;
@@ -176,12 +222,14 @@
         back.textContent = refresh ? '正在提交，完成后返回阶段详情' : '提交完成后可切换阶段';
         return false;
       }
+      const origin = active.context?.origin;
       if (!retainDraft(active)) active.frame.remove();
+      navigation?.hide();
       active = undefined;
       initialized = false;
       panel.hidden = true;
       root.hidden = false;
-      if (refresh) onClose?.();
+      if (refresh) onClose?.(origin);
       return true;
     }
 
@@ -192,7 +240,8 @@
       if (active !== current) return;
       window.clearTimeout?.(current.timer);
       current.busy = false;
-      back.textContent = '返回阶段详情';
+      navigation?.setBusy(false);
+      back.textContent = navigation?.label || '返回阶段详情';
       if (success && current.closeRequested) close();
       current.closeRequested = false;
     }
@@ -209,6 +258,7 @@
         if (args.editorId && [current.initial.editorSession, original.editorSession].includes(args.editorId)) {
           args.editorId = current.snapshot.editorSession;
         }
+        if (current.localRpc) return current.localRpc('tools/call', { name: params?.name, arguments: args });
         return rawRequest('tools/call', { name: 'call_workshop_inline_review', arguments: {
           editorId: current.snapshot.editorSession, name: params?.name, arguments: args,
         } });
@@ -230,6 +280,8 @@
       if (!current || event.source !== current.frame.contentWindow || event.data?.jsonrpc !== '2.0') return;
       const { id, method, params } = event.data;
       if (method === 'ui/notifications/workshop-editing') {
+        if (!window.workshopReviewShell?.editable(current.snapshot)) return;
+        if (initialized && !current.submitted && !current.wrote) navigation?.draft(true);
         current.editing = true;
         current.delivered = false;
         return;
@@ -237,6 +289,11 @@
       if (method === 'ui/notifications/initialized') {
         if (!initialized) {
           initialized = true;
+          // 本机宿主没有聊天客户端采集的编辑事件，待审期间直接提供清空入口。
+          if (current.localRpc && window.workshopReviewShell?.editable(current.snapshot)) {
+            current.editing = true;
+            navigation?.draft(true);
+          }
           current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
             params: { structuredContent: current.snapshot } }, '*');
           onSettled?.();
@@ -247,30 +304,39 @@
       const submitting = method === 'tools/call' && typeof params?.name === 'string' && (params.name.startsWith('submit_')
         || params.name === 'read_stage5_submission' || params.name === 'prepare_workshop_continuation');
       const sending = method === 'workshop/deliver' || method === 'ui/message';
+      if (method === 'tools/call' && !window.workshopReviewShell?.readOnly(params?.name)) {
+        current.wrote = true;
+        navigation?.draft(false);
+      }
       if (submitting || sending) {
         window.clearTimeout?.(current.timer);
         current.busy = true;
+        navigation?.setBusy(true);
+        // 写入即使超时也可能已经落盘。此后不可依据开卡时的快照清空或重建。
+        current.wrote = true;
+        navigation?.draft(false);
         current.delivered = false;
         current.editing = true;
       }
       try {
         let result;
         if (method === 'ui/initialize') {
-          result = { protocolVersion: '2026-01-26', hostCapabilities: { workshopDelivery: true }, hostInfo: { name: 'Codex', version: '1.0' } };
+          result = { protocolVersion: '2026-01-26', hostCapabilities: current.localRpc ? {} : { workshopDelivery: true },
+            hostInfo: { name: current.localRpc ? 'App 制作工坊' : 'Codex', version: '1.0' } };
         } else if (method === 'tools/call') {
           if (['begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery',
             'reconcile_workshop_continuation_delivery'].includes(params?.name)) {
             throw new Error('卡内续作由工坊统一发送');
           }
           result = await requestFor(current, method, params);
-        } else if (method === 'workshop/deliver') {
+        } else if (method === 'workshop/deliver' && !current.localRpc) {
           // 先收到完整消息，再由父卡持有发送凭据直到结算，不依赖子卡继续应答。
           result = await window.workshopCardClient.deliver(requestFor.bind(null, current), params);
         } else if (method === 'ui/open-link') {
           if (typeof params?.url !== 'string' || !publicReference(params.url)) throw new Error('只能打开公开参考链接');
           result = await rawRequest(method, params);
         } else if (method === 'ui/message') {
-          result = await rawRequest(method, params);
+          result = await (current.localRpc || rawRequest)(method, params);
         } else throw new Error('当前操作不可用');
         if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id, result }, '*');
         if (sending) {
@@ -301,6 +367,10 @@
 
     return {
       connect,
+      /** 导航归属来自父页，未成功开卡时不会影响当前视图。 */
+      prepare(context, owner) {
+        nextContext = owner ? { ...context, moduleScope: moduleScope(owner) } : context;
+      },
       /** 原窗口仍在时保留表单，重建视图时从本页恢复上次待审项。 */
       async reconnect(focus, open, busy) {
         const current = active;
@@ -330,42 +400,42 @@
       /** 卡片可见性和是否允许自动刷新分别判断。 */
       get active() { return Boolean(active); },
       /** 刷新后只保留同一工坊仍可操作的送审版本。 */
-      prune(entries) {
+      prune(entries, workItems = []) {
         const ids = new Set(entries.filter((row) => row.decision === 'PENDING' && row.openable).map((row) => row.id));
-        for (const id of drafts.keys()) if (!ids.has(id)) discardDraft(id);
+        for (const [id, draft] of drafts) {
+          const scope = draft.context?.moduleScope;
+          if (scope ? !workItems.some((item) => moduleScope(item) === scope) : !ids.has(id)) discardDraft(id);
+        }
       },
       /** 阶段切换自身会加载新详情，避免再次刷新旧阶段覆盖导航结果。 */
       leave() { return close(false); },
       /** 挂载服务端校验过的完整卡片资源和同一轮审阅快照。 */
-      open({ html, snapshot }, entryId, reopen) {
+      open({ html, snapshot, localRpc }, entryId, reopen) {
         if (active?.busy) throw new Error('正在提交审阅，请等待发送完成。');
-        back.textContent = '返回阶段详情';
+        const context = nextContext;
+        nextContext = undefined;
+        back.textContent = context?.back || '返回阶段详情';
         if (typeof html !== 'string' || !html.trim() || typeof snapshot?.editorSession !== 'string'
           || !snapshot.editorSession) throw new Error('审阅卡数据不完整，请刷新后重试。');
         if (active) active.frame.remove();
         // 先由服务端核对项目与待办，再用子会话身份判断能否恢复未提交的输入。
+        if (context?.moduleScope) entryId = JSON.stringify([context.moduleScope, entryId]);
         const draft = drafts.get(entryId);
-        if (draft && (draft.snapshot.editorSession === snapshot.editorSession || restoreReview(draft, snapshot))) {
+        if (draft && canResume(draft, snapshot)) {
           drafts.delete(entryId);
           draft.reopen = reopen;
+          draft.context = context;
+          draft.localRpc = localRpc;
           active = draft;
           initialized = true;
           draft.frame.hidden = panel.hidden = false;
           root.hidden = true;
+          navigation?.show(context);
+          navigation?.draft(draft.editing && !draft.wrote);
           return;
         }
         if (draft) discardDraft(entryId);
-        // 每轮使用独立窗口，旧卡排队中的消息不能作用于新审阅。
-        const frame = document.createElement('iframe');
-        frame.title = '工坊审阅卡';
-        frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
-        frame.style.cssText = 'display:block;width:100%;height:75vh;min-height:560px;border:0';
-        active = { snapshot, initial: snapshot, frame, entryId, reopen };
-        initialized = false;
-        frame.srcdoc = html;
-        panel.append(frame);
-        root.hidden = true;
-        panel.hidden = false;
+        mountFrame({ html, snapshot, localRpc }, entryId, reopen, context);
       },
     };
   };

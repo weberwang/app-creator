@@ -12,7 +12,7 @@
 
 - `SHARED`：最小共享骨架，强制串行。
 - `MODULE`：场景无关能力；只有状态与路径互斥时可并行。
-- `SCENE`：单场景 V1-V5 聚合，只拥有玩法、画面和常驻 HUD。
+- `SCENE`：单场景 V1–V4 聚合，只拥有玩法、画面和常驻 HUD。
 - `DISPLAY_LAYER`：独立 Work Item，负责 modal、popup、drawer、toast 等瞬态层；`hostSceneId` 只绑定运行上下文，不把实现和验收并入宿主场景。
 - `INTEGRATION`：跨场景入口、Build Settings、Addressables、共享配置与联合验证，强制串行。
 - `RELEASE`：独立 Work Item，处理候选包和获批外部动作。
@@ -23,7 +23,7 @@
 
 `unit.status` 只是冻结实施包中的计划快照，不作为实际完成状态，也不会被 `unit-check` 改写。`execution-state.units` 记录实际激活顺序和完成结果；每个结果绑定 Work Item、实施包、单元业务身份（`moduleId`、`scopeId`、`sceneId`、`layer`、`host`）及验收命令。所有单元完成后由 `VALIDATING` 重新校验执行状态，不得以修改计划状态代替结果证据。
 
-视觉拆解 item 和 Prefab/Scene 节点必须绑定 `parentElementId`、`semanticGrouping` 与 `layoutBinding`。父子由定位、布局、交互、状态、裁切或复用依赖建立；共同信息没有这些依赖时声明同组同级，禁止按距离、bounds 或组件类型推断父级。屏幕 UI 额外遵守[节点树和 V3 布局字段](./ui-layout-and-hierarchy.md)。父级、分组或布局绑定改变时，V3 和所有下游结构/运行证据标记为 `stale`。
+视觉拆解 item 和 Prefab/Scene 节点必须绑定 `parentElementId`、`semanticGrouping` 与 `layoutBinding`。父子由定位、布局、交互、状态、裁切或复用依赖建立；共同信息没有这些依赖时声明同组同级，禁止按距离、bounds 或组件类型推断父级。屏幕 UI 额外遵守[节点树和 V2 布局字段](./ui-layout-and-hierarchy.md)。父级、分组或布局绑定改变时，V2 和所有下游结构/运行证据标记为 `stale`。
 
 ## 依赖原则
 

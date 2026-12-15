@@ -39,7 +39,7 @@ description: Use when the user asks to coordinate a Flutter app task across prod
 
 ## UI 例外流程
 
-只有页面结构或视觉确实变化时才进入 UI 链：V1 确认完整模块方案和页面语义，Code Sketch 按风险选择；仅选择草图路线时才执行相应草图审阅。V2 生成并由用户确认覆盖全部适用状态和进度的模块稿并回对方案，V3–V5 完成布局合同、必要资产、正式组合及运行验收。布局规格中的 `phase: sketch` 是关系数据，不要求草图画面；默认 `usability`，明确要求 `exact` 时才强制 `phase: fidelity` 和完整同视口 parity。截图由用户人工检查，普通复用页按影响范围验证。
+V1 确认页面方案。V2 按组复用节点、模板、数据变化和真实资源，V3 自主接入并复验当前页面，V4 由用户检查最终候选。
 
 ## 权威规则
 

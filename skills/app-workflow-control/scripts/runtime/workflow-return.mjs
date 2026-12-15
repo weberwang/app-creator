@@ -1,3 +1,4 @@
+import { invalidateSingleDomainEvidence } from './visual-domain-invalidation.mjs';
 import { existsSync } from 'node:fs';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
@@ -6,9 +7,7 @@ import { isGameProject } from './game-project.mjs';
 import { assertReleaseTransition } from './release-policy.mjs';
 import { bindWorkSource } from './work-source.mjs';
 import { invalidateLevelAssembly } from './level-assembly.mjs';
-import { invalidateSingleDomainEvidence } from './visual-domain-invalidation.mjs';
 import { isWorld3D } from './world3d-contract.mjs';
-import { invalidateWorld3DVisual } from './world3d-lifecycle.mjs';
 import { invalidateSceneDesign } from './scene-design-contract.mjs';
 import { response } from './responses.mjs';
 import { needsFoundationData } from './foundation-data.mjs';
@@ -27,7 +26,8 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
   if (/^hud:/i.test(affected) && !isWorld3D(work)) throw new WorkflowError('hud 影响域仅用于 world-3d 的常驻界面');
   const scopeName = affected.replace(/^stage:/, '');
   if (scopeName === 'global-data' && !needsFoundationData(work)) throw new WorkflowError('global-data 影响域仅用于正式阶段 4 基础工程');
-  const returnState = inferReturnState(affected, work.stageId);
+  // 尚未开始规划时重置 V1，需先完成范围和基线，不可直接进入实施评审。
+  const returnState = from === 'INTAKE' && affected === 'visual:V1' ? 'PROPOSAL' : inferReturnState(affected, work.stageId);
   const invalidatedRefs = [...(work.invalidatedRefs ?? [])];
   for (const name of ['implementationPackageRef', 'evidenceRef', 'planningRef']) {
     if (work[name]?.path) invalidatedRefs.push({ path: work[name].path, state: from });
@@ -61,7 +61,7 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
   invalidateReturnVisual(repo, work, affected, invalidatedRefs);
   invalidateLevelAssembly(work, invalidatedRefs, affected);
   if (work.visual?.moduleRuntimeRef?.path) {
-    invalidatedRefs.push({ path: work.visual.moduleRuntimeRef.path, state: 'V5' });
+    invalidatedRefs.push({ path: work.visual.moduleRuntimeRef.path, state: 'V3' });
     delete work.visual.moduleRuntimeRef;
   }
   if (work.visual && ['V1', 'V2'].includes(work.visual.stage)) {
@@ -75,7 +75,7 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
   // 普通整阶段返工不继承该阶段之后的审阅槽。单项重置会另按依赖保留。
   if (work.reviewStageRoots) {
     for (const stage of Object.keys(work.reviewStageRoots)) {
-      if (!work.visual || VISUAL_STAGES.indexOf(stage) >= VISUAL_STAGES.indexOf(work.visual.stage)) delete work.reviewStageRoots[stage];
+      if (VISUAL_STAGES.indexOf(stage) >= VISUAL_STAGES.indexOf(work.visual?.stage ?? work.moduleStage)) delete work.reviewStageRoots[stage];
     }
     if (!Object.keys(work.reviewStageRoots).length) delete work.reviewStageRoots;
   }
@@ -115,133 +115,62 @@ function invalidateReturnGates(work, scope, returnState) {
 
 /** 从最早被影响的视觉阶段回退，并删除该阶段及下游的人工确认引用。 */
 function invalidateReturnVisual(repo, work, scope, invalidatedRefs) {
-  if (!work.visual) return;
-  if (isWorld3D(work)) {
-    const earliest = invalidateWorld3DVisual(repo, work, scope, invalidatedRefs);
-    if (earliest === 'V1') invalidateFunctionBaseline(work, invalidatedRefs);
-    return;
-  }
-  const scopeName = scope.startsWith('stage:') ? scope.slice('stage:'.length) : scope;
-  if (work.workItemType === 'SCENE') {
-    invalidateSceneVisual(work, scope, scopeName, invalidatedRefs);
-    if (['commercial-initiation', 'requirements', 'requirements-scope', 'global-baseline', 'function'].includes(scopeName) || /^visual(?::V[1-5])?$/i.test(scope) || scope.startsWith('scene:')) invalidateSceneDesign(repo, work, invalidatedRefs, work.visual.stage);
-    return;
-  }
-  if (['implementation', 'engineering'].includes(scopeName)) {
-    invalidateSingleDomainEvidence(repo, work, invalidatedRefs, 'V5');
-    const runtimeReview = work.visual.reviews?.V5;
-    if (runtimeReview?.path) invalidatedRefs.push({ path: runtimeReview.path, state: 'V5' });
-    delete work.visual.reviews?.V5;
-    return;
-  }
-  const baselineAffected = ['commercial-initiation', 'requirements', 'requirements-scope', 'global-baseline'].includes(scopeName);
-  const stageMatch = scope.match(/^visual(?::(V[1-5]))?$/i);
-  const pageOrSceneAffected = scope.startsWith('page:') || scope.startsWith('scene:');
-  if (!baselineAffected && !stageMatch && !pageOrSceneAffected && scopeName !== 'function') return;
-  const requestedStage = baselineAffected ? 'V1' : scopeName === 'function' ? 'V1' : stageMatch?.[1]?.toUpperCase() ?? 'V2';
-  const stageIndex = Math.min(VISUAL_STAGES.indexOf(work.visual.stage), VISUAL_STAGES.indexOf(requestedStage));
-  const earliestStage = VISUAL_STAGES[stageIndex];
-  invalidateSingleDomainEvidence(repo, work, invalidatedRefs, earliestStage);
-  const clearFrom = Math.max(2, stageIndex + 1);
-  const reviewOrder = { V2: 2, V3Decomposition: 3, V3Layout: 3, V4: 4, V5: 5 };
-  for (const [name, ref] of Object.entries(work.visual.reviews ?? {})) {
-    if (reviewOrder[name] >= clearFrom && ref?.path) {
-      invalidatedRefs.push({ path: ref.path, state: name });
-      delete work.visual.reviews[name];
+  const phase = work.visual?.stage ?? work.moduleStage;
+  if (!phase) return;
+  const name = scope.replace(/^stage:/, '');
+  const requested = /^(?:visual|hud):V[1-4]$/i.test(name) ? name.slice(-2).toUpperCase()
+    : /^V[1-4]$/.test(name) ? name : ['implementation', 'engineering'].includes(name) ? 'V3' : ['visual', 'design'].includes(name) ? 'V2' : 'V1';
+  // 常规 RETURN 会清空执行轮次，故最晚从 V3 恢复；仅送审意见由 revise-module 保留修改组。
+  const stage = VISUAL_STAGES[Math.min(2, VISUAL_STAGES.indexOf(phase), VISUAL_STAGES.indexOf(requested))];
+  /** 清除过期引用时保留所属阶段，用于工坊隐藏失效记录并提示返修范围。 */
+  const discard = (owner, key, at) => {
+    if (owner?.[key]?.path) invalidatedRefs.push({ path: owner[key].path, state: at });
+    if (owner) delete owner[key];
+  };
+  discard(work, 'moduleAcceptanceRef', 'V4');
+  discard(work, 'moduleRunRef', 'V3');
+  delete work.moduleRevision;
+  if (work.visual && !isWorld3D(work)) invalidateSingleDomainEvidence(repo, work, invalidatedRefs, stage);
+  if (stage !== 'V3') discard(work, 'productionGroupsRef', 'V2');
+  if (stage !== 'V3' && work.visual) {
+    // 可选参考稿与受影响的临时生产记录不应泄漏到下一轮。
+    for (const target of [work.visual, ...(work.visual.targets ?? [])]) {
+      for (const key of Object.keys(target.reviews ?? {})) discard(target.reviews, key, 'V2');
+      discard(target, 'assetReviewRef', 'V2');
     }
-  }
-  if (clearFrom <= 2) delete work.visual.candidateId;
-  if (clearFrom <= 4 && work.assetReviewRef?.path) {
-    invalidatedRefs.push({ path: work.assetReviewRef.path, state: 'V4' });
+    discard(work, 'assetReviewRef', 'V2');
     work.assetReviewRef = null;
+    if (work.visual.targets) work.visual.targets = [];
   }
-  if (earliestStage === 'V1') invalidateFunctionBaseline(work, invalidatedRefs);
-  if (baselineAffected && work.globalVisualBaselineRef?.path) {
-    invalidatedRefs.push({ path: work.globalVisualBaselineRef.path, state: 'V1' });
-    work.globalVisualBaselineRef = null;
-  }
-  work.visual.stage = earliestStage;
-  if (work.visual.reuse) {
-    if (!work.globalVisualBaselineRef) delete work.visual.reuse;
-    else {
-      // RETURN 只保留仍有效的继承引用，不把旧复用声明当成新阶段确认。
-      work.visual.reuse.inheritedReviews = work.visual.reuse.inheritedReviews.filter((name) => work.visual.reviews[name]?.path);
-      if (!work.visual.reuse.inheritedReviews.includes('V2')) work.visual.reuse.impact = 'target';
-      else if (!work.visual.reuse.inheritedReviews.includes('V3Layout')) work.visual.reuse.impact = 'layout';
+  if (stage === 'V1') {
+    if (['global-baseline', 'requirements', 'requirements-scope', 'commercial-initiation'].includes(name)) {
+      discard(work, 'globalVisualBaselineRef', 'V1');
+      work.globalVisualBaselineRef = null;
+    }
+    discard(work, 'modulePlanDecisionRef', 'V1');
+    discard(work, 'modulePlanRef', 'V1');
+    discard(work.visual, 'modulePlanRef', 'V1');
+    discard(work.visual, 'functionBaselineRef', 'V1');
+    if (work.visual) {
+      invalidateSceneDesign(repo, work, invalidatedRefs, stage);
+      delete work.visual.functionDependencies;
     }
   }
-}
-
-/** 场景回退时逐目标作废受影响确认，保留不受影响的目标身份和资源。 */
-function invalidateSceneVisual(work, scope, scopeName, invalidatedRefs) {
-  const implementationOnly = ['implementation', 'engineering'].includes(scopeName);
-  if (implementationOnly) {
-    // 实现返修不改动已确认设计与素材，只有正式运行组合需重新验收。
-    for (const target of work.visual.targets ?? []) {
-      if (target.reviews?.V5?.path) invalidatedRefs.push({ path: target.reviews.V5.path, state: 'V5' });
-      if (target.reviews) delete target.reviews.V5;
-    }
-    if (work.visual.integrationEvidenceRef?.path) invalidatedRefs.push({ path: work.visual.integrationEvidenceRef.path, state: 'V5' });
-    delete work.visual.integrationEvidenceRef;
-    return;
-  }
-  const baselineAffected = ['commercial-initiation', 'requirements', 'requirements-scope', 'global-baseline'].includes(scopeName);
-  const match = scope.match(/^visual(?::(V[1-5]))?$/i);
-  if (!implementationOnly && !baselineAffected && !match && scopeName !== 'function' && !scope.startsWith('scene:')) return;
-  const requested = baselineAffected ? 'V1' : scopeName === 'function' ? 'V1' : implementationOnly ? 'V5' : match?.[1]?.toUpperCase() ?? 'V2';
-  const index = Math.min(VISUAL_STAGES.indexOf(work.visual.stage), VISUAL_STAGES.indexOf(requested));
-  const earliest = VISUAL_STAGES[index];
-  const order = { V2: 2, V3Decomposition: 3, V3Layout: 3, V4: 4, V5: 5 };
-  const clearFrom = Math.max(2, index + 1);
-  for (const target of work.visual.targets ?? []) {
-    for (const [name, ref] of Object.entries(target.reviews ?? {})) {
-      if (order[name] >= clearFrom && ref?.path) { invalidatedRefs.push({ path: ref.path, state: name }); delete target.reviews[name]; }
-    }
-    if (clearFrom <= 4 && target.assetReviewRef?.path) { invalidatedRefs.push({ path: target.assetReviewRef.path, state: 'V4' }); delete target.assetReviewRef; }
-  }
-  if (clearFrom <= 5 && work.visual.integrationEvidenceRef?.path) {
-    invalidatedRefs.push({ path: work.visual.integrationEvidenceRef.path, state: 'V5' });
-    delete work.visual.integrationEvidenceRef;
-  }
-  if (clearFrom <= 2 && work.visual.coverageRef?.path) {
-    invalidatedRefs.push({ path: work.visual.coverageRef.path, state: 'V2' });
-    delete work.visual.coverageRef;
-  }
-  if (earliest === 'V1') invalidateFunctionBaseline(work, invalidatedRefs);
-  if (baselineAffected && work.globalVisualBaselineRef?.path) {
-    invalidatedRefs.push({ path: work.globalVisualBaselineRef.path, state: 'V1' });
-    work.globalVisualBaselineRef = null;
-  }
-  work.visual.stage = earliest;
-  if (work.visual.reuse) {
-    if (!work.globalVisualBaselineRef || clearFrom <= 2) delete work.visual.reuse;
-    else {
-      work.visual.reuse.inheritedReviews = work.visual.reuse.inheritedReviews.filter((name) => order[name] < clearFrom);
-      if (!work.visual.reuse.inheritedReviews.includes('V2')) work.visual.reuse.impact = 'target';
-      else if (!work.visual.reuse.inheritedReviews.includes('V3Layout')) work.visual.reuse.impact = 'layout';
-    }
-  }
-}
-
-/** 功能变更时作废原始基线和依赖，避免旧行为范围被复用。 */
-function invalidateFunctionBaseline(work, invalidatedRefs) {
-  if (work.visual.functionBaselineRef?.path) invalidatedRefs.push({ path: work.visual.functionBaselineRef.path, state: 'V1' });
-  delete work.visual.functionBaselineRef;
-  if (work.visual.modulePlanRef?.path) invalidatedRefs.push({ path: work.visual.modulePlanRef.path, state: 'V1' });
-  delete work.visual.modulePlanRef;
-  delete work.visual.functionDependencies;
+  if (work.visual) work.visual.stage = stage;
+  else work.moduleStage = stage;
 }
 
 /** 仅从实质受影响阶段推导最早恢复入口，不接受用户指定 target state。 */
 export function inferReturnState(scope, stageId) {
-  if (/^visual(?::V[1-5])?$/i.test(scope)) return 'REVIEW';
-  if (/^hud:V[2-5]$/i.test(scope)) return 'REVIEW';
+  if (/^visual(?::V[1-4])?$/i.test(scope)) return 'REVIEW';
+  if (/^hud:V[2-4]$/i.test(scope)) return 'REVIEW';
   const direct = {
     requirements: 'BASELINE', 'global-baseline': 'BASELINE',
     proposal: 'PROPOSAL', design: 'PROPOSAL', 'global-data': 'PROPOSAL',
     implementation: 'REVIEW', engineering: 'REVIEW', function: 'REVIEW', visual: 'REVIEW',
   };
   const scopeName = scope.startsWith('stage:') ? scope.slice('stage:'.length) : scope;
+  if (/^V[1-4]$/.test(scopeName)) return 'REVIEW';
   if (direct[scopeName]) return direct[scopeName];
   if (STAGES.includes(scopeName) || scopeName === 'release') {
     if (['commercial-initiation', 'requirements-scope', 'global-baseline'].includes(scopeName)) return 'BASELINE';

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { completeUnit, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
+import { advanceVisual, completeUnit, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
@@ -33,6 +34,13 @@ async function planningFixture(t, type) {
   await move('BASELINE');
   await move('PROPOSAL');
   const work = read();
+  if (type === 'MODULE') {
+    work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'docs/feature.json', {
+      schemaVersion: '1.0', workItemId: work.workItemId,
+      entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command: 'node --version' }],
+    }));
+    await putJson(repo, workItem, work);
+  }
   /** 各卡分别保存，历史退回文件允许保留，当前槽必须能核对。 */
   async function show(kind, items, options = {}) {
     const manifestPath = await putJson(repo, 'docs/' + (options.reviewId ?? kind) + '.json', {
@@ -47,6 +55,7 @@ async function planningFixture(t, type) {
   }
   /** 通过已确认引用冻结计划，再按原证据清单提交单元和工程验收。 */
   async function complete(decisions, beforeImplementation) {
+    const work = read();
     const executionUnits = [{ unitId: 'main', owner: 'test', paths: ['lib/main.dart'], acceptanceCommands: ['node --version'] }];
     const systemCoverage = createSystemCoverage(repo, work, executionUnits);
     systemCoverage.modules[0].designRefs.push(...decisions.map(({ decisionRef }) => decisionRef));
@@ -62,6 +71,15 @@ async function planningFixture(t, type) {
     for (const category of loadProfile(repo, work.stack).evidenceRequirements.engineering) {
       evidence.push({ category, path: await put(repo, work.evidenceRoot + '/' + category + '.txt') });
     }
+    if (type === 'MODULE') {
+      // 正式模块需要把业务观察绑定到实际命令证据，供 V4 复验。
+      const outputRef = await frozenReview(repo, evidence[0].path);
+      const path = await putJson(repo, work.evidenceRoot + '/runtime.json', {
+        workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef,
+        observations: [{ groupId: 'main', consumer: '主体', action: '触发操作', result: '已记录输出', outputRef }],
+      });
+      evidence.push({ category: 'module-runtime', path });
+    }
     const reportPath = await putJson(repo, 'docs/report.json', {
       files: [await put(repo, 'lib/main.dart')], evidence,
       commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: await put(repo, work.evidenceRoot + '/command.log', 'node --version\nv22') }],
@@ -72,7 +90,13 @@ async function planningFixture(t, type) {
     const finished = read();
     finished.gateStatus.F3 = 'PASS';
     await putJson(repo, workItem, finished);
-    for (const to of ['VALIDATING', 'PASSED', 'COMPLETE']) await move(to);
+    await move('VALIDATING');
+    if (type === 'MODULE') {
+      await advanceVisual({ ...input, to: 'V4' });
+      const decision = await moduleDecision(repo, workItem, 'V4');
+      await transitionWork({ ...input, to: 'PASSED', args: { decision: decision.path } });
+    } else await move('PASSED');
+    await move('COMPLETE');
     assert.equal(inspect({ ...input, check: true }).status, 'PASS');
     for (const { decisionRef } of decisions) assert.equal((await readWork(repo, decisionRef.path)).decision, 'APPROVED');
   }
@@ -80,21 +104,27 @@ async function planningFixture(t, type) {
 }
 
 test('V1 方案先退回再确认可冻结计划并关闭，拒绝混入无关文件、旧执行状态或失效附件', async (t) => {
-  const { repo, work, show, submit, complete, read } = await planningFixture(t, 'MODULE');
+  const { repo, workItem, work: initial, show, submit, complete, read } = await planningFixture(t, 'MODULE');
   const { item } = await createModuleDiagramFixture(repo, 'docs/module');
+  item.artifacts.push(initial.modulePlanRef);
   await submit(await show('module-plan', [item]), 'REJECTED');
   const current = await show('module-plan', [item], { title: '已补齐的模块方案' });
   const result = await submit(current);
+  const original = await readFile(join(repo, item.artifacts[0].path));
+  await put(repo, item.artifacts[0].path, '已覆盖的方案');
+  await assert.rejects(advanceVisual({ repo, workItem, to: 'V2', decision: result.decisionRef.path }), /已变化|摘要/);
+  await put(repo, item.artifacts[0].path, original);
+  await advanceVisual({ repo, workItem, to: 'V2', decision: result.decisionRef.path });
+  const work = await prepareImplementation(repo, workItem);
   for (const name of ['execution-state.json', 'old-result.json', 'stage5-card-reviews/foreign.json', 'stage5-card-reviews/' + 'f'.repeat(64) + '.json']) {
     const path = await putJson(repo, work.evidenceRoot + '/' + name, { schemaVersion: '1.0' });
     await assert.rejects(complete([result]), /拒绝复用|审阅/);
     assert.equal(read().planningRef, null);
     await rm(join(repo, path));
   }
-  const original = await readFile(join(repo, item.artifacts[0].path));
-  await put(repo, item.artifacts[0].path, '已覆盖的方案');
-  await assert.rejects(complete([result]), /已变化|摘要/);
-  await put(repo, item.artifacts[0].path, original);
+  // V3 与 V1 的证据目录隔离，合成污染项移除后也要清理空目录。
+  await rmdir(join(repo, work.evidenceRoot, 'stage5-card-reviews'));
+  await rmdir(join(repo, work.evidenceRoot));
   await complete([result]);
 });
 

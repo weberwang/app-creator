@@ -137,7 +137,7 @@ test('登记的阻断原因、当前进度和恢复入口在三种诊断中一�
     const result = call(repo, command, args, exit);
     assert.equal(result.status, 'BLOCKED');
     assert.deepEqual(result.blocking, [reason]);
-    assert.equal(result.metadata.progress, '进度 5·阻断');
+    assert.equal(result.metadata.progress, '进度 5/V1·阻断');
     assert.match(result.next.join(' '), /return-resolution.*INTAKE/);
   }
   assert.equal(call(repo, 'transition', [...args, '--to', 'INTAKE', '--return-resolution', '上游交付已核对']).status, 'PASS');

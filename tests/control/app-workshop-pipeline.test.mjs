@@ -90,7 +90,7 @@ test('阶段 5 概览隔离不同项目并包含同项目其他技术栈', async
   assert.ok(result.moduleOverview.every(({ nextStep }) => nextStep));
 });
 
-test('阶段 5 待审 V3 直达复核原轮次且不创建令牌文件', async (t) => {
+test('阶段 5 待审 V2 直达复核原轮次且不创建令牌文件', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'overview-v3' });
   const previousTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
@@ -105,18 +105,18 @@ test('阶段 5 待审 V3 直达复核原轮次且不创建令牌文件', async (
   });
   const work = await readWork(repo, workPath);
   work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V3';
+  work.visual.stage = 'V2';
   await putJson(repo, workPath, work);
   const image = await put(repo, 'overview/screen.png', syntheticDesignPng('预览', 64, 64));
   const manifestPath = await putJson(repo, 'overview/v3.json', {
-    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V3', kind: 'decomposition',
+    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V2', kind: 'decomposition',
     reviewId: 'main', title: '拆解审阅', mode: 'all',
     items: [{ id: 'approved-v2-source', title: '已确认稿', image: await frozenReview(repo, image) }],
     v3: { canvas: { width: 600, height: 400 }, elements: [{ id: 'panel', number: '01', assembly: 'fixed', title: '面板' }] },
   });
   const args = { projectPath: repo, workItemPath: workPath, manifestPath };
-  const original = await callStage5ReviewTool(repo, 'show_v3_decomposition_review', args);
-  await attachWorkshopReviewTabs(original, [repo, 'show_v3_decomposition_review', args]);
+  const original = await callStage5ReviewTool(repo, 'show_production_decomposition_review', args);
+  await attachWorkshopReviewTabs(original, [repo, 'show_production_decomposition_review', args]);
   await saveWorkshopReviewTab({ token: original.token, id: 'panel', operation: 'edit', description: '调整面板' });
   const beforeTokens = await readdir(join(repo, 'tokens'));
   const beforeWork = await readFile(join(repo, workPath), 'utf8');
@@ -173,7 +173,7 @@ test('阶段 5 待审 V3 直达复核原轮次且不创建令牌文件', async (
   await assert.rejects(pendingReviewSnapshot(session, { projectPath: repo, workItemPath: workPath, reviewId: review.id }), /已变化|尚未送审/);
 });
 
-test('阶段 5 概览保留当前待审的 V4 帧动画', async (t) => {
+test('阶段 5 概览保留当前待审的 V2 帧动画', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'SCENE', stack: 'threejs', id: 'overview-animation' });
   const previousTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
@@ -184,7 +184,7 @@ test('阶段 5 概览保留当前待审的 V4 帧动画', async (t) => {
   });
   const work = await readWork(repo, workPath);
   work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V4';
+  work.visual.stage = 'V2';
   work.visual.targets = [{ targetId: 'scene-view' }];
   await putJson(repo, workPath, work);
   const frames = [];
@@ -195,11 +195,11 @@ test('阶段 5 概览保留当前待审的 V4 帧动画', async (t) => {
   const source = await putJson(repo, 'overview/source.json', { schema: 'frame-atlas-source/1', name: 'walk', fps: 12, loop: true,
     canvas: { width: 8, height: 8 }, anchor: { x: 4, y: 7 }, frames });
   const manifestPath = await putJson(repo, 'overview/animation.json', {
-    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V4', kind: 'frame-animation',
+    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V2', kind: 'frame-animation',
     reviewId: 'walk', title: '行走动画', mode: 'all', items: [{ id: 'main', title: '动画' }],
     animation: { sourceKind: 'source', source: await frozenReview(repo, source), target: 'threejs' },
   });
-  await callStage5ReviewTool(repo, 'show_v4_frame_animation_review', { projectPath: repo, workItemPath: workPath, manifestPath });
+  await callStage5ReviewTool(repo, 'show_production_frame_animation_review', { projectPath: repo, workItemPath: workPath, manifestPath });
   const result = callAppWorkshopTool('read_app_workshop_stage', {
     projectPath: repo, stageId: 'scene-production', workItemPath: workPath, moduleOverview: true,
   });
@@ -253,25 +253,25 @@ test('阶段 5 的 V 阶段只读取指定模块的对应材料并安全展示�
   assert.deepEqual(v1.records, [{ title: '模块方案', path: 'preview/home-preview-plan.json' }]);
   assert.doesNotMatch(JSON.stringify(v1), /<script>|内部字段/u);
   const v2 = await read(workPath, 'V2');
-  assert.deepEqual(v2.outputs.map(({ path }) => path), ['preview/home-preview-design.png']);
+  assert.deepEqual(v2.outputs.map(({ path }) => path), ['preview/home-preview-assets.md', 'preview/home-preview-design.png']);
   assert.deepEqual(v2.records.map(({ path }) => path), ['preview/home-preview-sketch.json', 'preview/home-preview-design.json']);
   assert.deepEqual(v2.summaries[0].sketches, [{
     title: '首页草图', state: '常态', viewport: { width: 390, height: 844 },
     regions: [{ label: '操作区', x: 5, y: 75, width: 90, height: 20 }],
   }]);
-  assert.match(v2.outputs[0].imageData, /^data:image\/(?:png|jpeg|webp);base64,/);
+  assert.match(v2.outputs.find(({ imageData }) => imageData).imageData, /^data:image\/(?:png|jpeg|webp);base64,/);
   assert.deepEqual((await read(second.metadata.workItemPath, 'V2')).outputs.map(({ path }) => path),
-    ['preview/settings-preview-design.png']);
-  assert.deepEqual((await read(workPath, 'V4')).outputs.map(({ path }) => path), ['preview/home-preview-assets.md']);
-  assert.deepEqual((await read(workPath, 'V5')).outputs, []);
+    ['preview/settings-preview-assets.md', 'preview/settings-preview-design.png']);
+  assert.deepEqual((await read(workPath, 'V4')).outputs, []);
   assert.throws(() => callAppWorkshopTool('read_app_workshop_stage', {
     projectPath: repo, stageId: 'foundation-engineering', workItemPath: workPath, visualStage: 'V2',
-  }), /视觉阶段预览/);
+  }), /阶段 5 的工作项和 V1–V4/u);
+  assert.throws(() => read(workPath, 'V5'), /V1–V4/u);
   const originalDesign = work.visual.moduleDesignRef;
   work.invalidatedRefs = [{ path: originalDesign.path, state: 'V2' }];
   await putJson(repo, workPath, work);
   const invalidated = await read(workPath, 'V2');
-  assert.deepEqual(invalidated.outputs, []);
+  assert.deepEqual(invalidated.outputs.map(({path}) => path), ['preview/home-preview-assets.md']);
   assert.deepEqual(invalidated.records.map(({ path }) => path), ['preview/home-preview-sketch.json']);
 });
 
@@ -280,12 +280,13 @@ test('阶段 5 非视觉模块直接展示已登记的实施方案', async (t) =
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
   const plan = await putJson(repo, 'preview/api-plan.json', { workItemId: work.workItemId, title: '接口实施方案' });
+  work.moduleStage = 'V3';
   work.planningRef = await frozenReview(repo, plan);
   await putJson(repo, workPath, work);
-  const result = preview(repo, 'scene-production', workPath);
+  const result = await callAppWorkshopTool('read_app_workshop_stage', { projectPath: repo, stageId: 'scene-production', workItemPath: workPath, visualStage: 'V3' });
   assert.equal(result.workItemPath, workPath);
-  assert.equal(result.visualStage, undefined);
-  assert.ok(result.outputs.some(({ path, html }) => path === plan && html.includes('接口实施方案')));
+  assert.equal(result.visualStage, 'V3');
+  assert.ok(result.records.some(({ path }) => path === plan));
 });
 
 test('游戏多目标场景按阶段预览关联资源并跳过失效和损坏图片', async (t) => {
@@ -310,13 +311,12 @@ test('游戏多目标场景按阶段预览关联资源并跳过失效和损坏�
   const read = (visualStage) => callAppWorkshopTool('read_app_workshop_stage', {
     projectPath: repo, stageId: 'scene-production', workItemPath: workPath, visualStage,
   });
-  assert.deepEqual((await read('V2')).outputs.map(({ path }) => path), [first]);
-  const v4 = await read('V4');
-  assert.deepEqual(v4.outputs.map(({ path }) => path), [asset]);
-  assert.deepEqual(v4.records.map(({ path }) => path), [assetReview]);
-  assert.ok(v4.summaries.some(({ items }) => items?.includes('已登记 1 项素材')));
+  const production = await read('V2');
+  assert.deepEqual(production.outputs.map(({ path }) => path), [first, asset]);
+  assert.deepEqual(production.records.map(({ path }) => path), [assetReview]);
+  assert.ok(production.summaries.some(({ items }) => items?.includes('已登记 1 项素材')));
   await put(repo, asset, syntheticDesignPng('modified', 32, 32));
-  assert.deepEqual((await read('V4')).outputs, []);
+  assert.deepEqual((await read('V2')).outputs.map(({path}) => path), [first]);
 
   // 即使摘要匹配，也不能展示仅有 PNG 文件头、实际无法解码的文件。
   await put(repo, asset, Buffer.from('89504e470d0a1a0a', 'hex'));
@@ -326,14 +326,14 @@ test('游戏多目标场景按阶段预览关联资源并跳过失效和损坏�
   });
   work.visual.targets[0].assetReviewRef = await frozenReview(repo, malformed);
   await putJson(repo, workPath, work);
-  assert.deepEqual((await read('V4')).outputs, []);
+  assert.deepEqual((await read('V2')).outputs.map(({path}) => path), [first]);
 });
 
-test('视觉阶段缩略图去重，保留拆解摘要及已冻结的 V5 运行画面', async (t) => {
+test('视觉阶段缩略图去重，保留拆解摘要及已冻结的 V4 运行画面', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'artifact-preview' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
-  work.visual.stage = 'V5';
+  work.visual.stage = 'V4';
   const width = 960;
   const height = 720;
   // 用可完整解码的大图复现原有传输预算不足，文件内容只供测试使用。
@@ -382,20 +382,20 @@ test('视觉阶段缩略图去重，保留拆解摘要及已冻结的 V5 运行�
   const partial = await read('V2');
   assert.deepEqual(partial.outputs.map(({ path }) => path), [images[0].path]);
   assert.equal(partial.unavailableCount, 1);
-  const v3 = await read('V3');
+  const v3 = await read('V2');
   assert.ok(v3.summaries.some(({ items }) => items?.includes('跳转按钮')));
   assert.doesNotMatch(JSON.stringify(v3), /anchoredPosition/u);
-  const v5 = await read('V5');
-  assert.deepEqual(v5.outputs.map(({ path }) => path), [screenshot, runtimeReport]);
-  assert.ok(v5.summaries.some(({ items }) => items?.includes('已冻结 2 项运行证据')));
-  assert.ok(v5.summaries.some(({ items }) => items?.includes('1 项证据 · 0 项通过 · 1 项未通过')));
+  const runtimeView = await read('V4');
+  assert.deepEqual(runtimeView.outputs.map(({ path }) => path), [screenshot, runtimeReport]);
+  assert.ok(runtimeView.summaries.some(({ items }) => items?.includes('已冻结 2 项运行证据')));
+  assert.ok(runtimeView.summaries.some(({ items }) => items?.includes('1 项证据 · 0 项通过 · 1 项未通过')));
 });
 
-test('Flutter V5 从当前组合对照预览运行截图，拒绝错绑或复用目标图', async (t) => {
+test('Flutter V4 从当前组合对照预览运行截图，拒绝错绑或复用目标图', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE', stack: 'flutter', id: 'comparison-preview' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
-  work.visual.stage = 'V5';
+  work.visual.stage = 'V4';
   work.visual.candidateId = 'current-layout';
   const identity = { schemaVersion: '1.0', workItemId: work.workItemId,
     objectId: work.visual.objectId, candidateId: work.visual.candidateId };
@@ -410,7 +410,7 @@ test('Flutter V5 从当前组合对照预览运行截图，拒绝错绑或复用
     const report = await putJson(repo, 'preview/comparison.json', value);
     const comparisonRef = await frozenReview(repo, report);
     const domain = await putJson(repo, 'preview/domain.json', {
-      ...identity, visualStage: 'V5', comparisonRef,
+      ...identity, visualStage: 'V4', comparisonRef,
     });
     // 运行对照同时被验收清单收录时，原始记录应去重，仍须按组合对照展开截图。
     const evidence = await putJson(repo, 'preview/comparison-evidence.json', {
@@ -420,7 +420,7 @@ test('Flutter V5 从当前组合对照预览运行截图，拒绝错绑或复用
     work.visual.domainEvidenceRef = await frozenReview(repo, domain);
     await putJson(repo, workPath, work);
     return callAppWorkshopTool('read_app_workshop_stage', { projectPath: repo, workItemPath: workPath,
-      stageId: 'scene-production', visualStage: 'V5' });
+      stageId: 'scene-production', visualStage: 'V4' });
   }
   const current = await previewComparison(comparison);
   assert.deepEqual(current.outputs.map(({ path }) => path), [runtime.path]);
@@ -459,7 +459,7 @@ test('任务阶段重置先预览、默认保留文件，并拒绝过期或跨�
   assert.deepEqual(await resetTool(repo, 'apply', { token: ready.token }), result);
 });
 
-test('V1–V5 各自可成为重置起点，选择 V3 时只重置所选模块', async (t) => {
+test('V1–V4 各自可成为重置起点，选择 V3 时只重置所选模块', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'reset-home' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const { metadata } = await initializeWork({ repo, args: {
@@ -471,14 +471,14 @@ test('V1–V5 各自可成为重置起点，选择 V3 时只重置所选模块',
   assert.equal(other.projectId, work.projectId);
   for (const [path, item] of [[workPath, work], [otherPath, other]]) {
     item.globalState = 'REVIEW';
-    item.visual.stage = 'V5';
+    item.visual.stage = 'V4';
     await putJson(repo, path, item);
   }
   const subjectDraft = await put(repo, `${work.evidenceRoot}/drafts/panel.md`, '本模块草稿');
   const otherDraft = await put(repo, `${other.evidenceRoot}/drafts/panel.md`, '另一个模块草稿');
   const upstreamDraft = await put(repo, `${work.evidenceRoot}/drafts/basis.md`, '本模块 V2 草稿');
   const entries = [];
-  for (const [path, stage] of [[subjectDraft, 'V5'], [otherDraft, 'V5'], [upstreamDraft, 'V2']]) {
+  for (const [path, stage] of [[subjectDraft, 'V4'], [otherDraft, 'V4'], [upstreamDraft, 'V2']]) {
     entries.push({ ...await frozenReview(repo, path), category: 'workflow', kind: 'draft', stage });
   }
   await putJson(repo, `${work.evidenceRoot}/stage-reset-cleanup.json`, {
@@ -487,12 +487,12 @@ test('V1–V5 各自可成为重置起点，选择 V3 时只重置所选模块',
   const dashboard = callAppWorkshopTool('read_app_workshop', { projectPath: repo, workItemPath: otherPath });
   assert.equal(dashboard.current.path, otherPath);
   const targets = dashboard.workItems.find(({ path }) => path === workPath).resetTargets.map(({ id }) => id);
-  assert.deepEqual(targets, ['V1', 'V2', 'V3', 'V4', 'V5']);
+  assert.deepEqual(targets, ['V1', 'V2', 'V3', 'V4']);
   const inputs = { workItemPath: workPath, reason: '返工首页模块', deleteWorkflowFiles: true, deleteEngineeringFiles: true };
   for (const [index, targetStage] of targets.entries()) {
     const preview = await resetTool(repo, 'preview', { ...inputs, targetStage });
     assert.equal(preview.workItemId, work.workItemId);
-    assert.deepEqual(preview.affectedStages.map(({ id }) => id), targets.slice(index));
+    assert.deepEqual(preview.affectedStages.map(({ id }) => id), targets.slice(Math.min(index, 2)));
   }
   const ready = await resetTool(repo, 'preview', { ...inputs, targetStage: 'V3' });
   assert.deepEqual(ready.files.filter(({ action }) => action === 'delete').map(({ path }) => path), [subjectDraft]);
@@ -507,8 +507,8 @@ test('V1–V5 各自可成为重置起点，选择 V3 时只重置所选模块',
 test('同时确认两类清理后只移出预览中的文件，并在项目内保留恢复材料', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'MODULE', id: 'reset-both' });
   t.after(() => rm(repo, { recursive: true, force: true }));
-  let work = await readWork(repo, workPath);
-  work.globalState = 'REVIEW';
+  let work = { ...await readWork(repo, workPath), globalState: 'REVIEW', workflowMode: 'light' };
+  delete work.moduleStage;
   work.allowedPaths = ['lib/**'];
   work.gateStatus = { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' };
   const stage = work.stageId;
@@ -907,7 +907,7 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
     { id: 8, method: 'tools/call', params: show(second.repo, '../outside.json') },
     { id: 9, method: 'tools/call', params: show(join(second.repo, 'missing')) },
     { id: 10, method: 'tools/call', params: show('relative-project') },
-    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v2/project-workshop.html' } },
+    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v3/project-workshop.html' } },
     { id: 12, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { stageId: 'scene-production' } } },
   ];
   // 服务进程启动目录属于第一个项目，入口显式传入第二个项目以检查项目隔离。
@@ -944,8 +944,8 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   assert.ok(!tools.some(({ name }) => ['open_workshop_editor', 'read_workshop_editor_handoff'].includes(name)));
   assert.equal(entry.title, '应用创作工坊');
   assert.ok(entry.inputSchema.properties.review.enum.includes('stage5_review'));
-  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v2/project-workshop.html');
-  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v2/project-workshop.html');
+  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v3/project-workshop.html');
+  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v3/project-workshop.html');
   assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
   assert.match(replies.get(3).structuredContent.editorSession, /^[a-f0-9]{64}$/);
   assert.deepEqual(replies.get(4).structuredContent.workItems.map(({ id }) => id), ['second-project']);

@@ -10,7 +10,6 @@ function planningKinds(work) {
   if (needsFoundationData(work)) return { stage: '4', kinds: EVIDENCE_SELECTIONS };
   if (work.workItemType === 'MODULE') return { stage: 'V1', kinds: new Set(['module-plan']) };
   if (work.visual?.stage === 'V1') return { stage: 'V1', kinds: new Set(KINDS.V1) };
-  if (work.visual?.stage === 'V4' && work.visual.designRoute === 'world-3d') return { stage: 'V4', kinds: new Set(['model-breakdown']) };
 }
 
 /** 冻结计划后还可以补充设计审阅。实施前只核对设计输入，工程验收在产出后另行核对。 */

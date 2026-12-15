@@ -44,7 +44,9 @@ export function workshopStageFiles(repo, selectedPath, warnings = []) {
       if (work?.schemaVersion !== VERSION || !WORK_ITEM_TYPES.includes(work.workItemType)
         || !WORK_STAGES.includes(work.stageId) || !Object.hasOwn(TRANSITIONS, work.globalState)
         || [work.workItemId, work.projectId, work.objective].some((field) => typeof field !== 'string' || !field.trim())
-        || (work.visual && !VISUAL_STAGES.includes(work.visual.stage))) continue;
+        || (work.visual && (!VISUAL_STAGES.includes(work.visual.stage)
+          || work.visual.stageModel !== 'module-four-phase-v1'))
+        || (work.workItemType === 'MODULE' && work.workflowMode === 'standard' && !VISUAL_STAGES.includes(work.moduleStage))) continue;
       entry.work = work;
     } catch { /* 文件移除或损坏时仍保留其身份，错误投影不得暴露 JSON 正文。 */ }
   }
@@ -91,6 +93,10 @@ export function workshopReviewTargets(repo, files) {
     const stages = [...VISUAL_STAGES, '4', '6', '7', '8'];
     for (const root of [work.evidenceRoot, ...stages.map((stage) => work.reviewStageRoots?.[stage])]) {
       if (typeof root === 'string' && root) include(`${root}/stage5-card-reviews`, true);
+    }
+    // 生产分组、运行快照与人工决定可以在两个工作项更新之间换版。
+    for (const ref of [work.modulePlanRef, work.modulePlanDecisionRef, work.productionGroupsRef, work.moduleRunRef, work.moduleAcceptanceRef]) {
+      include(ref?.path);
     }
     const visual = work.visual;
     if (!visual) continue;

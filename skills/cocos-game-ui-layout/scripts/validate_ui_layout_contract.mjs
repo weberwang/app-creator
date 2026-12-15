@@ -564,13 +564,13 @@ function validateProjectPolicyTargetCompatibility(policy, scene, errors) {
   if (!isObject(policy?.designResolutionPolicy?.[orientation])) errors.push(`project policy.designResolutionPolicy 缺少冻结目标方向 ${orientation}`);
 }
 
-/** 用相同策略验证入口检查场景与布局源，避免 V3 UI 另存一份节点树。 */
+/** 用相同策略验证入口检查场景与布局源，避免 LAYOUT UI 另存一份节点树。 */
 function validateReferencedContract(document, options = {}) {
   const errors = [];
   validateReferenceContractRoot(document, errors);
-  const stage = String(options.stage ?? "V3").toUpperCase();
+  const stage = String(options.stage ?? "LAYOUT").toUpperCase();
   const sourceOptions = { ...options, forceLayoutSourceFiles: options.forceLayoutSourceFiles === true || options.checkFiles === true };
-  if (!["V3", "V5"].includes(stage)) errors.push("stage 只支持 V3 或 V5");
+  if (!["LAYOUT", "V3"].includes(stage)) errors.push("stage 只支持 LAYOUT 或 V3");
   let sources;
   try { sources = getUiLayoutSourceFromMap(document, options); }
   catch (error) { errors.push(error.message); }
@@ -593,7 +593,7 @@ function validateReferencedContract(document, options = {}) {
         forceLayoutSourceFiles: sourceOptions.forceLayoutSourceFiles,
       });
       validateRelativeWebNodes(relativeLayoutSource.nodes, errors, "scene_contract.layout_nodes", "nodes");
-    } catch (error) { errors.push(`scene_contract V3 唯一布局源无效：${error.message}`); }
+    } catch (error) { errors.push(`scene_contract LAYOUT 唯一布局源无效：${error.message}`); }
   }
   return { status: errors.length ? "failed" : "passed", errors, warnings: [], specialized_review: [] };
 }
@@ -601,7 +601,7 @@ function validateReferencedContract(document, options = {}) {
 /** 读取严格 JSON-compatible YAML 合同。 */
 export async function loadContract(path) { return JSON.parse(await readFile(path, "utf8")); }
 
-/** 校验 V3/V5 引用合同，并执行场景确认与 V5 运行证据的官方文件门。 */
+/** 校验 LAYOUT/V3 引用合同，并执行场景确认与 V3 运行证据的官方文件门。 */
 export async function checkContractFiles(document, projectRoot, options = {}) {
   const errors = [];
   if (document?.schema_version === "2.0.0") {
@@ -614,7 +614,7 @@ export async function checkContractFiles(document, projectRoot, options = {}) {
     else validateProgrammaticTextLocalization(localization.dynamic_content.localization, errors);
     if (!isObject(scene)) errors.push("scene_contract_file 必须解析为 JSON 对象");
     else {
-      const stage = String(options.stage ?? "V3").toUpperCase();
+      const stage = String(options.stage ?? "LAYOUT").toUpperCase();
       // 使用场景合同现有确认门，确保 PNG、review、layout decision、用户 decision 与 receipt 都真实可读。
       errors.push(...validateSceneReconstructionContract(scene, null, {
         stage,
@@ -626,8 +626,8 @@ export async function checkContractFiles(document, projectRoot, options = {}) {
         layoutSourceDocuments: sources,
       }));
       try { const relativeLayoutSource = resolveSceneV2LayoutSource(scene, { projectRoot, layoutSourceDocuments: sources, forceLayoutSourceFiles: true }); validateRelativeWebNodes(relativeLayoutSource.nodes, errors, "scene_contract.layout_nodes", "nodes"); }
-      catch (error) { errors.push(`scene_contract V3 唯一布局源无效：${error.message}`); }
-      if (stage === "V5") errors.push(...await validateSceneRuntimeEvidenceFiles(scene, projectRoot));
+      catch (error) { errors.push(`scene_contract LAYOUT 唯一布局源无效：${error.message}`); }
+      if (stage === "V3") errors.push(...await validateSceneRuntimeEvidenceFiles(scene, projectRoot));
     }
     return errors;
   }
@@ -636,8 +636,8 @@ export async function checkContractFiles(document, projectRoot, options = {}) {
 
 /** 解析合同 CLI 的文件检查开关与项目根目录。 */
 function parseArgs(argv) {
-  const args = { checkFiles: false, stage: "V3" };
-  for (let index = 0; index < argv.length; index += 1) { const token = argv[index]; if (token === "--json") args.asJson = true; else if (token === "--check-files") args.checkFiles = true; else if (token === "--project-root") args.projectRoot = argv[++index]; else if (token === "--stage") { const stage = argv[++index]; if (!stage || stage.startsWith("-")) throw new Error("--stage 必须指定 V3 或 V5"); args.stage = stage; } else if (!token.startsWith("-") && !args.contract) args.contract = token; else throw new Error(`不支持的参数：${token}`); }
+  const args = { checkFiles: false, stage: "LAYOUT" };
+  for (let index = 0; index < argv.length; index += 1) { const token = argv[index]; if (token === "--json") args.asJson = true; else if (token === "--check-files") args.checkFiles = true; else if (token === "--project-root") args.projectRoot = argv[++index]; else if (token === "--stage") { const stage = argv[++index]; if (!stage || stage.startsWith("-")) throw new Error("--stage 必须指定 LAYOUT 或 V3"); args.stage = stage; } else if (!token.startsWith("-") && !args.contract) args.contract = token; else throw new Error(`不支持的参数：${token}`); }
   if (!args.contract) throw new Error("必须传入一个合同文件路径"); return args;
 }
 

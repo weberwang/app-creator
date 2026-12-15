@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Flutter 已确认目标驱动的 V3 设计拆解与生产规格",
-  "description": "冻结 V3 计划；V4 实际生产与 V5 对照另存领域封套，不要求 V3 提前生产图片。",
+  "title": "Flutter 已确认目标驱动的 LAYOUT 设计拆解与生产规格",
+  "description": "冻结 LAYOUT 计划；ASSETS 实际生产与 V3 对照另存领域封套，不要求 LAYOUT 提前生产图片。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "workItemId", "objectId", "candidateId", "referenceTarget", "conditions", "elements", "implementations"],

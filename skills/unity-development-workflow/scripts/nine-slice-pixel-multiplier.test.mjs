@@ -28,7 +28,7 @@ function productionFixture(presentation) {
   return { item, task, registration, binding, placements: [placement] };
 }
 
-/** 构造单节点布局计划源数据，用于 V3 计划和 V5 运行时测试。 */
+/** 构造单节点布局计划源数据，用于 V3 计划和 V3 运行时测试。 */
 function createPlanSource(uiSystem, sliced = true) {
   const source = JSON.parse(readFileSync(new URL('../templates/ui-layout-plan.json', import.meta.url), 'utf8'));
   source.nodes = [source.nodes[0]];
@@ -143,7 +143,7 @@ for (const [presentation, field] of [['UGUI_SLICED', 'pixelsPerUnitMultiplier'],
   });
 }
 
-test('V3 布局计划检查 SLICED/nineSlice 一致性并拒绝大图缩小规划', () => {
+test('V2 布局计划检查 SLICED/nineSlice 一致性并拒绝大图缩小规划', () => {
   const valid = createPlanSource('UGUI', true);
   assert.deepEqual(validateUiLayoutPlan(valid), []);
 

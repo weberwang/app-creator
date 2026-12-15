@@ -11,15 +11,15 @@ export function hasImageGenerationRequired(manifest = {}) {
   return candidates.some((item) => isObject(item) && (item.image_generation_required === true || item.production_method === "image-generation" || item.production_contract?.image_generation_required === true));
 }
 
-/** 判断 V4/V5 是否必须显式开启文件证据门。 */
-export function requiresVisualFileGate(manifest = {}, stage = "V4") {
+/** 判断 ASSETS/V3 是否必须显式开启文件证据门。 */
+export function requiresVisualFileGate(manifest = {}, stage = "ASSETS") {
   const normalizedStage = String(stage).toUpperCase();
-  if (!new Set(["V4", "V5"]).has(normalizedStage)) return false;
+  if (!new Set(["ASSETS", "V3"]).has(normalizedStage)) return false;
   return manifest?.effect_image_reconstruction?.applicability === "effect-image" || hasImageGenerationRequired(manifest);
 }
 
 /** 返回缺少 checkFiles/projectRoot 时的统一门禁错误；合法文件门返回空值。 */
-export function productionFileGateError(manifest, options = {}, stage = "V4") {
+export function productionFileGateError(manifest, options = {}, stage = "ASSETS") {
   if (!requiresVisualFileGate(manifest, stage)) return "";
   if (options.checkFiles === true && typeof options.projectRoot === "string" && options.projectRoot.trim().length > 0) return "";
   return `[${String(stage).toUpperCase()}] effect-image 或 图像生成 生产校验必须显式使用 checkFiles=true 和 projectRoot；未读取本地源/运行时文件不得放行`;

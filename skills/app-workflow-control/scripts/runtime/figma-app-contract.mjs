@@ -278,7 +278,7 @@ function validateReconstruction(repo, work, snapshot, target, sourceRefs) {
   insist(sourceRefs.some((ref) => sameFigmaRef(repo, ref, reconstruction.visualSourceRef)) && sameFigmaRef(repo, source.imageRef, target) && sameFigmaRef(repo, source.briefRef, snapshot.briefRef), '重建来源未获授权或与确认效果图、设计任务书不一致');
 }
 
-/** Figma 设计与正式原生合同连接；已表达的结构直接交接，不再读取重复 V3 批准图。 */
+/** Figma 设计与正式原生合同连接；已表达的结构直接交接，不再读取重复 LAYOUT 批准图。 */
 export function validateFigmaAppStage(repo, work, stage, doc) {
   if (!isFigmaApp(work)) return null;
   const snapshot = readFigmaSnapshot(repo, doc.figmaDesignRef, { projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId, work });
@@ -329,7 +329,7 @@ export function validateFigmaAppStage(repo, work, stage, doc) {
     const target = approved.find(({ ref }) => sameFigmaRef(repo, ref, mapping.figmaDesignRef ?? doc.figmaDesignRef))?.snapshot;
     insist(target && typeof mapping.designItemId === 'string' && mapping.designItemId.trim() && target.nodes.some((node) => node.id === mapping.nodeId) && mapping.stateId === target.stateId && isDeepStrictEqual(mapping.viewport, target.viewport), '交接设计项、节点或状态/视口错绑');
   }
-  // 每张已确认的状态稿都要参与 V3 交接，即使只包含无样式的结构容器。
+  // 每张已确认的状态稿都要参与 LAYOUT 交接，即使只包含无样式的结构容器。
   for (const { ref } of approved) {
     insist(handoff.mappings.some((mapping) => sameFigmaRef(repo, ref, mapping.figmaDesignRef ?? doc.figmaDesignRef)), `Figma 设计稿 ${ref.path} 缺少拆解映射`);
   }
@@ -342,7 +342,7 @@ export function validateFigmaAppStage(repo, work, stage, doc) {
     ids(handoff.mappings.map((item) => item.designItemId), layout.nodes?.map((item) => item.id) ?? [], '原生布局节点交接');
     validateFigmaNativeFacts(repo, work, doc, handoff, approved, layout, { sameRef: sameFigmaRef, readFrozen: frozen, assert: insist });
   }
-  for (const name of ['V4', ...(stage === 'V5' ? ['V5'] : [])]) if (['V4', 'V5'].includes(stage)) {
+  for (const name of ['ASSETS', ...(stage === 'V3' ? ['V3'] : [])]) if (['ASSETS', 'V3'].includes(stage)) {
     const actual = frozen(repo, work.visual.reviews?.[name], `${name} 当前组合确认`, work);
     insist(sameFigmaRef(repo, actual.figmaDesignRef, doc.figmaDesignRef), `${name} 确认未绑定当前 Figma 设计`);
   }

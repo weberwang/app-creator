@@ -7,7 +7,7 @@ import { evaluateBalance } from '../../skills/app-game-balance/scripts/balance-m
 import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
 /** 模拟工坊消息和必要的 DOM 接口，直接执行卡片资源的脚本。 */
-function mount(html, snapshot, { realEditor = false } = {}) {
+function mount(html, snapshot, { realEditor = false, workshopCardClient } = {}) {
   const handlers = new Map();
   const calls = [];
   const timers = new Map();
@@ -68,7 +68,7 @@ function mount(html, snapshot, { realEditor = false } = {}) {
     handlers.get('message')({ source: parent, data: { jsonrpc: '2.0', id, result } });
   }
 
-  const window = { parent, devicePixelRatio: 1,
+  const window = { parent, devicePixelRatio: 1, workshopCardClient,
     setTimeout(callback, delay = 0) { const id = ++timerId; timers.set(id, { callback, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
     addEventListener: (name, callback) => handlers.set(name, callback) };
@@ -140,7 +140,7 @@ async function mountBalance(example = 'arena', configure = () => {}, snapshotOpt
   const model = JSON.parse(await readFile(data, 'utf8'));
   configure(model);
   const baseline = evaluateBalance(model);
-  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v2/game-balance.html');
+  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v3/game-balance.html');
   const fixture = mount(text, { token: 'balance', model, baseline, candidate: baseline,
     exportPath: 'balance.candidate.game.json', exportRevision: 'missing', modelRevision: 'a'.repeat(64),
     gddOptions: [{ section: model.gdd.section, path: model.gdd.path, text: '设计章节内容' }], ...snapshotOptions }, mountOptions);
@@ -578,4 +578,18 @@ test('推断在途时修改自然语言，立即可以请求新文本并忽略�
   answer(newerCall, { structuredContent: { model, defaults: [{ field: '新值', detail: '20', status: 'explicit' }] } });
   await newer;
   assert.ok(descendants(form).some((item) => /新值.*20/u.test(item.textContent || '')));
+});
+
+test('数值工作台也通过共享客户端握手，让内嵌宿主感知曲线与表单编辑', async () => {
+  const calls = [];
+  const workshopCardClient = {
+    /** 只观察实际握手，不改写工具请求或模型。 */
+    request(raw, method, params) {
+      calls.push(method);
+      return raw(method, params);
+    },
+  };
+  const { elements } = await mountBalance('arena', undefined, {}, { workshopCardClient });
+  assert.deepEqual(calls, ['ui/initialize']);
+  assert.ok(elements.get('charts').children.length);
 });

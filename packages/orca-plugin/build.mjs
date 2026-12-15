@@ -2,6 +2,7 @@
 import { copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { workshopReviewPresentation } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-presentation.mjs';
 import { publishPluginBundle, stageWorkshopRuntime } from '../codex-plugin/build.mjs';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -16,6 +17,7 @@ export function writeOrcaPanel(source, destination, viewer = '') {
   // 视图放进模板，工作区切换时可以重新挂载；共享函数只在页面加载时定义一次。
   const view = workshop.match(/^([\s\S]*?)<script>([\s\S]*)<\/script>\s*$/u);
   if (!view) throw new Error('工坊预览片段缺少挂载脚本');
+  const presentation = workshopReviewPresentation({ dashboard: true });
   const adapter = readFileSync(join(source, 'panel.mjs'), 'utf8');
   const review = readFileSync(join(source, 'review-view.mjs'), 'utf8').replace(/^export (?=(?:async )?function )/gm, '');
   const releaseCss = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-platform-release.css'), 'utf8');
@@ -30,8 +32,9 @@ export function writeOrcaPanel(source, destination, viewer = '') {
   const overviewParts = overview.match(/^([\s\S]*?)<script>([\s\S]*)<\/script>\s*$/u);
   if (!overviewParts) throw new Error('工坊阶段概览缺少渲染脚本');
   const orcaReview = readFileSync(join(source, '../../skills/app-workflow-control/assets/workshop-orca-review.js'), 'utf8');
-  const script = `window.workshopOrcaNative = true;\n${cardActions}\n${releaseJs}\n${imageJs}\n${viewer}\n${historyJs}\n${trackingJs}\n${overviewParts[2]}\n${orcaReview}\n${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
-  const html = template.replace(viewMarker, () => view[1].replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseCss}\n${historyCss}\n${trackingCss}</style>`)
+  const script = `window.workshopOrcaNative = true;\n${presentation.script}\n${cardActions}\n${releaseJs}\n${imageJs}\n${viewer}\n${historyJs}\n${trackingJs}\n${overviewParts[2]}\n${orcaReview}\n${view[2]}\n${review}\n${adapter}`.replace(/<(?=\/script)/gi, '\\x3c');
+  const html = template.replace('</head>', () => `<style>${presentation.style}</style></head>`)
+    .replace(viewMarker, () => view[1].replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseCss}\n${historyCss}\n${trackingCss}</style>`)
     .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', '')
     .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => overviewParts[1]))
     .replace(scriptMarker, () => `<script>\n(() => {\n'use strict';\n${script}\n})();\n</script>`);

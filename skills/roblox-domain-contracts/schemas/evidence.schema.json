@@ -10,7 +10,7 @@
     "projectId": { "type": "string", "minLength": 1 },
     "stack": { "const": "roblox" },
     "workItemType": { "type": "string", "minLength": 1 },
-    "visualStage": { "enum": ["V1", "V2", "V3", "V4", "V5"] },
+    "visualStage": { "enum": ["V1", "V2", "V3", "V4"] },
     "stateId": { "type": "string", "minLength": 1 },
     "viewport": { "type": "object", "required": ["width", "height"], "properties": { "width": { "type": "number", "exclusiveMinimum": 0 }, "height": { "type": "number", "exclusiveMinimum": 0 } } },
     "studio": { "type": "object" },
@@ -86,6 +86,6 @@
     { "if": { "properties": { "schemaVersion": { "const": "roblox-layout/1.0" } } }, "then": { "required": ["studio", "rootId", "nodes"] } },
     { "if": { "properties": { "schemaVersion": { "const": "roblox-assets/1.0" } } }, "then": { "required": ["studio", "layoutSpecRef", "externalAssets", "items"] } },
     { "if": { "properties": { "schemaVersion": { "const": "roblox-runtime/1.0" } } }, "then": { "required": ["studio", "layoutSpecRef", "assetManifestRef", "clientId", "observationRef", "bindings", "interactions"] } },
-    { "if": { "properties": { "schemaVersion": { "const": "roblox-visual/1.0" }, "workItemType": { "const": "DISPLAY_LAYER" }, "visualStage": { "const": "V5" } }, "required": ["visualStage"] }, "then": { "required": ["stateId", "viewport", "hostId", "layerType"] } }
+    { "if": { "properties": { "schemaVersion": { "const": "roblox-visual/1.0" }, "workItemType": { "const": "DISPLAY_LAYER" }, "visualStage": { "const": "V3" } }, "required": ["visualStage"] }, "then": { "required": ["stateId", "viewport", "hostId", "layerType"] } }
   ]
 }

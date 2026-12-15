@@ -21,7 +21,7 @@
     "definitionOfDone"
   ],
   "properties": {
-    "visualStageModel": {"const": "function-first-v1"},
+    "visualStageModel": {"const": "module-four-phase-v1"},
     "packageId": {
       "type": "string",
       "minLength": 1
@@ -55,7 +55,7 @@
     "executionUnits": {
       "type": "array",
       "minItems": 1,
-      "description": "数组顺序由计划制定者预设并作为唯一执行顺序；串行单元各占一个位置，同一并行组必须连续出现。若全部单元仅为 SHARED/MODULE，则该包属于 foundation-only：无视觉产物或行为的纯工程包只需 Work Item 范围、工程基线、冻结实施包和工程证据即可在全局选图前实施；声明 visualProductionUnits、visualManifestFile、visualContractVersion 等视觉合同或资产生产依赖的基础包，必须完整复核 globalVisualBaselineSelectionRef（至少一张 generated 候选、唯一 SINGLE_HUMAN/CONFIRMED 决定、冻结正文真实 SHA）且 globalStaticBaselineState=global-static-baseline-frozen；声明正式入口或可见资源消费等视觉行为时，仍受正式 V3/V4/V5 门约束。混入 SCENE/DISPLAY_LAYER/INTEGRATION 时仍受正式 V3/V4/V5 门约束。",
+      "description": "数组顺序由计划制定者预设并作为唯一执行顺序；串行单元各占一个位置，同一并行组必须连续出现。若全部单元仅为 SHARED/MODULE，则该包属于 foundation-only：无视觉产物或行为的纯工程包只需 Work Item 范围、工程基线、冻结实施包和工程证据即可在全局选图前实施；声明 visualProductionUnits、visualManifestFile、visualContractVersion 等视觉合同或资产生产依赖的基础包，必须完整复核 globalVisualBaselineSelectionRef（至少一张 generated 候选、唯一 SINGLE_HUMAN/CONFIRMED 决定、冻结正文真实 SHA）且 globalStaticBaselineState=global-static-baseline-frozen；声明正式入口或可见资源消费等视觉行为时，仍受正式 LAYOUT/ASSETS/V3 门约束。混入 SCENE/DISPLAY_LAYER/INTEGRATION 时仍受正式 LAYOUT/ASSETS/V3 门约束。",
       "items": {
         "$ref": "#/$defs/executionUnit"
       }
@@ -112,20 +112,12 @@
     },
     "current_stage": {
       "enum": [
-        "V1",
-        "V2",
-        "V3",
-        "V4",
-        "V5"
+        "V1", "V2", "V3", "V4"
       ]
     },
     "currentStage": {
       "enum": [
-        "V1",
-        "V2",
-        "V3",
-        "V4",
-        "V5"
+        "V1", "V2", "V3", "V4"
       ]
     },
     "scene_reconstruction_contract": {
@@ -225,13 +217,13 @@
             "required": [
               "current_stage"
             ],
-            "properties": {"current_stage": {"enum": ["V2", "V3", "V4", "V5"]}}
+            "properties": {"current_stage": {"enum": ["V2", "LAYOUT", "ASSETS", "V3"]}}
           },
           {
             "required": [
               "currentStage"
             ],
-            "properties": {"currentStage": {"enum": ["V2", "V3", "V4", "V5"]}}
+            "properties": {"currentStage": {"enum": ["V2", "LAYOUT", "ASSETS", "V3"]}}
           },
           {
             "required": [
@@ -331,7 +323,7 @@
             ],
             "properties": {
               "current_stage": {
-                "const": "V5"
+                "const": "V3"
               }
             }
           },
@@ -341,7 +333,7 @@
             ],
             "properties": {
               "currentStage": {
-                "const": "V5"
+                "const": "V3"
               }
             }
           }
@@ -1137,7 +1129,7 @@
     "highFidelityPrerequisite": {
       "type": "object",
       "additionalProperties": false,
-      "description": "当前 SCENE 或独立 DISPLAY_LAYER Work Item 的 V3 拆解还原方案引用；DISPLAY_LAYER 从自身证据的 displayLayerContexts 查找唯一宿主上下文。",
+      "description": "当前 SCENE 或独立 DISPLAY_LAYER Work Item 的 LAYOUT 拆解还原方案引用；DISPLAY_LAYER 从自身证据的 displayLayerContexts 查找唯一宿主上下文。",
       "required": [
         "visualStageModel",
         "workItemId",
@@ -1150,7 +1142,7 @@
         "evidenceFile"
       ],
       "properties": {
-        "visualStageModel": {"const": "function-first-v1"},
+        "visualStageModel": {"const": "module-four-phase-v1"},
         "workItemId": {
           "type": "string",
           "minLength": 1
@@ -1159,7 +1151,7 @@
           "const": "COMPLETE"
         },
         "stage": {
-          "const": "V3"
+          "const": "LAYOUT"
         },
         "frozen": {
           "const": true
@@ -2042,7 +2034,7 @@
     },
     "sceneReconstructionContract": {
       "type": "object",
-      "description": "effect-image V2-V5 场景还原合同；V2 必须显式记录冲突，V3 通过拆解图、技术 JSON 与生产方案确认后才能进入 V4。",
+      "description": "effect-image V2-V4 场景还原合同；V2 必须显式记录冲突，LAYOUT 通过拆解图、技术 JSON 与生产方案确认后才能进入 ASSETS。",
       "required": [
         "contract_version",
         "reference_technical_conflicts",
@@ -2186,7 +2178,7 @@
         },
         "layout_source": {
           "type": "object",
-          "description": "唯一确认的 V3 layout-nodes.json；下游只引用，不复制分组、父子、定位参照或布局策略。",
+          "description": "唯一确认的 LAYOUT layout-nodes.json；下游只引用，不复制分组、父子、定位参照或布局策略。",
           "required": [
             "nodes_file"
           ],
@@ -5942,7 +5934,7 @@
     },
     "sceneAssetUsage": {
       "type": "object",
-      "description": "V5 资源放入正式 Scene 后的目标显示和组合条件；不能只用独立图片尺寸替代。",
+      "description": "V3 资源放入正式 Scene 后的目标显示和组合条件；不能只用独立图片尺寸替代。",
       "required": [
         "target_display_size",
         "intended_scale_range",

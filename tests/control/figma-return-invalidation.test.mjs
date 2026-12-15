@@ -14,9 +14,9 @@ function fixture(t, stack) {
   const repo = mkdtempSync(join(tmpdir(), 'figma-return-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const work = { workItemId: 'work-a', projectId: 'project-a', stack, workItemType: 'PAGE',
-    visual: { objectId: 'home', candidateId: 'candidate-a', stage: 'V5', reviews: {}, ...(stack === 'esp32' ? { designRoute: 'figma-app' } : {}) } };
+    visual: { objectId: 'home', candidateId: 'candidate-a', stage: 'V3', reviews: {}, ...(stack === 'esp32' ? { designRoute: 'figma-app' } : {}) } };
   const referenceTarget = write(repo, 'design/target.png', encodePngRgba(2, 2, Buffer.alloc(16)));
-  const doc = { referenceTarget, visualStage: 'V3', layoutSpecRef: write(repo, 'design/layout.json', { nodes: [
+  const doc = { referenceTarget, visualStage: 'LAYOUT', layoutSpecRef: write(repo, 'design/layout.json', { nodes: [
     { id: 'screen', parentId: null, x: 0, y: 0, width: 390, height: 844 },
     { id: 'title', parentId: 'screen', x: 16, y: 32, width: 240, height: 48 },
   ] }) };
@@ -35,11 +35,11 @@ function content(repo, ref) {
 }
 
 for (const stack of ['flutter', 'expo', 'esp32']) {
-  test(`${stack} 的 V3 RETURN 阻止新封套重绑旧 Figma 交接并保留文件`, (t) => {
+  test(`${stack} 的 LAYOUT RETURN 阻止新封套重绑旧 Figma 交接并保留文件`, (t) => {
     const f = fixture(t, stack);
-    assert.doesNotThrow(() => validateFigmaAppStage(f.repo, f.work, 'V3', f.doc));
+    assert.doesNotThrow(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', f.doc));
     const invalidated = [];
-    invalidateSingleDomainEvidence(f.repo, f.work, invalidated, 'V3');
+    invalidateSingleDomainEvidence(f.repo, f.work, invalidated, 'LAYOUT');
     const paths = new Set(invalidated.map((item) => item.path));
     for (const ref of [f.doc.figmaHandoffRef, f.doc.layoutSpecRef, ...(f.doc.designReconstructionRef ? [f.doc.designReconstructionRef] : [])]) {
       assert.ok(paths.has(ref.path), `${ref.path} 应被作废`);
@@ -51,7 +51,7 @@ for (const stack of ['flutter', 'expo', 'esp32']) {
     f.work.invalidatedRefs = invalidated;
     f.work.visual.domainEvidenceRef = write(f.repo, 'domain/new.json', f.doc);
     const rebound = content(f.repo, f.work.visual.domainEvidenceRef);
-    assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V3', rebound), /Figma 还原交接.*RETURN 已作废/);
+    assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'LAYOUT', rebound), /Figma 还原交接.*RETURN 已作废/);
   });
 }
 
@@ -72,8 +72,8 @@ test('V2 RETURN 作废主目标和额外目标的节点及采集引用，保留�
   assert.ok(!paths.has(f.referenceTarget.path)); assert.ok(!paths.has(extraPreview.path));
 });
 
-test('V4/V5 RETURN 保留设计交接并按阶段撤销运行、构建与资源证据', (t) => {
-  for (const stage of ['V4', 'V5']) {
+test('ASSETS/V3 RETURN 保留设计交接并按阶段撤销运行、构建与资源证据', (t) => {
+  for (const stage of ['ASSETS', 'V3']) {
     const f = fixture(t, 'expo');
     const source = write(f.repo, 'runtime/source.json', '合成源码快照');
     const assets = write(f.repo, 'runtime/assets.json', '合成资产清单');
@@ -93,7 +93,7 @@ test('V4/V5 RETURN 保留设计交接并按阶段撤销运行、构建与资源�
       assert.ok(paths.has(ref.path), `${ref.path} 应被作废`);
       assert.ok(readFileSync(join(f.repo, ref.path)).length > 0);
     }
-    assert.equal(paths.has(source.path), stage === 'V4'); assert.equal(paths.has(assets.path), stage === 'V4');
+    assert.equal(paths.has(source.path), stage === 'ASSETS'); assert.equal(paths.has(assets.path), stage === 'ASSETS');
   }
 });
 
@@ -108,7 +108,7 @@ test('领域封套或设计快照摘要损坏时不采信其内部路径，仍�
   const g = fixture(t, 'expo');
   write(g.repo, g.work.visual.domainEvidenceRef.path, { figmaHandoffRef: { path: 'untrusted-handoff.json', sha256: 'a'.repeat(64) } });
   invalidated = [];
-  assert.doesNotThrow(() => invalidateSingleDomainEvidence(g.repo, g.work, invalidated, 'V3'));
+  assert.doesNotThrow(() => invalidateSingleDomainEvidence(g.repo, g.work, invalidated, 'LAYOUT'));
   assert.ok(!invalidated.some((item) => item.path === 'untrusted-handoff.json'));
 });
 
@@ -117,7 +117,7 @@ test('游戏及未选择 Figma 的 ESP32 不扩展领域证据失效范围', (t)
     const f = fixture(t, stack === 'cocos' ? 'expo' : stack);
     f.work.stack = stack; if (stack === 'esp32') delete f.work.visual.designRoute;
     const invalidated = [];
-    invalidateSingleDomainEvidence(f.repo, f.work, invalidated, 'V3');
+    invalidateSingleDomainEvidence(f.repo, f.work, invalidated, 'LAYOUT');
     assert.deepEqual(invalidated.map((item) => item.path), ['domain/old.json']);
   }
 });

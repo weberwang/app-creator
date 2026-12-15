@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
 import { mergeTextStyleEvidence } from '../../../unity-development-workflow/scripts/text-style-validation.mjs';
 import { readJson, WorkflowError } from './io.mjs';
-import { readV4AcceptanceDecision } from './visual-acceptance-evidence.mjs';
+import { readAssetAcceptanceDecision } from './visual-acceptance-evidence.mjs';
 import { verifyUnityTrialCapture } from './unity-trial-capture-evidence.mjs';
 
 /** 核对 Unity 资源评审、原生试装报告与用户确认的同一截图。 */
 export function readApprovedUnityTextTrial(repo, work, target, restoration) {
   const ref = restoration.review.textAcceptanceRef;
   if (ref === undefined) return false;
-  const { decision, screenshot } = readV4AcceptanceDecision(repo, work, target, restoration.review, ref, 'visual-text-acceptance/1.0');
+  const { decision, screenshot } = readAssetAcceptanceDecision(repo, work, target, restoration.review, ref, 'visual-text-acceptance/1.0');
   if (!isDeepStrictEqual(decision.textRestorationRef, restoration.ref)) throw new WorkflowError('Unity 文字试装决议未绑定同一份原生报告');
   verifyUnityTrialCapture(repo, work, target, screenshot, restoration.ref, restoration.report, decision.gameViewCaptureRef);
   return true;
@@ -33,7 +33,7 @@ function observationIndex(observations, nodeId) {
 /** 将原生附加证据按同一采集批次合并，沿用 Unity 现有冲突检查。 */
 function textEvidence(repo, report, supplementalPath) {
   if (!supplementalPath) return new Map();
-  const extra = readJson(repo, supplementalPath, 'Unity V5 补充文字测量');
+  const extra = readJson(repo, supplementalPath, 'Unity V3 补充文字测量');
   const errors = [];
   const merged = mergeTextStyleEvidence(report, extra, errors);
   if (errors.length) throw new WorkflowError(`Unity 补充文字测量无效：${errors.join('；')}`);

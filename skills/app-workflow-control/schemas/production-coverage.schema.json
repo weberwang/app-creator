@@ -4,7 +4,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["schemaVersion", "scopeId", "workItemId", "projectId", "stack", "productionBatchId", "implementationPackageRef", "status", "cases"],
   "properties": {
-    "schemaVersion": {"const": "1.0"}, "scopeId": {"$ref": "#/$defs/text"}, "workItemId": {"$ref": "#/$defs/text"}, "projectId": {"$ref": "#/$defs/text"}, "stack": {"$ref": "#/$defs/text"}, "productionBatchId": {"$ref": "#/$defs/text"}, "implementationPackageRef": {"$ref": "#/$defs/text"}, "visualStage": {"enum": ["V1", "V5"]}, "status": {"const": "PASS"},
+    "schemaVersion": {"const": "1.0"}, "scopeId": {"$ref": "#/$defs/text"}, "workItemId": {"$ref": "#/$defs/text"}, "projectId": {"$ref": "#/$defs/text"}, "stack": {"$ref": "#/$defs/text"}, "productionBatchId": {"$ref": "#/$defs/text"}, "implementationPackageRef": {"$ref": "#/$defs/text"}, "visualStage": {"enum": ["V1", "V3"]}, "status": {"const": "PASS"},
     "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
   },
   "$defs": {
@@ -15,7 +15,7 @@
     "ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"], "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
     "case": {"type": "object", "additionalProperties": false, "required": ["caseId", "objectIds", "stepIds", "stateIds", "transitions", "evidenceRef"], "properties": {
       "caseId": {"$ref": "#/$defs/text"}, "objectIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}]},
-      "levelIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}], "description": "按关卡批次核对该用例实际覆盖的关卡编号"},
+      "levelIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}], "description": "可省略的去重摘要。关卡用例从 evidenceRef 的 level-run 输出逐场景核对，不能用编号列表代替运行结果"},
       "stepIds": {"$ref": "#/$defs/ids"}, "stateIds": {"$ref": "#/$defs/ids"}, "transitions": {"type": "array", "items": {"$ref": "#/$defs/transition"}}, "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}}, "evidenceRef": {"$ref": "#/$defs/ref"}}}
   }
 }

@@ -24,13 +24,12 @@ const STAGE_SUMMARIES = Object.freeze([
   '逐平台准备发布材料、核对 SDK 和导出候选。',
 ]);
 
-/** V1 至 V5 是显示对象在模块阶段的工作步骤。 */
+/** 阶段 5 对显示对象和标准非视觉模块使用相同的进度语义。 */
 const VISUAL_DETAILS = Object.freeze({
-  V1: ['确认模块方案', '设计模块和技术方案，审阅数据实体后统一确认。'],
-  V2: ['制作并确认模块稿', '根据模块方案和全局视觉基线确认设计稿。'],
-  V3: ['拆解与布局', '界面拆解控件和布局。场景搭建交给对应的关卡设计师。'],
-  V4: ['实施准备', '准备资源、共享组件、接口和验证。'],
-  V5: ['完整实现与验收', '完成模块实现并验收本轮功能与体验。'],
+  V1: ['模块方案', '确认功能、流程、交互和验收目标。'],
+  V2: ['设计与生产', 'AI 按组件组复用设计、布局和资源，可查看各组进度。'],
+  V3: ['实现与验证', 'AI 集成功能、运行检查并修复失败项。'],
+  V4: ['审阅与定稿', '体验实际结果，提出修改意见或确认完成。'],
 });
 
 /** 与推进共用材料校验。只标记已提交的阶段，合法中途进入的项目不补造历史。 */
@@ -66,8 +65,10 @@ function itemSnapshot(repo, path, { file, work }) {
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
     title: work.objective, type: work.workItemType, stageId: work.stageId, stageLabel: STAGE_LABELS[work.stageId],
-    visualStage: work.visual?.stage ?? null, state: work.globalState,
-    stateLabel: workflowStateLabel(work.globalState),
+    visualStage: work.visual?.stage ?? work.moduleStage ?? null, state: work.globalState,
+    // 控制器 REVIEW 在自主生产中是内部检查点，不应提示用户停下来审批。
+    stateLabel: work.globalState === 'REVIEW' && ['V2', 'V3'].includes(work.visual?.stage ?? work.moduleStage)
+      ? '自主推进' : workflowStateLabel(work.globalState),
     updatedAt: file.mtimeMs, reviewRound,
     ...inspectStageHistory(repo, work), ...(waiting.length && { waitingRecheckStages: waiting }), resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),

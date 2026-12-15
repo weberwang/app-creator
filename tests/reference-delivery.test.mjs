@@ -90,20 +90,24 @@ for (const [stack, details] of Object.entries(STACKS)) {
     assert.match(videoTiming, /人工验收通过后[\s\S]*抽帧/);
     // 覆盖安装后的两处阶段说明，防止原生参考落后于公共阶段合同。
     const intent = read(skillsRoot, `${frameRoot}/intent-driven-design.md`);
-    assert.match(intent, /\| V3 动作分析与时间轴记录 \|/);
-    assert.match(intent, /\| V4 提示词与真实素材制作 \|/);
+    assert.match(intent, /\| V2 动作分析与时间轴记录 \|/);
+    assert.match(intent, /\| V2 提示词与真实素材制作 \|/);
     assert.match(intent, /\| V4 真实素材人工验收 \|/);
-    assert.match(intent, /\| V5 [^|]*接入与验证 \|/);
+    assert.match(intent, /\| V3 [^|]*接入与验证 \|/);
     const workflow = read(skillsRoot, `${frameRoot}/workflow-integration.md`);
-    assert.match(workflow, /运行态在全局 V5 验证/);
+    assert.match(workflow, /运行态在全局 V3 验证/);
+    // 逐帧审阅是独立委托的选择，不能靠逐张用户批准才能完成正常模块制作。
+    assert.match(workflow, /V2 .*父图.*依赖/);
+    assert.match(workflow, /仅当用户明确要求.*专项审阅/);
+    assert.doesNotMatch(workflow, /首尾、每张关键帧及递归父图须经用户逐张确认/);
     const commonFrame = read(skillsRoot, 'app-domain-toolkit/references/frame-reference-workflow-integration.md');
-    assert.match(commonFrame, /V3[^\n]*动作[^\n]*V4[^\n]*素材/);
+    assert.match(commonFrame, /V2[^\n]*动作[^\n]*V2[^\n]*素材/);
     const result = loadNativeMode({ skillsRoot, stack, capability: 'app-animation', sourceSkill: details.frameSkill });
     // 游戏交付规则须随原生模式直接加载，避免制作只读取素材说明而漏掉正式场景验收。
     const execution = result.documents.find((document) => document.path === 'app-domain-toolkit/references/frame-animation-execution.md');
     assert.ok(execution, '缺少帧动画共享执行规则');
     const gameDelivery = extractMarkdownSection(execution.content, '游戏时间轴与交付追溯');
-    assert.match(gameDelivery, /V3 动作方案.*V4 制作与验收素材.*生图.*视频抽帧.*V5 正式游戏验收/s);
+    assert.match(gameDelivery, /V2 动作方案.*V2 素材制作与技术检查.*生图.*视频抽帧.*V3 正式游戏验证/s);
     // 检查正常入口对冲突澄清、视频交接和正式验收记录的要求。
     const animationSkill = read(skillsRoot, result.capabilityPath);
     const animationInputs = extractMarkdownSection(animationSkill, '输入');
@@ -112,16 +116,16 @@ for (const [stack, details] of Object.entries(STACKS)) {
     const video = extractMarkdownSection(execution.content, 'video-mcp-generation');
     assert.match(video, /视频生成的 MCP 工具.*已确认设计及动作时间轴.*实际工具、输入、生成任务和输出文件身份/s);
     assert.match(video, /实际产物未返回时，记录受影响动画和缺口.*占位预览不能作为源视频/s);
-    assert.match(gameDelivery, /V5 正式游戏验收.*复现输入.*预期与实际.*运行证据.*视觉结论.*动作版本.*未验证/s);
+    assert.match(gameDelivery, /V3 正式游戏验证.*复现输入.*预期与实际.*运行证据.*V4 由用户.*视觉结论.*动作版本.*未验证/s);
     const nativeGuide = result.documents.find((document) => document.kind === 'native').content;
     assert.match(nativeGuide, /agent_type="character_animator"[\s\S]*?agent_type="vfx_artist"[\s\S]*?agent_type="default"/u);
-    assert.match(nativeGuide, /V3[^\n]*生图补帧或视频抽帧[^\n]*V4[^\n]*生产并验收序列[^\n]*V5[^\n]*(?:接入|消费)[^\n]*验证运行态/);
+    assert.match(nativeGuide, /V2[^\n]*生图补帧或视频抽帧[^\n]*按动作组制作序列[^\n]*V3[^\n]*(?:接入|消费)[^\n]*验证运行态[^\n]*V4 由用户试玩/);
     if (stack === 'threejs') {
-      assert.match(workflow, /V3[^\n]*动作方案[^\n]*V4[^\n]*素材/);
+      assert.match(workflow, /V2[^\n]*动作方案[^\n]*V2[^\n]*素材/);
       assert.match(workflow, /沿用全局 `visualStage`/);
     } else {
-      assert.match(workflow, /V3[^\n]*设计决定[^\n]*V4[^\n]*素材[^\n]*V5[^\n]*触发/);
-      assert.match(intent, /V4[^\n]*真实候选[^\n]*V5[^\n]*触发/);
+      assert.match(workflow, /V2[^\n]*设计决定[^\n]*V2[^\n]*素材[^\n]*V3[^\n]*触发/);
+      assert.match(intent, /V2[^\n]*真实候选[^\n]*V3[^\n]*触发/);
     }
     const specificFrame = stack === 'threejs' ? 'workflow-integration' : 'image-inbetween';
     assert.ok(read(skillsRoot, `${frameRoot}/${specificFrame}.md`).includes(details.frameEvidence));

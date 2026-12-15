@@ -51,10 +51,7 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
 
 /** 无视觉模块在同一执行轮次内经历方案和运行验收，其余工作项只核对当前阶段。 */
 export function assertEngineeringReviews(repo, work) {
-  if (work.workItemType === 'MODULE' && !work.visual) {
-    assertStageReviews(repo, work, 'V1');
-    assertStageReviews(repo, work, 'V5');
-    return;
-  }
-  assertStageReviews(repo, work, work.visual?.stage ?? String(STAGES.indexOf(work.stageId) + 1));
+  const stage = work.visual?.stage ?? work.moduleStage;
+  if (stage === 'V2' || stage === 'V3') return;
+  assertStageReviews(repo, work, stage ?? String(STAGES.indexOf(work.stageId) + 1));
 }

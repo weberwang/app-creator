@@ -1,5 +1,7 @@
 # Expo 原生技术合同
 
+按[修改前影响评估](../../app-workflow-control/references/change-impact.md)区分同步修改与仅复验。改文案或组件前，核对 React Native 父级弹性布局、文字缩放、列表行高、键盘避让与安全区。复验不同窗口下的点击范围和相邻导航。
+
 公共入口负责状态、任务与确认，本手册只补充 Expo/React Native 的平台实施方式。按需读取[工程与架构](engineering.md)、[显示、资源与性能](display-and-assets.md)、[验证与交付](verification.md)及 [Expo 领域证据](../../expo-domain-contracts/references/domain-validation.md)。SDK、模块与平台能力以项目锁定版本及实际工程为准。
 
 ## 能力索引
@@ -19,7 +21,7 @@
 <!-- native-source:expo-workflow:start -->
 ## mode-expo-workflow
 
-以公共控制器为唯一状态机，页面使用 `PAGE`，独立弹窗使用 `DISPLAY_LAYER` 并绑定宿主，业务与平台适配使用 `MODULE`。在模块任务中明确用户、任务、硬约束和探索空间，V1 确认功能、导航、状态和进度方案；V2 按[Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)先生成代表页效果图并由用户选稿，再按授权忠实重建可编辑 Figma；V3 从真实重建节点提取必要交接，保留源图确认与转换关系，已表达的布局不重画或重复批准；V4 试接真实组件并导入适用素材；V5 核验正式组合和用户视觉结果。仅设计提案不强制先建运行工程。
+以公共控制器为唯一状态机，页面使用 `PAGE`，独立弹窗使用 `DISPLAY_LAYER` 并绑定宿主，业务与平台适配使用 `MODULE`。在模块任务中明确用户、任务、硬约束和探索空间，V1 确认功能、导航、状态和进度方案；V2 按[Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)先生成代表页效果图并由用户选稿，再按授权忠实重建可编辑 Figma；V2 从真实重建节点提取必要交接，保留源图确认与转换关系，已表达的布局不重画或重复批准；V2 试接真实组件并导入适用素材；V3 核验正式组合和用户视觉结果。仅设计提案不强制先建运行工程。
 
 按[显示与资源](display-and-assets.md)处理页面及弹窗，并按 [Expo 领域证据](../../expo-domain-contracts/references/domain-validation.md)提交阶段输入；不预造未来阶段文件。Web 仅在实际目标包含时进入其适用测试，不能用 Web 结果证明原生运行。
 <!-- native-source:expo-workflow:end -->
@@ -53,9 +55,11 @@
 
 使用 React Native 真实组件树和逻辑像素，明确父级、Flexbox 排列、相对参照、尺寸、安全区、滚动及层序。覆盖支持方向、代表性宽高、键盘焦点、系统字体缩放、长短文案、辅助功能与返回行为；原生 Modal 先核对窗口层级和全局加载覆盖。[显示与资源](display-and-assets.md)列出页面和显示层规则。
 
+按[数据容器与平台输入](../../app-workflow-control/references/ui-data-input.md)设计列表。V2 长列表用 `FlatList`，分组时可选 `SectionList`，`keyExtractor` 返回稳定业务键，选中和编辑状态按键保存在行组件之外。移动端优先原生滚动与轻触，侧滑操作保留可见按钮入口。V3 在 `observations` 记录增删、离屏再进入及滚动取消按压的结果，复验系统返回手势与侧滑的边界。
+
 按[布局与空间](../../app-asset-workflow/references/interface-intent.md#layout-space)回读实际组件与可用运行证据，核对内容撑高、输入命中、键盘与焦点变化后的阅读和滚动；用户视觉结论单独记录。
 
-V3 从已选 Figma 可编辑节点取得实际父子、布局、样式及状态，按[公共相对布局](../../app-ui-layout/references/relative-layout.md)补齐平台约束，不强制重新绘图或对已明确内容重复批准。V4 真实组件实现，V5 绑定当前平台运行与人工确认。Flutter Widget、DOM 节点和浏览器截图不作为 React Native 原生结构或运行证明。[领域证据](../../expo-domain-contracts/references/domain-validation.md)明确引用格式。
+V2 从已选 Figma 可编辑节点取得实际父子、布局、样式及状态，按[公共相对布局](../../app-ui-layout/references/relative-layout.md)补齐平台约束，不强制重新绘图或对已明确内容重复批准。V2 准备可复用组件，V3 绑定当前平台实现及运行证据，V4 由用户确认。Flutter Widget、DOM 节点和浏览器截图不作为 React Native 原生结构或运行证明。[领域证据](../../expo-domain-contracts/references/domain-validation.md)明确引用格式。
 
 文本应按[文本布局](text-layout.md)配置 Text/TextInput 的字号、系统缩放、换行和受限收缩，核验真实字体、本地化及各平台结果。
 <!-- native-source:expo-ui-layout:end -->
@@ -63,9 +67,9 @@ V3 从已选 Figma 可编辑节点取得实际父子、布局、样式及状态�
 <!-- native-source:expo-asset-workflow:start -->
 ## mode-expo-asset-workflow
 
-按[显示与资源](display-and-assets.md)记录图片、字体、图标、媒体的制作源、许可、运行文件、加载/注册与实际平台需求，复用已有组件和原生控件；不得用整页截图代替可访问交互。V4 基于实际导入和清单提交证据，未使用外部素材时说明真实原因。
+按[显示与资源](display-and-assets.md)记录图片、字体、图标、媒体的制作源、许可、运行文件、加载/注册与实际平台需求，复用已有组件和原生控件；不得用整页截图代替可访问交互。V2 基于实际导入和清单提交证据，未使用外部素材时说明真实原因。
 
-首帧必需资源与按需资源分开，处理解码、缓存和释放；组件状态不因缓存资源而复用。性能或打包需求按公共规则评估，不默认生成图集或重写图片；[领域证据](../../expo-domain-contracts/references/domain-validation.md)记录 V4 与 V5 的资源绑定。
+首帧必需资源与按需资源分开，处理解码、缓存和释放；组件状态不因缓存资源而复用。性能或打包需求按公共规则评估，不默认生成图集或重写图片；[领域证据](../../expo-domain-contracts/references/domain-validation.md)记录 V2、V3 的资源绑定。
 <!-- native-source:expo-asset-workflow:end -->
 
 <!-- native-source:expo-feedback:start -->

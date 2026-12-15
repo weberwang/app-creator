@@ -5,7 +5,7 @@ import { isDirectEntry } from '../../app-skill-runtime/direct-entry.mjs';
 import { GAME_STACKS, GATES, STACKS, TRANSITIONS, VISUAL_STAGES } from './runtime/constants.mjs';
 import { repoPath, WorkflowError } from './runtime/io.mjs';
 import { loadProfile, requireOneOf, requireText } from './runtime/validation.mjs';
-import { advanceVisual, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, refreshFunctionBaseline, response, transitionWork } from './runtime/workflow.mjs';
+import { assessChange, reviseModule, advanceVisual, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, response, transitionWork } from './runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from './runtime/records.mjs';
 import { reuseVisualReviews } from './runtime/visual-reuse.mjs';
 import { workflowMode } from './runtime/task-policy.mjs';
@@ -19,13 +19,14 @@ const OPTIONS = Object.freeze({
   init: ['repo', 'work-item', 'stack', 'id', 'type', 'objective', 'project-id', 'object-id', 'host-id', 'layer-type', 'mode', 'stage', 'release-intent', 'final-integration', 'integration-purpose', 'production-scope', 'production-batch', 'production-dependencies', 'design-route', 'design-intent', 'design-source', 'design-source-message', 'design-source-scope', 'design-image-method', 'formal-image-method', 'game-project', 'mount-layer'],
   'game-stage': ['repo', 'work-item', 'spec', 'return-to', 'reason'],
   status: ['repo', 'work-item', 'progress'], check: ['repo', 'work-item'], run: ['repo', 'work-item'],
-  transition: ['repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
-  'visual-stage': ['repo', 'work-item', 'to'], 'unit-check': ['repo', 'work-item', 'result'],
+  'assess-change': ['repo', 'work-item', 'spec'],
+  'revise-module': ['repo', 'work-item', 'spec'],
+  transition: ['decision', 'repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
+  'visual-stage': ['groups', 'decision', 'repo', 'work-item', 'to'], 'unit-check': ['repo', 'work-item', 'result'],
   plan: ['repo', 'work-item', 'spec'], record: ['repo', 'work-item', 'unit', 'report'],
   reassess: ['repo', 'work-item', 'spec'],
   'rebind-upstream': ['repo', 'work-item', 'reason', 'final-integration', 'production-scope', 'production-batch', 'production-dependencies'],
-  'reuse-visual': ['repo', 'work-item', 'source-work-item', 'impact', 'reason', 'target-ids'],
-  'refresh-function-baseline': ['repo', 'work-item', 'spec'],
+  'reuse-visual': ['repo', 'work-item', 'source-work-item', 'impact', 'reason', 'group-ids'],
   'check-action': ['repo', 'work-item', 'action-id', 'effect', 'target'],
   'check-visual-draft': ['repo', 'work-item'],
   'check-global-visual-draft': ['repo', 'work-item', 'proposal'],
@@ -82,13 +83,9 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (command === 'reuse-visual') {
     for (const name of ['source-work-item', 'impact', 'reason']) requireText(args[name], `--${name}`);
-    if (args['target-ids'] !== undefined) requireText(args['target-ids'], '--target-ids');
-    const targetIds = args['target-ids'] === undefined ? undefined : String(args['target-ids']).split(',').map((id) => id.trim());
-    return output(await reuseVisualReviews({ repo, workItem: args['work-item'], sourceWorkItem: args['source-work-item'], impact: args.impact, reason: args.reason, targetIds }), true);
-  }
-  if (command === 'refresh-function-baseline') {
-    requireText(args.spec, '--spec');
-    return output(await refreshFunctionBaseline({ repo, workItem: args['work-item'], specPath: args.spec }), true);
+    if (args['group-ids'] !== undefined) requireText(args['group-ids'], '--group-ids');
+    const groupIds = args['group-ids'] === undefined ? undefined : String(args['group-ids']).split(',').map((id) => id.trim());
+    return output(await reuseVisualReviews({ repo, workItem: args['work-item'], sourceWorkItem: args['source-work-item'], impact: args.impact, reason: args.reason, groupIds }), true);
   }
   if (command === 'check-action') {
     for (const name of ['action-id', 'effect', 'target']) requireText(args[name], `--${name}`);
@@ -112,10 +109,18 @@ export async function main(argv = process.argv.slice(2)) {
     requireText(args.to, '--to');
     return output(await transitionWork({ repo, workItem: args['work-item'], to: args.to, args }));
   }
+  if (command === 'assess-change') {
+    requireText(args.spec, '--spec');
+    return output(assessChange({ repo, workItem: args['work-item'], spec: args.spec }));
+  }
+  if (command === 'revise-module') {
+    requireText(args.spec, '--spec');
+    return output(await reviseModule({ repo, workItem: args['work-item'], spec: args.spec }));
+  }
   if (command === 'visual-stage') {
     requireText(args.to, '--to');
     requireOneOf(args.to, VISUAL_STAGES, '--to');
-    return output(await advanceVisual({ repo, workItem: args['work-item'], to: args.to }));
+    return output(await advanceVisual({ repo, workItem: args['work-item'], to: args.to, decision: args.decision, groups: args.groups }));
   }
   if (command === 'unit-check') {
     requireText(args.result, '--result');
@@ -171,9 +176,9 @@ async function lintPackage(repo) {
   const schemaFiles = [
     'work-item.schema.json', 'implementation-package.schema.json', 'execution-result.schema.json',
     'evidence-manifest.schema.json', 'human-review.schema.json', 'grilling-record.schema.json',
-    'asset-review.schema.json', 'visual-v4-acceptance.schema.json', 'global-visual-baseline.schema.json', 'visual-research.schema.json', 'figma-app-design.schema.json', 'app-visual-source.schema.json', 'release-result.schema.json',
+    'asset-review.schema.json', 'visual-asset-acceptance.schema.json', 'global-visual-baseline.schema.json', 'visual-research.schema.json', 'figma-app-design.schema.json', 'app-visual-source.schema.json', 'release-result.schema.json',
     'release-preparation.schema.json', 'work-plan.schema.json', 'execution-report.schema.json',
-    'production-scope.schema.json', 'production-coverage.schema.json', 'world3d-scene.schema.json', 'world2d-scene.schema.json',
+    'production-groups.schema.json', 'production-scope.schema.json', 'production-coverage.schema.json', 'level-run.schema.json', 'world3d-scene.schema.json', 'world2d-scene.schema.json',
     'system-coverage.schema.json', 'integration-system-coverage.schema.json',
   ];
   for (const file of schemaFiles) {
@@ -181,7 +186,7 @@ async function lintPackage(repo) {
     try { JSON.parse(readFileSync(path, 'utf8')); }
     catch (error) { throw new WorkflowError(`schema ${file} 无效或缺失：${error.message}`, 'PACKAGE_INVALID'); }
   }
-  const templateFiles = ['work-item.json', 'implementation-package.json', 'evidence-manifest.json', 'grilling-record.json', 'asset-review.json', 'global-visual-baseline.json', 'visual-research.json', 'figma-app-baseline.json', 'figma-app-brief.json', 'figma-app-design.json', 'figma-app-handoff.json', 'app-visual-source.json', 'human-review.json', 'execution-result.json', 'release-result.json', 'release-preparation.json', 'work-plan.json', 'execution-report.json', 'production-scope.json', 'production-coverage.json', 'world3d-scene.json', 'world3d-visual-baseline.json', 'world2d-scene.json', 'system-coverage.json', 'integration-system-coverage.json'];
+  const templateFiles = ['work-item.json', 'implementation-package.json', 'evidence-manifest.json', 'grilling-record.json', 'asset-review.json', 'global-visual-baseline.json', 'visual-research.json', 'figma-app-baseline.json', 'figma-app-brief.json', 'figma-app-design.json', 'figma-app-handoff.json', 'app-visual-source.json', 'human-review.json', 'execution-result.json', 'release-result.json', 'release-preparation.json', 'work-plan.json', 'execution-report.json', 'production-groups.json', 'production-scope.json', 'production-coverage.json', 'level-production-scope.json', 'level-extension.json', 'level-scene-extension.json', 'level-run.json', 'world3d-scene.json', 'world3d-visual-baseline.json', 'world2d-scene.json', 'system-coverage.json', 'integration-system-coverage.json'];
   for (const file of templateFiles) {
     const path = resolve(skillRoot, 'templates', file);
     try { JSON.parse(readFileSync(path, 'utf8')); }

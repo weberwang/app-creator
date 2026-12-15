@@ -10,7 +10,7 @@ function stableJson(value) {
   return JSON.stringify(value);
 }
 
-/** 以递归稳定键顺序计算控制面对象指纹，绑定合同和唯一 V3 审批内容。 */
+/** 以递归稳定键顺序计算控制面对象指纹，绑定合同和唯一 LAYOUT 审批内容。 */
 function stableHash(value) { return createHash("sha256").update(stableJson(value)).digest("hex"); }
 
 /** 解析控制面中允许的内嵌或文件型证据引用。 */
@@ -34,12 +34,12 @@ export async function readSpineControlBinding(path) {
   const approval = control.visual_human_approval ?? control.visualHumanApproval;
   if (typeof workItemId !== "string" || !workItemId) throw new ReskinError("控制面 manifest 必须包含 workItemId");
   if (!contract || typeof contract !== "object") throw new ReskinError("控制面 manifest 缺少 production contract");
-  if (!approval || !["PASS", "passed"].includes(String(approval.status))) throw new ReskinError("控制面 manifest 缺少唯一 V3 visual_human_approval PASS");
+  if (!approval || !["PASS", "passed"].includes(String(approval.status))) throw new ReskinError("控制面 manifest 缺少唯一 LAYOUT visual_human_approval PASS");
   const contractEvidence = await evidenceReference(contract, controlPath, "production contract");
-  const approvalEvidence = await evidenceReference(approval.evidence, controlPath, "V3 approval");
+  const approvalEvidence = await evidenceReference(approval.evidence, controlPath, "LAYOUT approval");
   const approvalSha = approval.evidence_sha256 ?? approvalEvidence.sha256;
   // 摘要只作为追踪记录；验收依赖真实证据和人工确认，不要求用户补齐或核对 SHA。
-  if (!approval.evidence) throw new ReskinError("V3 approval 必须包含 evidence");
+  if (!approval.evidence) throw new ReskinError("LAYOUT approval 必须包含 evidence");
   const controlSha = createHash("sha256").update(await readFile(controlPath)).digest("hex");
   return { control_manifest_path: controlPath, control_manifest_sha256: controlSha, work_item_id: workItemId, production_contract_sha256: contractEvidence.sha256, production_contract_path: contractEvidence.path, visual_human_approval_sha256: stableHash(approval), visual_human_approval_evidence_sha256: approvalSha, visual_human_approval_evidence_path: approvalEvidence.path };
 }

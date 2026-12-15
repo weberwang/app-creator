@@ -178,7 +178,7 @@ function readEntryRules(entries, boundaryStates) {
   return transitions;
 }
 
-/** 组合可以覆盖两项或多项机制，验证仍落在已有的 V5 验收条目上。 */
+/** 组合可以覆盖两项或多项机制，验证仍落在已有的 V3 验收条目上。 */
 function readCombinations(combinations, entries) {
   const rules = new Map();
   for (const rule of combinations) {

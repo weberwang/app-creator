@@ -93,7 +93,7 @@ test('V1 高风险必须有空间规格、灰模及真实运行，实际引擎�
 
 test('仅 HUD 返修核对已冻结的真实空间依据', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   attachWorld3DPhase(f, 'V2');
   f.work.returnRecord = { affectedScope: 'hud:V2' };
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V2'));
@@ -106,15 +106,15 @@ test('仅 HUD 返修核对已冻结的真实空间依据', (t) => {
 
 test('高空间风险的三维模型样本规划和正式运行验收均保留灰模依据', (t) => {
   const f = createWorld3DFixture(t, { productionRisk: 'high' });
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   const { blockoutRef, ...productionWithoutBlockout } = f.contract;
   rebind(f, productionWithoutBlockout);
   assert.throws(() => validateWorld3DProductionBasis(f.repo, f.work), /blockoutRef/);
   rebind(f, { ...productionWithoutBlockout, blockoutRef });
-  attachWorld3DPhase(f, 'V5');
+  attachWorld3DPhase(f, 'V3');
   const { blockoutRef: _blockoutRef, ...formalWithoutBlockout } = f.contract;
   rebind(f, formalWithoutBlockout);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)), /blockoutRef/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /blockoutRef/);
 });
 
 test('灰模源、实际运行场景和命令证据必须绑定当前内容', (t) => {
@@ -201,21 +201,21 @@ test('同一轮审查必须完整绑定灰模依据，阻断问题未解决不�
   }
 });
 
-test('V3 使用真实模型规格，不要求图片目标或两项拆图确认', (t) => {
+test('LAYOUT 使用真实模型规格，不要求图片目标或两项拆图确认', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V3');
+  attachWorld3DPhase(f, 'LAYOUT');
   assert.equal(f.work.visual.targets, undefined);
   assert.equal(f.work.visual.reviews, undefined);
-  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V3'));
+  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'LAYOUT'));
   const contract = { ...f.contract };
   delete contract.modelSpecRef;
   rebind(f, contract);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3'), /合同|路径|SHA/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'LAYOUT'), /合同|路径|SHA/);
 });
 
-test('V3 模型规格覆盖每个模型，外部建模路线必须记录用户选择', (t) => {
+test('LAYOUT 模型规格覆盖每个模型，外部建模路线必须记录用户选择', (t) => {
   const f = createWorld3DFixture(t);
-  const contract = attachWorld3DPhase(f, 'V3');
+  const contract = attachWorld3DPhase(f, 'LAYOUT');
   const spec = f.read(contract.modelSpecRef);
   for (const [modelingRoutes, expected] of [
     [undefined, /逐件登记制作路线/],
@@ -225,22 +225,24 @@ test('V3 模型规格覆盖每个模型，外部建模路线必须记录用户�
     [[{ assetId: 'building-a', route: 'native' }], null],
   ]) {
     rebind(f, { ...contract, modelSpecRef: f.write('mutations/modeling-routes.json', { ...spec, modelingRoutes }) });
-    const check = () => validateWorld3DStage(f.repo, f.work, 'V3');
+    /** 按当前空间范围检查布局来源，逐次隔离错误的绑定项。 */
+    const check = () => validateWorld3DStage(f.repo, f.work, 'LAYOUT');
     if (expected) assert.throws(check, expected);
     else assert.doesNotThrow(check);
   }
 });
 
-test('V4 选择 Meshy 后拒绝直接建模，只验收保留 Meshy 生成记录的模型', (t) => {
+test('ASSETS 选择 Meshy 后拒绝直接建模，只验收保留 Meshy 生成记录的模型', (t) => {
   const f = createWorld3DFixture(t);
-  const v3 = attachWorld3DPhase(f, 'V3');
+  const v3 = attachWorld3DPhase(f, 'LAYOUT');
   const spec = f.read(v3.modelSpecRef);
   spec.modelingRoutes[0].route = 'meshy';
-  // 在 V4 构造冻结基线之前写好用户选定的路线。
+  // 在 ASSETS 构造冻结基线之前写好用户选定的路线。
   f.modelSpecRef = f.write('spec/meshy-models.json', spec);
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   assert.doesNotThrow(() => validateWorld3DProductionBasis(f.repo, f.work));
-  const check = () => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f));
+  /** 在固定运行回调下检查当前制作路线对应的模型交付。 */
+  const check = () => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f));
   assert.throws(check, /hand-authored.*建模路线 meshy/);
 
   const review = f.read(f.assetReviewRef);
@@ -260,11 +262,11 @@ test('V4 选择 Meshy 后拒绝直接建模，只验收保留 Meshy 生成记录
   }
 });
 
-test('低风险 V4 无需首件，仍执行工程证据门和逐模型导入、消费者校验', (t) => {
+test('低风险 ASSETS 无需首件，仍执行工程证据门和逐模型导入、消费者校验', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V4');
-  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f)));
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V4'), /工程证据与资源评审/);
+  attachWorld3DPhase(f, 'ASSETS');
+  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)));
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS'), /工程证据与资源评审/);
 
   for (const field of ['sourceSha256', 'outputSha256', 'importEvidenceRef', 'consumerEvidenceRef']) {
     const asset = { ...f.model };
@@ -274,28 +276,28 @@ test('低风险 V4 无需首件，仍执行工程证据门和逐模型导入、�
   const review = f.read(f.assetReviewRef);
   review.assets[0].assetType = 'native-component';
   f.work.assetReviewRef = f.write('mutations/pretend-component.json', review);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f)), /缺少唯一模型验收/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /缺少唯一模型验收/);
 });
 
-test('高风险 V4 必须绑定同一份首件、当前依据及实际消费者', (t) => {
+test('高风险 ASSETS 必须绑定同一份首件、当前依据及实际消费者', (t) => {
   const f = createWorld3DFixture(t, { productionRisk: 'high' });
-  const original = attachWorld3DPhase(f, 'V4');
-  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f)));
+  const original = attachWorld3DPhase(f, 'ASSETS');
+  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)));
   const { sampleRef, ...missing } = original;
   rebind(f, missing);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f)), /sampleRef/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /sampleRef/);
   rebind(f, { ...original, productionRisk: 'low' });
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f)), /高风险/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /高风险/);
   rebind(f, original);
   const { modelSampleRef, ...review } = f.read(f.assetReviewRef);
   assert.deepEqual(modelSampleRef, sampleRef);
   f.work.assetReviewRef = f.write('mutations/missing-model-sample.json', review);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V4', syntheticCallbacks(f)), /未绑定当前首件证据/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /未绑定当前首件证据/);
 });
 
-test('V4 资源评审 Schema 保留模型来源与接入证据', (t) => {
+test('ASSETS 资源评审 Schema 保留模型来源与接入证据', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   const base = new URL('../../skills/app-workflow-control/schemas/', import.meta.url);
   const ajv = new Ajv2020({ strict: false });
   for (const name of ['work-item.schema.json', 'human-review.schema.json']) {
@@ -314,24 +316,24 @@ test('V4 资源评审 Schema 保留模型来源与接入证据', (t) => {
   assert.equal(validate(imageReview), true, JSON.stringify(validate.errors));
 });
 
-test('V5 必须绑定正式场景、已验收模型、运行记录和人工显示确认', (t) => {
+test('V3 必须绑定正式场景、已验收模型、运行记录和人工显示确认', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V5');
-  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)));
+  attachWorld3DPhase(f, 'V3');
+  assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)));
   for (const field of ['formalSceneRef', 'formalRunRef', 'displayApprovalRef']) {
     const contract = { ...f.contract };
     delete contract[field];
     rebind(f, contract);
-    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)), /合同|路径|SHA/, field);
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /合同|路径|SHA/, field);
   }
   rebind(f, f.contract);
   const run = f.read(f.contract.formalRunRef);
   run.modelBindings = [];
   rebind(f, { ...f.contract, formalRunRef: f.write(`${f.work.evidenceRoot}/no-model-binding.json`, run) });
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)), /正式运行模型绑定.*不能为空/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /正式运行模型绑定.*不能为空/);
   rebind(f, f.contract);
   changeApproval(f, 'displayApprovalRef', { decision: 'PENDING' });
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)), /尚未人工确认/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /尚未人工确认/);
 });
 
 test('回退作废的场景或确认材料不能靠更换封套重新绑定', (t) => {
@@ -350,11 +352,11 @@ test('合同 Schema 的阶段必需项与实际无图记录一致', (t) => {
   const template = JSON.parse(readFileSync(resolve('skills/app-workflow-control/templates/world3d-scene.json'), 'utf8'));
   assert.equal(validate(template), true);
   assert.equal(template.blockoutRef, undefined);
-  for (const stage of ['V1', 'V2', 'V3', 'V4', 'V5']) {
+  for (const stage of ['V1', 'V2', 'LAYOUT', 'ASSETS', 'V3']) {
     const contract = stage === 'V1' ? f.contract : attachWorld3DPhase(f, stage);
     assert.equal(validate(contract), true, `${stage}: ${JSON.stringify(validate.errors)}`);
     const missing = { ...contract };
-    delete missing[stage === 'V1' ? 'spatialSpecRef' : stage === 'V2' ? 'spaceApprovalRef' : stage === 'V3' ? 'modelSpecRef' : stage === 'V4' ? 'productionRisk' : 'displayApprovalRef'];
+    delete missing[stage === 'V1' ? 'spatialSpecRef' : stage === 'V2' ? 'spaceApprovalRef' : stage === 'LAYOUT' ? 'modelSpecRef' : stage === 'ASSETS' ? 'productionRisk' : 'displayApprovalRef'];
     assert.equal(validate(missing), false, `${stage} 不应接受缺失前置`);
     const { blockoutRunRef, ...withoutRun } = contract;
     assert.equal(validate(withoutRun), true, `${stage} 灰模运行按风险安排`);
@@ -410,12 +412,12 @@ test('已冻结的用户确认文件被篡改后不能继续作为空间依据',
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /内容已变化/);
 });
 
-test('V5 局部返修作废运行与显示确认，保留空间和模型依据', (t) => {
+test('V3 局部返修作废运行与显示确认，保留空间和模型依据', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V5');
+  attachWorld3DPhase(f, 'V3');
   const old = structuredClone(f.contract);
   const invalidated = [];
-  assert.equal(invalidateWorld3DVisual(f.repo, f.work, 'visual:V5', invalidated), 'V5');
+  assert.equal(invalidateWorld3DVisual(f.repo, f.work, 'visual:V3', invalidated), 'V3');
   const paths = new Set(invalidated.map((entry) => entry.path));
   assert.ok(paths.has(old.formalRunRef.path));
   assert.ok(paths.has(old.displayApprovalRef.path));
@@ -425,12 +427,12 @@ test('V5 局部返修作废运行与显示确认，保留空间和模型依据',
   assert.equal(f.work.assetReviewRef.path, f.assetReviewRef.path);
 });
 
-test('V4 返修仍须作废当前 V4 封套和模型评审', (t) => {
+test('ASSETS 返修仍须作废当前 ASSETS 封套和模型评审', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   const contractRef = f.work.visual.domainEvidenceRef;
   const invalidated = [];
-  assert.equal(invalidateWorld3DVisual(f.repo, f.work, 'visual:V4', invalidated), 'V4');
+  assert.equal(invalidateWorld3DVisual(f.repo, f.work, 'visual:ASSETS', invalidated), 'ASSETS');
   const paths = new Set(invalidated.map((item) => item.path));
   assert.ok(paths.has(contractRef.path));
   assert.ok(paths.has(f.assetReviewRef.path));
@@ -450,7 +452,7 @@ test('作为 V2 条目设计引用的灰模成为只读输入，附加稿硬链�
 
 test('非 JSON 后缀的控制封套仍保护嵌套文件，超限同样拒绝', (t) => {
   const f = createWorld3DFixture(t, { productionRisk: 'high' });
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   f.work.visual.domainEvidenceRef = f.write('spec/world.contract', f.contract);
   f.work.assetReviewRef = f.write('reviews/assets.txt', f.read(f.assetReviewRef));
   const paths = collectWorkReferencePaths(f.work, f.repo);
@@ -502,7 +504,7 @@ test('最终集成要求三维空间范围与冻结生产目标精确相等', (t
 
 test('超五兆领域合同或资源评审拒绝读取，不能漏过结果路径保护', (t) => {
   const f = createWorld3DFixture(t);
-  attachWorld3DPhase(f, 'V4');
+  attachWorld3DPhase(f, 'ASSETS');
   const largeValue = 'x'.repeat(5 * 1024 * 1024 + 1);
   const protectedBlockout = f.write(`${f.work.evidenceRoot}/protected-blockout.txt`, '合成灰模源');
   const protectedOutput = f.write(`${f.work.evidenceRoot}/protected-model.txt`, '合成模型输出');
@@ -538,10 +540,10 @@ test('V2 不能在功能基线之后重绑空间、灰模或灰模运行', (t) =
   }
 });
 
-test('V5 不能重绑 V4 模型评审、证据根、风险或高风险首件', (t) => {
+test('V3 不能重绑 ASSETS 模型评审、证据根、风险或高风险首件', (t) => {
   for (const changed of ['review', 'root', 'sample', 'risk']) {
     const f = createWorld3DFixture(t, { productionRisk: ['sample', 'risk'].includes(changed) ? 'high' : 'low' });
-    attachWorld3DPhase(f, 'V5');
+    attachWorld3DPhase(f, 'V3');
     if (changed === 'sample') {
       const sample = f.write(`${f.work.evidenceRoot}/different-sample.json`, f.read(f.contract.sampleRef));
       rebind(f, { ...f.contract, sampleRef: sample });
@@ -553,6 +555,6 @@ test('V5 不能重绑 V4 模型评审、证据根、风险或高风险首件', (
       if (changed === 'root') review.evidenceRoot = `${review.evidenceRoot}-different`;
       f.work.assetReviewRef = f.write(`reviews/rebound-${changed}.json`, review);
     }
-    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V5', syntheticCallbacks(f)), /模型基线|生产风险|已验收的模型风险/);
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /模型基线|生产风险|已验收的模型风险/);
   }
 });

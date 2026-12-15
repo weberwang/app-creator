@@ -22,7 +22,7 @@
 
 没有具体设定时，先按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套原创玩法与题材构想，直接用本卡供用户检查和修改。
 
-1. 在当前游戏 PROJECT 的阶段 1，调用 `show_app_workshop`（`review: "stage1_concept_review"`），传入 `workItemPath` 和包含玩法、题材与核心吸引力的 `conceptText`。已有正式文件可改用 `conceptPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文。
+1. 在当前游戏 PROJECT 的阶段 1，调用 `show_app_workshop`（`review: "stage1_concept_review"`），传入 `workItemPath` 和包含玩法、题材与核心吸引力的 `conceptText`。已有正式文件可改用 `conceptPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。按[审阅卡内容](stage5-review-cards.md#review-presentation)组织构想，保留可展开的 Markdown 原文。
 2. 用户可在方案下方填写修改说明，再点「确认审阅」。填写说明时提交修改，留空时确认构想。决定保存后，插件自动通知当前对话，用 `read_stage1_concept_review` 读取结果。用户要求修改时调整构想后重新展示。首次确认后保存工具返回的完整 `approval`，包含 `cardDecisionRef`，再执行一次 Grilling。
 3. Grilling 实质改变构想时，保留初次确认，直接用同一卡片入口送审修订正文。将最终卡片的 `approval` 写入 `finalApproval`。提交 `game-stage` 时用首次确认的 `userMessageRef` 填写 `grillingAfterUserMessageRef`，并附上已关闭的 Grilling 记录。只有阶段记录校验通过后才推进到阶段 2。
 
@@ -34,7 +34,7 @@
 
 游戏的每项 GDD 决定和非游戏的每项 PRD 决定均绑定本版盈利模式卡片。更换盈利模式决定后，重新分组确认 GDD 或 PRD，游戏还须重新确认完整循环试玩。只调整其他产品内容时仍可沿用未变的盈利决定。
 
-阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染说明。有修改时在方案下方填写意见后点「确认审阅」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
+阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。按[审阅卡内容](stage5-review-cards.md#review-presentation)组织分组、流程和试玩说明。有修改时在方案下方填写意见后点「确认审阅」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
 缺少具体产品设计时，以已确认构想和实际范围为依据，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)交付一套 GDD 设计。在同一工坊按下列顺序送审。
 
@@ -80,6 +80,8 @@
 | `prd-release-scope` | 验证证据与验收 | 可观察验收、现有证据和待决事项 |
 | `prd-positioning` | 用户问题与产品价值 | 谁在什么情境遇到什么问题、哪个具体设计在哪一步提供何种价值及如何观察验证 |
 
+有界面时，在范围决定中说明目标设备及首选操作。游戏和应用沿用[平台输入约定](ui-data-input.md)，移动端优先触摸与常用手势，按实际支持范围确定键鼠、手柄或硬件输入。V1 直接复用这些决定。
+
 「完整用户流程」使用步骤或流程表对齐每一步的**用户可做的操作**、**系统反馈与状态变化**、**适用的失败和恢复操作**及**验收路径编号**。从实际入口走到用户获得结果或接手下一步。验收路径在卡片内写明前置场景、操作顺序和可观察结果，覆盖主路径及会改变任务结果的适用分支。例如提交超时时，分别验证操作未生效和已生效但响应丢失，明确能否重试、保留什么输入以及怎样核对最终结果。对服务端流程，用调用方操作、接口响应和可观测状态表达同一要求。
 
 首次设计或实质调整核心路径时，在 PRD 的「完整用户流程」章节输出[流程图](#project-review-diagrams)。从入口画到用户获得结果或接手下一步，标明操作、系统反馈、状态和适用的失败及恢复分支，关键节点沿用现有验收路径编号。在 `prd-user-journey` 原卡与本章内容一起确认。
@@ -98,7 +100,7 @@
 
 将已答复的条目替换为选定路线、用户决定依据及其对模块、资源、依赖和验收的影响。仍有「待选路线」时可以继续独立分析，不能送审或进入阶段 4。工具会检查待选标记，执行者负责核实选项覆盖和真实答复。全部明确后只送一份完整方案。审阅中改选或前提失效时重新核对受影响项，更新正文后再送审。
 
-1. 走查代表玩家路径和适用异常，把模块职责、接口、共享状态归属、运行与显示、风险预算及交接写入实际 UTF-8 技术方案。用 `show_app_workshop`（`review: "stage3_review"`） 送审，传入项目相对路径 `workItemPath` 和 `architecturePath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片以 Markdown 渲染正文，并展示当前固定架构模板版本。
+1. 走查代表玩家路径和适用异常，把模块职责、接口、共享状态归属、运行与显示、风险预算及交接写入实际 UTF-8 技术方案。用 `show_app_workshop`（`review: "stage3_review"`） 送审，传入项目相对路径 `workItemPath` 和 `architecturePath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片展示技术设计图或功能结构图、可展开的方案正文和当前固定架构模板版本。
 2. 用户点击「确认审阅」保存本轮决定后，插件自动通知当前对话。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案路径与摘要、关联审阅材料和本栈模板，依据变化时重新确认。
 3. 把工具返回的完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`。通过 `game-stage` 提交并核对确认记录，阶段 3 完成后进入基础工程。
 
@@ -110,16 +112,18 @@
 
 <a id="project-review-diagrams"></a>
 
-## 阶段 2–3 图件格式
+## 阶段 1–3 图件格式
 
-将可编辑 `.drawio` 源图和从同一画布导出的完整 `.png` 预览放在项目内。源图不超过 16 MiB，PNG 不超过 2 MiB。返修时重新导出本轮画布。同一审阅项的源图内容变更后，沿用上轮 PNG 或仅改文件名会被拦截。在阶段 2 对应 GDD／PRD 章节或阶段 3 技术方案正文中分别填写以下两条 Markdown 链接，路径相对当前文档，可使用 `../` 引用项目内其他目录。
+立项构想、关键决定、盈利方案、产品分组、试玩说明和技术方案使用 Markdown 文件送审时，均可在本次审阅范围内附一组图件。GDD／PRD 把两条链接放在本组所属章节中。用 `conceptText` 或 `briefText` 直接传入正文时，工坊按内容绘图，无需另建文件。需要交付[主路径与技术交接图](../../app-creator-workflow/references/decision-b.md#decision-b08)时，仍须提供正式图件。
+
+将可编辑 `.drawio` 源图和从同一画布导出的完整 `.png` 预览放在项目内。源图不超过 16 MiB，PNG 不超过 2 MiB。返修时重新导出本轮画布。同一审阅项的源图内容变更后，沿用上轮 PNG 或仅改文件名会被拦截。在当前文档中填写以下两条 Markdown 链接，路径相对当前文档，可使用 `../` 引用项目内其他目录。
 
 - 源图链接文字用 `审阅图源文件`，目标为项目中的 `.drawio` 文件，例如 `../designs/flow.drawio`。
 - 预览链接文字用 `审阅图预览`，目标为对应的 `.png` 文件，例如 `../designs/flow.png`。
 
 仅增删源文件末尾的 XML 空白字符时，重新导出的 PNG 可以保持相同字节。新一轮仍按实际源文件重新绑定和确认。
 
-两条链接任意一条出现时，须同时提供另一条并核对文件实际内容。卡片在当前审阅中直接展示图像，可切换原始尺寸并显示源文件位置。图件的版本摘要随正文和审阅轮次绑定，内容改变后同步修改受影响的方案与预览，再重新送审。用户直接在原卡提交确认或修改意见。简单直线路径、纯文字调整及已有仍有效的图件按实际影响复用。未提供图件的原有审阅流程继续使用。
+两条链接任意一条出现时，须同时提供另一条并核对文件实际内容。卡片在当前审阅中直接展示图像，可切换原始尺寸并显示源文件位置。图件的版本摘要随正文和审阅轮次绑定，内容改变后同步修改受影响的方案与预览，再重新送审。用户直接在原卡提交确认或修改意见。简单直线路径、纯文字调整及已有仍有效的图件按实际影响复用。
 
 ## 等待确认与回退
 
@@ -129,7 +133,7 @@
 
 有界面的项目在阶段 4 全局视觉确定后，先按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析场景内加载、广告、远程请求和导航。共用等待层与独立跳转加载进度页分别交设计稿，确认后在基础工程落实宿主、显示、调度和进度来源。按本阶段证据范围回读，尚未实施的业务接入和运行验证交给对应模块。
 
-阶段 3 完成后，标准目录中的同一 `projectId`、同栈后续工作项自动绑定 PROJECT 的阶段 1–3 整体摘要，自定义 PROJECT 路径用 `init --game-project <PROJECT路径>`。正式基础工程放入标准工作项目录。阶段 5–7 开始生产前须有同基线的已完成基础工程。核心循环重新确认后，即使技术方案相同，旧工作项也须复核受影响范围并按当前基线重新登记。`SCENE` 默认挂到 `content`，屏幕 HUD 使用 `--mount-layer hud`。瞬态层按类型挂到 `popups` 或 `toasts`。阶段 4 有视觉范围时选择适用的图片路线。
+阶段 3 完成后，标准目录中的同一 `projectId`、同栈后续工作项自动绑定 PROJECT 的阶段 1–3 整体摘要，自定义 PROJECT 路径用 `init --game-project <PROJECT路径>`。正式基础工程放入标准工作项目录。阶段 5–7 开始生产前须有同基线的已完成基础工程。核心循环重新确认后，即使技术方案相同，旧工作项也须复核受影响范围并按当前基线重新登记。`SCENE` 默认挂到 `content`，独立的屏幕 HUD 使用 `--mount-layer hud`，自动走 `game-ui`，在 V2 单列 `hud` 组并复用宿主世界和关卡。瞬态层按类型挂到 `popups` 或 `toasts`。阶段 4 有视觉范围时选择适用的图片路线。
 
 <a id="game-display-evidence"></a>
 
@@ -139,7 +143,7 @@
 
 同一基础工程的验收记录须附上适用的[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)回读结果。实际配置来自保存后的正式文件或原生编辑器，记录分辨率与视口、默认镜头、物理等设置的来源、实测值及与技术方案的差异。
 
-阶段 5 在 V1 冻结模板挂载点和 Grilling 决定，V3 在所挂层内细化结构。V5 的 `architecture-mount` 使用同次原生回读，记录 `schemaVersion`、`workItemId`、`stack`、`hostId`、`layer`、`nativePath` 和 `nativeSourceRef`。内容层回读必须属于本栈模板的 `ContentRoot`，屏幕层回读必须指向固定层中的实际对象。Roblox 的阶段 4 回读已保存的 `StarterGui`，V5 回读客户端 `PlayerGui`。
+阶段 5 在 V1 冻结模板挂载点和 Grilling 决定，V2 在所挂层内细化结构。V3 的 `architecture-mount` 使用同次原生回读，记录 `schemaVersion`、`workItemId`、`stack`、`hostId`、`layer`、`nativePath` 和 `nativeSourceRef`。内容层回读必须属于本栈模板的 `ContentRoot`，屏幕层回读必须指向固定层中的实际对象。Roblox 的阶段 4 回读已保存的 `StarterGui`，V3 回读客户端 `PlayerGui`。
 
 阶段 7 的跨模块用例通过现有系统覆盖映射关联已完成的同基线阶段 6 批次。涉及多个显示对象的用例直接核对，单一显示对象内实际跨模块的用例在范围中记 `crossModule: true`。其余单对象用例沿用阶段 5 的正式证据。
 

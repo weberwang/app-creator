@@ -27,25 +27,25 @@ function sameRef(repo, left, right) {
   return Boolean(left?.path && right?.path && left.sha256 === right.sha256 && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
-/** 读取同一场景及候选的冻结 V3 合同，供模型生产与 HUD 返修使用。 */
+/** 读取同一场景及候选的冻结 LAYOUT 合同，供模型生产与 HUD 返修使用。 */
 function readWorld3DProductionBasis(repo, work) {
-  const archive = frozenJson(repo, work, work.visual?.modelProductionBasisRef, 'V3 模型生产基线');
+  const archive = frozenJson(repo, work, work.visual?.modelProductionBasisRef, 'LAYOUT 模型生产基线');
   const basis = archive.world3dModelProductionBasis;
-  if (archive.visualStage !== 'V3' || !basis || typeof basis !== 'object' || Array.isArray(basis)) throw new WorkflowError('V3 模型生产基线不是有效的阶段归档');
+  if (archive.visualStage !== 'LAYOUT' || !basis || typeof basis !== 'object' || Array.isArray(basis)) throw new WorkflowError('LAYOUT 模型生产基线不是有效的阶段归档');
   const expected = { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId };
-  for (const [field, value] of Object.entries(expected)) if (basis[field] !== value) throw new WorkflowError(`V3 模型生产基线 ${field} 身份错绑`);
-  const previous = frozenJson(repo, work, basis.domainEvidenceRef, 'V3 场景领域合同');
-  for (const [field, value] of Object.entries(expected)) if (previous[field] !== value) throw new WorkflowError(`V3 场景领域合同 ${field} 身份错绑`);
-  if (previous.schemaVersion !== '1.0' || previous.designRoute !== 'world-3d' || previous.stage !== 'V3') throw new WorkflowError('V3 模型生产基线未绑定有效场景合同');
+  for (const [field, value] of Object.entries(expected)) if (basis[field] !== value) throw new WorkflowError(`LAYOUT 模型生产基线 ${field} 身份错绑`);
+  const previous = frozenJson(repo, work, basis.domainEvidenceRef, 'LAYOUT 场景领域合同');
+  for (const [field, value] of Object.entries(expected)) if (previous[field] !== value) throw new WorkflowError(`LAYOUT 场景领域合同 ${field} 身份错绑`);
+  if (previous.schemaVersion !== '1.0' || previous.designRoute !== 'world-3d' || previous.stage !== 'LAYOUT') throw new WorkflowError('LAYOUT 模型生产基线未绑定有效场景合同');
   return previous;
 }
 
-/** 建模前尚无成品或导入证据，拆解卡只从已冻结的 V3 规格读取当前资产与路线。 */
+/** 建模前尚无成品或导入证据，拆解卡只从已冻结的 LAYOUT 规格读取当前资产与路线。 */
 export function modelBreakdownBasis(repo, work, assetId) {
   const { modelSpecRef } = readWorld3DProductionBasis(repo, work);
-  const spec = frozenJson(repo, work, modelSpecRef, 'V3 模型规格');
+  const spec = frozenJson(repo, work, modelSpecRef, 'LAYOUT 模型规格');
   const route = spec.modelingRoutes?.find((entry) => entry.assetId === assetId)?.route;
-  if (!['blender', 'meshy'].includes(route)) throw new WorkflowError('主体拆解的 reviewId 必须是 V3 中新制外部网格的 assetId');
+  if (!['blender', 'meshy'].includes(route)) throw new WorkflowError('主体拆解的 reviewId 必须是 LAYOUT 中新制外部网格的 assetId');
   return modelSpecRef;
 }
 
@@ -62,9 +62,9 @@ export function assertWorld3DSpaceForHudReturn(repo, work, contract) {
   }
 }
 
-/** 检查 V3 已确认的生产风险及模型规格在 V4 保持一致。 */
+/** 检查 LAYOUT 已确认的生产风险及模型规格在 ASSETS 保持一致。 */
 export function assertWorld3DModelProductionBasis(repo, work, contract) {
   const previous = readWorld3DProductionBasis(repo, work);
-  if (!['low', 'high'].includes(previous.productionRisk) || previous.productionRisk !== contract.productionRisk) throw new WorkflowError('V4 生产风险与 V3 模型生产基线不一致');
-  if (!sameRef(repo, previous.modelSpecRef, contract.modelSpecRef)) throw new WorkflowError('V4 模型规格与 V3 模型生产基线不一致');
+  if (!['low', 'high'].includes(previous.productionRisk) || previous.productionRisk !== contract.productionRisk) throw new WorkflowError('ASSETS 生产风险与 LAYOUT 模型生产基线不一致');
+  if (!sameRef(repo, previous.modelSpecRef, contract.modelSpecRef)) throw new WorkflowError('ASSETS 模型规格与 LAYOUT 模型生产基线不一致');
 }

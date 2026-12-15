@@ -62,7 +62,7 @@ function fixture(t, platform = 'weapp') {
   const doc = { platformProfileRef, figmaDesignRef, layoutSpecRef, layoutSourceRef, assetManifestRef };
   const work = { workItemId: 'home', workItemType: 'PAGE', visual: { objectId: 'screen', candidateId: 'v1', reviews: {} } };
   work.visual.reviews.V2 = save('review-v2.json', { platformProfileRef });
-  work.visual.reviews.V4 = save('review-v4.json', { assetManifestRef });
+  work.visual.reviews.ASSETS = save('review-v4.json', { assetManifestRef });
   const refs = { platformProfileRef, layoutSpecRef, layoutSourceRef, assetManifestRef };
   const artifactRef = save('artifact.js', 'compiled output');
   const buildLogRef = save('build.log', 'build completed');
@@ -71,31 +71,31 @@ function fixture(t, platform = 'weapp') {
   const interactionEvidenceRef = save('interaction.log', '交互结果');
   const runtime = { schemaVersion: '1.0', workItemId: 'home', objectId: 'screen', candidateId: 'v1', platform, environment: platform === 'weapp' ? 'wechat-devtools' : 'web-browser', buildKind: 'production', ...refs, buildIdentityRef, runEvidenceRef, interactionEvidenceRef };
   doc.runtimeContextRef = save('runtime.json', runtime);
-  work.visual.reviews.V5 = save('review-v5.json', { runtimeContextRef: doc.runtimeContextRef });
+  work.visual.reviews.V3 = save('review-runtime.json', { runtimeContextRef: doc.runtimeContextRef });
   return { repo, save, identity, doc, work, runtime };
 }
 
 test('Taro 原生证据逐阶段绑定平台、源码、资源和运行结果', (t) => {
   const { repo, work, doc, identity, save, runtime } = fixture(t);
-  for (const stage of ['V2', 'V3', 'V4', 'V5']) assert.doesNotThrow(() => validateTaro(repo, work, stage, doc, identity));
+  for (const stage of ['V2', 'LAYOUT', 'ASSETS', 'V3']) assert.doesNotThrow(() => validateTaro(repo, work, stage, doc, identity));
   const wrongPlatform = save('wrong.json', { ...runtime, platform: 'h5' });
-  assert.throws(() => validateTaro(repo, work, 'V5', { ...doc, runtimeContextRef: wrongPlatform }, identity), /平台/);
+  assert.throws(() => validateTaro(repo, work, 'V3', { ...doc, runtimeContextRef: wrongPlatform }, identity), /平台/);
   const device = save('device.json', { ...runtime, environment: 'wechat-device' });
-  assert.throws(() => validateTaro(repo, work, 'V5', { ...doc, runtimeContextRef: device }, identity), /授权/);
-  assert.throws(() => validateTaro(repo, work, 'V4', { ...doc, assetManifestRef: undefined }, identity));
+  assert.throws(() => validateTaro(repo, work, 'V3', { ...doc, runtimeContextRef: device }, identity), /授权/);
+  assert.throws(() => validateTaro(repo, work, 'ASSETS', { ...doc, assetManifestRef: undefined }, identity));
   save('screen.tsx', 'changed');
-  assert.throws(() => validateTaro(repo, work, 'V4', doc, identity), /快照不一致/);
-  assert.doesNotThrow(() => validateTaro(repo, work, 'V4', doc, identity, { historical: true }));
+  assert.throws(() => validateTaro(repo, work, 'ASSETS', doc, identity), /快照不一致/);
+  assert.doesNotThrow(() => validateTaro(repo, work, 'ASSETS', doc, identity, { historical: true }));
 });
 
 test('H5 运行环境、过期确认与构建身份不能混用', (t) => {
   const { repo, work, doc, identity, save, runtime } = fixture(t, 'h5');
-  assert.doesNotThrow(() => validateTaro(repo, work, 'V5', doc, identity));
+  assert.doesNotThrow(() => validateTaro(repo, work, 'V3', doc, identity));
   const wrongEnv = save('wrong-env.json', { ...runtime, environment: 'wechat-devtools' });
-  assert.throws(() => validateTaro(repo, work, 'V5', { ...doc, runtimeContextRef: wrongEnv }, identity), /运行环境/);
+  assert.throws(() => validateTaro(repo, work, 'V3', { ...doc, runtimeContextRef: wrongEnv }, identity), /运行环境/);
   const stale = save('stale-review.json', { platformProfileRef: { ...doc.platformProfileRef, sha256: '0'.repeat(64) } });
   assert.throws(() => validateTaro(repo, { ...work, visual: { ...work.visual, reviews: { ...work.visual.reviews, V2: stale } } }, 'V2', doc, identity));
   const differentBuild = save('wrong-build.json', { schemaVersion: '1.0', platform: 'weapp', buildKind: 'production' });
   const badRuntime = save('bad-runtime.json', { ...runtime, buildIdentityRef: differentBuild });
-  assert.throws(() => validateTaro(repo, work, 'V5', { ...doc, runtimeContextRef: badRuntime }, identity), /构建身份/);
+  assert.throws(() => validateTaro(repo, work, 'V3', { ...doc, runtimeContextRef: badRuntime }, identity), /构建身份/);
 });

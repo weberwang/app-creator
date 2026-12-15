@@ -454,7 +454,7 @@ export function assertGameArchitectureStructure(repo, work, manifest) {
   throw new WorkflowError('阶段 4 缺少与模板匹配的入口、显示层顺序、挂载点或空弹窗层回读');
 }
 
-/** 在 V5 通过原生对象路径核对实际挂载，防止只登记模板名称。 */
+/** 在 V4 通过原生对象路径核对实际挂载，防止只登记模板名称。 */
 export function assertGameMount(repo, work, evidence) {
   if (!work.gameMount) return;
   const { template } = gameArchitectureTemplate(repo, work.stack);
@@ -472,7 +472,7 @@ export function assertGameMount(repo, work, evidence) {
     if (source.path === repoPath(repo, item.path).relative) throw new WorkflowError('挂载回读不能把报告自身作为来源');
     return;
   }
-  throw new WorkflowError('V5 缺少当前模块在固定挂载点的 architecture-mount 回读');
+  throw new WorkflowError('V4 缺少当前模块在固定挂载点的 architecture-mount 回读');
 }
 
 /** V1 退出时冻结同一轮的唯一 Grilling，未发起也记录这一决定。 */
@@ -483,7 +483,7 @@ export function freezeGameGrilling(repo, work) {
   }
 }
 
-/** 防止 V2–V5 或回退到 V1 后把新问答登记成同一轮 Grilling。 */
+/** 防止 V2–V4 或回退到 V1 后把新问答登记成同一轮 Grilling。 */
 export function assertGameGrilling(repo, work) {
   const frozen = work.gameGrillingRef;
   if (frozen === undefined && (!work.gameProjectRef || !work.visual || work.visual.stage === 'V1')) return;

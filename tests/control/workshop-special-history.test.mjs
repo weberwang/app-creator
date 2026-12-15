@@ -1,3 +1,4 @@
+import { approvePlan } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,6 @@ import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
 import { callV2SketchReviewTool } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
-import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, prepareFormalVisualFixture, putFoundationDataFixture, putJson, readWork } from './controller-fixture.mjs';
 
 /** 每次测试使用独立的本机令牌目录，不依赖实际插件数据和上一次测试的历史。 */
@@ -132,7 +132,7 @@ test('单状态草图可从免审退回，改稿后新轮次的确认不会覆�
   const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'sketch-history', designImageMethod: 'host-tool' });
   const history = await isolatedHistory(t, repo, workPath);
   await prepareFormalVisualFixture({ repo, workPath });
-  await advanceVisual({ repo, workItem: workPath, to: 'V2' });
+  await approvePlan(repo, workPath);
   const work = await readWork(repo, workPath);
   const planPath = 'fixtures/sketch.json';
   const plan = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
@@ -140,16 +140,17 @@ test('单状态草图可从免审退回，改稿后新轮次的确认不会覆�
     designSummary: '报名页初稿',
     sketches: [{ id: 'ready', name: '报名页', stateId: 'ready', state: '可提交', regions: [{ label: '报名表单', x: 5, y: 10, width: 90, height: 65 }] }],
     entities: [{ id: 'form', name: '报名表单', fields: [{ id: 'name', name: '姓名', type: '文本', meaning: '显示填写的姓名' }] }] };
-  const show = () => callV2SketchReviewTool(repo, 'show_v2_sketch_review', { workItemPath: workPath, planPath });
+  /** 使用真实工坊入口重开生产材料，检查返修前后的历史归属。 */
+  const show = () => callV2SketchReviewTool(repo, 'show_production_sketch_review', { workItemPath: workPath, planPath });
   await putJson(repo, planPath, plan);
   const first = await show();
   assert.equal((await show()).historyId, first.historyId);
-  await callV2SketchReviewTool(repo, 'submit_v2_sketch_review',
+  await callV2SketchReviewTool(repo, 'submit_production_sketch_review',
     { token: first.token, decision: 'REJECTED', feedback: '补充提交中的状态' });
   await putJson(repo, planPath, { ...plan, designSummary: '报名页修订稿',
     sketches: [...plan.sketches, { ...plan.sketches[0], id: 'loading', state: '提交中' }] });
   const revised = await show();
-  const accepted = await callV2SketchReviewTool(repo, 'submit_v2_sketch_review', { token: revised.token, decision: 'APPROVED' });
+  const accepted = await callV2SketchReviewTool(repo, 'submit_production_sketch_review', { token: revised.token, decision: 'APPROVED' });
   assert.equal(Object.hasOwn(accepted, 'historyId'), false);
   assert.equal((await show()).historyId, revised.historyId);
   const records = (await history()).records.filter((row) => row.kind === 'display-plan');

@@ -347,6 +347,110 @@
     });
   }
 
+  /** 入口和归档都能读到对应版本的原文，长文不占用主图与操作栏的空间。 */
+  function appendWorkshopReviewText(container, makeElement, text, label, force = false) {
+    if (!text) return;
+    const body = makeElement('div', 'workshop-review-text', text);
+    window.workshopReviewVisual?.compact(body, label, { force });
+    container.append(body);
+  }
+
+  /** 阶段结果只画本次登记的内容。材料只在开卡时读取的入口先展示实际归属或已选结果。 */
+  function renderWorkshopReviewEntry({ selected, stage, makeElement, reviewStatus, reviewHistory, selectStage,
+    openPendingReview, openReset, resetBusy, container }) {
+    const card = makeElement('article', 'workshop-output workshop-review-entry');
+    const header = makeElement('div', 'workshop-preview-heading');
+    header.append(makeElement('h3', '', selected.title), makeElement('span', 'workshop-review-label', reviewStatus(selected)));
+    card.append(header);
+    const evidence = makeElement('div', 'workshop-review-evidence');
+    const visual = window.workshopReviewVisual;
+    const text = selected.summary || selected.feedback;
+    visual?.render(evidence, { title: selected.title, text, showTitle: false });
+    if (visual && evidence.hidden) {
+      const rows = [{ title: stage.label, description: selected.visualStage || reviewStatus(selected) }];
+      if (selected.selectedId) rows.push({ title: '已选方案', description: selected.selectedId });
+      if (selected.historyId) rows.push({ title: '归档记录', description: reviewStatus(selected) });
+      visual.render(evidence, { title: selected.title, items: rows, kind: '审阅范围', showTitle: false });
+    }
+    card.append(evidence);
+    appendWorkshopReviewText(card, makeElement, selected.summary, '查看完整摘要', Boolean(visual && !evidence.hidden));
+    if (selected.feedback !== selected.summary) appendWorkshopReviewText(card, makeElement, selected.feedback, '查看审阅意见');
+    if (selected.selectedId) card.append(makeElement('p', 'workshop-muted', '已选：' + selected.selectedId));
+    const actions = makeElement('div', 'workshop-review-actions');
+    if (selected.openable && workshopReviewState(selected) === 'PENDING') {
+      renderWorkshopReviewAction(actions, selected, stage.id, makeElement, selectStage, openPendingReview);
+    }
+    if (reviewHistory && selected.historyId) {
+      actions.append(makeWorkshopModuleAction(makeElement, '回看记录', '回看' + selected.title + '的审阅记录',
+        (button) => reviewHistory.open(selected.historyId, selected.workItemPath, { button, label: '返回阶段详情' })));
+    }
+    let resetButton = null;
+    // 只有服务端标记可重置的正式决定才有入口，草稿或过期历史不能切换为正式重置。
+    if (selected.resettable === true) {
+      resetButton = makeWorkshopModuleAction(makeElement, '重置此审阅', '重置' + selected.title, () => openReset(selected));
+      resetButton.className = 'workshop-review-reset';
+      resetButton.disabled = resetBusy;
+      actions.append(resetButton);
+    } else if (selected.resetReason) {
+      appendWorkshopReviewText(card, makeElement, selected.resetReason, '查看重置限制');
+    }
+    if (actions.childElementCount) card.append(actions);
+    container.append(card);
+    return resetButton;
+  }
+
+  /** 当前阶段、所选模块与返回位置从父视图取得，不能由卡片消息指定其他工作项。 */
+  function workshopReviewContext(stage, item, visualStage, overview, button) {
+    return {
+      back: overview ? '返回工作项概览' : '返回阶段详情',
+      location: [stage?.label, item?.title, item?.visualStage || visualStage].filter(Boolean).join(' · '),
+      origin: button?.getAttribute?.('aria-label'),
+    };
+  }
+
+  /** 同级标签共享方向键、首尾键和焦点恢复。激活后标签组可能已经用新节点替换。 */
+  function wireWorkshopTabs(group) {
+    group.addEventListener('keydown', (event) => {
+      const tabs = [...group.children];
+      const index = tabs.indexOf(event.target);
+      if (index === -1) return;
+      const next = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+        Home: 0, End: tabs.length - 1 }[event.key];
+      if (!Number.isInteger(next)) return;
+      event.preventDefault();
+      tabs[next].click();
+      const active = group.querySelector?.('[aria-selected="true"]');
+      active?.focus?.({ preventScroll: true });
+      active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
+  /** 统一标签页的键盘停靠点，方向切换在本组内移动。 */
+  function selectWorkshopTab(button, selected) {
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+
+  /** 结果摘要使用真实条目绘图，已有草图或图片时只保留可展开的文字依据。 */
+  function renderWorkshopSummary(card, makeElement, { title, text, items, hasImage }) {
+    if (!hasImage && window.workshopReviewVisual) {
+      const diagram = makeElement('div', 'workshop-review-evidence');
+      window.workshopReviewVisual.render(diagram, { title, text, items });
+      card.append(diagram);
+    }
+    const full = makeElement('div', '');
+    if (text) full.append(makeElement('p', 'workshop-review-text', text));
+    if (items.length) {
+      const list = makeElement('ul', 'workshop-summary-list');
+      for (const item of items) list.append(makeElement('li', '', item));
+      full.append(list);
+    }
+    if (!full.childElementCount) return;
+    window.workshopReviewVisual?.compact(full, '查看完整内容', { force: !hasImage });
+    card.append(full);
+  }
+
   /** 只保留重新核对所需的入口，旧摘要、意见、选稿和重置操作不进入当前审阅区。 */
   function renderWorkshopRechecks(container, reviews, stageId, makeElement, selectStage, openReview, history) {
     for (const review of reviews) {
@@ -355,7 +459,7 @@
       notice.append(makeElement('strong', '', review.title + ' · 需重新确认'));
       renderWorkshopReviewAction(notice, review, stageId, makeElement, selectStage, openReview);
       if (history && review.historyId) notice.append(makeWorkshopModuleAction(makeElement, '回看记录',
-        '回看' + review.title + '的审阅记录', () => history.open(review.historyId, review.workItemPath)));
+        '回看' + review.title + '的审阅记录', (button) => history.open(review.historyId, review.workItemPath, { button, label: '返回阶段详情' })));
       container.append(notice);
       container.hidden = false;
     }
@@ -396,14 +500,15 @@
   }
 
   /** 原卡承担实际确认及修改反馈。需要返回阶段时，先展示影响，用户同意后才申请打开。 */
-  function renderWorkshopReviewAction(card, review, stageId, makeElement, selectStage, openReview) {
+  function renderWorkshopReviewAction(card, review, stageId, makeElement, selectStage, openReview, moduleTitle) {
     const { recheck, kind, title } = review;
     if (recheck) {
       renderWorkshopRecheckNotice(card, recheck, stageId, makeElement, selectStage);
       if (!recheck.key || recheck.upstreamStageId || recheck.upstreamReviewId) return;
     }
     const text = recheck ? '重新审阅' : kind === 'game_balance' ? '打开数值工作台' : kind === 'local-reference' ? '选择参考' : '打开审阅卡';
-    const open = makeWorkshopModuleAction(makeElement, text, recheck ? `重新审阅${title}` : `审阅${title}`, (button) => {
+    const label = moduleTitle ? '打开' + moduleTitle + '的' + title : (recheck ? '重新审阅' : '审阅') + title;
+    const open = makeWorkshopModuleAction(makeElement, text, label, (button) => {
       if (!recheck?.returnRequired) return openReview(review, review, button);
       const warning = makeElement('p', 'workshop-review-text',
         '将返回本阶段，下游阶段需依次重新确认。历史审阅记录和文件都会保留。');
@@ -427,7 +532,7 @@
   }
 
   /** 总览只消费当前节点的轻量结果，材料与交互由详情或原审阅卡按需打开。 */
-  function renderWorkshopModuleOverview({ container, items, makeElement, openDetails, openReview, openHistory, reviewStatus }) {
+  function renderWorkshopModuleOverview({ container, items, makeElement, openDetails, openReview, openHistory, reviewStatus, selectStage }) {
     const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
       PASSED: '已通过', COMPLETE: '已完成' };
     const ordered = [...items].sort((left, right) => workshopModulePriority(left) - workshopModulePriority(right));
@@ -447,10 +552,19 @@
         makeElement('span', 'workshop-muted', [item.visualStage, status].filter(Boolean).join(' · ')));
       heading.append(title);
       card.append(heading);
+      if (window.workshopReviewVisual && (item.levelPlan || reviews.length > 1)) {
+        const evidence = makeElement('div', 'workshop-review-evidence');
+        window.workshopReviewVisual.render(evidence, { title: item.title, kind: '工作项', showTitle: false,
+          text: item.levelPlan, items: reviews.map((row) => ({ title: row.title, description: reviewStatus(row, true) })) });
+        card.append(evidence);
+      }
+      // 计划独立于待办和审阅状态，已完成或受阻的工作项也保留本批范围。
+      if (item.levelPlan) card.append(makeElement('p', 'workshop-review-text', '关卡计划 · ' + item.levelPlan));
+      if (item.levelPlan) window.workshopReviewVisual?.compact(card.lastElementChild, '查看关卡计划');
       const nextStep = item.blockedReason || returned?.feedback || item.nextStep
         || (item.unavailable ? '暂时无法读取当前审阅，请刷新后重试。' : '');
       if (!completed && nextStep && (!hasReviewAction || item.blockedReason)) {
-        card.append(makeElement('p', 'workshop-review-text', nextStep));
+        appendWorkshopReviewText(card, makeElement, nextStep, '查看后续安排');
       }
       // 完成模块不再显示待办，但已登记的每条记录仍按各自的状态提供回看入口。
       const archived = openHistory ? (item.reviews || []).filter((row) => row.historyId && !pending.includes(row)) : [];
@@ -460,16 +574,15 @@
           const row = makeElement('li', '');
           row.append(makeElement('span', '', review.title));
           if (!completed && workshopReviewState(review) === 'PENDING' && review.openable !== false) {
-            row.append(makeWorkshopModuleAction(makeElement, '打开审阅卡', `打开${item.title}的${review.title}`, (button) => {
-              void openReview(item, review, button);
-            }));
+            renderWorkshopReviewAction(row, review, 'scene-production', makeElement, selectStage,
+              (_item, current, button) => openReview(item, current, button), item.title);
           } else if (!review.historyId || !openHistory) {
             row.append(makeElement('span', 'workshop-muted', '待送审'));
           }
           if (review.historyId && openHistory) {
             row.append(makeElement('span', 'workshop-muted', reviewStatus(review, true)),
               makeWorkshopModuleAction(makeElement, '回看记录', `回看${item.title}的${review.title}`,
-                () => openHistory(review.historyId, item.workItemPath)));
+                (button) => openHistory(review.historyId, item.workItemPath, { button, label: '返回工作项概览' })));
           }
           list.append(row);
         }

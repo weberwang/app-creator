@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { VISUAL_STAGES } from './constants.mjs';
+import { NATIVE_ARTIFACT_ORDER } from './constants.mjs';
 import { repoPath, requireFile, fileIdentityKey } from './io.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
 import { isWorld3D } from './world3d-contract.mjs';
 import { invalidateWorld3DEvidence } from './world3d-lifecycle.mjs';
-import { invalidateSupplementalDecompositionReviews } from './module-design-targets.mjs';
 
 /** 仅从路径合法且摘要匹配的 JSON 中继续追溯，缺失或损坏不得阻止 RETURN。 */
 function frozenJson(repo, ref) {
@@ -21,7 +20,6 @@ function frozenJson(repo, ref) {
 /** 领域封套及下游冻结引用按最早影响阶段作废，不删除任何历史文件。 */
 export function invalidateSingleDomainEvidence(repo, work, invalidatedRefs, earliestStage) {
   if (isWorld3D(work)) return invalidateWorld3DEvidence(repo, work, invalidatedRefs, earliestStage);
-  if (['V1', 'V2', 'V3'].includes(earliestStage)) invalidateSupplementalDecompositionReviews(work, invalidatedRefs);
   const envelope = work.visual.domainEvidenceRef;
   if (envelope?.path) invalidatedRefs.push({ path: envelope.path, state: work.visual.stage });
   const figma = isFigmaApp(work);
@@ -45,12 +43,12 @@ export function invalidateSingleDomainEvidence(repo, work, invalidatedRefs, earl
     };
     if (work.stack === 'esp32' && !figma) {
       // 非 Figma 设备流程只追加本次引入的文字读数，保留原有回退范围。
-      add(frozenJson(repo, doc.runtimeContextRef)?.textReadbackRef, 'V5');
+      add(frozenJson(repo, doc.runtimeContextRef)?.textReadbackRef, 'V3');
       delete work.visual.domainEvidenceRef;
       return;
     }
     // 阶段编号与 V1 起始的数组索引不同，按真实编号失效下游证据。
-    const stageIndex = VISUAL_STAGES.indexOf(earliestStage) + 1;
+    const stageIndex = NATIVE_ARTIFACT_ORDER.indexOf(earliestStage) + 1;
     if (figma && stageIndex <= 2) {
       // 仅追溯摘要匹配的实际节点导出；历史截图仍保留为上游目标材料。
       const refs = [doc.figmaDesignRef, ...(Array.isArray(doc.additionalTargets) ? doc.additionalTargets.map((item) => item?.figmaDesignRef) : [])];
@@ -62,38 +60,38 @@ export function invalidateSingleDomainEvidence(repo, work, invalidatedRefs, earl
       }
     }
     if (stageIndex <= 3) {
-      add(doc.designReconstructionRef, 'V3');
-      add(doc.layoutSpecRef, 'V3');
-      if (figma) add(doc.figmaHandoffRef, 'V3');
+      add(doc.designReconstructionRef, 'LAYOUT');
+      add(doc.layoutSpecRef, 'LAYOUT');
+      if (figma) add(doc.figmaHandoffRef, 'LAYOUT');
     }
     if (figma && stageIndex <= 4) {
-      add(doc.layoutSourceRef, 'V4');
-      add(doc.assetManifestRef, 'V4');
+      add(doc.layoutSourceRef, 'ASSETS');
+      add(doc.assetManifestRef, 'ASSETS');
     }
-    if (figma && add(doc.runtimeContextRef, 'V5')) {
+    if (figma && add(doc.runtimeContextRef, 'V3')) {
       const runtime = frozenJson(repo, doc.runtimeContextRef);
-      for (const key of ['runEvidenceRef', 'interactionEvidenceRef', 'performanceEvidenceRef', 'captureRef', 'captureOutputRef', 'runtimeScreenshotRef', 'textReadbackRef']) add(runtime?.[key], 'V5');
-      for (const interaction of Array.isArray(runtime?.interactions) ? runtime.interactions : []) add(interaction?.evidenceRef, 'V5');
-      if (add(runtime?.buildIdentityRef, 'V5')) {
+      for (const key of ['runEvidenceRef', 'interactionEvidenceRef', 'performanceEvidenceRef', 'captureRef', 'captureOutputRef', 'runtimeScreenshotRef', 'textReadbackRef']) add(runtime?.[key], 'V3');
+      for (const interaction of Array.isArray(runtime?.interactions) ? runtime.interactions : []) add(interaction?.evidenceRef, 'V3');
+      if (add(runtime?.buildIdentityRef, 'V3')) {
         const build = frozenJson(repo, runtime.buildIdentityRef);
-        for (const key of ['artifactRef', 'binaryRef', 'buildLogRef']) add(build?.[key], 'V5');
+        for (const key of ['artifactRef', 'binaryRef', 'buildLogRef']) add(build?.[key], 'V3');
       }
     }
     // 连续检查每层摘要，防止更换外层报告后重用旧观测或旧截图。
     for (const ref of Array.isArray(doc.implementationEvidenceRefs) ? doc.implementationEvidenceRefs : []) {
-      if (!add(ref, 'V4')) continue;
+      if (!add(ref, 'ASSETS')) continue;
       const report = frozenJson(repo, ref);
-      if (!add(report?.executionRef, 'V4')) continue;
+      if (!add(report?.executionRef, 'ASSETS')) continue;
       const raw = frozenJson(repo, report.executionRef);
-      add(raw?.commandCaptureRef, 'V4');
+      add(raw?.commandCaptureRef, 'ASSETS');
     }
-    if (add(doc.comparisonRef, 'V5')) {
+    if (add(doc.comparisonRef, 'V3')) {
       const comparison = frozenJson(repo, doc.comparisonRef);
       for (const item of Array.isArray(comparison?.cases) ? comparison.cases : []) {
-        add(item?.runtimeRef, 'V5');
-        if (!add(item?.captureRef, 'V5')) continue;
+        add(item?.runtimeRef, 'V3');
+        if (!add(item?.captureRef, 'V3')) continue;
         const capture = frozenJson(repo, item.captureRef);
-        add(capture?.captureOutputRef, 'V5');
+        add(capture?.captureOutputRef, 'V3');
       }
     }
   }

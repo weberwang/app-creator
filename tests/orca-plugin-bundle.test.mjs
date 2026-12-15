@@ -70,6 +70,8 @@ async function checkPanelInteraction(html) {
       tag, handlers: {}, children: [], attributes: new Map(), dataset: {},
       classList: { add() {}, remove() {} },
       setAttribute(name, value) { this.attributes.set(name, value); },
+      getAttribute(name) { return this.attributes.get(name); },
+      before(sibling) { this.previousSibling = sibling; },
       querySelector() { return this.inputFocused ? {} : null; },
       addEventListener(event, callback) { this.handlers[event] = callback; },
       replaceChildren(...children) { this.children = children; },
@@ -165,8 +167,10 @@ async function checkPanelInteraction(html) {
   await nextTurn();
   assert.equal(nodes.get('project').textContent, 'workspace', nodes.get('panel-message').textContent);
   assert.equal(nodes.get('app-workshop').hidden, false);
-  assert.equal(nodes.get('workshop-preview-content').children[0].children[0].textContent, '立项决定');
-  assert.equal(nodes.get('workshop-outputs').children[0].children[1].innerHTML, '<p>已确认</p>');
+  const entry = nodes.get('workshop-preview-content').children[0];
+  assert.equal(entry.children[0].children[0].textContent, '立项决定');
+  assert.equal(entry.children[1].children[0].className, 'workshop-visual workshop-visual-tree');
+  assert.equal(nodes.get('workshop-outputs').children[0].children.at(-1).innerHTML, '<p>已确认</p>');
   const foundationButton = nodes.get('workshop-stages').children[1].children[0];
   foundationButton.handlers.click();
   await nextTurn();
@@ -346,6 +350,10 @@ test('Orca 原生包的内联面板可交互，独立 MCP 可从其他工作区�
   assert.match(panelHtml, /function mountWorkshopImageGeneration/);
   assert.match(panelHtml, /function mountWorkshopTracking/);
   assert.match(panelHtml, /function renderWorkshopModuleOverview/);
+  assert.equal((panelHtml.match(/window\.workshopReviewVisual = /gu) || []).length, 1);
+  assert.match(panelHtml, /window\.workshopReviewShell = /u);
+  assert.match(panelHtml, /返回阶段详情/u);
+  assert.match(panelHtml, /确认重置草稿/u);
   assert.doesNotMatch(panelHtml, /<!-- WORKSHOP_STAGE_OVERVIEW -->/);
   await checkPanelInteraction(panelHtml);
   const [server] = manifest.contributes.mcpServers;

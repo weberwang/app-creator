@@ -38,7 +38,7 @@ function fixture(t, stack = 'flutter') {
 test('游戏与 App 的最终来源同时保留当前包和原 V1 系统身份', (t) => {
   for (const stack of ['cocos', 'flutter']) {
     const f = fixture(t, stack);
-    const page = f.source('page', { workItemType: stack === 'cocos' ? 'SCENE' : 'PAGE', visual: { objectId: 'page', stage: 'V5' } });
+    const page = f.source('page', { workItemType: stack === 'cocos' ? 'SCENE' : 'PAGE', visual: { objectId: 'page', stage: 'V4' } });
     const old = putCoveragePackage(f.repo, { ...page.work, visual: { ...page.work.visual, stage: 'V1' } }, { path: 'records/page-v1-pack.json', resultPath: 'evidence/page-v1/unit.json' });
     const baseline = { mode: 'local', work: { ...page.work, implementationPackageRef: { path: old.ref.path } }, files: [old.ref] };
     page.work.visual.functionBaselineRef = f.put('records/page-baseline.json', baseline);
@@ -64,7 +64,7 @@ test('替换共享功能来源时，原共享模块的需求身份继续保留',
   const next = f.source('next');
   const old = { mode: 'dependencies', sources: [{ implementationPackageRef: { path: previous.packRef.path }, files: [previous.packRef] }] };
   const preserved = functionCoverageOrigins(f.repo, old);
-  const page = f.source('page', { workItemType: 'PAGE', visual: { objectId: 'page', stage: 'V5', functionDependencies: [{ workItemRef: next.ref }] } });
+  const page = f.source('page', { workItemType: 'PAGE', visual: { objectId: 'page', stage: 'V4', functionDependencies: [{ workItemRef: next.ref }] } });
   page.work.visual.functionBaselineRef = f.put('records/page-baseline.json', { mode: 'dependencies', systemCoverageOrigins: preserved, dependencies: [{ workItemRef: next.ref }], sources: [] });
   page.ref = f.put('records/page-work.json', page.work);
   const sources = collectIntegrationSystemSources(f.repo, f.work, { objects: [{ objectId: 'page', workItemRef: page.ref }] }, f.passed);
@@ -91,7 +91,7 @@ test('历史来源通过后，显式当前来源仍须执行更严格的检查',
 test('历史前批的共享功能依赖保持历史检查模式', (t) => {
   const f = fixture(t);
   const shared = f.source('shared');
-  const batch = f.source('batch', { visual: { objectId: 'page', stage: 'V5', functionDependencies: [{ workItemRef: shared.ref }] } });
+  const batch = f.source('batch', { visual: { objectId: 'page', stage: 'V4', functionDependencies: [{ workItemRef: shared.ref }] } });
   const page = f.source('page', { productionDependencies: [{ workItemRef: batch.ref }] });
   const modes = [];
   collectIntegrationSystemSources(f.repo, f.work, { objects: [{ objectId: 'page', workItemRef: page.ref }] }, (repo, source, options) => {
@@ -101,9 +101,9 @@ test('历史前批的共享功能依赖保持历史检查模式', (t) => {
   assert.deepEqual(modes, [true]);
 });
 
-test('REVIEW 来源严格检查失败时不能只凭 COMPLETE 和 V5 开始集成', (t) => {
+test('REVIEW 来源严格检查失败时不能只凭 COMPLETE 和 V4 开始集成', (t) => {
   const f = fixture(t);
-  const page = f.source('page', { workItemType: 'PAGE', visual: { objectId: 'page', stage: 'V5', functionBaselineRef: f.put('records/baseline.json', { mode: 'local' }) } });
+  const page = f.source('page', { workItemType: 'PAGE', visual: { objectId: 'page', stage: 'V4', functionBaselineRef: f.put('records/baseline.json', { mode: 'local' }) } });
   const scope = { schemaVersion: '1.0', ...f.project, workItemId: f.work.workItemId, objects: [{ objectId: 'page', workItemRef: page.ref, functionBaselineRef: page.work.visual.functionBaselineRef }], cases: [{ caseId: 'flow', objectIds: ['page'] }] };
   f.work.integrationScopeRef = f.put('records/final-scope.json', scope);
   assert.throws(() => validateIntegrationScope(f.repo, f.work), /必须|无效|缺少|绑定/);
@@ -130,7 +130,7 @@ test('需求和设计本身不能作为复用证据自证', (t) => {
 test('最终实施任务不能覆盖其范围引用的来源包或设计依据', (t) => {
   const f = fixture(t);
   const baselineRef = f.put('records/page-baseline.json', { objectId: 'page' });
-  const page = f.source('page', { workItemType: 'PAGE', visual: { objectId: 'page', stage: 'V5', functionBaselineRef: baselineRef } });
+  const page = f.source('page', { workItemType: 'PAGE', visual: { objectId: 'page', stage: 'V4', functionBaselineRef: baselineRef } });
   const requirement = page.pack.systemCoverage.requirements[0];
   const scope = { schemaVersion: '1.0', ...f.project, workItemId: f.work.workItemId,
     objects: [{ objectId: 'page', workItemRef: page.ref, functionBaselineRef: baselineRef }],

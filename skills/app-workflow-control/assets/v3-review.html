@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>V3 审阅</title>
+  <title>V2 审阅</title>
   <style>
     :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
     * { box-sizing: border-box; }
@@ -104,19 +104,20 @@
 <body>
 <main>
   <p id="connection" class="notice" role="status">正在连接 Codex…</p>
-  <article id="review" hidden>
-    <h1 id="title">V3 审阅</h1>
+  <article id="review" class="workshop-review-surface" hidden>
+    <h1 id="title">V2 审阅</h1>
     <p id="subtitle" class="muted"></p>
     <section id="node-editor" class="node-editor" aria-labelledby="node-editor-title" hidden>
       <h2 id="node-editor-title">节点布局编辑</h2>
       <div class="columns">
-        <section id="layout-design" class="box" aria-labelledby="layout-design-title">
+        <section id="layout-design" class="box workshop-review-evidence" aria-labelledby="layout-design-title">
           <h3 id="layout-design-title">设计稿</h3>
           <p id="layout-design-status" class="muted" role="status"></p>
           <div id="layout-design-frame" class="layout-design-surface" hidden>
             <img id="layout-design-image" alt="已确认的设计稿" hidden>
             <div id="layout-design-overlay" class="source-overlay" aria-label="设计稿节点编号" hidden></div>
           </div>
+          <div id="node-map" hidden></div>
           <button id="layout-design-retry" type="button" hidden>重新加载设计稿</button>
           <label id="layout-node-selector" hidden>选择节点 <select id="layout-node-select"></select></label>
         </section>
@@ -146,25 +147,28 @@
       </div>
     </section>
     <nav id="item-nav" class="item-nav" aria-label="审阅材料"></nav>
-    <p id="item-title"></p>
-    <div id="item-description" class="item-description"></div>
-    <div id="tab-actions"></div>
-    <ul id="artifacts" class="artifacts"></ul>
-    <p id="image-status" class="muted" role="status"></p>
-    <div id="image-frame" class="image-frame" hidden>
-      <div class="image-surface">
-        <img id="image" alt="当前拆解图">
-        <div id="source-overlay" class="source-overlay" aria-label="拆解图编号" hidden></div>
+    <section id="material-panel" class="workshop-review-evidence">
+      <p id="item-title"></p>
+      <p id="image-status" class="muted" role="status"></p>
+      <div id="image-frame" class="image-frame" hidden>
+        <div class="image-surface">
+          <img id="image" alt="当前拆解图">
+          <div id="source-overlay" class="source-overlay" aria-label="拆解图编号" hidden></div>
+        </div>
       </div>
-    </div>
-    <div class="actions">
-      <button id="image-size" type="button" hidden>查看原始尺寸</button>
-      <button id="image-retry" type="button" hidden>重新加载图片</button>
-    </div>
-    <p id="empty-decomposition" class="muted" hidden></p>
+      <div class="actions">
+        <button id="image-size" type="button" hidden>查看原始尺寸</button>
+        <button id="image-retry" type="button" hidden>重新加载图片</button>
+      </div>
+      <div id="material-map" hidden></div>
+      <div id="item-description" class="item-description"></div>
+      <div id="tab-actions"></div>
+      <ul id="artifacts" class="artifacts"></ul>
+    </section>
+    <div id="empty-decomposition" class="muted" hidden></div>
     <dialog id="decomposition-detail" class="decomposition-dialog box" aria-labelledby="decomposition-title">
       <h2 id="decomposition-title"></h2>
-      <p id="assembly-summary" class="muted"></p>
+      <div id="assembly-summary" class="muted"></div>
       <div id="description-preview" hidden></div>
       <label for="description">修改说明</label>
       <textarea id="description" data-workshop-attachments maxlength="4000"></textarea>
@@ -173,7 +177,7 @@
       <div class="actions">
         <button id="save-entry" type="button">保存</button>
         <button id="delete" type="button">删除此编号</button>
-        <button id="close-entry" type="button" autofocus>关闭</button>
+        <button id="close-entry" type="button">关闭</button>
       </div>
       <p id="entry-notice" role="status"></p>
     </dialog>
@@ -225,7 +229,11 @@ const sourceOverlay = createV3DecompositionOverlay({ root: el['source-overlay'],
   selected = id;
   el['entry-notice'].textContent = '';
   render();
-  if (!el['decomposition-detail'].open) el['decomposition-detail'].showModal();
+  if (!el['decomposition-detail'].open) {
+    // 只在用户打开详情后定位关闭键，避免挂载卡片时抢走返回栏的焦点。
+    el['decomposition-detail'].showModal();
+    el['close-entry'].focus({ preventScroll: true });
+  }
 } });
 const layoutDesignOverlay = createV3DecompositionOverlay({ root: el['layout-design-overlay'], onSelect: selectLayoutNode });
 
@@ -250,7 +258,7 @@ async function callTool(name, args) {
   if (result?.isError) throw new Error(result.content?.find((entry) => entry.type === 'text')?.text || '操作失败。');
   return result.structuredContent;
 }
-const materialTabs = createWorkshopReviewTabs({ list: el['item-nav'], panel: document.getElementById('item-description'), onSelect: selectItem });
+const materialTabs = createWorkshopReviewTabs({ list: el['item-nav'], panel: document.getElementById('material-panel'), onSelect: selectItem });
 const tabEdits = createWorkshopReviewTabEdits({ root: el['tab-actions'], callTool, onChange: render });
 
 /** 宿主请求超时后保留草稿，用户可以重新提交。 */
@@ -444,6 +452,7 @@ async function loadImage(item) {
   try {
     const source = await imageSource(item.id);
     if (version !== imageRequest || activeItemId !== item.id) return;
+    document.getElementById('material-map').hidden = true;
     el.image.src = source;
     el.image.alt = item.title;
     el['image-frame'].hidden = false;
@@ -455,6 +464,16 @@ async function loadImage(item) {
     if (version !== imageRequest || activeItemId !== item.id) return;
     el['image-status'].textContent = error.message;
     el['image-retry'].hidden = false;
+    // 图解仅补充真实送审内容，原图恢复前不显示编号覆盖层。
+    const map = document.getElementById('material-map');
+    map.hidden = false;
+    window.workshopReviewVisual?.render(map, {
+      title: item.title, text: item.description,
+      items: snapshot.kind === 'decomposition' ? original : [
+        { title: '材料说明', description: item.description || item.title },
+        ...(item.children ?? []),
+      ],
+    });
   }
 }
 
@@ -468,7 +487,29 @@ function selectItem(itemId) {
   el['item-title'].textContent = snapshot.v3.revised ? item.title + ' · 修订图' : item.title;
   renderWorkshopReviewMarkdown(el['item-description'], item.descriptionHtml, item.description || '');
   el.artifacts.replaceChildren();
-  el.artifacts.hidden = !renderWorkshopReviewAttachments(el.artifacts, item.artifacts, 'li');
+  const excerpts = [];
+  el.artifacts.hidden = !renderWorkshopReviewAttachments(el.artifacts, item.artifacts, 'li', (body) => {
+    const text = (window.workshopReviewVisual?.sourceText?.(body) || body.textContent)?.trim();
+    if (!text || excerpts.length >= 6) return;
+    excerpts.push({ title: body.querySelector?.('h1, h2, h3')?.textContent || '附件说明',
+      description: body.querySelector?.('p, li')?.textContent || text });
+  });
+  const map = document.getElementById('material-map');
+  map.hidden = Boolean(item.hasImage || item.shownInLayout);
+  // 文字材料只使用当前项的正文及子项，不将邻近标签的原图作为依据。
+  if (!map.hidden) window.workshopReviewVisual?.render(map, {
+    title: item.title, text: [item.description, ...excerpts.map((entry) => entry.description)].filter(Boolean).join('\n'),
+    items: [
+      ...(item.description ? [{ title: '材料说明', description: item.description }] : []),
+      ...(item.children ?? []),
+      ...excerpts,
+      ...(item.description || item.children?.length || excerpts.length ? [] : [
+        { title: '审阅材料', description: item.title },
+        { title: '附件', description: (item.artifacts?.length ?? 0) + ' 份' },
+      ]),
+    ],
+  });
+  window.workshopReviewVisual?.compact(el['item-description'], '查看材料说明');
   el['image-frame'].classList.toggle('original', false);
   el['image-frame'].scrollLeft = 0;
   el['image-frame'].scrollTop = 0;
@@ -595,12 +636,14 @@ function renderDetail() {
     document.getElementById('assembly-summary').textContent = config
       ? `动态容器 · ${config.templates.length} 组模板，${config.samples.length} 份样本。来源为 ${config.dataSource}。生成规则为${config.rule}。实例随数据变化。`
       : '固定布局元素';
+    window.workshopReviewVisual?.compact(document.getElementById('assembly-summary'), '装配依据');
     el.description.value = item.description;
     const descriptionPreview = document.getElementById('description-preview');
     const originalEntry = original.find((entry) => entry.id === item.id);
     renderWorkshopReviewMarkdown(descriptionPreview,
       originalEntry?.descriptionHtml, originalEntry?.description || '');
     descriptionPreview.hidden = !originalEntry?.description;
+    window.workshopReviewVisual?.compact(descriptionPreview, '查看原说明', { force: true });
     el.description.disabled = complete || item.deleted;
     el.delete.textContent = item.deleted ? '撤销删除' : '删除此编号';
     el.delete.disabled = complete;
@@ -662,6 +705,18 @@ function renderDetail() {
 function render() {
   renderTabActions();
   renderSourceOverlay();
+  // 没有设计原图时只列已知节点与草稿父子关系，图解不参与坐标换算。
+  const map = document.getElementById('node-map');
+  map.hidden = snapshot.kind !== 'layout' || Boolean(snapshot.v3.design);
+  if (!map.hidden) {
+    const names = new Map(draft.map((node) => [node.id, node.title]));
+    const { width, height } = snapshot.v3.canvas;
+    window.workshopReviewVisual?.render(map, {
+      title: '节点结构', text: snapshot.v3.noElementsReason,
+      items: [{ title: '根画布', description: width + ' × ' + height },
+        ...draft.map((node) => ({ title: node.title, description: '父级 · ' + (names.get(node.parentId) || '根画布') }))],
+    });
+  }
   renderDetail();
   status();
 }
@@ -677,11 +732,11 @@ function openResult(result) {
   if (snapshot) return;
   const next = result?.structuredContent;
   const entries = next?.kind === 'decomposition' ? next.v3?.elements : next?.v3?.nodes;
-  if (result?.isError || typeof next?.token !== 'string' || next.stage !== 'V3'
+  if (result?.isError || typeof next?.token !== 'string' || next.stage !== 'V2'
     || !['decomposition', 'layout'].includes(next.kind) || !Array.isArray(entries)
     || !Array.isArray(next.items) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)
     || (next.kind === 'layout' && (!next.v3.canvas || next.v3.canvas.width <= 0 || next.v3.canvas.height <= 0))) {
-    el.connection.textContent = '无法读取 V3 审阅内容，请重新打开。';
+    el.connection.textContent = '无法读取 V2 审阅内容，请重新打开。';
     return;
   }
   snapshot = next;
@@ -707,12 +762,13 @@ function openResult(result) {
     }
   }
   selected = next.kind === 'layout' ? draft[0]?.id ?? null : null;
-  el.title.textContent = next.title || 'V3 审阅';
-  el.subtitle.textContent = next.kind === 'decomposition' ? '第一次审阅 · 拆解' : '第二次审阅 · 布局';
+  el.title.textContent = next.title || 'V2 审阅';
+  el.subtitle.textContent = next.kind === 'decomposition' ? 'V2 · 拆解' : 'V2 · 布局';
   el['item-nav'].hidden = next.kind === 'decomposition';
   el['node-editor'].hidden = next.kind !== 'layout';
   el['empty-decomposition'].hidden = next.kind !== 'decomposition' || Boolean(draft.length);
   el['empty-decomposition'].textContent = next.v3.noElementsReason || '';
+  window.workshopReviewVisual?.compact(el['empty-decomposition'], '无拆解项说明');
   el['layout-detail'].hidden = next.kind !== 'layout' || !draft.length;
   if (!draft.length) el['detail-title'].textContent = next.v3.noElementsReason || '当前画布没有需要布局的节点。';
   el['layout-inspector-title'].textContent = next.v3.engine === 'unity' ? 'Rect Transform' : '界面布局变换';
@@ -740,7 +796,13 @@ function openResult(result) {
   if (next.kind === 'decomposition') {
     const source = decompositionSource();
     if (source) selectItem(source.id);
-    else el['image-status'].textContent = '当前拆解缺少已确认的设计原图。';
+    else {
+      el['image-status'].textContent = '当前拆解缺少已确认的设计原图。';
+      const map = document.getElementById('material-map');
+      map.hidden = false;
+      window.workshopReviewVisual?.render(map, { title: '拆解项目', text: next.v3.noElementsReason,
+        items: [{ title: '拆解项', description: draft.length + ' 项' }, ...draft] });
+    }
   } else {
     if (next.items.length) selectItem(next.items.find((entry) => entry.hasImage)?.id || next.items[0].id);
     void loadLayoutDesign();
@@ -789,7 +851,7 @@ async function handoff() {
     const path = snapshot.decisionRef?.path;
     if (typeof path !== 'string' || !path.trim()) throw new Error('缺少已保存的审阅记录路径。');
     const text = window.workshopOrcaNative
-      ? `$app-creator-workshop:app-workflow-control 请读取 V3 审阅决定并继续处理。审阅记录 ${path}`
+      ? `$app-creator-workshop:app-workflow-control 请读取 V2 审阅决定并继续处理。审阅记录 ${path}`
       : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
         || (snapshot.decision === 'REJECTED'
           ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`

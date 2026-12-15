@@ -18,11 +18,11 @@ function mediaType(path, bytes) {
     && /^(?:isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(header.slice(8, 12))) return 'video/mp4';
   if (extension === '.webm' && bytes.length >= 16 && bytes.readUInt32BE() === 0x1a45dfa3
     && header.includes('webm')) return 'video/webm';
-  throw new WorkflowError('V4 音视频须为有效的 WAV、MP3、MP4 或 WebM 文件');
+  throw new WorkflowError('V2 音视频须为有效的 WAV、MP3、MP4 或 WebM 文件');
 }
 
 /** 送审、读取与提交均核验原始摘要，卡片只能按条目标识读取本轮绑定的文件。 */
 export function readV4Media(repo, ref, read = readReferenced) {
-  const { bytes, path } = read(repo, ref, 'V4 音视频预览（最大 8 MiB）', MAX_MEDIA_BYTES);
+  const { bytes, path } = read(repo, ref, 'V2 音视频预览（最大 8 MiB）', MAX_MEDIA_BYTES);
   return { bytes, mimeType: mediaType(path, bytes) };
 }

@@ -122,7 +122,7 @@ function validateBackgroundDocking(node, errors) {
   }
 }
 
-/** 确保 V3 确认的 Unity 锚点与已有布局停靠合同描述同一个节点。 */
+/** 确保 V2 确认的 Unity 锚点与已有布局停靠合同描述同一个节点。 */
 function validateConfirmedRectTransform(plan, node, errors) {
   const expected = node.rectTransform;
   if (expected === undefined) return;

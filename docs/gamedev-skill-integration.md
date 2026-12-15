@@ -20,7 +20,7 @@
 | 纳入能力 | 工坊入口 | 适用范围 |
 | --- | --- | --- |
 | 试玩会话所有权 | [Web 隔离试玩](../skills/app-quality-review/references/web-playtest.md) | 现有本地 Web 预览、真实输入与项目提供的状态快照。 |
-| 付费生成回执 | [生成回执](../skills/app-asset-workflow/references/generation-receipts.md) | 在 V4 记录提交意图、恢复查单或取回已生成的结果。 |
+| 付费生成回执 | [生成回执](../skills/app-asset-workflow/references/generation-receipts.md) | 在 V2 记录提交意图、恢复查单或取回已生成的结果。 |
 | 资产依赖影响 | [资产来源与消费者](../skills/app-asset-workflow/references/asset-provenance.md) | 从当前版本、来源和显式消费关系识别需要复查的产物。 |
 
 这三项方法来自 [OhMyGame 提交 `12f7e67`](https://github.com/WhiteTowerAI/ohmygame/commit/12f7e671c7db48ec2e55f2d1d1e81435d21e82ed)。[Phaser 样板](../tests/fixtures/game-slice-playtest)使用同一条输入轨迹复验基线和替换资源后的候选。

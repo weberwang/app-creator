@@ -404,10 +404,10 @@ test('游戏画法卡不绑定色板，只有 App 可单独发起配色续作', 
 test('Figma 原生交接可引用结构证据整组送审', async (t) => {
   const { repo, workPath } = await fixture(t, 'PAGE');
   const work = await readWork(repo, workPath);
-  await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL', visual: { ...work.visual, stage: 'V3' } });
+  await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL', visual: { ...work.visual, stage: 'V2' } });
   const structure = await put(repo, 'proposal/figma-handoff.md', '组件与原生布局交接');
   const manifestPath = 'proposal/handoff.json';
-  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V3', kind: 'native-handoff',
+  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V2', kind: 'native-handoff',
     reviewId: 'native-structure', title: '原生交接', mode: 'all', items: [{ id: 'structure', title: '组件结构' }] };
   const show = () => callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: workPath, manifestPath });
   await putJson(repo, manifestPath, manifest);
@@ -415,4 +415,76 @@ test('Figma 原生交接可引用结构证据整组送审', async (t) => {
   manifest.items[0].artifacts = [await frozenReview(repo, structure)];
   await putJson(repo, manifestPath, manifest);
   assert.equal((await show()).kind, 'native-handoff');
+});
+
+test('V1 可直接接续 V4，运行退回后跨验证轮次按原批次重新打开', async (t) => {
+  const { repo, workPath } = await fixture(t, 'MODULE', 'nodejs');
+  const work = await readWork(repo, workPath);
+  const kind = 'runtime-acceptance';
+  const args = { workItemPath: workPath, manifestPath: 'acceptance.json' };
+  const node = 'scene-production/V4/' + kind;
+  const source = { node: 'scene-production/V1/module-plan', intent: 'advance' };
+  assert.equal(canAdvance(source, node, true, work, repo, work), false);
+  work.moduleStage = 'V4';
+  work.globalState = 'VALIDATING';
+  assert.equal(canAdvance(source, node, true, work, repo, work), true);
+  /** 模拟 V3 复验后重新冻结证据，保留原模块身份和审阅号。 */
+  async function show(version) {
+    for (const key of ['evidenceRef', 'moduleRunRef', 'productionGroupsRef']) {
+      work[key] = await frozenReview(repo, await putJson(repo, version + '/' + key + '.json', { workItemId: work.workItemId, version }));
+    }
+    await putJson(repo, workPath, work);
+    await putJson(repo, args.manifestPath, { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V4', kind,
+      reviewId: 'acceptance', title: '模块体验', mode: 'all', items: [{ id: 'actual', title: '实际运行入口' }],
+      evidenceRef: work.evidenceRef, productionGroupsRef: work.productionGroupsRef });
+    return callStage5ReviewTool(repo, 'show_stage5_review', args);
+  }
+  const first = await show('first');
+  const submitted = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: first.token,
+    decision: 'REJECTED', feedback: '调整提交后的响应' });
+  const wrapped = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: submitted });
+  const { workItemPath, requestId } = wrapped.structuredContent.workshopContinuation;
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId: randomUUID() });
+  assert.equal(claim.intent, 'revise');
+  work.evidenceRoot += '-revision-2';
+  const revision = await show('second');
+  const previous = { workItemPath, requestId, claimId: claim.claimId };
+  const response = await attachWorkshopContinuationReceipt(repo, 'show_stage5_review', args, previous,
+    { _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: revision });
+  const receipt = response.structuredContent.continuationReceipt;
+  assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
+});
+
+test('立项构想及关键决定原图随各自稿件绑定，图件替换使旧令牌和已签发决定失效', async (t) => {
+  const { repo, workPath } = await fixture(t, 'PROJECT');
+  const conceptText = '首页 → 选择规格 → 确认\n\n[审阅图源文件](../art/order.drawio)\n[审阅图预览](../art/order.png)';
+  const conceptPath = await put(repo, 'docs/concept.md', conceptText);
+  const preview = 'art/order.png';
+  const source = await put(repo, 'art/order.drawio', '<mxfile><diagram>下单</diagram></mxfile>');
+  const scope = { workItemPath: workPath };
+  /** 从公开工具进入，核对图解与普通内联文稿都不创建新一轮决定。 */
+  const show = (args) => callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, ...args });
+  /** 只有用户点击当前稿件的确认动作，才可签发本轮决定。 */
+  const approve = (token) => callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token, decision: 'APPROVED' });
+  await assert.rejects(show({ conceptText }), /Markdown 文件/u);
+  const inline = await show({ conceptText: '创建订单 → 确认付款' });
+  assert.equal(inline.reviewDiagram, undefined);
+  await put(repo, preview, syntheticDesignPng('原稿', 6, 6));
+  const first = await show({ conceptPath });
+  assert.equal(first.reviewDiagram.title, '立项构想图');
+  assert.equal(first.reviewDiagram.sourceRef.path, source);
+  await put(repo, preview, syntheticDesignPng('加入配送', 6, 6));
+  await assert.rejects(approve(first.token));
+  const updated = await show({ conceptPath });
+  assert.notEqual(updated.reviewVersion, first.reviewVersion);
+  const approval = await approve(updated.token);
+  const record = JSON.parse(await readFile(join(repo, approval.decisionRef.path), 'utf8'));
+  assert.deepEqual(record.basis.reviewDiagram.previewRef, updated.reviewDiagram.previewRef);
+  const critical = await show({ kind: 'critical-decisions', conceptPath });
+  assert.equal(critical.reviewDiagram.title, '关键决定图');
+  const grilling = await projectGrillingFixture(repo, workPath, approval);
+  await put(repo, source, '<mxfile><diagram>另一个设计</diagram></mxfile>');
+  await assert.rejects(approve(critical.token));
+  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, ...grilling, decisionRef: approval.decisionRef }),
+    /当前轮次已通过|来源已变化|图源文件/u);
 });

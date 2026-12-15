@@ -37,7 +37,7 @@ export function validateTaro(repo, work, stage, doc, identity, { historical = fa
   sameRef(repo, layout.platformProfileRef, doc.platformProfileRef, '布局平台', identity);
   sameRef(repo, layout.figmaDesignRef, doc.figmaDesignRef, '布局设计稿', identity);
   if (!Array.isArray(layout.nodes) || !layout.nodes.length) throw new WorkflowError('Taro 布局规格缺少节点');
-  if (stage === 'V3') return;
+  if (stage === 'LAYOUT') return;
 
   const source = requireFile(repo, layout.sourcePath, 'Taro 正式布局源');
   const snapshot = identity(repo, doc.layoutSourceRef, 'Taro 正式布局源快照');
@@ -56,8 +56,8 @@ export function validateTaro(repo, work, stage, doc, identity, { historical = fa
     ids.add(item.id);
     for (const field of ['sourceRef', 'runtimeRef', 'registrationRef']) identity(repo, item[field], `Taro 资源 ${item.id} ${field}`);
   }
-  confirmRef(repo, work, 'V4', 'assetManifestRef', doc.assetManifestRef, identity);
-  if (stage !== 'V5') return;
+  confirmRef(repo, work, 'ASSETS', 'assetManifestRef', doc.assetManifestRef, identity);
+  if (stage !== 'V3') return;
 
   const runtime = readJson(repo, identity(repo, doc.runtimeContextRef, 'Taro 运行上下文'), 'Taro 运行上下文');
   for (const [key, expected] of Object.entries({ schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, candidateId: work.visual.candidateId, platform: profile.platform })) {
@@ -85,5 +85,5 @@ export function validateTaro(repo, work, stage, doc, identity, { historical = fa
       else if (matches[0].status !== 'NOT_APPLICABLE' || typeof matches[0].reason !== 'string' || !matches[0].reason.trim()) throw new WorkflowError(`Taro ${action} 须提供通过证据或不适用原因`);
     }
   }
-  confirmRef(repo, work, 'V5', 'runtimeContextRef', doc.runtimeContextRef, identity);
+  confirmRef(repo, work, 'V3', 'runtimeContextRef', doc.runtimeContextRef, identity);
 }

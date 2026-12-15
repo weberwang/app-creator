@@ -6,7 +6,7 @@
 
 把请求的 `promptInstructions` 落实到实际提示词。无论使用本机 Codex、宿主工具还是交付提示词，都先按[生图文案约束](style-and-production.md#生图文案约束)确定图形表达和必要文字。采用结构化输入时原样保留准备器的文案约束段。
 
-在工坊阶段预览的「生成图片」区，对已符合出稿门禁的游戏风格草图、App 代表稿、V2 状态效果稿或 V4 直接生图素材，点击对应条目生成。处理时先用 `read_workshop_image_request` 读取当前目标、制作路线、冻结依据及上一版路径。阶段 4 的游戏草图按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)先统一构思，再分发。无论先点哪张，都复用同一画法确认记录对应的 A、B、C 构思。单图只传该稿的画面描述，按各自目标保存和回填。返修时沿用所选图的编号和用户反馈，保留其他稿。V4 使用正式单图约定的参考图、区域、尺寸及实际生成记录。
+在工坊阶段预览的「生成图片」区，对已符合出稿门禁的游戏风格草图、App 代表稿、V2 状态效果稿或 V2 直接生图素材，点击对应条目生成。处理时先用 `read_workshop_image_request` 读取当前目标、制作路线、冻结依据及上一版路径。阶段 4 的游戏草图按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)先统一构思，再分发。无论先点哪张，都复用同一画法确认记录对应的 A、B、C 构思。单图只传该稿的画面描述，按各自目标保存和回填。返修时沿用所选图的编号和用户反馈，保留其他稿。V2 使用正式单图约定的参考图、区域、尺寸及实际生成记录。
 
 V2 草图只由冻结的 V1 模块方案推导，按 `stateId` 绑定状态。正式生图时，从 `target.sources` 读取 V1 方案、当前草图及适用的确认记录，按 `sketchId` 和 `stateId` 定位本次布局。单独从 `target.styleBaselineRef` 提取风格文字规则。不得将全局场景图或代表页传给生图工具，不得从图稿反推布局。必要时可按已确认角色设定保持角色特征。本模块已登记的正式稿可以用于本模块修订，不用来倒推草图。
 
@@ -16,9 +16,9 @@ V2 草图只由冻结的 V1 模块方案推导，按 `stateId` 绑定状态。�
 
 阶段 4 在调用生图之前，先完成[全局视觉审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作角色设定时，每次生成都传入第 2 步确认的草图原图，按游戏文档列出本图角色和造型特征。优先生成一张全员全身设定图，人数过多时同批分组出图，各组共用同一套画风与比例约束。
 
-正式模块在 V2 的文字方案和显示实体清单经用户确认无需修改后，运行 `check-visual-draft --work-item <路径>`。调用生图工具或交付出图提示词前，执行者须完成检查并[自行回答四个出稿问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。显示方案有变化时，先[重新设计并审阅](../../app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)，再按当前版本出图。
+V2 先复用现有结构与资产，只为需要独立设计的组出稿。出稿前[核对四个问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)，组内维护来源和变体，不逐状态送审。
 
-图片路线以项目和技术栈为作用域，在首次适用的 `app-workflow init` 时冻结。视觉项目的 PROJECT、首次创建的独立图片工作项，或明确携带路线选项的 FOUNDATION 可建立记录。选择保存在 `.workflow-control/image-routes/<项目和技术栈标识>.json`，相关工作项通过 `imageRoutesRef: {path, sha256}` 绑定，其中 `designImageMethod` 是设计稿生成方式，`formalImageMethod` 是正式 2D 单图的生产策略，默认在 V3 [按素材选型](../../app-domain-toolkit/references/svg-single-image-reconstruction.md)，已冻结统一路线的项目继续沿用。后续工作项继承该记录，不再接受路线选项或重复预检。纯 3D、直接设计和非视觉工作项没有图片任务时可不触发图片路线初始化。
+图片路线以项目和技术栈为作用域，在首次适用的 `app-workflow init` 时冻结。视觉项目的 PROJECT、首次创建的独立图片工作项，或明确携带路线选项的 FOUNDATION 可建立记录。选择保存在 `.workflow-control/image-routes/<项目和技术栈标识>.json`，相关工作项通过 `imageRoutesRef: {path, sha256}` 绑定，其中 `designImageMethod` 是设计稿生成方式，`formalImageMethod` 是正式 2D 单图的生产策略，默认在 V2 [按素材选型](../../app-domain-toolkit/references/svg-single-image-reconstruction.md)，已冻结统一路线的项目继续沿用。后续工作项继承该记录，不再接受路线选项或重复预检。纯 3D、直接设计和非视觉工作项没有图片任务时可不触发图片路线初始化。
 
 设计稿默认使用 `codex`，控制器在初始化时调用下方脚本的 `-CheckOnly` 预检。显式使用 `--design-image-method codex` 也执行预检。预检未通过时返回 `DESIGN_IMAGE_METHOD_REQUIRED`，不创建工作项；说明原因并由用户选择 `host-tool` 或 `prompt-handoff`，通过 `--design-image-method` 登记后重新初始化。冻结后第 4 阶段、V2 和局部改稿沿工作项记录执行。
 
@@ -30,7 +30,7 @@ V2 草图只由冻结的 V1 模块方案推导，按 `stateId` 绑定状态。�
 
 所用工具提供尺寸、背景或格式参数时，通过相应参数设置。画面需要的横竖构图、边缘留白和主体隔离仍可用提示词表达。工具仅接受文本时，把所需输出条件写清楚；正式交付仍按实际解码结果核对尺寸、格式和透明度。适用的生成记录仍按[生成前约束](style-and-production.md#生成前约束)登记。
 
-已冻结工具出现额度、权限或执行失败时，说明具体原因及待交付图，记录受阻并按同一路线恢复执行。每张候选在其独立路径成功落盘后进入已有人工选稿，V3 消费用户确认的同一版本。已有有效设计稿直接按复用合同处理。Figma 直接设计、3D 世界本体及非视觉工作项沿各自路线执行。
+已冻结工具出现额度、权限或执行失败时，说明具体原因及待交付图，记录受阻并按同一路线恢复执行。第 4 阶段的候选落盘后提交选稿。V2 直接使用当前生产组的实际来源。已有有效设计稿直接按复用合同处理。Figma 直接设计、3D 世界本体及非视觉工作项沿各自路线执行。
 
 ## 工作流存放位置
 

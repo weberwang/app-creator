@@ -1,6 +1,6 @@
 # 显示节点锚点与层级
 
-本规则适用于正式 Cocos Scene、世界对象、Canvas UI、常驻 HUD 和独立 `DISPLAY_LAYER`。V2 冻结分层和布局锚点语义，V3 将它们写入合同，V4 按合同验收资源，V5 在正式场景验证遮挡与输入。Scene/Node/Component/Prefab 操作遵循[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)。
+本规则适用于正式 Cocos Scene、世界对象、Canvas UI、常驻 HUD 和独立 `DISPLAY_LAYER`。V2 冻结分层和布局锚点语义，V2 将它们写入合同，V2 按合同验收资源，V3 在正式场景验证遮挡与输入。Scene/Node/Component/Prefab 操作遵循[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)。
 
 ## Scene 与 Prefab 显示结构
 
@@ -21,7 +21,7 @@
 
 Camera、世界分支与 Canvas 分别说明坐标、可见范围和输入命中；父级变换、Widget、Layout 及脚本对同一布局属性只能有一个权威驱动者。跨场景常驻节点仅在确需持续生命周期时使用，记录创建、重入、防重复和退出责任，不能把主页私有节点整体常驻以复用导航。共享路由通过公开接口驱动实际场景与显示层，不直接操作其他场景私有节点。
 
-V1 用实际 Node/Prefab 或可选白盒验证进入、切换、弹窗打开关闭和适用的输入恢复；V3 将稳定节点身份、真实父级和布局参照落实在现有材料中，V5 从正式 Scene 读回并验证重入、层序和命中。编辑器管理的结构仍通过已连接工具创建、保存和读回，不手写序列化资产。
+V1 用实际 Node/Prefab 或可选白盒验证进入、切换、弹窗打开关闭和适用的输入恢复；V2 将稳定节点身份、真实父级和布局参照落实在现有材料中，V3 从正式 Scene 读回并验证重入、层序和命中。编辑器管理的结构仍通过已连接工具创建、保存和读回，不手写序列化资产。
 
 ## 布局锚点与 Creator 锚点
 
@@ -55,6 +55,6 @@ Canvas UI 的同级节点顺序属于同一父节点的 sibling order；确需�
 
 显示层顺序只表达谁覆盖谁，不决定功能父子归属。全屏背景、投影、阴影、光晕等即使更大或绘制更靠后，也不能仅凭几何或层序成为前景内容的功能父容器；有底板的简单组件可让底板 Sprite 自身兼任组件根。
 
-V3 场景显示层与 coverage 区域的逻辑层序按 `display_layer_planning.inventory[].z_order` 及同批 `layout-nodes.json` 中的显示职责映射到已说明的节点/Camera 组织方案；不要求每个节点重复声明通用 `z_order`。effect-image 的 V3 布局事实由 scene contract 的 `layout_source.nodes_file` 指向同批节点文件，所有节点共用该文件 `doc.viewport` 定义的逻辑坐标空间；UI 引用合同不复制区域或节点列表。V5 在正式场景检查背景、世界、HUD、遮罩、弹窗和特效的组合，禁止用整屏图片代替结构化节点；验证代表性状态的遮挡、最上层输入、关闭后宿主恢复及 resize 后层序/锚点稳定，并记录候选与合同身份。
+V2 场景显示层与 coverage 区域的逻辑层序按 `display_layer_planning.inventory[].z_order` 及同批 `layout-nodes.json` 中的显示职责映射到已说明的节点/Camera 组织方案；不要求每个节点重复声明通用 `z_order`。effect-image 的 V2 布局事实由 scene contract 的 `layout_source.nodes_file` 指向同批节点文件，所有节点共用该文件 `doc.viewport` 定义的逻辑坐标空间；UI 引用合同不复制区域或节点列表。V3 在正式场景检查背景、世界、HUD、遮罩、弹窗和特效的组合，禁止用整屏图片代替结构化节点；验证代表性状态的遮挡、最上层输入、关闭后宿主恢复及 resize 后层序/锚点稳定，并记录候选与合同身份。
 
 官方参考：[Cocos 3.8 2D 渲染对象](https://docs.cocos.com/creator/3.8/manual/en/2d-object/2d-render/index.html)、[UITransform](https://docs.cocos.com/creator/3.8/api/en/class/UITransform)、[Node](https://docs.cocos.com/creator/3.8/api/en/class/Node)。

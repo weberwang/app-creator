@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { hasPreciseApproval } from './approval.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
-import { validateNativeTextReadback, validateV4NativeTextRestoration } from './native-text-appearance.mjs';
+import { validateNativeTextReadback, validateAssetNativeTextRestoration } from './native-text-appearance.mjs';
 import { collectAppNineSliceNodes, validateAppLayoutNineSlices, validateAppNineSliceAsset } from './app-nine-slice.mjs';
 
 const require = createRequire(import.meta.url);
@@ -39,11 +39,11 @@ function readLayout(repo, work, stage, doc, profile, identity) {
   sameRef(repo, layout.platformProfileRef, doc.platformProfileRef, '布局平台配置', identity);
   // 同一 Figma 方案直接承接布局，独立的拆解/布局批准并非默认前提。
   if (isFigmaApp(work)) sameRef(repo, layout.figmaDesignRef, doc.figmaDesignRef, '布局 Figma 设计', identity);
-  else sameRef(repo, layout.decompositionRef, work.visual.reviews?.V3Decomposition, '拆解确认', identity);
+  else sameRef(repo, layout.decompositionRef, work.visual.reviews?.LAYOUTDecomposition, '拆解确认', identity);
   if (layout.unit !== 'logical-pixel' || layout.viewport?.width !== profile.viewport.width || layout.viewport?.height !== profile.viewport.height) throw new WorkflowError('Expo 布局单位或视口与平台配置不一致');
   for (const key of ['safeAreaStrategy', 'keyboardStrategy', 'textScaleStrategy']) requireText(layout[key], `布局 ${key}`);
-  if (isFigmaApp(work) && stage === 'V3') {
-    // 交接阶段只规划设计与约束；真实源码可在 V4 代表组件试接时产生。
+  if (isFigmaApp(work) && stage === 'LAYOUT') {
+    // 交接阶段只规划设计与约束；真实源码可在 ASSETS 代表组件试接时产生。
     if (layout.sourcePath !== undefined) repoPath(repo, layout.sourcePath, 'Expo 计划布局源');
     if (doc.layoutSourceRef !== undefined) identity(repo, doc.layoutSourceRef, 'Expo 已有布局源快照');
   } else {
@@ -105,7 +105,7 @@ function readAssets(repo, work, doc, identity) {
 
 /** 显示层各阶段用户确认必须绑定其实际宿主及窗口类型。 */
 function checkLayerReviews(repo, work, stage, identity) {
-  const names = ['V2', ...(stage !== 'V2' && !isFigmaApp(work) ? ['V3Decomposition', 'V3Layout'] : []), ...(['V4', 'V5'].includes(stage) ? ['V4'] : []), ...(stage === 'V5' ? ['V5'] : [])];
+  const names = ['V2', ...(stage !== 'V2' && !isFigmaApp(work) ? ['LAYOUTDecomposition', 'LAYOUTLayout'] : []), ...(['ASSETS', 'V3'].includes(stage) ? ['ASSETS'] : []), ...(stage === 'V3' ? ['V3'] : [])];
   for (const name of names) {
     const review = readJson(repo, identity(repo, work.visual.reviews?.[name], `Expo ${name} 显示层确认`), `Expo ${name} 显示层确认`);
     if (review.hostId !== work.visual.hostId || review.layerType !== work.visual.layerType) throw new WorkflowError(`Expo ${name} 显示层确认未绑定当前宿主或层类型`);
@@ -119,7 +119,7 @@ function checkConfirmedRef(repo, work, name, field, expected, identity) {
 }
 
 /** 验证构建和运行材料与平台、当前布局及素材的身份一致。 */
-function checkRuntime(repo, work, doc, profile, identity, textAppearance, slices, v4RunId) {
+function checkRuntime(repo, work, doc, profile, identity, textAppearance, slices, trialRunId) {
   const runtime = readJson(repo, identity(repo, doc.runtimeContextRef, 'Expo 运行上下文'), 'Expo 运行上下文');
   for (const [key, expected] of Object.entries({ schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, candidateId: work.visual.candidateId, platform: profile.platform })) {
     if (runtime[key] !== expected) throw new WorkflowError(`Expo 运行上下文 ${key} 未绑定当前对象或平台`);
@@ -140,9 +140,9 @@ function checkRuntime(repo, work, doc, profile, identity, textAppearance, slices
     // 真实设备操作必须关联现有动作的精确批准；证据文件本身不能授予权限。
     if (!work.action?.effects?.includes('device') || !hasPreciseApproval(work) || runtime.deviceTarget !== work.action.target || runtime.approvalUserMessageRef !== work.action.approval?.userMessageRef) throw new WorkflowError('Expo 设备运行缺少当前目标的明确 device 授权');
   }
-  checkConfirmedRef(repo, work, 'V5', 'runtimeContextRef', doc.runtimeContextRef, identity);
-  validateNativeTextReadback(repo, runtime, textAppearance, 'expo', identity, v4RunId);
-  if (slices.length || runtime.nineSliceMeasurements !== undefined) validateAppLayoutNineSlices(slices, runtime.nineSliceMeasurements, 'Expo V5');
+  checkConfirmedRef(repo, work, 'V3', 'runtimeContextRef', doc.runtimeContextRef, identity);
+  validateNativeTextReadback(repo, runtime, textAppearance, 'expo', identity, trialRunId);
+  if (slices.length || runtime.nineSliceMeasurements !== undefined) validateAppLayoutNineSlices(slices, runtime.nineSliceMeasurements, 'Expo V3');
   if (work.workItemType !== 'DISPLAY_LAYER') return;
   if (runtime.hostId !== work.visual.hostId || runtime.layerType !== work.visual.layerType) throw new WorkflowError('Expo 运行上下文未绑定显示层宿主或类型');
   for (const action of ['open', 'close', 'focus-restore']) {
@@ -162,14 +162,14 @@ export function validateExpo(repo, work, stage, doc, identity, textAppearance) {
   if (stage === 'V2') return;
   const { layout, slices } = readLayout(repo, work, stage, doc, profile, identity);
   for (const { slice } of slices) if (slice.implementation === 'capInsets' && profile.platform !== 'ios') throw new WorkflowError('Expo capInsets 仅在 iOS 使用，其他平台须绑定实际九宫格实现');
-  if (!isFigmaApp(work)) checkConfirmedRef(repo, work, 'V3Layout', 'layoutSpecRef', doc.layoutSpecRef, identity);
-  if (stage === 'V3') return;
+  if (!isFigmaApp(work)) checkConfirmedRef(repo, work, 'LAYOUTLayout', 'layoutSpecRef', doc.layoutSpecRef, identity);
+  if (stage === 'LAYOUT') return;
   const assets = readAssets(repo, work, doc, identity);
   for (const { slice } of slices) {
     if (!assets.items.some((item) => item.runtimeRef.path === slice.sourcePath)) throw new WorkflowError('Expo 九宫格未绑定资源清单中的实际运行图片');
     validateAppNineSliceAsset(repo, slice, 'Expo');
   }
-  checkConfirmedRef(repo, work, 'V4', 'assetManifestRef', doc.assetManifestRef, identity);
-  const v4RunId = validateV4NativeTextRestoration(repo, work, textAppearance, stage, layout.sourcePath);
-  if (stage === 'V5') checkRuntime(repo, work, doc, profile, identity, textAppearance, slices, v4RunId);
+  checkConfirmedRef(repo, work, 'ASSETS', 'assetManifestRef', doc.assetManifestRef, identity);
+  const trialRunId = validateAssetNativeTextRestoration(repo, work, textAppearance, stage, layout.sourcePath);
+  if (stage === 'V3') checkRuntime(repo, work, doc, profile, identity, textAppearance, slices, trialRunId);
 }

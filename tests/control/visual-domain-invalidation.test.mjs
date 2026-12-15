@@ -13,8 +13,8 @@ async function fixture(t) {
   t.after(() => rm(f.repo, { recursive: true, force: true }));
   const work = await readWork(f.repo, f.workPath);
   Object.assign(work, { globalState: 'REVIEW' });
-  Object.assign(work.visual, { stage: 'V5', candidateId: 'candidate-a', reviews: {} });
-  const doc = { visualStage: 'V5', referenceTarget: writeDesignFixture(f.repo, 'target.txt', '合成目标'), layoutSpecRef: writeDesignFixture(f.repo, 'layout.yaml', '合成布局') };
+  Object.assign(work.visual, { stage: 'V3', candidateId: 'candidate-a', reviews: {} });
+  const doc = { visualStage: 'V3', referenceTarget: writeDesignFixture(f.repo, 'target.txt', '合成目标'), layoutSpecRef: writeDesignFixture(f.repo, 'layout.yaml', '合成布局') };
   attachFlutterDesignFixture(f.repo, work, doc);
   work.visual.domainEvidenceRef = writeDesignFixture(f.repo, 'domain-old.json', doc);
   await putJson(f.repo, f.workPath, work);
@@ -39,7 +39,7 @@ test('实现 RETURN 后新封套不能引用旧还原记录或旧组合对照', 
   const freshEnvelope = writeDesignFixture(f.repo, 'domain-new.json', f.doc);
   returned.visual.domainEvidenceRef = freshEnvelope;
   const newDoc = JSON.parse(await readFile(resolve(f.repo, freshEnvelope.path), 'utf8'));
-  assert.throws(() => validateFlutterDesign(f.repo, returned, 'V5', newDoc), /实现证据.*RETURN 已作废/);
+  assert.throws(() => validateFlutterDesign(f.repo, returned, 'V3', newDoc), /实现证据.*RETURN 已作废/);
   // 换新实现证据后独立检验组合对照，不能被前一个错误掩盖。
   const reports = [];
   for (const ref of newDoc.implementationEvidenceRefs) {
@@ -50,7 +50,7 @@ test('实现 RETURN 后新封套不能引用旧还原记录或旧组合对照', 
   }
   // 页面背景和标题均为独立实现；只刷新其中一份会先被完整覆盖门拒绝。
   newDoc.implementationEvidenceRefs = reports.map(({ report }) => writeDesignFixture(f.repo, `fresh-${report.implementationId}-with-old-output.json`, report));
-  assert.throws(() => validateFlutterDesign(f.repo, returned, 'V5', newDoc), /检查原始输出.*RETURN 已作废/);
+  assert.throws(() => validateFlutterDesign(f.repo, returned, 'V3', newDoc), /检查原始输出.*RETURN 已作废/);
   newDoc.implementationEvidenceRefs = reports.map(({ report, raw }) => {
     report.executionRef = writeDesignFixture(f.repo, `fresh-${report.implementationId}-output.json`, raw);
     return writeDesignFixture(f.repo, `fresh-${report.implementationId}-report.json`, report);
@@ -61,15 +61,15 @@ test('实现 RETURN 后新封套不能引用旧还原记录或旧组合对照', 
     asset.assets[index].componentEvidenceRef = ref.path;
   }
   returned.assetReviewRef = writeDesignFixture(f.repo, 'fresh-asset-review.json', asset);
-  const review = JSON.parse(await readFile(resolve(f.repo, returned.visual.reviews.V4.path), 'utf8'));
+  const review = JSON.parse(await readFile(resolve(f.repo, returned.visual.reviews.ASSETS.path), 'utf8'));
   review.assetReviewRef = returned.assetReviewRef;
-  returned.visual.reviews.V4 = writeDesignFixture(f.repo, 'fresh-v4-review.json', review);
-  assert.throws(() => validateFlutterDesign(f.repo, returned, 'V5', newDoc), /当前组合对照.*RETURN 已作废/);
+  returned.visual.reviews.ASSETS = writeDesignFixture(f.repo, 'fresh-v4-review.json', review);
+  assert.throws(() => validateFlutterDesign(f.repo, returned, 'V3', newDoc), /当前组合对照.*RETURN 已作废/);
 });
 
-test('V3 RETURN 作废设计与布局，摘要损坏时不信任封套内部路径', async (t) => {
+test('LAYOUT RETURN 作废设计与布局，摘要损坏时不信任封套内部路径', async (t) => {
   const f = await fixture(t);
-  await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'RETURN', args: { reason: '拆解不完整', 'affected-scope': 'visual:V3' } });
+  await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'RETURN', args: { reason: '拆解不完整', 'affected-scope': 'visual:V2' } });
   const returned = await readWork(f.repo, f.workPath);
   const invalid = new Set(returned.invalidatedRefs.map((item) => item.path));
   for (const ref of [f.doc.designReconstructionRef, f.doc.layoutSpecRef, ...f.doc.implementationEvidenceRefs, f.doc.comparisonRef]) {
@@ -79,7 +79,7 @@ test('V3 RETURN 作废设计与布局，摘要损坏时不信任封套内部路�
   assert.ok(!invalid.has(f.doc.referenceTarget.path));
   const g = await fixture(t);
   await putJson(g.repo, 'domain-old.json', { comparisonRef: { path: 'untrusted.json', sha256: 'a'.repeat(64) } });
-  await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'RETURN', args: { reason: '封套损坏', 'affected-scope': 'visual:V3' } });
+  await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'RETURN', args: { reason: '封套损坏', 'affected-scope': 'visual:V2' } });
   const damaged = await readWork(g.repo, g.workPath);
   assert.ok(damaged.invalidatedRefs.some((item) => item.path === 'domain-old.json'));
   assert.ok(!damaged.invalidatedRefs.some((item) => item.path === 'untrusted.json'));

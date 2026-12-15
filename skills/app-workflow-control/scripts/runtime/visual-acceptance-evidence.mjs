@@ -6,8 +6,8 @@ import { validateSceneReviewRecord } from './multi-visual-contract.mjs';
 
 const ADAPTED_STACKS = new Set(['unity', 'cocos', 'phaser', 'threejs']);
 const APPROVAL_SCOPE_BY_DECISION = Object.freeze({
-  'visual-prompt-acceptance/1.0': 'verify-v4-original-prompts',
-  'visual-text-acceptance/1.0': 'accept-v4-text-trial',
+  'visual-prompt-acceptance/1.0': 'verify-asset-original-prompts',
+  'visual-text-acceptance/1.0': 'accept-asset-text-trial',
 });
 
 /** 仅由已接入运行证据校验的场景使用验收决议。 */
@@ -56,11 +56,11 @@ export function readVisualAcceptanceJson(repo, work, ref, label) {
 }
 
 /** 主动改变验收依据须取得绑定同一场景目标且独立于视觉确认的用户授权。 */
-function verifyV4RuleApproval(repo, work, target, ref, reviewMessageRef, requiredScope) {
+function verifyAssetRuleApproval(repo, work, target, ref, reviewMessageRef, requiredScope) {
   const consent = readVisualAcceptanceJson(repo, work, ref, '用户规则调整授权');
   const identity = { schemaVersion: '1.0', stack: work.stack, workItemId: work.workItemId, targetId: target.targetId,
-    candidateId: target.candidateId, reviewRef: target.reviews.V4, decision: 'APPROVED' };
-  if (consent.scope !== requiredScope && consent.scope !== 'verify-v4-original-prompts-and-approved-trial') {
+    candidateId: target.candidateId, reviewRef: target.reviews.ASSETS, decision: 'APPROVED' };
+  if (consent.scope !== requiredScope && consent.scope !== 'verify-asset-original-prompts-and-approved-trial') {
     throw new WorkflowError('用户规则调整授权不涵盖当前验收能力');
   }
   if (!matchesVisualAcceptance(consent, identity) || !/^chat:[a-z0-9-]+\/message:[a-z0-9-]+$/i.test(consent.userMessageRef ?? '')
@@ -68,22 +68,22 @@ function verifyV4RuleApproval(repo, work, target, ref, reviewMessageRef, require
 }
 
 /** 统一验证素材评审、用户确认、截图和专项授权之间的身份链。 */
-export function readV4AcceptanceDecision(repo, work, target, assetReview, ref, schemaVersion) {
+export function readAssetAcceptanceDecision(repo, work, target, assetReview, ref, schemaVersion) {
   assertVisualAcceptanceTarget(work, target);
   const identity = visualAcceptanceIdentity(work, target);
-  const reviewRef = target.reviews?.V4;
-  readVisualAcceptanceFile(repo, work, reviewRef, 'V4 人工确认');
-  const review = validateSceneReviewRecord(repo, work, target, 'V4');
+  const reviewRef = target.reviews?.ASSETS;
+  readVisualAcceptanceFile(repo, work, reviewRef, 'ASSETS 人工确认');
+  const review = validateSceneReviewRecord(repo, work, target, 'ASSETS');
   const screenshot = { path: review.targetRef, sha256: review.targetSha256 };
-  readVisualAcceptanceFile(repo, work, screenshot, 'V4 已确认试装截图');
-  readVisualAcceptanceFile(repo, work, target.referenceTarget, 'V4 冻结参考');
-  const decision = readVisualAcceptanceJson(repo, work, ref, 'V4 验收决议');
+  readVisualAcceptanceFile(repo, work, screenshot, 'ASSETS 已确认试装截图');
+  readVisualAcceptanceFile(repo, work, target.referenceTarget, 'ASSETS 冻结参考');
+  const decision = readVisualAcceptanceJson(repo, work, ref, 'ASSETS 验收决议');
   if (!matchesVisualAcceptance(assetReview, { schemaVersion: '1.0', stack: work.stack, workItemId: work.workItemId,
-    candidateId: target.candidateId, visualStage: 'V4', technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef: review.userMessageRef })
+    candidateId: target.candidateId, visualStage: 'ASSETS', technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef: review.userMessageRef })
     || !matchesVisualAcceptance(decision, { ...identity, schemaVersion, reviewRef, userMessageRef: review.userMessageRef })) {
-    throw new WorkflowError('V4 验收决议、资源评审或用户确认身份不一致');
+    throw new WorkflowError('ASSETS 验收决议、资源评审或用户确认身份不一致');
   }
-  if (!isDeepStrictEqual(decision.acceptedScreenshot, screenshot)) throw new WorkflowError('V4 验收决议未绑定用户确认的试装截图');
-  verifyV4RuleApproval(repo, work, target, decision.ruleApprovalRef, review.userMessageRef, APPROVAL_SCOPE_BY_DECISION[schemaVersion]);
+  if (!isDeepStrictEqual(decision.acceptedScreenshot, screenshot)) throw new WorkflowError('ASSETS 验收决议未绑定用户确认的试装截图');
+  verifyAssetRuleApproval(repo, work, target, decision.ruleApprovalRef, review.userMessageRef, APPROVAL_SCOPE_BY_DECISION[schemaVersion]);
   return { decision, identity, screenshot };
 }

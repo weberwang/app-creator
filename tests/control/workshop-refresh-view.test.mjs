@@ -4,6 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 
 const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
+const shell = await readFile(new URL('workshop-review-shell.js', assets), 'utf8');
 const inline = await readFile(new URL('workshop-inline-review.js', assets), 'utf8');
 const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
@@ -25,7 +26,7 @@ function mount(initial = {}, orca = false) {
       setAttribute() {}, querySelector() { return null; },
       append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; },
-      after(node) { this.next = node; }, remove() { this.isConnected = false; },
+      before(node) { this.previous = node; }, after(node) { this.next = node; }, remove() { this.isConnected = false; },
     };
   }
   /** 所有脚本共享同一组工坊控件。 */
@@ -34,6 +35,7 @@ function mount(initial = {}, orca = false) {
   const window = { ...element(), workshopOrcaNative: orca, workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
   const context = createContext({ window, document, mountPlatformRelease() {} });
+  runInContext(shell, context);
   runInContext(inline, context);
   for (const asset of [overview, workshop]) {
     for (const [, script] of asset.matchAll(/<script>([\s\S]*?)<\/script>/gu)) runInContext(script, context);
@@ -365,7 +367,7 @@ test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转',
   ui.get('workshop-visual-tabs').children[0].emit('click');
   await ui.settle();
   assert.equal(ui.timers.size, 0);
-  ui.latest.workItems = [{ ...current, visualStage: 'V3' }];
+  ui.latest.workItems = [{ ...current, visualStage: 'V2' }];
   ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
   await ui.settle();
   assert.deepEqual(ui.stageReads, ['V1', 'V2', 'V1', 'V1']);

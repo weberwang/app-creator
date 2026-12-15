@@ -8,7 +8,7 @@ import { moduleDesignInputRefs } from './module-design-targets.mjs';
 
 // 异步调用上下文按工作项隔离；历史来源嵌套检查不能把其他项目的旧文件带入当前候选。
 const context = new AsyncLocalStorage();
-const STAGES = ['V1', 'V4', 'V5'];
+const STAGES = ['V1', 'ASSETS', 'V3'];
 
 /** 验证引用及内容摘要，快照文件与真实引用使用相同的 SHA-256。 */
 function bytesFor(repo, ref, label) {
@@ -45,15 +45,13 @@ function sourceRefs(repo, work, { mutableOnly = false } = {}) {
   }
   const refs = [];
   if (work.visual.stage === 'V1') refs.push(contract.blockoutRef);
-  if (work.visual.stage === 'V4') {
+  if (work.visual.stage === 'ASSETS') {
     const sample = contract.sampleRef === undefined ? null : frozenJson(repo, contract.sampleRef, '高风险模型首件');
     const review = frozenJson(repo, work.assetReviewRef, '模型资源评审');
     const spec = frozenJson(repo, contract.modelSpecRef, '模型规格');
     const modelIds = new Set((spec.models ?? []).map((item) => item.assetId));
     if (sample && !mutableOnly) refs.push(sample.sceneRef, ...(sample.sourceRefs ?? []), ...(sample.outputs ?? []));
     if (sample?.runtimeRef?.path) protectedPaths.add(sample.runtimeRef.path);
-    const legacyReuse = contract.productionRisk === undefined && sample?.sourceWorkItemRef;
-    if (legacyReuse?.path) protectedPaths.add(legacyReuse.path);
     for (const asset of review.assets ?? []) {
       if (asset.assetType !== 'model' || !modelIds.has(asset.assetId)) continue;
       refs.push({ path: asset.sourceRef, sha256: asset.sourceSha256 }, { path: asset.output, sha256: asset.outputSha256 });
@@ -61,10 +59,10 @@ function sourceRefs(repo, work, { mutableOnly = false } = {}) {
       if (asset.generationRecord) protectedPaths.add(asset.generationRecord);
       const consumer = frozenJson(repo, asset.consumerEvidenceRef, '模型消费者证据');
       // 复用时旧消费者场景由来源快照核验，当前阶段仍冻结每个实际交付的模型版本。
-      if (!mutableOnly && contract.modelReuseRef === undefined && !legacyReuse) refs.push(consumer.sceneRef, consumer.outputRef);
+      if (!mutableOnly && contract.modelReuseRef === undefined) refs.push(consumer.sceneRef, consumer.outputRef);
     }
   }
-  if (work.visual.stage === 'V5') {
+  if (work.visual.stage === 'V3') {
     const run = frozenJson(repo, contract.formalRunRef, '正式运行记录');
     const spec = frozenJson(repo, contract.modelSpecRef, '模型规格');
     const modelIds = new Set((spec.models ?? []).map((item) => item.assetId));
@@ -108,9 +106,17 @@ function blockoutSourceRefs(repo, work, refs) {
 /** 通过阶段时将已验证业务字节保存到该执行证据根，幂等重试不覆盖已有文件。 */
 export async function captureWorld3DFileSnapshots(repo, work) {
   if (work.visual?.designRoute !== 'world-3d' || !STAGES.includes(work.visual.stage)) return;
-  if (work.visual.stage === 'V4' && isWorldHudReturn(work) && work.visual.modelBaselineRef) {
-    // HUD 返修沿用原 V4 试接归档；当前同路径场景可能已是正式版，不能重新复制冒充旧试接。
-    return withWorld3DFileSnapshots(repo, work, { stages: ['V4'] }, () => undefined);
+  if (work.visual.stage === 'V3' && work.productionGroupsRef) {
+    const contract = frozenJson(repo, work.visual.domainEvidenceRef, '世界场景合同');
+    // 未单独交接模型时，场景沿用 V1 空间规格。正式源、消费者及运行输出已由模块验收统一冻结。
+    // 有任一模型或正式场景记录时仍须核对完整来源，不能通过删除单个引用跳过快照。
+    const dedicated = [work.visual.modelProductionBasisRef, work.visual.modelBaselineRef, work.assetReviewRef,
+      contract.modelSpecRef, contract.formalSceneRef, contract.formalRunRef, contract.sampleRef, contract.modelReuseRef];
+    if (['V1', 'V2'].includes(contract.stage) && !dedicated.some(Boolean)) return;
+  }
+  if (work.visual.stage === 'ASSETS' && isWorldHudReturn(work) && work.visual.modelBaselineRef) {
+    // HUD 返修沿用原 ASSETS 试接归档；当前同路径场景可能已是正式版，不能重新复制冒充旧试接。
+    return withWorld3DFileSnapshots(repo, work, { stages: ['ASSETS'] }, () => undefined);
   }
   const statePath = `${work.evidenceRoot}/execution-state.json`;
   const state = readJson(repo, statePath, 'Execution State');
@@ -211,13 +217,13 @@ export function withWorld3DFileSnapshots(repo, work, { historical = false, stage
   for (const stage of stages) {
     // 当前正在验收的阶段始终读取真实源；仅历史检查可引用其已完成快照。
     const root = stage === 'V1' ? (v1?.world3dBlockoutEvidenceRoot ?? (history && work.visual.stage === 'V1' ? work.evidenceRoot : null))
-      : stage === 'V4' ? (v4?.evidenceRoot ?? (history && work.visual.stage === 'V4' ? work.evidenceRoot : null)) : (history ? work.evidenceRoot : null);
-    const stageWork = stage === 'V1' && v1 ? { ...work, evidenceRoot: root, visual: { ...work.visual, stage: 'V1' } } : stage === 'V4' && v4 ? {
-      ...work, evidenceRoot: v4.evidenceRoot, assetReviewRef: v4.assetReviewRef, visual: { ...work.visual, stage: 'V4', domainEvidenceRef: v4.domainEvidenceRef },
+      : stage === 'ASSETS' ? (v4?.evidenceRoot ?? (history && work.visual.stage === 'ASSETS' ? work.evidenceRoot : null)) : (history ? work.evidenceRoot : null);
+    const stageWork = stage === 'V1' && v1 ? { ...work, evidenceRoot: root, visual: { ...work.visual, stage: 'V1' } } : stage === 'ASSETS' && v4 ? {
+      ...work, evidenceRoot: v4.evidenceRoot, assetReviewRef: v4.assetReviewRef, visual: { ...work.visual, stage: 'ASSETS', domainEvidenceRef: v4.domainEvidenceRef },
     } : work;
     const completedStage = history && work.visual.stage === stage && ['PASSED', 'COMPLETE'].includes(work.globalState);
     const required = stage === 'V1' ? v1?.world3dSnapshotVersion === '1.0' || completedStage
-      : stage === 'V4' ? v4?.snapshotVersion === '1.0' || completedStage : completedStage;
+      : stage === 'ASSETS' ? v4?.snapshotVersion === '1.0' || completedStage : completedStage;
     const expectedRefs = stage === 'V1' && v1?.world3dBlockoutRefs ? blockoutSourceRefs(repo, stageWork, v1.world3dBlockoutRefs) : undefined;
     const cacheKey = JSON.stringify([stage, root, required, stageWork, expectedRefs]);
     let entries = verified.get(cacheKey);
@@ -245,14 +251,6 @@ export function withLiveWorld3DFiles(callback) {
   const active = context.getStore();
   if (!active || active.historical) return callback();
   return context.run({ ...active, files: new Map(), merged: new Set() }, callback);
-}
-
-/** 旧版首件只在严格检查已完成来源时被解释，当前制作不能省略风险分流。 */
-export function isArchivedWorld3DSource(repo, work) {
-  const active = context.getStore();
-  const identity = `${resolve(repo)}:${work.projectId}:${work.stack}:${work.workItemId}`;
-  return Boolean(active?.historical && active.identity === identity && work.globalState === 'COMPLETE'
-    && work.visual?.stage === 'V5' && work.visual.modelBaselineRef?.path);
 }
 
 /** 控制记录与原始日志无论是否检查历史都必须读取原文件。 */
@@ -333,14 +331,14 @@ export function collectWorld3DMutableSourcePaths(repo, work) {
   const contract = frozenJson(repo, work.visual.domainEvidenceRef, '世界场景合同');
   const stages = ['V1'];
   const archive = work.visual.modelBaselineRef?.path ? frozenJson(repo, work.visual.modelBaselineRef, '模型阶段归档').world3dModelBaseline : null;
-  // V4 规划可先声明复用来源，资源评审绑定后才有可编辑模型路径可提取。
-  if (['V4', 'V5'].includes(contract.stage) && (work.assetReviewRef || archive?.assetReviewRef)) stages.push('V4');
-  if (contract.stage === 'V5') stages.push('V5');
+  // ASSETS 规划可先声明复用来源，资源评审绑定后才有可编辑模型路径可提取。
+  if (['ASSETS', 'V3'].includes(contract.stage) && (work.assetReviewRef || archive?.assetReviewRef)) stages.push('ASSETS');
+  if (contract.stage === 'V3') stages.push('V3');
   const paths = new Map();
   for (const stage of stages) {
-    const stageWork = { ...work, evidenceRoot: stage === 'V4' && archive?.evidenceRoot ? archive.evidenceRoot : work.evidenceRoot,
-      assetReviewRef: stage === 'V4' && archive?.assetReviewRef ? archive.assetReviewRef : work.assetReviewRef,
-      visual: { ...work.visual, stage, ...(stage === 'V4' && archive?.domainEvidenceRef ? { domainEvidenceRef: archive.domainEvidenceRef } : {}) } };
+    const stageWork = { ...work, evidenceRoot: stage === 'ASSETS' && archive?.evidenceRoot ? archive.evidenceRoot : work.evidenceRoot,
+      assetReviewRef: stage === 'ASSETS' && archive?.assetReviewRef ? archive.assetReviewRef : work.assetReviewRef,
+      visual: { ...work.visual, stage, ...(stage === 'ASSETS' && archive?.domainEvidenceRef ? { domainEvidenceRef: archive.domainEvidenceRef } : {}) } };
     for (const ref of sourceRefs(repo, stageWork, { mutableOnly: true })) paths.set(fileIdentityKey(repo, ref.path), ref.path);
   }
   if (work.visual.moduleDesignRef) {

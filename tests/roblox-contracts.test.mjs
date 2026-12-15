@@ -157,8 +157,8 @@ test('已批准资源 ID 不能替换为另一个资源', (t) => {
   assert.throws(() => captureRef(fixture.repo, ref, fixture.work, fixture.studio), /目标 ID 与批准对象/);
 });
 
-test('Roblox SCENE 与 DISPLAY_LAYER 按 V2–V5 验证合成原生记录', (t) => {
-  for (const stage of ['V2', 'V3', 'V4', 'V5']) for (const layer of [false, true]) {
+test('Roblox SCENE 与 DISPLAY_LAYER 按 V2–V3 验证合成原生记录', (t) => {
+  for (const stage of ['V2', 'V3']) for (const layer of [false, true]) {
     const fixture = createRobloxVisualFixture(t, { stage, layer });
     assert.equal(validateRobloxVisual(fixture.repo, fixture.work, { stage, target: fixture.target, envelope: fixture.envelope }).scope, 'record-consistency');
   }
@@ -176,8 +176,8 @@ test('视觉合同拒绝错对象、错场景、错宿主及不同的冻结目�
   assert.throws(() => validateRobloxVisual(target.repo, target.work, { stage: 'V2', target: target.target, envelope: target.envelope }), /冻结视觉目标/);
 });
 
-test('V3 拒绝节点身份、父子路径、坐标空间及定位参照冲突', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V3' });
+test('V2 拒绝节点身份、父子路径、坐标空间及定位参照冲突', (t) => {
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2' });
   for (const mutate of [
     () => { fixture.layout.nodes[1].id = fixture.layout.nodes[0].id; },
     () => { fixture.layout.nodes[1].instancePath = ['game', 'Workspace', 'Elsewhere']; },
@@ -185,29 +185,29 @@ test('V3 拒绝节点身份、父子路径、坐标空间及定位参照冲突',
     () => { fixture.layout.nodes[1].positionReferenceId = 'missing'; },
   ]) {
     const baseline = structuredClone(fixture.layout.nodes); mutate(); fixture.saveVisual();
-    assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', target: fixture.target, envelope: fixture.envelope }));
+    assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V2', target: fixture.target, envelope: fixture.envelope }));
     fixture.layout.nodes = baseline;
   }
 });
 
-test('V4 资源项与公共清单必须绑定实际布局及原始节点结果', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V4' });
+test('V2 资源项与公共清单必须绑定实际布局及原始节点结果', (t) => {
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2' });
   fixture.assets.items[0].nodeId = 'missing'; fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V4', target: fixture.target, envelope: fixture.envelope }), /V3 节点/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V2', target: fixture.target, envelope: fixture.envelope }), /V2 节点/);
   fixture.assets.items[0].nodeId = fixture.work.visual.objectId; fixture.saveVisual();
   fixture.manifest.items[1].path = `${fixture.work.evidenceRoot}/target.png`;
   writeRobloxFixture(fixture.repo, fixture.work.evidenceRef.path, fixture.manifest);
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V4', target: fixture.target, envelope: fixture.envelope }), /asset-import/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V2', target: fixture.target, envelope: fixture.envelope }), /asset-import/);
 });
 
-test('V5 不能用其他客户端、错误类或无实际输入的报告充当运行证据', (t) => {
+test('V3 不能用其他客户端、错误类或无实际输入的报告充当运行证据', (t) => {
   const fixture = createRobloxVisualFixture(t);
   fixture.runtime.clientId = 'other'; fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V5', target: fixture.target, envelope: fixture.envelope }), /客户端/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', target: fixture.target, envelope: fixture.envelope }), /客户端/);
   fixture.runtime.clientId = 'player-a'; fixture.runtime.bindings[1].className = 'Wrong'; fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V5', target: fixture.target, envelope: fixture.envelope }), /实际类型/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', target: fixture.target, envelope: fixture.envelope }), /实际类型/);
   fixture.runtime.bindings[1].className = 'Part'; fixture.runtime.interactions = []; fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V5', target: fixture.target, envelope: fixture.envelope }), /缺少实际输入/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', target: fixture.target, envelope: fixture.envelope }), /缺少实际输入/);
 });
 
 test('输入只能记录在客户端，同一用例不能混用不同客户端', (t) => {
@@ -215,34 +215,34 @@ test('输入只能记录在客户端，同一用例不能混用不同客户端',
   fixture.input.record.clientId = 'player-b';
   fixture.runtime.interactions[0].inputRef = writeRobloxFixture(fixture.repo, fixture.input.ref.path, fixture.input.record);
   fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V5', target: fixture.target, envelope: fixture.envelope }), /客户端/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', target: fixture.target, envelope: fixture.envelope }), /客户端/);
   fixture.input.record.context = 'Server';
   fixture.runtime.interactions[0].inputRef = writeRobloxFixture(fixture.repo, fixture.input.ref.path, fixture.input.record);
   fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V5', target: fixture.target, envelope: fixture.envelope }), /只能用于 Client/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', target: fixture.target, envelope: fixture.envelope }), /只能用于 Client/);
 });
 
 test('资源状态不能用否定文本或 false 冒充可用，资源必须属于实际节点', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V4' });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2' });
   const path = fixture.layout.nodes[0].instancePath;
   const read = fixture.capture({ context: 'Edit', toolName: 'execute_luau', targetPath: path, actual: JSON.stringify({ nodes: [{ instancePath: path, className: 'Model', properties: { Image: 'rbxassetid://42' } }] }) });
   const available = fixture.capture({ toolName: 'search_asset', actual: JSON.stringify({ assetId: '42', status: 'not available', usable: false, moderation: 'approved' }) });
   fixture.assets.externalAssets = 'present';
   fixture.assets.items[0] = { id: 'asset', kind: 'roblox-asset', nodeId: fixture.work.visual.objectId, instancePath: path, inspectionRef: read.ref, assetId: '42', assetProperty: 'Image', availability: 'available', availabilityRef: available.ref };
   fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V4', target: fixture.target, envelope: fixture.envelope }), /明确可用/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V2', target: fixture.target, envelope: fixture.envelope }), /明确可用/);
   available.record.response.content[0].text = JSON.stringify({ assetId: '42', status: 'available', usable: true, moderation: 'approved' });
   fixture.assets.items[0].availabilityRef = writeRobloxFixture(fixture.repo, available.ref.path, available.record);
   read.record.response.content[0].text = JSON.stringify({ nodes: [{ instancePath: path, className: 'Model', properties: {} }, { instancePath: ['game', 'Workspace', 'Other'], className: 'Part', properties: { Image: 'rbxassetid://42' } }] });
   fixture.assets.items[0].inspectionRef = writeRobloxFixture(fixture.repo, read.ref.path, read.record);
   fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V4', target: fixture.target, envelope: fixture.envelope }), /当前节点/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V2', target: fixture.target, envelope: fixture.envelope }), /当前节点/);
 });
 
-test('显示层 V5 运行状态与视口必须和公共包装相符', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+test('显示层 V3 运行状态与视口必须和公共包装相符', (t) => {
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   fixture.visual.stateId = 'different'; fixture.saveVisual();
-  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V5', envelope: fixture.envelope }), /运行状态或视口/);
+  assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', envelope: fixture.envelope }), /运行状态或视口/);
 });
 
 /** 重写某次合成 MCP 响应及其摘要，专门检查实际结构而非修改证据引用。 */
@@ -262,9 +262,9 @@ function verifyVisual(fixture, stage) {
   return validateRobloxVisual(fixture.repo, fixture.work, { stage, target: fixture.target, envelope: fixture.envelope });
 }
 
-/** 为正式 V4/V5 入口构造同一图片节点的资产、上传源和 Studio 实际回读。 */
+/** 为正式 V2/V3 入口构造同一图片节点的资产、上传源和 Studio 实际回读。 */
 function makeSlicedImageFixture(t, className = 'ImageLabel') {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   const node = fixture.layout.nodes[1];
   node.className = className;
   delete node.textStyle;
@@ -298,37 +298,37 @@ test('Roblox 九宫格核对计划、实际倍率、源帧和最小显示框', (
   for (const className of ['ImageLabel', 'ImageButton']) {
     const fixture = makeSlicedImageFixture(t, className);
     const slice = fixture.layout.nodes[1].nineSlice;
-    assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+    assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
     slice.sliceScale = 1.0000001;
-    assert.throws(() => verifyVisual(fixture, 'V5'), /倍率.*1/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /倍率.*1/);
     slice.sliceScale = 1;
     slice.minimumDisplaySize.width = 11;
-    assert.throws(() => verifyVisual(fixture, 'V5'), /中心/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /中心/);
     slice.minimumDisplaySize.width = 18;
-    assert.throws(() => verifyVisual(fixture, 'V5'), /不得大于显示框/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /不得大于显示框/);
     slice.minimumDisplaySize.width = 24;
     updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.SliceScale = 0.5; });
-    assert.throws(() => verifyVisual(fixture, 'V5'), /SliceScale/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /SliceScale/);
     updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.SliceScale = 1; });
     updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.SliceScale = 1.0000001; });
-    assert.throws(() => verifyVisual(fixture, 'V5'), /倍率.*1/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /倍率.*1/);
     updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.SliceScale = 1; nodes[1].properties.AbsoluteSize = { x: 23, y: 30 }; });
-    assert.throws(() => verifyVisual(fixture, 'V5'), /实际显示框/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /实际显示框/);
     updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.AbsoluteSize = { x: 40, y: 30 }; nodes[1].properties.AncestorUIScales = [{ scale: 0.5 }]; });
-    assert.throws(() => verifyVisual(fixture, 'V5'), /UIScale/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /UIScale/);
     updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.AncestorUIScales = []; });
     slice.sourceSize.width = 19;
-    assert.throws(() => verifyVisual(fixture, 'V5'), /实际上传图片尺寸/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /实际上传图片尺寸/);
     slice.sourceSize.width = 20;
     delete slice.center;
-    assert.throws(() => verifyVisual(fixture, 'V5'), /SliceCenter/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /SliceCenter/);
   }
 });
 
 test('九宫格实际 Slice 不能通过未声明或遗失回读绕过', (t) => {
   const fixture = makeSlicedImageFixture(t);
   delete fixture.layout.nodes[1].nineSlice;
-  assert.throws(() => verifyVisual(fixture, 'V5'), /实际九宫格未绑定冻结规格/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /实际九宫格未绑定冻结规格/);
 });
 
 test('Roblox 九宫格图集源帧按实际区域与上传图尺寸核对', (t) => {
@@ -341,55 +341,55 @@ test('Roblox 九宫格图集源帧按实际区域与上传图尺寸核对', (t) 
   for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => {
     Object.assign(nodes[1].properties, { SliceCenter: structuredClone(slice.center), ImageRectOffset: structuredClone(slice.imageRectOffset), ImageRectSize: structuredClone(slice.imageRectSize) });
   });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   slice.imageRectOffset.x = 5;
   for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => { nodes[1].properties.ImageRectOffset.x = 5; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /超出实际上传图片尺寸/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /超出实际上传图片尺寸/);
 });
 
 test('最小宽高可来自不同实际视口，缺任一轴保持未验证', (t) => {
   const fixture = makeSlicedImageFixture(t);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.AbsoluteSize = { x: 24, y: 30 }; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /缺少实际最小宽或最小高/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /缺少实际最小宽或最小高/);
   const raw = JSON.parse(fixture.observation.record.response.content[0].text);
   const actual = raw.nodes[1];
   actual.properties.AbsoluteSize = { x: 40, y: 20 };
   const minimum = fixture.capture({ context: 'Client', toolName: 'execute_luau', targetPath: actual.instancePath,
     actual: JSON.stringify({ nodes: [actual] }) });
   fixture.runtime.minimumSliceObservations = [{ nodeId: 'child-a', observationRef: minimum.ref }];
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   minimum.record.clientId = 'another-client';
   fixture.runtime.minimumSliceObservations[0].observationRef = writeRobloxFixture(fixture.repo, minimum.ref.path, minimum.record);
-  assert.throws(() => verifyVisual(fixture, 'V5'), /当前客户端/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /当前客户端/);
 });
 
-test('文字节点在 V3 冻结颜色与透明度，V4 和 V5 均须实际回读', (t) => {
+test('文字节点在 V2 冻结颜色与透明度，V2 和 V3 均须实际回读', (t) => {
   for (const className of ['TextLabel', 'TextButton', 'TextBox']) {
-    const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+    const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
     const child = fixture.layout.nodes[1];
     child.className = className;
     fixture.runtime.bindings[1].className = className;
     for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => { nodes[1].className = className; });
-    assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+    assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
     const originalStyle = structuredClone(child.textStyle);
     delete child.textStyle.transparency;
-    assert.throws(() => verifyVisual(fixture, 'V5'), /transparency/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /transparency/);
     child.textStyle = structuredClone(originalStyle);
     delete child.textStyle.color.r;
-    assert.throws(() => verifyVisual(fixture, 'V5'), /color.r/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /color.r/);
     child.textStyle = structuredClone(originalStyle);
     updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.TextColor3.r = 0.5; });
-    assert.throws(() => verifyVisual(fixture, 'V5'), /TextColor3/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /TextColor3/);
     updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.TextColor3.r = 1; });
     updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.TextTransparency = 0.5; });
-    assert.throws(() => verifyVisual(fixture, 'V5'), /TextTransparency/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /TextTransparency/);
     updateScreenCapture(fixture, 'runtime', (nodes) => { delete nodes[1].properties.TextTransparency; });
-    assert.throws(() => verifyVisual(fixture, 'V5'), /transparency/);
+    assert.throws(() => verifyVisual(fixture, 'V3'), /transparency/);
   }
 });
 
 test('文字样式 schema 要求颜色分量与透明度，非文字节点不受影响', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   const schema = JSON.parse(readFileSync(new URL('../skills/roblox-domain-contracts/schemas/evidence.schema.json', import.meta.url), 'utf8'));
   const validate = new Ajv2020({ strict: false }).compile(schema);
   assert.equal(validate(fixture.layout), true);
@@ -404,67 +404,67 @@ test('文字样式 schema 要求颜色分量与透明度，非文字节点不受
 });
 
 test('文字样式绑定设计和状态并逐属性核对运行回读', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   const style = fixture.layout.nodes[1].textStyle;
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   delete style.fontSize;
-  assert.throws(() => verifyVisual(fixture, 'V5'), /fontSize/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /fontSize/);
   style.fontSize = 18;
   style.sourceTarget = { ...style.sourceTarget, sha256: '0'.repeat(64) };
-  assert.throws(() => verifyVisual(fixture, 'V5'), /设计来源/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /设计来源/);
   style.sourceTarget = fixture.visual.referenceTarget;
   style.stateId = 'other';
-  assert.throws(() => verifyVisual(fixture, 'V5'), /状态/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /状态/);
   style.stateId = 'normal';
   style.unconfirmed = [{ property: 'shadow', reason: '位图来源无法核实' }];
-  assert.throws(() => verifyVisual(fixture, 'V5'), /shadow.*位图/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /shadow.*位图/);
   delete style.unconfirmed;
   style.fontWeight = 'Regular';
   updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.FontFace.weight = 'Regular'; });
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.FontFace.weight = 'Bold'; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /fontWeight/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /fontWeight/);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.FontFace.weight = 'Regular'; });
   updateScreenCapture(fixture, 'runtime', (nodes) => { delete nodes[1].properties.TextSize; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /fontSize/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /fontSize/);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.TextSize = 18; });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.TextScaled = true; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /实际字号未验证.*TextScaled/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /实际字号未验证.*TextScaled/);
 });
 
-test('V4 缺少文字颜色或透明度回读均不能通过', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V4', layer: true });
-  assert.equal(verifyVisual(fixture, 'V4').scope, 'record-consistency');
+test('V2 缺少文字颜色或透明度回读均不能通过', (t) => {
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
+  assert.equal(verifyVisual(fixture, 'V2').scope, 'record-consistency');
   updateScreenCapture(fixture, 'edit', (nodes) => { delete nodes[1].properties.TextColor3; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /color/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /color/);
   updateScreenCapture(fixture, 'edit', (nodes) => {
     nodes[1].properties.TextColor3 = { r: 1, g: 1, b: 1 };
     delete nodes[1].properties.TextTransparency;
   });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /transparency/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /transparency/);
 });
 
-test('V4 按确认稿检查文字内容及当前状态的有效可见性', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V4', layer: true });
+test('V2 按确认稿检查文字内容及当前状态的有效可见性', (t) => {
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   const style = fixture.layout.nodes[1].textStyle;
   style.content = '确认';
-  assert.equal(verifyVisual(fixture, 'V4').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V2').scope, 'record-consistency');
   updateScreenCapture(fixture, 'edit', (nodes) => { delete nodes[1].properties.Text; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /缺少 Text/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /缺少 Text/);
   updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.Text = '  '; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /实际内容为空/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /实际内容为空/);
   updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.Text = '取消'; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /内容与确认稿不一致/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /内容与确认稿不一致/);
   updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.Text = '确认'; nodes[1].properties.VisibleInHierarchy = false; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /有效可见性/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /有效可见性/);
   style.expectedVisible = false;
-  assert.equal(verifyVisual(fixture, 'V4').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V2').scope, 'record-consistency');
   updateScreenCapture(fixture, 'edit', (nodes) => { delete nodes[1].properties.VisibleInHierarchy; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /有效可见性/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /有效可见性/);
 });
 
 test('TextBox 的可见占位文字属于当前状态的实际内容', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V4', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   const node = fixture.layout.nodes[1];
   node.className = 'TextBox';
   node.textStyle.content = '输入';
@@ -473,37 +473,37 @@ test('TextBox 的可见占位文字属于当前状态的实际内容', (t) => {
     nodes[1].properties.Text = '';
     nodes[1].properties.PlaceholderText = '输入';
   });
-  assert.equal(verifyVisual(fixture, 'V4').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V2').scope, 'record-consistency');
   updateScreenCapture(fixture, 'edit', (nodes) => { delete nodes[1].properties.PlaceholderText; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /占位文字.*回读/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /占位文字.*回读/);
 });
 
 test('文字填色和描边均透明时不视为可见', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V4', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   fixture.layout.nodes[1].textStyle.transparency = 1;
   updateScreenCapture(fixture, 'edit', (nodes) => {
     nodes[1].properties.TextTransparency = 1;
     nodes[1].properties.TextStrokeTransparency = 1;
   });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /填色与描边均完全透明/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /填色与描边均完全透明/);
   updateScreenCapture(fixture, 'edit', (nodes) => { delete nodes[1].properties.TextStrokeTransparency; });
-  assert.throws(() => verifyVisual(fixture, 'V4'), /缺少有效描边透明度/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /缺少有效描边透明度/);
   updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.TextStrokeTransparency = 0; });
-  assert.equal(verifyVisual(fixture, 'V4').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V2').scope, 'record-consistency');
 });
 
-test('V5 复验正式实例的文字与有效可见状态', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
-  updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.Text = ''; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /实际内容为空/);
-  updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.Text = '确认'; nodes[1].properties.VisibleInHierarchy = false; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /有效可见性/);
-});
-
-test('V3 普通 GUI 必须声明 AnchorPoint、双轴尺寸控制和唯一位置控制者', (t) => {
+test('V3 复验正式实例的文字与有效可见状态', (t) => {
   const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
+  updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.Text = ''; });
+  assert.throws(() => verifyVisual(fixture, 'V3'), /实际内容为空/);
+  updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.Text = '确认'; nodes[1].properties.VisibleInHierarchy = false; });
+  assert.throws(() => verifyVisual(fixture, 'V3'), /有效可见性/);
+});
+
+test('V2 普通 GUI 必须声明 AnchorPoint、双轴尺寸控制和唯一位置控制者', (t) => {
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
+  assert.equal(verifyVisual(fixture, 'V2').scope, 'record-consistency');
   const child = fixture.layout.nodes[1];
   const baseline = structuredClone(child);
   for (const mutate of [
@@ -515,21 +515,21 @@ test('V3 普通 GUI 必须声明 AnchorPoint、双轴尺寸控制和唯一位置
     () => { child.positionReferenceId = 'viewport'; },
   ]) {
     mutate();
-    assert.throws(() => verifyVisual(fixture, 'V3'));
+    assert.throws(() => verifyVisual(fixture, 'V2'));
     Object.keys(child).forEach((key) => delete child[key]); Object.assign(child, structuredClone(baseline));
   }
 });
 
 test('屏幕 GUI 不能改标世界坐标以绕过停靠合同', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   const [root, child] = fixture.layout.nodes;
   root.space = 'world-studs'; root.position = { x: 0, y: 0, z: 0 }; root.size = { x: 1, y: 1, z: 1 }; root.positionReferenceId = 'world';
   child.space = 'world-studs'; child.position = { x: 0, y: 0, z: 0 }; child.size = { x: 1, y: 1, z: 1 };
-  assert.throws(() => verifyVisual(fixture, 'V3'), /GUI 必须使用/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /GUI 必须使用/);
 });
 
 test('基础 schema 对屏幕容器与普通 GUI 分别要求原生停靠字段', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   const schema = JSON.parse(readFileSync(new URL('../skills/roblox-domain-contracts/schemas/evidence.schema.json', import.meta.url), 'utf8'));
   const validate = new Ajv2020({ strict: false }).compile(schema);
   assert.equal(validate(fixture.layout), true);
@@ -541,55 +541,55 @@ test('基础 schema 对屏幕容器与普通 GUI 分别要求原生停靠字段'
 });
 
 test('原生单精度对齐值与设计十进制等价，不放宽 offset 精确比较', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   fixture.layout.nodes[1].position.xScale = 0.2;
   for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => { nodes[1].properties.Position.xScale = Math.fround(0.2); });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.Position.xOffset += 1; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /Position/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /Position/);
 });
 
-test('V4 与 V5 必须读取同一个实际 GUI 的原生停靠和屏幕安全区', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+test('V2 与 V3 必须读取同一个实际 GUI 的原生停靠和屏幕安全区', (t) => {
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.AnchorPoint.x = 0; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /AnchorPoint/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /AnchorPoint/);
   updateScreenCapture(fixture, 'edit', (nodes) => { nodes[1].properties.AnchorPoint.x = 0.5; });
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.Position.xOffset = 999; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /Position/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /Position/);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.Position.xOffset = 10; nodes[0].properties.ScreenInsets = 'None'; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /ScreenInsets/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /ScreenInsets/);
 });
 
 test('布局来源必须与当前 Studio 及正式 Place 快照一致', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   fixture.layout.studio.studioId = 'other-studio';
-  assert.throws(() => verifyVisual(fixture, 'V3'), /Studio/);
+  assert.throws(() => verifyVisual(fixture, 'V2'), /Studio/);
 });
 
 test('尺寸轴映射按原生属性回读，未验证的尺寸修饰器不能冒充空配置', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   fixture.layout.nodes[1].sizeConstraint = 'RelativeXX';
   for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => { nodes[1].properties.SizeConstraint = 'RelativeXX'; });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.SizeConstraint = 'RelativeXY'; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /SizeConstraint/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /SizeConstraint/);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.SizeConstraint = 'RelativeXX'; nodes[1].properties.SizeModifiers = [{ className: 'UISizeConstraint', instancePath: [...nodes[1].instancePath, 'SizeLimit'] }]; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /尺寸修饰器/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /尺寸修饰器/);
   fixture.layout.nodes[1].sizeModifiers = [{ className: 'UIScale', instancePath: [...fixture.layout.nodes[1].instancePath, 'Scale'] }];
-  assert.throws(() => verifyVisual(fixture, 'V5'), /未验证/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /未验证/);
 });
 
 test('临时位置行为必须明确触发、恢复和独占控制，静止状态仍须符合原生停靠', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   fixture.layout.nodes[1].behavior = { reason: '拖拽调整位置', trigger: '指针按下', recovery: '松开后恢复原生停靠', properties: ['Position'], ownership: 'EXCLUSIVE' };
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   fixture.layout.nodes[1].behavior.ownership = 'SHARED';
-  assert.throws(() => verifyVisual(fixture, 'V5'), /独占控制权/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /独占控制权/);
 });
 
 test('原生网格负责子项排布时可通过，但父布局与 UDim2 或动画争写必须拒绝', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   const root = fixture.layout.nodes[0];
   const child = fixture.layout.nodes[1];
   const cellSize = { xScale: 0, xOffset: 100, yScale: 0, yOffset: 50 };
@@ -603,22 +603,22 @@ test('原生网格负责子项排布时可通过，但父布局与 UDim2 或动�
     nodes[0].properties.LayoutControllers = [{ className: 'UIGridLayout', instancePath: path }];
     nodes.push({ className: 'UIGridLayout', instancePath: path, properties: { FillDirection: 'Horizontal', HorizontalAlignment: 'Left', VerticalAlignment: 'Top', SortOrder: 'LayoutOrder', CellSize: cellSize, CellPadding: cellPadding, FillDirectionMaxCells: 2, StartCorner: 'TopLeft' } });
   });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   child.positionWriters = ['UDIM2'];
-  assert.throws(() => verifyVisual(fixture, 'V5'), /父布局/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /父布局/);
   child.positionWriters = ['UIGridLayout'];
   child.behavior = { reason: '拖拽', trigger: '按下', recovery: '松开恢复', properties: ['Position'] };
-  assert.throws(() => verifyVisual(fixture, 'V5'), /争写/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /争写/);
   delete child.behavior;
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[2].properties.CellPadding.xOffset = 9; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /CellPadding/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /CellPadding/);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[2].properties.CellPadding.xOffset = 8; });
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[0].properties.LayoutControllers = []; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /布局组件/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /布局组件/);
 });
 
 test('原生列表使用实际间距和双轴对齐，子项可由列表排布并保留独立尺寸', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   const root = fixture.layout.nodes[0];
   const child = fixture.layout.nodes[1];
   root.layoutController = { instancePath: [...root.instancePath, 'List'], className: 'UIListLayout', fillDirection: 'Horizontal', horizontalAlignment: 'Left', verticalAlignment: 'Center', sortOrder: 'LayoutOrder', padding: { scale: 0, offset: 12 }, wraps: false, horizontalFlex: 'None', verticalFlex: 'None', itemLineAlignment: 'Automatic' };
@@ -628,25 +628,25 @@ test('原生列表使用实际间距和双轴对齐，子项可由列表排布�
     nodes[0].properties.LayoutControllers = [{ className: 'UIListLayout', instancePath: path }];
     nodes.push({ className: 'UIListLayout', instancePath: path, properties: { FillDirection: 'Horizontal', HorizontalAlignment: 'Left', VerticalAlignment: 'Center', SortOrder: 'LayoutOrder', Padding: { scale: 0, offset: 12 }, Wraps: false, HorizontalFlex: 'None', VerticalFlex: 'None', ItemLineAlignment: 'Automatic' } });
   });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[2].properties.Padding.offset = 13; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /Padding/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /Padding/);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[2].properties.Padding.offset = 12; });
   root.layoutController.horizontalFlex = 'Fill';
   child.sizeWriters.horizontal = 'LAYOUT';
   for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => { nodes[2].properties.HorizontalFlex = 'Fill'; });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   child.sizeWriters.horizontal = 'UDIM2';
-  assert.throws(() => verifyVisual(fixture, 'V5'), /Flex 控制主轴/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /Flex 控制主轴/);
   root.layoutController.horizontalFlex = 'None';
   for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => { nodes[2].properties.HorizontalFlex = 'None'; });
   root.layoutController.itemLineAlignment = 'Stretch';
   for (const which of ['edit', 'runtime']) updateScreenCapture(fixture, which, (nodes) => { nodes[2].properties.ItemLineAlignment = 'Stretch'; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /Stretch 控制交叉轴/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /Stretch 控制交叉轴/);
 });
 
 test('UIFlexItem 必须在实际子节点上回读并声明主轴尺寸控制', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   const root = fixture.layout.nodes[0];
   const child = fixture.layout.nodes[1];
   root.layoutController = { instancePath: [...root.instancePath, 'List'], className: 'UIListLayout', fillDirection: 'Horizontal', horizontalAlignment: 'Left', verticalAlignment: 'Center', sortOrder: 'LayoutOrder', padding: { scale: 0, offset: 12 }, wraps: false, horizontalFlex: 'None', verticalFlex: 'None', itemLineAlignment: 'Automatic' };
@@ -661,16 +661,16 @@ test('UIFlexItem 必须在实际子节点上回读并声明主轴尺寸控制', 
     nodes.push({ className: 'UIListLayout', instancePath: listPath, properties: { FillDirection: 'Horizontal', HorizontalAlignment: 'Left', VerticalAlignment: 'Center', SortOrder: 'LayoutOrder', Padding: { scale: 0, offset: 12 }, Wraps: false, HorizontalFlex: 'None', VerticalFlex: 'None', ItemLineAlignment: 'Automatic' } });
     nodes.push({ className: 'UIFlexItem', instancePath: flexPath, properties: { FlexMode: 'Grow', GrowRatio: 1, ShrinkRatio: 1, ItemLineAlignment: 'Automatic' } });
   });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   child.sizeWriters.horizontal = 'UDIM2';
-  assert.throws(() => verifyVisual(fixture, 'V5'), /Flex 控制主轴/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /Flex 控制主轴/);
   child.sizeWriters.horizontal = 'LAYOUT';
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[3].properties.FlexMode = 'Fill'; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /UIFlexItem FlexMode/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /UIFlexItem FlexMode/);
 });
 
 test('兄弟参照可用绑定正式脚本的共享布局，运行结果必须满足实际双轴关系', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V5', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V3', layer: true });
   const root = fixture.layout.nodes[0];
   const child = fixture.layout.nodes[1];
   const sibling = structuredClone(child);
@@ -688,16 +688,16 @@ test('兄弟参照可用绑定正式脚本的共享布局，运行结果必须�
     const properties = { ...structuredClone(first.properties), AbsolutePosition: { x: 60, y: 50 }, AbsoluteSize: { x: 40, y: 10 } };
     nodes.push({ instancePath: which === 'edit' ? sibling.instancePath : runtimeSibling, className: sibling.className, properties });
   });
-  assert.equal(verifyVisual(fixture, 'V5').scope, 'record-consistency');
+  assert.equal(verifyVisual(fixture, 'V3').scope, 'record-consistency');
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.AbsolutePosition.x += 1; });
-  assert.throws(() => verifyVisual(fixture, 'V5'), /双轴关系/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /双轴关系/);
   updateScreenCapture(fixture, 'runtime', (nodes) => { nodes[1].properties.AbsolutePosition.x -= 1; });
   child.sharedSourceRef = fixture.snapshotRef;
-  assert.throws(() => verifyVisual(fixture, 'V5'), /共享定位脚本/);
+  assert.throws(() => verifyVisual(fixture, 'V3'), /共享定位脚本/);
 });
 
 test('独立 Frame 的父级必须绑定真实外部容器和原生回读', (t) => {
-  const fixture = createRobloxVisualFixture(t, { stage: 'V4', layer: true });
+  const fixture = createRobloxVisualFixture(t, { stage: 'V2', layer: true });
   const parentPath = ['game', 'StarterGui', 'Overlay'];
   const path = [...parentPath, 'Frame'];
   const screen = { xScale: 0.5, xOffset: 0, yScale: 0.5, yOffset: 0 };

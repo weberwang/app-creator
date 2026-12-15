@@ -1,3 +1,4 @@
+import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,7 +23,7 @@ async function reviewFixture(t, stage, stack = 'cocos') {
   if (stage === 'V2') {
     // 先通过正式阶段推进冻结 V1，确保反例命中可见文案限制。
     await prepareFormalVisualFixture({ repo, workPath });
-    await advanceVisual({ repo, workItem: workPath, to: 'V2' });
+    await approvePlan(repo, workPath);
     return { repo, workItemPath: workPath, work: await readWork(repo, workPath) };
   }
   const work = await readWork(repo, workPath);

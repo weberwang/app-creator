@@ -41,12 +41,15 @@ function element(tag) {
 
 /** 只模拟工具边界和子卡挂载，阶段、标签、返回确认与宿主分流都由实际脚本处理。 */
 async function mount({ reviews = [], recheckNotice, previous = [], entry, orca = false, respond } = {}) {
-  const nodes = new Map(), calls = [], history = [], opened = [];
+  const nodes = new Map(), calls = [], history = [], opened = [], draftIds = [];
   /** 每个控件在多次重绘中使用同一个节点。 */
   const get = (id) => nodes.get(id) ?? nodes.set(id, element(id)).get(id);
   const window = { workshopOrcaNative: orca,
     mountWorkshopHistory: () => ({ open: (...args) => history.push(args) }),
-    mountWorkshopInlineReview: () => ({ open: (data) => opened.push(data) }) };
+    mountWorkshopInlineReview: () => ({
+      /** 跨刷新只核对草稿身份，不以旧会话 ID 恢复字段。 */
+      open(data, id) { opened.push(data); draftIds.push(id); },
+    }) };
   const context = createContext({ window, document: { getElementById: get, createElement: element } });
   for (const file of ['workshop-stage-overview.html', 'app-workshop.html']) {
     const source = await readFile(new URL(file, assets), 'utf8');
@@ -63,26 +66,28 @@ async function mount({ reviews = [], recheckNotice, previous = [], entry, orca =
   }
   context.mountProjectWorkshop({ callTool, projectPath: 'D:/项目', snapshot });
   await settle();
-  return { calls, opened, history, card: get('workshop-preview-content'),
+  return { calls, opened, draftIds, history, card: get('workshop-preview-content'),
     summary: get('workshop-stage-summary'), status: get('workshop-preview-status') };
 }
 
 test('重新审阅保留历史入口，不自动打开旧会话，点击才以原记录和当前校验值打开卡内审阅', async () => {
   const entry = { ...record, stageId, id: 'old-session', decision: 'PENDING', openable: true };
-  const { card, summary, calls, opened, history } = await mount({ entry,
+  const { card, summary, calls, opened, draftIds, history } = await mount({ entry,
     reviews: [{ ...record, decision: 'PENDING', recheck, summary: '旧稿', feedback: '旧意见' }], respond: () => ({ html: '原卡' }) });
   assert.match(summary.textContent, /需重新确认.*立项依据已变更/);
   assert.doesNotMatch(summary.textContent, /旧稿|旧意见/);
   assert.equal(card.textContent, '');
   assert.equal(card.button('打开审阅卡'), undefined);
   summary.button('回看记录').click();
-  assert.deepEqual(history, [['original', '@project']]);
+  assert.deepEqual(history.map(([id, owner, origin]) => [id, owner, origin.label]), [['original', '@project', '返回阶段详情']]);
+  assert.equal(history[0][2].button, summary.button('回看记录'));
   assert.equal(calls.length, 1);
   summary.button('重新审阅').click();
   await settle();
   assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_inline_review', projectPath: 'D:/项目', editorId: 'editor',
     workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
   assert.deepEqual(opened, [{ html: '原卡' }]);
+  assert.deepEqual(draftIds, [record.id]);
 });
 
 test('返回阶段先告知影响，可取消，Orca 确认后才透传校验值，等待期间不能重复打开', async () => {

@@ -1,6 +1,6 @@
 # Node.js 最终集成证据
 
-服务端直接使用公共 `INTEGRATION` 工作项与 `feature` / `final` 用途；无页面、场景或 V1–V5 阶段。早期功能集成不要求最终材料。最终集成提前冻结模块与行为范围，实施时记录真实结果，再由公共状态机检查并完成工作项。
+服务端集成使用公共 `INTEGRATION` 工作项与 `feature` / `final` 用途。来源标准 `MODULE` 执行 V1–V4，集成工作项自身不重复模块阶段。早期功能集成不要求最终材料。最终集成提前冻结模块与行为范围，实施时记录真实结果，再由公共状态机检查并完成工作项。
 
 所有引用均为项目相对 POSIX 路径和文件内容的 SHA-256：`{"path":"实际文件","sha256":"小写摘要"}`。下方 `REF` 仅为说明，不能作为真实证据。来源工作项、实施包、清单、交付文件和运行记录必须是实际文件；控制器能验证文件与关联关系，不能证明执行者没有伪造记录。
 
@@ -22,7 +22,7 @@
 
 `cases` 非空，每项包含唯一的 `caseId` 与非空 `objectIds`，所有 ID 必须指向上述模块，并覆盖全部模块。范围必须在执行前冻结；最终结果不能删除对象、缩小对象集合或更改行为覆盖。范围、来源、实施包、清单及文件变化后须重新核对和执行受影响回归。
 
-范围同时必填公共[系统覆盖最终映射](../../app-creator-workflow/references/system-module-coverage.md#最终集成的系统覆盖闭环)的 `systemCoverageMappings`，逐份来源包将当前需求、完整模块集合及实际消费者关联到 `caseId/unitId/command`。命令必须属于本次实施单元及 `systemCoverage` 的验收声明；启动前严格检查来源的覆盖、计划摘要与执行快照。存在生产总范围时收齐全部批次来源，独立批次用 `productionSources`；其他必要独立模块用 `systemSources`，不依赖视觉对象或 V5。
+范围同时必填公共[系统覆盖最终映射](../../app-creator-workflow/references/system-module-coverage.md#最终集成的系统覆盖闭环)的 `systemCoverageMappings`，逐份来源包将当前需求、完整模块集合及实际消费者关联到 `caseId/unitId/command`。命令必须属于本次实施单元及 `systemCoverage` 的验收声明；启动前严格检查来源的覆盖、计划摘要与执行快照。存在生产总范围时收齐全部批次来源，独立批次用 `productionSources`；其他必要独立模块用 `systemSources`，无需声明视觉对象或额外的视觉阶段证据。
 
 ## 执行结果
 

@@ -16,13 +16,13 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#冻结合同)。
 
-## V3 到 V5 传递
+## V2 到 V3 传递
 
-1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#v3-到-v5-传递)。
+1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#v2-到-v3-传递)。
 
-3. **V5**：正式场景按 V3/V4 已冻结的 `object_fit="nine-slice"` 与 `nine_slice` 实现，一个节点只引用一张皮肤纹理。源图实际尺寸不符、参数未冻结、目标过小均阻断，不能临时手填新的切片值。初始位置仍直接来自 V3，偏移默认空。
-4. **V5**：在正式场景按同一合同创建 Phaser NineSlice 对象。内部尺寸变化用 `setSize`，局部对象保持 scale=1；不能用整图 `setDisplaySize` 拉伸角边。设计空间到设备的整体变换仍走共享视口入口。resize/wake 重放同一合同，不另写底板尺寸补丁。
+3. **V3**：正式场景按 V2 已冻结的 `object_fit="nine-slice"` 与 `nine_slice` 实现，一个节点只引用一张皮肤纹理。源图实际尺寸不符、参数未冻结、目标过小均阻断，不能临时手填新的切片值。初始位置仍直接来自 V2，偏移默认空。
+4. **V3**：在正式场景按同一合同创建 Phaser NineSlice 对象。内部尺寸变化用 `setSize`，局部对象保持 scale=1；不能用整图 `setDisplaySize` 拉伸角边。设计空间到设备的整体变换仍走共享视口入口。resize/wake 重放同一合同，不另写底板尺寸补丁。
 
 原生 NineSlice 依赖 WebGL，含九宫格资源的正式场景需使用 WebGL；项目构建缺少 NineSlice 或 WebGL 时报告实际能力缺口，不能静默改成普通图片拉伸。依据 [Phaser NineSlice API](https://docs.phaser.io/api-documentation/class/gameobjects-nineslice/) 和 [创建器能力说明](https://docs.phaser.io/api-documentation/class/gameobjects-gameobjectcreator#nineslice)，项目实际锁定的 Phaser 4 版本仍需具备对应能力。
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#v3-到-v5-传递)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#v2-到-v3-传递)。

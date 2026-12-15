@@ -15,7 +15,7 @@
 - 按 [D09 模块私有实体归属](workflow.md#module-entity-ownership)对照同一工作项上次登记的定义，逐项核对新增、变更、保留和移交。`dataLayer.records` 包含本轮新增或变更的模块定义和仍适用的原定义。只引用的外部依赖不重复登记。若原 ID 在新方案中消失，先核实是否遗漏或已按下文完成删除影响确认。
 - 若没有需登记或保留的本地定义，按 [D16 模块空清单判定](#empty-module-records)核对理由、共享依赖和审阅历史。
 
-审阅只覆盖 `dataLayer.records`。实体名称使用 `name`，缺省时显示 `id`。同级实体用横向标签切换，属性表展示各属性的名称、类型和含义。V2 在[多状态草图审阅](../../app-workflow-control/references/version-visual-gate.md#v2-生成并确认模块稿)中确认同一对象的可见状态。
+审阅只覆盖 `dataLayer.records`。实体名称使用 `name`，缺省时显示 `id`。同级实体用横向标签切换，属性表展示各属性的名称、类型和含义。V2 在[多状态草图审阅](../../app-workflow-control/references/version-visual-gate.md#v2-设计与生产)中确认同一对象的可见状态。
 
 <a id="module-entity-completeness"></a>
 

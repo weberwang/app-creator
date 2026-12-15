@@ -45,7 +45,7 @@ async function createRoundFixture(t, route) {
     generation, expectedAsset,
     contract: { production_method: "image-generation", image_generation_required: true, delivery_kind: "raster-image" },
     metadata: { mime_type: "image/png", file: runtime, alpha: true },
-    options: { checkFiles: true, projectRoot: root, stage: "V4" },
+    options: { checkFiles: true, projectRoot: root, stage: "V3" },
   };
   return { prepared, args };
 }
@@ -60,7 +60,12 @@ test("正式透明产物校验要求采用决定，并检查用户查看的双�
     for (const validate of validators) assert.match(validate(args).join("\n"), /轮次尚未人工采用/);
     // 本测试的消息引用只模拟记录链，不代表实际人工验收。
     await decideTransparencyRound({ round: prepared.round, decision: "adopt", userRef: "chat:fixture-adopt" });
-    for (const validate of validators) assert.deepEqual(validate(args), []);
+    for (const validate of validators) {
+      assert.deepEqual(validate(args), []);
+      // 独立抠图已采用不等于本轮正式组合获准，V4 仍只能使用用户审阅结论。
+      const final = { ...args, options: { ...args.options, stage: "V4" } };
+      assert.match(validate(final).join("\n"), /视觉验收/);
+    }
     await writeFile(prepared.dark, "changed");
     for (const validate of validators) assert.match(validate(args).join("\n"), /双底预览已变化/);
   }

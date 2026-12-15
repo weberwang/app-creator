@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "1.0",
+  "scopeId": "islands-v1",
+  "projectId": "islands",
+  "stack": "phaser",
+  "objects": [
+    {"objectId": "shore", "workItemType": "SCENE", "targetIds": ["dock", "boat"]},
+    {"objectId": "reef", "workItemType": "SCENE", "targetIds": ["reef-board"]}
+  ],
+  "states": [
+    {"stateId": "on-shore", "objectId": "shore", "description": "港口显示当前关卡和返航进度"},
+    {"stateId": "diving", "objectId": "reef", "description": "礁石区加载本关采集点"}
+  ],
+  "steps": [
+    {
+      "stepId": "dock", "objectIds": ["shore"], "stateIds": ["on-shore"], "caseId": "island-run",
+      "precondition": "已选关或已返航", "action": "查看任务牌", "expectedResult": "本关任务和已采集数量正确"
+    },
+    {
+      "stepId": "collect", "objectIds": ["reef"], "stateIds": ["diving"], "caseId": "island-run",
+      "precondition": "进入礁石区", "action": "采集本关目标", "expectedResult": "计数更新且可返航"
+    }
+  ],
+  "transitions": [
+    {"transitionId": "depart", "fromStateId": "on-shore", "toStateId": "diving", "trigger": "出航", "expectedResult": "加载相同关卡的采集点", "caseId": "island-run"},
+    {"transitionId": "return", "fromStateId": "diving", "toStateId": "on-shore", "trigger": "返航", "expectedResult": "保留采集进度", "caseId": "island-run"}
+  ],
+  "paths": [{"pathId": "round-trip", "stepIds": ["dock", "collect", "dock"], "caseId": "island-run"}],
+  "batches": [
+    {
+      "batchId": "shore-first", "objectIds": ["shore"], "stepIds": ["dock"], "transitionIds": [],
+      "levelContent": {"kind": "first", "mode": "configured", "caseId": "island-run", "levelIds": ["L01"]}
+    },
+    {
+      "batchId": "reef-first", "objectIds": ["reef"], "stepIds": ["collect"], "transitionIds": [],
+      "levelContent": {
+        "kind": "first", "mode": "configured", "caseId": "island-run", "levelIds": ["L01"],
+        "editor": {"kind": "existing", "reason": "复用已有地图工具导出可校验的采集点表"}
+      }
+    },
+    {
+      "batchId": "islands-more", "objectIds": ["shore", "reef"], "stepIds": ["dock", "collect"],
+      "transitionIds": ["depart", "return"], "pathIds": ["round-trip"], "dependsOn": ["shore-first", "reef-first"],
+      "levelContent": {"kind": "content", "mode": "configured", "caseId": "island-run", "levelIds": ["L02", "L03"]}
+    }
+  ]
+}

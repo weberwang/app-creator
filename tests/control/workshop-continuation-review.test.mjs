@@ -52,6 +52,9 @@ async function reviewBatches(t) {
   async function moduleCard(reviewId) {
     const { item } = await createModuleDiagramFixture(repo, 'proposal/' + reviewId);
     const work = await readWork(repo, workPath);
+    work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'proposal/plan.json', { purpose: '模块方案' }));
+    item.artifacts.push(work.visual.modulePlanRef);
+    await putJson(repo, workPath, work);
     const manifestPath = await putJson(repo, 'proposal/' + reviewId + '.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan', reviewId,
       title: '模块方案', mode: 'all', items: [item],

@@ -89,7 +89,7 @@ export function sameRef(repo, left, right, label = '文件引用') {
 }
 
 /** 检查项目、工作项和实施包身份，防止复用其他任务材料。 */
-export function workIdentity(doc, work, { visualStage = work.visual?.stage, implementation = true } = {}) {
+export function workIdentity(doc, work, { visualStage = work.visual?.stage === 'V4' ? 'V3' : work.visual?.stage, implementation = true } = {}) {
   object(doc, 'Roblox 证据');
   for (const [key, expected] of Object.entries({ workItemId: work.workItemId, projectId: work.projectId, stack: 'roblox', workItemType: work.workItemType })) {
     if (typeof expected !== 'string' || !expected || doc[key] !== expected) throw new WorkflowError(`Roblox 证据 ${key} 未绑定当前工作项`);

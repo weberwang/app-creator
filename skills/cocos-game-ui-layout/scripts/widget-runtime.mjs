@@ -337,7 +337,7 @@ function validateWidget(node, plan, snapshot, label, active, errors) {
     errors.push(`${label}.layout_execution.widget 缺少可映射的 Widget 目标或九点对齐计划`);
     return { enabled: activeWidget, sizeAxes: new Set() };
   }
-  // V3 已确认双轴意图的正式节点必须验证实际几何；原始快照字段缺失由外层报错。
+  // LAYOUT 已确认双轴意图的正式节点必须验证实际几何；原始快照字段缺失由外层报错。
   if (active && isRecord(node.axis_alignment)) validateWidgetGeometry(planWidget, snapshot.layout_bounds, snapshot.reference_bounds, label, errors);
   if (!isId(planWidget.target_id) || !isId(widget.target_id)) errors.push(`${label}.widget.target_id 必须是非空节点 ID`);
   if (!isId(planWidget.align_mode) || !isId(widget.align_mode)) errors.push(`${label}.widget.align_mode 必须是非空模式`);
@@ -446,7 +446,7 @@ function validateSnapshot(node, snapshot, label, parentSnapshot, nodesById, cent
     if (uiLayout.widget_fallback !== "non-unit-transform" || (plan.position_driver !== "SHARED" && !restoresShared)) {
       errors.push(`${label}.ui_layout.widget_fallback 只能为 SHARED 定位或恢复 SHARED 的 non-unit-transform`);
     } else if (nodeMatrixValid && referenceMatrixValid && isIdentityMatrix(snapshot.node_to_layout) && isIdentityMatrix(snapshot.reference_to_layout)) {
-      // V3 的回退只是待核实计划，两条真实路径均单位时必须回到原生 Widget。
+      // LAYOUT 的回退只是待核实计划，两条真实路径均单位时必须回到原生 Widget。
       errors.push(`${label} Widget 回退未被实际变换矩阵证实，单位路径必须使用原生 Widget`);
     }
   }

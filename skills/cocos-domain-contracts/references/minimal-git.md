@@ -37,13 +37,13 @@ Creator `assets/` 中的正式资源与对应 `.meta` 是一组工程源文件�
 !/.workflow-control/work-items/WI-1.json
 !/.workflow-control/evidence/WI-1/execution-state.json
 !/.workflow-control/evidence/WI-1/units/result-1.json
-!/.workflow-control/evidence/WI-1/attachments/V4/run-1/test.log
+!/.workflow-control/evidence/WI-1/attachments/V2/run-1/test.log
 !/.workflow-control/user-resolutions/WI-1-ledger.json
 !/.workflow-control/user-resolutions/WI-1-receipt.json
 !/evidence/WI-1/reviews/V2/candidate-1/review.html
 !/evidence/WI-1/reviews/V2/candidate-1/layout.png
-!/evidence/WI-1/validation/V4/run-1/screenshot.png
-!/output/candidates/WI-1/V3/candidate-1/frame.png
+!/evidence/WI-1/validation/V2/run-1/screenshot.png
+!/output/candidates/WI-1/V2/candidate-1/frame.png
 !/docs/confirmed/scenes/battle/layout-target/v1/layout.png
 # 工作流必要文件结束
 ```

@@ -5,7 +5,7 @@ import { response } from '../../skills/app-workflow-control/scripts/runtime/resp
 test('工作流进度覆盖视觉阶段、阻断、返工和完成状态', () => {
   const work = { stageId: 'scene-production', globalState: 'REVIEW', stack: 'unity', workItemType: 'SCENE', visual: { stage: 'V1' } };
   assert.equal(response({ status: 'PASS', work }).metadata.progress, '进度 5/V1·审查中');
-  for (const stage of ['V2', 'V3', 'V4', 'V5']) {
+  for (const stage of ['V2', 'V3', 'V4', 'V4']) {
     assert.equal(response({ status: 'PASS', work: { ...work, visual: { stage } } }).metadata.progress, `进度 5/${stage}·审查中`);
   }
   assert.equal(response({ status: 'BLOCKED', work }).metadata.progress, '进度 5/V1·阻断');

@@ -23,7 +23,7 @@ async function importInstalled(skills, path) {
 
 for (const stack of STACKS) {
   test(`${stack} 独立安装的模板与真实校验器保留相对布局硬门`, async (t) => {
-    const roblox = stack === 'roblox' ? createRobloxVisualFixture(t, { stage: 'V3', layer: true }) : null;
+    const roblox = stack === 'roblox' ? createRobloxVisualFixture(t, { stage: 'V2', layer: true }) : null;
     const project = roblox?.repo ?? mkdtempSync(join(tmpdir(), `relative-layout-installed-${stack}-`));
     // 只回收本用例创建的独占临时目录，安装不会修改用户项目或全局技能。
     if (!roblox) t.after(() => rmSync(project, { recursive: true, force: true }));
@@ -47,10 +47,10 @@ for (const stack of STACKS) {
 
     if (roblox) {
       const { validateRobloxVisual } = await importInstalled(skills, 'roblox-domain-contracts/scripts/validate-visual.mjs');
-      assert.doesNotThrow(() => validateRobloxVisual(project, roblox.work, { stage: 'V3', envelope: roblox.envelope }));
+      assert.doesNotThrow(() => validateRobloxVisual(project, roblox.work, { stage: 'V2', envelope: roblox.envelope }));
       delete roblox.layout.nodes[1].anchorPoint;
       roblox.saveVisual();
-      assert.throws(() => validateRobloxVisual(project, roblox.work, { stage: 'V3', envelope: roblox.envelope }), /anchorPoint|原点|锚点/i);
+      assert.throws(() => validateRobloxVisual(project, roblox.work, { stage: 'V2', envelope: roblox.envelope }), /anchorPoint|原点|锚点/i);
       return;
     }
 
