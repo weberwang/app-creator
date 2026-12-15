@@ -13,7 +13,7 @@ Codex 提供 `read_workshop` 时，查询名传给 `query`，其他参数平铺�
 
 - 控制器是[研发阶段与平台接入](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据的权威。PROJECT 承担立项、需求与基础基线，MODULE 承担功能，INTEGRATION 的 `feature` 对应跨模块集成、`final` 对应整体验收。阶段 8 复用 RELEASE 工作项，实际上线须单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。
-- `status/check` 只读，阻断时 `check` 返回非零；`run` 只推进允许的控制状态，停在 REVIEW 或 IMPLEMENTING 时，按已有授权继续实际工作。失败先修复并重验，上游目标或范围失效才用 `RETURN`，带真实原因和影响范围。
+- `status/check` 只读，阻断时 `check` 返回非零。`run` 按 `next` 交接审阅。`RETURN` 记录原因和范围，按[恢复步骤](references/task-details.md#返工和中断恢复)用 `reassess` 补门，上游换版用 `rebind-upstream` 重验。
 - 可见对象按[视觉门禁](references/version-visual-gate.md)选择 SCENE、PAGE 或 DISPLAY_LAYER 路线。阶段 5 按[工坊卡片](references/stage5-review-cards.md)绑定本轮图源送审。实际显示由用户人工确认，分别报告[结构、工程和人工视觉结论](../app-creator-workflow/references/verification.md#三类验收结论)。
 
 ## 工作项和文件
@@ -29,8 +29,8 @@ Codex 提供 `read_workshop` 时，查询名传给 `query`，其他参数平铺�
 - [阶段 3](references/game-project-stages.md#stage-3-technical-plan-review) 多条路线可行时由用户逐项选择，再用 `stage3_review` 确认技术方案与模块规划，游戏附固定模板版本。
 - 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
 - 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。
-- 已登记 PROJECT 的正式页面、场景及显示层在初始化前按[生产范围](../app-domain-toolkit/references/incremental-production.md)确定本版全部必要对象和行为，传入 `--production-scope` 及 `--production-batch`。最终集成沿用同一范围，不传批次。Node.js 无视觉模块沿用服务端冻结交付清单。
-- 阶段 4、6、7 人工审阅正式工程、集成批次或整体验收候选时，按[工坊审阅卡片](references/stage5-review-cards.md)用 `show_app_workshop`（`review: "workflow_evidence_review"`）分组展示证据，统一确认后读取整卡决定，按阶段验证和放行。
+- 已登记 PROJECT 的正式模块在同版阶段 4 完成后送审 V1。可见对象初始化前确定[生产范围](../app-domain-toolkit/references/incremental-production.md)，传入 `--production-scope` 和 `--production-batch`。最终集成仅传总范围。Node.js 沿用冻结交付清单。
+- 各阶段已送审批次均须当前决定有效且通过。阶段 4、6、7 用[工坊审阅卡片](references/stage5-review-cards.md)的 `review: "workflow_evidence_review"` 分组展示工程证据，读取整卡决定后验收。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
 - Codex 工坊可按阶段查看结果、在卡内编辑保存或按[审阅重置规范](references/workshop-stage-reset.md)在总览重置指定审阅。阶段回退先预览范围，仅将勾选并核实的文件移入恢复目录。推进成功后可清理无引用的失效决定、作废的控制器快照和已登记的过期临时稿，保留审阅历史、工程文件和在用材料。
 - 已明确归属的文件按[工作项文件版本恢复](references/work-item-changes.md)记录版本或撤回指定改动。先冻结文件、预览冲突，再处理选定文件和中断恢复。
@@ -39,4 +39,4 @@ Codex 提供 `read_workshop` 时，查询名传给 `query`，其他参数平铺�
 
 ## CLI
 
-执行前查[控制器命令速查](references/task-details.md#控制器命令速查)。先用 `status` 核对工作项、活跃批次和证据，再按当前状态选择命令。`plan`、`record`、`unit-check` 不执行验收。发布默认仅准备，实际发布需独立授权。
+先用 `status` 核对工作项、批次和证据，再查[控制器命令速查](references/task-details.md#控制器命令速查)。`plan`、`record`、`unit-check` 不执行验收。发布默认仅准备。

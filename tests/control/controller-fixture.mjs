@@ -140,9 +140,8 @@ export async function confirmDisplayPlanFixture(repo, work) {
   return { planPath, reviewPath };
 }
 
-/** 为隔离项目建立经真实控制器完成的全局视觉来源和本轮模块方案。 */
-export async function prepareFormalVisualFixture({ repo, workPath }) {
-  let target = await readWork(repo, workPath);
+/** 生成含人工确认记录和冻结身份的合成全局方向，供独立模块和从零项目共用。 */
+export async function prepareGlobalVisualFixture(repo, target) {
   const prefix = `fixtures/${target.workItemId}`;
   if (!target.globalVisualBaselineRef) {
     const checks = await createQualityChecks(repo, `${prefix}/quality`);
@@ -163,7 +162,14 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
     target.globalVisualBaselineRef = await frozenReview(repo, baselinePath);
     if (['flutter', 'expo'].includes(target.stack) && target.workItemType !== 'SCENE') attachFigmaBaselineFixture(repo, target);
   }
-  const baselineRef = target.globalVisualBaselineRef;
+  return target.globalVisualBaselineRef;
+}
+
+/** 为隔离项目建立经真实控制器完成的全局视觉来源和本轮模块方案。 */
+export async function prepareFormalVisualFixture({ repo, workPath }) {
+  const target = await readWork(repo, workPath);
+  const prefix = `fixtures/${target.workItemId}`;
+  const baselineRef = await prepareGlobalVisualFixture(repo, target);
   const foundationResult = await initializeWork({ repo, args: { id: `foundation-${target.workItemId}`, stack: target.stack, type: 'FOUNDATION', objective: '建立基础工程及全局视觉', 'project-id': target.projectId } });
   const foundationPath = foundationResult.metadata.workItemPath;
   let foundation = await readWork(repo, foundationPath);

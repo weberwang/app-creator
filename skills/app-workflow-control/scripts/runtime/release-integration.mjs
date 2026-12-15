@@ -41,12 +41,12 @@ export function bindReleaseIntegration(repo, work, source) {
 /** 在执行与发布前复验冻结版本和最终集成全部状态、来源及执行证据。 */
 export function assertReleaseIntegration(repo, work, inspectSource) {
   if (work.workItemType !== 'RELEASE' || work.releaseIntent !== 'publish') return;
-  if (!work.finalIntegrationRef && !registeredProjects(repo, work).length) return;
+  if (!work.finalIntegrationRef && !work.returnRecord?.previousFinalIntegrationRef && !registeredProjects(repo, work).length) return;
   const ref = work.finalIntegrationRef;
-  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('实际发布缺少已冻结的最终集成');
+  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('实际发布缺少已冻结的最终集成，请先用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   const { relative, item } = finalItem(repo, work, ref.path);
   if (createHash('sha256').update(readFileSync(repoPath(repo, relative).absolute)).digest('hex') !== ref.sha256) {
-    throw new WorkflowError('最终集成工作项版本已变化，请重新绑定并验收');
+    throw new WorkflowError('最终集成工作项版本已变化，请重新绑定并验收。使用 rebind-upstream 核对新版本', 'UPSTREAM_CHANGED');
   }
   if (typeof inspectSource !== 'function') throw new WorkflowError('发布缺少最终集成复验能力');
   const result = inspectSource(repo, bindWorkSource(item, relative));

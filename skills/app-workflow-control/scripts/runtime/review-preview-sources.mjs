@@ -1,4 +1,5 @@
 import { WorkflowError } from './io.mjs';
+import { drawioSources } from './drawio-preview.mjs';
 import { digest, HASH, readReferenced } from './stage5-review-records.mjs';
 
 // 引擎自定义格式及材质依赖由作者在附件上明确标记，检查报告不作为模型源。
@@ -6,12 +7,11 @@ const MODEL_FILE = /\.(?:fbx|obj|mtl|glb|gltf|blend|dae|usd[acz]?|abc|3ds|max|ma
 
 /** 只绑定同一条目的导出来源。正式 GLB 本身已是可交互预览，无需再次绑定自己。 */
 function sourceFiles(kind, item) {
-  const files = item.artifacts ?? [];
   if (kind === 'module-plan' && item.id === 'module-design-diagram') {
-    return files.filter((ref) => /\.drawio$/iu.test(ref?.path));
+    return drawioSources(item);
   }
   if (kind !== 'asset-review' || !item.model) return [];
-  return files.filter((ref) => ref?.sha256 !== item.model.sha256 &&
+  return (item.artifacts ?? []).filter((ref) => ref?.sha256 !== item.model.sha256 &&
     (ref?.role === 'model-source' || MODEL_FILE.test(ref?.path)));
 }
 

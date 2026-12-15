@@ -188,7 +188,8 @@ function attachBreakdown(fixture, work) {
   const decisionRef = fixture.write(`${root}-${generation}.json`, {
     ...identity, ...slot, workItemPath, decision: 'APPROVED', userMessageRef: `codex-panel:${generation}`,
   });
-  fixture.write(`${root}.json`, { ...slot, decisionRef });
+  // 合成槽也必须声明活动批次，不能只凭历史决定文件通过建模前的审阅门。
+  fixture.write(`${root}.json`, { ...slot, reviewStage: stage, reviewKind: kind, reviewId, decisionRef });
   return decisionRef;
 }
 

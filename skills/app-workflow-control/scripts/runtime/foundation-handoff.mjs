@@ -8,12 +8,16 @@ export function isStandardFoundation(work) {
 
 /** 阶段 5 需要独立的业务目标和设计路线，由当前执行者按已确认范围选择，控制器不猜测或代建空模块。 */
 function startModule(work) {
+  const scope = (work.gameProjectRef || work.productProjectRef) && work.stack !== 'nodejs'
+    ? '正式可见对象先核对 --production-scope 对应的生产总范围、--production-batch 当前批次及其依赖，按同一批次恢复或创建，存在依赖时同时提供 --production-dependencies。'
+    : '';
   const target = GAME_STACKS.includes(work.stack)
     ? '游戏用 SCENE，按 GDD 和试玩结论设计首版完整局内循环，沿用已选 --design-route。'
     : work.stack === 'nodejs'
       ? '服务端按首条业务路径建立非视觉 MODULE。'
       : '按首条核心业务路径选择 PAGE、DISPLAY_LAYER 或非视觉 MODULE。';
   return '在已授权的项目范围内，本轮自动进入阶段 5（scene-production），无需再问是否继续。'
+    + scope
     + '先核对同项目、同技术栈、同一方案下的工作项，已有对应模块就从实际进度续作，已完成的范围不重复创建。'
     + '缺少对应工作项时用 init 沿用 --project-id 和 --stack，按真实模块确定 --id、--objective 和 --type。'
     + target + '直接开展模块深度设计，可见对象从 V1 开始，推进至首个适用审阅或实际阻断。用户明确限定只做基础工程时到此结束。';

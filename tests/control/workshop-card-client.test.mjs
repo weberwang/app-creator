@@ -4,7 +4,7 @@ import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
 /** 构造可选择附件的最小宿主，直接执行正式共享客户端。 */
-async function client(extra = [], { cardStatus = false } = {}) {
+async function client(extra = [], { cardStatus = false, setTimeout } = {}) {
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
   const listeners = new Map();
   let selectedTabs = [];
@@ -49,6 +49,7 @@ async function client(extra = [], { cardStatus = false } = {}) {
   const document = { body: root, createElement: element, querySelector() { return statusSlot; }, querySelectorAll() { return selectedTabs; },
     addEventListener(name, handler) { listeners.set(name, handler); } };
   const window = {
+    setTimeout,
     parent: { postMessage(message) { messages.push(message); } },
     MutationObserver: class { constructor(callback) { observer = callback; } observe() {} },
     btoa(value) { return Buffer.from(value, 'binary').toString('base64'); },
@@ -173,7 +174,7 @@ test('宿主超时不重发消息，结算回执丢失只重试同一凭据', as
       if (params.name === 'begin_workshop_continuation_delivery') {
         return { structuredContent: { canSend: true, deliveryId: 'same-ticket' } };
       }
-      assert.equal(params.name, 'finish_workshop_continuation_delivery');
+      assert.equal(params.name, timedOut || !receipts.length ? 'finish_workshop_continuation_delivery' : 'reconcile_workshop_continuation_delivery');
       receipts.push(params.arguments);
       if (receipts.length === 1) throw new Error('结算回执丢失');
       return { structuredContent: { status: timedOut ? 'delivery-unknown' : 'waiting' } };
@@ -184,6 +185,113 @@ test('宿主超时不重发消息，结算回执丢失只重试同一凭据', as
     assert.equal(receipts[0].deliveryId, 'same-ticket');
     assert.equal(receipts[0].result, timedOut ? 'unknown' : 'sent');
     assert.equal(result.error, timedOut ? '宿主超时' : undefined);
+  }
+});
+
+test('宿主答复迟到时使用原发送凭据恢复未知状态，只有明确拒绝才允许重试', async () => {
+  for (const isError of [true, false]) {
+    let delay;
+    const { api } = await client([], { setTimeout(callback) { delay = callback; } });
+    const receipts = [];
+    let messages = 0;
+    /** 模拟原消息仍在等待，宿主在登记未知之后才返回确定结果。 */
+    async function raw(method, params) {
+      if (method === 'ui/message') {
+        messages += 1;
+        delay();
+        return { isError };
+      }
+      if (params.name === 'begin_workshop_continuation_delivery') {
+        return { structuredContent: { canSend: true, deliveryId: 'provided-by-host' } };
+      }
+      receipts.push([params.name, params.arguments.deliveryId, params.arguments.result]);
+      return { structuredContent: { status: isError ? 'registered' : 'waiting' } };
+    }
+    const response = await api.deliver(raw, { target: { requestId: 'one' }, message: { content: [] } });
+    assert.equal(messages, 1);
+    assert.deepEqual(receipts, [
+      ['finish_workshop_continuation_delivery', 'provided-by-host', 'unknown'],
+      ['reconcile_workshop_continuation_delivery', 'provided-by-host', isError ? 'failed' : 'sent'],
+    ]);
+    assert.equal(response.state.status, isError ? 'registered' : 'waiting');
+    assert.equal(response.state.deliveryId, undefined);
+  }
+});
+
+/** 执行各卡片实际的 RPC 计时和删除逻辑，用可控时钟模拟 30 秒后宿主才应答。 */
+async function timedOutCard(file) {
+  const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
+  const source = await readFile(new URL('workshop-card-client.js', assets), 'utf8');
+  const html = await readFile(new URL(file + '.html', assets), 'utf8');
+  const request = html.match(/function rawRequest\(method, params, onTimeout\) \{[\s\S]*?\n\s+\}\);\r?\n\s*\}/u)?.[0];
+  assert.ok(request, file);
+  const events = new Map();
+  const clock = new Map();
+  const pending = new Map();
+  const messages = [];
+  const receipts = [];
+  /** 自动推进原有宿主超时，延后的保留时限由用例决定是否触发。 */
+  function send(message) {
+    messages.push(message);
+    clock.get(10000)();
+    clock.get(30000)();
+  }
+  const window = {
+    parent: { postMessage: send },
+    addEventListener(name, callback) { events.set(name, callback); },
+    setTimeout(callback, ms) { clock.set(ms, callback); return ms; },
+    clearTimeout(id) { clock.delete(id); },
+  };
+  const context = createContext({ window, document: {}, send, sequence: 0, nextId: 0, pending, pendingCalls: pending });
+  runInContext(source + '\n' + request, context);
+  /** 除宿主消息外只模拟账本读写，避免接触真实聊天。 */
+  async function host(method, params, onTimeout) {
+    if (method === 'ui/message') return context.rawRequest(method, params, onTimeout);
+    if (params.name === 'begin_workshop_continuation_delivery') return { structuredContent: { canSend: true, deliveryId: 'ticket' } };
+    if (params.name === 'reconcile_workshop_continuation_delivery') receipts.push(params.arguments);
+    else assert.equal(params.arguments.result, 'unknown');
+    return { structuredContent: { status: 'delivery-unknown' } };
+  }
+  const result = await window.workshopCardClient.deliver(host, { target: { requestId: 'one' }, message: { content: [] } });
+  assert.equal(result.state.status, 'delivery-unknown');
+  assert.equal(pending.size, 0);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].params.deliveryId, undefined);
+  /** 正式事件必须来自原父窗口，并带同一个请求编号。 */
+  function reply(value, source = window.parent) {
+    return events.get('message')({ source, data: { jsonrpc: '2.0', id: messages[0].id, ...value } });
+  }
+  return { reply, receipts, clock, events, messages };
+}
+
+test('各卡真实 RPC 超时后仅接收原父窗口匹配的迟到结果，重复和伪造回执无效', async () => {
+  for (const file of ['entity-review-panel', 'stage1-concept-review', 'stage4-style-review', 'stage5-review',
+    'v2-sketch-review', 'v3-review', 'v4-frame-animation']) {
+    const { reply, receipts, clock, messages } = await timedOutCard(file);
+    await reply({ result: { isError: true } }, {});
+    await reply({ id: 98, result: { isError: true } });
+    await reply({ error: { message: '超时' } });
+    await reply({ result: { isError: 'false' } });
+    assert.equal(receipts.length, 0);
+    const isError = file === 'stage5-review';
+    await reply({ result: { isError } });
+    await reply({ result: { isError: !isError } });
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].deliveryId, 'ticket');
+    assert.equal(receipts[0].result, isError ? 'failed' : 'sent');
+    assert.equal(clock.has(300000), false);
+    assert.equal(messages.length, 1);
+  }
+});
+
+test('关闭原窗口和保留期限届满后释放待核实凭据', async () => {
+  for (const unload of [true, false]) {
+    const { reply, receipts, clock, events } = await timedOutCard('entity-review-panel');
+    if (unload) events.get('pagehide')();
+    else clock.get(300000)();
+    await reply({ result: { isError: true } });
+    assert.equal(receipts.length, 0);
+    assert.equal(clock.has(300000), false);
   }
 });
 

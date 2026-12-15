@@ -1,8 +1,8 @@
 import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
-import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount } from './game-project.mjs';
+import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectBinding } from './game-project.mjs';
 import { assertProductProjectReady, assertProjectReady } from './product-stage-gates.mjs';
 import { assertReleaseIntegration } from './release-integration.mjs';
-import { assertEngineeringReviews } from './engineering-review-gate.mjs';
+import { assertEngineeringReviews, assertStageReviews } from './engineering-review-gate.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 import { existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -35,6 +35,7 @@ import { validateProductionBatchEvidence } from './production-coverage.mjs';
 import { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 import { inspectExecution } from './execution-state.mjs';
 import { assertFoundationDesignPack } from './module-stages.mjs';
+import { assertFoundationVisual } from './foundation-visual.mjs';
 import { assertFrozenFoundationData, foundationDataPaths } from './foundation-data.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { validateFlutterAssetReview } from './flutter-design-contract.mjs';
@@ -538,10 +539,15 @@ export function assertTransitionInputs(repo, work, to, inspectFunctionSource) {
     throw new WorkflowError('产品项目须通过 advance_workshop_project_review 推进');
   }
   // 前置批次可先规划；实际进入生产后必须持续绑定已完成的冻结来源。
-  if (['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'COMPLETE'].includes(to)) {
+  if (['IMPLEMENTING', 'VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING', 'COMPLETE'].includes(to)) {
     assertProjectReady(repo, work, verifyFoundation);
     assertReleaseIntegration(repo, work, inspectFunctionSource);
     assertProductionDependencies(repo, work, inspectProductionDependencySource);
+  } else if (work.workItemType !== 'PROJECT' && to !== 'BLOCKED') {
+    // 早期允许准备草案，但不能对已过期的立项或最终集成给出继续推进指引。
+    assertGameProjectBinding(repo, work);
+    assertProductProjectReady(repo, work);
+    assertReleaseIntegration(repo, work, inspectFunctionSource);
   }
   requireOneOf(to, Object.keys(TRANSITIONS).concat(['RETURN']), '目标全局状态');
   assertNoOpenGrilling(repo, work);
@@ -560,6 +566,7 @@ export function assertTransitionInputs(repo, work, to, inspectFunctionSource) {
 /** 已完成基础工程仍须保有有效的执行记录与通过证据。 */
 export function verifyFoundation(repo, work) {
   assertProductProjectReady(repo, work);
+  assertFoundationVisual(repo, work, { validateGlobalBaseline });
   const { pack } = inspectExecution(repo, work, { requireComplete: true });
   assertFoundationDesignPack(repo, work, pack);
   assertReadyToPass(repo, work);
@@ -724,6 +731,7 @@ function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
 export function assertFinalCompletion(repo, work, { historical = false } = {}) {
   if (isDesignProposal(work)) {
     if (work.visual.stage !== 'V2') throw new WorkflowError('仅设计提案只允许在 V2 完成，不代表工程或 V5 通过');
+    assertStageReviews(repo, work, 'V2');
     assertGates(work, ['F0', 'F1']);
     validateGlobalBaseline(repo, work, { required: true });
     assertVisualReview(repo, work, 'V2');

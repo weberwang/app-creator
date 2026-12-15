@@ -6,9 +6,11 @@ import { GAME_STACKS, GATES, STACKS, TRANSITIONS, VISUAL_STAGES } from './runtim
 import { repoPath, WorkflowError } from './runtime/io.mjs';
 import { loadProfile, requireOneOf, requireText } from './runtime/validation.mjs';
 import { advanceVisual, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, refreshFunctionBaseline, response, transitionWork } from './runtime/workflow.mjs';
-import { prepareWorkRecords, recordWorkResult } from './runtime/records.mjs';
+import { prepareWorkRecords, reassessWork, recordWorkResult } from './runtime/records.mjs';
 import { reuseVisualReviews } from './runtime/visual-reuse.mjs';
 import { workflowMode } from './runtime/task-policy.mjs';
+import { transitionGates, visualHandoff } from './runtime/workflow-steps.mjs';
+import { rebindUpstream } from './runtime/upstream-rebinding.mjs';
 import { advanceGameStage, gameArchitectureTemplate } from './runtime/game-project.mjs';
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 
@@ -20,6 +22,8 @@ const OPTIONS = Object.freeze({
   transition: ['repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
   'visual-stage': ['repo', 'work-item', 'to'], 'unit-check': ['repo', 'work-item', 'result'],
   plan: ['repo', 'work-item', 'spec'], record: ['repo', 'work-item', 'unit', 'report'],
+  reassess: ['repo', 'work-item', 'spec'],
+  'rebind-upstream': ['repo', 'work-item', 'reason', 'final-integration', 'production-scope', 'production-batch', 'production-dependencies'],
   'reuse-visual': ['repo', 'work-item', 'source-work-item', 'impact', 'reason', 'target-ids'],
   'refresh-function-baseline': ['repo', 'work-item', 'spec'],
   'check-action': ['repo', 'work-item', 'action-id', 'effect', 'target'],
@@ -58,6 +62,18 @@ export async function main(argv = process.argv.slice(2)) {
   if (command === 'plan') {
     requireText(args.spec, '--spec');
     return output(await prepareWorkRecords({ repo, workItem: args['work-item'], planPath: args.spec }), true);
+  }
+  if (command === 'reassess') {
+    requireText(args.spec, '--spec');
+    return output(await reassessWork({ repo, workItem: args['work-item'], specPath: args.spec }), true);
+  }
+  if (command === 'rebind-upstream') {
+    for (const key of ['final-integration', 'production-scope', 'production-batch', 'production-dependencies']) {
+      if (args[key] !== undefined) requireText(args[key], '--' + key);
+    }
+    return output(await rebindUpstream({ repo, workItem: args['work-item'], reason: args.reason,
+      finalIntegration: args['final-integration'], scopePath: args['production-scope'], batchId: args['production-batch'],
+      dependenciesPath: args['production-dependencies'] }), true);
   }
   if (command === 'record') {
     requireText(args.unit, '--unit');
@@ -116,23 +132,33 @@ async function runSafe({ repo, workItem }) {
   if (['IMPLEMENTING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING'].includes(work.globalState)) {
     const checked = inspect({ repo, workItem });
     if (checked.status === 'BLOCKED') return checked;
-    return response({ status: 'STOPPED', work, next: ['由已获授权的执行者完成当前单元；涉及发布时核对精确批准，控制器不执行实际动作'], metadata: { reason: 'AUTOMATIC_EXECUTION_DISABLED' } });
+    const next = work.globalState === 'IMPLEMENTING' ? ['由已获授权的执行者完成当前单元，控制器不执行实际动作'] : checked.next;
+    return response({ status: 'STOPPED', work, next, metadata: { reason: 'AUTOMATIC_EXECUTION_DISABLED' } });
   }
   let changed = false;
-  for (const [state, gate, target] of [['INTAKE', 'F0', 'BASELINE'], ['BASELINE', 'F1', 'PROPOSAL'], ['PROPOSAL', 'F2', 'REVIEW']]) {
+  for (const [state, target] of [['INTAKE', 'BASELINE'], ['BASELINE', 'PROPOSAL'], ['PROPOSAL', 'REVIEW']]) {
     if (work.globalState !== state) continue;
-    if (work.gateStatus[gate] !== 'PASS') {
-      return response({ status: 'BLOCKED', work, changed, blocking: [`${gate} 尚未 PASS`], next: [`完成 ${gate} 后显式提交范围结论`] });
+    if (visualHandoff(work)) break;
+    const gate = transitionGates(target).find((id) => work.gateStatus[id] !== 'PASS');
+    if (gate) {
+      const checked = inspect({ repo, workItem });
+      if (checked.status === 'BLOCKED') return { ...checked, changed };
+      return response({ status: 'BLOCKED', work, changed, blocking: [`${gate} 尚未 PASS`], next: [`用 reassess --spec 或 plan --spec 提交 ${gate} 的复核结论`] });
     }
     const result = await transitionWork({ repo, workItem, to: target, args: {} });
     changed ||= result.changed;
     work = loadWork(repo, workItem);
   }
+  if (visualHandoff(work)) {
+    // 设计决定和相邻视觉阶段不由 run 自动代办，保留与 status 相同的下一步。
+    const checked = inspect({ repo, workItem });
+    return { ...checked, changed, status: checked.status === 'BLOCKED' ? 'BLOCKED' : 'STOPPED' };
+  }
   if (work.globalState === 'REVIEW') {
     // 标准模式可停下来准备实施包，但两种模式都必须先报告已有阻断。
     const checked = inspect({ repo, workItem, check: workflowMode(work) === 'light' });
     if (checked.status === 'BLOCKED') return { ...checked, changed };
-    return response({ status: 'STOPPED', work, changed, next: ['冻结 Implementation Package，再显式 transition 到 IMPLEMENTING'], metadata: { reason: 'EXPLICIT_IMPLEMENTATION_REQUIRED' } });
+    return { ...checked, status: 'STOPPED', changed, metadata: { ...checked.metadata, reason: 'EXPLICIT_IMPLEMENTATION_REQUIRED' } };
   }
   const result = inspect({ repo, workItem, check: false });
   result.changed = changed;

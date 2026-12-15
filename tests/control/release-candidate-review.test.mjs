@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assertEngineeringReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
-import { frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 test('平台候选卡绑定当前导出、构建证据和同项目工作项', async (t) => {
@@ -27,7 +29,7 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
     else process.env.WORKSHOP_CONTINUATION_STATE_DIR = priorState;
     await rm(repo, { recursive: true, force: true });
   });
-  const workItemPath = (await initializeWork({ repo, args: { id: 'release', type: 'RELEASE', stack: 'unity', objective: '平台准备' } })).metadata.workItemPath;
+  const workItemPath = (await initializeWork({ repo, args: { id: 'release', type: 'RELEASE', stack: 'flutter', objective: '平台准备' } })).metadata.workItemPath;
   const call = (name, args = {}) => callAppWorkshopTool(name, { projectPath: repo, workItemPath, ...args });
   const platformId = 'youtube-playables';
   const current = async () => (await call('read_app_workshop_stage', { stageId: 'release' })).platformRelease.platforms.find(({ id }) => id === platformId);
@@ -53,7 +55,7 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   assert.match(message, /检查平台 SDK/u);
   assert.doesNotMatch(message, /\.workflow-control|projectPath|\.json/u);
   await assert.rejects(access(join(repo, '.workflow-control', 'workshop-continuations', 'inputs')), { code: 'ENOENT' });
-  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId });
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId: randomUUID() });
   assert.deepEqual(claim.payload, { platformId, requestId: sdk.requestId });
   const priorReview = { workItemPath, requestId, claimId: claim.claimId };
   const showPreparationResult = async () => attachWorkshopContinuationReceipt(repo, 'show_app_workshop', context, priorReview,
@@ -66,9 +68,10 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', preparation.continuationReceipt)).status, 'opened');
   state = await current();
   const pending = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'export', mode: 'debug' });
-  const work = { ...await readWork(repo, workItemPath), globalState: 'VALIDATING' };
+  const work = { ...await readWork(repo, workItemPath), globalState: 'PROPOSAL' };
+  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
   await putJson(repo, workItemPath, work);
-  const manifestPath = 'review/candidate.json';
+  let manifestPath = 'review/candidate.json';
   const output = await frozenReview(repo, 'dist/candidate.zip');
   const evidence = await frozenReview(repo, 'build.txt');
   const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '8', kind: 'release-candidate',
@@ -76,28 +79,52 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
     items: [{ id: 'candidate', title: '构建候选', artifacts: [output, evidence] }] };
   const save = () => putJson(repo, manifestPath, manifest);
   const show = () => callStage5ReviewTool(repo, 'show_workflow_evidence_review', { workItemPath, manifestPath });
-  await save();
-  await assert.rejects(show(), /已完成导出/u);
-  await call('record_platform_release_action', { platformId, requestId: pending.requestId, status: 'completed',
-    path: 'dist/candidate.zip', evidencePath: 'build.txt' });
-  manifest.items[0].artifacts = [output];
-  await save();
-  await assert.rejects(show(), /工程证据/u);
-  manifest.items[0].artifacts = [output, evidence];
+  // 在真实发布准备的验证态送审，卡片决定不能由已通过的本地检查替代。
+  await runEngineeringStage({ repo, workPath: workItemPath }, 'release', { beforePassed: async () => {
+    await save();
+    await assert.rejects(show(), /已完成导出/u);
+    await call('record_platform_release_action', { platformId, requestId: pending.requestId, status: 'completed',
+      path: 'dist/candidate.zip', evidencePath: 'build.txt' });
+    manifest.items[0].artifacts = [output];
+    await save();
+    await assert.rejects(show(), /工程证据/u);
+    manifest.items[0].artifacts = [output, evidence];
+    await save();
+    const first = await show();
+    await callStage5ReviewTool(repo, 'submit_stage5_review', { token: first.token, decision: 'REJECTED', feedback: '请修订候选' });
+    await assert.rejects(transitionWork({ repo, workItem: workItemPath, to: 'PASSED', args: {} }), /平台候选.*已退回/u);
+    assert.equal(loadWork(repo, workItemPath).globalState, 'VALIDATING');
+    manifest.items[0].title = '修订后的构建候选';
+    await save();
+    const card = await show();
+    assert.equal(card.kind, 'release-candidate');
+    const overview = await call('read_app_workshop_stage', { stageId: 'release' });
+    assert.equal(overview.reviews.find(({ title }) => title === '平台候选')?.decision, 'PENDING');
+    await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+    const selected = (await call('read_app_workshop_stage', { stageId: 'release' })).reviews.find(({ title }) => title === '平台候选');
+    assert.equal(selected.resettable, true);
+    const preview = await call('preview_app_workshop_review_reset', { reviewId: selected.id, reason: '复核导出候选' });
+    await call('apply_app_workshop_review_reset', { token: preview.token });
+    const reset = await show();
+    assert.equal(reset.decision, 'PENDING');
+    assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)), /重置后须重新确认/u);
+    assert.deepEqual(await current(), overview.platformRelease.platforms.find(({ id }) => id === platformId));
+    await callStage5ReviewTool(repo, 'submit_stage5_review', { token: reset.token, decision: 'APPROVED' });
+  } });
+  // 另一张独立的待审卡即使与已批准批次使用相同产物，也必须单独核准。
+  manifestPath = 'review/extra.json';
+  manifest.reviewId = 'extra';
+  manifest.title = '补充核验构建候选';
   await save();
   const card = await show();
-  assert.equal(card.kind, 'release-candidate');
-  const overview = await call('read_app_workshop_stage', { stageId: 'release' });
-  assert.equal(overview.reviews.find(({ title }) => title === '平台候选')?.decision, 'PENDING');
+  const extra = await call('read_app_workshop_stage', { stageId: 'release' });
+  assert.equal(extra.reviews.find(({ batchId }) => batchId === 'extra')?.decision, 'PENDING');
+  await assert.rejects(transitionWork({ repo, workItem: workItemPath, to: 'COMPLETE', args: {} }), /待用户确认/u);
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
-  const selected = (await call('read_app_workshop_stage', { stageId: 'release' })).reviews.find(({ title }) => title === '平台候选');
-  assert.equal(selected.resettable, true);
-  const preview = await call('preview_app_workshop_review_reset', { reviewId: selected.id, reason: '复核导出候选' });
-  await call('apply_app_workshop_review_reset', { token: preview.token });
-  assert.equal((await show()).decision, 'PENDING');
-  assert.deepEqual(await current(), overview.platformRelease.platforms.find(({ id }) => id === platformId));
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)));
   await writeFile(join(repo, 'dist/candidate.zip'), Buffer.from('504b03040100', 'hex'));
   await assert.rejects(show(), /失效/u);
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)), /失效/u);
   assert.equal((await call('read_app_workshop_stage', { stageId: 'release' })).reviews.length, 0);
   assert.equal((await readFile(join(repo, 'build.txt'), 'utf8')), '构建证据');
 });

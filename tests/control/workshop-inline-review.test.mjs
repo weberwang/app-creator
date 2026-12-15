@@ -28,7 +28,15 @@ async function createInlineView(rawRequest) {
     return node;
   }
   const root = { hidden: false, after(node) { this.next = node; } };
-  const window = { addEventListener(name, callback) { events.set(name, callback); }, setTimeout(callback) { queueMicrotask(callback); } };
+  const window = {
+    addEventListener(name, callback) { events.set(name, callback); },
+    /** 自动推进短暂重连；发送超时使用可取消的真实计时，避免即时答复被误判为延迟。 */
+    setTimeout(callback, delay) {
+      if (delay < 10000) return queueMicrotask(callback);
+      return setTimeout(callback, delay).unref();
+    },
+    clearTimeout,
+  };
   const document = { createElement: element };
   const context = createContext({ window, document, URL });
   runInContext(clientScript, context);
@@ -258,6 +266,8 @@ test('子卡从提交到发送期间返回工坊，父卡完成唯一一次通�
   }
   const client = child.workshopCardClient;
   await client.request(raw, 'ui/initialize', {});
+  await assert.rejects(client.request(raw, 'tools/call', { name: 'reconcile_workshop_continuation_delivery',
+    arguments: { ...target, result: 'failed', deliveryId: 'fake' } }), /由工坊统一发送/);
   await client.request(raw, 'tools/call', { name: 'submit_stage5_review', arguments: {} });
   await client.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
   assert.deepEqual(calls, ['submit_stage5_review', 'begin_workshop_continuation_delivery', 'ui/message', 'finish_workshop_continuation_delivery']);

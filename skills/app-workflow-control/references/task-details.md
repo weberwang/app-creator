@@ -12,6 +12,8 @@
 | `check-global-visual-draft` | 在阶段 4 全局视觉出稿前用 `--proposal <方案路径>` 核对已确认的风格、承载方式和配色。游戏首次用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，收到 `stage4-style-source` 后按用户选择搜索关键词或依据文档推理，再带方案路径提交整套方案。有界面的非游戏 App 用 `show_app_workshop`（`review: "stage4_app_style_review"`） 审阅可选方案，按[全局视觉审阅](../references/stage4-style-review.md)处理 `stage4-palette`。收到 `stage4-online-reference`、`v2-online-reference` 或 `v2-use-local-reference` 时按[卡片按需联网](../references/visual-reference-research.md)处理。 |
 | 阶段 4 游戏图稿审阅 | 只用 `show_app_workshop`（`review: "art_review"`） 打开当前清单的局部卡。使用 `global-style-sketches` 提交三张风格草图。有角色且草图已确认时，用 `global-character-design` 提交全套角色设定。草图和角色图均可在原卡直接填写意见，按需修改并在原卡复审。[审阅清单](../references/stage5-review-cards.md#提交清单) |
 | `plan` | `--spec <计划路径>`，用 [计划模板](../templates/work-plan.json) 冻结实施包和空证据清单，收窄单元范围。 |
+| `reassess` | `--spec <复核记录路径>`，在执行前补交有理由的 F0、F1 或 F2 结论。允许在返工的新轮次中提交，工作项仍需显式解除返工。 |
+| `rebind-upstream` | `--reason <原因>`，重验同一项目、同一技术栈已重审的产品或游戏方案。发布任务更换最终集成路径时附 `--final-integration <工作项路径>`。 |
 | `record` | `--unit <单元 ID> --report <报告路径>`。按 [执行报告模板](../templates/execution-report.json) 引用冻结命令序号和实际输出；结构化采集包含退出码，普通文本日志需提供退出码。结果保留完整冻结命令。 |
 | `unit-check` | `--result <结果路径>`，核对结果和证据绑定。失败命令、占位命令或缺少真实输出均无法通过。静默命令使用 [命令采集](../scripts/capture-command.mjs) 保存真实记录。 |
 | `transition` | `--to <状态>`；`RETURN` 需 `--reason` 和 `--affected-scope`，恢复时按要求提供 `--return-resolution`。 |
@@ -21,3 +23,14 @@
 `plan`、`record`、`unit-check` 不运行验收命令。实施者根据真实工程证据完成 F3，F4 绑定实际授权。视觉的 `visual-stage`、`reuse-visual` 及对应证据查[视觉工作项](../references/version-visual-gate.md#视觉工作项字段)；功能重验查[功能依赖](../references/function-dependencies.md)。
 
 `RELEASE` 默认 `releaseIntent=prepare`，使用 [准备模板](../templates/release-preparation.json)。真实发布须显式选择 `init --release-intent publish`，并绑定 [发布结果](../templates/release-result.json)。发布准备和发布完成分别按证据报告。
+
+## 返工和中断恢复
+
+1. 用 `status` 确认工作项和唯一恢复点。工程返工用 `transition --to RETURN --reason <原因> --affected-scope <影响范围>`。游戏 PROJECT 回退用 `game-stage --return-to`，非游戏 PROJECT 用[工坊重置](workshop-stage-reset.md)。仅暂停等待用 `BLOCKED`，解除后沿用同一轮仍有效的审阅。
+2. 已冻结的上游换版时先完成上游重审。仅未冻结计划的 `INTAKE` 或 `RETURN` 工作项可执行 `rebind-upstream`，其余可返工任务先重置。旧版范围文件保留原样，变更生产范围时用新路径传 `--production-scope`，按实际批次同时提供 `--production-batch` 和适用的 `--production-dependencies`。重绑保留原工作项编号，记录前后来源，清除旧批准和质量门，重新从 F0 核对。
+3. 按真实复核结果创建独立 JSON 文件，例如 `{"gateAssessments":{"F0":{"status":"PASS","reason":"已核对变更后的接口归属和可写范围"}}}`。仅填写已评估的门，状态可为 `PASS`、`FAIL` 或 `NOT_RUN`。用 `reassess --spec <复核记录路径>` 补交。已有完整新计划时也可直接用新路径执行 `plan`。实施前已确认的阶段 4 设计卡、V1 方案或 V4 模型拆解可留在本轮审阅目录，旧执行状态及无关文件不可复用。
+4. 按 `next` 执行 `transition --to <恢复点> --return-resolution <实际解决说明>`。F3 仍需工程执行证据，F4 仍需精确授权。
+
+正式视觉流程在 V1、V2、V3 确认后用 `visual-stage` 相邻推进。出稿和推进前须保持 F0、F1 通过，撤回结论后先用 `reassess` 复核。V1 只做方案时可直接进入 V2，已启动实施时须先完成验证并进入 `PASSED`。V4 达到 `PASSED` 后进入 V5。仅设计提案确认后在 V2 关闭。
+
+发布在 `RELEASING` 暂停时，先核对原动作、批准和平台回执。只可恢复到同一 `RELEASING`，不得普通回滚、重绑或重复发布。收到回执后按原动作登记 `release-result` 并复核，结果未明时继续核实。

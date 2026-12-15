@@ -17,9 +17,11 @@ import { withWorld3DModelReuse } from './world3d-model-reuse.mjs';
 import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { createExecutionPlanSnapshot, expectedActiveBatch } from './execution-batches.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { assertWorkflowPolicy, workflowMode } from './task-policy.mjs';
-import { assertReleaseTransition } from './release-policy.mjs';
-import { assertResetReviews } from './engineering-review-gate.mjs';
+import { assertWorkflowPolicy } from './task-policy.mjs';
+import { assertReleaseTransition, releaseIdentity } from './release-policy.mjs';
+import { projectReviewRevision } from './project-review-revision.mjs';
+import { assertStageReviews } from './engineering-review-gate.mjs';
+import { assertPlanningReviews } from './planning-review-files.mjs';
 import { validateFeatureDependencies, dependencyPath } from './feature-dependencies.mjs';
 import { engineeringEvidence, assertEngineeringEvidence, unchangedFunctionSource, sameFunctionDependency, sameFunctionDependencies, sameDependencyPath } from './function-evidence.mjs';
 import { freezeDeletionBaseline } from './deletion-baseline.mjs';
@@ -40,6 +42,7 @@ import { assertProjectReady, inspectProductProject } from './product-stage-gates
 import { assertReleaseIntegration } from './release-integration.mjs';
 import { assertFrozenFoundationData, needsFoundationData, readFoundationData } from './foundation-data.mjs';
 import { foundationNext } from './foundation-handoff.mjs';
+import { assertApplicableTransition, nextTransitions, rebindInstruction, recoveryInstruction, transitionGates, visualHandoff } from './workflow-steps.mjs';
 /** 独立的设计提案沿其选稿流程，正式对象统一使用模块阶段门。 */
 function moduleStage(repo, work, options) {
   if (work.workItemType !== 'FOUNDATION' && !work.visual) return;
@@ -79,7 +82,14 @@ export function checkProtectedAction({ repo, workItem, actionId, effect, target 
   assertGates(work, ['F0', 'F1', 'F2']);
   if (!hasPreciseApproval(work)) throw new WorkflowError('受保护动作缺少与当前对象和动作一致的明确批准', 'APPROVAL_REQUIRED');
   assertGates(work, ['F4']);
-  if (effect === 'publish') assertReleaseExecutionReady(repo, work);
+  if (effect === 'publish') {
+    assertReleaseIntegration(repo, work, inspectFunctionSource);
+    assertReleaseExecutionReady(repo, work);
+    // 平台已返回结果时只允许核对回执，不能把恢复状态当成再次执行的许可。
+    if (readJson(repo, work.evidenceRef.path, '证据清单').items.some((item) => item.category === 'release-result')) {
+      throw new WorkflowError('已有发布结果，请核实原回执，不得重复发布', 'ACTION_NOT_READY');
+    }
+  }
   return response({ status: 'PASS', work, changed: false, metadata: { actionId, effect, target } });
 }
 
@@ -88,13 +98,13 @@ export function checkVisualDraft({ repo, workItem }) {
   const work = loadWork(repo, workItem);
   if (work.visual?.stage !== 'V2' || !['PROPOSAL', 'REVIEW'].includes(work.globalState)) throw new WorkflowError('当前工作项未处于可出稿的 V2 阶段');
   assertNoOpenGrilling(repo, work);
+  assertGates(work, transitionGates('PROPOSAL'));
   moduleStage(repo, work, { draftingV2: true });
   return response({ status: 'PASS', work });
 }
 
 /** 批准等待期间准备证据仍可能失效，实际发布前重新核对工程门及全部已完成单元。 */
 function assertReleaseExecutionReady(repo, work) {
-  assertReleaseIntegration(repo, work, inspectFunctionSource);
   assertReadyToPass(repo, work);
   inspectExecution(repo, work, { requireComplete: true });
 }
@@ -126,7 +136,11 @@ export function inspectProductionDependencyHistory(repo, source, sourcePath) {
 
 /** 按用途收集诊断，常规检查始终包含当前功能基线。 */
 function inspectWorkCore(repo, work, options) {
-  if (isGameProject(work)) return inspectGameProject(repo, work);
+  if (isGameProject(work)) {
+    const result = inspectGameProject(repo, work);
+    if (work.globalState === 'BLOCKED') result.next = [recoveryInstruction(work)];
+    return result;
+  }
   if (work.workItemType === 'PROJECT') {
     // 产品工作项以审阅决定完结，不能套用工程实施包和单元执行门。
     const { staleStageIds, completedStageIds } = inspectProductProject(repo, work);
@@ -138,7 +152,7 @@ function inspectWorkCore(repo, work, options) {
       'global-baseline': '展示并确认以当前 PRD 为依据的技术方案',
     }[work.stageId];
     return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, completedStageIds,
-      next: blocking.length ? [] : [step], activeBatch: null };
+      next: work.globalState === 'BLOCKED' ? [recoveryInstruction(work)] : blocking.length ? [] : [step], activeBatch: null };
   }
   return withWorld3DModelReuse(() => {
     if (options.historical && isWorld3D(work)) return withWorld3DFileSnapshots(repo, work, { historical: true, stages: ['V1', 'V4', 'V5'] }, () => inspectWorkCoreInContext(repo, work, options));
@@ -148,12 +162,24 @@ function inspectWorkCore(repo, work, options) {
 
 /** 在适用的来源版本中运行原有只读诊断，不更改最终工作项。 */
 function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, historical = false }) {
-  const blocked = work.globalState === 'BLOCKED' ? work.blockedRecord : null;
+  const returning = work.globalState === 'RETURN';
+  const blocked = returning ? work.returnRecord : work.globalState === 'BLOCKED' ? work.blockedRecord : null;
   const blocking = blocked ? [blocked.reason] : [];
-  const next = blocked ? [`解除阻断后提供 --return-resolution 并恢复 ${blocked.returnState}`] : [];
+  const next = blocked ? [recoveryInstruction(work)] : [];
+  const visualStep = visualHandoff(work);
+  if (returning) {
+    try { assertGates(work, transitionGates(blocked.returnState)); }
+    catch (error) { blocking.push(error.message); }
+  }
   let activeBatch = null;
   try {
     assertTransitionInputs(repo, work, work.globalState, inspectFunctionSource);
+    // 诊断与真正的推进都必须读回已送审的决定，不能在退回后继续指引实施。
+    if (['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+      if (work.stageId === 'scene-production' && (work.gameProjectRef || work.productProjectRef)) assertProjectReady(repo, work, verifyFoundation);
+      if (visualStep) assertStageReviews(repo, work, work.visual.stage);
+      else assertPlanningReviews(repo, work);
+    }
     if (checkFunctionBaseline) assertFunctionBaseline(repo, work, { historical });
     if (work.globalState !== 'RETURN' && ((work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work, { historical });
     if (needsFoundationData(work)) {
@@ -163,20 +189,28 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
     }
   } catch (error) {
     blocking.push(error.message);
+    if (error.code === 'UPSTREAM_CHANGED') {
+      return { status: 'BLOCKED', blocking, next: [rebindInstruction(work)], activeBatch: null };
+    }
   }
-  if (work.globalState === 'INTAKE' && work.gateStatus.F0 !== 'PASS') next.push('完成范围与操作边界调查并提交 F0 事实');
-  else if (work.globalState === 'BASELINE' && work.gateStatus.F1 !== 'PASS') next.push('完成项目基线与验收边界并通过 F1');
-  else if (work.globalState === 'PROPOSAL' && work.gateStatus.F2 !== 'PASS') next.push('明确工作范围及技术实施方案并通过 F2');
-  if (work.globalState === 'REVIEW') {
-    try { assertGates(work, ['F0', 'F1', 'F2']); }
-    catch (error) { blocking.push(error.message); next.push('先补齐本次范围、验收与实施方案的质量门'); }
+  try {
+    // 复核可撤回上游结论。先核对已进入阶段的前置门，再提示当前工作。设计交接只需要 F0、F1。
+    const entered = visualStep && work.globalState === 'REVIEW' ? 'PROPOSAL' : work.globalState;
+    assertGates(work, transitionGates(entered));
+    if (work.globalState === 'INTAKE' && work.gateStatus.F0 !== 'PASS') next.push('完成范围与操作边界调查并提交 F0 事实');
+    else if (work.globalState === 'BASELINE' && work.gateStatus.F1 !== 'PASS') next.push('完成项目基线与验收边界并通过 F1');
+    else if (!visualStep && work.globalState === 'PROPOSAL' && work.gateStatus.F2 !== 'PASS') next.push('明确工作范围及技术实施方案并通过 F2');
+  } catch (error) {
+    blocking.push(error.message);
+    next.push('先用 reassess --spec 补齐本次范围、验收与实施方案的质量门');
   }
-  if (!blocking.length && !isDesignProposal(work) && ['REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState) && !work.implementationPackageRef) {
+  if (!blocking.length && !visualStep && !isDesignProposal(work) && ['REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState) && !work.implementationPackageRef) {
     next.push('冻结与当前工作项绑定的 Implementation Package');
   }
   if (!isDesignProposal(work) && work.globalState === 'REVIEW' && work.implementationPackageRef) {
     try {
-      loadPackage(repo, work);
+      const pack = loadPackage(repo, work);
+      if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, pack);
       if (work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final') validateIntegrationScope(repo, work, { inspectSource: inspectFunctionSource });
     }
     catch (error) { blocking.push(error.message); }
@@ -186,6 +220,7 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
   if (!isDesignProposal(work) && (executionStates.includes(work.globalState) || recoveringImplementation)) {
     try {
       const execution = inspectExecution(repo, work, { requireComplete: work.globalState !== 'IMPLEMENTING' && !recoveringImplementation, historical });
+      if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, execution.pack);
       activeBatch = execution.activeBatch;
       if (strict && work.globalState === 'IMPLEMENTING' && activeBatch.length) {
         blocking.push(`执行批次尚未全部完成：${activeBatch.join(', ')}`);
@@ -202,13 +237,10 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
     try { validateFinalIntegration(repo, work, inspectFunctionSource); }
     catch (error) { blocking.push(error.message); }
   }
-  const target = TRANSITIONS[work.globalState] ?? [];
-  const safeNext = target.filter((state) => !['IMPLEMENTING', 'RELEASING', 'RETURN', 'BLOCKED'].includes(state) &&
-    !(work.globalState === 'IMPLEMENTING' && activeBatch?.length && state === 'VALIDATING'));
   if (strict) {
     const requiredByState = { INTAKE: ['F0'], BASELINE: ['F1'], PROPOSAL: ['F2'] };
-    for (const gate of requiredByState[work.globalState] ?? []) if (work.gateStatus[gate] !== 'PASS') blocking.push(`${gate} 尚未 PASS`);
-    if (!isDesignProposal(work) && work.globalState === 'REVIEW' && !work.implementationPackageRef) blocking.push('尚未冻结 Implementation Package');
+    if (!visualStep) for (const gate of requiredByState[work.globalState] ?? []) if (work.gateStatus[gate] !== 'PASS') blocking.push(`${gate} 尚未 PASS`);
+    if (!visualStep && !isDesignProposal(work) && work.globalState === 'REVIEW' && !work.implementationPackageRef) blocking.push('尚未冻结 Implementation Package');
     if (work.globalState === 'RELEASE_APPROVAL_REQUIRED') {
       if (!hasPreciseApproval(work)) blocking.push('当前发布动作尚未获得精确用户批准');
       else if (work.gateStatus.F4 !== 'PASS') blocking.push('F4 尚未 PASS，不能进入 RELEASING');
@@ -218,13 +250,22 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
       try { assertFinalCompletion(repo, work); } catch (error) { blocking.push(error.message); }
     }
   }
-  // 标准基础工程按专用交接步骤关闭，不把通用集成和发布分支列为下一步。
-  if (!blocking.length && !next.length) {
-    const handoff = foundationNext(work);
-    if (handoff) next.push(handoff);
-    else next.push(...safeNext.map((state) => `可按门禁显式迁移到 ${state}`));
+  // 发布批准和平台回执各有独立依据，通用迁移表不能表示仍须核实哪些材料。
+  if (!blocking.length && work.globalState === 'RELEASE_APPROVAL_REQUIRED') {
+    next.push(hasPreciseApproval(work) && work.gateStatus.F4 === 'PASS'
+      ? '复核当前批准和工程依据后执行 transition --to RELEASING'
+      : '先取得当前动作和目标的精确用户批准，核对 F4 后再进入发布');
   }
-  if (!blocking.length && work.globalState === 'REVIEW') next.push('工作流在生产实现前停止；显式迁移到 IMPLEMENTING 并生成新证据目录');
+  if (!blocking.length && work.globalState === 'RELEASING') {
+    next.push('核对原动作及其平台回执，登记 release-result，经 check 复核后再执行 transition --to COMPLETE，不得重复发布。');
+  }
+  if (!blocking.length && !next.length) {
+    // 基础工程按专用交接步骤关闭，避免把通用集成分支列为下一步。
+    const handoff = visualStep ?? foundationNext(work);
+    if (handoff) next.push(handoff);
+    else next.push(...nextTransitions(work, activeBatch).map((state) => `可按门禁显式迁移到 ${state}`));
+  }
+  if (!blocking.length && !visualStep && work.globalState === 'REVIEW' && work.implementationPackageRef) next.push('显式迁移到 IMPLEMENTING 并生成新证据目录');
   return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, next: [...new Set(next)], activeBatch };
 }
 
@@ -284,7 +325,7 @@ export async function transitionWork(args) {
 /** 在工作项锁内执行一次状态迁移，恢复锁保护下的证据状态。 */
 async function transitionWorkLocked({ repo, workItem, to, args }) {
   const work = loadWork(repo, workItem);
-  const proposalCompletion = isDesignProposal(work) && work.visual.stage === 'V2' && work.globalState === 'PROPOSAL' && to === 'COMPLETE';
+  const proposalCompletion = isDesignProposal(work) && work.visual.stage === 'V2' && ['PROPOSAL', 'REVIEW'].includes(work.globalState) && to === 'COMPLETE';
   // V1 发现共享契约变化时，可定向重开已完成的基础工程，同时保留视觉决定。
   const reopenGlobalData = work.globalState === 'COMPLETE' && to === 'RETURN' && needsFoundationData(work)
     && ['global-data', 'stage:global-data'].includes(args['affected-scope']);
@@ -298,7 +339,7 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   // RETURN/BLOCKED 是恢复控制记录，应允许登记上游失效或未决问题。
   if (to === 'RETURN') return enterReturn({ repo, workItem, work, from, args });
   if (to === 'BLOCKED') return enterBlocked({ repo, workItem, work, from, args });
-  if (to === 'IMPLEMENTING' && ['V2', 'V3'].includes(work.visual?.stage)) throw new WorkflowError('V2/V3 完成设计与拆解，正式实现从 V5 执行');
+  assertApplicableTransition(work, to);
   if (from === 'RETURN' || from === 'BLOCKED') resolveReturn(work, from, to, args);
   assertTransitionInputs(repo, work, to, inspectFunctionSource);
   try {
@@ -313,9 +354,8 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
     assertRecoverableLocalBaseline(repo, work);
   }
   if (work.workItemType === 'FOUNDATION' || (work.visual && work.visual.stage !== 'V1')) moduleStage(repo, work);
-  if (to === 'BASELINE') assertGates(work, ['F0']);
-  if (to === 'PROPOSAL') assertGates(work, ['F1']);
-  if (to === 'REVIEW') assertGates(work, ['F1', 'F2']);
+  // 暂停前可能仍在补门（如轻量任务直接从 REVIEW 起步）。原路恢复不提升状态，后续推进仍校验全部前置门。
+  if (from !== 'BLOCKED') assertGates(work, transitionGates(to));
   if (needsFoundationData(work)) {
     // 工作项锁与全局实体提交锁共用。开始实施后，以冻结的字节身份持续检查。
     if (to === 'IMPLEMENTING' && !work.globalDataRef) work.globalDataRef = readFoundationData(repo, work, { requireApproved: true }).ref;
@@ -341,8 +381,8 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   // 普通准备不执行受保护动作；发布与关闭前仍须核对精确批准与 F4。
   if (requiresProtectedActionApproval(work, to)) assertGates(work, ['F4']);
   if (to === 'RELEASING') {
-    const priorState = recoveryState ?? from;
-    if (work.workItemType !== 'RELEASE' || priorState !== 'RELEASE_APPROVAL_REQUIRED' || !work.action?.effects?.includes('publish')) {
+    const resuming = from === 'BLOCKED' && recoveryState === 'RELEASING';
+    if (work.workItemType !== 'RELEASE' || (!resuming && from !== 'RELEASE_APPROVAL_REQUIRED') || !work.action?.effects?.includes('publish')) {
       throw new WorkflowError('RELEASING 只允许 RELEASE 工作项在批准发布阶段记录 publish 动作');
     }
     assertGates(work, ['F4']);
@@ -358,8 +398,9 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   }
   if (to === 'INTEGRATING' || to === 'RELEASE_APPROVAL_REQUIRED') {
     const resumedExactState = from === 'BLOCKED' && recoveryState === to;
-    if (!resumedExactState && from !== 'PASSED') throw new WorkflowError('完成当前工作项验证之前不可集成或发布');
-    if (resumedExactState) assertReadyToPass(repo, work);
+    const integratedRelease = from === 'INTEGRATING' && to === 'RELEASE_APPROVAL_REQUIRED';
+    if (!resumedExactState && !integratedRelease && from !== 'PASSED') throw new WorkflowError('完成当前工作项验证之前不可集成或发布');
+    if (resumedExactState || to === 'RELEASE_APPROVAL_REQUIRED') assertReadyToPass(repo, work);
   }
   if (to === 'COMPLETE') {
     // 完成前重验当前执行闭环，避免通过后证据丢失仍写入 COMPLETE。
@@ -373,14 +414,19 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   }
   let createdExecutionStatePath = null;
   if (to === 'IMPLEMENTING') {
+    assertPlanningReviews(repo, work);
     if (from === 'BLOCKED') await resumeImplementation(repo, work);
     else createdExecutionStatePath = await startImplementation(repo, work);
   }
+  // 仅原路解除暂停时延续项目的审阅轮次，真正的阶段重置仍分配新轮次。
+  const resumedReview = from === 'BLOCKED' && work.workItemType === 'PROJECT'
+    ? { reviewRevision: projectReviewRevision(work) } : {};
   work.globalState = to;
   work.revision += 1;
   work.transitionHistory ??= [];
-  work.transitionHistory.push({ from, to, reason: args.reason ?? null, revision: work.revision });
+  work.transitionHistory.push({ from, to, reason: args.reason ?? args['return-resolution'] ?? null, revision: work.revision, ...resumedReview });
   try {
+    validateWork(work, { repo });
     await atomicWriteJson(repo, workItem, work);
   } catch (error) {
     if (createdExecutionStatePath) {
@@ -393,7 +439,7 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   }
   const metadata = to === 'COMPLETE' || from === 'RETURN' || to === 'PASSED'
     ? progressCleanup(repo, workItem, work, to === 'COMPLETE' ? work.visual?.stage ?? work.stageId : undefined) : {};
-  const handoff = foundationNext(work);
+  const handoff = recoveryState === 'RELEASING' ? '核对原动作的平台回执，按实际结果登记 release-result，不得重复发布。' : foundationNext(work);
   return response({ status: 'PASS', work, changed: true, metadata, next: handoff ? [handoff] : [] });
 }
 
@@ -402,8 +448,10 @@ async function enterBlocked({ repo, workItem, work, from, args }) {
   if (from === 'RETURN' || work.returnRecord?.resolvedAt === null) throw new WorkflowError('不能用 BLOCKED 绕过尚未解决的 RETURN');
   requireText(args.reason, '--reason');
   work.blockedRecord = { reason: args.reason, returnState: from, resolvedAt: null };
+  if (from === 'RELEASING') work.blockedRecord.releaseIdentity = releaseIdentity(work);
   work.globalState = 'BLOCKED';
   work.revision += 1;
+  validateWork(work, { repo });
   await atomicWriteJson(repo, workItem, work);
   return response({ status: 'PASS', work, changed: true, metadata: { blockedFrom: from } });
 }
@@ -413,6 +461,7 @@ async function startImplementation(repo, work) {
   assertGates(work, ['F0', 'F1', 'F2']);
   // 正式跨对象回归先冻结预期范围，结果不能通过遗漏对象缩小验收。
   const pack = loadPackage(repo, work);
+  if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, pack);
   if (work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final') validateIntegrationScope(repo, work, { inspectSource: inspectFunctionSource });
   const executionPlan = createExecutionPlanSnapshot(pack, { repo });
   const statePath = `${work.evidenceRoot}/execution-state.json`;
@@ -786,18 +835,27 @@ async function advanceVisualLocked({ repo, workItem, to }) {
   const work = loadWork(repo, workItem);
   if (['BLOCKED', 'RETURN'].includes(work.globalState)) throw new WorkflowError('BLOCKED/RETURN 未解决前不能推进视觉阶段');
   if (!work.visual) throw new WorkflowError('当前工作项没有视觉阶段');
-  assertResetReviews(repo, work, work.visual.stage);
+  assertStageReviews(repo, work, work.visual.stage);
   if (isDesignProposal(work) && work.visual.stage === 'V2') throw new WorkflowError('设计提案在 V2 交付；正式实现须另建具有真实 V1 功能基线的工作项');
   requireOneOf(to, VISUAL_STAGES, '--to');
   const currentIndex = VISUAL_STAGES.indexOf(work.visual.stage);
   if (currentIndex < 0 || VISUAL_STAGES[currentIndex + 1] !== to) throw new WorkflowError(`视觉阶段必须相邻推进：${work.visual.stage} -> ${to}`);
+  // V1 可仅冻结方案。已经开始实施时必须走完执行闭环，避免换阶段直接丢弃未完成的实施包。
+  if (work.visual.stage === 'V1' && ['IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
+    throw new WorkflowError('V1 已开始实施，请先完成验证并进入 PASSED，再推进 V2');
+  }
   assertProjectReady(repo, work, verifyFoundation);
   assertNoOpenGrilling(repo, work);
   const isModule = !isDesignProposal(work);
   moduleStage(repo, work, { enteringV2: to === 'V2', confirmingV2: to === 'V3' });
+  // 从 V1 到 V3 都可能在送审后撤回质量门，须在冻结任何文件或归档前重新检查。
+  if (work.visual.stage !== 'V4') assertGates(work, transitionGates('PROPOSAL'));
   let functionBaselineRef;
   if (to === 'V2' && isModule) {
-    assertGates(work, ['F0', 'F1']);
+    if (work.globalState === 'PASSED') {
+      inspectExecution(repo, work, { requireComplete: true });
+      assertReadyToPass(repo, work);
+    }
     freezeGameGrilling(repo, work);
     functionBaselineRef = await freezeModulePlan(repo, work, fileDigest);
   }

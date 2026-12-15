@@ -7,6 +7,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { rebindUpstream } from '../../skills/app-workflow-control/scripts/runtime/upstream-rebinding.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { coverageMappings } from './integration-coverage-fixture.mjs';
 
@@ -116,9 +118,53 @@ test('Node.js 无视觉 MODULE 和最终集成通过完整状态闭环', async (
     { category: 'tests', status: 'PASS', path: resultPath },
     { category: 'tests', status: 'PASS', path: casePath },
   ]);
-  await move(repo, workPath, 'VALIDATING', 'PASSED', 'COMPLETE');
+  await move(repo, workPath, 'VALIDATING');
+  const oldTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(() => {
+    if (oldTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = oldTokens;
+  });
+  /** 组合验证全部通过时，仍须等待整体验收的每一批决定。 */
+  async function review(reviewId, title, decision) {
+    const manifestPath = 'reviews/' + reviewId + '.json';
+    put(repo, manifestPath, { schemaVersion: '1.0', workItemId: work.workItemId, stage: '7', kind: 'final-acceptance',
+      mode: 'all', reviewId, title, items: [{ id: 'result', title: '组合结果', artifacts: [identity(repo, resultPath)] }] });
+    const { token } = await callStage5ReviewTool(repo, 'show_workflow_evidence_review', { workItemPath: workPath, manifestPath });
+    await callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision, ...(decision === 'REJECTED' && { feedback: '请复核' }) });
+  }
+  await review('sum', '首次验收', 'REJECTED');
+  await assert.rejects(move(repo, workPath, 'PASSED'), /首次验收.*已退回/);
+  assert.equal(loadWork(repo, workPath).globalState, 'VALIDATING');
+  await review('sum', '修订验收', 'APPROVED');
+  await move(repo, workPath, 'PASSED');
+  await review('extra', '追加验收', 'REJECTED');
+  await assert.rejects(move(repo, workPath, 'COMPLETE'), /追加验收.*已退回/);
+  assert.equal(inspectWork(repo, loadWork(repo, workPath), { strict: true }).status, 'BLOCKED');
+  await review('extra', '追加复核', 'APPROVED');
+  await move(repo, workPath, 'COMPLETE');
   const completed = loadWork(repo, workPath);
   assert.equal(completed.globalState, 'COMPLETE');
   assert.equal(completed.visual, undefined);
   assert.equal(inspectWork(repo, completed, { strict: true }).status, 'PASS');
+  // 只核验本地发布准备记录。重绑最终集成必须回读执行证据且不能沿用上次发布批准。
+  const release = await initializeWork({ repo, args: { type: 'RELEASE', id: 'publish', stack: 'nodejs',
+    objective: '重验发布依据', 'release-intent': 'publish', 'final-integration': workPath } });
+  const workItem = release.metadata.workItemPath;
+  const previous = loadWork(repo, workItem);
+  previous.action = { actionId: 'publish', effects: ['publish'], target: 'fixture', approval: { userMessageRef: 'old' } };
+  previous.gateStatus.F4 = 'PASS';
+  put(repo, workItem, previous);
+  const input = { repo, workItem, reason: '最终集成重新验收' };
+  put(repo, workPath, { ...completed, gateStatus: { ...completed.gateStatus, F3: 'FAIL' } });
+  await assert.rejects(rebindUpstream(input), /最终集成复验未通过/);
+  assert.deepEqual(loadWork(repo, workItem), previous);
+  put(repo, workPath, { ...completed, revision: completed.revision + 1 });
+  await rebindUpstream(input);
+  const rebound = loadWork(repo, workItem);
+  assert.deepEqual(rebound.finalIntegrationRef, identity(repo, workPath));
+  assert.equal(rebound.action.approval, undefined);
+  assert.equal(rebound.gateStatus.F4, 'NOT_RUN');
+  assert.equal(rebound.globalState, 'RETURN');
+  await assert.rejects(rebindUpstream(input), /未变化/);
 });

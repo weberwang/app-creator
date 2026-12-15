@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 
+/** 工程审阅门与工坊共用此目录，存储常量独立于卡片初始化顺序。 */
+export const FOUNDATION_STYLE_REVIEW_DIRECTORY = 'stage4-style-reviews';
+
 /** 阶段一、二每个工作项各用一份活动表，正式决定仍按不可变文件独立引用。 */
 export function reviewLocation(directory, workKey, stage, kind) {
   const grouped = stage === 1 || stage === 2;

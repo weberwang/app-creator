@@ -8,6 +8,8 @@
   const activeRenderers = new Set();
   const acknowledged = new Set();
   const acknowledging = new Set();
+  // 原宿主超时后保留短期关联，不向子卡、聊天或持久存储暴露发送凭据。
+  const lateDeliveries = new Map();
   let continuation;
   let continuationRequest;
   let pendingDelivery = false;
@@ -52,6 +54,40 @@
 
   // 共用客户端先于卡片脚本加载，捕获阶段只规范化本窗口收到的结果，不重发消息。
   window.addEventListener?.('message', restoreHistoryResult, true);
+
+  /** 已确定、已撤销或离开页面时立即释放原请求和对应窗口引用。 */
+  function forgetDelivery(id) {
+    const delivery = lateDeliveries.get(id);
+    if (!delivery) return;
+    window.clearTimeout(delivery.expiry);
+    lateDeliveries.delete(id);
+  }
+
+  /** 卡片原 RPC 已超时，只认原父窗口对同一消息编号的明确接收或拒收。 */
+  async function reconcileLateDelivery(event) {
+    const message = event.data;
+    if (event.source !== window.parent || message?.jsonrpc !== '2.0' || message.method || message.error) return;
+    const delivery = lateDeliveries.get(message.id);
+    const result = message.result;
+    if (!delivery || !result || typeof result !== 'object' || Array.isArray(result)
+      || (result.isError !== undefined && typeof result.isError !== 'boolean')) return;
+    forgetDelivery(message.id);
+    const { rawRequest, target, deliveryId } = delivery;
+    const receipt = { ...target, deliveryId, result: result.isError ? 'failed' : 'sent' };
+    try {
+      await callTool(rawRequest, 'reconcile_workshop_continuation_delivery', receipt);
+    } catch {
+      // 只重试回执；若本次投递已过期，服务端拒绝旧凭据，绝不再发消息。
+      try { await callTool(rawRequest, 'reconcile_workshop_continuation_delivery', receipt); }
+      catch { return; }
+    }
+    if (continuation?.requestId === target.requestId) await poll();
+  }
+
+  window.addEventListener?.('message', reconcileLateDelivery);
+  window.addEventListener?.('pagehide', () => {
+    for (const id of lateDeliveries.keys()) forgetDelivery(id);
+  });
 
   // 沙箱外层无法读取表单。只发送操作标记，文字、附件和拖动数据始终留在当前卡片。
   let editing = false;
@@ -368,6 +404,11 @@
   /** 由持有宿主连接的窗口完成领取、发送和结算，避免子卡销毁后留下无人结算的凭据。 */
   async function deliver(rawRequest, { target, message, hasAttachments }) {
     const delivery = await callTool(rawRequest, 'begin_workshop_continuation_delivery', target);
+    if (delivery?.canSend || !['delivering', 'delivery-unknown'].includes(delivery?.status)) {
+      for (const [id, item] of lateDeliveries) {
+        if (item.target.requestId === target.requestId) forgetDelivery(id);
+      }
+    }
     if (!delivery?.canSend) {
       const sent = ['waiting', 'running', 'review-ready', 'opened', 'completed'].includes(delivery?.status);
       const error = hasAttachments ? '请求已发出，附件仍保留，请在下一次审阅时提交。'
@@ -380,22 +421,38 @@
     let result;
     let error;
     let outcome = 'unknown';
+    // 先让其他窗口看到等待状态。继续保留原宿主调用，迟到的确定答复仍归本次发送所有。
+    let uncertain = false;
+    const delayed = window.setTimeout?.(() => {
+      uncertain = true;
+      void callTool(rawRequest, 'finish_workshop_continuation_delivery', { ...target, deliveryId, result: 'unknown' })
+        .catch(() => { /* 本次原始调用结束后仍会持同一凭据结算。 */ });
+    }, 10000);
     try {
-      result = await rawRequest('ui/message', message);
+      result = await rawRequest('ui/message', message, (id) => {
+        // 只保存最少的结算信息，原消息正文和附件不进入迟到回执表。
+        const expiry = window.setTimeout(() => forgetDelivery(id), 5 * 60 * 1000);
+        lateDeliveries.set(id, { rawRequest, target, deliveryId, expiry });
+      });
       outcome = result?.isError ? 'failed' : 'sent';
       if (result?.isError) error = result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。';
     } catch (cause) {
       // 连接超时不能证明宿主未收到，只有明确拒绝才允许重新发送。
       error = cause.message || '无法核实消息是否送达。';
+    } finally {
+      window.clearTimeout?.(delayed);
     }
     const receipt = { ...target, deliveryId, result: outcome };
+    // 只有原窗口收到宿主的明确答复才能核实投递；宿主超时仍只能原样登记未知。
+    const settle = (retry) => callTool(rawRequest, (uncertain || retry) && outcome !== 'unknown'
+      ? 'reconcile_workshop_continuation_delivery' : 'finish_workshop_continuation_delivery', receipt);
     let state;
     try {
-      state = await callTool(rawRequest, 'finish_workshop_continuation_delivery', receipt);
+      state = await settle(false);
     } catch {
       // 结算允许携带原凭据幂等重试。绝不因结算失败而再次发送对话消息。
       try {
-        state = await callTool(rawRequest, 'finish_workshop_continuation_delivery', receipt);
+        state = await settle(true);
       } catch {
         state = { ...target, status: 'delivery-unknown' };
         error ||= '发送回执未能保存，请核对当前对话。';

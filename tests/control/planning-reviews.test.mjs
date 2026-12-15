@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { completeUnit, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { prepareWorkRecords, reassessWork, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
+import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
+
+/** 不提前生成实施包，先在隔离项目中完成适用的卡片送审。 */
+async function planningFixture(t, type) {
+  const { repo, workPath: workItem } = await createFixture({ type });
+  const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(async () => {
+    if (previous === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = previous;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const input = { repo, workItem };
+  /** 每次从磁盘读取已提交的版本。 */
+  const read = () => loadWork(repo, workItem);
+  /** 依照控制器实际迁移，避免手工伪造规划状态。 */
+  const move = (to) => transitionWork({ ...input, to, args: {} });
+  const specPath = await putJson(repo, 'docs/facts.json', { gateAssessments: {
+    F0: { status: 'PASS', reason: '核对本地任务范围' }, F1: { status: 'PASS', reason: '确认输入和验收要求' },
+  } });
+  await reassessWork({ ...input, specPath });
+  await move('BASELINE');
+  await move('PROPOSAL');
+  const work = read();
+  /** 各卡分别保存，历史退回文件允许保留，当前槽必须能核对。 */
+  async function show(kind, items, options = {}) {
+    const manifestPath = await putJson(repo, 'docs/' + (options.reviewId ?? kind) + '.json', {
+      schemaVersion: '1.0', stage: type === 'FOUNDATION' ? '4' : 'V1', kind, reviewId: kind,
+      workItemId: work.workItemId, title: '审阅' + kind, mode: 'all', items, ...options,
+    });
+    return callStage5ReviewTool(repo, type === 'FOUNDATION' ? 'show_art_review' : 'show_stage5_review', { workItemPath: workItem, manifestPath });
+  }
+  /** 真实生成决定文件和登记槽，决定内容仅用于合成项目。 */
+  function submit(card, decision = 'APPROVED') {
+    return callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision, ...(decision === 'REJECTED' && { feedback: '补全细节' }) });
+  }
+  /** 通过已确认引用冻结计划，再按原证据清单提交单元和工程验收。 */
+  async function complete(decisions, beforeImplementation) {
+    const executionUnits = [{ unitId: 'main', owner: 'test', paths: ['lib/main.dart'], acceptanceCommands: ['node --version'] }];
+    const systemCoverage = createSystemCoverage(repo, work, executionUnits);
+    systemCoverage.modules[0].designRefs.push(...decisions.map(({ decisionRef }) => decisionRef));
+    const planPath = await putJson(repo, 'docs/plan.json', { executionUnits, systemCoverage,
+      gateAssessments: { F2: { status: 'PASS', reason: '已按确认稿冻结任务和验收命令' } } });
+    const prepared = await prepareWorkRecords({ ...input, planPath });
+    assert.equal(prepared.status, 'PASS');
+    await assert.rejects(prepareWorkRecords({ ...input, planPath }), /拒绝覆盖/);
+    await move('REVIEW');
+    if (beforeImplementation) await beforeImplementation({ input, move });
+    await move('IMPLEMENTING');
+    const evidence = [];
+    for (const category of loadProfile(repo, work.stack).evidenceRequirements.engineering) {
+      evidence.push({ category, path: await put(repo, work.evidenceRoot + '/' + category + '.txt') });
+    }
+    const reportPath = await putJson(repo, 'docs/report.json', {
+      files: [await put(repo, 'lib/main.dart')], evidence,
+      commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: await put(repo, work.evidenceRoot + '/command.log', 'node --version\nv22') }],
+    });
+    const result = await recordWorkResult({ ...input, unitId: 'main', reportPath });
+    await completeUnit({ ...input, resultPath: result.metadata.resultPath });
+    // 合成执行者在实际单元通过后单独提交 F3，不能由计划或审阅代签。
+    const finished = read();
+    finished.gateStatus.F3 = 'PASS';
+    await putJson(repo, workItem, finished);
+    for (const to of ['VALIDATING', 'PASSED', 'COMPLETE']) await move(to);
+    assert.equal(inspect({ ...input, check: true }).status, 'PASS');
+    for (const { decisionRef } of decisions) assert.equal((await readWork(repo, decisionRef.path)).decision, 'APPROVED');
+  }
+  return { repo, workItem, work, show, submit, complete, read };
+}
+
+test('V1 方案先退回再确认可冻结计划并关闭，拒绝混入无关文件、旧执行状态或失效附件', async (t) => {
+  const { repo, work, show, submit, complete, read } = await planningFixture(t, 'MODULE');
+  const { item } = await createModuleDiagramFixture(repo, 'docs/module');
+  await submit(await show('module-plan', [item]), 'REJECTED');
+  const current = await show('module-plan', [item], { title: '已补齐的模块方案' });
+  const result = await submit(current);
+  for (const name of ['execution-state.json', 'old-result.json', 'stage5-card-reviews/foreign.json', 'stage5-card-reviews/' + 'f'.repeat(64) + '.json']) {
+    const path = await putJson(repo, work.evidenceRoot + '/' + name, { schemaVersion: '1.0' });
+    await assert.rejects(complete([result]), /拒绝复用|审阅/);
+    assert.equal(read().planningRef, null);
+    await rm(join(repo, path));
+  }
+  const original = await readFile(join(repo, item.artifacts[0].path));
+  await put(repo, item.artifacts[0].path, '已覆盖的方案');
+  await assert.rejects(complete([result]), /已变化|摘要/);
+  await put(repo, item.artifacts[0].path, original);
+  await complete([result]);
+});
+
+test('阶段 4 全局视觉、加载稿和全局数据同轮确认后可冻结计划并完成工程验收', async (t) => {
+  const { repo, show, submit, complete } = await planningFixture(t, 'FOUNDATION');
+  /** 图片只提供测试用文件身份，显示效果不在此断言。 */
+  const image = async (id) => frozenReview(repo, await put(repo, 'docs/' + id + '.png', syntheticDesignPng(id, 6, 6)));
+  const base = await submit(await show('global-visual-baseline', [{ id: 'base', title: '全局方向', image: await image('direction') }]));
+  const items = [
+    { id: 'scene-wait', title: '场景内等待', description: '接口等待层', image: await image('wait') },
+    { id: 'navigation-progress', title: '跳转进度', description: '地图加载', image: await image('progress') },
+  ];
+  const loading = await submit(await show('loading-design', items, {
+    baselineDecisionRef: base.decisionRef, recommendationReason: '地图包支持连续进度',
+    loadingIdeas: [
+      { name: '航行', source: '海图', 'scene-wait': '罗盘转动', 'navigation-progress': '航线推进' },
+      { name: '折纸', source: '信纸', 'scene-wait': '纸角翻开', 'navigation-progress': '折出纸船' },
+    ],
+  }));
+  await complete([base, loading], async ({ input, move }) => {
+    // 冻结计划后追加的设计批次也属于实施前置，不能等到工程做完才发现退回。
+    const extra = [{ id: 'extra', title: '补充方向', image: await image('extra') }];
+    const card = await show('global-visual-baseline', extra, { reviewId: 'extra' });
+    assert.equal(inspect(input).status, 'BLOCKED');
+    await assert.rejects(move('IMPLEMENTING'), /待用户确认/);
+    await submit(card, 'REJECTED');
+    await assert.rejects(move('IMPLEMENTING'), /已退回/);
+    await submit(await show('global-visual-baseline', extra, { reviewId: 'extra', title: '修订后方向' }));
+  });
+});

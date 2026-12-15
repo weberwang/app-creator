@@ -12,6 +12,7 @@ async function fixture(t, approach) {
   t.after(() => rm(context.repo, { recursive: true, force: true }));
   const work = await readWork(context.repo, context.workPath);
   work.globalState = 'PROPOSAL';
+  work.gateStatus.F0 = 'PASS';
   work.gateStatus.F1 = 'PASS';
   work.gateStatus.F2 = 'PASS';
   work.grillingRef = { path: '.workflow-control/grilling/module-design.json' };

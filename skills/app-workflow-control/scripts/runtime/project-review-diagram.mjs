@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
 import { workshopMarkdownLinks } from './app-workshop-markdown.mjs';
+import { drawioContentHash } from './drawio-preview.mjs';
 import { repoPath, requireFile, WorkflowError } from './io.mjs';
 
 /** 流程图与技术设计图各跟随现有产品或技术方案审阅。 */
@@ -58,7 +59,8 @@ export function readProjectReviewDiagram(repo, documentPath, text, kind) {
   const source = readDiagramArtifact(repo, diagramPath(documentPath, sources[0].href, sourceLabel), sourceLabel, '.drawio', sourceLimit);
   const preview = readDiagramArtifact(repo, diagramPath(documentPath, previews[0].href, previewLabel), previewLabel, '.png', previewLimit);
   const refs = { sourceRef: source.ref, previewRef: preview.ref };
-  return { refs, preview: { title, ...refs, previewData: preview.bytes.toString('base64') } };
+  // 辅助比对值仅保存在服务端审阅槽，决定和面板仍绑定完整文件摘要。
+  return { refs, drawioHash: drawioContentHash(source.bytes), preview: { title, ...refs, previewData: preview.bytes.toString('base64') } };
 }
 
 /** 推进阶段时复核图件字节，即使引用它们的 Markdown 未改动。 */

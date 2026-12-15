@@ -3,7 +3,7 @@ import { prepareRecheck } from './workshop-recheck.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { issueProjectReviewToken, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
-import { checkedInlineText, inlineReviewRef, readReviewSlot, reviewLocation, saveReviewSlot } from './project-review-storage.mjs';
+import { checkedInlineText, FOUNDATION_STYLE_REVIEW_DIRECTORY, inlineReviewRef, readReviewSlot, reviewLocation, saveReviewSlot } from './project-review-storage.mjs';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -20,12 +20,12 @@ import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinal
 import { assertProjectReviewDiagram, readProjectReviewDiagram } from './project-review-diagram.mjs';
 import { currentProductReview, inspectProductStage } from './product-stage-gates.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
+import { projectReviewRevision } from './project-review-revision.mjs';
+import { DECISIONS, MAX_FEEDBACK_LENGTH, TOKEN } from './project-review-schema.mjs';
 
-const TOKEN = /^[A-Za-z0-9_-]{32}$/;
-const DECISIONS = ['APPROVED', 'REJECTED'];
+export { projectReviewTools } from './project-review-schema.mjs';
+
 const MAX_TEXT_BYTES = 64 * 1024;
-const MAX_FEEDBACK_LENGTH = 4000;
-export const FOUNDATION_STYLE_REVIEW_DIRECTORY = 'stage4-style-reviews';
 
 /** 项目审阅槽的实际目录及对应的工作流阶段。 */
 const PROJECT_REVIEW_SLOTS = [
@@ -50,38 +50,6 @@ export function productSectionDecisionRefs(results, finalKind, path) {
 /** 从阶段 2 读取当前产品定稿的持续游玩设计决定，试玩使用此版本。 */
 export function currentGddDecisionRef(results) {
   return results.find((row) => row.kind === GDD_FINAL_REVIEW && row.productCurrent && row.decision === 'APPROVED')?.reviewRef;
-}
-
-/** 展示和读取由模型触发，决定只能由卡片以对应令牌提交。 */
-export function projectReviewTools({ show, read, submit, ui, title, description, fields, required, options, selectionDetails, beforeProposal }) {
-  const targetSchema = {
-    type: 'object',
-    required: ['workItemPath', ...required],
-    additionalProperties: false,
-    properties: {
-      projectPath: { type: 'string', description: '项目绝对路径，缺省使用当前工作目录。' },
-      workItemPath: { type: 'string', description: '当前阶段工作项的项目相对路径。' },
-      ...fields,
-    },
-  };
-  return [
-    { name: show, title: `展示${title}`, description,
-      inputSchema: beforeProposal ? { ...targetSchema, required: ['workItemPath'] } : targetSchema, _meta: { ui } },
-    { name: read, title: `读取${title}结果`, description: '读取当前卡片的用户决定，确认时返回可用于 game-stage 的 approval。',
-      inputSchema: targetSchema, annotations: { readOnlyHint: true } },
-    { name: submit, title: `提交${title}决定`, description: '记录用户在卡片中提交的确认或修改意见。',
-      inputSchema: {
-        type: 'object', required: ['token', 'decision'], additionalProperties: false,
-        properties: {
-          token: { type: 'string', pattern: TOKEN.source },
-          decision: { type: 'string', enum: DECISIONS },
-          feedback: { type: 'string', maxLength: MAX_FEEDBACK_LENGTH },
-          ...(options ? { selectedId: { type: 'string',
-            ...(Array.isArray(options) ? { enum: options.map(({ id }) => id) } : {}) } } : {}),
-          ...(selectionDetails ? { selectionDetails: selectionDetails.schema } : {}),
-        },
-      }, _meta: { ui: { visibility: ['app'] } } },
-  ];
 }
 
 /** 使用实际文件字节计算绑定身份。 */
@@ -137,6 +105,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
   const source = repoPath(root, workItemPath, '工作项路径').relative;
   const evidenceRoot = repoPath(root, projectReviewRoot(work, work.workItemType === 'FOUNDATION' ? 4 : 0), '证据目录').relative;
   const workKey = digest(fileIdentityKey(root, source));
+  const revision = projectReviewRevision(work);
   const results = [];
   const cache = new Map();
   const documents = new Map();
@@ -154,7 +123,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       const reset = work.transitionHistory?.findLast((row) => !row.recheckStage && row.resetProductStages?.includes(phaseId));
       if (reset && !(slot.revision >= reset.revision)) continue;
       const active = work.stageId === phaseId && work.globalState !== 'COMPLETE'
-        && (item.stage === 4 || slot.revision === work.revision - Number(work.globalState === 'BLOCKED'));
+        && (item.stage === 4 || slot.revision === revision);
       let decision = 'PENDING';
       let record;
       if (slot.decisionRef) {
@@ -374,7 +343,9 @@ function sameBasis(left, right) {
 
 /** 前置选择和正式方案共用项目类型、阶段与完成状态检查。 */
 function reviewWork(config, root, workItemPath, work = loadWork(root, workItemPath)) {
-  if (!(config.acceptsWork ?? isGameProject)(work) || work.stageId !== STAGES[config.stage - 1] || work.globalState === 'COMPLETE') {
+  // 已完成的基础工程仍需为下游证明原风格决定。只读请求不能签发令牌或改写审阅槽。
+  if (!(config.acceptsWork ?? isGameProject)(work) || work.stageId !== STAGES[config.stage - 1]
+    || (work.globalState === 'COMPLETE' && !(config.stage === 4 && config.readOnly))) {
     throw new WorkflowError(config.stageError);
   }
   return work;
@@ -406,11 +377,10 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
   // 图件作为原卡的决定依据，改图时使用相同章节的下一轮审阅。
   if (diagram) variant.basis = { ...variant.basis, reviewDiagram: diagram.refs };
   const prototype = variant.prototype ? readPlaytestHtml(root, args.prototypePath) : undefined;
-  // BLOCKED 记录等待用户动作，仍沿用进入等待前的审阅轮次。
-  const revision = config.reviewRevision?.(work) ?? (work.revision - Number(work.globalState === 'BLOCKED'));
+  const revision = config.reviewRevision?.(work) ?? projectReviewRevision(work);
   return { root, workItemPath, title: work.objective, text, ref, prototypeRef: prototype?.ref, prototypeHtml: prototype?.html, variant, refField: config.refField,
     workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory, reviewDiagram: diagram?.preview,
-    location };
+    location, drawioHash: diagram?.drawioHash };
 }
 
 /** 读取同一份文件以计算摘要和生成实际可玩的卡片内容。 */
@@ -661,10 +631,11 @@ async function show(config, root, workItemPath, args, signal) {
       const before = previous?.basis?.reviewDiagram;
       const after = variant.basis?.reviewDiagram;
       if (before && after && before.sourceRef.sha256 !== after.sourceRef.sha256 &&
-        before.previewRef.sha256 === after.previewRef.sha256) {
+        before.previewRef.sha256 === after.previewRef.sha256 && !(target.drawioHash && target.drawioHash === previous.drawioHash)) {
         throw new WorkflowError('审阅图源文件已变化，PNG 预览仍为上一版，请重新导出当前画布');
       }
       slot = { schemaVersion: VERSION, workItemId, projectId, stack, revision, [config.refField]: ref,
+        ...(target.drawioHash && { drawioHash: target.drawioHash }),
         ...(prototypeRef ? { prototypeRef } : {}), ...(variant.basis ? { basis: variant.basis } : {}),
         ...(previous?.reviewReset ? { reviewReset: true } : {}), generation: randomUUID() };
       if (ref.inline) slot.inlineText = target.text;
@@ -805,7 +776,7 @@ export function callProjectReviewTool(config, repo, name, args, signal) {
   }
   if (name === config.show) return show(config, root, workItemPath, args, signal);
   if (name === config.read) {
-    const target = loadTarget(config, root, workItemPath, args, true);
+    const target = loadTarget({ ...config, readOnly: true }, root, workItemPath, args, true);
     return panelState(config, target, readSlot(target));
   }
   throw new WorkflowError('未知项目审阅工具');

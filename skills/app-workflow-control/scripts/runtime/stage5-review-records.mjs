@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
+import { drawioContentHash, drawioSources } from './drawio-preview.mjs';
 
 // 卡片展示和正式验收共用同一摘要格式。
 export const HASH = /^[a-f0-9]{64}$/;
@@ -18,6 +19,11 @@ export function createReviewReader() {
 
 /** 检查一次读取的实际字节和引用摘要，并限制图片大小。 */
 export function readReferenced(repo, ref, label, limit, cache) {
+  return readArtifact(repo, ref, label, { limit, cache });
+}
+
+/** 换版登记时可在同一次流式读取中计算图源指纹，仍须先通过完整 SHA-256 校验。 */
+function readArtifact(repo, ref, label, { limit, cache, drawio }) {
   if (!ref || typeof ref !== 'object' || Array.isArray(ref) || !HASH.test(ref.sha256 ?? '')) {
     throw new WorkflowError(`${label}必须包含路径和 SHA-256`);
   }
@@ -33,7 +39,7 @@ export function readReferenced(repo, ref, label, limit, cache) {
     && (!limit || prior.bytes)) {
     return { path: path.relative, sha256: ref.sha256, ...(limit && { bytes: prior.bytes }) };
   }
-  let bytes;
+  let bytes, drawioHash;
   if (!limit) {
     // 录屏或模型可能比卡片图片大，只流式核验其摘要，无需把整个工件装入内存。
     const fd = openSync(path.absolute, 'r');
@@ -41,7 +47,11 @@ export function readReferenced(repo, ref, label, limit, cache) {
       const hash = createHash('sha256');
       const buffer = Buffer.alloc(256 * 1024);
       let count;
-      while ((count = readSync(fd, buffer, 0, buffer.length, null))) hash.update(buffer.subarray(0, count));
+      while ((count = readSync(fd, buffer, 0, buffer.length, null))) {
+        const chunk = buffer.subarray(0, count);
+        if (drawio) drawioHash = drawioContentHash(chunk, hash) ?? drawioHash;
+        hash.update(chunk);
+      }
       if (hash.digest('hex') !== ref.sha256) throw new WorkflowError(`${label}内容已变化`);
     } finally {
       closeSync(fd);
@@ -59,7 +69,7 @@ export function readReferenced(repo, ref, label, limit, cache) {
     }
     cache.files.set(path.absolute, entry);
   }
-  return { path: path.relative, sha256: ref.sha256, ...(bytes && { bytes }) };
+  return { path: path.relative, sha256: ref.sha256, ...(bytes && { bytes }), ...(drawioHash && { drawioHash }) };
 }
 
 /** 列表只解析一次登记槽和清单，按清单身份绑定后再用 currentDecision 核实决定。 */
@@ -120,14 +130,23 @@ export function displayedImageHash(manifest) {
 }
 
 /** 重置只撤销决定，不能丢失返修时需要比较的上轮图源。 */
-export function previewFields({ previewSources, displayedImageHash }) {
-  return { ...(previewSources && { previewSources }), ...(displayedImageHash && { displayedImageHash }) };
+export function previewFields({ previewSources, displayedImageHash, drawioHash }) {
+  return { ...(previewSources && { previewSources }), ...(displayedImageHash && { displayedImageHash }), ...(drawioHash && { drawioHash }) };
+}
+
+/** V1 只有首项总图绑定预览，所有图源均须证明内容一致，空白文件不能作为证明。 */
+function moduleDiagramHash(repo, manifest) {
+  if (manifest.kind !== 'module-plan') return;
+  const sources = drawioSources(manifest.items[0]);
+  const hashes = sources.map((ref) => readArtifact(repo, ref, '预览源文件', { drawio: true }).drawioHash);
+  if (hashes.length && hashes.every(Boolean)) return digest(JSON.stringify(hashes.sort()));
 }
 
 /** 同一审阅重新送稿时保留重审标记，防止旧输入仅换清单版本就能再次放行。 */
 export function renewedReviewFields(binding, { manifest, previewSources }) {
   const path = slotPath(binding);
-  const fields = previewFields({ previewSources, displayedImageHash: binding.displayedImageHash });
+  const drawioHash = moduleDiagramHash(binding.repo, manifest);
+  const fields = previewFields({ previewSources, displayedImageHash: binding.displayedImageHash, drawioHash });
   if (!existsSync(repoPath(binding.repo, path).absolute)) return fields;
   const prior = readJson(binding.repo, path, '原审阅槽');
   if (prior.slotKey !== slotKey(binding)) throw new WorkflowError('原审阅槽与当前批次不匹配');
@@ -138,7 +157,7 @@ export function renewedReviewFields(binding, { manifest, previewSources }) {
   }
   // 清单可以原地更新。独立保留上轮预览和来源的摘要，防止只改声明或重命名就沿用旧图。
   for (const [hash, source] of Object.entries(previewSources ?? {})) {
-    if (prior.previewSources?.[hash] && prior.previewSources[hash] !== source) {
+    if (prior.previewSources?.[hash] && prior.previewSources[hash] !== source && !(drawioHash && drawioHash === prior.drawioHash)) {
       throw new WorkflowError('源文件已换版，但仍在使用上一版预览，请从当前源文件重新导出');
     }
   }

@@ -9,7 +9,7 @@ import { applyWorkshopReset, previewWorkshopReset } from '../../skills/app-workf
 import { resetTargets } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { commitReviewWrites } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-transaction.mjs';
-import { assertResetReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
+import { assertStageReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
 
 /** 临时项目独占预览令牌，测试只通过真实工作项和审阅入口确认。 */
 async function setup(t, options = {}) {
@@ -102,7 +102,7 @@ test('已归档的 V1 原卡可重置，保持同级独立卡的原始决定与�
   await applyWorkshopReviewReset(repo, pending.token);
   const after = loadWork(repo, workPath);
   assert.equal(after.visual.stage, 'V1');
-  assert.throws(() => assertResetReviews(repo, after, 'V1'), /重置后须重新确认/);
+  assert.throws(() => assertStageReviews(repo, after, 'V1'), /重置后须重新确认/);
   // 在已处理返工原因的下一轮核对两张卡实际读取的决定。
   after.returnRecord.resolvedAt = new Date().toISOString();
   await putJson(repo, workPath, { ...after, globalState: after.returnRecord.returnState });
@@ -111,9 +111,9 @@ test('已归档的 V1 原卡可重置，保持同级独立卡的原始决定与�
   const replacement = await readWork(repo, cards[0].args.manifestPath);
   await putJson(repo, cards[0].args.manifestPath, { ...replacement, title: '替换后的方案' });
   const reopened = await callStage5ReviewTool(repo, 'show_stage5_review', cards[0].args);
-  assert.throws(() => assertResetReviews(repo, loadWork(repo, workPath), 'V1'), /重置后须重新确认/);
+  assert.throws(() => assertStageReviews(repo, loadWork(repo, workPath), 'V1'), /重置后须重新确认/);
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: reopened.token, decision: 'APPROVED' });
-  assert.doesNotThrow(() => assertResetReviews(repo, loadWork(repo, workPath), 'V1'));
+  assert.doesNotThrow(() => assertStageReviews(repo, loadWork(repo, workPath), 'V1'));
 });
 
 test('同场景只重置选中目标的布局和下游，另一目标的整组决定保持有效', async (t) => {
@@ -235,7 +235,7 @@ test('阶段 4、6、7 验收按批次单独撤销，重新确认前不能复用
     await applyWorkshopReviewReset(repo, token);
     assert.deepEqual(Object.fromEntries(list().map((item) => [item.title, item.decision])), { one: 'PENDING', two: 'APPROVED' });
     assert.equal(loadWork(repo, workItemPath).globalState, 'VALIDATING');
-    assert.throws(() => assertResetReviews(repo, loadWork(repo, workItemPath), stage), /重置后须重新确认/);
+    assert.throws(() => assertStageReviews(repo, loadWork(repo, workItemPath), stage), /重置后须重新确认/);
   }
 });
 

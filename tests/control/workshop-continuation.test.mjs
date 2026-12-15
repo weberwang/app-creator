@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,36 +8,44 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { createFixture, put } from './controller-fixture.mjs';
+import { createFixture } from './controller-fixture.mjs';
+import { continuationCards } from './workshop-continuation-fixture.mjs';
+import { callWorkshopContinuation, isWorkshopContinuationTool } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import {
   ackWorkshopContinuationOpened, beginWorkshopContinuationDelivery, claimWorkshopContinuation,
   finishWorkshopContinuationDelivery, readWorkshopContinuation, recordWorkshopContinuation,
-  reconcileWorkshopContinuationDelivery, registerWorkshopContinuation,
+  reconcileWorkshopContinuationDelivery, registerWorkshopContinuation, workshopContinuationTools,
 } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs';
 
 let stateDirectory;
 const previousStateDirectory = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+const previousTokenDirectory = process.env.STAGE5_REVIEW_TOKENS_DIR;
 
 // 每次测试只操作自己的本机账本，不接触已安装插件的待办。
 before(async () => {
   stateDirectory = await mkdtemp(join(tmpdir(), 'workshop-continuations-'));
   process.env.WORKSHOP_CONTINUATION_STATE_DIR = stateDirectory;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(stateDirectory, 'tokens');
 });
 after(async () => {
   if (previousStateDirectory === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
   else process.env.WORKSHOP_CONTINUATION_STATE_DIR = previousStateDirectory;
+  if (previousTokenDirectory === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+  else process.env.STAGE5_REVIEW_TOKENS_DIR = previousTokenDirectory;
   await rm(stateDirectory, { recursive: true, force: true });
 });
 
 /** 创建可验证的工作项与具体审阅决定文件。 */
 async function fixture() {
-  const { repo, workPath } = await createFixture();
-  const path = 'evidence/review-decision.json';
-  await put(repo, path, '{"decision":"REJECTED","feedback":"对比三视图修改纹理"}\n');
-  const sha256 = createHash('sha256').update(await readFile(resolve(repo, path))).digest('hex');
-  const details = { workItemPath: workPath, node: 'V3/layout', intent: 'approve', source: { path, sha256 },
-    summary: '审阅意见：对比三视图修改纹理。', instruction: '读取已确认的 V3 布局并按门禁准备 V4。' };
-  return { repo, workPath, details };
+  const { repo, workPath } = await createFixture({ type: 'PAGE', objective: '对比三视图修改纹理' });
+  const { show, decide } = await continuationCards(repo, workPath);
+  /** 同类不同批次分别签发唯一决定，测试不靠拼接节点制造另一笔请求。 */
+  async function batch(reviewId) {
+    const { decisionRef } = await decide(await show(reviewId));
+    return { workItemPath: workPath, node: 'scene-production/V1/display-requirements', intent: 'advance', source: decisionRef,
+      summary: '审阅意见：对比三视图修改纹理。', instruction: '读取已确认的显示需求。' };
+  }
+  return { repo, workPath, details: await batch('first'), batch };
 }
 
 test('交接账本按实际 UTF-8 字节数检查上限，超限结算前原记录仍可读取', async (t) => {
@@ -81,7 +89,7 @@ test('同一真实决定跨入口登记为一次请求，持久化重载后保�
   const persisted = JSON.parse(await readFile(join(stateDirectory, 'continuations.json'), 'utf8'));
   const active = persisted.requests.find(({ id }) => id === first.requestId);
   for (const name of ['summary', 'instruction', 'instructionHash']) assert.equal(active[name], undefined);
-  assert.doesNotMatch(JSON.stringify(active), /对比三视图修改纹理|读取已确认的 V3 布局/u);
+  assert.doesNotMatch(JSON.stringify(active), /对比三视图修改纹理|读取已确认的显示需求/u);
   const identity = { workItemPath: workPath, requestId: first.requestId };
   const delivery = await beginWorkshopContinuationDelivery(repo, identity);
   assert.equal(delivery.canSend, true);
@@ -102,21 +110,77 @@ test('未知发送状态不会再次发送，领取后可安全接收迟到回�
   const started = await beginWorkshopContinuationDelivery(repo, identity);
   assert.equal((await finishWorkshopContinuationDelivery(repo, { ...identity, deliveryId: started.deliveryId, result: 'unknown' })).status, 'delivery-unknown');
   assert.equal((await beginWorkshopContinuationDelivery(repo, identity)).canSend, false);
-  const claim = await claimWorkshopContinuation(undefined, { requestId });
+  const claim = await claimWorkshopContinuation(undefined, { requestId, claimId: randomUUID() });
   assert.equal(claim.claimed, true);
   assert.equal(claim.projectPath, repo);
   assert.equal(claim.workItemPath, workPath);
   assert.equal(claim.source.sha256, details.source.sha256);
-  assert.equal((await claimWorkshopContinuation(repo, identity)).claimed, false);
+  await assert.rejects(claimWorkshopContinuation(repo, identity), /凭据/);
   assert.equal((await claimWorkshopContinuation(repo, { ...identity, claimId: claim.claimId })).claimed, true);
   assert.equal((await finishWorkshopContinuationDelivery(repo, { ...identity, deliveryId: started.deliveryId, result: 'sent' })).status, 'running');
+});
+
+test('宿主须持有本次发送凭据和确定结果才能恢复未知投递，旧凭据不能覆盖新发送', async () => {
+  const operation = 'reconcile_workshop_continuation_delivery';
+  assert.equal(isWorkshopContinuationTool(operation), true);
+  const { repo, workPath, details } = await fixture();
+  const { requestId } = await registerWorkshopContinuation(repo, details);
+  const identity = { projectPath: repo, workItemPath: workPath, requestId };
+  /** 模拟宿主送达结果暂时未知，原凭据由宿主独占。 */
+  async function uncertain() {
+    const { deliveryId } = await callWorkshopContinuation('begin_workshop_continuation_delivery', identity);
+    const result = await callWorkshopContinuation('finish_workshop_continuation_delivery', { ...identity, deliveryId, result: 'unknown' });
+    assert.equal(result.status, 'delivery-unknown');
+    assert.equal(result.deliveryId, undefined);
+    return { ...identity, deliveryId };
+  }
+  const first = await uncertain();
+  await assert.rejects(callWorkshopContinuation(operation, { ...identity, result: 'failed' }), /凭据/);
+  await assert.rejects(callWorkshopContinuation(operation, { ...first, result: 'unknown' }), /结果/);
+  assert.equal((await beginWorkshopContinuationDelivery(repo, identity)).canSend, false);
+  assert.equal((await callWorkshopContinuation(operation, { ...first, result: 'failed' })).status, 'registered');
+  const second = await uncertain();
+  await assert.rejects(callWorkshopContinuation(operation, { ...first, result: 'failed' }), /凭据/);
+  assert.equal((await callWorkshopContinuation(operation, { ...second, result: 'sent' })).status, 'waiting');
+  assert.equal((await callWorkshopContinuation(operation, { ...second, result: 'sent' })).status, 'waiting');
+  await assert.rejects(callWorkshopContinuation(operation, { ...second, result: 'failed' }), /状态/);
+  assert.equal((await beginWorkshopContinuationDelivery(repo, identity)).canSend, false);
+});
+
+test('首次领取响应丢失时凭预存 UUID 恢复，查询和其他领取者不能取得原凭据', async () => {
+  const { repo, workPath, details } = await fixture();
+  const { requestId } = await registerWorkshopContinuation(repo, details);
+  const claimId = randomUUID();
+  const claim = 'claim_workshop_continuation';
+  const schema = workshopContinuationTools.find(({ name }) => name === claim).inputSchema;
+  assert.deepEqual(schema.required, ['requestId', 'claimId']);
+  await assert.rejects(callWorkshopContinuation(claim, { requestId }), /凭据/);
+  assert.equal(readWorkshopContinuation(repo, { workItemPath: workPath, requestId }).status, 'registered');
+  await assert.rejects(callWorkshopContinuation(claim, { requestId, claimId: 'short' }), /凭据/);
+  await assert.rejects(callWorkshopContinuation(claim, { requestId, claimId: requestId }), /凭据/);
+  await callWorkshopContinuation(claim, { requestId, claimId });
+  const reloaded = await import('../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs?claim-retry');
+  const recovered = await reloaded.claimWorkshopContinuation(undefined, { requestId, claimId });
+  assert.equal(recovered.claimed, true);
+  assert.equal(recovered.claimId, claimId);
+  assert.deepEqual(recovered.source, details.source);
+  const identity = { projectPath: repo, workItemPath: workPath, requestId };
+  await assert.rejects(callWorkshopContinuation(claim, { requestId }), /凭据/);
+  const other = await callWorkshopContinuation(claim, { requestId, claimId: randomUUID() });
+  assert.equal(other.claimed, false);
+  assert.equal(other.claimId, undefined);
+  assert.equal(callWorkshopContinuation('read_workshop_continuation', identity).claimId, undefined);
+  await recordWorkshopContinuation(repo, { ...identity, claimId, status: 'blocked', detail: '等待新版本' });
+  await beginWorkshopContinuationDelivery(repo, identity);
+  await assert.rejects(callWorkshopContinuation(claim, { requestId, claimId }), /凭据/);
+  assert.equal((await callWorkshopContinuation(claim, { requestId, claimId: randomUUID() })).claimed, true);
 });
 
 test('新卡必须经过登记证据校验和真实打开回执', async () => {
   const { repo, workPath, details } = await fixture();
   const { requestId } = await registerWorkshopContinuation(repo, details);
   const identity = { workItemPath: workPath, requestId };
-  const claim = await claimWorkshopContinuation(repo, identity);
+  const claim = await claimWorkshopContinuation(repo, { ...identity, claimId: randomUUID() });
   const args = { ...identity, claimId: claim.claimId, status: 'review-ready', receipt: { reviewId: 'next-review' } };
   await assert.rejects(recordWorkshopContinuation(repo, args), /尚未核实/);
   assert.equal(readWorkshopContinuation(repo, identity).status, 'running');
@@ -133,7 +197,7 @@ test('新卡必须经过登记证据校验和真实打开回执', async () => {
   assert.equal((await registerWorkshopContinuation(repo, details)).requestId, requestId);
 });
 
-test('一次性请求仅保留可恢复的结构化输入，领取仅需随机编号', async () => {
+test('一次性请求只保留可恢复的结构化输入，凭请求编号和预存凭据领取', async () => {
   const { repo, workPath } = await fixture();
   const details = { workItemPath: workPath, node: '4/style', intent: 'task', dedupeKey: 'same-entity',
     payload: { action: 'stage4-palette', context: { proposalPath: 'proposal/style.json', proposalSha256: 'a'.repeat(64), paletteId: 'nature' } },
@@ -148,7 +212,7 @@ test('一次性请求仅保留可恢复的结构化输入，领取仅需随机�
   assert.equal(active.instruction, undefined);
   const reloaded = await import('../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs?payload-reload');
   assert.match(reloaded.readWorkshopContinuation(repo, { workItemPath: workPath, requestId: first.requestId }).message, /补充配色/u);
-  const claim = await reloaded.claimWorkshopContinuation(undefined, { requestId: first.requestId });
+  const claim = await reloaded.claimWorkshopContinuation(undefined, { requestId: first.requestId, claimId: randomUUID() });
   assert.deepEqual(claim.payload, details.payload);
   assert.match(claim.instruction, /补充配色/u);
   assert.equal(claim.source, undefined);
@@ -229,7 +293,7 @@ test('结束的临时防重记录到期后不妨碍新的审阅', async () => {
   const { repo, workPath, details } = await fixture();
   const first = await registerWorkshopContinuation(repo, details);
   const identity = { workItemPath: workPath, requestId: first.requestId };
-  const claim = await claimWorkshopContinuation(repo, identity);
+  const claim = await claimWorkshopContinuation(repo, { ...identity, claimId: randomUUID() });
   await recordWorkshopContinuation(repo, { ...identity, claimId: claim.claimId, status: 'completed', receipt: {} }, { verifyReceipt: () => true });
   const path = join(stateDirectory, 'continuations.json');
   const state = JSON.parse(await readFile(path, 'utf8'));
@@ -244,7 +308,7 @@ test('阻断提供真实缺项并允许用户重试，原来源变化时拒绝�
   const { repo, workPath, details } = await fixture();
   const { requestId } = await registerWorkshopContinuation(repo, details);
   const identity = { workItemPath: workPath, requestId };
-  const claim = await claimWorkshopContinuation(repo, identity);
+  const claim = await claimWorkshopContinuation(repo, { ...identity, claimId: randomUUID() });
   await assert.rejects(recordWorkshopContinuation(repo, { ...identity, claimId: claim.claimId, status: 'blocked' }), /缺项/);
   const blocked = await recordWorkshopContinuation(repo, { ...identity, claimId: claim.claimId, status: 'blocked', detail: '等待用户确认原型' });
   assert.equal(blocked.status, 'blocked');
@@ -280,13 +344,13 @@ test('两个窗口同时抢占时只有一个发送所有者', async () => {
 });
 
 test('发送途中关闭窗口后可领取，或凭可信回执恢复失败状态', async () => {
-  const { repo, workPath, details } = await fixture();
+  const { repo, workPath, details, batch } = await fixture();
   const first = await registerWorkshopContinuation(repo, details);
   const firstIdentity = { workItemPath: workPath, requestId: first.requestId };
   await beginWorkshopContinuationDelivery(repo, firstIdentity);
-  assert.equal((await claimWorkshopContinuation(repo, firstIdentity)).status, 'running');
+  assert.equal((await claimWorkshopContinuation(repo, { ...firstIdentity, claimId: randomUUID() })).status, 'running');
 
-  const second = await registerWorkshopContinuation(repo, { ...details, node: 'V3/decomposition' });
+  const second = await registerWorkshopContinuation(repo, await batch('second'));
   const identity = { workItemPath: workPath, requestId: second.requestId };
   const delivery = await beginWorkshopContinuationDelivery(repo, identity);
   await assert.rejects(reconcileWorkshopContinuationDelivery(repo, identity), /缺少可核实/);

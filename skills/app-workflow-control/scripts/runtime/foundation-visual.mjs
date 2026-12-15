@@ -4,6 +4,18 @@ import { getWorkSource } from './work-source.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
 import { assertSameGameProject } from './game-project.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
+import { projectWorkItems } from './project-presence.mjs';
+import { isStandardFoundation } from './foundation-handoff.mjs';
+
+/** 从零游戏和客户端会交付正式画面。设备按实际登记的显示对象判定，纯服务端不设视觉门。 */
+export function requiresFoundationVisual(repo, work) {
+  if (!isStandardFoundation(work) || work.stack === 'nodejs') return false;
+  if (work.gameProjectRef || work.visualBaselineRequired || work.globalVisualBaselineRef) return true;
+  if (!work.productProjectRef) return false;
+  if (['flutter', 'expo', 'taro'].includes(work.stack)) return true;
+  return projectWorkItems(repo, work, ['PAGE', 'DISPLAY_LAYER']).some(({ work: item }) =>
+    item.visual?.designIntent !== 'proposal' && item.productProjectRef?.sha256 === work.productProjectRef.sha256);
+}
 
 /** 比较冻结来源的项目内文件身份和内容摘要。 */
 function sameRef(repo, left, right) {
@@ -37,7 +49,7 @@ export function assertFoundationVisual(repo, work, { loadWork, validateGlobalBas
   const isFoundation = work.workItemType === 'FOUNDATION';
   if (isFoundation && !work.foundationVisualRef) return null;
   if (!isFoundation && !work.visual) return null;
-  if (typeof loadWork !== 'function' || typeof validateGlobalBaseline !== 'function') {
+  if ((!isFoundation && typeof loadWork !== 'function') || typeof validateGlobalBaseline !== 'function') {
     throw new WorkflowError('基础视觉检查缺少工作项或基线检查器');
   }
 

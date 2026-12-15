@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { approveMonetization } from './stage2-gdd-fixture.mjs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,7 +11,8 @@ import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { callStage4StyleReviewTool, STAGE4_STYLE_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, prepareWorkshopContinuation, restoreWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, canAdvance, prepareWorkshopContinuation, restoreWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { continuationInstruction } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs';
 import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -98,8 +100,14 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
       assert.equal(snapshot.reviewDiagram.sourceRef.path, diagramSource);
       assert.equal(snapshot.reviewDiagram.previewRef.path, diagramPreview);
       assert.deepEqual(Buffer.from(snapshot.reviewDiagram.previewData, 'base64'), originalPreview);
-      await put(repo, diagramSource, `${originalDiagram}\n`);
+      // 末尾空白使旧令牌失效，复用同一预览时仍须重新送审原始字节。
+      await put(repo, diagramSource, `${originalDiagram}\r\n \t`);
       await assert.rejects(approve(snapshot));
+      const renewed = await show(kind);
+      assert.notEqual(renewed.reviewVersion, snapshot.reviewVersion);
+      assert.notEqual(renewed.reviewDiagram.sourceRef.sha256, snapshot.reviewDiagram.sourceRef.sha256);
+      assert.deepEqual(renewed.reviewDiagram.previewRef, snapshot.reviewDiagram.previewRef);
+      await put(repo, diagramSource, originalDiagram.replace('用户流程', '用户流程 '));
       await assert.rejects(show(kind), /PNG 预览仍为上一版/);
       await put(repo, diagramPreview, syntheticDesignPng('流程重新导出', 6, 6));
       snapshot = await show(kind);
@@ -146,6 +154,10 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   assert.deepEqual(Buffer.from(technical.reviewDiagram.previewData, 'base64'), originalArchitecturePreview);
   await put(repo, architectureSource, `${originalArchitecture}\n`);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' }));
+  const renewed = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
+  assert.notEqual(renewed.reviewVersion, technical.reviewVersion);
+  assert.equal(renewed.decision, 'PENDING');
+  await put(repo, architectureSource, originalArchitecture.replace('系统架构', '更新后的系统架构'));
   await assert.rejects(callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath }), /PNG 预览仍为上一版/);
   await put(repo, architectureSource, originalArchitecture);
   technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
@@ -248,7 +260,7 @@ test('正式基线选稿返修沿用同一节点，下一卡确认打开后才�
   const restored = restoreWorkshopContinuation('show_art_review', { structuredContent: submitted });
   assert.equal(restored.structuredContent.workshopContinuation.requestId, requestId);
   const id = { projectPath, workItemPath, requestId };
-  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId });
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId: randomUUID() });
   assert.equal(claim.intent, 'revise');
   assert.deepEqual(claim.source, submitted.decisionRef);
   await putJson(repo, manifestPath, { ...manifest, title: '已修改的全局视觉基线' });
@@ -276,7 +288,7 @@ test('游戏阶段 4 先选择关键词搜索或文档推理，再交接到正�
   assert.equal(allowWorkshopEditorHandoff(message('城市'), { ...session, scope: { view: 'stage4-app-style-review.html' } }), false);
   for (const keywords of ['水墨 夜景', '']) {
     const record = await prepareWorkshopContinuation(session, message(keywords), allowWorkshopEditorHandoff);
-    const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
+    const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId, claimId: randomUUID() });
     assert.deepEqual(claim.payload, { action: 'stage4-style-source', context: { keywords } });
     assert.match(claim.instruction, /仅推荐一种画法.*三张草图/u);
     assert.match(claim.instruction, keywords ? /搜索公开美术参考/ : /不联网.*自行推理/);
@@ -290,26 +302,20 @@ test('游戏阶段 4 先选择关键词搜索或文档推理，再交接到正�
 
 test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角色卡', async (t) => {
   const { repo, workPath } = await fixture(t, 'FOUNDATION', 'phaser');
-  const scope = { projectPath: repo, workItemPath: workPath };
-  /** 使用隔离决定文件覆盖交接路由；卡片工件和人工决定另由审阅工具测试验证。 */
-  async function claimReview(kind, name, record) {
+  const work = await readWork(repo, workPath);
+  /** 这里只验证指令和节点选择，不将路由样例登记成正式人工决定。 */
+  async function route(kind, name, record) {
     const decision = record?.decision ?? 'APPROVED';
     const path = await putJson(repo, `proposal/${name}.json`, { decision, ...record });
-    const decisionRef = await frozenReview(repo, path);
-    const { structuredContent } = await attachWorkshopContinuation('submit_stage5_review', {}, {
-      structuredContent: { ...scope, kind, decision, decisionRef },
-    });
-    const { requestId } = structuredContent.workshopContinuation;
-    const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId });
-    return { previous: { workItemPath: workPath, requestId, claimId: claim.claimId }, instruction: claim.instruction };
+    const previous = { node: work.stageId + '//' + kind, intent: decision === 'APPROVED' ? 'advance' : 'revise',
+      source: await frozenReview(repo, path) };
+    return { previous, instruction: continuationInstruction(previous, work) };
   }
-  /** 模拟审阅工具成功准备的新卡快照，核对交接层允许的目标。 */
-  function receive(previous, kind) {
-    return attachWorkshopContinuationReceipt(repo, 'show_art_review', scope, previous, {
-      _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: { ...scope, stage: '4', kind, decision: 'PENDING', token: 'p'.repeat(32) },
-    });
+  /** 与同一基础工程的真实阶段和技术栈核对相邻节点。 */
+  function allowedTarget(previous, kind) {
+    return canAdvance(previous, work.stageId + '//' + kind, true, work, repo, work);
   }
-  const style = await claimReview('global-style', 'style');
+  const style = await route('global-style', 'style');
   for (const dimension of ['题材', '世界观', '目标受众', '体验目标', '画法', '配色', '光影', '氛围', '视觉 brief']) {
     assert.ok(style.instruction.includes(dimension), dimension);
   }
@@ -317,35 +323,35 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   assert.match(style.instruction, /三(?:个|种|组).{0,12}(?:方向|方案|组合)/u);
   assert.doesNotMatch(style.instruction, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);
   assert.match(style.instruction, /三张低细节草图.*角色第一印象.*show_app_workshop.*art_review/u);
-  await assert.rejects(receive(style.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
-  assert.ok((await receive(style.previous, 'global-style-sketches')).structuredContent.continuationReceipt);
+  assert.equal(allowedTarget(style.previous, 'global-visual-baseline'), false);
+  assert.equal(allowedTarget(style.previous, 'global-style-sketches'), true);
 
   for (const kind of ['global-style-sketches', 'global-character-design']) {
-    const revision = await claimReview(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
+    const revision = await route(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
     assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|角色)卡/u);
-    await assert.rejects(receive(revision.previous, 'global-visual-baseline'), /尚未核实下一张审阅卡/);
-    assert.ok((await receive(revision.previous, kind)).structuredContent.continuationReceipt);
+    assert.equal(allowedTarget(revision.previous, 'global-visual-baseline'), false);
+    assert.equal(allowedTarget(revision.previous, kind), true);
   }
   for (const hasCharacters of [true, false]) {
     const manifestPath = await putJson(repo, `proposal/sketches-${hasCharacters}.json`, { hasCharacters });
-    const selection = await claimReview('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
+    const selection = await route('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
     assert.match(selection.instruction, /仅从该稿确定配色、光影和氛围.*游戏设计文档.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef/u);
     const allowed = hasCharacters ? 'global-character-design' : 'global-visual-baseline';
     const skipped = hasCharacters ? 'global-visual-baseline' : 'global-character-design';
-    await assert.rejects(receive(selection.previous, skipped), /尚未核实下一张审阅卡/);
-    assert.ok((await receive(selection.previous, allowed)).structuredContent.continuationReceipt);
+    assert.equal(allowedTarget(selection.previous, skipped), false);
+    assert.equal(allowedTarget(selection.previous, allowed), true);
   }
-  const characters = await claimReview('global-character-design', 'character-sheet');
+  const characters = await route('global-character-design', 'character-sheet');
   assert.match(characters.instruction, /全套角色设定/);
-  assert.ok((await receive(characters.previous, 'global-visual-baseline')).structuredContent.continuationReceipt);
-  const baseline = await claimReview('global-visual-baseline', 'approved-visual');
+  assert.equal(allowedTarget(characters.previous, 'global-visual-baseline'), true);
+  const baseline = await route('global-visual-baseline', 'approved-visual');
   assert.match(baseline.instruction, /脑暴至少两种.*loadingIdeas.*recommendationReason/u);
   assert.match(baseline.instruction, /分别设计共用等待层.*跳转加载进度页.*loading-design/u);
-  assert.ok((await receive(baseline.previous, 'loading-design')).structuredContent.continuationReceipt);
-  const revision = await claimReview('loading-design', 'revise-loading', { decision: 'REJECTED', feedback: '改用折船' });
+  assert.equal(allowedTarget(baseline.previous, 'loading-design'), true);
+  const revision = await route('loading-design', 'revise-loading', { decision: 'REJECTED', feedback: '改用折船' });
   assert.match(revision.instruction, /改选备选创意.*loadingIdeas 首项.*稿件.*原 reviewId/u);
-  assert.ok((await receive(revision.previous, 'loading-design')).structuredContent.continuationReceipt);
-  const loading = await claimReview('loading-design', 'approved-loading');
+  assert.equal(allowedTarget(revision.previous, 'loading-design'), true);
+  const loading = await route('loading-design', 'approved-loading');
   assert.match(loading.instruction, /阶段 4 实现统一加载服务/u);
   assert.match(loading.instruction, /COMPLETE.*自动进入阶段 5.*SCENE.*完整局内循环/u);
   assert.doesNotMatch(revision.instruction, /自动进入阶段 5/u);
@@ -366,7 +372,7 @@ test('纯返修无账本，风格专项只保存授权的执行参数', async (t
   const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${selection}`;
   const scope = { view: 'stage4-style-review.html', projectPath: repo };
   const record = await prepareWorkshopContinuation({ scope, snapshot }, text, allowWorkshopEditorHandoff);
-  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId, claimId: randomUUID() });
   assert.deepEqual(claim.payload, { action: 'stage4-online-reference', context: {
     proposalPath: proposal.path, proposalSha256: proposal.sha256, styleId: 'current-style',
   } });
@@ -391,7 +397,7 @@ test('游戏画法卡不绑定色板，只有 App 可单独发起配色续作', 
   assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', appTool, selection), app), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, { ...selection, proposalSha256: 'b'.repeat(64) }), app), false);
   const record = await prepareWorkshopContinuation(app, prompt('一套', appTool, selection), allowWorkshopEditorHandoff);
-  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId });
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId, claimId: randomUUID() });
   assert.deepEqual(claim.payload, { action: 'stage4-palette', context: { ...context, showTool: 'show_app_workshop', review: 'stage4_app_style_review' } });
 });
 

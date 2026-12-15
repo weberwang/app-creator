@@ -307,6 +307,11 @@
         "returnState": {
           "type": "string"
         },
+        "releaseIdentity": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "发布暂停时的动作、精确批准和执行资料身份。"
+        },
         "resolvedAt": {
           "type": [
             "string",

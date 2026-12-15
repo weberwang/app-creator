@@ -10,6 +10,7 @@ import { assertNoOpenGrilling, bindWorkSource, collectReservedWorkPaths, loadPac
 import { freezeGameGrilling } from './game-project.mjs';
 import { assertProjectReady } from './product-stage-gates.mjs';
 import { assertFoundationVisual } from './foundation-visual.mjs';
+import { assertFoundationDesignPack } from './module-stages.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { assertOwnedPath, loadProfile, pathMatch, validateWork } from './validation.mjs';
 import { inspectPendingRegressionExecution, inspectWork, loadWork, response } from './workflow.mjs';
@@ -24,8 +25,9 @@ import { readCoveragePlan } from './system-coverage-binding.mjs';
 import { collectWorld3DMutableSourcePaths } from './world3d-file-snapshots.mjs';
 import { needsFoundationData, readFoundationData } from './foundation-data.mjs';
 import { assertEntityReviewIdentity } from './module-entity-review.mjs';
-import { assertPlanningStyleReviewFiles, FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-card.mjs';
-import { assertPlanningBreakdownFiles } from './v4-model-breakdown.mjs';
+import { assertPlanningStyleReviewFiles } from './project-review-card.mjs';
+import { FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-storage.mjs';
+import { assertPlanningReviewFiles } from './planning-review-files.mjs';
 
 const PLAN_FIELDS = new Set(['executionUnits', 'gateAssessments', 'systemCoverage']);
 const PLAN_UNIT_FIELDS = new Set(['unitId', 'owner', 'paths', 'acceptanceCommands', 'type', 'parallelGroup', 'dependsOn', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
@@ -55,6 +57,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   validatePlanShape(plan);
   // 先检查需求、设计与任务闭环，缺项时不创建实施包或证据目录。
   validateSystemCoverage(repo, work, plan);
+  if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, plan);
   assertPlanningState(repo, work);
   if (work.gameProjectRef && work.visual?.stage === 'V1') freezeGameGrilling(repo, work);
   freezeProductionDependencies(repo, work, inspectProductionDependencySource);
@@ -361,34 +364,56 @@ function validatePlanShape(plan) {
     } else if (['sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired'].some((key) => unit[key] !== undefined)) throw new WorkflowError(`executionUnits[${index}] 缺少 sampleRole`);
     if (unit.sampleDecisionRequired !== undefined && typeof unit.sampleDecisionRequired !== 'boolean') throw new WorkflowError(`executionUnits[${index}].sampleDecisionRequired 必须为布尔值`);
   }
-  if (plan.gateAssessments !== undefined) {
-    assertObjectFields(plan.gateAssessments, new Set(GATE_KEYS), 'Work Plan.gateAssessments');
-    for (const gate of GATE_KEYS) {
-      const assessment = plan.gateAssessments[gate];
-      if (assessment === undefined) continue;
-      assertObjectFields(assessment, GATE_ASSESSMENT_FIELDS, `gateAssessments.${gate}`);
-      if (!['PASS', 'FAIL', 'NOT_RUN'].includes(assessment.status)) throw new WorkflowError(`gateAssessments.${gate}.status 无效`);
-      requireSafeText(assessment.reason, `gateAssessments.${gate}.reason`);
-    }
+  if (plan.gateAssessments !== undefined) validateGateAssessments(plan.gateAssessments);
+}
+
+/** 重新评估与计划共用 F0–F2 输入合同，工程结果和外部批准不能由自评提供。 */
+function validateGateAssessments(assessments) {
+  assertObjectFields(assessments, new Set(GATE_KEYS), 'Work Plan.gateAssessments');
+  for (const [gate, assessment] of Object.entries(assessments)) {
+    assertObjectFields(assessment, GATE_ASSESSMENT_FIELDS, `gateAssessments.${gate}`);
+    if (!['PASS', 'FAIL', 'NOT_RUN'].includes(assessment.status)) throw new WorkflowError(`gateAssessments.${gate}.status 无效`);
+    requireSafeText(assessment.reason, `gateAssessments.${gate}.reason`);
   }
 }
 
-/** 确认所有计划前置状态均未冻结执行或证据记录。 */
-function assertPlanningState(repo, work) {
-  // 基础工程首次计划前重置时，恢复到方案态要求 F1。仅允许在新证据目录补交计划，恢复仍走原有门禁。
+/** 在返工产生的新执行轮次中补交事实，不能直接解除 RETURN 或倒改执行中的质量门。 */
+function assertBeforeExecution(repo, work) {
   const pending = work.returnRecord;
-  const earlyFoundationReset = work.globalState === 'RETURN' && work.workItemType === 'FOUNDATION'
-    && pending?.affectedScope === 'stage:foundation-engineering' && pending.returnState === 'PROPOSAL'
-    && pending.resolvedAt === null && pending.evidenceRoot !== work.evidenceRoot
-    && work.gateStatus.F1 === 'NOT_RUN';
-  if (!earlyFoundationReset && !['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+  const replanning = work.globalState === 'RETURN' && pending?.resolvedAt === null && pending.evidenceRoot
+    && fileIdentityKey(repo, pending.evidenceRoot) !== fileIdentityKey(repo, work.evidenceRoot);
+  if (work.workItemType === 'PROJECT' || (!replanning && !['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState))) {
     throw new WorkflowError(`当前状态不允许生成 Work Plan：${work.globalState}`);
-  }
-  if (work.implementationPackageRef || work.evidenceRef || work.planningRef) {
-    throw new WorkflowError('Work Item 已绑定计划、实施包或证据，拒绝覆盖已有记录');
   }
   const evidenceRoot = repoPath(repo, work.evidenceRoot, 'Work Item.evidenceRoot').relative;
   assertPathAbsent(repo, `${evidenceRoot}/execution-state.json`, '拒绝复用已有 Execution State');
+}
+
+/** 设计返工尚无可执行单元时可单独补门。将结论和理由一同保留，避免依赖易覆盖的输入文件。 */
+export async function reassessWork({ repo, workItem, specPath }) {
+  return withWorkLock(repo, workItem, async () => {
+    const work = loadWork(repo, workItem);
+    assertBeforeExecution(repo, work);
+    const spec = readJson(repo, specPath, '质量门复核');
+    assertObjectFields(spec, new Set(['gateAssessments']), '质量门复核');
+    validateGateAssessments(spec.gateAssessments);
+    if (!Object.keys(spec.gateAssessments).length) throw new WorkflowError('质量门复核至少要提交一项有依据的结论');
+    for (const [gate, assessment] of Object.entries(spec.gateAssessments)) work.gateStatus[gate] = assessment.status;
+    work.revision += 1;
+    (work.transitionHistory ??= []).push({ from: work.globalState, to: work.globalState,
+      revision: work.revision, gateAssessments: spec.gateAssessments });
+    validateWork(work, { repo });
+    await atomicWriteJson(repo, workItem, work);
+    return response({ status: 'PASS', work, changed: true, metadata: { assessed: Object.keys(spec.gateAssessments) } });
+  });
+}
+
+/** 重新计划也只能提交一份新包，不能覆盖仍受冻结保护的工作计划。 */
+function assertPlanningState(repo, work) {
+  if (work.implementationPackageRef || work.evidenceRef || work.planningRef) {
+    throw new WorkflowError('Work Item 已绑定计划、实施包或证据，拒绝覆盖已有记录');
+  }
+  assertBeforeExecution(repo, work);
 }
 
 /** 按 Work Item 领域类型提供缺省执行单元类型。 */
@@ -581,7 +606,7 @@ function assertPathAbsent(repo, value, message) {
   }
 }
 
-/** 允许阶段 4 设计和 V4 主体拆解先于实施计划，只复用同轮审阅文件。 */
+/** 先审后计划时只接纳同轮设计输入和审阅，拒绝任何旧执行或未知文件。 */
 function validatePlanningEvidenceRoot(repo, workItemPath, work) {
   const target = repoPath(repo, work.evidenceRoot, '证据目录');
   let stat;
@@ -594,16 +619,17 @@ function validatePlanningEvidenceRoot(repo, workItemPath, work) {
   const rejectExisting = () => new WorkflowError(`拒绝复用已有 evidenceRoot：${target.relative}`, 'ALREADY_EXISTS');
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw rejectExisting();
   const entries = readdirSync(target.absolute, { withFileTypes: true });
-  if (work.visual?.stage === 'V4' && work.visual.designRoute === 'world-3d') {
-    if (entries.length !== 1 || entries[0].name !== 'stage5-card-reviews' || !entries[0].isDirectory()) throw rejectExisting();
-    assertPlanningBreakdownFiles(repo, workItemPath, work);
+  const reviews = entries.find(({ name }) => name === 'stage5-card-reviews');
+  if (reviews && !reviews.isDirectory()) throw rejectExisting();
+  if (!needsFoundationData(work)) {
+    if (entries.length !== 1 || !reviews) throw rejectExisting();
+    assertPlanningReviewFiles(repo, workItemPath, work);
     return true;
   }
-  if (!needsFoundationData(work)) throw rejectExisting();
   const data = entries.some(({ name }) => name === allowed[0]);
   const audit = entries.some(({ name }) => name === allowed[1]);
   const style = entries.some(({ name }) => name === FOUNDATION_STYLE_REVIEW_DIRECTORY);
-  if ((!data && !style) || (!data && audit) || entries.some((entry) => entry.name === FOUNDATION_STYLE_REVIEW_DIRECTORY
+  if ((!data && !style && !reviews) || (!data && audit) || entries.some((entry) => entry === reviews || entry.name === FOUNDATION_STYLE_REVIEW_DIRECTORY
     ? !entry.isDirectory() : !entry.isFile() || !allowed.includes(entry.name))) throw rejectExisting();
   if (data) {
     const { plan, path, reviewPath } = readFoundationData(repo, work);
@@ -611,6 +637,7 @@ function validatePlanningEvidenceRoot(repo, workItemPath, work) {
     if (audit) assertEntityReviewIdentity(plan, readJson(repo, reviewPath, '全局实体审阅记录'));
   }
   if (style) assertPlanningStyleReviewFiles(repo, workItemPath, work, target.relative);
+  if (reviews) assertPlanningReviewFiles(repo, workItemPath, work);
   return true;
 }
 

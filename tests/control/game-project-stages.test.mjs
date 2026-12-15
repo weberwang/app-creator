@@ -11,6 +11,7 @@ import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
@@ -18,7 +19,9 @@ import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workf
 import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
-import { bindImplementation, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
+import { bindImplementation, prepareGlobalVisualFixture, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
+import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { approveGdd, approveMonetization, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
@@ -50,11 +53,13 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const previousTokens = process.env.STAGE3_REVIEW_TOKENS_DIR;
   const previousStage1 = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
   const previousStage2Tokens = process.env.STAGE2_REVIEW_TOKENS_DIR;
+  const previousStage5Tokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
   const reviewTabs = join(repo, 'review-tabs');
   process.env.STAGE3_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(repo, 'stage1-tokens');
   process.env.STAGE2_REVIEW_TOKENS_DIR = join(repo, 'stage2-tokens');
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'stage5-tokens');
   process.env.WORKSHOP_REVIEW_TABS_DIR = reviewTabs;
   t.after(() => {
     if (previousTokens === undefined) delete process.env.STAGE3_REVIEW_TOKENS_DIR;
@@ -63,6 +68,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     else process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = previousStage1;
     if (previousStage2Tokens === undefined) delete process.env.STAGE2_REVIEW_TOKENS_DIR;
     else process.env.STAGE2_REVIEW_TOKENS_DIR = previousStage2Tokens;
+    if (previousStage5Tokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = previousStage5Tokens;
     if (previousTabs === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
     else process.env.WORKSHOP_REVIEW_TABS_DIR = previousTabs;
   });
@@ -140,6 +147,12 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
   });
   const approvedLoop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pendingLoop.token, decision: 'APPROVED' });
+  // 按状态提示显式解除等待后，前面已确认的所有分组仍须属于同一审阅轮次。
+  passed(call('transition', ...shared, '--to', 'INTAKE', '--return-resolution', '原试玩稿已经确认'));
+  const existingLoop = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
+    workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
+  });
+  assert.deepEqual(existingLoop.decisionRef, approvedLoop.decisionRef);
   // 流程图发生变化时，已有试玩不能替代对应 GDD 章节重新确认。
   writeFileSync(join(repo, flowPreview), syntheticDesignPng('游戏循环修订', 6, 6));
   assert.notEqual(submit('changed-game-loop-diagram', { ...definition, approval: approvedLoop.approval }).status, 0);
@@ -327,6 +340,17 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const scene = loadWork(repo, module);
   assert.equal(scene.gameMount, 'content');
   assert.match(call('visual-stage', '--work-item', module, '--to', 'V2').stderr, /阶段 4 基础工程/);
+  const facts = write(repo, 'docs/scene-facts.json', { gateAssessments: {
+    F0: { status: 'PASS', reason: '首批范围已确认' }, F1: { status: 'PASS', reason: '已核对入口和批次' },
+  } });
+  passed(call('reassess', '--work-item', module, '--spec', facts.path));
+  for (const state of ['BASELINE', 'PROPOSAL']) passed(call('transition', '--work-item', module, '--to', state));
+  const { item } = await createModuleDiagramFixture(repo, 'docs/scene');
+  const scenePlan = write(repo, 'docs/scene-plan.json', { schemaVersion: '1.0', stage: 'V1', kind: 'module-plan',
+    workItemId: scene.workItemId, reviewId: 'level', title: '首批采矿场景', mode: 'all', items: [item] });
+  /** 同一份 V1 正式稿应在工程完成后才能送审。 */
+  const reviewScene = () => callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: module, manifestPath: scenePlan.path });
+  await assert.rejects(reviewScene(), /阶段 4 基础工程/);
   const foundationPath = created.metadata.workItemPath;
   const foundationArgs = ['--work-item', foundationPath];
   Object.assign(foundation.gateStatus, { F0: 'PASS', F1: 'PASS', F2: 'PASS' });
@@ -336,6 +360,15 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   await putFoundationDataFixture(repo, review);
   const { packPath, units } = await bindImplementation({ repo, work: review, workPath: foundationPath, stage: 'foundation',
     unitPaths: [report.entryPoints[0]] });
+  assert.match(call('transition', ...foundationArgs, '--to', 'IMPLEMENTING').stderr, /基础视觉冻结清单/);
+  const baseline = await prepareGlobalVisualFixture(repo, scene);
+  review.foundationVisualRef = write(repo, 'docs/foundation-visual.json', { schemaVersion: '1.0', projectId: review.projectId,
+    stack: review.stack, foundationWorkItemPath: foundationPath, baselines: [{ route: 'image', ref: baseline }] });
+  write(repo, foundationPath, review);
+  assert.match(call('transition', ...foundationArgs, '--to', 'IMPLEMENTING').stderr, /实施包缺少当前全局视觉/);
+  const pack = JSON.parse(readFileSync(join(repo, packPath), 'utf8'));
+  pack.systemCoverage.modules[0].designRefs.push(review.foundationVisualRef);
+  write(repo, packPath, pack);
   passed(call('transition', ...foundationArgs, '--to', 'IMPLEMENTING'));
   await submitPassingUnits({ repo, work: loadWork(repo, foundationPath), workPath: foundationPath, packPath, units });
   passed(call('unit-check', ...foundationArgs, '--result', units[0].resultPath));
@@ -344,7 +377,13 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   write(repo, manifestPath, { ...manifest, schemaVersion: '1.0', workItemId: foundation.workItemId, stack: 'phaser', implementationPackageRef: packPath });
   write(repo, path, report);
   write(repo, foundationPath, { ...implementation, evidenceRef: { path: manifestPath }, gateStatus: { ...implementation.gateStatus, F3: 'PASS' } });
-  for (const state of ['VALIDATING', 'PASSED', 'COMPLETE']) passed(call('transition', ...foundationArgs, '--to', state));
+  for (const state of ['VALIDATING', 'PASSED']) passed(call('transition', ...foundationArgs, '--to', state));
+  await assert.rejects(reviewScene(), /阶段 4 基础工程/);
+  const completed = passed(call('transition', ...foundationArgs, '--to', 'COMPLETE'));
+  assert.match(completed.next.join(' '), /--production-scope.*--production-batch.*init/);
+  const proposed = await reviewScene();
+  assert.equal(proposed.decision, 'PENDING');
+  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: proposed.token, decision: 'APPROVED' });
   assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
   write(repo, report.nativeSourceRef.path, '已变化的正式宿主');
   assert.throws(() => assertGameProjectReady(repo, scene, verifyFoundation), /SHA-256/);
@@ -381,6 +420,33 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   passed(submit('architecture-v2', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.equal(loadWork(repo, projectPath).gameReturnReason, undefined);
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 1–3 基线已变更/);
+  // 已完成工程须先显式重置。新架构不能继承原视觉、数据、执行或人工批准。
+  const rebind = ['rebind-upstream', ...foundationArgs, '--reason', '按新架构重验基础工程'];
+  assert.match(call(...rebind).stderr, /重置/);
+  const previous = loadWork(repo, foundationPath);
+  await commitWorkshopReset(repo, foundationPath, planWorkshopReset(repo, foundationPath, previous, 'foundation-engineering', '架构变更'));
+  passed(call(...rebind));
+  const renewedFoundation = loadWork(repo, foundationPath);
+  assert.notEqual(renewedFoundation.gameProjectRef.sha256, previous.gameProjectRef.sha256);
+  assert.equal(renewedFoundation.gameProjectRef.path, previous.gameProjectRef.path);
+  assert.doesNotThrow(() => assertGameProjectReady(repo, renewedFoundation));
+  assert.ok(!renewedFoundation.globalVisualBaselineRef && !renewedFoundation.foundationVisualRef && !renewedFoundation.globalDataRef);
+  assert.ok(!renewedFoundation.implementationPackageRef && !renewedFoundation.evidenceRef);
+  assert.ok(Object.values(renewedFoundation.gateStatus).every((value) => value === 'NOT_RUN'));
+  assert.equal(renewedFoundation.returnRecord.returnState, 'BASELINE');
+  // 原场景可以保留挂载和生产批次。传错新范围时先拒绝，不能破坏重置后可重试的状态。
+  await commitWorkshopReset(repo, module, planWorkshopReset(repo, module, loadWork(repo, module), 'V1', '重做首批关卡'));
+  const pendingScene = loadWork(repo, module);
+  const sceneRebind = ['rebind-upstream', '--work-item', module, '--reason', '更新首批关卡架构'];
+  assert.match(call(...sceneRebind, '--production-scope', scopePath, '--production-batch', 'unknown').stderr, /未知生产批次/);
+  assert.deepEqual(loadWork(repo, module), pendingScene);
+  passed(call(...sceneRebind));
+  const renewedScene = loadWork(repo, module);
+  assert.deepEqual(renewedScene.gameProjectRef, renewedFoundation.gameProjectRef);
+  assert.deepEqual(renewedScene.productionScopeRef, scene.productionScopeRef);
+  assert.equal(renewedScene.productionBatchId, scene.productionBatchId);
+  assert.equal(renewedScene.gameMount, scene.gameMount);
+  assert.throws(() => assertGameProjectReady(repo, renewedScene, verifyFoundation), /阶段 4 基础工程/);
 });
 
 /** 对照同一既有工程在绑定模板前后的证据要求，避免局部改动被强制迁移。 */

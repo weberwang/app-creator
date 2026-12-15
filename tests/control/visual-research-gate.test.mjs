@@ -230,6 +230,8 @@ test('补充记录、调研清单和本地来源分别受到实施计划写入�
   for (const path of paths) {
     const units = [{ unitId: 'write', owner: 'test', paths: [path], acceptanceCommands: ['node --version'] }];
     const plan = { executionUnits: units, systemCoverage: createSystemCoverage(repo, work, units) };
+    // 先满足基础工程的设计引用要求，让反例真正抵达执行路径保护检查。
+    plan.systemCoverage.modules[0].designRefs.push(work.foundationVisualRef);
     const planPath = await putJson(repo, 'research-test/plan.json', plan);
     const before = await readFile(resolve(repo, path));
     await assert.rejects(prepareWorkRecords({ repo, workItem: workPath, planPath }), /执行单元路径不能覆盖工作流控制记录/);

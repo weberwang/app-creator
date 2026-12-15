@@ -566,6 +566,9 @@ test('仅设计提案沿现有控制器V2交付，不预建工程且不能进入
   work.globalVisualBaselineRef = write(f.repo, 'proposal-baseline.json', baseline(proposalFixture));
   work.visual.domainEvidenceRef = write(f.repo, 'proposal-domain.json', doc); write(f.repo, path, work);
   assert.equal(work.implementationPackageRef, null); assert.equal(work.visual.functionBaselineRef, undefined);
+  const next = inspectWork(f.repo, work, { strict: true }).next.join(' ');
+  assert.match(next, /transition --to COMPLETE/);
+  assert.doesNotMatch(next, /visual-stage --to V3|IMPLEMENTING/);
   await assert.rejects(advanceVisual({ repo: f.repo, workItem: path, to: 'V3' }), /设计提案/);
   await assert.rejects(transitionWork({ repo: f.repo, workItem: path, to: 'REVIEW', args: {} }).then(() => transitionWork({ repo: f.repo, workItem: path, to: 'IMPLEMENTING', args: {} })), /F2|提案/);
   await transitionWork({ repo: f.repo, workItem: path, to: 'COMPLETE', args: {} });

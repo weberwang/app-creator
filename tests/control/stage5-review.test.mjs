@@ -9,6 +9,7 @@ import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/
 import { assertWorldReviewCards } from '../../skills/app-workflow-control/scripts/runtime/v3-world-review.mjs';
 import { freezeReviewContent } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-content.mjs';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assertEngineeringReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
 import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -341,6 +342,14 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
   await put(repo, updatedPath, originalSketch);
   await call('submit_stage5_review', { token: revisedCharacters.token, decision: 'APPROVED' });
   assert.equal(call('read_workflow_evidence_review', characterArgs).decision, 'APPROVED');
+  // 阶段 4 完成后，下游可以复验风格链，但不能由原卡再次签发令牌或接受提交。
+  await putJson(repo, workPath, { ...work, globalState: 'COMPLETE' });
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
+  await assert.rejects(callStage4StyleReviewTool(repo, 'show_stage4_style_review', { workItemPath: workPath, proposalPath }), /不处于/);
+  await assert.rejects(callStage4StyleReviewTool(repo, 'submit_stage4_style_review', {
+    token: style.token, decision: 'APPROVED', selectedId: 'pixel-art',
+  }), /不处于/);
+  await putJson(repo, workPath, work);
   // 风格、选稿和角色图串联，基础工程独立的全局实体无需重复确认。
   const rows = listWorkshopReviewResults(repo, workPath, await readWork(repo, workPath), 'foundation-engineering');
   const styleReset = await previewWorkshopReviewReset(repo, {
@@ -354,6 +363,7 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
   const noCharacters = await call('show_workflow_evidence_review', sketchArgs);
   const noCharactersDecision = await call('submit_stage5_review', { token: noCharacters.token,
     decision: 'APPROVED', selectedId: 'sketch-1' });
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workPath)), /变化|已确认|无效/);
   await save({ ...characters, sketchDecisionRef: noCharactersDecision.decisionRef }, characterPath);
   await assert.rejects(call('show_workflow_evidence_review', characterArgs), /包含角色/);
   await assert.rejects(applyWorkshopReviewReset(repo, styleReset.token), /变化/);
@@ -451,7 +461,10 @@ test('V4 逐项绑定实际模型和原图尺寸，外部资源不能作为模�
   assert.equal(card.items[1].hasModel, true);
   const model = call('read_stage5_review_model', { token: card.token, itemId: 'character' });
   assert.deepEqual(model, { mimeType: 'model/gltf-binary', data: glb({}).toString('base64') });
+  await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
   await writeFile(join(repo, 'approval/card.glb'), glb({ images: [{ uri: 'https://example.invalid/image.png' }] }));
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workPath)), /内容已变化/);
   assert.throws(() => call('read_stage5_review_model', { token: card.token, itemId: 'character' }), /内容已变化/);
   assets.items[1].model = await frozenReview(repo, 'approval/card.glb');
   await save(assets);
@@ -518,7 +531,9 @@ test('V4 帧动画卡片确认本轮实际导出并带目标适配器，旧导�
   assert.equal((await call('read_stage5_review')).decision, 'APPROVED');
   await assert.rejects(call('export_v4_animation_atlas', { token: card.token, edits }), /仅待审阅/);
   const adapter = second.files.find(({ path }) => path.endsWith('/adapter/threejs/frame-atlas.mjs'));
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
   await writeFile(join(repo, adapter.path), '适配器已修改');
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workPath)), /导出文件内容已变化/);
   await assert.rejects(call('read_stage5_review'), /导出文件内容已变化/);
   await assert.rejects(call('show_v4_frame_animation_review'), /导出文件内容已变化/);
 });
@@ -555,6 +570,7 @@ test('V3 修订图供拆解与布局共用，原稿仍需有效，旧图不能�
   await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' }), /变化/);
   await put(repo, revisionImage.path, bytes);
   await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' });
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
   const args = { workItemPath: workPath, manifestPath: 'approval/layout.json' };
   const nodes = [{ id: 'home', title: '回大厅', parentId: null, anchorMin: [0, 1], anchorMax: [0, 1],
     pivot: [0.5, 0.5], anchoredPosition: [49, -49], sizeDelta: [78, 58] }];
@@ -574,7 +590,10 @@ test('V3 修订图供拆解与布局共用，原稿仍需有效，旧图不能�
     const { assets } = await freezeReviewContent(repo, panel, (data) => data.toString('base64'));
     assert.deepEqual(assets.map(({ id }) => id), [bytes.toString('base64')]);
   }
+  await call('submit_stage5_review', { token: editable.token, decision: 'APPROVED' });
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
   await rm(join(repo, revisionImage.path));
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workPath)), /不存在/);
   assert.throws(() => call('read_stage5_review_image', design), /不存在/);
   await assert.rejects(call('submit_stage5_review', { token: editable.token, decision: 'APPROVED' }), /不存在/);
 });

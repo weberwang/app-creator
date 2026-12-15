@@ -8,6 +8,7 @@ import { workflowStateLabel } from './responses.mjs';
 import { isStandardFoundation } from './foundation-handoff.mjs';
 import { inspectGameProject, isGameProject } from './game-project.mjs';
 import { inspectProductProject } from './product-stage-gates.mjs';
+import { projectReviewRevision } from './project-review-revision.mjs';
 import { resetTargets } from './workshop-reset-state.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
@@ -56,8 +57,7 @@ function itemSnapshot(repo, path, { file, work }) {
   if (!file || file.isSymbolicLink() || !file.isFile()) throw new WorkflowError('工作项不是普通文件');
   if (!work) throw new WorkflowError('工作项无法读取或格式不符合控制器规范');
   // 项目重置后可能仍停留在同一阶段和状态。入口沿用送审时的版本，其他工作项按证据目录区分轮次。
-  const basis = work.workItemType === 'PROJECT'
-    ? work.revision - Number(work.globalState === 'BLOCKED') : work.evidenceRoot;
+  const basis = work.workItemType === 'PROJECT' ? projectReviewRevision(work) : work.evidenceRoot;
   const reviewRound = createHash('sha256').update(JSON.stringify([work.workItemId, basis])).digest('hex');
   // 回退后下游原决定仍待复核，直到重新进入对应阶段。它们不再是已完成的上游阻塞项。
   const waiting = STAGES.slice(STAGES.indexOf(work.stageId) + 1, 3).filter((stage) =>

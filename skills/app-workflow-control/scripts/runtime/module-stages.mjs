@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readModulePlan, samePlanRef } from './module-plan.mjs';
-import { assertFoundationVisual } from './foundation-visual.mjs';
+import { assertFoundationVisual, requiresFoundationVisual } from './foundation-visual.mjs';
 import { assertModuleDraftUnchanged, assertModuleVisualDesign } from './module-visual-design.mjs';
 import { assertFunctionSnapshotFiles } from './function-baseline-files.mjs';
 import { freezeWorld3DModuleSpace, isWorld3D, world3dModelArchiveEvidenceRoot } from './world3d-contract.mjs';
@@ -114,7 +114,10 @@ export function assertModuleRuntime(repo, work, { historical = false } = {}) {
 
 /** 阶段四执行计划须引用同一份冻结清单，避免在 COMPLETE 后补登记另一份稿。 */
 export function assertFoundationDesignPack(repo, work, pack) {
-  if (!work.foundationVisualRef) return;
+  if (!work.foundationVisualRef) {
+    if (requiresFoundationVisual(repo, work)) throw new WorkflowError('先确认并登记基础视觉冻结清单 foundationVisualRef，再冻结阶段 4 实施计划');
+    return;
+  }
   const refs = pack.systemCoverage.modules.filter((module) => ['implement', 'reuse'].includes(module.status))
     .flatMap((module) => module.designRefs);
   if (!refs.some((ref) => samePlanRef(repo, ref, work.foundationVisualRef))) {
@@ -192,8 +195,11 @@ export function assertModuleStage(repo, work, {
   }
   assertVisualReview(repo, frozen, 'V2');
   assertConfirmedDesign(repo, frozen, plan, validateHumanReview);
-  // V3 刚进入时尚未编写新阶段封套，沿用 V2 封套可通过本检查，继续推进时再由 V3 原生门核对。
-  assertModuleDraftUnchanged(repo, frozen, work);
+  // V3–V5 返工会主动清空领域证据。重做期间只用已复核的 V2 归档比对设计，不能把归档写成新阶段证据。
+  const rebuilding = work.returnRecord && !work.visual.domainEvidenceRef
+    && ['RETURN', 'PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'BLOCKED'].includes(work.globalState);
+  const draft = rebuilding ? { ...work, visual: { ...work.visual, domainEvidenceRef: frozen.visual.domainEvidenceRef } } : work;
+  assertModuleDraftUnchanged(repo, frozen, draft);
   if (['V4', 'V5'].includes(work.visual.stage)) assertLevelAssemblyHandoff(repo, work, plan, { historical });
 }
 

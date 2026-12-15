@@ -22,7 +22,7 @@ function pendingSlot(repo, row) {
     .replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
   return { path, value: { schemaVersion: old.schemaVersion, slotKey: old.slotKey, generation, manifestRef: old.manifestRef,
     ...previewFields(old),
-    reviewKind: row.kind, reviewId: row.reviewId, resetStage: row.visualStage ?? String(STAGES.indexOf(row.phaseId) + 1),
+    reviewStage: old.reviewStage, reviewKind: row.kind, reviewId: row.reviewId, resetStage: row.visualStage ?? String(STAGES.indexOf(row.phaseId) + 1),
     ...(old.invalidInputs?.length && { invalidInputs: old.invalidInputs }),
     ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) } };
 }
@@ -139,7 +139,11 @@ function rewindItem(repo, item, target, reason, selected) {
     preserveVisualInputs(work, next, affected, keepFrozen);
   }
   if (work.integrationEvidenceRef) delete next.integrationEvidenceRef;
-  if (!selected && work.workItemType === 'RELEASE') delete next.finalIntegrationRef;
+  if (!selected && work.finalIntegrationRef) {
+    // 仅保留追溯路径，重新验收并显式绑定前不得当作有效发布依据。
+    next.returnRecord.previousFinalIntegrationRef = work.finalIntegrationRef;
+    delete next.finalIntegrationRef;
+  }
   next.returnRecord.invalidatedRefs = next.invalidatedRefs;
 }
 

@@ -39,6 +39,52 @@ test('V1 设计图换源须重新导出，更新声明、覆盖原路径、重�
   await assert.rejects(call('submit_stage5_review', { token: first.token, decision: 'APPROVED' }), /变化/);
 });
 
+test('V1 只改 drawio 末尾空白允许重新登记相同预览，摘要、附件和原决定仍按完整字节核验', async (t) => {
+  const { repo, diagramPath, reportPath, file, call, manifest, save } = await stage(t, 'V1');
+  const first = await call('show_stage5_review');
+  await call('submit_stage5_review', { token: first.token, decision: 'APPROVED' });
+  const item = manifest.items[0];
+  const original = await readFile(join(repo, diagramPath), 'utf8');
+  item.artifacts[0] = await file(diagramPath, original + '\r\n \t');
+  await save();
+  await assert.rejects(call('show_stage5_review'), /image.sourceHashes/);
+  item.image.sourceHashes = [item.artifacts[0].sha256];
+  await save();
+  const next = await call('show_stage5_review');
+  assert.notEqual(next.reviewVersion, first.reviewVersion);
+  assert.equal(next.decision, 'PENDING');
+  await assert.rejects(call('submit_stage5_review', { token: first.token, decision: 'APPROVED' }), /变化/);
+  await file(reportPath, '附件已发生变化');
+  await assert.rejects(call('submit_stage5_review', { token: next.token, decision: 'APPROVED' }), /产物内容已变化/);
+  item.artifacts[1] = await frozenReview(repo, reportPath);
+  // 内部空格和非 XML 空白均保留，不能用旧预览掩盖实质变化。
+  for (const changed of [original.replace('进入模块', '进入模块 '), original + '\u00a0']) {
+    item.artifacts[0] = await file(diagramPath, changed);
+    item.image.sourceHashes = [item.artifacts[0].sha256];
+    await save();
+    await assert.rejects(call('show_stage5_review'), /上一版预览/);
+  }
+});
+
+test('V1 多图源逐一核对，跨读取块的尾部空白可忽略，内部空白变化仍拒绝同图', async (t) => {
+  const { file, call, manifest, save } = await stage(t, 'V1');
+  const item = manifest.items[0];
+  const source = item.artifacts[0];
+  const spaces = ' '.repeat(512 * 1024);
+  /** 同一条目同时引用两份图源，变更第二份时也必须阻止复用旧图。 */
+  async function update(text) {
+    const second = await file('approval/second.drawio', text);
+    item.artifacts = [source, second];
+    item.image.sourceHashes = [second.sha256, source.sha256];
+    await save();
+    return call('show_stage5_review');
+  }
+  const first = await update(`<mxfile>${spaces}</mxfile>`);
+  const renewed = await update(`<mxfile>${spaces}</mxfile>${spaces}`);
+  assert.notEqual(renewed.reviewVersion, first.reviewVersion);
+  await assert.rejects(update(`<mxfile> ${spaces}</mxfile>${spaces}`), /上一版预览/);
+});
+
 test('V4 即使清单遗留已失效的缩略图，展示与归档也只读取当前正式图', async (t) => {
   const { repo, workPath, file, save, call } = await stage(t, 'V4');
   const item = { id: 'cover', title: '封面', image: await file('approval/cover.png', syntheticDesignPng('原图')),

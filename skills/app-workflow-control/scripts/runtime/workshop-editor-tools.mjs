@@ -120,7 +120,7 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   const oldReceipt = session.snapshot?.continuationReceipt;
   const bound = scope.continuations?.get(args.requestId);
   if (['read_workshop_continuation', 'begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery',
-    'ack_workshop_continuation_opened'].includes(name)) {
+    'reconcile_workshop_continuation_delivery', 'ack_workshop_continuation_opened'].includes(name)) {
     const identity = name === 'ack_workshop_continuation_opened' ? oldReceipt : bound;
     if (!identity || identity.requestId !== args.requestId || identity.projectPath !== args.projectPath
       || identity.workItemPath !== args.workItemPath || (oldReceipt === identity && identity.receiptId !== args.receiptId)) {

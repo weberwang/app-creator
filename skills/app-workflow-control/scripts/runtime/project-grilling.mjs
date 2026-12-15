@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { STAGES, VERSION } from './constants.mjs';
 import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
+import { projectReviewRevision } from './project-review-revision.mjs';
 import { getWorkSource } from './work-source.mjs';
 
 /** 关键决定本为按需送审，只有本轮确实重置过该卡时才要求重新确认，避免复用旧走查绕过重置。 */
@@ -11,7 +12,7 @@ function assertResetCriticalDecision(repo, work) {
   if (!path || work.stageId !== STAGES[0]) return;
   const key = createHash('sha256').update(fileIdentityKey(repo, path)).digest('hex');
   const slot = readReviewSlot(repo, reviewLocation(`${work.evidenceRoot}/stage1-concept-reviews`, key, 1, 'critical-decisions'));
-  if (!slot?.reviewReset || slot.revision !== work.revision - Number(work.globalState === 'BLOCKED')) return;
+  if (!slot?.reviewReset || slot.revision !== projectReviewRevision(work)) return;
   const invalid = () => new WorkflowError('立项关键决定已重置，须重新确认后再推进');
   if (!slot.decisionRef?.path) throw invalid();
   const bytes = readFileSync(repoPath(repo, slot.decisionRef.path).absolute);

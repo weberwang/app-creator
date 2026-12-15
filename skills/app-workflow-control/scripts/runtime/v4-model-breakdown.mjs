@@ -1,6 +1,5 @@
-import { readdirSync } from 'node:fs';
-import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { bindingFor, currentDecision, currentSlot, imageType, readReferenced, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
+import { WorkflowError } from './io.mjs';
+import { bindingFor, currentDecision, currentSlot, imageType, readReferenced } from './stage5-review-records.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { frozenJson, modelBreakdownBasis } from './world3d-production-basis.mjs';
 
@@ -29,34 +28,6 @@ function validateParts(manifest, modelSpecRef) {
 export function validateBreakdownCard(repo, work, manifest) {
   if (work.visual?.designRoute !== 'world-3d') throw new WorkflowError('主体拆解卡只适用于三维世界的 V4 新制模型');
   validateParts(manifest, modelBreakdownBasis(repo, work, manifest.reviewId));
-}
-
-/** 计划前允许已有同轮拆解卡及其历次退回记录，不能借此引入旧工程证据或别的工作项。 */
-export function assertPlanningBreakdownFiles(repo, workItemPath, work) {
-  const directory = `${reviewStageRoot(work, 'V4')}/stage5-card-reviews`;
-  const entries = readdirSync(repoPath(repo, directory).absolute, { withFileTypes: true });
-  const names = new Set(entries.map(({ name }) => name));
-  /** 目录中存在不属于本轮的文件时，沿用规划入口的拒绝复用语义。 */
-  const reject = () => new WorkflowError(`拒绝复用身份未确认的主体拆解审阅目录：${directory}`, 'ALREADY_EXISTS');
-  if (!entries.length) throw reject();
-  for (const entry of entries) {
-    const match = /^([a-f0-9]{64})(-[0-9a-f-]{36})?\.json$/.exec(entry.name);
-    if (!entry.isFile() || !match || !names.has(`${match[1]}.json`)) throw reject();
-    const value = readJson(repo, `${directory}/${entry.name}`, '主体拆解审阅记录');
-    if (value?.schemaVersion !== '1.0' || value.slotKey !== match[1]) throw reject();
-    const identity = match[2] ? value : frozenJson(repo, work, value.manifestRef, '主体拆解清单');
-    const binding = bindingFor(repo, workItemPath, work, value.manifestRef, identity);
-    if (identity.workItemId !== work.workItemId || identity.stage !== 'V4' || identity.kind !== 'model-breakdown'
-      || slotKey(binding) !== match[1]) throw reject();
-    if (match[2]) {
-      if (!['APPROVED', 'REJECTED'].includes(value.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(value.userMessageRef ?? '')) throw reject();
-    } else {
-      validateBreakdownCard(repo, work, identity);
-      const slot = currentSlot(binding);
-      if (!slot) throw reject();
-      currentDecision(binding, slot);
-    }
-  }
 }
 
 /** V4 验收重新核对当前审阅槽，防止清单改版或重置后仍凭磁盘上的旧批准放行。 */

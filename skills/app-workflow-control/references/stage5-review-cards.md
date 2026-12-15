@@ -78,12 +78,12 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 
 ## Codex 卡片交接与下一审阅
 
-卡内提交期间点「返回工坊」会等当前交接成功后再返回。宿主明确拒绝时保留卡片输入，修正后可以重试。发送结果未知时只查询原请求，先核对原对话，避免重复发送。
+卡内提交期间点「返回工坊」会等当前交接成功后再返回。结果未知时先核对原对话，避免重复发送。原宿主收到明确的迟到回执时，使用本次发送的 `deliveryId` 调用 `reconcile_workshop_continuation_delivery`。已送达的请求继续等待领取，只有确定发送失败才可重试。
 
 工坊只将当前有效的审阅加入卡片。已重置、被替换、材料或上游依据失效的旧审阅仅供历史回看，刷新或重连时不恢复旧标签和焦点。当前轮退回意见和未受影响的其他批次仍保留。需要重新确认时，在阶段提示中核对最早变化的材料，按当前内容重新审阅。
 
-1. 收到工坊交接后调用 `claim_workshop_continuation` 领取请求，读回实际决定或任务依据。按现有阶段门禁执行工作，修改意见处理后重新送审受影响的节点。非游戏立项、需求和技术方案确认用 `advance_workshop_project_review` 登记，游戏仍用 `game-stage`。
-2. 调用`show_app_workshop` 并指定对应的 `review`时传 `previousReview: {workItemPath, requestId, claimId}`，其中 `workItemPath` 指原卡工作项，展示工具自身的 `workItemPath` 指本次待审对象。下一卡登记后，初始化回执会更新原卡状态。普通平台准备操作回填后，用 `show_app_workshop` 打开该平台的执行结果；构建导出用专门的候选卡。
+1. 收到工坊交接后先生成并私下保存独立的随机 UUIDv4 作为 `claimId`，再以 `requestId` 和 `claimId` 调用 `claim_workshop_continuation`。领取响应丢失时原样重试，不在聊天中展示凭据。读回实际决定或任务依据，按现有门禁执行。非游戏立项、需求和技术方案确认用 `advance_workshop_project_review` 登记，游戏仍用 `game-stage`。
+2. 已有卡继续送审时调用 `refresh_app_workshop` 并指定 `review`，传 `previousReview: {workItemPath, requestId, claimId}`。其中 `workItemPath` 指原卡工作项，展示工具自身的 `workItemPath` 指本次待审对象。退回后提交同一批次的新版本，保留 `reviewId`。下一卡登记后，初始化回执会更新原卡状态。普通平台准备操作回填后在原工坊打开执行结果，构建导出用专门的候选卡。
 3. 需要等待用户输入或工程门禁时，用 `record_workshop_continuation` 的 `status: "blocked"` 登记实际缺项。到达本轮终点后，先由现有控制器记录真实完成，再登记 `status: "completed"`。相同请求使用已有领取凭据恢复，按已存在的产物与决定续作。
 
 V4 资产卡的纯文字退回直接发送卡片标题、用户原文和「完成修改并重新送审」。Codex 按当前候选返修到同一审阅节点，无需等待 `requestId` 或读取另建的意见文件。正式通过、选稿、结构化意见和图集确认使用对应门禁所需的决定。
@@ -125,6 +125,8 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 保存一页可编辑的 `.drawio` 源图，并从同一画布输出完整 PNG 预览。使用 `kind: "module-plan"` 和 `mode: "all"`，将首项设为 `id: "module-design-diagram"`，标题写「模块设计图」。在 `image` 绑定预览，在同项 `artifacts` 绑定源图及当前完整模块方案。说明写明 GDD 或产品规格依据、本轮着重确认的变化及必要图例。用户打开卡片即可查看整图，也可按原始尺寸查看细节，使用同一张卡确认或提出修改。
 
 在 `image.sourceHashes` 填入同项所有 `.drawio` 源图的 SHA-256 数组，去重后每个摘要保留一次，不包括模块方案。例如 `image: {path: "design/module.png", sha256: "<PNG 摘要>", sourceHashes: ["<drawio 摘要>"]}`。源图换版后重新导出 PNG 并同步两个摘要。只改路径或来源声明，沿用上轮预览，无法重新送审。
+
+仅在源图末尾增删 XML 空白字符时，重新导出的 PNG 可以与上一版完全相同。源文件仍按实际字节更新摘要并重新送审，原确认不会沿用。
 
 送审前按方案逐项核对覆盖、流程走向和分支标注。改动方案时同步更新源图、预览和摘要，沿用同一 `reviewId` 重新送审。卡片校验图件引用与摘要，图中规则与产品规格的符合性由执行者核对并由用户确认。
 

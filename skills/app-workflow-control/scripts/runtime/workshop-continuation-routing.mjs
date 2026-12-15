@@ -7,9 +7,10 @@ import { advanceProjectReviewStage } from './project-review-card.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { workshopReviewText } from './workshop-handoff-text.mjs';
 import { readReferenced } from './stage5-review-records.mjs';
+import { assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
 import {
   ackWorkshopContinuationOpened, beginWorkshopContinuationDelivery, claimWorkshopContinuation, finishWorkshopContinuationDelivery,
-  readWorkshopContinuation, readWorkshopContinuationForSource, recordWorkshopContinuation, registerWorkshopContinuation, workshopContinuationTools,
+  readWorkshopContinuation, readWorkshopContinuationForSource, reconcileHostDelivery, recordWorkshopContinuation, registerWorkshopContinuation, workshopContinuationTools,
 } from './workshop-continuation.mjs';
 
 /** 既有工具继续是决定和任务处理的权威入口，交接只传递其身份。 */
@@ -43,6 +44,7 @@ const UI_FUNCTIONS = {
   read_workshop_continuation: readWorkshopContinuation,
   begin_workshop_continuation_delivery: beginWorkshopContinuationDelivery,
   finish_workshop_continuation_delivery: finishWorkshopContinuationDelivery,
+  reconcile_workshop_continuation_delivery: reconcileHostDelivery,
   claim_workshop_continuation: claimWorkshopContinuation,
 };
 const ADVANCE_PRODUCT = 'advance_workshop_project_review';
@@ -222,7 +224,7 @@ function nextAfterSketches(repo, source) {
 }
 
 /** 保留可并行的同阶段工作，只拦截跳过现有门禁和越相位的关联。 */
-function canAdvance(entry, candidate, sameWork, target, repo, source) {
+export function canAdvance(entry, candidate, sameWork, target, repo, source) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
   if (entry.intent === 'revise') return sameWork && entry.node === candidate;
@@ -291,11 +293,18 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
   const sourcePath = repoPath(root, previous.workItemPath).relative;
   const target = loadWork(root, targetPath);
   const node = reviewNode(target, value, SHOW_FALLBACK[name] ?? name);
-  const candidate = { receiptId: randomUUID(), workItemPath: targetPath, node, uri, title: value.title ?? value.scopeName ?? '下一审阅' };
+  // 令牌可以随窗口重开而变化，只有批次和审阅版本可作为幂等重试身份。
+  const candidate = { receiptId: randomUUID(), workItemPath: targetPath, node, uri, title: value.title ?? value.scopeName ?? '下一审阅',
+    ...(value.reviewId && { reviewId: value.reviewId }), ...(value.reviewVersion !== undefined && { reviewVersion: value.reviewVersion }) };
   const state = await recordWorkshopContinuation(root, { ...previous, workItemPath: sourcePath, status: 'review-ready', receipt: candidate }, {
-    verifyReceipt: ({ current, entry }) => current.work.projectId === target.projectId && current.work.stack === target.stack
-      && !(entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice)
-      && canAdvance(entry, node, sourcePath === targetPath, target, root, current.work),
+    verifyReceipt: ({ current, entry }) => {
+      const latest = sourcePath === targetPath ? current.work : loadWork(root, targetPath);
+      if (current.work.projectId !== latest.projectId || current.work.stack !== latest.stack
+        || (entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice)
+        || !canAdvance(entry, node, sourcePath === targetPath, latest, root, current.work)) return false;
+      if (entry.intent !== 'revise') assertPendingContinuationTarget({ repo: root, workItemPath: targetPath, work: latest }, candidate);
+      return true;
+    },
   }, signal);
   if (state.receipt?.node !== node || state.receipt.workItemPath !== targetPath) throw new WorkflowError('此续作已绑定另一张审阅卡');
   const continuationReceipt = { projectPath: root, workItemPath: sourcePath, requestId: previous.requestId, receiptId: state.receipt.receiptId };

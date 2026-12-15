@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
-import { requireText } from './validation.mjs';
+import { requireText, validateWork } from './validation.mjs';
+import { isGameProject } from './game-project.mjs';
+import { assertReleaseTransition } from './release-policy.mjs';
 import { bindWorkSource } from './work-source.mjs';
 import { invalidateLevelAssembly } from './level-assembly.mjs';
 import { invalidateSingleDomainEvidence } from './visual-domain-invalidation.mjs';
@@ -13,6 +15,10 @@ import { needsFoundationData } from './foundation-data.mjs';
 
 /** 只计算 RETURN 的失效引用和恢复入口，预览不写入工作项。 */
 export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
+  // 项目阶段由专用入口生成失效范围，普通工程返工记录无法表达产品决定的轮次。
+  if (isGameProject(sourceWork)) throw new WorkflowError('游戏项目回退请使用 game-stage --return-to 并填写 --reason');
+  if (sourceWork.workItemType === 'PROJECT') throw new WorkflowError('产品项目请通过工坊重置受影响的产品阶段');
+  assertReleaseTransition(sourceWork, { from, to: 'RETURN' });
   const work = bindWorkSource(structuredClone(sourceWork), workItem);
   const reason = args.reason;
   const affected = args['affected-scope'];
@@ -80,6 +86,10 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
     if (entry && /^[a-f0-9]{64}$/.test(ref.sha256)) entry.sha256 = ref.sha256;
   }
   work.returnRecord = { reason, affectedScope: affected, returnState, resolvedAt: null, invalidatedRefs: invalidated, evidenceRoot: oldEvidenceRoot };
+  // 级联重置已撤销的发布依据仍需重验，再次重置不能变回无来源的独立发布任务。
+  if (!work.finalIntegrationRef && sourceWork.returnRecord?.previousFinalIntegrationRef) {
+    work.returnRecord.previousFinalIntegrationRef = sourceWork.returnRecord.previousFinalIntegrationRef;
+  }
   work.blockedRecord = null;
   work.invalidatedRefs = invalidated;
   work.implementationPackageRef = null;
@@ -246,6 +256,8 @@ export function inferReturnState(scope, stageId) {
 
 /** 调用方持有工作项锁时落盘，执行状态归档先于工作项迁移。 */
 export async function commitReturn(repo, workItem, plan) {
+  // 在写入任何归档前复用读取时的校验，避免提交后连 status 都无法读取。
+  validateWork(plan.nextWork, { repo });
   if (plan.archive) await atomicWriteJson(repo, plan.archive.path, plan.archive.state);
   await atomicWriteJson(repo, workItem, plan.nextWork);
 }

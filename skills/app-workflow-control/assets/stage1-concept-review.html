@@ -193,11 +193,12 @@
     }
 
     /** 保留卡片各自的请求编号与宿主答复处理。 */
-    function rawRequest(method, params) {
+    function rawRequest(method, params, onTimeout) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
           pendingCalls.delete(id);
+          onTimeout?.(id);
           reject(new Error('操作超时，请重试。'));
         }, 30000);
         pendingCalls.set(id, { resolve, reject, timeout });

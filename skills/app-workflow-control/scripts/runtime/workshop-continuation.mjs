@@ -9,6 +9,7 @@ import { loadWork } from './workflow.mjs';
 import { GAME_STACKS } from './constants.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
 import { loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
+import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
 
 const VERSION = '1.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -62,7 +63,7 @@ async function withContinuationLock(directory, operation, signal) {
 
 /** 指令只携带服务端生成的身份，模型领取后再读取可信决定和操作。 */
 function continuationMessage(summary, requestId) {
-  return `${summary || '工坊审阅已提交，请继续处理。'}\n续作编号 ${requestId}。请调用 claim_workshop_continuation 领取并继续。`;
+  return `${summary || '工坊审阅已提交，请继续处理。'}\n续作编号 ${requestId}。请先生成并私下保存随机 UUIDv4 作为 claimId，再调用 claim_workshop_continuation 领取并继续。响应丢失时沿用原 claimId。`;
 }
 
 /** 交接状态保存在本机单一账本，路径不能经符号链接转向其他位置。 */
@@ -119,13 +120,18 @@ async function saveState(directory, state) {
 }
 
 /** 在领取之前重新核对决定或任务请求的原始文件及摘要。 */
-function verifySource(current, source) {
+function verifySource(current, source, entry, receipt) {
   if (!source || typeof source !== 'object' || !HASH.test(source.sha256 ?? '')) throw new WorkflowError('交接依据缺少有效摘要');
   const file = repoPath(current.repo, source.path, '交接依据');
   const info = lstatSync(file.absolute, { throwIfNoEntry: false });
   if (!info?.isFile() || info.size === 0 || info.size > MAX_SOURCE_SIZE) throw new WorkflowError('交接依据不存在或超出大小限制');
   const bytes = readFileSync(file.absolute);
   if (createHash('sha256').update(bytes).digest('hex') !== source.sha256) throw new WorkflowError('交接依据已变化，请重新送审');
+  if (entry) {
+    let record;
+    try { record = JSON.parse(bytes); } catch { throw new WorkflowError('交接依据不是有效的审阅决定'); }
+    assertContinuationDecision(current, entry, record, receipt);
+  }
   return { path: file.relative, sha256: source.sha256 };
 }
 
@@ -155,7 +161,7 @@ function taskSummary(entry) {
 }
 
 /** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
-function continuationInstruction(entry, work) {
+export function continuationInstruction(entry, work) {
   // 续领原请求时基础工程可能已关闭，不能再次制作已确认稿件或重放工程实施。
   const advanceFoundation = entry.intent === 'advance' && isStandardFoundation(work);
   if (advanceFoundation && work.globalState === 'COMPLETE') return foundationContinuation(work);
@@ -307,7 +313,7 @@ export async function registerWorkshopContinuation(projectPath, { workItemPath, 
   return withContinuationLock(directory, async () => {
     signal?.throwIfAborted();
     const current = context(initial.repo, initial.workItemPath);
-    const reference = source && verifySource(current, source);
+    const reference = source && verifySource(current, source, { node, intent, source });
     const key = reference ? sourceKey(current, node, intent, reference)
       : createHash('sha256').update(JSON.stringify([repositoryIdentity(current.repo), fileIdentityKey(current.repo, current.workItemPath),
         node, intent, dedupeKey ?? payloadText])).digest('hex');
@@ -348,16 +354,20 @@ async function mutate(projectPath, args, signal, change) {
     signal?.throwIfAborted();
     const state = loadState(directory);
     const entry = findRequest(state, args.requestId);
-    const current = context(entry.repo, entry.workItemPath);
-    validateScope(current, entry);
-    if (projectPath !== undefined || args.workItemPath !== undefined) {
-      if (!projectPath || !args.workItemPath) throw new WorkflowError('项目和工作项须同时提供');
-      validateScope(context(projectPath, args.workItemPath), entry);
+    /** 审阅重置与领取共用原工作项锁，避免在核验和落盘之间换代。 */
+    async function commit() {
+      const current = context(entry.repo, entry.workItemPath);
+      validateScope(current, entry);
+      if (projectPath !== undefined || args.workItemPath !== undefined) {
+        if (!projectPath || !args.workItemPath) throw new WorkflowError('项目和工作项须同时提供');
+        validateScope(context(projectPath, args.workItemPath), entry);
+      }
+      const extra = await change(current, entry);
+      signal?.throwIfAborted();
+      await saveState(directory, state);
+      return { ...present(current, entry), ...extra };
     }
-    const extra = await change(current, entry);
-    signal?.throwIfAborted();
-    await saveState(directory, state);
-    return { ...present(current, entry), ...extra };
+    return entry.source ? withWorkLock(entry.repo, entry.workItemPath, commit) : commit();
   }, signal);
 }
 
@@ -365,8 +375,9 @@ async function mutate(projectPath, args, signal, change) {
 export function beginWorkshopContinuationDelivery(projectPath, args, signal) {
   return mutate(projectPath, args, signal, (current, entry) => {
     if (!['registered', 'blocked'].includes(entry.status)) return { canSend: false };
-    if (entry.source) verifySource(current, entry.source);
+    if (entry.source) verifySource(current, entry.source, entry);
     // 明确阻断后的用户重试开启新一轮领取，但沿用原请求身份防止重复执行。
+    if (entry.claimId) (entry.revokedClaims ??= []).push(entry.claimId);
     delete entry.claimId;
     delete entry.detail;
     entry.deliveryId = randomUUID();
@@ -396,27 +407,43 @@ export function finishWorkshopContinuationDelivery(projectPath, args, signal) {
 /** 宿主能提供确定回执时才修复中断的发送，无法核实时继续等待领取。 */
 export function reconcileWorkshopContinuationDelivery(projectPath, args, { verifyDelivery } = {}, signal) {
   return mutate(projectPath, args, signal, async (current, entry) => {
-    if (!['delivering', 'delivery-unknown'].includes(entry.status)) return {};
     if (typeof verifyDelivery !== 'function') throw new WorkflowError('缺少可核实的交接发送结果');
     const result = await verifyDelivery({ current, entry, deliveryId: entry.deliveryId });
     if (!['sent', 'failed', 'unknown'].includes(result)) throw new WorkflowError('无法核实交接发送结果');
+    if (!['delivering', 'delivery-unknown'].includes(entry.status)) {
+      if ((entry.status === 'waiting' && result !== 'sent') || (entry.status === 'registered' && result !== 'failed')) {
+        throw new WorkflowError('交接发送状态已变化');
+      }
+      return {};
+    }
     entry.status = { sent: 'waiting', failed: 'registered', unknown: 'delivery-unknown' }[result];
-    if (result === 'failed') delete entry.deliveryId;
     return {};
   });
+}
+
+/** 仅接受持有原发送凭据的宿主回填明确结果，普通查询和超时都不能授权重发。 */
+export function reconcileHostDelivery(projectPath, args, signal) {
+  return reconcileWorkshopContinuationDelivery(projectPath, args, {
+    verifyDelivery: ({ deliveryId }) => {
+      if (!UUID.test(args.deliveryId ?? '') || args.deliveryId !== deliveryId) throw new WorkflowError('交接发送凭据无效');
+      if (!['sent', 'failed'].includes(args.result)) throw new WorkflowError('须提供宿主确定的发送结果');
+      return args.result;
+    },
+  }, signal);
 }
 
 /** 模型领取时核对真实依据；同一领取凭据重试可恢复，其他领取者不能重复执行。 */
 export function claimWorkshopContinuation(projectPath, args, signal) {
   return mutate(projectPath, args, signal, (current, entry) => {
-    if (entry.status === 'running' && args.claimId && args.claimId === entry.claimId) {
-      if (entry.source) verifySource(current, entry.source);
-      return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent,
-        ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry, current.work) };
+    // 调用方必须在首次请求前持有凭据，否则响应丢失便无法安全地证明领取身份。
+    if (typeof args.claimId !== 'string' || !UUID.test(args.claimId)
+      || args.claimId === entry.id || args.claimId === entry.deliveryId || entry.revokedClaims?.includes(args.claimId)) {
+      throw new WorkflowError('交接领取凭据无效，请预先生成并保存独立的随机 UUIDv4');
     }
-    if (!['registered', 'delivering', 'delivery-unknown', 'waiting'].includes(entry.status)) return { claimed: false };
-    if (entry.source) verifySource(current, entry.source);
-    entry.claimId = randomUUID();
+    const resume = entry.status === 'running' && args.claimId === entry.claimId;
+    if (!resume && !['registered', 'delivering', 'delivery-unknown', 'waiting'].includes(entry.status)) return { claimed: false };
+    if (entry.source) verifySource(current, entry.source, entry);
+    entry.claimId = args.claimId;
     entry.status = 'running';
     return { claimed: true, claimId: entry.claimId, node: entry.node, intent: entry.intent,
       ...(entry.source && { source: entry.source }), ...(entry.payload !== undefined && { payload: entry.payload }), instruction: continuationInstruction(entry, current.work) };
@@ -428,7 +455,8 @@ export function recordWorkshopContinuation(projectPath, args, { verifyReceipt } 
   return mutate(projectPath, args, signal, async (current, entry) => {
     if (!UUID.test(args.claimId ?? '') || args.claimId !== entry.claimId) throw new WorkflowError('交接领取凭据无效');
     if (!['blocked', 'review-ready', 'completed'].includes(args.status)) throw new WorkflowError('交接回执状态无效');
-    if (entry.status !== 'running') {
+    const repeat = entry.status === 'review-ready' && args.status === entry.status;
+    if (!repeat && entry.status !== 'running') {
       if (entry.status === args.status) return {};
       throw new WorkflowError('交接已结束或正在等待打开新卡');
     }
@@ -436,11 +464,15 @@ export function recordWorkshopContinuation(projectPath, args, { verifyReceipt } 
       if (typeof args.detail !== 'string' || !args.detail.trim() || args.detail.length > 1000) throw new WorkflowError('阻断时须说明实际缺项');
       entry.detail = args.detail.trim();
     } else {
+      if (repeat && ['node', 'workItemPath', 'reviewId', 'reviewVersion'].some((key) => args.receipt?.[key] !== entry.receipt[key])) {
+        throw new WorkflowError('此续作已绑定另一张审阅卡或版本');
+      }
+      if (entry.source) verifySource(current, entry.source, entry, args.status === 'review-ready' ? args.receipt : undefined);
       if (typeof verifyReceipt !== 'function' || !(await verifyReceipt({ current, entry, status: args.status, receipt: args.receipt }))) {
         throw new WorkflowError('尚未核实下一张审阅卡或完成证据');
       }
       if (!args.receipt || typeof args.receipt !== 'object' || Array.isArray(args.receipt)) throw new WorkflowError('交接回执无效');
-      entry.receipt = args.receipt;
+      if (!repeat) entry.receipt = args.receipt;
     }
     entry.status = args.status;
     if (entry.status === 'completed') trimFinished(entry);
@@ -456,6 +488,10 @@ export function ackWorkshopContinuationOpened(projectPath, args, { verifyOpened 
       || !(await verifyOpened({ current, entry, receipt: entry.receipt, receiptId: args.receiptId }))) {
       throw new WorkflowError('尚未核实新审阅卡已打开');
     }
+    if (entry.source) verifySource(current, entry.source, entry, entry.receipt);
+    if (entry.receipt.reviewVersion && entry.intent !== 'revise') {
+      assertPendingContinuationTarget(context(current.repo, entry.receipt.workItemPath), entry.receipt);
+    }
     entry.status = 'opened';
     trimFinished(entry);
     return {};
@@ -469,6 +505,7 @@ function trimFinished(entry) {
   delete entry.payload;
   delete entry.summary;
   delete entry.instruction;
+  delete entry.revokedClaims;
   entry.terminalAt = new Date().toISOString();
 }
 
@@ -483,7 +520,9 @@ export const workshopContinuationTools = [
   ['read_workshop_continuation', '读取交接状态', {}, [], true],
   ['begin_workshop_continuation_delivery', '开始发送交接', {}, [], true],
   ['finish_workshop_continuation_delivery', '记录交接发送结果', { deliveryId: { type: 'string', pattern: UUID.source }, result: { enum: ['sent', 'failed', 'unknown'] } }, ['deliveryId', 'result'], true],
-  ['claim_workshop_continuation', '领取工坊交接', { claimId: { type: 'string', pattern: UUID.source } }, [], false],
+  ['reconcile_workshop_continuation_delivery', '凭原发送凭据核实宿主的确定投递结果', { deliveryId: { type: 'string', pattern: UUID.source }, result: { enum: ['sent', 'failed'] } }, ['deliveryId', 'result'], true],
+  ['claim_workshop_continuation', '领取工坊交接', { claimId: { type: 'string', pattern: UUID.source,
+    description: '首次调用前必须生成并私下保存独立的随机 UUIDv4，响应丢失时原样重试，不能使用请求编号。' } }, ['claimId'], false],
   ['record_workshop_continuation', '登记工坊交接结果', { claimId: { type: 'string', pattern: UUID.source }, status: { enum: ['blocked', 'review-ready', 'completed'] }, detail: { type: 'string', maxLength: 1000 }, receipt: { type: 'object' } }, ['claimId', 'status'], false],
   ['ack_workshop_continuation_opened', '确认审阅卡已打开', { receiptId: { type: 'string', pattern: UUID.source } }, ['receiptId'], true],
 ].map(([name, title, fields, required, appOnly]) => ({

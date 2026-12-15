@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
+import { projectReviewRevision } from './project-review-revision.mjs';
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stackProfileLocation, WorkflowError } from './io.mjs';
 import { response } from './responses.mjs';
@@ -268,7 +269,7 @@ function checkCurrentReturnApprovals(repo, work, phase, spec) {
       }
       continue;
     }
-    const revision = work.revision - Number(work.globalState === 'BLOCKED');
+    const revision = projectReviewRevision(work);
     if (!ref?.path || slot.revision !== revision || slot.decisionRef?.sha256 !== ref.sha256
       || slot.decisionRef?.path !== ref.path) {
       throw new WorkflowError(work.gameReturnReason ? '回退后须重新确认当前阶段的审阅卡' : '当前决定缺失或重置后须重新确认当前阶段的审阅卡');
@@ -371,16 +372,21 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   } else if (mount !== undefined) throw new WorkflowError('只有可见模块需要指定 --mount-layer');
 }
 
-/** 生产前核对项目上游未失效，并要求当前架构的基础工程已实际完成。 */
-export function assertGameProjectReady(repo, work, verifyFoundation) {
+/** 先单独核验立项绑定，允许阶段 4 尚在制作时检查下游任务的来源。 */
+export function assertGameProjectBinding(repo, work) {
   if (!work.gameProjectRef) {
     // 保留独立增量任务，但同项目开始使用阶段门后，旧任务不能以缺字段绕过。
     if (GAME_STACKS.includes(work.stack) && !['PROJECT', 'RELEASE'].includes(work.workItemType) &&
-        findWork(repo, (item) => matchesGameProject(work, item)).length) throw new WorkflowError('当前游戏已有 PROJECT，后续工作项必须绑定游戏阶段基线');
+        findWork(repo, (item) => matchesGameProject(work, item)).length) throw new WorkflowError('当前游戏已有 PROJECT，后续工作项必须绑定游戏阶段基线，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
     return;
   }
   currentGameProject(repo, work);
-  if (work.workItemType === 'FOUNDATION') return;
+}
+
+/** 生产前核对项目上游未失效，并要求当前架构的基础工程已实际完成。 */
+export function assertGameProjectReady(repo, work, verifyFoundation) {
+  assertGameProjectBinding(repo, work);
+  if (!work.gameProjectRef || work.workItemType === 'FOUNDATION') return;
   const foundations = findWork(repo, (item) => item.workItemType === 'FOUNDATION' && item.stack === work.stack && item.projectId === work.projectId &&
     item.gameProjectRef?.path === work.gameProjectRef.path && item.gameProjectRef.sha256 === work.gameProjectRef.sha256 && item.globalState === 'COMPLETE');
   if (!foundations.length) throw new WorkflowError('先完成同一技术方案的阶段 4 基础工程');
@@ -401,7 +407,7 @@ function currentGameProject(repo, work) {
   if (!matchesGameProject(work, project) ||
       project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE' ||
       gameProjectDigest(project) !== work.gameProjectRef.sha256) {
-    throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更');
+    throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更，请在重审完成后用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
   checkCompletedStages(repo, project, PROJECT_STAGES.length);
   return project;

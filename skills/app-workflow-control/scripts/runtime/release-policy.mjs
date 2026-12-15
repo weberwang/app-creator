@@ -1,4 +1,16 @@
+import { createHash } from 'node:crypto';
 import { WorkflowError } from './io.mjs';
+
+/** 暂停时固定动作、批准与准备材料的身份。平台回执可随后追加到原证据清单。 */
+export function releaseIdentity(work) {
+  const { action, finalIntegrationRef, implementationPackageRef, evidenceRef } = work;
+  const approval = action?.approval;
+  return createHash('sha256').update(JSON.stringify([
+    work.projectId, work.workItemId, work.stack, work.stageId, work.releaseIntent,
+    action?.actionId, action?.target, action?.effects, approval?.userMessageRef,
+    finalIntegrationRef?.path, finalIntegrationRef?.sha256, work.evidenceRoot, evidenceRef?.path, implementationPackageRef?.path,
+  ])).digest('hex');
+}
 
 /** 限制 RELEASE 意图与全局状态的组合，不改变共享迁移图。 */
 export function assertReleaseTransition(work, { from, to, recoveryState } = {}) {
@@ -11,6 +23,13 @@ export function assertReleaseTransition(work, { from, to, recoveryState } = {}) 
   const effectiveFrom = requestedFrom === 'BLOCKED'
     ? recoveryState ?? work.blockedRecord?.returnState
     : requestedFrom;
+
+  if (effectiveFrom === 'RELEASING') {
+    if (to === 'RETURN') throw new WorkflowError('实际发布已经开始，暂停期间也不能通过 RETURN 回滚发布状态');
+    if (requestedFrom === 'BLOCKED' && to === 'RELEASING' && work.blockedRecord?.releaseIdentity !== releaseIdentity(work)) {
+      throw new WorkflowError('暂停期间发布动作、批准或证据来源已变化，请核实原发布记录');
+    }
+  }
 
   if (work.releaseIntent === 'prepare') {
     if (work.action?.effects?.includes('publish')) {

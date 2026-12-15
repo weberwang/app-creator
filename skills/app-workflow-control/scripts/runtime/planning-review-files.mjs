@@ -1,0 +1,50 @@
+import { readdirSync } from 'node:fs';
+import { readJson, repoPath, WorkflowError } from './io.mjs';
+import { assertStageReviews } from './engineering-review-gate.mjs';
+import { bindingFor, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
+import { EVIDENCE_SELECTIONS, KINDS } from './stage5-review-validation.mjs';
+import { needsFoundationData } from './foundation-data.mjs';
+
+/** 只有会先于本阶段执行计划产生的审阅类别才能预先占用证据目录。 */
+function planningKinds(work) {
+  if (needsFoundationData(work)) return { stage: '4', kinds: EVIDENCE_SELECTIONS };
+  if (work.workItemType === 'MODULE') return { stage: 'V1', kinds: new Set(['module-plan']) };
+  if (work.visual?.stage === 'V1') return { stage: 'V1', kinds: new Set(KINDS.V1) };
+  if (work.visual?.stage === 'V4' && work.visual.designRoute === 'world-3d') return { stage: 'V4', kinds: new Set(['model-breakdown']) };
+}
+
+/** 冻结计划后还可以补充设计审阅。实施前只核对设计输入，工程验收在产出后另行核对。 */
+export function assertPlanningReviews(repo, work) {
+  const scope = planningKinds(work);
+  if (scope) assertStageReviews(repo, work, scope.stage, scope.kinds);
+}
+
+/** 逐个核对活动槽与历史决定的工作项、目录和批次，历史退回记录不能用来放行。 */
+export function assertPlanningReviewFiles(repo, workItemPath, work) {
+  const directory = work.evidenceRoot + '/stage5-card-reviews';
+  const scope = planningKinds(work);
+  /** 所有身份不符、文件夹或遗留执行文件都沿用拒绝复用的错误类型。 */
+  const reject = () => new WorkflowError('拒绝复用身份未确认的审阅目录：' + directory, 'ALREADY_EXISTS');
+  if (!scope || reviewStageRoot(work, scope.stage) !== work.evidenceRoot) throw reject();
+  const entries = readdirSync(repoPath(repo, directory).absolute, { withFileTypes: true });
+  const names = new Set(entries.map(({ name }) => name));
+  if (!names.size) throw reject();
+  for (const entry of entries) {
+    const match = /^([a-f0-9]{64})(-[0-9a-f-]{36})?\.json$/.exec(entry.name);
+    if (!entry.isFile() || !match || !names.has(match[1] + '.json')) throw reject();
+    const value = readJson(repo, directory + '/' + entry.name, '计划前审阅记录');
+    if (value?.schemaVersion !== '1.0' || value.slotKey !== match[1] || !/^[0-9a-f-]{36}$/.test(value.generation ?? '')) throw reject();
+    const { stage, kind, reviewId } = match[2] ? value : { stage: value.reviewStage, kind: value.reviewKind, reviewId: value.reviewId };
+    const binding = bindingFor(repo, workItemPath, work, value.manifestRef, { stage, kind, reviewId });
+    if (stage !== scope.stage || !scope.kinds.has(kind) || slotKey(binding) !== match[1]) throw reject();
+    if (match[2]) {
+      if (value.workItemId !== work.workItemId || !['APPROVED', 'REJECTED'].includes(value.decision)
+        || !/^codex-panel:[0-9a-f-]{36}$/.test(value.userMessageRef ?? '')) throw reject();
+    } else if (value.decisionRef) {
+      const file = value.decisionRef.path;
+      if (!file?.startsWith(directory + '/' + match[1] + '-') || !names.has(file.slice(directory.length + 1))) throw reject();
+    }
+  }
+  // 目录归属检查与正式放行分开，当前清单、决定及附件统一由阶段门复验。
+  assertPlanningReviews(repo, work);
+}

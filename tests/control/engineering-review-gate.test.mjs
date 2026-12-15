@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -71,7 +72,7 @@ test('工程检查自动进行，显式送审后只能以当前批次用户确�
   await assert.rejects(move('COMPLETE'), /待用户确认/);
   await submit(extra.token, 'APPROVED');
   await put(repo, 'check/extra.txt', '确认后修改');
-  await assert.rejects(move('COMPLETE'), /工程审阅附件内容已变化/);
+  await assert.rejects(move('COMPLETE'), /审阅项 input 的产物内容已变化/);
   await put(repo, 'check/extra.txt', '追加');
   await move('COMPLETE');
 });
@@ -124,7 +125,7 @@ test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和过
     const result = await submit(card.token, decision);
     const output = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: result });
     const { requestId } = output.structuredContent.workshopContinuation;
-    return callWorkshopContinuation('claim_workshop_continuation', { requestId });
+    return callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId: randomUUID() });
   }
   await runEngineeringStage(context, 'foundation');
   const rejected = await decide('REJECTED');
@@ -141,7 +142,7 @@ test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和过
   await assert.rejects(receive(), /尚未核实下一张/);
   await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });
   await put(repo, 'check/flow.txt', '已换稿');
-  await assert.rejects(receive(), /尚未核实下一张/);
+  await assert.rejects(receive(), /交接依据已失效/);
   await put(repo, 'check/flow.txt', 'APPROVED');
   assert.equal((await receive()).structuredContent.continuationReceipt.requestId, approved.requestId);
 });

@@ -3,7 +3,7 @@ import { approveMonetization, prdSections, prototypeHtml } from './stage2-gdd-fi
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { initializeWork, loadWork, inspect } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, loadWork, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertProjectReady, inspectProductStage } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
 import { advanceProjectReviewStage, listProjectWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { previewWorkshopReset, applyWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset.mjs';
@@ -65,6 +65,14 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
     await approveMonetization(repo, workPath, await put(repo, 'business.md', '下载前一次付费。'), 'paid-download');
     for (const kind of Object.keys(productFinalSections(PRD_FINAL_REVIEW))) await approve(callStage2ReviewTool, '2', { kind, briefPath });
     const result = await approve(callStage2ReviewTool, '2', { kind: PRD_FINAL_REVIEW, briefPath, prototypePath });
+    if (prototypePath) {
+      // 首轮定稿后进入等待，恢复时仍要核对上游内容，复原后无需重新批准各组。
+      await transitionWork({ repo, workItem: workPath, to: 'BLOCKED', args: { reason: '等待立项材料核对' } });
+      await put(repo, conceptPath, '新目标与场景');
+      await transitionWork({ repo, workItem: workPath, to: 'INTAKE', args: { 'return-resolution': '已核对' } });
+      await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef }), /阶段 1 已确认的来源已变化/);
+      await put(repo, conceptPath, '目标用户与使用场景');
+    }
     await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
     return result.decisionRef;
   }

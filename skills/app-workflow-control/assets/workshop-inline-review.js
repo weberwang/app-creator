@@ -198,8 +198,8 @@
     }
 
     /** 父卡仅代理本次子会话，工具权限仍由服务端逐次校验。 */
-    async function requestFor(current, method, params) {
-      if (method === 'ui/message') return rawRequest(method, params);
+    async function requestFor(current, method, params, onTimeout) {
+      if (method === 'ui/message') return rawRequest(method, params, onTimeout);
       const original = current.snapshot;
       /** 继续通过父卡的受限转发入口执行，子卡不能指定其他会话。 */
       const invoke = () => {
@@ -258,7 +258,8 @@
         if (method === 'ui/initialize') {
           result = { protocolVersion: '2026-01-26', hostCapabilities: { workshopDelivery: true }, hostInfo: { name: 'Codex', version: '1.0' } };
         } else if (method === 'tools/call') {
-          if (['begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery'].includes(params?.name)) {
+          if (['begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery',
+            'reconcile_workshop_continuation_delivery'].includes(params?.name)) {
             throw new Error('卡内续作由工坊统一发送');
           }
           result = await requestFor(current, method, params);

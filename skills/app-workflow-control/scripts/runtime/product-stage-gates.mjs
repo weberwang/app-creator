@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
-import { registeredProjects } from './project-presence.mjs';
+import { projectWorkItems, registeredProjects } from './project-presence.mjs';
+import { bindWorkSource } from './work-source.mjs';
+import { isStandardFoundation } from './foundation-handoff.mjs';
 import { checkedInlineText } from './project-review-storage.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
@@ -158,12 +160,27 @@ export function assertProductProjectReady(repo, work) {
   const ref = work.productProjectRef;
   if (!ref?.path || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, found.path)
     || ref.sha256 !== productDigest(found.project)) {
-    throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线');
+    throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
 }
 
 /** 按技术栈统一核验生产工作项所依赖的项目基线。 */
 export function assertProjectReady(repo, work, verifyFoundation) {
   if (GAME_STACKS.includes(work.stack)) return assertGameProjectReady(repo, work, verifyFoundation);
-  return assertProductProjectReady(repo, work);
+  assertProductProjectReady(repo, work);
+  // 立项后的正式模块须由同一版基础工程交接。独立增量、设计提案和本地轻量修复不增加生产依赖。
+  if (!work.productProjectRef || work.stageId !== 'scene-production' || work.workflowMode === 'light'
+    || work.visual?.designIntent === 'proposal') return;
+  const candidates = projectWorkItems(repo, work, ['FOUNDATION']).filter(({ work: source }) =>
+    isStandardFoundation(source) && source.globalState === 'COMPLETE'
+    && source.productProjectRef?.sha256 === work.productProjectRef.sha256
+    && fileIdentityKey(repo, source.productProjectRef.path) === fileIdentityKey(repo, work.productProjectRef.path));
+  if (!candidates.length) throw new WorkflowError('先完成同一产品与技术方案的阶段 4 基础工程');
+  if (typeof verifyFoundation !== 'function') throw new WorkflowError('阶段 4 缺少基础工程复验能力');
+  let failure;
+  for (const { path, work: source } of candidates) {
+    try { verifyFoundation(repo, bindWorkSource(source, path)); return; }
+    catch (error) { failure = error; }
+  }
+  throw failure;
 }

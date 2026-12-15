@@ -28,8 +28,10 @@ export async function confirmModuleDesignFixture(repo, work, targets) {
 }
 
 /** 为 Flutter 模块建立真实冻结方案并确认 V2，进入 V4 资源准备。 */
-export async function prepareFlutterModuleV4({ repo, workPath }) {
+export async function prepareFlutterModuleV4({ repo, workPath }, { beforeDesignAdvance } = {}) {
   await prepareFormalVisualFixture({ repo, workPath });
+  // 只在当前阶段材料已经齐备时触发，便于独立验证撤回质量门等临界条件。
+  if (beforeDesignAdvance) await beforeDesignAdvance('V2');
   await advanceVisual({ repo, workItem: workPath, to: 'V2' });
   let work = await readWork(repo, workPath);
   const prefix = `fixtures/${work.workItemId}/stages`;
@@ -50,10 +52,12 @@ export async function prepareFlutterModuleV4({ repo, workPath }) {
   work.visual.domainEvidenceRef = await frozenReview(repo, v2Path);
   await confirmModuleDesignFixture(repo, work, [{ targetRef: v3Domain.referenceTarget, designRef: v3Domain.figmaDesignRef }]);
   await putJson(repo, workPath, work);
+  if (beforeDesignAdvance) await beforeDesignAdvance('V3');
   await advanceVisual({ repo, workItem: workPath, to: 'V3' });
   work = await readWork(repo, workPath);
   work.visual.domainEvidenceRef = v3DomainRef;
   await putJson(repo, workPath, work);
+  if (beforeDesignAdvance) await beforeDesignAdvance('V4');
   await advanceVisual({ repo, workItem: workPath, to: 'V4' });
   return await readWork(repo, workPath);
 }

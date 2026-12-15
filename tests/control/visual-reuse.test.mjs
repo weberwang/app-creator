@@ -16,6 +16,7 @@ import { writeSingleDomainFixture } from './single-domain-fixture.mjs';
 import { attachFigmaAppFixture, writeFigmaFixture } from './figma-app-fixture.mjs';
 import { attachFlutterDesignFixture } from './flutter-design-fixture.mjs';
 import { reuseVisualReviews } from '../../skills/app-workflow-control/scripts/runtime/visual-reuse.mjs';
+import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { prepareFormalVisualFixture } from './controller-fixture.mjs';
 import { confirmModuleDesignFixture } from './module-design-fixture.mjs';
 
@@ -812,11 +813,10 @@ test('RETURN visual:V2/V3 清理失效继承后，恢复 REVIEW 仍可验证来�
       });
       assert.doesNotThrow(() => assertVisualReuse(fixture.repo, loadWork(fixture.repo, fixture.targetPath)));
 
-      let v2DomainRef;
       if (scenario.stage === 'V3') {
         // 继承只提供目标批准，当前模块须补齐 V2 清单并通过正式门禁才能测试 V3 返修。
         const draft = loadWork(fixture.repo, fixture.targetPath);
-        v2DomainRef = await writeSingleDomainFixture(fixture.repo, draft, 'V2');
+        const v2DomainRef = await writeSingleDomainFixture(fixture.repo, draft, 'V2');
         const domain = JSON.parse(await readFile(resolve(fixture.repo, v2DomainRef.path), 'utf8'));
         await confirmModuleDesignFixture(fixture.repo, draft, [{ targetRef: domain.referenceTarget, designRef: domain.figmaDesignRef }]);
         await putJson(fixture.repo, fixture.targetPath, draft);
@@ -842,9 +842,10 @@ test('RETURN visual:V2/V3 清理失效继承后，恢复 REVIEW 仍可验证来�
         assert.throws(() => assertVisualReuse(fixture.repo, returned), scenario.stage === 'V2' ? /RETURN 已作废引用/ : /未声明为可继承确认/);
         delete returned.visual.reviews[scenario.invalidatedReview];
       }
-      if (v2DomainRef) returned.visual.domainEvidenceRef = v2DomainRef;
-      returned.gateStatus.F2 = 'PASS';
-      await putJson(fixture.repo, fixture.targetPath, returned);
+      // 恢复只能用冻结稿核对设计，用户不必手工重绑当前轮次已清除的领域证据。
+      const specPath = 'proof/reassess.json';
+      await putJson(fixture.repo, specPath, { gateAssessments: { F2: { status: 'PASS', reason: '复核受影响的视觉方案和保留范围' } } });
+      await reassessWork({ repo: fixture.repo, workItem: fixture.targetPath, specPath });
 
       await transitionWork({
         repo: fixture.repo, workItem: fixture.targetPath, to: 'REVIEW',

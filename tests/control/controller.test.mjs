@@ -9,6 +9,7 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { advanceVisual, checkProtectedAction, completeUnit, initializeWork, inspect, inspectFunctionSource, refreshFunctionBaseline } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertOwnedPath, loadProfile, pathMatch } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { transitionWork, inferReturnState } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { WorkflowError } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { validateFeatureDependencies } from '../../skills/app-workflow-control/scripts/runtime/feature-dependencies.mjs';
 import { minimalPng, validManifest } from '../../skills/cocos-game-asset-integration/scripts/visual-manifest-test-fixtures.mjs';
@@ -257,9 +258,10 @@ test('需求 RETURN 清除旧门并要求重新确认 F0、F1', async (t) => {
     transitionWork({ repo: fixture.repo, workItem: fixture.workPath, to: 'BASELINE', args: { 'return-resolution': '补充需求证据' } }),
     /缺少已通过的质量门：F0/,
   );
-  work = await readWork(fixture.repo, fixture.workPath);
-  work.gateStatus.F0 = 'PASS';
-  await putJson(fixture.repo, fixture.workPath, work);
+  const specPath = await putJson(fixture.repo, 'docs/scope-review.json', {
+    gateAssessments: { F0: { status: 'PASS', reason: '核对新需求范围与授权边界' } },
+  });
+  await reassessWork({ repo: fixture.repo, workItem: fixture.workPath, specPath });
   await transitionWork({ repo: fixture.repo, workItem: fixture.workPath, to: 'BASELINE', args: { 'return-resolution': '重新确认需求事实' } });
   const check = inspect({ repo: fixture.repo, workItem: fixture.workPath, check: true });
   assert.equal(check.status, 'BLOCKED');
@@ -842,6 +844,8 @@ test('合成发布材料验证 RELEASING 绑定和 COMPLETE 结果门，不代�
   );
 
   work = await readWork(fixture.repo, fixture.workPath);
+  // 投递后的真实回执可能在暂停期间才到达。恢复只应读回原结果，不能重复发起同一个动作。
+  await transitionWork({ repo: fixture.repo, workItem: fixture.workPath, to: 'BLOCKED', args: { reason: '正在核实原平台回执' } });
   const evidencePath = await put(fixture.repo, `${work.evidenceRoot}/release-proof.txt`, '模拟外部发布回执内容\n');
   const resultPath = `${work.evidenceRoot}/release-result.json`;
   await putJson(fixture.repo, resultPath, {
@@ -852,6 +856,9 @@ test('合成发布材料验证 RELEASING 绑定和 COMPLETE 结果门，不代�
   const manifest = JSON.parse(await readFile(resolve(fixture.repo, ...work.evidenceRef.path.split('/')), 'utf8'));
   manifest.items.push({ category: 'release-result', status: 'PASS', path: resultPath });
   await putJson(fixture.repo, work.evidenceRef.path, manifest);
+  await transitionWork({ repo: fixture.repo, workItem: fixture.workPath, to: 'RELEASING', args: { 'return-resolution': '原回执已核实' } });
+  assert.throws(() => checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath,
+    actionId: work.action.actionId, effect: 'publish', target: work.action.target }), /已有发布结果.*不得重复/);
   const complete = await transitionWork({ repo: fixture.repo, workItem: fixture.workPath, to: 'COMPLETE', args: {} });
   assert.ok(complete.stage.endsWith('/COMPLETE'));
 });
