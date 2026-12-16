@@ -12,7 +12,7 @@ function startModule(work) {
     ? '正式可见对象先核对 --production-scope 对应的生产总范围、--production-batch 当前批次及其依赖，按同一批次恢复或创建，存在依赖时同时提供 --production-dependencies。'
     : '';
   const target = GAME_STACKS.includes(work.stack)
-    ? '游戏用 SCENE，按 GDD 和试玩结论设计首版完整局内循环，沿用已选 --design-route。'
+    ? '游戏用 SCENE，按 GDD 和试玩结论设计首版完整局内循环，沿用已选 --design-route。按阶段 3「内容扩展规划」绑定首批 contentIds 和验收用例，只细化当前批次。'
     : work.stack === 'nodejs'
       ? '服务端按首条业务路径建立非视觉 MODULE。'
       : '按首条核心业务路径选择 PAGE、DISPLAY_LAYER 或非视觉 MODULE。';

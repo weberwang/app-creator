@@ -263,7 +263,8 @@ test('阶段 4、6、7 的工程证据按工作项和层级绑定，统一确认
   }
 });
 
-test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async (t) => {
+/** 以真实的画法选择和三张已登记的测试图开始，不直接写入人工决定。 */
+async function gameArtFixture(t) {
   const { repo, work, workPath, save, call } = await setup(t, { type: 'FOUNDATION', stack: 'phaser' });
   const oldTokens = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
   process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = join(repo, 'style-tokens');
@@ -294,6 +295,64 @@ test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async
   const sketch = { stage: '4', kind: 'global-style-sketches', reviewId: 'sketches', title: '风格草图',
     mode: 'select-one', hasCharacters: true, styleDecisionRef: confirmed.decisionRef, items: images };
   const sketchArgs = { workItemPath: workPath, manifestPath: sketchPath };
+  return { repo, work, workPath, save, call, images, sketch, sketchPath, sketchArgs, proposalPath, style };
+}
+
+for (const hasCharacters of [true, false]) {
+  test(`阶段 4 ${hasCharacters ? '角色设定' : '无角色选稿'}可随原卡确认基线，加载和回退复核整条决定链`, async (t) => {
+    const { repo, workPath, save, call, images, sketch, sketchPath, sketchArgs } = await gameArtFixture(t);
+    await save({ ...sketch, confirmVisualBaseline: true }, sketchPath);
+    await assert.rejects(call('show_art_review', sketchArgs), /仅无首批角色/);
+    await save({ ...sketch, hasCharacters, ...(!hasCharacters && { confirmVisualBaseline: true }) }, sketchPath);
+    const selection = await call('show_art_review', sketchArgs);
+    assert.equal(Boolean(selection.confirmVisualBaseline), !hasCharacters);
+    const decision = await call('submit_stage5_review', { token: selection.token, decision: 'APPROVED', selectedId: 'sketch-1' });
+    const loadingArgs = { workItemPath: workPath, manifestPath: 'approval/merged-loading.json' };
+    /** 使用一个真实加载入口，不以既有选稿作为加载设计本身。 */
+    async function showLoading(baselineDecisionRef) {
+      const path = await put(repo, 'approval/wait.png', syntheticDesignPng('等待信号', 24, 24));
+      await save({ stage: '4', kind: 'loading-design', reviewId: 'loading', title: '加载等待', baselineDecisionRef,
+        items: [{ id: 'scene-wait', image: await frozenReview(repo, path), title: '等待', description: '请求期间显示' }],
+        loadingIdeas: [{ name: '信标', source: '灯塔', 'scene-wait': '闪光' }, { name: '海浪', source: '海港', 'scene-wait': '波浪起伏' }],
+        recommendationReason: '图标容易识别', omittedReason: '单场景无跳转' }, loadingArgs.manifestPath);
+      return call('show_art_review', loadingArgs);
+    }
+    let approved = decision;
+    if (hasCharacters) {
+      await assert.rejects(showLoading(decision.decisionRef), /须引用同一基础工程的全局视觉基线/);
+      const characterPath = 'approval/merged-characters.json';
+      await save({ stage: '4', kind: 'global-character-design', reviewId: 'characters', title: '首批角色设定',
+        sketchDecisionRef: decision.decisionRef, confirmVisualBaseline: true, items: images.slice(1) }, characterPath);
+      const card = await call('show_art_review', { workItemPath: workPath, manifestPath: characterPath });
+      assert.equal(card.confirmVisualBaseline, true);
+      approved = await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+    }
+    assert.equal(JSON.parse(await readFile(join(repo, approved.decisionRef.path), 'utf8')).confirmVisualBaseline, true);
+    const { content } = await freezeReviewContent(repo, approved, bytes => bytes.toString('base64'));
+    assert.equal(content.confirmVisualBaseline, true);
+    const loading = await showLoading(approved.decisionRef);
+    // 角色整卡中的每张图和被选中的草图都属于本次基线。
+    for (const { image } of hasCharacters ? images : images.slice(0, 1)) {
+      const original = await readFile(join(repo, image.path));
+      await put(repo, image.path, syntheticDesignPng('替换原稿', 24, 24));
+      await assert.rejects(call('submit_stage5_review', { token: loading.token, decision: 'APPROVED' }), /变化/);
+      await put(repo, image.path, original);
+    }
+    await call('submit_stage5_review', { token: loading.token, decision: 'APPROVED' });
+    assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
+    const rows = listWorkshopReviewResults(repo, workPath, await readWork(repo, workPath), 'foundation-engineering');
+    assert.equal(rows.some(row => row.kind === 'global-visual-baseline'), false);
+    const reset = await previewWorkshopReviewReset(repo, {
+      workItemPath: workPath, reviewId: rows.find(row => row.kind === 'global-style-sketches').id, reason: '重选代表稿',
+    });
+    assert.ok(reset.affectedReviews.some(({ id }) => id === rows.find(row => row.kind === 'loading-design').id));
+    await applyWorkshopReviewReset(repo, reset.token);
+    await assert.rejects(showLoading(approved.decisionRef), /未通过|失效|变化/);
+  });
+}
+
+test('阶段 4 游戏草图与角色稿绑定实际风格和选稿决定', async (t) => {
+  const { repo, work, workPath, save, call, images, sketch, sketchPath, sketchArgs, proposalPath, style } = await gameArtFixture(t);
   await save({ ...sketch, items: images.slice(0, 2) }, sketchPath);
   await assert.rejects(call('show_workflow_evidence_review', sketchArgs), /三张独立图片/);
   await save(sketch, sketchPath);

@@ -18,7 +18,7 @@ import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdow
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
 import { assertProjectReviewDiagram, readProjectReviewDiagram } from './project-review-diagram.mjs';
-import { currentProductReview, inspectProductStage } from './product-stage-gates.mjs';
+import { currentProductReview, inspectProductStage, productConceptApprovals } from './product-stage-gates.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { DECISIONS, MAX_FEEDBACK_LENGTH, TOKEN } from './project-review-schema.mjs';
@@ -47,7 +47,7 @@ export function productSectionDecisionRefs(results, finalKind, path) {
   if (entries.every(([, ref]) => ref)) return Object.fromEntries(entries);
 }
 
-/** 从阶段 2 读取当前产品定稿的持续游玩设计决定，试玩使用此版本。 */
+/** 试玩以版本范围、成长与验收整卡确认的 GDD 定稿为唯一依据。 */
 export function currentGddDecisionRef(results) {
   return results.find((row) => row.kind === GDD_FINAL_REVIEW && row.productCurrent && row.decision === 'APPROVED')?.reviewRef;
 }
@@ -90,12 +90,6 @@ function consumedDecisions(repo, workItemPath, paths) {
     return paths;
   }
   return used;
-}
-
-/** 构想与关键决定一起被重置时，必须先取得新一轮构想决定。 */
-function waitingForConcept(slot, rows) {
-  return slot?.reviewReset && !rows.some((row) => row.phaseId === STAGES[0] && !row.kind
-    && row.currentDecision && row.decision === 'APPROVED');
 }
 
 /** 从单个证据轮次只读投影真实审阅槽。 */
@@ -180,7 +174,11 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         && !sameBasis(slot.basis?.sectionDecisions, productSectionDecisionRefs(results, item.kind, slot.reviewRef?.path))) sourceChanged = true;
       if (active && item.kind === 'core-loop'
         && (!slot.basis?.gddDecisionRef || !sameRef(slot.basis.gddDecisionRef, currentGddDecisionRef(results)))) sourceChanged = true;
-      const waiting = active && item.kind === 'critical-decisions' && waitingForConcept(slot, results);
+      // 走查结果绑定初次构想的真实决定。即使稿件相同，也不能拼接其他轮次的确认。
+      const waiting = active && item.kind === 'critical-decisions' && !results.some(row =>
+        row.phaseId === STAGES[0] && !row.kind && row.currentDecision && row.decision === 'APPROVED'
+        && sameRef(row.reviewRef, slot.basis?.initialDecisionRef));
+      if (waiting) sourceChanged = true;
       const consumed = !active || (item.stage === 4 && (work.globalVisualBaselineRef || work.foundationVisualRef)) || sourceChanged;
       const resettable = Boolean(slot.decisionRef) && !consumed;
       results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
@@ -267,7 +265,6 @@ export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, 
     slot.generation = digest('review-reset:' + row.fingerprint);
     slot.reviewReset = true;
     delete slot.decisionRef;
-    delete slot.initialApprovalRef;
   }
   return [...tables].map(([path, value]) => {
     if (Buffer.byteLength(JSON.stringify(value, null, 2)) + 1 > 1024 * 1024) throw new WorkflowError('审阅状态超过大小上限');
@@ -358,8 +355,6 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
   const layout = config.variant(args, { root, work });
   const directory = `${repoPath(root, projectReviewRoot(work, config.stage)).relative}/${config.directory}`;
   const location = reviewLocation(directory, digest(fileIdentityKey(root, workItemPath)), config.stage, layout.kind);
-  if (layout.kind === 'critical-decisions' && waitingForConcept(readReviewSlot(root, location),
-    projectReviewResultsAtRoot(root, workItemPath, work))) throw new WorkflowError('请先重新确认立项构想');
   const path = args[config.fileField];
   let body = config.textField && args[config.textField];
   // 读取和提交可按当前轮次恢复正文，展示新稿必须显式提供内容。
@@ -580,12 +575,12 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     }
     const kind = [undefined, PRD_FINAL_REVIEW, 'technical-plan'][phase];
     const decision = listProjectWorkshopReviewResults(root, source, work).find((row) => row.phaseId === work.stageId
-      && row.kind === kind && row.decision === 'APPROVED'
+      && (row.kind === kind || (phase === 0 && row.kind === 'critical-decisions')) && row.decision === 'APPROVED'
       && row.currentDecision && sameRef(row.reviewRef, decisionRef));
     if (!decision) throw new WorkflowError('缺少当前轮次已通过的审阅决定');
     if (phase === 0) {
-      const approval = readJson(root, decision.reviewRef.path, '立项卡片决定');
-      assertProjectGrilling(root, work, { grillingRef, grillingAfterUserMessageRef, approval });
+      const approvals = productConceptApprovals(root, work, decision.reviewRef);
+      assertProjectGrilling(root, work, { grillingRef, grillingAfterUserMessageRef, ...approvals });
     }
     const from = work.globalState;
     const projectReviewStage = work.stageId;
@@ -640,8 +635,6 @@ async function show(config, root, workItemPath, args, signal) {
         ...(prototypeRef ? { prototypeRef } : {}), ...(variant.basis ? { basis: variant.basis } : {}),
         ...(previous?.reviewReset ? { reviewReset: true } : {}), generation: randomUUID() };
       if (ref.inline) slot.inlineText = target.text;
-      // Grilling 改稿后游戏同时需要初次与最终批准，阶段记录写入前也不能回收初次决定。
-      if (previous?.initialApprovalRef) slot.initialApprovalRef = previous.initialApprovalRef;
       signal?.throwIfAborted();
       await saveReviewSlot(root, target.location, slot);
       if (recheck?.nextWork) {
@@ -736,9 +729,6 @@ async function submit(config, { token, decision, feedback, selectedId, selection
     const current = loadTarget(config, root, binding.workItemPath, binding, true);
     if (!sameRef(current.ref, target.ref) || readSlot(current)?.generation !== slot.generation) throw new WorkflowError('审阅依据已变化，请重新打开卡片');
     slot.decisionRef = { path, sha256: digest(readFileSync(repoPath(root, path).absolute)) };
-    if (config.stage === 1 && !variant.kind && decision === 'APPROVED' && isGameProject(loadWork(root, binding.workItemPath))) {
-      slot.initialApprovalRef ??= slot.decisionRef;
-    }
     delete slot.inlineText;
     await saveReviewSlot(root, target.location, slot);
     const state = await archiveProjectPanel(config, current, slot, panelState(config, current, slot, token));

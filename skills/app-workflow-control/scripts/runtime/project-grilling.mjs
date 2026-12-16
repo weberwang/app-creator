@@ -7,19 +7,28 @@ import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { getWorkSource } from './work-source.mjs';
 
-/** 关键决定本为按需送审，只有本轮确实重置过该卡时才要求重新确认，避免复用旧走查绕过重置。 */
-function assertResetCriticalDecision(repo, work) {
+/** 走查没有补充决定时省略终卡。已送审、已重置或存在修订时必须核实真实签署，防止只交初稿绕过。 */
+function assertCriticalDecision(repo, work, approval, finalApproval) {
   const path = getWorkSource(work);
   if (!path || work.stageId !== STAGES[0]) return;
   const key = createHash('sha256').update(fileIdentityKey(repo, path)).digest('hex');
   const slot = readReviewSlot(repo, reviewLocation(`${work.evidenceRoot}/stage1-concept-reviews`, key, 1, 'critical-decisions'));
-  if (!slot?.reviewReset || slot.revision !== projectReviewRevision(work)) return;
-  const invalid = () => new WorkflowError('立项关键决定已重置，须重新确认后再推进');
+  if (!slot || slot.revision !== projectReviewRevision(work)) {
+    if (finalApproval) throw new WorkflowError('须重新确认当前阶段的审阅卡');
+    return;
+  }
+  const invalid = () => new WorkflowError(slot.reviewReset ? '立项关键决定已重置，须重新确认后再推进'
+    : '须重新确认当前阶段的审阅卡，立项关键决定和修订后的构想须一起确认');
   if (!slot.decisionRef?.path) throw invalid();
   const bytes = readFileSync(repoPath(repo, slot.decisionRef.path).absolute);
   if (createHash('sha256').update(bytes).digest('hex') !== slot.decisionRef.sha256) throw invalid();
   const record = JSON.parse(bytes);
-  if (record.generation !== slot.generation || record.decision !== 'APPROVED' || record.kind !== 'critical-decisions'
+  if (record.basis?.initialDecisionRef?.path !== approval?.cardDecisionRef?.path
+    || record.basis?.initialDecisionRef?.sha256 !== approval?.cardDecisionRef?.sha256
+    || Boolean(record.basis?.revisedConcept) !== Boolean(finalApproval)
+    || (finalApproval && (finalApproval.cardDecisionRef?.path !== slot.decisionRef.path
+      || finalApproval.cardDecisionRef?.sha256 !== slot.decisionRef.sha256))
+    || record.generation !== slot.generation || record.decision !== 'APPROVED' || record.kind !== 'critical-decisions'
     || record.stage !== 1 || record.workItemId !== work.workItemId || record.projectId !== work.projectId
     || record.stack !== work.stack || record.targetRef?.sha256 !== slot.conceptRef?.sha256
     || record.targetRef?.path !== slot.conceptRef?.path || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) throw invalid();
@@ -29,8 +38,8 @@ function assertResetCriticalDecision(repo, work) {
 }
 
 /** 游戏与应用共用立项走查，初次批准、后续答复和实际记录须分别可核对。 */
-export function assertProjectGrilling(repo, work, { grillingRef, grillingAfterUserMessageRef, approval }) {
-  assertResetCriticalDecision(repo, work);
+export function assertProjectGrilling(repo, work, { grillingRef, grillingAfterUserMessageRef, approval, finalApproval }) {
+  assertCriticalDecision(repo, work, approval, finalApproval);
   const confirmed = approval?.userMessageRef;
   if (!confirmed || grillingAfterUserMessageRef !== confirmed || !grillingRef?.path
     || !/^[a-f0-9]{64}$/.test(grillingRef.sha256 ?? '')) {

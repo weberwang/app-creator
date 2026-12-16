@@ -13,7 +13,7 @@ import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scr
 import { planProjectReviewReset, planStyleReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-project-reset.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
-import { approveGdd, approveMonetization, gddText, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, gddText, miningPlan, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 
 /** 只在临时项目中使用实际送审、决定和阶段推进接口，令牌不会写入用户目录。 */
@@ -111,19 +111,35 @@ test('回退游戏 GDD 分组只联动定稿、试玩和后续待审方案，旧
     gddReviews, monetizationReview, approval: (await approve(2, loop)).approval,
     gameLoop: { start: '进场', action: '采矿', resolution: '离场', feedback: '提示', result: '结算', next: '重玩' } };
   await gameStage(2, spec);
-  const technical = { architecturePath: await put(repo, 'docs/architecture.md', '技术方案') };
+  const technical = { architecturePath: await put(repo, 'docs/architecture.md', miningPlan) };
   const previous = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, ...technical });
-  const work = await reset('gdd-game-loop', ['gdd-game-loop', 'gdd-replayability', 'core-loop', 'technical-plan']);
+  const work = await reset('gdd-game-loop', ['gdd-game-loop', 'gdd-release-scope', 'core-loop', 'technical-plan']);
   assert.equal(work.globalState, 'RETURN');
   assert.deepEqual(Object.keys(work.gameStageRefs), ['1']);
-  for (const kind of ['gdd-positioning', 'gdd-release-scope']) {
-    assert.deepEqual(rows().find((row) => row.kind === kind).reviewRef, gddReviews[kind].cardDecisionRef);
-  }
+  assert.deepEqual(rows().find((row) => row.kind === 'gdd-positioning').reviewRef, gddReviews['gdd-positioning'].cardDecisionRef);
   await assert.rejects(gameStage(2, spec), /重新确认/);
-  for (const kind of ['gdd-game-loop', 'gdd-replayability']) gddReviews[kind] = (await approve(2, { kind, briefPath })).approval;
+  for (const kind of ['gdd-game-loop', 'gdd-release-scope']) gddReviews[kind] = (await approve(2, { kind, briefPath })).approval;
   await gameStage(2, { ...spec, approval: (await approve(2, loop)).approval });
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: previous.token, decision: 'APPROVED' }), /已变化/);
   await approve(3, technical);
+});
+
+test('非游戏修订构想和关键决定共用一个最终确认，重置后保留初次构想与真实走查', async (t) => {
+  const { repo, workPath, approve, reset, advance } = await fixture(t);
+  const conceptPath = await put(repo, 'docs/initial.md', '活动清单');
+  const initial = await approve(1, { conceptPath });
+  const grilling = await projectGrillingFixture(repo, workPath, initial);
+  const target = { kind: 'critical-decisions', conceptText: '## 关键决定\n断网时记录待办。\n## 修订后的构想\n离线清单，联网合并。' };
+  const final = await approve(1, target);
+  await assert.rejects(advance(initial, grilling), /关键决定/);
+  await assert.rejects(advance(final, { ...grilling, grillingAfterUserMessageRef: final.userMessageRef }), /Grilling/);
+  await advance(final, grilling);
+  assert.equal(inspectProductStage(repo, loadWork(repo, workPath), 1), true);
+  await reset('critical-decisions', ['critical-decisions']);
+  await assert.rejects(advance(final, grilling), /当前轮次/);
+  await advance(await approve(1, target), grilling);
+  await put(repo, conceptPath, '新立项');
+  assert.equal(inspectProductStage(repo, loadWork(repo, workPath), 1), false);
 });
 
 test('重置关键决定继续沿用立项构想，重新确认前不可复用旧走查推进，重置构想连带关键决定', async (t) => {

@@ -92,12 +92,12 @@
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
 | B01 | 从零立项 | 保留 | 产品类型决定后续规格与证据。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b01) |
-| B02 | 立项确认与关键决定 | 补充 | 非游戏立项也要核对关键决定。记录关闭并不能证明方案内容正确。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b02) |
+| B02 | 立项确认与关键决定 | 补充 | 游戏和非游戏立项均核对真实走查答复。构想实质变化时，关键决定与修订稿合并确认。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b02) |
 | B03 | 确认首版盈利模式 | 修正 | 按当前卡片和控制器补入付费下载，共五项。游戏和非游戏都要确认本版盈利模式。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b03) |
 | B04 | 盈利决定变化 | 保留 | 盈利依据变化会影响后续链条，复用需检查当前依据。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b04) · [游戏检查](../skills/app-workflow-control/scripts/runtime/game-project.mjs) checkGameGddApprovals |
-| B05 | 游戏产品定义 | 保留 | 持续游玩独立审阅，排在常规 GDD 条目之后。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b05) |
+| B05 | 游戏产品定义 | 保留 | 保留持续游玩设计的核对要求，随 GDD 末组「版本范围、成长与验收」统一确认。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b05) |
 | B06 | 游戏循环原型定稿 | 补充 | 失败、退出及局间变化按实际玩法覆盖，避免为不适用分支虚构功能。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b06) |
-| B07 | 非游戏产品定义 | 保留 | PRD 以用户问题、价值与验证方法收尾。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b07) |
+| B07 | 非游戏产品定义 | 保留 | PRD 先确认用户问题与产品价值，再审阅流程与功能，最后确认交付范围与验收。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b07) |
 | B08 | 主路径与技术交接图 | 补充 | 首次或实质改变主路径时明确提交成对的 .drawio 与 PNG。技术图按真实交接需求提供。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b08) |
 | B09 | 检查审阅图件 | 保留 | 配对与摘要只能检查图件身份，实际流程内容仍需审阅。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b09) · [图件检查](../skills/app-workflow-control/scripts/runtime/project-review-diagram.mjs) project-review-diagram |
 | B10 | 划分本批与后续需求 | 保留 | 后置与排除保留依据，避免本批缺口被移走。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b10) |
@@ -146,7 +146,7 @@
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
 | F01 | 规划可重复生产的模块 | 保留 | 对照两例帮助分离制作期复用、运行时切换和用户组合，不能反推内容数量。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f01) |
-| F02 | 游戏首个正式模块 | 修正 | 沿用阶段 2 试玩结论。闯关游戏规划整版，只先实现第一关及必需的玩法系统与制关能力。首关所有必要场景通过 V4 人工验收并归档后才分批扩关，阶段 7 核验全部内容。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f02) |
+| F02 | 游戏首个正式模块 | 修正 | 沿用阶段 2 试玩结论。先确认首批与扩展方式，完成第一关及必需的玩法系统与制关能力。首批 V4 人工验收并归档后再确定后续批次，阶段 7 对照交付清单核验。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f02) |
 | F03 | 确定 V1 交付边界 | 保留 | 方案列适用机制与验收。阶段 5 的正式完整运行仍须单独验证。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f03) |
 | F04 | 登记功能 | 补充 | 每个条目有 acceptance。功能需 trigger、resolution、design，状态转换也需 trigger。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f04) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) readEntryRules、assertMechanismDesign |
 | F05 | 定义流程 | 保留 | 每条流程的功能、状态、步骤各至少一项，步骤允许重复，流程 ID 唯一。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f05) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertResolvedModuleRules |

@@ -25,12 +25,26 @@ function checkedFile(repo, ref) {
 /** 决定须绑定同一个项目及用户实际确认的轮次。 */
 function checkedDecision(repo, work, ref, stage, kind) {
   const decision = JSON.parse(checkedFile(repo, ref));
-  if (decision.schemaVersion !== VERSION || decision.stage !== stage || decision.kind !== kind
+  // 非游戏最终立项可能采用修订整卡，只有双章节决定能替代初稿作为下游依据。
+  const merged = stage === 1 && kind === undefined && decision.kind === 'critical-decisions' && decision.basis?.revisedConcept === true;
+  if (decision.schemaVersion !== VERSION || decision.stage !== stage || (decision.kind !== kind && !merged)
     || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId || decision.stack !== work.stack
     || decision.decision !== 'APPROVED' || !/^codex-panel:[0-9a-f-]{36}$/.test(decision.userMessageRef ?? '')) {
     throw new WorkflowError('阶段确认不属于当前项目');
   }
   return decision;
+}
+
+/** 复核最终构想绑定的初次决定，Grilling 仍指向最初的确认，不能由终卡代替真实答复。 */
+export function productConceptApprovals(repo, work, ref, record = checkedDecision(repo, work, ref, 1)) {
+  if (!record.kind) return { approval: { ...record, cardDecisionRef: ref } };
+  const initialRef = record.basis.initialDecisionRef;
+  const initial = checkedDecision(repo, work, initialRef, 1);
+  if (initial.kind) throw new WorkflowError('立项变更复核必须绑定初次构想决定');
+  if (initial.targetRef?.inline) checkedInlineText(initial.targetRef, initial.inlineText);
+  else checkedFile(repo, initial.targetRef);
+  assertProjectReviewDiagram(repo, initial.basis?.reviewDiagram);
+  return { approval: { ...initial, cardDecisionRef: initialRef }, finalApproval: { ...record, cardDecisionRef: ref } };
 }
 
 /** 只取最近一次阶段重置之后的决定，历史记录保留在工作项中供追溯。 */
@@ -60,7 +74,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
     if (!ref || ![1, 2, 3].includes(number)) return false;
     const kind = [undefined, PRD_FINAL_REVIEW, 'technical-plan'][number - 1];
     const record = checkedDecision(repo, work, ref, number, kind);
-    if (number === 1) assertProjectGrilling(repo, work, { ...currentProductReview(work, stage), approval: record });
+    if (number === 1) assertProjectGrilling(repo, work, { ...currentProductReview(work, stage), ...productConceptApprovals(repo, work, ref, record) });
     // 选用交互原型时决定同时引用原型与 PRD，任一内容变化都使最终确认失效。
     const productRef = number === 2 && record.reviewRef ? record.reviewRef : record.targetRef;
     if (number === 2 && record.reviewRef) checkedFile(repo, record.targetRef);

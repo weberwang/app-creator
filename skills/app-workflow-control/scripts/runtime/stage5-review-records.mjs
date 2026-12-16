@@ -170,7 +170,9 @@ export function renewedReviewFields(binding, { manifest, previewSources }) {
 export function bindingFor(repo, workItemPath, work, ref, manifest) {
   return { schemaVersion: '1.0', repo, workItemPath, workItemId: work.workItemId,
     displayedImageHash: displayedImageHash(manifest),
-    ...(manifest.kind === 'runtime-acceptance' && { moduleRunRef: work.moduleRunRef }),
+    ...(manifest.stage === 'V4' && { moduleRunRef: work.moduleRunRef }),
+    // 归档后另行收尾的批准只适用于本次实际验收，不能跟随返工后的新决定自动生效。
+    ...(manifest.kind === 'version-scope' && { versionAcceptanceRef: work.moduleAcceptanceRef }),
     evidenceRoot: repoPath(repo, reviewStageRoot(work, manifest.stage), '审阅证据目录').relative,
     stage: manifest.stage, kind: manifest.kind, reviewId: manifest.reviewId, manifestRef: ref };
 }
@@ -180,6 +182,7 @@ export function reviewSlotWrite(binding, content) {
   const slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
     ...renewedReviewFields(binding, content),
     ...(binding.moduleRunRef && { moduleRunRef: binding.moduleRunRef }),
+    ...(binding.versionAcceptanceRef && { versionAcceptanceRef: binding.versionAcceptanceRef }),
     reviewStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
     ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
   return { path: slotPath(binding), value: slot };
@@ -203,6 +206,8 @@ export function currentSlot(binding) {
   }
   // 同一审阅号再次验收时，旧运行冻结记录即使使用了相同附件也不能复用。
   if (binding.moduleRunRef && (slot.moduleRunRef?.path !== binding.moduleRunRef.path || slot.moduleRunRef?.sha256 !== binding.moduleRunRef.sha256)) return null;
+  if (binding.versionAcceptanceRef && (slot.versionAcceptanceRef?.path !== binding.versionAcceptanceRef.path
+    || slot.versionAcceptanceRef?.sha256 !== binding.versionAcceptanceRef.sha256)) return null;
   if (binding.displayedImageHash && slot.displayedImageHash !== binding.displayedImageHash) return null;
   return slot.manifestRef?.path === binding.manifestRef.path && slot.manifestRef?.sha256 === binding.manifestRef.sha256
     && slot.decompositionDecisionRef?.sha256 === binding.decompositionDecisionRef?.sha256 ? slot : null;
@@ -218,6 +223,7 @@ export function currentDecision(binding, slot) {
     || record.workItemId !== binding.workItemId || record.stage !== binding.stage || record.kind !== binding.kind
     || record.manifestRef?.path !== binding.manifestRef.path || record.manifestRef?.sha256 !== binding.manifestRef.sha256
     || record.moduleRunRef?.path !== slot.moduleRunRef?.path || record.moduleRunRef?.sha256 !== slot.moduleRunRef?.sha256
+    || record.versionAcceptanceRef?.path !== slot.versionAcceptanceRef?.path || record.versionAcceptanceRef?.sha256 !== slot.versionAcceptanceRef?.sha256
     || record.decompositionDecisionRef?.sha256 !== binding.decompositionDecisionRef?.sha256
     || !['APPROVED', 'REJECTED'].includes(record.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) {
     throw new WorkflowError('阶段 5 用户决定与当前审阅不匹配');

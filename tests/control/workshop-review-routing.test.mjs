@@ -315,7 +315,7 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
     const path = await putJson(repo, `proposal/${name}.json`, { decision, ...record });
     const previous = { node: work.stageId + '//' + kind, intent: decision === 'APPROVED' ? 'advance' : 'revise',
       source: await frozenReview(repo, path) };
-    return { previous, instruction: continuationInstruction(previous, work) };
+    return { previous, instruction: continuationInstruction(previous, work, record) };
   }
   /** 与同一基础工程的真实阶段和技术栈核对相邻节点。 */
   function allowedTarget(previous, kind) {
@@ -350,6 +350,16 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   const characters = await route('global-character-design', 'character-sheet');
   assert.match(characters.instruction, /全套角色设定/);
   assert.equal(allowedTarget(characters.previous, 'global-visual-baseline'), true);
+  assert.equal(allowedTarget(characters.previous, 'loading-design'), false);
+  for (const kind of ['global-style-sketches', 'global-character-design']) {
+    const file = await putJson(repo, `proposal/merged-${kind}.json`, { kind, hasCharacters: false, confirmVisualBaseline: true });
+    const merged = await route(kind, `merged-choice-${kind}`, { confirmVisualBaseline: true, manifestRef: await frozenReview(repo, file) });
+    assert.match(merged.instruction, /已同时确认全局视觉基线.*baselineDecisionRef/u);
+    assert.equal(allowedTarget(merged.previous, 'global-visual-baseline'), false);
+    assert.equal(allowedTarget(merged.previous, 'loading-design'), true);
+    assert.equal(allowedTarget(merged.previous, 'foundation-review'), true);
+    assert.equal(allowedTarget(merged.previous, 'global-character-design'), false);
+  }
   const baseline = await route('global-visual-baseline', 'approved-visual');
   assert.match(baseline.instruction, /脑暴至少两种.*loadingIdeas.*recommendationReason/u);
   assert.match(baseline.instruction, /分别设计共用等待层.*跳转加载进度页.*loading-design/u);
@@ -493,4 +503,20 @@ test('立项构想及关键决定原图随各自稿件绑定，图件替换使�
   await assert.rejects(approve(critical.token));
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, ...grilling, decisionRef: approval.decisionRef }),
     /当前轮次已通过|来源已变化|图源文件/u);
+});
+
+test('范围卡的继续指令区分批准、暂缓、取消和退回，收尾退回不要求重做已验收模块', () => {
+  const work = { stageId: 'scene-production', moduleStage: 'V1', globalState: 'PROPOSAL', workItemType: 'MODULE', stack: 'phaser' };
+  const entry = { node: 'scene-production/V1/content-plan', source: { path: 'approval.json' }, intent: 'advance' };
+  assert.match(continuationInstruction(entry, work, { selectedId: 'approve' }), /本批范围已确认.*module-plan/);
+  for (const [selectedId, expected] of [['defer', '已暂缓'], ['cancel', '已取消']]) {
+    const instruction = continuationInstruction(entry, work, { selectedId });
+    assert.ok(instruction.includes(expected));
+    assert.doesNotMatch(instruction, /持续设计|进入 V2/);
+  }
+  assert.match(continuationInstruction({ ...entry, intent: 'revise' }, work, {}), /尚未获准.*重新送审/);
+  const close = { ...entry, node: 'scene-production/V4/version-scope' };
+  const finished = { ...work, moduleStage: 'V4', globalState: 'COMPLETE' };
+  assert.match(continuationInstruction(close, finished, {}), /阶段 6.*阶段 7/);
+  assert.match(continuationInstruction({ ...close, intent: 'revise' }, finished, {}), /保留已验收内容/);
 });

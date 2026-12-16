@@ -77,6 +77,9 @@ function follows(upstream, row, manifest) {
   if (!row.visualStage || !sameTarget(upstream, row)) return false;
   if (hudOnly(upstream) && ['native-handoff', 'model-breakdown'].includes(row.kind)) return false;
   if (row.visualStage !== upstream.visualStage) return VISUAL_STAGES.indexOf(row.visualStage) > VISUAL_STAGES.indexOf(upstream.visualStage);
+  // 同一工作项的方案消费批次选择，事后收尾消费原 V4 验收，反向重置不能撤回上游。
+  if (kind === 'content-plan') return row.kind === 'module-plan';
+  if (kind === 'runtime-acceptance') return row.kind === 'version-scope';
   if (kind === 'entity-review') return row.kind === 'module-plan';
   if (kind === 'display-plan') return row.kind === 'formal-design';
   if (kind === 'decomposition') return row.kind === 'layout' && upstream.reviewId === row.reviewId;

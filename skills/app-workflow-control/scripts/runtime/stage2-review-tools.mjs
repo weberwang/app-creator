@@ -13,7 +13,7 @@ export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-revie
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '先确认本版盈利模式和体验边界，再确认 GDD 四组或 PRD 三组。游戏最后试玩 HTML，非游戏可在交付范围与验收组附交互原型。具体盈利点在阶段 5 V1 按模块设计。',
+  description: '先确认本版盈利模式和体验边界，再分三组确认 GDD 或 PRD。游戏统一确认版本范围、成长与验收后试玩 HTML，非游戏可在交付范围与验收组附交互原型。具体盈利点在阶段 5 V1 按模块设计。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -65,7 +65,7 @@ const config = {
     }
     if (kind === 'core-loop') {
       const gddDecisionRef = currentGddDecisionRef(results);
-      if (!gddDecisionRef) throw new WorkflowError('请先确认 GDD 四组方案，再进行最后的完整循环试玩');
+      if (!gddDecisionRef) throw new WorkflowError('请先确认 GDD 三组方案，再进行最后的完整循环试玩');
       return { basis: { gddDecisionRef } };
     }
     if (!productFinalSections(kind)) return monetizationRef ? { basis: { monetizationRef } } : undefined;

@@ -60,6 +60,17 @@ function expectedCases(result, { batch, objectId, includeLevels = true } = {}) {
     for (const stepId of path.stepIds) addCase(cases, path.caseId, objectIds, stateIds, stepId, null);
     cases.get(path.caseId).paths.set(path.pathId, [...path.stepIds]);
   }
+  // 只按已确认的首批和后续增量分配内容。最终重跑时，同一用例须覆盖各批交付的并集。
+  if (result.contentPlan) {
+    for (const current of batch ? [batch] : result.batches.values()) {
+      for (const [caseId, ids] of result.contentPlan.get(current.batchId)?.cases ?? []) {
+        const expected = cases.get(caseId);
+        if (!expected) continue; // 单对象验收不承担同批其他对象的独立行为。
+        expected.contentIds ??= new Set();
+        for (const id of ids) expected.contentIds.add(id);
+      }
+    }
+  }
   // 多批可以复用同一用例。批次验收只核对本批，最终集成按用例合并所有关卡。
   if (includeLevels) {
     for (const current of batch ? [batch] : result.batches.values()) {
@@ -176,6 +187,10 @@ function rawEvidence(repo, work, manifest, ref, excludedPaths, label) {
 
 /** 核对步骤及实际转移身份；原始输出仍须由执行者如实提供。 */
 function validateCase(repo, work, manifest, actual, expected, excludedPaths, label, levelCheck) {
+  if ((expected.contentIds || actual?.contentIds !== undefined) &&
+      (!expected.contentIds || !equalIds(actual?.contentIds, expected.contentIds))) {
+    throw new WorkflowError(`${label} 的 contentIds 遗漏、重复或超出本轮确认范围`);
+  }
   // 有机器逐关结果时直接推导覆盖，额外提供的汇总也必须与实际范围一致。
   if (actual?.levelIds !== undefined && (!expected.levelIds || !equalIds(actual.levelIds, expected.levelIds))) {
     throw new WorkflowError(`${label} 的关卡 levelIds 遗漏、重复或超出冻结范围`);

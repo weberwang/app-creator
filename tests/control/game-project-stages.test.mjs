@@ -22,7 +22,7 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { bindImplementation, prepareGlobalVisualFixture, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { approveGdd, approveMonetization, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
@@ -168,8 +168,10 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const architecturePath = 'docs/architecture.md';
   const architectureTarget = { workItemPath: projectPath, architecturePath };
   // 即使第一项目标已选定，另一项未决也不能提交整卡，且无需关联实体草案。
-  write(repo, architecturePath, '# 技术方案\n- 已选路线：角色跑步采用骨骼动画\n- 待选路线：水花使用视频抽帧或直接绘制多帧');
-  await assert.rejects(callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget), /用户选择.*待选路线：水花/u);
+  write(repo, architecturePath, '# 技术方案\n- 已选路线：角色跑步采用骨骼动画\n- 待选路线：水花使用视频抽帧或直接绘制多帧\n* 待选路线：烟尘使用粒子或序列帧');
+  await assert.rejects(callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget), /用户选择.*待选路线：水花.*烟尘/u);
+  write(repo, architecturePath, '## 模块规划\n采矿模块负责矿区开采。');
+  await assert.rejects(callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget), /内容扩展规划/u);
   const globalDataPath = 'plans/global-data.json';
   const globalData = { schemaVersion: '1.0', scope: 'global', projectId: base.projectId, stack: 'phaser',
     checkedFlows: [{ id: 'restore', description: '重启后可恢复关卡和余额' }],
@@ -189,7 +191,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const globalDataRef = write(repo, globalDataPath, globalDataText);
   const draft = write(repo, architecturePath, [
     '# 技术方案', '采矿、撤离和显示挂载。', '- 已选路线：用户选择角色跑步采用骨骼动画，水花直接绘制多帧。', '', '## 模块接口', '采矿模块和撤离接口。', '',
-    '## 全局数据', '| 数据实体 | 所有者 |', '| --- | --- |', '| 玩家进度 | **进度服务** |',
+    miningPlan, '', '## 全局数据', '| 数据实体 | 所有者 |', '| --- | --- |', '| 玩家进度 | **进度服务** |',
     '', '<script>保留原文</script>', '', link, '', diagramLinks,
   ].join('\n'));
   const architecture = { stage: 3, architectureRef: draft, templateVersion: template.templateVersion, templateSha256: sha256 };
@@ -204,6 +206,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(card.reviewDiagram.sourceRef.path, architectureDiagramSource);
   assert.deepEqual(Buffer.from(card.reviewDiagram.previewData, 'base64'), architectureDiagramBytes);
   assert.match(card.reviewBodyHtml, /<h1>技术方案<\/h1>/u);
+  assert.match(card.items.find(item => item.title === '内容扩展规划').descriptionHtml, /<td>mine1<\/td>/u);
   const dataSection = card.items.find(({ title }) => title === '全局数据');
   assert.match(dataSection.descriptionHtml, /<table>[\s\S]*<th>数据实体<\/th>[\s\S]*<td><strong>进度服务<\/strong><\/td>/u);
   assert.match(dataSection.descriptionHtml, /&lt;script&gt;保留原文&lt;\/script&gt;/u);
@@ -252,7 +255,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(feedback.feedback, feedbackText);
   assert.deepEqual(feedback.deletionPlans[0].approval.cancelImpactIds, []);
   assert.equal(feedback.deletionPlans[0].impacts[0].takeover, '由关卡模块存储并恢复关卡和余额');
-  architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${link}\n\n${diagramLinks}`);
+  architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${miningPlan}\n\n${link}\n\n${diagramLinks}`);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
   const oldFieldsCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
   await useFieldOnlyBinding(oldFieldsCard);
@@ -290,7 +293,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   writeFileSync(join(repo, architectureDiagramPreview), syntheticDesignPng('游戏架构修订', 6, 6));
   assert.notEqual(submit('changed-architecture-diagram', accepted).status, 0);
   writeFileSync(join(repo, architectureDiagramPreview), architectureDiagramBytes);
-  const alternate = write(repo, 'docs/alternate-architecture.md', '替代技术方案');
+  const alternate = write(repo, 'docs/alternate-architecture.md', `替代技术方案\n\n${miningPlan}`);
   const newerCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, { workItemPath: projectPath, architecturePath: alternate.path });
   await callStage3ReviewTool(repo, 'submit_stage3_review', { token: newerCard.token, decision: 'REJECTED', feedback: '需要调整' });
   assert.match(submit('old-confirmed-architecture', accepted).stderr, /当前阶段的审阅卡/);
@@ -334,7 +337,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     objects: [{ objectId: 'level', workItemType: 'SCENE', targetIds: ['mine'] }],
     states: [{ stateId: 'ready', objectId: 'level', description: '已进场' }],
     steps: [{ stepId: 'dig', objectIds: ['level'], stateIds: ['ready'], precondition: '抵达', action: '采矿', expectedResult: '获得矿石', caseId: 'collect' }],
-    transitions: [], batches: [{ batchId: 'first', objectIds: ['level'], stepIds: ['dig'], transitionIds: [] }],
+    transitions: [], batches: [{ batchId: 'first', contentIds: ['mine1'], objectIds: ['level'], stepIds: ['dig'], transitionIds: [] }],
   }).path;
   const module = passed(call('init', ...sceneArgs, '--production-scope', scopePath, '--production-batch', 'first')).metadata.workItemPath;
   const scene = loadWork(repo, module);
@@ -369,10 +372,10 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const { item } = await createModuleDiagramFixture(repo, 'docs/scene');
   const proposal = loadWork(repo, module);
   proposal.visual.modulePlanRef = write(repo, 'docs/level.json', { purpose: '首批采矿场景' });
-  item.artifacts.push(proposal.visual.modulePlanRef);
+  item.artifacts.push(proposal.visual.modulePlanRef, scene.productionScopeRef);
   write(repo, module, proposal);
   const scenePlan = write(repo, 'docs/scene-plan.json', { schemaVersion: '1.0', stage: 'V1', kind: 'module-plan',
-    workItemId: scene.workItemId, reviewId: 'level', title: '首批采矿场景', mode: 'all', items: [item] });
+    workItemId: scene.workItemId, productionBatchId: 'first', reviewId: 'level', title: '首批采矿场景', mode: 'all', items: [item] });
   /** 同一份 V1 正式稿应在工程完成后才能送审。 */
   const reviewScene = () => callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: module, manifestPath: scenePlan.path });
   await assert.rejects(reviewScene(), /阶段 4 基础工程/);

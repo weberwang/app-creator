@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
+import { currentCombinedReview, parseEntityPlanBytes, rememberEntityRequests, withModuleEntityLock } from './module-entity-combined.mjs';
 import { approveEntityDeletionPlan, assertEntityDeletionApplied, createEntityDeletionPlan } from './module-entity-deletion.mjs';
 import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, assertModuleEntityReview, entityReviewDesignSha256, entityReviewScopeSha256, hasEntityConfirmation, isEntityReviewDecisionRef, moduleReviewEntities } from './module-entity-review.mjs';
 
@@ -47,12 +48,9 @@ function readReviewRecord(repo, path) {
 /** 读取同一快照的方案和摘要；新一轮复用有效逐项确认。 */
 function loadSession(repo, { plan: planPath, review: reviewPath }) {
   const raw = readFileSync(repoPath(repo, planPath).absolute);
-  let plan;
-  try {
-    plan = JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''));
-  } catch {
-    throw new WorkflowError('V1 模块方案不是有效 JSON');
-  }
+  const plan = parseEntityPlanBytes(raw);
+  // 纯逻辑模块可以没有视觉对象，合并审阅使用工作项作为实体身份。
+  if (plan?.scope !== 'global' && plan?.workItemId && !plan.objectId && Array.isArray(plan.entries)) plan.objectId = plan.workItemId;
   if (plan?.schemaVersion !== '1.0' || !plan.workItemId || !plan.objectId || !Array.isArray(plan.dataLayer?.records)) {
     throw new WorkflowError('V1 模块方案缺少当前工作项、对象或数据实体清单');
   }
@@ -73,7 +71,14 @@ function loadSession(repo, { plan: planPath, review: reviewPath }) {
     for (const field of ['finalizedAt', 'finalizationDecisionRef', 'finalizationPlanSha256', 'finalizationDataSha256']) delete review[field];
     digest.update(reset.decisionRef);
   }
-  return { plan, review, exists, entities: moduleReviewEntities(plan), planSha256: digest.digest('hex') };
+  const planSha256 = digest.digest('hex');
+  const combined = currentCombinedReview(repo, plan, planPath, planSha256);
+  if (combined && !review.requests.some(row => row.status === STATUS.pending)) {
+    // 单独工具沿用模块卡的真实决定。只给内存快照附加记录，不改写已签署的方案或审计文件。
+    review = { ...combined, requests: review.requests };
+    plan.entityReview = review;
+  }
+  return { plan, review, exists, entities: moduleReviewEntities(plan), planSha256, combined: Boolean(combined) };
 }
 
 /** 当前方案的封存摘要失效时，面板恢复显示逐项审阅状态。 */
@@ -327,6 +332,7 @@ function withReviewLock(repo, target, operation) {
   function lockReview() {
     return withWorkLock(repo, first, () => withWorkLock(repo, second, () => {
       const session = loadSession(repo, paths);
+      if (session.combined) throw new WorkflowError('模块与实体审阅已封存，返工请先重置 V1 模块方案');
       if (session.plan.scope === 'global') {
         if (!target.workItemPath) throw new WorkflowError('全局数据审阅必须绑定基础工程工作项');
         const work = readJson(repo, target.workItemPath, '基础工程工作项');
@@ -343,7 +349,10 @@ function withReviewLock(repo, target, operation) {
       return operation(paths, session);
     }));
   }
-  return target.workItemPath ? withWorkLock(repo, target.workItemPath, lockReview) : lockReview();
+  // 选锁时与锁内读取使用相同的解析规则，避免带 BOM 的清单能查看却不能提交。
+  const { scope, workItemId } = parseEntityPlanBytes(readFileSync(repoPath(repo, paths.plan).absolute));
+  if (scope === 'global' && target.workItemPath) return withWorkLock(repo, target.workItemPath, lockReview);
+  return withModuleEntityLock(repo, requireText(workItemId, '实体所属工作项'), lockReview);
 }
 
 /** 所有审阅和封存决议都要来自 Codex 中的真实用户提交。 */
@@ -362,6 +371,7 @@ export function recordEntityDecision(repo, target, input, decisionRef, { signal 
     if (input.planSha256 !== session.planSha256) throw new WorkflowError('模块方案已更新，请重新读取并确认当前版本');
     const previousReview = !session.exists && session.plan.entityReview ? structuredClone(session.review) : undefined;
     const operation = submitReview(session, input, decisionRef);
+    await rememberEntityRequests(repo, session.plan, paths.review, session.review);
     // 先保留仍有效的确认，再作废旧快照，防止上一轮快照绕过当前待处理请求。
     if (previousReview) await atomicWriteJson(repo, paths.review, previousReview);
     signal?.throwIfAborted();

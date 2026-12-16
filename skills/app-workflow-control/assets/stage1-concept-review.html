@@ -215,7 +215,7 @@
     // 分组标题与服务端的审阅类型保持一致，原始章节在卡片内分别展示。
     const productReviewLabels = {
       'gdd-positioning': '产品方案', 'gdd-game-loop': '核心玩法与流程',
-      'gdd-release-scope': '交付范围与验收', 'gdd-replayability': '成长与持续游玩',
+      'gdd-release-scope': '版本范围、成长与验收',
       'prd-positioning': '产品方案', 'prd-user-journey': '用户流程与功能设计',
       'prd-release-scope': '交付范围与验收',
     };
@@ -286,11 +286,12 @@
       const coreLoop = snapshot.reviewKind === 'core-loop';
       const technicalPlan = snapshot.reviewKind === 'technical-plan';
       const criticalDecisions = snapshot.reviewKind === 'critical-decisions';
+      const criticalLabel = snapshot.reviewLabel || '关键决定';
       const requirements = snapshot.reviewKind === 'requirements';
       const productLabel = productReviewLabels[snapshot.reviewKind] && (snapshot.reviewLabel || productReviewLabels[snapshot.reviewKind]);
       elements.reviewPath.textContent = `项目 › ${technicalPlan ? '阶段 3 › 技术方案'
         : monetization ? '阶段 2 › 盈利模式' : coreLoop ? '阶段 2 › 核心循环'
-          : productLabel ? `阶段 2 › ${productLabel}` : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? '阶段 1 › 关键决定' : '阶段 1 › 立项构想'}`;
+          : productLabel ? `阶段 2 › ${productLabel}` : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? `阶段 1 › ${criticalLabel}` : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
       elements.prototype.hidden = !hasPrototype(snapshot) && !(technicalPlan && snapshot.templateVersion);
       elements.prototype.textContent = coreLoop ? '请先实际试玩原型，再确认核心循环。'
@@ -316,7 +317,7 @@
       syncReviewButton();
       elements.status.textContent = snapshot.decision === 'APPROVED'
         ? (monetization ? '盈利模式已确认。' : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。'
-          : productLabel ? `${productLabel}已确认。` : requirements ? '产品需求已确认。' : criticalDecisions ? '关键决定已确认。' : '立项构想已确认。')
+          : productLabel ? `${productLabel}已确认。` : requirements ? '产品需求已确认。' : criticalDecisions ? `${criticalLabel}已确认。` : '立项构想已确认。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
     }
 

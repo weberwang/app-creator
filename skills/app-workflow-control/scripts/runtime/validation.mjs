@@ -4,7 +4,7 @@ export { pathMatch } from './io.mjs';
 import { pathMatch, repoPath, fileIdentityKey, stackProfileLocation, WorkflowError } from './io.mjs';
 import { assertWorkflowPolicy } from './task-policy.mjs';
 import { readRevisionImpact } from './change-assessment.mjs';
-import { validateProductionScope } from './production-scope.mjs';
+import { readBoundProductionScope } from './production-scope.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
 import { validateWorldHudShape } from './world3d-hud.mjs';
 
@@ -373,7 +373,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     if (work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final') {
       if (work.productionBatchId !== undefined || work.productionDependencies !== undefined) throw new WorkflowError('最终集成不能缩为单个 productionBatchId 或批次依赖');
     } else requireText(work.productionBatchId, 'productionBatchId');
-    if (repo) validateProductionScope(repo, work);
+    if (repo) readBoundProductionScope(repo, work);
   } else if (work.productionBatchId !== undefined || work.productionDependencies !== undefined) throw new WorkflowError('生产批次与依赖必须同时绑定 productionScopeRef');
   if (requireProfile && repo) loadProfile(repo, work.stack);
   return work;

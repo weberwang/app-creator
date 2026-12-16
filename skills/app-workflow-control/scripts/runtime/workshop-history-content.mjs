@@ -9,7 +9,7 @@ const ROOT_FIELDS = new Set([
   'scopeName', 'reviewScope', 'entity', 'entities', 'entityRemoved', 'checkedFlows', 'noDataReason',
   'styleSourceChoice', 'presets', 'onlineStyles', 'palettes', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPaletteId', 'paletteReason', 'recommendedPresentationId',
-  'presentationLabel', 'presentationReason', 'customDirectionDraft', 'previewChoice', 'hasCharacters',
+  'presentationLabel', 'presentationReason', 'customDirectionDraft', 'previewChoice', 'hasCharacters', 'confirmVisualBaseline', 'closeVersion',
   'designSummary', 'sketches', 'sketchLabels', 'v3', 'animation', 'comparison', 'changes', 'selectedId', 'selectionDetails', 'feedback',
 ]);
 const DETAIL_FIELDS = new Set([

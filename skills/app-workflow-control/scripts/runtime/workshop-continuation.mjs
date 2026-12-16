@@ -164,6 +164,10 @@ function taskSummary(entry) {
 
 /** 原审阅卡可能已过期，按领取时的实际模块阶段提示执行方式，不沿用旧卡阶段。 */
 export function continuationInstruction(entry, work, record) {
+  // 范围还未批准时不附加“持续设计并送审”的默认指令，避免把暂缓作为继续制作处理。
+  if (entry.node.endsWith('/content-plan') && (entry.intent !== 'advance' || record?.selectedId !== 'approve')) {
+    return continuationAction(entry, work, record);
+  }
   return persistentModuleInstruction(work) + continuationAction(entry, work, record);
 }
 
@@ -174,6 +178,18 @@ function continuationAction(entry, work, record) {
   if (advanceFoundation && work.globalState === 'COMPLETE') return foundationContinuation(work);
   if (entry.source) {
     const [, , kind] = entry.node.split('/');
+    if (kind === 'content-plan') {
+      if (entry.intent === 'advance' && record?.selectedId === 'approve') return '本批范围已确认。按制作依赖分别在 module-plan 中确认各模块增量，避免重复送审共同范围。';
+      if (entry.intent === 'advance' && ['defer', 'cancel'].includes(record?.selectedId)) {
+        return (record.selectedId === 'defer' ? '本批已暂缓' : '本批已取消') + '，不启动制作。保留历史记录，按仍有效的范围继续或确认本版交付清单。';
+      }
+      return '本批范围尚未获准。核对用户反馈，调整后用 content-plan 重新送审，确认前不开始制作。';
+    }
+    if (kind === 'version-scope' && entry.intent === 'advance') return '本版内容范围已确认。沿用这份 productionScopeRef 进行阶段 6 联调和阶段 7 最终验收。';
+    if (kind === 'version-scope' && entry.intent === 'revise') return '本版清单尚未确认。保留已验收内容，按反馈核对后续批次或修订清单，再用 version-scope 送审。';
+    if (kind === 'runtime-acceptance' && work.gameProjectRef && work.productionScopeRef && entry.intent === 'advance') {
+      return '读取 V4 决定并按原流程完成验收归档。按 metadata.contentProgress 核对本版承诺和批次，已冻结则进入联调。否则结合试玩反馈建议后续内容，单模块随 V1 确认，跨模块先统一确认范围。用户决定收尾时用 version-scope 确认本版清单。';
+    }
     if (isTargetReview(record)) {
       return entry.intent === 'revise'
         ? '核对 source 的退回意见，先评估显示、布局和关联组影响。修订主稿或差异稿后重新交稿，使用新的 reviewManifestRef.path 整卡送审并等待人工确认。'
@@ -194,8 +210,10 @@ function continuationAction(entry, work, record) {
       return '核对 source 对应的 foundation-review 决定、当前清单和附件。' + foundationContinuation(work);
     }
     // 游戏和应用在全局方向确认后均先交付公共加载显示，再接入基础工程。
-    if (entry.intent === 'advance' && kind === 'global-visual-baseline') {
-      return '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、广告、远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
+    const mergedBaseline = record?.confirmVisualBaseline === true && ['global-style-sketches', 'global-character-design'].includes(kind);
+    if (entry.intent === 'advance' && (kind === 'global-visual-baseline' || mergedBaseline)) {
+      return (mergedBaseline ? '本卡已同时确认全局视觉基线。复核选中的草图和适用的首批角色设定，直接沿用原决定，无需另发基线卡。' : '')
+        + '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、广告、远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
         + loadingIdeation + '分别设计共用等待层和独立跳转加载进度页。按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 记录 loadingIdeas 和 recommendationReason，以 baselineDecisionRef 引用 source，用 show_app_workshop（review 为 art_review）同批确认。'
         + (GAME_STACKS.includes(work.stack) ? '阶段 4 全局稿仅作美术参考。阶段 5 依据 V1 全部适用要素与程序化规则独立设计、送审正式玩法稿。' : '')
         + (advanceFoundation ? '仅在两类加载均不适用时，' + foundationContinuation(work) : '');
@@ -209,10 +227,10 @@ function continuationAction(entry, work, record) {
     if (entry.intent === 'advance' && GAME_STACKS.includes(work.stack)) {
       if (kind === 'global-style') {
         return '核对 source 引用的画法确认。' + sketchComparison
-          + '分别生成三张低细节草图，逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
+          + '分别生成三张低细节草图，逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。hasCharacters 只核对首批角色。首批无角色且无其他视觉取舍时，在清单中声明 confirmVisualBaseline: true 让用户同时确认全局视觉基线。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
       }
       if (kind === 'global-style-sketches') {
-        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿，仅从该稿确定配色、光影和氛围。存在角色时，根据游戏设计文档和角色清单核对全员及造型，包含画面中未出场的角色。以选中草图原图为参考，在一张图中生成所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，用 show_app_workshop（review 为 art_review） 送审 global-character-design。没有角色时直接准备 global-visual-baseline 并用 show_app_workshop（review 为 art_review） 送审。';
+        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿，仅从该稿确定配色、光影和氛围。存在首批角色时，根据游戏设计文档和首批清单核对全员及造型，包含首批画面中未出场的角色。以选中草图原图为参考，在一张图中生成首批所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，无新增视觉取舍时在清单中声明 confirmVisualBaseline: true，随角色卡确认全局视觉基线。用 show_app_workshop（review 为 art_review）送审 global-character-design。后续新增角色在对应批次设计。首批无角色且未合并确认时另送 global-visual-baseline。';
       }
       if (kind === 'global-character-design') {
         return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_app_workshop（review 为 art_review） 送审 global-visual-baseline。';

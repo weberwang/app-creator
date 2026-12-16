@@ -40,18 +40,18 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 全局数据实体及属性 | [阶段 4 全局数据实体](foundation-data.md)，有实体时用 `show_app_workshop`（`review: "stage4_global_entities"`） 展示并统一确认 |
 | 4 | 游戏或 App 全局风格与配色 | [阶段 4 风格审阅](stage4-style-review.md) |
 | 4 | 三张游戏风格草图 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-style-sketches"` |
-| 4 | 全套游戏角色设定图及调整稿 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
+| 4 | 首批游戏角色设定图及调整稿 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
 | 4 | 全局美术参考稿、App 代表页或三维空间方向 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
 | 4 | [场景内等待层与跳转加载进度页](#loading-design) | `art_review`，`stage: "4"`，`kind: "loading-design"`，`mode: "all"` |
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
-| V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_app_workshop`（`review: "v1_entity"`），卡片内用标签页展示全部实体 |
+| V1 | [数据实体和属性](../../app-creator-workflow/references/module-entity-review.md)、[本批内容](game-content-plan.md#阶段-5-按批交付) | 与 `module-plan` 同卡确认。待处理请求、删除和移交影响沿用专用实体工具。跨批次或跨模块增量先由牵头项用 `content-plan` 统一确认 |
 | V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[按风险选用的灰模](world3d-scenes.md#spatial-risk)（可随方案确认，无独立审批要求） | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
 | V2.1 设计稿确认 | [完整主稿与必要差异图](visual-target.md#v21-设计稿人工确认)同卡送审。原样复用有效确认稿不重审 | `stage5_review`，类型 `formal-design`，传控制器返回的 `reviewManifestRef.path` 作为 `manifestPath` |
 | V2.2–V2.5 生产 | 拆解与布局推理、独立素材、组合预览和冻结 | 确认设计稿后自动推进 |
 | V3 实现与验证 | 正式功能、素材消费、实际布局与运行证据 | 按需查看进度，自动修复和复验 |
-| V4 审阅与定稿 | 模块实际体验、三图对照和验证记录 | `show_app_workshop`（`review: "stage5_review"`），类型 `runtime-acceptance` |
-| 6 | 跨模块集成批次、流程回归和实际接入证据，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "6"`，`kind: "cross-module-review"` |
-| 7 | 当前验收候选、需求结果、人工体验和未验证事项，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "7"`，`kind: "final-acceptance"` |
+| V4 审阅与定稿 | 模块实际体验、三图对照和验证记录 | `show_app_workshop`（`review: "stage5_review"`），类型 `runtime-acceptance`。末批可同时确认交付范围，事后决定收尾用 `version-scope` |
+| 6 | 同一联调工作项的流程回归与接入证据整卡确认，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "6"`，`kind: "cross-module-review"` |
+| 7 | 当前验收候选、交付清单、需求结果、人工体验和未验证事项整卡确认 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "7"`，`kind: "final-acceptance"` |
 | 8 | 真实本地平台构建候选及构建证据 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "8"`，`kind: "release-candidate"` |
 
 <a id="loading-design"></a>
@@ -133,7 +133,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 游戏[首个正式模块](../../app-creator-workflow/references/workflow.md#game-app-first-module)在同一图上展示 GDD 首版完整局内循环，标明适用的场景衔接、关卡差异、生成规则、机制组合和局后去向。闯关游戏在同一方案标出各玩法宿主、关卡生产方式、沿用或新建工具的依据、唯一首关的实际路径和后续接入条件。只为首关及必要的共用能力展开设计。说明中引用阶段 2 已确认的试玩结论，集中审阅正式方案中的新增设计与变化。内部开发顺序无需分图或分轮送审。[后续批次](level-batches.md)仅沿用既有规则扩充关卡数据时，复用仍有效的方案与确认，无需逐关重画或重审。
 
-首关全部场景完成 V4 人工验收并归档前，后续关卡只保留范围规划，工坊不会开启后续批次的正式审阅。有 `levelContent` 时按[关卡批次](level-batches.md)在清单登记 `productionBatchId`，首项附件包含冻结的生产总范围与方案。仅 `kind: "content"` 使用 `level-content` 文字首项，说明关卡增量和回归范围，跳过以下绘图步骤。
+首批完成 V4 人工验收并归档前，后续内容只保留扩展方向。游戏内容批次的 `module-plan` 顶层写 `productionBatchId`，首项附件包含冻结的生产范围与方案。按[批次决定与进度](game-content-plan.md#批次决定与进度)处理范围取舍，按[确认本版范围](game-content-plan.md#确认本版范围)决定是否随验收收尾。有 `levelContent` 时按[关卡批次](level-batches.md)在清单登记 `productionBatchId`，首项附件包含冻结的生产总范围与方案。仅 `kind: "content"` 使用 `level-content` 文字首项，说明关卡增量和回归范围，跳过以下绘图步骤。
 
 保存一页可编辑的 `.drawio` 源图，并从同一画布输出完整 PNG 预览。使用 `kind: "module-plan"` 和 `mode: "all"`，将首项设为 `id: "module-design-diagram"`，标题写「模块设计图」。在 `image` 绑定预览，在同项 `artifacts` 绑定源图及当前完整模块方案。说明写明 GDD 或产品规格依据、本轮着重确认的变化及必要图例。用户打开卡片即可查看整图，也可按原始尺寸查看细节，使用同一张卡确认或提出修改。
 
@@ -164,7 +164,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 游戏先确认画法，再用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张低细节草图，分别探索不同的配色、光影和氛围。初轮比较三组视觉效果与适用的角色第一印象。用 `styleDecisionRef: {path,sha256}` 引用 `read_stage4_style_review` 返回的当前画法决定。每项绑定原图和生成记录，`hasCharacters` 根据项目角色清单填写 `true` 或 `false`。可直接选择一张确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的 `selectedId`，保留原 `reviewId` 和各图 ID，按意见修改对应原图，在原卡展示更新后的三张图。草图卡和角色卡均在没有待修改意见时才提交 `APPROVED`。
 
-有角色时，按游戏文档和第 2 步确认的草图原图制作全员全身设定图，用 `kind: "global-character-design"` 和 `mode: "all"` 审阅。用 `sketchDecisionRef: {path,sha256}` 引用同一工作项当前已确认的草图选稿决定。优先一张全员图，角色过多时同批分组生成多张，各图保持画风一致。每项按画面顺序列明角色并关联角色清单。用户提交反馈后更新对应图页，沿用角色卡的 `reviewId` 重新送审全套。角色设定确认后整理正式全局基线。无角色游戏在草图卡确认代表稿后直接整理正式基线。
+首批有角色时，按游戏文档和第 2 步确认的草图原图制作首批全员全身设定图，用 `kind: "global-character-design"` 和 `mode: "all"` 审阅。用 `sketchDecisionRef: {path,sha256}` 引用同一工作项当前已确认的草图选稿决定。优先一张全员图，角色过多时同批分组生成多张，各图保持画风一致。每项按画面顺序列明角色并关联角色清单。用户提交反馈后更新对应图页，沿用角色卡的 `reviewId` 重新送审全套。若无新增视觉取舍，给首批角色整卡或无首批角色时的草图选稿附 `confirmVisualBaseline: true`，同时确认全局基线。加载设计直接引用该决定。新增取舍仍用 `global-visual-baseline` 审阅。后续角色在对应批次补设计。
 
 需要检查运行录屏时，可在对应卡片呈现基于实际录屏的 GIF 和关键帧，关联原始录屏。需要原始声音或实时交互时，关联正式宿主及对应记录，在卡片登记对应范围的验收决定。
 

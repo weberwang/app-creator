@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { WorkflowError } from './io.mjs';
+import { gameContentInventory } from './game-content-plan.mjs';
 
 /** 阶段 2 只确定本版承诺，避免在具体模块设计前固定收费流程。 */
 const monetizationScope = {
@@ -22,15 +23,14 @@ export function monetizationDesignInstruction(selectedId) {
 const reviewGroups = {
   'gdd-positioning': ['产品方案', ['产品定位与体验目标', '体验表达']],
   'gdd-game-loop': ['核心玩法与流程', ['完整游戏循环', '核心规则与状态']],
-  'gdd-release-scope': ['交付范围与验收', ['首版范围与产品决定', '试玩证据与验收']],
-  'gdd-replayability': ['成长与持续游玩', ['内容与进程', '持续游玩设计']],
+  'gdd-release-scope': ['版本范围、成长与验收', ['内容与进程', '持续游玩设计', '首版范围与产品决定', '试玩证据与验收']],
   'prd-positioning': ['产品方案', ['产品定位与用户目标', '用户问题与产品价值', '体验表达']],
   'prd-user-journey': ['用户流程与功能设计', ['完整用户流程', '核心规则与状态', '功能与依赖']],
   'prd-release-scope': ['交付范围与验收', ['首版范围与产品决定', '验证证据与验收']],
 };
 
 /** 游戏与非游戏各有一个冻结整份产品文档的最终分组。 */
-export const GDD_FINAL_REVIEW = 'gdd-replayability';
+export const GDD_FINAL_REVIEW = 'gdd-release-scope';
 export const PRD_FINAL_REVIEW = 'prd-release-scope';
 export const PRODUCT_REVIEW_TITLES = Object.freeze(Object.fromEntries(
   Object.entries(reviewGroups).map(([kind, [title]]) => [kind, title]),
@@ -58,16 +58,13 @@ function sectionTexts(kind, text, titles) {
   });
 }
 
-/** 迁移时仅复核已封存的逐章决定，保留章节原字节与末项全文绑定，不签发新决定。 */
-export function frozenChapterRef(kind, title, text, ref) {
-  const [section] = sectionTexts(kind, text, [title]);
-  return kind === GDD_FINAL_REVIEW ? ref : { path: ref.path, sha256: createHash('sha256').update(section).digest('hex') };
-}
-
 /** 新送审始终按分组摘要绑定各章边界，末组绑定全文字节。 */
 export function productReviewSource(kind, text, ref) {
-  const sections = sectionTexts(kind, text, reviewGroups[kind][1]);
+  const titles = reviewGroups[kind][1];
+  const sections = sectionTexts(kind, text, titles);
+  // 只解析合并卡中「内容与进程」的表格，避免把验收示例误作本版承诺。
+  const inventory = kind === GDD_FINAL_REVIEW ? gameContentInventory(sections[titles.indexOf('内容与进程')]) : undefined;
   const groupRef = productFinalSections(kind) ? ref
     : { path: ref.path, sha256: createHash('sha256').update(JSON.stringify(sections)).digest('hex') };
-  return { ref: groupRef, text: sections.join('\n\n') };
+  return { ref: groupRef, text: sections.join('\n\n'), inventory };
 }

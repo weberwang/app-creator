@@ -1,5 +1,5 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
-import { gameArchitectureTemplate, isGameProject } from './game-project.mjs';
+import { gameArchitectureTemplate, isGameProject, reviewGameContentPlan } from './game-project.mjs';
 import { acceptsProjectReview, callProjectReviewTool, frozenPrdDecision, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
 import { posix } from 'node:path';
 import { WorkflowError } from './io.mjs';
@@ -50,10 +50,14 @@ const config = {
 };
 
 /** 使用技术方案中登记的清单生成实体标签和属性表，反馈 ID 对应实际实体与字段。 */
-function prepareGlobalFields({ work, ref, text, basis, readText }) {
+function prepareGlobalFields({ root, work, ref, text, basis, readText }) {
   // 只识别草稿约定的待选条目，避免把正文中对已排除路线的讨论当作待办。
-  const pending = /^[ \t]*[-*+]\s+待选路线[ \t]*[：:](.*)$/mu.exec(text);
-  if (pending) throw new WorkflowError(`请先由用户选择并写回待选路线：${pending[1].trim()}`);
+  const pending = [...text.matchAll(/^[ \t]*[-*+][ \t]+待选路线[ \t]*[：:](.*)$/gmu)];
+  if (pending.length) {
+    // 逐条列全，让相互独立的取舍可在同一次多题选择中答完。
+    throw new WorkflowError(`请先由用户选择并写回全部待选路线：${pending.map(match => match[1].trim()).join('、')}`);
+  }
+  if (isGameProject(work)) reviewGameContentPlan(root, work, text);
   const match = /\[全局数据实体草案\]\(([^)\r\n]+)\)/u.exec(text);
   if (!match) return undefined;
   const [linkText, link] = match;

@@ -63,3 +63,19 @@ export function workshopMarkdownHeadingRanges(text) {
     return [{ start, end, tag: token.tag, title: tokens[index + 1].content.trim() }];
   });
 }
+
+/** 按卡片实际渲染的顶层表格读取单元格，忽略代码示例、引用和列表内的表格。 */
+export function workshopMarkdownTables(text) {
+  parser ??= createPreviewParser();
+  const tables = [];
+  let rows;
+  for (const token of parser.parse(text, {})) {
+    if (token.type === 'table_open' && token.level === 0) {
+      rows = [];
+      tables.push(rows);
+    } else if (token.type === 'table_close') rows = undefined;
+    else if (rows && token.type === 'tr_open') rows.push([]);
+    else if (rows && token.type === 'inline') rows.at(-1).push(token.content.trim());
+  }
+  return tables;
+}

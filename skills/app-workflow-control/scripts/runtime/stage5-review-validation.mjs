@@ -20,13 +20,16 @@ import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { normalizeV4Animation } from './v4-frame-animation.mjs';
 import { assertTargetCard, isTargetReview } from './target-review.mjs';
+import { reviewGameScope, reviewModuleContent } from './game-content-review.mjs';
+import { CONTENT_REVIEW, VERSION_REVIEW } from './game-content-status.mjs';
+import { assertCombinedEntityReceipt, combinedEntityPlan } from './module-entity-combined.mjs';
 
 /** 各视觉阶段允许发起的独立审阅类型。 */
 export const KINDS = {
-  V1: ['module-plan', 'display-requirements', 'blockout'],
+  V1: ['module-plan', 'display-requirements', 'blockout', CONTENT_REVIEW],
   V2: ['formal-design', 'decomposition', 'layout', 'native-handoff', 'model-breakdown', 'asset-review', 'integration-review', 'frame-animation'],
   V3: [],
-  V4: ['runtime-acceptance'],
+  V4: ['runtime-acceptance', VERSION_REVIEW],
 };
 /** 工程证据审阅绑定的工作项、阶段及适用范围。 */
 export const EVIDENCE_STAGES = {
@@ -77,7 +80,7 @@ function validateWorkStage(work, stage, kind) {
     throw new WorkflowError('原生交接审阅只适用于 Figma 或二维、三维世界路线');
   }
   const current = work.visual?.stage ?? work.moduleStage;
-  const states = stage === 'V4' ? ['VALIDATING'] : ['PROPOSAL', 'REVIEW'];
+  const states = kind === VERSION_REVIEW ? ['COMPLETE'] : stage === 'V4' ? ['VALIDATING'] : ['PROPOSAL', 'REVIEW'];
   if ((!work.visual && work.workItemType !== 'MODULE') || current !== stage || !states.includes(work.globalState)) {
     throw new WorkflowError('当前模块未处于可审阅的阶段或状态');
   }
@@ -139,6 +142,7 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
     || consumesReview(manifest, slot.invalidInputs ?? [])) {
     throw new WorkflowError(stage + ' 需要当前版本的人工确认');
   }
+  if (stage === 'V1') assertCombinedEntityReceipt(repo, combinedEntityPlan(repo, work), decision);
   return decision;
 }
 
@@ -171,7 +175,8 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
     || !first.artifacts?.some(({ path }) => /\.drawio$/i.test(path))) {
     throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
   }
-  if (level || manifest.productionBatchId !== undefined) {
+  const contentBatch = reviewModuleContent(repo, work, manifest, first, { reader, historical });
+  if (level || (!contentBatch && manifest.productionBatchId !== undefined)) {
     if (!level || manifest.productionBatchId !== level.batchId || !includesRef(work.productionScopeRef)) {
       throw new WorkflowError('关卡方案须登记本批 productionBatchId 并在首项 artifacts 绑定当前 productionScopeRef');
     }
@@ -247,6 +252,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   // 已归档的决定仍可只读查阅。新送审或提交时，后续关卡必须已有可复核的首关验收。
   if (!historical && work.stageId === 'scene-production') assertLevelRelease(repo, work);
   if (manifest.kind === 'runtime-acceptance') assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);
+  reviewGameScope(repo, work, manifest, items, { reader, historical });
   if (manifest.kind === 'model-breakdown') validateBreakdownCard(repo, work, manifest);
   const layoutReview = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (layoutReview && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {

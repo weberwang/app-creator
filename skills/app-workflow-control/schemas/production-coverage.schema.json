@@ -15,6 +15,7 @@
     "ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"], "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
     "case": {"type": "object", "additionalProperties": false, "required": ["caseId", "objectIds", "stepIds", "stateIds", "transitions", "evidenceRef"], "properties": {
       "caseId": {"$ref": "#/$defs/text"}, "objectIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}]},
+      "contentIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}], "description": "本次实际覆盖的内容编号，按首批或已确认追加批次的验收用例核对"},
       "levelIds": {"allOf": [{"$ref": "#/$defs/ids"}, {"minItems": 1}], "description": "可省略的去重摘要。关卡用例从 evidenceRef 的 level-run 输出逐场景核对，不能用编号列表代替运行结果"},
       "stepIds": {"$ref": "#/$defs/ids"}, "stateIds": {"$ref": "#/$defs/ids"}, "transitions": {"type": "array", "items": {"$ref": "#/$defs/transition"}}, "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}}, "evidenceRef": {"$ref": "#/$defs/ref"}}}
   }

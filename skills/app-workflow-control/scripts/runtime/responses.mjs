@@ -9,6 +9,7 @@ import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { getWorkMonetization } from './work-source.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
+import { contentGuidance } from './game-content-review.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
 /** 区分本批交付、总范围集成和实际发布，避免任务完成被解释为产品整体完成。 */
@@ -120,19 +121,21 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 初始化和状态查询都从磁盘重新读取，补装后无需改写工作项来消除提醒。
   const uniTask = repo && work?.stack === 'unity' ? inspectUniTask(repo) : null;
   const levelTask = levelGuidance(repo, work);
+  const content = status === 'PASS' && contentGuidance(repo, work, levelTask);
+  const pendingBatch = levelTask?.pending || content?.pending;
   // 阻断和首关放行条件优先，不能用持续模式替代依赖或人工授权。
-  const target = status === 'BLOCKED' ? undefined : productionStep(repo, work);
+  const target = status === 'BLOCKED' || pendingBatch ? undefined : productionStep(repo, work);
   const pendingDesign = target?.decision === 'PENDING';
-  const persistent = status === 'PASS' && !levelTask?.pending && persistentModuleInstruction(work);
-  const task = levelTask?.pending ? null : sceneDesignTask(work);
+  const persistent = status === 'PASS' && !pendingBatch && persistentModuleInstruction(work);
+  const task = pendingBatch ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
   // 只在游戏方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
   const draftingGame = isGame && ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState);
   const projectDraft = draftingGame && work.workItemType === 'PROJECT'
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
-      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 用已确认的构想和版本约束给一套原创推荐 GDD。',
-      'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，把用户选定的路线汇总为一套推荐技术方案。',
+      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 用已确认的构想和版本约束给一套原创推荐 GDD。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。',
+      'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，把用户选定的路线汇总为一套推荐技术方案。在「模块规划」后按 skills/app-workflow-control/references/game-content-plan.md 填写「内容扩展规划」，确认首批和扩展能力。后续编号在首批验收后确定。',
     }[work.stageId] : undefined;
   const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
@@ -151,10 +154,11 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 接手已进入审查的 V1 时也提示按差异送审，避免重新发起整份方案的审阅。
   if (composingModule || (!contentOnly && work?.stageId === 'scene-production' && (work.visual?.stage ?? work.moduleStage) === 'V1'
     && work.globalState === 'REVIEW' && work.workflowMode !== 'light')) {
+    composition.push('使用同一张 module-plan 卡确认模块设计、适用的实体属性、技术取舍、数值和盈利设计。已有有效决定只确认差异，删除影响及待处理的数据请求须先解决。');
     if (isGame && work.visual?.stage === 'V1') {
       // 工作项顺序不能证明哪个场景承载核心玩法，按职责提示，避免要求每个场景重做首版方案。
       if (work.workItemType === 'SCENE' && (!levelTask?.plan || levelTask.plan.kind === 'first')) {
-        composition.push('承载首版局内循环时，按 skills/app-creator-workflow/references/workflow.md#game-app-first-module 沿用阶段 2 试玩结论，直接设计 GDD 首版完整局内方案。闯关游戏规划整版关卡体系，只实现首关和必要的正式玩法系统、关卡生产能力，首关全部场景完成 V4 人工验收并归档后再制后续关卡。代表路径用于内部开发和回归，不单独送审。保留适用的引擎风险验证和 V4 正式试玩。');
+        composition.push('承载首版局内循环时，按 skills/app-creator-workflow/references/workflow.md#game-app-first-module 沿用阶段 2 试玩结论，直接设计 GDD 首版完整局内方案。闯关游戏明确关卡扩展方式，只实现首关和必要的正式玩法系统、关卡生产能力，首关全部场景完成 V4 人工验收并归档后再制后续关卡。代表路径用于内部开发和回归，不单独送审。保留适用的引擎风险验证和 V4 正式试玩。');
       }
       composition.push(GAME_VISIBLE_STATE_RULE);
     }
@@ -169,7 +173,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
         composition.push('游戏模块缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 GDD 和当前范围给一套原创推荐模块方案。');
       }
       composition.push('按 skills/app-creator-workflow/references/workflow.md#v1-display-requirements 核对同一显示对象的可见状态。按 #state-design-reuse 默认由 AI 判断哪些布局可共用。多状态用文字草图展示一次主体和逐态差异，同批送审。逐项保留业务状态、转换和验收条件。单状态需求直接写进方案。');
-      composition.push('按 skills/app-creator-workflow/references/workflow.md#module-data-layer 优先复用现有实体、字段、计算规则和局部状态。仅登记确需独立建模的实体，并只引用实际使用的全局实体。有需送审的实体时调用一次 show_app_workshop（review 为 v1_entity），在原卡修改与复核。没有需登记的实体时将 records 留空并填写 noDataReason；已有审阅记录的按记录完成最终确认。');
+      composition.push('按 skills/app-creator-workflow/references/workflow.md#module-data-layer 优先复用现有实体、字段、计算规则和局部状态。仅登记确需独立建模的实体，并只引用实际使用的全局实体。实体和属性随 module-plan 统一确认。有待处理请求、删除或移交时使用 v1_entity 专用卡复核。没有需登记的实体时将 records 留空并填写 noDataReason。');
     }
   }
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
@@ -215,15 +219,16 @@ export function response({ status, work = null, changed = false, blocking = [], 
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-      next: levelTask?.pending ? [levelTask.instruction] : [
+    next: content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
       ...(persistent ? [persistent] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
-        ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。多条可行路线须列出取舍及推荐理由，由用户逐项选择。草稿用「- 待选路线：目标及选项」标记未决项，全部选定并写回后再送审。'] : []),
+        ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。多条可行路线须列出取舍及推荐理由，独立问题集中在一次多题选择中，由用户逐项选择、一次提交。草稿用「- 待选路线：目标及选项」标记未决项，全部选定并写回后再送审。'] : []),
       ...(projectDraft ? [projectDraft] : []),
       ...(foundationDraft ? [GAME_STYLE_RULE + foundationDraft] : []),
       ...(loadingStep ? [loadingStep] : []),
+      ...(content?.instruction ? [content.instruction] : []),
       ...(levelTask ? [levelTask.instruction] : []),
       ...(task ? [`由 ${sceneOwner(work)} 在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。`] : []),
       ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。沿用空间确认和 V4 正式验收。'] : []),
@@ -231,6 +236,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
     ],
     metadata: {
       ...(uniTask && { uniTask }),
+      ...(content?.progress && { contentProgress: content.progress }),
+      ...(content?.pending && { contentProductionBlocked: true }),
       ...(work?.moduleRevision && { moduleRevision: work.moduleRevision }),
       ...(target && { visualTarget: target }),
       workflowView: work ? {
@@ -246,7 +253,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(task && { sceneDesignTask: task }),
       ...(levelTask?.plan && { levelPlan: levelTask.plan }),
       ...(levelTask?.pending && { levelProductionBlocked: true }),
-      ...(!levelTask?.pending && sceneOwner(work) && ['V1', 'V2'].includes(visual.stage) && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState)
+      ...(!pendingBatch && sceneOwner(work) && ['V1', 'V2'].includes(visual.stage) && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState)
         && { sceneHandoff: { owner: sceneOwner(work), objectId: visual.objectId, stage: visual.stage } }),
       ...metadata,
         ...(work && { progress: progress(work, status, target) }),

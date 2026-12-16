@@ -218,11 +218,17 @@ export function restoreWorkshopContinuation(name, output) {
     ...(workshopContinuation && { workshopContinuation }) } };
 }
 
-/** 依据本轮选稿决定读取角色适用性，返修中的草图仍留在原卡。 */
-function nextAfterSketches(repo, source) {
-  const decision = JSON.parse(readReferenced(repo, source, '草图选稿决定', 1024 * 1024).bytes);
-  const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '风格草图清单', 1024 * 1024).bytes);
-  return manifest.hasCharacters === true ? 'global-character-design' : 'global-visual-baseline';
+/** 只有用户在本次原卡明确确认了基线才能直接交给加载设计。 */
+function followsGameArt(repo, source, fromKind, toKind) {
+  const decision = JSON.parse(readReferenced(repo, source, '游戏美术决定', 1024 * 1024).bytes);
+  if (fromKind === 'global-character-design' && !decision.confirmVisualBaseline) return toKind === 'global-visual-baseline';
+  const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '游戏美术清单', 1024 * 1024).bytes);
+  if (fromKind === 'global-style-sketches' && manifest.hasCharacters === true) return toKind === 'global-character-design';
+  if (decision.decision !== 'APPROVED' || decision.confirmVisualBaseline !== true || manifest.confirmVisualBaseline !== true) {
+    return toKind === 'global-visual-baseline';
+  }
+  // 两类加载均不适用时，允许继续基础工程的其余审阅。
+  return ['loading-design', 'entities', 'foundation-review'].includes(toKind);
 }
 
 /** 保留可并行的同阶段工作，只拦截跳过现有门禁和越相位的关联。 */
@@ -242,8 +248,9 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
     if (fromKind === 'global-style') {
       return sameWork && toKind === (GAME_STACKS.includes(target.stack) ? 'global-style-sketches' : 'global-visual-baseline');
     }
-    if (fromKind === 'global-style-sketches') return sameWork && toKind === nextAfterSketches(repo, entry.source);
-    if (fromKind === 'global-character-design') return sameWork && toKind === 'global-visual-baseline';
+    if (fromKind === 'global-style-sketches' || fromKind === 'global-character-design') {
+      return sameWork && followsGameArt(repo, entry.source, fromKind, toKind);
+    }
 
   }
   // 新制二维稿的下一张人工卡是 V2.1。只有无需出稿或沿用原确认的模块可以从 V1 直接接续 V4。

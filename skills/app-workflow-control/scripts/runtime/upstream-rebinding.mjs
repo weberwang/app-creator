@@ -3,7 +3,7 @@ import { GATES } from './constants.mjs';
 import { bindGameArchitecture } from './game-project.mjs';
 import { WorkflowError } from './io.mjs';
 import { assertProductProjectReady, bindProductProject } from './product-stage-gates.mjs';
-import { bindProductionScope } from './production-scope.mjs';
+import { bindProductionScope, validateProductionScope } from './production-scope.mjs';
 import { assertReleaseIntegration, bindReleaseIntegration } from './release-integration.mjs';
 import { response } from './responses.mjs';
 import { requireText } from './validation.mjs';
@@ -36,6 +36,9 @@ function refreshBindings(repo, work, { finalIntegration, scopePath, batchId, dep
   }
   if (!work.productionScopeRef || scopePath !== undefined || batchId !== undefined || dependenciesPath !== undefined) {
     bindProductionScope(repo, work, { scopePath, batchId, dependenciesPath });
+  } else if (work.gameProjectRef) {
+    // 仅更换项目基线时，保留的生产范围也必须符合重新确认的技术方案。
+    validateProductionScope(repo, work);
   }
 }
 

@@ -45,6 +45,13 @@ node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check
 
 游戏的方案卡、草图卡和角色设定卡均展示阶段 4 的三步进度。画法确认后，按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)结合项目自主构思三组明显不同的配色、光影与氛围，分别生成三张草图。使用 `show_app_workshop`（`review: "art_review"`） 打开[草图证据卡](stage5-review-cards.md#提交清单)提交原图供选稿和反馈。草图和角色图都允许直接填写意见，按反馈更新对应图页，并在原卡重新展示。适用角色设定时，代表稿确认后再送审全套角色图，按反馈更新同一组。修订时沿用各自的 `reviewId`。冻结时在视觉 brief 或风格规格引用确认后的代表稿、适用的角色设定图和人工决定。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
 
+游戏以首批清单判断 `hasCharacters`。无新增视觉取舍时，在下列最后一张适用卡的清单顶层写 `"confirmVisualBaseline": true`，让用户明确确认图稿与全局视觉基线。
+
+- 有首批角色时，在 `global-character-design` 卡绑定已选草图决定，完整展示首批角色。后续角色到所属批次再设计。
+- 首批无角色时，在 `global-style-sketches` 卡选择一幅草图并定稿。此时 `hasCharacters` 必须为 `false`。
+
+只有该卡通过且决定中含 `confirmVisualBaseline: true` 时，才可以直接在[加载设计](stage5-review-cards.md#loading-design)的 `baselineDecisionRef` 引用该卡的 `decisionRef`。仍按原合同冻结资料并核对选稿、原图和决定。没有合并确认或需要额外视觉决定时，单独送审 `global-visual-baseline`。加载显示和工程证据分别审阅。
+
 工坊总览的阶段 4 默认展示当前代表稿。可展开「历史确认设计稿」逐张查看同一项目此前已确认且仍可验证的设计稿。
 
 ## 配色预设来源

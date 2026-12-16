@@ -65,12 +65,12 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | B01 | 判 | [从零立项](../skills/app-creator-workflow/references/decision-b.md#decision-b01) | 游戏构想说明玩家、题材、核心行动及预期体验。非游戏构想说明目标用户、使用情境、要解决的问题和范围边界。 | 阶段 1 确认构想，再按项目类型进入 GDD 或 PRD。 |
-| B02 | 审 | [立项确认与关键决定](../skills/app-creator-workflow/references/decision-b.md#decision-b02) | 游戏和非游戏在立项确认后，集中核对会影响方案的关键决定。引用真实答复关闭走查，实质变化先重新确认构想，再核对受影响决定。 | 走查记录为 CLOSED 仍需核对问题、答案和答复来源，不能把立项批准当作走查回答。 |
+| B02 | 审 | [立项确认与关键决定](../skills/app-creator-workflow/references/decision-b.md#decision-b02) | 游戏和非游戏在立项确认后，集中核对会影响方案的关键决定。引用真实答复关闭走查，构想实质变化时将修订稿与关键决定同卡确认。没有新决定或修订时不再送审。 | 走查记录为 CLOSED 仍需核对问题、答案和答复来源，不能把立项批准当作走查回答。 |
 | B03 | 审 | [确认首版盈利模式](../skills/app-creator-workflow/references/decision-b.md#decision-b03) | 游戏与非游戏均在收敛首版范围前，由用户单选内购、付费下载、广告、混合或本版暂无商业化。写入当前 GDD 或 PRD。 | 本版不变现仍须有对应决定。已明确的模式不自动授权接入 SDK 或真实交易。 |
-| B04 | 验 | [盈利决定变化](../skills/app-creator-workflow/references/decision-b.md#decision-b04) | 先核对本轮盈利决定的引用与摘要。依据变化后，游戏重新确认全部 GDD 章节、持续游玩设计及 HTML 试玩，非游戏重新确认全部 PRD 章节。 | 局部修订可保留未受影响且依据仍有效的决定。旧原型批准不能覆盖新依据。 |
-| B05 | 审 | [游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b05) | 依次审阅定位、完整循环、规则与状态、内容进程、体验表达、首版范围和试玩验收。七项通过后，单独确认持续游玩设计。 | 说明玩家何时愿意再玩、下一轮有哪些实际决策或变化，以及相应的时间负担。 |
-| B06 | 审 | [游戏循环原型定稿](../skills/app-creator-workflow/references/decision-b.md#decision-b06) | 在 GDD 和持续游玩设计通过后，最后送审自包含 HTML 原型。用户实际操作入口、行动、判定、反馈、结算与适用的继续或重开。 | 按玩法覆盖关键失败、退出和局间变化。原型只证明实际试玩的路径，正式工程另验。 |
-| B07 | 审 | [非游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b07) | 依次审阅用户目标、完整流程、规则状态、功能依赖、体验表达、首版范围和验收证据。七项通过后，以用户问题与产品价值收尾。 | 指出哪个用户在哪一步获得什么价值，以及如何观察验证。以当前 PRD 的最后一项决定推进技术方案。 |
+| B04 | 验 | [盈利决定变化](../skills/app-creator-workflow/references/decision-b.md#decision-b04) | 先核对本轮盈利决定的引用与摘要。依据变化后，游戏重新确认三组 GDD 及 HTML 试玩，非游戏重新确认三组 PRD。 | 局部修订可保留未受影响且依据仍有效的决定。旧原型批准不能覆盖新依据。 |
+| B05 | 审 | [游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b05) | 依次确认「产品方案」「核心玩法与流程」「版本范围、成长与验收」。末组用四个标签核对内容与进程、持续游玩设计、首版范围与产品决定、试玩证据与验收，收集各章意见后一次提交。 | 说明玩家何时愿意再玩、下一轮有哪些实际决策或变化，以及相应的时间负担。 |
+| B06 | 审 | [游戏循环原型定稿](../skills/app-creator-workflow/references/decision-b.md#decision-b06) | 在 GDD 定稿后，最后送审自包含 HTML 原型。用户实际操作入口、行动、判定、反馈、结算与适用的继续或重开。 | 按玩法覆盖关键失败、退出和局间变化。原型只证明实际试玩的路径，正式工程另验。 |
+| B07 | 审 | [非游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b07) | 依次审阅「产品方案」「用户流程与功能设计」「交付范围与验收」。用户问题与产品价值随产品方案确认，可在末组附上交互原型。 | 指出哪个用户在哪一步获得什么价值，以及如何观察验证。以当前 PRD 的最后一项决定推进技术方案。 |
 | B08 | 判 | [主路径与技术交接图](../skills/app-creator-workflow/references/decision-b.md#decision-b08) | 首次设计或实质调整主要路径时，在 GDD 的完整游戏循环或 PRD 的完整用户流程中配对提交可编辑 .drawio 和 PNG。技术方案按实际交接需要提供架构图或时序图。 | 沿入口、决策、反馈、结果及适用的失败、退出和恢复走查。纯文字调整可复用仍有效的图件。 |
 | B09 | 验 | [检查审阅图件](../skills/app-creator-workflow/references/decision-b.md#decision-b09) | 在项目内配对保存 .drawio 源图和同一画布导出的完整 PNG，按正文相对路径同时引用两份文件。检查文件内容、路径、摘要和当前审阅轮次。 | 源图不超过 16 MiB，预览不超过 2 MiB。配对校验不能替代用户核对图中业务路径。 |
 | B10 | 判 | [划分本批与后续需求](../skills/app-creator-workflow/references/decision-b.md#decision-b10) | 按 current、later、excluded 标明本批、后续或排除范围及理由。界定本批必须验收的状态、受众、目标端和异常分支。 | 从原始目标追到活跃模块和实际验收，保留未完成项与范围变更依据。 |
@@ -148,7 +148,7 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | F01 | 判 | [规划可重复生产的模块](../skills/app-creator-workflow/references/decision-f.md#decision-f01) | 对照本批代表实例或使用情境，区分稳定规则、内容配置、固定制作源与实际例外。 | 制作期复用、运行时切换和用户自由组合分别判定，不能据样例数量推断全部内容数量。 |
-| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整局内方案。闯关游戏规划整版关卡体系，V2、V3 只制作和验证第一关及必需的玩法系统与制关能力。 | 最小闭环仅供内部开发和回归。首关所有必要场景通过 V4 人工验收并归档后才能分批制作后续关卡，纯数据扩关复用有效确认，阶段 7 核对首版全部内容。 |
+| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整局内方案。闯关游戏明确首关与扩展方式，后续批次待首批 V4 验收归档后再定。V2、V3 只制作和验证第一关及必需的玩法系统与制关能力。 | 最小闭环仅供内部开发和回归。首批所有必要内容通过 V4 人工验收并归档后才能分批制作后续关卡，纯数据扩关复用有效确认，阶段 7 核对最低承诺和本版已确认清单。 |
 | F03 | 判 | [确定 V1 交付边界](../skills/app-creator-workflow/references/decision-f.md#decision-f03) | 依据本批产品范围列出适用机制、功能、状态、流程、步骤、转换、进度及可观察验收。 | 数据归属按实体规则判定，完整正式运行和集成验收在 V3 完成。 |
 | F04 | 验 | [登记功能](../skills/app-creator-workflow/references/decision-f.md#decision-f04) | 为每个条目登记可验证的 acceptance，功能同时写 trigger、resolution 和 design，状态转换写 trigger。 | 每个使用该机制的流程都有可观察结果，另核对设计依据、边界、反馈及适用参数。 |
 | F05 | 验 | [定义流程](../skills/app-creator-workflow/references/decision-f.md#decision-f05) | 每条流程至少关联一个已登记的功能、状态和步骤，核对流程 ID 与条目引用。 | 流程步骤允许重复，其他要求唯一的引用按合同去重。 |

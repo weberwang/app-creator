@@ -360,6 +360,10 @@
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
           : designReview ? (needsRevision ? '提交修改意见' : '确认设计稿')
+          : snapshot.confirmVisualBaseline ? (needsRevision ? '提交修改意见' : '确认图稿与全局视觉基线')
+          : snapshot.closeVersion ? (needsRevision ? '提交修改意见' : '验收并确认本版范围')
+          : snapshot.kind === 'version-scope' ? (needsRevision ? '提交修改意见' : '确认本版交付范围')
+          : snapshot.kind === 'content-plan' ? (needsRevision ? '提交修改意见' : selectedItem?.title || '确认批次选择')
           : snapshot.kind === 'runtime-acceptance' ? (needsRevision ? '提交修改意见' : '确认完成') : '确认审阅';
       // 读取失败时仍可提出修改，避免误将缺失的对照图当作已经看过。
       elements.approve.disabled = busy || (complete ? handoffSent
@@ -447,11 +451,15 @@
         ? (item.id === 'scene-wait' ? '能从小动作认出项目特色吗？请检查是否挡住原场景或让人误以为操作已完成。'
           : '画面如何衔接下一幕？请检查进度是否清楚、失败时能否找到恢复入口。可在修改说明中指定备选方向。')
         : snapshot.kind === 'global-character-design'
-        ? '请对照游戏文档核对角色是否齐全、全身是否完整可见，检查各图的画风是否与已确认的草图一致。可直接填写角色名称和修改意见。'
+        ? '请对照游戏文档核对首批角色是否齐全、全身是否完整可见，检查各图的画风是否与已确认的草图一致。可直接填写角色名称和修改意见。'
         : snapshot.kind === 'global-style-sketches'
           ? (snapshot.hasCharacters ? '同一画法、场景和镜头下，比较配色、光影、氛围和角色给你的第一印象，选中后定稿。' : '同一画法、场景和镜头下，比较配色、光影和氛围，选中后定稿。')
             + '选中草图后可直接填写修改意见，满意后确认。'
           : '请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。';
+      // 只在送审清单明确声明合并时说明确认范围，避免把普通选稿默认为基线确认。
+      if (snapshot.confirmVisualBaseline) elements.visualChecks.textContent += snapshot.hasCharacters
+        ? '本次将同时确认已选草图和首批角色设定为全局视觉基线。'
+        : '本次将同时确认选中的草图为全局视觉基线。';
       elements.imageRetry.hidden = true;
       elements.imageStatus.textContent = '';
       elements.imageDimensions.hidden = true;

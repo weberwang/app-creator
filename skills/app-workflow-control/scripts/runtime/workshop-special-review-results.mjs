@@ -3,6 +3,7 @@ import { readJson } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
+import { hasPendingEntityRequests } from './module-entity-combined.mjs';
 import { needsFoundationData, readFoundationData } from './foundation-data.mjs';
 /** 标识符属于卡片，同批次的新决定通过指纹区分。 */
 function specialRow(workItemPath, options) {
@@ -50,7 +51,8 @@ export function listSpecialWorkshopReviewResults(repo, workItemPath, work) {
   const visual = work.visual;
   const rows = [];
   const plan = boundRecord(repo, work, visual.modulePlanRef, '模块方案');
-  if (plan?.entityReview || plan?.dataLayer?.records?.length) {
+  // 普通实体随 V1 模块同卡批准和重置。只有独立审阅记录才拥有第二个决定。
+  if (plan?.entityReview || (plan && hasPendingEntityRequests(repo, plan))) {
     let sealed = false;
     try {
       assertFinalizedModuleEntityReview(plan);

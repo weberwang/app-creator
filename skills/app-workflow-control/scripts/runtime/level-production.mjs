@@ -1,18 +1,27 @@
 import { fileIdentityKey, WorkflowError } from './io.mjs';
 import { formalLevelPath } from './level-assembly.mjs';
 import { GAME_STACKS } from './constants.mjs';
-import { assertProductionDependencies, freezeProductionDependencies, validateProductionScope } from './production-scope.mjs';
+import { assertProductionDependencies, freezeProductionDependencies, readBoundProductionScope, validateProductionScope } from './production-scope.mjs';
+import { assertBatchChoice } from './game-content-status.mjs';
 import { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 
 /** 只从工作项已冻结的范围识别制关方式，普通游戏、应用和未选批次不会被要求选择编辑器。 */
 export function getLevelPlan(repo, work) {
   if (!work?.productionScopeRef || !work.productionBatchId || !GAME_STACKS.includes(work.stack)) return null;
-  return validateProductionScope(repo, work).levelPlans.get(work.productionBatchId) ?? null;
+  return readBoundProductionScope(repo, work).levelPlans.get(work.productionBatchId) ?? null;
 }
 
 /** V1 允许登记后续范围。送审先只读复核，实际开始生产时才将首关验收来源锁定在工作项中。 */
-export function assertLevelRelease(repo, work, { enteringV2 = false, plan = getLevelPlan(repo, work) } = {}) {
-  if (!plan || plan.kind === 'first') return;
+export function assertLevelRelease(repo, work, { enteringV2 = false, plan } = {}) {
+  if (!work?.productionScopeRef || !work.productionBatchId || !GAME_STACKS.includes(work.stack)) return;
+  // 角色、装备和其他追加内容沿用首关的真实前置检查。初次模块仍可按原顺序并行。
+  const definition = work.gameProjectRef || plan === undefined ? readBoundProductionScope(repo, work) : undefined;
+  if (plan === undefined) plan = definition.levelPlans.get(work.productionBatchId);
+  const rolling = definition?.contentOrigins?.has(work.productionBatchId);
+  if (!rolling && (!plan || plan.kind === 'first')) return;
+  if (rolling && (enteringV2 || (work.visual?.stage ?? work.moduleStage) !== 'V1')) {
+    assertBatchChoice(repo, work, validateProductionScope(repo, work));
+  }
   try {
     if ((work.visual?.stage ?? work.moduleStage) === 'V1' || (work.workflowMode === 'light' && !work.planningRef)) {
       // 依赖检查沿实际工作项递归核对 V4 决定和运行材料。查询、开卡均不能改写用户的工作项。
@@ -21,7 +30,8 @@ export function assertLevelRelease(repo, work, { enteringV2 = false, plan = getL
       assertProductionDependencies(repo, work, inspectProductionDependencySource);
     }
   } catch (error) {
-    throw new WorkflowError('后续关卡须等首关全部场景完成 V4 人工验收并归档，且本批依赖仍有效。' + error.message);
+    const reason = plan ? '后续关卡须等首关全部场景完成 V4 人工验收并归档，且本批依赖仍有效。' : '追加内容须等前置批次完成 V4 人工验收并归档。';
+    throw new WorkflowError(reason + error.message);
   }
 }
 
@@ -57,7 +67,7 @@ export function levelGuidance(repo, work) {
     || ['RETURN', 'BLOCKED', 'COMPLETE'].includes(work.globalState)) return null;
   const plan = getLevelPlan(repo, work);
   if (!plan) {
-    if (work.integrationPurpose !== 'final' || !validateProductionScope(repo, work).levelPlans.size) return null;
+    if (work.integrationPurpose !== 'final' || !readBoundProductionScope(repo, work).levelPlans.size) return null;
     return { instruction: '阶段 7 对照 GDD 核齐全部关卡批次及来源，按用例和场景汇总 levelIds，验证跨场景连续游玩、跨批解锁、进度与续玩。' };
   }
   const stage = work.visual?.stage ?? work.moduleStage;
@@ -75,7 +85,7 @@ export function levelGuidance(repo, work) {
     scene: '沿用已验收的共用部分，新增独立场景须建立正式装配，其他变化按实际差异更新及验收。',
   };
   const step = plan.kind === 'first' ? {
-    V1: '规划整版目标、难度和依赖，只细化首关、必要的复用机制和编辑方式。' + plan.scenes[0].editor.reason,
+    V1: '核对本版目标和难度方向，只细化首关、必要的复用机制和编辑方式，后续关卡在首批验收后滚动规划。' + plan.scenes[0].editor.reason,
     V2: '仅制作首关所需的场景、数据和共用能力，按组复用 UI、HUD 和反馈。不做对照关。',
     V3: '从正式入口验证首关的完成、失败、重试、恢复和适用的同关种子重放。核对制关工具回读。',
     V4: '请用户实际试玩首关，退修后复验。所有首关场景验收并归档后再分批制作后续关卡。',

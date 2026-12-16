@@ -168,7 +168,7 @@ test('直接送审盈利与试玩说明，活动表仅保留一次，提交后�
   const files = (await readdir(dir)).filter((name) => name.startsWith('active-'));
   assert.equal(files.length, 1);
   const table = JSON.parse(await readFile(join(dir, files[0]), 'utf8'));
-  assert.equal(Object.keys(table).length, 6);
+  assert.deepEqual(Object.keys(table).sort(), ['monetization', ...gddGroups, 'core-loop'].sort());
   assert.ok(Object.values(table).every((row) => !Object.hasOwn(row, 'inlineText')));
   await advance(2, { productRef, prototypeRef: prototype, gddReviews, monetizationReview: mode.approval,
     approval: loop.approval, gameLoop: { start: '出发', action: '收集', resolution: '返航', feedback: '提示', result: '结算', next: '继续' } });
@@ -279,7 +279,7 @@ test('单卡重置盈利模式使 GDD 和核心循环依据失效', async (t) =>
   assert.equal(chosen.resettable, true);
   await withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen));
   assert.equal((await card(monetization, 'read_stage2_review')).decision, 'PENDING');
-  assert.throws(() => card(core, 'read_stage2_review'), /先确认 GDD 四组方案/);
+  assert.throws(() => card(core, 'read_stage2_review'), /先确认 GDD 三组方案/);
   await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' }), /轮次已变化/);
   await assert.rejects(withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen)), /变化/);
 
@@ -303,7 +303,7 @@ test('单卡重置盈利模式使 GDD 和核心循环依据失效', async (t) =>
   assert.ok(history.every(({ resettable }) => !resettable));
 });
 
-test('分组确认及成长与持续游玩复审绑定当前产品文档', async (t) => {
+test('分组确认及版本范围、成长与验收复审绑定当前产品文档', async (t) => {
   const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype } = await fixture(t);
   let productRef = await put('docs/product.md', gddText());
   const target = (kind) => ({ kind, briefPath: productRef.path });
@@ -314,7 +314,7 @@ test('分组确认及成长与持续游玩复审绑定当前产品文档', async
   spec.monetizationReview = await approveMonetization(repo, workItemPath, monetization.briefPath);
   await assert.rejects(card(core), /GDD|确认|试玩/);
   await assert.rejects(advance(2, spec));
-  await assert.rejects(card(target('gdd-replayability')));
+  await assert.rejects(card(target('gdd-release-scope')));
   // 同一组中的次要章节也必须存在、唯一且有正文，不能只展示主章节后确认。
   for (const invalid of [gddText().replace('## 体验表达', '## 新标题'), gddText().replace('体验表达的具体方案。', ''),
     gddText() + '\n## 体验表达\n重复正文']) {
@@ -329,7 +329,11 @@ test('分组确认及成长与持续游玩复审绑定当前产品文档', async
     if (kind === 'gdd-game-loop') assert.deepEqual(selected.items.map(({ title }) => title), ['完整游戏循环', '核心规则与状态']);
     approvals[kind] = (await submit(selected, { decision: 'APPROVED' })).approval;
   }
-  const lastCard = await card(target('gdd-replayability'));
+  const lastCard = await card(target('gdd-release-scope'));
+  assert.equal(lastCard.reviewLabel, '版本范围、成长与验收');
+  assert.deepEqual(lastCard.items.map(({ title }) => title), ['内容与进程', '持续游玩设计', '首版范围与产品决定', '试玩证据与验收']);
+  assert.deepEqual(lastCard.reviewRef, productRef);
+  await assert.rejects(card(target('gdd-replayability')), /核心循环审阅/);
   const rejected = await submit(lastCard, { decision: 'REJECTED', feedback: '请一起讨论新的策略变化' });
   assert.equal(rejected.feedback, '请一起讨论新的策略变化');
   await assert.rejects(card(core), /GDD|确认|试玩/);
@@ -341,8 +345,12 @@ test('分组确认及成长与持续游玩复审绑定当前产品文档', async
   assert.deepEqual(unchanged.approval, approvals['gdd-positioning']);
   const revised = await submit(await card(target('gdd-game-loop')), { decision: 'APPROVED' });
   approvals['gdd-game-loop'] = revised.approval;
-  const finalCard = await card(target('gdd-replayability'));
-  approvals['gdd-replayability'] = (await submit(finalCard, { decision: 'APPROVED' })).approval;
+  const finalCard = await card(target('gdd-release-scope'));
+  approvals['gdd-release-scope'] = (await submit(finalCard, { decision: 'APPROVED' })).approval;
+  const frozen = JSON.parse(await readFile(join(repo, approvals['gdd-release-scope'].cardDecisionRef.path), 'utf8'));
+  assert.deepEqual(frozen.basis.sectionDecisions, { 'gdd-positioning': approvals['gdd-positioning'].cardDecisionRef,
+    'gdd-game-loop': revised.approval.cardDecisionRef });
+  await assert.rejects(advance(2, { ...spec, productRef, gddReviews: { ...approvals, 'gdd-replayability': approvals['gdd-release-scope'] } }), /三组/);
   await assert.rejects(advance(2, { ...spec, productRef, gddReviews: { ...approvals, 'gdd-game-loop': undefined } }));
   const loop = await submit(await card(core), { decision: 'APPROVED' });
   const done = await advance(2, { ...spec, productRef, approval: loop.approval, gddReviews: approvals });
@@ -366,7 +374,7 @@ test('最终试玩只接受可操作 HTML，并绑定当前 GDD 决定和原型�
   assert.equal(pending.prototypeHtml, prototypeHtml);
   const approved = await submit(pending, { decision: 'APPROVED' });
   const receipt = JSON.parse(await readFile(join(repo, approved.decisionRef.path), 'utf8'));
-  assert.deepEqual(receipt.basis.gddDecisionRef, gddReviews['gdd-replayability'].cardDecisionRef);
+  assert.deepEqual(receipt.basis.gddDecisionRef, gddReviews['gdd-release-scope'].cardDecisionRef);
   const spec = {
     productRef, prototypeRef: prototype, gddReviews, approval: approved.approval,
     monetizationReview: await approveMonetization(repo, workItemPath, monetization.briefPath),
@@ -380,8 +388,8 @@ test('最终试玩只接受可操作 HTML，并绑定当前 GDD 决定和原型�
   const revisedGdd = { ...gddReviews };
   const revisedRule = await card({ kind: 'gdd-game-loop', briefPath: productRef.path });
   revisedGdd['gdd-game-loop'] = (await submit(revisedRule, { decision: 'APPROVED' })).approval;
-  const revisedFinal = await card({ kind: 'gdd-replayability', briefPath: productRef.path });
-  revisedGdd['gdd-replayability'] = (await submit(revisedFinal, { decision: 'APPROVED' })).approval;
+  const revisedFinal = await card({ kind: 'gdd-release-scope', briefPath: productRef.path });
+  revisedGdd['gdd-release-scope'] = (await submit(revisedFinal, { decision: 'APPROVED' })).approval;
   await assert.rejects(advance(2, { ...spec, productRef: revisedRef, gddReviews: revisedGdd }), /GDD|确认|试玩/);
   const current = await card(core);
   assert.notEqual(current.reviewVersion, pending.reviewVersion);

@@ -49,11 +49,14 @@ test('内联立项重开、改稿及关键决定隔离，过期卡不能覆盖�
   await assert.rejects(callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, conceptText: '字'.repeat(22000) }), /64 KiB/);
   const revised = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, conceptText: '修订后的构想' });
   await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: first.token, decision: 'APPROVED' }), /变化/);
-  await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, kind: 'critical-decisions' });
+  await assert.rejects(callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, kind: 'critical-decisions' }), /先重新确认立项构想/);
   const approved = await callStage1ConceptReviewTool(repo, SUBMIT, { token: revised.token, decision: 'APPROVED' });
+  const later = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, kind: 'critical-decisions' });
   const restored = callStage1ConceptReviewTool(repo, READ, { workItemPath });
   assert.deepEqual(restored.approval, approved.approval);
   assert.equal(restored.conceptText, '修订后的构想');
+  await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { ...args, conceptText: '新的立项' });
+  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: later.token, decision: 'APPROVED' }), /立项构想/);
 });
 
 test('展示真实构想，拒绝后保留意见，修订后只允许新卡片确认', async (t) => {
@@ -179,8 +182,12 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
   const { repo, workItemPath, conceptPath } = await fixture(t);
 
   /** 模拟宿主卡片的用户点击，保留真实文件绑定供控制器检查。 */
-  async function approve(path) {
-    const card = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath: path });
+  async function approve(path, kind) {
+    const card = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath: path, kind });
+    if (kind) {
+      assert.equal(card.reviewLabel, '关键决定与修订后的构想');
+      assert.deepEqual(card.items.map(item => item.title), ['关键决定', '修订后的构想']);
+    }
     return (await callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' })).approval;
   }
 
@@ -204,23 +211,33 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
   });
   await writeFile(join(repo, 'grilling.json'), round);
   const grillingRef = { path: 'grilling.json', sha256: createHash('sha256').update(round).digest('hex') };
-  await writeFile(join(repo, 'concept-final.md'), '风暴前撤离会减少可带回的矿物。');
-  const finalApproval = await approve('concept-final.md');
+  const kind = 'critical-decisions';
+  for (const conceptText of ['## 修订后的构想\n开采后撤离', '## 关键决定\n撤离\n## 修订后的构想\n',
+    '## 关键决定\n撤离\n## 修订后的构想\n修改\n## 修订后的构想\n重复']) {
+    await assert.rejects(callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, kind, conceptText }), /唯一的二级标题/);
+  }
+  await writeFile(join(repo, 'concept-final.md'), '## 关键决定\n允许提前撤离。\n## 修订后的构想\n风暴前撤离会减少可带回的矿物。');
+  const finalApproval = await approve('concept-final.md', kind);
   const finalSpec = { ...pendingSpec, conceptRef: finalApproval.targetRef, grillingRef };
   await assert.rejects(advance(finalSpec), /变更复核/);
+  await assert.rejects(advance({ ...pendingSpec, grillingRef }), /关键决定/);
+  await assert.rejects(advance({ ...finalSpec, finalApproval, grillingAfterUserMessageRef: finalApproval.userMessageRef }), /Grilling/);
   await assert.rejects(advance({ ...finalSpec, finalApproval: { ...finalApproval, cardDecisionRef: approval.cardDecisionRef } }), /卡片决定.*不匹配/);
   await writeFile(join(repo, 'concept-new.md'), '重新考虑的方案。');
-  const newer = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath: 'concept-new.md' });
+  const newer = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, kind, conceptPath: 'concept-new.md' });
   await callStage1ConceptReviewTool(repo, SUBMIT, { token: newer.token, decision: 'REJECTED', feedback: '请重新设计' });
   await assert.rejects(advance({ ...finalSpec, finalApproval }), /当前阶段的审阅卡/);
-  finalSpec.finalApproval = await approve('concept-final.md');
+  finalSpec.finalApproval = await approve('concept-final.md', kind);
   const passed = await advance(finalSpec);
   assert.match(passed.metadata.progress, /^进度 2·/);
   assert.throws(() => callStage1ConceptReviewTool(repo, READ, { workItemPath, conceptPath }), /不处于立项阶段/);
   await advanceGameStage({ repo, workItem: workItemPath, returnTo: 1, reason: '重新评估立项方案', loadWork });
   await assert.rejects(advance({ ...finalSpec, finalApproval }), /须重新确认当前阶段的审阅卡/);
-  const renewed = await approve('concept-final.md');
-  assert.match((await advance({ ...finalSpec, finalApproval: renewed })).metadata.progress, /^进度 2·/);
+  const renewedInitial = await approve(conceptPath);
+  const renewed = await approve('concept-final.md', kind);
+  await assert.rejects(advance({ ...finalSpec, finalApproval: renewed }), /绑定初次确认/);
+  assert.match((await advance({ ...finalSpec, finalApproval: renewed, approval: renewedInitial,
+    grillingAfterUserMessageRef: renewedInitial.userMessageRef })).metadata.progress, /^进度 2·/);
 });
 
 test('MCP 公开展示和读取工具，将提交限制在卡片，并返回宿主资源', async (t) => {

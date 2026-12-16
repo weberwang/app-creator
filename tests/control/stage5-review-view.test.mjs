@@ -195,6 +195,21 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   assert.equal(retry.current().params.arguments.selectedId, undefined);
 });
 
+test('阶段 4 合并基线的原卡明确提示确认范围，修改意见不代表批准', async () => {
+  for (const hasCharacters of [false, true]) {
+    const instance = await panel();
+    await open(instance, sample({ stage: '4', kind: hasCharacters ? 'global-character-design' : 'global-style-sketches',
+      mode: hasCharacters ? 'all' : 'select-one', hasCharacters, confirmVisualBaseline: true }));
+    assert.match(instance.getNode('visual-checks').textContent, /同时确认.*全局视觉基线/u);
+    assert.equal(instance.getNode('approve').textContent, '确认图稿与全局视觉基线');
+    instance.getNode('feedback').value = '需要调整';
+    instance.getNode('feedback').dispatch('input');
+    assert.equal(instance.getNode('approve').textContent, '提交修改意见');
+    instance.getNode('approve').dispatch('click');
+    assert.equal(instance.current().params.arguments.decision, 'REJECTED');
+  }
+});
+
 test('阶段 4 角色卡可整组确认或在原卡修改', async () => {
   const instance = await panel();
   const state = sample({ stage: '4', kind: 'global-character-design', mode: 'all', hasCharacters: true });
@@ -895,4 +910,28 @@ test('拒绝伪造来源及不受支持的图片格式，图片可以重试', as
   assert.equal(instance.getNode('image').src, 'data:image/gif;base64,BAUG');
   await open(instance, sample({ title: '其他审阅' }));
   assert.equal(instance.getNode('title').textContent, '首页设计审阅');
+});
+
+test('追加批次必须主动选择，已选暂缓不会误报成同意制作', async () => {
+  const instance = await panel();
+  await open(instance, sample({ stage: 'V1', kind: 'content-plan', items: [
+    { id: 'approve', title: '确认本批制作' }, { id: 'defer', title: '暂缓本批' }, { id: 'cancel', title: '取消本批' },
+  ] }));
+  assert.equal(instance.getNode('approve').disabled, true);
+  instance.getNode('item-nav').children[1].dispatch('click');
+  instance.getNode('selection').dispatch('change');
+  assert.equal(instance.getNode('approve').textContent, '暂缓本批');
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.selectedId, 'defer');
+});
+
+test('V4 普通验收、合并收尾与事后收尾展示不同的提交含义', async () => {
+  for (const [fields, label] of [[{}, '确认完成'], [{ closeVersion: true }, '验收并确认本版范围'], [{ kind: 'version-scope' }, '确认本版交付范围']]) {
+    const instance = await panel();
+    await open(instance, sample({ stage: 'V4', kind: 'runtime-acceptance', mode: 'all', items: [{ id: 'delivery', title: '交付清单' }], ...fields }));
+    assert.equal(instance.getNode('approve').textContent, label);
+    instance.getNode('feedback').value = '调整第二关';
+    instance.getNode('feedback').dispatch('input');
+    assert.equal(instance.getNode('approve').textContent, '提交修改意见');
+  }
 });

@@ -127,17 +127,42 @@ test('关键决定与非游戏产品需求使用对应阶段的审阅提交入�
   }
 });
 
-test('持续游玩设计支持提出讨论并恢复已保存的阶段 2 审阅', async () => {
+test('GDD 最终四章分别保留标签意见，整卡只提交一次修改请求', async () => {
+  const instance = await panel();
+  const items = ['内容与进程', '持续游玩设计', '首版范围与产品决定', '试玩证据与验收']
+    .map((title, index) => ({ id: `chapter-${index}`, title, description: title + '的设计' }));
+  await open(instance, { title: '产品定义', reviewKind: 'gdd-release-scope', reviewText: '末组',
+    reviewRef: { path: 'gdd.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32), decision: 'PENDING', items });
+  /** 章节切换会更新导航节点，始终操作当前卡片。 */
+  const tabs = () => instance.getNode('section-navigation').children[0].children;
+  assert.equal(tabs().length, 4);
+  const feedback = instance.getNode('feedback');
+  for (const [index, note] of [[1, '请补充局间变化'], [3, '请说明验证路径']]) {
+    tabs()[index].dispatch('click');
+    feedback.value = note;
+    feedback.dispatch('input');
+  }
+  tabs()[1].dispatch('click');
+  assert.equal(feedback.value, '请补充局间变化');
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.requests.filter(request => request.params?.name === 'submit_stage2_review').length, 1);
+  const result = instance.current().params.arguments;
+  assert.equal(result.decision, 'REJECTED');
+  assert.match(result.feedback, /持续游玩设计.*请补充局间变化/u);
+  assert.match(result.feedback, /试玩证据与验收.*请说明验证路径/u);
+});
+
+test('版本范围、成长与验收支持提出讨论并恢复已保存的阶段 2 审阅', async () => {
   const instance = await panel();
   instance.enableNativeHandoff();
   const review = {
-    title: '游戏产品定义', reviewKind: 'gdd-replayability', reviewLabel: '持续游玩设计',
+    title: '游戏产品定义', reviewKind: 'gdd-release-scope',
     reviewText: '每轮解锁新的策略选择。', reviewRef: { path: 'docs/gdd.md', sha256: 'a'.repeat(64) },
     token: 'b'.repeat(32), reviewVersion: 'round-1', decision: 'PENDING',
   };
   await open(instance, review);
   assert.equal(instance.getNode('review').hidden, false);
-  assert.match(instance.getNode('review-path').textContent, /阶段 2 › 持续游玩设计/u);
+  assert.match(instance.getNode('review-path').textContent, /阶段 2 › 版本范围、成长与验收/u);
   const feedback = instance.getNode('feedback');
   feedback.value = '目前缺少持续游玩的亮点，请一起讨论设计。';
   feedback.dispatch('input');

@@ -5,6 +5,7 @@ import { getWorkSource } from './work-source.mjs';
 import { assertModuleDomain, assertResolvedModuleRules } from './module-plan-rules.mjs';
 import { validateLevelAssemblyPlan } from './level-assembly.mjs';
 import { assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
+import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertModuleGlobalData } from './foundation-data.mjs';
 import { assertGameModuleStates } from './game-visible-states.mjs';
@@ -60,7 +61,10 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
     assertResolvedModuleRules(plan.rules, entries, boundaryStates);
     if (production) assertProductionFlowScope(work, plan.rules.flows, production);
     assertModuleDomain(plan, entries);
-    assertFinalizedModuleEntityReview(plan);
+    // 合并审阅把逐项封存保存在决定文件中。直接读取未绑定方案时仍须提供独立实体确认。
+    const combined = !plan.entityReview && plan.dataLayer.records.length && work.modulePlanDecisionRef
+      ? assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef).entityReview : undefined;
+    assertFinalizedModuleEntityReview(combined ? { ...plan, entityReview: combined } : plan);
     if (!historical && readEntityReviewReset(repo, plan)) {
       throw new WorkflowError('V1 数据实体审阅已重置，须重新统一确认', 'V1_ENTITY_REVIEW_REQUIRED');
     }
