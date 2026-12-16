@@ -10,6 +10,17 @@ function visualContext(repo, work, steps) {
   return targetContext(repo, work, plan, steps, { historical: work.globalState === 'COMPLETE' });
 }
 
+/** 主稿可能只呈现某个互斥状态。按任务限定允许绘制的内容，防止把主稿上的前景带入共用底板。 */
+function layerPrompt({ layering, stateIds, region }) {
+  if (!layering) return '';
+  if (layering.mode === 'whole') {
+    return '按 layering.reason 将始终一起使用的固定外观制作成一张整图，保留各部分的相对位置，不拆出装饰或带入周边背景。';
+  }
+  const hidden = !stateIds.includes(region.stateId);
+  return '仅制作当前 artTarget 指定的层，排除同控件的其他层和运行时文字、数量。补全本层被遮挡的区域，保留需要的透明边缘。'
+    + (hidden ? '当前层在参考状态中不可见，只参考主稿的风格和位置，核对适用状态的设计依据，不得复制当前可见的互斥图案。' : '');
+}
+
 /** 主稿请求只覆盖代表态，与附带的差异和草图数量无关。素材制作时必须读回原始区域与布局合同。 */
 export function visualWorkshopTargets(repo, work, policy) {
   if (!work.visual.targetProgressRef) return [];
@@ -40,13 +51,14 @@ export function visualWorkshopTargets(repo, work, policy) {
   // 混合路线中，原画导出、动画帧、矢量和已有素材均有各自的依据，不重复生成位图。
   const tasks = layout.tasks.filter(task => task.production.method === 'direct-image-generation'
     && (!editable || editable.has(task.groupId)));
-  return tasks.map(({ componentId, name, artTarget, stateIds, groupId, masterRef, region, production, globalVisualBaselineRef }) => ({
+  return tasks.map(({ componentId, name, artTarget, stateIds, groupId, masterRef, region, production, globalVisualBaselineRef, layering }) => ({
     id: 'visual:asset:' + tasksRef.sha256 + ':' + componentId, label: name, productionStep: 'assets',
     method: 'direct-image-generation', workItemId: work.workItemId, assetId: componentId, componentId, artTarget,
-    groupId, stateIds, tasksRef, masterRef, region, production,
+    groupId, stateIds, tasksRef, masterRef, region, production, ...(layering && { layering }),
     basis: [tasksRef, masterRef, ...(masterRef.sha256 === region.imageRef.sha256 ? [] : [region.imageRef])],
     styleBaselineRef: globalVisualBaselineRef,
     promptFocus: 'V2.3 共同使用完整效果图和当前组件的参考区域，读取全局美术规范，严格遵守目标尺寸、透明要求、材质、光照和状态。'
+      + layerPrompt({ layering, stateIds, region })
       + '禁止仅凭文字重新设计组件。工坊回填后，仍须记录与 tasksRef 及当前组件绑定的独立生产或复用依据。',
   }));
 }

@@ -18,7 +18,7 @@
 
 每个 `threejs-native` 区域必须冻结 `native_suitability.render_contract`：`renderer`、逻辑像素 `dimensions.width/height`、`colors`、`line_width`、`corner_radius`、`gradient`、`opacity`、`applicable_states` 和 `unsupported_features`。纯色填充的 `colors` 只登记一个 `#RRGGBB` 色值，`line_width=0`、`gradient.type=none`、`gradient.stops=[]`，可指定统一 `opacity` 和基础矩形的 `corner_radius`。参数按冻结参考精确登记。`runtime_implementation.render_contract` 必须镜像原生资格合同并纳入区域定义记录；参数变化时更新受影响的拆解和布局记录。若有专项审阅，不能沿用失效的原决定。ThreeJS 原生能力不能确定性表达的视觉特征列入 `unsupported_features` 并阻断该路线，禁止以近似绘制代替。
 
-视觉外观来源与行为装配分别记录。一个按钮可由原生纯色底板、独立图标 image-asset 和 DOM/CSS2D 文字组成；每部分单独记录 owner、状态、生产合同和布局/资源绑定，交互行为再使用显式组件/节点引用接线。不能把不同来源或职责合并成 `composite` region / `composite_parts`，也不能用覆盖整按钮的大区域模糊归属。已冻结 `image_generation_required=true` 的区域必须继续执行图片合同，不得自动换成原生路线；路线变化遵循明确接受的 Change Request。
+视觉外观来源与行为装配分别记录。始终一起显示且无需独立复用或调整的固定外观共用一张位图，登记为一个原子部件。按钮的点击热区和整体按压动画仍由组件管理。动态数量和本地化文案由运行时独立绑定。混合来源的按钮可由原生纯色底板、独立图标 image-asset 和 DOM/CSS2D 文字组成；每部分单独记录 owner、状态、生产合同和布局/资源绑定，交互行为再使用显式组件/节点引用接线。不同来源或职责不得合并成 `composite` region / `composite_parts`，也不得用整按钮的区域代替各部分的归属记录。已冻结 `image_generation_required=true` 的区域必须继续执行图片合同，不得自动换成原生路线；路线变化遵循明确接受的 Change Request。
 
 ## 布局与文本拆解
 

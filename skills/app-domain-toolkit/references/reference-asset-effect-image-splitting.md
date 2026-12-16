@@ -36,7 +36,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-状态分析完成后再写 `component_inventory`。`component_count` 是唯一原子部件数量，`visible_instance_count` 是全部可见实例数量。`annotation_number` 只是效果图审阅区域编号。相同视觉部件只登记一个 `component_id/atomic_visual_key`，通过多个 `placements` 表达重复出现，不能复制多份组件或资产。按[多状态设计复用](../../app-creator-workflow/references/workflow.md#state-design-reuse)区分业务状态和部件的位图状态。例如② 顶部 6 个不同按钮登记 6 个 component，每个需要独立位图的部件状态各交付一张，多个业务状态共用同一按钮外观时不重复拆图。⑧ 的 3 个底部表面若视觉完全相同则是 1 个 component+3 个 placements，⑨ 的 3 个动作图标按实际复用关系登记，不得生成横向组图。③、④、⑦ 只有在清单明确单部件且其余位图状态写明不适用时才保持单图。每个 placement 必须显式 `interaction_required`。交互 placement 必须且只能绑定一个包含 `hotspot_id`、`component_id`、`placement_id` 和合法 `bounds` 的 `interaction_hotspots`，非交互 placement 不得绑定热区。热区不携带 `asset_id`，单独登记且永远不计入视觉资产数量。
+状态分析完成后，按[阶段 5 拆图粒度](../../app-workflow-control/references/visual-target.md#asset-layering)判断各局部是否需要独立复用或运行时变化，再写 `component_inventory`。固定组合可作为同一原子部件交付，不能把多个独立控件合成一张组图。`component_count` 是唯一原子部件数量，`visible_instance_count` 是全部可见实例数量。`annotation_number` 只是效果图审阅区域编号。相同视觉部件只登记一个 `component_id/atomic_visual_key`，通过多个 `placements` 表达重复出现，不能复制多份组件或资产。按[多状态设计复用](../../app-creator-workflow/references/workflow.md#state-design-reuse)区分业务状态和部件的位图状态。例如② 顶部 6 个不同按钮登记 6 个 component，每个需要独立位图的部件状态各交付一张，多个业务状态共用同一按钮外观时不重复拆图。⑧ 的 3 个底部表面若视觉完全相同则是 1 个 component+3 个 placements，⑨ 的 3 个动作图标按实际复用关系登记，不得生成横向组图。③、④、⑦ 只有在清单明确单部件且其余位图状态写明不适用时才保持单图。每个 placement 必须显式 `interaction_required`。交互 placement 必须且只能绑定一个包含 `hotspot_id`、`component_id`、`placement_id` 和合法 `bounds` 的 `interaction_hotspots`，非交互 placement 不得绑定热区。热区不携带 `asset_id`，单独登记且永远不计入视觉资产数量。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -44,7 +44,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-图片及其局部与文字使用相同的“程序还原资格与位图回退”（见本栈配套资料）：按功能语义、独立状态与可观察视觉边界拆分，可见外观按[实现优先级](reference-asset-asset-production-routes.md#正式视觉实现优先级)评估复用与独立制作，仅单一均匀的纯色基础填充可由程序绘制。图标、装饰轮廓、渐变、纹理、光影等按实际来源拆为素材，不能靠组合纯色区域模拟。不能可靠分离的主体与效果保留为完整原子部件。交互或动态数据仍归程序区域。文字的固定/动态分流按“文字路线判定”（见本栈配套资料）处理。标注图中的“程序绘制或动态逻辑”只说明执行分类，不证明视觉来源已具备程序还原资格。
+图片及其局部与文字使用相同的“程序还原资格与位图回退”（见本栈配套资料）：按功能语义、独立状态与可观察视觉边界拆分，可见外观按[实现优先级](reference-asset-asset-production-routes.md#正式视觉实现优先级)评估复用与独立制作，仅单一均匀的纯色基础填充可由程序绘制。图标、装饰轮廓、渐变、纹理、光影等随所属原子部件使用正式素材，不能靠组合纯色区域模拟。不能可靠分离的主体与效果保留为完整原子部件。交互或动态数据仍归程序区域。文字的固定/动态分流按“文字路线判定”（见本栈配套资料）处理。标注图中的“程序绘制或动态逻辑”只说明执行分类，不证明视觉来源已具备程序还原资格。
 
 ## 生产
 

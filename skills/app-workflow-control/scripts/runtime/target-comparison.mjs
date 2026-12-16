@@ -35,16 +35,26 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
   const { viewport, safeArea, stateId } = target;
   const runtimeImageRef = captureRef(repo, work, manifest, target, restoration);
   const observations = new Map(report.observations.map(row => [JSON.stringify([row.groupId, row.stateId]), row]));
+  const visibleArt = new Set();
   // 每个可见状态核对本组实际消费者，其他状态出现过该资源不能替代本状态的使用记录。
   for (const component of components) {
     if (!component.artTarget) continue;
     for (const id of component.stateIds) {
+      visibleArt.add(JSON.stringify([component.groupId, id, component.artTarget]));
       const row = observations.get(JSON.stringify([component.groupId, id]));
       const actual = row?.art?.find(entry => entry.target === component.artTarget);
       const source = plan.groups.find(group => group.id === component.groupId)?.art?.find(entry => entry.target === component.artTarget);
       if (!source || !actual) throw new WorkflowError('V3 缺少对应状态的美术消费记录 ' + component.id + '/' + id);
       requireEqual(actual, source, 'V3 组件实际消费 ' + component.id);
       if (source.assetRef?.sha256 === runtimeImageRef.sha256) throw new WorkflowError('不能用素材原图代替运行画面');
+    }
+  }
+  // 同一美术目标可能被多个节点共用。汇总全部使用状态后，再排除切换状态时残留的旧前景。
+  for (const { groupId, stateId, art } of report.observations) {
+    for (const { target } of art ?? []) {
+      if (!visibleArt.has(JSON.stringify([groupId, stateId, target]))) {
+        throw new WorkflowError('V3 当前状态不应显示该美术目标 ' + groupId + '/' + stateId + '/' + target);
+      }
     }
   }
   validateRuntimeLayout({ nodes, runtimeNodes: restoration.runtimeNodes, viewport, safeArea, components, stateId });

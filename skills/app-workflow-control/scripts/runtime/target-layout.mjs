@@ -195,6 +195,56 @@ function checkOverlaps(components, nodes) {
   }
 }
 
+/** 可分层的控件只在根上登记一次取舍。整控件复用或整体按压都不算局部独立变化。 */
+function layerDecision(component) {
+  const { id, role, layering } = component;
+  if (!layering || typeof layering !== 'object' || Array.isArray(layering)
+      || Object.keys(layering).some(key => !['reuseIds', 'runtimeIds', 'reason'].includes(key))
+      || !validText(layering.reason)) {
+    throw new WorkflowError(id + ' 的 layering 须说明局部复用、运行时变化与拆图依据');
+  }
+  const { reuseIds, runtimeIds } = layering;
+  checkIds(reuseIds, id + ' layering.reuseIds');
+  checkIds(runtimeIds, id + ' layering.runtimeIds');
+  const split = Boolean(reuseIds.length || runtimeIds.length);
+  if (split && role !== 'container') throw new WorkflowError(id + ' 有局部复用或运行时独立变化，须用容器分层拆解');
+  if (!split && role !== 'asset') throw new WorkflowError(id + ' 没有局部复用或运行时变化，固定外观应保留一张整图');
+  return { ownerId: id, mode: split ? 'layer' : 'whole', ...layering, parts: [] };
+}
+
+/** 从已校验的父链收集实际绘制部件，避免把相邻按钮、定位参照或整屏背景误认成同一控件的层。 */
+function targetLayering(components, nodes) {
+  const controls = new Map(components.filter(item => item.layering !== undefined)
+    .map(item => [item.id, layerDecision(item)]));
+  const result = new Map();
+  if (!controls.size) return result;
+  const parents = new Map(nodes.map(node => [node.id, node.parentId]));
+  for (const part of components) {
+    if (part.role === 'container') continue;
+    let id = part.id;
+    while (parents.has(id) && !controls.has(id)) id = parents.get(id);
+    controls.get(id)?.parts.push(part);
+  }
+  for (const { ownerId, mode, reuseIds, runtimeIds, reason, parts } of controls.values()) {
+    const ids = new Set(parts.map(item => item.id));
+    for (const id of [...reuseIds, ...runtimeIds]) {
+      if (!ids.has(id)) throw new WorkflowError(ownerId + ' 的分层依据须指向本控件实际显示的子组件 ' + id);
+    }
+    if (mode === 'whole' && parts.length !== 1) {
+      throw new WorkflowError(ownerId + ' 已选择整图，不能再拆出显示子层');
+    }
+    // 两张互斥的整图没有分离出可复用的底板。文字也是显示层，但不派发图片任务。
+    const states = parts.flatMap(item => item.stateIds);
+    if (mode === 'layer' && new Set(states).size === states.length) {
+      throw new WorkflowError(ownerId + ' 须在同一状态下有独立显示层，不能仅按状态重复制作整图');
+    }
+    for (const part of parts) {
+      result.set(part.id, { ownerId, mode, reason, reuse: reuseIds.includes(part.id), runtime: runtimeIds.includes(part.id) });
+    }
+  }
+  return result;
+}
+
 /** V2.2 在保留拆解顺序的前提下，统一推导各栈可以回读的布局几何。 */
 export function buildTargetLayout({ stack, viewport, safeArea, components, decisions }) {
   if (!STACKS.includes(stack)) throw new WorkflowError('V2.2 缺少有效技术栈');
@@ -225,13 +275,13 @@ export function buildTargetLayout({ stack, viewport, safeArea, components, decis
   });
   validateVisualOverflow(nodes, safeArea);
   checkOverlaps(byId, nodes);
-  // 输出与输入独立，防止修改待冻结节点时连带修改重算依据。
-  return structuredClone({ nodes });
+  // 父链通过校验后才能确定各层归属。派图索引由布局重算，不另存一份分层清单。
+  return { nodes: structuredClone(nodes), layers: targetLayering(components, nodes) };
 }
 
 /** V2.5 冻结与后续复用均从组件和决策重算，拒绝漏项、换序或手改派生值。 */
 export function validateTargetLayout(input) {
-  const { nodes } = buildTargetLayout(input);
+  const { nodes, layers } = buildTargetLayout(input);
   if (!Array.isArray(input.nodes) || input.nodes.length !== nodes.length) {
     throw new WorkflowError('V2.2 布局节点未完整覆盖组件');
   }
@@ -240,6 +290,7 @@ export function validateTargetLayout(input) {
       throw new WorkflowError(expected.id + ' 的冻结布局、锚点或偏移与 V2.2 重算结果不一致');
     }
   }
+  return { layers };
 }
 
 /** 比较左右和上下边缘，避免起点与尺寸误差叠加造成远端越界。稳定根不作栅格容差处理。 */

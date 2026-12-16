@@ -32,7 +32,7 @@ function componentRegion(repo, brief, design, component) {
 }
 
 /** 每个任务完整携带共用主稿，区域只用于定位。局部提示不能替代主稿、风格和状态约束。 */
-function assetTask(component, region, brief, design) {
+function assetTask(component, region, brief, design, layering) {
   const { id, name, groupId, artTarget, stateIds, production } = component;
   if (![production?.width, production?.height].every(n => Number.isSafeInteger(n) && n > 0)
       || production.width * production.height > 40_000_000 || typeof production.transparent !== 'boolean') {
@@ -46,12 +46,12 @@ function assetTask(component, region, brief, design) {
   for (const name of ['material', 'lighting', 'state']) requireText(production[name], id + ' 的 ' + name);
   return {
     componentId: id, name, groupId, artTarget, stateIds, masterRef: design.masterRef, region,
-    globalVisualBaselineRef: brief.globalVisualBaselineRef, production,
+    globalVisualBaselineRef: brief.globalVisualBaselineRef, production, ...(layering && { layering }),
   };
 }
 
 /** 元素和状态双向覆盖，容器保留模板，不要求每一个关卡单元单独拆解。 */
-function buildTasks(repo, plan, brief, design, components) {
+function buildTasks(repo, plan, brief, design, components, layers) {
   const missing = new Set(plan.entries.filter(row => row.kind === 'element').map(row => row.id));
   // 部分已确认的 V1 只登记功能和状态。沿用已确认条目作为设计来源，无需重新发起 V1 审批。
   const elements = missing.size ? new Set(missing) : new Set(plan.entries.filter(row => row.kind === 'function').map(row => row.id));
@@ -69,7 +69,7 @@ function buildTasks(repo, plan, brief, design, components) {
     sources.push({ componentId: item.id, ...region });
     if (item.role === 'asset' || item.role === 'solid') requireText(item.artTarget, item.id + ' 美术目标');
     else if (item.artTarget !== undefined) throw new WorkflowError('文字和布局容器不能代替正式美术 ' + item.id);
-    if (item.role === 'asset') tasks.push(assetTask(item, region, brief, design));
+    if (item.role === 'asset') tasks.push(assetTask(item, region, brief, design, layers.get(item.id)));
     else if (item.production !== undefined) throw new WorkflowError('只有独立美术可携带素材任务 ' + item.id);
     if (item.role === 'text') {
       requireText(item.text?.value, item.id + ' 代表文案');
@@ -87,8 +87,8 @@ function buildTasks(repo, plan, brief, design, components) {
 export async function decomposeTarget(repo, work, plan, brief, design, spec, directory) {
   const { components, decisions } = spec;
   const { viewport, safeArea } = brief;
-  const { nodes } = buildTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions });
-  const { tasks, sources } = buildTasks(repo, plan, brief, design, components);
+  const { nodes, layers } = buildTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions });
+  const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
   const decompositionRef = await saveTargetJson(repo, directory + '/decomposition/components.json', {
     masterRef: design.masterRef, components, sources,
   });
@@ -113,8 +113,8 @@ export function loadTargetLayout(repo, work, plan, brief, design, refs) {
   requireEqual(layout.decompositionRef, refs.decompositionRef, '布局组件表');
   requireEqual(layout.viewport, viewport, '布局视口');
   requireEqual(layout.safeArea, safeArea, '布局安全区');
-  validateTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions, nodes });
-  const { tasks, sources } = buildTasks(repo, plan, brief, design, components);
+  const { layers } = validateTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions, nodes });
+  const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
   requireEqual(decomposition.sources, sources, '显示组件设计来源');
   requireEqual(record, { workItemId: work.workItemId, decompositionRef: refs.decompositionRef, layoutRef: refs.layoutRef, tasks },
     '组件任务与设计来源');

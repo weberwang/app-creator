@@ -3,7 +3,7 @@ import { feedbackGuidance } from './module-feedback.mjs';
 import { moduleArtGuidance } from './module-art.mjs';
 import { needsVisualTarget, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
 import { targetReviewProgress } from './target-review.mjs';
-import { GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
+import { ASSET_LAYERING_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { getWorkMonetization } from './work-source.mjs';
@@ -208,7 +208,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
         composition.push(guide + '设计稿已退回。先按 metadata.visualTarget.feedback 评估修改影响，修改主稿或差异图后重新执行 visual-target --step master 并整批送审。简报变化先重签 brief。');
       } else composition.push(guide + (target.error ? '修复生产记录。' + target.error : target.next === 'V3'
         ? '执行 visual-stage --to V3 --groups ' + target.productionGroupsRef.path
-        : '连续执行视觉生产，当前用 visual-target --step ' + target.next + '。'));
+        : '连续执行视觉生产，当前用 visual-target --step ' + target.next + '。'
+          + (target.next === 'layout' ? ASSET_LAYERING_RULE : '')));
     } else if (visual && needsVisualTarget(work) && ['V3', 'V4'].includes(phase)) {
       composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，核对几何与逐态素材消费。'
         : '并排核对设计稿、素材预览与实际运行，按偏差来源返修设计、生产或工程实现。');

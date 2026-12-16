@@ -85,16 +85,45 @@ flowchart LR
 
 ### V2.2 拆解与布局推理
 
-`parts.json` 由 `components` 与同序的 `decisions` 两个数组组成。按[布局推理和字段示例](../../app-ui-layout/references/target-layout.md)填写，先根据语义确定父级、参照和双轴停靠，再求锚点、偏移及四边距离。禁止按最近边缘猜测意图。布局树、数据容器、输入热区和实际关卡共享同一坐标体系。
+`parts.json` 由 `components` 与同序的 `decisions` 两个数组组成。先[判断拆图粒度](#asset-layering)，再按[布局推理和字段示例](../../app-ui-layout/references/target-layout.md)填写。根据语义确定父级、参照和双轴停靠，再求锚点、偏移及四边距离。禁止按最近边缘猜测意图。布局树、数据容器、输入热区和实际关卡共享同一坐标体系。
 
 - 每个组件有 `id`、`name`、`groupId`、`elementIds`、`stateIds`、`role` 和左上原点的整数 `bounds`。覆盖 V1 全部 element。已确认的 V1 没有 element 时用现有 function 标识。共用组件只列一次，按状态表达差异。
 - `solid` 和 `asset` 的 `artTarget` 对应显示组中的唯一美术目标。`text` 写 `text: {value,fontFamily,fontSize,color,align}`，`container` 记录层级和约束，数据容器的 `sizePolicy` 用 `dynamic`，其 `dynamic.source` 对应组内 `dynamic.dataSource`。
 - `asset` 另写 `production: {method,width,height,transparent,material,lighting,state}`。`method` 选 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame` 或 `reuse`，遵守项目冻结路线。工坊只向直接生图项派发生成请求。区域标注默认用主稿中该组件的 `bounds`。使用不同参考区域时填 `referenceBounds`，使用局部差异稿时用 `referenceStateId` 和对应图片内的区域。控制器把这些字段与完整主稿、全局美术规范写入 `tasksRef`。
 - 复用模式只填变化的组件或决策，保留原标识。需要移除的组件用 `removeIds`。没有变化可省略 `--spec`。会重新检查全部受影响的后代、参照、层序、相交区域及不同状态。控制器自动将跨组父子、定位参照和声明的重叠关系纳入布局关联。若实际调整超出已评估的布局、位置、尺寸或适配范围，重新执行 `assess-change` 后再生产。
 
+<a id="asset-layering"></a>
+
+#### 按局部复用和运行时变化决定拆图粒度
+
+1. **先查全部状态。** 对照 V1 的可达状态、数据和转换，核对主稿、差异稿及已有素材。列出哪些部分始终不变，哪些会出现、消失或替换。代表帧中未显示的内容也要考虑。按每个可独立消费的视觉对象判断，不能按控件名称、外观细节数量或源文件的图层数决定。
+2. **再判断局部是否值得拆。** 能分离的部分有明确的独立复用位置，或需要在运行时单独显隐、替换、变色、缩放、裁切、定位或播放动画，满足任一条件就只拆出需要独立控制的部分。整件复用、整体点击或整体缩放无需分层。其余始终一起使用的外观合为一张图。独立控件、输入热区、实时数值和本地化文字保持各自的运行职责。
+3. **按实际用途交付。** 同一层在多个状态不变时，合写 `stateIds`，只制作一次。按 `parentId`、`zOrder` 和 `overlaps` 装配，互斥图案使用各自的状态范围。需要分离但底层被遮挡时按确认稿补全或重制该层，保留透明边缘。缺少隐藏内容的视觉依据时，先查已确认的差异稿或可复用资源，确需补稿再走原有设计确认流程。
+
+在可分层对象的根组件上填写一次 `layering`。`reuseIds` 列出需要独立复用的部件，`runtimeIds` 列出需要独立变化的部件，`reason` 写明使用位置或变化条件。同一部件可以同时属于两类。普通单一素材、无绘制的布局容器不必额外登记。
+
+| 判断 | 拆解记录 | 制作结果 |
+| --- | --- | --- |
+| 两个数组均为空 | 根为 `asset`，写明固定组合的理由 | 一张整图，保留原组件交互 |
+| 任一数组非空 | 根为 `container`，数组引用其下实际显示的组件 ID | 按需分层。`asset` 各有制作或复用任务，`text` 和 `solid` 不派图 |
+
+例如，一个道具入口有两层。底层 `base` 在锁定和解锁时共用。前景在锁定时只显示 `lock`，隐藏道具和数量。解锁后隐藏锁，显示 `icon` 和由实际数据更新的 `count` 原生文字。三个前景节点按状态和位置排布，不把数字画进贴图。该控件的 `layering` 可写为
+
+```json
+{
+  "reuseIds": ["base"],
+  "runtimeIds": ["lock", "icon", "count"],
+  "reason": "两个状态共用底板，解锁后替换图案并显示实时数量"
+}
+```
+
+以设置入口为例，若底板与图案只一起使用，可写 `{"reuseIds":[],"runtimeIds":[],"reason":"图案与底板固定组合，按下时整体缩放"}`。如果同一个入口改为图案独立旋转，或其他组件要单独复用图案，就应重新判断并分层。同样的判断适用于其他视觉对象，控件名称不决定拆法。
+
 ### V2.3 独立素材
 
 先填[生产分组底稿](../templates/production-groups.json)，按[美术来源](version-visual-gate.md#module-art)交实际导入报告。底稿不填 `visualTarget`。UI、HUD、世界内容与供数分开，记录依赖和状态。按 `tasksRef.tasks` 并行派发美术任务。每个任务携带同一主稿、局部区域、全局规范、尺寸、透明背景要求、材质、光照和状态，禁止只凭文字重新设计。角色和动画沿用同一角色基线。
+
+对已登记分层依据的对象，按 `tasksRef.tasks[].layering` 的 `mode` 交付。`whole` 保留完整固定外观，`layer` 只制作该任务的 `artTarget`，不得混入同控件其他层或运行时文字。即使参考区域相同也要分清归属。若当前层不在参考状态中显示，只沿用主稿的风格和位置，按该层适用状态的设计依据制作。`ownerId` 指向原组件，`reuse` 和 `runtime` 说明该层的用途。是否沿用已有文件仍由 `production.method` 和原始证据决定。
 
 `assets.json` 用 `{assets:[{componentId,assetRef,recordRef,transparent}]}`。没有独立素材时交空数组。帧区、九宫格、网格和铺设策略见[素材组合](../../app-ui-layout/references/target-preview.md)。每个 `recordRef` 引用独立 JSON，包含 `workItemId`、`componentId`、`tasksRef`、`assetRef`，另按来源补齐下表。
 
@@ -111,7 +140,7 @@ flowchart LR
 
 ## 运行还原与终审
 
-V3 从正式入口触发代表状态。用当前证据目录的独立 PNG 在证据清单登记一项 `category: "runtime-capture"` 的 PASS 文件。它与设计稿、组合图和布局标注各有独立来源。按[原生观察合同](version-visual-gate.md#实现验收与返工)逐态记录实际消费，每个出现美术的状态都绑定该状态的资源或纯色值。
+V3 从正式入口触发代表状态。用当前证据目录的独立 PNG 在证据清单登记一项 `category: "runtime-capture"` 的 PASS 文件。它与设计稿、组合图和布局标注各有独立来源。按[原生观察合同](version-visual-gate.md#实现验收与返工)逐态记录实际消费，每个出现美术的状态都绑定该状态的资源或纯色值。切换状态时检查共用层保留、互斥层退出、实时文字显隐和更新。`observations[].art` 只登记当态实际显示的目标，预加载资源不计入。
 
 `module-runtime` 补 `visualRestoration`，写 `source: "runtime-capture"`，原样绑定 `stateId`、`viewport`、`safeArea`、`masterRef`、`layoutRef`、`assembledPreviewRef`，以及 `runtimeImageRef` 和实测 `runtimeNodes: [{id,parentId,zOrder,bounds}]`。动态节点补 `itemCount`。先换算到同一目标设备的设计坐标，核对代表状态下的实际父子、数量、尺寸和位置。其他设备按适配规则复验。不得把设计值直接复制为实测值。
 

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
-import { GAME_STACKS } from './constants.mjs';
+import { ASSET_LAYERING_RULE, GAME_STACKS } from './constants.mjs';
 import { persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
@@ -204,7 +204,8 @@ function continuationAction(entry, work, record) {
     if (isTargetReview(record)) {
       return entry.intent === 'revise'
         ? '核对 source 的退回意见，先评估显示、布局和关联组影响。修订主稿或差异稿后重新交稿，使用新的 reviewManifestRef.path 整卡送审并等待人工确认。'
-        : '核对 source 引用的 V2.1 整批人工确认，按当前进度继续 V2.2 布局拆解、素材生产、组合预览、冻结和 V3 验证，进入 V4 后集中送审。';
+        : '核对 source 引用的 V2.1 整批人工确认，按当前进度继续 V2.2 布局拆解、素材生产、组合预览、冻结和 V3 验证，进入 V4 后集中送审。'
+          + ASSET_LAYERING_RULE;
     }
     if (kind === 'module-plan' && entry.intent === 'advance' && needsVisualTarget(work)) {
       return '核对 source 的 V1 方案确认。按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';

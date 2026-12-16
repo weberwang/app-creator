@@ -52,6 +52,69 @@ test('布局技能示例可直接生成、冻结及核对运行节点', () => {
   validateRuntimeLayout({ ...input, ...layout, ...sample });
 });
 
+test('相同名称的控件既可保留整图，也能仅因独立复用或仅因运行时变化拆层', () => {
+  const input = layoutFixture();
+  const { components } = input;
+  const [root, icon] = components;
+  root.name = icon.name = '设置按钮';
+  icon.layering = { reuseIds: [], runtimeIds: [], reason: '各部分始终一起使用，整件按压缩放' };
+  const { layers: whole } = buildTargetLayout(input);
+  assert.equal(whole.size, 1);
+  assert.equal(whole.get(icon.id).mode, 'whole');
+  delete icon.layering;
+  // 同一个图案也可能被其他位置复用，或在同一业务状态下单独旋转。
+  for (const [reuse, runtime] of [[true, false], [false, true], [true, true]]) {
+    root.layering = { reuseIds: reuse ? [icon.id] : [], runtimeIds: runtime ? [icon.id] : [],
+      reason: [reuse && '图案另用于导航', runtime && '图案独立旋转'].filter(Boolean).join('，') };
+    const { nodes, layers } = buildTargetLayout(input);
+    assert.deepEqual(validateTargetLayout({ ...input, nodes }).layers, layers);
+    assert.deepEqual(layers.get(icon.id), { ownerId: root.id, mode: 'layer', reuse, runtime, reason: root.layering.reason });
+    assert.equal(layers.get('title').mode, 'layer');
+  }
+});
+
+test('分层依据必须引用本控件的实际子层，禁止无依据拆图或以两张互斥整图替代共用层', () => {
+  const input = layoutFixture();
+  const { components } = input;
+  const [root, icon] = components;
+  /** 从真实布局入口验证分层依据与本轮父子关系。 */
+  const check = () => buildTargetLayout(input).layers;
+  assert.equal(check().size, 0);
+  const rule = { reuseIds: [], runtimeIds: ['start'], reason: '前景单独更换' };
+  for (const [change, message] of [
+    [{ reason: '  ' }, /拆图依据/],
+    [{ runtimeIds: ['start', 'start'] }, /不重复/],
+    [{ reuseIds: 'start' }, /reuseIds/],
+    [{ runtimeIds: [] }, /固定外观/],
+    [{ runtimeIds: ['unrelated'] }, /子组件/],
+    [{ runtimeIds: ['board'] }, /子组件/],
+    [{ mode: 'whole' }, /拆图依据/],
+  ]) {
+    root.layering = { ...rule, ...change };
+    assert.throws(check, message);
+  }
+  delete root.layering;
+  icon.layering = rule;
+  assert.throws(check, /容器分层/);
+  delete icon.layering;
+  root.layering = rule;
+  // 同组、同一定位参照都不能代替父子归属。
+  input.decisions[1].parentId = null;
+  input.decisions[1].referenceId = root.id;
+  assert.throws(check, /本控件/);
+  input.decisions[1].parentId = root.id;
+  input.decisions[2].parentId = null;
+  assert.throws(check, /重复制作整图/);
+  // 即使实际指明叠放位置，声明整图的控件也不能继续派发独立子层。
+  root.role = 'asset';
+  root.layering = { ...rule, runtimeIds: [] };
+  for (const decision of input.decisions.slice(1)) {
+    decision.parentId = root.id;
+    decision.overlaps = [root.id];
+  }
+  assert.throws(check, /已选择整图/);
+});
+
 test('V2.2 沿用三栈双轴推导与 Unity 相对停靠，靠近左上也保留指定右下布局', () => {
   for (const stack of ['phaser', 'cocos', 'unity', 'threejs']) {
     const input = layoutFixture(stack);

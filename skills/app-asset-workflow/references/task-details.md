@@ -47,7 +47,7 @@ V2 同批交付多张正式 PNG 或用户独立要求核对位图规格时，按
 任务仅制作商店展示截图或宣传图时，转到[商店素材制作](../../app-release/references/store-marketing-assets.md)，复用已确认品牌及游戏视觉；下述运行时对象的 V2、技术导入与 V3 装配不作为宣传图制作步骤。实际游戏截图须真实采集，原图与营销加工图分开，不把宣传图注册为运行资源；修改游戏本身时仍走对应对象流程。
 
 1. **决定表达方式**：正式可见外观按[实现优先级](../../app-domain-toolkit/references/reference-asset-asset-production-routes.md#正式视觉实现优先级)先复用合格资源，再独立制作。阶段 5 只有单一均匀的纯色基础填充可由程序绘制。游戏 App 禁用 SaaS 后台风，界面、HUD 与结算按游戏题材和玩法组织。Unity 文本按 [UniText 与 JSON 国际化](../../unity-development-workflow/references/text-and-localization.md)实施，先检查安装；Cocos、Phaser、Three.js 静态文本按[静态文本的可见表现](../../app-domain-toolkit/references/ui-copy-principles.md#静态文本的可见表现)选择位图字体或独立文字图片。Flutter、Expo 文本优先使用原生组件，文字图片按实际需要选择。插画、照片和纹理按需生成或复用；非游戏 App 先用效果图确认视觉目标，再重建可编辑 Figma，不以整页位图冒充可编辑稿。
-2. **建立视觉方向。** 第 4 阶段按[共同设计依据](../references/interface-intent.md#design-basis)确认并冻结全局风格与代表稿。V2 对照 V1 方案，按组判断需复用、直接搭建或制作素材的内容。
+2. **建立视觉方向。** 第 4 阶段按[共同设计依据](../references/interface-intent.md#design-basis)确认并冻结全局风格与代表稿。V2 对照 V1 方案，按组判断需复用、直接搭建或制作素材的内容。V2.2 按[拆图粒度](../../app-workflow-control/references/visual-target.md#asset-layering)核对所有可达状态，包括当前图没有显示的内容。固定组合一次交付，独立层只制作本层外观并补全被遮挡的部分。
 
 ## 内容范围与装配
 
