@@ -38,6 +38,8 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## V1 确认方案
 
+草案完成后、首次送审前，结合六轮反查做一次[内部自检](../../app-domain-toolkit/references/module-design/design-completeness.md#送审前自检)。将必要修正和验收结果写回原方案，再去重送审。可选优化与本批承诺分开，不增加用户确认步骤。
+
 每个模块在确定显示需求和接口前，依据本版已确认的盈利模式[设计触发点和盈利功能点](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)。在原 `module-plan` 卡说明取舍。适用时把触发事件、资格与抑制条件、操作、收益及回退写入功能与状态条目，沿 `requirementId` 关联验收，核对同一场景下触发与不触发的结果。只有间接影响时标明依赖和回归范围，无合适机会时保留正常路径。
 
 先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。

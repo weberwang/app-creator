@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { drawioContentHash, drawioSources } from './drawio-preview.mjs';
 
@@ -110,6 +110,26 @@ export function slotPath(binding) {
 /** 执行证据随阶段轮换，保留的审阅仍使用签发决定时的目录和槽身份。 */
 export function reviewStageRoot(work, stage) {
   return work.reviewStageRoots?.[stage] ?? work.evidenceRoot;
+}
+
+/** 仅用于停止首次送审前的提示。待审、退回和已确认都表示交过稿，不能据此判断用户批准。 */
+export function hasModulePlanReview(repo, workItemPath, work) {
+  if (work.modulePlanDecisionRef) return true;
+  const root = reviewStageRoot(work, 'V1');
+  if (!repo || !workItemPath || !root) return false;
+  const evidenceRoot = repoPath(repo, root, 'V1 审阅证据目录').relative;
+  const directory = repoPath(repo, evidenceRoot + '/stage5-card-reviews', 'V1 审阅目录');
+  if (!existsSync(directory.absolute)) return false;
+  for (const name of readdirSync(directory.absolute)) {
+    // 只查当前工作项的正式方案槽。内容范围、实体卡及带随机后缀的历史决定均不算送审。
+    if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+    const slot = readJson(repo, directory.relative + '/' + name, 'V1 审阅槽');
+    if (slot?.reviewStage !== 'V1' || slot.reviewKind !== 'module-plan') continue;
+    const key = slotKey({ workItemPath, workItemId: work.workItemId, evidenceRoot,
+      stage: 'V1', kind: 'module-plan', reviewId: slot.reviewId });
+    if (slot.slotKey === key && name === key + '.json') return true;
+  }
+  return false;
 }
 
 /** 显式引用按路径和冻结摘要或消息身份匹配，不能只凭两份清单使用相同素材推断依赖。 */

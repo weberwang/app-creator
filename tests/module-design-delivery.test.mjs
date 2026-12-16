@@ -33,14 +33,52 @@ test('从 V1 入口可达全部专项、真实锚点和 15 种游戏类型', () 
 });
 
 /** 使用真实命令响应核对各宿主的工作提示，机制取舍由执行者依原始目标判断。 */
-function guidance(workItemType, stack, designRoute, overrides = {}) {
+function moduleSteps(workItemType, stack, designRoute, overrides = {}) {
   const work = {
     workItemType, stack, stageId: 'scene-production', globalState: 'PROPOSAL', workflowMode: 'standard',
     // 非视觉标准模块使用独立阶段字段，不需要伪造视觉对象。
     ...(workItemType === 'MODULE' ? { moduleStage: 'V1' } : { visual: { stage: 'V1', designRoute } }), ...overrides,
   };
-  return response({ status: 'PASS', work }).next.filter((line) => line.includes('/module-design/')).join(' ');
+  return response({ status: 'PASS', work }).next;
 }
+
+/** 单独检查模块设计指引，避免把其他领域的通用说明误认为当前宿主的要求。 */
+function guidance(...args) {
+  return moduleSteps(...args).filter((line) => line.includes('/module-design/')).join(' ');
+}
+
+test('正式 V1 送审前只在本次指引中自问一次，已确认或离开方案阶段不重复发起', () => {
+  // 检查完整指引，防止持续模式提示和模块反查分别重复发问。
+  const question = '是否完整？能否更好？';
+  for (const args of [
+    ['SCENE', 'unity', 'world-3d'], ['DISPLAY_LAYER', 'cocos', 'game-ui'],
+    ['PAGE', 'flutter', 'figma-app'], ['MODULE', 'nodejs'],
+    ['PAGE', 'expo', 'figma-app', { globalState: 'REVIEW' }],
+  ]) {
+    const steps = moduleSteps(...args).join(' ');
+    assert.equal(steps.split(question).length - 1, 1, args.join(' '));
+    assert.match(steps, /design-completeness\.md/);
+  }
+  for (const patch of [
+    { workflowMode: 'light' }, { stageId: 'global-baseline' },
+    { modulePlanDecisionRef: { path: 'reviews/approved.json', sha256: 'a'.repeat(64) } },
+    ...['BLOCKED', 'RETURN', 'COMPLETE'].map(globalState => ({ globalState })),
+    ...['V2', 'V3', 'V4'].map(stage => ({ visual: { stage, designRoute: 'world-2d' } })),
+  ]) {
+    assert.ok(!moduleSteps('SCENE', 'phaser', 'world-2d', patch).join(' ').includes(question), JSON.stringify(patch));
+  }
+});
+
+test('送审前自检区分必要修正和可选建议，保留原案的停止条件可查', () => {
+  const guide = readFileSync(join(folder, 'design-completeness.md'), 'utf8');
+  const section = extractMarkdownSection(guide, '送审前自检');
+  for (const rule of [
+    /内部/, /不增[加设].*审阅|不新增.*审阅/, /情境|场景|反例/, /最小修正|最小改动/, /验收/,
+    /可选/, /最多一条/, /收益/, /代价|成本/, /保留原案|沿用原案/,
+  ]) {
+    assert.match(section, rule);
+  }
+});
 
 test('正式模块按宿主推导，审阅只反查，轻量任务和阻断状态不发起新设计', () => {
   assert.match(guidance('SCENE', 'unity', 'world-3d'), /overview.md.*镜头.*HUD.*design-completeness/);

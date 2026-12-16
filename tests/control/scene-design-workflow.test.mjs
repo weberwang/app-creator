@@ -16,6 +16,7 @@ import { minimalPng, validManifest } from '../../skills/cocos-game-asset-integra
 import { fixtureLayoutDocument } from '../../skills/cocos-domain-contracts/scripts/v2-layout-source-test-fixtures.mjs';
 import { createFixture, createQualityChecks, frozenReview, prepareFormalVisualFixture, put, putJson, putVisualReview, readWork, reviewRecord, runEngineeringStage } from './controller-fixture.mjs';
 import { confirmModuleDesignFixture } from './module-design-fixture.mjs';
+import { setup as setupReview } from './stage5-review-fixture.mjs';
 
 /** 写出合成空间依据并以真实文件摘要建立关联。 */
 async function fixture(t) {
@@ -113,6 +114,35 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
     }
     assert.deepEqual(await readWork(repo, workItem), before);
   });
+});
+
+test('V1 自检只在方案首次送审前提示，其他卡片不占用方案的自检机会', async t => {
+  const { repo, workPath, work, call, save } = await setupReview(t);
+  // 模拟已通过范围和基线检查的正式草案，避免前置阻断掩盖审阅状态。
+  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
+  await putJson(repo, workPath, work);
+  const binding = { repo, workItem: workPath };
+  /** 每次重新加载工作项，验证跨会话恢复时沿用原有审阅槽。 */
+  const questions = () => inspect(binding).next.filter(step => step.includes('是否完整？能否更好？'));
+  const before = await readWork(repo, workPath);
+  assert.equal(questions().length, 1);
+  assert.deepEqual(await readWork(repo, workPath), before);
+  await save({ kind: 'display-requirements', reviewId: 'display' });
+  const display = await call('show_stage5_review');
+  await call('submit_stage5_review', { token: display.token, decision: 'APPROVED' });
+  assert.equal(questions().length, 1);
+  await save({}, 'approval/module.json');
+  const args = { workItemPath: workPath, manifestPath: 'approval/module.json' };
+  const card = await call('show_stage5_review', args);
+  assert.deepEqual(questions(), []);
+  await call('submit_stage5_review', { token: card.token, decision: 'REJECTED', feedback: '补充异常恢复条件' });
+  assert.deepEqual(questions(), []);
+  await save({ title: '修订后的模块方案' }, args.manifestPath);
+  const revised = await call('show_stage5_review', args);
+  await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' });
+  const approved = inspect(binding);
+  assert.equal(approved.status, 'PASS', approved.blocking.join(' '));
+  assert.doesNotMatch(approved.next.join(' '), /是否完整？能否更好？/);
 });
 
 test('模块拆解提示仅覆盖正式方案阶段，恢复或后续状态不重复发起', () => {

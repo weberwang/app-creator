@@ -6,7 +6,8 @@ import { targetReviewProgress } from './target-review.mjs';
 import { ASSET_LAYERING_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
-import { getWorkMonetization } from './work-source.mjs';
+import { getWorkMonetization, getWorkSource } from './work-source.mjs';
+import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
@@ -145,15 +146,17 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const composition = [];
   // 纯数据扩关已有完整的机制和实体方案，只交接新增内容与回归范围。
   const contentOnly = levelTask?.plan?.kind === 'content';
-  const composingModule = !contentOnly && needsModuleComposition(work);
+  const draftingModule = needsModuleComposition(work);
+  const composingModule = !contentOnly && draftingModule;
+  const preparingPlan = draftingModule || (work?.stageId === 'scene-production' && (work.visual?.stage ?? work.moduleStage) === 'V1'
+    && work.globalState === 'REVIEW' && work.workflowMode !== 'light');
   if (composingModule) {
     composition.push(`先读 skills/app-domain-toolkit/references/module-design/overview.md，从粗略需求递归推导隐含机制、边界、反馈与关联影响。${designFocus(work, isGame)}给一套有依据的方案，只复核本批变化及其消费者。`);
     if (status !== 'BLOCKED') composition.push(moduleMonetizationGuidance(getWorkMonetization(work)));
     composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再按 #module-data-layer 检查能否复用现有实体、归入现有实体的字段或按需计算。确需独立建模才新增实体并说明理由，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
   }
   // 接手已进入审查的 V1 时也提示按差异送审，避免重新发起整份方案的审阅。
-  if (composingModule || (!contentOnly && work?.stageId === 'scene-production' && (work.visual?.stage ?? work.moduleStage) === 'V1'
-    && work.globalState === 'REVIEW' && work.workflowMode !== 'light')) {
+  if (preparingPlan && !contentOnly) {
     composition.push('使用同一张 module-plan 卡确认模块设计、适用的实体属性、技术取舍、数值和盈利设计。已有有效决定只确认差异，删除影响及待处理的数据请求须先解决。');
     if (isGame && work.visual?.stage === 'V1') {
       // 工作项顺序不能证明哪个场景承载核心玩法，按职责提示，避免要求每个场景重做首版方案。
@@ -162,9 +165,6 @@ export function response({ status, work = null, changed = false, blocking = [], 
       }
       composition.push(GAME_VISIBLE_STATE_RULE);
     }
-    composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md 从原始目标反查遗漏。'
-      + (work.visual?.stage === 'V1' ? '逐项核对 function 的 design 依据、边界、反馈、影响引用及适用参数。' : '')
-      + '首次送审和返修送审前，按 skills/app-creator-workflow/references/workflow.md#v1-review-deduplication 合并业务含义相同的拆解项并更新引用。沿用有效确认，只提交新增、实质变更或缺少有效确认的内容。');
   }
   if (composingModule) {
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
@@ -214,6 +214,20 @@ export function response({ status, work = null, changed = false, blocking = [], 
       composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，核对几何与逐态素材消费。'
         : '并排核对设计稿、素材预览与实际运行，按偏差来源返修设计、生产或工程实现。');
     }
+  }
+  // 自检属于起草收尾。恢复到已送审的方案时只处理原卡与差异，不再发起开放式优化。
+  if (preparingPlan && !pendingBatch) {
+    const first = status === 'PASS' && !hasModulePlanReview(repo, getWorkSource(work), work);
+    if (first || !contentOnly) {
+      composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md 从原始目标反查遗漏。'
+        + (contentOnly ? '只核对本批数据增量和回归范围，沿用已确认的机制。'
+          : visual ? '逐项核对 function 的 design 依据、边界、反馈、影响引用及适用参数。' : '')
+        + (first ? 'V1 草案完成、首次送审前，结合上述反查在内部自检一次，问自己“是否完整？能否更好？”'
+          + '从用户或调用方的具体情境找出遗漏和体验障碍，按本批范围做最小修正并同步验收。'
+          + '新增功能、超出范围、改变核心体验或明显增加成本时，最多提一条可选建议，说明收益和代价，不自行采纳。'
+          + '无实质改善就保留原案。不向用户重复提问，不循环自检，不加审阅。' : ''));
+    }
+    if (!contentOnly) composition.push('首次送审和返修送审前，按 skills/app-creator-workflow/references/workflow.md#v1-review-deduplication 合并业务含义相同的拆解项并更新引用。沿用有效确认，只提交新增、实质变更或缺少有效确认的内容。');
   }
   return {
     status,
