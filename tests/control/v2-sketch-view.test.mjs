@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createCardClient } from './workshop-card-client-fixture.mjs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
@@ -58,7 +59,8 @@ async function createPanel() {
   const currentRequest = () => requests.at(-1);
   await deliver({ id: currentRequest().id, result: {} });
   return { getNode, requests, deliver, currentRequest,
-    enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
+    /** 模拟已挂载的 Codex 卡片交接组件。 */
+    enableCardClient() { context.window.workshopCardClient = createCardClient(); } };
 }
 
 /** 一组带重叠区域和显示实体的草图审阅快照。 */
@@ -312,7 +314,7 @@ test('同状态草图网格可单独编辑删除，和状态意见共同提交',
 
 test('本地参考始终展示，用户点击后才请求联网并绑定当前状态', async () => {
   const panel = await createPanel();
-  panel.enableNativeHandoff();
+  panel.enableCardClient();
   const state = sample();
   await open(panel, state);
   assert.match(panel.getNode('research-entries').children[0].children[1].textContent, /表单和提交反馈/);
@@ -339,7 +341,7 @@ test('本地参考始终展示，用户点击后才请求联网并绑定当前�
 
 test('单状态可选择使用本地参考继续，且不提交草图确认', async () => {
   const panel = await createPanel();
-  panel.enableNativeHandoff();
+  panel.enableCardClient();
   const single = sample('NOT_REQUIRED');
   single.sketches = [single.sketches[0]];
   single.referenceResearch.entries = [];
@@ -392,7 +394,7 @@ test('单状态填写修改说明后由确认提交并自动交接', async () =>
 
 test('单状态也可以先主动请求联网参考', async () => {
   const panel = await createPanel();
-  panel.enableNativeHandoff();
+  panel.enableCardClient();
   const single = sample('NOT_REQUIRED');
   single.sketches = [single.sketches[0]];
   await open(panel, single);
@@ -406,7 +408,7 @@ test('单状态也可以先主动请求联网参考', async () => {
 
 test('未提交的整卡意见阻止联网，清空后可继续请求', async () => {
   const panel = await createPanel();
-  panel.enableNativeHandoff();
+  panel.enableCardClient();
   await open(panel);
   panel.getNode('feedback').value = '调整操作位置';
   panel.getNode('feedback').dispatch('input');

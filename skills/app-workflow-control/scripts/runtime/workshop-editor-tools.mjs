@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
 import { STAGE3_REVIEW_VIEW } from './stage3-review-tools.mjs';
-import { ORCA_SESSION_ID_PATTERN } from './workshop-orca-handoff.mjs';
 import { platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
 import { allowPlatformReleaseHandoff } from './platform-release-state.mjs';
 import { allowWorkshopImageHandoff } from './workshop-image-generation.mjs';
@@ -25,7 +24,7 @@ const reviewActions = {
   [ENTITY]: ['read_v1_entity_panel', 'submit_v1_entity_panel'],
   'stage1-concept-review.html': ['submit_stage1_concept_review'],
   'stage2-review.html': ['submit_stage2_review'],
-  [STAGE3_REVIEW_VIEW]: ['submit_stage3_review', 'read_stage3_entity_deletions', 'approve_stage3_entity_deletion'],
+  [STAGE3_REVIEW_VIEW]: ['submit_stage3_review', 'save_stage3_route_draft', 'read_stage3_entity_deletions', 'approve_stage3_entity_deletion'],
   'stage4-style-review.html': ['submit_stage4_style_review'],
   'stage4-app-style-review.html': ['submit_stage4_app_style_review'],
   [SKETCH]: ['submit_production_sketch_review'],
@@ -36,25 +35,6 @@ const reviewActions = {
 };
 const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply,
   'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
-
-/** Orca 卡片沿用各阶段工具，只增加逐次调用的聊天绑定，并由右侧面板承载。 */
-export function withOrcaPanelTool(definition) {
-  if (!definition._meta?.ui?.resourceUri) return definition;
-  const { _meta: { ui, ...meta }, inputSchema, ...tool } = definition;
-  return {
-    ...tool,
-    ...(Object.keys(meta).length && { _meta: meta }),
-    description: `${tool.description} 从当前 Orca 对话的 shell 读取 ORCA_AGENT_SESSION_ID 并作为 orcaSessionId 传入，右侧工坊审阅会绑定该对话。`,
-    inputSchema: {
-      ...inputSchema,
-      required: [...(inputSchema.required ?? []), 'orcaSessionId'],
-      properties: {
-        ...inputSchema.properties,
-        orcaSessionId: { type: 'string', pattern: ORCA_SESSION_ID_PATTERN, description: '发起送审的 Orca 对话的 ORCA_AGENT_SESSION_ID。' },
-      },
-    },
-  };
-}
 
 /** Codex 总览通过应用专用工具加载卡片，并按子会话范围执行审阅操作。 */
 export const workshopEditorTools = [
@@ -90,8 +70,8 @@ export function workshopEditorScope(uri, snapshot, { allowReadOnly = false } = {
   if (Object.hasOwn(reviewActions, view) && typeof snapshot?.token === 'string') {
     return { view, token: snapshot.token };
   }
-  // Orca 侧栏也展示已确认或退回的阶段稿件，这些快照没有提交令牌。
-  if (allowReadOnly && Object.hasOwn(reviewActions, view) && ['APPROVED', 'REJECTED'].includes(snapshot?.decision)
+  // 允许只读展示已确认或退回的阶段稿件，这些快照没有提交令牌。
+  if (allowReadOnly && Object.hasOwn(reviewActions, view) && ['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(snapshot?.decision)
     && typeof snapshot.decisionRef?.path === 'string') return { view, readOnly: true };
   return null;
 }
@@ -151,7 +131,7 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   } else if ((name === resetApply || name === stageResetApply) && value?.reset) {
     session.revision = (session.revision ?? 0) + 1;
   } else if (value && (name === 'read_v1_entity_panel' || name.startsWith('submit_') || name === 'save_workshop_review_tab'
-    || name === 'read_stage3_entity_deletions' || name === 'approve_stage3_entity_deletion')) {
+    || name === 'save_stage3_route_draft' || name === 'read_stage3_entity_deletions' || name === 'approve_stage3_entity_deletion')) {
     // 保留审阅身份，实体回读不会返回令牌，标签保存也只返回所改项目。
     const next = Array.isArray(value.edits)
       ? { ...session.snapshot, tabReview: { ...session.snapshot.tabReview, edits: value.edits } }
@@ -220,12 +200,12 @@ function canHandoffResearch(view, instruction, context, snapshot) {
 export function allowWorkshopEditorHandoff(text, { scope: { view, projectPath }, snapshot }) {
   if (snapshot.feedbackOnly === true) return text === workshopReviewText(snapshot);
   if (view === PROJECT) {
-    // 原生面板和本机编辑器只允许交接此项目已登记的请求。
+    // 总览只允许交接此项目已登记的请求。
     const dashboard = readAppWorkshop(projectPath, { workItemPath: snapshot.current?.path });
     return allowPlatformReleaseHandoff(projectPath, platformReleaseContext(dashboard), text)
       || allowWorkshopImageHandoff(projectPath, text, dashboard);
   }
-  if (snapshot.decisionRef && ['APPROVED', 'REJECTED'].includes(snapshot.decision)
+  if (snapshot.decisionRef && ['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(snapshot.decision)
     && text === workshopReviewText(snapshot)) return true;
   if (view === ENTITY) return Boolean(canHandoffEntity(text, snapshot));
   const prefix = `${HANDOFF_PREFIX}app-workflow-control `;

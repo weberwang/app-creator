@@ -150,7 +150,7 @@
 
 已有待处理请求、需要结构化属性回写、移除实体或跨模块移交职责时，先在专用卡处理。涉及共享范围或权威变化时，先核对阶段 3 的技术决定和阶段 4 的共享定义。涉及移除原定义时按 [D19](#entity-deletion-impact)取得明确的影响确认。模块卡的删除意见只表达修改意向，不能代替影响批准。
 
-用 `show_app_workshop` 或已有卡片的 `refresh_app_workshop`（`review: "v1_entity"`）打开专用卡。按项目根目录传入相对路径 `planPath` 和 `reviewPath`。在 Orca 首次读取和送审时还要传入项目绝对路径 `projectPath`，送审时按 [Orca 聊天审阅](../../app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)绑定当前聊天。传入已有模块 `linkToken` 时，项目和实体范围随令牌一起恢复。审阅记录放在当前工作项的证据目录。
+用 `show_app_workshop` 或已有卡片的 `refresh_app_workshop`（`review: "v1_entity"`）打开专用卡。按项目根目录传入相对路径 `planPath` 和 `reviewPath`。传入已有模块 `linkToken` 时，项目和实体范围随令牌一起恢复。审阅记录放在当前工作项的证据目录。
 
 切到对应标签查看实体的简要说明和属性表。可在表内修改或删除属性，在表下用自然语言保存新增属性请求，或删除当前实体。各实体的草稿和待回写状态独立，回写前可撤销请求。点「确认审阅」交接待回写的请求。需要修改实体说明或新增实体时，可在聊天中调用 `request_v1_entity_decision` 打开 Codex 原生表单，等待用户答复。
 

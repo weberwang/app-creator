@@ -31,7 +31,7 @@
 
 ## 执行请求与回填
 
-1. 调用 `read_platform_release_request`，传入卡片给出的 `projectPath`、适用的 `workItemPath`、`platformId` 和 `requestId`。Orca 总览没有绑定聊天时，把卡片给出的继续消息复制到目标项目聊天。
+1. 调用 `read_platform_release_request`，传入卡片给出的 `projectPath`、适用的 `workItemPath`、`platformId` 和 `requestId`。
 2. 执行已登记操作。导出按实际引擎版本、渠道和模式使用本栈构建或离线打包入口。工程不支持、工具不可用、输入或授权不足时记录实际缺口。真机、签名、外部写入或付费继续核对 [F4 与明确授权](../SKILL.md#状态和边界)。导出范围为本地候选，上传、提审和发布各自授权。
 3. 用 `record_platform_release_action` 回填。图标、封面、缩略图及启动图片用实际 `path`，启动页同时附生效配置的 `evidencePath`。不同材料使用各自请求 ID。SDK 用 `sdks: [{id,enabled,evidencePath}]` 逐项登记。导出回填实际构建文件 `path` 和 `evidencePath`，证据关联当前请求、模式、构建输入、命令和退出结果。失败用 `status: "failed"` 和简短原因。
 

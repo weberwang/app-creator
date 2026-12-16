@@ -5,6 +5,8 @@ import { posix } from 'node:path';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { withWorkshopTabSubmission } from './workshop-review-tabs.mjs';
+import { readTechnicalRoutes } from './stage3-technical-routes.mjs';
+import { routeDraftTool, routeSelectionDetails } from './stage3-route-review.mjs';
 
 /** 阶段 3 技术方案卡片的工具入口和资源地址。 */
 export const SHOW_STAGE3_REVIEW = 'show_stage3_review';
@@ -16,12 +18,12 @@ export const STAGE3_REVIEW_UI = { resourceUri: workshopResourceUri(STAGE3_REVIEW
 const config = {
   stage: 3,
   title: '阶段 3 技术方案审阅',
-  description: '同一目标有多条可行路线时，先由用户逐项选择并写回，再展示技术方案及适用的技术设计图。游戏附固定架构模板版本，非游戏附本栈的实际架构与公共契约。',
+  description: '按推荐实现编写技术方案，有未决路线时在正文单独一行引用 [技术路线](./technical-routes.json) 并直接送审。用户在同卡选择和确认。游戏附固定架构模板版本，非游戏附本栈的实际架构与公共契约。',
   show: SHOW_STAGE3_REVIEW,
   read: 'read_stage3_review',
   submit: 'submit_stage3_review',
   ui: STAGE3_REVIEW_UI,
-  fields: { architecturePath: { type: 'string', description: '实际技术方案的项目相对路径，使用 UTF-8 文本。' } },
+  fields: { architecturePath: { type: 'string', description: 'UTF-8 技术方案的项目相对路径。有待选目标时正文引用 [技术路线](./technical-routes.json)，由原卡读取 technicalRoutes。' } },
   required: ['architecturePath'],
   fileField: 'architecturePath',
   refField: 'reviewRef',
@@ -40,7 +42,16 @@ const config = {
     return { kind: 'technical-plan', label: '游戏技术方案', confirmText: '确认技术方案',
       basis: { templateVersion: template.templateVersion, templateSha256: sha256, productStageSha256: work.gameStageRefs[2].sha256 } };
   },
-  prepare: prepareGlobalFields,
+  selectionDetails: routeSelectionDetails,
+  draftTool: routeDraftTool.name,
+  /** 正文、候选材料、图件和实体均进入原卡的轮次绑定。 */
+  prepare(context) {
+    const { root, work, ref, text, basis } = context;
+    const routePlan = readTechnicalRoutes(root, ref, text);
+    if (isGameProject(work)) reviewGameContentPlan(root, work, text);
+    const global = prepareGlobalFields(context);
+    return routePlan ? { ...global, routePlan, basis: { ...(global?.basis ?? basis), technicalRoutesRef: routePlan.ref } } : global;
+  },
   /** 显示技术方案原文和模板版本，供用户判断本次落地范围。 */
   present: ({ root, text, ref, variant }) => ({
     reviewKind: variant.kind, reviewText: text, reviewRef: ref,
@@ -51,13 +62,6 @@ const config = {
 
 /** 使用技术方案中登记的清单生成实体标签和属性表，反馈 ID 对应实际实体与字段。 */
 function prepareGlobalFields({ root, work, ref, text, basis, readText }) {
-  // 只识别草稿约定的待选条目，避免把正文中对已排除路线的讨论当作待办。
-  const pending = [...text.matchAll(/^[ \t]*[-*+][ \t]+待选路线[ \t]*[：:](.*)$/gmu)];
-  if (pending.length) {
-    // 逐条列全，让相互独立的取舍可在同一次多题选择中答完。
-    throw new WorkflowError(`请先由用户选择并写回全部待选路线：${pending.map(match => match[1].trim()).join('、')}`);
-  }
-  if (isGameProject(work)) reviewGameContentPlan(root, work, text);
   const match = /\[全局数据实体草案\]\(([^)\r\n]+)\)/u.exec(text);
   if (!match) return undefined;
   const [linkText, link] = match;
@@ -104,7 +108,7 @@ function globalReviewId(item, ids) {
 }
 
 /** 注册阶段 3 展示、只读查询及卡片提交工具。 */
-export const stage3ReviewTools = projectReviewTools(config);
+export const stage3ReviewTools = [...projectReviewTools(config), routeDraftTool];
 
 /** 通过技术方案卡原有令牌读取可操作的实体，并复核方案与草案版本。 */
 export function readPendingStage3Review(token) {
@@ -112,8 +116,16 @@ export function readPendingStage3Review(token) {
 }
 
 /** 用前两阶段共用的记录和版本机制处理阶段 3 审阅。 */
-export function callStage3ReviewTool(repo, name, args, signal) {
-  if (name === config.submit) return withWorkshopTabSubmission(args, (deletionPlans) =>
-    callProjectReviewTool(config, repo, name, { ...args, deletionPlans }, signal), { technicalPlan: true });
+export async function callStage3ReviewTool(repo, name, args, signal) {
+  if (name === config.submit) {
+    // 同时保护内部调用入口；浏览器不得提交候选、方案路径、删除计划或自报的最终状态。
+    const fields = stage3ReviewTools.find((tool) => tool.name === name).inputSchema.properties;
+    if (Object.keys(args).some((key) => !Object.hasOwn(fields, key))) {
+      throw new WorkflowError('技术方案审阅包含非法提交字段');
+    }
+    if (args.feedback !== undefined && typeof args.feedback !== 'string') throw new WorkflowError('修改意见必须为文本');
+    return withWorkshopTabSubmission(args, (deletionPlans) =>
+      callProjectReviewTool(config, repo, name, { ...args, deletionPlans }, signal), { technicalPlan: true });
+  }
   return callProjectReviewTool(config, repo, name, args, signal);
 }

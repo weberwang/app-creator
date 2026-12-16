@@ -11,14 +11,13 @@ export const refreshReader = {
 };
 
 /** 对话与项目只用于分发刷新通知，不参与本地审阅的打开条件。 */
-export function workshopTurn(meta, orca, dashboard) {
-  const thread = orca?.sessionId.toLowerCase().replace(/^orca_session_id:/, '')
-    ?? meta?.['codex/thread-id'] ?? meta?.threadId ?? process.env.CODEX_THREAD_ID;
+export function workshopTurn(meta, dashboard) {
+  const thread = meta?.['codex/thread-id'] ?? meta?.threadId ?? process.env.CODEX_THREAD_ID;
   const turn = meta?.['codex/turn-id'] ?? meta?.turnId;
   const path = dashboard.project.path;
   const key = JSON.stringify([thread, process.platform === 'win32' ? path.toLowerCase() : path, dashboard.current?.projectId]);
-  // 仅保留原卡的可信定位和版本。Orca 由侧栏工作进程直接推送。
-  const watch = !orca && { project: dashboard.project, selection: dashboard.selection,
+  // 仅保留原卡的可信定位和版本。
+  const watch = { project: dashboard.project, selection: dashboard.selection,
     current: { path: dashboard.current?.path }, stageStamp: dashboard.stageStamp };
   return { key, turn, watch };
 }

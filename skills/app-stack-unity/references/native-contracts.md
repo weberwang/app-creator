@@ -95,7 +95,7 @@
 <a id="mode-unity-game-architecture--输入与决策"></a>
 #### 输入与决策
 
-读取 Work Item、项目配置、GDD、TDD、模块 manifest 与代码事实。技术路线、公共接口、存档迁移、包依赖、性能预算或发行方式存在无法合理推断的实质取舍时，交给 `$grilling`；普通首次实现或可逆的本地架构选择由实施包记录合理假设后推进。
+读取 Work Item、项目配置、GDD、TDD、模块 manifest 与代码事实。阶段 3 的多条可行技术路线随[技术方案卡](../../app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)选择。其他涉及公共接口、存档迁移、包依赖、性能预算或发行方式的实质取舍无法合理推断时，交给 `$grilling`；普通首次实现或可逆的本地架构选择由实施包记录合理假设后推进。
 
 <a id="mode-unity-game-architecture--执行与交接"></a>
 #### 执行与交接

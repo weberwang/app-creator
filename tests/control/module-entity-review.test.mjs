@@ -105,7 +105,7 @@ test('插件展示 V1 交互卡片并限制项目内路径', { timeout: 15000 },
   assert.deepEqual(panelActions, ['edit_field', 'delete_field', 'add_field', 'delete_entity', 'approve_entity_deletion', 'cancel_request', 'finalize']);
   assert.deepEqual(success(list).entities.map(({ name }) => name), ['报名记录']);
   assert.equal(success(card).entity.fields[0].name, '状态');
-  assert.equal(card._meta.ui.resourceUri, 'ui://app-workshop/v3/project-workshop.html');
+  assert.equal(card._meta.ui.resourceUri, 'ui://app-workshop/v4/project-workshop.html');
   assert.match(card.structuredContent.token, /^[A-Za-z0-9_-]{32}$/);
   for (const result of rejected) {
     assert.equal(result.isError, true);

@@ -111,37 +111,13 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
     return {};
   }
 
-  /** Orca 直接接收已校验的交接，同一版的并发请求共享发送和回执。 */
-  async function deliverOrcaHandoff({ deliver, handoffs }, text, key) {
-    let entry = handoffs.get(key);
-    if (!entry) {
-      entry = { recovery: {} };
-      handoffs.set(key, entry);
-    }
-    entry.pending ??= Promise.resolve().then(() => deliver(text, entry.recovery)).catch((error) => {
-      entry.pending = undefined;
-      throw error;
-    });
-    // 卡片的协议等待短于 Orca 的回执窗口，超时后保留原发送供下次查询。
-    let timer;
-    try {
-      await Promise.race([entry.pending, new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('审阅已保存，仍在等待 Orca 回执，请稍后重试交接')), HANDOFF_TIMEOUT);
-        timer.unref();
-      })]);
-    } finally {
-      clearTimeout(timer);
-    }
-    return {};
-  }
-
   /** 浏览器只能请求所属会话的快照、授权工具和经验证的交接。 */
   async function execute(session, payload) {
     if (payload.method === 'snapshot') return { snapshot: session.snapshot };
     if (payload.method === 'tools/call') {
       const { name, arguments: args } = payload.params ?? {};
       if (typeof name !== 'string' || !name || !args || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具请求无效');
-      if (name === 'prepare_workshop_continuation' && prepareHandoff && !session.orca) {
+      if (name === 'prepare_workshop_continuation' && prepareHandoff) {
         return prepareHandoff(session, args.message);
       }
       const previousRevision = session.revision;
@@ -155,11 +131,11 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       const text = blocks[0].text;
       const feedbackOnly = _workshopFeedbackOnly === true && session.snapshot.feedbackOnly === true;
       let continuation = feedbackOnly ? undefined : [...(session.scope.continuations?.values() ?? [])].find((entry) => entry.message === text);
-      if (role !== 'user' || ((session.handoffOwner ?? session).orca && blocks.length !== 1) || (_workshopFeedbackOnly && !feedbackOnly)
+      if (role !== 'user' || (_workshopFeedbackOnly && !feedbackOnly)
         || (!continuation && !(await allowHandoff(text, session)))) {
         throw new Error('当前审阅尚不能请求继续');
       }
-      if (!continuation && !feedbackOnly && prepareHandoff && !session.orca) {
+      if (!continuation && !feedbackOnly && prepareHandoff) {
         // 旧式请求的文本只用来核对有效操作，排队的对话消息一律换成服务端的可读正文。
         const prepared = await prepareHandoff(session, text);
         continuation = prepared.structuredContent;
@@ -175,8 +151,7 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
         // 仅已登记实际阻断的任务可在补齐缺项后重新入队，已送达或未知状态保持防重。
         if (observed.structuredContent?.status === 'blocked') receiver.delivered.delete(key);
       }
-      const orca = receiver.orca;
-      return orca ? deliverOrcaHandoff(orca, text, key) : queueHandoff(receiver, blocks, key, continuation, feedbackOnly);
+      return queueHandoff(receiver, blocks, key, continuation, feedbackOnly);
     }
     throw new Error('当前操作不可用');
   }
@@ -281,20 +256,6 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       } catch {
         return { url, opened: false };
       }
-    },
-
-    /** 已核对工作区的送审复用交接函数，浏览器只持有卡片访问凭证。 */
-    async openInOrca(editorId, sessionId, deliver) {
-      const session = sessionFor(editorId);
-      const target = sessionId.toLowerCase().replace(/^orca_session_id:/, '');
-      if (session.orca && session.orca.target !== target) throw new Error('此卡片已绑定到另一个 Orca 对话，请从当前对话重新打开审阅');
-      if (!session.orca) {
-        if (typeof deliver !== 'function') throw new Error('Orca 会话尚未绑定');
-        session.orca = { target, deliver, handoffs: new Map() };
-      }
-      const { title, scopeName, project } = session.snapshot;
-      return { url: await editorUrl(session), title: title || scopeName || project?.name || '工坊审阅',
-        ...(session.projectPath && { uri: session.uri, projectPath: session.projectPath, workspaceIds: session.orca.deliver.workspaceIds }) };
     },
 
     /** 获取待交接消息，确认后出队并返回当前内容修订号。 */

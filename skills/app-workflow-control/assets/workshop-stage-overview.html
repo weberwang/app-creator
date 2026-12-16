@@ -226,11 +226,7 @@
     function flush() {
       if (!pending) return;
       if (root.isConnected === false || (pending.stageStamp && pending.stageStamp === current()?.stageStamp)) return take();
-      if (document.hidden) {
-        // Orca 切换项目会重新挂载总览，仅有积压通知时才需要一次性唤醒。
-        if (window.workshopOrcaNative) document.addEventListener('visibilitychange', settled, { once: true });
-        return;
-      }
+      if (document.hidden) return;
       if (busy(pending) || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) return;
       void refresh();
     }
@@ -542,8 +538,9 @@
       const pending = reviews.filter((row) => workshopReviewState(row) === 'PENDING');
       const hasReviewAction = pending.some(({ openable }) => openable !== false);
       const returned = reviews.find((row) => workshopReviewState(row) === 'REJECTED');
+      const syncing = reviews.some((row) => workshopReviewState(row) === 'ROUTES_SELECTED');
       const status = item.state === 'BLOCKED' ? states.BLOCKED
-        : hasReviewAction ? '待审阅' : returned ? '待返修'
+        : hasReviewAction ? '待审阅' : syncing ? '已选路线，待同步' : returned ? '待返修'
           : pending.length ? '待送审' : states[item.state] || item.stateLabel || '进行中';
       const card = makeElement('article', `workshop-output workshop-module-card${completed ? ' is-complete' : ''}`);
       const heading = makeElement('div', 'workshop-preview-head');
@@ -561,7 +558,7 @@
       // 计划独立于待办和审阅状态，已完成或受阻的工作项也保留本批范围。
       if (item.levelPlan) card.append(makeElement('p', 'workshop-review-text', '关卡计划 · ' + item.levelPlan));
       if (item.levelPlan) window.workshopReviewVisual?.compact(card.lastElementChild, '查看关卡计划');
-      const nextStep = item.blockedReason || returned?.feedback || item.nextStep
+      const nextStep = item.blockedReason || returned?.feedback || (syncing && '按已选路线更新技术方案后，在原卡复审。') || item.nextStep
         || (item.unavailable ? '暂时无法读取当前审阅，请刷新后重试。' : '');
       if (!completed && nextStep && (!hasReviewAction || item.blockedReason)) {
         appendWorkshopReviewText(card, makeElement, nextStep, '查看后续安排');

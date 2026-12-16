@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 
 /** 以可控 DOM 执行真实阶段阅览脚本，并记录所有工具调用。 */
-async function createView(callTool, snapshot, inlineFactory, orcaNative = false) {
+async function createView(callTool, snapshot, inlineFactory) {
   const assetRoot = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
   const [overview, workshop] = await Promise.all([
     readFile(new URL('workshop-stage-overview.html', assetRoot), 'utf8'),
@@ -28,10 +28,6 @@ async function createView(callTool, snapshot, inlineFactory, orcaNative = false)
   const get = (id) => nodes.get(id) ?? nodes.set(id, element(id)).get(id);
   const window = { addEventListener() {}, ...(inlineFactory && { mountWorkshopInlineReview: inlineFactory }) };
   const context = createContext({ window, URL, document: { getElementById: get, createElement: element } });
-  if (orcaNative) {
-    window.workshopOrcaNative = true;
-    runInContext(await readFile(new URL('workshop-orca-review.js', assetRoot), 'utf8'), context);
-  }
   runInContext(await readFile(new URL('workshop-history.js', assetRoot), 'utf8'), context);
   for (const source of [overview, workshop]) {
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
@@ -134,14 +130,17 @@ test('Codex 总览在卡内组件缺失时不会转向本机网页', async () =>
   assert.match(panel.get('workshop-preview-status').textContent, /卡内审阅未就绪/);
 });
 
-test('Orca 待审入口绑定工作项与审阅身份，等待期间防止重复打开', async () => {
+test('Codex 待审入口绑定工作项与审阅身份，等待期间防止重复打开', async () => {
   const calls = [];
   let resolveOpen;
   const panel = await createView((name, args) => {
     calls.push({ name, args });
-    if (name === 'open_workshop_pending_review') return new Promise((resolve) => { resolveOpen = resolve; });
+    if (name === 'open_workshop_inline_review') return new Promise((resolve) => { resolveOpen = resolve; });
     return Promise.resolve({ stageId: args.stageId, moduleOverview });
-  }, stageSnapshot(), undefined, true);
+  }, { ...stageSnapshot(), editorSession: 'overview-session' }, () => ({
+    /** 当前测试只检查送审中的按钮防重。 */
+    open() {},
+  }));
   await panel.wait();
   const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
   button.dispatch('click');
@@ -149,10 +148,10 @@ test('Orca 待审入口绑定工作项与审阅身份，等待期间防止重复
   assert.equal(button.disabled, true);
   button.dispatch('click');
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].name, 'open_workshop_pending_review');
+  assert.equal(calls[1].name, 'open_workshop_inline_review');
   assert.equal(calls[1].args.workItemPath, 'work/pending.json');
   assert.equal(calls[1].args.reviewId, 'layout');
-  resolveOpen({ opened: true });
+  resolveOpen({ html: '审阅卡', snapshot: { editorSession: 'child' } });
   await panel.wait();
   assert.equal(button.disabled, false);
   assert.equal(button.textContent, '打开审阅卡');

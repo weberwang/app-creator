@@ -1,8 +1,10 @@
 /** 对照插件规范、技术清单和逐项审查，避免发布后存在断链或同一编号指向不同规则。 */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { STAGE2_MONETIZATION_OPTIONS } from '../skills/app-workflow-control/scripts/runtime/constants.mjs';
+import { readTechnicalRoutes } from '../skills/app-workflow-control/scripts/runtime/stage3-technical-routes.mjs';
 
 /** 从测试文件定位工程，避免依赖执行者的当前目录。 */
 const root = new URL('../', import.meta.url);
@@ -104,4 +106,20 @@ test('专项判定可从插件入口访问，每条均有有效依据，摘要�
 test('B03 覆盖阶段 2 的全部盈利模式', () => {
   const rule = rows('technical-decision-rules.md').get('B03');
   for (const { label } of STAGE2_MONETIZATION_OPTIONS) assert.ok(rule.cells[3].includes(label), label);
+});
+
+/** 用送审时的实际解析器检查文档示例，避免候选字段、链接或受影响章节与实现脱节。 */
+test('阶段 3 的技术路线示例可以在原技术方案中直接送审', () => {
+  const directory = new URL('skills/app-workflow-control/references/', root);
+  const guide = read(new URL('game-project-stages.md', directory));
+  const stage = guide.split('## 阶段 3 审阅卡片')[1].split('\n## ')[0];
+  const [, link] = stage.match(/`(\[技术路线\]\(\.\/technical-routes\.json\))`/u);
+  const [, pending] = stage.match(/`(- 待选路线：[^`]+)`/u);
+  // 使用技能实际分发的候选文件，防止可复制的示例和文档引用各自演变。
+  const [, example] = stage.match(/\[完整候选文件示例\]\((\.\/technical-routes\.json)\)/u);
+  const json = read(new URL(example, directory));
+  const source = [link, pending, '## 模块规划', '在终端导出报表。', '## 验证方法', '断网导出并核对行数。'].join('\n');
+  const plan = readTechnicalRoutes(fileURLToPath(directory), { path: 'architecture.md' }, source);
+  assert.deepEqual(plan.goals, JSON.parse(json).technicalRoutes);
+  assert.doesNotMatch(plan.body, /待选路线/u);
 });

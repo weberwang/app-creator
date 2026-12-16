@@ -23,7 +23,7 @@ function dependsOnReview(row, selected) {
 export function planProjectReviewReset(repo, workItemPath, work, rows, selected, reason) {
   const current = rows.find(({ id }) => id === selected?.id);
   if (work.workItemType !== 'PROJECT' || !current || current.fingerprint !== selected.fingerprint
-    || !STAGES.slice(0, 3).includes(current.phaseId) || !['APPROVED', 'REJECTED'].includes(current.decision)) {
+    || !STAGES.slice(0, 3).includes(current.phaseId) || !['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(current.decision)) {
     throw new WorkflowError('当前项目审阅没有可重置的决定，请刷新工坊');
   }
   const affectedIds = rows.filter((row) => dependsOnReview(row, current)).map(({ id }) => id);

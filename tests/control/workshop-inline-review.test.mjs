@@ -6,7 +6,7 @@ import test from 'node:test';
 const clientScript = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
 
 /** 构造可控的消息宿主并执行正式内嵌视图脚本。 */
-async function createInlineView(rawRequest, fetch) {
+async function createInlineView(rawRequest) {
   const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-inline-review.js', import.meta.url), 'utf8');
   const events = new Map();
   const elements = [];
@@ -41,13 +41,9 @@ async function createInlineView(rawRequest, fetch) {
     clearTimeout,
   };
   const document = { createElement: element };
-  const context = createContext({ window, document, URL, fetch });
+  const context = createContext({ window, document, URL });
   const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
   runInContext(await readFile(new URL('workshop-review-shell.js', assets), 'utf8'), context);
-  if (fetch) {
-    window.location = new URL('http://127.0.0.1:8888/');
-    runInContext(await readFile(new URL('workshop-orca-review.js', assets), 'utf8'), context);
-  }
   runInContext(clientScript, context);
   runInContext(script, context);
   let closes = 0;
@@ -388,42 +384,6 @@ test('已发出写入的草稿不能依据初始快照清空或绕过回执', as
   assert.equal(reset.hidden, true);
   assert.equal(ui.view.leave(), true);
   assert.equal(before.removed, true);
-});
-
-test('本机总览只把同源会话装入共用沙箱，换稿和外部地址不得复用传输能力', async () => {
-  const requests = [];
-  const ui = await createInlineView(() => assert.fail('本机子卡不能转给总览的工具范围'), async (url, options) => {
-    requests.push({ url: url.href, options });
-    assert.equal(options.redirect, 'error');
-    if (url.pathname.endsWith('/frame')) return { ok: true, text: async () => '<p>本机预览</p>' };
-    const call = JSON.parse(options.body);
-    const data = call.method === 'snapshot' ? { snapshot: { reviewVersion: 'p1', token: 'abc', decision: 'PENDING' } }
-      : { structuredContent: { title: '已读取' } };
-    return { ok: true, json: async () => data };
-  });
-  const path = '/' + 'a'.repeat(64) + '/';
-  const data = { embedded: true, editorSession: 'b'.repeat(64) };
-  /** 模拟本机总览收到的受限打开响应。 */
-  const open = (url) => ui.window.openWorkshopOrcaReview(async () => ({ ...data, url }),
-    { reviewId: 'design', workItemPath: 'work.json' }, {}, () => true, ui.view);
-  for (const origin of ['http://127.0.0.1:9999', 'https://example.org', 'http://u:p@127.0.0.1:8888']) {
-    await assert.rejects(open(origin + path), /地址无效/u);
-  }
-  assert.equal(requests.length, 0);
-  await open(ui.window.location.origin + path);
-  const frame = ui.frame;
-  assert.equal(frame.srcdoc, '<p>本机预览</p>');
-  assert.equal(frame.attributes.get('sandbox'), 'allow-scripts allow-downloads');
-  await ui.send({ id: 1, method: 'ui/initialize' });
-  assert.equal(ui.messages.at(-1).result.hostInfo.name, 'App 制作工坊');
-  await ui.send({ method: 'ui/notifications/initialized' });
-  assert.equal(JSON.stringify(ui.messages).includes(path), false);
-  await ui.send({ id: 2, method: 'tools/call', params: { name: 'read_stage5_review_image', arguments: { token: 'abc' } } });
-  assert.equal(requests.at(-1).url, ui.window.location.origin + path + 'rpc');
-  assert.equal(JSON.parse(requests.at(-1).options.body).params.name, 'read_stage5_review_image');
-  assert.equal(ui.messages.at(-1).result.structuredContent.title, '已读取');
-  ui.back.dispatch('click');
-  assert.equal(ui.root.hidden, false);
 });
 
 test('同一编辑器换稿或返回已决定结果时也必须释放原草稿', async () => {

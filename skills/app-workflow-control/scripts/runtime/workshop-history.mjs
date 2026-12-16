@@ -33,7 +33,10 @@ export async function recordWorkshopHistory(repo, input) {
   const revision = historyDigest(version);
   let id;
   const decision = input.decision ?? snapshot.decision ?? 'PENDING';
-  if (!['APPROVED', 'REJECTED', 'PENDING', 'NOT_REQUIRED'].includes(decision)) throw new WorkflowError('未知审阅决定');
+  if (!['APPROVED', 'REJECTED', 'PENDING', 'NOT_REQUIRED'].includes(decision)
+    && !(decision === 'ROUTES_SELECTED' && kind === 'technical-plan' && snapshot.selectionDetails?.technicalRoutes?.length)) {
+    throw new WorkflowError('未知审阅决定');
+  }
   await changeHistory(scope, async (rows) => {
     // 相同内容在重置或换稿后再次送审也是新一轮，不能覆盖上一次的决定。
     const latest = rows.find((item) => item.family === family);
@@ -49,6 +52,11 @@ export async function recordWorkshopHistory(repo, input) {
       // 纯展示不能将已退回、已封存或重置的记录倒退成待办。
       if (row.signature === signature || row.status === 'RESET' || row.status === 'SUPERSEDED'
         || (input.viewOnly && row.events.length)) return false;
+      // 初次快照可能只有推荐预选。保留首稿摘要，详情改用同轮实际所见的确认稿和用户选择。
+      if (kind === 'technical-plan' && snapshot.technicalRoutes?.length && decision !== 'PENDING') {
+        row.initialBody = row.body;
+        row.body = await freezeHistory(scope, id, snapshot);
+      }
     } else {
       const body = await freezeHistory(scope, id, snapshot);
       for (const other of rows) {

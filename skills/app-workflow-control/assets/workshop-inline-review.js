@@ -21,7 +21,7 @@
   window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect, current }) {
     const editorId = snapshot.editorSession;
     let revision = snapshot.refreshRevision;
-    if (!Number.isSafeInteger(revision) || window.workshopOrcaNative) return;
+    if (!Number.isSafeInteger(revision)) return;
     let stopped = false;
     let retired = false;
     let reading = false;
@@ -119,16 +119,16 @@
         throw new Error('当前卡片已更新，请返回阶段详情核对。');
       }
       const { frame, snapshot, entryId, reopen, context } = current;
-      mountFrame({ html: frame.srcdoc, snapshot, localRpc: current.localRpc }, entryId, reopen, context);
+      mountFrame({ html: frame.srcdoc, snapshot }, entryId, reopen, context);
       frame.remove();
     }
 
     /** 每次新稿或确认清空后都创建独立窗口，旧窗口消息无法作用于新稿。 */
-    function mountFrame({ html, snapshot, localRpc }, entryId, reopen, context) {
+    function mountFrame({ html, snapshot }, entryId, reopen, context) {
       const frame = document.createElement('iframe');
       frame.title = '工坊审阅卡';
       frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
-      active = { snapshot, initial: snapshot, frame, entryId, reopen, context, localRpc };
+      active = { snapshot, initial: snapshot, frame, entryId, reopen, context };
       initialized = false;
       frame.srcdoc = html;
       panel.append(frame);
@@ -258,7 +258,6 @@
         if (args.editorId && [current.initial.editorSession, original.editorSession].includes(args.editorId)) {
           args.editorId = current.snapshot.editorSession;
         }
-        if (current.localRpc) return current.localRpc('tools/call', { name: params?.name, arguments: args });
         return rawRequest('tools/call', { name: 'call_workshop_inline_review', arguments: {
           editorId: current.snapshot.editorSession, name: params?.name, arguments: args,
         } });
@@ -289,11 +288,6 @@
       if (method === 'ui/notifications/initialized') {
         if (!initialized) {
           initialized = true;
-          // 本机宿主没有聊天客户端采集的编辑事件，待审期间直接提供清空入口。
-          if (current.localRpc && window.workshopReviewShell?.editable(current.snapshot)) {
-            current.editing = true;
-            navigation?.draft(true);
-          }
           current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
             params: { structuredContent: current.snapshot } }, '*');
           onSettled?.();
@@ -321,22 +315,22 @@
       try {
         let result;
         if (method === 'ui/initialize') {
-          result = { protocolVersion: '2026-01-26', hostCapabilities: current.localRpc ? {} : { workshopDelivery: true },
-            hostInfo: { name: current.localRpc ? 'App 制作工坊' : 'Codex', version: '1.0' } };
+          result = { protocolVersion: '2026-01-26', hostCapabilities: { workshopDelivery: true },
+            hostInfo: { name: 'Codex', version: '1.0' } };
         } else if (method === 'tools/call') {
           if (['begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery',
             'reconcile_workshop_continuation_delivery'].includes(params?.name)) {
             throw new Error('卡内续作由工坊统一发送');
           }
           result = await requestFor(current, method, params);
-        } else if (method === 'workshop/deliver' && !current.localRpc) {
+        } else if (method === 'workshop/deliver') {
           // 先收到完整消息，再由父卡持有发送凭据直到结算，不依赖子卡继续应答。
           result = await window.workshopCardClient.deliver(requestFor.bind(null, current), params);
         } else if (method === 'ui/open-link') {
           if (typeof params?.url !== 'string' || !publicReference(params.url)) throw new Error('只能打开公开参考链接');
           result = await rawRequest(method, params);
         } else if (method === 'ui/message') {
-          result = await (current.localRpc || rawRequest)(method, params);
+          result = await rawRequest(method, params);
         } else throw new Error('当前操作不可用');
         if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id, result }, '*');
         if (sending) {
@@ -348,7 +342,7 @@
         }
         if (submitting) {
           const value = result?.structuredContent;
-          if (!result?.isError && (value?.finalizedAt || ['APPROVED', 'REJECTED'].includes(value?.decision))) {
+          if (!result?.isError && (value?.finalizedAt || ['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(value?.decision))) {
             current.submitted = true;
           }
           if (!result?.isError && (value?.workshopContinuation || value?.handoff?.workshopContinuation || value?.feedbackOnly
@@ -410,7 +404,7 @@
       /** 阶段切换自身会加载新详情，避免再次刷新旧阶段覆盖导航结果。 */
       leave() { return close(false); },
       /** 挂载服务端校验过的完整卡片资源和同一轮审阅快照。 */
-      open({ html, snapshot, localRpc }, entryId, reopen) {
+      open({ html, snapshot }, entryId, reopen) {
         if (active?.busy) throw new Error('正在提交审阅，请等待发送完成。');
         const context = nextContext;
         nextContext = undefined;
@@ -425,7 +419,6 @@
           drafts.delete(entryId);
           draft.reopen = reopen;
           draft.context = context;
-          draft.localRpc = localRpc;
           active = draft;
           initialized = true;
           draft.frame.hidden = panel.hidden = false;
@@ -435,7 +428,7 @@
           return;
         }
         if (draft) discardDraft(entryId);
-        mountFrame({ html, snapshot, localRpc }, entryId, reopen, context);
+        mountFrame({ html, snapshot }, entryId, reopen, context);
       },
     };
   };

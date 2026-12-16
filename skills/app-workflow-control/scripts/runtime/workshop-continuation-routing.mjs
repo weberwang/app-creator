@@ -107,7 +107,11 @@ function specializedSummary(text, work) {
 }
 
 /** 卡片回传与重登记对同一份正式决定始终使用相同续作指令。 */
-function reviewInstruction(intent) {
+function reviewInstruction(intent, snapshot) {
+  if (snapshot.decision === 'ROUTES_SELECTED') {
+    return '核对 source 中的技术路线选择，按 routeSyncRequired 同步受影响的技术方案章节，再刷新原卡复审。';
+  }
+  if (snapshot.selectionDetails?.technicalRoutes && intent === 'advance') return '沿用已确认的技术路线与最终方案摘要推进，不重复送审。';
   const next = intent === 'revise' ? '按意见修订并重新送审受影响的同一节点。' : '完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';
   return `核对 source 引用的真实决定。${next}`;
 }
@@ -152,9 +156,9 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   if (!projectPath || !workItemPath) throw new WorkflowError('无法确认专项续作所对应的工作项');
   const work = loadWork(projectPath, workItemPath);
   const kind = VIEW_REVIEW[scope.view] ?? 'project-task';
-  const review = snapshot.decisionRef && ['APPROVED', 'REJECTED'].includes(snapshot.decision);
+  const review = snapshot.decisionRef && ['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(snapshot.decision);
   const entityAdvance = kind === 'entities' && snapshot.finalizedAt && !text.includes('待回写请求');
-  const intent = review ? (snapshot.decision === 'REJECTED' ? 'revise' : 'advance')
+  const intent = review ? (snapshot.decision === 'APPROVED' ? 'advance' : 'revise')
     : entityAdvance || (scope.view === 'v2-sketch-review.html' && text.includes('v2-use-local-reference')) ? 'advance' : 'task';
   // 专项只有活动请求需要内部参数，已落盘的决定继续引用原始审阅记录。
   const registration = review ? { source: snapshot.decisionRef } : entityAdvance
@@ -168,7 +172,7 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   const record = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent,
     ...request,
     summary: review || entityAdvance ? workshopReviewText(snapshot) : specializedSummary(text, work),
-    instruction: review ? reviewInstruction(intent) : entityAdvance ? ENTITY_ADVANCE : '按已登记的专项动作继续执行。',
+    instruction: review ? reviewInstruction(intent, snapshot) : entityAdvance ? ENTITY_ADVANCE : '按已登记的专项动作继续执行。',
   });
   scope.continuations ??= new Map();
   scope.continuations.set(record.requestId, record);
@@ -193,10 +197,10 @@ export async function attachWorkshopContinuation(name, args, output, signal) {
   const taskArgs = task ? { requestId: value.requestId,
     ...(args.platformId && { platformId: args.platformId }), ...(args.stageId && { stageId: args.stageId }),
     ...(args.visualStage && { visualStage: args.visualStage }) } : null;
-  const intent = task ? 'task' : value.decision === 'REJECTED' ? 'revise' : 'advance';
+  const intent = task ? 'task' : ['REJECTED', 'ROUTES_SELECTED'].includes(value.decision) ? 'revise' : 'advance';
   const instruction = task ? `结合已领取的项目、工作项和 payload，调用 ${TASKS[name]} 读取原请求，执行并回填实际结果，再打开对应的下一审阅。`
     : entities ? ENTITY_ADVANCE
-      : reviewInstruction(intent);
+      : reviewInstruction(intent, value);
   const handoffText = task ? `请${PLATFORM_ACTION_TEXT[args.action] ?? '生成当前审阅需要的图片'}，完成后回填实际结果。` : workshopReviewText(value);
   const workshopContinuation = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent,
     ...(review ? { source: value.decisionRef } : { payload: taskArgs ?? { linkToken: args.token }, dedupeKey: value.requestId ?? value.finalizedAt }),
@@ -212,7 +216,7 @@ export function restoreWorkshopContinuation(name, output) {
   const work = loadWork(value.projectPath, value.workItemPath);
   const node = reviewNode(work, value, SHOW_FALLBACK[name] ?? name);
   const workshopContinuation = readWorkshopContinuationForSource(value.projectPath, {
-    workItemPath: value.workItemPath, node, intent: value.decision === 'REJECTED' ? 'revise' : 'advance', source: value.decisionRef,
+    workItemPath: value.workItemPath, node, intent: ['REJECTED', 'ROUTES_SELECTED'].includes(value.decision) ? 'revise' : 'advance', source: value.decisionRef,
   });
   return { ...output, structuredContent: { ...value, handoffText: workshopReviewText(value),
     ...(workshopContinuation && { workshopContinuation }) } };
@@ -308,7 +312,7 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
   if (name === 'show_app_workshop' && uri && value?.project && !output.isError) {
     return attachPlatformResultReceipt(realpathSync(value.project.path), previous, output, signal);
   }
-  if (!uri || output.isError || !value?.token || ['APPROVED', 'REJECTED'].includes(value.decision) || value.finalizedAt) {
+  if (!uri || output.isError || !value?.token || ['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(value.decision) || value.finalizedAt) {
     throw new WorkflowError('续作目标须是本次打开的待审卡');
   }
   const root = realpathSync(value.projectPath ?? value.researchContext?.projectPath ?? args.projectPath ?? repo);

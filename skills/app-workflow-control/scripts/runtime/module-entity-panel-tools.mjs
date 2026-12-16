@@ -212,7 +212,7 @@ function showEntityPanel(repo, { projectPath, planPath, reviewPath, key, linkTok
     return showEntityState({ token: linkToken, binding, state: inspectEntityReview(binding.repo, binding.target) });
   }
   if (!planPath || !reviewPath) throw new Error('请提供方案路径和审阅路径，或提供实体审阅令牌');
-  // Orca 共享服务的启动目录不一定是聊天项目，显式目录须为绝对路径。
+  // 工坊服务的启动目录不一定是聊天项目，显式目录须为绝对路径。
   if (projectPath !== undefined && !isAbsolute(projectPath)) throw new Error('请提供当前项目的绝对目录');
   return showEntityState(openEntityPanel(projectPath ?? repo, { planPath, reviewPath }, key));
 }

@@ -111,13 +111,13 @@
 
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
-| C01 | 新需求涉及技术选型 | 修正 | 保留用户指定与既有实现的前提。新增选型依次判断官方、成熟社区、自研，前者不满足再进入下一层。 | [查看判定](../skills/app-creator-workflow/references/professional-conventions.md#solution-selection) |
+| C01 | 新需求涉及技术选型 | 修正 | 保留用户指定与既有实现的前提。在每条路线内依次判断官方、成熟社区、自研，前者不满足再进入下一层。尚需决定的路线放在技术方案卡内选择。 | [查看判定](../skills/app-creator-workflow/references/professional-conventions.md#solution-selection) |
 | C02 | 多个对象出现相似功能 | 修正 | 仅相似不足以抽公共模块。多个已确认消费者稳定复用或运行必需时才考虑抽取。 | [查看判定](../skills/app-creator-workflow/references/professional-conventions.md#shared-module-extraction) |
 | C03 | 确定模块边界 | 保留 | 先划职责、依赖和权威，再确定文件组织。 | [查看判定](../skills/app-creator-workflow/references/professional-conventions.md#module-responsibility-boundary) |
 | C04 | 两个实例有差异 | 保留 | 复用单位需与实际装配和可变内容相符。两例对照属于设计方法。 | [查看判定](../skills/app-creator-workflow/references/readable-functional-prototype.md#instance-variation) |
 | C05 | 存在网络同步或多人会话 | 保留 | 分开核对客户端预测、权威裁决和重连恢复。 | [查看判定](../skills/app-architecture/references/game-multiplayer.md#session-state-authority) |
 | C06 | 同一批有多模块依赖 | 保留 | 当前需求须落到活跃模块，复用项也要验收。 | [查看判定](../skills/app-creator-workflow/references/system-module-coverage.md#module-disposition) |
-| C07 | 游戏确认技术方案 | 保留 | 模板版本与产品基线可核验，职责设计仍须人工判断。 | [查看判定](../skills/app-creator-workflow/references/game-architecture.md#architecture-approval) |
+| C07 | 游戏确认技术方案 | 保留 | 核对模板版本、产品基线与实际选择。路线改动影响正文时，先同步章节并原卡复审，再按最终确认的文件冻结。 | [查看判定](../skills/app-creator-workflow/references/game-architecture.md#architecture-approval) |
 | C08 | 涉及性能目标 | 补充 | 适用于制定预算或优化专项。无可用环境或设备授权时记录采样缺口，不擅自启动设备。 | [查看判定](../skills/app-domain-toolkit/references/performance-optimization.md#performance-budget-decision) |
 
 <a id="audit-e"></a>

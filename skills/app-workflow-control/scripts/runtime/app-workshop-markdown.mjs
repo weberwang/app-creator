@@ -54,14 +54,24 @@ export function workshopMarkdownLinks(text) {
 }
 
 /** 只识别顶层文档标题，避免把代码示例或引用中的标题当成审阅章节。 */
-export function workshopMarkdownHeadingRanges(text) {
+export function workshopMarkdownHeadingRanges(text, allLevels = false) {
   parser ??= createPreviewParser();
   const tokens = parser.parse(text, {});
   return tokens.flatMap((token, index) => {
-    if (token.type !== 'heading_open' || token.level !== 0 || !['h1', 'h2'].includes(token.tag)) return [];
+    if (token.type !== 'heading_open' || token.level !== 0 || (!allLevels && !['h1', 'h2'].includes(token.tag))) return [];
     const [start, end] = token.map;
     return [{ start, end, tag: token.tag, title: tokens[index + 1].content.trim() }];
   });
+}
+
+/** 工件声明仅在正文生效，屏蔽围栏和缩进代码，保留原行号以便对照源文件。 */
+export function workshopMarkdownBodyLines(text) {
+  parser ??= createPreviewParser();
+  const lines = text.split(/\r?\n/u);
+  for (const token of parser.parse(text, {})) {
+    if (token.type === 'fence' || token.type === 'code_block') lines.fill('', ...token.map);
+  }
+  return lines;
 }
 
 /** 按卡片实际渲染的顶层表格读取单元格，忽略代码示例、引用和列表内的表格。 */

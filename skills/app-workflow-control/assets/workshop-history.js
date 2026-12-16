@@ -3,7 +3,7 @@
 
   const PAGE_SIZE = 10;
   const stateLabels = {
-    PENDING: '待审阅', APPROVED: '已确认', REJECTED: '已退回', NOT_REQUIRED: '无需审阅',
+    PENDING: '待审阅', ROUTES_SELECTED: '已选路线，待同步', APPROVED: '已确认', REJECTED: '已退回', NOT_REQUIRED: '无需审阅',
     STALE: '已失效', RESET: '已重置', SUPERSEDED: '已有新版',
   };
   const mediaTypes = /^(?:image\/(?:png|jpeg|webp|gif)|audio\/(?:wav|mpeg)|video\/(?:webm|mp4)|model\/gltf-binary)$/;
@@ -63,7 +63,26 @@
       window.workshopReviewVisual?.compact(text, '查看审阅意见');
       node.append(text);
     }
-    if (record.changes) node.append(disclosure('查看修改项', record.changes));
+    if (record.changes) node.append(disclosure(record.changes.technicalRoutes ? '查看技术路线选择' : '查看修改项', record.changes));
+  }
+
+  /** 仅用本轮归档的选项解读决定，不能用新稿解释旧版本的同名目标。 */
+  function appendTechnicalRoutes(container, record) {
+    const { technicalRoutes, selectionDetails } = record.content || {};
+    if (!technicalRoutes?.length || !selectionDetails?.technicalRoutes?.length) return;
+    const selected = new Map(selectionDetails.technicalRoutes.map((choice) => [choice.targetId, choice]));
+    const title = record.decision === 'PENDING' ? '送审时的技术路线预选' : '技术路线选择';
+    container.append(element('h4', title));
+    for (const goal of technicalRoutes) {
+      const choice = selected.get(goal.id);
+      if (!choice) continue;
+      const option = goal.options.find((item) => item.id === choice.optionId);
+      const recommended = option && option.id === goal.recommendedId;
+      const label = option?.title || (choice.optionId === 'custom' ? '自定义方案' : choice.optionId);
+      const lines = [`${goal.title} · ${label}${recommended ? '（推荐）' : ''}`, choice.customText || option?.description,
+        recommended && '推荐理由：' + goal.recommendationReason, choice.note && '补充说明：' + choice.note];
+      container.append(element('p', lines.filter(Boolean).join('\n'), 'history-text'));
+    }
   }
 
   /** 大型布局与动画数据仅在展开时序列化，原型也只作文本展示。 */
@@ -111,6 +130,7 @@
       container.append(element('p', record.notice || '原始材料未完整归档，仅展示可核实的记录。', 'workshop-muted'));
     }
     if (!content) return;
+    appendTechnicalRoutes(container, record);
     const full = element('div');
     if (typeof text === 'string') full.append(element('h4', '送审内容'), element('p', text, 'history-text'));
     for (const item of Array.isArray(content.items) ? content.items : []) {

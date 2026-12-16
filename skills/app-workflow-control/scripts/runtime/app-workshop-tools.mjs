@@ -176,11 +176,10 @@ export const appWorkshopResources = [
 ];
 
 /** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
-export async function readAppWorkshopResource(uri, { codexPreview = false, sharedCardClient = codexPreview, orcaNative = false } = {}) {
+export async function readAppWorkshopResource(uri, { codexPreview = false, sharedCardClient = codexPreview } = {}) {
   const result = await readWorkshopView(uri);
   const [content] = result.contents;
-  if (orcaNative) content.text = content.text.replace('</head>', '<script>window.workshopOrcaNative = true;</script></head>');
-  // 图解和版式属于所有审阅视图，独立打开、Orca 与 Codex 均不依赖聊天续作能力。
+  // 图解和版式属于所有审阅视图，独立打开与 Codex 卡内打开均不依赖聊天续作能力。
   const { style, script } = workshopReviewPresentation({ dashboard: uri === PROJECT_WORKSHOP_UI.resourceUri });
   content.text = content.text.replace('</head>', () => `<style>${style}</style><script>${script}</script></head>`);
   if (sharedCardClient) {
@@ -218,12 +217,8 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
     const entityReview = await readFile(new URL('../../assets/workshop-entity-review.html', import.meta.url), 'utf8');
     content.text = content.text.replace(entityMarker, () => entityReview);
   }
-  if ((codexPreview || orcaNative) && uri === PROJECT_WORKSHOP_UI.resourceUri) {
-    // 本机总览与 Codex 共用沙箱和草稿管理，回环地址只允许在本机通道的父卡内解析。
-    const assets = ['workshop-inline-review.js', ...(orcaNative ? ['workshop-orca-review.js'] : [])];
-    // 保持挂载脚本顺序，避免本机适配器初始化时找不到共用导航。
-    const navigation = (await Promise.all(assets.map((asset) =>
-      readFile(new URL(`../../assets/${asset}`, import.meta.url), 'utf8')))).join('\n;\n');
+  if (codexPreview && uri === PROJECT_WORKSHOP_UI.resourceUri) {
+    const navigation = await readFile(new URL('../../assets/workshop-inline-review.js', import.meta.url), 'utf8');
     content.text = content.text.replace('</head>', () => `<script>${navigation}</script></head>`);
   }
   return result;
@@ -255,11 +250,15 @@ async function readWorkshopView(uri) {
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if ([STAGE1_CONCEPT_REVIEW_UI.resourceUri, STAGE2_REVIEW_UI.resourceUri, STAGE3_REVIEW_UI.resourceUri].includes(uri)) {
-    const text = await readFile(new URL('../../assets/stage1-concept-review.html', import.meta.url), 'utf8');
+    const shell = await readFile(new URL('../../assets/stage1-concept-review.html', import.meta.url), 'utf8');
+    // 只有技术方案卡需要路线控件，前两阶段复用正文与提交机制，不携带路线脚本。
+    const routes = uri === STAGE3_REVIEW_UI.resourceUri
+      ? await readFile(new URL('../../assets/stage3-technical-routes.html', import.meta.url), 'utf8') : '';
+    const text = shell.replace('<!-- STAGE3_TECHNICAL_ROUTES -->', () => routes);
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === STAGE5_REVIEW_UI.resourceUri) {
-    // 独立卡与侧栏重放共用自包含页面，避免在宿主内联网请求本地脚本及工程图片。
+    // 独立卡与工坊内嵌卡共用自包含页面，避免在宿主内联网请求本地脚本及工程图片。
     const [card, styles, comparison] = await Promise.all([
       readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8'),
       readFile(new URL('../../assets/stage5-comparison.css', import.meta.url), 'utf8'),
@@ -274,7 +273,7 @@ async function readWorkshopView(uri) {
       readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8'),
       readFile(new URL('../../assets/v4-model-viewer.bundle.js', import.meta.url), 'utf8'),
     ]);
-    // 独立窗口需要离线查看器。侧栏已在总览装载同一份库，挂载时按标记跳过重复执行。
+    // 独立窗口需要离线查看器。工坊总览已装载同一份库，挂载时按标记跳过重复执行。
     const text = card.replace('</head>', () => '<script data-workshop-model-viewer>'
       + viewer.replace(/<\/script/gi, '<\\/script') + '</script></head>');
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };

@@ -145,6 +145,7 @@ function sourceSummary(current, entry) {
     const { record } = verifySource(current, entry.source);
     const title = current.work.objective || '当前卡片';
     const feedback = record.feedback || (record.decision === 'REJECTED' ? record.userText : '');
+    if (record.decision === 'ROUTES_SELECTED') return `《${title}》的技术路线已选择。请按选择同步技术方案，在原卡复审。`;
     if (record.decision === 'REJECTED') {
       return [`审阅《${title}》需要修改。`, feedback && `用户意见「${feedback}」`, '请完成修改并重新送审。'].filter(Boolean).join('\n');
     }
@@ -178,6 +179,16 @@ function continuationAction(entry, work, record) {
   if (advanceFoundation && work.globalState === 'COMPLETE') return foundationContinuation(work);
   if (entry.source) {
     const [, , kind] = entry.node.split('/');
+    if (kind === 'technical-plan' && record?.selectionDetails?.technicalRoutes) {
+      if (record.decision === 'ROUTES_SELECTED') {
+        return '核对 source 的 selectionDetails.technicalRoutes 和 routeSyncRequired，分析自定义实现，仅更新受影响目标的模块规划、资源制作方式、运行依赖、接口、验证方法和验收条件。'
+          + '在技术路线定义中登记 applied 对应实现，保留其他选择。用 refresh_app_workshop 和 stage3_review 在原卡复审，不再通过聊天逐项询问，复审通过前不得推进。';
+      }
+      if (entry.intent === 'advance') {
+        return '以 source 实际确认的 selectionDetails.technicalRoutes 与 targetRef 为准。核对最新技术方案摘要后沿用本次决定冻结阶段 3，按门禁进入阶段 4，不得再改已批文件、重问路线或重复送审。';
+      }
+      return '保留 source 中的技术路线选择，按普通修改意见及实体删除计划修订正文。若有 routeSyncRequired，一并改写全部影响章节并登记 applied。用 refresh_app_workshop 在原技术方案卡复审。';
+    }
     if (kind === 'content-plan') {
       if (entry.intent === 'advance' && record?.selectedId === 'approve') return '本批范围已确认。按制作依赖分别在 module-plan 中确认各模块增量，避免重复送审共同范围。';
       if (entry.intent === 'advance' && ['defer', 'cancel'].includes(record?.selectedId)) {

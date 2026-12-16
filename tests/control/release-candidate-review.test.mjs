@@ -59,7 +59,7 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   assert.deepEqual(claim.payload, { platformId, requestId: sdk.requestId });
   const priorReview = { workItemPath, requestId, claimId: claim.claimId };
   const showPreparationResult = async () => attachWorkshopContinuationReceipt(repo, 'show_app_workshop', context, priorReview,
-    { _meta: { ui: { resourceUri: 'ui://app-workshop/v3/project-workshop.html' } }, structuredContent: await call('show_app_workshop') });
+    { _meta: { ui: { resourceUri: 'ui://app-workshop/v4/project-workshop.html' } }, structuredContent: await call('show_app_workshop') });
   await assert.rejects(showPreparationResult, /先回填/u);
   await call('record_platform_release_action', { platformId, requestId: sdk.requestId, status: 'completed',
     sdks: state.sdks.map(({ id, required }) => ({ id, enabled: Boolean(required), evidencePath: 'sdk.txt' })) });

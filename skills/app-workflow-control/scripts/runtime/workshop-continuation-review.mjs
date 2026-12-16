@@ -35,12 +35,12 @@ function projectRow({ repo, workItemPath, work }, node) {
 }
 
 /** 新稿会替换旧槽，历史仅作撤销检查，不能单独用作决定或新稿的凭据。 */
-function originalRejected({ repo, workItemPath }, record) {
+function originalRevisionSource({ repo, workItemPath }, record) {
   const revision = historyDigest(record.generation);
   const rows = historyRows(historyScope(repo, workItemPath));
   const old = rows.find((item) => item.revision === revision && item.kind === (record.kind ?? 'concept')
     && item.batchId === record.reviewId);
-  return old?.status === 'REJECTED' && !old.current
+  return old?.status === record.decision && !old.current
     && !rows.slice(0, rows.indexOf(old)).some((item) => item.family === old.family && item.decision !== 'PENDING');
 }
 
@@ -54,10 +54,13 @@ export function isDesignRevision(entry, node, work) {
 export function assertContinuationDecision(current, entry, record, receipt) {
   const { work, repo } = current;
   const revise = entry.intent === 'revise' && receipt;
+  // 同步路线与普通返修都只能回到同一张卡。前者不能作为推进决定，其他阶段也不能伪造此状态。
+  const routeSync = record?.decision === 'ROUTES_SELECTED' && record.stage === 3 && record.kind === 'technical-plan'
+    && record.routeSyncRequired?.length && record.selectionDetails?.technicalRoutes?.length;
   /** 返修时区分新稿不符与原决定失效，避免误以为需要重发通知。 */
   const invalid = () => new WorkflowError(revise ? '返修审阅卡须为原批次的有效新版本' : '交接依据已失效，请核对当前审阅卡');
   if (record?.schemaVersion !== '1.0' || record.workItemId !== work.workItemId || !['revise', 'advance'].includes(entry.intent)
-    || record.decision !== (entry.intent === 'revise' ? 'REJECTED' : 'APPROVED')
+    || (entry.intent === 'revise' ? record.decision !== 'REJECTED' && !routeSync : record.decision !== 'APPROVED')
     || work.invalidatedRefs?.some((ref) => ref.path === entry.source.path)) throw invalid();
   if (revise && isDesignRevision(entry, receipt.node, work)) {
     // 原 V4 槽已随返修归档。必须同时验证退回依据和本工作项的新待审卡，不能跨轮次借用旧反馈。
@@ -79,7 +82,7 @@ export function assertContinuationDecision(current, entry, record, receipt) {
       || entry.node !== [row.phaseId, row.visualStage ?? '', row.kind].join('/')) throw invalid();
     if (revise) {
       if (receipt.reviewId !== row.reviewId || receipt.reviewVersion !== row.reviewVersion || row.decision !== 'PENDING'
-        || row.manifestRef.sha256 === record.manifestRef.sha256 || !originalRejected(current, record)) throw invalid();
+        || row.manifestRef.sha256 === record.manifestRef.sha256 || !originalRevisionSource(current, record)) throw invalid();
     } else if (row.reviewVersion !== record.generation || !matches(row.decisionRef, entry.source)) throw invalid();
     return;
   }
@@ -95,7 +98,7 @@ export function assertContinuationDecision(current, entry, record, receipt) {
   const row = projectRow(current, entry.node);
   if (!row || row.phaseId !== STAGES[record.stage - 1] || row.kind !== record.kind) throw invalid();
   if (revise) {
-    if (row.pendingSource?.generation !== receipt.reviewVersion || !originalRejected(current, record)) throw invalid();
+    if (row.pendingSource?.generation !== receipt.reviewVersion || !originalRevisionSource(current, record)) throw invalid();
   } else if (!matches(row.reviewRef, entry.source)) throw invalid();
 }
 

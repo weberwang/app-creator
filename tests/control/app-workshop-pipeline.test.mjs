@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdtemp, readFile, readdir, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 import { appWorkshopTools, callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { bindImplementation, createFixture, frozenReview, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
@@ -18,8 +15,7 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
-
-const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
+import { MCP, withWorkshopMcp } from './workshop-mcp-fixture.mjs';
 
 let resetPreviewDirectory;
 const originalResetPreviewDirectory = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
@@ -44,31 +40,6 @@ function preview(repo, stageId, workItemPath) {
 /** 在隔离工程中通过插件的真实工具入口预览与提交。 */
 function resetTool(repo, operation, args) {
   return callAppWorkshopTool(`${operation}_app_workshop_reset`, { projectPath: repo, ...args });
-}
-
-/** 先取得真实总览会话，再发出依赖该会话身份的卡内调用。 */
-async function withWorkshopMcp(repo, run) {
-  const child = spawn(process.execPath, [MCP], { cwd: repo, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
-    env: { ...process.env, WORKSHOP_REVIEW_TABS_DIR: process.env.WORKSHOP_REVIEW_TABS_DIR ?? join(repo, 'tabs') } });
-  const exited = once(child, 'exit');
-  const reader = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  let id = 0;
-  /** 串行匹配真实 MCP 响应，保持卡内调用顺序。 */
-  async function request(method, params) {
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params })}\n`);
-    const { value } = await reader.next();
-    const packet = JSON.parse(value);
-    assert.equal(packet.id, id);
-    assert.ifError(packet.error);
-    return packet.result;
-  }
-  try {
-    await request('initialize', { protocolVersion: '2025-11-25' });
-    await run((name, args) => request('tools/call', { name, arguments: args }));
-  } finally {
-    child.stdin.end();
-    assert.equal((await exited)[0], 0);
-  }
 }
 
 test('阶段 5 概览隔离不同项目并包含同项目其他技术栈', async (t) => {
@@ -907,7 +878,7 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
     { id: 8, method: 'tools/call', params: show(second.repo, '../outside.json') },
     { id: 9, method: 'tools/call', params: show(join(second.repo, 'missing')) },
     { id: 10, method: 'tools/call', params: show('relative-project') },
-    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v3/project-workshop.html' } },
+    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/project-workshop.html' } },
     { id: 12, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { stageId: 'scene-production' } } },
   ];
   // 服务进程启动目录属于第一个项目，入口显式传入第二个项目以检查项目隔离。
@@ -944,8 +915,8 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   assert.ok(!tools.some(({ name }) => ['open_workshop_editor', 'read_workshop_editor_handoff'].includes(name)));
   assert.equal(entry.title, '应用创作工坊');
   assert.ok(entry.inputSchema.properties.review.enum.includes('stage5_review'));
-  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v3/project-workshop.html');
-  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v3/project-workshop.html');
+  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v4/project-workshop.html');
+  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v4/project-workshop.html');
   assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
   assert.match(replies.get(3).structuredContent.editorSession, /^[a-f0-9]{64}$/);
   assert.deepEqual(replies.get(4).structuredContent.workItems.map(({ id }) => id), ['second-project']);

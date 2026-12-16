@@ -84,13 +84,13 @@
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
-| C01 | 判 | [新需求涉及技术选型](../skills/app-creator-workflow/references/professional-conventions.md#solution-selection) | 按技术方案选型顺序先查用户指定与既有实现，仅对剩余缺口依次评估官方、成熟社区、自研。 | 核实版本、许可、维护、安全、性能和接入成本 |
+| C01 | 判 | [新需求涉及技术选型](../skills/app-creator-workflow/references/professional-conventions.md#solution-selection) | 按技术方案选型顺序先查用户指定与既有实现，仅对剩余缺口依次评估官方、成熟社区、自研。多条可行路线尚待决定时，在技术方案卡的「技术路线」页选择。 | 核实版本、许可、维护、安全、性能和接入成本 |
 | C02 | 判 | [多个对象出现相似功能](../skills/app-creator-workflow/references/professional-conventions.md#shared-module-extraction) | 按公共模块抽取条件核实多个已确认调用方稳定复用或运行必需的职责，优先由现有模块承接。 | 共享逻辑不代表共享状态 |
 | C03 | 判 | [确定模块边界](../skills/app-creator-workflow/references/professional-conventions.md#module-responsibility-boundary) | 按模块边界与职责归属逐项确定职责和非目标、输入输出、状态权威、依赖方向、生命周期、失败恢复和可观察验收。 | 不能只按文件夹或画面划分 |
 | C04 | 判 | [两个实例有差异](../skills/app-creator-workflow/references/readable-functional-prototype.md#instance-variation) | 按实例差异判定区分稳定机制、配置或业务数据、独立制作源。分别识别制作期复用、运行时切换、用户自由组合。 | 仅开放组合时核对合法组合和组合操作 |
 | C05 | 判 | [存在网络同步或多人会话](../skills/app-architecture/references/game-multiplayer.md#session-state-authority) | 按会话状态权威逐类确定写入权、客户端可预测范围、冲突裁决、断线恢复和验证环境。 | 不能把本地展示当作多人权威 |
 | C06 | 判 | [同一批有多模块依赖](../skills/app-creator-workflow/references/system-module-coverage.md#module-disposition) | 按模块实施状态区分 implement、reuse、defer、exclude、pending。本批需求关联的全部模块及其各级前置均须活跃。 | 复用也要验证当前适用性 |
-| C07 | 审 | [游戏确认技术方案](../skills/app-creator-workflow/references/game-architecture.md#architecture-approval) | 按技术方案确认与版本冻结绑定实际产品决定、方案文件与本栈模板版本和摘要，明确入口、显示宿主、数据权威与跨模块接口。 | 全局宿主或权威归属改变时回本阶段 |
+| C07 | 审 | [游戏确认技术方案](../skills/app-creator-workflow/references/game-architecture.md#architecture-approval) | 按技术方案确认与版本冻结绑定实际产品决定、技术路线、方案文件与本栈模板版本和摘要，明确入口、显示宿主、数据权威与跨模块接口。受影响章节在原卡复审通过后方可冻结。 | 全局宿主或权威归属改变时回本阶段 |
 | C08 | 判 | [涉及性能目标](../skills/app-domain-toolkit/references/performance-optimization.md#performance-budget-decision) | 按性能目标与停止条件选定平台、关键路径、负载和预算来源。没有预算先测基线，保留待定指标。 | 相对改善不能证明达标，缺少目标环境时注明未验证 |
 
 <a id="rules-d"></a>

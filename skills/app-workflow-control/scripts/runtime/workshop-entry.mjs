@@ -27,16 +27,15 @@ export function workshopCatalog(tools) {
   properties.review = { type: 'string', enum: routes.map(({ name }) => name.slice(5)),
     description: '省略时查看总览。送审时选择用途，并在同一层填写对应材料。' };
   const description = routes.map(({ name, inputSchema }) =>
-    name.slice(5) + '（' + (inputSchema.required || []).filter((key) => key !== 'orcaSessionId').join('、') + '）').join('，');
+    name.slice(5) + '（' + (inputSchema.required || []).join('、') + '）').join('，');
   // 刷新工具不绑定 UI 资源，避免宿主仅凭工具声明再挂载一个空工坊。
   const refresh = { name: 'refresh_app_workshop', title: '刷新原工坊',
     description: '已有工坊时，审阅改稿或下一节点准备好后主动调用一次，带 review 和最新材料刷新原卡并送审。参数同 show_app_workshop，不接受 reopen，不打开新卡。',
     annotations: { readOnlyHint: false, destructiveHint: false },
-    inputSchema: { type: 'object', additionalProperties: false, properties,
-      required: properties.orcaSessionId ? ['orcaSessionId'] : [] } };
+    inputSchema: { type: 'object', additionalProperties: false, properties, required: [] } };
   const entry = { ...main, title: '应用创作工坊', annotations: { readOnlyHint: false, destructiveHint: false },
     description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。阶段 5 在 V1、V2.1 新设计稿整批确认和 V4 调用 stage5_review，V2.1 使用 master 返回的 reviewManifestRef.path 作为 manifestPath，production_ 系列仅在用户要求时编辑生产材料。送审选择 review，参数按用途独立校验。' + description
-      + '。v1_entity 传 planPath 和 reviewPath 或单独传 linkToken。' + (properties.orcaSessionId?.description ?? ''),
+      + '。v1_entity 传 planPath 和 reviewPath 或单独传 linkToken。',
     inputSchema: { ...refresh.inputSchema, properties: { ...properties,
       reopen: { type: 'boolean', description: '仅当用户明确要求再次打开时传 true。' } } } };
   return [refresh, ...tools.filter((tool) => !routes.includes(tool)).map((tool) => tool === main ? entry : tool)];

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
@@ -245,6 +246,7 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     if (card?.basis?.globalDataDraftRef) checkRef(repo, card.basis.globalDataDraftRef, '阶段 3 已审阅的全局数据实体草案');
     // 复验全套阶段时沿用本轮已确认的 GDD 清单，不重复读取产品定义。
     const text = architecture.content.toString('utf8');
+    assertTechnicalRouteApproval(repo, card, text);
     return inventory ? gameContentPlan(text, inventory) : reviewGameContentPlan(repo, work, text);
   }
 }

@@ -1,0 +1,22 @@
+{
+  "technicalRoutes": [{
+    "id": "report-export",
+    "title": "报表导出",
+    "description": "确定在哪里生成下载文件",
+    "recommendedId": "local",
+    "recommendationReason": "现有终端能处理首版数据量，现场断网时仍可导出",
+    "affectedSections": ["模块规划", "验证方法"],
+    "options": [
+      {
+        "id": "local", "title": "端内生成", "description": "在终端分批读取并写出记录",
+        "advantages": ["支持离线"], "disadvantages": ["受终端内存限制"],
+        "impact": {"production": "复用本地读写", "performance": "需限制内存峰值", "maintenance": "覆盖各端文件权限", "experience": "无需等待联网"}
+      },
+      {
+        "id": "remote", "title": "服务端生成", "description": "提交任务后按任务号下载结果",
+        "advantages": ["适合大批量"], "disadvantages": ["依赖网络"],
+        "impact": {"production": "增加任务队列", "performance": "减少终端计算", "maintenance": "维护重试和文件清理", "experience": "断网时需等待恢复"}
+      }
+    ]
+  }]
+}

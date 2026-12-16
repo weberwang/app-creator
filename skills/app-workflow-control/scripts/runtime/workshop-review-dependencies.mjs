@@ -24,7 +24,7 @@ export function reviewNodes(repo, path, work, scope) {
 /** 不可核验的决定不能通过级联绕过材料校验。已冻结的有效决定可通过返工重新审阅。 */
 export function resetRestriction(work, row) {
   if (releaseResetBlocked(work)) return '已经进入实际发布，保留发布记录，不能回滚。';
-  if (!['APPROVED', 'REJECTED'].includes(row.decision)) return row.resetReason || row.reason || '当前没有可重置的决定。';
+  if (!['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(row.decision)) return row.resetReason || row.reason || '当前没有可重置的决定。';
   if (row.sourceChanged) return row.reason || '材料已变化，请重新审阅。';
   if (row.visualStage && (work.visual || work.moduleStage) && VISUAL_STAGES.indexOf(row.visualStage) > VISUAL_STAGES.indexOf(work.visual?.stage ?? work.moduleStage)) {
     return '请先完成当前视觉阶段。';

@@ -10,6 +10,7 @@ import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { PRD_FINAL_REVIEW, productFinalSections, productReviewSource } from './product-spec-review.mjs';
 import { assertGameProjectReady } from './game-project.mjs';
+import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
 
 /** 读取并核验正式决定或文档的原始字节。 */
 function checkedFile(repo, ref) {
@@ -103,6 +104,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
       cache.set('monetization', choice.selectedId);
     }
     if (number === 3) {
+      assertTechnicalRouteApproval(repo, record, text);
       const prd = currentProductReview(work, STAGES[1])?.projectReviewRef;
       if (!prd || record.basis?.prdDecisionRef?.path !== prd.path || record.basis?.prdDecisionRef?.sha256 !== prd.sha256
         || !inspectStage(repo, work, 2, cache)) return false;

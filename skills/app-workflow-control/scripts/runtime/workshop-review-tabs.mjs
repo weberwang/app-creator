@@ -139,7 +139,12 @@ export async function attachWorkshopReviewTabs(value, context) {
   if (value.kind === 'asset-review') return { ...value, tabReview: { token: value.token, edits: [], transient: true } };
   // 草图编号与历史入口均为展示信息，断线恢复时可能不携带，不能改变原稿绑定。
   const { token, sketchLabels, historyId, ...snapshot } = value;
-  const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
+  // 技术路线选择会实时更新预览，稳定的轮次已绑定所有源文件，切换方案不应重置同卡的章节或实体草稿。
+  const identity = value.reviewKind === 'technical-plan' && value.technicalRoutes?.length
+    ? { projectPath: value.projectPath, workItemPath: value.workItemPath, reviewVersion: value.reviewVersion,
+      reviewRef: value.reviewRef, technicalRoutesRef: value.technicalRoutesRef, globalDataDraftRef: value.globalDataDraftRef }
+    : snapshot;
+  const scope = createHash('sha256').update(JSON.stringify([context, identity])).digest('hex');
   const root = storageRoot();
   const path = `bindings/${token}.json`;
   pruneWorkshopReviewTokens(root, path);

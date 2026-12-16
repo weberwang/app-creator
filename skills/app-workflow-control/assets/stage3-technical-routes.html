@@ -1,0 +1,354 @@
+<style>
+  #technical-route-panel { min-width: 0; overflow-wrap: anywhere; }
+  #technical-route-panel .actions { align-items: center; justify-content: space-between; }
+  #technical-route-panel fieldset { min-width: 0; padding: 12px; border: 1px solid var(--review-edge); border-radius: 10px; }
+  #technical-route-panel legend { font-weight: 650; max-width: 100%; padding-inline: 4px; }
+  #technical-route-panel p { margin: 4px 0 10px; }
+  #technical-route-panel .route-hint { font-size: .9rem; color: var(--review-muted); }
+  #technical-route-panel .route-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 10px; }
+  #technical-route-panel .route-option {
+    display: grid; min-width: 0; align-content: start; gap: 7px; padding: 12px; margin: 0;
+    border: 1px solid var(--review-edge); border-radius: 9px; font-weight: 400; white-space: pre-wrap;
+  }
+  #technical-route-panel .route-option:has(:checked) {
+    border-color: var(--review-accent); background: color-mix(in srgb, Highlight 6%, Canvas);
+  }
+  #technical-route-panel .route-option:has(:enabled) { cursor: pointer; }
+  #technical-route-panel .route-heading { display: flex; gap: 8px; align-items: baseline; }
+  #technical-route-panel input { margin: 0; flex: none; accent-color: var(--review-accent); }
+  #technical-route-panel .route-tag { color: var(--review-accent); font-size: .85rem; white-space: nowrap; font-weight: 600; }
+  #technical-route-panel .route-impacts {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding-top: 8px;
+    border-top: 1px solid var(--review-edge); font-size: .9rem;
+  }
+  #technical-route-panel .route-impacts small { font-size: inherit; color: var(--review-muted); }
+  #technical-route-panel fieldset > label { margin-top: 10px; }
+  #technical-route-panel textarea { border: 1px solid var(--review-edge); border-radius: 8px; margin-top: 4px; font-weight: 400; min-height: 4em; }
+  #technical-route-count { font-weight: 600; }
+  #technical-route-progress { margin-top: 8px; }
+  #technical-route-navigation { margin-bottom: 12px; }
+  #technical-route-preview { color: var(--review-muted); margin: 0 0 12px; overflow-wrap: anywhere; }
+  #technical-route-goals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 420px) {
+    #technical-route-panel fieldset, #technical-route-panel .route-option { padding: 8px; }
+    #technical-route-panel textarea { font-size: 1rem; }
+  }
+</style>
+<nav id="technical-route-navigation" aria-label="技术方案审阅" hidden></nav>
+<p id="technical-route-preview" role="status" hidden></p>
+<section id="technical-route-panel" role="tabpanel" aria-labelledby="technical-route-navigation-0" hidden>
+  <div class="actions">
+    <span id="technical-route-count" role="status"></span>
+    <button type="button" id="technical-route-recommend">全部采用推荐方案</button>
+  </div>
+  <p class="route-hint" id="technical-route-progress" role="status"></p>
+  <p class="route-hint" id="technical-route-hint"></p>
+  <div id="technical-route-goals"></div>
+</section>
+<script>
+  'use strict';
+
+  /** 拒绝截断或互相矛盾的回放，避免把缺失的草稿误显示成用户同意推荐。 */
+  function validStage3RouteSnapshot(value) {
+    const routes = value.technicalRoutes;
+    const choices = value.selectionDetails?.technicalRoutes;
+    /** 失败时不回填推荐项，防止缺字段的重放覆盖卡片上可用的草稿。 */
+    const text = (item) => typeof item === 'string' && Boolean(item.trim());
+    if (!Array.isArray(routes) || !routes.length || !Array.isArray(choices) || choices.length !== routes.length
+      || !Number.isSafeInteger(value.routeDraftVersion) || value.routeDraftVersion < 0
+      || !Array.isArray(value.routeSyncRequired) || !Array.isArray(value.retainedRouteIds) || !Array.isArray(value.reconfirmRouteIds)
+      || !text(value.technicalRoutesRef?.path) || !/^[a-f0-9]{64}$/.test(value.technicalRoutesRef?.sha256 ?? '')
+      || value.routePreviewRef?.path !== value.reviewRef.path || !/^[a-f0-9]{64}$/.test(value.routePreviewRef?.sha256 ?? '')) return false;
+    const ids = new Set();
+    return routes.every((goal) => {
+      if (!text(goal?.id) || ids.has(goal.id) || !text(goal.title) || !text(goal.description)
+        || !text(goal.recommendationReason) || !Array.isArray(goal.affectedSections) || !goal.affectedSections.every(text)
+        || !Array.isArray(goal.options) || goal.options.length < 2
+        || !goal.options.every((option) => text(option?.id) && option.id !== 'custom' && text(option.title) && text(option.description)
+          && ['production', 'performance', 'maintenance', 'experience'].every((key) => text(option.impact?.[key]))
+          && [option.advantages, option.disadvantages].every((items) => Array.isArray(items) && items.length && items.every(text)))) return false;
+      ids.add(goal.id);
+      const options = new Set(goal.options.map(({ id }) => id));
+      const selected = choices.find((choice) => choice?.targetId === goal.id);
+      return options.size === goal.options.length && options.has(goal.recommendedId) && selected
+        && (selected.note === undefined || text(selected.note))
+        && (selected.optionId === 'custom' ? typeof selected.customText === 'string' && (value.decision === 'PENDING' || text(selected.customText))
+          : options.has(selected.optionId) && selected.customText === undefined);
+    }) && [...value.routeSyncRequired, ...value.retainedRouteIds, ...value.reconfirmRouteIds].every((id) => ids.has(id));
+  }
+
+  /** 只在一张卡内部维护单选控件和未送达的输入，跨窗口恢复以服务端轮次为准。 */
+  function createStage3RouteReview({ callTool, updatePreview, sameRound, onChange, showNotice }) {
+    const list = document.getElementById('technical-route-navigation');
+    const panel = document.getElementById('technical-route-panel');
+    const plan = document.getElementById('plan-review-body');
+    const goals = document.getElementById('technical-route-goals');
+    const count = document.getElementById('technical-route-count');
+    const hint = document.getElementById('technical-route-hint');
+    const progress = document.getElementById('technical-route-progress');
+    const preview = document.getElementById('technical-route-preview');
+    const recommend = document.getElementById('technical-route-recommend');
+    const navigation = createWorkshopReviewTabs({ list, onSelect: switchTab });
+    let active = 'routes';
+    let session;
+    let disabled = false;
+
+    /** 标题、方案与用户输入一律作为纯文本插入，不将候选方案解释为可执行标记。 */
+    function node(tag, text, className) {
+      const element = document.createElement(tag);
+      if (text) element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    }
+
+    /** 每个目标共用一组原生单选名称，控件名称由顺序生成，避免目标 ID 干扰其它表单。 */
+    function optionCard(row, option, index) {
+      const label = node('label', '', 'route-option');
+      const heading = node('span', '', 'route-heading');
+      const radio = node('input');
+      radio.type = 'radio';
+      radio.name = 'technical-route-' + index;
+      radio.value = option.id;
+      radio.addEventListener('change', () => {
+        if (!radio.checked || radio.disabled) return;
+        row.selected = option.id;
+        changed();
+      });
+      row.radios.push(radio);
+      heading.append(radio, node('strong', option.title));
+      label.append(heading);
+      if (option.id === 'custom') return label;
+      if (row.goal.recommendedId === option.id) {
+        heading.append(node('span', '推荐', 'route-tag'));
+        label.append(node('span', '推荐理由　' + row.goal.recommendationReason, 'route-hint'));
+      }
+      label.append(node('span', '实现方式　' + option.description), node('span', '优点　' + option.advantages.join('；')),
+        node('span', '缺点　' + option.disadvantages.join('；')));
+      const impacts = node('span', '', 'route-impacts');
+      for (const [key, title] of [['production', '制作成本'], ['performance', '性能'], ['maintenance', '维护'], ['experience', '最终体验']]) {
+        impacts.append(node('small', title), node('span', option.impact[key]));
+      }
+      label.append(impacts);
+      return label;
+    }
+
+    /** 说明独立于正文的修改意见。失焦时补送最后一次输入，提交前还会等待写入完成。 */
+    function textField(title, value, placeholder) {
+      const label = node('label', title);
+      const input = node('textarea');
+      input.value = value ?? '';
+      input.placeholder = placeholder;
+      input.maxLength = 4000;
+      input.addEventListener('input', () => changed(true));
+      input.addEventListener('blur', () => void flush());
+      label.append(input);
+      return { label, input };
+    }
+
+    /** 仅初次载入与重新打开时创建控件，草稿回执不替换正在输入的节点。 */
+    function goalRow(goal, index) {
+      const choice = session.value.selectionDetails.technicalRoutes.find(({ targetId }) => targetId === goal.id);
+      const fieldset = node('fieldset');
+      const legend = node('legend', goal.title);
+      const retained = node('span', '　沿用已选方案', 'route-tag');
+      const sync = node('span', '　需同步后复审', 'route-tag');
+      const reconfirm = node('span', '　请复核变更', 'route-tag');
+      legend.append(retained, sync, reconfirm);
+      fieldset.append(legend, node('p', goal.description));
+      fieldset.append(node('p', '影响范围　' + (goal.affectedSections.join('、') || '仅记录方案取舍'), 'route-hint'));
+      const row = { fieldset, goal, retained, sync, reconfirm, radios: [], selected: choice.optionId,
+        custom: textField('自定义方案（必填）', choice.customText, '说明具体实现方式和需要考虑的约束'),
+        note: textField('补充意见（选填）', choice.note, '随路线选择保存，如选择依据或实施注意点') };
+      const options = node('div', '', 'route-options');
+      options.append(...goal.options.map((option) => optionCard(row, option, index)));
+      fieldset.append(options, optionCard(row, { id: 'custom', title: '自定义方案' }, index), row.custom.label, row.note.label);
+      return row;
+    }
+
+    /** 非自定义选项不提交切换前暂存的自定义文字；空说明与服务端使用相同规范。 */
+    function selections() {
+      return { technicalRoutes: session.rows.map(({ goal, selected, custom, note }) => ({
+        targetId: goal.id, optionId: selected,
+        ...(selected === 'custom' && { customText: custom.input.value.trim() }),
+        ...(note.input.value.trim() && { note: note.input.value.trim() }),
+      })) };
+    }
+
+    /** 后端可按定义顺序重新排列目标，仍逐一核对选项和用户文字。 */
+    function sameChoices(left, right) {
+      return left.technicalRoutes.length === right?.technicalRoutes?.length
+        && left.technicalRoutes.every((choice) => right.technicalRoutes.some((other) => other.targetId === choice.targetId
+          && other.optionId === choice.optionId && other.customText === choice.customText && other.note === choice.note));
+    }
+
+    /** 空白自定义可以暂存，不能计为一个已经选好的目标。 */
+    function complete(row) {
+      return row.selected !== 'custom' || Boolean(row.custom.input.value.trim());
+    }
+
+    /** 更新选中状态和计数，主体区域一直复用原技术方案和实体编辑器。 */
+    function render(locked) {
+      disabled = locked;
+      if (!session) {
+        plan.hidden = false;
+        plan.removeAttribute('role');
+        plan.removeAttribute('aria-labelledby');
+        preview.hidden = panel.hidden = list.hidden = true;
+        return;
+      }
+      const { rows, value, ready } = session;
+      const pending = value.decision === 'PENDING';
+      const selected = rows.filter(complete).length;
+      const total = value.technicalRoutes.length;
+      navigation.render([{ id: 'routes', label: '技术路线' }, { id: 'plan', label: '技术方案' }], active);
+      list.children[0].setAttribute('aria-controls', 'technical-route-panel');
+      list.children[1].setAttribute('aria-controls', 'plan-review-body');
+      plan.setAttribute('role', 'tabpanel');
+      plan.setAttribute('aria-labelledby', 'technical-route-navigation-1');
+      plan.hidden = active !== 'plan';
+      panel.hidden = !plan.hidden;
+      // 预览章节始终反映当前选择。涉及实质改动时提醒用户，既有业务正文仍要同步后复审。
+      preview.hidden = plan.hidden || !pending;
+      const affected = rows.filter(({ goal }) => value.routeSyncRequired.includes(goal.id)).map(({ goal }) => goal.title);
+      preview.textContent = affected.length
+        ? '当前正文仍是送审稿。确认选择后，将同步「' + affected.join('、') + '」涉及的章节，再在本卡复审。'
+        : '当前选择已显示在文末的「技术路线决定」预览中，确认审阅后才写入方案。';
+      recommend.disabled = disabled || !ready;
+      recommend.hidden = !pending;
+      count.textContent = ready ? '已选择 ' + selected + ' / ' + total : '正在读取技术路线';
+      hint.hidden = !ready || !pending;
+      hint.textContent = selected < total ? '请填写所选自定义方案，再确认审阅。'
+        : value.routeSyncRequired?.length
+          ? '确认后将按所选路线同步相关章节，再在本卡复审。'
+          : '路线和技术方案一起确认。需要退回修改时，请在「技术方案」中填写修改说明。';
+      for (const row of rows) {
+        const saved = value.selectionDetails.technicalRoutes.find(({ targetId }) => targetId === row.goal.id);
+        const matches = saved.optionId === row.selected && (row.selected !== 'custom' || saved.customText === row.custom.input.value.trim());
+        row.retained.hidden = !matches || !value.retainedRouteIds.includes(row.goal.id);
+        row.sync.hidden = !matches || !value.routeSyncRequired.includes(row.goal.id);
+        row.reconfirm.hidden = !pending || !row.sync.hidden || !value.reconfirmRouteIds.includes(row.goal.id);
+        for (const radio of row.radios) {
+          radio.checked = radio.value === row.selected;
+          radio.disabled = disabled || !ready;
+        }
+        row.custom.label.hidden = row.selected !== 'custom';
+        row.custom.input.required = row.selected === 'custom';
+        row.note.label.hidden = !pending && !row.note.input.value;
+        row.custom.input.disabled = row.note.input.disabled = disabled || !ready;
+      }
+    }
+
+    /** 切到正文前先完成这次选择的预览，不能展示旧路线对应的章节。 */
+    async function switchTab(id) {
+      const current = session;
+      if (!current?.ready || id === active || (id === 'plan' && !await flush()) || current !== session) return;
+      active = id;
+      render(disabled);
+    }
+
+    /** 同一令牌只允许一项在途写入，等待期间的多次输入合并为最新的整组选择。 */
+    async function save(current) {
+      while (session === current) {
+        const before = current.value;
+        const selectionDetails = selections();
+        if (sameChoices(before.selectionDetails, selectionDetails)) return;
+        progress.textContent = '正在保存路线草稿…';
+        const next = await callTool('save_stage3_route_draft', { token: before.token,
+          routeDraftVersion: before.routeDraftVersion, selectionDetails });
+        if (session !== current) return;
+        if (!sameRound(before, next) || next.routeDraftVersion <= before.routeDraftVersion
+          || !sameChoices(selectionDetails, next.selectionDetails)) throw new Error('路线草稿版本不符，请重新打开当前卡片。');
+        current.value = next;
+        updatePreview(next);
+        progress.textContent = '路线草稿已保存，等待确认。';
+      }
+    }
+
+    /** 所有调用点共享同一次保存结果，失败时保留本地修改并阻止交接或提交。 */
+    async function flush() {
+      const current = session;
+      if (!current?.ready || current.value.decision !== 'PENDING') return Boolean(current?.ready);
+      window.clearTimeout(current.timer);
+      // 空白或已经保存的文本失焦不占用写入队列，以免吞掉紧跟着的单选事件。
+      if (!current.flight && sameChoices(current.value.selectionDetails, selections())) return true;
+      if (!current.flight) {
+        current.flight = save(current).then(() => true).catch((error) => {
+          if (current === session) {
+            progress.textContent = '草稿尚未保存。请重试或重新打开卡片。';
+            showNotice(error.message, true);
+          }
+          return false;
+        }).finally(() => { current.flight = null; });
+      }
+      return await current.flight && session === current;
+    }
+
+    /** 单选立即保存，文本稍作合并以避免每个输入法事件都触发文件写入。 */
+    function changed(typing = false) {
+      if (!session?.ready || disabled) return;
+      render(disabled);
+      onChange();
+      window.clearTimeout(session.timer);
+      if (typing) {
+        progress.textContent = '路线草稿待保存…';
+        session.timer = window.setTimeout(() => void flush(), 200);
+      } else void flush();
+    }
+
+    /** 宿主可能重放原始工具响应。先核对当前轮次，确认后或失效的旧卡不再开放操作。 */
+    async function restore(current) {
+      try {
+        const before = current.value;
+        const next = await callTool('save_stage3_route_draft', { token: before.token });
+        if (current !== session) return;
+        if (!sameRound(before, next) || next.routeDraftVersion < before.routeDraftVersion) {
+          throw new Error('这轮技术方案已提交或已发生变化，请重新打开当前卡片。');
+        }
+        current.value = next;
+        current.ready = true;
+        current.rows = next.technicalRoutes.map(goalRow);
+        goals.replaceChildren(...current.rows.map(({ fieldset }) => fieldset));
+        progress.textContent = next.routeDraftVersion ? '已恢复路线草稿。'
+          : next.retainedRouteIds.length ? '已沿用上轮选择，请核对本轮变化。' : '推荐方案已预选，确认审阅后生效。';
+        updatePreview(next);
+      } catch (error) {
+        if (current === session) {
+          progress.textContent = '无法恢复本轮路线，请重新打开卡片。';
+          showNotice(error.message, true);
+        }
+      }
+    }
+
+    recommend.addEventListener('click', () => {
+      if (!session?.ready || disabled) return;
+      for (const row of session.rows) row.selected = row.goal.recommendedId;
+      changed();
+    });
+    window.addEventListener('pagehide', () => void flush());
+    return {
+      render, flush,
+      /** 切换到新稿时作废旧草稿的迟到响应；历史快照只读，不访问写入工具。 */
+      open(value) {
+        if (session) window.clearTimeout(session.timer);
+        if (!value.technicalRoutes?.length) { session = null; return; }
+        active = 'routes';
+        session = { value, ready: value.decision !== 'PENDING', rows: [] };
+        if (session.ready) session.rows = value.technicalRoutes.map(goalRow);
+        goals.replaceChildren(...session.rows.map(({ fieldset }) => fieldset));
+        progress.textContent = '';
+        if (!session.ready) void restore(session);
+      },
+      /** 自定义尚未填写完整时，即使存在正文反馈也不能提交半份选择。 */
+      incomplete() { return session && (!session.ready || !session.rows.every(complete)); },
+      /** 最终决定必须与最后收到的草稿和本地实际单选状态同时一致。 */
+      matches(value) {
+        return session && sameChoices(selections(), value.selectionDetails)
+          && session.value.routeDraftVersion === value.routeDraftVersion
+          && session.value.routePreviewRef.sha256 === value.routePreviewRef?.sha256
+          && session.value.technicalRoutesRef.path === value.technicalRoutesRef?.path
+          && session.value.technicalRoutesRef.sha256 === value.technicalRoutesRef?.sha256
+          && JSON.stringify(session.value.technicalRoutes) === JSON.stringify(value.technicalRoutes);
+      },
+    };
+  }
+</script>

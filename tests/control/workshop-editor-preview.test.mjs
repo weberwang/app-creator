@@ -258,7 +258,7 @@ test('阶段 4 展开历史时才请求已确认设计稿，分页不改变当�
 
 test('编辑器严格区分阶段和审阅的重置令牌', async () => {
   const projectPath = 'project';
-  const scope = workshopEditorScope('ui://app-workshop/v3/project-workshop.html', { project: { path: projectPath } });
+  const scope = workshopEditorScope('ui://app-workshop/v4/project-workshop.html', { project: { path: projectPath } });
   const session = { scope, revision: 0 };
   /** 用独立模拟令牌隔离浏览器会话层的授权逻辑。 */
   const dispatch = async (tool) => ({ structuredContent: tool.includes('preview') ? { token: tool } : { reset: true } });

@@ -38,7 +38,7 @@
       search.disabled = infer.disabled = true;
       status.textContent = '';
       try {
-        if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
+        if (!window.workshopCardClient) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const context = { action: 'stage4-style-source', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath, keywords: value };
         const text = `$app-creator-workshop:app-workflow-control 请按用户选择确定游戏画面风格。当前选择 ${JSON.stringify(context)}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });

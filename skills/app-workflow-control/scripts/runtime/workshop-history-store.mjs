@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 
-export const HISTORY_STATES = ['PENDING', 'APPROVED', 'REJECTED', 'NOT_REQUIRED', 'RESET', 'SUPERSEDED', 'STALE'];
+export const HISTORY_STATES = ['PENDING', 'ROUTES_SELECTED', 'APPROVED', 'REJECTED', 'NOT_REQUIRED', 'RESET', 'SUPERSEDED', 'STALE'];
 const HASH = /^[a-f0-9]{64}$/;
 const MEDIA = /^(?:image\/(?:png|jpeg|webp|gif)|audio\/(?:wav|mpeg)|video\/(?:webm|mp4)|model\/gltf-binary)$/;
 

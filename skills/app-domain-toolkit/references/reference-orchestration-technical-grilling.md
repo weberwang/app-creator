@@ -26,7 +26,7 @@ Grilling 只形成 `USER_DECISION` 澄清记录。将用户选择回写 Work Ite
 
 > 适用技术栈：cocos、phaser、threejs。
 
-2. 先通过代码、配置、现有文档和实际执行关闭事实；专业质量交给独立审核。只有仍存在会实质改变范围、优先级、体验、架构、风险、验收、依赖、视觉方向、成本或发布授权的用户决定时才进入 grilling。
+2. 先通过代码、配置、现有文档和实际执行关闭事实；专业质量交给独立审核。阶段 3 有多条可行技术路线时，直接在[技术方案卡](../../app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)中选择。其他用户决定只有在会实质改变范围、优先级、体验、架构、风险、验收、依赖、视觉方向、成本或发布授权时才进入 grilling。
 
 > 适用技术栈：cocos、phaser、threejs。
 

@@ -24,7 +24,7 @@ description: "把已确认的产品需求转成模块边界、数据流、依赖
 ## 共用操作步骤
 
 1. 按本次范围读取工程结构、版本、运行／构建入口与已有约定，依照[增量变化影响](../app-creator-workflow/references/professional-conventions.md#incremental-change-impact)追踪受影响依赖和确定重验范围；复用已有说明，只有需要图示才能清楚交接时再补图，不为局部任务重画全项目架构。
-   阶段 3 先按[方案取舍与依赖](references/task-details.md#方案取舍与依赖)逐个目标识别可行实现路径。有多条路径时，在对话中请用户逐项明确选择，写回技术方案后再送整卡确认。
+   阶段 3 按[方案取舍与依赖](references/task-details.md#方案取舍与依赖)生成候选，正文按推荐路线起草，直接送技术方案卡，在「技术路线」页选择并整卡确认。
 2. 按 [C03 模块边界与职责归属](../app-creator-workflow/references/professional-conventions.md#module-responsibility-boundary)沿需求路径逐项确定业务决定和权威状态的所有者，写明各模块的职责与非目标、公开接口、依赖方向和失败恢复责任。
    选取实际调用方和一条代表性正常／失败路径，逐步核对调用方必须了解的参数、不变量、顺序、错误与恢复。按 [C02 公共模块抽取条件](../app-creator-workflow/references/professional-conventions.md#shared-module-extraction)核实多个调用方的稳定复用需求或独立的运行职责，优先由合适的现有模块承接。分别记录共享规则、状态归属和验证入口。
    按 [C04 实例差异判定](../app-creator-workflow/references/readable-functional-prototype.md#instance-variation)识别可复用机制、正式配置／业务数据与独立制作源，明确实际加载、组件装配和状态写者。按已确认的操作范围区分制作期复用、运行时切换和用户自由组合，不按设计稿实例重复实现规则或预建通用框架。

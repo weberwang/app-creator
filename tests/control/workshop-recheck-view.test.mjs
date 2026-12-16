@@ -39,12 +39,12 @@ function element(tag) {
   };
 }
 
-/** 只模拟工具边界和子卡挂载，阶段、标签、返回确认与宿主分流都由实际脚本处理。 */
-async function mount({ reviews = [], recheckNotice, previous = [], entry, orca = false, respond } = {}) {
+/** 只模拟工具边界和子卡挂载，阶段、标签、返回确认与子卡挂载都由实际脚本处理。 */
+async function mount({ reviews = [], recheckNotice, previous = [], entry, respond } = {}) {
   const nodes = new Map(), calls = [], history = [], opened = [], draftIds = [];
   /** 每个控件在多次重绘中使用同一个节点。 */
   const get = (id) => nodes.get(id) ?? nodes.set(id, element(id)).get(id);
-  const window = { workshopOrcaNative: orca,
+  const window = {
     mountWorkshopHistory: () => ({ open: (...args) => history.push(args) }),
     mountWorkshopInlineReview: () => ({
       /** 跨刷新只核对草稿身份，不以旧会话 ID 恢复字段。 */
@@ -55,7 +55,6 @@ async function mount({ reviews = [], recheckNotice, previous = [], entry, orca =
     const source = await readFile(new URL(file, assets), 'utf8');
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
-  if (orca) runInContext(await readFile(new URL('workshop-orca-review.js', assets), 'utf8'), context);
   const snapshot = { editorSession: 'editor', current: { stageId }, focusReviewId: entry?.id,
     reviewEntries: entry ? [entry] : [], stages: [{ id: upstream, label: '立项' }, { id: stageId, label: '范围', status: 'stale' }] };
   /** 分阶段返回材料，所有写入或开卡意图都留下可断言的调用记录。 */
@@ -90,9 +89,9 @@ test('重新审阅保留历史入口，不自动打开旧会话，点击才以�
   assert.deepEqual(draftIds, [record.id]);
 });
 
-test('返回阶段先告知影响，可取消，Orca 确认后才透传校验值，等待期间不能重复打开', async () => {
+test('返回阶段先告知影响，可取消，确认后才透传校验值，等待期间不能重复打开', async () => {
   let finish;
-  const { summary, calls } = await mount({ orca: true, reviews: [{ ...record, recheck: { ...recheck, returnRequired: true } }],
+  const { summary, calls } = await mount({ reviews: [{ ...record, recheck: { ...recheck, returnRequired: true } }],
     respond: () => new Promise((resolve) => { finish = resolve; }) });
   summary.button('重新审阅').click();
   assert.match(summary.textContent, /返回本阶段.*下游阶段需依次重新确认.*历史审阅记录和文件都会保留/);
@@ -105,9 +104,9 @@ test('返回阶段先告知影响，可取消，Orca 确认后才透传校验值
   confirm.click();
   assert.equal(confirm.disabled, true);
   assert.equal(summary.button('取消').disabled, true);
-  assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_pending_review', projectPath: 'D:/项目',
+  assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_inline_review', projectPath: 'D:/项目', editorId: 'editor',
     workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
-  finish({ opened: true });
+  finish({ html: '原卡' });
   await settle();
   assert.equal(confirm.disabled, false);
 });

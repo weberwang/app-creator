@@ -135,7 +135,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
       'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 用已确认的构想和版本约束给一套原创推荐 GDD。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。',
-      'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，把用户选定的路线汇总为一套推荐技术方案。在「模块规划」后按 skills/app-workflow-control/references/game-content-plan.md 填写「内容扩展规划」，确认首批和扩展能力。后续编号在首批验收后确定。',
+      'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，形成一套推荐技术方案，已决定的路线直接沿用，未决路线在技术方案原卡选择。在「模块规划」后按 skills/app-workflow-control/references/game-content-plan.md 填写「内容扩展规划」，确认首批和扩展能力。后续编号在首批验收后确定。',
     }[work.stageId] : undefined;
   const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
@@ -224,7 +224,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(persistent ? [persistent] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
-        ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。多条可行路线须列出取舍及推荐理由，独立问题集中在一次多题选择中，由用户逐项选择、一次提交。草稿用「- 待选路线：目标及选项」标记未决项，全部选定并写回后再送审。'] : []),
+        ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 须按已选实现同步受影响章节并刷新原卡复审，只有 APPROVED 可冻结。'] : []),
       ...(projectDraft ? [projectDraft] : []),
       ...(foundationDraft ? [GAME_STYLE_RULE + foundationDraft] : []),
       ...(loadingStep ? [loadingStep] : []),

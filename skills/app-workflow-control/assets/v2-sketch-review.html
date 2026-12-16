@@ -385,7 +385,7 @@
       elements.notice.classList.toggle('error', false);
       render();
       try {
-        if (!window.workshopCardClient && !window.workshopOrcaNative) throw new Error('工坊交接组件不可用，请刷新后重试。');
+        if (!window.workshopCardClient) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const state = stateGroups().find((group) => group.id === selectedId)?.label || '';
         const context = { action: 'v2-online-reference', ...snapshot.researchContext, state };
         const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」查找当前状态所需的文字规则，只更新参考说明。草图布局只从冻结的 V1 模块方案推导，不得按参考图调整。核对版本后重新展示。请保留用户确认，等待审阅，不自动出稿。当前选择 ${JSON.stringify(context)}`;
@@ -410,19 +410,15 @@
       busy = true;
       render();
       try {
-        if (snapshot.decision === 'NOT_REQUIRED' && !window.workshopCardClient && !window.workshopOrcaNative) {
+        if (snapshot.decision === 'NOT_REQUIRED' && !window.workshopCardClient) {
           throw new Error('工坊交接组件不可用，请刷新后重试。');
         }
         const text = snapshot.decision === 'NOT_REQUIRED'
           ? `$app-creator-workshop:app-workflow-control 用户选择使用本地参考继续，请核对当前草图版本并执行出稿门禁。当前选择 ${JSON.stringify({ action: 'v2-use-local-reference', ...snapshot.researchContext })}`
-          : window.workshopOrcaNative
-            ? snapshot.decision === 'REJECTED'
-              ? `$app-creator-workshop:app-workflow-control 请读取 V2 草图审阅决定并继续处理。审阅记录 ${snapshot.decisionRef.path}`
-              : `$app-creator-workshop:app-workflow-control 请读取已登记的 V2 草图确认，按出稿门禁继续。当前确认 ${JSON.stringify(snapshot.continuation)}`
-            : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
-              || (snapshot.decision === 'REJECTED'
-                ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`
-                : `审阅《${snapshot.title || '当前卡片'}》已确认。请继续准备下一审阅。`);
+          : snapshot.workshopContinuation?.message || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
+            || (snapshot.decision === 'REJECTED'
+              ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`
+              : `审阅《${snapshot.title || '当前卡片'}》已确认。请继续准备下一审阅。`);
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '通知未送达。');
         handoffSent = true;

@@ -94,7 +94,7 @@ async function capture(ctx) {
   const data = await readAppWorkshopStage(repo, { stageId: item.stageId, workItemPath: item.path,
     ...(item.visualStage && { visualStage: item.visualStage }) });
   const parts = [item.title];
-  const decisions = { PENDING: '待审阅', APPROVED: '已确认', REJECTED: '修改意见已提交', NOT_REQUIRED: '无需审阅' };
+  const decisions = { PENDING: '待审阅', ROUTES_SELECTED: '已选路线，待同步', APPROVED: '已确认', REJECTED: '修改意见已提交', NOT_REQUIRED: '无需审阅' };
   for (const review of data.reviews.filter((row) => row.workItemPath === item.path)) {
     parts.push([review.title, decisions[review.decision], review.selectedId, review.summary, review.feedback].filter(Boolean).join('\n'));
   }

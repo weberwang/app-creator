@@ -326,18 +326,20 @@
     function renderStages() {
       elements.stages.replaceChildren();
       stageButtons.clear();
-      const totals = { '待审阅': 0, '待送审': 0, '待修改': 0, '受阻': 0 };
+      const totals = { '待审阅': 0, '待送审': 0, '待同步': 0, '待修改': 0, '受阻': 0 };
       for (const stage of currentData?.stages || []) {
         const entries = workshopStageEntries(currentData, stage.id);
         const pending = entries.filter((row) => workshopReviewState(row) === 'PENDING' && !['game_balance', 'local-reference'].includes(row.kind));
         const ready = pending.filter(({ openable }) => openable === true).length;
         const returned = entries.filter((row) => workshopReviewState(row) === 'REJECTED').length;
+        const syncing = entries.filter((row) => workshopReviewState(row) === 'ROUTES_SELECTED').length;
         totals['待审阅'] += ready;
         totals['待送审'] += pending.length - ready;
         totals['待修改'] += returned;
+        totals['待同步'] += syncing;
         if (stage.status === 'blocked') totals['受阻']++;
         const status = statusLabels[stage.status] || stage.statusLabel || '状态未登记';
-        const hint = ready ? `${ready} 项待审阅` : returned ? `${returned} 项待修改` : pending.length ? '待送审' : '';
+        const hint = ready ? `${ready} 项待审阅` : syncing ? '已选路线，待同步' : returned ? `${returned} 项待修改` : pending.length ? '待送审' : '';
         const caption = hint ? ['blocked', 'stale'].includes(stage.status) ? `${status} · ${hint}` : hint : status;
         const item = makeElement('li', `workshop-stage is-${stage.status || 'pending'}${ready ? ' has-pending' : ''}`);
         const button = makeElement('button', 'workshop-stage-button');
@@ -374,7 +376,7 @@
     function reviewStatus(review, compact = false) {
       if (review.kind === 'game_balance') return '辅助工具';
       if (review.kind === 'local-reference') return '选择参考';
-      const labels = { APPROVED: '已确认', REJECTED: compact ? '待修改' : '修改意见已提交',
+      const labels = { APPROVED: '已确认', ROUTES_SELECTED: '已选路线，待同步', REJECTED: compact ? '待修改' : '修改意见已提交',
         PENDING: !review.status && review.openable === false ? '待送审' : '待审阅',
         STALE: '需重新确认', BLOCKED: '受阻', NOT_REQUIRED: '无需审阅', RESET: '已重置', SUPERSEDED: '已有新版' };
       return labels[workshopReviewState(review)] || '状态未登记';
@@ -637,10 +639,6 @@
           && currentData.workItems?.find((row) => row.path === workItemPath && row.projectId === currentData.current?.projectId);
         inlineReview?.prepare?.(workshopReviewContext(stage, module, selectedVisualStage, overview, button), owner);
         let target = recheck ? { reviewId: review.id, recheckKey: recheck.key } : { reviewId: review.entryId || review.id };
-        if (window.workshopOrcaNative && window.openWorkshopOrcaReview) {
-          return await window.openWorkshopOrcaReview(callTool, { projectPath, workItemPath, ...target },
-            elements.previewStatus, () => version === previewVersion, inlineReview);
-        }
         if (!inlineReview) throw new Error('卡内审阅未就绪，请重新打开工坊。');
         const source = currentData.reviewEntries?.find((row) => row.id === target.reviewId)?.balanceSource;
         /** 重新读取本地项目，保留数值工作台的制作源路径。 */
@@ -874,12 +872,12 @@
     }
 
     /** 刷新时失效旧的预览请求，避免跨工作项显示过期输出。 */
-    async function refresh(workItemPath = fixedItem, afterReset = false, pendingId) {
+    async function refresh(workItemPath = fixedItem, afterReset = false) {
       if (inlineReview?.leave?.() === false) return;
       // 原卡返回、手动刷新和后台通知共用一次读取。重置回执必须保留原工作项的范围。
       const update = !afterReset && updates?.take();
       workItemPath = update?.workItemPath ?? workItemPath;
-      pendingId = update?.focusReviewId ?? pendingId;
+      const pendingId = update?.focusReviewId;
       if (!afterReset) closeReset();
       disposeImages();
       disposeImages = () => {};
@@ -985,9 +983,6 @@
         }
       });
     }
-    window.refreshWorkshopEditorPreview = (pendingId, stageChanged) => {
-      if (stageChanged) updates.notify({ stageChanged });
-      else void refresh(fixedItem, false, pendingId);
-    };
+    window.refreshWorkshopEditorPreview = () => { void refresh(); };
   }
 </script>

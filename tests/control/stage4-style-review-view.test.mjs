@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createCardClient } from './workshop-card-client-fixture.mjs';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
@@ -67,7 +68,8 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
   }
   await deliver({ id: requests.at(-1).id, result: host });
   return { getNode, requests, deliver, current: () => requests.at(-1),
-    enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
+    /** 模拟已挂载的 Codex 卡片交接组件。 */
+    enableCardClient() { context.window.workshopCardClient = createCardClient(); } };
 }
 
 /** 按本地图集顺序构造完整风格预设。 */
@@ -105,7 +107,7 @@ async function open(instance, state = sample()) {
 
 test('游戏风格方案前可搜索关键词或选择文档推理，搜索失败可重试', async () => {
   const instance = await panel();
-  instance.enableNativeHandoff();
+  instance.enableCardClient();
   const source = { reviewKind: 'global-style', styleSourceChoice: true, token: 'b'.repeat(32),
     projectPath: 'E:/projects/demo', workItemPath: '.work/items/foundation.json', decision: 'PENDING' };
   instance.getNode('style-source-search').textContent = '搜索参考';
@@ -240,7 +242,7 @@ test('Codex 审阅资源保留确认表单，项目总览提供卡内审阅入�
 
 test('用户主动补查才发送联网请求，失败后可以重试', async () => {
   const instance = await panel();
-  instance.enableNativeHandoff();
+  instance.enableCardClient();
   await open(instance);
   assert.equal(instance.getNode('research-online').textContent, '联网补充参考');
   instance.getNode('research-online').dispatch('click');
@@ -454,7 +456,7 @@ test('App 随机配色使用对应审阅入口，切换风格时保留通用配�
     column: index % 3, row: Math.floor(index / 3),
   }));
   const instance = await panel(view);
-  instance.enableNativeHandoff();
+  instance.enableCardClient();
   await open(instance, sample({ recommendedId: 'app-style-2', presentationLabel: '核心任务承载方式', presets }));
   instance.getNode('palette-grid').children[1].firstChild.firstChild.dispatch('change');
   instance.getNode('style-grid').children[5].firstChild.firstChild.dispatch('change');

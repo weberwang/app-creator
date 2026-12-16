@@ -100,13 +100,34 @@
 
 游戏项目在「模块规划」后紧接二级标题「内容扩展规划」，按[内容扩展表](game-content-plan.md#阶段-3-确认首批和扩展方式)列出负责模块、内容类别、首批内容编号、扩展方式和首批验收用例。后续内容先规划扩展方式，首批通过 V4 人工验收后再逐批确定交付编号。
 
-游戏和非游戏项目都先按[方案取舍与依赖](../../app-architecture/references/task-details.md#方案取舍与依赖)逐目标走查。游戏结合 GDD、试玩结果和固定模板，其他项目结合 PRD 和实际平台。对尚未选定且有多条可行路线的目标，在草稿中每项单列一行，例如 `- 待选路线：角色跑步动作（骨骼动画、视频抽帧、直接绘制多帧）`。在对话中比较实际差异、给出推荐和理由，逐项取得用户明确选择。可合并提问，部分答复只解决对应项。
+### 生成候选
 
-将已答复的条目替换为选定路线、用户决定依据及其对模块、资源、依赖和验收的影响。仍有「待选路线」时可以继续独立分析，不能送审或进入阶段 4。工具会检查待选标记，执行者负责核实选项覆盖和真实答复。全部明确后只送一份完整方案。审阅中改选或前提失效时重新核对受影响项，更新正文后再送审。
+按[方案取舍与依赖](../../app-architecture/references/task-details.md#方案取舍与依赖)走查代表路径和适用异常。游戏依据已确认的 GDD、试玩结果和固定模板，应用、设备 GUI、服务器依据已确认的 PRD 和实际平台。把模块职责、接口、共享状态归属、运行方式、适用的显示、风险预算及交接写入 UTF-8 技术方案。已明确且仍适用的用户决定直接写入正文。只有一条可行路线时写明依据。没有待选目标时省略候选文件及链接，卡片直接展示技术方案。
 
-1. 走查代表玩家路径和适用异常，把模块职责、接口、共享状态归属、运行与显示、风险预算及交接写入实际 UTF-8 技术方案。用 `show_app_workshop`（`review: "stage3_review"`） 送审，传入项目相对路径 `workItemPath` 和 `architecturePath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。卡片展示技术设计图或功能结构图、可展开的方案正文和当前固定架构模板版本。
-2. 用户点击「确认审阅」保存本轮决定后，插件自动通知当前对话。用相同参数调用 `read_stage3_review` 读取决定。收到修改意见后，更新方案和受影响的走查项，再次送审。游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案路径与摘要、关联审阅材料和本栈模板，依据变化时重新确认。
-3. 把工具返回的完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`。通过 `game-stage` 提交并核对确认记录，阶段 3 完成后进入基础工程。
+对尚需决定且至少有两条可行路线的目标，按推荐路线写正文，并将所有目标放进同一份 JSON 候选文件。在方案中单独写一行 `[技术路线](./technical-routes.json)`，路径相对技术方案且限项目内。可选的 `- 待选路线：report-export` 每个目标最多一行，必须对应文件中的目标 ID。候选文件与写入决定后的技术方案各不超过 64 KiB。工坊按当前方案与候选文件的版本和摘要核对送审材料。
+
+参照[完整候选文件示例](./technical-routes.json)生成项目自己的 `technicalRoutes` 数组，放在技术方案旁。示例中的「报表导出」会影响「模块规划」和「验证方法」两个章节。每个目标写 `id`、`title`、`description`、`recommendedId`、`recommendationReason`、`affectedSections` 和 `options`。每项方案写 `id`、`title`、`description`、`advantages`、`disadvantages` 和 `impact`，其中 `impact` 包含 `production`、`performance`、`maintenance` 和 `experience`。
+
+目标和选项的 `id` 保持稳定，同级唯一，以英文字母或数字开头，后续可用英文字母、数字、点、下划线和短横线。选项 ID `custom` 留给用户自定义。`recommendedId` 必须指向本目标的一个候选。每项写清实现、优缺点和四方面影响。`affectedSections` 列出改选会改变的实际 Markdown 章节标题，每个标题在正文中必须唯一且章节内容非空。仅影响选择依据、无需改正文时填 `[]`。按实际目标生成候选，勿把示例中的平台、选项或数量作为默认值。
+
+### 同卡选择与确认
+
+1. 候选完整后直接用 `show_app_workshop` 送审，已有卡用 `refresh_app_workshop`。传 `review: "stage3_review"`、项目绝对路径 `projectPath`、项目相对路径 `workItemPath` 和 `architecturePath`。不在聊天中另发选择题，不单独送审技术路线。定义缺失、选项无效或目标不完整时先修正材料。
+2. 卡片先展示「技术路线」，每个目标独立单选，默认预选推荐项，可逐项改选、全部采用推荐方案或填写自定义方案及补充说明。用户可切换到正文审阅章节、图件和实体，刷新或重开同一版可继续使用已保存的草稿。保存草稿不会批准方案，所有内容共用「确认审阅」。
+3. 收到自动续作通知，按工坊规则领取续作，用 `read_workshop` 传 `query: "read_stage3_review"` 和同一项目、工作项、方案路径。读取本轮 `decision` 及适用的 `selectionDetails.technicalRoutes`。每条选择包含 `targetId`、`optionId`，自定义另含 `customText`，补充说明用 `note`。改选和路线说明与普通修改意见分开处理。
+
+| 本轮决定 | 后续处理 |
+| --- | --- |
+| `PENDING` | 等待用户确认，不重复发卡，不冻结。 |
+| `ROUTES_SELECTED` | 路线选择已保存。根据 `routeSyncRequired` 中的目标分析改选或自定义方案，按下述要求更新技术方案并在原卡复审。此时不能推进。 |
+| `REJECTED` | 按普通修改意见和已确认的实体处理计划返修，保留有效路线选择，再送原卡。 |
+| `APPROVED` | 工坊按确认前的预览写入最终技术路线和选择依据。核对 `reviewRef`、`approval.targetRef` 与实际文件一致，后续阶段沿用本次选择。禁止事后改写已批准文件再替换摘要。 |
+
+复审时，逐项核对模块规划、资源制作方式、运行依赖、接口、验证方法和验收条件，更新所有受影响章节及关联图件和实体。候选文件中用目标的 `applied` 声明本版正文实际采用的实现，例如 `"applied": {"optionId":"remote"}`。首次省略时正文按推荐项起草。自定义写 `"applied": {"optionId":"custom","customText":"用户填写的原文"}`，补齐实际受影响的章节。`applied` 只说明正文采用的路线，不能代替用户确认。已生成的 `## 技术路线决定` 由工坊维护，须保留为唯一末章。刷新原卡，沿用仍有效的选择，仅重新确认受影响的目标及修订内容。
+
+整卡通过后，游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案、关联材料与固定模板。将完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`，通过 `game-stage` 提交。非游戏项目将本轮 `decisionRef` 连同 `projectPath`、`workItemPath` 交给 `advance_workshop_project_review`。核对阶段 3 已完成后进入阶段 4。
+
+### 设计图与全局实体
 
 游戏和非游戏项目涉及跨模块、客户端与服务端、异步调用或共享状态等需要解释的技术交接时，在技术方案中输出[设计图](#project-review-diagrams)。按实际要确认的问题选择架构图或时序图，标明实际参与方、调用方向、数据权威与适用失败恢复。技术方案原卡直接展示设计图，与正文一并确认。
 

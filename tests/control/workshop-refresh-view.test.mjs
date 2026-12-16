@@ -10,7 +10,7 @@ const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
 /** 只驱动正式视图的工具调用和事件，不使用真实计时器或启动面板服务。 */
-function mount(initial = {}, orca = false) {
+function mount(initial = {}) {
   const timers = new Map();
   const nodes = new Map();
   const reads = [], refreshes = [], receipts = [], opens = [];
@@ -32,7 +32,7 @@ function mount(initial = {}, orca = false) {
   /** 所有脚本共享同一组工坊控件。 */
   const get = (id) => nodes.get(id) ?? nodes.set(id, element()).get(id);
   const document = { ...element(), getElementById: get, createElement: element };
-  const window = { ...element(), workshopOrcaNative: orca, workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
+  const window = { ...element(), workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
   const context = createContext({ window, document, mountPlatformRelease() {} });
   runInContext(shell, context);
@@ -340,20 +340,6 @@ test('手动读取已覆盖的阶段通知不会重复刷新，审阅中连续�
   assert.equal(ui.opens.length, 0);
 });
 
-test('Orca 阶段通知在表单录入后合并刷新，不启动 Codex 订阅', async () => {
-  const ui = mount({}, true);
-  ui.get('app-workshop').querySelector = () => ({});
-  ui.window.refreshWorkshopEditorPreview(undefined, true);
-  ui.window.refreshWorkshopEditorPreview(undefined, true);
-  assert.equal(ui.refreshes.length, 0);
-  ui.get('app-workshop').querySelector = () => null;
-  assert.equal(ui.timers.size, 0);
-  ui.get('app-workshop').emit('focusout');
-  await ui.settle();
-  assert.equal(ui.refreshes.length, 1);
-  assert.equal(ui.opens.length + ui.reads.length, 0);
-});
-
 test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转', async () => {
   const stageId = 'scene-production';
   const current = { path: 'module.json', stageId, visualStage: 'V1', projectId: 'project' };
@@ -371,19 +357,6 @@ test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转',
   ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
   await ui.settle();
   assert.deepEqual(ui.stageReads, ['V1', 'V2', 'V1', 'V1']);
-});
-
-test('Orca 在隐藏期间只记住阶段变化，恢复可见后合并刷新', async () => {
-  const ui = mount({}, true);
-  ui.document.hidden = true;
-  ui.window.refreshWorkshopEditorPreview(undefined, true);
-  ui.window.refreshWorkshopEditorPreview(undefined, true);
-  assert.equal(ui.timers.size + ui.refreshes.length, 0);
-  ui.document.hidden = false;
-  ui.document.emit('visibilitychange');
-  await ui.settle();
-  assert.equal(ui.refreshes.length, 1);
-  assert.equal(ui.reads.length, 0);
 });
 
 test('重置表单打开时不覆盖输入，取消后无需定时检查即可消费通知', async () => {
@@ -459,7 +432,7 @@ test('复用回执先于初始化答复到达时保留原卡提示，后续完�
   assert.deepEqual(panel.receipts, [snapshot]);
 });
 
-test('无效快照和非布尔复用标记仍报错，Orca 复用的完整项目可正常打开', async () => {
+test('无效快照和非布尔复用标记仍报错，后续完整项目可正常打开', async () => {
   const panel = await projectPanel();
   await panel.ready();
   // 每次先切回正常提示，防止沿用前一次报错而掩盖本次消息被忽略的问题。
@@ -469,7 +442,7 @@ test('无效快照和非布尔复用标记仍报错，Orca 复用的完整项目
     panel.result(invalid, isError);
     assert.match(panel.connection.textContent, /未能读取项目工作流/u);
   }
-  const snapshot = { reused: true, orcaPanel: { opened: true }, project: { path: 'D:/项目' }, stages: [], workItems: [] };
+  const snapshot = { project: { path: 'D:/项目' }, stages: [], workItems: [] };
   panel.result(snapshot);
   assert.deepEqual(panel.mounts, [snapshot]);
   assert.equal(panel.connection.hidden, true);

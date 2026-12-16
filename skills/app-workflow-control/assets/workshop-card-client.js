@@ -385,6 +385,7 @@
     if (typeof snapshot?.handoffText === 'string' && snapshot.handoffText.trim()) return snapshot.handoffText;
     const title = snapshot?.title || '当前卡片';
     const feedback = typeof snapshot?.feedback === 'string' ? snapshot.feedback.trim() : '';
+    if (snapshot?.decision === 'ROUTES_SELECTED') return `《${title}》的技术路线已选择。请按选择同步技术方案，在原卡复审。`;
     return snapshot?.decision === 'REJECTED'
       ? `审阅《${title}》需要修改。${feedback ? `\n用户意见「${feedback}」` : ''}\n请完成修改并重新送审。`
       : `审阅《${title}》已确认。请继续准备下一审阅。`;

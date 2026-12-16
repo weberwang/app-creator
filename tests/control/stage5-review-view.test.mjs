@@ -254,8 +254,8 @@ test('Codex 回放恢复原卡，损坏内容只显示提示，错误响应不�
   assert.equal(instance.requests.some((message) => message.method === 'tools/call'), false);
 });
 
-test('Codex 和 Orca 同卡对照三图，组件定位和偏差标记沿用原反馈，不自动提交', async () => {
-  for (const host of [true, 'orca', 'inline']) {
+test('Codex 独立卡与内嵌卡对照三图，组件定位和偏差标记沿用原反馈，不自动提交', async () => {
+  for (const host of [true, 'inline']) {
     const ui = await panel(undefined, host);
     const views = ['master', 'assembled', 'runtime'].map((id) => ({ id, label: id }));
     const comparison = { stateId: '首关', viewport: { width: 400, height: 800 }, views,

@@ -17,14 +17,14 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 2. 按[任务编排](references/workflow.md#按任务选择编排)选择直接处理、`light` 或 `standard`。查询、无显示影响的文案、注释与独立模型直接处理。单个无视觉的本地工程修复用 `light`，正式功能、视觉和跨模块工作按实际[七阶段](references/workflow.md#七阶段)推进。
 3. 明确[目标、路径与验收](references/output-files.md#每项任务的最小约定)，追踪[增量影响](references/professional-conventions.md#incremental-change-impact)。按阶段安排 [grilling](../grilling/SKILL.md)，待决定期间继续独立工作。`light` 和 `standard` 写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation)。
 4. 以[控制器](../app-workflow-control/SKILL.md)为状态、门禁和证据来源。核对[系统与模块覆盖](references/system-module-coverage.md)，用 `plan --spec` 冻结方案，用 `record --report` 登记结果。新游戏按[首个正式模块](references/workflow.md#game-app-first-module)推进。闯关游戏首关通过 V4 验收归档后再扩关。其他新项目先贯通[功能切片](references/workflow.md#功能切片与跨对象依赖)。
-   阶段 4 完成后[同轮进入阶段 5](references/workflow.md#foundation-to-module)。
+   阶段 3 的技术路线随方案送卡选择。阶段 4 完成后[同轮进入阶段 5](references/workflow.md#foundation-to-module)。
 5. 按[验证与交付](references/verification.md)推荐 T0–T3、范围和命令，再执行本地验证。按[持续迭代收尾](references/workflow.md#持续迭代与可接手收尾)更新受影响的说明，按[精简交付](references/output-files.md#精简交付)报告结果和未验证项。
 
 ## 按任务读规范
 
 说明交付物和验收入口，按对象选[任务主责](references/task-routing.md#task-ownership)，仅新增独立产物或验证时引入协作技能。只读适用章节。续作核对停点、输入版本、消费者和约束变化，避免重复执行和送审。
 
-- **工坊入口**。普通回复不开卡。每轮首次展示用一次 `show_app_workshop`，仅用户明确要求重开时传 `reopen: true`。已有卡更新或送审只用一次 `refresh_app_workshop`。`projectPath` 传项目绝对根目录，送审另传 `review` 和平铺材料参数。各阶段[工坊审阅图示优先](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。见[Orca 聊天审阅](../app-workflow-control/references/stage5-review-cards.md#orca-聊天审阅)。
+- **工坊入口**。普通回复不开卡。每轮首次展示用一次 `show_app_workshop`，仅用户明确要求重开时传 `reopen: true`。已有卡更新或送审只用一次 `refresh_app_workshop`。`projectPath` 传项目绝对根目录，送审另传 `review` 和平铺材料参数。各阶段[工坊审阅图示优先](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
 - **独立素材任务**。压缩指定图片用[通用图片压缩](../app-image-optimization/SKILL.md)，按现成规格核对 PNG 用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。需要接入时再查目标技术栈和消费者。静态 GLB 明确要求减面或生成 LOD 时读取已安装的 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。用户确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)后，V2.1 用户整卡确认二维新稿再拆解生产，V3 还原验证，V4 对照定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
 - **游戏默认设计**。阶段 1–4 和 V1、V2 无具体要求时，按[游戏设计默认推荐规则](references/workflow.md#game-recommended-design)推荐一套方案。

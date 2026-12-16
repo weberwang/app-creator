@@ -1,7 +1,7 @@
 import { STAGE2_MONETIZATION_OPTIONS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createContext, runInContext } from 'node:vm';
+import { panel, sample, open } from './project-review-view-harness.mjs';
 import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-markdown.mjs';
 
@@ -21,72 +21,6 @@ test('PRD 末组附原型时先实际打开交互页面才能通过', async () =
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.name, 'submit_stage2_review');
 });
-/** 在隔离宿主中运行实际卡片脚本，记录用户触发的消息。 */
-async function panel() {
-  const nodes = new Map();
-  const requests = [];
-  const listeners = new Map();
-
-  /** 为页面使用的事件及状态提供最小 DOM。 */
-  function element(tagName) {
-    const handlers = new Map();
-    return {
-      hidden: false, value: '', disabled: false, checked: false, textContent: '', children: [], tagName,
-      get firstChild() { return this.children[0]; },
-      classList: { toggle() {}, add() {} },
-      setAttribute(name, value) { this[name] = value; },
-      removeAttribute(name) { delete this[name]; },
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; },
-      addEventListener(name, callback) { handlers.set(name, callback); },
-      dispatch(name) { handlers.get(name)?.({ preventDefault() {} }); },
-    };
-  }
-
-  /** 按标识返回同一元素，模拟真实页面。 */
-  function getNode(id) {
-    if (!nodes.has(id)) {
-      const node = element();
-      node.hidden = id === 'review';
-      nodes.set(id, node);
-    }
-    return nodes.get(id);
-  }
-
-  const parent = { postMessage(message) { requests.push(message); } };
-  const context = createContext({
-    document: { getElementById: getNode, createElement: element },
-    window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(event, handler) { listeners.set(event, handler); } },
-  });
-  const { contents: [{ text: html }] } = await readAppWorkshopResource('ui://app-workshop/v3/stage1-concept-review.html');
-  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
-
-  /** 模拟宿主响应并等待异步处理完成。 */
-  async function deliver(message, source = parent) {
-    listeners.get('message')({ source, data: { jsonrpc: '2.0', ...message } });
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-
-  await deliver({ id: requests.at(-1).id, result: {} });
-  return { getNode, requests, deliver, current: () => requests.at(-1),
-    updateEditor(state) { listeners.get('workshop-editor-updated')({ detail: state }); },
-    enableNativeHandoff() { context.window.workshopOrcaNative = true; } };
-}
-
-/** 提供带真实身份结构的构想审阅状态。 */
-function sample(overrides = {}) {
-  return {
-    title: '玩法与题材构想', conceptText: '探索森林\n<script>保留原文</script>',
-    conceptRef: { path: 'concept.md', sha256: 'a'.repeat(64) },
-    token: 'b'.repeat(32), decision: 'PENDING', ...overrides,
-  };
-}
-
-/** 通过宿主通知打开指定审阅状态。 */
-async function open(instance, state = sample(), source) {
-  await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
-}
-
 test('重启回放的单个 JSON 文本块可恢复试玩入口，恢复过程不提交决定', async () => {
   const instance = await panel();
   const ref = { path: 'docs/prototype.html', sha256: 'a'.repeat(64) };
@@ -154,7 +88,6 @@ test('GDD 最终四章分别保留标签意见，整卡只提交一次修改请�
 
 test('版本范围、成长与验收支持提出讨论并恢复已保存的阶段 2 审阅', async () => {
   const instance = await panel();
-  instance.enableNativeHandoff();
   const review = {
     title: '游戏产品定义', reviewKind: 'gdd-release-scope',
     reviewText: '每轮解锁新的策略选择。', reviewRef: { path: 'docs/gdd.md', sha256: 'a'.repeat(64) },
@@ -175,7 +108,7 @@ test('版本范围、成长与验收支持提出讨论并恢复已保存的阶�
     decisionRef: { path: 'reviews/replayability.json', sha256: 'c'.repeat(64) } };
   await instance.deliver({ id: submission.id, result: { structuredContent: saved } });
   assert.equal(instance.current().method, 'ui/message');
-  assert.match(instance.current().params.content[0].text, /阶段 2 产品定义/u);
+  assert.match(instance.current().params.content[0].text, /游戏产品定义.*需要修改/u);
   const reopened = await panel();
   await open(reopened, saved);
   assert.equal(reopened.getNode('review').hidden, false);
@@ -488,7 +421,7 @@ test('核心循环打开隔离的 HTML 原型并核对整卡提交的结果绑�
 });
 
 test('试玩 iframe 仅允许脚本且无原型时拒绝打开审阅', async () => {
-  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v3/stage2-review.html');
+  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v4/stage2-review.html');
   assert.match(text, /<iframe id="prototype-frame"[^>]*sandbox="allow-scripts"/u);
   assert.doesNotMatch(text, /sandbox="[^"]*(?:allow-same-origin|allow-popups|allow-forms)/u);
   const instance = await panel();
@@ -685,7 +618,7 @@ test('技术方案展示模板版本，提交结果必须绑定同一方案和�
 
 test('技术方案实体删除先请求分析，刷新后核对并确认影响计划', async () => {
   const instance = await panel();
-  instance.enableNativeHandoff();
+  instance.enableCardClient();
   const token = 'u'.repeat(32);
   const entity = { id: 'global-entity:progress', title: '玩家进度', children: [] };
   const deletion = { id: entity.id, label: entity.title, operation: 'delete' };

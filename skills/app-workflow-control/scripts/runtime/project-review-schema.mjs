@@ -2,6 +2,12 @@
 export const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 /** 卡片可持久化的用户决定。 */
 export const DECISIONS = ['APPROVED', 'REJECTED'];
+/** 只有带版本绑定的阶段 3 路线选择能处于待同步状态，浏览器不能直接提交这一状态。 */
+export function isProjectDecision(record) {
+  return DECISIONS.includes(record.decision) || (record.stage === 3 && record.kind === 'technical-plan'
+    && record.decision === 'ROUTES_SELECTED' && Boolean(record.basis?.technicalRoutesRef)
+    && Array.isArray(record.routeSyncRequired) && record.routeSyncRequired.length > 0);
+}
 /** 反馈文本的提交长度上限。 */
 export const MAX_FEEDBACK_LENGTH = 4000;
 
@@ -31,7 +37,7 @@ export function projectReviewTools({ show, read, submit, ui, title, description,
           feedback: { type: 'string', maxLength: MAX_FEEDBACK_LENGTH },
           ...(options ? { selectedId: { type: 'string',
             ...(Array.isArray(options) ? { enum: options.map(({ id }) => id) } : {}) } } : {}),
-          ...(selectionDetails ? { selectionDetails: selectionDetails.schema } : {}),
+          ...(selectionDetails ? { selectionDetails: selectionDetails.schema, ...selectionDetails.submitFields } : {}),
         },
       }, _meta: { ui: { visibility: ['app'] } } },
   ];

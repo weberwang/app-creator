@@ -161,15 +161,15 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     ...definition, approval: approvedLoop.approval,
   }));
   assert.match(technicalStage.metadata.progress, /^进度 3·/);
-  assert.match(technicalStage.next[0], /多条可行路线.*由用户逐项选择.*写回后再送审/u);
+  assert.match(technicalStage.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
   assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
 
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
   const architecturePath = 'docs/architecture.md';
   const architectureTarget = { workItemPath: projectPath, architecturePath };
-  // 即使第一项目标已选定，另一项未决也不能提交整卡，且无需关联实体草案。
+  // 未决目标如果只有自然语言，没有对应的结构化候选，不能发出无效的选择卡。
   write(repo, architecturePath, '# 技术方案\n- 已选路线：角色跑步采用骨骼动画\n- 待选路线：水花使用视频抽帧或直接绘制多帧\n* 待选路线：烟尘使用粒子或序列帧');
-  await assert.rejects(callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget), /用户选择.*待选路线：水花.*烟尘/u);
+  await assert.rejects(callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget), /技术路线.*未绑定的待选路线：水花.*烟尘/u);
   write(repo, architecturePath, '## 模块规划\n采矿模块负责矿区开采。');
   await assert.rejects(callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget), /内容扩展规划/u);
   const globalDataPath = 'plans/global-data.json';

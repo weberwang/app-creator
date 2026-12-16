@@ -6,6 +6,7 @@ import { imageType } from './stage5-review-records.mjs';
 const ROOT_FIELDS = new Set([
   'title', 'stage', 'stageLabel', 'kind', 'mode', 'reviewKind', 'reviewLabel', 'conceptText', 'reviewText',
   'prototypeHtml', 'options', 'reviewOverview', 'items', 'templateVersion', 'globalEntities', 'deletionPlans',
+  'technicalRoutes', 'routeSyncRequired',
   'scopeName', 'reviewScope', 'entity', 'entities', 'entityRemoved', 'checkedFlows', 'noDataReason',
   'styleSourceChoice', 'presets', 'onlineStyles', 'palettes', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPaletteId', 'paletteReason', 'recommendedPresentationId',
@@ -19,6 +20,8 @@ const DETAIL_FIELDS = new Set([
   'deletionPlan', 'noImpactReason', 'function', 'acceptance', 'takeover', 'stale',
   'feature', 'replacement', 'owner', 'verification', 'consumers', 'lifecycle', 'persistence', 'identity', 'access',
   'styleId', 'presentationId', 'paletteId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
+  'technicalRoutes', 'targetId', 'optionId', 'customText', 'note', 'recommendedId', 'recommendationReason', 'affectedSections',
+  'options', 'advantages', 'disadvantages', 'impact', 'production', 'performance', 'maintenance', 'experience',
   'components', 'views', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',
   // 保留用户在草图卡看到的 V1 状态标识，便于复查同名画面实际依据的状态。
