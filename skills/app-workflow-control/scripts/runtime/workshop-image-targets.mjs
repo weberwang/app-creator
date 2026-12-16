@@ -1,7 +1,7 @@
 import { sketchComparison } from './stage4-sketch-directions.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { createHash } from 'node:crypto';
-import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
+import { ART_SOURCE_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
 import { assertFormalImageManifestRoute, formalImageGenerationTargets } from './formal-image-route.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
@@ -11,6 +11,8 @@ import { readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
 import { createGlobalDraftCheck } from './visual-baseline-identity.mjs';
 import { checkVisualDraft, loadWork } from './workflow.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
+import { needsVisualTarget } from './target-records.mjs';
+import { visualWorkshopTargets } from './target-workshop.mjs';
 
 const FOUNDATION_STAGE = 'foundation-engineering';
 const MODULE_STAGE = 'scene-production';
@@ -63,7 +65,7 @@ function previousFoundationImage(repo, work) {
   return undefined;
 }
 
-/** V2 逐张沿用实际出稿门禁与状态草图，已选 Figma 和三维世界不派发整屏生图。 */
+/** 独立提案及显式打开的参考草图沿用原草图工具，不承担正式主稿签发。 */
 function moduleDesignTargets(repo, workItemPath, work, policy, isGlobalDraft) {
   const { visual } = work;
   if (visual.designSource?.kind === 'figma-direct' || visual.designRoute === 'world-3d' || visual.moduleDesignReviewRef) return [];
@@ -151,11 +153,19 @@ export function resolveWorkshopImageTargets(repo, { workItemPath, stageId, visua
   let targets = [];
   if (stageId === work.stageId && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState) && policy) {
     if (stageId === FOUNDATION_STAGE) targets = foundationTarget(repo, path, work, policy);
-    else if (work.visual?.stage === visualStage) targets = [
+    else if (work.visual?.stage === visualStage && needsVisualTarget(work)
+      && (work.visual.targetProgressRef || !work.visual.displayPlanDraftRef)) {
+      // 正式模块从签发简报开始独占出图范围，避免另一个入口再次按状态派发整图。
+      checkVisualDraft({ repo, workItem: path });
+      targets = visualWorkshopTargets(repo, work, policy);
+    } else if (work.visual?.stage === visualStage) targets = [
       ...moduleDesignTargets(repo, path, work, policy, isGlobalDraft), ...productionTargets(repo, work, policy),
     ];
   }
-  return { scope, work, isGlobalDraft, targets: targets.map((target) => ({ ...target, sources: target.basis.filter(Boolean),
+  // V2 首稿、变体和单素材重制走相同约束，避免复用旧生图记录时丢失来源规则。
+  const art = stageId === MODULE_STAGE ? ART_SOURCE_RULE + (GAME_STACKS.includes(work.stack) ? GAME_STYLE_RULE : '') : '';
+  return { scope, work, isGlobalDraft, targets: targets.map((target) => ({ ...target,
+    ...(art && { promptFocus: art + (target.promptFocus ?? '') }), sources: target.basis.filter(Boolean),
     basis: createHash('sha256').update(JSON.stringify([work.workItemId, work.projectId, work.stack, work.visual?.candidateId,
       scope, target.id, work.imageRoutesRef, target.basis, ...(target.styleBaselineRef ? [target.styleBaselineRef] : [])])).digest('hex') })) };
 }

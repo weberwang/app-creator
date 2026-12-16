@@ -10,7 +10,7 @@ const ROOT_FIELDS = new Set([
   'styleSourceChoice', 'presets', 'onlineStyles', 'palettes', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPaletteId', 'paletteReason', 'recommendedPresentationId',
   'presentationLabel', 'presentationReason', 'customDirectionDraft', 'previewChoice', 'hasCharacters',
-  'designSummary', 'sketches', 'sketchLabels', 'v3', 'animation', 'changes', 'selectedId', 'selectionDetails', 'feedback',
+  'designSummary', 'sketches', 'sketchLabels', 'v3', 'animation', 'comparison', 'changes', 'selectedId', 'selectionDetails', 'feedback',
 ]);
 const DETAIL_FIELDS = new Set([
   'id', 'key', 'name', 'title', 'label', 'type', 'kind', 'description', 'summary', 'meaning', 'status', 'action',
@@ -19,7 +19,7 @@ const DETAIL_FIELDS = new Set([
   'deletionPlan', 'noImpactReason', 'function', 'acceptance', 'takeover', 'stale',
   'feature', 'replacement', 'owner', 'verification', 'consumers', 'lifecycle', 'persistence', 'identity', 'access',
   'styleId', 'presentationId', 'paletteId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
-  'components', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
+  'components', 'views', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',
   // 保留用户在草图卡看到的 V1 状态标识，便于复查同名画面实际依据的状态。
   'state', 'stateId', 'variants', 'difference', 'viewport', 'regions', 'showLabel', 'number', 'common', 'targets', 'sketchId', 'regionIndex', 'bounds',
@@ -128,6 +128,13 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
   if (snapshot.kind === 'layout' && snapshot.v3?.design?.itemId) {
     await freeze(snapshot.v3.design.revised ? '已确认的拆解修订图' : '已确认的设计原图', () => media(repo, snapshot, 'read_stage5_review_image',
       { itemId: snapshot.v3.design.itemId, source: 'approved-design' }));
+  }
+  // 历史只冻结原卡已核验的视图。旧记录没有对照信息时不回查当前工程来补图。
+  if (snapshot.kind === 'runtime-acceptance' && snapshot.stage === 'V4') {
+    for (const view of snapshot.comparison?.views ?? []) {
+      await freeze(project(view.label) || '验收对照图', () => media(repo, snapshot, 'read_stage5_review_image',
+        { itemId: view.id, source: 'comparison' }));
+    }
   }
   for (const item of snapshot.items ?? []) {
     const title = project(item.title) || '审阅项';

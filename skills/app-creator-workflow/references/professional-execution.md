@@ -35,7 +35,7 @@
 
 公共状态和转移以[控制面](../../app-workflow-control/SKILL.md)及[七阶段](workflow.md#七阶段)为准。研发止于模块集成与整体验收，委托的发布另建独立工作项。状态由控制器通过显式迁移校验，`run` 只推进符合条件的安全早期状态。
 
-正式 SCENE、PAGE 和 DISPLAY_LAYER 绑定实际对象与宿主，标准 MODULE 绑定调用方与服务边界。V1 确认完整模块方案，V2 按组设计与生产，V3 自主实现并验证，V4 用户审阅与定稿。详见[控制器命令](../../app-workflow-control/references/version-visual-gate.md#视觉工作项字段)。
+正式 SCENE、PAGE 和 DISPLAY_LAYER 绑定实际对象与宿主，标准 MODULE 绑定调用方与服务边界。V1 确认完整模块方案，V2 正式二维先建立完整视觉目标，再推理布局、按组生产并组合预览。V3 自主实现并验证，V4 用户对照审阅与定稿。详见[控制器命令](../../app-workflow-control/references/version-visual-gate.md#视觉工作项字段)。
 
 只在需要用户对产品目标、行为、预算、视觉方向或其他实质取舍作决定时使用 [Grilling Record](../../app-workflow-control/schemas/grilling-record.schema.json)，并通过 Work Item 的 `grillingRef` 绑定。OPEN 的问题阻止其影响范围；回答、决定和 `userMessageRef` 必须来自实际用户消息。没有待决取舍时不要制造拷问或审批记录。
 

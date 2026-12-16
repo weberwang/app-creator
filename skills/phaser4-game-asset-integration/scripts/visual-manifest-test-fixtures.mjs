@@ -168,14 +168,14 @@ export function attachSceneReconstructionContract(manifest) {
         delivery_kind: region.delivery_kind,
       }
       : {
-        element_type: region.id === "region-background" ? "panel-frame" : "dynamic-data",
+        element_type: region.id === "region-background" ? "panel" : "dynamic-data",
         visual_complexity: "simple", distinctive_visual: false,
-        observed_features: region.id === "region-background" ? ["纯色矩形和规则边框"] : ["运行时数据/绘制", "目标布局边界"],
+        observed_features: region.id === "region-background" ? ["纯色矩形"] : ["运行时数据/绘制", "目标布局边界"],
         asset_first_decision: "native-allowed",
         selected_route: "phaser-native",
         route_reason: "运行时区域由 Phaser 对象或程序绘制承担，不生产固定图片资产",
         dynamic_requirements: { is_dynamic: region.id !== "region-background", description: region.id === "region-background" ? "固定纯色框体" : "运行时内容可能变化" },
-        native_suitability: { render_contract: nativeRenderContract(), eligible: true, primitive_basis: region.id === "region-background" ? ["pure-color", "basic-geometry", "regular-line"] : ["dynamic-data"], evidence: [`evidence/route/${region.id}-native.json`] },
+        native_suitability: { render_contract: nativeRenderContract(), eligible: true, primitive_basis: region.id === "region-background" ? ["pure-color", "basic-geometry"] : ["dynamic-data"], evidence: [`evidence/route/${region.id}-native.json`] },
         reuse_suitability: { eligible: false, exact_asset_identity: "not-applicable", evidence: [`evidence/route/${region.id}-reuse-not-applicable.json`] },
         final_owner: runtimeOwner,
         implementation_plan_mode: "runtime-program",

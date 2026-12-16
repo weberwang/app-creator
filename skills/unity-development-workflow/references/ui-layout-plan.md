@@ -69,4 +69,4 @@ node .\.agents\skills\unity-development-workflow\scripts\workflow-files.mjs layo
 
 具体字段以 schema 为准。生成布局图时使用派生的 targetBounds；`layout-check` 从原始 bounds 重算并核对结果，检查引用、联合循环、越界、成员与中心策略。`compile-json --kind ui-layout-plan` 使用同一检查，不把未经检查的布局计划封装为可执行 Job。文件工具的通过仅证明结构与几何事实，不证明用户已确认图或 Unity 已实现该计划。
 
-V2 直接从同一组的领域结构推导布局，记录引用、尺寸、约束和适配；V3 逐消费者核验。
+V2.1 用户整卡确认正式二维设计稿后，V2.2 从同一组的领域结构推导布局，记录引用、尺寸、约束和适配；V3 逐消费者核验。

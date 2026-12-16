@@ -5,6 +5,8 @@ description: 规划、开发或维护 Node.js 服务器项目时使用，覆盖 
 
 # Node.js 服务器技术栈
 
+无界面服务按[视觉适用范围](../app-workflow-control/references/visual-target.md)说明豁免依据。涉及显示变化时，另核对实际消费方及其布局和状态。二维新稿由显示宿主在 V2.1 送用户确认。
+
 本栈处理实际运行在 Node.js 上的 HTTP/API 服务、后台任务和消息消费者。用实际入口、服务端依赖、脚本及部署方式确认技术栈。先按[任务编排](../app-creator-workflow/references/workflow.md#按任务选择编排)选择入口；需要 Work Item 时再读[控制器的状态和边界](../app-workflow-control/SKILL.md#状态和边界)及本次实际使用的命令。
 
 服务功能使用 `MODULE`，工程基础使用 `FOUNDATION`，跨模块和整体分别使用 `INTEGRATION` 的 feature 和 final 用途。独立委托的发布使用 `RELEASE`。带管理界面的产品按前后端分别选栈，通过接口合同衔接；本栈的服务端范围使用非视觉合同。标准 MODULE 执行[四阶段](../app-workflow-control/references/version-visual-gate.md#视觉工作项字段)。V1 确认方案，V2 自主准备接口、数据与服务，V3 执行实现和验证，V4 由用户验收。

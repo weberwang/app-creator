@@ -1,6 +1,9 @@
 import { uiGuidance } from './module-ui.mjs';
 import { feedbackGuidance } from './module-feedback.mjs';
-import { GAME_STACKS, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
+import { moduleArtGuidance } from './module-art.mjs';
+import { needsVisualTarget, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
+import { targetReviewProgress } from './target-review.mjs';
+import { GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { getWorkMonetization } from './work-source.mjs';
@@ -68,12 +71,16 @@ export function workflowStateLabel(globalState, status) {
 }
 
 /** 将控制状态和实际阶段压缩为一行。 */
-function progress(work, status) {
+function progress(work, status, target) {
   const index = STAGES.indexOf(work.stageId);
   if (index < 0) return '进度 未登记';
   // 本地平台候选属于阶段 8，实际发布继续沿用独立授权的进度标签。
   const phase = work.stageId === 'release' && work.releaseIntent !== 'prepare' ? '发布' : String(index + 1);
   const visual = (work.visual?.stage ?? work.moduleStage) ? `/${work.visual?.stage ?? work.moduleStage}` : '';
+  if (status === 'PASS' && ['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+    if (target?.decision === 'PENDING') return '进度 5/V2.1·设计稿待确认';
+    if (target?.decision === 'REJECTED') return '进度 5/V2.1·设计稿待修改';
+  }
   return `进度 ${phase}${visual}·${workflowStateLabel(work.globalState, status)}`;
 }
 
@@ -93,12 +100,29 @@ function foundationLoadingStep(work) {
   }
 }
 
+/** 进度取自工作项的真实链头，续做时只派发紧接的步骤，不把某个文件已存在视为一整步完成。 */
+function productionStep(repo, work) {
+  if (work?.visual?.stage !== 'V2' || !needsVisualTarget(work) || !['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
+  try {
+    const steps = repo ? readTargetSteps(repo, work) : {};
+    const review = targetReviewProgress(repo, work, steps);
+    if (review) return review;
+    const next = TARGET_STEPS.find(step => !steps[step]);
+    return next ? { next } : { next: 'V3', productionGroupsRef: steps.freeze.result.productionGroupsRef };
+  } catch (error) {
+    // 诊断和回退本身仍须可用，错误收据不能在 next 中被误报为已冻结。
+    return { error: error.message };
+  }
+}
+
 /** 产出供 CLI 和工具稳定解析的结果，同时保留当前生产批次身份。 */
 export function response({ status, work = null, changed = false, blocking = [], next = [], metadata = {}, repo }) {
   // 初始化和状态查询都从磁盘重新读取，补装后无需改写工作项来消除提醒。
   const uniTask = repo && work?.stack === 'unity' ? inspectUniTask(repo) : null;
   const levelTask = levelGuidance(repo, work);
   // 阻断和首关放行条件优先，不能用持续模式替代依赖或人工授权。
+  const target = status === 'BLOCKED' ? undefined : productionStep(repo, work);
+  const pendingDesign = target?.decision === 'PENDING';
   const persistent = status === 'PASS' && !levelTask?.pending && persistentModuleInstruction(work);
   const task = levelTask?.pending ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
@@ -155,18 +179,35 @@ export function response({ status, work = null, changed = false, blocking = [], 
     composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入和适配。');
   }
   if (work?.stageId === 'scene-production' && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
+    const art = moduleArtGuidance(work, phase);
+    if (art && !pendingDesign) composition.push(art);
     const feedback = feedbackGuidance(work, phase, levelTask?.plan);
-    if (feedback) composition.push(feedback);
+    if (feedback && !pendingDesign) composition.push(feedback);
     const ui = uiGuidance(work, phase);
-    if (ui) composition.push(ui);
+    if (ui && !pendingDesign) composition.push(ui);
     const prompt = {
-      V2: '按组整理 UI、HUD、游戏内容和业务能力，按依赖复用结构、局部变体及素材。按需出稿，直接完成生产，无需逐稿确认。',
+      V2: (target ? '新设计稿和必要差异图由用户整批确认，局部修改复用仍有效的确认稿。确认后推理父级、双轴停靠与适配，再' : '')
+        + '按组整理 UI、HUD、游戏内容和业务能力，按依赖复用结构、局部变体及素材，无需逐组确认。',
       V3: '从正式入口逐态验证 V1 的操作、转换与恢复，记录各组的运行证据，修复后复验。',
       V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。收到修改意见先 assess-change，核对联动后用 revise-module 局部修改，最终显示与体验由用户确认。',
     }[phase];
-    if (prompt && !contentOnly) composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
-    if (isGame && phase === 'V2' && visual?.modulePlanRef && !visual.moduleDesignRef) {
-      composition.push('阶段 4 全局稿仅作美术参考。按全部适用要素独立设计玩法稿，明确程序化生成规则。按需给出一套原创推荐视觉设计。');
+    if (prompt && !contentOnly && !pendingDesign) composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
+    if (isGame && target?.next === 'brief' && visual?.modulePlanRef && !visual.moduleDesignRef) {
+      composition.push('阶段 4 全局稿仅作美术参考。按全部适用要素独立设计玩法稿，明确程序化生成规则。首次制作提交一套原创推荐视觉设计，等待人工确认。');
+    }
+    if (target && !levelTask?.pending) {
+      const guide = '按 skills/app-workflow-control/references/visual-target.md ';
+      if (pendingDesign) {
+        composition.push(guide + '用 show_app_workshop（已有卡用 refresh_app_workshop）送审一次，review 为 stage5_review，传当前 workItemPath 和 manifestPath '
+          + target.reviewManifestRef.path + '。停在 V2.1 等待用户整批确认，禁止提前拆解、生产或代签。');
+      } else if (target.decision === 'REJECTED') {
+        composition.push(guide + '设计稿已退回。先按 metadata.visualTarget.feedback 评估修改影响，修改主稿或差异图后重新执行 visual-target --step master 并整批送审。简报变化先重签 brief。');
+      } else composition.push(guide + (target.error ? '修复生产记录。' + target.error : target.next === 'V3'
+        ? '执行 visual-stage --to V3 --groups ' + target.productionGroupsRef.path
+        : '连续执行视觉生产，当前用 visual-target --step ' + target.next + '。'));
+    } else if (visual && needsVisualTarget(work) && ['V3', 'V4'].includes(phase)) {
+      composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，核对几何与逐态素材消费。'
+        : '并排核对设计稿、素材预览与实际运行，按偏差来源返修设计、生产或工程实现。');
     }
   }
   return {
@@ -174,23 +215,24 @@ export function response({ status, work = null, changed = false, blocking = [], 
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: levelTask?.pending ? [levelTask.instruction] : [
+      next: levelTask?.pending ? [levelTask.instruction] : [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
       ...(persistent ? [persistent] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。多条可行路线须列出取舍及推荐理由，由用户逐项选择。草稿用「- 待选路线：目标及选项」标记未决项，全部选定并写回后再送审。'] : []),
       ...(projectDraft ? [projectDraft] : []),
-      ...(foundationDraft ? [foundationDraft] : []),
+      ...(foundationDraft ? [GAME_STYLE_RULE + foundationDraft] : []),
       ...(loadingStep ? [loadingStep] : []),
       ...(levelTask ? [levelTask.instruction] : []),
       ...(task ? [`由 ${sceneOwner(work)} 在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。`] : []),
       ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。沿用空间确认和 V4 正式验收。'] : []),
-      ...composition, ...next,
+        ...composition, ...(!pendingDesign && target?.decision !== 'REJECTED' ? next : []),
     ],
     metadata: {
       ...(uniTask && { uniTask }),
       ...(work?.moduleRevision && { moduleRevision: work.moduleRevision }),
+      ...(target && { visualTarget: target }),
       workflowView: work ? {
         phaseId: work.stageId, phaseLabel: isGame
           ? ({ 'commercial-initiation': '玩法与题材立项', 'requirements-scope': '产品定义', 'global-integration-validation': '整体验收' }[work.stageId] ?? STAGE_LABELS[work.stageId])
@@ -207,7 +249,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(!levelTask?.pending && sceneOwner(work) && ['V1', 'V2'].includes(visual.stage) && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState)
         && { sceneHandoff: { owner: sceneOwner(work), objectId: visual.objectId, stage: visual.stage } }),
       ...metadata,
-      ...(work && { progress: progress(work, status) }),
+        ...(work && { progress: progress(work, status, target) }),
     },
   };
 }

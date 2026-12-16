@@ -12,6 +12,7 @@ import { readModulePlan, samePlanRef } from './module-plan.mjs';
 import { requireOneOf, requireText } from './validation.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertNativeModule } from '../../../app-domain-toolkit/scripts/visual/module-contract.mjs';
+import { assertVisualTarget } from './target-gate.mjs';
 
 /** 视觉对象和正式业务模块共享阶段，但不为服务端虚构显示对象。 */
 export function currentModuleStage(work) {
@@ -146,6 +147,13 @@ export function readProduction(repo, work, { producing = false, historical = fal
   assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
   const plan = modulePlan(repo, work, { historical });
   const data = readJson(repo, productionIdentity(repo, work.productionGroupsRef, 'V2 生产分组'), 'V2 生产分组');
+  const batches = validateProductionData(repo, work, plan, data, { producing });
+  assertVisualTarget(repo, work, plan, data, { historical });
+  return { data, batches };
+}
+
+/** V2.3 入库与 V2.5 交接执行相同的生产组检查，未冻结底稿不直接用于工程。 */
+export function validateProductionData(repo, work, plan, data, { producing = false } = {}) {
   if (data?.schemaVersion !== '1.0' || data.workItemId !== work.workItemId
     || !samePlanRef(repo, data.modulePlanRef, work.visual?.modulePlanRef ?? work.modulePlanRef)) {
     throw new WorkflowError('生产组未绑定当前工作项和已确认的 V1 方案');
@@ -159,7 +167,7 @@ export function readProduction(repo, work, { producing = false, historical = fal
     assertRevisionGroups(repo, work.moduleRevision, data);
     assertNativeModule(repo, work, 'V2', data);
   }
-  return { data, batches };
+  return batches;
 }
 
 /** 验证机器运行结果，人工决定仅用于正式定稿。 */
@@ -191,6 +199,10 @@ export async function reviseModuleLocked(repo, workItem, work, spec) {
     work.visual.stage = stage;
     delete work.visual.moduleRuntimeRef;
     if (stage === 'V2') {
+      if (work.visual.targetProgressRef) {
+        (work.invalidatedRefs ??= []).push({ path: work.visual.targetProgressRef.path, state: 'V2' });
+        delete work.visual.targetProgressRef;
+      }
       delete work.visual.versionDesignSnapshotRef;
       delete work.visual.levelAssemblySnapshotRef;
     }

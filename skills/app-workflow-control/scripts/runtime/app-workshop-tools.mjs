@@ -259,7 +259,14 @@ async function readWorkshopView(uri) {
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === STAGE5_REVIEW_UI.resourceUri) {
-    const text = await readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8');
+    // 独立卡与侧栏重放共用自包含页面，避免在宿主内联网请求本地脚本及工程图片。
+    const [card, styles, comparison] = await Promise.all([
+      readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/stage5-comparison.css', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/stage5-comparison.js', import.meta.url), 'utf8'),
+    ]);
+    const text = card.replace('<!-- WORKSHOP_STAGE5_COMPARISON -->', () =>
+      '<style>' + styles + '</style><script>' + comparison.replace(/<\/script/gi, '<\\/script') + '</script>');
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === V4_ASSET_UI.resourceUri) {

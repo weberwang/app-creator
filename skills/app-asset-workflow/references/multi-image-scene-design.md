@@ -1,12 +1,12 @@
 # 多张场景设计稿
 
-仅在设计确实需要多张视图时使用。一般页面、局部状态变化及原生组件优先直接按组制作。
+正式二维显示默认一张完整主稿。V2.1 将主稿和必要差异稿整卡送审，用户确认后再拆解。仅独立构图另制完整稿，共用结构的状态仅补必要的差异图。适用范围和复用依据见[视觉生产合同](../../app-workflow-control/references/visual-target.md)。
 
 ## 确定视图范围
 
 先按[游戏可见状态](../../app-creator-workflow/references/workflow.md#game-visible-states)核对每张图的触发条件，只为正式流程可达的画面确定视图。多机位可共用同一状态。失败结算和重试按玩法保留，崩溃、卡死和非法生成等工程故障不出稿。
 
-关卡结构草案按[方案探索](../../app-domain-toolkit/references/game-design-exploration.md#explore)制作，关键视角概念图按需使用。第 4 阶段确认全局方向与代表稿，V1 确认完整模块方案，V2 基于全局方向按需制作模块全部适用状态与进度设计。
+关卡结构草案按[方案探索](../../app-domain-toolkit/references/game-design-exploration.md#explore)制作，关键视角概念图按需使用。第 4 阶段确认全局方向与代表稿，V1 确认完整模块方案，V2 先按实际关卡、空间比例、分辨率与安全区生成一套高保真代表态，包含当前所有可见内容，再按差异覆盖其他状态与进度。
 
 V2 按[多状态设计复用](../../app-creator-workflow/references/workflow.md#state-design-reuse)分组，依据模块方案和实际二维内容确定目标视口，覆盖本轮全部二维元素及适用的流程、进度和必要状态。一张主体稿配合差异说明能清楚覆盖时只出一张，独立构图另行出稿。共享元素沿用同一设计来源，同一场景保持同一身份。3D 世界按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)独立表达空间、相机与方向。
 
@@ -30,10 +30,10 @@ V2 按组覆盖 V1 约定的二维要素、状态与进度。图片只承担需�
 
 ## 生成与确认
 
-第 4 阶段按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)冻结美术方向。模块视图使用[实际镜头和视口](style-and-production.md#runtime-view-image)，标记状态、来源和消费者。用户明确需要查看时展示当前材料。按[单次用户视角审查](art-review.md#当前设计稿的单次用户视角审查)核对已知要求，截图由用户检查。
+第 4 阶段按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)冻结美术方向。模块视图使用[实际镜头和视口](style-and-production.md#runtime-view-image)，标记状态、来源和消费者。V2.1 正式二维新稿须主动整卡送审，其他中间材料按需展示。按[单次用户视角审查](art-review.md#当前设计稿的单次用户视角审查)核对已知要求，截图由用户检查。
 
 ## 拆解、实现与验收
 
-第 4 阶段确认全局方向。V1 确认模块方案，V2 按组设计与生产并复用公共结构，V3 完整实现并验证正式场景，V4 由用户体验并定稿。
+第 4 阶段确认全局方向。V1 确认模块方案。V2.1 由用户整批确认主稿与必要差异稿，再按组拆解和生产，复用公共结构，按布局组合正式素材后冻结。V3 完整实现并验证正式场景，V4 由用户体验并定稿。
 
 同一批次的场景使用一个 SCENE 工作项，逐视图维护状态与范围。共享来源只提取一次，独立布局只做差异部分。摄像机、角色和场景构件遵循[三维场景合同](../../app-workflow-control/references/world3d-scenes.md#world-camera-designs)。重验视口变化、跨区连接、输入、遮挡和 HUD 的实际组合。

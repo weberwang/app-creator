@@ -4,6 +4,10 @@
 
 公共编排负责工作项、阶段与审批；本手册只规定 Roblox 原生路线。按当前任务读取[工程与 Studio](engineering.md)、[内容与地形](content.md)、[文本布局](text-layout.md)、[验证与交付](verification.md)和 [Roblox 领域证据](../../roblox-domain-contracts/references/domain-validation.md)。工具名和平台能力以当前实例发现结果为准，以下模式不代表对应工具已经连接或运行。
 
+## 视觉目标与运行还原
+
+正式二维显示在 V2.1 将主稿和必要差异稿整卡送审，等待用户确认后再拆解。原样复用已确认稿免重审，旧稿未确认须补审，改稿先评估影响并重新送审。后续沿用[主稿与布局推理](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示)。V3 在 `module-runtime.visualRestoration` 绑定同一代表态的实际运行图和几何，按组核实正式素材的实际消费。三维世界保留按风险灰模、镜头验证与正式场景制作。独立屏幕 UI 按实际 ScreenGui 与 GuiObject 的父级、AbsolutePosition、AbsoluteSize 和显示顺序核对安全区与容器，追踪 Image 及图集裁片对应的正式资源和加载状态。
+
 <!-- native-source:roblox-workflow:start -->
 ## mode-roblox-workflow
 
@@ -58,6 +62,8 @@
 按[内容与地形](content.md#gui-与世界)明确 `ScreenGui`、安全区、父子关系、位置参照、层序、真实输入及 Edit 模板与 PlayerGui 运行克隆。世界空间使用 studs 和相机，不混作屏幕布局单位。按[文本布局](text-layout.md)验证实际字体、换行、目标语言与视口。文字颜色和透明度按[屏幕 GUI 合同](../../roblox-domain-contracts/references/domain-validation.md#屏幕-gui-的相对停靠)分别冻结并回读；正式显示和可读性由用户人工检查。
 
 按[数据容器与平台输入](../../app-workflow-control/references/ui-data-input.md)处理背包等集合。V2 复用条目模板，按业务键更新 `PlayerGui` 中的实例，滚动集合使用 `ScrollingFrame` 与列表或网格布局。按玩家当前输入切换提示，触屏优先轻触和滑动，手柄支持方向导航、确认与返回。V3 在客户端记录增删、切换输入后选中项与焦点，验证滚动不会激活条目或操控相机。
+
+游戏界面与 HUD 禁用 SaaS 管理后台风。阶段 5 的 `GuiObject` 按[正式视觉实现优先级](../../app-domain-toolkit/references/reference-asset-asset-production-routes.md#正式视觉实现优先级)仅允许程序绘制纯色基础填充。图标、渐变、装饰边框与光影等由真实素材提供，程序控制布局、交互、裁切与素材切换。
 
 按[布局与空间](../../app-asset-workflow/references/interface-intent.md#layout-space)核对正式 GuiObject 与运行克隆的父子、容器及输入；在适用客户端运行证据中检查 HUD 与相机画面的遮挡，世界对象按空间和相机关系处理。
 

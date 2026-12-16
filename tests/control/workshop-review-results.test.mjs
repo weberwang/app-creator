@@ -1,6 +1,6 @@
-import { moduleDecision } from './module-phase-fixture.mjs';
+import { moduleDecision, prepareRuntimeReview } from './module-phase-fixture.mjs';
 import { assertModuleDecision } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
-import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assessChange, loadWork, reviseModule } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -230,24 +230,34 @@ test('实体文件预览派生的本机编辑器可封存实体，并向原卡�
 });
 
 test('V4 修改意见不能定稿，换版后仅接受当前运行批次的实际确认', async (t) => {
-  const { repo, workPath, work, call } = await setup(t);
-  work.visual.stage = 'V4';
-  work.globalState = 'VALIDATING';
-  for (const key of ['moduleRunRef', 'productionGroupsRef', 'evidenceRef']) {
-    work[key] = await frozenReview(repo, await putJson(repo, key + '.json', { workItemId: work.workItemId }));
-  }
-  await putJson(repo, workPath, work);
+  const { repo, workPath, call } = await setup(t);
+  const initial = await prepareRuntimeReview(repo, workPath);
   /** 阶段放行从实际工作项重读活动槽，绝不接受另一个版本的决定。 */
   const check = ref => assertModuleDecision(repo, loadWork(repo, workPath), 'V4', 'runtime-acceptance', ref);
   const rejected = await moduleDecision(repo, workPath, 'V4', '顶部留白过大');
   assert.throws(() => check(rejected), /人工确认/);
   const result = await call('read_app_workshop_stage', { workItemPath: workPath, stageId: 'scene-production', visualStage: 'V4' });
   assert.equal(result.reviews[0].feedback, '顶部留白过大');
-  work.moduleRunRef = await frozenReview(repo, await putJson(repo, 'run2.json', { workItemId: work.workItemId, version: 2 }));
-  await putJson(repo, workPath, work);
+  const change = { scope: 'implementation', groupIds: ['main'], reason: '顶部留白过大' };
+  const spec = await putJson(repo, 'revise-layout.json', change);
+  const binding = { repo, workItem: workPath, spec };
+  const { basisSha256 } = assessChange(binding).metadata.impact;
+  change.assessment = { basisSha256, display: {
+    adjust: ['position'], verify: ['layout', 'size', 'input', 'adaptation'], reason: '修改顶部目标位置',
+  } };
+  await putJson(repo, spec, change);
+  await assert.rejects(reviseModule(binding), /production 返回 V2/);
+  // 已确认的布局目标保持原值，仅修正工程还原并复验各项，不在 V3 改写生产目标。
+  change.assessment.display = { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation'],
+    reason: '按原稿修正运行位置，复验周围区域' };
+  await putJson(repo, spec, change);
+  await reviseModule(binding);
+  const work = await prepareRuntimeReview(repo, workPath);
+  assert.deepEqual(work.visual.targetProgressRef, initial.visual.targetProgressRef);
+  assert.notDeepEqual(work.moduleRunRef, initial.moduleRunRef);
   const approved = await moduleDecision(repo, workPath, 'V4');
   assert.equal(check(approved).decision, 'APPROVED');
-  assert.throws(() => check(rejected), /人工确认|不存在/);
+  assert.throws(() => check(rejected), /须绑定当前 evidenceRef 的路径与摘要/);
   await putJson(repo, work.evidenceRef.path, { workItemId: work.workItemId, version: 3 });
   assert.throws(() => check(approved), /变化/);
 });

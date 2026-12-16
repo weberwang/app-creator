@@ -17,7 +17,7 @@ const CRC_TABLE = Array.from({ length: 256 }, (_, value) => {
 });
 
 /** 计算 PNG chunk 使用的 CRC-32。 */
-function crc32(bytes) {
+export function crc32(bytes) {
   let crc = 0xffffffff;
   for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 255] ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;

@@ -2,6 +2,7 @@ import { workshopResourceUri } from './workshop-ui.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { GAME_STACKS, VERSION } from './constants.mjs';
+import { assertGameStyle } from './module-art.mjs';
 import { WorkflowError } from './io.mjs';
 import { callProjectReviewTool } from './project-review-card.mjs';
 import { projectReviewTools } from './project-review-schema.mjs';
@@ -71,6 +72,7 @@ function prepareOnlineStyles(kind, entries) {
       || !Array.isArray(entry.references) || entry.references.length < 1 || entry.references.length > 3) {
       throw new WorkflowError('联网画法须有合法 ID、名称、描述和一至三个参考来源');
     }
+    assertGameStyle(entry.label);
     const references = entry.references.map((reference) => {
       if (!reference || typeof reference !== 'object' || Array.isArray(reference)
         || typeof reference.label !== 'string' || !reference.label.trim() || reference.label.length > 100
@@ -141,6 +143,9 @@ function prepareProposal({ root, work, text }, config) {
   const styles = [...presets, ...onlineStyles, { id: 'custom', label: '自定义方向' }];
   // 游戏先锁定画法。避免把未审阅的色板或界面方案通过原始 JSON 带进草图生成依据。
   if (config.kind === 'game') {
+    // 自定义说明允许列出避用的参考。只拦截明确命名的正向画法，不扫描整段设计理由。
+    if (recommendedId === 'custom') assertGameStyle(customDirection.trim().split(/[，。；,;\n]/u)[0]
+      .replace(/(?:禁用|禁止|避免|不要|不用|拒绝|非)\s*SaaS/giu, '排除后台风'));
     const excluded = ['recommendedPresentationId', 'presentationReason', 'recommendedPaletteId', 'paletteReason',
       'generatedPalettes', 'previewChoice'];
     if (excluded.some((key) => Object.hasOwn(proposal, key))) {

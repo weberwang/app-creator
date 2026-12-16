@@ -7,8 +7,9 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, previewFields,
-  readReferenced, readReviewSlotFiles, renewedReviewFields, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
-import { approvedDecomposition, EVIDENCE_KINDS, EVIDENCE_SELECTIONS, EVIDENCE_STAGES, KINDS, loadManifest, readModelBytes } from './stage5-review-validation.mjs';
+  readReferenced, readReviewSlotFiles, registerReviewSlot, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
+import { isTargetReview } from './target-review.mjs';
+import { approvedDecomposition, assertModuleDecision, EVIDENCE_KINDS, EVIDENCE_SELECTIONS, EVIDENCE_STAGES, KINDS, loadManifest, readModelBytes } from './stage5-review-validation.mjs';
 import { verifyFoundation } from './artifacts.mjs';
 import { assertProjectReady } from './product-stage-gates.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -27,6 +28,10 @@ import { assertGameReviewStates } from './game-visible-states.mjs';
 import { GAME_STACKS } from './constants.mjs';
 import { assertUIPlan } from './module-ui.mjs';
 import { productionIdentity } from './production-scope.mjs';
+import { readTargetComparison } from './target-comparison.mjs';
+import { readTargetSteps, targetPng } from './target-records.mjs';
+import { targetContext } from './target-gate.mjs';
+import { assertFrozenModulePlan } from './module-stages.mjs';
 import {
   animationCardState, exportV4Animation, loadV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
 } from './v4-frame-animation.mjs';
@@ -72,7 +77,7 @@ export function stage5ReviewResource(name) {
 export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: '展示工作项当前阶段的审阅内容。数据驱动的 UI 和 HUD 按容器复用条目模板，交互按目标平台选择，移动端优先触摸与手势。V1 module-plan 首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。关卡批次绑定 productionBatchId 和范围附件。只先实现首关，首关所有场景完成 V4 人工验收并归档后可分批扩关，纯扩关首项用 level-content 说明差异。V2 生产材料仅按需编辑，V3 自主验证。V4 runtime-acceptance 以当前 evidenceRef、productionGroupsRef 路径与摘要整卡验收。',
+    description: '展示工作项当前阶段的审阅内容。数据驱动的 UI 和 HUD 按容器复用条目模板，交互按目标平台选择，移动端优先触摸与手势。V1 module-plan 首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。关卡批次绑定 productionBatchId 和范围附件。只先实现首关，首关所有场景完成 V4 人工验收并归档后可分批扩关，纯扩关首项用 level-content 说明差异。V2.1 新设计稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后再自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 以当前 evidenceRef、productionGroupsRef 路径与摘要整卡验收，适用时自动对照原始设计稿、素材组合预览和实际运行画面。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -132,10 +137,10 @@ export const stage5ReviewTools = [
     _meta: appOnly,
   },
   {
-    name: IMAGE, title: '读取审阅图片', description: '按卡片令牌读取审阅项图片或布局关联的已确认设计稿。',
+    name: IMAGE, title: '读取审阅图片', description: '按卡片令牌读取审阅项图片、布局关联的已确认设计稿或当前 V4 对照图。',
     inputSchema: {
       type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, itemId: { type: 'string' },
-        source: { enum: ['approved-design'] } },
+        source: { enum: ['approved-design', 'comparison'] } },
       required: ['token', 'itemId'], additionalProperties: false,
     },
     annotations: { readOnlyHint: true }, _meta: appOnly,
@@ -202,12 +207,23 @@ function panelState(binding, content, slot, token) {
       loadingIdeas: content.manifest.loadingIdeas, recommendationReason: content.manifest.recommendationReason,
     }),
     ...(v3 ? { v3 } : {}),
+    ...(content.comparison && { comparison: comparisonPanel(content.comparison) }),
     ...(decision?.feedback ? { feedback: decision.feedback } : {}),
     ...(decision?.selectedId ? { selectedId: decision.selectedId } : {}),
     ...(decision?.changes?.length ? { changes: decision.changes } : {}),
     ...(slot?.exported ? { exported: slot.exported } : {}),
     ...(decision?.exportRef ? { exportRef: decision.exportRef } : {}),
     ...(decision ? { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef } : {}) };
+}
+
+/** 对照图只向前端公开逻辑标识与布局，文件名、摘要和生产记录保留在服务端。 */
+function comparisonPanel({ stateId, viewport, views, components }) {
+  return {
+    stateId, viewport: { width: viewport.width, height: viewport.height },
+    views: views.map(({ id, label }) => ({ id, label })),
+    components: components.map(({ id, name, bounds: { x, y, width, height }, groupId, role }) =>
+      ({ id, name, bounds: { x, y, width, height }, groupId, role })),
+  };
 }
 
 /** 回读已确认的动画时仍须验证图集和适配器，避免交接过期的工件。 */
@@ -287,6 +303,17 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const content = loadManifest(root, work, args.manifestPath, kind, verifyFiles);
   validateStage4ArtReview(root, workItemPath, work, content.manifest);
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
+  if (binding.kind === 'runtime-acceptance') {
+    // 即使客户端只取单张图片也须重新验签，不接受清单自行提供的三视图或历史豁免。
+    content.comparison = readTargetComparison(root, work);
+    if (content.comparison) {
+      const shown = new Set(content.comparison.views.map(({ image }) => image.sha256));
+      // 同一截图可能已在清单登记。保留条目说明和其他状态图，只显示、归档一次相同字节。
+      for (const [index, item] of content.manifest.items.entries()) {
+        if (item.image && shown.has(item.image.sha256)) content.items[index].hasImage = false;
+      }
+    }
+  }
   if (binding.kind === 'layout') {
     const { decisionRef, designSource } = approvedDecomposition(root, workItemPath, work, content.v3, binding.reviewId, verifyFiles);
     binding.decompositionDecisionRef = decisionRef;
@@ -312,6 +339,11 @@ async function archiveDelivery(binding, slot, panel, viewOnly = false) {
 /** 只在正式送审和批准时复核工程依赖，允许在上游失效后查阅原稿或退回。 */
 function assertSubmissionReady(repo, work, manifest) {
   if (manifest.stage === 'V1') assertProjectReady(repo, work, verifyFoundation);
+  if (isTargetReview(manifest)) {
+    // 待审期间关卡配置、美术基线或交稿来源可能改版。打开与批准都核对原稿的生产依据。
+    assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
+    targetContext(repo, work, assertFrozenModulePlan(repo, work), readTargetSteps(repo, work, 'layout'));
+  }
   const moduleCard = manifest.kind === 'module-plan';
   const gameDraft = work.visual && GAME_STACKS.includes(work.stack)
     && ['display-requirements', 'formal-design'].includes(manifest.kind);
@@ -344,15 +376,7 @@ async function show(repo, args, signal, kind, reopen = false) {
       || consumesReview(content.manifest, slot.invalidInputs ?? []))) {
       throw new WorkflowError('审阅已变化，请刷新工坊');
     }
-    if (!slot) {
-      // 清单被覆盖或删除时，仍能从槽定位本轮已送审的阶段、类别和批次。
-      slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
-        ...renewedReviewFields(binding, content),
-        ...(binding.moduleRunRef && { moduleRunRef: binding.moduleRunRef }),
-        reviewStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
-        ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
-      await atomicWriteJson(root, slotPath(binding), slot);
-    }
+    if (!slot) slot = await registerReviewSlot(binding, content);
     const panel = panelState(binding, content, slot);
     if (animation) await verifyApprovedAnimation(binding, slot, panel);
     signal?.throwIfAborted();
@@ -698,7 +722,7 @@ async function submit(args, signal) {
   });
 }
 
-/** 图片读取只接受当前清单或已确认拆解绑定的图像引用。 */
+/** 图片读取只接受当前清单、已确认拆解或运行冻结记录绑定的图像引用。 */
 function readImage(args) {
   const binding = readBinding(args.token);
   const { current, content } = boundState(binding, false);
@@ -707,10 +731,23 @@ function readImage(args) {
   }
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
   const design = content.designSource;
-  const image = args.source === 'approved-design'
-    ? (design?.preview.itemId === args.itemId ? design.image : undefined)
-    : current.kind === 'decomposition' ? decompositionImage(content.manifest) : item?.image;
+  let image;
+  if (args.source === 'comparison') {
+    if (Object.keys(args).some(key => !['token', 'itemId', 'source'].includes(key))) {
+      throw new WorkflowError('验收对照图仅允许指定当前卡片的视图标识');
+    }
+    const view = content.comparison?.views.find(({ id }) => id === args.itemId);
+    if (!view) throw new WorkflowError('当前审阅项没有图片');
+    // 与冻结生产时使用同一 PNG 尺寸和字节上限，防止可冻结的设计稿无法在卡片查看。
+    const bytes = targetPng(current.repo, view.image, view.label, content.comparison.viewport);
+    return { mimeType: 'image/png', data: bytes.toString('base64') };
+  } else if (args.source === 'approved-design') {
+    image = design?.preview.itemId === args.itemId ? design.image : undefined;
+  } else if (args.source === undefined) {
+    image = current.kind === 'decomposition' ? decompositionImage(content.manifest) : item?.image;
+  }
   if (!image) throw new WorkflowError('当前审阅项没有图片');
+  if (isTargetReview(current)) return { mimeType: 'image/png', data: targetPng(current.repo, image, 'V2.1 设计稿').toString('base64') };
   if (current.kind === 'asset-review') return readAssetImage(current.repo, image);
   if (current.kind === 'module-plan') verifyPreviewSources(current.repo, current.kind, item);
   const { bytes } = readReferenced(current.repo, image, '审阅图片', 15 * 1024 * 1024);

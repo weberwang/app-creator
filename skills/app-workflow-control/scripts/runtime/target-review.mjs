@@ -1,0 +1,133 @@
+import { WorkflowError } from './io.mjs';
+import { getWorkSource } from './work-source.mjs';
+import { bindingFor, consumesReview, currentDecision, currentSlot, reviewSlotWrite, reviewStageRoot } from './stage5-review-records.mjs';
+import { readTargetJson, readTargetSteps, requireEqual, saveTargetJson } from './target-records.mjs';
+
+/** 保留审阅号只用于控制器签发的完整设计稿，普通材料卡不能替代这次确认。 */
+export function isTargetReview(value) {
+  return value?.stage === 'V2' && value.kind === 'formal-design' && value.reviewId === 'visual-target';
+}
+
+/** 主稿和必要的差异图共用一次决定，编号与业务状态名分离，避免相同名称遮盖条目。 */
+function reviewItems({ stateId, stateLabels, viewport }, design) {
+  const items = [{ id: 'master', title: '完整设计稿', stateId, image: design.masterRef,
+    description: (stateLabels?.[stateId] || stateId) + ' · ' + viewport.width + ' × ' + viewport.height }];
+  for (const [index, variant] of design.variants.entries()) {
+    items.push({ id: 'variant-' + (index + 1), title: '差异 ' + (index + 1) + ' · ' + (stateLabels?.[variant.stateId] || variant.stateId),
+      stateId: variant.stateId, description: variant.difference, image: variant.imageRef });
+  }
+  if (items.length > 100 || items.some(item => item.title.length > 300 || item.description.length > 4000)) {
+    throw new WorkflowError('V2.1 整批最多 100 张设计图，标题和差异说明须分别控制在 300 与 4000 字以内');
+  }
+  return items;
+}
+
+/** 同一图片再次交稿也属于新批次。显式绑定简报和交稿记录，不能从旧卡找回批准。 */
+function designManifest(work, workItemPath, brief, briefRef, design) {
+  return { schemaVersion: '1.0', stage: 'V2', kind: 'formal-design', reviewId: 'visual-target', mode: 'all',
+    title: 'V2.1 设计稿确认', workItemPath, workItemId: work.workItemId, evidenceRoot: reviewStageRoot(work, 'V2'),
+    projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, briefRef,
+    ...(design.recordRef ? { recordRef: design.recordRef } : { sourceGroupsRef: design.sourceGroupsRef }),
+    items: reviewItems(brief, design) };
+}
+
+/** 已验收局部复用沿用原卡；新制主稿由控制器直接生成唯一可送审的整批清单。 */
+export async function prepareTargetReview(repo, work, brief, briefRef, design, directory) {
+  if (brief.mode === 'reuse') {
+    const source = readTargetJson(repo, brief.sourceGroupsRef, '已确认原稿生产组').visualTarget;
+    if (source.reviewManifestRef || source.designDecisionRef) {
+      const reused = { ...design, reviewManifestRef: source.reviewManifestRef };
+      requireDesignApproval(readTargetReview(repo, work, brief, briefRef, reused));
+      return reused;
+    }
+    // 只有从未送审的原件允许补审。已有决定失效时不能丢弃其身份并静默转为新批准。
+  }
+  const manifest = designManifest(work, getWorkSource(work), brief, briefRef, design);
+  if (Buffer.byteLength(JSON.stringify(manifest, null, 2)) >= 1024 * 1024) throw new WorkflowError('V2.1 设计稿审阅清单过大');
+  const reviewManifestRef = await saveTargetJson(repo, directory + '/design/review.json', manifest);
+  return { ...design, reviewManifestRef };
+}
+
+/** 交稿链头和待审槽一起提交，避免登记失败后用户找不到新稿、旧批准却已作废。 */
+export function targetReviewWrite(repo, work, design) {
+  const manifest = readTargetJson(repo, design.reviewManifestRef, 'V2.1 设计稿审阅清单');
+  const binding = bindingFor(repo, getWorkSource(work), work, design.reviewManifestRef, manifest);
+  return reviewSlotWrite(binding, { manifest });
+}
+
+/** 即使原清单和旧令牌仍在，换稿、重签简报或切换工作项后也不能读图或提交决定。 */
+export function assertTargetCard(repo, work, ref, manifest) {
+  if (manifest?.stage !== 'V2' || manifest.kind !== 'formal-design') return;
+  if (!isTargetReview(manifest) && !work.visual?.targetProgressRef) return;
+  const steps = work.visual && readTargetSteps(repo, work);
+  const design = steps?.master?.result;
+  if (!isTargetReview(manifest) || !design?.reviewManifestRef) throw new WorkflowError('请打开本轮 V2.1 设计稿审阅清单');
+  requireEqual(ref, design.reviewManifestRef, 'V2.1 设计稿审阅清单');
+  const { briefRef } = steps.brief.result;
+  const brief = readTargetJson(repo, briefRef, 'V2.1 审阅简报');
+  requireEqual(manifest, designManifest(work, getWorkSource(work) ?? manifest.workItemPath, brief, briefRef, design), 'V2.1 当前整批设计稿');
+}
+
+/** 局部修改允许省去不再适用的差异态，不能添图、换图、改标注或套用别的宿主的决定。 */
+function reusedBinding(repo, work, brief, design, manifest) {
+  const source = readTargetJson(repo, brief.sourceGroupsRef, '原稿生产组').visualTarget;
+  requireEqual(design.sourceGroupsRef, brief.sourceGroupsRef, '复用原稿来源');
+  requireEqual(design.reviewManifestRef, source.reviewManifestRef, '复用原稿审阅清单');
+  if (!isTargetReview(manifest) || manifest.mode !== 'all' || manifest.projectId !== work.projectId
+      || manifest.stack !== work.stack || manifest.objectId !== work.visual.objectId || !source.designDecisionRef) {
+    throw new WorkflowError('复用前须具备同一对象的 V2.1 人工确认，请重新制作设计稿');
+  }
+  const originals = new Map(manifest.items.map(item => [item.stateId, item]));
+  for (const item of reviewItems(brief, design)) {
+    const original = originals.get(item.stateId);
+    if (item.id === 'master' && original?.id !== 'master') throw new WorkflowError('代表状态与已确认原稿不符');
+    requireEqual(item.image, original?.image, '复用已确认设计稿');
+    if (item.id !== 'master') requireEqual(item.description, original.description, '复用差异说明');
+  }
+  const binding = bindingFor(repo, manifest.workItemPath, manifest, design.reviewManifestRef, manifest);
+  return { binding, expected: source.designDecisionRef };
+}
+
+/** 从实际卡槽复核人工决定，不采信命令参数、文件名、历史决定副本或 AI 自报状态。 */
+export function readTargetReview(repo, work, brief, briefRef, design) {
+  const { reviewManifestRef } = design;
+  if (!reviewManifestRef) throw new WorkflowError('缺少 V2.1 设计稿人工确认依据，请重新交稿送审');
+  const manifest = readTargetJson(repo, reviewManifestRef, 'V2.1 设计稿审阅清单');
+  const workItemPath = getWorkSource(work) ?? manifest.workItemPath;
+  let binding, expected;
+  if (brief.mode === 'reuse' && manifest.briefRef?.sha256 !== briefRef.sha256) {
+    ({ binding, expected } = reusedBinding(repo, work, brief, design, manifest));
+  } else {
+    requireEqual(manifest, designManifest(work, workItemPath, brief, briefRef, design), 'V2.1 整批设计稿');
+    binding = bindingFor(repo, workItemPath, work, reviewManifestRef, manifest);
+  }
+  const slot = currentSlot(binding);
+  const record = currentDecision(binding, slot);
+  if ((record && record.reviewId !== manifest.reviewId) || consumesReview(manifest, slot?.invalidInputs ?? [])) {
+    throw new WorkflowError('V2.1 设计稿的审阅批次或上游依据已失效');
+  }
+  if (expected) requireEqual(slot?.decisionRef, expected, '复用原稿的有效人工确认');
+  return { reviewManifestRef, decision: record?.decision ?? 'PENDING',
+    ...(expected && { inherited: true }),
+    ...(record?.feedback && { feedback: record.feedback }),
+    ...(record?.decision === 'APPROVED' && { designDecisionRef: slot.decisionRef }) };
+}
+
+/** 仅在 V2.2 前等待。后续步骤逐次检查实际批准版本，重置后无法用旧收据继续。 */
+export function requireDesignApproval(review) {
+  if (review?.decision !== 'APPROVED' || !review.designDecisionRef) {
+    const message = review?.decision === 'REJECTED' ? '设计稿已退回，请按意见修改并重新送审' : '设计稿须经人工确认后才能拆解与生产';
+    throw new WorkflowError('V2.1 ' + message, 'DESIGN_APPROVAL_REQUIRED');
+  }
+  return review.designDecisionRef;
+}
+
+/** 只在交稿与拆解之间显示审阅状态。已确认稿继续布局，退回稿先评估影响再重交。 */
+export function targetReviewProgress(repo, work, steps = readTargetSteps(repo, work)) {
+  if (!steps.master || steps.layout) return;
+  const { briefRef } = steps.brief.result;
+  const brief = readTargetJson(repo, briefRef, 'V2.1 设计简报');
+  const review = readTargetReview(repo, work, brief, briefRef, steps.master.result);
+  const next = { PENDING: 'review', APPROVED: 'layout', REJECTED: 'master' }[review.decision];
+  return { next, ...review };
+}

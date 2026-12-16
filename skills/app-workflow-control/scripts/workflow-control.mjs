@@ -13,6 +13,7 @@ import { transitionGates, visualHandoff } from './runtime/workflow-steps.mjs';
 import { rebindUpstream } from './runtime/upstream-rebinding.mjs';
 import { advanceGameStage, gameArchitectureTemplate } from './runtime/game-project.mjs';
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
+import { visualTarget } from './runtime/target-command.mjs';
 
 /** CLI 每个命令允许的参数，用于尽早拒绝拼错和越权操作。 */
 const OPTIONS = Object.freeze({
@@ -21,6 +22,7 @@ const OPTIONS = Object.freeze({
   status: ['repo', 'work-item', 'progress'], check: ['repo', 'work-item'], run: ['repo', 'work-item'],
   'assess-change': ['repo', 'work-item', 'spec'],
   'revise-module': ['repo', 'work-item', 'spec'],
+  'visual-target': ['repo', 'work-item', 'step', 'spec', 'groups', 'dry-run'],
   transition: ['decision', 'repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
   'visual-stage': ['groups', 'decision', 'repo', 'work-item', 'to'], 'unit-check': ['repo', 'work-item', 'result'],
   plan: ['repo', 'work-item', 'spec'], record: ['repo', 'work-item', 'unit', 'report'],
@@ -47,6 +49,10 @@ export async function main(argv = process.argv.slice(2)) {
   if (command === 'run') return output(await runSafe({ repo, workItem: args['work-item'] }), true);
   requireText(args['work-item'], '--work-item');
   repoPath(repo, args['work-item'], 'Work Item 路径');
+  if (command === 'visual-target') {
+    return output(await visualTarget({ repo, workItem: args['work-item'], step: args.step, spec: args.spec,
+      groups: args.groups, dryRun: args['dry-run'] }));
+  }
   if (command === 'game-stage') {
     const returnTo = args['return-to'];
     if (returnTo === undefined) {

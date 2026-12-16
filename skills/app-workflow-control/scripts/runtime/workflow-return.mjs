@@ -133,6 +133,8 @@ function invalidateReturnVisual(repo, work, scope, invalidatedRefs) {
   if (work.visual && !isWorld3D(work)) invalidateSingleDomainEvidence(repo, work, invalidatedRefs, stage);
   if (stage !== 'V3') discard(work, 'productionGroupsRef', 'V2');
   if (stage !== 'V3' && work.visual) {
+    // 回到 V2 必须重新签发生产依据。仅退到 V3 时继续使用原冻结稿。
+    discard(work.visual, 'targetProgressRef', 'V2');
     // 可选参考稿与受影响的临时生产记录不应泄漏到下一轮。
     for (const target of [work.visual, ...(work.visual.targets ?? [])]) {
       for (const key of Object.keys(target.reviews ?? {})) discard(target.reviews, key, 'V2');

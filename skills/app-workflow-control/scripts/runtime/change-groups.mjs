@@ -3,6 +3,12 @@ import { fileIdentityKey, WorkflowError } from './io.mjs';
 /** 布局关系可以互相约束，不参与生产依赖的拓扑排序。 */
 export const DISPLAY_KINDS = new Set(['ui', 'hud', 'world']);
 
+/** 正式组件源和读取的美术文件都参与影响评估。跨状态共用图片也能反查所有消费组。 */
+export function groupSourcePaths(group) {
+  return [...new Set([group.sourceRef.path, ...(group.art ?? [])
+    .filter(item => item.kind === 'asset').map(item => item.assetRef.path)])];
+}
+
 /** 点明组间锚定、互斥面板、跨状态复用容器等无法从同屏关系推断的约束。 */
 export function checkLayoutPeers(groups) {
   const byId = new Map(groups.map(group => [group.id, group]));
@@ -52,7 +58,7 @@ export function groupChangeScope(repo, data, ids, modify = [], declared = []) {
   for (const group of data.groups) {
     // 按关系分别编索引，同名的关卡、业务状态、目标或事件不能相互串联。
     const links = {
-      'shared-source': [fileIdentityKey(repo, group.sourceRef.path)],
+      'shared-source': groupSourcePaths(group).map(path => fileIdentityKey(repo, path)),
       'same-state': DISPLAY_KINDS.has(group.kind) ? group.stateIds : [],
       'same-scene': group.sceneIds ?? [], 'same-target': group.targetIds ?? [],
       'same-function': (group.feedbackEvents ?? []).map(event => event.functionId),

@@ -1,6 +1,6 @@
 # 布局卡片与工件
 
-本栈 V2 按组生产组件和布局，保留结构、状态变体与实际消费关系。[布局卡片](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)只在用户明确要求查看时使用。
+本栈 V2 先建立正式二维完整视觉目标，推理父级、参照、双轴停靠与适配，再按组生产组件，以实际素材组合预览并冻结。保留结构、状态变体与实际消费关系。[布局卡片](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md)只在用户明确要求查看时使用。
 
 ## 生成目录与产物
 

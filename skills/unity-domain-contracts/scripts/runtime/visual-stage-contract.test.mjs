@@ -104,7 +104,7 @@ test('视觉阶段身份在场景与显示层的 V1–V4 证据中均独立校�
   }
 });
 
-test('仅 V1 和 V4 需要人工决定，生产和实现复用方案', () => {
+test('Unity 领域 stageReviews 只登记 V1 与 V4，不接受手填的 V2.1 设计稿批准', () => {
   /** 构造两个端点使用的人工确认。 */
   const review = (stage) => ({ stage, confirmation: { workItemId: 'scene-1', stage, confirmedBy: 'user', confirmedAt: '2026-10-28T00:00:00Z', userMessageRef: 'example' } });
   for (const stage of ['V2', 'V3']) {

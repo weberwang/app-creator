@@ -19,6 +19,7 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { normalizeV4Animation } from './v4-frame-animation.mjs';
+import { assertTargetCard, isTargetReview } from './target-review.mjs';
 
 /** 各视觉阶段允许发起的独立审阅类型。 */
 export const KINDS = {
@@ -118,14 +119,16 @@ function appendReviewNotes(repo, work, first, bytes) {
 
 /** 阶段放行只认当前槽的批次、决定、工作项和实际版本，已撤回的批准文件不能再次使用。 */
 export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
-  if (!((stage === 'V1' && kind === 'module-plan') || (stage === 'V4' && kind === 'runtime-acceptance'))) {
-    throw new WorkflowError('模块仅在 V1 和 V4 需要用户决定');
+  if (!((stage === 'V1' && kind === 'module-plan') || (stage === 'V2' && kind === 'formal-design')
+      || (stage === 'V4' && kind === 'runtime-acceptance'))) {
+    throw new WorkflowError('模块决定仅适用于 V1 方案、V2.1 设计稿或 V4 验收');
   }
   const workItemPath = getWorkSource(work);
   if (!workItemPath) throw new WorkflowError('模块审阅须从实际工作项核对');
   const record = JSON.parse(readReferenced(repo, decisionRef, '模块审阅决定', 1024 * 1024).bytes);
   const { ref, manifest } = loadManifest(repo, work, record.manifestRef?.path, kind, true, true);
-  if (stage !== manifest.stage || (stage === 'V1' && !(work.visual?.modulePlanRef ?? work.modulePlanRef))) {
+  if (stage !== manifest.stage || (stage === 'V1' && !(work.visual?.modulePlanRef ?? work.modulePlanRef))
+      || (stage === 'V2' && !isTargetReview(manifest))) {
     throw new WorkflowError('审阅阶段或当前模块方案无效');
   }
   const binding = bindingFor(repo, workItemPath, work, ref, manifest);
@@ -147,7 +150,9 @@ export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true,
   if (!bytes.length || bytes.length > 1024 * 1024) throw new WorkflowError('阶段 5 审阅清单为空或超出允许大小');
   let manifest;
   try { manifest = JSON.parse(bytes); } catch { throw new WorkflowError('阶段 5 审阅清单不是有效 JSON'); }
-  return { ...validateManifest(repo, work, manifest, kind, verifyFiles, undefined, historical), ref: { path: file.relative, sha256: digest(bytes) } };
+  const ref = { path: file.relative, sha256: digest(bytes) };
+  assertTargetCard(repo, work, ref, manifest);
+  return { ...validateManifest(repo, work, manifest, kind, verifyFiles, undefined, historical), ref };
 }
 
 /** 关卡增量沿用原场景设计，仅展示本批范围和变化。首关和机制变更仍需完整方案图。 */
@@ -214,7 +219,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     if (verifyFiles && item.image !== undefined) {
       // 缩略图仅由正式字节生成，清单夹带的独立预览不参与读取和归档。
       if (manifest.kind === 'asset-review') verifyAssetImage(repo, item.image, `审阅项 ${id} 的正式图片`, read);
-      else imageType(read(repo, item.image, `审阅项 ${id} 的图片`, 15 * 1024 * 1024).bytes);
+      else imageType(read(repo, item.image, `审阅项 ${id} 的图片`, (isTargetReview(manifest) ? 16 : 15) * 1024 * 1024).bytes);
     }
     if (item.model !== undefined) {
       if (manifest.kind !== 'asset-review') throw new WorkflowError('正式模型预览须使用 V2 正式资产卡片');
@@ -320,6 +325,7 @@ export function approvedDecomposition(repo, workItemPath, work, layout, reviewId
 export function isCurrentReviewBatch(binding, work, slot, manifest, reader, { historical = false } = {}) {
   const { repo, workItemPath, kind, reviewId } = binding;
   if (reviewStageRoot(work, manifest.stage) !== binding.evidenceRoot || consumesReview(manifest, slot.invalidInputs ?? [])) return false;
+  assertTargetCard(repo, work, binding.manifestRef, manifest);
   const { v3, manifest: resolved } = validateManifest(repo, work, manifest, kind, true, reader, historical);
   if (slot.displayedImageHash !== displayedImageHash(resolved)) return false;
   validateStage4ArtReview(repo, workItemPath, work, manifest);

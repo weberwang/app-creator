@@ -5,6 +5,8 @@ description: 在 Taro 应用或小程序项目中规划与实现页面、业务�
 
 # Taro 技术栈
 
+正式二维显示按[视觉生产合同](../app-workflow-control/references/visual-target.md)由用户在 V2.1 整卡确认主稿与必要差异稿，再按组拆解、推理布局、生产素材、组合预览并冻结。V3 按[本栈还原要求](references/native-contracts.md#视觉目标与运行还原)核对实际消费，V4 由用户对照三图验收。
+
 先读公共 [app-creator-workflow](../app-creator-workflow/SKILL.md) 与 [app-workflow-control](../app-workflow-control/SKILL.md)，共用七阶段、工作项和 V1–V4。页面使用 `PAGE`，独立瞬态层使用 `DISPLAY_LAYER` 并绑定真实页面宿主，业务与平台适配使用 `MODULE`。
 
 识别工程时同时核对 `package.json` 中的 `@tarojs/taro` 或 `@tarojs/cli`、实际的 `config/index.js` 或 `config/index.ts`、入口和目标平台；通用配置文件不能单独证明 Taro。沿用项目锁定的 Taro、Node、包管理器、框架和编译器。新项目可按 [Taro 4.x 官方安装文档](https://docs.taro.zone/docs/GETTING-STARTED)优先选择 React 与 TypeScript；已有 Vue 等工程沿用其真实方案。

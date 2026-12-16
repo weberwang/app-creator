@@ -5,6 +5,7 @@ import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
 import { workshopStageFiles, workshopStageStamp } from './workshop-stage-files.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
+import { targetReviewProgress } from './target-review.mjs';
 import { isStandardFoundation } from './foundation-handoff.mjs';
 import { inspectGameProject, isGameProject } from './game-project.mjs';
 import { inspectProductProject } from './product-stage-gates.mjs';
@@ -49,6 +50,16 @@ export function readWorkshopStageStamp(dashboard) {
   return workshopStageStamp(repo, workshopStageFiles(repo, selectedPath));
 }
 
+/** 只解析已交稿工作项的收据。总览不解码图片，提交仍须通过整批文件核验。 */
+function designReviewState(repo, work) {
+  if (work.visual?.stage !== 'V2' || !work.visual.targetProgressRef || !['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
+  try {
+    return targetReviewProgress(repo, work)?.decision;
+  } catch {
+    return 'INVALID';
+  }
+}
+
 /** 显式路径也走控制器相同的项目边界检查。 */
 function itemSnapshot(repo, path, { file, work }) {
   const target = repoPath(repo, path, '工作项路径');
@@ -62,13 +73,16 @@ function itemSnapshot(repo, path, { file, work }) {
   const waiting = STAGES.slice(STAGES.indexOf(work.stageId) + 1, 3).filter((stage) =>
     work.transitionHistory?.findLast((row) => row.resetProductStages?.includes(stage))?.recheckStage);
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
+  const designState = designReviewState(repo, work);
+  const designLabel = { PENDING: '设计稿待确认', REJECTED: '设计稿待修改', INVALID: '设计稿依据待核对' }[designState];
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
     title: work.objective, type: work.workItemType, stageId: work.stageId, stageLabel: STAGE_LABELS[work.stageId],
     visualStage: work.visual?.stage ?? work.moduleStage ?? null, state: work.globalState,
-    // 控制器 REVIEW 在自主生产中是内部检查点，不应提示用户停下来审批。
-    stateLabel: work.globalState === 'REVIEW' && ['V2', 'V3'].includes(work.visual?.stage ?? work.moduleStage)
-      ? '自主推进' : workflowStateLabel(work.globalState),
+    // V2.1 是真实的整批确认节点，其他生产步骤的 REVIEW 仍为内部检查点。
+    stateLabel: designLabel ?? (work.globalState === 'REVIEW' && ['V2', 'V3'].includes(work.visual?.stage ?? work.moduleStage)
+      ? '自主推进' : workflowStateLabel(work.globalState)),
+    ...(designState === 'PENDING' && { pendingDesignReview: true }),
     updatedAt: file.mtimeMs, reviewRound,
     ...inspectStageHistory(repo, work), ...(waiting.length && { waitingRecheckStages: waiting }), resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),

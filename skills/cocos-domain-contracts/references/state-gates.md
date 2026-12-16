@@ -14,7 +14,7 @@ Work Item 状态、阶段、用户决定、BLOCKED/RETURN 与恢复规则以[当
 
 ## 统一阶段
 
-G0–G3 是[游戏生产里程碑](../../app-domain-toolkit/references/reference-orchestration-quality-gates.md)；工作项统一使用 V1–V4，其中 V1 确认完整模块方案并按需验证风险，V2 分开整理 UI、HUD 和游戏内容，复用共享结构，只为变化的部分补充设计与素材。V3 在正式场景实现并验证，V4 由用户试玩、反馈和定稿。实际阶段、状态和迁移使用[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)。
+G0–G3 是[游戏生产里程碑](../../app-domain-toolkit/references/reference-orchestration-quality-gates.md)；工作项统一使用 V1–V4，其中 V1 确认完整模块方案并按需验证风险，V2.1 先由用户整批确认正式二维新稿，再分开整理 UI、HUD 和游戏内容，复用共享结构，只为变化的部分补充设计与素材。V3 在正式场景实现并验证，V4 由用户试玩、反馈和定稿。实际阶段、状态和迁移使用[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)。
 
 ## V1–V4 机器状态依赖
 

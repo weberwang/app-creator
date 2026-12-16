@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { revisionEditIds } from './change-assessment.mjs';
-import { groupChangeScope } from './change-groups.mjs';
+import { groupChangeScope, groupSourcePaths } from './change-groups.mjs';
 import { changeFileIdentity } from './change-peers.mjs';
 import { fileIdentityKey, pathMatch, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
@@ -15,10 +15,10 @@ export function retainedSources(repo, data, impact, preview) {
   const editable = revisionEditIds(impact);
   const sources = new Map();
   const writable = new Set();
-  for (const group of data.groups) {
-    const key = fileIdentityKey(repo, group.sourceRef.path);
+  for (const group of data.groups) for (const path of groupSourcePaths(group)) {
+    const key = fileIdentityKey(repo, path);
     if (editable.has(group.id)) writable.add(key);
-    else sources.set(key, group.sourceRef.path);
+    else sources.set(key, path);
   }
   const assessed = new Map(preview.files.map(file => [fileIdentityKey(repo, file.path), file]));
   const retained = [];
@@ -73,6 +73,8 @@ function checkNewRelations(repo, data, editIds, assessed) {
 export function assertRevisionGroups(repo, revision, data) {
   if (revision?.scope !== 'production') return;
   const previous = originalGroups(repo, revision);
+  // 画风属于整个模块，局部修订不能绕过其他显示组的影响评估。
+  if (previous.gameStyle !== data.gameStyle) throw new WorkflowError('变更游戏整体画风须重新评估全部显示组，通过 RETURN 回到 V2');
   const editable = revisionEditIds(revision);
   const current = new Map(data.groups.map(group => [group.id, group]));
   const original = new Set(previous.groups.map(group => group.id));
@@ -101,10 +103,10 @@ export function assertRevisionOwnership(repo, work, pack) {
   const previous = originalGroups(repo, work.moduleRevision);
   const current = readJson(repo, productionIdentity(repo, work.productionGroupsRef, '本轮生产分组'));
   const groups = [...previous.groups, ...current.groups];
-  const writable = new Set(groups.filter(group => editable.has(group.id)).map(group => fileIdentityKey(repo, group.sourceRef.path)));
+  const writable = new Set(groups.filter(group => editable.has(group.id)).flatMap(groupSourcePaths).map(path => fileIdentityKey(repo, path)));
   const protectedFiles = new Map();
-  for (const group of groups) {
-    const source = fileIdentityKey(repo, group.sourceRef.path);
+  for (const group of groups) for (const path of groupSourcePaths(group)) {
+    const source = fileIdentityKey(repo, path);
     if (!writable.has(source)) protectedFiles.set(source, group.id);
   }
   for (const unit of pack.executionUnits) for (const owned of unit.paths) {

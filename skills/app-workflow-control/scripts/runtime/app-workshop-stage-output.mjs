@@ -14,9 +14,12 @@ import { MAX_VISUAL_MANIFEST, summarizeWorkshopManifest, workshopFeedbackPlan, w
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { readModuleOverview } from './app-workshop-module-overview.mjs';
+import { visualWorkshopOutputs } from './target-workshop.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
 const MAX_READ = 8 * 1024 * 1024;
+// 与视觉生产合同的图片上限一致，仍按原预算逐张生成缩略图。
+const MAX_VISUAL_IMAGE = 16 * 1024 * 1024;
 const MAX_IMAGE = 2 * 1024 * 1024;
 const MAX_TEXT = 48 * 1024;
 const MAX_VISUAL_TEXT = 8 * 1024;
@@ -35,7 +38,7 @@ function matchesImage(extension, bytes) {
 }
 
 /** 限定读取项目内普通文件，冻结引用变化后不展示旧版本。 */
-function readReference(repo, ref, invalidated) {
+function readReference(repo, ref, invalidated, limit = MAX_READ) {
   const value = typeof ref === 'string' ? { path: ref } : ref;
   if (!value || typeof value.path !== 'string') return null;
   try {
@@ -44,7 +47,7 @@ function readReference(repo, ref, invalidated) {
     const stat = lstatSync(path.absolute);
     if (!stat.isFile() || stat.isSymbolicLink()) return null;
     // 无法完整核验大文件，跳过该引用以维持读取预算。
-    if (stat.size > MAX_READ) return null;
+    if (stat.size > limit) return null;
     const bytes = readFileSync(path.absolute);
     if (value.sha256 !== undefined && (!/^[a-f0-9]{64}$/.test(value.sha256)
       || createHash('sha256').update(bytes).digest('hex') !== value.sha256)) return null;
@@ -225,7 +228,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       unavailableCount += 1;
       return null;
     }
-    const file = readReference(root, ref, invalidated);
+    const file = readReference(root, ref, invalidated, visualStage && image ? MAX_VISUAL_IMAGE : MAX_READ);
     if (!file) { unavailableCount += 1; return null; }
     // 清单是结构化输入，允许比正文预览更大的文件，但仍限制解析和传输范围。
     const manifest = manifestFor(file, work, phase, visualStage ? MAX_VISUAL_MANIFEST : MAX_TEXT);
@@ -457,6 +460,13 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       }
       const manifests = [];
       let productionGroups;
+      if (visualStage === 'V2' && visual.targetProgressRef) {
+        // 优先展示主稿和组合结果。收据或交稿发生变化时，不能用旧版本预览掩盖当前缺件。
+        try {
+          if (invalidated.has(fileIdentityKey(root, visual.targetProgressRef.path))) throw new WorkflowError('已撤销的视觉生产收据');
+          refs.V2.unshift(...visualWorkshopOutputs(root, work));
+        } catch { unavailableCount += 1; }
+      }
       for (const [ref, title] of refs[visualStage]) {
         if (!ref) continue;
         const manifest = add(ref, title, invalidated, work);
@@ -511,7 +521,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     return (async () => {
       for (const { output, ref, invalidated } of pendingImages) {
         try {
-          const file = readReference(root, ref, invalidated);
+          const file = readReference(root, ref, invalidated, MAX_VISUAL_IMAGE);
           if (!file || !matchesImage(extname(file.path).toLowerCase(), file.bytes)) throw new Error('图片引用已变化');
           const imageData = await workshopPreviewImage(file.bytes);
           if (!imageData || total + Buffer.byteLength(imageData) > MAX_TOTAL) throw new Error('预览超过消息上限');

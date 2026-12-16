@@ -16,6 +16,7 @@ const VISUAL_INPUTS = new Map([
     'modulePlanRef', 'modulePlanDecisionRef', 'functionBaselineRef', 'spaceApprovalRef', 'blockoutRunRef']],
   ['V2', ['foundationVisualRef', 'globalVisualBaselineRef', 'visualResearchRef', 'displayPlanDraftRef',
     'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'versionDesignSnapshotRef',
+    'targetProgressRef', 'designDecisionRef', 'reviewManifestRef',
     'coverageRef', 'sceneDesignRef', 'directionApprovalRef', 'productionGroupsRef', 'V2',
     'levelAssemblyRef', 'levelAssemblySnapshotRef', 'modelProductionBasisRef', 'modelSpecRef',
     'assetReviewRef', 'modelBaselineRef', 'sampleRef']],
@@ -152,7 +153,7 @@ function affectedOutputs(repo, node) {
   const { work, targetStage: stage } = node;
   const refs = [work.implementationPackageRef, work.evidenceRef, work.integrationEvidenceRef, work.moduleRunRef, work.moduleAcceptanceRef, work.visual?.moduleRuntimeRef];
   if (stage === 'V1') refs.push(work.visual?.functionBaselineRef, work.modulePlanDecisionRef);
-  if (stage === 'V1' || stage === 'V2') refs.push(work.visual?.versionDesignSnapshotRef, work.productionGroupsRef);
+  if (stage === 'V1' || stage === 'V2') refs.push(work.visual?.targetProgressRef, work.visual?.versionDesignSnapshotRef, work.productionGroupsRef);
   if (work.workItemType === 'FOUNDATION') refs.push(work.foundationVisualRef, work.globalVisualBaselineRef, work.globalDataRef);
   return refs.filter(Boolean).concat(decisionOutputs(repo, node));
 }

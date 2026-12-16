@@ -182,8 +182,12 @@ test('游戏分组交接在 V2 分开世界与界面，运行验证覆盖状态�
   for (const [designRoute, owner] of [['world-2d', 'level_designer_2d'], ['world-3d', 'level_designer_3d']]) {
     const result = response({ status: 'PASS', work: { ...base, visual: { stage: 'V2', designRoute } } });
     assert.equal(result.metadata.sceneHandoff.owner, owner);
-    assert.match(result.next.join(' '), /按组整理 UI、HUD、游戏内容/);
-    assert.doesNotMatch(result.next.join(' '), /等待.*确认|逐张.*送审/);
+    const guide = result.next.join(' ');
+    assert.match(guide, /按组整理 UI、HUD、游戏内容/);
+    // 二维新稿只整批确认一次。纯三维世界仍走空间与原生场景验证，不能强加平面制图节点。
+    if (designRoute === 'world-2d') assert.match(guide, /V2\.1 等待整批人工确认.*确认后推理父级/);
+    else assert.doesNotMatch(guide, /等待.*确认|设计稿.*整批/);
+    assert.doesNotMatch(guide, /逐张.*送审/);
   }
   const run = response({ status: 'PASS', work: { ...base, visual: { stage: 'V3', designRoute: 'game-ui' } } });
   assert.match(run.next.join(' '), /逐态验证.*转换与恢复/);

@@ -70,7 +70,7 @@ V3 的实际文案、字体与完整排版快照、动态输入用例、图片�
 
 先按[完整拆解与视觉显著性](../../threejs-game-asset-integration/references/asset-production-routes.md#完整拆解与视觉显著性)判断文字承担的视觉作用、内容变化与复用需求，而不是把所有文字统一指定为系统文本或位图。明显美术标题优先使用独立字图；带统一字形风格的提示根据文案是否固定选择字图或位图字体；视觉特征不明显的操作标签优先考虑 `threejs-text`。字体替代及低显著性差异只在适用的 `usability` 拆解方案中明确说明，原字体未知仍保留观察事实，不能把所选替代字体冒充原字体。
 
-选择 `threejs-text` 后，当前字体和文字 renderer 必须实现方案要求保留的字形、排版、填色/渐变、描边、阴影、发光及其它效果，并说明可核验实现依据；能够显示相同文案不足以证明美术文字还原。不能把非文本区域的“简单规则渐变可实现”直接套到文字，也不能在实现时静默删去已确认效果、猜用默认字体或提高容差使该路线通过。`exact` 或明确指定字体/效果时遵守精确要求。视觉来源与拆解标签遵循[程序还原资格与位图回退](../../threejs-game-asset-integration/references/asset-production-routes.md#程序还原资格与位图回退)。
+选择 `threejs-text` 后，按实际字体实现字形、排版和纯色填色。渐变、描边、阴影、发光等美术效果通过字图、位图字体或独立素材交付。不得删去已确认效果、猜用默认字体或提高容差。`exact` 或明确指定字体/效果时遵守精确要求。视觉来源与拆解标签遵循[程序还原资格与位图回退](../../threejs-game-asset-integration/references/asset-production-routes.md#程序还原资格与位图回退)。
 
 - 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-contract.md#文字路线判定)。
 

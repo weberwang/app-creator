@@ -44,7 +44,7 @@
 
 ## 实施顺序状态硬门
 
-effect-image 的 V2 功能归属记录在生产组的拆解数据中，遵守[功能语义分组约束](../../phaser4-game-ui-layout/references/functional-semantic-grouping.md)。最终元素声明 `parent_element_id` 与 `semantic_grouping.kind/rationale`，独立定位参照通过 `ui_layout.position_reference_id` 表达，非根溢出通过 `visual_overflow` 说明。父级与定位依赖分别确认，不以几何包含或位置依赖改树。机器检查结构、参照、合并依赖环及边界，语义与理由依据 V1 方案核对。真实拆解事实变化时更新受影响确认，不自动改写已冻结项目工件。
+effect-image 的二维主稿与必要差异稿在 [V2.1](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示) 由用户整卡确认后再拆解。V2.2 将功能归属记录在生产组的拆解数据中，遵守[功能语义分组约束](../../phaser4-game-ui-layout/references/functional-semantic-grouping.md)。最终元素声明 `parent_element_id` 与 `semantic_grouping.kind/rationale`，独立定位参照通过 `ui_layout.position_reference_id` 表达，非根溢出通过 `visual_overflow` 说明。父级与定位依赖分别确认，不以几何包含或位置依赖改树。机器检查结构、参照、合并依赖环及边界，语义与理由依据 V1 方案核对。真实拆解事实变化时更新受影响确认，不自动改写已冻结项目工件。
 
 基础、场景和显示层顺序按[公共工作流](../../app-creator-workflow/references/workflow.md)及各自的视觉证据执行。
 

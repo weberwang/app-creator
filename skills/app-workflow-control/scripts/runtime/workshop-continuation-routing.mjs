@@ -7,7 +7,9 @@ import { advanceProjectReviewStage } from './project-review-card.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { workshopReviewText } from './workshop-handoff-text.mjs';
 import { readReferenced } from './stage5-review-records.mjs';
-import { assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
+import { assertPendingContinuationTarget, isDesignRevision } from './workshop-continuation-review.mjs';
+import { needsVisualTarget, readTargetJson, readTargetSteps } from './target-records.mjs';
+import { readTargetReview } from './target-review.mjs';
 import {
   ackWorkshopContinuationOpened, beginWorkshopContinuationDelivery, claimWorkshopContinuation, finishWorkshopContinuationDelivery,
   readWorkshopContinuation, readWorkshopContinuationForSource, reconcileHostDelivery, recordWorkshopContinuation, registerWorkshopContinuation, workshopContinuationTools,
@@ -227,7 +229,7 @@ function nextAfterSketches(repo, source) {
 export function canAdvance(entry, candidate, sameWork, target, repo, source) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
-  if (entry.intent === 'revise') return sameWork && entry.node === candidate;
+  if (entry.intent === 'revise') return sameWork && (entry.node === candidate || isDesignRevision(entry, candidate, target));
   if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);
   if (phaseStep < 0 || phaseStep > 1) return false;
@@ -244,9 +246,19 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
     if (fromKind === 'global-character-design') return sameWork && toKind === 'global-visual-baseline';
 
   }
-  // 两次人工决策之间 AI 连续完成 V2、V3，不必提交中间卡片来接续原会话。
+  // 新制二维稿的下一张人工卡是 V2.1。只有无需出稿或沿用原确认的模块可以从 V1 直接接续 V4。
   if (sameWork && ['V1', 'V2'].includes(fromVisual) && toVisual === 'V4') {
-    return toKind === 'runtime-acceptance' && (target.visual?.stage ?? target.moduleStage) === 'V4';
+    if (toKind !== 'runtime-acceptance' || (target.visual?.stage ?? target.moduleStage) !== 'V4') return false;
+    if (!needsVisualTarget(target)) return true;
+    const steps = readTargetSteps(repo, target);
+    if (!steps.freeze) return false;
+    const { briefRef } = steps.brief.result;
+    const brief = readTargetJson(repo, briefRef, 'V2.1 审阅简报');
+    const review = readTargetReview(repo, target, brief, briefRef, steps.master.result);
+    if (review.decision !== 'APPROVED' || review.designDecisionRef.sha256 !== steps.layout.result.designDecisionRef?.sha256) return false;
+    if (entry.intent === 'task' || (review.inherited && fromVisual === 'V1')) return true;
+    return fromKind === 'formal-design' && fromVisual === 'V2' && entry.source?.path === review.designDecisionRef.path
+      && entry.source.sha256 === review.designDecisionRef.sha256;
   }
   if (sameWork && (target.visual || target.moduleStage) && fromVisual && toVisual) return Number(toVisual[1]) - Number(fromVisual[1]) <= 1
     && Number(toVisual[1]) >= Number(fromVisual[1]) && (entry.node !== candidate || entry.intent === 'task');

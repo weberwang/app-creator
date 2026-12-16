@@ -10,7 +10,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-场景视觉阶段依次使用 V1–V4。V2 按组交接布局与资源。三栈专项工具用 `LAYOUT` 标记布局工作，用 `ASSETS` 的 `asset-integration` 证据绑定 `visualManifestFile` 与导入结果。两者都是 V2 内部工作。V3 在实施包中核对实际组合与运行候选，V4 提交当前版本供用户审阅。
+场景视觉阶段依次使用 V1–V4。V2.1 由用户整批确认正式二维新稿，再按组交接布局与资源。三栈专项工具用 `LAYOUT` 标记布局工作，用 `ASSETS` 的 `asset-integration` 证据绑定 `visualManifestFile` 与导入结果。两者都是 V2 内部工作。V3 在实施包中核对实际组合与运行候选，V4 提交当前版本供用户审阅。
 
 > 适用技术栈：cocos、phaser、threejs。
 

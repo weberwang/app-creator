@@ -1,0 +1,222 @@
+import { isDeepStrictEqual } from 'node:util';
+import { DISPLAY_KINDS } from './change-groups.mjs';
+import { revisionEditIds } from './change-assessment.mjs';
+import { WorkflowError } from './io.mjs';
+import { requireOneOf, requireText } from './validation.mjs';
+import { buildTargetLayout, validateTargetLayout } from './target-layout.mjs';
+import { readTargetJson, requireEqual, saveTargetJson, targetPng } from './target-records.mjs';
+
+/** 明确新制方式，复用已有资产另走原始记录校验，不向生图工具派发任务。 */
+export const ASSET_METHODS = Object.freeze(['direct-image-generation', 'svg-to-png', 'animation-frame', 'artist-export']);
+
+/** 用完整主稿或差异图的区域提供视觉依据，区域采用对应原图的像素坐标。 */
+function componentRegion(repo, brief, design, component) {
+  const stateId = component.referenceStateId ?? brief.stateId;
+  let imageRef = design.masterRef;
+  let { width, height } = brief.viewport;
+  if (stateId !== brief.stateId) {
+    const variant = design.variants.find(row => row.stateId === stateId);
+    if (!variant || !component.stateIds.includes(stateId)) throw new WorkflowError(component.id + ' 引用了不存在或不适用的差异稿');
+    imageRef = variant.imageRef;
+    const bytes = targetPng(repo, imageRef, '组件差异依据');
+    width = bytes.readUInt32BE(16);
+    height = bytes.readUInt32BE(20);
+  }
+  const bounds = component.referenceBounds ?? component.bounds;
+  if (![bounds?.x, bounds?.y, bounds?.width, bounds?.height].every(Number.isSafeInteger)
+      || bounds.x < 0 || bounds.y < 0 || bounds.width <= 0 || bounds.height <= 0
+      || bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+    throw new WorkflowError(component.id + ' 缺少有效设计稿参考区域');
+  }
+  return { imageRef, stateId, bounds };
+}
+
+/** 每个任务完整携带共用主稿，区域只用于定位。局部提示不能替代主稿、风格和状态约束。 */
+function assetTask(component, region, brief, design) {
+  const { id, name, groupId, artTarget, stateIds, production } = component;
+  if (![production?.width, production?.height].every(n => Number.isSafeInteger(n) && n > 0)
+      || production.width * production.height > 40_000_000 || typeof production.transparent !== 'boolean') {
+    throw new WorkflowError(id + ' 缺少正式素材目标尺寸或透明背景要求');
+  }
+  requireOneOf(production.method, [...ASSET_METHODS, 'reuse'], id + ' 正式素材生产方式');
+  if (brief.formalImageMethod !== 'per-asset' && ['direct-image-generation', 'svg-to-png'].includes(production.method)
+      && production.method !== brief.formalImageMethod) {
+    throw new WorkflowError(id + ' 与冻结的正式素材路线不一致');
+  }
+  for (const name of ['material', 'lighting', 'state']) requireText(production[name], id + ' 的 ' + name);
+  return {
+    componentId: id, name, groupId, artTarget, stateIds, masterRef: design.masterRef, region,
+    globalVisualBaselineRef: brief.globalVisualBaselineRef, production,
+  };
+}
+
+/** 元素和状态双向覆盖，容器保留模板，不要求每一个关卡单元单独拆解。 */
+function buildTasks(repo, plan, brief, design, components) {
+  const missing = new Set(plan.entries.filter(row => row.kind === 'element').map(row => row.id));
+  // 部分已确认的 V1 只登记功能和状态。沿用已确认条目作为设计来源，无需重新发起 V1 审批。
+  const elements = missing.size ? new Set(missing) : new Set(plan.entries.filter(row => row.kind === 'function').map(row => row.id));
+  const states = new Set(plan.entries.filter(row => row.kind === 'state').map(row => row.id));
+  const tasks = [], sources = [];
+  for (const item of components) {
+    requireText(item.name, item.id + ' 组件名称');
+    requireText(item.groupId, item.id + ' 所属生产组');
+    if (!Array.isArray(item.elementIds) || !item.elementIds.length || new Set(item.elementIds).size !== item.elementIds.length
+        || item.elementIds.some(id => !elements.has(id)) || item.stateIds.some(id => !states.has(id))) {
+      throw new WorkflowError(item.id + ' 的 elementIds 或 stateIds 未关联 V1 显示要素和状态');
+    }
+    for (const id of item.elementIds) missing.delete(id);
+    const region = componentRegion(repo, brief, design, item);
+    sources.push({ componentId: item.id, ...region });
+    if (item.role === 'asset' || item.role === 'solid') requireText(item.artTarget, item.id + ' 美术目标');
+    else if (item.artTarget !== undefined) throw new WorkflowError('文字和布局容器不能代替正式美术 ' + item.id);
+    if (item.role === 'asset') tasks.push(assetTask(item, region, brief, design));
+    else if (item.production !== undefined) throw new WorkflowError('只有独立美术可携带素材任务 ' + item.id);
+    if (item.role === 'text') {
+      requireText(item.text?.value, item.id + ' 代表文案');
+      requireText(item.text?.fontFamily, item.id + ' 字体');
+    }
+  }
+  if (missing.size) throw new WorkflowError('V2.2 未覆盖 V1 要素 ' + [...missing].join('、'));
+  if (!components.some(item => item.role !== 'container' && item.stateIds.includes(brief.stateId))) {
+    throw new WorkflowError('代表状态只有空容器，不能生成实际预览');
+  }
+  return { tasks, sources };
+}
+
+/** 冻结双向锚点等语义决定和程序复算值，生产者与运行端读取同一份布局。 */
+export async function decomposeTarget(repo, work, plan, brief, design, spec, directory) {
+  const { components, decisions } = spec;
+  const { viewport, safeArea } = brief;
+  const { nodes } = buildTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions });
+  const { tasks, sources } = buildTasks(repo, plan, brief, design, components);
+  const decompositionRef = await saveTargetJson(repo, directory + '/decomposition/components.json', {
+    masterRef: design.masterRef, components, sources,
+  });
+  const layoutRef = await saveTargetJson(repo, directory + '/decomposition/layout.json', {
+    decompositionRef, viewport, safeArea, decisions, nodes,
+  });
+  const tasksRef = await saveTargetJson(repo, directory + '/assets/references/tasks.json', {
+    workItemId: work.workItemId, decompositionRef, layoutRef, tasks,
+  });
+  return { decompositionRef, layoutRef, tasksRef };
+}
+
+/** 生产、冻结和交接共用相同的复算，防止修改决策以外的派生布局值。 */
+export function loadTargetLayout(repo, work, plan, brief, design, refs) {
+  const decomposition = readTargetJson(repo, refs.decompositionRef, 'V2.2 组件拆解');
+  const layout = readTargetJson(repo, refs.layoutRef, 'V2.2 语义布局');
+  const record = readTargetJson(repo, refs.tasksRef, 'V2.2 组件参考任务');
+  const { components } = decomposition;
+  const { nodes, decisions } = layout;
+  const { viewport, safeArea } = brief;
+  requireEqual(decomposition.masterRef, design.masterRef, '拆解主稿');
+  requireEqual(layout.decompositionRef, refs.decompositionRef, '布局组件表');
+  requireEqual(layout.viewport, viewport, '布局视口');
+  requireEqual(layout.safeArea, safeArea, '布局安全区');
+  validateTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions, nodes });
+  const { tasks, sources } = buildTasks(repo, plan, brief, design, components);
+  requireEqual(decomposition.sources, sources, '显示组件设计来源');
+  requireEqual(record, { workItemId: work.workItemId, decompositionRef: refs.decompositionRef, layoutRef: refs.layoutRef, tasks },
+    '组件任务与设计来源');
+  return { components, nodes, decisions, tasks };
+}
+
+/** 从实际父子、跨组参照和有意叠放推导联动组。它们只参与变更评估，不制造生产依赖环。 */
+export function linkLayoutPeers(data, { components, nodes }) {
+  if (!Array.isArray(data?.groups)) throw new WorkflowError('缺少生产组 groups');
+  const owners = new Map(components.map(item => [item.id, item.groupId]));
+  const relations = new Map();
+  for (const node of nodes) {
+    const owner = owners.get(node.id);
+    for (const id of [node.parentId, node.referenceId, ...(node.overlaps ?? [])]) {
+      const peer = owners.get(id);
+      if (!peer || peer === owner) continue;
+      if (!relations.has(owner)) relations.set(owner, new Set());
+      relations.get(owner).add(peer);
+    }
+  }
+  for (const group of data.groups) {
+    if (!relations.has(group.id)) continue;
+    const peers = group.layoutPeers ?? [];
+    if (!Array.isArray(peers) || new Set(peers).size !== peers.length) throw new WorkflowError('layoutPeers 必须为不重复的标识数组');
+    group.layoutPeers = [...new Set([...peers, ...relations.get(group.id)])];
+  }
+}
+
+/** 对照事前评估核对实际差异。仅承诺复验的宽高、位置或适配不能随返工静默改变。 */
+function checkAssessedGeometry(revision, before, after) {
+  const display = revision?.assessment?.display;
+  if (!display) return;
+  const affected = new Set();
+  if (!before || !after) affected.add('layout');
+  else {
+    if (['width', 'height'].some(key => before.bounds[key] !== after.bounds[key])) affected.add('size');
+    if (['x', 'y'].some(key => before.bounds[key] !== after.bounds[key])) affected.add('position');
+    if (['parentId', 'referenceId', 'axisAlignment', 'root', 'zOrder', 'clipPolicy', 'visualOverflow', 'overlaps']
+      .some(key => !isDeepStrictEqual(before[key], after[key]))) affected.add('layout');
+    if (['sizePolicy', 'responsiveRule', 'dynamic'].some(key => !isDeepStrictEqual(before[key], after[key]))) affected.add('adaptation');
+  }
+  for (const aspect of affected) {
+    if (!display.adjust.includes(aspect)) throw new WorkflowError('实际布局改动超出事前评估 ' + aspect + '，须重新 assess-change');
+  }
+}
+
+/** 复用原稿时禁止把整体重新布局伪装成一次局部换件，未授权的联动修改必须回到影响评估。 */
+export function checkLayoutChange(repo, work, brief, data, layout) {
+  if (!work.moduleRevision && brief.mode !== 'reuse') return;
+  const previousRef = work.moduleRevision?.previousGroupsRef ?? brief.sourceGroupsRef;
+  const previous = readTargetJson(repo, previousRef, '修改前分组');
+  const old = previous.visualTarget;
+  if (!old) throw new WorkflowError('原始生产缺少视觉依据，请先迁回 V2 制作新稿');
+  if (brief.mode === 'reuse' && previous.gameStyle !== data.gameStyle) throw new WorkflowError('全局美术风格变化须重新生成主稿');
+  const { components } = readTargetJson(repo, old.decompositionRef, '原始组件表');
+  const { nodes } = readTargetJson(repo, old.layoutRef, '原始布局');
+  const editable = work.moduleRevision && revisionEditIds(work.moduleRevision);
+  const changed = new Set();
+  const remaining = new Map(layout.components.map((item, i) => [item.id, { item, node: layout.nodes[i] }]));
+  for (const [i, item] of components.entries()) {
+    const current = remaining.get(item.id);
+    remaining.delete(item.id);
+    if (current && isDeepStrictEqual(current.item, item) && isDeepStrictEqual(current.node, nodes[i])) continue;
+    if (editable && (!editable.has(item.groupId) || (current && !editable.has(current.item.groupId)))) {
+      throw new WorkflowError('组件布局或尺寸超出已评估的修改组 ' + item.groupId + '，请重新 assess-change');
+    }
+    checkAssessedGeometry(work.moduleRevision, nodes[i], current?.node);
+    if (!current || !isDeepStrictEqual(nodes[i], current.node)) changed.add(item.id);
+  }
+  if (editable && [...remaining.values()].some(({ item }) => !editable.has(item.groupId))) {
+    throw new WorkflowError('新增组件须位于允许修改的显示组');
+  }
+  if (remaining.size) checkAssessedGeometry(work.moduleRevision, null, remaining.values().next().value.node);
+  if (brief.mode === 'reuse' && (changed.size === components.length
+      || (brief.scope === 'template' && (changed.size || remaining.size)))) {
+    throw new WorkflowError('整体布局已变化，不能声明复用原稿');
+  }
+}
+
+/** 正式分组逐一覆盖组件、状态及素材。即使某个变体不在代表帧，也不能漏登记。 */
+export function checkComponentCoverage(data, { components, nodes }) {
+  const groups = new Map(data.groups.filter(item => DISPLAY_KINDS.has(item.kind)).map(item => [item.id, item]));
+  const missing = new Map([...groups].map(([id, item]) => [id, new Set(item.stateIds)]));
+  const art = new Map([...groups].map(([id, item]) => [id, new Set(item.art.map(entry => entry.target))]));
+  for (const component of components) {
+    const group = groups.get(component.groupId);
+    if (!group || component.stateIds.some(state => !group.stateIds.includes(state))) {
+      throw new WorkflowError(component.id + ' 对应的生产组或状态超出已拆解范围');
+    }
+    for (const state of component.stateIds) missing.get(group.id).delete(state);
+    if (component.artTarget) {
+      const source = group.art.find(entry => entry.target === component.artTarget);
+      if (!source || component.role !== source.kind) throw new WorkflowError(component.id + ' 的美术生产方式或目标不匹配');
+      art.get(group.id).delete(component.artTarget);
+    }
+  }
+  for (const [id, group] of groups) {
+    if (missing.get(id).size || art.get(id).size) throw new WorkflowError('显示组缺少状态或美术的对应设计来源 ' + id);
+    if (group.assembly === 'dynamic-container' && !components.some((component, index) => component.groupId === id
+        && component.elementIds.includes(id) && component.role === 'container' && nodes[index].sizePolicy === 'dynamic'
+        && nodes[index].dynamic.source === group.dynamic.dataSource)) {
+      throw new WorkflowError('数据容器必须绑定真实模板和同源动态布局 ' + id);
+    }
+  }
+}

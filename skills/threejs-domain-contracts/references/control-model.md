@@ -44,7 +44,7 @@
 
 ## 实施顺序状态硬门
 
-effect-image 的 V2 功能归属记录在生产组的拆解数据中，遵守[功能语义分组约束](../../threejs-game-ui-layout/references/functional-semantic-grouping.md)。最终元素必须显式声明 `parent_element_id` 与 `semantic_grouping.kind/rationale`；位置依赖决定父子归属，共同表达同一信息且没有位置依赖的元素列为同组同级项，布局严格继承，不以几何包含兜底。机器检查归属结构和身份，语义依据 V1 方案核对。新增容器、归属或理由变化时更新对应组的拆解记录并使受影响的布局身份失效，不自动改写已冻结的项目工件。
+effect-image 的二维主稿与必要差异稿在 [V2.1](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示) 由用户整卡确认后再拆解。V2.2 将功能归属记录在生产组的拆解数据中，遵守[功能语义分组约束](../../threejs-game-ui-layout/references/functional-semantic-grouping.md)。最终元素必须显式声明 `parent_element_id` 与 `semantic_grouping.kind/rationale`；位置依赖决定父子归属，共同表达同一信息且没有位置依赖的元素列为同组同级项，布局严格继承，不以几何包含兜底。机器检查归属结构和身份，语义依据 V1 方案核对。新增容器、归属或理由变化时更新对应组的拆解记录并使受影响的布局身份失效，不自动改写已冻结的项目工件。
 
 基础、场景和显示层顺序按[公共工作流](../../app-creator-workflow/references/workflow.md)及各自的视觉证据执行。
 

@@ -5,6 +5,8 @@ description: 在已选用 Unity 的游戏或交互项目中制定与实现 Unity
 
 # Unity 技术栈
 
+正式二维显示按[视觉生产合同](../app-workflow-control/references/visual-target.md)由用户在 V2.1 整卡确认主稿与必要差异稿，再按组拆解、推理布局、生产素材、组合预览并冻结。V3 按[本栈还原要求](references/native-contracts.md#视觉目标与运行还原)核对实际消费，V4 由用户对照三图验收。游戏禁用 SaaS 风。
+
 从零游戏在阶段 3 使用[固定工程与显示树模板](templates/game-architecture.json)，并按[统一模板流程](../app-creator-workflow/references/game-architecture.md)实施和验收。
 
 已选 CrazyGames、微信／抖音小游戏、Google Play 或 App Store 时，按[渠道接入](../app-release/references/channel-platform-integration.md)核实当前 Unity 版本对应的 Web、小游戏适配或原生构建路线，再接入所选平台能力；Editor 或普通 WebGL 可运行不证明渠道通过。

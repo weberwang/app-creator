@@ -18,7 +18,7 @@ SCENE、PAGE 或 DISPLAY_LAYER 在 V1 确认当前模块完整方案及其功能
 
 各技术栈的 DISPLAY_LAYER 功能证据还须绑定单一实际宿主与层类型：直接实现时每个功能执行结果记录 `hostId`、`layerType`；共享功能来源的行为证据也记录相同字段。宿主或类型变化后须针对新上下文重新验证原功能范围并更新基线，不能复用旧宿主的业务通过记录。不同宿主可以共用实现，但各自的验证证据必须与实际宿主一致。
 
-弹窗与 Toast 按[弹窗公共设计方案](../../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗公共设计方案)在第 4 阶段确定公共风格，V1 确认模块方案，V2 按需设计适用模块状态与进度稿。实际宿主提供 V3 正式组合入口；各 DISPLAY_LAYER 保存自己的阶段和证据。设计和资源交付引用写入计划；`visual.functionDependencies` 引用真实非视觉 MODULE 或 feature INTEGRATION 的行为证据。
+弹窗与 Toast 按[弹窗公共设计方案](../../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗公共设计方案)在第 4 阶段确定公共风格，V1 确认模块方案，V2 为全新独立弹窗生成完整代表稿，公共模板与状态仅补必要差异。实际宿主提供 V3 正式组合入口；各 DISPLAY_LAYER 保存自己的阶段和证据。设计和资源交付引用写入计划；`visual.functionDependencies` 引用真实非视觉 MODULE 或 feature INTEGRATION 的行为证据。
 
 ## 导航框架与共享路由
 

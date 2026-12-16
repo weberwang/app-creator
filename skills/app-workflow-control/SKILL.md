@@ -11,7 +11,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 任何修改先[评估影响](references/change-impact.md)，区分直接修改、同步修改和仅复验。显示层检查布局、尺寸、位置、输入与适配。
 
-阶段 5 V1–V3 用持续模式。用户确认 V1 [模块方案](../app-domain-toolkit/references/module-design/overview.md)后接续 V2 设计生产、V3 实现验证，V4 人工定稿。按[分组与变体](references/version-visual-gate.md#v2-state-variants)复用[多状态设计](../app-creator-workflow/references/workflow.md#state-design-reuse)。游戏按[事件](references/version-visual-gate.md#game-feedback)制作和验证手感与表现反馈。
+阶段 5 V1–V3 用持续模式。V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，V3 还原验证，V4 人工对照定稿。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 
 - 控制器是[研发阶段与平台接入](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据的权威。PROJECT 承担立项、需求与基础基线，MODULE 承担功能，INTEGRATION 的 `feature` 对应跨模块集成、`final` 对应整体验收。阶段 8 复用 RELEASE 工作项，实际上线须单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。

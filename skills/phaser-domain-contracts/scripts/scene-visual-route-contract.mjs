@@ -15,6 +15,7 @@ import { deliveryKindForProductionMethod } from "../../app-domain-toolkit/script
 import { validateReuseProductionGate } from "./visual-confirmation-reuse-gates.mjs";
 import { validateReuseSuitability as validateSharedReuseSuitability } from "../../app-domain-toolkit/scripts/visual/asset-reuse-contract.mjs";
 import { validateFixedVisualProductionMethod } from "./visual-decomposition-confirmation.mjs";
+import { isNativeFillEligible } from "../../app-domain-toolkit/scripts/visual/native-solid-fill.mjs";
 import { validateNativeRenderContract, validateNativeRuntimeEvidence } from "./native-render-contract.mjs";
 
 /** 图片资产与 Phaser 原生是唯一可交付的场景来源分类。 */
@@ -48,13 +49,10 @@ const PLAN_MODES = new Set(["generate-now", "reuse-existing", "runtime-program"]
 const NATIVE_PRIMITIVES = new Set([
   "pure-color",
   "basic-geometry",
-  "regular-line",
-  "regular-gradient",
   "mask",
   "progress-fill",
   "layout-structure",
   "dynamic-data",
-  "program-effect",
   "text",
   "not-applicable",
 ]);
@@ -113,7 +111,6 @@ const NATIVE_ELEMENT_TYPES = new Set([
   "particle",
   "shader",
 ]);
-const DISTINCTIVE_FEATURE_PATTERN = /特色|复杂|distinctive|complex|材质|纹理|texture|material|不规则|非规则|irregular|定制描边|custom\s*(?:outline|stroke)|阴影|shadow|高光|highlight|装饰纹样|品牌|brand|像素美术|pixel\s*(?:art)?|绘制细节|paint(?:ed)?\s*detail|插画|illustration/i;
 
 /** 统一拒绝已废止的单区域混合输入，避免 composite 路线和遗留字段分别报重复错误。 */
 function compositeRouteError(stage, contract, region, actual) {
@@ -168,36 +165,8 @@ function planMode(region) {
   return isObject(region?.implementation_plan) ? region.implementation_plan.mode : undefined;
 }
 
-/** 将观察到的字段展平为字符串，识别会改变路线的材质/装饰事实。 */
-function searchableFeatures(features) {
-  return (Array.isArray(features) ? features : [features]).map((item) => {
-    if (typeof item === "string") return item;
-    try { return JSON.stringify(item); } catch { return String(item ?? ""); }
-  }).join(" ");
-}
-
-/** 判断元素是否具备不能默认交给原生绘制的游戏美术特征。 */
-function isDistinctiveVisual(analysis) {
-  return analysis.distinctive_visual === true
-    || analysis.visual_complexity === "distinctive"
-    || analysis.visual_complexity === "mixed"
-    || DISTINCTIVE_FEATURE_PATTERN.test(searchableFeatures(analysis.observed_features));
-}
-
-/** 读取预声明容差 ID，供原生路线的精确等价性例外绑定。 */
-function toleranceIds(contract) {
-  const values = contract?.predeclared_tolerances ?? contract?.predeclaredTolerances ?? [];
-  return new Set((Array.isArray(values) ? values : []).map((item) => item?.id ?? item?.tolerance_id).filter(nonEmptyString));
-}
-
-/** 读取区域批准例外 ID；例外必须已经在区域合同中冻结。 */
-function approvedExceptionIds(region) {
-  const values = region?.approved_exception_ids ?? region?.approvedExceptionIds ?? [];
-  return new Set((Array.isArray(values) ? values : []).filter(nonEmptyString));
-}
-
 /** 验证 native_suitability，并把资格证据与路线选择分开记录。 */
-function validateNativeSuitability(analysis, region, contract, stage, errors, context) {
+function validateNativeSuitability(analysis, region, contract, stage, errors) {
   const suitability = analysis.native_suitability;
   if (!isObject(suitability)) {
     errors.push(routeError(stage, contract, region, "visual_route_analysis.native_suitability 必须是对象", { missing: "native_suitability" }));
@@ -210,17 +179,9 @@ function validateNativeSuitability(analysis, region, contract, stage, errors, co
   if (analysis.selected_route === SCENE_VISUAL_ROUTES.PHASER_NATIVE && suitability.eligible !== true) errors.push(routeError(stage, contract, region, "Phaser 原生路线必须显式声明 eligible=true", { expected: "native_suitability.eligible=true", actual: String(suitability.eligible ?? "missing") }));
   if (analysis.selected_route === SCENE_VISUAL_ROUTES.PHASER_NATIVE) {
     if (Array.isArray(suitability.primitive_basis) && suitability.primitive_basis.includes("not-applicable")) errors.push(routeError(stage, contract, region, "原生路线不能使用 not-applicable 原语"));
+    // 精确等价性、容差及例外只影响验收，不能授权绘制复杂外观。
+    if (!isNativeFillEligible(analysis)) errors.push(routeError(stage, contract, region, "独特视觉或非纯色外观必须使用独立素材，等价性证据不能替代素材"));
     for (const message of validateNativeRenderContract(suitability.render_contract, region)) errors.push(routeError(stage, contract, region, message));
-  }
-
-  if (context.distinctive && analysis.selected_route === SCENE_VISUAL_ROUTES.PHASER_NATIVE) {
-    // 特色视觉只有在证明原语等价且绑定容差/精确例外时，才能使用原生路线。
-    if (!hasEvidence(suitability.equivalence_evidence)) errors.push(routeError(stage, contract, region, "独特视觉选择 Phaser 原生路线必须提供等价性证据", { expected: "native_suitability.equivalence_evidence", actual: "missing" }));
-    const tolerance = suitability.tolerance_reference;
-    const exception = suitability.approved_exception_id;
-    const validTolerance = nonEmptyString(tolerance) && toleranceIds(contract).has(tolerance);
-    const validException = nonEmptyString(exception) && approvedExceptionIds(region).has(exception);
-    if (!validTolerance && !validException) errors.push(routeError(stage, contract, region, "独特视觉原生例外必须绑定已预声明 tolerance 或精确批准例外 ID", { expected: "predeclared_tolerances 或 approved_exception_ids", actual: JSON.stringify({ tolerance, exception }) }));
   }
 }
 
@@ -359,8 +320,7 @@ export function validateSceneVisualRouteAnalysis(region, contract = {}, options 
   if (!PLAN_MODES.has(analysis.implementation_plan_mode)) errors.push(routeError(stage, contract, region, "implementation_plan_mode 无效", { expected: [...PLAN_MODES].join("|"), actual: String(analysis.implementation_plan_mode ?? "missing") }));
   if (!isObject(analysis.dynamic_requirements) || typeof analysis.dynamic_requirements.is_dynamic !== "boolean" || !nonEmptyString(analysis.dynamic_requirements.description)) errors.push(routeError(stage, contract, region, "dynamic_requirements 必须声明 is_dynamic 和 description", { missing: "dynamic_requirements.is_dynamic/description" }));
 
-  const distinctive = isDistinctiveVisual(analysis);
-  validateNativeSuitability(analysis, region, contract, stage, errors, { distinctive });
+  validateNativeSuitability(analysis, region, contract, stage, errors);
   const reuseRegion = options.reuseRegion ?? region;
   validateReuseSuitability(analysis, reuseRegion, contract, stage, errors);
   if (analysis.production_method === "reuse" && options.checkFiles === true) {
@@ -423,9 +383,6 @@ export function validateSceneVisualRouteAnalysis(region, contract = {}, options 
     if (analysis.asset_first_decision !== "native-allowed") errors.push(routeError(stage, contract, region, "Phaser 原生路线必须声明 native-allowed", { expected: "native-allowed", actual: String(analysis.asset_first_decision) }));
     if (!NATIVE_OWNERS.has(owner) || !NATIVE_METHODS.has(method) || !NATIVE_DELIVERIES.has(delivery)) errors.push(routeError(stage, contract, region, "Phaser 原生路线只能用于 runtime owner 和原生生产/交付", { expected: "runtime-data/runtime-rendered/runtime-program + phaser-graphics/runtime-program", actual: JSON.stringify({ owner, method, delivery }) }));
     if (analysis.implementation_plan_mode !== "runtime-program") errors.push(routeError(stage, contract, region, "Phaser 原生路线必须绑定 runtime-program 实施计划", { expected: "runtime-program", actual: analysis.implementation_plan_mode }));
-    if (distinctive && analysis.native_suitability?.eligible === true && !hasEvidence(analysis.native_suitability?.equivalence_evidence)) {
-      errors.push(routeError(stage, contract, region, "特色视觉不得无等价证据降级为 Phaser 原生路线", { expected: "等价性证据 + tolerance/exception", actual: "missing" }));
-    }
   }
 
   const regionOwner = region.implementation_owner;

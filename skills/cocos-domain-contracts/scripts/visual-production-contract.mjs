@@ -5,6 +5,7 @@
  * 机器可读语义。它不调用 图像生成，也不根据文件后缀或效果图来源猜测
  * 生产方式；所有生产方式都必须在合同中显式声明。
  */
+import { validateNativeImplementation } from "../../app-domain-toolkit/scripts/visual/native-solid-fill.mjs";
 import { isPlannedVisualAsset } from "./visual-planned-asset.mjs";
 import { deliveryKindForProductionMethod } from "../../app-domain-toolkit/scripts/visual/visual-delivery-kind.mjs";
 import { readFileSync } from "node:fs";
@@ -153,6 +154,7 @@ export function validateProductionContract(contract, context = {}, options = {})
     const implementation = current.runtime_implementation;
     if (!isObject(implementation)) error(`${current.production_method} 必须且只能使用 runtime_implementation`, { missing: "runtime_implementation" });
     else {
+      for (const issue of validateNativeImplementation(current.owner_type, implementation)) error(issue);
       const files = Array.isArray(implementation.integration_files) ? implementation.integration_files : [];
       if (implementation.kind !== current.production_method || files.length === 0 || !files.every(nonEmptyString)) error(`runtime_implementation 必须匹配 ${current.production_method} 且提供 integration_files`, { missing: "runtime_implementation.kind/integration_files" });
       const seenFiles = new Set();

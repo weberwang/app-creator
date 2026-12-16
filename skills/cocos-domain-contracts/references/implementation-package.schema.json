@@ -489,7 +489,7 @@
     },
     "nativeRenderContract": {
       "type": "object",
-      "description": "冻结 Cocos 原生渲染参数；不支持的视觉特征必须明确留空并由上层选用图片路线。",
+      "description": "程序绘制仅允许单一均匀纯色基础填充，复杂外观使用独立素材。",
       "required": [
         "renderer",
         "dimensions",
@@ -530,11 +530,11 @@
           "items": {
             "type": "string",
             "pattern": "^#[0-9A-Fa-f]{6}$"
-          }
+          },
+          "maxItems": 1
         },
         "line_width": {
-          "type": "number",
-          "minimum": 0
+          "const": 0
         },
         "corner_radius": {
           "type": "number",
@@ -548,87 +548,13 @@
           ],
           "properties": {
             "type": {
-              "enum": [
-                "none",
-                "linear"
-              ]
-            },
-            "angle": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 360
+              "const": "none"
             },
             "stops": {
               "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "offset",
-                  "color"
-                ],
-                "properties": {
-                  "offset": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  },
-                  "color": {
-                    "type": "string",
-                    "pattern": "^#[0-9A-Fa-f]{6}$"
-                  }
-                },
-                "additionalProperties": false
-              }
+              "maxItems": 0
             }
           },
-          "allOf": [
-            {
-              "if": {
-                "required": [
-                  "type"
-                ],
-                "properties": {
-                  "type": {
-                    "const": "none"
-                  }
-                }
-              },
-              "then": {
-                "properties": {
-                  "stops": {
-                    "maxItems": 0
-                  }
-                },
-                "not": {
-                  "required": [
-                    "angle"
-                  ]
-                }
-              }
-            },
-            {
-              "if": {
-                "required": [
-                  "type"
-                ],
-                "properties": {
-                  "type": {
-                    "const": "linear"
-                  }
-                }
-              },
-              "then": {
-                "required": [
-                  "angle"
-                ],
-                "properties": {
-                  "stops": {
-                    "minItems": 2
-                  }
-                }
-              }
-            }
-          ],
           "additionalProperties": false
         },
         "opacity": {
@@ -4880,13 +4806,10 @@
                 "enum": [
                   "pure-color",
                   "basic-geometry",
-                  "regular-line",
-                  "regular-gradient",
                   "mask",
                   "progress-fill",
                   "layout-structure",
                   "dynamic-data",
-                  "program-effect",
                   "text",
                   "not-applicable"
                 ]
@@ -4894,17 +4817,6 @@
             },
             "evidence": {
               "$ref": "#/$defs/evidenceValue"
-            },
-            "equivalence_evidence": {
-              "$ref": "#/$defs/evidenceValue"
-            },
-            "tolerance_reference": {
-              "type": "string",
-              "minLength": 1
-            },
-            "approved_exception_id": {
-              "type": "string",
-              "minLength": 1
             },
             "render_contract": {
               "$ref": "#/$defs/nativeRenderContract"
@@ -5040,42 +4952,28 @@
                     "const": true
                   }
                 }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "required": [
-              "selected_route",
-              "distinctive_visual"
-            ],
-            "properties": {
-              "selected_route": {
-                "const": "cocos-native"
               },
               "distinctive_visual": {
-                "const": true
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "native_suitability": {
-                "required": [
-                  "equivalence_evidence"
-                ],
-                "anyOf": [
-                  {
-                    "required": [
-                      "tolerance_reference"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "approved_exception_id"
-                    ]
-                  }
+                "const": false
+              },
+              "visual_complexity": {
+                "const": "simple"
+              },
+              "element_type": {
+                "enum": [
+                  "button",
+                  "panel",
+                  "background",
+                  "simple-geometry",
+                  "progress-fill",
+                  "dynamic-data",
+                  "mask",
+                  "layout",
+                  "interaction",
+                  "text",
+                  "text-node",
+                  "label",
+                  "caption"
                 ]
               }
             }

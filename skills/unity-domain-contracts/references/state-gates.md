@@ -6,7 +6,7 @@
 
 `run` 只沿主路径前向推进已满足门禁的安全状态，进入 `IMPLEMENTING` 后停止等待实际实施；它永远不选择 `RETURN`、不批准用户决定、不执行设备/外部/发布操作。
 
-可见 `SCENE` 与 `DISPLAY_LAYER` 在 `scene-production` 内分别维护 V1–V4，V1 和 V4 对应用户决定，V2、V3 依据组和实际工程证据推进。
+可见 `SCENE` 与 `DISPLAY_LAYER` 在 `scene-production` 内分别维护 V1–V4，V1、适用的 V2.1 二维设计稿和 V4 对应用户决定，后续生产与验证依据组和实际工程证据推进。
 
 ## 合法迁移
 
@@ -48,7 +48,7 @@ BASELINE/PROPOSAL 等恢复入口同样沿用推导结果和解决说明，后�
 
 ## 迁移门
 
-- `SCENE`、`DISPLAY_LAYER` 按[模块确认](stage-confirmation.md)核对 V1、V4 的真实决定及中间工程记录。
+- `SCENE`、`DISPLAY_LAYER` 按[模块确认](stage-confirmation.md)核对 V1、适用的 V2.1、V4 的真实决定及中间工程记录。
 - 离开 `INTAKE` 必须通过 F0；离开 `BASELINE`/`PROPOSAL` 必须通过 F1；进入生产实施前必须通过 F2。
 - 进入 `IMPLEMENTING` 必须绑定当前 Work Item 的实施包；每个单元必须提供非空 `acceptanceCommands`。进入时在当前 `evidenceRoot` 创建 `execution-state.json`。
 - 当前单元完成必须提供绑定该工作项、实施包、单元业务身份、验收命令和计划顺序的 `Result`；业务身份包括 `moduleId`、`scopeId`、`sceneId`、`displayLayerId` 和 `hostSceneId`。真实证据文件及命令的 `outputFile` 必须位于 `evidenceRoot`。`unit-check --result <json>` 仅在 `IMPLEMENTING` 状态校验当前单元的结果、`PASS` 和顺序，不执行验收命令。业务资源、布局及其他合同引用按各自 schema 校验，不塞进受限的执行证据文件路径。

@@ -1,7 +1,9 @@
 import { assertUIObservations } from '../../../app-workflow-control/scripts/runtime/module-ui.mjs';
+import { assetKey, assertArtObservations, assertArtProduction } from '../../../app-workflow-control/scripts/runtime/module-art.mjs';
 import { assertFeedbackObservations } from '../../../app-workflow-control/scripts/runtime/module-feedback.mjs';
 import { fileIdentityKey, readJson, WorkflowError } from '../../../app-workflow-control/scripts/runtime/io.mjs';
 import { productionIdentity } from '../../../app-workflow-control/scripts/runtime/production-scope.mjs';
+import { assertVisualRestoration } from '../../../app-workflow-control/scripts/runtime/target-comparison.mjs';
 import { loadProfile, requireText } from '../../../app-workflow-control/scripts/runtime/validation.mjs';
 
 /** 限定机器报告的来源，不把中间生产记录当成人工决定。 */
@@ -22,13 +24,14 @@ function checkProduction(repo, work, plan, requirements) {
   const groups = new Set(plan.groups.map(({ id }) => id));
   for (const group of plan.groups) productionIdentity(repo, group.sourceRef, `V2 组件组 ${group.id} 正式源`);
   const assets = new Set(plan.groups.filter(({ kind }) => kind === 'asset').map(({ id }) => id));
-  if (!work.visual && !assets.size) return;
+  const imported = new Map();
+  if (!work.visual && !assets.size) return assertArtProduction(work, plan, imported);
   const reports = plan.productionEvidence ?? [];
   if (!Array.isArray(reports)) throw new WorkflowError('V2 productionEvidence 须为数组');
   if (!reports.length) {
     if (assets.size) throw new WorkflowError('V2 已声明素材组，须提交资源导入报告');
     requireText(plan.noAssetsReason, 'V2 纯原生无素材理由 noAssetsReason');
-    return;
+    return assertArtProduction(work, plan, imported);
   }
   if (plan.noAssetsReason !== undefined) throw new WorkflowError('V2 已登记资源导入，不能同时声明无素材');
   const seen = new Set();
@@ -42,13 +45,19 @@ function checkProduction(repo, work, plan, requirements) {
     }
     if (!Array.isArray(report.outputs) || !report.outputs.length) throw new WorkflowError('V2 资源报告缺少正式输出');
     for (const output of report.outputs) productionIdentity(repo, output, 'V2 资源输出');
-    for (const id of report.groupIds) assets.delete(id);
+    // 仅允许消费已核实的实际输出，不能跨组借用无关导入报告。
+    for (const id of report.groupIds) {
+      assets.delete(id);
+      if (!imported.has(id)) imported.set(id, new Set());
+      for (const output of report.outputs) imported.get(id).add(assetKey(output));
+    }
     seen.add(ref.category);
   }
   if (assets.size) throw new WorkflowError('V2 资源导入报告未覆盖素材组 ' + [...assets].join('、'));
   for (const category of requirements.assetImport) {
     if (!seen.has(category)) throw new WorkflowError(`V2 缺少 ${work.stack} 导入报告 ${category}`);
   }
+  assertArtProduction(work, plan, imported);
 }
 
 /** 与业务状态按组合逐项比对，公共源可复用，观察结果必须能定位到真实消费者。 */
@@ -97,6 +106,9 @@ export function assertNativeModule(repo, work, phase, plan, manifest) {
     passPaths.delete(fileIdentityKey(repo, ref.path));
   }
   checkObservations(repo, plan, report, passPaths);
+  assertArtObservations(work, plan, report.observations);
   assertFeedbackObservations(plan, report.observations);
   assertUIObservations(plan, report.observations);
+  // 正式工作项在各栈原生消费检查之后，以同一设计坐标核对运行实测值。
+  if (work.visual?.stageModel || plan.visualTarget) assertVisualRestoration(repo, work, plan, manifest, report);
 }

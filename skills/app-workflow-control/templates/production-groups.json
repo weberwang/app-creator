@@ -9,6 +9,7 @@
     {
       "id": "shell",
       "name": "共享导航",
+      "art": [{"target": "导航背景", "kind": "solid", "color": "#15364A"}],
       "inputTargets": ["phone"],
       "kind": "ui",
       "sourceRef": {
@@ -30,6 +31,7 @@
     {
       "id": "address",
       "name": "地址表单",
+      "art": [],
       "kind": "ui",
       "sourceRef": {
         "path": "src/address.tsx",
@@ -45,6 +47,7 @@
     {
       "id": "confirm",
       "name": "订单摘要",
+      "art": [],
       "assembly": "dynamic-container",
       "dynamic": {
         "source": "data",
@@ -83,5 +86,5 @@
       ]
     }
   ],
-  "noAssetsReason": "只使用现有原生组件和系统文字"
+  "noAssetsReason": "导航使用均匀纯色底，其余仅含排版、原生输入与系统文字"
 }

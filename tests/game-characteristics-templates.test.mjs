@@ -78,7 +78,7 @@ for (const [stack, skill] of Object.entries(STACKS)) {
       const licenses = readFileSync(join(docsRoot, 'asset-license-register.md'), 'utf8');
       assert.doesNotMatch([tdd, visual, licenses].join('\n'), /\bV0\b/);
       assert.match(tdd, /阶段 5 在 V1 启动时按需集中做一次 grilling/);
-      assert.match(tdd, /V2–V3 自主推进，重大取舍回到 V1，V4 集中审阅和修改/);
+      assert.match(tdd, /V2.1 二维新稿整批人工确认后，V2.2–V3 自主推进，重大取舍回到 V1，V4 集中审阅和修改/);
       assert.match(tdd, /阶段 4 回读固定工程入口、显示宿主、配置与接口/);
       assert.match(tdd, /编译、打包及运行检查由后续适用工作承担/);
       assert.doesNotMatch(tdd, /仅有实质用户取舍时停止受影响实现并进入 grilling/);

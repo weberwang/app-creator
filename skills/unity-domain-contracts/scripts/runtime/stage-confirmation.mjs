@@ -1,4 +1,4 @@
-/** Unity 场景与显示层 V1 和 V4 视觉阶段的人工作业确认合同。 */
+/** Unity 独立领域输入只在 stageReviews 登记 V1 与 V4。V2.1 设计稿由公共控制器核验工坊决定。 */
 
 import { VISUAL_STAGES } from './visible-contract.mjs';
 import { isValidIsoTimestamp } from './timestamp-contract.mjs';
@@ -67,7 +67,7 @@ export function stageConfirmationBlockers(work, evidence = null, targetState = w
   if ((work.globalState === 'COMPLETE' || targetState === 'COMPLETE') && currentStage !== 'V4') {
     blockers.push({ code: 'STAGE_COMPLETE_REQUIRES_V4', message: '可见 Work Item 必须到达 V4 并完成全部阶段确认后才能 COMPLETE', next: '在 V4 确认最终交付' });
   }
-  // 生产和实现自动推进，使用 V1 已确认的方案。
+  // 正式二维稿的批准绑定实际图稿摘要，不能用独立领域输入中的自填记录替代或要求二次确认。
   const currentStatus = work.workItemType === 'SCENE' ? work.scene?.status : work.displayLayer?.status;
   const currentNeedsConfirmation = currentStatus === 'PASS'
     || evidence?.verdict === 'PASS' && evidence?.visualStage === currentStage

@@ -44,7 +44,7 @@
 
 ## 实施顺序状态硬门
 
-effect-image 的 V2 功能归属记录在生产组的拆解数据中，遵守[功能语义分组约束](../../cocos-game-ui-layout/references/functional-semantic-grouping.md)。最终元素必须显式声明 `parent_element_id` 与 `semantic_grouping.kind/rationale`；父子树表达功能归属、共同状态、交互、生命周期或真实布局管理，单纯定位依赖通过 `ui_layout.position_reference_id` 表达，省略时参照实际父级。简单底板组件优先以同一个 `element_type=container`、`render_kind=sprite` 的节点兼任容器与底板图像，kind 为 `component`/`region`，保留该节点的 `component_id`、`placement_id` 和图片身份；不复制空根与底板叶子。额外纯结构容器若包裹可用底板和内容，必须声明非空 `ui_layout.independent_container_reason`；机器只检查合同结构和理由存在，不声称证明该职责真实，也不自动删除或改写已冻结结构。允许引用同场景状态、同坐标空间的兄弟或祖先节点及稳定根，背景不能作参照；联合父边与定位参照边不得循环。合法容器可承载区域、组件或叶子，不按 kind 强加包装层。机器检查归属结构和身份，语义依据 V1 方案核对。实际归属变化时更新受影响的组及其下游布局，不自动改写已冻结的项目工件。
+effect-image 的二维主稿与必要差异稿在 [V2.1](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示) 由用户整卡确认后再拆解。V2.2 将功能归属记录在生产组的拆解数据中，遵守[功能语义分组约束](../../cocos-game-ui-layout/references/functional-semantic-grouping.md)。最终元素必须显式声明 `parent_element_id` 与 `semantic_grouping.kind/rationale`；父子树表达功能归属、共同状态、交互、生命周期或真实布局管理，单纯定位依赖通过 `ui_layout.position_reference_id` 表达，省略时参照实际父级。简单底板组件优先以同一个 `element_type=container`、`render_kind=sprite` 的节点兼任容器与底板图像，kind 为 `component`/`region`，保留该节点的 `component_id`、`placement_id` 和图片身份；不复制空根与底板叶子。额外纯结构容器若包裹可用底板和内容，必须声明非空 `ui_layout.independent_container_reason`；机器只检查合同结构和理由存在，不声称证明该职责真实，也不自动删除或改写已冻结结构。允许引用同场景状态、同坐标空间的兄弟或祖先节点及稳定根，背景不能作参照；联合父边与定位参照边不得循环。合法容器可承载区域、组件或叶子，不按 kind 强加包装层。机器检查归属结构和身份，语义依据 V1 方案核对。实际归属变化时更新受影响的组及其下游布局，不自动改写已冻结的项目工件。
 
 基础、场景和显示层顺序按[公共工作流](../../app-creator-workflow/references/workflow.md)及各自的视觉证据执行。
 

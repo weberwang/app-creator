@@ -12,6 +12,8 @@ import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
 import { loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
+import { isTargetReview } from './target-review.mjs';
+import { needsVisualTarget } from './target-records.mjs';
 
 const VERSION = '1.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -172,6 +174,17 @@ function continuationAction(entry, work, record) {
   if (advanceFoundation && work.globalState === 'COMPLETE') return foundationContinuation(work);
   if (entry.source) {
     const [, , kind] = entry.node.split('/');
+    if (isTargetReview(record)) {
+      return entry.intent === 'revise'
+        ? '核对 source 的退回意见，先评估显示、布局和关联组影响。修订主稿或差异稿后重新交稿，使用新的 reviewManifestRef.path 整卡送审并等待人工确认。'
+        : '核对 source 引用的 V2.1 整批人工确认，按当前进度继续 V2.2 布局拆解、素材生产、组合预览、冻结和 V3 验证，进入 V4 后集中送审。';
+    }
+    if (kind === 'module-plan' && entry.intent === 'advance' && needsVisualTarget(work)) {
+      return '核对 source 的 V1 方案确认。按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';
+    }
+    if (kind === 'runtime-acceptance' && entry.intent === 'revise' && needsVisualTarget(work)) {
+      return '核对 source 的 V4 修改意见，先 assess-change 再 revise-module。若重做设计稿，先在 V2.1 整批送审。沿用确认稿则完成修订和复验后再送 V4。';
+    }
     // 仅确认后展开实际选择，退回仍按原意见修改盈利方案。
     if (entry.intent === 'advance' && kind === 'monetization') {
       const product = GAME_STACKS.includes(work.stack) ? 'GDD' : 'PRD';

@@ -1,6 +1,6 @@
 /** 构造用于合同验证的固定原生参数，不启动任何 Cocos 运行实例。 */
 export function nativeRenderContract(overrides = {}) {
-  return { renderer: "cc.Graphics.rect/fill/stroke", dimensions: { width: 120, height: 48 }, colors: ["#182333", "#ffffff"], line_width: 2, corner_radius: 0, gradient: { type: "none", stops: [] }, opacity: 1, applicable_states: ["default"], unsupported_features: [], ...overrides };
+  return { renderer: "cc.Graphics.rect/fill", dimensions: { width: 120, height: 48 }, colors: ["#182333"], line_width: 0, corner_radius: 0, gradient: { type: "none", stops: [] }, opacity: 1, applicable_states: ["default"], unsupported_features: [], ...overrides };
 }
 
 /** 构造显式运行证据夹具，测试只验证合同而不把夹具视为实际运行验收。 */

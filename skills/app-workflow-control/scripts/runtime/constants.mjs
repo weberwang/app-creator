@@ -39,6 +39,10 @@ export const TRANSITIONS = Object.freeze({
 export const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'expo', 'esp32', 'nodejs', 'roblox', 'taro']);
 /** 使用游戏专属项目阶段与基础工程证据的技术栈。 */
 export const GAME_STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'roblox']);
+/** 画法推荐、出稿和模块实现共用同一限制，工具类应用不继承游戏界面风格。 */
+export const GAME_STYLE_RULE = '游戏 App 禁用 SaaS 风格。按题材、玩法和玩家视线设计大厅、HUD、弹窗与结算，避免套用管理后台、指标卡片矩阵和通用仪表盘。';
+/** 限制正式美术的来源，不改变运行时装配、原生文字和交互行为。 */
+export const ART_SOURCE_RULE = '程序仅可绘制均匀纯色基础填充。渐变、纹理、图标、装饰轮廓、描边和光影等须复用或制作独立美术资源，不得用色块拼画。';
 /** 状态图只能验证连通性，方案与出稿还须核对游戏中的实际触发条件。 */
 export const GAME_VISIBLE_STATE_RULE = '只设计程序正常、资源有效、数据合法时玩家可见且实际可达的状态。保留玩法规则允许的失败结算、重试与恢复。存档损坏、读档失败、本地场景加载失败、资源或配置缺失等工程故障，即使可重试也只做工程防错与测试。只有产品需求明确要求玩家处理时才单独设计恢复交互，并引用需求原文。崩溃、卡死、非法生成等致命错误不列入多状态方案或出稿。';
 /** 执行中副作用较高的动作必须显式停止等待人工决定。 */

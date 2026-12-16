@@ -37,6 +37,9 @@ import { assertFunctionDesignRoute } from './world3d-lifecycle.mjs';
 import { freezeSampleResult } from './production-samples.mjs';
 import { freezeModulePlan, assertModuleStage, assertFoundationDesignPack, assertFrozenModulePlan, freezeModuleRuntime, assertModuleRuntime, archiveModuleVisual } from './module-stages.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
+import { readTargetSteps, readTargetJson, requireEqual } from './target-records.mjs';
+import { targetContext, frozenTargetGroups } from './target-gate.mjs';
+import { bindLevelTemplates } from './target-templates.mjs';
 import { inspectStatusRoutes } from './status-routes.mjs';
 import { freezeGameGrilling, inspectGameProject, isGameProject } from './game-project.mjs';
 import { assertProjectReady, inspectProductProject } from './product-stage-gates.mjs';
@@ -192,6 +195,13 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
       else assertPlanningReviews(repo, work);
     }
     if (checkFunctionBaseline) assertFunctionBaseline(repo, work, { historical });
+    if (work.visual?.stage === 'V2' && work.visual.targetProgressRef && !blocked) {
+      // 只读诊断也要报告被替换的上游文件，重新签发步骤的入口仍可独立修复。
+      const steps = readTargetSteps(repo, work);
+      const context = targetContext(repo, work, modulePlan(repo, work, { historical }), steps, { historical });
+      if (steps.freeze) requireEqual(readTargetJson(repo, steps.freeze.result.productionGroupsRef, '冻结生产分组'),
+        frozenTargetGroups(context), 'V2.5 正式分组');
+    }
     if (work.globalState !== 'RETURN' && (work.moduleStage || (work.visual && work.visual.stage !== 'V1') || work.workItemType === 'FOUNDATION')) moduleStage(repo, work, { historical });
     if (needsFoundationData(work)) {
       // 只读诊断和实际迁移采用同一基线，缺少设计或冻结后篡改都会明确阻断。
@@ -601,6 +611,7 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
     } else modulePlan(repo, work);
   } else if (to === 'V3') {
     if (groups) work.productionGroupsRef = fileDigest(repo, groups);
+    if (work.moduleStage) await bindLevelTemplates(repo, work);
     ({ batches } = readProduction(repo, work, { producing: true }));
   } else if (to === 'V4') {
     assertFunctionBaseline(repo, work);
@@ -632,8 +643,10 @@ export function assessChange({ repo, workItem, spec }) {
   const plan = readJson(repo, spec, '修改计划');
   // 刚退到 V2 时新分组还未交接，仍能从原清单追查受影响的邻组和消费者。
   const previous = work.moduleRevision?.previousGroupsRef;
+  const current = work.visual?.stage === 'V2' && work.visual.targetProgressRef
+    ? readTargetSteps(repo, work).assets?.result.groupsRef : undefined;
   const data = work.productionGroupsRef ? readProduction(repo, work).data
-    : previous ? readJson(repo, productionIdentity(repo, previous, '修改前生产分组')) : undefined;
+    : previous || current ? readTargetJson(repo, previous ?? current, '修改前生产分组') : undefined;
   const impact = buildChangeScope(repo, workItem, work, plan, data);
   const next = ['核对关联组、使用方和未登记依赖，区分同步修改与保持复验，写清判断依据。'];
   if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入和适配是否需要调整。');

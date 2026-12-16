@@ -73,6 +73,7 @@ test('图片生成保留旧候选，回填新候选并支持失败后重试和�
   timer();
   await settle();
   assert.equal(find(container, (node) => node.tag === 'img').src, 'data:image/png;base64,BBBB');
+  assert.ok(find(container, (node) => node.textContent === '待审阅'));
   assert.equal(find(container, (node) => node.textContent === 'new.png'), undefined);
   generate().click();
   await settle();
@@ -91,4 +92,21 @@ test('图片生成保留旧候选，回填新候选并支持失败后重试和�
   assert.equal(cleared, true);
   assert.equal(calls.filter((call) => call.name === 'read_workshop_images').length, 2);
   assert.equal(calls[0].args.workItemPath, 'work.json');
+});
+
+test('正式 V2 主稿和素材生成只提供查看，不提示额外人工审阅', async () => {
+  const source = (await Promise.all(['workshop-card-actions.js', 'workshop-image-generation.js'].map((name) =>
+    readFile(new URL(`../../skills/app-workflow-control/assets/${name}`, import.meta.url), 'utf8')))).join('\n');
+  const context = createContext({ document: { createElement: makeElement }, window: { setInterval() {}, clearInterval() {} } });
+  runInContext(source, context);
+  const container = makeElement('div');
+  for (const productionStep of ['master', 'assets']) {
+    const data = { workItemPath: 'work.json', stageId: 'scene-production', visualStage: 'V2', revision: 1,
+      targets: [{ id: productionStep, label: '生成结果', productionStep, request: { id: 'job', status: 'completed' } }] };
+    const dispose = context.mountWorkshopImageGeneration({ container, data, projectPath: 'project' });
+    const expected = productionStep === 'master' ? '已生成，正式交稿后待确认' : '已生成';
+    assert.ok(find(container, (node) => node.textContent === expected));
+    assert.equal(find(container, (node) => node.textContent === '待审阅'), undefined);
+    dispose();
+  }
 });

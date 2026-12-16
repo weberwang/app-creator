@@ -4,7 +4,7 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-正式模块按四阶段生产。V1 确认方案，V2 按组设计、准备、导入资源，V3 验证真实组合，V4 集中体验与定稿。世界和 UI 依[实现分流](game-design-exploration.md#implementation-routes)执行。
+正式模块按四阶段生产。V1 确认方案，V2 按[完整效果图与布局](reference-domain-visual-sequence.md#正式二维显示)由用户整卡确认设计稿，再拆解、导入、预览和冻结，V3 验证真实组合，V4 集中体验与定稿。世界和 UI 依[实现分流](game-design-exploration.md#implementation-routes)执行。
 
 ## 视觉生产管线
 
@@ -28,7 +28,7 @@ effect-image 生成式位图的完整提示词与实际参考输入合同统一�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-效果图/参考图是否适用只看当前场景 Work Item 是否把它指定为正式运行画面的视觉目标，与是否生成、制作或新增资源无关。适用时，参考还原是同一场景实现生命周期内的视觉模式与合同叠加，即使所有覆盖区域均为 `reuse-existing`/`runtime-program`、零新资源且零生成式位图，也必须走 `effect-image` 的 V2–V4 还原合同，并完成布局绑定、coverage、宿主场景同屏组合和 fidelity 验收；不创建第二个场景 Work Item 或第二条阶段链。仅仅生成新资源，或仅把图片作为灵感、说明或临时参考，不足以触发 `effect-image`，仍按普通资产、组件或场景路径分类。`image_generation_required`、`generate-now`、资源数量和 `production_method` 只能在触发后于 V2 决定生产路线，不能参与 模块内容适用性 判定。
+正式二维显示必须具备当前模块的完整视觉目标。以下 `effect-image` 指本栈对指定参考图的专项还原合同。适用时，参考还原是同一场景实现生命周期内的视觉模式与合同叠加，即使所有覆盖区域均为 `reuse-existing`/`runtime-program`、零新资源且零生成式位图，也必须走 `effect-image` 的 V2–V4 还原合同，并完成布局绑定、coverage、宿主场景同屏组合和 fidelity 验收；不创建第二个场景 Work Item 或第二条阶段链。仅仅生成新资源，或仅把图片作为灵感、说明或临时参考，不足以触发 `effect-image`，仍按普通资产、组件或场景路径分类。`image_generation_required`、`generate-now`、资源数量和 `production_method` 只能在触发后于 V2 决定生产路线，不能参与 模块内容适用性 判定。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -36,7 +36,7 @@ effect-image 生成式位图的完整提示词与实际参考输入合同统一�
 | --- | --- | --- | --- |
 | 原子资源 | 视觉方向已冻结，结构、交互、布局不变，并有适用、有效、绑定当前范围的玩法视觉契约、V2 决策记录、视觉可交付结论与预算基线；缺少任一项时升级路径 | V2–V4 | F0 范围与流程；F1 规格一致；V2 确定性机器 F2；V3 生成 F3 动态集成工程证据；F4 仅处理有副作用的精确操作批准 |
 | 组件/资源集 | 同一组件、角色状态组、图标集或可复用资源集，需要局部探索与一致性控制 | V2–V4 | 普通候选执行 F0-F3；V2 做确定性机器 F2，V3 形成 F3 工程证据；仅有外部写入、付费、真机、破坏性或外部删除、发布副作用的 A4-A6 操作执行 F4 |
-| 场景/视觉系统/重做类任务 | 场景、整套 UI、世界环境、跨场景视觉系统或重做；参考还原作为可选视觉模式 | V2–V4 正式还原与验收 | V2 确定性机器检查强制；实质取舍按条件记录一次 `USER_DECISION` |
+| 场景/视觉系统/重做类任务 | 场景、整套 UI、世界环境、跨场景视觉系统或重做；正式二维显示先由用户整卡确认设计稿，指定参考还原时叠加专项合同 | V2–V4 正式还原与验收 | V2 强制执行机器检查，改变上游决定时回到对应确认节点 |
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -44,7 +44,7 @@ effect-image 生成式位图的完整提示词与实际参考输入合同统一�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-所有任务执行适用 V2 确定性机器检查。已有明确需求或冻结基线时可记录 `AUTO`；修复、提升游戏感或工程适配只要改变产品方向、玩法语义或上游视觉事实，才按差异列出影响和候选方案，请求一次 `USER_DECISION`。普通位置、尺寸、边距和换行差异按 `visual_validation.mode=usability` 处理，不升级为精确选择；后续绑定当前决策记录。
+所有任务执行适用 V2 确定性机器检查。已有明确需求或冻结基线时可为技术取舍记录 `AUTO`，不能代替 V2.1 设计稿确认；修复、提升游戏感或工程适配只要改变产品方向、玩法语义或上游视觉事实，才按差异列出影响和候选方案，回到对应的全局方向或 V1 决定。普通位置、尺寸、边距和换行差异按 `visual_validation.mode=usability` 处理，不升级为精确选择；后续绑定当前决策记录。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -52,7 +52,7 @@ effect-image 生成式位图的完整提示词与实际参考输入合同统一�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-F2 的机器出口必须由确定性验证执行，并绑定当前 baseline/diff 身份；只说明文件、结构、实际参数和证据绑定的检查结果。美术质量与观看舒适依“游戏美术体验与质量契约”（见本栈配套资料）由用户人工检查，全局方向在第 4 阶段确认，模块表现依据 V2 的组内结构和 V3 实际运行材料在 V4 集中审阅，不新增旧 `human_review` 字段。V2 使用 `AUTO` 或 `USER_DECISION` 记录，只覆盖所列对象；方向决定不写操作审批账本。F4 只处理外部写入、付费、真机、破坏性或外部删除、发布等带副作用的 A4-A6 操作。
+F2 的机器出口必须由确定性验证执行，并绑定当前 baseline/diff 身份；只说明文件、结构、实际参数和证据绑定的检查结果。美术质量与观看舒适依“游戏美术体验与质量契约”（见本栈配套资料）由用户人工检查，全局方向在第 4 阶段确认，正式二维设计稿在 V2.1 整卡确认，实际表现依据 V2 组合预览和 V3 运行材料在 V4 集中审阅，不新增旧 `human_review` 字段。V2 使用 `AUTO` 或 `USER_DECISION` 记录，只覆盖所列对象；方向决定不写操作审批账本。F4 只处理外部写入、付费、真机、破坏性或外部删除、发布等带副作用的 A4-A6 操作。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -130,11 +130,11 @@ V2 依据稳定来源提取结构与资源，复用组件只维护一份设计�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-拆解先按“完整拆解与视觉显著性”（见本栈配套资料）完整登记可独立部件并保持功能归属：正式可见外观按[实现优先级](reference-asset-asset-production-routes.md#正式视觉实现优先级)依次评估合格复用、独立制作和程序绘制，简单填充沿用同一顺序。操作文字遵守其文字路线，程序绘制的外观仍进入拆解清单。程序标签再满足“程序还原资格与位图回退”（见本栈配套资料），只有当前 renderer 能完整实现方案要求保留的外观与状态时才成立；文字所需效果不能完整还原时，按“文字路线判定”（见本栈配套资料）将固定外观拆为位图，不能在实现时静默用普通文本近似通过。
+拆解先按“完整拆解与视觉显著性”（见本栈配套资料）完整登记可独立部件并保持功能归属：正式可见外观按[实现优先级](reference-asset-asset-production-routes.md#正式视觉实现优先级)先复用合格素材，再独立制作。仅单一均匀的纯色基础填充可由程序绘制，照常进入拆解清单。操作文字遵守其文字路线，固定文字的美术效果交付字图、位图字体或独立效果资源，不能静默简化。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-原生路线在 `native_suitability.render_contract` 冻结 `renderer`、`dimensions.width/height`、`colors`、`line_width`、`corner_radius`、`gradient`、`opacity`、`applicable_states` 和 `unsupported_features`。颜色以及渐变 stop 颜色使用 `#RRGGBB`；`gradient.type=none` 的 `stops` 是空数组，线性渐变必须冻结 0–360 的 `angle` 和有序 `stops`。合同按参考测量记录精确参数。`runtime_implementation.render_contract` 必须逐值镜像原生资格合同，并进入当前区域定义记录，参数变更须重验受影响的组，不能在行为装配时静默修改。`unsupported_features` 中任何尚需保真的特征都会阻断原生路线，不得以近似替代后放行。特色美术选择原生路线还必须提供等价性证据，并绑定预先声明的容差或精确例外。冻结的 `image_generation_required=true` 不得自动替换为原生路线；方法变更只能走明确接受的 Change Request。
+原生路线在 `native_suitability.render_contract` 冻结 `renderer`、`dimensions.width/height`、`colors`、`line_width`、`corner_radius`、`gradient`、`opacity`、`applicable_states` 和 `unsupported_features`。纯色填充的 `colors` 只登记一个 `#RRGGBB` 色值，`line_width=0`、`gradient.type=none`、`gradient.stops=[]`，可指定统一 `opacity` 和基础矩形的 `corner_radius`。合同按参考测量记录精确参数。`runtime_implementation.render_contract` 必须逐值镜像原生资格合同，并进入当前区域定义记录，参数变更须重验受影响的组，不能在行为装配时静默修改。`unsupported_features` 中任何尚需保真的特征都会阻断原生路线，不得以近似替代后放行。等价性证据和容差不扩展原生绘制范围。冻结的 `image_generation_required=true` 不得自动替换为原生路线；方法变更只能走明确接受的 Change Request。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -343,4 +343,4 @@ V1 确认方案。效果图路线在 V2 按组提取目标、结构与布局并�
 
 > 适用技术栈：phaser、threejs。
 
-V2 完成必要的区域、组件、状态和生产记录，直接核对布局和适配要求。在用户明确要求时展示中间材料；实际视觉判断在 V4 完成。
+V2.1 主稿和必要差异稿经用户整卡确认后，完成必要的区域、组件、状态和生产记录，核对布局和适配要求。按需展示生产材料，V4 由用户验收实际画面。

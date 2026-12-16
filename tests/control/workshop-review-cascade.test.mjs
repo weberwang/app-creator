@@ -1,10 +1,10 @@
-import { moduleDecision } from './module-phase-fixture.mjs';
+import { moduleDecision, prepareRuntimeReview } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
-import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { previewWorkshopReviewReset, applyWorkshopReviewReset, listWorkshopReviewResults, listWorkshopCardReviews } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { applyWorkshopReset, previewWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset.mjs';
 import { resetTargets } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
@@ -40,16 +40,12 @@ async function setup(t, options = {}) {
 }
 
 test('V4 定稿重置同时重开运行验证，先行确认的生产组保留，实际消费方失效', async (t) => {
-  const { repo, work, workPath, create, preview } = await setup(t);
-  work.globalState = 'VALIDATING';
-  work.visual.stage = 'V4';
-  for (const key of ['moduleRunRef', 'productionGroupsRef', 'evidenceRef']) {
-    work[key] = await frozenReview(repo, await putJson(repo, 'reviews/' + key + '.json', { workItemId: work.workItemId }));
-  }
-  await putJson(repo, workPath, work);
-  work.moduleAcceptanceRef = await moduleDecision(repo, workPath, 'V4');
-  work.globalState = 'COMPLETE';
-  await putJson(repo, workPath, work);
+  const { repo, workPath, create, preview } = await setup(t);
+  await prepareRuntimeReview(repo, workPath);
+  const decision = await moduleDecision(repo, workPath, 'V4');
+  await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: { decision: decision.path } });
+  await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });
+  const work = await readWork(repo, workPath);
   const first = await preview('V4');
   const linked = await create('integration', 'INTEGRATION', { 'integration-purpose': 'feature' });
   const other = await create('unrelated', 'PAGE');
@@ -63,7 +59,8 @@ test('V4 定稿重置同时重开运行验证，先行确认的生产组保留�
   assert.deepEqual(loadWork(repo, workPath), work);
   const next = await preview('V4');
   assert.deepEqual(next.affectedStages.map(({ id }) => id), ['V3', 'V4', 'cross-module-integration']);
-  assert.deepEqual(next.retainedReviews.map(({ title }) => title), []);
+  // V4 重置只撤回运行验收，保留 V1 方案、数据审阅和 V2.1 的有效整批确认。
+  assert.deepEqual(new Set(next.retainedReviews.map(({ title }) => title)), new Set(['模块方案', '数据实体审阅', 'V2.1 设计稿确认']));
   const result = await applyWorkshopReviewReset(repo, next.token);
   assert.deepEqual(await applyWorkshopReviewReset(repo, next.token), result);
   const after = loadWork(repo, workPath);
@@ -71,6 +68,7 @@ test('V4 定稿重置同时重开运行验证，先行确认的生产组保留�
   assert.equal(after.moduleAcceptanceRef, undefined);
   assert.equal(after.moduleRunRef, undefined);
   assert.deepEqual(after.productionGroupsRef, work.productionGroupsRef);
+  assert.deepEqual(after.visual.targetProgressRef, work.visual.targetProgressRef);
   assert.equal(loadWork(repo, linked).globalState, 'RETURN');
   assert.deepEqual(await readFile(join(repo, other)), untouched);
 });

@@ -572,6 +572,9 @@
         "modulePlanRef": {
           "$ref": "#/$defs/visualFileIdentity"
         },
+        "targetProgressRef": {
+          "$ref": "#/$defs/visualFileIdentity"
+        },
         "displayPlanDraftRef": {
           "$ref": "#/$defs/visualFileIdentity"
         },

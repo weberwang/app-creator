@@ -4,6 +4,10 @@
 
 公共入口负责状态和工作项，本手册补充 Taro 应用的实施与验证方式。实际 Taro 版本、框架、构建器、包管理器和目标端以项目依赖及锁文件为准。新项目优先评估 Taro 4.x 官方 React 与 TypeScript 模板，微信小程序和 H5 使用其实际编译配置；已有工程沿用真实技术选择。查阅 [Taro 4.x 安装与使用](https://docs.taro.zone/docs/GETTING-STARTED) 和[编译配置](https://docs.taro.zone/docs/config)。
 
+## 视觉目标与运行还原
+
+正式二维显示在 V2.1 将主稿和必要差异稿整卡送审，等待用户确认后再拆解。原样复用已确认稿免重审，旧稿未确认须补审，改稿先评估影响并重新送审。后续沿用[主稿与布局推理](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示)。V3 在 `module-runtime.visualRestoration` 绑定同一代表态的实际运行图和几何，按组核实正式素材的实际消费。从实际目标端回读节点边界、父层、滚动容器和安全区，按设备比例与设计宽度换回设计坐标，核对分包中的正式图片、文字、动态数量及触摸和手势响应。
+
 ## 能力索引
 
 - [工作流编排](#mode-taro-creator-workflow)

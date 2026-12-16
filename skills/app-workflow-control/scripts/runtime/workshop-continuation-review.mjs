@@ -6,6 +6,7 @@ import { needsDisplayPlanReview } from './display-plan-review.mjs';
 import { bindingFor, slotKey } from './stage5-review-records.mjs';
 import { isCurrentReviewBatch, listGenericWorkshopReviewResults } from './stage5-review-tools.mjs';
 import { historyDigest, historyRows, historyScope } from './workshop-history-store.mjs';
+import { readTargetJson } from './target-records.mjs';
 
 /** 决定文件保留历史副本，必须与活动槽登记的路径和摘要同时相符。 */
 function matches(ref, expected) {
@@ -43,6 +44,12 @@ function originalRejected({ repo, workItemPath }, record) {
     && !rows.slice(0, rows.indexOf(old)).some((item) => item.family === old.family && item.decision !== 'PENDING');
 }
 
+/** V4 的设计偏差需要先交新稿。仅生产范围的正式返修可以从终审退到 V2.1。 */
+export function isDesignRevision(entry, node, work) {
+  return entry.intent === 'revise' && entry.node === 'scene-production/V4/runtime-acceptance'
+    && node === 'scene-production/V2/formal-design' && work.visual?.stage === 'V2' && work.moduleRevision?.scope === 'production';
+}
+
 /** 决定领取、原凭据续领及完成回执都必须引用当前批次，返修回执则核对实际替换它的新版本。 */
 export function assertContinuationDecision(current, entry, record, receipt) {
   const { work, repo } = current;
@@ -52,6 +59,15 @@ export function assertContinuationDecision(current, entry, record, receipt) {
   if (record?.schemaVersion !== '1.0' || record.workItemId !== work.workItemId || !['revise', 'advance'].includes(entry.intent)
     || record.decision !== (entry.intent === 'revise' ? 'REJECTED' : 'APPROVED')
     || work.invalidatedRefs?.some((ref) => ref.path === entry.source.path)) throw invalid();
+  if (revise && isDesignRevision(entry, receipt.node, work)) {
+    // 原 V4 槽已随返修归档。必须同时验证退回依据和本工作项的新待审卡，不能跨轮次借用旧反馈。
+    const before = readTargetJson(repo, work.moduleRevision.archiveRef, 'V4 设计返修归档').work;
+    const prior = batch({ ...current, work: before }, record.slotKey, true);
+    if (receipt.workItemPath !== entry.workItemPath || receipt.reviewId !== 'visual-target' || !receipt.reviewVersion
+        || before.workItemId !== work.workItemId || prior?.kind !== 'runtime-acceptance' || prior.decision !== 'REJECTED'
+        || prior.reviewVersion !== record.generation || !matches(prior.decisionRef, entry.source)) throw invalid();
+    return assertPendingContinuationTarget(current, receipt);
+  }
   if (revise && (receipt.workItemPath !== entry.workItemPath || receipt.node !== entry.node
     || !receipt.reviewVersion || receipt.reviewVersion === record.generation)) throw invalid();
   if (record.slotKey) {

@@ -4,6 +4,10 @@
 
 公共入口负责状态、任务与确认，本手册只补充 Expo/React Native 的平台实施方式。按需读取[工程与架构](engineering.md)、[显示、资源与性能](display-and-assets.md)、[验证与交付](verification.md)及 [Expo 领域证据](../../expo-domain-contracts/references/domain-validation.md)。SDK、模块与平台能力以项目锁定版本及实际工程为准。
 
+## 视觉目标与运行还原
+
+正式二维显示在 V2.1 将主稿和必要差异稿整卡送审，等待用户确认后再拆解。原样复用已确认稿免重审，旧稿未确认须补审，改稿先评估影响并重新送审。后续沿用[主稿与布局推理](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示)。V3 在 `module-runtime.visualRestoration` 绑定同一代表态的实际运行图和几何，按组核实正式素材的实际消费。从实际 React Native 宿主回读布局完成后的窗口坐标、层级、安全区和列表实例。按视口换回设计坐标，核对图片源与密度变体、字体、裁切、触控和手势范围。
+
 ## 能力索引
 
 - [工作流编排](#mode-expo-workflow)
@@ -21,7 +25,7 @@
 <!-- native-source:expo-workflow:start -->
 ## mode-expo-workflow
 
-以公共控制器为唯一状态机，页面使用 `PAGE`，独立弹窗使用 `DISPLAY_LAYER` 并绑定宿主，业务与平台适配使用 `MODULE`。在模块任务中明确用户、任务、硬约束和探索空间，V1 确认功能、导航、状态和进度方案；V2 按[Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)先生成代表页效果图并由用户选稿，再按授权忠实重建可编辑 Figma；V2 从真实重建节点提取必要交接，保留源图确认与转换关系，已表达的布局不重画或重复批准；V2 试接真实组件并导入适用素材；V3 核验正式组合和用户视觉结果。仅设计提案不强制先建运行工程。
+以公共控制器为唯一状态机，页面使用 `PAGE`，独立弹窗使用 `DISPLAY_LAYER` 并绑定宿主，业务与平台适配使用 `MODULE`。在模块任务中明确用户、任务、硬约束和探索空间，V1 确认功能、导航、状态和进度方案；V2 按[Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)沿用第 4 阶段选定风格，先取得完整模块稿，再按授权忠实重建可编辑 Figma；V2 从真实重建节点提取必要交接，保留原图与转换关系，已表达的布局不重画或重复批准；V2 试接真实组件并导入适用素材；V3 核验正式组合，V4 由用户确认视觉结果。仅设计提案不强制先建运行工程。
 
 按[显示与资源](display-and-assets.md)处理页面及弹窗，并按 [Expo 领域证据](../../expo-domain-contracts/references/domain-validation.md)提交阶段输入；不预造未来阶段文件。Web 仅在实际目标包含时进入其适用测试，不能用 Web 结果证明原生运行。
 <!-- native-source:expo-workflow:end -->

@@ -7,6 +7,7 @@ import { loadWork, advanceVisual, assertFunctionBaseline, completeUnit, transiti
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { approvePlan, prepareImplementation, moduleDecision } from './module-phase-fixture.mjs';
+import { fixtureRestoration } from './target-fixture.mjs';
 import { writeSingleDomainFixture } from './single-domain-fixture.mjs';
 import { createFixture, put, putJson, readWork, putVisualReview, reviewRecord, frozenReview, prepareFormalVisualFixture, bindImplementation, submitPassingUnits, bindEvidence } from './controller-fixture.mjs';
 
@@ -106,10 +107,17 @@ test('修改 V3 实现后通过返修重新登记执行，沿用已冻结的模�
   assert.equal(execution.status, 0, execution.stderr);
   const outputFile = await put(repo, `${work.evidenceRoot}/regression.log`, execution.stdout);
   // 新一轮证据由记录器归档到当前目录，旧报告仍保留原样。
-  const evidence = await Promise.all(previousManifest.items.map(async ({ category }) => ({
+  const evidence = await Promise.all(previousManifest.items.filter(item => item.category !== 'runtime-capture').map(async ({ category }) => ({
     category, path: await put(repo, `${work.evidenceRoot}/validated-${category}.txt`, '本轮回归证据'),
   })));
   const runtime = await readWork(repo, previousManifest.items.find(item => item.category === 'module-runtime').path);
+  // 返修只沿用设计和生产输入。实测节点及画面必须绑定新执行目录，不能复制上一轮运行引用。
+  const { visualTarget } = await readWork(repo, work.productionGroupsRef.path);
+  const capture = [];
+  const restoration = await fixtureRestoration(repo, work, visualTarget, capture);
+  assert.notEqual(restoration.visualRestoration.runtimeImageRef.sha256, runtime.visualRestoration.runtimeImageRef.sha256);
+  Object.assign(runtime, restoration);
+  evidence.push(...capture.map(({ category, path }) => ({ category, path })));
   runtime.observations[0].outputRef = await frozenReview(repo, evidence[0].path);
   await putJson(repo, evidence.find(item => item.category === 'module-runtime').path, runtime);
   const reportPath = await putJson(repo, 'docs/v3-repair-report.json', { files: ['lib/sample.dart'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile }], evidence });

@@ -35,7 +35,7 @@ export function workshopCatalog(tools) {
     inputSchema: { type: 'object', additionalProperties: false, properties,
       required: properties.orcaSessionId ? ['orcaSessionId'] : [] } };
   const entry = { ...main, title: '应用创作工坊', annotations: { readOnlyHint: false, destructiveHint: false },
-    description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。阶段 5 只在 V1 和 V4 默认调用 stage5_review，production_ 系列仅在用户要求时编辑生产材料。送审选择 review，参数按用途独立校验。' + description
+    description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。阶段 5 在 V1、V2.1 新设计稿整批确认和 V4 调用 stage5_review，V2.1 使用 master 返回的 reviewManifestRef.path 作为 manifestPath，production_ 系列仅在用户要求时编辑生产材料。送审选择 review，参数按用途独立校验。' + description
       + '。v1_entity 传 planPath 和 reviewPath 或单独传 linkToken。' + (properties.orcaSessionId?.description ?? ''),
     inputSchema: { ...refresh.inputSchema, properties: { ...properties,
       reopen: { type: 'boolean', description: '仅当用户明确要求再次打开时传 true。' } } } };
@@ -93,13 +93,13 @@ export function createReviewIndex() {
         sessions.get(item.path).push(local);
       }
     }
-    // 普通工作项按当前记录恢复入口。未打开过的模块留给模块概览，避免总览扫描整个项目的资源。
+    // V2.1 交稿已登记审阅槽，即使工坊重启也应能直接打开。其余未打开的模块留给模块概览。
     const foundation = currentFoundation(dashboard.workItems, dashboard.current);
     for (const item of dashboard.workItems) {
       if (item.stageId === 'foundation-engineering' && item !== foundation) continue;
       const local = sessions.get(item.path) ?? [];
       const module = item.stageId === 'scene-production';
-      if (item.projectId !== dashboard.current?.projectId || (module && !local.length)
+      if (item.projectId !== dashboard.current?.projectId || (module && !local.length && !item.pendingDesignReview)
         || item.staleStageIds?.length || ['COMPLETE', 'PASSED'].includes(item.state)) continue;
       try {
         const work = readJson(dashboard.project.path, item.path, '工作项');
@@ -120,7 +120,12 @@ export function createReviewIndex() {
             return record.reviewVersion == null || record.reviewVersion === value.reviewVersion;
           });
           if (entry) reviewEntries.push({ ...entry, ...(record.reviewVersion && { reviewVersion: record.reviewVersion }) });
-          else if (!module && record.decision !== 'APPROVED') {
+          else if (item.pendingDesignReview && record.kind === 'formal-design' && record.batchId === 'visual-target'
+              && record.decision === 'PENDING' && record.reviewVersion) {
+            // 入口绑定当前代次，换稿后旧总览不能打开同一槽里的新版。
+            reviewEntries.push({ ...record, id: projectRoundId(dashboard.project.path, item.path, record.reviewVersion),
+              stageId: item.stageId, workItemPath: item.path, openable: true });
+          } else if (!module && record.decision !== 'APPROVED') {
             const { id, title, kind, decision, openable, historyId, batchId, reviewVersion } = record;
             reviewEntries.push({ id, historyId, stageId: item.stageId, workItemPath: item.path, title, kind, decision, openable,
               ...(batchId && { batchId }), ...(reviewVersion && { reviewVersion }) });

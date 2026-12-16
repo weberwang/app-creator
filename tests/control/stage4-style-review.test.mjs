@@ -388,6 +388,8 @@ test('联网画法确认后进入出稿依据', async (t) => {
   const style = { id: 'online-paper-landscape', label: '手绘纸景', description: '层叠纸面结合手绘边缘。', references: [reference] };
   const onlineProposal = { ...proposal, recommendedId: style.id, onlineStyles: [style] };
   const old = await card();
+  await put(proposalPath, { ...onlineProposal, onlineStyles: [{ ...style, label: 'SaaS 管理后台' }] });
+  await assert.rejects(card(), /游戏 App 禁用 SaaS/);
   await put(proposalPath, onlineProposal);
   const pending = await card();
   assert.equal(pending.presets.length, 12);
@@ -490,6 +492,8 @@ test('自定义方向由方案确定，完整确认后回读并用于出稿', as
   const { proposal, proposalPath, put, card, submit, gate } = await fixture(t);
   await put(proposalPath, { ...proposal, recommendedId: 'custom' });
   await assert.rejects(card(), /自定义方向须填写/);
+  await put(proposalPath, { ...proposal, recommendedId: 'custom', customDirection: '采用 SaaS 仪表盘风' });
+  await assert.rejects(card(), /游戏 App 禁用 SaaS/);
   await put(proposalPath, { ...proposal, recommendedId: 'custom', customDirection: '粗颗粒陶土与低饱和蓝绿。' });
   const pending = await card();
   assert.equal(pending.customDirectionDraft, '粗颗粒陶土与低饱和蓝绿。');

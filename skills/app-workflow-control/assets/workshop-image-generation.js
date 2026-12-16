@@ -1,4 +1,4 @@
-/** 阶段图片请求与已有审阅并列，候选生成后等待用户另行审阅。 */
+/** 生图回填只提供候选查看。V2.1 正式交稿后在整批设计卡上确认。 */
 function mountWorkshopImageGeneration({ container, data, callTool, projectPath, sendMessage }) {
   let state = data;
   let disposed = false;
@@ -101,7 +101,11 @@ function mountWorkshopImageGeneration({ container, data, callTool, projectPath, 
         image.style.objectFit = 'contain';
         card.append(image);
       }
-      if (target.request?.status) card.append(element('p', labels[target.request.status] || '状态待核对'));
+      if (target.request?.status) {
+        const generated = target.productionStep && target.request.status === 'completed';
+        const label = target.productionStep === 'master' ? '已生成，正式交稿后待确认' : '已生成';
+        card.append(element('p', generated ? label : labels[target.request.status] || '状态待核对'));
+      }
       if (workshopCardDetail(target.request?.detail)) {
         const note = element('div', target.request.detail);
         window.workshopReviewVisual?.compact(note, '查看生成说明');

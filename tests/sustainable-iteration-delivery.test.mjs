@@ -93,7 +93,7 @@ function checkIterationRules(root) {
   assert.match(assetRoles, /非游戏 App 从 V2 已选 Figma 节点提取/);
   assert.match(assetRoles, /不再机械绘图或重复确认/);
   const gameStages = extractMarkdownSection(read(root, 'app-asset-workflow/references/multi-image-scene-design.md'), '拆解、实现与验收');
-  assert.match(gameStages, /第 4 阶段确认全局方向.*V1 确认模块方案.*V2 按组设计与生产.*V3 完整实现并验证正式场景.*V4 由用户体验并定稿/);
+  assert.match(gameStages, /第 4 阶段确认全局方向.*V1 确认模块方案.*V2\.1 由用户整批确认主稿与必要差异稿.*再按组拆解和生产.*V3 完整实现并验证正式场景.*V4 由用户体验并定稿/);
   // V2 接入验证按风险分流，同时保留图片与界面的既有试接路线。
   const sampleStep = production.match(/^\d+\. \*\*按风险安排接入验证\*\*：(.+)$/m)?.[1];
   assert.ok(sampleStep, '生产闭环缺少 V2 接入验证步骤');

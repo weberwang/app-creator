@@ -9,11 +9,14 @@ import { assertFrozenWorldHud } from './world3d-hud.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { validateVisualResearch } from './visual-research.mjs';
 import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
+import { targetDirectory } from './target-records.mjs';
 
 /** 归档分组与关卡装配身份，不复制工程目录，也不制造任何人工决定。 */
 export async function archiveModuleVisual(repo, work, to, fileDigest) {
   const stage = currentModuleStage(work);
-  (work.reviewStageRoots ??= {})[stage] = work.evidenceRoot;
+  // 单卡重审后执行目录已轮换，批准和冻结链仍归原 V2 审阅目录。
+  const root = stage === 'V2' && work.visual?.targetProgressRef ? targetDirectory(work) : work.evidenceRoot;
+  (work.reviewStageRoots ??= {})[stage] = root;
   const path = work.evidenceRoot + '/archive-' + stage + '-' + (work.revision + 1) + '.json';
   const archive = { visualStage: stage, workItemId: work.workItemId, revision: work.revision,
     modulePlanDecisionRef: work.modulePlanDecisionRef, productionGroupsRef: work.productionGroupsRef };

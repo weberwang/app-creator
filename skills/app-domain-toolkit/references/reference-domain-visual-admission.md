@@ -2,7 +2,7 @@
 
 执行公共规则时，同时读取当前技术栈参考中的原生补充和“本栈配套资料”。各段仅适用于标注的技术栈；结构化证据不代替用户对显示效果的人工验收。
 
-第 4 阶段确认全局视觉方向；V1 确认模块完整方案，V2 按组设计与生产，V3 完整实现与验证，V4 由用户审阅与定稿。图片／UI 拆解布局要求只适用于相应内容。
+第 4 阶段确认全局视觉方向；V1 确认模块完整方案，V2.1 正式二维先由用户整卡确认主稿和必要差异稿，再推理布局并按组生产、组合预览和冻结。V3 完整实现并验证还原，V4 由用户对照审阅与定稿。图片／UI 拆解布局要求只适用于相应内容。
 
 ## 任务范围与显式批准
 
@@ -18,7 +18,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-第 4 阶段按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确认代表稿与适用的角色设定。`globalVisualBaselineSelectionRef` 通过后方可写入 `global-static-baseline-frozen`。该引用跨工作项复用时保留生产者 `workItemId`。模块 V1 确认功能、流程和状态边界。V2 按组自主交接真实结构、必要图稿和资源导入事实。
+第 4 阶段按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确认代表稿与适用的角色设定。`globalVisualBaselineSelectionRef` 通过后方可写入 `global-static-baseline-frozen`。该引用跨工作项复用时保留生产者 `workItemId`。模块 V1 确认功能、流程和状态边界。V2.1 整卡确认正式二维设计稿后，按组自主交接真实结构、必要图稿和资源导入事实。
 
 > 适用技术栈：cocos、phaser、threejs。
 

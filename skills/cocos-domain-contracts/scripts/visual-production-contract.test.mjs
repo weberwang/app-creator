@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodePngRgba } from "../../cocos-game-asset-integration/scripts/effect_image_raster.mjs";
-import test from "node:test";
+import test from "node:test"; import { nativeRenderContract } from "./native-render-test-fixtures.mjs";
 import {
   auditProductionContract,
   isVisualProductionWork,
@@ -111,7 +111,7 @@ function independentContract(overrides = {}) {
     generation_record_required: false,
     substitution_policy: "forbid",
     expected_assets: ["hero-runtime"],
-    runtime_implementation: { kind: "cocos-graphics", integration_files: ["src/hero-runtime.mjs"] },
+    runtime_implementation: { kind: "cocos-graphics", integration_files: ["src/hero-runtime.mjs"], render_contract: nativeRenderContract() },
     ...overrides,
   };
 }
@@ -630,14 +630,14 @@ function implementationPackageFixture() {
 
 /** 构造无图片输出的运行时实现区域，用于路径所有权和方法互斥回归。 */
 function runtimeRegionFixture(annotationNumber = 1, regionId = `runtime-region-${annotationNumber}`, assetId = `runtime-asset-${annotationNumber}`) {
-  return { id: regionId, annotation_number: annotationNumber, scene_id: "main-gameplay", state_id: "default", owner_type: "runtime-rendered", production_origin: "independent-production", production_method: "cocos-graphics", production_label: "程序绘制或动态逻辑", delivery_kind: "runtime-drawing", image_generation_required: false, generation_record_required: false, substitution_policy: "forbid", runtime_implementation: { kind: "cocos-graphics", integration_files: ["src/components/main.mjs"] } };
+  return { id: regionId, annotation_number: annotationNumber, scene_id: "main-gameplay", state_id: "default", owner_type: "runtime-rendered", production_origin: "independent-production", production_method: "cocos-graphics", production_label: "程序绘制或动态逻辑", delivery_kind: "runtime-drawing", image_generation_required: false, generation_record_required: false, substitution_policy: "forbid", runtime_implementation: { kind: "cocos-graphics", integration_files: ["src/components/main.mjs"], render_contract: nativeRenderContract() } };
 }
 
 /** 构造带 ownedPaths/allowedPaths 的运行时实施包，便于区分合法文件与旁路路径。 */
 function runtimePackageFixture(integrationFile = "src/components/main.mjs") {
   const region = runtimeRegionFixture();
   const unit = { ...structuredClone(region), unitId: "RUNTIME-PACKAGE-1", region_id: region.id, decomposition_confirmation_id: "confirm-runtime", decomposition_confirmation_sha256: HASH, owner: "implementer", ownedPaths: ["src/components"], outputPaths: ["public"], format: "runtime-program" };
-  unit.runtime_implementation = { kind: "cocos-graphics", integration_files: [integrationFile] };
+  unit.runtime_implementation.integration_files = [integrationFile];
   return { pkg: { visualProductionUnits: [unit], visualDecompositionConfirmations: [confirmationGroupFor(region, "confirm-runtime")] }, manifest: { coverage_audit: { regions: [region] } } };
 }
 

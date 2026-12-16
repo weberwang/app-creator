@@ -5,6 +5,8 @@ description: 在 Roblox Studio 游戏中规划或实现 Luau、Place、客户端
 
 # Roblox Studio 技术栈
 
+正式二维显示按[视觉生产合同](../app-workflow-control/references/visual-target.md)由用户在 V2.1 整卡确认主稿与必要差异稿，再按组拆解、推理布局、生产素材、组合预览并冻结。V3 按[本栈还原要求](references/native-contracts.md#视觉目标与运行还原)核对实际消费，V4 由用户对照三图验收。游戏禁用 SaaS 风。
+
 从零游戏在阶段 3 使用[固定工程与显示树模板](templates/game-architecture.json)，并按[统一模板流程](../app-creator-workflow/references/game-architecture.md)实施和验收。
 
 大世界和多状态流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)安排；同一 Place 的正式源、Client／Server 权威与跨 Place 运行上下文按真实项目分别核对。

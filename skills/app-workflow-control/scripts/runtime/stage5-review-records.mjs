@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
-import { readJson, repoPath, WorkflowError } from './io.mjs';
+import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { drawioContentHash, drawioSources } from './drawio-preview.mjs';
 
 // 卡片展示和正式验收共用同一摘要格式。
@@ -173,6 +173,23 @@ export function bindingFor(repo, workItemPath, work, ref, manifest) {
     ...(manifest.kind === 'runtime-acceptance' && { moduleRunRef: work.moduleRunRef }),
     evidenceRoot: repoPath(repo, reviewStageRoot(work, manifest.stage), '审阅证据目录').relative,
     stage: manifest.stage, kind: manifest.kind, reviewId: manifest.reviewId, manifestRef: ref };
+}
+
+/** 交稿与开卡共用登记逻辑，只有用户提交卡片才能生成决定。 */
+export function reviewSlotWrite(binding, content) {
+  const slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
+    ...renewedReviewFields(binding, content),
+    ...(binding.moduleRunRef && { moduleRunRef: binding.moduleRunRef }),
+    reviewStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
+    ...(binding.decompositionDecisionRef && { decompositionDecisionRef: binding.decompositionDecisionRef }) };
+  return { path: slotPath(binding), value: slot };
+}
+
+/** 调用方持有工作项锁时，单独登记按需打开的卡片。 */
+export async function registerReviewSlot(binding, content) {
+  const { path, value } = reviewSlotWrite(binding, content);
+  await atomicWriteJson(binding.repo, path, value);
+  return value;
 }
 
 /** 仅当记录绑定当前工作项和清单时才显示已有决定。 */

@@ -12,13 +12,13 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 ## 生产闭环
 
 1. 按[表达与设计确认](references/task-details.md#表达与设计确认)确定表达方式、复用条件与交付对象。
-2. 沿用全局方向和 V1 方案。
+2. 正式二维显示在 [V2.1](../app-workflow-control/references/visual-target.md) 由用户整卡确认完整效果图及必要差异稿，再拆解生产。阶段 5 仅纯色基础填充可程序绘制。游戏 App 禁用 SaaS 风。
 
-3. **明确资产角色**：游戏实际采用图片视觉目标时按[多张场景设计稿](references/multi-image-scene-design.md)按组提取结构和布局；3D 世界模型按已确认场景与[生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)记录制作和替换规格，游戏 UI 保持原有设计、拆解与布局规则。非游戏 App 从 V2 已选 Figma 节点提取原生实现、独立／共享素材、消费者、状态、尺寸、背景及适用处理规格；稿内信息明确时不再机械绘图或重复确认。交互元素不能烘成背景，独立插画、照片、角色等按需制作。
+3. **明确资产角色**：游戏图片视觉目标按[多张场景设计稿](references/multi-image-scene-design.md)按组提取结构和布局；3D 世界模型按已确认场景与[生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)记录制作和替换规格，游戏 UI 保持原有设计、拆解与布局规则。非游戏 App 从 V2 已选 Figma 节点提取原生结构、素材、消费者和状态规格，信息明确时不再机械绘图或重复确认。交互元素不能烘成背景。
    涉及关卡和批量内容时查[内容范围与装配](references/task-details.md#内容范围与装配)。
 
 4. **按风险安排接入验证**：V2 内按[代表性接入与分批协作](#代表性接入与分批协作)处理适用样本。3D 世界低风险批次正常制作与导入，高风险批次先验证首件或复用有效证据，再扩展依赖批次。素材选用直接生图时，遵守适用的 image_generator 委派和工具规则，工具缺失时记录阻塞并按该路线恢复。素材选用 SVG 路线时，按[SVG 还原规范](../app-domain-toolkit/references/svg-single-image-reconstruction.md)完成矢量源和离线转换。付费生成、购买素材或发布不因工具可用而自动授权。
-5. 执行[制作返修与原生导入](references/task-details.md#制作返修与原生导入)，按同一规格返修，重验受影响的消费者。V3 检查正式组合，V4 交用户确认。
+5. 执行[制作返修与原生导入](references/task-details.md#制作返修与原生导入)，按同一规格返修，重验受影响的消费者。V3 核对实际消费和布局，V4 三图对照验收。
 
 ## 代表性接入与分批协作
 

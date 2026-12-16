@@ -24,7 +24,7 @@
 
 ### 实现（cocos、phaser、threejs）
 
-按当前场景 Work Item 的阶段门推进玩法交付：V1 确认完整模块方案，3D 世界默认直接制作，按空间风险选用灰模，2D 使用平面布局与正式工程；V2 按组制作共享结构和状态变体，只有实质变化的构图才按需补稿，按[生产交接](game-design-exploration.md#production-handoff)安排 V2。V3 验证正式组合和实际消费，V4 由用户审阅体验；现有机器合同限制按[工具边界](game-design-exploration.md#tooling-boundary)如实处理。foundation-only 的基础能力和跨场景 `INTEGRATION` 由控制面计划调度；不另建场景生命周期。
+按当前场景 Work Item 的阶段门推进玩法交付：V1 确认完整模块方案，3D 世界默认直接制作，按空间风险选用灰模，2D 使用平面布局与正式工程；V2.1 二维显示先由用户整卡确认场景主稿与必要差异稿，再按组制作共享结构和必要的状态变体，按[生产交接](game-design-exploration.md#production-handoff)安排 V2。V3 验证正式组合和实际消费，V4 由用户审阅体验；现有机器合同限制按[工具边界](game-design-exploration.md#tooling-boundary)如实处理。foundation-only 的基础能力和跨场景 `INTEGRATION` 由控制面计划调度；不另建场景生命周期。
 
 ### 实现（cocos、phaser、threejs）
 

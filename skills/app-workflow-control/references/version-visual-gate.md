@@ -1,6 +1,6 @@
 # 全局视觉与模块阶段门禁
 
-阶段 5 使用四个阶段。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)自主设计与生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
+阶段 5 使用四个阶段。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)交付设计稿，用户确认后自主生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
 
 所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。局部工作可复用有效基线和设计文件。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
 
@@ -12,7 +12,7 @@
 
 `init` 创建 Work Item，并在首次适用的视觉初始化固定项目图片路线。设计稿默认使用预检通过的 Codex，预检失败时在初始化选择 `--design-image-method host-tool` 或 `prompt-handoff`。正式 2D 静态单图默认 `--formal-image-method per-asset`，在 V2 按素材选型，统一选用 SVG 或直接生图时分别使用 `svg-to-png` 或 `direct-image-generation`。后续工作项通过 `imageRoutesRef` 继承，使用 `status` 查看冻结值。详见[图片路线初始化](../../app-asset-workflow/references/image-generation.md)。正式 PAGE／SCENE／DISPLAY_LAYER 绑定已确认的第 4 阶段全局视觉基线和 V1 模块方案；无视觉生产的局部工程任务使用非视觉工作项。
 
-Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用的原生结构，有 Figma 来源时按实际节点及结构交接。按需出稿，外部写入须明确授权。
+Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用的原生结构，有 Figma 来源时按实际节点及结构交接。正式实现以独立效果图或正式节点导出图建立完整视觉依据，外部写入须明确授权。
 
 无图 3D 世界使用 `init --design-route world-3d --type SCENE`，不支持仅设计提案冒充运行，也不自动迁移已有图片工作项。完整字段见[场景 Schema](../schemas/world3d-scene.schema.json)，阶段资料由现有记录维护，不由 `run` 生成批准。
 
@@ -96,13 +96,15 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 
 ## V2 设计与生产
 
+正式二维界面和场景按[视觉目标与五步生产](visual-target.md)执行。V2.1 先将完整效果图与必要差异图放在一张卡上，用户确认后进入 V2.2 拆解并按语义推理布局，V2.3 独立生产或复用，V2.4 用真实素材组合预览，V2.5 冻结。人工确认覆盖 V1 方案、适用的 V2.1 设计稿与 V4 实际体验。原样复用有效确认稿不重复审阅。
+
 <a id="v2-state-variants"></a>
 
 ### 分组与变体
 
-从 V1 的业务路径出发，先按宿主、职责、使用范围、结构和变化条件分组。公共框架、操作区、内容、HUD、游戏世界、独立资源和逻辑分开维护，稳定标识贯穿生产、实现与返修。新页面复用现有设计系统；已有布局可直接使用，外部效果图按需拆解，共用部件只做一次。状态数量不决定出图数量。按依赖安排独立工作，不逐组审批。
+对照完整稿和 V1 的业务路径，按宿主、职责、使用范围、结构和变化条件分组。公共框架、操作区、内容、HUD、游戏世界、独立资源和逻辑分开维护，稳定标识贯穿生产、实现与返修。新页面可复用现有设计系统，共用部件只拆解一次。状态数量不决定出图数量。按依赖安排独立工作，不逐组审批。
 
-分组文件可从[两步表单示例](../templates/production-groups.json)开始，按[分组结构](../schemas/production-groups.schema.json)填写并替换示例摘要。游戏世界单列 `world`，声明常驻 HUD 时另列 `hud`。独立挂载到 HUD 的模块必须有 `hud` 组，界面按需登记 `ui`。纯界面复用宿主世界。分组文件供 `visual-stage --to V3 --groups` 读取并绑定 `productionGroupsRef`。所有文件引用使用项目相对路径与实际内容的 SHA-256。
+分组文件可从[两步表单示例](../templates/production-groups.json)开始，按[分组结构](../schemas/production-groups.schema.json)填写并替换示例摘要。游戏世界单列 `world`，声明常驻 HUD 时另列 `hud`。独立挂载到 HUD 的模块必须有 `hud` 组，界面按需登记 `ui`。纯界面复用宿主世界。二维底稿供 `visual-target --step assets --groups` 读取。`visual-stage --to V3 --groups` 只接受 V2.5 返回的正式路径，绑定 `productionGroupsRef`。所有文件引用使用项目相对路径与实际内容的 SHA-256。
 
 | 字段 | 填写要求 |
 | --- | --- |
@@ -113,6 +115,30 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 | `productionEvidence` | `[{category,path,sha256}]`，按技术栈的 `evidenceRequirements.assetImport` 提供实际导入记录。每份 JSON 记录 `workItemId`、`stack`、`category`、`groupIds` 和 `outputs:[{path,sha256}]`。无素材的原生实现说明 `noAssetsReason` |
 
 例如填写和提交共用 `shell` 与 `editor`。两组都列出 `edit`、`saving`，两条状态都引用相同组。只在 `editor.variants` 记录提交中禁用输入、显示进度、失败后恢复表单的差异。完成后替换为 `result` 内容，保留 `shell`。边界数据、重排和显隐由组内规则决定。
+
+<a id="module-art"></a>
+
+### 美术来源与游戏画风
+
+阶段 5 的正式美术仅允许程序绘制**单一、均匀的纯色基础填充**，可有统一透明度。渐变、描边装饰、阴影、发光、纹理、插画、图标、复杂轮廓等按[美术实现规则](../../app-domain-toolkit/references/reference-asset-asset-production-routes.md#正式视觉实现优先级)复用或独立制作，再导入实际素材。禁止用多个色块、路径、字符或着色器拼画美术。程序可以排版原生文字、控制遮罩和进度裁切、驱动已有资源的动画、按数据装配关卡。规则同样适用于变体和返修。
+
+**游戏 App 禁用 SaaS 风格**。大厅、HUD、设置、弹窗和结算沿用游戏题材、玩家动作与场景层次，禁止套用管理后台导航、指标卡矩阵或通用仪表盘。游戏显示模块在 V2 分组文件顶层用 `gameStyle` 写正向画风名称，如“剪纸山海”。普通工具应用不受此风格限制。
+
+V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源。组内 `target` 唯一，同一目标跨状态复用一次。外观变化时只为差异命名，如“确认底色·禁用”。仅有排版、容器或原生文字时填空数组。其他组不填。下例中图标的文件引用须替换为本组或直接依赖的 `asset` 组在导入报告中的真实 `outputs` 条目。
+
+~~~json
+{
+  "art": [
+    { "target": "遮罩底色", "kind": "solid", "color": "#15223ACC" },
+    { "target": "宝箱图标", "kind": "asset", "assetRef": {
+      "path": "assets/chest.png",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    } }
+  ]
+}
+~~~
+
+`solid` 只接受 `#RRGGBB` 或 `#RRGGBBAA`。有素材时不得用 `noAssetsReason` 绕过导入。V3 在现有 `module-runtime` 的 `observations[].art` 按相同格式登记从消费者实际回读的目标、色值或资源引用，绑定运行输出。正式二维逐状态核对拆解组件的来源，不能借用其他状态的消费记录。无可见美术的状态可省略此字段。变更素材先评估引用方、布局、尺寸、位置、适配和输入区域。V4 由用户查看实际画面并确认风格和表现，机器检查只核对记录与证据，不据此判断画面通过。
 
 <a id="game-feedback"></a>
 
@@ -138,15 +164,15 @@ V3 在正式消费者核对单次、高频、拒绝、中断、换场和恢复�
 
 ## 实现、验收与返工
 
-**V3 实现与验证。** 复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path,sha256}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
+**V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path,sha256}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
 
-**V4 审阅与定稿。** 展示正式体验入口、已实现范围、验证结果、检查要点和未验证项。绑定当前生产分组与运行证据，提交[审阅卡](stage5-review-cards.md#用户决定与现有门禁)。截图、录屏由用户检查。普通反馈先按[修改前评估](change-impact.md)核对分组、布局约束、宿主与消费者，确定联动和复验后再执行 `revise-module`。实施问题回 V3，布局、资源和配置等生产变化回 V2，保留已确认 V1 及无关组。局部返修保留组标识，需增删组时通过 RETURN 回到 V2。更新本轮证据并重新送审，旧决定不能放行新候选。实质需求变化通过 `RETURN` 回 V1，全局方向变化回阶段 4。外部写入、付费、真机、签名、上传和发布仍需单独授权。
+**V4 审阅与定稿。** 正式二维对照主稿、真实素材组合和实际运行画面。展示正式体验入口、已实现范围、验证结果、检查要点和未验证项。绑定当前生产分组与运行证据，提交[审阅卡](stage5-review-cards.md#用户决定与现有门禁)。截图、录屏由用户检查。普通反馈先按[修改前评估](change-impact.md)核对分组、布局约束、宿主与消费者，确定联动和复验后再执行 `revise-module`。实施问题回 V3，布局、资源和配置等生产变化回 V2，保留已确认 V1 及无关组。局部返修保留组标识，需增删组时通过 RETURN 回到 V2。更新本轮证据并重新送审，旧决定不能放行新候选。实质需求变化通过 `RETURN` 回 V1，全局方向变化回阶段 4。外部写入、付费、真机、签名、上传和发布仍需单独授权。
 
 ## 视觉工作项字段
 
 标准视觉对象声明 `visual.stageModel: "module-four-phase-v1"`，使用 `visual.stage` 和 `visual.modulePlanRef`，标准无视觉 MODULE 使用 `moduleStage` 和 `modulePlanRef`。二者都在工作项根记录 `productionGroupsRef`。`light` 局部工程修复独立执行。以下命令均传入 `--work-item <工作项路径>`，需要时使用 `--repo`。
 
 1. V1 用工坊 `stage5_review` 的 `module-plan` 确认实际方案。用 `visual-stage --to V2 --decision <决定路径>` 冻结本版。
-2. V2 按组设计与生产，用 `visual-stage --to V3 --groups <生产分组文件>` 交接。组和状态覆盖应与 V1 一致。
+2. V2 先完成适用的[五步生产](visual-target.md)，用 `visual-stage --to V3 --groups <冻结生产分组文件>` 交接。组和状态覆盖应与 V1 一致。
 3. V3 按[实施批次](implementation-execution.md)执行 `plan --spec`、实际工程命令和 `record --report`。完成实施后 `transition --to VALIDATING`，复核有效证据再 `visual-stage --to V4`。保留实施包、证据清单和本轮结果。
 4. V4 通过 `stage5_review` 的 `runtime-acceptance` 确认。需要修改时先用 `assess-change --spec <修改文件>` 预览，在同一文件补齐[修改结论](change-impact.md#v4-意见先预览再修改)，再用 `revise-module --spec <修改文件>` 登记。取得当前候选的真实人工决定后执行 `transition --to PASSED --decision <决定路径>`，再 `transition --to COMPLETE`。

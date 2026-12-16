@@ -654,7 +654,7 @@ test("特色按钮皮肤或背景框错误选择 Phaser 原生路线时阻断", 
   assert(frameErrors.some((item) => item.includes("独特视觉") && item.includes("等价性")), frameErrors.join("\n"));
 });
 
-test("特色视觉提供精确等价性例外时可以通过原生路线", () => {
+test("特色视觉有等价性例外仍须使用独立美术素材", () => {
   const value = effectImageContract();
   const region = value.coverage_regions[0];
   region.implementation_owner = "runtime-program";
@@ -678,7 +678,7 @@ test("特色视觉提供精确等价性例外时可以通过原生路线", () =>
       tolerance_reference: "layout-tolerance",
     },
   };
-  assert.deepEqual(validateSceneReconstructionContract(value, effectImageManifest(value), { stage: "ASSETS" }), []);
+  assert.match(validateSceneReconstructionContract(value, effectImageManifest(value), { stage: "ASSETS" }).join("\n"), /等价性证据不能替代素材/);
 });
 
 test("静态基础几何、动态进度与纹理 Sprite/NineSlice 分别走正确路线", () => {

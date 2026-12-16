@@ -1,7 +1,9 @@
 import { join } from 'node:path';
+import { freezeTarget } from './target-fixture.mjs';
+import { GAME_STACKS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { prepareFormalVisualFixture, put, frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { prepareFormalVisualFixture, put, frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 /** 在隔离项目通过实际工坊接口提交决定，避免把人工批准字段伪造为机器结果。 */
@@ -70,14 +72,25 @@ export async function prepareImplementation(repo, workPath, { command = 'node --
   }] } : {};
   const stateIds = entries.filter(row => row.kind === 'state').map(row => row.id);
   const hud = work.visual?.hud?.scopeIds?.length ? [{
-    id: 'overlay', name: '常驻 HUD', kind: 'hud', stateIds, dependsOn: ['main'],
+    id: 'overlay', name: '常驻 HUD', kind: 'hud', art: [], stateIds, dependsOn: ['main'],
     sourceRef: await frozenReview(repo, await put(repo, prefix + '/hud.txt')),
   }] : [];
   const groups = await putJson(repo, prefix + '/groups.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: ref,
-    groups: [{ id: 'main', name: '主体', kind: work.visual?.designRoute?.startsWith('world-') ? 'world' : work.visual ? 'ui' : 'logic', stateIds, dependsOn: [], sourceRef, ...feedback }, ...hud],
+    ...(work.visual && GAME_STACKS.includes(work.stack) && { gameStyle: '剪纸冒险' }),
+    groups: [{ id: 'main', name: '主体', kind: work.visual?.designRoute?.startsWith('world-') ? 'world' : work.visual ? 'ui' : 'logic',
+      ...(work.visual && { art: [{ target: '底色', kind: 'solid', color: '#1C3640' }] }), stateIds, dependsOn: [], sourceRef, ...feedback }, ...hud],
     states: stateIds.map(stateId => ({ stateId, groupIds: ['main', ...hud.map(item => item.id)] })), noAssetsReason: '复用原生控件',
   });
-  await advanceVisual({ repo, workItem: workPath, to: 'V3', groups });
+  await advanceVisual({ repo, workItem: workPath, to: 'V3', groups: await freezeTarget({ repo, workItem: workPath }, groups) });
+  return readWork(repo, workPath);
+}
+
+/** 首次审阅通过正式生产链，实施返修沿用已冻结的 V2，两个入口均实际冻结本轮运行报告。 */
+export async function prepareRuntimeReview(repo, workPath) {
+  const work = await readWork(repo, workPath);
+  if (work.visual.stage !== 'V3') await prepareImplementation(repo, workPath);
+  await runEngineeringStage({ repo, workPath }, 'V3');
+  await advanceVisual({ repo, workItem: workPath, to: 'V4' });
   return readWork(repo, workPath);
 }

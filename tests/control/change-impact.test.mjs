@@ -5,6 +5,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { freezeTarget } from './target-fixture.mjs';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { assessChange, advanceVisual, initializeWork, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -43,6 +44,24 @@ function grouped(groups) {
 function display(...adjust) {
   return { adjust, verify: DISPLAY_CHECKS.filter(item => !adjust.includes(item)), reason: '窄屏验证最长文案、底栏和宿主间距' };
 }
+
+test('替换美术文件能跨互斥状态追踪共享消费者，并使旧布局评估失效', async t => {
+  const { repo, workPath, work } = await fixture(t);
+  const path = await put(repo, 'assets/star.png', '第一版');
+  const art = [{ kind: 'asset', target: '星星', assetRef: await frozenReview(repo, path) }];
+  const data = grouped([group('lobby', ['home'], [], { art }), group('award', ['end'], [], { art }), group('other', ['options'])]);
+  const spec = { paths: [path], reason: '替换星星图片，检查两个入口的比例' };
+  const preview = buildChangeScope(repo, workPath, work, spec, data);
+  assert.deepEqual(preview.directGroupIds, ['lobby', 'award']);
+  assert.deepEqual(preview.displayChecks, DISPLAY_CHECKS);
+  const byGroup = { groupIds: ['lobby'], reason: spec.reason };
+  const inferred = buildChangeScope(repo, workPath, work, byGroup, data);
+  assert.deepEqual(inferred.groupIds, ['lobby', 'award']);
+  assert.deepEqual(inferred.groups[1].relations, ['shared-source']);
+  assert.ok(inferred.files.some(file => file.path === path));
+  await put(repo, path, '第二版');
+  assert.notEqual(buildChangeScope(repo, workPath, work, byGroup, data).basisSha256, inferred.basisSha256);
+});
 
 test('百步流程的局部修改只检查同屏邻居和父级，父级确需联动时追到全部消费者', async t => {
   const { repo } = await fixture(t);
@@ -286,8 +305,11 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   const work = await readWork(repo, workPath);
   const data = { schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.visual.modulePlanRef,
     noAssetsReason: '原生控件', ...grouped([group('dialog'), group('button', ['ready'], ['dialog']), group('header')]) };
-  for (const row of data.groups) row.sourceRef = await frozenReview(repo, await put(repo, row.sourceRef.path));
-  await advanceVisual({ ...binding, to: 'V3', groups: await putJson(repo, 'groups.json', data) });
+  for (const row of data.groups) {
+    row.art = [];
+    row.sourceRef = await frozenReview(repo, await put(repo, row.sourceRef.path));
+  }
+  await advanceVisual({ ...binding, to: 'V3', groups: await freezeTarget(binding, await putJson(repo, 'groups.json', data)) });
   // 原轮次 V3 已经合法实现标题，新一轮复验须保留这个版本，而非退回 V2 的源文件。
   const title = data.groups[2].sourceRef.path;
   data.groups[2].sourceRef = await frozenReview(repo, await put(repo, title, '已实现标题'));
@@ -332,7 +354,7 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   assert.throws(() => readRevisionImpact(repo, { ...revised, evidenceRoot: revised.evidenceRoot + '-return-77' }), /归档/);
   for (const row of data.groups.slice(0, 2)) row.sourceRef = await frozenReview(repo, await put(repo, row.sourceRef.path, '已调整'));
   const updated = await putJson(repo, 'new-groups.json', data);
-  await advanceVisual({ ...binding, to: 'V3', groups: updated });
+  await advanceVisual({ ...binding, to: 'V3', groups: await freezeTarget(binding, updated) });
   await runEngineeringStage(context, 'V3');
   await put(repo, title, '未经评估的旁支变更');
   await assert.rejects(advanceVisual({ ...binding, to: 'V4' }), /仅复验或未授权修改.*header/);

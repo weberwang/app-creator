@@ -44,6 +44,7 @@ test('三栈项目模板先验证功能并声明完整 V1–V4', async () => {
     assert.doesNotMatch(tdd, /不得注册正式入口或实现正式场景功能/);
     assert.match(assets, /V1→V2→V3→V4/);
     const control = templates.CORE_TEMPLATES['control-plane.md'];
+    assert.match(control, /visual-target --step master.*reviewManifestRef\.path.*人工确认前不得拆解/);
     assert.match(control, /--to V2 --decision[\s\S]*--to V3 --groups[\s\S]*--to V4[\s\S]*revise-module[\s\S]*--to PASSED --decision/);
     assert.match(control, /feedbackEvents.*Game Feel.*Juice.*module-runtime/);
     assert.match(control, /levelContent.*first.*一个首关.*V4 人工验收并归档后.*scene.*content.*MODULE/);

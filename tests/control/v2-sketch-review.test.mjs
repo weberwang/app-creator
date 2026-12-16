@@ -308,6 +308,7 @@ test('游戏 V2 仅将全局稿作为美术参考，拒收改名副本并允许�
   assert.deepEqual(request.target.sources, [work.visual.modulePlanRef, work.visual.displayPlanDraftRef]);
   assert.deepEqual(request.target.styleBaselineRef, work.globalVisualBaselineRef);
   assert.match(request.promptInstructions, /V1 模块方案/);
+  assert.match(request.promptInstructions, /均匀纯色.*游戏 App 禁用 SaaS/);
   assert.match(request.promptInstructions, /不得将全局场景图/);
   assert.match(request.promptInstructions, /固定布局.*程序化生成.*数量、位置和边界.*当前状态/);
   assert.match(request.promptInstructions, /实际可达.*失败结算.*致命错误.*不列入多状态方案或出稿/);

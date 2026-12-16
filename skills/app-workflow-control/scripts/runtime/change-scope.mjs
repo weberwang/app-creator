@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DISPLAY_CHECKS } from './change-display.mjs';
-import { DISPLAY_KINDS, groupChangeScope } from './change-groups.mjs';
+import { DISPLAY_KINDS, groupChangeScope, groupSourcePaths } from './change-groups.mjs';
 import { changeFileIdentity, engineeringScope, relatedChanges } from './change-peers.mjs';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
 
@@ -42,7 +42,8 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   const paths = uniquePaths(repo, spec.paths ?? [], '待改路径');
   const declared = uniquePaths(repo, spec.relatedWorkItemPaths ?? [], '补充关联工作项');
   const sources = new Map(paths.map(path => [fileIdentityKey(repo, path), path]));
-  const bySource = (data?.groups ?? []).filter(group => sources.has(fileIdentityKey(repo, group.sourceRef.path))).map(group => group.id);
+  const bySource = (data?.groups ?? []).filter(group =>
+    groupSourcePaths(group).some(path => sources.has(fileIdentityKey(repo, path)))).map(group => group.id);
   const direct = spec.groupIds === undefined ? bySource : impactList(spec.groupIds, '直接修改组', true);
   const related = new Set(impactList(spec.relatedGroupIds ?? [], '补充关联组'));
   for (const id of bySource) if (!direct.includes(id)) related.add(id);
@@ -51,7 +52,11 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   if (!direct.length && !paths.length) throw new WorkflowError('修改前须给出直接修改组 groupIds 或待改文件 paths');
   const scope = direct.length ? groupChangeScope(repo, data, direct, synchronizations(spec), related)
     : { directGroupIds: [], groupIds: [], stateIds: [], groups: [] };
-  for (const group of scope.groups) sources.set(fileIdentityKey(repo, group.source), group.source);
+  const affected = new Set(scope.groupIds);
+  for (const group of data?.groups ?? []) {
+    if (!affected.has(group.id)) continue;
+    for (const path of groupSourcePaths(group)) sources.set(fileIdentityKey(repo, path), path);
+  }
   const keys = new Set(sources.keys());
   const engineering = engineeringScope(repo, work, keys);
   const external = spec.assessment?.relatedWorkItems ?? [];

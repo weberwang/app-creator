@@ -1,6 +1,6 @@
 # 布局卡片与工件
 
-Cocos、Phaser、Three.js 在 V2 按需生成布局材料。仅用户明确提出时展示中间稿件。运行时沿用本栈的可用性、适配和容差要求。
+Cocos、Phaser、Three.js 正式二维显示在 V2 执行[布局推理](../../app-ui-layout/references/target-layout.md)。以下独立标注卡为按需补充材料。仅用户明确提出时展示中间稿件。运行时沿用本栈的可用性、适配和容差要求。
 
 ## 生成目录与产物
 

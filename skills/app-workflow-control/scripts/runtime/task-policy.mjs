@@ -1,4 +1,5 @@
 import { PROTECTED_ACTIONS } from './constants.mjs';
+import { needsVisualTarget } from './target-records.mjs';
 import { WorkflowError } from './io.mjs';
 
 /** 未选择轻量模式时采用普通流程，模式只控制编排成本，不授予执行权限。 */
@@ -21,9 +22,11 @@ export function persistentModuleInstruction(work) {
   const start = '阶段 5 ' + phase + ' 使用 Codex 持续模式。仅开始或恢复执行时，若未开启，提示用户用 /persistent 或 ∞ 开启，同一会话只提醒一次。客户端不支持时说明限制。';
   // 仅交付设计提案的任务在 V2 结束，不能按正式模块要求自动进入工程实现。
   if (work.visual?.designIntent === 'proposal') return start + '按设计提案范围推进，交付 V2 后停止。';
+  const design = needsVisualTarget(work);
   return start + ({
-    V1: '持续设计并送审，核对所有适用的人工确认后才能进入 V2，随后连续推进至 V4 人工验收。',
-    V2: '按组生产并接续 V3 实现与验证，不逐组索取确认。',
+    V1: '持续设计并送审，核对所有适用的人工确认后才能进入 V2。'
+      + (design ? 'V2.1 新稿须先整批人工确认，' : '') + '随后连续推进至 V4 人工验收。',
+    V2: (design ? '新设计稿须停在 V2.1 等待整批人工确认。已确认后' : '') + '按组生产并接续 V3 实现与验证，不逐组索取确认。',
     V3: '持续实现、验证、修复并复验，进入 V4 后停止自主推进，等待人工验收。',
   })[phase];
 }

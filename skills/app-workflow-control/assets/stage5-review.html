@@ -53,6 +53,7 @@
     [hidden] { display: none !important; }
     @media (max-width: 500px) { main { padding: 14px; } }
   </style>
+  <!-- WORKSHOP_STAGE5_COMPARISON -->
 </head>
 <body>
   <main>
@@ -61,6 +62,23 @@
       <p id="stage" class="meta"></p>
       <h1 id="title">工作流审阅</h1>
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
+      <section id="comparison" hidden aria-labelledby="comparison-title">
+        <h2 id="comparison-title">画面对照</h2>
+        <div id="comparison-modes" role="group" aria-label="切换对照视图"></div>
+        <div class="comparison-tools">
+          <select id="comparison-component" aria-label="定位组件"><option value="">完整画面</option></select>
+          <button type="button" id="comparison-minus" aria-label="缩小">−</button>
+          <output id="comparison-scale" aria-label="缩放比例"></output>
+          <button type="button" id="comparison-plus" aria-label="放大">＋</button>
+          <button type="button" id="comparison-reset">重置视图</button>
+        </div>
+        <div id="comparison-panes"></div>
+        <p id="comparison-status" class="meta" role="status"></p>
+        <button type="button" id="comparison-retry" hidden>重试读取对照图</button>
+        <div id="comparison-repairs" role="group" aria-label="将偏差来源和当前组件写入修改说明">
+          <span>标记偏差</span>
+        </div>
+      </section>
       <nav id="item-nav" class="item-nav" role="tablist" aria-label="审阅项"></nav>
       <section id="item-panel" class="item" aria-labelledby="item-title">
         <div class="item-heading">
@@ -157,6 +175,8 @@
     let busy = false;
     let handoffSent = false;
     let handoffFailed = false;
+    let comparison;
+    let designReview;
 
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
@@ -297,6 +317,20 @@
       }
     }
 
+    /** 按整卡核对可读性。按钮和提交入口必须共用条件，避免未就绪时直接提交。 */
+    function visualsReady() {
+      return comparison?.ready() !== false && (!designReview || (designReview.valid
+        && snapshot.items.every(({ id }) => images.has(id))));
+    }
+
+    /** 即使失败的是后台预载的差异稿，也能从当前页发现并重试。 */
+    function designStatus() {
+      if (!designReview.valid) return '设计稿不完整，请提交修改意见。';
+      if (designReview.failed.size) return `${designReview.failed.size} 张设计稿加载失败，请重试或提交修改意见。`;
+      if (!visualsReady()) return `正在加载设计稿（${images.size}/${snapshot.items.length}）…`;
+      return snapshot.items.length === 1 ? '请确认主稿，确认后开始拆解。' : `主稿和差异稿共 ${snapshot.items.length} 张，一次确认后开始拆解。`;
+    }
+
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
@@ -310,16 +344,27 @@
         : snapshot.decision === 'APPROVED' ? '审阅已确认。'
           : snapshot.feedbackOnly ? (handoffSent ? '修改意见已发送，等待重新送审。' : '修改意见尚未发送。')
             : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
-              : mustSelect ? '选择一项后可确认。' : needsRevision ? '确认后提交修改意见。' : '等待审阅。';
+              : mustSelect ? '选择一项后可确认。' : needsRevision ? '确认后提交修改意见。'
+              : designReview ? designStatus() : '等待审阅。';
+      if (designReview) {
+        elements.imageRetry.textContent = '重试加载失败的设计稿';
+        elements.imageRetry.hidden = !designReview.failed.size;
+        elements.imageRetry.disabled = busy;
+      }
       elements.feedback.disabled = busy || complete;
       elements.mediaMark.disabled = busy || complete || !player || !player.readyState;
       elements.feedbackLabel.textContent = artPhase === 'sketches' ? '草图修改意见（可选）'
         : artPhase === 'characters' ? '角色修改意见（可选）'
+        : designReview ? '设计稿修改意见（可注明画面和区域）'
         : snapshot.kind === 'runtime-acceptance' ? '体验后填写修改意见，可注明步骤和影响区域' : '修改说明';
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
+          : designReview ? (needsRevision ? '提交修改意见' : '确认设计稿')
           : snapshot.kind === 'runtime-acceptance' ? (needsRevision ? '提交修改意见' : '确认完成') : '确认审阅';
-      elements.approve.disabled = busy || (complete ? handoffSent : tabEdits.pending() || mustSelect);
+      // 读取失败时仍可提出修改，避免误将缺失的对照图当作已经看过。
+      elements.approve.disabled = busy || (complete ? handoffSent
+        : tabEdits.pending() || mustSelect || (!needsRevision && !visualsReady()));
+      if (comparison) comparison.setReadOnly(busy || complete);
       elements.approve.hidden = complete && handoffSent;
       if (complete) elements.approve.setAttribute('data-workshop-handoff', '');
       elements.selection.disabled = busy || complete;
@@ -351,7 +396,7 @@
     /** 原图和模型优先，读取失败时补充当前项图解，错误和重试入口仍保留。 */
     function renderItemVisual(item, failed = false) {
       const visual = elements.itemVisual;
-      visual.hidden = !window.workshopReviewVisual || (!failed && Boolean(item.hasImage || item.hasModel));
+      visual.hidden = Boolean(designReview) || !window.workshopReviewVisual || (!failed && Boolean(item.hasImage || item.hasModel));
       if (visual.hidden) {
         visual.replaceChildren();
         return;
@@ -395,7 +440,10 @@
       elements.imageActions.hidden = !item.hasImage;
       // 仅视觉方案图展示人工检查提示，避免影响其他类型的图片审阅。
       elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design'].includes(snapshot.kind);
-      elements.visualChecks.textContent = snapshot.kind === 'loading-design'
+      elements.visualChecks.textContent = designReview
+        ? (item.id === 'master' ? '请检查整体画风、布局比例和操作区域，确认文字清晰、关键信息无遮挡。'
+          : '请对照主稿检查状态变化，留意控件位置、文字和遮挡。')
+        : snapshot.kind === 'loading-design'
         ? (item.id === 'scene-wait' ? '能从小动作认出项目特色吗？请检查是否挡住原场景或让人误以为操作已完成。'
           : '画面如何衔接下一幕？请检查进度是否清楚、失败时能否找到恢复入口。可在修改说明中指定备选方向。')
         : snapshot.kind === 'global-character-design'
@@ -434,18 +482,66 @@
       return `data:${image.mimeType};base64,${image.data}`;
     }
 
-    /** 每次只请求当前图片，较早响应不能覆盖用户刚切换的条目。 */
+    /** 只用当前审阅凭据和条目标识读取图像，拒绝把附件路径当作图片地址。 */
+    async function readImage(item) {
+      return imageData(await request('tools/call', {
+        name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: item.id },
+      }));
+    }
+
+    /** 展示当前页已有的图稿，不因切换标签重复请求，也不重置用户正在查看的其他图片。 */
+    function showDesignImage(item) {
+      const source = images.get(item.id);
+      elements.imageStatus.textContent = !designReview.valid ? '缺少完整的主稿或差异稿。'
+        : designReview.failed.get(item.id) || (source ? '' : '正在读取设计稿…');
+      if (source) elements.image.src = source;
+      elements.imageFrame.hidden = !source;
+      elements.imageSize.disabled = !source;
+    }
+
+    /** 主稿先读，切换标签时优先取当前页。读取和解码共用三个名额，重试也走同一队列。 */
+    function pumpDesign(review) {
+      while (review === designReview && review.active < 3 && review.queue.length) {
+        const index = review.queue.findIndex(({ id }) => id === activeItemId);
+        const [item] = review.queue.splice(Math.max(0, index), 1);
+        review.active++;
+        void preloadDesign(item, review).finally(() => {
+          review.active--;
+          // 编辑器换稿后，旧请求的完成不能启动下一张旧稿。
+          if (review === designReview) pumpDesign(review);
+        });
+      }
+    }
+
+    /** 解码成功的图稿才计入就绪数量，预载不代表用户已经审阅。 */
+    async function preloadDesign(item, review) {
+      try {
+        const source = await readImage(item);
+        if (review !== designReview) return;
+        const image = document.createElement('img');
+        image.src = source;
+        await image.decode();
+        if (review !== designReview) return;
+        images.set(item.id, source);
+      } catch {
+        if (review !== designReview) return;
+        review.failed.set(item.id, '设计稿读取或解码失败，请重新加载。');
+      }
+      if (activeItemId === item.id) showDesignImage(item);
+      renderStatus();
+    }
+
+    /** 普通卡只请求当前图片，较早响应不能覆盖用户刚切换的条目。 */
     async function loadImage(item) {
       const version = ++imageRequest;
+      if (designReview) return showDesignImage(item);
       if (!item.hasImage) return;
       elements.imageStatus.textContent = '正在读取图片…';
       try {
         let source = images.get(item.id);
         if (!source) {
-          const result = await request('tools/call', {
-            name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: item.id },
-          });
-          source = imageData(result);
+          source = await readImage(item);
+          if (version !== imageRequest && designReview) return;
           images.set(item.id, source);
         }
         if (version !== imageRequest || activeItemId !== item.id) return;
@@ -548,10 +644,16 @@
       if (!player?.readyState || busy || snapshot.decision !== 'PENDING') return;
       player.pause();
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
+      appendReviewMark(`${item.title} · ${item.id} · ${player.currentTime.toFixed(3)} 秒`);
+    }
+
+    /** 共享时间点和画面偏差的草稿入口，插入标记不会直接提交或触发返修。 */
+    function appendReviewMark(mark) {
+      if (busy || snapshot.decision !== 'PENDING') return;
       const value = elements.feedback.value;
-      const next = value + (value ? '\n' : '') + `[${item.title} · ${item.id} · ${player.currentTime.toFixed(3)} 秒] `;
+      const next = value + (value ? '\n' : '') + `[${mark}] `;
       if (next.length > 4000) {
-        elements.notice.textContent = '修改说明已接近长度上限，请精简后再插入时间点。';
+        elements.notice.textContent = '修改说明已接近长度上限，请精简后再插入标记。';
         return;
       }
       elements.feedback.value = next;
@@ -582,14 +684,30 @@
         return;
       }
       snapshot = next;
+      images.clear();
+      designReview = null;
+      if (next.stage === 'V2' && next.kind === 'formal-design' && next.reviewId === 'visual-target') {
+        // 整卡确认须有唯一的主稿与逐项可读的差异稿，禁止用说明或普通选择题代替。
+        const valid = next.mode === 'all' && next.items.every((item, index) =>
+          item.hasImage && item.id === (index ? `variant-${index}` : 'master'));
+        designReview = { valid, failed: new Map(), active: 0, queue: valid ? [...next.items] : [] };
+      }
       window.workshopCardClient?.open(next, rawRequest);
       selectedItemId = next.selectedId || null;
       elements.title.textContent = next.title || '工作流审阅';
       elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
       elements.connection.hidden = true;
       elements.review.hidden = false;
+      if (next.kind === 'runtime-acceptance' && next.stage === 'V4' && next.comparison) {
+        comparison = window.createStage5Comparison(next.comparison, {
+          make, appendReviewMark, renderStatus,
+          load: async (itemId) => imageData(await request('tools/call', { name: 'read_stage5_review_image',
+            arguments: { token: snapshot.token, source: 'comparison', itemId } })),
+        });
+      }
       buildDesignOverview();
       activate(next.items[0].id);
+      if (designReview?.valid) pumpDesign(designReview);
     }
 
     /** 只有当前卡片同一轮、同一选择和意见的结果才能触发交接。 */
@@ -632,6 +750,7 @@
       const feedback = [tabEdits.feedback(), elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
       // 草图返修保留用户选择的底稿，仍需在原卡确认修订结果。
       const decision = feedback ? 'REJECTED' : 'APPROVED';
+      if (decision === 'APPROVED' && !visualsReady()) return;
       if (decision === 'APPROVED' && snapshot.mode === 'select-one' && !selectedItemId) {
         elements.notice.textContent = '请先选择一项。';
         elements.notice.classList.toggle('error', true);
@@ -734,6 +853,17 @@
       elements.imageSize.textContent = original ? '适应卡片' : previewDiffers ? '查看预览原始尺寸' : '查看原始尺寸';
     });
     elements.imageRetry.addEventListener('click', () => {
+      if (designReview) {
+        // 入队即移出失败集合，连续点击也不会重复读取还在等待名额的图稿。
+        const retry = snapshot.items.filter(({ id }) => designReview.failed.delete(id));
+        if (!retry.length) return;
+        designReview.queue.unshift(...retry);
+        const current = retry.find(({ id }) => id === activeItemId);
+        if (current) showDesignImage(current);
+        renderStatus();
+        pumpDesign(designReview);
+        return;
+      }
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);
       if (item) void loadImage(item);
     });
@@ -751,7 +881,15 @@
     elements.image.addEventListener('error', () => {
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);
       if (!item?.hasImage || !elements.image.src) return;
+      if (designReview && images.get(item.id) !== elements.image.src) return;
       images.delete(item.id);
+      if (designReview) {
+        designReview.failed.set(item.id, '设计稿无法解码，请重新加载。');
+        elements.imageDimensions.hidden = true;
+        showDesignImage(item);
+        renderStatus();
+        return;
+      }
       elements.imageFrame.hidden = true;
       renderItemVisual(item, true);
       elements.imageDimensions.hidden = true;
@@ -774,8 +912,13 @@
     // 在当前审阅会话内接收编辑器回传，避免处理其他卡片的快照。
     window.addEventListener('workshop-editor-updated', ({ detail }) => {
       if (!snapshot || detail?.token !== snapshot.token || !Array.isArray(detail.items)) return;
+      designReview = null;
       snapshot = null;
       openResult({ structuredContent: detail });
+    });
+    // 重置草稿会卸载旧窗口。保留进入浏览器往返缓存的页面，避免返回后无法继续预载。
+    window.addEventListener('pagehide', ({ persisted }) => {
+      if (!persisted && designReview) designReview.queue.length = 0;
     });
     window.addEventListener('message', receive);
     if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) renderStatus(); });

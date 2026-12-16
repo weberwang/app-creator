@@ -1,0 +1,82 @@
+import { repoPath, WorkflowError } from './io.mjs';
+import { assertVisualTarget } from './target-gate.mjs';
+import { validateRuntimeLayout } from './target-layout.mjs';
+import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, requireEqual, targetPng } from './target-records.mjs';
+
+/** 只提取当前清单内的独立运行输出，不允许把源图、预览或调试附件当成实际画面。 */
+function captureRef(repo, work, manifest, target, restoration) {
+  const ref = restoration.runtimeImageRef;
+  const capture = manifest.items.filter(item => item.category === 'runtime-capture' && item.status === 'PASS');
+  const path = repoPath(repo, ref?.path, 'V3 实际运行画面').relative;
+  const root = repoPath(repo, work.evidenceRoot).relative;
+  if (capture.length !== 1 || capture[0].path !== path || !path.startsWith(root + '/')) {
+    throw new WorkflowError('V3 实际运行画面须在本轮证据目录独立登记一份 runtime-capture PASS');
+  }
+  targetPng(repo, ref, 'V3 实际运行画面', target.viewport);
+  const reserved = [target.masterRef, target.assembledPreviewRef, target.annotationRef,
+    ...target.variants.map(variant => variant.imageRef)];
+  if (reserved.some(source => source.sha256 === ref.sha256)) throw new WorkflowError('运行画面不得复制主稿、差异稿或组合预览');
+  return ref;
+}
+
+/** 只核对运行证据与实测几何。最终美术效果、偏差取舍和体验由用户在 V4 确认。 */
+export function assertVisualRestoration(repo, work, plan, manifest, report) {
+  if (!needsVisualTarget(work) || acceptedWithoutTarget(work, plan)) return;
+  const target = plan.visualTarget;
+  const restoration = report?.visualRestoration;
+  if (!target || !restoration || restoration.source !== 'runtime-capture') {
+    throw new WorkflowError('V3 module-runtime 缺少实际运行的 visualRestoration，请先完成 V2 视觉生产');
+  }
+  for (const field of ['stateId', 'masterRef', 'assembledPreviewRef', 'layoutRef', 'viewport', 'safeArea']) {
+    requireEqual(restoration[field], target[field], 'V3 视觉还原 ' + field);
+  }
+  const { components } = readTargetJson(repo, target.decompositionRef, 'V2 拆解');
+  const { nodes } = readTargetJson(repo, target.layoutRef, 'V2 布局');
+  const { viewport, safeArea, stateId } = target;
+  const runtimeImageRef = captureRef(repo, work, manifest, target, restoration);
+  const observations = new Map(report.observations.map(row => [JSON.stringify([row.groupId, row.stateId]), row]));
+  // 每个可见状态核对本组实际消费者，其他状态出现过该资源不能替代本状态的使用记录。
+  for (const component of components) {
+    if (!component.artTarget) continue;
+    for (const id of component.stateIds) {
+      const row = observations.get(JSON.stringify([component.groupId, id]));
+      const actual = row?.art?.find(entry => entry.target === component.artTarget);
+      const source = plan.groups.find(group => group.id === component.groupId)?.art?.find(entry => entry.target === component.artTarget);
+      if (!source || !actual) throw new WorkflowError('V3 缺少对应状态的美术消费记录 ' + component.id + '/' + id);
+      requireEqual(actual, source, 'V3 组件实际消费 ' + component.id);
+      if (source.assetRef?.sha256 === runtimeImageRef.sha256) throw new WorkflowError('不能用素材原图代替运行画面');
+    }
+  }
+  validateRuntimeLayout({ nodes, runtimeNodes: restoration.runtimeNodes, viewport, safeArea, components, stateId });
+  return { stateId, viewport, views: [
+    { id: 'master', label: '原始设计稿', image: target.masterRef },
+    { id: 'assembled', label: '素材组合预览', image: target.assembledPreviewRef },
+    { id: 'runtime', label: '实际运行画面', image: runtimeImageRef },
+  ], components: components.filter(item => item.stateIds.includes(stateId))
+    .map(({ id, name, bounds, groupId, role }) => ({ id, name, bounds, groupId, role })) };
+}
+
+/** 从控制器冻结的文件重建三视图。客户端只能选图和组件，不能传入任意路径。 */
+export function readTargetComparison(repo, work) {
+  if (work.visual?.stage !== 'V4' || !needsVisualTarget(work)) return;
+  const plan = readTargetJson(repo, work.productionGroupsRef, 'V4 生产分组');
+  if (acceptedWithoutTarget(work, plan)) return;
+  // 审阅期间资产清单或任务来源被替换时，即使三张成图都未变化，旧卡也不得继续确认。
+  const modulePlan = readTargetJson(repo, work.visual.modulePlanRef, 'V4 对应的 V1 方案');
+  assertVisualTarget(repo, work, modulePlan, plan, { historical: work.globalState === 'COMPLETE' });
+  const frozen = readTargetJson(repo, work.moduleRunRef, 'V3 运行冻结记录');
+  requireEqual(frozen.designRef, work.productionGroupsRef, 'V3 冻结目标');
+  const manifestRef = frozen.evidence.find(ref => ref.path === work.evidenceRef.path);
+  const manifest = readTargetJson(repo, manifestRef, 'V3 证据清单');
+  const reports = manifest.items.filter(item => item.category === 'module-runtime' && item.status === 'PASS');
+  if (reports.length !== 1) throw new WorkflowError('V4 缺少独立运行报告');
+  const reportRef = frozen.evidence.find(ref => ref.path === reports[0].path);
+  const report = readTargetJson(repo, reportRef, 'V3 运行报告');
+  requireEqual(report.productionGroupsRef, work.productionGroupsRef, 'V4 运行报告');
+  const comparison = assertVisualRestoration(repo, work, plan, manifest, report);
+  for (const view of comparison.views) {
+    targetPng(repo, view.image, view.label, comparison.viewport);
+    if (view.id === 'runtime') requireEqual(frozen.evidence.find(ref => ref.path === view.image.path), view.image, 'V4 运行画面');
+  }
+  return comparison;
+}

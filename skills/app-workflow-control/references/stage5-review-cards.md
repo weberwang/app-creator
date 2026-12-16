@@ -46,9 +46,10 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
 | V1 | [数据实体、属性和本轮最终确认](../../app-creator-workflow/references/module-entity-review.md) | 用 `list_v1_entities` 读取状态，再为模块调用一次 `show_app_workshop`（`review: "v1_entity"`），卡片内用标签页展示全部实体 |
 | V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[按风险选用的灰模](world3d-scenes.md#spatial-risk)（可随方案确认，无独立审批要求） | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
-| V2 设计与生产 | 组件组、状态复用、资源与实际接入 | 按需查看进度，自动推进 |
-| V3 实现与验证 | 正式功能、运行证据与覆盖缺口 | 按需查看进度，自动修复和复验 |
-| V4 审阅与定稿 | 模块实际体验、功能与验证记录 | `show_app_workshop`（`review: "stage5_review"`），类型 `runtime-acceptance` |
+| V2.1 设计稿确认 | [完整主稿与必要差异图](visual-target.md#v21-设计稿人工确认)同卡送审。原样复用有效确认稿不重审 | `stage5_review`，类型 `formal-design`，传控制器返回的 `reviewManifestRef.path` 作为 `manifestPath` |
+| V2.2–V2.5 生产 | 拆解与布局推理、独立素材、组合预览和冻结 | 确认设计稿后自动推进 |
+| V3 实现与验证 | 正式功能、素材消费、实际布局与运行证据 | 按需查看进度，自动修复和复验 |
+| V4 审阅与定稿 | 模块实际体验、三图对照和验证记录 | `show_app_workshop`（`review: "stage5_review"`），类型 `runtime-acceptance` |
 | 6 | 跨模块集成批次、流程回归和实际接入证据，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "6"`，`kind: "cross-module-review"` |
 | 7 | 当前验收候选、需求结果、人工体验和未验证事项，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "7"`，`kind: "final-acceptance"` |
 | 8 | 真实本地平台构建候选及构建证据 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "8"`，`kind: "release-candidate"` |
@@ -171,11 +172,13 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 适用时，工坊从有效模块方案提取[数据容器与平台输入](ui-data-input.md)摘要，在阶段详情和现有 V1、V4 卡片提示用户。首次审阅讲清条目和操作方式，验收时提供可操作的代表数据与入口。无需按条目、数量或输入设备拆卡。
 
-阶段 5 的 V1–V3 按[持续模式](../../app-creator-workflow/references/workflow.md#stage5-persistent)执行。V1 送审后等待用户决定，收到反馈按当前节点续作。V2 进入 V3 无需另行确认。V4 送审后停止自主推进，等待人工验收。开启模式、查看卡片或收到刷新回执都不算批准。
+阶段 5 的 V1–V3 按[持续模式](../../app-creator-workflow/references/workflow.md#stage5-persistent)执行。V1 送审后等待用户决定，收到反馈按当前节点续作。V2.1 新稿或补审稿整批送审后等待用户确认。V2.2 到 V3 无需另行确认。V4 送审后停止自主推进，等待人工验收。开启模式、查看卡片或收到刷新回执都不算批准。
 
-阶段 5 只向用户提交 V1 方案与 V4 结果。`read_stage5_review` 回读 `decision`、`userMessageRef`、`decisionRef` 和反馈。V1 用 `module-plan` 的真实批准进入设计与生产。V4 用 `runtime-acceptance` 展示当前版本可体验入口、功能清单、验收路径、视觉检查要点及未验证项。已送审内容变化须刷新决定，自动检查不产生用户结论。
+阶段 5 的常规审阅涵盖 V1 方案、适用的 V2.1 设计稿与 V4 结果。`read_stage5_review` 回读 `decision`、`userMessageRef`、`decisionRef` 和反馈。V1 用 `module-plan` 的真实批准进入设计与生产。V2.1 使用控制器生成的 `visual-target` 整卡。所有图成功加载后才能确认，加载失败可重试或提交反馈。换稿须整批重新送审。V4 用 `runtime-acceptance` 展示当前版本可体验入口、功能清单、验收路径、视觉检查要点及未验证项。已送审内容变化须刷新决定，自动检查不产生用户结论。
 
-用户要求修改时，保留具体反馈和涉及的组，先按[修改前评估](change-impact.md)执行 `assess-change`，判断直接修改、同步调整和仅复验的组后执行 `revise-module`。本轮影响在 V2 至 V4 的工坊详情和最终体验卡中展示，沿用原有确认。对修改与受影响的消费者进行复验，更新证据，再提交本轮结果。仅当前决定通过后定稿。
+正式二维 V4 自动从[冻结资料](visual-target.md#运行还原与终审)提取原始设计稿、素材组合预览和实际运行画面。支持并排或单图切换、同步放大、按组件定位和重置。操作者可把设计、素材或工程偏差写入反馈草稿，切图、缩放和返回不提交决定。历史只保留当轮材料。
+
+用户要求修改时，保留具体反馈和涉及的组，先按[修改前评估](change-impact.md)执行 `assess-change`，判断直接修改、同步调整和仅复验的组后执行 `revise-module`。本轮影响在 V2 至 V4 的工坊详情和最终体验卡中展示，仅沿用未变化的有效确认，重做设计稿须回到 V2.1 送审。对修改与受影响的消费者进行复验，更新证据，再提交本轮结果。仅当前决定通过后定稿。
 
 <a id="model-breakdown"></a>
 <a id="meshy-production-reviews"></a>

@@ -7,6 +7,7 @@ import { releaseFileCurrent, releaseImage } from './platform-release-files.mjs';
 import { readVisualAcceptanceFile } from './visual-acceptance-evidence.mjs';
 import { resolveWorkshopImageTargets, workshopImageSelection } from './workshop-image-targets.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { targetPng } from './target-records.mjs';
 
 const STORAGE_LIMIT = 16 * 1024 * 1024;
 const PREVIEW_BUDGET = 2 * 1024 * 1024;
@@ -33,9 +34,12 @@ function loadState(repo, scope) {
 }
 
 /** 移交固定的请求身份。实际出稿须读回原有范围和冻结合规路线。 */
-function handoff(repo, scope, { id }) {
+function handoff(repo, scope, { id, productionStep }) {
   const args = JSON.stringify({ projectPath: repo, ...scope, requestId: id });
-  return `$app-creator-workshop:app-asset-workflow 请用参数 ${args} 调用 read_workshop_image_request，按生图流程和冻结依据完成当前目标。新图文件名须包含请求 ID。保留上一版文件，用 record_workshop_image 回填实际新候选或失败原因，等待人工审阅。`;
+  const next = productionStep === 'master'
+    ? '。成功后用 visual-target --step master 正式交稿，使用 reviewManifestRef.path 送审主稿与差异图，等待用户整批确认后才能拆解。'
+    : productionStep ? '。成功后按已确认的设计稿继续自主生产，V4 集中人工验收。' : '，等待人工审阅。';
+  return `$app-creator-workshop:app-asset-workflow 请用参数 ${args} 调用 read_workshop_image_request，按生图流程和冻结依据完成当前目标。新图文件名须包含请求 ID。保留上一版文件，用 record_workshop_image 回填实际新候选或失败原因${next}`;
 }
 
 /** 已登记的旧预览也可继续查看，取不到预览时保留有效文件引用。 */
@@ -63,7 +67,8 @@ function projectState(repo, { scope, work, targets, isGlobalDraft }, state) {
     const preview = output?.preview?.length <= budget ? output.preview : undefined;
     if (preview) budget -= preview.length;
     const status = request?.basis !== target.basis || (request?.status === 'completed' && !savedOutput) ? 'stale' : request?.status;
-    return { id: target.id, label: target.label, ...(output && { output: { path: output.path, ...(preview && { preview }) } }),
+    return { id: target.id, label: target.label, ...(target.productionStep && { productionStep: target.productionStep }),
+      ...(output && { output: { path: output.path, ...(preview && { preview }) } }),
       ...(request && { request: { id: request.id, status, ...(request.detail && { detail: request.detail }),
         ...(status === 'pending' && { message: handoff(repo, scope, request) }) } }) };
   }) };
@@ -154,13 +159,19 @@ export function requestWorkshopImage(repo, args, signal) {
     if (existing?.status === 'pending' && existing.basis === target.basis) {
       return { unchanged: true, requestId: existing.id, message: handoff(repo, scope, existing) };
     }
-    const request = { id: randomUUID(), basis: target.basis, status: 'pending' };
+    if (target.productionStep) {
+      // 每轮主稿和拆解有独立任务编号，清除已过期的缓存预览，保留磁盘原件和同轮并行任务。
+      const current = new Set(targets.map(row => row.id));
+      for (const id of Object.keys(state.items)) if (id.startsWith('visual:') && !current.has(id)) delete state.items[id];
+    }
+    const request = { id: randomUUID(), basis: target.basis, status: 'pending',
+      ...(target.productionStep && { productionStep: target.productionStep }) };
     state.items[target.id] = { ...saved, request };
     return { requestId: request.id, message: handoff(repo, scope, request) };
   });
 }
 
-/** 仅在新图片可解码并属于本次请求后回填，候选状态由独立人工审阅决定。 */
+/** 图片回填只登记生成结果，不能绕过正式视觉生产的交稿校验。 */
 export function recordWorkshopImage(repo, args, signal) {
   return mutate(repo, args, signal, async ({ targets, isGlobalDraft }, state) => {
     const { target, saved, request } = pendingRequest(state, targets, args.requestId);
@@ -172,6 +183,7 @@ export function recordWorkshopImage(repo, args, signal) {
         && fileIdentityKey(repo, previous) === fileIdentityKey(repo, path))) throw new WorkflowError('新图须另存为包含请求 ID 的文件');
       const output = await releaseImage(repo, path);
       if (isGlobalDraft?.([output])) throw new WorkflowError('阶段 4 代表稿仅作全局美术参考，请为当前模块独立制作 V2 设计稿');
+      if (target.productionStep === 'master') targetPng(repo, output, '工坊完整效果图', target.viewport);
       saved.output = output;
     } else if (args.status !== 'failed' || !args.detail?.trim()) throw new WorkflowError('失败时须提供实际原因');
     request.status = args.status;

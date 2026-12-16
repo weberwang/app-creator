@@ -4,7 +4,7 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
+按[世界与界面分流](game-design-exploration.md#implementation-routes)执行 V1–V4。V1 确认模块方案并按需验证风险。正式二维新稿在 [V2.1](reference-domain-visual-sequence.md#正式二维显示) 由用户整批确认，再拆解布局、按组生产。V3 实现与验证，V4 由用户审阅定稿。
 
 ## Effect-image 生成式位图忠实还原提示词合同
 
@@ -174,7 +174,7 @@ V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-普通非 `effect-image` 生成式位图不要求以上三个重建字段，也不要求冻结效果图作为参考输入；仍须记录实际生成器、版本、提示词、输入、输出和后处理。
+非 `effect-image` 生成式位图不要求以上三个专项重建字段。属于阶段 5 正式二维显示的素材仍须携带[完整效果图与布局](reference-domain-visual-sequence.md#正式二维显示)规定的主稿、局部区域及制作规格。记录实际生成器、版本、提示词、输入、输出和后处理。
 
 > 适用技术栈：cocos、phaser、threejs。
 

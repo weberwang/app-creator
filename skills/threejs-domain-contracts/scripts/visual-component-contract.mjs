@@ -7,6 +7,7 @@
  * 该模块把“区域 → 部件 → 状态 → 资产/图集切片”收敛成可验证的映射，
  * 供 LAYOUT、ASSETS、Implementation Package、V3 和 F2 共用。
  */
+import { validateNativeImplementation } from "../../app-domain-toolkit/scripts/visual/native-solid-fill.mjs";
 import { getVisualRegionDefinitionAliasConflicts, normalizeVisualRegionDefinition } from "../../threejs-game-asset-integration/scripts/effect_image_annotation_core.mjs";
 import { atomicImageRequirementsEqual, deriveAtomicImageRequirements, normalizeAtomicComponents, normalizeAtomicImageRequirements } from "./visual-atomic-contract.mjs";
 import { collectImageGenerationRasterViolations } from "./visual-imagegen-format.mjs";
@@ -597,6 +598,7 @@ export function validateVisualComponentContract(region, context = {}, options = 
   if (canonical.owner_type !== "fixed-production-visual") {
     if (["runtime-data", "runtime-rendered"].includes(canonical.owner_type)) {
       const implementation = canonical.runtime_implementation;
+      if (implementation) for (const issue of validateNativeImplementation(canonical.owner_type, implementation)) errors.push(componentError(context, issue));
       const files = Array.isArray(implementation?.integration_files) ? implementation.integration_files : [];
       if (!isObject(implementation) || !["threejs-graphics", "runtime-program"].includes(implementation.kind)) errors.push(componentError(context, "runtime 逻辑必须声明 runtime_implementation，且 kind 必须为 threejs-graphics/runtime-program", { missing: "runtime_implementation" }));
       if (files.length === 0 || !files.every(nonEmptyString)) errors.push(componentError(context, "runtime_implementation.integration_files 必须是非空路径列表", { missing: "runtime_implementation.integration_files" }));

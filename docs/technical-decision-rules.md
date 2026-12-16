@@ -176,9 +176,9 @@
 | G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为独立形成文字方案及视觉设计。阶段 4 全局稿仅作美术参考，不能作为正式候选、编辑底稿或模块确认依据。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
 | G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 的要素、步骤、状态及转换登记生产组和实际来源。 | 多状态核对 groups 和 states 的使用关系，同一组只维护一份结构。 |
 | G06 | 验 | [二维场景包含多个目标](../skills/app-creator-workflow/references/decision-g.md#decision-g06) | 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际摘要。 | 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。 |
-| G07 | 审 | [判断是否需要出稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | V2 按组复用现有组件和布局，复杂构图或外观需要设计时只补局部或代表稿。 | 所有状态均有对应生产组及真实来源，不逐稿审批。 |
-| G08 | 验 | [V2 图片拆解后进入布局](../skills/app-creator-workflow/references/decision-g.md#decision-g08) | 还原外部图片时将实际图稿绑定到对应组件组，按同一来源核对结构、相对布局和适配。 | 已选 Figma 节点充分表达结构时沿用其合同，避免重复要求图片拆解。 |
-| G09 | 验 | [拆解后无保留元素](../skills/app-creator-workflow/references/decision-g.md#decision-g09) | 确无需保留的拆解元素时显式填写空 elements 和 noElementsReason，并在对应布局范围保留空节点。 | 空清单必须有实际记录和理由，缺记录不能等同于空清单。 |
+| G07 | 审 | [判断是否需要出稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | V2 正式二维首制、独立页面或弹窗、整体布局和画风调整须先做完整主稿。局部调整复用有效原稿，只补必要差异。新稿和未经确认的旧稿在 V2.1 整卡送审。 | 用户一次确认主稿与必要差异稿后再拆解。原样复用已确认稿免重审。所有状态均有生产组及真实来源。 |
+| G08 | 验 | [V2 图片拆解后进入布局](../skills/app-creator-workflow/references/decision-g.md#decision-g08) | 正式二维从已确认的完整主稿推理父级、定位参照、停靠、尺寸和适配。可复用 Figma 节点及其约束，导出同一完整视觉目标，公共结构只拆一次。 | 已选 Figma 节点充分表达结构时沿用其合同，避免重复要求图片拆解。 |
+| G09 | 验 | [拆解后无保留元素](../skills/app-creator-workflow/references/decision-g.md#decision-g09) | 仅可选的辅助拆解记录允许用空 elements 和 noElementsReason 解释无保留项。正式二维主稿必须覆盖 V1 可见对象，组件和布局节点不能为空。 | 空清单必须有实际记录和理由，缺记录不能等同于空清单。 |
 | G10 | 验 | [同一工作项有多张正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g10) | 多张稿件中的共用结构只提取一次，每个组记录实例、布局差异与实际消费者。 | 纯三维世界的无图空间和模型沿其专用合同，不能强加图片拆解。 |
 | G11 | 判 | [决定静态图制作方式](../skills/app-creator-workflow/references/decision-g.md#decision-g11) | 先查能满足当前用途的正式资源，需要新制时遵从已确认的统一路线或逐素材选择 SVG 转 PNG、直接生图。 | 按素材用途核对透明度、尺寸、像素边界和目标中的实际加载。 |
 | G12 | 判 | [图中含交互或动态内容](../skills/app-creator-workflow/references/decision-g.md#decision-g12) | 将可操作区域做成独立控件，把可变内容交给模板、配置或真实业务数据及运行挂点。 | 动态文字、按钮状态和可变实例不能烘进不可更新的背景。 |

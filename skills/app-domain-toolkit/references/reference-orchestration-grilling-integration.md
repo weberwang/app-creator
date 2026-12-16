@@ -2,7 +2,7 @@
 
 执行公共规则时，同时读取当前技术栈参考中的原生补充和“本栈配套资料”。各段仅适用于标注的技术栈；结构化证据不代替用户对显示效果的人工验收。
 
-V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
+按[世界与界面分流](game-design-exploration.md#implementation-routes)执行 V1–V4。V1 确认模块方案并按需验证风险。正式二维新稿在 [V2.1](reference-domain-visual-sequence.md#正式二维显示) 由用户整批确认，再拆解布局、按组生产。V3 实现与验证，V4 由用户审阅定稿。
 
 ## 拷问与 F4 集成
 
@@ -32,7 +32,7 @@ V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser。
 
-- 需求和基线明确时按 `AUTO` 记录实现取舍。V2 自主完成分组、拆解、布局及生产。全局方向按第 4 阶段确认，空间与玩法范围在 V1 一并确认，V4 集中验收。独立 Spine 委托按对应专项约定处理，遵循[公共控制面边界](../../app-workflow-control/SKILL.md#状态和边界)。
+- 需求和基线明确时按 `AUTO` 记录实现取舍。正式二维设计稿在 V2.1 经用户整卡确认后自主完成分组、拆解、布局及生产。全局方向按第 4 阶段确认，空间与玩法范围在 V1 一并确认，V4 集中验收。独立 Spine 委托按对应专项约定处理，遵循[公共控制面边界](../../app-workflow-control/SKILL.md#状态和边界)。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -48,7 +48,7 @@ V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-一次确认只覆盖所列取舍。V2、V3 继续核对技术证据并修复缺陷，不重复请求高低保真、拆解或布局批准。外部动作按实际副作用单独授权。
+一次确认只覆盖所列取舍。V2.1 正式二维主稿与必要差异稿须整卡确认。此后持续核对技术证据并修复缺陷，不重复请求同稿、拆解或布局批准。外部动作按实际副作用单独授权。
 
 ## 记录
 

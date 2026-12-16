@@ -8,11 +8,11 @@
 
 正式实现先按[系统与模块覆盖](../../app-creator-workflow/references/system-module-coverage.md)识别必要模块、规则、状态和进度并关联验收。任何修改前先按[显示层影响评估](../../app-creator-workflow/references/change-impact.md#display)追踪组件、实例及宿主约束，判断重排、尺寸、位置、输入和适配是否要同步调整。
 
-第 4 阶段冻结全局基线，V1 确认业务方案，按风险使用[功能原型](../../app-creator-workflow/references/readable-functional-prototype.md#core-experience-first)，V2 按需设计、复用现有组件并接入资源，V3 实现并验证，V4 由用户确认实际体验。
+第 4 阶段冻结全局基线，V1 确认业务方案，按风险使用[功能原型](../../app-creator-workflow/references/readable-functional-prototype.md#core-experience-first)，V2.1 由用户整卡确认完整模块稿，再提取布局、复用现有组件并接入资源，V3 实现并验证，V4 由用户确认实际体验。
 
 按[非游戏出稿重点](../../app-asset-workflow/references/interface-intent.md#design-planning-focus)从实际用户任务选择代表页、规划模块状态和完成路径。沿用[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)与[能力和动作语义](../../app-asset-workflow/references/interface-intent.md#capability-semantics)，核实现有、拟新增及待验证能力，把信息层级、关键取舍和输入约束转为实际生图输入，并注明有待验证的估计。
 
-设计探索与忠实还原是不同任务。生成新效果图时探索视觉。第 4 阶段选稿后，以该图作为重建依据。用户明确要求还原现有界面时以其指定来源为准，不能把探索默认执行成旧页面换色。信息足够时自主完成方案并按需出稿。不增加无关功能、虚构数据、装饰面板或营销文案，不将某个项目的视觉答案套用到所有 App。
+设计探索与忠实还原是不同任务。生成新效果图时探索视觉。第 4 阶段选稿后，提取全局样式和品牌约束。用户明确要求还原现有界面时以其指定来源为准，不能把探索默认执行成旧页面换色。信息足够时自主完成一套推荐方案。不增加无关功能、虚构数据、装饰面板或营销文案，不将某个项目的视觉答案套用到所有 App。
 
 ## 使用真实工具
 
@@ -30,11 +30,11 @@
 
 阶段 4 通过[App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)独立选择核心任务承载方式、视觉风格与配色。视觉风格可用带图预设或填写自定义方向。把实际选择写入视觉 brief。按[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，从本项目的品牌、真实内容和任务提炼能复用的版式、字阶、组件或图像规则，再制作本项目的代表页。
 
-第 4 阶段的代表页确定整体风格。V2 先分析可复用组件，按组记录布局与状态差异。已有结构足够时直接接入；需要设计时才补稿。
+第 4 阶段的代表页确定整体风格。正式二维模块 V2 先取得[完整效果图](../../app-workflow-control/references/visual-target.md)。直接设计路线以本模块高保真节点的实际导出图为目标，保留节点身份与摘要。V2.1 将主稿与必要差异稿整卡送审，用户确认后再按组提取已有结构，推理布局并记录状态差异，不能用全局代表页或仅有节点树替代本模块主稿。
 
 设计分析形成已有 brief／交付任务书：目标用户、主要任务、真实内容、关键状态 `keyStates`、平台和输入约束 `platformConstraints`；按[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)形成有理由的层级、可读性及一致性方向，分清业务硬约束、视觉方向与探索空间。实际发送的提示词执行[实机运行画面约束](../../app-asset-workflow/references/style-and-production.md#runtime-view-image)，只呈现目标设备视口内的真实页面状态、内容和可操作界面。布局、字体、配色、比例、组件形态和留白由生成模型探索，代理不先把估计的视觉答案写成硬约束。已确认品牌、真实平台限制和用户明确指定的样式仍须遵守。
 
-按初始化冻结的[生图执行方式](../../app-asset-workflow/references/image-generation.md)调用本机 Codex、使用宿主工具或交付提示词，涉及生图时遵守项目的 image_generator 委派规则。保存实际图片、完整实际提示词、生成工具及版本、来源、版本和 SHA-256；使用[视觉来源模板](../../app-workflow-control/templates/app-visual-source.json)冻结。提示词交付或工具失败时等待实际原图，收到后按来源登记。第 4 阶段提供原图供用户人工检查，按反馈修订并保留修前版本、反馈消息与转换关系，再选稿。V2 复用目标未变的实际来源，核对文件、摘要和适用范围，按需补齐差异，不逐稿送审，也不继承其他模块的工程结果。
+按初始化冻结的[生图执行方式](../../app-asset-workflow/references/image-generation.md)调用本机 Codex、使用宿主工具或交付提示词，涉及生图时遵守项目的 image_generator 委派规则。保存实际图片、完整实际提示词、生成工具及版本、来源、版本和 SHA-256；使用[视觉来源模板](../../app-workflow-control/templates/app-visual-source.json)冻结。提示词交付或工具失败时等待实际原图，收到后按来源登记。第 4 阶段提供原图供用户人工检查，按反馈修订并保留修前版本、反馈消息与转换关系，再选稿。V2 复用目标未变的实际来源，核对文件、摘要和适用范围，原样复用已确认稿免重审。新稿、补图或从未确认的旧稿须整卡送审。不可沿用其他模块的工程结果。
 
 源图和节点按组保留版本、摘要、实际来源和必要授权。
 
@@ -67,9 +67,11 @@ Expo／ESP32 的直线原生布局使用正尺寸绘制容器，复用 [extractF
 
 Flutter、Expo、Taro 由控制器默认设置 figma-app 设计路线。ESP32 可使用 `--design-route figma-app`。正式实现以已确认的 V1 模块方案进入 V2；仅设计提案按委托范围完成设计交付。
 
-同一选定 Figma 稿已经清楚表达结构和布局时，V2 直接使用节点与提取数据，不强制另绘低保真草图、拆解图、布局图或再次人工批准。交接补充沿用有效决定。实质改变全局视觉方向或业务方案时，分别回第 4 阶段或 V1 处理。V2 实际资源和 V3 运行组合仍需各自当前证据，不由设计批准替代。
+同一份经用户确认的 Figma 稿已经清楚表达结构和布局时，V2 直接使用节点与提取数据，不强制另绘低保真草图、拆解图、布局图或再次人工批准。交接补充沿用有效决定。实质改变全局视觉方向或业务方案时，分别回第 4 阶段或 V1 处理。V2 实际资源和 V3 运行组合仍需各自当前证据，不由设计批准替代。
 
 ## 冻结来源与机器合同
+
+阶段 5 按[正式视觉实现优先级](../../app-domain-toolkit/references/reference-asset-asset-production-routes.md#正式视觉实现优先级)分开交接设计属性与工程实现。原稿保留可编辑的渐变、纹理、装饰轮廓及阴影等属性，工程复用或导出对应部件素材。程序绘制美术仅限单一均匀的纯色基础填充，可带统一透明度。保留原生文字排版、数据容器、布局、交互与裁切。
 
 公共 [Figma Schema](../../app-workflow-control/schemas/figma-app-design.schema.json)与控制器语义校验共同约束本地证据。模板在 [控制器 templates](../../app-workflow-control/templates/)。实际图、重建预览和结构导出各自在产生时冻结新版本及 SHA-256，历史确认不改写。远端编辑后重采集实际节点并核对源图与任务书；忠实修复更新载体引用、保留有效原图确认。模块内调整随当前候选在 V4 审阅。新版本不代表用户看过重建预览或当前运行已通过。
 

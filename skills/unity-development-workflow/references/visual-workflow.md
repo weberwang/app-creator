@@ -2,7 +2,7 @@
 
 3D／2D 世界与 UI 先按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)区分。3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程及功能用例，不制作灰模。HUD、菜单及 App 按原界面流程推进。整体场景联合单次审查及人工空间／方向确认后，再安排模型规格并按风险确定首件验证。公共控制器可显式选择[无图 3D 场景合同](../../app-workflow-control/references/world3d-scenes.md)，无需图片目标或 V2 结构与布局。下文图片目标、全局选稿及 V2 双图条款适用于图片／UI 路线；Unity 旧原生图片工具若不支持无图合同，保留其适用限制，不伪造图片或证据。
 
-第 4 阶段冻结全局方向。V1 确认完整模块方案，V2 自主设计、制作和导入资源，V3 实现并验证，V4 用户审阅定稿。
+第 4 阶段冻结全局方向。V1 确认完整模块方案，V2.1 正式二维设计稿由用户整卡确认，再制作和导入资源，V3 实现并验证，V4 用户审阅定稿。
 
 将可复用的组件结构、状态和资源登记到[生产组](../../app-workflow-control/references/version-visual-gate.md#v2-state-variants)，保留真实来源和使用者。
 
@@ -67,7 +67,7 @@ Visual Bible 记录色彩、材质、光照、镜头、字体、图标、动效�
 - 目标节点、路径、bounds、逻辑尺寸、Pivot、PPU、Border、透明、色彩空间和状态；
 - TextureImporter/SpriteAtlas/Addressables/字体/材质/模型导入约定；
 - 资源来源、许可、Unity GUID、复用理由和替换策略；
-- 非文字静态特色外观的独立生产结论，文字保留 JSON 与统一绑定，原生效果无法还原时直接图片生产，以及[文字路线](./visual-decomposition-routes.md#文字路线判定)和[填充路线](./visual-decomposition-routes.md#色彩填充路线判定)的显著性、变化/复用需求与替代依据；`UNITY_NATIVE` 只能由文本、动态数据、布局、基础几何、进度、粒子或 Shader 的资格证据支持，并完整实现方案要求保留的外观与状态；`REUSE` 的精确 GUID、源路径、实际 Importer 设置和消费节点；
+- 非文字静态特色外观的独立生产结论，文字保留 JSON 与统一绑定，原生效果无法还原时直接图片生产，以及[文字路线](./visual-decomposition-routes.md#文字路线判定)和[填充路线](./visual-decomposition-routes.md#色彩填充路线判定)的显著性、变化/复用需求与替代依据；`UNITY_NATIVE` 只能由文字排版、动态数据、布局、纯色基础填充、进度控制、消费真实素材的粒子或 Shader 的资格证据支持，并完整实现方案要求保留的外观与状态；`REUSE` 的精确 GUID、源路径、实际 Importer 设置和消费节点；
 - 基础几何资格只用于 UI/布局、技术占位、碰撞和非模型资产的原生渲染用途，不允许把正式可见 3D 模型从 `MODEL_3D` 改为 Unity 创建；建模、贴图、绑定和动作按[3D 生产流程](./3d-asset-workflow.md)分配，不能按图片或原生体块路径替代；
 - Scene/Prefab/UXML/UIDocument/Canvas/Transform 的结构化装配；单区域不得使用 `COMPOSITE` 或整屏截图，`fullScreenCapture` 必须为 `false`；
 - 图片框选与图内中文标注的 annotated preview、内部完整覆盖记录和生产/验证责任。

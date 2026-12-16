@@ -1,5 +1,6 @@
 import { TRANSITIONS } from './constants.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
+import { needsVisualTarget } from './target-records.mjs';
 import { WorkflowError } from './io.mjs';
 
 /** 恢复指引与实际迁移使用同一组前置门，不能提示跳过被清除的事实。 */
@@ -47,7 +48,9 @@ export function visualHandoff(work) {
   if (stage === 'V1') return '在工坊确认模块方案后执行 visual-stage --to V2 --decision <决定路径>。';
   if (stage === 'V2') return isDesignProposal(work)
     ? '确认设计提案后执行 transition --to COMPLETE，交付 V2 提案。'
-    : '自主完成组件分组、布局与资源接入后执行 visual-stage --to V3 --groups <生产分组路径>。';
+    : needsVisualTarget(work)
+      ? 'V2.1 完整效果图及必要差异稿须整批人工确认，确认后依次完成 V2.2 拆解与布局推理、V2.3 独立素材、V2.4 组合预览、V2.5 冻结，仅用冻结分组执行 visual-stage --to V3。'
+      : '自主完成组件分组、布局与资源接入后执行 visual-stage --to V3 --groups <生产分组路径>。';
 }
 
 /** 工程实施只在 V3 进入，V4 复用同一轮机器证据，不得直接越过最终审阅。 */

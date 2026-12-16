@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "app-creator-workshop",
   "name": "App 制作工坊",
-  "version": "3.3.3",
+  "version": "3.3.5",
   "description": "从 Orca 侧栏查看项目阶段，通过工坊完成审阅并通知原对话。",
   "engines": { "orca": ">=1.4.291" },
   "main": "worker.mjs",

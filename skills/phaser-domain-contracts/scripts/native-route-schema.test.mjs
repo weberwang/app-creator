@@ -24,7 +24,7 @@ test("三份合同的视觉路线和原生渲染定义保持一致", () => {
   assert.deepEqual(schemas[2].$defs.nativeRuntimeEvidence, runtimeEvidence);
 });
 
-// 检查原生路线可冻结静态基础几何参数，同时让复杂特色外观保留等价证据和容差门。
+// 结构合同和运行校验都只接收纯色，避免等价性例外绕过素材要求。
 test("原生路线参数完整且不能绕过特色外观门", () => {
   const route = schemas[0].$defs.sceneVisualRouteAnalysis;
   const render = schemas[0].$defs.nativeRenderContract;
@@ -46,7 +46,8 @@ test("原生路线参数完整且不能绕过特色外观门", () => {
   assert.equal(render.properties.dimensions.properties.height.exclusiveMinimum, 0);
   assert.equal(render.properties.colors.minItems, 1);
   assert.equal(render.properties.colors.items.pattern, "^#[0-9A-Fa-f]{6}$");
-  assert.equal(render.properties.line_width.minimum, 0);
+  assert.equal(render.properties.colors.maxItems, 1);
+  assert.equal(render.properties.line_width.const, 0);
   assert.equal(render.properties.corner_radius.minimum, 0);
   assert.equal(render.properties.opacity.minimum, 0);
   assert.equal(render.properties.opacity.maximum, 1);
@@ -54,15 +55,10 @@ test("原生路线参数完整且不能绕过特色外观门", () => {
   assert.equal(render.properties.unsupported_features.maxItems, 0);
 
   const gradient = render.properties.gradient;
-  assert.deepEqual(gradient.properties.type.enum, ["none", "linear"]);
-  assert.equal(gradient.properties.angle.minimum, 0);
-  assert.equal(gradient.properties.angle.maximum, 360);
-  assert.equal(gradient.properties.stops.items.properties.offset.minimum, 0);
-  assert.equal(gradient.properties.stops.items.properties.offset.maximum, 1);
-  assert.equal(gradient.properties.stops.items.properties.color.pattern, "^#[0-9A-Fa-f]{6}$");
-  assert.equal(gradient.allOf[0].then.properties.stops.maxItems, 0);
-  assert.equal(gradient.allOf[1].then.properties.stops.minItems, 2);
-  assert.equal(gradient.allOf[1].then.required.includes("angle"), true);
+  assert.equal(gradient.properties.type.const, "none");
+  assert.equal(gradient.properties.stops.maxItems, 0);
+  assert.equal(gradient.properties.angle, undefined);
+  assert.equal(gradient.additionalProperties, false);
 
   const nativeRoute = route.allOf.find(
     (condition) => condition.if?.properties?.selected_route?.const === "phaser-native",
@@ -71,17 +67,10 @@ test("原生路线参数完整且不能绕过特色外观门", () => {
   assert.equal(nativeRoute.then.properties.native_suitability.required.includes("render_contract"), true);
   assert.equal(Object.hasOwn(nativeRoute.then.properties, "dynamic_requirements"), false);
 
-  const distinctiveNativeRoute = route.allOf.find(
-    (condition) => condition.if?.properties?.distinctive_visual?.const === true,
-  );
-  assert.equal(
-    distinctiveNativeRoute.then.properties.native_suitability.required.includes("equivalence_evidence"),
-    true,
-  );
-  assert.deepEqual(
-    distinctiveNativeRoute.then.properties.native_suitability.anyOf,
-    [{ required: ["tolerance_reference"] }, { required: ["approved_exception_id"] }],
-  );
+  assert.equal(nativeRoute.then.properties.distinctive_visual.const, false);
+  assert.equal(nativeRoute.then.properties.visual_complexity.const, "simple");
+  assert.equal(nativeRoute.then.properties.element_type.enum.includes("icon"), false);
+  assert.equal(route.properties.native_suitability.properties.primitive_basis.items.enum.includes("regular-gradient"), false);
 });
 
 // 原生运行证据在普通阶段保持可选，生成式图片的冻结替换限制则继续由原合同约束。

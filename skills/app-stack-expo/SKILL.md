@@ -5,6 +5,8 @@ description: 规划、开发或交付采用 Expo 的 React Native 应用时使�
 
 # Expo 技术栈
 
+正式二维显示按[视觉生产合同](../app-workflow-control/references/visual-target.md)由用户在 V2.1 整卡确认主稿与必要差异稿，再按组拆解、推理布局、生产素材、组合预览并冻结。V3 按[本栈还原要求](references/native-contracts.md#视觉目标与运行还原)核对实际消费，V4 由用户对照三图验收。
+
 目标为 Google Play／App Store 时，按[渠道接入](../app-release/references/channel-platform-integration.md)及本栈原生来源／构建核对身份、隐私、按需商业 SDK 和候选；Expo Go、Web 导出或移动应用不自动成为 CrazyGames 游戏或微信／抖音小游戏，不默认启用 EAS 云构建或商店提交。
 
 复杂页面和跨页面流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)安排，沿用实际导航、组件、表单与数据状态，验证键盘、返回和适用的中断恢复。

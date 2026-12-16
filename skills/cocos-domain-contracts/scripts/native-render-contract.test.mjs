@@ -3,6 +3,8 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { validateVisualComponentContract } from "./visual-component-contract.mjs";
+import { validateProductionContract } from "./visual-production-contract.mjs";
 import { validateNativeRenderContract, validateNativeRuntimeEvidence } from "./native-render-contract.mjs";
 import { validateSceneVisualRouteAnalysis, validateSceneVisualRouteContract } from "./scene-visual-route-contract.mjs";
 import { nativeRenderContract, nativeRuntimeEvidence } from "./native-render-test-fixtures.mjs";
@@ -18,17 +20,17 @@ function nativeRegion() {
     assembly_analysis: { strategy: "atomic-scene-composition", uses_full_screen_capture: false, allows_atomic_image_assets: true, evidence: ["evidence/assembly.json"] },
     visual_route_analysis: {
       element_type: "button", visual_complexity: "simple", distinctive_visual: false,
-      observed_features: ["纯色矩形，2px 规则描边，直角"], asset_first_decision: "native-allowed", selected_route: "cocos-native",
-      route_reason: "Graphics 可确定性表达矩形尺寸、填色与规则边框", dynamic_requirements: { is_dynamic: false, description: "静态框体" },
-      native_suitability: { eligible: true, primitive_basis: ["pure-color", "basic-geometry", "regular-line"], evidence: ["evidence/graphics-capability.json"], render_contract: nativeRenderContract() },
+      observed_features: ["纯色矩形，无描边"], asset_first_decision: "native-allowed", selected_route: "cocos-native",
+      route_reason: "Graphics 可确定性表达矩形尺寸与均匀填色", dynamic_requirements: { is_dynamic: false, description: "静态框体" },
+      native_suitability: { eligible: true, primitive_basis: ["pure-color", "basic-geometry"], evidence: ["evidence/graphics-capability.json"], render_contract: nativeRenderContract() },
       reuse_suitability: { eligible: false, evidence: ["无精确资产身份"], exact_asset_identity: "not-applicable" },
       final_owner: "runtime-rendered", implementation_plan_mode: "runtime-program", production_method: "cocos-graphics", delivery_kind: "runtime-drawing",
     },
   };
 }
 
-test("静态纯色框体和规则边框可原生实现，元素语义不决定生产路线", () => {
-  for (const element_type of ["button", "panel", "simple-geometry", "icon"]) {
+test("基础几何和进度裁切可使用纯色填充", () => {
+  for (const element_type of ["button", "panel", "simple-geometry", "progress-fill"]) {
     const region = nativeRegion();
     region.visual_route_analysis.element_type = element_type;
     assert.deepEqual(validateSceneVisualRouteAnalysis(region, {}), []);
@@ -63,14 +65,29 @@ test("原生路线必须完整冻结视觉参数，不支持特征、伪原语�
   }
 });
 
-test("规则渐变必须冻结方向和有序色标，不能把不支持的渐变当简单填色通过", () => {
-  const value = nativeRenderContract({ gradient: { type: "linear", angle: 90, stops: [{ offset: 0, color: "#000000" }, { offset: 1, color: "#ffffff" }] } });
-  assert.deepEqual(validateNativeRenderContract(value), []);
-  delete value.gradient.angle;
-  assert(validateNativeRenderContract(value).some((error) => error.includes("angle")));
-  value.gradient.angle = 90;
-  value.gradient.stops.reverse();
-  assert(validateNativeRenderContract(value).some((error) => error.includes("递增")));
+test("仅允许均匀纯色和统一透明度，冻结角度和完整色标也不能放行渐变", () => {
+  assert.deepEqual(validateNativeRenderContract(nativeRenderContract({ opacity: 0.6, corner_radius: 6 })), []);
+  for (const fields of [
+    { colors: ["#000000", "#ffffff"] }, { line_width: 1 }, { shadow: "#000000" },
+    { gradient: { type: "linear", angle: 90, stops: [{ offset: 0, color: "#000000" }, { offset: 1, color: "#ffffff" }] } },
+    { gradient: { type: "none", stops: [], angle: 90 } }, { gradient: { type: "none", stops: [{}] } },
+  ]) assert(validateNativeRenderContract(nativeRenderContract(fields)).length > 0, JSON.stringify(fields));
+});
+
+test("单色参数不能掩盖图标、特效或渐变，热区与普通文本仍可独立处理", () => {
+  const region = nativeRegion();
+  const analysis = region.visual_route_analysis;
+  for (const element of ["icon", "particle", "shader", "decoration"]) {
+    analysis.element_type = element;
+    assert.match(validateSceneVisualRouteAnalysis(region, {}).join("\n"), /独立素材/);
+  }
+  analysis.element_type = "interaction";
+  assert.deepEqual(validateSceneVisualRouteAnalysis(region, {}), []);
+  Object.assign(analysis, { element_type: "text", text_decomposition_ref: "amount", observed_features: ["普通文本"] });
+  analysis.native_suitability.primitive_basis = ["text"];
+  assert.deepEqual(validateSceneVisualRouteAnalysis(region, {}), []);
+  analysis.observed_features = ["渐变发光"];
+  assert.match(validateSceneVisualRouteAnalysis(region, {}).join("\n"), /独立素材/);
 });
 
 test("冻结生成式图片合同在区域、coverage 和实施包绑定处均禁止静默替换", () => {
@@ -137,5 +154,25 @@ test("V3 原生消费工件读取真实消费内容，声明通过不能掩盖�
     assert(validateNativeRuntimeEvidence(region, contract, null, { stage: "V3", projectRoot }).some((error) => error.includes("运行工件 render_contract")));
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
+test("独立装配和生产门禁止省略绘制参数或使用非纯色，数据逻辑不要求画笔", () => {
+  const method = nativeRegion().visual_route_analysis.production_method;
+  const implementation = { kind: method, integration_files: ["src/panel.mjs"] };
+  const region = {
+    owner_type: "runtime-rendered", production_origin: "independent-production", production_method: method,
+    delivery_kind: "runtime-drawing", runtime_implementation: implementation,
+    image_generation_required: false, generation_record_required: false, substitution_policy: "forbid",
+  };
+  for (const validate of [validateVisualComponentContract, validateProductionContract]) {
+    assert.match(validate(region).join("\n"), /render_contract/);
+    implementation.render_contract = nativeRenderContract({ colors: ["#000000", "#ffffff"] });
+    assert.match(validate(region).join("\n"), /只能声明一个/);
+    implementation.render_contract = nativeRenderContract();
+    assert.deepEqual(validate(region), []);
+    delete implementation.render_contract;
+    assert.deepEqual(validate({ ...region, owner_type: "runtime-data", production_method: "runtime-program",
+      delivery_kind: "runtime-program", runtime_implementation: { ...implementation, kind: "runtime-program" } }), []);
   }
 });

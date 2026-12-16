@@ -45,7 +45,7 @@ V3 可见候选的 `PASS` 还需通过[人工美术与动态体验证据](./unit
 ## 参考资料
 
 - [简化七阶段与场景视图](./simplified-workflow.md)：用户可理解的项目阶段和 V1–V4 场景阶段。
-- [模块确认](./stage-confirmation.md)：模块任务范围、V2 生产分组、V3 运行验证与 V4 人工确认以及阶段失效规则。
+- [模块确认](./stage-confirmation.md)：模块任务范围、V2 二维设计稿确认与生产分组、V3 运行验证与 V4 人工确认以及阶段失效规则。
 - [控制模型](./control-model.md)：A0-A6、F0-F4、动作和实施包边界。
 - [状态门禁](./state-gates.md)：合法迁移、停止条件和 repair/revalidate/return。
 - [Unity 证据](./unity-evidence.md)：Editor、编译、域重载、Console、测试、资源和构建证据要求。

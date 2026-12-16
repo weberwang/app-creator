@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { rm, readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { freezeTarget } from './target-fixture.mjs';
 import { advanceVisual, assessChange, inspect, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertGroupDomains, checkGroupCoverage, revisionImpact } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
@@ -62,11 +63,11 @@ for (const type of ['PAGE', 'MODULE']) {
     const states = work.visual ? [{ stateId: 'ready', groupIds: ['main'] }] : [];
     const groups = await putJson(repo, 'production.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.visual?.modulePlanRef ?? work.modulePlanRef,
-      groups: [{ id: 'main', name: '主体', kind: work.visual ? 'ui' : 'logic', dependsOn: [], sourceRef, stateIds: states.map(row => row.stateId) }],
+      groups: [{ id: 'main', name: '主体', kind: work.visual ? 'ui' : 'logic', ...(work.visual && { art: [] }), dependsOn: [], sourceRef, stateIds: states.map(row => row.stateId) }],
       states, noAssetsReason: '完全由原生组件实现',
     });
     await assert.rejects(advanceVisual({ ...binding, to: 'V4' }), /相邻/);
-    assertPersistentStep(await advanceVisual({ ...binding, to: 'V3', groups }), 'V3');
+    assertPersistentStep(await advanceVisual({ ...binding, to: 'V3', groups: await freezeTarget(binding, groups) }), 'V3');
     await runEngineeringStage(context, 'V3');
     await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: {} }), /V4/);
     const review = await advanceVisual({ ...binding, to: 'V4' });
@@ -107,6 +108,14 @@ test('两步表单模板符合分组合同，游戏场景与 HUD 独立交付', 
   const data = JSON.parse(await readFile(new URL('templates/production-groups.json', base), 'utf8'));
   const validate = new Ajv2020({ strict: false }).compile(schema);
   assert.ok(validate(data), JSON.stringify(validate.errors));
+  const [shell] = data.groups;
+  const original = shell.art;
+  for (const invalid of [undefined, [{ ...original[0], gradient: 'linear' }], [{ ...original[0], kind: 'shader' }],
+    [{ ...original[0], color: '#FFFF' }], [{ target: '宝箱', kind: 'asset' }]]) {
+    shell.art = invalid;
+    assert.equal(validate(data), false);
+  }
+  shell.art = original;
   assert.deepEqual(checkGroupCoverage({ entries: data.states.map(({ stateId }) => ({ kind: 'state', id: stateId })) }, data),
     [['shell'], ['address', 'confirm']]);
   const world = { visual: { designRoute: 'world-3d', hud: { scopeIds: ['health'] } } };
@@ -188,12 +197,17 @@ test('游戏场景从 V2 反馈事件到 V4 一次试玩，工坊给出关注点
   await prepareFormalVisualFixture(context);
   const production = await approvePlan(repo, workPath);
   assert.match(production.next.join(' '), /Game Feel.*Juice/);
+  assert.match(production.next.join(' '), /游戏 App 禁用 SaaS.*均匀纯色.*gameStyle/);
   const handoff = await prepareImplementation(repo, workPath);
   assert.equal(handoff.visual.stage, 'V3');
   assert.match(inspect(binding).next.join(' '), /module-runtime.*feedbackEvents/);
   const ready = await runEngineeringStage(context, 'V3');
   const runtime = (await readWork(repo, ready.evidenceRef.path)).items.find(item => item.category === 'module-runtime');
   const report = await readWork(repo, runtime.path);
+  const painted = structuredClone(report);
+  painted.observations[0].art[0].kind = 'gradient';
+  await putJson(repo, runtime.path, painted);
+  await assert.rejects(advanceVisual({ ...binding, to: 'V4' }), /只能登记纯色/);
   // 模拟主操作有结果却未观测到表现事件，不得以一般动作验证代替事件验证。
   const missing = structuredClone(report);
   delete missing.observations[0].feedbackEvents;

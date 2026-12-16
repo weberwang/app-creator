@@ -1,5 +1,7 @@
-import { prepareFormalVisualFixture, readWork } from './controller-fixture.mjs';
+import { frozenReview, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
 import { approvePlan } from './module-phase-fixture.mjs';
+import { withModuleRules } from './module-rules-fixture.mjs';
+import { reviewTarget, targetBrief, targetStep } from './target-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -8,7 +10,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { validateDomainTarget } from '../../skills/app-workflow-control/scripts/runtime/domain-target-check.mjs';
-import { assertFormalImageManifestRoute, assertFormalImageReviewRoute } from '../../skills/app-workflow-control/scripts/runtime/formal-image-route.mjs';
+import { assertFormalImageManifestRoute, assertFormalImageReviewRoute, formalImageGenerationTargets } from '../../skills/app-workflow-control/scripts/runtime/formal-image-route.mjs';
 import { minimalPng, validAiManifest } from '../../skills/cocos-game-asset-integration/scripts/visual-manifest-test-fixtures.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
@@ -26,47 +28,57 @@ async function fixture(t, method) {
 
 test('V2 只为冻结生产合同中的直接生图项发起候选，跨状态共用素材仅派发一次', async (t) => {
   const { repo, workItemPath } = await fixture(t, 'per-asset');
-  await prepareFormalVisualFixture({ repo, workPath: workItemPath });
-  await approvePlan(repo, workItemPath);
+  const { plan, planPath } = await prepareFormalVisualFixture({ repo, workPath: workItemPath });
+  const ready = plan.entries.find(entry => entry.kind === 'state');
+  plan.entries.push({ ...ready, id: 'loading', description: '按钮正在加载' });
+  await putJson(repo, planPath, withModuleRules(plan));
   const work = await readWork(repo, workItemPath);
-  /** 写入可回读的冻结生产依据。 */
-  function put(path, value) {
-    const file = join(repo, path);
-    const bytes = typeof value === 'object' ? JSON.stringify(value) : value;
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
-  }
+  work.visual.modulePlanRef = await frozenReview(repo, planPath);
+  await putJson(repo, workItemPath, work);
+  await approvePlan(repo, workItemPath);
   const document = manifest('image-generation');
   // 两个状态引用同一个按钮图标，进度由程序驱动。两条使用记录只对应一个制作请求。
   const [region] = document.coverage_audit.regions;
   document.coverage_audit.regions = ['ready', 'loading'].map((stateId) => ({ ...region, id: `button-${stateId}`, stateId }));
   document.assets.push({ ...manifest('image-generation', { origin: 'provided' }).assets[0], id: 'reuse' });
-  const referenceTarget = put('design-target.png', '合成目标图身份');
-  Object.assign(work.visual, { stage: 'V2', objectId: 'scene', targets: [{ targetId: 'scene', candidateId: 'revision-1', referenceTarget,
-    domainEvidenceRef: put('production.json', document) }] });
-  put(workItemPath, work);
+  assert.deepEqual(formalImageGenerationTargets(document).map(item => item.id), ['icon']);
   const scope = { projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2' };
+  const binding = { repo, workItem: workItemPath };
+  const master = await targetStep(binding, 'master', await targetBrief(binding, { scope: 'scene' }));
+  await reviewTarget(binding, master);
+  // 仅主稿还不能派发零件。V2.2 在同一份组件清单里明确每种素材的生产路线。
+  assert.deepEqual((await callAppWorkshopTool('read_workshop_images', scope)).imageGeneration.targets, []);
+  const methods = ['direct-image-generation', 'reuse', 'svg-to-png', 'animation-frame', 'artist-export'];
+  const components = methods.map((method, i) => ({
+    id: i ? method : 'icon', name: '图标' + i, groupId: 'toolbar', elementIds: ['open'], role: 'asset',
+    stateIds: ['ready', 'loading'], artTarget: '图标' + i, bounds: { x: i * 60, y: 24, width: 48, height: 48 },
+    production: { method, width: 48, height: 48, transparent: true, material: '纸张', lighting: '左上', state: '两态共用' },
+  }));
+  const decisions = components.map(({ id }) => ({ id, parentId: null, sizePolicy: 'fixed', clipPolicy: 'none',
+    axisAlignment: { horizontal: 'left', vertical: 'top' }, zOrder: 1, responsiveRule: '安全区左上对齐' }));
+  const { tasksRef } = await targetStep(binding, 'layout', { components, decisions });
+  const targetId = 'visual:asset:' + tasksRef.sha256 + ':icon';
   const { imageGeneration } = await callAppWorkshopTool('read_workshop_images', scope);
-  assert.deepEqual(imageGeneration.targets.map(({ id }) => id).filter(id => id.startsWith('asset:')), ['asset:scene:icon']);
-  const result = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: imageGeneration.revision });
+  assert.deepEqual(imageGeneration.targets.map(({ id }) => id), [targetId]);
+  const result = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId, revision: imageGeneration.revision });
   const stateDirectory = join(repo, '.workflow-control', 'workshop-images');
   const statePath = join(stateDirectory, readdirSync(stateDirectory)[0]);
   const oldTime = new Date('2001-01-01T00:00:00Z');
   utimesSync(statePath, oldTime, oldTime);
   const bytes = readFileSync(statePath);
-  const repeated = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: result.imageGeneration.revision });
+  const repeated = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId, revision: result.imageGeneration.revision });
   assert.equal(repeated.requestId, result.requestId);
   assert.equal(repeated.imageGeneration.revision, result.imageGeneration.revision);
   assert.deepEqual(readFileSync(statePath), bytes);
   assert.equal(statSync(statePath).mtimeMs, oldTime.getTime());
-  await assert.rejects(callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: imageGeneration.revision }), /版本已变化/);
+  await assert.rejects(callAppWorkshopTool('request_workshop_image', { ...scope, targetId, revision: imageGeneration.revision }), /版本已变化/);
   const request = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: result.requestId });
   assert.equal(request.target.assetId, 'icon');
   assert.equal(request.target.method, 'direct-image-generation');
-  assert.ok(request.target.sources.some(({ path }) => path === 'production.json'));
+  assert.deepEqual(request.target.sources, [tasksRef, master.masterRef]);
+  assert.deepEqual(request.target.stateIds, ['ready', 'loading']);
   const failed = await callAppWorkshopTool('record_workshop_image', { ...scope, requestId: result.requestId, status: 'failed', detail: '测试失败' });
-  const retry = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId: 'asset:scene:icon', revision: failed.imageGeneration.revision });
+  const retry = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId, revision: failed.imageGeneration.revision });
   assert.notEqual(retry.requestId, result.requestId);
   assert.equal(retry.imageGeneration.revision, failed.imageGeneration.revision + 1);
 });

@@ -272,6 +272,7 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
     items.push({ category, status: 'PASS', path });
   }
   if (stage === 'V3' && work.productionGroupsRef) {
+    const { fixtureRestoration } = await import('./target-fixture.mjs');
     const data = await readWork(repo, work.productionGroupsRef.path);
     const outputRef = await frozenReview(repo, items[0].path);
     const observations = data.groups.flatMap(group => (group.stateIds.length ? group.stateIds : [undefined])
@@ -279,9 +280,11 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
         // 现有逐组观察模拟一次空态到有数据的切换，共用输入目标只在首个适用状态登记。
         ...(index === 0 && group.assembly === 'dynamic-container' && { itemCounts: [0, 2] }),
         ...(index === 0 && group.inputTargets && { inputTargets: group.inputTargets }),
+        ...(group.art?.length && { art: group.art }),
         ...(index === 0 && group.feedbackEvents && { feedbackEvents: group.feedbackEvents.map(row => row.event) }) })));
     const path = await putJson(repo, work.evidenceRoot + '/runtime.json', {
       workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef, observations,
+      ...await fixtureRestoration(repo, work, data.visualTarget, items),
     });
     items.push({ category: 'module-runtime', status: 'PASS', path });
   }

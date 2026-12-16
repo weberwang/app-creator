@@ -2,7 +2,7 @@
 
 本规范是列入迁移清单的技术栈共用的完整规则。每段标明适用栈；执行时同时读取本栈技能的原生约束与“本栈配套资料”，资料路径和具体工具由栈入口维护。公共状态与授权仍由 app-workflow-control 管理。
 
-V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
+按[世界与界面分流](game-design-exploration.md#implementation-routes)执行 V1–V4。V1 确认模块方案并按需验证风险。正式二维新稿在 [V2.1](reference-domain-visual-sequence.md#正式二维显示) 由用户整批确认，再拆解布局、按组生产。V3 实现与验证，V4 由用户审阅定稿。
 
 ## 完整流程
 
@@ -46,7 +46,7 @@ V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 ### effect-image 场景绑定（cocos、phaser、threejs）
 
-V2 从实际结构或指定目标提取布局，关联组件标识、参照和消费者。V3 核对实际宿主与运行适配，V4 由用户确认视觉效果。
+V2.1 由用户整批确认[正式二维设计稿](reference-domain-visual-sequence.md#正式二维显示)，V2.2 据此推理父级、参照、锚点与适配，关联组件标识和消费者。V3 核对实际宿主几何及消费，V4 由用户对照三图确认视觉效果。
 
 ### 资源导航（cocos、phaser、threejs）
 

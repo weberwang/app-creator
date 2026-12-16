@@ -117,6 +117,11 @@ function validateVisual(work) {
   }
   if (!work.visual || typeof work.visual !== 'object') throw new WorkflowError('SCENE/PAGE/DISPLAY_LAYER 必须定义 visual 身份');
   const route = work.visual.designRoute;
+  if (work.visual.targetProgressRef !== undefined && (work.visual.stage === 'V1' || route === 'world-3d'
+      || isDesignProposal(work) || !work.visual.targetProgressRef?.path
+      || !/^[a-f0-9]{64}$/.test(work.visual.targetProgressRef.sha256 ?? ''))) {
+    throw new WorkflowError('targetProgressRef 仅用于 V2 起正式二维模块，须绑定路径及 SHA-256');
+  }
   const world3d = route === 'world-3d';
   const gameScene = work.workItemType === 'SCENE' && ['unity', 'cocos', 'phaser', 'threejs', 'roblox'].includes(work.stack);
   // 单独挂到 HUD 的工作项只交付界面。与游戏世界一同交付的 HUD 留在内容场景内分组。
@@ -335,7 +340,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
       if (ref?.path && work.invalidatedRefs?.some((item) => item.path === ref.path)) throw new WorkflowError(`视觉目标重新绑定已作废引用：${ref.path}`);
     }
   }
-  for (const ref of [work.visual?.coverageRef, work.visual?.integrationEvidenceRef, work.visual?.functionBaselineRef, work.visual?.modulePlanRef, work.visual?.displayPlanDraftRef, work.visual?.displayPlanReviewRef, work.visual?.moduleDesignRef, work.visual?.moduleDesignReviewRef, work.visual?.moduleRuntimeRef, work.visual?.versionDesignSnapshotRef, work.visual?.modelBaselineRef, work.visual?.modelProductionBasisRef, work.visual?.sceneDesignRef, work.visual?.domainEvidenceRef, work.visual?.visualResearchRef, work.visual?.levelAssemblyRef, work.visual?.levelAssemblySnapshotRef]) {
+  for (const ref of [work.visual?.targetProgressRef, work.visual?.coverageRef, work.visual?.integrationEvidenceRef, work.visual?.functionBaselineRef, work.visual?.modulePlanRef, work.visual?.displayPlanDraftRef, work.visual?.displayPlanReviewRef, work.visual?.moduleDesignRef, work.visual?.moduleDesignReviewRef, work.visual?.moduleRuntimeRef, work.visual?.versionDesignSnapshotRef, work.visual?.modelBaselineRef, work.visual?.modelProductionBasisRef, work.visual?.sceneDesignRef, work.visual?.domainEvidenceRef, work.visual?.visualResearchRef, work.visual?.levelAssemblyRef, work.visual?.levelAssemblySnapshotRef]) {
     if (ref && !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('visual 场景证据引用必须绑定 SHA-256');
     if (ref?.path && repo) repoPath(repo, ref.path, 'visual 场景证据引用');
     if (ref?.path && work.invalidatedRefs?.some((item) => item.path === ref.path)) throw new WorkflowError('visual 重新绑定了 RETURN 已作废引用');

@@ -23,7 +23,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 ## 共用操作步骤
 
-非游戏 App 默认按[Figma App 流程](references/figma-app-design.md)复用第 4 阶段已确认的全局方向。V2 按组复用组件、按需补稿并提取规格，V3 实现并验证，V4 由用户审阅实际体验。模块中间稿无需逐一确认。原图确认、重建结构校验和新预览未人工检查分别记录。
+二维显示在 V2.1 先由用户整卡确认[完整效果图](../app-workflow-control/references/visual-target.md)，App 沿用[Figma 流程](references/figma-app-design.md)。V2.2 按组做[布局推理](references/target-layout.md)，只拆一次，状态只补差异。V2.4 用真实素材[组合预览](references/target-preview.md)。V3 比对运行几何，V4 由用户对照三图验收。
 
 按本次增量应用[设计依据](../app-asset-workflow/references/interface-intent.md#design-basis)，先理解用户、任务、使用压力与真实行为，区分硬约束、视觉方向和可探索细节；只补受影响事实，不等待全项目完成分析。
 

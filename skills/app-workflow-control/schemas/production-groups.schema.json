@@ -10,6 +10,11 @@
     "schemaVersion": {"const": "1.0"},
     "workItemId": {"$ref": "#/$defs/text"},
     "modulePlanRef": {"$ref": "#/$defs/ref"},
+    "visualTarget": {
+      "oneOf": [{"$ref": "#/$defs/visualTarget"}, {"$ref": "#/$defs/levelTemplates"}],
+      "description": "V2.5 控制器写入，正式二维显示在移交 V3 时强制核对。分组底稿省略。"
+    },
+    "gameStyle": {"$ref": "#/$defs/text", "description": "游戏显示模块必填正向画风名称，禁止 SaaS 风格。"},
     "groups": {
       "type": "array", "minItems": 1,
       "items": {
@@ -20,6 +25,7 @@
           "name": {"$ref": "#/$defs/text"},
           "kind": {"enum": ["ui", "hud", "world", "asset", "logic", "data", "service"]},
           "sourceRef": {"$ref": "#/$defs/ref"},
+          "art": {"type": "array", "items": {"$ref": "#/$defs/artTarget"}, "description": "同组共用一次。纯文字或布局组填空数组。"},
           "dependsOn": {"$ref": "#/$defs/ids"},
           "layoutPeers": {"$ref": "#/$defs/ids", "minItems": 1, "description": "跨状态或双向约束的显示组，只影响修改前评估，不改变生产顺序。"},
           "stateIds": {"$ref": "#/$defs/ids"},
@@ -61,7 +67,8 @@
           }}
         }],
         "if": {"properties": {"kind": {"enum": ["ui", "hud", "world"]}}},
-        "then": {"properties": {"stateIds": {"type": "array", "minItems": 1}}}
+        "then": {"required": ["art"], "properties": {"stateIds": {"type": "array", "minItems": 1}}},
+        "else": {"properties": {"art": false}}
       }
     },
     "states": {
@@ -79,6 +86,74 @@
     }
   },
   "$defs": {
+    "levelTemplates": {
+      "type": "object", "additionalProperties": false, "required": ["mode", "scope", "templates"],
+      "properties": {
+        "mode": {"const": "reuse"}, "scope": {"const": "template"},
+        "templates": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["sceneId", "sourceBatchId", "sourceGroupsRef", "masterRef", "layoutRef"],
+          "properties": {
+            "sceneId": {"$ref": "#/$defs/text"}, "sourceBatchId": {"$ref": "#/$defs/text"},
+            "sourceGroupsRef": {"$ref": "#/$defs/ref"}, "masterRef": {"$ref": "#/$defs/ref"}, "layoutRef": {"$ref": "#/$defs/ref"}
+          }
+        }}
+      }
+    },
+    "visualTarget": {
+      "type": "object", "additionalProperties": false, "required": ["mode"],
+      "properties": {
+        "mode": {"enum": ["new", "reuse", "exempt"]},
+        "scope": {"enum": ["scene", "in-game", "lobby", "popup", "page", "layout", "style", "local", "button", "animation", "template"]},
+        "stateId": {"$ref": "#/$defs/text"},
+        "viewport": {"$ref": "#/$defs/size", "maxProperties": 2},
+        "safeArea": {"$ref": "#/$defs/size", "maxProperties": 4, "required": ["x", "y"],
+          "properties": {"x": {"type": "integer", "minimum": 0}, "y": {"type": "integer", "minimum": 0}}},
+        "briefRef": {"$ref": "#/$defs/ref"},
+        "recordRef": {"$ref": "#/$defs/ref"},
+        "sourceGroupsRef": {"$ref": "#/$defs/ref"},
+        "masterRef": {"$ref": "#/$defs/ref"},
+        "reviewManifestRef": {"$ref": "#/$defs/ref", "description": "V2.1 完整设计稿和必要差异图的整批审阅清单"},
+        "designDecisionRef": {"$ref": "#/$defs/ref", "description": "V2.2 开始前取得的当前批次人工确认"},
+        "variants": {"type": "array", "maxItems": 99, "items": {
+          "type": "object", "additionalProperties": false, "required": ["stateId", "difference", "imageRef"],
+          "properties": {"stateId": {"$ref": "#/$defs/text"}, "difference": {"$ref": "#/$defs/text"}, "imageRef": {"$ref": "#/$defs/ref"}}
+        }},
+        "decompositionRef": {"$ref": "#/$defs/ref"},
+        "layoutRef": {"$ref": "#/$defs/ref"},
+        "tasksRef": {"$ref": "#/$defs/ref"},
+        "manifestRef": {"$ref": "#/$defs/ref"},
+        "assembledPreviewRef": {"$ref": "#/$defs/ref"},
+        "annotationRef": {"$ref": "#/$defs/ref"},
+        "previewStepRef": {"$ref": "#/$defs/ref"},
+        "reason": {"$ref": "#/$defs/text"}, "basisRef": {"$ref": "#/$defs/ref"}
+      },
+      "if": {"properties": {"mode": {"const": "exempt"}}},
+      "then": {"required": ["reason", "basisRef"], "maxProperties": 3},
+      "else": {
+        "required": ["scope", "stateId", "viewport", "safeArea", "briefRef", "masterRef", "reviewManifestRef", "designDecisionRef", "variants", "decompositionRef", "layoutRef", "tasksRef", "manifestRef", "assembledPreviewRef", "annotationRef", "previewStepRef"],
+        "properties": {"reason": false, "basisRef": false},
+        "if": {"properties": {"mode": {"const": "new"}}},
+        "then": {"required": ["recordRef"], "properties": {"sourceGroupsRef": false}},
+        "else": {"required": ["sourceGroupsRef"], "properties": {"recordRef": false, "scope": {"enum": ["local", "button", "animation", "template"]}}}
+      }
+    },
+    "size": {
+      "type": "object", "required": ["width", "height"],
+      "properties": {"width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}
+    },
+    "artTarget": {
+      "type": "object", "required": ["target", "kind"], "additionalProperties": false,
+      "properties": {
+        "target": {"$ref": "#/$defs/dynamicText"},
+        "kind": {"enum": ["solid", "asset"]},
+        "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"},
+        "assetRef": {"$ref": "#/$defs/ref", "maxProperties": 2}
+      },
+      "if": {"properties": {"kind": {"const": "solid"}}},
+      "then": {"required": ["color"], "properties": {"assetRef": false}},
+      "else": {"required": ["assetRef"], "properties": {"color": false}}
+    },
     "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
     "dynamicText": {"type": "string", "maxLength": 2000, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
     "pointer": {"type": "string", "maxLength": 2000, "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},

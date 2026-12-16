@@ -25,12 +25,13 @@ function fixture(t, stack) {
   const requirements = loadProfile(repo, stack).evidenceRequirements;
   const identity = { workItemId: 'checkout', stack };
   const work = { ...identity, ...(stack !== 'nodejs' && { visual: { stage: 'V2' } }) };
-  const groups = [{ id: 'toolbar', sourceRef: store('component', 'component tree') }];
+  const groups = [{ id: 'toolbar', sourceRef: store('component', 'component tree'),
+    ...(work.visual ? { kind: 'ui', art: [] } : { kind: 'logic' }) }];
   const states = work.visual ? ['ready', 'waiting'].map((stateId) => ({ stateId, groupIds: ['toolbar'] })) : [];
   const productionEvidence = requirements.assetImport.map((category) => ({
     category, ...store('registration.json', { ...identity, category, groupIds: ['toolbar'], outputs: [store('asset', 'texture')] }),
   }));
-  const plan = { groups, states, productionEvidence };
+  const plan = { groups, states, productionEvidence, ...(GAME_STACKS.includes(stack) && { gameStyle: '剪纸冒险' }) };
   work.productionGroupsRef = store('groups.json', plan);
   const outputs = [...requirements.engineering, ...requirements.visual].map((category) => ({
     category, status: 'PASS', path: store(category, 'measured result').path,
@@ -104,6 +105,36 @@ for (const stack of STACKS) {
       assert.doesNotThrow(() => assertNativeModule(repo, work, 'V2', { ...plan, productionEvidence: [], noAssetsReason: '全部由原生控件实现' }));
     }
   });
+
+  if (stack !== 'nodejs') test(stack + ' 只允许程序纯色填充，真实素材和纯色按组跨状态回读', t => {
+    const { repo, work, plan, observations, store, check } = fixture(t, stack);
+    const group = plan.groups[0];
+    const solid = { target: '底色', kind: 'solid', color: '#2E374080' };
+    const asset = { target: '图案', kind: 'asset', assetRef: store('asset', 'texture') };
+    const produce = () => assertNativeModule(repo, work, 'V2', plan);
+    group.art = [solid, asset];
+    assert.doesNotThrow(produce);
+    work.productionGroupsRef = store('groups.json', plan);
+    observations[0].art = [solid];
+    assert.throws(() => check(observations), /缺少美术目标/);
+    observations[1].art = [asset];
+    assert.doesNotThrow(() => check(observations));
+    observations[1].art = [asset, { ...solid, color: '#FF0000' }];
+    assert.throws(() => check(observations), /来源或纯色与 V2 不一致/);
+    assert.throws(() => assertNativeModule(repo, work, 'V2', { ...plan, productionEvidence: [], noAssetsReason: '纯原生' }), /未绑定.*导入输出/);
+    for (const invalid of [undefined, [solid, solid], [{ ...solid, kind: 'gradient' }], [{ ...solid, color: 'red, blue' }],
+      [{ ...solid, shadow: true }], [{ ...solid, color: ['#FF0000', '#00FF00'] }], [{ ...asset, assetRef: group.sourceRef }]]) {
+      group.art = invalid;
+      assert.throws(produce, /美术目标|美术来源|纯色/);
+    }
+    group.art = [solid];
+    plan.gameStyle = 'SaaS 管理后台';
+    if (GAME_STACKS.includes(stack)) {
+      assert.throws(produce, /游戏 App 禁用 SaaS/);
+      delete plan.gameStyle;
+      assert.throws(produce, /gameStyle/);
+    } else assert.doesNotThrow(produce);
+  });
 }
 
 /** 用真实的 V1 功能标识关联可反复触发的一个事件，两个状态共用同组手感与反馈。 */
@@ -141,7 +172,7 @@ test('反馈归属唯一，不能绑定状态冒充玩法功能，数据增量�
   const v1 = { entries: [{ kind: 'function', id: 'collect' }, { kind: 'state', id: 'ready' }] };
   const ref = { path: 'src/collect.ts', sha256: 'a'.repeat(64) };
   const event = pickup();
-  const group = { id: 'actor', name: '移动与采集', kind: 'world', sourceRef: ref,
+  const group = { id: 'actor', name: '移动与采集', kind: 'world', art: [], sourceRef: ref,
     dependsOn: [], stateIds: ['ready'], feedbackEvents: [event] };
   const data = { schemaVersion: '1.0', workItemId: 'play', modulePlanRef: ref,
     groups: [group], states: [{ stateId: 'ready', groupIds: ['actor'] }] };

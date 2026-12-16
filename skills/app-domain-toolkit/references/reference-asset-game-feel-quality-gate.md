@@ -4,9 +4,11 @@
 
 示例中的相对脚本和文件路径按当前技术栈的原生资料与项目约定解析；运行前核对已安装的专业资源位置。
 
-V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-routes)执行；V1 确认完整模块方案并按需验证风险，V2 按组设计并生产资源，V3 完整实现与验证，V4 由用户审阅与定稿；图片／UI 拆解布局要求只适用于相应内容。
+按[世界与界面分流](game-design-exploration.md#implementation-routes)执行 V1–V4。V1 确认模块方案并按需验证风险。正式二维新稿在 [V2.1](reference-domain-visual-sequence.md#正式二维显示) 由用户整批确认，再拆解布局、按组生产。V3 实现与验证，V4 由用户审阅定稿。
 
 ## 游戏感质量硬门
+
+游戏 App 禁用 SaaS 后台风。逐组核对主要操作、HUD、商店与结算是否服务玩家当前目标，避免用后台导航、指标卡阵列和报表代替游戏场景与反馈。卡牌、背包格和计分板等按玩法需要保留，实际显示由用户验收。
 
 > 本节图片目标、候选图及拆解布局条款适用于图片／UI；世界模型按[内容分流](game-design-exploration.md#implementation-routes)交接，常驻 HUD 仍用原 UI 合同。
 
@@ -46,7 +48,7 @@ V1–V4 按[世界与界面分流](game-design-exploration.md#implementation-rou
 
 > 适用技术栈：cocos、phaser、threejs。
 
-V2 根据 V1 方案设计代表性画面和页面几何，用共享组和局部差异覆盖适用状态与进度。目标明确时按 `AUTO` 推进，超出已确认范围的实质取舍才请求用户决定。
+V2 根据 V1 方案设计代表性画面和页面几何，用共享组和局部差异覆盖适用状态与进度。正式二维主稿与必要差异稿在 [V2.1](reference-domain-visual-sequence.md#正式二维显示) 交用户整卡确认。确认范围内的技术取舍可按 `AUTO` 推进，不能替代设计稿确认。
 
 > 适用技术栈：cocos、phaser、threejs。
 

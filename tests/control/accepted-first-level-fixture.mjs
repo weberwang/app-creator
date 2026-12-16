@@ -101,13 +101,15 @@ export async function prepareFirstLevel(t) {
     schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.visual.modulePlanRef,
     groups: [
       { id: 'layout', name: '棋盘数据', kind: 'data', stateIds: [], dependsOn: [], sourceRef },
-      { id: 'board', name: '棋盘', kind: 'ui', stateIds: ['ready'], targetIds: ['pieces'], dependsOn: ['layout'],
+      { id: 'board', name: '棋盘', kind: 'ui', art: [{ target: '棋盘底色', kind: 'solid', color: '#DEBE74' }],
+        stateIds: ['ready'], targetIds: ['pieces'], dependsOn: ['layout'],
         sourceRef: await frozenReview(repo, await put(repo, 'assets/board.ts')),
         feedbackEvents: [{ event: 'enter', functionId: 'open', gameFeel: '立即响应', juice: '高亮棋子', fallback: '显示棋子标记' }] },
     ],
-    states: [{ stateId: 'ready', groupIds: ['board'] }], noAssetsReason: '用原生控件显示棋子',
+    states: [{ stateId: 'ready', groupIds: ['board'] }], gameStyle: '纸上棋局', noAssetsReason: '纯色棋盘底和文字棋子',
   });
-  await advanceVisual({ ...binding, to: 'V3', groups });
+  const { freezeTarget } = await import('./target-fixture.mjs');
+  await advanceVisual({ ...binding, to: 'V3', groups: await freezeTarget(binding, groups) });
   work = await readWork(repo, workPath);
   work.gateStatus.F2 = 'PASS';
   await putJson(repo, workPath, work);

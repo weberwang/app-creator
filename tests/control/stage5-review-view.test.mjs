@@ -1,92 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createContext, runInContext } from 'node:vm';
-import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
-
-/** 建立隔离的宿主和最小 DOM，用实际卡片脚本验证消息行为。 */
-async function panel(viewerFactory, codexPreview = false) {
-  const nodes = new Map();
-  const requests = [];
-  let listener;
-  let capture;
-
-  /** 为卡片使用的 DOM 操作提供测试对象。 */
-  function element() {
-    const handlers = new Map();
-    const attributes = new Map();
-    const classes = new Set();
-    return {
-      children: [], hidden: false, value: '', disabled: false, checked: false,
-      classList: { add(name) { classes.add(name); }, toggle(name, active) { if (active) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
-      setAttribute(name, value) { attributes.set(name, value); },
-      getAttribute(name) { return attributes.get(name); },
-      removeAttribute(name) { delete this[name]; attributes.delete(name); },
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; },
-      addEventListener(name, callback) { handlers.set(name, callback); },
-      dispatch(name) { handlers.get(name)?.({ preventDefault() {} }); },
-    };
-  }
-
-  /** 固定元素在同一页面中按标识复用。 */
-  function getNode(id) {
-    if (!nodes.has(id)) {
-      const node = element();
-      // 模拟 HTML 初始 hidden 属性，使消息来源验证覆盖真实挂载前状态。
-      node.hidden = ['review', 'image-frame', 'image-actions', 'image-retry', 'selection-label', 'handoff'].includes(id);
-      nodes.set(id, node);
-    }
-    return nodes.get(id);
-  }
-
-  const parent = { postMessage(message) { requests.push(message); } };
-  const context = createContext({
-    document: { getElementById: getNode, createElement: element },
-    window: { parent, createV4ModelViewer: viewerFactory, setTimeout() {}, clearTimeout() {},
-      addEventListener(event, handler, capturing) {
-        if (event === 'message' && capturing) capture = handler;
-        else if (event === 'message') listener = handler;
-      } },
-  });
-  const source = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
-  const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
-  const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
-  const progress = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-art-progress.html', import.meta.url), 'utf8');
-  const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
-    .replace('<!-- STAGE4_ART_PROGRESS -->', progress)
-    .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
-  const page = codexPreview ? (await readAppWorkshopResource('ui://app-workshop/v3/stage5-review.html', { codexPreview })).contents[0].text : html;
-  for (const [, script] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
-
-  /** 等待消息回调和 Promise 结果完成。 */
-  async function deliver(message, source = parent) {
-    const event = { source, data: { jsonrpc: '2.0', ...message } };
-    capture?.(event);
-    listener(event);
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-
-  await deliver({ id: requests.at(-1).id, result: {} });
-  return { getNode, requests, deliver, current: () => requests.at(-1) };
-}
-
-/** 构造包含多张候选的审阅快照。 */
-function sample(overrides = {}) {
-  return {
-    token: 'a'.repeat(32), title: '首页设计审阅', stage: 'V2', kind: 'formal-design', mode: 'select-one',
-    decision: 'PENDING', items: [
-      { id: 'one', title: '方案一', description: '主要显示报名表单', hasImage: true, artifacts: [{ path: 'design/a.png', sha256: 'b'.repeat(64) }] },
-      { id: 'two', title: '方案二', description: '主要显示活动信息', hasImage: true },
-    ],
-    ...overrides,
-  };
-}
-
-/** 把展示工具的结果作为真实宿主通知发送。 */
-async function open(instance, state = sample(), source) {
-  await instance.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } }, source);
-}
+import { panel, open, sample } from './stage5-review-harness.mjs';
 
 test('加载审阅按当前视图展示本稿动作、项目来源、取舍与备选，其他审阅不显示创意区', async () => {
   const ui = await panel();
@@ -322,6 +237,66 @@ test('Codex 回放恢复原卡，损坏内容只显示提示，错误响应不�
   assert.equal(instance.getNode('review').hidden, false);
   assert.equal(instance.getNode('title').textContent, state.title);
   assert.equal(instance.requests.some((message) => message.method === 'tools/call'), false);
+});
+
+test('Codex 和 Orca 同卡对照三图，组件定位和偏差标记沿用原反馈，不自动提交', async () => {
+  for (const host of [true, 'orca', 'inline']) {
+    const ui = await panel(undefined, host);
+    const views = ['master', 'assembled', 'runtime'].map((id) => ({ id, label: id }));
+    const comparison = { stateId: '首关', viewport: { width: 400, height: 800 }, views,
+      components: [{ id: 'pet', name: '猫咪', groupId: '棋盘', bounds: { x: 40, y: 80, width: 80, height: 80 } }] };
+    const state = sample({ stage: 'V4', kind: 'runtime-acceptance', mode: 'all', comparison, reviewVersion: 'current',
+      items: [{ id: 'start', title: '入场' }, { id: 'play', title: '操作' }] });
+    await open(ui, state);
+    const get = ui.getNode;
+    const images = ui.requests.filter((req) => req.params?.name === 'read_stage5_review_image');
+    assert.equal(images.length, 3);
+    assert.equal(get('approve').disabled, true);
+    const panes = get('comparison-panes').children;
+    const sheets = panes.map((figure) => figure.children[1].children[0]);
+    const result = { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] };
+    for (const [i, request] of images.entries()) {
+      assert.deepEqual({ ...request.params.arguments }, { token: state.token, source: 'comparison', itemId: views[i].id });
+      await ui.deliver({ id: request.id, result });
+      sheets[i].children[0].dispatch(i === 2 ? 'error' : 'load');
+    }
+    assert.equal(get('comparison-retry').hidden, false);
+    assert.equal(get('approve').disabled, true);
+    await ui.deliver({ method: 'ui/notifications/workshop-reconnected',
+      params: { reviewVersion: 'current', editorSession: 'renewed', token: 'renewed' } });
+    get('comparison-retry').dispatch('click');
+    assert.equal(ui.current().params.arguments.token, 'renewed');
+    await ui.deliver({ id: ui.current().id, result });
+    sheets[2].children[0].dispatch('load');
+    assert.equal(get('approve').disabled, false);
+    get('comparison-component').value = 'pet';
+    get('comparison-component').dispatch('change');
+    assert.ok(sheets.every((sheet) => sheet.style.width === '400%' && sheet.children[1].style.left === '10%'));
+    get('comparison-modes').children[3].dispatch('click');
+    assert.deepEqual(panes.map((node) => node.hidden), [true, true, false]);
+    get('comparison-plus').dispatch('click');
+    assert.equal(get('comparison-scale').textContent, '800%');
+    get('item-nav').children[1].dispatch('click');
+    get('comparison-repairs').children[2].dispatch('click');
+    assert.match(get('feedback').value, /工程还原 · V3 · 首关 · 猫咪 · pet/);
+    get('comparison-reset').dispatch('click');
+    assert.equal(get('comparison-scale').textContent, '100%');
+    assert.ok(panes.every((node) => !node.hidden));
+    assert.equal(ui.requests.filter((req) => req.method === 'tools/call').length, 4);
+    get('approve').dispatch('click');
+    assert.equal(ui.current().params.arguments.decision, 'REJECTED');
+    assert.match(ui.current().params.arguments.feedback, /猫咪/);
+  }
+});
+
+test('V1、V2 和无视觉目标的 V4 继续使用普通审阅，不要求加载对照图', async () => {
+  for (const [stage, kind] of [['V1', 'module-plan'], ['V2', 'asset-review'], ['V4', 'runtime-acceptance']]) {
+    const ui = await panel(undefined, true);
+    await open(ui, sample({ stage, kind, mode: 'all', items: [{ id: 'main', title: '功能检查' }] }));
+    assert.equal(ui.getNode('comparison').hidden, true);
+    assert.equal(ui.requests.some((req) => req.params?.name === 'read_stage5_review_image'), false);
+    assert.equal(ui.getNode('approve').disabled, false);
+  }
 });
 
 test('按需加载图片，较早图片响应不会覆盖新条目', async () => {

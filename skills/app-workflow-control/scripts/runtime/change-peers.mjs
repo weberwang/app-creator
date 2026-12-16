@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { WORK_ITEM_TYPES } from './constants.mjs';
+import { groupSourcePaths } from './change-groups.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
 import { inspectGenerationFile } from './generation-files.mjs';
 import { fileIdentityKey, pathMatch, readJson, repoPath, WorkflowError } from './io.mjs';
@@ -82,7 +83,8 @@ function bindSharedSources(repo, node, keys) {
   if (!work.productionGroupsRef?.path || !keys.size) return;
   const groups = readJson(repo, productionIdentity(repo, work.productionGroupsRef, '关联生产分组'));
   if (groups.workItemId !== work.workItemId || !Array.isArray(groups.groups)) throw new WorkflowError('关联生产分组与工作项不一致 ' + node.path);
-  node.groupIds = groups.groups.filter(group => keys.has(fileIdentityKey(repo, group.sourceRef?.path))).map(group => group.id);
+  node.groupIds = groups.groups.filter(group =>
+    groupSourcePaths(group).some(path => keys.has(fileIdentityKey(repo, path)))).map(group => group.id);
   if (node.groupIds.length) links.add('shared-source');
 }
 

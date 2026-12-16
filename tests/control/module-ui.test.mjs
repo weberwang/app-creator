@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, rm } from 'node:fs/promises';
 import test from 'node:test';
+import { freezeTarget } from './target-fixture.mjs';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { workshopUIPlan } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-preview-summary.mjs';
@@ -193,7 +194,7 @@ test('正式页面从 V1 集合进入 V2，V3 拒绝缺失的观察，V4 沿原�
   const v2 = await advanceVisual({ ...binding, to: 'V2', decision: first.path });
   assert.match(v2.next.join(' '), /稳定键/);
   const snapshot = await putJson(repo, 'orders.json', { lines: [{ lineId: 'a' }] });
-  const items = { ...cart(), sourceRef: await frozenReview(repo, await put(repo, 'lib/cart.dart')) };
+  const items = { ...cart(), art: [], sourceRef: await frozenReview(repo, await put(repo, 'lib/cart.dart')) };
   items.dynamic.samples = [await frozenReview(repo, snapshot)];
   const orders = { id: 'orders', name: '订单数据', kind: 'data', dependsOn: [], stateIds: [],
     sourceRef: await frozenReview(repo, await put(repo, 'lib/order.dart')) };
@@ -206,7 +207,7 @@ test('正式页面从 V1 集合进入 V2，V3 拒绝缺失的观察，V4 沿原�
   await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups }), /变化/);
   items.dynamic.samples = [await frozenReview(repo, snapshot)];
   await putJson(repo, groups, input);
-  const v3 = await advanceVisual({ ...binding, to: 'V3', groups });
+  const v3 = await advanceVisual({ ...binding, to: 'V3', groups: await freezeTarget(binding, groups) });
   assert.match(v3.next.join(' '), /itemCounts.*inputTargets/);
   const ready = await runEngineeringStage(context, 'V3');
   const runtime = (await readWork(repo, ready.evidenceRef.path)).items.find(item => item.category === 'module-runtime');

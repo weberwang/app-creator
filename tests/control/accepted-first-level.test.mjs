@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { advanceVisual, initializeWork, inspectProductionDependencySource } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assertVisualTarget } from '../../skills/app-workflow-control/scripts/runtime/target-gate.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { acceptFirstLevel, approveLevelPlan, prepareFirstLevel, showLevelPlan } from './accepted-first-level-fixture.mjs';
 
@@ -55,4 +56,14 @@ test('首关经工坊 V4 验收并归档后，同一正式棋盘可一次追加�
   const actual = await readWork(repo, nextPath);
   assert.equal(actual.moduleStage, 'V3');
   assert.equal(actual.visual, undefined);
+  const target = (await readWork(repo, actual.productionGroupsRef.path)).visualTarget;
+  const source = (await readWork(repo, first.productionGroupsRef.path)).visualTarget;
+  assert.deepEqual(target, { mode: 'reuse', scope: 'template', templates: [{
+    sceneId: 'board', sourceBatchId: 'first', sourceGroupsRef: first.productionGroupsRef, masterRef: source.masterRef, layoutRef: source.layoutRef,
+  }] });
+  const draft = await readWork(repo, groups);
+  assert.throws(() => assertVisualTarget(repo, actual, {}, draft), /已验收视觉模板/);
+  assert.throws(() => assertVisualTarget(repo, actual, {}, { ...draft, visualTarget: {
+    mode: 'exempt', basisRef: next.modulePlanRef, reason: '只改数据',
+  } }), /已验收视觉模板/);
 });

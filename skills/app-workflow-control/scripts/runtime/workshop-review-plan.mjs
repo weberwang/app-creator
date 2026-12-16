@@ -7,6 +7,7 @@ import { loadWork } from './workflow.mjs';
 import { validateWork } from './validation.mjs';
 import { planEntityReviewReset } from './entity-review-reset.mjs';
 import { consumesReview, previewFields, readReferenced } from './stage5-review-records.mjs';
+import { readTargetSteps, requireEqual } from './target-records.mjs';
 import { planWorkshopReset, releaseResetBlocked } from './workshop-reset-state.mjs';
 import { planProjectReviewReset, planStyleReviewReset } from './workshop-project-reset.mjs';
 import { findReviewConsumers, isReviewFrozen } from './workshop-review-consumers.mjs';
@@ -105,6 +106,13 @@ function rewindItem(repo, item, target, reason, selected) {
   if (work.visual) {
     const keepFrozen = new Set(rows.filter((row) => !affected.includes(row)).flatMap(nodeRefs).map((ref) => ref.path));
     preserveVisualInputs(work, next, affected, keepFrozen);
+    if (selected?.kind === 'formal-design' && selected.reviewId === 'visual-target' && next.visual.stage === 'V2') {
+      // 仅重置这张卡时保留送审原件和 V1，截断旧布局、素材和运行结论，重新批准后从 V2.2 接续。
+      const { master } = readTargetSteps(repo, work);
+      requireEqual(master?.result.reviewManifestRef, selected.manifestRef, '重审的 V2.1 设计稿');
+      preserve(next, next.visual, 'targetProgressRef', master.ref);
+      readTargetSteps(repo, next);
+    }
   }
   if (work.integrationEvidenceRef) delete next.integrationEvidenceRef;
   if (!selected && work.finalIntegrationRef) {
