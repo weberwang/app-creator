@@ -106,7 +106,8 @@ export function attachFigmaBaselineFixture(repo, work) {
     const snapshot = read(repo, ref);
     return { ...candidate, visualSourceRef: snapshot.reconstruction.visualSourceRef };
   });
-  record.designRoute = 'figma-app'; record.exploration = { kind: 'initial' };
+  // 这些领域用例只提供一张指定的目标图，按明确指定单稿的路线测试。
+  record.designRoute = 'figma-app'; record.exploration = { kind: 'initial', requestedCount: 1, userMessageRef: 'test-only://single-direction' };
   const selection = read(repo, record.selectionReviewRef); selection.visualSourceRef = record.candidates[0].visualSourceRef;
   record.selectionReviewRef = writeFigmaFixture(repo, record.selectionReviewRef.path, selection);
   work.globalVisualBaselineRef = writeFigmaFixture(repo, work.globalVisualBaselineRef.path, record);

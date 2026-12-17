@@ -82,6 +82,20 @@ test('风格卡归档当次预设图集与参考内容，外部链接不保留�
   assert.equal(assets[0].mimeType, 'image/webp');
 });
 
+test('应用只归档一项推荐，按原图集行列核对该项身份', async () => {
+  const catalog = new URL('../../skills/app-workflow-control/assets/app-style-presets.json', import.meta.url);
+  const { presets } = JSON.parse(await readFile(catalog, 'utf8'));
+  const item = { ...presets[5], column: 2, row: 1 };
+  const snapshot = { reviewKind: 'global-style', presets: [item], recommendedId: item.id,
+    presentations: [{ id: 'device-control' }], recommendedPresentationId: 'device-control', presentationReason: '突出时长' };
+  const { content, assets } = await freezeReviewContent('', snapshot, digest);
+  assert.equal(content.presentationReason, '突出时长');
+  assert.equal(assets[0].id, digest(await readFile(new URL('app-style-references.webp', catalog))));
+  const invalid = await freezeReviewContent('', { ...snapshot, presets: [{ ...item, column: 0 }] }, digest);
+  assert.equal(invalid.assets.length, 0);
+  assert.equal(invalid.content.unavailable.length, 1);
+});
+
 /** 使用不含外链资源的最小 glTF 容器，验证真实模型读取工具的返回格式。 */
 function modelBytes() {
   const data = Buffer.from('{"asset":{"version":"2.0"},"scenes":[{"nodes":[]}]} '.padEnd(52));

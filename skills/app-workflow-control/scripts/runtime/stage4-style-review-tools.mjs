@@ -1,13 +1,12 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { GAME_STACKS, VERSION } from './constants.mjs';
+import { APP_STYLE_STACKS, GAME_STACKS, VERSION } from './constants.mjs';
 import { assertGameStyle } from './module-art.mjs';
 import { WorkflowError } from './io.mjs';
 import { callProjectReviewTool, readProjectReviewSubmission } from './project-review-card.mjs';
 import { projectReviewTools } from './project-review-schema.mjs';
 import { FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-storage.mjs';
-import { prepareStage4Palettes } from './stage4-palette-presets.mjs';
 import { previewVisualResearch, validateVisualResearch } from './visual-research.mjs';
 import { loadWork } from './workflow.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
@@ -16,7 +15,8 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 export const SHOW_STAGE4_STYLE_REVIEW = 'show_stage4_style_review';
 export const STAGE4_STYLE_REVIEW_UI = { resourceUri: workshopResourceUri('stage4-style-review.html') };
 export const SHOW_STAGE4_APP_STYLE_REVIEW = 'show_stage4_app_style_review';
-export const STAGE4_APP_STYLE_REVIEW_UI = { resourceUri: workshopResourceUri('stage4-app-style-review.html') };
+// 推荐制首卡单独换址，避免宿主缓存的三项选择器误读新版快照。
+export const STAGE4_APP_STYLE_REVIEW_UI = { resourceUri: workshopResourceUri('stage4-app-recommendation.html') };
 
 /** 引用随插件分发的图集，用户审阅时可离线使用。 */
 function readReferenceAtlas(path) {
@@ -94,13 +94,13 @@ function prepareOnlineStyles(kind, entries) {
   return styles;
 }
 
-/** 自定义方向由用户在卡片确认，记录原文供出稿和重读使用。 */
+/** 自定义推荐随整份方案确认，记录原文供出稿和重读使用。 */
 function normalizeSelectionDetails(value, { decision, selectedId, variant }) {
   // 预览允许调研草稿有缺项，批准时仍须完成现有的四项依据。
   if (decision === 'APPROVED' && variant.referenceResearch.missing.length) {
     throw new WorkflowError(`请先补齐调研依据：${variant.referenceResearch.missing.join('、')}`);
   }
-  const isCustom = decision === 'APPROVED' && selectedId?.split(':')[0] === 'custom';
+  const isCustom = decision === 'APPROVED' && selectedId === 'custom';
   if (!isCustom) {
     if (value !== undefined) throw new WorkflowError('仅自定义方向确认接受补充内容');
     return undefined;
@@ -153,33 +153,36 @@ function prepareProposal({ root, work, text }, config) {
     }
     return { ...shared, options: styles, optionLabel: '游戏画法', basis };
   }
+  // 应用首卡只签署一套风格与界面策略，色板留给同一任务的三张草图比较。
+  if (['recommendedPaletteId', 'paletteReason', 'generatedPalettes', 'previewChoice'].some(key => Object.hasOwn(proposal, key))) {
+    throw new WorkflowError('应用推荐方案请移除配色和预览选择，选稿后再确定配色、光影和氛围');
+  }
+  if (recommendedId !== 'custom' && customDirection !== undefined) {
+    throw new WorkflowError('仅自定义推荐可附带自定义方向说明');
+  }
   const { presentations, sha256: presentationCatalogSha256 } = readPresentations(config.kind);
-  if (!presentations.some(({ id }) => id === recommendedPresentationId)) {
+  const strategy = presentations.find(({ id }) => id === recommendedPresentationId);
+  if (!strategy) {
     throw new WorkflowError('推荐的承载方式必须选自当前类型预设');
   }
   if (typeof presentationReason !== 'string' || !presentationReason.trim() || presentationReason.length > 4000) {
     throw new WorkflowError('须提供本次承载方式的项目理由，最多 4000 字');
   }
-  if (proposal.previewChoice?.presentationId !== undefined
-    && !presentations.some(({ id }) => id === proposal.previewChoice.presentationId)) {
-    throw new WorkflowError('预览承载方式必须选自当前类型预设');
-  }
-  const { paletteCatalogSha256, ...paletteReview } = prepareStage4Palettes(config.kind, styles, proposal);
-  // 一个审阅决定固定三项选择，避免不同轮次的单轴结果被拼接。
-  const options = styles.flatMap((style) => presentations.flatMap((presentation) => paletteReview.palettes
-    .filter(({ styleId }) => !styleId || styleId === style.id)
-    .map((palette) => ({ id: `${style.id}:${presentation.id}:${palette.id}`,
-      label: `${style.label} / ${presentation.label} / ${palette.label}` }))));
-  return { ...shared, presentations, recommendedPresentationId, presentationReason, presentationLabel: '核心任务承载方式',
-    options, ...paletteReview, basis: { ...basis, paletteCatalogSha256, presentationCatalogSha256 } };
+  // 保留预设在原图集中的行列。策略由同一稿件摘要绑定，提交者不能另外指定。
+  const style = styles.find(({ id }) => id === recommendedId);
+  return { ...shared, presets: presets.filter(({ id }) => id === recommendedId),
+    presentations: [strategy], recommendedPresentationId, presentationReason, presentationLabel: '界面策略',
+    options: [{ id: recommendedId, label: `${style.label} / ${strategy.label}` }], optionLabel: '推荐视觉方向',
+    basis: { ...basis, presentationCatalogSha256 } };
 }
 
-/** 游戏只允许确认本次推荐的画法，改选时先反馈再送审。 */
-function validateGameSubmission({ decision, selectedId, selectionDetails, variant }) {
+/** 两类首卡均只接受原推荐，修改方向须先反馈再送审。 */
+function validateRecommendation({ decision, selectedId, selectionDetails, variant }) {
   if (decision !== 'APPROVED') return;
   if (selectedId !== variant.recommendedId || (variant.recommendedId === 'custom'
     && selectionDetails?.customDirection !== variant.customDirectionDraft)) {
-    throw new WorkflowError('确认内容须与当前推荐画法一致，请提交修改意见后调整方案');
+    const label = variant.presentations ? '视觉方向' : '画法';
+    throw new WorkflowError(`确认内容须与当前推荐${label}一致，请提交修改意见后调整方案`);
   }
 }
 
@@ -187,7 +190,7 @@ function validateGameSubmission({ decision, selectedId, selectionDetails, varian
 const common = {
   stage: 4,
   title: '阶段 4 全局视觉方向',
-  description: '审阅视觉风格、核心任务承载方式和配色。可选择选项、填写自定义方向或提交修改意见。',
+  description: '基于产品需求、用户和竞品调研推荐一种视觉风格及界面策略。用户可直接确认或提出修改意见。确认后通过同一核心任务的三张代表页草图比较配色、光影与氛围。',
   fields: { proposalPath: { type: 'string', description: '当前全局视觉方向方案 JSON 的项目相对路径。' } },
   required: ['proposalPath'],
   options: true,
@@ -204,9 +207,9 @@ const common = {
   /** 独立工程任务可继续实施，工程回退改变证据根时才重新登记。 */
   reviewRevision: () => 0,
   /** 划分阶段 4 的全局视觉审阅轮次。 */
-  variant: () => ({ kind: 'global-style', label: '全局视觉方向方案', optionLabel: '全局视觉方向组合',
+  variant: () => ({ kind: 'global-style', label: '全局视觉方向方案', optionLabel: '推荐视觉方向',
     staleScope: '视觉方案、选项预设或审阅轮次' }),
-  /** 卡片展示推荐、可选预设以及发起新配色请求所需的项目定位信息。 */
+  /** 卡片展示推荐和依据，保留联网补充参考所需的项目定位信息。 */
   present: ({ root, workItemPath, ref, variant }) => ({ reviewKind: variant.kind, reviewRef: ref, projectPath: root, workItemPath,
     recommendedId: variant.recommendedId, reason: variant.reason, reasonHtml: renderWorkshopMarkdown(variant.reason),
     presets: variant.presets.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
@@ -219,12 +222,8 @@ const common = {
       presentations: variant.presentations.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
       recommendedPresentationId: variant.recommendedPresentationId, presentationReason: variant.presentationReason,
       presentationReasonHtml: renderWorkshopMarkdown(variant.presentationReason),
-      palettes: variant.palettes.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
-      recommendedPaletteId: variant.recommendedPaletteId, paletteReason: variant.paletteReason,
-      paletteReasonHtml: renderWorkshopMarkdown(variant.paletteReason),
     }),
-    ...(variant.customDirectionDraft ? { customDirectionDraft: variant.customDirectionDraft } : {}),
-    ...(variant.previewChoice ? { previewChoice: variant.previewChoice } : {}) }),
+    ...(variant.customDirectionDraft ? { customDirectionDraft: variant.customDirectionDraft } : {}) }),
 };
 
 /** 每类预设绑定独立的工具、图集与令牌，避免跨技术栈提交审阅。 */
@@ -238,7 +237,7 @@ function styleConfig({ kind, stacks, columns, show, read, submit, ui, tokenDirec
         decision: 'PENDING', token: randomBytes(24).toString('hex'),
       }),
     }),
-    ...(kind === 'game' && { validateSubmission: validateGameSubmission }),
+    validateSubmission: validateRecommendation,
     catalog: new URL(`../../assets/${kind}-style-presets.json`, import.meta.url),
     atlas: new URL(`../../assets/${kind}-style-references.webp`, import.meta.url),
     /** 只有对应技术栈的基础工程能发起本类审阅。 */
@@ -257,7 +256,7 @@ const configs = [
     tokenEnv: 'STAGE4_STYLE_REVIEW_TOKENS_DIR', stageError: '当前工作项不处于游戏基础工程的全局视觉阶段',
   }),
   styleConfig({
-    kind: 'app', stacks: ['flutter', 'expo', 'esp32', 'taro'], columns: 3, show: SHOW_STAGE4_APP_STYLE_REVIEW,
+    kind: 'app', stacks: APP_STYLE_STACKS, columns: 3, show: SHOW_STAGE4_APP_STYLE_REVIEW,
     read: 'read_stage4_app_style_review', submit: 'submit_stage4_app_style_review', ui: STAGE4_APP_STYLE_REVIEW_UI,
     tokenDirectory: 'stage4-app-style-review', tokenEnv: 'STAGE4_APP_STYLE_REVIEW_TOKENS_DIR',
     stageError: '当前工作项不处于非游戏 App 基础工程的全局视觉阶段',
@@ -267,11 +266,11 @@ const configs = [
 /** 注册展示、只读查询和用户提交工具。 */
 export const stage4StyleReviewTools = configs.flatMap(projectReviewTools);
 
-/** 由服务端绑定的卡片区分游戏与应用，恢复结果沿用正常提交的三项选择格式。 */
+/** 服务端按卡片类型恢复本次推荐的确认记录。 */
 export function readStage4Submission(token, uri) {
   const config = configs.find(({ ui }) => ui.resourceUri === uri);
   if (!config) throw new WorkflowError('当前卡片不是阶段 4 风格审阅');
-  return presentSelection(readProjectReviewSubmission(config, token));
+  return readProjectReviewSubmission(config, token);
 }
 
 /** 展示工具返回对应的资源地址，读写工具只返回决定数据。 */
@@ -291,15 +290,7 @@ export function readStage4StyleReviewView(uri) {
 export function callStage4StyleReviewTool(repo, name, args, signal) {
   const config = configs.find(({ show, read, submit }) => [show, read, submit].includes(name));
   if (!config) throw new WorkflowError('未知的阶段 4 风格审阅工具');
-  const result = callProjectReviewTool(config, repo, name, args, signal);
-  return result instanceof Promise ? result.then(presentSelection) : presentSelection(result);
-}
-
-/** 游戏直接传递画法 ID，非游戏应用再拆分已确认的三项选择。 */
-function presentSelection(result) {
-  if (!result.selectedId || !result.presentations) return result;
-  const [selectedId, selectedPresentationId, selectedPaletteId] = result.selectedId.split(':');
-  return { ...result, selectedId, selectedPresentationId, selectedPaletteId };
+  return callProjectReviewTool(config, repo, name, args, signal);
 }
 
 /** 出稿门禁提供方案数据，卡片渲染专用的 HTML 不进入后续制作契约。 */
@@ -318,15 +309,15 @@ export function checkStage4StyleDraft({ repo, workItem, proposalPath }) {
   const review = callStage4StyleReviewTool(repo, config.read, { workItemPath: workItem, proposalPath });
   if (review.decision !== 'APPROVED') {
     throw new WorkflowError(config.kind === 'game' ? '当前画法未获确认，请先打开阶段 4 审阅卡片'
-      : '当前风格、承载方式和配色未获确认，请先打开阶段 4 审阅卡片');
+      : '当前视觉风格与界面策略未获确认，请先打开阶段 4 审阅卡片');
   }
   return { status: 'PASS', changed: false,
     metadata: { style: review.selectedId === 'custom'
       ? { id: 'custom', label: '自定义方向', description: review.selectionDetails.customDirection }
       : selectedPreset([...review.presets, ...(review.onlineStyles ?? [])], review.selectedId),
     ...(config.kind === 'app' && {
-      presentation: selectedPreset(review.presentations, review.selectedPresentationId),
-      palette: selectedPreset(review.palettes, review.selectedPaletteId),
+      presentation: selectedPreset(review.presentations, review.recommendedPresentationId),
+      presentationReason: review.presentationReason,
     }),
     proposalRef: review.reviewRef, decisionRef: review.decisionRef } };
 }

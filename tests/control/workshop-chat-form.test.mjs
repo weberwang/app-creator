@@ -81,25 +81,26 @@ test('技术方案明确展示已保存路线、备注及实际动作，同步�
   assert.throws(() => review('technical-plan', { ...saved, routeDraftVersion: undefined }), /保存/);
 });
 
-test('视觉方向按原卡三项组合提交，生成配色和自定义说明不能跨风格复用', () => {
+test('视觉方向表单只确认一份推荐，不接收换稿或自定义改写', () => {
   const style = { presets: [{ id: 'paper', label: '纸面' }], recommendedId: 'paper',
-    presentations: [{ id: 'feed', label: '信息流' }], recommendedPresentationId: 'feed',
-    palettes: [{ id: 'warm', label: '暖色' }, { id: 'ai-cold', label: '冷色', styleId: 'paper' }], recommendedPaletteId: 'warm' };
-  const { submission } = review('global-style', style, { selectedId: 'paper:feed:ai-cold' });
-  const answer = { confirm: true, selectedId: 'paper', presentationId: 'feed', paletteId: 'ai-cold' };
-  assert.deepEqual(submission(answer), { decision: 'APPROVED', selectedId: 'paper:feed:ai-cold' });
-  const custom = { ...answer, selectedId: 'custom', customDirection: ' 手绘 ' };
-  assert.throws(() => submission(custom), /配色/);
-  assert.throws(() => submission({ ...answer, customDirection: '手绘' }), /自定义/);
-  assert.throws(() => submission({ ...answer, selectedId: 'custom' }), /自定义/);
-  assert.deepEqual(submission({ ...custom, paletteId: 'warm' }),
-    { decision: 'APPROVED', selectedId: 'custom:feed:warm', selectionDetails: { customDirection: '手绘' } });
+    presentations: [{ id: 'feed', label: '信息流' }], recommendedPresentationId: 'feed', presentationReason: '按时间浏览' };
+  const { form, submission } = review('global-style', style);
+  assert.deepEqual(Object.keys(form.requestedSchema.properties), ['confirm']);
+  assert.match(form.message, /纸面.*信息流.*按时间浏览/su);
+  assert.deepEqual(submission({ confirm: true }), { decision: 'APPROVED', selectedId: 'paper' });
+  assert.throws(() => review('global-style', style, { selectedId: 'paper:feed:warm' }), /只能确认/);
+  assert.throws(() => submission({ confirm: true, paletteId: 'warm' }), /字段/);
   assert.ok(review('global-style', { ...style, referenceResearch: { missing: ['理由'] } }).cardRequired);
-  const game = review('global-style', { presets: style.presets, recommendedId: 'custom', customDirectionDraft: '岩画' });
-  assert.throws(() => game.submission({ confirm: true, selectedId: 'paper' }), /画法/);
-  assert.throws(() => game.submission({ confirm: true, selectedId: 'custom', customDirection: '剪纸' }), /画法/);
-  assert.deepEqual(game.submission({ confirm: true, selectedId: 'custom', customDirection: '岩画' }),
-    { decision: 'APPROVED', selectedId: 'custom', selectionDetails: { customDirection: '岩画' } });
+  for (const base of [style, {}]) {
+    const custom = { ...base, presets: [], recommendedId: 'custom', customDirectionDraft: '岩画' };
+    const result = review('global-style', custom);
+    assert.match(result.form.message, /岩画/);
+    assert.throws(() => review('global-style', custom, { selectionDetails: { customDirection: '剪纸' } }), /只能确认/);
+    assert.throws(() => result.submission({ confirm: true, customDirection: '剪纸' }), /字段/);
+    assert.deepEqual(result.submission({ confirm: true }), { decision: 'APPROVED', selectedId: 'custom', selectionDetails: { customDirection: '岩画' } });
+    assert.deepEqual(review('global-style', custom, { intent: 'revise' }).submission({ confirm: true, feedback: '换成剪纸' }),
+      { decision: 'REJECTED', feedback: '换成剪纸' });
+  }
 });
 
 test('批次单选保留暂缓或取消的真实 ID，普通整卡按各阶段限定范围确认', () => {

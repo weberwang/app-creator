@@ -12,7 +12,6 @@
       --line: color-mix(in srgb, CanvasText 18%, Canvas);
       --muted: color-mix(in srgb, CanvasText 68%, Canvas);
       --surface: color-mix(in srgb, CanvasText 5%, Canvas);
-      --selected: color-mix(in srgb, Highlight 12%, Canvas);
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: Canvas; color: CanvasText; }
@@ -23,56 +22,14 @@
     p { overflow-wrap: anywhere; }
     .recommendation { border: 1px solid var(--line); border-radius: 10px; padding: 15px 18px; background: var(--surface); }
     .recommendation > div { margin-top: 4px; }
-    .game-plan { display: grid; gap: 12px; }
-    .style-image.game-style-image { display: block; width: min(220px, 100%); margin-top: 10px; }
+    .style-plan { display: grid; gap: 12px; overflow-wrap: anywhere; }
+    .style-image { display: block; width: min(220px, 100%); margin-top: 10px; aspect-ratio: 1; background-repeat: no-repeat; border-radius: 9px; }
+    #style-description:not(.review-markdown) { white-space: pre-wrap; }
+    #review [hidden] { display: none !important; }
     .research { margin: 16px 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
-    .research summary, .revision summary { cursor: pointer; font-weight: 600; }
+    .research summary { cursor: pointer; font-weight: 600; }
     .research-list { padding-left: 22px; overflow-wrap: anywhere; }
     .research-list li { margin: 8px 0; white-space: pre-wrap; }
-    fieldset { border: 0; padding: 0; margin: 18px 0 0; min-width: 0; }
-    legend { padding: 0; margin-bottom: 12px; font-weight: 700; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
-    .style-option { display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
-    .style-option input { position: absolute; opacity: 0; }
-    .style-frame { display: block; border: 2px solid transparent; border-radius: 9px; overflow: hidden; background: color-mix(in srgb, CanvasText 8%, Canvas); }
-    .style-option input:checked + .style-frame { border-color: Highlight; }
-    .style-option input:focus-visible + .style-frame { outline: 3px solid Highlight; outline-offset: 3px; }
-    .style-image { display: block; width: 100%; aspect-ratio: 1; background-image: var(--style-atlas); background-size: var(--style-atlas-size); background-repeat: no-repeat; }
-    .style-name { display: block; font-weight: 650; margin: 7px 2px 0; }
-    .style-description { display: block; font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
-    .style-option input:disabled ~ .style-name { opacity: .75; }
-    .palette-option { display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
-    .palette-option input { position: absolute; opacity: 0; }
-    .palette-frame { border: 2px solid transparent; border-radius: 9px; overflow: hidden; }
-    .palette-option input:checked + .palette-frame { border-color: Highlight; }
-    .palette-option input:focus-visible + .palette-frame { outline: 3px solid Highlight; outline-offset: 3px; }
-    .palette-preview { display: block; min-height: 112px; padding: 12px; background: var(--background); color: var(--text); }
-    .preview-top { display: flex; align-items: center; justify-content: space-between; font-size: .75rem; font-weight: 700; }
-    .preview-badge { border-inline-start: 4px solid var(--accent); padding-inline-start: 5px; }
-    .preview-content { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 9px; background: var(--surface); border-radius: 7px; font-size: .7rem; }
-    .preview-action { background: var(--primary); color: var(--on-primary); border-radius: 5px; padding: 4px 7px; }
-    .palette-swatches { display: flex; height: 18px; }
-    .palette-swatches span { flex: 1; }
-    .palette-name { font-weight: 650; margin: 7px 2px 0; }
-    .palette-description { font-size: .85rem; color: GrayText; margin: 2px 2px 0; }
-    #style-grid, #palette-grid { margin-top: 8px; }
-    .option-card { min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 8px; }
-    .option-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
-    .option-status { color: GrayText; font-size: .85rem; }
-    #review [hidden] { display: none !important; }
-    .presentation-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
-    .presentation-option { position: relative; display: block; min-width: 0; cursor: pointer; }
-    .presentation-option > input { position: absolute; opacity: 0; }
-    .presentation-card { display: grid; height: 100%; padding: 13px; background: Canvas; border: 1px solid var(--line); border-radius: 10px; }
-    .presentation-option input:checked + .presentation-card { border-color: Highlight; background: var(--selected); }
-    .presentation-option input:focus-visible + .presentation-card { outline: 2px solid Highlight; outline-offset: 3px; }
-    .presentation-option input:disabled + .presentation-card { cursor: default; }
-    .presentation-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
-    .presentation-title strong { font-size: 1rem; }
-    .presentation-badge { color: var(--muted); font-size: .78rem; }
-    .palette-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    .palette-toolbar .palette-count { color: var(--muted); font-size: .84rem; margin-inline-end: auto; }
-    select { font: inherit; color: CanvasText; background: Canvas; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
     .status { color: var(--muted); margin: 0; }
     .notice { min-height: 1.5em; margin: 4px 0 10px; overflow-wrap: anywhere; }
     .notice.error { color: #a5001d; }
@@ -87,14 +44,7 @@
     .final-review { position: sticky; bottom: 0; z-index: 1; background: Canvas; border-top: 1px solid var(--line); padding: 12px 0; }
     .final-review .notice { min-height: 0; margin: 4px 0; }
     #approve { background: Highlight; color: HighlightText; border-color: Highlight; font-weight: 650; }
-    .review-selection { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 6px 0; }
-    .review-selection dt { color: var(--muted); font-size: .78rem; }
-    .review-selection dd { margin: 0; font-size: .88rem; font-weight: 650; overflow-wrap: anywhere; }
-    @media (max-width: 480px) {
-      main { padding: 14px; }
-      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-      .presentation-options { grid-template-columns: minmax(0, 1fr); }
-    }
+    @media (max-width: 480px) { main { padding: 14px; } }
   </style>
 </head>
 <body>
@@ -104,51 +54,24 @@
       <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
       <h1 id="title">全局视觉风格审阅</h1>
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
-      <div id="game-plan" class="game-plan workshop-review-evidence" hidden>
-        <section class="recommendation"><h2>推荐画法</h2><strong id="game-style"></strong><span id="game-style-image" class="style-image game-style-image" role="img"></span><div id="game-style-map" hidden></div><div id="game-style-description"></div><div id="game-style-reason"></div><div id="game-style-references"></div></section>
-        <p>本次只确认画法。随后用同一场景和镜头对比三种配色、光影和氛围组合，选中草图后再确定用色与光影。</p>
-      </div>
-      <div id="group-tabs" aria-label="视觉方案分类"></div>
-      <div id="group-panel" class="workshop-review-evidence">
-      <fieldset id="style-group">
-        <legend id="style-legend">选择视觉风格</legend>
+      <div id="style-plan" class="style-plan workshop-review-evidence">
         <section class="recommendation" aria-labelledby="recommendation-title">
-          <h2 id="recommendation-title">推荐风格</h2>
+          <h2 id="recommendation-title"></h2>
           <strong id="recommended"></strong>
+          <span id="style-image" class="style-image" role="img" hidden></span>
+          <div id="style-map" hidden></div>
+          <div id="style-description"></div>
           <div id="reason"></div>
+          <div id="style-references"></div>
         </section>
-        <div id="style-grid" class="grid"></div>
-        <label><input id="custom-style" type="radio" name="global-style" value="custom"> 自定义方向</label>
-        <div id="custom-direction-group" hidden>
-          <label for="custom-direction">描述自定义方向</label>
-          <textarea id="custom-direction" data-workshop-attachments maxlength="2000" placeholder="描述想要的视觉方向"></textarea>
-        </div>
-      </fieldset>
-      <fieldset id="presentation-group">
-        <legend id="presentation-legend"></legend>
-        <div class="recommendation">
+        <section id="presentation-group" class="recommendation" aria-labelledby="presentation-title" hidden>
+          <h2 id="presentation-title">界面策略</h2>
           <strong id="recommended-presentation"></strong>
+          <div id="presentation-description"></div>
+          <div id="presentation-map"></div>
           <div id="presentation-reason"></div>
-        </div>
-        <div id="presentation-map"></div>
-        <div id="presentation-options" class="presentation-options"></div>
-        <details><summary>查看全部承载说明</summary><dl id="presentation-detail"></dl></details>
-      </fieldset>
-      <fieldset id="palette-group">
-        <legend>选择配色方案</legend>
-        <section class="recommendation" aria-labelledby="palette-recommendation-title">
-          <h2 id="palette-recommendation-title">推荐配色</h2>
-          <strong id="recommended-palette"></strong>
-          <div id="palette-reason"></div>
         </section>
-        <div class="palette-toolbar">
-          <label for="palette-filter">色调</label>
-          <select id="palette-filter"></select>
-          <span id="palette-count" class="palette-count" role="status"></span>
-          <button id="random-palette" type="button">随机配色</button>
-        </div>
-        <div id="palette-grid" class="grid"></div>
-      </fieldset>
+        <p id="next-step"></p>
       </div>
       <details class="research" id="research" aria-labelledby="research-title">
         <summary id="research-title">已有调研与参考</summary>
@@ -157,17 +80,11 @@
         <p id="research-missing" class="status" role="status"></p>
         <div class="actions"><button id="research-online" type="button">联网补充参考</button></div>
       </details>
-      <div id="style-tab-actions"></div>
       <div class="revision" id="revision">
         <label for="feedback">修改意见</label>
         <textarea id="feedback" data-workshop-attachments aria-label="修改说明" maxlength="4000" placeholder="描述需要调整的方向"></textarea>
       </div>
       <footer class="final-review" aria-label="最终审阅">
-        <dl id="review-selection" class="review-selection" aria-label="当前选择">
-          <div><dt id="summary-style-title">风格</dt><dd id="summary-style"></dd></div>
-          <div><dt id="summary-presentation-title">界面</dt><dd id="summary-presentation"></dd></div>
-          <div><dt>配色</dt><dd id="summary-palette"></dd></div>
-        </dl>
         <div class="workshop-review-submit">
           <div class="workshop-review-state" data-workshop-status>
             <p id="status" class="status" role="status"></p>
@@ -178,7 +95,6 @@
       </footer>
     </article>
   </main>
-  <!-- WORKSHOP_REVIEW_TABS -->
   <!-- STAGE4_ART_PROGRESS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
   <!-- STAGE4_STYLE_SOURCE -->
@@ -192,93 +108,41 @@
       && ((view.columns === 4 && view.rows === 3 && view.submitTool === 'submit_stage4_style_review')
         || (view.columns === 3 && view.rows === 3 && view.submitTool === 'submit_stage4_app_style_review'))
       && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(view.atlasDataUrl ?? '');
+    // 两类卡片共用推荐、调研和反馈节点，界面策略仅供 App 展示。
     const elements = {
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), recommended: document.getElementById('recommended'),
-      reason: document.getElementById('reason'), grid: document.getElementById('style-grid'),
+      recommendationTitle: document.getElementById('recommendation-title'), reason: document.getElementById('reason'),
+      styleDescription: document.getElementById('style-description'), styleImage: document.getElementById('style-image'),
+      styleReferences: document.getElementById('style-references'), nextStep: document.getElementById('next-step'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), approve: document.getElementById('approve'),
       revision: document.getElementById('revision'), research: document.getElementById('research'),
-      summaryStyle: document.getElementById('summary-style'), summaryStyleTitle: document.getElementById('summary-style-title'),
-      summaryPresentation: document.getElementById('summary-presentation'), summaryPresentationTitle: document.getElementById('summary-presentation-title'),
-      summaryPalette: document.getElementById('summary-palette'),
-      recommendedPalette: document.getElementById('recommended-palette'), paletteReason: document.getElementById('palette-reason'),
-      paletteGrid: document.getElementById('palette-grid'), randomPalette: document.getElementById('random-palette'),
-      paletteFilter: document.getElementById('palette-filter'), paletteCount: document.getElementById('palette-count'),
-      styleGroup: document.getElementById('style-group'), paletteGroup: document.getElementById('palette-group'),
-      styleLegend: document.getElementById('style-legend'), customStyle: document.getElementById('custom-style'),
-      customGroup: document.getElementById('custom-direction-group'), customDirection: document.getElementById('custom-direction'),
-      presentationGroup: document.getElementById('presentation-group'), presentationLegend: document.getElementById('presentation-legend'),
+      presentationGroup: document.getElementById('presentation-group'),
       recommendedPresentation: document.getElementById('recommended-presentation'),
-      presentationReason: document.getElementById('presentation-reason'), presentationOptions: document.getElementById('presentation-options'),
+      presentationDescription: document.getElementById('presentation-description'),
+      presentationReason: document.getElementById('presentation-reason'),
       researchEntries: document.getElementById('research-entries'), researchEmpty: document.getElementById('research-empty'),
       researchMissing: document.getElementById('research-missing'), researchOnline: document.getElementById('research-online'),
-      reviewSelection: document.getElementById('review-selection'),
-      gamePlan: document.getElementById('game-plan'), gameStyle: document.getElementById('game-style'),
-      gameStyleDescription: document.getElementById('game-style-description'), gameStyleImage: document.getElementById('game-style-image'),
-      gameStyleReferences: document.getElementById('game-style-references'),
-      gameStyleReason: document.getElementById('game-style-reason'),
-      groupTabs: document.getElementById('group-tabs'), groupPanel: document.getElementById('group-panel'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
-    let selectedId = null;
-    let selectedPaletteId = null;
-    let selectedPresentationId = null;
     let busy = false;
     let handoffSent = false;
-    let waitingForPalette = false;
     let waitingForResearch = false;
     let localReviewHost = false;
-    let activeGroup = 'style';
-    let activeEditId = null;
-    const paletteGroups = [['light', '明亮'], ['dark', '深色'], ['vivid', '鲜明'], ['custom', '新增候选']];
-    // 三项信息保持同一顺序，便于对照不同承载方式的操作入口、常驻信息和结果位置。
+    // 界面策略按固定顺序说明操作入口、关键信息和结果反馈。
     const presentationRoles = {
-      'screen-hud': ['在玩法区域直接操作', '进度、资源和状态靠屏幕边缘排列', '玩法反馈出现在场景，结算可用弹窗'],
-      'world-interaction': ['靠近或选中场景物件触发互动', '目标状态贴近场景物件显示', '在互动对象附近提示结果'],
-      'board-table': ['选择、拖放棋子或牌面', '回合、手牌和资源放在棋盘周边', '棋盘高亮与牌面变化显示结果'],
-      'tactical-instruments': ['用快捷操作控制目标和战术指令', '集中对照刻度、目标和设备状态', '在读数、仪表或告警区提示变化'],
-      'menu-driven': ['从菜单、列表或背包做选择', '当前选项与可用条件放在同一界面', '在详情页或确认弹窗显示去向'],
       'task-form-list': ['在表单和列表中录入或筛选', '显示任务状态、必填项和提交条件', '在字段附近或提交后反馈结果'],
       'content-browsing': ['浏览内容列表并打开详情', '用分类和进度指示当前浏览位置', '在详情页反馈保存、收藏或播放状态'],
       'map-navigation': ['在地图上选择地点或调整路线', '地图显示位置，面板补充路线信息', '在地图标记或路线提示中反馈变化'],
       'editing-canvas': ['在画布上选择和编辑对象', '用工具栏和属性面板显示编辑状态', '在对象或画布上即时预览结果'],
       'commerce': ['在商品、订单或结算页完成选择', '集中展示价格、数量和交易状态', '在订单状态或结算结果页反馈'],
+      'session-control': ['设置时长并开始本轮任务', '突出剩余时间和当前状态', '结束后显示实际时长与进度变化'],
       'device-control': ['在控制台执行设备操作', '显示当前参数、连接和设备状态', '在相关控件或告警区提示变化'],
       'conversation': ['在输入区发送文本或执行会话操作', '在会话中显示发送和处理进度', '以消息或输入区反馈结果'],
     };
-    const groupTabs = createWorkshopReviewTabs({ list: document.getElementById('group-tabs'), panel: document.getElementById('group-panel'),
-      onSelect(id) { activeGroup = id; render(); } });
-    const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('style-tab-actions'), callTool: callTabTool, onChange: render });
-
-    /** 按宿主协议保存当前风格或配色的独立操作。 */
-    async function callTabTool(name, args) {
-      const result = await request('tools/call', { name, arguments: args });
-      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '保存失败');
-      return result?.structuredContent;
-    }
-
-    /** 风格切换仅影响该风格适用的候选配色，之前保存的操作仍保留。 */
-    function selectStyle(id) {
-      if (isGame || busy || !snapshot) return;
-      selectedId = id;
-      const options = availablePalettes();
-      if (!options.some((palette) => palette.id === selectedPaletteId)) {
-        selectedPaletteId = options.some((palette) => palette.id === snapshot.recommendedPaletteId)
-          ? snapshot.recommendedPaletteId : options[0]?.id;
-      }
-      renderPalettes();
-      render();
-    }
-
-    /** 配色标签只切换当前预览和配色选择。 */
-    function selectPalette(id) {
-      if (isGame || busy || !snapshot) return;
-      selectedPaletteId = id;
-      render();
-    }
 
     /** 验证方案引用，避免把另一份方案的决定显示为本次结果。 */
     function validRef(ref) {
@@ -312,16 +176,18 @@
       });
     }
 
-    /** 核对全部风格和图集格子，已提交的结果须指向当前方案。 */
+    /** 游戏检查整张图集，App 只检查推荐项的原始坐标，自定义方向不占图集格子。 */
     function validSnapshot(value) {
       if (!value || value.reviewKind !== 'global-style' || typeof value.title !== 'string'
         || typeof value.reason !== 'string' || !value.reason.trim() || !validRef(value.reviewRef)
         || typeof value.projectPath !== 'string' || !value.projectPath.trim()
         || typeof value.workItemPath !== 'string' || !value.workItemPath.trim()
         || !['PENDING', 'APPROVED', 'REJECTED'].includes(value.decision)
-        || (value.decision === 'PENDING' && typeof value.token !== 'string')
+        || (value.decision === 'PENDING' && (typeof value.token !== 'string' || !value.token.trim()))
         || (value.decision !== 'PENDING' && !validRef(value.decisionRef))
-        || !viewValid || !Array.isArray(value.presets) || value.presets.length !== view.columns * view.rows) return false;
+        || !viewValid || !Array.isArray(value.presets)) return false;
+      const custom = value.recommendedId === 'custom';
+      if (value.presets.length !== (isGame ? view.columns * view.rows : custom ? 0 : 1)) return false;
       const ids = new Set();
       const cells = new Set();
       for (const preset of value.presets) {
@@ -334,7 +200,7 @@
         cells.add(`${preset.column},${preset.row}`);
       }
       const onlineStyles = value.onlineStyles ?? [];
-      if (!Array.isArray(onlineStyles) || (view.columns !== 4 && onlineStyles.length)) return false;
+      if (!Array.isArray(onlineStyles) || (!isGame && onlineStyles.length)) return false;
       for (const style of onlineStyles) {
         if (!style || !/^online-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(style.id ?? '') || style.id.length > 64
           || ids.has(style.id) || typeof style.label !== 'string' || !style.label.trim() || style.label.length > 40
@@ -347,61 +213,41 @@
       }
       ids.add('custom');
       if (ids.size !== value.presets.length + onlineStyles.length + 1 || cells.size !== value.presets.length || !ids.has(value.recommendedId)
-        || (value.customDirectionDraft !== undefined && (typeof value.customDirectionDraft !== 'string' || value.customDirectionDraft.length > 2000))) return false;
+        || (custom && (typeof value.customDirectionDraft !== 'string' || !value.customDirectionDraft.trim()
+          || value.customDirectionDraft.length > 2000))) return false;
       const research = value.referenceResearch;
       if (!research || !Array.isArray(research.entries) || !Array.isArray(research.missing)
         || research.entries.some((item) => typeof item?.label !== 'string' || !item.label.trim()
           || typeof item.summary !== 'string' || !item.summary.trim()
           || (item.source !== undefined && typeof item.source !== 'string'))
         || research.missing.some((item) => typeof item !== 'string' || !item.trim())) return false;
-      // 游戏仅确认画法，非游戏继续校验承载方式及配色。
-      if (isGame) return value.decision !== 'APPROVED' || (ids.has(value.selectedId)
-        && (value.selectedId !== 'custom' || (typeof value.selectionDetails?.customDirection === 'string'
-          && Boolean(value.selectionDetails.customDirection.trim()) && value.selectionDetails.customDirection.length <= 2000)));
-      if (!Array.isArray(value.palettes) || !value.palettes.length
-        || typeof value.paletteReason !== 'string' || !value.paletteReason.trim()) return false;
-      if (value.presentationLabel !== (view.columns === 4 ? '玩法界面' : '核心任务承载方式')
-        || typeof value.presentationReason !== 'string' || !value.presentationReason.trim()
-        || !Array.isArray(value.presentations) || !value.presentations.length) return false;
-      const presentationIds = new Set();
-      for (const item of value.presentations) {
-        if (!item || typeof item.id !== 'string' || !item.id.trim() || item.id.includes(':')
-          || typeof item.label !== 'string' || !item.label.trim()
-          || typeof item.description !== 'string' || !item.description.trim()) return false;
-        presentationIds.add(item.id);
-      }
-      if (presentationIds.size !== value.presentations.length || !presentationIds.has(value.recommendedPresentationId)) return false;
-      const paletteIds = new Set();
-      for (const palette of value.palettes) {
-        if (!palette || typeof palette.id !== 'string' || !palette.id.trim() || palette.id.includes(':')
-          || typeof palette.label !== 'string' || !palette.label.trim()
-          || typeof palette.description !== 'string' || !palette.description.trim()
-          || (palette.styleId !== undefined && !ids.has(palette.styleId))
-          || !palette.colors || !['background', 'surface', 'text', 'primary', 'onPrimary', 'accent']
-            .every((key) => /^#[0-9a-fA-F]{6}$/.test(palette.colors[key] ?? ''))) return false;
-        paletteIds.add(palette.id);
-      }
-      const available = (styleId, paletteId) => value.palettes.some((palette) => palette.id === paletteId
-        && (!palette.styleId || palette.styleId === styleId));
-      if (paletteIds.size !== value.palettes.length || !available(value.recommendedId, value.recommendedPaletteId)) return false;
-      if (value.previewChoice && (!ids.has(value.previewChoice.styleId)
-        || !available(value.previewChoice.styleId, value.previewChoice.paletteId)
-        || (value.previewChoice.presentationId && !presentationIds.has(value.previewChoice.presentationId)))) return false;
-      return value.decision !== 'APPROVED' || (ids.has(value.selectedId) && available(value.selectedId, value.selectedPaletteId)
-        && presentationIds.has(value.selectedPresentationId)
-        && (value.selectedId !== 'custom' || (typeof value.selectionDetails?.customDirection === 'string'
-          && Boolean(value.selectionDetails.customDirection.trim()) && value.selectionDetails.customDirection.length <= 2000)));
+      // 已确认卡片和提交回执必须绑定同一推荐，避免把未展示的方向交给下一阶段。
+      if (value.decision === 'APPROVED' && (value.selectedId !== value.recommendedId
+        || (custom && value.selectionDetails?.customDirection !== value.customDirectionDraft))) return false;
+      if (isGame) return true;
+      if (!Array.isArray(value.presentations) || value.presentations.length !== 1
+        || typeof value.presentationReason !== 'string' || !value.presentationReason.trim()) return false;
+      const [item] = value.presentations;
+      return typeof item?.id === 'string' && Boolean(item.id.trim()) && !item.id.includes(':') && item.id === value.recommendedPresentationId
+        && typeof item.label === 'string' && Boolean(item.label.trim())
+        && typeof item.description === 'string' && Boolean(item.description.trim());
     }
 
-    /** 游戏首卡展示当前推荐画法和依据。 */
-    function renderGamePlan() {
-      const style = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])].find((item) => item.id === selectedId);
-      // 旧版已确认的选择可能和原推荐不同，不显示对应不上的推荐理由。
-      elements.gameStyleReason.hidden = selectedId !== snapshot.recommendedId;
-      elements.gameStyle.textContent = style?.label || '自定义方向';
-      renderWorkshopReviewMarkdown(elements.gameStyleDescription, style?.descriptionHtml, style?.description || elements.customDirection.value);
-      renderWorkshopReviewMarkdown(elements.gameStyleReason, snapshot.reasonHtml, snapshot.reason);
-      elements.gameStyleReferences.replaceChildren(...(style?.references ?? []).map((reference) => {
+    /** 推荐项和依据只在加载方案时渲染，输入意见不改变当前审阅内容。 */
+    function renderStylePlan() {
+      const { recommendedId, customDirectionDraft } = snapshot;
+      const online = snapshot.onlineStyles?.find((item) => item.id === recommendedId);
+      const style = online ?? snapshot.presets.find((item) => item.id === recommendedId);
+      const references = online?.references ?? [];
+      const description = style?.description ?? customDirectionDraft;
+      elements.recommendationTitle.textContent = isGame ? '推荐画法' : '推荐视觉风格';
+      elements.recommended.textContent = style?.label || '自定义方向';
+      elements.nextStep.textContent = isGame
+        ? '本次只确认画法。随后用同一场景和镜头对比三种配色、光影和氛围组合，选中草图后再确定用色与光影。'
+        : '确认视觉方向后，将围绕同一核心任务，用三张完整页面草图探索不同的配色、光影和氛围。';
+      renderWorkshopReviewMarkdown(elements.styleDescription, style?.descriptionHtml, description);
+      renderWorkshopReviewMarkdown(elements.reason, snapshot.reasonHtml, snapshot.reason);
+      elements.styleReferences.replaceChildren(...references.map((reference) => {
         const item = document.createElement('p');
         const link = document.createElement('a');
         link.href = reference.url;
@@ -424,331 +270,69 @@
         item.append(link, purpose);
         return item;
       }));
-      const map = document.getElementById('game-style-map');
-      elements.gameStyleImage.hidden = !Number.isInteger(style?.column);
-      map.hidden = !elements.gameStyleImage.hidden;
-      // 自定义或联网画法没有图集坐标，只展示方案的真实特征与参考用途。
+      const map = document.getElementById('style-map');
+      elements.styleImage.hidden = Boolean(online) || !style;
+      map.hidden = !elements.styleImage.hidden;
+      // 自定义或联网风格没有图集坐标，只展示方案的真实特征与参考用途。
       if (!map.hidden) window.workshopReviewVisual?.render(map, {
-        title: elements.gameStyle.textContent, text: style?.description || elements.customDirection.value,
-        items: [{ title: '画法特征', description: style?.description || elements.customDirection.value },
-          ...(!elements.gameStyleReason.hidden ? [{ title: '推荐依据', description: snapshot.reason }] : []),
-          ...(style?.references ?? []).map(({ label, purpose }) => ({ title: label, description: purpose }))],
+        title: elements.recommended.textContent, text: description,
+        items: [{ title: isGame ? '画法特征' : '风格特征', description },
+          { title: '推荐依据', description: snapshot.reason },
+          ...references.map(({ label, purpose }) => ({ title: label, description: purpose }))],
       });
-      elements.gameStyleImage.setAttribute('aria-label', elements.gameStyle.textContent + '参考图');
-      window.workshopReviewVisual?.compact(elements.gameStyleDescription, '画法说明', { force: !map.hidden });
-      window.workshopReviewVisual?.compact(elements.gameStyleReason, '推荐依据');
-      window.workshopReviewVisual?.compact(elements.gameStyleReferences, '参考来源');
-      if (!elements.gameStyleImage.hidden) {
-        elements.gameStyleImage.style.backgroundImage = `url("${view.atlasDataUrl}")`;
-        elements.gameStyleImage.style.backgroundSize = `${view.columns * 100}% ${view.rows * 100}%`;
-        elements.gameStyleImage.style.backgroundPosition = `${style.column * 100 / (view.columns - 1)}% ${style.row * 100 / (view.rows - 1)}%`;
+      elements.styleImage.setAttribute('aria-label', elements.recommended.textContent + '参考图');
+      if (style) window.workshopReviewVisual?.compact(elements.styleDescription, isGame ? '画法说明' : '风格说明', { force: !map.hidden });
+      window.workshopReviewVisual?.compact(elements.reason, '推荐依据');
+      window.workshopReviewVisual?.compact(elements.styleReferences, '参考来源');
+      if (!elements.styleImage.hidden) {
+        elements.styleImage.style.backgroundImage = `url("${view.atlasDataUrl}")`;
+        elements.styleImage.style.backgroundSize = `${view.columns * 100}% ${view.rows * 100}%`;
+        elements.styleImage.style.backgroundPosition = `${style.column * 100 / (view.columns - 1)}% ${style.row * 100 / (view.rows - 1)}%`;
       }
     }
 
-    /** 渲染已选状态，用户提交后锁定输入并开放主动交接。 */
+    /** App 只解释推荐的界面策略，图解补充操作位置与反馈方式。 */
+    function renderPresentation() {
+      const [current] = snapshot.presentations;
+      elements.recommendedPresentation.textContent = current.label;
+      renderWorkshopReviewMarkdown(elements.presentationDescription, current.descriptionHtml, current.description);
+      renderWorkshopReviewMarkdown(elements.presentationReason, snapshot.presentationReasonHtml, snapshot.presentationReason);
+      window.workshopReviewVisual?.compact(elements.presentationReason, '界面策略依据');
+      const roles = Object.hasOwn(presentationRoles, current.id) ? presentationRoles[current.id] : null;
+      window.workshopReviewVisual?.render(document.getElementById('presentation-map'), {
+        title: current.label, text: current.description, showTitle: false,
+        items: roles?.map((description, index) => ({ title: ['操作入口', '关键信息', '结果反馈'][index], description })),
+      });
+    }
+
+    /** 修改意见与附件均表示退回，不能和确认推荐同时提交。 */
+    function hasFeedback() {
+      return Boolean(elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
+    }
+
+    /** 提交后锁定输入，同一按钮只重试交接，避免重复提交。 */
     function render() {
       if (!snapshot) return;
       const complete = snapshot.decision !== 'PENDING';
+      const feedback = hasFeedback();
+      const researchMissing = snapshot.referenceResearch.missing.length > 0;
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
-      elements.recommended.textContent = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])]
-        .find((preset) => preset.id === snapshot.recommendedId)?.label || '自定义方向';
-      if (!isGame) {
-        elements.recommendedPalette.textContent = snapshot.palettes.find((palette) => palette.id === snapshot.recommendedPaletteId).label;
-      }
-      elements.status.textContent = snapshot.decision === 'APPROVED' ? (isGame ? '画法已确认。' : '视觉方向、承载方式和配色已确认。')
-        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : isGame ? '请审阅画法，随后比较配色、光影与氛围。' : '请选择视觉方向、承载方式和配色并确认。';
-      const editableIds = new Set((snapshot.palettes ?? []).filter((palette) => !isGame && isEditablePalette(palette)).map(({ id }) => `palette:${id}`));
-      const active = (snapshot.palettes ?? []).find(({ id }) => `palette:${id}` === activeEditId && editableIds.has(activeEditId));
-      const tabReview = snapshot.tabReview && {
-        ...snapshot.tabReview,
-        edits: (snapshot.tabReview.edits || []).filter(({ id }) => editableIds.has(id)),
-      };
-      tabEdits.render(tabReview, active && { ...active, id: activeEditId }, busy || complete);
-      const styleLabel = view.columns === 4 ? '画法' : '视觉风格';
-      elements.researchOnline.textContent = '联网补充参考';
-      elements.randomPalette.textContent = '随机配色';
-      elements.styleLegend.textContent = `选择${styleLabel}`;
-      if (!isGame) {
-        elements.presentationLegend.textContent = `选择${snapshot.presentationLabel}`;
-        elements.recommendedPresentation.textContent = `推荐：${snapshot.presentations.find((item) => item.id === snapshot.recommendedPresentationId).label}`;
-        groupTabs.render([{ id: 'style', label: styleLabel }, { id: 'presentation', label: snapshot.presentationLabel }, { id: 'palette', label: '配色方案' }], activeGroup);
-      }
-      elements.styleGroup.hidden = activeGroup !== 'style';
-      elements.presentationGroup.hidden = activeGroup !== 'presentation';
-      elements.paletteGroup.hidden = activeGroup !== 'palette';
-      const hasSavedEdits = Boolean((!isGame && tabEdits.feedback()) || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
-      const customMissing = selectedId === 'custom' && !elements.customDirection.value.trim();
-      const researchMissing = snapshot.referenceResearch.missing.length > 0;
-      const waiting = waitingForPalette || waitingForResearch;
-      elements.summaryStyleTitle.textContent = styleLabel;
-      elements.summaryStyle.textContent = [...snapshot.presets, ...(snapshot.onlineStyles ?? [])].find(({ id }) => id === selectedId)?.label
-        || (selectedId === 'custom' ? '自定义方向' : '待选择');
-      if (!isGame) {
-        elements.summaryPresentationTitle.textContent = snapshot.presentationLabel;
-        elements.summaryPresentation.textContent = snapshot.presentations.find(({ id }) => id === selectedPresentationId)?.label || '待选择';
-        elements.summaryPalette.textContent = snapshot.palettes.find(({ id }) => id === selectedPaletteId)?.label || '待选择';
-      }
-      elements.gamePlan.hidden = !isGame;
-      renderStage4ArtProgress(document.getElementById('stage4-art-progress'), isGame ? 'style' : null, snapshot.decision);
-      elements.reviewSelection.hidden = isGame;
-      elements.groupTabs.hidden = elements.groupPanel.hidden = isGame;
-      elements.approve.textContent = complete ? '重试通知' : '确认审阅';
-      if (snapshot.decision === 'PENDING') {
-        if (waiting) elements.status.textContent = '等待更新后的审阅卡片。';
-        else if (hasSavedEdits) elements.status.textContent = isGame ? '修改意见将交由 Codex 处理。' : '确认后提交修改意见。';
-        else if (researchMissing) elements.status.textContent = '补齐调研资料后可最终确认。';
-        else if (customMissing) elements.status.textContent = '填写自定义方向后可最终确认。';
-      }
+      renderStage4ArtProgress(document.getElementById('stage4-art-progress'), 'style', snapshot.decision, undefined, !isGame);
+      elements.status.textContent = snapshot.decision === 'APPROVED' ? (isGame ? '画法已确认。' : '视觉方向已确认。接下来比较三张完整页面草图。')
+        : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。'
+        : waitingForResearch ? '等待更新后的审阅卡片。'
+        : feedback ? '修改意见将交由 Codex 处理。'
+        : researchMissing ? '补齐调研资料后可最终确认。'
+        : isGame ? '请审阅画法，随后比较配色、光影与氛围。' : '请审阅推荐视觉风格和界面策略。';
       elements.revision.hidden = complete && !snapshot.feedback;
-      elements.feedback.disabled = busy || complete;
-      // 已保存决定时同一按钮只重试交接，避免重复提交。
+      elements.feedback.disabled = busy || complete || waitingForResearch;
+      elements.approve.textContent = complete ? '重试通知' : isGame ? '确认审阅' : feedback ? '提交修改意见' : '确认视觉方向';
       elements.approve.hidden = complete && handoffSent;
-      elements.approve.disabled = busy || (complete ? handoffSent : waiting || tabEdits.pending()
-        || (!hasSavedEdits && (!selectedId || (!isGame && (!selectedPresentationId || !selectedPaletteId)) || customMissing || researchMissing)));
-      elements.randomPalette.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits || customMissing;
-      elements.researchOnline.disabled = busy || complete || waitingForPalette || waitingForResearch || tabEdits.pending() || hasSavedEdits;
-      elements.customStyle.disabled = busy || complete;
-      elements.customStyle.checked = selectedId === 'custom';
-      elements.customGroup.hidden = selectedId !== 'custom';
-      elements.customDirection.disabled = busy || complete;
-      for (const label of elements.presentationOptions.children) {
-        const input = label.firstChild;
-        input.disabled = busy || complete;
-        input.checked = input.value === selectedPresentationId;
-      }
-      for (const card of elements.grid.children) {
-        const input = card.firstChild.firstChild;
-        input.disabled = busy || complete;
-        input.checked = input.value === selectedId;
-      }
-      for (const card of elements.paletteGrid.children) {
-        const input = card.firstChild.firstChild;
-        input.disabled = busy || complete;
-        input.checked = input.value === selectedPaletteId;
-        if (card.children[2]) updateOptionActions(card, `palette:${input.value}`, busy || complete);
-      }
+      elements.approve.disabled = busy || (complete ? handoffSent : waitingForResearch || (!feedback && researchMissing));
+      elements.researchOnline.disabled = busy || complete || waitingForResearch || feedback;
       if (complete) elements.feedback.value = snapshot.feedback || '';
-    }
-
-    /** 每项从同一图集中读取固定网格区域，文本作为普通文本呈现。 */
-    function createStyleOption(preset) {
-      const label = document.createElement('label');
-      label.className = 'style-option';
-      const input = document.createElement('input');
-      input.type = 'radio';
-      input.name = 'global-style';
-      input.value = preset.id;
-      input.addEventListener('change', () => selectStyle(preset.id));
-      const frame = document.createElement('span');
-      frame.className = 'style-frame';
-      const picture = document.createElement('span');
-      picture.className = 'style-image';
-      picture.setAttribute('aria-hidden', 'true');
-      picture.style.backgroundPosition = `${preset.column * 100 / (view.columns - 1)}% ${preset.row * 100 / (view.rows - 1)}%`;
-      frame.append(picture);
-      const name = document.createElement('span');
-      name.className = 'style-name';
-      name.textContent = preset.label;
-      const description = document.createElement('div');
-      description.className = 'style-description';
-      renderWorkshopReviewMarkdown(description, preset.descriptionHtml, preset.description);
-      label.append(input, frame, name);
-      return createOptionCard(label, description);
-    }
-
-    /** 仅展示通用预设以及属于当前风格的 AI 候选。 */
-    function availablePalettes() {
-      return snapshot.palettes.filter((palette) => !palette.styleId || palette.styleId === selectedId);
-    }
-
-    /** 只有绑定画法的新增配色候选可以编辑，内置预设只提供选择。 */
-    function isEditablePalette(palette) {
-      return typeof palette.styleId === 'string' && palette.id.startsWith('ai-');
-    }
-
-    /** 在固定示例上展示颜色职责，避免把色块误认为实际设计稿。 */
-    function createPaletteOption(palette) {
-      const label = document.createElement('label');
-      label.className = 'palette-option';
-      const input = document.createElement('input');
-      input.type = 'radio';
-      input.name = 'global-palette';
-      input.value = palette.id;
-      input.addEventListener('change', () => selectPalette(palette.id));
-      const frame = document.createElement('span');
-      frame.className = 'palette-frame';
-      const preview = document.createElement('span');
-      preview.className = 'palette-preview';
-      preview.setAttribute('aria-hidden', 'true');
-      for (const key of ['background', 'surface', 'text', 'primary', 'onPrimary', 'accent']) {
-        const name = key === 'onPrimary' ? 'on-primary' : key;
-        preview.style.setProperty(`--${name}`, palette.colors[key]);
-      }
-      const top = document.createElement('span');
-      top.className = 'preview-top';
-      const title = document.createElement('span');
-      title.textContent = view.columns === 4 ? '场景' : '今日活动';
-      const badge = document.createElement('span');
-      badge.className = 'preview-badge';
-      badge.textContent = view.columns === 4 ? '提示' : '今日';
-      top.append(title, badge);
-      const content = document.createElement('span');
-      content.className = 'preview-content';
-      const description = document.createElement('span');
-      description.textContent = view.columns === 4 ? '主要操作' : '城市活动';
-      const action = document.createElement('span');
-      action.className = 'preview-action';
-      action.textContent = view.columns === 4 ? '出发' : '查看';
-      content.append(description, action);
-      preview.append(top, content);
-      const swatches = document.createElement('span');
-      swatches.className = 'palette-swatches';
-      swatches.setAttribute('aria-hidden', 'true');
-      for (const key of ['background', 'surface', 'text', 'primary', 'accent']) {
-        const swatch = document.createElement('span');
-        swatch.style.backgroundColor = palette.colors[key];
-        swatches.append(swatch);
-      }
-      frame.append(preview, swatches);
-      const name = document.createElement('span');
-      name.className = 'palette-name';
-      name.textContent = palette.label;
-      const detail = document.createElement('div');
-      detail.className = 'palette-description';
-      renderWorkshopReviewMarkdown(detail, palette.descriptionHtml, palette.description);
-      label.append(input, frame, name);
-      return createOptionCard(label, detail, isEditablePalette(palette) ? `palette:${palette.id}` : null);
-    }
-
-    /** 网格项的修改保存为审阅意见，选择和修改互不影响。 */
-    function createOptionCard(label, detail, id) {
-      const card = document.createElement('div');
-      card.className = 'option-card';
-      // 说明折叠控件置于单选标签外，点击展开不会改变选择。
-      window.workshopReviewVisual?.compact(detail, '查看说明');
-      card.append(label, detail);
-      if (!id) return card;
-      const actions = document.createElement('div');
-      actions.className = 'option-actions';
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.textContent = '编辑';
-      edit.addEventListener('click', () => {
-        activeEditId = id;
-        render();
-        tabEdits.edit(id);
-      });
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.textContent = '删除';
-      remove.addEventListener('click', () => { void tabEdits.saveChange(id, 'delete'); });
-      const undo = document.createElement('button');
-      undo.type = 'button';
-      undo.textContent = '撤销';
-      undo.addEventListener('click', () => { void tabEdits.saveChange(id, 'clear'); });
-      const status = document.createElement('span');
-      status.className = 'option-status';
-      actions.append(edit, remove, undo, status);
-      card.append(actions);
-      return card;
-    }
-
-    /** 每个候选独立显示其保存状态，最终决定仍由整卡提交。 */
-    function updateOptionActions(card, id, disabled) {
-      const [edit, remove, undo, status] = card.children[2].children;
-      const saved = tabEdits.status(id);
-      edit.disabled = remove.disabled = disabled || !snapshot.tabReview || tabEdits.pending();
-      undo.disabled = disabled || !snapshot.tabReview || tabEdits.pending();
-      undo.hidden = !saved || saved === '未保存';
-      status.textContent = saved || '';
-    }
-
-    /** 内置配色按色调筛选，新增候选单独汇总，筛选时保留当前选择。 */
-    function paletteGroup(palette) {
-      return palette.styleId ? 'custom' : palette.groupId;
-    }
-
-    /** 筛选只更改可见项，当前方案摘要仍显示已选择的配色。 */
-    function filterPalettes() {
-      const group = elements.paletteFilter.value;
-      let visible = 0;
-      for (const card of elements.paletteGrid.children) {
-        card.hidden = group !== 'all' && group !== card.dataset.paletteGroup;
-        if (!card.hidden) visible += 1;
-      }
-      elements.paletteCount.textContent = `${visible} 套配色`;
-    }
-
-    /** 风格变更后重建对应配色，并保留仍有结果的筛选。 */
-    function renderPalettes() {
-      const palettes = availablePalettes();
-      // 游戏新候选排在通用预设前，组内顺序仍沿用方案中的顺序。
-      if (view.columns === 4) palettes.sort((first, second) => Number(Boolean(second.styleId)) - Number(Boolean(first.styleId)));
-      const filters = [['all', '全部'], ...paletteGroups.filter(([id]) => palettes.some((palette) => paletteGroup(palette) === id))];
-      const previous = elements.paletteFilter.value;
-      elements.paletteFilter.replaceChildren(...filters.map(([id, label]) => {
-        const option = document.createElement('option');
-        option.value = id;
-        option.textContent = label;
-        return option;
-      }));
-      elements.paletteFilter.value = filters.some(([id]) => id === previous) ? previous : 'all';
-      elements.paletteGrid.replaceChildren(...palettes.map((palette) => {
-        const card = createPaletteOption(palette);
-        card.dataset.paletteGroup = paletteGroup(palette) || '';
-        return card;
-      }));
-      filterPalettes();
-    }
-
-    /** 图解随当前选择切换，未知类型只展示方案原文中实际定义的职责。 */
-    function renderPresentationMap() {
-      const current = snapshot.presentations.find((item) => item.id === selectedPresentationId);
-      if (!current) return;
-      const roles = Object.hasOwn(presentationRoles, current.id) ? presentationRoles[current.id] : null;
-      window.workshopReviewVisual?.render(document.getElementById('presentation-map'), {
-        title: current.label, text: current.description,
-        items: roles?.map((description, index) => ({ title: ['操作入口', '关键信息', '结果反馈'][index], description })) ?? [{ title: snapshot.presentationLabel, description: current.description }],
-      });
-    }
-
-    /** 承载方式使用独立单选组，切换时保留画法和配色。 */
-    function createPresentationOption(item) {
-      const label = document.createElement('label');
-      label.className = 'presentation-option';
-      const input = document.createElement('input');
-      input.type = 'radio';
-      input.name = 'presentation';
-      input.value = item.id;
-      input.addEventListener('change', () => {
-        if (isGame || busy || snapshot?.decision !== 'PENDING') return;
-        selectedPresentationId = item.id;
-        renderPresentationMap();
-        render();
-      });
-      const card = document.createElement('span');
-      card.className = 'presentation-card';
-      const title = document.createElement('span');
-      title.className = 'presentation-title';
-      const name = document.createElement('strong');
-      name.textContent = item.label;
-      title.append(name);
-      if (item.id === snapshot.recommendedPresentationId) {
-        const badge = document.createElement('span');
-        badge.className = 'presentation-badge';
-        badge.textContent = '项目推荐';
-        title.append(badge);
-      }
-      // 已确认的单选组不可切换，仍需能够查看所有候选的原文。
-      const term = document.createElement('dt'), detail = document.createElement('dd');
-      term.textContent = item.label;
-      renderWorkshopReviewMarkdown(detail, item.descriptionHtml, item.description);
-      document.getElementById('presentation-detail').append(term, detail);
-      card.append(title);
-      label.append(input, card);
-      return label;
     }
 
     /** 只展示调研结论及其标签，原始来源随方案在后台核对。 */
@@ -774,7 +358,7 @@
     }
 
     const styleSource = createStage4StyleSource(request);
-    /** 绑定首份合法快照，展示推荐及全部预设。 */
+    /** 绑定首份合法快照，只展示本次推荐和调研依据。 */
     function openResult(result) {
       if (snapshot) return;
       const next = result?.structuredContent;
@@ -785,49 +369,32 @@
       }
       styleSource.hide(); snapshot = next;
       window.workshopCardClient?.open(next, rawRequest);
-      // 待审游戏方案由推荐字段固定，避免预览状态改变用户确认的内容。
-      const approved = next.decision === 'APPROVED';
-      selectedId = (approved && next.selectedId) || (!isGame && next.previewChoice?.styleId) || next.recommendedId;
-      selectedPaletteId = (approved && next.selectedPaletteId) || (!isGame && next.previewChoice?.paletteId) || next.recommendedPaletteId;
-      selectedPresentationId = (approved && next.selectedPresentationId) || (!isGame && next.previewChoice?.presentationId) || next.recommendedPresentationId;
-      elements.customDirection.value = next.selectionDetails?.customDirection || next.customDirectionDraft || '';
-      // 整个网格共享一份图集字节，按预设所属行列设置裁取尺寸。
-      elements.grid.style.setProperty('--style-atlas', `url("${view.atlasDataUrl}")`);
-      elements.grid.style.setProperty('--style-atlas-size', `${view.columns * 100}% ${view.rows * 100}%`);
-      elements.grid.replaceChildren(...(isGame ? [] : next.presets.map(createStyleOption)));
-      elements.presentationOptions.replaceChildren(...(isGame ? [] : next.presentations.map(createPresentationOption)));
+      waitingForResearch = false;
+      handoffSent = false;
+      elements.notice.textContent = '';
       renderResearch(next.referenceResearch);
-      // 静态说明只在新快照到达时更新，输入修改意见不会收起正在阅读的内容。
-      renderWorkshopReviewMarkdown(elements.reason, next.reasonHtml, next.reason);
-      if (isGame) renderGamePlan();
-      else {
-        renderWorkshopReviewMarkdown(elements.paletteReason, next.paletteReasonHtml, next.paletteReason);
-        renderWorkshopReviewMarkdown(elements.presentationReason, next.presentationReasonHtml, next.presentationReason);
-        for (const node of [elements.reason, elements.paletteReason, elements.presentationReason]) window.workshopReviewVisual?.compact(node, '推荐依据');
-        renderPresentationMap();
-        renderPalettes();
-      }
+      renderStylePlan();
+      elements.presentationGroup.hidden = isGame;
+      if (!isGame) renderPresentation();
       render();
     }
 
-    /** 接收决定时复核令牌、方案、推荐、理由和完整预设列表。 */
+    /** 仅确认已展示的推荐原文，退回时只提交用户的修改意见。 */
     async function submit(decision) {
-      if (!snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING' || tabEdits.pending()) return;
-      const savedFeedback = isGame ? '' : tabEdits.feedback();
-      const feedback = [elements.feedback.value.trim(), savedFeedback, window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
-      if (decision === 'APPROVED' && (feedback || snapshot.referenceResearch.missing.length
-        || !selectedId || (!isGame && (!selectedPresentationId || !selectedPaletteId))
-        || (selectedId === 'custom' && !elements.customDirection.value.trim()))) return;
+      if (!snapshot || busy || waitingForResearch || snapshot.decision !== 'PENDING') return;
+      const feedback = [elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
+      if (decision === 'APPROVED' && (feedback || snapshot.referenceResearch.missing.length)) return;
       if (decision === 'REJECTED' && !feedback) return;
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
       render();
       try {
+        const selectedId = snapshot.recommendedId;
         const submission = { name: view.submitTool,
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
-            ...(decision === 'APPROVED' ? { selectedId: isGame ? selectedId : `${selectedId}:${selectedPresentationId}:${selectedPaletteId}`,
-              ...(selectedId === 'custom' ? { selectionDetails: { customDirection: elements.customDirection.value.trim() } } : {}) } : {}) },
+            ...(decision === 'APPROVED' ? { selectedId,
+              ...(selectedId === 'custom' ? { selectionDetails: { customDirection: snapshot.customDirectionDraft } } : {}) } : {}) },
         };
         const result = snapshot.reconnectKey ? await window.workshopCardClient.submitProjectReview(rawRequest, snapshot, submission)
           : await rawRequest('tools/call', submission);
@@ -838,22 +405,18 @@
           && next.reviewRef.path === snapshot.reviewRef.path && next.reviewRef.sha256 === snapshot.reviewRef.sha256
           && next.recommendedId === snapshot.recommendedId && next.reason === snapshot.reason
           && next.projectPath === snapshot.projectPath && next.workItemPath === snapshot.workItemPath
-          && next.recommendedPaletteId === snapshot.recommendedPaletteId && next.paletteReason === snapshot.paletteReason
+          && next.customDirectionDraft === snapshot.customDirectionDraft
           && JSON.stringify(next.presets) === JSON.stringify(snapshot.presets)
           && JSON.stringify(next.onlineStyles ?? []) === JSON.stringify(snapshot.onlineStyles ?? [])
-          && JSON.stringify(next.palettes) === JSON.stringify(snapshot.palettes)
           && JSON.stringify(next.presentations) === JSON.stringify(snapshot.presentations)
           && JSON.stringify(next.referenceResearch) === JSON.stringify(snapshot.referenceResearch)
-          && next.presentationLabel === snapshot.presentationLabel && next.presentationReason === snapshot.presentationReason
-          && next.recommendedPresentationId === snapshot.recommendedPresentationId
-          && (decision !== 'APPROVED' || (next.selectedId === selectedId
-            && (isGame || (next.selectedPaletteId === selectedPaletteId && next.selectedPresentationId === selectedPresentationId))
-            && (selectedId !== 'custom' || next.selectionDetails?.customDirection === elements.customDirection.value.trim())));
+          && next.presentationReason === snapshot.presentationReason
+          && next.recommendedPresentationId === snapshot.recommendedPresentationId;
         if (!matches) throw new Error('服务返回的审阅结果与当前方案不一致。');
-        // 仅把本轮相同风格、承载方式、配色和修改意见的回执交给发送组件。
+        // 仅把本轮相同推荐和修改意见的回执交给发送组件。
         window.workshopCardClient?.open(next, rawRequest);
         snapshot = next;
-        elements.notice.textContent = decision === 'APPROVED' ? (isGame ? '已保存画法确认。' : '已保存视觉方向、承载方式和配色确认。') : '已保存修改意见。';
+        elements.notice.textContent = decision === 'APPROVED' ? (isGame ? '已保存画法确认。' : '已保存视觉方向。接下来比较三张完整页面草图。') : '已保存修改意见。';
       } catch (error) {
         elements.notice.textContent = error.message;
         elements.notice.classList.toggle('error', true);
@@ -864,38 +427,9 @@
       if (snapshot.decision !== 'PENDING') await handoff();
     }
 
-    /** 用户主动请求当前 Codex 基于当前选择追加一个候选，并重新打开审阅卡片。 */
-    async function requestRandomPalette() {
-      if (isGame || !snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING'
-        || (selectedId === 'custom' && !elements.customDirection.value.trim())) return;
-      busy = true;
-      elements.notice.textContent = '';
-      elements.notice.classList.toggle('error', false);
-      render();
-      try {
-        if (!window.workshopCardClient) throw new Error('工坊交接组件不可用，请刷新后重试。');
-        const context = { projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
-          proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
-          styleId: selectedId, ...(!isGame ? { presentationId: selectedPresentationId, paletteId: selectedPaletteId } : {}),
-          ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
-        const text = `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_app_workshop（review 为 stage4_app_style_review） 在当前对话重新打开卡片。当前选择 ${JSON.stringify(context)}`;
-        const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
-        if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
-        waitingForPalette = true;
-        elements.notice.textContent = '已请求 Codex 生成新配色，请等待更新后的卡片。';
-      } catch (error) {
-        elements.notice.textContent = `配色请求未送达，请重试。${error.message}`;
-        elements.notice.classList.toggle('error', true);
-      } finally {
-        busy = false;
-        render();
-      }
-    }
-
-    /** 只有卡片按钮能发起补查，保留当前选择供同一轮方案更新。 */
+    /** 仅在用户主动请求时补查，联网依据与当前推荐绑定。 */
     async function requestOnlineResearch() {
-      if (!snapshot || busy || waitingForPalette || waitingForResearch || snapshot.decision !== 'PENDING'
-        || tabEdits.pending() || tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments()) return;
+      if (!snapshot || busy || waitingForResearch || snapshot.decision !== 'PENDING' || hasFeedback()) return;
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
@@ -904,8 +438,8 @@
         if (!window.workshopCardClient) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const context = { action: 'stage4-online-reference', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
           proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
-          styleId: selectedId, ...(!isGame ? { presentationId: selectedPresentationId, paletteId: selectedPaletteId } : {}),
-          ...(selectedId === 'custom' ? { customDirection: elements.customDirection.value.trim() } : {}) };
+          styleId: snapshot.recommendedId,
+          ...(snapshot.recommendedId === 'custom' ? { customDirection: snapshot.customDirectionDraft } : {}) };
         const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${JSON.stringify(context)}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达。');
@@ -963,14 +497,10 @@
     }
 
     elements.feedback.addEventListener('input', render);
-    elements.paletteFilter.addEventListener('change', filterPalettes);
-    elements.customStyle.addEventListener('change', () => selectStyle('custom'));
-    elements.customDirection.addEventListener('input', render);
     elements.approve.addEventListener('click', () => {
       if (snapshot?.decision !== 'PENDING') void handoff();
-      else void submit((!isGame && tabEdits.feedback()) || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments() ? 'REJECTED' : 'APPROVED');
+      else void submit(hasFeedback() ? 'REJECTED' : 'APPROVED');
     });
-    elements.randomPalette.addEventListener('click', () => { void requestRandomPalette(); });
     elements.researchOnline.addEventListener('click', () => { void requestOnlineResearch(); });
     // 风格变更由编辑器保存，卡片收到有效快照后只刷新显示。
     window.addEventListener('workshop-editor-updated', ({ detail }) => {

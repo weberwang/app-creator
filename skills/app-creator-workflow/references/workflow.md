@@ -100,7 +100,9 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 
 游戏在本地资料核对后默认直接形成方案。仅在需要用户选择参考来源时，用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，让用户选择关键词搜索或按文档推理。收到选择后，使用[阶段 4 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示已有调研和推荐画法。没有参考图时，根据已确认的 GDD、技术方案和视觉 brief 推导方案。用户可确认画法或提出修改意见。确认后写回视觉 brief，执行出稿检查并按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)制作三张分别探索配色、光影和氛围的草图。根据修改意见更新相应方案或图稿，并重新送审。
 
-有显示界面的非游戏项目在本地资料核对后，按目标任务推荐主要承载方式，并结合信息密度、平台及制作约束推荐视觉风格和配色。用[阶段 4 App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示已有调研、缺口和三个选择维度。视觉风格支持自定义方向。依据用户的实际选择和反馈更新视觉 brief，核对出稿检查后制作代表稿或预览。等待答复期间可继续与视觉方向无依赖的工作，实际稿完成后交用户确认并冻结。
+有显示界面的非游戏项目由 AI 结合 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略。用[阶段 4 App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示调研、缺口和推荐依据，说明用户如何识别信息、执行操作和获得反馈。用户可直接确认或填写修改意见。收到意见后更新方案并在原卡重新送审，确认后写入视觉 brief。
+
+通过 `check-global-visual-draft` 后，图片路线按[App 代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)为同一真实核心任务分别制作三张完整代表页，探索构图、配色、光影、氛围和控件形态。从用户选定的代表页提取全局视觉规范，首批有角色时继续确认角色设定。按[基线确认规则](../../app-workflow-control/references/stage4-style-review.md#选稿与基线确认)合并或单独确认基线，再进入加载设计。直接 Figma 设计沿用实际节点预览。等待答复期间可继续与视觉方向无依赖的工作。
 
 ## 性能预算与优化闭环
 

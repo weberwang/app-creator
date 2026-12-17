@@ -15,7 +15,7 @@ const GAME_BALANCE = GAME_BALANCE_UI.resourceUri.split('/').at(-1);
 const ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{32,64}$' };
 const HANDOFF_STYLE = '请读取阶段 4 全局风格审阅决定并继续处理。审阅记录 ';
 const HANDOFF_PREFIX = '$app-creator-workshop:';
-const styleViews = ['stage4-style-review.html', 'stage4-app-style-review.html'];
+const styleViews = ['stage4-style-review.html', 'stage4-app-recommendation.html'];
 const resetPreview = 'preview_app_workshop_review_reset';
 const resetApply = 'apply_app_workshop_review_reset';
 const stageResetPreview = 'preview_app_workshop_reset';
@@ -26,7 +26,7 @@ const reviewActions = {
   'stage2-review.html': ['submit_stage2_review'],
   [STAGE3_REVIEW_VIEW]: ['submit_stage3_review', 'save_stage3_route_draft', 'read_stage3_entity_deletions', 'approve_stage3_entity_deletion'],
   'stage4-style-review.html': ['submit_stage4_style_review'],
-  'stage4-app-style-review.html': ['submit_stage4_app_style_review'],
+  'stage4-app-recommendation.html': ['submit_stage4_app_style_review'],
   [SKETCH]: ['submit_production_sketch_review'],
   'stage5-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
   'v3-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
@@ -200,13 +200,12 @@ function canHandoffResearch(view, instruction, context, snapshot) {
   }
   const online = context.action === 'stage4-online-reference'
     && instruction === '请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。';
-  // 游戏在三张草图里探索配色，只有 App 卡可以单独生成色板。
-  const palette = view === 'stage4-app-style-review.html' && context.action === undefined
-    && instruction === '请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增一套 AI 配色，保留已有候选，更新方案后调用 show_app_workshop（review 为 stage4_app_style_review） 在当前对话重新打开卡片。';
+  // 联网只补充本轮推荐的参考，卡片传回的字段不能换掉方案或自定义原文。
   const fields = ['action', 'projectPath', 'workItemPath', 'proposalPath', 'proposalSha256',
     'styleId', 'customDirection'];
-  if (view === 'stage4-app-style-review.html') fields.push('presentationId', 'paletteId');
-  return (online || palette) && context.projectPath === snapshot.projectPath && context.workItemPath === snapshot.workItemPath
+  return online && context.projectPath === snapshot.projectPath && context.workItemPath === snapshot.workItemPath
+    && context.styleId === snapshot.recommendedId
+    && context.customDirection === (snapshot.recommendedId === 'custom' ? snapshot.customDirectionDraft : undefined)
     && context.proposalPath === snapshot.reviewRef?.path && context.proposalSha256 === snapshot.reviewRef?.sha256
     && Object.entries(context).every(([key, value]) => fields.includes(key) && typeof value === 'string');
 }
@@ -250,7 +249,7 @@ export function allowWorkshopEditorHandoff(text, { scope: { view, projectPath },
     'stage2-review.html': '请读取阶段 2 产品定义审阅决定并继续处理。审阅记录 ',
     [STAGE3_REVIEW_VIEW]: '请读取阶段 3 技术方案审阅决定并继续处理。审阅记录 ',
     'stage4-style-review.html': HANDOFF_STYLE,
-    'stage4-app-style-review.html': HANDOFF_STYLE,
+    'stage4-app-recommendation.html': HANDOFF_STYLE,
     'stage5-review.html': '请读取当前审阅决定并继续处理。审阅记录 ',
     'v3-review.html': '请读取 V2 审阅决定并继续处理。审阅记录 ',
     'v4-asset-review.html': '请读取当前审阅决定并继续处理。审阅记录 ',

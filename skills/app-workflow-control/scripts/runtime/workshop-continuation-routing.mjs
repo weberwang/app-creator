@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { GAME_STACKS, STAGES } from './constants.mjs';
+import { STAGES } from './constants.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { inspectWork, loadWork } from './workflow.mjs';
 import { advanceProjectReviewStage } from './project-review-card.mjs';
@@ -38,7 +38,7 @@ const PLATFORM_ACTION_TEXT = {
 };
 const VIEW_REVIEW = {
   'stage1-concept-review.html': 'concept', 'stage2-review.html': 'requirements', 'stage3-review-entities.html': 'technical-plan',
-  'stage4-style-review.html': 'global-style', 'stage4-app-style-review.html': 'global-style', 'entity-file.html': 'entities',
+  'stage4-style-review.html': 'global-style', 'stage4-app-recommendation.html': 'global-style', 'entity-file.html': 'entities',
   'v2-sketch-review.html': 'sketch', 'stage5-review.html': 'module-review', 'v3-review.html': 'module-review',
   'v4-asset-review.html': 'module-review', 'v4-frame-animation.html': 'module-review',
 };
@@ -67,7 +67,7 @@ export const advanceWorkshopProjectTool = {
 
 /** 特殊工作项用既有卡片交接指令，先用原快照校验再登记。 */
 export const prepareWorkshopContinuationTool = {
-  name: 'prepare_workshop_continuation', title: '登记卡片专项续作', description: '在当前审阅卡范围内登记参考、配色或其他已发起的操作。',
+  name: 'prepare_workshop_continuation', title: '登记卡片专项续作', description: '在当前审阅卡范围内登记参考或其他已发起的操作。',
   inputSchema: { type: 'object', additionalProperties: false, required: ['editorId', 'message'], properties: {
     editorId: { type: 'string' }, message: { type: 'string', maxLength: 4000 },
   } }, _meta: { ui: { visibility: ['app'] } },
@@ -98,7 +98,6 @@ function specializedSummary(text, work) {
     ['stage4-style-source', '按所选参考来源准备画面风格方案'],
     ['v2-use-local-reference', '沿用当前本地参考并继续出稿'],
     ['online-reference', '补充当前方案需要的参考后重新送审'],
-    ['AI 配色', '按当前风格生成配色候选后重新送审'],
     ['删除影响方案', '准备数据实体删除的影响方案'],
     ['待回写请求', '按已保存的意见更新数据实体'],
   ];
@@ -121,12 +120,11 @@ function specializedRegistration(text, snapshot, view) {
   const actionMarker = '当前选择 ';
   const marker = text.indexOf(actionMarker + '{');
   if (marker !== -1) {
-    const { action = 'stage4-palette', planRef, reviewVersion, state, proposalPath, proposalSha256,
-      styleId, presentationId, paletteId, customDirection, keywords } = JSON.parse(text.slice(marker + actionMarker.length));
+    const { action, planRef, reviewVersion, state, proposalPath, proposalSha256,
+      styleId, customDirection, keywords } = JSON.parse(text.slice(marker + actionMarker.length));
     if (action === 'stage4-style-source') return { payload: { action, context: { keywords } } };
     const sketch = action.startsWith('v2-');
-    const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, proposalSha256, styleId, presentationId, paletteId,
-      customDirection, ...(action === 'stage4-palette' && { showTool: 'show_app_workshop', review: 'stage4_app_style_review' }) };
+    const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, proposalSha256, styleId, customDirection };
     return { payload: { action, context: Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined)) } };
   }
   if (view === 'stage3-review-entities.html') {
@@ -223,10 +221,10 @@ export function restoreWorkshopContinuation(name, output) {
 }
 
 /** 只有用户在本次原卡明确确认了基线才能直接交给加载设计。 */
-function followsGameArt(repo, source, fromKind, toKind) {
-  const decision = JSON.parse(readReferenced(repo, source, '游戏美术决定', 1024 * 1024).bytes);
+function followsFoundationArt(repo, source, fromKind, toKind) {
+  const decision = JSON.parse(readReferenced(repo, source, '全局美术决定', 1024 * 1024).bytes);
   if (fromKind === 'global-character-design' && !decision.confirmVisualBaseline) return toKind === 'global-visual-baseline';
-  const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '游戏美术清单', 1024 * 1024).bytes);
+  const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '全局美术清单', 1024 * 1024).bytes);
   if (fromKind === 'global-style-sketches' && manifest.hasCharacters === true) return toKind === 'global-character-design';
   if (decision.decision !== 'APPROVED' || decision.confirmVisualBaseline !== true || manifest.confirmVisualBaseline !== true) {
     return toKind === 'global-visual-baseline';
@@ -250,10 +248,11 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
   if (entry.intent === 'advance') {
 
     if (fromKind === 'global-style') {
-      return sameWork && toKind === (GAME_STACKS.includes(target.stack) ? 'global-style-sketches' : 'global-visual-baseline');
+      // 首卡只确定出稿方向，应用和游戏均须在同一工作项中选稿。
+      return sameWork && toKind === 'global-style-sketches';
     }
     if (fromKind === 'global-style-sketches' || fromKind === 'global-character-design') {
-      return sameWork && followsGameArt(repo, entry.source, fromKind, toKind);
+      return sameWork && followsFoundationArt(repo, entry.source, fromKind, toKind);
     }
 
   }

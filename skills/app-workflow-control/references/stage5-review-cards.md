@@ -38,10 +38,10 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | --- | --- | --- |
 | 1–3 | 立项构想及适用关键决定、游戏与非游戏盈利模式、游戏核心循环、非游戏需求与验收、技术方案，以及适用的流程图和技术设计图 | [阶段 1–3 审阅](game-project-stages.md) |
 | 4 | 全局数据实体及属性 | [阶段 4 全局数据实体](foundation-data.md)，有实体时用 `show_app_workshop`（`review: "stage4_global_entities"`） 展示并统一确认 |
-| 4 | 游戏或 App 全局风格与配色 | [阶段 4 风格审阅](stage4-style-review.md) |
-| 4 | 三张游戏风格草图 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-style-sketches"` |
-| 4 | 首批游戏角色设定图及调整稿 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
-| 4 | 全局美术参考稿、App 代表页或三维空间方向 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
+| 4 | 游戏画法或 App 推荐的视觉风格与界面策略 | [阶段 4 风格审阅](stage4-style-review.md) |
+| 4 | 三张游戏风格草图或 App 代表页草图 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-style-sketches"` |
+| 4 | 游戏或 App 首批角色设定图及调整稿 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
+| 4 | 单独确认的全局视觉基线或三维空间方向 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
 | 4 | [场景内等待层与跳转加载进度页](#loading-design) | `art_review`，`stage: "4"`，`kind: "loading-design"`，`mode: "all"` |
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
 | V1 | [数据实体和属性](../../app-creator-workflow/references/module-entity-review.md)、[本批内容](game-content-plan.md#阶段-5-按批交付) | 与 `module-plan` 同卡确认。待处理请求、删除和移交影响沿用专用实体工具。跨批次或跨模块增量先由牵头项用 `content-plan` 统一确认 |
@@ -58,7 +58,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 
 ## 阶段 4 加载显示设计稿
 
-全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的 `global-visual-baseline` 卡片决定（路径与摘要）。两项均填写标题、实际稿件 `image` 和针对项目的 `description`。
+全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的基线决定（路径与摘要）。[合并确认](stage4-style-review.md#选稿与基线确认)时引用带 `confirmVisualBaseline: true` 的无角色草图决定或首批角色决定，单独确认时引用 `global-visual-baseline` 决定。两项均填写标题、实际稿件 `image` 和针对项目的 `description`。
 
 - `scene-wait` 展示当前场景中共用等待层，说明哪些资源、广告及远程请求会触发，如何退出。
 - `navigation-progress` 展示独立全屏进度页，说明跳转目标、可度量进度或不定进度、失败恢复。
@@ -158,9 +158,16 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 阶段 4 正式全局基线可在方案和实施期间审阅。互斥候选用 `select-one`，单一方向或成套资料可用 `all`。将人工决定绑定到实际代表稿、代表页或空间方向，再按原有全局基线合同冻结。阶段 8 候选卡在 RELEASE 工程验证或通过后展示，填 `platformCandidate: {platformId,requestId,mode}`，并在审阅工件中引用该导出的实际候选及构建证据。
 
-游戏先确认画法，再用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张低细节草图，分别探索不同的配色、光影和氛围。初轮比较三组视觉效果与适用的角色第一印象。用 `styleDecisionRef: {path,sha256}` 引用 `read_stage4_style_review` 返回的当前画法决定。每项绑定原图和生成记录，`hasCharacters` 根据项目角色清单填写 `true` 或 `false`。可直接选择一张确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的 `selectedId`，保留原 `reviewId` 和各图 ID，按意见修改对应原图，在原卡展示更新后的三张图。草图卡和角色卡均在没有待修改意见时才提交 `APPROVED`。
+阶段 4 图片路线通过 `check-global-visual-draft` 后，用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张独立草图。清单顶层的 `styleDecisionRef: {path,sha256}` 引用同一工作项对应首卡的当前决定，`hasCharacters` 根据首批角色清单填写 `true` 或 `false`。每项绑定原图和生成记录。
 
-首批有角色时，按游戏文档和第 2 步确认的草图原图制作首批全员全身设定图，用 `kind: "global-character-design"` 和 `mode: "all"` 审阅。用 `sketchDecisionRef: {path,sha256}` 引用同一工作项当前已确认的草图选稿决定。优先一张全员图，角色过多时同批分组生成多张，各图保持画风一致。每项按画面顺序列明角色并关联角色清单。用户提交反馈后更新对应图页，沿用角色卡的 `reviewId` 重新送审全套。若无新增视觉取舍，给首批角色整卡或无首批角色时的草图选稿附 `confirmVisualBaseline: true`，同时确认全局基线。加载设计直接引用该决定。新增取舍仍用 `global-visual-baseline` 审阅。后续角色在对应批次补设计。
+- 游戏引用 `read_stage4_style_review` 返回的画法决定。三张低细节草图分别探索配色、光影和氛围，比较适用的角色第一印象。
+- 有界面的非游戏 App 引用 `read_stage4_app_style_review` 返回的首卡确认记录。按[App 代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交同一核心任务的三张完整代表页，比较构图、配色、光影、氛围与控件形态。
+
+用户可直接选择一张确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的 `selectedId`，保留原 `reviewId` 和各图 ID，按意见修改对应原图，在原卡展示更新后的三张图。草图卡和角色卡均在没有待修改意见时才提交 `APPROVED`。
+
+首批有角色时，依据游戏文档或 App 产品规格，以已选草图原图为参考制作首批全员全身设定图，用 `kind: "global-character-design"` 和 `mode: "all"` 审阅。用 `sketchDecisionRef: {path,sha256}` 引用同一工作项当前已确认的草图选稿决定。优先一张全员图，角色过多时同批分组生成多张，各图保持画风一致。每项按画面顺序列明角色并关联角色清单。用户提交反馈后更新对应图页，沿用角色卡的 `reviewId` 重新送审全套。若无新增视觉取舍，给首批角色整卡或无首批角色时的草图选稿附 `confirmVisualBaseline: true`，同时确认全局基线。加载设计直接引用该决定。后续角色在对应批次补设计。
+
+走风格首卡后未合并确认或有新增取舍时，单独送审 `global-visual-baseline`。在清单顶层用 `artDecisionRef: {path,sha256}` 引用同一工作项最后一张适用卡的批准决定。首批无角色时引用 `global-style-sketches` 的选稿决定，有角色时引用 `global-character-design` 的整卡决定。加载设计再用 `baselineDecisionRef` 引用独立基线卡的批准决定。
 
 需要检查运行录屏时，可在对应卡片呈现基于实际录屏的 GIF 和关键帧，关联原始录屏。需要原始声音或实时交互时，关联正式宿主及对应记录，在卡片登记对应范围的验收决定。
 

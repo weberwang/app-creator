@@ -39,6 +39,8 @@ export const TRANSITIONS = Object.freeze({
 export const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flutter', 'expo', 'esp32', 'nodejs', 'roblox', 'taro']);
 /** 使用游戏专属项目阶段与基础工程证据的技术栈。 */
 export const GAME_STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'roblox']);
+/** 可使用应用视觉方向卡的技术栈，设备项目只在有界面时启用。 */
+export const APP_STYLE_STACKS = Object.freeze(['flutter', 'expo', 'esp32', 'taro']);
 /** 画法推荐、出稿和模块实现共用同一限制，工具类应用不继承游戏界面风格。 */
 export const GAME_STYLE_RULE = '游戏 App 禁用 SaaS 风格。按题材、玩法和玩家视线设计大厅、HUD、弹窗与结算，避免套用管理后台、指标卡片矩阵和通用仪表盘。';
 /** 限制正式美术的来源，不改变运行时装配、原生文字和交互行为。 */

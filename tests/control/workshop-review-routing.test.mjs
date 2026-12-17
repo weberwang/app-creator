@@ -291,7 +291,7 @@ test('游戏阶段 4 先选择关键词搜索或文档推理，再交接到正�
     + JSON.stringify({ action: 'stage4-style-source', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath, keywords, ...extra });
   assert.equal(allowWorkshopEditorHandoff(message('城市', { workItemPath: 'other.json' }), session), false);
   assert.equal(allowWorkshopEditorHandoff(message('画'.repeat(121)), session), false);
-  assert.equal(allowWorkshopEditorHandoff(message('城市'), { ...session, scope: { view: 'stage4-app-style-review.html' } }), false);
+  assert.equal(allowWorkshopEditorHandoff(message('城市'), { ...session, scope: { view: 'stage4-app-recommendation.html' } }), false);
   for (const keywords of ['水墨 夜景', '']) {
     const record = await prepareWorkshopContinuation(session, message(keywords), allowWorkshopEditorHandoff);
     const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId, claimId: randomUUID() });
@@ -306,8 +306,9 @@ test('游戏阶段 4 先选择关键词搜索或文档推理，再交接到正�
   }
 });
 
-test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角色卡', async (t) => {
-  const { repo, workPath } = await fixture(t, 'FOUNDATION', 'phaser');
+for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stack} 阶段 4 的续作先接草图，按真实清单决定是否接角色卡`, async (t) => {
+  const { repo, workPath } = await fixture(t, 'FOUNDATION', stack);
+  const game = stack === 'phaser';
   const work = await readWork(repo, workPath);
   /** 这里只验证指令和节点选择，不将路由样例登记成正式人工决定。 */
   async function route(kind, name, record) {
@@ -322,13 +323,19 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
     return canAdvance(previous, work.stageId + '//' + kind, true, work, repo, work);
   }
   const style = await route('global-style', 'style');
-  for (const dimension of ['题材', '世界观', '目标受众', '体验目标', '画法', '配色', '光影', '氛围', '视觉 brief']) {
+  const dimensions = game ? ['题材', '世界观', '目标受众', '体验目标', '画法'] : ['核心任务', '承载方式', '界面策略', '真实文案', '信息层级'];
+  for (const dimension of [...dimensions, '配色', '光影', '氛围', '视觉 brief', 'styleDecisionRef', 'global-style-sketches']) {
     assert.ok(style.instruction.includes(dimension), dimension);
   }
   assert.match(style.instruction, /(?:复用|沿用|读取|使用|记录).{0,25}视觉 brief/u);
   assert.match(style.instruction, /三(?:个|种|组).{0,12}(?:方向|方案|组合)/u);
   assert.doesNotMatch(style.instruction, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);
-  assert.match(style.instruction, /三张低细节草图.*角色第一印象.*show_app_workshop.*art_review/u);
+  assert.match(style.instruction, game ? /三张低细节草图.*角色第一印象.*show_app_workshop.*art_review/u : /三张完整代表页草图.*show_app_workshop.*art_review/u);
+  if (!game) {
+    assert.doesNotMatch(style.instruction, /游戏|剪影|低细节|初始配色|已选配色/);
+    const change = await route('global-style', 'revised', { decision: 'REJECTED', feedback: '优化首屏' });
+    assert.match(change.instruction, /修订唯一推荐.*stage4_app_style_review.*确认后再出稿/);
+  }
   assert.equal(allowedTarget(style.previous, 'global-visual-baseline'), false);
   assert.equal(allowedTarget(style.previous, 'global-style-sketches'), true);
 
@@ -341,7 +348,8 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   for (const hasCharacters of [true, false]) {
     const manifestPath = await putJson(repo, `proposal/sketches-${hasCharacters}.json`, { hasCharacters });
     const selection = await route('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
-    assert.match(selection.instruction, /仅从该稿确定配色、光影和氛围.*游戏设计文档.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef/u);
+    assert.match(selection.instruction, /仅从该稿确定配色、光影和氛围.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef.*artDecisionRef/u);
+    assert.match(selection.instruction, game ? /游戏设计文档/ : /产品需求文档.*成长阶段.*动画触发/);
     const allowed = hasCharacters ? 'global-character-design' : 'global-visual-baseline';
     const skipped = hasCharacters ? 'global-visual-baseline' : 'global-character-design';
     assert.equal(allowedTarget(selection.previous, skipped), false);
@@ -369,7 +377,7 @@ test('游戏阶段 4 的续作先接草图，按真实清单决定是否接角�
   assert.equal(allowedTarget(revision.previous, 'loading-design'), true);
   const loading = await route('loading-design', 'approved-loading');
   assert.match(loading.instruction, /阶段 4 实现统一加载服务/u);
-  assert.match(loading.instruction, /COMPLETE.*自动进入阶段 5.*SCENE.*完整局内循环/u);
+  assert.match(loading.instruction, game ? /COMPLETE.*自动进入阶段 5.*SCENE.*完整局内循环/u : /COMPLETE.*自动进入阶段 5.*PAGE/u);
   assert.doesNotMatch(revision.instruction, /自动进入阶段 5/u);
 });
 
@@ -382,11 +390,15 @@ test('纯返修无账本，风格专项只保存授权的执行参数', async (t
   const ledger = join(process.env.WORKSHOP_CONTINUATION_STATE_DIR, 'continuations.json');
   await assert.rejects(readFile(ledger), { code: 'ENOENT' });
   const proposal = { path: 'proposal/styles.json', sha256: 'a'.repeat(64) };
-  const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef: proposal, decision: 'PENDING' };
+  const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef: proposal, decision: 'PENDING', recommendedId: 'current-style' };
   const selection = JSON.stringify({ action: 'stage4-online-reference', projectPath: repo, workItemPath: workPath,
     proposalPath: proposal.path, proposalSha256: proposal.sha256, styleId: 'current-style' });
   const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${selection}`;
   const scope = { view: 'stage4-style-review.html', projectPath: repo };
+  const app = { scope: { ...scope, view: 'stage4-app-recommendation.html' }, snapshot };
+  assert.equal(allowWorkshopEditorHandoff(text, app), true);
+  assert.equal(allowWorkshopEditorHandoff(text.replace('current-style', 'other-style'), app), false);
+  assert.equal(allowWorkshopEditorHandoff(text.replace('{"action"', '{"paletteId":"warm","action"'), app), false);
   const record = await prepareWorkshopContinuation({ scope, snapshot }, text, allowWorkshopEditorHandoff);
   const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId, claimId: randomUUID() });
   assert.deepEqual(claim.payload, { action: 'stage4-online-reference', context: {
@@ -395,7 +407,7 @@ test('纯返修无账本，风格专项只保存授权的执行参数', async (t
   assert.doesNotMatch(await readFile(ledger, 'utf8'), /当前选择|调整纹理|"instruction"|"summary"/u);
 });
 
-test('游戏画法卡不绑定色板，只有 App 可单独发起配色续作', async (t) => {
+test('游戏和 App 的首卡都不能单独发起配色续作', async (t) => {
   const { repo, workPath } = await fixture(t, 'FOUNDATION');
   const reviewRef = { path: 'proposal/styles.json', sha256: 'a'.repeat(64) };
   const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef, decision: 'PENDING' };
@@ -405,16 +417,14 @@ test('游戏画法卡不绑定色板，只有 App 可单独发起配色续作', 
   const prompt = (count, tool, selection) => `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增${count} AI 配色，保留已有候选，更新方案后调用 ${tool} 在当前对话重新打开卡片。当前选择 ${JSON.stringify(selection)}`;
   const selection = { projectPath: repo, workItemPath: workPath, ...context };
   const game = { scope: { view: 'stage4-style-review.html', projectPath: repo }, snapshot };
-  const app = { scope: { view: 'stage4-app-style-review.html', projectPath: repo }, snapshot };
+  const app = { scope: { view: 'stage4-app-recommendation.html', projectPath: repo }, snapshot };
   const gameTool = 'show_stage4_style_review';
   const appTool = 'show_app_workshop（review 为 stage4_app_style_review）';
   assert.equal(allowWorkshopEditorHandoff(prompt('一套', gameTool, selection), game), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', gameTool, selection), game), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', appTool, selection), app), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, { ...selection, proposalSha256: 'b'.repeat(64) }), app), false);
-  const record = await prepareWorkshopContinuation(app, prompt('一套', appTool, selection), allowWorkshopEditorHandoff);
-  const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId, claimId: randomUUID() });
-  assert.deepEqual(claim.payload, { action: 'stage4-palette', context: { ...context, showTool: 'show_app_workshop', review: 'stage4_app_style_review' } });
+  assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, selection), app), false);
 });
 
 test('Figma 原生交接可引用结构证据整组送审', async (t) => {

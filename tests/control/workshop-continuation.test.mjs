@@ -201,25 +201,25 @@ test('新卡必须经过登记证据校验和真实打开回执', async () => {
 test('一次性请求只保留可恢复的结构化输入，凭请求编号和预存凭据领取', async () => {
   const { repo, workPath } = await fixture();
   const details = { workItemPath: workPath, node: '4/style', intent: 'task', dedupeKey: 'same-entity',
-    payload: { action: 'stage4-palette', context: { proposalPath: 'proposal/style.json', proposalSha256: 'a'.repeat(64), paletteId: 'nature' } },
-    summary: '选择自然配色。', instruction: '读取当前风格选项并继续。' };
+    payload: { action: 'stage4-online-reference', context: { proposalPath: 'proposal/style.json', proposalSha256: 'a'.repeat(64), styleId: 'nature' } },
+    summary: '补充自然风格参考。', instruction: '读取当前风格选项并继续。' };
   const first = await registerWorkshopContinuation(repo, details);
   const repeated = await registerWorkshopContinuation(repo, { ...details,
-    payload: { ...details.payload, context: { ...details.payload.context, paletteId: 'second' } }, instruction: '读取另一个访问令牌。' });
+    payload: { ...details.payload, context: { ...details.payload.context, styleId: 'second' } }, instruction: '读取另一个访问令牌。' });
   assert.equal(repeated.requestId, first.requestId);
   const stateBeforeClaim = JSON.parse(await readFile(join(stateDirectory, 'continuations.json'), 'utf8'));
   const active = stateBeforeClaim.requests.find(({ id }) => id === first.requestId);
   assert.equal(active.summary, undefined);
   assert.equal(active.instruction, undefined);
   const reloaded = await import('../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs?payload-reload');
-  assert.match(reloaded.readWorkshopContinuation(repo, { workItemPath: workPath, requestId: first.requestId }).message, /补充配色/u);
+  assert.match(reloaded.readWorkshopContinuation(repo, { workItemPath: workPath, requestId: first.requestId }).message, /补充阶段 4 参考/u);
   const claim = await reloaded.claimWorkshopContinuation(undefined, { requestId: first.requestId, claimId: randomUUID() });
   assert.deepEqual(claim.payload, details.payload);
-  assert.match(claim.instruction, /补充配色/u);
+  assert.match(claim.instruction, /补充阶段 4 参考/u);
   assert.equal(claim.source, undefined);
   assert.equal((await claimWorkshopContinuation(undefined, { requestId: first.requestId, claimId: claim.claimId })).claimed, true);
   const args = { workItemPath: workPath, requestId: first.requestId, claimId: claim.claimId, status: 'completed', receipt: { completed: true } };
-  await recordWorkshopContinuation(repo, args, { verifyReceipt: ({ entry }) => entry.payload.action === 'stage4-palette' });
+  await recordWorkshopContinuation(repo, args, { verifyReceipt: ({ entry }) => entry.payload.action === 'stage4-online-reference' });
   const state = JSON.parse(await readFile(join(stateDirectory, 'continuations.json'), 'utf8'));
   const item = state.requests.find(({ id }) => id === first.requestId);
   assert.equal(item.payload, undefined);
@@ -232,8 +232,11 @@ test('一次性续作禁止将对话或生成的指令正文写入账本', async
   const { repo, workPath } = await fixture();
   const details = { workItemPath: workPath, node: '4/style', intent: 'task', instruction: '继续执行' };
   await assert.rejects(registerWorkshopContinuation(repo, { ...details, payload: { instruction: '仅传递一次的原始对话' } }), /不能包含对话或指令正文/);
-  await assert.rejects(registerWorkshopContinuation(repo, { ...details, payload: { message: '请继续', action: 'stage4-palette' } }), /专项续作参数无效/);
   await assert.rejects(registerWorkshopContinuation(repo, { ...details, payload: { action: 'stage4-palette', context: {
+    proposalPath: 'style.json', proposalSha256: 'a'.repeat(64),
+  } } }), /专项续作参数无效/);
+  await assert.rejects(registerWorkshopContinuation(repo, { ...details, payload: { message: '请继续', action: 'stage4-online-reference' } }), /专项续作参数无效/);
+  await assert.rejects(registerWorkshopContinuation(repo, { ...details, payload: { action: 'stage4-online-reference', context: {
     proposalPath: 'style.json', proposalSha256: 'a'.repeat(64), instruction: '原始完整交接消息',
   } } }), /专项续作参数无效/);
 });

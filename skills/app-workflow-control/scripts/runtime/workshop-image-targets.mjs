@@ -1,4 +1,4 @@
-import { sketchComparison } from './stage4-sketch-directions.mjs';
+import { appSketchComparison, sketchComparison } from './stage4-sketch-directions.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { createHash } from 'node:crypto';
 import { ART_SOURCE_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
@@ -32,7 +32,7 @@ export function workshopImageSelection(dashboard, stageId, visualStage) {
   return undefined;
 }
 
-/** 依据已确认的风格，为游戏提供独立草图目标，为应用提供代表稿目标。 */
+/** 游戏和应用都按已确认的风格分发三张草图，分别约束游戏场景和应用代表页。 */
 function foundationTarget(repo, workItemPath, work, policy) {
   if (work.workItemType !== 'FOUNDATION' || work.globalVisualBaselineRef || work.foundationVisualRef) return [];
   const approved = listProjectWorkshopReviewResults(repo, workItemPath, work).find(({ phaseId, decision }) =>
@@ -40,29 +40,19 @@ function foundationTarget(repo, workItemPath, work, policy) {
   if (!approved?.reviewRef) return [];
   const decision = readVisualAcceptanceJson(repo, work, approved.reviewRef, '全局风格审阅决定');
   const { metadata } = checkStage4StyleDraft({ repo, workItem: workItemPath, proposalPath: decision.targetRef?.path });
-  if (GAME_STACKS.includes(work.stack)) {
-    // 保留各自的请求 ID，先统一构思再按编号取用，重出单张时无需重排其他两稿。
-    return ['A', 'B', 'C'].map((slot, index) => ({
-      id: `foundation-style-sketch-${index + 1}`,
-      label: `草图 ${slot}`, method: policy.designImageMethod,
-      promptFocus: sketchComparison + `本次只生成草图 ${slot}，保持低细节，用大色块表现层次。`
-        + '角色用剪影和姿态，道具和界面简化占位。',
-      basis: [metadata.proposalRef, metadata.decisionRef],
-    }));
-  }
-  return [{ id: 'foundation-design', label: '全局视觉代表稿', method: policy.designImageMethod,
-    promptFocus: UI_LAYOUT_RULE,
-    basis: [metadata.proposalRef, metadata.decisionRef], previous: previousFoundationImage(repo, work) }];
-}
-
-/** 有已登记的代表稿时沿用该原图，失效候选不作为重新生成的依据。 */
-function previousFoundationImage(repo, work) {
-  if (!work.foundationDesignPreviewRef) return undefined;
-  try {
-    const previous = readVisualAcceptanceJson(repo, work, work.foundationDesignPreviewRef, '现有代表稿记录');
-    if (previous.workItemId === work.workItemId && previous.purpose === 'representative-visual-direction') return previous.imageRef;
-  } catch { /* 陈旧预览不阻断新候选生成。 */ }
-  return undefined;
+  const game = GAME_STACKS.includes(work.stack);
+  // 固定同一轮已确认的策略，三张草图各自探索用色。自定义风格须传递确认原文。
+  const comparison = game ? sketchComparison : appSketchComparison
+    + `已确认视觉风格 ${metadata.style.id}（${metadata.style.label}），${metadata.style.description}。承载方式 ${metadata.presentation.id}（${metadata.presentation.label}）。`
+    + `界面策略「${metadata.presentationReason}」。`;
+  return ['A', 'B', 'C'].map((slot, index) => ({
+    id: `foundation-style-sketch-${index + 1}`,
+    label: `草图 ${slot}`, method: policy.designImageMethod,
+    promptFocus: comparison + `本次只生成草图 ${slot}` + (game
+      ? '，保持低细节，用大色块表现层次。角色用剪影和姿态，道具和界面简化占位。'
+      : '，单独呈现完整代表页，禁止拼图。' + UI_LAYOUT_RULE),
+    basis: [metadata.proposalRef, metadata.decisionRef],
+  }));
 }
 
 /** 独立提案及显式打开的参考草图沿用原草图工具，不承担正式主稿签发。 */

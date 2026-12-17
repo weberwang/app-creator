@@ -8,9 +8,9 @@ const ROOT_FIELDS = new Set([
   'prototypeHtml', 'options', 'reviewOverview', 'items', 'templateVersion', 'globalEntities', 'deletionPlans',
   'technicalRoutes', 'routeSyncRequired', 'languageOptions', 'languageDefaults',
   'scopeName', 'reviewScope', 'entity', 'entities', 'entityRemoved', 'checkedFlows', 'noDataReason',
-  'styleSourceChoice', 'presets', 'onlineStyles', 'palettes', 'presentations', 'referenceResearch',
-  'recommendedId', 'reason', 'recommendedPaletteId', 'paletteReason', 'recommendedPresentationId',
-  'presentationLabel', 'presentationReason', 'customDirectionDraft', 'previewChoice', 'hasCharacters', 'confirmVisualBaseline', 'closeVersion',
+  'styleSourceChoice', 'presets', 'onlineStyles', 'presentations', 'referenceResearch',
+  'recommendedId', 'reason', 'recommendedPresentationId',
+  'presentationLabel', 'presentationReason', 'customDirectionDraft', 'appArt', 'hasCharacters', 'confirmVisualBaseline', 'closeVersion',
   'designSummary', 'sketches', 'sketchLabels', 'v3', 'animation', 'comparison', 'changes', 'selectedId', 'selectionDetails', 'feedback',
 ]);
 const DETAIL_FIELDS = new Set([
@@ -19,7 +19,7 @@ const DETAIL_FIELDS = new Set([
   'pendingFieldChanges', 'pendingEntityChange', 'fieldChange', 'operation', 'impacts', 'reason', 'change',
   'deletionPlan', 'noImpactReason', 'function', 'acceptance', 'takeover', 'stale',
   'feature', 'replacement', 'owner', 'verification', 'consumers', 'lifecycle', 'persistence', 'identity', 'access',
-  'styleId', 'presentationId', 'paletteId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
+  'styleId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
   'technicalRoutes', 'targetId', 'optionId', 'customText', 'note', 'recommendedId', 'recommendationReason', 'affectedSections',
   'languages', 'defaultLanguage',
   'options', 'advantages', 'disadvantages', 'impact', 'production', 'performance', 'maintenance', 'experience',
@@ -88,10 +88,18 @@ function diagramImage(diagram) {
 }
 
 /** 参考图集随插件版本而变，固化当次与预设网格一致的本机资源。 */
-async function styleAtlas(presets) {
-  const kind = presets.length === 12 ? 'game' : 'app';
+async function styleAtlas({ presets, recommendedId, presentations }) {
+  const kind = presentations ? 'app' : 'game';
   const { presets: catalog } = JSON.parse(await readFile(new URL(`../../assets/${kind}-style-presets.json`, import.meta.url), 'utf8'));
-  if (catalog.length !== presets.length || catalog.some(({ id }, index) => id !== presets[index]?.id)) throw new Error('预设已变化');
+  if (kind === 'app') {
+    // 应用只展示一格，须用原图集的坐标核对推荐项，不能将它当成第一格。
+    const index = catalog.findIndex(({ id }) => id === recommendedId);
+    const [item] = presets;
+    if (index < 0 || presets.length !== 1 || item.id !== recommendedId
+      || item.column !== index % 3 || item.row !== Math.floor(index / 3)) throw new Error('应用推荐预设已变化');
+  } else if (catalog.length !== presets.length || catalog.some(({ id }, index) => id !== presets[index]?.id)) {
+    throw new Error('预设已变化');
+  }
   const bytes = await readFile(new URL(`../../assets/${kind}-style-references.webp`, import.meta.url));
   return { bytes, mimeType: imageType(bytes) };
 }
@@ -127,7 +135,7 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
     await freeze(title, () => diagramImage(snapshot.reviewDiagram));
   }
   if (snapshot.reviewKind === 'global-style' && snapshot.presets?.length) {
-    await freeze('风格参考图集', () => styleAtlas(snapshot.presets));
+    await freeze('风格参考图集', () => styleAtlas(snapshot));
   }
   if (snapshot.kind === 'layout' && snapshot.v3?.design?.itemId) {
     await freeze(snapshot.v3.design.revised ? '已确认的拆解修订图' : '已确认的设计原图', () => media(repo, snapshot, 'read_stage5_review_image',

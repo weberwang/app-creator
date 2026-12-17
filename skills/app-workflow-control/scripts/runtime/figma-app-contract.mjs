@@ -206,7 +206,7 @@ export function selectedFigmaCandidate(record) {
   return record.combination?.candidateId === record.selectedCandidateId ? record.combination : record.candidates?.find((item) => item.candidateId === record.selectedCandidateId);
 }
 
-/** 非游戏默认单一精修方案，多方案必须有用户明确要求。 */
+/** 用户指定直接用 Figma 设计时默认单稿，多方案必须有用户明确要求。 */
 function validateFigmaDirectBaseline(repo, work, record, visited = new Set()) {
   insist(record.designRoute === 'figma-app', '非游戏 App 基线必须声明 Figma 路线');
   const versionKey = createHash('sha256').update(JSON.stringify(record)).digest('hex');
@@ -265,9 +265,10 @@ export function validateFigmaBaseline(repo, work, record, visited = new Set()) {
   insist(visited.size < 64 && !visited.has(versionKey), '方向复用形成循环或来源过深'); visited.add(versionKey);
   const exploration = record.exploration;
   insist(exploration && ['initial', 'redesign', 'increment'].includes(exploration.kind), '缺少方向探索范围');
-  let expected = 1;
+  // 首次设计与改版默认比较三张草图，局部增量仍只复用已确认的一个方向。
+  let expected = 3;
   if (exploration.requestedCount !== undefined) {
-    insist(Number.isInteger(exploration.requestedCount) && exploration.requestedCount > 0 && exploration.userMessageRef?.trim(), '自定义候选数量须来自用户明确指定');
+    insist(Number.isInteger(exploration.requestedCount) && exploration.requestedCount > 0 && typeof exploration.userMessageRef === 'string' && exploration.userMessageRef.trim(), '自定义候选数量须来自用户明确指定');
     expected = exploration.requestedCount;
   }
   let inherited;

@@ -98,46 +98,22 @@ function languageFields(snapshot, proposal) {
   };
 }
 
-/** 游戏仅能确认本轮推荐，应用则分别选择三项，提交时合并为原卡的单个组合 ID。 */
-function styleFields(snapshot, proposal) {
-  const { recommendedId, recommendedPresentationId, recommendedPaletteId, customDirectionDraft } = snapshot;
-  const styles = [...snapshot.presets, ...(snapshot.onlineStyles ?? []), { id: 'custom', label: '自定义方向' }];
-  const app = Boolean(snapshot.presentations);
-  if (proposal.selectedId !== undefined && typeof proposal.selectedId !== 'string') throw new WorkflowError('视觉方向组合无效');
-  const ids = proposal.selectedId?.split(':') ?? [recommendedId, recommendedPresentationId, recommendedPaletteId];
-  if (proposal.selectedId !== undefined && ids.length !== (app ? 3 : 1)) throw new WorkflowError('视觉方向组合无效');
-  const [styleId, presentationId, paletteId] = ids;
-  const fields = {
-    selectedId: choice(app ? '视觉风格' : '本轮推荐画法', app ? styles : styles.filter(s => s.id === recommendedId), styleId),
-  };
-  if (app) {
-    fields.presentationId = choice(snapshot.presentationLabel || '任务承载方式', snapshot.presentations, presentationId);
-    fields.paletteId = choice('配色', snapshot.palettes.map(palette => ({ ...palette,
-      label: palette.label + (palette.styleId ? `（限 ${palette.styleId}）` : '') })), paletteId);
-  }
-  if (app || styleId === 'custom') {
-    const custom = styleId === 'custom' && (app ? proposal.selectionDetails?.customDirection ?? customDirectionDraft : customDirectionDraft);
-    fields.customDirection = { type: 'string', title: '自定义方向', maxLength: 2000,
-      description: app ? '选择自定义时必填，其他风格请留空。' : '只可确认原稿，修改画法请退回方案。',
-      ...(custom && { default: custom }) };
-  }
-  return fields;
-}
-
-/** 应用生成色板只能用于所绑定的画法，游戏改选或修改原稿须先退回。 */
-function styleSubmission(snapshot, content) {
-  const { selectedId, presentationId, paletteId } = content;
-  const customDirection = content.customDirection?.trim();
-  if ((selectedId === 'custom') !== Boolean(customDirection)) throw new WorkflowError('仅选择自定义方向时须填写方向说明');
-  if (snapshot.presentations) {
-    const palette = snapshot.palettes.find(row => row.id === paletteId);
-    if (!palette || (palette.styleId && palette.styleId !== selectedId)) throw new WorkflowError('配色与当前风格不匹配');
-  } else if (selectedId !== snapshot.recommendedId || (selectedId === 'custom' && customDirection !== snapshot.customDirectionDraft)) {
-    throw new WorkflowError('请退回修改画法后重新送审');
+/** 聊天表单和原卡共用一份推荐。只展示已核对的快照，不开放额外候选或改写原文。 */
+function styleRecommendation(snapshot, proposal) {
+  const { recommendedId, customDirectionDraft, presentations, recommendedPresentationId } = snapshot;
+  const custom = recommendedId === 'custom';
+  const style = custom ? customDirectionDraft
+    : [...snapshot.presets, ...(snapshot.onlineStyles ?? [])].find(item => item.id === recommendedId)?.label;
+  const strategy = presentations?.find(item => item.id === recommendedPresentationId);
+  if (!style || (presentations && !strategy)) throw new WorkflowError('视觉方向的推荐内容不完整，请回原卡核对');
+  if ((proposal.selectedId !== undefined && proposal.selectedId !== recommendedId)
+    || (proposal.selectionDetails !== undefined && (!custom || proposal.selectionDetails.customDirection !== customDirectionDraft))) {
+    throw new WorkflowError('只能确认本轮推荐，请提交修改意见后调整方案');
   }
   return {
-    selectedId: snapshot.presentations ? [selectedId, presentationId, paletteId].join(':') : selectedId,
-    ...(customDirection && { selectionDetails: { customDirection } }),
+    summary: [`推荐方向「${display(style)}」`, strategy && `界面策略「${display(strategy.label)}」${display(snapshot.presentationReason)}`]
+      .filter(Boolean).join('\n'),
+    args: { selectedId: recommendedId, ...(custom && { selectionDetails: { customDirection: customDirectionDraft } }) },
   };
 }
 
@@ -176,7 +152,7 @@ function inputFields(snapshot, kind, proposal) {
       throw new WorkflowError('当前审阅不接受该选择建议');
     }
   }
-  if (kind === 'global-style') return styleFields(snapshot, proposal);
+  if (kind === 'global-style') return {};
   if (kind === 'monetization') {
     return { selectedId: choice('盈利模式', snapshot.options, proposal.selectedId),
       ...(snapshot.languageOptions && languageFields(snapshot, proposal.selectionDetails)) };
@@ -209,7 +185,6 @@ function answerFields(snapshot, kind, content, decision) {
     if (/删除「[^\n]*?」\[[^\]\n]+\]/u.test(feedback)) throw new WorkflowError('删除操作请在原卡核对后提交');
     return { feedback };
   }
-  if (kind === 'global-style') return styleSubmission(snapshot, content);
   const { selectedId } = content;
   if (kind === 'monetization' && snapshot.languageOptions) {
     const languages = content.languages.split(/[,，、]/u).map(id => id.trim());
@@ -231,7 +206,8 @@ export function chatReviewForm(snapshot, proposal) {
   const decision = revise ? 'REJECTED' : 'APPROVED';
   const routes = kind === 'technical-plan' && snapshot.technicalRoutes ? savedRoutes(snapshot, decision) : undefined;
   const properties = inputFields(snapshot, kind, proposal);
-  const action = routes?.action ?? (revise ? '退回修改' : kind === 'version-scope' ? '确认本版交付范围并结束内容扩展'
+  const recommendation = kind === 'global-style' && !revise ? styleRecommendation(snapshot, proposal) : undefined;
+  const action = routes?.action ?? (revise ? '退回修改' : recommendation ? '确认推荐方向' : kind === 'version-scope' ? '确认本版交付范围并结束内容扩展'
     : properties.selectedId ? '确认所选方案' : '确认本轮全部审阅内容');
   const subject = [STAGE_LABELS[stageId], visualStage, title ?? snapshot.reviewLabel, snapshot.title].filter(Boolean).map(display);
   const message = [
@@ -239,15 +215,15 @@ export function chatReviewForm(snapshot, proposal) {
     kind === 'module-plan' && '本次涉及模块方案、所列批次和同卡实体。独立实体决定及删除影响须在专卡确认。',
     kind === 'release-candidate' && '仅审阅本地平台候选，本次不授权导出、上传或发布。',
     kind === 'global-style' && '本次只决定视觉方向，实际视觉稿须另行核对。',
-    routes?.summary, reviewSummary(snapshot, kind),
+    recommendation?.summary, routes?.summary, reviewSummary(snapshot, kind),
   ].filter(Boolean).join('\n');
   properties.confirm = { type: 'boolean', title: action, description: '请核对本轮内容和选择后勾选。', default: false };
-  const required = Object.keys(properties).filter(key => key !== 'customDirection');
+  const required = Object.keys(properties);
   const form = { mode: 'form', message, requestedSchema: { type: 'object', properties, required } };
   /** 只有经过明确勾选且完整复核的表单答复能构成提交，令牌始终由上层绑定。 */
   function submission(content) {
     validateAnswer(content, properties, required);
-    return { decision, ...answerFields(snapshot, kind, content, decision), ...routes?.args };
+    return { decision, ...answerFields(snapshot, kind, content, decision), ...routes?.args, ...recommendation?.args };
   }
   return { form, submission };
 }

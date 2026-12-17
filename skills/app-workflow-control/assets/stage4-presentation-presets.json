@@ -13,6 +13,7 @@
     { "id": "map-navigation", "label": "地图与导航", "description": "以地图、位置或路线为主要对象组织探索与导航信息。" },
     { "id": "editing-canvas", "label": "编辑画布", "description": "以可编辑对象和画布为中心安排工具、属性与操作反馈。" },
     { "id": "commerce", "label": "交易与购买", "description": "围绕商品、选择、订单和完成交易组织页面。" },
+    { "id": "session-control", "label": "计时与进度", "description": "围绕一轮任务组织界面，开始前确认目标，进行中突出剩余时间，结束后展示实际结果。" },
     { "id": "device-control", "label": "设备控制", "description": "围绕设备状态、实体或触控操作与控制反馈组织界面。" },
     { "id": "conversation", "label": "对话", "description": "围绕消息、输入与上下文组织连续对话和任务反馈。" }
   ]

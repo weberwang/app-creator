@@ -31,8 +31,8 @@ function checks(f) {
   return ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({ dimension, status: 'PASS', evidenceRef: evidence.path }));
 }
 
-/** 默认单一精修方案，多方案夹具保持比较条件相同且结构不同。 */
-function baseline(f, count = 1) {
+/** 图片路线默认比较三稿，合成图片彼此不同且共用同一任务书。 */
+function baseline(f, count = 3) {
   const candidates = [{ candidateId: 'direction-a', path: f.doc.referenceTarget.path, visualSourceRef: f.snapshot.reconstruction.visualSourceRef, qualityChecks: checks(f) }];
   for (let index = 1; index < count; index++) {
     const image = write(f.repo, `direction-${index}.png`, encodePngRgba(2, 2, Buffer.alloc(16, index)));
@@ -122,10 +122,20 @@ test('设计任务书拒绝空条目，但不将数值零或布尔约束当作�
   assert.doesNotThrow(checkBrief({ ...original, realContent: [{ count: 0 }], platformConstraints: [{ hover: false }], explorationSpace: [] }));
 });
 
-test('App 默认一个精修方案，无需先申请候选数量；不擅自增加方向', (t) => {
-  const f = fixture(t); const record = baseline(f);
-  assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, record));
-  for (const count of [2, 3]) assert.throws(() => validateFigmaBaseline(f.repo, f.work, baseline(f, count)), /1 个方向/);
+test('App 图片路线首次设计和改版默认比较三张草图，指定数量须有用户消息', (t) => {
+  const f = fixture(t);
+  for (const kind of ['initial', 'redesign']) {
+    const record = baseline(f);
+    record.exploration = { kind };
+    assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, record));
+    for (const count of [1, 2, 4]) {
+      const custom = baseline(f, count);
+      custom.exploration = { kind };
+      assert.throws(() => validateFigmaBaseline(f.repo, f.work, custom), /3 个方向/);
+      custom.exploration = { kind, requestedCount: count, userMessageRef: 'test-only://requested-count' };
+      assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, custom));
+    }
+  }
 });
 
 test('图片选择不伪造未评价维度，重建节点仍需独立结构检查', (t) => {
@@ -165,6 +175,9 @@ test('直接 Figma 多方向保留真实圆角及描边差异，重复预览不�
     exploration: { kind: 'initial', requestedCount: 2, userMessageRef: 'test-only://compare' },
     candidates: [{ candidateId: 'direction-a', path: f.snapshot.previewRef.path, figmaSnapshotRef: f.doc.figmaDesignRef }, { candidateId: 'direction-b', path: second.snapshot.previewRef.path, figmaSnapshotRef: secondRef }],
     selectedCandidateId: 'direction-a', selectionReviewRef: review };
+  const direct = { ...record, exploration: { kind: 'initial' } };
+  assert.throws(() => validateFigmaBaseline(f.repo, f.work, direct), /1 个方向/);
+  assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, { ...direct, candidates: [direct.candidates[0]] }));
   assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, record));
   second.snapshot.previewRef = f.snapshot.previewRef;
   record.candidates[1].path = f.snapshot.previewRef.path;
@@ -237,7 +250,9 @@ test('效果图必须有完整生成事实、可解码图片和真实选稿', (t
 });
 
 test('同一图片替换任务书或来源后，旧选择与重建授权不能继续使用', (t) => {
-  const f = fixture(t); const record = baseline(f); const oldRef = record.candidates[0].visualSourceRef;
+  // 指定单稿，避免多稿的同任务书检查提前拦截，确保触达旧授权校验。
+  const f = fixture(t); const record = baseline(f, 1); const oldRef = record.candidates[0].visualSourceRef;
+  record.exploration = { kind: 'initial', requestedCount: 1, userMessageRef: 'test-only://single-direction' };
   const source = JSON.parse(readFileSync(join(f.repo, oldRef.path), 'utf8'));
   const brief = JSON.parse(readFileSync(join(f.repo, source.briefRef.path), 'utf8')); brief.realContent = ['实质改变后的业务内容'];
   source.briefRef = write(f.repo, 'changed-business-brief.json', brief);
@@ -328,6 +343,7 @@ test('有效方向的局部增量直接复用，并防止无来源或循环复�
   const f = fixture(t); const source = baseline(f); const sourceRef = write(f.repo, 'source-baseline.json', source);
   const local = { ...source, baselineId: 'increment', candidates: [source.candidates[0]], exploration: { kind: 'increment', sourceBaselineRef: sourceRef } };
   assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, local));
+  assert.throws(() => validateFigmaBaseline(f.repo, f.work, { ...local, candidates: source.candidates }), /1 个方向/);
   delete local.exploration.sourceBaselineRef;
   assert.throws(() => validateFigmaBaseline(f.repo, f.work, local), /方向来源/);
 });
@@ -546,7 +562,7 @@ test('Figma V2 正式模块先核对基础视觉，设计提案按精确批准�
 });
 
 test('游戏基线支持单稿与按需多稿，仍要求人工选择和质量证据', (t) => {
-  const f = fixture(t); const record = baseline(f); record.stack = 'cocos'; delete record.designRoute;
+  const f = fixture(t); const record = baseline(f, 1); record.stack = 'cocos'; delete record.designRoute;
   record.visualResearchRef = visualResearchFixture(f.repo, f.work.projectId, 'cocos');
   f.work.stack = 'cocos'; f.work.workItemType = 'DISPLAY_LAYER';
   let version = 0;
@@ -575,19 +591,37 @@ test('Schema接受可编辑Figma快照并拒绝缺节点身份，模板不预写
   assert.equal(validate(f.snapshot), true, JSON.stringify(validate.errors));
   delete f.snapshot.nodeId; assert.equal(validate(f.snapshot), false);
   const template = JSON.parse(readFileSync(new URL('../../skills/app-workflow-control/templates/figma-app-baseline.json', import.meta.url), 'utf8'));
-  assert.equal(template.candidates.length, 1); assert.ok(template.candidates.every((candidate) => candidate.qualityChecks.every((item) => item.status === 'NOT_RUN')));
+  assert.deepEqual(template.candidates.map((candidate) => candidate.candidateId), ['direction-a', 'direction-b', 'direction-c']);
+  assert.equal(new Set(template.candidates.map((candidate) => candidate.path)).size, 3);
+  assert.equal(new Set(template.candidates.map((candidate) => candidate.visualSourceRef.path)).size, 3);
+  assert.ok(template.candidates.every((candidate) => candidate.qualityChecks.every((item) => item.status === 'NOT_RUN')));
 });
 
-test('基线Schema支持游戏推荐稿和多稿，Figma 多方案仍需指定数量', (t) => {
+test('基线 Schema 区分图片三稿、直接设计单稿、局部增量和游戏基线', (t) => {
   const f = fixture(t); const base = new URL('../../skills/app-workflow-control/schemas/', import.meta.url);
   const ajv = new Ajv2020({ strict: false, validateFormats: false });
   for (const name of ['work-item.schema.json', 'human-review.schema.json']) ajv.addSchema(JSON.parse(readFileSync(new URL(name, base), 'utf8')), name);
   const validate = ajv.compile(JSON.parse(readFileSync(new URL('global-visual-baseline.schema.json', base), 'utf8')));
-  assert.equal(validate(baseline(f)), true, JSON.stringify(validate.errors));
+  const images = baseline(f);
+  assert.equal(validate(images), true, JSON.stringify(validate.errors));
+  images.exploration = { kind: 'redesign' };
+  assert.equal(validate(images), true, JSON.stringify(validate.errors));
+  const single = baseline(f, 1);
+  assert.equal(validate(single), false);
+  const local = { ...single, exploration: { kind: 'increment', sourceBaselineRef: write(f.repo, 'source.json', images) } };
+  assert.equal(validate(local), true, JSON.stringify(validate.errors));
+  assert.equal(validate({ ...local, candidates: images.candidates }), false);
+  const direct = structuredClone(single);
+  delete direct.candidates[0].visualSourceRef;
+  direct.candidates[0].figmaSnapshotRef = f.doc.figmaDesignRef;
+  assert.equal(validate(direct), true, JSON.stringify(validate.errors));
+  assert.equal(validate({ ...direct, candidates: Array(3).fill(direct.candidates[0]) }), false);
   const multiple = baseline(f, 2); assert.equal(validate(multiple), false);
-  multiple.exploration = { kind: 'initial', requestedCount: 2, userMessageRef: 'test-only://requested-two' };
+  multiple.exploration = { kind: 'initial', requestedCount: 2 };
+  assert.equal(validate(multiple), false);
+  multiple.exploration.userMessageRef = 'test-only://requested-two';
   assert.equal(validate(multiple), true, JSON.stringify(validate.errors));
-  const game = baseline(f); game.stack = 'cocos'; delete game.designRoute;
+  const game = baseline(f, 1); game.stack = 'cocos'; delete game.designRoute;
   assert.equal(validate(game), true, JSON.stringify(validate.errors));
   game.candidates = [];
   assert.equal(validate(game), false);

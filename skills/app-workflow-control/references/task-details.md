@@ -11,8 +11,8 @@
 | `visual-stage` | V1 带 `--to V2 --decision <决定>`，V2 带 `--to V3 --groups <分组>`，V3 验证通过后带 `--to V4` |
 | `assess-change` | 修改前用 `--spec <修改文件>` 只读预览组、文件、宿主和消费者的[影响范围](change-impact.md) |
 | `revise-module` | 按 V4 反馈补齐同一 `--spec <修改文件>` 的依据、联动与复验结论，按组回到生产或实现 |
-| `check-global-visual-draft` | 在阶段 4 全局视觉出稿前用 `--proposal <方案路径>` 核对已确认的风格、承载方式和配色。游戏首次用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，收到 `stage4-style-source` 后按用户选择搜索关键词或依据文档推理，再带方案路径提交整套方案。有界面的非游戏 App 用 `show_app_workshop`（`review: "stage4_app_style_review"`） 审阅可选方案，按[全局视觉审阅](../references/stage4-style-review.md)处理 `stage4-palette`。收到 `stage4-online-reference` 时按[卡片按需联网](../references/visual-reference-research.md)处理。 |
-| 阶段 4 游戏图稿审阅 | 只用 `show_app_workshop`（`review: "art_review"`） 打开当前清单的局部卡。使用 `global-style-sketches` 提交三张风格草图。有角色且草图已确认时，用 `global-character-design` 提交全套角色设定。草图和角色图均可在原卡直接填写意见，按需修改并在原卡复审。[审阅清单](../references/stage5-review-cards.md#提交清单) |
+| `check-global-visual-draft` | 在阶段 4 全局视觉出稿前用 `--proposal <方案路径>` 核对已确认的游戏画法或 App 视觉风格与界面策略。游戏首次用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，收到 `stage4-style-source` 后按用户选择搜索关键词或依据文档推理，再带方案路径提交整套方案。有界面的非游戏 App 用 `show_app_workshop`（`review: "stage4_app_style_review"`） 提交[一套推荐方案及依据](stage4-style-review.md)，由用户确认或填写修改意见。收到 `stage4-online-reference` 时按[卡片按需联网](../references/visual-reference-research.md)处理。 |
+| 阶段 4 游戏与 App 图片审阅 | 只用 `show_app_workshop`（`review: "art_review"`） 打开当前清单的局部卡。使用 `global-style-sketches` 提交三张游戏风格草图或三张完整的 [App 代表页草图](stage4-style-review.md#app-style-sketches)。首批有角色且草图已确认时，用 `global-character-design` 提交全套角色设定。草图和角色图均可在原卡直接填写意见，按需修改并在原卡复审。[审阅清单](../references/stage5-review-cards.md#提交清单) |
 | `plan` | `--spec <计划路径>`，用 [计划模板](../templates/work-plan.json) 冻结实施包和空证据清单，收窄单元范围。 |
 | `reassess` | `--spec <复核记录路径>`，在执行前补交有理由的 F0、F1 或 F2 结论。允许在返工的新轮次中提交，工作项仍需显式解除返工。 |
 | `rebind-upstream` | `--reason <原因>`，重验同一项目、同一技术栈已重审的产品或游戏方案。发布任务更换最终集成路径时附 `--final-integration <工作项路径>`。 |

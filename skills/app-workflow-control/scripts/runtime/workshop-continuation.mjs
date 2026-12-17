@@ -5,11 +5,11 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
-import { ASSET_LAYERING_RULE, GAME_STACKS } from './constants.mjs';
+import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_STACKS } from './constants.mjs';
 import { persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
-import { loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
+import { appSketchComparison, loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
 import { isTargetReview } from './target-review.mjs';
 import { needsVisualTarget } from './target-records.mjs';
@@ -28,17 +28,15 @@ const activeSummaries = new Map();
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
   'stage4-style-source': '根据用户选择推荐游戏画法并送审。',
-  'stage4-online-reference': '按「卡片按需联网」补充阶段 4 参考，游戏将适用结果整理为可选画法，再重新送审。',
+  'stage4-online-reference': '按「卡片按需联网」补充阶段 4 参考，结合当前方案更新一套推荐及理由，在原卡重新送审。',
   'v2-online-reference': '按当前草图状态补充参考并重新送审。',
   'v2-use-local-reference': '核对已选本地参考和出稿门禁后继续。',
-  'stage4-palette': '按「阶段 4 全局视觉方向审阅」的规则为当前风格补充配色候选，再重新送审。',
   'stage3-entity-deletion': '准备实体删除影响和功能接手方案，等待确认。',
   'entity-revision': '按数据实体已保存的请求修改方案并重新送审。',
 };
 const ACTION_FIELDS = {
   'stage4-style-source': ['keywords'],
-  'stage4-online-reference': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool'],
-  'stage4-palette': ['proposalPath', 'proposalSha256', 'styleId', 'presentationId', 'paletteId', 'customDirection', 'showTool', 'review'],
+  'stage4-online-reference': ['proposalPath', 'proposalSha256', 'styleId', 'customDirection'],
   'v2-online-reference': ['planRef', 'reviewVersion', 'state'],
   'v2-use-local-reference': ['planRef', 'reviewVersion'],
   'stage3-entity-deletion': ['token'],
@@ -200,9 +198,6 @@ function continuationAction(entry, work, record) {
       return monetizationDesignInstruction(record?.selectedId, record?.selectionDetails)
         + `将确认的盈利和语言选择直接同步到后续方案，保留原推荐稿和决定，不重复送审选择卡。按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
     }
-    if (entry.intent === 'advance' && kind === 'global-style' && !GAME_STACKS.includes(work.stack)) {
-      return '按 source 的 selectedId、selectionDetails 同步已选视觉风格、承载方式和配色。保留原推荐稿和决定，不重复送审选择卡，直接准备 global-visual-baseline 的实际视觉稿。';
-    }
     if (advanceFoundation && kind === 'foundation-review') {
       return '核对 source 对应的 foundation-review 决定、当前清单和附件。' + foundationContinuation(work);
     }
@@ -221,17 +216,31 @@ function continuationAction(entry, work, record) {
         : '读取 source 指向的确认决定，按 manifestRef 核对清单中 loadingIdeas 首项及设计稿，将稿件和决定纳入基础工程 designRefs。在阶段 4 实现统一加载服务、场景内等待层及独立跳转加载进度页，按适用范围绑定真实进度与完成事件，核对快速跳过、慢速循环和中断恢复。'
           + foundationContinuation(work);
     }
-    if (entry.intent === 'advance' && GAME_STACKS.includes(work.stack)) {
+    if (entry.intent === 'advance') {
+      const game = GAME_STACKS.includes(work.stack);
       if (kind === 'global-style') {
-        return '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison
-          + '分别生成三张低细节草图，逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。hasCharacters 只核对首批角色。首批无角色且无其他视觉取舍时，在清单中声明 confirmVisualBaseline: true 让用户同时确认全局视觉基线。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
+        // 两种首卡都只决定出稿依据。应用要保留任务和交互信息，游戏用低细节场景比较用光。
+        const direction = game
+          ? '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison + '分别生成三张低细节草图。'
+          : '核对 source 的 selectedId、selectionDetails 和原方案，沿用已确认的视觉风格与界面策略，不重复送审。' + appSketchComparison;
+        return '先通过 check-global-visual-draft。' + direction
+          + '逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。以 styleDecisionRef 引用 source，使用 mode: select-one。hasCharacters 只核对首批角色。首批无角色且无其他视觉取舍时，在清单中声明 confirmVisualBaseline: true 让用户同时确认全局视觉基线。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
       }
       if (kind === 'global-style-sketches') {
-        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿，仅从该稿确定配色、光影和氛围。存在首批角色时，根据游戏设计文档和首批清单核对全员及造型，包含首批画面中未出场的角色。以选中草图原图为参考，在一张图中生成首批所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。逐图列明角色，以 sketchDecisionRef 引用 source，无新增视觉取舍时在清单中声明 confirmVisualBaseline: true，随角色卡确认全局视觉基线。用 show_app_workshop（review 为 art_review）送审 global-character-design。后续新增角色在对应批次设计。首批无角色且未合并确认时另送 global-visual-baseline。';
+        const cast = game ? '游戏设计文档' : '产品需求文档中的吉祥物、养成伙伴或虚拟助手';
+        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿，仅从该稿确定配色、光影和氛围。'
+          + (game ? '' : '从选中稿提取字体层级、间距、控件形态和状态反馈，写入全局视觉规范。')
+          + '存在首批角色时，根据' + cast
+          + '和首批清单核对全员及造型，包含首批画面中未出场的角色。以选中草图原图为参考，在一张图中生成首批所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。'
+          + (game ? '' : '按产品需要补齐多视图、表情、成长阶段和动作，注明页面中的比例、位置、遮挡及动画触发与恢复条件。')
+          + '逐图列明角色，以 sketchDecisionRef 引用 source，无新增视觉取舍时在清单中声明 confirmVisualBaseline: true，随角色卡确认全局视觉基线。用 show_app_workshop（review 为 art_review）送审 global-character-design。后续新增角色在对应批次设计。首批无角色且未合并确认时，以 artDecisionRef 引用 source，另送 global-visual-baseline。';
       }
       if (kind === 'global-character-design') {
-        return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，用 show_app_workshop（review 为 art_review） 送审 global-visual-baseline。';
+        return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，以 artDecisionRef 引用 source，用 show_app_workshop（review 为 art_review）送审 global-visual-baseline。';
       }
+    }
+    if (entry.intent === 'revise' && kind === 'global-style' && APP_STYLE_STACKS.includes(work.stack)) {
+      return '按 source 的修改意见，结合产品需求和调研修订唯一推荐的视觉风格与界面策略。自定义方向写回原方案。配色留到三张草图探索，用 refresh_app_workshop 的 stage4_app_style_review 在原卡送审，确认后再出稿。';
     }
     if (entry.intent === 'revise' && kind === 'global-style-sketches') {
       return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。沿用原 reviewId 和各图 ID，用 show_app_workshop（review 为 art_review） 在原草图卡展示更新后的三张图，等待确认。';

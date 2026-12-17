@@ -3,7 +3,7 @@ import { feedbackGuidance } from './module-feedback.mjs';
 import { moduleArtGuidance } from './module-art.mjs';
 import { needsVisualTarget, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
 import { targetReviewProgress } from './target-review.mjs';
-import { ASSET_LAYERING_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
+import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { getWorkMonetization, getWorkSource } from './work-source.mjs';
@@ -131,17 +131,20 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const persistent = status === 'PASS' && !pendingBatch && persistentModuleInstruction(work);
   const task = pendingBatch ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
-  // 只在游戏方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
-  const draftingGame = isGame && ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState);
-  const projectDraft = draftingGame && work.workItemType === 'PROJECT'
+  // 只在方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
+  const drafting = ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work?.globalState);
+  const projectDraft = isGame && drafting && work.workItemType === 'PROJECT'
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
       'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 用已确认的构想和版本约束给一套原创推荐 GDD。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。',
       'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，形成一套推荐技术方案，已决定的路线直接沿用，未决路线在技术方案原卡选择。在「模块规划」后按 skills/app-workflow-control/references/game-content-plan.md 填写「内容扩展规划」，确认首批和扩展能力。后续编号在首批验收后确定。',
     }[work.stageId] : undefined;
-  const foundationDraft = draftingGame && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
-    && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef
-    ? '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，选稿后定稿。'
+  const foundationDraft = drafting && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
+    && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef;
+  const styleGuide = isGame
+    ? GAME_STYLE_RULE + '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，选稿后定稿。'
+    : APP_STYLE_STACKS.includes(work?.stack) && work.visual?.designSource?.kind !== 'figma-direct'
+    ? '有界面的应用首次定调或实质改版采用图片路线时，根据 PRD、目标用户、竞品调研和核心任务推导界面策略，用 stage4_app_style_review 只推荐一种视觉风格和界面策略，说明依据，等待确认或修改意见。已有决定直接沿用。用同一核心任务的三张代表页草图探索构图、配色、光影和氛围，送审 global-style-sketches，首批有角色时再送审 global-character-design，从选中稿提取视觉规范，确认全局视觉基线。'
     : undefined;
   const loadingStep = foundationLoadingStep(work);
   const composition = [];
@@ -242,7 +245,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),
       ...(projectDraft ? [projectDraft] : []),
-      ...(foundationDraft ? [GAME_STYLE_RULE + foundationDraft] : []),
+      ...(foundationDraft && styleGuide ? [styleGuide] : []),
       ...(loadingStep ? [loadingStep] : []),
       ...(content?.instruction ? [content.instruction] : []),
       ...(levelTask ? [levelTask.instruction] : []),

@@ -24,7 +24,7 @@ import { response } from '../../skills/app-workflow-control/scripts/runtime/resp
 
 const CLI = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
 
-test('全局视觉推荐仅提示仍在准备方案的标准游戏基础工程', () => {
+test('仅为准备方案的标准客户端提示全局视觉推荐，应用首卡不预选配色', () => {
   const work = {
     stack: 'phaser', workItemType: 'FOUNDATION', stageId: 'foundation-engineering',
     workflowMode: 'standard', globalState: 'PROPOSAL',
@@ -34,6 +34,13 @@ test('全局视觉推荐仅提示仍在准备方案的标准游戏基础工程',
     .some((step) => step.includes('只推荐画法'));
   assert.equal(hasRecommendation(work), true);
   assert.equal(hasRecommendation({ ...work, stack: 'flutter' }), false);
+  /** 直接接手时也能看到首卡和后续选稿次序。 */
+  const next = (changes) => response({ status: 'PASS', work: { ...work, stack: 'flutter', ...changes } }).next.join(' ');
+  assert.doesNotMatch(next({}), /初始配色|已选配色/);
+  assert.match(next({}), /stage4_app_style_review.*三张代表页草图.*global-style-sketches.*global-character-design/);
+  for (const changes of [{ stack: 'nodejs' }, { workflowMode: 'light' }, { globalState: 'REVIEW' }, { visual: { designSource: { kind: 'figma-direct' } } }]) {
+    assert.doesNotMatch(next(changes), /stage4_app_style_review/);
+  }
   assert.equal(hasRecommendation({ ...work, workflowMode: 'light' }), false);
   assert.equal(hasRecommendation({ ...work, globalState: 'REVIEW' }), false);
   assert.equal(hasRecommendation({ ...work, foundationVisualRef: { path: 'frozen-visual.json' } }), false);
@@ -125,8 +132,7 @@ async function fixture(t, stack = 'phaser', designMethod) {
   const proposalPath = 'docs/style.json';
   const proposal = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack, visualResearchRef,
     recommendedId: 'pixel-art', reason: '使用清晰的像素剪影区分采集道具和林间背景。',
-    ...(stack === 'flutter' && { recommendedPresentationId: 'task-form-list', presentationReason: '突出当前任务与必要状态。',
-      recommendedPaletteId: 'forest-gold', paletteReason: '琥珀色可突出可拾取的目标。' }) };
+    ...(stack === 'flutter' && { recommendedPresentationId: 'task-form-list', presentationReason: '突出当前任务与必要状态。' }) };
   await put(proposalPath, proposal);
   return { repo, work, workItemPath, proposal, proposalPath, put,
     /** 用正常工具路径展示和只读查询。 */
@@ -431,8 +437,7 @@ test('联网画法要求有效来源和唯一 ID，非游戏方案不能添加',
   assert.equal((await card()).onlineStyles[0].references[0].url, 'https://example.com/art');
 
   const app = await fixture(t, 'flutter');
-  await app.put(app.proposalPath, { ...app.proposal, recommendedId: 'platform-native',
-    recommendedPaletteId: 'clear-blue', onlineStyles: [style] });
+  await app.put(app.proposalPath, { ...app.proposal, recommendedId: 'platform-native', onlineStyles: [style] });
   await assert.rejects(app.card(SHOW_STAGE4_APP_STYLE_REVIEW), /联网画法候选仅适用于游戏方案/);
 });
 
@@ -441,61 +446,81 @@ test('非游戏基础工程无法发起游戏全局风格审阅', async (t) => {
   await assert.rejects(card(), /不处于游戏基础工程/);
 });
 
-test('非游戏 App 用自己的九格预设和实际选择进行阶段 4 出稿检查', async (t) => {
+test('App 仅确认推荐风格和界面策略，三张完整代表页独立出稿与重试', async (t) => {
   const { repo, workItemPath, proposal, proposalPath, put, card, gate } = await fixture(t, 'flutter', 'host-tool');
   await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /必须选自预设/);
-  await put(proposalPath, { ...proposal, recommendedId: 'platform-native', reason: '首页需要熟悉的搜索、活动列表和导航。',
-    recommendedPaletteId: 'clear-blue', paletteReason: '蓝色按钮可突出添加活动入口。' });
+  await put(proposalPath, { ...proposal, recommendedId: 'platform-native', reason: '首页需要熟悉的搜索、活动列表和导航。' });
   const pending = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
   assert.equal(pending.recommendedId, 'platform-native');
-  assert.equal(pending.presentationLabel, '核心任务承载方式');
   assert.equal(pending.recommendedPresentationId, 'task-form-list');
-  assert.equal(pending.presets.length, 9);
-  assert.equal(pending.palettes.length, 12);
-  assert.ok(pending.palettes.slice(0, 6).every(({ source }) => source.url.startsWith('https://www.radix-ui.com/')));
-  assert.ok(pending.palettes.slice(6).every(({ source }) => source === undefined));
-  assert.deepEqual({ column: pending.presets.at(-1).column, row: pending.presets.at(-1).row }, { column: 2, row: 2 });
+  assert.deepEqual(pending.presets.map(({ id }) => id), ['platform-native']);
+  assert.deepEqual(pending.presentations.map(({ id }) => id), ['task-form-list']);
+  assert.equal(pending.palettes, undefined);
   assert.throws(gate, /未获确认/);
-  const selected = await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
-    token: pending.token, decision: 'APPROVED', selectedId: 'editorial:map-navigation:warm-sand',
+  const scope = { projectPath: repo, workItemPath, stageId: 'foundation-engineering' };
+  /** 通过工坊的实际工具检查风格确认前后的出稿目标和单图请求。 */
+  const call = (name, args = {}) => callAppWorkshopTool(name, { ...scope, ...args });
+  assert.deepEqual((await call('read_workshop_images')).imageGeneration.targets, []);
+  /** 使用同一枚令牌验证非法改选不会消耗有效确认。 */
+  const approve = (selectedId) => callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
+    token: pending.token, decision: 'APPROVED', selectedId,
   });
+  await assert.rejects(approve('editorial'), /一致|有效/);
+  await assert.rejects(approve('platform-native:task-form-list:clear-blue'), /一致|有效/);
+  const selected = await approve('platform-native');
   assert.deepEqual((await card('read_stage4_app_style_review')).decisionRef, selected.decisionRef);
   const recovered = readStage4Submission(pending.token, STAGE4_APP_STYLE_REVIEW_UI.resourceUri);
   assert.deepEqual(recovered.decisionRef, selected.decisionRef);
   assert.deepEqual([recovered.selectedId, recovered.selectedPresentationId, recovered.selectedPaletteId],
-    ['editorial', 'map-navigation', 'warm-sand']);
-  assert.equal(gate().metadata.style.id, 'editorial');
-  assert.equal(gate().metadata.palette.id, 'warm-sand');
-  assert.equal(gate().metadata.presentation.id, 'map-navigation');
+    ['platform-native', undefined, undefined]);
+  assert.equal(gate().metadata.style.id, 'platform-native');
+  assert.equal(gate().metadata.palette, undefined);
+  assert.equal(gate().metadata.presentation.id, 'task-form-list');
   assert.ok(gate().metadata.style.visual.typography);
-  const scope = { projectPath: repo, workItemPath, stageId: 'foundation-engineering' };
-  const { imageGeneration } = await callAppWorkshopTool('read_workshop_images', scope);
-  assert.deepEqual(imageGeneration.targets.map(({ id }) => id), ['foundation-design']);
+  const { imageGeneration } = await call('read_workshop_images');
+  assert.deepEqual(imageGeneration.targets.map(({ id }) => id), [1, 2, 3].map((number) => `foundation-style-sketch-${number}`));
+  assert.deepEqual(imageGeneration.targets.map(({ label }) => label), ['草图 A', '草图 B', '草图 C']);
+  const requestIds = [];
+  let revision = imageGeneration.revision;
+  for (const { id, label } of imageGeneration.targets) {
+    const request = await call('request_workshop_image', { revision, targetId: id });
+    requestIds.push(request.requestId);
+    revision = request.imageGeneration.revision;
+    const { target, promptInstructions } = await call('read_workshop_image_request', { requestId: request.requestId });
+    assert.equal(target.id, id);
+    assert.equal(target.method, 'host-tool');
+    assert.deepEqual(target.sources, [pending.reviewRef, selected.decisionRef]);
+    for (const phrase of ['platform-native', 'task-form-list', `界面策略「${proposal.presentationReason}」`,
+      '同一核心任务', '完整代表页', '主要操作一致', '构图、配色、光影和氛围', '视觉 brief', `只生成${label}`, '遵守指定文案和布局']) {
+      assert.ok(promptInstructions.includes(phrase), phrase);
+    }
+    assert.doesNotMatch(promptInstructions, /剪影|简化占位|玩法状态|低细节/u);
+  }
+  assert.equal(new Set(requestIds).size, 3);
+  // 单独重开 B，A 和 C 仍能使用首次签发的请求。
+  const failed = await call('record_workshop_image', { requestId: requestIds[1], status: 'failed', detail: '渲染中断' });
+  const retry = await call('request_workshop_image', { revision: failed.imageGeneration.revision, targetId: imageGeneration.targets[1].id });
+  assert.notEqual(retry.requestId, requestIds[1]);
+  assert.deepEqual(retry.imageGeneration.targets.map(({ request }) => request.id), [requestIds[0], retry.requestId, requestIds[2]]);
+  assert.ok(retry.imageGeneration.targets.every(({ request }) => request.status === 'pending'));
 });
 
-test('非游戏生成配色保留预览与对比度校验', async (t) => {
-  const { repo, proposal, proposalPath, put, card, gate } = await fixture(t, 'flutter');
-  const candidate = { id: 'ai-copper-mist', styleId: 'editorial', label: '铜绿晨雾', description: '用铜金色突出操作。',
-    colors: { background: '#203630', surface: '#30453B', text: '#FFEFDF', primary: '#FFB65F', onPrimary: '#241A16', accent: '#64BCAA' } };
-  const generated = { ...proposal, recommendedId: 'platform-native', recommendedPaletteId: 'clear-blue',
-    generatedPalettes: [candidate], previewChoice: { styleId: 'editorial', paletteId: candidate.id, presentationId: 'task-form-list' } };
-  await put(proposalPath, generated);
-  const pending = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
-  assert.deepEqual(pending.previewChoice, generated.previewChoice);
-  assert.ok(pending.palettes.some(({ id }) => id === candidate.id));
-  const approved = await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
-    token: pending.token, decision: 'APPROVED', selectedId: `editorial:task-form-list:${candidate.id}`,
-  });
-  const restored = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
-  assert.equal(restored.decision, 'APPROVED');
-  assert.deepEqual(restored.decisionRef, approved.decisionRef);
-  assert.equal(restored.selectedId, approved.selectedId);
-  assert.equal(restored.token, undefined);
-  assert.deepEqual(gate().metadata.palette, candidate);
-  await put(proposalPath, { ...generated, generatedPalettes: [{ ...candidate, colors: { ...candidate.colors, text: '#203630' } }] });
-  await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /对比度/);
-  await put(proposalPath, { ...generated, generatedPalettes: [{ ...candidate, colors: pending.palettes[0].colors }] });
-  await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /色值组合重复/);
+test('App 方案拒绝预设配色与预览选择，确认时必须有完整调研依据', async (t) => {
+  const { repo, proposal, proposalPath, put, card } = await fixture(t, 'flutter');
+  const valid = { ...proposal, recommendedId: 'platform-native' };
+  for (const field of ['recommendedPaletteId', 'paletteReason', 'generatedPalettes', 'previewChoice']) {
+    await put(proposalPath, { ...valid, [field]: field === 'generatedPalettes' ? [] : '预先设定' });
+    await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /配色|预览/, field);
+  }
+  for (const field of ['recommendedId', 'reason', 'recommendedPresentationId', 'presentationReason']) {
+    await put(proposalPath, { ...valid, [field]: undefined });
+    await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /预设|理由|界面策略|承载方式/, field);
+  }
+  await put(proposalPath, { ...valid, visualResearchRef: undefined });
+  const draft = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
+  await assert.rejects(callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
+    token: draft.token, decision: 'APPROVED', selectedId: valid.recommendedId,
+  }), /补齐调研依据/);
 });
 
 test('自定义方向由方案确定，完整确认后回读并用于出稿', async (t) => {
@@ -527,24 +552,35 @@ test('自定义方向由方案确定，完整确认后回读并用于出稿', as
   await assert.rejects(submit(pending, { ...chosen, selectionDetails: { customDirection: '另一种风格' } }), /已有审阅决定/);
 });
 
-test('非游戏自定义方向与画布承载组合进入出稿依据', async (t) => {
+test('App 自定义方向只能按推荐原文确认，画布策略随方案进入出稿依据', async (t) => {
   const { repo, proposal, proposalPath, put, card, gate } = await fixture(t, 'flutter');
-  await put(proposalPath, { ...proposal, recommendedId: 'custom', customDirection: '柔和纸面与手写刻度',
-    recommendedPaletteId: 'clear-blue', paletteReason: '保持可读。', recommendedPresentationId: 'editing-canvas' });
+  const customDirection = '柔和纸面与手写刻度';
+  await put(proposalPath, { ...proposal, recommendedId: 'custom', customDirection, recommendedPresentationId: 'editing-canvas' });
   const pending = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
-  const decision = await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
-    token: pending.token, decision: 'APPROVED', selectedId: 'custom:editing-canvas:clear-blue',
-    selectionDetails: { customDirection: '手绘纹理与清晰画布工具' },
+  assert.deepEqual(pending.presets, []);
+  assert.deepEqual(pending.presentations.map(({ id }) => id), ['editing-canvas']);
+  assert.equal(pending.customDirectionDraft, customDirection);
+  /** 自定义文案只能回传原文，不能绕过反馈流程修改推荐。 */
+  const approve = (selectionDetails) => callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
+    token: pending.token, decision: 'APPROVED', selectedId: 'custom', selectionDetails,
   });
-  assert.equal(decision.selectedPresentationId, 'editing-canvas');
-  assert.equal(gate().metadata.style.description, '手绘纹理与清晰画布工具');
+  await assert.rejects(approve(), /自定义方向/);
+  await assert.rejects(approve({ customDirection: '手绘纹理与清晰画布工具' }), /一致/);
+  const decision = await approve({ customDirection });
+  assert.equal(decision.selectedId, 'custom');
+  assert.equal(decision.selectedPresentationId, undefined);
+  assert.deepEqual((await card('read_stage4_app_style_review')).selectionDetails, { customDirection });
+  assert.equal(gate().metadata.style.description, customDirection);
   assert.equal(gate().metadata.presentation.id, 'editing-canvas');
+  assert.equal(gate().metadata.palette, undefined);
 });
 
 test('无界面服务沿用原工程流程', async (t) => {
-  const { card, gate } = await fixture(t, 'nodejs');
+  const { card, gate, repo, workItemPath } = await fixture(t, 'nodejs');
   await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /不处于非游戏 App 基础工程/);
   assert.throws(gate, /没有全局视觉风格审阅/);
+  const scope = { projectPath: repo, workItemPath, stageId: 'foundation-engineering' };
+  assert.deepEqual((await callAppWorkshopTool('read_workshop_images', scope)).imageGeneration.targets, []);
 });
 
 test('阶段 4 风格稿变化后重审当前文件，保留原审阅记录并重新绑定代次', async (t) => {

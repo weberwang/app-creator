@@ -298,7 +298,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 13, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/stage4-style-review.html' } },
     { id: 14, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/v4-asset-review.html' } },
     { id: 15, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/v4-frame-animation.html' } },
-    { id: 16, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/stage4-app-style-review.html' } },
+    { id: 16, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/stage4-app-recommendation.html' } },
     { id: 17, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/project-workshop.html' } },
     { id: 18, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/workshop.html' } },
     { id: 19, method: 'tools/call', params: { name: 'open_app_workshop', arguments: {} } },
@@ -517,13 +517,13 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   }
   assert.match(stage4Resource.text, /stage4-online-reference/);
   assert.match(sketchResource.text, /v2-online-reference/);
-  assert.match(stage4Resource.text, /id="game-plan"/);
+  assert.match(stage4Resource.text, /id="style-plan"/);
   const [stage4AppResource] = replies.find(({ id }) => id === 16).result.contents;
   assert.equal(stage4AppResource.mimeType, resource.mimeType);
   assert.equal(stage4AppResource._meta.ui.csp?.resourceDomains, undefined);
   assert.match(stage4AppResource.text, /"submitTool":"submit_stage4_app_style_review"/);
-  assert.match(stage4AppResource.text, /id="random-palette"/);
-  assert.match(stage4AppResource.text, /id="palette-grid"/);
+  assert.match(stage4AppResource.text, /id="presentation-reason"/);
+  assert.doesNotMatch(stage4AppResource.text, /id="(?:random-palette|palette-grid|style-grid|custom-direction)"/);
   const [, appAtlas] = /data:image\/webp;base64,([A-Za-z0-9+/=]+)/.exec(stage4AppResource.text) ?? [];
   assert.ok(appAtlas);
   assert.deepEqual(Buffer.from(appAtlas, 'base64'), readFileSync(join(output, 'skills/app-workflow-control/assets/app-style-references.webp')));

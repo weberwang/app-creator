@@ -3,7 +3,7 @@ import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -119,12 +119,8 @@ function visibleTabs(value) {
     }
     return tabs;
   }
-  if (value.reviewKind === 'global-style') {
-    // 内置预设仅供选择，允许记录与实际风格绑定的 AI 配色候选意见。
-    return peers((value.palettes || []).filter(({ id, styleId }) =>
-      typeof id === 'string' && id.startsWith('ai-') && typeof styleId === 'string' && styleId), 'label', 'palette:');
-  }
-  if (value.presets || value.palettes) return [...peers(value.presets, 'label', 'style:'), ...peers(value.palettes, 'label', 'palette:')];
+  // 首卡只接收整份推荐的修改意见，不为风格或色板生成可单独编辑的标签。
+  if (value.reviewKind === 'global-style') return [];
   // 盈利模式由工作流固定定义，只允许单选。方案正文中的章节仍能单独提交意见。
   const options = value.reviewKind === 'monetization' ? [] : peers(value.options, 'label');
   return [...options, ...peers(value.items, 'title'), ...globalFields(value.globalEntities)];
@@ -212,32 +208,6 @@ function orderedTechnicalEdits(tabs, edits) {
   });
 }
 
-/** 旧标签绑定未记录审阅类型，通过原审阅令牌重新读取方案，禁止旧卡继续编辑预设。 */
-function stage4Binding(token, binding) {
-  if (binding.presetPolicy === 'stage4') return binding;
-  // 旧阶段 4 绑定同时记录画法和配色，其他卡不读取阶段 4 的令牌目录。
-  if (!Array.isArray(binding.tabs) || !binding.tabs.some(({ id }) => id.startsWith('style:'))
-    || !binding.tabs.some(({ id }) => id.startsWith('palette:'))) return binding;
-  const defaults = join(homedir(), '.codex', 'plugins', 'data', 'app-creator-skills');
-  for (const [name, variable] of [
-    ['stage4-style-review', 'STAGE4_STYLE_REVIEW_TOKENS_DIR'],
-    ['stage4-app-style-review', 'STAGE4_APP_STYLE_REVIEW_TOKENS_DIR'],
-  ]) {
-    const directory = process.env[variable] ?? join(defaults, name);
-    if (!isAbsolute(directory)) continue;
-    const root = process.env[variable] === undefined ? homedir() : dirname(resolve(directory));
-    const tokenPath = repoPath(root, relative(root, join(directory, `${token}.json`)).replaceAll('\\', '/'), '审阅令牌');
-    if (!existsSync(tokenPath.absolute)) continue;
-    const stage = readWorkshopReviewToken(root, tokenPath.relative, '阶段 4 审阅令牌');
-    const proposal = readJson(stage.root, stage.proposalPath, '阶段 4 风格方案');
-    const generated = new Set((proposal.generatedPalettes || [])
-      .filter(({ id, styleId }) => typeof id === 'string' && id.startsWith('ai-') && typeof styleId === 'string' && styleId)
-      .map(({ id }) => `palette:${id}`));
-    return { ...binding, tabs: binding.tabs.filter(({ id }) => generated.has(id)), presetPolicy: 'stage4' };
-  }
-  return binding;
-}
-
 /** 结构化拆解编辑仍由 V2 合同终审，本工具仅约束草稿的标签和长度。 */
 function savedEntry(args, tab) {
   const { id, operation, change } = args;
@@ -280,7 +250,7 @@ export async function saveWorkshopReviewTab(args, signal) {
   return withWorkLock(root, `tabs-${scope}`, async () => {
     signal?.throwIfAborted();
     // 标签登记与草稿使用同一把锁，避免另一张卡按旧标签写回并丢掉新请求。
-    let binding = stage4Binding(args.token, reviewTabBinding(root, args.token));
+    let binding = reviewTabBinding(root, args.token);
     if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const missingEntityTab = ['delete', 'add'].includes(args.operation) && args.id.startsWith('global-entity:')
       && !binding.tabs.some(({ id }) => id === args.id);
@@ -389,7 +359,7 @@ export async function withWorkshopTabSubmission(args, operation, { technicalPlan
   const { scope } = reviewTabBinding(root, args.token);
   if (!SCOPE.test(scope)) throw new WorkflowError('审阅标签绑定无效');
   return withWorkLock(root, `tabs-${scope}`, async () => {
-    const binding = stage4Binding(args.token, reviewTabBinding(root, args.token));
+    const binding = reviewTabBinding(root, args.token);
     if (binding.scope !== scope) throw new WorkflowError('审阅标签已更新，请重新打开卡片');
     const { path, edits, submitted } = readEdits(root, scope, binding);
     // 整卡决定已经持久化时，原处理器负责幂等回读，不再重复保存反馈及删除影响。
@@ -400,12 +370,9 @@ export async function withWorkshopTabSubmission(args, operation, { technicalPlan
       throw new WorkflowError('请先在实体卡确认删除影响和接手方案');
     }
     const deletionPlans = deletionEdits.map(({ id, label, deletionPlan }) => ({ id, label, ...deletionPlan }));
-    if (binding.presetPolicy === 'stage4' && args.decision === 'REJECTED') {
-      const allowed = new Set(binding.tabs.map(({ id }) => id));
-      const requests = args.feedback?.matchAll(/(?:删除|修改)「[^\n]*?」\[((?:style|palette):[^\]\n]+)\]/g) ?? [];
-      for (const request of requests) {
-        if (!allowed.has(request[1])) throw new WorkflowError('内置预设不支持编辑或删除');
-      }
+    if (binding.presetPolicy === 'stage4' && args.decision === 'REJECTED'
+      && /(?:删除|修改)「[^\n]*?」\[(?:style|palette):[^\]\n]+\]/u.test(args.feedback ?? '')) {
+      throw new WorkflowError('推荐方向仅接受整卡意见，不能编辑或删除预设');
     }
     const feedback = edits.filter(needsRework);
     // 等待聊天表单时，另一张卡可能已保存逐项修改。即便意见文字相同也不能代交其结构化操作。

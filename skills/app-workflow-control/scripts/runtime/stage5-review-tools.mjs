@@ -210,6 +210,7 @@ function panelState(binding, content, slot, token) {
     projectPath: binding.repo, workItemPath: binding.workItemPath,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
+    ...(content.appArt && { appArt: true }),
     ...(content.manifest.kind === 'global-style-sketches' && { hasCharacters: content.manifest.hasCharacters }),
     ...(content.manifest.kind === 'global-character-design' && { hasCharacters: true }),
     ...(content.manifest.confirmVisualBaseline && { confirmVisualBaseline: true }),
@@ -315,6 +316,10 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const work = loadWork(root, workItemPath);
   const content = loadManifest(root, work, args.manifestPath, kind, verifyFiles);
   validateStage4ArtReview(root, workItemPath, work, content.manifest);
+  // 展示用语取自工作项，清单不能自行切换应用和游戏的审阅提示。
+  if (['global-style-sketches', 'global-character-design'].includes(content.manifest.kind)) {
+    content.appArt = !GAME_STACKS.includes(work.stack);
+  }
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
   if (binding.kind === 'module-plan' && verifyFiles) {
     // 只有确实展示过的实体才能随模块批准。令牌同时绑定原材料，防止草稿开卡后补绑实体。

@@ -22,7 +22,7 @@ YouTube Playables 在基础工程先打通专用 Web 导出及 HTML 的 SDK 加�
 
 按 [E03–E08 基础工程与视觉判定](../../app-creator-workflow/references/decision-e.md)区分无界面服务的运行证据与有界面项目的全局视觉基线。
 
-基础工程阶段有全局视觉设计范围时，按已确认的产品范围和技术约束准备[全局视觉方案](../../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)。游戏沿用[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)，非游戏项目制作并确认适用的代表稿或预览。将确认稿、全局规则、适用的角色设定及用户决定随冻结基线交给模块 V2。V2 依据 V1 方案和该基线整理可复用布局与差异，按需制作代表稿。V3 验证全部适用流程、状态及进度，V4 集中确认。若全局方向需变更，回阶段 4 更新并重新确认受影响的基线。截图与预览由用户人工检查，外部写入、付费和设备运行遵守已有授权。
+基础工程阶段有全局视觉设计范围时，按已确认的产品范围和技术约束准备[全局视觉方案](../../app-creator-workflow/references/workflow.md#stage-4-visual-proposal)。游戏沿用[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)，有界面 App 的图片路线按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)从三张完整代表页中选稿，首批有角色时再确认全套角色设定。直接 Figma 设计沿用实际节点预览。将确认稿、全局规则、适用的角色设定及用户决定随冻结基线交给模块 V2。V2 依据 V1 方案和该基线独立制作模块稿，按组整理可复用布局与差异。V3 验证全部适用流程、状态及进度，V4 集中确认。若全局方向需变更，回阶段 4 更新并重新确认受影响的基线。截图与预览由用户人工检查，外部写入、付费和设备运行遵守已有授权。
 
 1. 按 [E01 工程初始化与最小骨架判定](../SKILL.md#foundation-scope)明确建设范围、走查依据和本批可验证的结果。
 2. 新建时按产品计划和架构选择最小骨架、版本和运行入口，只建设[首条正式功能切片](../../app-creator-workflow/references/workflow.md#功能切片与跨对象依赖)必需的基础能力；沿正式入口、模块与测试路径演进，不为未来功能铺满基础设施或建立长期平行 Demo。只有包含客户端界面时，才按[统一流程](../../app-creator-workflow/references/workflow.md)确认界面语言、默认显示语言和适用屏幕方向：Flutter、Expo 可选横屏、竖屏或双方向，游戏只选一种，ESP32 按实际屏幕与输入。Node.js 按服务端入口、配置、数据和生命周期建立基线，不要求屏幕或视觉材料。迭代时按[增量影响](../../app-creator-workflow/references/professional-conventions.md#incremental-change-impact)保留现有结构，从复现路径、日志和生命周期定位最小受影响区域。

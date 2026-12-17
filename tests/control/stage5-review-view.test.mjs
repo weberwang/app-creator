@@ -153,6 +153,18 @@ test('视觉方案图片提供人工检查提示，其他审阅与无图条目�
   assert.match(source, /图标是否易懂.*重复或多余文字及伪文字.*数值是否准确.*操作条件和后果是否清楚/u);
 });
 
+test('应用的选稿与角色卡沿用三步进度，并按产品需求提示核对内容', async () => {
+  for (const kind of ['global-style-sketches', 'global-character-design']) {
+    const instance = await panel();
+    await open(instance, sample({ stage: '4', kind, appArt: true, hasCharacters: true }));
+    const steps = instance.getNode('stage4-art-progress').children[1].children;
+    assert.deepEqual(steps.map((item) => item.children[0].textContent), ['确认视觉方向', '比较三张代表页草图', '确认角色设定']);
+    const hint = instance.getNode('visual-checks').textContent;
+    assert.match(hint, kind === 'global-style-sketches' ? /核心任务.*信息层级.*主操作.*角色/ : /产品需求.*成长阶段/);
+    assert.doesNotMatch(hint, /游戏|镜头/);
+  }
+});
+
 test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', async () => {
   const instance = await panel();
   await open(instance, sample({ stage: '4', kind: 'global-style-sketches', hasCharacters: false }));

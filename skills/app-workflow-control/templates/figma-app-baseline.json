@@ -38,6 +38,66 @@
           "status": "NOT_RUN"
         }
       ]
+    },
+    {
+      "candidateId": "direction-b",
+      "path": "design/candidates/direction-b.png",
+      "visualSourceRef": {
+        "path": "design/candidates/direction-b-source.json",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "qualityChecks": [
+        {
+          "dimension": "themeFit",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "audienceFit",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "taskReadability",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "viewingComfort",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "artCompletion",
+          "status": "NOT_RUN"
+        }
+      ]
+    },
+    {
+      "candidateId": "direction-c",
+      "path": "design/candidates/direction-c.png",
+      "visualSourceRef": {
+        "path": "design/candidates/direction-c-source.json",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "qualityChecks": [
+        {
+          "dimension": "themeFit",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "audienceFit",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "taskReadability",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "viewingComfort",
+          "status": "NOT_RUN"
+        },
+        {
+          "dimension": "artCompletion",
+          "status": "NOT_RUN"
+        }
+      ]
     }
   ],
   "selectedCandidateId": "",
