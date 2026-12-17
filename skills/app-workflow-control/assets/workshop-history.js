@@ -44,6 +44,11 @@
     return Number.isFinite(time.getTime()) ? time.toLocaleString('zh-CN', { hour12: false }) : '时间未登记';
   }
 
+  /** 仅展示已核验的来源，缺失时不从当前打开的界面猜测。 */
+  function decisionOrigin(record) {
+    return record.decisionSource === 'chat' ? ' · 聊天确认表单' : record.decisionSource === 'panel' ? ' · 工坊卡片' : '';
+  }
+
   /** 当前状态和原决定独立呈现，重置或被替代不会抹去当时的审批结论。 */
   function badge(record) {
     const status = stateLabels[record.status] || '状态未登记';
@@ -52,6 +57,8 @@
     if (record.decision && record.decision !== record.status && record.decision !== 'PENDING') {
       node.append(element('span', ' · 原决定 ' + (stateLabels[record.decision] || record.decision)));
     }
+    const origin = decisionOrigin(record);
+    if (origin) node.append(element('span', origin));
     return node;
   }
 
@@ -63,7 +70,9 @@
       window.workshopReviewVisual?.compact(text, '查看审阅意见');
       node.append(text);
     }
-    if (record.changes) node.append(disclosure(record.changes.technicalRoutes ? '查看技术路线选择' : '查看修改项', record.changes));
+    if (Array.isArray(record.changes?.languages)) {
+      node.append(element('p', '支持语言 ' + record.changes.languages.join('、') + '，默认语言 ' + record.changes.defaultLanguage));
+    } else if (record.changes) node.append(disclosure(record.changes.technicalRoutes ? '查看技术路线选择' : '查看修改项', record.changes));
   }
 
   /** 仅用本轮归档的选项解读决定，不能用新稿解释旧版本的同名目标。 */
@@ -131,6 +140,13 @@
     }
     if (!content) return;
     appendTechnicalRoutes(container, record);
+    if (content.reviewKind === 'monetization' && content.selectionDetails?.languages) {
+      // 用当时的候选名称解释已确认的语言，不能拿新版本的预选代替历史决定。
+      const names = new Map(content.languageOptions.map(({ id, label }) => [id, label]));
+      const { languages, defaultLanguage } = content.selectionDetails;
+      container.append(element('p', '支持语言 ' + languages.map(id => names.get(id) || id).join('、')
+        + '，默认语言 ' + (names.get(defaultLanguage) || defaultLanguage)));
+    }
     const full = element('div');
     if (typeof text === 'string') full.append(element('h4', '送审内容'), element('p', text, 'history-text'));
     for (const item of Array.isArray(content.items) ? content.items : []) {
@@ -363,7 +379,7 @@
           const events = element('ol');
           for (const event of record.events) {
             const item = element('li');
-            item.append(element('span', timestamp(event.at) + ' · ' + (stateLabels[event.status] || '状态未登记')));
+            item.append(element('span', timestamp(event.at) + ' · ' + (stateLabels[event.status] || '状态未登记') + decisionOrigin(event)));
             appendDecision(item, event);
             events.append(item);
           }

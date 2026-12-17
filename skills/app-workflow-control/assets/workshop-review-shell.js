@@ -42,6 +42,7 @@
     let busy = false;
     let generation = 0;
     let pending = false;
+    let discarding = false;
     bar.hidden = request.hidden = preview.hidden = true;
 
     /** 更换卡片、提交或取消时立即撤销旧草稿的确认入口。 */
@@ -59,9 +60,22 @@
     }
 
     /** 仅正在编辑、尚未签发决定的当前卡提供本地重置。 */
-    function draft(available) {
+    function draft(available, discard = false) {
+      // 原稿可能在重置确认打开期间失效，不能将旧确认转成永久放弃。
+      if (discarding !== discard) cancelReset();
+      discarding = discard;
+      request.textContent = discard ? '放弃草稿' : '重置草稿';
+      confirm.textContent = discard ? '确认放弃草稿' : '确认重置草稿';
+      preview.setAttribute('aria-label', confirm.textContent);
       request.hidden = !available || !reset;
       if (request.hidden) cancelReset();
+    }
+
+    /** 原窗口只供核对时明确说明去向，避免误以为意见会随新稿提交。 */
+    function status(text) {
+      where.textContent = text;
+      where.hidden = false;
+      where.setAttribute('role', 'status');
     }
 
     request.addEventListener('click', () => {
@@ -93,7 +107,7 @@
     });
 
     return {
-      draft, setBusy,
+      draft, setBusy, status,
       /** 返回文案与实际入口对应，提交状态变化后也恢复同一目的地。 */
       get label() { return label || '返回阶段详情'; },
       /** 已连接同一稿件时直接恢复原窗口和导航，草稿只存在当前工作区。 */
@@ -119,6 +133,30 @@
     };
   }
 
+  /** 入口独立于会被刷新替换的阶段详情，标签仅显示原审阅位置，不读取沙箱内的草稿。 */
+  function draftShelf(panel, inspect) {
+    const shelf = node('section', 'workshop-review-actions');
+    shelf.setAttribute('aria-label', '本页未提交的草稿');
+    shelf.hidden = true;
+    panel.before(shelf);
+    /** 只在存在未提交的原窗口时提示。再次打开当前审阅仍须先由服务端核对稿件。 */
+    return function render(drafts, busy) {
+      shelf.hidden = !drafts.length;
+      // 隐藏时移除旧按钮及其窗口引用。
+      if (shelf.hidden) return shelf.replaceChildren();
+      const notice = node('span', 'workshop-review-location', '未提交的填写和附件仅留在本页，关闭工坊后将丢失。');
+      notice.setAttribute('role', 'status');
+      const buttons = drafts.map((draft, index) => {
+        const label = draft.context?.location || draft.snapshot.title || '审阅';
+        const button = node('button', 'workshop-view-draft', `查看${draft.stale ? '已失效的' : ''}草稿 ${index + 1} · ${label}`);
+        button.disabled = Boolean(busy);
+        button.addEventListener('click', () => inspect(draft));
+        return button;
+      });
+      shelf.replaceChildren(notice, ...buttons);
+    };
+  }
+
   /** 单状态草图仍允许选择参考。已办结、已撤销或未知决定都不能重建表单。 */
   function editable(snapshot) {
     return Boolean(snapshot && !snapshot.finalizedAt && (snapshot.decision == null || snapshot.decision === 'PENDING'
@@ -131,5 +169,5 @@
       || name === 'suggest_game_balance_model');
   }
 
-  window.workshopReviewShell = { navigation, restoreFocus, editable, readOnly };
+  window.workshopReviewShell = { navigation, draftShelf, restoreFocus, editable, readOnly };
 })();

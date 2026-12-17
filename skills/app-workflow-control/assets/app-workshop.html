@@ -495,6 +495,12 @@
           .map(sketchCard).filter(Boolean);
         if (!text && !items.length && !sketches.length) continue;
         const card = makeElement('article', 'workshop-output');
+        // 含事件明细的方案使用原审阅卡的折叠视图，避免按普通结构图截掉后半段。
+        if (Array.isArray(summary.details) && window.workshopReviewVisual?.feedback) {
+          window.workshopReviewVisual.feedback(card, summary);
+          if (!card.hidden) outputs.append(card);
+          continue;
+        }
         card.append(makeElement('h3', '', summary.title));
         renderWorkshopSummary(card, makeElement, { title: summary.title, text, items, hasImage: Boolean(sketches.length) });
         if (sketches.length) {

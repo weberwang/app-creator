@@ -134,12 +134,23 @@ export function assertUIObservations(data, observations) {
   }
 }
 
+/** 只投影已登记的方案数量和接入计划，避免将计划实接误读为已经投放。 */
+function placementSummary(placements) {
+  if (!Array.isArray(placements) || !placements.length) return '';
+  const simulated = placements.filter(point => point?.delivery === 'simulated').length;
+  const live = placements.filter(point => point?.delivery === 'live').length;
+  const counts = [simulated && '模拟 ' + simulated, live && '真实接入 ' + live].filter(Boolean);
+  if (simulated + live !== placements.length) return '';
+  return '盈利点位 ' + placements.length + ' 个（计划' + counts.join('、') + '）';
+}
+
 /** 汇总可核对的容器数量和主要操作，不输出文件路径、自由文本或未确认的运行结论。 */
 export function summarizeUIPlan(plan) {
   const count = (plan.entries ?? []).filter(entry => entry.assembly === 'dynamic-container').length;
   const modes = new Set((plan.inputTargets ?? []).map(({ platform, primary }) => platforms[platform].name + ' · ' + controls[primary]));
-  if (!count && !modes.size) return null;
-  const text = [count && '数据容器 ' + count + ' 组', ...[...modes].slice(0, 6), modes.size > 6 && '共 ' + modes.size + ' 种操作环境']
+  const placements = placementSummary(plan.placements);
+  if (!count && !modes.size && !placements) return null;
+  const text = [placements, count && '数据容器 ' + count + ' 组', ...[...modes].slice(0, 6), modes.size > 6 && '共 ' + modes.size + ' 种操作环境']
     .filter(Boolean).join('，');
   return { title: '数据展示与操作', text };
 }

@@ -1,4 +1,6 @@
 import { assertUIObservations } from '../../../app-workflow-control/scripts/runtime/module-ui.mjs';
+import { assertControlObservations } from '../../../app-workflow-control/scripts/runtime/module-placements.mjs';
+import { assertPlacementObservations } from '../../../app-workflow-control/scripts/runtime/placement-observations.mjs';
 import { assetKey, assertArtObservations, assertArtProduction } from '../../../app-workflow-control/scripts/runtime/module-art.mjs';
 import { assertFeedbackObservations } from '../../../app-workflow-control/scripts/runtime/module-feedback.mjs';
 import { fileIdentityKey, readJson, WorkflowError } from '../../../app-workflow-control/scripts/runtime/io.mjs';
@@ -85,7 +87,7 @@ function checkObservations(repo, plan, report, passPaths) {
 }
 
 /** 统一驱动十栈的生产和运行校验，工程、宿主、受保护动作另由控制器核对。 */
-export function assertNativeModule(repo, work, phase, plan, manifest) {
+export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan) {
   const requirements = loadProfile(repo, work.stack).evidenceRequirements;
   if (phase === 'V2') return checkProduction(repo, work, plan, requirements);
   if (phase !== 'V3') throw new WorkflowError('原生模块机器检查仅适用 V2 或 V3');
@@ -107,8 +109,11 @@ export function assertNativeModule(repo, work, phase, plan, manifest) {
   }
   checkObservations(repo, plan, report, passPaths);
   assertArtObservations(work, plan, report.observations);
-  assertFeedbackObservations(plan, report.observations);
+  assertFeedbackObservations(plan, report.observations, modulePlan);
   assertUIObservations(plan, report.observations);
+  // 预期来自已经冻结的 V1，运行报告不能通过自报另一份点位清单来改变检查范围。
+  assertControlObservations(modulePlan, report.observations, plan);
+  assertPlacementObservations(modulePlan?.placements, report.observations);
   // 正式工作项在各栈原生消费检查之后，以同一设计坐标核对运行实测值。
   if (work.visual?.stageModel || plan.visualTarget) assertVisualRestoration(repo, work, plan, manifest, report);
 }

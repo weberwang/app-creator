@@ -9,7 +9,7 @@
 将下面的请求发给 Codex。安装完成后，直接跳到[使用](#使用)。
 
 ```text
-请从 https://github.com/weberwang/app-creator.git 的 codex/stage5-four-phases 分支
+请从 https://github.com/weberwang/app-creator.git 的 main 分支
 安装「App 制作工坊」到 Codex。将源码保存在用户目录下的独立文件夹，保留已有改动。
 按 README 的手动安装步骤构建插件、注册本地市场并安装，最后检查插件是否已启用。
 ```
@@ -18,10 +18,10 @@
 
 #### 获取源码
 
-首次安装四阶段版时，在准备长期存放插件的目录中运行以下命令。已有该分支源码时，直接进入仓库根目录运行 `npm ci`。
+首次安装时，在准备长期存放插件的目录中运行以下命令。已有最新主干源码时，直接进入仓库根目录运行 `npm ci`。
 
 ```sh
-git clone --branch codex/stage5-four-phases https://github.com/weberwang/app-creator.git
+git clone --branch main https://github.com/weberwang/app-creator.git
 cd app-creator
 npm ci
 ```

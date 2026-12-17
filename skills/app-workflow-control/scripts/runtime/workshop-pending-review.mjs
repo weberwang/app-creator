@@ -32,7 +32,7 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
   const dashboard = readAppWorkshop(projectPath, { workItemPath });
   const owner = session.snapshot.current;
   const item = dashboard.current;
-  if (!item || item.projectId !== owner?.projectId || (item.state === 'COMPLETE' && args.recheckKey === undefined)) {
+  if (!item || item.projectId !== owner?.projectId) {
     throw new WorkflowError('审阅不属于当前项目');
   }
   if (args.recheckKey !== undefined) {

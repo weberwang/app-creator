@@ -216,7 +216,7 @@ function continuationAction(entry, work, record) {
     // 仅确认后展开实际选择，退回仍按原意见修改盈利方案。
     if (entry.intent === 'advance' && kind === 'monetization') {
       const product = GAME_STACKS.includes(work.stack) ? 'GDD' : 'PRD';
-      return monetizationDesignInstruction(record?.selectedId) + `按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
+      return monetizationDesignInstruction(record?.selectedId, record?.selectionDetails) + `按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
     }
     if (advanceFoundation && kind === 'foundation-review') {
       return '核对 source 对应的 foundation-review 决定、当前清单和附件。' + foundationContinuation(work);

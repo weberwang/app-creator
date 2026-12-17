@@ -18,6 +18,7 @@ import { assertLevelRelease } from '../../skills/app-workflow-control/scripts/ru
 import { freezeProductionDependencies, validateProductionScope } from '../../skills/app-workflow-control/scripts/runtime/production-scope.mjs';
 import { validateProductionBatchEvidence, validateProductionIntegration } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
+import { withChatMcp } from './workshop-mcp-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 
 /** 校验样例同时符合公开 JSON 合同和运行时额外的项目约束。 */
@@ -215,11 +216,34 @@ test('真实 V4 卡可一并确认本版，或在归档后独立收尾。撤回�
   const close = { ...card, reviewId: 'version-scope', kind: 'version-scope' };
   await assert.rejects(show(close), /可审阅/);
   await assert.rejects(show({ ...card, closeVersion: true, productionScopeRef: undefined }), /productionScopeRef/);
-  await archive(await show(card));
+  const runtime = await show(card);
+  const scope = { projectPath: repo, workItemPath: path };
+  await withChatMcp(repo, async (call) => {
+    const { reviews } = await call('read_workshop_chat', scope);
+    const current = reviews.find((row) => row.kind === 'runtime-acceptance' && row.pending);
+    assert.ok(current);
+    const attempt = await call('request_workshop_chat_review', { ...scope, targetId: current.targetId, intent: 'approve' });
+    assert.equal(attempt.status, 'card-required');
+  });
+  await archive(runtime);
   assert.throws(() => validateProductionScope(repo, final(base)), /version-scope/);
   const panel = await show(close);
   assert.match(panel.items[0].description, /结束内容扩展[\s\S]*矿区 1 项[\s\S]*mine1/u);
-  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: panel.token, decision: 'APPROVED' });
+  // 版本范围只有归档后才能独立确认，不能与归档前的人工试玩共用一个授权。
+  await withChatMcp(repo, async (call, enqueue) => {
+    const { reviews } = await call('read_workshop_chat', scope);
+    const current = reviews.find((row) => row.kind === 'version-scope' && row.pending);
+    assert.ok(current, JSON.stringify(reviews));
+    enqueue((form) => {
+      assert.match(form.message, /结束内容扩展[\s\S]*矿区 1 项[\s\S]*mine1/u);
+      return { action: 'accept', content: { confirm: true } };
+    });
+    const signed = await call('request_workshop_chat_review', { ...scope, targetId: current.targetId, intent: 'approve' });
+    assert.equal(signed.decisionSource, 'chat');
+    assert.equal(signed.decision, 'APPROVED');
+    const same = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: panel.token, decision: 'APPROVED' });
+    assert.deepEqual(same.decisionRef, signed.decisionRef);
+  });
   assert.doesNotThrow(() => validateProductionScope(repo, final(base)));
   assert.equal(contentGuidance(repo, work).progress.frozen, true);
   assert.ok(listGenericWorkshopReviewResults(repo, path, loadWork(repo, path)).some(row => row.kind === 'version-scope' && row.decision === 'APPROVED'));

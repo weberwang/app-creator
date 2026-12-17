@@ -88,7 +88,7 @@ main.workshop-review-surface, main:has(> .workshop-review-surface) {
   line-height: 1.5;
   box-sizing: border-box;
 }
-.workshop-review-surface [hidden], .workshop-review-bar[hidden], .workshop-review-bar [hidden],
+.workshop-review-surface [hidden], .workshop-review-actions[hidden], .workshop-review-bar[hidden], .workshop-review-bar [hidden],
 .workshop-review-panel[hidden], .workshop-review-panel > iframe[hidden] { display: none !important; }
 /* 风格卡的已选方案放在提交栏上方，窄屏输入时让出键盘空间。 */
 .workshop-review-surface > .final-review { position: static; padding: 0; border-top: 0; }

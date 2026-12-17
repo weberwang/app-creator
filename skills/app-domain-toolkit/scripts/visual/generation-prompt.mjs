@@ -2,11 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-/** 明显占位内容不能作为制作输入。 */
-function meaningful(value) {
-  return typeof value === 'string' && Boolean(value.trim()) && !/^(?:todo|tbd|待填写.*|replace(?:[-_ ].*)?|<[^>]+>|\.\.\.)$/i.test(value.trim());
-}
+import { adAction, checkPromptControls, meaningful, repeatsIcon, validCopyException } from './control-copy.mjs';
 
 /** 普通对象与数组分开校验，避免将任意 JSON 当作制作输入。 */
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
@@ -19,13 +15,12 @@ export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加�
 
 /** 只识别明确的广告图形，普通播放键可能代表回放，不能据此省掉观看条件。 */
 function hasAdIcon(text) {
-  return /(?:广告|廣告|广告视频|\bad)\s*(?:图标|圖標|标识|徽标|icon\b)/iu.test(text);
+  return /(?:广告|廣告|广告视频|\bads?)\s*(?:图标|圖標|标识|徽标|icon\b)/iu.test(text);
 }
 
-/** 仅匹配明确的观看动作，不把广告不可用、隐私说明等独立状态当作按钮副本。 */
-function adAction(value) {
-  const label = value.normalize('NFKC').replace(/\s+/gu, '');
-  return /(?:看|观看完?|觀賞|觀看|播放)(?:一段|一次|完整|激励|视频|影片)*(?:广告|廣告)|^(?:广告|廣告)$|watch(?:an?)?(?:rewarded)?ads?\b/iu.test(label);
+/** 否定指令只在当前短句内生效，避免把后续明确要求绘制的内容一起忽略。 */
+function positiveInstructions(text) {
+  return text.replace(/(?:不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许|不)\s*(?:显示|绘制|画|写上|写|添加|另加|标注|加上?|使用|放置)[^，。！？；,\n]*/gu, '');
 }
 
 /** 未附结构化清单时，图标与观看文案同时出现须先说明归属，不能推断整页都在复述。 */
@@ -36,19 +31,12 @@ export function needsAdCopyCheck(prompt) {
   return hasAdIcon(visible) && adAction(visible);
 }
 
-/** 同一按钮可有真实动作或收益，只拦截复述图标的部分，不修改原始绘字清单。 */
-function repeatsIcon(meaning, value, ad) {
-  const label = value.normalize('NFKC').replace(/\s+/gu, '');
-  const icon = meaning.normalize('NFKC').replace(/\s+/gu, '');
-  if (ad && (adAction(value) || /^(?:观看|看)视频/u.test(label))) return true;
-  return label === icon || label === '点击' + icon || label === '点击进入' + icon;
-}
-
 /** 按控件和出现位置绑定例外，不能凭一处用户指定放行整页相同文案。 */
 function checkIconCopy(inputs, issues, prompt) {
   const values = inputs.requiredVisibleText;
   if (!Array.isArray(values) || !Array.isArray(inputs.sections)) return;
   const used = new Set();
+  const planned = new Map((Array.isArray(inputs.controlSpecs) ? inputs.controlSpecs : []).map(spec => [spec?.id, spec]));
   let adPresent = hasAdIcon(prompt);
   for (const section of inputs.sections) {
     if (!object(section)) continue;
@@ -62,14 +50,15 @@ function checkIconCopy(inputs, issues, prompt) {
       issues.push('图标控件 ' + id + ' 须声明 iconMeaning 和 visibleTextIndexes，无可见文字时传 []，iconCopyExceptions 须为数组');
       continue;
     }
+    const spec = planned.get(id);
     const exceptions = new Set();
     for (const entry of iconCopyExceptions) {
-      const { index, reason, basis, adjustment } = entry ?? {};
+      const { index } = entry ?? {};
       // 依据只留在制作记录中。可辨性例外还要说明调整过的图形或布局，真实性由原审阅核实。
       if (!Number.isSafeInteger(index) || !visibleTextIndexes.includes(index) || exceptions.has(index)
-        || values[index] !== entry?.text || !['user', 'platform', 'clarity'].includes(reason)
-        || !meaningful(basis) || /^(?:可能看不懂|更保险|图标不清楚|用户要求|平台要求)$/u.test(basis.trim())
-        || (reason === 'clarity' && !meaningful(adjustment))) {
+        || values[index] !== entry?.text || !validCopyException(entry)
+        || (spec && (spec.exception?.text !== entry.text || spec.exception?.basis !== entry.basis
+          || spec.exception?.reason !== entry.reason || spec.exception?.adjustment !== entry.adjustment))) {
         issues.push('图标控件 ' + id + ' 的文字例外须逐项绑定清单下标、原文、原因和具体依据，辨认困难时还须记录已做的调整');
         continue;
       }
@@ -81,7 +70,8 @@ function checkIconCopy(inputs, issues, prompt) {
         continue;
       }
       used.add(index);
-      if (isControl && !exceptions.has(index) && repeatsIcon(iconMeaning, values[index], ad)) {
+      // 已绑定的 V1 例外由同一控件、同一原文继承，声明与数值仍由控件合同独立核对。
+      if (isControl && !exceptions.has(index) && spec?.exception?.text !== values[index] && repeatsIcon(iconMeaning, values[index], ad)) {
         issues.push('图标控件 ' + id + ' 的 requiredVisibleText[' + index + '] 重复图标含义，请仅保留必要数值或动作，确需文字时逐项说明依据');
       }
     }
@@ -108,6 +98,37 @@ function checkCopyInstructions(body, values, issues) {
     // 排除“不要显示……”等负面示例，避免把禁画要求当作新增文案。
     if (/(?:不|不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许)\s*$/u.test(body.slice(Math.max(0, match.index - 12), match.index))) continue;
     if (!values.includes(match[1])) issues.push('绘字指令包含清单外文字：' + match[1]);
+  }
+}
+
+/** 只读有明确绘字位置的变化量。逐个比对完整标记，不能把 x20 中的前两位当成 x2。 */
+function checkBenefitInstructions(body, values, issues) {
+  const allowed = new Set();
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    for (const match of value.matchAll(/[x×+]\s*\d+(?:\.\d+)?|(?:双倍|翻倍|[二三四五六七八九十\d]+倍)领取/giu)) allowed.add(match[0]);
+  }
+  const instruction = /(?:显示|绘制|写上|紧邻|标注|配|文字为|文案为|按钮上|图标旁|广告图标|另加|加上|添加)\s*(?:金色|白色|加粗|醒目|大号|小号|文字|标签|文案|倍率|增量|数字)*[：:]?\s*[「“『"]?([x×+]\s*\d+(?:\.\d+)?|(?:双倍|翻倍|[二三四五六七八九十\d]+倍)领取)/giu;
+  for (const [, token] of body.matchAll(instruction)) {
+    if (!allowed.has(token)) issues.push('含未分配的文字 ' + token);
+  }
+}
+
+/** 按本控件的定义复核实际制图说明，其他控件、帮助正文和禁止绘制的示例不参与。 */
+function checkControlInstructions(section, values, spec, issues) {
+  const local = [];
+  const body = positiveInstructions(section.text);
+  checkCopyInstructions(body, values, local);
+  if (spec.condition === 'ad' && !hasAdIcon(body)) local.push('须在实际绘图指令中标明广告图标');
+  if (spec.condition !== 'ad' && hasAdIcon(body)) local.push('与无广告条件冲突');
+  if (spec.benefit) checkBenefitInstructions(body, values, local);
+  const name = section.accessibleName;
+  if (meaningful(name) && adAction(name) && body.includes(name) && !values.includes(name)) {
+    local.push('把读屏名称 ' + name + ' 写进了制图正文');
+  }
+  for (const issue of local) {
+    issues.push((spec.placementId ? '点位 ' + spec.placementId + ' ' : '') + '控件 ' + section.id + ' 的 sections.text ' + issue
+      + '，期望 ' + JSON.stringify(values));
   }
 }
 
@@ -163,6 +184,7 @@ export function prepareGenerationPrompt(inputs) {
   if (inputs.requiredVisibleText === undefined) issues.push('须声明 requiredVisibleText，无文字时传空数组');
   const requiredVisibleText = appendList('requiredVisibleText');
   checkIconCopy(inputs, issues, lines.join('\n'));
+  checkPromptControls(inputs, issues, (section, values, spec) => checkControlInstructions(section, values, spec, issues));
   const preserve = appendList('preserve', '保持');
   const allowedChanges = appendList('allowedChanges', '允许变化');
   const avoid = appendList('avoid', '避免');
@@ -242,6 +264,21 @@ function explicitReferenceSwaps(inputs, actualPrompt) {
   return issues;
 }
 
+/** 清单被改写时仍按发送稿中的真实下标给出差异。解析失败保留原始错误，不推测缺失控件的内容。 */
+function reportChangedCopy(inputs, prompt, issues) {
+  issues.push('实际提示词遗漏或改写图形优先规则及准确文字清单，预期 ' + JSON.stringify(inputs.requiredVisibleText));
+  if (!Array.isArray(inputs.controlSpecs) || !inputs.controlSpecs.length) return;
+  const lastLine = prompt.slice(prompt.lastIndexOf('\n') + 1);
+  const list = /准确文字[：:]\s*(\[.*\])$/u.exec(lastLine);
+  let values = [];
+  if (list) {
+    try { values = JSON.parse(list[1]); } catch { return; }
+  } else if (lastLine !== '画面无文字，不加标签、占位字或伪文字。') return;
+  const changed = [];
+  checkPromptControls({ ...inputs, requiredVisibleText: values }, changed);
+  for (const issue of changed) issues.push('实际提示词 ' + issue);
+}
+
 /** 比对已记录的实际发送原文；准备器的包装标签不是发送合同。 */
 export function validateGenerationPromptProjection(inputs, actualPrompt) {
   const prepared = prepareGenerationPrompt(inputs);
@@ -251,12 +288,24 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
   if (Array.isArray(inputs?.requiredVisibleText)) {
     const block = visibleTextBlock(inputs.requiredVisibleText);
     const normalized = actualPrompt.trimEnd().replaceAll('\r\n', '\n');
-    if (!normalized.endsWith(block)) issues.push('实际提示词遗漏或改写图形优先规则及准确文字清单，预期 ' + JSON.stringify(inputs.requiredVisibleText));
+    if (!normalized.endsWith(block)) reportChangedCopy(inputs, normalized, issues);
     else {
       actualPrompt = normalized.slice(0, -block.length);
       checkCopyInstructions(actualPrompt, inputs.requiredVisibleText, issues);
       // 实际发送时可能又加入了图标，按去掉文案清单的正文重查，避免检查规则本身被当作画面描述。
       if (hasAdIcon(actualPrompt)) checkIconCopy(inputs, issues, actualPrompt);
+      if (Array.isArray(inputs.controlSpecs) && inputs.controlSpecs.length) {
+        // 已声明归属的同名帮助和操作可共存。追加的绘字指令必须先回到对应节，不能借用同页清单。
+        let extra = actualPrompt;
+        for (const section of Array.isArray(inputs.sections) ? inputs.sections : []) {
+          if (meaningful(section?.text)) extra = extra.replace(section.text.trim(), '');
+        }
+        const extraIssues = [];
+        const additions = positiveInstructions(extra);
+        checkCopyInstructions(additions, [], extraIssues);
+        checkBenefitInstructions(additions, [], extraIssues);
+        if (extraIssues.length) issues.push('实际提示词出现未归属控件的绘字指令，请修正 sections，' + extraIssues.join('、'));
+      }
     }
   }
   /** 只检查声明的原子内容，不能把提示词格式差异当作信息缺失。 */
@@ -265,7 +314,7 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
   }
   requireText(inputs?.artifact?.kind, '产物');
   requireText(inputs?.artifact?.purpose, '用途');
-  for (const section of Array.isArray(inputs?.sections) ? inputs.sections : []) requireText(section?.text, '内容');
+  for (const section of Array.isArray(inputs?.sections) ? inputs.sections : []) requireText(section?.text, '内容 ' + (section?.id ?? ''));
   for (const ref of Array.isArray(inputs?.references) ? inputs.references : []) requireText(ref?.purpose, '参考作用');
   issues.push(...explicitReferenceSwaps(inputs, actualPrompt));
   for (const key of ['preserve', 'allowedChanges', 'avoid']) for (const value of Array.isArray(inputs?.[key]) ? inputs[key] : []) requireText(value, key);

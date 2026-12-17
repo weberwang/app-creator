@@ -17,6 +17,8 @@
 1. 判断工作模式：新产品定义读取目标用户与问题；既有产品策划读取GDD/规则和当前任务，只打开相关章节；明确的市场验证任务额外识别待验证的市场假设。
 2. 按[策划范围与验收约定](../../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)区分已确认事实、证据、假设和未决事项；记录本次变化的用户目标与触发场景，不改写既有已确认设计。
    新产品或涉及商业化的增量，按[阶段 2 盈利模式选择](../../app-creator-workflow/references/domain-production.md#stage-2-monetization-choice)收集或复用用户决定，在产品规格明确范围及免费或已购体验承诺。阶段 5 V1 再沿每个模块的实际路径[设计触发点和盈利功能点](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，将操作、权益、恢复和验收写入当前模块方案。无合适机会时不增加商业入口。
+
+   在「首版范围与产品决定」复制[版本与渠道表](../../app-domain-toolkit/references/monetization.md#product-scope)。含广告时再逐渠道填写激励视频、插页和 Banner 横幅的处理状态与依据。暂缓写恢复条件，不适用写原因。无商业化只核对免费路径和既有权益，模式未定时记录未决范围。已有项目只复核受影响的入口、共享权益和冲突路径。
    新产品或内容体验有变化时，执行[必要元素设计与氛围设计](../SKILL.md#essential-elements-and-atmosphere)，并按[全路径功能探索](../../app-experience-review/SKILL.md#whole-journey-exploration)主动检查局前、局内、局后和回访等适用环节的能力与入口，把选定功能的规则、入口和验收路径写入当前规格。新建或实质改变关键任务节点时，再用[功能方案探索](../../app-experience-review/SKILL.md#functional-design-exploration)明确结果、可用操作和后续路径，供 V1 复用。
    用当前机制的具体情景与边界反例检验含糊概念、状态和规则：写清触发、可见结果与后续动作，识别会改变内容、生产或验收的差异。事实由执行者调查，确需用户选择时按[决策拷问](../../grilling/SKILL.md)带推荐和下游影响澄清；将已确认结论写回现有规格。
 3. 为目标变化写出可观察结果。仅在相关时描述应用关键任务流或游戏核心循环，不为局部功能增量重写无关产品循环。游戏新项目或机制变化按[游戏特点识别](../../app-domain-toolkit/references/game-characteristics.md#identify)在现有 GDD 中关联实际特点、规则、风险与验收预期，交接 V1 优先验证项及 QA 用例；混合类型按机制组合，既有事实直接复用。
@@ -26,6 +28,7 @@
    创意与核心循环方案形成后，按[体验方案审查](../../app-experience-review/SKILL.md)结合[玩家视角方案审查](../../app-domain-toolkit/references/game-characteristics.md#player-review)推演体验，提出影响设计选择的具体问题，并区分推演假设与实际观察。从零游戏在阶段 2 做[完整循环试玩](../../app-creator-workflow/references/workflow.md#optional-core-gameplay-check)，取得人工确认后交接。V1 引用有效证据并安排本模块的实现验收。
 4. 按[策划范围与验收约定](../../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)整理新产品必要能力与不做项，或既有策划中受影响的规则、内容、状态、依赖和回归条件。涉及游戏关卡、波次、谜题或任务内容时，按[关卡与内容生产](../../app-domain-toolkit/references/game-content-playtesting.md#levels)明确本批目标、机制依赖、难度来源和完成/失败/恢复，沿用现有 GDD 清单，不把每关机械拆成场景或新增机制。
    游戏包含叙事、任务对白或分支选择时，按[游戏叙事与分支对话](../references/game-narrative.md)整理人物目标、节点条件、选择后果和可验证的恢复路径；无相关需求时跳过。
+   游戏无需用户点名就主动设计反馈。阶段 1 用具体动作说明爽点。阶段 2 从核心循环提取压力、释放与成长时刻，写清玩家凭什么察觉变化、据此如何行动。例如采集时逐次看到裂纹加深，树倒时感到释放，升级工具后能从更少的砍击次数感到成长。只采用已有机制支持的体验，V1 再按 `app-feedback` 从功能与状态补全操作分支和系统主动事件。应用按任务核对等待、结果、失败与恢复。
    按[游戏广告与反馈交接](../../app-creator-workflow/references/domain-production.md#游戏策划中的广告与反馈)沿玩家路径记录广告处置、适用点位及关键事件的反馈目标，交接目标版本的功能范围与工程和人工验收条件。
    从零复杂游戏或空间关系实质变化时，向[关卡与场景方案探索](../../app-domain-toolkit/references/game-design-exploration.md#explore)交接体验目标、核心行为、功能关系、解锁进程与本批范围；先形成空间草案、尺度和镜头依据，仅记录内容需求，概念图可选，不逐物件拆图生图。3D 默认直接制作正式场景，V1 按空间风险选择灰模或关键组件验证。2D 用平面布局及占位资源，UI 沿原流程；本批整体场景单次审查后等待人工修改或确认，再进入依赖该基线的正式资产生产。依据留在原 GDD／场景规格，局部修改复用有效设计。
 5. 为范围设置可观察验收条件、依赖与回归点，并按[公共策划约定](../../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)区分建议和用户决定。只有任务包含市场验证时，才设计样本、原型/人工服务实验、观察指标和停止条件。

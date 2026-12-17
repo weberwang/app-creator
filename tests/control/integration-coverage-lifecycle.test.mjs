@@ -7,6 +7,7 @@ import { collectIntegrationSystemSources, functionCoverageOrigins } from '../../
 import { validateIntegrationSystemMappings } from '../../skills/app-workflow-control/scripts/runtime/integration-system-coverage.mjs';
 import { validateExecutionState } from '../../skills/app-workflow-control/scripts/runtime/execution-state.mjs';
 import { validateIntegrationScope } from '../../skills/app-workflow-control/scripts/runtime/final-integration.mjs';
+import { placementLinks, assertLinkedPlacementRuns } from '../../skills/app-workflow-control/scripts/runtime/placement-integration.mjs';
 import { validateSystemCoverage } from '../../skills/app-workflow-control/scripts/runtime/system-coverage.mjs';
 import { coverageIdentity, putCoveragePackage } from './integration-coverage-fixture.mjs';
 
@@ -34,6 +35,77 @@ function fixture(t, stack = 'flutter') {
   const passed = () => ({ status: 'PASS', blocking: [] });
   return { repo, project, work, pack, source, put, passed };
 }
+
+/** 从真实冻结来源收集联测范围，同一权益在两页发生只能合计入账一次。 */
+test('当前页面共享发放上限，旧批不参与，不同页面须对同一结算联测', t => {
+  const f = fixture(t);
+  const point = { format: 'rewarded', channel: '首版 Web', delivery: 'simulated', frequency: { limit: 1 },
+    benefit: { id: 'paid-extra', operation: 'multiply', type: '金币', value: 2, owner: '统一账本' } };
+  /** 每个对象独立冻结点位及工作项，以实际来源而非用例自报确定权益范围。 */
+  function page(id, limit, dependencies = []) {
+    const modulePlanRef = f.put(id + '-plan.json', { placements: [{ ...point, id: id + '.more', frequency: { limit } }] });
+    const source = f.source(id, { workItemType: 'PAGE', visual: { objectId: id, stage: 'V4', modulePlanRef }, productionDependencies: dependencies });
+    return { objectId: id, workItemRef: source.ref };
+  }
+  const old = page('old', 5);
+  const result = page('result', 1, [old]);
+  const scope = { objects: [result, page('detail', 2)] };
+  assert.throws(() => collectIntegrationSystemSources(f.repo, f.work, scope, f.passed), /detail.more.*result.more.*limit/);
+  scope.objects[1] = page('detail', 1);
+  const plans = new Map();
+  collectIntegrationSystemSources(f.repo, f.work, scope, f.passed, plans);
+  assert.deepEqual([...plans.keys()], ['result', 'detail']);
+  assert.throws(() => placementLinks(plans, [{ objectIds: ['detail'] }]), /result.more.*跨对象/);
+  const row = { caseId: 'sync', objectIds: ['result', 'detail'] };
+  const links = placementLinks(plans, [row]);
+  assert.throws(() => assertLinkedPlacementRuns(links, [row]), /缺少.*同次结算/);
+  const paid = { placementId: 'result.more', event: 'completed', source: 'simulated', confirmed: true, settlementId: 'same',
+    grantedTo: 'same', grants: 1, base: 100, total: 200, sequence: ['confirmed', 'grant'] };
+  const retry = { ...paid, placementId: 'detail.more', grants: 0, sequence: ['confirmed'] };
+  row.placementRuns = [paid, retry];
+  assert.doesNotThrow(() => assertLinkedPlacementRuns(links, [row]));
+  const replay = { ...row, caseId: 'replay', placementRuns: [retry] };
+  assert.doesNotThrow(() => assertLinkedPlacementRuns(links, [row, replay]));
+  replay.placementRuns = [paid];
+  assert.throws(() => assertLinkedPlacementRuns(links, [row, replay]), /replay.*result.more.*grants.*实际 2/);
+  // 独立的入账与两笔重放即使结算号一样，也不能拼成一次真实跨页去重观察。
+  const onlyRetries = [{ ...paid, grants: 0, sequence: ['confirmed'] }, retry];
+  assert.throws(() => assertLinkedPlacementRuns(links, [{ ...row, placementRuns: onlyRetries }, replay]), /缺少.*同次结算/);
+  retry.grants = 1;
+  retry.sequence = ['confirmed', 'grant'];
+  assert.throws(() => assertLinkedPlacementRuns(links, [row]), /detail.more.*grants.*实际 2/);
+  retry.grantedTo = retry.settlementId = 'different';
+  assert.throws(() => assertLinkedPlacementRuns(links, [row]), /缺少.*同次结算/);
+});
+
+/** 购买页没有广告时仍需在实际消费页检查撤下与后续请求，按同渠道和承诺过滤。 */
+test('跨页购买或恢复去广告时须联测承诺覆盖的入口，不能只验证购买页或借用其他渠道', () => {
+  const member = { id: 'pro', format: 'purchase', delivery: 'simulated', channel: '移动版', removesAds: 'all' };
+  const banner = { id: 'catalog.banner', channel: member.channel, format: 'banner' };
+  const optIn = { ...banner, id: 'extra', format: 'rewarded', benefit: { id: 'extra' } };
+  const plans = new Map([['store', [member]], ['catalog', [banner, optIn]], ['other', [{ ...banner, channel: '桌面版', id: 'desktop' }]]]);
+  const row = { caseId: 'restore', objectIds: ['store', 'catalog'] };
+  assert.throws(() => placementLinks(plans, [{ objectIds: ['store', 'other'] }]), /pro.*catalog.banner.*切页/);
+  const links = placementLinks(plans, [row]);
+  const hidden = { placementId: banner.id, mounted: false, requests: 0 };
+  const restored = { placementId: member.id, source: 'simulated', event: 'restored', entitled: true, adChecks: [hidden] };
+  row.placementRuns = [restored];
+  assert.throws(() => assertLinkedPlacementRuns(links, [row]), /pro.*adChecks.*extra/);
+  restored.adChecks.push({ ...hidden, placementId: optIn.id });
+  assert.doesNotThrow(() => assertLinkedPlacementRuns(links, [row]));
+  hidden.requests = 1;
+  assert.throws(() => assertLinkedPlacementRuns(links, [row]), /catalog.banner.*requests.*实际 1/);
+  hidden.requests = 0;
+  member.removesAds = ['banner'];
+  restored.event = 'purchased';
+  restored.adChecks.pop();
+  assert.doesNotThrow(() => assertLinkedPlacementRuns(placementLinks(plans, [row]), [row]));
+  member.product = { kind: 'permanent' };
+  Object.assign(restored, { resaleOffered: false, repurchases: 1 });
+  assert.throws(() => assertLinkedPlacementRuns(placementLinks(plans, [row]), [row]), /pro.*repurchases.*实际 1/);
+  restored.repurchases = 0;
+  assert.doesNotThrow(() => assertLinkedPlacementRuns(placementLinks(plans, [row]), [row]));
+});
 
 test('游戏与 App 的最终来源同时保留当前包和原 V1 系统身份', (t) => {
   for (const stack of ['cocos', 'flutter']) {

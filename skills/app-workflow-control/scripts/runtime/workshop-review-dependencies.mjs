@@ -13,7 +13,7 @@ export function reviewNodes(repo, path, work, scope) {
     ...listGenericWorkshopReviewResults(repo, path, work, { ...scope, dependenciesOnly: true })];
   const decisions = new Map(rows.filter((row) => row.userMessageRef)
     .map((row) => [row.visualStage + ':' + row.userMessageRef, row]));
-  for (const row of listSpecialWorkshopReviewResults(repo, path, work)) {
+  for (const row of listSpecialWorkshopReviewResults(repo, path, work, scope)) {
     const owner = row.frozen && decisions.get(row.visualStage + ':' + row.userMessageRef);
     if (!owner) rows.push(row);
     else (owner.frozenRows ??= []).push(row);

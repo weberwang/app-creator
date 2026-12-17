@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { approveMonetization, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveMonetization, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -52,7 +52,7 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   await put(repo, 'diagrams/journey.drawio', diagram);
   await put(repo, 'diagrams/journey.png', syntheticDesignPng('用户流程', 6, 6));
   const sections = prdSections.map(([kind, title]) => `## ${title}\n\n具体方案。${kind === 'prd-user-journey'
-    ? '\n\n[审阅图源文件](../diagrams/journey.drawio)\n[审阅图预览](../diagrams/journey.png)' : ''}`);
+    ? '\n\n[审阅图源文件](../diagrams/journey.drawio)\n[审阅图预览](../diagrams/journey.png)' : kind === PRD_FINAL_REVIEW ? '\n\n' + scopeFixture('paid-download') : ''}`);
   const document = [...sections, '## 用户问题与产品价值\n\n用户可以查看并处理待办。'].join('\n\n');
   const briefPath = await put(repo, 'proposal/requirements.md', document);
   /** 以真实卡片提交每一项确认。 */

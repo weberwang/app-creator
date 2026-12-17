@@ -47,8 +47,10 @@ for (const type of ['PAGE', 'MODULE']) {
     const { repo, workPath } = context;
     t.after(() => rm(repo, { recursive: true, force: true }));
     const binding = { repo, workItem: workPath };
-    if (type === 'PAGE') await prepareFormalVisualFixture(context);
-    else {
+    if (type === 'PAGE') {
+      const { plan } = await prepareFormalVisualFixture(context);
+      assert.equal(plan.entries.find(row => row.kind === 'function').design.feedbackCases, undefined);
+    } else {
       const work = await readWork(repo, workPath);
       work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
       const path = await putJson(repo, 'module.json', { schemaVersion: '1.0', workItemId: work.workItemId,
@@ -189,21 +191,28 @@ test('多步业务只返修指定组，保留共用组和 V1 决定，并重验�
   await transitionWork({ ...binding, to: 'PASSED', args: { decision: confirmed.path } });
 });
 
-test('游戏场景从 V2 反馈事件到 V4 一次试玩，工坊给出关注点并保留原清单', async t => {
+test('游戏场景从 V1 反馈决定到 V4 一次试玩，工坊给出关注点并保留原清单', async t => {
   const context = await createFixture({ type: 'SCENE', stack: 'cocos', designRoute: 'game-ui' });
   const { repo, workPath } = context;
   t.after(() => rm(repo, { recursive: true, force: true }));
   const binding = { repo, workItem: workPath };
-  await prepareFormalVisualFixture(context);
+  const { plan } = await prepareFormalVisualFixture(context);
+  const { design } = plan.entries.find(row => row.kind === 'function' && row.id === 'open');
+  assert.deepEqual(design.feedbackCases, [{
+    event: 'enter', trigger: '玩家确认进入', targets: ['step:enter'], mode: 'new', checks: [],
+  }]);
   const production = await approvePlan(repo, workPath);
   assert.match(production.next.join(' '), /Game Feel.*Juice/);
   assert.match(production.next.join(' '), /游戏 App 禁用 SaaS.*均匀纯色.*gameStyle/);
   const handoff = await prepareImplementation(repo, workPath);
   assert.equal(handoff.visual.stage, 'V3');
+  const groups = await readWork(repo, handoff.productionGroupsRef.path);
+  assert.deepEqual(groups.groups[0].feedbackEvents.map(({ functionId, event }) => [functionId, event]), [['open', 'enter']]);
   assert.match(inspect(binding).next.join(' '), /module-runtime.*feedbackEvents/);
   const ready = await runEngineeringStage(context, 'V3');
   const runtime = (await readWork(repo, ready.evidenceRef.path)).items.find(item => item.category === 'module-runtime');
   const report = await readWork(repo, runtime.path);
+  assert.deepEqual(report.observations[0].feedbackEvents, ['enter']);
   const painted = structuredClone(report);
   painted.observations[0].art[0].kind = 'gradient';
   await putJson(repo, runtime.path, painted);

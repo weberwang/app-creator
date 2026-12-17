@@ -4,13 +4,18 @@ const sources = new WeakMap();
 const monetizationBySource = new WeakMap();
 
 /** 复用阶段校验中读取的盈利决定，避免模块初始化和状态查询重复打开产品文档。 */
-export function bindMonetizationSource(reference, selectedId) {
-  monetizationBySource.set(reference, selectedId);
+export function bindMonetizationSource(reference, selectedId, channels) {
+  monetizationBySource.set(reference, { selectedId, channels });
 }
 
 /** 独立增量可能没有已登记的产品基线，应由策划核对原需求。 */
 export function getWorkMonetization(work) {
-  return monetizationBySource.get(work.gameProjectRef ?? work.productProjectRef);
+  return monetizationBySource.get(work.gameProjectRef ?? work.productProjectRef)?.selectedId;
+}
+
+/** 渠道范围与签署模式共用同一次项目核验，禁止跨项目沿用形式、模拟或实接结论。 */
+export function getWorkChannels(work) {
+  return monetizationBySource.get(work.gameProjectRef ?? work.productProjectRef)?.channels;
 }
 
 /** 绑定已加载工作项的项目相对路径，供保护控制文件及原始证据边界使用。 */

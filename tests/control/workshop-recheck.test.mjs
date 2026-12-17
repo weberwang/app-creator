@@ -13,7 +13,7 @@ import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { createFixture, projectGrillingFixture, put, readWork } from './controller-fixture.mjs';
-import { approveMonetization, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveMonetization, chineseOnly, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 三个阶段都通过正式工具提交，便于校验重审后实际冻结的决定和历史。 */
@@ -56,7 +56,8 @@ async function project(t) {
   /** 从实际卡片提交测试决定，不直接改动项目状态。 */
   async function approve(stage, card, selectedId) {
     const name = ['submit_stage1_concept_review', 'submit_stage2_review', 'submit_stage3_review'][stage - 1];
-    return tools[stage - 1](repo, name, { token: card.token, decision: 'APPROVED', ...(selectedId && { selectedId }) });
+    return tools[stage - 1](repo, name, { token: card.token, decision: 'APPROVED',
+      ...(selectedId && { selectedId }), ...(card.reviewKind === 'monetization' && { selectionDetails: chineseOnly }) });
   }
   const conceptPath = await put(repo, 'concept.md', '用户处理待办。');
   const concept = await approve(1, await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, conceptPath }));
@@ -118,7 +119,8 @@ test('完成后盈利说明变化，重审原 PRD、原型和技术方案即可�
   await put(repo, 'flow.drawio', '<mxfile><diagram>流程</diagram></mxfile>');
   await put(repo, 'flow.png', syntheticDesignPng('流程', 6, 6));
   const diagram = '\n\n[审阅图源文件](flow.drawio)\n[审阅图预览](flow.png)';
-  const chapters = prdSections.map(([kind, title]) => '## ' + title + '\n\n具体方案。' + (kind === 'prd-user-journey' ? diagram : ''));
+  const chapters = prdSections.map(([kind, title]) => '## ' + title + '\n\n具体方案。' + (kind === 'prd-user-journey' ? diagram
+    : kind === 'prd-release-scope' ? '\n\n' + scopeFixture('paid-download') : ''));
   const briefPath = await put(repo, 'requirements.md', [...chapters, '## 用户问题与产品价值\n\n处理待办。'].join('\n\n'));
   const prototypePath = await put(repo, 'prototype.html', prototypeHtml);
   for (const kind of groups) {
@@ -153,6 +155,7 @@ test('完成后盈利说明变化，重审原 PRD、原型和技术方案即可�
   assert.equal(record.decision, 'APPROVED');
   assert.equal(record.current, false);
   assert.equal(record.content.reviewText, '下载前一次付费。');
+  assert.deepEqual(record.content.selectionDetails, chineseOnly);
   for (const kind of groups) {
     const row = await review(2, kind);
     assert.ok(row.recheck?.key, '应允许重新审阅 ' + kind);

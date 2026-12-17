@@ -2,21 +2,31 @@ import { createHash } from 'node:crypto';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { WorkflowError } from './io.mjs';
 import { gameContentInventory } from './game-content-plan.mjs';
+import { readMonetizationScope } from './monetization-scope.mjs';
 
 /** 阶段 2 只确定本版承诺，避免在具体模块设计前固定收费流程。 */
 const monetizationScope = {
-  iap: '内购明确免费体验与增值权益的边界，保障已购权益。',
+  iap: '内购明确免费体验与消耗品、永久功能或订阅等增值权益的边界，保障已购权益。',
   ads: '广告明确不受广告阻断的核心体验，区分初期模拟与后续真实接入。',
-  hybrid: '混合模式区分内购和广告的价值范围，明确免费体验及已购权益保障。',
-  'paid-download': '付费下载明确商店购买覆盖的使用范围，已购内容不重复收费。',
-  none: '本版暂无商业化，确认免费路径可达承诺结果，不增加收费或广告依赖。',
+  hybrid: '混合模式区分内购和广告的价值范围，明确免费体验及已购权益保障、能否合用和去广告的覆盖范围。承诺移除全部广告时也要说明自愿激励的替代权益。',
+  'paid-download': '付费下载明确商店购买覆盖的使用范围和换设备后的核验来源，已购内容不重复收费。',
+  none: '本版暂无商业化，确认免费路径可达承诺结果，兑现既有权益，不增加收费或广告依赖。',
 };
 
 /** 供审阅回读与续作共用，按正式选择出题，不从推荐文案猜测用户决定。 */
-export function monetizationDesignInstruction(selectedId) {
+export function monetizationDesignInstruction(selectedId, languages) {
   if (!Object.hasOwn(monetizationScope, selectedId)) throw new WorkflowError('缺少有效的盈利模式决定');
   return '阶段 2 只在 GDD 或 PRD 记录本版盈利模式、适用范围和体验保障。' + monetizationScope[selectedId]
-    + (selectedId === 'none' ? '' : '具体触发点和盈利功能点留到阶段 5 V1 结合各模块设计。');
+    + '按 skills/app-domain-toolkit/references/monetization.md#product-scope 在「首版范围与产品决定」逐渠道填写本版模式与免费或已购承诺。'
+    + (['ads', 'hybrid'].includes(selectedId) ? '含广告的渠道分别评估激励视频、插页和 Banner 横幅，标明本版模拟、本版真实接入、暂缓或不适用及依据。暂缓写复核条件，不要求全部启用。' : '')
+    + (selectedId === 'none' ? '' : '具体触发点和盈利功能点留到阶段 5 V1 结合各模块设计。')
+    + (languages ? `将已确认的界面语言清单 ${JSON.stringify(languages)} 写入项目配置及「首版范围与产品决定」，逐语言核对文案、字体和布局。` : '');
+}
+
+/** 只读末组的范围章，验收说明、内容规模与其他章节的示例不能替代本版决定。 */
+export function productMonetizationScope(kind, text, selectedId) {
+  const [section] = sectionTexts(kind, text, ['首版范围与产品决定']);
+  return readMonetizationScope(section, selectedId);
 }
 
 /** 每组共用一次人工决定，标题列表规定卡片展示顺序及参与摘要的原始章节。 */
@@ -52,7 +62,9 @@ function sectionTexts(kind, text, titles) {
     const matches = headings.filter((heading) => heading.tag === 'h2' && heading.title === title);
     if (matches.length !== 1) throw new WorkflowError(`${document} 须包含唯一的二级标题「${title}」`);
     const { start, end } = matches[0];
-    const next = headings.find((heading) => heading.start > start)?.start ?? lines.length;
+    // 盈利范围下可按渠道写三级小节，完整范围仍由下一个同级章划界。
+    const next = headings.find(heading => heading.start > start
+      && (title !== '首版范围与产品决定' || ['h1', 'h2'].includes(heading.tag)))?.start ?? lines.length;
     if (!lines.slice(end, next).join('\n').trim()) throw new WorkflowError(`${document} 的「${title}」须填写实际内容`);
     return lines.slice(start, next).join('\n').trimEnd();
   });

@@ -5,6 +5,7 @@ import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs'
 import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
+import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 import { getWorkSource } from './work-source.mjs';
 
 /** 走查没有补充决定时省略终卡。已送审、已重置或存在修订时必须核实真实签署，防止只交初稿绕过。 */
@@ -31,7 +32,7 @@ function assertCriticalDecision(repo, work, approval, finalApproval) {
     || record.generation !== slot.generation || record.decision !== 'APPROVED' || record.kind !== 'critical-decisions'
     || record.stage !== 1 || record.workItemId !== work.workItemId || record.projectId !== work.projectId
     || record.stack !== work.stack || record.targetRef?.sha256 !== slot.conceptRef?.sha256
-    || record.targetRef?.path !== slot.conceptRef?.path || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) throw invalid();
+    || record.targetRef?.path !== slot.conceptRef?.path || !isReviewDecisionIdentity(record)) throw invalid();
   assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
   if (slot.conceptRef.inline) checkedInlineText(slot.conceptRef, record.inlineText);
   else if (createHash('sha256').update(readFileSync(repoPath(repo, slot.conceptRef.path).absolute)).digest('hex') !== slot.conceptRef.sha256) throw invalid();

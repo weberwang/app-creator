@@ -6,6 +6,7 @@ import { bindWorkSource } from './work-source.mjs';
 import { matchesProductionSource, validateProductionScope } from './production-scope.mjs';
 import { collectSystemCoverageReferences } from './system-coverage.mjs';
 import { assertSameGameProject } from './game-project.mjs';
+import { assertSharedBenefits } from './module-placements.mjs';
 
 /** 最终跨模块用例在已完成的同基线阶段 6 批次中应有对应的覆盖。 */
 export function assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages) {
@@ -104,7 +105,7 @@ export function assertFinalVisualScope(repo, work, source, production, finalScop
 }
 
 /** 从最终对象及其真实功能／生产前批追溯系统设计；局部功能旧包保留独立身份。 */
-export function collectIntegrationSystemSources(repo, work, scope, inspectSource) {
+export function collectIntegrationSystemSources(repo, work, scope, inspectSource, objectPlacements = new Map()) {
   if (typeof inspectSource !== 'function') throw new WorkflowError('最终集成必须严格检查参与对象');
   const packages = new Map();
   const completedBatches = new Map();
@@ -113,6 +114,8 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
   const checked = new Set();
   const visualSources = new Map();
   const featurePackages = new Set();
+  const placementPlans = new Map();
+  const objectPaths = new Map(scope.objects.map(item => [item.objectId, fileIdentityKey(repo, item.workItemRef.path)]));
 
   /** 合并同一来源的消费对象，要求每份不同阶段的需求都参与最终映射。 */
   function addPackage(ref, source, objectId, origin = false) {
@@ -144,6 +147,18 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
       const result = inspectSource(repo, source, { strict: true, historical });
       if (!result || typeof result.then === 'function' || result.status !== 'PASS' || result.blocking?.length) throw new WorkflowError(`参与对象 ${objectId} 严格检查未通过`);
       if (source.visual) visualSources.set(fileIdentityKey(repo, loaded.ref.path), loaded.ref);
+      // 同一模块可能服务多个页面。只汇总本版实际消费的方案，已替换的历史批次不参与权益比对。
+      const planRef = source.visual?.modulePlanRef ?? source.modulePlanRef;
+      if (!historical && planRef) {
+        if (!placementPlans.has(planRef.sha256)) {
+          const plan = frozenJson(repo, planRef, '最终集成点位方案').value;
+          placementPlans.set(planRef.sha256, plan.placements ?? []);
+        }
+        // 共享服务仍核对发放定义，跨页面联测只计算实际入口，不能把服务当成第二次点击。
+        if (objectPaths.get(objectId) === fileIdentityKey(repo, loaded.ref.path)) {
+          objectPlacements.set(objectId, placementPlans.get(planRef.sha256));
+        }
+      }
       if (source.productionScopeRef && source.globalState === 'COMPLETE') {
         const previous = validateProductionScope(repo, source);
         assertFinalVisualScope(repo, work, source, previous, production);
@@ -222,5 +237,6 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
     }
   }
   assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages);
+  assertSharedBenefits([...placementPlans.values()].flat());
   return [...packages.values()];
 }

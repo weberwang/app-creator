@@ -8,6 +8,8 @@ import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { bindWorkSource } from './work-source.mjs';
+import { plannedControls } from './module-placements.mjs';
+import { assertDesignControls, assertReusableControls } from './control-design.mjs';
 import { assertProducedAfter, readTargetJson, readTargetSteps, requireEqual, saveTargetBytes, saveTargetJson, saveTargetPng, targetPng } from './target-records.mjs';
 
 /** 首次独立显示和整体变化必须重新制图。局部换件只有在存在有效母稿时才允许复用。 */
@@ -80,14 +82,18 @@ function reviewStateLabels(plan) {
 /** 发出工坊和独立美术任务共用的简报，交稿时再整批核对并送交用户确认。 */
 export async function issueDesignBrief(repo, work, plan, spec, directory) {
   checkBrief(repo, work, plan, spec);
+  if (spec.controlSpecs !== undefined) throw new WorkflowError('V2.1 controlSpecs 由 V1 方案生成，简报不得另填');
+  const controlSpecs = plannedControls(plan);
   const policy = readImageRoutePolicy(repo, work);
   const method = work.visual.designSource?.kind === 'figma-direct' ? 'figma-direct' : policy?.designImageMethod ?? 'host-tool';
   const brief = {
     ...spec, kind: 'visual-brief', requestId: randomUUID(), method, formalImageMethod: policy?.formalImageMethod ?? 'per-asset',
     workItemId: work.workItemId, objectId: work.visual.objectId, modulePlanRef: work.visual.modulePlanRef,
     globalVisualBaselineRef: work.globalVisualBaselineRef, stateLabels: reviewStateLabels(plan),
+    ...(controlSpecs.length && { controlSpecs }),
     ...(spec.mode === 'reuse' && { sourceGroupsRef: reuseSource(repo, work, spec) }),
   };
+  if (brief.mode === 'reuse') checkReusedBrief(repo, brief);
   if (spec.levelRef) {
     // 关卡入口可在 V3 演进，冻结设计时的原件供追溯，不能把后续源码反算成生产前输入。
     const input = inspectGenerationFile(repo, spec.levelRef.path, { keepBytes: true });
@@ -106,6 +112,8 @@ export function loadDesignBrief(repo, work, plan, step, options) {
   }
   checkBrief(repo, work, plan, brief, { historical: options?.historical || work.visual.stage !== 'V2' });
   requireEqual(brief.modulePlanRef, work.visual.modulePlanRef, '简报 V1 方案');
+  requireEqual(brief.controlSpecs ?? [], plannedControls(plan), '简报 V1 控件 controlSpecs');
+  if (brief.mode === 'reuse') checkReusedBrief(repo, brief);
   requireEqual(brief.globalVisualBaselineRef, work.globalVisualBaselineRef, '简报美术方向');
   requireEqual(brief.formalImageMethod, readImageRoutePolicy(repo, work)?.formalImageMethod ?? 'per-asset', '简报正式素材路线');
   if (brief.levelRef) {
@@ -114,6 +122,12 @@ export function loadDesignBrief(repo, work, plan, step, options) {
     if (brief.entryRef && work.visual.stage === 'V2') productionIdentity(repo, brief.entryRef, '沿用的正式关卡入口');
   }
   return brief;
+}
+
+/** 冻结和读回均检查原稿覆盖的状态，避免用已撤销的入口或旧倍率绕过交稿校验。 */
+function checkReusedBrief(repo, brief) {
+  const prior = readTargetJson(repo, brief.sourceGroupsRef, '原稿生产组').visualTarget;
+  assertReusableControls(brief, readTargetJson(repo, prior.briefRef, '原稿设计简报'));
 }
 
 /** 有来源的设计资料也不得重复使用阶段 4 代表稿、V1 功能图或受控运行证据。 */
@@ -157,17 +171,19 @@ async function checkSource(repo, ref, viewport) {
 }
 
 /** 校验交稿类型与请求身份，拒绝用事后运行证据、流程图或同名文件补签。 */
-function verifyRecord(record, brief, briefRef) {
+function verifyRecord(repo, work, record, brief, briefRef) {
   if (record?.kind !== 'visual-master' || record.requestId !== brief.requestId || record.method !== brief.method
       || record.stateId !== brief.stateId || record.workItemId !== brief.workItemId || record.objectId !== brief.objectId) {
     throw new WorkflowError('须提供本轮 visual-master 正式设计交稿记录，不能以流程图或运行截图代替');
   }
   requireEqual(record.briefRef, briefRef, '设计交稿的简报');
-  requireText(record.prompt, '实际设计提示或 Figma 节点来源');
+  // 有冻结节点的直接设计只核对原始节点与预览，不要求设计师编造生图提示词。
+  if (brief.method !== 'figma-direct' || !record.figmaDesignRef) requireText(record.prompt, '实际设计提示或 Figma 节点来源');
   if (record.variants !== undefined && (!Array.isArray(record.variants) || record.variants.length > 99
       || record.variants.some(row => !row?.imageRef || !row.stateId || row.difference?.length > 4000))) {
     throw new WorkflowError('差异状态 variants 须为包含状态和独立图片引用的数组，最多 99 项，每项差异说明不超过 4000 字');
   }
+  assertDesignControls(repo, work, brief, record);
 }
 
 /** 一个代表状态仅有一张主稿，只有需要独立视觉依据的差异状态才产生附图。 */
@@ -178,7 +194,7 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
     return { masterRef: original.masterRef, variants: original.variants.filter(variant =>
       plan.entries.some(row => row.kind === 'state' && row.id === variant.stateId)), sourceGroupsRef: brief.sourceGroupsRef };
   }
-  verifyRecord(spec, brief, briefRef);
+  verifyRecord(repo, work, spec, brief, briefRef);
   const states = new Set(plan.entries.filter(row => row.kind === 'state').map(row => row.id));
   states.delete(brief.stateId);
   const images = [spec.imageRef, ...(spec.variants ?? []).map(item => item.imageRef)];
@@ -200,17 +216,20 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
 }
 
 /** 冻结后读取控制器保存的原始字节，不依赖生图工具临时输出目录。 */
-export function checkDesign(repo, brief, briefRef, design) {
+export function checkDesign(repo, work, brief, briefRef, design) {
   targetPng(repo, design.masterRef, '完整效果图', brief.viewport);
   for (const variant of design.variants) targetPng(repo, variant.imageRef, '状态差异稿');
   if (brief.mode === 'reuse') {
     requireEqual(design.sourceGroupsRef, brief.sourceGroupsRef, '效果图复用依据');
     const prior = readTargetJson(repo, design.sourceGroupsRef, '原稿分组').visualTarget;
     requireEqual(design.masterRef, prior.masterRef, '原始效果图');
+    requireEqual(design.variants, prior.variants.filter(row => Object.hasOwn(brief.stateLabels, row.stateId)), '复用差异稿');
   } else {
     const source = readTargetJson(repo, design.recordRef, 'V2.1 设计交稿记录');
-    verifyRecord(source, brief, briefRef);
+    verifyRecord(repo, work, source, brief, briefRef);
     requireEqual(design.masterRef.sha256, source.imageRef.sha256, '设计稿文件摘要');
-    requireEqual(design.variants.map(item => item.imageRef.sha256), (source.variants ?? []).map(item => item.imageRef.sha256), '差异稿摘要');
+    /** 文件移入冻结目录后路径不同，状态、差异说明和图片内容仍须一一对应。 */
+    const identity = item => [item.stateId, item.difference, item.imageRef.sha256];
+    requireEqual(design.variants.map(identity), (source.variants ?? []).map(identity), '差异稿摘要与状态');
   }
 }

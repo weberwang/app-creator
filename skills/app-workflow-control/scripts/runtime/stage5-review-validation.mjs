@@ -108,14 +108,17 @@ function assertRuntimeInputs(repo, work, manifest, read, first) {
 function appendReviewNotes(repo, work, first, bytes) {
   const impact = workshopRevisionImpact(repo, work);
   const level = GAME_STACKS.includes(work.stack) && workshopLevelPlan(repo, work);
-  const feedback = bytes && workshopFeedbackPlan(work, JSON.parse(bytes.toString('utf8')));
+  const feedback = bytes && workshopFeedbackPlan(repo, work, 'V4', bytes);
   const ui = workshopUIPlan(repo, work);
   if (!impact && !level && !feedback && !ui) return;
   const notes = [];
   if (impact) notes.push(impact.title + ' · ' + impact.text, impact.items.map(item => '- ' + item).join('\n'));
   if (level) notes.push('本批关卡计划 · ' + level);
   if (ui) notes.push(ui.title + ' · ' + ui.text);
-  if (feedback) notes.push('试玩关注点 · ' + feedback.text, feedback.items.map(item => '- ' + item).join('\n'));
+  if (feedback) {
+    first.feedbackPlan = feedback;
+    notes.push('试玩关注点 · 对照生产方案感受响应和强弱', feedback.items.map(item => '- ' + item).join('\n'));
+  }
   first.description = [first.description, ...notes].filter(Boolean).join('\n\n');
   first.descriptionHtml = renderWorkshopMarkdown(first.description);
 }
@@ -186,6 +189,8 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
   }
   // 仅在当前送审卡附上摘要，归档重放不再额外读取或覆盖旧方案说明。
   if (!reader && !historical && plan && includesRef(plan)) {
+    const feedback = workshopFeedbackPlan(repo, work, 'V1');
+    if (feedback) first.feedbackPlan = feedback;
     const ui = workshopUIPlan(repo, work);
     if (ui) {
       first.description = [first.description, ui.title + ' · ' + ui.text].filter(Boolean).join('\n\n');
@@ -249,6 +254,11 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     ]));
   }
   if (manifest.kind === 'module-plan') assertPlanCard(repo, work, manifest, items[0], verifyFiles, reader, historical);
+  // V2 首次开卡时分组可能尚未冻结。只在当前卡的展示副本补充已有的正式分组。
+  if (!reader && !historical && manifest.kind === 'formal-design') {
+    const feedback = workshopFeedbackPlan(repo, work, 'V2');
+    if (feedback) items[0].feedbackPlan = feedback;
+  }
   // 已归档的决定仍可只读查阅。新送审或提交时，后续关卡必须已有可复核的首关验收。
   if (!historical && work.stageId === 'scene-production') assertLevelRelease(repo, work);
   if (manifest.kind === 'runtime-acceptance') assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);

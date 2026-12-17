@@ -75,9 +75,31 @@ test('内嵌卡首次编辑通知外层保护草稿，连续操作不会携带�
   listeners.get('input')();
   assert.equal(messages.length, 0);
   await api.request(async () => ({ hostCapabilities: { workshopDelivery: true } }), 'ui/initialize', {});
-  listeners.get('paste')({ text: '用户输入' });
+  for (const name of ['pointerdown', 'click', 'keydown', 'paste', 'drop']) listeners.get(name)?.({ text: '用户输入' });
+  assert.equal(messages.length, 0);
   listeners.get('input')();
+  listeners.get('change')();
   assert.deepEqual(JSON.parse(JSON.stringify(messages)), [{ jsonrpc: '2.0', method: 'ui/notifications/workshop-editing' }]);
+});
+
+test('有效附件独立触发编辑保护，取消选择和超限文件不登记，通知中没有文件信息', async () => {
+  for (const method of ['paste', 'chooser']) {
+    const { api, root, field, messages, listeners } = await client();
+    await api.request(async () => ({ hostCapabilities: { workshopDelivery: true } }), 'ui/initialize', {});
+    const chooser = root.controls.children[1];
+    listeners.get('change')({ target: chooser });
+    chooser.dispatch('change');
+    paste(field, { files: [{ name: '超限.png', size: 11 * 1024 * 1024 }] });
+    assert.equal(messages.length, 0);
+    const files = [{ name: '未提交.png', size: 1 }];
+    if (method === 'paste') paste(field, { files });
+    else {
+      chooser.files = files;
+      chooser.dispatch('change');
+    }
+    assert.equal(api.hasAttachments(), true);
+    assert.deepEqual(JSON.parse(JSON.stringify(messages)), [{ jsonrpc: '2.0', method: 'ui/notifications/workshop-editing' }]);
+  }
 });
 
 test('附件只紧跟标记为修改意见的文本框，普通参数控件没有入口', async () => {

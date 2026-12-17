@@ -4,6 +4,7 @@ import { revisionEditIds } from './change-assessment.mjs';
 import { WorkflowError } from './io.mjs';
 import { requireOneOf, requireText } from './validation.mjs';
 import { buildTargetLayout, validateTargetLayout } from './target-layout.mjs';
+import { assertControlComponents } from './control-design.mjs';
 import { readTargetJson, requireEqual, saveTargetJson, targetPng } from './target-records.mjs';
 
 /** 明确新制方式，复用已有资产另走原始记录校验，不向生图工具派发任务。 */
@@ -77,6 +78,7 @@ function buildTasks(repo, plan, brief, design, components, layers) {
     }
   }
   if (missing.size) throw new WorkflowError('V2.2 未覆盖 V1 要素 ' + [...missing].join('、'));
+  assertControlComponents(brief, components);
   if (!components.some(item => item.role !== 'container' && item.stateIds.includes(brief.stateId))) {
     throw new WorkflowError('代表状态只有空容器，不能生成实际预览');
   }

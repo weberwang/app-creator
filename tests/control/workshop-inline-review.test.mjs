@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
+import { createWorkshopCardSessions } from '../../skills/app-workflow-control/scripts/runtime/workshop-card-sessions.mjs';
 
 const clientScript = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
 
@@ -11,6 +13,7 @@ async function createInlineView(rawRequest) {
   const events = new Map();
   const elements = [];
   const messages = [];
+  const editingCalls = [];
   /** 用可查询节点模拟宿主和子卡交互。 */
   function element(tag) {
     const handlers = new Map();
@@ -19,6 +22,8 @@ async function createInlineView(rawRequest) {
       setAttribute(name, value) { this.attributes.set(name, value); },
       removeAttribute(name) { this.attributes.delete(name); delete this[name]; },
       append(...items) { this.children.push(...items); },
+      /** 草稿入口会在切换和失效时重建。 */
+      replaceChildren(...items) { this.children = items; },
       before(sibling) { this.previousSibling = sibling; },
       focus() { this.focused = true; },
       scrollIntoView() { this.revealed = true; },
@@ -32,6 +37,7 @@ async function createInlineView(rawRequest) {
   }
   const root = { hidden: false, after(node) { this.next = node; } };
   const window = {
+    crypto: webcrypto,
     addEventListener(name, callback) { events.set(name, callback); },
     /** 自动推进短暂重连；发送超时使用可取消的真实计时，避免即时答复被误判为延迟。 */
     setTimeout(callback, delay) {
@@ -47,17 +53,27 @@ async function createInlineView(rawRequest) {
   runInContext(clientScript, context);
   runInContext(script, context);
   let closes = 0;
-  const view = window.mountWorkshopInlineReview({ root, rawRequest, onClose() { closes += 1; } });
+  /** 编辑状态独立于业务写入，完整记录输入以核对没有用户正文与附件。 */
+  async function request(method, params, ...args) {
+    if (params?.name !== 'set_workshop_review_editing') return rawRequest(method, params, ...args);
+    assert.equal(method, 'tools/call');
+    editingCalls.push(plain(params.arguments));
+    return { structuredContent: { editing: params.arguments.editing } };
+  }
+  const view = window.mountWorkshopInlineReview({ root, rawRequest: request, onClose() { closes += 1; } });
   const [panel, back] = elements;
   /** 重新进入旧草稿时，当前沙箱可能早于其他隐藏草稿创建。 */
   function currentFrame() {
-    return elements.findLast((node) => node.tag === 'iframe' && !node.hidden && !node.removed) || elements.at(-1);
+    // 隐藏窗口后还会创建查看按钮，回退时仍须定位最后一个沙箱。
+    return elements.findLast((node) => node.tag === 'iframe' && !node.hidden && !node.removed)
+      || elements.findLast((node) => node.tag === 'iframe');
   }
   /** 模拟当前卡片消息并等待宿主桥完成异步响应。 */
   async function send(data, source = currentFrame().contentWindow) {
     await events.get('message')({ source, data: { jsonrpc: '2.0', ...data } });
   }
-  return { root, panel, back, window, find: (name) => elements.find((node) => node.className === name), get frame() { return currentFrame(); }, messages, view, send, closes: () => closes };
+  return { root, panel, back, window, editingCalls, find: (name) => elements.find((node) => node.className === name),
+    get frame() { return currentFrame(); }, messages, view, send, closes: () => closes };
 }
 
 /** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
@@ -86,6 +102,23 @@ function sketch(editorSession, reviewVersion = 'r1') {
     kind: 'global-style-sketches', stage: '4', projectPath: 'project', workItemPath: 'work.json',
     reviewId: 'peach', reviewVersion, reconnectKey: 'peach-' + reviewVersion, decision: 'PENDING' } };
 }
+
+test('聊天决定只刷新同一工作项同版的预览，交错到达的输入转为可查看的旧稿', async () => {
+  const ui = await createInlineView(async () => assert.fail('旧稿不能继续写入'));
+  ui.view.open(sketch('original'), 'item');
+  await ui.send({ method: 'ui/notifications/initialized' });
+  const change = { reviewChange: { workItemPath: 'work.json', reviewVersion: 'r1' } };
+  assert.equal(ui.view.blocksRefresh({ reviewChange: { workItemPath: 'other.json', reviewVersion: 'r1' } }), true);
+  assert.equal(ui.view.blocksRefresh({ reviewChange: { workItemPath: 'work.json', reviewVersion: 'r2' } }), true);
+  assert.equal(ui.view.blocksRefresh(change), false);
+  await ui.send({ method: 'ui/notifications/workshop-editing' });
+  const frame = ui.frame;
+  assert.equal(ui.view.blocksRefresh(change), true);
+  assert.equal(ui.frame, frame);
+  assert.ok(!frame.removed);
+  await ui.send({ id: 4, method: 'tools/call', params: { name: 'submit_stage5_review', arguments: {} } });
+  assert.match(ui.messages.at(-1).error.message, /仅供查看/);
+});
 
 test('子会话未执行时同代草图原地换证一次，重连保留窗口与缓存，换稿拒绝复用', async () => {
   const calls = [];
@@ -353,16 +386,39 @@ test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期�
   await ui.send({ method: 'ui/notifications/initialized' });
   await ui.send({ method: 'ui/notifications/workshop-editing' });
   await reset.dispatch('click');
-  ui.back.dispatch('click');
   const draft = ui.frame;
+  ui.back.dispatch('click');
+  assert.equal(draft.hidden, true);
   await confirm.dispatch('click');
   assert.equal(ui.frame, draft);
+  assert.notEqual(draft.removed, true);
   assert.equal(ui.closes(), 1);
   assert.equal(ui.root.hidden, false);
   ui.view.open(sketch('old'), 'review');
   assert.equal(ui.frame, draft);
   assert.equal(preview.hidden, true);
   assert.equal(ui.back.textContent, '返回阶段详情');
+});
+
+test('打开重置确认后原稿失效，旧确认不能代替用户放弃草稿', async () => {
+  const ui = await createInlineView(() => assert.fail('核对旧稿不应触发提交'));
+  ui.view.open(sketch('old'), 'review', async () => sketch('new', 'r2'));
+  const draft = ui.frame;
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send({ method: 'ui/notifications/workshop-editing' });
+  const reset = ui.find('workshop-reset-draft');
+  const confirm = ui.find('workshop-confirm-draft');
+  reset.dispatch('click');
+  assert.equal(ui.find('workshop-draft-check').hidden, false);
+  await ui.view.reconnect();
+  assert.equal(ui.find('workshop-draft-check').hidden, true);
+  assert.equal(reset.textContent, '放弃草稿');
+  await confirm.dispatch('click');
+  assert.equal(ui.frame, draft);
+  assert.notEqual(draft.removed, true);
+  reset.dispatch('click');
+  await confirm.dispatch('click');
+  assert.equal(draft.removed, true);
 });
 
 test('已发出写入的草稿不能依据初始快照清空或绕过回执', async () => {
@@ -386,7 +442,7 @@ test('已发出写入的草稿不能依据初始快照清空或绕过回执', as
   assert.equal(before.removed, true);
 });
 
-test('同一编辑器换稿或返回已决定结果时也必须释放原草稿', async () => {
+test('同一编辑器换稿或返回已决定结果时释放未填写的预览', async () => {
   const ui = await createInlineView(() => assert.fail('不得提交'));
   for (const revised of [sketch('same', 'r2'), { ...sketch('same'), snapshot: { ...sketch('same').snapshot, decision: 'APPROVED' } }]) {
     ui.view.open(sketch('same'), 'same');
@@ -451,8 +507,102 @@ test('按需读取的模块可在概览与详情之间恢复草稿，同名记�
   assert.equal(ui.back.textContent, '返回阶段详情');
   ui.back.dispatch('click');
   ui.view.prune([], [{ ...owner, reviewRound: 'second' }, other]);
-  assert.equal(original.removed, true);
+  assert.notEqual(original.removed, true);
   assert.notEqual(sibling.removed, true);
   ui.view.prune([], [{ ...other, state: 'COMPLETE' }]);
-  assert.equal(sibling.removed, true);
+  assert.notEqual(sibling.removed, true);
+  const buttons = ui.find('workshop-review-actions').children.slice(1);
+  assert.equal(buttons.length, 2);
+  assert.ok(buttons.every((button) => button.textContent.includes('失效')));
+});
+
+test('占用标记按核验后的审阅范围和沙箱分别释放，拒绝无绑定的会话', async () => {
+  const sessions = createWorkshopCardSessions();
+  const id = sessions.register({ uri: 'ui://app/stage1-concept-review.html', snapshot: {},
+    scope: { inlineReview: true, token: 'bound' } });
+  assert.throws(() => sessions.setEditing(id, true, 'a'), /核对/);
+  Object.assign(sessions.getSession(id), { projectPath: 'project', workItemPath: 'work.json', reviewId: 'review' });
+  assert.throws(() => sessions.setEditing(id, 'true', 'a'), /核对/);
+  assert.throws(() => sessions.setEditing(id, true, 'x'.repeat(65)), /核对/);
+  for (const draftId of ['a', 'b', 'b']) assert.deepEqual(sessions.setEditing(id, true, draftId), { editing: true });
+  sessions.setEditing(id, false, 'a');
+  assert.equal(sessions.hasEditing('project', 'work.json'), true);
+  assert.equal(sessions.hasEditing('project', 'work.json', 'review'), true);
+  assert.equal(sessions.hasEditing('other', 'work.json', 'review'), false);
+  assert.equal(sessions.hasEditing('project', 'other', 'review'), false);
+  assert.equal(sessions.hasEditing('project', 'work.json', 'other'), false);
+  sessions.setEditing(id, false, 'b');
+  assert.equal(sessions.hasEditing('project', 'work.json'), false);
+  sessions.setEditing(id, true, 'c');
+  await sessions.close();
+  assert.equal(sessions.hasEditing('project', 'work.json'), false);
+});
+
+test('编辑后同稿重连只转移占用，正式决定或换稿保留旧窗口，明确放弃后才移除', async () => {
+  for (const change of ['decision', 'replace']) {
+    const calls = [];
+    const ui = await createInlineView(async (method) => { calls.push(method); return {}; });
+    ui.view.open(sketch('old'), 'item', async () => sketch('renewed'));
+    const frame = ui.frame;
+    await ui.send({ method: 'ui/notifications/initialized' });
+    assert.deepEqual(ui.editingCalls, []);
+    await ui.send({ method: 'ui/notifications/workshop-editing', params: { text: '草稿', files: ['附件'] } });
+    await ui.view.reconnect();
+    const { draftId } = ui.editingCalls[0];
+    assert.deepEqual(ui.editingCalls, [
+      { editorId: 'old', editing: true, draftId }, { editorId: 'old', editing: false, draftId },
+      { editorId: 'renewed', editing: true, draftId },
+    ]);
+    assert.equal(ui.frame, frame);
+    if (change === 'decision') {
+      ui.view.leave();
+      ui.view.prune([{ id: 'item', decision: 'APPROVED' }]);
+    } else {
+      ui.view.open(sketch('new', 'r2'), 'item');
+      assert.notEqual(ui.frame, frame);
+    }
+    assert.deepEqual(ui.editingCalls.at(-1), { editorId: 'renewed', editing: false, draftId });
+    const shelf = ui.find('workshop-review-actions');
+    assert.equal(shelf.hidden, false);
+    assert.match(shelf.children[1].textContent, /失效/);
+    shelf.children[1].dispatch('click');
+    assert.equal(ui.frame, frame);
+    assert.match(ui.find('workshop-review-location').textContent, /不能提交/);
+    for (const method of ['tools/call', 'workshop/deliver', 'ui/message']) {
+      await ui.send({ id: 1, method, params: { name: 'submit_stage5_review' } });
+      assert.match(ui.messages.at(-1).error.message, /仅供查看/);
+    }
+    assert.deepEqual(calls, []);
+    ui.find('workshop-reset-draft').dispatch('click');
+    assert.notEqual(frame.removed, true);
+    await ui.find('workshop-confirm-draft').dispatch('click');
+    assert.equal(frame.removed, true);
+    assert.equal(shelf.hidden, true);
+  }
+});
+
+test('已编辑的隐藏窗口不受三张预览上限影响，普通刷新后仍可按原稿身份继续', async () => {
+  const ui = await createInlineView(() => assert.fail('不得提交'));
+  const frames = [];
+  for (let index = 0; index < 6; index++) {
+    ui.view.open(sketch('same'), String(index));
+    await ui.send({ method: 'ui/notifications/initialized' });
+    await ui.send({ method: 'ui/notifications/workshop-editing' });
+    frames.push(ui.frame);
+    ui.view.leave();
+  }
+  ui.view.prune(frames.map((_, index) => ({ id: String(index), decision: 'PENDING', openable: true })));
+  assert.equal(new Set(ui.editingCalls.map((row) => row.draftId)).size, 6);
+  assert.ok(frames.every((frame) => frame.hidden && !frame.removed));
+  const shelf = ui.find('workshop-review-actions');
+  assert.equal(shelf.children.length, 7);
+  shelf.children[1].dispatch('click');
+  assert.equal(ui.frame, frames[0]);
+  ui.view.leave();
+  ui.view.open(sketch('same'), '0');
+  assert.equal(ui.frame, frames[0]);
+  ui.find('workshop-reset-draft').dispatch('click');
+  await ui.find('workshop-confirm-draft').dispatch('click');
+  assert.equal(frames[0].removed, true);
+  assert.deepEqual(ui.editingCalls.at(-1), { ...ui.editingCalls[0], editing: false });
 });

@@ -52,7 +52,7 @@
 - 每个模板给出 `collection`、`templateId`、`itemKey`。集合用 JSON Pointer 指向数组，空串指根数组。同一来源同一集合跨状态和组复用条目模板及稳定键。样式差异用参数和变体表达。键取条目字段或简单值本身 `$value`，使用集合内唯一的非空字符串或安全整数，不用数组下标。数字 `1` 和文本 `"1"` 不能同时作为同一集合的键。
 - `rule` 说明增删重排、复用时重置、空态和溢出。按实际容量选择滚动、换行、分页或固定槽位。长列表按需要回收视图，取消旧请求和事件订阅，避免旧图、选中状态或点击目标串到其他条目。
 - 有本地测试数据时可给出 `samples`，每份包括 `path`、`sha256` 和可选根指针 `root`。生产冻结时核实真实文件、集合、实例和稳定键。API 或运行时数据不要求额外导出。专项拆解卡沿用自己的样本要求，关卡交接允许首关一份非空样本。
-- 处理操作的 `ui`、`hud` 或 `world` 组用 `inputTargets: ["phone"]` 等标识引用 V1 声明。每个目标至少有一个责任组，纯展示组无需复制。输入归属、滚动与拖动的交接、弹层拦截和取消遵循[交互合同](../../app-domain-toolkit/references/ui-interaction.md)。游戏的响应与表现沿用现有 `feedbackEvents`。
+- 处理操作的 `ui`、`hud` 或 `world` 组用 `inputTargets: ["phone"]` 等标识引用 V1 声明。每个目标至少有一个责任组，纯展示组无需复制。输入归属、滚动与拖动的交接、弹层拦截和取消遵循[交互合同](../../app-domain-toolkit/references/ui-interaction.md)。游戏按[反馈登记与验证](version-visual-gate.md#game-feedback)从 V1 结果核对 `feedbackEvents`，宿主已有事件只在当前消费组验证复用。
 
 ## V3 验证数据变化与输入
 

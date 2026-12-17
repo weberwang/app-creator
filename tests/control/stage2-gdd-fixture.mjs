@@ -17,6 +17,9 @@ const gddSections = [
 /** 测试固定预期三组，避免按运行时代码动态生成分组掩盖遗漏。 */
 export const gddGroups = ['gdd-positioning', 'gdd-game-loop', 'gdd-release-scope'];
 
+/** 显式模拟用户确认单语，避免用服务端推荐项替代用户选择。 */
+export const chineseOnly = { languages: ['zh-CN'], defaultLanguage: 'zh-CN' };
+
 /** 非游戏 PRD 八章仍须齐全，确认时按三个分组处理。 */
 export const prdSections = [
   ['prd-positioning', '产品定位与用户目标'], ['prd-user-journey', '完整用户流程'],
@@ -36,10 +39,29 @@ document.getElementById('settle').onclick = () => { document.getElementById('sta
 document.getElementById('restart').onclick = () => { count = 0; document.getElementById('status').textContent = '准备出发'; };
 </script></body></html>`;
 
+/** 产品定稿按本轮用户选择填写。广告案例只启用一种，另两种保留有依据的决定。 */
+export function scopeFixture(mode = 'none') {
+  const rows = {
+    none: '本版暂无商业化 | 全程免费完成主任务，已有权益继续有效',
+    'paid-download': '付费下载 | 商店已购用户可完成全部任务，重装后恢复资格',
+    ads: '广告 | 基础结果免费可取，未观看时仍能继续',
+    hybrid: '混合 | 免费保存，广告和购买各提供额外额度，不重复抵扣',
+  };
+  return ['| 版本与渠道 | 本版模式 | 免费或已购承诺 |', '| --- | --- | --- |', `| 首版 Web | ${rows[mode]} |`,
+    ...(['ads', 'hybrid'].includes(mode) ? [
+      '', '| 版本与渠道 | 形式 | 处理状态 | 选择依据与不打断的任务 | 复核条件或对应模块 |',
+      '| --- | --- | --- | --- | --- |',
+      '| 首版 Web | 激励视频 | 本版模拟 | 结果可取后主动选择 | 结算 |',
+      '| 首版 Web | 插页 | 暂缓 | 连续操作期间没有间隙 | 新增独立任务结束页后复核 |',
+      '| 首版 Web | Banner 横幅 | 不适用 | 没有独立展示空间 | - |',
+    ] : [])].join('\n');
+}
+
 /** 构造包含全部必要章节的产品定义。 */
-export function gddText(changed = '') {
+export function gddText(changed = '', mode = 'none') {
   return ['# 产品定义', ...gddSections.flatMap(([kind, title]) => [
     '', `## ${title}`, kind === 'gdd-rules' && changed ? changed : `${title}的具体方案。`,
+    ...(title === '首版范围与产品决定' ? ['', scopeFixture(mode)] : []),
     ...(kind === 'gdd-progression' ? ['', '| 内容类别 | 本版规模 | 解锁条件 |', '| --- | --- | --- |', '| 矿区 | 至少2 | 首个默认开放，采矿后解锁第二个 |'] : []),
   ])].join('\n');
 }
@@ -62,6 +84,11 @@ export async function approveGdd(repo, workItemPath, briefPath) {
   const approvals = {};
   for (const kind of gddGroups) {
     const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind, briefPath });
+    // 修订末组不改变前两组的章节摘要。已确认卡只读回原决定，不再提交失效的令牌。
+    if (card.decision === 'APPROVED') {
+      approvals[kind] = card.approval;
+      continue;
+    }
     const result = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED' });
     approvals[kind] = result.approval;
   }
@@ -72,5 +99,7 @@ export async function approveGdd(repo, workItemPath, briefPath) {
 export async function approveMonetization(repo, workItemPath, briefPath, selectedId = 'none') {
   const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'monetization', briefPath });
   if (card.decision === 'APPROVED' && card.selectedId === selectedId) return card.approval;
-  return (await callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED', selectedId })).approval;
+  return (await callStage2ReviewTool(repo, 'submit_stage2_review', {
+    token: card.token, decision: 'APPROVED', selectedId, ...(card.languageOptions && { selectionDetails: chineseOnly }),
+  })).approval;
 }

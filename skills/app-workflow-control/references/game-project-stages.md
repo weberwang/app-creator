@@ -32,11 +32,15 @@
 
 ## 阶段 2 审阅卡片
 
-游戏的每项 GDD 决定和非游戏的每项 PRD 决定均绑定本版盈利模式卡片。更换盈利模式决定后，重新分组确认 GDD 或 PRD，游戏还须重新确认完整循环试玩。只调整其他产品内容时仍可沿用未变的盈利决定。
+游戏的每项 GDD 决定和非游戏的每项 PRD 决定均绑定本版首张审阅卡。更换盈利模式或界面语言决定后，重新分组确认 GDD 或 PRD，游戏还须重新确认完整循环试玩。只调整其他产品内容时仍可沿用未变的决定。
 
 阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。按[审阅卡内容](stage5-review-cards.md#review-presentation)组织分组、流程和试玩说明。有修改时在方案下方填写意见后点「确认审阅」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
-游戏和非游戏的盈利卡说明推荐理由和体验取舍。确认后以 `read_stage2_review` 返回的 `approval.selectedId` 为准，按 `designInstruction` 在「首版范围与产品决定」记下本版模式、商业化边界及免费或已购体验保障。试玩和验收核对这些承诺。具体触发点、商品、广告位与奖励规则留到[阶段 5 V1 按模块设计](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，不作为阶段 2 分组或原型的必填内容。
+客户端在 `kind: "monetization"` 的「盈利模式与界面语言」卡多选支持语言，并从勾选项中指定默认语言。未指定时预选简体中文，也可选英语、日语、俄语和西班牙语。已有明确范围时传入 `languageDefaults`，例如 `{"languages":["en","fr-CA"],"defaultLanguage":"en"}`，保留已有语种。换稿或重置时可沿用上次选择作为预选。待审或退回时均不登记语言决定。无界面的 Node.js 服务只选择盈利模式。
+
+游戏和非游戏的盈利卡说明推荐理由和体验取舍。确认后以 `read_stage2_review` 返回的 `approval.selectedId` 为准，按 `designInstruction` 在「首版范围与产品决定」记下本版模式、商业化边界及免费或已购体验保障。客户端同时将 `approval.selectionDetails` 原样写入[项目语言清单](../../app-creator-workflow/references/workflow.md#client-initialization)，在该章记录支持语言和默认语言。试玩和验收核对这些承诺。具体触发点、商品、广告位与奖励规则留到[阶段 5 V1 按模块设计](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，不作为阶段 2 分组或原型的必填内容。
+
+游戏和应用共用[产品范围与形式表](../../app-domain-toolkit/references/monetization.md#product-scope)。在该章按原表头写 Markdown 表格，末组送审和冻结都按已签选择核对「版本与渠道」「本版模式」「免费或已购承诺」。含广告的渠道逐项说明激励视频、插页和 Banner 横幅是本版模拟、本版真实接入、暂缓或不适用。启用写负责模块，暂缓写恢复条件，不适用写原因。无商业化跳过广告清单。推荐文案、其他章节和示例代码块不能代替实际决定。
 
 缺少具体产品设计时，以已确认构想和实际范围为依据，按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)交付一套 GDD 设计。在同一工坊按下列顺序送审。
 
@@ -54,7 +58,7 @@
 | `gdd-game-loop` | 核心规则与状态 | 胜负、资源、关键状态、异常与恢复 |
 | `gdd-release-scope` | 内容与进程 | 填写[本版内容表](game-content-plan.md#阶段-2-定本版内容)，列明内容类别、本版规模和解锁条件，说明从上手到收尾或回访的体验变化 |
 | `gdd-release-scope` | 持续游玩设计 | 继续到收尾、重复游玩或回访的理由、对应的设计和验证方式 |
-| `gdd-release-scope` | 首版范围与产品决定 | 必做、后续和排除项、平台、输入及盈利模式 |
+| `gdd-release-scope` | 首版范围与产品决定 | 必做、后续和排除项、平台、输入、盈利范围表和适用的广告形式表 |
 | `gdd-release-scope` | 试玩证据与验收 | 拟试玩的路径、可观察预期、原型与后续正式试玩的验证范围及记录方式 |
 
 「完整游戏循环」使用步骤或流程表，把每个关键环节的**玩家所见与选择**、**规则判定与状态变化**、**可见结果与下一步**对应起来。至少写清一条可复现的完整路径，以及会实质改变结果的适用分支，例如失败、提前退出或重试。支持重复游玩时说明结算后从哪里进入下一轮、哪些状态保留或重置。首版承诺局间变化时，用一个具体例子写清上一轮结果如何改变下一轮的选择，并在实际原型中验证。核心规则、进程或验收细节可引用 GDD 已有章节。
@@ -78,7 +82,7 @@
 | `prd-user-journey` | 核心规则与状态 | 业务规则、状态、异常与恢复 |
 | `prd-user-journey` | 功能与依赖 | 首版能力、依赖和相互关系 |
 | `prd-positioning` | 体验表达 | 用户理解任务和结果所需的界面及反馈 |
-| `prd-release-scope` | 首版范围与产品决定 | 必做、后续和排除项，以及适用的平台决定 |
+| `prd-release-scope` | 首版范围与产品决定 | 必做、后续和排除项、适用的平台决定、盈利范围表和适用的广告形式表 |
 | `prd-release-scope` | 验证证据与验收 | 可观察验收、现有证据和待决事项 |
 | `prd-positioning` | 用户问题与产品价值 | 谁在什么情境遇到什么问题、哪个具体设计在哪一步提供何种价值及如何观察验证 |
 

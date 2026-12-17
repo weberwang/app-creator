@@ -17,7 +17,7 @@ export function workshopTurn(meta, dashboard) {
   const path = dashboard.project.path;
   const key = JSON.stringify([thread, process.platform === 'win32' ? path.toLowerCase() : path, dashboard.current?.projectId]);
   // 仅保留原卡的可信定位和版本。
-  const watch = { project: dashboard.project, selection: dashboard.selection,
+  const watch = { project: dashboard.project, projectId: dashboard.current?.projectId, selection: dashboard.selection,
     current: { path: dashboard.current?.path }, stageStamp: dashboard.stageStamp };
   return { key, turn, watch };
 }
@@ -106,5 +106,14 @@ export function createWorkshopRefresh() {
     return state.notice;
   }
 
-  return { publish, read, resume, has: ({ key }) => active.has(key) };
+  /** 聊天决定可能只更新审阅槽。唤醒同一项目已有窗口，不切换其工作项、抢焦点或重新开卡。 */
+  function notify(dashboard, reviewChange) {
+    for (const state of active.values()) {
+      if (state.watch?.project?.path !== dashboard.project.path || state.watch.projectId !== dashboard.current?.projectId) continue;
+      state.notice = { revision: state.notice.revision + 1, ...(reviewChange && { reviewChange }) };
+      state.wake?.();
+    }
+  }
+
+  return { publish, read, resume, notify, has: ({ key }) => active.has(key) };
 }

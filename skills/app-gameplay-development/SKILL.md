@@ -23,7 +23,7 @@ V1 先按[玩法类型](../app-domain-toolkit/references/module-design/game-type
 
 按本批模式、内容与配置确定机制变体、可达状态与转换、进度和生命周期。核对机制组合的触发、互斥、优先级、结果与恢复，明确状态归属和验收用例。实质歧义用 [grilling](../grilling/SKILL.md) 澄清并更新产品资料。按风险验证关键机制，通过[模块阶段门禁](../app-workflow-control/references/version-visual-gate.md#v1-确认方案)后进入 V2。
 
-游戏默认按[核心事件](../app-feedback/SKILL.md#自主判断特效与生产范围)处理操作手感（Game Feel）与表现反馈（Juice）。V1 定义关键输入、成功、拒绝和打断后的操作预期。V2 主动按组配置响应、容错与节奏参数，沿阶段 4 方向准备适用的视听和触觉反馈。影响判定的参数由玩法维护。V3 在正式宿主实测响应、连续操作和中断恢复，V4 依据用户试玩反馈局部返修。纯数据扩关复用有效配置，节奏或密度变化时重验。
+游戏默认按[核心事件](../app-feedback/SKILL.md#自主判断特效与生产范围)处理操作手感（Game Feel）与表现反馈（Juice）。V1 沿输入与系统主动事件推演成功、拒绝、打断和再次操作条件。V2 主动按组配置响应、容错与节奏参数，沿阶段 4 方向准备视听和触觉等适用反馈。影响判定的参数由玩法维护。V3 在正式宿主实测响应、连续操作和中断恢复，按需[同条件调优](../app-feedback/references/game-feel.md#选用与交付)。V4 依据用户试玩反馈局部返修。纯数据扩关复用有效配置，节奏或密度变化时重验。
 
 1. 定位权威状态、输入、场景生命周期、存档接口与事件总线，复用实体和组件。按[稳定机制与内容装配](../app-creator-workflow/references/readable-functional-prototype.md#mechanism-content-assembly)区分规则、配置与固定内容，先实现机制和数据消费，再接正式表现，不逐关重建玩法。
    沿用 V1 [内容制作方式](../app-domain-toolkit/references/level-assembly.md#authoring-route)。波次、掉落、任务和对话复用执行逻辑，按标识加载条件与结果。校验与预览复用正式解析和装配。

@@ -17,20 +17,28 @@ export function withModuleEntityReview(plan) {
 }
 
 /** 为测试方案补齐覆盖所有条目的流程和明确的组合规则。 */
-export function withModuleRules(plan) {
+export function withModuleRules(plan, { game = Boolean(plan.levelAssembly) } = {}) {
   const entries = plan.entries.map((entry) => ({ ...entry }));
+  /** 依照方案顺序生成流程和功能影响的引用。 */
   const ids = (kind) => entries.filter((entry) => entry.kind === kind).map((entry) => entry.id);
   const stateIds = ids('state');
   const functionIds = ids('function');
+  const entryStep = ids('step')[0];
   let transitionIndex = 0;
   for (const entry of entries) {
     if (entry.kind === 'function') {
-      entry.trigger = '用户触发该机制';
+      // 增加显示状态后重新合成规则时，保留初始游戏方案逐功能的反馈决定。
+      const feedbackCases = entry.design?.feedbackCases ?? (game ? [{
+        event: functionIds.length === 1 ? 'enter' : `enter.${entry.id}`, trigger: '玩家确认进入',
+        targets: [`step:${entryStep}`], mode: 'new', checks: [],
+      }] : undefined);
+      entry.trigger = feedbackCases ? '玩家确认进入' : '用户触发该机制';
       entry.resolution = '按方案产生可验证结果';
       entry.design = {
         basis: '合成流程用于验证模块交接', boundary: '重复进入仍停留在当前步骤',
         feedback: '进入对应步骤并显示本轮结果',
-        impacts: [{ kind: 'step', id: ids('step')[0], effect: '展示当前流程内容' }],
+        ...(feedbackCases && { feedbackCases }),
+        impacts: [{ kind: 'step', id: entryStep, effect: '展示当前流程内容' }],
       };
     }
     if (entry.kind === 'transition') {

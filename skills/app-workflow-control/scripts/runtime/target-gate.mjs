@@ -16,7 +16,7 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   context.brief = brief;
   if (!steps.master) return context;
   const design = steps.master.result;
-  checkDesign(repo, brief, steps.brief.result.briefRef, design);
+  checkDesign(repo, work, brief, steps.brief.result.briefRef, design);
   context.design = design;
   context.review = readTargetReview(repo, work, brief, steps.brief.result.briefRef, design);
   if (!steps.layout) return context;

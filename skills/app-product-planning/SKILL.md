@@ -19,7 +19,7 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 
 游戏阶段 1、阶段 2 和阶段 5 的 V1、V2 缺少具体设计要求时，按[游戏设计默认推荐稿](../app-creator-workflow/references/workflow.md#game-recommended-design)主动给出一套适合目标类型的原创方案，结合已确认要求说明推荐理由和关键假设。
 
-阶段 1–2 可按[本地移动产品设计参考](../app-creator-workflow/references/local-mobile-patterns.md#product-and-module)推荐首启体验。阶段 2 确认盈利模式与边界，阶段 5 V1 结合具体模块设计盈利点，适用时参考付费墙做法。优先复用有效资料，市场和竞品结论须有调研依据。
+阶段 1–2 可按[本地移动产品设计参考](../app-creator-workflow/references/local-mobile-patterns.md#product-and-module)推荐首启体验。阶段 2 确认盈利模式与边界，按[共用范围与形式清单](../app-domain-toolkit/references/monetization.md#product-scope)写入 GDD 或 PRD。阶段 5 V1 按[点位和控件模板](../app-workflow-control/references/monetization-placements.md)设计实际入口，适用时参考付费墙做法。优先复用有效资料，市场和竞品结论须有调研依据。
 
 使用持续维护的产品规格作为版本范围依据，以需求编号关联用户／玩家路径、业务规则、依赖、状态结果和验收。规格规划了首批可用版本就按该范围实施，规划完整版本就按完整范围实施，后续版本同样以实际规划为准。需求或版本变化先更新规格与受影响的验收，再推进实现。
 

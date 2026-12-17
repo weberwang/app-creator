@@ -60,7 +60,7 @@ async function migrateTarget(repo, workItem, work, dryRun) {
     let input;
     try {
       const existing = loadDesignBrief(repo, next, plan, brief);
-      checkDesign(repo, existing, briefRef, master.result);
+      checkDesign(repo, next, existing, briefRef, master.result);
       input = existing;
     } catch (error) {
       metadata.redesignReason = error.message;

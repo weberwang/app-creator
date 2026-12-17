@@ -900,7 +900,7 @@ async function toggleEntryDelete(entry) {
     const saved = await tabEdits.saveChange(entry.id, change?.action || 'clear', change?.description || entry.title, change);
     if (!saved) entry.deleted = previous;
     el['entry-notice'].textContent = tabEdits.message(entry.id) || '';
-  }
+  } else window.workshopCardClient?.markEditing?.(); // 未立即保存的删除操作只有当前沙箱持有。
   render();
 }
 el['save-entry'].addEventListener('click', async () => {

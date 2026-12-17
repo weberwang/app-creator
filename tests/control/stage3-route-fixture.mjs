@@ -6,7 +6,7 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
-import { approveGdd, approveMonetization, gddText, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, gddText, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 
 /** 两种实际实现可在不同目标下复用局部 ID，验证按目标独立保存。 */
 export function routeGoal(id = 'delivery', affectedSections = []) {
@@ -62,7 +62,7 @@ export async function routeFixture(t, stack = 'flutter') {
     await finish(2, loop, { productRef: await frozenReview(repo, briefPath), prototypeRef: await frozenReview(repo, prototypePath),
       monetizationReview, gddReviews, gameLoop: { start: '进场', action: '采矿', resolution: '撤离', feedback: '提示', result: '结算', next: '重玩' } });
   } else {
-    const briefPath = await put(repo, 'docs/product.md', [...prdSections.map(([, title]) => '## ' + title + '\n具体设计'),
+    const briefPath = await put(repo, 'docs/product.md', [...prdSections.map(([kind, title]) => '## ' + title + '\n' + (kind === 'prd-release-scope' ? scopeFixture() : '具体设计')),
       '## 用户问题与产品价值\n处理待办'].join('\n\n'));
     await approve(2, { kind: 'prd-positioning', briefPath });
     await approve(2, { kind: 'prd-user-journey', briefPath });

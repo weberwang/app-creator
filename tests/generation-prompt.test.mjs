@@ -66,6 +66,93 @@ function rewardInput(label) {
   return input;
 }
 
+/** 模拟从已冻结的奖励点位收到的单控件规格。真实可见值和读屏值分别由制图方登记。 */
+function multiplierInput(value = 2) {
+  const input = rewardInput('x' + value);
+  input.stateId = 'done';
+  input.controlSpecs = [{ id: 'reward', stateId: 'done', placementId: 'done.multiple', condition: 'ad',
+    iconMeaning: '观看广告', baseVisible: true, benefit: { type: '金币', operation: 'multiply', value },
+    accessibleName: '观看激励广告，领取{multiplier}金币' }];
+  Object.assign(input.sections[0], { placementId: 'done.multiple', benefitType: '金币',
+    accessibleName: '观看激励广告，领取' + (value === 2 ? '双倍' : value + '倍') + '金币' });
+  return input;
+}
+
+/** 读屏全文和业务身份不进入实际画面指令，其他控件可以拥有同名或相反的数值。 */
+test('制图与交稿按同一控件核对已知基数的倍率、观看条件、清单和读屏', () => {
+  for (const value of [2, 3]) {
+    const input = multiplierInput(value);
+    const { prompt, issues } = prepareGenerationPrompt(input);
+    assert.deepEqual(issues, []);
+    assert.deepEqual(validateGenerationPromptProjection(input, prompt), []);
+    assert.ok(prompt.endsWith(visibleTextBlock(['x' + value])));
+    assert.doesNotMatch(prompt, /done.multiple|领取双倍金币|领取3倍金币|读屏时说|观看激励广告/);
+  }
+  for (const bad of ['双倍领取', 'x3', '+200', '观看激励广告，领取双倍金币']) {
+    const input = multiplierInput();
+    input.requiredVisibleText[0] = bad;
+    const { prompt, issues } = prepareGenerationPrompt(input);
+    for (const result of [issues, validateGenerationPromptProjection(input, prompt)]) {
+      assert.match(result.join(' '), /done.multiple.*reward.*实际.*期望.*x2/u);
+    }
+  }
+  const wrong = multiplierInput(3);
+  wrong.sections[0].accessibleName = '观看激励广告，领取双倍金币';
+  assert.match(prepareGenerationPrompt(wrong).issues.join(), /reward.*accessibleName.*双倍.*期望.*3倍/);
+  wrong.sections[0].iconMeaning = '播放';
+  wrong.sections[0].benefitType = '皮肤';
+  assert.match(prepareGenerationPrompt(wrong).issues.join(), /reward.*奖励类型冲突.*皮肤.*金币/);
+  assert.match(prepareGenerationPrompt(wrong).issues.join(), /reward.*iconMeaning.*播放.*观看广告/);
+});
+
+test('不能借用帮助正文、另一个控件的数值或禁画说明伪造制图指令', () => {
+  const input = multiplierInput();
+  input.requiredVisibleText.push('双倍领取', 'x3');
+  input.sections.push({ id: 'help', origin: 'fact', text: '帮助标题显示「双倍领取」。', visibleTextIndexes: [1] },
+    { id: 'other', origin: 'fact', text: '另一项显示「x3」。', visibleTextIndexes: [2] });
+  const section = input.sections[0];
+  section.text = '激励广告图标配 x2，不要显示「双倍领取」。';
+  const made = prepareGenerationPrompt(input);
+  assert.deepEqual(made.issues, []);
+  assert.deepEqual(validateGenerationPromptProjection(input, made.prompt), []);
+  assert.match(validateGenerationPromptProjection(input, '按钮另加「双倍领取」。\n' + made.prompt).join(), /未归属控件/);
+  assert.match(validateGenerationPromptProjection(input, '按钮另加金色 x3。\n' + made.prompt).join(), /未归属控件.*x3/);
+  const swapped = made.prompt.replace('["x2","双倍领取","x3"]', '["x3","双倍领取","x2"]');
+  assert.match(validateGenerationPromptProjection(input, swapped).join(), /实际提示词.*done.multiple.*reward.*实际.*x3.*期望.*x2/);
+  for (const text of ['激励广告图标旁显示「双倍领取」。', '激励广告图标紧邻 x3。', '不要显示广告图标，画播放键。',
+    '激励广告图标配金色 x3 文字。', '激励广告图标，观看激励广告，领取双倍金币。']) {
+    section.text = text;
+    assert.match(prepareGenerationPrompt(input).issues.join(), /reward.*sections.text.*期望.*x2/);
+  }
+  section.text = '激励广告图标配 x2。';
+  section.visibleTextIndexes = [2];
+  assert.match(prepareGenerationPrompt(input).issues.join(), /reward.*实际.*x3.*期望.*x2/);
+  delete input.controlSpecs;
+  assert.match(prepareGenerationPrompt(input).issues.join(), /controlSpecs/);
+  const twenty = multiplierInput(20);
+  twenty.sections[0].text = '激励广告图标配 x2。';
+  assert.match(prepareGenerationPrompt(twenty).issues.join(), /未分配的文字 x2.*期望.*x20/);
+  twenty.sections[0].text = '激励广告图标为 64x32，配 x20，不要绘制 x2。';
+  assert.deepEqual(prepareGenerationPrompt(twenty).issues, []);
+});
+
+test('有据例外只作用于已登记的控件和原文，不能更改业务数值或借给同名按钮', () => {
+  const input = multiplierInput();
+  const spec = input.controlSpecs[0];
+  spec.visibleText = ['双倍领取'];
+  input.requiredVisibleText = [...spec.visibleText];
+  spec.exception = { reason: 'user', basis: '用户在本轮第 4 条消息要求保留该原文', text: '双倍领取' };
+  assert.deepEqual(prepareGenerationPrompt(input).issues, []);
+  input.requiredVisibleText.push('双倍领取');
+  input.sections.push({ ...input.sections[0], id: 'other', visibleTextIndexes: [1] });
+  input.controlSpecs.push({ ...spec, id: 'other', visibleText: undefined, exception: undefined });
+  assert.match(prepareGenerationPrompt(input).issues.join(), /other.*双倍领取.*期望.*x2/);
+  input.requiredVisibleText[0] = spec.visibleText[0] = spec.exception.text = '三倍领取';
+  assert.match(prepareGenerationPrompt(input).issues.join(), /reward.*三倍领取.*期望 x2/);
+  input.controlSpecs[0] = null;
+  assert.match(prepareGenerationPrompt(input).issues.join(), /controlSpecs 控件.*缺失/);
+});
+
 /** 负面示例不能触发误报，也不能让其他实际绘字要求跳过检查。 */
 test('直接提示词区别禁画说明和实际观看文案', () => {
   const negative = '激励广告图标紧邻 x3，不要显示「看广告」。';

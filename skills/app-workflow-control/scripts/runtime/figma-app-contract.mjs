@@ -6,6 +6,8 @@ import { readAppVisualSource } from './app-visual-source.mjs';
 import { validateFigmaNodeProperties } from './figma-design-properties.mjs';
 import { validateFigmaNativeFacts } from './figma-native-facts.mjs';
 import { collectFigmaTextAppearance } from './native-text-appearance.mjs';
+import { compareControlCopy } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
+import { plannedControls } from './module-placements.mjs';
 export { extractFigmaNodeStyle } from './figma-design-properties.mjs';
 
 /** 非游戏 App 默认采用 Figma；ESP32 显式选择该路线，游戏及无界面服务保持原合同。 */
@@ -148,6 +150,55 @@ export function readFigmaSnapshot(repo, ref, { projectId, stack, objectId, candi
   for (const group of repeats.values()) if (group.length > 1) insist(group.every((node) => node.type === 'INSTANCE' && typeof node.componentId === 'string' && node.componentId === group[0].componentId), '重复元素须使用共享组件实例');
   for (const variable of snapshot.variables) insist(usedVariables.has(variable.id), '存在未绑定的装饰性变量');
   return snapshot;
+}
+
+/** 文字取自实际采集的可见子树，隐藏祖先下的图层和其他按钮的同名标签不参与。 */
+export function assertFigmaControls(snapshot, specs) {
+  const current = specs.filter(spec => spec.stateId === snapshot.stateId);
+  if (!current.length && snapshot.controls === undefined) return;
+  const label = '状态 ' + snapshot.stateId + ' 的 Figma 控件';
+  const rows = snapshot.controls ?? [];
+  insist(Array.isArray(rows), label + '须提供 controls 节点映射');
+  const nodes = new Map(snapshot.nodes.map(node => [node.id, node]));
+  const controls = new Map(rows.map(row => [row?.id, row]));
+  const roots = new Set(rows.map(row => row?.nodeId));
+  const parts = new Map();
+  insist(controls.size === rows.length && roots.size === rows.length, label + '编号或节点重复');
+  for (const node of nodes.values()) {
+    let root;
+    let visible = true;
+    // readFigmaSnapshot 已检查父链完整、无环。禁止借用相邻控件或同一棵子树。
+    for (let parent = node; parent; parent = nodes.get(parent.parentId)) {
+      if (parent.visible === false || (parent.opacity ?? parent.properties?.opacity) === 0) { visible = false; break; }
+      if (roots.has(parent.id)) {
+        insist(!root, label + '不能嵌套占用节点 ' + parent.id);
+        root = parent.id;
+      }
+    }
+    if (!visible || !root) continue;
+    if (!parts.has(root)) parts.set(root, []);
+    parts.get(root).push(node);
+  }
+  const issues = [];
+  for (const spec of current) {
+    const row = controls.get(spec.id);
+    const children = parts.get(row?.nodeId);
+    controls.delete(spec.id);
+    if (!children) {
+      compareControlCopy(spec, undefined, 'Figma 可见节点', issues);
+      continue;
+    }
+    // 带文字的按钮容器不是广告图形。图标仍可由矢量、图片、独立组件或图形组承载。
+    const visibleText = children.filter(node => node.type === 'TEXT').map(node => node.characters);
+    const icon = children.find(node => node.id === row.iconNodeId);
+    if (spec.iconMeaning && (!icon || icon.type === 'TEXT' || (icon.id === row.nodeId && visibleText.length))) {
+      issues.push(label + ' ' + spec.id + ' 缺少表示「' + spec.iconMeaning + '」的可见图形 iconNodeId');
+    }
+    const accessibleName = nodes.get(row.nodeId).accessibleName ?? row.accessibleName;
+    compareControlCopy(spec, { ...row, visibleText, accessibleName }, 'Figma 节点 ' + row.nodeId, issues);
+  }
+  if (controls.size) issues.push(label + '未绑定 V1 ' + [...controls.keys()].join('、'));
+  insist(!issues.length, issues.join('；'));
 }
 
 /** 用户可选一个方向或明确组合；组合稿单独冻结，不计作额外探索候选。 */
@@ -305,6 +356,10 @@ export function validateFigmaAppStage(repo, work, stage, doc) {
     approved.push({ ref: extra.figmaDesignRef, snapshot: target });
   }
   const designPaths = approved.map(({ ref }) => fileIdentityKey(repo, ref.path));
+  if (work.visual.modulePlanRef) {
+    const specs = plannedControls(frozen(repo, work.visual.modulePlanRef, 'V1 模块方案', work));
+    for (const target of approved) assertFigmaControls(target.snapshot, specs);
+  }
   insist(new Set(designPaths).size === designPaths.length, '同一可编辑稿不能重复登记为多张状态稿');
   if (direct && approved.length > 1) ids(review.figmaTargetRefs?.map((ref) => `${ref.path}:${ref.sha256}`), approved.map(({ ref }) => `${ref.path}:${ref.sha256}`), '同稿状态授权');
   if (work.stack === 'esp32') for (const { snapshot } of approved) {

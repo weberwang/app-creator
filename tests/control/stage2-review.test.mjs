@@ -12,12 +12,12 @@ import { initializeWork } from '../../skills/app-workflow-control/scripts/runtim
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
-import { approveGdd, approveMonetization, gddGroups, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, chineseOnly, gddGroups, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 
 /** 在隔离项目通过阶段 1，生成真实可校验的阶段 2 工件。 */
-async function fixture(t) {
+async function fixture(t, mode = 'none') {
   const root = await mkdtemp(join(tmpdir(), 'stage2-project-review-'));
   const repo = join(root, 'project');
   await mkdir(repo);
@@ -67,7 +67,7 @@ async function fixture(t) {
   const monetizationBrief = await put('docs/monetization.md', '本版推荐暂无商业化，以完整免费循环验证核心体验。');
   const core = { kind: 'core-loop', briefPath: coreBrief.path, prototypePath: prototype.path };
   const monetization = { kind: 'monetization', briefPath: monetizationBrief.path };
-  const productRef = await put('docs/product.md', gddText());
+  const productRef = await put('docs/product.md', gddText('', mode));
   return { repo, workItemPath, put, advance, core, monetization, coreBrief, prototype, productRef,
     /** 展示新卡或只读回看当前稿。 */
     card: (target, name = SHOW_STAGE2_REVIEW) => callStage2ReviewTool(repo, name, { workItemPath, ...target }),
@@ -105,10 +105,16 @@ test('盈利卡回读和续作只确定本版边界，具体盈利点留到模�
   ]) {
     const pending = await card({ ...target, briefText: `第 ${++revision} 稿仍推荐广告。` });
     if (prior) await assert.rejects(callWorkshopContinuation('claim_workshop_continuation', prior), /交接依据/u);
-    const approved = await submit(pending, { decision: 'APPROVED', selectedId });
+    // 改稿后既可改为多语，也可缩回单语，交接内容须与本轮决定一致。
+    const selectionDetails = revision % 2 ? { languages: ['en', 'ja'], defaultLanguage: 'ja' } : chineseOnly;
+    const approved = await submit(pending, { decision: 'APPROVED', selectedId, selectionDetails });
     const read = await card(target, 'read_stage2_review');
     assert.deepEqual(read.approval, approved.approval);
+    assert.deepEqual(read.approval.selectionDetails, selectionDetails);
+    assert.deepEqual(read.selectionDetails, selectionDetails);
+    assert.ok(read.designInstruction.includes(JSON.stringify(selectionDetails)));
     assert.match(read.designInstruction, expected);
+    assert.equal(read.designInstruction.includes('激励视频、插页和 Banner 横幅'), ['ads', 'hybrid'].includes(selectedId));
     assert.doesNotMatch(read.designInstruction, /定价|频控|发放|叠加|资格恢复/u);
     if (selectedId !== 'none') assert.match(read.designInstruction, /触发点和盈利功能点留到阶段 5 V1/u);
     else assert.doesNotMatch(read.designInstruction, /盈利功能点/u);
@@ -118,18 +124,73 @@ test('盈利卡回读和续作只确定本版边界，具体盈利点留到模�
     assert.match(claim.instruction, /GDD 分组/u);
   }
   // 续作账本仅存决定引用，不保存策划指令或选择副本。
-  assert.doesNotMatch(await readFile(join(repo, 'continuations/continuations.json'), 'utf8'), /盈利功能点|selectedId/u);
+  assert.doesNotMatch(await readFile(join(repo, 'continuations/continuations.json'), 'utf8'), /盈利功能点|selectedId|defaultLanguage/u);
+});
+
+test('客户端必须明确选择支持语言和默认语言，退回、其他卡与重复提交均不能改写决定', async (t) => {
+  const { card, submit, monetization, productRef } = await fixture(t);
+  const pending = await card(monetization);
+  assert.deepEqual(pending.languageOptions.map(({ id }) => id), ['zh-CN', 'en', 'ja', 'ru', 'es']);
+  assert.deepEqual(pending.languageDefaults, chineseOnly);
+  assert.equal(pending.selectionDetails, undefined);
+  const choice = { decision: 'APPROVED', selectedId: 'none' };
+  await assert.rejects(submit(pending, choice), /语言/);
+  for (const selectionDetails of [
+    { languages: [], defaultLanguage: 'en' },
+    { languages: ['en', 'en'], defaultLanguage: 'en' },
+    { languages: ['en', '不合法的语言'], defaultLanguage: 'en' },
+    { languages: ['fr-CA'], defaultLanguage: 'fr-CA' },
+    { languages: ['es'] },
+    { languages: ['ru', 'es'], defaultLanguage: 'zh-CN' },
+  ]) await assert.rejects(submit(pending, { ...choice, selectionDetails }), /语言/);
+  await assert.rejects(submit(pending, { decision: 'REJECTED', feedback: '调整语言', selectionDetails: chineseOnly }), /语言/);
+  const selectionDetails = { languages: ['ru', 'es'], defaultLanguage: 'es' };
+  const approved = await submit(pending, { ...choice, selectionDetails });
+  assert.deepEqual(approved.approval.selectionDetails, selectionDetails);
+  assert.deepEqual((await submit(pending, { ...choice, selectionDetails })).decisionRef, approved.decisionRef);
+  await assert.rejects(submit(pending, { ...choice, selectionDetails: { ...selectionDetails, defaultLanguage: 'ru' } }), /已有审阅决定/);
+  const section = await card({ kind: 'gdd-positioning', briefPath: productRef.path });
+  assert.equal(section.languageOptions, undefined);
+  await assert.rejects(submit(section, { decision: 'APPROVED', selectionDetails }), /语言/);
+});
+
+test('已有项目可带入额外语言，预选变化使旧令牌失效，换稿只预选上轮真实决定', async (t) => {
+  const { card, submit, monetization, put, productRef } = await fixture(t);
+  const initial = await card(monetization);
+  await assert.rejects(card({ ...monetization, languageDefaults: { languages: ['en', 'EN'], defaultLanguage: 'en' } }), /语言/);
+  const languageDefaults = { languages: ['fr-CA', 'en'], defaultLanguage: 'fr-CA' };
+  const current = await card({ ...monetization, languageDefaults });
+  assert.notEqual(current.reviewVersion, initial.reviewVersion);
+  assert.deepEqual(current.languageDefaults, languageDefaults);
+  assert.ok(current.languageOptions.some(({ id }) => id === 'fr-CA'));
+  assert.deepEqual((await card(monetization, 'read_stage2_review')).languageDefaults, languageDefaults);
+  const choice = { decision: 'APPROVED', selectedId: 'none' };
+  await assert.rejects(submit(initial, { ...choice, selectionDetails: chineseOnly }), /轮次已变化/);
+  const selectionDetails = { languages: ['ja', 'fr-CA'], defaultLanguage: 'ja' };
+  await submit(current, { ...choice, selectionDetails });
+  assert.deepEqual((await card(monetization, 'read_stage2_review')).approval.selectionDetails, selectionDetails);
+
+  // 修订沿用用户实际确认的范围，而非初始推荐。用户再次确认前不能送审 GDD。
+  await put(monetization.briefPath, '更新了免费体验承诺。');
+  const revised = await card(monetization);
+  assert.deepEqual(revised.languageDefaults, selectionDetails);
+  assert.equal(revised.decision, 'PENDING');
+  assert.equal(revised.approval, undefined);
+  await assert.rejects(card({ kind: 'gdd-positioning', briefPath: productRef.path }), /盈利模式/);
+  await assert.rejects(submit(revised, choice), /语言/);
+  await submit(revised, { ...choice, selectionDetails });
+  assert.equal((await card({ kind: 'gdd-positioning', briefPath: productRef.path })).decision, 'PENDING');
 });
 
 test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片失效', async (t) => {
-  const { repo, workItemPath, card, submit, put, core, monetization, prototype, productRef } = await fixture(t);
+  const { repo, workItemPath, card, submit, put, core, monetization, prototype, productRef } = await fixture(t, 'paid-download');
   await assert.rejects(card({ ...core, prototypePath: undefined }), /须提供原型路径/);
   const modeCard = await card(monetization);
   assert.deepEqual(modeCard.options.map(({ id }) => id), ['iap', 'ads', 'hybrid', 'paid-download', 'none']);
   await assert.rejects(card(core), /GDD|确认|试玩/);
   await assert.rejects(card({ kind: 'gdd-positioning', briefPath: productRef.path }), /盈利模式/);
-  await assert.rejects(submit(modeCard, { decision: 'APPROVED' }), /选择有效的盈利模式/);
-  const selected = await submit(modeCard, { decision: 'APPROVED', selectedId: 'paid-download' });
+  await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectionDetails: chineseOnly }), /选择有效的盈利模式/);
+  const selected = await submit(modeCard, { decision: 'APPROVED', selectedId: 'paid-download', selectionDetails: chineseOnly });
   await approveGdd(repo, workItemPath, productRef.path);
   const loopCard = await card(core);
   assert.deepEqual(loopCard.prototypeRef, prototype);
@@ -139,9 +200,9 @@ test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片�
   await transitionWork({ repo, workItem: workItemPath, to: 'BLOCKED', args: { reason: '等待两项审阅' } });
   await assert.rejects(submit(loopCard, { decision: 'APPROVED', selectedId: 'none' }), /不接受盈利模式选项/);
   assert.equal(selected.selectedId, 'paid-download');
-  assert.equal(selected.approval.userText, '确认盈利模式：付费下载');
+  assert.match(selected.approval.userText, /^确认盈利模式：付费下载\n.*语言/su);
   assert.equal((await card(core, 'read_stage2_review')).decision, 'PENDING');
-  await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' }), /已有审阅决定/);
+  await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads', selectionDetails: chineseOnly }), /已有审阅决定/);
 
   await put(prototype.path, prototypeHtml.replace('采矿原型', '采矿原型修订版'));
   await assert.rejects(submit(loopCard, { decision: 'APPROVED' }), /原型或轮次已变化/);
@@ -153,13 +214,13 @@ test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片�
 });
 
 test('直接送审盈利与试玩说明，活动表仅保留一次，提交后正文只存于正式决定', async (t) => {
-  const { repo, workItemPath, card, submit, advance, prototype, productRef } = await fixture(t);
+  const { repo, workItemPath, card, submit, advance, prototype, productRef } = await fixture(t, 'paid-download');
   const target = { kind: 'monetization', briefText: '下载前按商店标价一次付费。' };
   await assert.rejects(card({ ...target, briefPath: productRef.path }), /只能提供一个/);
   await assert.rejects(card({ ...target, kind: 'gdd-positioning' }), /正式文档/);
   const pending = await card(target);
   assert.equal((await card(target)).token, pending.token);
-  const mode = await submit(pending, { decision: 'APPROVED', selectedId: 'paid-download' });
+  const mode = await submit(pending, { decision: 'APPROVED', selectedId: 'paid-download', selectionDetails: chineseOnly });
   assert.equal((await card({ kind: target.kind }, 'read_stage2_review')).reviewText, target.briefText);
   assert.equal(JSON.parse(await readFile(join(repo, mode.decisionRef.path), 'utf8')).inlineText, target.briefText);
   const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
@@ -174,9 +235,29 @@ test('直接送审盈利与试玩说明，活动表仅保留一次，提交后�
     approval: loop.approval, gameLoop: { start: '出发', action: '收集', resolution: '返航', feedback: '提示', result: '结算', next: '继续' } });
 });
 
+/** 其他章节、过期卡片和推荐稿都不能替代本轮分渠道形式评估。 */
+test('广告 GDD 末组列全遗漏，补齐暂缓和不适用后允许只启用激励，提交前换稿重查', async t => {
+  const { card, submit, put, monetization, productRef } = await fixture(t, 'ads');
+  await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'ads', selectionDetails: chineseOnly });
+  const briefPath = productRef.path;
+  const complete = gddText('', 'ads').replace('| 版本与渠道 | 形式 |', '### 各渠道形式\n\n| 版本与渠道 | 形式 |');
+  const incomplete = complete.replace(/^\| 首版 Web \| (?:插页|Banner 横幅).*$/gmu, '')
+    + '\n\n## 过期的演示稿\n\n' + complete.slice(complete.indexOf('| 版本与渠道 | 形式 |'), complete.indexOf('## 试玩证据与验收'));
+  await put(briefPath, incomplete);
+  for (const kind of gddGroups.slice(0, 2)) await submit(await card({ kind, briefPath }), { decision: 'APPROVED' });
+  const target = { kind: gddGroups.at(-1), briefPath };
+  await assert.rejects(card(target), /首版 Web.*缺少插页、Banner 横幅评估/u);
+  await put(briefPath, complete);
+  const pending = await card(target);
+  await put(briefPath, incomplete);
+  await assert.rejects(submit(pending, { decision: 'APPROVED' }), /缺少插页|变化|变更|失效|过期/u);
+  await put(briefPath, complete);
+  assert.equal((await submit(await card(target), { decision: 'APPROVED' })).decision, 'APPROVED');
+});
+
 test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利模式凭据', async (t) => {
-  const { repo, workItemPath, card, submit, put, advance, core, monetization, coreBrief, prototype, productRef } = await fixture(t);
-  const mode = await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'ads' });
+  const { repo, workItemPath, card, submit, put, advance, core, monetization, coreBrief, prototype, productRef } = await fixture(t, 'ads');
+  const mode = await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'ads', selectionDetails: chineseOnly });
   const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   const loop = await submit(await card(core), { decision: 'APPROVED' });
   const spec = {
@@ -189,6 +270,9 @@ test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利�
   spec.gddReviews = gddReviews;
   assert.deepEqual(loop.approval.reviewRef, coreBrief);
   await assert.rejects(advance(2, { ...spec, monetizationReview: { ...mode.approval, selectedId: 'none' } }), /实际选择/);
+  for (const selectionDetails of [undefined, { languages: ['en'], defaultLanguage: 'en' }]) {
+    await assert.rejects(advance(2, { ...spec, monetizationReview: { ...mode.approval, selectionDetails } }), /语言/);
+  }
   await assert.rejects(advance(2, { ...spec, approval: { ...loop.approval, cardDecisionRef: mode.decisionRef } }), /卡片决定.*不匹配/);
   await put(core.briefPath, '修改后的试玩说明');
   await assert.rejects(advance(2, spec), /审阅说明.*SHA-256/);
@@ -199,10 +283,10 @@ test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利�
 });
 
 test('盈利模式必须有当前有效的人工作出选择，待审、退回和旧决定不能放行', async (t) => {
-  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype, productRef } = await fixture(t);
+  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype, productRef } = await fixture(t, 'ads');
   const first = await card(monetization);
-  await assert.rejects(submit(first, { decision: 'APPROVED' }), /选择有效的盈利模式/);
-  const previous = await submit(first, { decision: 'APPROVED', selectedId: 'ads' });
+  await assert.rejects(submit(first, { decision: 'APPROVED', selectionDetails: chineseOnly }), /选择有效的盈利模式/);
+  const previous = await submit(first, { decision: 'APPROVED', selectedId: 'ads', selectionDetails: chineseOnly });
   const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   const loop = await submit(await card(core), { decision: 'APPROVED' });
   const spec = {
@@ -222,9 +306,11 @@ test('盈利模式必须有当前有效的人工作出选择，待审、退回�
 
   await put(revisedPath, '完整免费体验，本版暂无商业化。');
   const approved = await submit(await card({ kind: 'monetization', briefPath: revisedPath }), {
-    decision: 'APPROVED', selectedId: 'none',
+    decision: 'APPROVED', selectedId: 'none', selectionDetails: chineseOnly,
   });
   await assert.rejects(advance(2, { ...spec, monetizationReview: approved.approval }), /盈利模式.*GDD/);
+  await assert.rejects(approveGdd(repo, workItemPath, productRef.path), /本版模式|盈利模式/u);
+  spec.productRef = await put(productRef.path, gddText());
   const nextGdd = await approveGdd(repo, workItemPath, productRef.path);
   const nextLoop = await submit(await card(core), { decision: 'APPROVED' });
   assert.match((await advance(2, { ...spec, gddReviews: nextGdd, approval: nextLoop.approval, monetizationReview: approved.approval })).metadata.progress, /^进度 3·/);
@@ -266,21 +352,25 @@ test('多组审阅只读取一次共用文档、决定和其他工作项，下�
 });
 
 test('单卡重置盈利模式使 GDD 和核心循环依据失效', async (t) => {
-  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype, productRef } = await fixture(t);
+  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype, productRef } = await fixture(t, 'ads');
   const modeCard = await card(monetization);
-  const mode = await submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' });
+  const selectionDetails = { languages: ['en', 'es'], defaultLanguage: 'es' };
+  const mode = await submit(modeCard, { decision: 'APPROVED', selectedId: 'ads', selectionDetails });
   const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   const loop = await submit(await card(core), { decision: 'APPROVED' });
   const work = loadWork(repo, workItemPath);
   const results = listProjectWorkshopReviewResults(repo, workItemPath, work);
   assert.deepEqual(results.filter(({ kind }) => ['monetization', 'core-loop'].includes(kind))
-    .map(({ title, decision }) => [title, decision]), [['盈利模式', 'APPROVED'], ['核心循环试玩', 'APPROVED']]);
-  const chosen = results.find(({ title }) => title === '盈利模式');
+    .map(({ title, decision }) => [title, decision]), [['盈利模式与界面语言', 'APPROVED'], ['核心循环试玩', 'APPROVED']]);
+  const chosen = results.find(({ kind }) => kind === 'monetization');
+  assert.deepEqual(chosen.selectionDetails, selectionDetails);
   assert.equal(chosen.resettable, true);
   await withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen));
-  assert.equal((await card(monetization, 'read_stage2_review')).decision, 'PENDING');
+  const pending = await card(monetization, 'read_stage2_review');
+  assert.equal(pending.decision, 'PENDING');
+  assert.deepEqual(pending.languageDefaults, selectionDetails);
   assert.throws(() => card(core, 'read_stage2_review'), /先确认 GDD 三组方案/);
-  await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads' }), /轮次已变化/);
+  await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads', selectionDetails: chineseOnly }), /轮次已变化/);
   await assert.rejects(withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, chosen)), /变化/);
 
   const spec = {
@@ -294,8 +384,9 @@ test('单卡重置盈利模式使 GDD 和核心循环依据失效', async (t) =>
   await put(monetization.briefPath, '修订后的盈利模式说明');
   await card(monetization);
   await assert.rejects(advance(2, { ...spec, monetizationReview: undefined }), /盈利模式/);
-  const freshMode = await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'none' });
+  const freshMode = await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'none', selectionDetails: chineseOnly });
   await assert.rejects(advance(2, { ...spec, monetizationReview: freshMode.approval }), /盈利模式.*GDD/);
+  spec.productRef = await put(productRef.path, gddText());
   const nextGdd = await approveGdd(repo, workItemPath, productRef.path);
   const nextLoop = await submit(await card(core), { decision: 'APPROVED' });
   await advance(2, { ...spec, gddReviews: nextGdd, approval: nextLoop.approval, monetizationReview: freshMode.approval });

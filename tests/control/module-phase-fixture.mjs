@@ -65,11 +65,13 @@ export async function prepareImplementation(repo, workPath, { command = 'node --
   const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
   const sourceRef = await frozenReview(repo, await put(repo, prefix + '/component.txt'));
   const { entries } = await readWork(repo, ref.path);
-  // 游戏场景按责任组只交接一次事件，跨状态复用同一响应。
-  const feedback = work.workItemType === 'SCENE' ? { feedbackEvents: [{
-    event: 'enter', functionId: entries.find(row => row.kind === 'function').id, gameFeel: '接收输入后立即切换',
-    juice: '入口高亮，连续操作时合并提示', fallback: '保留状态文字',
-  }] } : {};
+  // 仅游戏显示模块的新增入口交给主体组，跨状态复用同一响应，纯数据扩关不生成事件。
+  const game = work.visual && GAME_STACKS.includes(work.stack);
+  const feedbackEvents = game ? entries.filter(row => row.kind === 'function').flatMap(({ id, design }) =>
+    design.feedbackCases.filter(row => row.mode === 'new').map(({ event }) => ({
+      event, functionId: id, gameFeel: '接收输入后立即切换', juice: '入口高亮', fallback: '保留状态文字',
+      level: 'L1', channels: ['visual'], timing: '进入时立即高亮 200 毫秒', stop: '到时或退出时清除高亮',
+    }))) : [];
   const stateIds = entries.filter(row => row.kind === 'state').map(row => row.id);
   const hud = work.visual?.hud?.scopeIds?.length ? [{
     id: 'overlay', name: '常驻 HUD', kind: 'hud', art: [], stateIds, dependsOn: ['main'],
@@ -77,9 +79,10 @@ export async function prepareImplementation(repo, workPath, { command = 'node --
   }] : [];
   const groups = await putJson(repo, prefix + '/groups.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: ref,
-    ...(work.visual && GAME_STACKS.includes(work.stack) && { gameStyle: '剪纸冒险' }),
+    ...(game && { gameStyle: '剪纸冒险' }),
     groups: [{ id: 'main', name: '主体', kind: work.visual?.designRoute?.startsWith('world-') ? 'world' : work.visual ? 'ui' : 'logic',
-      ...(work.visual && { art: [{ target: '底色', kind: 'solid', color: '#1C3640' }] }), stateIds, dependsOn: [], sourceRef, ...feedback }, ...hud],
+      ...(work.visual && { art: [{ target: '底色', kind: 'solid', color: '#1C3640' }] }), stateIds, dependsOn: [], sourceRef,
+      ...(feedbackEvents.length && { feedbackEvents }) }, ...hud],
     states: stateIds.map(stateId => ({ stateId, groupIds: ['main', ...hud.map(item => item.id)] })), noAssetsReason: '复用原生控件',
   });
   await advanceVisual({ repo, workItem: workPath, to: 'V3', groups: await freezeTarget({ repo, workItem: workPath }, groups) });

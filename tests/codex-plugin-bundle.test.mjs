@@ -336,7 +336,10 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.ok(visible.length <= 32);
   const lookup = visible.find((tool) => tool.name === 'read_workshop');
   const methods = lookup.inputSchema.properties.query.enum;
-  assert.equal(methods.length, 10);
+  assert.equal(methods.length, 11);
+  assert.ok(methods.includes('read_workshop_chat'));
+  assert.ok(visible.some(({ name }) => name === 'request_workshop_chat_review'));
+  assert.deepEqual(tools.find(({ name }) => name === 'set_workshop_review_editing')._meta.ui.visibility, ['app']);
   assert.ok(methods.includes('read_stage4_style_review'));
   assert.ok(methods.every((name) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint));
   assert.deepEqual(visible.filter(({ name }) => name.startsWith('show_')).map(({ name }) => name), ['show_app_workshop']);
@@ -398,6 +401,11 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     'workflow_evidence_review', 'game_balance',
   ].sort());
   assert.ok(projectWorkshop.inputSchema.properties.previousReview);
+  // 工坊只能传预选，最终的语言清单由卡片随盈利选择一并提交。
+  const languageDefaults = projectWorkshop.inputSchema.properties.languageDefaults;
+  assert.deepEqual(languageDefaults.required, ['languages', 'defaultLanguage']);
+  const languageChoice = tools.find(({ name }) => name === 'submit_stage2_review').inputSchema.properties.selectionDetails;
+  assert.deepEqual(languageChoice.properties, languageDefaults.properties);
   assert.match(handshake.instructions, /show_app_workshop/);
   for (const name of ['submit_v1_entity_panel', 'submit_production_sketch_review', 'submit_stage5_review', 'read_stage5_review_image',
     'read_stage5_review_model', 'read_production_animation_frame', 'export_production_animation_atlas', 'submit_stage2_review',
@@ -472,6 +480,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(stage2Resource.uri, 'ui://app-workshop/v4/stage2-review.html');
   assert.equal(stage2Resource.mimeType, resource.mimeType);
   assert.match(stage2Resource.text, /submit_stage2_review/);
+  assert.match(stage2Resource.text, /id="language-list"[\s\S]*id="default-language"/);
   const [v3Resource] = replies.find(({ id }) => id === 11).result.contents;
   assert.equal(v3Resource.mimeType, resource.mimeType);
   assert.match(v3Resource.text, /submit_stage5_review/);

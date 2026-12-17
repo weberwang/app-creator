@@ -11,6 +11,7 @@ import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { withChatMcp } from './workshop-mcp-fixture.mjs';
 
 test('平台候选卡绑定当前导出、构建证据和同项目工作项', async (t) => {
   const repo = await mkdtemp(join(tmpdir(), 'release-card-'));
@@ -121,6 +122,35 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   assert.equal(extra.reviews.find(({ batchId }) => batchId === 'extra')?.decision, 'PENDING');
   await assert.rejects(transitionWork({ repo, workItem: workItemPath, to: 'COMPLETE', args: {} }), /待用户确认/u);
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)));
+  // 复用本地模拟产物另送一批，聊天批准只能解除该批审阅，不能改变平台操作或工作项授权。
+  manifestPath = 'review/chat.json';
+  manifest.reviewId = 'chat';
+  manifest.title = '聊天核对本地候选';
+  await save();
+  await show();
+  const before = await current();
+  const original = await readWork(repo, workItemPath);
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)), /待用户确认/u);
+  await withChatMcp(repo, async (chat, enqueue) => {
+    const scope = { projectPath: repo, workItemPath };
+    const { reviews } = await chat('read_workshop_chat', scope);
+    const target = reviews.find((row) => row.kind === 'release-candidate' && row.batchId === 'chat' && row.pending);
+    assert.ok(target);
+    enqueue((form) => {
+      assert.match(form.message, /仅审阅本地平台候选.*不授权导出、上传或发布/u);
+      return { action: 'accept', content: { confirm: true } };
+    });
+    const result = await chat('request_workshop_chat_review', { ...scope, targetId: target.targetId, intent: 'approve' });
+    assert.equal(result.decision, 'APPROVED');
+    assert.equal(result.decisionSource, 'chat');
+    assert.deepEqual((await show()).decisionRef, result.decisionRef);
+  });
+  assert.deepEqual(await current(), before);
+  const after = await readWork(repo, workItemPath);
+  assert.deepEqual(after.action, original.action);
+  assert.equal(after.globalState, original.globalState);
+  assert.equal(after.gateStatus.F4, original.gateStatus.F4);
   assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)));
   await writeFile(join(repo, 'dist/candidate.zip'), Buffer.from('504b03040100', 'hex'));
   await assert.rejects(show(), /失效/u);

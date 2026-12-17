@@ -177,6 +177,8 @@ function edits() {
 
 /** 草稿任何有效变化都要求重新导出，避免确认旧图集。 */
 function invalidateExport() {
+  // 移动、排序和移除帧不会触发表单输入事件，实际改变帧后才登记。
+  window.workshopCardClient?.markEditing?.();
   exported = undefined;
   exportKey = undefined;
   el['export-status'].textContent = '帧内容已调整，请重新导出。';
@@ -357,7 +359,7 @@ function moveBefore(id, targetId) {
   if (!editable() || id === targetId) return;
   const from = frames.findIndex((frame) => frame.id === id);
   const to = frames.findIndex((frame) => frame.id === targetId);
-  if (from < 0 || to < 0) return;
+  if (from < 0 || to < 0 || from + 1 === to) return;
   stopPlayback();
   const [item] = frames.splice(from, 1);
   frames.splice(frames.findIndex((frame) => frame.id === targetId), 0, item);

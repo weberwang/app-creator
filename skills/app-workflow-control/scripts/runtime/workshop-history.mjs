@@ -1,4 +1,5 @@
 import { STAGES } from './constants.mjs';
+import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
 import { WorkflowError, readJson } from './io.mjs';
 import { historyScope, historyIndexes, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES } from './workshop-history-store.mjs';
 
@@ -46,14 +47,17 @@ export async function recordWorkshopHistory(repo, input) {
     const feedback = input.feedback ?? snapshot.feedback;
     const selectedId = input.selectedId ?? snapshot.selectedId;
     const changes = input.changes ?? snapshot.changes;
-    const details = { feedback, selectedId, changes };
+    // 重试可能来自另一个入口，始终使用实际决定的来源；归档不保留消息引用和提交令牌。
+    const decisionSource = input.decisionSource ?? snapshot.decisionSource;
+    const details = { feedback, selectedId, changes, decisionSource };
     const signature = historyDigest([decision, feedback, selectedId, changes]);
     if (row) {
       // 纯展示不能将已退回、已封存或重置的记录倒退成待办。
       if (row.signature === signature || row.status === 'RESET' || row.status === 'SUPERSEDED'
         || (input.viewOnly && row.events.length)) return false;
       // 初次快照可能只有推荐预选。保留首稿摘要，详情改用同轮实际所见的确认稿和用户选择。
-      if (kind === 'technical-plan' && snapshot.technicalRoutes?.length && decision !== 'PENDING') {
+      if ((kind === 'technical-plan' && snapshot.technicalRoutes?.length && decision !== 'PENDING')
+        || (kind === 'monetization' && snapshot.languageOptions && decision === 'APPROVED')) {
         row.initialBody = row.body;
         row.body = await freezeHistory(scope, id, snapshot);
       }
@@ -70,7 +74,7 @@ export async function recordWorkshopHistory(repo, input) {
       rows.unshift(row);
     }
     append(row, decision, at, details);
-    Object.assign(row, { decision, feedback, selectedId, signature });
+    Object.assign(row, { decision, decisionSource, feedback, selectedId, signature });
     return true;
   });
   return id;
@@ -89,7 +93,8 @@ export async function resetHistory(repo, workItemPath, { stages, row, reviews, r
       if (selected ? !selected.some((card) => sameReview(item, card.phaseId, card))
         : !stages.includes(item.visualStage ?? item.stageId)) continue;
       item.current = false;
-      append(item, 'RESET', new Date().toISOString(), { feedback: reason });
+      // 重置是后续独立操作，来源只写入事件，不能覆盖原批准或退回的渠道。
+      append(item, 'RESET', new Date().toISOString(), { feedback: reason, decisionSource: currentReviewDecisionSource() });
       changed = true;
     }
     return changed;
@@ -141,12 +146,15 @@ async function availableRecords(scope, archived, indexes, filter) {
       for (const record of records) {
         const archivedRow = byId.get(record.historyId);
         if (archivedRow) {
+          // 仅在当前决定仍一致时补足已有档案的展示信息，不能给历史轮次套用新来源。
+          if (archivedRow.current && archivedRow.decision === record.decision) archivedRow.decisionSource ??= record.decisionSource;
           // 只标记本条审阅绑定的依据变化，不能从阶段整体失效推断兄弟审阅也已失效。
           if (record.sourceChanged && archivedRow.current) archivedRow.status = 'STALE';
           continue;
         }
         archived.push({ id: record.historyId, stageId, visualStage: record.visualStage, kind: record.kind,
           workItemPath: item.path, workItemTitle: item.title, title: record.title, decision: record.decision,
+          decisionSource: record.decisionSource,
           status: record.sourceChanged ? 'STALE' : record.decision, current: true, feedback: record.feedback, selectedId: record.selectedId,
           incomplete: true, notice: '此记录没有独立快照，仅展示可核验的审阅信息。',
           content: { summary: record.summary, reviewPath: record.reviewPath }, events: [], assets: [] });

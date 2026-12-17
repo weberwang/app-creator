@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -407,6 +408,10 @@ export async function withWorkshopTabSubmission(args, operation, { technicalPlan
       }
     }
     const feedback = edits.filter(needsRework);
+    // 等待聊天表单时，另一张卡可能已保存逐项修改。即便意见文字相同也不能代交其结构化操作。
+    if (feedback.length && currentReviewDecisionSource() === 'chat') {
+      throw new WorkflowError('原卡已有逐项修改，请返回卡片核对并统一提交', 'REVIEW_EDITING');
+    }
     // 文字方案的修改说明可随整卡直接提交，已保存的逐项操作仍须完整包含。
     if (feedback.length && (args.decision === 'APPROVED' || feedback.some((edit) =>
       !args.feedback?.includes(formatWorkshopTabFeedback(edit))

@@ -6,7 +6,7 @@ import { imageType } from './stage5-review-records.mjs';
 const ROOT_FIELDS = new Set([
   'title', 'stage', 'stageLabel', 'kind', 'mode', 'reviewKind', 'reviewLabel', 'conceptText', 'reviewText',
   'prototypeHtml', 'options', 'reviewOverview', 'items', 'templateVersion', 'globalEntities', 'deletionPlans',
-  'technicalRoutes', 'routeSyncRequired',
+  'technicalRoutes', 'routeSyncRequired', 'languageOptions', 'languageDefaults',
   'scopeName', 'reviewScope', 'entity', 'entities', 'entityRemoved', 'checkedFlows', 'noDataReason',
   'styleSourceChoice', 'presets', 'onlineStyles', 'palettes', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPaletteId', 'paletteReason', 'recommendedPresentationId',
@@ -21,6 +21,7 @@ const DETAIL_FIELDS = new Set([
   'feature', 'replacement', 'owner', 'verification', 'consumers', 'lifecycle', 'persistence', 'identity', 'access',
   'styleId', 'presentationId', 'paletteId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
   'technicalRoutes', 'targetId', 'optionId', 'customText', 'note', 'recommendedId', 'recommendationReason', 'affectedSections',
+  'languages', 'defaultLanguage',
   'options', 'advantages', 'disadvantages', 'impact', 'production', 'performance', 'maintenance', 'experience',
   'components', 'views', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',

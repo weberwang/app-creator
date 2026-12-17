@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { reviewRecheck } from './workshop-recheck.mjs';
 import { linkHistory, resetHistory } from './workshop-history.mjs';
 import { STAGE_LABELS } from './constants.mjs';
+import { VERSION_REVIEW } from './game-content-status.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { readResetPreview, saveResetPreview, saveResetReceipt } from './workshop-reset-previews.mjs';
 import { reviewNodes, resetRestriction } from './workshop-review-dependencies.mjs';
@@ -17,11 +18,12 @@ function displayReview(row, workItemPath) {
   const summary = row.summary || row.userText || row.items?.slice(0, 8).map(({ title }) => title).filter(Boolean).join('、');
   return {
     id: row.id, workItemPath, title: row.title, decision: row.decision, resettable: row.resettable === true,
+    ...(row.decisionSource && { decisionSource: row.decisionSource }),
     ...(row.kind ? { kind: row.kind } : row.phaseId === 'commercial-initiation' ? { kind: 'concept' } : {}), ...(row.visualStage && { visualStage: row.visualStage }),
     ...(row.sourceChanged && { sourceChanged: true }),
     ...(row.reviewId && { batchId: row.reviewId }),
-    ...(row.decision === 'PENDING' && (row.pendingSource || row.reviewVersion)
-      && { reviewVersion: row.pendingSource?.generation ?? row.reviewVersion }),
+    // 专项表单用自己的版本恢复；只有通用审阅和可重开的项目槽需要公开代次。
+    ...(row.decision === 'PENDING' && (row.pendingSource || row.manifestRef) && { reviewVersion: row.reviewVersion }),
     ...(row.decision === 'PENDING' && row.phaseId !== 'scene-production'
       && { openable: Boolean(row.pendingSource || row.manifestRef || row.kind === 'foundation-data') }),
     ...(summary ? { summary } : {}),
@@ -33,14 +35,14 @@ function displayReview(row, workItemPath) {
 }
 
 /** 同一工作项的同步列表查询只加载一次栈配置，核验失败的材料仍在历史中标为失效。 */
-function batchCheck(work) {
+export function batchCheck(work) {
   const reader = createReviewReader();
   let validated;
   /** 已离开当前节点的决定仍可回看，旧待审项不能继续作为当前入口。 */
   return function checkBatch(row, binding, slot, manifest) {
-    // PASSED 后可以追加验收，重连时仍需从当前工作项恢复待审卡。
+    // PASSED 后可以追加验收，V4 完成后还可单独确认版本范围。两者均须核验真实清单。
     if (row.phaseId !== work.stageId || ((work.visual || work.moduleStage) && row.visualStage !== (work.visual?.stage ?? work.moduleStage))
-      || work.globalState === 'COMPLETE') return row.decision !== 'PENDING';
+      || (work.globalState === 'COMPLETE' && row.kind !== VERSION_REVIEW)) return row.decision !== 'PENDING';
     if (row.decision !== 'PENDING' && !['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING', 'PASSED'].includes(work.globalState)) return true;
     try {
       validated ??= loadWork(binding.repo, binding.workItemPath);

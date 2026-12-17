@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
@@ -32,7 +33,7 @@ function mount(initial = {}) {
   /** 所有脚本共享同一组工坊控件。 */
   const get = (id) => nodes.get(id) ?? nodes.set(id, element()).get(id);
   const document = { ...element(), getElementById: get, createElement: element };
-  const window = { ...element(), workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
+  const window = { ...element(), crypto: webcrypto, workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
   const context = createContext({ window, document, mountPlatformRelease() {} });
   runInContext(shell, context);
@@ -85,6 +86,8 @@ function announceReview(ui, id, revision) {
 
 test('新送审直接接替未操作的旧卡，有输入时保留原窗口和最新送审位置', async () => {
   const ui = mount();
+  const editing = [];
+  ui.bridge.request = async (_, params) => { editing.push(params.arguments.editing); return {}; };
   ui.view.open({ html: '初稿', snapshot: { editorSession: 'child' } }, 'first');
   await ui.send('ui/notifications/initialized');
   announceReview(ui, 'second', 1);
@@ -101,6 +104,35 @@ test('新送审直接接替未操作的旧卡，有输入时保留原窗口和�
   back.emit('click');
   await ui.settle();
   assert.deepEqual(ui.opens.map((row) => row.reviewId), ['second', 'third']);
+  assert.deepEqual(editing, [true, false]);
+  const shelf = ui.get('workshop-preview').next.previous;
+  assert.equal(shelf.hidden, false);
+  assert.match(shelf.children[1].textContent, /失效/);
+});
+
+test('聊天更新当前审阅时明确提示用户，返回刷新后已办结的草稿仍可查看', async () => {
+  const ui = mount({ stageStamp: 'before' });
+  ui.bridge.request = async () => ({});
+  ui.view.open({ html: '草稿', snapshot: { editorSession: 'old', reconnectKey: 'key', token: 'token' } }, 'item');
+  const panel = ui.get('workshop-preview').next;
+  const frame = panel.children.at(-1);
+  await ui.send('ui/notifications/initialized');
+  await ui.send('ui/notifications/workshop-editing');
+  ui.latest.stageStamp = 'after';
+  ui.latest.reviewEntries = [{ id: 'item', decision: 'APPROVED' }];
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'after' });
+  await ui.settle();
+  const back = panel.children[0];
+  assert.match(back.previous.children[1].textContent, /保留在本页/);
+  assert.equal(ui.refreshes.length, 0);
+  back.emit('click');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.equal(frame.hidden, true);
+  panel.previous.children[1].emit('click');
+  assert.equal(frame.hidden, false);
+  assert.equal(frame.isConnected, true);
+  assert.match(back.previous.children[1].textContent, /不能提交/);
 });
 
 test('决定落盘和新送审早于发送完成，发送失败保留子卡，成功重试后自动进入最新稿', async () => {

@@ -1,4 +1,5 @@
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { currentReviewDecisionSource, guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -25,9 +26,11 @@ import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import { assertGameReviewStates } from './game-visible-states.mjs';
+import { assertFeedbackPlan } from './module-feedback.mjs';
 import { GAME_STACKS } from './constants.mjs';
 import { assertUIPlan } from './module-ui.mjs';
-import { productionIdentity } from './production-scope.mjs';
+import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
+import { productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { readTargetComparison } from './target-comparison.mjs';
 import { readTargetSteps, targetPng } from './target-records.mjs';
 import { targetContext } from './target-gate.mjs';
@@ -221,7 +224,8 @@ function panelState(binding, content, slot, token) {
     ...(decision?.changes?.length ? { changes: decision.changes } : {}),
     ...(slot?.exported ? { exported: slot.exported } : {}),
     ...(decision?.exportRef ? { exportRef: decision.exportRef } : {}),
-    ...(decision ? { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef } : {}) };
+    ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef,
+      decisionSource: reviewDecisionSource(decision.userMessageRef) }) };
 }
 
 /** 对照图只向前端公开逻辑标识与布局，文件名、摘要和生产记录保留在服务端。 */
@@ -367,7 +371,12 @@ function assertSubmissionReady(repo, work, manifest) {
   // 提前检查已声明的容器和输入，避免用户批准后才发现无法进入 V2。草稿不提前要求实体审批。
   const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
   const plan = ref && readJson(repo, productionIdentity(repo, ref, 'V1 模块方案'), 'V1 模块方案');
-  if (moduleCard && ref) assertUIPlan(plan, Boolean(work.visual));
+  if (moduleCard && ref) {
+    assertUIPlan(plan, Boolean(work.visual));
+    assertPlacementPlan(work, plan);
+    assertFeedbackPlan(work, plan, { repo });
+    if (plan.placements?.length) assertPlacementPeers(repo, work, plan, validateProductionScope(repo, work));
+  }
   assertGameReviewStates(repo, work, manifest, plan?.entries);
 }
 
@@ -587,7 +596,8 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
         ...(decision?.feedback && { feedback: decision.feedback }),
         ...(decision?.selectedId && { selectedId: decision.selectedId }),
         ...(record.items && { items: record.items }),
-        ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef }),
+        ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef,
+          decisionSource: reviewDecisionSource(decision.userMessageRef) }),
         manifestRef: slot.manifestRef, workItemPath: canonicalWorkItem, evidenceRoot,
         ...(slot.decompositionDecisionRef && { decompositionDecisionRef: slot.decompositionDecisionRef }),
         fingerprint: digest(Buffer.from(JSON.stringify(slot))),
@@ -682,21 +692,23 @@ async function submit(args, signal) {
     }
     const existing = currentDecision(current, slot);
     if (existing) {
+      guardExistingChatDecision();
       if (existing.decision !== args.decision || (existing.feedback ?? '') !== (feedback ?? '')
         || (existing.selectedId ?? '') !== (selectedId ?? '')
         || existing.exportRef?.sha256 !== exportRef?.sha256
-        || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本');
+        || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本', 'REVIEW_DECIDED');
       return archiveDelivery(current, slot, panelState(current, content, slot, args.token));
     }
     // 纯文字返修保留在历史中，不生成可用于阶段放行的决定文件。
     if (current.kind === 'asset-review' && args.decision === 'REJECTED' && !changes.length && !selectedId && !exportRef) {
       return archiveDelivery(current, slot, {
         ...panelState(current, content, slot, args.token), decision: 'REJECTED', feedbackOnly: true, feedback,
+        decisionSource: currentReviewDecisionSource(),
       });
     }
     const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
       workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
-      manifestRef: current.manifestRef, decision: args.decision, userMessageRef: `codex-panel:${randomUUID()}`,
+      manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
       submittedAt: new Date().toISOString(),
       ...(content.manifest.confirmVisualBaseline && args.decision === 'APPROVED' && { confirmVisualBaseline: true }),
       ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),
@@ -737,7 +749,7 @@ async function submit(args, signal) {
               && record.workItemId === current.workItemId && record.stage === current.stage
               && record.kind === current.kind && record.reviewId === current.reviewId
               && ['APPROVED', 'REJECTED'].includes(record.decision)
-              && /^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '');
+              && isReviewDecisionIdentity(record);
           },
         });
         if (cleanup.removed.length || cleanup.warnings.length) result.cleanup = cleanup;

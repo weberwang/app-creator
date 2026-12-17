@@ -4,13 +4,15 @@ import { projectWorkItems, registeredProjects } from './project-presence.mjs';
 import { bindMonetizationSource, bindWorkSource } from './work-source.mjs';
 import { isStandardFoundation } from './foundation-handoff.mjs';
 import { checkedInlineText } from './project-review-storage.mjs';
+import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
-import { PRD_FINAL_REVIEW, productFinalSections, productReviewSource } from './product-spec-review.mjs';
+import { PRD_FINAL_REVIEW, productFinalSections, productMonetizationScope, productReviewSource } from './product-spec-review.mjs';
 import { assertGameProjectReady } from './game-project.mjs';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
+import { checkedLanguageDecision } from './stage2-languages.mjs';
 
 /** 读取并核验正式决定或文档的原始字节。 */
 function checkedFile(repo, ref) {
@@ -30,7 +32,7 @@ function checkedDecision(repo, work, ref, stage, kind) {
   const merged = stage === 1 && kind === undefined && decision.kind === 'critical-decisions' && decision.basis?.revisedConcept === true;
   if (decision.schemaVersion !== VERSION || decision.stage !== stage || (decision.kind !== kind && !merged)
     || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId || decision.stack !== work.stack
-    || decision.decision !== 'APPROVED' || !/^codex-panel:[0-9a-f-]{36}$/.test(decision.userMessageRef ?? '')) {
+    || decision.decision !== 'APPROVED' || !isReviewDecisionIdentity(decision)) {
     throw new WorkflowError('阶段确认不属于当前项目');
   }
   return decision;
@@ -89,6 +91,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
       const choice = checkedDecision(repo, work, choiceRef, 2, 'monetization');
       assertProjectReviewDiagram(repo, choice.basis?.reviewDiagram);
       if (!STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === choice.selectedId)) return false;
+      checkedLanguageDecision(choice);
       if (choice.targetRef?.inline) checkedInlineText(choice.targetRef, choice.inlineText);
       else checkedFile(repo, choice.targetRef);
       // 前两组绑定各自章节，末组绑定整份定稿和前置决定。
@@ -101,6 +104,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
         assertProjectReviewDiagram(repo, section.basis?.reviewDiagram);
       }
       // 仅在整份 PRD 与前置分组都匹配后，交给本次模块初始化使用。
+      cache.set('channels', productMonetizationScope(PRD_FINAL_REVIEW, text, choice.selectedId));
       cache.set('monetization', choice.selectedId);
     }
     if (number === 3) {
@@ -114,10 +118,9 @@ function inspectStageUnchecked(repo, work, number, cache) {
 }
 
 /** 区分已确认与来源失效的阶段，缺少记录的阶段由入口规则决定。 */
-export function inspectProductProject(repo, work) {
+function inspectStages(repo, work, cache) {
   const completedStageIds = [];
   const staleStageIds = [];
-  const cache = new Map();
   for (let number = 1; number <= 3; number += 1) {
     const stage = STAGES[number - 1];
     if (!currentProductReview(work, stage)) {
@@ -130,6 +133,11 @@ export function inspectProductProject(repo, work) {
     else completedStageIds.push(stage);
   }
   return { completedStageIds, staleStageIds, monetizationId: cache.get('monetization') };
+}
+
+/** 状态查询只返回卡片必要的摘要，不允许调用方预置检查结果或跨项目共用缓存。 */
+export function inspectProductProject(repo, work) {
+  return inspectStages(repo, work, new Map());
 }
 
 /** 从控制器目录定位唯一匹配项目，忽略旁支损坏文件。 */
@@ -149,13 +157,14 @@ function productDigest(project) {
 
 /** 绑定之前和使用时均复核已完成项目的真实材料。 */
 function assertCurrentProject(repo, project) {
-  const { completedStageIds, staleStageIds, monetizationId } = inspectProductProject(repo, project);
+  const cache = new Map();
+  const { completedStageIds, staleStageIds, monetizationId } = inspectStages(repo, project, cache);
   if (project.stageId !== STAGES[2] || project.globalState !== 'COMPLETE') {
     throw new WorkflowError('当前项目的产品与技术方案尚未完成或确认依据已变化');
   }
   if (staleStageIds.length) throw new WorkflowError(`当前项目阶段 ${STAGES.indexOf(staleStageIds[0]) + 1} 的确认依据已变化`);
   if (!completedStageIds.includes(STAGES[2])) throw new WorkflowError('当前项目缺少已经确认的技术方案');
-  return monetizationId;
+  return { monetizationId, channels: cache.get('channels') };
 }
 
 /** 初始化生产工作项时冻结本项目的产品基线。 */
@@ -163,9 +172,9 @@ export function bindProductProject(repo, work) {
   if (GAME_STACKS.includes(work.stack) || work.workItemType === 'PROJECT') return;
   const found = productProjects(repo, work)[0];
   if (!found) return;
-  const monetizationId = assertCurrentProject(repo, found.project);
+  const { monetizationId, channels } = assertCurrentProject(repo, found.project);
   work.productProjectRef = { path: found.path, sha256: productDigest(found.project) };
-  bindMonetizationSource(work.productProjectRef, monetizationId);
+  bindMonetizationSource(work.productProjectRef, monetizationId, channels);
 }
 
 /** 已登记项目的后续工作须绑定且持续复验同一产品基线。 */
@@ -177,13 +186,13 @@ export function assertProductProjectReady(repo, work) {
     if (work.productProjectRef) throw new WorkflowError('已绑定的产品项目不存在');
     return;
   }
-  const monetizationId = assertCurrentProject(repo, found.project);
+  const { monetizationId, channels } = assertCurrentProject(repo, found.project);
   const ref = work.productProjectRef;
   if (!ref?.path || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, found.path)
     || ref.sha256 !== productDigest(found.project)) {
     throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
-  bindMonetizationSource(ref, monetizationId);
+  bindMonetizationSource(ref, monetizationId, channels);
 }
 
 /** 按技术栈统一核验生产工作项所依赖的项目基线。 */

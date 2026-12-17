@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { drawioContentHash, drawioSources } from './drawio-preview.mjs';
+import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 
 // 卡片展示和正式验收共用同一摘要格式。
 export const HASH = /^[a-f0-9]{64}$/;
@@ -245,7 +246,7 @@ export function currentDecision(binding, slot) {
     || record.moduleRunRef?.path !== slot.moduleRunRef?.path || record.moduleRunRef?.sha256 !== slot.moduleRunRef?.sha256
     || record.versionAcceptanceRef?.path !== slot.versionAcceptanceRef?.path || record.versionAcceptanceRef?.sha256 !== slot.versionAcceptanceRef?.sha256
     || record.decompositionDecisionRef?.sha256 !== binding.decompositionDecisionRef?.sha256
-    || !['APPROVED', 'REJECTED'].includes(record.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) {
+    || !['APPROVED', 'REJECTED'].includes(record.decision) || !isReviewDecisionIdentity(record)) {
     throw new WorkflowError('阶段 5 用户决定与当前审阅不匹配');
   }
   return record;

@@ -84,6 +84,8 @@
       if (!valid) void preview();
       return;
     }
+    // 图表点按和取消拖动都不改变模型，只在产生撤销点时保护草稿。
+    window.workshopCardClient?.markEditing?.();
     history.push({ model: before, structural: false });
     if (history.length > 100) history.shift();
     if (calculated) {
@@ -649,6 +651,7 @@
       const result = await callTool('preview_game_balance', { token: snapshot.token, model: nextModel, includeBaseline: true });
       if (revision !== generation) throw new Error('模型已变化，请重新应用');
       if (JSON.stringify(model) !== JSON.stringify(nextModel)) {
+        window.workshopCardClient?.markEditing?.();
         history.push({ model: structuredClone(model), structural: true, inferredDefaults: snapshot.inferredDefaults });
         if (history.length > 100) history.shift();
       }

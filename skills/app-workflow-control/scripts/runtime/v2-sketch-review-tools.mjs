@@ -16,6 +16,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
 
 export const SHOW_V2_SKETCH_REVIEW = 'show_production_sketch_review';
@@ -122,7 +123,7 @@ function activeDecision(repo, work, binding) {
   if (review.schemaVersion !== '1.0' || review.workItemId !== binding.workItemId
     || review.objectId !== binding.objectId || review.stage !== 'V2' || review.purpose !== 'display-plan'
     || !['APPROVED', 'REJECTED'].includes(review.decision)
-    || typeof review.userMessageRef !== 'string' || !/^codex-panel:[0-9a-f-]{36}$/.test(review.userMessageRef)
+    || !isReviewDecisionIdentity(review)
     || !samePlanRef(repo, { path: review.targetRef, sha256: review.targetSha256 }, binding.planRef)) {
     throw new WorkflowError('V2 草图审阅记录与当前草图不匹配');
   }
@@ -143,7 +144,7 @@ function panelState(token, work, plan, review, binding) {
       planRef: binding.planRef, reviewVersion: binding.draftRevision },
     decision: review?.decision ?? (needsReview ? 'PENDING' : 'NOT_REQUIRED'),
     ...(review?.feedback ? { feedback: review.feedback } : {}),
-    ...(review && { decisionRef: work.visual.displayPlanReviewRef }),
+    ...(review && { decisionRef: work.visual.displayPlanReviewRef, decisionSource: reviewDecisionSource(review.userMessageRef) }),
     ...(needsReview && review?.decision === 'APPROVED' && {
       continuation: { projectPath: binding.repo, workItemPath: binding.workItemPath, decisionRef: work.visual.displayPlanReviewRef },
     }),
@@ -156,7 +157,7 @@ function recordSketchHistory(panel, plan, binding) {
   return recordWorkshopHistory(binding.repo, {
     workItemPath: binding.workItemPath, kind: 'display-plan', visualStage: 'V2',
     title: needsSketchReview(plan) ? '多状态草图审阅' : '单状态草图审阅',
-    version: bindingDigest(binding), decision, feedback,
+    version: bindingDigest(binding), decision, feedback, decisionSource: panel.decisionSource,
     // 只归档审阅内容。操作令牌、续作信息和实时工作项引用不属于历史稿。
     snapshot: { title, designSummary, sketches, sketchLabels, referenceResearch, reviewVersion, entities: plan.entities },
   });
@@ -273,8 +274,9 @@ async function submit(args, signal) {
     if (!samePlanRef(root, ref, binding.planRef)) throw new WorkflowError('草图已更新，请重新展示后审阅');
     const existing = activeDecision(root, work, binding);
     if (existing) {
+      guardExistingChatDecision();
       if (existing.decision !== args.decision || (args.decision === 'REJECTED' && existing.feedback !== feedback)) {
-        throw new WorkflowError('当前草图已有审阅决定，请调整方案并展示新版草图');
+        throw new WorkflowError('当前草图已有审阅决定，请调整方案并展示新版草图', 'REVIEW_DECIDED');
       }
       const panel = panelState(args.token, work, plan, existing, binding);
       await recordSketchHistory(panel, plan, binding);
@@ -283,7 +285,7 @@ async function submit(args, signal) {
     const review = {
       schemaVersion: '1.0', workItemId: binding.workItemId, objectId: binding.objectId,
       stage: 'V2', purpose: 'display-plan', decision: args.decision,
-      userMessageRef: `codex-panel:${randomUUID()}`, targetRef: ref.path, targetSha256: ref.sha256,
+      ...newReviewDecisionIdentity(), targetRef: ref.path, targetSha256: ref.sha256,
       ...(args.decision === 'REJECTED' ? { feedback } : {}),
     };
     const reviewPath = `${binding.evidenceRoot}/v2-sketch-review/${bindingDigest(binding)}-${randomUUID()}.json`;
@@ -303,7 +305,7 @@ async function submit(args, signal) {
         candidateName: /^[a-f0-9]{64}-[0-9a-f-]{36}\.json$/,
         matchRecord: (item) => item?.schemaVersion === '1.0' && item.workItemId === work.workItemId
           && item.objectId === work.visual.objectId && item.stage === 'V2' && item.purpose === 'display-plan'
-          && ['APPROVED', 'REJECTED'].includes(item.decision) && /^codex-panel:[0-9a-f-]{36}$/.test(item.userMessageRef ?? ''),
+          && ['APPROVED', 'REJECTED'].includes(item.decision) && isReviewDecisionIdentity(item),
       });
       if (cleanup.removed.length || cleanup.warnings.length) panel.cleanup = cleanup;
     }

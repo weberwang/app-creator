@@ -160,7 +160,7 @@ function inspectWorkCore(repo, work, options) {
     if (work.globalState === 'BLOCKED') blocking.push(work.blockedRecord?.reason || '项目已阻断');
     const step = work.globalState === 'COMPLETE' ? '按已确认的技术方案进入基础工程' : {
       'commercial-initiation': '确认立项构想后完成 Grilling，再登记立项决定',
-      'requirements-scope': '先确认本版盈利模式，再逐项确认 PRD 和用户问题与产品价值',
+      'requirements-scope': '先确认本版盈利模式' + (work.stack === 'nodejs' ? '' : '、支持语言和默认语言') + '，再逐项确认 PRD 和用户问题与产品价值',
       'global-baseline': '展示并确认以当前 PRD 为依据的技术方案',
     }[work.stageId];
     return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, completedStageIds,

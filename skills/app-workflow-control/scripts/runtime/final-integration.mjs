@@ -4,6 +4,7 @@ import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { validateNodeScopeObject, assertNodeResultObject, validateNodeCase } from './nodejs-integration.mjs';
 import { validateProductionIntegration, validateProductionIntegrationScope } from './production-coverage.mjs';
 import { collectIntegrationSystemSources } from './integration-system-sources.mjs';
+import { placementLinks, assertLinkedPlacementRuns } from './placement-integration.mjs';
 import { validateIntegrationSystemMappings, validateIntegrationSystemCase } from './integration-system-coverage.mjs';
 import { assertSystemCoverageBindings } from './system-coverage-binding.mjs';
 import { inspectFunctionSource } from './workflow.mjs';
@@ -71,11 +72,13 @@ function inspectIntegrationScope(repo, work, { inspectSource = inspectFunctionSo
   }
   if (covered.size !== objectIds.size) throw new WorkflowError('最终集成范围必须覆盖全部对象');
   validateProductionIntegrationScope(repo, work, scope);
-  const sources = collectIntegrationSystemSources(repo, work, scope, inspectSource);
+  const objectPlacements = new Map();
+  const sources = collectIntegrationSystemSources(repo, work, scope, inspectSource, objectPlacements);
+  const links = placementLinks(objectPlacements, scope.cases);
   const pack = readJson(repo, work.implementationPackageRef?.path, '最终集成实施包');
   assertSystemCoverageBindings(repo, work, pack);
   const systemMappings = validateIntegrationSystemMappings(repo, work, scope, { sources, pack });
-  return { scope, pack, systemMappings };
+  return { scope, pack, systemMappings, links };
 }
 
 /** 仅在最终正式组合上要求完整覆盖；早期功能集成不能依赖显示对象 V4。 */
@@ -83,7 +86,7 @@ export function validateFinalIntegration(repo, work, inspectSource) {
   if (work?.workItemType !== 'INTEGRATION') return;
   const checkedScope = inspectIntegrationScope(repo, work, { inspectSource });
   if (!checkedScope) return;
-  const { scope, pack, systemMappings } = checkedScope;
+  const { scope, pack, systemMappings, links } = checkedScope;
   if (typeof inspectSource !== 'function') throw new WorkflowError('最终集成必须严格检查参与对象');
   const evidencePath = verifyIdentity(repo, work.integrationEvidenceRef, '最终集成回归证据');
   const evidence = readJson(repo, evidencePath, '最终集成回归证据');
@@ -126,6 +129,7 @@ export function validateFinalIntegration(repo, work, inspectSource) {
   }
   const seen = new Set();
   const covered = new Set();
+  const cases = [];
   for (const entry of evidence.cases) {
     if (!entry || typeof entry.caseId !== 'string' || !entry.caseId.trim() || seen.has(entry.caseId) || !Array.isArray(entry.objectIds) || !entry.objectIds.length || new Set(entry.objectIds).size !== entry.objectIds.length) throw new WorkflowError('最终集成行为范围及覆盖对象必须非空且唯一');
     const casePath = verifyIdentity(repo, entry.evidenceRef, `最终行为 ${entry.caseId} 证据`);
@@ -134,6 +138,7 @@ export function validateFinalIntegration(repo, work, inspectSource) {
     if (actual.schemaVersion !== '1.0' || actual.workItemId !== work.workItemId || actual.projectId !== work.projectId || actual.stack !== work.stack || actual.caseId !== entry.caseId || actual.status !== 'PASS' || !Array.isArray(actual.objectIds) || JSON.stringify([...actual.objectIds].sort()) !== JSON.stringify([...entry.objectIds].sort())) throw new WorkflowError(`最终行为 ${entry.caseId} 的实际验证记录身份、状态或覆盖不匹配`);
     if (work.stack === 'nodejs') validateNodeCase(repo, work, actual, evidence, scope, { verifyIdentity });
     validateIntegrationSystemCase(repo, work, pack, systemMappings.get(entry.caseId), actual, { verifyIdentity });
+    cases.push(actual);
     seen.add(entry.caseId);
     for (const id of entry.objectIds) {
       if (!objects.has(id)) throw new WorkflowError(`最终集成行为 ${entry.caseId} 引用了未登记对象`);
@@ -147,5 +152,6 @@ export function validateFinalIntegration(repo, work, inspectSource) {
       if (!evidence.cases.some((entry) => entry.caseId === dependency.caseId && entry.objectIds.includes(objectId))) throw new WorkflowError(`最终集成缺少对象 ${objectId} 的功能范围 ${dependency.caseId}`);
     }
   }
+  assertLinkedPlacementRuns(links, cases);
   validateProductionIntegration(repo, work, scope, manifest);
 }

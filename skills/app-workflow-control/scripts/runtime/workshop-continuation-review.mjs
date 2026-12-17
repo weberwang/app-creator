@@ -7,6 +7,7 @@ import { bindingFor, slotKey } from './stage5-review-records.mjs';
 import { isCurrentReviewBatch, listGenericWorkshopReviewResults } from './stage5-review-tools.mjs';
 import { historyDigest, historyRows, historyScope } from './workshop-history-store.mjs';
 import { readTargetJson } from './target-records.mjs';
+import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 
 /** 决定文件保留历史副本，必须与活动槽登记的路径和摘要同时相符。 */
 function matches(ref, expected) {
@@ -59,7 +60,8 @@ export function assertContinuationDecision(current, entry, record, receipt) {
     && record.routeSyncRequired?.length && record.selectionDetails?.technicalRoutes?.length;
   /** 返修时区分新稿不符与原决定失效，避免误以为需要重发通知。 */
   const invalid = () => new WorkflowError(revise ? '返修审阅卡须为原批次的有效新版本' : '交接依据已失效，请核对当前审阅卡');
-  if (record?.schemaVersion !== '1.0' || record.workItemId !== work.workItemId || !['revise', 'advance'].includes(entry.intent)
+  if (record?.schemaVersion !== '1.0' || !isReviewDecisionIdentity(record)
+    || record.workItemId !== work.workItemId || !['revise', 'advance'].includes(entry.intent)
     || (entry.intent === 'revise' ? record.decision !== 'REJECTED' && !routeSync : record.decision !== 'APPROVED')
     || work.invalidatedRefs?.some((ref) => ref.path === entry.source.path)) throw invalid();
   if (revise && isDesignRevision(entry, receipt.node, work)) {

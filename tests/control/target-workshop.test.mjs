@@ -17,15 +17,18 @@ import { approvePlan } from './module-phase-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { fixtureRestoration, reviewTarget } from './target-fixture.mjs';
+import { prepareGenerationPrompt } from '../../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { controlCopy } from '../../skills/app-domain-toolkit/scripts/visual/control-copy.mjs';
 
 /** 由真实 V1 入口批准两个共用布局的状态，生产中只向工坊派发一套主稿。 */
-async function workshopFixture(t, descriptions = {}) {
-  const { repo, workPath } = await createFixture({ type: 'PAGE', id: 'workshop-target', designImageMethod: 'host-tool' });
+async function workshopFixture(t, descriptions = {}, configurePlan, { type = 'PAGE', stack = 'flutter' } = {}) {
+  const { repo, workPath } = await createFixture({ type, stack, id: 'workshop-target', designImageMethod: 'host-tool' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const { plan, planPath } = await prepareFormalVisualFixture({ repo, workPath });
   const ready = plan.entries.find(entry => entry.kind === 'state');
   if (descriptions.ready) ready.description = descriptions.ready;
   plan.entries.push({ ...ready, id: 'loading', description: descriptions.loading ?? '提交中' });
+  configurePlan?.(plan, ready);
   await putJson(repo, planPath, withModuleRules(plan));
   const pending = await readWork(repo, workPath);
   pending.visual.modulePlanRef = await frozenReview(repo, planPath);
@@ -45,10 +48,10 @@ async function workshopFixture(t, descriptions = {}) {
 }
 
 /** 合成数据是测试文件，仅检查图像类型、路径和摘要，不对内容作视觉判断。 */
-async function seedBrief(run) {
+async function seedBrief(run, scope = 'page', stateId = 'ready') {
   const viewport = { width: 320, height: 480 };
   return run('brief', {
-    mode: 'new', scope: 'page', stateId: 'ready', viewport, safeArea: { x: 0, y: 0, ...viewport },
+    mode: 'new', scope, stateId, viewport, safeArea: { x: 0, y: 0, ...viewport },
     composition: '完整页面，状态变化只替换内容', constraints: '内容在安全区居中',
   });
 }
@@ -70,6 +73,94 @@ async function workshopGroups(repo, work, stateIds, art) {
     states: stateIds.map(stateId => ({ stateId, groupIds: ['main'] })),
   });
 }
+
+/** 游戏与应用使用同一金币方案，只有待领取状态提供激励入口。 */
+function coinPlan(plan, ready) {
+  plan.entries.push({ ...ready, id: 'more', kind: 'element', description: '结算操作' });
+  plan.monetization = { mode: 'ads', basis: '增量需求允许主动获得额外金币' };
+  plan.placements = [{ id: 'coin.extra', format: 'rewarded', functionId: 'open', channel: '本版 Web',
+    delivery: 'simulated', stateId: 'ready', visibleWhen: '已显示基础金币', eligibility: '未发放且无挂起请求',
+    frequency: { event: '有效入账', scope: '任务', reset: '新任务', limit: 1 },
+    conflicts: '本轮不再触发插页', fallback: '取消或超时仍可继续', exceptionCase: '无填充时可免费领取',
+    benefit: { id: 'coin', type: '金币', operation: 'multiply', value: 2, unit: '枚', duration: '本局', owner: '账本', dedupeKey: '本局结算号' } }];
+  plan.controls = [{ id: 'more', placementId: 'coin.extra', stateId: 'ready', baseVisible: true,
+    iconMeaning: '激励广告', accessibleName: '观看广告，领取{multiplier}金币' },
+  { id: 'more', stateId: 'loading', condition: 'ordinary', visibleText: ['提交中'], accessibleName: '提交中，请稍候', interactive: false }];
+}
+
+/** 重签同一游戏的代表态，防止等待状态借用待领取状态的激励提示。 */
+test('游戏主稿只对当前可点的激励入口强调收益感、挽回感与操作吸引力', async t => {
+  // 已领态保留同一广告点位及倍率，只撤销点击能力，单独验证交互条件。
+  const { repo, call, run } = await workshopFixture(t, {}, (plan, ready) => {
+    coinPlan(plan, ready);
+    plan.entries.push({ ...ready, id: 'claimed', description: '已领取双倍金币' });
+    plan.controls.push({ ...plan.controls[0], stateId: 'claimed', interactive: false });
+  }, { stack: 'cocos', type: 'SCENE' });
+  for (const stateId of ['ready', 'loading', 'claimed']) {
+    const { briefRef } = await seedBrief(run, 'scene', stateId);
+    const brief = await readWork(repo, briefRef.path);
+    const { imageGeneration } = await call('read_workshop_images');
+    const { requestId } = await call('request_workshop_image', { revision: imageGeneration.revision, targetId: imageGeneration.targets[0].id });
+    const { target, promptInstructions } = await call('read_workshop_image_request', { requestId });
+    assert.equal(target.stateId, stateId);
+    assert.deepEqual(target.controlSpecs, brief.controlSpecs.filter(spec => spec.stateId === stateId));
+    // 倍率文案从权益数值推导，核对实际可见原文，避免把表现提示写入控件。
+    assert.deepEqual(target.controlSpecs.flatMap(spec => controlCopy(spec, []).visibleText), stateId === 'loading' ? ['提交中'] : ['x2']);
+    if (stateId === 'ready') {
+      assert.match(promptInstructions, /收益感/);
+      assert.match(promptInstructions, /挽回感/);
+      assert.match(promptInstructions, /操作吸引力/);
+    } else {
+      assert.doesNotMatch(promptInstructions, /收益感|挽回感|操作吸引力/);
+    }
+  }
+});
+
+/** 在真实 V1 冻结、工坊制图、交稿及打开审阅的连续路径上校验同一份控件约定。 */
+test('工坊按状态派发控件，主稿与差异稿分别核对，未独立出图也不能借用主稿', async t => {
+  const { repo, workPath, work, call, run } = await workshopFixture(t, {}, coinPlan);
+  const { briefRef, requestId } = await seedBrief(run);
+  const brief = await readWork(repo, briefRef.path);
+  const { imageGeneration } = await call('read_workshop_images');
+  const request = await call('request_workshop_image', { revision: imageGeneration.revision, targetId: imageGeneration.targets[0].id });
+  const { target, promptInstructions } = await call('read_workshop_image_request', { requestId: request.requestId });
+  assert.deepEqual(target.controlSpecs, [brief.controlSpecs[0]]);
+  assert.match(promptInstructions, /controlSpecs.*stateControls/);
+  assert.doesNotMatch(promptInstructions, /收益感|挽回感|操作吸引力/);
+  assert.doesNotMatch(JSON.stringify(target.controlSpecs), /账本|提交中|本局结算号/);
+  /** 交稿中的每个独立状态分别携带自己的真实提示词和清单。 */
+  async function source(stateId, text, label, fields) {
+    const generationInputs = { stateId, artifact: { kind: '页面', purpose: '结算' }, mode: 'explore',
+      controlSpecs: brief.controlSpecs.filter(spec => spec.stateId === stateId), requiredVisibleText: [label],
+      sections: [{ id: 'more', origin: 'fact', text, ...fields, visibleTextIndexes: [0] }] };
+    const imageRef = await frozenReview(repo, await put(repo, 'art/' + stateId + '.png', syntheticDesignPng(stateId, 320, 480)));
+    return { imageRef, stateId, generationInputs, prompt: prepareGenerationPrompt(generationInputs).prompt };
+  }
+  const master = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId, requestId,
+    method: 'host-tool', briefRef, ...await source('ready', '激励广告图标紧邻倍率。', 'x2',
+      { placementId: 'coin.extra', iconMeaning: '激励广告', benefitType: '金币', accessibleName: '观看广告，领取双倍金币' }) };
+  const loading = { difference: '收起入口，只保留提交反馈',
+    ...await source('loading', '等待反馈居中。', '提交中', { accessibleName: '提交中，请稍候' }) };
+  await assert.rejects(run('master', master), /more.*loading.*stateControls/);
+  const wrong = structuredClone(loading);
+  wrong.generationInputs.requiredVisibleText = ['x2'];
+  wrong.prompt = prepareGenerationPrompt(wrong.generationInputs).prompt;
+  await assert.rejects(run('master', { ...master, variants: [wrong] }), /loading.*more.*x2.*期望.*提交中/);
+  await assert.rejects(run('master', { ...master, variants: [loading], prompt: master.prompt.replace('x2', 'x3') }), /提示词.*预期.*x2/);
+  await assert.rejects(run('master', { ...master, variants: [loading], generationInputs: undefined }), /ready.*generationInputs.*more/);
+  const delivered = await run('master', { ...master, variants: [loading] });
+  // 仅写测试项目中独立的令牌目录，避免测试触及真实的工坊审批记录。
+  const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'stage5-tokens');
+  t.after(() => {
+    if (previous === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = previous;
+  });
+  const card = await callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: workPath, manifestPath: delivered.reviewManifestRef.path });
+  assert.equal(card.items.length, 2);
+  const stateControls = [{ stateId: 'loading', controls: [{ id: 'more', visibleText: ['提交中'], accessibleName: '提交中，请稍候' }] }];
+  assert.ok((await run('master', { ...master, stateControls })).reviewManifestRef);
+});
 
 test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿和重签简报使旧决定及令牌失效', async t => {
   const { repo, workPath, work, run } = await workshopFixture(t);
@@ -360,6 +451,11 @@ test('按状态共用底板并切换前景，无独立用途的固定组合只�
   /** 覆盖齐全仍可能在解锁后残留锁图标，验收时还须反查本态不应消费的前景。 */
   const verify = () => assertVisualRestoration(repo, current, plan, { items }, report);
   assert.deepEqual(verify().components.map(item => item.id), ['item', 'base', 'lock', 'settings']);
+  report.observations[0].controls = [{ id: 'open' }];
+  assert.doesNotThrow(verify);
+  report.observations.push({ groupId: 'elsewhere', stateId: 'ready', controls: [{ id: 'open' }] });
+  assert.throws(verify, /控件 open.*elsewhere.*V2.2/);
+  report.observations.pop();
   report.observations[1].art.push(art.find(item => item.target === '锁图标'));
   assert.throws(verify, /不应显示/);
 });

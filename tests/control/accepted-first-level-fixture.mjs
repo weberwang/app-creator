@@ -104,7 +104,8 @@ export async function prepareFirstLevel(t) {
       { id: 'board', name: '棋盘', kind: 'ui', art: [{ target: '棋盘底色', kind: 'solid', color: '#DEBE74' }],
         stateIds: ['ready'], targetIds: ['pieces'], dependsOn: ['layout'],
         sourceRef: await frozenReview(repo, await put(repo, 'assets/board.ts')),
-        feedbackEvents: [{ event: 'enter', functionId: 'open', gameFeel: '立即响应', juice: '高亮棋子', fallback: '显示棋子标记' }] },
+        feedbackEvents: [{ event: 'enter', functionId: 'open', gameFeel: '立即响应', juice: '高亮棋子', fallback: '显示棋子标记',
+          level: 'L1', channels: ['visual'], timing: '棋盘就绪时高亮 200 毫秒', stop: '到时或离开棋盘时清除高亮' }] },
     ],
     states: [{ stateId: 'ready', groupIds: ['board'] }], gameStyle: '纸上棋局', noAssetsReason: '纯色棋盘底和文字棋子',
   });

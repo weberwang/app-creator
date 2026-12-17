@@ -108,17 +108,91 @@
     let active;
     let initialized = false;
     const drafts = new Map();
+    const archived = new Set();
     const navigation = window.workshopReviewShell?.navigation(back, resetDraft);
+    const renderShelf = window.workshopReviewShell?.draftShelf(panel, inspectDraft);
     let nextContext;
+
+    /** 每个沙箱单独登记占用，换证、显式放弃和成功送达时只释放自己的标记。 */
+    async function setEditing(current, editing) {
+      const editorId = current.snapshot.editorSession;
+      if (!current.snapshot.reconnectKey || !current.snapshot.token || Boolean(current.registered) === editing) return;
+      try {
+        current.registered = editing;
+        current.draftId ??= Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        const result = await rawRequest('tools/call', { name: 'set_workshop_review_editing',
+          arguments: { editorId, editing, draftId: current.draftId } });
+        if (result?.isError) throw new Error();
+      } catch {
+        // 会话重启时不能丢弃本页输入，重新核验原稿后再登记。
+        if (editing && current.registered && current.snapshot.editorSession === editorId) {
+          current.registered = false;
+          if (current === active) navigation?.status('未能同步编辑状态，草稿仍在本页。请勿同时在聊天中确认。');
+        }
+      }
+    }
+
+    /** 已落盘但尚未交接的附件也只有原窗口持有，发送失败时不得作为干净缓存驱逐。 */
+    function protectedDraft(current) {
+      return current.editing && !current.delivered && (!current.submitted || current.awaitingDelivery);
+    }
+
+    /** 隐藏草稿通过独立入口找回，失效与同名新稿不能共用一份缓存。 */
+    function renderDrafts() {
+      renderShelf?.([...archived, ...drafts.values()].filter(protectedDraft), active?.busy);
+    }
+
+    /** 查看旧窗口不重新发送初始化消息，也不允许跨过服务端的新稿核验。 */
+    function inspectDraft(draft) {
+      if (active?.busy || (!archived.has(draft) && drafts.get(draft.entryId) !== draft)) return;
+      if (active) close(false);
+      if (drafts.get(draft.entryId) === draft) drafts.delete(draft.entryId);
+      archived.delete(draft);
+      active = draft;
+      initialized = draft.inspecting = true;
+      draft.frame.hidden = panel.hidden = false;
+      root.hidden = true;
+      navigation?.show(draft.context);
+      showInspection(draft);
+      renderDrafts();
+    }
+
+    /** 保留原始窗口供核对和复制，明确放弃前不销毁填写与附件。 */
+    function showInspection(draft) {
+      draft.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-inspection' }, '*');
+      navigation?.status(draft.stale ? '审阅已决定或已换版，旧草稿仅供查看，不能提交。'
+        : '正在查看本页草稿。请从阶段详情打开原审阅，核对版本后继续编辑。');
+      navigation?.draft(true, true);
+    }
+
+    /** 正式决定或换稿后不再占用当前待审项，原窗口仅能查看。 */
+    function markStale(draft) {
+      draft.stale = true;
+      void setEditing(draft, false);
+      if (active === draft) showInspection(draft);
+    }
+
+    /** 页面真正卸载时移除本窗口占用，浏览器临时冻结的页面仍保有草稿。 */
+    window.addEventListener('pagehide', (event) => {
+      if (event?.persisted) return;
+      for (const draft of [...drafts.values(), ...archived, active]) if (draft) void setEditing(draft, false);
+    });
 
     /** 草稿重置只重建已打开的同一版沙箱，不触发开卡、重新送审或任何写入。 */
     function resetDraft() {
       const current = active;
+      if (current && (current.stale || current.inspecting) && !current.busy) {
+        void setEditing(current, false);
+        current.editing = false;
+        initialized = false;
+        return close();
+      }
       if (!current || !initialized || !current.editing || current.busy || current.submitted || current.delivered
         || current.reconnecting || current.wrote || !current.frame.srcdoc) {
         throw new Error('当前卡片已更新，请返回阶段详情核对。');
       }
       const { frame, snapshot, entryId, reopen, context } = current;
+      void setEditing(current, false);
       mountFrame({ html: frame.srcdoc, snapshot }, entryId, reopen, context);
       frame.remove();
     }
@@ -135,6 +209,7 @@
       root.hidden = true;
       panel.hidden = false;
       navigation?.show(context);
+      renderDrafts();
     }
 
     /** 仅重试打开原卡的只读请求。切换阶段后取消本次重试，不重放提交或交接。 */
@@ -159,10 +234,12 @@
     /** 所有卡片共用服务端核验的送审身份，不能仅凭同名条目恢复输入。 */
     function restoreReview(current, next) {
       const previous = current.snapshot;
-      if (current.submitted || !next?.token || !next.editorSession || !previous.reconnectKey
+      if (current.stale || current.submitted || !next?.token || !next.editorSession || !previous.reconnectKey
         || previous.reconnectKey !== next.reconnectKey || previous.reviewVersion !== next.reviewVersion
         || !window.workshopReviewShell?.editable(next)) return false;
+      if (previous.editorSession !== next.editorSession) void setEditing(current, false);
       current.snapshot = next;
+      if (protectedDraft(current)) void setEditing(current, true);
       // 保留子窗口及其表单，只通知它切换至服务端刚核对的凭据。
       current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-reconnected',
         params: { editorSession: next.editorSession, token: next.token, reviewVersion: next.reviewVersion } }, '*');
@@ -171,7 +248,7 @@
 
     /** 同一编辑器也可能已发布新稿，不能只凭会话编号沿用草稿或已失效的按钮。 */
     function canResume(draft, snapshot) {
-      if (!window.workshopReviewShell?.editable(snapshot)
+      if (!window.workshopReviewShell?.editable(snapshot) || (protectedDraft(draft) && !snapshot.reconnectKey)
         || draft.snapshot.reviewVersion !== snapshot.reviewVersion
         || draft.snapshot.reconnectKey !== snapshot.reconnectKey) return false;
       if (draft.snapshot.editorSession === snapshot.editorSession && draft.snapshot.token === snapshot.token) return true;
@@ -182,7 +259,10 @@
     async function reconnectReview(current) {
       if (!current.reconnecting) {
         current.reconnecting = current.reopen().then(({ snapshot }) => {
-          if (active !== current || !restoreReview(current, snapshot)) throw new Error('审阅版本已变化，请返回阶段详情核对新稿。');
+          if (active !== current || !restoreReview(current, snapshot)) {
+            if (active === current && protectedDraft(current)) markStale(current);
+            throw new Error('审阅版本已变化，请返回阶段详情核对新稿。');
+          }
         }).finally(() => { current.reconnecting = null; });
       }
       return current.reconnecting;
@@ -195,22 +275,37 @@
       return JSON.stringify([item.projectId, item.path, item.reviewRound, item.visualStage]);
     }
 
-    /** 仅暂存待审材料的原窗口，附件留在沙箱内。限制重型预览的数量，避免占用整项目内存。 */
+    /** 容量限制只适用于未编辑的预览。已编辑的原窗口是本页草稿和附件的唯一副本。 */
     function retainDraft(current) {
-      if (!current.entryId || !initialized || current.submitted || current.delivered
+      if (!initialized || (!current.entryId && !protectedDraft(current)) || (current.submitted && !current.awaitingDelivery) || current.delivered
         || !window.workshopReviewShell?.editable(current.snapshot)) return false;
       // 缓存草稿时停止仍在后台播放的音视频。
       current.frame.contentWindow?.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-hidden' }, '*');
       current.frame.hidden = true;
+      if (current.inspecting && !current.stale) {
+        current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-inspection',
+          params: { ended: true } }, '*');
+      }
+      current.inspecting = false;
+      if (current.stale || !current.entryId) {
+        if (!protectedDraft(current)) return false;
+        archived.add(current);
+        return true;
+      }
       drafts.set(current.entryId, current);
-      if (drafts.size > 3) discardDraft(drafts.keys().next().value);
+      const previews = [...drafts.values()].filter((draft) => !protectedDraft(draft));
+      if (previews.length > 3) retireDraft(previews[0].entryId);
       return true;
     }
 
-    /** 已失效或已重新送审的窗口不能在下一轮复用。 */
-    function discardDraft(id) {
-      drafts.get(id)?.frame.remove();
+    /** 未填写的旧预览可直接清理，已填写的旧稿转入仅供查看的独立列表。 */
+    function retireDraft(id) {
+      const draft = drafts.get(id);
       drafts.delete(id);
+      if (protectedDraft(draft)) {
+        markStale(draft);
+        archived.add(draft);
+      } else draft.frame.remove();
     }
 
     /** 离开时解除当前通信绑定，已提交或无法重新校验的文档直接清除。 */
@@ -223,12 +318,16 @@
         return false;
       }
       const origin = active.context?.origin;
-      if (!retainDraft(active)) active.frame.remove();
+      if (!retainDraft(active)) {
+        void setEditing(active, false);
+        active.frame.remove();
+      }
       navigation?.hide();
       active = undefined;
       initialized = false;
       panel.hidden = true;
       root.hidden = false;
+      renderDrafts();
       if (refresh) onClose?.(origin);
       return true;
     }
@@ -241,6 +340,8 @@
       window.clearTimeout?.(current.timer);
       current.busy = false;
       navigation?.setBusy(false);
+      if (current.stale) showInspection(current);
+      renderDrafts();
       back.textContent = navigation?.label || '返回阶段详情';
       if (success && current.closeRequested) close();
       current.closeRequested = false;
@@ -278,11 +379,18 @@
       const current = active;
       if (!current || event.source !== current.frame.contentWindow || event.data?.jsonrpc !== '2.0') return;
       const { id, method, params } = event.data;
+      if (current.stale || current.inspecting) {
+        // 查看旧稿时即使子页仍显示提交按钮，也不能继续使用旧凭据或直接交接附件。
+        if (id !== undefined && method) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
+          error: { code: -32603, message: '草稿仅供查看，请返回阶段详情核对当前审阅。' } }, '*');
+        return;
+      }
       if (method === 'ui/notifications/workshop-editing') {
-        if (!window.workshopReviewShell?.editable(current.snapshot)) return;
-        if (initialized && !current.submitted && !current.wrote) navigation?.draft(true);
+        if (!initialized || current.submitted || !window.workshopReviewShell?.editable(current.snapshot)) return;
+        if (!current.wrote) navigation?.draft(true);
         current.editing = true;
         current.delivered = false;
+        void setEditing(current, true);
         return;
       }
       if (method === 'ui/notifications/initialized') {
@@ -305,6 +413,7 @@
       if (submitting || sending) {
         window.clearTimeout?.(current.timer);
         current.busy = true;
+        renderDrafts();
         navigation?.setBusy(true);
         // 写入即使超时也可能已经落盘。此后不可依据开卡时的快照清空或重建。
         current.wrote = true;
@@ -323,6 +432,8 @@
             throw new Error('卡内续作由工坊统一发送');
           }
           result = await requestFor(current, method, params);
+          if (result?.isError && protectedDraft(current) && (result.structuredContent?.stale
+            || /(?:审阅|工作项|稿件|当前版本|送审)[^。]{0,24}已(?:决定|换版|变化|被替换|过期|重置|失效)/u.test(result.content?.[0]?.text))) markStale(current);
         } else if (method === 'workshop/deliver') {
           // 先收到完整消息，再由父卡持有发送凭据直到结算，不依赖子卡继续应答。
           result = await window.workshopCardClient.deliver(requestFor.bind(null, current), params);
@@ -337,6 +448,10 @@
           // 决定落盘常早于附件和消息送达。交接成功后才消费积压通知，发送失败仍允许原卡重试。
           const delivered = !result?.error && !result?.isError && (method !== 'workshop/deliver' || Boolean(result?.state));
           current.delivered = delivered;
+          if (delivered) {
+            current.awaitingDelivery = false;
+            void setEditing(current, false);
+          }
           settle(current, delivered);
           if (delivered && active === current) onSettled?.();
         }
@@ -349,8 +464,12 @@
             || (params.name === 'prepare_workshop_continuation' && value?.requestId)
             || params?.arguments?.action === 'approve_entity_deletion')) {
             // 子卡若未能组装消息，解除等待并保留原卡，不自动重发。
+            current.awaitingDelivery = true;
             current.timer = window.setTimeout?.(() => settle(current, false), 30000);
-          } else settle(current, !result?.isError);
+          } else {
+            if (current.submitted) void setEditing(current, false);
+            settle(current, !result?.isError);
+          }
         }
       } catch (error) {
         if (submitting || sending) settle(current, false);
@@ -372,13 +491,15 @@
           if (!focus?.reviewId || busy()) return false;
           return Boolean(await open(focus, { entryId: focus.reviewId, decision: 'PENDING', openable: true }));
         }
-        if (!current.busy && !current.submitted && current.reopen && current.snapshot.reconnectKey) {
+        if (!current.busy && !current.submitted && !current.inspecting && !current.stale && current.reopen && current.snapshot.reconnectKey) {
           try { await reconnectReview(current); }
           catch (error) {
             if (active !== current) return false;
             // 连接故障待网络或窗口恢复时重试，换稿后保留旧窗口让用户处理未提交意见。
-            if (/已变化|已失效|不属于|已替换/.test(error.message)) back.textContent = '审阅已变化，返回阶段详情';
-            else throw error;
+            if (/已变化|已失效|不属于|已替换|已决定|已重置/.test(error.message)) {
+              back.textContent = '审阅已变化，返回阶段详情';
+              if (protectedDraft(current)) markStale(current);
+            } else throw error;
           }
         }
         return true;
@@ -388,7 +509,19 @@
         if (!active) return false;
         if (active.busy) return true;
         if (active.delivered || (update?.focusReviewId && initialized && !active.editing)) return false;
+        const change = update?.reviewChange;
+        if (change && change.workItemPath === active.snapshot.workItemPath && change.reviewVersion === active.snapshot.reviewVersion) {
+          // 聊天只关闭同一轮未改动的旧预览。占用通知与签署交错时保留输入供查看，禁止旧稿再次提交。
+          if (protectedDraft(active)) {
+            if (!active.stale) markStale(active);
+            return true;
+          }
+          if (initialized && !active.editing) return false;
+        }
         if (update?.focusReviewId) back.textContent = '有新审阅，返回查看';
+        if (update && protectedDraft(active) && !active.stale && !active.inspecting) {
+          navigation?.status('工坊有更新。填写和附件已保留在本页，请返回阶段详情核对后继续。');
+        }
         return true;
       },
       /** 卡片可见性和是否允许自动刷新分别判断。 */
@@ -398,8 +531,9 @@
         const ids = new Set(entries.filter((row) => row.decision === 'PENDING' && row.openable).map((row) => row.id));
         for (const [id, draft] of drafts) {
           const scope = draft.context?.moduleScope;
-          if (scope ? !workItems.some((item) => moduleScope(item) === scope) : !ids.has(id)) discardDraft(id);
+          if (scope ? !workItems.some((item) => moduleScope(item) === scope) : !ids.has(id)) retireDraft(id);
         }
+        renderDrafts();
       },
       /** 阶段切换自身会加载新详情，避免再次刷新旧阶段覆盖导航结果。 */
       leave() { return close(false); },
@@ -411,7 +545,7 @@
         back.textContent = context?.back || '返回阶段详情';
         if (typeof html !== 'string' || !html.trim() || typeof snapshot?.editorSession !== 'string'
           || !snapshot.editorSession) throw new Error('审阅卡数据不完整，请刷新后重试。');
-        if (active) active.frame.remove();
+        if (active) close(false);
         // 先由服务端核对项目与待办，再用子会话身份判断能否恢复未提交的输入。
         if (context?.moduleScope) entryId = JSON.stringify([context.moduleScope, entryId]);
         const draft = drafts.get(entryId);
@@ -425,9 +559,11 @@
           root.hidden = true;
           navigation?.show(context);
           navigation?.draft(draft.editing && !draft.wrote);
+          if (protectedDraft(draft)) void setEditing(draft, true);
+          renderDrafts();
           return;
         }
-        if (draft) discardDraft(entryId);
+        if (draft) retireDraft(entryId);
         mountFrame({ html, snapshot }, entryId, reopen, context);
       },
     };

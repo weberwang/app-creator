@@ -235,6 +235,15 @@
     root.replaceChildren(figure);
   }
 
+  /** 共享原生折叠控件，明细只接受已安全渲染的节点。 */
+  function disclosure(label, children) {
+    const details = node('details', 'workshop-detail');
+    const original = node('div', 'workshop-detail-content');
+    original.append(...children);
+    details.append(node('summary', 'workshop-detail-summary', label || '查看原文'), original);
+    return details;
+  }
+
   /** 在原容器内移动已安全渲染的正文，保留原始表格、链接、监听器和用户的展开状态。 */
   function compact(element, label, { force = false, diagram } = {}) {
     if (!element?.childNodes?.length || !element.replaceChildren) return;
@@ -248,12 +257,30 @@
       && lines.every((line) => !line.trim() || arrow.test(line));
     if (!text || (!force && !drawn && text.length <= 120 && lines.length < 4
       && !element.querySelector?.('table, pre, li:nth-child(4), p:nth-of-type(4)'))) return;
-    const details = node('details', 'workshop-detail');
-    const original = node('div', 'workshop-detail-content');
-    original.append(...element.childNodes);
-    details.append(node('summary', 'workshop-detail-summary', label || '查看原文'), original);
-    element.replaceChildren(details);
+    element.replaceChildren(disclosure(label, element.childNodes));
   }
 
-  window.workshopReviewVisual = { render, compact, sourceText };
+  /** 阶段详情与原审阅卡复用相同的纯文本折叠视图，切换条目时先撤下旧方案。 */
+  function feedback(root, plan, showExamples = true) {
+    root.replaceChildren();
+    root.hidden = true;
+    if (!Array.isArray(plan?.details) || typeof plan.title !== 'string' || typeof plan.text !== 'string') return;
+    const list = node('ul', 'workshop-summary-list');
+    for (const value of plan.details) {
+      if (typeof value === 'string' && value.trim()) list.append(node('li', '', value));
+    }
+    if (!list.children.length) return;
+    root.hidden = false;
+    root.append(node('h3', '', plan.title), node('p', 'workshop-review-text', plan.text));
+    if (showExamples && Array.isArray(plan.items)) {
+      const preview = node('ul', 'workshop-summary-list');
+      for (const item of plan.items.slice(0, 3)) {
+        if (typeof item === 'string' && item.trim()) preview.append(node('li', '', item));
+      }
+      if (preview.children.length) root.append(preview);
+    }
+    root.append(disclosure('查看全部事件与反馈', [list]));
+  }
+
+  window.workshopReviewVisual = { render, compact, sourceText, feedback };
 })();

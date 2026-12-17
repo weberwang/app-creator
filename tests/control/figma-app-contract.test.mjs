@@ -11,6 +11,8 @@ import { attachFigmaAppFixture, figmaSnapshotFixture, writeFigmaFixture as write
 import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { attachFlutterDesignFixture } from './flutter-design-fixture.mjs';
+import { assertDesignControls } from '../../skills/app-workflow-control/scripts/runtime/control-design.mjs';
+import { checkDesign } from '../../skills/app-workflow-control/scripts/runtime/target-design.mjs';
 
 /** 全部远端和批准事实均为本地测试替身，不创建实际设计或代表真实视觉通过。 */
 function fixture(t, stack = 'flutter', stage = 'V2') {
@@ -51,6 +53,49 @@ function snapshotRef(f, value) {
   value.captureRef = write(f.repo, `mutated-capture-${version}.json`, raw);
   return write(f.repo, `mutated-snapshot-${version}.json`, value);
 }
+
+/** 直接设计只读取可见节点，不访问 Figma 网络或分析预览图。 */
+test('Figma 按控件实际子树核对文字、广告标识和读屏，不能用手填清单覆盖错误节点', t => {
+  const f = fixture(t);
+  const snapshot = structuredClone(f.snapshot);
+  const { stateId, previewRef: imageRef } = snapshot;
+  const iconMeaning = '激励广告';
+  const brief = { method: 'figma-direct', controlSpecs: [{ id: 'claim', stateId, placementId: 'result.double',
+    iconMeaning, condition: 'ad', baseVisible: true, accessibleName: '观看广告领取{multiplier}金币',
+    benefit: { type: '金币', operation: 'multiply', value: 2 } }] };
+  const title = snapshot.nodes.find(node => node.type === 'TEXT');
+  title.characters = '双倍领取';
+  const button = { id: '2:1', type: 'FRAME', name: '领取', parentId: snapshot.nodeId, x: 30, y: 100, width: 160, height: 50, layoutMode: 'HORIZONTAL' };
+  const text = { ...title, parentId: button.id, id: '2:2', name: '倍率', characters: 'x2', designItemId: 'multiplier', width: 50 };
+  const icon = { id: '2:3', type: 'VECTOR', name: '广告标识', parentId: button.id, x: 4, y: 4, width: 24, height: 24,
+    vectorPaths: [{ data: 'M0 0 L24 0 L24 24 L0 24 Z' }] };
+  snapshot.nodes.push(button, text, icon, { ...text, id: '2:4', characters: 'x3', visible: false, designItemId: 'other' });
+  snapshot.controls = [{ id: 'claim', nodeId: button.id, iconNodeId: icon.id, placementId: 'result.double',
+    benefitType: '金币', iconMeaning, accessibleName: '观看广告领取双倍金币', visibleText: ['x2'] }];
+  /** 同步更新采集原件以隔离节点内容和文件摘要两种错误。 */
+  const verify = () => assertDesignControls(f.repo, f.work, brief, { stateId, imageRef, figmaDesignRef: snapshotRef(f, snapshot) });
+  assert.doesNotThrow(verify);
+  // 正式交稿回读也要允许仅有 Figma 采集原件的设计，不能要求虚构 prompt。
+  const identity = { requestId: 'design-only', workItemId: f.work.workItemId, objectId: f.work.visual.objectId, stateId, method: brief.method };
+  const task = { ...brief, ...identity, viewport: snapshot.viewport };
+  const briefRef = write(f.repo, 'control-brief.json', task);
+  const recordRef = write(f.repo, 'control-source.json', { kind: 'visual-master', ...identity, briefRef, imageRef, figmaDesignRef: snapshotRef(f, snapshot) });
+  assert.doesNotThrow(() => checkDesign(f.repo, f.work, task, briefRef, { masterRef: imageRef, variants: [], recordRef }));
+  text.characters = 'x3';
+  assert.throws(verify, /claim.*Figma.*实际.*x3.*期望.*x2/);
+  text.characters = 'x2';
+  icon.visible = false;
+  assert.throws(verify, /claim.*iconNodeId/);
+  icon.visible = true;
+  snapshot.controls[0].iconNodeId = button.id;
+  assert.throws(verify, /claim.*iconNodeId/);
+  snapshot.controls[0].iconNodeId = icon.id;
+  button.opacity = 0;
+  assert.throws(verify, /claim.*Figma 可见节点.*缺失/);
+  button.opacity = 1;
+  snapshot.controls[0].accessibleName = '直接领取';
+  assert.throws(verify, /claim.*accessibleName.*直接领取.*观看广告/);
+});
 
 test('Figma 路线仅默认适用 Flutter/Expo App，ESP32显式选择，游戏和Node隔离', () => {
   for (const stack of ['flutter', 'expo']) for (const workItemType of ['PAGE', 'DISPLAY_LAYER']) assert.equal(isFigmaApp({ stack, workItemType }), true);

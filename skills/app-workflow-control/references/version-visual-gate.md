@@ -42,6 +42,8 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 每个模块在确定显示需求和接口前，依据本版已确认的盈利模式[设计触发点和盈利功能点](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)。在原 `module-plan` 卡说明取舍。适用时把触发事件、资格与抑制条件、操作、收益及回退写入功能与状态条目，沿 `requirementId` 关联验收，核对同一场景下触发与不触发的结果。只有间接影响时标明依赖和回归范围，无合适机会时保留正常路径。
 
+启用点位时按[点位和控件模板](monetization-placements.md)在同一方案填 `placements`，沿用产品决定中的渠道和接入状态。用 `controls` 连接状态、显示要素、可见文字和完整读屏名称。无界面服务只交接调用、资格、结果、恢复及用例。无商业化不新增商业入口。
+
 先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。
 
 执行者先按[阶段 5 模块方案拆解](../../app-creator-workflow/references/workflow.md#module-composition)明确当前对象及变体的组成。将确定的复用方式、可替换部分和例外写入相关条目的 `description`，将可观察的组合结果写入 `acceptance`，跨模块前置归入 `dependencies`。制作时共用模型或部件只影响资源交接；涉及运行时机制同时生效及裁决时，才写入下述 `rules.combinations`。送审前完成[语义去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)，同步合并后的引用，完整方案继续通过现有覆盖和冻结检查。
@@ -146,25 +148,78 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 ### 游戏手感与表现反馈
 
-游戏模块主动应用 [app-feedback](../../app-feedback/SKILL.md)。V1 在功能的 `design.feedback` 明确玩家如何分辨按下、规则生效、拒绝和恢复。V2 将操作手感（Game Feel）和表现反馈（Juice）落到实际生产组与可调参数，不等待用户列出特效清单。先保障响应、判断和可读性，再按需要选择动作、镜头、粒子、声音和触觉。沿用 V1 已确认的玩法边界。
+正式游戏场景、游戏界面与独立显示层按本栈安装的 `app-feedback` 技能主动设计手感与表现。默认沿用同一张模块审阅卡，不增加单独审批。普通应用按业务状态、错误与恢复设计，不填游戏专用字段。探索稿和纯数据扩关无需重填，扩关改变密度或节奏时复测高频反馈、遮挡和重入清理。
 
-每个关键事件只在负责的 `world`、`logic`、`ui` 或 `hud` 组的 `feedbackEvents` 记录一次。跨组通过 `dependsOn` 复用。用 `functionId` 绑定 V1 功能，给出触发时机、可调范围、并发或中断策略，以及减少动态效果时的替代线索。以下是连续拾取的示例，时长按实际玩法调试。
+**V1 先确认结果。** 从输入、接触、状态、资源、可用性、连续、情绪和异常恢复八类机会推演[完整行为链](../../app-domain-toolkit/references/module-design/common/event-feedback.md)，包括系统主动变化。每个功能的 `design.feedback` 写明玩家如何分辨输入、判定、结果和恢复。`design.feedbackCases` 按结果登记，不按效果、关卡或通道拆分。示例为 `collect` 功能的部分设计。
 
 ~~~json
 {
-  "event": "pickup.accepted",
-  "functionId": "collect",
-  "gameFeel": "拾取判定成功即更新数量，移动与下次拾取不等待演出。拒绝时保持原计数。",
-  "juice": "确认后图标轻弹 100 毫秒，连续 200 毫秒内合并提示，数值逐项入账，切场时清除动画。",
-  "fallback": "减少动态效果时保留静态增量和总数，静音时仍可辨认。"
+  "feedback": "拾取不打断移动。入账时能看清增量和总数，背包已满时保留物品并提示如何腾出空间。",
+  "impacts": [
+    {"kind": "progress", "id": "wood", "effect": "更新已持有木材数量"},
+    {"kind": "state", "id": "full", "effect": "显示容量已满并保留地上的木材"}
+  ],
+  "feedbackCases": [
+    {"event": "pickup.accepted", "trigger": "木材确认入账", "targets": ["progress:wood"], "mode": "new", "checks": ["rapid"]},
+    {"event": "pickup.full", "trigger": "背包容量不足", "targets": ["state:full"], "mode": "new", "checks": ["reject", "restore"]}
+  ]
 }
 ~~~
 
-正式游戏 `SCENE` 纯静态或全部沿用现有反馈时，在分组文件顶层用 `noFeedbackReason` 说明复用来源或不适用的依据。游戏的独立显示层仅在新增交互时交接自己的反馈事件，宿主已有的事件直接复用。纯数据扩关无需重填。密度或节奏变化时复测高频反馈、视觉遮挡和重入清理。普通应用按已有交互反馈规则处理。
+- `event` 在本模块内唯一。`trigger` 写实际触发条件，`targets` 引用该功能 `design.impacts` 中已登记的 `kind:id`。每个 `state`、`step`、`transition`、`progress` 结果至少覆盖一次，同一结果可区分成功和拒绝。
+- `new` 列出 `checks`，普通单次事件可填空数组。按实际风险选择 `rapid` 高频、`chain` 连锁、`reject` 拒绝、`interrupt` 打断、`overlap` 并发遮挡、`restore` 恢复。
+- `reuse` 写出 `reason` 和 `source`，可补充本地 `checks`。本模块用 `{"event":"pickup.accepted"}` 直接指向另一条新增事件。跨模块在 `source` 增加 `workItemPath` 和 `groupsRef`，后者沿用宿主或已声明依赖的 `productionGroupsRef` 路径与 SHA-256。核对同项目、技术栈和唯一来源事件，不接受链式转引。
+- `none` 用 `reason` 说明为何无需额外反馈。例如纯静态图例一直展示物品名称，没有操作或结算。不能用“默认”“不需要”等占位。复用与免做均不新增生产事件。
 
-V3 在正式消费者核对单次、高频、拒绝、中断、换场和恢复。用原有 `module-runtime` 的组观察记录实际动作、结果和 `outputRef`，在 `observations[].feedbackEvents` 关联事件名，如 `["pickup.accepted"]`。每个事件至少有一次所属组的真实观察，多状态共用同一事件无需重复登记。需要量化时按[实测验证](../../app-feedback/references/feedback-validation.md)记录响应、漏发、重复和帧时间。V4 交付可重复试玩的入口，手感、节奏和强弱由用户判断，返修只覆盖事件所在组和受影响的消费者。
+**V2 交接 Game Feel 与 Juice。** 每个 `new` 事件由一个 `world`、`logic`、`ui` 或 `hud` 组负责，在 `groups[].feedbackEvents` 中按 `event` 与 `functionId` 绑定 V1。其他组通过 `dependsOn` 消费。独立显示层仅在本层 `ui` 或 `hud` 组交接新增反馈。示例为同一组的事件清单，时长是调试初值。
+
+~~~json
+[
+  {
+    "event": "pickup.accepted", "functionId": "collect",
+    "gameFeel": "判定成功立即更新数量，移动与下次拾取无需等待演出。",
+    "juice": "木材图标轻弹，合并同窗增量，逐件入账。",
+    "level": "L1", "channels": ["motion", "text"],
+    "timing": "入账即显示增量，图标回弹 100 毫秒。", "stop": "合并窗口结束或离开场景时移除提示。",
+    "repeat": {"policy": "merge", "maxConcurrent": 1, "windowMs": 200, "reset": "末件入账 200 毫秒后清空合并计数。"},
+    "fallback": "减少动态时只更新静态增量和总数。"
+  },
+  {
+    "event": "pickup.full", "functionId": "collect",
+    "gameFeel": "拒绝后仍可移动和整理背包，计数不变。",
+    "juice": "在背包旁标明容量已满及整理入口。",
+    "level": "L0", "channels": ["text"],
+    "timing": "容量不足时常驻。", "stop": "腾出空间或离开场景即移除。",
+    "fallback": "在容量读数旁保留已满文字。"
+  }
+]
+~~~
+
+- 按 `app-feedback` 的反馈时间轴选 `level`。L0 持续、L1 轻量、L2 明确、L3 强调、L4 阶段、L5 里程碑。`channels` 只列实际使用的 `visual`、`motion`、`particle`、`camera`、`audio`、`haptic`、`text`，至少一种。先保证操作响应、判定和可读性，再选择表现强度、时机、收尾与降级。
+- `rapid` 或 `chain` 必须设置 `repeat`。策略 `policy` 选 `merge`、`throttle`、`replace`、`stack` 或 `queue`，并发上限 `maxConcurrent` 为正整数，`reset` 写清复位时机。可选 `windowMs` 不得为负，合并与限频必须给出正数时间窗。连锁另填 `escalation` 升级方式与 `maxLevel` 上限，二者成对出现且上限不得低于单次强度。
+- 纯静态或完全复用的游戏 `SCENE` 在分组顶层用 `noFeedbackReason` 概括依据。该字段与新增事件互斥，不能抵消 V1 漏项。
+
+**V3 验证实际消费。** 在原有 `module-runtime` 的 `observations[]` 中，保留组、状态、消费者、动作、结果和绑定独立 PASS 输出的 `outputRef`。用 `feedbackEvents` 关联所属组实际触发的新增事件，每个至少一次。风险和降级逐项用 `feedbackChecks` 记录动作与结果，可分布在同组不同状态。以下仅展示附加字段。
+
+~~~json
+{
+  "feedbackEvents": ["pickup.accepted", "pickup.full"],
+  "feedbackChecks": [
+    {"event": "pickup.accepted", "scenario": "rapid", "action": "200 毫秒内连续拾取三件", "result": "入账三件，只显示一次合计增量"},
+    {"event": "pickup.accepted", "scenario": "reduced", "action": "减少动态后拾取木材", "result": "图标不弹动，增量与总数可见"},
+    {"event": "pickup.full", "scenario": "reject", "action": "背包已满时靠近木材", "result": "物品留在原处，计数不变并提示整理"},
+    {"event": "pickup.full", "scenario": "restore", "action": "腾出一格后再次靠近", "result": "提示消失，原物品只入账一次"}
+  ]
+}
+~~~
+
+除 V1 的 `checks` 外，`repeat` 必测 `rapid`，有升级必测 `chain`。采用动作、粒子或镜头时测 `reduced`，声音测 `silent`，触觉测 `no-haptic`。复用在本地实际消费组以本地事件名记录 `reuse` 和所选风险，不重复登记来源事件。本地复用由原组或沿 `dependsOn` 消费该组的下游观察，独立显示层在 `ui` 或 `hud` 组观察。按需用 `app-feedback` 的 `analyze-feedback.mjs` 和 `compare-feedback.mjs` 比较同输入和场景下的响应、漏发、重复、帧时与恢复。
+
+**V4 由用户试玩。** 给出可重复的操作路径和关注点，例如连续拾取、满包拒绝、整理后再拾取时能否一直辨路并看清所得。机器只核对证据与覆盖，手感、节奏、强弱与显示效果由用户判断。返修按事件追溯到所属组和消费者，复验受影响的组合。
 
 ## 实现、验收与返工
+
+V1 登记过控件或点位时，在下述同一份组观察中按[控件与跨页联测](monetization-placements.md)和[实际运行观察](placement-observations.md)补 `controls`、`placementRuns`。V4 用户检查观看或支付条件、读屏、主操作和误触，机器检查不代替人工验收。
 
 **V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path,sha256}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
 

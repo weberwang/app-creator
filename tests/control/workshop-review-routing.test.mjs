@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { approveMonetization } from './stage2-gdd-fixture.mjs';
+import { approveMonetization, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -39,7 +39,7 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
     ['prd-rules', ['核心规则与状态', '申请从待确认进入同意或退回。']],
     ['prd-capabilities', ['功能与依赖', '复用已有变更记录展示受影响的字段。']],
     ['prd-experience', ['体验表达', '待办中优先显示需要负责人处理的记录。']],
-    ['prd-release-scope', ['首版范围与产品决定', '首版支持单负责人处理。']],
+    ['prd-release-scope', ['首版范围与产品决定', '首版支持单负责人处理。\n\n' + scopeFixture('paid-download')]],
     ['prd-acceptance', ['验证证据与验收', '给定一条待确认申请，可直接查看差异并处理。']],
   ]);
   const finalKind = 'prd-release-scope';

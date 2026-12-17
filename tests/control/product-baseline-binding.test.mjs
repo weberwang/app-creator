@@ -11,7 +11,8 @@ import { advanceProjectReviewStage } from '../../skills/app-workflow-control/scr
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
-import { prdSections } from './stage2-gdd-fixture.mjs';
+import { chineseOnly, prdSections, scopeFixture } from './stage2-gdd-fixture.mjs';
+import { getWorkChannels } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { productFinalSections, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
 import { createFixture, put, putJson, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -33,7 +34,7 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   await put(repo, 'journey.drawio', '<mxfile><diagram>流程</diagram></mxfile>');
   await put(repo, 'journey.png', syntheticDesignPng('流程', 6, 6));
   const sections = prdSections.map(([kind, title]) => `## ${title}\n\n方案。${kind === 'prd-user-journey'
-    ? '\n\n[审阅图源文件](journey.drawio)\n[审阅图预览](journey.png)' : ''}`);
+    ? '\n\n[审阅图源文件](journey.drawio)\n[审阅图预览](journey.png)' : kind === PRD_FINAL_REVIEW ? '\n\n' + scopeFixture('hybrid') : ''}`);
   const briefPath = await put(repo, 'requirements.md', [...sections, '## 用户问题与产品价值\n\n产品价值。'].join('\n\n'));
   /** 通过正式卡片完成真实决定。 */
   async function approve(stage, tool, fields) {
@@ -42,8 +43,17 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   }
   const mode = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind: 'monetization', briefText: '本版暂无商业化。' });
   // 用户实际选择与推荐不同，V1 应读取已冻结的选择。
-  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: mode.token, decision: 'APPROVED', selectedId: 'hybrid' });
+  await callStage2ReviewTool(repo, 'submit_stage2_review', {
+    token: mode.token, decision: 'APPROVED', selectedId: 'hybrid', selectionDetails: chineseOnly,
+  });
   for (const kind of [...Object.keys(productFinalSections(PRD_FINAL_REVIEW)), PRD_FINAL_REVIEW]) {
+    // 只变更末组中的实际承诺，已确认的前两组不受影响。
+    if (kind === PRD_FINAL_REVIEW) {
+      const original = [...sections, '## 用户问题与产品价值\n\n产品价值。'].join('\n\n');
+      await put(repo, briefPath, original.replace('新增独立任务结束页后复核', '待定'));
+      await assert.rejects(approve(2, callStage2ReviewTool, { kind, briefPath }), /首版 Web.*插页.*恢复条件/u);
+      await put(repo, briefPath, original);
+    }
     const result = await approve(2, callStage2ReviewTool, { kind, briefPath });
     if (kind === PRD_FINAL_REVIEW) await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
   }
@@ -51,6 +61,7 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   const technical = await approve(3, callStage3ReviewTool, { architecturePath });
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef });
   bindProductProject(repo, draft);
+  assert.equal(getWorkChannels(draft).get('首版 Web').formats.get('interstitial'), 'deferred');
   assert.match(draft.productProjectRef.sha256, /^[a-f0-9]{64}$/);
   assert.doesNotThrow(() => assertProductProjectReady(repo, draft));
   assert.throws(() => assertProductProjectReady(repo, { ...draft, productProjectRef: undefined }), /未绑定/);
@@ -101,5 +112,6 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   const other = { ...draft, projectId: 'independent', productProjectRef: undefined };
   assert.doesNotThrow(() => bindProductProject(repo, other));
   assert.equal(other.productProjectRef, undefined);
+  assert.equal(getWorkChannels(other), undefined);
   await assert.rejects(initializeWork({ repo, args: { id: 'duplicate', stack: 'flutter', type: 'PROJECT', objective: '重复项目' } }), /已有 PROJECT/);
 });

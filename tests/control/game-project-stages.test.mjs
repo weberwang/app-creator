@@ -21,6 +21,7 @@ import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workf
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { bindImplementation, prepareGlobalVisualFixture, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { withModuleRules } from './module-rules-fixture.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -371,7 +372,19 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   for (const state of ['BASELINE', 'PROPOSAL']) passed(call('transition', '--work-item', module, '--to', state));
   const { item } = await createModuleDiagramFixture(repo, 'docs/scene');
   const proposal = loadWork(repo, module);
-  proposal.visual.modulePlanRef = write(repo, 'docs/level.json', { purpose: '首批采矿场景' });
+  // 沿用生产范围的采矿步骤，确保基础工程放行后送审的仍是带有真实反馈决定的原稿。
+  const levelPlan = withModuleRules({
+    schemaVersion: '1.0', workItemId: proposal.workItemId, objectId: proposal.visual.objectId,
+    purpose: '首批采矿场景', dependencies: [],
+    entries: [['function', 'collect', '收取矿石'], ['state', 'ready', '已进场'], ['step', 'dig', '采矿']]
+      .map(([kind, id, description]) => ({ kind, id, description, requirementId: 'collect',
+        acceptance: '确认采矿后背包计数增加', command: 'node --test' })),
+  }, { game: true });
+  const collect = levelPlan.entries[0];
+  collect.trigger = '玩家确认采矿';
+  collect.design.feedback = '矿石入账时更新背包总数，连续收取时合并增量提示';
+  collect.design.feedbackCases = [{ event: 'ore.collected', trigger: '矿石确认入账', targets: ['step:dig'], mode: 'new', checks: ['rapid'] }];
+  proposal.visual.modulePlanRef = write(repo, 'docs/level.json', levelPlan);
   item.artifacts.push(proposal.visual.modulePlanRef, scene.productionScopeRef);
   write(repo, module, proposal);
   const scenePlan = write(repo, 'docs/scene-plan.json', { schemaVersion: '1.0', stage: 'V1', kind: 'module-plan',
@@ -411,6 +424,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.match(completed.next.join(' '), /--production-scope.*--production-batch.*init/);
   const proposed = await reviewScene();
   assert.equal(proposed.decision, 'PENDING');
+  assert.match(proposed.items[0].feedbackPlan.details.join(' '), /矿石确认入账.*连续高频/);
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: proposed.token, decision: 'APPROVED' });
   assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
   write(repo, report.nativeSourceRef.path, '已变化的正式宿主');

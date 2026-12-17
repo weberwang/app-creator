@@ -5,6 +5,7 @@ import { checkLayoutPeers } from './change-groups.mjs';
 export { revisionImpact } from './change-groups.mjs';
 import { assertGameFeedback } from './module-feedback.mjs';
 import { assertUIPlan, assertUIProduction } from './module-ui.mjs';
+import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { levelDataSources } from './level-production.mjs';
@@ -39,6 +40,8 @@ export function modulePlan(repo, work, options) {
     keys.add(key);
   }
   assertUIPlan(plan, false);
+  assertPlacementPlan(work, plan);
+  if (!options?.historical) assertPlacementPeers(repo, work, plan);
   return plan;
 }
 
@@ -147,13 +150,13 @@ export function readProduction(repo, work, { producing = false, historical = fal
   assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
   const plan = modulePlan(repo, work, { historical });
   const data = readJson(repo, productionIdentity(repo, work.productionGroupsRef, 'V2 生产分组'), 'V2 生产分组');
-  const batches = validateProductionData(repo, work, plan, data, { producing });
+  const batches = validateProductionData(repo, work, plan, data, { producing, historical });
   assertVisualTarget(repo, work, plan, data, { historical });
-  return { data, batches };
+  return { data, batches, plan };
 }
 
 /** V2.3 入库与 V2.5 交接执行相同的生产组检查，未冻结底稿不直接用于工程。 */
-export function validateProductionData(repo, work, plan, data, { producing = false } = {}) {
+export function validateProductionData(repo, work, plan, data, { producing = false, historical = false } = {}) {
   if (data?.schemaVersion !== '1.0' || data.workItemId !== work.workItemId
     || !samePlanRef(repo, data.modulePlanRef, work.visual?.modulePlanRef ?? work.modulePlanRef)) {
     throw new WorkflowError('生产组未绑定当前工作项和已确认的 V1 方案');
@@ -161,7 +164,7 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
   const batches = checkGroupCoverage(plan, data);
   assertGroupDomains(work, data);
   validateScopedGroups(repo, work, data);
-  assertGameFeedback(work, plan, data);
+  assertGameFeedback(work, plan, data, { repo, historical });
   assertUIProduction(repo, plan, data, { producing });
   if (producing) {
     assertRevisionGroups(repo, work.moduleRevision, data);
@@ -172,10 +175,10 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
 
 /** 验证机器运行结果，人工决定仅用于正式定稿。 */
 export function verifyModuleRun(repo, work, manifest, options) {
-  const { data } = readProduction(repo, work, options);
+  const { data, plan } = readProduction(repo, work, options);
   // 历史批次允许后继任务更新源码，复核当前候选时仍需遵守本轮修改边界。
   if (!options?.historical) assertRetainedSources(repo, work.moduleRevision);
-  assertNativeModule(repo, work, 'V3', data, manifest);
+  assertNativeModule(repo, work, 'V3', data, manifest, plan);
   if (currentModuleStage(work) === 'V4') {
     assertModuleDecision(repo, work, 'V4', 'runtime-acceptance', work.moduleAcceptanceRef);
   }

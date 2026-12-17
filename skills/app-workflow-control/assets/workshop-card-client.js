@@ -84,21 +84,48 @@
     if (continuation?.requestId === target.requestId) await poll();
   }
 
-  window.addEventListener?.('message', reconcileLateDelivery);
   window.addEventListener?.('pagehide', () => {
     for (const id of lateDeliveries.keys()) forgetDelivery(id);
   });
 
   // 沙箱外层无法读取表单。只发送操作标记，文字、附件和拖动数据始终留在当前卡片。
   let editing = false;
-  /** 首次交互后锁定当前稿件，直到用户把本轮审阅成功交给宿主。 */
+  let inspecting = false;
+
+  /** 只接受父工坊的查看状态，仍允许选择和复制原文，以及在审阅的分页间切换。 */
+  window.addEventListener?.('message', (event) => {
+    if (event.source !== window.parent || event.data?.jsonrpc !== '2.0'
+      || event.data.method !== 'ui/notifications/workshop-inspection') return;
+    inspecting = !event.data.params?.ended;
+  });
+  window.addEventListener?.('message', reconcileLateDelivery);
+
+  /** 查看原稿时保护附件、输入和拖动数据，提交权限同时由父窗口独立拦截。 */
+  function protectInspection(event) {
+    if (!inspecting) return;
+    const target = event.target;
+    if (event.type === 'click' || event.type === 'pointerdown') {
+      if (!target?.closest?.('button, input, select, canvas, #preview, .workshop-card-attachment')
+        || target.closest('[role="tab"], input[type="text"], input:not([type])')) return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  for (const event of ['beforeinput', 'drop', 'dragstart', 'click', 'pointerdown', 'submit']) {
+    document.addEventListener?.(event, protectInspection, true);
+  }
+
+  /** 实际输入才保护当前稿件。单击、聚焦、切换标签或取消选择文件都不产生草稿。 */
   function markEditing() {
-    if (!parentDelivery || editing) return;
+    if (!parentDelivery || editing || inspecting) return;
     editing = true;
     window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-editing' }, '*');
   }
-  for (const event of ['input', 'change', 'pointerdown', 'keydown', 'paste', 'drop']) {
-    document.addEventListener?.(event, markEditing, true);
+  for (const event of ['input', 'change']) {
+    document.addEventListener?.(event, (event) => {
+      // 文件选择与粘贴统一在附件校验成功后登记，避免将超限或空选择算作编辑。
+      if (event?.target?.type !== 'file') markEditing();
+    }, true);
   }
 
   /** 从表单自身的可访问名称建立附件归属，动态重建时沿用相同字段身份。 */
@@ -200,7 +227,7 @@
     }
     /** 选择和粘贴使用同一份草稿与整卡限额。发送期间保持已提交的附件集合稳定。 */
     function addFiles(selected) {
-      if (!selected.length || field.disabled || field.readOnly || field.hidden || sending) return false;
+      if (!selected.length || field.disabled || field.readOnly || field.hidden || sending || inspecting) return false;
       const existing = entries().flatMap((item) => item.files);
       const total = existing.reduce((size, file) => size + file.size, 0)
         + selected.reduce((size, file) => size + file.size, 0);
@@ -208,6 +235,7 @@
       else if (existing.length + selected.length > 20) status.textContent = '附件最多支持 20 个文件。';
       else {
         currentEntry().files.push(...selected);
+        markEditing();
         status.textContent = '';
         renderAttachments();
         changed();
@@ -544,7 +572,7 @@
   }
 
   window.workshopCardClient = {
-    request, open, deliver, reviewHandoffText,
+    request, open, deliver, reviewHandoffText, markEditing,
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
     hasAttachments: () => entries().length > 0,
     /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */

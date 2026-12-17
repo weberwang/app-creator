@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { inspectEntityReview, recordEntityDecision, finalizeEntityReview } from './module-entity-review-store.mjs';
@@ -107,7 +107,7 @@ function entityChanges(state, operation, input) {
 }
 
 /** 整卡、单实体链接和原生表单共享同一份完整清单；未绑定工作项时只写插件数据区。 */
-export async function recordEntityHistory(repo, target, state, operation, input = {}) {
+export async function recordEntityHistory(repo, target, state, operation, input = {}, decisionRef) {
   const { workItemId, objectId, reviewScope, entities, checkedFlows, noDataReason, finalizedAt } = state;
   const global = reviewScope === 'global';
   const workItemPath = entityWorkItemPath({ repo, target, workItemId, objectId }) ?? '@project';
@@ -119,7 +119,7 @@ export async function recordEntityHistory(repo, target, state, operation, input 
   const decision = finalizedAt ? 'APPROVED' : state.pendingRequests.length ? 'REJECTED'
     : !entities.length && !state.hasReview ? 'NOT_REQUIRED' : 'PENDING';
   return recordWorkshopHistory(repo, {
-    workItemPath, batchId, version, decision, viewOnly: !operation,
+    workItemPath, batchId, version, decision, viewOnly: !operation, decisionSource: reviewDecisionSource(decisionRef),
     stageId: global ? 'foundation-engineering' : 'scene-production', visualStage: global ? undefined : 'V1',
     kind: global ? 'foundation-data' : 'entity-review', title: global ? '全局数据实体审阅' : '数据实体审阅',
     snapshot: { scopeName: global ? '阶段 4 全局数据' : objectId, entities, checkedFlows, noDataReason },
@@ -179,12 +179,12 @@ async function submitPanel(binding, args, signal) {
   if (current.planSha256 !== args.planSha256) {
     throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
   }
-  const decisionRef = `codex-panel:${randomUUID()}`;
+  const { userMessageRef: decisionRef } = newReviewDecisionIdentity();
   if (args.action === ACTION.finalize) {
     if (binding.key && current.entity?.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
     if (!current.canFinalize) throw new Error('仍有待确认的实体或待回写请求');
     const sealed = await finalizeEntityReview(repo, target, { planSha256: args.planSha256, decisionRef, confirmAll: true }, { signal });
-    await recordEntityHistory(repo, target, sealed, ACTION.finalize);
+    await recordEntityHistory(repo, target, sealed, ACTION.finalize, {}, decisionRef);
     return panelState(sealed, binding);
   }
   // 模块令牌按请求中的实体操作，单实体令牌始终限制在原绑定范围。
@@ -193,7 +193,7 @@ async function submitPanel(binding, args, signal) {
   if (!entity || entity.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
   const input = panelDecision(args, entity);
   const updated = await recordEntityDecision(repo, target, input, decisionRef, { signal });
-  await recordEntityHistory(repo, target, updated.state, updated.operation, input);
+  await recordEntityHistory(repo, target, updated.state, updated.operation, input, decisionRef);
   return panelState(updated.state, binding);
 }
 

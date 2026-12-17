@@ -13,7 +13,7 @@ import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scr
 import { planProjectReviewReset, planStyleReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-project-reset.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
-import { approveGdd, approveMonetization, gddText, miningPlan, prdSections, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, chineseOnly, gddText, miningPlan, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 
 /** 只在临时项目中使用实际送审、决定和阶段推进接口，令牌不会写入用户目录。 */
@@ -70,8 +70,8 @@ test('项目完成后仅重置所选 PRD 分组、定稿和技术方案，保留
   const { repo, workPath, rows, approve, reset, advance } = await fixture(t);
   const concept = await approve(1, { conceptText: '处理待办' });
   await advance(concept, await projectGrillingFixture(repo, workPath, concept));
-  const mode = await approve(2, { kind: 'monetization', briefText: '免费' }, { selectedId: 'none' });
-  const briefPath = await put(repo, 'docs/product.md', [...prdSections.map(([, title]) => '## ' + title + '\n具体设计'),
+  const mode = await approve(2, { kind: 'monetization', briefText: '免费' }, { selectedId: 'none', selectionDetails: chineseOnly });
+  const briefPath = await put(repo, 'docs/product.md', [...prdSections.map(([kind, title]) => '## ' + title + '\n' + (kind === 'prd-release-scope' ? scopeFixture() : '具体设计')),
     '## 用户问题与产品价值\n处理待办'].join('\n\n'));
   const section = { kind: 'prd-positioning', briefPath };
   const final = { kind: 'prd-release-scope', briefPath };
@@ -150,13 +150,13 @@ test('重置关键决定继续沿用立项构想，重新确认前不可复用�
   const grilling = await projectGrillingFixture(repo, workPath, concept);
   await advance(concept, grilling);
   const mode = { kind: 'monetization', briefText: '一次付费' };
-  await approve(2, mode, { selectedId: 'paid-download' });
+  await approve(2, mode, { selectedId: 'paid-download', selectionDetails: chineseOnly });
   await reset('critical-decisions', ['critical-decisions', 'monetization']);
   assert.deepEqual(rows()[0].reviewRef, concept.decisionRef);
   await assert.rejects(advance(concept, grilling), /关键决定/);
   await approve(1, critical);
   await advance(concept, grilling);
-  await approve(2, mode, { selectedId: 'none' });
+  await approve(2, mode, { selectedId: 'none', selectionDetails: chineseOnly });
   await reset(undefined, [undefined, 'critical-decisions', 'monetization']);
   await assert.rejects(advance(concept, grilling), /当前轮次/);
   assert.equal(rows().find((row) => row.kind === 'critical-decisions').pendingSource, undefined);
@@ -164,6 +164,23 @@ test('重置关键决定继续沿用立项构想，重新确认前不可复用�
   const replaced = await approve(1, { conceptText: '活动清单' });
   await approve(1, critical);
   await advance(replaced, await projectGrillingFixture(repo, workPath, replaced));
+});
+
+test('无界面服务重置盈利选择后仍无需确认显示语言', async (t) => {
+  const { repo, workPath, scope, approve, reset, advance } = await fixture(t, 'nodejs');
+  const concept = await approve(1, { conceptText: '处理同步请求' });
+  await advance(concept, await projectGrillingFixture(repo, workPath, concept));
+  const mode = { kind: 'monetization', briefText: '无收费服务' };
+  const card = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, ...mode });
+  assert.equal(card.languageOptions, undefined);
+  assert.equal(card.languageDefaults, undefined);
+  await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', {
+    token: card.token, decision: 'APPROVED', selectedId: 'none', selectionDetails: chineseOnly,
+  }), /语言/);
+  await approve(2, mode, { selectedId: 'none' });
+  await reset('monetization', ['monetization']);
+  const renewed = await approve(2, mode, { selectedId: 'none' });
+  assert.equal(renewed.approval.selectionDetails, undefined);
 });
 
 test('同阶段重置拒绝的盈利选择仅切换活动表轮次，仍支持内联稿重开', async (t) => {
@@ -179,7 +196,9 @@ test('同阶段重置拒绝的盈利选择仅切换活动表轮次，仍支持�
   const next = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind: mode.kind, reopenGeneration: pending.pendingSource.generation });
   assert.equal(next.reviewText, mode.briefText);
   assert.notEqual(next.token, rejected.token);
-  await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: rejected.token, decision: 'APPROVED', selectedId: 'none' }), /轮次已变化/);
+  await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', {
+    token: rejected.token, decision: 'APPROVED', selectedId: 'none', selectionDetails: chineseOnly,
+  }), /轮次已变化/);
 });
 
 test('重置已通过的盈利模式会撤销所有引用它的分组和定稿，待审旧卡也不能再提交', async (t) => {
@@ -187,9 +206,11 @@ test('重置已通过的盈利模式会撤销所有引用它的分组和定稿�
   const concept = await approve(1, { conceptText: '拍照记录' });
   await advance(concept, await projectGrillingFixture(repo, workPath, concept));
   const mode = { kind: 'monetization', briefText: '一次付费' };
-  await approve(2, mode, { selectedId: 'paid-download' });
-  const briefPath = await put(repo, 'docs/prd.md', [...prdSections.map(([, title]) => '## ' + title + '\n具体方案'),
-    '## 用户问题与产品价值\n便捷记录'].join('\n\n'));
+  await approve(2, mode, { selectedId: 'paid-download', selectionDetails: chineseOnly });
+  /** 只换范围章，保留本轮已确认的定位和流程原文。 */
+  const product = selected => [...prdSections.map(([kind, title]) => '## ' + title + '\n' + (kind === 'prd-release-scope' ? scopeFixture(selected) : '具体方案')),
+    '## 用户问题与产品价值\n便捷记录'].join('\n\n');
+  const briefPath = await put(repo, 'docs/prd.md', product('paid-download'));
   const positioning = { kind: 'prd-positioning', briefPath };
   const journey = { kind: 'prd-user-journey', briefPath };
   const final = { kind: 'prd-release-scope', briefPath };
@@ -200,9 +221,13 @@ test('重置已通过的盈利模式会撤销所有引用它的分组和定稿�
   const work = await reset('monetization', ['monetization', positioning.kind, journey.kind, final.kind]);
   assert.deepEqual(work, initial);
   await assert.rejects(approve(2, positioning), /盈利模式/);
-  await approve(2, mode, { selectedId: 'none' });
+  await approve(2, mode, { selectedId: 'none', selectionDetails: chineseOnly });
   await approve(2, positioning);
   await approve(2, journey);
+  // 新选择不会自动改写旧文档。仍承诺付费下载的末组须先退回，更新范围后再确认。
+  await assert.rejects(approve(2, final), /付费下载.*本版暂无商业化/);
+  await put(repo, briefPath, product('none'));
+  // 范围与当前选择一致后再使用旧令牌，确保被拒的原因确实是旧轮次。
   await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: old.token, decision: 'APPROVED' }), /已变化/);
   await advance(await approve(2, final));
 });

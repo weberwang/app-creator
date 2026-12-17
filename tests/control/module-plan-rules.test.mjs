@@ -72,10 +72,20 @@ function fixture(t) {
   return { work, plan, entry, freeze, read };
 }
 
+/** 为同一流程的正常操作和恢复各自绑定真实的步骤结果。 */
+function gameFixture(t, stack) {
+  const f = fixture(t);
+  Object.assign(f.work, { stack, workItemType: 'SCENE' });
+  for (const row of f.plan.entries.filter(entry => entry.kind === 'function')) {
+    row.design.feedbackCases = [{ event: row.id, trigger: row.trigger, mode: 'new',
+      targets: ['step:play'], checks: row.id === 'recovery' ? ['restore'] : [] }];
+  }
+  return f;
+}
+
 // 图上可达并不能证明玩家在正常流程中会遇到该状态。
 test('游戏 V1 冻结时拦截工程故障分支，工程验收仍可注入同一故障', (t) => {
-  const f = fixture(t);
-  Object.assign(f.work, { stack: 'unity', workItemType: 'SCENE' });
+  const f = gameFixture(t, 'unity');
   const state = f.plan.entries.find(({ id }) => id === 'active');
   const edge = f.plan.entries.find(({ id }) => id === 'start');
   state.description = '正在读取档案';
@@ -92,8 +102,7 @@ test('游戏 V1 冻结时拦截工程故障分支，工程验收仍可注入同�
 
 // 引用的原文必须属于当前需求，不能拿技术方案或其他故障的重试要求放行。
 test('游戏恢复交互按冻结的产品原文放行，伪造、错配或过期内容不能放行', (t) => {
-  const f = fixture(t);
-  Object.assign(f.work, { stack: 'phaser', workItemType: 'SCENE' });
+  const f = gameFixture(t, 'phaser');
   const state = f.plan.entries.find(({ id }) => id === 'active');
   const quote = '存档损坏时，玩家可选择备份恢复进度。';
   const automatic = '存档损坏由系统自动重试。';
@@ -140,20 +149,18 @@ test('V1 缺少任一数据实体的确认或尚有修改和新增时不能冻�
 });
 
 test('可执行的机制、状态、流程和组合规则使用同一合同，单机制无需组合', (t) => {
-  const f = fixture(t);
-  for (const stack of ['flutter', 'unity', 'phaser']) {
-    f.work.stack = stack;
+  for (const f of [fixture(t), gameFixture(t, 'unity'), gameFixture(t, 'phaser')]) {
+    assert.deepEqual(f.read(), f.plan);
+    f.plan.entries = f.plan.entries.filter((entry) => entry.id !== 'recovery');
+    f.plan.rules.flows[0].functionIds = ['action'];
+    f.plan.rules.flows[0].combinationIds = [];
+    f.plan.rules.combinations = [];
     assert.deepEqual(f.read(), f.plan);
   }
-  f.plan.entries = f.plan.entries.filter((entry) => entry.id !== 'recovery');
-  f.plan.rules.flows[0].functionIds = ['action'];
-  f.plan.rules.flows[0].combinationIds = [];
-  f.plan.rules.combinations = [];
-  assert.deepEqual(f.read(), f.plan);
 });
 
 test('V1 从已交付的冲刺示例读取设计，检查依据、真实影响与数值起点', (t) => {
-  const f = fixture(t);
+  const f = gameFixture(t, 'unity');
   const file = new URL('../../skills/app-domain-toolkit/references/module-design/examples/combat-scene.md', import.meta.url);
   const design = JSON.parse(readFileSync(file, 'utf8').split('```json')[1].split('```')[0]);
   const action = f.plan.entries[0];

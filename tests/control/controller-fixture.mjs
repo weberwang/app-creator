@@ -204,7 +204,7 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
     ...(target.workItemType === 'DISPLAY_LAYER' ? { hostId: target.visual.hostId } : {}),
     dependencies: [], entries: [['function', 'open'], ['state', 'ready'], ['step', 'enter']].map(([kind, id]) => ({
       kind, id, description: `测试 ${kind} ${id}`, acceptance: '满足约定结果', requirementId: 'fixture-requirement-1', command: 'node --version',
-    })) });
+    })) }, { game: GAME_STACKS.includes(target.stack) });
   await putJson(repo, planPath, plan);
   target.visual.modulePlanRef = await frozenReview(repo, planPath);
   target.foundationVisualRef = await frozenReview(repo, foundationRefPath);
@@ -281,7 +281,10 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
         ...(index === 0 && group.assembly === 'dynamic-container' && { itemCounts: [0, 2] }),
         ...(index === 0 && group.inputTargets && { inputTargets: group.inputTargets }),
         ...(group.art?.length && { art: group.art }),
-        ...(index === 0 && group.feedbackEvents && { feedbackEvents: group.feedbackEvents.map(row => row.event) }) })));
+        ...(index === 0 && group.feedbackEvents && {
+          action: '确认进入当前关卡或界面', result: '立即显示当前内容，高亮按时消退，状态标记继续可见',
+          feedbackEvents: group.feedbackEvents.map(row => row.event),
+        }) })));
     const path = await putJson(repo, work.evidenceRoot + '/runtime.json', {
       workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef, observations,
       ...await fixtureRestoration(repo, work, data.visualTarget, items),

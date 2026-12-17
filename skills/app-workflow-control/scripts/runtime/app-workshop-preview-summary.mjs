@@ -3,6 +3,8 @@ import { assertUIPlan, summarizeUIPlan } from './module-ui.mjs';
 import { getLevelPlan } from './level-production.mjs';
 import { readRevisionImpact } from './change-assessment.mjs';
 import { readReferenced } from './stage5-review-records.mjs';
+import { GAME_STACKS } from './constants.mjs';
+import { feedbackSummary } from './app-workshop-feedback.mjs';
 
 /** 摘要只投影可供人工复核的字段，限制长文本和清单，避免把运行记录重新铺满预览。 */
 const MAX_TEXT = 240;
@@ -30,20 +32,34 @@ export function workshopLevelPlan(repo, work) {
   }
 }
 
-/** V1 与 V4 共用同一份已登记方案。先核对来源，再投影为人可读的简短提示。 */
-export function workshopUIPlan(repo, work) {
+/** 界面、操作预期与生产事件共用已登记的 V1 来源，不能跨对象或宿主拼接预期。 */
+function workshopModulePlan(repo, work, source) {
   const ref = work.visual?.modulePlanRef;
-  if (!ref) return null;
+  if (!ref?.sha256) return null;
   try {
     const key = fileIdentityKey(repo, ref.path);
     if (work.invalidatedRefs?.some(row => row?.path && fileIdentityKey(repo, row.path) === key)) return null;
-    const plan = JSON.parse(readReferenced(repo, ref, '模块方案', MAX_VISUAL_MANIFEST).bytes);
-    if (plan.schemaVersion !== '1.0' || plan.workItemId !== work.workItemId || plan.objectId !== work.visual.objectId
+    const plan = source === undefined ? JSON.parse(readReferenced(repo, ref, '模块方案', MAX_VISUAL_MANIFEST).bytes) : source;
+    if (plan?.schemaVersion !== '1.0' || plan.workItemId !== work.workItemId || plan.objectId !== work.visual.objectId
+        || (plan.projectId !== undefined && plan.projectId !== work.projectId)
+        || (plan.stack !== undefined && plan.stack !== work.stack)
         || (work.workItemType === 'DISPLAY_LAYER' && plan.hostId !== work.visual.hostId)) return null;
+    return plan;
+  } catch {
+    // 源文件失效或过大时仍可查看其他预览，阶段放行单独校验完整方案。
+    return null;
+  }
+}
+
+/** V1 与 V4 共用同一份已登记方案。先核对来源，再投影为人可读的简短提示。 */
+export function workshopUIPlan(repo, work) {
+  const plan = workshopModulePlan(repo, work);
+  if (!plan) return null;
+  try {
     assertUIPlan(plan);
     return summarizeUIPlan(plan);
   } catch {
-    // 源文件失效或过大时仍可查看其他预览，阶段放行单独校验完整方案。
+    // 界面信息缺失只影响本项摘要，不影响其他业务投影。
     return null;
   }
 }
@@ -111,26 +127,37 @@ export function workshopRevisionImpact(repo, work) {
   }
 }
 
-/** 跨生产组按登记顺序摘录事件，分栏截断以免长手感说明挤掉表现和降级方案。 */
-export function workshopFeedbackPlan(work, manifest) {
-  if (manifest?.schemaVersion !== '1.0' || manifest.workItemId !== work.workItemId || !Array.isArray(manifest.groups)) return null;
-  const items = [];
-  let count = 0;
-  for (const group of manifest.groups) {
-    if (!Array.isArray(group?.feedbackEvents)) continue;
-    for (const row of group.feedbackEvents) {
-      const event = brief(row?.event, 24);
-      const feel = brief(row?.gameFeel, 60);
-      const juice = brief(row?.juice, 60);
-      const fallback = brief(row?.fallback, 48);
-      if (!event || !feel || !juice || !fallback) continue;
-      count += 1;
-      if (items.length < 3) items.push(`${event}｜操作手感 · ${feel}｜表现反馈 · ${juice}｜降级 · ${fallback}`);
+/** 只从当前工作项的冻结材料投影。阶段详情和 V4 可传入刚核验的内容，读取失败时不另找替代来源。 */
+export function workshopFeedbackPlan(repo, work, stage, source) {
+  if (!GAME_STACKS.includes(work.stack) || work.visual?.designIntent === 'proposal') return null;
+  try {
+    if (stage === 'V1') {
+      const plan = workshopModulePlan(repo, work, source);
+      return plan && feedbackSummary(stage, plan);
     }
+    const ref = work.productionGroupsRef;
+    if (!ref?.sha256) return null;
+    const key = fileIdentityKey(repo, ref.path);
+    if (work.invalidatedRefs?.some(row => row?.path && fileIdentityKey(repo, row.path) === key)) return null;
+    const data = source === undefined ? readReferenced(repo, ref, '反馈方案', MAX_VISUAL_MANIFEST).bytes : source;
+    const manifest = Buffer.isBuffer(data) ? JSON.parse(data) : data;
+    if (manifest?.schemaVersion !== '1.0' || manifest.workItemId !== work.workItemId
+      || (manifest.projectId !== undefined && manifest.projectId !== work.projectId)
+      || (manifest.stack !== undefined && manifest.stack !== work.stack)
+      || (manifest.objectId !== undefined && manifest.objectId !== work.visual?.objectId)) return null;
+    let plan;
+    if (manifest.modulePlanRef) {
+      const current = work.visual?.modulePlanRef ?? work.modulePlanRef;
+      if (!current?.sha256 || manifest.modulePlanRef.sha256 !== current.sha256
+        || fileIdentityKey(repo, manifest.modulePlanRef.path) !== fileIdentityKey(repo, current.path)) return null;
+      // 复用事件没有本层生产行，V2 同样需要当前方案说明复用的触发条件与依据。
+      plan = workshopModulePlan(repo, work);
+    }
+    return feedbackSummary(stage, manifest, plan);
+  } catch {
+    // 可选说明损坏不阻断审阅，原清单和必需输入仍由各阶段各自验签。
+    return null;
   }
-  if (!count) return null;
-  const text = `生产方案涵盖 ${count} 个事件` + (count > items.length ? `，展示前 ${items.length} 个` : '');
-  return { title: '操作手感与反馈', text, items };
 }
 
 /** 从同类项目中挑选少量有名称的条目，保留提交时的顺序。 */

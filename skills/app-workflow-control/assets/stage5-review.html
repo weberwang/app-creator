@@ -89,6 +89,7 @@
           </label>
         </div>
         <p id="selection-summary" class="meta" hidden></p>
+        <section id="item-feedback-plan" hidden></section>
         <div id="item-visual" class="workshop-review-evidence" hidden></div>
         <p id="image-status" class="meta" role="status"></p>
         <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
@@ -140,6 +141,7 @@
       title: document.getElementById('title'), stage: document.getElementById('stage'),
       itemNav: document.getElementById('item-nav'), itemTitle: document.getElementById('item-title'),
       itemVisual: document.getElementById('item-visual'),
+      feedbackPlan: document.getElementById('item-feedback-plan'),
       description: document.getElementById('item-description'), imageStatus: document.getElementById('image-status'),
       imageFrame: document.getElementById('image-frame'), image: document.getElementById('image'),
       imageActions: document.getElementById('image-actions'), imageSize: document.getElementById('image-size'),
@@ -424,6 +426,8 @@
       elements.itemTitle.textContent = item.title;
       elements.itemTitle.hidden = snapshot.items.length === 1 && snapshot.title === item.title;
       renderLoadingIdeas(item);
+      // V4 的三个试玩样例已经随原卡说明展示，单独展开区只补充步骤和全部事件。
+      window.workshopReviewVisual?.feedback?.(elements.feedbackPlan, item.feedbackPlan, snapshot.stage !== 'V4');
       elements.designOverview.hidden = item.id !== 'module-design-diagram' || !elements.designOverview.children.length;
       renderWorkshopReviewMarkdown(elements.description, item.descriptionHtml, item.description || '');
       elements.description.hidden = !item.description && !item.descriptionHtml;

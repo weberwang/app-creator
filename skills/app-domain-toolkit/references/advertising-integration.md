@@ -1,5 +1,7 @@
 # 广告接入的通用交接
 
+产品侧先读[版本与渠道清单](monetization.md#product-scope)和[业务层调度](../../app-workflow-control/references/monetization-placements.md)。调用方一次只派发一个全屏展示，发起激励后本任务不再接插页。下文的独立加载与展示约定限定在 MAX 适配层，专属保护期只用于该路线。
+
 本文仅规定 MAX 路线；Android/iOS 顶层聚合允许 AdMob 与 MAX 二选一。AdMob 读取[移动 SDK 接入](mobile-sdk-integration.md)与[AdMob 聚合约定](reference-ad-admob-contract.md)，不套用以下 MAX 专属配置。
 以下原生流程用于实际采用 MAX 的受支持目标；Web／小游戏 no-op 只表示 MAX 适配器不在这些宿主工作。CrazyGames、微信和抖音的广告按[渠道平台规范](../../app-release/references/channel-platform-integration.md#隐私与商业能力)接入各自适用 API，不运行本节 MAX 初始化／预加载／刷新合同，不把平台广告错误映射成 MAX 成功。
 

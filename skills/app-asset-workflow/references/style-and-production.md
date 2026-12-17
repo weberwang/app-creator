@@ -96,6 +96,8 @@ style recipe 至少约定：
 
 <a id="icon-copy-check"></a>
 
+简报有 `controlSpecs` 时，按[控件交接示例](../../app-workflow-control/references/monetization-placements.md)带入当前状态的规格，逐个核对 `sections` 的点位、权益类型、可见文字归属、实际绘字指令和读屏名。已显示基数的双倍收益只给该按钮分配 `x2`。完整观看条件写在读屏名，画面保留广告标识。交稿时每个独立差异状态单独核对，不能借用另一处的正确标签。
+
 **图标控件出稿检查。** 带图标控件的界面稿必须使用上文的 `generationInputs`，其他稿件按需使用。发送前运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，有问题先改清单和描述再出稿。用 `invoke-codex-imagegen.ps1` 发送此类稿件时传 `-GenerationTaskPath <同一任务 JSON>`。游戏与应用生成记录保留这份输入。原生界面直接核对正式组件的可见标签和读屏属性。
 
 每个图标控件单独占一条 `sections`。用 `iconMeaning` 写图标本身传达的含义，用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如清单为 `["+20","x3","下一关"]` 时，奖励按钮一项写成
@@ -132,7 +134,7 @@ style recipe 至少约定：
 
 已规划的激励广告入口用可辨认的广告图标紧邻奖励增量、倍率或实际动作。普通播放键可能表示回放，先改用有明确广告特征的图标并调整分组。观看条件已清楚时，禁止把观看动作重复写入按钮、图注或文案清单。确需补字按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)逐项说明依据。完整的读屏名称单独交接，不送入绘字清单。
 
-例如结算稿的金币图标旁显示已到账金额，可选奖励按钮内并排放置激励广告图标和总奖励倍率，主按钮显示下一步动作。该画面的可见文字清单仅含 `["+20", "x3", "下一关"]`。
+游戏按[激励广告的表现示例](../../app-ui-layout/references/task-details.md#rewarded-presentation)选择视觉重点。结算稿把可选倍率紧贴已到账的本局奖励，复活稿突出实际能回到的节点。只画当前状态，按下与到账反馈另行交接。例如金币图标旁显示已到账金额，可选奖励按钮内并排放置激励广告图标和总奖励倍率，主按钮显示下一步动作。该画面的可见文字清单仅含 `["+20", "x3", "下一关"]`。
 
 ### 选稿后的正式生图
 

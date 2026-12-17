@@ -1,0 +1,132 @@
+# 盈利点位与控件交接
+
+先读[版本、渠道与形式清单](../../app-domain-toolkit/references/monetization.md#product-scope)。每个版本和渠道独立决定启用范围。已有项目只复核受影响的入口、共享权益、互斥路径和实际消费者。未选定模式时保留未决范围。没有适用机会的页面沿用正常路径，无需添加点位。
+
+在工坊源码或插件根目录执行 `node --test skills/app-workflow-control/scripts/monetization.test.mjs` 可离线核对模板、控件和结算反例。业务项目仍须验证自身的回调和运行结果。
+
+## V1 模块方案
+
+沿用 `module-plan` 及其审阅卡。按原需求编号选定实际入口，把此表中适用的内容写到当前功能、状态和用例。只有本版启用的点位列入方案顶层 `placements`，同一入口在接口、控件、设计稿和测试中使用同一标识。具体奖励、价格或免费范围变动时先核对产品承诺，超出已确认范围先复审受影响的产品决定。
+
+| 核对项 | 写入已有方案的位置 |
+| --- | --- |
+| 来源和位置 | 点位 `id` 在本版唯一，`channel` 沿用范围表的「版本与渠道」原文。所属页面取方案的 `objectId`。入口 `stateId` 与 `functionId` 同属 `rules.flows` 的可达流程，沿功能条目的 `requirementId` 追到需求 |
+| 出现与触发 | `visibleWhen` 决定可见时机，`eligibility` 说明资格。功能条目的 `trigger` 写主动点击、自然切换或服务调用，`resolution` 写何时生效和处理结果 |
+| 用户所得 | 有权益时填 `benefit`，含共享标识 `id`、类型 `type`、操作 `operation`、适用的数值 `value` 和单位 `unit`、有效期 `duration`、发放方 `owner` 与业务去重依据 `dedupeKey`。无奖励广告写结束去向 `destination` |
+| 频控与互斥 | 广告的 `frequency` 写计数事件 `event`、范围 `scope` 和重置条件 `reset`。按需填上限 `limit`、触发阈值 `threshold`、冷却毫秒 `cooldownMs` 和正冷却起点 `cooldownFrom`。无数值限制写 `reason`。用 `conflicts` 写并发、抢占与抑制 |
+| 用户可见内容 | 方案顶层 `controls` 逐状态关联同名 `element`。激励和购买都要有可操作入口。功能的 `design.feedback` 交代等待、成功、拒绝和异常反馈 |
+| 失败与离开 | `fallback` 写免费默认操作、取消、超时、离页、重入和迟到回调处理，说明哪些原结果始终可取 |
+| 验收 | 功能的 `acceptance` 与 `command` 验证正常结果。用 `exceptionCase` 写至少一种适用异常和可观测结果。正常、异常和重复操作由同一验收入口验证 |
+
+`delivery` 选 `simulated` 或 `live`。广告必须符合已确认的渠道和处理状态。暂缓、不适用、未评估均不能启用。内购或订阅使用 `purchase`，付费下载使用 `paid-download`。无项目基线的独立增量启用点位时，在方案顶层 `monetization` 填已确定的 `mode`（`ads`、`iap`、`paid-download` 或 `hybrid`）与具体需求依据 `basis`。已绑定项目以正式决定为准。无界面服务记录调用、资格、结果、恢复和用例，不需要显示状态、控件、广告区域或展示频控。
+
+### 按形式补充
+
+- `rewarded` 为主动换取的权益。最终倍率用 `multiply`，固定增量用 `add`，两者填数值与单位。解锁或访问资格用 `unlock` 或 `access`，不虚构数量。成功和重试共用结算标识，请求号只用于追踪。游戏按[收益感、挽回感与操作吸引力](../../app-ui-layout/references/task-details.md#rewarded-presentation)在 `design.feedback` 写出点击前可见的收益或保留进度，以及确认后变化的位置。
+- `interstitial` 无奖励，另写下一任务可达条件 `reachableWhen`。`banner` 无奖励，在 `banner` 中写挂载 `mount`、收起 `collapse`、卸载 `unmount`、尺寸变化 `resize`。其他无奖励形式的 `format` 沿用产品表原名。
+- `purchase` 写实际权益和 `product` 的商品标识 `id`、类型 `kind`（`consumable`、`permanent`、`subscription`）、价格来源 `priceSource`、当前渠道展示价 `price` 与恢复方式 `restore`。订阅另写周期 `period`。可见原文须包含售价和适用周期，读屏也要说明计费条件。处理中的订单禁止重复提交，永久权益已拥有时不再次售卖。
+- `paid-download` 写已购覆盖的权益，以及 `product.id`、`eligibilitySource` 和 `restore`。区分未购买与暂时无法核验，应用内无需第二份售价或支付按钮。
+- 去广告用 `removesAds` 列明移除的形式，例如 `["interstitial","banner"]`。承诺全部移除时用 `"all"`，自愿激励一并撤下，`alternative` 说明如何取得替代权益。购买或恢复后同步所有页面，拦截新请求并清除已挂载和迟到内容。
+
+### 共用服务与切换
+
+先核对既有权益、支付和关键操作。资格不明时跳过广告，保留原任务。业务层一次只派发一个全屏展示，用户发起激励后本任务不再自动接插页，拒绝激励也遵守此约定。全屏前先收起横幅。同一结果页在横幅和插页中预选一种，停留期间不突然换投。底层适配器照各自合同独立加载，平台专属的保护期不能当作所有项目的默认值。
+
+展示次数按实际展示计，奖励按有效入账计，失败重试另设限制。按任务时长和重复频率试验参数，注明依据。共享同一权益的入口复用发放身份、规则与上限，重进页面和更换请求号都不能重置。有效确认后保存失败只重试保存，不再要求观看。离页后仍有效的结果归原任务，已取消或过期的请求不能改写当前页面。
+
+### 可复制的方案片段
+
+以下只示范已显示基础数额时的可选倍率。并入本轮 V1 的原方案，保留已有条目、流程、数据与验收。示例假设已有 `settle` 功能、`result` 状态和 `extra` 要素。示例数字均随项目更换。
+
+本例 `settle` 的 `design.feedback` 可写「先显示本局已到账的 100 金币，紧邻的翻倍入口用描边金币预示增量。按下时底板下沉，等待时停用。确认补发后金币汇入奖励卡，原位显示总计 200。放弃时保留 100，可直接进入下一关。」
+
+~~~json
+{
+  "placements": [{
+    "id": "result.extra", "channel": "首版 Web", "format": "rewarded", "delivery": "simulated",
+    "functionId": "settle", "stateId": "result", "visibleWhen": "基础金币已到账并显示，尚未领取本局额外收益",
+    "eligibility": "当前结算有效且额外奖励未入账，没有挂起请求",
+    "benefit": {"id": "round.bonus", "type": "金币", "operation": "multiply", "value": 2, "unit": "枚", "duration": "本次结算", "owner": "奖励账本", "dedupeKey": "用户与对局结算号"},
+    "frequency": {"event": "有效入账", "scope": "用户本局", "limit": 1, "reset": "新对局"},
+    "conflicts": "请求期间锁定按钮，发起后本局不接插页",
+    "fallback": "取消、超时或无填充保留已到账的基础金币，仍可进入下一关。重入查询原账本，旧回调不改变新对局",
+    "exceptionCase": "同一结算重复确认，额外金币只补发一次。取消时基础金币不变"
+  }],
+  "controls": [{
+    "id": "extra", "stateId": "result", "placementId": "result.extra", "baseVisible": true,
+    "iconMeaning": "激励广告", "accessibleName": "观看激励广告，领取{multiplier}金币"
+  }]
+}
+~~~
+
+## V2 控件文案与设计交稿
+
+先定用户所得、条件和操作结果，分别编写可见内容与完整读屏名。控件的 `id` 在同一状态唯一。通过 `placementId` 引用点位后，条件和权益从点位派生，不在控件上重新定义。无商业点位的控件用 `condition` 区分 `ordinary`、`free` 或 `resource`，数值型免费权益可在控件内直接写 `benefit` 的类型、操作和值。仅用于显示的控件设 `interactive: false`。
+
+| 业务语义 | 可见内容 | 读屏或结果 |
+| --- | --- | --- |
+| 基数已显示，倍率为 2 | `baseVisible: true`，省略 `visibleText` 时自动得到 `["x2"]`。看广告时另有明确的广告图标，普通播放键不足以表意 | `{multiplier}` 展开为「双倍」，调整为 3 后变成「3倍」。基数 100 时合计依次为 200、300 |
+| 固定增加 | 默认 `+100` 或指定 `["批处理 +{value} 次"]` | 名称用 `{value}` 说明实际增量和对象 |
+| 取得动作 | `["复活"]`、`["重试"]` 或 `["导出"]` | 操作前可区分免费、观看广告和消耗资源 |
+| 进度或倒计时 | `["3/10"]` 或 `["5.8 秒"]`，紧邻对象 | 名称区分进度与库存、剩余与总时长 |
+| 购买或订阅 | 真实价格、周期与必要条件 | 说明交易后获得的范围和时长 |
+| 工具栏与普通操作 | `["继续"]` 或图标已表意时 `[]` | 读屏给出可独立理解的动作 |
+
+基数未显示时明确 `baseVisible: false` 并补足最短说明。按[图标文案例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)，原文确有依据时在该控件填写 `exception` 的 `text`、`reason`（`user`、`platform` 或 `clarity`）、`basis`，辨认困难还要写已尝试的 `adjustment`。原文须与 `visibleText` 一致。例外不能改变实际倍率、奖励类型，也不放行另一项同名操作。多语言沿用同一数值来源，按语序使用 `{value}`，对实际展示的每种语言核对文字与布局。
+
+### 生图
+
+控制器从 V1 签发 `brief.controlSpecs`。工坊主稿任务只带代表态。每张图取本状态的规格原样放入 `generationInputs`，不要把其他互斥状态放进主稿。每个控件独占同名 `sections[].id`，用 `visibleTextIndexes` 指向该处实际绘制的全部文字，序号从零开始。帮助正文另列，读屏名不进入 `text` 或清单。下例沿用上面的 V1，没有重复写「双倍领取」。
+
+~~~json
+{
+  "generationInputs": {
+    "artifact": {"kind":"结算页面", "purpose":"查看本局结果"},
+    "mode": "explore", "stateId": "result",
+    "controlSpecs": [{
+      "id":"extra", "stateId":"result", "placementId":"result.extra", "condition":"ad",
+      "baseVisible":true, "iconMeaning":"激励广告", "accessibleName":"观看激励广告，领取{multiplier}金币",
+      "benefit":{"type":"金币","operation":"multiply","value":2}
+    }],
+    "sections": [
+      {"id":"base", "origin":"fact", "text":"本局已得的基础金币数紧邻实心金币图标。", "visibleTextIndexes":[0]},
+      {"id":"extra", "origin":"decision", "text":"奖励卡旁的凸起按钮内，激励广告图标紧邻倍率，描边金币预示额外所得。", "visibleTextIndexes":[1],
+       "placementId":"result.extra", "benefitType":"金币", "iconMeaning":"激励广告",
+       "accessibleName":"观看激励广告，领取双倍金币"}
+    ],
+    "requiredVisibleText":["100","x2"]
+  }
+}
+~~~
+
+发送前按[制图检查](../../app-asset-workflow/references/style-and-production.md#icon-copy-check)运行 `generation-prompt.mjs --task`，先排除问题。交稿时 `visual-master` 和有独立图片的 `variants[]` 各自保留本状态的 `generationInputs` 与实际 `prompt`。没有单独出图的状态用 `stateControls: [{stateId, controls}]` 明确差异。每项控件含 `id`、实际 `visibleText`、完整 `accessibleName` 和适用的 `placementId`、`benefitType`、`iconMeaning`。未登记控件的状态无需补空项。复用时逐项比较仍适用的状态和控件，旧倍率不能沿用。V2.2 拆解时 `elementIds` 指向原控件，各状态的 `text.value` 按清单顺序对应实际标签。
+
+### 直接设计
+
+直接使用 Figma 的主稿和差异稿各带 `figmaDesignRef`，指向已冻结的真实节点采集，绑定相同状态与预览。快照的 `controls[]` 记录 `id`、控件根 `nodeId`、读屏名和适用的点位、奖励类型及图标含义。有图标时用 `iconNodeId` 指向可见图形。控制器从根节点及其可见后代读取实际 `TEXT.characters`，不采信手填可见清单，不借用相邻按钮或隐藏文字。其他原生组件按实际文字节点和无障碍属性逐项核对，不虚构生图记录。
+
+## V3 运行与跨页面联测
+
+`module-runtime` 的显示组用 `observations[].controls` 记录本状态的实际控件，字段沿用 `stateControls`。每项另填 `visible: true`，可操作项提供实际点击范围 `hitBounds: {x,y,width,height}`，与视口同坐标系。每个控件按状态记录一次，所在显示组须与 V2.2 拆解一致。每个启用点位按[运行观察](placement-observations.md)填写 `placementRuns`，保留独立命令输出并检查回调顺序。示例为上述点位的组观察片段。
+
+~~~json
+{
+  "groupId":"result-ui", "stateId":"result",
+  "controls":[{"id":"extra", "placementId":"result.extra", "benefitType":"金币", "iconMeaning":"激励广告",
+    "visibleText":["x2"], "accessibleName":"观看激励广告，领取双倍金币", "visible":true,
+    "hitBounds":{"x":32,"y":240,"width":96,"height":44}}],
+  "placementRuns":[
+    {"placementId":"result.extra","source":"simulated","event":"completed","confirmed":true,"settlementId":"round-7","grantedTo":"round-7","grants":1,"base":100,"total":200,"sequence":["confirmed","grant"]},
+    {"placementId":"result.extra","source":"injected","event":"cancelled","confirmed":false,"baseKept":true,"grants":0}
+  ]
+}
+~~~
+
+在功能集成时联测实际消费者。最终集成只对不同对象间的共享激励、去广告要求关联用例。在 `scope.cases[].objectIds` 同时列出相关页面，独立 PASS 用例文件的 `placementRuns` 沿用 V3 的实际接入来源与字段。
+
+- 同一渠道、同一权益的不同入口在同一用例用同一个 `settlementId`，两次确认合计入账一次。实际发放的记录用 `sequence` 表明先确认再入账。同一结算在其他用例重放也不得再次发放。独立任务使用不同结算号，不同任务、不同来源或同页重放无法证明跨页去重。
+- 购买或恢复后，在购买点位的 `adChecks` 中逐项列出本用例其他页面上被承诺移除的广告，`mounted` 为假，`requests` 为零。多个用例合计要覆盖所有相关页面。
+
+## V4 体验与交付
+
+用户对照原稿和实际画面，确认条件可理解、主操作容易找到、图标可辨、没有遮挡或误触，人工记录结论。结构检查不能证明图片中的真实文字或可读性。试运行按点位区分主任务完成率、继续率、广告取消和跳过原因、重复发放及重复跳转。出现干扰时按点位停用，恢复原流程，复验共享权益和冲突路径。

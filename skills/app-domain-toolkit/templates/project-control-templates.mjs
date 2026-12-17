@@ -69,7 +69,7 @@ export function createPublicProjectTemplates({ stack } = {}) {
     '- V1 在 `module-plan` 统一确认操作、状态、实体、技术取舍、本批内容和验收范围。V2.1 完整设计稿和必要差异图由用户整批确认，原样复用有效确认稿免重审。V2.2 至 V3 由插件自主推进。V4 集中试玩、审阅、修改与确认。',
     '- V2 用生产组组织 UI、HUD、游戏世界、资源、逻辑和数据。共用部分只制作一次，状态只登记组合与差异。LAYOUT 和 ASSETS 仅用于专项工具，不是独立的模块阶段。',
     '- 数据驱动的 UI 和 HUD 用容器、稳定键和条目模板。按目标平台登记 `inputTargets`，移动端优先触摸与手势。V3 从实际入口核对 `itemCounts`、操作、取消与焦点恢复。',
-    '- 关键事件在负责组的 `feedbackEvents` 登记一次 Game Feel 和 Juice。V3 从正式入口核对 `module-runtime` 中的实际事件、消费方和运行输出。',
+    '- 游戏 V1 用 `design.feedbackCases` 覆盖关键结果。新增事件在负责组的 `feedbackEvents` 登记一次 Game Feel 和 Juice，列明强度、通道、收尾与降级。V3 从正式入口核对 `module-runtime` 中的事件、消费方、运行输出和风险观察 `feedbackChecks`。',
     '- 游戏阶段 3 确定首批与扩展方式，首批 V4 验收归档后再逐批追加。多关卡用 `levelContent` 绑定当前批次，`first` 只做一个首关和必要的制关能力。跨场景共用同一个关卡编号。首关全部场景经 V4 人工验收并归档后再制后续关卡。新场景用 `scene`，复用已验收宿主的纯数据用 `content` 和非视觉 `MODULE` 批量交付。',
     '',
     '## 合同与模板',

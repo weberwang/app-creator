@@ -4,6 +4,7 @@ import { assertStageReviews } from './engineering-review-gate.mjs';
 import { bindingFor, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { EVIDENCE_SELECTIONS, KINDS } from './stage5-review-validation.mjs';
 import { needsFoundationData } from './foundation-data.mjs';
+import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 
 /** 只有会先于本阶段执行计划产生的审阅类别才能预先占用证据目录。 */
 function planningKinds(work) {
@@ -38,7 +39,7 @@ export function assertPlanningReviewFiles(repo, workItemPath, work) {
     if (stage !== scope.stage || !scope.kinds.has(kind) || slotKey(binding) !== match[1]) throw reject();
     if (match[2]) {
       if (value.workItemId !== work.workItemId || !['APPROVED', 'REJECTED'].includes(value.decision)
-        || !/^codex-panel:[0-9a-f-]{36}$/.test(value.userMessageRef ?? '')) throw reject();
+        || !isReviewDecisionIdentity(value)) throw reject();
     } else if (value.decisionRef) {
       const file = value.decisionRef.path;
       if (!file?.startsWith(directory + '/' + match[1] + '-') || !names.has(file.slice(directory.length + 1))) throw reject();

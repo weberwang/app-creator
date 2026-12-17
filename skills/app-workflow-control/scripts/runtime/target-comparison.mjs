@@ -50,7 +50,14 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
     }
   }
   // 同一美术目标可能被多个节点共用。汇总全部使用状态后，再排除切换状态时残留的旧前景。
-  for (const { groupId, stateId, art } of report.observations) {
+  for (const { groupId, stateId, art, controls } of report.observations) {
+    // 有多个显示组时，控件的运行观察必须来自本状态实际承载该要素的组。
+    if (controls !== undefined && !Array.isArray(controls)) throw new WorkflowError('V3 显示组 ' + groupId + ' 的 controls 须为数组');
+    for (const control of controls ?? []) {
+      if (!components.some(item => item.groupId === groupId && item.stateIds.includes(stateId) && item.elementIds.includes(control?.id))) {
+        throw new WorkflowError('V3 控件 ' + (control?.id ?? '缺失') + ' 实际位于 ' + groupId + '/' + stateId + '，期望与 V2.2 拆解中的组件组和状态一致');
+      }
+    }
     for (const { target } of art ?? []) {
       if (!visibleArt.has(JSON.stringify([groupId, stateId, target]))) {
         throw new WorkflowError('V3 当前状态不应显示该美术目标 ' + groupId + '/' + stateId + '/' + target);

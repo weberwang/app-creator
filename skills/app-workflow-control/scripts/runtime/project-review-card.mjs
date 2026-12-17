@@ -1,6 +1,7 @@
 import { inspectStageHistory } from './app-workshop-state.mjs';
 import { prepareRecheck } from './workshop-recheck.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { issueProjectReviewToken, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
 import { checkedInlineText, FOUNDATION_STYLE_REVIEW_DIRECTORY, inlineReviewRef, readReviewSlot, reviewLocation, saveReviewSlot } from './project-review-storage.mjs';
@@ -20,6 +21,7 @@ import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinal
 import { assertProjectReviewDiagram, readProjectReviewDiagram } from './project-review-diagram.mjs';
 import { currentProductReview, inspectProductStage, productConceptApprovals } from './product-stage-gates.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
+import { checkedLanguageDecision, languagePanel, scopeReviewTitle } from './stage2-languages.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { DECISIONS, isProjectDecision, MAX_FEEDBACK_LENGTH, TOKEN } from './project-review-schema.mjs';
 import { createRouteDraft, prepareRouteConfirmation, routeReviewPanel, updateRouteDraft } from './stage3-route-review.mjs';
@@ -34,7 +36,7 @@ const MAX_TEXT_BYTES = 64 * 1024;
 const PROJECT_REVIEW_SLOTS = [
   { stage: 1, directory: 'stage1-concept-reviews', prefix: '', title: '立项构想', kind: undefined },
   { stage: 1, directory: 'stage1-concept-reviews', prefix: 'critical-decisions-', title: '立项关键决定', kind: 'critical-decisions' },
-  { stage: 2, directory: 'stage2-reviews', prefix: 'monetization-', title: '盈利模式', kind: 'monetization' },
+  { stage: 2, directory: 'stage2-reviews', prefix: 'monetization-', kind: 'monetization' },
   ...Object.entries(PRODUCT_REVIEW_TITLES).map(([kind, title]) => ({ stage: 2, directory: 'stage2-reviews', prefix: `${kind}-`, title, kind })),
   { stage: 2, directory: 'stage2-reviews', prefix: 'core-loop-', title: '核心循环试玩', kind: 'core-loop' },
   { stage: 3, directory: 'stage3-reviews', prefix: 'technical-plan-', title: '技术方案', kind: 'technical-plan' },
@@ -134,8 +136,9 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
           || record.generation !== slot.generation || !isProjectDecision(record)
           || !sameRef(record.targetRef, targetRef) || !sameRef(record.reviewRef, reviewRef)
           || !sameBasis(record.basis, slot.basis)
-          || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) continue;
+          || !isReviewDecisionIdentity(record)) continue;
         decision = record.decision;
+        if (item.kind === 'monetization') checkedLanguageDecision(record);
       }
       // 重新审阅保留原稿供新一轮读取，原决定不能用来推进新一轮。仅保留本阶段未变化的盈利选择。
       const renewal = work.transitionHistory?.findLast((row) => row.recheckStage && row.resetProductStages?.includes(phaseId));
@@ -191,7 +194,10 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       if (waiting) sourceChanged = true;
       const consumed = !active || (item.stage === 4 && (work.globalVisualBaselineRef || work.foundationVisualRef)) || sourceChanged;
       const resettable = Boolean(slot.decisionRef) && !consumed;
-      results.push({ id: `project:${digest(path)}`, title: item.title, phaseId, decision, ...(item.kind && { kind: item.kind }),
+      const title = item.kind === 'monetization' ? scopeReviewTitle(work.stack) : item.title;
+      results.push({ id: `project:${digest(path)}`, title, phaseId, decision, ...(item.kind && { kind: item.kind }),
+        // 已决后仍保留送审代次，供并发提交辨别同轮重试与替换后的新稿。
+        reviewVersion: slot.generation, ...(slot.routeDraft && { routeDraftVersion: slot.routeDraft.version }),
         // 仅内部重开逻辑使用来源和代次，展示接口不向客户端返回文件路径或内联原文。
         ...(sourceChanged && { sourceChanged }),
         recheckSource: {
@@ -210,8 +216,9 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
-        ...(item.stage === 3 && record?.selectionDetails && { selectionDetails: record.selectionDetails }),
-        ...(slot.decisionRef ? { reviewRef: slot.decisionRef, userMessageRef: record.userMessageRef } : {}), resettable,
+        ...((item.stage === 3 || item.kind === 'monetization') && record?.selectionDetails && { selectionDetails: record.selectionDetails }),
+        ...(slot.decisionRef && { reviewRef: slot.decisionRef, userMessageRef: record.userMessageRef,
+          decisionSource: reviewDecisionSource(record.userMessageRef) }), resettable,
         ...(!resettable && { reason: waiting ? '请先重新确认立项构想。' : sourceChanged ? '审阅来源已发生变化。'
           : slot.decisionRef ? '该审阅已进入冻结或其他工作项的依据。' : '当前审阅尚无决定。' }),
         fingerprint: digest(JSON.stringify(slot)) });
@@ -247,7 +254,7 @@ export function assertPlanningStyleReviewFiles(repo, workItemPath, work, evidenc
     const decision = readJson(repo, `${directory}/${entry.name}`, '阶段 4 风格决定');
     if (decision?.schemaVersion !== VERSION || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId
       || decision.stack !== work.stack || decision.stage !== 4 || decision.kind !== spec.kind
-      || !DECISIONS.includes(decision.decision) || !/^codex-panel:[0-9a-f-]{36}$/.test(decision.userMessageRef ?? '')) throw rejected();
+      || !DECISIONS.includes(decision.decision) || !isReviewDecisionIdentity(decision)) throw rejected();
   }
 }
 
@@ -260,8 +267,8 @@ export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, 
     const reset = affected.has(row.id);
     const resume = resumed?.stageId === row.phaseId && (reset || !row.sourceChanged);
     if (!reset && !resume) continue;
-    const spec = PROJECT_REVIEW_SLOTS.find((item) => STAGES[item.stage - 1] === row.phaseId
-      && item.kind === row.kind && item.title === row.title);
+    // 同一阶段内按固定类别定位，显示标题会随项目是否有界面变化。
+    const spec = PROJECT_REVIEW_SLOTS.find((item) => STAGES[item.stage - 1] === row.phaseId && item.kind === row.kind);
     if (!spec) throw new WorkflowError('当前审阅不属于项目卡片');
     const directory = `${repoPath(root, projectReviewRoot(work, spec.stage)).relative}/${spec.directory}`;
     const location = reviewLocation(directory, workKey, spec.stage, spec.kind);
@@ -275,6 +282,10 @@ export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, 
     // 预览和确认须计算出相同计划，旧轮次参与摘要使重复重置也不会复活旧令牌。
     slot.generation = digest('review-reset:' + row.fingerprint);
     slot.reviewReset = true;
+    if (row.kind === 'monetization' && row.selectionDetails) {
+      // 重置后沿用上轮选择作为可编辑预选，只有重新签署才恢复下游依据。
+      slot.basis = { ...slot.basis, languageDefaults: row.selectionDetails };
+    }
     // 重置只保留可编辑的选择，原票及“已沿用”状态均不能作为新一轮确认。
     if (slot.routeDraft) {
       slot.routeDraft.version = 0;
@@ -385,6 +396,17 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
     : { ref: inlineReviewRef(body), text: body };
   const variant = { ...layout, ...config.prepare?.({ root, workItemPath, work, kind: layout.kind, text, ref, basis: layout.basis,
     readText: (path, label) => reviewFile(root, path, label, true) }) };
+  if (layout.client && layout.kind === 'monetization') {
+    // 重开与提交只凭轮次恢复候选。换稿时可带入已签署的选择，但新卡仍须人工确认。
+    const prior = readReviewSlot(root, location);
+    const sameProject = prior?.workItemId === work.workItemId && prior.projectId === work.projectId && prior.stack === work.stack;
+    const changed = sameProject && !sameRef(prior.reviewRef, ref);
+    const approved = changed && args.languageDefaults === undefined ? storedProjectDecision(root, prior) : undefined;
+    const defaults = args.languageDefaults !== undefined ? args.languageDefaults
+      : approved?.selectionDetails ?? (sameProject ? prior.basis?.languageDefaults : undefined);
+    Object.assign(variant, languagePanel(defaults));
+    variant.basis = { languageDefaults: variant.languageDefaults };
+  }
   const diagram = readProjectReviewDiagram(root, ref.path, text, layout.kind);
   // 图件作为原卡的决定依据，改图时使用相同章节的下一轮审阅。
   if (diagram) variant.basis = { ...variant.basis, reviewDiagram: diagram.refs };
@@ -510,7 +532,7 @@ function storedProjectDecision(root, slot) {
   if (record.generation !== slot.generation || record.workItemId !== slot.workItemId
     || record.projectId !== slot.projectId || record.stack !== slot.stack || !sameBasis(record.basis, slot.basis)
     || !sameRef(record.targetRef, slot.prototypeRef ?? slot.conceptRef ?? slot.reviewRef)
-    || !isProjectDecision(record) || !/^codex-panel:[0-9a-f-]{36}$/.test(record.userMessageRef ?? '')) {
+    || !isProjectDecision(record) || !isReviewDecisionIdentity(record)) {
     throw new WorkflowError('卡片审阅决定与当前稿件或原型不匹配');
   }
   return record;
@@ -543,9 +565,11 @@ function panelState(config, target, slot, token) {
   }
   const { decision, targetRef, userMessageRef, userText, reviewRef, selectedId } = record;
   const decisionRef = slot.decisionRef;
-  const approval = { decision, targetRef, userMessageRef, userText, cardDecisionRef: decisionRef,
+  const decisionSource = reviewDecisionSource(userMessageRef);
+  const approval = { decision, targetRef, userMessageRef, decisionSource, userText, cardDecisionRef: decisionRef,
+    ...(target.variant.client && details && { selectionDetails: details }),
     ...(reviewRef ? { reviewRef } : {}), ...(selectedId ? { selectedId } : {}) };
-  return { ...value, decision, userMessageRef, decisionRef, ...(selectedId ? { selectedId } : {}),
+  return { ...value, decision, userMessageRef, decisionSource, decisionRef, ...(selectedId ? { selectedId } : {}),
     ...(config.stage === 3 && record.deletionPlans?.length ? { deletionPlans: record.deletionPlans } : {}),
     ...(details ? { selectionDetails: details } : {}),
     ...(decision === 'APPROVED' ? { approval } : decision === 'REJECTED' ? { feedback: userText } : {}) };
@@ -793,10 +817,11 @@ async function submit(config, { token, decision, feedback, selectedId, selection
     if (routes) decision = routes.decision;
     const approvedText = choiceText(target.variant, decision, selectedId, details && config.selectionDetails.describe(details));
     if (slot.decisionRef) {
+      guardExistingChatDecision();
       const existing = panelState(config, target, slot, token);
       if (existing.decision !== decision || existing.feedback !== (note || undefined) || existing.selectedId !== selectedId
         || JSON.stringify(existing.selectionDetails) !== JSON.stringify(details)) {
-        throw new WorkflowError('此轮已有审阅决定，请展示修订后的内容');
+        throw new WorkflowError('此轮已有审阅决定，请展示修订后的内容', 'REVIEW_DECIDED');
       }
       return archiveProjectPanel(config, target, slot, existing);
     }
@@ -818,7 +843,7 @@ async function submit(config, { token, decision, feedback, selectedId, selection
       ...(details ? { selectionDetails: details } : {}),
       ...(routes && { routeSourceRef: ref, routeDraftVersion, routeSyncRequired: routes.routeSyncRequired }),
       ...(config.stage === 3 && decision === 'REJECTED' && deletionPlans?.length ? { deletionPlans } : {}),
-      decision, userMessageRef: `codex-panel:${randomUUID()}`, userText: decision === 'REJECTED' ? note : approvedText };
+      decision, ...newReviewDecisionIdentity(), userText: decision === 'REJECTED' ? note : approvedText };
     const path = `${target.directory}/decision-${randomUUID()}.json`;
     let current;
     if (approveRoutes) {
@@ -848,7 +873,7 @@ async function submit(config, { token, decision, feedback, selectedId, selection
           matchRecord: (item) => item?.schemaVersion === VERSION && item.stage === config.stage
             && item.kind === variant.kind && item.workItemId === workItemId
             && item.projectId === projectId && item.stack === stack && isProjectDecision(item)
-            && /^codex-panel:[0-9a-f-]{36}$/.test(item.userMessageRef ?? '') });
+            && isReviewDecisionIdentity(item) });
         if (cleanup.removed.length || cleanup.warnings.length) state.cleanup = cleanup;
       } catch (error) {
         state.cleanup = { removed: [], warnings: [`旧审阅清理未完成：${error.message}`] };

@@ -4,6 +4,7 @@ import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { reviewNodes } from './workshop-review-dependencies.mjs';
 import { readJson } from './io.mjs';
 import { STAGES } from './constants.mjs';
+import { VERSION_REVIEW } from './game-content-status.mjs';
 
 const SHOW = 'show_app_workshop';
 
@@ -151,20 +152,26 @@ export function createReviewIndex() {
 }
 
 /** 专项卡没有统一代次，使用工作项轮次和类型定位，实际稿件仍由各自的读取器核对。 */
-function reviewLocation(kind, version, item) {
+export function reviewLocation(kind, version, item) {
   return ['display-plan', 'entity-review', 'foundation-data'].includes(kind) || version == null
     ? [kind, item?.reviewRound] : version;
 }
 
+/** 查询和实际重开共用阶段限制。通过后仅能补审工程证据，完成后只能确认版本范围。 */
+export function pendingInCurrentStage(item, row) {
+  if (row.decision !== 'PENDING' || row.sourceChanged || row.phaseId !== item.stageId
+    || (item.visualStage && row.visualStage !== item.visualStage)) return false;
+  if (item.state === 'PASSED') return Boolean(row.manifestRef);
+  return item.state !== 'COMPLETE' || row.kind === VERSION_REVIEW;
+}
+
 /** 重连只定位当前工作项的待审记录，由原打开流程核验目标材料，不生成其他模块的预览。 */
 export function localPendingReview(project, item, work, reviewId) {
-  if (item.state === 'PASSED') return;
   const round = reviewId.startsWith('round:');
   const records = reviewNodes(project, item.path, work, { phaseId: item.stageId, visualStage: item.visualStage,
-    pendingId: round ? undefined : reviewId });
+    pendingId: round ? undefined : reviewId, includePendingSketch: true });
   return records.find((row) => {
-    if (row.decision !== 'PENDING' || row.sourceChanged || row.phaseId !== item.stageId
-      || (item.visualStage && row.visualStage !== item.visualStage)) return false;
+    if (!pendingInCurrentStage(item, row)) return false;
     if (!round) return row.id === reviewId;
     const location = reviewLocation(row.kind ?? 'concept', row.pendingSource?.generation ?? row.reviewVersion, item);
     return projectRoundId(project, item.path, location) === reviewId;

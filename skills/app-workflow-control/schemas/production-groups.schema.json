@@ -189,11 +189,34 @@
       }
     },
     "feedback": {
-      "type": "object", "required": ["event", "functionId", "gameFeel", "juice", "fallback"],
+      "type": "object", "additionalProperties": false,
+      "required": ["event", "functionId", "gameFeel", "juice", "fallback", "level", "channels", "timing", "stop"],
       "properties": {
         "event": {"$ref": "#/$defs/text"}, "functionId": {"$ref": "#/$defs/text"},
-        "gameFeel": {"$ref": "#/$defs/text"}, "juice": {"$ref": "#/$defs/text"}, "fallback": {"$ref": "#/$defs/text"}
+        "gameFeel": {"$ref": "#/$defs/text"}, "juice": {"$ref": "#/$defs/text"}, "fallback": {"$ref": "#/$defs/text"},
+        "level": {"$ref": "#/$defs/feedbackLevel"},
+        "channels": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["visual", "motion", "particle", "camera", "audio", "haptic", "text"]}
+        },
+        "timing": {"$ref": "#/$defs/text"}, "stop": {"$ref": "#/$defs/text"},
+        "repeat": {"$ref": "#/$defs/feedbackRepeat"}
       }
+    },
+    "feedbackLevel": {"enum": ["L0", "L1", "L2", "L3", "L4", "L5"]},
+    "feedbackRepeat": {
+      "type": "object", "additionalProperties": false,
+      "required": ["policy", "maxConcurrent", "reset"],
+      "properties": {
+        "policy": {"enum": ["merge", "throttle", "replace", "stack", "queue"]},
+        "maxConcurrent": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "windowMs": {"type": "number", "minimum": 0},
+        "reset": {"$ref": "#/$defs/text"},
+        "escalation": {"$ref": "#/$defs/text"}, "maxLevel": {"$ref": "#/$defs/feedbackLevel"}
+      },
+      "dependentRequired": {"escalation": ["maxLevel"], "maxLevel": ["escalation"]},
+      "if": {"properties": {"policy": {"enum": ["merge", "throttle"]}}},
+      "then": {"required": ["windowMs"], "properties": {"windowMs": {"type": "number", "exclusiveMinimum": 0}}}
     },
     "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
     "ref": {

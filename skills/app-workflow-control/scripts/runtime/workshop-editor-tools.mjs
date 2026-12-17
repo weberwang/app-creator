@@ -36,8 +36,23 @@ const reviewActions = {
 const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply,
   'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
 
+/** 聊天确认复用卡片自己的提交入口。实体审阅需要逐项核验，不能作为整卡决定提交。 */
+export function reviewSubmitTool(uri) {
+  const view = uri?.split('/').at(-1);
+  if (view === ENTITY || !Object.hasOwn(reviewActions, view)) return;
+  return reviewActions[view].find((name) => name.startsWith('submit_'));
+}
+
 /** Codex 总览通过应用专用工具加载卡片，并按子会话范围执行审阅操作。 */
 export const workshopEditorTools = [
+  {
+    name: 'set_workshop_review_editing', title: '记录审阅窗口编辑状态', description: '仅标记当前审阅窗口是否有未提交输入。',
+    inputSchema: {
+      type: 'object', required: ['editorId', 'editing', 'draftId'], additionalProperties: false,
+      properties: { editorId: ID, editing: { type: 'boolean' }, draftId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' } },
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
   {
     name: 'open_workshop_inline_review', title: '在工坊内打开待审卡', description: '重新核对待审身份并返回当前工坊可直接显示的审阅卡。',
     inputSchema: {

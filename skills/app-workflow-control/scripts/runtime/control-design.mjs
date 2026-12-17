@@ -1,0 +1,113 @@
+import { isDeepStrictEqual } from 'node:util';
+import { compareControlCopy, controlCopy } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
+import { needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { GLOBAL_VISUAL_CONSISTENCY_PROMPT } from '../../../app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
+import { assertFigmaControls, readFigmaSnapshot, sameFigmaRef } from './figma-app-contract.mjs';
+import { WorkflowError } from './io.mjs';
+import { requireEqual } from './target-records.mjs';
+
+/** 一个出图任务仅接收本状态的控件，实际发送正文始终由制作输入生成。 */
+export function stateControlSpecs(brief, stateId) {
+  return (brief.controlSpecs ?? []).filter(spec => spec.stateId === stateId);
+}
+
+/** 交稿使用简报的原始数值复算，连同清单一起篡改制作输入也不能改变奖励。 */
+function checkGenerated(row, specs, issues) {
+  const { generationInputs: inputs, stateId, prompt } = row;
+  const label = '状态 ' + stateId + ' 的 generationInputs';
+  if (!inputs && !specs.length && !needsAdCopyCheck(prompt)) return;
+  if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) {
+    issues.push(label + ' 缺失，请提供实际提示词和控件 ' + specs.map(spec => spec.id).join('、') + ' 的文字归属');
+    return;
+  }
+  const bound = specs.length || inputs.controlSpecs !== undefined;
+  if (bound && (inputs.stateId !== stateId || !isDeepStrictEqual(inputs.controlSpecs, specs))) {
+    issues.push(label + '.stateId 或 controlSpecs 与简报不符，期望本状态的 ' + specs.map(spec => spec.id).join('、'));
+  }
+  // 游戏全局约束是固定的发送尾段，其他附加文字仍然参与正文检查。
+  const body = typeof prompt === 'string' && prompt.trimEnd().endsWith(GLOBAL_VISUAL_CONSISTENCY_PROMPT)
+    ? prompt.trimEnd().slice(0, -GLOBAL_VISUAL_CONSISTENCY_PROMPT.length) : prompt;
+  const actual = bound ? { ...inputs, stateId, controlSpecs: specs } : inputs;
+  for (const issue of validateGenerationPromptProjection(actual, body)) issues.push(label + ' ' + issue);
+}
+
+/** 非生图路线按冻结的实际节点和预览核对，不能拿提示词或手抄标签充当设计证据。 */
+function checkFigma(repo, work, row, specs) {
+  if (!specs.length && !row.figmaDesignRef) return;
+  const snapshot = readFigmaSnapshot(repo, row.figmaDesignRef, {
+    projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, candidateId: work.visual.candidateId, work,
+  });
+  if (snapshot.stateId !== row.stateId || !sameFigmaRef(repo, snapshot.previewRef, row.imageRef)) {
+    throw new WorkflowError('V2.1 状态 ' + row.stateId + ' 的 Figma 节点或预览与实际交稿不一致');
+  }
+  assertFigmaControls(snapshot, specs);
+}
+
+/** 没有独立出图的状态仍需给出实际文案，不能通过省略差异图混用主稿的收益。 */
+function checkOtherStates(record, pending, issues) {
+  if (record.stateControls !== undefined && !Array.isArray(record.stateControls)) {
+    throw new WorkflowError('V2.1 stateControls 须为未单独出图的状态数组');
+  }
+  for (const row of record.stateControls ?? []) {
+    const specs = pending.get(row?.stateId);
+    if (!specs || !Array.isArray(row.controls)) throw new WorkflowError('V2.1 stateControls 状态重复、未登记或缺少控件 ' + row?.stateId);
+    pending.delete(row.stateId);
+    const byId = new Map(row.controls.map(item => [item?.id, item]));
+    if (byId.size !== row.controls.length) issues.push('stateControls ' + row.stateId + ' 控件重复');
+    for (const spec of specs) {
+      compareControlCopy(spec, byId.get(spec.id), 'stateControls', issues);
+      byId.delete(spec.id);
+    }
+    if (byId.size) issues.push('stateControls ' + row.stateId + ' 含未登记控件 ' + [...byId.keys()].join('、'));
+  }
+  for (const specs of pending.values()) {
+    for (const spec of specs) compareControlCopy(spec, undefined, '差异状态 stateControls', issues);
+  }
+}
+
+/** 登记、打开审批和冻结回读复用同一检查，不将结构结果写成人工视觉结论。 */
+export function assertDesignControls(repo, work, brief, record) {
+  const pending = new Map();
+  for (const spec of brief.controlSpecs ?? []) {
+    if (!pending.has(spec.stateId)) pending.set(spec.stateId, []);
+    pending.get(spec.stateId).push(spec);
+  }
+  const issues = [];
+  for (const row of [record, ...(record.variants ?? [])]) {
+    const specs = pending.get(row.stateId) ?? [];
+    if (brief.method === 'figma-direct') checkFigma(repo, work, row, specs);
+    else checkGenerated(row, specs, issues);
+    pending.delete(row.stateId);
+  }
+  checkOtherStates(record, pending, issues);
+  if (issues.length) throw new WorkflowError('V2.1 ' + issues.join('；'));
+}
+
+/** 复用只覆盖仍在本轮的状态。任何保留控件的条件、收益或文案变化都需要重新出稿。 */
+export function assertReusableControls(brief, prior) {
+  const expected = brief.controlSpecs ?? [];
+  const retained = (prior.controlSpecs ?? []).filter(spec => Object.hasOwn(brief.stateLabels, spec.stateId));
+  const previous = new Map(retained.map(spec => [JSON.stringify([spec.stateId, spec.id]), spec]));
+  for (const spec of expected) {
+    const key = JSON.stringify([spec.stateId, spec.id]);
+    const old = previous.get(key);
+    const { label, visibleText } = controlCopy(spec, []);
+    if (!isDeepStrictEqual(old, spec)) {
+      const actual = old ? JSON.stringify(controlCopy(old, []).visibleText) : '缺失';
+      throw new WorkflowError('V2.1 ' + label + ' 的原稿规格已变，实际 ' + actual + '，期望 ' + JSON.stringify(visibleText) + '，请重新出稿');
+    }
+    previous.delete(key);
+  }
+  if (previous.size) throw new WorkflowError('V2.1 原稿含已撤销的控件 ' + [...previous.values()].map(spec => spec.id).join('、'));
+}
+
+/** 拆解时按要素和状态找到正式文字组件，避免主稿正确、复用或拆解时却换成另一份文字。 */
+export function assertControlComponents(brief, components) {
+  for (const spec of brief.controlSpecs ?? []) {
+    const rows = components.filter(item => item.elementIds.includes(spec.id) && item.stateIds.includes(spec.stateId));
+    const { label, visibleText } = controlCopy(spec, []);
+    if (!rows.length) throw new WorkflowError('V2.2 ' + label + ' 缺少对应的可见组件');
+    const text = rows.filter(item => item.role === 'text').map(item => item.text.value);
+    requireEqual(text, visibleText, 'V2.2 ' + label + ' 的 text.value 实际 ' + JSON.stringify(text) + '，期望 ' + JSON.stringify(visibleText));
+  }
+}

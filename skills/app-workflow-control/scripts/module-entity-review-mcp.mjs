@@ -33,6 +33,8 @@ import { GAME_BALANCE_UI, openGameBalance, OPEN_GAME_BALANCE, PREVIEW_GAME_BALAN
   SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './runtime/game-balance-tools.mjs';
 import { createReviewIndex, projectRoundId, workshopCatalog } from './runtime/workshop-entry.mjs';
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
+import { callWorkshopChat, chatReviewTools } from './runtime/workshop-chat-review.mjs';
+import { currentReviewDecisionSource } from './runtime/workshop-review-decision.mjs';
 import { workshopContinuationTools } from './runtime/workshop-continuation.mjs';
 import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation,
   isWorkshopContinuationTool, prepareWorkshopContinuation, prepareWorkshopContinuationTool,
@@ -109,6 +111,9 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
   // 总览按原记录返回，自动重连按代次读取。两条路径只在同一稿件上共享草稿，不能重放重审操作。
   const resumeReviewId = reviewId.startsWith('project:') && snapshot.reviewVersion
     ? projectRoundId(selection.projectPath, workItemPath, snapshot.reviewVersion) : reviewId;
+  // 仅在同项目、同代次开卡成功后绑定窗口身份。占用上报不能自行指定项目或工作项。
+  Object.assign(workshopEditor.getSession(childId), { projectPath: dashboard.project.path,
+    workItemPath: snapshot.workItemPath ?? dashboard.current?.path ?? workItemPath, reviewId: resumeReviewId });
   const identity = [selection.projectPath, uri, workItemPath, resumeReviewId, version, snapshot.kind, snapshot.reviewId];
   const reconnectKey = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
   return result({ html, ...(recheckKey && { resumeReviewId }),
@@ -224,6 +229,7 @@ const toolDefinitions = [
     inputSchema: schema({}, []),
   },
   ...appWorkshopTools,
+  ...chatReviewTools,
   ...workshopEditorTools, refreshReader,
   ...workshopContinuationTools, prepareWorkshopContinuationTool, advanceWorkshopProjectTool,
   ...entityPanelTools,
@@ -241,6 +247,7 @@ const allTools = toolDefinitions.map(withWorkshopContinuationTarget);
 // 先合并只读查询，再将所有展示用途投影到唯一的工坊入口。
 const compact = process.argv.includes('--compact-tools');
 const queryNames = new Set([
+  'read_workshop_chat',
   'read_stage1_concept_review', 'read_stage2_review', 'read_stage3_review',
   'read_stage4_style_review', 'read_stage4_app_style_review', 'read_stage5_review',
   'read_workflow_evidence_review', 'read_workshop_image_request', 'read_platform_release_request', 'read_stage3_entity_deletions',
@@ -257,7 +264,7 @@ function queryEntry() {
   properties.query = { type: 'string', enum: queries.map((tool) => tool.name), description: '工坊文档或交接指定的原查询名。' };
   return {
     name: 'read_workshop', title: '查询工坊审阅与请求', annotations: { readOnlyHint: true },
-    description: '查询各阶段审阅、工程证据、图片和平台请求。query 传原 read_* 名，其余参数按原查询平铺传入。' +
+    description: '查询各阶段审阅、工程证据、图片和平台请求。聊天中确认、修改或继续前用 read_workshop_chat 定位。query 传原 read_* 名，其余参数按原查询平铺传入。' +
       queries.map((tool) => tool.name + ' 必填 ' + tool.inputSchema.required.join('、')).join('。'),
     inputSchema: { type: 'object', additionalProperties: false, required: ['query'], properties },
   };
@@ -494,9 +501,16 @@ function decisionInput(args, response, context) {
   return { ...base, fieldChange: { action: 'add', description: content.description } };
 }
 
+/** 旧协议用空对象声明表单能力，新协议只声明 URL 模式时不能向客户端发起表单。 */
+function supportsNativeForm() {
+  const capability = clientCapabilities?.elicitation;
+  return Boolean(capability && typeof capability === 'object' && !Array.isArray(capability)
+    && (!Object.keys(capability).length || (capability.form && typeof capability.form === 'object' && !Array.isArray(capability.form))));
+}
+
 /** 同一能力检查用于逐项审阅和最终确认。 */
 function requireNativeForm() {
-  if (!Object.hasOwn(clientCapabilities, 'elicitation')) {
+  if (!supportsNativeForm()) {
     throw new Error('MCP_CLIENT_ELICITATION_UNAVAILABLE：当前 Codex 客户端未提供原生表单');
   }
 }
@@ -520,7 +534,7 @@ async function requestDecision(workspace, target, args, signal) {
   if (signal.aborted) throw new Error('请求已取消');
   const reference = `codex-elicitation:${randomUUID()}`;
   const updated = await recordEntityDecision(workspace, target, input, reference, { signal });
-  await recordEntityHistory(workspace, target, updated.state, updated.operation, input);
+  await recordEntityHistory(workspace, target, updated.state, updated.operation, input, reference);
   return result(updated);
 }
 
@@ -544,10 +558,9 @@ async function requestFinalization(workspace, target, signal) {
   const content = acceptedContent(response);
   if (!content) return result({ decision: response.action, recorded: false }, '当前方案保持待最终确认。');
   if (content.confirm !== true) throw new Error('请勾选最终确认后提交');
-  const sealed = await finalizeEntityReview(workspace, target, {
-    planSha256: state.planSha256, decisionRef: `codex-elicitation:${randomUUID()}`,
-  }, { signal });
-  await recordEntityHistory(workspace, target, sealed, 'finalize');
+  const reference = `codex-elicitation:${randomUUID()}`;
+  const sealed = await finalizeEntityReview(workspace, target, { planSha256: state.planSha256, decisionRef: reference }, { signal });
+  await recordEntityHistory(workspace, target, sealed, 'finalize', {}, reference);
   return result(sealed);
 }
 
@@ -559,15 +572,28 @@ async function callTool(name, args, signal) {
 
 /** 整卡提交在同一个草稿事务中核对和保存决定。 */
 async function runTool(name, args, signal) {
+  if (chatReviewTools.some((tool) => tool.name === name)) {
+    // 聊天复用内部提交调用，只有内层真实决定登记交接，纯反馈不二次生成交接消息。
+    const ask = supportsNativeForm() ? async (form, pending) => acceptedContent(await askClient('elicitation/create', form, pending)) : null;
+    return result(await callWorkshopChat(name, args, { ask, submit: callTool, dispatch: dispatchTool,
+      isEditing: workshopEditor.hasEditing, notify: refreshRegistry.notify }, signal));
+  }
   // 游戏阶段 4 只提交整套决定，早期保存的配色标签草稿不参与本次确认。
   const output = await (name !== 'submit_stage3_review' && name !== 'submit_stage4_style_review' && name.startsWith('submit_')
     ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal));
-  // 决定事务释放原锁后，再登记同一工作项的交接状态。
-  return attachWorkshopContinuation(name, args, output, signal);
+  const committed = name.startsWith('submit_') && !output.isError && output.structuredContent?.decisionRef;
+  if (committed && output.structuredContent.decisionSource === 'chat' && currentReviewDecisionSource() === 'panel') {
+    // 另一窗口已在聊天中确认。旧卡即使提交相同决定，也不能再次代发该交接。
+    return { isError: true, structuredContent: { stale: true },
+      content: [{ type: 'text', text: '该稿件已在聊天中完成审阅，请返回阶段详情查看原决定。' }] };
+  }
+  // 正式决定已落盘，客户端此时断开不能使其丢失续作编号。未提交的操作继续响应取消。
+  return attachWorkshopContinuation(name, args, output, committed ? undefined : signal);
 }
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
 async function dispatchTool(name, args, signal) {
+  if (name === 'set_workshop_review_editing') return result(workshopEditor.setEditing(args.editorId, args.editing, args.draftId));
   if (name === 'prepare_workshop_continuation') return prepareScopedHandoff(workshopEditor.getSession(args.editorId), args.message);
   if (isWorkshopContinuationTool(name)) return result(await callWorkshopContinuation(name, args, signal));
   if (name === 'open_workshop_inline_review') return openInlineReview(args, signal);
@@ -823,6 +849,7 @@ async function dispatch(message) {
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
         instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review，未决技术路线在正文引用 [技术路线](./technical-routes.json) 后直接同卡选择。ROUTES_SELECTED 时按选择同步后刷新原卡，APPROVED 才能推进。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V1–V3 使用持续模式，V1 方案须人工确认。V2.1 新设计稿与必要差异图用 stage5_review 整批送审，用户确认后再拆解，原样复用已确认稿免重审。V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
+          + ' 用户直接在聊天讨论、选择、改稿、撤回或继续时，先查 read_workshop_chat（紧凑模式用 read_workshop 的 query）。多目标先澄清。仅明确审阅意图调用 request_workshop_chat_review，由本人在宿主表单确认。讨论、继续、暂停或跳过不代表批准。'
           + ' 收到工坊交接后，先生成并私下保存独立的随机 UUIDv4 作为 claimId，带 requestId 和 claimId 调用 claim_workshop_continuation，响应丢失时原样重试。读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef。阶段 2 使用 PRD 用户问题与产品价值的决定。后续送审沿用原工坊，在刷新工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后刷新同一节点同一批次的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。',
       } });
       return;
@@ -844,7 +871,9 @@ async function dispatch(message) {
       const displayed = await callChatTool(name, args, controller.signal, message.params?._meta);
       if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: displayed });
     } catch (error) {
-      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: error.message }] } });
+      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: { isError: true,
+        ...(error.code === 'REVIEW_DECIDED' && { structuredContent: { stale: true } }),
+        content: [{ type: 'text', text: error.message }] } });
     } finally {
       activeCalls.delete(id);
     }

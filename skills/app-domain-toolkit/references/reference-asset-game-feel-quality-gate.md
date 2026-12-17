@@ -92,7 +92,7 @@ V2 或对应 F2 发现下列任一结构无法支持游戏感时，提交“结�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-V2 核对核心玩具、第一视觉焦点、行动召唤、状态反馈、适用的奖励期待、页面差异、沉浸完整性及静态美术依据。拆解和布局在同一生产组内完成。V3 验证响应、判定时机、连续触发、打断和恢复，在 `module-runtime` 的 `observations[].feedbackEvents` 关联实际事件。V4 由用户判断手感、刺激强度和持续观看舒适度，静态结论不替代试玩。
+V2 核对核心玩具、第一视觉焦点、行动召唤、状态反馈、适用的奖励期待、页面差异、沉浸完整性及静态美术依据。拆解和布局在同一生产组内完成。V3 验证响应、判定时机、连续触发、打断和恢复，按[反馈登记与验证](../../app-workflow-control/references/version-visual-gate.md#game-feedback)在 `module-runtime` 的 `observations[].feedbackEvents` 关联实际事件，用 `feedbackChecks` 记录风险与降级场景。V4 由用户判断手感、刺激强度和持续观看舒适度，静态结论不替代试玩。
 
 > 适用技术栈：cocos、phaser、threejs。
 

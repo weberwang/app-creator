@@ -5,7 +5,7 @@ description: "规划游戏与应用广告位，初期通过统一接口模拟成
 
 # 游戏与应用广告接入
 
-将广告位与用户流程、奖励和生命周期结合。初期仅由统一接口返回模拟成功，后续版本明确规划真实广告时才按目标平台接入 SDK。阶段 2 产品规格决定版本范围，阶段 5 V1 结合具体模块选择广告位。
+阶段 2 与产品规划共用[渠道与形式清单](../app-domain-toolkit/references/monetization.md#product-scope)。阶段 5 V1 按[点位和控件模板](../app-workflow-control/references/monetization-placements.md)登记启用项，V3 核对[运行结果](../app-workflow-control/references/placement-observations.md)。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 
@@ -17,11 +17,11 @@ description: "规划游戏与应用广告位，初期通过统一接口模拟成
 
 ## 共用操作步骤
 
-激励广告嵌入 HUD、菜单或结算弹窗时，按[游戏界面设计规则及结算示例](../app-ui-layout/SKILL.md#game-ui-design-rules)设计可选入口、入账反馈与区域收起后的排布。奖励判定和发放沿用当前渠道与业务约定。
+激励广告嵌入 HUD、菜单或结算弹窗时，按[游戏界面设计规则及结算示例](../app-ui-layout/SKILL.md#game-ui-design-rules)设计可选入口、入账反馈与区域收起后的排布。按场景强化[收益感、挽回感与操作吸引力](../app-ui-layout/references/task-details.md#rewarded-presentation)。奖励判定和发放沿用当前渠道与业务约定。
 
-1. 在技术方案定义统一接口及结果语义。阶段 5 V1 在模块方案中记录广告位、玩家／用户流程、成功和适用的后续回退规则。初期各调用均返回确定性的模拟成功，激励广告返回模拟完成，业务通过同一接口消费，按操作身份确保奖励不会重复发放。
-2. V1 规划初期统一广告接口的调用、模拟成功、适用奖励入账及继续操作。V2 将广告入口和结果状态纳入设计稿。按[玩家视角与广告示意](../app-asset-workflow/references/style-and-production.md#player-view-generation)用可辨认的激励广告图标配收益或动作，禁止重复说明观看条件。确需补字时按[图标旁的文字例外](../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)逐项说明依据。V3 核对实际宿主中观看条件在操作前可识别、读屏名称未回填为可见标签，并验证模拟路径。后续版本明确规划后按目标平台接入 SDK；模拟只证明已执行的业务接线。
-3. 当产品规格明确将真实广告纳入后续版本时，按以下平台接入要求实施并验证。保留统一业务接口，以平台适配器转换真实结果；广告不可用、关闭或失败时遵守规格中的继续路径。
+1. 技术方案明确资格、频控、发放和记录的责任方，统一接口和结果语义。V1 沿实际路径登记点位、回退和用例。初期模拟默认成功，激励返回模拟完成。业务按原任务结算去重，异常在受控测试中单独注入。
+2. V2 将入口和结果状态纳入设计稿。按[玩家视角与广告示意](../app-asset-workflow/references/style-and-production.md#player-view-generation)用可辨认的激励广告图标配收益或动作，不重复说明观看条件。确需补字时按[图标旁的文字例外](../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)逐项说明依据。V3 按已选接入方式回归，核对读屏名称未回填为可见标签。V4 由用户核对操作前能否辨认条件。
+3. 版本与渠道明确选择真实接入后，按下述平台要求实施并验证。保留统一业务接口，用适配器转换真实结果。不可用、关闭或失败时遵守规格中的继续路径。条件不足时只交接已验证的模拟范围和缺口。
 
 ## 真实广告的后续版本
 

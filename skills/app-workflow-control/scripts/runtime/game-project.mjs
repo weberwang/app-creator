@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
+import { checkedLanguageDecision } from './stage2-languages.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
+import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stackProfileLocation, WorkflowError } from './io.mjs';
 import { response } from './responses.mjs';
 import { progressCleanup } from './workflow-cleanup.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { bindMonetizationSource, bindWorkSource, getWorkSource } from './work-source.mjs';
-import { GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productReviewSource } from './product-spec-review.mjs';
+import { GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productMonetizationScope, productReviewSource } from './product-spec-review.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
@@ -49,7 +51,7 @@ export function planGameProjectReturn(work, returnTo, reason) {
 function gameStageNext(work) {
   if (work.globalState === 'COMPLETE') return '按技术方案进入阶段 4';
   if (work.stageId === PROJECT_STAGES[0]) return '用 show_app_workshop（review 为 stage1_concept_review） 展示玩法题材构想，用户确认后完成一次 Grilling。构想有变时将关键决定与修订后的构想同卡确认，再提交 game-stage';
-  if (work.stageId === PROJECT_STAGES[1]) return '确认本版盈利模式，分三组审阅 GDD，在末组统一确认版本范围、成长与验收，最后实际试玩完整 HTML 原型，再提交 game-stage';
+  if (work.stageId === PROJECT_STAGES[1]) return '同卡确认本版盈利模式、支持语言和默认语言，分三组审阅 GDD，在末组统一确认版本范围、成长与验收，最后实际试玩完整 HTML 原型，再提交 game-stage';
   return '走查模块接口、全局数据权威、公共宿主和验证交接，在模块规划后填写内容扩展规划，用 show_app_workshop（review 为 stage3_review） 送审确认，再提交 game-stage';
 }
 
@@ -130,7 +132,7 @@ function checkCardApproval(repo, work, approval, target, label, { stage, directo
   if (!ref.path.startsWith(prefix) || record?.schemaVersion !== VERSION || record.stage !== stage || record.kind !== kind
     || record.workItemId !== work.workItemId || record.projectId !== work.projectId || record.stack !== work.stack
     || record.decision !== 'APPROVED' || record.userMessageRef !== approval.userMessageRef || record.userText !== approval.userText
-    || !record.userMessageRef.startsWith('codex-panel:')
+    || !isReviewDecisionIdentity(record) || !isReviewDecisionIdentity(approval)
     || record.targetRef?.path !== target.path || record.targetRef?.sha256 !== target.sha256) {
     throw new WorkflowError(`${cardLabel}与当前审阅对象或人工确认不匹配`);
   }
@@ -198,6 +200,10 @@ function checkProductApprovals(repo, work, spec, prototype) {
     || !STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === decision.selectedId)) {
     throw new WorkflowError('盈利模式未绑定用户在卡片中实际选择的选项');
   }
+  const languages = checkedLanguageDecision(decision);
+  if (JSON.stringify(languages) !== JSON.stringify(checkedLanguageDecision({ ...decision, selectionDetails: approval.selectionDetails }))) {
+    throw new WorkflowError('阶段记录的界面语言与用户实际选择不一致');
+  }
 }
 
 /** 分阶段核实立项、核心循环和技术方案交接证据。 */
@@ -227,7 +233,9 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     }
     const items = checkGameGddApprovals(repo, work, spec, product);
     checkProductApprovals(repo, work, spec, prototype);
-    return items;
+    // 先校验实际卡片选择，防止调用方改写模式跳过某个渠道的评估。
+    const channels = productMonetizationScope(GDD_FINAL_REVIEW, product.content.toString('utf8'), spec.monetizationReview.selectedId);
+    return { inventory: items, channels };
   } else {
     const architecture = checkRef(repo, spec.architectureRef, '项目架构方案');
     const { template, sha256 } = gameArchitectureTemplate(repo, work.stack);
@@ -254,19 +262,20 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
 /** 复验保存过的阶段记录及其来源，失效时要求退回受影响阶段。 */
 function checkCompletedStages(repo, work, count, completedStageIds) {
   let monetizationId;
+  let channels;
   let inventory;
   let plan;
   for (let phase = 1; phase <= count; phase += 1) {
     const ref = checkRef(repo, work.gameStageRefs?.[phase], `第 ${phase} 阶段记录`);
     const spec = decode(ref.content, `第 ${phase} 阶段记录`);
     const checked = checkStageSpec(repo, work, phase, spec, inventory);
-    if (phase === 2) inventory = checked;
+    if (phase === 2) ({ inventory, channels } = checked);
     if (phase === 3) plan = checked;
     // 复用本轮已核验的真实选择，避免 V1 再读取一次整套游戏阶段记录。
     if (phase === 2) monetizationId = spec.monetizationReview.selectedId;
     completedStageIds?.push(PROJECT_STAGES[phase - 1]);
   }
-  return { monetizationId, inventory, plan };
+  return { monetizationId, channels, inventory, plan };
 }
 
 /** 取已绑定项目的整版内容清单，单独检查生产范围时也要从真实上游恢复。 */
@@ -397,7 +406,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   if (matches.length !== 1 || !sameGame(matches[0].work)) throw new WorkflowError('请提供唯一且同项目、同技术栈的 --game-project');
   const project = matches[0].work;
   if (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE') throw new WorkflowError('阶段 3 技术方案完成后才能绑定游戏工程');
-  const { monetizationId, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  const { monetizationId, channels, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
   work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative, sha256: gameProjectDigest(project) };
   if (work.workItemType === 'FOUNDATION' && work.workflowMode === 'light') throw new WorkflowError('从零游戏的阶段 4 基础工程使用标准模式');
   if (work.workItemType === 'SCENE') {
@@ -407,7 +416,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
     work.gameMount = work.visual.layerType === 'toast' ? 'toasts' : 'popups';
     if (mount !== undefined && mount !== work.gameMount) throw new WorkflowError('瞬态显示层挂载点须匹配类型');
   } else if (mount !== undefined) throw new WorkflowError('只有可见模块需要指定 --mount-layer');
-  bindMonetizationSource(work.gameProjectRef, monetizationId);
+  bindMonetizationSource(work.gameProjectRef, monetizationId, channels);
   contentPlans.set(work.gameProjectRef, plan);
 }
 
@@ -448,8 +457,8 @@ function currentGameProject(repo, work) {
       gameProjectDigest(project) !== work.gameProjectRef.sha256) {
     throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更，请在重审完成后用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
-  const { monetizationId, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
-  bindMonetizationSource(work.gameProjectRef, monetizationId);
+  const { monetizationId, channels, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  bindMonetizationSource(work.gameProjectRef, monetizationId, channels);
   contentPlans.set(work.gameProjectRef, plan);
   return project;
 }

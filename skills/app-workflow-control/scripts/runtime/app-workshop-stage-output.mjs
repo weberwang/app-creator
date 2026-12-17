@@ -459,7 +459,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
         if (visualStage === 'V2') refs.V2.push([target.assetReviewRef, target.targetId || '场景资源']);
       }
       const manifests = [];
-      let productionGroups;
+      let feedbackSource = null;
       if (visualStage === 'V2' && visual.targetProgressRef) {
         // 优先展示主稿和组合结果。收据或交稿发生变化时，不能用旧版本预览掩盖当前缺件。
         try {
@@ -470,15 +470,16 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       for (const [ref, title] of refs[visualStage]) {
         if (!ref) continue;
         const manifest = add(ref, title, invalidated, work);
-        if (ref === work.productionGroupsRef) productionGroups = manifest;
+        if (ref === work.productionGroupsRef || ref === visual.modulePlanRef) feedbackSource = manifest;
         if (manifest) manifests.push(manifest);
       }
       addSummary(workshopUIPlan(root, work));
-      // V2 复用已核验的生产清单，后续阶段只读冻结方案，避免将其列为运行或验收记录。
-      if (visualStage !== 'V1' && GAME_STACKS.includes(work.stack) && work.productionGroupsRef?.sha256) {
-        const groups = visualStage === 'V2' ? productionGroups
-          : frozenManifest(work.productionGroupsRef, invalidated, work, MAX_VISUAL_MANIFEST);
-        addSummary(workshopFeedbackPlan(work, groups));
+      // V1、V2 复用本阶段材料，后续阶段只读冻结分组，避免将其列为运行或验收记录。
+      if (GAME_STACKS.includes(work.stack)) {
+        if (visualStage === 'V3' || visualStage === 'V4') {
+          feedbackSource = frozenManifest(work.productionGroupsRef, invalidated, work, MAX_VISUAL_MANIFEST);
+        }
+        addSummary(workshopFeedbackPlan(root, work, visualStage, feedbackSource));
       }
       // 顶层引用优先登记，避免运行记录提前占用证据清单而漏掉清单下的材料。
       for (const manifest of manifests) addChildren(manifest, work, invalidated);

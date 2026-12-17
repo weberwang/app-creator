@@ -1,13 +1,27 @@
 import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { targetContext, frozenTargetGroups } from './target-gate.mjs';
+import { stateControlSpecs } from './control-design.mjs';
 import { revisionEditIds } from './change-assessment.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps, requireEqual } from './target-records.mjs';
 
 /** 工作项切换或简报重签后，旧卡片不能沿用原目标给新版本派图。 */
 function visualContext(repo, work, steps) {
   const plan = readTargetJson(repo, work.visual.modulePlanRef, '工坊 V1 模块方案');
-  return targetContext(repo, work, plan, steps, { historical: work.globalState === 'COMPLETE' });
+  return { plan, ...targetContext(repo, work, plan, steps, { historical: work.globalState === 'COMPLETE' }) };
+}
+
+/** 简报不带可交互标记，回到同一份 V1 方案区分可点的激励入口和等待、已领等只读状态。 */
+function gameMasterFocus(stack, plan, stateId) {
+  if (!GAME_STACKS.includes(stack)) return '';
+  const rewarded = new Set((plan.placements ?? []).filter(point => point.format === 'rewarded').map(point => point.id));
+  const actionable = plan.controls?.some(control => control.stateId === stateId && control.interactive !== false
+    && rewarded.has(control.placementId));
+  if (!actionable) return GAME_VISIBLE_STATE_RULE;
+  return GAME_VISIBLE_STATE_RULE
+    + '仅对本状态可点的激励广告入口，按 skills/app-ui-layout/references/task-details.md#rewarded-presentation 选择视觉重点。'
+    + '用已有结果与额外所得的对照强化收益感。只有能续接时才用真实保留的进度和返回点强化挽回感。'
+    + '把按钮放在奖励或动作旁，用清晰轮廓和按压层次增强操作吸引力。保留明确的广告标识和免费路径，只画清单内的文字，不提前画出成功状态。';
 }
 
 /** 主稿可能只呈现某个互斥状态。按任务限定允许绘制的内容，防止把主稿上的前景带入共用底板。 */
@@ -26,22 +40,25 @@ export function visualWorkshopTargets(repo, work, policy) {
   if (!work.visual.targetProgressRef) return [];
   const steps = readTargetSteps(repo, work);
   if (steps.assets || (steps.master && !steps.layout)) return [];
-  const { brief, design, layout } = visualContext(repo, work, steps);
+  const { plan, brief, design, layout } = visualContext(repo, work, steps);
   const { briefRef } = steps.brief.result;
   if (!design) {
     if (brief.mode !== 'new' || brief.method === 'figma-direct') return [];
     requireEqual(brief.method, policy.designImageMethod, '工坊出稿路线');
     const { requestId, method, stateId, viewport, safeArea, composition, constraints, levelId, levelRef } = brief;
+    const controlSpecs = stateControlSpecs(brief, stateId);
     return [{
       id: 'visual:master:' + requestId, label: '完整效果图', productionStep: 'master',
       method, stateId, viewport, safeArea, composition, constraints, ...(levelId && { levelId }),
+      ...(controlSpecs.length && { controlSpecs }),
       briefRef, designRequestId: requestId, workItemId: work.workItemId, objectId: work.visual.objectId,
       basis: [briefRef, brief.modulePlanRef, levelRef].filter(Boolean), styleBaselineRef: brief.globalVisualBaselineRef,
       promptFocus: 'V2.1 依据简报、V1 模块方案、关卡配置和阶段 4 美术规范制作一张完整高保真效果图。'
         + '只绘制代表状态下全部可见内容，遵守视口、安全区、空间比例和关卡实际布局。全局稿只用于提取美术方向，不沿用构图。'
         + '其他状态只按必要差异补图，禁止用功能流程图、运行截图或占位草图替代主稿。交稿后整批送审，用户确认前不得拆解。'
         + '产出目标视口尺寸的 PNG。visual-master 交稿记录的 requestId 用 designRequestId，回填工坊候选用外层 requestId。'
-        + UI_LAYOUT_RULE + (GAME_STACKS.includes(work.stack) ? GAME_VISIBLE_STATE_RULE : ''),
+        + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs，按控件绑定可见文字下标和读屏名称。交稿保留实际提示词及输入，未出图状态用 stateControls。' : '')
+        + UI_LAYOUT_RULE + gameMasterFocus(work.stack, plan, stateId),
     }];
   }
   if (policy.formalImageMethod === 'svg-to-png') return [];

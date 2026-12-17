@@ -41,12 +41,65 @@ function fixture(t, stack) {
     outputRef: store(outputs.at(-1).path, 'measured result'),
   }));
   /** 在同一批记录内修改观察样本，保留其余真实来源。 */
-  function check(rows, items = outputs, extra = {}) {
+  function check(rows, items = outputs, extra = {}, modulePlan) {
     const runtime = store('module.json', { ...identity, productionGroupsRef: work.productionGroupsRef, observations: rows, ...extra });
-    return assertNativeModule(repo, work, 'V3', plan, { items: [...items, { category: 'module-runtime', status: 'PASS', path: runtime.path }] });
+    return assertNativeModule(repo, work, 'V3', plan, { items: [...items, { category: 'module-runtime', status: 'PASS', path: runtime.path }] }, modulePlan);
   }
   return { repo, work, plan, observations, outputs, check, store };
 }
+
+/** 运行消费者仅从 V1 读取业务配置，实测内容不可用一份自定义清单替代。 */
+test('V3 逐控件检查显隐、命中区、读屏、发放结果和异常，状态文案无虚构热区', t => {
+  const { observations, check } = fixture(t, 'flutter');
+  const point = { id: 'result.more', channel: '首版', stateId: 'ready', format: 'rewarded', delivery: 'simulated',
+    benefit: { id: 'bonus', type: '金币', operation: 'multiply', value: 2 } };
+  const name = '观看广告，领取双倍金币';
+  const modulePlan = { placements: [point], controls: [
+    { id: 'more', placementId: point.id, stateId: 'ready', baseVisible: true, iconMeaning: '激励广告', accessibleName: '观看广告，领取{multiplier}金币' },
+    { id: 'progress', stateId: 'waiting', condition: 'ordinary', visibleText: ['3/10'], accessibleName: '共十项，已完成三项', interactive: false },
+  ] };
+  const actual = { id: 'more', visible: true, placementId: point.id, iconMeaning: '激励广告', accessibleName: name, visibleText: ['x2'],
+    benefitType: '金币', hitBounds: { x: 12, y: 120, width: 98, height: 44 } };
+  const progress = { id: 'progress', visible: true, visibleText: ['3/10'], accessibleName: '共十项，已完成三项' };
+  observations[0].controls = [actual];
+  observations[1].controls = [progress];
+  /** 当前清单中的独立 PASS 输出和真实文件引用由原有夹具建立。 */
+  const verify = () => check(observations, undefined, {}, modulePlan);
+  assert.throws(verify, /result.more.*正常路径/);
+  const paid = { placementId: point.id, source: 'simulated', event: 'completed', confirmed: true,
+    settlementId: 'round-1', grantedTo: 'round-1', grants: 1, base: 100, total: 200, sequence: ['confirmed', 'grant'] };
+  observations[0].placementRuns = [paid, { placementId: point.id, source: 'injected', event: 'cancelled', confirmed: false, grants: 0, baseKept: true }];
+  assert.doesNotThrow(verify);
+  // 合计正确也须先确认再发放。迟到的重复确认不能触发第二笔奖励。
+  paid.sequence = ['grant', 'confirmed'];
+  assert.throws(verify, /result.more.*sequence/);
+  paid.sequence = ['confirmed', 'grant', 'confirmed'];
+  assert.doesNotThrow(verify);
+  paid.total = 300;
+  assert.throws(verify, /result.more.*total.*200.*300/);
+  paid.total = 200;
+  for (const [patch, error] of [[{ visible: false }, /more.*可见/], [{ hitBounds: { ...actual.hitBounds, width: 0 } }, /more.*hitBounds/],
+    [{ accessibleName: '继续' }, /more.*accessibleName/], [{ visibleText: ['双倍领取'] }, /more.*期望.*x2/]]) {
+    observations[0].controls = [{ ...actual, ...patch }];
+    assert.throws(verify, error);
+  }
+  observations[0].controls = [actual];
+  progress.hitBounds = actual.hitBounds;
+  assert.throws(verify, /非交互控件 progress/);
+  observations[1].controls = [];
+  assert.throws(verify, /progress.*waiting.*缺失/);
+});
+
+test('无界面服务同样从 V1 启用范围读取 V3 观察，不要求显示控件', t => {
+  const { observations, check } = fixture(t, 'nodejs');
+  const modulePlan = { placements: [{ id: 'feed', channel: '本版', format: '原生信息流', delivery: 'simulated' }] };
+  observations[0].placementRuns = [
+    { placementId: 'feed', event: 'shown', source: 'simulated', shows: 1, continued: true },
+    { placementId: 'feed', event: 'no-fill', source: 'injected', shows: 0, continued: true },
+  ];
+  assert.doesNotThrow(() => check(observations, undefined, {}, modulePlan));
+  assert.throws(() => check(observations), /feed.*V1 已启用点位/);
+});
 
 for (const stack of STACKS) {
   test(stack + ' 采用同一修改评估入口，显示模块核对五项，服务端独立判断消费方', t => {
@@ -137,39 +190,72 @@ for (const stack of STACKS) {
   });
 }
 
+/** 采集逐次结算，提示可合并，须通过连续输入的实测检查。 */
+function pickupPlan() {
+  return { entries: [
+    { kind: 'function', id: 'collect', design: {
+      feedback: '逐件入账并显示合计提示', impacts: [{ kind: 'state', id: 'ready', effect: '更新采集总量' }],
+      feedbackCases: [{ event: 'pickup.accepted', trigger: '玩家拾取物品', targets: ['state:ready'], mode: 'new', checks: ['rapid'] }],
+    } },
+    { kind: 'state', id: 'ready' },
+  ] };
+}
+
+/** 静态图例没有拾取操作，宿主和独立显示层都无需为它另建事件。 */
+function legendPlan() {
+  return { entries: [
+    { kind: 'function', id: 'legend', design: {
+      feedback: '只显示物品图例', impacts: [{ kind: 'state', id: 'ready', effect: '显示物品名称' }],
+      feedbackCases: [{ event: 'legend.show', trigger: '进入物品图例', targets: ['state:ready'],
+        mode: 'none', reason: '纯静态物品图例，仅展示名称，没有玩家操作或结算' }],
+    } },
+    { kind: 'state', id: 'ready' },
+  ] };
+}
+
 /** 用真实的 V1 功能标识关联可反复触发的一个事件，两个状态共用同组手感与反馈。 */
 function pickup() {
   return { event: 'pickup.accepted', functionId: 'collect', gameFeel: '采集立即生效且不阻塞下一次移动',
-    juice: '200 毫秒内只展示一次合计提示', fallback: '静音和减少动态时保留总量' };
+    juice: '200 毫秒内只展示一次合计提示', fallback: '静音和减少动态时保留总量',
+    level: 'L1', channels: ['text'], timing: '入账后立即提示 200 毫秒', stop: '窗口结束或离开场景时清除提示',
+    repeat: { policy: 'merge', maxConcurrent: 1, windowMs: 200, reset: '合并窗口结束时恢复' } };
 }
 
 for (const stack of GAME_STACKS) {
   test(stack + ' 主动交接操作手感与 Juice，V3 跨状态只需一份实际事件观察', t => {
     const { work, plan, observations, check, store } = fixture(t, stack);
     work.workItemType = 'SCENE';
-    const v1 = { entries: [{ kind: 'function', id: 'collect' }, { kind: 'state', id: 'ready' }] };
+    const v1 = pickupPlan();
     const group = plan.groups[0];
     group.kind = 'world';
     assert.match(feedbackGuidance(work, 'V2'), /Game Feel.*Juice/);
-    assert.throws(() => assertGameFeedback(work, v1, plan), /Game Feel/);
-    assert.doesNotThrow(() => assertGameFeedback(work, v1, { ...plan, noFeedbackReason: '静态场景复用已验收的交互' }));
+    const staticPlan = { ...plan, noFeedbackReason: '纯静态场景只展示图例和物品名称' };
+    assert.throws(() => assertGameFeedback(work, legendPlan(), plan), /Game Feel/);
+    assert.doesNotThrow(() => assertGameFeedback(work, legendPlan(), staticPlan));
+    assert.throws(() => assertGameFeedback(work, v1, staticPlan), /pickup.accepted|noFeedbackReason/);
     group.feedbackEvents = [pickup()];
     assert.doesNotThrow(() => assertGameFeedback(work, v1, plan));
     assert.throws(() => assertGameFeedback(work, v1, { ...plan, noFeedbackReason: '重复说明' }), /noFeedbackReason/);
     work.productionGroupsRef = store('groups.json', plan);
-    assert.throws(() => check(observations), /缺少反馈事件.*pickup/);
+    Object.assign(observations[0], { consumer: '物品栏', action: '拾取物品', result: '更新物品总量并显示合计提示' });
+    /** 同组的事件名和高频检查均须绑定原始的 V1 采集决定。 */
+    const verify = () => check(observations, undefined, {}, v1);
+    assert.throws(verify, /缺少反馈事件.*pickup/);
     observations[0].feedbackEvents = ['pickup.accepted'];
-    assert.doesNotThrow(() => check(observations));
+    assert.throws(verify, /rapid/);
+    observations[0].feedbackChecks = [{ event: 'pickup.accepted', scenario: 'rapid',
+      action: '200 毫秒内连续拾取三件物品', result: '三件均入账，合计提示只显示一次' }];
+    assert.doesNotThrow(verify);
     observations[1].feedbackEvents = ['other'];
-    assert.throws(() => check(observations), /反馈事件与生产组不匹配/);
+    assert.throws(verify, /反馈事件与生产组不匹配/);
     observations[1].feedbackEvents = ['pickup.accepted', 'pickup.accepted'];
-    assert.throws(() => check(observations), /不重复的事件名/);
+    assert.throws(verify, /不重复的事件名/);
   });
 }
 
 test('反馈归属唯一，不能绑定状态冒充玩法功能，数据增量和应用不引入游戏交接', () => {
   const work = { stack: 'phaser', workItemType: 'SCENE' };
-  const v1 = { entries: [{ kind: 'function', id: 'collect' }, { kind: 'state', id: 'ready' }] };
+  const v1 = pickupPlan();
   const ref = { path: 'src/collect.ts', sha256: 'a'.repeat(64) };
   const event = pickup();
   const group = { id: 'actor', name: '移动与采集', kind: 'world', art: [], sourceRef: ref,
@@ -184,6 +270,11 @@ test('反馈归属唯一，不能绑定状态冒充玩法功能，数据增量�
   for (const key of Object.keys(event)) {
     const missing = structuredClone(data);
     delete missing.groups[0].feedbackEvents[0][key];
+    // repeat 是否必填取决于 V1 的 rapid 决定，仅检查 V2 的结构无法推断。
+    if (key === 'repeat') {
+      assert.throws(() => assertGameFeedback(work, v1, missing), /repeat|rapid/);
+      continue;
+    }
     assert.equal(validate(missing), false, key);
     assert.throws(() => assertGameFeedback(work, v1, missing), /反馈事件/);
   }
@@ -195,11 +286,12 @@ test('反馈归属唯一，不能绑定状态冒充玩法功能，数据增量�
   const layer = { stack: 'phaser', workItemType: 'DISPLAY_LAYER' };
   assert.match(feedbackGuidance(layer, 'V2'), /Game Feel.*Juice.*宿主已有的事件直接复用/);
   assert.match(feedbackGuidance(layer, 'V3'), /实际宿主/);
-  assert.doesNotThrow(() => assertGameFeedback(layer, v1, { groups: [{ kind: 'hud' }] }));
+  assert.doesNotThrow(() => assertGameFeedback(layer, legendPlan(), { groups: [{ kind: 'hud' }] }));
   const extension = { stack: 'phaser', workItemType: 'MODULE' };
   assert.match(feedbackGuidance(extension, 'V2', { kind: 'content' }), /复用既有操作手感/);
   for (const candidate of [extension, { stack: 'expo', workItemType: 'PAGE' }]) {
-    assert.doesNotThrow(() => assertGameFeedback(candidate, v1, { groups: [{ kind: 'data' }] }));
+    const basicPlan = { entries: [{ kind: 'function', id: 'collect' }, { kind: 'state', id: 'ready' }] };
+    assert.doesNotThrow(() => assertGameFeedback(candidate, basicPlan, { groups: [{ kind: 'data' }] }));
     assert.equal(feedbackGuidance(candidate, 'V2'), undefined);
   }
 });
