@@ -42,14 +42,14 @@
       inferredDefaults: snapshot.inferredDefaults ?? [], preserveDescription: !force });
   }
 
-  /** 与宿主建立请求响应关联，避免重复响应修改当前状态。 */
+  /** 数值工具可等待一分钟，宿主初始化仍使用原回执时限。 */
   function request(method, params) {
     return new Promise((resolve, reject) => {
       const id = ++sequence;
       const timeout = window.setTimeout(() => {
         pending.delete(id);
         reject(new Error('请求超时，请重试。'));
-      }, 30000);
+      }, method === 'tools/call' ? 60000 : 30000);
       pending.set(id, { resolve, reject, timeout });
       window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
     });

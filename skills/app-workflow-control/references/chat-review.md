@@ -26,7 +26,7 @@
 
 ## 提交之后
 
-- 以实际返回的 `decision` 和 `decisionRef` 为准。只有正式的 `APPROVED` 可按原控制器核验后放行。阶段 1 仍须完成 Grilling。阶段 3 仅确认已保存路线，`ROUTES_SELECTED` 先同步受影响的方案，再送审同一节点。
+- 以实际返回的 `decision` 和 `decisionRef` 为准。只有正式的 `APPROVED` 可按原控制器核验后放行。阶段 1 仍须完成 Grilling。阶段 3 的聊天表单只使用原卡已保存的路线。改选影响正文时，确认即授权按选择自动同步相关章节。收到 `ROUTES_SELECTED` 后按[阶段 3 同步步骤](game-project-stages.md#stage-3-technical-plan-review)更新并校验，一致后沿用原决定直接推进。仅新增选项、待决问题或超范围改动回原卡询问。
 - `REJECTED` 按真实反馈修订同一批次。资产卡的 `feedbackOnly` 仅传递意见，不生成放行决定或新的执行请求。撤回先显示下游影响，确认后保留工程文件及历史，原续作不能继续作为放行依据。
 - 有 `workshopContinuation` 时按[既有交接规则](stage5-review-cards.md#codex-卡片交接与下一审阅)领取同一 `requestId`。聊天已收到结果，无需重复发消息。已在执行的请求只能用原 `claimId` 恢复，已完成、已打开的请求不重做。新稿通过 `refresh_app_workshop` 送回已有工坊并附 `previousReview`。当前对话没有原卡时，按首次展示规则调用 `show_app_workshop`。
 - 实体逐项审阅、字段删除影响和最终封存按[专用流程](../../app-creator-workflow/references/module-entity-review.md)办理。真实试玩、视觉稿与媒体确认、图集导出、V4 和整体验收仍须核对原件和真实用户结论。V3 自主验证不补签。阶段 8 本地候选的批准不授权实际导出、签名、上传、付费或发布。受保护操作单独核对 F4。

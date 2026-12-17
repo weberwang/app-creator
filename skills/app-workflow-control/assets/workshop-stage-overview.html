@@ -558,7 +558,7 @@
       // 计划独立于待办和审阅状态，已完成或受阻的工作项也保留本批范围。
       if (item.levelPlan) card.append(makeElement('p', 'workshop-review-text', '关卡计划 · ' + item.levelPlan));
       if (item.levelPlan) window.workshopReviewVisual?.compact(card.lastElementChild, '查看关卡计划');
-      const nextStep = item.blockedReason || returned?.feedback || (syncing && '按已选路线更新技术方案后，在原卡复审。') || item.nextStep
+      const nextStep = item.blockedReason || returned?.feedback || (syncing && '按已选路线自动同步相关章节，校验一致后直接继续。') || item.nextStep
         || (item.unavailable ? '暂时无法读取当前审阅，请刷新后重试。' : '');
       if (!completed && nextStep && (!hasReviewAction || item.blockedReason)) {
         appendWorkshopReviewText(card, makeElement, nextStep, '查看后续安排');

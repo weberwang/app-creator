@@ -3,10 +3,11 @@ import { readAppWorkshopResource } from '../../skills/app-workflow-control/scrip
 import { createCardClient } from './workshop-card-client-fixture.mjs';
 
 /** 在隔离宿主中运行实际卡片脚本，记录用户触发的消息。 */
-export async function panel(uri = 'ui://app-workshop/v4/stage1-concept-review.html') {
+export async function panel(uri = 'ui://app-workshop/v4/stage1-concept-review.html', { inline = false } = {}) {
   const nodes = new Map();
   const requests = [];
   const listeners = new Map();
+  const timers = new Map();
 
   /** 为页面使用的事件及状态提供最小 DOM。 */
   function element(tagName) {
@@ -37,9 +38,13 @@ export async function panel(uri = 'ui://app-workshop/v4/stage1-concept-review.ht
   const parent = { postMessage(message) { requests.push(message); } };
   const context = createContext({
     document: { getElementById: getNode, createElement: element },
-    window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(event, handler) { listeners.set(event, handler); } },
+    window: { parent, setInterval() {}, clearInterval() {},
+      /** 只在用例主动推进时触发请求超时，正常回执仍按原计时器撤销。 */
+      setTimeout(callback, ms) { timers.set(callback, ms); return callback; },
+      clearTimeout(callback) { timers.delete(callback); },
+      addEventListener(event, handler) { listeners.set(event, handler); } },
   });
-  const { contents: [{ text: html }] } = await readAppWorkshopResource(uri);
+  const { contents: [{ text: html }] } = await readAppWorkshopResource(uri, { sharedCardClient: inline });
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 模拟宿主响应并等待异步处理完成。 */
@@ -48,8 +53,17 @@ export async function panel(uri = 'ui://app-workshop/v4/stage1-concept-review.ht
     await new Promise((resolve) => setImmediate(resolve));
   }
 
-  await deliver({ id: requests.at(-1).id, result: {} });
+  await deliver({ id: requests.at(-1).id, result: inline ? { hostCapabilities: { workshopDelivery: true } } : {} });
   return { getNode, requests, deliver, current: () => requests.at(-1),
+    /** 仅触发当前在途工具调用的一分钟计时，不提前触发交接回执。 */
+    async expireRequest() {
+      const callbacks = [...timers].filter(([, ms]) => ms === 60000);
+      if (callbacks.length !== 1) throw new Error('当前必须只有一个在途的宿主请求');
+      const [[expire]] = callbacks;
+      timers.delete(expire);
+      expire();
+      await new Promise((resolve) => setImmediate(resolve));
+    },
     /** 模拟已装载的 Codex 卡片交接组件。 */
     enableCardClient() { context.window.workshopCardClient = createCardClient(); },
     /** 转交独立编辑器返回的版本。 */

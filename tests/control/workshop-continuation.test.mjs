@@ -10,6 +10,7 @@ import test, { after, before } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createFixture } from './controller-fixture.mjs';
 import { continuationCards } from './workshop-continuation-fixture.mjs';
+import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { callWorkshopContinuation, isWorkshopContinuationTool } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import {
   ackWorkshopContinuationOpened, beginWorkshopContinuationDelivery, claimWorkshopContinuation,
@@ -330,16 +331,30 @@ test('一次确定失败可重新发送，新发送凭据不能由旧发送方�
   await assert.rejects(finishWorkshopContinuationDelivery(repo, { ...identity, deliveryId: first.deliveryId, result: 'sent' }), /凭据无效/);
 });
 
+test('等待被占用的工作项时，其他项目仍可登记续作且两笔记录均保留', async (t) => {
+  const first = await fixture();
+  const second = await fixture();
+  t.after(() => Promise.all([first, second].map(({ repo }) => rm(repo, { recursive: true, force: true }))));
+  const { requestId } = await registerWorkshopContinuation(first.repo, first.details);
+  let delivery;
+  let other;
+  await withWorkLock(first.repo, first.workPath, async () => {
+    delivery = beginWorkshopContinuationDelivery(first.repo, { workItemPath: first.workPath, requestId });
+    other = await registerWorkshopContinuation(second.repo, second.details);
+  });
+  assert.equal((await delivery).canSend, true);
+  assert.equal(readWorkshopContinuation(second.repo, { workItemPath: second.workPath, requestId: other.requestId }).status, 'registered');
+});
+
 test('两个窗口同时抢占时只有一个发送所有者', async () => {
   const { repo, workPath, details } = await fixture();
   const { requestId } = await registerWorkshopContinuation(repo, details);
   const identity = { workItemPath: workPath, requestId };
-  const results = await Promise.allSettled([
+  const results = await Promise.all([
     beginWorkshopContinuationDelivery(repo, identity),
     beginWorkshopContinuationDelivery(repo, identity),
   ]);
-  assert.equal(results.filter((result) => result.status === 'fulfilled' && result.value.canSend).length, 1);
-  for (const result of results.filter((item) => item.status === 'rejected')) assert.equal(result.reason.code, 'BUSY');
+  assert.deepEqual(results.map((result) => result.canSend), [true, false]);
   assert.equal(readWorkshopContinuation(repo, identity).status, 'delivering');
 });
 

@@ -156,7 +156,7 @@ function savedRoutes(snapshot, decision) {
       + (row.note ? `，补充说明「${display(row.note)}」` : '');
   });
   const action = decision === 'REJECTED' ? '退回方案并保留以下路线选择'
-    : routeSyncRequired?.length ? '仅确认以下路线，正文同步后须再审' : '确认技术方案并将以下路线决定写入正文';
+    : routeSyncRequired?.length ? '确认以下路线并授权自动同步相关章节，校验一致后直接继续' : '确认技术方案并将以下路线决定写入正文';
   return { action, summary: [`路线草稿第 ${routeDraftVersion} 版，改选请先回原卡保存。`, ...lines].join('\n'),
     args: { selectionDetails, routeDraftVersion } };
 }

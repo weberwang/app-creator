@@ -6,6 +6,7 @@ import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runti
 import { advanceProjectReviewStage, listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
+import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { previewWorkshopReset, applyWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset.mjs';
 import { createFixture, projectGrillingFixture, put } from './controller-fixture.mjs';
@@ -13,7 +14,11 @@ import { createFixture, projectGrillingFixture, put } from './controller-fixture
 /** 暂停与恢复均走工作流入口，所有令牌和审阅资料仅写入当前隔离项目。 */
 async function project(t) {
   const { repo, workPath } = await createFixture({ type: 'PROJECT' });
-  t.after(() => rm(repo, { recursive: true, force: true }));
+  t.after(async () => {
+    // 保留测试中的并发暂停和恢复，只在销毁临时项目之前等待读盘任务退出。
+    await waitForReviewCleanup();
+    await rm(repo, { recursive: true, force: true });
+  });
   for (const name of ['STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'WORKSHOP_RESET_PREVIEWS_DIR']) {
     const previous = process.env[name];
     process.env[name] = join(repo, name);

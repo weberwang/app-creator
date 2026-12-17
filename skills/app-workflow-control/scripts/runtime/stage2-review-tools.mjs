@@ -1,7 +1,8 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
-import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults, productSectionDecisionRefs, projectReviewTools } from './project-review-card.mjs';
+import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults,
+  productSectionDecisionRefs, projectReviewTools, readProjectReviewSubmission } from './project-review-card.mjs';
 import { isGameProject } from './game-project.mjs';
 import { languageSchema, languageSelection, scopeReviewTitle } from './stage2-languages.mjs';
 import { PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, monetizationDesignInstruction, productFinalSections, productMonetizationScope } from './product-spec-review.mjs';
@@ -92,6 +93,11 @@ const config = {
 
 /** 注册阶段 2 展示、读取和用户提交工具。 */
 export const stage2ReviewTools = projectReviewTools(config);
+
+/** 根据原卡凭据核对产品决定、原型及语言选择。 */
+export function readStage2Submission(token) {
+  return readProjectReviewSubmission(config, token);
+}
 
 /** 通过共用审阅机制处理当前阶段 2 工具调用。 */
 export function callStage2ReviewTool(repo, name, args, signal) {

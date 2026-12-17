@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { repoPath } from './io.mjs';
+import { withWorkLock } from './work-lock.mjs';
 
 const MAX_FILES = 20000;
 const MAX_CANDIDATES = 200;
 const MAX_BYTES = 1024 * 1024 * 1024;
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
-const IGNORED_DIRS = new Set(['.git', 'Library', 'Temp', 'node_modules', 'obj']);
+// 前台工作项锁最多等待 375 毫秒。后台为目录复核和删除合计留出更短的时间，超出时保留剩余文件。
+const COMMIT_BUDGET_MS = 150;
+// Unity 与 Cocos 的缓存名称大小写不同。只跳过项目根目录，文档中同名的子目录仍可能引用决定。
+const IGNORED_DIRS = new Set(['.git', 'library', 'temp', 'node_modules', 'obj']);
 
 /** 仅沿控制器实际生成的轮次后缀向前查找，避免按项目编号前缀误选其他工作项。 */
 export function reviewRoots(work) {
@@ -44,78 +48,138 @@ function activeContent(relative, content, workItemPath, manifests) {
   return JSON.stringify(record);
 }
 
-/** 扫描普通文件中的所有候选文件名，无法核实完整消费者时放弃清理。 */
-function findReferences(repo, candidates, workItemPath, manifests) {
+/** 无锁扫描后要复核目录与文件身份，防止遗漏中途新增或被替换的消费者。 */
+function sameFile(before, after) {
+  return before.dev === after.dev && before.ino === after.ino && before.size === after.size
+    && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs;
+}
+
+/** 将文档中的路径、摘要或消息引用计入保护范围，延迟核对的控制文件与普通文档采用同一规则。 */
+function inspectConsumer(repo, relative, workItemPath, manifests, candidates, referenced, scan) {
+  if (++scan.files > MAX_FILES) throw new Error('项目文件数量超过清理预算');
+  const absoluteFile = repoPath(repo, relative).absolute;
+  const info = lstatSync(absoluteFile);
+  if (!info.isFile()) throw new Error('扫描时文件类型发生变化');
+  if (info.size > MAX_FILE_BYTES || (scan.bytes += info.size) > MAX_BYTES) throw new Error('项目文件超过清理预算');
+  const bytes = readFileSync(absoluteFile);
+  const after = lstatSync(absoluteFile);
+  if (!sameFile(info, after)) throw new Error('扫描时项目文件发生变化');
+  scan.stamps?.set(absoluteFile, after);
+  // PowerShell 生成的文档可能使用 UTF-16，按字节序读取其引用。
+  let content;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) content = bytes.toString('utf16le');
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const swapped = Buffer.from(bytes.subarray(2, bytes.length - bytes.length % 2));
+    content = swapped.swap16().toString('utf16le');
+  } else content = bytes.toString('utf8');
+  content = activeContent(relative, content, workItemPath, manifests).toLowerCase();
+  for (const candidate of candidates) {
+    if (relative !== candidate.path && candidate.identities.some((identity) => content.includes(identity))) referenced.add(candidate.path);
+  }
+}
+
+/** Windows 上打开工作项也可能让前台原子替换失败。延后精确匹配的两个文件，不跳过其所在目录。 */
+function pathKey(relative) {
+  return process.platform === 'win32' ? relative.toLowerCase() : relative;
+}
+
+/** 扫描普通文件中的所有候选文件名。仅后台清理需要在取得短锁后再核对整份快照。 */
+function findReferences(repo, candidates, workItemPath, manifests, snapshot) {
   const referenced = new Set();
   const queue = [''];
-  let fileCount = 0;
-  let bytesRead = 0;
+  const scan = snapshot ?? { files: 0, bytes: 0 };
   while (queue.length) {
     const directory = queue.pop();
     const absolute = directory ? repoPath(repo, directory).absolute : repo;
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
+    const before = snapshot && lstatSync(absolute);
+    const entries = readdirSync(absolute, { withFileTypes: true });
+    if (snapshot) {
+      if (!before.isDirectory() || !sameFile(before, lstatSync(absolute))) throw new Error('扫描时目录发生变化');
+      snapshot.stamps.set(absolute, before);
+      if (absolute === snapshot.lockParent) {
+        snapshot.siblings = entries.map((entry) => entry.name).sort();
+        // 不读取前台的锁文件，防止在 Windows 上干扰前台释放锁。
+        if (snapshot.siblings.includes(snapshot.lockName)) throw new Error('工作项正在更新');
+      }
+    }
+    for (const entry of entries) {
       if (entry.isSymbolicLink()) throw new Error('项目包含无法核实的链接');
       if (entry.isDirectory()) {
-        if (directory || !IGNORED_DIRS.has(entry.name)) queue.push(directory ? `${directory}/${entry.name}` : entry.name);
+        if (directory || !IGNORED_DIRS.has(entry.name.toLowerCase())) queue.push(directory ? `${directory}/${entry.name}` : entry.name);
         continue;
       }
       if (!entry.isFile()) throw new Error('项目包含无法核实的文件');
-      if (++fileCount > MAX_FILES) throw new Error('项目文件数量超过清理预算');
       const relative = directory ? `${directory}/${entry.name}` : entry.name;
-      const absoluteFile = repoPath(repo, relative).absolute;
-      const info = lstatSync(absoluteFile);
-      if (info.size > MAX_FILE_BYTES || (bytesRead += info.size) > MAX_BYTES) throw new Error('项目文件超过清理预算');
-      const bytes = readFileSync(absoluteFile);
-      const after = lstatSync(absoluteFile);
-      if (info.dev !== after.dev || info.ino !== after.ino || info.size !== after.size || info.mtimeMs !== after.mtimeMs) {
-        throw new Error('扫描时项目文件发生变化');
+      if (snapshot?.protected.has(pathKey(relative))) {
+        snapshot.deferred.push(relative);
+        continue;
       }
-      // PowerShell 生成的文档可能使用 UTF-16，按字节序读取其引用。
-      let content;
-      if (bytes[0] === 0xff && bytes[1] === 0xfe) content = bytes.toString('utf16le');
-      else if (bytes[0] === 0xfe && bytes[1] === 0xff) {
-        const swapped = Buffer.from(bytes.subarray(2, bytes.length - bytes.length % 2));
-        content = swapped.swap16().toString('utf16le');
-      } else content = bytes.toString('utf8');
-      content = activeContent(relative, content, workItemPath, manifests).toLowerCase();
-      for (const candidate of candidates) {
-        if (relative !== candidate.path && candidate.identities.some((identity) => content.includes(identity))) referenced.add(candidate.path);
-      }
+      inspectConsumer(repo, relative, workItemPath, manifests, candidates, referenced, scan);
       if (referenced.size === candidates.length) return referenced;
     }
   }
   return referenced;
 }
 
-/** 共用引用扫描和删除前复核，任何清理失败都不能推翻已持久化的推进结果。 */
+/** 只处理已核实没有消费者的原始文件，硬链接和同名替换文件一律保留。 */
+function removeChecked(repo, candidates, referenced, removed, deadline = Infinity) {
+  for (const candidate of candidates) {
+    if (referenced.has(candidate.path)) continue;
+    if (performance.now() > deadline) return false;
+    const target = repoPath(repo, candidate.path).absolute;
+    const stat = lstatSync(target);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > MAX_FILE_BYTES
+      || createHash('sha256').update(readFileSync(target)).digest('hex') !== candidate.hash) continue;
+    if (performance.now() > deadline) return false;
+    unlinkSync(target);
+    removed.push(candidate.path);
+  }
+  return true;
+}
+
+/** 推进清理已有工作项锁，继续同步返回快照及临时稿的处置清单。 */
 export function removeUnreferenced(repo, candidates, workItemPath, manifests) {
   const result = { removed: [], warnings: [] };
   if (!candidates.length) return result;
   try {
     if (candidates.length > MAX_CANDIDATES) throw new Error('失效文件数量超过清理预算');
     const referenced = findReferences(repo, candidates, workItemPath, manifests);
-    for (const candidate of candidates) {
-      if (referenced.has(candidate.path)) continue;
-      const target = repoPath(repo, candidate.path).absolute;
-      const stat = lstatSync(target);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > MAX_FILE_BYTES
-        || createHash('sha256').update(readFileSync(target)).digest('hex') !== candidate.hash) continue;
-      unlinkSync(target);
-      result.removed.push(candidate.path);
-    }
+    removeChecked(repo, candidates, referenced, result.removed);
   } catch (error) {
     result.warnings.push('失效文件清理未完成：' + error.message);
   }
   return result;
 }
 
-/** 仅在新确认已经落盘后删除本审阅可证明无消费者的旧决定。 */
-export function pruneSupersededReviews({ repo, currentRef, directoryPaths, matchRecord, workItemPath,
+/** 锁文件本身会改变父目录时间，只对该目录比较排除本次锁之后的完整文件名集合。 */
+function unchanged(snapshot, deadline) {
+  for (const [path, before] of snapshot.stamps) {
+    if (performance.now() > deadline) return false;
+    const now = lstatSync(path);
+    if (path !== snapshot.lockParent) {
+      if (!sameFile(before, now)) return false;
+      continue;
+    }
+    if (now.dev !== before.dev || now.ino !== before.ino || !now.isDirectory()) return false;
+    const names = readdirSync(path).filter((name) => name !== snapshot.lockName).sort();
+    if (names.length !== snapshot.siblings.length || names.some((name, i) => name !== snapshot.siblings[i])) return false;
+  }
+  return Boolean(snapshot.siblings);
+}
+
+/** 先在工作线程无锁扫描，最后只为核对快照和删除取得工作项锁。延迟到达的任务不能删除新轮次。 */
+export async function pruneSupersededReviews({ repo, currentRef, directoryPaths, matchRecord, workItemPath, location, isCurrent,
   candidateName = /^decision-[0-9a-f-]{36}\.json$/ }) {
-  const result = { removed: [], warnings: [] };
+  const lockPath = repoPath(repo, workItemPath + '.lock').absolute;
+  const snapshot = { lockParent: dirname(lockPath), lockName: basename(lockPath), stamps: new Map(), files: 0, bytes: 0,
+    protected: new Set([workItemPath, location?.path].filter(Boolean).map(pathKey)), deferred: [] };
+  const result = { status: 'skipped', candidates: 0 };
+  const removed = [];
   try {
     const current = repoPath(repo, currentRef.path).absolute;
-    if (createHash('sha256').update(readFileSync(current)).digest('hex') !== currentRef.sha256) throw new Error('当前确认已变化');
+    const saved = lstatSync(current);
+    if (!saved.isFile() || saved.size > MAX_FILE_BYTES
+      || createHash('sha256').update(readFileSync(current)).digest('hex') !== currentRef.sha256) return { ...result, status: 'stale' };
     const candidates = [];
     for (const directory of new Set(directoryPaths)) {
       const absolute = repoPath(repo, directory).absolute;
@@ -129,7 +193,8 @@ export function pruneSupersededReviews({ repo, currentRef, directoryPaths, match
         if (path === currentRef.path) continue;
         const target = repoPath(repo, path).absolute;
         const stat = lstatSync(target);
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > MAX_FILE_BYTES) continue;
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > MAX_FILE_BYTES
+          || stat.mtimeMs > saved.mtimeMs) continue;
         const bytes = readFileSync(target);
         let record;
         try { record = JSON.parse(bytes.toString('utf8')); } catch { continue; }
@@ -142,9 +207,39 @@ export function pruneSupersededReviews({ repo, currentRef, directoryPaths, match
         candidates.push({ path, hash, identities });
       }
     }
-    return removeUnreferenced(repo, candidates, workItemPath);
+    result.candidates = candidates.length;
+    if (!candidates.length) return { ...result, status: 'empty' };
+    const start = performance.now();
+    let referenced;
+    try { referenced = findReferences(repo, candidates, workItemPath, undefined, snapshot); }
+    finally {
+      Object.assign(result, { scanMs: Math.round(performance.now() - start), files: snapshot.files, bytes: snapshot.bytes });
+    }
+    if (referenced.size === candidates.length) return { ...result, status: 'referenced' };
+    if (!snapshot.siblings || snapshot.deferred.length !== snapshot.protected.size) return { ...result, status: 'changed' };
+    const check = performance.now();
+    await withWorkLock(repo, workItemPath, () => {
+      const deadline = performance.now() + COMMIT_BUDGET_MS;
+      if (!isCurrent()) {
+        result.status = 'stale';
+        return;
+      }
+      // 工作项的其他字段、活动表中的其他章节也可能消费旧决定，不能只检查本次的活动引用。
+      for (const relative of snapshot.deferred) {
+        inspectConsumer(repo, relative, workItemPath, undefined, candidates, referenced, snapshot);
+      }
+      if (!sameFile(saved, lstatSync(current)) || !unchanged(snapshot, deadline)) {
+        result.status = performance.now() > deadline ? 'budget' : 'changed';
+        return;
+      }
+      result.status = removeChecked(repo, candidates, referenced, removed, deadline) ? 'done' : 'budget';
+    }, { name: 'pruneSupersededReviews', background: true });
+    result.files = snapshot.files;
+    result.bytes = snapshot.bytes;
+    result.checkMs = Math.round(performance.now() - check);
   } catch (error) {
-    result.warnings.push(`旧审阅清理未完成：${error.message}`);
+    // 只传回计数和故障分类，文件系统异常原文可能带有本机路径。
+    result.status = error.code === 'BUSY' ? 'busy' : 'skipped';
   }
-  return result;
+  return { ...result, removed: removed.length };
 }

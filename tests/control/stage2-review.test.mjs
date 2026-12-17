@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { advanceGameStage } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
-import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
+import { callStage2ReviewTool, readStage2Submission, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
@@ -147,11 +147,39 @@ test('客户端必须明确选择支持语言和默认语言，退回、其他�
   const selectionDetails = { languages: ['ru', 'es'], defaultLanguage: 'es' };
   const approved = await submit(pending, { ...choice, selectionDetails });
   assert.deepEqual(approved.approval.selectionDetails, selectionDetails);
+  const recovered = readStage2Submission(pending.token);
+  assert.deepEqual(recovered.decisionRef, approved.decisionRef);
+  assert.deepEqual(recovered.selectionDetails, selectionDetails);
   assert.deepEqual((await submit(pending, { ...choice, selectionDetails })).decisionRef, approved.decisionRef);
   await assert.rejects(submit(pending, { ...choice, selectionDetails: { ...selectionDetails, defaultLanguage: 'ru' } }), /已有审阅决定/);
   const section = await card({ kind: 'gdd-positioning', briefPath: productRef.path });
   assert.equal(section.languageOptions, undefined);
   await assert.rejects(submit(section, { decision: 'APPROVED', selectionDetails }), /语言/);
+});
+
+/** 同稿同步已确认的项目语言不应替换原决定，也不能使已通过的下游审阅失效。 */
+test('同稿回传改选后的语言，读取和展示均保留原决定、GDD 与试玩凭据', async (t) => {
+  const { repo, workItemPath, card, submit, monetization, productRef, core } = await fixture(t, 'ads');
+  const pending = await card(monetization);
+  const selectionDetails = { languages: ['en', 'es'], defaultLanguage: 'es' };
+  const mode = await submit(pending, { decision: 'APPROVED', selectedId: 'ads', selectionDetails });
+  const gdd = await approveGdd(repo, workItemPath, productRef.path);
+  const loop = await submit(await card(core), { decision: 'APPROVED' });
+  for (const name of ['read_stage2_review', SHOW_STAGE2_REVIEW]) {
+    const current = await card({ ...monetization, languageDefaults: selectionDetails }, name);
+    assert.deepEqual(current.approval, mode.approval);
+    assert.equal(current.token, undefined);
+    assert.deepEqual(current.selectionDetails, selectionDetails);
+  }
+  assert.deepEqual(readStage2Submission(pending.token).decisionRef, mode.decisionRef);
+  const final = { kind: 'gdd-release-scope', briefPath: productRef.path };
+  assert.deepEqual((await card(final, 'read_stage2_review')).approval, gdd[final.kind]);
+  assert.deepEqual((await card(core, 'read_stage2_review')).approval, loop.approval);
+
+  // 仅更改默认语种也属于新的范围选择，未重新确认前不能继续使用下游决定。
+  const changed = await card({ ...monetization, languageDefaults: { ...selectionDetails, defaultLanguage: 'en' } });
+  assert.equal(changed.decision, 'PENDING');
+  await assert.rejects(card(final), /盈利模式/);
 });
 
 test('已有项目可带入额外语言，预选变化使旧令牌失效，换稿只预选上轮真实决定', async (t) => {

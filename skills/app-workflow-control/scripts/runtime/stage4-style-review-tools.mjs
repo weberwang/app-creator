@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { GAME_STACKS, VERSION } from './constants.mjs';
 import { assertGameStyle } from './module-art.mjs';
 import { WorkflowError } from './io.mjs';
-import { callProjectReviewTool } from './project-review-card.mjs';
+import { callProjectReviewTool, readProjectReviewSubmission } from './project-review-card.mjs';
 import { projectReviewTools } from './project-review-schema.mjs';
 import { FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-storage.mjs';
 import { prepareStage4Palettes } from './stage4-palette-presets.mjs';
@@ -266,6 +266,13 @@ const configs = [
 
 /** 注册展示、只读查询和用户提交工具。 */
 export const stage4StyleReviewTools = configs.flatMap(projectReviewTools);
+
+/** 由服务端绑定的卡片区分游戏与应用，恢复结果沿用正常提交的三项选择格式。 */
+export function readStage4Submission(token, uri) {
+  const config = configs.find(({ ui }) => ui.resourceUri === uri);
+  if (!config) throw new WorkflowError('当前卡片不是阶段 4 风格审阅');
+  return presentSelection(readProjectReviewSubmission(config, token));
+}
 
 /** 展示工具返回对应的资源地址，读写工具只返回决定数据。 */
 export function stage4StyleReviewResource(name) {

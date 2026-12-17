@@ -117,17 +117,22 @@
 ### 同卡选择与确认
 
 1. 候选完整后直接用 `show_app_workshop` 送审，已有卡用 `refresh_app_workshop`。传 `review: "stage3_review"`、项目绝对路径 `projectPath`、项目相对路径 `workItemPath` 和 `architecturePath`。不在聊天中另发选择题，不单独送审技术路线。定义缺失、选项无效或目标不完整时先修正材料。
-2. 卡片先展示「技术路线」，每个目标独立单选，默认预选推荐项，可逐项改选、全部采用推荐方案或填写自定义方案及补充说明。用户可切换到正文审阅章节、图件和实体，刷新或重开同一版可继续使用已保存的草稿。保存草稿不会批准方案，所有内容共用「确认审阅」。
+2. 卡片先展示「技术路线」，每个目标独立单选，默认预选推荐项，可逐项改选、全部采用推荐方案或填写自定义方案及补充说明。用户可切换到正文审阅章节、图件和实体，刷新或重开同一版可继续使用已保存的草稿。保存草稿不会批准方案，所有内容共用「确认审阅」。改选影响正文时，卡片和聊天表单都要说明，确认即授权按已选实现自动同步相关章节，尚未同步的原稿不能冻结。
 3. 收到自动续作通知，按工坊规则领取续作，用 `read_workshop` 传 `query: "read_stage3_review"` 和同一项目、工作项、方案路径。读取本轮 `decision` 及适用的 `selectionDetails.technicalRoutes`。每条选择包含 `targetId`、`optionId`，自定义另含 `customText`，补充说明用 `note`。改选和路线说明与普通修改意见分开处理。
 
 | 本轮决定 | 后续处理 |
 | --- | --- |
 | `PENDING` | 等待用户确认，不重复发卡，不冻结。 |
-| `ROUTES_SELECTED` | 路线选择已保存。根据 `routeSyncRequired` 中的目标分析改选或自定义方案，按下述要求更新技术方案并在原卡复审。此时不能推进。 |
+| `ROUTES_SELECTED` | 路线已确认，技术方案待同步。按下述步骤同步并校验，此时不能冻结或推进。 |
 | `REJECTED` | 按普通修改意见和已确认的实体处理计划返修，保留有效路线选择，再送原卡。 |
-| `APPROVED` | 工坊按确认前的预览写入最终技术路线和选择依据。核对 `reviewRef`、`approval.targetRef` 与实际文件一致，后续阶段沿用本次选择。禁止事后改写已批准文件再替换摘要。 |
+| `APPROVED` | 工坊将已确认的技术路线和选择依据写入最终方案。核对 `reviewRef`、`approval.targetRef` 与实际文件一致，后续阶段沿用本次选择。禁止事后改写已批准文件再替换摘要。 |
 
-复审时，逐项核对模块规划、资源制作方式、运行依赖、接口、验证方法和验收条件，更新所有受影响章节及关联图件和实体。候选文件中用目标的 `applied` 声明本版正文实际采用的实现，例如 `"applied": {"optionId":"remote"}`。首次省略时正文按推荐项起草。自定义写 `"applied": {"optionId":"custom","customText":"用户填写的原文"}`，补齐实际受影响的章节。`applied` 只说明正文采用的路线，不能代替用户确认。已生成的 `## 技术路线决定` 由工坊维护，须保留为唯一末章。刷新原卡，沿用仍有效的选择，仅重新确认受影响的目标及修订内容。
+收到 `ROUTES_SELECTED` 后，按原选择完成以下步骤。
+
+1. 对照 `routeSyncRequired` 列出的目标和各自的 `affectedSections`，逐项核对模块规划、资源制作方式、运行依赖、接口、验证方法和验收条件。只同步这些章节中受所选实现影响的内容。保留目标、候选、章节结构和无关材料。已生成的 `## 技术路线决定` 由工坊维护，须保留为唯一末章。
+2. 在候选文件中为对应目标登记正文实际采用的 `applied`，例如 `"applied": {"optionId":"remote"}`。首次省略时正文按推荐项起草。自定义写 `"applied": {"optionId":"custom","customText":"用户填写的原文"}`。`applied` 不能代替用户选择。
+3. 用原项目、工作项和方案路径调用 `refresh_app_workshop`，传 `review: "stage3_review"` 及领取续作时的 `previousReview: {workItemPath, requestId, claimId}`。校验一致后工坊沿用原决定自动返回 `APPROVED`，直接按下述流程推进，无需再次确认。
+4. 仅在新增选项、出现待决问题或改动超出已授权范围（如需修改其他章节、图件或实体）时，在原卡说明差异并询问，保留仍有效的选择。用户明确退回的方案仍须返修后送审。
 
 整卡通过后，游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案、关联材料与固定模板。将完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`，通过 `game-stage` 提交。非游戏项目将本轮 `decisionRef` 连同 `projectPath`、`workItemPath` 交给 `advance_workshop_project_review`。核对阶段 3 已完成后进入阶段 4。
 

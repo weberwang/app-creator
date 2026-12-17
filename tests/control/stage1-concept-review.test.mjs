@@ -1,4 +1,5 @@
 import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
+import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -21,7 +22,11 @@ async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'stage1-concept-card-'));
   const repo = join(root, 'project');
   await mkdir(repo);
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(async () => {
+    // 销毁目录前等待最后一轮后台清理释放文件句柄和工作项锁。
+    await waitForReviewCleanup();
+    await rm(root, { recursive: true, force: true });
+  });
   // 在测试进程中覆盖令牌位置，不接触用户的插件数据。
   const previous = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
   process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(root, 'tokens');

@@ -92,6 +92,47 @@ function decided(value, decision = 'APPROVED') {
     reviewRef: decision === 'APPROVED' ? value.routePreviewRef : value.reviewRef };
 }
 
+/** 模拟进入技术方案卡时携带的上轮续作回执。 */
+const continuationReceipt = { projectPath: 'D:/project', workItemPath: 'work/item.json',
+  requestId: 'request-1', receiptId: 'receipt-1' };
+
+test('开卡回执在途时换稿共享同一次确认，只有当前会话恢复草稿', async () => {
+  const view = await panel(STAGE3_REVIEW_UI.resourceUri, { inline: true });
+  await open(view, plan({ continuationReceipt }));
+  assert.deepEqual(args(view, 'ack_workshop_continuation_opened'), continuationReceipt);
+  const current = view.current();
+  const latest = plan({ token: 'b'.repeat(32), continuationReceipt: { ...continuationReceipt } });
+  view.updateEditor(latest);
+  await settle();
+  assert.equal(view.current(), current);
+  assert.equal(view.getNode('approve').disabled, true);
+  await reply(view, { status: 'opened' });
+  assert.deepEqual(args(view), { token: latest.token });
+  assert.deepEqual(view.requests.filter(({ method }) => method === 'tools/call').map(({ params }) => params.name),
+    ['ack_workshop_continuation_opened', 'save_stage3_route_draft']);
+  await reply(view, latest);
+  assert.equal(view.getNode('approve').disabled, false);
+});
+
+test('开卡回执失败或超时仍能恢复技术路线，迟到回执不触发二次回读', async () => {
+  for (const timeout of [false, true]) {
+    const view = await panel(STAGE3_REVIEW_UI.resourceUri, { inline: true });
+    const value = plan({ continuationReceipt });
+    await open(view, value);
+    assert.deepEqual(args(view, 'ack_workshop_continuation_opened'), continuationReceipt);
+    const receipt = view.current();
+    if (timeout) await view.expireRequest();
+    else await view.deliver({ id: receipt.id, result: { isError: true } });
+    assert.deepEqual(args(view), { token: value.token });
+    const draft = view.current();
+    await reply(view, value);
+    await view.deliver({ id: receipt.id, result: { structuredContent: { status: 'opened' } } });
+    assert.equal(view.current(), draft);
+    assert.equal(fields(view, 0).radios[0].disabled, false);
+    assert.equal(view.getNode('approve').disabled, false);
+  }
+});
+
 test('无候选时隐藏路线页并沿用技术方案直接确认', async () => {
   const view = await panel(STAGE3_REVIEW_UI.resourceUri);
   await open(view, plan({ technicalRoutes: undefined, selectionDetails: undefined }));
@@ -148,7 +189,9 @@ test('各目标独立改选，串行保存，与切到正文和全部采用推�
   const latest = await save(view, saved, { routeSyncRequired: ['goal-1'] });
   assert.equal(view.getNode('plan-review-body').hidden, false);
   assert.equal(view.getNode('concept').textContent, latest.reviewText);
+  assert.match(view.getNode('technical-route-preview').textContent, /正文尚未同步.*授权.*自动更新.*校验一致后直接继续/u);
   tabs[0].dispatch('click');
+  assert.match(view.getNode('technical-route-hint').textContent, /授权.*自动同步相关章节.*新增选项.*待决问题.*超出范围/u);
   assert.equal(fields(view, 0).radios[1].checked, true);
   assert.equal(fields(view, 1).radios[2].checked, true);
   const restored = await start(value, latest);
@@ -190,7 +233,7 @@ test('改选与路线补充意见不构成退回，确认会等待最后的草�
   assert.equal(fields(view, 0).note.value, '复用本地缓存');
 });
 
-test('自定义允许先暂存，填完后按已选择路线交接复审且历史只读', async () => {
+test('自定义允许先暂存，填完后按已选路线交接同步且历史只读', async () => {
   const value = plan();
   const view = await start(value);
   select(view, 1, 3);
@@ -209,8 +252,8 @@ test('自定义允许先暂存，填完后按已选择路线交接复审且历�
   const saved = decided(ready, 'ROUTES_SELECTED');
   await reply(view, saved);
   assert.equal(view.current().method, 'ui/message');
-  assert.match(view.current().params.content[0].text, /同步.*复审/u);
-  assert.match(view.getNode('status').textContent, /技术路线已选择/u);
+  assert.match(view.current().params.content[0].text, /同步相关章节.*校验一致后直接继续.*待决问题.*原卡询问/u);
+  assert.match(view.getNode('status').textContent, /技术路线已选择.*待同步.*校验一致后直接继续/u);
   const history = await panel(STAGE3_REVIEW_UI.resourceUri);
   await open(history, { ...saved, token: undefined });
   assert.equal(history.requests.some(({ method }) => method === 'tools/call'), false);
@@ -277,7 +320,7 @@ test('复审标注沿用目标和需同步目标，编辑器换稿时忽略旧�
   assert.equal(marked(1, '请复核变更'), true);
   select(view, 1, 2);
   const saved = await save(view, value, { routeSyncRequired: ['goal-1'] });
-  assert.equal(marked(1, '需同步后复审'), true);
+  assert.equal(marked(1, '待同步正文'), true);
   select(view, 0, 1);
   assert.equal(marked(0, '沿用已选方案'), false);
   const old = view.current();
@@ -289,7 +332,7 @@ test('复审标注沿用目标和需同步目标，编辑器换稿时忽略旧�
     selectionDetails: old.params.arguments.selectionDetails } } });
   assert.equal(fields(view, 0).radios[0].checked, true);
   assert.equal(fields(view, 1).radios[1].checked, true);
-  assert.equal(marked(1, '需同步后复审'), false);
+  assert.equal(marked(1, '待同步正文'), false);
 });
 
 test('点击确认的同一时刻编辑器换稿，旧点击无法批准新一轮', async () => {

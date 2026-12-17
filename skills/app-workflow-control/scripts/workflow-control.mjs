@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isDirectEntry } from '../../app-skill-runtime/direct-entry.mjs';
 import { GAME_STACKS, GATES, STACKS, TRANSITIONS, VISUAL_STAGES } from './runtime/constants.mjs';
 import { repoPath, WorkflowError } from './runtime/io.mjs';
+import { recoverWorkLock } from './runtime/work-lock.mjs';
 import { loadProfile, requireOneOf, requireText } from './runtime/validation.mjs';
 import { assessChange, reviseModule, advanceVisual, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, response, transitionWork } from './runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from './runtime/records.mjs';
@@ -20,6 +21,7 @@ const OPTIONS = Object.freeze({
   init: ['repo', 'work-item', 'stack', 'id', 'type', 'objective', 'project-id', 'object-id', 'host-id', 'layer-type', 'mode', 'stage', 'release-intent', 'final-integration', 'integration-purpose', 'production-scope', 'production-batch', 'production-dependencies', 'design-route', 'design-intent', 'design-source', 'design-source-message', 'design-source-scope', 'design-image-method', 'formal-image-method', 'game-project', 'mount-layer'],
   'game-stage': ['repo', 'work-item', 'spec', 'return-to', 'reason'],
   status: ['repo', 'work-item', 'progress'], check: ['repo', 'work-item'], run: ['repo', 'work-item'],
+  'recover-lock': ['repo', 'work-item', 'lock-id'],
   'assess-change': ['repo', 'work-item', 'spec'],
   'revise-module': ['repo', 'work-item', 'spec'],
   'visual-target': ['repo', 'work-item', 'step', 'spec', 'groups', 'dry-run'],
@@ -49,6 +51,10 @@ export async function main(argv = process.argv.slice(2)) {
   if (command === 'run') return output(await runSafe({ repo, workItem: args['work-item'] }), true);
   requireText(args['work-item'], '--work-item');
   repoPath(repo, args['work-item'], 'Work Item 路径');
+  if (command === 'recover-lock') {
+    requireText(args['lock-id'], '--lock-id');
+    return output(recoverWorkLock(repo, args['work-item'], args['lock-id']));
+  }
   if (command === 'visual-target') {
     return output(await visualTarget({ repo, workItem: args['work-item'], step: args.step, spec: args.spec,
       groups: args.groups, dryRun: args['dry-run'] }));

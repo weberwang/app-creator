@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { workshopMarkdownBodyLines, workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { MAX_FEEDBACK_LENGTH } from './project-review-schema.mjs';
+import { readTargetJson } from './target-records.mjs';
 
 /** 技术路线和正文各沿用项目审阅单份材料的大小上限。 */
 const MAX_BYTES = 64 * 1024;
@@ -108,8 +109,22 @@ function goalDefinition(item, ids, sections) {
   });
   const applied = appliedRoute(item.applied, recommendedId, optionIds, title);
   const goal = { id, title, description, recommendedId, recommendationReason, options, affectedSections };
-  const fingerprint = sha(JSON.stringify({ ...goal, affectedSections: undefined, options: [...options].sort((a, b) => a.id.localeCompare(b.id, 'en')) }));
-  return { goal, binding: { id, fingerprint, sections: hashes, applied } };
+  // 未签署的预选依赖推荐值。已确认后的同步只核对目标和候选含义，允许推荐标签跟随用户选择。
+  const sorted = [...options].sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  const fingerprint = sha(JSON.stringify({ ...goal, affectedSections: undefined, options: sorted }));
+  const choiceFingerprint = sha(JSON.stringify({ id, title, description, options: sorted }));
+  return { goal, binding: { id, fingerprint, choiceFingerprint, sections: hashes, applied } };
+}
+
+/** 分段绑定原文。父标题下的直属正文与子章节分开计算，避免一个子章节获准修改整个父章节。 */
+export function routeSyncSections(plan) {
+  const headings = workshopMarkdownHeadingRanges(plan.body, true);
+  const lines = plan.body.split(/\r?\n/u);
+  const parts = [['', '', sha(lines.slice(0, headings[0]?.start).join('\n'))]];
+  for (const [index, { tag, title, end }] of headings.entries()) {
+    parts.push([tag, title, sha(lines.slice(end, headings[index + 1]?.start).join('\n').trimEnd())]);
+  }
+  return parts;
 }
 
 /** 只从方案自身引用的项目内文件读取候选，不允许工具参数或浏览器替换候选来源。 */
@@ -260,6 +275,15 @@ export function assertTechnicalRouteApproval(repo, record, text) {
     throw new WorkflowError('技术路线尚未正式确认或候选定义已变化');
   }
   const details = normalizeRouteChoices(record.selectionDetails, { variant: { routePlan: plan }, decision: record.decision });
+  // 自动同步的最终决定须可追溯至同一用户的实际选择。重新按目标 ID 排序，避免展示顺序影响核验。
+  if (record.routeSelectionRef) {
+    const original = readTargetJson(repo, record.routeSelectionRef, '原技术路线决定');
+    if (original.decision !== 'ROUTES_SELECTED' || !original.routeSyncScope || original.targetRef.path !== ref.path
+      || ['stage', 'kind', 'projectId', 'workItemId', 'stack', 'userMessageRef', 'decisionSource'].some((key) => original[key] !== record[key])
+      || !isDeepStrictEqual(details, normalizeRouteChoices(original.selectionDetails, { variant: { routePlan: plan }, decision: 'APPROVED' }))) {
+      throw new WorkflowError('同步后的技术方案与原技术路线决定不符');
+    }
+  }
   const preview = technicalRoutePreview(plan, ref, details);
   if (preview.routeSyncRequired.length || !isDeepStrictEqual(details, record.selectionDetails)
     || preview.routePreviewRef.sha256 !== ref.sha256 || preview.reviewText !== text.replace(/^\uFEFF/u, '')

@@ -10,6 +10,7 @@ import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-cont
 import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { reviewRecheck } from '../../skills/app-workflow-control/scripts/runtime/workshop-recheck.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { routeFixture, routeGoal } from './stage3-route-fixture.mjs';
 
@@ -179,6 +180,18 @@ test('目标独立选择，非法选项、漏选、重复、伪造确认、空�
   assert.deepEqual(approval.selectionDetails, saved.selectionDetails);
 });
 
+test('工作项被占用期间可以无锁恢复原卡路线，仍须核对本轮材料', async (t) => {
+  const { repo, workPath, show } = await project(t);
+  const { token, selectionDetails } = await show();
+  await withWorkLock(repo, workPath, async () => {
+    const restored = await callStage3ReviewTool(repo, 'save_stage3_route_draft', { token });
+    assert.deepEqual(restored.selectionDetails, selectionDetails);
+    assert.equal(restored.routeDraftVersion, 0);
+    await put(repo, architecturePath, source + '新增章节说明');
+    await assert.rejects(callStage3ReviewTool(repo, 'save_stage3_route_draft', { token }), /变化/);
+  });
+});
+
 test('并发窗口共享版本，旧草稿、重复点击和不同决定不能覆盖已保存结果', async (t) => {
   const { repo, show, save, submit, read } = await project(t);
   const first = await show();
@@ -186,7 +199,7 @@ test('并发窗口共享版本，旧草稿、重复点击和不同决定不能�
   const remote = { targetId: 'delivery', optionId: 'remote' };
   const writes = await Promise.allSettled([save(first, [remote]), save(another, [{ ...remote, note: '稍后执行' }])]);
   assert.equal(writes.filter((item) => item.status === 'fulfilled').length, 1);
-  assert.match(writes.find((item) => item.status === 'rejected').reason.message, /正被其他控制器|版本/);
+  assert.match(writes.find((item) => item.status === 'rejected').reason.message, /版本/);
   const latest = await show();
   assert.equal(latest.routeDraftVersion, 1);
   await assert.rejects(save(first, [remote]), /版本/);
@@ -224,6 +237,47 @@ test('过期令牌不能读写草稿或提交，换票后恢复本轮选择，�
   await assert.rejects(save(next, selected), /变化/);
   assert.deepEqual((await show()).retainedRouteIds, []);
 });
+
+test('受影响章节包含子节，目标调序和同步推荐值仍可沿用原选择', async (t) => {
+  const goal = routeGoal('delivery', ['接口']);
+  const other = routeGoal('cache', ['接口']);
+  const body = source.replace('统一读取资源', '### 资源来源\n统一读取资源');
+  const { repo, show, save, submit, advance } = await project(t, [goal, other], body);
+  const choices = [{ targetId: goal.id, optionId: 'remote' }, { targetId: other.id, optionId: 'local', note: '保留缓存' }];
+  const selected = await submit(await save(await show(), choices));
+  goal.recommendedId = 'remote';
+  goal.applied = { optionId: 'remote' };
+  await putJson(repo, definitionPath, { technicalRoutes: [other, goal] });
+  await put(repo, architecturePath, body.replace('统一读取资源', '从网络获取资源并校验'));
+  const approved = await show();
+  assert.equal(approved.decision, 'APPROVED');
+  assert.deepEqual(approved.routeSelectionRef, selected.decisionRef);
+  assert.deepEqual(approved.selectionDetails.technicalRoutes, [choices[1], choices[0]]);
+  await advance(approved);
+});
+
+for (const change of ['新增目标', '候选含义变化', '修改无关章节']) {
+  test(`同步已选路线时${change}仍须审阅，不授予额外批准`, async (t) => {
+    const goal = routeGoal('delivery', ['接口']);
+    const { repo, show, save, submit } = await project(t, [goal]);
+    const choice = { targetId: goal.id, optionId: 'remote', note: '减少安装体积' };
+    const selected = await submit(await save(await show(), [choice]));
+    assert.equal(selected.decision, 'ROUTES_SELECTED');
+    goal.applied = { optionId: 'remote' };
+    const goals = [goal];
+    if (change === '新增目标') goals.push(routeGoal('cache'));
+    if (change === '候选含义变化') goal.options[1].impact.maintenance = '另需跨区同步服务';
+    await putJson(repo, definitionPath, { technicalRoutes: goals });
+    const updated = source.replace('统一读取资源', '按需下载并校验资源');
+    await put(repo, architecturePath, change === '修改无关章节' ? updated.replace('按版本检查', '强制每日检查') : updated);
+    const pending = await show();
+    assert.equal(pending.decision, 'PENDING');
+    assert.equal(pending.approval, undefined);
+    assert.ok(pending.token);
+    assert.deepEqual(pending.selectionDetails.technicalRoutes[0], choice);
+    if (change === '新增目标') assert.deepEqual(pending.reconfirmRouteIds, ['cache']);
+  });
+}
 
 test('同一目标按定义和影响章节独立复用，候选顺序和无关正文变化不会重问已选路线', async (t) => {
   const first = routeGoal('one');

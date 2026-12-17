@@ -289,6 +289,92 @@ test('整卡修改意见提交失败或错绑令牌后保留输入并可重试',
   assert.equal(instance.current().method, 'ui/message');
 });
 
+/** 同一工坊子会话的审阅身份与服务器登记的原始交接。 */
+const inlineReview = { projectPath: '/game', workItemPath: 'project.json', editorSession: 'child',
+  reviewVersion: 'round-1', reconnectKey: 'same-review' };
+
+/** 模拟已经写入项目的完整回执，手动注入错绑字段验证卡片不会代发。 */
+function savedReview(review, input, overrides = {}) {
+  return { ...review, ...input, decisionSource: 'panel', decisionRef: { path: 'review/result.json', sha256: 'a'.repeat(64) },
+    workshopContinuation: { projectPath: review.projectPath, workItemPath: review.workItemPath,
+      requestId: 'original', status: 'registered', message: '继续原审阅' }, ...overrides };
+}
+
+test('同一张卡提交和首次回读均超时，原样点击只再回读，迟到的回执不重复交接', async () => {
+  const ui = await panel(undefined, { inline: true });
+  const review = sample(inlineReview);
+  await open(ui, review);
+  const note = ui.getNode('feedback');
+  note.value = '补充萤火的用途。';
+  note.dispatch('input');
+  const confirm = ui.getNode('approve');
+  confirm.dispatch('click');
+  const submit = ui.current();
+  const receipt = savedReview(review, submit.params.arguments);
+  await ui.expireRequest();
+  const read = ui.current();
+  assert.equal(read.params.name, 'read_project_review_submission');
+  assert.deepEqual(structuredClone(read.params.arguments), { token: review.token });
+  await ui.expireRequest();
+  assert.equal(note.value, '补充萤火的用途。');
+  assert.match(ui.getNode('notice').textContent, /先核对原决定/);
+  confirm.dispatch('click');
+  const retry = ui.current();
+  assert.equal(retry.params.name, read.params.name);
+  assert.notEqual(retry.id, read.id);
+  for (const { id } of [submit, read, retry]) await ui.deliver({ id, result: { structuredContent: receipt } });
+  assert.equal(ui.current().method, 'workshop/deliver');
+  assert.equal(ui.current().params.target.requestId, 'original');
+  assert.equal(ui.current().params.message.content[0].text, '继续原审阅');
+  assert.equal(ui.requests.filter((call) => call.params?.name === 'submit_stage1_concept_review').length, 1);
+  assert.equal(ui.requests.filter((call) => call.method === 'workshop/deliver').length, 1);
+  await ui.deliver({ id: ui.current().id, result: { state: { status: 'waiting' }, result: {} } });
+  assert.equal(confirm.hidden, true);
+});
+
+test('超时后确认本轮尚未保存，不自动提交，用户再次点击可在同轮重连后完成', async () => {
+  const ui = await panel(undefined, { inline: true });
+  const review = sample(inlineReview);
+  await open(ui, review);
+  const confirm = ui.getNode('approve');
+  confirm.dispatch('click');
+  await ui.expireRequest();
+  const pending = { decision: 'PENDING', token: review.token, reviewVersion: review.reviewVersion };
+  await ui.deliver({ id: ui.current().id, result: { structuredContent: pending } });
+  assert.match(ui.getNode('notice').textContent, /尚未保存/);
+  assert.equal(ui.current().params.name, 'read_project_review_submission');
+  assert.equal(confirm.disabled, false);
+  confirm.dispatch('click');
+  const retry = ui.current();
+  assert.equal(retry.params.name, 'submit_stage1_concept_review');
+  const token = 'r'.repeat(32);
+  await ui.deliver({ method: 'ui/notifications/workshop-reconnected',
+    params: { token, editorSession: 'reconnected', reviewVersion: review.reviewVersion } });
+  await ui.deliver({ id: retry.id, result: { structuredContent: savedReview(review, retry.params.arguments, { token }) } });
+  assert.equal(ui.current().method, 'workshop/deliver');
+});
+
+test('回读不能使用另一轮、其他窗口来源、不同意见或未登记的续作', async () => {
+  for (const mismatch of [{ reviewVersion: 'new-round' }, { token: 'x'.repeat(32) }, { decisionSource: 'chat' },
+    { feedback: '不同意见' }, { decision: 'APPROVED' }, { decisionRef: undefined }, { workshopContinuation: undefined },
+    { workshopContinuation: { requestId: 'foreign', projectPath: '/other', workItemPath: 'project.json' } }]) {
+    const ui = await panel(undefined, { inline: true });
+    const review = sample(inlineReview);
+    await open(ui, review);
+    ui.getNode('feedback').value = '原始意见';
+    ui.getNode('approve').dispatch('click');
+    const submit = ui.current();
+    await ui.deliver({ id: submit.id, result: {} });
+    const read = ui.current();
+    assert.equal(read.params.name, 'read_project_review_submission');
+    await ui.deliver({ id: read.id, result: { structuredContent: savedReview(review, submit.params.arguments, mismatch) } });
+    assert.equal(ui.current(), read);
+    assert.equal(ui.getNode('feedback').value, '原始意见');
+    assert.equal(ui.getNode('approve').disabled, false);
+    assert.match(ui.getNode('notice').textContent, /无法核实|无法读取/);
+  }
+});
+
 test('重新打开已完成的决定无需令牌，可查看并主动交接', async () => {
   const instance = await panel();
   await open(instance, sample({ token: undefined, decision: 'REJECTED', feedback: '请调整主题', decisionRef: { path: 'review/old.json' } }));
@@ -339,6 +425,25 @@ function toggleLanguage(instance, code) {
   input.checked = !input.checked;
   input.dispatch('change');
 }
+
+test('语言卡超时回读必须保持所选模式、支持列表和默认语言一致', async () => {
+  for (const changed of [false, true]) {
+    const ui = await panel(undefined, { inline: true });
+    const review = stage2Sample({ ...inlineReview, ...languagePanel() });
+    await open(ui, review);
+    ui.getNode('option-list').children[1].firstChild.dispatch('change');
+    toggleLanguage(ui, 'en');
+    ui.getNode('approve').dispatch('click');
+    const submit = ui.current();
+    assert.equal(submit.params.name, 'submit_stage2_review');
+    await ui.expireRequest();
+    const saved = savedReview(review, submit.params.arguments);
+    if (changed) saved.selectionDetails = { ...saved.selectionDetails, defaultLanguage: 'en' };
+    await ui.deliver({ id: ui.current().id, result: { structuredContent: saved } });
+    assert.equal(ui.current().method === 'workshop/deliver', !changed);
+    assert.equal(ui.getNode('default-language').value, 'zh-CN');
+  }
+});
 
 test('客户端可多选语言，默认显示语言只能来自勾选项，批准后按实际决定回显', async () => {
   const instance = await panel();

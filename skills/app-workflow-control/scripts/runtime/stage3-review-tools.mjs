@@ -1,6 +1,6 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { gameArchitectureTemplate, isGameProject, reviewGameContentPlan } from './game-project.mjs';
-import { acceptsProjectReview, callProjectReviewTool, frozenPrdDecision, projectReviewTools, readPendingProjectReview } from './project-review-card.mjs';
+import { acceptsProjectReview, callProjectReviewTool, frozenPrdDecision, projectReviewTools, readProjectReviewSubmission } from './project-review-card.mjs';
 import { posix } from 'node:path';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
@@ -112,7 +112,12 @@ export const stage3ReviewTools = [...projectReviewTools(config), routeDraftTool]
 
 /** 通过技术方案卡原有令牌读取可操作的实体，并复核方案与草案版本。 */
 export function readPendingStage3Review(token) {
-  return readPendingProjectReview(config, token);
+  return readProjectReviewSubmission(config, token, { pendingOnly: true });
+}
+
+/** 读取已生效的预览和路线决定，不再保存一次草稿。 */
+export function readStage3Submission(token) {
+  return readProjectReviewSubmission(config, token);
 }
 
 /** 用前两阶段共用的记录和版本机制处理阶段 3 审阅。 */

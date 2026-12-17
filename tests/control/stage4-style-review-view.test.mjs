@@ -39,8 +39,12 @@ async function panel(view = { columns: 4, rows: 3, atlasDataUrl: 'data:image/web
   const parent = { postMessage(message) { requests.push(message); } };
   const context = createContext({
     URL, document: { getElementById: getNode, createElement: element },
-    window: { parent, setTimeout() {}, clearTimeout() {}, addEventListener(_event, handler) { listener = handler; } },
+    window: { parent, setTimeout() {}, clearTimeout() {}, setInterval() {}, addEventListener(_event, handler) { listener = handler; } },
   });
+  // 内嵌测试执行正式共用客户端，独立卡仍直接与模拟宿主通信。
+  if (host.hostCapabilities?.workshopDelivery) {
+    runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8'), context);
+  }
   // 让卡片运行共享图解代码，核对送审内容与当前选中项的实际绑定。
   runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-visual.js', import.meta.url), 'utf8'), context);
   const [shell, tabs, progress, source] = await Promise.all([
@@ -286,6 +290,34 @@ test('本地资料有缺口时可请求补查或提交修改意见', async () =>
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'REJECTED');
   assert.equal(instance.current().params.arguments.feedback, '调整已选方向');
+});
+
+test('风格卡回执丢失后只交接同轮相同意见，拒绝错绑的修改说明', async () => {
+  for (const mismatch of [{}, { feedback: '另一份意见' }, { reviewVersion: 'other' }]) {
+    const ui = await panel(undefined, { hostCapabilities: { workshopDelivery: true } });
+    const state = sample({ reviewVersion: 'style-round', reconnectKey: 'style-review', editorSession: 'child' });
+    await open(ui, state);
+    const note = ui.getNode('feedback');
+    note.value = '降低场景饱和度';
+    note.dispatch('input');
+    ui.getNode('approve').dispatch('click');
+    const submission = ui.current();
+    await ui.deliver({ id: submission.id, error: { message: '连接超时' } });
+    const read = ui.current();
+    assert.equal(read.params.name, 'read_project_review_submission');
+    const saved = { ...state, ...submission.params.arguments, decisionSource: 'panel',
+      decisionRef: { path: 'reviews/style.json', sha256: 'c'.repeat(64) },
+      workshopContinuation: { projectPath: state.projectPath, workItemPath: state.workItemPath, requestId: 'original' }, ...mismatch };
+    await ui.deliver({ id: read.id, result: { structuredContent: saved } });
+    assert.equal(ui.requests.filter((call) => call.params?.name === 'submit_stage4_style_review').length, 1);
+    if (Object.keys(mismatch).length) {
+      assert.equal(ui.current(), read);
+      assert.equal(note.value, '降低场景饱和度');
+    } else {
+      assert.equal(ui.current().method, 'workshop/deliver');
+      assert.equal(ui.current().params.target.requestId, 'original');
+    }
+  }
 });
 
 test('错绑旧方案结果后保留输入并允许重试', async () => {

@@ -109,7 +109,7 @@ function specializedSummary(text, work) {
 /** 卡片回传与重登记对同一份正式决定始终使用相同续作指令。 */
 function reviewInstruction(intent, snapshot) {
   if (snapshot.decision === 'ROUTES_SELECTED') {
-    return '核对 source 中的技术路线选择，按 routeSyncRequired 同步受影响的技术方案章节，再刷新原卡复审。';
+    return '核对 source 中的技术路线选择，按 routeSyncRequired 同步相关章节并刷新原卡，仅有新问题时再等待审阅。';
   }
   if (snapshot.selectionDetails?.technicalRoutes && intent === 'advance') return '沿用已确认的技术路线与最终方案摘要推进，不重复送审。';
   const next = intent === 'revise' ? '按意见修订并重新送审受影响的同一节点。' : '完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';

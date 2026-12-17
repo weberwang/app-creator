@@ -51,7 +51,7 @@ test('阶段 3 表单等待时改选路线使原请求过期，只有最新保�
     assert.deepEqual(await pending(call, target, 'technical-plan'), current);
     enqueue((form) => {
       assert.ok(form.message.includes('第 ' + saved.routeDraftVersion + ' 版'));
-      for (const text of ['仅确认以下路线', '按需下载', '减少安装体积']) assert.ok(form.message.includes(text));
+      for (const text of ['确认以下路线并授权自动同步相关章节', '按需下载', '减少安装体积']) assert.ok(form.message.includes(text));
       return { action: 'accept', content: { confirm: true } };
     });
     const selected = await call('request_workshop_chat_review', current);
@@ -65,7 +65,17 @@ test('阶段 3 表单等待时改选路线使原请求过期，只有最新保�
       ...target, requestId: selected.workshopContinuation.requestId, claimId: randomUUID(),
     });
     assert.equal(claim.intent, 'revise');
-    assert.match(claim.instruction, /routeSyncRequired.*原卡复审/);
+    assert.match(claim.instruction, /routeSyncRequired.*自动同步.*不再送审/);
+    goal.applied = { optionId: 'remote' };
+    goal.recommendedId = 'remote';
+    await putJson(repo, 'docs/routes.json', { technicalRoutes: [goal] });
+    await put(repo, architecturePath, body.replace('读取本地路径', '下载并校验资源'));
+    const approved = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
+    assert.equal(approved.decision, 'APPROVED');
+    assert.equal(approved.decisionSource, 'chat');
+    assert.equal(approved.userMessageRef, (await readWork(repo, selected.decisionRef.path)).userMessageRef);
+    assert.deepEqual(approved.routeSelectionRef, selected.decisionRef);
+    assert.deepEqual(approved.selectionDetails, selectionDetails);
   });
 });
 

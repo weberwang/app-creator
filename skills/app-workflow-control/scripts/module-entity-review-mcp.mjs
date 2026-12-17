@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createWorkshopRefresh, refreshReader, workshopTurn } from './runtime/workshop-refresh.mjs';
+import { markReviewPhase, withReviewSubmission } from './runtime/review-submission.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -19,10 +20,11 @@ import {
   PROJECT_WORKSHOP_UI, READ_WORKSHOP_STAGE, SHOW_APP_WORKSHOP,
 } from './runtime/app-workshop-tools.mjs';
 import { readEntityPanelLink } from './runtime/module-entity-panel-links.mjs';
-import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, stage1ConceptReviewTools, STAGE1_CONCEPT_REVIEW_UI } from './runtime/stage1-concept-review-tools.mjs';
-import { callStage2ReviewTool, SHOW_STAGE2_REVIEW, stage2ReviewTools, STAGE2_REVIEW_UI } from './runtime/stage2-review-tools.mjs';
-import { callStage3ReviewTool, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REVIEW_UI } from './runtime/stage3-review-tools.mjs';
-import { callStage4StyleReviewTool, SHOW_STAGE4_STYLE_REVIEW, stage4StyleReviewResource, stage4StyleReviewTools } from './runtime/stage4-style-review-tools.mjs';
+import { callStage1ConceptReviewTool, readStage1Submission, SHOW_STAGE1_CONCEPT_REVIEW, stage1ConceptReviewTools, STAGE1_CONCEPT_REVIEW_UI } from './runtime/stage1-concept-review-tools.mjs';
+import { callStage2ReviewTool, readStage2Submission, SHOW_STAGE2_REVIEW, stage2ReviewTools, STAGE2_REVIEW_UI } from './runtime/stage2-review-tools.mjs';
+import { callStage3ReviewTool, readStage3Submission, SHOW_STAGE3_REVIEW, stage3ReviewTools, STAGE3_REVIEW_UI } from './runtime/stage3-review-tools.mjs';
+import { callStage4StyleReviewTool, readStage4Submission, SHOW_STAGE4_APP_STYLE_REVIEW, SHOW_STAGE4_STYLE_REVIEW, stage4StyleReviewResource,
+  stage4StyleReviewTools, STAGE4_STYLE_REVIEW_UI, STAGE4_APP_STYLE_REVIEW_UI } from './runtime/stage4-style-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools, V2_SKETCH_REVIEW_UI } from './runtime/v2-sketch-review-tools.mjs';
 import { callStage5ReviewTool, readStage5Submission, stage5ReviewResource, stage5ReviewTools } from './runtime/stage5-review-tools.mjs';
 import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab, stage3DeletionTools,
@@ -35,7 +37,7 @@ import { createReviewIndex, projectRoundId, workshopCatalog } from './runtime/wo
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
 import { callWorkshopChat, chatReviewTools } from './runtime/workshop-chat-review.mjs';
 import { currentReviewDecisionSource } from './runtime/workshop-review-decision.mjs';
-import { workshopContinuationTools } from './runtime/workshop-continuation.mjs';
+import { checkRouteContinuation, resumeRouteContinuation, workshopContinuationTools } from './runtime/workshop-continuation.mjs';
 import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation,
   isWorkshopContinuationTool, prepareWorkshopContinuation, prepareWorkshopContinuationTool,
   restoreWorkshopContinuation, withWorkshopContinuationTarget } from './runtime/workshop-continuation-routing.mjs';
@@ -120,6 +122,42 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
     snapshot: { ...snapshot, editorSession: childId, reconnectKey } }, '已准备卡内审阅');
 }
 
+/** 项目审阅的读取器由服务端开卡资源决定，浏览器不能指定阶段、项目或稿件路径。 */
+const projectSubmissionReaders = new Map([
+  [STAGE1_CONCEPT_REVIEW_UI.resourceUri, readStage1Submission],
+  [STAGE2_REVIEW_UI.resourceUri, readStage2Submission],
+  [STAGE3_REVIEW_UI.resourceUri, readStage3Submission],
+  [STAGE4_STYLE_REVIEW_UI.resourceUri, readStage4Submission],
+  [STAGE4_APP_STYLE_REVIEW_UI.resourceUri, readStage4Submission],
+]);
+
+/** 超时不等于提交结束。先等待原操作完成，再按磁盘上的真实决定核对本窗口持有的续作。 */
+async function readInlineSubmission(session, name, args, signal) {
+  const { scope, uri } = session;
+  const project = name === 'read_project_review_submission';
+  const read = project ? projectSubmissionReaders.get(uri) : scope.view === 'stage5-review.html' && readStage5Submission;
+  if (!read || !scope.token || args.token !== scope.token || Object.keys(args).length !== 1) {
+    throw new Error('审阅回读超出当前卡片的范围');
+  }
+  if (session.submissions?.size) await Promise.allSettled(session.submissions);
+  signal.throwIfAborted();
+  const { snapshot } = session;
+  const panel = read(scope.token, uri);
+  if (project && (panel.reviewVersion !== snapshot.reviewVersion || panel.projectPath !== snapshot.projectPath
+    || panel.workItemPath !== snapshot.workItemPath)) throw new Error('审阅轮次已变化，请返回阶段详情核对。');
+  if (project && panel.decision === 'PENDING' && !snapshot.decisionRef) {
+    // 未提交只告知状态。重试必须由用户再次点击，不把待审快照当作回执。
+    const { token, reviewVersion, decision } = panel;
+    return result({ token, reviewVersion, decision }, '本轮尚无审阅决定');
+  }
+  const continuation = scope.continuations?.get(snapshot.workshopContinuation?.requestId);
+  if (!continuation || !panel.decisionRef || panel.decisionRef.path !== snapshot.decisionRef?.path
+    || panel.decisionRef.sha256 !== snapshot.decisionRef.sha256 || (project && panel.decisionSource !== 'panel')) {
+    throw new Error('尚未核实本次审阅的保存结果，请刷新工坊核对。');
+  }
+  return result({ ...panel, workshopContinuation: continuation }, '已核实本次审阅决定');
+}
+
 /** 子卡只可使用其审阅允许的工具，续作也须绑定同一个子会话。 */
 async function callInlineReview({ editorId, name, arguments: args }, signal) {
   // 只有尚未进入业务处理器的请求可以明确告知父卡“未执行”，超时和提交异常不能如此处理。
@@ -129,26 +167,21 @@ async function callInlineReview({ editorId, name, arguments: args }, signal) {
   }
   const session = workshopEditor.getSession(editorId);
   if (!session.scope.inlineReview) throw new Error('当前会话未绑定卡内审阅');
-  if (name === 'read_stage5_submission') {
-    const { scope, snapshot } = session;
-    if (scope.view !== 'stage5-review.html' || !scope.token || args.token !== scope.token || Object.keys(args).length !== 1) {
-      throw new Error('审阅回读超出当前卡片的范围');
-    }
-    // 仅恢复本会话已经登记的续作，不能把重置前的内存快照或其他窗口的决定交接出去。
-    const panel = readStage5Submission(scope.token);
-    const continuation = scope.continuations?.get(snapshot.workshopContinuation?.requestId);
-    if (!continuation || !panel.decisionRef || panel.decisionRef.path !== snapshot.decisionRef?.path
-      || panel.decisionRef.sha256 !== snapshot.decisionRef.sha256) {
-      throw new Error('尚未核实本次审阅的保存结果，请刷新工坊核对。');
-    }
-    return result({ ...panel, workshopContinuation: continuation }, '已核实本次审阅决定');
+  if (name === 'read_project_review_submission' || name === 'read_stage5_submission') {
+    return readInlineSubmission(session, name, args, signal);
   }
   validateArguments(name, args);
   if (name === 'prepare_workshop_continuation') {
     if (args.editorId !== editorId) throw new Error('续作请求超出当前卡内审阅的范围');
     return prepareScopedHandoff(session, args.message);
   }
-  return callScopedWorkshopEditor((tool, input) => callTool(tool, input, signal), name, args, session);
+  const operation = callScopedWorkshopEditor((tool, input) => callTool(tool, input, signal), name, args, session);
+  if (!name.startsWith('submit_') || !projectSubmissionReaders.has(session.uri)) return operation;
+  // 只追踪当前窗口正在执行的写入，完成后不缓存提交参数或附件。
+  session.submissions ??= new Set();
+  session.submissions.add(operation);
+  try { return await operation; }
+  finally { session.submissions.delete(operation); }
 }
 
 /** 聊天卡片可直接保存本机状态，登记续作前读回当前待办而非依赖开卡快照。 */
@@ -578,6 +611,13 @@ async function runTool(name, args, signal) {
     return result(await callWorkshopChat(name, args, { ask, submit: callTool, dispatch: dispatchTool,
       isEditing: workshopEditor.hasEditing, notify: refreshRegistry.notify }, signal));
   }
+  // 卡内转发和聊天确认都会进入真实的提交工具，外层转发不重复计时。
+  if (name.startsWith('submit_')) return withReviewSubmission(name, () => completeTool(name, args, signal));
+  return completeTool(name, args, signal);
+}
+
+/** 草稿事务与续作登记分开计时，便于区分保存前耗时和决定已写入后的延迟。 */
+async function completeTool(name, args, signal) {
   // 游戏阶段 4 只提交整套决定，早期保存的配色标签草稿不参与本次确认。
   const output = await (name !== 'submit_stage3_review' && name !== 'submit_stage4_style_review' && name.startsWith('submit_')
     ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal));
@@ -588,7 +628,9 @@ async function runTool(name, args, signal) {
       content: [{ type: 'text', text: '该稿件已在聊天中完成审阅，请返回阶段详情查看原决定。' }] };
   }
   // 正式决定已落盘，客户端此时断开不能使其丢失续作编号。未提交的操作继续响应取消。
-  return attachWorkshopContinuation(name, args, output, committed ? undefined : signal);
+  markReviewPhase('dispatchMs');
+  try { return await attachWorkshopContinuation(name, args, output, committed ? undefined : signal); }
+  finally { markReviewPhase('continuationMs'); }
 }
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
@@ -776,8 +818,21 @@ async function callChatTool(name, inputArgs, signal, meta) {
     const dashboard = callAppWorkshopTool('read_app_workshop', { projectPath, workItemPath: args.workItemPath });
     if (!refreshRegistry.has(workshopTurn(meta, dashboard))) throw new Error('当前对话尚未打开该项目的工坊');
   }
+  if (name === SHOW_STAGE3_REVIEW && previousReview) checkRouteContinuation(args.projectPath ?? repo, args.workItemPath, previousReview);
   const value = await runTool(name, args, signal);
   signal.throwIfAborted();
+  const panel = value.structuredContent;
+  // 已确认的项目选择没有待操作表单。只通知总览读取新状态，不重发焦点、打开回执或第二条续作。
+  const synced = name === SHOW_STAGE3_REVIEW && panel?.routeSelectionRef;
+  if (unified && !value.isError && panel?.decision === 'APPROVED' && panel.decisionRef
+    && (synced || (!previousReview && silent && [SHOW_STAGE1_CONCEPT_REVIEW, SHOW_STAGE2_REVIEW,
+      SHOW_STAGE3_REVIEW, SHOW_STAGE4_STYLE_REVIEW, SHOW_STAGE4_APP_STYLE_REVIEW].includes(name)))) {
+    const next = synced && previousReview && await resumeRouteContinuation(panel, previousReview, signal);
+    const { projectPath, workItemPath, decision, decisionRef, reviewRef, approval } = panel;
+    refreshRegistry.notify(callAppWorkshopTool('read_app_workshop', { projectPath, workItemPath }));
+    return result({ reused: true, decision, decisionRef, reviewRef, approval,
+      ...(next && { requestId: next.requestId, instruction: next.instruction }) }, '已沿用确认结果，无需再次审阅。');
+  }
   const linked = previousReview ? await attachWorkshopContinuationReceipt(repo, name, args, previousReview, value, signal)
     : restoreWorkshopContinuation(name, value);
   if (!displaying || linked.isError) return attachWorkshopEditor(name, args, linked);
@@ -848,7 +903,7 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review，未决技术路线在正文引用 [技术路线](./technical-routes.json) 后直接同卡选择。ROUTES_SELECTED 时按选择同步后刷新原卡，APPROVED 才能推进。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V1–V3 使用持续模式，V1 方案须人工确认。V2.1 新设计稿与必要差异图用 stage5_review 整批送审，用户确认后再拆解，原样复用已确认稿免重审。V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
+        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review，未决技术路线在正文引用 [技术路线](./technical-routes.json) 后直接同卡选择。ROUTES_SELECTED 时按选择同步受影响章节，带 previousReview 刷新原卡，校验一致自动 APPROVED 后沿用原领取凭据推进，只有新待决问题才再次审阅。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V1–V3 使用持续模式，V1 方案须人工确认。V2.1 新设计稿与必要差异图用 stage5_review 整批送审，用户确认后再拆解，原样复用已确认稿免重审。V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
           + ' 用户直接在聊天讨论、选择、改稿、撤回或继续时，先查 read_workshop_chat（紧凑模式用 read_workshop 的 query）。多目标先澄清。仅明确审阅意图调用 request_workshop_chat_review，由本人在宿主表单确认。讨论、继续、暂停或跳过不代表批准。'
           + ' 收到工坊交接后，先生成并私下保存独立的随机 UUIDv4 作为 claimId，带 requestId 和 claimId 调用 claim_workshop_continuation，响应丢失时原样重试。读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef。阶段 2 使用 PRD 用户问题与产品价值的决定。后续送审沿用原工坊，在刷新工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后刷新同一节点同一批次的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。',
       } });

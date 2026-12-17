@@ -193,6 +193,66 @@ test('原工坊在工作项未推进时也能收到子卡落盘的审阅决定�
   const refreshed = await call('read_app_workshop', target);
   assert.equal(update.structuredContent.stageStamp, refreshed.structuredContent.stageStamp);
   assert.ok(!refreshed.structuredContent.reviewEntries.some((entry) => entry.id === shown.focusReviewId && entry.openable));
+  const again = await call('refresh_app_workshop', { ...target, review: 'stage1_concept_review', conceptText: '穿过山谷，收集萤火。' });
+  assert.equal(again.structuredContent?.reused, true, again.content[0].text);
+  assert.deepEqual(again.structuredContent.decisionRef, submitted.structuredContent.decisionRef);
+  assert.equal(again.structuredContent.focusReviewId, undefined);
+  assert.equal(again.structuredContent.continuationReceipt, undefined);
+});
+
+test('立项卡回执超时后可回读并原样重试，冲突提交和换稿不能复用旧决定', { timeout: 15000 }, async (t) => {
+  const { target, call, batch } = await workshop(t);
+  const read = 'read_project_review_submission';
+  const submit = 'submit_stage1_concept_review';
+  const [{ tools }] = await batch('tools/list', [{}]);
+  assert.ok(!tools.some((tool) => tool.name === read));
+  const conceptPath = 'concept.md';
+  await writeFile(join(target.projectPath, conceptPath), '穿过山谷，收集萤火。');
+  const shown = opened(await call(SHOW, { ...target, review: 'stage1_concept_review', conceptPath }));
+  const child = await call('open_workshop_inline_review', { ...target, editorId: shown.editorSession, reviewId: shown.focusReviewId });
+  assert.ok(!child.isError, child.content[0].text);
+  const snapshot = child.structuredContent.snapshot;
+  const { token, editorSession, reviewVersion } = snapshot;
+  /** 原卡只持有本轮令牌，恢复时不传入首次提交的任何回执字段。 */
+  const invoke = (name, args = {}) => call('call_workshop_inline_review', { editorId: editorSession, name, arguments: { token, ...args } });
+  const pending = await invoke(read);
+  assert.ok(!pending.isError, pending.content[0].text);
+  assert.ok(token && reviewVersion);
+  assert.equal(pending.structuredContent.token, token);
+  assert.equal(pending.structuredContent.reviewVersion, reviewVersion);
+  assert.equal(pending.structuredContent.decision, 'PENDING');
+  assert.equal(pending.structuredContent.workshopContinuation, undefined);
+
+  // 回读紧跟首次提交发出，即使原操作仍在落盘，也只能拿到同一份已登记的决定。
+  const input = { decision: 'REJECTED', feedback: '补充萤火的用途。' };
+  const [saved, concurrent] = await batch('tools/call', [submit, read].map((name) => ({
+    name: 'call_workshop_inline_review', arguments: { editorId: editorSession, name, arguments: { token, ...(name === submit && input) } },
+  })));
+  assert.ok(!saved.isError, saved.content[0].text);
+  const { decisionRef, workshopContinuation } = saved.structuredContent;
+  assert.ok(decisionRef?.path && workshopContinuation?.requestId);
+  /** 反复回读、重提和冲突后的结果必须指向同一份正式决定与同一次续作。 */
+  function verifyReceipt(result) {
+    assert.ok(!result.isError, result.content[0].text);
+    const receipt = result.structuredContent;
+    assert.equal(receipt.decision, input.decision);
+    assert.equal(receipt.feedback, input.feedback);
+    assert.deepEqual(receipt.decisionRef, decisionRef);
+    assert.equal(receipt.workshopContinuation.requestId, workshopContinuation.requestId);
+    assert.equal(receipt.workshopContinuation.projectPath, snapshot.projectPath);
+    assert.equal(receipt.workshopContinuation.workItemPath, snapshot.workItemPath);
+  }
+  verifyReceipt(concurrent);
+  verifyReceipt(await invoke(read));
+  assert.equal((await invoke(read, { token: 'other' })).isError, true);
+  assert.equal((await invoke(read, { decision: 'APPROVED' })).isError, true);
+  assert.equal((await invoke('read_stage5_submission')).isError, true);
+  verifyReceipt(await invoke(submit, input));
+  assert.equal((await invoke(submit, { ...input, feedback: '改成白天。' })).isError, true);
+  assert.equal((await invoke(submit, { decision: 'APPROVED' })).isError, true);
+  verifyReceipt(await invoke(read));
+  await writeFile(join(target.projectPath, conceptPath), '用萤火点亮山路。');
+  assert.equal((await invoke(read)).isError, true);
 });
 
 test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌、未提交和换稿后的请求', async (t) => {
@@ -216,6 +276,7 @@ test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌、�
   assert.equal((await invoke(read)).isError, true);
   const saved = await invoke('submit_stage5_review', { decision: 'REJECTED', feedback: '调整模块' });
   assert.ok(!saved.isError, saved.content[0].text);
+  assert.equal((await invoke('read_project_review_submission')).isError, true);
   assert.equal((await invoke(read, { token: 'other' })).isError, true);
   const recovered = await invoke(read);
   assert.ok(!recovered.isError, recovered.content[0].text);

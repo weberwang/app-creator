@@ -1,5 +1,5 @@
 import { recordWorkshopHistory } from './workshop-history.mjs';
-import { currentReviewDecisionSource, guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
+import { currentReviewDecisionSource, guardExistingChatDecision, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,8 @@ import { assertProjectReady } from './product-stage-gates.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { loadWork } from './workflow.mjs';
-import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
+import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
+import { reviewRoots } from './project-review-cleanup.mjs';
 import { normalizeV3Changes } from './v3-review-model.mjs';
 import { assertRevisionCanvas, decompositionImage } from './v3-review-image.mjs';
 import { readAssetImage, setFormalImageDimensions } from './v4-image-preview.mjs';
@@ -722,6 +723,7 @@ async function submit(args, signal) {
     if (current.kind === 'module-plan' && record.decision === 'APPROVED') {
       record.entityReview = combinedEntityReceipt(current.repo, content.entityData, record);
     }
+    markReviewPhase('validateMs');
     await atomicWriteJson(current.repo, path, record);
     signal?.throwIfAborted();
     // 证据落盘期间源文件可能被其他工具更新，重新核对后才绑定用户决定。
@@ -730,34 +732,13 @@ async function submit(args, signal) {
     slot.decisionRef = { path, sha256: digest(bytes) };
     await atomicWriteJson(current.repo, slotPath(current), slot);
     if (content.entityData) await rememberCombinedReview(current, content.entityData, record);
+    markReviewPhase('saveMs');
     const result = await archiveDelivery(current, slot, panelState(current, content, slot, args.token));
-    if (args.decision === 'APPROVED') {
-      try {
-        // 新决定已经持久化，清理仅处理同一审阅且未被其他记录引用的旧决定。
-        const work = loadWork(current.repo, current.workItemPath);
-        const cleanup = pruneSupersededReviews({
-          repo: current.repo,
-          workItemPath: current.workItemPath,
-          currentRef: slot.decisionRef,
-          directoryPaths: reviewRoots(work).map((root) => `${root}/stage5-card-reviews`),
-          candidateName: /^[a-f0-9]{64}-[0-9a-f-]{36}\.json$/,
-          matchRecord: (record, path) => {
-            const evidenceRoot = path.slice(0, path.lastIndexOf('/stage5-card-reviews/'));
-            const expectedKey = slotKey({ ...current, evidenceRoot });
-            return path.startsWith(`${evidenceRoot}/stage5-card-reviews/${expectedKey}-`)
-              && record.schemaVersion === '1.0' && record.slotKey === expectedKey
-              && record.workItemId === current.workItemId && record.stage === current.stage
-              && record.kind === current.kind && record.reviewId === current.reviewId
-              && ['APPROVED', 'REJECTED'].includes(record.decision)
-              && isReviewDecisionIdentity(record);
-          },
-        });
-        if (cleanup.removed.length || cleanup.warnings.length) result.cleanup = cleanup;
-      } catch (error) {
-        // 清理失败时保留记录，不能影响已经保存的确认。
-        result.cleanup = { removed: [], warnings: [`旧审阅清理未完成：${error.message}`] };
-      }
-    }
+    markReviewPhase('historyMs');
+    // 模块方案还持有实体锁，只登记原审阅身份，不在两层锁内扫描工程。
+    if (args.decision === 'APPROVED') scheduleReviewCleanup({ family: 'delivery', repo: current.repo,
+      workItemPath: current.workItemPath, workItemId: current.workItemId, currentRef: slot.decisionRef,
+      location: { path: slotPath(current) }, roots: reviewRoots(work), stage: current.stage, kind: current.kind, reviewId: current.reviewId });
     return result;
   }
   return withWorkLock(projectRoot(binding.repo), binding.workItemPath, () => binding.kind === 'module-plan'

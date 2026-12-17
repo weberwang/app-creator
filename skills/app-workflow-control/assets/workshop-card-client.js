@@ -7,12 +7,13 @@
   const fieldRenderers = new WeakMap();
   const activeRenderers = new Set();
   const acknowledged = new Set();
-  const acknowledging = new Set();
+  const acknowledging = new Map();
   // 原宿主超时后保留短期关联，不向子卡、聊天或持久存储暴露发送凭据。
   const lateDeliveries = new Map();
   let continuation;
   let continuationRequest;
   let pendingDelivery = false;
+  let uncertainReview;
   let editorId;
   let localHost = false;
   let parentDelivery = false;
@@ -391,18 +392,24 @@
     }
   }
 
-  /** 打开回执失败时保留同一回执身份并重试，直至服务端确认。 */
-  async function acknowledgeReceipt(receipt, rawRequest) {
-    if (acknowledged.has(receipt.receiptId) || acknowledging.has(receipt.receiptId)) return;
-    acknowledging.add(receipt.receiptId);
-    try {
-      await callTool(rawRequest, 'ack_workshop_continuation_opened', receipt);
-      acknowledged.add(receipt.receiptId);
+  /** 同一回执共享本次请求，失败后允许卡片继续加载，后台仍用原身份重试。 */
+  function acknowledgeReceipt(receipt, rawRequest) {
+    const { receiptId } = receipt;
+    if (acknowledging.has(receiptId)) return acknowledging.get(receiptId);
+    const attempt = callTool(rawRequest, 'ack_workshop_continuation_opened', receipt).then(() => {
+      acknowledging.delete(receiptId);
+      acknowledged.add(receiptId);
       if (notice?.textContent === '正在确认审阅卡已打开…') notice.textContent = '';
-    } catch {
+    }, () => {
       showStatus('acknowledging');
-      window.setTimeout(() => { void acknowledgeReceipt(receipt, rawRequest); }, 3000);
-    } finally { acknowledging.delete(receipt.receiptId); }
+      // 重试前保留已结束的尝试，避免重复开卡再启动一条重试链。
+      window.setTimeout(() => {
+        acknowledging.delete(receiptId);
+        void acknowledgeReceipt(receipt, rawRequest);
+      }, 3000);
+    });
+    acknowledging.set(receiptId, attempt);
+    return attempt;
   }
 
   /** 确认消息直接携带真实审阅结果，服务端已登记的续作消息拥有优先权。 */
@@ -413,7 +420,7 @@
     if (typeof snapshot?.handoffText === 'string' && snapshot.handoffText.trim()) return snapshot.handoffText;
     const title = snapshot?.title || '当前卡片';
     const feedback = typeof snapshot?.feedback === 'string' ? snapshot.feedback.trim() : '';
-    if (snapshot?.decision === 'ROUTES_SELECTED') return `《${title}》的技术路线已选择。请按选择同步技术方案，在原卡复审。`;
+    if (snapshot?.decision === 'ROUTES_SELECTED') return `《${title}》的技术路线已选择。请按所选路线同步相关章节，校验一致后直接继续。仅在新增选项、出现待决问题或改动超出范围时回原卡询问。`;
     return snapshot?.decision === 'REJECTED'
       ? `审阅《${title}》需要修改。${feedback ? `\n用户意见「${feedback}」` : ''}\n请完成修改并重新送审。`
       : `审阅《${title}》已确认。请继续准备下一审阅。`;
@@ -422,12 +429,70 @@
   /** 首份有效卡片快照携带的回执用于确认下一张卡真正打开。 */
   function open(snapshot, rawRequest) {
     if (typeof snapshot?.editorSession === 'string') editorId = snapshot.editorSession;
+    if (snapshot?.decisionRef && snapshot.reviewVersion === uncertainReview) uncertainReview = undefined;
     if (snapshot?.workshopContinuation) acceptContinuation(snapshot.workshopContinuation, rawRequest);
     if (snapshot?.workshopContinuation) pendingDelivery = true;
     const receipt = snapshot?.continuationReceipt;
     if (identity(receipt) && typeof receipt.receiptId === 'string' && !acknowledged.has(receipt.receiptId)) {
-      void acknowledgeReceipt(receipt, rawRequest);
+      return acknowledgeReceipt(receipt, rawRequest);
     }
+  }
+
+  /** 父卡重连已核对项目和材料，只更新同轮待审卡的令牌，保留用户输入和未核实状态。 */
+  function reconnectProjectReview(snapshot, next) {
+    if (snapshot?.decision !== 'PENDING' || !snapshot.reconnectKey || !next?.reviewVersion
+      || snapshot.reviewVersion !== next.reviewVersion || !next.token || !next.editorSession) return;
+    snapshot.token = next.token;
+    snapshot.editorSession = editorId = next.editorSession;
+  }
+
+  /** 项目卡只在本轮、原稿、原工作项内恢复正式决定，具体选项由原卡核对后再绑定交接。 */
+  async function submitProjectReview(rawRequest, snapshot, params) {
+    const { reviewVersion, projectPath, workItemPath } = snapshot;
+    if (!snapshot.token || !reviewVersion || !snapshot.reconnectKey || snapshot.token !== params.arguments.token) {
+      throw new Error('无法核对当前审阅轮次，请返回阶段详情重新打开。');
+    }
+    /** 提交与回读都必须带有本次决定的原始续作，不能为不明结果重新创建通知。 */
+    function verified(value) {
+      const target = identity(value?.workshopContinuation);
+      return value?.token === snapshot.token && value.reviewVersion === reviewVersion && value.reviewKind === snapshot.reviewKind
+        && value.projectPath === projectPath && value.workItemPath === workItemPath
+        && value.decisionSource === 'panel' && value.decisionRef?.path && value.decisionRef.sha256
+        && target?.requestId && target.projectPath === projectPath && target.workItemPath === workItemPath;
+    }
+    /** 回读自身也可能超时。保留未核实标记，让下一次点击先查询，避免重复写入。 */
+    async function recover() {
+      let saved;
+      try {
+        saved = await callTool(rawRequest, 'read_project_review_submission', { token: snapshot.token });
+      } catch (error) {
+        throw new Error(`尚未核实审阅结果，已保留输入。再次点击将先核对原决定。${error.message}`);
+      }
+      if (verified(saved)) return saved;
+      if (saved?.token === snapshot.token && saved.reviewVersion === reviewVersion && saved.decision === 'PENDING'
+        && !saved.decisionRef && !saved.workshopContinuation) {
+        uncertainReview = undefined;
+        return;
+      }
+      throw new Error('无法核实本次审阅结果，已保留输入，请返回阶段详情核对。');
+    }
+    if (uncertainReview === reviewVersion) {
+      const saved = await recover();
+      if (saved) return { structuredContent: saved };
+      // 仅在用户主动重试且已查明仍待审时写入，回读期间父卡可能已切换同轮令牌。
+      params = { ...params, arguments: { ...params.arguments, token: snapshot.token } };
+    }
+    let result;
+    try {
+      result = await rawRequest('tools/call', params);
+    } catch { /* 连接中断或超时都不能证明写入失败，只能从原会话核对。 */ }
+    uncertainReview = reviewVersion;
+    // 归档或续作登记也可能在决定落盘后报错。展示原错误，下一次点击仍须先回读。
+    if (result?.isError) return result;
+    if (verified(result?.structuredContent)) return result;
+    const saved = await recover();
+    if (saved) return { structuredContent: saved };
+    throw new Error('本轮尚未保存审阅决定，已保留输入，请再次确认。');
   }
 
   /** 由持有宿主连接的窗口完成领取、发送和结算，避免子卡销毁后留下无人结算的凭据。 */
@@ -572,7 +637,7 @@
   }
 
   window.workshopCardClient = {
-    request, open, deliver, reviewHandoffText, markEditing,
+    request, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing,
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
     hasAttachments: () => entries().length > 0,
     /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */

@@ -236,7 +236,7 @@
         : rawRequest(method, params);
     }
 
-    /** 保留卡片各自的请求编号与宿主答复处理。 */
+    /** 工具调用可等待一分钟，宿主初始化与消息交接沿用各自的回执时限。 */
     function rawRequest(method, params, onTimeout) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
@@ -244,7 +244,7 @@
           pendingCalls.delete(id);
           onTimeout?.(id);
           reject(new Error('操作超时，请重试。'));
-        }, 30000);
+        }, method === 'tools/call' ? 60000 : 30000);
         pendingCalls.set(id, { resolve, reject, timeout });
         window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
       });
@@ -376,7 +376,7 @@
       elements.status.textContent = snapshot.decision === 'APPROVED'
         ? (monetization ? `${modeLabel}已确认。` : coreLoop ? '核心循环已确认。' : technicalPlan ? '技术方案已确认。'
           : productLabel ? `${productLabel}已确认。` : requirements ? '产品需求已确认。' : criticalDecisions ? `${criticalLabel}已确认。` : '立项构想已确认。')
-        : snapshot.decision === 'ROUTES_SELECTED' ? '技术路线已选择，等待同步技术方案后在本卡复审。'
+        : snapshot.decision === 'ROUTES_SELECTED' ? '技术路线已选择，待同步相关章节并校验。校验一致后直接继续。'
           : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。' : '等待审阅。';
     }
 
@@ -645,7 +645,7 @@
       diagramFailed = false;
       elements.prototypeFrame.hidden = true;
       elements.prototypeFrame.removeAttribute('srcdoc');
-      window.workshopCardClient?.open(next, rawRequest);
+      const receiptAttempt = window.workshopCardClient?.open(next, rawRequest);
       if (next.decision !== 'PENDING') planNotes.clear();
       selectedId = next.selectedId || null;
       elements.optionList.replaceChildren(...(next.options || []).map((item) => createOptionCard(item, 'monetization')));
@@ -656,7 +656,7 @@
         elements.languageList.replaceChildren(...next.languageOptions.map((item) => createOptionCard(item, 'languages')));
         updateLanguages();
       }
-      if (routeReview) routeReview.open(next);
+      if (routeReview) routeReview.open(next, receiptAttempt);
       render();
     }
 
@@ -743,7 +743,7 @@
         const synchronizing = hasRoutes && decision === 'APPROVED' && snapshot.routeSyncRequired?.length;
         const expected = synchronizing ? 'ROUTES_SELECTED' : decision;
         const expectedRef = hasRoutes && expected === 'APPROVED' ? snapshot.routePreviewRef : snapshot.reviewRef;
-        const result = await request('tools/call', {
+        const submission = {
           name: snapshot.reviewKind === 'technical-plan' ? 'submit_stage3_review'
             : isStage2Review(snapshot.reviewKind)
               ? 'submit_stage2_review' : 'submit_stage1_concept_review',
@@ -751,7 +751,10 @@
             ...(hasRoutes && { routeDraftVersion: snapshot.routeDraftVersion, selectionDetails: snapshot.selectionDetails }),
             ...(decision === 'APPROVED' && languageSelection && { selectionDetails: languageSelection }),
             ...(decision === 'APPROVED' && snapshot.reviewKind === 'monetization' ? { selectedId } : {}) },
-        });
+        };
+        // 卡内写入丢失回执时只查本轮原决定，独立视图没有子会话可供回读。
+        const result = snapshot.reconnectKey ? await window.workshopCardClient.submitProjectReview(rawRequest, snapshot, submission)
+          : await rawRequest('tools/call', submission);
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
         // 轮次绑定源稿和草案，Markdown 渲染和章节结构可以随插件升级变化。
@@ -773,12 +776,14 @@
                   && next.selectionDetails?.defaultLanguage === languageSelection?.defaultLanguage
                   && JSON.stringify(next.selectionDetails?.languages) === JSON.stringify(languageSelection?.languages))))
           : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
-        const matchesFeedback = decision !== 'REJECTED' || next?.feedback === feedback.trim();
+        const matchesFeedback = (next?.feedback ?? '') === feedback.trim();
         if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== expected
           || !sameDiagram(next.reviewDiagram, snapshot.reviewDiagram)
           || !matchesRound || !matchesTarget || !matchesFeedback) {
           throw new Error('服务返回的审阅结果无法读取。');
         }
+        // 完整核对原型、路线、语言和修改意见后，才允许交接已登记的续作。
+        window.workshopCardClient?.open(next, rawRequest);
         snapshot = next;
         if (hasRoutes) routeReview.open(next);
         planNotes.clear();
@@ -803,7 +808,7 @@
       try {
         const text = snapshot.workshopContinuation?.message || snapshot.handoffText
           || window.workshopCardClient?.reviewHandoffText?.(snapshot)
-          || (snapshot.decision === 'ROUTES_SELECTED' && `《${snapshot.title || '当前卡片'}》的技术路线已选择。请按选择同步技术方案，在原卡复审。`)
+          || (snapshot.decision === 'ROUTES_SELECTED' && `《${snapshot.title || '当前卡片'}》的技术路线已选择。请按所选路线同步相关章节，校验一致后直接继续。仅在新增选项、出现待决问题或改动超出范围时回原卡询问。`)
             || (snapshot.decision === 'REJECTED'
               ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`
               : `审阅《${snapshot.title || '当前卡片'}》已确认。请继续准备下一审阅。`);
@@ -834,6 +839,8 @@
         else pending.resolve(message.result);
       } else if (message.method === 'ui/notifications/tool-result') {
         openResult(message.params);
+      } else if (message.method === 'ui/notifications/workshop-reconnected') {
+        window.workshopCardClient?.reconnectProjectReview(snapshot, message.params);
       }
     }
 

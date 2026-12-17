@@ -1,5 +1,5 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
-import { acceptsProjectReview, callProjectReviewTool, listProjectWorkshopReviewResults, projectReviewTools } from './project-review-card.mjs';
+import { acceptsProjectReview, callProjectReviewTool, listProjectWorkshopReviewResults, projectReviewTools, readProjectReviewSubmission } from './project-review-card.mjs';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { WorkflowError } from './io.mjs';
 import { STAGES } from './constants.mjs';
@@ -61,6 +61,11 @@ const config = {
 
 /** 注册阶段 1 展示、读取和用户提交工具。 */
 export const stage1ConceptReviewTools = projectReviewTools(config);
+
+/** 只允许从原立项卡恢复本轮结果。 */
+export function readStage1Submission(token) {
+  return readProjectReviewSubmission(config, token);
+}
 
 /** 通过共用审阅机制处理当前阶段 1 工具调用。 */
 export function callStage1ConceptReviewTool(repo, name, args, signal) {

@@ -3,6 +3,7 @@ import { assertModuleDecision } from '../../skills/app-workflow-control/scripts/
 import { assessChange, loadWork, reviseModule } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -14,6 +15,7 @@ import { allowWorkshopEditorHandoff, callScopedWorkshopEditor, workshopEditorSco
 import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scripts/runtime/workshop-local-editor.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
+import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation, prepareWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
@@ -62,6 +64,7 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
     const decided = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: opened.token, decision: 'APPROVED' });
     cards.push({ opened, decided });
   }
+  await waitForReviewCleanup();
   const active = await list();
   assert.equal(active.length, 2);
   const target = active.find(({ title }) => title === 'module-plan');
@@ -331,6 +334,8 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
   const choice = { decision: 'APPROVED', selectedId: 'low-poly' };
   await putJson(repo, proposalPath, proposal);
   const first = await submit(await show(), choice);
+  // 首轮清理结束后再构造旧记录，避免提前删除尚未写入引用的决定。
+  await waitForReviewCleanup();
   const oldRecord = JSON.parse(await readFile(join(repo, first.decisionRef.path), 'utf8'));
   const directory = first.decisionRef.path.slice(0, first.decisionRef.path.lastIndexOf('/'));
   const protectedPath = await putJson(repo, `${directory}/decision-11111111-1111-4111-8111-111111111111.json`, {
@@ -357,9 +362,17 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
   const pending = await show();
   await readFile(join(repo, first.decisionRef.path));
   const rejected = await submit(pending, { decision: 'REJECTED', feedback: '调整照明' });
+  await waitForReviewCleanup();
   await readFile(join(repo, first.decisionRef.path));
+  // 项目根目录的缓存不保护旧决定，嵌套的 docs/Library 仍属于项目文档。
+  await putJson(repo, 'temp/reference.json', { path: first.decisionRef.path });
+  await putJson(repo, 'lIbRaRy/reference.json', { path: rejected.decisionRef.path });
   await putJson(repo, proposalPath, { ...proposal, reason: '第三轮方向' });
   const approved = await submit(await show(), choice);
+  assert.equal(Object.hasOwn(approved, 'cleanup'), false);
+  // 同步检查提交返回时的文件状态，避免异步读取让后台清理抢先执行。
+  assert.ok(existsSync(join(repo, first.decisionRef.path)));
+  await waitForReviewCleanup();
   await assert.rejects(readFile(join(repo, first.decisionRef.path)), { code: 'ENOENT' });
   await assert.rejects(readFile(join(repo, rejected.decisionRef.path)), { code: 'ENOENT' });
   await readFile(join(repo, protectedPath));
@@ -367,5 +380,4 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
   await readFile(join(repo, hashPath));
   await readFile(join(repo, utfPath));
   await readFile(join(repo, approved.decisionRef.path));
-  assert.deepEqual(new Set(approved.cleanup.removed), new Set([first.decisionRef.path, rejected.decisionRef.path]));
 });

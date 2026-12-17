@@ -182,6 +182,47 @@ function continuation() {
     message: '请推进到下一审阅节点。', status: 'registered' };
 }
 
+test('开卡首次确认失败后仅保留一条重试，成功后同一回执不再发送', async () => {
+  const retries = [];
+  const { api } = await client([], { setTimeout(callback, ms) { retries.push({ callback, ms }); } });
+  const receipt = { ...continuation(), receiptId: 'receipt-1' };
+  const snapshot = { continuationReceipt: receipt };
+  const calls = [];
+  /** 首次模拟宿主拒绝，重试时确认原回执。 */
+  async function raw(method, params) {
+    calls.push({ method, name: params.name, receipt: params.arguments });
+    if (calls.length === 1) throw new Error('暂时无法确认');
+    return { structuredContent: { status: 'opened' } };
+  }
+  await api.open(snapshot, raw);
+  await api.open(snapshot, raw);
+  assert.equal(calls.length, 1);
+  assert.equal(retries.length, 1);
+  assert.equal(retries[0].ms, 3000);
+  retries[0].callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  await api.open(snapshot, raw);
+  assert.deepEqual(calls, Array(2).fill({ method: 'tools/call', name: 'ack_workshop_continuation_opened', receipt }));
+  assert.equal(retries.length, 1);
+});
+
+test('提交报错可能发生在落盘后，再次确认须先回读原决定', async () => {
+  const { api } = await client();
+  const snapshot = { token: 'token', reviewVersion: 'round', reconnectKey: 'key', ...continuation() };
+  const submission = { name: 'submit_stage1_concept_review', arguments: { token: snapshot.token } };
+  const calls = [];
+  /** 模拟首次提交在归档后报错，回读只提供同轮原始结果。 */
+  async function raw(method, params) {
+    calls.push(params.name);
+    if (calls.length === 1) return { isError: true };
+    return { structuredContent: { ...snapshot, decisionSource: 'panel', decisionRef: { path: 'result', sha256: 'a'.repeat(64) },
+      workshopContinuation: continuation() } };
+  }
+  assert.equal((await api.submitProjectReview(raw, snapshot, submission)).isError, true);
+  assert.ok((await api.submitProjectReview(raw, snapshot, submission)).structuredContent.decisionRef);
+  assert.deepEqual(calls, [submission.name, 'read_project_review_submission']);
+});
+
 test('宿主超时不重发消息，结算回执丢失只重试同一凭据', async () => {
   const { api } = await client();
   for (const timedOut of [true, false]) {
@@ -240,35 +281,94 @@ test('宿主答复迟到时使用原发送凭据恢复未知状态，只有明�
   }
 });
 
-/** 执行各卡片实际的 RPC 计时和删除逻辑，用可控时钟模拟 30 秒后宿主才应答。 */
-async function timedOutCard(file) {
+/** 各卡的实际提交、回读和外层转发入口。数值卡只使用独立的工具请求函数。 */
+const cardTools = {
+  'entity-review-panel': ['submit_v1_entity_panel', 'call_workshop_inline_review'],
+  'stage1-concept-review': ['submit_stage1_concept_review', 'read_project_review_submission'],
+  'stage4-style-review': ['submit_stage4_style_review', 'read_project_review_submission'],
+  'stage5-review': ['submit_stage5_review', 'read_stage5_submission'],
+  'v2-sketch-review': ['submit_production_sketch_review'],
+  'v3-review': ['submit_stage5_review'],
+  'v4-frame-animation': ['submit_stage5_review'],
+  'game-balance': ['preview_game_balance'],
+};
+
+/** 在可控时钟中执行真实 RPC，独立卡没有共享客户端，内嵌卡还需模拟消息交接。 */
+async function cardRpc(file, shared) {
   const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
-  const source = await readFile(new URL('workshop-card-client.js', assets), 'utf8');
-  const html = await readFile(new URL(file + '.html', assets), 'utf8');
-  const request = html.match(/function rawRequest\(method, params, onTimeout\) \{[\s\S]*?\n\s+\}\);\r?\n\s*\}/u)?.[0];
+  const source = shared ? await readFile(new URL('workshop-card-client.js', assets), 'utf8') : '';
+  const balance = file === 'game-balance';
+  const script = await readFile(new URL(file + (balance ? '.js' : '.html'), assets), 'utf8');
+  const start = script.indexOf(balance ? 'function request(' : 'function rawRequest(');
+  const request = script.slice(start).match(/^function [\s\S]*?\n\s+\}\);\r?\n\s*\}/u)?.[0];
   assert.ok(request, file);
   const events = new Map();
   const clock = new Map();
   const pending = new Map();
   const messages = [];
-  const receipts = [];
-  /** 自动推进原有宿主超时，延后的保留时限由用例决定是否触发。 */
-  function send(message) {
-    messages.push(message);
-    clock.get(10000)();
-    clock.get(30000)();
+  /** 相对当前请求的起点依次触发到期回调，不让新登记的延时核实提前执行。 */
+  function advanceTo(ms) {
+    for (const delay of [...clock.keys()].sort((a, b) => a - b)) {
+      if (delay <= ms) clock.get(delay)?.();
+    }
   }
+  /** 同时记录外层转发与子卡直接发送的请求。 */
+  function send(message) { messages.push(message); }
   const window = {
     parent: { postMessage: send },
     addEventListener(name, callback) { events.set(name, callback); },
-    setTimeout(callback, ms) { clock.set(ms, callback); return ms; },
+    /** 模拟浏览器一次性计时器，已触发的请求不会污染下一次回读。 */
+    setTimeout(callback, ms) { clock.set(ms, () => { clock.delete(ms); callback(); }); return ms; },
     clearTimeout(id) { clock.delete(id); },
   };
   const context = createContext({ window, document: {}, send, sequence: 0, nextId: 0, pending, pendingCalls: pending });
   runInContext(source + '\n' + request, context);
+  return { window, clock, advanceTo, pending, messages, events, rawRequest: context.rawRequest ?? context.request };
+}
+
+test('独立卡、内嵌卡和外层工具调用在 30 秒仍等待，60 秒超时并移除原请求', async () => {
+  for (const [file, tools] of Object.entries(cardTools)) {
+    for (const shared of [false, true]) {
+      const { rawRequest, advanceTo, clock, pending, messages } = await cardRpc(file, shared);
+      for (const name of tools) {
+        const response = rawRequest('tools/call', { name });
+        const { id } = messages.at(-1);
+        advanceTo(30000);
+        assert.ok(pending.has(id), name);
+        assert.deepEqual([...clock.keys()], [60000], name);
+        advanceTo(60000);
+        await assert.rejects(response, /超时/u);
+        assert.equal(pending.has(id), false, name);
+      }
+    }
+  }
+});
+
+test('外层后台刷新订阅没有工具超时，前台转发超时后仍可收到更新', async () => {
+  const { rawRequest, advanceTo, clock, pending, messages } = await cardRpc('entity-review-panel', true);
+  const refresh = rawRequest('tools/call', { name: 'read_workshop_refresh' });
+  const { id } = messages[0];
+  assert.equal(clock.size, 0);
+  const submission = rawRequest('tools/call', { name: 'call_workshop_inline_review' });
+  advanceTo(60000);
+  await assert.rejects(submission, /超时/u);
+  assert.equal(pending.get(id).listening, true);
+  pending.get(id).resolve('更新');
+  assert.equal(await refresh, '更新');
+});
+
+/** 消息交接使用独立的短回执和 30 秒宿主等待，工具调用延长时不应改变这些时限。 */
+async function timedOutCard(file) {
+  const { window, clock, pending, messages, events, rawRequest } = await cardRpc(file, true);
+  const receipts = [];
   /** 除宿主消息外只模拟账本读写，避免接触真实聊天。 */
   async function host(method, params, onTimeout) {
-    if (method === 'ui/message') return context.rawRequest(method, params, onTimeout);
+    if (method === 'ui/message') {
+      const response = rawRequest(method, params, onTimeout);
+      clock.get(10000)();
+      clock.get(30000)();
+      return response;
+    }
     if (params.name === 'begin_workshop_continuation_delivery') return { structuredContent: { canSend: true, deliveryId: 'ticket' } };
     if (params.name === 'reconcile_workshop_continuation_delivery') receipts.push(params.arguments);
     else assert.equal(params.arguments.result, 'unknown');
@@ -287,8 +387,7 @@ async function timedOutCard(file) {
 }
 
 test('各卡真实 RPC 超时后仅接收原父窗口匹配的迟到结果，重复和伪造回执无效', async () => {
-  for (const file of ['entity-review-panel', 'stage1-concept-review', 'stage4-style-review', 'stage5-review',
-    'v2-sketch-review', 'v3-review', 'v4-frame-animation']) {
+  for (const file of Object.keys(cardTools).filter((item) => item !== 'game-balance')) {
     const { reply, receipts, clock, messages } = await timedOutCard(file);
     await reply({ result: { isError: true } }, {});
     await reply({ id: 98, result: { isError: true } });

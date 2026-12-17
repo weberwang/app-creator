@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { checkVisualDraft } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import { callV2SketchReviewTool, reopenV2SketchReview, SHOW_V2_SKETCH_REVIEW, v2SketchReviewTools } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork } from './controller-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
@@ -217,7 +218,8 @@ test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeou
   assert.equal(gate().status, 'PASS');
   const approved = await submit(revised.token, 'APPROVED');
   assert.equal(approved.decision, 'APPROVED');
-  assert.deepEqual(approved.cleanup?.removed, [rejected.decisionRef.path]);
+  assert.equal(Object.hasOwn(approved, 'cleanup'), false);
+  await waitForReviewCleanup();
   await assert.rejects(readFile(join(repo, rejected.decisionRef.path)), { code: 'ENOENT' });
   const archived = await callAppWorkshopTool('read_workshop_history', {
     projectPath: repo, workItemPath, recordId: first.historyId,
@@ -267,6 +269,7 @@ test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeou
   const reopened = await show();
   assert.equal(reopened.decision, 'PENDING');
   assert.equal((await submit(reopened.token, 'APPROVED')).decision, 'APPROVED');
+  await waitForReviewCleanup();
 
   // 可选编辑不会成为默认门禁；换版后原令牌仍不能继续签发决定。
   await putJson(repo, planPath, { ...plan, designSummary: '再次修改' });

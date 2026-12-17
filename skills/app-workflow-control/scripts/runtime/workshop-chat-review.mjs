@@ -194,26 +194,6 @@ function reopen(initial, host, signal, recheckKey) {
     signal, host.dispatch);
 }
 
-/** 另一进程也可能在存在性检查与 realpath 之间释放锁。非锁文件的读取失败不能当成竞争吞掉。 */
-function lockContended(error) {
-  return error.code === 'BUSY' || (error.code === 'ENOENT' && ['realpath', 'lstat'].includes(error.syscall)
-    && error.path?.endsWith('.lock'));
-}
-
-/** 两个对话同时读取同一待审稿也会短暂争用令牌锁。只在尚未弹表时重开同一版本，重审、撤回和提交都不进入此路径。 */
-async function snapshotBeforeForm(initial, input, host, signal) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await reopen(initial, host, signal);
-    } catch (error) {
-      if (!lockContended(error) || attempt === 3) throw error;
-      await delay(25 * 2 ** attempt, undefined, { signal });
-      const stopped = revalidate(initial, input, host);
-      if (stopped) return { stopped };
-    }
-  }
-}
-
 /** 换稿只重建当前阶段的待审轮次，包含阶段回退的重审留给原有工坊预览。 */
 async function recheckReview(initial, input, host, signal) {
   const { target } = initial;
@@ -241,8 +221,8 @@ function submitted(value) {
 /** 整卡申请只能调用从真实资源映射出来的提交器，复用原来的草稿事务、版本锁、历史和交接登记。 */
 async function submitDecision(initial, input, host, signal) {
   const { target } = initial;
-  const { uri, snapshot, stopped } = await snapshotBeforeForm(initial, input, host, signal);
-  if (stopped) return stopped;
+  // 取锁退避统一由控制器负责，避免重放已经签发令牌的开卡操作。
+  const { uri, snapshot } = await reopen(initial, host, signal);
   const submit = reviewSubmitTool(uri);
   if (!submit || !snapshot.token || snapshot.decision !== 'PENDING'
     || snapshot.reviewVersion !== (target.row.pendingSource?.generation ?? target.row.reviewVersion)) {
@@ -271,7 +251,7 @@ async function submitDecision(initial, input, host, signal) {
 
 /** 两个进程可能同时取得用户答复。只等候并回读另一个进程的落盘结果，绝不重放提交、夺锁或重新弹表。 */
 async function resolveConcurrentReview(initial, input, host, signal, error) {
-  const busy = lockContended(error);
+  const busy = error.code === 'BUSY';
   const waits = busy || error.code === 'REVIEW_DECIDED' ? [25, 50, 100, 200, 400] : [0];
   for (const wait of waits) {
     if (wait) await delay(wait, undefined, { signal });

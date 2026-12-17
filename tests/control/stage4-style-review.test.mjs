@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callStage4StyleReviewTool, checkStage4StyleDraft, SHOW_STAGE4_APP_STYLE_REVIEW, SHOW_STAGE4_STYLE_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
+import { callStage4StyleReviewTool, checkStage4StyleDraft, readStage4Submission, SHOW_STAGE4_APP_STYLE_REVIEW,
+  SHOW_STAGE4_STYLE_REVIEW, STAGE4_APP_STYLE_REVIEW_UI, STAGE4_STYLE_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
@@ -459,6 +460,10 @@ test('非游戏 App 用自己的九格预设和实际选择进行阶段 4 出稿
     token: pending.token, decision: 'APPROVED', selectedId: 'editorial:map-navigation:warm-sand',
   });
   assert.deepEqual((await card('read_stage4_app_style_review')).decisionRef, selected.decisionRef);
+  const recovered = readStage4Submission(pending.token, STAGE4_APP_STYLE_REVIEW_UI.resourceUri);
+  assert.deepEqual(recovered.decisionRef, selected.decisionRef);
+  assert.deepEqual([recovered.selectedId, recovered.selectedPresentationId, recovered.selectedPaletteId],
+    ['editorial', 'map-navigation', 'warm-sand']);
   assert.equal(gate().metadata.style.id, 'editorial');
   assert.equal(gate().metadata.palette.id, 'warm-sand');
   assert.equal(gate().metadata.presentation.id, 'map-navigation');
@@ -478,9 +483,14 @@ test('非游戏生成配色保留预览与对比度校验', async (t) => {
   const pending = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
   assert.deepEqual(pending.previewChoice, generated.previewChoice);
   assert.ok(pending.palettes.some(({ id }) => id === candidate.id));
-  await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
+  const approved = await callStage4StyleReviewTool(repo, 'submit_stage4_app_style_review', {
     token: pending.token, decision: 'APPROVED', selectedId: `editorial:task-form-list:${candidate.id}`,
   });
+  const restored = await card(SHOW_STAGE4_APP_STYLE_REVIEW);
+  assert.equal(restored.decision, 'APPROVED');
+  assert.deepEqual(restored.decisionRef, approved.decisionRef);
+  assert.equal(restored.selectedId, approved.selectedId);
+  assert.equal(restored.token, undefined);
   assert.deepEqual(gate().metadata.palette, candidate);
   await put(proposalPath, { ...generated, generatedPalettes: [{ ...candidate, colors: { ...candidate.colors, text: '#203630' } }] });
   await assert.rejects(card(SHOW_STAGE4_APP_STYLE_REVIEW), /对比度/);
@@ -510,6 +520,7 @@ test('自定义方向由方案确定，完整确认后回读并用于出稿', as
   assert.deepEqual(approved.selectionDetails, { customDirection: '粗颗粒陶土与低饱和蓝绿。' });
   assert.equal(approved.selectedPresentationId, undefined);
   assert.deepEqual((await card('read_stage4_style_review')).selectionDetails, approved.selectionDetails);
+  assert.deepEqual(readStage4Submission(pending.token, STAGE4_STYLE_REVIEW_UI.resourceUri).selectionDetails, chosen.selectionDetails);
   assert.deepEqual(gate().metadata.style, { id: 'custom', label: '自定义方向', description: '粗颗粒陶土与低饱和蓝绿。' });
   assert.equal(gate().metadata.presentation, undefined);
   assert.deepEqual((await submit(pending, chosen)).decisionRef, approved.decisionRef);

@@ -39,7 +39,7 @@ async function assertHistory(repo, scope, recordId, card) {
 }
 
 for (const stack of ['flutter', 'phaser']) {
-  test(stack + ' 的路线改选须同步受影响章节，复审后的真实材料才可冻结并绑定阶段 4', async (t) => {
+  test(stack + ' 的路线改选只确认一次，同步完整后自动冻结实际材料并绑定阶段 4', async (t) => {
     const { repo, workPath, scope, advance } = await routeFixture(t, stack);
     const target = { ...scope, architecturePath };
     /** 使用真实基础工程初始化入口检查门禁，避免只检查项目卡片状态。 */
@@ -85,18 +85,18 @@ for (const stack of ['flutter', 'phaser']) {
     await put(repo, architecturePath, updated);
     await assert.rejects(show(), /验收条件/);
     await put(repo, architecturePath, updated.replace('离线可用', '下载后校验摘要'));
-    const second = await show();
-    assert.equal(second.decision, 'PENDING');
-    assert.notEqual(second.reviewVersion, first.reviewVersion);
-    assert.deepEqual(second.selectionDetails.technicalRoutes, choices);
-    assert.deepEqual(second.routeSyncRequired, []);
-    assert.deepEqual(second.retainedRouteIds, [secondary.id]);
-    assert.deepEqual(second.reconfirmRouteIds, [goal.id]);
-    await assert.rejects(confirm(repo, draft));
-    await assert.rejects(foundation('reviewing'), /阶段 3|尚未完成/);
-    const approved = await confirm(repo, second);
+    const approved = await show();
     assert.equal(approved.decision, 'APPROVED');
-    assert.deepEqual(approved.reviewRef, second.routePreviewRef);
+    assert.equal(approved.token, undefined);
+    assert.equal(approved.userMessageRef, selected.userMessageRef);
+    assert.deepEqual(approved.routeSelectionRef, selected.decisionRef);
+    assert.deepEqual(approved.selectionDetails.technicalRoutes, choices);
+    assert.deepEqual(approved.routeSyncRequired, []);
+    assert.deepEqual(approved.retainedRouteIds, [goal.id, secondary.id]);
+    assert.deepEqual(approved.reconfirmRouteIds, []);
+    await assert.rejects(confirm(repo, draft));
+    assert.deepEqual((await show()).decisionRef, approved.decisionRef);
+    assert.deepEqual(approved.reviewRef, approved.routePreviewRef);
     assert.deepEqual(approved.reviewRef, approved.approval.targetRef);
     assert.deepEqual(approved.reviewRef, await frozenReview(repo, architecturePath));
     const record = await readWork(repo, approved.decisionRef.path);
@@ -104,13 +104,19 @@ for (const stack of ['flutter', 'phaser']) {
     assert.deepEqual(record.basis.technicalRoutesRef, await frozenReview(repo, definitionPath));
     assert.deepEqual(record.selectionDetails.technicalRoutes, choices);
     const final = await readFile(join(repo, architecturePath), 'utf8');
-    assert.equal(final, second.reviewText);
+    assert.equal(final, approved.reviewText);
     assert.match(final, /下载后校验摘要/);
     assert.match(final, /按需下载/);
     assert.match(final, /减少安装包体积/);
     assert.doesNotMatch(final, /待选路线/);
     await assertHistory(repo, scope, first.historyId, selected);
-    await assertHistory(repo, scope, second.historyId, approved);
+    await assertHistory(repo, scope, approved.historyId, approved);
+
+    // 最终文件仍然完好时，原始授权丢失或被修改同样不能冻结。
+    const original = await readFile(join(repo, selected.decisionRef.path), 'utf8');
+    await put(repo, selected.decisionRef.path, original + ' ');
+    await assert.rejects(advance(approved));
+    await put(repo, selected.decisionRef.path, original);
 
     // 先分别破坏候选和方案，再恢复原始字节，避免两个失效原因互相掩盖。
     const changed = { technicalRoutes: [{ ...goal, recommendationReason: '假设网络环境已变化' }, secondary] };
@@ -132,11 +138,11 @@ for (const stack of ['flutter', 'phaser']) {
     assert.doesNotThrow(() => assertProjectReady(repo, work));
     await put(repo, architecturePath, final.replace('下载后校验摘要', '免校验'));
     assert.throws(() => assertProjectReady(repo, work));
-    await assertHistory(repo, scope, second.historyId, approved);
+    await assertHistory(repo, scope, approved.historyId, approved);
   });
 }
 
-test('自定义路线只记录一次，经分析复审后可从历史回读，重置不复活旧票', async (t) => {
+test('自定义路线只确认一次，原文与影响章节同步后可从历史回读，重置不复活旧票', async (t) => {
   const { repo, scope, workPath, advance } = await routeFixture(t);
   const goal = routeGoal('cache');
   const definition = { technicalRoutes: [goal] };
@@ -163,22 +169,22 @@ test('自定义路线只记录一次，经分析复审后可从历史回读，�
   await assert.rejects(show(), /同步|技术路线/);
   goal.applied.customText = customText;
   await putJson(repo, definitionPath, definition);
-  const ready = await show();
-  assert.deepEqual(ready.selectionDetails.technicalRoutes, [choice]);
-  assert.deepEqual(ready.routeSyncRequired, []);
-  const approved = await confirm(repo, ready);
+  const approved = await show();
+  assert.deepEqual(approved.selectionDetails.technicalRoutes, [choice]);
+  assert.deepEqual(approved.routeSyncRequired, []);
+  assert.equal(approved.userMessageRef, selected.userMessageRef);
   assert.equal(approved.decision, 'APPROVED');
   assert.ok(approved.reviewText.includes(customText));
   assert.ok(approved.reviewText.includes(choice.note));
   const row = listProjectWorkshopReviewResults(repo, workPath, loadWork(repo, workPath)).find(({ kind }) => kind === 'technical-plan');
   const preview = await previewWorkshopReviewReset(repo, { ...scope, reviewId: row.id, reason: '复核选定实现' });
   await applyWorkshopReviewReset(repo, preview.token);
-  await assert.rejects(confirm(repo, ready));
+  await assert.rejects(confirm(repo, initial));
   await assert.rejects(advance(approved));
   const reset = await show();
-  assert.notEqual(reset.reviewVersion, ready.reviewVersion);
+  assert.notEqual(reset.reviewVersion, initial.reviewVersion);
   assert.equal(reset.decision, 'PENDING');
   assert.equal(reset.approval, undefined);
   await assertHistory(repo, scope, initial.historyId, selected);
-  await assertHistory(repo, scope, ready.historyId, approved);
+  await assertHistory(repo, scope, approved.historyId, approved);
 });

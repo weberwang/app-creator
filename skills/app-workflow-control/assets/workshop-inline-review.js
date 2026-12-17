@@ -404,7 +404,8 @@
       }
       if (id === undefined || !method) return;
       const submitting = method === 'tools/call' && typeof params?.name === 'string' && (params.name.startsWith('submit_')
-        || params.name === 'read_stage5_submission' || params.name === 'prepare_workshop_continuation');
+        || params.name === 'read_project_review_submission' || params.name === 'read_stage5_submission'
+        || params.name === 'prepare_workshop_continuation');
       const sending = method === 'workshop/deliver' || method === 'ui/message';
       if (method === 'tools/call' && !window.workshopReviewShell?.readOnly(params?.name)) {
         current.wrote = true;

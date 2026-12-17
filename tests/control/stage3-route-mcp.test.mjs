@@ -31,7 +31,7 @@ function workshop(call, workItemPath, meta) {
   return { invoke, open, inline, submit };
 }
 
-test('技术路线通过真实工坊内嵌卡跨连接恢复，改选后刷新同卡复审，仅交接一次推进', async (t) => {
+test('技术路线跨连接恢复，改选后刷新自动同步，同一领取者无需第二次审阅即可推进', async (t) => {
   const { repo, workPath } = await routeFixture(t);
   const target = { projectPath: repo, workItemPath: workPath };
   const goal = routeGoal('delivery', ['接口']);
@@ -70,35 +70,44 @@ test('技术路线通过真实工坊内嵌卡跨连接恢复，改选后刷新�
     assert.equal(selected.decision, 'ROUTES_SELECTED');
     assert.equal(selected.approval, undefined);
     assert.equal(selected.feedback, undefined);
+    // 用户点击的是确认，但改选路线需要同步方案，回读不能将其提升为批准。
+    const recovered = await inline(restored, 'read_project_review_submission', {});
+    assert.equal(recovered.decision, 'ROUTES_SELECTED');
+    assert.deepEqual(recovered.selectionDetails, selectionDetails);
+    assert.equal(recovered.workshopContinuation.requestId, selected.workshopContinuation.requestId);
     const previousReview = { workItemPath: workPath, claimId: randomUUID(), requestId: selected.workshopContinuation.requestId };
     const revise = await invoke('claim_workshop_continuation', { projectPath: repo, ...previousReview });
     assert.equal(revise.intent, 'revise');
-    assert.match(revise.instruction, /routeSyncRequired.*原卡复审/);
+    assert.match(revise.instruction, /routeSyncRequired.*自动同步.*不再送审/);
 
     goal.applied = { optionId: 'remote' };
     await putJson(repo, 'docs/routes.json', { technicalRoutes: [goal] });
     await put(repo, architecturePath, source.replace('读取本地路径', '请求下载地址，校验资源摘要'));
+    const before = await frozenReview(repo, architecturePath);
+    const wrong = await call('refresh_app_workshop', { ...args, previousReview: { ...previousReview, claimId: randomUUID() } }, meta);
+    assert.equal(wrong.isError, true);
+    assert.match(wrong.content[0].text, /领取凭据/);
+    assert.deepEqual(await frozenReview(repo, architecturePath), before);
     const refresh = await invoke('refresh_app_workshop', { ...args, previousReview });
     assert.equal(refresh.reused, true);
     assert.equal(refresh.editorSession, undefined);
-    const second = await open(dashboard.editorSession, refresh.focusReviewId);
-    assert.notEqual(second.reviewVersion, restored.reviewVersion);
-    assert.deepEqual(second.selectionDetails, selectionDetails);
-    assert.deepEqual(second.routeSyncRequired, []);
-    assert.equal(second.continuationReceipt.requestId, previousReview.requestId);
-    await invoke('call_workshop_inline_review', { editorId: second.editorSession,
-      name: 'ack_workshop_continuation_opened', arguments: second.continuationReceipt });
-    const approved = await submit(second);
+    assert.equal(refresh.focusReviewId, undefined);
+    assert.equal(refresh.decision, 'APPROVED');
+    assert.equal(refresh.requestId, previousReview.requestId);
+    const approved = await invoke('read_stage3_review', { ...target, architecturePath });
     assert.equal(approved.decision, 'APPROVED');
+    assert.deepEqual(refresh.decisionRef, approved.decisionRef);
+    assert.equal(approved.userMessageRef, selected.userMessageRef);
+    assert.deepEqual(approved.routeSelectionRef, selected.decisionRef);
     assert.deepEqual(approved.approval.targetRef, await frozenReview(repo, architecturePath));
     assert.deepEqual(approved.selectionDetails, selectionDetails);
-    // 重复点击只返回同一批准和续作，不允许另一领取者重复消费。
-    const duplicate = await submit(second);
-    const { requestId } = approved.workshopContinuation;
+    // 同步回执丢失后再次刷新只恢复原交接，不允许另一领取者重复消费。
+    const duplicate = await invoke('refresh_app_workshop', { ...args, previousReview });
+    const { requestId } = refresh;
     assert.deepEqual(duplicate.decisionRef, approved.decisionRef);
-    assert.equal(duplicate.workshopContinuation.requestId, requestId);
-    assert.notEqual(requestId, previousReview.requestId);
-    const advance = await invoke('claim_workshop_continuation', { ...target, requestId, claimId: randomUUID() });
+    assert.equal(duplicate.requestId, requestId);
+    assert.equal(requestId, previousReview.requestId);
+    const advance = await invoke('claim_workshop_continuation', { ...target, ...previousReview });
     assert.equal(advance.intent, 'advance');
     assert.deepEqual(advance.source, approved.decisionRef);
     assert.match(advance.instruction, /不.*重复送审/);

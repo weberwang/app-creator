@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
@@ -45,25 +44,6 @@ const ACTION_FIELDS = {
   'stage3-entity-deletion': ['token'],
   'entity-revision': ['linkToken'],
 };
-
-/** 短暂竞争时重试取得现有锁，保留超时和遗留锁的原始错误。 */
-async function withContinuationLock(directory, operation, signal) {
-  for (let attempt = 0; ; attempt += 1) {
-    let entered = false;
-    try {
-      return await withWorkLock(directory, 'continuations', async () => {
-        entered = true;
-        return operation();
-      });
-    } catch (error) {
-      // 另一进程可能在存在性检查和 realpath 之间释放锁。只重试取得该锁，绝不重放已进入的操作。
-      const released = error.code === 'ENOENT' && ['realpath', 'lstat'].includes(error.syscall)
-        && error.path === join(directory, 'continuations.lock');
-      if (entered || (error.code !== 'BUSY' && !released) || attempt === 4) throw error;
-      await delay(25 * (2 ** attempt), undefined, { signal });
-    }
-  }
-}
 
 /** 指令只携带服务端生成的身份，模型领取后再读取可信决定和操作。 */
 function continuationMessage(summary, requestId) {
@@ -145,7 +125,7 @@ function sourceSummary(current, entry) {
     const { record } = verifySource(current, entry.source);
     const title = current.work.objective || '当前卡片';
     const feedback = record.feedback || (record.decision === 'REJECTED' ? record.userText : '');
-    if (record.decision === 'ROUTES_SELECTED') return `《${title}》的技术路线已选择。请按选择同步技术方案，在原卡复审。`;
+    if (record.decision === 'ROUTES_SELECTED') return `《${title}》的技术路线已确认。请自动同步受影响章节，仅有新问题时再询问。`;
     if (record.decision === 'REJECTED') {
       return [`审阅《${title}》需要修改。`, feedback && `用户意见「${feedback}」`, '请完成修改并重新送审。'].filter(Boolean).join('\n');
     }
@@ -182,7 +162,8 @@ function continuationAction(entry, work, record) {
     if (kind === 'technical-plan' && record?.selectionDetails?.technicalRoutes) {
       if (record.decision === 'ROUTES_SELECTED') {
         return '核对 source 的 selectionDetails.technicalRoutes 和 routeSyncRequired，分析自定义实现，仅更新受影响目标的模块规划、资源制作方式、运行依赖、接口、验证方法和验收条件。'
-          + '在技术路线定义中登记 applied 对应实现，保留其他选择。用 refresh_app_workshop 和 stage3_review 在原卡复审，不再通过聊天逐项询问，复审通过前不得推进。';
+          + '在原文件登记 applied 对应实现，保留目标、候选、章节结构和未涉及的内容。新待决问题必须单独列入 technicalRoutes。'
+          + '带原 previousReview 调用 refresh_app_workshop 的 stage3_review 自动同步。返回 APPROVED 时沿用本次领取凭据，读取最终决定并冻结阶段 3，不再送审。仅 PENDING 时等待用户处理新问题。';
       }
       if (entry.intent === 'advance') {
         return '以 source 实际确认的 selectionDetails.technicalRoutes 与 targetRef 为准。核对最新技术方案摘要后沿用本次决定冻结阶段 3，按门禁进入阶段 4，不得再改已批文件、重问路线或重复送审。';
@@ -216,7 +197,11 @@ function continuationAction(entry, work, record) {
     // 仅确认后展开实际选择，退回仍按原意见修改盈利方案。
     if (entry.intent === 'advance' && kind === 'monetization') {
       const product = GAME_STACKS.includes(work.stack) ? 'GDD' : 'PRD';
-      return monetizationDesignInstruction(record?.selectedId, record?.selectionDetails) + `按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
+      return monetizationDesignInstruction(record?.selectedId, record?.selectionDetails)
+        + `将确认的盈利和语言选择直接同步到后续方案，保留原推荐稿和决定，不重复送审选择卡。按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
+    }
+    if (entry.intent === 'advance' && kind === 'global-style' && !GAME_STACKS.includes(work.stack)) {
+      return '按 source 的 selectedId、selectionDetails 同步已选视觉风格、承载方式和配色。保留原推荐稿和决定，不重复送审选择卡，直接准备 global-visual-baseline 的实际视觉稿。';
     }
     if (advanceFoundation && kind === 'foundation-review') {
       return '核对 source 对应的 foundation-review 决定、当前清单和附件。' + foundationContinuation(work);
@@ -238,7 +223,7 @@ function continuationAction(entry, work, record) {
     }
     if (entry.intent === 'advance' && GAME_STACKS.includes(work.stack)) {
       if (kind === 'global-style') {
-        return '核对 source 引用的画法确认。' + sketchComparison
+        return '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison
           + '分别生成三张低细节草图，逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。hasCharacters 只核对首批角色。首批无角色且无其他视觉取舍时，在清单中声明 confirmVisualBaseline: true 让用户同时确认全局视觉基线。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
       }
       if (kind === 'global-style-sketches') {
@@ -363,7 +348,7 @@ export async function registerWorkshopContinuation(projectPath, { workItemPath, 
     if (typeof payloadText !== 'string' || Buffer.byteLength(payloadText) > MAX_PAYLOAD_SIZE) throw new WorkflowError('交接内容无效或过大');
   }
   const directory = stateDirectory(true);
-  return withContinuationLock(directory, async () => {
+  return withWorkLock(directory, 'continuations', async () => {
     signal?.throwIfAborted();
     const current = context(initial.repo, initial.workItemPath);
     const reference = source && verifySource(current, source, { node, intent, source }).reference;
@@ -382,7 +367,7 @@ export async function registerWorkshopContinuation(projectPath, { workItemPath, 
     }
     if (summary && !['opened', 'completed'].includes(entry.status)) activeSummaries.set(entry.id, summary);
     return present(current, entry);
-  }, signal);
+  }, { name: 'registerWorkshopContinuation', signal });
 }
 
 /** 查询可反复执行，不改变发送状态或领取所有者。 */
@@ -400,15 +385,20 @@ function validateScope(current, entry) {
   }
 }
 
-/** 每次写入都重新读回全局队列和原工作项，跨项目仍使用同一把锁。 */
-async function mutate(projectPath, args, signal, change) {
+/** 等待项目写入完成期间不占用全局账本。预读只用于定位锁，决定和状态始终在锁内重新核验。 */
+async function mutate(projectPath, args, signal, name, change) {
+  signal?.throwIfAborted();
   const directory = stateDirectory(true);
-  return withContinuationLock(directory, async () => {
-    signal?.throwIfAborted();
-    const state = loadState(directory);
-    const entry = findRequest(state, args.requestId);
-    /** 审阅重置与领取共用原工作项锁，避免在核验和落盘之间换代。 */
-    async function commit() {
+  const initial = findRequest(loadState(directory), args.requestId);
+  /** 工作项锁在外、全局账本锁在内，不能用预读快照覆盖其他项目刚提交的状态。 */
+  function commit() {
+    return withWorkLock(directory, 'continuations', async () => {
+      const state = loadState(directory);
+      const entry = findRequest(state, args.requestId);
+      if (entry.repo !== initial.repo || entry.workItemPath !== initial.workItemPath
+        || entry.workItemId !== initial.workItemId || entry.key !== initial.key || (entry.source && !initial.source)) {
+        throw new WorkflowError('交接请求的工作项或来源已变化');
+      }
       const current = context(entry.repo, entry.workItemPath);
       validateScope(current, entry);
       if (projectPath !== undefined || args.workItemPath !== undefined) {
@@ -419,14 +409,44 @@ async function mutate(projectPath, args, signal, change) {
       signal?.throwIfAborted();
       await saveState(directory, state);
       return { ...present(current, entry), ...extra };
+    }, { name, signal });
+  }
+  return initial.source ? withWorkLock(initial.repo, initial.workItemPath, commit, { name, signal }) : commit();
+}
+
+/** 刷新技术方案可能写入最终决定，先拒绝错误的领取凭据。正式切换来源时仍须在锁内复验。 */
+export function checkRouteContinuation(projectPath, workItemPath, previous) {
+  const current = context(projectPath, previous.workItemPath);
+  const entry = findRequest(loadState(stateDirectory()), previous.requestId);
+  validateScope(current, entry);
+  if (!UUID.test(previous.claimId ?? '') || entry.claimId !== previous.claimId
+    || (entry.node.endsWith('/technical-plan') && repoPath(current.repo, workItemPath).relative !== current.workItemPath)) {
+    throw new WorkflowError('请使用原路线确认的领取凭据同步方案');
+  }
+}
+
+/** 路线同步沿用原领取者和编号。落盘后即使响应丢失，重试也只能绑定同一份最终决定。 */
+export function resumeRouteContinuation(panel, previous, signal) {
+  return mutate(panel.projectPath, previous, signal, 'resumeRouteContinuation', (current, entry) => {
+    if (entry.status !== 'running' || !entry.source || !UUID.test(previous.claimId ?? '')
+      || entry.claimId !== previous.claimId || current.workItemPath !== panel.workItemPath
+      || !entry.node.endsWith('/technical-plan')) throw new WorkflowError('请使用原路线确认的领取凭据同步方案');
+    const { record, reference } = verifySource(current, panel.decisionRef, { ...entry, intent: 'advance', source: panel.decisionRef });
+    const expected = entry.intent === 'advance' ? reference : record.routeSelectionRef;
+    if (!record.routeSelectionRef || entry.source.path !== expected.path || entry.source.sha256 !== expected.sha256) {
+      throw new WorkflowError('同步结果与原路线决定不符');
     }
-    return entry.source ? withWorkLock(entry.repo, entry.workItemPath, commit) : commit();
-  }, signal);
+    entry.source = reference;
+    entry.intent = 'advance';
+    entry.key = sourceKey(current, entry.node, entry.intent, reference);
+    activeSummaries.delete(entry.id);
+    return { instruction: continuationInstruction(entry, current.work, record) };
+  });
 }
 
 /** 抢占一次发送权限，结果不确定时禁止其他窗口再次发送。 */
 export function beginWorkshopContinuationDelivery(projectPath, args, signal) {
-  return mutate(projectPath, args, signal, (current, entry) => {
+  return mutate(projectPath, args, signal, 'beginWorkshopContinuationDelivery', (current, entry) => {
     if (!['registered', 'blocked'].includes(entry.status)) return { canSend: false };
     if (entry.source) verifySource(current, entry.source, entry);
     // 明确阻断后的用户重试开启新一轮领取，但沿用原请求身份防止重复执行。
@@ -441,7 +461,7 @@ export function beginWorkshopContinuationDelivery(projectPath, args, signal) {
 
 /** 只有发送方可结算本次尝试，未知结果继续等待领取或外部确定证据。 */
 export function finishWorkshopContinuationDelivery(projectPath, args, signal) {
-  return mutate(projectPath, args, signal, (_current, entry) => {
+  return mutate(projectPath, args, signal, 'finishWorkshopContinuationDelivery', (_current, entry) => {
     if (!UUID.test(args.deliveryId ?? '') || args.deliveryId !== entry.deliveryId) throw new WorkflowError('交接发送凭据无效');
     if (!['sent', 'failed', 'unknown'].includes(args.result)) throw new WorkflowError('交接发送结果无效');
     // 领取可能先于宿主回执，此时保留运行状态且仍允许相同发送方安全收尾。
@@ -459,7 +479,7 @@ export function finishWorkshopContinuationDelivery(projectPath, args, signal) {
 
 /** 宿主能提供确定回执时才修复中断的发送，无法核实时继续等待领取。 */
 export function reconcileWorkshopContinuationDelivery(projectPath, args, { verifyDelivery } = {}, signal) {
-  return mutate(projectPath, args, signal, async (current, entry) => {
+  return mutate(projectPath, args, signal, 'reconcileWorkshopContinuationDelivery', async (current, entry) => {
     if (typeof verifyDelivery !== 'function') throw new WorkflowError('缺少可核实的交接发送结果');
     const result = await verifyDelivery({ current, entry, deliveryId: entry.deliveryId });
     if (!['sent', 'failed', 'unknown'].includes(result)) throw new WorkflowError('无法核实交接发送结果');
@@ -487,7 +507,7 @@ export function reconcileHostDelivery(projectPath, args, signal) {
 
 /** 模型领取时核对真实依据；同一领取凭据重试可恢复，其他领取者不能重复执行。 */
 export function claimWorkshopContinuation(projectPath, args, signal) {
-  return mutate(projectPath, args, signal, (current, entry) => {
+  return mutate(projectPath, args, signal, 'claimWorkshopContinuation', (current, entry) => {
     // 调用方必须在首次请求前持有凭据，否则响应丢失便无法安全地证明领取身份。
     if (typeof args.claimId !== 'string' || !UUID.test(args.claimId)
       || args.claimId === entry.id || args.claimId === entry.deliveryId || entry.revokedClaims?.includes(args.claimId)) {
@@ -505,7 +525,7 @@ export function claimWorkshopContinuation(projectPath, args, signal) {
 
 /** 受信服务端核对新卡或完成证据，聊天文本本身不能充当送审回执。 */
 export function recordWorkshopContinuation(projectPath, args, { verifyReceipt } = {}, signal) {
-  return mutate(projectPath, args, signal, async (current, entry) => {
+  return mutate(projectPath, args, signal, 'recordWorkshopContinuation', async (current, entry) => {
     if (!UUID.test(args.claimId ?? '') || args.claimId !== entry.claimId) throw new WorkflowError('交接领取凭据无效');
     if (!['blocked', 'review-ready', 'completed'].includes(args.status)) throw new WorkflowError('交接回执状态无效');
     const repeat = entry.status === 'review-ready' && args.status === entry.status;
@@ -535,7 +555,7 @@ export function recordWorkshopContinuation(projectPath, args, { verifyReceipt } 
 
 /** 新卡完成初始化后，由宿主校验绑定关系再登记打开回执。 */
 export function ackWorkshopContinuationOpened(projectPath, args, { verifyOpened } = {}, signal) {
-  return mutate(projectPath, args, signal, async (current, entry) => {
+  return mutate(projectPath, args, signal, 'ackWorkshopContinuationOpened', async (current, entry) => {
     if (entry.status === 'opened') return {};
     if (entry.status !== 'review-ready' || typeof verifyOpened !== 'function'
       || !(await verifyOpened({ current, entry, receipt: entry.receipt, receiptId: args.receiptId }))) {

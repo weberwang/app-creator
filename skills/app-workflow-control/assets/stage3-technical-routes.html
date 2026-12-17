@@ -151,7 +151,7 @@
       const fieldset = node('fieldset');
       const legend = node('legend', goal.title);
       const retained = node('span', '　沿用已选方案', 'route-tag');
-      const sync = node('span', '　需同步后复审', 'route-tag');
+      const sync = node('span', '　待同步正文', 'route-tag');
       const reconfirm = node('span', '　请复核变更', 'route-tag');
       legend.append(retained, sync, reconfirm);
       fieldset.append(legend, node('p', goal.description));
@@ -207,11 +207,11 @@
       plan.setAttribute('aria-labelledby', 'technical-route-navigation-1');
       plan.hidden = active !== 'plan';
       panel.hidden = !plan.hidden;
-      // 预览章节始终反映当前选择。涉及实质改动时提醒用户，既有业务正文仍要同步后复审。
+      // 路线预览反映当前选择，业务正文要等用户授权同步后才会更新。
       preview.hidden = plan.hidden || !pending;
       const affected = rows.filter(({ goal }) => value.routeSyncRequired.includes(goal.id)).map(({ goal }) => goal.title);
       preview.textContent = affected.length
-        ? '当前正文仍是送审稿。确认选择后，将同步「' + affected.join('、') + '」涉及的章节，再在本卡复审。'
+        ? '当前正文尚未同步。确认即授权按所选路线自动更新「' + affected.join('、') + '」涉及的章节，校验一致后直接继续。'
         : '当前选择已显示在文末的「技术路线决定」预览中，确认审阅后才写入方案。';
       recommend.disabled = disabled || !ready;
       recommend.hidden = !pending;
@@ -219,7 +219,7 @@
       hint.hidden = !ready || !pending;
       hint.textContent = selected < total ? '请填写所选自定义方案，再确认审阅。'
         : value.routeSyncRequired?.length
-          ? '确认后将按所选路线同步相关章节，再在本卡复审。'
+          ? '确认即授权按所选路线自动同步相关章节。校验一致后直接继续，只有新增选项、待决问题或超出范围的改动才会在本卡询问。'
           : '路线和技术方案一起确认。需要退回修改时，请在「技术方案」中填写修改说明。';
       for (const row of rows) {
         const saved = value.selectionDetails.technicalRoutes.find(({ targetId }) => targetId === row.goal.id);
@@ -296,8 +296,11 @@
     }
 
     /** 宿主可能重放原始工具响应。先核对当前轮次，确认后或失效的旧卡不再开放操作。 */
-    async function restore(current) {
+    async function restore(current, receiptAttempt) {
       try {
+        // 开卡回执和草稿回读依次使用宿主连接。等待期间若编辑器已换稿，旧会话不再发起请求。
+        if (receiptAttempt) await receiptAttempt;
+        if (current !== session) return;
         const before = current.value;
         const next = await callTool('save_stage3_route_draft', { token: before.token });
         if (current !== session) return;
@@ -328,7 +331,7 @@
     return {
       render, flush,
       /** 切换到新稿时作废旧草稿的迟到响应；历史快照只读，不访问写入工具。 */
-      open(value) {
+      open(value, receiptAttempt) {
         if (session) window.clearTimeout(session.timer);
         if (!value.technicalRoutes?.length) { session = null; return; }
         active = 'routes';
@@ -336,7 +339,7 @@
         if (session.ready) session.rows = value.technicalRoutes.map(goalRow);
         goals.replaceChildren(...session.rows.map(({ fieldset }) => fieldset));
         progress.textContent = '';
-        if (!session.ready) void restore(session);
+        if (!session.ready) void restore(session, receiptAttempt);
       },
       /** 自定义尚未填写完整时，即使存在正文反馈也不能提交半份选择。 */
       incomplete() { return session && (!session.ready || !session.rows.every(complete)); },

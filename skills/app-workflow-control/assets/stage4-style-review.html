@@ -295,12 +295,10 @@
 
     /** 一次请求只接收相同编号的宿主响应，超时后可重试。 */
     function request(method, params) {
-      return window.workshopCardClient
-        ? window.workshopCardClient.request(rawRequest, method, params)
-        : rawRequest(method, params);
+      return window.workshopCardClient?.request(rawRequest, method, params) ?? rawRequest(method, params);
     }
 
-    /** 保留卡片各自的请求编号与宿主答复处理。 */
+    /** 工具调用可等待一分钟，宿主初始化与消息交接沿用各自的回执时限。 */
     function rawRequest(method, params, onTimeout) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
@@ -308,7 +306,7 @@
           pendingCalls.delete(id);
           onTimeout?.(id);
           reject(new Error('操作超时，请重试。'));
-        }, 30000);
+        }, method === 'tools/call' ? 60000 : 30000);
         pendingCalls.set(id, { resolve, reject, timeout });
         window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
       });
@@ -826,15 +824,17 @@
       elements.notice.classList.toggle('error', false);
       render();
       try {
-        const result = await request('tools/call', {
-          name: view.submitTool,
+        const submission = { name: view.submitTool,
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
             ...(decision === 'APPROVED' ? { selectedId: isGame ? selectedId : `${selectedId}:${selectedPresentationId}:${selectedPaletteId}`,
               ...(selectedId === 'custom' ? { selectionDetails: { customDirection: elements.customDirection.value.trim() } } : {}) } : {}) },
-        });
+        };
+        const result = snapshot.reconnectKey ? await window.workshopCardClient.submitProjectReview(rawRequest, snapshot, submission)
+          : await rawRequest('tools/call', submission);
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '提交失败，请重试。');
         const next = result?.structuredContent;
         const matches = validSnapshot(next) && next.token === snapshot.token && next.decision === decision
+          && next.reviewVersion === snapshot.reviewVersion && (next.feedback ?? '') === feedback.trim()
           && next.reviewRef.path === snapshot.reviewRef.path && next.reviewRef.sha256 === snapshot.reviewRef.sha256
           && next.recommendedId === snapshot.recommendedId && next.reason === snapshot.reason
           && next.projectPath === snapshot.projectPath && next.workItemPath === snapshot.workItemPath
@@ -850,6 +850,8 @@
             && (isGame || (next.selectedPaletteId === selectedPaletteId && next.selectedPresentationId === selectedPresentationId))
             && (selectedId !== 'custom' || next.selectionDetails?.customDirection === elements.customDirection.value.trim())));
         if (!matches) throw new Error('服务返回的审阅结果与当前方案不一致。');
+        // 仅把本轮相同风格、承载方式、配色和修改意见的回执交给发送组件。
+        window.workshopCardClient?.open(next, rawRequest);
         snapshot = next;
         elements.notice.textContent = decision === 'APPROVED' ? (isGame ? '已保存画法确认。' : '已保存视觉方向、承载方式和配色确认。') : '已保存修改意见。';
       } catch (error) {
@@ -955,6 +957,8 @@
         else pending.resolve(message.result);
       } else if (message.method === 'ui/notifications/tool-result') {
         openResult(message.params);
+      } else if (message.method === 'ui/notifications/workshop-reconnected') {
+        window.workshopCardClient?.reconnectProjectReview(snapshot, message.params);
       }
     }
 

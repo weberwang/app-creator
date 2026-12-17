@@ -3,6 +3,7 @@ import { prepareRecheck } from './workshop-recheck.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
 import { guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { issueProjectReviewToken, readWorkshopReviewToken } from './workshop-review-tokens.mjs';
 import { checkedInlineText, FOUNDATION_STYLE_REVIEW_DIRECTORY, inlineReviewRef, readReviewSlot, reviewLocation, saveReviewSlot } from './project-review-storage.mjs';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { isGameProject } from './game-project.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
-import { pruneSupersededReviews } from './project-review-cleanup.mjs';
+import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
 import { progressCleanup } from './workflow-cleanup.mjs';
 import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdownLabel } from './app-workshop-markdown.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
@@ -24,7 +25,7 @@ import { assertProjectGrilling } from './project-grilling.mjs';
 import { checkedLanguageDecision, languagePanel, scopeReviewTitle } from './stage2-languages.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { DECISIONS, isProjectDecision, MAX_FEEDBACK_LENGTH, TOKEN } from './project-review-schema.mjs';
-import { createRouteDraft, prepareRouteConfirmation, routeReviewPanel, updateRouteDraft } from './stage3-route-review.mjs';
+import { canApplyRouteSelection, createRouteDraft, prepareRouteConfirmation, routeReviewPanel, routeSyncScope, updateRouteDraft } from './stage3-route-review.mjs';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
 import { commitReviewWrites } from './workshop-review-transaction.mjs';
 
@@ -400,10 +401,18 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
     // 重开与提交只凭轮次恢复候选。换稿时可带入已签署的选择，但新卡仍须人工确认。
     const prior = readReviewSlot(root, location);
     const sameProject = prior?.workItemId === work.workItemId && prior.projectId === work.projectId && prior.stack === work.stack;
-    const changed = sameProject && !sameRef(prior.reviewRef, ref);
-    const approved = changed && args.languageDefaults === undefined ? storedProjectDecision(root, prior) : undefined;
-    const defaults = args.languageDefaults !== undefined ? args.languageDefaults
-      : approved?.selectionDetails ?? (sameProject ? prior.basis?.languageDefaults : undefined);
+    const sameDraft = sameProject && sameRef(prior.reviewRef, ref);
+    let defaults = args.languageDefaults;
+    if (sameProject && defaults === undefined) {
+      const previous = sameDraft ? undefined : storedProjectDecision(root, prior);
+      defaults = previous?.selectionDetails ?? prior.basis?.languageDefaults;
+    } else if (sameDraft && prior.revision === projectReviewRevision(work) && !isDeepStrictEqual(defaults, prior.basis?.languageDefaults)) {
+      // 同稿回传已确认的语言时仍按原预选核验签署依据，避免改选被误判为新一轮送审。
+      const decision = storedProjectDecision(root, prior);
+      if (decision?.decision === 'APPROVED' && isDeepStrictEqual(defaults, checkedLanguageDecision(decision))) {
+        defaults = prior.basis?.languageDefaults;
+      }
+    }
     Object.assign(variant, languagePanel(defaults));
     variant.basis = { languageDefaults: variant.languageDefaults };
   }
@@ -414,7 +423,7 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
   const revision = config.reviewRevision?.(work) ?? projectReviewRevision(work);
   return { root, workItemPath, title: work.objective, text, ref, prototypeRef: prototype?.ref, prototypeHtml: prototype?.html, variant, refField: config.refField,
     workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory, reviewDiagram: diagram?.preview,
-    location, drawioHash: diagram?.drawioHash };
+    location, drawioHash: diagram?.drawioHash, previousRoot: work.returnRecord?.evidenceRoot };
 }
 
 /** 读取同一份文件以计算摘要和生成实际可玩的卡片内容。 */
@@ -570,6 +579,7 @@ function panelState(config, target, slot, token) {
     ...(target.variant.client && details && { selectionDetails: details }),
     ...(reviewRef ? { reviewRef } : {}), ...(selectedId ? { selectedId } : {}) };
   return { ...value, decision, userMessageRef, decisionSource, decisionRef, ...(selectedId ? { selectedId } : {}),
+    ...(record.routeSelectionRef && { routeSelectionRef: record.routeSelectionRef }),
     ...(config.stage === 3 && record.deletionPlans?.length ? { deletionPlans: record.deletionPlans } : {}),
     ...(details ? { selectionDetails: details } : {}),
     ...(decision === 'APPROVED' ? { approval } : decision === 'REJECTED' ? { feedback: userText } : {}) };
@@ -652,7 +662,7 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     await atomicWriteJson(root, source, work);
     return { stageId: work.stageId, state: work.globalState, changed: true,
       ...progressCleanup(root, source, work, projectReviewStage) };
-  });
+  }, { name: 'advanceProjectReviewStage', signal });
 }
 
 /** 同一份材料的多次查看共用代次，归档不依赖可能被后续清理的决定文件。 */
@@ -700,10 +710,15 @@ async function show(config, root, workItemPath, args, signal) {
         // 先验完候选与上次确定的实现，再替换活动槽，失败时仍可回原卡继续同步。
         const prior = previous?.workItemId === workItemId && previous.projectId === projectId && previous.stack === stack
           && previous.routeDraft ? previous : undefined;
-        const draft = createRouteDraft(target, prior, storedProjectDecision(root, prior));
+        const selection = storedProjectDecision(root, prior);
+        const draft = createRouteDraft(target, prior, selection);
         if (draft) {
           slot.routeDraft = draft;
-          routeReviewPanel(target, slot);
+          const preview = routeReviewPanel(target, slot);
+          // 只允许原确认授权的同步自动完成。撤回、显式重审和普通退回均无此授权。
+          if (!recheck && !preview.routeSyncRequired.length && canApplyRouteSelection(target, prior, selection, draft)) {
+            return applyRouteSelection(config, target, slot, args, prior.decisionRef, selection, signal);
+          }
         }
       }
       signal?.throwIfAborted();
@@ -726,7 +741,7 @@ async function show(config, root, workItemPath, args, signal) {
     const token = await issueProjectReviewToken(binding, (value) => tokenFile(config, value));
     const panel = panelState(config, target, slot, token);
     return args.reopenGeneration ? panel : archiveProjectPanel(config, target, slot, panel, true);
-  });
+  }, { name: config.show, signal });
 }
 
 /** 保存决定和恢复标签都核对令牌绑定的同一轮次及全部源文件。 */
@@ -741,18 +756,19 @@ function boundProjectReview(config, root, binding) {
   return { target, slot };
 }
 
-/** 从原审阅令牌读取待确认快照，供缺失的标签绑定按真实方案恢复。 */
-export function readPendingProjectReview(config, token) {
+/** 只读核实原卡绑定的轮次、稿件和决定，不重新提交、创建令牌或写入历史。 */
+export function readProjectReviewSubmission(config, token, { pendingOnly = false } = {}) {
   const file = tokenFile(config, token);
-  if (!existsSync(repoPath(file.root, file.path).absolute)) return undefined;
+  // 标签恢复会探测其他类型的令牌，不能借此重新打开已结案的实体编辑入口。
+  if (pendingOnly && !existsSync(repoPath(file.root, file.path).absolute)) return undefined;
   const binding = readWorkshopReviewToken(file.root, file.path, '卡片审阅令牌');
   const { target, slot } = boundProjectReview(config, projectRoot(binding.root), binding);
-  if (slot.decisionRef) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
+  if (pendingOnly && slot.decisionRef) throw new WorkflowError('这轮审阅已经提交，请打开当前版本');
   return panelState(config, target, slot, token);
 }
 
-/** 技术路线沿用活动审阅槽、工作项锁与原卡令牌，不创建第二套状态文件。 */
-async function saveRouteDraft(config, args, signal) {
+/** 原卡恢复和保存共用令牌及绑定校验，只有更新才需要串行化。 */
+async function routeDraft(config, args, signal) {
   const { token, routeDraftVersion, selectionDetails } = args;
   if (Object.keys(args).some((key) => !['token', 'routeDraftVersion', 'selectionDetails'].includes(key))) {
     throw new WorkflowError('技术路线草稿不接受额外参数');
@@ -760,20 +776,48 @@ async function saveRouteDraft(config, args, signal) {
   const file = tokenFile(config, token);
   const binding = readWorkshopReviewToken(file.root, file.path, '卡片审阅令牌');
   const root = projectRoot(binding.root);
-  return withWorkLock(root, binding.workItemPath, async () => {
+  /** 审阅槽原子替换。写入必须在取得锁后重新加载，不能沿用排队前的版本。 */
+  function currentDraft() {
     signal?.throwIfAborted();
     const { target, slot } = boundProjectReview(config, root, binding);
     if (!target.variant.routePlan) throw new WorkflowError('当前技术方案没有技术路线草稿');
-    if (routeDraftVersion === undefined && selectionDetails === undefined) return panelState(config, target, slot, token);
+    return { target, slot };
+  }
+  if (routeDraftVersion === undefined && selectionDetails === undefined) {
+    const { target, slot } = currentDraft();
+    return panelState(config, target, slot, token);
+  }
+  return withWorkLock(root, binding.workItemPath, async () => {
+    const { target, slot } = currentDraft();
     if (slot.decisionRef) throw new WorkflowError('这轮审阅已经提交，不能覆盖原选择');
     const changed = updateRouteDraft(target, slot, args);
     const panel = panelState(config, target, slot, token);
     if (changed) await saveReviewSlot(root, target.location, slot);
     return panel;
-  });
+  }, { name: config.draftTool, signal });
 }
 
-/** 将卡片已展示的预览与它的确认记录一并提交。只签最终字节，绝不先签原稿再补换摘要。 */
+/** 同步完成后沿用原始用户凭据，另存最终文件及原路线决定引用，不能再生成一次人工确认。 */
+async function applyRouteSelection(config, target, slot, args, routeSelectionRef, selection, signal) {
+  const { root, workItemPath, variant, directory, ref } = target;
+  if (inspectStageHistory(root, loadWork(root, workItemPath)).staleStageIds?.length) {
+    throw new WorkflowError('上游审阅依据已变化，请先重新确认上游阶段');
+  }
+  const { userMessageRef, decisionSource, schemaVersion, stage, kind, workItemId, projectId, stack } = selection;
+  const { selectionDetails } = slot.routeDraft;
+  const routeDraftVersion = slot.routeDraft.version;
+  const preview = prepareRouteConfirmation(target, slot, selectionDetails, 'APPROVED', routeDraftVersion);
+  if (preview.decision !== 'APPROVED') throw new WorkflowError('所选路线尚未全部同步');
+  const record = { schemaVersion, stage, kind, workItemId, projectId, stack, generation: slot.generation,
+    targetRef: preview.routePreviewRef, basis: variant.basis, routeSelectionRef, routeSourceRef: ref,
+    routeDraftVersion, routeSyncRequired: [], selectionDetails, decision: 'APPROVED', userMessageRef, decisionSource,
+    userText: choiceText(variant, 'APPROVED', undefined, config.selectionDetails.describe(selectionDetails)) };
+  const path = `${directory}/decision-${randomUUID()}.json`;
+  const current = await commitRouteApproval(config, target, slot, args, path, record, preview, signal);
+  return archiveProjectPanel(config, current, slot, panelState(config, current, slot), true);
+}
+
+/** 将当前预览与确认记录一并提交。只签最终字节，绝不先签原稿再补换摘要。 */
 async function commitRouteApproval(config, target, slot, binding, path, record, preview, signal) {
   const { root, ref, workItemPath, location } = target;
   const bytes = Buffer.from(target.variant.routePlan.bom + preview.reviewText);
@@ -819,9 +863,10 @@ async function submit(config, { token, decision, feedback, selectedId, selection
     if (slot.decisionRef) {
       guardExistingChatDecision();
       const existing = panelState(config, target, slot, token);
+      // 对象字段的传输顺序不改变选择，语言列表、技术路线等数组仍按用户提交顺序核对。
       if (existing.decision !== decision || existing.feedback !== (note || undefined) || existing.selectedId !== selectedId
-        || JSON.stringify(existing.selectionDetails) !== JSON.stringify(details)) {
-        throw new WorkflowError('此轮已有审阅决定，请展示修订后的内容', 'REVIEW_DECIDED');
+        || !isDeepStrictEqual(existing.selectionDetails, details)) {
+        throw new WorkflowError('此轮已有审阅决定，与本次提交不一致。请返回阶段详情核对原决定。', 'REVIEW_DECIDED');
       }
       return archiveProjectPanel(config, target, slot, existing);
     }
@@ -842,8 +887,10 @@ async function submit(config, { token, decision, feedback, selectedId, selection
       ...(prototypeRef ? { reviewRef: ref } : {}), ...(variant.basis ? { basis: variant.basis } : {}), ...(selectedId ? { selectedId } : {}),
       ...(details ? { selectionDetails: details } : {}),
       ...(routes && { routeSourceRef: ref, routeDraftVersion, routeSyncRequired: routes.routeSyncRequired }),
+      ...(decision === 'ROUTES_SELECTED' && { routeSyncScope: routeSyncScope(variant.routePlan) }),
       ...(config.stage === 3 && decision === 'REJECTED' && deletionPlans?.length ? { deletionPlans } : {}),
       decision, ...newReviewDecisionIdentity(), userText: decision === 'REJECTED' ? note : approvedText };
+    markReviewPhase('validateMs');
     const path = `${target.directory}/decision-${randomUUID()}.json`;
     let current;
     if (approveRoutes) {
@@ -858,34 +905,20 @@ async function submit(config, { token, decision, feedback, selectedId, selection
       delete slot.inlineText;
       await saveReviewSlot(root, target.location, slot);
     }
+    markReviewPhase('saveMs');
     const state = await archiveProjectPanel(config, current, slot, panelState(config, current, slot, token));
-    if (decision === 'APPROVED') {
-      try {
-        const work = loadWork(root, binding.workItemPath);
-        const previousRoot = work.returnRecord?.evidenceRoot;
-        const directories = [target.directory];
-        if (typeof previousRoot === 'string' && previousRoot !== work.evidenceRoot) {
-          directories.push(`${repoPath(root, previousRoot).relative}/${config.directory}`);
-        }
-        // 确认已绑定当前轮次后，清理不影响确认结果及仍被引用的旧决定。
-        const cleanup = pruneSupersededReviews({ repo: root, workItemPath: binding.workItemPath,
-          currentRef: slot.decisionRef, directoryPaths: directories,
-          matchRecord: (item) => item?.schemaVersion === VERSION && item.stage === config.stage
-            && item.kind === variant.kind && item.workItemId === workItemId
-            && item.projectId === projectId && item.stack === stack && isProjectDecision(item)
-            && isReviewDecisionIdentity(item) });
-        if (cleanup.removed.length || cleanup.warnings.length) state.cleanup = cleanup;
-      } catch (error) {
-        state.cleanup = { removed: [], warnings: [`旧审阅清理未完成：${error.message}`] };
-      }
-    }
+    markReviewPhase('historyMs');
+    // 先登记历史再交付，跨目录的引用检查不占用本轮提交的工作项锁。
+    if (decision === 'APPROVED') scheduleReviewCleanup({ family: 'project', repo: root, workItemPath: binding.workItemPath,
+      currentRef: slot.decisionRef, location: target.location, previousRoot: current.previousRoot,
+      stage: config.stage, kind: variant.kind, workItemId, projectId, stack });
     return state;
-  });
+  }, { name: config.submit, signal });
 }
 
 /** 按配置调用阶段工具，读取路径不创建锁、令牌或审阅文件。 */
 export function callProjectReviewTool(config, repo, name, args, signal) {
-  if (config.draftTool && name === config.draftTool) return saveRouteDraft(config, args, signal);
+  if (config.draftTool && name === config.draftTool) return routeDraft(config, args, signal);
   if (name === config.submit) return submit(config, args, signal);
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;

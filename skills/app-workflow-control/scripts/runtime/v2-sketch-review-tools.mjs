@@ -17,7 +17,8 @@ import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
 import { guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
-import { pruneSupersededReviews, reviewRoots } from './project-review-cleanup.mjs';
+import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
+import { reviewRoots } from './project-review-cleanup.mjs';
 
 export const SHOW_V2_SKETCH_REVIEW = 'show_production_sketch_review';
 export const V2_SKETCH_REVIEW_UI = { resourceUri: workshopResourceUri('v2-sketch-review.html') };
@@ -289,6 +290,7 @@ async function submit(args, signal) {
       ...(args.decision === 'REJECTED' ? { feedback } : {}),
     };
     const reviewPath = `${binding.evidenceRoot}/v2-sketch-review/${bindingDigest(binding)}-${randomUUID()}.json`;
+    markReviewPhase('validateMs');
     await atomicWriteJson(root, reviewPath, review);
     signal?.throwIfAborted();
     const reviewBytes = readFileSync(repoPath(root, reviewPath).absolute);
@@ -296,19 +298,13 @@ async function submit(args, signal) {
     work.revision += 1;
     await atomicWriteJson(root, workItemPath, work);
     const panel = panelState(args.token, work, plan, review, binding);
+    markReviewPhase('saveMs');
     await recordSketchHistory(panel, plan, binding);
-    // 只有新草图确认并完成历史登记后才回收旧收据，退回期间仍可查看上一轮。
-    if (review.decision === 'APPROVED') {
-      const cleanup = pruneSupersededReviews({
-        repo: root, workItemPath, currentRef: work.visual.displayPlanReviewRef,
-        directoryPaths: reviewRoots(work).map((path) => path + '/v2-sketch-review'),
-        candidateName: /^[a-f0-9]{64}-[0-9a-f-]{36}\.json$/,
-        matchRecord: (item) => item?.schemaVersion === '1.0' && item.workItemId === work.workItemId
-          && item.objectId === work.visual.objectId && item.stage === 'V2' && item.purpose === 'display-plan'
-          && ['APPROVED', 'REJECTED'].includes(item.decision) && isReviewDecisionIdentity(item),
-      });
-      if (cleanup.removed.length || cleanup.warnings.length) panel.cleanup = cleanup;
-    }
+    markReviewPhase('historyMs');
+    // 退回期间仍可查看上一轮；通过后由后台核对草图对象和当前收据。
+    if (review.decision === 'APPROVED') scheduleReviewCleanup({ family: 'sketch', repo: root, workItemPath,
+      currentRef: work.visual.displayPlanReviewRef, roots: reviewRoots(work), stage: 'V2', workItemId: work.workItemId,
+      objectId: work.visual.objectId });
     return panel;
   });
 }

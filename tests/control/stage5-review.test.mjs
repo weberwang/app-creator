@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { listGenericWorkshopReviewResults, resetGenericWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
+import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import { assertWorldReviewCards } from '../../skills/app-workflow-control/scripts/runtime/v3-world-review.mjs';
 import { freezeReviewContent } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-content.mjs';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -155,6 +156,7 @@ test('同阶段各卡审阅可独立预览与重置，旧令牌失效且兄弟�
   const first = await call('show_stage5_review');
   const other = await call('show_stage5_review', { workItemPath: workPath, manifestPath: otherPath });
   const firstDecision = await call('submit_stage5_review', { token: first.token, decision: 'APPROVED' });
+  await waitForReviewCleanup();
   await call('submit_stage5_review', { token: other.token, decision: 'REJECTED', feedback: '调整失败状态' });
   const work = await readWork(repo, workPath);
   const original = await readFile(join(repo, firstDecision.decisionRef.path));
@@ -201,6 +203,7 @@ test('新确认后只清理未引用且同一审阅的过期决定', async (t) =
   const { repo, workPath, call, save } = await setup(t);
   const first = await call('show_stage5_review');
   const approved = await call('submit_stage5_review', { token: first.token, decision: 'APPROVED' });
+  await waitForReviewCleanup();
   const work = await readWork(repo, workPath);
   const row = listGenericWorkshopReviewResults(repo, workPath, work)[0];
   await withWorkLock(repo, workPath, () => resetGenericWorkshopReview(repo, workPath, work, row));
@@ -212,6 +215,7 @@ test('新确认后只清理未引用且同一审阅的过期决定', async (t) =
   await save({ kind: 'display-requirements', title: '其他审阅' }, 'approval/other.json');
   const other = await call('show_stage5_review', { workItemPath: workPath, manifestPath: 'approval/other.json' });
   const otherDecision = await call('submit_stage5_review', { token: other.token, decision: 'APPROVED' });
+  await waitForReviewCleanup();
   await access(join(repo, approved.decisionRef.path));
   await access(join(repo, rejected.decisionRef.path));
   await put(repo, 'approval/consumer.md', `当前方案引用：${approved.decisionRef.path}`);
@@ -219,11 +223,12 @@ test('新确认后只清理未引用且同一审阅的过期决定', async (t) =
   const revised = await call('show_stage5_review');
   await access(join(repo, rejected.decisionRef.path));
   const current = await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' });
+  assert.equal(Object.hasOwn(current, 'cleanup'), false);
+  await waitForReviewCleanup();
   await access(join(repo, approved.decisionRef.path));
   await access(join(repo, current.decisionRef.path));
   await access(join(repo, otherDecision.decisionRef.path));
   await assert.rejects(access(join(repo, rejected.decisionRef.path)), { code: 'ENOENT' });
-  assert.ok(current.cleanup.removed.includes(rejected.decisionRef.path));
   const rows = listGenericWorkshopReviewResults(repo, workPath, await readWork(repo, workPath));
   assert.equal(rows.length, 2);
   assert.ok(rows.every(({ decision }) => decision === 'APPROVED'));
@@ -766,6 +771,7 @@ test('V2 未审拆解也可直接编辑布局，修改和删除按编号绑定�
   await assert.rejects(call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' }), /拆解清单已变化/);
   await call('submit_stage5_review', { token: nextDecomposition.token, decision: 'APPROVED' });
   // 已保存的布局决定仍引用旧拆解决定，后续确认不能删除此依据。
+  await waitForReviewCleanup();
   await access(join(repo, approved.decisionRef.path));
   assert.equal((await readWork(repo, workPath)).visual.stage, 'V2');
 });

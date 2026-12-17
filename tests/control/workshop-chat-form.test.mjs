@@ -68,7 +68,8 @@ test('技术方案明确展示已保存路线、备注及实际动作，同步�
     technicalRoutes: [{ id: 'cache', title: '缓存', options: [{ id: 'disk', title: '本地', description: '磁盘缓存' }] },
       { id: 'sync', title: '同步', options: [] }] };
   const { form, submission } = review('technical-plan', saved);
-  for (const word of ['仅确认以下路线', '第 3 版', '磁盘缓存', '允许离线', '仅手动同步']) assert.ok(form.message.includes(word));
+  for (const word of ['确认以下路线并授权自动同步相关章节', '第 3 版', '磁盘缓存', '允许离线', '仅手动同步']) assert.ok(form.message.includes(word));
+  assert.match(form.requestedSchema.properties.confirm.title, /授权自动同步相关章节.*校验一致后直接继续/u);
   assert.deepEqual(submission({ confirm: true }), { decision: 'APPROVED', selectionDetails, routeDraftVersion: 3 });
   assert.throws(() => submission({ confirm: true, selectionDetails }), /字段/);
   assert.throws(() => submission({ confirm: true, routeDraftVersion: 4 }), /字段/);
