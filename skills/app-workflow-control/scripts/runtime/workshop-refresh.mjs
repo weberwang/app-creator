@@ -1,12 +1,8 @@
-import { watchWorkshopStages } from './workshop-file-events.mjs';
 import { readWorkshopStageStamp } from './app-workshop-state.mjs';
 
-/** 复用原卡订阅报活，给客户端 45 秒的断线判定留出传输和调度时间。 */
-const HEARTBEAT_MS = 25_000;
-
-/** 原卡挂起一次等待请求，收到送审、文件变更或空闲心跳时返回。 */
+/** 原卡按当前序号即时查询送审和文件变化。 */
 export const refreshReader = {
-  name: 'read_workshop_refresh', title: '等候工坊刷新', description: '原卡只读等待新一次刷新。',
+  name: 'read_workshop_refresh', title: '检查工坊更新', description: '原卡只读查询当前刷新序号和变化。',
   annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } },
   inputSchema: { type: 'object', additionalProperties: false, required: ['revision'],
     properties: { editorId: { type: 'string', minLength: 1 }, revision: { type: 'integer', minimum: 0 },
@@ -30,7 +26,7 @@ export function createWorkshopRefresh() {
   const active = new Map();
   const editors = new Map();
 
-  /** 仅接回当前连接尚未展示的项目，首次订阅时主动通知原卡重新读取项目。 */
+  /** 仅接回当前连接尚未展示的项目，首次查询时通知原卡重新读取项目。 */
   function resume({ key, watch }, editorId) {
     if (active.has(key) || editors.has(editorId)) return false;
     const state = { editorId, watch, resumed: true, notice: { revision: 0, reconnected: true } };
@@ -47,15 +43,10 @@ export function createWorkshopRefresh() {
       old.turn = turn;
       old.watch = watch;
       old.notice = { ...update, revision: old.notice.revision + 1 };
-      old.wake?.();
       return true;
     }
     const editorId = open();
-    if (old) {
-      editors.delete(old.editorId);
-      old.notice = { retired: true, revision: old.notice.revision };
-      old.wake?.();
-    }
+    if (old) editors.delete(old.editorId);
     const state = { turn, editorId, watch, notice: { revision: 0 } };
     active.set(key, state);
     editors.set(editorId, state);
@@ -68,61 +59,42 @@ export function createWorkshopRefresh() {
     if (!watch?.stageStamp) return false;
     let stageStamp;
     try { stageStamp = readWorkshopStageStamp(watch); }
-    catch { return false; } // 目录切换或临时不可读时保留现状，下次变更时重试。
+    catch { return false; } // 目录切换或临时不可读时保留现状，下次查询重试。
     if (stageStamp === watch.stageStamp) return false;
     watch.stageStamp = stageStamp;
     state.notice = { revision: state.notice.revision + 1, stageStamp };
     return true;
   }
 
-  /** 每个总览只保留一个等待者，被替换的监听释放文件句柄，不影响用户手动查看项目。 */
+  /** 只按原卡身份查询，已消费的通知不再携带焦点或交接回执。 */
   async function read({ editorId, revision }, signal) {
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('刷新序号无效');
+    signal.throwIfAborted();
     const state = editors.get(editorId);
-    if (!state) return { revision, retired: true };
+    if (!state) return { revision, changed: false, retired: true };
     if (state.resumed) {
       // 客户端可能已消费过多次刷新，重连后的通知必须严格大于它持有的序号。
       state.resumed = false;
       state.notice.revision = Math.max(state.notice.revision, revision + 1);
     }
-    if (revision !== state.notice.revision) return state.notice;
-    signal.throwIfAborted();
-    state.wake?.();
-    const heartbeat = await new Promise((resolve) => {
-      let close;
-      // 仅空闲到期返回心跳。等待者被替换、取消或收到真实通知都要停止原计时。
-      const timer = setTimeout(() => finish(true), HEARTBEAT_MS);
-      timer.unref?.();
-      /** 显式刷新、重开及取消请求都要释放监听，避免旧卡继续响应文件变动。 */
-      function finish(idle) {
-        clearTimeout(timer);
-        close?.();
-        signal.removeEventListener('abort', finish);
-        state.wake = undefined;
-        resolve(idle === true);
-      }
-      /** 首次挂载和重连时先监听再比对，覆盖两次订阅之间发生的更新。 */
-      function check() {
-        if (stageChanged(state)) finish();
-      }
-      if (state.watch?.stageStamp) close = watchWorkshopStages(state.watch, check);
-      state.wake = finish;
-      signal.addEventListener('abort', finish, { once: true });
-      check();
-    });
-    // 不复制旧通知的焦点和交接回执。到期与真实更新重叠时优先交付新版本。
-    if (heartbeat && !state.notice.retired && state.notice.revision === revision) return { revision, heartbeat: true };
-    return state.notice;
+    // 先交付已登记的送审或聊天决定，避免同一次查询的文件变化覆盖焦点和回执。
+    if (revision === state.notice.revision && !stageChanged(state)) return { revision, changed: false };
+    return { ...state.notice, changed: true };
   }
 
-  /** 聊天决定可能只更新审阅槽。唤醒同一项目已有窗口，不切换其工作项、抢焦点或重新开卡。 */
+  /** 聊天决定可能只更新审阅槽。给同一项目已有窗口登记变化，不切换工作项、抢焦点或重新开卡。 */
   function notify(dashboard, reviewChange) {
     for (const state of active.values()) {
       if (state.watch?.project?.path !== dashboard.project.path || state.watch.projectId !== dashboard.current?.projectId) continue;
       state.notice = { revision: state.notice.revision + 1, ...(reviewChange && { reviewChange }) };
-      state.wake?.();
     }
   }
 
-  return { publish, read, resume, notify, has: ({ key }) => active.has(key) };
+  /** 复用回执仅携带目标编辑器和序号，供原卡过滤重复消息。 */
+  function current({ key }) {
+    const state = active.get(key);
+    if (state) return { editorId: state.editorId, revision: state.notice.revision };
+  }
+
+  return { publish, read, resume, notify, current, has: ({ key }) => active.has(key) };
 }

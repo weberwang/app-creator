@@ -211,9 +211,22 @@
     } else window.addEventListener?.('resize', checkFlowWidth);
   }
 
+  /** 只在确认可以替换原阶段时移除内容，避免传输断开后显示空白页。 */
+  function clearWorkshopStage(elements) {
+    elements.imageGeneration.replaceChildren();
+    elements.imageGeneration.hidden = true;
+    elements.previewContent.replaceChildren();
+    elements.designs.replaceChildren();
+    elements.outputs.replaceChildren();
+    elements.outputsGroup.hidden = true;
+    elements.designGroup.hidden = true;
+    elements.reviewTabs.replaceChildren();
+    elements.reviewTabs.hidden = true;
+  }
+
   /** 两种宿主共用同一个待刷新位置，自动通知不覆盖用户主动送审时指定的入口。 */
   function createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, reconnect, current }) {
-    let pending;
+    let pending, listener;
 
     /** 返回子卡、手动刷新和被动更新共用同一次读取。 */
     function take() {
@@ -224,11 +237,11 @@
 
     /** 已经读过的工作项版本不再刷新，编辑中推迟到安全时机。 */
     function flush() {
-      if (!pending) return;
+      if (!pending || listener?.blocked()) return;
       if (root.isConnected === false || (pending.stageStamp && pending.stageStamp === current()?.stageStamp)) return take();
       if (document.hidden) return;
       if (busy(pending) || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) return;
-      void refresh();
+      return refresh();
     }
 
     /** 上游阶段变化只刷新数据，不触发打开审阅卡或重放平台回执。 */
@@ -236,7 +249,7 @@
       if (update.stageStamp || update.stageChanged) {
         if (!pending || pending.stageChanged) pending = { stageChanged: true, stageStamp: update.stageStamp };
       } else pending = update;
-      flush();
+      return flush();
     }
 
     /** 让焦点切换、表单关闭和导航先完成，再判断能否消费积压的通知。 */
@@ -246,8 +259,9 @@
     root.addEventListener('focusout', settled);
     root.addEventListener('toggle', settled, true);
     const queue = { take, flush, notify, settled };
-    const listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, queue, reconnect, current });
-    return { ...queue, resume: listener?.resume };
+    listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, queue, reconnect, current });
+    // 本地独立编辑器没有宿主版本号，仍按用户操作直接读取。
+    return { ...queue, ...listener, manual: () => listener ? listener.request(true) : refresh() };
   }
 
   /** 工程卡仍绑定原工作项时，只跟随控制器已识别的实际模块进度。 */
@@ -290,13 +304,13 @@
     return snapshot.reviewEntries.filter((row) => row.stageId === stageId && row.id && row.title);
   }
 
-  /** 保存不同卡型原有的按钮文案，允许重连失败后继续点击同一个按钮。 */
-  function setWorkshopOpening(button, busy, reconnect = false) {
+  /** 结束开卡后还原操作文案；连接恢复统一由工坊处理。 */
+  function setWorkshopOpening(button, busy) {
     if (!button) return;
     button.workshopOpenLabel ??= button.textContent;
     button.disabled = busy;
     button.setAttribute('aria-busy', String(busy));
-    button.textContent = busy ? '正在打开…' : reconnect ? '重新连接' : button.workshopOpenLabel;
+    button.textContent = busy ? '正在打开…' : button.workshopOpenLabel;
   }
 
   /** 将待办与阶段记录一一匹配。记录 ID 继续用于重置，打开时只发送对应的会话 ID。 */

@@ -53,12 +53,16 @@ async function client(extra = [], { cardStatus = false, setTimeout } = {}) {
     parent: { postMessage(message) { messages.push(message); } },
     MutationObserver: class { constructor(callback) { observer = callback; } observe() {} },
     btoa(value) { return Buffer.from(value, 'binary').toString('base64'); },
-    setInterval() { return 1; }, clearInterval() {},
+    addEventListener(name, handler) {
+      // 消息按注册顺序交给历史恢复、重连处理和迟到回执，模拟真实的多监听窗口。
+      const previous = listeners.get(name);
+      listeners.set(name, (event) => { previous?.(event); return handler(event); });
+    },
     dispatchEvent(event) { listeners.get(event.type)?.(event); },
   };
   const context = createContext({ document, window, MutationObserver: window.MutationObserver, Uint8Array, Map, WeakSet, WeakMap, Set });
   runInContext(source, context);
-  return { api: window.workshopCardClient, root, field, observer, statusSlot, messages, listeners, selectTab(id, label) {
+  return { api: window.workshopCardClient, root, field, observer, statusSlot, messages, listeners, window, document, selectTab(id, label) {
     selectedTabs = [{ id, textContent: label, closest() { return null; } }];
   } };
 }
@@ -182,7 +186,7 @@ function continuation() {
     message: '请推进到下一审阅节点。', status: 'registered' };
 }
 
-test('开卡首次确认失败后仅保留一条重试，成功后同一回执不再发送', async () => {
+test('开卡并发确认去重，失败后只在再次打开时确认，成功后不再发送', async () => {
   const retries = [];
   const { api } = await client([], { setTimeout(callback, ms) { retries.push({ callback, ms }); } });
   const receipt = { ...continuation(), receiptId: 'receipt-1' };
@@ -194,16 +198,49 @@ test('开卡首次确认失败后仅保留一条重试，成功后同一回执�
     if (calls.length === 1) throw new Error('暂时无法确认');
     return { structuredContent: { status: 'opened' } };
   }
-  await api.open(snapshot, raw);
-  await api.open(snapshot, raw);
+  await Promise.all([api.open(snapshot, raw), api.open(snapshot, raw)]);
   assert.equal(calls.length, 1);
-  assert.equal(retries.length, 1);
-  assert.equal(retries[0].ms, 3000);
-  retries[0].callback();
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(retries.length, 0);
+  await api.open(snapshot, raw);
   await api.open(snapshot, raw);
   assert.deepEqual(calls, Array(2).fill({ method: 'tools/call', name: 'ack_workshop_continuation_opened', receipt }));
-  assert.equal(retries.length, 1);
+  assert.equal(retries.length, 0);
+});
+
+test('交接待办只在返回前台时读取一次，断线后须由原父窗口确认恢复，终态不再读取', async () => {
+  const { api, listeners, document, window, root } = await client();
+  const pending = { ...continuation(), status: 'waiting' };
+  const calls = [];
+  /** 第一轮保持待办，第二轮断开传输，重连后查到终态。 */
+  async function raw(method, params) {
+    calls.push(params.name || method);
+    if (calls.length === 2) throw new Error('MCP error -32000: Transport closed');
+    return { structuredContent: { ...pending, status: calls.length === 1 ? 'running' : 'completed' } };
+  }
+  /** 先恢复可见性，再收到焦点，两个事件即使分开发送也只查询一次。 */
+  async function activate() {
+    document.hidden = true;
+    listeners.get('visibilitychange')({ type: 'visibilitychange' });
+    document.hidden = false;
+    listeners.get('visibilitychange')({ type: 'visibilitychange' });
+    await new Promise((resolve) => setImmediate(resolve));
+    listeners.get('focus')({ type: 'focus' });
+  }
+  api.open({ workshopContinuation: pending }, raw);
+  assert.deepEqual(calls, []);
+  await activate();
+  assert.equal(calls.length, 1);
+  await activate();
+  const data = { jsonrpc: '2.0', method: 'ui/notifications/workshop-reconnected' };
+  listeners.get('message')({ source: {}, data });
+  await activate();
+  assert.equal(calls.length, 2);
+  listeners.get('message')({ source: window.parent, data });
+  assert.equal(calls.length, 2);
+  await activate();
+  await activate();
+  assert.deepEqual(calls, Array(3).fill('read_workshop_continuation'));
+  assert.match(root.children.at(-2).textContent, /本轮工作已完成/);
 });
 
 test('提交报错可能发生在落盘后，再次确认须先回读原决定', async () => {
@@ -248,6 +285,24 @@ test('宿主超时不重发消息，结算回执丢失只重试同一凭据', as
     assert.equal(receipts[0].deliveryId, 'same-ticket');
     assert.equal(receipts[0].result, timedOut ? 'unknown' : 'sent');
     assert.equal(result.error, timedOut ? '宿主超时' : undefined);
+  }
+});
+
+test('宿主传输关闭后交接保留未知状态，不重试结算或再次发送', async () => {
+  for (const failedAt of ['ui/message', 'finish_workshop_continuation_delivery']) {
+    const { api } = await client();
+    const calls = [];
+    /** 分别模拟发送与保存回执时连接关闭，未知结果不能当成明确拒绝。 */
+    async function raw(method, params) {
+      const operation = params.name || method;
+      calls.push(operation);
+      if (operation === failedAt) throw new Error('Transport closed');
+      return { structuredContent: { canSend: true, deliveryId: 'ticket' } };
+    }
+    const response = await api.deliver(raw, { target: { requestId: 'one' }, message: { content: [] } });
+    assert.equal(response.state.status, 'delivery-unknown');
+    assert.deepEqual(calls, ['begin_workshop_continuation_delivery', 'ui/message',
+      ...(failedAt === 'ui/message' ? [] : [failedAt])]);
   }
 });
 
@@ -321,7 +376,8 @@ async function cardRpc(file, shared) {
     setTimeout(callback, ms) { clock.set(ms, () => { clock.delete(ms); callback(); }); return ms; },
     clearTimeout(id) { clock.delete(id); },
   };
-  const context = createContext({ window, document: {}, send, sequence: 0, nextId: 0, pending, pendingCalls: pending });
+  // 此处单独提取 RPC 函数，显式提供父卡尚未挂载时的事件入口。
+  const context = createContext({ window, document: {}, send, sequence: 0, nextId: 0, pending, pendingCalls: pending, projectEvents: undefined });
   runInContext(source + '\n' + request, context);
   return { window, clock, advanceTo, pending, messages, events, rawRequest: context.rawRequest ?? context.request };
 }
@@ -344,23 +400,17 @@ test('独立卡、内嵌卡和外层工具调用在 30 秒仍等待，60 秒超�
   }
 });
 
-test('后台心跳丢失 45 秒仅取消原订阅，前台转发继续按 60 秒等待且不重发', async () => {
+test('刷新请求使用普通工具的 60 秒超时，清理原请求时不发取消也不重试', async () => {
   const { rawRequest, advanceTo, clock, pending, messages } = await cardRpc('entity-review-panel', true);
   const refresh = rawRequest('tools/call', { name: 'read_workshop_refresh' });
   const { id } = messages[0];
-  assert.deepEqual([...clock.keys()], [45000]);
-  const submission = rawRequest('tools/call', { name: 'call_workshop_inline_review' });
-  advanceTo(25000);
-  assert.equal(pending.get(id).listening, true);
+  assert.deepEqual([...clock.keys()], [60000]);
   advanceTo(45000);
-  await assert.rejects(refresh, /超时/);
-  assert.equal(pending.has(id), false);
-  assert.equal(messages.at(-1).method, 'notifications/cancelled');
-  assert.equal(messages.at(-1).params.requestId, id);
-  assert.equal(pending.size, 1);
+  assert.ok(pending.has(id));
   advanceTo(60000);
-  await assert.rejects(submission, /超时/u);
-  assert.equal(messages.length, 3);
+  await assert.rejects(refresh, /超时/u);
+  assert.equal(messages.length, 1);
+  assert.equal(clock.size, 0);
   assert.equal(pending.size, 0);
 });
 

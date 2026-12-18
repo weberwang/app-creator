@@ -14,6 +14,17 @@ export function meaningful(value) {
   return typeof value === 'string' && Boolean(value.trim()) && !/^(?:todo|tbd|待填写.*|replace(?:[-_ ].*)?|<[^>]+>|\.\.\.)$/iu.test(value.trim());
 }
 
+/** 只核对用户实际读到的原文。保留模拟经营、操作演示等业务用语，不扫描资源路径、文案键或验证记录。 */
+export function hasDraftMarker(value) {
+  if (typeof value !== 'string') return false;
+  const text = value.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '').trim();
+  const marker = /(?<![a-z0-9])(?:mock(?:[-_ ]?(?:up|data|api))?|demo|placeholder|lorem\s+ipsum|(?:fake|dummy|sample|test)[-_ ]+(?:data|text)|tbd)(?![a-z0-9])/iu;
+  const description = /(?:模拟|演示|测试|示例|临时|占位)数据|(?:临时|测试|占位|示例)(?:文本|文案|标题|字样)|仅供(?:演示|测试)|(?:接口|功能)(?:尚未|暂未|待)接入|模拟(?:接口|返回|成功)|假数据/u;
+  // 西语 Todo 和中文“模拟”都可以是正常业务用语，仅匹配独立的编辑标记。
+  const tag = /(?:^|[(【\[])\s*(?:模拟|演示|占位|调试|测试用|待替换|待填写|此处填写文案|todo|stub|dummy)\s*(?:$|[)】\]]|:)/iu;
+  return marker.test(text) || description.test(text) || tag.test(text);
+}
+
 /** 只识别明确的观看动作，不把广告不可用、隐私说明等独立状态当作按钮副本。 */
 export function adAction(value) {
   const label = value.normalize('NFKC').replace(/\s+/gu, '');
@@ -88,6 +99,8 @@ export function controlCopy(spec, issues) {
     issues.push(label + ' 的 visibleText 实际 ' + JSON.stringify(visibleText) + ' 重复图标含义，期望只保留必要数值或动作，确需原文时填写本控件 exception');
   }
   const name = formatCopy(accessibleName, benefit);
+  if (visibleText.some(hasDraftMarker)) issues.push(label + ' 的 visibleText 须使用正式方案文案');
+  if (hasDraftMarker(name)) issues.push(label + ' 的 accessibleName 须使用正式方案文案');
   if ([...visibleText, name].some(text => typeof text === 'string' && /\{(?:multiplier|value)\}/u.test(text))) {
     issues.push(label + ' 的文案包含未解析的数值模板，须与 benefit.operation 匹配');
   }

@@ -209,7 +209,7 @@ test('平台物料 ZIP 含填写稿、真实素材和待补项，独立于构建
     materials: { uploads: [{ id: 'keystore', paths: ['signing.jks'] }] } }), /未知/u);
   const result = await call('record_platform_release_action', { platformId, requestId, status: 'completed', materials: {
     fields: [{ id: 'listing-title', value: '球场练习' }, { id: 'description', value: '瞄准篮筐，出手完成投篮练习。' },
-      { id: 'short-description', value: '长'.repeat(81) }],
+      { id: 'short-description', value: '长'.repeat(81) }, { id: 'release-notes', value: '比赛模式（Mock）' }],
     uploads: [{ id: 'cover', paths: ['cover.png'] }, { id: 'screenshots', paths: ['screen.png', 'screen.png'] }],
     missing: [{ label: '平板截图', reason: '待核对目标设备' }],
   } });
@@ -225,6 +225,8 @@ test('平台物料 ZIP 含填写稿、真实素材和待补项，独立于构建
   assert.deepEqual(Buffer.from(data.data, 'base64'), archive);
   const entries = zipEntries(archive);
   assert.match(entries.get('填写稿.txt').toString('utf8'), /球场练习[\s\S]*瞄准篮筐/u);
+  assert.doesNotMatch(entries.get('填写稿.txt').toString('utf8'), /Mock/);
+  assert.match(entries.get('待补项.txt').toString('utf8'), /版本更新说明.*正式方案/);
   const manifest = JSON.parse(entries.get('物料清单.json'));
   assert.equal(manifest.platformId, platformId);
   assert.deepEqual(manifest.uploads.map(({ id }) => id), ['app-icon', 'screenshots']);

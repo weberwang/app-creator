@@ -189,19 +189,20 @@ test('Codex 待审入口在卡内打开，失败后可重新尝试', async () =>
   assert.equal(mounted[1].snapshot.editorSession, 'review-session');
   assert.equal(button.disabled, false);
 });
-test('连接中断后原按钮可重连，成功时清除错误并恢复按钮文案', async () => {
+test('打开审阅失败后不自动重放，用户再次点击成功后清除错误', async () => {
   let attempts = 0;
   const mounted = [];
   const panel = await createView(async (name, args) => {
     if (name !== 'open_workshop_inline_review') return { stageId: args.stageId, moduleOverview };
-    if (++attempts === 1) throw Object.assign(new Error('请重新连接'), { reconnect: true });
+    if (++attempts === 1) throw new Error('审阅材料暂时无法读取。');
     return { snapshot: { editorSession: 'restored' } };
   }, { ...stageSnapshot(), editorSession: 'overview-session' }, () => ({ open(data) { mounted.push(data); } }));
   await panel.wait();
   const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
   button.dispatch('click');
   await panel.wait();
-  assert.equal(button.textContent, '重新连接');
+  assert.equal(attempts, 1);
+  assert.equal(button.textContent, '打开审阅卡');
   assert.equal(button.disabled, false);
   button.dispatch('click');
   await panel.wait();

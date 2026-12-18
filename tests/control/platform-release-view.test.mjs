@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,13 +10,16 @@ import { PLATFORM_RELEASE_CATALOG } from '../../skills/app-workflow-control/scri
 
 /** 用最小 DOM 运行真实卡片脚本，核对标签切换与动作参数。 */
 async function fixture({ withIcon = false, withCover = false, respond, connected = true } = {}) {
+  const document = new EventTarget();
   /** 模拟卡片需要的节点、属性及交互事件。 */
   function element(tag) {
     const handlers = {};
     return { tag, children: [], isConnected: true, append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; }, setAttribute(name, value) { this[name] = value; },
       addEventListener(name, fn) { handlers[name] = fn; }, click() { if (!this.disabled) handlers.click?.(); }, focus() {},
-      getRootNode() { return { activeElement: null }; } };
+      contains(node) { return !!find((child) => child === node, [this]); },
+      matches() { return tag === 'input'; },
+      getRootNode() { return document; } };
   }
   let container = element('main');
   /** 按树的顺序查找当前实际渲染出的控件。 */
@@ -31,10 +35,11 @@ async function fixture({ withIcon = false, withCover = false, respond, connected
   const calls = [];
   const messages = [];
   const clipboard = [];
-  let nextPoll;
-  const window = { setTimeout(fn) { nextPoll = fn; return fn; }, clearTimeout() { nextPoll = undefined; },
+  const window = Object.assign(new EventTarget(), {
+    // 只允许一次性释放下载地址，不能为待办设置读取计时器。
+    setTimeout(fn, delay) { assert.equal(delay, 1000); fn(); },
     atob(value) { return Buffer.from(value, 'base64').toString('latin1'); },
-    navigator: { clipboard: { async writeText(value) { clipboard.push(value); } } } };
+    navigator: { clipboard: { async writeText(value) { clipboard.push(value); } } } });
   const downloads = [];
   /** 构造用于切换模式的最小字段集。 */
   const mode = (label) => ({ label, fields: [], artifactExtensions: ['zip'] });
@@ -51,25 +56,37 @@ async function fixture({ withIcon = false, withCover = false, respond, connected
   const mount = runInNewContext(`${source}\nmountPlatformRelease`, {
     window, Blob, Uint8Array,
     URL: { createObjectURL() { return 'blob:materials'; }, revokeObjectURL() {} },
-    document: { createElement(tag) {
+    document: Object.assign(document, { createElement(tag) {
       const result = element(tag);
       if (tag === 'a') {
         result.click = () => downloads.push({ href: result.href, name: result.download });
         result.remove = () => {};
       }
       return result;
-    }, body: element('body'), getElementById: (id) => find((node) => node.id === id) },
+    }, body: element('body'), getElementById: (id) => find((node) => node.id === id) }),
   });
   const options = { container, data, projectPath: '/current/project', callTool: async (name, args) => {
     calls.push({ name, args: JSON.parse(JSON.stringify(args)) });
     return respond ? respond(name, args, data) : { message: '回填已登记请求' };
   }, sendMessage: connected ? async (message) => { messages.push(message); } : undefined };
-  mount(options);
-  return { find, calls, messages, downloads, clipboard, data, refreshPending: async () => { await nextPoll(); },
+  let dispose = mount(options);
+  return { find, calls, messages, downloads, clipboard, data, window, document,
+    /** 模拟标签重新可见并获得焦点，两个事件可能间隔一次完整读取。 */
+    async refreshPending() {
+      window.dispatchEvent(new Event('blur'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((resolve) => setImmediate(resolve));
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setImmediate(resolve));
+    },
     /** 模拟重开卡片，从最新后台快照恢复界面。 */
     reopen(platformRelease) {
+      dispose();
+      assert.equal(getEventListeners(window, 'focus').length, 0);
+      assert.equal(getEventListeners(window, 'blur').length, 0);
+      assert.equal(getEventListeners(document, 'visibilitychange').length, 0);
       container = element('main');
-      mount({ ...options, container, data: platformRelease });
+      dispose = mount({ ...options, container, data: platformRelease });
     } };
 }
 
@@ -152,7 +169,30 @@ test('商店封面按钮只请求对应图片，截图没有生成入口', async
   assert.equal(calls[0].args.itemId, 'cover');
 });
 
-test('图标卡片自动回填首次结果，等待重新生成时保留当前预览', async () => {
+test('平台待办在编辑期间和断线后暂停读取，解除断线不会重放操作', async () => {
+  const { data, calls, reopen, find, document, window, refreshPending } = await fixture({
+    withIcon: true, respond() { throw new Error('Transport closed'); },
+  });
+  await refreshPending();
+  assert.equal(calls.length, 0);
+  data.platforms[0].requests = [{ id: 'one', action: 'generate-icon', status: 'pending' }];
+  reopen(data);
+  document.activeElement = find((node) => node.tag === 'input');
+  document.activeElement.value = '正在输入的路径';
+  await refreshPending();
+  assert.equal(calls.length, 0);
+  document.activeElement = null;
+  await refreshPending();
+  await refreshPending();
+  assert.equal(calls.length, 1);
+  assert.equal(find((node) => node.tag === 'input').value, '正在输入的路径');
+  window.workshopCardActions.setDisconnected(false);
+  assert.equal(calls.length, 1);
+  await refreshPending();
+  assert.deepEqual(calls.map(({ name }) => name), ['read_app_workshop_stage', 'read_app_workshop_stage']);
+});
+
+test('图标卡片返回前台后回填首次结果，等待重新生成时保留当前预览', async () => {
   const first = 'data:image/png;base64,AAAA';
   const second = 'data:image/png;base64,BBBB';
   let requests = 0;

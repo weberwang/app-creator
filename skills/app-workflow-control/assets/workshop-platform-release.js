@@ -9,7 +9,6 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
   const selection = workshopPlatformSelections.get(container) || { platformId: initialPlatformId || '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
   workshopPlatformSelections.set(container, selection);
   let busy = false;
-  let timer;
 
   /** 所有来自工作区的名称和路径用文本节点展示，避免文档内容进入 HTML。 */
   function node(tag, className = '', text = '') {
@@ -171,32 +170,24 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     return row;
   }
 
-  /** 只在当前阶段有待办时刷新，避免切换平台后漏掉原平台的回填。 */
-  function schedulePoll() {
-    if (timer === undefined && root.isConnected && !busy && data.platforms.some((platform) =>
-      platform.requests?.some(({ status }) => status === 'pending'))) timer = window.setTimeout(poll, 6000);
+  /** 读取前后都保护正在编辑的表单，避免打断输入或收起展开的路径编辑器。 */
+  function editing() {
+    const active = root.getRootNode().activeElement;
+    return active?.matches('input:not([type=checkbox]), select, textarea:not([readonly])') && root.contains(active);
   }
 
-  /** 读取回填状态而不重开阶段，避免旧读取覆盖刚提交的操作或打断输入。 */
-  async function poll() {
-    timer = undefined;
-    if (!root.isConnected || busy) return;
+  /** 返回前台时查询所有平台待办，切换标签后仍可收到原平台的回填。 */
+  async function refreshPending() {
+    if (!root.isConnected || busy || editing() || !data.platforms.some((platform) =>
+      platform.requests?.some(({ status }) => status === 'pending'))) return;
     const before = data;
-    try {
-      const response = await callTool('read_app_workshop_stage', { projectPath, stageId: 'release', workItemPath: before.workItemPath });
-      if (!root.isConnected || busy || data !== before) return;
-      const updated = response?.platformRelease;
-      if (response?.stageId !== 'release' || !updated || updated.workItemPath !== before.workItemPath) return;
-      const active = root.getRootNode().activeElement;
-      if (active?.matches('input:not([type=checkbox]), select, textarea:not([readonly])') && root.contains(active)) return;
-      if (updated.platforms.some((platform, index) => platform.revision !== before.platforms[index]?.revision)) {
-        data = updated;
-        render();
-      }
-    } catch {
-      // 短暂的读取错误不会使已登记请求失败，下次轮询时重试。
-    } finally {
-      schedulePoll();
+    const response = await callTool('read_app_workshop_stage', { projectPath, stageId: 'release', workItemPath: before.workItemPath });
+    if (!root.isConnected || busy || data !== before || editing()) return;
+    const updated = response?.platformRelease;
+    if (response?.stageId !== 'release' || !updated || updated.workItemPath !== before.workItemPath) return;
+    if (updated.platforms.some((platform, index) => platform.revision !== before.platforms[index]?.revision)) {
+      data = updated;
+      render();
     }
   }
 
@@ -257,12 +248,8 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     }
   }
 
-  /** 根据回填数据更新卡片，并在有未完成请求时只读刷新当前阶段。 */
+  /** 根据回填数据更新卡片，保留已选的平台和模式。 */
   function render() {
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
-      timer = undefined;
-    }
     const platforms = data.platforms || [];
     const platform = platforms.find(({ id }) => id === selection.platformId) || platforms[0];
     root.replaceChildren();
@@ -407,8 +394,8 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     feedback.append(refresh);
     root.append(tabList('接入平台', platforms.map(({ id, label }) => [id, label]), platform.id,
       (id) => { selection.platformId = id; selection.note = ''; render(); }, 'platform-release-tab'), feedback, panel);
-    schedulePoll();
   }
 
   render();
+  return window.workshopCardActions.onResume(root, refreshPending);
 }

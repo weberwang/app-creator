@@ -22,35 +22,37 @@ test('订阅覆盖尚未创建的工作项目录、原子替换和整个目录�
   const data = await project(t);
   const directory = join(data.project.path, '.workflow-control', 'work-items');
   const work = join(directory, 'one.json');
-  const registry = createWorkshopRefresh();
-  const controller = new AbortController();
-  const watch = { ...data, stageStamp: readWorkshopStageStamp(data) };
-  registry.publish({ key: 'project', watch }, {}, () => 'original');
+  let stamp = readWorkshopStageStamp(data);
+  let notify;
+  const close = watchWorkshopStages(data, () => notify?.());
 
-  /** 同一次保存只发出一个新版本，收到后以实际磁盘状态为准。 */
-  async function change(revision, mutate) {
-    const waiting = registry.read({ editorId: 'original', revision }, controller.signal);
+  /** 侧栏独立订阅文件变动，收到事件后以实际磁盘状态为准。 */
+  async function change(mutate) {
+    const waiting = new Promise((resolve) => { notify = resolve; });
     await mutate();
-    assert.deepEqual(await waiting, { revision: revision + 1, stageStamp: readWorkshopStageStamp(data) });
+    await waiting;
+    const next = readWorkshopStageStamp(data);
+    assert.notEqual(next, stamp);
+    stamp = next;
   }
 
   try {
-    await change(0, async () => {
+    await change(async () => {
       await mkdir(directory, { recursive: true });
       await writeFile(work, '1');
     });
-    await change(1, async () => {
+    await change(async () => {
       await writeFile(work + '.tmp', '2');
       await rename(work + '.tmp', work);
     });
-    await change(2, async () => {
+    await change(async () => {
       await rename(directory, directory + '-old');
       await mkdir(directory);
       await writeFile(work, 'after');
     });
-    await change(3, () => rm(work));
+    await change(() => rm(work));
   } finally {
-    controller.abort();
+    close();
   }
 });
 
@@ -78,7 +80,7 @@ test('自定义路径监听忽略无关文件和临时文件，关闭后不再�
   assert.equal(count, 1);
 });
 
-test('只更新阶段审阅槽、轮换目录或实体历史索引也能唤醒原卡，重复展示保持安静', { timeout: 8000 }, async (t) => {
+test('原卡可查询阶段审阅槽、轮换目录或实体历史索引的变化，重复展示不触发更新', async (t) => {
   const data = await project(t);
   const repo = data.project.path;
   const workItemPath = '.workflow-control/work-items/scene.json';
@@ -87,19 +89,17 @@ test('只更新阶段审阅槽、轮换目录或实体历史索引也能唤醒�
     evidenceRoot: 'proof/scene-V2-r1', reviewStageRoots: { V2: 'proof/scene' } };
   await atomicWriteJson(repo, workItemPath, work);
   const registry = createWorkshopRefresh();
-  const controller = new AbortController();
-  t.after(() => controller.abort());
+  const { signal } = new AbortController();
   const dashboard = readAppWorkshop(repo);
   const watch = { ...data, stageStamp: dashboard.stageStamp };
   registry.publish({ key: 'project', watch }, {}, () => 'editor');
   let revision = 0;
 
-  /** 文件更新可以先于下一次订阅，返回的通知必须匹配只读总览和独立版本读取。 */
+  /** 变更后查询一次，返回的通知必须匹配只读总览和独立版本读取。 */
   async function changed(action) {
-    const waiting = registry.read({ editorId: 'editor', revision }, controller.signal);
     await action();
-    const result = await waiting;
-    assert.deepEqual(result, { revision: ++revision, stageStamp: readAppWorkshop(repo).stageStamp });
+    const result = await registry.read({ editorId: 'editor', revision }, signal);
+    assert.deepEqual(result, { revision: ++revision, changed: true, stageStamp: readAppWorkshop(repo).stageStamp });
     assert.equal(result.stageStamp, readWorkshopStageStamp(data));
   }
   const name = 'a'.repeat(64);
@@ -109,18 +109,14 @@ test('只更新阶段审阅槽、轮换目录或实体历史索引也能唤醒�
   await changed(() => atomicWriteJson(repo, current, { generation: 'second' }));
   await changed(() => atomicWriteJson(repo, `proof/scene/${slot}`, { generation: 'previous' }));
   await changed(() => rm(join(repo, work.evidenceRoot, 'stage5-card-reviews'), { recursive: true }));
-  await atomicWriteJson(repo, current, { generation: 'between-reads' });
-  await changed(async () => {});
+  await changed(() => atomicWriteJson(repo, current, { generation: 'between-reads' }));
   const input = { workItemPath, kind: 'entity-review', version: '1', snapshot: { title: '实体审阅' }, viewOnly: true };
   await changed(() => recordWorkshopHistory(repo, input));
-  const pending = registry.read({ editorId: 'editor', revision }, controller.signal);
   await recordWorkshopHistory(repo, input);
   await atomicWriteJson(repo, `${work.evidenceRoot}/stage5-card-reviews/${name}-decision.json`, {});
   await writeFile(join(repo, current + '.tmp'), 'partial');
-  await delay(130);
   assert.equal(readAppWorkshop(repo).stageStamp, watch.stageStamp);
-  controller.abort();
-  assert.equal((await pending).revision, revision);
+  assert.deepEqual(await registry.read({ editorId: 'editor', revision }, signal), { revision, changed: false });
 });
 
 test('项目活动表、基础工程保留的风格轮次和实体记录只更新所属工作项的订阅', { timeout: 8000 }, async (t) => {
@@ -158,40 +154,52 @@ test('项目活动表、基础工程保留的风格轮次和实体记录只更�
   assert.equal(readWorkshopStageStamp(selected), stamp);
 });
 
-test('空闲订阅仅返回同版心跳，不重发焦点或交接，替换、通知和取消都清除定时器', async (t) => {
+test('查询不注册定时器或取消监听，同卡并发只读取当时的状态，重开后旧卡失效', async (t) => {
   const data = await project(t);
   const registry = createWorkshopRefresh();
-  const watch = { ...data, stageStamp: readWorkshopStageStamp(data) };
-  registry.publish({ key: 'project', watch }, {}, () => 'original');
+  const turn = { key: 'project', watch: { ...data, stageStamp: readWorkshopStageStamp(data) } };
+  assert.equal(registry.current(turn), undefined);
+  registry.publish(turn, {}, () => 'original');
+  assert.deepEqual(registry.current(turn), { editorId: 'original', revision: 0 });
   const controller = new AbortController();
   const interval = t.mock.method(globalThis, 'setInterval');
-  const timers = new Map();
-  t.mock.method(globalThis, 'setTimeout', (fn, ms) => { timers.set(fn, ms); return fn; });
-  t.mock.method(globalThis, 'clearTimeout', (fn) => timers.delete(fn));
-  const turn = { key: 'project', watch };
-  registry.publish(turn, { silent: true }, null, { focusReviewId: 'review', continuationReceipt: { requestId: 'old' } });
-  /** 复用当前已消费的序号，模拟同一个卡片连续订阅。 */
+  const timer = t.mock.method(globalThis, 'setTimeout');
+  const listener = t.mock.method(controller.signal, 'addEventListener');
+  /** 两次即时查询之后才送审，已发出的查询不能被后续变化改写。 */
   const read = (revision) => registry.read({ editorId: 'original', revision }, controller.signal);
-  const idle = read(1);
-  assert.deepEqual([...timers.values()], [25000]);
-  timers.keys().next().value();
-  assert.deepEqual(await idle, { revision: 1, heartbeat: true });
-  assert.equal(timers.size, 0);
-  const replaced = read(1);
-  const active = read(1);
-  assert.equal((await replaced).heartbeat, undefined);
-  assert.equal(timers.size, 1);
+  const pending = [read(0), read(0)];
   registry.publish(turn, { silent: true }, null, { focusReviewId: 'next' });
-  assert.deepEqual(await active, { revision: 2, focusReviewId: 'next' });
-  assert.equal(timers.size, 0);
-  // 心跳回调与送审在同一轮执行时，优先交付真正的送审通知。
-  const racing = read(2);
-  timers.keys().next().value();
-  registry.publish(turn, { silent: true }, null, { focusReviewId: 'latest' });
-  assert.deepEqual(await racing, { revision: 3, focusReviewId: 'latest' });
-  const waiting = read(3);
-  controller.abort();
+  assert.deepEqual(await Promise.all(pending), [{ revision: 0, changed: false }, { revision: 0, changed: false }]);
+  assert.deepEqual(registry.current(turn), { editorId: 'original', revision: 1 });
+  assert.deepEqual(await read(0), { revision: 1, changed: true, focusReviewId: 'next' });
+  assert.deepEqual(await read(1), { revision: 1, changed: false });
   assert.equal(interval.mock.callCount(), 0);
-  assert.equal(timers.size, 0);
-  assert.equal((await waiting).heartbeat, undefined);
+  assert.equal(timer.mock.callCount(), 0);
+  assert.equal(listener.mock.callCount(), 0);
+  registry.publish(turn, { reopen: true }, () => 'new');
+  assert.deepEqual(registry.current(turn), { editorId: 'new', revision: 0 });
+  assert.deepEqual(await read(1), { revision: 1, changed: false, retired: true });
+  controller.abort();
+  await assert.rejects(read(1), { name: 'AbortError' });
+});
+
+test('同次查询优先交付送审焦点、交接回执和聊天决定，文件变化只补报一次', async (t) => {
+  const data = await project(t);
+  const registry = createWorkshopRefresh();
+  const turn = { key: 'project', watch: { ...data, stageStamp: readWorkshopStageStamp(data) } };
+  registry.publish(turn, {}, () => 'editor');
+  const { signal } = new AbortController();
+  /** 多个查询读取同一未消费版本时应得到相同通知。 */
+  const read = (revision) => registry.read({ editorId: 'editor', revision }, signal);
+  const update = { focusReviewId: 'review', continuationReceipt: { requestId: 'handoff' } };
+  registry.publish(turn, { silent: true }, null, update);
+  await atomicWriteJson(data.project.path, '.workflow-control/work-items/one.json', {});
+  assert.deepEqual(await read(0), { revision: 1, changed: true, ...update });
+  const notice = { revision: 2, changed: true, stageStamp: readWorkshopStageStamp(data) };
+  assert.deepEqual(await Promise.all([read(1), read(1)]), [notice, notice]);
+  assert.deepEqual(await read(2), { revision: 2, changed: false });
+  const reviewChange = { workItemPath: 'one.json', reviewVersion: 'v1' };
+  registry.notify(data, reviewChange);
+  assert.deepEqual(await read(2), { revision: 3, changed: true, reviewChange });
+  assert.deepEqual(await read(3), { revision: 3, changed: false });
 });

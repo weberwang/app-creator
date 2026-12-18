@@ -18,10 +18,21 @@
   let localHost = false;
   let parentDelivery = false;
   let sending = false;
-  let polling = false;
-  let timer;
+  let readingStatus = false;
+  let disconnected = false;
+  let active = false;
   let notice;
   let recovery;
+
+  /** 断线只暂停自动读取。恢复连接本身不应重发上一次操作。 */
+  function setDisconnected(value) {
+    disconnected = value;
+  }
+
+  /** 工具失败和宿主 RPC 失败都可能表明原通道已经关闭。 */
+  function checkTransport(error) {
+    if (/transport (?:is )?closed/iu.test(error?.message || error)) setDisconnected(true);
+  }
 
   /** 在各视图接收消息前还原 Codex 保存的单层工具响应，仍由原视图校验业务字段。 */
   function restoreHistoryResult(event) {
@@ -78,11 +89,12 @@
     try {
       await callTool(rawRequest, 'reconcile_workshop_continuation_delivery', receipt);
     } catch {
+      if (disconnected) return;
       // 只重试回执；若本次投递已过期，服务端拒绝旧凭据，绝不再发消息。
       try { await callTool(rawRequest, 'reconcile_workshop_continuation_delivery', receipt); }
       catch { return; }
     }
-    if (continuation?.requestId === target.requestId) await poll();
+    if (continuation?.requestId === target.requestId) await readStatus();
   }
 
   window.addEventListener?.('pagehide', () => {
@@ -93,11 +105,11 @@
   let editing = false;
   let inspecting = false;
 
-  /** 只接受父工坊的查看状态，仍允许选择和复制原文，以及在审阅的分页间切换。 */
+  /** 只接受父工坊的查看和重连通知，其他窗口不能解除保护。 */
   window.addEventListener?.('message', (event) => {
-    if (event.source !== window.parent || event.data?.jsonrpc !== '2.0'
-      || event.data.method !== 'ui/notifications/workshop-inspection') return;
-    inspecting = !event.data.params?.ended;
+    if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+    if (event.data.method === 'ui/notifications/workshop-reconnected') setDisconnected(false);
+    if (event.data.method === 'ui/notifications/workshop-inspection') inspecting = !event.data.params?.ended;
   });
   window.addEventListener?.('message', reconcileLateDelivery);
 
@@ -295,8 +307,8 @@
   /** 展示实际已知的交接阶段，等待与送达由服务器状态决定。 */
   function showStatus(status, detail) {
     const labels = { registered: '等待发送给 Codex。', delivering: '正在发送给 Codex…', queuing: '正在交给工坊编辑器…',
-      acknowledging: '正在确认审阅卡已打开…',
-      'delivery-unknown': '发送结果尚未确定，正在核对状态。', waiting: '宿主已接收，等待 Codex 处理。',
+      'ack-failed': '未能确认审阅卡已打开，请重新打开卡片。',
+      'delivery-unknown': '发送结果尚未确定，请查询状态。', waiting: '宿主已接收，等待 Codex 处理。',
       running: 'Codex 正在准备下一审阅…', 'review-ready': '下一审阅已登记，等待打开。',
       opened: '下一审阅已就绪。', blocked: '工作流遇到阻塞，请查看当前项目状态。', completed: '本轮工作已完成。' };
     const statusSlot = document.querySelector?.('[data-workshop-status]');
@@ -320,16 +332,16 @@
       recovery.hidden = !['blocked', 'delivery-unknown'].includes(status)
         && (status !== 'registered' || statusSlot?.getAttribute('data-workshop-status') === 'card');
       recovery.textContent = status === 'delivery-unknown' ? '查询状态' : '重试继续';
-      recovery.disabled = sending || polling;
+      recovery.disabled = sending || readingStatus;
     }
   }
 
   /** 明确失败或阻断由用户重试，同一请求结果未知时只查询状态。 */
   async function recover() {
     const current = continuation;
-    if (!identity(current) || !continuationRequest || sending || polling) return;
+    if (!identity(current) || !continuationRequest || sending || readingStatus) return;
     if (current.status === 'delivery-unknown') {
-      await poll();
+      await readStatus();
       return;
     }
     if (!['registered', 'blocked'].includes(current.status)) return;
@@ -352,62 +364,68 @@
     return { projectPath: value.projectPath, workItemPath: value.workItemPath, requestId: value.requestId };
   }
 
-  /** 保留服务端登记的最新请求并轮询真实状态。 */
+  /** 只记录服务端登记的最新请求，等待明确的查询或前台激活。 */
   function acceptContinuation(value, rawRequest) {
     if (!identity(value)) return;
     continuation = value;
     continuationRequest = rawRequest;
     showStatus(value.status, value.detail);
-    if (!timer && !['opened', 'blocked', 'completed'].includes(value.status)) {
-      timer = window.setInterval(() => { void poll(); }, 3000);
-    }
   }
 
   /** 服务端工具错误需要交给原卡片显示，保留附件和当前草稿。 */
   async function callTool(rawRequest, name, args) {
-    const result = await rawRequest('tools/call', { name, arguments: args });
-    if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。');
-    return result?.structuredContent;
+    try {
+      const result = await rawRequest('tools/call', { name, arguments: args });
+      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。');
+      return result?.structuredContent;
+    } catch (error) {
+      checkTransport(error);
+      throw error;
+    }
   }
 
-  /** 仅更新同一请求，旧卡或旧轮询不能覆盖较新的审阅状态。 */
-  async function poll() {
+  /** 只在再次返回前台时读取待办，可见性和焦点事件共享一次机会。 */
+  function resume(event) {
+    if (event.type === 'blur' || document.hidden) {
+      active = false;
+      return;
+    }
+    if (active || disconnected || sending || !continuation || ['opened', 'blocked', 'completed'].includes(continuation.status)) return;
+    active = true;
+    void readStatus();
+  }
+  window.addEventListener?.('focus', resume);
+  window.addEventListener?.('blur', resume);
+  document.addEventListener?.('visibilitychange', resume);
+
+  /** 仅更新同一请求，旧卡或旧响应不能覆盖较新的审阅状态。 */
+  async function readStatus() {
     const current = continuation;
-    if (polling || !identity(current) || !continuationRequest) return;
-    polling = true;
+    if (readingStatus || !identity(current) || !continuationRequest) return;
+    readingStatus = true;
     try {
       const next = await callTool(continuationRequest, 'read_workshop_continuation', identity(current));
       if (continuation !== current || next?.requestId !== current.requestId) return;
       continuation = { ...current, ...next };
       // 已登记状态可能早于本轮本机转发，在途期间继续显示正在发送。
       if (!(sending && continuation.status === 'registered')) showStatus(continuation.status, continuation.detail);
-      if (['opened', 'blocked', 'completed'].includes(continuation.status)) {
-        window.clearInterval(timer);
-        timer = undefined;
-      }
-    } catch { /* 保留最后一次可信状态，后续轮询继续核对。 */ }
+    } catch { /* 保留最后一次可信状态，等待用户再次查询。 */ }
     finally {
-      polling = false;
+      readingStatus = false;
       if (recovery) recovery.disabled = sending;
     }
   }
 
-  /** 同一回执共享本次请求，失败后允许卡片继续加载，后台仍用原身份重试。 */
+  /** 同一回执共享本次请求，失败后保留卡片，重新开卡才再次确认。 */
   function acknowledgeReceipt(receipt, rawRequest) {
     const { receiptId } = receipt;
     if (acknowledging.has(receiptId)) return acknowledging.get(receiptId);
     const attempt = callTool(rawRequest, 'ack_workshop_continuation_opened', receipt).then(() => {
-      acknowledging.delete(receiptId);
       acknowledged.add(receiptId);
-      if (notice?.textContent === '正在确认审阅卡已打开…') notice.textContent = '';
+      if (notice?.getAttribute('data-workshop-state') === 'ack-failed') showStatus('');
     }, () => {
-      showStatus('acknowledging');
-      // 重试前保留已结束的尝试，避免重复开卡再启动一条重试链。
-      window.setTimeout(() => {
-        acknowledging.delete(receiptId);
-        void acknowledgeReceipt(receipt, rawRequest);
-      }, 3000);
-    });
+      showStatus('ack-failed');
+    }).finally(() => acknowledging.delete(receiptId));
     acknowledging.set(receiptId, attempt);
     return attempt;
   }
@@ -507,7 +525,7 @@
       const sent = ['waiting', 'running', 'review-ready', 'opened', 'completed'].includes(delivery?.status);
       const error = hasAttachments ? '请求已发出，附件仍保留，请在下一次审阅时提交。'
         : sent ? undefined : delivery?.status === 'delivery-unknown'
-          ? '发送结果尚未确定，请等待状态核对。' : '当前请求正在处理，请等待。';
+          ? '发送结果尚未确定，请查询状态。' : '当前请求正在处理，请等待。';
       return { state: delivery, result: {}, error };
     }
     const { deliveryId } = delivery;
@@ -518,6 +536,7 @@
     // 先让其他窗口看到等待状态。继续保留原宿主调用，迟到的确定答复仍归本次发送所有。
     let uncertain = false;
     const delayed = window.setTimeout?.(() => {
+      if (disconnected) return;
       uncertain = true;
       void callTool(rawRequest, 'finish_workshop_continuation_delivery', { ...target, deliveryId, result: 'unknown' })
         .catch(() => { /* 本次原始调用结束后仍会持同一凭据结算。 */ });
@@ -528,24 +547,31 @@
         const expiry = window.setTimeout(() => forgetDelivery(id), 5 * 60 * 1000);
         lateDeliveries.set(id, { rawRequest, target, deliveryId, expiry });
       });
-      outcome = result?.isError ? 'failed' : 'sent';
-      if (result?.isError) error = result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。';
+      if (result?.isError) {
+        error = result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。';
+        checkTransport(error);
+        if (!disconnected) outcome = 'failed';
+      } else outcome = 'sent';
     } catch (cause) {
       // 连接超时不能证明宿主未收到，只有明确拒绝才允许重新发送。
+      checkTransport(cause);
       error = cause.message || '无法核实消息是否送达。';
     } finally {
       window.clearTimeout?.(delayed);
     }
     const receipt = { ...target, deliveryId, result: outcome };
+    // 传输中断后不能推断消息被拒绝。已有明确答复时仍须结算原始回执。
+    if (disconnected && outcome === 'unknown') return { state: { ...target, status: 'delivery-unknown' }, result, error };
     // 只有原窗口收到宿主的明确答复才能核实投递；宿主超时仍只能原样登记未知。
     const settle = (retry) => callTool(rawRequest, (uncertain || retry) && outcome !== 'unknown'
       ? 'reconcile_workshop_continuation_delivery' : 'finish_workshop_continuation_delivery', receipt);
     let state;
     try {
       state = await settle(false);
-    } catch {
+    } catch (cause) {
       // 结算允许携带原凭据幂等重试。绝不因结算失败而再次发送对话消息。
       try {
+        if (disconnected) throw cause;
         state = await settle(true);
       } catch {
         state = { ...target, status: 'delivery-unknown' };
@@ -558,7 +584,14 @@
   /** 所有卡片的工具调用和对话交接共用防重复与附件序列化。 */
   async function request(rawRequest, method, params) {
     if (method !== 'ui/message') {
-      const result = await rawRequest(method, params);
+      let result;
+      try {
+        result = await rawRequest(method, params);
+        if (result?.isError) checkTransport(result.content?.find((item) => item.type === 'text')?.text);
+      } catch (error) {
+        checkTransport(error);
+        throw error;
+      }
       if (method === 'ui/initialize') {
         localHost = result?.hostInfo?.name === 'App 制作工坊';
         parentDelivery = result?.hostCapabilities?.workshopDelivery === true;
@@ -628,16 +661,17 @@
       }
       return result;
     } catch (error) {
+      checkTransport(error);
       if (!target || localHost) showStatus('');
       throw error;
     } finally {
       sending = false;
-      if (recovery) recovery.disabled = polling;
+      if (recovery) recovery.disabled = readingStatus;
     }
   }
 
   window.workshopCardClient = {
-    request, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing,
+    request, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing, setDisconnected,
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
     hasAttachments: () => entries().length > 0,
     /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { hasDraftMarker } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { fileIdentityKey, WorkflowError } from './io.mjs';
 import { matchesVisualAcceptance, readAssetAcceptanceDecision, readVisualAcceptanceFile, readVisualAcceptanceJson } from './visual-acceptance-evidence.mjs';
 
@@ -75,6 +76,12 @@ function collectApprovedCases(report, targets) {
     if (cases.size !== node.cases.length || node.cases.some((item) => !item?.content_case_id || CASE_FIELDS.some((field) => item[field] === undefined)
       || item.actual_test_id !== target.planned_test_id || item.font_loaded !== true || item.fallback_detected !== false || item.actual_visible !== true)) {
       throw new WorkflowError(`文字节点 ${id} 的试装用例重复或实际读数不完整`);
+    }
+    // 逐语言检查真实显示值。来源键、测试编号和输入参数只用于核实读数。
+    for (const item of node.cases) {
+      if (hasDraftMarker(item.actual_content)) {
+        throw new WorkflowError(`文字节点 ${id} 的 ${item.actual_locale} 用例 ${item.content_case_id} 须使用正式方案文案`);
+      }
     }
     for (const item of target.content_cases ?? []) {
       const actual = cases.get(item.case_id);

@@ -3,7 +3,6 @@ function mountWorkshopImageGeneration({ container, data, callTool, projectPath, 
   let state = data;
   let disposed = false;
   let busy = false;
-  let polling = false;
   const handoffs = new Map();
   const delivered = new Set();
   const labels = { pending: '生成中', completed: '待审阅', failed: '生成失败', stale: '候选已过期' };
@@ -37,17 +36,12 @@ function mountWorkshopImageGeneration({ container, data, callTool, projectPath, 
   }
 
   /** 异步回填由原阶段范围查询，切走后响应不得更新已卸载界面。 */
-  async function poll() {
-    if (disposed || polling || busy || !state.targets.some((item) => item.request?.status === 'pending')) return;
-    polling = true;
-    try {
-      const response = await callTool('read_workshop_images', targetArgs());
-      if (!disposed) update(response?.imageGeneration);
-    } catch {
-      // 临时读取失败保留旧候选和待生成状态，下次轮询继续。
-    } finally {
-      polling = false;
-    }
+  async function refreshPending() {
+    if (disposed || busy || !state.targets.some((item) => item.request?.status === 'pending')) return;
+    const before = state;
+    const response = await callTool('read_workshop_images', targetArgs());
+    // 读取期间可能重新生成其他图片，旧响应不能覆盖新请求。
+    if (!disposed && !busy && state === before) update(response?.imageGeneration);
   }
 
   /** 创建图片请求后交给当前聊天；独立面板保留可复制的原始请求。 */
@@ -139,16 +133,13 @@ function mountWorkshopImageGeneration({ container, data, callTool, projectPath, 
     }
   }
 
-  /** 工作区面板卸载时停止轮询，不让旧请求继续读取其他项目。 */
+  /** 工作区面板卸载时停止监听，不让旧请求继续读取其他项目。 */
   function dispose() {
     disposed = true;
-    window.clearInterval(timer);
+    stop();
   }
 
   render();
-  const timer = window.setInterval(() => {
-    if (container.isConnected === false) dispose();
-    else void poll();
-  }, 3000);
+  const stop = window.workshopCardActions.onResume(container, refreshPending);
   return dispose;
 }

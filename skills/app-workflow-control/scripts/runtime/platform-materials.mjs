@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { basename, extname } from 'node:path';
+import { hasDraftMarker } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { releaseFile, releaseFileCurrent } from './platform-release-files.mjs';
 
@@ -122,7 +123,9 @@ export async function collectPlatformMaterials(repo, spec, item, draft) {
   for (const definition of contract.fields) {
     const { id, label, required } = definition;
     const value = (text.get(id)?.value ?? item.materials[id]?.value ?? '').trim();
-    if (validCopy(definition, value)) fields.push({ id, label, value });
+    // 公开填写稿只收录正式文案，网址按原有地址规则核对，避免把路径当作产品文字。
+    if (!definition.url && hasDraftMarker(value)) missing.push({ label, reason: '请按正式方案补充文案' });
+    else if (validCopy(definition, value)) fields.push({ id, label, value });
     else if (required || value) missing.push({ label, reason: value ? '内容不符合此字段的格式或长度要求' : '待补充已核实的填写内容' });
   }
   const uploads = [];

@@ -11,7 +11,7 @@ const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
 /** 只驱动正式视图的工具调用和事件，不使用真实计时器或启动面板服务。 */
-function mount(initial = {}) {
+function mount(initial = {}, host = {}) {
   const timers = new Map();
   const nodes = new Map();
   const reads = [], refreshes = [], receipts = [], opens = [];
@@ -34,8 +34,8 @@ function mount(initial = {}) {
   const get = (id) => nodes.get(id) ?? nodes.set(id, element()).get(id);
   const document = { ...element(), getElementById: get, createElement: element };
   const window = { ...element(), crypto: webcrypto, workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
-    setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
-  const context = createContext({ window, document, mountPlatformRelease() {} });
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); }, setInterval, clearInterval };
+  const context = createContext({ window, document, setTimeout, clearTimeout, setInterval, clearInterval, mountPlatformRelease() {} });
   runInContext(shell, context);
   runInContext(inline, context);
   for (const asset of [overview, workshop]) {
@@ -53,6 +53,7 @@ function mount(initial = {}) {
     if (name === 'read_workshop_refresh') return new Promise((resolve, reject) => reads.push({ ...args, resolve, reject }));
     if (name === 'read_app_workshop') {
       refreshes.push(args.workItemPath);
+      if (bridge.failure) throw bridge.failure;
       // 模拟工具每次传回独立快照，后续磁盘变化不能提前改写页面已读的版本。
       return structuredClone(latest);
     }
@@ -70,10 +71,10 @@ function mount(initial = {}) {
     const frame = get('workshop-preview').next.children.at(-1);
     return window.emit('message', { source: frame.contentWindow, data: { jsonrpc: '2.0', id: 1, method, params } });
   }
-  context.mountProjectWorkshop({ callTool, rawRequest: (...args) => bridge.request(...args), projectPath: 'D:/project', snapshot });
+  const updates = context.mountProjectWorkshop({ callTool, rawRequest: (...args) => bridge.request(...args), projectPath: 'D:/project', snapshot, ...host });
   /** 让已返回的读取及后续渲染全部完成。 */
   const settle = () => new Promise((resolve) => setImmediate(resolve));
-  return { window, document, get, view, reads, refreshes, receipts, opens, timers, settle, stageReads, latest, bridge, send };
+  return { window, document, get, view, updates, reads, refreshes, receipts, opens, timers, settle, stageReads, latest, bridge, send };
 }
 
 /** 在原卡视图中登记下一张可打开的审阅，模拟服务端发来明确定位。 */
@@ -81,7 +82,8 @@ function announceReview(ui, id, revision) {
   const stageId = 'commercial-initiation';
   ui.latest.stages = [{ id: stageId, label: '立项' }];
   ui.latest.reviewEntries = [{ id, title: '构想', stageId, kind: 'concept', decision: 'PENDING', openable: true }];
-  ui.reads.at(-1).resolve({ revision, focusReviewId: id });
+  ui.updates.notice({ refreshEditorId: 'editor', refreshRevision: revision });
+  ui.reads.at(-1).resolve({ revision, changed: true, focusReviewId: id });
 }
 
 test('新送审直接接替未操作的旧卡，有输入时保留原窗口和最新送审位置', async () => {
@@ -161,10 +163,13 @@ test('决定落盘和新送审早于发送完成，发送失败保留子卡，�
 
 test('实体交接成功后收到独立审阅记录变化，原工坊无需手动返回即可刷新', async () => {
   const ui = mount({ stageStamp: 'before' });
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
   ui.view.open({ html: '实体', snapshot: { editorSession: 'child' } }, 'entity');
   await ui.send('ui/notifications/initialized');
   ui.bridge.request = async () => ({});
   await ui.send('ui/message', { role: 'user' });
+  assert.equal(ui.reads.length, 2);
   ui.latest.stageStamp = 'after';
   ui.reads.at(-1).resolve({ revision: 1, stageStamp: 'after' });
   await ui.settle();
@@ -182,7 +187,7 @@ test('重启通知自动回到原待审项，没有用户点击，也不触发�
   assert.deepEqual(JSON.parse(JSON.stringify(ui.opens)), [{ projectPath: 'D:/project', editorId: 'editor', workItemPath: 'work.json', reviewId: 'pending' }]);
   assert.equal(ui.refreshes.length, 0);
   assert.equal(ui.timers.size, 0);
-  assert.equal(ui.reads[1].revision, 1);
+  assert.equal(ui.reads.length, 1);
 });
 
 test('刷新和断线恢复不以旧快照的失效焦点重开审阅', async () => {
@@ -197,35 +202,39 @@ test('刷新和断线恢复不以旧快照的失效焦点重开审阅', async ()
   assert.equal(ui.stageReads.length, 0);
 });
 
-test('原卡仅在收到更新版本时刷新一次，重开后旧卡停止监听', async () => {
+test('首次读取后空闲半小时和两小时均无请求，激活与连续刷新合并，旧卡退役后停止', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const ui = mount();
   assert.equal(ui.reads[0].editorId, 'editor');
   assert.equal(ui.reads[0].revision, 0);
-  for (const revision of [0, 1, 1, 0]) {
-    const count = ui.reads.length;
-    const previous = ui.reads.at(-1).revision;
-    ui.reads.at(-1).resolve({ revision, workItemPath: 'work.json' });
-    await ui.settle();
-    if (revision <= previous) {
-      assert.equal(ui.reads.length, count);
-      ui.window.emit('focus');
-    }
-    assert.equal(ui.reads.length, count + 1);
-    await ui.settle();
-    assert.equal(ui.timers.size, 0);
-  }
-  assert.deepEqual(ui.refreshes, ['work.json']);
-  assert.equal(ui.reads.at(-1).revision, 1);
-  ui.reads.at(-1).resolve({ revision: 2, retired: true });
+  ui.reads[0].resolve({ revision: 0, changed: false });
   await ui.settle();
-  assert.equal(ui.timers.size, 0);
+  for (const minutes of [30, 90]) {
+    t.mock.timers.tick(minutes * 60000);
+    await ui.settle();
+    assert.equal(ui.timers.size + ui.refreshes.length + ui.stageReads.length, 0);
+    assert.equal(ui.reads.length, 1);
+  }
+  ui.window.emit('focus');
+  ui.document.emit('visibilitychange');
+  for (let i = 0; i < 10; i++) ui.get('workshop-refresh').emit('click');
+  assert.equal(ui.reads.length, 2);
+  ui.reads[1].resolve({ revision: 0, changed: false });
+  await ui.settle();
   assert.equal(ui.refreshes.length, 1);
+  ui.window.emit('focus');
+  ui.reads[2].resolve({ revision: 1, retired: true });
+  await ui.settle();
+  ui.window.emit('focus');
+  ui.document.emit('visibilitychange');
+  assert.equal(ui.reads.length, 3);
 });
 
 test('编辑中保留原窗口，返回时合并多次送审和原有返回刷新', async () => {
   const ui = mount();
   ui.view.open({ html: '<html>草稿</html>', snapshot: { editorSession: 'child' } }, 'draft');
   for (const revision of [1, 2]) {
+    ui.window.emit('focus');
     ui.reads.at(-1).resolve({ revision, workItemPath: 'work-' + revision });
     await ui.settle();
     assert.equal(ui.timers.size, 0);
@@ -238,101 +247,99 @@ test('编辑中保留原窗口，返回时合并多次送审和原有返回刷�
   assert.equal(ui.timers.size, 0);
 });
 
-test('同版心跳只续订，不重开审阅、刷新阶段或重复传递回执', async () => {
+test('只处理发给本卡的新版本，读取期间多次送审只追加一次核对', async () => {
   const ui = mount();
-  for (let i = 0; i < 3; i++) {
-    ui.reads.at(-1).resolve({ revision: 0, heartbeat: true, focusReviewId: 'old', continuationReceipt: { requestId: 'old' } });
-    await ui.settle();
-    assert.equal(ui.reads.length, i + 2);
-    assert.equal(ui.reads.at(-1).revision, 0);
-  }
-  assert.equal(ui.refreshes.length + ui.opens.length + ui.receipts.length + ui.stageReads.length, 0);
-  assert.equal(ui.timers.size, 0);
-  ui.reads.at(-1).resolve({ revision: 0, retired: true });
+  ui.reads[0].resolve({ revision: 0, changed: false });
   await ui.settle();
-  ui.window.emit('focus');
-  assert.equal(ui.reads.length, 4);
-});
-
-test('插件断开时持续退避至 30 秒，心跳恢复后清除提示并重置退避，不覆盖业务消息', async () => {
-  const ui = mount();
-  const status = ui.get('workshop-connection');
-  ui.get('workshop-notice').textContent = '请核对提交结果';
-  for (const delay of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
-    ui.reads.at(-1).reject(new Error('工坊插件连接断开'));
-    await ui.settle();
-    assert.deepEqual([...ui.timers.values()], [delay]);
-    assert.match(status.textContent, /自动重试/);
-    ui.timers.keys().next().value();
-    assert.equal(ui.reads.at(-1).revision, 0);
-  }
-  ui.reads.at(-1).resolve({ revision: 0, heartbeat: true });
-  await ui.settle();
-  assert.equal(status.hidden, true);
-  assert.equal(ui.get('workshop-notice').textContent, '请核对提交结果');
-  assert.equal(ui.refreshes.length, 0);
-  ui.reads.at(-1).reject(new Error('Transport closed'));
-  await ui.settle();
-  assert.deepEqual([...ui.timers.values()], [1000]);
-  ui.timers.keys().next().value();
-  ui.reads.at(-1).resolve({ revision: 1, stageStamp: 'changed' });
-  await ui.settle();
-  assert.equal(ui.refreshes.length, 1);
-  assert.equal(ui.timers.size, 0);
-});
-
-test('未知错误保留三次重试机会，隐藏期间取消退避，重新可见时只恢复一条订阅', async () => {
-  const ui = mount();
-  for (const delay of [1000, 2000, 4000]) {
-    ui.reads.at(-1).reject(new Error('项目无法读取'));
-    await ui.settle();
-    assert.deepEqual([...ui.timers.values()], [delay]);
-    ui.timers.keys().next().value();
-  }
-  ui.reads.at(-1).reject(new Error('项目无法读取'));
-  await ui.settle();
-  assert.equal(ui.timers.size, 0);
-  ui.window.emit('online');
-  ui.reads.at(-1).reject(new Error('连接中断'));
-  await ui.settle();
-  assert.equal(ui.timers.size, 1);
-  ui.document.hidden = true;
-  ui.document.emit('visibilitychange');
-  assert.equal(ui.timers.size, 0);
-  ui.document.hidden = false;
-  ui.document.emit('visibilitychange');
-  ui.window.emit('online');
-  ui.window.emit('focus');
-  assert.equal(ui.reads.length, 6);
-});
-
-test('隐藏时等待，恢复可见后避开输入，恢复联网后重新订阅，销毁后忽略迟到事件', async () => {
-  const ui = mount();
-  ui.reads[0].reject(new Error('连接中断'));
-  await ui.settle();
-  assert.equal(ui.timers.size, 1);
+  ui.updates.notice({ refreshEditorId: 'other', refreshRevision: 1 });
+  ui.updates.notice({ refreshEditorId: 'editor', refreshRevision: 0 });
   assert.equal(ui.reads.length, 1);
-  ui.window.emit('online');
-  ui.window.emit('focus');
-  assert.equal(ui.timers.size, 0);
+  for (const refreshRevision of [1, 2, 3]) ui.updates.notice({ refreshEditorId: 'editor', refreshRevision });
   assert.equal(ui.reads.length, 2);
+  ui.reads[1].resolve({ revision: 1, changed: true, workItemPath: 'first' });
+  await ui.settle();
+  assert.equal(ui.reads[2].revision, 1);
+  ui.reads[2].resolve({ revision: 3, changed: true, workItemPath: 'latest' });
+  await ui.settle();
+  ui.updates.notice({ refreshEditorId: 'editor', refreshRevision: 3 });
+  assert.equal(ui.reads.length, 3);
+  assert.deepEqual(ui.refreshes, ['first', 'latest']);
+});
+
+test('提交断线后保留原草稿，只在点击重连时尝试一次，不重放提交', async () => {
+  const ui = mount();
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
+  ui.view.open({ html: '意见', snapshot: { editorSession: 'child' } }, 'draft');
+  await ui.send('ui/notifications/initialized');
+  await ui.send('ui/notifications/workshop-editing');
+  const frame = ui.get('workshop-preview').next.children.at(-1);
+  const calls = [];
+  ui.bridge.request = async (_, params) => { calls.push(params.arguments.name); throw new Error('Transport closed'); };
+  await ui.send('tools/call', { name: 'submit_stage5_review' });
+  const button = ui.get('workshop-reconnect');
+  assert.equal(button.hidden, false);
+  assert.match(ui.get('workshop-connection').textContent, /已中断/);
+  ui.window.emit('focus');
+  ui.document.emit('visibilitychange');
+  ui.get('workshop-refresh').emit('click');
+  ui.updates.notice({ refreshEditorId: 'editor', refreshRevision: 1 });
+  assert.equal(ui.reads.length, 1);
+  button.emit('click');
+  button.emit('click');
+  assert.equal(ui.reads.length, 2);
+  ui.reads[1].reject(new Error('Transport closed'));
+  await ui.settle();
+  assert.match(ui.get('workshop-connection').textContent, /重建插件连接/);
+  button.emit('click');
+  ui.reads[2].resolve({ revision: 0, changed: false });
+  await ui.settle();
+  assert.equal(button.hidden, true);
+  assert.equal(ui.reads.length, 3);
+  assert.equal(ui.view.active, true);
+  assert.equal(ui.get('workshop-preview').next.children.at(-1), frame);
+  assert.deepEqual(calls, ['submit_stage5_review']);
+  assert.equal(ui.timers.size + ui.refreshes.length + ui.opens.length, 0);
+});
+
+test('读取新送审详情时断线，恢复后使用原定位且只打开一次', async () => {
+  const ui = mount();
+  ui.bridge.failure = new Error('Transport closed');
+  announceReview(ui, 'pending', 1);
+  await ui.settle();
+  assert.equal(ui.get('workshop-reconnect').hidden, false);
+  assert.equal(ui.opens.length, 0);
+  ui.bridge.failure = undefined;
+  ui.get('workshop-reconnect').emit('click');
+  ui.reads[1].resolve({ revision: 1, changed: true, reconnected: true });
+  await ui.settle();
+  assert.deepEqual(ui.opens.map(entry => entry.reviewId), ['pending']);
+  assert.equal(ui.reads.length, 2);
+});
+
+test('隐藏不发请求，恢复可见后避开输入，销毁后忽略迟到结果', async () => {
+  const ui = mount();
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
   ui.document.hidden = true;
   ui.document.emit('visibilitychange');
-  ui.reads[1].resolve({ revision: 1 });
-  await ui.settle();
-  assert.equal(ui.timers.size, 0);
-  assert.equal(ui.refreshes.length, 0);
+  ui.window.emit('focus');
+  assert.equal(ui.reads.length, 1);
   ui.get('app-workshop').querySelector = () => ({});
   ui.document.hidden = false;
   ui.document.emit('visibilitychange');
+  ui.window.emit('focus');
+  assert.equal(ui.reads.length, 2);
+  ui.reads[1].resolve({ revision: 1, changed: true });
+  await ui.settle();
   assert.equal(ui.refreshes.length, 0);
   ui.get('app-workshop').querySelector = () => null;
-  assert.equal(ui.timers.size, 0);
   ui.get('app-workshop').emit('focusout');
   await ui.settle();
   assert.equal(ui.refreshes.length, 1);
+  ui.window.emit('focus');
   ui.window.emit('pagehide');
-  ui.reads[2].resolve({ revision: 2 });
+  ui.reads[2].resolve({ revision: 2, changed: true });
   await ui.settle();
   assert.equal(ui.refreshes.length, 1);
   assert.equal(ui.timers.size, 0);
@@ -341,12 +348,14 @@ test('隐藏时等待，恢复可见后避开输入，恢复联网后重新订�
 test('原卡刷新须精确命中已经渲染的平台结果才发送回执，再次刷新不重发', async () => {
   const ui = mount();
   for (const platformRequestId of ['other', 'done']) {
+    ui.window.emit('focus');
     const editorSelection = { stageId: 'release', platformId: 'app', platformRequestId };
     ui.reads.at(-1).resolve({ revision: ui.reads.length, editorSelection, continuationReceipt: { platformRequestId } });
     await ui.settle();
     assert.equal(ui.timers.size, 0);
   }
   ui.get('workshop-refresh').emit('click');
+  ui.reads.at(-1).resolve({ revision: 2, changed: false });
   await ui.settle();
   assert.equal(ui.receipts.length, 1);
   assert.equal(ui.receipts[0].platformRequestId, 'done');
@@ -368,6 +377,7 @@ test('阶段变化跟随正在查看的当前阶段，不重开审阅，手动�
   ui.latest.current = { ...current, stageId: stages[2].id };
   ui.latest.stageStamp = 'third';
   assert.equal(ui.timers.size, 0);
+  ui.window.emit('focus');
   ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
   await ui.settle();
   assert.equal(ui.stageReads.at(-1), stages[0].id);
@@ -389,6 +399,7 @@ test('原工坊绑定已完成的基础工程时跟随新模块，手动回看�
   ui.get('workshop-stages').children[0].children[0].emit('click');
   await ui.settle();
   ui.latest.stageStamp = 'updated';
+  ui.window.emit('focus');
   ui.reads[1].resolve({ revision: 2, stageStamp: 'updated' });
   await ui.settle();
   assert.equal(ui.stageReads.at(-1), stages[0].id);
@@ -406,6 +417,7 @@ test('手动读取已覆盖的阶段通知不会重复刷新，审阅中连续�
   ui.view.open({ html: '<html>保留意见</html>', snapshot: { editorSession: 'child' } }, 'draft');
   for (const revision of [2, 3]) {
     assert.equal(ui.timers.size, 0);
+    ui.window.emit('focus');
     ui.reads.at(-1).resolve({ revision, stageStamp: String(revision) });
     await ui.settle();
   }
@@ -431,6 +443,7 @@ test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转',
   await ui.settle();
   assert.equal(ui.timers.size, 0);
   ui.latest.workItems = [{ ...current, visualStage: 'V2' }];
+  ui.window.emit('focus');
   ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
   await ui.settle();
   assert.deepEqual(ui.stageReads, ['V1', 'V2', 'V1', 'V1']);
@@ -452,10 +465,10 @@ test('重置表单打开时不覆盖输入，取消后无需定时检查即可�
 });
 
 /** 运行项目外层入口，手动交错初始化和工具结果，避免真实宿主的消息时序影响测试。 */
-async function projectPanel() {
+async function projectPanel(mountView) {
   const template = await readFile(new URL('entity-review-panel.html', assets), 'utf8');
   const script = template.match(/<script>([\s\S]*?)<\/script>/u)[1].replace('/* PROJECT_WORKSHOP_VIEW */ false', 'true');
-  const requests = [], mounts = [], receipts = [];
+  const requests = [], mounts = [], receipts = [], notices = [];
   const parent = { postMessage(message) { requests.push(message); } };
   const connection = { hidden: false };
   let receive;
@@ -469,11 +482,14 @@ async function projectPanel() {
   };
   const document = { getElementById(id) { return id === 'connection-status' ? connection : { addEventListener() {} }; } };
   runInContext(script, createContext({ window, document, createWorkshopEntityReview() {},
-    mountProjectWorkshop({ snapshot }) { mounts.push(snapshot); } }));
+    mountProjectWorkshop(args) {
+      mounts.push(args.snapshot);
+      return mountView?.(args) ?? { notice: value => notices.push(value) };
+    } }));
   /** 只从受信父窗口投递标准协议消息。 */
   function deliver(data) { receive({ source: parent, data: { jsonrpc: '2.0', ...data } }); }
   return {
-    connection, mounts, receipts, requests,
+    connection, mounts, receipts, requests, notices, deliver,
     /** 模拟宿主异步完成初始化。 */
     async ready() {
       deliver({ id: requests[0].id, result: {} });
@@ -485,6 +501,34 @@ async function projectPanel() {
     },
   };
 }
+
+test('父窗口报告断线后拦截子卡请求，重连只发一次只读查询，原卡继续接收送审', async () => {
+  let ui, raw;
+  const panel = await projectPanel(host => {
+    raw = host.rawRequest;
+    ui = mount(host.snapshot, host);
+    return ui.updates;
+  });
+  await panel.ready();
+  panel.result({ project: { path: 'D:/项目' }, stages: [], workItems: [], editorSession: 'original', refreshRevision: 0 });
+  const first = panel.requests.at(-1);
+  panel.deliver({ id: first.id, error: { code: -32000, message: 'Transport closed' } });
+  await ui.settle();
+  await assert.rejects(raw('tools/call', { name: 'call_workshop_inline_review' }), /重新连接/);
+  ui.window.emit('focus');
+  assert.equal(panel.requests.at(-1), first);
+  ui.get('workshop-reconnect').emit('click');
+  const probe = panel.requests.at(-1);
+  assert.equal(probe.params.name, 'read_workshop_refresh');
+  assert.equal(probe.id, first.id + 1);
+  panel.deliver({ id: probe.id, result: { structuredContent: { revision: 0, changed: false } } });
+  await ui.settle();
+  assert.equal(panel.requests.at(-1), probe);
+  assert.equal(ui.get('workshop-reconnect').hidden, true);
+  panel.result({ reused: true, refreshEditorId: 'original', refreshRevision: 1 });
+  assert.equal(panel.requests.at(-1).id, probe.id + 1);
+  assert.equal(panel.requests.at(-1).params.name, 'read_workshop_refresh');
+});
 
 test('复用回执先于初始化答复到达时保留原卡提示，后续完整快照只挂载一次', async () => {
   const panel = await projectPanel();
@@ -507,6 +551,7 @@ test('复用回执先于初始化答复到达时保留原卡提示，后续完�
   assert.equal(panel.connection.hidden, true);
   assert.deepEqual(panel.mounts, [snapshot]);
   assert.deepEqual(panel.receipts, [snapshot]);
+  assert.deepEqual(panel.notices, [receipt]);
 });
 
 test('无效快照和非布尔复用标记仍报错，后续完整项目可正常打开', async () => {

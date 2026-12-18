@@ -13,7 +13,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 数据生成的 UI 或 HUD 条目共用[数据容器与模板](../app-workflow-control/references/ui-data-input.md)。交互按[平台首选操作、命中与输入职责](../app-domain-toolkit/references/ui-interaction.md)设计，移动端优先用触摸和手势。具体 API 使用当前栈的原生章节。
 
-涉及用户可见文案时，先读取[通用文案原则](../app-domain-toolkit/references/ui-copy-principles.md)，再按当前技术栈完成规格、设计与实现。
+按[通用文案原则](../app-domain-toolkit/references/ui-copy-principles.md)从首稿起使用正式文案，界面不写研发说明。
 
 开始设计前执行[内容与装饰筛选](../app-asset-workflow/references/interface-intent.md#在设计与输出前筛选内容)，并在输出草图、页面或组件前复核。单独实现原生组件和局部布局也适用。
 

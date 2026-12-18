@@ -35,7 +35,7 @@ async function workshop(t, fixture) {
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let sequence = 0;
   /** 一次写入同批调用，按请求编号关联乱序响应，避免把并发开卡测试变成串行测试。 */
-  async function batch(method, params, onFirstResult) {
+  async function batch(method, params) {
     const ids = new Set();
     for (const input of params) {
       ids.add(++sequence);
@@ -49,7 +49,6 @@ async function workshop(t, fixture) {
       assert.ok(ids.delete(packet.id));
       assert.ifError(packet.error);
       results.push(packet.result);
-      if (results.length === 1) await onFirstResult?.(packet.result);
     }
     return results;
   }
@@ -93,8 +92,13 @@ test('失败不占首次展示，重复查看和换稿复用同一工坊，原�
   reused(await call(SHOW, target, meta));
   assert.equal((await refreshState(0)).revision, 1);
   const conceptText = '第二稿，用萤火点亮整条山路。';
-  reused(await call('refresh_app_workshop', { ...args, conceptText }, meta));
+  const receipt = await call('refresh_app_workshop', { ...args, conceptText }, meta);
+  reused(receipt);
+  assert.equal(receipt.structuredContent.refreshEditorId, first.editorSession);
+  assert.equal(receipt.structuredContent.refreshRevision, 2);
+  assert.match(receipt.structuredContent.chatNotice, /新审阅.*刷新/);
   const updated = await refreshState(1);
+  assert.equal(updated.changed, true);
   assert.equal(updated.revision, 2);
   const dashboard = await call('read_app_workshop', target, meta);
   const [entry] = dashboard.structuredContent.reviewEntries;
@@ -105,15 +109,15 @@ test('失败不占首次展示，重复查看和换稿复用同一工坊，原�
     editorId: first.editorSession, workItemPath: target.workItemPath, reviewId: entry.id,
   }, meta);
   assert.equal(current.structuredContent?.snapshot.conceptText, conceptText, current.content[0].text);
-  // 模拟已挂载卡片的订阅，通知必须随静默刷新返回，不能重新签发外层会话。
-  const results = await batch('tools/call', [
-    { name: 'read_workshop_refresh', arguments: { editorId: first.editorSession, revision: 2 }, _meta: meta },
-    { name: 'refresh_app_workshop', arguments: target, _meta: meta },
-  ]);
-  reused(results.find((item) => item.structuredContent?.reused));
-  assert.ok(results.some((item) => item.structuredContent?.revision === 3));
+  // 同卡并发查询各自立即返回；之后的静默刷新由下一次查询读取。
+  const request = { name: 'read_workshop_refresh', arguments: { editorId: first.editorSession, revision: 2 }, _meta: meta };
+  for (const result of await batch('tools/call', [request, request])) {
+    assert.deepEqual(result.structuredContent, { revision: 2, changed: false });
+  }
+  reused(await call('refresh_app_workshop', target, meta));
+  assert.deepEqual(await refreshState(2), { revision: 3, changed: true, workItemPath: target.workItemPath });
   opened(await call(SHOW, { ...target, reopen: true }, meta));
-  assert.equal((await refreshState(3)).retired, true);
+  assert.deepEqual(await refreshState(3), { revision: 3, changed: false, retired: true });
   reused(await call(SHOW, target, meta));
   opened(await call(SHOW, target, { ...meta, 'codex/turn-id': 'turn-2' }));
   opened(await call(SHOW, target, { ...meta, 'codex/thread-id': 'thread-b' }));
@@ -131,10 +135,10 @@ test('没有宿主轮次时并发请求同一项目也只开一次，其他项�
   reused(await call(SHOW, target));
 });
 
-test('阶段推进和回退自动通知原卡，首轮前的变更不遗漏，已消费的变更不重复刷新', async (t) => {
+test('原卡查询可发现阶段推进和回退，首轮前的变更不遗漏，已消费的变更不重复刷新', async (t) => {
   const fixture = await createFixture({ type: 'PROJECT', id: 'stage-refresh' });
   const { repo, workPath } = fixture;
-  const { target, call, batch } = await workshop(t, fixture);
+  const { target, call } = await workshop(t, fixture);
   // Windows 不能删除进程的当前工作目录，先执行夹具的关闭钩子再清理项目。
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
@@ -145,6 +149,7 @@ test('阶段推进和回退自动通知原卡，首轮前的变更不遗漏，�
   async function verifyNotice(response, previous, stageId) {
     assert.ok(!response.isError, response.content[0].text);
     const update = response.structuredContent;
+    assert.equal(update.changed, true);
     assert.equal(update.revision, previous.revision + 1);
     assert.equal(typeof update.stageStamp, 'string');
     assert.notEqual(update.stageStamp, previous.stageStamp);
@@ -158,21 +163,16 @@ test('阶段推进和回退自动通知原卡，首轮前的变更不遗漏，�
     return update;
   }
 
-  // 模拟外部控制器在卡片挂载至首次订阅之间已经推进阶段。
+  // 模拟外部控制器在卡片挂载至首次查询之间已经推进阶段。
   const advanced = { ...work, stageId: 'requirements-scope', revision: work.revision + 1 };
   await atomicWriteJson(repo, workPath, advanced);
   const first = await verifyNotice(await call('read_workshop_refresh', poll),
     { revision: poll.revision, stageStamp: shown.stageStamp }, advanced.stageId);
 
-  const [, next] = await batch('tools/call', [
-    { name: 'read_workshop_refresh', arguments: { ...poll, revision: first.revision } },
-    { name: 'read_app_workshop', arguments: target },
-  ], async (current) => {
-    // 总览先返回意味着首轮已消费且订阅在等待，此后再从外部回退，无需猜测监听启动耗时。
-    assert.equal(current.structuredContent?.current?.stageId, advanced.stageId, current.content[0].text);
-    await atomicWriteJson(repo, workPath, { ...work, revision: advanced.revision + 1 });
-  });
-  await verifyNotice(next, first, work.stageId);
+  const query = { ...poll, revision: first.revision };
+  assert.deepEqual((await call('read_workshop_refresh', query)).structuredContent, { revision: first.revision, changed: false });
+  await atomicWriteJson(repo, workPath, { ...work, revision: advanced.revision + 1 });
+  await verifyNotice(await call('read_workshop_refresh', query), first, work.stageId);
 });
 
 test('原工坊在工作项未推进时也能收到子卡落盘的审阅决定，无需额外调用刷新工具', { timeout: 15000 }, async (t) => {
@@ -186,8 +186,9 @@ test('原工坊在工作项未推进时也能收到子卡落盘的审阅决定�
     arguments: { token, decision: 'APPROVED' } });
   assert.equal(submitted.structuredContent?.decision, 'APPROVED', submitted.content[0].text);
   assert.deepEqual(await readWork(target.projectPath, target.workItemPath), before);
-  // 模拟决定已经写入、下一轮长等待尚未挂上，必须按磁盘版本补发一次通知。
+  // 决定已写入时，直接按磁盘版本报告变化。
   const update = await call('read_workshop_refresh', { ...target, editorId, revision: shown.refreshRevision });
+  assert.equal(update.structuredContent.changed, true);
   assert.equal(update.structuredContent.revision, shown.refreshRevision + 1);
   assert.notEqual(update.structuredContent.stageStamp, shown.stageStamp);
   const refreshed = await call('read_app_workshop', target);
@@ -339,7 +340,7 @@ test('数值工作台直接从本地制作源恢复，无需缓存原会话', as
   await assert.rejects(access(join(fixture.repo, 'dashboards')), { code: 'ENOENT' });
   const next = await workshop(t, fixture);
   const poll = await next.call('read_workshop_refresh', { ...first.target, editorId: shown.editorSession, revision: 0 }, meta);
-  assert.equal(poll.structuredContent.reconnected, true);
+  assert.deepEqual(poll.structuredContent, { revision: 1, changed: true, reconnected: true });
   const result = await next.call('open_workshop_inline_review', args, meta);
   assert.ok(!result.isError, result.content[0].text);
   const after = result.structuredContent.snapshot;
@@ -382,7 +383,9 @@ test('无凭据重连可更换对话和连接编号，按项目区分同名工�
   assert.equal(result.structuredContent.snapshot.decision, 'PENDING');
   assert.equal((await next.call('open_workshop_inline_review', request, { threadId: 'other' })).structuredContent.snapshot.decision, 'PENDING');
   const resumed = (await next.call('read_workshop_refresh', poll, meta)).structuredContent;
-  assert.deepEqual(resumed, { revision: 8, reconnected: true });
+  assert.deepEqual(resumed, { revision: 8, changed: true, reconnected: true });
+  assert.deepEqual((await next.call('read_workshop_refresh', { ...poll, revision: 8 }, meta)).structuredContent,
+    { revision: 8, changed: false });
   assert.equal(result.structuredContent.snapshot.reconnectKey, child.reconnectKey);
   reused(await next.call('refresh_app_workshop', { ...input, conceptText: '替换为新方案。' }, meta));
   assert.equal((await next.call('read_workshop_refresh', { ...poll, revision: 8 }, meta)).structuredContent.revision, 9);
@@ -392,7 +395,8 @@ test('无凭据重连可更换对话和连接编号，按项目区分同名工�
   await next.close();
   const last = await workshop(t, fixture);
   const fresh = { ...first.target, revision: 7 };
-  assert.deepEqual((await last.call('read_workshop_refresh', fresh, { threadId: 'new' })).structuredContent, { revision: 8, reconnected: true });
+  assert.deepEqual((await last.call('read_workshop_refresh', fresh, { threadId: 'new' })).structuredContent,
+    { revision: 8, changed: true, reconnected: true });
   const current = (await last.call('read_app_workshop', first.target)).structuredContent.reviewEntries.find((entry) => entry.openable);
   const updated = await last.call('open_workshop_inline_review', { ...first.target, reviewId: current.id });
   assert.equal(updated.structuredContent?.snapshot.conceptText, '替换为新方案。', updated.content[0].text);

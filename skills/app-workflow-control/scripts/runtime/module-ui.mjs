@@ -139,9 +139,9 @@ function placementSummary(placements) {
   if (!Array.isArray(placements) || !placements.length) return '';
   const simulated = placements.filter(point => point?.delivery === 'simulated').length;
   const live = placements.filter(point => point?.delivery === 'live').length;
-  const counts = [simulated && '模拟 ' + simulated, live && '真实接入 ' + live].filter(Boolean);
+  const counts = [simulated && '仅验证流程 ' + simulated + ' 个', live && '计划接入 ' + live + ' 个'].filter(Boolean);
   if (simulated + live !== placements.length) return '';
-  return '盈利点位 ' + placements.length + ' 个（计划' + counts.join('、') + '）';
+  return '盈利点位 ' + placements.length + ' 个（' + counts.join('、') + '）';
 }
 
 /** 汇总可核对的容器数量和主要操作，不输出文件路径、自由文本或未确认的运行结论。 */
@@ -159,7 +159,7 @@ export function summarizeUIPlan(plan) {
 export function uiGuidance(work, stage) {
   if (!work.visual || work.visual.designIntent === 'proposal' || work.workflowMode === 'light') return;
   return {
-    V1: '按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
+    V1: '界面和读屏从首稿起使用正式方案文案，研发说明只写入验证记录。按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
     V2: '数据集合用原生容器和带稳定键的模板，按组绑定数据依赖与 inputTargets，处理重排、滚动和手势冲突，实例不单独拆图。',
     V3: '在获准环境验证目标平台的主要操作、取消和焦点恢复，检查适用的空态、增删、重排和滚动。把实测 itemCounts、inputTargets 合入已有观察，真机运行另需明确授权。',
   }[stage];

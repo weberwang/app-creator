@@ -39,9 +39,8 @@ async function createInlineView(rawRequest) {
   const window = {
     crypto: webcrypto,
     addEventListener(name, callback) { events.set(name, callback); },
-    /** 自动推进短暂重连；发送超时使用可取消的真实计时，避免即时答复被误判为延迟。 */
+    /** 发送超时使用可取消的真实计时，避免即时答复被误判为延迟。 */
     setTimeout(callback, delay) {
-      if (delay < 10000) return queueMicrotask(callback);
       return setTimeout(callback, delay).unref();
     },
     clearTimeout,
@@ -78,29 +77,6 @@ async function createInlineView(rawRequest) {
 
 /** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
-
-test('总览连接失败自动重试两次，持续失败给出手动重连，换阶段或业务错误不再重试', async () => {
-  const ui = await createInlineView(async () => {});
-  let count = 0;
-  /** 模拟服务端刚重启，首个请求尚未连接。 */
-  async function reconnect() {
-    if (++count % 2 === 1) throw new Error('此工坊会话已失效，请在原对话重新打开工坊。');
-    return '恢复';
-  }
-  assert.equal(await ui.view.connect(reconnect, {}, () => true), '恢复');
-  assert.equal(count, 2);
-  await assert.rejects(ui.view.connect(reconnect, {}, () => false), /已失效/);
-  assert.equal(count, 3);
-  await assert.rejects(ui.view.connect(async () => { count++; throw new Error('工坊连接暂不可用'); }, {}, () => true),
-    (error) => error.reconnect && /重新连接/.test(error.message));
-  assert.equal(count, 6);
-  await assert.rejects(ui.view.connect(async () => { count++; throw new Error('审阅材料已变化'); }, {}, () => true), /材料已变化/);
-  assert.equal(count, 7);
-  assert.equal(await ui.view.connect(async () => {
-    if (++count < 10) throw new Error('工坊插件连接断开');
-    return '恢复';
-  }, null, () => true), '恢复');
-});
 
 /** 模拟工坊按同一送审代次重建的子会话。 */
 function sketch(editorSession, reviewVersion = 'r1') {

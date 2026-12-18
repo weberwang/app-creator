@@ -59,8 +59,8 @@ test('V1 复核签署的模式、渠道和接入程度，无商业化及暂缓�
 test('V1 点位属于同一流程，具备触发与回退、适用频控、发放身份和实际入口', () => {
   const { work, plan } = fixture();
   assert.doesNotThrow(() => assertPlacementPlan(work, plan));
-  assert.equal(summarizeUIPlan(plan).text, '盈利点位 1 个（计划模拟 1）');
-  assert.equal(summarizeUIPlan({ placements: [{ delivery: 'live' }, ...plan.placements] }).text, '盈利点位 2 个（计划模拟 1、真实接入 1）');
+  assert.equal(summarizeUIPlan(plan).text, '盈利点位 1 个（仅验证流程 1 个）');
+  assert.equal(summarizeUIPlan({ placements: [{ delivery: 'live' }, ...plan.placements] }).text, '盈利点位 2 个（仅验证流程 1 个、计划接入 1 个）');
   assert.equal(summarizeUIPlan({ placements: [] }), null);
   for (const field of ['fallback', 'exceptionCase', 'eligibility', 'conflicts', 'visibleWhen']) {
     rejectMutation(({ point }) => { delete point[field]; }, new RegExp('result.extra.*' + field));
@@ -77,6 +77,8 @@ test('V1 点位属于同一流程，具备触发与回退、适用频控、发�
   rejectMutation(({ control }) => { control.condition = 'free'; }, /extra.*重复定义/);
   rejectMutation(({ control }) => { control.iconMeaning = '播放'; }, /extra.*广告标识/);
   rejectMutation(({ control }) => { control.visibleText = ['观看广告，批处理 +{value} 次']; }, /extra.*重复图标含义/);
+  rejectMutation(({ control }) => { control.visibleText = ['批处理 +{value} 次（Mock）']; }, /extra.*visibleText.*正式方案文案/);
+  rejectMutation(({ control }) => { control.accessibleName += '（仅供测试）'; }, /extra.*accessibleName.*正式方案文案/);
 });
 
 /** 无商业化模块也能登记工具栏和免费动作，不用编造点位或把只读状态设为按钮。 */

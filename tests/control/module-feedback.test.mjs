@@ -100,7 +100,7 @@ test('玩家提示只走 Toast，决策走弹窗，V3 不允许漏报、换文�
   }
   for (const notices of [[], [notice, notice], ...[
     { delivery: 'popup' }, { messageKey: 'bag.unknown' }, { text: 'HTTP 503' }, { text: 'TypeError: undefined' },
-    { text: 'SDK 返回失败' }, { text: '系统错误' }, { raw: '内部日志' },
+    { text: 'SDK 返回失败' }, { text: '系统错误' }, { text: '领取成功（mock）' }, { text: '仅供演示' }, { raw: '内部日志' },
   ].map(patch => [{ ...notice, ...patch }])]) {
     assert.throws(() => assertFeedbackObservations(data, [{ ...row, notices }], plan), /V3/);
   }

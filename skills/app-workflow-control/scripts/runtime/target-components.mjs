@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { hasDraftMarker } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { DISPLAY_KINDS } from './change-groups.mjs';
 import { revisionEditIds } from './change-assessment.mjs';
 import { WorkflowError } from './io.mjs';
@@ -74,6 +75,7 @@ function buildTasks(repo, plan, brief, design, components, layers) {
     else if (item.production !== undefined) throw new WorkflowError('只有独立美术可携带素材任务 ' + item.id);
     if (item.role === 'text') {
       requireText(item.text?.value, item.id + ' 代表文案');
+      if (hasDraftMarker(item.text.value)) throw new WorkflowError(item.id + ' 的 text.value 须使用正式方案文案');
       requireText(item.text?.fontFamily, item.id + ' 字体');
     }
   }

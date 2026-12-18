@@ -17,103 +17,133 @@
     return true;
   }
 
-  /** 仅识别传输故障，稿件变化、权限或参数错误不得当作断线自动重放。 */
+  /** 断线只由宿主错误或传输故障触发，业务校验失败仍在原操作处处理。 */
   function connectionLost(error) {
-    return /工坊会话已失效|连接暂不可用|连接(?:已)?断开|(?:连接|通信|订阅|操作)(?:超时|中断)|(?:connection|transport|channel) (?:is )?(?:closed|lost|reset)|disconnected|failed to fetch|networkerror|econnreset|timed out/i.test(error?.message);
+    return /连接暂不可用|连接(?:已)?(?:断开|中断)|通信中断|(?:connection|transport|channel) (?:is )?(?:closed|lost|reset)|disconnected|failed to fetch|networkerror|econnreset/iu.test(error?.message ?? error);
   }
 
-  /** 同一个工坊只监听自身编辑器的更新，空响应不触发阶段重读，后发的通知覆盖尚未消费的旧版本。 */
+  /** 每次外部事件最多读取一次版本。空闲不保留请求、轮询或延时任务。 */
   window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect, current }) {
     const editorId = snapshot.editorSession;
     let revision = snapshot.refreshRevision;
     if (!Number.isSafeInteger(revision)) return;
-    let stopped = false;
-    let retired = false;
-    let reading = false;
-    let retryTimer;
-    let failures = 0;
     const status = document.getElementById('workshop-connection');
+    const button = document.getElementById('workshop-reconnect');
+    let stopped = false, offline = false, manual = false;
+    let reading, announced = 0;
+    let interrupted;
 
-    /** 连接提示独立于提交和重置的结果，恢复时不能清掉业务错误。 */
-    function report(message = '') {
-      status.textContent = message;
-      status.hidden = !message;
+    /** 断线后保留当前视图。只有用户明确点击重新连接才探测宿主。 */
+    function disconnect(error, failedProbe = false) {
+      if (stopped || (!failedProbe && !connectionLost(error))) return;
+      offline = true;
+      window.workshopCardActions?.setDisconnected?.(true);
+      status.textContent = failedProbe ? '重新连接失败，请先在 Codex 中重建插件连接，再点击「重新连接」。'
+        : '工坊连接已中断，当前页面和未提交的内容已保留。';
+      status.hidden = button.hidden = false;
     }
 
-    /** 收到明确重开或卸载通知时丢弃旧卡请求，忽略迟到的更新。 */
+    /** 旧卡退役或卸载后，迟到的结果不能刷新新窗口。 */
     function stop() {
       stopped = true;
-      window.clearTimeout?.(retryTimer);
-      report();
       queue.take();
-      document.removeEventListener('visibilitychange', resume);
-      window.removeEventListener('online', resume);
-      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', activate);
+      window.removeEventListener('focus', activate);
       window.removeEventListener('pagehide', stop);
+      button.removeEventListener('click', recover);
+      button.hidden = status.hidden = true;
     }
 
-    /** 单个订阅同时接收变更和心跳。只有显式心跳允许原版本立即续订。 */
-    async function read() {
-      if (stopped || reading || document.hidden) return;
-      if (!root.isConnected) return stop();
-      window.clearTimeout?.(retryTimer);
-      reading = true;
+    /** 一次查询只消费当前版本。重新连接后按原工作项和代次恢复，绝不代交决定。 */
+    async function check(probe) {
       try {
+        const workItemPath = current().current?.path;
         const update = await callTool('read_workshop_refresh', { editorId, revision, projectPath,
-          ...(snapshot.current?.path && { workItemPath: snapshot.current.path }) });
-        if (stopped || !root.isConnected) return stop();
-        if (update.retired) {
-          retired = true;
-          return stop();
+          ...(workItemPath && { workItemPath }) });
+        if (stopped || !root.isConnected || update.retired) return stop();
+        if (!Number.isSafeInteger(update.revision) || update.revision < revision) throw new Error('工坊版本无法核对，请刷新。');
+        if (offline && !probe) return;
+        if (probe) {
+          offline = false;
+          window.workshopCardActions?.setDisconnected?.(false);
         }
-        if (Number.isSafeInteger(update.revision) && update.revision > revision) {
-          // 重启通知可能晚于阶段回读，初次挂载的快照仍持有已重置的入口。
-          const focus = current().reviewEntries.find((entry) => entry.id === snapshot.focusReviewId && entry.openable);
-          const restored = update.reconnected && await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath });
-          if (!stopped && !restored) queue.notify(update);
+        status.hidden = button.hidden = true;
+        const changed = update.revision > revision;
+        // 宿主重启会重建序号，单纯的恢复标记不能挤掉尚未成功打开的送审位置。
+        const next = changed && !(update.reconnected && interrupted && !update.focusReviewId) ? update : interrupted;
+        if (update.reconnected && !next?.focusReviewId && !interrupted) {
+          const focus = current().reviewEntries.find(entry => entry.id === current().focusReviewId && entry.openable);
+          if (await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath })) {
+            if (!offline) revision = update.revision;
+            else if (probe) disconnect(null, true);
+            return;
+          }
+        }
+        // 读取详情失败后保留原定位，恢复时即使版本未变也能回到同一审阅。
+        interrupted = next || (manual ? { stageChanged: true } : undefined);
+        if (interrupted) await queue.notify(interrupted);
+        else await queue.flush();
+        if (!offline) {
+          interrupted = undefined;
           revision = update.revision;
-        } else if (update.heartbeat !== true || update.revision !== revision) {
-          // 没有心跳标记的同版响应表示等待者被替换，禁止两张卡相互抢占。
-          return;
-        }
-        if (failures) report();
-        failures = 0;
+        } else if (probe) disconnect(null, true);
       } catch (error) {
-        if (stopped || document.hidden || !root.isConnected) return;
-        // 宿主重启可能持续较久。传输故障持续退避，未知异常保留三次恢复机会，避免重复请求无效项目。
-        if (failures >= 3 && !connectionLost(error)) return report('工坊刷新未恢复，请点击「刷新」重试。');
-        const delay = Math.min(30, 2 ** Math.min(failures++, 5));
-        report('工坊连接中断，' + delay + ' 秒后自动重试。');
-        retryTimer = window.setTimeout(() => { void read(); }, delay * 1000);
-        return;
-      } finally {
-        reading = false;
+        if (stopped) return;
+        if (probe || connectionLost(error)) disconnect(error, probe);
+        else {
+          status.hidden = false;
+          status.textContent = '未能读取工坊更新，请点击「刷新」。';
+        }
       }
-      void read();
     }
 
-    /** 隐藏期间到达的通知只消费一次，已有等待请求时不会重复订阅。 */
-    function resume() {
-      if (document.hidden) return window.clearTimeout?.(retryTimer);
-      queue.flush();
-      void read();
+    /** 同时到达的焦点、可见性和点击共用一次读取。只为读取期间新到的、更高版本的送审补读一次。 */
+    function request(force = false, probe = false) {
+      if (stopped || document.hidden || (offline && !probe)) return;
+      if (!root.isConnected) return stop();
+      manual ||= force;
+      if (reading) return reading;
+      announced = 0;
+      reading = check(probe).finally(() => {
+        reading = undefined;
+        manual = false;
+      });
+      return reading;
     }
 
-    /** 按项目重新打开审阅后，再尝试接收本页的刷新通知。 */
-    function listen() {
-      retired = stopped = false;
-      document.addEventListener('visibilitychange', resume);
-      window.addEventListener('online', resume);
-      window.addEventListener('focus', resume);
-      window.addEventListener('pagehide', stop, { once: true });
-      void read();
+    /** 宿主转发的回执不能指定新路径或修改工作项，仅可提示本卡核对版本。 */
+    function notice(receipt) {
+      if (receipt.refreshEditorId !== editorId || !Number.isSafeInteger(receipt.refreshRevision)
+        || receipt.refreshRevision <= revision || stopped || offline || document.hidden) return;
+      if (!reading) return request();
+      if (!announced) reading.then(() => {
+        if (announced > revision) request();
+        announced = 0;
+      });
+      announced = Math.max(announced, receipt.refreshRevision);
     }
-    listen();
-    return { resume() { if (retired && root.isConnected) listen(); else void read(); } };
+
+    /** 切回窗口时只读一次；隐藏和断线期间不发请求。 */
+    function activate() { void request(); }
+
+    /** 失败时不再重试，由用户修复宿主连接后再次操作。 */
+    async function recover() {
+      if (!offline || reading || button.disabled) return;
+      button.disabled = true;
+      try { await request(false, true); }
+      finally { button.disabled = false; }
+    }
+
+    document.addEventListener('visibilitychange', activate);
+    window.addEventListener('focus', activate);
+    window.addEventListener('pagehide', stop, { once: true });
+    button.addEventListener('click', recover);
+    activate();
+    return { request, notice, disconnect, blocked: () => stopped || offline };
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
-  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled }) {
+  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure }) {
     const panel = document.createElement('section');
     panel.hidden = true;
     panel.className = 'workshop-review-panel';
@@ -229,25 +259,6 @@
       panel.hidden = false;
       navigation?.show(context);
       renderDrafts();
-    }
-
-    /** 仅重试总览、阶段读取和打开原卡。切换阶段后取消本次重试，不重放提交或交接。 */
-    async function connect(open, status, current) {
-      for (let attempt = 0; ; attempt++) {
-        try { return await open(); }
-        catch (error) {
-          if (!connectionLost(error) || !current() || document.hidden) throw error;
-          if (attempt >= 2) {
-            if (!status) throw error;
-            const failure = new Error('暂时无法读取本地项目，请点击「重新连接」重试。');
-            failure.reconnect = true;
-            throw failure;
-          }
-          if (status) status.textContent = '正在重新连接工坊…';
-          await new Promise((resolve) => window.setTimeout(resolve, 500 * 2 ** attempt));
-          if (!current() || document.hidden) throw error;
-        }
-      }
     }
 
     /** 所有卡片共用服务端核验的送审身份，不能仅凭同名条目恢复输入。 */
@@ -473,7 +484,10 @@
             void setEditing(current, false);
           }
           settle(current, delivered);
-          if (delivered && active === current) onSettled?.();
+          if (delivered && active === current) {
+            onSettled?.();
+            onReviewed?.();
+          }
         }
         if (submitting) {
           const value = result?.structuredContent;
@@ -489,9 +503,11 @@
           } else {
             if (current.submitted) void setEditing(current, false);
             settle(current, !result?.isError);
+            if (current.submitted && active === current) onReviewed?.();
           }
         }
       } catch (error) {
+        onFailure?.(error);
         if (submitting || sending) settle(current, false);
         if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
           error: { code: -32603, message: error.message || '操作失败' } }, '*');
@@ -499,7 +515,6 @@
     });
 
     return {
-      connect,
       /** 导航归属来自父页，未成功开卡时不会影响当前视图。 */
       prepare(context, owner) {
         nextContext = owner ? { ...context, moduleScope: moduleScope(owner) } : context;

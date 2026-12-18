@@ -250,6 +250,13 @@ for (const stack of ['phaser', 'threejs']) {
     /** 正式复验需重新采集读数，试装通过不代表当前版本通过。 */
     const readRuntime = () => webTextReadbackOptions(repo, work, scene, target, 'V3');
     assert.equal(readTrial().approvedTextTrial.get('price').cases[0].actual_content, '10');
+    // 各语言实际显示值都要检查，不能只核对主用例。
+    nodes[0].cases.push({ ...measurement, actual_locale: 'en', content_case_id: 'price-en', actual_content: '10 (Mock)' });
+    reportRef = freeze('report.json', report);
+    bind();
+    assert.throws(readTrial, /price.*en.*正式方案文案/);
+    nodes[0].cases.pop();
+    reportRef = freeze('report.json', report);
     consent.scope = 'accept-asset-text-trial';
     acceptance.ruleApprovalRef = freeze('rule.json', consent);
     bind();

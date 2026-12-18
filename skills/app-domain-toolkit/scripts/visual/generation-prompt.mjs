@@ -2,13 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { adAction, checkPromptControls, meaningful, repeatsIcon, validCopyException } from './control-copy.mjs';
+import { adAction, checkPromptControls, hasDraftMarker, meaningful, repeatsIcon, validCopyException } from './control-copy.mjs';
 
 /** 普通对象与数组分开校验，避免将任意 JSON 当作制作输入。 */
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 
 /** 卡片任务和提示词使用同一规则，避免游戏与应用各写一套文案要求。 */
-export const VISUAL_COPY_RULE = '优先用图形、图标和状态表达操作，避免重复标签。保留指定文案、业务正文、关键条件和必要数值。不要绘制设计说明、额外文字、占位字或伪文字。';
+export const VISUAL_COPY_RULE = '优先用图形、图标和状态表达操作，避免重复标签。只使用正式方案文案，保留指定文案、业务正文、关键条件和必要数值。不要绘制研发标签、设计说明、额外文字、占位字或伪文字。';
 
 /** 设计时先收紧内容与容器，已冻结的还原稿和独立部件不重新排版。 */
 export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加同义标题、图注或操作说明。激励广告入口用可辨认的专用标识配倍率、增量或实际动作，不复述观看条件，不画读屏名称。必要数值紧邻图标，去掉空槽。按钮底板按图文组加适量内边距紧凑排布，面板随内容收拢，避免短标签配大底板、层层留白或遮挡主内容。遵守指定文案和布局。';
@@ -173,6 +173,8 @@ export function prepareGenerationPrompt(inputs) {
     if (inputs[key] === undefined) return [];
     if (!Array.isArray(inputs[key])) { issues.push(`${key} 必须是数组`); return []; }
     const values = inputs[key].filter((value, index) => {
+      // 保留原下标供控件和差异稿定位问题，不能删掉不合规文字后继续出图。
+      if (key === 'requiredVisibleText' && hasDraftMarker(value)) issues.push(key + '[' + index + '] 须使用正式方案文案');
       if (meaningful(value)) return true;
       issues.push(`${key}[${index}] 不能为空或占位`);
       return false;

@@ -381,6 +381,11 @@ async function prepareButtons(t, withVariant) {
   const layout = buttonLayout();
   if (!withVariant) {
     for (const component of layout.components) delete component.referenceStateId;
+  } else {
+    // 差异稿中没有绑定按钮规格的独立文字也要核对。
+    const draft = structuredClone(layout);
+    draft.components.find(item => item.id === 'count').text.value = '12（模拟数据）';
+    await assert.rejects(run('layout', draft), /count.*正式方案文案/);
   }
   const { tasksRef } = await run('layout', layout);
   const { tasks } = await readWork(repo, tasksRef.path);

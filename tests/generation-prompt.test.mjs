@@ -33,6 +33,23 @@ function writeRef(repo, path, content) {
   return { path, sha256: createHash('sha256').update(data).digest('hex') };
 }
 
+test('画面只接受正式方案文案，开发记录和各语言的正常业务用语不受影响', () => {
+  const value = sample();
+  value.sections[0].basis = 'mock/api.json';
+  value.requiredVisibleText = ['模拟经营', '查看操作演示', 'Mockingbird', 'Todo listo', '还没有订单'];
+  const { issues, prompt } = prepareGenerationPrompt(value);
+  assert.deepEqual(issues, []);
+  assert.match(prompt, /正式方案文案/);
+  assert.ok(!prompt.includes(value.sections[0].basis));
+  for (const text of ['奖励（ＭＯＣＫ）', 'MockData', 'MOCK-UP', 'demo', 'Placeholder', 'Lorem ipsum', '示例数据', '标题占位文案',
+    '奖励（模拟）', '【演示】订单', '余额 [占位]', '模拟接口返回成功', 'TODO: 补充标题']) {
+    value.requiredVisibleText = ['领取奖励', text];
+    const prepared = prepareGenerationPrompt(value);
+    assert.ok(prepared.issues.some(issue => /requiredVisibleText\[1\].*正式方案文案/.test(issue)), text);
+    assert.ok(validateGenerationPromptProjection(value, prepared.prompt).some(issue => issue.includes('正式方案文案')));
+  }
+});
+
 test('投影保留实际内容与参考作用，内部来源不进入画面，不伪称已发送', () => {
   const result = prepareGenerationPrompt(sample());
   assert.deepEqual(result.issues, []);

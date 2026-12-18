@@ -164,7 +164,8 @@ test('视觉模块的摘要和图片随阶段切换更新，原始记录路径�
   assert.equal(outputs.children[2].children[1].innerHTML, '<p>方案</p>');
   assert.equal(outputs.children.length, 3);
   get('workshop-stages').children[1].children[0].listeners.get('click')();
-  assert.equal(outputs.children.length, 0);
+  // 新阶段返回前保留旧内容，避免连接中断时留下空页。
+  assert.equal(outputs.children.length, 3);
   await wait();
   assert.equal(outputs.children.length, 1);
   assert.equal(outputs.children[0].textContent, '该阶段暂无可预览的结果输出。');
@@ -204,7 +205,7 @@ test('V2 草图按视口比例展示，含正式图时默认折叠且拒绝无�
     assert.deepEqual(canvas.children[0].style, { left: '10%', top: '20%', width: '40%', height: '30%' });
     assert.equal(section.children[2].children[1].style.aspectRatio, '4 / 3');
     get('workshop-stages').children[1].children[0].listeners.get('click')();
-    assert.equal(outputs.children.length, 0);
+    assert.equal(outputs.children[0].children[1], section);
     await wait();
     assert.equal(outputs.children[0].textContent, '该阶段暂无可预览的结果输出。');
   }

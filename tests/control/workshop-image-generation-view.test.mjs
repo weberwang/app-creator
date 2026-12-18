@@ -33,12 +33,11 @@ async function settle() {
 test('图片生成保留旧候选，回填新候选并支持失败后重试和切换停止', async () => {
   const source = (await Promise.all(['workshop-card-actions.js', 'workshop-image-generation.js'].map((name) =>
     readFile(new URL(`../../skills/app-workflow-control/assets/${name}`, import.meta.url), 'utf8')))).join('\n');
-  let timer;
-  let cleared = false;
   const clipboard = [];
-  const window = { setInterval(callback) { timer = callback; return 1; }, clearInterval() { cleared = true; },
-    navigator: { clipboard: { async writeText(value) { clipboard.push(value); } } } };
-  const context = createContext({ document: { createElement: makeElement }, window });
+  const window = Object.assign(new EventTarget(), {
+    navigator: { clipboard: { async writeText(value) { clipboard.push(value); } } } });
+  const document = Object.assign(new EventTarget(), { createElement: makeElement });
+  const context = createContext({ document, window });
   runInContext(source, context);
   const container = makeElement('div');
   const base = { workItemPath: 'work.json', stageId: 'foundation-engineering', revision: 1,
@@ -58,6 +57,9 @@ test('图片生成保留旧候选，回填新候选并支持失败后重试和�
     return { imageGeneration: current };
   }
   const dispose = context.mountWorkshopImageGeneration({ container, data: base, callTool, projectPath: 'project' });
+  window.dispatchEvent(new Event('focus'));
+  await settle();
+  assert.deepEqual(calls, []);
   /** 定位生成和重新生成按钮，复制入口使用独立控件。 */
   const generate = () => find(container, (node) => node.tag === 'button' && ['生成图片', '重新生成'].includes(node.textContent));
   generate().click();
@@ -68,9 +70,15 @@ test('图片生成保留旧候选，回填新候选并支持失败后重试和�
   await settle();
   assert.deepEqual(clipboard, ['请生成封面']);
   assert.equal(generate().disabled, true);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('focus'));
+  assert.equal(calls.length, 1);
   current = { ...current, revision: 3, targets: [{ ...current.targets[0],
     output: { path: 'new.png', preview: 'data:image/png;base64,BBBB' }, request: { id: 'request-1', status: 'completed' } }] };
-  timer();
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('focus'));
   await settle();
   assert.equal(find(container, (node) => node.tag === 'img').src, 'data:image/png;base64,BBBB');
   assert.ok(find(container, (node) => node.textContent === '待审阅'));
@@ -79,7 +87,8 @@ test('图片生成保留旧候选，回填新候选并支持失败后重试和�
   await settle();
   assert.equal(find(container, (node) => node.tag === 'img').src, 'data:image/png;base64,BBBB');
   current = { ...current, revision: 5, targets: [{ ...current.targets[0], request: { id: 'request-2', status: 'failed', detail: '渲染中断' } }] };
-  timer();
+  window.dispatchEvent(new Event('blur'));
+  window.dispatchEvent(new Event('focus'));
   await settle();
   assert.ok(find(container, (node) => node.textContent === '渲染中断'));
   assert.equal(generate().disabled, false);
@@ -87,9 +96,9 @@ test('图片生成保留旧候选，回填新候选并支持失败后重试和�
   await settle();
   assert.equal(requestCount, 3);
   dispose();
-  timer();
+  window.dispatchEvent(new Event('blur'));
+  window.dispatchEvent(new Event('focus'));
   await settle();
-  assert.equal(cleared, true);
   assert.equal(calls.filter((call) => call.name === 'read_workshop_images').length, 2);
   assert.equal(calls[0].args.workItemPath, 'work.json');
 });
@@ -97,7 +106,7 @@ test('图片生成保留旧候选，回填新候选并支持失败后重试和�
 test('正式 V2 主稿和素材生成只提供查看，不提示额外人工审阅', async () => {
   const source = (await Promise.all(['workshop-card-actions.js', 'workshop-image-generation.js'].map((name) =>
     readFile(new URL(`../../skills/app-workflow-control/assets/${name}`, import.meta.url), 'utf8')))).join('\n');
-  const context = createContext({ document: { createElement: makeElement }, window: { setInterval() {}, clearInterval() {} } });
+  const context = createContext({ document: { createElement: makeElement }, window: {} });
   runInContext(source, context);
   const container = makeElement('div');
   for (const productionStep of ['master', 'assets']) {

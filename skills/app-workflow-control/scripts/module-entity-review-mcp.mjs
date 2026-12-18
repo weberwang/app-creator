@@ -873,7 +873,12 @@ function displayWorkshop(response, target, meta, options) {
     });
     return opened.structuredContent.editorSession;
   }, { workItemPath: target.workItemPath, focusReviewId, continuationReceipt, editorSelection });
-  return reused ? result({ reused, focusReviewId, entityLinkToken }, '已请求原工坊刷新一次，无需再次打开。') : opened;
+  if (!reused) return opened;
+  // 静默工具没有挂载资源，宿主未必会将结果转发给原卡。登记成功与本人已看到新稿分开表述。
+  const { editorId, revision } = refreshRegistry.current(turn);
+  const chatNotice = (focusReviewId ? '工坊有新审阅。' : '工坊内容已更新。') + '请切回原卡查看，若未显示请点击「刷新」。';
+  return result({ reused, focusReviewId, entityLinkToken, refreshEditorId: editorId, refreshRevision: revision, chatNotice },
+    '请在聊天中告知用户「' + chatNotice + '」');
 }
 
 /** 处理客户端请求及其取消通知，用户表单响应可与其他消息并发到达。 */

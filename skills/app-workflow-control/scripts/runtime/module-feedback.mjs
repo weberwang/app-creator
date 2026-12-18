@@ -1,4 +1,5 @@
 import { GAME_STACKS } from './constants.mjs';
+import { hasDraftMarker } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
 import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
@@ -283,6 +284,7 @@ function consumesFeedback(groups, id, source, bindings, layer) {
 /** 分类和实际去向是主约束，文本检查用于拦截误标成业务结果的常见原始诊断。 */
 export function assertPlayerNotice(text, key, label) {
   concrete(text, label + ' 文案');
+  if (hasDraftMarker(text)) throw new WorkflowError(label + ' 须使用正式方案文案');
   const diagnostic = /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s*[:：]?\s*[45]\d\d|\w*(?:Exception|Error)\b|SDK\b|E(?:CONNRESET|TIMEDOUT|CONNREFUSED|NOTFOUND)\b)/iu;
   const detail = /\bat\s+\S+\s*\(.+:\d+|堆栈|技术错误|系统异常|系统错误|错误码|https?:\/\/|(?:^|\s)\/api\/|^(?:[45]\d\d|0x[0-9a-f]+)$/iu;
   if (text.trim() === key || diagnostic.test(text) || detail.test(text.trim())) {
