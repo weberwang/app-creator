@@ -158,17 +158,40 @@ test('项目活动表、基础工程保留的风格轮次和实体记录只更�
   assert.equal(readWorkshopStageStamp(selected), stamp);
 });
 
-test('空闲订阅不设置周期检查或超时续查，取消请求释放等待', async (t) => {
+test('空闲订阅仅返回同版心跳，不重发焦点或交接，替换、通知和取消都清除定时器', async (t) => {
   const data = await project(t);
   const registry = createWorkshopRefresh();
   const watch = { ...data, stageStamp: readWorkshopStageStamp(data) };
   registry.publish({ key: 'project', watch }, {}, () => 'original');
   const controller = new AbortController();
   const interval = t.mock.method(globalThis, 'setInterval');
-  const timeout = t.mock.method(globalThis, 'setTimeout');
-  const waiting = registry.read({ editorId: 'original', revision: 0 }, controller.signal);
+  const timers = new Map();
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => { timers.set(fn, ms); return fn; });
+  t.mock.method(globalThis, 'clearTimeout', (fn) => timers.delete(fn));
+  const turn = { key: 'project', watch };
+  registry.publish(turn, { silent: true }, null, { focusReviewId: 'review', continuationReceipt: { requestId: 'old' } });
+  /** 复用当前已消费的序号，模拟同一个卡片连续订阅。 */
+  const read = (revision) => registry.read({ editorId: 'original', revision }, controller.signal);
+  const idle = read(1);
+  assert.deepEqual([...timers.values()], [25000]);
+  timers.keys().next().value();
+  assert.deepEqual(await idle, { revision: 1, heartbeat: true });
+  assert.equal(timers.size, 0);
+  const replaced = read(1);
+  const active = read(1);
+  assert.equal((await replaced).heartbeat, undefined);
+  assert.equal(timers.size, 1);
+  registry.publish(turn, { silent: true }, null, { focusReviewId: 'next' });
+  assert.deepEqual(await active, { revision: 2, focusReviewId: 'next' });
+  assert.equal(timers.size, 0);
+  // 心跳回调与送审在同一轮执行时，优先交付真正的送审通知。
+  const racing = read(2);
+  timers.keys().next().value();
+  registry.publish(turn, { silent: true }, null, { focusReviewId: 'latest' });
+  assert.deepEqual(await racing, { revision: 3, focusReviewId: 'latest' });
+  const waiting = read(3);
   controller.abort();
   assert.equal(interval.mock.callCount(), 0);
-  assert.equal(timeout.mock.callCount(), 0);
-  assert.deepEqual(await waiting, { revision: 0 });
+  assert.equal(timers.size, 0);
+  assert.equal((await waiting).heartbeat, undefined);
 });

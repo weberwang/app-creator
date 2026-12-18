@@ -238,27 +238,72 @@ test('编辑中保留原窗口，返回时合并多次送审和原有返回刷�
   assert.equal(ui.timers.size, 0);
 });
 
-test('订阅中断可自动恢复，空闲期间不轮询，连续失败只重试三次', async () => {
+test('同版心跳只续订，不重开审阅、刷新阶段或重复传递回执', async () => {
   const ui = mount();
-  ui.reads[0].reject(new Error('订阅超时'));
+  for (let i = 0; i < 3; i++) {
+    ui.reads.at(-1).resolve({ revision: 0, heartbeat: true, focusReviewId: 'old', continuationReceipt: { requestId: 'old' } });
+    await ui.settle();
+    assert.equal(ui.reads.length, i + 2);
+    assert.equal(ui.reads.at(-1).revision, 0);
+  }
+  assert.equal(ui.refreshes.length + ui.opens.length + ui.receipts.length + ui.stageReads.length, 0);
+  assert.equal(ui.timers.size, 0);
+  ui.reads.at(-1).resolve({ revision: 0, retired: true });
   await ui.settle();
-  const [retry] = ui.timers.keys();
-  retry();
-  assert.equal(ui.reads.length, 2);
-  assert.equal(ui.reads[1].revision, 0);
-  ui.reads[1].resolve({ revision: 1, stageStamp: 'changed' });
+  ui.window.emit('focus');
+  assert.equal(ui.reads.length, 4);
+});
+
+test('插件断开时持续退避至 30 秒，心跳恢复后清除提示并重置退避，不覆盖业务消息', async () => {
+  const ui = mount();
+  const status = ui.get('workshop-connection');
+  ui.get('workshop-notice').textContent = '请核对提交结果';
+  for (const delay of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+    ui.reads.at(-1).reject(new Error('工坊插件连接断开'));
+    await ui.settle();
+    assert.deepEqual([...ui.timers.values()], [delay]);
+    assert.match(status.textContent, /自动重试/);
+    ui.timers.keys().next().value();
+    assert.equal(ui.reads.at(-1).revision, 0);
+  }
+  ui.reads.at(-1).resolve({ revision: 0, heartbeat: true });
+  await ui.settle();
+  assert.equal(status.hidden, true);
+  assert.equal(ui.get('workshop-notice').textContent, '请核对提交结果');
+  assert.equal(ui.refreshes.length, 0);
+  ui.reads.at(-1).reject(new Error('Transport closed'));
+  await ui.settle();
+  assert.deepEqual([...ui.timers.values()], [1000]);
+  ui.timers.keys().next().value();
+  ui.reads.at(-1).resolve({ revision: 1, stageStamp: 'changed' });
   await ui.settle();
   assert.equal(ui.refreshes.length, 1);
   assert.equal(ui.timers.size, 0);
+});
+
+test('未知错误保留三次重试机会，隐藏期间取消退避，重新可见时只恢复一条订阅', async () => {
+  const ui = mount();
   for (const delay of [1000, 2000, 4000]) {
-    ui.reads.at(-1).reject(new Error('通信中断'));
+    ui.reads.at(-1).reject(new Error('项目无法读取'));
     await ui.settle();
     assert.deepEqual([...ui.timers.values()], [delay]);
     ui.timers.keys().next().value();
   }
-  ui.reads.at(-1).reject(new Error('通信中断'));
+  ui.reads.at(-1).reject(new Error('项目无法读取'));
   await ui.settle();
   assert.equal(ui.timers.size, 0);
+  ui.window.emit('online');
+  ui.reads.at(-1).reject(new Error('连接中断'));
+  await ui.settle();
+  assert.equal(ui.timers.size, 1);
+  ui.document.hidden = true;
+  ui.document.emit('visibilitychange');
+  assert.equal(ui.timers.size, 0);
+  ui.document.hidden = false;
+  ui.document.emit('visibilitychange');
+  ui.window.emit('online');
+  ui.window.emit('focus');
+  assert.equal(ui.reads.length, 6);
 });
 
 test('隐藏时等待，恢复可见后避开输入，恢复联网后重新订阅，销毁后忽略迟到事件', async () => {

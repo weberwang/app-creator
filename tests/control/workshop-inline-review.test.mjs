@@ -79,7 +79,7 @@ async function createInlineView(rawRequest) {
 /** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
-test('总览连接失败自动重试一次，持续失败给出手动重连，换阶段后不再重试', async () => {
+test('总览连接失败自动重试两次，持续失败给出手动重连，换阶段或业务错误不再重试', async () => {
   const ui = await createInlineView(async () => {});
   let count = 0;
   /** 模拟服务端刚重启，首个请求尚未连接。 */
@@ -93,7 +93,13 @@ test('总览连接失败自动重试一次，持续失败给出手动重连，�
   assert.equal(count, 3);
   await assert.rejects(ui.view.connect(async () => { count++; throw new Error('工坊连接暂不可用'); }, {}, () => true),
     (error) => error.reconnect && /重新连接/.test(error.message));
-  assert.equal(count, 5);
+  assert.equal(count, 6);
+  await assert.rejects(ui.view.connect(async () => { count++; throw new Error('审阅材料已变化'); }, {}, () => true), /材料已变化/);
+  assert.equal(count, 7);
+  assert.equal(await ui.view.connect(async () => {
+    if (++count < 10) throw new Error('工坊插件连接断开');
+    return '恢复';
+  }, null, () => true), '恢复');
 });
 
 /** 模拟工坊按同一送审代次重建的子会话。 */

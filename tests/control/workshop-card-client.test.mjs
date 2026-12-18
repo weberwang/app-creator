@@ -344,17 +344,24 @@ test('独立卡、内嵌卡和外层工具调用在 30 秒仍等待，60 秒超�
   }
 });
 
-test('外层后台刷新订阅没有工具超时，前台转发超时后仍可收到更新', async () => {
+test('后台心跳丢失 45 秒仅取消原订阅，前台转发继续按 60 秒等待且不重发', async () => {
   const { rawRequest, advanceTo, clock, pending, messages } = await cardRpc('entity-review-panel', true);
   const refresh = rawRequest('tools/call', { name: 'read_workshop_refresh' });
   const { id } = messages[0];
-  assert.equal(clock.size, 0);
+  assert.deepEqual([...clock.keys()], [45000]);
   const submission = rawRequest('tools/call', { name: 'call_workshop_inline_review' });
+  advanceTo(25000);
+  assert.equal(pending.get(id).listening, true);
+  advanceTo(45000);
+  await assert.rejects(refresh, /超时/);
+  assert.equal(pending.has(id), false);
+  assert.equal(messages.at(-1).method, 'notifications/cancelled');
+  assert.equal(messages.at(-1).params.requestId, id);
+  assert.equal(pending.size, 1);
   advanceTo(60000);
   await assert.rejects(submission, /超时/u);
-  assert.equal(pending.get(id).listening, true);
-  pending.get(id).resolve('更新');
-  assert.equal(await refresh, '更新');
+  assert.equal(messages.length, 3);
+  assert.equal(pending.size, 0);
 });
 
 /** 消息交接使用独立的短回执和 30 秒宿主等待，工具调用延长时不应改变这些时限。 */

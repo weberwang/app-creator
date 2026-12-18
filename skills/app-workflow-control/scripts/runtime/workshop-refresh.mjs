@@ -1,7 +1,10 @@
 import { watchWorkshopStages } from './workshop-file-events.mjs';
 import { readWorkshopStageStamp } from './app-workshop-state.mjs';
 
-/** 原卡挂起一次等待请求，收到送审或文件变更通知才返回。 */
+/** 复用原卡订阅报活，给客户端 45 秒的断线判定留出传输和调度时间。 */
+const HEARTBEAT_MS = 25_000;
+
+/** 原卡挂起一次等待请求，收到送审、文件变更或空闲心跳时返回。 */
 export const refreshReader = {
   name: 'read_workshop_refresh', title: '等候工坊刷新', description: '原卡只读等待新一次刷新。',
   annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } },
@@ -85,14 +88,18 @@ export function createWorkshopRefresh() {
     if (revision !== state.notice.revision) return state.notice;
     signal.throwIfAborted();
     state.wake?.();
-    await new Promise((resolve) => {
+    const heartbeat = await new Promise((resolve) => {
       let close;
+      // 仅空闲到期返回心跳。等待者被替换、取消或收到真实通知都要停止原计时。
+      const timer = setTimeout(() => finish(true), HEARTBEAT_MS);
+      timer.unref?.();
       /** 显式刷新、重开及取消请求都要释放监听，避免旧卡继续响应文件变动。 */
-      function finish() {
+      function finish(idle) {
+        clearTimeout(timer);
         close?.();
         signal.removeEventListener('abort', finish);
         state.wake = undefined;
-        resolve();
+        resolve(idle === true);
       }
       /** 首次挂载和重连时先监听再比对，覆盖两次订阅之间发生的更新。 */
       function check() {
@@ -103,6 +110,8 @@ export function createWorkshopRefresh() {
       signal.addEventListener('abort', finish, { once: true });
       check();
     });
+    // 不复制旧通知的焦点和交接回执。到期与真实更新重叠时优先交付新版本。
+    if (heartbeat && !state.notice.retired && state.notice.revision === revision) return { revision, heartbeat: true };
     return state.notice;
   }
 

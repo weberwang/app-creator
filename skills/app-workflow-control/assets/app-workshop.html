@@ -4,6 +4,7 @@
     <h1>App 制作工坊</h1>
     <button id="workshop-refresh" type="button">刷新</button>
   </div>
+  <p id="workshop-connection" class="workshop-notice" role="status" hidden></p>
   <p id="workshop-notice" class="workshop-notice" role="status" aria-live="polite"></p>
   <section class="workshop-section" aria-labelledby="workshop-flow-title">
     <div class="workshop-flow-heading">
@@ -98,6 +99,9 @@
         await refresh();
         if (!inlineReview?.active) window.workshopReviewShell?.restoreFocus(origin);
       }, onSettled: () => updates?.settled() });
+    /** 只读刷新允许短暂重试，导航后不再请求旧页面。重置、送审和交接仍直接调用原工具。 */
+    const read = (name, args, current) => inlineReview?.connect?.(() => callTool(name, args), null,
+      () => root.isConnected && current()) ?? callTool(name, args);
     /** 统一定位重置控件，结果提示独立于可收起的表单。 */
     const resetField = (name) => document.getElementById('workshop-reset-' + name);
     const elements = {
@@ -547,8 +551,8 @@
       elements.historyStatus.textContent = '正在读取历史确认设计稿…';
       try {
         const workItemPath = fixedItem || currentData.current?.path;
-        const data = await callTool('read_app_workshop_stage', { projectPath, stageId: selectedStageId,
-          ...(workItemPath && { workItemPath }), designHistoryPage: page });
+        const data = await read('read_app_workshop_stage', { projectPath, stageId: selectedStageId,
+          ...(workItemPath && { workItemPath }), designHistoryPage: page }, () => version === historyVersion && elements.designHistory.open);
         if (version !== historyVersion) return;
         const result = data?.designHistory;
         if (data?.stageId !== selectedStageId || !Number.isSafeInteger(result?.page) || !Number.isSafeInteger(result?.total)) {
@@ -777,7 +781,7 @@
         if (workItemPath) args.workItemPath = workItemPath;
         if (moduleOverview) args.moduleOverview = true;
         else if (isModuleStage && selectedVisualStage) args.visualStage = selectedVisualStage;
-        const data = { ...await callTool('read_app_workshop_stage', args) };
+        const data = { ...await read('read_app_workshop_stage', args, () => version === previewVersion) };
         if (version !== previewVersion) return;
         if (data?.stageId !== stageId) throw new Error('阶段输出与所选阶段不一致。');
         if (data.recheckNotice) renderWorkshopRecheckNotice(elements.stageSummary, data.recheckNotice, stageId, makeElement, selectStage);
@@ -907,7 +911,7 @@
       try {
         const args = { projectPath };
         if (workItemPath) args.workItemPath = workItemPath;
-        const data = await callTool('read_app_workshop', args);
+        const data = await read('read_app_workshop', args, () => version === requestVersion);
         if (version !== requestVersion) return;
         fixedItem = workItemPath;
         const follow = update?.stageChanged && !pendingId && workshopUpdatedStage(currentData, data, selectedStageId, selectedModulePath, selectedVisualStage);

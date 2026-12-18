@@ -981,7 +981,7 @@ test('同阶段确认重置只提交一次，收起旧预览，保留成功回�
   assert.equal(node('status').textContent, '');
 });
 
-test('Codex 原卡只挂起一个无超时的阶段订阅，页面卸载时取消对应请求', async () => {
+test('Codex 原卡只挂起一个带心跳超时的阶段订阅，页面卸载时取消对应请求', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri, { codexPreview: true });
   assert.equal(panel.timers.size, 1);
   await panel.deliver({ id: panel.current().id, result: {} });
@@ -990,10 +990,11 @@ test('Codex 原卡只挂起一个无超时的阶段订阅，页面卸载时取�
   } } });
   const wait = panel.current();
   assert.equal(wait.params.name, 'read_workshop_refresh');
-  assert.equal(panel.timers.size, 0);
+  assert.equal(panel.timers.size, 1);
   panel.emit('focus');
   assert.equal(panel.current(), wait);
   panel.emit('pagehide');
+  assert.equal(panel.timers.size, 0);
   assert.equal(panel.current().method, 'notifications/cancelled');
   assert.equal(panel.current().params.requestId, wait.id);
 });

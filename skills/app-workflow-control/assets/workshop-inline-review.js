@@ -17,6 +17,11 @@
     return true;
   }
 
+  /** 仅识别传输故障，稿件变化、权限或参数错误不得当作断线自动重放。 */
+  function connectionLost(error) {
+    return /工坊会话已失效|连接暂不可用|连接(?:已)?断开|(?:连接|通信|订阅|操作)(?:超时|中断)|(?:connection|transport|channel) (?:is )?(?:closed|lost|reset)|disconnected|failed to fetch|networkerror|econnreset|timed out/i.test(error?.message);
+  }
+
   /** 同一个工坊只监听自身编辑器的更新，空响应不触发阶段重读，后发的通知覆盖尚未消费的旧版本。 */
   window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect, current }) {
     const editorId = snapshot.editorSession;
@@ -27,11 +32,19 @@
     let reading = false;
     let retryTimer;
     let failures = 0;
+    const status = document.getElementById('workshop-connection');
+
+    /** 连接提示独立于提交和重置的结果，恢复时不能清掉业务错误。 */
+    function report(message = '') {
+      status.textContent = message;
+      status.hidden = !message;
+    }
 
     /** 收到明确重开或卸载通知时丢弃旧卡请求，忽略迟到的更新。 */
     function stop() {
       stopped = true;
       window.clearTimeout?.(retryTimer);
+      report();
       queue.take();
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
@@ -39,7 +52,7 @@
       window.removeEventListener('pagehide', stop);
     }
 
-    /** 一次只挂起一个订阅，收到新版本后立即续订，空闲期间不发请求。 */
+    /** 单个订阅同时接收变更和心跳。只有显式心跳允许原版本立即续订。 */
     async function read() {
       if (stopped || reading || document.hidden) return;
       if (!root.isConnected) return stop();
@@ -48,24 +61,30 @@
       try {
         const update = await callTool('read_workshop_refresh', { editorId, revision, projectPath,
           ...(snapshot.current?.path && { workItemPath: snapshot.current.path }) });
-        if (stopped) return;
+        if (stopped || !root.isConnected) return stop();
         if (update.retired) {
           retired = true;
           return stop();
         }
-        // 相同版本表示订阅已被替换，不能让两张卡相互抢占监听。
-        if (!Number.isSafeInteger(update.revision) || update.revision <= revision) return;
-        // 重启通知可能晚于阶段回读，初次挂载的快照仍持有已重置的入口。
-        const focus = current().reviewEntries.find((entry) => entry.id === snapshot.focusReviewId && entry.openable);
-        const restored = update.reconnected && await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath });
-        if (!stopped && !restored) queue.notify(update);
-        revision = update.revision;
-        failures = 0;
-      } catch {
-        // 长等待被宿主中断时有限退避重连，不依赖用户切换焦点，也不轮询空闲项目。
-        if (!stopped && !document.hidden && root.isConnected && failures < 3) {
-          retryTimer = window.setTimeout(() => { void read(); }, 1000 * 2 ** failures++);
+        if (Number.isSafeInteger(update.revision) && update.revision > revision) {
+          // 重启通知可能晚于阶段回读，初次挂载的快照仍持有已重置的入口。
+          const focus = current().reviewEntries.find((entry) => entry.id === snapshot.focusReviewId && entry.openable);
+          const restored = update.reconnected && await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath });
+          if (!stopped && !restored) queue.notify(update);
+          revision = update.revision;
+        } else if (update.heartbeat !== true || update.revision !== revision) {
+          // 没有心跳标记的同版响应表示等待者被替换，禁止两张卡相互抢占。
+          return;
         }
+        if (failures) report();
+        failures = 0;
+      } catch (error) {
+        if (stopped || document.hidden || !root.isConnected) return;
+        // 宿主重启可能持续较久。传输故障持续退避，未知异常保留三次恢复机会，避免重复请求无效项目。
+        if (failures >= 3 && !connectionLost(error)) return report('工坊刷新未恢复，请点击「刷新」重试。');
+        const delay = Math.min(30, 2 ** Math.min(failures++, 5));
+        report('工坊连接中断，' + delay + ' 秒后自动重试。');
+        retryTimer = window.setTimeout(() => { void read(); }, delay * 1000);
         return;
       } finally {
         reading = false;
@@ -75,7 +94,7 @@
 
     /** 隐藏期间到达的通知只消费一次，已有等待请求时不会重复订阅。 */
     function resume() {
-      failures = 0;
+      if (document.hidden) return window.clearTimeout?.(retryTimer);
       queue.flush();
       void read();
     }
@@ -90,7 +109,7 @@
       void read();
     }
     listen();
-    return { resume() { failures = 0; if (retired && root.isConnected) listen(); else void read(); } };
+    return { resume() { if (retired && root.isConnected) listen(); else void read(); } };
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
@@ -212,21 +231,21 @@
       renderDrafts();
     }
 
-    /** 仅重试打开原卡的只读请求。切换阶段后取消本次重试，不重放提交或交接。 */
+    /** 仅重试总览、阶段读取和打开原卡。切换阶段后取消本次重试，不重放提交或交接。 */
     async function connect(open, status, current) {
       for (let attempt = 0; ; attempt++) {
         try { return await open(); }
         catch (error) {
-          if (!/工坊会话已失效|工坊连接暂不可用|连接已断开|连接超时|connection closed|disconnected/i.test(error.message)) throw error;
-          if (!current()) throw error;
-          if (attempt) {
+          if (!connectionLost(error) || !current() || document.hidden) throw error;
+          if (attempt >= 2) {
+            if (!status) throw error;
             const failure = new Error('暂时无法读取本地项目，请点击「重新连接」重试。');
             failure.reconnect = true;
             throw failure;
           }
-          status.textContent = '正在重新连接工坊…';
-          await new Promise((resolve) => window.setTimeout(resolve, 500));
-          if (!current()) throw error;
+          if (status) status.textContent = '正在重新连接工坊…';
+          await new Promise((resolve) => window.setTimeout(resolve, 500 * 2 ** attempt));
+          if (!current() || document.hidden) throw error;
         }
       }
     }
