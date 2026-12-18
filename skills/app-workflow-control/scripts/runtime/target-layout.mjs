@@ -4,6 +4,7 @@ import { STACKS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { dialogBackdropMode, validateDialogLayout, validateDialogSample } from './dialog-backdrop.mjs';
 import { bindBackgroundPlans } from './target-background.mjs';
+import { checkSliceSource } from './target-nine-slice.mjs';
 import { checkBackgroundLayers } from './background-decomposition.mjs';
 
 /** 独立的 Node.js 服务安装不含 UI 技能，仅在正式显示任务使用布局推理时加载。 */
@@ -270,6 +271,7 @@ export function buildTargetLayout({ stack, viewport, safeArea, components, decis
     const parentTargetBounds = roots.get(parentId) ?? byId.get(parentId).bounds;
     const referenceTargetBounds = roots.get(referenceId) ?? byId.get(referenceId).bounds;
     const { bounds } = component;
+    if (component.production?.slicePolicy !== undefined) checkSliceSource(stack, component.production, id);
     // 模态输入框由全屏根推导，不能交给布局决策另填安全区或面板尺寸。
     const dialogBackdrop = dialogBackdropMode(component);
     return {

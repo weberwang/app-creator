@@ -5,6 +5,7 @@ import { loadProfile, requireOneOf, requireText } from './validation.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { assetLayer, checkBackgroundOptions, PIXEL_LIMIT } from './target-preview-assets.mjs';
 import { renderTargetPreview } from './target-preview.mjs';
+import { checkSliceAsset } from './target-nine-slice.mjs';
 import { renderBackgroundPreviews } from './target-background-previews.mjs';
 import { assertProducedAfter, readTargetJson, requireEqual, saveTargetJson, saveTargetPng } from './target-records.mjs';
 
@@ -100,6 +101,10 @@ export function checkTargetAssets(repo, work, data, layout, tasksRef, rows, opti
     if (!options.historical) productionIdentity(repo, row.assetRef, task.name + ' 正式素材');
     requireEqual(row.transparent, task.production.transparent, task.name + ' 透明背景要求');
     checkBackgroundOptions(row, task.production, task.name);
+    if (row.nineSlice !== undefined || task.production.slicePolicy !== undefined) {
+      const component = layout.components.find(item => item.id === row.componentId);
+      checkSliceAsset(row, task.production, component.bounds, task.name);
+    }
     checkRecord(repo, work, tasksRef, task, row, options, sources);
   }
 }

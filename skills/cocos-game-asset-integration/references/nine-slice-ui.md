@@ -18,6 +18,12 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#冻结合同)。
 
+## 胶囊底板
+
+1. 按[胶囊底板与中心拉伸](../../app-ui-layout/references/relative-layout.md#胶囊底板与中心拉伸)在 V2 按高度等比制作端帽，冻结等高紧凑小图与四边。Sprite Editor 按最终帧测量 `insetLeft/Right/Top/Bottom`。上下均为零属于横向三切片，当前工坊九块合同不接受。无安全切线时使用该尺寸独立 RAW 皮肤，禁止虚填 1 像素边距。
+2. 先校验本次 `UITransform.contentSize`，再应用对应 SpriteFrame 与目标框。胶囊只拉中间宽度。按 [Creator 3.8.7 的 sliced 组装器](https://github.com/cocos/cocos-engine/blob/v3.8.7/cocos/2d/assembler/sprite/sliced.ts#L105-L126)，中段宽为 `max(0,W-L-R)`，过窄时该轴还会压缩两侧。高度变化不会自动按比例重算左右边界。不得依赖引擎钳制，也不能通过改写共享资源或缩放按钮根来补偿。
+3. 底板兼作父节点时保留单位变换，复查 Label、图标的原尺寸及居中偏移。热区若须独立于皮肤尺寸，交由交互父节点持有，底板作为独立子节点，并按容器规则说明职责。切换状态、Widget 重排及恢复后回读实际帧尺寸、四边、内容尺寸和变换链，按[九宫格制作与实测](../../app-workflow-control/references/visual-target.md#九宫格制作与实测)逐实例检查。
+
 ## V2 到 V3 传递
 
 1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#v2-到-v3-传递)。

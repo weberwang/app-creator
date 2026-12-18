@@ -11,7 +11,7 @@ const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
 /** 只驱动正式视图的工具调用和事件，不使用真实计时器或启动面板服务。 */
-function mount(initial = {}, host = {}) {
+function mount(initial = {}, host = {}, tools = {}) {
   const timers = new Map();
   const nodes = new Map();
   const reads = [], refreshes = [], receipts = [], opens = [];
@@ -44,8 +44,9 @@ function mount(initial = {}, host = {}) {
   const snapshot = { editorSession: 'editor', refreshRevision: 0, workItems: [], stages: [{ id: 'release', label: '发布' }], ...initial };
   const stageReads = [];
   const latest = { ...snapshot };
-  /** 仅模拟刷新与原卡恢复，不允许发送、确认或新开工坊。 */
+  /** 除用例明确指定的工具外，仅允许刷新和恢复原卡。 */
   async function callTool(name, args) {
+    if (Object.hasOwn(tools, name)) return tools[name](args);
     if (name === 'open_workshop_inline_review') {
       opens.push(args);
       return { html: '<html></html>', snapshot: { token: 'renewed', editorSession: 'renewed', reconnectKey: 'same' } };
@@ -125,7 +126,8 @@ test('聊天更新当前审阅时明确提示用户，返回刷新后已办结�
   ui.reads[0].resolve({ revision: 1, stageStamp: 'after' });
   await ui.settle();
   const back = panel.children[0];
-  assert.match(back.previous.children[1].textContent, /保留在本页/);
+  const location = back.previous.children.find((node) => node.className === 'workshop-review-location');
+  assert.match(location.textContent, /保留在本页/);
   assert.equal(ui.refreshes.length, 0);
   back.emit('click');
   await ui.settle();
@@ -134,7 +136,8 @@ test('聊天更新当前审阅时明确提示用户，返回刷新后已办结�
   panel.previous.children[1].emit('click');
   assert.equal(frame.hidden, false);
   assert.equal(frame.isConnected, true);
-  assert.match(back.previous.children[1].textContent, /不能提交/);
+  assert.match(location.textContent, /不能提交/);
+  assert.equal(back.previous.children.find((node) => node.className === 'workshop-review-previous').hidden, true);
 });
 
 test('决定落盘和新送审早于发送完成，发送失败保留子卡，成功重试后自动进入最新稿', async () => {
@@ -447,6 +450,141 @@ test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转',
   ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
   await ui.settle();
   assert.deepEqual(ui.stageReads, ['V1', 'V2', 'V1', 'V1']);
+});
+
+/** 用同名的兄弟批次检验回退按工作项、记录和当前代次打开，不依赖列表顺序。 */
+async function previousPanel() {
+  const stageId = 'scene-production';
+  const current = { path: 'home.json', stageId, visualStage: 'V3', projectId: 'project', reviewRound: 'r1' };
+  const target = { id: 'plan', title: '设计稿', stageId, visualStage: 'V2', workItemPath: current.path, historyId: 'approved' };
+  const calls = [];
+  const service = { historyId: target.historyId, openable: true };
+  const ui = mount({ stages: [{ id: stageId, label: '模块' }], current, workItems: [current] }, {}, {
+    /** 只接受单卡预览，不允许回退整个阶段。 */
+    preview_app_workshop_review_reset(args) {
+      calls.push(['preview', args.workItemPath, args.reviewId]);
+      return { token: 'bound', review: { ...target, batchId: 'shop', historyId: service.historyId }, affectedStages: [{ id: 'V2' }],
+        affectedReviews: [{ ...target, decision: 'APPROVED' }], retainedReviews: [] };
+    },
+    /** 仅在真实点击确认后切换至重置后的模块轮次。 */
+    apply_app_workshop_review_reset(args) {
+      calls.push(['apply', args.token, args.reopenOnly]);
+      ui.latest.current = { ...current, visualStage: 'V2', reviewRound: 'r2' };
+      ui.latest.workItems = [ui.latest.current];
+      return { reset: true, reviewId: target.id };
+    },
+    /** 概览和正式阶段回读分开，防止误开列表第一项。 */
+    read_app_workshop_stage(args) {
+      if (args.moduleOverview) return { stageId, moduleOverview: [] };
+      calls.push(['stage', args.workItemPath, args.visualStage]);
+      const row = { ...target, historyId: 'new', decision: 'PENDING' };
+      return { ...args, reviews: [{ ...row, id: 'another' }, { ...row, openable: service.openable }] };
+    },
+  });
+  await ui.settle();
+  ui.bridge.request = async (_, params) => {
+    assert.equal(params.name, 'set_workshop_review_editing');
+    return {};
+  };
+  ui.view.open({ html: '当前卡', snapshot: { workItemPath: current.path, editorSession: 'child', decision: 'PENDING' },
+    previousReview: target }, 'current');
+  await ui.send('ui/notifications/initialized');
+  await ui.send('ui/notifications/workshop-editing');
+  const panel = ui.get('workshop-preview').next;
+  const previous = panel.children[0].previous.children.find((node) => node.className === 'workshop-review-previous');
+  return { ...ui, calls, panel, previous, service };
+}
+
+test('确认重置此审阅才通知 Codex，消息异常或已发送都不重复重置', async () => {
+  const stageId = 'commercial-initiation';
+  const current = { path: 'project.json', projectId: 'project', stageId };
+  const target = { id: 'concept', workItemPath: current.path, title: '立项', decision: 'APPROVED', resettable: true };
+  const editorSelection = { stageId, resetMode: 'review', resetWorkItemPath: current.path, reviewId: target.id };
+  for (const mode of ['success', 'failed', 'waiting', 'missing', 'other']) {
+    const calls = [];
+    const request = { requestId: 'reset', status: mode === 'waiting' ? 'waiting' : 'registered',
+      workItemPath: mode === 'other' ? 'other.json' : current.path, message: '已重置立项，请补充同步方案。' };
+    const ui = mount({ stages: [{ id: stageId, label: '立项' }], current, workItems: [current], editorSelection }, {
+      /** 模拟宿主接收消息和回执丢失，均不调用真实对话。 */
+      async sendMessage(text) {
+        calls.push(text);
+        if (mode === 'failed') throw new Error('未收到回执');
+      },
+    }, {
+      /** 只展示已选中的一张卡片。 */
+      read_app_workshop_stage() { return { stageId, reviews: [target], outputs: [] }; },
+      /** 预览没有续作，确认后才能发送。 */
+      preview_app_workshop_review_reset() { return { token: 'reset-token', review: target, affectedStages: [] }; },
+      /** 重放与首次确认使用同一个请求。 */
+      apply_app_workshop_review_reset(args) {
+        calls.push([args.token, args.reopenOnly]);
+        return { reset: true, reviewId: target.id, workshopContinuation: mode === 'missing' ? undefined : request };
+      },
+    });
+    await ui.settle();
+    ui.get('workshop-reset-reason').value = '补充同步方案';
+    ui.get('workshop-reset-preview').emit('click');
+    await ui.settle();
+    assert.deepEqual(calls, []);
+    assert.match(ui.get('workshop-reset-status').textContent, /发送给 Codex/u);
+    ui.get('workshop-reset-confirm').emit('click');
+    ui.get('workshop-reset-confirm').emit('click');
+    await ui.settle();
+    assert.deepEqual(calls, [['reset-token', undefined], ...(['success', 'failed'].includes(mode) ? [request.message] : [])]);
+    assert.equal(ui.refreshes.length, 1);
+    const status = ui.get('workshop-reset-status').textContent;
+    assert.match(status, /已重置当前审阅/u);
+    if (mode === 'failed') assert.match(status, /无需再次重置/u);
+    if (['missing', 'other'].includes(mode)) assert.match(status, /未发送 Codex 消息/u);
+  }
+});
+
+test('上一步审阅先预览，取消保留原卡草稿，确认后只打开回读的目标批次', async () => {
+  const ui = await previousPanel();
+  const frame = ui.panel.children.at(-1);
+  const confirm = ui.get('workshop-reset-confirm');
+  assert.equal(ui.previous.hidden, false);
+  assert.match(ui.previous.title, /设计稿/u);
+  ui.previous.emit('click');
+  await ui.settle();
+  assert.deepEqual(ui.calls, [['preview', 'home.json', 'plan']]);
+  assert.equal(ui.panel.inert, true);
+  assert.match(ui.get('workshop-reset-target').textContent, /模块 · V2 · 设计稿 · shop/u);
+  assert.equal(confirm.textContent, '确认回退并修改');
+  await ui.send('tools/call', { name: 'submit_stage5_review' });
+  ui.get('workshop-reset-cancel').emit('click');
+  confirm.emit('click');
+  assert.equal(ui.panel.inert, false);
+  assert.equal(ui.panel.children.at(-1), frame);
+  assert.equal(ui.calls.length, 1);
+  ui.previous.emit('click');
+  await ui.settle();
+  confirm.emit('click');
+  confirm.emit('click');
+  await ui.settle();
+  assert.deepEqual(ui.calls.slice(1), [['preview', 'home.json', 'plan'], ['apply', 'bound', true], ['stage', 'home.json', 'V2']]);
+  assert.deepEqual(ui.opens.map(({ workItemPath, reviewId }) => [workItemPath, reviewId]), [['home.json', 'plan']]);
+  assert.equal(ui.previous.hidden, true);
+  assert.equal(frame.hidden, true);
+});
+
+test('上一步审阅的已确认轮次变化时拒绝继续，材料需重送时不跳转别的待办', async () => {
+  const ui = await previousPanel();
+  ui.service.historyId = 'replaced';
+  ui.previous.emit('click');
+  await ui.settle();
+  assert.match(ui.get('workshop-reset-status').textContent, /上一步审阅已变化/u);
+  ui.get('workshop-reset-confirm').emit('click');
+  assert.equal(ui.calls.length, 1);
+  ui.get('workshop-reset-cancel').emit('click');
+  ui.service.historyId = 'approved';
+  ui.service.openable = false;
+  ui.previous.emit('click');
+  await ui.settle();
+  ui.get('workshop-reset-confirm').emit('click');
+  await ui.settle();
+  assert.equal(ui.opens.length, 0);
+  assert.match(ui.get('workshop-reset-status').textContent, /重新送审/u);
 });
 
 test('重置表单打开时不覆盖输入，取消后无需定时检查即可消费通知', async () => {

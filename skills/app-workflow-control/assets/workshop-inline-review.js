@@ -143,7 +143,7 @@
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
-  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure }) {
+  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious }) {
     const panel = document.createElement('section');
     panel.hidden = true;
     panel.className = 'workshop-review-panel';
@@ -158,9 +158,17 @@
     let initialized = false;
     const drafts = new Map();
     const archived = new Set();
-    const navigation = window.workshopReviewShell?.navigation(back, resetDraft);
+    const navigation = window.workshopReviewShell?.navigation(back, resetDraft, onPrevious && previousReview);
     const renderShelf = window.workshopReviewShell?.draftShelf(panel, inspectDraft);
     let nextContext;
+
+    /** 只有父页开卡回执能指定前一项，子卡消息和只读草稿不能发起撤回。 */
+    function previousReview() {
+      if (!active || panel.inert || active.busy || active.reconnecting || active.pendingWrites || active.submitted
+        || active.awaitingDelivery || active.delivered || active.stale || active.inspecting) return;
+      const target = active.context?.previousReview;
+      if (target?.historyId && target.workItemPath === active.snapshot.workItemPath) onPrevious(target);
+    }
 
     /** 每个沙箱单独登记占用，换证、显式放弃和成功送达时只释放自己的标记。 */
     async function setEditing(current, editing) {
@@ -188,12 +196,12 @@
 
     /** 隐藏草稿通过独立入口找回，失效与同名新稿不能共用一份缓存。 */
     function renderDrafts() {
-      renderShelf?.([...archived, ...drafts.values()].filter(protectedDraft), active?.busy);
+      renderShelf?.([...archived, ...drafts.values()].filter(protectedDraft), panel.inert || active?.busy);
     }
 
     /** 查看旧窗口不重新发送初始化消息，也不允许跨过服务端的新稿核验。 */
     function inspectDraft(draft) {
-      if (active?.busy || (!archived.has(draft) && drafts.get(draft.entryId) !== draft)) return;
+      if (panel.inert || active?.busy || (!archived.has(draft) && drafts.get(draft.entryId) !== draft)) return;
       if (active) close(false);
       if (drafts.get(draft.entryId) === draft) drafts.delete(draft.entryId);
       archived.delete(draft);
@@ -208,6 +216,7 @@
 
     /** 保留原始窗口供核对和复制，明确放弃前不销毁填写与附件。 */
     function showInspection(draft) {
+      navigation?.setPrevious();
       draft.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-inspection' }, '*');
       navigation?.status(draft.stale ? '审阅已决定或已换版，旧草稿仅供查看，不能提交。'
         : '正在查看本页草稿。请从阶段详情打开原审阅，核对版本后继续编辑。');
@@ -288,11 +297,13 @@
     /** 并发读取和自动重连共用一次恢复。旧请求返回时不得覆盖已经切换的卡片。 */
     async function reconnectReview(current) {
       if (!current.reconnecting) {
-        current.reconnecting = current.reopen().then(({ snapshot }) => {
+        current.reconnecting = current.reopen().then(({ snapshot, previousReview }) => {
           if (active !== current || !restoreReview(current, snapshot)) {
             if (active === current && protectedDraft(current)) markStale(current);
             throw new Error('审阅版本已变化，请返回阶段详情核对新稿。');
           }
+          current.context.previousReview = previousReview;
+          navigation?.setPrevious(previousReview);
         }).finally(() => { current.reconnecting = null; });
       }
       return current.reconnecting;
@@ -341,6 +352,7 @@
     /** 离开时解除当前通信绑定，已提交或无法重新校验的文档直接清除。 */
     function close(refresh = true) {
       if (!active) return true;
+      if (panel.inert) return false;
       // 提交与发送之间还有附件编码等异步步骤，此时销毁子卡会丢失唯一一份输入。
       if (active.busy) {
         if (refresh) active.closeRequested = true;
@@ -370,6 +382,7 @@
       window.clearTimeout?.(current.timer);
       current.busy = false;
       navigation?.setBusy(false);
+      if (current.submitted || current.awaitingDelivery || current.delivered) navigation?.setPrevious();
       if (current.stale) showInspection(current);
       renderDrafts();
       back.textContent = navigation?.label || '返回阶段详情';
@@ -437,7 +450,15 @@
         || params.name === 'read_project_review_submission' || params.name === 'read_stage5_submission'
         || params.name === 'prepare_workshop_continuation');
       const sending = method === 'workshop/deliver' || method === 'ui/message';
-      if (method === 'tools/call' && !window.workshopReviewShell?.readOnly(params?.name)) {
+      const writing = method === 'tools/call' && !window.workshopReviewShell?.readOnly(params?.name);
+      // 预览期间保留原窗口及附件，同时拒绝已排队的写入，防止与回退确认交错。
+      if (panel.inert && (writing || submitting || sending)) {
+        current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
+          error: { code: -32603, message: '请先取消上一步审阅的回退预览。' } }, '*');
+        return;
+      }
+      if (writing) {
+        current.pendingWrites = (current.pendingWrites || 0) + 1;
         current.wrote = true;
         navigation?.draft(false);
       }
@@ -511,10 +532,17 @@
         if (submitting || sending) settle(current, false);
         if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
           error: { code: -32603, message: error.message || '操作失败' } }, '*');
+      } finally {
+        if (writing) current.pendingWrites -= 1;
       }
     });
 
     return {
+      /** 取消预览时原地解锁，不销毁当前审阅的草稿或重发初始化消息。 */
+      suspend(value) {
+        panel.inert = value;
+        renderDrafts();
+      },
       /** 导航归属来自父页，未成功开卡时不会影响当前视图。 */
       prepare(context, owner) {
         nextContext = owner ? { ...context, moduleScope: moduleScope(owner) } : context;
@@ -573,9 +601,9 @@
       /** 阶段切换自身会加载新详情，避免再次刷新旧阶段覆盖导航结果。 */
       leave() { return close(false); },
       /** 挂载服务端校验过的完整卡片资源和同一轮审阅快照。 */
-      open({ html, snapshot }, entryId, reopen) {
+      open({ html, snapshot, previousReview }, entryId, reopen) {
         if (active?.busy) throw new Error('正在提交审阅，请等待发送完成。');
-        const context = nextContext;
+        const context = { ...nextContext, previousReview };
         nextContext = undefined;
         back.textContent = context?.back || '返回阶段详情';
         if (typeof html !== 'string' || !html.trim() || typeof snapshot?.editorSession !== 'string'

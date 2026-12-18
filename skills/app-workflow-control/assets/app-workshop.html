@@ -20,7 +20,7 @@
     <div class="workshop-reset">
       <p id="workshop-reset-status" class="workshop-notice" role="status" aria-live="polite" tabindex="-1"></p>
       <section id="workshop-reset-panel" hidden aria-labelledby="workshop-reset-title">
-        <h3 id="workshop-reset-title">重置</h3>
+        <h3 id="workshop-reset-title" tabindex="-1">重置</h3>
         <div class="workshop-reset-fields">
           <p id="workshop-reset-target" class="workshop-muted"></p>
           <label for="workshop-reset-reason">重置原因<textarea id="workshop-reset-reason" maxlength="1000" placeholder="说明为什么需要重置"></textarea></label>
@@ -102,7 +102,7 @@
     }
     // 只替换阶段详情，审阅时仍可查看阶段进度并切换待办。
     const inlineReview = window.mountWorkshopInlineReview?.({ root: document.getElementById('workshop-preview'),
-      rawRequest, onClose: async (origin) => {
+      rawRequest, onPrevious: (target) => openReset({ ...target, previous: true }), onClose: async (origin) => {
         await refresh();
         if (!inlineReview?.active) window.workshopReviewShell?.restoreFocus(origin);
       }, onSettled: () => updates?.settled(), onReviewed: () => updates?.request?.(), onFailure: error => updates?.disconnect?.(error) });
@@ -196,6 +196,7 @@
 
     /** 关闭表单时丢弃与上次审阅绑定的预览。 */
     function closeReset() {
+      if (resetTarget?.previous) inlineReview.suspend(false);
       invalidateResetPreview();
       elements.resetPanel.hidden = true;
       elements.resetTarget.textContent = '';
@@ -206,20 +207,8 @@
       elements.resetEngineeringFiles.checked = false;
     }
 
-    /** 项目阶段优先绑定当前工作项，模块阶段只绑定当前显示的模块及其 V 阶段。 */
-    function stageResetTarget() {
-      const isModule = selectedStageId === 'scene-production';
-      const targetStage = isModule && selectedVisualStage ? selectedVisualStage : selectedStageId;
-      const projectId = currentData?.current?.projectId;
-      const candidates = (currentData?.workItems || []).filter((item) =>
-        item.projectId === projectId && item.resetTargets?.some(({ id }) => id === targetStage)
-        && (!isModule || item.path === selectedModulePath));
-      const activeFoundation = selectedStageId === 'foundation-engineering' && candidates.find(({ state }) => state !== 'COMPLETE');
-      const item = candidates.find(({ path }) => path === (fixedItem || currentData.current?.path))
-        || activeFoundation || candidates[0];
-      return item && { workItemPath: item.path, targetStage, title: item.title || item.id,
-        stageLabel: item.resetTargets.find(({ id }) => id === targetStage).label };
-    }
+    /** 阶段重置始终使用当前视图的作用范围。 */
+    const stageResetTarget = () => workshopStageResetTarget(currentData, fixedItem, selectedStageId, selectedModulePath, selectedVisualStage);
 
     /** 打开当前工坊中的重置表单，操作仍须预览和确认。 */
     async function openReset(target) {
@@ -227,10 +216,18 @@
       closeReset();
       resetTarget = target;
       resetOrigin = document.activeElement;
-      elements.resetTitle.textContent = target.targetStage ? '重置阶段' : '重置审阅';
+      elements.resetTitle.textContent = target.previous ? '回到上一步审阅' : target.targetStage ? '重置阶段' : '重置审阅';
       elements.resetOptions.hidden = !target.targetStage;
       elements.resetTarget.textContent = target.stageLabel ? `${target.stageLabel} · ${target.title}` : target.title;
       elements.resetPanel.hidden = false;
+      if (target.previous) {
+        // 保留当前窗口直到用户确认。只预览撤回范围，不代替用户签发新的决定。
+        inlineReview.suspend(true);
+        elements.resetReason.value = '回到上一步审阅，修改此前已确认的内容';
+        elements.resetTitle.focus?.();
+        elements.resetPanel.scrollIntoView?.({ block: 'start' });
+        return previewReset();
+      }
       elements.resetReason.focus?.();
     }
 
@@ -264,25 +261,15 @@
           { projectPath, workItemPath: target.workItemPath, ...scope, reason });
         if (version !== resetVersion) return;
         const matches = target.targetStage ? result?.target === target.targetStage : result?.review?.id === target.id;
+        if (target.previous && (result?.review?.historyId !== target.historyId || result?.review?.workItemPath !== target.workItemPath)) {
+          throw new Error('上一步审阅已变化，请取消并刷新工坊后再试。');
+        }
         if (typeof result?.token !== 'string' || !result.token || !matches
           || !Array.isArray(result.affectedStages)) {
           throw new Error('重置预览内容不完整，请重试。');
         }
-        const stages = result.affectedStages.map((stage) => stage.label || stage.id);
-        window.workshopReviewVisual?.render(resetField('diagram'), { title: target.title, kind: '重置影响', items: stages });
-        renderTextList(elements.resetStages, stages);
-        renderWorkshopResetReviews(resetField('reviews'), result, currentData, makeElement, reviewStatus);
-        const files = Array.isArray(result.files) ? result.files : [];
-        const willMove = files.some(({ action }) => action === 'delete');
-        elements.resetFileSummary.textContent = willMove ? '选中的可清理文件将移入恢复目录。' : '本次重置保留文件。后续推进时自动删除无引用的失效工作流文件，保留审阅历史和工程文件。';
-        renderTextList(elements.resetFiles, files.map(({ path, action, reason }) =>
-          `${action === 'delete' ? '移出' : '保留'} ${path}${reason ? `（${reason}）` : ''}`));
-        renderTextList(elements.resetWarnings, result.warnings);
+        renderWorkshopResetImpact({ target, result, elements, resetField, renderTextList, currentData, makeElement, reviewStatus });
         resetToken = result.token;
-        elements.resetResult.hidden = false;
-        elements.resetConfirm.textContent = willMove ? '确认重置并清理' : '确认重置';
-        elements.resetConfirm.hidden = false;
-        elements.resetStatus.textContent = '请核对审阅和受影响范围。';
       } catch (error) {
         if (version === resetVersion) elements.resetStatus.textContent = error.message || '重置预览失败，请重试。';
       } finally {
@@ -296,13 +283,14 @@
       if (resetBusy || !resetToken) return;
       const token = resetToken;
       const version = resetVersion;
+      let reopen;
       setResetBusy(true);
       elements.resetConfirm.setAttribute('aria-busy', 'true');
       elements.resetConfirm.textContent = elements.resetStatus.textContent = '正在执行重置…';
       try {
         const target = resetTarget;
         const result = await callTool(target.targetStage ? 'apply_app_workshop_reset' : 'apply_app_workshop_review_reset',
-          { projectPath, token });
+          { projectPath, token, ...(target.previous && { reopenOnly: true }) });
         if (version !== resetVersion) return;
         const matches = target.targetStage ? result?.targetStage === target.targetStage : result?.reviewId === target.id;
         if (!result?.reset || !matches) throw new Error('服务未返回对应的重置结果。');
@@ -310,12 +298,27 @@
         closeReset();
         const moved = result.removed?.length || 0;
         const summary = target.targetStage ? `已重置「${target.stageLabel}」${result.revision ? `（工作项版本 ${result.revision}）` : ''}。`
-          : '已重置当前审阅。';
+          : target.previous ? '已撤回「' + target.title + '」的确认。' : '已重置当前审阅。';
         const files = moved ? `已将 ${moved} 个文件移入恢复目录。` : '未移出文件。';
         elements.resetStatus.textContent = [summary, files, ...(result.warnings || [])].join(' ');
         elements.resetStatus.classList.add('is-complete');
         elements.resetStatus.focus?.();
-        await refresh(target.targetStage ? target.workItemPath : fixedItem, true);
+        if (target.previous) {
+          inlineReview.leave();
+          selectedStageId = target.stageId;
+          selectedModulePath = target.stageId === 'scene-production' ? target.workItemPath : '';
+          selectedVisualStage = target.visualStage || '';
+          selectedReviewId = target.id;
+          // 只打开回读后仍属原工作项的那一张待审卡，不能替用户确认重审或换到其他待办。
+          if (await refresh(target.workItemPath, true)) {
+            reopen = activeReviews.find((row) => row.id === target.id && row.workItemPath === target.workItemPath
+              && workshopReviewState(row) === 'PENDING' && row.openable !== false);
+            if (!reopen) elements.resetStatus.textContent += ' 当前材料还不能直接打开，请查看阶段提示并重新送审。';
+          }
+        } else {
+          if (!target.targetStage) await notifyWorkshopReviewReset(result, target, sendMessage, elements.resetStatus);
+          await refresh(target.targetStage ? target.workItemPath : fixedItem, true);
+        }
       } catch (error) {
         if (version === resetVersion) {
           invalidateResetPreview();
@@ -327,6 +330,7 @@
         elements.resetConfirm.setAttribute('aria-busy', 'false');
         setResetBusy(false);
       }
+      if (reopen) await openPendingReview(reopen, reopen);
     }
 
     /** 渲染可通过鼠标或键盘选择的阶段节点。 */
@@ -379,15 +383,7 @@
       else if (target.right > viewport.right) elements.flowScroll.scrollLeft += target.right - viewport.right;
     }
 
-    /** 记录状态不跟随阶段变化。当前入口另有辅助操作时，仍按其实际用途提示。 */
-    function reviewStatus(review, compact = false) {
-      if (review.kind === 'game_balance') return '辅助工具';
-      if (review.kind === 'local-reference') return '选择参考';
-      const labels = { APPROVED: '已确认', ROUTES_SELECTED: '已选路线，待同步', REJECTED: compact ? '待修改' : '修改意见已提交',
-        PENDING: !review.status && review.openable === false ? '待送审' : '待审阅',
-        STALE: '需重新确认', BLOCKED: '受阻', NOT_REQUIRED: '无需审阅', RESET: '已重置', SUPERSEDED: '已有新版' };
-      return labels[workshopReviewState(review)] || '状态未登记';
-    }
+    const reviewStatus = workshopReviewStatus;
 
     /** 只呈现实际登记的审阅结果，单卡重置绑定选中的审阅身份。 */
     function renderReviews(data, container = elements.previewContent) {
@@ -842,6 +838,7 @@
           renderReviews(data);
           renderOutputs(data);
         }
+        return version === previewVersion;
       } catch (error) {
         if (version !== previewVersion) return;
         if (updates?.blocked?.()) {
@@ -923,7 +920,7 @@
           selectedReviewId = focusReviewId = next.id;
         }
         elements.notice.textContent = '';
-        if (follow?.stage || selectedStageId) await selectStage(follow?.stage || selectedStageId, afterReset);
+        if (follow?.stage || selectedStageId) return await selectStage(follow?.stage || selectedStageId, afterReset);
         else { clearPreview(); elements.previewStatus.textContent = '选择阶段查看审阅结果'; }
       } catch (error) {
         if (version === requestVersion) {

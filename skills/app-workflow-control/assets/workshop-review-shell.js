@@ -22,12 +22,14 @@
     target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
-  /** 两种宿主复用同一栏。草稿仅重建本地输入，已签发的决定从阶段详情另走令牌预览和确认。 */
-  function navigation(back, reset) {
+  /** 返回详情、回退已签发的决定和清空本地输入各自独立，回退只由宿主发起预览。 */
+  function navigation(back, reset, onPrevious) {
     const bar = node('nav', 'workshop-review-bar');
     bar.setAttribute('aria-label', '审阅导航');
     back.className = 'workshop-review-back';
     const where = node('span', 'workshop-review-location');
+    const previous = node('button', 'workshop-review-previous', '上一步审阅');
+    previous.setAttribute('aria-controls', 'workshop-reset-panel');
     const request = node('button', 'workshop-reset-draft', '重置草稿');
     const preview = node('div', 'workshop-draft-check');
     preview.setAttribute('role', 'group');
@@ -37,13 +39,13 @@
     const confirm = node('button', 'workshop-confirm-draft', '确认重置草稿');
     preview.append(notice, cancel, confirm);
     back.before(bar);
-    bar.append(back, where, request, preview);
+    bar.append(back, previous, where, request, preview);
     let label;
     let busy = false;
     let generation = 0;
     let pending = false;
     let discarding = false;
-    bar.hidden = request.hidden = preview.hidden = true;
+    bar.hidden = previous.hidden = request.hidden = preview.hidden = true;
 
     /** 更换卡片、提交或取消时立即撤销旧草稿的确认入口。 */
     function cancelReset(focus = false) {
@@ -55,7 +57,7 @@
     /** 有提交回执或交接在途时锁定重建，不得以清空输入重放操作。 */
     function setBusy(value) {
       busy = value;
-      confirm.disabled = request.disabled = busy;
+      previous.disabled = confirm.disabled = request.disabled = busy;
       if (value) cancelReset();
     }
 
@@ -78,6 +80,18 @@
       where.setAttribute('role', 'status');
     }
 
+    /** 只展示服务端核对过的目标，换稿、只读查看及提交后撤掉入口。 */
+    function setPrevious(target) {
+      previous.hidden = !onPrevious || !target?.historyId;
+      previous.title = previous.hidden ? '' : '回到「' + target.title + '」修改已确认内容';
+      previous.setAttribute('aria-label', previous.hidden ? '上一步审阅' : '上一步审阅，' + previous.title);
+    }
+
+    previous.addEventListener('click', () => {
+      if (busy || previous.hidden || bar.hidden) return;
+      cancelReset();
+      onPrevious();
+    });
     request.addEventListener('click', () => {
       if (busy || request.hidden) return;
       if (!preview.hidden) return cancelReset(true);
@@ -107,7 +121,7 @@
     });
 
     return {
-      draft, setBusy, status,
+      draft, setBusy, setPrevious, status,
       /** 返回文案与实际入口对应，提交状态变化后也恢复同一目的地。 */
       get label() { return label || '返回阶段详情'; },
       /** 已连接同一稿件时直接恢复原窗口和导航，草稿只存在当前工作区。 */
@@ -119,6 +133,7 @@
         where.textContent = context.location || '';
         where.hidden = !where.textContent;
         bar.hidden = back.hidden = false;
+        setPrevious(context.previousReview);
         setBusy(false);
         draft(false);
         back.focus?.({ preventScroll: true });

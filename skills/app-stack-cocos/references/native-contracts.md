@@ -724,6 +724,7 @@ Creator 编辑器、AssetDB、Scene/Node/Component、Prefab 和构建操作按[C
 - [工作流门禁](../../cocos-game-ui-layout/references/workflow-gates.md)
 - [证据矩阵](../../cocos-game-ui-layout/references/evidence-matrix.md)
 - [拆解时确定九宫格](../../cocos-game-asset-integration/references/nine-slice-ui.md)
+- [胶囊底板按高度选帧与运行回读](../../cocos-game-asset-integration/references/nine-slice-ui.md#胶囊底板)。只允许等高帧横向伸展，尺寸写入前检查中心与拉伸上限，换肤和重排后复查前景与热区。
 - [游戏内文案](../../cocos-game-ui-layout/references/game-copy.md)
 
 <a id="mode-cocos-game-ui-layout--ui-相对布局约束"></a>

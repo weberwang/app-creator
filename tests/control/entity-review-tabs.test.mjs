@@ -301,8 +301,10 @@ test('聊天面板隐藏当前工作项，刷新和阶段预览沿用项目路�
   assert.equal(request.params.arguments.workItemPath, first.path);
 });
 
-test('审阅之间切换并预览对应审阅后才能确认重置', async () => {
-  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
+test('切换审阅后只允许确认最新预览，通过原卡发送一次重置消息', async () => {
+  const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri, { sharedCardClient: true });
+  /** 仅回复当前工具调用，宿主消息单独应答。 */
+  const reply = (structuredContent) => panel.deliver({ id: panel.current().id, result: { structuredContent } });
   const current = { path: 'work/one.json', projectId: 'p', stageId: 'scene-production', title: '报名模块', visualStage: 'V2' };
   const dashboard = { project: { path: 'E:/project' }, current, workItems: [current],
     stages: [{ id: 'scene-production', number: 5, label: '模块实现', status: 'current' }], visualStages: [] };
@@ -310,14 +312,10 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
   await enterModuleDetails(panel, [current], current);
-  const stageRequest = panel.current();
-  await panel.deliver({ id: stageRequest.id, result: { structuredContent: {
-    stageId: 'scene-production', workItemPath: current.path, visualStage: 'V2',
-    reviews: [
+  await reply({ stageId: 'scene-production', workItemPath: current.path, visualStage: 'V2', reviews: [
       { id: 'decomposition', title: '拆解审阅', workItemPath: current.path, decision: 'APPROVED', summary: '拆解已确认', resettable: true },
       { id: 'layout', title: '布局审阅', workItemPath: current.path, decision: 'REJECTED', feedback: '移动标题', resettable: true },
-    ],
-  } } });
+  ] });
   const tabs = panel.getNode('workshop-review-tabs');
   assert.deepEqual(tabs.children.map(({ textContent }) => textContent), ['拆解审阅', '布局审阅']);
   tabs.children[1].dispatch('click');
@@ -335,10 +333,9 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
     projectPath: dashboard.project.path, workItemPath: current.path, reviewId: 'layout', reason: '调整布局',
   });
   assert.equal(node('confirm').hidden, true);
-  await panel.deliver({ id: preview.id, result: { structuredContent: {
-    token: 'preview-layout', review: { id: 'layout', title: '布局审阅', decision: 'REJECTED' },
+  await reply({ token: 'preview-layout', review: { id: 'layout', title: '布局审阅', decision: 'REJECTED' },
     affectedStages: [{ id: 'V2', label: 'V2 设计与生产' }], files: [{ path: 'reviews/layout.json', action: 'keep' }], warnings: [],
-  } } });
+  });
   assert.equal(node('confirm').hidden, false);
   assert.match(panelText(node('stages')), /V2 设计与生产/);
   assert.match(panelText(node('files')), /reviews\/layout\.json/);
@@ -346,19 +343,24 @@ test('审阅之间切换并预览对应审阅后才能确认重置', async () =>
   node('reason').dispatch('input');
   assert.equal(node('confirm').hidden, true);
   node('preview').dispatch('click');
-  const fresh = panel.current();
-  await panel.deliver({ id: fresh.id, result: { structuredContent: {
-    token: 'preview-fresh', review: { id: 'layout' }, affectedStages: [], files: [], warnings: [],
-  } } });
+  await reply({ token: 'preview-fresh', review: { id: 'layout' }, affectedStages: [], files: [], warnings: [] });
   node('confirm').dispatch('click');
   const apply = panel.current();
   assert.equal(apply.params.name, 'apply_app_workshop_review_reset');
   assert.equal(apply.params.arguments.token, 'preview-fresh');
-  await panel.deliver({ id: apply.id, result: { structuredContent: { reset: true, reviewId: 'layout', removed: [], warnings: [] } } });
+  const request = { projectPath: dashboard.project.path, workItemPath: current.path, requestId: 'id', message: '重新决定布局' };
+  await reply({ reset: true, reviewId: 'layout', workshopContinuation: { ...request, status: 'registered' } });
+  assert.equal(panel.current().params.name, 'begin_workshop_continuation_delivery');
+  await reply({ canSend: true, deliveryId: 'send' });
+  assert.equal(panel.requests.filter(({ method }) => method === 'ui/message').length, 1);
+  assert.equal(panel.current().params.content[0].text, request.message);
+  await panel.deliver({ id: panel.current().id, result: {} });
+  assert.equal(panel.current().params.name, 'finish_workshop_continuation_delivery');
+  assert.equal(panel.current().params.arguments.result, 'sent');
+  await reply({ ...request, status: 'waiting' });
   assert.match(node('status').textContent, /已重置当前审阅/);
-  const refresh = panel.current();
-  assert.equal(refresh.params.name, 'read_app_workshop');
-  await panel.deliver({ id: refresh.id, result: { structuredContent: dashboard } });
+  assert.equal(panel.current().params.name, 'read_app_workshop');
+  await reply(dashboard);
   assert.equal(panel.current().params.name, 'read_app_workshop_stage');
 });
 

@@ -35,6 +35,7 @@ import { GAME_BALANCE_UI, openGameBalance, OPEN_GAME_BALANCE, PREVIEW_GAME_BALAN
   SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './runtime/game-balance-tools.mjs';
 import { createReviewIndex, projectRoundId, workshopCatalog } from './runtime/workshop-entry.mjs';
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
+import { previousWorkshopReview } from './runtime/workshop-review-results.mjs';
 import { callWorkshopChat, chatReviewTools } from './runtime/workshop-chat-review.mjs';
 import { currentReviewDecisionSource } from './runtime/workshop-review-decision.mjs';
 import { checkRouteContinuation, resumeRouteContinuation, workshopContinuationTools } from './runtime/workshop-continuation.mjs';
@@ -118,7 +119,11 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
     workItemPath: snapshot.workItemPath ?? dashboard.current?.path ?? workItemPath, reviewId: resumeReviewId });
   const identity = [selection.projectPath, uri, workItemPath, resumeReviewId, version, snapshot.kind, snapshot.reviewId];
   const reconnectKey = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
-  return result({ html, ...(recheckKey && { resumeReviewId }),
+  let previousReview;
+  try {
+    if (workItemPath !== '@project') previousReview = previousWorkshopReview(selection.projectPath, dashboard.current, reviewId, snapshot);
+  } catch { /* 历史缺失或已损坏时仍允许打开当前卡片。 */ }
+  return result({ html, ...(previousReview && { previousReview }), ...(recheckKey && { resumeReviewId }),
     snapshot: { ...snapshot, editorSession: childId, reconnectKey } }, '已准备卡内审阅');
 }
 

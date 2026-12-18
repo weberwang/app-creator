@@ -195,6 +195,34 @@ V2.2 在原有 `parts.json` 中执行[背景专项拆解](../../app-asset-workfl
   "bounds": { "x": -180, "y": 0, "width": 1440, "height": 2520 } }
 ```
 
+### 九宫格制作与实测
+
+使用正式二维 `visual-target` 的项目在 V2.2 的 `asset` 组件中填写 `production.slicePolicy`。`production.width/height` 写正式小图或图集选帧尺寸。按[胶囊底板与中心拉伸](../../app-ui-layout/references/relative-layout.md#胶囊底板与中心拉伸)在 `material` 说明安全切线与可伸展依据。以下为高度 105、目标宽 152 至 178 的示例，切线和倍率须按实际素材确定。
+
+```json
+{
+  "shape": "capsule",
+  "border": { "left": 63, "right": 63, "top": 5, "bottom": 5 },
+  "maxStretch": { "x": 2, "y": 1 }
+}
+```
+
+`frame` 用于固定角边的框体，`capsule` 用于左右端帽随高度定型的底板。中心两轴上限均为不小于 1 的有限数，胶囊纵向上限固定为 1。Cocos、Phaser、Three.js 现有合同不接受上下均为零。V2.3 素材行的 `nineSlice` 必须等于 `border`，省略 `fit`。登记、复用和预览按每个实际单元核对显示尺寸和伸展上限。更换高度或端帽时重新选择匹配规格。
+
+V3 在各消费组与状态的 `observations[].nineSlices` 逐组件提交实测。下例为一条读数。使用 `grid` 时按选中的零基格号逐格补 `cell`，非网格省略。
+
+```json
+{
+  "id": "confirm-skin",
+  "sourceSize": { "width": 152, "height": 105 },
+  "border": { "left": 63, "right": 63, "top": 5, "bottom": 5 },
+  "displaySize": { "width": 178, "height": 105 },
+  "scale": 1, "transformScaleX": 1, "transformScaleY": 1
+}
+```
+
+`id` 对应拆解组件，源帧和边界从生效资源回读，`displaySize` 为实际单元的逻辑尺寸。`scale` 为固定边倍率，无专用属性时从实际边宽换算。两个变换值为剔除设备映射后的自身及祖先合成倍率。代表状态用同次 `runtimeNodes` 核对，其他状态按各自冻结组件框核对。重复、漏报、串组、倍率偏差或中心超限均阻断。保留各栈原生读数与极值实测，视觉效果交用户检查。
+
 ### V2.3 独立素材
 
 先填[生产分组底稿](../templates/production-groups.json)，按[美术来源](version-visual-gate.md#module-art)交实际导入报告。底稿不填 `visualTarget`。UI、HUD、世界内容与供数分开，记录依赖和状态。按 `tasksRef.tasks` 并行派发美术任务。每个任务携带同一主稿、局部区域、全局规范、尺寸、透明背景要求、材质、光照和状态，禁止只凭文字重新设计。角色和动画沿用同一角色基线。
@@ -215,6 +243,8 @@ V2.2 在原有 `parts.json` 中执行[背景专项拆解](../../app-asset-workfl
 控制器使用正式素材和推理布局生成组合预览及独立标注图。检查摘要、原件与选帧尺寸、透明边缘、层级、越界、重叠、裁切和动态模板。标注层不进入正式画面。组合命令不接收外部预览图。冻结前复算布局并核对[生产组结构](../schemas/production-groups.schema.json)、导入和全链引用。文件换版、跳步、改名、使用失效引用均不能进入 V3。
 
 ## 运行还原与终审
+
+九宫格逐状态提交[底板实测](#九宫格制作与实测)，同时验证文字、图标和触摸区域未随底板变形。不能只凭整体布局框一致判定还原。
 
 有蒙版时，按[弹窗蒙版校验](../../app-ui-layout/references/target-layout.md#弹窗蒙版校验)在对应组与状态的 `observations[].dialogBackdrops` 提交实测记录。模态蒙版在代表状态的 `runtimeNodes` 还须给出全屏 `hitBounds`。
 

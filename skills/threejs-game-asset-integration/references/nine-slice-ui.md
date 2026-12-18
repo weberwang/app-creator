@@ -32,6 +32,8 @@
 
 ## V2 到 V3 传递
 
+先按[胶囊底板与中心拉伸](../../app-ui-layout/references/relative-layout.md#胶囊底板与中心拉伸)校验。DOM 分开检查取样线 `border-image-slice` 和显示边 `border-image-width`，要绘制中心时声明 `fill`。[CSS 边框重叠规则](https://www.w3.org/TR/css-backgrounds-3/#border-image-width)会按同一比例缩小四边，不能依赖浏览器自动补救。自建网格检查两轴顶点和 UV 分界严格有序、相邻块共边，避免中心翻转或退化。
+
 1. **V2**：在拆解元素中记录决策，布局生成保留到对应节点。按最小显示框核对固定边和中心；同一纹理用于多个 placement 时，每个框都要满足限制。显式 Sprite 底板容器可同时作为布局父节点，不能通过包装空节点丢失其组件/placement 身份。切片线在当前拆解审阅材料中说明，并随其它拆解事实一起确认。
 2. **V2**：把同一合同复制到对应组件/`expected_assets[].nine_slice`，按 `source_size` 写 `width/height` 并生产小图。普通图片仍按原尺寸合同；多组件区域不能用一个区域级声明覆盖全部资产。真实生成提示词包含小图尺寸、边宽、固定角边及独立文字/装饰要求。保持完整源纹理，禁止 trim、裁角、额外 padding 或按大显示框生产整块皮肤。
 3. **V3**：正式 UI 按已冻结 `nine_slice` 选择适用的呈现路径：DOM 可使用 CSS `border-image` 或等价背景切片；WebGL 场景中的平面贴图必须由项目实现并维护分片几何（例如 4×4 顶点组成九个四边形，并同步切分 UV），也可采用九块独立平面。three.js 没有 `NineSlice` 类或内置 `setSize`/`setDisplaySize` 九宫格 API；不能假设某个 renderer 会自动切片。任何自建实现都须明确纹理、目标尺寸、UV、坐标空间和生命周期，并保持对象基础缩放不改变冻结切片边宽。

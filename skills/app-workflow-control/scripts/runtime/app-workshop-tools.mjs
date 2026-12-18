@@ -122,7 +122,8 @@ export const appWorkshopTools = [
     description: '只提交当前预览所绑定的一张审阅卡，原记录作为历史保留。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'token'], additionalProperties: false,
-      properties: { projectPath: projectPathInput, token: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
+      properties: { projectPath: projectPathInput, token: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
+        reopenOnly: { type: 'boolean', description: '上一步审阅只重开原卡供用户修改，不请求 Codex 返工。' } },
     },
     annotations: { destructiveHint: true, idempotentHint: true },
     _meta: { ui: { visibility: ['app'] } },

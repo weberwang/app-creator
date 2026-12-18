@@ -171,6 +171,72 @@
   }
 </style>
 <script>
+  /** 记录状态不跟随阶段变化。当前入口另有辅助操作时，仍按其实际用途提示。 */
+  function workshopReviewStatus(review, compact = false) {
+    if (review.kind === 'game_balance') return '辅助工具';
+    if (review.kind === 'local-reference') return '选择参考';
+    const labels = { APPROVED: '已确认', ROUTES_SELECTED: '已选路线，待同步', REJECTED: compact ? '待修改' : '修改意见已提交',
+      PENDING: !review.status && review.openable === false ? '待送审' : '待审阅',
+      STALE: '需重新确认', BLOCKED: '受阻', NOT_REQUIRED: '无需审阅', RESET: '已重置', SUPERSEDED: '已有新版' };
+    return labels[workshopReviewState(review)] || '状态未登记';
+  }
+
+  /** 项目阶段优先绑定当前工作项，模块阶段只绑定当前显示的模块及其 V 阶段。 */
+  function workshopStageResetTarget(currentData, fixedItem, selectedStageId, selectedModulePath, selectedVisualStage) {
+    const isModule = selectedStageId === 'scene-production';
+    const targetStage = isModule && selectedVisualStage ? selectedVisualStage : selectedStageId;
+    const projectId = currentData?.current?.projectId;
+    const candidates = (currentData?.workItems || []).filter((item) =>
+      item.projectId === projectId && item.resetTargets?.some(({ id }) => id === targetStage)
+      && (!isModule || item.path === selectedModulePath));
+    const activeFoundation = selectedStageId === 'foundation-engineering' && candidates.find(({ state }) => state !== 'COMPLETE');
+    const item = candidates.find(({ path }) => path === (fixedItem || currentData.current?.path))
+      || activeFoundation || candidates[0];
+    return item && { workItemPath: item.path, targetStage, title: item.title || item.id,
+      stageLabel: item.resetTargets.find(({ id }) => id === targetStage).label };
+  }
+
+  /** 阶段回退与单卡撤回共用影响清单，清理选项仅在阶段重置中生效。 */
+  function renderWorkshopResetImpact({ target, result, elements, resetField, renderTextList, currentData, makeElement, reviewStatus }) {
+    if (target.previous) {
+      // 同一模块可以连续审阅多批同名内容，确认前用本次预览中的阶段与批次区分。
+      const stage = currentData.stages.find((row) => row.id === target.stageId);
+      const label = [stage?.label, target.visualStage, result.review.title, result.review.batchId].filter(Boolean).join(' · ');
+      elements.resetTarget.textContent = '撤回「' + label + '」的确认，依赖它的后续内容需要重新审阅。';
+    }
+    const stages = result.affectedStages.map((stage) => stage.label || stage.id);
+    window.workshopReviewVisual?.render(resetField('diagram'), { title: target.title, kind: '重置影响', items: stages });
+    renderTextList(elements.resetStages, stages);
+    renderWorkshopResetReviews(resetField('reviews'), result, currentData, makeElement, reviewStatus);
+    const files = Array.isArray(result.files) ? result.files : [];
+    const willMove = files.some(({ action }) => action === 'delete');
+    elements.resetFileSummary.textContent = willMove ? '选中的可清理文件将移入恢复目录。' : '本次重置保留文件。后续推进时自动删除无引用的失效工作流文件，保留审阅历史和工程文件。';
+    renderTextList(elements.resetFiles, files.map(({ path, action, reason }) =>
+      `${action === 'delete' ? '移出' : '保留'} ${path}${reason ? `（${reason}）` : ''}`));
+    renderTextList(elements.resetWarnings, result.warnings);
+    elements.resetResult.hidden = false;
+    elements.resetConfirm.textContent = target.previous ? '确认回退并修改' : willMove ? '确认重置并清理' : '确认重置';
+    elements.resetConfirm.hidden = false;
+    elements.resetStatus.textContent = target.previous || target.targetStage ? '请核对审阅和受影响范围。'
+      : '请核对审阅和受影响范围。确认后会将重置原因发送给 Codex，请它修改并重新送审。';
+  }
+
+  /** 只交接本次已落盘的单卡重置。消息失败时保留重置结果，避免用户再次撤回。 */
+  async function notifyWorkshopReviewReset(result, target, sendMessage, status) {
+    const request = result.workshopContinuation;
+    if (!request?.requestId || !request.message || request.workItemPath !== target.workItemPath) {
+      status.textContent += ' 未发送 Codex 消息，请在当前对话说明重置原因。';
+      return;
+    }
+    // 同一预览令牌可能回读到正在发送或已领取的请求，不能重复投递。
+    if (request.status !== 'registered') return;
+    try {
+      await sendMessage(request.message);
+    } catch {
+      status.textContent += ' 未确认 Codex 收到消息，请核对发送状态，无需再次重置。';
+    }
+  }
+
   /** 同名审阅可能分属不同模块。用工作项和阶段说明归属，预览只展示服务端已经核实的影响。 */
   function renderWorkshopResetReviews(container, result, snapshot, makeElement, reviewStatus) {
     container.replaceChildren();

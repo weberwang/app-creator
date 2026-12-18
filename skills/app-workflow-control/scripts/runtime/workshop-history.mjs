@@ -109,6 +109,15 @@ function sameReview(item, stage, row) {
     && (!batch || item.batchId === batch);
 }
 
+/** 回退须对应仍生效的真实决定，不能沿用历史列表为缺档记录生成的只读标识。 */
+export function decisionHistory(rows, row) {
+  // 项目卡和通用卡直接按送审代次归档。专项卡的版本来自各自的方案摘要，匹配不唯一时不推断。
+  const revision = row.recheckSource || row.manifestRef ? historyDigest(row.reviewVersion) : undefined;
+  const matches = rows.filter((item) => item.current && item.status === row.decision && item.decision === row.decision
+    && sameReview(item, row.phaseId, row) && (!revision || item.revision === revision));
+  if (matches.length === 1) return matches[0];
+}
+
 /** 旧项目尚无快照时，仅展示工作流中仍可核验的原决定和摘要。 */
 export function linkHistory(repo, path, stage, records) {
   if (!records.length) return records;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -15,6 +16,7 @@ import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skil
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
 import { approveGdd, approveMonetization, chineseOnly, gddText, miningPlan, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
+import { withChatMcp } from './workshop-mcp-fixture.mjs';
 
 /** 只在临时项目中使用实际送审、决定和阶段推进接口，令牌不会写入用户目录。 */
 async function fixture(t, stack = 'flutter', type = 'PROJECT') {
@@ -65,6 +67,89 @@ async function fixture(t, stack = 'flutter', type = 'PROJECT') {
   const advance = (decision, extra) => advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef, ...extra });
   return { repo, workPath, scope, rows, approve, reset, gameStage, advance };
 }
+
+test('单卡重置仅交接一次，Codex 可按原工作项领取并重新送审', async (t) => {
+  const { repo, workPath, scope, approve, rows } = await fixture(t);
+  await approve(1, { conceptText: '离线记录待办' });
+  const [initial] = rows();
+  await withChatMcp(repo, async (call) => {
+    const target = { projectPath: repo, ...scope };
+    await call('show_app_workshop', target);
+    const reason = '补充断网时的同步方案';
+    const preview = await call('preview_app_workshop_review_reset', { ...target, reviewId: initial.id, reason });
+    assert.equal(preview.workshopContinuation, undefined);
+    const args = { projectPath: repo, token: preview.token };
+    const { workshopContinuation: request } = await call('apply_app_workshop_review_reset', args);
+    assert.equal(request.status, 'registered');
+    assert.equal(request.workItemPath, workPath);
+    assert.ok(request.message.includes(initial.title) && request.message.includes(reason));
+    assert.match(request.message, /claim_workshop_continuation/u);
+    assert.ok(!request.message.includes(preview.token) && !request.message.includes(repo));
+    const id = { ...target, requestId: request.requestId };
+    const { canSend, deliveryId } = await call('begin_workshop_continuation_delivery', id);
+    assert.equal(canSend, true);
+    assert.equal((await call('begin_workshop_continuation_delivery', id)).canSend, false);
+    await call('finish_workshop_continuation_delivery', { ...id, deliveryId, result: 'sent' });
+    const replay = await call('apply_app_workshop_review_reset', args);
+    assert.equal(replay.workshopContinuation.requestId, request.requestId);
+    assert.equal(replay.workshopContinuation.status, 'waiting');
+    const previousReview = { ...scope, requestId: request.requestId, claimId: randomUUID() };
+    const claim = await call('claim_workshop_continuation', { requestId: request.requestId, claimId: previousReview.claimId });
+    assert.equal(claim.workItemPath, workPath);
+    assert.equal(claim.payload.action, 'review-reset');
+    assert.equal(claim.payload.context.reviewId, initial.id);
+    assert.match(claim.instruction, /重新送审.*不得重复执行重置/u);
+    const ledger = await readFile(join(repo, 'chat-test', 'WORKSHOP_CONTINUATION_STATE_DIR', 'continuations.json'), 'utf8');
+    assert.ok(!ledger.includes(reason) && !ledger.includes(preview.token));
+    const next = await call('refresh_app_workshop', { ...target, previousReview, review: 'stage1_concept_review',
+      conceptText: '离线待办保存在本机，恢复联网后同步。' });
+    // 原工坊刷新只公开定位信息，按原请求读取正式回执核实本次送审。
+    assert.ok(next.reused && next.focusReviewId);
+    const ready = await call('read_workshop_continuation', id);
+    assert.equal(ready.status, 'review-ready');
+    assert.equal(ready.receipt.node, claim.node);
+    assert.equal(rows()[0].decision, 'PENDING');
+  });
+});
+
+test('从产品审阅回到同一工作项已确认的立项，阶段入口和原会话使用同一目标', async (t) => {
+  const { repo, workPath, scope, approve, advance, rows } = await fixture(t);
+  const concept = await approve(1, { conceptText: '离线记录待办' });
+  await advance(concept, await projectGrillingFixture(repo, workPath, concept));
+  const [initial] = rows();
+  await withChatMcp(repo, async (call) => {
+    const target = { projectPath: repo, ...scope };
+    const { editorSession: editorId, focusReviewId } = await call('show_app_workshop', { ...target,
+      review: 'stage2_review', kind: 'monetization', briefText: '本版免费' });
+    const pending = rows().find((row) => row.kind === 'monetization');
+    const preview = await call('preview_app_workshop_review_reset', { ...target, reviewId: initial.id, reason: '调整立项' });
+    assert.ok(preview.review.historyId);
+    for (const reviewId of [focusReviewId, pending.id]) {
+      const { previousReview } = await call('open_workshop_inline_review', { ...scope, editorId, reviewId });
+      assert.deepEqual(previousReview, { id: initial.id, workItemPath: workPath, stageId: initial.phaseId,
+        title: initial.title, historyId: preview.review.historyId });
+    }
+    // 回退应在原审阅槽签发新代次，原工坊会话可直接打开并提交修改意见。
+    const receipt = await call('apply_app_workshop_review_reset', { projectPath: repo, token: preview.token, reopenOnly: true });
+    assert.equal(receipt.workshopContinuation, undefined);
+    assert.equal(receipt.reviewId, initial.id);
+    const { reviews } = await call('read_app_workshop_stage', { ...target, stageId: initial.phaseId });
+    const reopened = reviews.find((row) => row.id === initial.id);
+    assert.equal(reopened?.decision, 'PENDING');
+    assert.equal(reopened.openable, true);
+    const { snapshot } = await call('open_workshop_inline_review', { ...scope, editorId, reviewId: reopened.id });
+    assert.ok(snapshot.token && snapshot.reviewVersion);
+    assert.equal(snapshot.reviewVersion, reopened.reviewVersion);
+    assert.notEqual(snapshot.reviewVersion, initial.reviewVersion);
+    assert.equal(snapshot.decision, 'PENDING');
+    const feedback = '请补充离线待办的同步规则。';
+    await call('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'submit_stage1_concept_review',
+      arguments: { token: snapshot.token, decision: 'REJECTED', feedback } });
+    const updated = rows().find((row) => row.id === initial.id);
+    assert.equal(updated.decision, 'REJECTED');
+    assert.equal(updated.feedback, feedback);
+  });
+});
 
 test('项目完成后仅重置所选 PRD 分组、定稿和技术方案，保留独立分组和立项', async (t) => {
   const { repo, workPath, rows, approve, reset, advance } = await fixture(t);

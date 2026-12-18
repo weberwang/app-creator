@@ -8,7 +8,7 @@ import { createWorkshopCardSessions } from '../../skills/app-workflow-control/sc
 const clientScript = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
 
 /** 构造可控的消息宿主并执行正式内嵌视图脚本。 */
-async function createInlineView(rawRequest) {
+async function createInlineView(rawRequest, onPrevious) {
   const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-inline-review.js', import.meta.url), 'utf8');
   const events = new Map();
   const elements = [];
@@ -59,7 +59,7 @@ async function createInlineView(rawRequest) {
     editingCalls.push(plain(params.arguments));
     return { structuredContent: { editing: params.arguments.editing } };
   }
-  const view = window.mountWorkshopInlineReview({ root, rawRequest: request, onClose() { closes += 1; } });
+  const view = window.mountWorkshopInlineReview({ root, rawRequest: request, onPrevious, onClose() { closes += 1; } });
   const [panel, back] = elements;
   /** 重新进入旧草稿时，当前沙箱可能早于其他隐藏草稿创建。 */
   function currentFrame() {
@@ -331,6 +331,29 @@ test('子卡仅可打开公开参考链接', async () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'ui/open-link');
   assert.equal(calls[0].params.url, 'https://example.com/reference');
+});
+
+test('上一步审阅只用宿主核对过的目标，提交中、已提交和没有前一项时均不可回退', async () => {
+  let finish;
+  const calls = [];
+  const ui = await createInlineView(() => new Promise((resolve) => { finish = resolve; }), (row) => calls.push(row.id));
+  const button = ui.find('workshop-review-previous');
+  const previousReview = { id: 'style', title: '风格', historyId: 'h1', workItemPath: 'work.json' };
+  ui.view.open(sketch('first'), 'first');
+  assert.equal(button.hidden, true);
+  ui.view.open({ ...sketch('second'), previousReview }, 'second');
+  await ui.send({ method: 'ui/notifications/initialized' });
+  assert.equal(ui.messages.at(-1).params.structuredContent.previousReview, undefined);
+  assert.equal(button.hidden, false);
+  button.dispatch('click');
+  const pending = ui.send({ id: 10, method: 'tools/call', params: { name: 'submit_stage5_review' } });
+  assert.equal(button.disabled, true);
+  button.dispatch('click');
+  finish({ structuredContent: { decision: 'APPROVED' } });
+  await pending;
+  assert.equal(button.hidden, true);
+  button.dispatch('click');
+  assert.deepEqual(calls, ['style']);
 });
 
 test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期确认不触发写入', async () => {

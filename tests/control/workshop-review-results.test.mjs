@@ -2,7 +2,7 @@ import { moduleDecision, prepareRuntimeReview } from './module-phase-fixture.mjs
 import { assertModuleDecision } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { assessChange, loadWork, reviseModule } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -77,14 +77,20 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   const differentSession = { scope: workshopEditorScope(uri, snapshot), snapshot };
   /** 使用本机浏览器的实际范围校验，再调用原有重置入口。 */
   async function edit(name, args, boundSession = session) {
-    return (await callScopedWorkshopEditor(async (tool, params) => ({ structuredContent: await call(tool, params) }),
+    return (await callScopedWorkshopEditor(async (tool, params) => attachWorkshopContinuation(tool, params, { structuredContent: await call(tool, params) }),
       name, { projectPath: repo, ...args }, boundSession)).structuredContent;
   }
   const resetInputs = { workItemPath: workPath, reviewId: target.id, reason: '重新评估模块技术取舍' };
   await assert.rejects(edit('preview_app_workshop_review_reset', { ...resetInputs, projectPath: join(repo, 'different') }), /范围/);
   const pending = await edit('preview_app_workshop_review_reset', resetInputs);
   await assert.rejects(edit('apply_app_workshop_review_reset', { token: pending.token }, differentSession), /范围/);
-  const result = await edit('apply_app_workshop_review_reset', { token: pending.token });
+  const { workshopContinuation, ...result } = await edit('apply_app_workshop_review_reset', { token: pending.token });
+  assert.equal(session.scope.continuations.get(workshopContinuation.requestId).message, workshopContinuation.message);
+  assert.ok(workshopContinuation.message.includes(resetInputs.reason));
+  const claim = await callWorkshopContinuation('claim_workshop_continuation', { projectPath: repo, workItemPath: workPath,
+    requestId: workshopContinuation.requestId, claimId: randomUUID() });
+  assert.equal(claim.node, 'scene-production/V1/module-plan');
+  assert.deepEqual(claim.payload.context, { reviewId: target.id, batchId: 'module-plan' });
   assert.equal(session.revision, 1);
   const { record } = await edit('read_workshop_history', { workItemPath: workPath, recordId: target.historyId });
   assert.equal(record.status, 'RESET');

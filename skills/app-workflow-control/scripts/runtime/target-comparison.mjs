@@ -3,6 +3,7 @@ import { assertVisualTarget } from './target-gate.mjs';
 import { validateRuntimeLayout } from './target-layout.mjs';
 import { validateDialogObservations } from './dialog-backdrop.mjs';
 import { validateBackgroundObservations } from './target-background.mjs';
+import { validateSliceObservations } from './target-nine-slice.mjs';
 import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, requireEqual, targetPng } from './target-records.mjs';
 
 /** 只提取当前清单内的独立运行输出，不允许把源图、预览或调试附件当成实际画面。 */
@@ -71,6 +72,10 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
     layerType: work.visual.layerType, observations: report.observations });
   validateDialogObservations(components, nodes, report.observations, viewport, safeArea);
   validateBackgroundObservations(components, nodes, report.observations);
+  if (components.some(item => item.production?.slicePolicy) || report.observations.some(row => row.nineSlices !== undefined)) {
+    const { assets } = readTargetJson(repo, target.manifestRef, 'V2.3 九宫格素材清单');
+    validateSliceObservations(components, assets, report.observations, restoration);
+  }
   return { stateId, viewport, views: [
     { id: 'master', label: '原始设计稿', image: target.masterRef },
     { id: 'assembled', label: '素材组合预览', image: target.assembledPreviewRef },

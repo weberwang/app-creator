@@ -19,6 +19,8 @@ V2 根据已确认设计稿预估四边并记录依据，规划紧凑小图 `sou
 
 ## V2 导入与实际呈现
 
+按[胶囊底板与中心拉伸](../../app-ui-layout/references/relative-layout.md#胶囊底板与中心拉伸)选择等高变体。按实际 PPU 换算后核对固定边与有效显示框。[uGUI Image.GetAdjustedBorders](https://github.com/Unity-Technologies/uGUI/blob/main/com.unity.ugui/Runtime/UGUI/UI/Core/Image.cs) 对不足的轴单独压缩两侧，中心可归零。不能靠修改倍率修正端帽。按项目实际版本核实，UI Toolkit 单独采样。
+
 Unity 导入后回读 Sprite 的实际尺寸、Sprite Mode、Border 和资源身份，记录读回值及与 V2 目标的差异。仅检查导入参数或 YAML 不能证明实际显示正确。
 
 stretch Sprite 使用 `Single` 与 `Full Rect` 网格，登记前检查实际纹理尺寸、完整 Sprite.rect、纹理引用和 Sprite.border；保留未裁切源画布。Unity 官方九宫格步骤要求 Full Rect，Tight 网格可能使切片错误，见[Unity 6 九宫格设置](https://docs.unity3d.com/6000.0/Documentation/Manual/sprite/9-slice/set-sprite-9slicing.html)。SpriteAtlas 接入时继续检查打包后的固定角边、透明留白与切片呈现，不能用导入通过代替组合验收。

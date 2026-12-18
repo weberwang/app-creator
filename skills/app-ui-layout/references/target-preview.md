@@ -37,7 +37,7 @@
 - `transparent: true` 要求选中帧的外边存在透明或半透明像素。全透明、越界或缩放裁切后完全不可见的图层会阻断组合。
 - `grid` 省略时只放一份资源。间距默认零。格子按行从零编号，省略 `cells` 时填满。设置的索引必须有效、不重复且非空。禁止为每格重复拆解模板。不同格子使用不同素材时按素材及帧分组，按实际数据填入各自索引。
 - [游戏满幅底图](../../app-workflow-control/references/visual-target.md#background-adaptation)始终按冻结的焦点与落点等比覆盖，额外画幅输出独立裁切预览。基准画幅有[独立背景装饰](../../app-workflow-control/references/visual-target.md#background-decomposition)时，另看纯底图、透明单层和按状态组合的环境。背景预览不含玩法与 HUD，不能替代实际布局验证。
-- 普通素材的 `fit` 默认 `contain`，等比完整显示并透明补边。`cover` 等比居中裁切，`stretch` 拉伸到目标框。使用九宫格时改填 `"nineSlice": {"left":8,"right":8,"top":6,"bottom":6}`，省略 `fit`。四边按选中帧像素计，角不缩放，源帧不能大于单元显示框。
+- 普通素材的 `fit` 默认 `contain`，等比完整显示并透明补边。`cover` 等比居中裁切，`stretch` 拉伸到目标框。九宫格先冻结[组件切片规格](../../app-workflow-control/references/visual-target.md#九宫格制作与实测)，素材行 `nineSlice` 原样填写 `production.slicePolicy.border`，省略 `fit`。按选中帧像素切分，逐格核对源帧不大于显示框、中心倍率不超限、胶囊等高和固定角边不缩放。
 - 单张正式位图不超过 64 MiB，单个网格最多 4096 格。视口每边最多 16384 像素，源图、组合图及含右栏的标注图各不超过 4000 万像素，输出每张最多 16 MiB。
 
 V2.4 只校验结构和尺寸。文字、透明边缘、材质、遮罩、动画与动态装配在 V3 按实际工程验证，视觉结果留到 V4 由用户集中确认。更改前先检查关联框、父子层级、锚点、热区、状态和尺寸影响，按最早受影响步骤修正并重建预览。

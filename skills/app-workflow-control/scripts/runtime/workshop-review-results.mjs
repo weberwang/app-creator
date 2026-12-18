@@ -1,11 +1,13 @@
 import { realpathSync } from 'node:fs';
 import { reviewRecheck } from './workshop-recheck.mjs';
-import { linkHistory, resetHistory } from './workshop-history.mjs';
+import { decisionHistory, linkHistory, resetHistory } from './workshop-history.mjs';
+import { historyRows, historyScope } from './workshop-history-store.mjs';
 import { STAGE_LABELS } from './constants.mjs';
 import { VERSION_REVIEW } from './game-content-status.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { readResetPreview, saveResetPreview, saveResetReceipt } from './workshop-reset-previews.mjs';
 import { reviewNodes, resetRestriction } from './workshop-review-dependencies.mjs';
+import { resetTargets } from './workshop-reset-state.mjs';
 import { isCurrentReviewBatch } from './stage5-review-tools.mjs';
 import { createReviewReader } from './stage5-review-records.mjs';
 import { loadWork } from './workflow.mjs';
@@ -88,6 +90,57 @@ export function listWorkshopCardReviews(...args) {
   return listWorkshopReviewResults(...args).filter((row) => row.recheck || !row.sourceChanged);
 }
 
+/** 只回到本工作项最近确认且仍可撤回的一项。开卡、查看历史和重连都不会改变决定顺序。 */
+export function previousWorkshopReview(repo, item, reviewId, snapshot) {
+  if (!item || item.path !== snapshot.workItemPath || (!snapshot.historyId && snapshot.reviewVersion == null)) return;
+  const scope = historyScope(repo, item.path);
+  const { work, workItemPath } = scope;
+  if (work.workItemId !== item.id || work.projectId !== item.projectId) return;
+  const history = historyRows(scope).filter((entry) => entry.current && entry.workItemPath === workItemPath
+    && ['APPROVED', 'ROUTES_SELECTED'].includes(entry.status) && entry.id !== snapshot.historyId);
+  if (!history.length) return;
+  const visual = work.visual?.stage ?? work.moduleStage;
+  const stage = visual ?? work.stageId;
+  const targets = new Set(resetTargets(work).map(({ id }) => id));
+  const reader = createReviewReader();
+  const checks = new Map();
+  const nodes = reviewNodes(repo, workItemPath, work, {
+    // 只在按时间命中候选时读取附件。跨阶段的已确认批次仍须核对原件，但无需处于待审状态。
+    checkBatch(row, binding, slot, manifest) {
+      checks.set(row, () => isCurrentReviewBatch(binding, work, slot, manifest, reader, { historical: true }));
+      return true;
+    },
+  });
+  const candidates = [];
+  for (const row of nodes) {
+    const target = visual ? row.visualStage : row.phaseId;
+    if (row.id === reviewId || (target !== stage && !targets.has(target)) || resetRestriction(work, row)) continue;
+    // 按代次重连时入口不是原槽 ID，通用卡的重建快照也可能没有历史 ID。
+    if (snapshot.reviewVersion != null && snapshot.reviewVersion === row.reviewVersion) continue;
+    const record = decisionHistory(history, row);
+    const event = record?.events?.at(-1);
+    const at = Date.parse(event?.at);
+    if (event?.status !== row.decision || !Number.isFinite(at)) continue;
+    if (row.recheckSource) {
+      const siblings = nodes.filter((other) => other.phaseId === row.phaseId && other.recheckSource);
+      if (reviewRecheck(repo, work, workItemPath, row, siblings, item.staleStageIds)) continue;
+    }
+    candidates.push({ row, historyId: record.id, at });
+  }
+  let previous;
+  for (const { row, historyId, at } of candidates.sort((a, b) => b.at - a.at)) {
+    if (previous && previous.at !== at) break;
+    try {
+      if (row.manifestRef && !checks.get(row)?.()) continue;
+    } catch { continue; }
+    // 两个有效决定时间相同，不能靠文件名或槽遍历顺序替用户选一个。
+    if (previous) return;
+    const { id, title, phaseId: stageId, visualStage } = row;
+    previous = { at, review: { id, workItemPath, title, stageId, ...(visualStage && { visualStage }), historyId } };
+  }
+  return previous?.review;
+}
+
 /** 阶段列表保留工作项身份，即使下游没有独立交互卡也要列出回退范围。 */
 function affectedStages(items) {
   return items.flatMap((item) => {
@@ -108,6 +161,11 @@ export async function previewWorkshopReviewReset(projectPath, { workItemPath, re
   const { selected, items, hash, locks, affectedReviews, retainedReviews, warnings } = planReviewReset(repo, input);
   const review = { ...displayReview(selected, input.workItemPath), resettable: true };
   delete review.resetReason;
+  // 单卡重置仍可预览没有历史快照的旧决定，但不能把它当成开卡时选中的上一轮。
+  try {
+    const record = decisionHistory(historyRows(historyScope(repo, input.workItemPath)), selected);
+    if (record) review.historyId = record.id;
+  } catch { /* 历史索引异常时不返回身份，由原重置计划继续核验工作流。 */ }
   const token = await saveResetPreview({ repo, input, hash, locks, mode: 'review' });
   const paths = new Set(items.flatMap((item) => item.affected.map((row) => displayReview(row, item.workItemPath).reviewPath)).filter(Boolean));
   return {
@@ -135,7 +193,11 @@ export async function applyWorkshopReviewReset(projectPath, token, signal) {
     }
     signal?.throwIfAborted();
     await commitReviewWrites(repo, plan.items);
-    const result = { reset: true, reviewId: plan.selected.id, removed: [], warnings: plan.warnings,
+    // 续作只能使用锁内核实的原卡和原因，不能从重置后可能已切换的当前工作项反推。
+    const { id, title, phaseId, visualStage, kind, reviewId } = plan.selected;
+    const result = { reset: true, reviewId: id, removed: [], warnings: plan.warnings,
+      workItemPath: preview.input.workItemPath, reason: preview.input.reason,
+      review: { title, stageId: phaseId, kind: kind ?? 'concept', ...(visualStage && { visualStage }), ...(reviewId && { batchId: reviewId }) },
       affectedStages: affectedStages(plan.items), affectedReviews: plan.affectedReviews, retainedReviews: plan.retainedReviews };
     for (const item of plan.items) {
       try {

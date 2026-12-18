@@ -18,6 +18,8 @@
 
 ## V2 到 V3 传递
 
+按[胶囊底板与中心拉伸](../../app-ui-layout/references/relative-layout.md#胶囊底板与中心拉伸)按高选帧，核对 `setSize` 前后的实际宽高。[Phaser 4 NineSlice](https://docs.phaser.io/api-documentation/4.0.0/class/gameobjects-nineslice) 的尺寸下限是对应两侧边距之和，取到下限时中心已无空间。上下为零会走固定高度的三切片，不得当作当前九块合同使用。换高度要换规格，不能依赖钳制或整体缩放。
+
 1. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-nine-slice-ui.md#v2-到-v3-传递)。
 
 3. **V3**：正式场景按 V2 已冻结的 `object_fit="nine-slice"` 与 `nine_slice` 实现，一个节点只引用一张皮肤纹理。源图实际尺寸不符、参数未冻结、目标过小均阻断，不能临时手填新的切片值。初始位置仍直接来自 V2，偏移默认空。

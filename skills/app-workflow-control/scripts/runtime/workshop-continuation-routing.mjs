@@ -180,9 +180,35 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   return record;
 }
 
+/** 重置撤销了旧决定，只按本次确认登记一次返工，不借用已失效的决定引用。 */
+async function attachReviewReset(args, output) {
+  const value = output.structuredContent;
+  try {
+    const { workItemPath, reviewId, reason, review } = value;
+    const { stageId, visualStage, kind, title, batchId } = review;
+    // 专项卡在审阅列表和送审入口使用不同名称，回执按送审入口的节点核对。
+    const targetKind = kind === 'display-plan' ? 'sketch' : ['entity-review', 'foundation-data'].includes(kind) ? 'entities' : kind;
+    const node = [stageId, visualStage ?? '', targetKind].join('/');
+    const context = { reviewId, ...(batchId && { batchId }) };
+    const summary = [`已重置审阅「${title}」。`, `重置原因「${reason}」`,
+      `本次涉及 ${value.affectedReviews.length} 项审阅。请按原因修订并重新送审。`].join('\n');
+    const workshopContinuation = await registerWorkshopContinuation(args.projectPath, {
+      workItemPath, node, intent: 'task', dedupeKey: args.token, payload: { action: 'review-reset', context },
+      summary, instruction: '按重置原因修订并重新送审。',
+    });
+    return { ...output, structuredContent: { ...value, workshopContinuation } };
+  } catch {
+    // 重置事务已结束。续作登记失败不能让用户再次撤销，也不能把未登记的消息直接交给宿主。
+    return { ...output, structuredContent: { ...value, warnings: [...(value.warnings ?? []), '未能登记 Codex 续作。'] } };
+  }
+}
+
 /** 在真实用户操作已落盘后生成跨窗口共用的续作请求。 */
 export async function attachWorkshopContinuation(name, args, output, signal) {
   const value = output.structuredContent;
+  if (name === 'apply_app_workshop_review_reset' && !output.isError && value?.reset === true && !args.reopenOnly) {
+    return attachReviewReset(args, output);
+  }
   if (!output.isError && value?.feedbackOnly === true) {
     return { ...output, structuredContent: { ...value, handoffText: workshopReviewText(value) } };
   }
@@ -240,6 +266,7 @@ function followsFoundationArt(repo, source, fromKind, toKind) {
 export function canAdvance(entry, candidate, sameWork, target, repo, source) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
+  if (entry.payload?.action === 'review-reset') return sameWork && entry.node === candidate;
   if (entry.intent === 'revise') return sameWork && (entry.node === candidate || isDesignRevision(entry, candidate, target));
   if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);
@@ -329,6 +356,7 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
     verifyReceipt: ({ current, entry }) => {
       const latest = sourcePath === targetPath ? current.work : loadWork(root, targetPath);
       if (current.work.projectId !== latest.projectId || current.work.stack !== latest.stack
+        || (entry.payload?.action === 'review-reset' && entry.payload.context.batchId && entry.payload.context.batchId !== candidate.reviewId)
         || (entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice)
         || !canAdvance(entry, node, sourcePath === targetPath, latest, root, current.work)) return false;
       if (entry.intent !== 'revise') assertPendingContinuationTarget({ repo: root, workItemPath: targetPath, work: latest }, candidate);

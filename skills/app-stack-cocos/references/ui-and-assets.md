@@ -14,6 +14,10 @@
 
 场景内 Canvas UI 及可复用 Prefab 的实体身份从 Creator 序列化数据读取；不依据屏幕截图写一整屏绝对像素来冒充节点、交互或视觉真实接入。可见瞬态 UI 保持与宿主场景分离。
 
+### 胶囊按钮与细条
+
+按[底板切片与运行回读](../../cocos-game-asset-integration/references/nine-slice-ui.md#胶囊底板)先选与目标等高的正式 SpriteFrame，再写入 `SLICED + CUSTOM` 显示尺寸。禁止用同一套 inset 直接适配不同高度或修改共享 SpriteFrame。检查每个实例的最小可用中心与最大拉伸，文字、图标及触摸区域独立布局。
+
 ### Label 视觉对齐
 
 1. 先明确对齐轴和参照物，例如框体中心或相邻图标中心。Label 的 `HorizontalAlign` 和 `VerticalAlign` 决定文字在内容框内的排版位置，`UITransform` 和 `Widget` 决定节点的布局位置。数字、标题或图文组合的视觉对齐以可见字形和指定参照物为准。

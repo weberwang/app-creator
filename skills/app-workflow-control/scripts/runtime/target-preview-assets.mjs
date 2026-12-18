@@ -1,5 +1,5 @@
 import { WorkflowError } from './io.mjs';
-import { validateAppNineSlicePlan } from './app-nine-slice.mjs';
+import { validateNineSliceRuntime } from './app-nine-slice.mjs';
 import { imageType } from './stage5-review-records.mjs';
 import { backgroundTransform } from './target-background.mjs';
 
@@ -23,7 +23,7 @@ export function canvas(sharp, { width, height }) {
 }
 
 /** 按真实网格分配不能整除的余数像素，不允许重复位置、越界索引或零像素格子。 */
-function targetCells(grid, { width, height }, label) {
+export function targetCells(grid, { width, height }, label) {
   if (grid === undefined) return [{ width, height, top: 0, left: 0 }];
   const { rows, columns, gapX = 0, gapY = 0, cells } = grid ?? {};
   const count = rows * columns;
@@ -42,14 +42,15 @@ function targetCells(grid, { width, height }, label) {
     const x = Math.floor(w * col / columns), y = Math.floor(h * row / rows);
     return {
       width: Math.floor(w * (col + 1) / columns) - x, height: Math.floor(h * (row + 1) / rows) - y,
-      left: x + col * gapX, top: y + row * gapY,
+      left: x + col * gapX, top: y + row * gapY, cell: i,
     };
   });
 }
 
 /** 使用与正式 UI 相同的九宫格规则，只伸展边和中心；边宽为零时跳过对应切片。 */
-async function stretchSlices(sharp, input, sourceSize, minimumSize, border, sourcePath, label) {
-  validateAppNineSlicePlan({ sourceSize, minimumSize, border, sourcePath }, sourcePath, label);
+async function stretchSlices(sharp, input, sourceSize, minimumSize, border, slicePolicy, label) {
+  const issues = validateNineSliceRuntime({ sourceSize, border, displaySize: minimumSize, slicePolicy }, label);
+  if (issues.length) throw new WorkflowError(issues.join('；'));
   const { left, right, top, bottom } = border;
   const sx = [0, left, sourceSize.width - right, sourceSize.width];
   const sy = [0, top, sourceSize.height - bottom, sourceSize.height];
@@ -194,7 +195,7 @@ export async function assetLayer(sharp, read, repo, row, box, label, production)
     const key = width + 'x' + height;
     if (!cache.has(key)) {
       const scaled = nineSlice !== undefined
-        ? await stretchSlices(sharp, input, source, { width, height }, nineSlice, assetRef.path, label)
+        ? await stretchSlices(sharp, input, source, { width, height }, nineSlice, production?.slicePolicy, label)
         : await sharp(input).resize(width, height, { fit: fit === 'stretch' ? 'fill' : fit, background: '#00000000' }).png().toBuffer();
       await checkAlpha(sharp, scaled, false, label + ' 缩放结果');
       cache.set(key, scaled);

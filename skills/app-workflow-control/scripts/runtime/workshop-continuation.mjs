@@ -27,6 +27,7 @@ const activeSummaries = new Map();
 
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
+  'review-reset': '原审阅决定已撤回。先回读当前工作项及审阅状态，按重置原因修订同一项和批次，在原工坊重新送审并等待用户确认。不得重复执行重置、沿用旧确认或自动推进。',
   'stage4-style-source': '根据用户选择推荐游戏画法并送审。',
   'stage4-online-reference': '按「卡片按需联网」补充阶段 4 参考，结合当前方案更新一套推荐及理由，在原卡重新送审。',
   'v2-online-reference': '按当前草图状态补充参考并重新送审。',
@@ -35,6 +36,7 @@ const ACTION_INSTRUCTIONS = {
   'entity-revision': '按数据实体已保存的请求修改方案并重新送审。',
 };
 const ACTION_FIELDS = {
+  'review-reset': ['reviewId', 'batchId'],
   'stage4-style-source': ['keywords'],
   'stage4-online-reference': ['proposalPath', 'proposalSha256', 'styleId', 'customDirection'],
   'v2-online-reference': ['planRef', 'reviewVersion', 'state'],
@@ -144,6 +146,8 @@ function taskSummary(entry) {
 
 /** 原审阅卡可能已过期，按领取时的实际模块阶段提示执行方式，不沿用旧卡阶段。 */
 export function continuationInstruction(entry, work, record) {
+  // 撤回后只要求修订重审，不能附加持续制作或跨阶段推进的默认指令。
+  if (entry.payload?.action === 'review-reset') return ACTION_INSTRUCTIONS['review-reset'];
   // 范围还未批准时不附加“持续设计并送审”的默认指令，避免把暂缓作为继续制作处理。
   if (entry.node.endsWith('/content-plan') && (entry.intent !== 'advance' || record?.selectedId !== 'approve')) {
     return continuationAction(entry, work, record);
@@ -297,6 +301,7 @@ function validatePayload(payload) {
     } else if (payload.action.startsWith('stage4-') && (!context.proposalPath || !HASH.test(context.proposalSha256 ?? ''))) throw new WorkflowError('专项续作缺少风格方案');
     if (payload.action === 'stage3-entity-deletion' && !context.token) throw new WorkflowError('专项续作缺少审阅令牌');
     if (payload.action === 'entity-revision' && !context.linkToken) throw new WorkflowError('专项续作缺少实体令牌');
+    if (payload.action === 'review-reset' && !context.reviewId?.trim()) throw new WorkflowError('重置续作缺少审阅身份');
     return;
   }
   const allowed = payload.linkToken ? ['linkToken'] : ['requestId', 'platformId', 'stageId', 'visualStage'];

@@ -8,7 +8,9 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { put, readWork } from './controller-fixture.mjs';
+import { frozenReview, put, readWork } from './controller-fixture.mjs';
+import { setup } from './stage5-review-fixture.mjs';
+import { withChatMcp } from './workshop-mcp-fixture.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
 const stage = 'requirements-scope';
@@ -69,6 +71,7 @@ test('阶段 2 原地重置后，同连接的旧待审入口失效，重送可�
   const pending = first.reviewEntries.find((entry) => entry.id === old.reviewId);
   assert.ok(pending.openable && pending.historyId);
   const original = await call('open_workshop_inline_review', old);
+  assert.equal(original.previousReview, undefined);
   const before = await readWork(repo, workItemPath);
   const { token } = await call('preview_app_workshop_reset', { ...target, targetStage: stage, reason: '重新确定收费方式' });
   const receipt = await call('apply_app_workshop_reset', { projectPath: repo, token });
@@ -92,6 +95,57 @@ test('阶段 2 原地重置后，同连接的旧待审入口失效，重送可�
   assert.notEqual(next.focusReviewId, old.reviewId);
   const opened = await call('open_workshop_inline_review', { editorId, workItemPath, reviewId: next.focusReviewId });
   assert.equal(opened.snapshot.decision, 'PENDING');
+});
+
+test('同名批次按实际确认时间回退，重连和重置后重新核对轮次与材料', async (t) => {
+  const { repo, workPath: workItemPath, call: panel, save, manifestPath } = await setup(t);
+  const scope = { projectPath: repo, workItemPath };
+  /** 先送审的批次后确认，区分送审时间、标题和决定时间。 */
+  async function display(reviewId) {
+    const path = await put(repo, 'approval/' + reviewId + '.txt', '显示规则');
+    const source = await save({ kind: 'display-requirements', reviewId, title: '显示需求',
+      items: [{ id: 'main', title: '内容', artifacts: [await frozenReview(repo, path)] }] }, 'approval/' + reviewId + '.json');
+    const args = { workItemPath, manifestPath: source };
+    return { ...await panel('show_stage5_review', args), path, args };
+  }
+  const first = await display('first');
+  const second = await display('second');
+  const rejected = await display('rejected');
+  for (const { token } of [second, first]) await panel('submit_stage5_review', { token, decision: 'APPROVED' });
+  await panel('submit_stage5_review', { token: rejected.token, decision: 'REJECTED', feedback: '调整说明' });
+  let reviewId;
+  let target;
+  await withChatMcp(repo, async (call) => {
+    const dashboard = await call('show_app_workshop', { ...scope, review: 'stage5_review', manifestPath });
+    reviewId = dashboard.focusReviewId;
+    const opened = await call('open_workshop_inline_review', { editorId: dashboard.editorSession, workItemPath, reviewId });
+    target = opened.previousReview;
+    assert.match(target?.id ?? '', /^[a-f0-9]{64}$/);
+    assert.deepEqual(target, { id: target.id, workItemPath, title: '显示需求', stageId: 'scene-production',
+      visualStage: 'V1', historyId: first.historyId });
+  });
+  // 换连接后原来的子会话已失效，按同一代次从工作项重建，不应缓存第一次开卡的目标。
+  await withChatMcp(repo, async (call) => {
+    const { editorSession: editorId } = await call('show_app_workshop', scope);
+    /** 反复打开同一张待审卡，验证每次都按当前有效决定定位。 */
+    const previous = async () => (await call('open_workshop_inline_review', { editorId, workItemPath, reviewId })).previousReview;
+    assert.deepEqual(await previous(), target);
+    const request = { ...scope, reviewId: target.id, reason: '修改显示规则' };
+    const preview = await call('preview_app_workshop_review_reset', request);
+    assert.equal(preview.review.historyId, target.historyId);
+    assert.equal(preview.review.batchId, 'first');
+    await call('apply_app_workshop_review_reset', { projectPath: repo, token: preview.token });
+    assert.equal((await previous()).historyId, second.historyId);
+    const again = await panel('show_stage5_review', first.args);
+    await panel('submit_stage5_review', { token: again.token, decision: 'APPROVED' });
+    assert.notEqual(again.historyId, first.historyId);
+    assert.equal((await previous()).historyId, again.historyId);
+    assert.equal((await call('preview_app_workshop_review_reset', request)).review.historyId, again.historyId);
+    await put(repo, first.path, '已修改');
+    assert.equal((await previous()).historyId, second.historyId);
+    await put(repo, second.path, '已修改');
+    assert.equal(await previous(), undefined);
+  });
 });
 
 test('同一工坊内重新审阅当前材料，旧入口失效，新卡可直接提交意见', async (t) => {
