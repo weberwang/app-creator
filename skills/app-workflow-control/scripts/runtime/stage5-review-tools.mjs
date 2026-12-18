@@ -17,6 +17,7 @@ import { assertProjectReady } from './product-stage-gates.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken, saveMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { loadWork } from './workflow.mjs';
+import { withProductionDependencyInspection } from './production-dependency-inspector.mjs';
 import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
 import { reviewRoots } from './project-review-cleanup.mjs';
 import { normalizeV3Changes } from './v3-review-model.mjs';
@@ -575,7 +576,9 @@ export function listGenericWorkshopReviewResults(repo, workItemPath, work, optio
   // 多个阶段可共享目录，先对目录去重，再逐槽核对本阶段实际映射。
   const roots = visualStage ? [reviewStageRoot(work, visualStage)]
     : [...new Set([work.evidenceRoot, ...Object.values(work.reviewStageRoots ?? {})])];
-  return roots.flatMap((evidenceRoot) => listReviewRoot(repo, workItemPath, work, evidenceRoot, options));
+  // 仅列表批量检查共享依赖结果，下一轮读取及提交均从磁盘重新核验。
+  const list = () => roots.flatMap((evidenceRoot) => listReviewRoot(repo, workItemPath, work, evidenceRoot, options));
+  return options.checkBatch ? withProductionDependencyInspection(list) : list();
 }
 
 /** 读取已登记轮次，不能以文件名推测哪些历史决定仍然有效。 */

@@ -13,9 +13,14 @@ import { collectVisualResearchPaths } from './visual-research.mjs';
 import { moduleDesignDecisionPaths } from './grilling-design.mjs';
 
 /** 规范化项目相对路径，避免 Windows 大小写差异改变证据身份。 */
+function evidencePath(repo, path) {
+  const { absolute, relative } = repoPath(repo, path, '生产覆盖证据路径');
+  return { absolute, key: process.platform === 'win32' ? relative.toLowerCase() : relative };
+}
+
+/** 仅比较路径时沿用原始证据的身份规则。 */
 function pathKey(repo, path) {
-  const value = repoPath(repo, path, '生产覆盖证据路径').relative;
-  return process.platform === 'win32' ? value.toLowerCase() : value;
+  return evidencePath(repo, path).key;
 }
 
 /** 将集合排序比较，确保顺序调整不会虚构缺失或重复覆盖。 */
@@ -95,7 +100,10 @@ function reservedEvidencePaths(repo, work) {
     add(`${work.evidenceRoot}/execution-state.json`);
   }
   for (const dependency of work.productionDependencies ?? []) add(dependency.workItemRef?.path);
-  for (const path of collectSampleControlReferences(repo, work)) add(path);
+  // 样本控制记录、样本引用和执行结果路径使用同一份实施包。
+  const packPath = work.implementationPackageRef?.path;
+  const pack = packPath && existsSync(repoPath(repo, packPath).absolute) ? readJson(repo, packPath, '实施包') : undefined;
+  for (const path of collectSampleControlReferences(repo, work, pack)) add(path);
   const visual = work.visual;
   for (const key of ['coverageRef', 'integrationEvidenceRef', 'functionBaselineRef', 'modulePlanRef', 'displayPlanDraftRef', 'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'moduleRuntimeRef', 'versionDesignSnapshotRef', 'modelBaselineRef', 'modelProductionBasisRef', 'sceneDesignRef', 'domainEvidenceRef', 'levelAssemblyRef', 'levelAssemblySnapshotRef']) add(visual?.[key]?.path);
   if (visual?.displayPlanReviewRef?.path) add(readJson(repo, visual.displayPlanReviewRef.path, 'V2 显示清单确认').targetRef);
@@ -111,7 +119,7 @@ function reservedEvidencePaths(repo, work) {
     ...collectVisualResearchPaths(repo, visual?.hud?.globalVisualBaselineRef),
     ...moduleDesignDecisionPaths(repo, work),
   ]) add(path);
-  const controlReferences = [...collectWorldHudReferences(repo, work), ...collectSampleReferences(repo, work)];
+  const controlReferences = [...collectWorldHudReferences(repo, work), ...collectSampleReferences(repo, work, pack)];
   if (isWorld3D(work) || isWorld2D(work)) controlReferences.push(...(isWorld3D(work) ? collectWorld3DReferences(repo, work) : collectSceneDesignReferences(repo, work)));
   if (controlReferences.length) {
     // 嵌套审查、确认和观测封套不能再登记成原始日志，真实引擎原始输出仍可复用。
@@ -130,11 +138,7 @@ function reservedEvidencePaths(repo, work) {
     for (const key of ['referenceTarget', 'domainEvidenceRef', 'assetReviewRef']) add(target[key]?.path);
     for (const ref of Object.values(target.reviews ?? {})) add(ref?.path);
   }
-  const packPath = work.implementationPackageRef?.path;
-  if (packPath && existsSync(repoPath(repo, packPath).absolute)) {
-    const pack = readJson(repo, packPath, '实施包');
-    for (const unit of pack.executionUnits ?? []) add(unit.resultPath);
-  }
+  for (const unit of pack?.executionUnits ?? []) add(unit.resultPath);
   return paths;
 }
 
@@ -165,28 +169,36 @@ function isControlRecord(path) {
   return Boolean(work || manifest || execution || result || isProductionControlValue(value));
 }
 
-/** 只接受当前工作项证据根内登记为 PASS 的真实、非空原始文件。 */
-function rawEvidence(repo, work, manifest, ref, excludedPaths, label) {
+/** 同一批次的用例共用控制记录和清单，只在本轮同步核验内建立索引。 */
+function evidenceIndex(repo, work, manifest, excludedPaths) {
+  const reserved = new Set();
+  const identities = new Set();
+  for (const item of new Set([...excludedPaths, ...reservedEvidencePaths(repo, work)])) {
+    const { absolute, key } = evidencePath(repo, item);
+    reserved.add(key);
+    // 硬链接也属于同一控制记录。Windows 文件 ID 可能超过安全整数范围。
+    const file = statSync(absolute, { bigint: true, throwIfNoEntry: false });
+    if (file?.isFile()) identities.add(`${file.dev}:${file.ino}`);
+  }
+  const passed = new Set();
+  for (const item of manifest.items) {
+    if (item?.status === 'PASS' && typeof item.path === 'string') passed.add(pathKey(repo, item.path));
+  }
+  return { root: `${pathKey(repo, work.evidenceRoot)}/`, reserved, identities, passed };
+}
+
+/** 每条引用仍独立核验摘要、当前文件身份及控制记录结构。 */
+function rawEvidence(repo, index, ref, label) {
   const path = productionIdentity(repo, ref, label);
-  const key = pathKey(repo, path);
-  const root = `${pathKey(repo, work.evidenceRoot)}/`;
-  // Windows 文件 ID 可能超过安全整数范围，必须保留完整精度避免误判不同文件。
-  const actual = statSync(repoPath(repo, path).absolute, { bigint: true });
-  const reserved = [...excludedPaths, ...reservedEvidencePaths(repo, work)];
-  // 文件名不同的硬链接仍指向同一控制记录，不能借别名自证执行结果。
-  const conflicts = reserved.some((item) => {
-    if (pathKey(repo, item) === key) return true;
-    const candidate = repoPath(repo, item).absolute;
-    if (!existsSync(candidate)) return false;
-    const current = statSync(candidate, { bigint: true });
-    return current.isFile() && actual.dev === current.dev && actual.ino === current.ino;
-  });
-  if (!key.startsWith(root) || conflicts || isControlRecord(repoPath(repo, path).absolute)) throw new WorkflowError(`${label}必须位于当前证据目录并独立于控制记录`);
-  if (!manifest.items.some((item) => item?.status === 'PASS' && typeof item.path === 'string' && pathKey(repo, item.path) === key)) throw new WorkflowError(`${label}必须列入当前 PASS 证据清单`);
+  const { absolute, key } = evidencePath(repo, path);
+  const actual = statSync(absolute, { bigint: true });
+  const conflicts = index.reserved.has(key) || index.identities.has(`${actual.dev}:${actual.ino}`);
+  if (!key.startsWith(index.root) || conflicts || isControlRecord(absolute)) throw new WorkflowError(`${label}必须位于当前证据目录并独立于控制记录`);
+  if (!index.passed.has(key)) throw new WorkflowError(`${label}必须列入当前 PASS 证据清单`);
 }
 
 /** 核对步骤及实际转移身份；原始输出仍须由执行者如实提供。 */
-function validateCase(repo, work, manifest, actual, expected, excludedPaths, label, levelCheck) {
+function validateCase(repo, work, index, actual, expected, label, levelCheck) {
   if ((expected.contentIds || actual?.contentIds !== undefined) &&
       (!expected.contentIds || !equalIds(actual?.contentIds, expected.contentIds))) {
     throw new WorkflowError(`${label} 的 contentIds 遗漏、重复或超出本轮确认范围`);
@@ -211,7 +223,7 @@ function validateCase(repo, work, manifest, actual, expected, excludedPaths, lab
     if (!ordered || pathIds.has(path.pathId) || !Array.isArray(path.stepIds) || JSON.stringify(path.stepIds) !== JSON.stringify(ordered)) throw new WorkflowError(`${label}的路径步骤顺序或重复次数不匹配`);
     pathIds.add(path.pathId);
   }
-  rawEvidence(repo, work, manifest, actual.evidenceRef, excludedPaths, `${label}原始输出`);
+  rawEvidence(repo, index, actual.evidenceRef, `${label}原始输出`);
   if (expected.levelScenes) verifyLevelRuns(repo, work, actual.evidenceRef, expected, levelCheck.caseId, levelCheck);
 }
 
@@ -231,7 +243,8 @@ export function validateVersionFunctionCoverage(repo, work, definition, verified
     if (source.workItemId !== result.workItemId) throw new WorkflowError(`版本功能依赖 ${caseId} 的来源已变化`);
     const manifest = readJson(repo, source.evidenceRef.path, '功能来源证据清单');
     const evidence = readJson(repo, dependencyPath(repo, result.evidenceRef.path), '功能行为证据');
-    validateCase(repo, source, manifest, evidence.production, wanted, [result.evidenceRef.path], `版本功能行为 ${caseId}`);
+    const index = evidenceIndex(repo, source, manifest, [result.evidenceRef.path]);
+    validateCase(repo, source, index, evidence.production, wanted, `版本功能行为 ${caseId}`);
   }
 }
 
@@ -258,11 +271,12 @@ export function validateProductionBatchEvidence(repo, work, manifest, { historic
   const expected = expectedCases(result, { batch: result.batch, objectId: work.visual?.objectId, includeLevels: work.visual?.stage !== 'V1' });
   if (!expected.size || !Array.isArray(coverage.cases) || coverage.cases.length !== expected.size) throw new WorkflowError('生产批次覆盖记录未覆盖本批必要行为');
   const seen = new Set();
+  const index = evidenceIndex(repo, work, manifest, [recordPath]);
   for (const actual of coverage.cases) {
     const wanted = expected.get(actual?.caseId);
     if (!wanted || seen.has(actual.caseId) || !equalIds(actual.objectIds, wanted.objectIds)) throw new WorkflowError('生产批次行为或对象覆盖不匹配');
     seen.add(actual.caseId);
-    validateCase(repo, work, manifest, actual, wanted, [recordPath], `生产批次行为 ${actual.caseId}`, { caseId: actual.caseId, historical });
+    validateCase(repo, work, index, actual, wanted, `生产批次行为 ${actual.caseId}`, { caseId: actual.caseId, historical });
   }
 }
 
@@ -324,11 +338,12 @@ export function validateProductionIntegration(repo, work, integrationScope, mani
   const { expectedCasesMap } = checked;
   const evidence = readJson(repo, productionIdentity(repo, work.integrationEvidenceRef, '最终集成回归证据'), '最终集成回归证据');
   const casePaths = (evidence.cases ?? []).map((item) => item?.evidenceRef?.path).filter(Boolean);
+  const index = evidenceIndex(repo, work, manifest, [work.integrationEvidenceRef.path, ...casePaths]);
   for (const [caseId, wanted] of expectedCasesMap) {
     const entry = evidence.cases?.find((item) => item.caseId === caseId);
     if (!entry) throw new WorkflowError(`最终集成缺少生产行为 ${caseId} 的实际结果`);
     const path = productionIdentity(repo, entry.evidenceRef, `生产行为 ${caseId} 实际记录`);
     const actual = readJson(repo, path, `生产行为 ${caseId} 实际记录`);
-    validateCase(repo, work, manifest, actual.production, wanted, [path, work.integrationEvidenceRef.path, ...casePaths], `最终生产行为 ${caseId}`, { caseId });
+    validateCase(repo, work, index, actual.production, wanted, `最终生产行为 ${caseId}`, { caseId });
   }
 }

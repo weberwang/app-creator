@@ -1,7 +1,8 @@
 /** 覆盖多状态生产范围的冻结、批次依赖与当前版本整体验证。 */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
@@ -103,6 +104,36 @@ test('SCENE 与 App 页面可冻结总范围，首批只完成自己的步骤', 
     f.write('first.json', { ...f.work, globalState: 'RETURN' });
     assert.throws(() => assertProductionDependencies(f.repo, second, inspect), /内容已变化/);
   }
+});
+
+test('同批用例只扫描一次实施包，后续用例仍须独立核对原始摘要', (t) => {
+  const f = fixture(t);
+  f.scope.batches[0].stepIds.push('fail');
+  f.scope.batches[0].transitionIds.push('failure');
+  f.work.productionScopeRef = f.write(f.ref.path, f.scope);
+  const pack = f.work.implementationPackageRef.path;
+  f.write(pack, { executionUnits: [] });
+  const second = {
+    caseId: 'case-fail', objectIds: [f.objectId], stepIds: ['fail'], stateIds: ['progress', 'failed'],
+    transitions: [{ transitionId: 'failure', fromStateId: 'progress', toStateId: 'failed' }],
+    evidenceRef: { ...f.coverage.cases[0].evidenceRef },
+  };
+  f.coverage.cases.push(second);
+  f.saveCoverage();
+  const original = fs.readFileSync;
+  let reads = 0;
+  // 用实际读取次数验证性能，避免不同机器的磁盘速度影响断言。
+  fs.readFileSync = function countPackageReads(path, ...args) {
+    if (path === join(f.repo, pack)) reads += 1;
+    return original.call(this, path, ...args);
+  };
+  syncBuiltinESMExports();
+  try { validateProductionBatchEvidence(f.repo, f.work, f.manifest); }
+  finally { fs.readFileSync = original; syncBuiltinESMExports(); }
+  assert.equal(reads, 1);
+  second.evidenceRef.sha256 = '0'.repeat(64);
+  f.saveCoverage();
+  assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /内容已变化/);
 });
 
 test('跨页面前置批次不能由单个页面冒充，须使用完整功能汇总来源', (t) => {

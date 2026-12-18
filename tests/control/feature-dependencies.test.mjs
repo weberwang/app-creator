@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { validateFeatureDependencies } from '../../skills/app-workflow-control/scripts/runtime/feature-dependencies.mjs';
+import { repoPath, withInspectionPaths } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 
 /** 构造独占目录与真实来源、清单及可供多个对象引用的行为证据。 */
 function fixture(t) {
@@ -64,6 +65,22 @@ test('功能依赖不能用链接与上级路径组合掩盖越界', (t) => {
   symlinkSync(outside, join(f.repo, 'source', 'outside'), 'junction');
   f.dependency.workItemRef.path = 'source/outside/../work.json';
   assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /符号链接越出项目/);
+});
+
+test('历史复核中原目录被移出项目并替换成 Junction 时不能复用旧路径', (t) => {
+  const f = fixture(t);
+  const outside = mkdtempSync(join(tmpdir(), 'feature-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  const source = join(f.repo, 'source');
+  const moved = join(outside, 'moved');
+  withInspectionPaths(() => {
+    const path = f.dependency.workItemRef.path;
+    assert.equal(repoPath(f.repo, path).absolute, join(f.repo, path));
+    // 移动目录保留叶子文件的身份，只有复查祖先才能识别新链接。
+    renameSync(source, moved);
+    symlinkSync(moved, source, 'junction');
+    assert.throws(() => repoPath(f.repo, path), /符号链接越出项目/);
+  });
 });
 
 test('显示层共享功能证据必须匹配实际宿主与层类型', (t) => {

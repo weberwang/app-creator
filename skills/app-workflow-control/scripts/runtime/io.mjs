@@ -45,6 +45,27 @@ function staysWithin(base, target) {
   return rel === '' || (!rel.startsWith('..\\') && !rel.startsWith('../') && rel !== '..' && !isAbsolute(rel));
 }
 
+// 仅在同步复核历史材料时保存真实路径，不缓存文件内容或路径放行结论。
+let inspectionPaths = null;
+
+/** 同步检查结束即清空，后续请求和独立写入不继承路径解析结果。 */
+export function withInspectionPaths(run) {
+  if (inspectionPaths) return run();
+  inspectionPaths = new Map();
+  try { return run(); }
+  finally { inspectionPaths = null; }
+}
+
+/** 每次重新检查文件身份，符号链接和无法区分身份的文件始终重新解析。 */
+function inspectionRealPath(path, stat, resolveRealPath) {
+  if (!stat || stat.isSymbolicLink() || !stat.ino) return resolveRealPath(path);
+  const prior = inspectionPaths.get(path);
+  if (prior && prior.dev === stat.dev && prior.ino === stat.ino && prior.ctimeNs === stat.ctimeNs) return prior.real;
+  const real = resolveRealPath(path);
+  inspectionPaths.set(path, { dev: stat.dev, ino: stat.ino, ctimeNs: stat.ctimeNs, real });
+  return real;
+}
+
 /** 检查已存在路径的所有父级，避免通过符号链接越过项目边界。 */
 function ensureNoSymlinkEscape(repo, target, label) {
   const base = resolve(repo);
@@ -53,14 +74,19 @@ function ensureNoSymlinkEscape(repo, target, label) {
   let realBase;
   let cursor = target;
   while (staysWithin(base, cursor)) {
-    if (existsSync(cursor)) {
-      realBase ??= resolveRealPath(base);
-      const real = cursor === base ? realBase : resolveRealPath(cursor);
+    // 即使叶子文件身份未变，也逐级复查祖先，防止途中替换目录或 Junction。
+    const stat = inspectionPaths ? lstatSync(cursor, { bigint: true, throwIfNoEntry: false }) : undefined;
+    const exists = !inspectionPaths || stat?.isSymbolicLink() ? existsSync(cursor) : Boolean(stat);
+    if (exists) {
+      realBase ??= inspectionPaths
+        ? inspectionRealPath(base, lstatSync(base, { bigint: true }), resolveRealPath)
+        : resolveRealPath(base);
+      const real = cursor === base ? realBase : inspectionRealPath(cursor, stat, resolveRealPath);
       const rel = relative(realBase, real);
       if (rel === '..' || rel.startsWith('..\\') || rel.startsWith('../') || isAbsolute(rel)) {
         throw new WorkflowError(`${label}经符号链接越出项目：${cursor}`);
       }
-      if (cursor !== target && !lstatSync(cursor).isDirectory()) {
+      if (cursor !== target && !(stat ?? lstatSync(cursor)).isDirectory()) {
         throw new WorkflowError(`${label}父级不是目录：${cursor}`);
       }
     }

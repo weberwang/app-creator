@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { advanceVisual, initializeWork, inspectProductionDependencySource } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertVisualTarget } from '../../skills/app-workflow-control/scripts/runtime/target-gate.mjs';
+import { withProductionDependencyInspection } from '../../skills/app-workflow-control/scripts/runtime/production-dependency-inspector.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { acceptFirstLevel, approveLevelPlan, prepareFirstLevel, showLevelPlan } from './accepted-first-level-fixture.mjs';
 
@@ -31,6 +32,13 @@ test('首关经工坊 V4 验收并归档后，同一正式棋盘可一次追加�
   // 工作项的阶段标记不变，只有原始验收决定恢复后，才能把首关作为正式来源。
   const decisionPath = first.moduleAcceptanceRef.path;
   const decision = await readFile(join(repo, decisionPath));
+  // 同轮两张卡只复核一次首关，退出后即使工作项本身未变也要重新核验验收材料。
+  withProductionDependencyInspection(() => {
+    const result = inspectProductionDependencySource(repo, first, workPath);
+    assert.equal(result.status, 'PASS');
+    assert.strictEqual(inspectProductionDependencySource(repo, first, workPath), result);
+    assert.throws(() => inspectProductionDependencySource(repo, { ...first, globalState: 'RETURN' }, workPath), /来源在检查期间变化/);
+  });
   await putJson(repo, decisionPath, { decision: 'APPROVED' });
   assert.equal(inspectProductionDependencySource(repo, first, workPath).status, 'BLOCKED');
   await put(repo, decisionPath, decision);
