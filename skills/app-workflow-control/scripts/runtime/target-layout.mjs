@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { STACKS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
+import { dialogBackdropMode, validateDialogLayout, validateDialogSample } from './dialog-backdrop.mjs';
 
 /** 独立的 Node.js 服务安装不含 UI 技能，仅在正式显示任务使用布局推理时加载。 */
 const requireLayout = createRequire(import.meta.url);
@@ -246,7 +247,7 @@ function targetLayering(components, nodes) {
 }
 
 /** V2.2 在保留拆解顺序的前提下，统一推导各栈可以回读的布局几何。 */
-export function buildTargetLayout({ stack, viewport, safeArea, components, decisions }) {
+export function buildTargetLayout({ stack, viewport, safeArea, components, decisions, layerType }) {
   if (!STACKS.includes(stack)) throw new WorkflowError('V2.2 缺少有效技术栈');
   const roots = layoutRoots(viewport, safeArea);
   const policy = requireLayout('../../../app-ui-layout/scripts/relative-layout-policy.cjs');
@@ -267,12 +268,17 @@ export function buildTargetLayout({ stack, viewport, safeArea, components, decis
     const parentTargetBounds = roots.get(parentId) ?? byId.get(parentId).bounds;
     const referenceTargetBounds = roots.get(referenceId) ?? byId.get(referenceId).bounds;
     const { bounds } = component;
+    // 模态输入框由全屏根推导，不能交给布局决策另填安全区或面板尺寸。
+    const dialogBackdrop = dialogBackdropMode(component);
     return {
       ...decision, bounds, referenceId, parentTargetBounds, referenceTargetBounds,
+      ...(dialogBackdrop && { dialogBackdrop }),
+      ...(dialogBackdrop === 'modal' && { hitBounds: { ...roots.get('viewport') } }),
       relativePosition: margins(parentTargetBounds, bounds, id, decision.visualOverflow !== undefined),
       ...docking(decision, referenceTargetBounds, bounds, policy),
     };
   });
+  validateDialogLayout(components, nodes, viewport, layerType);
   validateVisualOverflow(nodes, safeArea);
   checkOverlaps(byId, nodes);
   // 父链通过校验后才能确定各层归属。派图索引由布局重算，不另存一份分层清单。
@@ -307,7 +313,7 @@ function compareBounds(expected, actual, id, root = false) {
 }
 
 /** V3 核对同一代表状态下的实测几何，运行树允许不同遍历顺序，不能遗漏或多报节点。 */
-export function validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea, components, stateId }) {
+export function validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea, components, stateId, layerType }) {
   const roots = layoutRoots(viewport, safeArea);
   if (!Array.isArray(nodes) || !Array.isArray(components) || !Array.isArray(runtimeNodes)
       || !validText(stateId) || nodes.length !== components.length) {
@@ -321,6 +327,7 @@ export function validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea,
     }
     if (component.stateIds.includes(stateId)) active.set(node.id, node);
   }
+  validateDialogLayout(components, nodes, viewport, layerType);
   const actual = new Map(runtimeNodes.map(node => [node?.id, node]));
   if (!active.size || active.size !== actual.size || runtimeNodes.length !== actual.size) {
     throw new WorkflowError('V3 运行节点重复、缺失或不属于代表状态 ' + stateId);
@@ -335,6 +342,7 @@ export function validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea,
     compareBounds(node.bounds, sample.bounds, id);
     const parent = node.parentId ?? node.root ?? 'safe-area';
     const parentBounds = roots.get(parent) ?? actual.get(parent)?.bounds;
+    if (node.dialogBackdrop) validateDialogSample(node, sample, parentBounds, viewport);
     const referenceBounds = roots.get(node.referenceId) ?? actual.get(node.referenceId)?.bounds;
     compareBounds(node.parentTargetBounds, parentBounds, id + ' 父级', roots.has(parent));
     compareBounds(node.referenceTargetBounds, referenceBounds, id + ' 参照', roots.has(node.referenceId));

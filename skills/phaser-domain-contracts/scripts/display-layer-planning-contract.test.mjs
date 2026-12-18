@@ -268,6 +268,36 @@ test("场景规划拒绝 deferred_layers，弹窗必须拆为独立工作项", (
   assert.ok(errors.some((item) => item.includes("deferred_layers 已移除")), errors.join(" | "));
 });
 
+// 三栈共用规划校验，逐阶段核对场景和独立显示层两种入口。
+for (const stage of ["V2", "V3"]) {
+  test(`${stage} 仅 HUD 可常驻，弹窗和提示不能通过改报生命周期进入默认场景`, () => {
+    const hud = completeTransientLayer({ type: "hud", layer_id: "score", persistence: "persistent", in_scene_master: true });
+    const hudPlan = planning({ inventory: [hud], persistentLayerIds: [hud.layer_id] });
+    for (const scope of ["scene", "display-layer"]) {
+      assert.deepEqual(validateDisplayLayerPlanning(hudPlan, targetInfo(), { stage, scope }), []);
+      // 空白 ID 不能让伪造常驻的层提前跳过所有检查。
+      const unnamed = completeTransientLayer({ layer_id: " ", persistence: "persistent", in_scene_master: true });
+      assert.match(validateDisplayLayerPlanning(planning({ inventory: [unnamed] }), targetInfo(), { stage, scope }).join(" | "), /layer_id 必须为非空字符串/);
+      for (const type of ["modal", "popup", "drawer", "toast"]) {
+        const layer = completeTransientLayer({ type, layer_id: type });
+        const value = planning({ inventory: [layer] });
+        const errors = validateDisplayLayerPlanning(value, targetInfo(), { stage, scope });
+        if (scope === "scene") assert.match(errors.join(" | "), /瞬态显示层不属于场景工作项/);
+        else assert.deepEqual(errors, []);
+
+        // 即使两个归属字段与伪造的常驻声明一致，也须按真实类型逐项拒绝。
+        layer.persistence = "persistent";
+        layer.in_scene_master = true;
+        value.scene_master.persistent_layer_ids.push(layer.layer_id);
+        const rejected = validateDisplayLayerPlanning(value, targetInfo(), { stage, scope }).join(" | ");
+        assert.match(rejected, /必须声明 transient 生命周期/);
+        assert.match(rejected, /不得进入默认 scene master/);
+        assert.match(rejected, /persistent_layer_ids 与 瞬态层归属不一致/);
+      }
+    }
+  });
+}
+
 test("独立弹窗工作项仍校验完整上下文与自身 V3 轨迹", () => {
   const complete = completeTransientLayer();
   delete complete.states[0].contextual_effect_image;

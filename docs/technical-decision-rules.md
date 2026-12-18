@@ -224,8 +224,8 @@
 | I03 | 判 | [前台切换场景或页面](../skills/app-creator-workflow/references/decision-i.md#decision-i03) | 页面或场景跳转使用独立全屏加载进度页，目标所需的远程请求归入该次跳转。进度依据真实总量或当前阶段，说明就绪条件、请求替代和失败恢复。 | 同步完成不人为延时，后台预取不占用全局阻塞层。 |
 | I04 | 判 | [异步打开弹窗](../skills/app-creator-workflow/references/decision-i.md#decision-i04) | 首次异步加载弹窗或等待打开所需的数据，和场景内资源、已受理广告操作、远程请求的前台等待共用一个场景内等待层。同步就绪时直接打开。 | 模板缓存命中不能单独证明数据已就绪，后台预取和自动重试保持静默。 |
 | I05 | 判 | [多个加载请求重叠](../skills/app-creator-workflow/references/decision-i.md#decision-i05) | 每次前台请求取得独立令牌并配对释放。跳转加载进度页优先，和场景内等待层互斥。交接后按有效宿主及剩余令牌恢复显示和输入。 | 较早请求完成或取消不能关闭仍在等待的新请求遮罩。 |
-| I06 | 判 | [自有弹窗生命周期](../skills/app-creator-workflow/references/decision-i.md#decision-i06) | 宿主保留空弹窗层，每次打开通过模板创建独立实例。关闭时停止任务、解绑事件并在退场后移除销毁。 | 可以缓存模板，不保留隐藏运行实例，需恢复的业务状态由对应所有者保存。 |
-| I07 | 判 | [业务错误与提示方式](../skills/app-creator-workflow/references/decision-i.md#decision-i07) | 普通业务错误使用 Toast，需要用户明确确认或选择时使用弹窗。后台加载与自动重试失败按约定静默处理。 | 同一文案的每次有效触发立即显示独立实例，不因文案相同去重或排队。 |
+| I06 | 判 | [自有弹窗生命周期](../skills/app-creator-workflow/references/decision-i.md#decision-i06) | 宿主只保留空弹窗层，受理打开时按需加载模板并新建实例。关闭时停止业务活动，退场结束或宿主退出时销毁实例。 | 只缓存模板，业务状态另存。游戏中同一宿主的同一弹窗从加载到退场互斥，参数不同也不重开。 |
+| I07 | 判 | [业务错误与提示方式](../skills/app-creator-workflow/references/decision-i.md#decision-i07) | 普通业务错误用 Toast，需用户确认或选择才弹窗，后台加载和重试失败静默。游戏的业务成功提示也用 Toast，技术错误与后台任务只留脱敏诊断。 | 只告知用户受影响的业务结果。相同 Toast 每次有效触发均立即独立展示，不去重、不排队、不覆盖。 |
 | I08 | 判 | [交付弹窗或提示层](../skills/app-creator-workflow/references/decision-i.md#decision-i08) | 真实弹窗和提示层以 DISPLAY_LAYER 工作项覆盖 V1–V4，Toast 按实际类型声明 layerType 并关联宿主。 | 公共样式与组件存在不能代替各实际宿主的运行组合验证。 |
 | I09 | 判 | [多种反馈同时触发](../skills/app-creator-workflow/references/decision-i.md#decision-i09) | 为同一业务事件明确权威结果、视觉和音频反馈的触发关系，以及取消、退出和场景切换时的清理责任。 | 先核对业务只生效约定次数，再核对反馈不会因重复回调残留或重复结算。 |
 

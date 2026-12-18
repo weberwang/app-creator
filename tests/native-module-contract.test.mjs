@@ -190,12 +190,109 @@ for (const stack of STACKS) {
   });
 }
 
-/** 采集逐次结算，提示可合并，须通过连续输入的实测检查。 */
+/** 在真实的证据读取链中准备冷启动、并发请求、退场以及宿主退出。 */
+function overlayFixture(t, stack, layerType) {
+  const { repo, work, plan, check, store, observations } = fixture(t, stack);
+  const toast = layerType === 'toast';
+  const identity = { objectId: 'tip', hostId: 'play', layerType };
+  work.workItemType = 'DISPLAY_LAYER';
+  Object.assign(work.visual, identity);
+  plan.overlay = { ...identity, groupId: 'toolbar', load: 'on-demand', cache: 'template',
+    dispose: 'destroy', concurrency: toast ? 'parallel' : 'single' };
+  work.productionGroupsRef = store('groups.json', plan);
+  const events = [];
+  /** 每次拦截都使用独立的外部请求，只有原请求可以持有实例。 */
+  function duplicate() {
+    if (!toast) events.push({ action: 'duplicate', requestId: 'extra-' + events.length, ownerRequestId: 'first' });
+  }
+  /** Toast 第二次触发须与第一条并发，弹窗第二次触发须等前一次完全销毁。 */
+  function open(requestId, instanceId) {
+    events.push({ action: 'request', requestId, ...(toast && { messageKey: 'bag.full' }) });
+    if (requestId === 'first') duplicate();
+    events.push({ action: requestId === 'first' ? 'loaded' : 'cached', requestId }, { action: 'create', requestId, instanceId });
+    if (requestId === 'first') duplicate();
+    events.push({ action: 'shown', requestId, instanceId, ...(toast && { text: '背包已满，请先整理背包' }) });
+  }
+  open('first', 'a');
+  duplicate();
+  if (toast) open('next', 'b');
+  events.push({ action: 'close', requestId: 'first', instanceId: 'a' });
+  duplicate();
+  events.push({ action: 'destroy', requestId: 'first', instanceId: 'a' });
+  if (!toast) open('next', 'b');
+  events.push({ action: 'host-exit' }, { action: 'destroy', requestId: 'next', instanceId: 'b' });
+  const trace = { ...identity, initialChildren: 0, initialInstances: 0, finalChildren: 0, finalInstances: 0, events };
+  /** V2 与 V3 分别走原生模块校验入口。 */
+  function produce() { assertNativeModule(repo, work, 'V2', plan); }
+  /** 逐项改变当前层的运行观察，保留相同的 PASS 输出。 */
+  function verify(overlayTrace) { check([{ ...observations[0], overlayTrace }, observations[1]]); }
+  return { trace, produce, verify, plan };
+}
+
+for (const stack of GAME_STACKS) {
+  test(stack + ' 游戏弹窗和 Toast 必须按需创建、退出销毁，实例身份和并发规则不能互换', t => {
+    for (const type of ['popup', 'modal', 'drawer', 'toast']) {
+      const { trace, produce, verify, plan } = overlayFixture(t, stack, type);
+      const toast = type === 'toast';
+      produce();
+      verify(trace);
+      const cancelled = { ...trace, events: [{ action: 'request', requestId: 'old', messageKey: 'bag.full' },
+        { action: 'cancel', requestId: 'old' }, ...trace.events] };
+      verify(cancelled);
+      cancelled.events.splice(3, 0, { action: 'loaded', requestId: 'old' });
+      assert.throws(() => verify(cancelled), /失效回调/);
+      const spec = plan.overlay;
+      for (const patch of [{ cache: 'pool' }, { dispose: 'hide' }, { load: 'preload' }, { hostId: 'other' },
+        { concurrency: toast ? 'single' : 'parallel' }]) {
+        plan.overlay = { ...spec, ...patch };
+        assert.throws(produce, /游戏|overlay/);
+      }
+      delete plan.overlay;
+      assert.throws(produce, /overlay/);
+      plan.overlay = spec;
+      assert.throws(() => verify(undefined), /overlayTrace/);
+      for (const patch of [{ initialChildren: 1 }, { initialInstances: 1 }, { finalInstances: 1 },
+        { finalChildren: 1 }, { hostId: 'different' }, { layerType: 'ignored' }]) {
+        assert.throws(() => verify({ ...trace, ...patch }), /overlayTrace/);
+      }
+      for (const change of [
+        events => events.shift(), events => events.pop(),
+        events => { events.find(row => row.action === 'loaded').action = 'cached'; },
+        events => { events.find(row => row.action === 'destroy').action = 'pool'; },
+        events => { events.find(row => row.action === 'create' && row.instanceId === 'b').instanceId = 'a'; },
+        events => events.push({ action: 'shown', requestId: 'first', instanceId: 'a' }),
+        events => events.splice(1, 0, { action: toast ? 'duplicate' : 'request', requestId: 'another', ownerRequestId: 'first' }),
+        events => {
+          if (toast) events.find(row => row.requestId === 'next' && row.action === 'shown').text = '另一条提示';
+          else events.splice(events.findIndex(row => row.action === 'duplicate'), 1);
+        },
+      ]) {
+        const bad = structuredClone(trace);
+        change(bad.events);
+        assert.throws(() => verify(bad), /V3/);
+      }
+      if (toast) {
+        for (const event of trace.events) if (event.action === 'shown') event.text = 'HTTP 500';
+        assert.throws(() => verify(trace), /原始诊断/);
+      }
+    }
+  });
+}
+
+test('应用显示层不套用游戏实例策略', t => {
+  const { work, repo, plan, observations, check } = fixture(t, 'flutter');
+  work.workItemType = 'DISPLAY_LAYER';
+  work.visual.layerType = 'toast';
+  assertNativeModule(repo, work, 'V2', plan);
+  check(observations);
+});
+
+/** 采集逐次结算，HUD 读数可合并，须通过连续输入的实测检查。 */
 function pickupPlan() {
   return { entries: [
     { kind: 'function', id: 'collect', design: {
       feedback: '逐件入账并显示合计提示', impacts: [{ kind: 'state', id: 'ready', effect: '更新采集总量' }],
-      feedbackCases: [{ event: 'pickup.accepted', trigger: '玩家拾取物品', targets: ['state:ready'], mode: 'new', checks: ['rapid'] }],
+      feedbackCases: [{ event: 'pickup.accepted', trigger: '玩家拾取物品', targets: ['state:ready'], notice: 'none', mode: 'new', checks: ['rapid'] }],
     } },
     { kind: 'state', id: 'ready' },
   ] };
@@ -207,7 +304,7 @@ function legendPlan() {
     { kind: 'function', id: 'legend', design: {
       feedback: '只显示物品图例', impacts: [{ kind: 'state', id: 'ready', effect: '显示物品名称' }],
       feedbackCases: [{ event: 'legend.show', trigger: '进入物品图例', targets: ['state:ready'],
-        mode: 'none', reason: '纯静态物品图例，仅展示名称，没有玩家操作或结算' }],
+        notice: 'none', mode: 'none', reason: '纯静态物品图例，仅展示名称，没有玩家操作或结算' }],
     } },
     { kind: 'state', id: 'ready' },
   ] };

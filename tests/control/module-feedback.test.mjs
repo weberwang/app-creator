@@ -33,7 +33,7 @@ function sample() {
 
 /** 复用决定必须是独立的本地触发，不能凭一个已存在的效果名自我放行。 */
 function reused(source) {
-  return { event: 'bag.accepted', trigger: '背包收到拾取通知', targets: ['progress:wood'], mode: 'reuse',
+  return { event: 'bag.accepted', trigger: '背包收到拾取通知', targets: ['progress:wood'], notice: 'none', mode: 'reuse',
     reason: '沿用宿主入账提示，本层只更新木材总数', source };
 }
 
@@ -73,10 +73,58 @@ test('连续拾取的文档示例可贯穿 V1、V2 结构和 V3 风险核对，�
   assert.doesNotThrow(() => assertGameFeedback(work, plan, data));
   assert.doesNotThrow(() => assertFeedbackObservations(data, [row], plan));
   const states = ['pickup.accepted', 'pickup.full'].map(event => ({
+    notices: row.notices.filter(sample => sample.event === event),
     groupId: row.groupId, feedbackEvents: [event], feedbackChecks: row.feedbackChecks.filter(check => check.event === event),
   }));
   assert.doesNotThrow(() => assertFeedbackObservations(data, states, plan));
   assert.throws(() => assertFeedbackObservations(data, [row]), /冻结的 V1/);
+});
+
+test('玩家提示只走 Toast，决策走弹窗，V3 不允许漏报、换文案键或显示原始异常', () => {
+  const { work, plan, data, cases, events, row } = sample();
+  const [notice] = row.notices;
+  assert.throws(() => assertFeedbackObservations(data, [row, {
+    groupId: row.groupId, feedbackEvents: [notice.event],
+  }], plan), /当前消费行缺少/);
+  for (const patch of [{ notice: undefined }, { notice: 'technical' }, { messageKey: ' ' }, { notice: 'background' }]) {
+    const original = cases[1];
+    cases[1] = { ...original, ...patch };
+    assert.throws(() => assertFeedbackPlan(work, plan), /feedbackCases/);
+    cases[1] = original;
+  }
+  for (const patch of [{ delivery: 'popup' }, { delivery: undefined }, { channels: ['audio'] }, { repeat: events[0].repeat }]) {
+    const original = events[1];
+    events[1] = { ...original, ...patch };
+    assert.throws(() => assertGameFeedback(work, plan, data), /提示/);
+    events[1] = original;
+  }
+  for (const notices of [[], [notice, notice], ...[
+    { delivery: 'popup' }, { messageKey: 'bag.unknown' }, { text: 'HTTP 503' }, { text: 'TypeError: undefined' },
+    { text: 'SDK 返回失败' }, { text: '系统错误' }, { raw: '内部日志' },
+  ].map(patch => [{ ...notice, ...patch }])]) {
+    assert.throws(() => assertFeedbackObservations(data, [{ ...row, notices }], plan), /V3/);
+  }
+  cases[1].notice = 'decision';
+  events[1].delivery = 'popup';
+  notice.delivery = 'popup';
+  notice.text = '现在整理背包吗？';
+  assertGameFeedback(work, plan, data);
+  assertFeedbackObservations(data, [row], plan);
+});
+
+test('后台和技术失败只能静默，与玩家操作结果分别核对', () => {
+  const { work, plan, data, cases, row } = sample();
+  for (const notice of ['technical', 'background']) {
+    cases.push({ notice, event: notice, mode: 'none', trigger: '连接超时', reason: '仅写脱敏诊断', targets: ['state:full'] });
+    assertGameFeedback(work, plan, data);
+    assert.throws(() => assertFeedbackObservations(data, [row], plan), /缺少 notices/);
+    const silent = { event: notice, delivery: 'silent', outputCount: 0 };
+    for (const patch of [{ outputCount: 1 }, { text: '超时' }, { delivery: 'toast' }]) {
+      assert.throws(() => assertFeedbackObservations(data, [{ ...row, notices: [...row.notices, { ...silent, ...patch }] }], plan), /V3/);
+    }
+    row.notices.push(silent);
+    assertFeedbackObservations(data, [row], plan);
+  }
 });
 
 test('V1 逐功能覆盖实际结果，不能用无效目标、重复事件、占位或多余字段跳过决定', () => {
@@ -127,7 +175,7 @@ test('V1 逐结果免做需有明确依据，纯静态场景不能以总说明�
   delete group.feedbackEvents;
   data.noFeedbackReason = '仅列举背包容量和木材上限';
   assert.throws(() => assertGameFeedback(work, plan, data), /pickup.accepted.*pickup.full/);
-  const none = { event: 'legend', mode: 'none', targets: ['progress:wood', 'state:full'], trigger: '打开物品图例' };
+  const none = { event: 'legend', notice: 'none', mode: 'none', targets: ['progress:wood', 'state:full'], trigger: '打开物品图例' };
   design.feedbackCases = [none];
   for (const reason of [undefined, 'TODO', '不需要', '沿用默认效果']) {
     none.reason = reason;
@@ -226,7 +274,7 @@ test('V2 关键事件不能串用另一个已存在的功能，也不能在独�
   const { work, plan, data, group, events } = sample();
   plan.entries.push({ kind: 'function', id: 'other', design: {
     feedback: '容量说明常驻', impacts: [{ kind: 'state', id: 'full' }],
-    feedbackCases: [{ mode: 'none', event: 'full.legend', trigger: '查看容量', targets: ['state:full'], reason: '容量图例已在标题中展示' }],
+    feedbackCases: [{ notice: 'none', mode: 'none', event: 'full.legend', trigger: '查看容量', targets: ['state:full'], reason: '容量图例已在标题中展示' }],
   } });
   events[0].functionId = 'other';
   assert.throws(() => assertGameFeedback(work, plan, data), /未绑定 V1 功能/);

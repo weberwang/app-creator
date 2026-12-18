@@ -274,6 +274,11 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   }
   manifest = resolveDecompositionImage(repo, manifest, read);
   const v3 = layoutReview ? normalizeV3Review(manifest.kind, manifest.v3, work.stack) : undefined;
+  // 在确认拆解时锁定模态职责，布局再从这份清单继承，不能只在面板上声明遮挡。
+  if (manifest.kind === 'decomposition' && work.visual?.layerType === 'modal'
+      && !v3.elements.some(element => element.dialogBackdrop === 'modal')) {
+    throw new WorkflowError('模态弹窗拆解必须包含全屏弹窗蒙版，标记 dialogBackdrop 为 modal');
+  }
   if (verifyFiles && ['decomposition', 'native-handoff'].includes(manifest.kind)) assertV3Scope(repo, work, manifest, v3, reader);
   const animation = manifest.kind === 'frame-animation' ? normalizeV4Animation(manifest.animation) : undefined;
   if (manifest.kind === 'asset-review' && manifest.mode !== 'all') throw new WorkflowError('正式资产须整批逐项审阅');

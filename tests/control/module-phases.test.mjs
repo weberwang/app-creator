@@ -199,7 +199,7 @@ test('游戏场景从 V1 反馈决定到 V4 一次试玩，工坊给出关注点
   const { plan } = await prepareFormalVisualFixture(context);
   const { design } = plan.entries.find(row => row.kind === 'function' && row.id === 'open');
   assert.deepEqual(design.feedbackCases, [{
-    event: 'enter', trigger: '玩家确认进入', targets: ['step:enter'], mode: 'new', checks: [],
+    event: 'enter', trigger: '玩家确认进入', targets: ['step:enter'], notice: 'none', mode: 'new', checks: [],
   }]);
   const production = await approvePlan(repo, workPath);
   assert.match(production.next.join(' '), /Game Feel.*Juice/);

@@ -362,6 +362,11 @@ function status() {
   el['save-layout'].disabled = el['save-entry'].disabled;
 }
 
+/** 固定蒙版及其直接宿主，避免编辑父层导致整片遮罩缩小。 */
+function fixedBackdrop(node) {
+  return Boolean(node.dialogBackdrop || draft.some(entry => entry.dialogBackdrop && entry.parentId === node.id));
+}
+
 /** 追踪祖先以拒绝拖放到自身或后代造成环。 */
 function mayParent(nodeId, parentId) {
   let cursor = parentId;
@@ -379,6 +384,10 @@ function mayParent(nodeId, parentId) {
 /** 修改父级时再次校验祖先关系，保证尺寸计算可以追溯至根画布。 */
 function setParent(nodeId, parentId) {
   const node = draft.find((item) => item.id === nodeId);
+  if (node && fixedBackdrop(node)) {
+    el.notice.textContent = '弹窗蒙版及其全屏宿主不能移入其他面板。';
+    return;
+  }
   if (!node || !mayParent(nodeId, parentId)) {
     el.notice.textContent = draft.some((entry) => entry.id === parentId && entry.assembly === 'dynamic-container')
       ? '动态容器按数据生成内容，请将固定项放在共同外层。'
@@ -587,7 +596,7 @@ function renderFields(node, complete) {
     input.step = 'any';
     input.value = String(v3LayoutFieldValue(node, key, axis));
     // 背景的双轴中心是布局约束，焦点裁切不通过锚点或位置偏移调整。
-    input.disabled = complete || (node.role === 'background'
+    input.disabled = complete || fixedBackdrop(node) || (node.role === 'background'
       && ['anchorMin', 'anchorMax', 'pivot', 'anchoredPosition'].includes(key));
     input.setAttribute('aria-label', label);
     input.setAttribute('data-field', axis === undefined ? key : key + '.' + axis);
@@ -619,7 +628,8 @@ function showLayoutGeometry(node, rect) {
   el.preset.value = Object.entries(presets).find(([, value]) =>
     JSON.stringify(value) === JSON.stringify([node.anchorMin, node.anchorMax]))?.[0] || 'custom';
   const size = `${rect.width.toFixed(1)} × ${rect.height.toFixed(1)}`;
-  el['size-help'].textContent = node.role === 'background'
+  el['size-help'].textContent = fixedBackdrop(node) ? `弹窗蒙版与宿主固定铺满视口，四边零偏移。实际尺寸 ${size}。`
+    : node.role === 'background'
     ? `基准尺寸 ${size}。背景固定居中，等比覆盖完整视口，超出部分按焦点裁切。`
     : `实际尺寸 ${size}。拉伸轴的尺寸差相对父级锚点范围计算。`;
 }
@@ -648,7 +658,8 @@ function renderDetail() {
     el.delete.textContent = item.deleted ? '撤销删除' : '删除此编号';
     el.delete.disabled = complete;
     el['bounds-fields'].replaceChildren();
-    el['bounds-help'].textContent = item.bounds ? '区域以画布左上角为原点，单位为逻辑像素。' : '';
+    el['bounds-help'].textContent = item.dialogBackdrop ? '弹窗蒙版覆盖完整画布，区域已固定。'
+      : item.bounds ? '区域以画布左上角为原点，单位为逻辑像素。' : '';
     if (item.bounds) {
       for (const [key, label] of [['x', 'X'], ['y', 'Y'], ['width', '宽度'], ['height', '高度']]) {
         const wrapper = make('label', label);
@@ -656,11 +667,11 @@ function renderDetail() {
         input.type = 'number';
         input.step = '1';
         input.value = String(item.bounds[key]);
-        input.disabled = complete || item.deleted;
+        input.disabled = complete || item.deleted || Boolean(item.dialogBackdrop);
         input.setAttribute('aria-label', `拆解区域 ${label}`);
         input.setAttribute('data-field', `bounds.${key}`);
         input.addEventListener('change', () => {
-          if (busy || snapshot.decision !== 'PENDING' || item.deleted) return;
+          if (input.disabled || busy || snapshot.decision !== 'PENDING' || item.deleted) return;
           const value = Number(input.value);
           const next = { ...item.bounds, [key]: value };
           const canvas = snapshot.v3.canvas;
@@ -695,8 +706,8 @@ function renderDetail() {
     el.parent.append(option);
   }
   el.parent.value = item.parentId ?? '';
-  el.parent.disabled = complete;
-  el.preset.disabled = complete || item.role === 'background';
+  el.parent.disabled = complete || fixedBackdrop(item);
+  el.preset.disabled = complete || fixedBackdrop(item) || item.role === 'background';
   renderFields(item, complete);
   showLayoutGeometry(item, v3LayoutRect(item, parentLayoutRect(item)));
 }
@@ -927,7 +938,7 @@ el.parent.addEventListener('change', () => { if (!busy && snapshot.decision === 
 el.preset.addEventListener('change', () => {
   const item = draft?.find((entry) => entry.id === selected);
   const preset = presets[el.preset.value];
-  if (!item || !preset || busy || snapshot.decision !== 'PENDING') return;
+  if (!item || !preset || busy || fixedBackdrop(item) || snapshot.decision !== 'PENDING') return;
   if (item.role === 'background') {
     el.preset.value = 'center';
     return;

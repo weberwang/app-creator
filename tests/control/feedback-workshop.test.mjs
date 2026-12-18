@@ -154,10 +154,10 @@ async function bindPlan({ repo, work, groups, freeze }) {
       { kind: 'step', id: 'private-land', description: '落地站稳' },
       { kind: 'step', id: 'private-jump', description: '按键起跳' },
       { kind: 'function', id: 'private-jump', design: { feedback: '腾空后保持朝向', feedbackCases: [
-        { event: '起跳', trigger: '地面按键', mode: 'new', targets: ['step:private-jump'], checks: ['reject', 'restore'] },
-        { event: '再次起跳', trigger: '触及地面后再按键', mode: 'reuse', checks: ['interrupt'], source: { event: '起跳' },
+        { event: '起跳', trigger: '地面按键', notice: 'none', mode: 'new', targets: ['step:private-jump'], checks: ['reject', 'restore'] },
+        { event: '再次起跳', trigger: '触及地面后再按键', notice: 'none', mode: 'reuse', checks: ['interrupt'], source: { event: '起跳' },
           targets: ['step:private-jump'], reason: '沿用已有跳跃动作' },
-        { event: '等待', trigger: '未操作', mode: 'none', targets: ['step:private-land'], reason: '保持原姿势' },
+        { event: '等待', trigger: '未操作', notice: 'none', mode: 'none', targets: ['step:private-land'], reason: '保持原姿势' },
       ] } },
     ],
     rules: { flows: [{ stepIds: ['unknown'] }, { stepIds: ['private-jump', 'private-land'] }] },

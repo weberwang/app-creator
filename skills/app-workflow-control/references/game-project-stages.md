@@ -173,7 +173,7 @@
 
 按 [E02 游戏显示层级与挂载职责](../../app-creator-workflow/references/game-architecture.md#game-display-layer-ownership)先确认模板适用范围。以下固定路径检查用于已绑定游戏项目的基础工程及已冻结挂载点的模块。未采用模板的既有工程按实际结构核查受影响的挂载和行为。
 
-阶段 4 通过实际文件或原生编辑器回读收集 `architecture-structure` 证据。报告提供 `schemaVersion`、`workItemId`、`stack`、`templateVersion`、实测 `entryPoints` 和后到前的 `layers: [{id, mount, nativePath}]`。`mount` 引用模板职责，`nativePath` 记录实际对象路径，使用 `/` 分隔。同一屏幕宿主下的固定节点名为 `HudLayer`、`PopupLayer`、`ToastLayer`、`LoadingLayer`，弹窗层另记实测 `childCount: 0`。用 `nativeSourceRef` 绑定正式场景、显示宿主源码、Place 或原生结构导出文件。必需层齐全，未使用的可选层可省略。报告位于当前 `evidenceRoot`。
+阶段 4 通过实际文件或原生编辑器回读收集 `architecture-structure` 证据。报告提供 `schemaVersion`、`workItemId`、`stack`、`templateVersion`、实测 `entryPoints` 和后到前的 `layers: [{id, mount, nativePath}]`。`mount` 引用模板职责，`nativePath` 记录实际对象路径，使用 `/` 分隔。同一屏幕宿主下的固定节点名为 `HudLayer`、`PopupLayer`、`ToastLayer`、`LoadingLayer`，弹窗层及存在的 Toast 层均须实测 `childCount: 0`。用 `nativeSourceRef` 绑定正式场景、显示宿主源码、Place 或原生结构导出文件。必需层齐全，未使用的可选层可省略。报告位于当前 `evidenceRoot`。
 
 同一基础工程的验收记录须附上适用的[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)回读结果。实际配置来自保存后的正式文件或原生编辑器，记录分辨率与视口、默认镜头、物理等设置的来源、实测值及与技术方案的差异。
 
@@ -182,3 +182,22 @@
 阶段 7 的跨模块用例通过现有系统覆盖映射关联已完成的同基线阶段 6 批次。涉及多个显示对象的用例直接核对，单一显示对象内实际跨模块的用例在范围中记 `crossModule: true`。其余单对象用例沿用阶段 5 的正式证据。
 
 控制器核实记录及文件身份，用户确认和原生回读事实由执行者如实登记。CLI 的 `metadata.progress` 可直接用作最终回复末行，例如 `进度 5/V1·进行中`。
+
+<a id="game-overlay-lifecycle"></a>
+
+## 游戏弹窗和 Toast 生命周期
+
+适用 Cocos、Phaser、Three.js、Unity、Roblox 的正式 `DISPLAY_LAYER` 工作项。按[显示层职责](../../app-domain-toolkit/references/reference-domain-display-ownership.md#game-overlay-lifecycle)区分空宿主、可缓存模板和一次性实例。玩家提示与技术诊断在[反馈事件](version-visual-gate.md#game-feedback)逐项分流。
+
+**V2** 在生产分组顶层填写 `overlay`。例如 `{"objectId":"pause","hostId":"play","layerType":"modal","groupId":"window","load":"on-demand","cache":"template","dispose":"destroy","concurrency":"single"}`。前三项取实际工作项身份，组必须为本层的 ui 或 hud。无缓存填 `none`。弹窗、模态框和抽屉使用 `single`，Toast 使用 `parallel`。场景只接入服务，禁止将弹窗或提示实例标为常驻。
+
+**V3** 在所属组的 `module-runtime.observations[]` 中提交 `overlayTrace`，由该行独立运行输出支持。记录 `objectId`、`hostId`、`layerType` 及初始和宿主退出清理后的实例统计。该对象的 `initialChildren`、`initialInstances`、`finalChildren`、`finalInstances` 均为零，实例统计包括树外和隐藏对象。按真实先后写 `events`，不得拼接不同宿主的记录。
+
+| `action` | 实测要求 |
+|---|---|
+| `request` | 每次有效触发分配唯一 `requestId`。Toast 同时记 `messageKey`。 |
+| `loaded` / `cached` | 对应请求的模板按需加载完成或命中缓存。冷启动必须先有请求和成功加载，未启用模板缓存不能报告命中。 |
+| `cancel` / `failed` | 加载取消、超时或失败时结束对应请求，禁止迟到的加载结果继续创建实例。 |
+| `create` → `shown` → `close` → `destroy` | 沿用同一 `requestId`，另报本次新建的唯一 `instanceId`。Toast 的 `shown` 另记实际显示的 `text`，按最终文字判定同文案并发。退场完成即销毁，不能隐藏、回池或复用旧标识。 |
+| `duplicate` | 同一弹窗在加载、入场、显示和退场中分别再请求一次。被拦截的请求提供新的 `requestId` 和原 `ownerRequestId`，不得产生实例。销毁后须实际重开。Toast 不允许拦截，验证同文案两个实例同时显示。 |
+| `host-exit` | 除正常关闭外，还要在显示期间退出宿主，使在途加载失效，随后逐一记录存活实例的 `destroy`。旧回调不得再次显示。 |

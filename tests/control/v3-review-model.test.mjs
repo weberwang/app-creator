@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { normalizeV3Changes, normalizeV3Review } from '../../skills/app-workflow-control/scripts/runtime/v3-review-model.mjs';
+import { bindV3LayoutElements, normalizeV3Changes, normalizeV3Review } from '../../skills/app-workflow-control/scripts/runtime/v3-review-model.mjs';
+import { attachWorkshopReviewTabs, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { WorkflowError } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 
 /** 建立含两个根节点和嵌套节点的有效布局。 */
@@ -25,13 +29,15 @@ function change(node, values = {}) {
   return { ...position, action: 'layout', ...values };
 }
 
-test('全屏背景只允许居中等比覆盖，弹窗蒙版和普通底板仍可按边拉伸', () => {
+test('全屏背景只允许居中等比覆盖，弹窗蒙版双轴拉伸，普通底板可单轴拉伸', () => {
   const value = layoutFixture();
   const background = { ...value.nodes[2], role: 'background', localScale: [1.5, 1.5, 1] };
   const mask = { ...value.nodes[0], title: '弹窗背景蒙版', anchorMin: [0, 0], anchorMax: [1, 1], sizeDelta: [0, 0] };
   const skin = { ...value.nodes[1], title: '按钮背景', role: 'button', anchorMin: [0, 0.5], anchorMax: [1, 0.5] };
   value.nodes = [mask, skin, background];
   const review = normalizeV3Review('layout', value, 'phaser');
+  assert.equal(review.nodes[0].dialogBackdrop, 'modal');
+  assert.equal(review.nodes[1].dialogBackdrop, undefined);
   assert.deepEqual(review.nodes[0].anchorMax, [1, 1]);
   assert.deepEqual(review.nodes[1].anchorMin, [0, 0.5]);
   assert.equal(normalizeV3Changes('layout', review, [change(background, { sizeDelta: [400, 300] })]).length, 1);
@@ -43,6 +49,122 @@ test('全屏背景只允许居中等比覆盖，弹窗蒙版和普通底板仍�
     assert.throws(() => normalizeV3Review('layout', { ...value, nodes: [{ ...background, ...invalid }] }, 'phaser'), /背景节点/);
     assert.throws(() => normalizeV3Changes('layout', review, [change(background, invalid)]), /背景节点/);
   }
+});
+
+/** 显式全屏外层、蒙版和独立底板分别用于模拟改挂与父级编辑。 */
+function dialogFixture() {
+  const value = layoutFixture();
+  const stretch = { anchorMin: [0, 0], anchorMax: [1, 1], sizeDelta: [0, 0] };
+  Object.assign(value.nodes[0], stretch, { assembly: 'fixed' });
+  Object.assign(value.nodes[1], stretch, { role: 'dialog-backdrop' });
+  value.nodes[2].title = '弹窗底板';
+  return value;
+}
+
+test('拆解的蒙版模式随编号绑定到布局，改名、角色冲突或误标动态容器不能绕过校验', () => {
+  const value = dialogFixture();
+  const entries = value.nodes.map(({ id }, i) => ({ id, title: id, number: String(i), assembly: 'fixed' }));
+  const mask = entries[1];
+  mask.dialogBackdrop = 'non-modal';
+  const { elements } = normalizeV3Review('decomposition', { elements: entries });
+  assert.equal(elements[1].dialogBackdrop, 'non-modal');
+  for (const invalid of [{ role: 'background' }, { assembly: 'dynamic-container' }, { dialogBackdrop: 'foo' }]) {
+    assert.throws(() => normalizeV3Review('decomposition', { elements: [{ ...mask, ...invalid }] }), /弹窗蒙版/);
+    assert.throws(() => normalizeV3Review('layout', {
+      ...value, nodes: [{ ...value.nodes[1], parentId: null, dialogBackdrop: 'modal', ...invalid }],
+    }), /弹窗蒙版/);
+  }
+  delete value.nodes[1].role;
+  const { nodes } = normalizeV3Review('layout', value);
+  bindV3LayoutElements(nodes, elements);
+  assert.equal(nodes[1].dialogBackdrop, 'non-modal');
+  assert.equal(nodes[2].dialogBackdrop, undefined);
+  assert.throws(() => bindV3LayoutElements(layoutFixture().nodes, elements), /弹窗蒙版/);
+  assert.throws(() => bindV3LayoutElements(layoutFixture().nodes.map((node) =>
+    node.id === 'b' ? { ...node, role: 'background' } : node), elements), /弹窗蒙版/);
+  assert.throws(() => normalizeV3Changes('layout', { ...value, nodes }, [
+    change(nodes[0], { sizeDelta: [-1, 0] }),
+  ]), /弹窗蒙版/);
+});
+
+test('蒙版拆解可省略区域，给定或编辑时须覆盖完整原图', () => {
+  const canvas = { width: 400, height: 300 };
+  const item = { id: 'shade', number: '01', title: '遮挡层', role: 'dialog-backdrop', assembly: 'fixed' };
+  const full = { x: 0, y: 0, ...canvas };
+  const partial = { ...full, y: 1, height: 299 };
+  const review = normalizeV3Review('decomposition', { canvas, elements: [{ ...item, bounds: full }] });
+  assert.equal(review.elements[0].dialogBackdrop, 'modal');
+  assert.throws(() => normalizeV3Review('decomposition', { canvas, elements: [{ ...item, bounds: partial }] }), /弹窗蒙版/);
+  assert.throws(() => normalizeV3Changes('decomposition', review, [
+    { id: item.id, action: 'edit', bounds: partial },
+  ]), /弹窗蒙版/);
+  assert.equal(normalizeV3Review('decomposition', {
+    elements: [{ ...item, role: undefined, id: 'dialog-mask' }],
+  }).elements[0].dialogBackdrop, 'modal');
+});
+
+test('初稿和变更均校验蒙版与外层的全屏锚点、位置、变换及挂载层级', () => {
+  const value = dialogFixture();
+  const review = normalizeV3Review('layout', value, 'unity');
+  const [outer, mask, panel] = value.nodes;
+  assert.equal(review.nodes[1].dialogBackdrop, 'modal');
+  for (const target of [outer, mask]) {
+    for (const invalid of [
+      { anchorMin: [0, 0.1] }, { anchorMax: [0.9, 1] },
+      { anchorMin: [0.5, 0.5], anchorMax: [0.5, 0.5], sizeDelta: [400, 300] },
+      { anchoredPosition: [0, 1] }, { anchoredPositionZ: -1 }, { sizeDelta: [2, 0] },
+      { localEulerAngles: [0, 0, 1] }, { localScale: [1, 1.1, 1] }, { parentId: panel.id },
+    ]) {
+      const nodes = value.nodes.map((node) => node === target ? { ...node, ...invalid } : node);
+      assert.throws(() => normalizeV3Review('layout', { ...value, nodes }), /弹窗蒙版/);
+      assert.throws(() => normalizeV3Changes('layout', review, [change(target, invalid)]), /弹窗蒙版/);
+    }
+  }
+  assert.throws(() => normalizeV3Review('layout', {
+    ...value, nodes: [{ ...outer, assembly: 'dynamic-container' }, mask],
+  }), /弹窗蒙版/);
+  // 同次改挂到根层后，旧父级恢复普通尺寸不影响覆盖。
+  assert.equal(normalizeV3Changes('layout', review, [
+    change(outer, { sizeDelta: [-30, -20] }), change(mask, { parentId: null }),
+  ]).length, 2);
+});
+
+test('标签草稿按绑定的蒙版身份复核拆解区域和保存或撤销后的父级变更', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'workshop-backdrop-'));
+  const previous = process.env.WORKSHOP_REVIEW_TABS_DIR;
+  process.env.WORKSHOP_REVIEW_TABS_DIR = root;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
+    else process.env.WORKSHOP_REVIEW_TABS_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const token = 'd'.repeat(32);
+  const v3 = normalizeV3Review('layout', dialogFixture(), 'unity');
+  const [outer, mask] = v3.nodes;
+  const sourceToken = 'e'.repeat(32);
+  const source = normalizeV3Review('decomposition', { canvas: v3.canvas, elements: [
+    { id: mask.id, number: '01', title: mask.title, assembly: 'fixed', dialogBackdrop: 'modal',
+      bounds: { x: 0, y: 0, ...v3.canvas } },
+  ] });
+  await attachWorkshopReviewTabs({ token: sourceToken, kind: 'decomposition', decision: 'PENDING', v3: source }, ['decomposition']);
+  await assert.rejects(saveWorkshopReviewTab({ token: sourceToken, id: mask.id, operation: 'edit', description: '缩小',
+    change: { id: mask.id, action: 'edit', bounds: { x: 0, y: 0, width: 300, height: 200 } },
+  }), /弹窗蒙版/);
+  const snapshot = { token, kind: 'layout', decision: 'PENDING', v3 };
+  await attachWorkshopReviewTabs(snapshot, ['layout']);
+  /** 草稿仅提交变换，蒙版职责始终以服务端绑定为准。 */
+  function edit(node, values) {
+    const { dialogBackdrop, ...position } = node;
+    return { token, id: 'layout:' + node.id, operation: 'edit', description: '调整布局', change: change(position, values) };
+  }
+  const resize = edit(outer, { sizeDelta: [-20, -10] });
+  await assert.rejects(saveWorkshopReviewTab(edit(mask, { anchoredPosition: [0, 1] })), /弹窗蒙版/);
+  await assert.rejects(saveWorkshopReviewTab(resize), /弹窗蒙版/);
+  await saveWorkshopReviewTab(edit(mask, { parentId: null }));
+  await saveWorkshopReviewTab(resize);
+  await assert.rejects(saveWorkshopReviewTab({ token, id: 'layout:b', operation: 'clear' }), /弹窗蒙版/);
+  const reopened = await attachWorkshopReviewTabs(snapshot, ['layout']);
+  assert.equal(reopened.tabReview.edits.length, 2);
 });
 
 test('拆解编号唯一且修改逐项绑定元素，忽略无关字段', () => {

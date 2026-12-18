@@ -55,9 +55,9 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 
 ## 关键边界
 
-- Toast 使用[统一上飘与淡出动画](../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)，按出现、停留、消失阶段独立播放，消失时上飘 200 个逻辑单位并同步淡出；遵循实例复用清理与减少动态效果设置。
+- Toast 使用[统一上飘与淡出动画](../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)，独立播放，消失时上飘 200 个逻辑单位并同步淡出，遵循减少动态效果设置。
 
-- 错误反馈遵循[错误提示形式](../app-domain-toolkit/references/ui-copy-principles.md#错误提示形式)：普通业务错误用 Toast，需要用户确认的用弹窗，后台加载及重试失败保持静默；Toast 每次有效触发独占实例，相同文案不去重、不排队，空闲实例可复用；业务结果回调仍按操作身份校验，不能把后台失败转成声音、震动或遮罩提示。
+- 按[提示规则](../app-domain-toolkit/references/ui-copy-principles.md#错误提示形式)校验操作身份。普通业务错误用 Toast，需要确认才弹窗，后台加载及重试失败静默。五个游戏栈的业务成功提示也用 Toast，技术错误和后台任务仅留脱敏诊断。相同 Toast 立即独立并发，按[实例规则](../app-domain-toolkit/references/ui-copy-principles.md#toast-独立实例与复用)分别清理，游戏实例不入池。
 
 - 反馈只帮助理解输入与结果，不改变游戏规则、业务状态或服务端事实；不为未知时长编造进度，也不默认必须播放声音或触发震动。
 - 尊重系统和用户的减少动态效果、静音与触觉偏好；动效、声音、触觉与画面层级按当前栈实现，视觉结果由人工检查。

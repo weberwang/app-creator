@@ -475,7 +475,7 @@ export function readGameRequirements(repo, work) {
   return checkRef(repo, plan.systemCoverage?.requirementsRef, '产品需求').content.toString('utf8');
 }
 
-/** 检查阶段 4 原生回读是否覆盖固定入口、必需挂载点和空弹窗层。 */
+/** 检查阶段 4 原生回读是否覆盖固定入口、必需挂载点和空的弹窗、提示层。 */
 export function assertGameArchitectureStructure(repo, work, manifest) {
   if (!work.gameProjectRef) return;
   const { template } = gameArchitectureTemplate(repo, work.stack);
@@ -489,8 +489,9 @@ export function assertGameArchitectureStructure(repo, work, manifest) {
     const actual = template.display.layers.filter((layer) => !layer.optional || ids.includes(layer.id));
     if (actual.length !== rows.length || !actual.every((layer, index) => rows[index]?.id === layer.id && rows[index].mount === layer.mount &&
         typeof rows[index].nativePath === 'string' && rows[index].nativePath.trim()) ||
-        rows[0].nativePath.split('/').at(-1) !== template.display.contentRoot ||
-        rows.find((layer) => layer?.id === 'popups')?.childCount !== 0) continue;
+        rows[0].nativePath.split('/').at(-1) !== template.display.contentRoot) continue;
+    // 模板已保证弹窗层必备、提示层可选。凡实际挂载的瞬态层都要显式回读为零，缺报不能视为空层。
+    if (rows.some(({ id, childCount }) => (id === 'popups' || id === 'toasts') && childCount !== 0)) continue;
     const screen = rows.filter(({ id }) => id !== 'content').map(({ id, nativePath }) => ({ id, segments: nativePath.split('/') }));
     const parents = screen.map(({ segments }) => segments.slice(0, -1).join('/'));
     if (screen.some(({ id, segments }) => segments.length < 2 || segments.at(-1) !== SCREEN_NODES[id]) ||
@@ -501,7 +502,7 @@ export function assertGameArchitectureStructure(repo, work, manifest) {
     if (work.stack !== 'roblox') for (const entry of report.entryPoints) requireFile(repo, entry, '正式启动源码');
     return;
   }
-  throw new WorkflowError('阶段 4 缺少与模板匹配的入口、显示层顺序、挂载点或空弹窗层回读');
+  throw new WorkflowError('阶段 4 缺少与模板匹配的入口、显示层顺序、挂载点或空层回读，PopupLayer 和已挂载的 ToastLayer 必须声明 childCount 为 0');
 }
 
 /** 在 V4 通过原生对象路径核对实际挂载，防止只登记模板名称。 */

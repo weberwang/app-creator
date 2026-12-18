@@ -77,7 +77,7 @@ function gameFixture(t, stack) {
   const f = fixture(t);
   Object.assign(f.work, { stack, workItemType: 'SCENE' });
   for (const row of f.plan.entries.filter(entry => entry.kind === 'function')) {
-    row.design.feedbackCases = [{ event: row.id, trigger: row.trigger, mode: 'new',
+    row.design.feedbackCases = [{ event: row.id, trigger: row.trigger, notice: 'none', mode: 'new',
       targets: ['step:play'], checks: row.id === 'recovery' ? ['restore'] : [] }];
   }
   return f;

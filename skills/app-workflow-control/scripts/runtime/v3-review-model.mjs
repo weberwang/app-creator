@@ -1,4 +1,5 @@
 import { WorkflowError } from './io.mjs';
+import { assertFullScreen, dialogBackdropMode } from './dialog-backdrop.mjs';
 import { normalizeAssembly } from './v3-dynamic-content.mjs';
 
 const MAX_NODES = 300;
@@ -43,7 +44,7 @@ function canvas(value) {
 }
 
 /** 拆解区域以画布左上角为原点，提交的矩形必须完整位于原图内。 */
-function bounds(value, rootCanvas) {
+function bounds(value, rootCanvas, dialogBackdrop) {
   object(value, '拆解区域');
   if (!rootCanvas) throw new WorkflowError('拆解区域必须提供画布尺寸');
   const { x, y, width, height } = value;
@@ -52,6 +53,8 @@ function bounds(value, rootCanvas) {
     || x + width > rootCanvas.width || y + height > rootCanvas.height) {
     throw new WorkflowError('拆解区域必须有正面积且位于画布内');
   }
+  // 蒙版标注的是完整遮挡范围，不随中间弹窗面板或安全区缩小。
+  if (dialogBackdrop) assertFullScreen(value, rootCanvas, '弹窗蒙版的拆解区域');
   return { x, y, width, height };
 }
 
@@ -71,6 +74,21 @@ function list(value, label) {
   return value;
 }
 
+/** 装饰背景与动态容器的缩放或装配规则不能用于固定蒙版。 */
+function assertBackdropRole(item) {
+  if (item.role === 'background' || item.assembly === 'dynamic-container') {
+    throw new WorkflowError(`弹窗蒙版 ${item.id} 必须是固定项，不能兼作装饰背景或动态容器`);
+  }
+}
+
+/** 拆解、布局都将蒙版身份固化为交互模式，避免改名后失去约束。 */
+function visualRole(item) {
+  const dialogBackdrop = dialogBackdropMode(item);
+  if (!dialogBackdrop) return item.role === 'background' ? { role: 'background' } : {};
+  assertBackdropRole(item);
+  return { dialogBackdrop };
+}
+
 /** 检查拆解项身份和人工可读信息。 */
 function decomposition(value) {
   const ids = new Set();
@@ -83,9 +101,10 @@ function decomposition(value) {
     const number = uniqueId(entry.number, numbers, '拆解编号');
     const title = text(entry.title, '拆解元素名称');
     const description = entry.description === undefined ? undefined : text(entry.description, '拆解元素说明', 4000);
-    return { id, number, title, ...normalizeAssembly(entry), ...(entry.scope && { scope: entry.scope }), ...(entry.role === 'background' && { role: 'background' }),
+    const role = visualRole(entry);
+    return { id, number, title, ...role, ...normalizeAssembly(entry), ...(entry.scope && { scope: entry.scope }),
       ...(description === undefined ? {} : { description }),
-      ...(entry.bounds === undefined ? {} : { bounds: bounds(entry.bounds, rootCanvas) }) };
+      ...(entry.bounds === undefined ? {} : { bounds: bounds(entry.bounds, rootCanvas, role.dialogBackdrop) }) };
   });
   const noElementsReason = elements.length ? undefined : text(value.noElementsReason, '空拆解说明', 4000);
   if (value.assemblySource !== undefined) throw new WorkflowError('场景来源请在 sceneHandoff.assemblySource 交接');
@@ -121,7 +140,9 @@ function layoutValues(value, engine, previous) {
     anchoredPosition: vector(value.anchoredPosition, '锚定位置', -MAX_DIMENSION, MAX_DIMENSION),
     sizeDelta: vector(value.sizeDelta, '尺寸差', -MAX_DIMENSION, MAX_DIMENSION),
   };
-  if (commonLayout) {
+  // 未指定引擎但明确给出的变换也要校验，防止丢弃父级缩放后误判蒙版已铺满。
+  if (commonLayout || previous?.localScale !== undefined || value.localScale !== undefined
+    || value.localEulerAngles !== undefined || value.anchoredPositionZ !== undefined) {
     const anchoredPositionZ = value.anchoredPositionZ === undefined
       ? previous?.anchoredPositionZ ?? 0 : value.anchoredPositionZ;
     if (typeof anchoredPositionZ !== 'number' || !Number.isFinite(anchoredPositionZ)
@@ -151,27 +172,47 @@ export function assertV3BackgroundLayout(node) {
   }
 }
 
-/** 按已确认的拆解身份继承背景职责，避免布局改名或漏填角色后绕过校验。 */
+/** 拉伸必须随视口变化而铺满，只在设计尺寸恰好覆盖画布的定宽矩形无效。 */
+function fillsViewport(node) {
+  return node.anchorMin.every((n) => n === 0) && node.anchorMax.every((n) => n === 1)
+    && node.sizeDelta.every((n) => n === 0) && node.anchoredPosition.every((n) => n === 0)
+    && (node.anchoredPositionZ ?? 0) === 0
+    && !node.localEulerAngles?.some((n) => n !== 0) && !node.localScale?.some((n) => n !== 1);
+}
+
+/** 按已确认的拆解身份继承背景和蒙版职责，避免布局改名或漏填角色后绕过校验。 */
 export function bindV3LayoutElements(nodes, elements) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   if (elements.length !== byId.size || elements.some(({ id }) => !byId.has(id))) {
     throw new WorkflowError('布局节点必须与当前确认的拆解元素一一对应');
   }
-  for (const { id, role, assembly } of elements) {
+  for (const element of elements) {
     // 只有已确认的宿主进入布局。关卡实例不能另挂在宿主下固定位置。
-    byId.get(id).assembly = assembly;
-    if (role !== 'background') continue;
-    const node = byId.get(id);
-    assertV3BackgroundLayout(node);
-    node.role = role;
+    const node = byId.get(element.id);
+    if (element.dialogBackdrop || node.dialogBackdrop) {
+      // 两侧的声明都要检查，不能先覆盖布局的装配方式再判定是否冲突。
+      assertBackdropRole(node);
+      assertBackdropRole(element);
+      node.dialogBackdrop = element.dialogBackdrop ?? node.dialogBackdrop;
+    }
+    if (element.role === 'background') node.role = element.role;
+    node.assembly = element.assembly;
   }
-  assertContainerChildren(nodes, byId);
+  assertLayoutRoles(nodes, byId);
 }
 
-/** 用户编辑父级也要遵守装配边界，静态覆盖层与动态容器应放在同一外层。 */
-function assertContainerChildren(nodes, byId) {
+/** 绑定拆解和每次重建树都要复查父级，防止只改外层就破坏蒙版覆盖。 */
+function assertLayoutRoles(nodes, byId) {
   for (const node of nodes) {
-    if (byId.get(node.parentId)?.assembly === 'dynamic-container') {
+    const parent = byId.get(node.parentId);
+    if (node.dialogBackdrop) {
+      if (!fillsViewport(node) || (node.parentId !== null
+        && (parent?.parentId !== null || parent.assembly === 'dynamic-container' || !fillsViewport(parent)))) {
+        throw new WorkflowError(`弹窗蒙版 ${node.id} 须挂根层或全屏固定根节点，蒙版和外层均须双轴拉伸铺满全屏，位置、尺寸差和旋转为零，缩放为一`);
+      }
+    }
+    if (node.role === 'background') assertV3BackgroundLayout(node);
+    if (parent?.assembly === 'dynamic-container') {
       throw new WorkflowError('动态容器内不能固化布局子节点：' + node.id);
     }
   }
@@ -180,7 +221,7 @@ function assertContainerChildren(nodes, byId) {
 /** 重建完整树并逐级计算实际尺寸，阻止环、悬空父级和无效矩形。 */
 function validateTree(nodes, rootCanvas) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  assertContainerChildren(nodes, byId);
+  assertLayoutRoles(nodes, byId);
   const visiting = new Set();
   const dimensions = new Map();
   /** 回溯父级后计算节点在当前父级尺寸中的实际宽高。 */
@@ -203,10 +244,7 @@ function validateTree(nodes, rootCanvas) {
     dimensions.set(node.id, size);
     return size;
   }
-  for (const node of nodes) {
-    if (node.role === 'background') assertV3BackgroundLayout(node);
-    dimensionsOf(node);
-  }
+  for (const node of nodes) dimensionsOf(node);
 }
 
 /** 校验布局快照及其明确的上游拆解清单引用。 */
@@ -227,7 +265,7 @@ function layout(value, engine) {
       id: uniqueId(node.id, ids, '布局节点标识'),
       title: text(node.title, '布局节点名称'),
       ...(node.assembly && { assembly: node.assembly }),
-      ...(node.role === 'background' && { role: 'background' }),
+      ...visualRole(node),
       ...layoutValues(node, engine),
     };
   });
@@ -265,7 +303,7 @@ export function normalizeV3Changes(kind, v3, changes) {
       }
       return { id, action: 'edit',
         ...(description === undefined ? {} : { description: description.trim() }),
-        ...(change.bounds === undefined ? {} : { bounds: bounds(change.bounds, review.canvas) }) };
+        ...(change.bounds === undefined ? {} : { bounds: bounds(change.bounds, review.canvas, current.get(id).dialogBackdrop) }) };
     }
     if (kind === 'decomposition' && change.action === 'delete') return { id, action: 'delete' };
     if (kind === 'layout' && change.action === 'layout') {

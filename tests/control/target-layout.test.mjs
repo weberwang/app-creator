@@ -43,6 +43,69 @@ function runtimeFixture(input = layoutFixture(), stateId = 'ready') {
   return { ...input, nodes, stateId, runtimeNodes };
 }
 
+/** 将弹窗层和蒙版置于非零安全区之外，两个差异状态共用同一层。 */
+function dialogLayout() {
+  const { viewport, safeArea, stack } = layoutFixture();
+  const components = ['layer', 'shade'].map((id, i) => ({
+    id, name: i ? '结算弹窗背景蒙版' : '弹窗层', role: i ? 'solid' : 'container',
+    groupId: 'dialog', stateIds: ['ready', 'done'], bounds: { x: 0, y: 0, ...viewport },
+  }));
+  const decisions = components.map(({ id }, i) => ({
+    id, parentId: i ? 'layer' : null, ...(!i && { root: 'viewport' }), zOrder: i,
+    axisAlignment: { horizontal: 'center', vertical: 'center' },
+    sizePolicy: 'stretch', clipPolicy: 'none', responsiveRule: '四边拉伸',
+  }));
+  return { viewport, safeArea, stack, components, decisions, layerType: 'modal' };
+}
+
+test('V2 蒙版和宿主只能沿完整视口拉伸，不能降级、漏态或依赖安全区', () => {
+  const input = dialogLayout();
+  const { nodes } = buildTargetLayout(input);
+  assert.equal(nodes[1].dialogBackdrop, 'modal');
+  assert.deepEqual(nodes[1].hitBounds, { x: 0, y: 0, ...input.viewport });
+  validateTargetLayout({ ...input, nodes });
+  for (const edit of [
+    data => { data.components[1].bounds.width--; },
+    data => { data.components[1].bounds = data.safeArea; },
+    data => { data.components[1].name = '普通图层'; },
+    data => { data.components[1].dialogBackdrop = 'non-modal'; },
+    data => { data.components[1].stateIds.pop(); },
+    data => { data.decisions[1].sizePolicy = 'fixed'; },
+    data => { data.decisions[0].sizePolicy = 'fixed'; },
+    data => { data.decisions[0].root = 'safe-area'; data.safeArea = { x: 0, y: 0, ...data.viewport }; },
+    data => { data.decisions[1].referenceId = 'safe-area'; },
+    data => { data.decisions[0].clipPolicy = 'mask'; },
+  ]) {
+    const data = dialogLayout();
+    edit(data);
+    assert.throws(() => buildTargetLayout(data), /蒙版/);
+  }
+  // 非模态蒙版只约束绘制，不截断面板以外的宿主输入。
+  input.layerType = 'popup';
+  input.components[1].dialogBackdrop = 'non-modal';
+  assert.equal(buildTargetLayout(input).nodes[1].hitBounds, undefined);
+  input.components[1].bounds.height--;
+  assert.throws(() => buildTargetLayout(input), /蒙版/);
+});
+
+test('V3 蒙版与父层严格核对四边，实测输入框不能漏报或缩进安全区', () => {
+  const input = dialogLayout();
+  const { nodes } = buildTargetLayout(input);
+  const runtimeNodes = structuredClone(nodes);
+  /** 使用实测节点单独改变每种边界，确认不受普通栅格容差豁免。 */
+  const check = () => validateRuntimeLayout({ ...input, nodes, stateId: 'ready', runtimeNodes });
+  check();
+  for (const sample of runtimeNodes) {
+    sample.bounds.width -= 0.25;
+    assert.throws(check, /蒙版/);
+    sample.bounds.width += 0.25;
+  }
+  for (const hitBounds of [undefined, input.safeArea, { ...nodes[1].bounds, x: 1 }]) {
+    runtimeNodes[1].hitBounds = hitBounds;
+    assert.throws(check, /输入范围/);
+  }
+});
+
 test('布局技能示例可直接生成、冻结及核对运行节点', () => {
   const guide = readFileSync(new URL('../../skills/app-ui-layout/references/target-layout.md', import.meta.url), 'utf8');
   const [input, sample] = Array.from(guide.matchAll(/```json\s+([\s\S]+?)```/g), match => JSON.parse(match[1]));

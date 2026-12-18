@@ -328,6 +328,19 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.throws(() => assertGameArchitectureStructure(repo, foundation, manifest), /正式启动源码/);
   write(repo, report.entryPoints[0], '正式入口');
   assert.doesNotThrow(() => assertGameArchitectureStructure(repo, foundation, manifest));
+  // 提示层可省略。一旦挂载，提示层和弹窗层都需要独立提供数值零的回读，HUD 可以有常驻子节点。
+  const allLayers = template.display.layers.map(({ id, mount }) => ({
+    id, mount, nativePath: id === 'content' ? 'Play/ContentRoot' : mount, childCount: id === 'hud' ? 1 : 0,
+  }));
+  write(repo, path, { ...report, layers: allLayers });
+  assert.doesNotThrow(() => assertGameArchitectureStructure(repo, foundation, manifest));
+  for (const id of ['popups', 'toasts']) {
+    for (const childCount of [1, undefined, '0']) {
+      const layers = allLayers.map((layer) => layer.id === id ? { ...layer, childCount } : layer);
+      write(repo, path, { ...report, layers });
+      assert.throws(() => assertGameArchitectureStructure(repo, foundation, manifest), /childCount 为 0/, `${id}=${childCount}`);
+    }
+  }
   write(repo, path, { ...report, layers: report.layers.map((layer) => ({ ...layer, nativePath: layer.nativePath.replace('UI/', 'WrongHost/') })) });
   assert.throws(() => assertGameArchitectureStructure(repo, foundation, manifest), /缺少.*挂载点/);
   const sceneArgs = ['--stack', 'phaser', '--type', 'SCENE', '--id', 'level', '--objective', '采矿场景',
@@ -383,7 +396,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const collect = levelPlan.entries[0];
   collect.trigger = '玩家确认采矿';
   collect.design.feedback = '矿石入账时更新背包总数，连续收取时合并增量提示';
-  collect.design.feedbackCases = [{ event: 'ore.collected', trigger: '矿石确认入账', targets: ['step:dig'], mode: 'new', checks: ['rapid'] }];
+  collect.design.feedbackCases = [{ event: 'ore.collected', trigger: '矿石确认入账', targets: ['step:dig'], notice: 'none', mode: 'new', checks: ['rapid'] }];
   proposal.visual.modulePlanRef = write(repo, 'docs/level.json', levelPlan);
   item.artifacts.push(proposal.visual.modulePlanRef, scene.productionScopeRef);
   write(repo, module, proposal);

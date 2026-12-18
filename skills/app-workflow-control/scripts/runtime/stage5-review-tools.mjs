@@ -52,8 +52,8 @@ export const V4_ANIMATION_UI = { resourceUri: workshopResourceUri('v4-frame-anim
 const SHOW_ASSETS = 'show_production_asset_review';
 const SHOW_ANIMATION = 'show_production_frame_animation_review';
 const V3_SHOW = {
-  show_production_decomposition_review: { kind: 'decomposition', title: '展示 V2 拆解审阅', description: '保留 V2 原图，当前拆解附件标 role 为 decomposition 自动取 source，或指定 v3.revisionImage。只拆界面项，声明 assembly 为 fixed 或 dynamic-container。世界场景仅标记 scope 为 ui 的界面，搭景交关卡设计师。全屏装饰背景标记 role 为 background。' },
-  show_production_layout_review: { kind: 'layout', title: '展示 V2 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。全屏装饰背景固定居中，按 cover-v1 等比覆盖，禁止拉伸。' },
+  show_production_decomposition_review: { kind: 'decomposition', title: '展示 V2 拆解审阅', description: '保留 V2 原图，当前拆解附件标 role 为 decomposition 自动取 source，或指定 v3.revisionImage。只拆界面项，声明 assembly 为 fixed 或 dynamic-container。世界场景仅标记 scope 为 ui 的界面，搭景交关卡设计师。全屏装饰背景标记 role 为 background。弹窗蒙版单列为 fixed 项，用 dialogBackdrop 标记 modal 或 non-modal，填写 bounds 时须覆盖完整画布。' },
+  show_production_layout_review: { kind: 'layout', title: '展示 V2 布局审阅', description: '通过已确认设计稿上的编号选择节点，编辑父级、锚点、相对位置及尺寸。全屏装饰背景固定居中，按 cover-v1 等比覆盖，禁止拉伸。弹窗蒙版继承拆解的 dialogBackdrop，直接设 parentId 为 null 或挂在全屏固定根节点下。蒙版和外层均须双轴拉伸，anchorMin 为 [0,0]，anchorMax 为 [1,1]，sizeDelta、位置与旋转为零，缩放为一。' },
 };
 const READ = 'read_stage5_review';
 const SUBMIT = 'submit_stage5_review';

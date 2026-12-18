@@ -3,6 +3,7 @@ import { assertControlObservations } from '../../../app-workflow-control/scripts
 import { assertPlacementObservations } from '../../../app-workflow-control/scripts/runtime/placement-observations.mjs';
 import { assetKey, assertArtObservations, assertArtProduction } from '../../../app-workflow-control/scripts/runtime/module-art.mjs';
 import { assertFeedbackObservations } from '../../../app-workflow-control/scripts/runtime/module-feedback.mjs';
+import { assertGameOverlay, assertGameOverlayRun } from '../../../app-workflow-control/scripts/runtime/game-overlay.mjs';
 import { fileIdentityKey, readJson, WorkflowError } from '../../../app-workflow-control/scripts/runtime/io.mjs';
 import { productionIdentity } from '../../../app-workflow-control/scripts/runtime/production-scope.mjs';
 import { assertVisualRestoration } from '../../../app-workflow-control/scripts/runtime/target-comparison.mjs';
@@ -89,7 +90,10 @@ function checkObservations(repo, plan, report, passPaths) {
 /** 统一驱动十栈的生产和运行校验，工程、宿主、受保护动作另由控制器核对。 */
 export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan) {
   const requirements = loadProfile(repo, work.stack).evidenceRequirements;
-  if (phase === 'V2') return checkProduction(repo, work, plan, requirements);
+  if (phase === 'V2') {
+    assertGameOverlay(work, plan);
+    return checkProduction(repo, work, plan, requirements);
+  }
   if (phase !== 'V3') throw new WorkflowError('原生模块机器检查仅适用 V2 或 V3');
   const pass = manifest.items.filter((item) => item.status === 'PASS');
   for (const category of [...requirements.engineering, ...(work.visual ? requirements.visual : [])]) {
@@ -108,6 +112,7 @@ export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan
     passPaths.delete(fileIdentityKey(repo, ref.path));
   }
   checkObservations(repo, plan, report, passPaths);
+  assertGameOverlayRun(work, plan, report.observations);
   assertArtObservations(work, plan, report.observations);
   assertFeedbackObservations(plan, report.observations, modulePlan);
   assertUIObservations(plan, report.observations);

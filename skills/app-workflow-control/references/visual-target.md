@@ -90,6 +90,7 @@ flowchart LR
 `parts.json` 由 `components` 与同序的 `decisions` 两个数组组成。先[判断拆图粒度](#asset-layering)，再按[布局推理和字段示例](../../app-ui-layout/references/target-layout.md)填写。根据语义确定父级、参照和双轴停靠，再求锚点、偏移及四边距离。禁止按最近边缘猜测意图。布局树、数据容器、输入热区和实际关卡共享同一坐标体系。
 
 - 每个组件有 `id`、`name`、`groupId`、`elementIds`、`stateIds`、`role` 和左上原点的整数 `bounds`。覆盖 V1 全部 element。已确认的 V1 没有 element 时用现有 function 标识。共用组件只列一次，按状态表达差异。
+- 弹窗蒙版组件标记 `dialogBackdrop: "modal"` 或 `"non-modal"`，按[弹窗蒙版校验](../../app-ui-layout/references/target-layout.md#弹窗蒙版校验)以完整视口为根。模态弹窗各显示状态都要覆盖。
 - `solid` 和 `asset` 的 `artTarget` 对应显示组中的唯一美术目标。`text` 写 `text: {value,fontFamily,fontSize,color,align}`，`container` 记录层级和约束，数据容器的 `sizePolicy` 用 `dynamic`，其 `dynamic.source` 对应组内 `dynamic.dataSource`。
 - `asset` 另写 `production: {method,width,height,transparent,material,lighting,state}`。`method` 选 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame` 或 `reuse`，遵守项目冻结路线。工坊只向直接生图项派发生成请求。区域标注默认用主稿中该组件的 `bounds`。使用不同参考区域时填 `referenceBounds`，使用局部差异稿时用 `referenceStateId` 和对应图片内的区域。控制器把这些字段与完整主稿、全局美术规范写入 `tasksRef`。
 - 复用模式只填变化的组件或决策，保留原标识。需要移除的组件用 `removeIds`。没有变化可省略 `--spec`。会重新检查全部受影响的后代、参照、层序、相交区域及不同状态。控制器自动将跨组父子、定位参照和声明的重叠关系纳入布局关联。若实际调整超出已评估的布局、位置、尺寸或适配范围，重新执行 `assess-change` 后再生产。
@@ -141,6 +142,8 @@ flowchart LR
 控制器使用正式素材和推理布局生成组合预览及独立标注图。检查摘要、原件与选帧尺寸、透明边缘、层级、越界、重叠、裁切和动态模板。标注层不进入正式画面。组合命令不接收外部预览图。冻结前复算布局并核对[生产组结构](../schemas/production-groups.schema.json)、导入和全链引用。文件换版、跳步、改名、使用失效引用均不能进入 V3。
 
 ## 运行还原与终审
+
+有蒙版时，按[弹窗蒙版校验](../../app-ui-layout/references/target-layout.md#弹窗蒙版校验)在对应组与状态的 `observations[].dialogBackdrops` 提交实测记录。模态蒙版在代表状态的 `runtimeNodes` 还须给出全屏 `hitBounds`。
 
 V3 从正式入口触发代表状态。用当前证据目录的独立 PNG 在证据清单登记一项 `category: "runtime-capture"` 的 PASS 文件。它与设计稿、组合图和布局标注各有独立来源。按[原生观察合同](version-visual-gate.md#实现验收与返工)逐态记录实际消费，每个出现美术的状态都绑定该状态的资源或纯色值。切换状态时检查共用层保留、互斥层退出、实时文字显隐和更新。`observations[].art` 只登记当态实际显示的目标，预加载资源不计入。
 

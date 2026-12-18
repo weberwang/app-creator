@@ -124,7 +124,9 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 
 实际弹窗和 Toast 使用独立 `DISPLAY_LAYER` 执行 V1–V4，Toast 声明 `layerType=toast`，复用已有有效组件与确认。V1 规划业务及提示状态，V2 首次独立显示先提交完整效果图供用户确认，V3 实现验证，最终集成验证各实际宿主的组合。
 
-涉及客户端界面的技术栈遵循[错误提示形式](../../app-domain-toolkit/references/ui-copy-principles.md#错误提示形式)。普通业务错误使用 Toast，需要用户确认的使用弹窗，后台加载和重试失败保持静默。功能方案明确事件分类、文案与确认动作，实现时复用统一提示组件，集成时检查 Toast 每次有效触发独占实例、相同提示不去重且不排队，空闲实例复用与旧回调隔离；按[Toast 上飘与淡出动画](../../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)实施向上移动 200 个逻辑单位并同步淡出消失的缓动，并核对后台重试不重复打扰；沿用现有功能规格与验证记录，不新增状态机或审批。
+涉及客户端界面的技术栈遵循[错误提示形式](../../app-domain-toolkit/references/ui-copy-principles.md#错误提示形式)。普通业务错误使用 Toast，需要用户确认的使用弹窗，后台加载和重试失败保持静默。功能方案明确事件分类、文案与确认动作，实现时复用统一提示组件。集成时按[实例规则](../../app-domain-toolkit/references/ui-copy-principles.md#toast-独立实例与复用)检查相同提示立即并发、独立清理和旧回调隔离，按[Toast 上飘与淡出动画](../../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)核对向上移动 200 个逻辑单位并同步淡出，后台重试不重复打扰。沿用现有功能规格与验证记录，不新增状态机或审批。
+
+五个游戏栈按[游戏弹窗与 Toast 生命周期](../../app-domain-toolkit/references/reference-domain-display-ownership.md#game-overlay-lifecycle)区分弹窗互斥和 Toast 并发，按[运行证据](../../app-workflow-control/references/game-project-stages.md#game-overlay-lifecycle)验证。普通业务成功和失败提示均用 Toast，技术错误和后台任务静默，只告知玩家受影响的业务结果。
 
 ## Banner 显示区域
 

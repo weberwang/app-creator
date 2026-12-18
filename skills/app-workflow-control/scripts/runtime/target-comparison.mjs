@@ -1,6 +1,7 @@
 import { repoPath, WorkflowError } from './io.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
 import { validateRuntimeLayout } from './target-layout.mjs';
+import { validateDialogObservations } from './dialog-backdrop.mjs';
 import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, requireEqual, targetPng } from './target-records.mjs';
 
 /** 只提取当前清单内的独立运行输出，不允许把源图、预览或调试附件当成实际画面。 */
@@ -64,7 +65,9 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
       }
     }
   }
-  validateRuntimeLayout({ nodes, runtimeNodes: restoration.runtimeNodes, viewport, safeArea, components, stateId });
+  validateRuntimeLayout({ nodes, runtimeNodes: restoration.runtimeNodes, viewport, safeArea, components, stateId,
+    layerType: work.visual.layerType });
+  validateDialogObservations(components, nodes, report.observations, viewport, safeArea);
   return { stateId, viewport, views: [
     { id: 'master', label: '原始设计稿', image: target.masterRef },
     { id: 'assembled', label: '素材组合预览', image: target.assembledPreviewRef },

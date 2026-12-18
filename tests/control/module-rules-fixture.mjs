@@ -30,7 +30,7 @@ export function withModuleRules(plan, { game = Boolean(plan.levelAssembly) } = {
       // 增加显示状态后重新合成规则时，保留初始游戏方案逐功能的反馈决定。
       const feedbackCases = entry.design?.feedbackCases ?? (game ? [{
         event: functionIds.length === 1 ? 'enter' : `enter.${entry.id}`, trigger: '玩家确认进入',
-        targets: [`step:${entryStep}`], mode: 'new', checks: [],
+        targets: [`step:${entryStep}`], notice: 'none', mode: 'new', checks: [],
       }] : undefined);
       entry.trigger = feedbackCases ? '玩家确认进入' : '用户触发该机制';
       entry.resolution = '按方案产生可验证结果';

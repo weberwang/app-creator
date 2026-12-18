@@ -58,11 +58,11 @@ Unity 项目先按 [UniTask 必备依赖检查](../../app-stack-unity/references
 | --- | --- | --- |
 | `content` 场景内容 | 场景所有者管理世界对象，挂到当前内容场景的 `ContentRoot`。 | 处理未被上层消费的玩法输入，退出时清理场景专属对象、资源和订阅。 |
 | `hud` 常驻界面 | 当前场景或客户端宿主管理随玩法显示的控件，挂到屏幕宿主的 `HudLayer`。 | 控件消费自身命中，随所属宿主退出卸载并解绑。 |
-| `popups` 弹窗 | 公共弹窗服务管理 `PopupLayer`。初始保留空容器，打开时创建实例。 | 模态期间隔离下层输入，关闭时恢复焦点、停止活动并销毁实例。 |
-| `toasts` 短时提示 | 公共提示服务在 `ToastLayer` 展示短时反馈。 | 不抢焦点或阻断输入，展示结束后回收实例。 |
+| `popups` 弹窗 | 公共弹窗服务管理 `PopupLayer`。同一宿主的同一弹窗从加载到退场互斥。 | 模态输入隔离持续到退场完成，随后销毁实例并恢复焦点。 |
+| `toasts` 短时提示 | 公共提示服务在 `ToastLayer` 为每次有效触发新建实例，相同提示可并发。 | 不抢焦点或阻断输入，展示结束即销毁本次实例。 |
 | `loading` 加载宿主 | 统一加载服务在 `LoadingLayer` 互斥展示场景内等待层或独立跳转加载进度页。按[阶段 4 加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分别设计和实现。 | 跳转优先，阻塞期间隔离下层输入，最后一个有效请求结束后恢复。 |
 
-**分阶段取证。** 固定模板项目在阶段 4 回读已保存的入口、内容根、屏幕宿主和层序。V1 确定模块挂载点，V3 回读实际对象路径，按[工程结构与挂载证据](../../app-workflow-control/references/game-project-stages.md#game-display-evidence)核对。编译成功无法证明实际挂载正确。输入与清理要按适用行为另行验证，例如打开模态弹窗时底层操作不触发，关闭后焦点恢复，再次打开只响应一次。视觉结果由用户人工检查。
+**分阶段取证。** 固定模板项目在阶段 4 回读已保存的入口、内容根、屏幕宿主和层序。V1 确定模块挂载点，V3 回读实际对象路径，按[工程结构与挂载证据](../../app-workflow-control/references/game-project-stages.md#game-display-evidence)核对。弹窗和 Toast 按[游戏生命周期](../../app-domain-toolkit/references/reference-domain-display-ownership.md#game-overlay-lifecycle)只常驻空容器，首次触发才加载模板，按[运行证据](../../app-workflow-control/references/game-project-stages.md#game-overlay-lifecycle)验证互斥、并发和销毁。编译成功无法证明实际挂载正确。输入与清理要按适用行为另行验证，例如打开模态弹窗时底层操作不触发，关闭后焦点恢复，再次打开只响应一次。视觉结果由用户人工检查。
 
 ### 固定模板与原生宿主
 

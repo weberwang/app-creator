@@ -59,6 +59,22 @@ V2.2 在 V2.1 经用户整卡确认的完整效果图上执行[已有的相对�
 | `clipPolicy` | 选 `none / clip / mask`。记录目标可见框，裁切或遮罩不豁免越界检查。 |
 | `visualOverflow` | 仅非根子项可用 `{"reason":"关闭按钮突出面板右上角"}`，对应原生 `ui_layout.visual_overflow`。保留真实父框和带符号的四边距离，核对安全区、祖先遮罩与裁切、遮挡和输入热区。 |
 
+## 弹窗蒙版校验
+
+V2.2 在蒙版组件上标记 `dialogBackdrop: "modal"` 或 `"non-modal"`，绘制类型沿用 `role: "solid"` 或 `"asset"`。模态工作项的所有显示状态都须包含模态蒙版。非模态面板可以没有蒙版。不要用 `clipPolicy: "mask"` 表示弹窗蒙版，裁切和输入阻断是独立职责。
+
+- 蒙版直接以 `parentId: null, root: "viewport"` 挂载，或直接挂在以此为根的全屏 `container` 下。蒙版及该宿主均用 `sizePolicy: "stretch"`、`clipPolicy: "none"`，沿真实父级双轴拉伸，四边距离为零。禁止另选参照或声明突出。安全区只约束面板内容。控制器从全屏根推导模态蒙版的 `hitBounds`。
+- 在拆解与布局审阅卡中沿用 `dialogBackdrop`。全屏根用 `parentId: null`，蒙版与显式宿主的 `anchorMin` 为 `[0,0]`，`anchorMax` 为 `[1,1]`，位置、尺寸差、旋转均为零，缩放为一。淡入淡出只改透明度。
+
+V3 在代表状态的 `runtimeNodes` 中回读蒙版和宿主的实际 `bounds`，模态蒙版另报实测 `hitBounds`。以上范围均为完整视口，不适用普通节点的栅格误差。每个使用状态还须在对应生产组的 `observations[].dialogBackdrops` 数组中逐阶段记录实测结果，并由该观察的独立运行输出支持。
+
+| 字段 | 约束 |
+|---|---|
+| `id`、`parentId`、`bounds` | 对应冻结节点、实际挂载父级、完整视口矩形。有显式父级时补实测 `parentBounds`。 |
+| `phase` | 首次打开 `open`、适配变化后 `adapted` 各一条。模态另报入场开始 `enter`、退场释放前 `exit` 各一条。 |
+| `viewport`、`safeArea` | 在 `adapted` 记录变化后的尺寸和安全区，按新视口采样。初始和变化后至少一次有非零安全区边距。其他阶段用初始设计坐标。 |
+| `hitBounds`、`blockedEdges` | 每次模态采样核对全屏命中框，并在四边尝试应用输入。仅当底层宿主未收到该边事件时，才将对应的 `left`、`top`、`right`、`bottom` 记为 `true`。非模态不要求阻断。 |
+
 ## 冻结和运行采样
 
 保存 `buildTargetLayout` 返回的 `nodes`。每个节点保留决策和 `bounds`，补齐 `referenceId`、`parentTargetBounds`、`referenceTargetBounds`、`relativePosition`、`selfAnchor`、`referenceAnchor`、`offset`。四边距离相对父级，偏移相对定位参照。示例中计数项的左右上下距离依次为 200、16、20、20，两个锚点均为 `center-right`，偏移是 `{"x":-16,"y":0}`。冻结和复用都调用 `validateTargetLayout`，禁止只改最终坐标。

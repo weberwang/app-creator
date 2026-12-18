@@ -33,9 +33,9 @@ V2 展示常态、瞄准与受阻、冷却、低血量叠加预警时的可读�
   "boundary": "拖入取消区或落点受阻不消耗，暂停冻结局内时间，重试清零",
   "feedback": "松手成功显示路径和倒计时，冷却中再按只强调剩余时间",
   "feedbackCases": [
-    {"event":"dash.commit","trigger":"松手并通过落点校验","targets":["state:cooling"],"mode":"new","checks":["overlap","interrupt"]},
-    {"event":"dash.blocked","trigger":"冷却中再按技能键","targets":["state:cooling"],"mode":"new","checks":["reject","rapid"]},
-    {"event":"dash.ready","trigger":"局内冷却结束","targets":["state:cooling"],"mode":"new","checks":["restore"]}
+    {"event":"dash.commit","trigger":"松手并通过落点校验","targets":["state:cooling"],"notice":"none","mode":"new","checks":["overlap","interrupt"]},
+    {"event":"dash.blocked","trigger":"冷却中再按技能键","targets":["state:cooling"],"notice":"none","mode":"new","checks":["reject","rapid"]},
+    {"event":"dash.ready","trigger":"局内冷却结束","targets":["state:cooling"],"notice":"none","mode":"new","checks":["restore"]}
   ],
   "impacts": [
     {"kind":"state","id":"cooling","effect":"成功提交一次后禁止再次释放，局内时间到期后重新判断可用性"},

@@ -10,6 +10,8 @@ const checks = { rapid: '连续高频', chain: '连锁', reject: '拒绝', inter
 const scenarios = { ...checks, reduced: '减少动态效果', silent: '静音', 'no-haptic': '关闭触觉' };
 /** 事件是否由本轮制作。 */
 const modes = { new: '新增', reuse: '复用', none: '无需新增' };
+/** 审阅时明确玩家会看到什么，技术事件只保留诊断。 */
+const notices = { business: 'Toast', decision: '确认弹窗', technical: '技术错误静默', background: '后台失败静默' };
 /** 同一事件重复触发时的控制方式。 */
 const policies = { merge: '合并', throttle: '限频', replace: '替换', stack: '叠加', queue: '排队' };
 
@@ -79,7 +81,7 @@ function expectations(plan) {
         details.push(field('操作预期', expected));
         showExpected = false;
       }
-      details.push([event, label(modes, row.mode), field('触发', trigger), cases.length === 1 && field('预期', expected),
+      details.push([event, label(modes, row.mode), label(notices, row.notice), field('触发', trigger), cases.length === 1 && field('预期', expected),
         field('关注', names(checks, row.checks)), field('依据', plain(row.reason))].filter(Boolean).join('｜'));
     }
   }

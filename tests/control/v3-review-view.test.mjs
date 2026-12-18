@@ -682,6 +682,36 @@ test('拆解卡只展示设计原图和交互编号，不加载独立编号图�
   assert.equal(instance.node('decomposition-detail').open, true);
 });
 
+test('全屏弹窗蒙版及宿主锁定变换，独立面板仍可编辑', async () => {
+  const breakdown = await panel();
+  const source = decomposition();
+  Object.assign(source.v3.elements[0], { dialogBackdrop: 'modal', bounds: { x: 0, y: 0, ...source.v3.canvas } });
+  await open(breakdown, source);
+  await loadDesign(breakdown);
+  marker(breakdown, '01').dispatch('click');
+  assert.equal(field(breakdown, 'bounds-fields', 'bounds.width').disabled, true);
+  assert.equal(breakdown.node('description').disabled, false);
+  const instance = await panel();
+  const snapshot = layout();
+  const [layer, shade, panelNode] = snapshot.v3.nodes;
+  panelNode.parentId = layer.id;
+  shade.dialogBackdrop = 'modal';
+  for (const item of [layer, shade]) Object.assign(item, {
+    anchorMin: [0, 0], anchorMax: [1, 1], sizeDelta: [0, 0], anchoredPosition: [0, 0],
+  });
+  await open(instance, snapshot);
+  for (const item of [layer, shade]) {
+    selectNode(instance, item.id);
+    assert.equal(instance.node('parent').disabled, true);
+    assert.equal(instance.node('preset').disabled, true);
+    assert.match(instance.node('size-help').textContent, /弹窗蒙版/);
+    assert.equal(field(instance, 'fields', 'anchorMin.0').disabled, true);
+  }
+  selectNode(instance, panelNode.id);
+  assert.equal(instance.node('preset').disabled, false);
+  assert.equal(instance.node('parent').disabled, false);
+});
+
 test('背景预设固定居中，缩放双轴联动，切换到普通节点恢复拉伸选项', async () => {
   const instance = await panel();
   const snapshot = layout();

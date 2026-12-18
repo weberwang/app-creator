@@ -160,8 +160,8 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
     {"kind": "state", "id": "full", "effect": "显示容量已满并保留地上的木材"}
   ],
   "feedbackCases": [
-    {"event": "pickup.accepted", "trigger": "木材确认入账", "targets": ["progress:wood"], "mode": "new", "checks": ["rapid"]},
-    {"event": "pickup.full", "trigger": "背包容量不足", "targets": ["state:full"], "mode": "new", "checks": ["reject", "restore"]}
+    {"event": "pickup.accepted", "trigger": "木材确认入账", "targets": ["progress:wood"], "notice": "none", "mode": "new", "checks": ["rapid"]},
+    {"event": "pickup.full", "trigger": "背包容量不足", "targets": ["state:full"], "notice": "business", "messageKey": "bag.full", "mode": "new", "checks": ["reject", "restore"]}
   ]
 }
 ~~~
@@ -170,6 +170,17 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 - `new` 列出 `checks`，普通单次事件可填空数组。按实际风险选择 `rapid` 高频、`chain` 连锁、`reject` 拒绝、`interrupt` 打断、`overlap` 并发遮挡、`restore` 恢复。
 - `reuse` 写出 `reason` 和 `source`，可补充本地 `checks`。本模块用 `{"event":"pickup.accepted"}` 直接指向另一条新增事件。跨模块在 `source` 增加 `workItemPath` 和 `groupsRef`，后者沿用宿主或已声明依赖的 `productionGroupsRef` 路径与 SHA-256。核对同项目、技术栈和唯一来源事件，不接受链式转引。
 - `none` 用 `reason` 说明为何无需额外反馈。例如纯静态图例一直展示物品名称，没有操作或结算。不能用“默认”“不需要”等占位。复用与免做均不新增生产事件。
+
+游戏每条结果还须填 `notice`。它描述是否产生独立提示，与反馈制作方式 `mode` 分开。复用不得改变提示去向。按[生命周期要求](game-project-stages.md#game-overlay-lifecycle)验证实际显示服务。
+
+| V1 结果 | V2 新增事件 | V3 实测 |
+|---|---|---|
+| `none`，仅操作手感、常驻读数、场景表现等 | 不填 `delivery` | 不产生独立提示 |
+| `business`，需要玩家看到的业务结果 | `delivery: "toast"` | 每次有效触发独立显示 |
+| `decision`，玩家必须确认或选择 | `delivery: "popup"` | 验证所需选择与后果 |
+| `technical` 或 `background`，系统诊断或后台失败 | V1 用 `mode: "none"`，不生产反馈 | `{"event":"sync.failed","delivery":"silent","outputCount":0}`，包括音效、震动在内均不得提醒 |
+
+可见提示须在 V1 绑定本地化 `messageKey`，V2 含 `text` 通道，并发交给显示服务，禁止填写普通表现的 `repeat`。技术故障影响前台操作时另列业务结果，仅展示本地化后的用户可理解结果。V3 在实际消费行的 `notices` 数组逐事件提交分流、文案键和实际文本或静默计数。复用跟随同一行的 `reuse` 检查，静默事件在实际业务组验证。
 
 **V2 交接 Game Feel 与 Juice。** 每个 `new` 事件由一个 `world`、`logic`、`ui` 或 `hud` 组负责，在 `groups[].feedbackEvents` 中按 `event` 与 `functionId` 绑定 V1。其他组通过 `dependsOn` 消费。独立显示层仅在本层 `ui` 或 `hud` 组交接新增反馈。示例为同一组的事件清单，时长是调试初值。
 
@@ -187,16 +198,16 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
   {
     "event": "pickup.full", "functionId": "collect",
     "gameFeel": "拒绝后仍可移动和整理背包，计数不变。",
-    "juice": "在背包旁标明容量已满及整理入口。",
+    "juice": "用 Toast 提醒整理背包。", "delivery": "toast",
     "level": "L0", "channels": ["text"],
-    "timing": "容量不足时常驻。", "stop": "腾出空间或离开场景即移除。",
-    "fallback": "在容量读数旁保留已满文字。"
+    "timing": "判定容量不足后立即提示。", "stop": "淡出完成或离开场景即销毁。",
+    "fallback": "减少动态时保留 Toast 文字。"
   }
 ]
 ~~~
 
 - 按 `app-feedback` 的反馈时间轴选 `level`。L0 持续、L1 轻量、L2 明确、L3 强调、L4 阶段、L5 里程碑。`channels` 只列实际使用的 `visual`、`motion`、`particle`、`camera`、`audio`、`haptic`、`text`，至少一种。先保证操作响应、判定和可读性，再选择表现强度、时机、收尾与降级。
-- `rapid` 或 `chain` 必须设置 `repeat`。策略 `policy` 选 `merge`、`throttle`、`replace`、`stack` 或 `queue`，并发上限 `maxConcurrent` 为正整数，`reset` 写清复位时机。可选 `windowMs` 不得为负，合并与限频必须给出正数时间窗。连锁另填 `escalation` 升级方式与 `maxLevel` 上限，二者成对出现且上限不得低于单次强度。
+- 普通表现的 `rapid` 或 `chain` 必须设置 `repeat`。策略 `policy` 选 `merge`、`throttle`、`replace`、`stack` 或 `queue`，并发上限 `maxConcurrent` 为正整数，`reset` 写清复位时机。可选 `windowMs` 不得为负，合并与限频必须给出正数时间窗。连锁另填 `escalation` 升级方式与 `maxLevel` 上限，二者成对出现且上限不得低于单次强度。
 - 纯静态或完全复用的游戏 `SCENE` 在分组顶层用 `noFeedbackReason` 概括依据。该字段与新增事件互斥，不能抵消 V1 漏项。
 
 **V3 验证实际消费。** 在原有 `module-runtime` 的 `observations[]` 中，保留组、状态、消费者、动作、结果和绑定独立 PASS 输出的 `outputRef`。用 `feedbackEvents` 关联所属组实际触发的新增事件，每个至少一次。风险和降级逐项用 `feedbackChecks` 记录动作与结果，可分布在同组不同状态。以下仅展示附加字段。
@@ -204,6 +215,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 ~~~json
 {
   "feedbackEvents": ["pickup.accepted", "pickup.full"],
+  "notices": [{"event":"pickup.full","delivery":"toast","messageKey":"bag.full","text":"背包已满，请先整理背包"}],
   "feedbackChecks": [
     {"event": "pickup.accepted", "scenario": "rapid", "action": "200 毫秒内连续拾取三件", "result": "入账三件，只显示一次合计增量"},
     {"event": "pickup.accepted", "scenario": "reduced", "action": "减少动态后拾取木材", "result": "图标不弹动，增量与总数可见"},

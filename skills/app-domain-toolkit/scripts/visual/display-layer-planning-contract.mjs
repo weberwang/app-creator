@@ -115,15 +115,20 @@ function validateLayer(layer, sceneMaster, targetInfo, stage, errors, layerIds, 
     ["backdrop", "遮罩策略"], ["focus_restore", "焦点恢复策略"], ["responsive", "响应式规则"], ["relations", "互斥/共存关系"],
   ];
   for (const [field, description] of requiredFields) if (layer[field] === undefined || layer[field] === null) errors.push(planningError(stage, layer, `显示层缺少 ${description}`, `缺失=${field}`));
-  if (!nonEmptyString(layer.layer_id)) return;
+  if (!nonEmptyString(layer.layer_id)) {
+    errors.push(planningError(stage, layer, "layer_id 必须为非空字符串"));
+    return;
+  }
   if (layerIds.has(layer.layer_id)) errors.push(planningError(stage, layer, "layer_id 重复"));
   layerIds.add(layer.layer_id);
   if (!DISPLAY_LAYER_TYPES.has(layer.type)) errors.push(planningError(stage, layer, "type 无效", `预期=${[...DISPLAY_LAYER_TYPES].join("/")}`));
   if (!nonEmptyString(layer.host_scene_id) || layer.host_scene_id !== sceneMaster.scene_id || layer.host_scene_id !== targetInfo.sceneId) errors.push(planningError(stage, layer, "host_scene_id 必须绑定当前宿主场景", `预期=${sceneMaster.scene_id}`));
   if (!DISPLAY_LAYER_LIFECYCLES.has(layer.persistence)) errors.push(planningError(stage, layer, "persistence 只能为 persistent 或 transient"));
-  if (layer.type === "hud" && layer.persistence !== "persistent") errors.push(planningError(stage, layer, "HUD 必须声明 persistent 生命周期"));
+  // 生命周期和默认场景归属由类型决定，防止把弹窗或提示改报为常驻层来绕过独立验收。
+  const mustBeInMaster = layer.type === "hud";
+  if (mustBeInMaster && layer.persistence !== "persistent") errors.push(planningError(stage, layer, "HUD 必须声明 persistent 生命周期"));
+  if (DISPLAY_LAYER_TYPES.has(layer.type) && !mustBeInMaster && layer.persistence !== "transient") errors.push(planningError(stage, layer, `${layer.type} 必须声明 transient 生命周期`));
   if (typeof layer.in_scene_master !== "boolean") errors.push(planningError(stage, layer, "in_scene_master 必须为布尔值"));
-  const mustBeInMaster = layer.persistence === "persistent" || layer.type === "hud";
   if (layer.in_scene_master !== mustBeInMaster) errors.push(planningError(stage, layer, `显示层 ${mustBeInMaster ? "必须" : "不得"}进入默认 scene master`, `实际=${String(layer.in_scene_master)}`));
   if (!hasFact(layer.trigger) || !hasFact(layer.dismiss) || !hasFact(layer.input_blocking) || !hasFact(layer.backdrop) || !hasFact(layer.focus_restore) || !hasFact(layer.responsive) || !isObject(layer.relations)) errors.push(planningError(stage, layer, "触发/关闭、输入、遮罩、焦点、响应式和关系合同必须完整"));
   if (!Array.isArray(layer.states) || layer.states.length === 0) {
@@ -199,7 +204,7 @@ export function validateDisplayLayerPlanning(planning, targetInfo = null, option
   for (const declaredId of declaredMasterIds) if (!layerIds.has(declaredId)) errors.push(planningError(stage, null, `scene_master.persistent_layer_ids 引用了不存在的 layer_id：${declaredId}`));
   for (const layer of planning.inventory) {
     if (!isObject(layer) || !nonEmptyString(layer.layer_id)) continue;
-    const shouldBeMaster = layer.persistence === "persistent" || layer.type === "hud";
+    const shouldBeMaster = layer.type === "hud";
     if (shouldBeMaster !== declaredMasterIds.has(layer.layer_id)) errors.push(planningError(stage, layer, `scene_master.persistent_layer_ids 与 ${shouldBeMaster ? "常驻层" : "瞬态层"}归属不一致`));
     for (const relationType of ["mutually_exclusive_layer_ids", "coexists_with_layer_ids"]) for (const relatedId of (layer.relations?.[relationType] ?? [])) {
       // 关系可以指向其他独立 Work Item；这里只阻止自引用，不把外部层拉入当前任务验收。

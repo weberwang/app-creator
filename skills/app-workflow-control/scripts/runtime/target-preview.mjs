@@ -3,6 +3,7 @@ import { WorkflowError } from './io.mjs';
 import { assetKey } from './module-art.mjs';
 import { createReviewReader } from './stage5-review-records.mjs';
 import { validateVisualOverflow } from './target-layout.mjs';
+import { validateDialogLayout } from './dialog-backdrop.mjs';
 import { assetLayer, canvas, checkBox, PIXEL_LIMIT } from './target-preview-assets.mjs';
 
 /** XML 只用于技术标注和字体排版，外部文案不得变成 SVG 元素或 Pango 指令。 */
@@ -150,6 +151,7 @@ function activeNodes({ viewport, safeArea, stateId, components, nodes }) {
     if (!parent || boxes.size !== active.length) throw new WorkflowError('V2.4 组件重复或缺少同一状态的父级 ' + node.id);
     if (node.visualOverflow === undefined) checkBox(node.bounds, parent, 'V2.4 父级内组件 ' + node.id);
   }
+  validateDialogLayout(active.map(({ component }) => component), active.map(({ node }) => node), viewport);
   validateVisualOverflow(active.map(({ node }) => node), safeArea);
   return active;
 }

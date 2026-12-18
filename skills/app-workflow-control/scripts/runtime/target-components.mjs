@@ -89,7 +89,7 @@ function buildTasks(repo, plan, brief, design, components, layers) {
 export async function decomposeTarget(repo, work, plan, brief, design, spec, directory) {
   const { components, decisions } = spec;
   const { viewport, safeArea } = brief;
-  const { nodes, layers } = buildTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions });
+  const { nodes, layers } = buildTargetLayout({ stack: work.stack, layerType: work.visual.layerType, viewport, safeArea, components, decisions });
   const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
   const decompositionRef = await saveTargetJson(repo, directory + '/decomposition/components.json', {
     masterRef: design.masterRef, components, sources,
@@ -115,7 +115,7 @@ export function loadTargetLayout(repo, work, plan, brief, design, refs) {
   requireEqual(layout.decompositionRef, refs.decompositionRef, '布局组件表');
   requireEqual(layout.viewport, viewport, '布局视口');
   requireEqual(layout.safeArea, safeArea, '布局安全区');
-  const { layers } = validateTargetLayout({ stack: work.stack, viewport, safeArea, components, decisions, nodes });
+  const { layers } = validateTargetLayout({ stack: work.stack, layerType: work.visual.layerType, viewport, safeArea, components, decisions, nodes });
   const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
   requireEqual(decomposition.sources, sources, '显示组件设计来源');
   requireEqual(record, { workItemId: work.workItemId, decompositionRef: refs.decompositionRef, layoutRef: refs.layoutRef, tasks },

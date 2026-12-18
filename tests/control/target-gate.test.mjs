@@ -229,6 +229,55 @@ test('V4 返修原样复用沿用有效确认，重画则续接本工作项的�
   await assert.rejects(targetStep(binding, 'layout', {}), /人工确认/);
 });
 
+test('弹窗蒙版从 V2 冻结到 V3 逐态阻断，缺失、偏移、穿透和伪适配都不能进入 V4', async t => {
+  const { repo, binding, context, plan, data, groups } = await fixture(t);
+  const master = await targetStep(binding, 'master', await targetBrief(binding));
+  await reviewTarget(binding, master);
+  const layout = fixtureLayout(plan, data);
+  const [component] = layout.components;
+  component.dialogBackdrop = 'modal';
+  await assert.rejects(targetStep(binding, 'layout', layout), /弹窗蒙版/);
+  Object.assign(layout.decisions[0], { root: 'viewport', sizePolicy: 'stretch', responsiveRule: '四边贴齐视口' });
+  await targetStep(binding, 'layout', layout);
+  await targetStep(binding, 'assets', { assets: [] }, groups);
+  await targetStep(binding, 'preview');
+  const { productionGroupsRef } = await targetStep(binding, 'freeze');
+  await advanceVisual({ ...binding, to: 'V3', groups: productionGroupsRef.path });
+  const work = await runEngineeringStage(context, 'V3');
+  const manifest = await readWork(repo, work.evidenceRef.path);
+  const path = manifest.items.find(item => item.category === 'module-runtime').path;
+  const report = await readWork(repo, path);
+  /** 复用该轮冻结图和输入，只替换运行记录中待测的字段。 */
+  async function advance() {
+    await putJson(repo, path, report);
+    await advanceVisual({ ...binding, to: 'V4' });
+  }
+  await assert.rejects(advance(), /输入范围/);
+  report.visualRestoration.runtimeNodes[0].hitBounds = { x: 0, y: 0, ...viewport };
+  await assert.rejects(advance(), /缺少弹窗蒙版运行采样/);
+  const samples = ['enter', 'open', 'exit', 'adapted'].map(phase => ({
+    id: component.id, parentId: null, phase, bounds: { x: 0, y: 0, ...viewport }, hitBounds: { x: 0, y: 0, ...viewport },
+    blockedEdges: { left: true, top: true, right: true, bottom: true },
+  }));
+  report.observations[0].dialogBackdrops = samples;
+  const adapted = samples.at(-1);
+  Object.assign(adapted, { viewport, safeArea: { x: 0, y: 0, ...viewport } });
+  await assert.rejects(advance(), /安全区边距/);
+  adapted.safeArea.y = 20;
+  adapted.safeArea.height -= 20;
+  samples[0].blockedEdges.left = false;
+  await assert.rejects(advance(), /输入均未穿透/);
+  samples[0].blockedEdges.left = true;
+  samples[2].bounds.x = 1;
+  await assert.rejects(advance(), /四边零偏移/);
+  samples[2].bounds.x = 0;
+  samples.push(adapted);
+  await assert.rejects(advance(), /采样重复/);
+  samples.pop();
+  await advance();
+  assert.equal((await readWork(repo, binding.workItem)).visual.stage, 'V4');
+});
+
 test('V3 只接受同轮实际画面和采样，V4 三视图按令牌读取并在输入变化后拒绝批准', async t => {
   const { repo, binding, context } = await fixture(t);
   const { workItem } = binding;

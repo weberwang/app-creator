@@ -56,21 +56,21 @@
 
 ## I06 自有弹窗生命周期
 
-**判定** 宿主保留空弹窗层，每次打开通过模板创建独立实例。关闭时停止任务、解绑事件并在退场后移除销毁。
+**判定** 宿主只保留空弹窗层，受理打开时按需加载模板并新建实例。关闭时停止业务活动，退场结束或宿主退出时销毁实例。
 
-**核对** 可以缓存模板，不保留隐藏运行实例，需恢复的业务状态由对应所有者保存。
+**核对** 只缓存模板，业务状态另存。游戏中同一宿主的同一弹窗从加载到退场互斥，参数不同也不重开。
 
-连续打开、关闭和重开时检查输入、焦点及回调只作用于当前实例。依据 [显示归属与弹窗规范](../../app-domain-toolkit/references/reference-domain-display-ownership.md)。
+连续打开、关闭和重开时检查输入、焦点及回调只作用于当前实例。依据[弹窗按需加载](../../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗按需加载与全局加载状态)及[游戏弹窗与 Toast 生命周期](../../app-domain-toolkit/references/reference-domain-display-ownership.md#game-overlay-lifecycle)。
 
 <a id="decision-i07"></a>
 
 ## I07 业务错误与提示方式
 
-**判定** 普通业务错误使用 Toast，需要用户明确确认或选择时使用弹窗。后台加载与自动重试失败按约定静默处理。
+**判定** 普通业务错误用 Toast，需用户确认或选择才弹窗，后台加载和重试失败静默。游戏的业务成功提示也用 Toast，技术错误与后台任务只留脱敏诊断。
 
-**核对** 同一文案的每次有效触发立即显示独立实例，不因文案相同去重或排队。
+**核对** 只告知用户受影响的业务结果。相同 Toast 每次有效触发均立即独立展示，不去重、不排队、不覆盖。
 
-过滤同一事件重复、迟到或已失效的回调，另写清恢复路径。详见 [提示文案与反馈规则](../../app-domain-toolkit/references/ui-copy-principles.md)。
+过滤同一事件重复、迟到或已失效的回调，另写清恢复路径。详见[提示文案与反馈规则](../../app-domain-toolkit/references/ui-copy-principles.md#错误提示形式)。
 
 <a id="decision-i08"></a>
 

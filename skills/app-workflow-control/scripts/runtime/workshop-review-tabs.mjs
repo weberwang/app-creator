@@ -7,7 +7,8 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { assertV3BackgroundLayout } from './v3-review-model.mjs';
+import { assertV3BackgroundLayout, normalizeV3Changes } from './v3-review-model.mjs';
+import { assertFullScreen } from './dialog-backdrop.mjs';
 import { pruneWorkshopReviewTokens, readWorkshopReviewToken, readMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { readPendingStage3Review } from './stage3-review-tools.mjs';
 import { approveEntityDeletionPlan, createEntityDeletionPlan, entityDeletionImpactInput } from './module-entity-deletion.mjs';
@@ -66,6 +67,7 @@ function visibleTabs(value) {
   /** 即使无需显示标签，单项和父级下的子项也可以独立编辑。 */
   const peers = (items, label, prefix = '') => (items || []).flatMap((row) => [
     { id: `${prefix}${row.id}`, label: row.feedbackLabel ?? row[label],
+      ...(value.kind === 'decomposition' && row.dialogBackdrop && { backdropCanvas: row.bounds ? value.v3.canvas : null }),
       ...(prefix === 'layout:' && row.role === 'background' && { role: row.role }) },
     ...globalFields(row.globalEntities), ...peers(row.children, 'title', prefix),
   ]);
@@ -149,7 +151,12 @@ export async function attachWorkshopReviewTabs(value, context) {
   if (exists) {
     if (readWorkshopReviewToken(root, path, '审阅标签绑定').scope !== scope) throw new WorkflowError('审阅标签令牌已绑定另一版本');
   }
+  // 蒙版可改挂任一合法根节点，保留布局基线以便逐标签复核新父级，不复制预览材料。
+  const layout = value.v3;
   const binding = { scope, tabs, ...(value.reviewKind === 'global-style' && { presetPolicy: 'stage4' }),
+    ...(layout?.nodes?.some((node) => node.dialogBackdrop) && { backdropLayout: {
+      nodes: layout.nodes, canvas: layout.canvas, decompositionReview: layout.decompositionReview, engine: layout.engine,
+    } }),
     ...(value.kind === 'decomposition' && { scopedV3Decomposition: true }),
     ...(value.reviewKind === 'technical-plan' && { scopedTechnicalPlan: true }) };
   if (!exists || binding.presetPolicy === 'stage4' || binding.scopedTechnicalPlan || binding.scopedV3Decomposition || sketchLabels) {
@@ -223,6 +230,10 @@ function savedEntry(args, tab) {
   }
   // 保存前拦截拉伸草稿，避免重开时恢复到无法通过终审的背景布局。
   if (tab.role === 'background' && change) assertV3BackgroundLayout(change);
+  if (tab.backdropCanvas !== undefined && change?.bounds !== undefined) {
+    if (!tab.backdropCanvas) throw new WorkflowError('当前拆解项没有可调整的区域');
+    assertFullScreen(change.bounds, tab.backdropCanvas, '弹窗蒙版的拆解区域');
+  }
   return { id, label: tab.label || id, operation, ...(description && { description }), ...(change && { change }) };
 }
 
@@ -292,6 +303,11 @@ export async function saveWorkshopReviewTab(args, signal) {
       } else next.push(entry);
     }
     if (binding.scopedTechnicalPlan) next = orderedTechnicalEdits(binding.tabs, next);
+    // 校验保存或撤销后的整组变更。仅检查当前标签会遗漏外层被移走或缩小的情况。
+    if (binding.backdropLayout && args.id.startsWith('layout:')) {
+      normalizeV3Changes('layout', binding.backdropLayout,
+        next.flatMap(({ change }) => change?.action === 'layout' ? [change] : []));
+    }
     // 最终反馈仍走已有审阅工具的长度合同，保存时给出即时错误。
     if (next.filter(needsRework).map(formatWorkshopTabFeedback).join('\n').length > MAX_FEEDBACK) {
       throw new WorkflowError('待提交的标签操作合计超过 4000 字');
