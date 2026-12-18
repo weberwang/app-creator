@@ -5,11 +5,11 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 # 统一工作流控制面
 
-参数平铺，`read_workshop` 用 `query` 传查询名。[聊天审阅与改稿](references/chat-review.md)先查 `read_workshop_chat`。普通回复、查询和进度汇报不开卡。每轮首次展示用一次 `show_app_workshop`，仅明确要求重开时传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。[审阅卡图示优先](references/stage5-review-cards.md#review-presentation)，长文折叠。
+参数平铺，`read_workshop` 用 `query` 传查询名。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。改已确认内容传 `purpose=revise`，确认影响后改稿重审。回复、查询不开卡。每轮首次展示用一次 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。[图示优先](references/stage5-review-cards.md#review-presentation)，长文折叠。
 
 ## 状态和边界
 
-任何修改先[评估影响](references/change-impact.md)，区分直接修改、同步修改和仅复验。显示层检查布局、尺寸、位置、输入与适配。
+修改前[评估影响](references/change-impact.md)，区分直接修改、同步修改和仅复验。显示层检查布局、尺寸、位置、输入与适配。
 
 阶段 5 V1–V3 用持续模式。V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 人工对照定稿。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 

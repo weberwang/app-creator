@@ -7,9 +7,25 @@ import { readAppWorkshop } from './app-workshop-state.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 import { callEntityPanelTool, ENTITY_PANEL_UI } from './module-entity-panel-tools.mjs';
 import { reopenStage5Review, stage5ReviewResource } from './stage5-review-tools.mjs';
+import { EVIDENCE_SELECTIONS } from './stage5-review-validation.mjs';
 import { reopenV2SketchReview, V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
 import { findExistingReviewToken, readMemoryReviewToken } from './workshop-review-tokens.mjs';
 import { existingWorkshopReviewTabs } from './workshop-review-tabs.mjs';
+
+/** 专项制作清单的重开和改稿共用同一入口，避免把专项校验降为普通模块送审。 */
+const productionTools = { decomposition: 'show_production_decomposition_review', layout: 'show_production_layout_review',
+  'asset-review': 'show_production_asset_review', 'frame-animation': 'show_production_frame_animation_review' };
+
+/** 仅返回原审阅的公开用途，不携带旧材料、签名或领取凭据。冻结记录没有直接入口时按阶段重建。 */
+export function resubmissionReview(work, row) {
+  if (row.recheckSource) return recheckTool(work, row)?.slice(5);
+  if (row.kind === 'display-plan') return 'production_sketch_review';
+  if (row.kind === 'entity-review') return 'v1_entity';
+  if (row.kind === 'foundation-data') return 'stage4_global_entities';
+  if (!row.manifestRef) return;
+  if (row.phaseId !== 'scene-production') return EVIDENCE_SELECTIONS.has(row.kind) ? 'art_review' : 'workflow_evidence_review';
+  return productionTools[row.kind]?.slice(5) ?? 'stage5_review';
+}
 
 /** 同一代次存在原令牌时沿用其草稿和提交锁，否则使用进程内草稿。 */
 function attachExistingTabs(snapshot, kind) {
@@ -78,10 +94,8 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
     return { uri: output._meta.ui.resourceUri, snapshot: output.structuredContent };
   }
   if (entry.manifestRef) {
-    const names = { decomposition: 'show_production_decomposition_review', layout: 'show_production_layout_review',
-      'asset-review': 'show_production_asset_review', 'frame-animation': 'show_production_frame_animation_review' };
-    const name = names[entry.kind] || 'show_stage5_review';
-    const kind = names[entry.kind] ? entry.kind : undefined;
+    const name = productionTools[entry.kind] || 'show_stage5_review';
+    const kind = productionTools[entry.kind] ? entry.kind : undefined;
     const snapshot = await reopenStage5Review(projectPath,
       { projectPath, workItemPath: item.path, manifestPath: entry.manifestRef.path, generation: entry.reviewVersion }, kind, signal);
     if (snapshot.decision !== 'PENDING' || snapshot.reviewVersion === undefined) throw new WorkflowError('审阅已变化，请刷新工坊');

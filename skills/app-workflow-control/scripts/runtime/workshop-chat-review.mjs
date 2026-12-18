@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WorkflowError } from './io.mjs';
-import { chatReviewContext, readWorkshopChat } from './workshop-chat-targets.mjs';
+import { chatReviewContext, readWorkshopChat, signedReview } from './workshop-chat-targets.mjs';
 import { chatReviewForm } from './workshop-chat-form.mjs';
-import { pendingReviewSnapshot } from './workshop-pending-review.mjs';
+import { pendingReviewSnapshot, resubmissionReview } from './workshop-pending-review.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from './workshop-review-results.mjs';
 import { reviewSubmitTool } from './workshop-editor-tools.mjs';
 import { withChatReviewDecision } from './workshop-review-decision.mjs';
@@ -22,19 +22,20 @@ const selection = {
 /** 在紧凑目录下只读查询并入 read_workshop，确认工具独立保留，不能通过查询分发写操作。 */
 export const chatReviewTools = [{
   name: 'read_workshop_chat', title: '核对聊天涉及的审阅',
-  description: '只读列出工作项、有效轮次、待审与续作。多目标先澄清。讨论、暂停、跳过、继续都不提交决定。',
+  description: '只读列出工作项、有效轮次、待审与续作。聊天要求修改已确认内容时，写入前传 purpose=revise 定位原决定。多目标先澄清。',
   annotations: { readOnlyHint: true },
   inputSchema: { type: 'object', required: ['projectPath'], additionalProperties: false,
-    properties: { ...destination, purpose: { type: 'string', enum: ['inspect', 'continue', 'pause', 'skip'] } } },
+    properties: { ...destination, purpose: { type: 'string', enum: ['inspect', 'revise', 'continue', 'pause', 'skip'],
+      description: '明确改稿用 revise，包含用户未提及撤回或重审的修改要求。讨论用 inspect。' } } },
 }, {
   name: 'request_workshop_chat_review', title: '在聊天中请求用户审阅',
-  description: '仅当用户明确要求确认、退回修改、撤回原决定或核对换稿时调用。先查 read_workshop_chat 取得唯一目标。' +
+  description: '用户明确要求确认、修改、撤回或核对换稿时先查 read_workshop_chat。修改已确认内容须在动笔前用已决定的 targetId 请求 revise 并传 feedback，改完重新送审。' +
     '由用户在宿主表单确认，取消不写入。撤回或修改已批准的内容会先预览受影响范围。不得用作实际验收、删除、导出或发布授权。',
   annotations: { readOnlyHint: false, destructiveHint: true },
   inputSchema: { type: 'object', required: ['projectPath', 'workItemPath', 'targetId', 'intent'], additionalProperties: false,
     properties: { ...destination, targetId: { type: 'string', pattern: '^[a-f0-9]{64}$' },
       intent: { type: 'string', enum: ['approve', 'revise', 'undo', 'recheck'] },
-      feedback: { type: 'string', maxLength: 4000, description: '仅退回或撤回时填入用户的修改意见或原因。' },
+      feedback: { type: 'string', maxLength: 4000, description: '修改或撤回已确认内容时必填，原因限 1000 字。退回待审稿时可预填修改意见。' },
       selectedId: { type: 'string', description: '用户提议的候选，实际选择以本人表单为准。' },
       selectionDetails: { type: 'object', properties: selection, additionalProperties: false } } },
 }];
@@ -75,7 +76,7 @@ function notifyChange(initial, host, feedbackOnly = false) {
 /** 并发或重试返回已存在的决定。不同意见只能在用户明确选择既有决定并预览影响后撤回。 */
 function decided(target, input) {
   const { summary } = target;
-  const approved = ['APPROVED', 'ROUTES_SELECTED'].includes(summary.decision);
+  const approved = signedReview(summary.decision);
   const conflict = (input.intent === 'approve' && !approved) || (input.intent === 'revise' && approved)
     || (input.feedback && input.feedback.trim() !== summary.feedback)
     || (input.selectedId && input.selectedId !== summary.selectedId)
@@ -105,7 +106,7 @@ function locate(input, host) {
   if (input.intent === 'recheck') {
     if (!summary.canRecheck) return { stopped: unchanged('card-required', summary.reason || '当前没有可直接重审的稿件。', target) };
   } else if (summary.stale) return { stopped: unchanged('stale', summary.reason, target) };
-  else if (input.intent === 'undo' || (input.intent === 'revise' && summary.decision === 'APPROVED')) {
+  else if (input.intent === 'undo' || (input.intent === 'revise' && signedReview(summary.decision))) {
     if (!summary.canUndo) return { stopped: unchanged('blocked', target.resetReason || '该记录无法撤回。', target) };
   } else if (summary.decision !== 'PENDING') return { stopped: decided(target, input) };
   else if (!summary.pending) return { stopped: unchanged('blocked', '该稿件不属于当前待审阶段，请核对工作项。', target) };
@@ -157,7 +158,7 @@ async function ask(initial, form, host, signal) {
 
 /** 撤回沿用单卡依赖分析与原子回退，仅使相关决定失效，保留文件、无关决定和原历史。 */
 async function resetDecision(initial, input, host, signal) {
-  const { context: { repo, item }, target } = initial;
+  const { context: { repo, item, work }, target } = initial;
   const reason = input.feedback?.trim();
   if (!reason || reason.length > 1000) throw new WorkflowError('撤回决定或修改已批准内容前，请提供 1 至 1000 字的原因');
   const preview = await previewWorkshopReviewReset(repo, { workItemPath: item.path, reviewId: target.row.id, reason });
@@ -183,6 +184,15 @@ async function resetDecision(initial, input, host, signal) {
   if (stop || editing()) return stop || busy;
   const result = await withChatReviewDecision(() => applyWorkshopReviewReset(repo, preview.token, signal));
   notifyChange(initial, host);
+  if (input.intent === 'revise') {
+    // 重置只撤回旧签名。即使原槽已显示待审，也必须送入修订后的正文或清单，再由用户核对。
+    const { stageId, visualStage, kind, batchId } = target.summary;
+    const review = resubmissionReview(work, target.row);
+    const resubmit = { workItemPath: item.path, stageId, visualStage, kind, batchId, review };
+    return { status: 'reset', recorded: true, ...result, reason, resubmit,
+      message: '已撤回原决定。按意见修订同一项和批次，用最新材料调用 refresh_app_workshop 重新送审，当前对话没有原卡时用 show_app_workshop。'
+        + '不要传旧 previousReview。回读新稿的 PENDING，等用户重新确认后再推进。' };
+  }
   return { status: 'reset', recorded: true, ...result, reason, message: '已撤回受影响的决定。请按原因修订并重新送审，原交接不再作为放行依据。' };
 }
 
@@ -280,7 +290,7 @@ export async function callWorkshopChat(name, input, host, signal) {
   awaiting.add(key);
   try {
     if (input.intent === 'recheck') return await recheckReview(initial, input, host, signal);
-    if (input.intent === 'undo' || initial.target.row.decision === 'APPROVED') return await resetDecision(initial, input, host, signal);
+    if (input.intent === 'undo' || signedReview(initial.target.row.decision)) return await resetDecision(initial, input, host, signal);
     return await submitDecision(initial, input, host, signal);
   } catch (error) {
     if (signal.aborted) throw error;

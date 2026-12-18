@@ -142,6 +142,44 @@ test('取消、拒绝、未勾选和非法回复不修改当前版本，原生�
   }, { compact: true });
 });
 
+test('原卡确认后聊天修改内联构想，紧凑入口要求撤回并把新稿送回原卡等待再次确认', async (t) => {
+  const scope = await project(t);
+  await withChatMcp(scope.projectPath, async (call, enqueue) => {
+    const { snapshot, card } = await concept(call, scope);
+    const old = await call('call_workshop_inline_review', { editorId: snapshot.editorSession,
+      name: 'submit_stage1_concept_review', arguments: { token: snapshot.token, decision: 'APPROVED' } });
+    assert.equal(old.decision, 'APPROVED');
+    const edit = await call(inspect, { ...scope, purpose: 'revise' });
+    assert.equal(edit.status, 'revise');
+    assert.equal(edit.intent, 'revise');
+    assert.equal(edit.targetId, edit.reviews[0].targetId);
+    assert.equal(edit.requestId, undefined);
+    assert.equal((await call(inspect, scope)).reviews[0].decision, 'APPROVED');
+    enqueue(accept());
+    const reset = await call(request, { ...scope, targetId: edit.targetId, intent: edit.intent, feedback: '改成个人待办' });
+    assert.equal(reset.status, 'reset');
+    assert.equal(reset.resubmit.review, 'stage1_concept_review');
+    assert.equal(reset.workshopContinuation, undefined);
+    const withdrawn = await pending(call, scope);
+    // 重置后保留的原稿和修订后实际展示的新稿是两个不同的审阅轮次。
+    const conceptText = '管理自己的个人待办。';
+    await call('refresh_app_workshop', { ...scope, review: reset.resubmit.review, conceptText });
+    const notice = await call('read_workshop_refresh', { editorId: card.editorSession, revision: 0 });
+    assert.ok(notice.focusReviewId);
+    const updated = await pending(call, scope);
+    assert.notEqual(updated.targetId, withdrawn.targetId);
+    assert.equal((await call(request, { ...withdrawn, intent: 'approve' })).status, 'stale');
+    assert.equal((await call(inspect, { ...scope, purpose: 'continue' })).status, 'pending');
+    enqueue((form) => {
+      assert.ok(form.message.includes(conceptText));
+      return accept();
+    });
+    const approved = await call(request, { ...updated, intent: 'approve' });
+    assert.equal(approved.decision, 'APPROVED');
+    assert.notDeepEqual(approved.decisionRef, old.decisionRef);
+  }, { compact: true });
+});
+
 test('并发卡片抢先退回后聊天确认不覆盖，草稿按窗口登记并在等待表单后再次检查', async (t) => {
   const scope = await project(t);
   await withChatMcp(scope.projectPath, async (call, enqueue) => {
@@ -350,10 +388,30 @@ test('V1 同名批次以不同目标独立签署，模块决定可由原工具�
     requestId = result.workshopContinuation.requestId;
     assert.equal(panel('read_stage5_review', { workItemPath: workPath, manifestPath: other }).decision, 'PENDING');
   });
-  await withChatMcp(repo, async (call) => {
-    const state = await call(inspect, scope);
-    assert.equal(state.reviews.find((row) => row.decision === 'APPROVED').workshopContinuation.requestId, requestId);
-    assert.equal(state.reviews.find((row) => row.pending).batchId, 'another');
+  await withChatMcp(repo, async (call, enqueue) => {
+    const state = await call(inspect, { ...scope, purpose: 'revise' });
+    assert.equal(state.status, 'choose-review');
+    assert.equal(state.targetId, undefined);
+    const approved = state.reviews.find((row) => row.decision === 'APPROVED');
+    assert.equal(approved.workshopContinuation.requestId, requestId);
+    assert.equal(approved.revisionIntent, 'revise');
+    const sibling = state.reviews.find((row) => row.pending);
+    assert.equal(sibling.batchId, 'another');
+    enqueue(accept());
+    const reset = await call(request, { ...scope, targetId: approved.targetId, intent: approved.revisionIntent, feedback: '补充协作规则' });
+    assert.equal(reset.resubmit.batchId, 'module');
+    assert.equal(reset.resubmit.review, 'stage5_review');
+    await save({ title: '模块方案与协作规则' });
+    await call('show_app_workshop', { ...scope, review: reset.resubmit.review, manifestPath });
+    const next = await call(inspect, scope);
+    const revised = next.reviews.find((row) => row.batchId === 'module');
+    assert.equal(revised.pending, true);
+    assert.equal(next.reviews.find((row) => row.batchId === 'another').targetId, sibling.targetId);
+    assert.equal((await call(request, { ...scope, targetId: approved.targetId, intent: 'approve' })).status, 'stale');
+    enqueue(accept());
+    const signed = await call(request, { ...scope, targetId: revised.targetId, intent: 'approve' });
+    assert.equal(signed.decision, 'APPROVED');
+    assert.notEqual(signed.workshopContinuation.requestId, requestId);
   });
 });
 

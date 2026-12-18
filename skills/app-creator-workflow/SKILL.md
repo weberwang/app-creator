@@ -11,7 +11,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 ## 进入任务
 
-从[技术判定索引](references/decision-index.md)查适用范围、前置条件与验收证据，沿用已有工作项和确认记录。修改前先[评估联动范围](references/change-impact.md)。
+查[技术判定索引](references/decision-index.md)，沿用工作项和有效决定。修改前先[评估联动范围](references/change-impact.md)。
 
 1. 核对项目约束、已有状态、可复用进程和[技术栈证据](references/task-routing.md#stack-evidence)。按实际入口、依赖或编辑器识别技术栈。多栈按模块和接口拆分，按文件或编辑器保持单写者。
 2. 按[任务编排](references/workflow.md#按任务选择编排)分流。查询、无显示影响的文案、注释与独立模型直接处理。单模块非视觉修复按既定规则用 `light`。新增功能、改变行为规则、视觉或跨模块任务用 `standard`，按[七阶段](references/workflow.md#七阶段)推进。
@@ -24,7 +24,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 说明交付物和验收入口，按对象选[任务主责](references/task-routing.md#task-ownership)，仅新增独立产物或验证时引入协作技能。只读适用章节。续作核对停点、输入版本、消费者和约束变化，避免重复执行和送审。
 
-- **工坊入口**。普通回复不开卡。[聊天审阅与改稿](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`。每轮首次展示用一次 `show_app_workshop`，仅明确要求重开时传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。`projectPath` 传项目绝对路径，送审另传 `review` 和平铺材料。[工坊审阅图示优先](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
+- **工坊入口**。普通回复不开卡。[聊天改动已确认内容](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`），确认影响后改稿，重新送审等用户确认。每轮首次展示用一次 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。`projectPath` 传绝对路径，送审加 `review` 和平铺材料。[图示优先](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
 - **独立素材任务**。压缩指定图片用[通用图片压缩](../app-image-optimization/SKILL.md)，按现成规格核对 PNG 用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。需要接入时再查目标技术栈和消费者。静态 GLB 明确要求减面或生成 LOD 时读取已安装的 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。用户确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)后，V2.1 用户整卡确认二维新稿再拆解生产，V3 还原验证，V4 对照定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
 - **游戏默认设计**。阶段 1–4 和 V1、V2 无具体要求时，按[游戏设计默认推荐规则](references/workflow.md#game-recommended-design)推荐一套方案。

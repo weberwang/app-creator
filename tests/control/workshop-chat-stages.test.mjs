@@ -79,6 +79,37 @@ test('阶段 3 表单等待时改选路线使原请求过期，只有最新保�
   });
 });
 
+test('阶段 3 已选路线后另提修改，撤回原同步授权，新稿不能沿用原决定自动通过', async (t) => {
+  const { repo, scope } = await routeFixture(t);
+  const target = { projectPath: repo, ...scope };
+  const goal = routeGoal('delivery', ['接口']);
+  const body = '# 技术方案\n\n[技术路线](./routes.json)\n\n## 接口\n读取本地路径。';
+  await putJson(repo, 'docs/routes.json', { technicalRoutes: [goal] });
+  const architecturePath = await put(repo, 'docs/architecture.md', body);
+  const card = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
+  await callStage3ReviewTool(repo, 'save_stage3_route_draft', { token: card.token, routeDraftVersion: card.routeDraftVersion,
+    selectionDetails: { technicalRoutes: [{ targetId: goal.id, optionId: 'remote', note: '减少安装体积' }] } });
+  await withChatMcp(repo, async (call, enqueue) => {
+    enqueue({ action: 'accept', content: { confirm: true } });
+    const selected = await call('request_workshop_chat_review', await pending(call, target, 'technical-plan'));
+    assert.equal(selected.decision, 'ROUTES_SELECTED');
+    const { reviews } = await call('read_workshop_chat', { ...target, purpose: 'revise' });
+    const row = reviews.find((entry) => entry.kind === 'technical-plan');
+    assert.equal(row.revisionIntent, 'revise');
+    enqueue({ action: 'accept', content: { confirm: true } });
+    const reset = await call('request_workshop_chat_review', { ...target, targetId: row.targetId,
+      intent: row.revisionIntent, feedback: '下载需要支持断点续传' });
+    assert.equal(reset.resubmit.review, 'stage3_review');
+    goal.applied = { optionId: 'remote' };
+    goal.recommendedId = 'remote';
+    await putJson(repo, 'docs/routes.json', { technicalRoutes: [goal] });
+    await put(repo, architecturePath, body.replace('读取本地路径', '下载并支持断点续传'));
+    const revised = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
+    assert.equal(revised.decision, 'PENDING');
+    assert.equal(revised.routeSelectionRef, undefined);
+  });
+});
+
 test('阶段 4 聊天退回阻断工程验收，新稿经本人确认后才能通过，产物再变更仍阻断完成', async (t) => {
   const context = await createFixture();
   const { repo, workPath } = context;
