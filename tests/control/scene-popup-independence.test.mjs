@@ -7,6 +7,8 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { advanceVisual, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
+import { readTargetSteps } from '../../skills/app-workflow-control/scripts/runtime/target-records.mjs';
+import { targetBrief, targetStep } from './target-fixture.mjs';
 
 /** 在同一项目建立宿主场景及其独立弹窗，并准备各自的 V1 方案。 */
 async function fixture(t) {
@@ -30,6 +32,23 @@ async function fixture(t) {
   }
   return { repo, ...paths };
 }
+
+// 独立弹窗不声明场景设计路线，简报落盘后仍须能按原绑定提交主稿。
+test('独立弹窗从简报进入设计稿审阅，补入错误路线仍会被拦截', async t => {
+  const { repo, popup: workItem } = await fixture(t);
+  await approvePlan(repo, workItem);
+  const binding = { repo, workItem };
+  const source = await targetBrief(binding, { scope: 'popup' });
+  const work = await readWork(repo, workItem);
+  assert.equal(work.visual.designRoute, undefined);
+  assert.deepEqual(readTargetSteps(repo, work).brief.result.briefRef, source.briefRef);
+
+  const changed = { ...work, visual: { ...work.visual, designRoute: 'game-ui' } };
+  assert.throws(() => readTargetSteps(repo, changed), /与本轮冻结依据不一致/);
+  const master = await targetStep(binding, 'master', source);
+  assert.equal(master.nextStep, 'review');
+  assert.equal(master.masterRef.sha256, source.imageRef.sha256);
+});
 
 for (const [advancing, blocked, name, blockedName] of [
   ['scene', 'popup', '场景', '弹窗'],
