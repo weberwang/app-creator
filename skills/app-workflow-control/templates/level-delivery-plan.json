@@ -1,0 +1,18 @@
+{
+  "deliveryId": "islands-04-05",
+  "productionType": "data",
+  "workload": {
+    "mechanics": 0,
+    "layout": 1,
+    "assets": 0,
+    "scene": 0,
+    "feedback": 0,
+    "engineering": 0,
+    "verification": 2
+  },
+  "risk": "low",
+  "sharedCapabilities": ["港口任务牌", "礁石区采集点装配", "出航和返航进度交接"],
+  "newCapabilities": [],
+  "groupingReason": "本章只剩两关，共用已验收的往返路径。各关只调整采集点和目标，合并验证连续解锁和返航读档。",
+  "representativeLevels": ["L05"]
+}

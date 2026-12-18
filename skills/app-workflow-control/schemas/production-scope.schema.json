@@ -7,14 +7,14 @@
   "required": ["schemaVersion", "batches"],
   "if": {"required": ["extendsContentScopeRef"]},
   "then": {
-    "propertyNames": {"enum": ["schemaVersion", "extendsContentScopeRef", "batches", "objects", "regions", "states", "steps", "transitions", "paths", "versionVisual"]},
+    "propertyNames": {"enum": ["schemaVersion", "extendsContentScopeRef", "deliveryPlan", "batches", "objects", "regions", "states", "steps", "transitions", "paths", "versionVisual"]},
     "properties": {
       "batches": {"items": {"required": ["contentPlan", "contentIds", "dependsOn"], "properties": {
         "dependsOn": {"minItems": 1}, "levelContent": {"properties": {"kind": {"enum": ["scene", "content"]}}}
       }}}
     },
     "if": {"properties": {"batches": {"items": {"required": ["levelContent"], "properties": {"levelContent": {"properties": {"kind": {"const": "content"}}}}}}}},
-    "then": {"propertyNames": {"enum": ["schemaVersion", "extendsContentScopeRef", "batches"]}}
+    "then": {"propertyNames": {"enum": ["schemaVersion", "extendsContentScopeRef", "deliveryPlan", "batches"]}}
   },
   "else": {
     "if": {"required": ["extendsLevelScopeRef"]},
@@ -23,18 +23,30 @@
         "batches": {"items": {"required": ["levelContent"], "properties": {"levelContent": {"properties": {"kind": {"enum": ["scene", "content"]}}}}}}
       },
       "if": {"properties": {"batches": {"contains": {"properties": {"levelContent": {"properties": {"kind": {"const": "scene"}}}}}}}},
-      "then": {"propertyNames": {"enum": ["schemaVersion", "extendsLevelScopeRef", "batches", "objects", "regions", "states", "steps", "transitions", "paths", "versionVisual"]}},
-      "else": {"propertyNames": {"enum": ["schemaVersion", "extendsLevelScopeRef", "batches"]}}
+      "then": {"propertyNames": {"enum": ["schemaVersion", "extendsLevelScopeRef", "deliveryPlan", "batches", "objects", "regions", "states", "steps", "transitions", "paths", "versionVisual"]}},
+      "else": {"propertyNames": {"enum": ["schemaVersion", "extendsLevelScopeRef", "deliveryPlan", "batches"]}}
     },
     "else": {
       "required": ["scopeId", "projectId", "stack", "objects", "states", "steps", "transitions"],
+      "not": {"required": ["deliveryPlan"]},
       "properties": {"batches": {"items": {"not": {"required": ["contentPlan"]}}}},
       "if": {"properties": {"batches": {"contains": {"required": ["levelContent"]}}}},
       "then": {"properties": {"batches": {"contains": {"required": ["levelContent"], "properties": {"levelContent": {"properties": {"kind": {"const": "first"}}}}}}}}
     }
   },
+  "dependentSchemas": {
+    "deliveryPlan": {
+      "properties": {"batches": {"contains": {"required": ["levelContent"]}}},
+      "if": {"properties": {"deliveryPlan": {"properties": {"productionType": {"const": "data"}}}}},
+      "then": {"properties": {"batches": {"items": {"required": ["levelContent"], "properties": {"levelContent": {"properties": {"kind": {"const": "content"}}}}}}}},
+      "else": {"properties": {"batches": {"contains": {"anyOf": [
+        {"not": {"required": ["levelContent"]}}, {"properties": {"levelContent": {"properties": {"kind": {"const": "scene"}}}}}
+      ]}}}}
+    }
+  },
   "properties": {
     "schemaVersion": {"const": "1.0"},
+    "deliveryPlan": {"$ref": "#/$defs/deliveryPlan"},
     "extendsContentScopeRef": {
       "description": "已确认游戏项目在首批验收后追加内容，按路径和摘要引用上一版范围，不能改写前批。",
       "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
@@ -63,6 +75,32 @@
     }
   },
   "$defs": {
+    "effort": {"type": "integer", "minimum": 0, "maximum": 3},
+    "deliveryPlan": {
+      "description": "每份关卡增量规划一个交付批次。七项工作量只作为拆批依据，不设置总分门槛。",
+      "type": "object", "additionalProperties": false,
+      "required": ["deliveryId", "productionType", "workload", "risk", "sharedCapabilities", "newCapabilities", "groupingReason", "representativeLevels"],
+      "properties": {
+        "deliveryId": {"type": "string", "pattern": "^[\\p{L}\\p{N}_][\\p{L}\\p{N}_.:-]*$"},
+        "productionType": {"enum": ["data", "light-mechanism", "assembly", "bespoke", "complex"]},
+        "workload": {
+          "type": "object", "additionalProperties": false,
+          "required": ["mechanics", "layout", "assets", "scene", "feedback", "engineering", "verification"],
+          "properties": {
+            "mechanics": {"$ref": "#/$defs/effort"}, "layout": {"$ref": "#/$defs/effort"}, "assets": {"$ref": "#/$defs/effort"},
+            "scene": {"$ref": "#/$defs/effort"}, "feedback": {"$ref": "#/$defs/effort"},
+            "engineering": {"$ref": "#/$defs/effort"}, "verification": {"$ref": "#/$defs/effort"}
+          }
+        },
+        "risk": {"enum": ["low", "medium", "high"]},
+        "sharedCapabilities": {"$ref": "#/$defs/optionalIds"},
+        "newCapabilities": {"$ref": "#/$defs/optionalIds"},
+        "groupingReason": {"$ref": "#/$defs/text"},
+        "representativeLevels": {"$ref": "#/$defs/ids"}
+      },
+      "if": {"properties": {"productionType": {"const": "data"}}},
+      "then": {"properties": {"newCapabilities": {"maxItems": 0}}}
+    },
     "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
     "ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
     "optionalIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},

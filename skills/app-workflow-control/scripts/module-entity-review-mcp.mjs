@@ -619,7 +619,9 @@ async function runTool(name, args, signal) {
 /** 草稿事务与续作登记分开计时，便于区分保存前耗时和决定已写入后的延迟。 */
 async function completeTool(name, args, signal) {
   // 游戏阶段 4 只提交整套决定，早期保存的配色标签草稿不参与本次确认。
-  const output = await (name !== 'submit_stage3_review' && name !== 'submit_stage4_style_review' && name.startsWith('submit_')
+  // 集中提交在控制器里按工作项路径排序获取全部草稿锁，避免从两张不同主卡同时提交时互等。
+  const grouped = name === 'submit_stage5_review' && args.deliveryDecisions !== undefined;
+  const output = await (!grouped && name !== 'submit_stage3_review' && name !== 'submit_stage4_style_review' && name.startsWith('submit_')
     ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal));
   const committed = name.startsWith('submit_') && !output.isError && output.structuredContent?.decisionRef;
   if (committed && output.structuredContent.decisionSource === 'chat' && currentReviewDecisionSource() === 'panel') {

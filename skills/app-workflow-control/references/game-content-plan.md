@@ -52,9 +52,9 @@
 
 ### 验收后决定下一批
 
-先总结玩家反馈、已完成清单、最低目标差额和可复用部分。建议下一批的内容、目标、改动、依赖、解锁方式、资源成本和验收条件。用户可以选择本批制作、暂缓、取消，或在符合交付条件时结束本版。没有新增需求时不要为凑预计规模继续生产。
+每轮 V4 后对照实际工作量、返工与玩家反馈，核对已交付清单、最低目标差额和可复用部分。按[依赖和风险](../../app-domain-toolkit/references/level-assembly.md#delivery-sizing)滚动规划下一批关卡，说明目标、改动、解锁方式、成本和验收条件。用户可以选择本批制作、暂缓、取消，或在符合交付条件时结束本版。没有新增需求时不要为凑预计规模继续生产。
 
-使用单独的增量 JSON，以 `extendsContentScopeRef` 引用上一版范围的真实路径及小写 SHA-256，保留之前的原件和决定。每批只追加新编号。以下示例复用 B01 的 `battle` 场景、`fight` 步骤和 `play` 用例，假设 B01、B02 都已完成。请替换示例摘要并用项目中实际标识。
+一个交付批次保存一份增量 JSON，以 `extendsContentScopeRef` 引用上一版范围的真实路径及小写 SHA-256，保留之前的原件和决定。只追加新编号。涉及关卡时在顶层写[交付计划](level-batches.md#验收后才追加的关卡)，`batches` 列出各生产批次。以下示例复用 B01 的 `battle` 场景、`fight` 步骤和 `play` 用例，假设 B01、B02 都已完成。请替换示例摘要并用项目中实际标识。
 
 ```json
 {
@@ -62,6 +62,19 @@
   "extendsContentScopeRef": {
     "path": "docs/production/first.json",
     "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "deliveryPlan": {
+    "deliveryId": "battle-02-03",
+    "productionType": "data",
+    "workload": {
+      "mechanics": 0, "layout": 1, "assets": 0, "scene": 0,
+      "feedback": 0, "engineering": 0, "verification": 1
+    },
+    "risk": "low",
+    "sharedCapabilities": ["首关敌群配置加载", "战斗和通关进度"],
+    "newCapabilities": [],
+    "groupingReason": "两关只换敌群配置，共同验证连续解锁。先观察第三关的难度转折，再决定是否继续。",
+    "representativeLevels": ["L03"]
   },
   "batches": [{
     "batchId": "B03",
@@ -91,11 +104,15 @@
 - `contentPlan` 逐行登记模块、类别、编号、用例、解锁条件和本次变化。每个模块及类别沿用已确认的扩展方式。各行编号的并集必须与本批 `contentIds` 一致。新增场景或行为时可按需增补对象、状态和步骤，不能改写前批。纯配置扩关只追加批次。
 - `dependsOn` 直接或间接覆盖所有首批内容及本次实际前置。`--production-dependencies` 逐项绑定直接依赖的正式来源。前置改稿、回退或证据失效后须复验。增量不要引用暂缓或取消的草稿。
 - [关卡批次](level-batches.md)也可用 `extendsLevelScopeRef`，两种引用只选一种。绑定游戏项目时同样要填 `contentPlan`。`levelContent.levelIds` 和 `caseId` 对齐「关卡」编号及用例。纯数据扩关的 V1 用 `level-content` 说明增量，复用既有场景，不重复审美术稿。实际配置、验证和 V4 体验保留。
-- 单批单模块直接在 V1 `module-plan` 确认范围和差异。一个增量涉及多个批次或模块时，先用首批次的牵头工作项统一确认共同范围，各模块 V1 只审本模块方案和差异。新增正式画面仍需 V2.1；未变的材料沿用有效确认。
+- 单个生产批次且只涉及一个模块时，直接在 V1 `module-plan` 确认范围和差异。一个增量涉及多个生产批次或模块时，由首个生产批次的牵头工作项统一确认共同范围，各项 V1 只审自身方案和差异。
 
 ### 批次决定与进度
 
+对于有 `deliveryPlan` 的增量，`metadata.contentProgress.deliveries` 按交付批次汇总。用 `batchIds` 定位组内工作项，`accepted` 与 `total` 按关卡编号去重。同一关跨场景时，所有相关批次归档后才计入已验收。用 `pendingBatchIds` 和 `returnedBatchIds` 检查未验收及已进入退修的工作项。多份就绪材料按[集中审阅](stage5-review-cards.md#关卡交付的集中审阅)一次送审，使用 `deliveryManifests` 附上其余工作项的清单。
+
 在[工坊阶段 5 审阅卡](stage5-review-cards.md)送审。统一决定使用 `stage: "V1"`、`kind: "content-plan"`、`reviewId: "content-plan"`、`mode: "select-one"` 和顶层 `productionScopeRef`。三个选项的 `id` 与 `title` 固定为 `approve`「确认本批制作」、`defer`「暂缓本批」、`cancel`「取消本批」。同一份增量只需一次范围决定。单批需要明确暂缓或取消时也可使用此卡。
+
+共同范围确定后，在 V1、适用的 V2.1、V4 分别集中展示同一交付批次中已就绪的工作项，由用户逐项决定。各项独立核对依赖、审阅材料和运行证据，沿用未变的有效确认。退修时按影响处理相关工作项和消费者，保留无关项的结果。整批验收须核齐全部工作项。
 
 `metadata.contentProgress` 依照当前材料和用户决定展示建议中、已确认、制作中、已验收、已暂缓或已取消。`targets` 中的 `count` 是范围内数量，`acceptedCount` 是已验收数量，`remainingMinimum` 是距最低承诺还差的数量。首批尚未验收或本批选择未完成时，`metadata.contentProductionBlocked` 为真，先按提示解决前置条件。
 

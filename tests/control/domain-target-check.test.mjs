@@ -111,6 +111,10 @@ test('未安装当前栈领域脚本时明确阻断而非跳过', (t) => {
   const { repo, work, target } = webFixture(t);
   const runtime = join(repo, 'isolated', 'skills', 'app-workflow-control', 'scripts', 'runtime');
   mkdirSync(runtime, { recursive: true });
+  // 隔离工程只缺目标技术栈的校验器，保留公共文案检查的静态依赖，确保能执行到领域门禁。
+  const shared = join('skills', 'app-domain-toolkit', 'scripts', 'visual');
+  mkdirSync(join(repo, 'isolated', shared), { recursive: true });
+  copyFileSync(resolve(shared, 'control-copy.mjs'), join(repo, 'isolated', shared, 'control-copy.mjs'));
   for (const name of ['domain-target-check.mjs', 'visual-confirmation-domain.mjs', 'io.mjs', 'art-experience.mjs', 'timestamp-contract.mjs', 'runtime-layout-evidence.mjs', 'web-text-stage.mjs', 'asset-text-restoration.mjs', 'visual-acceptance-evidence.mjs', 'visual-text-acceptance.mjs', 'visual-prompt-acceptance.mjs', 'unity-image-acceptance.mjs', 'unity-trial-capture-evidence.mjs', 'multi-visual-contract.mjs']) copyFileSync(resolve('skills/app-workflow-control/scripts/runtime', name), join(runtime, name));
   const moduleUrl = pathToFileURL(join(runtime, 'domain-target-check.mjs')).href;
   const script = `import {validateDomainTarget} from ${JSON.stringify(moduleUrl)}; const [repo,work,target]=JSON.parse(process.argv[1]); try {validateDomainTarget(repo,work,target,'V2'); process.exitCode=1;} catch(e) {process.stdout.write(e.message);}`;

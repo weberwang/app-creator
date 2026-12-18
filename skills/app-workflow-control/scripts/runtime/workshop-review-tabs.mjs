@@ -143,6 +143,8 @@ export async function attachWorkshopReviewTabs(value, context) {
     ? { projectPath: value.projectPath, workItemPath: value.workItemPath, reviewVersion: value.reviewVersion,
       reviewRef: value.reviewRef, technicalRoutesRef: value.technicalRoutesRef, globalDataDraftRef: value.globalDataDraftRef }
     : snapshot;
+  // 同组其他工作项随送审进度增减，当前卡自身的逐项意见不能因此换一份草稿。
+  if (value.delivery) delete identity.delivery;
   const scope = createHash('sha256').update(JSON.stringify([context, identity])).digest('hex');
   const root = storageRoot();
   const path = `bindings/${token}.json`;

@@ -163,7 +163,7 @@ export function assertCombinedEntityReceipt(repo, data, decision) {
 }
 
 /** 索引只用于专用实体工具找回同一决定，不能单独授权，也不改动调用者指定的审计文件。 */
-export async function rememberCombinedReview(binding, data, decision) {
+export function combinedReviewWrite(binding, data, decision) {
   const { repo, workItemPath, workItemId, manifestRef } = binding;
   const previous = new Map(previousEntities(repo, workItemId).map(row => [row.key, row]));
   // 拒绝不授权移除，保留未完成迁移的旧键。重新引入同名实体时禁止复用上次删除的批准。
@@ -172,7 +172,13 @@ export async function rememberCombinedReview(binding, data, decision) {
     const prior = previous.get(key);
     baseline.set(key, prior?.sha256 === sha256 ? prior : { key, sha256, since: decision.submittedAt });
   }
-  await atomicWriteJson(repo, entityIndex(workItemId) + '.module.json', { workItemPath, manifestRef, entities: [...baseline.values()] });
+  return { path: entityIndex(workItemId) + '.module.json', value: { workItemPath, manifestRef, entities: [...baseline.values()] } };
+}
+
+/** 单卡沿用原保存入口，集中审阅把同一份索引写入计划交给批量事务。 */
+export async function rememberCombinedReview(binding, data, decision) {
+  const { path, value } = combinedReviewWrite(binding, data, decision);
+  await atomicWriteJson(binding.repo, path, value);
 }
 
 /** 重开专用工具时沿工作项、清单和当前审阅槽回读，重置、返工或修改原方案后不再沿用。 */

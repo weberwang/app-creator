@@ -122,6 +122,79 @@ flowchart LR
 
 以设置入口为例，若底板与图案只一起使用，可写 `{"reuseIds":[],"runtimeIds":[],"reason":"图案与底板固定组合，按下时整体缩放"}`。如果同一个入口改为图案独立旋转，或其他组件要单独复用图案，就应重新判断并分层。同样的判断适用于其他视觉对象，控件名称不决定拆法。
 
+<a id="background-decomposition"></a>
+
+### 2D 游戏背景拆解
+
+V2.2 在原有 `parts.json` 中执行[背景专项拆解](../../app-asset-workflow/references/background-decomposition.md)，沿用 V2.1 整批确认。先从主稿与差异稿中移出交互物、世界地图、角色、棋盘和 HUD。屏幕空间装饰按实际运动、适配、遮挡和复用需求决定是否拆图。允许共同裁切的静止环境只保留一张[满幅底图](#background-adaptation)。场景各层独立停靠，不能套用控件的 `layering` 父子结构。
+
+**底图**　只有单图时可沿用素材说明。拆出独立装饰时，在原有 `production.background` 中加 `decomposition`，用 `merged` 列出保留的环境、`reason` 说明合并依据、`fill` 说明前景移开后怎么补齐。独立装饰由实际关联自动汇总，不再抄一份清单。
+
+```json
+{
+  "merged": ["天空", "远山", "草地"],
+  "reason": "始终静止，使用同一裁切窗口",
+  "fill": "补齐棋盘和右侧花枝后的山谷与草地，移除棋盘轮廓和投影"
+}
+```
+
+**独立装饰**　每层使用独立的 `role: "asset"` 组件，`production.transparent: true`，在该组件的 `production.backgroundLayer` 写入以下内容。组件与底图均挂在 `viewport` 根，`parentId: null`。装饰按 `fixed` 和原始帧尺寸双轴停靠，`overlaps` 指向底图及实际相交的下层，`zOrder` 高于底图。棋盘、角色和 HUD 仍按各自职责装配，禁止将装饰用作其父级或定位参照。
+
+```json
+{
+  "baseId": "forest",
+  "depth": "near",
+  "triggers": ["anchor", "reuse"],
+  "reason": "花枝须停靠右下，换关可单独替换",
+  "fill": "补齐被道具栏遮挡的叶尖，保留透明轮廓，不带草地"
+}
+```
+
+- `baseId` 关联覆盖本层全部 `stateIds` 的底图。景别从远到近用 `far`、`middle`、`near`、`foreground`，`effect` 依据实际层序。互斥状态各用自己的图层。
+- `triggers` 至少一项。独立停靠用 `anchor`，位移用 `motion`，遮挡用 `occlusion`，复用用 `reuse`，状态切换用 `state`，视差位移用 `parallax`，独立加载用 `loading`，独立延展用 `extension`。这里记录屏幕装饰的代表帧，实际滚动、序列帧、世界视差及加载仍走原生专项验证。
+- V2.3 工坊提示会区分底图保留物、独立层排除项和补全要求。独立层使用透明单帧，允许图集选帧，省略 `fit` 或填 `contain`，禁止拉伸、网格、九宫格。先核对素材再装配。
+- V2.4 输出 `backgroundLayerPreviews`，包括有前景时的纯底图 `base`、独立透明图 `layer`、按状态与实际层序生成的背景组合 `composition`。相同装饰集合共用组合图，主稿只有单底图时省略重复预览。V2.5 随原预览一起冻结。
+
+**V3 实测**　每个组和状态在 `observations[].backgroundLayers` 中按底图的每个冻结画幅提交独立层实测。示例为宽 1080、高 1920 的视口中原尺寸 120×160 的右下装饰。按基准停靠框核对各画幅，不能把底图的缩放带入装饰层。`motion` 或 `parallax` 还要提交同一坐标系的 `motion` 轨迹，例如 `[{"timeMs":0,"x":960,"y":1760},{"timeMs":200,"x":954,"y":1760}]`。机器验证坐标、层序、输入和位移记录，接缝、残影、遮挡和动画效果由用户在 V4 判断。
+
+```json
+{ "id": "branch", "baseId": "forest", "parentId": null, "zOrder": 1, "receivesInput": false,
+  "viewport": { "width": 1080, "height": 1920 },
+  "bounds": { "x": 960, "y": 1760, "width": 120, "height": 160 } }
+```
+
+<a id="background-adaptation"></a>
+
+### 2D 游戏背景适配
+
+按[背景分层与适配](../../app-domain-toolkit/references/reference-asset-full-bleed-background.md#game-background-layers)先决定哪些层需要独立停靠、滚动、遮挡或跨关复用。静态单图即可满足时保留一张。V2.1 在基准主稿确认构图，简报的 `constraints` 说明支持的比例和构图重点。V2.2 只对屏幕空间满幅装饰底图使用下列字段。独立花枝等用普通组件和相对布局，世界、地图、视差与循环层由对应相机和原生场景合同控制。纯色填充和弹窗蒙版沿用各自规则。
+
+**V2.2**　拆解审阅中的 `role: "background"` 对应正式组件 `role: "asset"` 的 `production.background`，保持同一标识。布局框为完整视口，`parentId: null`、`root: "viewport"`、双轴 `center`、`sizePolicy: "fit"`，不接收输入，不作为前景父级或参照。前景按相交关系声明 `overlaps`。同一状态只使用一张不透明底图，互斥变体分别声明。下例为组件的 `production`，基准视口为 1080×1920。
+
+```json
+{
+  "method": "direct-image-generation", "width": 1440, "height": 2520, "transparent": false,
+  "material": "纸雕森林", "lighting": "左上柔光", "state": "晴天",
+  "background": {
+    "protectedRect": { "x": 180, "y": 300, "width": 1080, "height": 1920 },
+    "viewports": [{ "width": 1080, "height": 2520 }, { "width": 1440, "height": 1920 }],
+    "sourceFocus": { "x": 0.5, "y": 0.5 }, "targetPoint": { "x": 0.5, "y": 0.5 }
+  }
+}
+```
+
+`protectedRect` 以正式源帧左上角为原点。焦点与落点均为归一化坐标，默认居中。`viewports` 列出该底图实际支持的最窄、最宽及必要的切换边界，固定画幅只填基准值。控制器自动加入基准画幅、去重，写入布局节点的 `background`，按源帧推导四边 `bleed`，用 `cover-v1` 逐幅检查保护区。若有侵入，优先扩图或调整焦点，必要时独立构图。不能缩小保护区掩盖关键物被裁。适配变化纳入 `assess-change` 的 `adaptation`。
+
+**V2.3–V2.5**　生图仅向保护区外延展环境，补齐被前景遮挡的部分。原图或图集选帧须满足目标尺寸且全帧不透明。素材行省略 `fit` 或写 `cover`，不使用网格或九宫格。基准组合预览按冻结焦点裁切。额外画幅的底图单独输出为 `backgroundPreviews`，供核对延展与裁切，不代替有棋盘、角色和 HUD 的完整场景验收。
+
+**V3–V4**　`runtimeNodes[].bounds` 填基准视口中的可见框。每个实际使用状态在对应的 `observations[].backgrounds` 按布局中每个画幅提交一条实测，含基准画幅。示例为 1080×2520 长屏的一条，`id` 为组件标识，`sourceSize` 为实测帧尺寸，`bounds` 为相对视口左上角的裁切前显示框，可有负偏移。禁止照抄预期值，漏报、重复、串组、启用输入或偏离冻结焦点均阻断。V4 由用户对照实机或运行画面判断图层、遮挡、阅读与裁切效果。
+
+```json
+{ "id": "forest", "viewport": { "width": 1080, "height": 2520 },
+  "sourceSize": { "width": 1440, "height": 2520 }, "receivesInput": false,
+  "bounds": { "x": -180, "y": 0, "width": 1440, "height": 2520 } }
+```
+
 ### V2.3 独立素材
 
 先填[生产分组底稿](../templates/production-groups.json)，按[美术来源](version-visual-gate.md#module-art)交实际导入报告。底稿不填 `visualTarget`。UI、HUD、世界内容与供数分开，记录依赖和状态。按 `tasksRef.tasks` 并行派发美术任务。每个任务携带同一主稿、局部区域、全局规范、尺寸、透明背景要求、材质、光照和状态，禁止只凭文字重新设计。角色和动画沿用同一角色基线。

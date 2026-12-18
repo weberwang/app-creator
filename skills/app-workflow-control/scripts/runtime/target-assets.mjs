@@ -3,8 +3,9 @@ import { ASSET_METHODS } from './target-components.mjs';
 import { WorkflowError } from './io.mjs';
 import { loadProfile, requireOneOf, requireText } from './validation.mjs';
 import { productionIdentity } from './production-scope.mjs';
-import { assetLayer } from './target-preview-assets.mjs';
+import { assetLayer, checkBackgroundOptions, PIXEL_LIMIT } from './target-preview-assets.mjs';
 import { renderTargetPreview } from './target-preview.mjs';
+import { renderBackgroundPreviews } from './target-background-previews.mjs';
 import { assertProducedAfter, readTargetJson, requireEqual, saveTargetJson, saveTargetPng } from './target-records.mjs';
 
 /** 同一母稿可能被数十个组件沿用。核对一次原始清单和分组，缓存只在本次检查内有效。 */
@@ -98,6 +99,7 @@ export function checkTargetAssets(repo, work, data, layout, tasksRef, rows, opti
     }
     if (!options.historical) productionIdentity(repo, row.assetRef, task.name + ' 正式素材');
     requireEqual(row.transparent, task.production.transparent, task.name + ' 透明背景要求');
+    checkBackgroundOptions(row, task.production, task.name);
     checkRecord(repo, work, tasksRef, task, row, options, sources);
   }
 }
@@ -112,8 +114,13 @@ export async function saveTargetAssets(repo, work, directory, data, layout, task
     for (const row of assets) {
       const task = layout.tasks.find(item => item.componentId === row.componentId);
       const component = layout.components.find(item => item.id === row.componentId);
+      // 底图整帧必须不透明，独立装饰须保留透明边缘。代表态和差异态均在登记时验证。
+      if (task.production.background !== undefined || task.production.backgroundLayer !== undefined) {
+        await assetLayer(sharp, read, repo, row, component.bounds, component.name, task.production);
+        continue;
+      }
       const { bytes } = read(repo, row.assetRef, task.name, 64 * 1024 * 1024);
-      const original = await sharp(bytes, { limitInputPixels: 40_000_000, failOn: 'error' }).metadata();
+      const original = await sharp(bytes, { limitInputPixels: PIXEL_LIMIT, failOn: 'error' }).metadata();
       const source = row.frame ?? original;
       if (source.width !== task.production.width || source.height !== task.production.height) {
         throw new WorkflowError(task.name + ' 实际素材或选帧尺寸与制作任务不符');
@@ -137,5 +144,6 @@ export async function assembleTarget(repo, directory, context) {
   return {
     assembledPreviewRef: await saveTargetPng(repo, directory + '/preview/assembled.png', assembled),
     annotationRef: await saveTargetPng(repo, directory + '/preview/layout-annotation.png', annotation),
+    ...await renderBackgroundPreviews(repo, directory, layout, assets),
   };
 }

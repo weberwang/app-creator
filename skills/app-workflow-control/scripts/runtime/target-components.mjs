@@ -67,6 +67,11 @@ function buildTasks(repo, plan, brief, design, components, layers) {
       throw new WorkflowError(item.id + ' 的 elementIds 或 stateIds 未关联 V1 显示要素和状态');
     }
     for (const id of item.elementIds) missing.delete(id);
+    // 可点击对象必须由真实控件或玩法对象承载，不能通过透明装饰层绕过输入约束。
+    if ((item.production?.background || item.production?.backgroundLayer) && brief.controlSpecs?.some(spec =>
+      spec.interactive !== false && item.stateIds.includes(spec.stateId) && item.elementIds.includes(spec.id))) {
+      throw new WorkflowError(item.id + ' 背景不能承载交互控件，请将控件单独装配');
+    }
     const region = componentRegion(repo, brief, design, item);
     sources.push({ componentId: item.id, ...region });
     if (item.role === 'asset' || item.role === 'solid') requireText(item.artTarget, item.id + ' 美术目标');
@@ -158,7 +163,8 @@ function checkAssessedGeometry(revision, before, after) {
     if (['x', 'y'].some(key => before.bounds[key] !== after.bounds[key])) affected.add('position');
     if (['parentId', 'referenceId', 'axisAlignment', 'root', 'zOrder', 'clipPolicy', 'visualOverflow', 'overlaps']
       .some(key => !isDeepStrictEqual(before[key], after[key]))) affected.add('layout');
-    if (['sizePolicy', 'responsiveRule', 'dynamic'].some(key => !isDeepStrictEqual(before[key], after[key]))) affected.add('adaptation');
+    if (['sizePolicy', 'responsiveRule', 'dynamic', 'background', 'backgroundLayer'].some(key =>
+      !isDeepStrictEqual(before[key], after[key]))) affected.add('adaptation');
   }
   for (const aspect of affected) {
     if (!display.adjust.includes(aspect)) throw new WorkflowError('实际布局改动超出事前评估 ' + aspect + '，须重新 assess-change');

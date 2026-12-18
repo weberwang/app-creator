@@ -1,4 +1,5 @@
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { deliveryImageBinding, deliveryPanel, deliveryReceipts, openDeliveryReview, submitDelivery } from './delivery-review.mjs';
 import { currentReviewDecisionSource, guardExistingChatDecision, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -83,7 +84,11 @@ export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
     description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关首项用 level-content 说明差异。V2.1 用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
-    inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: { ...common,
+      deliveryManifests: { type: 'array', minItems: 1, description: '同一增量中其余同阶段关卡工作项的送审清单，不重复主项。',
+        items: { type: 'object', required: ['workItemPath', 'manifestPath'], additionalProperties: false,
+          properties: { workItemPath: common.workItemPath, manifestPath: common.manifestPath } } },
+    }, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
   {
@@ -134,6 +139,9 @@ export const stage5ReviewTools = [
       type: 'object', properties: {
         token: { type: 'string', pattern: TOKEN.source }, decision: { enum: ['APPROVED', 'REJECTED'], type: 'string' },
         feedback: { type: 'string', maxLength: 4000 }, selectedId: { type: 'string' },
+        deliveryDecisions: { type: 'array', items: { type: 'object', required: ['key', 'decision'], additionalProperties: false,
+          properties: { key: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+            decision: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, feedback: { type: 'string', maxLength: 4000 } } } },
         changes: { type: 'array', items: { type: 'object' }, description: 'V2 卡片提交的结构化修改。' },
         exportRef: { type: 'object', properties: { path: { type: 'string' }, sha256: { type: 'string' } },
           required: ['path', 'sha256'], additionalProperties: false, description: 'V2 帧动画卡片返回的导出清单引用。' },
@@ -145,7 +153,7 @@ export const stage5ReviewTools = [
     name: IMAGE, title: '读取审阅图片', description: '按卡片令牌读取审阅项图片、布局关联的已确认设计稿或当前 V4 对照图。',
     inputSchema: {
       type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, itemId: { type: 'string' },
-        source: { enum: ['approved-design', 'comparison'] } },
+        deliveryKey: { type: 'string', pattern: '^[a-f0-9]{64}$' }, source: { enum: ['approved-design', 'comparison'] } },
       required: ['token', 'itemId'], additionalProperties: false,
     },
     annotations: { readOnlyHint: true }, _meta: appOnly,
@@ -390,7 +398,8 @@ function assertSubmissionReady(repo, work, manifest) {
 async function show(repo, args, signal, kind, reopen = false) {
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
-  const open = async () => {
+  /** 仅显式整组登记时收窄到调用方列出的已验证工作项。 */
+  const open = async (requestedPaths) => {
     signal?.throwIfAborted();
     const { binding, content, work } = loadCurrent(root, { ...args, projectPath: root }, kind);
     if (!reopen) assertSubmissionReady(root, work, content.manifest);
@@ -410,12 +419,20 @@ async function show(repo, args, signal, kind, reopen = false) {
     if (!slot) slot = await registerReviewSlot(binding, content);
     const panel = panelState(binding, content, slot);
     if (animation) await verifyApprovedAnimation(binding, slot, panel);
+    // 成员在签发令牌之前确定。历史只归档本项材料，防止把相邻场景的证据记到当前项。
+    const delivery = deliveryPanel({ binding, content, slot, work }, {
+      load: loadCurrent, list: listGenericWorkshopReviewResults, ready: assertSubmissionReady, panel: panelState,
+    }, requestedPaths);
     signal?.throwIfAborted();
     const token = reopen ? saveMemoryReviewToken({ ...binding, generation: slot.generation }) : saveBinding({ ...binding, generation: slot.generation });
     const snapshot = { ...panel, token, ...(animation && { animation }) };
-    return reopen ? snapshot : archiveDelivery(binding, slot, snapshot, true);
+    const result = reopen ? snapshot : await archiveDelivery(binding, slot, snapshot, true);
+    return delivery ? { ...result, delivery } : result;
   };
-  return reopen ? open() : withWorkLock(root, workItemPath, open);
+  if (!reopen && args.deliveryManifests !== undefined) {
+    return openDeliveryReview(root, args, { load: loadCurrent, ready: assertSubmissionReady }, open);
+  }
+  return reopen ? open() : withWorkLock(root, workItemPath, () => open());
 }
 
 /** 按既有审阅槽重建交互卡，仅签发进程内令牌。 */
@@ -452,8 +469,10 @@ export { isCurrentReviewBatch } from './stage5-review-validation.mjs';
 
 /** 响应丢失时凭原令牌只读核对决定，重置或换稿后不能取回旧轮次。 */
 export function readStage5Submission(token) {
-  const { current, content, slot } = boundState(readBinding(token));
-  return panelState(current, content, slot, token);
+  const binding = readBinding(token);
+  const { current, content, slot } = boundState(binding);
+  const deliveryResults = deliveryReceipts(binding, boundState);
+  return { ...panelState(current, content, slot, token), ...(deliveryResults && { deliveryResults }) };
 }
 
 /** 提取冻结记录中的实际引用，跟踪其他工作项的消费者。 */
@@ -654,81 +673,96 @@ export async function resetGenericWorkshopReview(repo, workItemPath, work, row) 
     ...(old.decompositionDecisionRef && { decompositionDecisionRef: old.decompositionDecisionRef }) });
 }
 
-/** 单个决定不可覆盖，重试相同决定只返回既有记录。 */
-async function submit(args, signal) {
-  const binding = readBinding(args.token);
+/** 单卡和集中提交共用同一套验签、退修和实体校验，预检期间不写入任何决定。 */
+async function prepareSubmission(binding, args, signal, state) {
   if (!['APPROVED', 'REJECTED'].includes(args.decision)) throw new WorkflowError('审阅决定无效');
   if (args.feedback !== undefined && (typeof args.feedback !== 'string' || args.feedback.length > 4000)) throw new WorkflowError('修改意见必须为最多 4000 字的文本');
   const feedback = args.feedback?.trim();
-  /** 整卡确认和实体专用表单须共享同一个短锁，以防审批期间出现新反馈。 */
+  signal?.throwIfAborted();
+  const { current, content, slot, work } = state;
+  if (args.decision === 'APPROVED' && consumesReview(content.manifest, slot.invalidInputs ?? [])) {
+    throw new WorkflowError('清单仍引用已重置的上游决定，请先更新依据再送审');
+  }
+  if (args.decision === 'APPROVED') {
+    assertSubmissionReady(binding.repo, work, content.manifest);
+    // 只有草稿展示和退回可暂缺方案，禁止签发不能用于 V2 的无效批准。
+    if (current.kind === 'module-plan' && !(work.visual?.modulePlanRef ?? work.modulePlanRef)) {
+      throw new WorkflowError('确认 V1 前须绑定当前 modulePlanRef');
+    }
+  }
+  if (args.exportRef !== undefined && !content.animation) throw new WorkflowError('导出确认仅适用于 V2 帧动画');
+  if (!content.v3 && args.changes !== undefined) throw new WorkflowError('结构化修改仅适用于 V2 拆解和布局');
+  const changes = content.v3 ? normalizeV3Changes(current.kind, content.v3, args.changes) : [];
+  // 变更是对当前工件的返工指令，确认必须对应用户看到且无需修改的版本。
+  if (args.decision === 'REJECTED' && !feedback && !changes.length) throw new WorkflowError('请填写修改意见或提交实际修改');
+  if (args.decision === 'APPROVED' && (changes.length || feedback)) {
+    throw new WorkflowError('请先提交修改，待新工件生成后确认');
+  }
+  const selectedId = args.selectedId;
+  if (selectedId !== undefined && (typeof selectedId !== 'string' || !content.items.some((item) => item.id === selectedId))) throw new WorkflowError('所选审阅项不存在');
+  if (args.decision === 'APPROVED' && content.manifest.mode === 'select-one' && !selectedId) throw new WorkflowError('请先选择一个审阅项');
+  if (content.manifest.mode === 'all' && selectedId !== undefined) throw new WorkflowError('当前审阅不需要选择单个候选');
+  let exportRef;
+  if (content.animation && args.decision === 'APPROVED') {
+    exportRef = slot.exported?.exportRef;
+    if (!exportRef || args.exportRef?.path !== exportRef.path || args.exportRef?.sha256 !== exportRef.sha256) {
+      throw new WorkflowError('请先导出当前帧动画图集，再确认该导出');
+    }
+    await verifyV4AnimationExport(current.repo, exportRef, exportContext(current, slot));
+  } else if (args.exportRef !== undefined) {
+    throw new WorkflowError('只有确认才可提交图集导出引用');
+  }
+  const existing = currentDecision(current, slot);
+  if (existing) {
+    guardExistingChatDecision();
+    if (existing.decision !== args.decision || (existing.feedback ?? '') !== (feedback ?? '')
+      || (existing.selectedId ?? '') !== (selectedId ?? '')
+      || existing.exportRef?.sha256 !== exportRef?.sha256
+      || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本', 'REVIEW_DECIDED');
+    return { panel: panelState(current, content, slot, args.token) };
+  }
+  // 纯文字返修保留在历史中，不生成可用于阶段放行的决定文件。
+  if (current.kind === 'asset-review' && args.decision === 'REJECTED' && !changes.length && !selectedId && !exportRef) {
+    return { panel: {
+      ...panelState(current, content, slot, args.token), decision: 'REJECTED', feedbackOnly: true, feedback,
+      decisionSource: currentReviewDecisionSource(),
+    } };
+  }
+  const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
+    workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
+    manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
+    submittedAt: new Date().toISOString(),
+    ...(content.manifest.confirmVisualBaseline && args.decision === 'APPROVED' && { confirmVisualBaseline: true }),
+    ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),
+    ...(current.versionAcceptanceRef && { versionAcceptanceRef: current.versionAcceptanceRef }),
+    ...(current.kind === 'model-breakdown' && { workItemPath: current.workItemPath }),
+    ...(current.decompositionDecisionRef && { decompositionDecisionRef: current.decompositionDecisionRef }),
+    ...(changes.length ? { changes } : {}),
+    ...(exportRef && { exportRef }),
+    ...(feedback ? { feedback } : {}), ...(selectedId ? { selectedId } : {}) };
+  const path = `${current.evidenceRoot}/stage5-card-reviews/${slot.slotKey}-${randomUUID()}.json`;
+  if (current.kind === 'module-plan' && record.decision === 'APPROVED') {
+    record.entityReview = combinedEntityReceipt(current.repo, content.entityData, record);
+  }
+  markReviewPhase('validateMs');
+  return { path, record };
+}
+
+/** 只接纳展示过的成员。聊天确认始终仅作用于用户在表单内看到的单项。 */
+async function submit(args, signal) {
+  const binding = readBinding(args.token);
+  if (args.deliveryDecisions !== undefined || (binding.delivery && currentReviewDecisionSource() !== 'chat')) {
+    if (currentReviewDecisionSource() === 'chat') throw new WorkflowError('集中审阅须在交付卡逐项确认');
+    return submitDelivery(binding, args, signal, {
+      read: boundState, prepare: prepareSubmission, panel: panelState, archive: archiveDelivery,
+    });
+  }
+  /** 单个决定不可覆盖，重试相同决定只返回既有记录。 */
   async function commit() {
-    signal?.throwIfAborted();
-    const { current, content, slot, work } = boundState(binding);
-    if (args.decision === 'APPROVED' && consumesReview(content.manifest, slot.invalidInputs ?? [])) {
-      throw new WorkflowError('清单仍引用已重置的上游决定，请先更新依据再送审');
-    }
-    if (args.decision === 'APPROVED') {
-      assertSubmissionReady(binding.repo, work, content.manifest);
-      // 只有草稿展示和退回可暂缺方案，禁止签发不能用于 V2 的无效批准。
-      if (current.kind === 'module-plan' && !(work.visual?.modulePlanRef ?? work.modulePlanRef)) {
-        throw new WorkflowError('确认 V1 前须绑定当前 modulePlanRef');
-      }
-    }
-    if (args.exportRef !== undefined && !content.animation) throw new WorkflowError('导出确认仅适用于 V2 帧动画');
-    if (!content.v3 && args.changes !== undefined) throw new WorkflowError('结构化修改仅适用于 V2 拆解和布局');
-    const changes = content.v3 ? normalizeV3Changes(current.kind, content.v3, args.changes) : [];
-    // 变更是对当前工件的返工指令，确认必须对应用户看到且无需修改的版本。
-    if (args.decision === 'REJECTED' && !feedback && !changes.length) throw new WorkflowError('请填写修改意见或提交实际修改');
-    if (args.decision === 'APPROVED' && (changes.length || feedback)) {
-      throw new WorkflowError('请先提交修改，待新工件生成后确认');
-    }
-    const selectedId = args.selectedId;
-    if (selectedId !== undefined && (typeof selectedId !== 'string' || !content.items.some((item) => item.id === selectedId))) throw new WorkflowError('所选审阅项不存在');
-    if (args.decision === 'APPROVED' && content.manifest.mode === 'select-one' && !selectedId) throw new WorkflowError('请先选择一个审阅项');
-    if (content.manifest.mode === 'all' && selectedId !== undefined) throw new WorkflowError('当前审阅不需要选择单个候选');
-    let exportRef;
-    if (content.animation && args.decision === 'APPROVED') {
-      exportRef = slot.exported?.exportRef;
-      if (!exportRef || args.exportRef?.path !== exportRef.path || args.exportRef?.sha256 !== exportRef.sha256) {
-        throw new WorkflowError('请先导出当前帧动画图集，再确认该导出');
-      }
-      await verifyV4AnimationExport(current.repo, exportRef, exportContext(current, slot));
-    } else if (args.exportRef !== undefined) {
-      throw new WorkflowError('只有确认才可提交图集导出引用');
-    }
-    const existing = currentDecision(current, slot);
-    if (existing) {
-      guardExistingChatDecision();
-      if (existing.decision !== args.decision || (existing.feedback ?? '') !== (feedback ?? '')
-        || (existing.selectedId ?? '') !== (selectedId ?? '')
-        || existing.exportRef?.sha256 !== exportRef?.sha256
-        || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本', 'REVIEW_DECIDED');
-      return archiveDelivery(current, slot, panelState(current, content, slot, args.token));
-    }
-    // 纯文字返修保留在历史中，不生成可用于阶段放行的决定文件。
-    if (current.kind === 'asset-review' && args.decision === 'REJECTED' && !changes.length && !selectedId && !exportRef) {
-      return archiveDelivery(current, slot, {
-        ...panelState(current, content, slot, args.token), decision: 'REJECTED', feedbackOnly: true, feedback,
-        decisionSource: currentReviewDecisionSource(),
-      });
-    }
-    const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
-      workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
-      manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
-      submittedAt: new Date().toISOString(),
-      ...(content.manifest.confirmVisualBaseline && args.decision === 'APPROVED' && { confirmVisualBaseline: true }),
-      ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),
-      ...(current.versionAcceptanceRef && { versionAcceptanceRef: current.versionAcceptanceRef }),
-      ...(current.kind === 'model-breakdown' && { workItemPath: current.workItemPath }),
-      ...(current.decompositionDecisionRef && { decompositionDecisionRef: current.decompositionDecisionRef }),
-      ...(changes.length ? { changes } : {}),
-      ...(exportRef && { exportRef }),
-      ...(feedback ? { feedback } : {}), ...(selectedId ? { selectedId } : {}) };
-    const path = `${current.evidenceRoot}/stage5-card-reviews/${slot.slotKey}-${randomUUID()}.json`;
-    if (current.kind === 'module-plan' && record.decision === 'APPROVED') {
-      record.entityReview = combinedEntityReceipt(current.repo, content.entityData, record);
-    }
-    markReviewPhase('validateMs');
+    const state = boundState(binding);
+    const { current, content, slot, work } = state;
+    const { path, record, panel } = await prepareSubmission(binding, args, signal, state);
+    if (panel) return archiveDelivery(current, slot, panel);
     await atomicWriteJson(current.repo, path, record);
     signal?.throwIfAborted();
     // 证据落盘期间源文件可能被其他工具更新，重新核对后才绑定用户决定。
@@ -752,7 +786,7 @@ async function submit(args, signal) {
 
 /** 图片读取只接受当前清单、已确认拆解或运行冻结记录绑定的图像引用。 */
 function readImage(args) {
-  const binding = readBinding(args.token);
+  const binding = deliveryImageBinding(readBinding(args.token), args.deliveryKey);
   const { current, content } = boundState(binding, false);
   if (current.kind === 'decomposition' && args.itemId !== 'approved-v2-source') {
     throw new WorkflowError('V2 拆解卡只提供当前拆解底图');
@@ -761,7 +795,7 @@ function readImage(args) {
   const design = content.designSource;
   let image;
   if (args.source === 'comparison') {
-    if (Object.keys(args).some(key => !['token', 'itemId', 'source'].includes(key))) {
+    if (Object.keys(args).some(key => !['token', 'itemId', 'source', 'deliveryKey'].includes(key))) {
       throw new WorkflowError('验收对照图仅允许指定当前卡片的视图标识');
     }
     const view = content.comparison?.views.find(({ id }) => id === args.itemId);

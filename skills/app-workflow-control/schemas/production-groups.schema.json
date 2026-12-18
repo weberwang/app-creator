@@ -139,6 +139,21 @@
         "manifestRef": {"$ref": "#/$defs/ref"},
         "assembledPreviewRef": {"$ref": "#/$defs/ref"},
         "annotationRef": {"$ref": "#/$defs/ref"},
+        "backgroundPreviews": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "additionalProperties": false, "required": ["componentId", "viewport", "imageRef"],
+          "properties": {
+            "componentId": {"$ref": "#/$defs/text"}, "viewport": {"$ref": "#/$defs/size", "maxProperties": 2},
+            "imageRef": {"$ref": "#/$defs/ref"}
+          }
+        }},
+        "backgroundLayerPreviews": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "componentId", "stateIds", "imageRef"],
+          "properties": {
+            "kind": {"enum": ["base", "layer", "composition"]}, "componentId": {"$ref": "#/$defs/text"},
+            "stateIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+            "imageRef": {"$ref": "#/$defs/ref"}
+          }
+        }},
         "previewStepRef": {"$ref": "#/$defs/ref"},
         "reason": {"$ref": "#/$defs/text"}, "basisRef": {"$ref": "#/$defs/ref"}
       },

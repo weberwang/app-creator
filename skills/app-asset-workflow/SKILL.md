@@ -11,8 +11,8 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 
 ## 生产闭环
 
-1. [确认表达方式、复用条件与交付对象](references/task-details.md#表达与设计确认)。
-2. V2.1 由用户整卡确认二维主稿及必要差异稿。核对全部状态，仅为局部复用或运行时调整[拆层](../app-workflow-control/references/visual-target.md#asset-layering)。阶段 5 仅纯色基础填充可程序绘制。游戏 App 禁用 SaaS 风。
+1. [确认表达、复用与交付](references/task-details.md#表达与设计确认)。
+2. V2.1 用户整卡确认主稿和必要差异稿。V2.2 按局部复用或运行变化[拆层](../app-workflow-control/references/visual-target.md#asset-layering)，游戏查[背景拆解](references/background-decomposition.md)。阶段 5 程序只绘纯色底，游戏禁 SaaS 风。
 
 3. **明确资产角色**：游戏图片视觉目标按[多张场景设计稿](references/multi-image-scene-design.md)按组提取结构和布局；3D 世界模型按已确认场景与[生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)记录制作和替换规格，游戏 UI 保持原有设计、拆解与布局规则。非游戏 App 从 V2 已选 Figma 节点提取原生结构、素材、消费者和状态规格，信息明确时不再机械绘图或重复确认。交互元素不能烘成背景。
    涉及关卡和批量内容时查[内容范围与装配](references/task-details.md#内容范围与装配)。

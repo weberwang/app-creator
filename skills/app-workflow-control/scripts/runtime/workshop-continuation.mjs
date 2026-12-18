@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
-import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_STACKS } from './constants.mjs';
+import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_STACKS } from './constants.mjs';
 import { persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
@@ -121,6 +121,7 @@ function sourceSummary(current, entry) {
   if (!entry.source) return '';
   try {
     const { record } = verifySource(current, entry.source);
+    if (record.deliveryMembers?.length) return '集中审阅已提交，请按 deliveryMembers 逐项核对当前决定和退修意见。';
     const title = current.work.objective || '当前卡片';
     const feedback = record.feedback || (record.decision === 'REJECTED' ? record.userText : '');
     if (record.decision === 'ROUTES_SELECTED') return `《${title}》的技术路线已确认。请自动同步受影响章节，仅有新问题时再询问。`;
@@ -184,7 +185,7 @@ function continuationAction(entry, work, record) {
       return entry.intent === 'revise'
         ? '核对 source 的退回意见，先评估显示、布局和关联组影响。修订主稿或差异稿后重新交稿，使用新的 reviewManifestRef.path 整卡送审并等待人工确认。'
         : '核对 source 引用的 V2.1 整批人工确认，按当前进度继续 V2.2 布局拆解、素材生产、组合预览、冻结和 V3 验证，进入 V4 后集中送审。'
-          + ASSET_LAYERING_RULE;
+          + ASSET_LAYERING_RULE + (GAME_STACKS.includes(work.stack) ? GAME_BACKGROUND_RULE : '');
     }
     if (kind === 'module-plan' && entry.intent === 'advance' && needsVisualTarget(work)) {
       return '核对 source 的 V1 方案确认。按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';

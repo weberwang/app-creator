@@ -60,7 +60,7 @@ async function renderLayer(sharp, read, options, { component, node }) {
       || assetKey(art.assetRef) !== assetKey(rows[0].assetRef)) {
       throw new WorkflowError(label + ' 素材记录缺失、重复或与生产组不一致');
     }
-    input = await assetLayer(sharp, read, repo, rows[0], box, label);
+    input = await assetLayer(sharp, read, repo, rows[0], box, label, component.production);
   }
   return { input, top: box.y, left: box.x };
 }
@@ -156,25 +156,13 @@ function activeNodes({ viewport, safeArea, stateId, components, nodes }) {
   return active;
 }
 
-/** 从同一批已验摘要的正式资源生成预览与标注；仅返回 PNG 字节，由控制器统一写入并冻结。 */
-export async function renderTargetPreview(options) {
-  const active = activeNodes(options);
-  const layers = active.filter(entry => entry.component.role !== 'container').sort((a, b) => a.node.zOrder - b.node.zOrder);
-  if (!layers.length) throw new WorkflowError('V2.4 代表状态缺少可绘制组件');
-  const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
-  const read = createReviewReader();
-  const { viewport, safeArea } = options;
-  // 不为每种状态重复拼图，仍需用实际字体核对仅在差异状态出现的文案是否放得下。
-  for (const component of options.components) {
-    if (component.role === 'text' && !component.stateIds.includes(options.stateId)) {
-      await textLayer(sharp, component.text, component.bounds, 'V2.4 差异状态文字 ' + component.id);
-    }
-  }
-  const panel = annotationSize(viewport, active.length);
+/** 完整预览和纯背景组合使用同一层序与分批策略，按需读取当前批次的图层。 */
+export async function compositeLayers(sharp, viewport, layers, loadLayer) {
+  layers.sort((a, b) => a.node.zOrder - b.node.zOrder);
   let assembled, batch = [], pixels = 0;
   for (const [i, entry] of layers.entries()) {
     try {
-      batch.push(await renderLayer(sharp, read, options, entry));
+      batch.push(await loadLayer(entry));
       pixels += entry.node.bounds.width * entry.node.bounds.height;
       // 多个全屏图层分批落到同一张画布，限制排队中的解码内存，同时保留全局层序。
       if (pixels >= PIXEL_LIMIT || batch.length >= 128 || i === layers.length - 1) {
@@ -188,6 +176,25 @@ export async function renderTargetPreview(options) {
       throw new WorkflowError('V2.4 组件 ' + entry.node.id + ' 解码或合成失败 ' + error.message);
     }
   }
+  return assembled;
+}
+
+/** 从同一批已验摘要的正式资源生成预览与标注；仅返回 PNG 字节，由控制器统一写入并冻结。 */
+export async function renderTargetPreview(options) {
+  const active = activeNodes(options);
+  const layers = active.filter(entry => entry.component.role !== 'container');
+  if (!layers.length) throw new WorkflowError('V2.4 代表状态缺少可绘制组件');
+  const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
+  const read = createReviewReader();
+  const { viewport, safeArea } = options;
+  // 不为每种状态重复拼图，仍需用实际字体核对仅在差异状态出现的文案是否放得下。
+  for (const component of options.components) {
+    if (component.role === 'text' && !component.stateIds.includes(options.stateId)) {
+      await textLayer(sharp, component.text, component.bounds, 'V2.4 差异状态文字 ' + component.id);
+    }
+  }
+  const panel = annotationSize(viewport, active.length);
+  const assembled = await compositeLayers(sharp, viewport, layers, entry => renderLayer(sharp, read, options, entry));
   // 与控制器的 PNG 回读上限一致，禁止保存之后才发现无法在 V4 加载。
   const annotation = await annotate(sharp, assembled, active, viewport, safeArea, panel);
   if (Math.max(assembled.length, annotation.length) > 16 * 1024 * 1024) {

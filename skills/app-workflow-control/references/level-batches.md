@@ -12,14 +12,14 @@
 
 ## 冻结批次
 
-在[生产总范围](../schemas/production-scope.schema.json)的 `batches[]` 登记 `levelContent`，使用既有 `--production-scope`、`--production-batch` 和有前置时的 `--production-dependencies`。每项依赖给出 `{batchId, workItemRef:{path}}`，冻结时核对真实来源、完成阶段和历史材料。按[分批生产](../../app-domain-toolkit/references/level-assembly.md#level-batches)安排制作顺序。
+扩关时按[实际工作量与风险](../../app-domain-toolkit/references/level-assembly.md#delivery-sizing)确定**交付批次**，一份增量内的 `batches[]` 是共同交付的**生产批次**。每个生产批次在[生产总范围](../schemas/production-scope.schema.json)登记 `levelContent`，绑定一个工作项。使用 `--production-scope`、`--production-batch` 和有前置时的 `--production-dependencies`。每项依赖给出 `{batchId, workItemRef:{path}}`，冻结时核对真实来源、完成阶段和历史材料。
 
 下列模板示范独立任务的关卡字段。绑定游戏 `PROJECT` 时把首关和后续关卡分开存档，首个范围仅含首批。按[批次交付](game-content-plan.md#阶段-5-按批交付)补齐各批 `contentIds`、追加批次的 `contentPlan` 和各用例的内容编号，`levelContent.levelIds` 和 `caseId` 对齐本批「关卡」行。同一关跨多个场景时各批沿用同一关卡编号，GDD 只计一关。
 
 | kind | 工作项 | 范围与依赖 |
 | --- | --- | --- |
 | `first` | 一个正式 `SCENE` | 首关在该宿主中的部分。每项的 `levelIds` 只能有一个编号，所有 `first` 使用同一编号 |
-| `scene` | 一个正式 `SCENE` | 首关验收后新建独立场景，或在原宿主增加机制、资源、空间结构或生产能力。只复用仍有效的部分 |
+| `scene` | 一个正式 `SCENE` | 在原宿主增加机制、资源、空间结构或生产能力，可在 `levelIds` 列出共用这些变化的多关。独立场景分别建项，可在同一份增量共同交付 |
 | `content` | 非视觉 `MODULE` | 仅更新既有规则内的布局数据、配置或生成参数。对每个宿主直接依赖一个同模式且已完成 V4 的 `first` 或 `scene`，不重做场景和 HUD |
 
 后续 `scene` 和 `content` 的 `dependsOn` 合并全部上游后须覆盖每个首关场景。可先用 `init` 登记后续工作项，依赖未就绪时 `metadata.levelProductionBlocked` 为真，只提示等待。工坊正式送审前复核来源。进入 V2 时冻结依赖的实际摘要，出稿、交接和执行时继续检查。整版视觉的并行规划、手填 `COMPLETE` 或仅进入 V4 都不能代替有效的用户决定和运行材料。若原决定失效，先修复或重新验收来源并按变化范围重新绑定。
@@ -34,7 +34,11 @@
 
 绑定游戏 `PROJECT` 时，首批全部完成 V4 验收归档后再按反馈确定新增关卡。沿用已确认的扩展方式时，在 V1 审阅实际增量。改变原产品承诺、模块职责或扩展方式才回到对应上游更新并重绑。
 
-已登记批次直接使用原范围。首关验收后才确定要增加的纯数据关卡，按[扩关示例](../templates/level-extension.json)保存一个新文件，只填 `schemaVersion`、`extendsLevelScopeRef` 和新增 `batches`。引用上一版生产范围的路径和实际 SHA-256，可以继续引用上一份扩关文件。新工作项的 `--production-scope` 指向本轮文件。原场景、批次、计划和批准文件保持原样。
+已登记批次直接使用原范围。新增关卡按[纯数据增量](../templates/level-extension.json)另存文件，用 `extendsLevelScopeRef` 引用上一版范围或扩关文件的路径和实际 SHA-256。在顶层与 `batches` 并列填写 `deliveryPlan`。[交付计划示例](../templates/level-delivery-plan.json)仅为该字段的对象值，需放入增量后再用 `--production-scope` 引用整份文件。原场景、批次、计划和批准文件保持原样。
+
+- `deliveryId` 标识这次共同交付，`productionType` 取 `data`、`light-mechanism`、`assembly`、`bespoke` 或 `complex`，说明主要工作。各生产批次仍用自身的 `batchId`、`kind` 和 `mode`。
+- `workload` 按机制 `mechanics`、布局 `layout`、资产 `assets`、场景 `scene`、反馈 `feedback`、工程 `engineering`、验证 `verification` 分别填 0–3 的整数。`risk` 取低 `low`、中 `medium` 或高 `high`，分值和关数不决定放行。
+- `sharedCapabilities` 和 `newCapabilities` 用字符串数组分别列出复用与新增能力。`data` 只含 `content` 关卡批次，`newCapabilities` 必须为 `[]`。`groupingReason` 写明哪些成本共用、为何合并或拆开、何时需要反馈。`representativeLevels` 从本次新增关号中选取至少一个试玩样本，不改变各工作项的验证范围。
 
 例如港口和礁石区的前三关已完成，再增加 L04、L05 时，复用两个已验收宿主和往返路径，新增同模式数据批次。按章节或批次保存独立数据文件，由同一正式入口加载，有利于复用原交付。若改写共享文件，复验所有受影响的消费者。控制器沿原路径和摘要合并范围，拒绝跨分支同名来源、重复编号、改写历史和借用未来批次。
 
@@ -66,6 +70,6 @@ V1 使用同一张 `module-plan` 卡，整卡 `mode: "all"`，清单填写 `prod
 
 ## V4 集中审阅与阶段 7 收口
 
-首关 V4 提供从正式入口到结算的完整试玩路径，跨场景时说明进度与返回条件。后续 V4 展示本批代表关、边界组合、全量检查、未验证项和试玩入口，集中收集反馈。修改前[评估](change-impact.md)共用数据、编辑器、场景、HUD 和反馈事件的影响。只修改直接和同步调整的组，并复验已制作的相邻关和依赖路径。实际画面与试玩感受由用户确认。控制器核对引用、编号、版本与覆盖完整性，不能代替关卡可解性、节奏及体验判断。
+首关 V4 提供从正式入口到结算的完整试玩路径，跨场景时说明进度与返回条件。后续 V4 展示本批代表关、边界组合、逐关检查、未验证项和试玩入口。按[批次决定](game-content-plan.md#批次决定与进度)集中审阅，各工作项保留独立结论。退修前[评估](change-impact.md)共用数据、编辑器、场景、HUD 和反馈事件的影响。只修改直接和同步调整的组，并复验已制作的相邻关和依赖路径。实际画面与试玩感受由用户确认。控制器核对引用、编号、版本与覆盖完整性，不能代替关卡可解性、节奏及体验判断。
 
 阶段 7 先对照 GDD 核齐本版计划，首关验收只覆盖首关。通过 `objects`、生产依赖和 `productionSources` 核齐所有批次。每个用例由最终组合重新产生 `production.evidenceRef`，按场景分别覆盖各批编号的并集。示例的最终用例在港口与礁石区都要覆盖 L01–L03，保留返航路径，复验跨批解锁、重试、进度和续玩。历史批次文件可随迭代变化，不能用旧运行结果代替当前验证。

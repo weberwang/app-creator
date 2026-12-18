@@ -3,6 +3,7 @@ import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, readReferenced, readReviewSlotFiles, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { assertDeliveryMinimum } from './game-content-plan.mjs';
+import { deliveryProgress } from './delivery-plan.mjs';
 
 /** 同一层的范围决定只作用于本次追加的批次，不能覆盖上一层已验收的内容。 */
 export const CONTENT_REVIEW = 'content-plan';
@@ -87,6 +88,11 @@ function contentSources(repo, work, options = {}) {
     if (!sameContentRef(repo, source.gameProjectRef, work.gameProjectRef) || !source.productionScopeRef ||
         source.visual?.designIntent === 'proposal' || !source.productionBatchId) return [];
     if (options.choicesOnly && !sameContentRef(repo, source.productionScopeRef, work.productionScopeRef)) return [];
+    // 退修可能已清空原审批引用，保留同一冻结范围的提示，不把该工作项作为批准或验收来源。
+    if (source.globalState === 'RETURN' && options.returned &&
+        sameContentRef(repo, source.productionScopeRef, options.origins?.get(source.productionBatchId))) {
+      options.returned.add(source.productionBatchId);
+    }
     const reviews = activeReviews(repo, path, source, options);
     const plans = reviews.filter(row => row.manifest.kind === 'module-plan');
     const shared = reviews.find(row => row.manifest.kind === CONTENT_REVIEW);
@@ -122,7 +128,8 @@ function scopeChoice(repo, ref, sources) {
 export function expansionGroup(repo, result, ref) {
   const batches = [...(result.contentOrigins ?? [])].filter(([, current]) => sameContentRef(repo, current, ref)).map(([id]) => id);
   const owners = new Set(batches.flatMap(id => [...result.contentPlan.get(id).items.values()].map(entry => entry.module)));
-  return { batches, shared: batches.length > 1 || owners.size > 1 };
+  const deliveryPlan = result.deliveryPlans?.get(batches[0]);
+  return { batches, shared: batches.length > 1 || owners.size > 1, ...(deliveryPlan && { deliveryPlan }) };
 }
 
 /** 发起 V1 或正式制作前核对范围取舍。暂缓和取消属于有效人工决定，但不授权生产。 */
@@ -145,7 +152,8 @@ function fullyCovered(batch, sources) {
 
 /** 从本轮决定及真实工作项推导状态，任何后续范围都不能悄悄丢弃已确认的平行批次。 */
 export function gameContentProgress(repo, work, result, { closing = false, includeCurrent = false, replacingClose } = {}) {
-  const sources = contentSources(repo, work, { replacingClose });
+  const returned = new Set();
+  const sources = contentSources(repo, work, { replacingClose, returned, origins: result.contentOrigins });
   const statuses = [];
   const accepted = new Map();
   const incomplete = new Set();
@@ -195,5 +203,5 @@ export function gameContentProgress(repo, work, result, { closing = false, inclu
     const acceptedCount = counts.get(row.category) ?? 0;
     return { ...row, acceptedCount, remainingMinimum: Math.max(0, row.minimum - acceptedCount) };
   });
-  return { batches: statuses, targets, frozen };
+  return { batches: statuses, targets, frozen, deliveries: deliveryProgress(result, statuses, incomplete, returned) };
 }

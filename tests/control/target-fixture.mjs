@@ -90,7 +90,13 @@ export async function freezeTarget(binding, groups) {
   const spec = await targetBrief(binding, reuse ? { mode: 'reuse', scope: 'local', reason: '局部修改，整体布局不变' } : {});
   const master = await targetStep(binding, 'master', reuse ? undefined : spec);
   if (!reuse) await reviewTarget(binding, master);
-  await targetStep(binding, 'layout', reuse ? undefined : fixtureLayout(plan, data));
+  const layout = reuse ? undefined : fixtureLayout(plan, data);
+  if (layout && work.visual.layerType === 'modal') {
+    // 通用弹窗夹具的唯一纯色底层承担全屏拦截，沿视口拉伸，保留真实的蒙版冻结校验。
+    layout.components[0].dialogBackdrop = 'modal';
+    Object.assign(layout.decisions[0], { root: 'viewport', sizePolicy: 'stretch', responsiveRule: '四边贴齐视口' });
+  }
+  await targetStep(binding, 'layout', layout);
   await targetStep(binding, 'assets', reuse ? undefined : { assets: [] }, groups);
   await targetStep(binding, 'preview');
   return (await targetStep(binding, 'freeze')).productionGroupsRef.path;

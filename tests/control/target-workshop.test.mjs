@@ -16,6 +16,7 @@ import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, 
 import { approvePlan } from './module-phase-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
 import { fixtureRestoration, reviewTarget } from './target-fixture.mjs';
 import { prepareGenerationPrompt } from '../../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { controlCopy } from '../../skills/app-domain-toolkit/scripts/visual/control-copy.mjs';
@@ -73,6 +74,94 @@ async function workshopGroups(repo, work, stateIds, art) {
     states: stateIds.map(stateId => ({ stateId, groupIds: ['main'] })),
   });
 }
+
+test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状态的实测', async t => {
+  const { repo, workPath, work, call, run } = await workshopFixture(t, {}, undefined, { stack: 'cocos', type: 'SCENE' });
+  const { briefRef } = await seedBrief(run, 'scene');
+  const brief = await readWork(repo, briefRef.path);
+  const imageRef = await frozenReview(repo, await put(repo, 'art/master.png', syntheticDesignPng('full', 320, 480)));
+  const master = await run('master', { kind: 'visual-master', briefRef, requestId: brief.requestId, method: brief.method,
+    stateId: 'ready', objectId: work.visual.objectId, workItemId: work.workItemId, imageRef, prompt: '山谷场景' });
+  await reviewTarget({ repo, workItem: workPath }, master);
+  assert.match(inspect({ repo, workItem: workPath }).next.join(' '), /background-decomposition.*background-adaptation.*production\.backgroundLayer/);
+  const stateIds = ['ready', 'loading'];
+  const production = { method: 'direct-image-generation', width: 400, height: 600, transparent: false,
+    material: '纸雕', lighting: '柔光', state: '晴天', background: {
+      protectedRect: { x: 40, y: 60, width: 320, height: 480 }, viewports: [{ width: 320, height: 600 }],
+      decomposition: { merged: ['山峰', '天际线'], reason: '静止同向裁切', fill: '补齐枝叶后的山谷' },
+    } };
+  const branch = { method: production.method, width: 16, height: 16, transparent: true, material: '纸雕', lighting: '柔光',
+    state: '晴天', backgroundLayer: { baseId: 'forest', depth: 'near', triggers: ['anchor'], reason: '靠右下', fill: '补足叶片轮廓' } };
+  const layout = await run('layout', {
+    components: [{ id: 'forest', name: '背景', groupId: 'main', role: 'asset', artTarget: '远山',
+      elementIds: ['open'], bounds: { x: 0, y: 0, ...brief.viewport }, stateIds, production },
+    { id: 'branch', name: '花枝', groupId: 'main', role: 'asset', artTarget: '右侧花枝',
+      elementIds: ['open'], bounds: { x: 304, y: 464, width: 16, height: 16 }, stateIds, production: branch }],
+    decisions: [{ id: 'forest', parentId: null, root: 'viewport', axisAlignment: { horizontal: 'center', vertical: 'center' },
+      zOrder: 0, clipPolicy: 'none', sizePolicy: 'fit', responsiveRule: '保护远山' },
+    { id: 'branch', parentId: null, root: 'viewport', axisAlignment: { horizontal: 'right', vertical: 'bottom' },
+      overlaps: ['forest'], zOrder: 1, clipPolicy: 'none', sizePolicy: 'fixed', responsiveRule: '右下贴边' }],
+  });
+  const assets = [], art = [];
+  for (const task of (await readWork(repo, layout.tasksRef.path)).tasks) {
+    const { componentId, artTarget } = task;
+    const { imageGeneration } = await call('read_workshop_images');
+    const targetId = imageGeneration.targets.find(row => row.label === task.name).id;
+    const { requestId } = await call('request_workshop_image', { revision: imageGeneration.revision, targetId });
+    const { target, promptInstructions } = await call('read_workshop_image_request', { requestId });
+    if (componentId === 'forest') assert.match(promptInstructions, /40、40、60、60.*出血.*补齐枝叶后的山谷.*右侧花枝不得重复画入/);
+    else assert.match(promptInstructions, /独立近景.*透明边缘.*补足叶片轮廓/);
+    // 用一个不透明像素和透明外沿验证独立图层的真实 Alpha 约束。
+    const bytes = componentId === 'forest' ? syntheticDesignPng('forest', 400, 600)
+      : encodePngRgba(16, 16, Buffer.alloc(16 * 16 * 4).fill(255, 64, 68));
+    const path = await put(repo, 'art/' + requestId + '.png', bytes);
+    await call('record_workshop_image', { requestId, path, status: 'completed' });
+    const assetRef = await frozenReview(repo, path);
+    const recordRef = await frozenReview(repo, await putJson(repo, 'art/' + componentId + '.json', {
+      kind: 'asset-production', workItemId: work.workItemId, componentId, tasksRef: layout.tasksRef,
+      method: production.method, masterRef: master.masterRef, region: target.region, assetRef, prompt: promptInstructions,
+    }));
+    assets.push({ componentId, assetRef, recordRef, transparent: task.production.transparent });
+    art.push({ target: artTarget, kind: 'asset', assetRef });
+  }
+  const groups = await workshopGroups(repo, work, stateIds, art);
+  const data = await readWork(repo, groups);
+  data.gameStyle = '剪纸冒险';
+  data.groups[0].feedbackEvents = [{ event: 'enter', functionId: 'open', gameFeel: '立即切换', juice: '高亮',
+    fallback: '文字', level: 'L1', channels: ['visual'], timing: '进入时高亮', stop: '退出时停止' }];
+  await putJson(repo, groups, data);
+  await run('assets', { assets }, groups);
+  const preview = await run('preview');
+  assert.equal(preview.backgroundPreviews.length, 1);
+  assert.deepEqual(preview.backgroundLayerPreviews.map(row => row.kind), ['base', 'layer', 'composition']);
+  const { productionGroupsRef } = await run('freeze');
+  await advanceVisual({ repo, workItem: workPath, to: 'V3', groups: productionGroupsRef.path });
+  const stage = await call('read_app_workshop_stage');
+  assert.ok(stage.outputs.some(item => item.path === preview.backgroundPreviews[0].imageRef.path));
+  for (const { imageRef } of preview.backgroundLayerPreviews) assert.ok(stage.outputs.some(item => item.path === imageRef.path));
+  const current = await readWork(repo, workPath);
+  const plan = await readWork(repo, productionGroupsRef.path);
+  const items = [];
+  const report = await fixtureRestoration(repo, current, plan.visualTarget, items);
+  report.observations = stateIds.map(stateId => ({ groupId: 'main', stateId, art, backgrounds: [
+    { id: 'forest', viewport: brief.viewport, sourceSize: { width: 400, height: 600 }, receivesInput: false,
+      bounds: { x: 0, y: 0, width: 320, height: 480 } },
+    { id: 'forest', viewport: { width: 320, height: 600 }, sourceSize: { width: 400, height: 600 }, receivesInput: false,
+      bounds: { x: -40, y: 0, width: 400, height: 600 } },
+  ], backgroundLayers: [480, 600].map(height => ({ id: 'branch', baseId: 'forest', parentId: null, receivesInput: false,
+    viewport: { width: 320, height }, zOrder: 1, bounds: { x: 304, y: height - 16, width: 16, height: 16 } })) }));
+  assertVisualRestoration(repo, current, plan, { items }, report);
+  const last = report.observations[1].backgroundLayers.pop();
+  assert.throws(() => assertVisualRestoration(repo, current, plan, { items }, report), /缺少独立背景层实测.*loading/);
+  report.observations[1].backgroundLayers.push(last);
+  report.observations[1].backgrounds.pop();
+  assert.throws(() => assertVisualRestoration(repo, current, plan, { items }, report), /缺少背景画幅.*loading/);
+  // 替换额外画幅后不得继续展示旧链的预览。
+  await put(repo, preview.backgroundPreviews[0].imageRef.path, syntheticDesignPng('stale', 320, 600));
+  const stale = await call('read_app_workshop_stage');
+  assert.ok(stale.unavailableCount > 0);
+  assert.ok(stale.outputs.every(item => item.path !== preview.backgroundPreviews[0].imageRef.path));
+});
 
 /** 游戏与应用使用同一金币方案，只有待领取状态提供激励入口。 */
 function coinPlan(plan, ready) {

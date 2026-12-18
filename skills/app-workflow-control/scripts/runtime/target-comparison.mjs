@@ -2,6 +2,7 @@ import { repoPath, WorkflowError } from './io.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
 import { validateRuntimeLayout } from './target-layout.mjs';
 import { validateDialogObservations } from './dialog-backdrop.mjs';
+import { validateBackgroundObservations } from './target-background.mjs';
 import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, requireEqual, targetPng } from './target-records.mjs';
 
 /** 只提取当前清单内的独立运行输出，不允许把源图、预览或调试附件当成实际画面。 */
@@ -15,7 +16,8 @@ function captureRef(repo, work, manifest, target, restoration) {
   }
   targetPng(repo, ref, 'V3 实际运行画面', target.viewport);
   const reserved = [target.masterRef, target.assembledPreviewRef, target.annotationRef,
-    ...target.variants.map(variant => variant.imageRef)];
+    ...target.variants.map(variant => variant.imageRef), ...(target.backgroundPreviews ?? []).map(row => row.imageRef),
+    ...(target.backgroundLayerPreviews ?? []).map(row => row.imageRef)];
   if (reserved.some(source => source.sha256 === ref.sha256)) throw new WorkflowError('运行画面不得复制主稿、差异稿或组合预览');
   return ref;
 }
@@ -66,8 +68,9 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
     }
   }
   validateRuntimeLayout({ nodes, runtimeNodes: restoration.runtimeNodes, viewport, safeArea, components, stateId,
-    layerType: work.visual.layerType });
+    layerType: work.visual.layerType, observations: report.observations });
   validateDialogObservations(components, nodes, report.observations, viewport, safeArea);
+  validateBackgroundObservations(components, nodes, report.observations);
   return { stateId, viewport, views: [
     { id: 'master', label: '原始设计稿', image: target.masterRef },
     { id: 'assembled', label: '素材组合预览', image: target.assembledPreviewRef },

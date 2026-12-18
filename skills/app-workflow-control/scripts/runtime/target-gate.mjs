@@ -2,6 +2,7 @@ import { WorkflowError } from './io.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { requireText } from './validation.mjs';
 import { checkTargetAssets } from './target-assets.mjs';
+import { checkBackgroundPreviews } from './target-background-previews.mjs';
 import { checkComponentCoverage, checkLayoutChange, loadTargetLayout } from './target-components.mjs';
 import { checkDesign, loadDesignBrief } from './target-design.mjs';
 import { levelTemplateTarget } from './target-templates.mjs';
@@ -38,6 +39,7 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   const { assembledPreviewRef, annotationRef } = steps.preview.result;
   targetPng(repo, assembledPreviewRef, 'V2.4 实际素材组合预览', brief.viewport);
   targetPng(repo, annotationRef, 'V2.4 布局标注');
+  checkBackgroundPreviews(repo, layout, steps.preview.result.backgroundPreviews, steps.preview.result.backgroundLayerPreviews);
   return context;
 }
 

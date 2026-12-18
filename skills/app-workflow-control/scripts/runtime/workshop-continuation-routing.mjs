@@ -107,6 +107,9 @@ function specializedSummary(text, work) {
 
 /** 卡片回传与重登记对同一份正式决定始终使用相同续作指令。 */
 function reviewInstruction(intent, snapshot) {
+  if (snapshot.deliveryResults?.length) {
+    return '核对 source 的 deliveryMembers，在各工作项分别回读当前审阅决定及修改意见。逐项按依赖推进，退修时关联复验。未展示、未确认或换版的项不可放行。';
+  }
   if (snapshot.decision === 'ROUTES_SELECTED') {
     return '核对 source 中的技术路线选择，按 routeSyncRequired 同步相关章节并刷新原卡，仅有新问题时再等待审阅。';
   }

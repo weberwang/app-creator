@@ -279,6 +279,41 @@ function appendSceneSections(scope, layer) {
   return result;
 }
 
+/** 增量文件决定交付边界，不能手填批次列表把前批验收或别组的关卡纳入本轮。 */
+function validateDeliveryPlan({ deliveryPlan: plan, batches }, deliveryIds) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) throw new WorkflowError('deliveryPlan 必须是对象');
+  fields(plan, ['deliveryId', 'productionType', 'workload', 'risk', 'sharedCapabilities', 'newCapabilities',
+    'groupingReason', 'representativeLevels'], 'deliveryPlan');
+  text(plan.deliveryId, 'deliveryId');
+  if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.:-]*$/u.test(plan.deliveryId)) throw new WorkflowError('deliveryId 编号无效');
+  if (deliveryIds.has(plan.deliveryId)) throw new WorkflowError(`交付批次 deliveryId 重复：${plan.deliveryId}`);
+  deliveryIds.add(plan.deliveryId);
+  text(plan.groupingReason, 'groupingReason');
+  if (!['data', 'light-mechanism', 'assembly', 'bespoke', 'complex'].includes(plan.productionType)) {
+    throw new WorkflowError('交付批次 productionType 无效');
+  }
+  if (!['low', 'medium', 'high'].includes(plan.risk)) throw new WorkflowError('交付批次 risk 无效');
+  // 各项只描述工作量，不从总分推断固定关数或覆盖人工拆批判断。
+  const dimensions = ['mechanics', 'layout', 'assets', 'scene', 'feedback', 'engineering', 'verification'];
+  if (!plan.workload || typeof plan.workload !== 'object' || Array.isArray(plan.workload)) throw new WorkflowError('workload 必须是对象');
+  fields(plan.workload, dimensions, 'workload');
+  for (const key of dimensions) {
+    const value = plan.workload[key];
+    if (!Number.isInteger(value) || value < 0 || value > 3) throw new WorkflowError(`workload.${key} 须为 0 至 3 的整数`);
+  }
+  const shared = new Set(ids(plan.sharedCapabilities, 'sharedCapabilities', { empty: true }));
+  const added = ids(plan.newCapabilities, 'newCapabilities', { empty: true });
+  if (added.some(id => shared.has(id))) throw new WorkflowError('同一能力不能同时列为复用和新增');
+  const data = batches.every(batch => batch.levelContent?.kind === 'content');
+  if (data !== (plan.productionType === 'data')) throw new WorkflowError('纯数据交付类型须与本轮实际生产批次一致');
+  if (data && added.length) throw new WorkflowError('纯数据交付批次不能新增能力');
+  const levels = new Set(batches.flatMap(batch => batch.levelContent?.levelIds ?? []));
+  if (ids(plan.representativeLevels, 'representativeLevels').some(id => !levels.has(id))) {
+    throw new WorkflowError('交付计划代表关必须属于本轮增量关卡');
+  }
+  return { ...plan, batchIds: batches.map(batch => batch.batchId) };
+}
+
 /** 沿原摘要读取冻结范围。纯数据扩关只加批次，后续玩法和独立场景可增补对象与行为。 */
 function readProductionDefinition(repo, work, path) {
   let scope = readJson(repo, path, '生产总范围');
@@ -301,7 +336,7 @@ function readProductionDefinition(repo, work, path) {
       throw new WorkflowError('内容追加须逐批提供 contentPlan，不能重新分配首关');
     }
     const hasScene = scope.batches.some(batch => batch.levelContent?.kind === 'scene' || (content && !batch.levelContent));
-    fields(scope, ['schemaVersion', refKey, 'batches', ...(hasScene ? [...sceneSections, 'versionVisual'] : [])], '增量范围');
+    fields(scope, ['schemaVersion', refKey, 'batches', 'deliveryPlan', ...(hasScene ? [...sceneSections, 'versionVisual'] : [])], '增量范围');
     if (!parent || typeof parent !== 'object' || Array.isArray(parent)) throw new WorkflowError('扩关范围缺少上版范围引用');
     fields(parent, ['path', 'sha256'], '上版范围引用');
     const key = fileIdentityKey(repo, parent.path);
@@ -337,7 +372,26 @@ function readProductionDefinition(repo, work, path) {
     }
   }
   const definition = validateProductionDefinition({ ...scope, batches }, work);
-  return { ...definition, levelOrigins: origins, batchPositions: positions, contentOrigins };
+  const deliveryIds = new Set();
+  const deliveryPlans = new Map();
+  for (const layer of layers) {
+    if (layer.scope.deliveryPlan === undefined) continue;
+    const delivery = validateDeliveryPlan(layer.scope, deliveryIds);
+    for (const id of delivery.batchIds) deliveryPlans.set(id, delivery);
+  }
+  // 同一关可以拆成多个宿主，但不能分布在不同交付范围，导致分组进度重复计算。
+  if (deliveryPlans.size) {
+    const owners = new Map();
+    for (const batch of batches) {
+      const delivery = deliveryPlans.get(batch.batchId);
+      for (const id of batch.levelContent?.levelIds ?? []) {
+        if (owners.has(id) && owners.get(id) !== delivery) throw new WorkflowError(`关卡 ${id} 重复分配到不同交付范围`);
+        owners.set(id, delivery);
+      }
+    }
+  }
+  const currentDelivery = layers.at(-1).scope.deliveryPlan;
+  return { ...definition, levelOrigins: origins, batchPositions: positions, contentOrigins, deliveryPlans, currentDelivery };
 }
 
 /** 绑定、生产和验收时对照已确认的内容计划，扩关各层合并后再检查整版。 */
@@ -370,6 +424,9 @@ export function readBoundProductionScope(repo, work) {
   text(work.productionBatchId, 'productionBatchId');
   const batch = result.batches.get(work.productionBatchId);
   if (!batch) throw new WorkflowError('工作项绑定了未知生产批次');
+  if (result.deliveryPlans?.get(work.productionBatchId)?.deliveryId !== result.currentDelivery?.deliveryId) {
+    throw new WorkflowError('工作项须绑定本批所属的原交付增量范围');
+  }
   validateLevelWork(batch, work);
   const expectedDependencies = batch.dependsOn ?? [];
   const dependencies = work.productionDependencies === undefined ? [] : work.productionDependencies;
@@ -387,6 +444,16 @@ export function readBoundProductionScope(repo, work) {
     if (isWorld3D(work) && work.visual.domainEvidenceRef?.path && world3dScopeIds(repo, work).some((id) => !object.targetIds.includes(id))) throw new WorkflowError('3D 场景空间覆盖超出生产总范围');
   }
   return { ...result, batch };
+}
+
+/** 集中审阅只取当前工作项实际绑定的交付计划，整版集成和未规划范围没有单组身份。 */
+export function deliveryForWork(repo, work) {
+  if (!work?.productionScopeRef || !work.productionBatchId) return;
+  const result = readBoundProductionScope(repo, work);
+  const delivery = result.deliveryPlans?.get(work.productionBatchId);
+  if (!delivery) return;
+  const levelIdsByBatch = Object.fromEntries(delivery.batchIds.map(id => [id, result.batches.get(id).levelContent?.levelIds ?? []]));
+  return { ...delivery, levelIdsByBatch };
 }
 
 /** 从真实项目内范围文件生成引用并立即检查批次，不生成虚构通过结果。 */

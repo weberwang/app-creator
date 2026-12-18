@@ -160,7 +160,9 @@ node .agents/skills/app-ui-layout/scripts/cropped-hud-layout.mjs --image assets/
 
 ## 背景与宽高适配
 
-V2 将全屏装饰背景标为 `role: "background"`，以完整视口为参照，水平和垂直都选居中。锚点两端与枢轴均为 `[0.5,0.5]`，位置偏移为零，尺寸填基准宽高。禁止两边拉伸或四边拉伸。V3 保持居中基准，按冻结的焦点和目标落点计算裁切。
+2D 游戏先按[背景分层与适配](../../app-domain-toolkit/references/reference-asset-full-bleed-background.md#game-background-layers)识别满幅底图。独立贴边装饰按实际参照边停靠，棋盘与 HUD 分别使用自身布局，不跟随底图裁切。
+
+V2 拆解审阅将全屏装饰背景标为 `role: "background"`，正式素材组件按[背景适配](../../app-workflow-control/references/visual-target.md#background-adaptation)用 `role: "asset"` 和 `production.background`。以完整视口为参照，水平和垂直都选居中。锚点两端与枢轴均为 `[0.5,0.5]`，位置偏移为零，尺寸填基准宽高。禁止两边拉伸或四边拉伸。V3 保持居中基准，按冻结的焦点和目标落点计算裁切。
 
 屏幕空间装饰背景允许等比放大或缩小，统一使用 `cover-v1`：`scale=max(目标宽/源宽,目标高/源高)`，两轴使用同一个比例；按焦点与目标落点计算偏移，并限制在 `[目标尺寸-显示尺寸,0]`，避免露边。目标是完整可见视口，背景不受安全区缩小；安全区仅约束关键 UI。裁切不能带走文字、交互和玩法信息。背景独立于前景布局，不能通过缩放背景父级带动按钮和图标。九宫格皮肤仍使用切片规则，世界空间环境使用原生相机合同。
 

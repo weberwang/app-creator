@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { STACKS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { dialogBackdropMode, validateDialogLayout, validateDialogSample } from './dialog-backdrop.mjs';
+import { bindBackgroundPlans } from './target-background.mjs';
+import { checkBackgroundLayers } from './background-decomposition.mjs';
 
 /** 独立的 Node.js 服务安装不含 UI 技能，仅在正式显示任务使用布局推理时加载。 */
 const requireLayout = createRequire(import.meta.url);
@@ -278,6 +280,7 @@ export function buildTargetLayout({ stack, viewport, safeArea, components, decis
       ...docking(decision, referenceTargetBounds, bounds, policy),
     };
   });
+  bindBackgroundPlans(stack, viewport, components, nodes);
   validateDialogLayout(components, nodes, viewport, layerType);
   validateVisualOverflow(nodes, safeArea);
   checkOverlaps(byId, nodes);
@@ -313,7 +316,7 @@ function compareBounds(expected, actual, id, root = false) {
 }
 
 /** V3 核对同一代表状态下的实测几何，运行树允许不同遍历顺序，不能遗漏或多报节点。 */
-export function validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea, components, stateId, layerType }) {
+export function validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea, components, stateId, layerType, observations = [] }) {
   const roots = layoutRoots(viewport, safeArea);
   if (!Array.isArray(nodes) || !Array.isArray(components) || !Array.isArray(runtimeNodes)
       || !validText(stateId) || nodes.length !== components.length) {
@@ -358,4 +361,5 @@ export function validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea,
   }));
   validateVisualOverflow(measured, safeArea);
   checkOverlaps(new Map(components.map(component => [component.id, component])), measured);
+  checkBackgroundLayers(components, nodes, observations, compareBounds);
 }

@@ -48,6 +48,8 @@ export const ART_SOURCE_RULE = '程序仅可绘制均匀纯色基础填充。渐
 /** 审阅续作和从工作项恢复时都要先看全部状态，不能只按主稿当前可见内容切图。 */
 export const ASSET_LAYERING_RULE = '按 skills/app-workflow-control/references/visual-target.md#asset-layering 对照 V1 全部状态判断拆图。'
   + '可分层的视觉对象在根组件登记 layering。仅当局部需要独立复用或运行时调整时才分层，固定组合保留整图，动态数量用原生文字。';
+/** 背景与独立装饰并列装配，避免按控件拆图规则把玩法挂在缩放底图下。 */
+export const GAME_BACKGROUND_RULE = '按 skills/app-workflow-control/references/visual-target.md#background-decomposition 判断背景合并、拆分和遮挡补全。满幅底图按 #background-adaptation 填 production.background 的保护区与支持画幅，独立装饰用 production.backgroundLayer，与玩法、HUD 分开定位。';
 /** 状态图只能验证连通性，方案与出稿还须核对游戏中的实际触发条件。 */
 export const GAME_VISIBLE_STATE_RULE = '只设计程序正常、资源有效、数据合法时玩家可见且实际可达的状态。保留玩法规则允许的失败结算、重试与恢复。存档损坏、读档失败、本地场景加载失败、资源或配置缺失等工程故障，即使可重试也只做工程防错与测试。只有产品需求明确要求玩家处理时才单独设计恢复交互，并引用需求原文。崩溃、卡死、非法生成等致命错误不列入多状态方案或出稿。';
 /** 执行中副作用较高的动作必须显式停止等待人工决定。 */

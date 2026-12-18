@@ -1,7 +1,8 @@
 import { WorkflowError } from './io.mjs';
-import { validateProductionScope } from './production-scope.mjs';
+import { deliveryForWork, validateProductionScope } from './production-scope.mjs';
 import { assertLevelRelease } from './level-production.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
+import { describeDelivery } from './delivery-plan.mjs';
 import { assertBatchChoice, CONTENT_CHOICES, CONTENT_REVIEW, VERSION_REVIEW, expansionGroup, gameContentProgress, sameContentRef } from './game-content-status.mjs';
 
 /** 项目回退及已撤销的建议不下发制作任务，内容规划只从当前确认和实际批次推导。 */
@@ -17,7 +18,7 @@ export function contentGuidance(repo, work, levelTask) {
     if (work.globalState === 'COMPLETE') {
       const instruction = progress.frozen
         ? '本版范围已确认，使用已冻结的生产范围进入跨模块联调和整体验收。'
-        : '按 skills/app-workflow-control/references/game-content-plan.md 核对已验收内容和最低目标。结合实际反馈建议下一批，用户决定收尾时在最新已完成的工作项用 version-scope 确认本版范围。';
+        : '按 skills/app-workflow-control/references/game-content-plan.md 核对已验收内容和最低目标。复盘实际工作量、试玩反馈和退修原因，按工作量与风险拆分下一批，用户决定收尾时在最新已完成的工作项用 version-scope 确认本版范围。';
       return { progress, instruction };
     }
     const phase = work.visual?.stage ?? work.moduleStage;
@@ -61,7 +62,15 @@ function prepend(item, summary) {
 
 /** 模块方案同时确认本批范围。仅跨模块扩展需要在这里之前取得一次公共范围批准。 */
 export function reviewModuleContent(repo, work, manifest, first, { historical, reader }) {
-  if (!work.gameProjectRef || !work.productionScopeRef) return false;
+  if (!work.productionScopeRef) return false;
+  // 独立扩关仍由关卡方案卡核对附件与批次，不参与游戏项目的内容审批。
+  if (!work.gameProjectRef) {
+    if (!reader && !historical && manifest.productionBatchId === work.productionBatchId) {
+      const delivery = deliveryForWork(repo, work);
+      if (delivery) prepend(first, describeDelivery(delivery));
+    }
+    return false;
+  }
   const result = validateProductionScope(repo, work);
   if (!result.contentPlan?.has(work.productionBatchId)) return false;
   if (manifest.productionBatchId !== work.productionBatchId ||
@@ -70,7 +79,8 @@ export function reviewModuleContent(repo, work, manifest, first, { historical, r
   }
   if (!reader && !historical) {
     assertBatchChoice(repo, work, result);
-    prepend(first, describeBatch(result, work.productionBatchId));
+    prepend(first, [describeDelivery(result.deliveryPlans?.get(work.productionBatchId)), describeBatch(result, work.productionBatchId)]
+      .filter(Boolean).join('\n\n'));
   }
   return true;
 }
@@ -84,7 +94,8 @@ function reviewGroup(repo, work, result, manifest, items, live) {
     throw new WorkflowError('content-plan 须在增量首个工作项按 select-one 提供 approve 确认本批制作、defer 暂缓本批、cancel 取消本批');
   }
   if (live) {
-    const summary = group.batches.map(id => describeBatch(result, id)).join('\n\n');
+    const summary = [describeDelivery(group.deliveryPlan), ...group.batches.map(id => describeBatch(result, id))]
+      .filter(Boolean).join('\n\n');
     for (const item of items) prepend(item, summary);
   }
 }

@@ -211,7 +211,11 @@ function assertLayoutRoles(nodes, byId) {
         throw new WorkflowError(`弹窗蒙版 ${node.id} 须挂根层或全屏固定根节点，蒙版和外层均须双轴拉伸铺满全屏，位置、尺寸差和旋转为零，缩放为一`);
       }
     }
-    if (node.role === 'background') assertV3BackgroundLayout(node);
+    if (node.role === 'background') {
+      if (node.parentId !== null) throw new WorkflowError('全屏背景节点必须独立挂在视口根 ' + node.id);
+      assertV3BackgroundLayout(node);
+    }
+    if (parent?.role === 'background') throw new WorkflowError('前景不能随全屏背景缩放 ' + node.id);
     if (parent?.assembly === 'dynamic-container') {
       throw new WorkflowError('动态容器内不能固化布局子节点：' + node.id);
     }

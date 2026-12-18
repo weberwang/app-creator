@@ -135,7 +135,7 @@
 | E03 | 判 | [纯服务、脚本或任务队列](../skills/app-creator-workflow/references/decision-e.md#decision-e03) | 沿正式入口核对配置、请求或任务处理、失败恢复和退出清理，并记录可复现的运行证据。 | 不要求无界面任务提供页面、屏幕方向或视觉稿。 |
 | E04 | 判 | [产品需要全局视觉方向](../skills/app-creator-workflow/references/decision-e.md#decision-e04) | 先复用项目已有的市场、竞品、用户和视觉参考，补齐有来源的观察与适用理由，正式冻结前核对四类依据。 | 资料未齐可以预审，不能把缺失标记当作完整依据通过冻结。 |
 | E05 | 审 | [游戏确定全局风格](../skills/app-creator-workflow/references/decision-e.md#decision-e05) | 先推荐画法并请用户确认，再以同一场景和镜头制作三张草图，分别探索配色、光影与氛围。审阅选中稿后确定对应视觉方向。 | 存在游戏角色时继续审阅适用的角色设定图，阶段冻结引用真实决定。 |
-| E06 | 审 | [应用确定全局风格](../skills/app-creator-workflow/references/decision-e.md#decision-e06) | 结合产品任务确认视觉风格、主要承载方式和配色，以代表稿冻结可复用的全局视觉规则。 | 模块具体构图和状态覆盖留给相应工作项 V2。 |
+| E06 | 审 | [应用确定全局风格](../skills/app-creator-workflow/references/decision-e.md#decision-e06) | AI 根据 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略并说明依据。用户确认或填写修改意见。确认后，图片路线以同一核心任务的三张完整代表页探索构图、配色、光影、氛围与控件形态，从选中稿提取全局视觉规范。 | 首批有角色时按选中原图制作并确认角色设定，再冻结全局视觉规则。模块具体构图和状态覆盖留给相应工作项 V2。 |
 | E07 | 判 | [修改某模块视觉](../skills/app-creator-workflow/references/decision-e.md#decision-e07) | 先比较变更是否影响全局风格、承载方式、配色或冻结材料，再选择模块 V2 返修或回阶段 4 更新基线。 | 局部设计变化无需重做无关模块，全局方向变化要重验受影响引用。 |
 | E08 | 验 | [后续对象引用基础工程](../skills/app-creator-workflow/references/decision-e.md#decision-e08) | 核对被引用基础工程与当前工作项的项目、技术栈、冻结状态和本次消费范围。 | 同时引用全局视觉和共享数据时，两者须指向同一基础工程。 |
 

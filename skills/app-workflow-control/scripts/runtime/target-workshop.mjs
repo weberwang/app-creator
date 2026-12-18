@@ -2,6 +2,8 @@ import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { targetContext, frozenTargetGroups } from './target-gate.mjs';
 import { stateControlSpecs } from './control-design.mjs';
+import { backgroundPrompt } from './target-background.mjs';
+import { decompositionPrompt } from './background-decomposition.mjs';
 import { revisionEditIds } from './change-assessment.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps, requireEqual } from './target-records.mjs';
 
@@ -58,6 +60,7 @@ export function visualWorkshopTargets(repo, work, policy) {
         + '其他状态只按必要差异补图，禁止用功能流程图、运行截图或占位草图替代主稿。交稿后整批送审，用户确认前不得拆解。'
         + '产出目标视口尺寸的 PNG。visual-master 交稿记录的 requestId 用 designRequestId，回填工坊候选用外层 requestId。'
         + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs，按控件绑定可见文字下标和读屏名称。交稿保留实际提示词及输入，未出图状态用 stateControls。' : '')
+        + (GAME_STACKS.includes(work.stack) ? '有装饰底图时按基准画幅构图，预留可自然延展的边缘，保持玩法可读，出血辅助线不入画。考虑前后景遮挡、独立停靠和移动后露出的环境，完整画面不拼入分层示意。' : '')
         + UI_LAYOUT_RULE + gameMasterFocus(work.stack, plan, stateId),
     }];
   }
@@ -75,7 +78,10 @@ export function visualWorkshopTargets(repo, work, policy) {
     basis: [tasksRef, masterRef, ...(masterRef.sha256 === region.imageRef.sha256 ? [] : [region.imageRef])],
     styleBaselineRef: globalVisualBaselineRef,
     promptFocus: 'V2.3 共同使用完整效果图和当前组件的参考区域，读取全局美术规范，严格遵守目标尺寸、透明要求、材质、光照和状态。'
-      + layerPrompt({ layering, stateIds, region })
+      + layerPrompt({ layering, stateIds, region }) + backgroundPrompt(production)
+      + decompositionPrompt(production, componentId, layout.tasks)
+      + ((production.background || production.backgroundLayer) && !stateIds.includes(region.stateId)
+        ? '本层在当前参考状态中不可见，仅沿用风格和位置，按该层适用状态制作，不复制互斥图案。' : '')
       + '禁止仅凭文字重新设计组件。工坊回填后，仍须记录与 tasksRef 及当前组件绑定的独立生产或复用依据。',
   }));
 }
@@ -94,10 +100,15 @@ export function visualWorkshopOutputs(repo, work) {
     requireEqual(steps.freeze?.result.productionGroupsRef, work.productionGroupsRef, '工坊冻结生产分组');
   }
   const preview = steps.preview?.result;
+  const labels = { base: '纯背景', layer: '独立装饰', composition: '背景组合' };
   return [
     [design?.masterRef, 'V2.1 完整效果图'],
     [preview?.assembledPreviewRef, 'V2.4 素材组合预览'],
     [preview?.annotationRef, 'V2.4 布局标注'],
+    ...(preview?.backgroundLayerPreviews ?? []).map(({ kind, componentId, stateIds, imageRef }) =>
+      [imageRef, 'V2.4 ' + labels[kind] + ' · ' + componentId + ' · ' + stateIds.join('、')]),
+    ...(preview?.backgroundPreviews ?? []).map(({ componentId, viewport, imageRef }) =>
+      [imageRef, 'V2.4 底图裁切 · ' + componentId + ' · ' + viewport.width + '×' + viewport.height]),
     ...(design?.variants ?? []).map(variant => [variant.imageRef, '状态差异 · ' + variant.stateId]),
     [steps.brief.result.briefRef, '视觉设计简报'],
     [steps.layout?.result.decompositionRef, '组件拆解'],

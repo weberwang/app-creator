@@ -8,7 +8,13 @@ import { inspectProductionDependencySource } from './production-dependency-inspe
 /** 只从工作项已冻结的范围识别制关方式，普通游戏、应用和未选批次不会被要求选择编辑器。 */
 export function getLevelPlan(repo, work) {
   if (!work?.productionScopeRef || !work.productionBatchId || !GAME_STACKS.includes(work.stack)) return null;
-  return readBoundProductionScope(repo, work).levelPlans.get(work.productionBatchId) ?? null;
+  const result = readBoundProductionScope(repo, work);
+  const plan = result.levelPlans.get(work.productionBatchId);
+  const deliveryPlan = result.deliveryPlans?.get(work.productionBatchId);
+  if (!plan || !deliveryPlan) return plan ?? null;
+  // 总览显示本项在交付范围中的位置，避免把制作顺序误读为已经验收的进度。
+  const group = '交付 ' + deliveryPlan.deliveryId + '（共 ' + deliveryPlan.batchIds.length + ' 个生产批次）';
+  return { ...plan, deliveryPlan, summary: group + ' · ' + plan.summary };
 }
 
 /** V1 允许登记后续范围。送审先只读复核，实际开始生产时才将首关验收来源锁定在工作项中。 */
@@ -95,9 +101,11 @@ export function levelGuidance(repo, work) {
     V2: plan.kind === 'content' ? '仅交接 data 组，批量生成或编辑数据，检查标识、引用与可玩性。'
       : '共用机制、场景和 HUD 只生产一次，关卡差异按实际来源装配。',
     V3: '从正式入口加载内容，记录分场景的关卡运行结果、适用的种子复现和工具保存回读。',
-    V4: '按批展示代表关、边界组合、全量检查与未验证项，集中收集意见。',
+    V4: '按批展示代表关、边界组合、全量检查与未验证项，集中收集意见。复盘实际工作量与退修原因，调整下一批规模。',
   }[stage];
-  const review = stage === 'V1' ? '本轮清单填写 productionBatchId，首项 artifacts 附 productionScopeRef 与 modulePlanRef。' : '';
+  const delivery = stage === 'V1' && plan.kind !== 'first'
+    ? '按工作量、风险和共享能力拆批，每份新增关卡规划在增量范围填写一份 deliveryPlan，列出代表关和分组依据。' : '';
+  const review = stage === 'V1' ? delivery + '本轮清单填写 productionBatchId，首项 artifacts 附 productionScopeRef 与 modulePlanRef。' : '';
   const crossing = plan.scenes.length > 1 || (plan.kind === 'first' && plan.firstSceneCount > 1) ? '按实际转移核对换场、重入与存档恢复。' : '';
   const instruction = '按 skills/app-workflow-control/references/level-batches.md 推进。' + plan.summary + '。'
     + guidance[plan.kind] + (step ?? '') + review + crossing + '用例 ' + plan.caseId + ' 须核对实际运行证据。';

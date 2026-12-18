@@ -41,6 +41,8 @@ test('全屏背景只允许居中等比覆盖，弹窗蒙版双轴拉伸，普�
   assert.deepEqual(review.nodes[0].anchorMax, [1, 1]);
   assert.deepEqual(review.nodes[1].anchorMin, [0, 0.5]);
   assert.equal(normalizeV3Changes('layout', review, [change(background, { sizeDelta: [400, 300] })]).length, 1);
+  assert.throws(() => normalizeV3Review('layout', { ...value, nodes: [background, { ...skin, parentId: background.id }] }, 'phaser'), /前景不能/);
+  assert.throws(() => normalizeV3Review('layout', { ...value, nodes: [mask, { ...background, parentId: mask.id }] }, 'phaser'), /独立挂在视口根/);
   for (const invalid of [
     { anchorMin: [0, 0.5], anchorMax: [1, 0.5] }, { anchorMin: [0.5, 0], anchorMax: [0.5, 1] },
     { anchorMin: [0, 0], anchorMax: [1, 1] }, { pivot: [0, 0] }, { anchoredPosition: [0, 10] },
