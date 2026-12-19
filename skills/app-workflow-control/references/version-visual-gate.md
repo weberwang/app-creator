@@ -18,7 +18,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## 第 4 阶段冻结全局视觉
 
-涉及自定义字体时按[字体制作与阶段交接](../../app-asset-workflow/references/font-production.md#阶段交接)沿用阶段 2 语言清单，明确各语言字形、动态文本回退及首包预算。V1 登记消费者，V2 制作，V3 核对实际绑定和切换，V4 由用户检查最长译文与排版。
+按[字体角色与组件样式](../../app-domain-toolkit/references/ui-copy-principles.md#typography-roles)确定文字层级、字体搭配、状态与语言变体。涉及自定义字体时按[字体制作与阶段交接](../../app-asset-workflow/references/font-production.md#阶段交接)沿用阶段 2 语言清单，明确各语言字形、动态文本回退及首包预算。V1 登记消费者，V2 冻结用途与样式并制作，V3 核对实际绑定、样式和切换，V4 由用户检查最长译文与排版。
 
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 

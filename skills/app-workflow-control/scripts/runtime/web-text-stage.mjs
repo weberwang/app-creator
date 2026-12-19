@@ -7,14 +7,59 @@ import { readAssetTextRestoration } from './asset-text-restoration.mjs';
 import { isVisualComponentPath } from './visual-acceptance-evidence.mjs';
 import { readApprovedTextTrial, verifyApprovedTextRuntime } from './visual-text-acceptance.mjs';
 
+// 组件用途与文字外观一起冻结，避免复用时将价格、标题和操作标签互换。
 const TEXT_TARGET_FIELDS = [
   ['text_node_id', 'textNodeId', 'id'], ['region_id', 'regionId'], ['layout_node_id', 'layoutNodeId'],
-  ['parent_layout_node_id', 'parentLayoutNodeId'],
+  ['parent_layout_node_id', 'parentLayoutNodeId'], ['semantic_role'],
   ['typography_target', 'typographyTarget', 'target_typography', 'targetTypography', 'typography'],
   ['target_bounds', 'targetBounds', 'bounds'], ['content', 'text', 'display_text', 'displayText'],
   ['content_source', 'contentSource', 'source', 'i18n_key', 'i18nKey'], ['dynamic'],
   ['localizable', 'localizable_text', 'localizableText'], ['content_cases', 'contentCases'], ['planned_test_id', 'plannedTestId'],
 ];
+
+// 字框、换行、对齐和行数取决于容器。同一排版样式只共享字形、度量与绘制参数。
+const SHARED_STYLE_FIELDS = ['font_size', 'font_size_unit', 'font_weight', 'font_style', 'line_height',
+  'letter_spacing', 'fill', 'stroke', 'shadow'];
+
+/** 在同一冻结布局内按名称复用已确认样式。试装决议包含多个语言用例时逐个比对。 */
+function checkNamedStyles(targets, approved) {
+  const styles = new Map();
+  for (const [id, node] of targets) {
+    const target = node.typography_target;
+    const name = target?.style_id;
+    if (name === undefined) continue;
+    if (typeof name !== 'string' || !name.trim() || name !== name.trim()
+      || typeof node.semantic_role !== 'string' || !node.semantic_role.trim()) {
+      throw new WorkflowError(`文字节点 ${id} 的 style_id 或 semantic_role 无效`);
+    }
+    // 不用占位字体或待确认属性定义共享样式，防止把猜测推广到其他组件。
+    const identity = target.font_identity;
+    if (identity?.status !== 'resolved' || typeof identity.family !== 'string' || !identity.family.trim()
+      || target.pending_attributes?.length) {
+      throw new WorkflowError(`文字节点 ${id} 的共享样式 ${name} 须先确认字体及样式属性`);
+    }
+    const style = { font_family: identity.family };
+    for (const field of SHARED_STYLE_FIELDS) {
+      if (target[field] == null) throw new WorkflowError(`文字节点 ${id} 的共享样式 ${name} 缺少 ${field}`);
+      style[field] = target[field];
+    }
+    const first = styles.get(name);
+    if (!first) styles.set(name, { id, style });
+    else for (const field of Object.keys(style)) {
+      if (!isDeepStrictEqual(first.style[field], style[field])) {
+        throw new WorkflowError(`文字节点 ${id} 与 ${first.id} 的共享样式 ${name} 在 ${field} 上不一致`);
+      }
+    }
+    // 已确认试装路线会以试装值复验 V3，须先防止试装值偏离命名样式。
+    for (const item of approved?.get(id)?.cases ?? []) {
+      for (const [field, value] of Object.entries(style)) {
+        if (!isDeepStrictEqual(value, item.actual_typography?.[field])) {
+          throw new WorkflowError(`文字节点 ${id} 用例 ${item.content_case_id} 的 ${field} 偏离共享样式 ${name}`);
+        }
+      }
+    }
+  }
+}
 
 /** 提取 LAYOUT 已定的文字目标，试装与正式实测属于各自的交付阶段。 */
 function textTargets(manifest) {
@@ -22,10 +67,14 @@ function textTargets(manifest) {
   const decomposition = contract?.text_decomposition ?? contract?.textDecomposition;
   const nodes = decomposition?.text_nodes ?? decomposition?.textNodes;
   if (!Array.isArray(nodes)) return new Map();
-  return new Map(nodes.map((node) => {
+  const targets = new Map();
+  for (const node of nodes) {
     const fields = TEXT_TARGET_FIELDS.map((names) => [names[0], node?.[names.find((name) => Object.hasOwn(node ?? {}, name))]]);
-    return [fields[0][1], Object.fromEntries(fields)];
-  }));
+    const id = fields[0][1];
+    if (targets.has(id)) throw new WorkflowError(`文字节点 ${id} 重复，无法逐项核对冻结样式`);
+    targets.set(id, Object.fromEntries(fields));
+  }
+  return targets;
 }
 
 /** 核对正式目标的一次采集同时覆盖图片与可见文字组件。 */
@@ -98,6 +147,7 @@ export function webTextReadbackOptions(repo, work, manifest, target, stage) {
   if (restored) assertWebTrial(restored.report, identity, targets, formalTarget.rootComponentPath);
   if (trial) verifyDomainImageCoverage(repo, manifest, target, restored.report.formalIntegration.images);
   const approvedTextTrial = restored && work.workItemType === 'SCENE' ? readApprovedTextTrial(repo, work, target, restored, targets, manifest) : null;
+  if (approvedTextTrial) checkNamedStyles(targets, approvedTextTrial);
   const runtimeEvidenceRef = trial ? restored.ref
     : stage === 'V3' ? readTargetRuntimeLayoutRef(repo, work, targetId) : null;
   if (stage === 'V3' && approvedTextTrial) {
@@ -145,6 +195,7 @@ export function validateWebTextStage(repo, manifest, layoutReviewRef, { candidat
     }
   }
   if (differences.length) throw new WorkflowError(differences.join('；'));
+  checkNamedStyles(upstream);
   const formalTarget = frozen.formalTarget;
   if (typeof formalTarget?.entryPath !== 'string' || !isVisualComponentPath(formalTarget.rootComponentPath)) {
     throw new WorkflowError('LAYOUT 文字布局规格缺少 formalTarget 正式入口和组件根');

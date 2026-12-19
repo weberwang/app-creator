@@ -81,6 +81,61 @@ test('Web ASSETS 文字试装使用资源评审冻结的实际文件', (t) => {
   assert.equal(webTextReadbackOptions(repo, work, {}, { ...target, reviews: {} }, 'ASSETS').requireNativeTextReadback, false);
 });
 
+/** 价格和数量复用同一数字样式，内容、对齐和容器允许不同。 */
+function numberStyle() {
+  return { style_id: 'number.compact', font_identity: { status: 'resolved', family: 'sans' },
+    font_size: 20, font_size_unit: 'logical-px', font_weight: 600, font_style: 'normal', line_height: 24,
+    letter_spacing: 0, fill: '#ffffffff', stroke: { enabled: false }, shadow: { enabled: false } };
+}
+
+test('同一布局的命名样式逐属性一致，语言与状态变体独立冻结', (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'web-style-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const target = { sceneId: 'shop', stateId: 'ready', candidateId: 'current', referenceTarget: { path: 'target.png', sha256: '0'.repeat(64) } };
+  const nodes = [
+    { text_node_id: 'price', semantic_role: 'price', typography_target: { ...numberStyle(), alignment: 'right' } },
+    { text_node_id: 'amount', semantic_role: 'quantity', typography_target: { ...numberStyle(), alignment: 'center' } },
+  ];
+  const scene = { scene_reconstruction_contract: { text_decomposition: { text_nodes: nodes } } };
+  /** 主动重新冻结，用于区分布局本身冲突和后续版本漂移。 */
+  function freeze(path, value) {
+    const bytes = JSON.stringify(value);
+    writeFileSync(join(repo, path), bytes);
+    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  }
+  /** 读取真实确认引用，模拟同一目标后续的阶段检查。 */
+  const check = () => validateWebTextStage(repo, scene, target.reviews.LAYOUTLayout, target);
+  freezeTarget(freeze, target, scene, 'Canvas');
+  assert.doesNotThrow(check);
+  nodes[1].semantic_role = 'title';
+  assert.throws(check, /amount.*semantic_role.*偏离/);
+  nodes[1].semantic_role = 'quantity';
+  const style = nodes[1].typography_target;
+  style.style_id = 'number.disabled';
+  assert.throws(check, /amount.*typography_target.*偏离/);
+  style.fill = '#ffffff99';
+  freezeTarget(freeze, target, scene, 'Canvas');
+  assert.doesNotThrow(check);
+  style.style_id = 'number.compact';
+  freezeTarget(freeze, target, scene, 'Canvas');
+  assert.throws(check, /amount.*price.*number.compact.*fill/);
+  style.fill = '#ffffffff';
+  style.font_identity.family = 'serif';
+  freezeTarget(freeze, target, scene, 'Canvas');
+  assert.throws(check, /number.compact.*font_family/);
+  style.style_id = 'number.ja';
+  freezeTarget(freeze, target, scene, 'Canvas');
+  assert.doesNotThrow(check);
+  delete style.shadow;
+  freezeTarget(freeze, target, scene, 'Canvas');
+  assert.throws(check, /缺少 shadow/);
+  style.style_id = ' ';
+  freezeTarget(freeze, target, scene, 'Canvas');
+  assert.throws(check, /style_id/);
+  nodes[1].text_node_id = 'price';
+  assert.throws(check, /price 重复/);
+});
+
 test('Web V3 文字使用 LAYOUT 冻结目标，实际读数不能重定义预期样式', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'web-text-stage-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -215,13 +270,16 @@ for (const stack of ['phaser', 'threejs']) {
     const contentSource = { key: 'price' };
     const contentCases = [{ case_id: 'price', locale: 'zh-CN', inputs: { value: 10 }, expected_content: '10', content_source: contentSource }];
     const scene = { scene_reconstruction_contract: { text_decomposition: { text_nodes: [
-      { text_node_id: 'price', layout_node_id: 'label', planned_test_id: 'test-price', content_cases: contentCases, required_resources: [] },
+      { text_node_id: 'price', semantic_role: 'price', typography_target: numberStyle(),
+        layout_node_id: 'label', planned_test_id: 'test-price', content_cases: contentCases, required_resources: [] },
     ] } } };
     const entryPath = 'assets/scene.js';
     freezeTarget(freeze, target, scene, 'Canvas', entryPath);
     const measurement = { actual_content: '10', actual_visible: true, font_loaded: true, fallback_detected: false,
       renderer: 'native-text', actual_geometry_unit: 'logical-px', actual_coordinate_space: 'viewport-logical', actual_test_id: 'test-price',
-      actual_font_resources: [], actual_typography: { font_family: 'sans', font_size: 20 },
+      actual_font_resources: [], actual_typography: { font_family: 'sans', font_size: 20, font_size_unit: 'logical-px',
+        font_weight: 600, font_style: 'normal', line_height: 24, letter_spacing: 0, fill: '#ffffffff',
+        stroke: { enabled: false }, shadow: { enabled: false } },
       actual_bounds: { x: 1 }, glyph_bounds: { x: 2 }, baseline: { y: 3 },
       actual_locale: 'zh-CN', actual_inputs: { value: 10 }, actual_content_source: contentSource, content_case_id: 'price' };
     const nodes = [{ textNodeId: 'price', layoutNodeId: 'label', componentPath: 'Canvas/Price', measurement, cases: [measurement] }];
@@ -250,6 +308,15 @@ for (const stack of ['phaser', 'threejs']) {
     /** 正式复验需重新采集读数，试装通过不代表当前版本通过。 */
     const readRuntime = () => webTextReadbackOptions(repo, work, scene, target, 'V3');
     assert.equal(readTrial().approvedTextTrial.get('price').cases[0].actual_content, '10');
+    // 同时修改原始采集与报告也不能以次要语言用例绕过共享样式。
+    nodes[0].cases.push({ ...measurement, actual_locale: 'en', content_case_id: 'price-en',
+      actual_typography: { ...measurement.actual_typography, font_weight: 400 } });
+    report.rawReadback = freeze('raw.json', raw);
+    reportRef = freeze('report.json', report);
+    bind();
+    assert.throws(readTrial, /price-en.*font_weight.*number.compact/);
+    nodes[0].cases.pop();
+    report.rawReadback = freeze('raw.json', raw);
     // 各语言实际显示值都要检查，不能只核对主用例。
     nodes[0].cases.push({ ...measurement, actual_locale: 'en', content_case_id: 'price-en', actual_content: '10 (Mock)' });
     reportRef = freeze('report.json', report);

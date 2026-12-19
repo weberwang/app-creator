@@ -183,6 +183,25 @@ Camera 合同必须说明逻辑 viewport 如何映射到物理 backing，zoom �
 
 > 适用技术栈：cocos、phaser、threejs；由场景 `text_decomposition` 的 V2 资源验收和 V3 正式运行入口调用共享文本比较器，不将本协议套到 Unity 或 Flutter 的原生记录。
 
+按[字体角色与组件样式](ui-copy-principles.md#typography-roles)为 `text_nodes[]` 写明 `semantic_role`，例如 `primary-action-label` 或 `price`。公共工作流使用 `layoutSpecRef` 冻结每个节点的用途和 `typography_target`。ASSETS 和 V3 核对同一节点，用途、样式名或目标值改变时先更新受影响的设计和确认记录。
+
+复用已确认的排版样式时将名称写入 `typography_target.style_id`，节点仍须保留展开后的属性。下例为属性片段，完整节点另按原有合同提交内容、字框、排版、资源和原生证据。
+
+```json
+{
+  "semantic_role": "price",
+  "typography_target": {
+    "style_id": "number.compact",
+    "font_identity": { "status": "resolved", "confidence": "high", "family": "Inter" },
+    "font_size": 20, "font_size_unit": "logical-px", "font_weight": 600,
+    "font_style": "normal", "line_height": 24, "letter_spacing": 0,
+    "fill": "#FFFFFFFF", "stroke": { "enabled": false }, "shadow": { "enabled": false }
+  }
+}
+```
+
+同一冻结布局内，同名样式的字族、字号和单位、字重、字形样式、行高、字距、填色、描边和阴影必须逐项一致。允许内容、对齐、字框、行数和换行策略按组件变化。试装决议中的每个语言用例都须符合该命名样式，V3 再独立复验。不同语言或状态需要不同字族或效果时，拆成对应的目标变体并分别命名。待确认的样式先按节点记录，不得以猜测值定义共享样式。独立样式继续逐节点核对，图片文字按资源与着色读数验收。跨布局的一致性由全局视觉规格及受影响实例复核。
+
 V2 拆解的原生文本区域使用 `production_method=runtime-program` 和 `delivery_kind=runtime-program`，并由 `text_decomposition_ref` 绑定文字节点。文字节点的 `implementation_route` 记录实际文字渲染方式。
 
 V2 试装和 V3 正式运行的读数与各自的 `runtime_verification` 都要记录 `actual_visible`。按当前状态从实际文字或图片组件及父级读取有效显示状态。组件自身启用、父级可见、有效透明度和视口或裁切范围共同决定文字是否实际显示。已确认应显示的文字缺少组件、缺少读数或 `actual_visible` 不为 `true` 时，该节点保持未通过。
