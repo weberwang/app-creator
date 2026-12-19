@@ -107,6 +107,26 @@ test('激励只在有效确认后入账一次，取消及未发放的回调顺�
   rejects([point], [late, { ...cancel, sequence: ['cancelled', 'grant'] }], /result.*sequence.*期望.*grant.*实际/);
 });
 
+/** 单独释放预加载回调，核对未就绪的触发没有被保留到就绪后执行。 */
+test('激励未就绪须立即返回且迟到加载不补播，只计入异常覆盖', () => {
+  const { first, paid, cancel } = rewardFixture();
+  const point = { ...first, stateId: undefined };
+  const skipped = { ...cancel, event: 'not-ready', ready: false, shows: 0, sequence: ['trigger', 'returned', 'loaded'] };
+  assertPlacementObservations([point], [{ placementRuns: [paid, skipped] }]);
+  const repeated = { ...skipped, source: 'live', sequence: [...skipped.sequence, 'loaded'] };
+  const live = { ...point, delivery: 'live' };
+  assertPlacementObservations([live], [{ placementRuns: [{ ...paid, source: 'live' }, repeated] }]);
+  rejects([live], [repeated], /result.*placementRuns.*期望 live 正常路径/);
+  for (const sequence of [undefined, ['trigger', 'returned'], ['trigger', 'loaded', 'returned'],
+    ['trigger', 'queued', 'returned', 'loaded'], ['trigger', 'returned', 'queued', 'loaded'],
+    ['trigger', 'returned', 'loaded', 'show'], ['trigger', 'returned', 'loaded', 'returned']]) {
+    rejects([point], [paid, { ...skipped, sequence }], /result.*sequence.*期望.*实际/);
+  }
+  for (const patch of [{ ready: true }, { shows: 1 }, { confirmed: true }, { grants: 1 }, { baseKept: false }]) {
+    rejects([point], [paid, { ...skipped, ...patch }], /result.*(ready|shows|confirmed|grants|baseKept).*期望.*实际/);
+  }
+});
+
 test('取消、未完成、无填充、超时、过期与未获确认均保留基础结果，成功按本项目权益核算', () => {
   const { first, paid, cancel } = rewardFixture();
   const service = { ...first, stateId: undefined };

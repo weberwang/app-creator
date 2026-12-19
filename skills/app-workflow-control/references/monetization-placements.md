@@ -30,7 +30,12 @@
 
 ### 共用服务与切换
 
-先核对既有权益、支付和关键操作。资格不明时跳过广告，保留原任务。业务层一次只派发一个全屏展示，用户发起激励后本任务不再自动接插页，拒绝激励也遵守此约定。全屏前先收起横幅。同一结果页在横幅和插页中预选一种，停留期间不突然换投。底层适配器照各自合同独立加载，平台专属的保护期不能当作所有项目的默认值。
+触发激励视频时立即同步返回是否受理，不等待初始化、加载、重试或超时。未就绪时保留基础结果，不锁定操作、不排队，后台加载完成后也不补播。已受理时只防止重复发起，最终按有效奖励确认结算。
+
+先核对既有权益、支付和关键操作。资格不明时跳过广告，保留原任务。全屏前先收起横幅。同一结果页在横幅和插页中预选一种，停留期间不突然换投。平台专属的保护期不能当作所有项目的默认值。
+
+- **同一任务只选一种。** 用户发起或明确放弃激励后，本任务禁播插页，即使未就绪、取消、失败、切页或重试也不补播。插页已展示的任务同样不再发起激励。使用已有结算或流程身份作判断，禁止为此新增[广告请求实体](../../app-creator-workflow/references/workflow.md#ad-entity-boundary)。
+- **同一时间只显示一个。** 模拟与真实入口共用现有全屏展示控制。先占位再调用平台，跨页面和点位也互斥。另一种请求立即跳过，不排队、不抢占。仅当前展示的真实关闭、失败或确定销毁才能释放，旧通知不得清除新占用。独立预加载不占位，平台确认开始展示不等于关闭。
 
 展示次数按实际展示计，奖励按有效入账计，失败重试另设限制。按任务时长和重复频率试验参数，注明依据。共享同一权益的入口复用发放身份、规则与上限，重进页面和更换请求号都不能重置。有效确认后保存失败只重试保存，不再要求观看。离页后仍有效的结果归原任务，已取消或过期的请求不能改写当前页面。
 
@@ -38,7 +43,7 @@
 
 以下只示范已显示基础数额时的可选倍率。并入本轮 V1 的原方案，保留已有条目、流程、数据与验收。示例假设已有 `settle` 功能、`result` 状态和 `extra` 要素。示例数字均随项目更换。
 
-本例 `settle` 的 `design.feedback` 可写「先显示本局已到账的 100 金币，紧邻的翻倍入口用描边金币预示增量。按下时底板下沉，等待时停用。确认补发后金币汇入奖励卡，原位显示总计 200。放弃时保留 100，可直接进入下一关。」
+本例 `settle` 的 `design.feedback` 可写「先显示本局已到账的 100 金币，紧邻的翻倍入口用描边金币预示增量。按下时底板下沉，受理后防止重复点击。确认补发后金币汇入奖励卡，原位显示总计 200。未就绪或放弃时保留 100，可直接进入下一关。」
 
 ~~~json
 {
@@ -48,9 +53,9 @@
     "eligibility": "当前结算有效且额外奖励未入账，没有挂起请求",
     "benefit": {"id": "round.bonus", "type": "金币", "operation": "multiply", "value": 2, "unit": "枚", "duration": "本次结算", "owner": "奖励账本", "dedupeKey": "用户与对局结算号"},
     "frequency": {"event": "有效入账", "scope": "用户本局", "limit": 1, "reset": "新对局"},
-    "conflicts": "请求期间锁定按钮，发起后本局不接插页",
-    "fallback": "取消、超时或无填充保留已到账的基础金币，仍可进入下一关。重入查询原账本，旧回调不改变新对局",
-    "exceptionCase": "同一结算重复确认，额外金币只补发一次。取消时基础金币不变"
+    "conflicts": "受理后防止重复请求，发起激励后本局不接插页",
+    "fallback": "未就绪立即返回，取消、超时或无填充也保留已到账的基础金币，仍可进入下一关。重入查询原账本，旧回调不改变新对局",
+    "exceptionCase": "未就绪时不排队，加载完成后不补播。重复确认只补发一次，取消时基础金币不变"
   }],
   "controls": [{
     "id": "extra", "stateId": "result", "placementId": "result.extra", "baseVisible": true,
@@ -117,7 +122,8 @@
     "hitBounds":{"x":32,"y":240,"width":96,"height":44}}],
   "placementRuns":[
     {"placementId":"result.extra","source":"simulated","event":"completed","confirmed":true,"settlementId":"round-7","grantedTo":"round-7","grants":1,"base":100,"total":200,"sequence":["confirmed","grant"]},
-    {"placementId":"result.extra","source":"injected","event":"cancelled","confirmed":false,"baseKept":true,"grants":0}
+    {"placementId":"result.extra","source":"injected","event":"cancelled","confirmed":false,"baseKept":true,"grants":0},
+    {"placementId":"result.extra","source":"injected","event":"not-ready","ready":false,"shows":0,"confirmed":false,"baseKept":true,"grants":0,"sequence":["trigger","returned","loaded"]}
   ]
 }
 ~~~

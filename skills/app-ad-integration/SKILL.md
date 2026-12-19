@@ -19,7 +19,7 @@ description: "规划游戏与应用广告位，初期通过统一接口模拟成
 
 激励广告嵌入 HUD、菜单或结算弹窗时，按[游戏界面设计规则及结算示例](../app-ui-layout/SKILL.md#game-ui-design-rules)设计可选入口、入账反馈与区域收起后的排布。按场景强化[收益感、挽回感与操作吸引力](../app-ui-layout/references/task-details.md#rewarded-presentation)。奖励判定和发放沿用当前渠道与业务约定。
 
-1. 技术方案明确资格、频控、发放和记录的责任方，统一接口和结果语义。V1 沿实际路径登记点位、回退和用例。初期模拟默认成功，激励返回模拟完成。业务按原任务结算去重，异常在受控测试中单独注入。
+1. 技术方案明确资格、频控、发放和记录的责任方。激励视频与插页互斥，同一任务只选一种，冲突即跳过。禁止为广告请求、回调和互斥状态建业务实体。V1 登记点位、回退和用例。初期模拟默认成功，激励返回模拟完成。按原任务结算去重，异常单独注入。
 2. V2 将入口和业务结果纳入设计稿。模拟和真实接入都不为广告准备设计显示状态、文案或动效。按[玩家视角与广告示意](../app-asset-workflow/references/style-and-production.md#player-view-generation)用可辨认的激励广告图标配收益或动作，不重复说明观看条件。确需补字时按[图标旁的文字例外](../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)逐项说明依据。V3 按已选接入方式回归，核对读屏名称未回填为可见标签。V4 由用户核对操作前能否辨认条件。
 3. 版本与渠道明确选择真实接入后，按下述平台要求实施并验证。保留统一业务接口，用适配器转换真实结果。不可用、关闭或失败时遵守规格中的继续路径。条件不足时只交接已验证的模拟范围和缺口。
 
@@ -39,7 +39,7 @@ TapTap 直接复用[已交付的聚合广告代码与安装／下载入口](../a
 
 ## 关键边界
 
-- 真实广告遵守[SDK 不阻塞应用流程](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md#sdk-不阻塞应用流程)。预加载、刷新、重试和平台接管前的准备均在后台静默处理。即使用户已点击，也不触发[加载显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)，不改变按钮文案、显示转圈或锁住输入。未就绪立即走约定回退，不排队。激励奖励仅按真实奖励回调发放，初期模拟不得冒充真实回调。
+- 遵守[SDK 不阻塞应用流程](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md#sdk-不阻塞应用流程)。预加载、刷新和重试均后台静默，不触发[加载显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)，不改按钮、不转圈、不锁输入。激励视频点击同步返回受理结果，不等待加载。未就绪立即回退，不排队或补播。受理不发奖，真实奖励仅按有效确认结算，模拟不得冒充真实回调。
 - 广告 SDK 的实现归属遵循[独立管理与初始化规范](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md)，广告业务状态与 SDK 初始化状态分别管理。
 - 不自行创建/修改广告账户、部署线上ID或执行外部写入；测试配置不得进入正式发行包。
 - 浏览器政策、移动SDK/API与审核条件由当前栈适配和当前平台事实确认。

@@ -161,6 +161,21 @@ test('模块卡片一次统一确认并封存所有实体', { timeout: 15000 }, 
   assert.doesNotThrow(() => assertFinalizedModuleEntityReview(frozen));
 });
 
+/** 实体卡可直接读取草案，在生成审阅行之前也要拒绝广告临时状态。 */
+test('独立实体审阅不接受广告请求或展示状态', async (t) => {
+  const { repo } = await workspaces(t);
+  const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
+  const plan = registrationPlan();
+  const [record] = plan.dataLayer.records;
+  for (const patch of [{ id: 'RewardedAdRequest' }, { name: '插页广告展示状态' }, { meaning: '激励视频请求状态' }]) {
+    plan.dataLayer.records = [{ ...record, ...patch }];
+    await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+    assert.throws(() => inspectEntityReview(repo, target), {
+      code: 'V1_ENTITY_REVIEW_REQUIRED', message: /广告服务维护临时状态.*原任务结算/,
+    });
+  }
+});
+
 /** 在相同工作项内封存两条定义，为增量确认和整卡顺序检查提供共同起点。 */
 async function prepareConfirmedEntities(t) {
   const { repo } = await workspaces(t);

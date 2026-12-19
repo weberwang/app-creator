@@ -8,6 +8,11 @@ export type CrazyAdType = 'midgame' | 'rewarded';
 export interface CrazyAdCallbacks { adStarted?: () => void; adFinished?: () => void; adError?: (error: CrazyGamesError) => void }
 /** 广告真实结果；SDK 没有公开独立的取消回调，因此不猜测取消状态。 */
 export type RewardedAdResult = ({ status: 'completed' } | { status: 'unsupported' | 'error'; error: unknown }) & { onStartedError?: unknown };
+/** 激励广告的即时触发结果；started 只表示已发起请求，须以 outcome 的 completed 判定发奖。 */
+export type RewardedAdTrigger =
+  | { status: 'started'; outcome: Promise<RewardedAdResult> }
+  | { status: 'busy' | 'not-ready' }
+  | { status: 'error'; error: unknown };
 /** 横幅固定尺寸请求。 */
 export interface BannerRequest { id: string; width: number; height: number }
 /** 平台设置。 */

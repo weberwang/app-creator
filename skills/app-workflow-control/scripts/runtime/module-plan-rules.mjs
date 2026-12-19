@@ -1,4 +1,5 @@
 import { WorkflowError } from './io.mjs';
+import { assertBusinessEntity } from './module-entity-review.mjs';
 
 /** 沿用方案条目的分类，按流程反查每个条目的用途。 */
 const flowFields = {
@@ -128,6 +129,7 @@ export function assertModuleDomain(plan, entries) {
     const recordId = record.id.trim();
     if (ids.has(recordId)) throw new WorkflowError(`V1 模块数据项标识重复：${recordId}`);
     ids.add(recordId);
+    assertBusinessEntity(record, 'V1_GRILLING_REQUIRED');
     for (const [key, label] of Object.entries({
       meaning: '业务含义',
       identity: '身份识别方式',

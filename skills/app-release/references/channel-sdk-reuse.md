@@ -25,7 +25,7 @@
 
 | 实现 | 路径与具体入口 |
 | --- | --- |
-| TypeScript 微信 | [api.ts](../assets/channel-sdks/typescript/wechat/api.ts)：`loginCredential`、`showRewardedAd`、`payMidas`、`payGameItem`、`requestVirtualPayment`、`payVirtual`；[具名方法与对象](../assets/channel-sdks/typescript/wechat/platform.generated.ts)提供渠道原始方法及广告／平台对象的明确方法 |
+| TypeScript 微信 | [api.ts](../assets/channel-sdks/typescript/wechat/api.ts) 提供 `loginCredential`、`preloadRewardedAd`、`showRewardedAd`、`payMidas`、`payGameItem`、`requestVirtualPayment`、`payVirtual`。[具名方法与对象](../assets/channel-sdks/typescript/wechat/platform.generated.ts)提供渠道原始方法及广告／平台对象的明确方法 |
 | TypeScript CrazyGames | [api.ts](../assets/channel-sdks/typescript/crazygames/api.ts)：`api.game`、`api.ad`、`api.banner`、`api.user`、`api.data`、`api.analytics`、`api.store`；包括 `ad.showRewardedAd()`、`user.login()`、`store.purchase(itemId)` |
 | Unity | [Unity 接入说明](../assets/channel-sdks/unity/integration.md)：`IChannelCapabilities.Wechat` 与 `.CrazyGames`，按官方 C# 类型逐项调用；广告等平台返回对象也有明确具名封装 |
 
@@ -61,18 +61,37 @@ TapTap 的 Unity 模块使用[本目录接入说明](../assets/channel-sdks/unit
 
 同一有效配置重复选择复用实例与初始化任务。切换前释放旧实例，厂商初始化尚未结束时不重建并发初始化。初始化分别投递，不让首帧或无关模块等待 SDK；超时不算成功，旧完成不能复活已释放实例。SDK 原始初始化方法只由管理器调用，不作为第二业务入口公开。
 
-具名接口在 SDK 真实就绪后使用，例如：
+具名接口在 SDK 真实就绪后使用。微信登录用 `channel.api.loginCredential()`，支付用 `channel.api.payGameItem(serverSignedOrder)`。支付返回 `client_completed` 后仍由订单服务核验。CrazyGames 对应使用 `channel.api.user.login()` 和 `channel.api.store.purchase(itemId)`。业务直接持有的 SDK 对象按其具体 `off...` 和 `destroy` 方法释放。
+
+<a id="rewarded-trigger"></a>
+
+## 激励视频触发与结算
+
+把预加载放在已授权的后台流程。点击处理函数直接返回，无可用广告时保留基础结果，不显示准备状态，不记录待播请求。`started` 只代表已发起展示请求。业务仅在平台实际接管时暂停必要输入和音频，且仅在 `outcome` 明确返回 `completed` 后向原任务提交一次奖励确认。
 
 ```ts
-// 业务接收当前引擎的 WechatCapabilities；广告参数来自项目实际配置。
-const login = await channel.api.loginCredential();
-const result = await channel.api.showRewardedAd(adOptions);
-// 只有 result.status === 'completed' 才进入已有奖励结算流程。
-const payment = await channel.api.payGameItem(serverSignedOrder);
-// payment 为 client_completed 时继续由订单服务核验，不凭客户端结果发货。
+// 微信后台准备，页面入口与加载回调均不调用展示。
+if (channel.state === 'ready') void channel.api.preloadRewardedAd(adOptions).catch(recordLoadError);
+
+/** 用户主动点击时只消费当前缓存。回调绑定原结算身份，防止切页后串账。 */
+function onRewardClick(settlementId: string) {
+  if (channel.state !== 'ready') return 'not-ready';
+  const attempt = channel.api.showRewardedAd(adOptions);
+  if (attempt.status === 'started') {
+    void attempt.outcome.then(result => settleOriginalTask(settlementId, result)).catch(recordSettlementError);
+  }
+  return attempt.status;
+}
 ```
 
-CrazyGames 的对应业务使用 `channel.api.user.login()`、`channel.api.ad.showRewardedAd()`、`channel.api.store.purchase(itemId)`。两段示例分别属于所选渠道，不在同一渠道上混用。SDK 返回的广告、按钮等对象由业务持有者按其具体 `off...`／`destroy` 方法释放；渠道销毁不等于自动取消所有业务操作。
+示例的 `settleOriginalTask` 由项目实现，取消、失败和无有效确认均不发奖。未受理时直接处理 `not-ready`、`busy`、`unsupported` 或 `error` 等实际返回值，不等待后续事件。准备失败的诊断和结算保存重试独立于点击路径。
+
+| 渠道 | 点击调用 | 准备与释放 |
+| --- | --- | --- |
+| 微信小游戏 | `channel.api.showRewardedAd(adOptions)` | 同广告位和配置复用后台加载。每次展示消费一个对象，后续在后台另行准备。配置或授权变化时调用 `releaseRewardedAds()` 清理未使用缓存。释放渠道不会丢弃已受理的结算 |
+| CrazyGames | `channel.api.ad.showRewardedAd(onStarted)` | 直接提交平台请求，`onStarted` 只用于实际播放时的暂停处理 |
+| YouTube Playables | `channel.api.ads.showRewardedAd(rewardId)` | 底层 `requestRewardedAd` 仅在明确返回 `true` 时映射为 `completed` |
+| TapTap 小游戏 | 已持有激励句柄的 `tryShow()` | 按现有宿主就绪事件准备，失败隔离时同样立即结束本次尝试 |
 
 ## YouTube Playables
 

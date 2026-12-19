@@ -1,4 +1,5 @@
 import { WechatPlatformApi } from './platform.generated';
+import { claimFullscreen, guardFullscreenHandle } from '../fullscreen-ad';
 import type { Wechat } from './types.generated';
 
 export type { Wechat } from './types.generated';
@@ -6,7 +7,28 @@ export type { Wechat } from './types.generated';
 /** 登录凭证只用于可信服务端换取会话，不代表客户端已经完成身份认证。 */
 export type WechatLoginResult = { status: 'code_acquired'; code: string } | { status: 'error'; error: unknown };
 /** 激励广告只有明确完整观看才返回 completed。 */
-export type WechatRewardedAdResult = { status: 'completed' | 'dismissed' } | { status: 'unsupported' | 'error'; error: unknown };
+export type WechatRewardedAdResult = { status: 'completed' | 'dismissed' } | { status: 'error'; error: unknown };
+/** 点击同步返回是否已提交展示，只有受理的请求才有后续结算。 */
+export type WechatRewardedAdTrigger =
+  | { status: 'started'; outcome: Promise<WechatRewardedAdResult> }
+  | { status: 'not-ready' | 'busy' | 'unsupported' }
+  | { status: 'error'; error: unknown };
+
+/** 每个广告位最多缓存一个对象，已展示的对象由原结算所有者持有至结束。 */
+interface RewardSlot {
+  options: Wechat.CreateRewardedVideoAdOption;
+  ad: Wechat.RewardedVideoAd;
+  loading: Promise<void>;
+  ready: boolean;
+  settle?: (result: WechatRewardedAdResult) => void;
+  fail: (error: unknown) => void;
+}
+
+/** 相同广告位的实例模式与分享设置也须匹配，避免在不同业务配置间串用。 */
+function matchesRewardOptions(slot: RewardSlot, options: Wechat.CreateRewardedVideoAdOption): boolean {
+  return !!slot.options.multiton === !!options.multiton
+    && !!slot.options.disableFallbackSharePage === !!options.disableFallbackSharePage;
+}
 /** 支付成功仅表示客户端流程完成，权益必须由服务端核验。 */
 export type WechatPaymentResult = { status: 'client_completed'; requiresVerification: true; receipt: unknown } | { status: 'cancelled' | 'error' | 'unsupported'; error: unknown };
 /** 业务提交支付时不自行注入第二套成功或失败回调。 */
@@ -29,7 +51,17 @@ interface VirtualPaymentRuntime extends Wechat.Runtime { requestVirtualPayment?:
 
 /** 微信渠道具名接口及可直接复用的登录、激励广告与支付处理。 */
 export class WechatApi extends WechatPlatformApi {
-  private rewardPending = false;
+  private readonly rewardSlots = new Map<string, RewardSlot>();
+
+  /** 直接使用具名插页句柄时也与激励视频共用宿主展示位。 */
+  override createInterstitialAd(...args: [options: Wechat.CreateInterstitialAdOption]) {
+    return guardFullscreenHandle(this.runtime, super.createInterstitialAd(...args), this.assertReady);
+  }
+
+  /** 直接使用具名激励句柄时必须遵守同一互斥规则。 */
+  override createRewardedVideoAd(...args: [options: Wechat.CreateRewardedVideoAdOption]) {
+    return guardFullscreenHandle(this.runtime, super.createRewardedVideoAd(...args), this.assertReady);
+  }
 
   /** 使用官方登录回调取得短期 code，失败不伪造游客身份或服务器会话。 */
   loginCredential(timeout?: number): Promise<WechatLoginResult> {
@@ -44,46 +76,85 @@ export class WechatApi extends WechatPlatformApi {
     });
   }
 
-  /** 为每次用户主动请求创建独立广告对象，监听与该对象一起释放。 */
-  showRewardedAd(options: Wechat.CreateRewardedVideoAdOption): Promise<WechatRewardedAdResult> {
+  /** 在后台准备一次性广告。加载结束只更新缓存，不保存点击意图或自动展示。 */
+  async preloadRewardedAd(options: Wechat.CreateRewardedVideoAdOption): Promise<void> {
     this.assertReady();
-    if (this.rewardPending) return Promise.resolve({ status: 'error', error: new Error('已有激励广告请求正在进行') });
-    if (typeof this.runtime.createRewardedVideoAd !== 'function') return Promise.resolve({ status: 'unsupported', error: new Error('当前宿主没有激励广告接口') });
-    this.rewardPending = true;
-    return new Promise((resolve) => {
-      let settled = false;
-      let ad: Wechat.RewardedVideoAd | undefined;
-      /** 已受理广告的回调仍可结算；清理直接使用持有对象，不被页面或渠道释放截断。 */
-      const finish = (result: WechatRewardedAdResult): void => {
-        if (settled) return;
-        settled = true;
-        this.rewardPending = false;
-        if (ad) {
-          // 释放异常不能把真实完成改成错误，也不能阻止其他监听和对象释放。
-          for (const cleanup of [() => ad?.offClose(onClose), () => ad?.offError(onError), () => ad?.destroy()]) {
-            try { cleanup(); } catch {}
-          }
-        }
-        resolve(result);
-      };
-      /** 缺少明确完成标记时不给奖励，不沿用旧版 undefined 等同完成的推断。 */
-      const onClose = (result: Wechat.RewardedVideoAdOnCloseListenerResult): void => {
-        if (result?.isEnded === true) finish({ status: 'completed' });
-        else if (result?.isEnded === false) finish({ status: 'dismissed' });
-        else finish({ status: 'error', error: new Error('广告关闭结果缺少完成标记') });
-      };
-      /** 广告加载或展示错误不返回完成。 */
-      const onError = (error: unknown): void => finish({ status: 'error', error });
-      try {
-        ad = this.runtime.createRewardedVideoAd(options);
-        ad.onClose(onClose);
-        if (settled) return;
-        ad.onError(onError);
-        if (settled) return;
-        // 原始 load/show 均保留在具名接口；此便捷路径不自动重试或叠加平台广告频控。
-        void ad.load().then(() => { if (!settled) { this.assertReady(); return ad?.show(); } }).catch(onError);
-      } catch (error) { finish({ status: 'error', error }); }
+    const { adUnitId } = options;
+    const existing = this.rewardSlots.get(adUnitId);
+    if (existing) {
+      if (!matchesRewardOptions(existing, options)) throw new Error('广告位配置已变化，请先释放旧缓存');
+      if (existing.settle) throw new Error('当前广告位仍在展示');
+      return existing.loading;
+    }
+    const ad = this.runtime.createRewardedVideoAd({ ...options });
+    let loaded!: () => void;
+    let rejected!: (error: unknown) => void;
+    const loading = new Promise<void>((resolve, reject) => { loaded = resolve; rejected = reject; });
+    const slot: RewardSlot = { options: { ...options }, ad, loading, ready: false, fail };
+    this.rewardSlots.set(adUnitId, slot);
+
+    /** 同一个实例只处理首次终态。先撤销占用，再清理监听，防止销毁时重入。 */
+    const finish = (result: WechatRewardedAdResult): void => {
+      if (this.rewardSlots.get(adUnitId) !== slot) return;
+      this.rewardSlots.delete(adUnitId);
+      for (const cleanup of [() => ad.offClose(onClose), () => ad.offError(fail), () => ad.destroy()]) {
+        try { cleanup(); } catch {}
+      }
+      if (slot.settle) slot.settle(result);
+      else if (result.status === 'error') rejected(result.error);
+    };
+    /** 未触发展示时的关闭事件不能为本次或以后的请求提供奖励。 */
+    const onClose = (event: Wechat.RewardedVideoAdOnCloseListenerResult): void => {
+      if (!slot.settle || typeof event?.isEnded !== 'boolean') fail(new Error('广告关闭缺少有效展示或完成标记'));
+      else finish({ status: event.isEnded ? 'completed' : 'dismissed' });
+    };
+    /** SDK 错误和预加载取消共用清理路径，迟到的加载结果不能复活缓存。 */
+    function fail(error: unknown): void { finish({ status: 'error', error }); }
+
+    try {
+      ad.onClose(onClose);
+      if (this.rewardSlots.get(adUnitId) === slot) ad.onError(fail);
+      if (this.rewardSlots.get(adUnitId) === slot) {
+        void ad.load().then(() => {
+          if (this.rewardSlots.get(adUnitId) !== slot) return;
+          slot.ready = true;
+          loaded();
+        }, fail);
+      }
+    } catch (error) { fail(error); }
+    return loading;
+  }
+
+  /** 只消费点击当下同配置的已加载对象，未就绪立即结束，下一次须重新主动触发。 */
+  showRewardedAd(options: Wechat.CreateRewardedVideoAdOption): WechatRewardedAdTrigger {
+    try { this.assertReady(); } catch { return { status: 'not-ready' }; }
+    if (typeof this.runtime.createRewardedVideoAd !== 'function') return { status: 'unsupported' };
+    const slot = this.rewardSlots.get(options.adUnitId);
+    if (slot?.settle) return { status: 'busy' };
+    if (!slot?.ready || !matchesRewardOptions(slot, options)) return { status: 'not-ready' };
+    const release = claimFullscreen(this.runtime);
+    if (!release) return { status: 'busy' };
+
+    // 宿主可能在 show 内同步关闭，必须在调用前锁定唯一结算对象。
+    slot.ready = false;
+    const outcome = new Promise<WechatRewardedAdResult>((resolve) => {
+      slot.settle = (result) => { release(); resolve(result); };
     });
+    try { void Promise.resolve(slot.ad.show()).catch(slot.fail); }
+    catch (error) {
+      if (this.rewardSlots.get(options.adUnitId) === slot) {
+        slot.fail(error);
+        return { status: 'error', error };
+      }
+    }
+    return { status: 'started', outcome };
+  }
+
+  /** 离开渠道时仅清理准备中的请求和未展示缓存，保留已受理展示的结算。 */
+  releaseRewardedAds(): void {
+    for (const slot of [...this.rewardSlots.values()]) {
+      if (!slot.settle) slot.fail(new Error('已释放激励广告缓存'));
+    }
   }
 
   /** 发起米大师游戏币支付，客户端结果只交给已有订单服务继续核验。 */

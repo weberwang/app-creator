@@ -1,4 +1,5 @@
 import { getRewardedController, type TapRewardedController } from './rewarded';
+import { guardFullscreenHandle } from '../fullscreen-ad';
 import { TapBanner, TapCloudSave, TapInterstitial, TapLeaderboard, TapUserButton } from './objects';
 import type { TapCloudSaveManager, TapLeaderboardManager } from './services';
 import type {
@@ -43,7 +44,11 @@ export class TaptapApi {
   /** 创建 Banner 对象；展示、回调和销毁由持有者负责。 */
   createBannerAd(options: TapBannerOptions): TapBannerAd { this.assertReady(); if (!this.runtime.createBannerAd) throw new Error('当前宿主没有 Banner 广告接口'); return new TapBanner(this.runtime.createBannerAd(options), this.assertReady); }
   /** 创建插屏对象；实际显示失败不阻断游戏。 */
-  createInterstitialAd(options: TapAdOptions): TapInterstitialAd { this.assertReady(); if (!this.runtime.createInterstitialAd) throw new Error('当前宿主没有插屏广告接口'); return new TapInterstitial(this.runtime.createInterstitialAd(options), this.assertReady); }
+  createInterstitialAd(options: TapAdOptions): TapInterstitialAd {
+    this.assertReady();
+    if (!this.runtime.createInterstitialAd) throw new Error('当前宿主没有插屏广告接口');
+    return guardFullscreenHandle(this.runtime, new TapInterstitial(this.runtime.createInterstitialAd(options), this.assertReady), this.assertReady);
+  }
   /** 获取宿主共享的激励广告，等待 onLoad 期间业务无需等待。 */
   prepareRewardedAd(options: TapAdOptions): TapRewardedController { return getRewardedController(this.runtime, options, this.assertReady); }
   /** 原样转发服务端签名；客户端成功回调不代表订单已验签和发货。 */

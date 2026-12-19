@@ -2,6 +2,28 @@ import { createHash } from 'node:crypto';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
+/** 只匹配完整的广告运行过程名称，不从字段类型、业务说明中的片段推断实体用途。 */
+function isAdRuntimeLabel(value) {
+  if (typeof value !== 'string') return false;
+  const label = value.toLowerCase().replace(/[\s_.-]+/g, '').replace(/。$/, '');
+  const operation = label.replace(/^(?:ad|rewarded(?:ad|video(?:ad)?)|interstitial(?:ad)?|广告|激励(?:广告|视频(?:广告)?)|插[页屏](?:广告)?)(?:sdk)?/, '');
+  if (operation === label) return false;
+  // “请求记录”指请求本身，不能通用地去掉“记录”，否则会误拦展示记录等投放数据。
+  const action = operation.replace(/(?:entity|实体)$/, '').replace(/(?:state|status|状态|中)$/, '');
+  return /^(?:request(?:record)?|response|cache|ready|preload|load|loading|show|showing|display|playback)$/.test(action)
+    || /^(?:load|show|display|playback)?(?:callback|mutex|mutexlock|lock)$/.test(action)
+    || /^(?:请求(?:记录)?|响应|缓存|就绪|预加载|加载|展示|播放)$/.test(action)
+    || /^(?:加载|展示|播放)?(?:回调|互斥锁?|锁)$/.test(action);
+}
+
+/** 全局清单、模块冻结和独立审阅都在接纳业务实体前排除广告服务的临时状态。 */
+export function assertBusinessEntity(record, code) {
+  const label = [record.id, record.name, record.meaning].find(isAdRuntimeLabel);
+  if (label) {
+    throw new WorkflowError(`“${label}”不能单独登记为业务实体，请由广告服务维护临时状态，奖励或权益沿用原任务结算。`, code);
+  }
+}
+
 /** 用稳定的字段顺序计算实体版本，避免 JSON 格式调整使确认失效。 */
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -27,11 +49,13 @@ export function moduleReviewEntities(plan) {
     identity: '身份识别', source: '来源', owner: '所有者',
     access: '读写入口', persistence: '持久化', lifecycle: '生命周期', consumers: '消费者', verification: '验收引用',
   };
-  for (const { id, name, meaning: description, fields: recordFields, ...properties } of plan.dataLayer?.records ?? []) {
+  for (const record of plan.dataLayer?.records ?? []) {
+    const { id, name, meaning: description, fields: recordFields, ...properties } = record;
     const key = `record:${id}`;
     if (typeof id !== 'string' || !id.trim() || rows.has(key)) {
       throw new WorkflowError(`V1 实体审阅标识缺失或重复：${key}`);
     }
+    assertBusinessEntity(record, plan.scope === 'global' ? 'GLOBAL_DATA_REQUIRED' : 'V1_ENTITY_REVIEW_REQUIRED');
     rows.set(key, {
       key, kind: 'record', name: name || id, description: description ?? '',
       ...(typeof description === 'string' && { descriptionHtml: renderWorkshopMarkdown(description) }),

@@ -359,6 +359,41 @@ test('D13 模块验收按 kind 和 id 联合定位，拒绝全局流程字符串
   }
 });
 
+/** 不带审阅回执直接读取，以单独验证 V1 数据合同的准入规则。 */
+test('V1 不为激励视频和插页广告服务的临时状态建立实体', (t) => {
+  const f = fixture(t);
+  const [record] = f.plan.dataLayer.records;
+  for (const patch of [
+    { id: 'AdRequest' }, { id: 'InterstitialAdRequest' }, { id: 'rewarded_video_ad_callback' },
+    { id: 'AdMutex' }, { id: 'RewardedAdShowState' }, { id: '广告缓存' },
+    { id: 'AdRequestRecord' }, { id: 'InterstitialAdResponse' }, { id: 'AdDisplayMutexLock' },
+    { name: '插屏广告请求' }, { name: '广告请求记录' }, { name: '激励视频请求实体' },
+    { name: '广告响应' }, { name: '广告就绪状态' }, { name: '广告展示互斥锁' },
+    { name: '激励广告回调' }, { name: '插页展示状态' }, { meaning: '广告 SDK 请求' },
+  ]) {
+    f.plan.dataLayer.records = [{ ...record, ...patch }];
+    assert.throws(() => f.read(f.plan), {
+      code: 'V1_GRILLING_REQUIRED', message: /广告服务维护临时状态.*原任务结算/,
+    });
+  }
+});
+
+/** 权益、订单与配置有独立的业务含义，字段里的 SDK 类型也不是实体声明。 */
+test('V1 允许广告关联的业务实体以及一般 SDK 请求类型', (t) => {
+  const f = fixture(t);
+  const [record] = f.plan.dataLayer.records;
+  f.plan.dataLayer.records = [
+    { ...record, id: 'RewardedAdEntitlement', name: '广告奖励权益', meaning: '激励广告回调后已领取的权益' },
+    { ...record, id: 'AdRequestAudit', name: '广告请求审计记录', meaning: '广告请求异常的独立审计结果' },
+    { ...record, id: 'AdRewardRecord', name: '激励视频发奖记录', meaning: '已发放的奖励流水' },
+    { ...record, id: 'AdOrder', name: '广告订单', meaning: '广告请求对应的投放订单' },
+    { ...record, id: 'AdRequestConfig', name: '广告请求配置', meaning: '广告业务配置',
+      fields: [{ ...record.fields[0], type: 'AdRequest' }] },
+    { ...record, id: 'SdkRequest', name: 'SDK 请求' },
+  ];
+  assert.doesNotThrow(f.read);
+});
+
 /** 模块字段在单个实体内去除首尾空白后查重，显示名称不参与判定。 */
 test('D14 拒绝空属性清单、缺失基本信息和改名后仍重复的属性标识', (t) => {
   const f = fixture(t);

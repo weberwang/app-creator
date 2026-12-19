@@ -11,7 +11,7 @@
 | `placementId` | V1 点位 `id`，渠道、权益和频控从该点位读取 |
 | `source` | `simulated` 为本版模拟接口，`live` 为已接入渠道的授权测试环境，`injected` 为隔离的异常或回调重放实验 |
 | `event` | 本次操作的结果或触发的生命周期事件 |
-| `sequence` | 激励实际入账或插页实际导航时必填。从本次受控实测日志中按发生顺序提取事件字符串数组，保留重复动作与迟到回调 |
+| `sequence` | 激励未就绪（`not-ready`）、激励实际入账或插页实际导航时必填。从本次受控实测日志中按发生顺序提取事件字符串数组，保留重复动作与迟到回调 |
 
 每个启用点位至少一条正常路径和一条适用异常。正常路径必须来自 V1 的 `delivery`，不能用故障注入补齐。异常可来自相同接入方式或隔离注入。默认模拟成功的接口保持原行为，在项目测试中独立注入异常。真实接入使用测试广告或支付沙箱，保留环境与来源记录。真机、外部写入、付费等操作仍需单独授权。
 
@@ -19,9 +19,15 @@
 
 **激励与插页的互斥。** 同一渠道、同一接入方式同时启用两者时，两类记录都填 `taskId`。同渠道有两种形式时，隔离注入的记录也填此字段。独立样本分配不同任务标识，同一任务内跨页面、重试和重放沿用同一标识及 `source`。例如任务 A 主动点击激励后取消，切换时插页也记 A，须为 `conflict: true`、`skipped`，展示 0 次。另用未发起激励的任务 B 验证正常插页。控制器按渠道、来源和任务汇总，插页展示和导航各至多一次。仅启用一种时可省略 `taskId`，填入时仍核对累计次数。
 
-控制器核对上报条件、顺序、结果、覆盖关系和证据绑定。项目需在独立输出中保留触发、回调、实际入账、导航及布局测量的先后顺序，核实来源与事实。`sequence` 不要求时间戳或重新接入渠道，不能从期望结果反推或拼接。未发生入账或导航时可省略，若填写则相应动作次数须为 0，激励的确认事实仍须一致。其他形式不要求此字段。控制器不会调广告接口、运行支付流程、从自由文本推断结果或替用户验收画面。下文列出可选分支，项目按 V1 约定和实际风险选择适用场景，示例数字不作为默认配置。
+控制器核对上报条件、顺序、结果、覆盖关系和证据绑定。项目需在独立输出中保留触发、回调、实际入账、导航及布局测量的先后顺序，核实来源与事实。`sequence` 不要求时间戳或重新接入渠道，不能从期望结果反推或拼接。除 `not-ready` 外，未发生入账或导航时可省略，若填写则相应动作次数须为 0，激励的确认事实仍须一致。其他形式不要求此字段。控制器不会调广告接口、运行支付流程、从自由文本推断结果或替用户验收画面。下文列出可选分支，项目按 V1 约定和实际风险选择适用场景，示例数字不作为默认配置。
 
 ## 激励 `rewarded`
+
+补测两个顺序。激励受理后从另一页面触发插页，插页展示次数为零。插页受理后点击激励，立即返回忙碌或不可用，不发奖。关闭后观察不得补播，再用新任务验证可以正常展示。回放旧关闭事件不得解锁新展示。`taskId` 复用业务任务标识，`placementRuns` 仅为验收证据，禁止据此实现广告请求实体。
+
+触发时在同一调用栈检查返回值，须立即得到是否受理的结果。触发接口不得返回 Promise，也不能等初始化、加载、重试或超时。受理只表示本次展示请求已启动，最终奖励另按有效确认结算。
+
+验证未就绪时，先挂起后台加载，触发一次激励（`trigger`），核对已同步返回未受理（`returned`）且基础结果可用，再释放加载回调（`loaded`）。按此顺序记录 `not-ready`，只允许迟到的 `loaded` 重复。不得排队、补播或发奖，`shows` 统计至迟到回调处理完毕。渠道未提供加载信号时，可用 `injected` 隔离验证，不要求正式渠道提供加载记录。
 
 从两个共享入口请求同一权益，并重放完成回调。在账本按原任务核对实际入账，再用另一任务检查旧回调不会串账。下面是同一状态的 `placementRuns` 片段，V1 的 `benefit.operation` 为 `multiply`，`value` 为 2。
 
@@ -29,7 +35,8 @@
 [
   {"placementId":"result.extra","source":"simulated","event":"completed","confirmed":true,"settlementId":"task-8","grants":1,"grantedTo":"task-8","base":100,"total":200,"sequence":["confirmed","grant"]},
   {"placementId":"result.extra","source":"simulated","event":"completed","confirmed":true,"settlementId":"task-8","grants":0},
-  {"placementId":"result.extra","source":"injected","event":"cancelled","confirmed":false,"grants":0,"baseKept":true}
+  {"placementId":"result.extra","source":"injected","event":"cancelled","confirmed":false,"grants":0,"baseKept":true},
+  {"placementId":"result.extra","source":"injected","event":"not-ready","ready":false,"shows":0,"confirmed":false,"grants":0,"baseKept":true,"sequence":["trigger","returned","loaded"]}
 ]
 ~~~
 

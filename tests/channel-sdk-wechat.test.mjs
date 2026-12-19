@@ -32,12 +32,13 @@ before(() => {
   temp = mkdtempSync(join(tmpdir(), 'channel-wechat-named-'));
   writeFileSync(join(temp, 'package.json'), '{"type":"commonjs"}');
   const files = readdirSync(source).filter((name) => name.endsWith('.ts')).map((name) => join(source, name));
-  const result = spawnSync(process.execPath, [compiler, '--strict', '--target', 'ES2020', '--module', 'commonjs', '--rootDir', source, '--outDir', temp, ...files], { encoding: 'utf8', windowsHide: true });
+  // 微信和其他渠道共用上一级的全屏展示互斥逻辑。
+  const result = spawnSync(process.execPath, [compiler, '--strict', '--target', 'ES2020', '--module', 'commonjs', '--rootDir', dirname(source), '--outDir', temp, ...files], { encoding: 'utf8', windowsHide: true });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const load = createRequire(join(temp, 'package.json'));
-  ({ WechatApi } = load('./api.js'));
-  generated = load('./platform.generated.js');
+  ({ WechatApi } = load('./wechat/api.js'));
+  generated = load('./wechat/platform.generated.js');
 });
 
 after(() => {
@@ -98,54 +99,146 @@ test('登录只返回临时 code，失败、空 code 和同步异常不冒充认
   }
 });
 
-/** 创建可控激励广告，保存原始监听以复现关闭、错误和重复通知。 */
-function rewardedFixture() {
+/** 创建可控激励广告，保留原始监听以复现迟到或重复通知。 */
+function rewardedFixture(interstitial) {
   let close;
   let error;
   let destroyed = 0;
   let shown = 0;
+  let loads = 0;
   let ready = true;
+  const options = { adUnitId: 'test-only' };
   const ad = {
     onClose(callback) { close = callback; }, offClose(callback) { assert.equal(callback, close); },
     onError(callback) { error = callback; }, offError(callback) { assert.equal(callback, error); },
-    load: () => Promise.resolve(), show: () => { shown++; return Promise.resolve(); }, destroy: () => { destroyed++; },
+    load() { loads++; return Promise.resolve(); }, show() { shown++; return Promise.resolve(); },
+    destroy() { destroyed++; },
   };
-  const api = new WechatApi({ createRewardedVideoAd: () => ad }, () => { if (!ready) throw new Error('released'); });
-  return { api, ad, close: (value) => close(value), error: (value) => error(value), release: () => { ready = false; }, get destroyed() { return destroyed; }, get shown() { return shown; } };
+  const api = new WechatApi({ createRewardedVideoAd: () => ad, createInterstitialAd: () => interstitial },
+    () => { if (!ready) throw new Error('released'); });
+  return { api, ad, options, close: (value) => close(value), error: (value) => error(value),
+    preload: () => api.preloadRewardedAd(options), trigger: () => api.showRewardedAd(options),
+    release() { ready = false; api.releaseRewardedAds(); },
+    get destroyed() { return destroyed; }, get shown() { return shown; }, get loads() { return loads; } };
 }
+
+test('微信插页和激励双向互斥，展示成功仍占位，关闭、失败或销毁后才释放', { skip }, async () => {
+  let close;
+  let error;
+  let shows = 0;
+  const ad = {
+    onClose(fn) { close = fn; }, offClose() {}, onError(fn) { error = fn; }, offError() {},
+    async show() { shows++; }, destroy() {},
+  };
+  const f = rewardedFixture(ad);
+  const interstitial = f.api.createInterstitialAd({ adUnitId: 'interstitial' });
+  await interstitial.show();
+  await f.preload();
+  assert.equal(f.trigger().status, 'busy');
+  assert.equal(f.shown, 0);
+  const oldClose = close;
+  close();
+  const reward = f.trigger();
+  assert.equal(reward.status, 'started');
+  oldClose();
+  await assert.rejects(interstitial.show(), /全屏广告/);
+  assert.equal(shows, 1);
+  f.close({ isEnded: false });
+  assert.equal((await reward.outcome).status, 'dismissed');
+  await interstitial.show();
+  error();
+  const direct = f.api.createRewardedVideoAd(f.options);
+  await direct.show();
+  await assert.rejects(interstitial.show(), /全屏广告/);
+  direct.destroy();
+  ad.show = async () => { throw new Error('无法展示'); };
+  await assert.rejects(interstitial.show(), /无法展示/);
+  await f.preload();
+  assert.equal(f.trigger().status, 'started');
+  f.close({ isEnded: true });
+});
+
+test('空缓存和加载中均同步拒绝，迟到加载只更新缓存，下一次主动点击才展示', { skip }, async () => {
+  const f = rewardedFixture();
+  assert.deepEqual(f.trigger(), { status: 'not-ready' });
+  assert.equal(f.loads, 0);
+  const first = f.preload();
+  const second = f.preload();
+  assert.equal(f.loads, 1);
+  assert.deepEqual(f.trigger(), { status: 'not-ready' });
+  await Promise.all([first, second]);
+  assert.equal(f.shown, 0);
+  assert.deepEqual(f.api.showRewardedAd({ adUnitId: 'other' }), { status: 'not-ready' });
+  assert.deepEqual(f.api.showRewardedAd({ ...f.options, multiton: true }), { status: 'not-ready' });
+  await assert.rejects(f.api.preloadRewardedAd({ ...f.options, disableFallbackSharePage: true }), /配置/);
+  const attempt = f.trigger();
+  assert.equal(attempt.status, 'started');
+  assert.equal(f.shown, 1);
+  assert.equal(f.loads, 1);
+  assert.deepEqual(f.trigger(), { status: 'busy' });
+  await assert.rejects(f.preload(), /展示/);
+  f.close({ isEnded: true });
+  assert.deepEqual(await attempt.outcome, { status: 'completed' });
+  assert.deepEqual(f.trigger(), { status: 'not-ready' });
+  assert.equal(f.shown, 1);
+  assert.equal(f.loads, 1);
+  assert.deepEqual(new WechatApi({}, () => {}).showRewardedAd(f.options), { status: 'unsupported' });
+});
 
 test('激励完成、提前关闭、未知关闭与错误分别结算，重复回调只清理一次', { skip }, async () => {
   for (const [result, expected] of [[{ isEnded: true }, 'completed'], [{ isEnded: false }, 'dismissed'], [undefined, 'error']]) {
-    const fixture = rewardedFixture();
-    const pending = fixture.api.showRewardedAd({ adUnitId: 'test-only' });
-    assert.equal((await fixture.api.showRewardedAd({ adUnitId: 'test-only' })).status, 'error');
-    await Promise.resolve();
-    fixture.close(result);
-    fixture.close({ isEnded: true });
-    fixture.error({ errCode: 1004 });
-    assert.equal((await pending).status, expected);
-    assert.equal(fixture.destroyed, 1);
+    const f = rewardedFixture();
+    await f.preload();
+    const attempt = f.trigger();
+    assert.equal(attempt.status, 'started');
+    f.close(result);
+    f.close({ isEnded: true });
+    f.error({ errCode: 1004 });
+    assert.equal((await attempt.outcome).status, expected);
+    assert.equal(f.destroyed, 1);
   }
-  const fixture = rewardedFixture();
-  const pending = fixture.api.showRewardedAd({ adUnitId: 'test-only' });
-  fixture.error({ errCode: 1004 });
-  fixture.close({ isEnded: true });
-  assert.equal((await pending).status, 'error');
+  const f = rewardedFixture();
+  await f.preload();
+  const attempt = f.trigger();
+  f.error({ errCode: 1004 });
+  f.close({ isEnded: true });
+  assert.equal((await attempt.outcome).status, 'error');
 });
 
-test('释放后不开始新的展示，但已经受理广告的可信迟到完成仍能结算', { skip }, async () => {
-  const beforeShow = rewardedFixture();
-  const pending = beforeShow.api.showRewardedAd({ adUnitId: 'test-only' });
-  beforeShow.release();
-  assert.equal((await pending).status, 'error');
-  assert.equal(beforeShow.shown, 0);
-  const accepted = rewardedFixture();
-  const acceptedResult = accepted.api.showRewardedAd({ adUnitId: 'test-only' });
-  await Promise.resolve();
-  accepted.release();
-  accepted.close({ isEnded: true });
-  assert.equal((await acceptedResult).status, 'completed');
-  assert.equal(accepted.destroyed, 1);
+test('预加载失败、展示抛错或拒绝后释放缓存，不在点击时重新加载', { skip }, async () => {
+  const f = rewardedFixture();
+  const error = new Error('unavailable');
+  f.ad.load = () => Promise.reject(error);
+  await assert.rejects(f.preload(), error);
+  assert.deepEqual(f.trigger(), { status: 'not-ready' });
+  f.ad.load = () => Promise.resolve();
+  await f.preload();
+  f.ad.show = () => { throw error; };
+  assert.deepEqual(f.trigger(), { status: 'error', error });
+  assert.deepEqual(f.trigger(), { status: 'not-ready' });
+  await f.preload();
+  f.ad.show = () => Promise.reject(error);
+  const attempt = f.trigger();
+  assert.equal(attempt.status, 'started');
+  assert.deepEqual(await attempt.outcome, { status: 'error', error });
+  assert.equal(f.destroyed, 3);
+});
+
+test('释放缓存或渠道后不开始展示，已受理的可信迟到完成仍能结算', { skip }, async () => {
+  const before = rewardedFixture();
+  await before.preload();
+  before.release();
+  assert.deepEqual(before.trigger(), { status: 'not-ready' });
+  assert.equal(before.destroyed, 1);
+  assert.equal(before.shown, 0);
+  const f = rewardedFixture();
+  await f.preload();
+  const attempt = f.trigger();
+  f.release();
+  assert.equal(f.destroyed, 0);
+  f.close({ isEnded: true });
+  assert.equal((await attempt.outcome).status, 'completed');
+  assert.equal(f.destroyed, 1);
 });
 
 test('签名支付原串不变，客户端成功明确要求后端验证，失败不发货', { skip }, async () => {

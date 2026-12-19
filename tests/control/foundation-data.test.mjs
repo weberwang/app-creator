@@ -79,6 +79,25 @@ test('D10 空清单拒绝缺失走查、无效流程、错误归属及矛盾理�
   }
 });
 
+/** 在送审前按实体本身判断，避免把共享广告服务的瞬时过程登记为全局契约。 */
+test('阶段 4 全局清单排除广告运行过程，保留广告投放和频控数据', async (t) => {
+  const { repo, work } = await setup(t);
+  for (const patch of [
+    { id: 'RewardedAdRequest' }, { id: 'interstitial-ad-cache' },
+    { name: '广告加载实体' }, { name: '广告互斥锁' }, { meaning: '激励视频请求状态。' },
+  ]) {
+    await putFoundationDataFixture(repo, work, [{ ...sharedRecord(), ...patch }]);
+    assert.throws(() => readFoundationData(repo, work), {
+      code: 'GLOBAL_DATA_REQUIRED', message: /广告服务维护临时状态.*原任务结算/,
+    });
+  }
+  await putFoundationDataFixture(repo, work, [
+    { ...sharedRecord(), id: 'AdRequestStats', name: '广告请求统计', meaning: '按日记录广告请求次数用于频控' },
+    { ...sharedRecord(), id: 'AdCampaign', name: '广告投放数据', meaning: '活动期间的广告展示记录' },
+  ]);
+  assert.equal(readFoundationData(repo, work).plan.dataLayer.records.length, 2);
+});
+
 /** 全局定义比模块定义多出必填的来源、访问、保存、生命周期和消费者。 */
 test('D11 全局实体逐项拒绝缺失的必填信息和无效引用', async (t) => {
   const { repo, work } = await setup(t);

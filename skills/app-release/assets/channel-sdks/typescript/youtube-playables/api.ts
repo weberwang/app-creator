@@ -1,3 +1,5 @@
+import { claimFullscreen } from '../fullscreen-ad';
+
 /** YouTube Playables SDK v1 的已使用接口。 */
 export interface YoutubePlayablesRuntime {
   readonly IN_PLAYABLES_ENV: boolean;
@@ -85,14 +87,43 @@ export class YoutubePlayablesEngagement {
   sendScore(score: { value: number }): Promise<void> { this.ready(); return this.sdk.engagement.sendScore(score); }
 }
 
+/** 平台仅返回是否满足奖励条件，不能从 false 推断具体退出原因。 */
+export type YoutubeRewardOutcome = { status: 'completed' | 'not-rewarded' } | { status: 'error'; error: unknown };
+/** 点击只返回请求受理情况，平台确认由原业务任务另外接收。 */
+export type YoutubeRewardTrigger =
+  | { status: 'started'; outcome: Promise<YoutubeRewardOutcome> }
+  | { status: 'busy' | 'not-ready' | 'unsupported' }
+  | { status: 'error'; error: unknown };
+
 /** 提供官方广告请求，不将请求成功误认为广告已播放。 */
 export class YoutubePlayablesAds {
   /** 保存官方运行时和渠道有效性检查。 */
   constructor(private readonly sdk: YoutubePlayablesRuntime, private readonly ready: () => void) {}
   /** 插屏完成表示请求结束，不提供奖励依据。 */
-  requestInterstitialAd(): Promise<void> { this.ready(); return this.sdk.ads.requestInterstitialAd(); }
-  /** 仅平台返回 true 时表示满足奖励条件。 */
-  requestRewardedAd(rewardId: string): Promise<boolean> { this.ready(); return this.sdk.ads.requestRewardedAd(rewardId); }
+  requestInterstitialAd(): Promise<void> {
+    this.ready();
+    const release = claimFullscreen(this.sdk);
+    if (!release) return Promise.reject(new Error('已有全屏广告，跳过本次插页'));
+    try { return this.sdk.ads.requestInterstitialAd().finally(release); }
+    catch (error) { release(); throw error; }
+  }
+  /** 平台自行管理库存，直接投递一次请求，不等待加载、展示或奖励结果。 */
+  showRewardedAd(rewardId: string): YoutubeRewardTrigger {
+    try { this.ready(); } catch { return { status: 'not-ready' }; }
+    if (typeof this.sdk.ads?.requestRewardedAd !== 'function') return { status: 'unsupported' };
+    const release = claimFullscreen(this.sdk);
+    if (!release) return { status: 'busy' };
+    try {
+      const outcome = this.sdk.ads.requestRewardedAd(rewardId).then<YoutubeRewardOutcome, YoutubeRewardOutcome>(
+        (earned) => ({ status: earned === true ? 'completed' : 'not-rewarded' }),
+        (error: unknown) => ({ status: 'error', error }),
+      ).finally(release);
+      return { status: 'started', outcome };
+    } catch (error) {
+      release();
+      return { status: 'error', error };
+    }
+  }
 }
 
 /** YouTube Playables 的具名渠道能力集合。 */

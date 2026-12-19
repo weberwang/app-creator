@@ -1,4 +1,5 @@
 import type { TapAdError, TapAdOptions, TapRewardedAd, TapRewardedCloseEvent, TapRuntime } from './types';
+import { claimFullscreen } from '../fullscreen-ad';
 
 /** 激励广告最终关闭结果；未知关闭和展示失败都不能领取奖励。 */
 export type TapRewardedOutcome = { status: 'completed' | 'dismissed' } | { status: 'unknown' | 'error'; error?: unknown };
@@ -13,7 +14,7 @@ class TapRewardedState {
   private loadTask: Promise<void> | undefined;
 
   /** 创建时宿主会自动加载；不在业务入口中等待加载。 */
-  constructor(private readonly ad: TapRewardedAd) {
+  constructor(private readonly runtime: TapRuntime, private readonly ad: TapRewardedAd) {
     ad.onLoad(() => { if (!this.pending && !this.quarantined) this.ready = true; });
     ad.onError((error: TapAdError) => {
       this.ready = false;
@@ -63,9 +64,14 @@ class TapRewardedState {
     if (this.pending) return { status: 'busy' };
     if (this.quarantined) return { status: 'quarantined' };
     if (!this.ready) return { status: 'not-ready' };
+    const release = claimFullscreen(this.runtime);
+    if (!release) return { status: 'busy' };
     this.ready = false;
     let resolve!: (value: TapRewardedOutcome) => void;
-    const outcome = new Promise<TapRewardedOutcome>((done) => { resolve = done; });
+    const outcome = new Promise<TapRewardedOutcome>((done) => {
+      // 关闭与失败共用结算出口，释放不依赖业务是否订阅结果。
+      resolve = (result) => { release(); done(result); };
+    });
     this.pending = resolve;
     try {
       // 宿主自行关联关闭；已受理结果由原业务所有者持有，不因页面销毁丢弃。
@@ -104,7 +110,7 @@ export function getRewardedController(runtime: TapRuntime, options: TapAdOptions
     return new TapRewardedController(existing.state, assertReady);
   }
   if (typeof runtime.createRewardedVideoAd !== 'function') throw new Error('当前宿主没有激励广告接口');
-  const state = new TapRewardedState(runtime.createRewardedVideoAd(options));
+  const state = new TapRewardedState(runtime, runtime.createRewardedVideoAd(options));
   controllers.set(runtime, { adUnitId: options.adUnitId, state });
   return new TapRewardedController(state, assertReady);
 }

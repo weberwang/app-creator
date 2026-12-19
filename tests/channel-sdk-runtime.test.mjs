@@ -169,16 +169,87 @@ test('Playables 保留官方回调、奖励结果与失败，并阻止在存档�
   assert.equal(await game.loadData(), '');
   await game.saveData('已保存');
   await engagement.sendScore({ value: 48 });
-  assert.equal(await ads.requestRewardedAd('bonus'), true);
-  assert.equal(await ads.requestRewardedAd('skipped'), false);
+  const reward = ads.showRewardedAd('bonus');
+  assert.equal(reward.status, 'started');
+  assert.deepEqual(ads.showRewardedAd('duplicate'), { status: 'busy' });
+  assert.deepEqual(await reward.outcome, { status: 'completed' });
+  assert.deepEqual(await ads.showRewardedAd('skipped').outcome, { status: 'not-rewarded' });
   await assert.rejects(ads.requestInterstitialAd(), { message: unavailable.message });
   assert.deepEqual(calls, ['首帧', '可玩', '暂停', '注销', '已保存', { value: 48 }]);
+});
+
+test('Playables 双向互斥，插页拒绝后释放且不会补播被拒绝的激励', { skip: reason }, async () => {
+  const { createChannelSelector } = load('./select-channel.js');
+  const mid = deferred();
+  const reward = deferred();
+  const calls = [];
+  const sdk = playablesSdk({ IN_PLAYABLES_ENV: true, ads: {
+    requestInterstitialAd() { calls.push('mid'); return mid.promise; },
+    requestRewardedAd() { calls.push('reward'); return reward.promise; },
+  } });
+  const channel = createChannelSelector().select(playablesSelection({ getYoutubeSdk: () => sdk }));
+  await channel.initialize();
+  const ads = channel.api.ads;
+  const first = ads.requestInterstitialAd();
+  assert.equal(ads.showRewardedAd('bonus').status, 'busy');
+  mid.reject(new Error('no-fill'));
+  await assert.rejects(first, /no-fill/);
+  assert.deepEqual(calls, ['mid']);
+  const next = ads.showRewardedAd('bonus');
+  assert.equal(next.status, 'started');
+  await assert.rejects(ads.requestInterstitialAd(), /全屏广告/);
+  reward.resolve(true);
+  assert.equal((await next.outcome).status, 'completed');
+  assert.deepEqual(calls, ['mid', 'reward']);
+});
+
+test('Playables 立即返回受理结果，未开启、同步异常、异步拒绝和释放分别处理', { skip: reason }, async () => {
+  const { createChannelSelector } = load('./select-channel.js');
+  const sdk = playablesSdk({ IN_PLAYABLES_ENV: true });
+  const channel = createChannelSelector().select(playablesSelection({ getYoutubeSdk: () => sdk }));
+  await channel.initialize();
+  const { ads } = channel.api;
+  assert.deepEqual(ads.showRewardedAd('bonus'), { status: 'unsupported' });
+  const error = new Error('unavailable');
+  sdk.ads = { requestRewardedAd() { throw error; } };
+  assert.deepEqual(ads.showRewardedAd('bonus'), { status: 'error', error });
+  const pending = deferred();
+  sdk.ads.requestRewardedAd = () => pending.promise;
+  const trigger = ads.showRewardedAd('bonus');
+  assert.equal(trigger.status, 'started');
+  channel.dispose();
+  assert.deepEqual(ads.showRewardedAd('next'), { status: 'not-ready' });
+  pending.reject(error);
+  assert.deepEqual(await trigger.outcome, { status: 'error', error });
 });
 
 /** 构造仅用于本地测试的微信宿主选择参数。 */
 function wechatSelection(sdk) {
   return { supportedPlatforms: ['wechat-minigame'], wechat: { timeoutMs: 100, verifiedMinigame: true, getWechatSdk: () => sdk } };
 }
+
+test('微信渠道释放时取消后台加载，迟到的加载不得触发展示', { skip: reason }, async () => {
+  const { createChannelSelector } = load('./select-channel.js');
+  const loading = deferred();
+  let destroyed = 0;
+  let shows = 0;
+  const sdk = { createRewardedVideoAd: () => ({
+    onClose() {}, onError() {}, offClose() {}, offError() {},
+    load: () => loading.promise, show() { shows++; }, destroy() { destroyed++; },
+  }) };
+  const channel = createChannelSelector().select(wechatSelection(sdk));
+  await channel.initialize();
+  const api = channel.api;
+  const options = { adUnitId: 'bonus' };
+  const preload = api.preloadRewardedAd(options);
+  assert.deepEqual(api.showRewardedAd(options), { status: 'not-ready' });
+  channel.dispose();
+  loading.resolve();
+  await assert.rejects(preload, /已释放/);
+  assert.deepEqual(api.showRewardedAd(options), { status: 'not-ready' });
+  assert.equal(destroyed, 1);
+  assert.equal(shows, 0);
+});
 
 test('三个引擎分别选中本栈独立实现，只在初始化时读取选中宿主', { skip: reason }, async () => {
   for (const engine of ['cocos', 'phaser', 'threejs']) {

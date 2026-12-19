@@ -30,10 +30,11 @@ before(() => {
   temp = mkdtempSync(join(tmpdir(), 'channel-crazy-api-'));
   writeFileSync(join(temp, 'package.json'), '{"type":"commonjs"}');
   const files = readdirSync(source).filter((name) => name.endsWith('.ts')).map((name) => join(source, name));
-  const result = spawnSync(process.execPath, [compiler, '--strict', '--target', 'ES2020', '--module', 'commonjs', '--moduleResolution', 'node', '--rootDir', source, '--outDir', temp, ...files], { encoding: 'utf8', windowsHide: true });
+  // 渠道入口会编译同级目录之外的共享全屏广告逻辑。
+  const result = spawnSync(process.execPath, [compiler, '--strict', '--target', 'ES2020', '--module', 'commonjs', '--moduleResolution', 'node', '--rootDir', dirname(source), '--outDir', temp, ...files], { encoding: 'utf8', windowsHide: true });
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  ({ CrazyGamesApi } = createRequire(join(temp, 'package.json'))('./api.js'));
+  ({ CrazyGamesApi } = createRequire(join(temp, 'package.json'))('./crazygames/api.js'));
 });
 after(() => {
   if (!temp) return;
@@ -73,6 +74,8 @@ test('清单中的每个官方渠道方法均以具名实现直达同名 SDK，�
   for (const [module, methods] of Object.entries(manifest.methods)) {
     for (const name of methods) {
       assert.equal(typeof api[module][name], 'function', `${module}.${name} 缺少具名实现`);
+      // 广告回调包裹了展示互斥和终态清理，另测实际转发和调用顺序。
+      if (module === 'ad' && name === 'requestAd') continue;
       const returnValue = api[module][name](argument, listener);
       const returnsSdkResult = new Set(['game.inviteLink', 'game.showInviteButton', 'game.getInviteParam', 'ad.hasAdblock', 'banner.requestBanner', 'banner.requestResponsiveBanner', 'user.getUser', 'user.showAuthPrompt', 'user.getUserToken', 'user.getXsollaUserToken', 'user.showAccountLinkPrompt', 'user.listFriends', 'data.getItem', 'store.getCatalogItems', 'store.getPlayerInventory', 'store.buyItem', 'store.consumeItem']);
       assert.equal(returnValue, returnsSdkResult.has(`${module}.${name}`) ? result : undefined, `${module}.${name} 改变了官方返回合同`);
@@ -105,30 +108,100 @@ test('具名属性读取实际平台值，释放后不能读取或开始新 SDK 
   assert.throws(() => api.store.buyItem('sku'), /释放/);
 });
 
-test('激励广告仅以首次真实完成发奖，重复、禁用和失败不产生错误奖励', { skip }, async () => {
-  const { sdk, api, close } = fixture();
-  let callbacks;
+test('CrazyGames 插页和激励在同一宿主互斥，不补播，重复结束不影响下一次展示', { skip }, async () => {
+  const { api, sdk, calls } = fixture();
+  const other = new CrazyGamesApi(sdk, () => {});
+  const events = [];
+  assert.equal(api.ad.requestAd('midgame', {
+    adStarted: () => events.push('start'), adFinished: () => events.push('end'), adError: () => events.push('error'),
+  }), undefined);
+  assert.equal(calls[0].name, 'requestAd');
+  assert.equal(calls[0].args[0], 'midgame');
+  const mid = calls[0].args[1];
+  assert.equal(other.ad.showRewardedAd().status, 'busy');
+  mid.adStarted();
+  mid.adFinished();
+  const reward = other.ad.showRewardedAd();
+  assert.equal(reward.status, 'started');
+  mid.adError({ code: 'late' });
+  api.ad.requestAd('midgame', { adError: (err) => events.push(err.code) });
+  assert.deepEqual(events, ['start', 'end', 'requestInProgress']);
+  calls[1].args[1].adFinished();
+  assert.equal((await reward.outcome).status, 'completed');
+  assert.equal(calls.length, 2);
+  api.ad.requestAd('midgame');
+  calls[2].args[1].adError({ code: 'error' });
+  assert.equal(other.ad.showRewardedAd().status, 'started');
+  calls[3].args[1].adFinished();
+});
+
+test('激励广告同步返回触发状态，不等待播放、不排队，释放后仅结算已发起的广告', { skip }, async () => {
+  const { api, calls, close } = fixture();
   let starts = 0;
-  sdk.ad.requestAd = (type, value) => { assert.equal(type, 'rewarded'); callbacks = value; };
-  const pending = api.ad.showRewardedAd(() => { starts++; });
-  assert.deepEqual(await api.ad.showRewardedAd(), { status: 'error', error: { code: 'requestInProgress', message: '激励广告请求尚未结束' } });
+  const trigger = api.ad.showRewardedAd(() => { starts++; });
+  assert.equal(trigger.status, 'started');
+  assert.ok(trigger.outcome instanceof Promise);
+  assert.equal(starts, 0);
+  assert.equal(calls[0].name, 'requestAd');
+  const [type, callbacks] = calls[0].args;
+  assert.equal(type, 'rewarded');
+  assert.deepEqual(api.ad.showRewardedAd(), { status: 'busy' });
+  // 发起和开始播放都不能提前触发业务结算。
+  let settled = false;
+  trigger.outcome.then(() => { settled = true; });
   callbacks.adStarted();
+  callbacks.adStarted();
+  await Promise.resolve();
+  assert.equal(starts, 1);
+  assert.equal(settled, false);
   close();
+  assert.deepEqual(api.ad.showRewardedAd(), { status: 'not-ready' });
   callbacks.adFinished();
   callbacks.adError({ code: 'other', message: '迟到' });
-  assert.deepEqual(await pending, { status: 'completed' });
-  assert.equal(starts, 1);
+  assert.deepEqual(await trigger.outcome, { status: 'completed' });
+  assert.deepEqual(api.ad.showRewardedAd(), { status: 'not-ready' });
+  assert.equal(calls.length, 1);
+});
 
-  const second = fixture();
-  second.sdk.ad.requestAd = (_type, value) => { value.adError({ code: 'adsDisabled', message: 'disabled' }); value.adFinished(); };
-  assert.deepEqual(await second.api.ad.showRewardedAd(), { status: 'unsupported', error: { code: 'adsDisabled', message: 'disabled' } });
-  second.sdk.ad.requestAd = (_type, value) => value.adError({ code: 'unfilled', message: 'empty' });
-  assert.deepEqual(await second.api.ad.showRewardedAd(), { status: 'error', error: { code: 'unfilled', message: 'empty' } });
-  second.sdk.ad.requestAd = () => { throw new Error('request failed'); };
-  assert.equal((await second.api.ad.showRewardedAd()).status, 'error');
+test('激励广告同步或异步回调均以首次终态结算，禁用和失败不发奖', { skip }, async () => {
+  const { sdk, api, calls } = fixture();
+  const unfilled = { code: 'unfilled', message: 'empty' };
+  const pending = api.ad.showRewardedAd();
+  const callbacks = calls[0].args[1];
+  callbacks.adError(unfilled);
+  callbacks.adFinished();
+  assert.deepEqual(await pending.outcome, { status: 'error', error: unfilled });
+
+  const disabled = { code: 'adsDisabled', message: 'disabled' };
+  sdk.ad.requestAd = (_type, value) => { value.adError(disabled); value.adFinished(); };
+  const unsupported = api.ad.showRewardedAd();
+  assert.equal(unsupported.status, 'started');
+  assert.deepEqual(await unsupported.outcome, { status: 'unsupported', error: disabled });
+});
+
+test('激励广告同步异常立即返回，旧回调不能干扰下一次请求', { skip }, async () => {
+  const { sdk, api, calls } = fixture();
+  const request = sdk.ad.requestAd;
+  const error = new Error('request failed');
+  let stale;
+  sdk.ad.requestAd = (_type, value) => { stale = value; throw error; };
+  assert.deepEqual(api.ad.showRewardedAd(), { status: 'error', error });
+  sdk.ad.requestAd = request;
+  const retry = api.ad.showRewardedAd();
+  assert.equal(retry.status, 'started');
+  stale.adFinished();
+  assert.deepEqual(api.ad.showRewardedAd(), { status: 'busy' });
+  calls[0].args[1].adFinished();
+  assert.deepEqual(await retry.outcome, { status: 'completed' });
+});
+
+test('激励广告同步完成后保留暂停回调异常，迟到的宿主异常不覆盖结算', { skip }, async () => {
+  const { sdk, api } = fixture();
   const failure = new Error('暂停回调异常');
-  second.sdk.ad.requestAd = (_type, value) => { value.adStarted(); value.adStarted(); value.adFinished(); };
-  assert.deepEqual(await second.api.ad.showRewardedAd(() => { throw failure; }), { status: 'completed', onStartedError: failure });
+  sdk.ad.requestAd = (_type, value) => { value.adStarted(); value.adStarted(); value.adFinished(); throw new Error('迟到'); };
+  const trigger = api.ad.showRewardedAd(() => { throw failure; });
+  assert.equal(trigger.status, 'started');
+  assert.deepEqual(await trigger.outcome, { status: 'completed', onStartedError: failure });
 });
 
 test('登录明确区分游客、平台不可用、缺少凭证和已获取服务端 token', { skip }, async () => {

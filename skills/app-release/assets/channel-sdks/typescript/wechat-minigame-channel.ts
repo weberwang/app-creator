@@ -21,6 +21,13 @@ export class WechatMinigameChannel extends ChannelBase<WechatApi> {
     return new WechatApi(sdk as Wechat.Runtime, assertReady);
   }
 
+  /** 先使渠道句柄失效，再释放未使用的预加载对象。受理中的广告仍由回调收尾。 */
+  override dispose(): void {
+    const api = this.state === 'ready' ? this.api : undefined;
+    super.dispose();
+    api?.releaseRewardedAds();
+  }
+
   /** 真实小游戏环境由引擎与入口共同确认，不能仅凭 wx 全局对象判断。 */
   protected async load(isCurrent: () => boolean): Promise<object> {
     if (!this.config.verifiedMinigame) throw new Error('微信小游戏宿主未经确认');

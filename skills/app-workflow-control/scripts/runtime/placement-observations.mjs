@@ -60,7 +60,7 @@ export function rewardSettlementKey(placement, run) {
 
 /** 校验有效确认和实际入账。重试、重复回调、跨入口请求均使用原任务的同一结算身份。 */
 export function assertRewardRun(label, placement, run, settlements) {
-  expect(label, run, 'event', 'completed', 'save-retried', 'incomplete', 'cancelled', 'no-fill', 'failed', 'timeout', 'expired');
+  expect(label, run, 'event', 'completed', 'save-retried', 'not-ready', 'incomplete', 'cancelled', 'no-fill', 'failed', 'timeout', 'expired');
   expect(label, run, 'confirmed', true, false);
   const retried = run.event === 'save-retried';
   if (retried) {
@@ -73,6 +73,16 @@ export function assertRewardRun(label, placement, run, settlements) {
   if (run.confirmed) expect(label, run, 'grants', 0, 1);
   else expect(label, run, 'grants', 0);
   checkSequence(label, run, 'grant');
+  if (run.event === 'not-ready') {
+    expect(label, run, 'ready', false);
+    expect(label, run, 'shows', 0);
+    // 未就绪时必须同步返回。随后只允许迟到的加载通知，排队或补播均使本次观察无效。
+    const { sequence } = run;
+    if (sequence?.[0] !== 'trigger' || sequence[1] !== 'returned' || sequence[2] !== 'loaded' ||
+        sequence.slice(3).some(event => event !== 'loaded')) {
+      mismatch(label, 'sequence', 'trigger → returned → loaded（仅 loaded 可重复）', sequence);
+    }
+  }
   if (!run.confirmed) {
     expect(label, run, 'baseKept', true);
     return false;

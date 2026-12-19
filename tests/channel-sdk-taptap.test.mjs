@@ -206,6 +206,38 @@ test('渠道释放后对象拒绝新业务，但可以清理原监听和宿主�
   ]);
 });
 
+test('Tap 同一宿主跨渠道句柄互斥，插页中允许后台准备，激励中不播插页', { skip: reason }, async () => {
+  const { createChannelSelector } = load('./select-channel.js');
+  const events = {};
+  let shows = 0;
+  const sdk = {
+    createRewardedVideoAd: () => ({
+      onLoad(fn) { events.ready = fn; }, onError() {}, onClose(fn) { events.done = fn; }, async show() { shows++; },
+    }),
+    createInterstitialAd: () => ({
+      onClose(fn) { events.close = fn; }, offClose() {}, onError() {}, offError() {}, async show() { shows++; }, destroy() {},
+    }),
+  };
+  const first = createChannelSelector().select(selection(sdk));
+  const second = createChannelSelector().select(selection(sdk));
+  await Promise.all([first.initialize(), second.initialize()]);
+  const mid = first.api.createInterstitialAd({ adUnitId: 'mid' });
+  const reward = second.api.prepareRewardedAd({ adUnitId: 'bonus' });
+  await mid.show();
+  events.ready();
+  assert.equal(reward.tryShow().status, 'busy');
+  events.close();
+  assert.equal(shows, 1);
+  const accepted = reward.tryShow();
+  assert.equal(accepted.status, 'started');
+  await assert.rejects(mid.show(), /全屏广告/);
+  events.done({ isEnded: true });
+  assert.equal((await accepted.outcome).status, 'completed');
+  assert.equal(shows, 2);
+  await mid.show();
+  mid.destroy();
+});
+
 test('激励广告在全局单例中串行结算，重复关闭和渠道释放不会重复发奖', { skip: reason }, async () => {
   const { createChannelSelector } = load('./select-channel.js');
   const listeners = {};

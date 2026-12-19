@@ -4,7 +4,7 @@ import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
-import { assertFinalizedModuleEntityReview, entityReviewDesignSha256, moduleReviewEntities } from './module-entity-review.mjs';
+import { assertBusinessEntity, assertFinalizedModuleEntityReview, entityReviewDesignSha256, moduleReviewEntities } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
 
@@ -53,6 +53,7 @@ function validateContract(plan, work) {
   }
   if (layer.noDataReason !== undefined) throw new WorkflowError('已有全局实体时请移除 noDataReason', 'GLOBAL_DATA_REQUIRED');
   for (const record of layer.records) {
+    assertBusinessEntity(record, 'GLOBAL_DATA_REQUIRED');
     for (const key of ['meaning', 'identity', 'owner', 'source', 'access', 'persistence', 'lifecycle', 'verification']) {
       requiredText(record[key], `全局实体 ${record.id}.${key}`);
     }
