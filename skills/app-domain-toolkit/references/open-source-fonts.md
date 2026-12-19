@@ -1,0 +1,48 @@
+# 游戏与非游戏开源字体选用
+
+先按阅读任务选字体。中文界面可先用思源黑体排正文，按项目风格给标题或数字搭配一款特色字体。两组按常用场景分类，允许跨组使用。表中「西文与数字」用于英文、数字或符号，混排时另配中文字族。
+
+## 游戏
+
+| 场景 | 字体与来源 | 适用位置 | 试排建议 |
+| --- | --- | --- | --- |
+| 像素冒险 | [缝合像素 Fusion Pixel 12px](https://github.com/TakWolf/fusion-pixel-font) · 中文 | 背包、道具名、战斗提示 | 简中选 zh_hans。先试 12、24、36 像素，避免非整数缩放造成笔画发虚。 |
+| 竞速 · 动作 | [得意黑 Smiley Sans](https://github.com/atelier-anchor/smiley-sans) · 中文 | 挑战标题、关卡评价、结算 | 右倾字形适合有方向感的短标题，按钮右侧给斜笔留白。 |
+| 休闲 · 经营 | [霞鹜漫黑 LXGW Marker Gothic](https://github.com/lxgw/LxgwMarkerGothic) · 中文 | 任务卡、角色气泡、手写便签 | 适合轻松语气。小尺寸先检查复杂汉字和标点是否清晰。 |
+| 益智 · 派对 | [站酷快乐体 ZCOOL KuaiLe](https://github.com/googlefonts/zcool-kuaile) · 中文 | 活动标题、奖励弹窗、短口号 | 字形活泼，优先给一行短句。玩法规则另用清晰的正文字体。 |
+| 武侠 · 国风 | [马善政毛笔楷书 Ma Shan Zheng](https://github.com/googlefonts/mashanzheng) · 中文 | 章节名、招式名、场景题签 | 保留笔锋和字间留白，长篇剧情改用宋体或文楷。 |
+| 科幻 · 科技 | [Orbitron](https://github.com/google/fonts/tree/main/ofl/orbitron) · 西文与数字 | 能量值、计时器、机甲编号 | 适合短数字和英文。连续计时先检查各位宽度，必要时固定数字槽。 |
+| 街机 · 运动 | [Bungee](https://github.com/google/fonts/tree/main/ofl/bungee) · 西文与数字 | 连击、胜负提示、英文徽章 | 粗重字面适合短词。先用最长连击数检查宽度，再决定是否加描边。 |
+| 史诗 · 奇幻 | [Cinzel](https://github.com/google/fonts/tree/main/ofl/cinzel) · 西文与数字 | 英文主标题、地图名、阵营名 | 适合较大的拉丁字母标题。中文可配思源宋体，小字另选正文体。 |
+
+**搭配示例**
+
+- 像素冒险用缝合像素排背包和短提示。长篇帮助可用思源黑体，检查两者切换时的行高。
+- 竞速游戏用得意黑排「极速挑战」，Orbitron 排计时器。用 `09:59` 和 `10:00` 检查跳秒时的位置。
+- 国风角色扮演用马善政毛笔楷书排章名，霞鹜文楷排书信。小字密集的物品属性可沿用界面黑体。
+
+## 非游戏
+
+| 场景 | 字体与来源 | 适用位置 | 试排建议 |
+| --- | --- | --- | --- |
+| 通用界面 | [思源黑体 Source Han Sans CN](https://github.com/adobe-fonts/source-han-sans) · 中文 | 导航、表单、设置、游戏菜单 | 简中界面可从 CN 常规体开始。游戏也可用于背包说明、帮助和长对白。 |
+| 长文 · 编辑 | [思源宋体 Source Han Serif CN](https://github.com/adobe-fonts/source-han-serif) · 中文 | 电子书、文章、文化专题 | 适合有阅读节奏的段落，也可用于剧情旁白。小字号先检查细横画。 |
+| 人文 · 教育 | [霞鹜文楷 LXGW WenKai](https://github.com/lxgw/LxgwWenKai) · 中文 | 日记、阅读批注、角色书信 | 适合带手写气息的内容。教学产品应另核对所需地区字形和笔形规范。 |
+| 效率 · 商务 | [Inter](https://github.com/google/fonts/tree/main/ofl/inter) · 西文与数字 | 英文导航、表单、数据面板 | 中文可配思源黑体。表格对齐可试用等宽数字特性，并检查实际渲染支持。 |
+| 开发 · 运维 | [JetBrains Mono](https://github.com/google/fonts/tree/main/ofl/jetbrainsmono) · 西文与数字 | 代码、日志、设备编号 | 适合按字符对齐的内容。中英文混排时另测中文回退的占位宽度。 |
+| 易读性 · 设备 | [Atkinson Hyperlegible Next](https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegiblenext) · 西文与数字 | 英文提示、验证码、易混字符 | 适合比较易混字形。用目标设备和实际用户核实可读性，中文另配。 |
+
+**搭配示例**
+
+- 效率工具用思源黑体排中文，Inter 排英文和金额。用 `￥1,208.50`、`−12.8%` 检查符号、基线和列对齐。
+- 阅读应用用思源宋体排文章，思源黑体排目录。日记或批注可用霞鹜文楷。
+- 设备面板用思源黑体排状态，JetBrains Mono 排编号。对易混字符特别敏感时，比较 Atkinson Hyperlegible Next 的 `I1l O0 B8`。
+
+## 交付前核对
+
+选定字体后按[字体制作方案](../../app-asset-workflow/references/font-production.md)裁剪并核算包体。[制作目录](../../app-asset-workflow/templates/font-library.json)列出每款字体的标识、文件名、来源和许可摘要。[中英示例](../../app-asset-workflow/templates/font-example/fonts.json)演示共用数字图集、分语言标题和按章节加载字体。
+
+1. 保留用户指定或项目已有的合适字体。选择简中、繁中等对应地区字形，逐一测试实际文案、人名、标点、货币符号和最长译文。单个样句不能证明完整字符覆盖。
+2. 在目标字号、字重与最窄容器下核对可读性、换行、基线和裁切。小屏设备先核算字库或图集占用。可变字体需确认目标渲染器支持相应字重轴。
+3. 上表选取的字体文件均采用 [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/)。随软件分发字体时保留对应版权声明和许可证，不单独出售字体文件。修改、转换或裁剪后分发字体时，核对各包的保留字体名称及附加许可，参阅 [OFL 常见问题](https://openfontlicense.org/ofl-faq/)。同仓库工具代码可能使用其他许可。
+4. 在现有视觉规格中登记字体版本、字重、来源、许可和回退范围。具体实现沿用目标引擎的文本及本地化约定。

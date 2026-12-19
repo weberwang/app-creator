@@ -1,0 +1,114 @@
+{
+  "profile": "mini-game",
+  "languageSelection": {
+    "languages": [
+      "zh-CN",
+      "en"
+    ],
+    "defaultLanguage": "zh-CN"
+  },
+  "localeFiles": {
+    "zh-CN": "zh-CN.json",
+    "en": "en.json"
+  },
+  "budgets": {
+    "initial": {
+      "textureBytes": 1048576
+    },
+    "english": {
+      "bytes": 131072
+    },
+    "story": {
+      "bytes": 262144
+    }
+  },
+  "roles": [
+    {
+      "id": "body",
+      "font": "sans",
+      "mode": "subset",
+      "tokens": {
+        "{n}": "0123456789"
+      }
+    },
+    {
+      "id": "body-en",
+      "mode": "subset",
+      "font": "inter",
+      "weight": 400,
+      "pack": "english",
+      "tokens": {
+        "{n}": "0123456789"
+      }
+    },
+    {
+      "id": "score",
+      "mode": "bitmap",
+      "font": "orbitron",
+      "sizePx": 36,
+      "strokePx": 2,
+      "fill": "#FFD65E",
+      "stroke": "#362615",
+      "texts": [
+        "0123456789.,:+-%"
+      ]
+    },
+    {
+      "id": "title",
+      "font": "smiley",
+      "mode": "image",
+      "sizePx": 56,
+      "strokePx": 2
+    },
+    {
+      "id": "title-en",
+      "font": "bungee",
+      "mode": "image",
+      "pack": "english",
+      "sizePx": 48
+    },
+    {
+      "id": "letter",
+      "mode": "subset",
+      "font": "wenkai",
+      "pack": "story"
+    },
+    {
+      "id": "player",
+      "mode": "system"
+    }
+  ],
+  "uses": {
+    "menu.description": {
+      "messages": [
+        "/menu/list",
+        "/menu/count"
+      ],
+      "roles": {
+        "zh-CN": "body",
+        "en": "body-en"
+      }
+    },
+    "hud.score": "score",
+    "result.title": {
+      "messages": [
+        "/result/title"
+      ],
+      "roles": {
+        "zh-CN": "title",
+        "en": "title-en"
+      }
+    },
+    "story.letter": {
+      "messages": ["/letter/greeting", "/letter/body"],
+      "roles": {
+        "zh-CN": "letter",
+        "en": "body-en"
+      }
+    },
+    "profile.name": {
+      "roles": "player",
+      "unbounded": true
+    }
+  }
+}

@@ -6,6 +6,7 @@ import test from 'node:test';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
 import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assertGameModuleStates } from '../../skills/app-workflow-control/scripts/runtime/game-visible-states.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
 
 /** 令牌与工作项都落在临时目录，避免正向送审用例影响本机工坊。 */
@@ -61,6 +62,25 @@ test('非游戏 V1 不套用游戏可见状态限制', async (t) => {
   assert.equal(card.decision, 'PENDING');
 });
 
+// 广告准备对游戏和应用均不可见，内部事件、实际观看入口和结果反馈仍可用。
+test('广告准备不作为 V1 显示状态送审', async (t) => {
+  for (const stack of ['cocos', 'flutter']) {
+    const fixture = await reviewFixture(t, 'V1', stack);
+    const { repo, work } = fixture;
+    assert.throws(() => assertGameModuleStates(repo, work, [{ id: 'ad', kind: 'state', description: '广告准备中' }]),
+      { code: 'AD_PREPARATION_VISIBLE' });
+    assert.doesNotThrow(() => assertGameModuleStates(repo, work, [
+      { id: 'request', kind: 'transition', trigger: '准备广告' },
+      { id: 'result', kind: 'state', description: '结算页，后台预加载广告，不显示等待层' },
+    ]));
+    for (const title of ['准备广告', '广告加载中…', 'Loading rewarded ad...']) {
+      await assert.rejects(showStates(fixture, [title]), { code: 'AD_PREPARATION_VISIBLE' });
+    }
+    const card = await showStates(fixture, ['正在加载', '观看广告', '广告暂不可用', '奖励已到账']);
+    assert.equal(card.decision, 'PENDING');
+  }
+});
+
 // 不能靠将故障改名为“重试”绕过方案中的真实触发条件。
 test('送审前回查当前模块方案，标题中性也会检查转换', async (t) => {
   const fixture = await reviewFixture(t, 'V1');
@@ -88,6 +108,7 @@ test('游戏 V2 拒绝工程故障草图，不写入草图引用或推进修订�
     return callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });
   }
   for (const key of ['name', 'state']) {
+    await assert.rejects(show({ [key]: '正在准备激励广告' }), { code: 'AD_PREPARATION_VISIBLE' });
     await assert.rejects(show({ [key]: '场景加载失败' }), /工程故障/);
     const current = await readWork(repo, workItemPath);
     assert.equal(current.revision, work.revision);

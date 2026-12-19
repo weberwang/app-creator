@@ -15,6 +15,9 @@ export const appSketchComparison = '为同一核心任务独立绘制 A、B、C 
   + '根据受众和使用场景构思三组方案，让构图、配色、光影和氛围明显不同，探索控件造型、材质和视觉层级。每张都要看清信息层级、真实文案、控件和反馈状态。'
   + sketchPlan;
 
+/** 初次设计、返修和实施共用同一边界，避免把 SDK 的内部就绪状态画成等待层。 */
+export const silentAdPreparation = '广告在后台静默准备，即使已点击也不显示等待层、进度或按钮加载态，不阻断输入。';
+
 /** 全局视觉确认和中途接手共用一份构思要求，已选定的方案无需重新发散。 */
-export const loadingIdeation = '出稿前按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation 从本项目的核心动作、标志物或下一幕脑暴至少两种不同的加载创意。'
+export const loadingIdeation = silentAdPreparation + '出稿前按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation 从本项目的核心动作、标志物或下一幕脑暴至少两种不同的加载创意。'
   + '分别推演短等待循环与跳转进度如何联动真实事件，比较辨识度、遮挡和资源开销，推荐一组并说明取舍。只为推荐方向出稿，复用本轮有效构思。';

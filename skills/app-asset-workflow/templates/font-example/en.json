@@ -1,0 +1,13 @@
+{
+  "menu": {
+    "list": "Inventory, gear and quests",
+    "count": "Coins: {n}"
+  },
+  "letter": {
+    "greeting": "Dear traveler,",
+    "body": "When you return, let us watch the stars from the summit again."
+  },
+  "result": {
+    "title": "VICTORY"
+  }
+}

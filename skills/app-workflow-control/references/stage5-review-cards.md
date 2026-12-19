@@ -72,7 +72,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 
 全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的基线决定（路径与摘要）。[合并确认](stage4-style-review.md#选稿与基线确认)时引用带 `confirmVisualBaseline: true` 的无角色草图决定或首批角色决定，单独确认时引用 `global-visual-baseline` 决定。两项均填写标题、实际稿件 `image` 和针对项目的 `description`。
 
-- `scene-wait` 展示当前场景中共用等待层，说明哪些资源、广告及远程请求会触发，如何退出。
+- `scene-wait` 展示当前场景中共用等待层，说明哪些资源、异步弹窗及前台远程请求会触发，如何退出。广告准备不触发等待层，也不计入跳转进度。
 - `navigation-progress` 展示独立全屏进度页，说明跳转目标、可度量进度或不定进度、失败恢复。
 
 出稿前[结合项目内容脑暴](../../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)至少两种动作或叙事不同的创意。清单顶层的 `loadingIdeas` 按推荐顺序记录名称、具体内容来源和各适用视图的表现，`recommendationReason` 说明项目条件如何影响选择。只为首项出稿，卡片按当前视图展示本稿动作，展开可看来源、取舍和备选。以下为清单片段，分析文字不入画。

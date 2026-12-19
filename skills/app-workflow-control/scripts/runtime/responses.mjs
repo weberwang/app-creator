@@ -95,11 +95,11 @@ function foundationLoadingStep(work) {
   if (!work.foundationVisualRef?.path && !work.globalVisualBaselineRef?.path) return;
   const guide = '按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接 ';
   if (['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW', 'IMPLEMENTING'].includes(work.globalState)) {
-    return guide + '核实全局视觉确认，分析本项目场景内加载、广告、远程请求和页面跳转。前台等待共用场景内等待层，导航用独立的跳转加载进度页。'
+    return guide + '核实全局视觉确认，分析本项目场景内加载、前台远程请求和页面跳转。前台等待共用场景内等待层，导航用独立的跳转加载进度页。'
       + loadingIdeation + '两者分别出设计稿，按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 同批送审。用户确认后在阶段 4 实现，将适用稿件和确认依据纳入 designRefs。';
   }
   if (work.globalState === 'VALIDATING') {
-    return guide + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥、失败恢复和广告接管；运行及人工显示未验项单独交接。';
+    return guide + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥和失败恢复。有广告时核对准备期间无显示状态、不阻断输入，实际展示时不被遮挡。运行及人工显示未验项单独交接。';
   }
 }
 

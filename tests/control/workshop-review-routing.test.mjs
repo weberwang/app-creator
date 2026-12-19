@@ -202,7 +202,7 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   const base = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '4', mode: 'all',
     kind: 'global-visual-baseline', reviewId: 'visual', title: '全局视觉', items: [{ id: 'direction', title: '方向', image: await image('direction') }] };
   const items = [
-    { id: 'scene-wait', title: '场景内等待', description: '背包接口与广告共用等待层', image: await image('wait') },
+    { id: 'scene-wait', title: '场景内等待', description: '背包接口与异步弹窗共用等待层', image: await image('wait') },
     { id: 'navigation-progress', title: '跳转进度', description: '进入地图按已加载资源显示进度', image: await image('progress') },
   ];
   const loadingIdeas = [
@@ -221,6 +221,7 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   const card = await callStage5ReviewTool(repo, 'show_art_review', { ...args, manifestPath: basePath });
   const decision = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
   draft.baselineDecisionRef = decision.decisionRef;
+  await assert.rejects(show({ items: [{ ...items[0], title: '广告准备中' }, items[1]] }), { code: 'AD_PREPARATION_VISIBLE' });
   await assert.rejects(show({ mode: 'select-one' }), /整批确认/u);
   await assert.rejects(show({ items: items.slice(0, 1) }), /不适用原因/u);
   await assert.rejects(show({ items: [items[0], { ...items[1], image: items[0].image }] }), /独立设计图/u);
@@ -376,6 +377,9 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.match(revision.instruction, /改选备选创意.*loadingIdeas 首项.*稿件.*原 reviewId/u);
   assert.equal(allowedTarget(revision.previous, 'loading-design'), true);
   const loading = await route('loading-design', 'approved-loading');
+  for (const step of [baseline, revision, loading]) {
+    assert.match(step.instruction, /广告在后台静默准备.*不显示等待层.*按钮加载态/u);
+  }
   assert.match(loading.instruction, /阶段 4 实现统一加载服务/u);
   assert.match(loading.instruction, game ? /COMPLETE.*自动进入阶段 5.*SCENE.*完整局内循环/u : /COMPLETE.*自动进入阶段 5.*PAGE/u);
   assert.doesNotMatch(revision.instruction, /自动进入阶段 5/u);

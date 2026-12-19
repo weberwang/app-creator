@@ -22,7 +22,7 @@ description: 为浏览器中的 three.js 3D 应用或游戏设计世界场景、
 
 Three.js 技能区分真实三维世界与固定 HUD/页面，不能套用二维游戏的缩放坐标合同。WebGL 2 Renderer 是新项目默认；只有实际运行浏览器、材质与目标部署验证后才使用 WebGPU。Capacitor 和原生平台插件按实际需求启用。
 
-按[统一加载与过渡显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)分析项目等待路径，阶段 4 全局视觉确定后分别出稿，确认后实现。复用应用宿主上的同一加载服务，场景内阻塞加载、异步弹窗、广告准备与前台远程请求共用等待层，场景或页面跳转优先使用独立全屏加载进度页。区分 Loader 完成、场景图挂载、必要数据及首个可显示布局。场景退出清理更新与输入，共享纹理、材质和几何按实际消费者释放。
+按[统一加载与过渡显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)分析项目等待路径，阶段 4 全局视觉确定后分别出稿，确认后实现。复用应用宿主上的同一加载服务，场景内阻塞加载、异步弹窗与前台远程请求共用等待层，场景或页面跳转优先使用独立全屏加载进度页。广告在后台静默准备，不显示等待层、进度或按钮加载态。区分 Loader 完成、场景图挂载、必要数据及首个可显示布局。场景退出清理更新与输入，共享纹理、材质和几何按实际消费者释放。
 
 各技术栈共用 V1–V4：V1 先验证功能，世界场景按[3D／2D 分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)落实搭建、整体确认和正式交接；UI 保留原图片与布局流程。
 

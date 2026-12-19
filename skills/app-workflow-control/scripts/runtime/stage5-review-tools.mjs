@@ -380,9 +380,12 @@ function assertSubmissionReady(repo, work, manifest) {
     targetContext(repo, work, assertFrozenModulePlan(repo, work), readTargetSteps(repo, work, 'layout'));
   }
   const moduleCard = manifest.kind === 'module-plan';
-  const gameDraft = work.visual && GAME_STACKS.includes(work.stack)
-    && ['display-requirements', 'formal-design'].includes(manifest.kind);
-  if (!moduleCard && !gameDraft) return;
+  const visualDraft = work.visual && ['display-requirements', 'formal-design'].includes(manifest.kind);
+  // 公共加载稿和应用显示稿只检查实际展示的标签，无需为它们额外读取游戏方案。
+  if (manifest.kind === 'loading-design' || (visualDraft && !GAME_STACKS.includes(work.stack))) {
+    return assertGameReviewStates(repo, work, manifest);
+  }
+  if (!moduleCard && !visualDraft) return;
   // 提前检查已声明的容器和输入，避免用户批准后才发现无法进入 V2。草稿不提前要求实体审批。
   const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
   const plan = ref && readJson(repo, productionIdentity(repo, ref, 'V1 模块方案'), 'V1 模块方案');

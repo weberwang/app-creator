@@ -8,7 +8,7 @@ modal、popup、drawer、toast 等瞬态层使用独立 `DISPLAY_LAYER`，每个
 
 ## 运行时显示结构
 
-按[统一加载与过渡显示](../../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)分析项目等待路径，阶段 4 全局视觉确定后分别出稿，确认后实现。应用级加载服务在实际 Navigator／Overlay 上方调度两个独立视图，宿主不随内容路由销毁。页内阻塞加载、异步弹窗、广告准备与前台远程请求共用场景内等待层，路由跳转优先使用全屏加载进度页。必要数据、Widget 挂载与输入就绪后才结束加载，不将路由状态或运行中的 Widget 实例作为弹窗资源缓存。
+按[统一加载与过渡显示](../../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)分析项目等待路径，阶段 4 全局视觉确定后分别出稿，确认后实现。应用级加载服务在实际 Navigator／Overlay 上方调度两个独立视图，宿主不随内容路由销毁。页内阻塞加载、异步弹窗与前台远程请求共用场景内等待层，路由跳转优先使用全屏加载进度页。广告在后台静默准备，不显示等待层、进度或按钮加载态。必要数据、Widget 挂载与输入就绪后才结束加载，不将路由状态或运行中的 Widget 实例作为弹窗资源缓存。
 
 遵循[场景与显示层职责](../../app-domain-toolkit/references/reference-domain-display-ownership.md)：代码目录、功能切片和 Widget 显示树分别描述归属、行为和装配。功能可以跨多个显示分支，每个显示实例仍有唯一的挂载、销毁与状态清理所有者；共享 Widget 实现不意味着跨宿主共享同一个实例。
 

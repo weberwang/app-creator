@@ -18,6 +18,8 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## 第 4 阶段冻结全局视觉
 
+涉及自定义字体时按[字体制作与阶段交接](../../app-asset-workflow/references/font-production.md#阶段交接)沿用阶段 2 语言清单，明确各语言字形、动态文本回退及首包预算。V1 登记消费者，V2 制作，V3 核对实际绑定和切换，V4 由用户检查最长译文与排版。
+
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 
 游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研与推荐方向。游戏由用户确认画法或提交修改意见，随后出三张草图探索配色、光影和氛围。非游戏 App 由 AI 根据 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略，说明依据，交用户确认或填写修改意见。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认后执行 `check-global-visual-draft`，依据实际确认内容出稿。App 图片路线按[代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交三张完整代表页，从选中稿提取配色、光影、氛围和控件等视觉规范，首批有角色时继续确认角色设定。按[基线确认规则](stage4-style-review.md#选稿与基线确认)合并或单独确认基线后冻结。

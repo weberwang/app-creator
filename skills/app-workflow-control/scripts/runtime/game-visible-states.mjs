@@ -17,12 +17,24 @@ function stateLabel(text) {
   return /^(?:不展示|不显示|无需展示|排除|仅测试|不设|不包含)/u.test(label) ? '' : label;
 }
 
-/** 例外须能回查到当前产品需求中同类故障及玩家的恢复操作，技术方案和重试接口不能作证。 */
+// 只匹配独立的准备态标签。后台预加载说明、平台实际展示、不可用和奖励结果均有各自语义。
+const adPreparation = [
+  /^(?:正在)?(?:准备|预?加载)(?:激励视频|激励|视频|插屏|插页)?广告(?:中)?(?:状态|提示|等待层|界面|页)?[.。…！!\s]*$/u,
+  /^(?:激励视频|激励|视频|插屏|插页)?广告(?:正在)?(?:准备|预?加载)中?(?:状态|提示|等待层|界面|页)?[.。…！!\s]*$/u,
+  /^(?:(?:loading|preparing) (?:an? )?(?:rewarded |video |interstitial )?ad|ad (?:loading|preparation))[.…!\s]*$/iu,
+];
+
+/** 广告准备对所有客户端静默。工程故障的产品恢复例外只适用于游戏。 */
 function checkStates(repo, work, rows, label) {
-  if (!GAME_STACKS.includes(work.stack)) return;
+  const game = GAME_STACKS.includes(work.stack);
   let requirements;
-  for (const { item, texts } of rows) {
+  for (const { item, texts, transition } of rows) {
     const labels = texts.map(stateLabel);
+    // SDK 事件仍可作为内部转换条件，不能把它单独做成画面。
+    if (!transition && adPreparation.some((pattern) => labels.some((text) => pattern.test(text)))) {
+      throw new WorkflowError(`${label}「${item.id}」将广告准备列为显示状态。请在后台静默准备，保留实际入口和业务结果。`, 'AD_PREPARATION_VISIBLE');
+    }
+    if (!game || !work.visual) continue;
     const matches = faults.filter((fault) => labels.some((text) => fault.test(text)));
     if (!matches.length) continue;
     const quote = item.recoveryRequirement;
@@ -39,13 +51,13 @@ function checkStates(repo, work, rows, label) {
 /** 状态说明和转移触发条件决定可达性。验收字段仍可要求故障注入测试。 */
 export function assertGameModuleStates(repo, work, entries) {
   const rows = entries.filter((entry) => entry?.kind === 'state' || entry?.kind === 'transition')
-    .map((item) => ({ item, texts: [item.kind === 'state' ? item.description : item.trigger] }));
+    .map((item) => ({ item, transition: item.kind === 'transition', texts: [item.kind === 'state' ? item.description : item.trigger] }));
   checkStates(repo, work, rows, 'V1 状态或转换');
 }
 
 /** 仅在新送审或确认时核对当前卡片，保留历史回读与退回修订能力。 */
 export function assertGameReviewStates(repo, work, manifest, entries) {
-  if (!GAME_STACKS.includes(work.stack) || !work.visual) return;
+  if (!work.visual && manifest.kind !== 'loading-design') return;
   // 已绑定的方案可能把故障藏在通用“重试”标题下，与输入预检共用同一次读出的 V1 条目。
   if (Array.isArray(entries)) assertGameModuleStates(repo, work, entries);
   const items = manifest.items.flatMap((item) => [item, ...(item.children ?? [])]);
@@ -54,7 +66,7 @@ export function assertGameReviewStates(repo, work, manifest, entries) {
     const lines = manifest.kind === 'display-requirements'
       ? (item.description ?? '').split('\n').filter((line) => line.includes('│')).map((line) => line.split('│').at(-1)) : [];
     return { item, texts: [item.title, ...lines] };
-  }), '游戏审阅项');
+  }), '审阅项');
 }
 
 /** 核对每张草图的名称、状态和实际显示的区域文字，单状态直接出稿也要检查。 */

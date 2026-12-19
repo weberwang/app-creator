@@ -89,6 +89,8 @@ Expo 沿 [本栈发布规范](../../app-stack-expo/references/verification.md)�
 
 ## 实际构建输出与候选绑定
 
+使用[字体制作方案](../../app-asset-workflow/references/font-production.md#配置与执行)时，先执行 `font_pipeline.py check` 复核冻结文案、字体和许可。目录保持原路径及字节时，对首包和各语言、章节候选分别运行 `validate-production-build.mjs --font-report <外置报告> --font-pack <包名> <实际解包目录>`，按下文绑定命令与结果。转码、改名或封装的资源用平台构建映射核对来源、实际体积和重复项。制作样例不作为发布证据。
+
 候选准备先沿当前项目的正式构建／导出配置、实际命令和工具结果确定输出目录或包文件，再将对应产物交给验证、归档和发布消费者。Web 的资源目录、原生 AAB／IPA、小游戏工程、设备固件和服务端交付分别使用其真实路线，不统一假设为 `dist/`，也不为静态项目制造构建脚本。
 
 1. **确定本次输出。** 在现有 TDD、构建配置或发布清单引用真实入口、工作目录、目标平台／宿主、环境及预期输出。执行后以工具实际结果和文件／包内容核对选择；构建退出码、面板打开或任务已受理不能单独证明候选可用，具体能力按[工具核实](../../app-domain-toolkit/references/tool-capability-verification.md)验证。

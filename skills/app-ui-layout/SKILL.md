@@ -41,7 +41,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 ## 关键边界
 
-- 按[统一加载与过渡显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)在同一宿主调度两个独立视图。场景内资源、异步弹窗、广告及远程请求的前台等待共用一个等待层。页面或场景跳转用独立全屏进度页，优先且不叠加。隔离下层输入，覆盖 Toast、弹窗和安全区；后台预取静默，同步就绪不闪现。弹窗只缓存预制体，关闭销毁实例。
+- 按[统一加载与过渡显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)在同一宿主调度两个独立视图。场景内资源、异步弹窗和前台远程请求共用等待层。广告在后台准备，无显示状态。页面或场景跳转用独立全屏进度页，优先且不叠加。隔离下层输入，覆盖 Toast、弹窗和安全区；后台预取静默，同步就绪不闪现。弹窗只缓存预制体，关闭销毁实例。
 
 - 编辑器已有布局、新增元素或脚本初始化时查[编辑器与增量布局](references/task-details.md#编辑器与增量布局)，保护已确认的布局控制权。
 

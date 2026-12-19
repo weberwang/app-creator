@@ -9,7 +9,7 @@ import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_STACK
 import { persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
-import { appSketchComparison, loadingIdeation, sketchComparison } from './stage4-sketch-directions.mjs';
+import { appSketchComparison, loadingIdeation, silentAdPreparation, sketchComparison } from './stage4-sketch-directions.mjs';
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
 import { isTargetReview } from './target-review.mjs';
 import { needsVisualTarget } from './target-records.mjs';
@@ -210,16 +210,16 @@ function continuationAction(entry, work, record) {
     const mergedBaseline = record?.confirmVisualBaseline === true && ['global-style-sketches', 'global-character-design'].includes(kind);
     if (entry.intent === 'advance' && (kind === 'global-visual-baseline' || mergedBaseline)) {
       return (mergedBaseline ? '本卡已同时确认全局视觉基线。复核选中的草图和适用的首批角色设定，直接沿用原决定，无需另发基线卡。' : '')
-        + '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、广告、远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
+        + '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、前台远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
         + loadingIdeation + '分别设计共用等待层和独立跳转加载进度页。按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 记录 loadingIdeas 和 recommendationReason，以 baselineDecisionRef 引用 source，用 show_app_workshop（review 为 art_review）同批确认。'
         + (GAME_STACKS.includes(work.stack) ? '阶段 4 全局稿仅作美术参考。阶段 5 依据 V1 全部适用要素与程序化规则独立设计、送审正式玩法稿。' : '')
         + (advanceFoundation ? '仅在两类加载均不适用时，' + foundationContinuation(work) : '');
     }
     if (kind === 'loading-design') {
       return entry.intent === 'revise'
-        ? '按 source 的逐图反馈修改受影响的加载设计。若用户改选备选创意，将选定方向移至 loadingIdeas 首项，同步更新取舍和受影响的稿件。保留其他确认内容和原 reviewId，用 art_review 重新送审 loading-design。'
+        ? '按 source 的逐图反馈修改受影响的加载设计。' + silentAdPreparation + '若用户改选备选创意，将选定方向移至 loadingIdeas 首项，同步更新取舍和受影响的稿件。保留其他确认内容和原 reviewId，用 art_review 重新送审 loading-design。'
         : '读取 source 指向的确认决定，按 manifestRef 核对清单中 loadingIdeas 首项及设计稿，将稿件和决定纳入基础工程 designRefs。在阶段 4 实现统一加载服务、场景内等待层及独立跳转加载进度页，按适用范围绑定真实进度与完成事件，核对快速跳过、慢速循环和中断恢复。'
-          + foundationContinuation(work);
+          + silentAdPreparation + foundationContinuation(work);
     }
     if (entry.intent === 'advance') {
       const game = GAME_STACKS.includes(work.stack);

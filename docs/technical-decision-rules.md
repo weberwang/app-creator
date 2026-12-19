@@ -222,7 +222,7 @@
 | I01 | 审 | [确定客户端显示语言](../skills/app-creator-workflow/references/decision-i.md#decision-i01) | 新建有界面的客户端时确认支持语言清单和默认语言，已有明确选择直接沿用。未指定时以简体中文作为推荐候选。 | 默认语言必须包含在支持清单中，无界面任务不新增显示语言选择。 |
 | I02 | 判 | [自有移动端启动链](../skills/app-creator-workflow/references/decision-i.md#decision-i02) | 新建或改变自有移动端启动链时，核对系统启动屏资源、原生配置及过渡到首个实际画面的时机。 | 平台托管的加载使用宿主能力，不能把自建页面冒充系统启动屏。 |
 | I03 | 判 | [前台切换场景或页面](../skills/app-creator-workflow/references/decision-i.md#decision-i03) | 页面或场景跳转使用独立全屏加载进度页，目标所需的远程请求归入该次跳转。进度依据真实总量或当前阶段，说明就绪条件、请求替代和失败恢复。 | 同步完成不人为延时，后台预取不占用全局阻塞层。 |
-| I04 | 判 | [异步打开弹窗](../skills/app-creator-workflow/references/decision-i.md#decision-i04) | 首次异步加载弹窗或等待打开所需的数据，和场景内资源、已受理广告操作、远程请求的前台等待共用一个场景内等待层。同步就绪时直接打开。 | 模板缓存命中不能单独证明数据已就绪，后台预取和自动重试保持静默。 |
+| I04 | 判 | [异步打开弹窗](../skills/app-creator-workflow/references/decision-i.md#decision-i04) | 首次异步加载弹窗或等待打开所需的数据时，复用场景内资源和前台远程请求的等待层。同步就绪时直接打开。广告在后台静默准备，不触发等待层。 | 模板缓存命中不能单独证明数据已就绪，后台预取和自动重试保持静默。 |
 | I05 | 判 | [多个加载请求重叠](../skills/app-creator-workflow/references/decision-i.md#decision-i05) | 每次前台请求取得独立令牌并配对释放。跳转加载进度页优先，和场景内等待层互斥。交接后按有效宿主及剩余令牌恢复显示和输入。 | 较早请求完成或取消不能关闭仍在等待的新请求遮罩。 |
 | I06 | 判 | [自有弹窗生命周期](../skills/app-creator-workflow/references/decision-i.md#decision-i06) | 宿主只保留空弹窗层，受理打开时按需加载模板并新建实例。关闭时停止业务活动，退场结束或宿主退出时销毁实例。 | 只缓存模板，业务状态另存。游戏中同一宿主的同一弹窗从加载到退场互斥，参数不同也不重开。 |
 | I07 | 判 | [业务错误与提示方式](../skills/app-creator-workflow/references/decision-i.md#decision-i07) | 普通业务错误用 Toast，需用户确认或选择才弹窗，后台加载和重试失败静默。游戏的业务成功提示也用 Toast，技术错误与后台任务只留脱敏诊断。 | 只告知用户受影响的业务结果。相同 Toast 每次有效触发均立即独立展示，不去重、不排队、不覆盖。 |
