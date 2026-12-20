@@ -334,11 +334,13 @@ test('同目录多项目必须显式定位，表单选择覆盖提议，撤回�
     assert.equal(ambiguous.workItems.length, 2);
     const target = await pending(call, scope, 'monetization');
     assert.equal((await call(request, { ...target, ...sibling, intent: 'approve' })).status, 'stale');
-    enqueue(accept({ selectedId: 'none', languages: 'zh-CN, en, es', defaultLanguage: 'es' }));
+    await call(request, { ...target, intent: 'approve', selectionDetails: { allowLanguageSwitch: 'false' } }, /初值无效/);
+    enqueue(accept({ selectedId: 'none', languages: 'zh-CN, en, es', defaultLanguage: 'es', allowLanguageSwitch: true }));
     const chosen = await call(request, { ...target, intent: 'approve', selectedId: 'ads',
-      selectionDetails: { languages: ['zh-CN'], defaultLanguage: 'zh-CN' } });
+      selectionDetails: { languages: ['zh-CN'], defaultLanguage: 'zh-CN', allowLanguageSwitch: false } });
     assert.equal(chosen.selectedId, 'none');
-    assert.deepEqual(chosen.approval.selectionDetails, { languages: ['zh-CN', 'en', 'es'], defaultLanguage: 'es' });
+    assert.deepEqual(chosen.approval.selectionDetails,
+      { languages: ['zh-CN', 'en', 'es'], defaultLanguage: 'es', allowLanguageSwitch: true });
     const [approved] = (await call(inspect, scope)).reviews;
     assert.notEqual(approved.targetId, target.targetId);
     assert.equal(approved.canUndo, true);
@@ -360,6 +362,8 @@ test('同目录多项目必须显式定位，表单选择覆盖提议，撤回�
     const recordId = card.reviewEntries.find((entry) => entry.id === card.focusReviewId).historyId;
     const { record } = await call('read_workshop_history', { ...scope, recordId });
     assert.equal(record.status, 'RESET');
+    assert.deepEqual(record.content.selectionDetails, chosen.approval.selectionDetails);
+    assert.deepEqual(record.events.find(event => event.status === 'APPROVED').changes, chosen.approval.selectionDetails);
     assert.equal(record.events.at(-1).decisionSource, 'chat');
     assert.equal(record.events.at(-1).feedback, reset.feedback);
     assert.equal((await call(inspect, sibling)).reviews[0].decision, 'PENDING');

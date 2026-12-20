@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { checkProjectLocales } from '../skills/app-domain-toolkit/scripts/localization/check-project-locales.mjs';
+import { resolveProjectLanguage } from '../skills/app-domain-toolkit/assets/project-language.mjs';
 import { installSkills } from '../packages/installer/install-project-skills.mjs';
 
 /** 构造 Web 布局合同中的语言声明。 */
@@ -13,10 +14,29 @@ function web(languages) { return { dynamic_content: { localization: { default_la
 /** 构造 Unity 响应式合同中的语言声明。 */
 function unity(languages) { return { textLocalization: { locales: languages } }; }
 
-test('中文默认、中英及既有英语单语均按项目选择比较', () => {
+test('单语与多语合同均按项目选择比较', () => {
   for (const languages of [['zh-CN'], ['zh-CN', 'en'], ['en']]) {
     assert.deepEqual(checkProjectLocales({ languages, defaultLanguage: languages[0] }, [{ path: 'web', document: web(languages) }, { path: 'unity', document: unity([...languages].reverse()) }]), []);
   }
+});
+
+test('设备偏好按序匹配，保留文字系统，无法识别或区域有歧义时回退英语', () => {
+  const project = { languages: ['en', 'zh-CN', 'ja', 'fr-FR', 'fr-CA'], defaultLanguage: 'en', allowLanguageSwitch: false };
+  for (const [device, expected] of [
+    ['zh_Hans_CN', 'zh-CN'], ['zh-TW', 'en'], [['de', 'ja-JP'], 'ja'], ['fr-CA', 'fr-CA'],
+    ['fr', 'en'], ['en-GB', 'en'], [undefined, 'en'], ['???', 'en'], [[], 'en'],
+  ]) assert.equal(resolveProjectLanguage(project, device, 'fr-FR'), expected);
+});
+
+test('手动切换只恢复有效选择，跟随系统或原语种下架时重新匹配设备', () => {
+  const project = { languages: ['en', 'ja'], defaultLanguage: 'en', allowLanguageSwitch: true };
+  assert.equal(resolveProjectLanguage(project, 'ja-JP', 'en'), 'en');
+  assert.equal(resolveProjectLanguage(project, 'ja-JP'), 'ja');
+  assert.equal(resolveProjectLanguage(project, 'ja-JP', 'es'), 'ja');
+  const contracts = [{ path: 'web', document: web(project.languages) }];
+  assert.deepEqual(checkProjectLocales(project, contracts), []);
+  assert.throws(() => checkProjectLocales({ ...project, languages: ['en'] }, contracts), /至少需要两种/);
+  assert.throws(() => checkProjectLocales({ ...project, allowLanguageSwitch: 'false' }, contracts), /布尔/);
 });
 
 test('多合同逐项报告缺失、额外、损坏与项目清单错误', () => {

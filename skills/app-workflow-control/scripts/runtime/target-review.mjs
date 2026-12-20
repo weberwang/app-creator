@@ -8,6 +8,11 @@ export function isTargetReview(value) {
   return value?.stage === 'V2' && value.kind === 'formal-design' && value.reviewId === 'visual-target';
 }
 
+/** 内容图集只确认新增对象，不能充当页面母稿的放行依据。 */
+export function isContentDesign(value) {
+  return value?.stage === 'V2' && value.kind === 'formal-design' && value.reviewId === 'content-design';
+}
+
 /** 主稿和必要的差异图共用一次决定，编号与业务状态名分离，避免相同名称遮盖条目。 */
 function reviewItems({ stateId, stateLabels, viewport }, design) {
   const items = [{ id: 'master', title: '完整设计稿', stateId, image: design.masterRef,
@@ -58,6 +63,20 @@ export function targetReviewWrite(repo, work, design) {
 /** 即使原清单和旧令牌仍在，换稿、重签简报或切换工作项后也不能读图或提交决定。 */
 export function assertTargetCard(repo, work, ref, manifest) {
   if (manifest?.stage !== 'V2' || manifest.kind !== 'formal-design') return;
+  if (isContentDesign(manifest)) {
+    if (manifest.mode !== 'all' || !Array.isArray(manifest.items) || !manifest.items.length
+      || manifest.items.some(item => !item?.image || typeof item.description !== 'string' || !item.description.trim())) {
+      throw new WorkflowError('内容图集须按对象提供图片和差异说明，使用整卡审阅');
+    }
+    // 有页面交稿链时先检查有效母稿，独立内容不能绕开仍在等待确认的界面设计。
+    if (work.visual?.targetProgressRef) {
+      const steps = readTargetSteps(repo, work);
+      if (!steps.master) throw new WorkflowError('请先确认当前界面母稿或核实复用来源');
+      const { briefRef } = steps.brief.result;
+      requireDesignApproval(readTargetReview(repo, work, readTargetJson(repo, briefRef, '界面简报'), briefRef, steps.master.result));
+    }
+    return;
+  }
   if (!isTargetReview(manifest) && !work.visual?.targetProgressRef) return;
   const steps = work.visual && readTargetSteps(repo, work);
   const design = steps?.master?.result;

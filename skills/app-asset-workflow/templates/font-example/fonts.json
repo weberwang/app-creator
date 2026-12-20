@@ -5,7 +5,8 @@
       "zh-CN",
       "en"
     ],
-    "defaultLanguage": "zh-CN"
+    "defaultLanguage": "zh-CN",
+    "allowLanguageSwitch": true
   },
   "localeFiles": {
     "zh-CN": "zh-CN.json",

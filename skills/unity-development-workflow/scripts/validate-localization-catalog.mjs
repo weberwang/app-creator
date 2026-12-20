@@ -61,6 +61,11 @@ export function validateLocalizationCatalog(catalog, project) {
   const projectLanguages = languageSet(projectValid ? project.languages : null, '项目 languages', errors);
   if (!checkName(projectValid ? project.defaultLanguage : null, '项目 defaultLanguage', errors) ||
       !projectLanguages.has(project.defaultLanguage.toLowerCase())) errors.push('项目 defaultLanguage 必须属于 languages');
+  // 开关只属于项目语言清单，省略时关闭，不能按字符串的真值开启。
+  if (projectValid && Object.hasOwn(project, 'allowLanguageSwitch')) {
+    if (typeof project.allowLanguageSwitch !== 'boolean') errors.push('项目 allowLanguageSwitch 必须是布尔值');
+    else if (project.allowLanguageSwitch && projectLanguages.size < 2) errors.push('项目 allowLanguageSwitch 开启时至少需要两种语言');
+  }
 
   if (!checkFields(catalog, ['schemaVersion', 'languages', 'defaultLanguage', 'entries'], '文案配置', errors)) return errors;
   if (catalog.schemaVersion !== '1.0') errors.push('文案配置 schemaVersion 必须是 1.0');

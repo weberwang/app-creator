@@ -85,8 +85,10 @@
       <fieldset id="languages" hidden>
         <legend>支持的界面语言（可多选）</legend>
         <div id="language-list" class="option-grid"></div>
-        <label for="default-language">默认显示语言</label>
+        <p>首次启动时按设备语言匹配。未匹配时使用下方选择的语言，新项目默认为英语。</p>
+        <label for="default-language">未匹配时的默认语言</label>
         <select id="default-language"></select>
+        <label><input id="allow-language-switch" type="checkbox"> 在设置中允许用户手动切换语言（需选择至少两种语言）</label>
         <p id="language-required" class="notice" role="status" hidden>请至少选择一种界面语言。</p>
       </fieldset>
       <div id="feedback-editor">
@@ -132,6 +134,7 @@
       optionList: document.getElementById('option-list'), reviewPath: document.getElementById('review-path'),
       languages: document.getElementById('languages'), languageList: document.getElementById('language-list'),
       defaultLanguage: document.getElementById('default-language'), languageRequired: document.getElementById('language-required'),
+      allowLanguageSwitch: document.getElementById('allow-language-switch'),
       sectionReview: document.getElementById('section-review'), sectionNavigation: document.getElementById('section-navigation'),
       sectionGroups: document.getElementById('section-groups'), sectionItems: document.getElementById('section-items'),
       globalFieldReview: document.getElementById('global-field-review'),
@@ -302,6 +305,7 @@
       // 已确认的卡片只能显示实际决定，不用推荐值补齐缺失的记录。
       const choice = value.decision === 'APPROVED' ? value.selectionDetails : value.languageDefaults;
       return validOptions(value.languageOptions) && Array.isArray(choice?.languages)
+        && typeof choice.allowLanguageSwitch === 'boolean' && (!choice.allowLanguageSwitch || choice.languages.length > 1)
         && choice.languages.includes(choice.defaultLanguage) && new Set(choice.languages).size === choice.languages.length
         && choice.languages.every((code) => value.languageOptions.some(({ id }) => id === code));
     }
@@ -349,6 +353,8 @@
       elements.languages.hidden = !languageSelection || snapshot.decision === 'REJECTED';
       elements.languages.disabled = busy || complete;
       elements.defaultLanguage.disabled = busy || complete || !languageSelection?.languages.length;
+      elements.allowLanguageSwitch.checked = Boolean(languageSelection?.allowLanguageSwitch);
+      elements.allowLanguageSwitch.disabled = busy || complete || !languageSelection || languageSelection.languages.length < 2;
       elements.languageRequired.hidden = !languageSelection || Boolean(languageSelection.languages.length);
       elements.prototype.hidden = !hasPrototype(snapshot) && !(technicalPlan && snapshot.templateVersion);
       elements.prototype.textContent = coreLoop ? '请先实际试玩原型，再确认核心循环。'
@@ -681,12 +687,17 @@
       return label;
     }
 
-    /** 默认语言只能来自勾选项。取消原默认项后选中剩余首项，清空时暂停确认。 */
+    /** 回退语言只能来自勾选项。取消原回退语种后优先英语，清空时暂停确认。 */
     function updateLanguages() {
       const choices = snapshot.languageOptions.filter((_, index) => elements.languageList.children[index].firstChild.checked);
       const languages = choices.map(({ id }) => id);
       const current = languageSelection.defaultLanguage;
-      languageSelection = { languages, defaultLanguage: languages.includes(current) ? current : languages[0] };
+      languageSelection = {
+        languages,
+        defaultLanguage: languages.includes(current) ? current : languages.includes('en') ? 'en' : languages[0],
+        // 缩减到单语言后清除开关，再次增加语言时需由用户重新勾选。
+        allowLanguageSwitch: languages.length > 1 && languageSelection.allowLanguageSwitch,
+      };
       elements.defaultLanguage.replaceChildren(...choices.map(({ id, label }) => {
         const option = document.createElement('option');
         option.value = id;
@@ -699,6 +710,11 @@
     elements.defaultLanguage.addEventListener('change', () => {
       const code = elements.defaultLanguage.value;
       if (languageSelection?.languages.includes(code)) languageSelection.defaultLanguage = code;
+    });
+
+    /** 只记录可编辑状态下由用户明确选择的设置入口。 */
+    elements.allowLanguageSwitch.addEventListener('change', () => {
+      if (!elements.allowLanguageSwitch.disabled) languageSelection.allowLanguageSwitch = elements.allowLanguageSwitch.checked;
     });
 
     /** 确认或修改意见仅由用户点击提交，失败时保留输入。 */
@@ -724,7 +740,7 @@
         return;
       }
       if (decision === 'APPROVED' && languageSelection && !languageSelection.languages.includes(languageSelection.defaultLanguage)) {
-        return showGlobalNotice('请先选择支持的界面语言和默认显示语言。', true);
+        return showGlobalNotice('请先选择支持的界面语言和未匹配时的默认语言。', true);
       }
       busy = true;
       elements.notice.textContent = '';
@@ -774,6 +790,7 @@
                 && JSON.stringify(next.languageOptions) === JSON.stringify(snapshot.languageOptions)
                 && (decision !== 'APPROVED' ? next.selectionDetails === undefined : next.selectedId === selectedId
                   && next.selectionDetails?.defaultLanguage === languageSelection?.defaultLanguage
+                  && next.selectionDetails?.allowLanguageSwitch === languageSelection?.allowLanguageSwitch
                   && JSON.stringify(next.selectionDetails?.languages) === JSON.stringify(languageSelection?.languages))))
           : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
         const matchesFeedback = (next?.feedback ?? '') === feedback.trim();

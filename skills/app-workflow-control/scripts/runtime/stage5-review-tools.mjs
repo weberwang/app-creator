@@ -84,9 +84,9 @@ export function stage5ReviewResource(name) {
 export const stage5ReviewTools = [
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关首项用 level-content 说明差异。V2.1 用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
+    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
     inputSchema: { type: 'object', properties: { ...common,
-      deliveryManifests: { type: 'array', minItems: 1, description: '同一增量中其余同阶段关卡工作项的送审清单，不重复主项。',
+      deliveryManifests: { type: 'array', minItems: 1, description: '同一冻结范围、同一 reviewGroup 或关卡交付计划内的其他同阶段工作项。逐项保留确认或退修，不重复主项。',
         items: { type: 'object', required: ['workItemPath', 'manifestPath'], additionalProperties: false,
           properties: { workItemPath: common.workItemPath, manifestPath: common.manifestPath } } },
     }, required: ['workItemPath', 'manifestPath'], additionalProperties: false },

@@ -14,7 +14,7 @@ import { validateLocalizationCatalog } from '../skills/unity-development-workflo
 const root = resolve('skills/unity-development-workflow');
 const template = JSON.parse(await readFile(join(root, 'assets/localization-catalog-template.json'), 'utf8'));
 const schema = JSON.parse(await readFile(join(root, 'references/localization-catalog.schema.json'), 'utf8'));
-const project = { languages: ['zh-CN', 'en'], defaultLanguage: 'zh-CN' };
+const project = { languages: ['zh-CN', 'en'], defaultLanguage: 'en', allowLanguageSwitch: false };
 
 test('固定模板符合 JSON Schema，并支持任意已确认的项目语言', () => {
   const validate = new Ajv2020({ allErrors: true }).compile(schema);
@@ -25,9 +25,20 @@ test('固定模板符合 JSON Schema，并支持任意已确认的项目语言',
   single.defaultLanguage = 'en';
   for (const entry of single.entries) entry.values = entry.values.filter((value) => value.locale === 'en');
   assert.deepEqual(validateLocalizationCatalog(single, { languages: ['en'], defaultLanguage: 'en' }), []);
+  assert.match(validateLocalizationCatalog(single, { languages: ['en'], defaultLanguage: 'en', allowLanguageSwitch: true }).join('\n'), /至少需要两种语言/);
   single.unexpected = true;
   assert.equal(validate(single), false);
   assert.match(validateLocalizationCatalog(single, { languages: ['en'], defaultLanguage: 'en' }).join('\n'), /不允许字段/);
+});
+
+test('项目可指定其他回退语言，手动切换开关不写入文案配置', () => {
+  const catalog = { ...template, defaultLanguage: 'zh-CN' };
+  const selection = { ...project, defaultLanguage: 'zh-CN', allowLanguageSwitch: true };
+  assert.deepEqual(validateLocalizationCatalog(catalog, selection), []);
+  for (const invalid of ['false', 1, null]) {
+    assert.match(validateLocalizationCatalog(catalog, { ...selection, allowLanguageSwitch: invalid }).join('\n'), /allowLanguageSwitch 必须是布尔值/);
+  }
+  assert.match(validateLocalizationCatalog({ ...catalog, allowLanguageSwitch: true }, selection).join('\n'), /不允许字段 allowLanguageSwitch/);
 });
 
 test('拒绝项目与文案配置语言不一致、缺失或重复的翻译', () => {
@@ -38,7 +49,7 @@ test('拒绝项目与文案配置语言不一致、缺失或重复的翻译', ()
   extra.languages.push('ja');
   assert.match(validateLocalizationCatalog(extra, project).join('\n'), /项目未选择语言/);
   const wrongDefault = structuredClone(template);
-  wrongDefault.defaultLanguage = 'en';
+  wrongDefault.defaultLanguage = 'zh-CN';
   assert.match(validateLocalizationCatalog(wrongDefault, project).join('\n'), /默认语言与项目/);
   wrongDefault.defaultLanguage = 'ja';
   assert.ok(validateLocalizationCatalog(wrongDefault, project).length > 0);

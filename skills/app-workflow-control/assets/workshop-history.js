@@ -62,6 +62,14 @@
     return node;
   }
 
+  /** 归档正文和决定事件共用同一份说明，未登记的开关状态不推断为关闭。 */
+  function languageSummary({ languages, defaultLanguage, allowLanguageSwitch }, options = []) {
+    const names = new Map(options.map(({ id, label }) => [id, label]));
+    const manual = typeof allowLanguageSwitch === 'boolean' ? '，手动切换语言' + (allowLanguageSwitch ? '已开启' : '已关闭') : '';
+    return '支持语言 ' + languages.map(id => names.get(id) || id).join('、')
+      + '，默认语言 ' + (names.get(defaultLanguage) || defaultLanguage) + manual;
+  }
+
   /** 选择和文字意见既可来自整条记录，也可来自某一步事件。 */
   function appendDecision(node, record) {
     if (record.selectedId) node.append(element('p', '已选 ' + record.selectedId));
@@ -71,7 +79,7 @@
       node.append(text);
     }
     if (Array.isArray(record.changes?.languages)) {
-      node.append(element('p', '支持语言 ' + record.changes.languages.join('、') + '，默认语言 ' + record.changes.defaultLanguage));
+      node.append(element('p', languageSummary(record.changes)));
     } else if (record.changes) node.append(disclosure(record.changes.technicalRoutes ? '查看技术路线选择' : '查看修改项', record.changes));
   }
 
@@ -142,10 +150,7 @@
     appendTechnicalRoutes(container, record);
     if (content.reviewKind === 'monetization' && content.selectionDetails?.languages) {
       // 用当时的候选名称解释已确认的语言，不能拿新版本的预选代替历史决定。
-      const names = new Map(content.languageOptions.map(({ id, label }) => [id, label]));
-      const { languages, defaultLanguage } = content.selectionDetails;
-      container.append(element('p', '支持语言 ' + languages.map(id => names.get(id) || id).join('、')
-        + '，默认语言 ' + (names.get(defaultLanguage) || defaultLanguage)));
+      container.append(element('p', languageSummary(content.selectionDetails, content.languageOptions)));
     }
     const full = element('div');
     if (typeof text === 'string') full.append(element('h4', '送审内容'), element('p', text, 'history-text'));

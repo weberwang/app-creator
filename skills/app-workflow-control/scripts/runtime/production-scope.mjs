@@ -198,7 +198,14 @@ export function validateProductionDefinition(scope, work) {
 
   const seenObjects = new Set(); const seenSteps = new Set(); const seenTransitions = new Set(); const seenPaths = new Set();
   for (const batch of batches.values()) {
-    fields(batch, ['batchId', 'objectIds', 'stepIds', 'transitionIds', 'pathIds', 'dependsOn', 'levelContent', 'contentIds', 'contentPlan'], `生产批次 ${batch.batchId}`);
+    fields(batch, ['batchId', 'objectIds', 'stepIds', 'transitionIds', 'pathIds', 'dependsOn', 'levelContent', 'contentIds', 'contentPlan', 'reviewGroup', 'collections'], `生产批次 ${batch.batchId}`);
+    // 生产依赖与送审分组分别声明，关卡已有交付计划，不能借另一分组绕开它。
+    if (batch.reviewGroup !== undefined) {
+      text(batch.reviewGroup, 'reviewGroup');
+      if (batch.levelContent || batch.reviewGroup !== batch.reviewGroup.trim() || batch.reviewGroup.length > 100) {
+        throw new WorkflowError('reviewGroup 只适用于普通生产批次，最多 100 字且不得带首尾空白');
+      }
+    }
     if (batch.contentPlan !== undefined && (!work.gameProjectRef || !batch.contentIds)) {
       throw new WorkflowError('增量 contentPlan 必须绑定游戏项目和实际 contentIds');
     }
@@ -250,8 +257,46 @@ export function validateProductionDefinition(scope, work) {
   }
   for (const id of batches.keys()) visit(id);
   const result = { scope, objects, regions, states, steps, transitions, paths, batches };
+  if (scope.batches.some(batch => batch.collections !== undefined)) {
+    if (work.gameProjectRef) throw new WorkflowError('已登记游戏须沿用内容扩展规划，不得另填 collections');
+    Object.assign(result, collectStaticContent(result));
+  }
   result.levelPlans = validateLevelBatches(result);
   return result;
+}
+
+/** 将各批静态内容映射到真实验收用例。数量只代表纳入范围，不能推断为已验收或用户已确认完整。 */
+function collectStaticContent({ batches, steps, transitions, paths }) {
+  const contentPlan = new Map(), categories = new Map(), assigned = new Set();
+  for (const batch of batches.values()) {
+    if (batch.collections === undefined) continue;
+    const rows = index(batch.collections, 'category', '静态内容集合');
+    const validCases = new Set([...batch.stepIds.map(id => steps.get(id).caseId),
+      ...batch.transitionIds.map(id => transitions.get(id).caseId), ...(batch.pathIds ?? []).map(id => paths.get(id).caseId)]);
+    const cases = new Map();
+    for (const [category, row] of rows) {
+      fields(row, ['category', 'minimum', 'mode', 'source', 'itemIds', 'caseId'], '静态内容集合');
+      text(row.source, '内容来源');
+      text(row.caseId, '内容验收用例');
+      if (!validCases.has(row.caseId)) throw new WorkflowError(`集合 ${category} 未绑定本批验收用例`);
+      if (!['fixed', 'expandable'].includes(row.mode) || !Number.isSafeInteger(row.minimum) || row.minimum < 0) {
+        throw new WorkflowError('内容集合须指定 fixed 或 expandable，最低数量须为非负整数');
+      }
+      const total = categories.get(category) ?? { category, mode: row.mode, minimum: row.minimum, count: 0 };
+      if (total.mode !== row.mode || total.minimum !== row.minimum) throw new WorkflowError(`集合 ${category} 的跨批规模或扩充方式冲突`);
+      const covered = cases.get(row.caseId) ?? new Set();
+      for (const id of ids(row.itemIds, '内容编号')) {
+        if (assigned.has(id)) throw new WorkflowError(`内容编号重复分配：${id}`);
+        assigned.add(id);
+        total.count++;
+        covered.add(id);
+      }
+      cases.set(row.caseId, covered);
+      categories.set(category, total);
+    }
+    contentPlan.set(batch.batchId, { cases });
+  }
+  return { contentPlan, collections: [...categories.values()] };
 }
 
 /** 正式场景在首关验收后才细化时，可追加本批对象与行为，原版已经确认的条目始终只读。 */
@@ -397,6 +442,12 @@ function readProductionDefinition(repo, work, path) {
 /** 绑定、生产和验收时对照已确认的内容计划，扩关各层合并后再检查整版。 */
 export function validateProductionScope(repo, work) {
   const result = readBoundProductionScope(repo, work);
+  if (result?.collections) {
+    for (const row of result.collections) {
+      if (row.mode === 'fixed' && row.count > row.minimum) throw new WorkflowError(`集合 ${row.category} 超过固定规模`);
+      if (!result.batch && row.count < row.minimum) throw new WorkflowError(`集合 ${row.category} 未达到最低交付数量 ${row.count}/${row.minimum}`);
+    }
+  }
   if (result && work.gameProjectRef) {
     const plan = currentGameContentPlan(repo, work);
     Object.assign(result, checkGameContentScope(result, plan, !result.batch));
@@ -447,10 +498,22 @@ export function readBoundProductionScope(repo, work) {
 }
 
 /** 集中审阅只取当前工作项实际绑定的交付计划，整版集成和未规划范围没有单组身份。 */
-export function deliveryForWork(repo, work) {
+export function deliveryForWork(repo, work, { includeReviewGroups = false } = {}) {
   if (!work?.productionScopeRef || !work.productionBatchId) return;
   const result = readBoundProductionScope(repo, work);
   const delivery = result.deliveryPlans?.get(work.productionBatchId);
+  // 普通审阅组只供工坊展示，不参与关卡计划校验、生产排程和验收计数。
+  const group = result.batch?.reviewGroup;
+  if (!delivery && includeReviewGroups && group) {
+    const peers = [...result.batches.values()].filter(batch => batch.reviewGroup === group
+      && !result.deliveryPlans?.has(batch.batchId));
+    return {
+      deliveryId: group, batchIds: peers.map(batch => batch.batchId), representativeLevels: [],
+      levelIdsByBatch: Object.fromEntries(peers.map(batch => [batch.batchId, []])),
+      contentIdsByBatch: Object.fromEntries(peers.map(batch => [batch.batchId,
+        batch.contentIds ?? batch.collections?.flatMap(row => row.itemIds) ?? batch.objectIds])),
+    };
+  }
   if (!delivery) return;
   const levelIdsByBatch = Object.fromEntries(delivery.batchIds.map(id => [id, result.batches.get(id).levelContent?.levelIds ?? []]));
   return { ...delivery, levelIdsByBatch };

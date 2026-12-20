@@ -18,7 +18,7 @@ const gddSections = [
 export const gddGroups = ['gdd-positioning', 'gdd-game-loop', 'gdd-release-scope'];
 
 /** 显式模拟用户确认单语，避免用服务端推荐项替代用户选择。 */
-export const chineseOnly = { languages: ['zh-CN'], defaultLanguage: 'zh-CN' };
+export const chineseOnly = { languages: ['zh-CN'], defaultLanguage: 'zh-CN', allowLanguageSwitch: false };
 
 /** 非游戏 PRD 八章仍须齐全，确认时按三个分组处理。 */
 export const prdSections = [

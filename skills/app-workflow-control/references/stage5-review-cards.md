@@ -18,6 +18,10 @@
 
 在工坊的「审阅历史」按阶段和记录状态回看各轮送审内容、决定和意见。记录状态独立于阶段进度。换稿后保留原决定，未决旧稿标为已替代。重置保留原决定和重置原因。历史只读，回看后可返回原入口。缺少快照时只显示可核验的信息。工作项历史保存在项目的 `.workflow-control/review-history/`，重置时保留。
 
+## 普通内容的集中审阅
+
+先按[内容生产与差异审阅](content-production.md)识别共用机制和独有对象。普通生产批次用 `reviewGroup`，阶段一致、类型一致的正式工作项可用下方 `deliveryManifests` 集中送审。已有方案覆盖全部行为的批次可用 `content-delta`，对象图集用 `content-design`。同一工作项可以在一张图集中展示多个对象，无须为每个对象单建工作项。
+
 ## 关卡交付的集中审阅
 
 首关所有必要场景完成 V4 并归档后，按[工作量与增量范围](game-content-plan.md)规划后续交付。在本次增量填写 `deliveryPlan`，写清共用能力、独有工作、风险与代表关。跨批次先用 `content-plan` 确认共同范围，需要调整时填写意见退回，更新方案再送审。
@@ -130,6 +134,8 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 <a id="v1-module-design-diagram"></a>
 
 ## V1 模块设计图
+
+增量先检查[复用条件](content-production.md)。属于纯内容的 `content-delta` 和纯扩关的 `level-content` 仅提交差异、范围、方案和验证依据。首次制作或新增机制仍按下文提供模块设计图。
 
 首项的 `description` 概述体验、依据、范围与本轮重点，已绑定 `visual.modulePlanRef` 时首项 `artifacts` 必须包含该路径与摘要。按需附上可直接阅读的完整 Markdown 方案。后续 `items` 以实际领域为标题、`description` 为摘要，领域内独立决定放入 `children`，单项也可直接使用父项。保留稳定 ID，标题开头可组合使用【新增】【变更】【推荐】【待决定】【沿用】【假设】，例如「【变更】【推荐】冲刺冷却」。说明中写明依据、推荐值、代价、关联影响与验收。
 

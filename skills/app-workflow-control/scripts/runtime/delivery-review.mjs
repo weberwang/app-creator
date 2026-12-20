@@ -3,17 +3,22 @@ import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { deliveryForWork } from './production-scope.mjs';
 import { sameContentRef } from './game-content-status.mjs';
+import { isContentDesign } from './target-review.mjs';
 import { currentDecision, currentSlot, consumesReview, digest, reviewSlotWrite, slotKey, slotPath } from './stage5-review-records.mjs';
 import { withReviewLocks, commitReviewWrites } from './workshop-review-transaction.mjs';
 import { combinedReviewWrite, withModuleEntityLock } from './module-entity-combined.mjs';
 import { findExistingReviewToken } from './workshop-review-tokens.mjs';
 import { existingWorkshopReviewTabs, withWorkshopTabSubmission } from './workshop-review-tabs.mjs';
 
+/** 只接受已登记的正式模块，页面和显示层也可随同一份范围集中审阅。 */
+const REVIEW_TYPES = ['SCENE', 'MODULE', 'PAGE', 'DISPLAY_LAYER'];
+
 /** 只有同一增量中的整卡方案、正式稿或运行验收可以集中展示。末批收尾仍须单独核齐正式归档。 */
 function eligible(manifest) {
   if (manifest.mode !== 'all' || manifest.closeVersion) return false;
   return (manifest.stage === 'V1' && manifest.kind === 'module-plan')
     || (manifest.stage === 'V2' && manifest.kind === 'formal-design' && manifest.reviewId === 'visual-target')
+    || isContentDesign(manifest)
     || (manifest.stage === 'V4' && manifest.kind === 'runtime-acceptance');
 }
 
@@ -31,6 +36,7 @@ function sameDelivery(repo, work, other, stage) {
   return other.projectId === work.projectId && other.stack === work.stack
     && sameContentRef(repo, other.productionScopeRef, work.productionScopeRef)
     && (!work.gameProjectRef && !other.gameProjectRef || sameContentRef(repo, other.gameProjectRef, work.gameProjectRef))
+    && (!work.productProjectRef && !other.productProjectRef || sameContentRef(repo, other.productProjectRef, work.productProjectRef))
     && other.stageId === 'scene-production' && (other.visual?.stage ?? other.moduleStage) === stage
     && !['BLOCKED', 'RETURN', 'COMPLETE', 'PASSED'].includes(other.globalState) && other.visual?.designIntent !== 'proposal';
 }
@@ -47,16 +53,17 @@ export function openDeliveryReview(repo, args, api, open) {
   if (new Set(paths.map(path => fileIdentityKey(repo, path))).size !== paths.length) throw new WorkflowError('交付工作项重复');
   return withReviewLocks(repo, paths, async () => {
     const main = api.load(repo, args);
-    const plan = deliveryForWork(repo, main.work);
+    const plan = deliveryForWork(repo, main.work, { includeReviewGroups: true });
     const { stage, kind } = main.binding;
-    if (!plan || !eligible(main.content.manifest)) throw new WorkflowError('集中送审只适用于已规划的关卡增量整卡');
-    const registered = new Set(projectWorkItems(repo, main.work, ['SCENE', 'MODULE']).map(row => row.path));
+    if (!plan || !eligible(main.content.manifest)) throw new WorkflowError('集中送审须绑定同一 reviewGroup 或关卡交付计划，并使用同阶段整卡');
+    const registered = new Set(projectWorkItems(repo, main.work, REVIEW_TYPES).map(row => row.path));
     const batches = new Set();
     const writes = [];
     for (const item of entries) {
       const { work, binding, content } = item === args ? main : api.load(repo, item, kind);
       if (!registered.has(binding.workItemPath) || !sameDelivery(repo, main.work, work, stage)
-        || binding.kind !== kind || !eligible(content.manifest) || !plan.batchIds.includes(work.productionBatchId)
+        || binding.kind !== kind || isContentDesign(content.manifest) !== isContentDesign(main.content.manifest)
+        || !eligible(content.manifest) || !plan.batchIds.includes(work.productionBatchId)
         || batches.has(work.productionBatchId)) throw new WorkflowError('集中送审须属于同一交付范围，且每个生产批次只有一个待审工作项');
       batches.add(work.productionBatchId);
       api.ready(repo, work, content.manifest);
@@ -73,13 +80,14 @@ export function deliveryPanel(root, api, requestedPaths) {
   const { binding, content, work, slot } = root;
   if (!work.productionScopeRef || slot.decisionRef || !eligible(content.manifest)) return;
   const { repo, stage, kind } = binding;
-  const plan = deliveryForWork(repo, work);
+  const plan = deliveryForWork(repo, work, { includeReviewGroups: true });
   if (!plan) return;
-  const { batchIds, deliveryId, representativeLevels, levelIdsByBatch } = plan;
+  const { batchIds, deliveryId, representativeLevels, levelIdsByBatch, contentIdsByBatch } = plan;
   const batchId = work.productionBatchId;
   const delivery = { deliveryId, batchIds, batchId, representativeLevels, levelIds: levelIdsByBatch[batchId], peers: [] };
+  if (contentIdsByBatch) delivery.contentIds = contentIdsByBatch[batchId];
   const members = [];
-  const candidates = projectWorkItems(repo, work, ['SCENE', 'MODULE']).filter(({ work: other }) =>
+  const candidates = projectWorkItems(repo, work, REVIEW_TYPES).filter(({ work: other }) =>
     other.productionBatchId !== batchId && batchIds.includes(other.productionBatchId)
     && sameDelivery(repo, work, other, stage));
   for (const id of batchIds) {
@@ -93,6 +101,7 @@ export function deliveryPanel(root, api, requestedPaths) {
           const peer = api.load(repo, { workItemPath: path, manifestPath: row.manifestRef.path }, kind);
           const active = currentSlot(peer.binding);
           if (!active || active.generation !== row.reviewVersion || active.decisionRef || !eligible(peer.content.manifest)
+            || isContentDesign(peer.content.manifest) !== isContentDesign(content.manifest)
             || consumesReview(peer.content.manifest, active.invalidInputs ?? [])) continue;
           api.ready(repo, peer.work, peer.content.manifest);
           const identity = { ...peer.binding, generation: active.generation };
@@ -110,7 +119,8 @@ export function deliveryPanel(root, api, requestedPaths) {
     // 重连可能保留主项草稿。附项即使仍在同一个槽，换稿后也必须更换图片和提交身份。
     const key = digest(JSON.stringify([slotKey(identity), identity.generation, identity.manifestRef.sha256, work.productionScopeRef]));
     members.push({ key, batchId: id, binding: identity });
-    delivery.peers.push({ ...panel, key, batchId: id, levelIds: levelIdsByBatch[id] });
+    delivery.peers.push({ ...panel, key, batchId: id, levelIds: levelIdsByBatch[id],
+      ...(contentIdsByBatch && { contentIds: contentIdsByBatch[id] }) });
   }
   if (requestedPaths && members.length !== requestedPaths.length - 1) {
     throw new WorkflowError('同批材料未全部就绪，请核对原卡草稿和审阅版本');

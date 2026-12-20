@@ -9,11 +9,11 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 ## 状态和边界
 
-修改前[评估影响](references/change-impact.md)，区分直接修改、同步修改和仅复验。显示层检查布局、尺寸、位置、输入与适配。
+批量内容先做[V0 分析](references/content-production.md)。修改前[评估影响](references/change-impact.md)，区分直接、联动修改和仅复验。显示层检查布局、尺寸、位置、输入与适配。
 
 阶段 5 V1–V3 用持续模式。V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 人工对照定稿。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 
-- 控制器是[研发阶段与平台接入](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据的权威。PROJECT 承担立项、需求与基础基线，MODULE 承担功能，INTEGRATION 的 `feature` 对应跨模块集成、`final` 对应整体验收。阶段 8 复用 RELEASE 工作项，实际上线须单独授权。
+- [阶段](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据以控制器为准。PROJECT 管立项、需求与基线，MODULE 管功能，INTEGRATION 的 `feature` 管跨模块集成、`final` 管整体验收。阶段 8 用 RELEASE，上线须单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。
 - `status/check` 只读，阻断时 `check` 返回非零。`run` 按 `next` 交接审阅。`RETURN` 记录原因和范围，按[恢复步骤](references/task-details.md#返工和中断恢复)用 `reassess` 补门，上游换版用 `rebind-upstream` 重验。
 - 可见对象按[视觉门禁](references/version-visual-gate.md)选择 SCENE、PAGE 或 DISPLAY_LAYER 路线。阶段 5 绑定本轮图源送审。实际显示由用户人工确认，分别报告[结构、工程和人工视觉结论](../app-creator-workflow/references/verification.md#三类验收结论)。
@@ -27,7 +27,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
 - 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
 - [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再完成 Grilling。修订稿与关键决定同卡确认。
-- [阶段 2](references/game-project-stages.md#stage-2-product-review) 用 `stage2_review` 确认盈利模式，客户端同卡多选语言并指定默认语言。将 `approval.selectionDetails` 写入项目配置。分三组确认 GDD 或 PRD，末组核对渠道，游戏试玩 HTML。V1 定点位。
+- [阶段 2](references/game-project-stages.md#stage-2-product-review) `stage2_review` 确认盈利模式。客户端同卡选语言、回退语种及切换开关，`approval.selectionDetails` 写入项目配置。三组确认 GDD/PRD，末组核对渠道，游戏试玩 HTML。V1 定点位。
 - [阶段 3](references/game-project-stages.md#stage-3-technical-plan-review) 用 `stage3_review` 送审技术方案与模块规划。多条路线按目标生成 `technicalRoutes` 同卡选择。`ROUTES_SELECTED` 时同步受影响章节，校验一致后自动 `APPROVED`，仅新问题再问。仅 `APPROVED` 可冻结。游戏附模板版本和内容扩展规划。
 - 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
 - 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。

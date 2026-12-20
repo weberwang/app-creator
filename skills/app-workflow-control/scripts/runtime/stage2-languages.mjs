@@ -15,7 +15,8 @@ export const languageSchema = {
   type: 'object', additionalProperties: false, required: ['languages', 'defaultLanguage'],
   properties: {
     languages: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', minLength: 1 } },
-    defaultLanguage: { type: 'string', minLength: 1 },
+    defaultLanguage: { type: 'string', minLength: 1, description: '设备语言未匹配时使用的项目语言，新项目默认英语 en。' },
+    allowLanguageSwitch: { type: 'boolean', default: false, description: '是否在设置中提供语言切换，仅多语言项目可开启。' },
   },
 };
 
@@ -30,18 +31,20 @@ function languageKey(id) {
 
 /** 先校验清单，再限制本轮提交只能引用实际展示过的候选。 */
 function checkLanguages(value, options) {
-  const { languages, defaultLanguage } = value ?? {};
+  const { languages, defaultLanguage, allowLanguageSwitch = false } = value ?? {};
   if (!Array.isArray(languages) || !languages.length || Object.keys(value).some(key => !Object.hasOwn(languageSchema.properties, key))) {
     throw new WorkflowError('请至少选择一种支持的界面语言');
   }
   if (new Set(languages.map(languageKey)).size !== languages.length) throw new WorkflowError('支持语言不能重复');
   if (!languages.includes(defaultLanguage)) throw new WorkflowError('默认语言必须属于支持语言');
+  if (typeof allowLanguageSwitch !== 'boolean') throw new WorkflowError('允许手动切换语言必须为布尔值');
+  if (allowLanguageSwitch && languages.length < 2) throw new WorkflowError('手动切换语言至少需要两种支持语言');
   if (options && languages.some(id => !options.some(option => option.id === id))) throw new WorkflowError('所选语言不在当前卡片的候选中');
-  return { languages: [...languages], defaultLanguage };
+  return { languages: [...languages], defaultLanguage, allowLanguageSwitch };
 }
 
 /** 保留已有项目的额外语种及区域代码，避免追加同一语言的大小写变体。 */
-export function languagePanel(defaults = { languages: ['zh-CN'], defaultLanguage: 'zh-CN' }) {
+export function languagePanel(defaults = { languages: ['en'], defaultLanguage: 'en' }) {
   const languageDefaults = checkLanguages(defaults);
   const ids = new Map([...languageNames.keys()].map(id => [id, id]));
   for (const id of languageDefaults.languages) ids.set(languageKey(id), id);
@@ -62,8 +65,9 @@ export const languageSelection = {
     return checkLanguages(value, variant.languageOptions);
   },
   /** 确认文本同步记录语言，供总览和人工确认凭据使用。 */
-  describe({ languages, defaultLanguage }) {
-    return '支持语言：' + languages.join('、') + '，默认语言：' + defaultLanguage;
+  describe({ languages, defaultLanguage, allowLanguageSwitch }) {
+    return '支持语言：' + languages.join('、') + '，按设备语言初始化，未匹配时使用 ' + defaultLanguage
+      + (allowLanguageSwitch ? '，允许在设置中切换语言' : '，不提供手动切换');
   },
 };
 

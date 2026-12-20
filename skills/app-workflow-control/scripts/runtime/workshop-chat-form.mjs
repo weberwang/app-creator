@@ -91,10 +91,16 @@ function languageFields(snapshot, proposal) {
     throw new WorkflowError('请从本轮候选中选择支持语言');
   }
   const language = choice('默认语言', snapshot.languageOptions, defaults.defaultLanguage);
+  // 若提议把多语言项目缩减为单语言，不沿用项目原有的开启状态。
+  const allowLanguageSwitch = proposal?.allowLanguageSwitch ?? (defaults.languages.length > 1 && defaults.allowLanguageSwitch);
+  if (allowLanguageSwitch && defaults.languages.length < 2) throw new WorkflowError('手动切换语言需要至少两种支持语言');
   return {
     languages: { type: 'string', title: '支持的界面语言', minLength: 1, maxLength: MAX_FEEDBACK_LENGTH,
       description: '请用逗号分隔语言代码。' + language.description, default: defaults.languages.join(', ') },
-    defaultLanguage: language,
+    defaultLanguage: { ...language,
+      description: '首次启动时优先匹配设备语言，未匹配时使用所选默认语言。新项目默认为英语，可按项目需求修改。' + language.description },
+    allowLanguageSwitch: { type: 'boolean', title: '允许手动切换语言',
+      description: '开启后在设置中加入语言切换入口，需支持至少两种语言。', default: allowLanguageSwitch },
   };
 }
 
@@ -145,7 +151,7 @@ function inputFields(snapshot, kind, proposal) {
   }
   if (proposal.feedback !== undefined) throw new WorkflowError('请用退回修改提交意见，不能同时批准');
   if (proposal.selectionDetails !== undefined) {
-    const allowed = kind === 'monetization' && snapshot.languageOptions ? ['languages', 'defaultLanguage']
+    const allowed = kind === 'monetization' && snapshot.languageOptions ? Object.keys(languageSelection.schema.properties)
       : kind === 'global-style' ? ['customDirection'] : [];
     if (!proposal.selectionDetails || typeof proposal.selectionDetails !== 'object' || Array.isArray(proposal.selectionDetails)
       || Object.keys(proposal.selectionDetails).some(key => !allowed.includes(key))) {
@@ -171,6 +177,11 @@ function validateAnswer(content, properties, required) {
   for (const [key, field] of Object.entries(properties)) {
     if (key === 'confirm' || (!required.includes(key) && !Object.hasOwn(content, key))) continue;
     const value = content[key];
+    // 未勾选切换开关是有效答复，宿主缺失该字段时不能默认代答。
+    if (field.type === 'boolean') {
+      if (!Object.hasOwn(content, key) || typeof value !== 'boolean') throw new WorkflowError(`${field.title}缺失或无效`);
+      continue;
+    }
     if (!Object.hasOwn(content, key) || typeof value !== 'string' || (field.minLength && !value.trim())
       || value.length > field.maxLength || value.includes('\0') || !value.isWellFormed() || (field.enum && !field.enum.includes(value))) {
       throw new WorkflowError(`${field.title}缺失或无效`);
@@ -188,7 +199,8 @@ function answerFields(snapshot, kind, content, decision) {
   const { selectedId } = content;
   if (kind === 'monetization' && snapshot.languageOptions) {
     const languages = content.languages.split(/[,，、]/u).map(id => id.trim());
-    const selectionDetails = languageSelection.normalize({ languages, defaultLanguage: content.defaultLanguage },
+    const { defaultLanguage, allowLanguageSwitch } = content;
+    const selectionDetails = languageSelection.normalize({ languages, defaultLanguage, allowLanguageSwitch },
       { decision, selectedId, variant: snapshot });
     return { selectedId, selectionDetails };
   }

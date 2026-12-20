@@ -62,7 +62,7 @@ class FontProductionTest(unittest.TestCase):
         self.write("zh.json", {"title": "中 {n}", "unused": "多余"})
         self.write("en.arb", {"title": "{n} A", "@title": {"description": "metadata"}})
         self.plan = {
-            "profile": "app", "languageSelection": {"languages": ["zh-CN", "en"], "defaultLanguage": "zh-CN"},
+            "profile": "app", "languageSelection": {"languages": ["zh-CN", "en"], "defaultLanguage": "zh-CN", "allowLanguageSwitch": True},
             "localeFiles": {"zh-CN": "zh.json", "en": "en.arb"},
             "sources": {"local": {"file": "source.ttf", "licenses": ["license.txt"], "url": "test"}},
             "roles": [{"id": "body", "mode": "subset", "font": "local", "tokens": {"{n}": "012"}}],
@@ -99,6 +99,7 @@ class FontProductionTest(unittest.TestCase):
         self.plan["roles"].append(dict(self.plan["roles"][0], id="latin", pack="english"))
         report = self.execute()
         self.assertEqual(set(report["packs"]), {"initial", "english"})
+        self.assertEqual(report["languageSelection"], self.plan["languageSelection"])
         with TTFont(self.out / "initial/fonts/body/font.ttf") as font:
             self.assertNotIn(ord("A"), font.getBestCmap())
         with TTFont(self.out / "english/fonts/latin/font.ttf") as font:

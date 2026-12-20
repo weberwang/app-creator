@@ -1,9 +1,10 @@
 import { GAME_STACKS } from './constants.mjs';
 import { MAX_VISUAL_MANIFEST, workshopFeedbackPlan, workshopLevelPlan, workshopRevisionImpact, workshopUIPlan } from './app-workshop-preview-summary.mjs';
 import { assertLevelRelease, getLevelPlan } from './level-production.mjs';
-import { getWorkSource } from './work-source.mjs';
+import { bindWorkSource, getWorkSource } from './work-source.mjs';
+import { matchesProductionSource, readBoundProductionScope } from './production-scope.mjs';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
+import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, digest, displayedImageHash, imageType,
   readReferenced, reviewStageRoot } from './stage5-review-records.mjs';
 import { validateBreakdownCard } from './v4-model-breakdown.mjs';
@@ -21,7 +22,8 @@ import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { normalizeV4Animation } from './v4-frame-animation.mjs';
 import { assertTargetCard, isTargetReview } from './target-review.mjs';
 import { reviewGameScope, reviewModuleContent } from './game-content-review.mjs';
-import { CONTENT_REVIEW, VERSION_REVIEW } from './game-content-status.mjs';
+import { reviewCollections } from './content-production.mjs';
+import { CONTENT_REVIEW, sameContentRef, VERSION_REVIEW } from './game-content-status.mjs';
 import { assertCombinedEntityReceipt, combinedEntityPlan } from './module-entity-combined.mjs';
 
 /** 各视觉阶段允许发起的独立审阅类型。 */
@@ -162,7 +164,34 @@ export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true,
   return { ...validateManifest(repo, work, manifest, kind, verifyFiles, undefined, historical), ref };
 }
 
-/** 关卡增量沿用原场景设计，仅展示本批范围和变化。首关和机制变更仍需完整方案图。 */
+/** 只有原批次覆盖全部对象、步骤、转移与路径时才复用方案图。来源必须是实际依赖且已由用户验收。 */
+function assertContentDelta(repo, work, manifest, first, includesRef) {
+  const result = readBoundProductionScope(repo, work);
+  const batch = result?.batch;
+  if (!batch || batch.levelContent || manifest.mode !== 'all' || manifest.productionBatchId !== batch.batchId
+    || !includesRef(work.productionScopeRef) || !first.description?.trim()
+    || !(work.visual?.modulePlanRef ?? work.modulePlanRef)) {
+    throw new WorkflowError('content-delta 须绑定本批范围、完整方案，并说明内容变化和回归范围');
+  }
+  for (const dependency of work.productionDependencies ?? []) {
+    const base = result.batches.get(dependency.batchId);
+    if (base.levelContent || !['objectIds', 'stepIds', 'transitionIds', 'pathIds'].every(key =>
+      (batch[key] ?? []).every(id => base[key]?.includes(id)))) continue;
+    const path = dependency.workItemRef.path;
+    const source = bindWorkSource(readJson(repo, path, '复用方案来源'), path);
+    if (source.globalState !== 'COMPLETE' || (source.visual?.stage ?? source.moduleStage) !== 'V4'
+      || source.projectId !== work.projectId || source.stack !== work.stack || source.workItemType !== work.workItemType
+      || ['gameProjectRef', 'productProjectRef'].some(key => (source[key] || work[key]) && !sameContentRef(repo, source[key], work[key]))
+      || source.visual?.objectId !== work.visual?.objectId || source.visual?.designRoute !== work.visual?.designRoute
+      || source.productionBatchId !== base.batchId || !matchesProductionSource(repo, work, source, result)
+      || !source.moduleAcceptanceRef || !includesRef(source.moduleAcceptanceRef)) continue;
+    assertModuleDecision(repo, source, 'V4', 'runtime-acceptance', source.moduleAcceptanceRef);
+    return;
+  }
+  throw new WorkflowError('content-delta 缺少同一对象且覆盖当前行为的前置 V4 验收决定，新增机制请提交模块设计图');
+}
+
+/** 纯内容增量沿用已验收的设计，新增操作和机制仍需完整方案图。 */
 function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, historical) {
   const level = getLevelPlan(repo, work);
   const content = level?.kind === 'content';
@@ -170,7 +199,10 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
   /** 送审及提交时同时核对路径和摘要，防止同名批次更换范围或工具后沿用旧批准。 */
   const includesRef = expected => first.artifacts?.some(ref =>
     ref.sha256 === expected.sha256 && fileIdentityKey(repo, ref.path) === fileIdentityKey(repo, expected.path));
-  if (content) {
+  const delta = first.id === 'content-delta';
+  if (delta) {
+    assertContentDelta(repo, work, manifest, first, includesRef);
+  } else if (content) {
     if (manifest.mode !== 'all' || first.id !== 'level-content' || !first.description?.trim()) {
       throw new WorkflowError('纯扩关须整卡审阅，首项 level-content 说明关卡差异和回归范围，无需重画模块设计图');
     }
@@ -179,7 +211,7 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
     throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
   }
   const contentBatch = reviewModuleContent(repo, work, manifest, first, { reader, historical });
-  if (level || (!contentBatch && manifest.productionBatchId !== undefined)) {
+  if (level || (!delta && !contentBatch && manifest.productionBatchId !== undefined)) {
     if (!level || manifest.productionBatchId !== level.batchId || !includesRef(work.productionScopeRef)) {
       throw new WorkflowError('关卡方案须登记本批 productionBatchId 并在首项 artifacts 绑定当前 productionScopeRef');
     }
@@ -198,7 +230,7 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
     }
   }
   if (plan && verifyFiles && !includesRef(plan)) {
-    throw new WorkflowError((content ? '扩关说明' : '模块设计图') + '的 artifacts 须包含当前 modulePlanRef 对应的完整方案，请更新路径和摘要');
+    throw new WorkflowError((delta ? '增量说明' : content ? '扩关说明' : '模块设计图') + '的 artifacts 须包含当前 modulePlanRef 对应的完整方案，请更新路径和摘要');
   }
 }
 
@@ -263,6 +295,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   if (!historical && work.stageId === 'scene-production') assertLevelRelease(repo, work);
   if (manifest.kind === 'runtime-acceptance') assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);
   reviewGameScope(repo, work, manifest, items, { reader, historical });
+  reviewCollections(repo, work, manifest, items[0], !reader && !historical);
   if (manifest.kind === 'model-breakdown') validateBreakdownCard(repo, work, manifest);
   const layoutReview = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (layoutReview && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {

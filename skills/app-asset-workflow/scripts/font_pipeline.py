@@ -105,11 +105,14 @@ def translations(plan, root, report):
         path = file_in(root, selection)
         report["inputs"][selection] = digest(path)
         selection = load(path)
-    validate_keys(selection, "languages defaultLanguage", "语言配置")
+    validate_keys(selection, "languages defaultLanguage allowLanguageSwitch", "语言配置")
     languages = selection.get("languages")
     require(isinstance(languages, list) and languages and all(isinstance(lang, str) and lang.strip() for lang in languages)
             and len(set(lang.lower() for lang in languages)) == len(languages)
             and selection.get("defaultLanguage") in languages, "语言不能重复，默认语言必须属于支持语言")
+    # 可切换与仅自动匹配都要覆盖完整语言清单，不能只构建回退语言的字形。
+    switch = selection.get("allowLanguageSwitch", False)
+    require(isinstance(switch, bool) and (not switch or len(languages) > 1), "语言切换须为布尔值且仅多语言可开启")
     require(isinstance(files, dict) and set(files) == set(languages), "翻译文件必须完整匹配项目语言")
     report["languageSelection"] = selection
     result = {}

@@ -41,7 +41,7 @@
 
 版本整套视觉见[对象闭环](#对象闭环)。游戏大场景、复杂 App 和跨对象路径使用[实际生产范围](../../app-domain-toolkit/references/incremental-production.md)跟踪对象、状态、步骤和转换；目标版本视觉收口应绑定同一冻结总范围。已通过范围的后续制作可按依赖分批，只有用户实际规划的版本才作为产品版本验收。
 
-含客户端界面的新项目在[阶段 2 首张审阅卡](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)多选支持语言，从中指定默认显示语言。预选简体中文 `zh-CN`，可选英语 `en`、日语 `ja`、俄语 `ru`、西班牙语 `es`。已有明确选择时用 `languageDefaults` 带入，保留其他已有语种，不强制追加中文。确认后将 `approval.selectionDetails` 写入项目配置，例如 `{"languages":["zh-CN","en"],"defaultLanguage":"en"}`。预选和退回意见均不作为确认。
+含客户端界面的新项目在[阶段 2 首张审阅卡](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)多选支持语言，指定设备未匹配时的回退语言，并选择是否在设置中提供语言切换。新项目预选英语 `en`，还可选简体中文 `zh-CN`、日语 `ja`、俄语 `ru`、西班牙语 `es`。已有明确选择时用 `languageDefaults` 带入并保留其他已有语种。确认后将 `approval.selectionDetails` 原样写入项目配置，例如 `{"languages":["zh-CN","en"],"defaultLanguage":"en","allowLanguageSwitch":true}`。预选和退回意见均不作为确认。
 
 布局合同、翻译、字体、资源及验证按该清单执行，逐语言覆盖；项目范围变更时更新清单及受影响交付。集成时对每个实际本地化合同运行 `node .agents/skills/app-domain-toolkit/scripts/localization/check-project-locales.mjs <项目清单.json> <合同1> [合同2...]`，检查各合同与项目清单的语言集合一致；Cocos 引用式合同使用 `--project-root <项目根> <项目清单> --bind <引用式布局合同> <实际本地化合同>`，后者必须与合同中的 `localization_contract_file` 一致。
 
@@ -156,7 +156,12 @@ Unity、Cocos、Phaser、Three.js 的 Android/iOS 按[移动 SDK 复用](../../a
 
 ## 客户端初始化与启动
 
-客户端初始化沿用阶段 2 或既有项目已确认的语言清单，核对默认语言属于支持清单，供各栈实现、字体及验证使用。直接从初始化进入且缺少语言决定时，先询问支持语言和默认显示语言，确认后写入项目配置。等待期间继续独立工作。无界面服务跳过此项。
+客户端初始化沿用阶段 2 或既有项目已确认的语言清单。缺少决定时一并确认支持语言、回退语言和是否允许手动切换，写入项目配置。回退语言必须属于支持清单。无界面服务跳过此项。
+
+1. **启动语言**。首次启动或跟随系统时，在首屏绑定前按顺序读取设备首选语言。平台指定宿主语言来源时使用宿主接口。先匹配完整语言标签，再匹配同语种、同文字系统的通用项或唯一变体。无法读取或无匹配时使用 `defaultLanguage`，新项目默认英语。使用各栈原生接口，支持 `Intl.Locale` 的项目可复用[语言匹配函数](../../app-domain-toolkit/assets/project-language.mjs)。
+2. **设置入口**。`allowLanguageSwitch` 默认关闭，此时仅自动匹配，不读取手选值，不生成切换控件。开启须至少支持两种语言。将「设置 → 语言」纳入 GDD 或 PRD、模块计划、正式界面和验收。复用已有设置，没有时补齐可达的设置入口。显示当前选择，提供「跟随系统」以及各语言的自称，如 English、简体中文。只列出项目支持的语言。
+3. **切换与恢复**。复用项目偏好存储，只保存用户明确选择的语言代码。重启时优先恢复仍受支持的手选值。选择「跟随系统」或已选语言下架时清除偏好并重新匹配。先加载目标文案、字体和图片，成功后统一刷新当前页面、弹窗、读屏名称和排版，保留业务状态。切换失败保留原语言和偏好，允许重试。自动匹配结果不得写成手选值。
+4. **验收**。分别检查设备命中、设备语言不可用、仅自动模式无入口、切换后即时生效、重启恢复、跟随系统和切换失败。项目配置的回退语言与运行时实际语言分别记录。用当前语言验证字形与布局，不能用回退文案掩盖漏译。
 
 自有 Android、iOS/iPadOS 客户端新建基础工程或变更启动链路时，按[系统启动屏](../../app-domain-toolkit/references/system-launch-screen.md)核对平台配置、本地资源和首屏衔接。Roblox 使用宿主的加载和传送路线。
 

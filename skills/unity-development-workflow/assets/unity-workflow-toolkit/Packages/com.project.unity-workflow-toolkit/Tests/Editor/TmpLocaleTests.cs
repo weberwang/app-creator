@@ -31,8 +31,12 @@ namespace Project.UnityWorkflow.Tests
                 File.WriteAllText(jsonPath, "{\"languages\":[\"en\"],\"defaultLanguage\":\"en\"}");
                 var notRunning = ValidateFontLocalesCommand.Execute(assetPath, jsonPath, "Artifacts/validation/locale-test.json");
                 Assert.IsFalse(notRunning.Success);
-                Assert.AreEqual("NOT_RUN", ((FontLocaleReport)notRunning.Data).startupDefaultStatus);
+                Assert.AreEqual("NOT_RUN", ((FontLocaleReport)notRunning.Data).startupLocaleStatus);
                 Assert.IsTrue(ValidateFontLocalesCommand.Compare(plan, new ProjectLocales { languages = new[] { "en" }, defaultLanguage = "en" }).passed);
+                Assert.IsFalse(ValidateFontLocalesCommand.Compare(plan, new ProjectLocales { languages = new[] { "en" }, defaultLanguage = "en", allowLanguageSwitch = true }).passed);
+                File.WriteAllText(jsonPath, "{\"languages\":[\"en\"],\"defaultLanguage\":\"en\",\"allowLanguageSwitch\":\"false\"}");
+                var malformed = ValidateFontLocalesCommand.Execute(assetPath, jsonPath, "Artifacts/validation/locale-test.json");
+                StringAssert.Contains("必须是布尔值", malformed.Message);
                 File.WriteAllText(jsonPath, "{\"languages\":[\"zh-CN\",\"en\"],\"defaultLanguage\":\"zh-CN\"}");
                 var failed = ValidateFontLocalesCommand.Compare(plan, new ProjectLocales { languages = new[] { "zh-CN", "en" }, defaultLanguage = "zh-CN" });
                 Assert.IsFalse(failed.passed);
@@ -46,6 +50,23 @@ namespace Project.UnityWorkflow.Tests
                 AssetDatabase.DeleteAsset(assetPath);
                 if (File.Exists(jsonPath)) File.Delete(jsonPath);
             }
+        }
+
+        /// <summary>启动语言可以来自设备、用户选择或回退，签发报告时仍须保留字体检查失败。</summary>
+        [TestCase("zh-CN", false, true, "PASS")]
+        [TestCase("zh-CN", true, true, "PASS")]
+        [TestCase("en", false, true, "PASS")]
+        [TestCase("fr", true, true, "FAIL")]
+        [TestCase("en", true, false, "PASS")]
+        public void StartupLocaleMustBelongToSelection(string locale, bool allowSwitch, bool fontsPassed, string expectedStatus)
+        {
+            var check = typeof(ValidateFontLocalesCommand).GetMethod("CheckStartupLocale", BindingFlags.NonPublic | BindingFlags.Static);
+            var selection = new ProjectLocales { languages = new[] { "en", "zh-CN" }, defaultLanguage = "en", allowLanguageSwitch = allowSwitch };
+            var report = new FontLocaleReport { passed = fontsPassed };
+            check.Invoke(null, new object[] { report, selection, locale });
+            Assert.AreEqual(locale, report.startupLocale);
+            Assert.AreEqual(expectedStatus, report.startupLocaleStatus);
+            Assert.AreEqual(fontsPassed && expectedStatus == "PASS", report.passed);
         }
 
         /// <summary>额外语言和地区被保留，简体别名不覆盖繁体中文。</summary>

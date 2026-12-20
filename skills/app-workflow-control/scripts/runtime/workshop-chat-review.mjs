@@ -16,7 +16,9 @@ const destination = {
 /** 仅允许可在确认表单中直接核对的候选，路线与材料绑定由服务端读取。 */
 const selection = {
   languages: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string' } },
-  defaultLanguage: { type: 'string' }, customDirection: { type: 'string', maxLength: 2000 },
+  defaultLanguage: { type: 'string' },
+  allowLanguageSwitch: { type: 'boolean', description: '支持至少两种语言时，可在设置中提供手动切换语言的入口。' },
+  customDirection: { type: 'string', maxLength: 2000 },
 };
 
 /** 在紧凑目录下只读查询并入 read_workshop，确认工具独立保留，不能通过查询分发写操作。 */
@@ -56,6 +58,8 @@ function validateProposal({ intent, feedback, selectedId, selectionDetails: deta
     if (key === 'languages') {
       if (!Array.isArray(value) || !value.length || value.some((code) => typeof code !== 'string' || !code.trim())
         || new Set(value).size !== value.length) throw new WorkflowError('支持语言初值无效');
+    } else if (key === 'allowLanguageSwitch') {
+      if (typeof value !== 'boolean') throw new WorkflowError('手动切换语言初值无效');
     } else if (typeof value !== 'string' || !value.trim() || value.length > 2000) throw new WorkflowError('选择初值无效');
   }
 }

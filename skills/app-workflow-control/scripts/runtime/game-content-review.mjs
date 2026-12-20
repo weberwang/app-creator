@@ -18,7 +18,9 @@ export function contentGuidance(repo, work, levelTask) {
     if (work.globalState === 'COMPLETE') {
       const instruction = progress.frozen
         ? '本版范围已确认，使用已冻结的生产范围进入跨模块联调和整体验收。'
-        : '按 skills/app-workflow-control/references/game-content-plan.md 核对已验收内容和最低目标。复盘实际工作量、试玩反馈和退修原因，按工作量与风险拆分下一批，用户决定收尾时在最新已完成的工作项用 version-scope 确认本版范围。';
+        : '按 skills/app-workflow-control/references/game-content-plan.md 核对已验收内容和最低目标。先处理已确认但未交付的内容和缺口。'
+          + (progress.reviewCollections.length ? '按 reviewCollections 汇总可扩充项，只询问尚未决定的类别是否完整或继续补充，汇总差异后集中送审。' : '')
+          + '用户决定收尾时用 version-scope 确认本版范围。';
       return { progress, instruction };
     }
     const phase = work.visual?.stage ?? work.moduleStage;
@@ -31,7 +33,7 @@ export function contentGuidance(repo, work, levelTask) {
       }
       return { progress, instruction: '按本批范围细化 V1。module-plan 清单用 productionBatchId 和首项 artifacts 绑定生产范围，复用已确认共同范围。' };
     }
-    if (phase === 'V4') return { progress, instruction: '确定本批是末批时，可在验收卡附 productionScopeRef 并设 closeVersion 为 true，一并确认本版范围。' };
+    if (phase === 'V4') return { progress, instruction: '按分类列出已验收、当前待验收与缺口。可扩充项集中询问是否补充，已确认或固定数量不重复询问。确定本批是末批时，可在验收卡附 productionScopeRef 并设 closeVersion 为 true，一并确认本版范围。' };
     return { progress };
   } catch (error) {
     // 状态和重绑入口保持可用，推进时由阶段门重新核验原始依据。
@@ -102,6 +104,29 @@ function reviewGroup(repo, work, result, manifest, items, live) {
 
 /** 已确定结束扩展时随末批 V4 一起确认。事后决定时，可在已完成的末批补审完整版本范围。 */
 export function reviewGameScope(repo, work, manifest, items, { reader, historical }) {
+  if (manifest.completeCategories !== undefined && work.gameProjectRef) {
+    const categories = manifest.completeCategories;
+    if (manifest.stage !== 'V4' || manifest.kind !== 'runtime-acceptance'
+      || manifest.mode !== 'all' || manifest.closeVersion !== undefined || !Array.isArray(categories) || !categories.length
+      || new Set(categories).size !== categories.length || !sameContentRef(repo, manifest.productionScopeRef, work.productionScopeRef)) {
+      throw new WorkflowError('completeCategories 仅用于绑定本批范围的 V4 整卡验收，须明确列出不重复的类别，不能同时收尾');
+    }
+    if (!reader && !historical) {
+      const result = validateProductionScope(repo, work);
+      const progress = gameContentProgress(repo, work, result, { includeCurrent: true });
+      // 只允许当次验收能补齐的本批类别，不能顺带关闭其他未决定的范围。
+      const current = new Set([...result.contentPlan.get(work.productionBatchId).items.values()].map(item => item.category));
+      const rows = categories.map(category => {
+        if (!current.has(category) || !progress.reviewCollections.includes(category)) {
+          throw new WorkflowError('只能确认本批中已补齐最低数量且全部就绪的可扩充类别');
+        }
+        const ids = [...result.contentPlan.values()].flatMap(plan => [...plan.items]
+          .filter(([, item]) => item.category === category).map(([id]) => id));
+        return `- ${category}（${new Set(ids).size} 项）　${[...new Set(ids)].join('、')}`;
+      });
+      prepend(items[0], ['**本次确认同时认可以下类别已完整。仍需补充时请写明修改意见。**', ...rows].join('\n'));
+    }
+  }
   if (manifest.kind === 'final-acceptance' && work.gameProjectRef && !reader && !historical) {
     const result = validateProductionScope(repo, work);
     if (!result) throw new WorkflowError('游戏最终验收必须绑定本版生产总范围');

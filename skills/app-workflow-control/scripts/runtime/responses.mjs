@@ -11,6 +11,7 @@ import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
+import { productionAnalysis } from './content-production.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
 /** 区分本批交付、总范围集成和实际发布，避免任务完成被解释为产品整体完成。 */
@@ -183,6 +184,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
   const visual = work?.visual;
   const phase = visual?.stage ?? work?.moduleStage;
+  const analysis = status === 'PASS' && !pendingBatch && !pendingDesign && productionAnalysis(repo, work, phase);
   if (work && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
     composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入和适配。');
   }
@@ -245,6 +247,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),
       ...(projectDraft ? [projectDraft] : []),
+      ...(analysis?.instruction ? [analysis.instruction] : []),
       ...(foundationDraft && styleGuide ? [styleGuide] : []),
       ...(loadingStep ? [loadingStep] : []),
       ...(content?.instruction ? [content.instruction] : []),
@@ -256,6 +259,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     metadata: {
       ...(uniTask && { uniTask }),
       ...(content?.progress && { contentProgress: content.progress }),
+      ...(analysis && { productionAnalysis: analysis }),
       ...(content?.pending && { contentProductionBlocked: true }),
       ...(work?.moduleRevision && { moduleRevision: work.moduleRevision }),
       ...(target && { visualTarget: target }),

@@ -1,12 +1,19 @@
 /** 集中审阅以已展示的待审成员为准，不把计划中的其他批次自动列入决定。 */
 window.validStage5Delivery = function validStage5Delivery({ delivery, stage, kind, mode }) {
   const { batchId, peers, batchIds, levelIds, representativeLevels } = delivery;
+  /** 分组内所有成员使用同一标记类型，缺少标识时不允许静默显示成关卡。 */
+  function validContent(item) {
+    if (delivery.contentIds === undefined) return item.contentIds === undefined;
+    return Array.isArray(item.contentIds) && item.contentIds.length > 0
+      && item.contentIds.every(id => typeof id === 'string' && id.trim());
+  }
   return mode === 'all' && Array.isArray(batchIds) && batchIds.includes(batchId)
+    && validContent(delivery)
     && Array.isArray(levelIds) && Array.isArray(representativeLevels) && Array.isArray(peers)
     && new Set(peers.map(peer => peer?.key)).size === peers.length
     && new Set([batchId, ...peers.map(peer => peer?.batchId)]).size === peers.length + 1
     && peers.every(peer => typeof peer?.key === 'string' && peer.key && batchIds.includes(peer.batchId)
-      && peer.mode === 'all' && peer.stage === stage && peer.kind === kind && peer.decision === 'PENDING'
+      && validContent(peer) && peer.mode === 'all' && peer.stage === stage && peer.kind === kind && peer.decision === 'PENDING'
       && (!peer.comparison || Array.isArray(peer.comparison.views))
       && Array.isArray(peer.levelIds) && Array.isArray(peer.items) && peer.items.length
       && peer.items.every(item => typeof item?.id === 'string' && typeof item.title === 'string'));
@@ -23,21 +30,24 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
   const controls = [];
   let disposed = false;
 
-  /** 批次与关卡始终一起展示，代表关只作为对照提示。 */
-  function heading({ batchId, levelIds }) {
+  /** 普通批次用内容或对象标识，避免将应用页面等误标为关卡。 */
+  function heading({ batchId, levelIds, contentIds }) {
+    if (contentIds) return '批次 ' + batchId + ' · 内容 ' + contentIds.join('、');
     return '批次 ' + batchId + (levelIds.length ? ' · 关卡 ' + levelIds.join('、') : '');
   }
 
-  /** 标记只写入所属工作项，关卡标识来自这次审阅的原始范围。 */
+  /** 标记只写入所属工作项，标识来自这次审阅的原始范围。 */
   function addMarks(root, item, field) {
-    root.hidden = !item.levelIds.length;
+    const ids = item.contentIds ?? item.levelIds;
+    const type = item.contentIds ? '内容' : '关卡';
+    root.hidden = !ids.length;
     if (root.hidden) return;
     root.className = 'actions delivery-marks';
-    root.append(make('span', 'meta', '标记关卡'));
-    for (const id of item.levelIds) {
+    root.append(make('span', 'meta', '标记' + type));
+    for (const id of ids) {
       const button = make('button', '', id);
       button.type = 'button';
-      button.addEventListener('click', () => appendReviewMark('关卡 ' + id, field));
+      button.addEventListener('click', () => appendReviewMark(type + ' ' + id, field));
       root.append(button);
       controls.push(button);
     }
@@ -122,7 +132,7 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     const field = make('textarea');
     field.maxLength = 4000;
     field.id = 'delivery-feedback-' + index;
-    field.placeholder = '如需退修，请注明关卡 ID、问题和期望调整';
+    field.placeholder = peer.contentIds ? '如需退修，请注明内容编号、问题和期望调整' : '如需退修，请注明关卡 ID、问题和期望调整';
     field.addEventListener('input', renderStatus);
     const label = make('label', '', peer.batchId + ' 修改意见');
     label.htmlFor = field.id;
@@ -193,7 +203,7 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       return results.map(item =>
         item.batchId + (item.decision === 'APPROVED' ? ' 已确认' : ' 需修改，' + item.feedback)).join('\n')
         + (results.some(item => item.decision === 'REJECTED')
-          ? '\n请仅调整退修项，并按关卡核对相关影响后重新送审。' : '\n请继续处理各项已确认的内容。');
+          ? '\n请仅调整退修项，核对相关影响后重新送审。' : '\n请继续处理各项已确认的内容。');
     },
     /** 主项仍由原有校验控制，附项只追加限制和本次操作涉及的数量。 */
     render(snapshot, busy, needsRevision) {

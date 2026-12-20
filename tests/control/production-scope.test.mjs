@@ -81,6 +81,33 @@ function fixture(t, { app = false, levels = false } = {}) {
   return { repo, write, scope, ref, work, pack, manifest, coverage, saveCoverage, objectId, stack };
 }
 
+test('静态集合按批次绑定真实用例，最终集成核对总量，重复编号和遗漏证据均被拒绝', t => {
+  const f = fixture(t, { app: true });
+  const [a, b] = f.scope.batches;
+  const row = { category: '滤镜', minimum: 3, mode: 'expandable', source: '设计资源', itemIds: ['warm'], caseId: 'case-start' };
+  a.collections = [row];
+  b.collections = [{ ...row, itemIds: ['cool'] }];
+  /** 每次替换范围都重新绑定摘要，确保只验证范围规则。 */
+  function bind() { f.work.productionScopeRef = f.write('collection.json', f.scope); }
+  bind();
+  assert.equal(validateProductionScope(f.repo, f.work).collections[0].count, 2);
+  assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /contentIds/);
+  f.coverage.cases[0].contentIds = ['warm'];
+  f.saveCoverage();
+  validateProductionBatchEvidence(f.repo, f.work, f.manifest);
+  const final = { ...f.work, workItemType: 'INTEGRATION', integrationPurpose: 'final', productionBatchId: undefined };
+  assert.throws(() => validateProductionScope(f.repo, final), /最低交付/);
+  b.collections[0].itemIds.push('warm');
+  bind();
+  assert.throws(() => validateProductionScope(f.repo, f.work), /重复分配/);
+  b.collections[0].itemIds = ['cool', 'sky'];
+  bind();
+  assert.equal(validateProductionScope(f.repo, { ...final, productionScopeRef: f.work.productionScopeRef }).collections[0].count, 3);
+  row.caseId = 'unknown';
+  bind();
+  assert.throws(() => validateProductionScope(f.repo, f.work), /本批验收用例/);
+});
+
 test('SCENE 与 App 页面可冻结总范围，首批只完成自己的步骤', (t) => {
   for (const app of [false, true]) {
     const f = fixture(t, { app });

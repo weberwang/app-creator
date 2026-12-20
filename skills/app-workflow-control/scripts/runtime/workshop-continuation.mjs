@@ -11,7 +11,7 @@ import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
 import { appSketchComparison, loadingIdeation, silentAdPreparation, sketchComparison } from './stage4-sketch-directions.mjs';
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
-import { isTargetReview } from './target-review.mjs';
+import { isContentDesign, isTargetReview } from './target-review.mjs';
 import { needsVisualTarget } from './target-records.mjs';
 
 const VERSION = '1.0';
@@ -183,7 +183,15 @@ function continuationAction(entry, work, record) {
     if (kind === 'version-scope' && entry.intent === 'advance') return '本版内容范围已确认。沿用这份 productionScopeRef 进行阶段 6 联调和阶段 7 最终验收。';
     if (kind === 'version-scope' && entry.intent === 'revise') return '本版清单尚未确认。保留已验收内容，按反馈核对后续批次或修订清单，再用 version-scope 送审。';
     if (kind === 'runtime-acceptance' && work.gameProjectRef && work.productionScopeRef && entry.intent === 'advance') {
-      return '读取 V4 决定并按原流程完成验收归档。按 metadata.contentProgress 核对本版承诺和批次，已冻结则进入联调。否则结合试玩反馈建议后续内容，单模块随 V1 确认，跨模块先统一确认范围。用户决定收尾时用 version-scope 确认本版清单。';
+      return '读取 V4 决定并按原流程完成验收归档。按 metadata.contentProgress 核对本版承诺和批次，已冻结则进入联调。先核对在制内容及数量缺口，集中询问尚未确认完整的可扩充类别。共用机制和同类对象合并规划，避免按编号逐个送审。单模块随 V1 确认，跨模块先统一确认范围。用户决定收尾时用 version-scope 确认本版清单。';
+    }
+    if (kind === 'runtime-acceptance' && work.productionScopeRef && entry.intent === 'advance') {
+      return '核对 V4 决定并归档。查 metadata.productionAnalysis.collections，先补未交付项，集中询问 needsDecision 的内容是否完整或继续补充。已确认集合不重复提问。按原依赖继续联调和验收。';
+    }
+    if (isContentDesign(record)) {
+      return entry.intent === 'revise'
+        ? '只修改有意见的对象，检查关联影响；已确认的其他工作项和母稿保持原决定。'
+        : '核对本批对象图集的有效决定，继续资源生产和配置装配。内容图集不替代界面母稿确认，逐项验证后集中送审。';
     }
     if (isTargetReview(record)) {
       return entry.intent === 'revise'
@@ -192,7 +200,10 @@ function continuationAction(entry, work, record) {
           + ASSET_LAYERING_RULE + (GAME_STACKS.includes(work.stack) ? GAME_BACKGROUND_RULE : '');
     }
     if (kind === 'module-plan' && entry.intent === 'advance' && needsVisualTarget(work)) {
-      return '核对 source 的 V1 方案确认。按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';
+      return '核对 source 的 V1 方案确认。先核对同一对象可复用的界面和模板。仅内容变化时沿用有效母稿，只将新增对象设计图用 content-design 集中送审。新界面或布局风格变化按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';
+    }
+    if (kind === 'module-plan' && entry.intent === 'advance' && work.productionScopeRef) {
+      return '读取 V1 决定，按职责复用已确认的模板和机制。仅有对象变化时将同类对象用 content-design 集中送审，纯配置按清单验证。新增行为及独立视觉仍须完成对应设计和验收。';
     }
     if (kind === 'runtime-acceptance' && entry.intent === 'revise' && needsVisualTarget(work)) {
       return '核对 source 的 V4 修改意见，先 assess-change 再 revise-module。若重做设计稿，先在 V2.1 整批送审。沿用确认稿则完成修订和复验后再送 V4。';

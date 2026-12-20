@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0",
   "languages": ["zh-CN", "en"],
-  "defaultLanguage": "zh-CN",
+  "defaultLanguage": "en",
   "entries": [
     {
       "key": "hud.score",

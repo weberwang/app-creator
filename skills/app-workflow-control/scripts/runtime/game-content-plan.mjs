@@ -16,10 +16,10 @@ function table(section, title, columns) {
 /** 预计规模只供估算，明确的数字和最低承诺到本版收尾时才核对。 */
 function minimumCount(scale) {
   if (scale === '待定') return 0;
-  const match = /^(至少|预计|约)?\s*([1-9]\d*)(?:\s*[-~～–—至]\s*([1-9]\d*))?$/u.exec(scale);
+  const match = /^(固定|至少|预计|约)?\s*([1-9]\d*)(?:\s*[-~～–—至]\s*([1-9]\d*))?$/u.exec(scale);
   if (!match || !Number.isSafeInteger(+match[2]) ||
-      (match[3] && (!Number.isSafeInteger(+match[3]) || +match[3] < +match[2] || match[1] === '至少'))) {
-    throw new WorkflowError('GDD 本版规模请填正整数、至少N、预计N、范围（如 3–5）或待定');
+      (match[3] && (!Number.isSafeInteger(+match[3]) || +match[3] < +match[2] || ['固定', '至少'].includes(match[1])))) {
+    throw new WorkflowError('GDD 本版规模请填正整数、至少N、固定N、预计N、范围（如 3–5）或待定');
   }
   return match[3] || ['预计', '约'].includes(match[1]) ? 0 : +match[2];
 }
@@ -184,6 +184,12 @@ export function checkGameContentScope(result, plan, final) {
   const counts = new Map();
   for (const { category } of assigned.values()) counts.set(category, (counts.get(category) ?? 0) + 1);
   const targets = [...plan.inventory].map(([category, entry]) => ({ category, ...entry, count: counts.get(category) ?? 0 }));
+  // 只有用户明确指定固定数量才限制上限，普通数字仍表示最低承诺。
+  for (const row of targets) {
+    const fixed = row.scale?.startsWith('固定');
+    if (fixed && row.count > row.minimum) throw new WorkflowError(`${row.category} 超过固定规模 ${row.minimum}`);
+    row.expandable = !fixed && [...plan.routes.get(row.category).values()].some(method => method !== '仅限首批');
+  }
   if (final) assertDeliveryMinimum(targets);
   return { contentPlan, targets, missingFirst };
 }

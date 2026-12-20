@@ -20,7 +20,11 @@ export function monetizationDesignInstruction(selectedId, languages) {
     + '按 skills/app-domain-toolkit/references/monetization.md#product-scope 在「首版范围与产品决定」逐渠道填写本版模式与免费或已购承诺。'
     + (['ads', 'hybrid'].includes(selectedId) ? '含广告的渠道分别评估激励视频、插页和 Banner 横幅，标明本版模拟、本版真实接入、暂缓或不适用及依据。暂缓写复核条件，不要求全部启用。' : '')
     + (selectedId === 'none' ? '' : '具体触发点和盈利功能点留到阶段 5 V1 结合各模块设计。')
-    + (languages ? `将已确认的界面语言清单 ${JSON.stringify(languages)} 写入项目配置及「首版范围与产品决定」，逐语言核对文案、字体和布局。` : '');
+    + (languages ? `将已确认的界面语言清单 ${JSON.stringify(languages)} 写入项目配置及「首版范围与产品决定」，逐语言核对文案、字体和布局。`
+      + `按设备语言初始化，未匹配时使用 ${languages.defaultLanguage}。`
+      + (languages.allowLanguageSwitch
+        ? '在设置中加入语言切换，缺少设置入口时补齐。列出跟随系统及各支持语言，切换即时生效，重启优先恢复有效手选，改回跟随系统时清除偏好。纳入功能设计、模块计划和验收。'
+        : '仅自动匹配，不读取手动偏好，不添加语言切换入口。') : '');
 }
 
 /** 只读末组的范围章，验收说明、内容规模与其他章节的示例不能替代本版决定。 */

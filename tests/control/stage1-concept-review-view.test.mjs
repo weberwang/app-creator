@@ -426,36 +426,43 @@ function toggleLanguage(instance, code) {
   input.dispatch('change');
 }
 
-test('语言卡超时回读必须保持所选模式、支持列表和默认语言一致', async () => {
-  for (const changed of [false, true]) {
+test('语言卡超时回读必须保持所选模式、支持列表、回退语言和手动切换决定一致', async () => {
+  for (const changed of [null, { defaultLanguage: 'zh-CN' }, { allowLanguageSwitch: true }]) {
     const ui = await panel(undefined, { inline: true });
     const review = stage2Sample({ ...inlineReview, ...languagePanel() });
     await open(ui, review);
     ui.getNode('option-list').children[1].firstChild.dispatch('change');
-    toggleLanguage(ui, 'en');
+    toggleLanguage(ui, 'zh-CN');
     ui.getNode('approve').dispatch('click');
     const submit = ui.current();
     assert.equal(submit.params.name, 'submit_stage2_review');
     await ui.expireRequest();
     const saved = savedReview(review, submit.params.arguments);
-    if (changed) saved.selectionDetails = { ...saved.selectionDetails, defaultLanguage: 'en' };
+    if (changed) saved.selectionDetails = { ...saved.selectionDetails, ...changed };
     await ui.deliver({ id: ui.current().id, result: { structuredContent: saved } });
     assert.equal(ui.current().method === 'workshop/deliver', !changed);
-    assert.equal(ui.getNode('default-language').value, 'zh-CN');
+    assert.equal(ui.getNode('default-language').value, 'en');
+    assert.equal(ui.getNode('allow-language-switch').checked, false);
   }
 });
 
-test('客户端可多选语言，默认显示语言只能来自勾选项，批准后按实际决定回显', async () => {
+test('客户端预选英语，多选后可开启设置中的语言切换，批准后锁定并按决定回显', async () => {
   const instance = await panel();
   const review = stage2Sample(languagePanel());
   await open(instance, review);
   assert.match(instance.getNode('review-path').textContent, /盈利模式与界面语言/u);
   assert.equal(instance.getNode('languages').hidden, false);
   const select = instance.getNode('default-language');
-  assert.deepEqual(select.children.map(({ value }) => value), ['zh-CN']);
-  assert.equal(select.value, 'zh-CN');
+  const manual = instance.getNode('allow-language-switch');
+  assert.deepEqual(select.children.map(({ value }) => value), ['en']);
+  assert.equal(select.value, 'en');
+  assert.equal(manual.disabled, true);
+  assert.equal(manual.checked, false);
   instance.getNode('option-list').children[1].firstChild.dispatch('change');
-  toggleLanguage(instance, 'en');
+  toggleLanguage(instance, 'zh-CN');
+  assert.equal(manual.disabled, false);
+  manual.checked = true;
+  manual.dispatch('change');
   toggleLanguage(instance, 'ja');
   assert.deepEqual(select.children.map(({ value }) => value), ['zh-CN', 'en', 'ja']);
   toggleLanguage(instance, 'zh-CN');
@@ -464,29 +471,64 @@ test('客户端可多选语言，默认显示语言只能来自勾选项，批�
   select.dispatch('change');
   instance.getNode('approve').dispatch('click');
   const submitted = instance.current();
-  const selectionDetails = { languages: ['en', 'ja'], defaultLanguage: 'ja' };
+  const selectionDetails = { languages: ['en', 'ja'], defaultLanguage: 'ja', allowLanguageSwitch: true };
+  assert.equal(manual.disabled, true);
   assert.equal(submitted.params.arguments.selectedId, 'ads');
   assert.deepEqual(structuredClone(submitted.params.arguments.selectionDetails), selectionDetails);
   const saved = { ...review, decision: 'APPROVED', selectedId: 'ads', selectionDetails, decisionRef: { path: 'mode.json' } };
   await instance.deliver({ id: submitted.id, result: { structuredContent: saved } });
   assert.equal(instance.current().method, 'ui/message');
+  assert.equal(manual.disabled, true);
+  assert.equal(manual.checked, true);
   const reopened = await panel();
   await open(reopened, saved);
   assert.equal(reopened.getNode('languages').disabled, true);
   assert.equal(reopened.getNode('default-language').disabled, true);
   assert.equal(reopened.getNode('default-language').value, 'ja');
+  assert.equal(reopened.getNode('allow-language-switch').disabled, true);
+  assert.equal(reopened.getNode('allow-language-switch').checked, true);
   const checked = reopened.getNode('language-list').children.filter((label) => label.firstChild.checked);
   assert.deepEqual(checked.map((label) => label.firstChild.value), ['en', 'ja']);
 });
 
+test('沿用项目语言设置，取消回退语种后优先英语，缩减至单语言时清除切换选择', async () => {
+  const instance = await panel();
+  await open(instance, stage2Sample(languagePanel({ languages: ['zh-CN', 'en', 'ja'], defaultLanguage: 'ja', allowLanguageSwitch: true })));
+  const manual = instance.getNode('allow-language-switch');
+  assert.equal(manual.checked, true);
+  toggleLanguage(instance, 'ja');
+  assert.equal(instance.getNode('default-language').value, 'en');
+  toggleLanguage(instance, 'zh-CN');
+  assert.equal(manual.disabled, true);
+  assert.equal(manual.checked, false);
+  toggleLanguage(instance, 'ja');
+  assert.equal(manual.disabled, false);
+  assert.equal(manual.checked, false);
+  instance.getNode('option-list').children[1].firstChild.dispatch('change');
+  instance.getNode('approve').dispatch('click');
+  assert.deepEqual(structuredClone(instance.current().params.arguments.selectionDetails),
+    { languages: ['en', 'ja'], defaultLanguage: 'en', allowLanguageSwitch: false });
+});
+
+test('单语言开启切换或缺失布尔决定时拒绝回显已批准的卡片', async () => {
+  for (const allowLanguageSwitch of [true, undefined, 'false']) {
+    const instance = await panel();
+    await open(instance, stage2Sample({ ...languagePanel(), decision: 'APPROVED', selectedId: 'ads',
+      decisionRef: { path: 'mode.json' }, selectionDetails: { languages: ['en'], defaultLanguage: 'en', allowLanguageSwitch } }));
+    assert.match(instance.getNode('connection').textContent, /无法读取完整审阅记录/u);
+    assert.equal(instance.getNode('review').hidden, true);
+  }
+});
+
 test('沿用已有语种，清空后不能批准，仍可仅提交修改意见', async () => {
   const instance = await panel();
-  await open(instance, stage2Sample(languagePanel({ languages: ['fr'], defaultLanguage: 'fr' })));
+  await open(instance, stage2Sample(languagePanel({ languages: ['fr'], defaultLanguage: 'fr', allowLanguageSwitch: false })));
   assert.equal(instance.getNode('default-language').value, 'fr');
   instance.getNode('option-list').children[1].firstChild.dispatch('change');
   toggleLanguage(instance, 'fr');
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.getNode('default-language').disabled, true);
+  assert.equal(instance.getNode('allow-language-switch').disabled, true);
   assert.equal(instance.getNode('language-required').hidden, false);
   instance.getNode('feedback').value = '请补充法语的适配预算。';
   instance.getNode('feedback').dispatch('input');
@@ -498,19 +540,23 @@ test('沿用已有语种，清空后不能批准，仍可仅提交修改意见',
   assert.equal(Object.hasOwn(args, 'selectionDetails'), false);
 });
 
-test('回执中的默认语言与提交不一致时保留原选择且不交接', async () => {
+test('回执中的回退语言或手动切换与提交不一致时保留原选择且不交接', async () => {
   const instance = await panel();
   const review = stage2Sample(languagePanel());
   await open(instance, review);
   instance.getNode('option-list').children[1].firstChild.dispatch('change');
-  toggleLanguage(instance, 'en');
-  instance.getNode('approve').dispatch('click');
-  const saved = { ...review, decision: 'APPROVED', selectedId: 'ads', decisionRef: { path: 'mode.json' },
-    selectionDetails: { languages: ['zh-CN', 'en'], defaultLanguage: 'en' } };
-  await instance.deliver({ id: instance.current().id, result: { structuredContent: saved } });
-  assert.match(instance.getNode('notice').textContent, /无法读取/u);
-  assert.equal(instance.getNode('default-language').value, 'zh-CN');
-  assert.equal(instance.getNode('approve').disabled, false);
+  toggleLanguage(instance, 'zh-CN');
+  for (const changed of [{ defaultLanguage: 'zh-CN' }, { allowLanguageSwitch: true }]) {
+    instance.getNode('approve').dispatch('click');
+    const saved = { ...review, decision: 'APPROVED', selectedId: 'ads', decisionRef: { path: 'mode.json' },
+      selectionDetails: { ...instance.current().params.arguments.selectionDetails, ...changed } };
+    await instance.deliver({ id: instance.current().id, result: { structuredContent: saved } });
+    assert.match(instance.getNode('notice').textContent, /无法读取/u);
+    assert.equal(instance.getNode('default-language').value, 'en');
+    assert.equal(instance.getNode('allow-language-switch').checked, false);
+    assert.equal(instance.getNode('allow-language-switch').disabled, false);
+    assert.equal(instance.getNode('approve').disabled, false);
+  }
   assert.equal(instance.requests.some(({ method }) => method === 'ui/message'), false);
 });
 

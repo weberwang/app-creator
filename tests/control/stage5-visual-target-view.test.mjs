@@ -28,6 +28,21 @@ function blocked(ui) {
   assert.equal(calls(ui, 'submit_stage5_review').length, 0);
 }
 
+test('对象图集按对象编号载入，所有图片就绪才可确认，不要求重画界面主稿', async () => {
+  const ui = await panel(undefined, 'inline', async () => {});
+  const state = design(0, { reviewId: 'content-design', items: ['tree', 'sea'].map(id =>
+    ({ id, title: id, hasImage: true, description: '新增主题外观' })) });
+  await open(ui, state);
+  blocked(ui);
+  await reply(ui, 'tree');
+  blocked(ui);
+  await reply(ui, 'sea');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ui.getNode('approve').disabled, false);
+  assert.match(ui.getNode('status').textContent, /2 张内容设计稿/);
+  assert.match(ui.getNode('visual-checks').textContent, /辨识度/);
+});
+
 test('V2.1 单张主稿解码完成才可人工确认，重复点击仅写入一次，保存后交接', async () => {
   let finish;
   const ui = await panel(undefined, 'inline', () => new Promise((resolve) => { finish = resolve; }));

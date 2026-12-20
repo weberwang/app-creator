@@ -49,7 +49,8 @@ test('盈利模式与多语言取自有效答复，保留项目扩展语言并�
   assert.equal(form.requestedSchema.properties.selectedId.default, 'iap');
   assert.match(form.requestedSchema.properties.selectedId.description, /内购/);
   assert.equal(form.requestedSchema.properties.languages.default, 'en');
-  const answer = { confirm: true, selectedId: 'ads', languages: 'zh-CN， fr', defaultLanguage: 'fr' };
+  assert.equal(form.requestedSchema.properties.allowLanguageSwitch.default, false);
+  const answer = { confirm: true, selectedId: 'ads', languages: 'zh-CN， fr', defaultLanguage: 'fr', allowLanguageSwitch: false };
   assert.deepEqual(submission(answer), { decision: 'APPROVED', selectedId: 'ads', selectionDetails: panel.languageDefaults });
   for (const bad of [{ selectedId: 'other' }, { languages: 'fr,fr' }, { languages: 'en' }, { languages: 'fr,it' },
     { defaultLanguage: '' }, { languages: ['fr'] }, { languages: undefined }]) {
@@ -59,6 +60,28 @@ test('盈利模式与多语言取自有效答复，保留项目扩展语言并�
   const server = review('monetization', { options });
   assert.deepEqual(server.submission({ confirm: true, selectedId: 'none' }), { decision: 'APPROVED', selectedId: 'none' });
   assert.throws(() => server.submission(answer), /字段/);
+});
+
+test('聊天表单说明设备语言回退，用户可以明确关闭预选的手动切换，单语言不能开启', () => {
+  const options = STAGE2_MONETIZATION_OPTIONS;
+  const panel = languagePanel({ languages: ['en', 'ja'], defaultLanguage: 'en', allowLanguageSwitch: true });
+  const { form, submission } = review('monetization', { options, ...panel });
+  const { required, properties } = form.requestedSchema;
+  assert.match(properties.defaultLanguage.description, /设备语言.*英语/);
+  assert.match(properties.allowLanguageSwitch.description, /设置/);
+  assert.equal(properties.allowLanguageSwitch.default, true);
+  assert.ok(required.includes('allowLanguageSwitch'));
+  const answer = { confirm: true, selectedId: 'none', languages: 'en,ja', defaultLanguage: 'ja' };
+  assert.throws(() => submission(answer), /手动切换/);
+  assert.throws(() => submission({ ...answer, allowLanguageSwitch: 'false' }), /手动切换/);
+  assert.throws(() => submission({ ...answer, languages: 'ja', allowLanguageSwitch: true }));
+  assert.deepEqual(submission({ ...answer, allowLanguageSwitch: false }).selectionDetails,
+    { languages: ['en', 'ja'], defaultLanguage: 'ja', allowLanguageSwitch: false });
+  const single = { languages: ['en'], defaultLanguage: 'en' };
+  const reduced = review('monetization', { options, ...panel }, { selectionDetails: single });
+  assert.equal(reduced.form.requestedSchema.properties.allowLanguageSwitch.default, false);
+  assert.throws(() => review('monetization', { options, ...panel },
+    { selectionDetails: { ...single, allowLanguageSwitch: true } }), /手动切换/);
 });
 
 test('技术方案明确展示已保存路线、备注及实际动作，同步请求沿用原版本且不接受改选', () => {

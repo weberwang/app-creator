@@ -27,7 +27,7 @@
 
 1. 在紧凑工具目录用 `read_workshop`，传 `query: "read_workshop_chat"`、项目绝对路径 `projectPath` 和已知的项目相对路径 `workItemPath`。完整目录直接调用 `read_workshop_chat`。普通查询不打开、刷新或替换卡片。
 2. 以项目、工作项、阶段、模块、审阅类别和批次确定用户所指的稿件。遇到 `choose-work-item`、`choose-review` 或多项可继续工作时，先按已明确的对象缩小范围。仍有歧义时列出差异让用户选，不能猜最近一项。无待审时先核对已有决定与控制器状态。
-3. 明确确认、改稿、撤回或重审时，调用 `request_workshop_chat_review`，平铺传入 `projectPath`、`workItemPath`、所选行的 `targetId` 和 `intent`。可传 `selectedId`、`selectionDetails` 建议候选，或在退回、撤回时传 `feedback`。客户端语言用 `languages` 和 `defaultLanguage`。禁止传入提交令牌、伪造消息引用、用户签名或确认值。
+3. 明确确认、改稿、撤回或重审时，调用 `request_workshop_chat_review`，平铺传入 `projectPath`、`workItemPath`、所选行的 `targetId` 和 `intent`。可传 `selectedId`、`selectionDetails` 建议候选，或在退回、撤回时传 `feedback`。客户端语言用 `languages`、`defaultLanguage` 和布尔值 `allowLanguageSwitch`。按设备语言初始化，未匹配时默认英语。仅多语言项目可开启设置中的手动切换。禁止传入提交令牌、伪造消息引用、用户签名或确认值。
 4. 宿主确认表单会显示工作项、稿件与操作。只有本人勾选并提交才能写入。取消、拒绝表单、连接中断时按实回读，不将取消表单解释成否决稿件。缺少可信表单能力时返回 `card-required`，告知原因并引导使用原卡。不要反复弹表单。
 5. `editing` 表示原卡仍有输入。请用户先处理原卡草稿，不能从聊天推测或代交。页面内可查看旧草稿，关闭页面会失去未提交的内容。不同进程无法互查窗口占用，聊天表单不会合并另一窗口的附件。
 6. 并发提交时只回读原决定和续作。收到 `busy` 表示另一项操作尚未完成，稍后重新查询。收到 `stale`、`conflict` 或 `already-decided` 时先核对原结果，禁止覆盖、自动重提或改投新稿。

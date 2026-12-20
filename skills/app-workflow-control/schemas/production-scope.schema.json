@@ -145,6 +145,15 @@
         "then": {"not": {"required": ["editor"]}, "properties": {"mode": {"not": {"const": "bespoke"}}}}
       }
     },
+    "collection": {
+      "type": "object", "additionalProperties": false,
+      "required": ["category", "mode", "minimum", "source", "caseId", "itemIds"],
+      "properties": {
+        "category": {"$ref": "#/$defs/text"}, "mode": {"enum": ["fixed", "expandable"]},
+        "minimum": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "source": {"$ref": "#/$defs/text"}, "caseId": {"$ref": "#/$defs/text"}, "itemIds": {"$ref": "#/$defs/ids"}
+      }
+    },
     "contentEntry": {
       "type": "object", "additionalProperties": false, "required": ["module", "category", "contentIds", "caseId", "unlock", "description"],
       "properties": {
@@ -157,12 +166,15 @@
       "type": "object", "additionalProperties": false, "required": ["batchId", "objectIds", "stepIds", "transitionIds"],
       "properties": {
         "batchId": {"$ref": "#/$defs/text"}, "objectIds": {"$ref": "#/$defs/ids"},
+        "collections": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/collection"}},
+        "reviewGroup": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^\\S(?:.*\\S)?$", "description": "同一冻结范围内集中展示的普通批次组，独立于生产依赖"},
         "contentIds": {"$ref": "#/$defs/ids", "description": "使用阶段 3 确定的首批编号，后续按该批次的实际确认追加"},
         "contentPlan": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/contentEntry"}},
         "stepIds": {"$ref": "#/$defs/optionalIds"}, "transitionIds": {"$ref": "#/$defs/optionalIds"},
         "pathIds": {"$ref": "#/$defs/optionalIds"}, "dependsOn": {"$ref": "#/$defs/optionalIds"},
         "levelContent": {"$ref": "#/$defs/levelContent"}
       },
+      "not": {"required": ["levelContent", "reviewGroup"]},
       "if": {"required": ["levelContent"]},
       "then": {
         "allOf": [{

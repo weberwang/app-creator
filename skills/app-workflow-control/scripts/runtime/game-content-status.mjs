@@ -113,7 +113,10 @@ function contentSources(repo, work, options = {}) {
     const complete = approved && acceptance && source.globalState === 'COMPLETE' && (source.visual?.stage ?? source.moduleStage) === 'V4';
     const close = reviews.find(row => row.manifest.kind === VERSION_REVIEW)
       ?? (acceptance?.manifest.closeVersion && sameContentRef(repo, acceptance.manifest.productionScopeRef, source.productionScopeRef) ? acceptance : undefined);
-    return [{ path, source, plans, approved, complete: Boolean(complete), close, choice }];
+    return [{ path, source, plans, approved, complete: Boolean(complete), close, choice,
+      completeCategories: complete && Array.isArray(acceptance.manifest.completeCategories)
+        && sameContentRef(repo, acceptance.manifest.productionScopeRef, source.productionScopeRef)
+        ? acceptance.manifest.completeCategories : [] }];
   });
 }
 
@@ -148,6 +151,36 @@ export function assertBatchChoice(repo, work, result) {
 /** 已通过 V4 的非视觉模块代表全批，视觉工作项只代表当前对象。 */
 function fullyCovered(batch, sources) {
   return batch.objectIds.every(id => sources.some(row => row.complete && (!row.source.visual || row.source.visual.objectId === id)));
+}
+
+/** 非游戏集合按冻结的整版范围核对，只有该范围中有效的 V4 决定可计数。预览时仅投影当前一项。 */
+export function staticContentProgress(repo, work, result, includeCurrent = false) {
+  const sources = [];
+  for (const { path, work: source } of projectWorkItems(repo, work, ['PAGE', 'SCENE', 'DISPLAY_LAYER', 'MODULE'])) {
+    if (source.globalState !== 'COMPLETE' || (source.visual?.stage ?? source.moduleStage) !== 'V4'
+      || !source.moduleAcceptanceRef || !result.batches.get(source.productionBatchId)?.collections
+      || !sameContentRef(repo, source.productionScopeRef, work.productionScopeRef)
+      || ((work.productProjectRef || source.productProjectRef) && !sameContentRef(repo, work.productProjectRef, source.productProjectRef))) continue;
+    const acceptance = activeReviews(repo, path, source).find(row => row.manifest.kind === 'runtime-acceptance'
+      && sameContentRef(repo, row.ref, source.moduleAcceptanceRef));
+    if (!acceptance?.manifest.items[0].artifacts?.some(ref => sameContentRef(repo, ref, work.productionScopeRef))) continue;
+    sources.push({ source, complete: true, categories: acceptance.manifest.completeCategories ?? [] });
+  }
+  if (includeCurrent) sources.push({ source: work, complete: true, categories: [] });
+  const counts = new Map();
+  for (const batch of result.batches.values()) {
+    const rows = sources.filter(row => row.source.productionBatchId === batch.batchId);
+    if (!batch.collections || !fullyCovered(batch, rows)) continue;
+    for (const row of batch.collections) counts.set(row.category, (counts.get(row.category) ?? 0) + row.itemIds.length);
+  }
+  return result.collections.map(row => {
+    const acceptedCount = counts.get(row.category) ?? 0;
+    const ready = acceptedCount === row.count && acceptedCount >= row.minimum;
+    const confirmed = ready && sources.some(item => Array.isArray(item.categories) && item.categories.includes(row.category)
+      && result.batches.get(item.source.productionBatchId).collections.some(entry => entry.category === row.category));
+    return { ...row, acceptedCount, remainingMinimum: Math.max(0, row.minimum - acceptedCount),
+      confirmed, needsDecision: ready && row.mode === 'expandable' && !confirmed };
+  });
 }
 
 /** 从本轮决定及真实工作项推导状态，任何后续范围都不能悄悄丢弃已确认的平行批次。 */
@@ -203,5 +236,23 @@ export function gameContentProgress(repo, work, result, { closing = false, inclu
     const acceptedCount = counts.get(row.category) ?? 0;
     return { ...row, acceptedCount, remainingMinimum: Math.max(0, row.minimum - acceptedCount) };
   });
-  return { batches: statuses, targets, frozen, deliveries: deliveryProgress(result, statuses, incomplete, returned) };
+  // 只继承原决定已覆盖的类别。后续新增同类对象会重新打开该类别，不影响其他已确认的集合。
+  const confirmedCategories = new Set();
+  for (const { source, completeCategories } of active) {
+    if (!completeCategories.length) continue;
+    const current = sameContentRef(repo, source.productionScopeRef, work.productionScopeRef);
+    const limit = current ? result.batches.size : result.levelOrigins?.get(fileIdentityKey(repo, source.productionScopeRef.path))?.count;
+    for (const category of completeCategories) {
+      const inScope = current || [...result.contentPlan].every(([id, plan]) => result.batchPositions?.get(id) < limit
+        || ![...plan.items.values()].some(item => item.category === category));
+      if (inScope && targets.some(row => row.category === category && row.acceptedCount === row.count && !row.remainingMinimum)) {
+        confirmedCategories.add(category);
+      }
+    }
+  }
+  // 已达最低数量的集合仍可以补充；尚在制作的集合先完成已确认内容。
+  const reviewCollections = frozen ? [] : targets.filter(row => row.expandable && row.acceptedCount === row.count
+    && row.remainingMinimum === 0 && row.count > 0 && !confirmedCategories.has(row.category)).map(row => row.category);
+  return { batches: statuses, targets, frozen, reviewCollections, confirmedCategories: [...confirmedCategories],
+    deliveries: deliveryProgress(result, statuses, incomplete, returned) };
 }

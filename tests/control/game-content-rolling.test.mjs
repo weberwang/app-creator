@@ -12,6 +12,7 @@ import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { callStage5ReviewTool, listGenericWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { bindingFor, reviewSlotWrite } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
+import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { assertBatchChoice, gameContentProgress, CONTENT_CHOICES } from '../../skills/app-workflow-control/scripts/runtime/game-content-status.mjs';
 import { contentGuidance, reviewGameScope, reviewModuleContent } from '../../skills/app-workflow-control/scripts/runtime/game-content-review.mjs';
 import { assertLevelRelease } from '../../skills/app-workflow-control/scripts/runtime/level-production.mjs';
@@ -147,6 +148,36 @@ test('最低目标不拦首批，未验收的首批无法放行增量，旧范�
   assert.throws(() => validateProductionScope(repo, final(ref)), /尚未完成 V4/);
   await putJson(repo, base.path, { ...scope, scopeId: 'new' });
   assert.throws(() => validateProductionScope(repo, next), /上版冻结范围.*变化/);
+});
+
+test('达到最低数量后仍可补充，分类完整性仅来自当前人工决定，新增同类内容重新询问', async t => {
+  const { repo, base, first, save, open, batch, decision, dependencies } = await game(t, '至少1');
+  await decision(first, 'module-plan');
+  const manifest = { stage: 'V4', mode: 'all', kind: 'runtime-acceptance', productionScopeRef: base, completeCategories: ['矿区'] };
+  const firstItem = {};
+  reviewGameScope(repo, first.work, manifest, [firstItem], {});
+  assert.match(firstItem.description, /矿区.*mine1/);
+  assert.throws(() => reviewGameScope(repo, first.work, { ...manifest, completeCategories: ['角色'] }, [{}], {}), /可扩充类别/);
+  assert.throws(() => reviewGameScope(repo, first.work, { ...manifest, closeVersion: true }, [{}], {}), /不能同时收尾/);
+  await decision(first, 'runtime-acceptance', { manifest });
+  assert.deepEqual(progress(repo, first.work).confirmedCategories, ['矿区']);
+  assert.deepEqual(progress(repo, first.work).reviewCollections, []);
+  assert.equal(progress(repo, first.work).frozen, false);
+  const layer = await save('scope/next.json', { schemaVersion: '1.0', extendsContentScopeRef: base, batches: [batch('second', 'mine2')] });
+  const next = await open('second', layer, dependencies);
+  await decision(next, 'module-plan');
+  const delta = { schemaVersion: '1.0', workItemId: next.work.workItemId, stage: 'V1', kind: 'module-plan',
+    reviewId: 'module-plan', mode: 'all', title: '复用采矿机制', productionBatchId: 'second',
+    items: [{ id: 'content-delta', title: '矿区变化', description: '只变矿区配置，回归采集。',
+      artifacts: [layer, next.work.modulePlanRef, first.work.moduleAcceptanceRef] }] };
+  const file = await save('scope/delta.json', delta);
+  loadManifest(repo, next.work, file.path, 'module-plan', true, true);
+  delta.items[0].artifacts.pop();
+  await save(file.path, delta);
+  assert.throws(() => loadManifest(repo, next.work, file.path, 'module-plan', true, true), /前置 V4/);
+  await decision(next, 'runtime-acceptance');
+  assert.deepEqual(progress(repo, next.work).reviewCollections, ['矿区']);
+  assert.deepEqual(progress(repo, next.work).confirmedCategories, []);
 });
 
 test('单模块随 V1 确认，跨批次统一选择，暂缓与取消不授权制作也不会被计入收尾', async t => {

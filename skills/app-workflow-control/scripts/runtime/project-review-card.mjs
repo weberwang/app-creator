@@ -402,7 +402,8 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
     const prior = readReviewSlot(root, location);
     const sameProject = prior?.workItemId === work.workItemId && prior.projectId === work.projectId && prior.stack === work.stack;
     const sameDraft = sameProject && sameRef(prior.reviewRef, ref);
-    let defaults = args.languageDefaults;
+    // 先补齐未勾选的开关，避免同稿回传缺省值时误开新一轮审阅。
+    let defaults = args.languageDefaults === undefined ? undefined : languagePanel(args.languageDefaults).languageDefaults;
     if (sameProject && defaults === undefined) {
       const previous = sameDraft ? undefined : storedProjectDecision(root, prior);
       defaults = previous?.selectionDetails ?? prior.basis?.languageDefaults;

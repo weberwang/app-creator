@@ -35,6 +35,18 @@ async function image(ui, read, data = 'YQ==') {
   await ui.deliver({ id: read.id, result: { content: [{ type: 'image', mimeType: 'image/png', data }] } });
 }
 
+test('普通审阅组显示内容标记，意见只写入当前成员', async () => {
+  const state = group();
+  state.delivery.contentIds = ['warm'];
+  state.delivery.levelIds = [];
+  Object.assign(state.delivery.peers[0], { contentIds: ['cool', 'sky'], levelIds: [] });
+  const ui = await card(state);
+  const entries = nodes(ui.getNode('delivery-peers'));
+  assert.ok(entries.some(node => node.textContent === '批次 B · 内容 cool、sky'));
+  entries.find(node => node.textContent === 'sky').dispatch('click');
+  assert.equal(entries.find(node => node.id === 'delivery-feedback-0').value, '[内容 sky] ');
+});
+
 test('集中审阅显示附项子项和附件，关卡意见只退修对应项，未展示批次不参与提交', async () => {
   const state = group();
   const peer = state.delivery.peers[0];

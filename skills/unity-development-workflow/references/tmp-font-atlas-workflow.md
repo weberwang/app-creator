@@ -20,7 +20,7 @@
 
 ## 基础模块与资源
 
-1. 在 `Assets/` 导入覆盖项目所选语言、且有项目使用许可的完整源字体。默认只需简体中文；选择其他语言时按字形需求分组，例如拉丁与西里尔字符可共用一组，中文和日文分别使用对应地区字形，并检查所选语言的特殊字符。
+1. 在 `Assets/` 导入覆盖项目所选语言、且有项目使用许可的完整源字体。按字形需求分组，例如拉丁与西里尔字符可共用一组，中文和日文分别使用对应地区字形，并检查所选语言的特殊字符。
 2. 从正式 JSON 文案配置单向生成所选语言的 Unity Localization String Tables，核对键、文本和参数一致。当前生成器要求每种语言先有非空 String Table，不直接读取 JSON，也不能只用额外字符文件替代表。`LocalizedTmpFontBinder` 依赖 Unity Localization 的当前 Locale，统一 JSON 语言服务须同步该状态。动态变量可能出现的数字、物品名、用户输入等按实际来源列入额外字符文件或动态回退策略；不能以少量样本推定覆盖完整。
 3. 创建 `TmpFontAtlasPlan` 资产，按项目所选语言和实际字体覆盖分组，填写 `localeCodes`、`sourceFont`、图集参数、可选 `dynamicFallback`、`extraCharacterFiles` 与需要应用的 Prefab 上的 `LocalizedTmpFontBinder` 目标。场景实例不能持久存进计划资产，生成器会自动处理当前已打开场景中的绑定器；需要处理其他场景时逐一打开并运行生成器。动态回退资产需从有许可的源字体创建为 Dynamic TMP Font Asset，按平台预算控制图集和构建时动态数据；没有未知文本时不配置回退。
 4. 选中计划资产，执行 `Tools > Unity Workflow > Build TMP Font Atlases`。脚本汇总每个 String Table 的 `GenerateCharacterSet()`、额外字符文件，按 Unicode 码点去重；已知文案缺字或图集容量不足时失败，不把动态回退当作已知文案的遮掩。成功后按内容哈希生成静态字体资产，同一输入重复执行复用同一资产，并为目标绑定器写入所选语言映射；处理场景实例后保存场景。

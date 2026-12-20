@@ -51,7 +51,7 @@ export function planGameProjectReturn(work, returnTo, reason) {
 function gameStageNext(work) {
   if (work.globalState === 'COMPLETE') return '按技术方案进入阶段 4';
   if (work.stageId === PROJECT_STAGES[0]) return '用 show_app_workshop（review 为 stage1_concept_review） 展示玩法题材构想，用户确认后完成一次 Grilling。构想有变时将关键决定与修订后的构想同卡确认，再提交 game-stage';
-  if (work.stageId === PROJECT_STAGES[1]) return '同卡确认本版盈利模式、支持语言和默认语言，分三组审阅 GDD，在末组统一确认版本范围、成长与验收，最后实际试玩完整 HTML 原型，再提交 game-stage';
+  if (work.stageId === PROJECT_STAGES[1]) return '同卡确认本版盈利模式、支持语言、回退语言和是否允许在设置中切换语言，分三组审阅 GDD，在末组统一确认版本范围、成长与验收，最后实际试玩完整 HTML 原型，再提交 game-stage';
   return '走查模块接口、全局数据权威、公共宿主和验证交接，在模块规划后填写内容扩展规划，用 show_app_workshop（review 为 stage3_review） 送审确认，再提交 game-stage';
 }
 

@@ -336,6 +336,9 @@
 
     /** 同组主项和附项都需要连续的图稿编号，缺项时只能退修。 */
     function validDesign(panel) {
+      // 内容图集按对象命名，沿用主稿检查会错误要求所有条目改成差异状态编号。
+      if (panel.reviewId === 'content-design') return panel.mode === 'all' && panel.items.length > 0
+        && panel.items.every(item => item.hasImage && item.description?.trim());
       return panel.mode === 'all' && panel.items.length > 0 && panel.items.every((item, index) =>
         item.hasImage && item.id === (index ? `variant-${index}` : 'master'));
     }
@@ -345,6 +348,7 @@
       if (!designReview.valid) return '设计稿不完整，请提交修改意见。';
       if (designReview.failed.size) return `${designReview.failed.size} 张设计稿加载失败，请重试或提交修改意见。`;
       if (!visualsReady()) return `正在加载设计稿（${images.size}/${snapshot.items.length}）…`;
+      if (snapshot.reviewId === 'content-design') return `共 ${snapshot.items.length} 张内容设计稿，请核对新增或调整的对象。`;
       return snapshot.items.length === 1 ? '请确认主稿，确认后开始拆解。' : `主稿和差异稿共 ${snapshot.items.length} 张，一次确认后开始拆解。`;
     }
 
@@ -465,7 +469,9 @@
       elements.imageActions.hidden = !item.hasImage;
       // 仅视觉方案图展示人工检查提示，避免影响其他类型的图片审阅。
       elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design'].includes(snapshot.kind);
-      elements.visualChecks.textContent = designReview
+      elements.visualChecks.textContent = designReview && snapshot.reviewId === 'content-design'
+        ? '请核对本项的外观和说明，留意各对象的辨识度与组合效果。'
+        : designReview
         ? (item.id === 'master' ? '请检查整体画风、布局比例和操作区域，确认文字清晰、关键信息无遮挡。'
           : '请对照主稿检查状态变化，留意控件位置、文字和遮挡。')
         : snapshot.kind === 'loading-design'
@@ -525,7 +531,7 @@
     /** 展示当前页已有的图稿，不因切换标签重复请求，也不重置用户正在查看的其他图片。 */
     function showDesignImage(item) {
       const source = images.get(item.id);
-      elements.imageStatus.textContent = !designReview.valid ? '缺少完整的主稿或差异稿。'
+      elements.imageStatus.textContent = !designReview.valid ? '设计稿或对象说明不完整。'
         : designReview.failed.get(item.id) || (source ? '' : '正在读取设计稿…');
       if (source) elements.image.src = source;
       elements.imageFrame.hidden = !source;
@@ -722,8 +728,8 @@
       snapshot = next;
       images.clear();
       designReview = null;
-      if (next.stage === 'V2' && next.kind === 'formal-design' && next.reviewId === 'visual-target') {
-        // 整卡确认须有唯一的主稿与逐项可读的差异稿，禁止用说明或普通选择题代替。
+      if (next.stage === 'V2' && next.kind === 'formal-design' && ['visual-target', 'content-design'].includes(next.reviewId)) {
+        // 两类图集共用加载与失败重试，缺图时只能提交退修。
         const valid = validDesign(next);
         designReview = { valid, failed: new Map(), active: 0, queue: valid ? [...next.items] : [] };
       }

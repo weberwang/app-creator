@@ -106,13 +106,15 @@ test('盈利卡回读和续作只确定本版边界，具体盈利点留到模�
     const pending = await card({ ...target, briefText: `第 ${++revision} 稿仍推荐广告。` });
     if (prior) await assert.rejects(callWorkshopContinuation('claim_workshop_continuation', prior), /交接依据/u);
     // 改稿后既可改为多语，也可缩回单语，交接内容须与本轮决定一致。
-    const selectionDetails = revision % 2 ? { languages: ['en', 'ja'], defaultLanguage: 'ja' } : chineseOnly;
+    const selectionDetails = revision % 2 ? { languages: ['en', 'ja'], defaultLanguage: 'ja', allowLanguageSwitch: true } : chineseOnly;
     const approved = await submit(pending, { decision: 'APPROVED', selectedId, selectionDetails });
     const read = await card(target, 'read_stage2_review');
     assert.deepEqual(read.approval, approved.approval);
     assert.deepEqual(read.approval.selectionDetails, selectionDetails);
     assert.deepEqual(read.selectionDetails, selectionDetails);
     assert.ok(read.designInstruction.includes(JSON.stringify(selectionDetails)));
+    assert.ok(read.designInstruction.includes('按设备语言初始化，未匹配时使用 ' + selectionDetails.defaultLanguage));
+    assert.match(read.designInstruction, selectionDetails.allowLanguageSwitch ? /在设置中加入语言切换.*跟随系统.*重启/ : /不添加语言切换入口/);
     assert.match(read.designInstruction, expected);
     assert.equal(read.designInstruction.includes('激励视频、插页和 Banner 横幅'), ['ads', 'hybrid'].includes(selectedId));
     assert.doesNotMatch(read.designInstruction, /定价|频控|发放|叠加|资格恢复/u);
@@ -131,7 +133,7 @@ test('客户端必须明确选择支持语言和默认语言，退回、其他�
   const { card, submit, monetization, productRef } = await fixture(t);
   const pending = await card(monetization);
   assert.deepEqual(pending.languageOptions.map(({ id }) => id), ['zh-CN', 'en', 'ja', 'ru', 'es']);
-  assert.deepEqual(pending.languageDefaults, chineseOnly);
+  assert.deepEqual(pending.languageDefaults, { languages: ['en'], defaultLanguage: 'en', allowLanguageSwitch: false });
   assert.equal(pending.selectionDetails, undefined);
   const choice = { decision: 'APPROVED', selectedId: 'none' };
   await assert.rejects(submit(pending, choice), /语言/);
@@ -142,9 +144,11 @@ test('客户端必须明确选择支持语言和默认语言，退回、其他�
     { languages: ['fr-CA'], defaultLanguage: 'fr-CA' },
     { languages: ['es'] },
     { languages: ['ru', 'es'], defaultLanguage: 'zh-CN' },
+    { languages: ['en'], defaultLanguage: 'en', allowLanguageSwitch: true },
+    { languages: ['en', 'ja'], defaultLanguage: 'en', allowLanguageSwitch: 'false' },
   ]) await assert.rejects(submit(pending, { ...choice, selectionDetails }), /语言/);
   await assert.rejects(submit(pending, { decision: 'REJECTED', feedback: '调整语言', selectionDetails: chineseOnly }), /语言/);
-  const selectionDetails = { languages: ['ru', 'es'], defaultLanguage: 'es' };
+  const selectionDetails = { languages: ['ru', 'es'], defaultLanguage: 'es', allowLanguageSwitch: true };
   const approved = await submit(pending, { ...choice, selectionDetails });
   assert.deepEqual(approved.approval.selectionDetails, selectionDetails);
   const recovered = readStage2Submission(pending.token);
@@ -152,6 +156,7 @@ test('客户端必须明确选择支持语言和默认语言，退回、其他�
   assert.deepEqual(recovered.selectionDetails, selectionDetails);
   assert.deepEqual((await submit(pending, { ...choice, selectionDetails })).decisionRef, approved.decisionRef);
   await assert.rejects(submit(pending, { ...choice, selectionDetails: { ...selectionDetails, defaultLanguage: 'ru' } }), /已有审阅决定/);
+  await assert.rejects(submit(pending, { ...choice, selectionDetails: { ...selectionDetails, allowLanguageSwitch: false } }), /已有审阅决定/);
   const section = await card({ kind: 'gdd-positioning', briefPath: productRef.path });
   assert.equal(section.languageOptions, undefined);
   await assert.rejects(submit(section, { decision: 'APPROVED', selectionDetails }), /语言/);
@@ -161,7 +166,7 @@ test('客户端必须明确选择支持语言和默认语言，退回、其他�
 test('同稿回传改选后的语言，读取和展示均保留原决定、GDD 与试玩凭据', async (t) => {
   const { repo, workItemPath, card, submit, monetization, productRef, core } = await fixture(t, 'ads');
   const pending = await card(monetization);
-  const selectionDetails = { languages: ['en', 'es'], defaultLanguage: 'es' };
+  const selectionDetails = { languages: ['en', 'es'], defaultLanguage: 'es', allowLanguageSwitch: false };
   const mode = await submit(pending, { decision: 'APPROVED', selectedId: 'ads', selectionDetails });
   const gdd = await approveGdd(repo, workItemPath, productRef.path);
   const loop = await submit(await card(core), { decision: 'APPROVED' });
@@ -186,7 +191,7 @@ test('已有项目可带入额外语言，预选变化使旧令牌失效，换�
   const { card, submit, monetization, put, productRef } = await fixture(t);
   const initial = await card(monetization);
   await assert.rejects(card({ ...monetization, languageDefaults: { languages: ['en', 'EN'], defaultLanguage: 'en' } }), /语言/);
-  const languageDefaults = { languages: ['fr-CA', 'en'], defaultLanguage: 'fr-CA' };
+  const languageDefaults = { languages: ['fr-CA', 'en'], defaultLanguage: 'fr-CA', allowLanguageSwitch: false };
   const current = await card({ ...monetization, languageDefaults });
   assert.notEqual(current.reviewVersion, initial.reviewVersion);
   assert.deepEqual(current.languageDefaults, languageDefaults);
@@ -194,7 +199,7 @@ test('已有项目可带入额外语言，预选变化使旧令牌失效，换�
   assert.deepEqual((await card(monetization, 'read_stage2_review')).languageDefaults, languageDefaults);
   const choice = { decision: 'APPROVED', selectedId: 'none' };
   await assert.rejects(submit(initial, { ...choice, selectionDetails: chineseOnly }), /轮次已变化/);
-  const selectionDetails = { languages: ['ja', 'fr-CA'], defaultLanguage: 'ja' };
+  const selectionDetails = { languages: ['ja', 'fr-CA'], defaultLanguage: 'ja', allowLanguageSwitch: true };
   await submit(current, { ...choice, selectionDetails });
   assert.deepEqual((await card(monetization, 'read_stage2_review')).approval.selectionDetails, selectionDetails);
 
@@ -382,7 +387,7 @@ test('多组审阅只读取一次共用文档、决定和其他工作项，下�
 test('单卡重置盈利模式使 GDD 和核心循环依据失效', async (t) => {
   const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype, productRef } = await fixture(t, 'ads');
   const modeCard = await card(monetization);
-  const selectionDetails = { languages: ['en', 'es'], defaultLanguage: 'es' };
+  const selectionDetails = { languages: ['en', 'es'], defaultLanguage: 'es', allowLanguageSwitch: true };
   const mode = await submit(modeCard, { decision: 'APPROVED', selectedId: 'ads', selectionDetails });
   const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   const loop = await submit(await card(core), { decision: 'APPROVED' });

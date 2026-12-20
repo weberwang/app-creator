@@ -32,7 +32,7 @@ Implementation Package 的 `responsiveContractRef.path/version` 记录仓库内�
 
 屏幕 UI（UGUI/UI Toolkit）从 V2 起还绑定 `uiLayoutPlanRef.path`，读取[机器布局包](../../unity-development-workflow/references/ui-layout-plan.md)并重算目标几何。V3 的 `uiLayoutMeasurementRef.path` 只引用当前 evidenceRoot 内的正式[布局组件报告](../../unity-development-workflow/references/ui-layout-runtime.md)，与当前候选、场景、状态和计划节点对应。直接迁移也重新读取文件，不能靠缓存 blockers、静态 PASS 或人工确认替代实际组件证据。目标内的技术修复只重验受影响事实，不自动退阶段。
 
-程序化文本为 `programmatic=true` 时，`locales` 记录项目已确认的语言清单；新项目默认中文并可选其他语言，既有项目沿用已确认清单；逐语言声明 `singleLine`、`wrap` 和 `truncation=forbidden`，非程序化文本不得伪造这些字段。图片源密度默认使用 Unity `sourceScale=1`，非 1 的正数必须带 `override.reason` 与 `approvalRef`/`evidenceRef`；它不是运行时 DPR，运行时缩放只能使用平台、Canvas、Panel 和 Camera 实测结果。UGUI/World Space Canvas 不制造 PanelSettings 资产，UI Toolkit 不制造 CanvasScaler 资产；不用的路线显式标记 `not-applicable` 并给出原因。
+程序化文本为 `programmatic=true` 时，`locales` 记录项目已确认的语言清单；新项目默认英语并可选其他语言，既有项目沿用已确认清单；逐语言声明 `singleLine`、`wrap` 和 `truncation=forbidden`，非程序化文本不得伪造这些字段。图片源密度默认使用 Unity `sourceScale=1`，非 1 的正数必须带 `override.reason` 与 `approvalRef`/`evidenceRef`；它不是运行时 DPR，运行时缩放只能使用平台、Canvas、Panel 和 Camera 实测结果。UGUI/World Space Canvas 不制造 PanelSettings 资产，UI Toolkit 不制造 CanvasScaler 资产；不用的路线显式标记 `not-applicable` 并给出原因。
 
 ## F0-F4 唯一语义
 

@@ -57,6 +57,15 @@ const first = { batchId: 'first', stepIds: ['dig'], transitionIds: [], contentId
 const entry = { module: '采矿模块', category: '矿区', contentIds: ['mine2'], caseId: 'collect', unlock: '首次采矿后', description: '新矿脉' };
 const second = { ...first, batchId: 'second', dependsOn: ['first'], contentIds: ['mine2'], contentPlan: [entry] };
 
+test('固定数量禁止超量，普通数字仍允许在验收后补充', () => {
+  const plan = gameContentPlan(miningPlan, inventory(gddText().replace('至少2', '固定1')));
+  assert.equal(checkGameContentScope(definition([first]), plan, true).targets[0].expandable, false);
+  const extended = definition([first, second], ['second']);
+  assert.throws(() => checkGameContentScope(extended, plan, true), /超过固定规模/);
+  const more = gameContentPlan(miningPlan, inventory(gddText().replace('至少2', '1')));
+  assert.equal(checkGameContentScope(extended, more, true).targets[0].expandable, true);
+});
+
 test('最低规模只在收尾时核对，禁止在初版塞入未来内容或用追加批次覆盖旧编号', () => {
   const plan = gameContentPlan(miningPlan, inventory(gddText()));
   const base = definition([first]);

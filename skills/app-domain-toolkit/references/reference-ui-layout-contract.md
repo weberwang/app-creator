@@ -149,7 +149,7 @@ Camera 合同必须说明逻辑 viewport 如何映射到物理 backing，zoom �
 
 数据生成的 UI 与 HUD 条目按[阶段 5 生产组](../../app-workflow-control/references/ui-data-input.md)绑定容器与模板。布局规格描述容器的可用区域、条目尺寸与排布、空态及溢出规则。沿用已有滚动轴、覆盖规则和重排验证，按实际数据变化检查首尾条目和操作区仍可达。模板键与数据来源留在生产组，避免向布局合同追加实例字段。
 
-`dynamic_content.localization` 记录默认语言、最长文案、程序化文本开关、必需语言、增长、换行与截断策略。`programmatic_text=true` 时，`required_languages` 与项目已确认的语言清单一致；新项目默认简体中文 `zh-CN`，英语 `en` 等其他语言可选，既有项目沿用已确认的语言范围；`wrap` 为每种必需语言记录 `single-line` 或 `wrap`，按[文本宽度、缩放与换行](../../app-ui-layout/references/relative-layout.md#文本宽度缩放与换行)保持确认的基准排版，再声明单行固定字号或有界缩小，长描述自动换行，各语言沿用同一用途；`truncate_policy=forbid`、`growth=locale-adaptive`，后者不授权文本随内容撑宽，并通过 `display_fit_evidence` 绑定全部所选语言的真实字形宽度、字体回退、基线、断行和容器适配证据。
+`dynamic_content.localization` 记录默认语言、最长文案、程序化文本开关、必需语言、增长、换行与截断策略。`programmatic_text=true` 时，`required_languages` 与项目已确认的语言清单一致；新项目默认英语 `en`，`default_language` 记录设备未匹配时的回退语言，既有项目沿用已确认的语言范围；`wrap` 为每种必需语言记录 `single-line` 或 `wrap`，按[文本宽度、缩放与换行](../../app-ui-layout/references/relative-layout.md#文本宽度缩放与换行)保持确认的基准排版，再声明单行固定字号或有界缩小，长描述自动换行，各语言沿用同一用途；`truncate_policy=forbid`、`growth=locale-adaptive`，后者不授权文本随内容撑宽，并通过 `display_fit_evidence` 绑定全部所选语言的真实字形宽度、字体回退、基线、断行和容器适配证据。
 
 固定文本宽度在现有区域/节点布局中声明，设计字号、具体最小可读字号、排版模式和适配触发条件在已有文本规格和正式组件配置中记录。沿用 `text_scaling` 的默认/最大字号和 `strategy` 记录，并将最小字号依据与实际测量纳入现有规格及 `display_fit_evidence`，不向未支持字段的机器合同臆加属性。仅已声明有界缩小的单行样式可在超宽时缩小，不能用容差或运行报告改写基准字号；固定字号放不下或达到下限时按既定规则调整文案或正式布局，更新受影响目标依据后重验。长描述固定宽度换行并增高或滚动，不以持续缩小或裁切塞入固定高度。`copy_style=concise-gameplay` 要求文案在语义准确、玩家可理解的前提下保持短促、游戏化；倍率使用 `multiplier_format=x{value}`，如三倍奖励直接显示 `x3`，数值变化优先使用 `+10`、图标+数值等熟悉表达，不使用可由符号代替的解释性长句。
 

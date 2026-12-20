@@ -15,13 +15,13 @@ export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-revie
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '先确认本版盈利模式和体验边界，客户端同卡选择支持语言及默认语言，再分三组确认 GDD 或 PRD。游戏统一确认版本范围、成长与验收后试玩 HTML，非游戏可在交付范围与验收组附交互原型。具体盈利点在阶段 5 V1 按模块设计。',
+  description: '先确认本版盈利模式和体验边界，客户端同卡选择支持语言、设备未匹配时的默认语言和是否允许在设置中切换，再分三组确认 GDD 或 PRD。游戏统一确认版本范围、成长与验收后试玩 HTML，非游戏可在交付范围与验收组附交互原型。具体盈利点在阶段 5 V1 按模块设计。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
   ui: STAGE2_REVIEW_UI,
   fields: {
-    languageDefaults: { ...languageSchema, description: '仅客户端 monetization 卡可带入已明确的项目语言清单与默认语言。未指定时推荐简体中文，须经用户确认。' },
+    languageDefaults: { ...languageSchema, description: '仅客户端 monetization 卡可带入项目语言和手动切换选项。按设备语言初始化，新项目默认英语 en，手动切换默认关闭，须经用户确认。' },
     briefText: { type: 'string', description: '盈利或试玩说明优先直接传 Markdown 正文，与 briefPath 二选一。GDD／PRD 必须使用实际文档路径。' },
     kind: { type: 'string', enum: ['monetization', 'core-loop', ...Object.keys(PRODUCT_REVIEW_TITLES)], description: '盈利模式、核心循环试玩，或与 GDD／PRD 章节相对应的审阅类别。' },
     briefPath: { type: 'string', description: '试玩或盈利说明的项目相对路径。分组确认时传入同一份 UTF-8 Markdown 产品文档路径。' },

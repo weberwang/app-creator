@@ -21,6 +21,8 @@ function readLanguages(value, label) {
 export function checkProjectLocales(project, contracts) {
   const languages = readLanguages(project?.languages, '项目 languages');
   if (typeof project?.defaultLanguage !== 'string' || !languages.has(project.defaultLanguage.toLowerCase())) throw new Error('项目 defaultLanguage 必须属于 languages');
+  if (project.allowLanguageSwitch !== undefined && typeof project.allowLanguageSwitch !== 'boolean') throw new Error('项目 allowLanguageSwitch 必须为布尔值');
+  if (project.allowLanguageSwitch && languages.size < 2) throw new Error('手动切换语言至少需要两种支持语言');
   if (!Array.isArray(contracts) || !contracts.length) throw new Error('必须提供至少一个实际合同');
   const errors = [];
   for (const { path, document } of contracts) {

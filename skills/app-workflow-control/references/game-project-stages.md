@@ -36,9 +36,9 @@
 
 阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。按[审阅卡内容](stage5-review-cards.md#review-presentation)组织分组、流程和试玩说明。有修改时在方案下方填写意见后点「确认审阅」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
-客户端在 `kind: "monetization"` 的「盈利模式与界面语言」卡多选支持语言，并从勾选项中指定默认语言。未指定时预选简体中文，也可选英语、日语、俄语和西班牙语。已有明确范围时传入 `languageDefaults`，例如 `{"languages":["en","fr-CA"],"defaultLanguage":"en"}`，保留已有语种。换稿或重置时可沿用上次选择作为预选。待审或退回时均不登记语言决定。无界面的 Node.js 服务只选择盈利模式。
+客户端在 `kind: "monetization"` 的「盈利模式与界面语言」卡多选支持语言，指定设备未匹配时的回退语言（新项目预选英语），并选择是否允许用户手动切换。开关默认关闭，至少勾选两种语言才能开启。已有明确范围时传入 `languageDefaults`，例如 `{"languages":["en","fr-CA"],"defaultLanguage":"en","allowLanguageSwitch":true}`，保留已有语种。换稿或重置时可沿用上次选择作为预选。待审或退回时均不登记语言决定。无界面的 Node.js 服务只选择盈利模式。
 
-游戏和非游戏的盈利卡说明推荐理由和体验取舍。确认后以 `read_stage2_review` 返回的 `approval.selectedId` 为准，按 `designInstruction` 在「首版范围与产品决定」记下本版模式、商业化边界及免费或已购体验保障。客户端同时将 `approval.selectionDetails` 原样写入[项目语言清单](../../app-creator-workflow/references/workflow.md#client-initialization)，在该章记录支持语言和默认语言。试玩和验收核对这些承诺。具体触发点、商品、广告位与奖励规则留到[阶段 5 V1 按模块设计](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，不作为阶段 2 分组或原型的必填内容。
+游戏和非游戏的盈利卡说明推荐理由和体验取舍。确认后以 `read_stage2_review` 返回的 `approval.selectedId` 为准，按 `designInstruction` 在「首版范围与产品决定」记下本版模式、商业化边界及免费或已购体验保障。客户端同时将 `approval.selectionDetails` 原样写入[项目语言清单](../../app-creator-workflow/references/workflow.md#client-initialization)，在该章记录设备初始化、回退语言和切换选项。开启时在设置功能及验收中加入语言切换、跟随系统和重启恢复，缺少设置入口时补齐。关闭时不生成该项。试玩和验收核对这些承诺。具体触发点、商品、广告位与奖励规则留到[阶段 5 V1 按模块设计](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，不作为阶段 2 分组或原型的必填内容。
 
 游戏和应用共用[产品范围与形式表](../../app-domain-toolkit/references/monetization.md#product-scope)。在该章按原表头写 Markdown 表格，末组送审和冻结都按已签选择核对「版本与渠道」「本版模式」「免费或已购承诺」。含广告的渠道逐项说明激励视频、插页和 Banner 横幅是本版模拟、本版真实接入、暂缓或不适用。启用写负责模块，暂缓写恢复条件，不适用写原因。无商业化跳过广告清单。推荐文案、其他章节和示例代码块不能代替实际决定。
 
