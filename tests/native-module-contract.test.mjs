@@ -65,12 +65,14 @@ test('V3 逐控件检查显隐、命中区、读屏、发放结果和异常，�
     benefit: { id: 'bonus', type: '金币', operation: 'multiply', value: 2 } };
   const name = '观看广告，领取双倍金币';
   const modulePlan = { placements: [point], controls: [
-    { id: 'more', placementId: point.id, stateId: 'ready', baseVisible: true, iconMeaning: '激励广告', accessibleName: '观看广告，领取{multiplier}金币' },
-    { id: 'progress', stateId: 'waiting', condition: 'ordinary', visibleText: ['3/10'], accessibleName: '共十项，已完成三项', interactive: false },
+    { id: 'more', placementId: point.id, stateId: 'ready', baseVisible: true, semantic: { action: 'claim', object: 'coin' },
+      presentation: { icons: ['激励广告'], visibleText: ['x{value}'], stateFeedback: 'press' }, accessibleName: '观看广告，领取{multiplier}金币' },
+    { id: 'progress', stateId: 'waiting', condition: 'ordinary', semantic: { action: 'show', object: 'progress' },
+      presentation: { icons: [], visibleText: ['3/10'], stateFeedback: 'none' }, accessibleName: '共十项，已完成三项', interactive: false },
   ] };
-  const actual = { id: 'more', visible: true, placementId: point.id, iconMeaning: '激励广告', accessibleName: name, visibleText: ['x2'],
+  const actual = { id: 'more', stateFeedback: 'press', visible: true, placementId: point.id, iconMeaning: '激励广告', accessibleName: name, visibleText: ['x2'],
     benefitType: '金币', iconArtTarget: icon.target, layout, hitBounds: { x: 12, y: 120, width: 98, height: 44 } };
-  const progress = { id: 'progress', visible: true, visibleText: ['3/10'], accessibleName: '共十项，已完成三项' };
+  const progress = { id: 'progress', stateFeedback: 'none', visible: true, visibleText: ['3/10'], accessibleName: '共十项，已完成三项' };
   observations[0].controls = [actual];
   observations[1].controls = [progress];
   /** 当前清单中的独立 PASS 输出和真实文件引用由原有夹具建立。 */

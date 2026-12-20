@@ -180,7 +180,11 @@ export async function applyWorkshopReset(projectPath, token, signal) {
       }
     }
     // 重置到当前阶段时名称不会变化，回执使用已写入的工作项版本，便于区分两次独立操作。
-    const result = { reset: true, targetStage: preview.input.targetStage, revision: snapshot.plan.nextWork.revision,
+    // 交接按已落盘的实际阶段登记，重置 V4 时工作项可能已经退到 V3。
+    const { nextWork } = snapshot.plan;
+    const result = { reset: true, targetStage: preview.input.targetStage, revision: nextWork.revision,
+      workItemPath: preview.input.workItemPath, reason: preview.input.reason, stageId: nextWork.stageId,
+      ...(nextWork.visual?.stage || nextWork.moduleStage ? { visualStage: nextWork.visual?.stage ?? nextWork.moduleStage } : {}),
       ...(recoveryPath && { recoveryPath }), ...moved, warnings };
     try {
       await saveResetReceipt(token, preview, result);

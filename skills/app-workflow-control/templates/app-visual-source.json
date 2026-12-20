@@ -10,6 +10,7 @@
   "briefRef": {"path": "design/brief.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
   "prompt": "replace-with-actual-full-prompt",
   "generationInputs": null,
+  "observedVisibleText": null,
   "generator": "replace-with-actual-generator",
   "generatorVersion": "replace-with-actual-version-or-not-provided"
 }

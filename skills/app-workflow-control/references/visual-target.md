@@ -69,7 +69,7 @@ flowchart LR
 
 按控制器签发的简报出一张完整高保真 PNG，尺寸与视口一致。交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按摘要核对，检出时间不影响复验。
 
-简报有 `controlSpecs` 时，按[控件交稿示例](monetization-placements.md)分别核对主稿和差异状态。生图保留各自的 `generationInputs` 和 `prompt`，直接设计用 `figmaDesignRef` 回读实际可见节点，未单独出图的差异在 `stateControls` 说明。V2.2 拆解的文字组件按状态绑定同一控件。倍率、权益类型或读屏不符时修正原项再送审。
+简报有 `controlSpecs` 时，按[控件交稿示例](monetization-placements.md)分别核对主稿和差异状态。生图仅绘制当态 `presentation`，逐稿保留 `generationInputs`、`prompt` 和按清单位置顺序独立记录的成稿全部文字 `observedVisibleText`（含额外文字，无字传 `[]`），多字、缺字或错字须修复后再送审，直接设计用 `figmaDesignRef` 回读实际可见节点，未单独出图的差异在 `stateControls` 说明。V2.2 拆解的文字组件按状态绑定同一控件。倍率、权益类型或读屏不符时修正原项再送审。
 
 复用模式填写 `reason`，局部返工从已评估的上一轮生产组取原稿。工作项之间复用同一对象时传 `sourceWorkItem` 路径，须为同一宿主、全局方向、视口和代表状态的已验收来源。既有有效组件、约束和资产可继续使用。没有可靠原稿时回到 `new`。
 

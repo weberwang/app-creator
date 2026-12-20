@@ -6,7 +6,7 @@ import { bindWorkSource } from './work-source.mjs';
 import { matchesProductionSource, validateProductionScope } from './production-scope.mjs';
 import { collectSystemCoverageReferences } from './system-coverage.mjs';
 import { assertSameGameProject } from './game-project.mjs';
-import { assertSharedBenefits } from './module-placements.mjs';
+import { assertSharedBenefits, assertSharedPresentation } from './module-placements.mjs';
 
 /** 最终跨模块用例在已完成的同基线阶段 6 批次中应有对应的覆盖。 */
 export function assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages) {
@@ -114,7 +114,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
   const checked = new Set();
   const visualSources = new Map();
   const featurePackages = new Set();
-  const placementPlans = new Map();
+  const modulePlans = new Map();
   const objectPaths = new Map(scope.objects.map(item => [item.objectId, fileIdentityKey(repo, item.workItemRef.path)]));
 
   /** 合并同一来源的消费对象，要求每份不同阶段的需求都参与最终映射。 */
@@ -150,13 +150,13 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
       // 同一模块可能服务多个页面。只汇总本版实际消费的方案，已替换的历史批次不参与权益比对。
       const planRef = source.visual?.modulePlanRef ?? source.modulePlanRef;
       if (!historical && planRef) {
-        if (!placementPlans.has(planRef.sha256)) {
-          const plan = frozenJson(repo, planRef, '最终集成点位方案').value;
-          placementPlans.set(planRef.sha256, plan.placements ?? []);
+        if (!modulePlans.has(planRef.sha256)) {
+          const plan = frozenJson(repo, planRef, '最终集成模块方案').value;
+          modulePlans.set(planRef.sha256, plan);
         }
         // 共享服务仍核对发放定义，跨页面联测只计算实际入口，不能把服务当成第二次点击。
         if (objectPaths.get(objectId) === fileIdentityKey(repo, loaded.ref.path)) {
-          objectPlacements.set(objectId, placementPlans.get(planRef.sha256));
+          objectPlacements.set(objectId, modulePlans.get(planRef.sha256).placements ?? []);
         }
       }
       if (source.productionScopeRef && source.globalState === 'COMPLETE') {
@@ -237,6 +237,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
     }
   }
   assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages);
-  assertSharedBenefits([...placementPlans.values()].flat());
+  assertSharedBenefits([...modulePlans.values()].flatMap(plan => plan.placements ?? []));
+  assertSharedPresentation(modulePlans.values());
   return [...packages.values()];
 }

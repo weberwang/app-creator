@@ -1,5 +1,6 @@
 /** 生图输入的客观准备与覆盖校验；不调用工具、不登记发送或视觉验收。 */
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { adAction, checkPromptControls, hasDraftMarker, meaningful, repeatsIcon, validCopyException } from './control-copy.mjs';
@@ -8,10 +9,10 @@ import { adAction, checkPromptControls, hasDraftMarker, meaningful, repeatsIcon,
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 
 /** 卡片任务和提示词使用同一规则，避免游戏与应用各写一套文案要求。 */
-export const VISUAL_COPY_RULE = '优先用图形、图标和状态表达操作，避免重复标签。只使用正式方案文案，保留指定文案、业务正文、关键条件和必要数值。不要绘制研发标签、设计说明、额外文字、占位字或伪文字。';
+export const VISUAL_COPY_RULE = '同一信息只表达一次。优先用图形、图标、数字和状态表达操作与结果，避免复述上下文。只使用清单内的正式方案文案，保留指定文案、业务正文、关键条件和必要数值。不要绘制内部名称、读屏说明、研发标签、设计说明、额外文字、占位字或伪文字。';
 
 /** 设计时先收紧内容与容器，已冻结的还原稿和独立部件不重新排版。 */
-export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加同义标题、图注或操作说明。激励广告入口用可辨认的专用图形配倍率、增量或实际动作，禁止用文字角标代替图形，不复述观看条件，不画读屏名称。必要数值紧邻图标，去掉空槽。按钮底板按图文组加适量内边距紧凑排布，面板随内容收拢。弹窗同组纵排按钮按最宽图文统一宽度，默认同宽同高、沿同一竖直中轴排列，图文整体居中，上下留足内距，组内净距约为按钮高度的四分之一。避免细长底板、文字贴边或遮挡主内容。遵守指定文案和布局。';
+export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加同义标题、图注或操作说明。用可辨认的图形和必要数值表达条件，保留能区分操作、费用和后果的文字。必要数值紧邻图标，去掉空槽。按钮底板按图文组加适量内边距紧凑排布，面板随内容收拢。弹窗同组纵排按钮按最宽图文统一宽度，默认同宽同高、沿同一竖直中轴排列，图文整体居中，上下留足内距，组内净距约为按钮高度的四分之一。避免细长底板、文字贴边或遮挡主内容。遵守指定文案和布局。';
 
 /** 只识别明确的广告图形，普通播放键可能代表回放，不能据此省掉观看条件。 */
 function hasAdIcon(text) {
@@ -47,7 +48,8 @@ function checkIconCopy(inputs, issues, prompt) {
     if (iconMeaning === undefined && visibleTextIndexes === undefined && section.iconCopyExceptions === undefined) continue;
     // 同屏的业务说明也可单独声明文字归属，不与图标按钮共用同一次出现。
     const isControl = ad || iconMeaning !== undefined || section.iconCopyExceptions !== undefined;
-    if ((isControl && !meaningful(iconMeaning)) || !Array.isArray(visibleTextIndexes) || !Array.isArray(iconCopyExceptions)) {
+    const icons = Array.isArray(iconMeaning) ? iconMeaning : [iconMeaning];
+    if ((isControl && (!icons.length || !icons.every(meaningful))) || !Array.isArray(visibleTextIndexes) || !Array.isArray(iconCopyExceptions)) {
       issues.push('图标控件 ' + id + ' 须声明 iconMeaning 和 visibleTextIndexes，无可见文字时传 []，iconCopyExceptions 须为数组');
       continue;
     }
@@ -70,9 +72,8 @@ function checkIconCopy(inputs, issues, prompt) {
         continue;
       }
       used.add(index);
-      // 已绑定的 V1 例外由同一控件、同一原文继承，声明与数值仍由控件合同独立核对。
-      const inherited = spec?.exception?.text === values[index] && validCopyException(spec.exception, ad);
-      if (isControl && !exceptions.has(index) && !inherited && repeatsIcon(iconMeaning, values[index], ad)) {
+      // 已绑定的控件在公共语义检查中同时核实重要后果、无障碍等依据，避免此处再次误删必要文字。
+      if (!spec && isControl && !exceptions.has(index) && icons.some(icon => repeatsIcon(icon, values[index], ad))) {
         issues.push('图标控件 ' + id + ' 的 requiredVisibleText[' + index + '] 重复图标含义，请仅保留必要数值或动作'
           + (ad ? '，不可用 clarity 重复观看条件' : '，确需文字时逐项说明依据'));
       }
@@ -91,6 +92,15 @@ export function visibleTextBlock(values) {
     ? '仅按指定位置逐项绘制，每项一次，清单标记不入画。准确文字：' + JSON.stringify(values)
     : '画面无文字，不加标签、占位字或伪文字。';
   return VISUAL_COPY_RULE + '\n' + instruction;
+}
+
+/** 仅在交稿后核对独立记录的成稿文字，包含出现顺序和次数。不能用发送清单替代实际读数或人工验收。 */
+export function checkObservedText(inputs, actual, issues) {
+  const expected = inputs?.requiredVisibleText;
+  if (!Array.isArray(actual) || !isDeepStrictEqual(actual, expected)) {
+    issues.push('成稿 observedVisibleText 实际 ' + (JSON.stringify(actual) ?? '缺失')
+      + '，期望 ' + JSON.stringify(expected) + '，请核实并修正多字、漏字或错字后再送审');
+  }
 }
 
 /** 仅检查明确的绘字指令，普通场景描述、位置说明与视觉语义留给人工审阅。 */
@@ -125,7 +135,7 @@ function checkControlInstructions(section, values, spec, issues) {
   if (spec.condition !== 'ad' && hasAdIcon(body)) local.push('与无广告条件冲突');
   if (spec.benefit) checkBenefitInstructions(body, values, local);
   const name = section.accessibleName;
-  if (meaningful(name) && adAction(name) && body.includes(name) && !values.includes(name)) {
+  if (meaningful(name) && body.includes(name) && !values.includes(name) && (adAction(name) || body === name || body.includes('「' + name + '」'))) {
     local.push('把读屏名称 ' + name + ' 写进了制图正文');
   }
   for (const issue of local) {
@@ -231,6 +241,10 @@ export function prepareGenerationPrompt(inputs) {
   // 只给明确的界面探索稿补充排版建议，避免独立图标或背景被画成带按钮的界面。
   if (inputs.mode === 'explore' && /界面|页面|弹窗|菜单|工具栏|按钮|面板|\b(?:UI|HUD|screen|page|dialog|menu|button|panel)\b/iu.test(artifact?.kind)) {
     lines.push(UI_LAYOUT_RULE);
+    // 广告仅是操作条件的一种，普通界面不向制图工具暗示额外的广告入口。
+    if (Array.isArray(inputs.controlSpecs) && inputs.controlSpecs.some(spec => spec?.condition === 'ad')) {
+      lines.push('激励广告入口用专用图形配倍率、增量或动作，禁止用文字角标代替图形。只保留清单明确指定的文字。');
+    }
   }
   lines.push(visibleTextBlock(requiredVisibleText));
   return { prompt: lines.join('\n'), issues: [...new Set(issues)] };

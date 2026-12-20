@@ -149,7 +149,7 @@
   #app-workshop .workshop-review-reset { margin-top: 10px; }
   #app-workshop .workshop-warning-list { color: var(--workshop-muted); font-size: .85rem; margin: 10px 0 0; padding-left: 20px; }
   #app-workshop .workshop-reset { border-top: 1px solid var(--workshop-line); display: grid; gap: 10px; margin-top: 16px; padding-top: 16px; }
-  #workshop-reset-status:empty { display: none; }
+  #workshop-reset-status:empty, #workshop-draft-status:empty { display: none; }
   #app-workshop #workshop-reset-status.is-complete {
     border-inline-start: 3px solid #27835e;
     background: color-mix(in srgb, #27835e 10%, Canvas);
@@ -260,22 +260,64 @@
     elements.resetResult.hidden = false;
     elements.resetConfirm.textContent = target.previous ? '确认回退并修改' : willMove ? '确认重置并清理' : '确认重置';
     elements.resetConfirm.hidden = false;
-    elements.resetStatus.textContent = '请核对审阅和受影响范围。';
+    elements.resetStatus.textContent = '请核对审阅和受影响范围。' + (target.previous
+      ? '回退后将通知 Codex 等待你修改。' : '重置后将通知 Codex。');
   }
 
-  /** 只交接本次已落盘的单卡重置。消息失败时保留重置结果，避免用户再次撤回。 */
+  /** 项目级卡片没有独立工作项，开卡时就绑定同项目的当前项，避免放弃旧稿时跟随新选择。 */
+  function workshopDraftWorkItem(data, projectPath, workItemPath) {
+    if (workItemPath && workItemPath !== '@project') return workItemPath;
+    const current = data.current;
+    if (data.project?.path === projectPath && current?.path && current.projectId
+      && data.workItems.some((item) => item.path === current.path && item.projectId === current.projectId)) return current.path;
+    return '@project';
+  }
+
+  /** 部分嵌入环境不提供 randomUUID，仍用系统随机源生成 UUIDv4，不依赖时钟或弱随机数。 */
+  function workshopDraftOperationId() {
+    if (window.crypto.randomUUID) return window.crypto.randomUUID();
+    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  }
+
+  /** 草稿已在本页清空，只向父卡登记一次操作。通知状态与返回详情时刷新的重置表单分开。 */
+  async function notifyWorkshopDraftReset(callTool, projectPath, { workItemPath, reviewId, action }, sendMessage) {
+    const status = document.getElementById('workshop-draft-status');
+    status.textContent = '';
+    let result;
+    try {
+      if (workItemPath && reviewId) {
+        const receipt = await callTool('prepare_workshop_draft_reset',
+          { projectPath, workItemPath, reviewId, action, operationId: workshopDraftOperationId() });
+        // 相同工作项可能同时有多张卡，不能只核对交接消息的路径。
+        if (receipt?.workItemPath === workItemPath && receipt.reviewId === reviewId && receipt.action === action) result = receipt;
+      }
+    } catch {
+      // 登记失败与缺少交接凭据统一提示，不能要求用户再次清空新表单。
+    }
+    await notifyWorkshopReviewReset(result, { workItemPath, action }, sendMessage, status);
+  }
+
+  /** 仅发送服务端为本次成功操作签发的消息，通知失败不改变操作结果。 */
   async function notifyWorkshopReviewReset(result, target, sendMessage, status) {
-    const request = result.workshopContinuation;
-    if (!request?.requestId || !request.message || request.workItemPath !== target.workItemPath) {
-      status.textContent += ' 未发送 Codex 消息，请在当前对话说明重置原因。';
+    const request = result?.workshopContinuation;
+    const summary = status.textContent;
+    const prefix = target.action === 'discard' ? '已放弃草稿。' : target.action === 'reset' ? '已重置草稿。' : ' ';
+    if (!request?.requestId || typeof request.message !== 'string' || !request.message.trim()
+      || !target.workItemPath || request.workItemPath !== target.workItemPath) {
+      status.textContent += prefix + '未发送 Codex 消息，无需再次重置。';
       return;
     }
     // 同一预览令牌可能回读到正在发送或已领取的请求，不能重复投递。
     if (request.status !== 'registered') return;
     try {
-      await sendMessage(request.message);
+      await sendMessage(request.message, request);
     } catch {
-      status.textContent += ' 未确认 Codex 收到消息，请核对发送状态，无需再次重置。';
+      // 已打开下一张重置表单时，不把旧操作的发送结果附到新目标上。
+      if (status.textContent === summary) status.textContent += prefix + '未确认 Codex 收到消息，请核对发送状态，无需再次重置。';
     }
   }
 

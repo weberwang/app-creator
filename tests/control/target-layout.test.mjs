@@ -115,7 +115,8 @@ test('布局技能示例可直接生成、冻结及核对运行节点', () => {
   const sample = examples.find(item => item.runtimeNodes);
   const button = examples.find(item => item.id === 'swap');
   assert.ok(input && sample && button);
-  const spec = { id: 'swap', stateId: 'preview', condition: 'ordinary', iconMeaning: '下一款', visibleText: ['换款'], accessibleName: '换款' };
+  const spec = { id: 'swap', stateId: 'preview', condition: 'ordinary', semantic: { action: 'preview', object: 'skin' },
+    presentation: { icons: ['下一款'], visibleText: ['换款'], stateFeedback: 'press' }, accessibleName: '换款' };
   assertCompactControls([spec], { groups: [{ id: 'popup', kind: 'ui', stateIds: ['preview'], compactControls: [button] }] });
   const layout = buildTargetLayout(input);
   assert.deepEqual(layout.nodes[1].offset, { x: -16, y: 0 });

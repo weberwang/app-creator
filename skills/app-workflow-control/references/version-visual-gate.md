@@ -44,7 +44,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 每个模块在确定显示需求和接口前，依据本版已确认的盈利模式[设计触发点和盈利功能点](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)。在原 `module-plan` 卡说明取舍。适用时把触发事件、资格与抑制条件、操作、收益及回退写入功能与状态条目，沿 `requirementId` 关联验收，核对同一场景下触发与不触发的结果。只有间接影响时标明依赖和回归范围，无合适机会时保留正常路径。
 
-启用点位时按[点位和控件模板](monetization-placements.md)在同一方案填 `placements`，沿用产品决定中的渠道和接入状态。用 `controls` 连接状态、显示要素、可见文字和完整读屏名称。无界面服务只交接调用、资格、结果、恢复及用例。无商业化不新增商业入口。
+所有可见模块执行[最小充分信息表达](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)，按状态用 `controls` 连接同名要素、`semantic`、`presentation` 和独立 `accessibleName`。启用点位时按[点位和控件模板](monetization-placements.md)在同一方案填 `placements`，沿用产品决定中的渠道和接入状态。无界面服务只交接调用、资格、结果、恢复及用例。无商业化不新增商业入口。
 
 先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。
 
@@ -233,7 +233,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 ## 实现、验收与返工
 
-V1 登记过控件或点位时，在下述同一份组观察中按[控件与跨页联测](monetization-placements.md)和[实际运行观察](placement-observations.md)补 `controls`、`placementRuns`。V4 用户检查观看或支付条件、读屏、主操作和误触，机器检查不代替人工验收。
+每个控件在下述同一份组观察中回读全部 `visibleText`、图标、`stateFeedback`、读屏和布局。按[控件与跨页联测](monetization-placements.md)和[实际运行观察](placement-observations.md)补 `controls`、`placementRuns`。V4 用户确认信息简洁、无歧义并检查适用的观看或支付条件、读屏、主操作和误触，机器检查不代替人工验收。
 
 **V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path,sha256}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
 

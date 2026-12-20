@@ -89,7 +89,8 @@ function multiplierInput(value = 2) {
   const input = rewardInput('x' + value);
   input.stateId = 'done';
   input.controlSpecs = [{ id: 'reward', stateId: 'done', placementId: 'done.multiple', condition: 'ad',
-    iconMeaning: '观看广告', baseVisible: true, benefit: { type: '金币', operation: 'multiply', value },
+    semantic: { action: 'claim', object: 'coin' }, presentation: { icons: ['观看广告'], visibleText: ['x{value}'], stateFeedback: 'press' },
+    baseVisible: true, benefit: { type: '金币', operation: 'multiply', value },
     accessibleName: '观看激励广告，领取{multiplier}金币' }];
   Object.assign(input.sections[0], { placementId: 'done.multiple', benefitType: '金币',
     accessibleName: '观看激励广告，领取' + (value === 2 ? '双倍' : value + '倍') + '金币' });
@@ -128,6 +129,11 @@ test('不能借用帮助正文、另一个控件的数值或禁画说明伪造�
   input.requiredVisibleText.push('双倍领取', 'x3');
   input.sections.push({ id: 'help', origin: 'fact', text: '帮助标题显示「双倍领取」。', visibleTextIndexes: [1] },
     { id: 'other', origin: 'fact', text: '另一项显示「x3」。', visibleTextIndexes: [2] });
+  for (const [id, label] of [['help', '双倍领取'], ['other', 'x3']]) {
+    input.controlSpecs.push({ id, stateId: 'done', semantic: { action: 'display', object: id }, interactive: false,
+      presentation: { icons: [], visibleText: [label], stateFeedback: 'none' }, accessibleName: label });
+    input.sections.find(row => row.id === id).accessibleName = label;
+  }
   const section = input.sections[0];
   section.text = '激励广告图标配 x2，不要显示「双倍领取」。';
   const made = prepareGenerationPrompt(input);
@@ -157,15 +163,15 @@ test('不能借用帮助正文、另一个控件的数值或禁画说明伪造�
 test('有据例外只作用于已登记的控件和原文，不能更改业务数值或借给同名按钮', () => {
   const input = multiplierInput();
   const spec = input.controlSpecs[0];
-  spec.visibleText = ['双倍领取'];
-  input.requiredVisibleText = [...spec.visibleText];
+  spec.presentation.visibleText = ['双倍领取'];
+  input.requiredVisibleText = [...spec.presentation.visibleText];
   spec.exception = { reason: 'user', basis: '用户在本轮第 4 条消息要求保留该原文', text: '双倍领取' };
   assert.deepEqual(prepareGenerationPrompt(input).issues, []);
   input.requiredVisibleText.push('双倍领取');
   input.sections.push({ ...input.sections[0], id: 'other', visibleTextIndexes: [1] });
-  input.controlSpecs.push({ ...spec, id: 'other', visibleText: undefined, exception: undefined });
+  input.controlSpecs.push({ ...spec, id: 'other', presentation: { ...spec.presentation, visibleText: ['x{value}'] }, exception: undefined });
   assert.match(prepareGenerationPrompt(input).issues.join(), /other.*双倍领取.*期望.*x2/);
-  input.requiredVisibleText[0] = spec.visibleText[0] = spec.exception.text = '三倍领取';
+  input.requiredVisibleText[0] = spec.presentation.visibleText[0] = spec.exception.text = '三倍领取';
   assert.match(prepareGenerationPrompt(input).issues.join(), /reward.*三倍领取.*期望 x2/);
   input.controlSpecs[0] = null;
   assert.match(prepareGenerationPrompt(input).issues.join(), /controlSpecs 控件.*缺失/);
@@ -411,7 +417,7 @@ test('App 实际来源校验已声明的制作片段，未声明时不增加生�
   const imageRef = writeRef(repo, 'image.png', syntheticDesignPng('local', 2, 2));
   const briefRef = writeRef(repo, 'brief.json', { purpose: '仅测试来源合同' });
   const source = { schemaVersion: '1.0', projectId: 'project', stack: 'flutter', candidateId: 'first', version: 'v1', origin: 'generated', imageRef, briefRef,
-    generationMethod: 'imagegen', generator: 'test-generator', generatorVersion: 'test-version', prompt: prepareGenerationPrompt(input).prompt, generationInputs: input };
+    generationMethod: 'imagegen', generator: 'test-generator', generatorVersion: 'test-version', prompt: prepareGenerationPrompt(input).prompt, generationInputs: input, observedVisibleText: ['准备材料'] };
   const file = (base, ref) => {
     const bytes = readFileSync(join(base, ref.path));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), ref.sha256);
@@ -419,6 +425,7 @@ test('App 实际来源校验已声明的制作片段，未声明时不增加生�
   };
   const read = (value) => readAppVisualSource(repo, writeRef(repo, 'source.json', value), { projectId: 'project', stack: 'flutter' }, { file, validateBrief() {} });
   assert.doesNotThrow(() => read(source));
+  assert.throws(() => read({ ...source, observedVisibleText: ['准备材料', '任务信息'] }), /observedVisibleText/);
   source.prompt = '为帮助用户辨认当前任务生成App 页面效果图。使用者需要快速识别待处理内容。突出当前任务，次要信息通过字阶和分组区分。保留品牌图标身份，允许探索页面布局，避免虚构数据。PNG格式，不透明背景。\n' + visibleTextBlock(input.requiredVisibleText);
   assert.doesNotThrow(() => read(source));
   source.prompt = source.prompt.replace('突出当前任务', '展示内容');
@@ -459,8 +466,9 @@ test('游戏生成记录同时校验实际投影与现有不可变全局约束',
   const baseline = { id: 'baseline', version: 'v1', document: 'docs/visual-baseline.md', status: 'global-static-baseline-frozen', anchor_evidence: ['anchor.png'] };
   const record = { origin: 'generated', visual_baseline_id: baseline.id, visual_baseline_version: baseline.version, baseline_document: baseline.document,
     style_reference_inputs: ['anchor.png'], global_visual_consistency_prompt: GLOBAL_VISUAL_CONSISTENCY_PROMPT, style_drift_policy: 'forbid',
-    full_prompt: `${prepareGenerationPrompt(input).prompt}\n${GLOBAL_VISUAL_CONSISTENCY_PROMPT}`, prompt_sent: true, consistency_status: 'passed', consistency_evidence: 'evidence.png', generationInputs: input };
+    full_prompt: `${prepareGenerationPrompt(input).prompt}\n${GLOBAL_VISUAL_CONSISTENCY_PROMPT}`, prompt_sent: true, consistency_status: 'passed', consistency_evidence: 'evidence.png', generationInputs: input, observedVisibleText: ['准备材料'] };
   assert.deepEqual(validateGlobalVisualGenerationRecord(record, { baseline }), []);
+  assert.match(validateGlobalVisualGenerationRecord({ ...record, observedVisibleText: [] }, { baseline }).join(), /observedVisibleText/);
   record.full_prompt = record.full_prompt.replace('准确文字：["准备材料"]', '准确文字：["其他"]');
   assert.ok(validateGlobalVisualGenerationRecord(record, { baseline }).some((issue) => issue.includes('准备材料')));
   delete record.generationInputs;
@@ -483,7 +491,7 @@ test('游戏真实消费者分别核对原图与风格组的身份和组内顺�
     reference_inputs: [{ original_file: 'target.png' }, 'detail.png'], actual_reference_inputs: ['target.png', 'detail.png'],
     style_reference_inputs: ['style-a.png', 'style-b.png'], actual_style_reference_inputs: ['style-a.png', 'style-b.png'],
     global_visual_consistency_prompt: GLOBAL_VISUAL_CONSISTENCY_PROMPT, style_drift_policy: 'forbid',
-    full_prompt: `${prepareGenerationPrompt(input).prompt}\n${GLOBAL_VISUAL_CONSISTENCY_PROMPT}`, prompt_sent: true, consistency_status: 'passed', consistency_evidence: 'evidence.png', generationInputs: input };
+    full_prompt: `${prepareGenerationPrompt(input).prompt}\n${GLOBAL_VISUAL_CONSISTENCY_PROMPT}`, prompt_sent: true, consistency_status: 'passed', consistency_evidence: 'evidence.png', generationInputs: input, observedVisibleText: ['准备材料'] };
   const check = (value) => validateGlobalVisualGenerationRecord(value, { baseline });
   assert.deepEqual(check(record), []);
   const swapped = structuredClone(record);

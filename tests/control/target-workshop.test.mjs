@@ -173,8 +173,10 @@ function coinPlan(plan, ready) {
     conflicts: '本轮不再触发插页', fallback: '取消或超时仍可继续', exceptionCase: '无填充时可免费领取',
     benefit: { id: 'coin', type: '金币', operation: 'multiply', value: 2, unit: '枚', duration: '本局', owner: '账本', dedupeKey: '本局结算号' } }];
   plan.controls = [{ id: 'more', placementId: 'coin.extra', stateId: 'ready', baseVisible: true,
-    iconMeaning: '激励广告', accessibleName: '观看广告，领取{multiplier}金币' },
-  { id: 'more', stateId: 'loading', condition: 'ordinary', visibleText: ['提交中'], accessibleName: '提交中，请稍候', interactive: false }];
+    semantic: { action: 'claim', object: 'coin' }, presentation: { icons: ['激励广告'], visibleText: ['x{value}'], stateFeedback: 'press' },
+    accessibleName: '观看广告，领取{multiplier}金币' },
+  { id: 'more', stateId: 'loading', condition: 'ordinary', semantic: { action: 'show', object: 'submission' },
+    presentation: { icons: [], visibleText: ['提交中'], stateFeedback: 'none' }, accessibleName: '提交中，请稍候', interactive: false }];
 }
 
 /** 重签同一游戏的代表态，防止等待状态借用待领取状态的激励提示。 */
@@ -223,7 +225,7 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
       controlSpecs: brief.controlSpecs.filter(spec => spec.stateId === stateId), requiredVisibleText: [label],
       sections: [{ id: 'more', origin: 'fact', text, ...fields, visibleTextIndexes: [0] }] };
     const imageRef = await frozenReview(repo, await put(repo, 'art/' + stateId + '.png', syntheticDesignPng(stateId, 320, 480)));
-    return { imageRef, stateId, generationInputs, prompt: prepareGenerationPrompt(generationInputs).prompt };
+    return { imageRef, stateId, generationInputs, observedVisibleText: [label], prompt: prepareGenerationPrompt(generationInputs).prompt };
   }
   const master = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId, requestId,
     method: 'host-tool', briefRef, ...await source('ready', '激励广告图标紧邻倍率。', 'x2',

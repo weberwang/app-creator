@@ -1,6 +1,6 @@
 # 盈利点位与控件交接
 
-先读[版本、渠道与形式清单](../../app-domain-toolkit/references/monetization.md#product-scope)。每个版本和渠道独立决定启用范围。已有项目只复核受影响的入口、共享权益、互斥路径和实际消费者。未选定模式时保留未决范围。没有适用机会的页面沿用正常路径，无需添加点位。
+所有控件先按[公共表达规则与数据结构](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)处理。以下仅补充点位要求和示例。先读[版本、渠道与形式清单](../../app-domain-toolkit/references/monetization.md#product-scope)。每个版本和渠道独立决定启用范围。已有项目只复核受影响的入口、共享权益、互斥路径和实际消费者。未选定模式时保留未决范围。没有适用机会的页面沿用正常路径，无需添加点位。
 
 在工坊源码或插件根目录执行 `node --test skills/app-workflow-control/scripts/monetization.test.mjs` 可离线核对模板、控件和结算反例。业务项目仍须验证自身的回调和运行结果。
 
@@ -41,7 +41,7 @@
 
 ### 可复制的方案片段
 
-以下只示范已显示基础数额时的可选倍率。并入本轮 V1 的原方案，保留已有条目、流程、数据与验收。示例假设已有 `settle` 功能、`result` 状态和 `extra` 要素。示例数字均随项目更换。
+以下只示范已显示基础数额时的可选倍率。并入本轮 V1 的原方案，保留已有条目、流程、数据与验收。示例假设已有 `settle` 功能、`result` 状态和 `base`、`extra` 要素。示例数字均随项目更换。
 
 本例 `settle` 的 `design.feedback` 可写「先显示本局已到账的 100 金币，紧邻的翻倍入口用描边金币预示增量。按下时底板下沉，受理后防止重复点击。确认补发后金币汇入奖励卡，原位显示总计 200。未就绪或放弃时保留 100，可直接进入下一关。」
 
@@ -59,7 +59,14 @@
   }],
   "controls": [{
     "id": "extra", "stateId": "result", "placementId": "result.extra", "baseVisible": true,
-    "iconMeaning": "激励广告", "accessibleName": "观看激励广告，领取{multiplier}金币"
+    "semantic": {"action":"claim","object":"coin"},
+    "presentation": {"icons":["激励广告"],"visibleText":["x{value}"],"stateFeedback":"press"},
+    "accessibleName": "观看激励广告，领取{multiplier}金币"
+  }, {
+    "id":"base","stateId":"result","interactive":false,
+    "semantic":{"action":"display","object":"balance","value":100},
+    "presentation":{"icons":[],"visibleText":["{value}"],"stateFeedback":"none"},
+    "accessibleName":"本局获得{value}金币"
   }]
 }
 ~~~
@@ -72,16 +79,16 @@
 
 | 业务语义 | 可见内容 | 读屏或结果 |
 | --- | --- | --- |
-| 基数已显示，倍率为 2 | `baseVisible: true`，省略 `visibleText` 时自动得到 `["x2"]`。看广告时另有明确的广告图标，普通播放键不足以表意 | `{multiplier}` 展开为「双倍」，调整为 3 后变成「3倍」。基数 100 时合计依次为 200、300 |
-| 固定增加 | 默认 `+100` 或指定 `["批处理 +{value} 次"]` | 名称用 `{value}` 说明实际增量和对象 |
+| 基数已显示，倍率为 2 | `baseVisible: true`，`presentation.visibleText` 用 `["x{value}"]` 得到 `["x2"]`。看广告时另有明确的广告图标，普通播放键不足以表意 | `{multiplier}` 展开为「双倍」，调整为 3 后变成「3倍」。基数 100 时合计依次为 200、300 |
+| 固定增加 | `["+{value}"]` 得到 `+100` 或指定 `["批处理 +{value} 次"]` | 名称用 `{value}` 说明实际增量和对象 |
 | 取得动作 | `["复活"]`、`["重试"]` 或 `["导出"]` | 操作前可区分免费、观看广告和消耗资源 |
 | 进度或倒计时 | `["3/10"]` 或 `["5.8 秒"]`，紧邻对象 | 名称区分进度与库存、剩余与总时长 |
 | 购买或订阅 | 真实价格、周期与必要条件 | 说明交易后获得的范围和时长 |
 | 工具栏与普通操作 | `["继续"]` 或图标已表意时 `[]` | 读屏给出可独立理解的动作 |
 
-基数未显示时明确 `baseVisible: false` 并补足最短说明。按[图标文案例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)，原文确有依据时在该控件填写 `exception` 的 `text`、`reason`（`user`、`platform` 或 `clarity`）、`basis`，辨认困难还要写已尝试的 `adjustment`。原文须与 `visibleText` 一致。例外不能改变实际倍率、奖励类型，也不放行另一项同名操作。多语言沿用同一数值来源，按语序使用 `{value}`，对实际展示的每种语言核对文字与布局。
+基数未显示时明确 `baseVisible: false` 并补足最短说明。文字例外按[公共规则](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)绑定具体位置与原文。例外不能改变实际倍率、奖励类型，也不放行另一项同名操作。多语言沿用同一数值来源，按语序使用 `{value}`，对实际展示的每种语言核对文字与布局。
 
-激励入口的观看条件和文字角标禁止用 `clarity` 放行。流程里的「看视频换款」应拆成专用广告图标与 `visibleText: ["换款"]`。在预告和确认态分别写清读屏名称，保留真实操作、观看条件和体验期限。仅用户明确指定该处原文或平台强制原文可以逐项例外。
+激励入口的观看条件和文字角标禁止用 `clarity` 放行。流程里的「看视频换款」应拆成专用广告图标与 `presentation.visibleText` 中的 `["换款"]`。在预告和确认态分别写清读屏名称，保留真实操作、观看条件和体验期限。仅用户明确指定该处原文或平台强制原文可以逐项例外。
 
 ### 生图
 
@@ -94,12 +101,18 @@
     "mode": "explore", "stateId": "result",
     "controlSpecs": [{
       "id":"extra", "stateId":"result", "placementId":"result.extra", "condition":"ad",
-      "baseVisible":true, "iconMeaning":"激励广告", "accessibleName":"观看激励广告，领取{multiplier}金币",
+      "baseVisible":true, "semantic":{"action":"claim","object":"coin"},
+      "presentation":{"icons":["激励广告"],"visibleText":["x{value}"],"stateFeedback":"press"}, "accessibleName":"观看激励广告，领取{multiplier}金币",
       "benefit":{"type":"金币","operation":"multiply","value":2}
+    }, {
+      "id":"base","stateId":"result","interactive":false,
+      "semantic":{"action":"display","object":"balance","value":100},
+      "presentation":{"icons":[],"visibleText":["{value}"],"stateFeedback":"none"},
+      "accessibleName":"本局获得{value}金币"
     }],
     "sections": [
-      {"id":"base", "origin":"fact", "text":"本局已得的基础金币数紧邻实心金币图标。", "visibleTextIndexes":[0]},
-      {"id":"extra", "origin":"decision", "text":"奖励卡旁的凸起按钮内，激励广告图标紧邻倍率，描边金币预示额外所得。", "visibleTextIndexes":[1],
+      {"id":"base", "origin":"fact", "text":"在本局金币结算区显示已到账的基础数额。", "visibleTextIndexes":[0], "accessibleName":"本局获得100金币"},
+      {"id":"extra", "origin":"decision", "text":"奖励卡旁的凸起按钮内，激励广告图标紧邻倍率。", "visibleTextIndexes":[1],
        "placementId":"result.extra", "benefitType":"金币", "iconMeaning":"激励广告",
        "accessibleName":"观看激励广告，领取双倍金币"}
     ],
@@ -108,17 +121,17 @@
 }
 ~~~
 
-发送前按[制图检查](../../app-asset-workflow/references/style-and-production.md#icon-copy-check)运行 `generation-prompt.mjs --task`，先排除问题。交稿时 `visual-master` 和有独立图片的 `variants[]` 各自保留本状态的 `generationInputs` 与实际 `prompt`。没有单独出图的状态用 `stateControls: [{stateId, controls}]` 明确差异。每项控件含 `id`、实际 `visibleText`、完整 `accessibleName` 和适用的 `placementId`、`benefitType`、`iconMeaning`。未登记控件的状态无需补空项。复用时逐项比较仍适用的状态和控件，旧倍率不能沿用。V2.2 拆解时 `elementIds` 指向原控件，各状态的 `text.value` 按清单顺序对应实际标签。
+发送前按[制图检查](../../app-asset-workflow/references/style-and-production.md#icon-copy-check)运行 `generation-prompt.mjs --task`，先排除问题。交稿时 `visual-master` 和有独立图片的 `variants[]` 各自保留本状态的 `generationInputs`、实际 `prompt` 和成稿文字读数 `observedVisibleText`，本例正确读数为 `["100","x2"]`。没有单独出图的状态用 `stateControls: [{stateId, controls}]` 明确差异。每项控件含 `id`、实际 `visibleText`、完整 `accessibleName` 和适用的 `placementId`、`benefitType`、`iconMeaning`。有控件的模块若另出纯画面状态稿，该稿的 `controlSpecs` 和两份文字清单均传 `[]`。复用时逐项比较仍适用的状态和控件，旧倍率不能沿用。V2.2 拆解时 `elementIds` 指向原控件，各状态的 `text.value` 按清单顺序对应实际标签。
 
 ### 直接设计
 
 V2.2 为每个激励入口拆出独立图标组件，`role: "asset"`，`iconMeaning` 沿用该控件原值，`elementIds`、`stateIds`、`groupId` 对应该按钮、状态和显示组，`artTarget` 单独指向图标素材。可以复用正式图标资源。不得拿底板、普通播放键或文字节点代替。
 
-直接使用 Figma 的主稿和差异稿各带 `figmaDesignRef`，指向已冻结的真实节点采集，绑定相同状态与预览。快照的 `controls[]` 记录 `id`、控件根 `nodeId`、读屏名和适用的点位、奖励类型及图标含义。有图标时用 `iconNodeId` 指向可见图形。控制器从根节点及其可见后代读取实际 `TEXT.characters`，不采信手填可见清单，不借用相邻按钮或隐藏文字。其他原生组件按实际文字节点和无障碍属性逐项核对，不虚构生图记录。
+直接使用 Figma 的主稿和差异稿各带 `figmaDesignRef`，指向已冻结的真实节点采集，绑定相同状态与预览。快照的 `controls[]` 记录 `id`、控件根 `nodeId`、读屏名和适用的点位、奖励类型及图标含义。用 `iconNodeId` 指向可见图形，单图标用字符串，多图标与 `iconMeaning` 均按采集顺序用数组，无图标时省略。控制器从根节点及其可见后代读取实际 `TEXT.characters`，不采信手填可见清单，不借用相邻按钮或隐藏文字。其他原生组件按实际文字节点和无障碍属性逐项核对，不虚构生图记录。
 
 ## V3 运行与跨页面联测
 
-`module-runtime` 的显示组用 `observations[].controls` 记录本状态的实际控件，字段沿用 `stateControls`。每项另填 `visible: true`，可操作项提供实际点击范围 `hitBounds: {x,y,width,height}`，与视口同坐标系。每个控件按状态记录一次，所在显示组须与 V2.2 拆解一致。每个启用点位按[运行观察](placement-observations.md)填写 `placementRuns`，保留独立命令输出并检查回调顺序。
+`module-runtime` 的显示组用 `observations[].controls` 记录本状态的实际控件，字段沿用 `stateControls`。每项回读 `stateFeedback`，另填 `visible: true`，可操作项提供实际点击范围 `hitBounds: {x,y,width,height}`，与视口同坐标系。每个控件按状态记录一次，所在显示组须与 V2.2 拆解一致。每个启用点位按[运行观察](placement-observations.md)填写 `placementRuns`，保留独立命令输出并检查回调顺序。
 
 从按钮根节点读取全部可见文字后代写入 `visibleText`，包括角标和副标题，不得只读主标签。激励控件的 `iconArtTarget` 指向同组同状态实际图形节点使用的 `art[].target`，种类为 `asset`。直接原生实现也须回读图标，不得只报 `iconMeaning`。有 V2.2 拆解时还须匹配对应控件的图标组件。下例中的素材路径与摘要换成实际导入记录。
 
@@ -127,11 +140,12 @@ V2.2 为每个激励入口拆出独立图标组件，`role: "asset"`，`iconMean
   "groupId":"result-ui", "stateId":"result",
   "art":[{"target":"reward-icon","kind":"asset","assetRef":{"path":"assets/ui/reward-icon.png","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}],
   "controls":[{"id":"extra", "placementId":"result.extra", "benefitType":"金币", "iconMeaning":"激励广告",
-    "iconArtTarget":"reward-icon",
+    "iconArtTarget":"reward-icon","stateFeedback":"press",
     "layout":{"bounds":{"x":32,"y":240,"width":96,"height":44},"fontSize":20,
       "icon":{"x":54,"y":250,"width":24,"height":24},"text":{"x":82,"y":250,"width":24,"height":24}},
     "visibleText":["x2"], "accessibleName":"观看激励广告，领取双倍金币", "visible":true,
-    "hitBounds":{"x":32,"y":240,"width":96,"height":44}}],
+    "hitBounds":{"x":32,"y":240,"width":96,"height":44}},
+    {"id":"base","visibleText":["100"],"accessibleName":"本局获得100金币","visible":true,"stateFeedback":"none"}],
   "placementRuns":[
     {"placementId":"result.extra","source":"simulated","event":"completed","confirmed":true,"settlementId":"round-7","grantedTo":"round-7","grants":1,"base":100,"total":200,"sequence":["confirmed","grant"]},
     {"placementId":"result.extra","source":"injected","event":"cancelled","confirmed":false,"baseKept":true,"grants":0},

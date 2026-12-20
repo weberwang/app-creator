@@ -151,7 +151,7 @@
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
-  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious }) {
+  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious, onDraftReset }) {
     const panel = document.createElement('section');
     panel.hidden = true;
     panel.className = 'workshop-review-panel';
@@ -244,23 +244,29 @@
       for (const draft of [...drafts.values(), ...archived, active]) if (draft) void setEditing(draft, false);
     });
 
-    /** 草稿重置只重建已打开的同一版沙箱，不触发开卡、重新送审或任何写入。 */
+    /** 本地操作成功后才通知宿主，绝不转发沙箱中的编辑消息、填写或附件。 */
     function resetDraft() {
       const current = active;
-      if (current && (current.stale || current.inspecting) && !current.busy) {
-        void setEditing(current, false);
-        current.editing = false;
-        initialized = false;
-        return close();
-      }
-      if (!current || !initialized || !current.editing || current.busy || current.submitted || current.delivered
-        || current.reconnecting || current.wrote || !current.frame.srcdoc) {
+      if (!current || panel.inert || current.busy || !initialized || !current.editing) {
         throw new Error('当前卡片已更新，请返回阶段详情核对。');
       }
       const { frame, snapshot, entryId, reopen, context } = current;
-      void setEditing(current, false);
-      mountFrame({ html: frame.srcdoc, snapshot }, entryId, reopen, context);
-      frame.remove();
+      const discard = current.stale || current.inspecting;
+      if (discard) {
+        void setEditing(current, false);
+        current.editing = false;
+        initialized = false;
+        if (!close()) return;
+      } else {
+        if (current.submitted || current.delivered || current.reconnecting || current.wrote || !frame.srcdoc) {
+          throw new Error('当前卡片已更新，请返回阶段详情核对。');
+        }
+        void setEditing(current, false);
+        mountFrame({ html: frame.srcdoc, snapshot }, entryId, reopen, context);
+        frame.remove();
+      }
+      const workItemPath = snapshot.workItemPath && snapshot.workItemPath !== '@project' ? snapshot.workItemPath : context.workItemPath;
+      return onDraftReset?.({ workItemPath, reviewId: context.reviewId, action: discard ? 'discard' : 'reset' });
     }
 
     /** 每次新稿或确认清空后都创建独立窗口，旧窗口消息无法作用于新稿。 */
@@ -454,6 +460,13 @@
         return;
       }
       if (id === undefined || !method) return;
+      // 父卡专用交接不能由子卡发起，也不能把被拒绝的请求误记为已写入而锁死草稿。
+      if (method === 'tools/call' && ['prepare_workshop_draft_reset', 'begin_workshop_continuation_delivery',
+        'finish_workshop_continuation_delivery', 'reconcile_workshop_continuation_delivery'].includes(params?.name)) {
+        current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
+          error: { code: -32603, message: '卡内续作由工坊统一发送' } }, '*');
+        return;
+      }
       const submitting = method === 'tools/call' && typeof params?.name === 'string' && (params.name.startsWith('submit_')
         || params.name === 'read_project_review_submission' || params.name === 'read_stage5_submission'
         || params.name === 'prepare_workshop_continuation');
@@ -487,10 +500,6 @@
           result = { protocolVersion: '2026-01-26', hostCapabilities: { workshopDelivery: true },
             hostInfo: { name: 'Codex', version: '1.0' } };
         } else if (method === 'tools/call') {
-          if (['begin_workshop_continuation_delivery', 'finish_workshop_continuation_delivery',
-            'reconcile_workshop_continuation_delivery'].includes(params?.name)) {
-            throw new Error('卡内续作由工坊统一发送');
-          }
           result = await requestFor(current, method, params);
           if (result?.isError && protectedDraft(current) && (result.structuredContent?.stale
             || /(?:审阅|工作项|稿件|当前版本|送审)[^。]{0,24}已(?:决定|换版|变化|被替换|过期|重置|失效)/u.test(result.content?.[0]?.text))) markStale(current);
@@ -611,7 +620,8 @@
       /** 挂载服务端校验过的完整卡片资源和同一轮审阅快照。 */
       open({ html, snapshot, previousReview }, entryId, reopen) {
         if (active?.busy) throw new Error('正在提交审阅，请等待发送完成。');
-        const context = { ...nextContext, previousReview };
+        // 先保存父卡打开的原始入口标识，模块缓存键还会拼入轮次，不可作为通知的审阅标识。
+        const context = { ...nextContext, previousReview, reviewId: entryId };
         nextContext = undefined;
         back.textContent = context?.back || '返回阶段详情';
         if (typeof html !== 'string' || !html.trim() || typeof snapshot?.editorSession !== 'string'

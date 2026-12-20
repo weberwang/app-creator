@@ -24,7 +24,7 @@ test('V1 到 V3 复用点位，拦截实际提示词换倍率、重复发放和�
   const text = readFileSync(url, 'utf8');
   const [fragment, { generationInputs }, observation] = [...text.matchAll(/~~~json\r?\n([\s\S]*?)\r?\n~~~/gu)].map(match => JSON.parse(match[1]));
   const plan = { ...fragment, monetization: { mode: 'ads', basis: '当前结算页可自愿观看广告取得额外收益' },
-    entries: [{ kind: 'element', id: 'extra' }, { kind: 'state', id: 'result' },
+    entries: [{ kind: 'element', id: 'base' }, { kind: 'element', id: 'extra' }, { kind: 'state', id: 'result' },
       { kind: 'function', id: 'settle', requirementId: 'reward', trigger: '主动点击', resolution: '有效确认后按本局结算',
         acceptance: '核对本局入账和取消', command: 'node --test' }],
     rules: { flows: [{ functionIds: ['settle'], stateIds: ['result'] }] } };
@@ -35,7 +35,7 @@ test('V1 到 V3 复用点位，拦截实际提示词换倍率、重复发放和�
   const { prompt, issues } = prepareGenerationPrompt(generationInputs);
   assert.deepEqual(issues, []);
   /** 模拟只替换已发送的清单，保持原始简报和制作输入不动。 */
-  const submit = actual => assertDesignControls('', work, { controlSpecs }, { stateId: 'result', generationInputs, prompt: actual });
+  const submit = actual => assertDesignControls('', work, { controlSpecs }, { stateId: 'result', generationInputs, observedVisibleText: ['100', 'x2'], prompt: actual });
   submit(prompt);
   assert.throws(() => submit(prompt.replace('"x2"', '"x3"')), /result\.extra.*控件 extra.*实际.*x3.*期望.*x2/);
   // 冻结设计与运行记录分别构造，避免用实测值反推期望。

@@ -159,8 +159,9 @@ export function summarizeUIPlan(plan) {
 export function uiGuidance(work, stage) {
   if (!work.visual || work.visual.designIntent === 'proposal' || work.workflowMode === 'light') return;
   return {
-    V1: '界面和读屏从首稿起使用正式方案文案，研发说明只写入验证记录。图文组合登记 controls 和 iconMeaning，同尺寸按钮共用 compactGroup。按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
-    V2: '按 skills/app-ui-layout/references/target-layout.md#compact-geometry 标记 compactFrame，直接原生实现登记 compactControls，图文整体居中。数据集合用原生容器和带稳定键的模板，按组绑定数据依赖与 inputTargets，处理重排、滚动和手势冲突，实例不单独拆图。',
-    V3: '在获准环境验证目标平台的主要操作、取消和焦点恢复，检查适用的空态、增删、重排和滚动。把实测 itemCounts、inputTargets 合入已有观察。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 回读 controls[].layout 与各语言 localizedLayouts，核对间距、居中和越界，真机运行另需明确授权。',
+    V1: '按 skills/app-domain-toolkit/references/ui-copy-principles.md#minimum-information 逐状态为全部可见控件登记 controls，分开 semantic、presentation 和 accessibleName。同一信息只表达一次，使用正式方案文案，同尺寸按钮共用 compactGroup。按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
+    V2: '从 presentation 确定图形与唯一可见文字清单，交稿核对 observedVisibleText。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 标记 compactFrame，直接原生实现登记 compactControls，图文整体居中。数据集合用原生容器和带稳定键的模板，按组绑定数据依赖与 inputTargets，处理重排、滚动和手势冲突，实例不单独拆图。',
+    V3: '逐态回读真实控件的图标、可见文字、stateFeedback 和读屏名称。在获准环境验证目标平台的主要操作、取消和焦点恢复，检查适用的空态、增删、重排和滚动。把实测 itemCounts、inputTargets 合入已有观察。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 回读 controls[].layout 与各语言 localizedLayouts，核对间距、居中和越界，真机运行另需明确授权。',
+    V4: '请用户结合实际界面确认信息是否清晰、简洁，操作对象、费用、条件和后果是否明确。',
   }[stage];
 }

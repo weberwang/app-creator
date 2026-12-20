@@ -130,7 +130,12 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       const blocks = handoffContent(content);
       const text = blocks[0].text;
       const feedbackOnly = _workshopFeedbackOnly === true && session.snapshot.feedbackOnly === true;
-      let continuation = feedbackOnly ? undefined : [...(session.scope.continuations?.values() ?? [])].find((entry) => entry.message === text);
+      // 连续清空同一张卡的两次通知可能同文。只从本会话取回对应凭据，不采信客户端提交的正文或路径。
+      const boundId = payload.params?.workshopContinuation?.requestId;
+      const registered = session.scope.continuations;
+      let continuation = feedbackOnly ? undefined : boundId ? registered?.get(boundId)
+        : [...(registered?.values() ?? [])].find((entry) => entry.message === text);
+      if (boundId && (!continuation || continuation.message !== text)) throw new Error('交接消息与当前操作不匹配');
       if (role !== 'user' || (_workshopFeedbackOnly && !feedbackOnly)
         || (!continuation && !(await allowHandoff(text, session)))) {
         throw new Error('当前审阅尚不能请求继续');

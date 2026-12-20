@@ -7,33 +7,81 @@ import { bindMonetizationSource, getWorkLanguages } from '../../skills/app-workf
 import { uiGuidance } from '../../skills/app-workflow-control/scripts/runtime/module-ui.mjs';
 
 /** 以同组的换款和继续按钮复现图文偏心。设计框、行框和实际可见区域分别构造。 */
-function fixture() {
+function fixture(multi = false) {
   const controls = [
-    { id: 'swap', stateId: 'preview', compactGroup: 'options', condition: 'ordinary', iconMeaning: '下一款',
-      visibleText: ['换款'], accessibleName: '预览下一款' },
-    { id: 'keep', stateId: 'preview', compactGroup: 'options', condition: 'free', visibleText: ['继续捏原款'], accessibleName: '继续捏原款' },
+    { id: 'swap', stateId: 'preview', compactGroup: 'options', condition: 'ordinary', semantic: { action: 'preview', object: 'skin' },
+      presentation: { icons: multi ? ['下一款', '外观'] : ['下一款'], visibleText: ['换款'], stateFeedback: 'press' }, accessibleName: '预览下一款' },
+    { id: 'keep', stateId: 'preview', compactGroup: 'options', condition: 'free', semantic: { action: 'continue', object: 'skin' },
+      presentation: { icons: [], visibleText: ['继续捏原款'], stateFeedback: 'press' }, accessibleName: '继续捏原款' },
   ];
   const specs = plannedControls({ controls });
   const shared = { groupId: 'popup', stateIds: ['preview'], elementIds: ['swap'] };
   const frame = { ...shared, role: 'container', compactFrame: true, bounds: { x: 0, y: 0, width: 480, height: 152 } };
   const icon = { ...shared, role: 'asset', iconMeaning: '下一款', bounds: { x: 140, y: 40, width: 72, height: 72 },
-    visibleBounds: { x: 144, y: 44, width: 64, height: 64 } };
+    visibleBounds: { x: 144, y: 44, width: multi ? 28 : 64, height: 64 } };
+  const skin = { ...shared, role: 'asset', iconMeaning: '外观', bounds: { x: 176, y: 48, width: 36, height: 56 },
+    visibleBounds: { x: 180, y: 52, width: 28, height: 48 } };
   const text = { ...shared, role: 'text', text: { value: '换款', fontSize: 56 }, bounds: { x: 224, y: 42, width: 112, height: 68 } };
   const other = { ...frame, elementIds: ['keep'], bounds: { ...frame.bounds, y: 188 } };
   const caption = { ...text, elementIds: ['keep'], text: { ...text.text, value: '继续捏原款' }, bounds: { x: 100, y: 230, width: 280, height: 68 } };
-  const components = [frame, icon, text, other, caption];
+  const components = [frame, icon, ...(multi ? [skin] : []), text, other, caption];
   const groups = [{ id: 'popup', kind: 'ui', stateIds: ['preview'] }];
   /** 通过正式 V2.2 入口派生，避免测试自身重复实现几何判定。 */
   const derive = () => assertControlComponents({ controlSpecs: specs }, components);
   const observations = [{ groupId: 'popup', stateId: 'preview', controls: [
-    { ...controls[0], visible: true, hitBounds: frame.bounds, layout: { bounds: { ...frame.bounds }, fontSize: 56,
-      icon: { ...icon.visibleBounds }, text: { ...text.bounds } } },
-    { ...controls[1], visible: true, hitBounds: other.bounds, layout: { bounds: { ...other.bounds }, fontSize: 56, text: { ...caption.bounds } } },
+    { id: 'swap', iconMeaning: multi ? ['下一款', '外观'] : '下一款', visibleText: ['换款'], accessibleName: '预览下一款', stateFeedback: 'press',
+      visible: true, hitBounds: frame.bounds, layout: { bounds: { ...frame.bounds }, fontSize: 56,
+        icon: { x: 144, y: 44, width: 64, height: 64 }, text: { ...text.bounds } } },
+    { id: 'keep', visibleText: ['继续捏原款'], accessibleName: '继续捏原款', stateFeedback: 'press',
+      visible: true, hitBounds: other.bounds, layout: { bounds: { ...other.bounds }, fontSize: 56, text: { ...caption.bounds } } },
   ] }];
   /** 不同语言共用同一控件的实测记录，不重复触发业务操作。 */
   const verify = languages => assertControlObservations({ controls }, observations, { groups }, languages);
-  return { specs, groups, observations, frame, icon, text, other, derive, verify };
+  return { specs, groups, observations, frame, icon, skin, text, other, derive, verify };
 }
+
+/** 两个节点的透明画布可以重叠，实际图形须独立；联合边界与同尺寸的单图标沿用相同还原标准。 */
+test('多图标按控件、状态和清单顺序拆解，V3 同时核对语义与联合边界', () => {
+  const { groups, observations, derive, verify } = fixture(true);
+  bindCompactGroups(groups, derive());
+  const swap = observations[0].controls[0];
+  assert.deepEqual(groups[0].compactControls[0].icon, swap.layout.icon);
+  verify();
+  swap.iconMeaning.reverse();
+  assert.throws(verify, /swap.*iconMeaning/);
+  swap.iconMeaning.reverse();
+  swap.layout.icon.width = 28;
+  assert.throws(verify, /图标尺寸偏离/);
+  for (const [change, expected] of [
+    [f => { [f.icon.iconMeaning, f.skin.iconMeaning] = [f.skin.iconMeaning, f.icon.iconMeaning]; }, /iconMeaning/],
+    [f => { delete f.skin.iconMeaning; }, /iconMeaning/],
+    [f => { f.skin.stateIds = ['hidden']; }, /唯一归属/],
+    [f => { f.skin.elementIds = ['swap', 'keep']; }, /唯一归属/],
+    [f => { f.frame.elementIds = ['swap', 'keep']; }, /共用底板/],
+    [f => { f.skin.groupId = 'other'; }, /同组/],
+    [f => { f.icon.visibleBounds.width = 40; }, /图标重叠/],
+    [f => { f.skin.bounds.x += 290; f.skin.visibleBounds.x += 290; }, /越界/],
+  ]) {
+    const f = fixture(true);
+    change(f);
+    assert.throws(f.derive, expected);
+  }
+});
+
+/** 无图文的状态展示有实际组件和运行时反馈，无需捏造紧凑按钮几何。 */
+test('纯加载状态无需 compactFrame 或 layout，仍须回读状态反馈', () => {
+  const spec = { id: 'loading', stateId: 'preview', compactGroup: 'options', condition: 'ordinary', interactive: false,
+    semantic: { action: 'load', object: 'skin' }, presentation: { icons: [], visibleText: [], stateFeedback: 'loading' }, accessibleName: '正在加载外观' };
+  const part = { role: 'asset', groupId: 'popup', stateIds: ['preview'], elementIds: ['loading'] };
+  assert.deepEqual(assertControlComponents({ controlSpecs: [spec] }, [part]), []);
+  assert.throws(() => assertControlComponents({ controlSpecs: [spec] }, [{ ...part, iconMeaning: '外观' }]), /iconMeaning/);
+  const groups = [{ id: 'popup', kind: 'ui', stateIds: ['preview'] }];
+  const control = { id: 'loading', visible: true, visibleText: [], stateFeedback: 'loading', accessibleName: '正在加载外观' };
+  const observations = [{ groupId: 'popup', stateId: 'preview', controls: [control] }];
+  assertControlObservations({ controls: [spec] }, observations, { groups });
+  delete control.stateFeedback;
+  assert.throws(() => assertControlObservations({ controls: [spec] }, observations, { groups }), /stateFeedback/);
+});
 
 /** 核对派生、冻结和复用，不允许通过替换生产分组篡改确认稿。 */
 test('V2.2 紧凑图文自动生成，直接原生分组也执行相同比例和同组尺寸检查', () => {
@@ -96,12 +144,14 @@ test('V3 间距与组合中心分别允许两单位误差，不能用运行时 r
 
 /** 图标独占时不要求虚构字号或文字行，保留的空槽会被拒绝。 */
 test('纯图标控件可沿用自身外框，切换后须移除隐藏文字的占位', () => {
-  const spec = { id: 'gear', stateId: 'toolbar', condition: 'ordinary', iconMeaning: '设置', visibleText: [], accessibleName: '设置' };
+  const spec = { id: 'gear', stateId: 'toolbar', condition: 'ordinary', semantic: { action: 'open', object: 'settings' },
+    presentation: { icons: ['设置'], visibleText: [], stateFeedback: 'press' }, accessibleName: '设置' };
   const bounds = { x: 4, y: 4, width: 32, height: 32 };
   const gear = { role: 'asset', iconMeaning: '设置', compactFrame: true, groupId: 'menu', elementIds: ['gear'], stateIds: ['toolbar'], bounds };
   const groups = [{ id: 'menu', kind: 'hud', stateIds: ['toolbar'] }];
   bindCompactGroups(groups, assertControlComponents({ controlSpecs: [spec] }, [gear]));
-  const control = { ...spec, hitBounds: { x: 0, y: 0, width: 40, height: 40 }, layout: { bounds, icon: bounds }, visible: true };
+  const control = { id: 'gear', visibleText: [], iconMeaning: '设置', accessibleName: '设置', stateFeedback: 'press',
+    hitBounds: { x: 0, y: 0, width: 40, height: 40 }, layout: { bounds, icon: bounds }, visible: true };
   const observations = [{ groupId: 'menu', stateId: 'toolbar', controls: [control] }];
   assertControlObservations({ controls: [spec] }, observations, { groups });
   control.layout.text = bounds;

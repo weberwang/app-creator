@@ -32,6 +32,7 @@ test('V2 正式生图专业校验拒绝风格代替原图、附件错绑和生�
     assetId: 'action', candidateId: 'blue', referenceTarget: 'v2.png',
     region: { id: 'action-icon', bounds: { x: 100, y: 100, width: 40, height: 32 }, requiresDetail: true },
     runtimePath: 'icon.png', runtimeSize: { width: 40, height: 32 },
+    observedVisibleText: [],
     generationInputs: {
       artifact: { kind: '蓝色按钮图标', purpose: '主操作' }, mode: 'reproduce', requiredVisibleText: [],
       sections: [{ id: 'shape', origin: 'fact', text: '保留倾斜角度' }],
@@ -54,6 +55,7 @@ test('V2 正式生图专业校验拒绝风格代替原图、附件错绑和生�
   }
 
   assert.doesNotThrow(() => validate(generation));
+  assert.throws(() => validate({ ...generation, observedVisibleText: ['确认'] }), /observedVisibleText/);
   assert.throws(() => validate({ ...generation, candidateId: 'prior' }), /未绑定当前资产和冻结候选/);
   assert.throws(() => validate({ ...generation, referenceTarget: 'local.png' }), /当前 V2/);
   assert.throws(() => validate({ ...generation, generationInputs: { ...generation.generationInputs, mode: 'explore' } }), /还原或局部编辑/);

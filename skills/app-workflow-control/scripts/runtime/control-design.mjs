@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { compareControlCopy, controlCopy, meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
-import { needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { checkControlGroup, compareControlCopy, controlCopy, isAdIcon, meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
+import { checkObservedText, needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { GLOBAL_VISUAL_CONSISTENCY_PROMPT } from '../../../app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
 import { assertFigmaControls, readFigmaSnapshot, sameFigmaRef } from './figma-app-contract.mjs';
 import { WorkflowError } from './io.mjs';
@@ -13,15 +13,16 @@ export function stateControlSpecs(brief, stateId) {
 }
 
 /** 交稿使用简报的原始数值复算，连同清单一起篡改制作输入也不能改变奖励。 */
-function checkGenerated(row, specs, issues) {
+function checkGenerated(row, specs, issues, hasControls) {
   const { generationInputs: inputs, stateId, prompt } = row;
   const label = '状态 ' + stateId + ' 的 generationInputs';
-  if (!inputs && !specs.length && !needsAdCopyCheck(prompt)) return;
+  if (!inputs && !hasControls && row.observedVisibleText === undefined && !needsAdCopyCheck(prompt)) return;
   if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) {
     issues.push(label + ' 缺失，请提供实际提示词和控件 ' + specs.map(spec => spec.id).join('、') + ' 的文字归属');
     return;
   }
-  const bound = specs.length || inputs.controlSpecs !== undefined;
+  // 有控件的模块切换到纯画面时也须冻结空清单，避免把主稿文字带入空态。
+  const bound = hasControls || inputs.controlSpecs !== undefined;
   if (bound && (inputs.stateId !== stateId || !isDeepStrictEqual(inputs.controlSpecs, specs))) {
     issues.push(label + '.stateId 或 controlSpecs 与简报不符，期望本状态的 ' + specs.map(spec => spec.id).join('、'));
   }
@@ -29,7 +30,9 @@ function checkGenerated(row, specs, issues) {
   const body = typeof prompt === 'string' && prompt.trimEnd().endsWith(GLOBAL_VISUAL_CONSISTENCY_PROMPT)
     ? prompt.trimEnd().slice(0, -GLOBAL_VISUAL_CONSISTENCY_PROMPT.length) : prompt;
   const actual = bound ? { ...inputs, stateId, controlSpecs: specs } : inputs;
-  for (const issue of validateGenerationPromptProjection(actual, body)) issues.push(label + ' ' + issue);
+  const problems = validateGenerationPromptProjection(actual, body);
+  checkObservedText(inputs, row.observedVisibleText, problems);
+  for (const issue of problems) issues.push(label + ' ' + issue);
 }
 
 /** 非生图路线按冻结的实际节点和预览核对，不能拿提示词或手抄标签充当设计证据。 */
@@ -74,10 +77,11 @@ export function assertDesignControls(repo, work, brief, record) {
     pending.get(spec.stateId).push(spec);
   }
   const issues = [];
+  checkControlGroup(brief.controlSpecs ?? [], issues);
   for (const row of [record, ...(record.variants ?? [])]) {
     const specs = pending.get(row.stateId) ?? [];
     if (brief.method === 'figma-direct') checkFigma(repo, work, row, specs);
-    else checkGenerated(row, specs, issues);
+    else checkGenerated(row, specs, issues, Boolean(brief.controlSpecs?.length));
     pending.delete(row.stateId);
   }
   checkOtherStates(record, pending, issues);
@@ -104,6 +108,14 @@ export function assertReusableControls(brief, prior) {
 
 /** 拆解时按要素和状态找到正式文字组件，避免主稿正确、复用或拆解时却换成另一份文字。 */
 export function assertControlComponents(brief, components) {
+  // 反向查找未归属的文字，防止在清单外另建副标题或挂到互斥状态。
+  if (brief.controlSpecs?.length) for (const item of components) {
+    if (item.role !== 'text' && !item.iconMeaning) continue;
+    for (const state of item.stateIds) {
+      const owners = brief.controlSpecs.filter(spec => spec.stateId === state && item.elementIds.includes(spec.id));
+      if (owners.length !== 1) throw new WorkflowError('V2.2 ' + item.id + '/' + state + ' 的文字或图标须唯一归属当态控件');
+    }
+  }
   for (const spec of brief.controlSpecs ?? []) {
     const rows = components.filter(item => item.elementIds.includes(spec.id) && item.stateIds.includes(spec.stateId));
     const issues = [];
@@ -122,7 +134,7 @@ export function assertRewardIcons(brief, components, observations) {
   for (const spec of brief.controlSpecs ?? []) {
     if (spec.condition !== 'ad' || !spec.benefit) continue;
     const label = '激励控件 ' + spec.id + '（' + spec.stateId + '）';
-    const icons = components.filter(item => item.role === 'asset' && item.iconMeaning === spec.iconMeaning
+    const icons = components.filter(item => item.role === 'asset' && isAdIcon(item.iconMeaning) && spec.presentation.icons.includes(item.iconMeaning)
       && meaningful(item.artTarget) && item.elementIds.includes(spec.id) && item.stateIds.includes(spec.stateId));
     if (!icons.length) throw new WorkflowError('V2.2 ' + label + ' 须拆出独立广告图标素材，iconMeaning 与控件一致，不能用文字角标代替');
     if (!observations) continue;

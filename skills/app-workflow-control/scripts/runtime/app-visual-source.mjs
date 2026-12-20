@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { checkObservedText, needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 
 const decodedImages = new Set();
 let validateSource;
@@ -49,6 +49,7 @@ export function readAppVisualSource(repo, ref, work, { file, validateBrief }, vi
     if (source.generationInputs == null && needsAdCopyCheck(source.prompt)) throw new WorkflowError('广告图标与观看文案同时出现，须提供 generationInputs 核对文字归属');
     if (source.generationInputs != null) {
       const issues = validateGenerationPromptProjection(source.generationInputs, source.prompt);
+      checkObservedText(source.generationInputs, source.observedVisibleText, issues);
       if (issues.length) throw new WorkflowError(`App 生图输入与实际提示词不一致：${issues.join('；')}`);
     }
   } else if (typeof source.sourceMessageRef !== 'string' || !source.sourceMessageRef.trim()) throw new WorkflowError('用户提供的效果图缺少来源消息');

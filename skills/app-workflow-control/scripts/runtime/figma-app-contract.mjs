@@ -152,6 +152,25 @@ export function readFigmaSnapshot(repo, ref, { projectId, stack, objectId, candi
   return snapshot;
 }
 
+/** 图标按实际采集顺序与语义一一对应。纯图形控件可直接使用根节点，含文字或多个图标时不能拿容器充数。 */
+function matchesIconNodes(count, iconNodeId, children, nodes) {
+  if (!count) return iconNodeId === undefined;
+  if (count === 1 ? typeof iconNodeId !== 'string' : !Array.isArray(iconNodeId)) return false;
+  const ids = count === 1 ? [iconNodeId] : iconNodeId;
+  const selected = new Set(ids);
+  if (ids.length !== count || selected.size !== count) return false;
+  const actual = children.filter(node => selected.has(node.id) && node.type !== 'TEXT');
+  if (!isDeepStrictEqual(actual.map(node => node.id), ids)) return false;
+  // 图形组允许多个矢量子层，但一个子树不能同时作为两个图标或包住可见标签。
+  for (const node of children) {
+    if (node.type !== 'TEXT' && !selected.has(node.id)) continue;
+    for (let parent = nodes.get(node.parentId); parent; parent = nodes.get(parent.parentId)) {
+      if (selected.has(parent.id)) return false;
+    }
+  }
+  return true;
+}
+
 /** 文字取自实际采集的可见子树，隐藏祖先下的图层和其他按钮的同名标签不参与。 */
 export function assertFigmaControls(snapshot, specs) {
   const current = specs.filter(spec => spec.stateId === snapshot.stateId);
@@ -175,6 +194,8 @@ export function assertFigmaControls(snapshot, specs) {
         root = parent.id;
       }
     }
+    // 已绑定当态清单时也要反查根节点之外的可见文字，防止额外标签绕开控件核对。
+    if (current.length && visible && !root && node.type === 'TEXT') insist(false, label + '存在未登记的文字节点 ' + node.id);
     if (!visible || !root) continue;
     if (!parts.has(root)) parts.set(root, []);
     parts.get(root).push(node);
@@ -188,11 +209,10 @@ export function assertFigmaControls(snapshot, specs) {
       compareControlCopy(spec, undefined, 'Figma 可见节点', issues);
       continue;
     }
-    // 带文字的按钮容器不是广告图形。图标仍可由矢量、图片、独立组件或图形组承载。
     const visibleText = children.filter(node => node.type === 'TEXT').map(node => node.characters);
-    const icon = children.find(node => node.id === row.iconNodeId);
-    if (spec.iconMeaning && (!icon || icon.type === 'TEXT' || (icon.id === row.nodeId && visibleText.length))) {
-      issues.push(label + ' ' + spec.id + ' 缺少表示「' + spec.iconMeaning + '」的可见图形 iconNodeId');
+    const icons = spec.presentation?.icons;
+    if (Array.isArray(icons) && !matchesIconNodes(icons.length, row.iconNodeId, children, nodes)) {
+      issues.push(label + ' ' + spec.id + ' 的 iconNodeId 须按顺序对应独立可见图形 ' + JSON.stringify(icons) + '，无图标时省略');
     }
     const accessibleName = nodes.get(row.nodeId).accessibleName ?? row.accessibleName;
     compareControlCopy(spec, { ...row, visibleText, accessibleName }, 'Figma 节点 ' + row.nodeId, issues);

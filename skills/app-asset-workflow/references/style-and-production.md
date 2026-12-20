@@ -96,17 +96,17 @@ style recipe 至少约定：
 
 <a id="icon-copy-check"></a>
 
-简报有 `controlSpecs` 时，按[控件交接示例](../../app-workflow-control/references/monetization-placements.md)带入当前状态的规格，逐个核对 `sections` 的点位、权益类型、可见文字归属、实际绘字指令和读屏名。已显示基数的双倍收益只给该按钮分配 `x2`。完整观看条件写在读屏名，画面保留广告标识。交稿时每个独立差异状态单独核对，不能借用另一处的正确标签。
+所有界面先执行[最小充分信息与冗余检查](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)。简报有 `controlSpecs` 时，按[控件交接示例](../../app-workflow-control/references/monetization-placements.md)带入当前状态的规格，逐个核对 `sections` 的点位、权益类型、可见文字归属、实际绘字指令和读屏名。已显示基数的双倍收益只给该按钮分配 `x2`。完整观看条件写在读屏名，画面保留广告标识。交稿时每个独立差异状态单独核对，不能借用另一处的正确标签。
 
-**图标控件出稿检查。** 带图标控件的界面稿必须使用上文的 `generationInputs`，其他稿件按需使用。发送前运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，有问题先改清单和描述再出稿。用 `invoke-codex-imagegen.ps1` 发送此类稿件时传 `-GenerationTaskPath <同一任务 JSON>`。游戏与应用生成记录保留这份输入。原生界面直接核对正式组件的可见标签和读屏属性。
+**界面控件出稿检查。** 游戏、应用、设备界面稿必须使用上文的 `generationInputs`，其他稿件按需使用。发送前运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，有问题先改清单和描述再出稿。用 `invoke-codex-imagegen.ps1` 发送此类稿件时传 `-GenerationTaskPath <同一任务 JSON>`。游戏与应用生成记录保留这份输入。原生界面直接核对正式组件的可见标签和读屏属性。
 
-每个图标控件单独占一条 `sections`。用 `iconMeaning` 写图标本身传达的含义，用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如清单为 `["+20","x3","下一关"]` 时，奖励按钮一项写成
+每个控件（含纯文字与只读信息）单独占一条 `sections`。从 `presentation` 取图形、状态和允许的文字。用 `iconMeaning` 写图标含义（单图标用字符串，多图标按顺序用数组，无图标省略），用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如清单为 `["+20","x3","下一关"]` 时，奖励按钮一项写成
 
 ```json
 {"id":"bonus","origin":"decision","text":"奖励按钮内激励广告图标紧邻倍率。","iconMeaning":"观看广告","visibleTextIndexes":[1]}
 ```
 
-同屏独立正文如需说明观看流程，在对应正文项用 `visibleTextIndexes` 单独标明归属。不同控件不能共用同一次出现。核对器识别同名复述和常见观看措辞，其他近义表达仍按控件逐项审查。按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)保留的说明在该项 `iconCopyExceptions` 数组中逐条填写 `index`、准确原文 `text`、原因 `reason`（`user`、`platform` 或 `clarity`）和具体依据 `basis`。辨认困难还要填已尝试的 `adjustment`。这些依据不进入画面提示词，随原审阅核实。
+已绑定 V1 时，所有标题、正文、数字及标签都从对应控件的 `presentation.visibleText` 展开，按当态清单逐次绑定，禁止给未登记的正文或装饰另加文字。不同控件不能共用同一次出现。核对器识别同名复述和常见观看措辞，其他近义表达仍按控件逐项审查。按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)保留的说明在该项 `iconCopyExceptions` 数组中逐条填写 `index`、准确原文 `text`、原因 `reason`（沿用公共例外类型）和具体依据 `basis`。辨认困难还要填已尝试的 `adjustment`。这些依据不进入画面提示词，随原审阅核实。
 
 按[最少必要文字](../../app-domain-toolkit/references/ui-copy-principles.md#最少必要文字)确定当前画面所需的信息。每张效果图的提示词写明当前场景与可达的业务状态，逐项指定各控件在这一帧显示的图形、数值和文字。同一控件只呈现此时实际生效的状态特征，互斥的状态变体分开出图或在既有设计交接中说明。不同状态稿复用[同一控件的状态表达](../../app-domain-toolkit/references/ui-copy-principles.md#control-state-expression)中约定的布局和图形基准。
 
@@ -123,6 +123,8 @@ style recipe 至少约定：
 ~~~
 
 **实际生图提示词的文案约束。** 将审查得到的最终清单和绘制要求写入生图提示词的约束部分。逐项写明原文、示例数值、位置和次数，保留指定的大小写、空格与符号。相同内容确需在多处显示时逐处指定。只按清单呈现，功能描述和参考图中的其他文字不补回画面，内部规格、设计说明和仅供辅助技术使用的名称留在原有规格。清单为空时明确写「画面无文字，不加标签、占位字或伪文字」。使用结构化准备数据时，在 `requiredVisibleText` 中按出现顺序逐次列出准确原文与示例数值，同一文字出现两次就列两项。在 `sections` 中按顺序说明对应位置、状态与图形，不另写清单。发送前运行准备器，修正报错后使用输出的完整提示词。校验核对清单及部分明确的绘字指令，无法判断任意自然语言或实际画面。
+
+有 `generationInputs` 的游戏生成记录、应用视觉来源、模块稿与素材交稿，在同级 `observedVisibleText` 按画面位置逐项记录本稿实际可见原文（含额外文字，无字传 `[]`），不得从提示词复制。未取得读数时保持待核实，不把检查结果写成人工视觉结论。清单外文字、缺字或错字都须先修正再送审。拆分底板、图标、状态层与文字，动态值和多语言文案由对应节点绘制，禁止在底图重复烘焙。
 
 选稿后的忠实还原和局部编辑，以已确认目标中属于本图或本部件的文案及当前允许的修改范围确定清单。需要在其他图层或运行时绘制的文字按既有归属交接。
 

@@ -14,6 +14,7 @@ async function createInlineView(rawRequest, onPrevious) {
   const elements = [];
   const messages = [];
   const editingCalls = [];
+  const draftResets = [];
   /** 用可查询节点模拟宿主和子卡交互。 */
   function element(tag) {
     const handlers = new Map();
@@ -59,7 +60,8 @@ async function createInlineView(rawRequest, onPrevious) {
     editingCalls.push(plain(params.arguments));
     return { structuredContent: { editing: params.arguments.editing } };
   }
-  const view = window.mountWorkshopInlineReview({ root, rawRequest: request, onPrevious, onClose() { closes += 1; } });
+  const view = window.mountWorkshopInlineReview({ root, rawRequest: request, onPrevious,
+    onDraftReset: (target) => draftResets.push(plain(target)), onClose() { closes += 1; } });
   const [panel, back] = elements;
   /** 重新进入旧草稿时，当前沙箱可能早于其他隐藏草稿创建。 */
   function currentFrame() {
@@ -71,7 +73,7 @@ async function createInlineView(rawRequest, onPrevious) {
   async function send(data, source = currentFrame().contentWindow) {
     await events.get('message')({ source, data: { jsonrpc: '2.0', ...data } });
   }
-  return { root, panel, back, window, editingCalls, find: (name) => elements.find((node) => node.className === name),
+  return { root, panel, back, window, editingCalls, draftResets, find: (name) => elements.find((node) => node.className === name),
     get frame() { return currentFrame(); }, messages, view, send, closes: () => closes };
 }
 
@@ -356,8 +358,8 @@ test('上一步审阅只用宿主核对过的目标，提交中、已提交和�
   assert.deepEqual(calls, ['style']);
 });
 
-test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期确认不触发写入', async () => {
-  const ui = await createInlineView(() => assert.fail('本地重置不应调用任何工具'));
+test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期确认不触发通知', async () => {
+  const ui = await createInlineView(() => assert.fail('子卡不得代为通知'));
   ui.view.prepare({ back: '返回工作项概览', location: '模块制作 · 商店 · V4' });
   ui.view.open(sketch('old'), 'review');
   const original = ui.frame;
@@ -378,6 +380,7 @@ test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期�
   await preview.dispatch('keydown', { key: 'Escape' });
   await confirm.dispatch('click');
   assert.equal(ui.frame, original);
+  assert.deepEqual(ui.draftResets, []);
   await reset.dispatch('click');
   await confirm.dispatch('click');
   assert.equal(original.removed, true);
@@ -403,6 +406,28 @@ test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期�
   assert.equal(ui.frame, draft);
   assert.equal(preview.hidden, true);
   assert.equal(ui.back.textContent, '返回阶段详情');
+  assert.deepEqual(ui.draftResets, [{ workItemPath: 'work.json', reviewId: 'review', action: 'reset' }]);
+});
+
+test('放弃模块草稿沿用原工作项和入口，不带缓存前缀，也不读取子卡伪造的目标', async () => {
+  const calls = [];
+  const ui = await createInlineView((...args) => calls.push(args));
+  const owner = { stageId: 'scene-production', projectId: 'p', path: 'work.json', reviewRound: 'r1', visualStage: 'V4' };
+  ui.view.prepare({ workItemPath: 'other.json' }, owner);
+  ui.view.open(sketch('draft'), 'original-entry');
+  await ui.send({ method: 'ui/notifications/initialized' });
+  const params = { reviewId: 'other', workItemPath: 'other.json', text: '草稿', files: ['附件'] };
+  await ui.send({ id: 1, method: 'tools/call', params: { name: 'prepare_workshop_draft_reset', arguments: params } });
+  assert.match(ui.messages.at(-1).error.message, /工坊统一发送/u);
+  assert.deepEqual(calls, []);
+  await ui.send({ method: 'ui/notifications/workshop-editing', params });
+  ui.view.leave();
+  ui.view.prune([]);
+  ui.find('workshop-review-actions').children[1].dispatch('click');
+  assert.deepEqual(ui.draftResets, []);
+  ui.find('workshop-reset-draft').dispatch('click');
+  await ui.find('workshop-confirm-draft').dispatch('click');
+  assert.deepEqual(ui.draftResets, [{ workItemPath: owner.path, reviewId: 'original-entry', action: 'discard' }]);
 });
 
 test('打开重置确认后原稿失效，旧确认不能代替用户放弃草稿', async () => {
@@ -421,9 +446,11 @@ test('打开重置确认后原稿失效，旧确认不能代替用户放弃草�
   await confirm.dispatch('click');
   assert.equal(ui.frame, draft);
   assert.notEqual(draft.removed, true);
+  assert.deepEqual(ui.draftResets, []);
   reset.dispatch('click');
   await confirm.dispatch('click');
   assert.equal(draft.removed, true);
+  assert.deepEqual(ui.draftResets, [{ workItemPath: 'work.json', reviewId: 'review', action: 'discard' }]);
 });
 
 test('已发出写入的草稿不能依据初始快照清空或绕过回执', async () => {
@@ -445,6 +472,7 @@ test('已发出写入的草稿不能依据初始快照清空或绕过回执', as
   assert.equal(reset.hidden, true);
   assert.equal(ui.view.leave(), true);
   assert.equal(before.removed, true);
+  assert.deepEqual(ui.draftResets, []);
 });
 
 test('同一编辑器换稿或返回已决定结果时释放未填写的预览', async () => {

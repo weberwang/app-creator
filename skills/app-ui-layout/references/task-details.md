@@ -8,7 +8,7 @@
    游戏还应区分世界物件、地面区域、角色附属表现、场景浮层和屏幕 HUD。与位置有关的信息优先贴近操作对象，在已有场景或布局规格明确承载面、朝向、空间归属、触发范围和显示状态。例如站入区域自动付款的扩建，费用区贴地并共享地面透视，与待解锁区域建立联系；不要随意改成悬浮说明牌或屏幕卡片，也不为解释用途增加无关建筑、NPC、按钮或机制。
    按真实玩法覆盖适用的未选择、已选择、进行中、完成、离开和恢复状态，交接元素出现、消失和变化；选择工具后自动作业时不要持续显示暗示反复点击的动作按钮。进度优先通过对象变化、覆盖范围、剩余目标及结果表达，只有明确存在信息缺口时才增加进度条或说明文字。静态目标只表示代表瞬间，动态行为须在实现后验证。
 2. 按[还原依据与变更边界](../references/relative-layout.md#还原依据与变更边界)复用有效设计稿与现有布局规格，区分已确认目标、测量值、估计值及适配规则；按影响补齐，不另建布局源或逐项审批。按[UI 相对布局与定位](../references/relative-layout.md)建立布局树和约束：标明容器层级、参照、对齐、间距、可伸缩/固定尺寸、滚动范围、遮挡关系、键盘/手柄焦点顺序。
-   按[紧凑布局](relative-layout.md#compact-controls)从去重后的内容推导可见底板和整组占地，单独核对点击范围。删去重复图标说明后，连同文字槽和间距一起收回。
+   按[紧凑布局](relative-layout.md#compact-controls)从去重后的内容推导可见底板和整组占地，单独核对点击范围。
    [数据容器](../../app-workflow-control/references/ui-data-input.md)统一控制条目排列，优先采用本栈的列表、网格、流式布局或分页组件。明确可用空间、换行或分列、内容增长上限及溢出策略。固定槽位能容纳时无需滚动，长列表按实际开销选用按需创建或回收。只设计容器、模板和有意义的变体，不把样例行固化成布局节点。
    按[显示结构约定](../../app-domain-toolkit/references/reference-domain-display-ownership.md#公共显示结构约定)把布局树落实到本栈实际节点、Widget 或 DOM，区分显示挂载、功能归属与渲染顺序。V2 先按[节点最小化](../../app-domain-toolkit/references/reference-domain-display-ownership.md#节点最小化)判断同一操作的视觉与交互能否共用节点，再按[随动与父子关系](../../app-domain-toolkit/references/reference-domain-display-ownership.md#随动与父子关系)为确需分开的元素确定父级。V3 按 V2 确定的结构还原并验证移动后的相对位置与命中。
 3. Unity 文本及国际化按 [UniText 与 JSON 配置](../../unity-development-workflow/references/text-and-localization.md)检查安装并实施，异常时由用户选择修复或回退 TMP。Cocos、Phaser、Three.js 按[静态文本的可见表现](../../app-domain-toolkit/references/ui-copy-principles.md#静态文本的可见表现)选择位图字体或独立文字图片，Flutter、Expo 使用各自本栈原生文本规范。按[文本宽度、缩放与换行](../references/relative-layout.md#文本宽度缩放与换行)保持确认的阅读尺寸与断行，声明适配策略。读取当前栈原生模式引用的 `references/text-layout.md`，核实所选路线的排版能力，再落实断点、安全区、多语言、阅读尺寸放大和最小交互尺寸。

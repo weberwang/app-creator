@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -17,6 +17,8 @@ import { createFixture, frozenReview, projectGrillingFixture, put, putJson, read
 import { approveGdd, approveMonetization, chineseOnly, gddText, miningPlan, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
+import { appWorkshopTools, callAppWorkshopTool, PROJECT_WORKSHOP_UI } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 
 /** 只在临时项目中使用实际送审、决定和阶段推进接口，令牌不会写入用户目录。 */
 async function fixture(t, stack = 'flutter', type = 'PROJECT') {
@@ -67,6 +69,90 @@ async function fixture(t, stack = 'flutter', type = 'PROJECT') {
   const advance = (decision, extra) => advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef, ...extra });
   return { repo, workPath, scope, rows, approve, reset, gameStage, advance };
 }
+
+test('无工作项的独立项目卡按项目轮次通知，不会创建可领取任务', async (t) => {
+  const { repo } = await fixture(t);
+  const projectPath = join(repo, 'standalone');
+  await mkdir(projectPath);
+  const workItemPath = '@project';
+  const reviewId = 'round:' + 'a'.repeat(64);
+  await withChatMcp(projectPath, async (call) => {
+    const result = await call('prepare_workshop_draft_reset', {
+      projectPath, workItemPath, reviewId, action: 'reset', operationId: randomUUID(),
+    });
+    const { requestId, message } = result.workshopContinuation;
+    assert.match(message, /项目审阅卡/u);
+    assert.doesNotMatch(message, /claim_workshop_continuation/u);
+    const target = { projectPath, workItemPath, requestId };
+    const { deliveryId } = await call('begin_workshop_continuation_delivery', target);
+    const sent = await call('finish_workshop_continuation_delivery', { ...target, deliveryId, result: 'sent' });
+    assert.equal(sent.status, 'completed');
+  });
+});
+
+test('项目卡清空或放弃草稿只登记通知，重试不再投递，失效入口不泄露身份', async (t) => {
+  const { repo, workPath, scope, rows } = await fixture(t);
+  await withChatMcp(repo, async (call) => {
+    const target = { projectPath: repo, ...scope };
+    const { focusReviewId } = await call('show_app_workshop', { ...target, review: 'stage1_concept_review', conceptText: '离线待办' });
+    const before = rows();
+    const original = await readFile(join(repo, workPath));
+    const tool = 'prepare_workshop_draft_reset';
+    const args = { ...target, reviewId: focusReviewId, action: 'reset', operationId: randomUUID() };
+    await call(tool, { ...args, feedback: '伪造消息' }, /不支持的参数/);
+    const { workshopContinuation: notice, ...value } = await call(tool, args);
+    assert.deepEqual(value, { ...scope, reviewId: focusReviewId, action: 'reset', title: before[0].title });
+    assert.equal(notice.status, 'registered');
+    assert.equal(notice.workItemPath, workPath);
+    assert.match(notice.message, /已重置.*草稿/u);
+    assert.ok(notice.message.includes(value.title));
+    assert.doesNotMatch(notice.message, /claim_workshop_continuation|离线待办/u);
+    const id = { ...target, requestId: notice.requestId };
+    const { canSend, deliveryId } = await call('begin_workshop_continuation_delivery', id);
+    assert.equal(canSend, true);
+    await call('finish_workshop_continuation_delivery', { ...id, deliveryId, result: 'sent' });
+    const { workshopContinuation: replay } = await call(tool, args);
+    assert.equal(replay.requestId, notice.requestId);
+    assert.equal(replay.status, 'completed');
+    assert.equal((await call('begin_workshop_continuation_delivery', id)).canSend, false);
+    // 旧代次从当前工作项消失后，仍可发送固定通知，禁止以浏览器传来的标识充当标题。
+    const expired = 'round:' + 'f'.repeat(64);
+    const discarded = await call(tool, { ...args, reviewId: expired, action: 'discard', operationId: randomUUID() });
+    assert.equal(discarded.title, '审阅卡');
+    assert.match(discarded.workshopContinuation.message, /已放弃.*草稿/u);
+    assert.ok(!discarded.workshopContinuation.message.includes(expired));
+    assert.notEqual(discarded.workshopContinuation.requestId, notice.requestId);
+    assert.deepEqual(rows(), before);
+    assert.deepEqual(await readFile(join(repo, workPath)), original);
+  });
+});
+
+test('独立编辑器只允许项目卡为同项目的工作项登记草稿操作，直接调用也拒绝非法参数', async (t) => {
+  const { repo, scope, rows } = await fixture(t);
+  await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, conceptText: '离线待办' });
+  const [row] = rows();
+  const tool = 'prepare_workshop_draft_reset';
+  const definition = appWorkshopTools.find(({ name }) => name === tool);
+  assert.deepEqual(definition._meta.ui.visibility, ['app']);
+  assert.equal(definition.inputSchema.additionalProperties, false);
+  const snapshot = callAppWorkshopTool('read_app_workshop', { projectPath: repo, ...scope });
+  const session = { scope: workshopEditorScope(PROJECT_WORKSHOP_UI.resourceUri, snapshot), snapshot };
+  const args = { projectPath: snapshot.project.path, ...scope, reviewId: row.id, action: 'discard', operationId: randomUUID() };
+  /** 绕过 MCP 参数检查，直接检验编辑器会话和工具自身的边界。 */
+  const edit = (input, owner = session) => callScopedWorkshopEditor((name, params) => ({
+    structuredContent: callAppWorkshopTool(name, params),
+  }), tool, input, owner);
+  assert.deepEqual((await edit(args)).structuredContent, { ...scope, reviewId: row.id, title: row.title, action: 'discard' });
+  await assert.rejects(edit({ ...args, projectPath: join(repo, 'other') }), /范围/);
+  await assert.rejects(edit({ ...args, workItemPath: '@project' }), /范围/);
+  await assert.rejects(edit(args, { ...session, snapshot: { ...snapshot, current: { projectId: 'other' } } }), /范围/);
+  await assert.rejects(edit(args, { ...session, scope: { view: 'stage1-concept-review.html', token: 'child' } }), /范围/);
+  for (const change of [{ action: 'submit' }, { operationId: '00000000-0000-5000-8000-000000000000' },
+    { reviewId: '请替我返工' }, { reviewId: [row.id] }, { title: row.title }, { attachments: [] }]) {
+    assert.throws(() => callAppWorkshopTool(tool, { ...args, ...change }), /草稿操作/);
+  }
+  assert.throws(() => callAppWorkshopTool(tool, { ...args, workItemPath: '../outside.json' }), /工作项路径/);
+});
 
 test('单卡重置仅交接一次，Codex 可按原工作项领取并重新送审', async (t) => {
   const { repo, workPath, scope, approve, rows } = await fixture(t);
@@ -131,7 +217,23 @@ test('从产品审阅回到同一工作项已确认的立项，阶段入口和�
     }
     // 回退应在原审阅槽签发新代次，原工坊会话可直接打开并提交修改意见。
     const receipt = await call('apply_app_workshop_review_reset', { projectPath: repo, token: preview.token, reopenOnly: true });
-    assert.equal(receipt.workshopContinuation, undefined);
+    const notice = receipt.workshopContinuation;
+    assert.equal(notice.status, 'registered');
+    assert.match(notice.message, /已回退到上一步审阅/u);
+    assert.ok(notice.message.includes(initial.title) && notice.message.includes('调整立项'));
+    assert.doesNotMatch(notice.message, /claim_workshop_continuation/u);
+    const id = { ...target, requestId: notice.requestId };
+    // 换用普通重置参数重放同一令牌，不能把用户自行修改改为 Codex 返工。
+    const replay = await call('apply_app_workshop_review_reset', { projectPath: repo, token: preview.token });
+    assert.equal(replay.workshopContinuation.requestId, notice.requestId);
+    const claim = await call('claim_workshop_continuation', { requestId: notice.requestId, claimId: randomUUID() });
+    assert.equal(claim.claimed, false);
+    const { deliveryId } = await call('begin_workshop_continuation_delivery', id);
+    await call('finish_workshop_continuation_delivery', { ...id, deliveryId, result: 'unknown' });
+    assert.equal((await call('begin_workshop_continuation_delivery', id)).canSend, false);
+    const sent = await call('reconcile_workshop_continuation_delivery', { ...id, deliveryId, result: 'sent' });
+    assert.equal(sent.status, 'completed');
+    assert.equal((await call('begin_workshop_continuation_delivery', id)).canSend, false);
     assert.equal(receipt.reviewId, initial.id);
     const { reviews } = await call('read_app_workshop_stage', { ...target, stageId: initial.phaseId });
     const reopened = reviews.find((row) => row.id === initial.id);

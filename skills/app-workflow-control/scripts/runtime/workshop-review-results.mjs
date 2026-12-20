@@ -176,7 +176,7 @@ export async function previewWorkshopReviewReset(projectPath, { workItemPath, re
 }
 
 /** 全部关联工作项按同一顺序加锁，确认前重新计算，禁止跳过预览或使用旧范围。 */
-export async function applyWorkshopReviewReset(projectPath, token, signal) {
+export async function applyWorkshopReviewReset(projectPath, token, signal, reopenOnly = false) {
   const repo = realpathSync(projectPath);
   const initial = readResetPreview(repo, token);
   if (initial.mode !== 'review') throw new WorkflowError('请选择具体审阅后重新预览');
@@ -195,7 +195,8 @@ export async function applyWorkshopReviewReset(projectPath, token, signal) {
     await commitReviewWrites(repo, plan.items);
     // 续作只能使用锁内核实的原卡和原因，不能从重置后可能已切换的当前工作项反推。
     const { id, title, phaseId, visualStage, kind, reviewId } = plan.selected;
-    const result = { reset: true, reviewId: id, removed: [], warnings: plan.warnings,
+    // 令牌重试只重放首次确认的意图，不能把用户自行回改变成请 Codex 返工。
+    const result = { reset: true, reviewId: id, ...(reopenOnly && { reopenOnly: true }), removed: [], warnings: plan.warnings,
       workItemPath: preview.input.workItemPath, reason: preview.input.reason,
       review: { title, stageId: phaseId, kind: kind ?? 'concept', ...(visualStage && { visualStage }), ...(reviewId && { batchId: reviewId }) },
       affectedStages: affectedStages(plan.items), affectedReviews: plan.affectedReviews, retainedReviews: plan.retainedReviews };

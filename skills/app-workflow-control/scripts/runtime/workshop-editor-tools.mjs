@@ -18,6 +18,7 @@ const HANDOFF_PREFIX = '$app-creator-workshop:';
 const styleViews = ['stage4-style-review.html', 'stage4-app-recommendation.html'];
 const resetPreview = 'preview_app_workshop_review_reset';
 const resetApply = 'apply_app_workshop_review_reset';
+const draftReset = 'prepare_workshop_draft_reset';
 const stageResetPreview = 'preview_app_workshop_reset';
 const stageResetApply = 'apply_app_workshop_reset';
 const reviewActions = {
@@ -33,7 +34,7 @@ const reviewActions = {
   'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model', 'read_stage5_review_media'],
   'v4-frame-animation.html': ['submit_stage5_review', 'read_production_animation_frame', 'export_production_animation_atlas'],
 };
-const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply,
+const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply, draftReset,
   'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
 
 /** 聊天确认复用卡片自己的提交入口。实体审阅需要逐项核验，不能作为整卡决定提交。 */
@@ -126,9 +127,14 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   // 跟踪记录可以在同项目模块间切换，不允许另一个项目复用当前卡片的写入范围。
   if (['read_workshop_tracking', 'save_workshop_tracking'].includes(name) && session.snapshot?.current
     && args.projectId !== session.snapshot.current.projectId) throw new WorkflowError('跟踪操作超出当前项目范围');
-  if (name === 'read_workshop_history' && args.workItemPath !== '@project'
+  // 草稿可来自同一项目的其他模块，但不能借同一目录中的其他项目登记通知。
+  const projectDraft = name === draftReset && args.workItemPath === '@project' && !session.snapshot?.current
+    && session.snapshot?.reviewEntries?.some(row => row.id === args.reviewId && row.workItemPath === '@project');
+  if (((name === draftReset && !projectDraft) || (name === 'read_workshop_history' && args.workItemPath !== '@project'))
     && !session.snapshot?.workItems?.some((item) => item.path === args.workItemPath
-      && item.projectId === session.snapshot.current?.projectId)) throw new WorkflowError('审阅历史超出当前项目范围');
+      && item.projectId === session.snapshot.current?.projectId)) {
+    throw new WorkflowError(name === draftReset ? '草稿操作超出当前项目范围' : '审阅历史超出当前项目范围');
+  }
   const supported = scope.view === PROJECT ? authorizeProject(scope, name, args)
     : !scope.readOnly && args.token === scope.token && (reviewActions[scope.view].includes(name)
       || (scope.view !== ENTITY && name === 'save_workshop_review_tab'));

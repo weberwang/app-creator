@@ -310,7 +310,7 @@
       'ack-failed': '未能确认审阅卡已打开，请重新打开卡片。',
       'delivery-unknown': '发送结果尚未确定，请查询状态。', waiting: '宿主已接收，等待 Codex 处理。',
       running: 'Codex 正在准备下一审阅…', 'review-ready': '下一审阅已登记，等待打开。',
-      opened: '下一审阅已就绪。', blocked: '工作流遇到阻塞，请查看当前项目状态。', completed: '本轮工作已完成。' };
+      opened: '下一审阅已就绪。', blocked: '工作流遇到阻塞，请查看当前项目状态。', completed: '本轮工作已完成。', notified: '已通知 Codex。' };
     const statusSlot = document.querySelector?.('[data-workshop-status]');
     if (!notice && document.body?.append) {
       notice = document.createElement('p');
@@ -345,9 +345,10 @@
       return;
     }
     if (!['registered', 'blocked'].includes(current.status)) return;
-    pendingDelivery = true;
+    if (!current.resetNotification) pendingDelivery = true;
     try {
       await request(continuationRequest, 'ui/message', {
+        ...(current.resetNotification && { _workshopReset: current }),
         role: 'user', content: [{ type: 'text', text: current.message }],
       });
     } catch (error) {
@@ -369,7 +370,7 @@
     if (!identity(value)) return;
     continuation = value;
     continuationRequest = rawRequest;
-    showStatus(value.status, value.detail);
+    showStatus(value.noticeOnly && value.status === 'completed' ? 'notified' : value.status, value.detail);
   }
 
   /** 服务端工具错误需要交给原卡片显示，保留附件和当前草稿。 */
@@ -581,6 +582,31 @@
     return { state, result, error };
   }
 
+  /** 回退后原卡可能已经重开。每次操作独立投递，只发该回执的正文，不占用新稿的附件及发送锁。 */
+  async function sendReset(rawRequest, receipt, content) {
+    const target = identity(receipt);
+    if (!target || !receipt.message || receipt.message !== content?.[0]?.text) {
+      throw new Error('本次操作的通知凭据不完整，请核对发送状态。');
+    }
+    const message = { role: 'user', content: [{ type: 'text', text: receipt.message }] };
+    const current = { ...receipt, resetNotification: true };
+    if (!sending && !pendingDelivery) {
+      acceptContinuation(current, rawRequest);
+      showStatus(localHost ? 'queuing' : 'delivering');
+    }
+    // 本机编辑器只排队，由项目聊天的宿主持有实际发送权。
+    if (localHost) {
+      const result = await rawRequest('ui/message', { ...message, workshopContinuation: receipt });
+      if (result?.isError) throw new Error('宿主未接收消息。');
+      if (continuation === current) showStatus(receipt.noticeOnly ? 'notified' : 'waiting');
+      return result;
+    }
+    const response = await deliver(rawRequest, { target, message, hasAttachments: false });
+    if (continuation === current && response.state) acceptContinuation({ ...current, ...response.state }, rawRequest);
+    if (response.error || !response.state) throw new Error(response.error || '未收到操作通知的发送结果。');
+    return response.result;
+  }
+
   /** 所有卡片的工具调用和对话交接共用防重复与附件序列化。 */
   async function request(rawRequest, method, params) {
     if (method !== 'ui/message') {
@@ -598,15 +624,17 @@
       }
       const next = result?.structuredContent?.workshopContinuation
         || result?.structuredContent?.handoff?.workshopContinuation;
-      if (next) {
+      // 重置消息由操作成功分支显式发送，避免回读旧回执时覆盖当前卡片的待发内容。
+      if (next && !['apply_app_workshop_reset', 'apply_app_workshop_review_reset', 'prepare_workshop_draft_reset'].includes(params?.name)) {
         acceptContinuation(next, rawRequest);
         pendingDelivery = true;
       }
       return result;
     }
+    const { _workshopForwarded, _workshopFeedbackOnly, _workshopReset, ...messageParams } = params;
+    if (_workshopReset) return sendReset(rawRequest, _workshopReset, params.content);
     if (sending) throw new Error('当前请求正在发送，请等待。');
     sending = true;
-    const { _workshopForwarded, _workshopFeedbackOnly, ...messageParams } = params;
     // 仅转发意见时复用发送锁和附件处理，不借用旧决定的续作身份。
     let current = !_workshopFeedbackOnly && pendingDelivery ? continuation : undefined;
     let target = identity(current);

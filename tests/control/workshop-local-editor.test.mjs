@@ -99,6 +99,35 @@ test('编辑器拒绝跨站请求、伪造 Host 和无效会话能力', async (t
   assert.deepEqual(calls, []);
 });
 
+test('同名卡片两次清空草稿按独立请求投递，同文通知也不能串用凭据', async (t) => {
+  const editor = createWorkshopLocalEditor({
+    readResource: async () => ({ contents: [] }), launchBrowser: async () => {},
+    callTool: async () => assert.fail('不同请求不应查询同一回执'),
+  });
+  t.after(() => editor.close());
+  const text = '已清空当前草稿。';
+  const continuations = new Map(['one', 'two'].map(requestId => [requestId, { requestId, message: text }]));
+  const id = editor.register({ uri: 'ui://project', snapshot: {}, scope: { continuations } });
+  const { url } = await editor.open(id);
+  /** 请求编号必须绑定本次会话的真实消息，不能由浏览器传入正文覆盖登记结果。 */
+  const send = (requestId, message = text) => callEditor(url, 'ui/message', {
+    role: 'user', content: [{ type: 'text', text: message }], workshopContinuation: { requestId },
+  });
+  assert.equal((await send('unknown')).status, 400);
+  assert.equal((await send('one', '冒用消息')).status, 400);
+  for (const requestId of continuations.keys()) {
+    const pending = send(requestId);
+    let queued;
+    for (let attempt = 0; attempt < 100 && !queued; attempt += 1) {
+      await nextEventLoop();
+      queued = editor.handoff(id).handoff;
+    }
+    assert.equal(queued?.workshopContinuation.requestId, requestId);
+    editor.handoff(id, queued.id);
+    assert.equal((await pending).status, 200);
+  }
+});
+
 test('本机编辑器只将已授权纯文字返修暂存在内存队列，回执后防重', { timeout: 10000 }, async (t) => {
   const editor = createWorkshopLocalEditor({
     readResource: async () => ({ contents: [{ text: '<!doctype html><p>审阅</p>' }] }),

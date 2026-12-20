@@ -6,7 +6,7 @@
  * 这样场景主图、显示层上下文图和原子资产会共享同一套身份，而不会各自
  * 创建新的状态机或局部风格真值。
  */
-import { needsAdCopyCheck, validateGenerationPromptProjection } from './generation-prompt.mjs';
+import { checkObservedText, needsAdCopyCheck, validateGenerationPromptProjection } from './generation-prompt.mjs';
 
 /** 全局静态基线唯一允许的冻结状态。它不是 LAYOUT 方向冻结状态。 */
 export const GLOBAL_VISUAL_BASELINE_STATUS = "global-static-baseline-frozen";
@@ -225,7 +225,9 @@ export function validateGlobalVisualGenerationRecord(record, context = {}) {
     // 游戏允许在文案清单后附固定全局段，其他追加内容仍交给共用校验拒绝。
     const body = typeof fullPrompt === 'string' && fullPrompt.trimEnd().endsWith(GLOBAL_VISUAL_CONSISTENCY_PROMPT)
       ? fullPrompt.trimEnd().slice(0, -GLOBAL_VISUAL_CONSISTENCY_PROMPT.length) : fullPrompt;
-    errors.push(...validateGenerationPromptProjection(record.generationInputs, body).map((issue) => `${label}.generation_record：${issue}`));
+    const issues = validateGenerationPromptProjection(record.generationInputs, body);
+    checkObservedText(record.generationInputs, record.observedVisibleText, issues);
+    errors.push(...issues.map((issue) => `${label}.generation_record：${issue}`));
     errors.push(...validateGenerationReferenceMapping(record.generationInputs, record).map((issue) => `${label}.generation_record：${issue}`));
   }
   if (!nonEmptyString(fullPrompt)) errors.push(`${label}.generation_record.full_prompt 必须记录实际发送的完整提示词`);

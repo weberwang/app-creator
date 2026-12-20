@@ -12,6 +12,8 @@
 
 ## 专项质量检查
 
+- 有界面时，按[最小充分信息表达](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)从方案追到真实控件。切换语言、数据和状态，检查重复标签是否回填、读屏名称与状态是否同步、删字后是否遗留空槽或缩小热区。按实际范围覆盖游戏 HUD、非游戏工具栏与表单。核对必要字段标签、支付金额和币种、删除对象及不可恢复后果等信息在决定前仍可见，用户指定或平台强制的文字与依据一致。插件自身用 `node --test skills/app-workflow-control/scripts/ui-information.test.mjs` 离线回归通用表达与交稿阻断。
+
 - Android、iOS/iPadOS 启动相关改动按[系统启动屏验收](../../app-domain-toolkit/references/system-launch-screen.md#任务安排与完成条件)检查原生配置、随包资源和首帧衔接；分别核对冷/暖启动及热恢复、方向与明暗模式的适用证据。Unity Editor 或应用内启动页不能代替系统启动链路；实际画面由用户人工检查，未获授权不发起真机验收。
 - 按[Toast 上飘与淡出动画](../../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)检查默认时间线、200 个逻辑单位的向上位移与同步淡出、并发实例隔离、各自清理和减少动态效果分支。实际显示效果及安全区由用户人工确认。
 - 按[弹窗公共设计方案](../../app-domain-toolkit/references/reference-domain-display-ownership.md#弹窗公共设计方案)及[Toast 视觉任务](../../app-domain-toolkit/references/ui-copy-principles.md#toast-视觉任务)核对“全局视觉设计稿冻结 → 所需弹窗公共方案 → Toast 方案 → 各自实现与验收 → 业务接入”，或复用了仍适用的方案与有效完成记录。检查公共组件及真实消费者、独立 DISPLAY_LAYER、Toast 的 `layerType=toast`、单一实际宿主及 V1–V4 证据；其他弹窗和宿主的内容、适配及组合结果分别记录。早期业务功能实施及 V1 不以公共显示层视觉交付为前置，Toast 设计不等待全部业务弹窗完成。

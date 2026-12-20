@@ -1,4 +1,5 @@
-import { compareControlCopy, controlCopy, meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { checkControlGroup, compareControlCopy, controlCopy, derivePresentation, displaysTerm, meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { existsSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
@@ -158,29 +159,33 @@ function assertPoint(plan, work, point, index, points, states, functions) {
 export function plannedControls(plan) {
   const points = new Map((plan.placements ?? []).map(point => [point.id, point]));
   return (plan.controls ?? []).map(control => {
-    const { id, stateId, placementId, baseVisible, iconMeaning, visibleText, accessibleName, exception, compactGroup } = control;
+    const { id, stateId, placementId, baseVisible, semantic, accessibleName, exception, compactGroup, interactive } = control;
     const point = points.get(placementId);
     const condition = point ? (purchases.has(point.format) ? 'purchase' : 'ad') : control.condition;
     const benefit = point?.benefit ?? control.benefit;
-    // JSON 中省略未定义字段，正式送审和归档回读须得到完全相同的对象。
-    return Object.fromEntries(Object.entries({ id, stateId, placementId, condition, baseVisible, iconMeaning, visibleText, accessibleName, exception, compactGroup,
+    const presentation = derivePresentation(semantic, control.presentation, benefit);
+    // 简报独立持有已签数据，防止编辑原方案时嵌套数组联动改写此前的出稿依据。
+    const fields = { id, stateId, placementId, condition, baseVisible, semantic, presentation, accessibleName, exception, compactGroup, interactive,
       benefit: benefit && { type: benefit.type, operation: benefit.operation, ...(benefit.value !== undefined && { value: benefit.value }) },
-    }).filter(([, value]) => value !== undefined));
+    };
+    return structuredClone(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)));
   });
 }
 
-/** 价格和周期保留渠道原文。数字两侧不能接续位数、小数或千位分隔，防止 ¥12 错配 ¥120。 */
-function displaysTerm(values, term) {
-  if (!Array.isArray(values) || !meaningful(term)) return false;
-  return values.some(text => {
-    if (typeof text !== 'string') return false;
-    for (let start = text.indexOf(term); start >= 0; start = text.indexOf(term, start + term.length)) {
-      if (/^\p{Nd}/u.test(term) && /\p{Nd}[.,，．]?$/u.test(text.slice(0, start))) continue;
-      if (/\p{Nd}$/u.test(term) && /^[.,，．]?\p{Nd}/u.test(text.slice(start + term.length))) continue;
-      return true;
+/** 同一项目的共享表达按用途、语境和语言分别命名。比对模板而非瞬时数据，不把库存变化当作风格冲突。 */
+export function assertSharedPresentation(plans) {
+  const seen = new Map();
+  for (const plan of plans) for (const spec of plannedControls(plan)) {
+    const { sharedKey, action, object } = spec.semantic ?? {};
+    if (!sharedKey) continue;
+    const identity = (plan.objectId ?? '当前模块') + '/' + spec.stateId + '/' + spec.id;
+    const template = { action, object, condition: spec.condition ?? 'ordinary', presentation: spec.presentation };
+    const prior = seen.get(sharedKey);
+    if (prior && !isDeepStrictEqual(template, prior.template)) {
+      throw new WorkflowError('共享表达 ' + sharedKey + ' 在 ' + prior.identity + ' 与 ' + identity + ' 的语义、条件或 presentation 不一致');
     }
-    return false;
-  });
+    seen.set(sharedKey, { identity, template });
+  }
 }
 
 /** 只对控件本身核对条件、权益和文案，页面中无关的同名操作与帮助文本仍可独立呈现。 */
@@ -189,6 +194,7 @@ function assertControls(plan, work, points, states) {
   const keys = new Set();
   const assigned = new Set();
   const elements = new Set(plan.entries.filter(row => row.kind === 'element').map(row => row.id));
+  const covered = new Set();
   for (const row of plan.controls ?? []) {
     const label = 'V1 控件 ' + (row?.id ?? '缺失');
     details(row, ['id', 'stateId', 'accessibleName'], label);
@@ -196,6 +202,8 @@ function assertControls(plan, work, points, states) {
       throw new WorkflowError(label + ' 的 compactGroup 须为有效的同尺寸组名');
     }
     if (!elements.has(row.id)) throw new WorkflowError(label + ' 未关联同名 element 显示要素');
+    if (row.visibleText !== undefined || row.iconMeaning !== undefined) throw new WorkflowError(label + ' 只在 presentation 登记 icons、visibleText');
+    covered.add(row.id);
     if (row.interactive !== undefined && typeof row.interactive !== 'boolean') throw new WorkflowError(label + '.interactive 须为布尔值');
     const key = JSON.stringify([row.stateId, row.id]);
     if (!states.has(row.stateId) || keys.has(key)) throw new WorkflowError(label + ' 的 stateId 未登记或同状态重复 ' + row.stateId);
@@ -213,11 +221,12 @@ function assertControls(plan, work, points, states) {
     if (row.benefit !== undefined || row.condition !== undefined) throw new WorkflowError(label + ' 须直接引用点位的条件和权益，不能重复定义 condition 或 benefit');
     if (point.format === 'purchase') {
       const { price, period, kind } = point.product;
-      const location = label + ' 点位 ' + point.id + ' 的 visibleText 实际 ' + JSON.stringify(row.visibleText);
-      if (!displaysTerm(row.visibleText, price)) {
+      const values = row.presentation?.visibleText;
+      const location = label + ' 点位 ' + point.id + ' 的 visibleText 实际 ' + JSON.stringify(values);
+      if (!displaysTerm(values, price)) {
         throw new WorkflowError(location + '，须按 product.priceSource 显示实际价格 product.price，期望 ' + (price ?? '填写渠道价格'));
       }
-      if (kind === 'subscription' && !displaysTerm(row.visibleText, period)) {
+      if (kind === 'subscription' && !displaysTerm(values, period)) {
         throw new WorkflowError(location + '，期望显示订阅周期 ' + period);
       }
     }
@@ -228,14 +237,26 @@ function assertControls(plan, work, points, states) {
       throw new WorkflowError('V1 点位 ' + point.id + ' 缺少同一状态的 controls 入口');
     }
   }
+  // 同一份要素清单覆盖普通页面和商业入口。纯装饰、容器外壳没有独立信息，不凭名称猜测用途。
+  if (work.visual) for (const entry of plan.entries) {
+    if (entry.kind !== 'element') continue;
+    if (entry.control === false && covered.has(entry.id)) throw new WorkflowError('V1 ' + entry.id + ' 已登记 controls，不能标为非控件');
+    if (!covered.has(entry.id) && entry.control !== false && entry.assembly !== 'dynamic-container') {
+      throw new WorkflowError('V1 显示要素 ' + entry.id + ' 缺少 controls，纯装饰或结构节点须标明 control: false');
+    }
+  }
   const issues = [];
-  for (const spec of plannedControls(plan)) controlCopy(spec, issues);
+  const specs = plannedControls(plan);
+  for (const spec of specs) controlCopy(spec, issues);
+  checkControlGroup(specs, issues);
   if (issues.length) throw new WorkflowError('V1 controls ' + issues.join('；'));
+  assertSharedPresentation([plan]);
 }
 
 /** 未选择的形式不创建点位。已启用的分支在原卡送审及方案冻结时复用同一检查。 */
 export function assertPlacementPlan(work, plan) {
-  if (plan.placements === undefined && plan.controls === undefined) return;
+  if (plan.placements === undefined && plan.controls === undefined &&
+      !(work.visual && Array.isArray(plan.entries) && plan.entries.some(row => row?.kind === 'element'))) return;
   for (const key of ['placements', 'controls']) {
     if (plan[key] !== undefined && !Array.isArray(plan[key])) throw new WorkflowError('V1 ' + key + ' 必须为数组');
   }
@@ -249,11 +270,11 @@ export function assertPlacementPlan(work, plan) {
   assertControls(plan, work, points, states);
 }
 
-/** 只比对同版已确定且与本模块共享的权益。并行规划时尚未落稿的页面留到其送审及最终集成再查。 */
+/** 同版已定稿页面共用表达和权益。并行规划中尚未落稿的页面留到其送审及最终集成再查。 */
 export function assertPlacementPeers(repo, work, plan, production) {
   if ((work.visual?.stage ?? work.moduleStage) !== 'V1') return;
   const current = (plan.placements ?? []).filter(point => point.benefit);
-  if (!current.length) return;
+  if (!current.length && !plan.controls?.some(row => row.semantic?.sharedKey)) return;
   const paths = new Set([
     ...(production?.scope.versionVisual?.workItemPaths ?? []),
     ...(work.productionDependencies ?? []).map(item => item.workItemRef.path),
@@ -266,6 +287,7 @@ export function assertPlacementPeers(repo, work, plan, production) {
     if (!ref || !peer.modulePlanDecisionRef || peer.workItemId === work.workItemId || peer.stack !== work.stack
         || peer.projectId !== work.projectId || (peer.visual && peer.visual.objectId === work.visual?.objectId)) continue;
     const other = readJson(repo, productionIdentity(repo, ref, '已确认的共享权益方案'), '共享权益方案');
+    assertSharedPresentation([other, plan]);
     const shared = (other.placements ?? []).filter(row => current.some(point =>
       point.channel === row.channel && point.benefit.id === row.benefit?.id));
     assertSharedBenefits([...shared, ...current]);
@@ -275,10 +297,12 @@ export function assertPlacementPeers(repo, work, plan, production) {
 /** 按组和状态回读实际控件。只有可操作项要求命中区域，纯状态显示不能附加点击行为。 */
 export function assertControlObservations(plan, observations, data, languages = []) {
   if (!plan?.controls?.length) {
-    // 普通运行数据不因此增加格式要求，但不能凭空报告带点位身份的商业按钮。
+    // 空清单也要核对，避免省略 V1 登记后在运行时偷偷添加普通控件。
     for (const [i, row] of observations.entries()) {
-      const extra = Array.isArray(row.controls) && row.controls.find(item => item?.placementId !== undefined);
-      if (extra) throw new WorkflowError('V3 observations[' + i + '] 控件 ' + extra.id + ' 的点位 ' + extra.placementId + ' 未在 V1 controls 登记');
+      if (row.controls === undefined || (Array.isArray(row.controls) && !row.controls.length)) continue;
+      const extra = row.controls?.[0];
+      throw new WorkflowError('V3 observations[' + i + '] 控件 ' + (extra?.id ?? '缺失') +
+        (extra?.placementId ? ' 的点位 ' + extra.placementId : '') + ' 未在 V1 controls 登记');
     }
     return;
   }
@@ -287,6 +311,7 @@ export function assertControlObservations(plan, observations, data, languages = 
   const displayGroups = new Set(data.groups.filter(group => ['ui', 'hud', 'world'].includes(group.kind)).map(group => group.id));
   const viewport = data.visualTarget?.viewport;
   const issues = [];
+  checkControlGroup(specs, issues);
   for (const [i, row] of observations.entries()) {
     if (row.controls === undefined) continue;
     const label = 'V3 observations[' + i + '].controls';
@@ -298,6 +323,9 @@ export function assertControlObservations(plan, observations, data, languages = 
       pending.delete(key);
       const { spec, input } = entry;
       compareControlCopy(spec, actual, label, issues);
+      if (actual.stateFeedback !== spec.presentation?.stateFeedback) {
+        issues.push(label + ' 控件 ' + spec.id + ' 的 stateFeedback 与 presentation 不一致，期望 ' + spec.presentation?.stateFeedback);
+      }
       // 直接原生实现可能没有 V2.2 拆解，仍须从本组当前状态回读图标素材，不能只上报语义。
       if (spec.condition === 'ad' && spec.benefit && (!meaningful(actual.iconArtTarget)
           || !row.art?.some(item => item.kind === 'asset' && item.target === actual.iconArtTarget))) {

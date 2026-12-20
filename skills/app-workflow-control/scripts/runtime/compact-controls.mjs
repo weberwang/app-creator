@@ -1,14 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
-import { controlCopy, meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
+import { meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { WorkflowError } from './io.mjs';
 
 /** 设计单位的组合误差。节点自身仍按原有半像素边缘约束核对。 */
 const tolerance = 2;
 
-/** 文案按实际显示次数派生，不能把只有图标的状态当成留有文字占位的组合。 */
+/** 数值展开不改变文字条数。只有状态反馈的控件不占图文槽，也不参与紧凑按钮的尺寸比较。 */
 function shape(spec) {
-  const labels = controlCopy(spec, []).visibleText;
-  return { icon: meaningful(spec.iconMeaning), text: labels.length > 0 };
+  const { icons, visibleText } = spec.presentation ?? {};
+  if (!Array.isArray(icons) || !Array.isArray(visibleText)) {
+    throw new WorkflowError('控件 ' + spec.id + '/' + spec.stateId + ' 须在 presentation 提供 icons 和 visibleText 数组');
+  }
+  const icon = icons.length > 0, text = visibleText.length > 0;
+  return { icon, text, compact: icon || (text && Boolean(spec.compactGroup)) };
 }
 
 /** 坐标统一换算到同一视口，父矩形只约束包含关系，不替代真实的图文边界。 */
@@ -23,6 +27,31 @@ function box(rect, label, parent) {
   return rect;
 }
 
+/** 边缘相接不算重叠，透明留白不参与碰撞判定。 */
+function overlaps(a, b) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** 图标组与整行内容都以最外侧的可见边缘计算几何，不把内部间距当作外侧留白。 */
+function unionBounds(boxes) {
+  if (boxes.length === 1) return boxes[0];
+  const x = Math.min(...boxes.map(rect => rect.x)), y = Math.min(...boxes.map(rect => rect.y));
+  const width = Math.max(...boxes.map(rect => rect.x + rect.width)) - x;
+  const height = Math.max(...boxes.map(rect => rect.y + rect.height)) - y;
+  return { x, y, width, height };
+}
+
+/** 逐个核对图形后再合并，防止两个图标相互遮挡但联合尺寸仍然正确。 */
+function iconBounds(icons, label) {
+  const boxes = [];
+  for (const icon of icons) {
+    const rect = visible(icon, label);
+    if (boxes.some(other => overlaps(rect, other))) throw new WorkflowError(label + ' 图标重叠');
+    boxes.push(rect);
+  }
+  return unionBounds(boxes);
+}
+
 /** 通过联合矩形复算中心；间距取两个近端边缘，兼容图标在右侧的语言。 */
 function measure(spec, sample, label) {
   const frame = box(sample?.bounds, label + ' 底板');
@@ -34,8 +63,7 @@ function measure(spec, sample, label) {
   }
   if (!parts.length) throw new WorkflowError(label + ' 缺少有效内容');
   if (expected.text && (!Number.isFinite(sample.fontSize) || sample.fontSize <= 0)) throw new WorkflowError(label + ' 缺少实际字号 fontSize');
-  const left = Math.min(...parts.map(p => p.x)), right = Math.max(...parts.map(p => p.x + p.width));
-  const top = Math.min(...parts.map(p => p.y)), bottom = Math.max(...parts.map(p => p.y + p.height));
+  const { x, y, width, height } = unionBounds(parts);
   let gap;
   if (parts.length === 2) {
     const [a, b] = parts.sort((a, b) => a.x - b.x);
@@ -43,11 +71,11 @@ function measure(spec, sample, label) {
     if (gap < 0) throw new WorkflowError(label + ' 图文重叠');
     if (Math.abs(a.y + a.height / 2 - b.y - b.height / 2) > tolerance) throw new WorkflowError(label + ' 图文垂直未对齐');
   }
-  if (Math.abs(left + right - 2 * frame.x - frame.width) > 2 * tolerance
-      || Math.abs(top + bottom - 2 * frame.y - frame.height) > 2 * tolerance) {
+  if (Math.abs(2 * x + width - 2 * frame.x - frame.width) > 2 * tolerance
+      || Math.abs(2 * y + height - 2 * frame.y - frame.height) > 2 * tolerance) {
     throw new WorkflowError(label + ' 图文组合未整体居中，请检查固定槽位和透明留白');
   }
-  return { gap, top: top - frame.y, bottom: frame.y + frame.height - bottom };
+  return { gap, top: y - frame.y, bottom: frame.y + frame.height - (y + height) };
 }
 
 /** 比例用于选择默认设计规格，确有特殊设计时只放宽比例，不放宽越界、对齐和还原。 */
@@ -82,8 +110,7 @@ function checkPeers(peers, spec, frame, label, limit) {
     if (Math.abs(frame.width - other.width) > limit || Math.abs(frame.height - other.height) > limit) {
       throw new WorkflowError(label + ' 同组按钮须同宽同高 ' + spec.compactGroup);
     }
-    if (frame.x < other.x + other.width && frame.x + frame.width > other.x
-        && frame.y < other.y + other.height && frame.y + frame.height > other.y) {
+    if (overlaps(frame, other)) {
       throw new WorkflowError(label + ' 同组按钮重叠 ' + spec.compactGroup);
     }
   }
@@ -95,21 +122,28 @@ function checkPeers(peers, spec, frame, label, limit) {
 export function compactFromComponents(specs, components) {
   const result = [];
   const peers = new Map();
+  const controls = new Set(specs.map(spec => JSON.stringify([spec.stateId, spec.id])));
   for (const spec of specs) {
-    if (!spec.iconMeaning && !spec.compactGroup) continue;
+    const { compact } = shape(spec);
     const label = 'V2.2 紧凑控件 ' + spec.id + '/' + spec.stateId;
     const rows = components.filter(item => item.elementIds.includes(spec.id) && item.stateIds.includes(spec.stateId));
+    // 按拆解清单顺序逐一匹配，不能用合成图标或同组其他按钮的图标补足数量。
+    const icons = rows.filter(item => item.iconMeaning !== undefined);
+    if (icons.some(item => item.role !== 'asset') || !isDeepStrictEqual(icons.map(item => item.iconMeaning), spec.presentation.icons)) {
+      throw new WorkflowError(label + ' 须按 presentation.icons 顺序拆出独立图标素材，每项 iconMeaning 对应一个图标');
+    }
+    if (!compact) continue;
     const frames = rows.filter(item => item.compactFrame === true);
-    const icons = rows.filter(item => item.role === 'asset' && item.iconMeaning === spec.iconMeaning && spec.iconMeaning);
     const texts = rows.filter(item => item.role === 'text');
     const frame = frames[0];
-    if (frames.length !== 1 || frame.role === 'text' || icons.length !== Number(Boolean(spec.iconMeaning))) {
-      throw new WorkflowError(label + ' 须指定唯一 compactFrame 和对应 iconMeaning 的图标');
+    if (frames.length !== 1 || frame.role === 'text') throw new WorkflowError(label + ' 须指定唯一 compactFrame');
+    if (frame.elementIds.some(id => id !== spec.id && controls.has(JSON.stringify([spec.stateId, id])))) {
+      throw new WorkflowError(label + ' 不得与同一状态的其他控件共用底板');
     }
     if ([...icons, ...texts].some(item => item.groupId !== frame.groupId)) throw new WorkflowError(label + ' 图文须与底板同组');
     const layout = { id: spec.id, stateId: spec.stateId, bounds: visible(frame, label) };
     if (frame.compactReason !== undefined) layout.reason = frame.compactReason;
-    if (icons.length) layout.icon = visible(icons[0], label);
+    if (icons.length) layout.icon = iconBounds(icons, label);
     if (texts.length) {
       const boxes = texts.map(item => visible(item, label)).sort((a, b) => a.x - b.x);
       const first = boxes[0];
@@ -176,7 +210,7 @@ function checkSample(spec, design, expected, sample, label, translated) {
 export function assertCompactControls(specs, data, observations, languages = []) {
   const pending = new Map();
   for (const spec of specs) {
-    if (spec.iconMeaning || spec.compactGroup) pending.set(JSON.stringify([spec.stateId, spec.id]), spec);
+    if (shape(spec).compact) pending.set(JSON.stringify([spec.stateId, spec.id]), spec);
   }
   const peers = new Map(), runtimePeers = new Map();
   for (const group of data.groups) {

@@ -6,10 +6,11 @@ import { readFile } from 'node:fs/promises';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { readAppWorkshop } from './app-workshop-state.mjs';
+import { localPendingReview } from './workshop-entry.mjs';
 export { watchWorkshopStages } from './workshop-file-events.mjs';
 export { readWorkshopStageStamp } from './app-workshop-state.mjs';
 import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
-import { WorkflowError } from './io.mjs';
+import { readJson, WorkflowError } from './io.mjs';
 import { STAGE1_CONCEPT_REVIEW_UI } from './stage1-concept-review-tools.mjs';
 import { STAGE2_REVIEW_UI } from './stage2-review-tools.mjs';
 import { STAGE3_REVIEW_UI } from './stage3-review-tools.mjs';
@@ -34,6 +35,11 @@ const PREVIEW_RESET = 'preview_app_workshop_reset';
 const APPLY_RESET = 'apply_app_workshop_reset';
 const PREVIEW_REVIEW_RESET = 'preview_app_workshop_review_reset';
 const APPLY_REVIEW_RESET = 'apply_app_workshop_review_reset';
+const PREPARE_DRAFT_RESET = 'prepare_workshop_draft_reset';
+// 项目卡可携带送审入口、项目审阅槽或模块审阅槽，均由服务端摘要生成。
+const DRAFT_REVIEW_ID = /^(?:round:|project:)?[a-f0-9]{64}$/;
+const DRAFT_OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const DRAFT_ACTIONS = ['reset', 'discard'];
 const MIME_TYPE = 'text/html;profile=mcp-app';
 const projectPathInput = { type: 'string', description: '当前 Codex 项目的本地绝对目录。' };
 const workItemPathInput = { type: 'string', description: '需要展示的项目内工作项相对路径。' };
@@ -123,9 +129,24 @@ export const appWorkshopTools = [
     inputSchema: {
       type: 'object', required: ['projectPath', 'token'], additionalProperties: false,
       properties: { projectPath: projectPathInput, token: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
-        reopenOnly: { type: 'boolean', description: '上一步审阅只重开原卡供用户修改，不请求 Codex 返工。' } },
+        reopenOnly: { type: 'boolean', description: '回退到上一步审阅并重开原卡供用户修改，仍通知 Codex，等待用户提交，不自动返工。' } },
     },
     annotations: { destructiveHint: true, idempotentHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: PREPARE_DRAFT_RESET,
+    title: '登记审阅草稿操作',
+    description: '仅由项目卡在用户重置或放弃本地草稿后调用，通知 Codex，保留审阅决定和工程文件。',
+    inputSchema: {
+      type: 'object', required: ['projectPath', 'workItemPath', 'reviewId', 'action', 'operationId'], additionalProperties: false,
+      properties: {
+        projectPath: projectPathInput, workItemPath: workItemPathInput,
+        reviewId: { type: 'string', pattern: DRAFT_REVIEW_ID.source }, action: { type: 'string', enum: DRAFT_ACTIONS },
+        operationId: { type: 'string', pattern: DRAFT_OPERATION_ID.source },
+      },
+    },
+    annotations: { destructiveHint: false, idempotentHint: true },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
@@ -336,6 +357,28 @@ function workshopProject(projectPath) {
   return realpathSync(projectPath);
 }
 
+/** 只核对草稿身份，禁止从浏览器携带标题、填写内容或附件进入通知。 */
+function prepareDraftReset(root, { workItemPath, reviewId, action, operationId, ...extra }) {
+  if (Object.keys(extra).length || typeof workItemPath !== 'string'
+    || typeof reviewId !== 'string' || !DRAFT_REVIEW_ID.test(reviewId) || !DRAFT_ACTIONS.includes(action)
+    || typeof operationId !== 'string' || !DRAFT_OPERATION_ID.test(operationId)) {
+    throw new WorkflowError('草稿操作必须提供工作项、审阅标识、操作类型和 UUIDv4 操作编号');
+  }
+  // 独立数值工作台可在尚无工作项时打开。仅接受项目级轮次，消息不使用客户端传来的标题。
+  if (workItemPath === '@project') {
+    if (!reviewId.startsWith('round:') || readAppWorkshop(root).current) throw new WorkflowError('草稿操作超出当前项目范围');
+    return { workItemPath, reviewId, action, title: '项目审阅卡' };
+  }
+  const { current } = readAppWorkshop(root, { workItemPath });
+  if (current?.path !== workItemPath) throw new WorkflowError('草稿工作项不属于当前项目');
+  // 复用开卡时的代次核验。已换稿和无持久审阅槽的专项卡仍可放弃本地草稿。
+  const work = readJson(root, workItemPath, '工作项');
+  const row = localPendingReview(root, current, work, reviewId);
+  const label = typeof row?.title === 'string' ? row.title.trim() : '';
+  const title = label && label !== reviewId ? label : '审阅卡';
+  return { workItemPath, reviewId, action, title };
+}
+
 /** 项目工具统一校验显式传入的目录，避免读取服务进程所在的其他项目。 */
 export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal) {
   if (name === ENTITY_FILE_TOOL) return {};
@@ -352,6 +395,7 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal)
   if (name === PREVIEW_RESET) return previewWorkshopReset(root, args);
   if (name === APPLY_RESET) return applyWorkshopReset(root, args.token, signal);
   if (name === PREVIEW_REVIEW_RESET) return previewWorkshopReviewReset(root, args);
-  if (name === APPLY_REVIEW_RESET) return applyWorkshopReviewReset(root, args.token, signal);
+  if (name === APPLY_REVIEW_RESET) return applyWorkshopReviewReset(root, args.token, signal, args.reopenOnly === true);
+  if (name === PREPARE_DRAFT_RESET) return prepareDraftReset(root, args);
   return readAppWorkshop(root, args);
 }

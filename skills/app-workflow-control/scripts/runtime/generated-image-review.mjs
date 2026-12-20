@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { prepareGenerationPrompt, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { checkObservedText, prepareGenerationPrompt, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
 
 /** 读取实际位图尺寸，解码失败时不能依靠文件名或导入配置放行。 */
@@ -43,6 +43,10 @@ export function validateGeneratedImageReview(repo, record, asset, { candidateId,
     insist(typeof record.prompt === 'string' && createHash('sha256').update(record.prompt).digest('hex') === historicalPromptSha256,
       '提示词原文已偏离已批准的真实收据');
   }
+  // 历史提示词授权同样不能放行素材上额外烘焙的标题或按钮标签。
+  const textIssues = [];
+  checkObservedText(generationInputs, record.observedVisibleText, textIssues);
+  insist(!textIssues.length, textIssues.join('；'));
   const references = generationInputs.references;
   insist(Array.isArray(references) && references.length > 0, '缺少已声明的实际生成附件角色');
   const originals = references.filter((ref) => ref.role === 'source-target');

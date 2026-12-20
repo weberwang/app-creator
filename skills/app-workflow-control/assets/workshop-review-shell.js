@@ -34,7 +34,7 @@
     const preview = node('div', 'workshop-draft-check');
     preview.setAttribute('role', 'group');
     preview.setAttribute('aria-label', '确认重置本次填写');
-    const notice = node('span', '', '将清空这张卡尚未提交的填写和附件。已保存的决定和项目文件会保留。');
+    const notice = node('span', '', '将清空这张卡尚未提交的填写和附件。已保存的决定和项目文件会保留。只通知 Codex 草稿已清空，不发送草稿内容。');
     const cancel = node('button', '', '取消');
     const confirm = node('button', 'workshop-confirm-draft', '确认重置草稿');
     preview.append(notice, cancel, confirm);

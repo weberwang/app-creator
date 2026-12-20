@@ -212,6 +212,7 @@
         "requiresDetail": {"type": "boolean"}
       }
     },
+    "observedVisibleText": { "type": "array", "items": { "type": "string", "minLength": 1 } },
     "generationInputs": {
       "type": "object",
       "required": ["mode", "references", "preserve"],

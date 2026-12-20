@@ -509,13 +509,15 @@
       const openReceipt = () => window.workshopCardClient?.open(snapshot, rawRequest);
       if (!snapshot.editorSelection?.platformRequestId) openReceipt();
       elements.connection.hidden = true;
-      projectEvents = mountProjectWorkshop({ callTool, rawRequest, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text) => {
+      projectEvents = mountProjectWorkshop({ callTool, rawRequest, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text, reset) => {
         // 阶段 8 只发送后端生成的请求引用，签名密码由本机构建环境提供。
         if (!window.workshopCardClient
           && (/^\$app-creator-workshop:/u.test(text) || /调用 read_platform_release_request/u.test(text))) {
           throw new Error('工坊交接组件不可用，请刷新后重试。');
         }
-        const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        // 回退后可能先重开原卡，始终绑定操作本身的回执，不能借用新卡或其他请求的消息。
+        const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text }],
+          ...(reset && window.workshopCardClient && { _workshopReset: reset }) });
         if (sent?.isError) throw new Error('未能通知当前聊天。');
       } });
     }

@@ -19,6 +19,7 @@
     <div id="workshop-history"></div>
     <div class="workshop-reset">
       <p id="workshop-reset-status" class="workshop-notice" role="status" aria-live="polite" tabindex="-1"></p>
+      <p id="workshop-draft-status" class="workshop-notice" role="status" aria-live="polite"></p>
       <section id="workshop-reset-panel" hidden aria-labelledby="workshop-reset-title">
         <h3 id="workshop-reset-title" tabindex="-1">重置</h3>
         <div class="workshop-reset-fields">
@@ -102,6 +103,7 @@
     }
     // 只替换阶段详情，审阅时仍可查看阶段进度并切换待办。
     const inlineReview = window.mountWorkshopInlineReview?.({ root: document.getElementById('workshop-preview'),
+      onDraftReset: (target) => notifyWorkshopDraftReset(callTool, projectPath, target, sendMessage),
       rawRequest, onPrevious: (target) => openReset({ ...target, previous: true }), onClose: async (origin) => {
         await refresh();
         if (!inlineReview?.active) window.workshopReviewShell?.restoreFocus(origin);
@@ -277,7 +279,7 @@
         return elements.resetReason.focus?.();
       }
       const version = resetVersion;
-      let reopen;
+      let reopen, previousResult;
       setResetBusy(true);
       elements.resetConfirm.setAttribute('aria-busy', 'true');
       elements.resetConfirm.textContent = elements.resetStatus.textContent = resetToken ? '正在执行重置…' : '正在核对审阅依赖…';
@@ -301,6 +303,7 @@
         elements.resetStatus.classList.add('is-complete');
         elements.resetStatus.focus?.();
         if (target.previous) {
+          previousResult = result;
           inlineReview.leave();
           selectedStageId = target.stageId;
           selectedModulePath = target.stageId === 'scene-production' ? target.workItemPath : '';
@@ -313,7 +316,7 @@
             if (!reopen) elements.resetStatus.textContent += ' 当前材料还不能直接打开，请查看阶段提示并重新送审。';
           }
         } else {
-          if (!target.targetStage) await notifyWorkshopReviewReset(result, target, sendMessage, elements.resetStatus);
+          await notifyWorkshopReviewReset(result, target, sendMessage, elements.resetStatus);
           await refresh(target.targetStage ? target.workItemPath : fixedItem, true);
         }
       } catch (error) {
@@ -325,6 +328,8 @@
         setResetBusy(false);
       }
       if (reopen) await openPendingReview(reopen, reopen);
+      // 先回到原稿，消息超时或失败也不能阻止用户继续修改。
+      if (previousResult) await notifyWorkshopReviewReset(previousResult, target, sendMessage, elements.resetStatus);
     }
 
     /** 渲染可通过鼠标或键盘选择的阶段节点。 */
@@ -627,7 +632,7 @@
       const recheck = review.recheck;
       if (recheck ? !button || !recheck.key || recheck.upstreamStageId || recheck.upstreamReviewId
         : workshopReviewState(review) !== 'PENDING' || review.openable === false) return;
-      closeReset();
+      if (resetTarget) closeReset();
       const version = previewVersion;
       openingVersion = version;
       setWorkshopOpening(button, true);
@@ -639,7 +644,8 @@
         // 按需读取的模块记录没有会话入口，草稿只在同一项目、工作项和制作轮次内有效。
         const owner = !review.entryId && stage?.id === 'scene-production'
           && currentData.workItems?.find((row) => row.path === workItemPath && row.projectId === currentData.current?.projectId);
-        inlineReview?.prepare?.(workshopReviewContext(stage, module, selectedVisualStage, overview, button), owner);
+        inlineReview?.prepare?.({ ...workshopReviewContext(stage, module, selectedVisualStage, overview, button),
+          workItemPath: workshopDraftWorkItem(currentData, projectPath, workItemPath) }, owner);
         let target = recheck ? { reviewId: review.id, recheckKey: recheck.key } : { reviewId: review.entryId || review.id };
         if (!inlineReview) throw new Error('卡内审阅未就绪，请重新打开工坊。');
         const source = currentData.reviewEntries?.find((row) => row.id === target.reviewId)?.balanceSource;

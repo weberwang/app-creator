@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,7 @@ async function connect(t, root) {
   const child = spawn(process.execPath, [MCP, '--compact-tools'], {
     cwd: root, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
     env: { ...process.env, WORKSHOP_REVIEW_TABS_DIR: join(root, 'tabs'),
+      WORKSHOP_CONTINUATION_STATE_DIR: join(root, 'continuations'),
       STAGE2_REVIEW_TOKENS_DIR: join(root, 'tokens'), WORKSHOP_RESET_PREVIEWS_DIR: join(root, 'previews') },
   });
   const exited = once(child, 'exit');
@@ -76,6 +78,24 @@ test('阶段 2 原地重置后，同连接的旧待审入口失效，重送可�
   const { token } = await call('preview_app_workshop_reset', { ...target, targetStage: stage, reason: '重新确定收费方式' });
   const receipt = await call('apply_app_workshop_reset', { projectPath: repo, token });
   assert.equal(receipt.reset, true);
+  const request = receipt.workshopContinuation;
+  assert.equal(request.workItemPath, workItemPath);
+  assert.match(request.message, /已重置阶段「产品定义与版本规划」.*重新确定收费方式.*claim_workshop_continuation/su);
+  assert.ok(!request.message.includes(token) && !request.message.includes(repo));
+  const id = { ...target, requestId: request.requestId };
+  const { deliveryId } = await call('begin_workshop_continuation_delivery', id);
+  await call('finish_workshop_continuation_delivery', { ...id, deliveryId, result: 'sent' });
+  // 刷新或重复确认只回读原结果，不新建任务，也不再向宿主发消息。
+  const replay = await call('apply_app_workshop_reset', { projectPath: repo, token });
+  assert.equal(replay.workshopContinuation.requestId, request.requestId);
+  assert.equal(replay.workshopContinuation.status, 'waiting');
+  assert.equal((await call('begin_workshop_continuation_delivery', id)).canSend, false);
+  const claimId = randomUUID();
+  const claim = await call('claim_workshop_continuation', { requestId: request.requestId, claimId });
+  assert.equal(claim.payload.action, 'stage-reset');
+  assert.equal(claim.payload.context.targetStage, stage);
+  assert.equal(claim.payload.context.revision, String(receipt.revision));
+  assert.match(claim.instruction, /按重置原因修订.*不得重复重置/u);
   const after = await readWork(repo, workItemPath);
   assert.deepEqual([after.stageId, after.globalState, after.revision], [stage, 'INTAKE', before.revision + 1]);
   const refreshed = await call('read_app_workshop', target);
@@ -91,10 +111,21 @@ test('阶段 2 原地重置后，同连接的旧待审入口失效，重送可�
   assert.equal((await readWork(repo, workItemPath)).revision, after.revision);
   const siblingCard = await call('read_app_workshop', other);
   assert.ok(siblingCard.reviewEntries.some((entry) => entry.id === sibling.focusReviewId && entry.openable));
-  const next = await call('refresh_app_workshop', { ...target, ...review });
+  const previousReview = { workItemPath, requestId: request.requestId, claimId };
+  const next = await call('refresh_app_workshop', { ...target, ...review, previousReview });
+  assert.equal((await call('read_workshop_continuation', id)).status, 'review-ready');
   assert.notEqual(next.focusReviewId, old.reviewId);
   const opened = await call('open_workshop_inline_review', { editorId, workItemPath, reviewId: next.focusReviewId });
   assert.equal(opened.snapshot.decision, 'PENDING');
+  // 连续重置同一阶段，已被下一轮取代的请求不得再发起返工。
+  const requests = [];
+  for (const reason of ['重排价格', '补充购买条件']) {
+    const preview = await call('preview_app_workshop_reset', { ...target, targetStage: stage, reason });
+    const result = await call('apply_app_workshop_reset', { projectPath: repo, token: preview.token });
+    requests.push(result.workshopContinuation.requestId);
+  }
+  assert.notEqual(requests[0], requests[1]);
+  await call('claim_workshop_continuation', { requestId: requests[0], claimId: randomUUID() }, /工作项已换版/);
 });
 
 test('同名批次按实际确认时间回退，重连和重置后重新核对轮次与材料', async (t) => {

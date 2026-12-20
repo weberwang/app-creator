@@ -13,7 +13,7 @@ function visualContext(repo, work, steps) {
   return { plan, ...targetContext(repo, work, plan, steps, { historical: work.globalState === 'COMPLETE' }) };
 }
 
-/** 简报不带可交互标记，回到同一份 V1 方案区分可点的激励入口和等待、已领等只读状态。 */
+/** 根据 V1 点位和交互条件区分可点的激励入口与等待、已领等只读状态。 */
 function gameMasterFocus(stack, plan, stateId) {
   if (!GAME_STACKS.includes(stack)) return '';
   const rewarded = new Set((plan.placements ?? []).filter(point => point.format === 'rewarded').map(point => point.id));
@@ -52,14 +52,14 @@ export function visualWorkshopTargets(repo, work, policy) {
     return [{
       id: 'visual:master:' + requestId, label: '完整效果图', productionStep: 'master',
       method, stateId, viewport, safeArea, composition, constraints, ...(levelId && { levelId }),
-      ...(controlSpecs.length && { controlSpecs }),
+      ...(brief.controlSpecs?.length && { controlSpecs }),
       briefRef, designRequestId: requestId, workItemId: work.workItemId, objectId: work.visual.objectId,
       basis: [briefRef, brief.modulePlanRef, levelRef].filter(Boolean), styleBaselineRef: brief.globalVisualBaselineRef,
       promptFocus: 'V2.1 依据简报、V1 模块方案、关卡配置和阶段 4 美术规范制作一张完整高保真效果图。'
         + '只绘制代表状态下全部可见内容，遵守视口、安全区、空间比例和关卡实际布局。全局稿只用于提取美术方向，不沿用构图。'
         + '其他状态只按必要差异补图，禁止用功能流程图、运行截图或占位草图替代主稿。交稿后整批送审，用户确认前不得拆解。'
         + '产出目标视口尺寸的 PNG。visual-master 交稿记录的 requestId 用 designRequestId，回填工坊候选用外层 requestId。'
-        + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs，按控件绑定可见文字下标和读屏名称。交稿保留实际提示词及输入，未出图状态用 stateControls。' : '')
+        + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs。仅按 presentation 绘图，逐项绑定可见文字下标，读屏名只作核对。交稿保留实际提示词、输入与成稿文字读数 observedVisibleText，未出图状态用 stateControls。' : '')
         + (GAME_STACKS.includes(work.stack) ? '有装饰底图时按基准画幅构图，预留可自然延展的边缘，保持玩法可读，出血辅助线不入画。考虑前后景遮挡、独立停靠和移动后露出的环境，完整画面不拼入分层示意。' : '')
         + UI_LAYOUT_RULE + gameMasterFocus(work.stack, plan, stateId),
     }];

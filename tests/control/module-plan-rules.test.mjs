@@ -170,6 +170,8 @@ test('V1 从已交付的冲刺示例读取设计，检查依据、真实影响�
   assert.throws(f.read, /影响必须引用已登记/);
   f.plan.entries.push(f.entry('state', 'cooling'), f.entry('element', 'dash-button'),
     f.entry('transition', 'release', { fromStateId: 'active', toStateId: 'cooling', trigger: '成功释放' }));
+  f.plan.controls = [{ id: 'dash-button', stateId: 'active', semantic: { action: 'dash', object: 'hero' },
+    presentation: { icons: ['冲刺'], visibleText: [], stateFeedback: 'press' }, accessibleName: '冲刺' }];
   f.plan.rules.flows[0].stateIds.push('cooling');
   f.plan.rules.flows[0].transitionIds.push('release');
   assert.doesNotThrow(f.read);

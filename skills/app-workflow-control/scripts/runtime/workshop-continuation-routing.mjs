@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { STAGES } from './constants.mjs';
+import { STAGES, STAGE_LABELS } from './constants.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { inspectWork, loadWork } from './workflow.mjs';
 import { advanceProjectReviewStage } from './project-review-card.mjs';
@@ -180,21 +180,42 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
   return record;
 }
 
-/** 重置撤销了旧决定，只按本次确认登记一次返工，不借用已失效的决定引用。 */
-async function attachReviewReset(args, output) {
+/** 只从已核实的操作结果组织正文。草稿和用户自行改稿只通知，不授权模型接手修改。 */
+function resetHandoff(name, args, value) {
+  if (name === 'prepare_workshop_draft_reset') {
+    const discard = value.action === 'discard';
+    return { node: 'draft', intent: 'notice', dedupeKey: args.operationId,
+      payload: { action: discard ? 'draft-discard' : 'draft-reset', context: { reviewId: value.reviewId } },
+      summary: `已${discard ? '放弃' : '重置'}「${value.title}」的审阅草稿。已保存的决定和工程文件不变。请等待用户后续操作，无需返工或推进。` };
+  }
+  if (name === 'apply_app_workshop_reset') {
+    const { stageId, targetStage, visualStage, revision, reason } = value;
+    const title = STAGE_LABELS[targetStage] || '阶段 5 · ' + targetStage;
+    const actual = visualStage && visualStage !== targetStage ? '实际从 ' + visualStage + ' 恢复。' : '';
+    return { node: [stageId, visualStage ?? '', 'stage-reset'].join('/'), intent: 'task', dedupeKey: args.token,
+      payload: { action: 'stage-reset', context: { targetStage, revision: String(revision) } },
+      summary: [`已重置阶段「${title}」。${actual}`, `重置原因「${reason}」`,
+        '请回读当前工作项，按原因修订受影响内容并重新送审。不要重复重置或代替用户确认。'].join('\n') };
+  }
+  const { reviewId, reason, review: { stageId, visualStage, kind, title, batchId } } = value;
+  // 专项卡在审阅列表和送审入口使用不同名称，回执按送审入口的节点核对。
+  const targetKind = kind === 'display-plan' ? 'sketch' : ['entity-review', 'foundation-data'].includes(kind) ? 'entities' : kind;
+  const node = [stageId, visualStage ?? '', targetKind].join('/');
+  const context = { reviewId, ...(batchId && { batchId }) };
+  return { node, intent: value.reopenOnly ? 'notice' : 'task', dedupeKey: args.token,
+    payload: { action: value.reopenOnly ? 'review-reopen' : 'review-reset', context },
+    summary: [value.reopenOnly ? `已回退到上一步审阅「${title}」。` : `已重置审阅「${title}」。`, `重置原因「${reason}」`,
+      `本次涉及 ${value.affectedReviews.length} 项审阅。` + (value.reopenOnly
+        ? '请等待用户在原卡修改并提交，不要自动返工、送审或推进。' : '请按原因修订并重新送审。')].join('\n') };
+}
+
+/** 落盘操作按确认令牌去重，本地草稿按一次确认的操作编号去重。 */
+async function attachReset(name, args, output) {
   const value = output.structuredContent;
   try {
-    const { workItemPath, reviewId, reason, review } = value;
-    const { stageId, visualStage, kind, title, batchId } = review;
-    // 专项卡在审阅列表和送审入口使用不同名称，回执按送审入口的节点核对。
-    const targetKind = kind === 'display-plan' ? 'sketch' : ['entity-review', 'foundation-data'].includes(kind) ? 'entities' : kind;
-    const node = [stageId, visualStage ?? '', targetKind].join('/');
-    const context = { reviewId, ...(batchId && { batchId }) };
-    const summary = [`已重置审阅「${title}」。`, `重置原因「${reason}」`,
-      `本次涉及 ${value.affectedReviews.length} 项审阅。请按原因修订并重新送审。`].join('\n');
+    const handoff = resetHandoff(name, args, value);
     const workshopContinuation = await registerWorkshopContinuation(args.projectPath, {
-      workItemPath, node, intent: 'task', dedupeKey: args.token, payload: { action: 'review-reset', context },
-      summary, instruction: '按重置原因修订并重新送审。',
+      workItemPath: value.workItemPath, ...handoff, instruction: handoff.intent === 'notice' ? '等待用户操作。' : '按重置原因修订并重新送审。',
     });
     return { ...output, structuredContent: { ...value, workshopContinuation } };
   } catch {
@@ -206,8 +227,9 @@ async function attachReviewReset(args, output) {
 /** 在真实用户操作已落盘后生成跨窗口共用的续作请求。 */
 export async function attachWorkshopContinuation(name, args, output, signal) {
   const value = output.structuredContent;
-  if (name === 'apply_app_workshop_review_reset' && !output.isError && value?.reset === true && !args.reopenOnly) {
-    return attachReviewReset(args, output);
+  if (!output.isError && (name === 'prepare_workshop_draft_reset' ||
+    (['apply_app_workshop_review_reset', 'apply_app_workshop_reset'].includes(name) && value?.reset === true))) {
+    return attachReset(name, args, output);
   }
   if (!output.isError && value?.feedbackOnly === true) {
     return { ...output, structuredContent: { ...value, handoffText: workshopReviewText(value) } };
@@ -267,6 +289,7 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
   if (entry.payload?.action === 'review-reset') return sameWork && entry.node === candidate;
+  if (entry.payload?.action === 'stage-reset' && (!sameWork || fromPhase !== toPhase)) return false;
   if (entry.intent === 'revise') return sameWork && (entry.node === candidate || isDesignRevision(entry, candidate, target));
   if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);

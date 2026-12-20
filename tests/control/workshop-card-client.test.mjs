@@ -589,6 +589,54 @@ test('附件总大小超过限制时保留原有附件', async () => {
   assert.match(root.controls.children[3].textContent, /10 MiB/);
 });
 
+test('回退消息绑定自己的回执，重开后的待审和附件不能跟随投递', async () => {
+  const { api, root } = await client();
+  const chooser = root.controls.children[1];
+  chooser.files = [{ name: '新草稿.png', type: 'image/png', size: 1 }];
+  chooser.dispatch('change');
+  const notice = { ...continuation(), requestId: 'reset-id', message: '已回退，请等待用户修改。' };
+  const calls = [];
+  /** 模拟重开原卡后同时存在另一个请求，检查通知沿用原始目标。 */
+  async function raw(method, params) {
+    calls.push({ method, params });
+    if (params?.name === 'begin_workshop_continuation_delivery') {
+      return { structuredContent: { ...notice, canSend: true, deliveryId: 'one', status: 'delivering' } };
+    }
+    if (params?.name === 'finish_workshop_continuation_delivery') return { structuredContent: { ...notice, status: 'completed' } };
+    return {};
+  }
+  api.open({ workshopContinuation: continuation() }, raw);
+  const params = { role: 'user', content: [{ type: 'text', text: notice.message }], _workshopReset: notice };
+  await assert.rejects(api.request(raw, 'ui/message', { ...params, content: [] }), /通知凭据/u);
+  await api.request(raw, 'ui/message', params);
+  assert.equal(calls[0].params.arguments.requestId, notice.requestId);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), { method: 'ui/message', params: { role: 'user', content: params.content } });
+  assert.equal(calls[2].params.arguments.result, 'sent');
+  assert.equal(api.hasAttachments(), true);
+});
+
+test('前一条消息仍在等待宿主时，新一次草稿通知不串用请求或被吞掉', async () => {
+  const { api } = await client();
+  const received = [];
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  /** 第一次本地投递暂不返回，模拟用户再次清空或放弃另一张卡。 */
+  async function raw(method, params) {
+    if (method === 'ui/initialize') return { hostInfo: { name: 'App 制作工坊' } };
+    received.push(params.workshopContinuation.requestId);
+    if (received.length === 1) await wait;
+    return {};
+  }
+  await api.request(raw, 'ui/initialize', {});
+  const operations = ['first', 'second'].map(requestId => api.request(raw, 'ui/message', {
+    _workshopReset: { ...continuation(), requestId, message: '已重置草稿', noticeOnly: true },
+    role: 'user', content: [{ type: 'text', text: '已重置草稿' }],
+  }));
+  release();
+  await Promise.all(operations);
+  assert.deepEqual(received, ['first', 'second']);
+});
+
 test('本机编辑器只登记队列，由聊天预览负责实际送达', async () => {
   const { api } = await client();
   const calls = [];

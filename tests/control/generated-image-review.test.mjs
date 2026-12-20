@@ -16,7 +16,7 @@ test('统一历史生图决议只采用实际提示词，保留附件、部件�
   writeFileSync(join(repo, 'runtime.png'), minimalPng(32, 24));
   const asset = { assetId: 'picture', output: 'runtime.png', designItemIds: ['panel'] };
   const record = {
-    assetId: 'picture', candidateId: 'candidate', referenceTarget: source.path,
+    assetId: 'picture', candidateId: 'candidate', referenceTarget: source.path, observedVisibleText: [],
     region: { id: 'panel', requiresDetail: false, bounds: { x: 2, y: 2, width: 32, height: 24 } },
     generationInputs: { artifact: { kind: '位图', purpose: '正式背景' }, mode: 'reproduce', requiredVisibleText: [],
       sections: [{ id: 'background', origin: 'fact', text: '保留蓝色面板' }], preserve: ['面板尺寸'],

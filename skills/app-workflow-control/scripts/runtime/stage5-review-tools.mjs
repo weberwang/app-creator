@@ -393,7 +393,9 @@ function assertSubmissionReady(repo, work, manifest) {
     assertUIPlan(plan, Boolean(work.visual));
     assertPlacementPlan(work, plan);
     assertFeedbackPlan(work, plan, { repo });
-    if (plan.placements?.length) assertPlacementPeers(repo, work, plan, validateProductionScope(repo, work));
+    if (plan.placements?.length || plan.controls?.some(row => row.semantic?.sharedKey)) {
+      assertPlacementPeers(repo, work, plan, validateProductionScope(repo, work));
+    }
   }
   assertGameReviewStates(repo, work, manifest, plan?.entries);
 }

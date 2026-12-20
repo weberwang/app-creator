@@ -25,7 +25,7 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。
 
-涉及客户端界面文案时，先读取[通用文案原则](../app-domain-toolkit/references/ui-copy-principles.md)，再按当前技术栈完成规格、设计与实现。无界面服务器按本栈明确调用方、接口、数据、任务、错误合同与验收，不要求游戏循环、页面或视觉候选。
+阶段 2 按[最小充分信息表达](../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)明确用户所需信息、操作、条件及后果。无界面服务仅核对调用方、接口、数据、任务、错误合同与验收。
 
 首次全局视觉设计或生成方向候选前，必须按[通用分析的统一执行要求](../app-creator-workflow/references/professional-conventions.md#product-market-research)完成市场、竞品、受众与参考分析，并交接设计依据；仅制作设计稿时也须完成。已有有效结论经来源时效与本批适用性核对后直接复用，只补查缺失或变化部分；局部视觉增量沿用同一要求，不能将参考分析视为可选。市场实验仍按用户明确范围执行。
 

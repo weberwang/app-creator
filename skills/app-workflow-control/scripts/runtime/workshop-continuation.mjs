@@ -27,6 +27,10 @@ const activeSummaries = new Map();
 
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
+  'stage-reset': '先回读重置后的工作项和当前阶段，按重置原因修订受影响内容，在原工坊重新送审。不得重复重置、沿用失效决定、代替用户确认或自动发布。',
+  'review-reopen': '已回退到上一步审阅，请等待用户修改并提交。',
+  'draft-reset': '已重置当前审阅草稿，请等待用户提交。',
+  'draft-discard': '已放弃审阅草稿，原决定和工程文件不变，无需返工。',
   'review-reset': '原审阅决定已撤回。先回读当前工作项及审阅状态，按重置原因修订同一项和批次，在原工坊重新送审并等待用户确认。不得重复执行重置、沿用旧确认或自动推进。',
   'stage4-style-source': '根据用户选择推荐游戏画法并送审。',
   'stage4-online-reference': '按「卡片按需联网」补充阶段 4 参考，结合当前方案更新一套推荐及理由，在原卡重新送审。',
@@ -36,6 +40,10 @@ const ACTION_INSTRUCTIONS = {
   'entity-revision': '按数据实体已保存的请求修改方案并重新送审。',
 };
 const ACTION_FIELDS = {
+  'stage-reset': ['targetStage', 'revision'],
+  'review-reopen': ['reviewId', 'batchId'],
+  'draft-reset': ['reviewId'],
+  'draft-discard': ['reviewId'],
   'review-reset': ['reviewId', 'batchId'],
   'stage4-style-source': ['keywords'],
   'stage4-online-reference': ['proposalPath', 'proposalSha256', 'styleId', 'customDirection'],
@@ -69,6 +77,8 @@ function stateDirectory(create = false) {
 /** 工作项仍为阶段权威，账本只保存续作身份与发送进度。 */
 function context(projectPath, workItemPath) {
   const repo = realpathSync(projectPath);
+  // 项目级草稿没有工作项文件。该身份仅可投递通知，不能注册或领取执行任务。
+  if (workItemPath === '@project') return { repo, workItemPath, work: { workItemId: '@project' } };
   const path = repoPath(repo, workItemPath, '工作项路径').relative;
   const work = loadWork(repo, path);
   return { repo, work, workItemPath: path };
@@ -147,7 +157,7 @@ function taskSummary(entry) {
 /** 原审阅卡可能已过期，按领取时的实际模块阶段提示执行方式，不沿用旧卡阶段。 */
 export function continuationInstruction(entry, work, record) {
   // 撤回后只要求修订重审，不能附加持续制作或跨阶段推进的默认指令。
-  if (entry.payload?.action === 'review-reset') return ACTION_INSTRUCTIONS['review-reset'];
+  if (['review-reset', 'stage-reset'].includes(entry.payload?.action)) return ACTION_INSTRUCTIONS[entry.payload.action];
   // 范围还未批准时不附加“持续设计并送审”的默认指令，避免把暂缓作为继续制作处理。
   if (entry.node.endsWith('/content-plan') && (entry.intent !== 'advance' || record?.selectedId !== 'approve')) {
     return continuationAction(entry, work, record);
@@ -312,7 +322,11 @@ function validatePayload(payload) {
     } else if (payload.action.startsWith('stage4-') && (!context.proposalPath || !HASH.test(context.proposalSha256 ?? ''))) throw new WorkflowError('专项续作缺少风格方案');
     if (payload.action === 'stage3-entity-deletion' && !context.token) throw new WorkflowError('专项续作缺少审阅令牌');
     if (payload.action === 'entity-revision' && !context.linkToken) throw new WorkflowError('专项续作缺少实体令牌');
-    if (payload.action === 'review-reset' && !context.reviewId?.trim()) throw new WorkflowError('重置续作缺少审阅身份');
+    if (['review-reset', 'review-reopen', 'draft-reset', 'draft-discard'].includes(payload.action)
+      && !context.reviewId?.trim()) throw new WorkflowError('重置续作缺少审阅身份');
+    if (payload.action === 'stage-reset' && (!context.targetStage || !/^\d+$/u.test(context.revision))) {
+      throw new WorkflowError('阶段重置续作缺少目标或工作项版本');
+    }
     return;
   }
   const allowed = payload.linkToken ? ['linkToken'] : ['requestId', 'platformId', 'stageId', 'visualStage'];
@@ -325,8 +339,11 @@ function validatePayload(payload) {
 
 /** 返回界面需要的状态，领取凭据和内部指令不随只读查询暴露。 */
 function present(current, entry) {
+  // 仅告知用户操作的消息没有可领取的工作，送达后也不能提示模型继续执行。
+  const summary = activeSummaries.get(entry.id) || sourceSummary(current, entry) || taskSummary(entry);
   return { projectPath: current.repo, workItemPath: current.workItemPath, requestId: entry.id, status: entry.status,
-    message: continuationMessage(activeSummaries.get(entry.id) || sourceSummary(current, entry) || taskSummary(entry), entry.id),
+    ...(entry.intent === 'notice' && { noticeOnly: true }),
+    message: entry.intent === 'notice' ? summary || '操作通知已送达。' : continuationMessage(summary, entry.id),
     ...(entry.detail && { detail: entry.detail }), ...(entry.receipt && { receipt: entry.receipt }) };
 }
 
@@ -360,6 +377,9 @@ export function readWorkshopContinuationForSource(projectPath, { workItemPath, n
 
 /** 仅由可信服务端在保存决定或登记请求后注册，同一来源的重复操作沿用原请求。 */
 export async function registerWorkshopContinuation(projectPath, { workItemPath, node, intent, source, payload, dedupeKey, summary, instruction }, signal) {
+  if (workItemPath === '@project' && (intent !== 'notice' || !['draft-reset', 'draft-discard'].includes(payload?.action))) {
+    throw new WorkflowError('项目级草稿只允许登记操作通知');
+  }
   const initial = context(projectPath, workItemPath);
   if (typeof node !== 'string' || !node.trim() || node.length > 200 || typeof intent !== 'string' || !intent.trim() || intent.length > 100
     || typeof instruction !== 'string' || !instruction.trim() || instruction.length > 4000
@@ -485,6 +505,16 @@ export function beginWorkshopContinuationDelivery(projectPath, args, signal) {
   });
 }
 
+/** 通知在宿主确认接收时结束。超时和迟到回执走同一结算规则，不生成无人能领取的等待任务。 */
+function settleDelivery(entry, result) {
+  if (entry.intent === 'notice' && result === 'sent') {
+    entry.status = 'completed';
+    trimFinished(entry);
+    return;
+  }
+  entry.status = { sent: 'waiting', failed: 'registered', unknown: 'delivery-unknown' }[result];
+}
+
 /** 只有发送方可结算本次尝试，未知结果继续等待领取或外部确定证据。 */
 export function finishWorkshopContinuationDelivery(projectPath, args, signal) {
   return mutate(projectPath, args, signal, 'finishWorkshopContinuationDelivery', (_current, entry) => {
@@ -497,7 +527,7 @@ export function finishWorkshopContinuationDelivery(projectPath, args, signal) {
       if (['running', 'review-ready', 'opened', 'blocked', 'completed'].includes(entry.status)) return {};
       throw new WorkflowError('交接发送状态已变化');
     }
-    entry.status = { sent: 'waiting', failed: 'registered', unknown: 'delivery-unknown' }[args.result];
+    settleDelivery(entry, args.result);
     // 拒收回执也可能丢失，保留本次凭据供幂等结算，下一次领取会生成新凭据。
     return {};
   });
@@ -515,7 +545,7 @@ export function reconcileWorkshopContinuationDelivery(projectPath, args, { verif
       }
       return {};
     }
-    entry.status = { sent: 'waiting', failed: 'registered', unknown: 'delivery-unknown' }[result];
+    settleDelivery(entry, result);
     return {};
   });
 }
@@ -534,6 +564,7 @@ export function reconcileHostDelivery(projectPath, args, signal) {
 /** 模型领取时核对真实依据；同一领取凭据重试可恢复，其他领取者不能重复执行。 */
 export function claimWorkshopContinuation(projectPath, args, signal) {
   return mutate(projectPath, args, signal, 'claimWorkshopContinuation', (current, entry) => {
+    if (entry.intent === 'notice') return { claimed: false };
     // 调用方必须在首次请求前持有凭据，否则响应丢失便无法安全地证明领取身份。
     if (typeof args.claimId !== 'string' || !UUID.test(args.claimId)
       || args.claimId === entry.id || args.claimId === entry.deliveryId || entry.revokedClaims?.includes(args.claimId)) {
@@ -541,6 +572,10 @@ export function claimWorkshopContinuation(projectPath, args, signal) {
     }
     const resume = entry.status === 'running' && args.claimId === entry.claimId;
     if (!resume && !['registered', 'delivering', 'delivery-unknown', 'waiting'].includes(entry.status)) return { claimed: false };
+    // 同阶段可以多次重置，较早的消息即使迟到也不能把旧原因应用到新一轮。
+    if (!resume && entry.payload?.action === 'stage-reset' && entry.payload.context.revision !== String(current.work.revision)) {
+      throw new WorkflowError('工作项已换版，请核对最新的阶段重置记录');
+    }
     const record = entry.source && verifySource(current, entry.source, entry).record;
     entry.claimId = args.claimId;
     entry.status = 'running';

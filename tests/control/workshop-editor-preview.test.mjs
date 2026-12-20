@@ -149,6 +149,48 @@ test('阶段 4 从单卡切到阶段重置后可预览跨模块影响，重新�
   assert.equal(resetAction(card), undefined);
 });
 
+test('阶段重置确认后只交接一次当前工作项的消息，拒绝错阶段、错归属和未成功的结果', async () => {
+  const stageId = 'foundation-engineering';
+  const work = { projectId: 'p', path: 'foundation.json', stageId, resetTargets: [{ id: stageId, label: '阶段 4' }] };
+  const snapshot = { current: work, workItems: [work], stages: [{ id: stageId, label: '基础工程' }] };
+  for (const mode of ['sent', 'failed', 'wrong-stage', 'wrong-owner', 'not-reset']) {
+    const { get, mount, wait } = await createProjectView({});
+    const messages = [], reads = [];
+    const request = { requestId: mode, message: '已重置阶段。', status: 'registered',
+      workItemPath: mode === 'wrong-owner' ? 'other.json' : work.path };
+    /** 预览、确认和重新读取分别模拟，不写项目文件。 */
+    async function callTool(name, args) {
+      if (name === 'read_app_workshop_stage') return { stageId, reviews: [] };
+      if (name === 'read_app_workshop') {
+        reads.push(args.workItemPath);
+        return snapshot;
+      }
+      if (name === 'preview_app_workshop_reset') return { token: 'preview', target: stageId, affectedStages: [] };
+      assert.equal(name, 'apply_app_workshop_reset');
+      return { reset: mode !== 'not-reset', targetStage: mode === 'wrong-stage' ? 'other' : stageId, workshopContinuation: request };
+    }
+    /** 发送失败仍应重新读取已重置的工作项。 */
+    async function sendMessage(...args) {
+      messages.push(args);
+      if (mode === 'failed') throw new Error('消息失败');
+    }
+    mount({ callTool, sendMessage, projectPath: 'project', snapshot });
+    await wait();
+    get('workshop-stage-reset').listeners.get('click')();
+    get('workshop-reset-reason').value = '重新规划';
+    get('workshop-reset-preview').listeners.get('click')();
+    await wait();
+    assert.deepEqual(messages, []);
+    const confirm = get('workshop-reset-confirm').listeners.get('click');
+    confirm();
+    confirm();
+    await wait();
+    assert.deepEqual(messages, ['sent', 'failed'].includes(mode) ? [[request.message, request]] : []);
+    assert.deepEqual(reads, ['wrong-stage', 'not-reset'].includes(mode) ? [] : [work.path]);
+    if (mode === 'failed') assert.match(get('workshop-reset-status').textContent, /已重置.*无需再次重置/u);
+  }
+});
+
 test('视觉模块的摘要和图片随阶段切换更新，原始记录路径不进入卡片', async () => {
   const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '模块', visualStage: 'V2' };
   const snapshot = { current: work, selection: 'selected', workItems: [work],
