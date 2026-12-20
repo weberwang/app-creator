@@ -205,6 +205,116 @@ test('刷新和断线恢复不以旧快照的失效焦点重开审阅', async ()
   assert.equal(ui.stageReads.length, 0);
 });
 
+test('手动刷新即使收到相同阶段摘要也重新读取详情，完成前持续反馈', async () => {
+  const current = { path: 'project.json', stageId: 'release', projectId: 'project' };
+  const ui = mount({ current, workItems: [current], stageStamp: 'same' });
+  const button = ui.get('workshop-refresh');
+  await ui.settle();
+  // 点击和初始版本查询重合，不能因摘要已知而吞掉这次操作。
+  button.emit('click');
+  const waiting = button.textContent;
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'same' });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.deepEqual(ui.stageReads, ['release', 'release']);
+  assert.equal(waiting, '正在刷新…');
+  assert.equal(button.textContent, '刷新');
+  assert.match(ui.get('workshop-notice').textContent, /已刷新/);
+  ui.window.emit('focus');
+  ui.reads.at(-1).resolve({ revision: 2, stageStamp: 'same' });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+});
+
+test('重置表单内点击刷新保留输入并说明延后，取消时执行一次', async () => {
+  const current = { path: 'project.json', stageId: 'release', projectId: 'project',
+    resetTargets: [{ id: 'release', label: '发布' }] };
+  const ui = mount({ current, workItems: [current] });
+  await ui.settle();
+  ui.get('workshop-stage-reset').emit('click');
+  ui.get('workshop-reset-reason').value = '未提交的原因';
+  ui.get('workshop-refresh').emit('click');
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 0);
+  assert.equal(ui.get('workshop-reset-reason').value, '未提交的原因');
+  assert.match(ui.get('workshop-notice').textContent, /重置.*刷新/);
+  ui.get('workshop-reset-cancel').emit('click');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.match(ui.get('workshop-notice').textContent, /已刷新/);
+});
+
+test('本地编辑器手动刷新也等待审阅结束，保留当前窗口与输入', async () => {
+  const ui = mount({ refreshRevision: undefined });
+  ui.view.open({ html: '修改意见', snapshot: { editorSession: 'child' } }, 'draft');
+  await ui.send('ui/notifications/initialized');
+  await ui.send('ui/notifications/workshop-editing');
+  ui.get('workshop-refresh').emit('click');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 0);
+  assert.equal(ui.view.active, true);
+  assert.match(ui.get('workshop-notice').textContent, /返回阶段详情.*刷新/);
+  ui.get('workshop-preview').next.children[0].emit('click');
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+  assert.match(ui.get('workshop-notice').textContent, /已刷新/);
+});
+
+test('刷新返回前开始填写重置原因，迟到的结果不能关闭表单', async () => {
+  const current = { path: 'project.json', stageId: 'release', projectId: 'project',
+    resetTargets: [{ id: 'release', label: '发布' }] };
+  let finish;
+  const ui = mount({ current, workItems: [current] }, {}, {
+    /** 由测试控制读取完成时机，保留用户开始填写后的响应。 */
+    read_app_workshop() { return new Promise(resolve => { finish = resolve; }); },
+  });
+  ui.get('workshop-refresh').emit('click');
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
+  ui.get('workshop-stage-reset').emit('click');
+  ui.get('workshop-reset-reason').value = '正在填写';
+  finish(ui.latest);
+  await ui.settle();
+  assert.equal(ui.get('workshop-reset-panel').hidden, false);
+  assert.equal(ui.get('workshop-reset-reason').value, '正在填写');
+  assert.match(ui.get('workshop-notice').textContent, /重置.*刷新/);
+  ui.get('workshop-reset-cancel').emit('click');
+  await ui.settle();
+  finish(ui.latest);
+  await ui.settle();
+  assert.match(ui.get('workshop-notice').textContent, /已刷新/);
+});
+
+test('展开记录后收起外层面板，内部展开的详情不再阻止刷新', async () => {
+  const ui = mount();
+  const root = ui.get('app-workshop');
+  // 内部详情仍为 open，但它的上层面板已折叠。
+  root.querySelector = selector => selector.includes('#workshop-history details[open]') ? {} : null;
+  ui.get('workshop-refresh').emit('click');
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
+  assert.equal(ui.refreshes.length, 1);
+});
+
+test('手动刷新失败或旧卡失效时明确提示，不报告成功', async () => {
+  const ui = mount();
+  const button = ui.get('workshop-refresh');
+  ui.bridge.failure = new Error('读取项目失败');
+  button.emit('click');
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
+  assert.match(ui.get('workshop-notice').textContent, /读取项目失败/);
+  assert.equal(button.disabled, false);
+  button.emit('click');
+  ui.reads.at(-1).resolve({ revision: 0, retired: true });
+  await ui.settle();
+  assert.equal(ui.get('workshop-connection').hidden, false);
+  assert.match(ui.get('workshop-connection').textContent, /最新工坊/);
+  assert.equal(button.disabled, true);
+  assert.equal(ui.refreshes.length, 1);
+});
+
 test('首次读取后空闲半小时和两小时均无请求，激活与连续刷新合并，旧卡退役后停止', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const ui = mount();
@@ -495,7 +605,112 @@ async function previousPanel() {
   return { ...ui, calls, panel, previous, service };
 }
 
-test('确认重置此审阅才通知 Codex，消息异常或已发送都不重复重置', async () => {
+test('单卡重置拒绝空白原因，准备失败或凭据不符时保留原因供重试', async () => {
+  const stageId = 'commercial-initiation';
+  const current = { path: 'project.json', projectId: 'project', stageId };
+  const target = { id: 'concept', workItemPath: current.path, historyId: 'current', title: '立项', decision: 'APPROVED', resettable: true };
+  const editorSelection = { stageId, resetMode: 'review', resetWorkItemPath: current.path, reviewId: target.id };
+  const calls = [];
+  let reply;
+  const ui = mount({ stages: [{ id: stageId, label: '立项' }], current, workItems: [current], editorSelection }, {}, {
+    /** 用同一个表单连续重试，核对每次请求的目标。 */
+    read_app_workshop_stage() { return { stageId, reviews: [target], outputs: [] }; },
+    /** 根据本轮数据模拟请求失败或服务端返回的凭据。 */
+    preview_app_workshop_review_reset(args) {
+      calls.push(args.reason);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    },
+    /** 记录实际被消费的令牌。 */
+    apply_app_workshop_review_reset(args) {
+      calls.push(args.token);
+      return { reset: true, reviewId: target.id };
+    },
+  });
+  await ui.settle();
+  const reason = ui.get('workshop-reset-reason');
+  const confirm = ui.get('workshop-reset-confirm');
+  reason.value = '   ';
+  reason.emit('input');
+  confirm.emit('click');
+  await ui.settle();
+  assert.deepEqual(calls, []);
+  assert.match(ui.get('workshop-reset-status').textContent, /填写重置原因/);
+  reason.value = '补充方案';
+  reason.emit('input');
+  for (reply of [
+    new Error('暂时无法读取审阅'),
+    { review: target },
+    { token: 'wrong-item', review: { ...target, workItemPath: 'other.json' } },
+    { token: 'stale', review: { ...target, historyId: 'previous' } },
+    { token: 'changed', review: { ...target, decision: 'REJECTED' } },
+  ]) {
+    confirm.emit('click');
+    await ui.settle();
+    assert.deepEqual(calls.splice(0), ['补充方案']);
+    assert.match(ui.get('workshop-reset-status').textContent, reply instanceof Error ? /暂时无法读取审阅/ : /审阅已变化/);
+    assert.equal(ui.get('workshop-reset-result').hidden, true);
+    assert.equal(reason.value, '补充方案');
+    assert.equal(confirm.disabled, false);
+    assert.equal(confirm.hidden, false);
+    assert.equal(confirm.textContent, '重置审阅');
+    assert.equal(ui.refreshes.length, 0);
+  }
+  reply = { token: 'fresh', review: target };
+  confirm.emit('click');
+  await ui.settle();
+  assert.deepEqual(calls, ['补充方案', 'fresh']);
+  assert.equal(ui.refreshes.length, 1);
+});
+
+test('核对超时不提交，执行超时用原令牌取回回执，不自动重置或重复通知', async () => {
+  const stageId = 'global-baseline';
+  const current = { path: 'project.json', projectId: 'project', stageId };
+  const target = { id: 'technical-plan', workItemPath: current.path, title: '技术方案', decision: 'APPROVED', resettable: true };
+  const editorSelection = { stageId, resetMode: 'review', resetWorkItemPath: current.path, reviewId: target.id };
+  const calls = [];
+  const ui = mount({ stages: [{ id: stageId, label: '技术方案' }], current, workItems: [current], editorSelection }, {
+    /** 只记录宿主收到的消息。 */
+    async sendMessage(text) { calls.push(text); },
+  }, {
+    /** 只允许对当前技术方案执行重置。 */
+    read_app_workshop_stage() { return { stageId, reviews: [target], outputs: [] }; },
+    /** 首次依赖核对超时，第二次返回真实可用的令牌。 */
+    preview_app_workshop_review_reset() {
+      calls.push('prepare');
+      if (calls.length === 1) throw new Error('操作超时，请刷新后重试。');
+      return { token: 'original', review: target };
+    },
+    /** 模拟已落盘但应答丢失，重试只返回同一次操作的回执。 */
+    apply_app_workshop_review_reset({ token }) {
+      calls.push(token);
+      if (calls.length === 3) throw new Error('操作超时，请刷新后重试。');
+      return { reset: true, reviewId: target.id, workshopContinuation: {
+        requestId: 'request', workItemPath: current.path, status: 'registered', message: '重送方案',
+      } };
+    },
+  });
+  await ui.settle();
+  const confirm = ui.get('workshop-reset-confirm');
+  const status = ui.get('workshop-reset-status');
+  ui.get('workshop-reset-reason').value = '修订技术方案';
+  confirm.emit('click');
+  assert.match(status.textContent, /正在核对审阅依赖/);
+  await ui.settle();
+  assert.match(status.textContent, /尚未提交重置/);
+  assert.deepEqual(calls, ['prepare']);
+  confirm.emit('click');
+  await ui.settle();
+  assert.match(status.textContent, /结果尚未确认/);
+  assert.deepEqual(calls, ['prepare', 'prepare', 'original']);
+  assert.equal(confirm.textContent, '重试本次重置');
+  confirm.emit('click');
+  await ui.settle();
+  assert.deepEqual(calls, ['prepare', 'prepare', 'original', 'original', '重送方案']);
+  assert.match(status.textContent, /已重置当前审阅/);
+});
+
+test('填写原因后一次点击即重置并通知 Codex，消息异常或已发送都不重复重置', async () => {
   const stageId = 'commercial-initiation';
   const current = { path: 'project.json', projectId: 'project', stageId };
   const target = { id: 'concept', workItemPath: current.path, title: '立项', decision: 'APPROVED', resettable: true };
@@ -513,8 +728,11 @@ test('确认重置此审阅才通知 Codex，消息异常或已发送都不重�
     }, {
       /** 只展示已选中的一张卡片。 */
       read_app_workshop_stage() { return { stageId, reviews: [target], outputs: [] }; },
-      /** 预览没有续作，确认后才能发送。 */
-      preview_app_workshop_review_reset() { return { token: 'reset-token', review: target, affectedStages: [] }; },
+      /** 只返回后台凭据，不依赖用于展示影响的明细。 */
+      preview_app_workshop_review_reset(args) {
+        calls.push(args.reason);
+        return { token: 'reset-token', review: target };
+      },
       /** 重放与首次确认使用同一个请求。 */
       apply_app_workshop_review_reset(args) {
         calls.push([args.token, args.reopenOnly]);
@@ -522,15 +740,18 @@ test('确认重置此审阅才通知 Codex，消息异常或已发送都不重�
       },
     });
     await ui.settle();
+    assert.equal(ui.get('workshop-reset-preview').hidden, true);
+    assert.equal(ui.get('workshop-reset-result').hidden, true);
+    assert.match(ui.get('workshop-reset-status').textContent, /发送给 Codex/u);
     ui.get('workshop-reset-reason').value = '补充同步方案';
-    ui.get('workshop-reset-preview').emit('click');
+    ui.get('workshop-reset-reason').emit('input');
     await ui.settle();
     assert.deepEqual(calls, []);
     assert.match(ui.get('workshop-reset-status').textContent, /发送给 Codex/u);
     ui.get('workshop-reset-confirm').emit('click');
     ui.get('workshop-reset-confirm').emit('click');
     await ui.settle();
-    assert.deepEqual(calls, [['reset-token', undefined], ...(['success', 'failed'].includes(mode) ? [request.message] : [])]);
+    assert.deepEqual(calls, ['补充同步方案', ['reset-token', undefined], ...(['success', 'failed'].includes(mode) ? [request.message] : [])]);
     assert.equal(ui.refreshes.length, 1);
     const status = ui.get('workshop-reset-status').textContent;
     assert.match(status, /已重置当前审阅/u);

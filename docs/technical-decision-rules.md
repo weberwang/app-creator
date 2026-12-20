@@ -313,7 +313,7 @@
 | N02 | 验 | [判定返工门禁失效](../skills/app-creator-workflow/references/decision-n.md#decision-n02) | 按恢复状态与实际影响域计算 F 门禁失效范围，视觉阶段编号单独判断。 | 需求影响 F0 至 F4，恢复到基线、方案或实施分别从 F1、F2 或 F3 起失效，具体视觉与对象影响域按控制器分支核对。 |
 | N03 | 验 | [恢复受阻或返工](../skills/app-creator-workflow/references/decision-n.md#decision-n03) | BLOCKED 按原状态恢复并核验所需条件，RETURN 按原因和影响范围准备新的证据轮次。 | 按允许的状态转换操作，COMPLETE 无直接后继，阶段重置有单独入口。 |
 | N04 | 判 | [局部对象发生变化](../skills/app-creator-workflow/references/decision-n.md#decision-n04) | 核对变化对象的源、宿主、消费者和引用版本，保留仍有效的决定并补做受影响验证。 | 共享依赖、实际组合或资源版本变化时，旧通过范围不能自动沿用。 |
-| N05 | 审 | [重置审阅或阶段](../skills/app-creator-workflow/references/decision-n.md#decision-n05) | 先区分单张审阅重置与任务阶段重置，核对项目、目标阶段及预览列出的下游影响后再确认。 | 普通局部修订不自动清除整阶段记录，删除工作流或工程文件为独立选择。 |
+| N05 | 审 | [重置审阅或阶段](../skills/app-creator-workflow/references/decision-n.md#decision-n05) | 工坊总览重置单张审阅时，填写原因后直接提交。重置整个阶段时，核对项目、目标阶段及预览列出的下游影响后再确认。 | 普通局部修订不自动清除整阶段记录，删除工作流或工程文件为独立选择。 |
 
 <a id="rules-o"></a>
 

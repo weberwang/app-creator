@@ -34,7 +34,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 已登记 PROJECT 的正式模块在同版阶段 4 完成后送审 V1。可见对象初始化前确定生产范围，传入 `--production-scope` 和 `--production-batch`。最终集成仅传总范围。Node.js 沿用冻结交付清单。
 - 各阶段已送审批次均须当前决定有效且通过。阶段 4、6、7 用[工坊审阅卡片](references/stage5-review-cards.md)的 `review: "workflow_evidence_review"` 分组展示工程证据，读取整卡决定后验收。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
-- 工坊总览可[重置审阅](references/workshop-stage-reset.md)。回退先预览，仅将勾选并核实的文件移入恢复目录。推进后可清理无引用的失效决定、作废快照和已登记的过期临时稿，保留历史、工程文件和在用材料。
+- [单卡重置](references/workshop-stage-reset.md)填写原因后直接提交。阶段重置先预览，仅将勾选并核实的文件移入恢复目录。推进后可清理无引用的失效决定、作废快照和已登记的过期临时稿，保留历史、工程文件和在用材料。
 - 已明确归属的文件按[工作项文件版本恢复](references/work-item-changes.md)记录版本或撤回指定改动。先冻结文件、预览冲突，再处理选定文件和中断恢复。
 - 新游戏的阶段 1–3、人工确认和回退按[游戏项目阶段](references/game-project-stages.md)执行，后续工作项绑定相同项目及架构模板。触发工作流后，最终答复末行写进度，例如 `进度 5/V1·待确认`。标准 MODULE 同样显示 V，发布用 `发布`。复用已知状态或 `metadata.progress`，未知仅查一次 `status --progress`，仍未知写 `进度 未登记`。纯查询省略。
 

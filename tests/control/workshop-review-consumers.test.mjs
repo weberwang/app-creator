@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 import { findReviewConsumers } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-consumers.mjs';
@@ -30,6 +32,34 @@ async function setup(t, type = 'FOUNDATION') {
   }
   return { repo, workPath, record, item, find };
 }
+
+test('同一轮重置按路径复用文件身份，跨模块和不同摘要的依赖仍独立判断', async t => {
+  const { repo, record, item, find } = await setup(t);
+  const source = await record('shared.json', { revision: 1 });
+  const wrong = { ...source, sha256: '0'.repeat(64) };
+  const plan = await record('many.json', { records: [wrong, ...Array(500).fill(source)] });
+  await item('one', 'PAGE', { visual: { modulePlanRef: plan } });
+  await item('two', 'PAGE', { visual: { modulePlanRef: plan } });
+  await item('other', 'PAGE', { visual: { modulePlanRef: wrong } });
+  const original = fs.existsSync;
+  let checks = 0;
+  // 数同一文件的磁盘探测次数，避免用机器速度判断是否发生重复扫描。
+  fs.existsSync = function countSharedChecks(path) {
+    if (path === join(repo, source.path)) checks++;
+    return original(path);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(find([source]), [['one', 'V1'], ['two', 'V1']]);
+    assert.ok(checks > 0 && checks < 20, '重复检查共享文件 ' + checks + ' 次');
+    const first = checks;
+    assert.deepEqual(find([wrong]), [['one', 'V1'], ['other', 'V1'], ['two', 'V1']]);
+    assert.ok(checks > first, '下一次核对应重新读取磁盘');
+  } finally {
+    fs.existsSync = original;
+    syncBuiltinESMExports();
+  }
+});
 
 test('已归档的修改依据与仅复验的工作项不成为当前审阅的实际依赖', async t => {
   const { workPath, record, item, find } = await setup(t);

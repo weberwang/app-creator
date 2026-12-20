@@ -196,7 +196,50 @@
       stageLabel: item.resetTargets.find(({ id }) => id === targetStage).label };
   }
 
-  /** 阶段回退与单卡撤回共用影响清单，清理选项仅在阶段重置中生效。 */
+  /** 服务端按当前依赖签发重置令牌。普通单卡只核对所选记录，不展示或依赖影响清单。 */
+  async function prepareWorkshopReset(callTool, projectPath, target, reason, elements) {
+    const scope = target.targetStage ? {
+      targetStage: target.targetStage, deleteWorkflowFiles: elements.resetWorkflowFiles.checked,
+      deleteEngineeringFiles: elements.resetEngineeringFiles.checked,
+    } : { reviewId: target.id };
+    const result = await callTool(target.targetStage ? 'preview_app_workshop_reset' : 'preview_app_workshop_review_reset',
+      { projectPath, workItemPath: target.workItemPath, ...scope, reason });
+    const validToken = typeof result?.token === 'string' && result.token;
+    const review = result?.review;
+    if (!target.targetStage && !target.previous) {
+      // 同名审阅可重送，拒绝重置已被替换的决定。没有历史索引的记录仍按当前工作项核对。
+      if (!validToken || review?.id !== target.id || (review.workItemPath && review.workItemPath !== target.workItemPath)
+        || (review.historyId && target.historyId && review.historyId !== target.historyId)
+        || (review.decision && review.decision !== target.decision)) {
+        throw new Error('审阅已变化或重置凭据不完整，请刷新工坊后重试。');
+      }
+      return result;
+    }
+    if (target.previous && (review?.historyId !== target.historyId || review?.workItemPath !== target.workItemPath)) {
+      throw new Error('上一步审阅已变化，请取消并刷新工坊后再试。');
+    }
+    const matches = target.targetStage ? result?.target === target.targetStage : review?.id === target.id;
+    if (!validToken || !matches || !Array.isArray(result.affectedStages)) throw new Error('重置预览内容不完整，请重试。');
+    return result;
+  }
+
+  /** 准备超时没有提交。执行超时可能已经落盘，只允许用原令牌重试并取回同一份回执。 */
+  function showWorkshopResetFailure(error, target, token, elements, invalidate) {
+    const timeout = /超时|timed?\s*out/iu.test(error.message);
+    if (timeout && token) {
+      elements.resetConfirm.textContent = '重试本次重置';
+      elements.resetStatus.textContent = '重置请求超时，结果尚未确认。可重试本次重置，系统会核对原请求。';
+    } else {
+      invalidate();
+      const message = error.message || '未能确认重置结果，请先刷新核对。';
+      elements.resetStatus.textContent = timeout ? '核对审阅依赖超时，尚未提交重置。请重试。'
+        : target.previous || target.targetStage ? message : message.replaceAll('重新预览', '重新选择审阅后重试');
+    }
+    elements.resetStatus.classList.add('is-error');
+    elements.resetStatus.focus?.();
+  }
+
+  /** 阶段回退与上一步审阅共用影响清单，清理选项仅在阶段重置中生效。 */
   function renderWorkshopResetImpact({ target, result, elements, resetField, renderTextList, currentData, makeElement, reviewStatus }) {
     if (target.previous) {
       // 同一模块可以连续审阅多批同名内容，确认前用本次预览中的阶段与批次区分。
@@ -217,8 +260,7 @@
     elements.resetResult.hidden = false;
     elements.resetConfirm.textContent = target.previous ? '确认回退并修改' : willMove ? '确认重置并清理' : '确认重置';
     elements.resetConfirm.hidden = false;
-    elements.resetStatus.textContent = target.previous || target.targetStage ? '请核对审阅和受影响范围。'
-      : '请核对审阅和受影响范围。确认后会将重置原因发送给 Codex，请它修改并重新送审。';
+    elements.resetStatus.textContent = '请核对审阅和受影响范围。';
   }
 
   /** 只交接本次已落盘的单卡重置。消息失败时保留重置结果，避免用户再次撤回。 */
@@ -291,7 +333,7 @@
   }
 
   /** 两种宿主共用同一个待刷新位置，自动通知不覆盖用户主动送审时指定的入口。 */
-  function createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, reconnect, current }) {
+  function createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, reconnect, current, elements }) {
     let pending, listener;
 
     /** 返回子卡、手动刷新和被动更新共用同一次读取。 */
@@ -301,20 +343,29 @@
       return update;
     }
 
-    /** 已经读过的工作项版本不再刷新，编辑中推迟到安全时机。 */
+    /** 只有自动通知按阶段摘要去重。手动刷新还要读取未纳入摘要的阶段详情。 */
     function flush() {
       if (!pending || listener?.blocked()) return;
-      if (root.isConnected === false || (pending.stageStamp && pending.stageStamp === current()?.stageStamp)) return take();
+      if (root.isConnected === false || (!pending.manual && pending.stageStamp && pending.stageStamp === current()?.stageStamp)) return take();
       if (document.hidden) return;
-      if (busy(pending) || root.querySelector('#workshop-tracking details[open], #workshop-history details[open], input:focus, textarea:focus, select:focus')) return;
+      // 折叠外层面板后，内部详情可能仍有 open 属性，不能一直阻塞刷新。
+      const reason = busy(pending)
+        || (root.querySelector?.('#workshop-tracking > details[open], #workshop-history > details[open]') && '收起问题跟踪或审阅历史后自动刷新。')
+        || (root.querySelector?.('input:focus, textarea:focus, select:focus') && '结束输入后自动刷新。');
+      if (reason) {
+        if (pending.manual) elements.notice.textContent = reason;
+        return;
+      }
       return refresh();
     }
 
     /** 上游阶段变化只刷新数据，不触发打开审阅卡或重放平台回执。 */
-    function notify(update) {
+    function notify(update, manual = false) {
+      const requested = manual || pending?.manual || update.manual;
       if (update.stageStamp || update.stageChanged) {
         if (!pending || pending.stageChanged) pending = { stageChanged: true, stageStamp: update.stageStamp };
       } else pending = update;
+      if (requested) pending = { ...pending, manual: true };
       return flush();
     }
 
@@ -326,8 +377,22 @@
     root.addEventListener('toggle', settled, true);
     const queue = { take, flush, notify, settled };
     listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, queue, reconnect, current });
-    // 本地独立编辑器没有宿主版本号，仍按用户操作直接读取。
-    return { ...queue, ...listener, manual: () => listener ? listener.request(true) : refresh() };
+    /** 从版本查询开始反馈。不能提前禁用按钮，否则刷新队列会把本次点击判为读取中。 */
+    async function manual() {
+      if (listener?.blocked() || elements.refresh.disabled) return;
+      elements.refresh.textContent = '正在刷新…';
+      elements.refresh.setAttribute('aria-busy', 'true');
+      elements.notice.classList.remove('is-error');
+      elements.notice.textContent = '';
+      try {
+        // 本地独立编辑器没有宿主版本号，同样经过队列以保护正在填写的表单。
+        await (listener ? listener.request(true) : notify({ stageChanged: true }, true));
+      } finally {
+        elements.refresh.textContent = '刷新';
+        elements.refresh.setAttribute('aria-busy', 'false');
+      }
+    }
+    return { ...queue, ...listener, manual };
   }
 
   /** 工程卡仍绑定原工作项时，只跟随控制器已识别的实际模块进度。 */

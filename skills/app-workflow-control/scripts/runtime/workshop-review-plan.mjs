@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
-import { readJson, repoPath, WorkflowError } from './io.mjs';
+import { readJson, repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
 import { loadWork } from './workflow.mjs';
 import { validateWork } from './validation.mjs';
 import { planEntityReviewReset } from './entity-review-reset.mjs';
@@ -173,8 +173,13 @@ function needsRewind(repo, workItemPath, work, selected, affected) {
   return selected.kind === 'module-plan' && !work.visual && !['PROPOSAL', 'REVIEW'].includes(work.globalState);
 }
 
-/** 计划阶段不落盘；确认必须重新加载所有决定、消费关系及回退计划。 */
+/** 每轮同步核对独立复用已验证的真实路径。退出即释放，锁内重算与后续写入不沿用预览数据。 */
 export function planReviewReset(repo, input) {
+  return withInspectionPaths(() => collectReviewReset(repo, input));
+}
+
+/** 计划阶段不落盘，确认时重新加载所有决定、消费关系及回退计划。 */
+function collectReviewReset(repo, input) {
   const { workItemPath, reviewId, reason } = input;
   const work = loadWork(repo, workItemPath);
   const rows = reviewNodes(repo, workItemPath, work);

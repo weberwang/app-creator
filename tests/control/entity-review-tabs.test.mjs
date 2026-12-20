@@ -301,7 +301,7 @@ test('聊天面板隐藏当前工作项，刷新和阶段预览沿用项目路�
   assert.equal(request.params.arguments.workItemPath, first.path);
 });
 
-test('切换审阅后只允许确认最新预览，通过原卡发送一次重置消息', async () => {
+test('切换审阅后填写原因即可重置选中卡，通过原卡发送一次重置消息', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri, { sharedCardClient: true });
   /** 仅回复当前工具调用，宿主消息单独应答。 */
   const reply = (structuredContent) => panel.deliver({ id: panel.current().id, result: { structuredContent } });
@@ -321,33 +321,31 @@ test('切换审阅后只允许确认最新预览，通过原卡发送一次重�
   tabs.children[1].dispatch('click');
   assert.match(panelText(panel.getNode('workshop-preview-content')), /布局审阅.*修改意见已提交.*移动标题/);
   reviewReset(panel.getNode('workshop-preview-content').children[0]).dispatch('click');
+  /** 核对用户填写原因时可见的操作。 */
   const node = (id) => panel.getNode('workshop-reset-' + id);
   assert.equal(node('panel').hidden, false);
   assert.equal(node('target').textContent, '布局审阅');
   assert.doesNotMatch(panel.text, /id="workshop-reset-(?:workflow|engineering|item)"/);
-  node('reason').value = '调整布局';
-  node('preview').dispatch('click');
+  assert.equal(node('preview').hidden, true);
+  assert.equal(node('result').hidden, true);
+  assert.equal(node('confirm').hidden, false);
+  assert.equal(node('confirm').textContent, '重置审阅');
+  node('reason').value = ' 重新决定布局 ';
+  node('reason').dispatch('input');
+  node('confirm').dispatch('click');
   const preview = panel.current();
   assert.equal(preview.params.name, 'preview_app_workshop_review_reset');
   assert.deepEqual(JSON.parse(JSON.stringify(preview.params.arguments)), {
-    projectPath: dashboard.project.path, workItemPath: current.path, reviewId: 'layout', reason: '调整布局',
+    projectPath: dashboard.project.path, workItemPath: current.path, reviewId: 'layout', reason: '重新决定布局',
   });
-  assert.equal(node('confirm').hidden, true);
-  await reply({ token: 'preview-layout', review: { id: 'layout', title: '布局审阅', decision: 'REJECTED' },
-    affectedStages: [{ id: 'V2', label: 'V2 设计与生产' }], files: [{ path: 'reviews/layout.json', action: 'keep' }], warnings: [],
-  });
-  assert.equal(node('confirm').hidden, false);
-  assert.match(panelText(node('stages')), /V2 设计与生产/);
-  assert.match(panelText(node('files')), /reviews\/layout\.json/);
-  node('reason').value = '重新决定布局';
-  node('reason').dispatch('input');
-  assert.equal(node('confirm').hidden, true);
-  node('preview').dispatch('click');
-  await reply({ token: 'preview-fresh', review: { id: 'layout' }, affectedStages: [], files: [], warnings: [] });
-  node('confirm').dispatch('click');
+  assert.equal(node('confirm').disabled, true);
+  await reply({ token: 'preview-layout', review: { id: 'layout', workItemPath: current.path }, affectedStages: [{ id: 'V2' }] });
+  assert.equal(node('result').hidden, true);
   const apply = panel.current();
   assert.equal(apply.params.name, 'apply_app_workshop_review_reset');
-  assert.equal(apply.params.arguments.token, 'preview-fresh');
+  assert.equal(apply.params.arguments.token, 'preview-layout');
+  tabs.children[0].dispatch('click');
+  assert.equal(node('target').textContent, '布局审阅');
   const request = { projectPath: dashboard.project.path, workItemPath: current.path, requestId: 'id', message: '重新决定布局' };
   await reply({ reset: true, reviewId: 'layout', workshopContinuation: { ...request, status: 'registered' } });
   assert.equal(panel.current().params.name, 'begin_workshop_continuation_delivery');
@@ -440,7 +438,7 @@ test('阶段四的全局实体和视觉审阅均可按服务端授权重置', as
   assert.equal(panel.getNode('workshop-reset-target').textContent, '全局视觉风格审阅');
 });
 
-test('预览返回其他审阅时不能确认，切换审阅会作废未决预览', async () => {
+test('重置期间锁定审阅，返回其他审阅时拒绝执行并允许重新选择', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
   const item = { path: 'work.json', projectId: 'p', stageId: 'scene-production', title: '页面', visualStage: 'V3' };
   const dashboard = { project: { path: 'E:/project' }, current: item, workItems: [item],
@@ -458,26 +456,25 @@ test('预览返回其他审阅时不能确认，切换审阅会作废未决预�
     ],
   } } });
   reviewReset(panel.getNode('workshop-preview-content').children[0]).dispatch('click');
-  panel.getNode('workshop-reset-reason').value = '重审拆解';
-  panel.getNode('workshop-reset-preview').dispatch('click');
-  const invalid = panel.current();
-  await panel.deliver({ id: invalid.id, result: { structuredContent: {
-    token: 'wrong', review: { id: 'second' }, affectedStages: [], files: [], warnings: [],
-  } } });
-  assert.equal(panel.getNode('workshop-reset-confirm').hidden, true);
-  assert.match(panel.getNode('workshop-reset-status').textContent, /预览内容不完整/);
-  panel.getNode('workshop-reset-preview').dispatch('click');
+  const confirm = panel.getNode('workshop-reset-confirm');
+  const reason = panel.getNode('workshop-reset-reason');
+  reason.value = '重审拆解';
+  reason.dispatch('input');
+  confirm.dispatch('click');
   const pending = panel.current();
-  // 预览进行中锁定审阅切换，避免确认和范围错位。
+  assert.equal(pending.params.name, 'preview_app_workshop_review_reset');
   panel.getNode('workshop-review-tabs').children[1].dispatch('click');
   assert.match(panelText(panel.getNode('workshop-preview-content')), /拆解/);
   await panel.deliver({ id: pending.id, result: { structuredContent: {
-    token: 'first', review: { id: 'first' }, affectedStages: [], files: [], warnings: [],
+    token: 'wrong', review: { id: 'second', workItemPath: item.path }, affectedStages: [],
   } } });
+  assert.equal(panel.current(), pending);
+  assert.match(panel.getNode('workshop-reset-status').textContent, /审阅已变化/);
+  assert.equal(confirm.disabled, false);
+  assert.equal(reason.value, '重审拆解');
   panel.getNode('workshop-review-tabs').children[1].dispatch('click');
   assert.match(panelText(panel.getNode('workshop-preview-content')), /布局/);
   assert.equal(panel.getNode('workshop-reset-panel').hidden, true);
-  assert.equal(panel.getNode('workshop-reset-confirm').hidden, true);
 });
 
 test('实体卡片允许逐项修改、删除和统一确认', async () => {

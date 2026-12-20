@@ -35,8 +35,18 @@ function referenceKey(repo, path) {
 /** 每次预览独立读盘。只展开仍匹配冻结摘要的 JSON，不把旧路径下的新内容当作旧依据。 */
 function referenceReader(repo) {
   const cache = new Map();
+  const identities = new Map();
   let bytesRead = 0;
-  return (key, sha256) => {
+  /** 同一份清单会在多个模块和批次引用相同文件。只复用本轮索引键，不能合并不同摘要、阶段或消费者。 */
+  function keyFor(path) {
+    if (identities.has(path)) return identities.get(path);
+    const key = referenceKey(repo, path);
+    if (key) identities.set(path, key);
+    return key;
+  }
+  /** 打开文件前仍通过 repoPath 核对项目边界，逐条检查冻结摘要。 */
+  function read(key, sha256) {
+    if (!key) throw new WorkflowError('审阅清单路径无效，请核对当前工作项。');
     if (!key.endsWith('.json') || key.startsWith('.workflow-control/review-history/')) return;
     if (!cache.has(key)) {
       const file = repoPath(repo, key).absolute;
@@ -53,27 +63,28 @@ function referenceReader(repo) {
     }
     const entry = cache.get(key);
     if (!sha256 || sha256 === entry.digest) return entry.record;
-  };
+  }
+  return { keyFor, read };
 }
 
 /** 为一个工作项登记活动依赖。遇到另一个工作项时只连边，绝不展开对方的全部输入。 */
-function indexConsumer(repo, node, workKeys, read, register) {
+function indexConsumer(repo, node, workKeys, { keyFor, read }, register) {
   const { work } = node;
-  const closed = new Set(Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs.map((ref) => referenceKey(repo, ref?.path)) : []);
+  const closed = new Set(Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs.map((ref) => keyFor(ref?.path)) : []);
   const visited = new Set();
   const pending = [{ value: work, stage: work.visual?.stage ?? work.moduleStage ?? work.stageId }];
   const final = work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final';
   // 未冻结的活动卡只核对其真实清单和明确引用。共享另一张卡的输入不构成上下游关系。
   for (const row of node.frozenOnly ? [] : listGenericWorkshopReviewResults(repo, node.workItemPath, work, { dependenciesOnly: true })) {
     const stage = work.visual || work.moduleStage ? row.visualStage : work.stageId;
-    const manifest = read(referenceKey(repo, row.manifestRef.path), row.manifestRef.sha256);
+    const manifest = read(keyFor(row.manifestRef.path), row.manifestRef.sha256);
     pending.push({ value: manifest, stage, row });
     if (row.decompositionDecisionRef) pending.push({ value: row.decompositionDecisionRef, stage, row });
   }
 
   /** 外部工作项、全局数据合同和普通材料分别登记，避免同一个基础工程的两个领域互相传播。 */
   function link(path, stage, sha256, row, kind = 'file') {
-    const key = referenceKey(repo, path);
+    const key = keyFor(path);
     if (!key || closed.has(key)) return;
     if (workKeys.has(key) || key.startsWith('.workflow-control/work-items/')) {
       if (workKeys.has(key) && key !== node.key) register(kind + ':' + key, { node, stage, sha256, row });
@@ -197,13 +208,13 @@ export function findReviewConsumers(repo, workItemPath, work, refs) {
     .map(({ path }) => ({ key: fileIdentityKey(repo, path), workItemPath: path, work: readJson(repo, path), parents: new Set() }));
   const keys = new Set([origin.key, ...nodes.map(({ key }) => key)]);
   const index = new Map();
-  const read = referenceReader(repo);
+  const reader = referenceReader(repo);
   /** 反向索引只在本次预览复用，确认时重新从工作项生成。 */
   function register(key, edge) {
     if (!index.has(key)) index.set(key, []);
     index.get(key).push(edge);
   }
-  for (const node of nodes) indexConsumer(repo, node, keys, read, register);
+  for (const node of nodes) indexConsumer(repo, node, keys, reader, register);
 
   const pending = [{ parent: origin, active: refs, rollback: refs.some((ref) => referenceKey(repo, ref?.path) === origin.key) }];
   for (let i = 0; i < pending.length; i++) {

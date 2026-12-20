@@ -79,9 +79,10 @@ test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重�
   assert.equal(get('workshop-design-outputs').children.length, 1);
 });
 
-test('阶段 4 逐卡预览跨模块重置与保留的决定，重新预览清除过期明细', async () => {
+test('阶段 4 从单卡切到阶段重置后可预览跨模块影响，重新预览清除过期明细', async () => {
   const { get, mount, wait } = await createProjectView({});
-  const work = { projectId: 'p', path: 'foundation.json', stageId: 'foundation-engineering', title: '基础工程' };
+  const work = { projectId: 'p', path: 'foundation.json', stageId: 'foundation-engineering', title: '基础工程',
+    resetTargets: [{ id: 'foundation-engineering', label: '阶段 4' }] };
   const snapshot = { current: work, selection: 'selected', workItems: [work],
     stages: [{ id: work.stageId, number: 4, label: '基础工程' }] };
   const reviews = ['global-style-sketches', 'global-character-design', 'global-visual-baseline'].map((kind) => ({
@@ -96,11 +97,12 @@ test('阶段 4 逐卡预览跨模块重置与保留的决定，重新预览清�
   /** 第二轮只影响所选卡，不能沿用上次的关联节点。 */
   async function callTool(name, args) {
     if (name === 'read_app_workshop_stage') return { stageId: work.stageId, reviews };
-    assert.equal(name, 'preview_app_workshop_review_reset');
-    assert.equal(args.reviewId, reviews[2].id);
+    assert.equal(name, 'preview_app_workshop_reset');
+    assert.equal(args.targetStage, work.stageId);
     assert.equal(args.workItemPath, work.path);
     const source = { ...reviews[2], stage: work.stageId, workItemId: '全局' };
-    return { token: 'preview-' + ++previews, review: source, affectedStages: [{ id: 'V2' }],
+    return { token: 'preview-' + ++previews, target: work.stageId, affectedStages: [{ id: 'V2', label: 'V2 设计与生产' }],
+      files: [{ path: 'reviews/layout.json', action: 'keep' }],
       affectedReviews: previews === 1 ? [source, ...downstream] : [source],
       retainedReviews: previews === 1 ? [{ ...downstream[0], workItemId: '未关联场景', title: '<i>正式稿</i>' }] : [],
       warnings: ['保留工程文件'] };
@@ -114,11 +116,20 @@ test('阶段 4 逐卡预览跨模块重置与保留的决定，重新预览清�
     assert.equal(resetAction(card).textContent, '重置此审阅');
   }
   resetAction(card).listeners.get('click')();
+  /** 单卡和阶段重置共用表单，切换后应恢复阶段预览按钮。 */
   const node = (id) => get('workshop-reset-' + id);
+  assert.equal(node('preview').hidden, true);
+  assert.equal(node('confirm').hidden, false);
+  get('workshop-stage-reset').listeners.get('click')();
+  assert.equal(node('preview').hidden, false);
+  assert.equal(node('confirm').hidden, true);
   node('reason').value = '修改方向';
   node('preview').listeners.get('click')();
   await wait();
   assert.equal(node('confirm').hidden, false);
+  assert.equal(node('result').hidden, false);
+  assert.equal(node('stages').children[0].textContent, 'V2 设计与生产');
+  assert.match(node('files').children[0].textContent, /reviews\/layout\.json/);
   const [affected, kept] = node('reviews').children;
   assert.equal(affected.open, false);
   assert.equal(affected.children[0].textContent, '将重置的审阅（7 项）');

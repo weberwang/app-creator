@@ -60,7 +60,15 @@
         const workItemPath = current().current?.path;
         const update = await callTool('read_workshop_refresh', { editorId, revision, projectPath,
           ...(workItemPath && { workItemPath }) });
-        if (stopped || !root.isConnected || update.retired) return stop();
+        if (stopped || !root.isConnected) return stop();
+        if (update.retired) {
+          // 旧卡已经解除绑定，再点刷新也无法恢复，避免留下可点但无响应的按钮。
+          stop();
+          document.getElementById('workshop-refresh').disabled = true;
+          status.textContent = '此工坊已失效，请切换到当前项目的最新工坊。';
+          status.hidden = false;
+          return;
+        }
         if (!Number.isSafeInteger(update.revision) || update.revision < revision) throw new Error('工坊版本无法核对，请刷新。');
         if (offline && !probe) return;
         if (probe) {
@@ -81,7 +89,7 @@
         }
         // 读取详情失败后保留原定位，恢复时即使版本未变也能回到同一审阅。
         interrupted = next || (manual ? { stageChanged: true } : undefined);
-        if (interrupted) await queue.notify(interrupted);
+        if (interrupted) await queue.notify(interrupted, manual);
         else await queue.flush();
         if (!offline) {
           interrupted = undefined;

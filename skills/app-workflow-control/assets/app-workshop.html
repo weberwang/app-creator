@@ -189,18 +189,21 @@
       resetToken = '';
       elements.resetResult.hidden = true;
       resetField('diagram').replaceChildren();
-      elements.resetConfirm.hidden = true;
-      elements.resetStatus.textContent = '';
+      const direct = resetTarget && !resetTarget.previous && !resetTarget.targetStage;
+      elements.resetPreview.hidden = Boolean(direct);
+      elements.resetConfirm.hidden = !direct;
+      if (direct) elements.resetConfirm.textContent = '重置审阅';
+      elements.resetStatus.textContent = direct ? '重置后会将原因发送给 Codex，请它修改并重新送审。' : '';
       elements.resetStatus.classList.remove('is-complete', 'is-error');
     }
 
-    /** 关闭表单时丢弃与上次审阅绑定的预览。 */
-    function closeReset() {
+    /** 关闭或切换目标时清空原表单，不能沿用上一张卡的重置令牌。 */
+    function closeReset(nextTarget = null) {
       if (resetTarget?.previous) inlineReview.suspend(false);
+      resetTarget = nextTarget;
       invalidateResetPreview();
       elements.resetPanel.hidden = true;
       elements.resetTarget.textContent = '';
-      resetTarget = null;
       updates?.settled();
       elements.resetReason.value = '';
       elements.resetWorkflowFiles.checked = false;
@@ -210,11 +213,10 @@
     /** 阶段重置始终使用当前视图的作用范围。 */
     const stageResetTarget = () => workshopStageResetTarget(currentData, fixedItem, selectedStageId, selectedModulePath, selectedVisualStage);
 
-    /** 打开当前工坊中的重置表单，操作仍须预览和确认。 */
+    /** 单卡填写原因后直接提交。阶段重置与上一步审阅仍需核对范围。 */
     async function openReset(target) {
       if (resetBusy || !target?.workItemPath) return;
-      closeReset();
-      resetTarget = target;
+      closeReset(target);
       resetOrigin = document.activeElement;
       elements.resetTitle.textContent = target.previous ? '回到上一步审阅' : target.targetStage ? '重置阶段' : '重置审阅';
       elements.resetOptions.hidden = !target.targetStage;
@@ -238,9 +240,9 @@
       elements.stageReset.title = target ? `${target.stageLabel} · ${target.title}` : '';
     }
 
-    /** 各类审阅的可重置范围由服务端按当前依赖判断，预览不改写工作项。 */
+    /** 只有阶段重置和上一步审阅展示影响范围。 */
     async function previewReset() {
-      if (resetBusy) return;
+      if (resetBusy || elements.resetPreview.hidden) return;
       const reason = elements.resetReason.value.trim();
       const target = resetTarget;
       if (!target || !reason) {
@@ -253,21 +255,8 @@
       elements.resetPreview.setAttribute('aria-busy', 'true');
       elements.resetStatus.textContent = '正在预览影响…';
       try {
-        const scope = target.targetStage ? {
-          targetStage: target.targetStage, deleteWorkflowFiles: elements.resetWorkflowFiles.checked,
-          deleteEngineeringFiles: elements.resetEngineeringFiles.checked,
-        } : { reviewId: target.id };
-        const result = await callTool(target.targetStage ? 'preview_app_workshop_reset' : 'preview_app_workshop_review_reset',
-          { projectPath, workItemPath: target.workItemPath, ...scope, reason });
+        const result = await prepareWorkshopReset(callTool, projectPath, target, reason, elements);
         if (version !== resetVersion) return;
-        const matches = target.targetStage ? result?.target === target.targetStage : result?.review?.id === target.id;
-        if (target.previous && (result?.review?.historyId !== target.historyId || result?.review?.workItemPath !== target.workItemPath)) {
-          throw new Error('上一步审阅已变化，请取消并刷新工坊后再试。');
-        }
-        if (typeof result?.token !== 'string' || !result.token || !matches
-          || !Array.isArray(result.affectedStages)) {
-          throw new Error('重置预览内容不完整，请重试。');
-        }
         renderWorkshopResetImpact({ target, result, elements, resetField, renderTextList, currentData, makeElement, reviewStatus });
         resetToken = result.token;
       } catch (error) {
@@ -278,17 +267,25 @@
       }
     }
 
-    /** 仅显式确认后执行预览令牌绑定的方案，完成后刷新工作项。 */
+    /** 单卡在一次点击内取得令牌并执行，期间保持操作锁，避免重复点击或切换目标。 */
     async function confirmReset() {
-      if (resetBusy || !resetToken) return;
-      const token = resetToken;
+      const target = resetTarget;
+      if (resetBusy || !target || ((target.previous || target.targetStage) && !resetToken)) return;
+      const reason = elements.resetReason.value.trim();
+      if (!reason) {
+        elements.resetStatus.textContent = '请填写重置原因。';
+        return elements.resetReason.focus?.();
+      }
       const version = resetVersion;
       let reopen;
       setResetBusy(true);
       elements.resetConfirm.setAttribute('aria-busy', 'true');
-      elements.resetConfirm.textContent = elements.resetStatus.textContent = '正在执行重置…';
+      elements.resetConfirm.textContent = elements.resetStatus.textContent = resetToken ? '正在执行重置…' : '正在核对审阅依赖…';
       try {
-        const target = resetTarget;
+        const token = resetToken || (await prepareWorkshopReset(callTool, projectPath, target, reason, elements)).token;
+        if (version !== resetVersion) return;
+        resetToken = token;
+        elements.resetConfirm.textContent = elements.resetStatus.textContent = '正在执行重置…';
         const result = await callTool(target.targetStage ? 'apply_app_workshop_reset' : 'apply_app_workshop_review_reset',
           { projectPath, token, ...(target.previous && { reopenOnly: true }) });
         if (version !== resetVersion) return;
@@ -321,10 +318,7 @@
         }
       } catch (error) {
         if (version === resetVersion) {
-          invalidateResetPreview();
-          elements.resetStatus.classList.add('is-error');
-          elements.resetStatus.textContent = error.message || '未能确认重置结果，请先刷新核对。';
-          elements.resetStatus.focus?.();
+          showWorkshopResetFailure(error, target, resetToken, elements, invalidateResetPreview);
         }
       } finally {
         elements.resetConfirm.setAttribute('aria-busy', 'false');
@@ -898,7 +892,7 @@
         const data = await callTool('read_app_workshop', args);
         if (version !== requestVersion || updates?.blocked?.()) return;
         // 等待期间用户可能已开始编辑，不可用迟到的数据关闭草稿。
-        if (inlineReview?.blocksRefresh?.(update)) {
+        if ((!afterReset && resetTarget) || inlineReview?.blocksRefresh?.(update)) {
           elements.notice.textContent = '';
           if (update) updates?.notify(update);
           return;
@@ -920,8 +914,13 @@
           selectedReviewId = focusReviewId = next.id;
         }
         elements.notice.textContent = '';
-        if (follow?.stage || selectedStageId) return await selectStage(follow?.stage || selectedStageId, afterReset);
-        else { clearPreview(); elements.previewStatus.textContent = '选择阶段查看审阅结果'; }
+        const stage = follow?.stage || selectedStageId;
+        const loaded = stage ? await selectStage(stage, afterReset) : true;
+        if (!stage) { clearPreview(); elements.previewStatus.textContent = '选择阶段查看审阅结果'; }
+        if (update?.manual && version === requestVersion && !updates.blocked?.()) {
+          elements.notice.textContent = loaded ? '已刷新 · ' + new Date().toLocaleTimeString('zh-CN') : '阶段详情未刷新，请核对当前阶段。';
+        }
+        return loaded;
       } catch (error) {
         if (version === requestVersion) {
           if (updates?.blocked?.()) {
@@ -956,17 +955,15 @@
     elements.historyPrev.addEventListener('click', () => { if (historyPage > 1) void loadDesignHistory(historyPage - 1); });
     elements.historyNext.addEventListener('click', () => { if (historyPage < historyTotal) void loadDesignHistory(historyPage + 1); });
     elements.historyRetry.addEventListener('click', () => { if (historyFailedPage) void loadDesignHistory(historyFailedPage); });
-    elements.refresh.addEventListener('click', () => {
-      if (resetBusy) return;
-      void updates.manual();
-    });
+    elements.refresh.addEventListener('click', () => { if (!resetBusy) void updates.manual(); });
     render(snapshot);
     root.hidden = false;
     observeWorkshopFlow(elements.flowScroll, revealSelectedStage);
-    /** 避免重连打断用户的重置和手动导航。 */
-    const busy = (update) => (inlineReview?.blocksRefresh?.(update) ?? inlineReview?.active)
-      || resetBusy || resetTarget || openingVersion !== -1 || elements.refresh.disabled;
-    updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, current: () => currentData,
+    /** 自动更新静默等待，手动刷新说明保留当前输入的原因。 */
+    const busy = (update) => ((resetBusy || resetTarget) && '完成或取消重置后自动刷新。')
+      || ((inlineReview?.blocksRefresh?.(update) ?? inlineReview?.active) && '已保留当前审阅，返回阶段详情后自动刷新。')
+      || ((openingVersion !== -1 || elements.refresh.disabled) && '当前操作完成后自动刷新。');
+    updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, elements, current: () => currentData,
       reconnect: (focus) => inlineReview?.reconnect?.(focus, openPendingReview, busy) });
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
     const initialSelection = snapshot.editorSelection;
