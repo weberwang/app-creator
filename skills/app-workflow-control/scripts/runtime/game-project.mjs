@@ -263,19 +263,23 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
 function checkCompletedStages(repo, work, count, completedStageIds) {
   let monetizationId;
   let channels;
+  let languages;
   let inventory;
   let plan;
   for (let phase = 1; phase <= count; phase += 1) {
     const ref = checkRef(repo, work.gameStageRefs?.[phase], `第 ${phase} 阶段记录`);
     const spec = decode(ref.content, `第 ${phase} 阶段记录`);
     const checked = checkStageSpec(repo, work, phase, spec, inventory);
-    if (phase === 2) ({ inventory, channels } = checked);
+    // 阶段记录与签署卡片已核对一致，复用同一轮的盈利和语言选择，避免下游重复读盘。
+    if (phase === 2) {
+      ({ inventory, channels } = checked);
+      monetizationId = spec.monetizationReview.selectedId;
+      languages = spec.monetizationReview.selectionDetails.languages;
+    }
     if (phase === 3) plan = checked;
-    // 复用本轮已核验的真实选择，避免 V1 再读取一次整套游戏阶段记录。
-    if (phase === 2) monetizationId = spec.monetizationReview.selectedId;
     completedStageIds?.push(PROJECT_STAGES[phase - 1]);
   }
-  return { monetizationId, channels, inventory, plan };
+  return { monetizationId, channels, languages, inventory, plan };
 }
 
 /** 取已绑定项目的整版内容清单，单独检查生产范围时也要从真实上游恢复。 */
@@ -406,7 +410,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   if (matches.length !== 1 || !sameGame(matches[0].work)) throw new WorkflowError('请提供唯一且同项目、同技术栈的 --game-project');
   const project = matches[0].work;
   if (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE') throw new WorkflowError('阶段 3 技术方案完成后才能绑定游戏工程');
-  const { monetizationId, channels, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  const { monetizationId, channels, languages, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
   work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative, sha256: gameProjectDigest(project) };
   if (work.workItemType === 'FOUNDATION' && work.workflowMode === 'light') throw new WorkflowError('从零游戏的阶段 4 基础工程使用标准模式');
   if (work.workItemType === 'SCENE') {
@@ -416,7 +420,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
     work.gameMount = work.visual.layerType === 'toast' ? 'toasts' : 'popups';
     if (mount !== undefined && mount !== work.gameMount) throw new WorkflowError('瞬态显示层挂载点须匹配类型');
   } else if (mount !== undefined) throw new WorkflowError('只有可见模块需要指定 --mount-layer');
-  bindMonetizationSource(work.gameProjectRef, monetizationId, channels);
+  bindMonetizationSource(work.gameProjectRef, monetizationId, channels, languages);
   contentPlans.set(work.gameProjectRef, plan);
 }
 
@@ -457,8 +461,8 @@ function currentGameProject(repo, work) {
       gameProjectDigest(project) !== work.gameProjectRef.sha256) {
     throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更，请在重审完成后用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
-  const { monetizationId, channels, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
-  bindMonetizationSource(work.gameProjectRef, monetizationId, channels);
+  const { monetizationId, channels, languages, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  bindMonetizationSource(work.gameProjectRef, monetizationId, channels, languages);
   contentPlans.set(work.gameProjectRef, plan);
   return project;
 }

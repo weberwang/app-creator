@@ -38,7 +38,11 @@ test('V1 到 V3 复用点位，拦截实际提示词换倍率、重复发放和�
   const submit = actual => assertDesignControls('', work, { controlSpecs }, { stateId: 'result', generationInputs, prompt: actual });
   submit(prompt);
   assert.throws(() => submit(prompt.replace('"x2"', '"x3"')), /result\.extra.*控件 extra.*实际.*x3.*期望.*x2/);
-  assertControlObservations(plan, [observation], { groups: [{ id: 'result-ui', kind: 'ui' }], visualTarget: { viewport: { width: 320, height: 480 } } });
+  // 冻结设计与运行记录分别构造，避免用实测值反推期望。
+  const compactControls = [{ id: 'extra', stateId: 'result', bounds: { x: 32, y: 240, width: 96, height: 44 }, fontSize: 20,
+    icon: { x: 54, y: 250, width: 24, height: 24 }, text: { x: 82, y: 250, width: 24, height: 24 } }];
+  assertControlObservations(plan, [observation], { groups: [{ id: 'result-ui', kind: 'ui', stateIds: ['result'], compactControls }],
+    visualTarget: { viewport: { width: 320, height: 480 } } });
   /** 在同一状态重放已确认的请求，检查多条回调合计的实际入账。 */
   const verify = () => assertPlacementObservations(plan.placements, [observation]);
   verify();

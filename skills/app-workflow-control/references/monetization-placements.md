@@ -66,6 +66,8 @@
 
 ## V2 控件文案与设计交稿
 
+图标控件及同尺寸按钮按[紧凑控件几何检查](../../app-ui-layout/references/target-layout.md#compact-geometry)交接。V1 用 `compactGroup` 关联同组按钮。V2.2 标出 `compactFrame`，直接原生实现填写显示组 `compactControls`。V3 在下例的 `layout` 回读可见几何，多语言在同一控件补齐 `localizedLayouts`。
+
 先定用户所得、条件和操作结果，分别编写可见内容与完整读屏名。控件的 `id` 在同一状态唯一。通过 `placementId` 引用点位后，条件和权益从点位派生，不在控件上重新定义。无商业点位的控件用 `condition` 区分 `ordinary`、`free` 或 `resource`，数值型免费权益可在控件内直接写 `benefit` 的类型、操作和值。仅用于显示的控件设 `interactive: false`。
 
 | 业务语义 | 可见内容 | 读屏或结果 |
@@ -78,6 +80,8 @@
 | 工具栏与普通操作 | `["继续"]` 或图标已表意时 `[]` | 读屏给出可独立理解的动作 |
 
 基数未显示时明确 `baseVisible: false` 并补足最短说明。按[图标文案例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)，原文确有依据时在该控件填写 `exception` 的 `text`、`reason`（`user`、`platform` 或 `clarity`）、`basis`，辨认困难还要写已尝试的 `adjustment`。原文须与 `visibleText` 一致。例外不能改变实际倍率、奖励类型，也不放行另一项同名操作。多语言沿用同一数值来源，按语序使用 `{value}`，对实际展示的每种语言核对文字与布局。
+
+激励入口的观看条件和文字角标禁止用 `clarity` 放行。流程里的「看视频换款」应拆成专用广告图标与 `visibleText: ["换款"]`。在预告和确认态分别写清读屏名称，保留真实操作、观看条件和体验期限。仅用户明确指定该处原文或平台强制原文可以逐项例外。
 
 ### 生图
 
@@ -108,16 +112,24 @@
 
 ### 直接设计
 
+V2.2 为每个激励入口拆出独立图标组件，`role: "asset"`，`iconMeaning` 沿用该控件原值，`elementIds`、`stateIds`、`groupId` 对应该按钮、状态和显示组，`artTarget` 单独指向图标素材。可以复用正式图标资源。不得拿底板、普通播放键或文字节点代替。
+
 直接使用 Figma 的主稿和差异稿各带 `figmaDesignRef`，指向已冻结的真实节点采集，绑定相同状态与预览。快照的 `controls[]` 记录 `id`、控件根 `nodeId`、读屏名和适用的点位、奖励类型及图标含义。有图标时用 `iconNodeId` 指向可见图形。控制器从根节点及其可见后代读取实际 `TEXT.characters`，不采信手填可见清单，不借用相邻按钮或隐藏文字。其他原生组件按实际文字节点和无障碍属性逐项核对，不虚构生图记录。
 
 ## V3 运行与跨页面联测
 
-`module-runtime` 的显示组用 `observations[].controls` 记录本状态的实际控件，字段沿用 `stateControls`。每项另填 `visible: true`，可操作项提供实际点击范围 `hitBounds: {x,y,width,height}`，与视口同坐标系。每个控件按状态记录一次，所在显示组须与 V2.2 拆解一致。每个启用点位按[运行观察](placement-observations.md)填写 `placementRuns`，保留独立命令输出并检查回调顺序。示例为上述点位的组观察片段。
+`module-runtime` 的显示组用 `observations[].controls` 记录本状态的实际控件，字段沿用 `stateControls`。每项另填 `visible: true`，可操作项提供实际点击范围 `hitBounds: {x,y,width,height}`，与视口同坐标系。每个控件按状态记录一次，所在显示组须与 V2.2 拆解一致。每个启用点位按[运行观察](placement-observations.md)填写 `placementRuns`，保留独立命令输出并检查回调顺序。
+
+从按钮根节点读取全部可见文字后代写入 `visibleText`，包括角标和副标题，不得只读主标签。激励控件的 `iconArtTarget` 指向同组同状态实际图形节点使用的 `art[].target`，种类为 `asset`。直接原生实现也须回读图标，不得只报 `iconMeaning`。有 V2.2 拆解时还须匹配对应控件的图标组件。下例中的素材路径与摘要换成实际导入记录。
 
 ~~~json
 {
   "groupId":"result-ui", "stateId":"result",
+  "art":[{"target":"reward-icon","kind":"asset","assetRef":{"path":"assets/ui/reward-icon.png","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}],
   "controls":[{"id":"extra", "placementId":"result.extra", "benefitType":"金币", "iconMeaning":"激励广告",
+    "iconArtTarget":"reward-icon",
+    "layout":{"bounds":{"x":32,"y":240,"width":96,"height":44},"fontSize":20,
+      "icon":{"x":54,"y":250,"width":24,"height":24},"text":{"x":82,"y":250,"width":24,"height":24}},
     "visibleText":["x2"], "accessibleName":"观看激励广告，领取双倍金币", "visible":true,
     "hitBounds":{"x":32,"y":240,"width":96,"height":44}}],
   "placementRuns":[

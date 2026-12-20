@@ -75,6 +75,31 @@ V3 在代表状态的 `runtimeNodes` 中回读蒙版和宿主的实际 `bounds`�
 | `viewport`、`safeArea` | 在 `adapted` 记录变化后的尺寸和安全区，按新视口采样。初始和变化后至少一次有非零安全区边距。其他阶段用初始设计坐标。 |
 | `hitBounds`、`blockedEdges` | 每次模态采样核对全屏命中框，并在四边尝试应用输入。仅当底层宿主未收到该边事件时，才将对应的 `left`、`top`、`right`、`bottom` 记为 `true`。非模态不要求阻断。 |
 
+<a id="compact-geometry"></a>
+
+## 紧凑控件几何检查
+
+**V1 登记范围。** 广告、购买、道具、资源栏和 HUD 中的单行图文组合登记在已有 `controls`，用 `iconMeaning` 说明图标。需要等大的同组按钮都填相同的 `compactGroup`，例如 `swap-options`，包括纯文字的「继续捏原款」。不同尺寸用途分组并说明设计依据。校验按控件、状态和语言分别执行，不把互斥状态拼成一排。不要求普通正文、装饰、独立标题填写。
+
+**V2.2 拆解。** 每个带 `iconMeaning` 或 `compactGroup` 的控件在当前状态指定唯一 `compactFrame: true`，标在可见底板或承载内容的原生容器上。图标用同一 `iconMeaning` 的 `asset`，文字用带 `text.fontSize` 的 `text`。图标、文字和底板绑定同一 `elementIds` 中的控件、`stateIds` 和显示组。纯图标本身可兼作外框。透明画布、固定文字槽或阴影比内容更大时，在相应组件用 `visibleBounds` 提供处于节点 `bounds` 内的可见图形框或实际文字行框，均为设计视口坐标。仅在二者一致时省略。
+
+沿用[紧凑布局](relative-layout.md#compact-controls)。图标高度默认是字号的 1.1～1.3 倍，图文净距为 0.2～0.3 倍，文字按钮上下内距各为可见底板高度的 20%～28%，比例端点按设计像素四舍五入。已确认稿采用不同规格时在外框的 `compactReason` 记录依据。该依据只放宽比例，不豁免越界、重叠、空槽、偏心或还原偏差。
+
+**V2 生产分组。** 经过拆解的路线自动生成并复核 `groups[].compactControls`，禁止手填。直接原生实现用设计测量在对应显示组登记同样的数组，单项如下。特殊比例依据写入该项 `reason`。纯文字省略 `icon`，纯图标省略 `text` 和 `fontSize`，不能用空框补齐。
+
+```json
+{
+  "id": "swap", "stateId": "preview", "fontSize": 56,
+  "bounds": { "x": 0, "y": 0, "width": 480, "height": 152 },
+  "icon": { "x": 144, "y": 44, "width": 64, "height": 64 },
+  "text": { "x": 224, "y": 42, "width": 112, "height": 68 }
+}
+```
+
+**V3 运行实测。** 从实际可见节点和文字排版结果取数，换算到同一设计视口，在对应的 `observations[].controls[].layout` 写入实测 `bounds`、`icon`、`text` 和 `fontSize`。沿用外层控件与状态标识。保留独立运行输出，不能抄设计值或用 `hitBounds` 代替底板。主样本对应确认稿。多语言时给主样本填 `locale`，同一控件的 `localizedLayouts` 数组逐项补齐其余语言的实测几何和 `locale`，不得重复上报操作。按设备初始化且无手动切换时同样覆盖已选语言。译文可改变文字宽度和图文顺序，仍须保持底板、图标、间距与居中。
+
+控制器按图文联合矩形计算水平与垂直中心，按相邻边缘计算净距。组合中心与底板中心的各轴偏差、图文垂直中心差、相对设计的间距和上下内距偏差均不得超过 2 个设计单位。同组设计尺寸一致，实测尺寸差不超过 2。越界、图文或同组按钮重叠、残留空槽均阻断。原有节点栅格误差不放宽，热区单独验证。视觉松紧和图标辨认由用户在 V4 核对。
+
 ## 冻结和运行采样
 
 保存 `buildTargetLayout` 返回的 `nodes`。每个节点保留决策和 `bounds`，补齐 `referenceId`、`parentTargetBounds`、`referenceTargetBounds`、`relativePosition`、`selfAnchor`、`referenceAnchor`、`offset`。四边距离相对父级，偏移相对定位参照。示例中计数项的左右上下距离依次为 200、16、20、20，两个锚点均为 `center-right`，偏移是 `{"x":-16,"y":0}`。冻结和复用都调用 `validateTargetLayout`，禁止只改最终坐标。

@@ -11,7 +11,7 @@ function object(value) { return value !== null && typeof value === 'object' && !
 export const VISUAL_COPY_RULE = '优先用图形、图标和状态表达操作，避免重复标签。只使用正式方案文案，保留指定文案、业务正文、关键条件和必要数值。不要绘制研发标签、设计说明、额外文字、占位字或伪文字。';
 
 /** 设计时先收紧内容与容器，已冻结的还原稿和独立部件不重新排版。 */
-export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加同义标题、图注或操作说明。激励广告入口用可辨认的专用标识配倍率、增量或实际动作，不复述观看条件，不画读屏名称。必要数值紧邻图标，去掉空槽。按钮底板按图文组加适量内边距紧凑排布，面板随内容收拢，避免短标签配大底板、层层留白或遮挡主内容。遵守指定文案和布局。';
+export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加同义标题、图注或操作说明。激励广告入口用可辨认的专用图形配倍率、增量或实际动作，禁止用文字角标代替图形，不复述观看条件，不画读屏名称。必要数值紧邻图标，去掉空槽。按钮底板按图文组加适量内边距紧凑排布，面板随内容收拢。弹窗同组纵排按钮按最宽图文统一宽度，默认同宽同高、沿同一竖直中轴排列，图文整体居中，上下留足内距，组内净距约为按钮高度的四分之一。避免细长底板、文字贴边或遮挡主内容。遵守指定文案和布局。';
 
 /** 只识别明确的广告图形，普通播放键可能代表回放，不能据此省掉观看条件。 */
 function hasAdIcon(text) {
@@ -27,8 +27,8 @@ function positiveInstructions(text) {
 export function needsAdCopyCheck(prompt) {
   if (typeof prompt !== 'string' || !hasAdIcon(prompt)) return false;
   // 只剔除明确禁止绘制的短语；同一段后面的正向指令仍需检查。
-  const visible = prompt.replace(/(?:不|不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许)\s*(?:显示|绘制|写上|写|添加|另加|标注|加上?)\s*(?:文字|标签|文案)?[：:]?\s*(?:[「“『"‘']([^」”』"’'\n]+)[」”』"’']|(?:观看|看)广告)/gu, '');
-  return hasAdIcon(visible) && adAction(visible);
+  const visible = prompt.replace(/(?:不|不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许)\s*(?:显示|绘制|写上|写|添加|另加|标注|加上?)\s*(?:文字|标签|文案)?[：:]?\s*(?:[「“『"‘']([^」”』"’'\n]+)[」”』"’']|(?:观看|看)(?:广告|视频))/gu, '');
+  return hasAdIcon(visible) && (adAction(visible) || /[「“『"‘']\s*(?:广告|廣告|ads?)\s*[」”』"’']/iu.test(visible));
 }
 
 /** 按控件和出现位置绑定例外，不能凭一处用户指定放行整页相同文案。 */
@@ -41,7 +41,8 @@ function checkIconCopy(inputs, issues, prompt) {
   for (const section of inputs.sections) {
     if (!object(section)) continue;
     const { id, text, iconMeaning, visibleTextIndexes, iconCopyExceptions = [] } = section;
-    const ad = hasAdIcon(text) || /^(?:看广告|观看广告|激励广告|广告)$/u.test(iconMeaning);
+    const spec = planned.get(id);
+    const ad = spec?.condition === 'ad' || hasAdIcon(text) || hasAdIcon(iconMeaning) || /^(?:看广告|观看广告|激励广告|广告|廣告|ads?)$/iu.test(iconMeaning);
     adPresent ||= ad;
     if (iconMeaning === undefined && visibleTextIndexes === undefined && section.iconCopyExceptions === undefined) continue;
     // 同屏的业务说明也可单独声明文字归属，不与图标按钮共用同一次出现。
@@ -50,13 +51,12 @@ function checkIconCopy(inputs, issues, prompt) {
       issues.push('图标控件 ' + id + ' 须声明 iconMeaning 和 visibleTextIndexes，无可见文字时传 []，iconCopyExceptions 须为数组');
       continue;
     }
-    const spec = planned.get(id);
     const exceptions = new Set();
     for (const entry of iconCopyExceptions) {
       const { index } = entry ?? {};
       // 依据只留在制作记录中。可辨性例外还要说明调整过的图形或布局，真实性由原审阅核实。
       if (!Number.isSafeInteger(index) || !visibleTextIndexes.includes(index) || exceptions.has(index)
-        || values[index] !== entry?.text || !validCopyException(entry)
+        || values[index] !== entry?.text || !validCopyException(entry, ad)
         || (spec && (spec.exception?.text !== entry.text || spec.exception?.basis !== entry.basis
           || spec.exception?.reason !== entry.reason || spec.exception?.adjustment !== entry.adjustment))) {
         issues.push('图标控件 ' + id + ' 的文字例外须逐项绑定清单下标、原文、原因和具体依据，辨认困难时还须记录已做的调整');
@@ -71,8 +71,10 @@ function checkIconCopy(inputs, issues, prompt) {
       }
       used.add(index);
       // 已绑定的 V1 例外由同一控件、同一原文继承，声明与数值仍由控件合同独立核对。
-      if (isControl && !exceptions.has(index) && spec?.exception?.text !== values[index] && repeatsIcon(iconMeaning, values[index], ad)) {
-        issues.push('图标控件 ' + id + ' 的 requiredVisibleText[' + index + '] 重复图标含义，请仅保留必要数值或动作，确需文字时逐项说明依据');
+      const inherited = spec?.exception?.text === values[index] && validCopyException(spec.exception, ad);
+      if (isControl && !exceptions.has(index) && !inherited && repeatsIcon(iconMeaning, values[index], ad)) {
+        issues.push('图标控件 ' + id + ' 的 requiredVisibleText[' + index + '] 重复图标含义，请仅保留必要数值或动作'
+          + (ad ? '，不可用 clarity 重复观看条件' : '，确需文字时逐项说明依据'));
       }
     }
   }

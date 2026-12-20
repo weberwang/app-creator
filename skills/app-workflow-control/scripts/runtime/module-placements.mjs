@@ -4,6 +4,7 @@ import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
 import { getWorkChannels, getWorkMonetization } from './work-source.mjs';
+import { assertCompactControls } from './compact-controls.mjs';
 
 /** 业务自定义的广告形式使用产品表中的原名。购买和商店资格有单独的兑现路径。 */
 const purchases = new Set(['purchase', 'paid-download']);
@@ -157,12 +158,12 @@ function assertPoint(plan, work, point, index, points, states, functions) {
 export function plannedControls(plan) {
   const points = new Map((plan.placements ?? []).map(point => [point.id, point]));
   return (plan.controls ?? []).map(control => {
-    const { id, stateId, placementId, baseVisible, iconMeaning, visibleText, accessibleName, exception } = control;
+    const { id, stateId, placementId, baseVisible, iconMeaning, visibleText, accessibleName, exception, compactGroup } = control;
     const point = points.get(placementId);
     const condition = point ? (purchases.has(point.format) ? 'purchase' : 'ad') : control.condition;
     const benefit = point?.benefit ?? control.benefit;
     // JSON 中省略未定义字段，正式送审和归档回读须得到完全相同的对象。
-    return Object.fromEntries(Object.entries({ id, stateId, placementId, condition, baseVisible, iconMeaning, visibleText, accessibleName, exception,
+    return Object.fromEntries(Object.entries({ id, stateId, placementId, condition, baseVisible, iconMeaning, visibleText, accessibleName, exception, compactGroup,
       benefit: benefit && { type: benefit.type, operation: benefit.operation, ...(benefit.value !== undefined && { value: benefit.value }) },
     }).filter(([, value]) => value !== undefined));
   });
@@ -191,6 +192,9 @@ function assertControls(plan, work, points, states) {
   for (const row of plan.controls ?? []) {
     const label = 'V1 控件 ' + (row?.id ?? '缺失');
     details(row, ['id', 'stateId', 'accessibleName'], label);
+    if (row.compactGroup !== undefined && (!meaningful(row.compactGroup) || row.compactGroup !== row.compactGroup.trim())) {
+      throw new WorkflowError(label + ' 的 compactGroup 须为有效的同尺寸组名');
+    }
     if (!elements.has(row.id)) throw new WorkflowError(label + ' 未关联同名 element 显示要素');
     if (row.interactive !== undefined && typeof row.interactive !== 'boolean') throw new WorkflowError(label + '.interactive 须为布尔值');
     const key = JSON.stringify([row.stateId, row.id]);
@@ -269,7 +273,7 @@ export function assertPlacementPeers(repo, work, plan, production) {
 }
 
 /** 按组和状态回读实际控件。只有可操作项要求命中区域，纯状态显示不能附加点击行为。 */
-export function assertControlObservations(plan, observations, data) {
+export function assertControlObservations(plan, observations, data, languages = []) {
   if (!plan?.controls?.length) {
     // 普通运行数据不因此增加格式要求，但不能凭空报告带点位身份的商业按钮。
     for (const [i, row] of observations.entries()) {
@@ -294,6 +298,11 @@ export function assertControlObservations(plan, observations, data) {
       pending.delete(key);
       const { spec, input } = entry;
       compareControlCopy(spec, actual, label, issues);
+      // 直接原生实现可能没有 V2.2 拆解，仍须从本组当前状态回读图标素材，不能只上报语义。
+      if (spec.condition === 'ad' && spec.benefit && (!meaningful(actual.iconArtTarget)
+          || !row.art?.some(item => item.kind === 'asset' && item.target === actual.iconArtTarget))) {
+        issues.push(label + ' 激励控件 ' + spec.id + ' 的 iconArtTarget 须指向同组同状态 art 中实际使用的广告图标素材');
+      }
       if (actual.visible !== true) issues.push(label + ' 控件 ' + spec.id + ' 在 ' + row.stateId + ' 应可见');
       const rect = actual.hitBounds;
       if (input.interactive === false) {
@@ -307,4 +316,5 @@ export function assertControlObservations(plan, observations, data) {
   }
   for (const { spec } of pending.values()) compareControlCopy(spec, undefined, 'V3 observations.controls', issues);
   if (issues.length) throw new WorkflowError(issues.join('；'));
+  assertCompactControls(specs, data, observations, languages);
 }

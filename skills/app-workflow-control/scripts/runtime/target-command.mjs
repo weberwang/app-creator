@@ -4,6 +4,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { assertFrozenModulePlan } from './module-stages.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { validateProductionData } from './module-production.mjs';
+import { bindCompactGroups } from './compact-controls.mjs';
 import { planReturn } from './workflow-return.mjs';
 import { commitReviewWrites } from './workshop-review-transaction.mjs';
 import { requireOneOf, requireText, validateWork } from './validation.mjs';
@@ -96,6 +97,7 @@ async function collectAssets(repo, work, plan, context, spec, groups, directory)
   const data = readJson(repo, groups, 'V2 生产分组底稿');
   if (data.visualTarget !== undefined) throw new WorkflowError('visualTarget 由控制器冻结，底稿不得预填');
   linkLayoutPeers(data, context.layout);
+  bindCompactGroups(data.groups, context.layout.compact);
   validateProductionData(repo, work, plan, data, { producing: true });
   checkComponentCoverage(data, context.layout);
   checkLayoutChange(repo, work, context.brief, data, context.layout);

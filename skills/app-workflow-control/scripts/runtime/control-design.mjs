@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
-import { compareControlCopy, controlCopy } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
+import { compareControlCopy, controlCopy, meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { GLOBAL_VISUAL_CONSISTENCY_PROMPT } from '../../../app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
 import { assertFigmaControls, readFigmaSnapshot, sameFigmaRef } from './figma-app-contract.mjs';
 import { WorkflowError } from './io.mjs';
 import { requireEqual } from './target-records.mjs';
+import { compactFromComponents } from './compact-controls.mjs';
 
 /** 一个出图任务仅接收本状态的控件，实际发送正文始终由制作输入生成。 */
 export function stateControlSpecs(brief, stateId) {
@@ -105,9 +106,30 @@ export function assertReusableControls(brief, prior) {
 export function assertControlComponents(brief, components) {
   for (const spec of brief.controlSpecs ?? []) {
     const rows = components.filter(item => item.elementIds.includes(spec.id) && item.stateIds.includes(spec.stateId));
-    const { label, visibleText } = controlCopy(spec, []);
+    const issues = [];
+    const { label, visibleText } = controlCopy(spec, issues);
+    if (issues.length) throw new WorkflowError('V2.2 ' + issues.join('；'));
     if (!rows.length) throw new WorkflowError('V2.2 ' + label + ' 缺少对应的可见组件');
     const text = rows.filter(item => item.role === 'text').map(item => item.text.value);
     requireEqual(text, visibleText, 'V2.2 ' + label + ' 的 text.value 实际 ' + JSON.stringify(text) + '，期望 ' + JSON.stringify(visibleText));
+  }
+  assertRewardIcons(brief, components);
+  return compactFromComponents(brief.controlSpecs ?? [], components);
+}
+
+/** 广告语义必须落到本状态的独立图形。运行时沿用美术消费记录，不能拿文字角标或其他组的图标充数。 */
+export function assertRewardIcons(brief, components, observations) {
+  for (const spec of brief.controlSpecs ?? []) {
+    if (spec.condition !== 'ad' || !spec.benefit) continue;
+    const label = '激励控件 ' + spec.id + '（' + spec.stateId + '）';
+    const icons = components.filter(item => item.role === 'asset' && item.iconMeaning === spec.iconMeaning
+      && meaningful(item.artTarget) && item.elementIds.includes(spec.id) && item.stateIds.includes(spec.stateId));
+    if (!icons.length) throw new WorkflowError('V2.2 ' + label + ' 须拆出独立广告图标素材，iconMeaning 与控件一致，不能用文字角标代替');
+    if (!observations) continue;
+    const row = observations.find(item => item.stateId === spec.stateId && item.controls?.some(control => control.id === spec.id));
+    const target = row?.controls.find(control => control.id === spec.id)?.iconArtTarget;
+    if (!icons.some(icon => icon.groupId === row?.groupId && icon.artTarget === target)) {
+      throw new WorkflowError('V3 ' + label + ' 缺少同组同状态的广告图标消费记录，请从实际图形节点回读 art');
+    }
   }
 }

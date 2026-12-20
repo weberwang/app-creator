@@ -5,7 +5,8 @@ import { checkLayoutPeers } from './change-groups.mjs';
 export { revisionImpact } from './change-groups.mjs';
 import { assertGameFeedback } from './module-feedback.mjs';
 import { assertUIPlan, assertUIProduction } from './module-ui.mjs';
-import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
+import { assertPlacementPeers, assertPlacementPlan, plannedControls } from './module-placements.mjs';
+import { assertCompactControls } from './compact-controls.mjs';
 import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { levelDataSources } from './level-production.mjs';
@@ -166,6 +167,7 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
   validateScopedGroups(repo, work, data);
   assertGameFeedback(work, plan, data, { repo, historical });
   assertUIProduction(repo, plan, data, { producing });
+  assertCompactControls(plannedControls(plan), data);
   if (producing) {
     assertRevisionGroups(repo, work.moduleRevision, data);
     assertNativeModule(repo, work, 'V2', data);

@@ -103,6 +103,7 @@ test('成功交付紧凑输出与可追溯的请求记录', { skip: process.plat
     assert.ok(record.submittedPrompt.includes(fixture.prompt));
     assert.match(record.submittedPrompt, /优先用图形.*只绘制图稿指定的文案和数值.*关键条件/);
     assert.match(record.submittedPrompt, /仅在新设计界面布局时.*同义图注.*按钮底板.*内边距/u);
+    assert.match(record.submittedPrompt, /同组纵排按钮.*同宽同高.*图文整体居中.*组内净距.*四分之一.*编辑和还原遵守指定范围/u);
     assert.equal(record.submittedReferenceInputs[0].path, fixture.referencePath);
     assert.equal(record.submittedReferenceInputs[0].sha256, sha256(fixture.png));
     await assert.rejects(readFile(fixture.original), { code: 'ENOENT' });

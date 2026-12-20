@@ -4,6 +4,7 @@ import { validateRuntimeLayout } from './target-layout.mjs';
 import { validateDialogObservations } from './dialog-backdrop.mjs';
 import { validateBackgroundObservations } from './target-background.mjs';
 import { validateSliceObservations } from './target-nine-slice.mjs';
+import { assertRewardIcons } from './control-design.mjs';
 import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, requireEqual, targetPng } from './target-records.mjs';
 
 /** 只提取当前清单内的独立运行输出，不允许把源图、预览或调试附件当成实际画面。 */
@@ -67,6 +68,10 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
         throw new WorkflowError('V3 当前状态不应显示该美术目标 ' + groupId + '/' + stateId + '/' + target);
       }
     }
+  }
+  // 由冻结简报判断哪些入口需要广告图标，运行报告不能自行将文字标签改称图标。
+  if (report.observations.some(row => row.controls?.some(control => control.placementId))) {
+    assertRewardIcons(readTargetJson(repo, target.briefRef, 'V2 设计简报'), components, report.observations);
   }
   validateRuntimeLayout({ nodes, runtimeNodes: restoration.runtimeNodes, viewport, safeArea, components, stateId,
     layerType: work.visual.layerType, observations: report.observations });

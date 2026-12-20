@@ -2,8 +2,10 @@
 import { isDeepStrictEqual } from 'node:util';
 
 /** 只有具体依据能放宽单个控件的可见短句，不能豁免业务数值或改变奖励种类。 */
-export function validCopyException(entry) {
-  const { reason, basis, adjustment } = entry ?? {};
+export function validCopyException(entry, ad = false) {
+  const { reason, basis, adjustment, text } = entry ?? {};
+  // 观看条件靠专用图标表达，不能自行用“怕看不懂”恢复观看前缀或文字角标。
+  if (ad && reason === 'clarity' && meaningful(text) && adAction(text)) return false;
   return ['user', 'platform', 'clarity'].includes(reason) && meaningful(basis)
     && !/^(?:可能看不懂|更保险|图标不清楚|用户要求|平台要求)$/u.test(basis.trim())
     && (reason !== 'clarity' || meaningful(adjustment));
@@ -27,15 +29,19 @@ export function hasDraftMarker(value) {
 
 /** 只识别明确的观看动作，不把广告不可用、隐私说明等独立状态当作按钮副本。 */
 export function adAction(value) {
-  const label = value.normalize('NFKC').replace(/\s+/gu, '');
-  return /(?:看|观看完?|觀賞|觀看|播放)(?:一段|一次|完整|激励|视频|影片)*(?:广告|廣告)|^(?:广告|廣告)$|watch(?:an?)?(?:rewarded)?ads?\b/iu.test(label);
+  const text = value.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '').trim();
+  const label = text.replace(/\s+/gu, '');
+  // 中英文分别识别，保留英文词界，避免 “Watch video to …” 去空格后漏检。
+  return /(?:看|观看|觀看|觀賞|播放)(?:完|一段|一次|完整|激励|激勵)*(?:广告|廣告|视频|視頻|影片)/u.test(label)
+    || /^(?:广告|廣告|ads?)$/iu.test(label)
+    || /\bwatch\s*(?:an?\s*)?(?:rewarded\s*)?(?:ads?|videos?)\b/iu.test(text);
 }
 
 /** 方案、直接设计与生图共用同一图标含义判断。收益数值和独立动作不算重复说明。 */
 export function repeatsIcon(meaning, value, ad) {
   const label = value.normalize('NFKC').replace(/\s+/gu, '');
   const icon = meaning.normalize('NFKC').replace(/\s+/gu, '');
-  if (ad && (adAction(value) || /^(?:观看|看)视频/u.test(label))) return true;
+  if (ad && adAction(value)) return true;
   return label === icon || label === '点击' + icon || label === '点击进入' + icon;
 }
 
@@ -95,8 +101,11 @@ export function controlCopy(spec, issues) {
     issues.push(label + ' 须在 visibleText 列出可见原文，无文字时传 []');
   } else visibleText = supplied.map(text => formatCopy(text, benefit));
   if (!visibleText.length && !meaningful(iconMeaning)) issues.push(label + ' 没有可见原文，须用 iconMeaning 说明独立表意的图标');
-  if (!exception && meaningful(iconMeaning) && visibleText.some(text => repeatsIcon(iconMeaning, text, condition === 'ad'))) {
-    issues.push(label + ' 的 visibleText 实际 ' + JSON.stringify(visibleText) + ' 重复图标含义，期望只保留必要数值或动作，确需原文时填写本控件 exception');
+  const ad = condition === 'ad';
+  const allowed = validCopyException(exception, ad) && meaningful(exception?.text) && isDeepStrictEqual(visibleText, [exception.text]);
+  if (!allowed && meaningful(iconMeaning) && visibleText.some(text => repeatsIcon(iconMeaning, text, ad))) {
+    issues.push(label + ' 的 visibleText 实际 ' + JSON.stringify(visibleText) + ' 重复图标含义，期望只保留必要数值或动作'
+      + (ad ? '。用专用广告图标配「换款」等动作，不能用 clarity 补回观看条件或文字角标' : '，确需原文时填写本控件 exception'));
   }
   const name = formatCopy(accessibleName, benefit);
   if (visibleText.some(hasDraftMarker)) issues.push(label + ' 的 visibleText 须使用正式方案文案');
@@ -104,15 +113,14 @@ export function controlCopy(spec, issues) {
   if ([...visibleText, name].some(text => typeof text === 'string' && /\{(?:multiplier|value)\}/u.test(text))) {
     issues.push(label + ' 的文案包含未解析的数值模板，须与 benefit.operation 匹配');
   }
-  if (exception !== undefined && (!validCopyException(exception) || !meaningful(exception?.text)
-      || !isDeepStrictEqual(visibleText, [exception.text]))) {
+  if (exception !== undefined && !allowed) {
     issues.push(label + ' 的 exception 须绑定本控件的可见原文与具体例外依据');
   }
   if (numeric) {
     const compactOnly = multiple && spec.baseVisible;
     const invalid = compactOnly ? !isDeepStrictEqual(visibleText, [compact])
       : !visibleText.some(text => text.includes(compact) || (multiple && text.includes(formatCopy('{multiplier}', benefit))));
-    if (!exception && (invalid || (multiple && !spec.baseVisible && isDeepStrictEqual(visibleText, [compact])))) {
+    if (!allowed && (invalid || (multiple && !spec.baseVisible && isDeepStrictEqual(visibleText, [compact])))) {
       issues.push(label + ' 的 visibleText 实际 ' + JSON.stringify(visibleText)
         + '，期望 ' + compact + (multiple && !spec.baseVisible ? ' 及可理解的基数说明' : ''));
     }

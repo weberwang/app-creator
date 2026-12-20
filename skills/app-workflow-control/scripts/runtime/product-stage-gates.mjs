@@ -91,7 +91,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
       const choice = checkedDecision(repo, work, choiceRef, 2, 'monetization');
       assertProjectReviewDiagram(repo, choice.basis?.reviewDiagram);
       if (!STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === choice.selectedId)) return false;
-      checkedLanguageDecision(choice);
+      const selectionDetails = checkedLanguageDecision(choice);
       if (choice.targetRef?.inline) checkedInlineText(choice.targetRef, choice.inlineText);
       else checkedFile(repo, choice.targetRef);
       // 前两组绑定各自章节，末组绑定整份定稿和前置决定。
@@ -106,6 +106,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
       // 仅在整份 PRD 与前置分组都匹配后，交给本次模块初始化使用。
       cache.set('channels', productMonetizationScope(PRD_FINAL_REVIEW, text, choice.selectedId));
       cache.set('monetization', choice.selectedId);
+      cache.set('languages', selectionDetails?.languages ?? []);
     }
     if (number === 3) {
       assertTechnicalRouteApproval(repo, record, text);
@@ -164,7 +165,7 @@ function assertCurrentProject(repo, project) {
   }
   if (staleStageIds.length) throw new WorkflowError(`当前项目阶段 ${STAGES.indexOf(staleStageIds[0]) + 1} 的确认依据已变化`);
   if (!completedStageIds.includes(STAGES[2])) throw new WorkflowError('当前项目缺少已经确认的技术方案');
-  return { monetizationId, channels: cache.get('channels') };
+  return { monetizationId, channels: cache.get('channels'), languages: cache.get('languages') };
 }
 
 /** 初始化生产工作项时冻结本项目的产品基线。 */
@@ -172,9 +173,9 @@ export function bindProductProject(repo, work) {
   if (GAME_STACKS.includes(work.stack) || work.workItemType === 'PROJECT') return;
   const found = productProjects(repo, work)[0];
   if (!found) return;
-  const { monetizationId, channels } = assertCurrentProject(repo, found.project);
+  const { monetizationId, channels, languages } = assertCurrentProject(repo, found.project);
   work.productProjectRef = { path: found.path, sha256: productDigest(found.project) };
-  bindMonetizationSource(work.productProjectRef, monetizationId, channels);
+  bindMonetizationSource(work.productProjectRef, monetizationId, channels, languages);
 }
 
 /** 已登记项目的后续工作须绑定且持续复验同一产品基线。 */
@@ -186,13 +187,13 @@ export function assertProductProjectReady(repo, work) {
     if (work.productProjectRef) throw new WorkflowError('已绑定的产品项目不存在');
     return;
   }
-  const { monetizationId, channels } = assertCurrentProject(repo, found.project);
+  const { monetizationId, channels, languages } = assertCurrentProject(repo, found.project);
   const ref = work.productProjectRef;
   if (!ref?.path || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, found.path)
     || ref.sha256 !== productDigest(found.project)) {
     throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
-  bindMonetizationSource(ref, monetizationId, channels);
+  bindMonetizationSource(ref, monetizationId, channels, languages);
 }
 
 /** 按技术栈统一核验生产工作项所依赖的项目基线。 */

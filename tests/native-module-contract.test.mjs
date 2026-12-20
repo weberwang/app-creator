@@ -11,6 +11,7 @@ import { assertUIPlan, assertUIProduction } from '../skills/app-workflow-control
 import { assertGameFeedback, feedbackGuidance } from '../skills/app-workflow-control/scripts/runtime/module-feedback.mjs';
 import { loadProfile } from '../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { assertNativeModule } from '../skills/app-domain-toolkit/scripts/visual/module-contract.mjs';
+import { bindMonetizationSource } from '../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 
 /** 每栈使用磁盘上的独立报告和输出，验证状态覆盖与原生类别均不能由人工决定替代。 */
 function fixture(t, stack) {
@@ -50,7 +51,16 @@ function fixture(t, stack) {
 
 /** 运行消费者仅从 V1 读取业务配置，实测内容不可用一份自定义清单替代。 */
 test('V3 逐控件检查显隐、命中区、读屏、发放结果和异常，状态文案无虚构热区', t => {
-  const { observations, check } = fixture(t, 'flutter');
+  const { observations, check, store, plan, work } = fixture(t, 'flutter');
+  // 直接原生模块没有视觉拆解，用真实分组与运行素材引用核对激励图标。
+  const icon = { target: 'reward-icon', kind: 'asset', assetRef: store('reward-icon', 'reward icon') };
+  const layout = { bounds: { x: 12, y: 120, width: 98, height: 44 }, fontSize: 20,
+    icon: { x: 35, y: 130, width: 24, height: 24 }, text: { x: 63, y: 130, width: 24, height: 24 } };
+  plan.groups[0].stateIds = ['ready', 'waiting'];
+  plan.groups[0].compactControls = [{ id: 'more', stateId: 'ready', ...layout }];
+  plan.groups[0].art = [icon];
+  work.productionGroupsRef = store('groups.json', plan);
+  observations[0].art = [icon];
   const point = { id: 'result.more', channel: '首版', stateId: 'ready', format: 'rewarded', delivery: 'simulated',
     benefit: { id: 'bonus', type: '金币', operation: 'multiply', value: 2 } };
   const name = '观看广告，领取双倍金币';
@@ -59,7 +69,7 @@ test('V3 逐控件检查显隐、命中区、读屏、发放结果和异常，�
     { id: 'progress', stateId: 'waiting', condition: 'ordinary', visibleText: ['3/10'], accessibleName: '共十项，已完成三项', interactive: false },
   ] };
   const actual = { id: 'more', visible: true, placementId: point.id, iconMeaning: '激励广告', accessibleName: name, visibleText: ['x2'],
-    benefitType: '金币', hitBounds: { x: 12, y: 120, width: 98, height: 44 } };
+    benefitType: '金币', iconArtTarget: icon.target, layout, hitBounds: { x: 12, y: 120, width: 98, height: 44 } };
   const progress = { id: 'progress', visible: true, visibleText: ['3/10'], accessibleName: '共十项，已完成三项' };
   observations[0].controls = [actual];
   observations[1].controls = [progress];
@@ -70,6 +80,19 @@ test('V3 逐控件检查显隐、命中区、读屏、发放结果和异常，�
     settlementId: 'round-1', grantedTo: 'round-1', grants: 1, base: 100, total: 200, sequence: ['confirmed', 'grant'] };
   observations[0].placementRuns = [paid, { placementId: point.id, source: 'injected', event: 'cancelled', confirmed: false, grants: 0, baseKept: true }];
   assert.doesNotThrow(verify);
+  // 从已绑定的产品基线拿语言，不能由运行报告自行缩小覆盖范围。
+  work.productProjectRef = {};
+  bindMonetizationSource(work.productProjectRef, 'ads', new Map(), ['zh-CN', 'en']);
+  layout.locale = 'zh-CN';
+  assert.throws(verify, /缺少语言采样.*en/);
+  actual.localizedLayouts = [{ ...layout, locale: 'en' }];
+  assert.doesNotThrow(verify);
+  // 即使其他状态有相同素材，也不能为当前只有文字的按钮提供图标证据。
+  observations[1].art = observations[0].art;
+  delete observations[0].art;
+  assert.throws(verify, /more.*iconArtTarget/);
+  observations[0].art = observations[1].art;
+  delete observations[1].art;
   // 合计正确也须先确认再发放。迟到的重复确认不能触发第二笔奖励。
   paid.sequence = ['grant', 'confirmed'];
   assert.throws(verify, /result.more.*sequence/);
@@ -79,6 +102,8 @@ test('V3 逐控件检查显隐、命中区、读屏、发放结果和异常，�
   assert.throws(verify, /result.more.*total.*200.*300/);
   paid.total = 200;
   for (const [patch, error] of [[{ visible: false }, /more.*可见/], [{ hitBounds: { ...actual.hitBounds, width: 0 } }, /more.*hitBounds/],
+    [{ iconArtTarget: undefined }, /more.*iconArtTarget/], [{ iconArtTarget: 'label' }, /more.*iconArtTarget/],
+    [{ layout: undefined }, /more.*layout/], [{ layout: { ...layout, icon: { ...layout.icon, x: 14 } } }, /more.*整体居中/],
     [{ accessibleName: '继续' }, /more.*accessibleName/], [{ visibleText: ['双倍领取'] }, /more.*期望.*x2/]]) {
     observations[0].controls = [{ ...actual, ...patch }];
     assert.throws(verify, error);

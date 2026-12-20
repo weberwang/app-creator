@@ -8,6 +8,7 @@ import { fileIdentityKey, readJson, WorkflowError } from '../../../app-workflow-
 import { productionIdentity } from '../../../app-workflow-control/scripts/runtime/production-scope.mjs';
 import { assertVisualRestoration } from '../../../app-workflow-control/scripts/runtime/target-comparison.mjs';
 import { loadProfile, requireText } from '../../../app-workflow-control/scripts/runtime/validation.mjs';
+import { getWorkLanguages } from '../../../app-workflow-control/scripts/runtime/work-source.mjs';
 
 /** 限定机器报告的来源，不把中间生产记录当成人工决定。 */
 function nativeReport(repo, work, path, label) {
@@ -117,7 +118,7 @@ export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan
   assertFeedbackObservations(plan, report.observations, modulePlan);
   assertUIObservations(plan, report.observations);
   // 预期来自已经冻结的 V1，运行报告不能通过自报另一份点位清单来改变检查范围。
-  assertControlObservations(modulePlan, report.observations, plan);
+  assertControlObservations(modulePlan, report.observations, plan, getWorkLanguages(work));
   assertPlacementObservations(modulePlan?.placements, report.observations);
   // 正式工作项在各栈原生消费检查之后，以同一设计坐标核对运行实测值。
   if (work.visual?.stageModel || plan.visualTarget) assertVisualRestoration(repo, work, plan, manifest, report);

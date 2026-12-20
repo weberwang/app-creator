@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertPlacementPlan, assertPlacementPeers, plannedControls, assertControlObservations } from '../../skills/app-workflow-control/scripts/runtime/module-placements.mjs';
-import { assertControlComponents, assertDesignControls, assertReusableControls } from '../../skills/app-workflow-control/scripts/runtime/control-design.mjs';
+import { assertControlComponents, assertDesignControls, assertReusableControls, assertRewardIcons } from '../../skills/app-workflow-control/scripts/runtime/control-design.mjs';
 import { bindMonetizationSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { controlCopy } from '../../skills/app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { prepareGenerationPrompt } from '../../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
@@ -79,6 +79,31 @@ test('V1 点位属于同一流程，具备触发与回退、适用频控、发�
   rejectMutation(({ control }) => { control.visibleText = ['观看广告，批处理 +{value} 次']; }, /extra.*重复图标含义/);
   rejectMutation(({ control }) => { control.visibleText = ['批处理 +{value} 次（Mock）']; }, /extra.*visibleText.*正式方案文案/);
   rejectMutation(({ control }) => { control.accessibleName += '（仅供测试）'; }, /extra.*accessibleName.*正式方案文案/);
+});
+
+/** 已签方案与运行报告写着同一错误短句时也要拦截，避免把流程说明自动变成按钮文案。 */
+test('激励换款不能用辨认困难豁免观看前缀或文字角标，保留读屏及逐项指定的原文', () => {
+  const { work, plan, point, control } = fixture();
+  point.benefit.operation = 'access';
+  point.benefit.type = '单次体验';
+  delete point.benefit.value;
+  control.iconMeaning = '广告标识';
+  control.accessibleName = '观看广告换下一款，仅本次体验';
+  for (const text of ['看视频换款', '广告', 'Watch video to switch']) {
+    control.visibleText = [text];
+    control.exception = { text, reason: 'clarity', basis: '与免费操作并列时需要说明换款条件', adjustment: '体验期限移至预告' };
+    assert.throws(() => assertPlacementPlan(work, plan), /extra.*重复图标含义.*clarity/);
+    const actual = { ...control, benefitType: point.benefit.type, visible: true, hitBounds: { x: 1, y: 1, width: 80, height: 32 } };
+    assert.throws(() => assertControlObservations(plan, [{ groupId: 'hud', stateId: control.stateId, controls: [actual] }],
+      { groups: [{ id: 'hud', kind: 'hud' }] }), /extra.*重复图标含义/);
+    control.exception = { text, reason: 'user', basis: '用户要求在本次活动换款按钮显示该原文' };
+    assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  }
+  delete control.exception;
+  control.visibleText = ['广告', '换款'];
+  assert.throws(() => assertPlacementPlan(work, plan), /重复图标含义/);
+  control.visibleText = ['换款'];
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
 });
 
 /** 无商业化模块也能登记工具栏和免费动作，不用编造点位或把只读状态设为按钮。 */
@@ -188,8 +213,20 @@ test('V2 简报只投影必要信息，增量值与读屏共同派生，不能�
   const actual = controlCopy(spec, []);
   assert.deepEqual(actual.visibleText, ['批处理 +1 次']);
   assert.equal(actual.accessibleName, '观看广告，增加1次批处理机会');
-  const part = { elementIds: ['extra'], stateIds: ['saved'], role: 'text', text: { value: '批处理 +1 次' } };
-  assertControlComponents(brief, [part]);
+  const shared = { elementIds: ['extra'], stateIds: ['saved'], groupId: 'toolbar' };
+  const frame = { ...shared, role: 'container', compactFrame: true, bounds: { x: 0, y: 0, width: 196, height: 44 } };
+  const part = { ...shared, role: 'text', text: { value: '批处理 +1 次', fontSize: 20 }, bounds: { x: 52, y: 10, width: 120, height: 24 } };
+  const icon = { ...shared, role: 'asset', iconMeaning: spec.iconMeaning, artTarget: 'reward-icon', bounds: { x: 24, y: 10, width: 24, height: 24 } };
+  assertControlComponents(brief, [frame, part, icon]);
+  assert.throws(() => assertControlComponents(brief, [part]), /extra.*独立广告图标/);
+  assert.throws(() => assertControlComponents(brief, [part, { ...icon, iconMeaning: undefined }]), /extra.*独立广告图标/);
+  assert.throws(() => assertControlComponents(brief, [part, { ...part, text: { value: '广告' } }]), /extra.*text.value.*广告/);
+  // V3 必须在同一状态、同一控件组实际消费已登记的图标素材。
+  const row = { stateId: 'saved', groupId: 'toolbar', controls: [{ id: 'extra', iconArtTarget: icon.artTarget }] };
+  assertRewardIcons(brief, [part, icon], [row]);
+  for (const change of [{ controls: [{ id: 'extra', iconArtTarget: 'button-bg' }] }, { groupId: 'other' }, { stateId: 'waiting' }]) {
+    assert.throws(() => assertRewardIcons(brief, [part, icon], [{ ...row, ...change }]), /V3.*extra.*图标消费/);
+  }
   assert.throws(() => assertControlComponents(brief, [{ ...part, text: { value: 'x2' } }]), /extra.*x2.*批处理/);
   assertReusableControls(brief, brief);
   point.benefit.value = 3;

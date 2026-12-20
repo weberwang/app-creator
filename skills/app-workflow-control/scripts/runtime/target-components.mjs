@@ -6,6 +6,7 @@ import { WorkflowError } from './io.mjs';
 import { requireOneOf, requireText } from './validation.mjs';
 import { buildTargetLayout, validateTargetLayout } from './target-layout.mjs';
 import { assertControlComponents } from './control-design.mjs';
+import { bindCompactGroups } from './compact-controls.mjs';
 import { readTargetJson, requireEqual, saveTargetJson, targetPng } from './target-records.mjs';
 
 /** 明确新制方式，复用已有资产另走原始记录校验，不向生图工具派发任务。 */
@@ -85,11 +86,11 @@ function buildTasks(repo, plan, brief, design, components, layers) {
     }
   }
   if (missing.size) throw new WorkflowError('V2.2 未覆盖 V1 要素 ' + [...missing].join('、'));
-  assertControlComponents(brief, components);
+  const compact = assertControlComponents(brief, components);
   if (!components.some(item => item.role !== 'container' && item.stateIds.includes(brief.stateId))) {
     throw new WorkflowError('代表状态只有空容器，不能生成实际预览');
   }
-  return { tasks, sources };
+  return { tasks, sources, compact };
 }
 
 /** 冻结双向锚点等语义决定和程序复算值，生产者与运行端读取同一份布局。 */
@@ -123,11 +124,11 @@ export function loadTargetLayout(repo, work, plan, brief, design, refs) {
   requireEqual(layout.viewport, viewport, '布局视口');
   requireEqual(layout.safeArea, safeArea, '布局安全区');
   const { layers } = validateTargetLayout({ stack: work.stack, layerType: work.visual.layerType, viewport, safeArea, components, decisions, nodes });
-  const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
+  const { tasks, sources, compact } = buildTasks(repo, plan, brief, design, components, layers);
   requireEqual(decomposition.sources, sources, '显示组件设计来源');
   requireEqual(record, { workItemId: work.workItemId, decompositionRef: refs.decompositionRef, layoutRef: refs.layoutRef, tasks },
     '组件任务与设计来源');
-  return { components, nodes, decisions, tasks };
+  return { components, nodes, decisions, tasks, compact };
 }
 
 /** 从实际父子、跨组参照和有意叠放推导联动组。它们只参与变更评估，不制造生产依赖环。 */
@@ -205,7 +206,8 @@ export function checkLayoutChange(repo, work, brief, data, layout) {
 }
 
 /** 正式分组逐一覆盖组件、状态及素材。即使某个变体不在代表帧，也不能漏登记。 */
-export function checkComponentCoverage(data, { components, nodes }) {
+export function checkComponentCoverage(data, { components, nodes, compact = [] }) {
+  bindCompactGroups(data.groups, compact, true);
   const groups = new Map(data.groups.filter(item => DISPLAY_KINDS.has(item.kind)).map(item => [item.id, item]));
   const missing = new Map([...groups].map(([id, item]) => [id, new Set(item.stateIds)]));
   const art = new Map([...groups].map(([id, item]) => [id, new Set(item.art.map(entry => entry.target))]));

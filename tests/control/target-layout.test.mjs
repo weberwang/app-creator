@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { WorkflowError } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
+import { assertCompactControls } from '../../skills/app-workflow-control/scripts/runtime/compact-controls.mjs';
 import {
   buildTargetLayout, validateTargetLayout, validateRuntimeLayout,
 } from '../../skills/app-workflow-control/scripts/runtime/target-layout.mjs';
@@ -108,7 +109,14 @@ test('V3 蒙版与父层严格核对四边，实测输入框不能漏报或缩�
 
 test('布局技能示例可直接生成、冻结及核对运行节点', () => {
   const guide = readFileSync(new URL('../../skills/app-ui-layout/references/target-layout.md', import.meta.url), 'utf8');
-  const [input, sample] = Array.from(guide.matchAll(/```json\s+([\s\S]+?)```/g), match => JSON.parse(match[1]));
+  // 按用途定位示例，避免新增图文几何示例后误把它当作运行树。
+  const examples = Array.from(guide.matchAll(/```json\s+([\s\S]+?)```/g), match => JSON.parse(match[1]));
+  const input = examples.find(item => item.components && item.decisions);
+  const sample = examples.find(item => item.runtimeNodes);
+  const button = examples.find(item => item.id === 'swap');
+  assert.ok(input && sample && button);
+  const spec = { id: 'swap', stateId: 'preview', condition: 'ordinary', iconMeaning: '下一款', visibleText: ['换款'], accessibleName: '换款' };
+  assertCompactControls([spec], { groups: [{ id: 'popup', kind: 'ui', stateIds: ['preview'], compactControls: [button] }] });
   const layout = buildTargetLayout(input);
   assert.deepEqual(layout.nodes[1].offset, { x: -16, y: 0 });
   validateTargetLayout({ ...input, ...layout });

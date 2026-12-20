@@ -68,10 +68,11 @@ test('界面探索先去重复图注再收紧底板，保持准确文案清单',
   const { prompt, issues } = prepareGenerationPrompt(value);
   assert.deepEqual(issues, []);
   assert.match(prompt, /图标已表意.*同义标题.*底板.*内边距.*面板随内容收拢/u);
+  assert.match(prompt, /同组纵排按钮.*最宽图文.*同宽同高.*图文整体居中.*组内净距.*四分之一/u);
   assert.ok(prompt.endsWith(visibleTextBlock(['购买', '120'])));
   assert.deepEqual(validateGenerationPromptProjection(value, prompt), []);
   value.artifact.kind = '独立图标';
-  assert.doesNotMatch(prepareGenerationPrompt(value).prompt, /按钮底板/u);
+  assert.doesNotMatch(prepareGenerationPrompt(value).prompt, /按钮底板|同组纵排按钮/u);
 });
 
 /** 广告按钮只承载奖励动作，正文、读屏和其他控件不共用它的可见文案。 */
@@ -176,11 +177,29 @@ test('直接提示词区别禁画说明和实际观看文案', () => {
   assert.equal(needsAdCopyCheck(negative), false);
   assert.equal(needsAdCopyCheck(negative + '按钮上另加「观看广告」。'), true);
   assert.equal(needsAdCopyCheck('禁止添加“广告图标”，显示「看广告」。'), false);
+  assert.equal(needsAdCopyCheck('广告标识旁写上「看视频换款」。'), true);
+  assert.equal(needsAdCopyCheck('广告图标旁另加“广告”。'), true);
+  assert.equal(needsAdCopyCheck('激励广告图标配换款，禁止显示「看视频换款」。'), false);
+});
+
+/** 没有 V1 规格的单张图也要约束文字例外，不能借图标语义或遗漏归属绕开。 */
+test('单张图的广告标识不接受自行补写的观看条件', () => {
+  const input = rewardInput('看视频换款');
+  const section = input.sections[0];
+  section.iconMeaning = '广告标识';
+  section.text = '换款按钮图形紧邻动作。';
+  section.iconCopyExceptions = [{ index: 0, text: '看视频换款', reason: 'clarity', basis: '与免费款区分', adjustment: '体验期限移入预告' }];
+  assert.match(prepareGenerationPrompt(input).issues.join(), /重复图标含义.*clarity/);
+  section.iconCopyExceptions = [{ index: 0, text: '看视频换款', reason: 'platform', basis: '测试渠道第 2 条指定本入口原文' }];
+  assert.deepEqual(prepareGenerationPrompt(input).issues, []);
+  delete section.iconCopyExceptions;
+  section.visibleTextIndexes = [];
+  assert.match(prepareGenerationPrompt(input).issues.join(), /标明归属/);
 });
 
 /** 即使清单和实际请求逐字一致，也不能放行事先写入的重复文案。 */
 test('广告图标拦截同义观看文案，保留动作、倍率和独立正文', () => {
-  for (const label of ['看广告', '观看广告获得三倍奖励', '看 广 告 +500', '看视频复活', 'Watch Ad']) {
+  for (const label of ['看广告', '观看广告获得三倍奖励', '看 广 告 +500', '看视频复活', '看完视频换款', '觀看影片換款', 'Watch Ad', 'Watch a video to revive', 'AD']) {
     const input = rewardInput(label);
     const { prompt, issues } = prepareGenerationPrompt(input);
     assert.match(issues.join(), /重复图标含义/u);
