@@ -76,6 +76,81 @@ function reused(result) {
   assert.equal(result.structuredContent.editorSession, undefined);
 }
 
+test('独立产出可在工坊补人工分，重放、换稿或重复刷新都不能覆盖用户评价', async (t) => {
+  const { target, call } = await workshop(t);
+  const file = join(target.projectPath, 'concept.txt');
+  await writeFile(file, '测试产出');
+  const criteria = Array.from({ length: 4 }, () => ({ score: 1, reason: '场景待补充' }));
+  criteria.push({ method: 'human', score: null, reason: '等待用户评价' });
+  const args = { ...target, qualitySources: ['concept.txt'], quality: { items: [{ id: 'draft', label: '方案', rubric: 'concept', criteria }] } };
+  const card = opened(await call(SHOW, args));
+  const stageId = card.current.stageId;
+  /** 产出读取沿用阶段详情，不为评分创建任何审阅。 */
+  const read = async () => (await call('read_app_workshop_stage', { ...target, stageId })).structuredContent;
+  const before = await read();
+  assert.equal(before.reviews.length, 0);
+  const key = before.outputQualities[0].quality.qualityKey;
+  const request = { editorId: card.editorSession, workItemPath: target.workItemPath, key,
+    id: 'draft', ratings: [{ index: 4, score: 2, reason: '预算合适' }] };
+  const rated = await call('rate_workshop_output', request);
+  assert.ok(!rated.isError, rated.content[0].text);
+  assert.equal(rated.structuredContent.score, 6);
+  assert.equal((await call('rate_workshop_output', request)).isError, true);
+  reused(await call('refresh_app_workshop', args));
+  assert.equal((await read()).outputQuality.score, 6);
+  await writeFile(file, '修改后的产出');
+  assert.equal((await read()).outputQuality, undefined);
+  assert.equal((await call('rate_workshop_output', { ...request, key: rated.structuredContent.qualityKey })).isError, true);
+});
+
+test('工坊评分绑定本稿，人工补分和快捷改进不会代签，换稿后旧请求失效', async (t) => {
+  const { target, call } = await workshop(t);
+  const meta = { 'codex/thread-id': 'quality', 'codex/turn-id': 'round-1' };
+  const args = { ...target, review: 'stage1_concept_review', conceptText: '收集萤火，点亮山谷。' };
+  const criteria = [2, 1, 2, 1, 1].map(score => ({ score, reason: '缺少场景对比' }));
+  const item = { id: 'valley', label: '山谷', rubric: 'concept', criteria };
+  const manual = { method: 'human', score: null, reason: '待用户核对' };
+  const quality = { target: 9, items: [{ ...item, criteria: [manual, ...criteria.slice(1)] }] };
+  const fake = { ...manual, score: 2, evidence: '代填' };
+  assert.equal((await call(SHOW, { ...args, quality: { items: [{ ...item, criteria: [fake, ...criteria.slice(1)] }] } }, meta)).isError, true);
+  const card = opened(await call(SHOW, { ...args, quality }, meta));
+  assert.equal(card.reviewEntries[0].quality.score, null);
+  assert.equal(card.stages[0].quality.scored, 0);
+  const locate = { editorId: card.editorSession, workItemPath: target.workItemPath, reviewId: card.focusReviewId };
+  const openedReview = await call('open_workshop_inline_review', locate, meta);
+  const { snapshot, html } = openedReview.structuredContent;
+  assert.match(html, /workshop_quality_action/);
+  assert.equal(snapshot.quality.items[0].criteria[0].method, 'human');
+  /** 使用和实际嵌入卡相同的受限转发入口。 */
+  const act = input => call('call_workshop_inline_review', { editorId: snapshot.editorSession,
+    name: 'workshop_quality_action', arguments: { token: snapshot.token, key: snapshot.qualityKey, ...input } }, meta);
+  const optimize = { action: 'optimize', ids: ['valley'], target: 9 };
+  assert.equal((await act(optimize)).isError, true);
+  const rate = { action: 'rate', id: item.id, ratings: [{ index: 0, score: 1.5, reason: '需要更具体的人群说明' }] };
+  const rated = await act(rate);
+  assert.ok(!rated.isError, rated.content[0].text);
+  const key = rated.structuredContent.qualityKey;
+  assert.equal(rated.structuredContent.quality.score, 6.5);
+  assert.equal((await act(rate)).isError, true);
+  assert.equal((await act({ ...optimize, key, target: 6 })).isError, true);
+  const request = await act({ ...optimize, key });
+  assert.match(request.structuredContent.message, /\$app-score-to-target.*9\/10.*valley.*缺少场景对比/);
+  assert.ok(request.structuredContent.message.includes(snapshot.historyId));
+  const current = (await call('open_workshop_inline_review', locate, meta)).structuredContent.snapshot;
+  assert.equal(current.quality.score, 6.5);
+  assert.equal(current.decision, 'PENDING');
+  reused(await call('refresh_app_workshop', { ...args, conceptText: '第二稿，加入登山者和山谷夜行的对比。', quality: { items: [item] } }, meta));
+  assert.equal((await act({ ...optimize, key })).isError, true);
+  const [entry] = (await call('read_app_workshop', target, meta)).structuredContent.reviewEntries;
+  assert.equal(entry.quality.score, 7);
+  assert.equal(entry.quality.previousScore, 6.5);
+  const archived = await call('read_workshop_history', { ...target, recordId: snapshot.historyId }, meta);
+  assert.equal(archived.structuredContent.record.qualityKey, key);
+  assert.equal(archived.structuredContent.record.quality.items[0].score, 6.5);
+  reused(await call('refresh_app_workshop', { ...args, conceptText: '第三稿，等待补充证据。' }, meta));
+  assert.equal((await call('read_app_workshop', target, meta)).structuredContent.reviewEntries[0].quality, undefined);
+});
+
 test('失败不占首次展示，重复查看和换稿复用同一工坊，原卡可进入新稿', async (t) => {
   const { target, call, batch } = await workshop(t);
   const meta = { 'codex/thread-id': 'thread-a', 'codex/turn-id': 'turn-1' };

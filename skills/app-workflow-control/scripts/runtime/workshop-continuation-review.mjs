@@ -118,6 +118,8 @@ export function assertPendingContinuationTarget(current, receipt) {
     });
     const row = batch(current, slotKey(binding), false);
     if (row?.decision !== 'PENDING' || row.reviewVersion !== receipt.reviewVersion) throw invalid();
+    // 平台导出还需从这一版清单核对原始请求，复用已验证的槽，避免读取另一批候选。
+    return row;
   } else if (kind === 'sketch') {
     if (work.visual?.displayPlanDraftRevision !== receipt.reviewVersion || work.visual.displayPlanReviewRef
       || !needsDisplayPlanReview(repo, work)) throw invalid();

@@ -128,7 +128,12 @@ export function readWorkshopImageRequest(repo, args) {
   }
   // 执行会话先按目标确定文案，不能把尚未填写的清单当成用户要求无字。
   return { ...scope, requestId: request.id, target: recipe, previousPath: previous?.path ?? recipe.previous?.path,
-    promptInstructions: promptFocus + VISUAL_COPY_RULE + '发送前列明允许绘制的原文、数值、位置和次数。没有文案时明确要求画面无文字。全部界面控件按 skills/app-asset-workflow/references/style-and-production.md#icon-copy-check 在 generationInputs 逐项绑定 visibleTextIndexes 和适用的 iconMeaning，先运行 generation-prompt.mjs --task。出图和送审前检查冗余、歧义及清单外文字，例外逐项附依据。' };
+    promptInstructions: promptFocus + VISUAL_COPY_RULE
+      + '生成或返修前先读 skills/app-asset-workflow/references/style-and-production.md#生成前约束，按当前宿主的委派规则执行。'
+      + '发送前列明允许绘制的原文、数值、位置和次数。没有文案时明确要求画面无文字。'
+      + '游戏、应用和设备界面稿必须提供 generationInputs。全部界面控件按 skills/app-asset-workflow/references/style-and-production.md#icon-copy-check 逐项绑定 visibleTextIndexes 和适用的 iconMeaning。'
+      + '先运行 generation-prompt.mjs --task 校验界面稿，通过后使用完整提示词。使用 invoke-codex-imagegen.ps1 时用 -GenerationTaskPath 传同一任务文件。'
+      + '出图和送审前检查冗余、歧义及清单外文字，例外逐项附依据。' };
 }
 
 /** 加锁只修改生图登记表，失败、中途取消和并行回填不会替换上一版图片。 */

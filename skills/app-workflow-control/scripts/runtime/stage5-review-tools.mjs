@@ -30,6 +30,7 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import { assertGameReviewStates } from './game-visible-states.mjs';
 import { assertFeedbackPlan } from './module-feedback.mjs';
+import { assertProductionAnalysis } from './production-analysis.mjs';
 import { GAME_STACKS } from './constants.mjs';
 import { assertUIPlan } from './module-ui.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
@@ -396,6 +397,7 @@ function assertSubmissionReady(repo, work, manifest) {
     if (plan.placements?.length || plan.controls?.some(row => row.semantic?.sharedKey)) {
       assertPlacementPeers(repo, work, plan, validateProductionScope(repo, work));
     }
+    if (work.workflowMode !== 'light') assertProductionAnalysis(plan);
   }
   assertGameReviewStates(repo, work, manifest, plan?.entries);
 }

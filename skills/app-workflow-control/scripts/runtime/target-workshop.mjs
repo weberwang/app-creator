@@ -1,4 +1,4 @@
-import { GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
+import { APP_FRAME_RULE, APP_STYLE_STACKS, GAME_FRAME_RULE, GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { targetContext, frozenTargetGroups } from './target-gate.mjs';
 import { stateControlSpecs } from './control-design.mjs';
@@ -13,14 +13,21 @@ function visualContext(repo, work, steps) {
   return { plan, ...targetContext(repo, work, plan, steps, { historical: work.globalState === 'COMPLETE' }) };
 }
 
-/** 根据 V1 点位和交互条件区分可点的激励入口与等待、已领等只读状态。 */
-function gameMasterFocus(stack, plan, stateId) {
-  if (!GAME_STACKS.includes(stack)) return '';
+/** 正式主稿和独立草图共用分栈规则，只有提供 V1 当态时才细化控件层级。 */
+export function frameFocus(stack, plan, stateId) {
+  const game = GAME_STACKS.includes(stack);
+  if (!game && !APP_STYLE_STACKS.includes(stack)) return '';
+  let focus = game ? GAME_VISIBLE_STATE_RULE + GAME_FRAME_RULE : APP_FRAME_RULE;
+  if (!plan || !stateId) return focus;
+  const current = (plan.controls ?? []).filter(control => control.stateId === stateId);
+  const actions = current.filter(control => control.interactive !== false);
+  // 同一控件在已领、等待等状态下可能只展示结果，不能从其他状态借用按钮表现。
+  if (current.length > actions.length) focus += '只读状态保留清晰读数或状态标记，不暗示可以点击。';
+  if (actions.length > 1) focus += '通过间距、轮廓和填充区分主次操作，等价选项保持同级。';
+  if (!game) return focus;
   const rewarded = new Set((plan.placements ?? []).filter(point => point.format === 'rewarded').map(point => point.id));
-  const actionable = plan.controls?.some(control => control.stateId === stateId && control.interactive !== false
-    && rewarded.has(control.placementId));
-  if (!actionable) return GAME_VISIBLE_STATE_RULE;
-  return GAME_VISIBLE_STATE_RULE
+  if (!actions.some(control => rewarded.has(control.placementId))) return focus;
+  return focus
     + '仅对本状态可点的激励广告入口，按 skills/app-ui-layout/references/task-details.md#rewarded-presentation 选择视觉重点。'
     + '用已有结果与额外所得的对照强化收益感。只有能续接时才用真实保留的进度和返回点强化挽回感。'
     + '把按钮放在奖励或动作旁，用清晰轮廓和按压层次增强操作吸引力。保留明确的广告标识和免费路径，只画清单内的文字，不提前画出成功状态。';
@@ -61,7 +68,7 @@ export function visualWorkshopTargets(repo, work, policy) {
         + '产出目标视口尺寸的 PNG。visual-master 交稿记录的 requestId 用 designRequestId，回填工坊候选用外层 requestId。'
         + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs。仅按 presentation 绘图，逐项绑定可见文字下标，读屏名只作核对。交稿保留实际提示词、输入与成稿文字读数 observedVisibleText，未出图状态用 stateControls。' : '')
         + (GAME_STACKS.includes(work.stack) ? '有装饰底图时按基准画幅构图，预留可自然延展的边缘，保持玩法可读，出血辅助线不入画。考虑前后景遮挡、独立停靠和移动后露出的环境，完整画面不拼入分层示意。' : '')
-        + UI_LAYOUT_RULE + gameMasterFocus(work.stack, plan, stateId),
+        + UI_LAYOUT_RULE + frameFocus(work.stack, plan, stateId),
     }];
   }
   if (policy.formalImageMethod === 'svg-to-png') return [];

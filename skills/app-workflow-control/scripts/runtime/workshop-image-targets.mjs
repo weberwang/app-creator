@@ -1,7 +1,7 @@
 import { appSketchComparison, sketchComparison } from './stage4-sketch-directions.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { createHash } from 'node:crypto';
-import { ART_SOURCE_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
+import { ART_SOURCE_RULE, GAME_STACKS, GAME_STYLE_RULE } from './constants.mjs';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
 import { assertFormalImageManifestRoute, formalImageGenerationTargets } from './formal-image-route.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
@@ -12,7 +12,7 @@ import { createGlobalDraftCheck } from './visual-baseline-identity.mjs';
 import { checkVisualDraft, loadWork } from './workflow.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { needsVisualTarget } from './target-records.mjs';
-import { visualWorkshopTargets } from './target-workshop.mjs';
+import { frameFocus, visualWorkshopTargets } from './target-workshop.mjs';
 
 const FOUNDATION_STAGE = 'foundation-engineering';
 const MODULE_STAGE = 'scene-production';
@@ -41,10 +41,11 @@ function foundationTarget(repo, workItemPath, work, policy) {
   const decision = readVisualAcceptanceJson(repo, work, approved.reviewRef, '全局风格审阅决定');
   const { metadata } = checkStage4StyleDraft({ repo, workItem: workItemPath, proposalPath: decision.targetRef?.path });
   const game = GAME_STACKS.includes(work.stack);
-  // 固定同一轮已确认的策略，三张草图各自探索用色。自定义风格须传递确认原文。
-  const comparison = game ? sketchComparison : appSketchComparison
-    + `已确认视觉风格 ${metadata.style.id}（${metadata.style.label}），${metadata.style.description}。承载方式 ${metadata.presentation.id}（${metadata.presentation.label}）。`
-    + `界面策略「${metadata.presentationReason}」。`;
+  // 各草图可能由不同会话生成，游戏和应用都要传递确认原文。只有应用具备界面策略。
+  const { style, presentation } = metadata;
+  const comparison = (game ? sketchComparison : appSketchComparison)
+    + `已确认视觉风格 ${style.id}（${style.label}），按「${style.description}」绘制。`
+    + (game ? '' : `承载方式 ${presentation.id}（${presentation.label}）。界面策略「${metadata.presentationReason}」。`);
   return ['A', 'B', 'C'].map((slot, index) => ({
     id: `foundation-style-sketch-${index + 1}`,
     label: `草图 ${slot}`, method: policy.designImageMethod,
@@ -69,7 +70,7 @@ function moduleDesignTargets(repo, workItemPath, work, policy, isGlobalDraft) {
     // 风格基线独立参与版本核对，绝不作为草图构图来源或自动带入的参考图片。
     basis: [visual.modulePlanRef, draft, visual.displayPlanReviewRef], styleBaselineRef: work.globalVisualBaselineRef,
     promptFocus: '构图只依据冻结的 V1 模块方案和当前 stateId 对应的 V2 布局草图。阶段 4 代表稿仅作全局美术参考，提取文字风格规则，不得将全局场景图、代表页或其副本传给生图工具，不得沿用原构图。依据 V1 全部适用要素、交互、状态和进度独立设计模块稿。区分固定布局与程序化生成的内容，按生成规则核对数量、位置和边界，只绘制当前状态所需的画面。'
-      + UI_LAYOUT_RULE + (GAME_STACKS.includes(work.stack) ? GAME_VISIBLE_STATE_RULE : '') };
+      + UI_LAYOUT_RULE + frameFocus(work.stack) };
   if (!sketches.length) return [{ id: 'module-design', label: '模块效果稿', ...common }];
   // 单张草图也只能从本模块的旧稿继续修订，基线图保留在美术参考依据中。
   const previous = sketches.length === 1 && visual.referenceTarget;

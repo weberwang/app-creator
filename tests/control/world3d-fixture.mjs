@@ -8,6 +8,36 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
+/** 低成本室内场景覆盖关闭效果和以接触阴影代替实时投影的合法选择。 */
+export function environmentPlanFixture() {
+  return {
+    lighting: { mode: 'baked', details: '窗侧暖光和冷色漫反射' },
+    shadows: { mode: 'contact', details: '脚底贴片', reason: '移动端限制阴影通道' },
+    sky: { mode: 'interior', details: '封闭墙面', reason: '相机不可见室外' },
+    reflections: { mode: 'probe', details: '室内静态探针' },
+    atmosphere: { mode: 'off', details: '保持通透', reason: '小房间没有远景' },
+    postProcessing: { mode: 'enabled', details: '固定曝光与抗锯齿' },
+    fallback: '低档减少探针分辨率',
+  };
+}
+
+/** 同一份协议替身用于原生模块和模型专项场景，仅验证控制器。 */
+export function environmentReadbackFixture(work, basis, engineSessionId) {
+  return {
+    workItemId: work.workItemId, basisSha256: basis.sha256, engineSessionId, status: 'PASS',
+    camera: '入口相机', tier: 'mobile', frameTimeMs: 14,
+    measurement: '合成移动端 1280x720，入口行走，预热后 300 帧 P95',
+    settings: {
+      lighting: { mode: 'baked', value: '窗侧光 3500K，亮度 1.2' },
+      shadows: { mode: 'contact', value: '半径 0.3m', casters: 'Player', receivers: 'Floor' },
+      sky: { mode: 'interior', value: 'Room/Walls' },
+      reflections: { mode: 'probe', value: 'Room/Probe 128px' },
+      atmosphere: { mode: 'off', value: 'fog=false' },
+      postProcessing: { mode: 'enabled', value: 'EV 0，FXAA' },
+    },
+  };
+}
+
 /** 构建隔离项目，文件摘要与用户消息均仅用于测试协议。 */
 export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, workItemId = 'world-task', controlPrefix = '', spatialRisk = 'high', productionRisk = 'low', modelRoute = 'blender' } = {}) {
   const repo = sharedRepo ?? mkdtempSync(join(tmpdir(), 'world3d-contract-'));
@@ -56,6 +86,7 @@ export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, w
   const scopeIds = ['world-scope'];
   const spatialSpecRef = write('spec/world-space.json', {
     ...context, dimension: 3, units: 'm', scopeIds, spatialRisk,
+    environment: { lighting: '窗侧暖光', shadows: '角色脚底接地', sky: '封闭房间', tier: 'mobile', frameBudgetMs: 16.7 },
     regions: [{ id: 'entry' }],
     camera: { position: [0, 5, 10], target: [0, 0, 0] }, playerScale: [0.6, 1.8, 0.6],
   });
@@ -151,6 +182,7 @@ export function attachWorld3DPreflight(fixture, work) {
 function attachModelSpec(fixture) {
   if (fixture.modelSpecRef) return;
   fixture.modelSpecRef = fixture.write('spec/world-models.json', {
+    environmentPlan: environmentPlanFixture(),
     ...fixture.context, units: 'm', models: [{ assetId: 'building-a', dimensions: [3, 4, 5], pivot: [0, 0, 0], interfaces: [{ id: 'door', position: [0, 0, 2] }] }],
     modelingRoutes: [{ assetId: 'building-a', route: fixture.modelRoute,
       ...(['blender', 'meshy'].includes(fixture.modelRoute) && { userMessageRef: 'test-only://modeling-route' }) }],
@@ -287,6 +319,8 @@ export function attachWorld3DPhase(fixture, stage, work = fixture.work) {
   if (index >= 4) {
     const formalSceneRef = fixture.write('src/game/formal-scene.ts', '// 合成最终场景源。\n');
     const formalRunRef = writeRun(fixture, work, 'formal', formalSceneRef, {
+      environmentRef: fixture.write(`${work.evidenceRoot}/formal-environment.json`,
+        environmentReadbackFixture(work, formalSceneRef, 'synthetic-formal')),
       modelBindings: [{ assetId: fixture.model.assetId, nodeId: 'World/Building', outputRef: { path: fixture.model.output, sha256: fixture.model.outputSha256 } }],
     });
     const displayApprovalRef = writeApproval(fixture, 'display', 'V3', 'runtime-acceptance', formalSceneRef,

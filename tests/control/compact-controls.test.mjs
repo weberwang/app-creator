@@ -37,8 +37,238 @@ function fixture(multi = false) {
   ] }];
   /** 不同语言共用同一控件的实测记录，不重复触发业务操作。 */
   const verify = languages => assertControlObservations({ controls }, observations, { groups }, languages);
-  return { specs, groups, observations, frame, icon, skin, text, other, derive, verify };
+  return { controls, components, specs, groups, observations, frame, icon, skin, text, other, derive, verify };
 }
+
+/** 单独取换款按钮，保留正式计划、拆解和回读入口，避免纯文字按钮的比例影响竖排测试。 */
+function verticalFixture({ arrangement, bottom = false, multiline = false, gap = 16 } = {}) {
+  const { controls, components, groups, observations, frame, icon, text, verify } = fixture();
+  controls.pop();
+  components.splice(3);
+  observations[0].controls.pop();
+  const [sample] = observations[0].controls;
+  const { presentation } = controls[0];
+  if (arrangement) presentation.arrangement = arrangement;
+  // 调整行数和间距时维持组合中心不变，确保反例只触发被测约束。
+  const height = multiline ? 80 : 48;
+  const top = (240 - 120 - gap - height) / 2;
+  Object.assign(frame.bounds, { width: 320, height: 240 });
+  icon.bounds = { ...frame.bounds };
+  icon.visibleBounds = { x: 100, y: bottom ? top + height + gap : top, width: 120, height: 120 };
+  text.text.fontSize = 40;
+  text.bounds = { x: 120, y: bottom ? top : top + 120 + gap, width: 80, height: 48 };
+  if (multiline) {
+    presentation.visibleText.push('预览外观');
+    sample.visibleText.push('预览外观');
+    components.push({ ...text, text: { value: '预览外观', fontSize: 24 },
+      bounds: { x: 112, y: text.bounds.y + 52, width: 96, height: 28 } });
+  }
+  const specs = plannedControls({ controls });
+  /** 从实际节点重算以便验证冻结后的复用。 */
+  const derive = () => assertControlComponents({ controlSpecs: specs }, components);
+  /** 独立复制实测值，避免反例改写确认稿。 */
+  function freeze() {
+    bindCompactGroups(groups, derive());
+    bindCompactGroups(groups, derive(), true);
+    assertCompactControls(specs, { groups });
+    sample.layout = structuredClone(groups[0].compactControls[0]);
+    verify();
+    return sample.layout;
+  }
+  return { specs, groups, components, icon, text, sample, derive, freeze, verify };
+}
+
+/** 竖排主图可大于字号，底板留白按实际构图确定，净距包含两个端点。 */
+test('上下图文支持约定方向和几何推导，V2.2、直制和 V3 共用间距边界', () => {
+  for (const bottom of [true, false]) {
+    for (const arrangement of [undefined, bottom ? 'icon-bottom' : 'icon-top']) {
+      for (const gap of [8, 20]) {
+        const f = verticalFixture({ bottom, arrangement, gap });
+        if (arrangement) assert.equal(f.specs[0].presentation.arrangement, arrangement);
+        const layout = f.freeze();
+        assert.equal(layout.icon.y > layout.text.y, bottom);
+      }
+    }
+  }
+  for (const gap of [7, 21]) assert.throws(verticalFixture({ gap }).derive);
+  for (const arrangement of ['icon-bottom', 'icon-left', 'icon-right']) {
+    assert.throws(verticalFixture({ arrangement }).derive);
+  }
+});
+
+/** 设计理由仅放宽比例，对齐、包含、遮挡和整体中心均不可豁免。 */
+test('竖排图文在拆解和直制中都拒绝越界、偏心、水平错位和二维重叠', () => {
+  const valid = verticalFixture();
+  valid.text.bounds.x += 2;
+  valid.freeze();
+  for (const change of [
+    (icon, text) => { text.y = 194; },
+    (icon, text) => { icon.y += 3; text.y += 3; },
+    (icon, text) => { text.x += 3; },
+    (icon, text) => { icon.y += 9; text.y -= 9; },
+  ]) {
+    const f = verticalFixture();
+    f.freeze();
+    const groups = structuredClone(f.groups);
+    const [design] = groups[0].compactControls;
+    design.reason = '保持主图构图比例';
+    f.components[0].compactReason = design.reason;
+    change(f.icon.visibleBounds, f.text.bounds);
+    change(design.icon, design.text);
+    assert.throws(f.derive);
+    assert.throws(() => assertCompactControls(f.specs, { groups }));
+  }
+});
+
+/** 两种排布单独均合法，只有同状态同组才触发方向冲突。 */
+test('同组不能混用上下与左右图文', () => {
+  const f = verticalFixture();
+  f.freeze();
+  const peer = structuredClone(f.specs[0]);
+  peer.id = 'alternate';
+  const horizontal = { id: peer.id, stateId: peer.stateId, bounds: { x: 340, y: 0, width: 320, height: 240 },
+    icon: { x: 430, y: 96, width: 48, height: 48 }, text: { x: 490, y: 96, width: 80, height: 48 },
+    fontSize: 40, reason: '与相邻主图按钮保持等高' };
+  f.groups[0].compactControls.push(horizontal);
+  /** 使用同一份直制数据，只切换分组来定位方向冲突。 */
+  const check = () => assertCompactControls([...f.specs, peer], { groups: f.groups });
+  assert.throws(check);
+  peer.compactGroup = 'separate';
+  check();
+});
+
+/** 对调上下时净距与外边距完全不变，译文也须保留竖排方向。 */
+test('V3 基准与译文均拒绝上下翻转、改为横排或净距误差超过两单位', () => {
+  for (const translated of [false, true]) {
+    const f = verticalFixture();
+    const layout = f.freeze();
+    layout.locale = 'zh-CN';
+    const languages = translated ? ['zh-CN', 'ar'] : ['zh-CN'];
+    if (translated) f.sample.localizedLayouts = [{ ...structuredClone(layout), locale: 'ar' }];
+    const actual = translated ? f.sample.localizedLayouts[0] : layout;
+    actual.icon.y--;
+    actual.text.y++;
+    f.verify(languages);
+    actual.text.y++;
+    assert.throws(() => f.verify(languages));
+    actual.icon.y = 92;
+    actual.text.y = 28;
+    assert.throws(() => f.verify(languages));
+    Object.assign(actual.icon, { x: 52, y: 60 });
+    Object.assign(actual.text, { x: 188, y: 96 });
+    assert.throws(() => f.verify(languages));
+  }
+});
+
+/** 次行更宽且字号不同，联合框和首行字号须各自独立核对。 */
+test('多行按可见文案顺序生成联合框并逐行验收，不能用总框掩盖缺行或行内偏差', () => {
+  const f = verticalFixture({ multiline: true });
+  const layout = f.freeze();
+  assert.deepEqual(layout.text, { x: 112, y: 148, width: 96, height: 80 });
+  assert.equal(layout.fontSize, 40);
+  assert.deepEqual(layout.textLines, [
+    { x: 120, y: 148, width: 80, height: 48, fontSize: 40 },
+    { x: 112, y: 200, width: 96, height: 28, fontSize: 24 },
+  ]);
+  for (const change of [
+    lines => { lines.pop(); },
+    lines => { lines[1].y -= 5; lines[1].height += 5; },
+    lines => { lines[0].x -= 2; lines[0].width += 4; },
+    lines => { lines[1].fontSize += 4; },
+  ]) {
+    f.sample.layout = structuredClone(layout);
+    change(f.sample.layout.textLines);
+    assert.throws(f.verify);
+  }
+  const second = f.components[3];
+  second.bounds.y = 195;
+  assert.throws(f.derive);
+  second.bounds.y = 148;
+  f.text.bounds.y = 180;
+  assert.throws(f.derive);
+  f.components.pop();
+  assert.throws(f.derive);
+});
+
+/** 用真实偏移验证修复量，试算过程不能改写实测证据。 */
+test('V3 仅在平移足以还原冻结几何时提供图文位移建议', () => {
+  const f = verticalFixture();
+  const layout = f.freeze();
+  layout.icon.x += 7;
+  layout.icon.y -= 4;
+  layout.text.x -= 5;
+  layout.text.y += 3;
+  const original = structuredClone(layout);
+  assert.throws(f.verify, error => {
+    assert.deepEqual(error.layoutRepair?.icon, { dx: -7, dy: 4 });
+    assert.deepEqual(error.layoutRepair?.text, { dx: 5, dy: -3 });
+    return true;
+  });
+  assert.deepEqual(f.sample.layout, original);
+  layout.icon.width += 8;
+  const resized = structuredClone(layout);
+  assert.throws(f.verify, error => error.layoutRepair === undefined);
+  assert.deepEqual(f.sample.layout, resized);
+});
+
+/** 译文换行增加组合高度，保持字号、行居中和原净距后重新居中。 */
+test('单条译文可换成两行，仍需逐行核对并保留上下顺序', () => {
+  const f = verticalFixture();
+  const layout = f.freeze();
+  layout.locale = 'zh-CN';
+  const wrapped = { ...structuredClone(layout), locale: 'de',
+    text: { x: 60, y: 140, width: 200, height: 96 },
+    textLines: [
+      { x: 60, y: 140, width: 200, height: 48, fontSize: 40 },
+      { x: 80, y: 188, width: 160, height: 48, fontSize: 40 },
+    ] };
+  wrapped.icon.y = 4;
+  f.sample.localizedLayouts = [wrapped];
+  const languages = ['zh-CN', 'de'];
+  f.verify(languages);
+  for (const change of [
+    sample => { sample.text.width += 2; sample.text.x--; },
+    sample => { sample.textLines[1].fontSize--; },
+    sample => { sample.textLines[1].x += 3; },
+    sample => { sample.icon.y -= 3; },
+    sample => {
+      // 倒置时同步平移两行，维持联合框、上下留白与净距。
+      sample.icon.y = 116;
+      sample.text.y = 4;
+      for (const line of sample.textLines) line.y -= 136;
+    },
+  ]) {
+    f.sample.localizedLayouts = [structuredClone(wrapped)];
+    change(f.sample.localizedLayouts[0]);
+    assert.throws(() => f.verify(languages));
+  }
+});
+
+/** 极值样本附属于已核验语言，单独调用几何入口以隔离业务文案展开。 */
+test('动态数值可扩大文字宽度，数值样本须有模板、有效语言、正确排布和边界', () => {
+  const f = verticalFixture();
+  const layout = f.freeze();
+  layout.locale = 'zh-CN';
+  const expanded = { ...structuredClone(layout), value: 99999,
+    text: { ...layout.text, x: 20, width: 280 } };
+  f.sample.valueLayouts = [expanded];
+  const observations = [{ groupId: 'popup', stateId: 'preview', controls: [f.sample] }];
+  /** 每次都先核验同一个基准样本，再检查独立的极值实测。 */
+  const verify = () => assertCompactControls(f.specs, { groups: f.groups }, observations, ['zh-CN']);
+  assert.throws(verify);
+  f.specs[0].presentation.visibleText = ['换款 {value}'];
+  verify();
+  for (const change of [
+    sample => { delete sample.value; },
+    sample => { sample.locale = 'de'; },
+    sample => { sample.text.x = -1; sample.text.width = 322; },
+    sample => { sample.icon.y = 92; sample.text.y = 28; },
+  ]) {
+    f.sample.valueLayouts = [structuredClone(expanded)];
+    change(f.sample.valueLayouts[0]);
+    assert.throws(verify);
+  }
+});
 
 /** 两个节点的透明画布可以重叠，实际图形须独立；联合边界与同尺寸的单图标沿用相同还原标准。 */
 test('多图标按控件、状态和清单顺序拆解，V3 同时核对语义与联合边界', () => {

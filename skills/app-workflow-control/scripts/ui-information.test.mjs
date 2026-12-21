@@ -113,6 +113,40 @@ test('标题与正文、相邻控件重复说明按状态和用途隔离，跨�
   assert.throws(() => assertSharedPresentation(plans), /共享表达 coin-bonus/);
 });
 
+/** 方向属于同一份 presentation。生成原文必须保留方向，不能把内部字段或排版指令当成可见文案。 */
+test('图文方向从 V1 传到实际制图指令，同组和跨页均核对共享方向', () => {
+  const spec = { id: 'next', stateId: 'form', compactGroup: 'actions',
+    semantic: { action: 'advance', object: 'private-form', sharedKey: 'form-action' },
+    presentation: { icons: ['arrow'], visibleText: ['下一步'], stateFeedback: 'press' }, accessibleName: '继续填写资料' };
+  for (const [arrangement, instruction] of [['icon-top', '图标在上'], ['icon-bottom', '文字在上'],
+    ['icon-left', '图标在左'], ['icon-right', '文字在左']]) {
+    spec.presentation.arrangement = arrangement;
+    const plan = page(spec);
+    verify(plan);
+    const controlSpecs = plannedControls(plan);
+    const inputs = { artifact: { kind: '应用页面', purpose: '填写资料' }, stateId: 'form', mode: 'explore', controlSpecs,
+      sections: [{ id: 'next', origin: 'decision', text: '主按钮显示箭头。', iconMeaning: 'arrow',
+        visibleTextIndexes: [0], accessibleName: spec.accessibleName }], requiredVisibleText: ['下一步'] };
+    const { prompt, issues } = prepareGenerationPrompt(inputs);
+    assert.deepEqual(issues, []);
+    assert.ok(prompt.includes(instruction));
+    assert.doesNotMatch(prompt, /icon-|private-form|继续填写资料/);
+    const row = { stateId: 'form', generationInputs: inputs, prompt, observedVisibleText: ['下一步'] };
+    assertDesignControls('', {}, { controlSpecs }, row);
+    row.prompt = prompt.replace(instruction, '改变排列');
+    assert.throws(() => assertDesignControls('', {}, { controlSpecs }, row), /遗漏制作内容/);
+  }
+  const other = structuredClone(spec);
+  other.id = 'save';
+  other.presentation.arrangement = 'icon-top';
+  assert.throws(() => verify(page(spec, other)), /排列方向/);
+  assert.throws(() => assertSharedPresentation([page(spec), page(other)]), /共享表达/);
+  spec.presentation.arrangement = 'diagonal';
+  assert.throws(() => verify(page(spec)), /arrangement/);
+  other.presentation.icons = [];
+  assert.throws(() => verify(page(other)), /arrangement/);
+});
+
 /** 真实交稿读数、拆解和运行回读都必须与当态控件一致，不借助提示词判断图片质量。 */
 test('非游戏页面拒绝清单外加字、成稿错字、未归属节点、读屏与状态漂移', () => {
   const spec = { id: 'next', stateId: 'form', semantic: { action: 'advance', object: 'private-form' },

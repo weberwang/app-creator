@@ -10,6 +10,7 @@ import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertModuleGlobalData } from './foundation-data.mjs';
 import { assertGameModuleStates } from './game-visible-states.mjs';
 import { assertFeedbackPlan } from './module-feedback.mjs';
+import { assertProductionAnalysis } from './production-analysis.mjs';
 import { assertUIPlan } from './module-ui.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 
@@ -73,6 +74,7 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
     if (!historical && readEntityReviewReset(repo, plan)) {
       throw new WorkflowError('V1 数据实体审阅已重置，须重新统一确认', 'V1_ENTITY_REVIEW_REQUIRED');
     }
+    if (work.workflowMode !== 'light') assertProductionAnalysis(plan);
   }
   if (!historical) assertModuleGlobalData(repo, work, plan);
   return plan;

@@ -1,14 +1,16 @@
 import { stageRecheckNotice } from './workshop-recheck.mjs';
-import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { readProductionAnalysis } from './production-analysis.mjs';
+import { realpathSync } from 'node:fs';
 import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { GAME_STACKS, STAGES, VISUAL_STAGES } from './constants.mjs';
-import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
+import { fileIdentityKey, readJson, readReference, WorkflowError } from './io.mjs';
 import { currentFoundation, platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
 import { previewWorkshopImages } from './workshop-image-generation.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
+import { summarizeReviewQuality } from './workshop-quality-overview.mjs';
+import { readOutputQuality } from './workshop-output-quality.mjs';
 import { MAX_VISUAL_MANIFEST, summarizeWorkshopManifest, workshopFeedbackPlan, workshopLevelPlan,
   workshopRevisionImpact, workshopUIPlan } from './app-workshop-preview-summary.mjs';
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
@@ -37,26 +39,6 @@ function matchesImage(extension, bytes) {
     && bytes.subarray(8, 12).toString('ascii') === 'WEBP';
 }
 
-/** 限定读取项目内普通文件，冻结引用变化后不展示旧版本。 */
-function readReference(repo, ref, invalidated, limit = MAX_READ) {
-  const value = typeof ref === 'string' ? { path: ref } : ref;
-  if (!value || typeof value.path !== 'string') return null;
-  try {
-    const path = repoPath(repo, value.path, '阶段输出路径');
-    if (invalidated.has(fileIdentityKey(repo, path.relative))) return null;
-    const stat = lstatSync(path.absolute);
-    if (!stat.isFile() || stat.isSymbolicLink()) return null;
-    // 无法完整核验大文件，跳过该引用以维持读取预算。
-    if (stat.size > limit) return null;
-    const bytes = readFileSync(path.absolute);
-    if (value.sha256 !== undefined && (!/^[a-f0-9]{64}$/.test(value.sha256)
-      || createHash('sha256').update(bytes).digest('hex') !== value.sha256)) return null;
-    return { path: path.relative, bytes };
-  } catch {
-    return null;
-  }
-}
-
 /** 只解析关联当前工作项的 JSON 清单，避免跨对象引用成为当前阶段输出。 */
 function manifestFor(file, work, stage, limit = MAX_TEXT) {
   if (!file.bytes || !file.path.toLowerCase().endsWith('.json') || file.bytes.length > limit) return null;
@@ -80,8 +62,8 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   if (Object.keys(other).length) throw new WorkflowError('只接受当前目录内的工作项路径');
   if (moduleOverview !== undefined && (moduleOverview !== true || stageId !== 'scene-production'
     || visualStage !== undefined || designHistoryPage !== undefined)) throw new WorkflowError('工作项概览只能用于阶段 5');
-  if (visualStage !== undefined && (stageId !== 'scene-production' || !workItemPath || !VISUAL_STAGES.includes(visualStage))) {
-    throw new WorkflowError('模块预览须指定阶段 5 的工作项和 V1–V4');
+  if (visualStage !== undefined && (stageId !== 'scene-production' || !workItemPath || !['V0', ...VISUAL_STAGES].includes(visualStage))) {
+    throw new WorkflowError('模块预览须指定阶段 5 的工作项和 V1–V4 或 V0 生产分析');
   }
   if (designHistoryPage !== undefined && (stageId !== 'foundation-engineering'
     || !Number.isSafeInteger(designHistoryPage) || designHistoryPage < 1 || visualStage !== undefined)) {
@@ -89,15 +71,48 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   }
   const root = realpathSync(repo);
   const dashboard = readAppWorkshop(root, { workItemPath });
-  if (moduleOverview) return { stageId, moduleOverview: readModuleOverview(root, dashboard) };
+  if (moduleOverview) {
+    const modules = readModuleOverview(root, dashboard);
+    const quality = summarizeReviewQuality(modules.flatMap((item) => item.reviews));
+    const outputQuality = summarizeReviewQuality(modules.map(({ workItemPath, outputQuality }) => ({ workItemPath, quality: outputQuality })));
+    return { stageId, moduleOverview: modules, ...(quality && { quality }), ...(outputQuality && { outputQuality }) };
+  }
+  /** 产出按本阶段的实际工作项逐条展示。整合阶段可能同时有多个工作项，改进时须绑定原路径。 */
+  function stageQuality(reviews, owners) {
+    const quality = summarizeReviewQuality(reviews);
+    const outputQualities = [];
+    let bytes = 0;
+    let truncated = false;
+    for (const { workItemPath, work } of owners) {
+      if (work.stageId !== stageId || (work.visual?.stage ?? work.moduleStage ?? undefined) !== visualStage) continue;
+      const output = readOutputQuality(root, workItemPath, stageId, visualStage);
+      if (!output) continue;
+      bytes += Buffer.byteLength(JSON.stringify(output));
+      if (bytes > MAX_SUMMARIES || outputQualities.length >= MAX_OUTPUTS) {
+        truncated = true;
+        break;
+      }
+      outputQualities.push({ workItemPath, title: work.objective, quality: output });
+    }
+    // 只传部分产出时不把局部均分显示为整阶段得分。
+    const outputQuality = !truncated && summarizeReviewQuality(outputQualities);
+    return { ...(quality && { quality }), ...(outputQuality && { outputQuality }),
+      ...(outputQualities.length && { outputQualities }), ...(truncated && { outputQualityTruncated: true }) };
+  }
   if (stageId === 'release') {
-    const reviews = dashboard.workItems.filter((item) => item.type === 'RELEASE'
+    const owners = dashboard.workItems.filter((item) => item.type === 'RELEASE'
       && item.projectId === dashboard.current?.projectId && item.stack === dashboard.current?.stack)
       .flatMap((item) => {
-        try { return listWorkshopCardReviews(root, item.path, readJson(root, item.path, '发布工作项'), stageId); }
+        try {
+          const work = readJson(root, item.path, '发布工作项');
+          if (work.projectId !== item.projectId || work.workItemId !== item.id) return [];
+          const reviews = listWorkshopCardReviews(root, item.path, work, stageId);
+          return [{ workItemPath: item.path, work, reviews }];
+        }
         catch { return []; }
       });
-    return { stageId, outputs: [], reviews, unavailableCount: 0,
+    const reviews = owners.flatMap((owner) => owner.reviews);
+    return { stageId, outputs: [], reviews, ...stageQuality(reviews, owners), unavailableCount: 0,
       platformRelease: readPlatformRelease(root, platformReleaseContext(dashboard)) };
   }
   const current = dashboard.current;
@@ -105,6 +120,20 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     ...(designHistoryPage !== undefined && { designHistory: { page: 1, total: 0 } }) };
   if (visualStage && (current.stageId !== 'scene-production' || !current.visualStage)) throw new WorkflowError('当前工作项没有模块阶段');
   const identity = stageId === 'scene-production' ? { workItemPath: current.path, ...(visualStage && { visualStage }) } : {};
+  // V0 没有自己的审阅、重置或图片生产流程，不借用当前阶段的操作与产出。
+  if (visualStage === 'V0') {
+    const work = readJson(root, current.path, '工作项');
+    if (fileIdentityKey(root, current.path) !== fileIdentityKey(root, workItemPath)
+      || work.workItemId !== current.id || work.projectId !== current.projectId || work.stageId !== stageId
+      || work.workflowMode === 'light') throw new WorkflowError('当前工作项没有可读取的 V0 生产分析');
+    const productionAnalysis = readProductionAnalysis(root, work);
+    // 人工确认到控制器推进之间，决定可能只在审阅记录中，不能再向已确认方案发出改进请求。
+    if (productionAnalysis?.editable && productionAnalysis.quality
+      && listWorkshopCardReviews(root, current.path, work, stageId, 'V1')
+        .some(row => row.kind === 'module-plan' && row.decision === 'APPROVED')) productionAnalysis.editable = false;
+    return { stageId, ...identity, productionAnalysis,
+      outputs: [], records: [], summaries: [], reviews: [], unavailableCount: 0 };
+  }
   const showModuleArtifacts = Boolean(visualStage || (stageId === 'scene-production' && current.stageId === stageId && !current.visualStage));
   const outputs = [];
   const records = [];
@@ -522,6 +551,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     }
     return rows;
   });
+  const ratings = stageQuality(reviews, workItems);
   if (visualStage) {
     // 缩略图逐个压缩，限制图片解码时的并发内存，并维持全响应字节上限。
     return (async () => {
@@ -538,9 +568,9 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
           unavailableCount += 1;
         }
       }
-      return { stageId, ...identity, ...imageState, outputs, records, summaries, reviews, unavailableCount };
+      return { stageId, ...identity, ...imageState, ...ratings, outputs, records, summaries, reviews, unavailableCount };
     })();
   }
-  return { stageId, ...identity, ...imageState, outputs, reviews, ...(summaries.length && { summaries }),
+  return { stageId, ...identity, ...imageState, ...ratings, outputs, reviews, ...(summaries.length && { summaries }),
     ...(recheckNotice && { recheckNotice }), unavailableCount };
 }

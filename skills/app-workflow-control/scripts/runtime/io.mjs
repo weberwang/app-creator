@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,26 @@ export function repoPath(repo, value, label = '路径') {
 export function fileIdentityKey(repo, value) {
   const normalized = repoPath(repo, value).relative;
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+/** 限定读取项目内普通文件，冻结引用变化后不展示旧版本。 */
+export function readReference(repo, ref, invalidated, limit = 8 * 1024 * 1024) {
+  const value = typeof ref === 'string' ? { path: ref } : ref;
+  if (!value || typeof value.path !== 'string') return null;
+  try {
+    const path = repoPath(repo, value.path, '阶段输出路径');
+    if (invalidated.has(fileIdentityKey(repo, path.relative))) return null;
+    const stat = lstatSync(path.absolute);
+    if (!stat.isFile() || stat.isSymbolicLink()) return null;
+    // 无法完整核验大文件，跳过该引用以维持读取预算。
+    if (stat.size > limit) return null;
+    const bytes = readFileSync(path.absolute);
+    if (value.sha256 !== undefined && (!/^[a-f0-9]{64}$/.test(value.sha256)
+      || createHash('sha256').update(bytes).digest('hex') !== value.sha256)) return null;
+    return { path: path.relative, bytes };
+  } catch {
+    return null;
+  }
 }
 
 /** 判定实际绝对路径仍位于指定仓库内。 */

@@ -332,6 +332,8 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.match(style.instruction, /三(?:个|种|组).{0,12}(?:方向|方案|组合)/u);
   assert.doesNotMatch(style.instruction, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);
   assert.match(style.instruction, game ? /三张低细节草图.*角色第一印象.*show_app_workshop.*art_review/u : /三张完整代表页草图.*show_app_workshop.*art_review/u);
+  assert.equal(style.instruction.includes('玩法焦点、关键轮廓和低干扰区域'), game);
+  assert.equal(style.instruction.includes('同屏信息'), !game);
   if (!game) {
     assert.doesNotMatch(style.instruction, /游戏|剪影|低细节|初始配色|已选配色/);
     const change = await route('global-style', 'revised', { decision: 'REJECTED', feedback: '优化首屏' });
@@ -343,6 +345,8 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   for (const kind of ['global-style-sketches', 'global-character-design']) {
     const revision = await route(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
     assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|角色)卡/u);
+    assert.equal(revision.instruction.includes('先查构图、比例'), game);
+    assert.equal(revision.instruction.includes('定位受阻步骤'), !game && kind === 'global-style-sketches');
     assert.equal(allowedTarget(revision.previous, 'global-visual-baseline'), false);
     assert.equal(allowedTarget(revision.previous, kind), true);
   }
@@ -351,6 +355,8 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
     const selection = await route('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
     assert.match(selection.instruction, /仅从该稿确定配色、光影和氛围.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef.*artDecisionRef/u);
     assert.match(selection.instruction, game ? /游戏设计文档/ : /产品需求文档.*成长阶段.*动画触发/);
+    assert.equal(selection.instruction.includes('跨页不变特征'), game);
+    assert.equal(selection.instruction.includes('信息密度随任务调整'), !game);
     const allowed = hasCharacters ? 'global-character-design' : 'global-visual-baseline';
     const skipped = hasCharacters ? 'global-visual-baseline' : 'global-character-design';
     assert.equal(allowedTarget(selection.previous, skipped), false);
@@ -364,6 +370,8 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
     const file = await putJson(repo, `proposal/merged-${kind}.json`, { kind, hasCharacters: false, confirmVisualBaseline: true });
     const merged = await route(kind, `merged-choice-${kind}`, { confirmVisualBaseline: true, manifestRef: await frozenReview(repo, file) });
     assert.match(merged.instruction, /已同时确认全局视觉基线.*baselineDecisionRef/u);
+    if (kind === 'global-style-sketches') assert.equal(merged.instruction.includes('跨页不变特征'), game);
+    assert.equal(merged.instruction.includes('信息密度随任务调整'), !game && kind === 'global-style-sketches');
     assert.equal(allowedTarget(merged.previous, 'global-visual-baseline'), false);
     assert.equal(allowedTarget(merged.previous, 'loading-design'), true);
     assert.equal(allowedTarget(merged.previous, 'foundation-review'), true);
@@ -517,6 +525,22 @@ test('立项构想及关键决定原图随各自稿件绑定，图件替换使�
   await assert.rejects(approve(critical.token));
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, ...grilling, decisionRef: approval.decisionRef }),
     /当前轮次已通过|来源已变化|图源文件/u);
+});
+
+/** 设计退回按产品类型排查，冻结稿拆件只遵循还原规则。 */
+test('游戏返修检查结构，应用返修定位受阻步骤，运行偏差先修装配', () => {
+  const work = { stack: 'unity', stageId: 'scene-production', workItemType: 'SCENE', visual: { stage: 'V2', designRoute: 'game-ui' } };
+  const record = { stage: 'V2', kind: 'formal-design', reviewId: 'visual-target' };
+  const entry = { node: 'scene-production/V2/formal-design', source: {}, intent: 'revise' };
+  assert.match(continuationInstruction(entry, work, record), /先查构图.*轮廓.*配色.*不默认增加装饰/);
+  assert.doesNotMatch(continuationInstruction({ ...entry, intent: 'advance' }, work, record), /先查构图/);
+  const app = { ...work, stack: 'flutter', workItemType: 'PAGE', visual: { stage: 'V2' } };
+  assert.doesNotMatch(continuationInstruction(entry, app, record), /先查构图/);
+  assert.match(continuationInstruction(entry, app, record), /定位受阻步骤.*保留必要条件/);
+  assert.doesNotMatch(continuationInstruction({ ...entry, intent: 'advance' }, app, record), /定位受阻步骤/);
+  const feedback = { ...entry, node: 'scene-production/V4/runtime-acceptance' };
+  assert.match(continuationInstruction(feedback, { ...work, visual: { stage: 'V4' } }, {}), /先修装配.*先查构图/);
+  assert.match(continuationInstruction(feedback, { ...app, visual: { stage: 'V4' } }, {}), /先修装配.*定位受阻步骤/);
 });
 
 test('范围卡的继续指令区分批准、暂缓、取消和退回，收尾退回不要求重做已验收模块', () => {

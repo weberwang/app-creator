@@ -15,6 +15,7 @@ import { encodePng } from '../../skills/app-domain-toolkit/scripts/animation/atl
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { setup, glb } from './stage5-review-fixture.mjs';
+import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset, listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 
@@ -47,7 +48,8 @@ test('V1 设计图随已绑定的当前方案送审，换版后旧卡不能代�
   const draft = await call('show_stage5_review');
   await assert.rejects(call('submit_stage5_review', { token: draft.token, decision: 'APPROVED' }), /modulePlanRef/);
   const path = 'approval/plan.json';
-  await putJson(repo, path, { purpose: '冲刺冷却' });
+  const plan = moduleCardPlanFixture('dash', '冲刺冷却');
+  await putJson(repo, path, plan);
   work.visual.modulePlanRef = await frozenReview(repo, path);
   await putJson(repo, workPath, work);
   await assert.rejects(call('show_stage5_review'), /modulePlanRef/);
@@ -56,7 +58,7 @@ test('V1 设计图随已绑定的当前方案送审，换版后旧卡不能代�
   const card = await call('show_stage5_review');
   // 内容相同的其他方案也不能替换已绑定的工作项来源。
   const other = 'approval/revised.json';
-  await putJson(repo, other, { purpose: '冲刺冷却' });
+  await putJson(repo, other, plan);
   work.visual.modulePlanRef = await frozenReview(repo, other);
   await putJson(repo, workPath, work);
   await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /modulePlanRef|变化/);

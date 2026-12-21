@@ -16,6 +16,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { historyDigest, historyRows, historyScope } from './workshop-history-store.mjs';
 import { guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
 import { reviewRoots } from './project-review-cleanup.mjs';
@@ -206,6 +207,11 @@ export function reopenV2SketchReview(repo, workItemPath) {
   if (activeDecision(root, work, binding)) throw new WorkflowError('草图已有审阅决定，请刷新工坊');
   const panel = panelState(saveMemoryReviewToken(binding), work, plan, null, binding);
   if (panel.decision !== 'PENDING') throw new WorkflowError('当前草图无需审阅');
+  // 草图的可见序号只在本轮内唯一。重连时按原始绑定摘要查回评分，不能跨轮借用同序号的历史稿。
+  const revision = historyDigest(bindingDigest(binding));
+  const saved = historyRows(historyScope(root, path)).find(row => row.current && row.kind === 'display-plan'
+    && row.status === 'PENDING' && row.revision === revision && row.qualityRef);
+  if (saved) panel.historyId = saved.id;
   return panel;
 }
 

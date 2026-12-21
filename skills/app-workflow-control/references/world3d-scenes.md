@@ -20,6 +20,35 @@ V1 确认空间与业务方案。V2 按[生产分组](version-visual-gate.md#v2-
 | V3 | 正式场景与实际运行 | 核对资产、消费者、镜头和操作，记录实际组合 |
 | V4 | 审阅与定稿 | 提供体验入口，按反馈调整和复验，由用户确认 |
 
+<a id="environment-rendering"></a>
+
+## 光照、阴影与场景环境
+
+所有 `world-3d` 场景按[制作指南与五栈检查入口](environment-rendering.md)核对。低风险、室内、复用模型和直接搭建均须做出决策。二维世界、单独的 HUD 和独立模型不走此门。
+
+**V1 空间规格**　在 `spatialSpecRef` 指向的 JSON 内写 `environment`。用非空文字写明 `lighting`、`shadows`、`sky` 目标及 `tier` 画质档位，`frameBudgetMs` 为目标档的正数整帧预算。改变目标或预算须回 V1。
+
+**V2 生产分组**　在分组文件顶层写 `environmentPlan`，包含 `fallback` 降级顺序和下表六个对象。每个对象用 `mode` 选择实现，用 `details` 说明参数和作用对象。选择 `unlit`、`contact`、`color`、`interior` 或 `off` 时补充 `reason`。示例为 `"sky": {"mode":"interior","details":"全封闭室内，反射用局部探针","reason":"玩家所有可达机位均看不到室外"}`。
+
+| 键 | 可选模式 |
+| --- | --- |
+| lighting | realtime、baked、mixed、unlit |
+| shadows | realtime、baked、mixed、contact、off |
+| sky | skybox、procedural、geometry、color、interior |
+| reflections | environment、probe、realtime、mixed、off |
+| atmosphere | fog、volumetric、artistic、off |
+| postProcessing | enabled、off |
+
+**V3 运行证据**　在 `module-runtime` 顶层写 `engineSessionId` 和 `environmentRef`。后者用路径及 SHA-256 引用本轮证据根内独立的原始 JSON，登记为证据清单中的 `world-environment` PASS。记录实际宿主、分辨率、负载和采样口径，必填以下内容。
+
+- `workItemId`、`engineSessionId` 与本轮一致，`basisSha256` 取 `productionGroupsRef.sha256`，`status` 为 `PASS`。原始输出不套控制器封套，不夹带人工决定。
+- `camera` 标识可复现的代表机位。顶层 `settings` 的键与上表六项一致，每项包含与方案相符的 `mode` 和回读值文本 `value`。阴影开启时另填 `settings.shadows.casters`、`receivers` 两段对象路径说明。停用项也要回读真实关闭状态。
+- `measurement` 用文字记录平台、分辨率、负载、预热与采样统计口径。`tier` 对应 V1 档位，实测 `frameTimeMs` 为不超过预算的正数。超预算按瓶颈降级复测，模式改变先修订 V2。另登记代表机位截图 `world-capture` PASS，单张最多 15 MiB，已有同视角的 `runtime-capture` 时直接复用。
+
+单独走模型专项合同的 `LAYOUT` 在 `modelSpecRef` 指向的规格中写同一 `environmentPlan`。正式阶段在 `formalRunRef` 指向的运行记录中写 `environmentRef`，其输出的 `basisSha256` 取 `formalSceneRef.sha256`。灰模和试接沿用原验证范围。原生分组流程无需新建模型合同。
+
+**V4 人工验收**　在 `runtime-acceptance` 的 `items[].image` 引用本轮冻结的代表机位截图。卡片提示实测帧时间和检查要点，用户核对实际画面。启用评分时按[工坊环境量表](../../app-score-to-target/references/workshop.md#三维场景环境评分)附上本轮实测依据。评分、人工决定和工程通过分别记录。
+
 <a id="spatial-risk"></a>
 
 ## V1 空间风险与灰模选择

@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises';
 import test from 'node:test';
 import { createFixture, readWork, putJson, frozenReview, put } from './controller-fixture.mjs';
 import { moduleDecision } from './module-phase-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
 test('CLI 拒绝跳级、旧阶段和无决定推进，V2 生产后可直接冻结 V3 实施范围', async t => {
   const { repo, workPath } = await createFixture({ type: 'MODULE', stack: 'nodejs' });
@@ -12,6 +13,7 @@ test('CLI 拒绝跳级、旧阶段和无决定推进，V2 生产后可直接冻�
   work.globalState = 'PROPOSAL';
   work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
   const path = await putJson(repo, 'plan.json', { schemaVersion: '1.0', workItemId: work.workItemId,
+    productionAnalysis: productionAnalysisFixture('submit'),
     entries: [{ id: 'submit', kind: 'function', command: 'node --version', requirementId: 'submit' }] });
   work.modulePlanRef = await frozenReview(repo, path);
   await putJson(repo, workPath, work);

@@ -10,6 +10,20 @@
     "schemaVersion": {"const": "1.0"},
     "workItemId": {"$ref": "#/$defs/text"},
     "modulePlanRef": {"$ref": "#/$defs/ref"},
+    "environmentPlan": {
+      "description": "world-3d 必填，模式及简化理由按 world3d-scenes.md 的环境渲染合同核对。",
+      "type": "object",
+      "required": ["lighting", "shadows", "sky", "reflections", "atmosphere", "postProcessing", "fallback"],
+      "properties": {
+        "lighting": {"$ref": "#/$defs/environmentChoice"},
+        "shadows": {"$ref": "#/$defs/environmentChoice"},
+        "sky": {"$ref": "#/$defs/environmentChoice"},
+        "reflections": {"$ref": "#/$defs/environmentChoice"},
+        "atmosphere": {"$ref": "#/$defs/environmentChoice"},
+        "postProcessing": {"$ref": "#/$defs/environmentChoice"},
+        "fallback": {"$ref": "#/$defs/text"}
+      }
+    },
     "visualTarget": {
       "oneOf": [{"$ref": "#/$defs/visualTarget"}, {"$ref": "#/$defs/levelTemplates"}],
       "description": "V2.5 控制器写入，正式二维显示在移交 V3 时强制核对。分组底稿省略。"
@@ -100,6 +114,16 @@
     }
   },
   "$defs": {
+    "environmentChoice": {
+      "type": "object", "required": ["mode", "details"],
+      "properties": {
+        "mode": {"$ref": "#/$defs/text"},
+        "details": {"$ref": "#/$defs/text"},
+        "reason": {"$ref": "#/$defs/text"}
+      },
+      "if": {"properties": {"mode": {"enum": ["unlit", "off", "contact", "color", "interior"]}}},
+      "then": {"required": ["reason"]}
+    },
     "levelTemplates": {
       "type": "object", "additionalProperties": false, "required": ["mode", "scope", "templates"],
       "properties": {

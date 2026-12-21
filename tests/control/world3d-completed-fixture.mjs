@@ -117,7 +117,7 @@ export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
 }
 
 /** 使用现有工程夹具执行本阶段命令与结果登记，保留真实的控制器校验链。 */
-export async function runWorld3DEngineering(context, stage, unitPaths, beforePassed) {
+export async function prepareWorld3DValidation(context, stage, unitPaths) {
   const { repo, workPath } = context;
   let work = await readWork(repo, workPath);
   work.gateStatus.F2 = 'PASS';
@@ -155,7 +155,14 @@ export async function runWorld3DEngineering(context, stage, unitPaths, beforePas
   work = await readWork(repo, workPath);
   await bindEvidence({ repo, work, workPath, packPath, stage });
   await transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} });
-  await beforePassed?.(await readWork(repo, workPath));
+  return readWork(repo, workPath);
+}
+
+/** 正常闭环继续推进 V4；需要验证阻断行为的测试可停在 VALIDATING。 */
+export async function runWorld3DEngineering(context, stage, unitPaths, beforePassed) {
+  const { repo, workPath } = context;
+  const validating = await prepareWorld3DValidation(context, stage, unitPaths);
+  await beforePassed?.(validating);
   await advanceVisual({ repo, workItem: workPath, to: 'V4' });
   const ref = await moduleDecision(repo, workPath, 'V4');
   await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: { decision: ref.path } });

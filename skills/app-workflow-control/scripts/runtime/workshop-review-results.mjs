@@ -38,7 +38,7 @@ function displayReview(row, workItemPath) {
 }
 
 /** 同一工作项的同步列表查询只加载一次栈配置，核验失败的材料仍在历史中标为失效。 */
-export function batchCheck(work) {
+export function batchCheck(work, { historical = false } = {}) {
   const reader = createReviewReader();
   let validated;
   /** 已离开当前节点的决定仍可回看，旧待审项不能继续作为当前入口。 */
@@ -48,17 +48,21 @@ export function batchCheck(work) {
       || (work.globalState === 'COMPLETE' && row.kind !== VERSION_REVIEW)) return row.decision !== 'PENDING';
     if (row.decision !== 'PENDING' && !['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING', 'PASSED'].includes(work.globalState)) return true;
     try {
-      validated ??= loadWork(binding.repo, binding.workItemPath);
-      return isCurrentReviewBatch(binding, validated, slot, manifest, reader);
+      // 复核 V4 返修来源时使用本轮修订绑定的归档。磁盘上的活动工作项已改为 V2，不能拿它验证旧运行记录。
+      validated ??= historical ? work : loadWork(binding.repo, binding.workItemPath);
+      return isCurrentReviewBatch(binding, validated, slot, manifest, reader, { historical });
     } catch { return false; }
   };
 }
 
 /** 只显示属于当前阶段的审阅决定，模块预览可进一步收窄至同一 V 阶段。 */
-export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, visualStage, staleStageIds) {
-  const nodes = reviewNodes(repo, workItemPath, work, { phaseId, visualStage, checkBatch: batchCheck(work) });
+export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, visualStage, staleStageIds, options) {
+  const nodes = reviewNodes(repo, workItemPath, work, { phaseId, visualStage, checkBatch: batchCheck(work, options),
+    includePendingSketch: phaseId === 'scene-production' && work.visual?.stage === 'V2' });
   const entries = stageEntries(repo, workItemPath, work, nodes, phaseId, visualStage, staleStageIds);
-  return linkHistory(repo, workItemPath, phaseId, entries);
+  // 只补回已显式送评的草图，普通生产过程不增加审阅节点。
+  return linkHistory(repo, workItemPath, phaseId, entries)
+    .filter(row => row.kind !== 'display-plan' || row.decision !== 'PENDING' || row.quality);
 }
 
 /** 历史列表只扫描一次工作项，跨阶段复用读取结果，前置关系仍按各阶段单独计算。 */

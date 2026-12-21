@@ -5,6 +5,7 @@ import { checkLayoutPeers } from './change-groups.mjs';
 export { revisionImpact } from './change-groups.mjs';
 import { assertGameFeedback } from './module-feedback.mjs';
 import { assertUIPlan, assertUIProduction } from './module-ui.mjs';
+import { assertProductionAnalysis } from './production-analysis.mjs';
 import { assertPlacementPeers, assertPlacementPlan, plannedControls } from './module-placements.mjs';
 import { assertCompactControls } from './compact-controls.mjs';
 import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
@@ -15,6 +16,7 @@ import { requireOneOf, requireText } from './validation.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertNativeModule } from '../../../app-domain-toolkit/scripts/visual/module-contract.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
+import { assertEnvironmentPlan } from './world3d-environment.mjs';
 
 /** 视觉对象和正式业务模块共享阶段，但不为服务端虚构显示对象。 */
 export function currentModuleStage(work) {
@@ -43,6 +45,7 @@ export function modulePlan(repo, work, options) {
   assertUIPlan(plan, false);
   assertPlacementPlan(work, plan);
   if (!options?.historical) assertPlacementPeers(repo, work, plan);
+  if (work.moduleStage === 'V1' && work.workflowMode !== 'light') assertProductionAnalysis(plan);
   return plan;
 }
 
@@ -164,6 +167,7 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
   }
   const batches = checkGroupCoverage(plan, data);
   assertGroupDomains(work, data);
+  if (work.visual?.designRoute === 'world-3d') assertEnvironmentPlan(data.environmentPlan);
   validateScopedGroups(repo, work, data);
   assertGameFeedback(work, plan, data, { repo, historical });
   assertUIProduction(repo, plan, data, { producing });
@@ -180,7 +184,7 @@ export function verifyModuleRun(repo, work, manifest, options) {
   const { data, plan } = readProduction(repo, work, options);
   // 历史批次允许后继任务更新源码，复核当前候选时仍需遵守本轮修改边界。
   if (!options?.historical) assertRetainedSources(repo, work.moduleRevision);
-  assertNativeModule(repo, work, 'V3', data, manifest, plan);
+  assertNativeModule(repo, work, 'V3', data, manifest, plan, options);
   if (currentModuleStage(work) === 'V4') {
     assertModuleDecision(repo, work, 'V4', 'runtime-acceptance', work.moduleAcceptanceRef);
   }

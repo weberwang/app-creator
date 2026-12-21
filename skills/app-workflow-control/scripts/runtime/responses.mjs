@@ -1,9 +1,9 @@
-import { uiGuidance } from './module-ui.mjs';
+import { editorGuidance, uiGuidance } from './module-ui.mjs';
 import { feedbackGuidance } from './module-feedback.mjs';
-import { moduleArtGuidance } from './module-art.mjs';
-import { needsVisualTarget, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
+import { artRepairGuidance, moduleArtGuidance } from './module-art.mjs';
+import { needsVisualTarget, readTargetJson, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
 import { targetReviewProgress } from './target-review.mjs';
-import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
+import { APP_FRAME_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_FRAME_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { getWorkMonetization, getWorkSource } from './work-source.mjs';
@@ -104,18 +104,30 @@ function foundationLoadingStep(work) {
   }
 }
 
+/** 以已签发简报为准，防止续做时给原样复用稿或 Figma 节点下发生图任务。 */
+function masterGuidance(stack, brief) {
+  if (brief.mode === 'reuse') return '原样复用已确认稿，核对适用范围和来源，不重新设计。';
+  if (brief.method === 'figma-direct') return '在 Figma 节点中落实信息分组、状态变体和内容重排，提交实际节点导出图。';
+  if (GAME_STACKS.includes(stack)) return '新制整屏稿时，' + GAME_FRAME_RULE;
+  return APP_STYLE_STACKS.includes(stack) ? APP_FRAME_RULE : '';
+}
+
 /** 进度取自工作项的真实链头，续做时只派发紧接的步骤，不把某个文件已存在视为一整步完成。 */
 function productionStep(repo, work) {
   if (work?.visual?.stage !== 'V2' || !needsVisualTarget(work) || !['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
   try {
     const steps = repo ? readTargetSteps(repo, work) : {};
     const review = targetReviewProgress(repo, work, steps);
-    if (review) return review;
+    if (review) return { target: review };
     const next = TARGET_STEPS.find(step => !steps[step]);
-    return next ? { next } : { next: 'V3', productionGroupsRef: steps.freeze.result.productionGroupsRef };
+    if (next === 'master') {
+      const brief = readTargetJson(repo, steps.brief.result.briefRef, 'V2.1 设计简报');
+      return { target: { next }, masterGuide: masterGuidance(work.stack, brief) };
+    }
+    return { target: next ? { next } : { next: 'V3', productionGroupsRef: steps.freeze.result.productionGroupsRef } };
   } catch (error) {
     // 诊断和回退本身仍须可用，错误收据不能在 next 中被误报为已冻结。
-    return { error: error.message };
+    return { target: { error: error.message } };
   }
 }
 
@@ -127,11 +139,13 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const content = status === 'PASS' && contentGuidance(repo, work, levelTask);
   const pendingBatch = levelTask?.pending || content?.pending;
   // 阻断和首关放行条件优先，不能用持续模式替代依赖或人工授权。
-  const target = status === 'BLOCKED' || pendingBatch ? undefined : productionStep(repo, work);
+  const { target, masterGuide = '' } = status === 'BLOCKED' || pendingBatch ? {} : productionStep(repo, work) ?? {};
   const pendingDesign = target?.decision === 'PENDING';
   const persistent = status === 'PASS' && !pendingBatch && persistentModuleInstruction(work);
   const task = pendingBatch ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
+  const isApp = APP_STYLE_STACKS.includes(work?.stack);
+  const direct = work?.visual?.designSource?.kind === 'figma-direct';
   // 只在方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
   const drafting = ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work?.globalState);
   const projectDraft = isGame && drafting && work.workItemType === 'PROJECT'
@@ -144,8 +158,10 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef;
   const styleGuide = isGame
     ? GAME_STYLE_RULE + '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，选稿后定稿。'
-    : APP_STYLE_STACKS.includes(work?.stack) && work.visual?.designSource?.kind !== 'figma-direct'
-    ? '有界面的应用首次定调或实质改版采用图片路线时，根据 PRD、目标用户、竞品调研和核心任务推导界面策略，用 stage4_app_style_review 只推荐一种视觉风格和界面策略，说明依据，等待确认或修改意见。已有决定直接沿用。用同一核心任务的三张代表页草图探索构图、配色、光影和氛围，送审 global-style-sketches，首批有角色时再送审 global-character-design，从选中稿提取视觉规范，确认全局视觉基线。'
+    : isApp && direct ? '在 Figma 直接设计代表页。' + APP_TASK_RULE + '将取舍落实到可编辑节点和组件变体。'
+    : isApp
+    ? '有界面的应用首次定调或实质改版采用图片路线时，根据 PRD、目标用户、竞品调研和核心任务推导界面策略。' + APP_TASK_RULE
+      + '用 stage4_app_style_review 只推荐一种视觉风格和界面策略，说明依据，等待确认或修改意见。已有决定直接沿用。用同一核心任务的三张代表页草图探索构图、配色、光影和氛围，送审 global-style-sketches，首批有角色时再送审 global-character-design，从选中稿提取视觉规范，确认全局视觉基线。'
     : undefined;
   const loadingStep = foundationLoadingStep(work);
   const composition = [];
@@ -189,12 +205,24 @@ export function response({ status, work = null, changed = false, blocking = [], 
     composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入和适配。');
   }
   if (work?.stageId === 'scene-production' && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
-    const art = moduleArtGuidance(work, phase);
+    // 独立于二维出图路线，直接原生实现和局部返修同样需要保存可编辑结构。
+    const editor = !pendingDesign && !contentOnly && editorGuidance(work, phase);
+    if (editor) composition.push(editor);
+    const art = !contentOnly && moduleArtGuidance(work, phase);
     if (art && !pendingDesign) composition.push(art);
     const feedback = feedbackGuidance(work, phase, levelTask?.plan);
     if (feedback && !pendingDesign) composition.push(feedback);
     const ui = uiGuidance(work, phase);
     if (ui && !pendingDesign) composition.push(ui);
+    // 原生与外部建模场景共用环境要求，待审设计稿期间不提前推进生产。
+    if (visual?.designRoute === 'world-3d' && !pendingDesign) {
+      const environment = {
+        V2: '在生产分组顶层填写 environmentPlan，确定灯光、阴影、天空、反射、氛围、后处理及降级策略。',
+        V3: '用 module-runtime.environmentRef 绑定实际配置和帧时间，登记代表机位截图供人工验收。',
+        V4: '附本轮代表机位截图。启用评分时用 world3dEnvironment，前六项留给用户，末项按实际性能证据评分。',
+      }[phase];
+      if (environment) composition.push('按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 核对三维环境。' + environment);
+    }
     const prompt = {
       V2: (target ? '新设计稿和必要差异图由用户整批确认，局部修改复用仍有效的确认稿。确认后推理父级、双轴停靠与适配，再' : '')
         + '按组整理 UI、HUD、游戏内容和业务能力，按依赖复用结构、局部变体及素材，无需逐组确认。',
@@ -202,8 +230,11 @@ export function response({ status, work = null, changed = false, blocking = [], 
       V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。收到修改意见先 assess-change，核对联动后用 revise-module 局部修改，最终显示与体验由用户确认。',
     }[phase];
     if (prompt && !contentOnly && !pendingDesign) composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
-    if (isGame && target?.next === 'brief' && visual?.modulePlanRef && !visual.moduleDesignRef) {
-      composition.push('阶段 4 全局稿仅作美术参考。按全部适用要素独立设计玩法稿，明确程序化生成规则。首次制作提交一套原创推荐视觉设计，等待人工确认。');
+    if (target?.next === 'brief' && visual?.modulePlanRef && !visual.moduleDesignRef) {
+      if (isGame) composition.push('阶段 4 全局稿仅作美术参考。按全部适用要素独立设计玩法稿，明确程序化生成规则。首次制作提交一套原创推荐视觉设计，等待人工确认。'
+        + '在 composition 写清当态焦点与低干扰区域，在 constraints 说明最小辨识特征、遮挡边界和独立变化部分。');
+      if (isApp) composition.push('新设计按当前任务组织页面。' + APP_TASK_RULE
+        + '在 composition 写清信息分组和当态操作，在 constraints 说明内容变化与输入限制。');
     }
     if (target && !levelTask?.pending) {
       const guide = '按 skills/app-workflow-control/references/visual-target.md ';
@@ -211,10 +242,12 @@ export function response({ status, work = null, changed = false, blocking = [], 
         composition.push(guide + '用 show_app_workshop（已有卡用 refresh_app_workshop）送审一次，review 为 stage5_review，传当前 workItemPath 和 manifestPath '
           + target.reviewManifestRef.path + '。停在 V2.1 等待用户整批确认，禁止提前拆解、生产或代签。');
       } else if (target.decision === 'REJECTED') {
-        composition.push(guide + '设计稿已退回。先按 metadata.visualTarget.feedback 评估修改影响，修改主稿或差异图后重新执行 visual-target --step master 并整批送审。简报变化先重签 brief。');
+        composition.push(guide + '设计稿已退回。先按 metadata.visualTarget.feedback 评估修改影响，修改主稿或差异图后重新执行 visual-target --step master 并整批送审。简报变化先重签 brief。'
+          + artRepairGuidance(work.stack));
       } else composition.push(guide + (target.error ? '修复生产记录。' + target.error : target.next === 'V3'
         ? '执行 visual-stage --to V3 --groups ' + target.productionGroupsRef.path
         : '连续执行视觉生产，当前用 visual-target --step ' + target.next + '。'
+          + masterGuide
           + (target.next === 'layout' ? ASSET_LAYERING_RULE + (isGame ? GAME_BACKGROUND_RULE : '') : '')));
     } else if (visual && needsVisualTarget(work) && ['V3', 'V4'].includes(phase)) {
       composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，核对几何与逐态素材消费。'
@@ -253,7 +286,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(content?.instruction ? [content.instruction] : []),
       ...(levelTask ? [levelTask.instruction] : []),
       ...(task ? [`由 ${sceneOwner(work)} 在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。`] : []),
-      ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。沿用空间确认和 V4 正式验收。'] : []),
+      ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 用 environment 冻结光照、阴影、天空目标和画质档位帧预算。沿用空间确认和 V4 正式验收。'] : []),
         ...composition, ...(!pendingDesign && target?.decision !== 'REJECTED' ? next : []),
     ],
     metadata: {

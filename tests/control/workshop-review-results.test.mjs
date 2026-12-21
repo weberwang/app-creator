@@ -19,6 +19,7 @@ import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation, prepareWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 
 /** 每个工作项在独立项目中创建审阅和重置令牌。 */
 async function setup(t) {
@@ -51,7 +52,7 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   const { repo, workPath, work, call, list } = await setup(t);
   const cards = [];
   const { item: diagram } = await createModuleDiagramFixture(repo, 'reviews');
-  work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'reviews/plan.json', { purpose: '模块方案' }));
+  work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'reviews/plan.json', moduleCardPlanFixture('submit', '模块方案')));
   diagram.artifacts.push(work.visual.modulePlanRef);
   await putJson(repo, workPath, work);
   for (const kind of ['module-plan', 'display-requirements']) {

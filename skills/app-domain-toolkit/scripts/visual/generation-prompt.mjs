@@ -3,7 +3,16 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { adAction, checkPromptControls, hasDraftMarker, meaningful, repeatsIcon, validCopyException } from './control-copy.mjs';
+import { adAction, checkPromptControls, controlArrangements, hasDraftMarker, meaningful, repeatsIcon, validCopyException } from './control-copy.mjs';
+
+/** 方向紧随所属控件，防止相邻按钮互换排法后仍被判断成提示词完整。 */
+function sectionInstruction(inputs, section) {
+  const text = typeof section?.text === 'string' ? section.text.trim() : '';
+  const spec = Array.isArray(inputs.controlSpecs) && inputs.controlSpecs.find(item => item?.id === section?.id);
+  const direction = spec?.presentation?.arrangement;
+  return typeof direction === 'string' && Object.hasOwn(controlArrangements, direction)
+    ? text + '（' + controlArrangements[direction] + '，图文整体居中）' : text;
+}
 
 /** 普通对象与数组分开校验，避免将任意 JSON 当作制作输入。 */
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
@@ -164,7 +173,7 @@ export function prepareGenerationPrompt(inputs) {
     if (sectionIds.has(sectionId)) issues.push(`sections 存在重复 id：${sectionId}`);
     sectionIds.add(sectionId);
     // 依据与内部身份只供追溯；只有可见表现进入发送文本。
-    lines.push(section.text.trim());
+    lines.push(sectionInstruction(inputs, section));
   }
   const references = inputs.references ?? [];
   if (!Array.isArray(references)) issues.push('references 必须是数组');
@@ -316,7 +325,7 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
         // 已声明归属的同名帮助和操作可共存。追加的绘字指令必须先回到对应节，不能借用同页清单。
         let extra = actualPrompt;
         for (const section of Array.isArray(inputs.sections) ? inputs.sections : []) {
-          if (meaningful(section?.text)) extra = extra.replace(section.text.trim(), '');
+          if (meaningful(section?.text)) extra = extra.replace(sectionInstruction(inputs, section), '');
         }
         const extraIssues = [];
         const additions = positiveInstructions(extra);
@@ -332,7 +341,7 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
   }
   requireText(inputs?.artifact?.kind, '产物');
   requireText(inputs?.artifact?.purpose, '用途');
-  for (const section of Array.isArray(inputs?.sections) ? inputs.sections : []) requireText(section?.text, '内容 ' + (section?.id ?? ''));
+  for (const section of Array.isArray(inputs?.sections) ? inputs.sections : []) requireText(sectionInstruction(inputs, section), '内容 ' + (section?.id ?? ''));
   for (const ref of Array.isArray(inputs?.references) ? inputs.references : []) requireText(ref?.purpose, '参考作用');
   issues.push(...explicitReferenceSwaps(inputs, actualPrompt));
   for (const key of ['preserve', 'allowedChanges', 'avoid']) for (const value of Array.isArray(inputs?.[key]) ? inputs[key] : []) requireText(value, key);

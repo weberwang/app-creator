@@ -8,7 +8,7 @@ import { createWorkshopCardSessions } from '../../skills/app-workflow-control/sc
 const clientScript = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-client.js', import.meta.url), 'utf8');
 
 /** 构造可控的消息宿主并执行正式内嵌视图脚本。 */
-async function createInlineView(rawRequest, onPrevious) {
+async function createInlineView(rawRequest, onPrevious, onReviewed) {
   const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-inline-review.js', import.meta.url), 'utf8');
   const events = new Map();
   const elements = [];
@@ -60,7 +60,7 @@ async function createInlineView(rawRequest, onPrevious) {
     editingCalls.push(plain(params.arguments));
     return { structuredContent: { editing: params.arguments.editing } };
   }
-  const view = window.mountWorkshopInlineReview({ root, rawRequest: request, onPrevious,
+  const view = window.mountWorkshopInlineReview({ root, rawRequest: request, onPrevious, onReviewed,
     onDraftReset: (target) => draftResets.push(plain(target)), onClose() { closes += 1; } });
   const [panel, back] = elements;
   /** 重新进入旧草稿时，当前沙箱可能早于其他隐藏草稿创建。 */
@@ -76,6 +76,28 @@ async function createInlineView(rawRequest, onPrevious) {
   return { root, panel, back, window, editingCalls, draftResets, find: (name) => elements.find((node) => node.className === name),
     get frame() { return currentFrame(); }, messages, view, send, closes: () => closes };
 }
+
+/** 普通提交和需交接的决定分别在落盘、完成投递后回传原始审阅身份。 */
+test('只在审阅完成后允许刷新定位，发送失败保留原卡', async () => {
+  for (const delivery of [false, true]) {
+    const reviewed = [];
+    const ui = await createInlineView(async (method) => method === 'ui/message' ? { isError: true }
+      : { structuredContent: { decision: 'APPROVED', ...(delivery && { workshopContinuation: { requestId: 'r' } }) } },
+    undefined, (id) => reviewed.push(id));
+    ui.view.open(sketch('child'), 'first');
+    await ui.send({ method: 'ui/notifications/initialized' });
+    await ui.send({ id: 1, method: 'tools/call', params: { name: 'submit_stage5_review' } });
+    if (delivery) {
+      await ui.send({ id: 2, method: 'ui/message', params: {} });
+      assert.deepEqual(reviewed, []);
+      assert.equal(ui.view.blocksRefresh({ reviewed: { id: 'first' } }), true);
+      ui.window.workshopCardClient.deliver = async () => ({ state: { status: 'waiting' } });
+      await ui.send({ id: 3, method: 'workshop/deliver', params: {} });
+    }
+    assert.deepEqual(reviewed, ['first']);
+    assert.equal(ui.view.blocksRefresh({ reviewed: { id: 'first' } }), false);
+  }
+});
 
 /** 将跨 VM 对象转为本地对象，以便比较完整协议数据。 */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }

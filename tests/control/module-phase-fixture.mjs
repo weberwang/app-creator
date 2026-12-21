@@ -5,6 +5,8 @@ import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { prepareFormalVisualFixture, put, frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { environmentPlanFixture } from './world3d-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
 /** 在隔离项目通过实际工坊接口提交决定，避免把人工批准字段伪造为机器结果。 */
 export async function moduleDecision(repo, workPath, stage, feedback = '') {
@@ -16,6 +18,11 @@ export async function moduleDecision(repo, workPath, stage, feedback = '') {
     : { id: 'runtime', title: '实际体验与验收', description: '验证各操作状态及恢复', artifacts: [] };
   const ref = first ? work.visual?.modulePlanRef ?? work.modulePlanRef : await frozenReview(repo, work.evidenceRef.path);
   item.artifacts.push(ref);
+  if (!first && work.visual?.designRoute === 'world-3d') {
+    const evidence = await readWork(repo, work.evidenceRef.path);
+    const capture = evidence.items.find(row => ['world-capture', 'runtime-capture'].includes(row.category));
+    item.image = await frozenReview(repo, capture.path);
+  }
   await putJson(repo, manifestPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, stage, kind: first ? 'module-plan' : 'runtime-acceptance',
     reviewId: 'module', mode: 'all', title: first ? '模块方案' : '审阅与定稿', items: [item],
@@ -54,6 +61,7 @@ export async function prepareImplementation(repo, workPath, { command = 'node --
   else if (!work.visual && !work.modulePlanRef) {
     const path = await putJson(repo, prefix + '/plan.json', {
       schemaVersion: '1.0', workItemId: work.workItemId,
+      productionAnalysis: productionAnalysisFixture('feature'),
       entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command }],
     });
     work.modulePlanRef = await frozenReview(repo, path);
@@ -80,6 +88,7 @@ export async function prepareImplementation(repo, workPath, { command = 'node --
   const groups = await putJson(repo, prefix + '/groups.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: ref,
     ...(game && { gameStyle: '剪纸冒险' }),
+    ...(work.visual?.designRoute === 'world-3d' && { environmentPlan: environmentPlanFixture() }),
     groups: [{ id: 'main', name: '主体', kind: work.visual?.designRoute?.startsWith('world-') ? 'world' : work.visual ? 'ui' : 'logic',
       ...(work.visual && { art: [{ target: '底色', kind: 'solid', color: '#1C3640' }] }), stateIds, dependsOn: [], sourceRef,
       ...(feedbackEvents.length && { feedbackEvents }) }, ...hud],

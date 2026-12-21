@@ -37,7 +37,38 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
   root.id = 'workshop-platform-release';
   container.replaceChildren(root);
 
-  /** 交接失败时保留卡片内的复制入口，切换平台后仍可继续该请求。 */
+  /** 首次发送和手动重发共用工具提供的原文，仅在宿主确认接收后收起操作。 */
+  async function deliver(requestId, message) {
+    // 首次工具返回的正文可能已含续作回执，失败时仍优先复制这份正文。
+    if (!selection.handoffs.has(requestId)) selection.handoffs.set(requestId, { message });
+    if (!sendMessage) {
+      selection.note = '';
+      return;
+    }
+    try {
+      await sendMessage(message);
+      selection.handoffs.set(requestId, { delivered: true });
+      selection.note = '已通知当前聊天。';
+    } catch {
+      selection.note = '未能确认发送结果，请先核对当前聊天。';
+    }
+  }
+
+  /** 重发不再登记平台任务。与其他操作共用忙碌状态，挡住同一按钮的连续点击。 */
+  async function resend(id, message) {
+    if (busy || !root.isConnected || selection.handoffs.get(id)?.delivered) return;
+    busy = true;
+    selection.note = '正在发送…';
+    render();
+    try {
+      await deliver(id, message);
+    } finally {
+      busy = false;
+      if (root.isConnected) render();
+    }
+  }
+
+  /** 保存平台资料或登记新任务，交接失败时仍保留已登记的待办。 */
   async function execute(platform, toolName, args, draftKey) {
     if (busy || !root.isConnected) return;
     busy = true;
@@ -49,16 +80,7 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
       if (result?.platformRelease) data = result.platformRelease;
       if (draftKey) selection.drafts.delete(draftKey);
       selection.note = '已保存。';
-      if (typeof result?.message === 'string') {
-        try {
-          if (!sendMessage) throw new Error('当前视图未绑定聊天');
-          await sendMessage(result.message);
-          selection.note = '已通知当前聊天。';
-        } catch {
-          selection.handoffs.set(result.requestId, result.message);
-          selection.note = '';
-        }
-      }
+      if (typeof result?.message === 'string') await deliver(result.requestId, result.message);
     } catch (error) {
       selection.note = workshopCardDetail(error.message) || '请求未完成，请重试。';
     } finally {
@@ -378,14 +400,28 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     for (const id of selection.handoffs.keys()) {
       if (!pendingIds.has(id)) selection.handoffs.delete(id);
     }
-    // 独立面板重开时仍从已登记待办恢复复制入口。
-    const copies = requests.filter(({ id, status, message }) => status === 'pending' &&
-      (selection.handoffs.has(id) || (!sendMessage && message)));
-    if (copies.length) {
-      feedback.append(node('p', 'workshop-muted', '请复制请求到当前项目聊天继续。'));
+    // 重开后无法从待办判断聊天是否收件，只恢复操作，不自动重发。
+    const pending = requests.filter(({ id, status, message }) => {
+      const local = selection.handoffs.get(id);
+      return status === 'pending' && !local?.delivered && (message || local?.message);
+    });
+    if (pending.length) {
+      feedback.append(node('p', 'workshop-muted', sendMessage
+        ? '若当前聊天未收到请求，可重发或复制请求。' : '请复制请求到当前项目聊天继续。'));
     }
-    for (const { id, action, message } of copies) {
-      feedback.append(copyButton(`复制${requestLabels[action]}请求`, selection.handoffs.get(id) || message, '请求已复制。'));
+    for (const { id, action, message, itemId, mode } of pending) {
+      // 同平台可能同时有多张图片或不同模式的候选待办。
+      const material = action === 'generate-image' && platform.materials.find((entry) => entry.id === itemId);
+      const label = material ? `生成${material.label}` : requestLabels[action] + (mode ? ` ${platform.modes?.[mode]?.label || mode}` : '');
+      // 只用当前待办的原始交接指令重建续作身份，不能重发上一次投递的回执。
+      if (sendMessage && message) {
+        const retry = node('button', '', `重发${label}请求`);
+        retry.type = 'button';
+        retry.disabled = busy;
+        retry.addEventListener('click', () => { void resend(id, message); });
+        feedback.append(retry);
+      }
+      feedback.append(copyButton(`复制${label}请求`, selection.handoffs.get(id)?.message || message, '请求已复制。'));
     }
     const refresh = node('button', '', '刷新状态');
     refresh.type = 'button';

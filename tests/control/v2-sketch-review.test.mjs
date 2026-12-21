@@ -248,6 +248,8 @@ test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeou
   assert.match(job.promptInstructions, /不得将全局场景图/);
   assert.match(job.promptInstructions, /阶段 4.*仅作全局美术参考.*V1 全部适用要素.*独立设计/);
   assert.doesNotMatch(job.promptInstructions, /致命错误/);
+  assert.doesNotMatch(job.promptInstructions, /玩法焦点、关键轮廓/);
+  assert.match(job.promptInstructions, /同屏信息.*录入保留标签.*避免层层套卡/);
   assert.match(job.promptInstructions, /优先用图形.*数值、位置和次数.*画面无文字/);
   assert.match(job.promptInstructions, /图标已表意.*图注.*按钮底板.*内边距/u);
   const sketchReview = reviews.find(({ title }) => title === '多状态草图审阅');
@@ -314,6 +316,8 @@ test('游戏 V2 仅将全局稿作为美术参考，拒收改名副本并允许�
   assert.match(request.promptInstructions, /均匀纯色.*游戏 App 禁用 SaaS/);
   assert.match(request.promptInstructions, /不得将全局场景图/);
   assert.match(request.promptInstructions, /固定布局.*程序化生成.*数量、位置和边界.*当前状态/);
+  assert.match(request.promptInstructions, /玩法焦点、关键轮廓和低干扰区域.*可操作对象与装饰/);
+  assert.doesNotMatch(request.promptInstructions, /同屏信息|避免层层套卡/);
   assert.match(request.promptInstructions, /实际可达.*失败结算.*致命错误.*不列入多状态方案或出稿/);
   assert.match(request.promptInstructions, /图标已表意.*图注.*按钮底板.*内边距/u);
   const path = await put(repo, `draft-${requestId}.png`, await readFile(join(repo, chosen.path)));

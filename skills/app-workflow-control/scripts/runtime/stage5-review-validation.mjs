@@ -25,6 +25,7 @@ import { reviewGameScope, reviewModuleContent } from './game-content-review.mjs'
 import { reviewCollections } from './content-production.mjs';
 import { CONTENT_REVIEW, sameContentRef, VERSION_REVIEW } from './game-content-status.mjs';
 import { assertCombinedEntityReceipt, combinedEntityPlan } from './module-entity-combined.mjs';
+import { assertEnvironmentReview } from './world3d-environment.mjs';
 
 /** 各视觉阶段允许发起的独立审阅类型。 */
 export const KINDS = {
@@ -103,6 +104,13 @@ function assertRuntimeInputs(repo, work, manifest, read, first) {
     const size = preview && lstatSync(repoPath(repo, actual.path, '生产分组').absolute, { throwIfNoEntry: false })?.size;
     const { bytes } = read(repo, actual, 'V4 ' + field, size && size <= MAX_VISUAL_MANIFEST ? MAX_VISUAL_MANIFEST : undefined);
     if (first && field === 'productionGroupsRef') appendReviewNotes(repo, work, first, bytes);
+  }
+  if (work.visual?.designRoute === 'world-3d') {
+    const note = assertEnvironmentReview(repo, work, manifest);
+    if (first) {
+      first.description = [first.description, note].filter(Boolean).join('\n\n');
+      first.descriptionHtml = renderWorkshopMarkdown(first.description);
+    }
   }
 }
 

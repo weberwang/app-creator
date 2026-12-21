@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { createWorkshopRefresh, refreshReader, workshopTurn } from './runtime/workshop-refresh.mjs';
+import { takeWorkshopQuality, bindReviewQuality } from './runtime/workshop-review-quality.mjs';
+import { saveOutputQuality, rateOutputQuality } from './runtime/workshop-output-quality.mjs';
 import { markReviewPhase, withReviewSubmission } from './runtime/review-submission.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -103,6 +105,7 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
   const balance = !registered && workItemPath === '@project' && modelPath
     ? { uri: GAME_BALANCE_UI.resourceUri, snapshot: openGameBalance(selection.projectPath, { modelPath, gddPath }) } : null;
   const { uri, snapshot } = registered ?? balance ?? await pendingReviewSnapshot(owner, { ...selection, workItemPath, reviewId, recheckKey }, signal, dispatchTool);
+  await bindReviewQuality(snapshot);
   const scope = workshopEditorScope(uri, snapshot);
   if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
   const { contents: [{ text: html }] } = await readAppWorkshopResource(uri, { sharedCardClient: true });
@@ -176,7 +179,8 @@ async function callInlineReview({ editorId, name, arguments: args }, signal) {
   if (name === 'read_project_review_submission' || name === 'read_stage5_submission') {
     return readInlineSubmission(session, name, args, signal);
   }
-  validateArguments(name, args);
+  // 评分仅属于卡内会话，在作用域处理器中独立校验，不发布为模型工具。
+  if (name !== 'workshop_quality_action') validateArguments(name, args);
   if (name === 'prepare_workshop_continuation') {
     if (args.editorId !== editorId) throw new Error('续作请求超出当前卡内审阅的范围');
     return prepareScopedHandoff(session, args.message);
@@ -643,6 +647,7 @@ async function completeTool(name, args, signal) {
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
 async function dispatchTool(name, args, signal) {
+  if (name === 'rate_workshop_output') return result(await rateOutputQuality(workshopEditor.getSession(args.editorId), args));
   if (name === 'set_workshop_review_editing') return result(workshopEditor.setEditing(args.editorId, args.editing, args.draftId));
   if (name === 'prepare_workshop_continuation') return prepareScopedHandoff(workshopEditor.getSession(args.editorId), args.message);
   if (isWorkshopContinuationTool(name)) return result(await callWorkshopContinuation(name, args, signal));
@@ -792,6 +797,8 @@ async function callChatTool(name, inputArgs, signal, meta) {
   const silent = name === 'refresh_app_workshop';
   if (silent) name = SHOW_APP_WORKSHOP;
   const displaying = name === SHOW_APP_WORKSHOP;
+  const grading = displaying && takeWorkshopQuality(inputArgs);
+  if (grading) inputArgs = grading.args;
   const options = { silent, reopen: false };
   if (displaying && Object.hasOwn(inputArgs ?? {}, 'reopen')) {
     const { reopen, ...rest } = inputArgs;
@@ -829,9 +836,15 @@ async function callChatTool(name, inputArgs, signal, meta) {
   if (previousReview && [SHOW_STAGE2_REVIEW, SHOW_STAGE3_REVIEW].includes(name)) {
     checkProjectContinuation(args.projectPath ?? repo, args.workItemPath, previousReview);
   }
+  if (grading && !unified) {
+    // 先按原入口确认项目归属，不能在展示失败前向进程默认目录写入评分。
+    const owner = callAppWorkshopTool('read_app_workshop', args);
+    await saveOutputQuality(owner.project.path, args.workItemPath, grading.sources, grading.input);
+  }
   const value = await runTool(name, args, signal);
   signal.throwIfAborted();
   const panel = value.structuredContent;
+  if (unified && !value.isError && panel?.historyId) await bindReviewQuality(panel, grading?.input);
   // 只沿用各送审入口核验过的当前决定。联动确认和路线同步单独验证领取来源，普通交接仍须真实待审卡。
   const inherited = [SHOW_STAGE2_REVIEW, SHOW_STAGE3_REVIEW].includes(name) && panel?.inheritedFrom;
   const synced = name === SHOW_STAGE3_REVIEW && panel?.routeSelectionRef;

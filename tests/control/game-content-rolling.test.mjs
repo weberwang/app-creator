@@ -20,6 +20,7 @@ import { freezeProductionDependencies, validateProductionScope } from '../../ski
 import { validateProductionBatchEvidence, validateProductionIntegration } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
+import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 
 /** 校验样例同时符合公开 JSON 合同和运行时额外的项目约束。 */
@@ -91,7 +92,9 @@ async function game(t, scale = '至少2') {
   async function decision({ work, path }, kind, options = {}) {
     const stage = ['runtime-acceptance', 'version-scope'].includes(kind) ? 'V4' : 'V1';
     const { workItemId, productionScopeRef, productionBatchId } = work;
-    if (kind === 'module-plan') work.modulePlanRef = await save(work.evidenceRoot + '/plan.json', { workItemId, purpose: '采矿' });
+    if (kind === 'module-plan') {
+      work.modulePlanRef = await save(work.evidenceRoot + '/plan.json', { workItemId, ...moduleCardPlanFixture('collect', '采矿') });
+    }
     if (kind === 'runtime-acceptance') {
       work.moduleRunRef = await save(work.evidenceRoot + '/run.json', { workItemId, run: 'current' });
       work.productionGroupsRef = await save(work.evidenceRoot + '/groups.json', { workItemId, groups: [] });

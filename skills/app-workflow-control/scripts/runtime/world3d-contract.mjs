@@ -6,6 +6,7 @@ import { assertFrozenWorldHud, isWorldHudReturn } from './world3d-hud.mjs';
 import { reusedWorld3DAsset, withWorld3DModelReuse, world3DModelReuse } from './world3d-model-reuse.mjs';
 import { assertWorld3DModelProductionBasis, assertWorld3DSpaceForHudReturn } from './world3d-production-basis.mjs';
 import { assertBreakdownApproval } from './v4-model-breakdown.mjs';
+import { assertEnvironmentGoal, assertEnvironmentPlan, assertEnvironmentRun } from './world3d-environment.mjs';
 import { collectWorld3DFileSnapshotPaths, hasWorld3DFileSnapshot, withLiveWorld3DFiles, withoutWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
 
 // 路线仅服务真实游戏世界；声明本身不证明场景已搭建或运行。
@@ -159,6 +160,7 @@ function spatialSpec(repo, work, contract) {
   vector(spec.camera?.target, '镜头目标');
   insist(spec.camera.position.some((value, index) => value !== spec.camera.target[index]), '镜头位置与目标不能重合');
   vector(spec.playerScale, '角色尺度', true);
+  assertEnvironmentGoal(spec.environment);
   // 空间风险随规格进入 V1 冻结，与 LAYOUT 决定模型首件的 productionRisk 相互独立。
   insist(['low', 'medium', 'high'].includes(spec.spatialRisk), '空间规格.spatialRisk 须为 low、medium 或 high');
   if (spec.spatialRisk === 'medium') {
@@ -321,6 +323,7 @@ function readWorld3DModelSpec(repo, work, contract) {
   identity(spec, work, '模型规格');
   insist(Array.isArray(spec.models) && spec.models.length > 0, '模型规格必须包含正式模型');
   identifiers(spec.models.map((model) => model?.assetId), '模型规格 assetId');
+  assertEnvironmentPlan(spec.environmentPlan);
   return spec;
 }
 
@@ -458,7 +461,7 @@ function validateWorld3DUpstream(repo, work, contract, stage) {
   }
   if (STAGES.indexOf(stage) < 2) return { spatial };
   const spec = modelSpec(repo, work, contract, spatial.units);
-  return { spatial, models: spec.models, modelingRoutes: readModelingRoutes(spec, stage) };
+  return { spatial, environmentPlan: spec.environmentPlan, models: spec.models, modelingRoutes: readModelingRoutes(spec, stage) };
 }
 
 /** ASSETS 规划沿用 LAYOUT 世界依据，资源完成前也能区分本批模型风险。 */
@@ -489,7 +492,7 @@ export function validateWorld3DStage(repo, work, stage, { validateEvidence, vali
 /** 维持各阶段真实来源，同时只为上游灰模和试接使用其冻结字节。 */
 function validateWorld3DStageInContext(repo, work, stage, { validateEvidence, validateAssetReview }) {
   const contract = readWorld3DContract(repo, work, stage);
-  const { models, modelingRoutes } = validateWorld3DUpstream(repo, work, contract, stage);
+  const { spatial, environmentPlan, models, modelingRoutes } = validateWorld3DUpstream(repo, work, contract, stage);
   let assets;
   if (STAGES.indexOf(stage) >= 3) {
     assertWorld3DModelProductionBasis(repo, work, contract);
@@ -519,14 +522,16 @@ function validateWorld3DStageInContext(repo, work, stage, { validateEvidence, va
     }
   }
   if (stage === 'V3') {
-    return withLiveWorld3DFiles(() => validateFormalWorld3D(repo, work, contract, models, assets));
+    return withLiveWorld3DFiles(() => validateFormalWorld3D(repo, work, contract, models, assets, spatial.environment, environmentPlan));
   }
   return contract;
 }
 
 /** 正式组合只读取当前场景和当前模型，历史来源由外层历史上下文保留。 */
-function validateFormalWorld3D(repo, work, contract, models, assets) {
+function validateFormalWorld3D(repo, work, contract, models, assets, goal, plan) {
   const run = runRecord(repo, work, contract.formalRunRef, 'formal', contract.formalSceneRef, work.evidenceRoot, [contract.spatialSpecRef, contract.blockoutRef]);
+  assertEnvironmentRun(repo, work, goal, plan, run, contract.formalSceneRef,
+    [contract.formalRunRef, contract.spatialSpecRef, contract.modelSpecRef, contract.blockoutRef, work.visual.domainEvidenceRef]);
   insist(Array.isArray(run.modelBindings), '正式运行记录缺少模型消费绑定');
   identifiers(run.modelBindings.map((item) => item?.assetId), '正式运行模型绑定');
   insist(run.modelBindings.length === models.length && run.modelBindings.every((item) => models.some((model) => model.assetId === item.assetId)), '正式运行模型绑定与已验收模型规格不一致');

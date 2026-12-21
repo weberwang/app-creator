@@ -191,6 +191,8 @@
 
 **V2** 在生产分组顶层填写 `overlay`。例如 `{"objectId":"pause","hostId":"play","layerType":"modal","groupId":"window","load":"on-demand","cache":"template","dispose":"destroy","concurrency":"single"}`。前三项取实际工作项身份，组必须为本层的 ui 或 hud。无缓存填 `none`。弹窗、模态框和抽屉使用 `single`，Toast 使用 `parallel`。场景只接入服务，禁止将弹窗或提示实例标为常驻。
 
+采用可视化编辑器时，按[编辑器优先](../../app-domain-toolkit/references/editor-display-authoring.md#编辑器优先)交接完整的独立模板。`create` 表示实例化已保存的模板，即使不缓存也不得在打开时用脚本拼装内部控件。V3 同时核对[编辑器来源](version-visual-gate.md#editor-sources)和实例生命周期。
+
 **V3** 在所属组的 `module-runtime.observations[]` 中提交 `overlayTrace`，由该行独立运行输出支持。记录 `objectId`、`hostId`、`layerType` 及初始和宿主退出清理后的实例统计。该对象的 `initialChildren`、`initialInstances`、`finalChildren`、`finalInstances` 均为零，实例统计包括树外和隐藏对象。按真实先后写 `events`，不得拼接不同宿主的记录。
 
 | `action` | 实测要求 |

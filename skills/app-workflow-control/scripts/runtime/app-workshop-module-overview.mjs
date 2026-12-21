@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { readJson, WorkflowError } from './io.mjs';
 import { workshopLevelPlan } from './app-workshop-preview-summary.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
+import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overview.mjs';
+import { readOutputQuality } from './workshop-output-quality.mjs';
+import { productionAnalysisSummary, readProductionAnalysis } from './production-analysis.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 import { persistentModulePhase } from './task-policy.mjs';
 import { getWorkSource } from './work-source.mjs';
@@ -50,14 +53,14 @@ export function moduleRepair(item, work, visualStage, reviews, batchId) {
 }
 
 /** 登记、投递与领取均重新核对实际工作项，客户端只能指定已展示的指纹和可选批次。 */
-export function verifyModuleRepair(root, workItemPath, work, repairKey, batchId) {
+export function verifyModuleRepair(root, workItemPath, work, repairKey, batchId, options) {
   if (work.stageId !== 'scene-production' || getWorkSource(work) !== workItemPath) {
     throw new WorkflowError('返修消息须绑定阶段 5 的原工作项');
   }
   const visualStage = work.visual?.stage ?? work.moduleStage;
   const item = { id: work.workItemId, title: work.objective, projectId: work.projectId,
     stageId: work.stageId, state: work.globalState, visualStage };
-  const reviews = listWorkshopCardReviews(root, workItemPath, work, work.stageId, visualStage);
+  const reviews = listWorkshopCardReviews(root, workItemPath, work, work.stageId, visualStage, undefined, options);
   // 新审阅和上游阻断可能在卡片打开后出现，旧按钮不能越过这些操作。
   if (reviews.some((row) => row.recheck || ['PENDING', 'ROUTES_SELECTED'].includes(row.decision))) {
     throw new WorkflowError('审阅状态已变化，请刷新工坊后核对返修进度');
@@ -81,12 +84,13 @@ export function readModuleOverview(root, dashboard) {
       const reviews = listWorkshopCardReviews(root, item.path, work, 'scene-production', stage)
         .filter((review) => review.decision !== 'PENDING' || !['PASSED', 'COMPLETE'].includes(item.state));
       const repair = moduleRepair(item, work, stage, reviews);
-      const entries = reviews.map(({ id, historyId, title, decision, summary, feedback, kind, batchId, reviewVersion }) => {
+      const entries = reviews.map(({ id, historyId, title, decision, summary, feedback, kind, batchId, reviewVersion, quality }) => {
         const openable = decision === 'PENDING' && Boolean((batchId && reviewVersion)
           || (kind === 'display-plan' && Number.isSafeInteger(work.visual?.displayPlanDraftRevision))
           || (kind === 'entity-review' && findEntityPanelToken(root, item.path, work.visual?.modulePlanRef?.path)));
         return { id, historyId, title, decision, openable, ...(kind && { kind, visualStage: stage }),
-          ...(batchId && { batchId }), ...(summary && { summary: summary.slice(0, 500) }),
+          ...(batchId && { batchId }), ...(quality && { quality: qualitySummary(quality) }),
+          ...(summary && { summary: summary.slice(0, 500) }),
           ...(feedback && { feedback: feedback.slice(0, 500) }) };
       });
       // 待审与阻断信息优先，仅在当前可执行步骤提示用法，不推断客户端已开启。
@@ -98,7 +102,13 @@ export function readModuleOverview(root, dashboard) {
         : entries.some(({ decision, openable }) => decision === 'PENDING' && !openable)
         ? '待审材料尚未建立可打开的审阅卡，请继续送审' : entries.some(({ decision }) => decision === 'PENDING')
         ? '等待审阅' : item.state === 'REVIEW' ? '等待送审' : guidance;
+      // 生产产出可独立于审阅交付，不能与审阅卡重复计入均分。
+      const quality = summarizeReviewQuality(reviews);
+      const outputQuality = qualitySummary(readOutputQuality(root, item.path, item.stageId, stage));
+      const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work));
       return { workItemPath: item.path, title: item.title, state: item.state, stateLabel: item.stateLabel,
+        ...(productionAnalysis && { productionAnalysis }),
+        ...(quality && { quality }), ...(outputQuality && { outputQuality }),
         ...(levelPlan && { levelPlan }), ...(repair && { repair }),
         ...(stage && { visualStage: stage }), ...(item.blocking?.length && { blockedReason: item.blocking[0] }), nextStep, reviews: entries };
     } catch {

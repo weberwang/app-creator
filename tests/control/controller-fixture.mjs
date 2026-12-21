@@ -275,8 +275,18 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
     const { fixtureRestoration } = await import('./target-fixture.mjs');
     const data = await readWork(repo, work.productionGroupsRef.path);
     const outputRef = await frozenReview(repo, items[0].path);
+    // 仅为使用原生编辑器的界面组构造隔离测试源，世界和非视觉组沿用原有证据。
+    const editorRefs = new Map();
+    if (profile.sharedCapabilities.includes('editor-display-authoring')) {
+      for (const group of data.groups.filter(row => ['ui', 'hud'].includes(row.kind))) {
+        const path = work.stack === 'roblox' ? 'fixture.rbxlx' : 'assets/' + group.id + '.prefab';
+        editorRefs.set(group.id, await frozenReview(repo, await put(repo, path, '模拟已保存的组件结构')));
+      }
+    }
     const observations = data.groups.flatMap(group => (group.stateIds.length ? group.stateIds : [undefined])
       .map((stateId, index) => ({ groupId: group.id, stateId, consumer: group.name, action: '触发操作', result: '已记录输出', outputRef,
+        ...(editorRefs.has(group.id) && { editorSources: [{ sourceRef: editorRefs.get(group.id),
+          savedNodes: [group.id + '/Label'], runtimeOrigins: [{ path: group.id + '/Label' }] }] }),
         // 现有逐组观察模拟一次空态到有数据的切换，共用输入目标只在首个适用状态登记。
         ...(index === 0 && group.assembly === 'dynamic-container' && { itemCounts: [0, 2] }),
         ...(index === 0 && group.inputTargets && { inputTargets: group.inputTargets }),
@@ -285,7 +295,23 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
           action: '确认进入当前关卡或界面', result: '立即显示当前内容，高亮按时消退，状态标记继续可见',
           feedbackEvents: group.feedbackEvents.map(row => row.event),
         }) })));
+    // 世界环境绑定当前分组，不要求原生场景额外交付模型专项合同。
+    const environment = {};
+    if (work.visual?.designRoute === 'world-3d') {
+      const { environmentReadbackFixture } = await import('./world3d-fixture.mjs');
+      environment.engineSessionId = 'synthetic-module';
+      const output = environmentReadbackFixture(work, work.productionGroupsRef, environment.engineSessionId);
+      const path = await putJson(repo, work.evidenceRoot + '/environment.json', output);
+      items.push({ category: 'world-environment', status: 'PASS', path });
+      environment.environmentRef = await frozenReview(repo, path);
+      if (!data.visualTarget?.masterRef) {
+        const { syntheticDesignPng } = await import('./visual-image-fixture.mjs');
+        const capture = await put(repo, work.evidenceRoot + '/world.png', syntheticDesignPng('合成机位', 64, 36));
+        items.push({ category: 'world-capture', status: 'PASS', path: capture });
+      }
+    }
     const path = await putJson(repo, work.evidenceRoot + '/runtime.json', {
+      ...environment,
       workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef, observations,
       ...await fixtureRestoration(repo, work, data.visualTarget, items),
     });

@@ -21,6 +21,7 @@ async function createProjectView(window) {
   }
   const get = (id) => elements.get(id) ?? elements.set(id, element(id)).get(id);
   const context = createContext({ window, document: { getElementById: get, createElement: element } });
+  runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-progress-actions.js', import.meta.url), 'utf8'), context);
   // 与真实宿主一致，阶段总览提供两种卡片共用的刷新队列。
   const overview = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-stage-overview.html', import.meta.url), 'utf8');
   runInContext(overview.match(/<script>([\s\S]+)<\/script>/)[1], context);

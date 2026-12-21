@@ -7,9 +7,11 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { PLATFORM_RELEASE_CATALOG } from '../../skills/app-workflow-control/scripts/runtime/platform-release-catalog.mjs';
+import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { attachWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 
 /** 用最小 DOM 运行真实卡片脚本，核对标签切换与动作参数。 */
-async function fixture({ withIcon = false, withCover = false, respond, connected = true } = {}) {
+async function fixture({ withIcon = false, withCover = false, respond, connected = true, deliver } = {}) {
   const document = new EventTarget();
   /** 模拟卡片需要的节点、属性及交互事件。 */
   function element(tag) {
@@ -68,7 +70,7 @@ async function fixture({ withIcon = false, withCover = false, respond, connected
   const options = { container, data, projectPath: '/current/project', callTool: async (name, args) => {
     calls.push({ name, args: JSON.parse(JSON.stringify(args)) });
     return respond ? respond(name, args, data) : { message: '回填已登记请求' };
-  }, sendMessage: connected ? async (message) => { messages.push(message); } : undefined };
+  }, sendMessage: connected ? async (message) => { messages.push(message); await deliver?.(message); } : undefined };
   let dispose = mount(options);
   return { find, calls, messages, downloads, clipboard, data, window, document,
     /** 模拟标签重新可见并获得焦点，两个事件可能间隔一次完整读取。 */
@@ -244,6 +246,65 @@ test('图标卡片返回前台后回填首次结果，等待重新生成时保�
   assert.equal(image().src, second);
   assert.equal(button('重新生成图标').disabled, false);
   assert.deepEqual(messages, ['icon-1', 'icon-2']);
+});
+
+test('聊天发送失败后重开卡片仅手动重发原平台待办，防止连点和重复登记', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'platform-retry-'));
+  const previous = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+  process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'handoffs');
+  t.after(async () => {
+    if (previous === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+    else process.env.WORKSHOP_CONTINUATION_STATE_DIR = previous;
+    await rm(repo, { recursive: true, force: true });
+  });
+  const { metadata } = await initializeWork({ repo, args: {
+    id: 'retry', type: 'RELEASE', stack: 'unity', objective: '恢复平台待办',
+  } });
+  const scope = { projectPath: repo, workItemPath: metadata.workItemPath };
+  /** 重开时只取工具重新读取的快照，避免复用首次发送的本地记录。 */
+  const read = async () => (await callAppWorkshopTool('read_app_workshop_stage', { ...scope, stageId: 'release' })).platformRelease;
+  const before = await read();
+  const args = { ...scope, platformId: 'steam', action: 'generate-icon', revision: 0 };
+  const registered = await callAppWorkshopTool('request_platform_release_action', args);
+  const { structuredContent } = await attachWorkshopContinuation('request_platform_release_action', args, { structuredContent: registered });
+  let reject = true;
+  const { find, calls, messages, clipboard, reopen } = await fixture({
+    respond: () => structuredContent,
+    /** 模拟聊天拒收，避免发出实际消息。 */
+    deliver() { if (reject) throw new Error('聊天未接收'); },
+  });
+  /** 仅在当前容器查找操作，避免误用重开前的按钮。 */
+  const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
+  reopen(before);
+  button('生成图标').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  button('复制生成图标请求').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  const snapshot = await read();
+  const [pending] = snapshot.platforms.find(({ id }) => id === 'steam').requests;
+  assert.match(pending.message, /调用 read_platform_release_request.*record_platform_release_action/u);
+  assert.ok(pending.message.includes(pending.id));
+  assert.notEqual(structuredContent.message, pending.message);
+  assert.deepEqual(clipboard, [structuredContent.message]);
+  reopen(snapshot);
+  assert.deepEqual(messages, [structuredContent.message]);
+  const retry = button('重发生成图标请求');
+  assert.ok(retry);
+  retry.click();
+  retry.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(messages, [structuredContent.message, pending.message]);
+  button('复制生成图标请求').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(clipboard, [structuredContent.message, pending.message]);
+  reject = false;
+  button('重发生成图标请求').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(messages, [structuredContent.message, pending.message, pending.message]);
+  assert.equal(button('重发生成图标请求'), undefined);
+  assert.equal(button('复制生成图标请求'), undefined);
+  assert.ok(find((node) => node.textContent === '已通知当前聊天。'));
+  assert.deepEqual(calls.map(({ name }) => name), ['request_platform_release_action']);
 });
 
 test('未绑定聊天时保留可复制的图标请求，失败回填后可重新生成', async () => {

@@ -33,6 +33,14 @@ for (const stack of STACKS) {
     assert.deepEqual(profile.capabilitySkills, capabilities);
     assert.equal(capabilities.includes('app-3d-scene-workflow'), supported.has(stack));
     assert.equal(existsSync(skillDir), supported.has(stack));
+    // Phaser 的三维宿主也执行环境检查，但无需随二维项目安装整套建模技能。
+    if (supported.has(stack) || stack === 'phaser') {
+      const controller = join(skills, 'app-workflow-control');
+      const guide = readFileSync(join(controller, 'references/environment-rendering.md'), 'utf8');
+      for (const stage of ['v1', 'v2', 'v3', 'v4']) assert.ok(guide.includes(`id="${stage}"`));
+      assert.ok(existsSync(join(controller, 'scripts/runtime/world3d-environment.mjs')));
+      assert.ok(existsSync(join(skills, 'app-score-to-target/references/rubrics.json')));
+    }
     if (!supported.has(stack)) return;
 
     assert.ok(!profile.nativeAdapters.some((adapter) => adapter.capability === 'app-3d-scene-workflow'));

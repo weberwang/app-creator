@@ -14,6 +14,7 @@ import { validateProductionBatchEvidence, validateProductionIntegration } from '
 import { validateLevelAssemblyPlan } from '../../skills/app-workflow-control/scripts/runtime/level-assembly.mjs';
 import { assertLevelRelease, getLevelPlan, levelGuidance } from '../../skills/app-workflow-control/scripts/runtime/level-production.mjs';
 import { validateScopedGroups } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { acceptFirstLevel, prepareFirstLevel } from './accepted-first-level-fixture.mjs';
 import { frozenReview, putJson, readWork } from './controller-fixture.mjs';
 
@@ -173,6 +174,7 @@ test('后续多场景数据仅可登记，工坊和直接推进都不能跳过�
   actual.gateStatus.F0 = actual.gateStatus.F1 = 'PASS';
   actual.modulePlanRef = write('spec/plan.json', {
     schemaVersion: '1.0', workItemId: actual.workItemId,
+    productionAnalysis: productionAnalysisFixture('tour'),
     entries: [{ kind: 'function', id: 'tour', command: 'node tests/ports.mjs', requirementId: 'ports' }],
   });
   write(workItemPath, actual);

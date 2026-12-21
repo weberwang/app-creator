@@ -5,8 +5,8 @@ import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 
 const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
-const shell = await readFile(new URL('workshop-review-shell.js', assets), 'utf8');
-const inline = await readFile(new URL('workshop-inline-review.js', assets), 'utf8');
+const scripts = await Promise.all(['workshop-review-shell.js', 'workshop-inline-review.js', 'workshop-progress-actions.js']
+  .map((file) => readFile(new URL(file, assets), 'utf8')));
 const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
@@ -36,8 +36,7 @@ function mount(initial = {}, host = {}, tools = {}) {
   const window = { ...element(), crypto: webcrypto, workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); }, setInterval, clearInterval };
   const context = createContext({ window, document, setTimeout, clearTimeout, setInterval, clearInterval, mountPlatformRelease() {} });
-  runInContext(shell, context);
-  runInContext(inline, context);
+  for (const script of scripts) runInContext(script, context);
   for (const asset of [overview, workshop]) {
     for (const [, script] of asset.matchAll(/<script>([\s\S]*?)<\/script>/gu)) runInContext(script, context);
   }
@@ -552,7 +551,7 @@ test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转',
   ui.reads[0].resolve({ revision: 1, stageStamp: 'second' });
   await ui.settle();
   assert.deepEqual(ui.stageReads, ['V1', 'V2']);
-  ui.get('workshop-visual-tabs').children[0].emit('click');
+  ui.get('workshop-visual-tabs').children[1].emit('click');
   await ui.settle();
   assert.equal(ui.timers.size, 0);
   ui.latest.workItems = [{ ...current, visualStage: 'V2' }];

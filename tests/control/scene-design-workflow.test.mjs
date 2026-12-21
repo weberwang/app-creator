@@ -203,8 +203,31 @@ test('V2 只在游戏模块准备新视觉方案时提示单套原创推荐设�
     .some((step) => step.includes('一套原创推荐视觉设计'));
   assert.equal(hasRecommendation(work), true);
   assert.match(response({ status: 'PASS', work }).next.join(' '), /阶段 4 全局稿仅作美术参考.*全部适用要素.*独立设计玩法稿.*程序化生成规则/);
+  assert.match(response({ status: 'PASS', work }).next.join(' '), /composition.*低干扰区域.*constraints.*遮挡边界/);
   assert.equal(hasRecommendation({ ...work, stack: 'flutter', workItemType: 'PAGE' }), false);
   assert.equal(hasRecommendation({ ...work, visual: { ...work.visual, moduleDesignRef: { path: 'approved-design.json' } } }), false);
+});
+
+test('应用分阶段核对任务、输入边界与人工体验，无界面服务不接收设计任务', () => {
+  const base = { stageId: 'scene-production', workItemType: 'PAGE', workflowMode: 'standard', globalState: 'PROPOSAL' };
+  /** 经控制器读取各阶段指令，排除仅在单个美术辅助函数中生效的情况。 */
+  const guide = (stack, stage, changes = {}) => response({ status: 'PASS', work: {
+    ...base, stack, visual: { stage, modulePlanRef: { path: 'plan.json' } }, ...changes,
+  } }).next.join(' ');
+  for (const stack of ['flutter', 'expo', 'taro', 'esp32']) {
+    assert.match(guide(stack, 'V1'), /app-task-design.*任务频率.*权限受限.*失败与恢复/);
+    const draft = guide(stack, 'V2');
+    assert.match(draft, /已确认稿只核对还原与适配.*composition.*信息分组.*constraints.*输入限制/);
+    assert.doesNotMatch(draft, /玩法焦点|gameStyle|游戏 App 禁用/);
+    assert.match(guide(stack, 'V3', { globalState: 'IMPLEMENTING' }), /长内容.*键盘遮挡.*焦点顺序.*输入保留/);
+    const review = guide(stack, 'V4', { globalState: 'VALIDATING' });
+    assert.match(review, /请用户按目标显示尺寸完成一次常用任务.*从中断处继续/);
+    assert.doesNotMatch(review, /写进实际提示词|可绘制均匀纯色/);
+  }
+  assert.doesNotMatch(guide('flutter', 'V4', { visual: { stage: 'V4', designIntent: 'proposal' } }), /完成一次常用任务/);
+  for (const stack of ['nodejs', 'esp32']) {
+    assert.doesNotMatch(guide(stack, 'V1', { workItemType: 'MODULE', visual: undefined, moduleStage: 'V1' }), /app-task-design|同屏信息/);
+  }
 });
 
 test('游戏分组交接在 V2 分开世界与界面，运行验证覆盖状态转换', () => {
@@ -221,6 +244,10 @@ test('游戏分组交接在 V2 分开世界与界面，运行验证覆盖状态�
   }
   const run = response({ status: 'PASS', work: { ...base, visual: { stage: 'V3', designRoute: 'game-ui' } } });
   assert.match(run.next.join(' '), /逐态验证.*转换与恢复/);
+  assert.match(run.next.join(' '), /常态、普通反馈和关键事件.*连发与中断恢复/);
+  const review = response({ status: 'PASS', work: { ...base, globalState: 'VALIDATING', visual: { stage: 'V4', designRoute: 'game-ui' } } });
+  assert.match(review.next.join(' '), /请用户按目标显示尺寸.*连续操作.*叠加与收尾/);
+  assert.doesNotMatch(review.next.join(' '), /可绘制均匀纯色|写进实际提示词/);
 });
 
 test('二维世界使用布局合同并拒绝灰模与灰模运行字段', async (t) => {

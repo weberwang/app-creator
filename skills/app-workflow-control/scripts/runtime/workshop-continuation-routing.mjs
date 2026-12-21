@@ -1,15 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { STAGES, STAGE_LABELS } from './constants.mjs';
-import { repoPath, WorkflowError } from './io.mjs';
-import { inspectWork, loadWork } from './workflow.mjs';
+import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
+import { inspectFunctionSource, inspectWork, loadWork } from './workflow.mjs';
+import { bindWorkSource, getWorkSource } from './work-source.mjs';
+import { validateIntegrationScope } from './final-integration.mjs';
+import { EVIDENCE_STAGES } from './stage5-review-validation.mjs';
+import { verifyModuleRepair } from './app-workshop-module-overview.mjs';
 import { advanceProjectReviewStage } from './project-review-card.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { workshopReviewText } from './workshop-handoff-text.mjs';
 import { readReferenced } from './stage5-review-records.mjs';
 import { assertPendingContinuationTarget, isDesignRevision } from './workshop-continuation-review.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps } from './target-records.mjs';
-import { readTargetReview } from './target-review.mjs';
+import { isContentDesign, isTargetReview, readTargetReview } from './target-review.mjs';
 import {
   ackWorkshopContinuationOpened, beginWorkshopContinuationDelivery, claimWorkshopContinuation, finishWorkshopContinuationDelivery,
   readWorkshopContinuation, readWorkshopContinuationForSource, reconcileHostDelivery, recordWorkshopContinuation, registerWorkshopContinuation, workshopContinuationTools,
@@ -284,8 +288,27 @@ function followsFoundationArt(repo, source, fromKind, toKind) {
   return ['loading-design', 'entities', 'foundation-review'].includes(toKind);
 }
 
+/** 阶段 6 可以只做工程核验。用最终集成的正式校验追溯直接和间接来源，不为交接额外创建人工卡。 */
+function followsIntegratedModule(repo, entry, source, target, decision, receipt) {
+  if (entry.intent !== 'advance' || !['scene-production/V4/runtime-acceptance', 'scene-production/V4/version-scope'].includes(entry.node)
+    || decision?.decision !== 'APPROVED' || !decision.slotKey || decision.workItemId !== source.workItemId
+    || decision.stage !== 'V4' || decision.kind !== entry.node.split('/')[2] || source.globalState !== 'COMPLETE'
+    || target.workItemType !== 'INTEGRATION' || target.integrationPurpose !== 'final'
+    || !['VALIDATING', 'PASSED'].includes(target.globalState) || !receipt?.reviewId || !receipt.reviewVersion) return false;
+  const expected = fileIdentityKey(repo, entry.workItemPath);
+  let included = false;
+  validateIntegrationScope(repo, target, {
+    // 复用冻结范围的遍历，保留历史批次、游戏跨模块覆盖和实际工程的全部检查。
+    inspectSource(root, work, options) {
+      if (work.workItemId === source.workItemId && fileIdentityKey(root, getWorkSource(work)) === expected) included = true;
+      return inspectFunctionSource(root, work, options);
+    },
+  });
+  return included;
+}
+
 /** 保留可并行的同阶段工作，只拦截跳过现有门禁和越相位的关联。 */
-export function canAdvance(entry, candidate, sameWork, target, repo, source) {
+export function canAdvance(entry, candidate, sameWork, target, repo, source, { sourceDecision, receipt } = {}) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
   if (entry.payload?.action === 'review-reset') return sameWork && entry.node === candidate;
@@ -293,13 +316,27 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
   if (entry.intent === 'revise') return sameWork && (entry.node === candidate || isDesignRevision(entry, candidate, target));
   if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);
+  if (!sameWork && fromPhase === 'scene-production' && candidate === 'global-integration-validation//final-acceptance') {
+    return followsIntegratedModule(repo, entry, source, target, sourceDecision, receipt);
+  }
   if (phaseStep < 0 || phaseStep > 1) return false;
   // 跨工作项的回执须以仍有效的基础工程为依据。卡片确认本身不能代替工程放行。
   if (fromPhase === 'foundation-engineering' && toPhase === 'scene-production') {
     return !sameWork && source.globalState === 'COMPLETE' && inspectWork(repo, source).status === 'PASS';
   }
   if (entry.intent === 'advance') {
-
+    // 阶段 6–8 同一工程可分批验收。原决定已在锁内核对，目标仍须通过当前待审槽及版本检查。
+    if (sameWork && entry.node === candidate && ['6', '7', '8'].includes(sourceDecision?.stage)) {
+      const stage = EVIDENCE_STAGES[sourceDecision.stage];
+      return stage.stageId === fromPhase && stage.kinds.includes(fromKind) && sourceDecision.kind === fromKind
+        && sourceDecision.decision === 'APPROVED' && !!sourceDecision.slotKey && !!sourceDecision.reviewId
+        && !!receipt?.reviewId && receipt.reviewId !== sourceDecision.reviewId && !!receipt.reviewVersion;
+    }
+    // 两卡都叫 formal-design，只有母稿确认后才能接同工作项的新增对象图集，不能把同卡重开算成下一步。
+    if (sameWork && entry.node === candidate && fromVisual === 'V2' && fromKind === 'formal-design') {
+      return sourceDecision?.decision === 'APPROVED' && isTargetReview(sourceDecision)
+        && isContentDesign({ stage: toVisual, kind: toKind, reviewId: receipt?.reviewId });
+    }
     if (fromKind === 'global-style') {
       // 首卡只确定出稿方向，应用和游戏均须在同一工作项中选稿。
       return sameWork && toKind === 'global-style-sketches';
@@ -320,6 +357,10 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
     const review = readTargetReview(repo, target, brief, briefRef, steps.master.result);
     if (review.decision !== 'APPROVED' || review.designDecisionRef.sha256 !== steps.layout.result.designDecisionRef?.sha256) return false;
     if (entry.intent === 'task' || (review.inherited && fromVisual === 'V1')) return true;
+    // 图集和用户主动打开的中间材料可以是最后一张确认卡。它们只能接续本轮已冻结的母稿，不能替代母稿批准。
+    if (fromVisual === 'V2' && entry.intent === 'advance' && sourceDecision?.stage === 'V2'
+      && sourceDecision.kind === fromKind && sourceDecision.decision === 'APPROVED' && sourceDecision.slotKey
+      && sourceDecision.workItemId === target.workItemId && (isContentDesign(sourceDecision) || fromKind !== 'formal-design')) return true;
     return fromKind === 'formal-design' && fromVisual === 'V2' && entry.source?.path === review.designDecisionRef.path
       && entry.source.sha256 === review.designDecisionRef.sha256;
   }
@@ -356,6 +397,22 @@ async function attachPlatformResultReceipt(root, previous, output, signal) {
   } };
 }
 
+/** 从“发送返修指令”恢复 V4 重画时，原批次是运行验收，新批次必须是同一工作项重画的母稿。 */
+function resumesDesignRepair(current, entry, receipt) {
+  const { work, workItemPath, repo } = current;
+  if (entry.payload?.action !== 'module-repair' || entry.intent !== 'task'
+    || entry.node !== 'scene-production/V4/module-repair' || receipt.node !== 'scene-production/V2/formal-design'
+    || receipt.workItemPath !== workItemPath || receipt.reviewId !== 'visual-target' || !receipt.reviewVersion
+    || work.visual?.stage !== 'V2' || work.moduleRevision?.scope !== 'production') return false;
+  const before = readTargetJson(repo, work.moduleRevision.archiveRef, 'V4 设计返修归档').work;
+  if (before?.workItemId !== work.workItemId || before.projectId !== work.projectId || before.stack !== work.stack
+    || before.visual?.stage !== 'V4' || before.globalState !== 'VALIDATING') return false;
+  // 请求的指纹包含原工作项版本和全部退回决定。不能凭相同批次名跨轮次接续。
+  const { repairKey, batchId } = entry.payload.context;
+  verifyModuleRepair(repo, workItemPath, bindWorkSource(before, workItemPath), repairKey, batchId, { historical: true });
+  return true;
+}
+
 /** 只有本次真实展示返回待审快照时，才签发新卡的打开回执。 */
 export async function attachWorkshopContinuationReceipt(repo, name, args, previous, output, signal) {
   if (!previous) return output;
@@ -376,12 +433,22 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
   const candidate = { receiptId: randomUUID(), workItemPath: targetPath, node, uri, title: value.title ?? value.scopeName ?? '下一审阅',
     ...(value.reviewId && { reviewId: value.reviewId }), ...(value.reviewVersion !== undefined && { reviewVersion: value.reviewVersion }) };
   const state = await recordWorkshopContinuation(root, { ...previous, workItemPath: sourcePath, status: 'review-ready', receipt: candidate }, {
-    verifyReceipt: ({ current, entry }) => {
+    verifyReceipt: ({ current, entry, sourceDecision, receipt }) => {
       const latest = sourcePath === targetPath ? current.work : loadWork(root, targetPath);
-      if (current.work.projectId !== latest.projectId || current.work.stack !== latest.stack
-        || (['review-reset', 'module-repair'].includes(entry.payload?.action) && entry.payload.context.batchId && entry.payload.context.batchId !== candidate.reviewId)
-        || (entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice)
-        || !canAdvance(entry, node, sourcePath === targetPath, latest, root, current.work)) return false;
+      if (current.work.projectId !== latest.projectId || current.work.stack !== latest.stack) return false;
+      // 平台页可以从任一工作项发起导出。候选只能在 RELEASE 上审阅，以有效清单中的平台和导出请求辨别对应关系。
+      if (entry.intent === 'task' && entry.node.endsWith('/request_platform_release_action')) {
+        if (node !== 'release//release-candidate' || !candidate.reviewId || !candidate.reviewVersion) return false;
+        const row = assertPendingContinuationTarget({ repo: root, workItemPath: targetPath, work: latest }, candidate);
+        const { platformCandidate } = readTargetJson(root, row.manifestRef, '平台候选审阅清单');
+        return platformCandidate.platformId === entry.payload.platformId && platformCandidate.requestId === entry.payload.requestId;
+      }
+      if (!resumesDesignRepair(current, entry, receipt)) {
+        const batch = entry.payload?.context?.batchId;
+        if (['review-reset', 'module-repair'].includes(entry.payload?.action) && batch && batch !== candidate.reviewId) return false;
+        if (entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice) return false;
+        if (!canAdvance(entry, node, sourcePath === targetPath, latest, root, current.work, { sourceDecision, receipt })) return false;
+      }
       if (entry.intent !== 'revise') assertPendingContinuationTarget({ repo: root, workItemPath: targetPath, work: latest }, candidate);
       return true;
     },

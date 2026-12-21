@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { readFile, rm, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,10 +7,12 @@ import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { visualTarget } from '../../skills/app-workflow-control/scripts/runtime/target-command.mjs';
 import { assertVisualTarget } from '../../skills/app-workflow-control/scripts/runtime/target-gate.mjs';
 import { readTargetComparison } from '../../skills/app-workflow-control/scripts/runtime/target-comparison.mjs';
-import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { listWorkshopReviewResults, previewWorkshopReviewReset, applyWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
-import { canAdvance } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, canAdvance } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { assertContinuationDecision } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-review.mjs';
+import { moduleRepair } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-module-overview.mjs';
+import { prepareWorkshopRepair } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs';
 import { readTargetSteps } from '../../skills/app-workflow-control/scripts/runtime/target-records.mjs';
 import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { freezeReviewContent } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-content.mjs';
@@ -34,6 +37,73 @@ async function fixture(t) {
     states: [{ stateId: 'ready', groupIds: ['main'] }], noAssetsReason: '只有纯色背景' };
   const groups = await putJson(repo, 'spec/groups.json', data);
   return { context, repo, work, binding: { repo, workItem }, plan, data, groups };
+}
+
+/** 通过正式令牌、领取和打开回执验证母稿后追加的独立审阅，不用手填决定跳过任一审批。 */
+for (const [kind, reviewId] of [['formal-design', 'content-design'], ['integration-review', 'integration-preview']]) {
+  test('阶段 5 母稿确认可接 ' + reviewId + '，经 V3 后可接 V4 实际验收', t => checkReviewChain(t, kind, reviewId));
+}
+
+/** 同一页面上的中间材料独立确认，确认后仍要经过工程验证和最终工坊验收。 */
+async function checkReviewChain(t, kind, reviewId) {
+  const { repo, work, context, binding, groups, plan, data } = await fixture(t);
+  const workItemPath = binding.workItem;
+  for (const key of ['STAGE5_REVIEW_TOKENS_DIR', 'WORKSHOP_CONTINUATION_STATE_DIR']) {
+    const previous = process.env[key];
+    process.env[key] = join(repo, key);
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  /** 提交卡片后按宿主协议领取，不实际向外发消息。 */
+  async function approve(card) {
+    const result = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+    const response = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: result });
+    const { requestId } = response.structuredContent.workshopContinuation;
+    const previous = { projectPath: repo, workItemPath, requestId, claimId: randomUUID() };
+    assert.equal((await callWorkshopContinuation('claim_workshop_continuation', previous)).claimed, true);
+    return previous;
+  }
+  /** 响应丢失后重复登记同一张卡，必须取回同一个回执，不能产生第二份待办。 */
+  async function receive(previous, card) {
+    const output = { _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: card };
+    const opened = await attachWorkshopContinuationReceipt(repo, 'show_stage5_review', {}, previous, output);
+    const receipt = opened.structuredContent.continuationReceipt;
+    const again = await attachWorkshopContinuationReceipt(repo, 'show_stage5_review', {}, previous, output);
+    assert.deepEqual(again.structuredContent.continuationReceipt, receipt);
+    assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
+  }
+  const master = await targetStep(binding, 'master', await targetBrief(binding));
+  const original = await callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath, manifestPath: master.reviewManifestRef.path });
+  const first = await approve(original);
+  const image = await frozenReview(repo, await put(repo, 'spec/tree.png', syntheticDesignPng('tree', 64, 64)));
+  const materialPath = await putJson(repo, 'spec/content.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V2', kind, reviewId,
+    mode: 'all', title: '对象预览', items: [{ id: 'tree', title: '树', description: '新增树木外观', image }],
+  });
+  const material = await callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath, manifestPath: materialPath });
+  await t.test('母稿与后续材料的两个独立批次可以交接', () => receive(first, material));
+  const second = await approve(material);
+  await targetStep(binding, 'layout', fixtureLayout(plan, data));
+  await targetStep(binding, 'assets', { assets: [] }, groups);
+  await targetStep(binding, 'preview');
+  const { productionGroupsRef } = await targetStep(binding, 'freeze');
+  await advanceVisual({ ...binding, to: 'V3', groups: productionGroupsRef.path });
+  await runEngineeringStage(context, 'V3');
+  await advanceVisual({ ...binding, to: 'V4' });
+  const current = loadWork(repo, workItemPath);
+  const evidenceRef = await frozenReview(repo, current.evidenceRef.path);
+  const manifestPath = await putJson(repo, 'spec/accept.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V4', kind: 'runtime-acceptance', reviewId: 'module',
+    mode: 'all', title: '验收', evidenceRef, productionGroupsRef: current.productionGroupsRef,
+    items: [{ id: 'result', title: '实际运行', description: '核对运行结果', artifacts: [evidenceRef] }],
+  });
+  const final = await callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath, manifestPath });
+  await t.test('保留独立母稿确认，中间材料的领取凭据可接验收', () => receive(second, final));
+  // 交接成功不等于验收通过，只有本轮 V4 的实际决定可用于归档。
+  assert.equal(loadWork(repo, workItemPath).globalState, 'VALIDATING');
+  const approval = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: final.token, decision: 'APPROVED' });
+  await transitionWork({ ...binding, to: 'PASSED', args: { decision: approval.decisionRef.path } });
+  await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
+  assert.equal(loadWork(repo, workItemPath).globalState, 'COMPLETE');
 }
 
 test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和手填生产清单均不放行', async t => {
@@ -190,10 +260,27 @@ test('没有人工确认记录的在制主稿迁移后先补审原图，不让�
 test('V4 返修原样复用沿用有效确认，重画则续接本工作项的新 V2.1 卡', async t => {
   const { repo, binding } = await fixture(t);
   const workItemPath = binding.workItem;
+  for (const key of ['STAGE5_REVIEW_TOKENS_DIR', 'WORKSHOP_CONTINUATION_STATE_DIR']) {
+    const prior = process.env[key];
+    process.env[key] = join(repo, key);
+    t.after(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior; });
+  }
   const old = await prepareRuntimeReview(repo, workItemPath);
   const target = (await readWork(repo, old.productionGroupsRef.path)).visualTarget;
   const source = await moduleDecision(repo, workItemPath, 'V4', '重新安排布局');
   const record = await readWork(repo, source.path);
+  // 返修中断时从概览或指定批次重新发送，两种入口均应能跟随实际修订回到设计稿。
+  const pending = loadWork(repo, workItemPath);
+  const rows = listWorkshopReviewResults(repo, workItemPath, pending, pending.stageId, 'V4');
+  const { repairKey } = moduleRepair({ id: pending.workItemId, projectId: pending.projectId,
+    stageId: pending.stageId, state: pending.globalState, visualStage: 'V4' }, pending, 'V4', rows);
+  const claims = [];
+  for (const batchId of [undefined, record.reviewId]) {
+    const { workshopContinuation } = await prepareWorkshopRepair(repo, { workItemPath, repairKey, batchId });
+    const claim = { projectPath: repo, workItemPath, requestId: workshopContinuation.requestId, claimId: randomUUID() };
+    assert.equal((await callWorkshopContinuation('claim_workshop_continuation', claim)).claimed, true);
+    claims.push(claim);
+  }
   const change = { scope: 'production', groupIds: ['main'], reason: '重做主界面布局' };
   const spec = await putJson(repo, 'revision.json', change);
   const { basisSha256 } = assessChange({ ...binding, spec }).metadata.impact;
@@ -204,6 +291,9 @@ test('V4 返修原样复用沿用有效确认，重画则续接本工作项的�
   await reviseModule({ ...binding, spec });
   // 只核对沿用原稿的审批范围，不实际冻结与计划不符的布局。
   await targetBrief(binding, { mode: 'reuse', scope: 'local', reason: '先核对原稿适用范围' });
+  const reuseGuide = inspect(binding).next.join(' ');
+  assert.match(reuseGuide, /原样复用已确认稿.*不重新设计/);
+  assert.doesNotMatch(reuseGuide, /同屏信息.*实际提示词|避免层层套卡/);
   const reuse = await targetStep(binding, 'master');
   assert.equal(reuse.nextStep, 'layout');
   assert.equal(reuse.visualTarget.inherited, true);
@@ -226,6 +316,22 @@ test('V4 返修原样复用沿用有效确认，重画则续接本工作项的�
   assert.doesNotThrow(() => assertContinuationDecision(current, entry, record, receipt));
   assert.throws(() => assertContinuationDecision(current, entry, record, { ...receipt, reviewVersion: record.generation }), /已变化/);
   assert.throws(() => assertContinuationDecision(current, { ...entry, source: target.designDecisionRef }, record, receipt), /原批次/);
+  const panel = await callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath, manifestPath: master.reviewManifestRef.path });
+  /** 原批次只准接当前母稿，不能签发给其他图集、旧代次或已被替换的归档。 */
+  const open = (previous, card) => attachWorkshopContinuationReceipt(repo, 'show_stage5_review', {}, previous,
+    { _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: card });
+  await assert.rejects(open(claims[1], { ...panel, reviewId: 'content-design' }), /尚未核实/);
+  await assert.rejects(open(claims[1], { ...panel, reviewVersion: record.generation }), /已变化/);
+  const archive = work.moduleRevision.archiveRef.path;
+  const archived = await readFile(join(repo, archive));
+  await putJson(repo, archive, { work: old });
+  await assert.rejects(open(claims[0], panel), /归档/);
+  await put(repo, archive, archived);
+  for (const previous of claims) {
+    const result = await open(previous, panel);
+    const opened = await callWorkshopContinuation('ack_workshop_continuation_opened', result.structuredContent.continuationReceipt);
+    assert.equal(opened.status, 'opened');
+  }
   await assert.rejects(targetStep(binding, 'layout', {}), /人工确认/);
 });
 

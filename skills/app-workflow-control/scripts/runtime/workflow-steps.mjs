@@ -1,6 +1,7 @@
 import { TRANSITIONS } from './constants.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { needsVisualTarget } from './target-records.mjs';
+import { moduleFontInstruction } from './task-policy.mjs';
 import { WorkflowError } from './io.mjs';
 
 /** 恢复指引与实际迁移使用同一组前置门，不能提示跳过被清除的事实。 */
@@ -32,7 +33,8 @@ export function recoveryInstruction(work) {
   const assessment = missing.length ? '先用 reassess --spec 补交 ' + missing.join('、') + ' 的复核结论，再' : '';
   const note = record.returnState === 'RELEASING' ? '先核实平台是否已执行原动作及原回执，不得重复发布。' : '';
   // 返工只能走原恢复点，影响评估并入同一条指令，避免状态页把它显示为另一条恢复路径。
-  const impact = returning ? '修改前先评估影响范围，核对同步修改与仅复验的部分。涉及显示时检查宿主、布局、尺寸、位置、输入和适配。' : '';
+  const impact = returning ? '修改前先评估影响范围，核对同步修改与仅复验的部分。涉及显示时检查宿主、布局、尺寸、位置、输入和适配。'
+    + moduleFontInstruction(work) : '';
   return note + impact + assessment + '解决' + (returning ? '返工' : '阻断') + '原因后提供 --return-resolution 并恢复 ' + record.returnState;
 }
 

@@ -109,6 +109,8 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
     const targetId = imageGeneration.targets.find(row => row.label === task.name).id;
     const { requestId } = await call('request_workshop_image', { revision: imageGeneration.revision, targetId });
     const { target, promptInstructions } = await call('read_workshop_image_request', { requestId });
+    // 冻结后的背景层只还原参考区域，不能重新安排整屏焦点。
+    assert.doesNotMatch(promptInstructions, /玩法焦点、关键轮廓|可变文字、独立运动/);
     if (componentId === 'forest') assert.match(promptInstructions, /40、40、60、60.*出血.*补齐枝叶后的山谷.*右侧花枝不得重复画入/);
     else assert.match(promptInstructions, /独立近景.*透明边缘.*补足叶片轮廓/);
     // 用一个不透明像素和透明外沿验证独立图层的真实 Alpha 约束。
@@ -184,6 +186,10 @@ test('游戏主稿只对当前可点的激励入口强调收益感、挽回感�
   // 已领态保留同一广告点位及倍率，只撤销点击能力，单独验证交互条件。
   const { repo, call, run } = await workshopFixture(t, {}, (plan, ready) => {
     coinPlan(plan, ready);
+    // 只在待领取时保留第二个可执行入口，等待态和已领态沿用同一只读控件。
+    plan.entries.push({ ...ready, id: 'next', kind: 'element', description: '继续关卡' });
+    plan.controls.push({ id: 'next', stateId: 'ready', semantic: { action: 'advance', object: 'next' },
+      presentation: { icons: ['arrow'], visibleText: [], stateFeedback: 'press' }, accessibleName: '下一关' });
     plan.entries.push({ ...ready, id: 'claimed', description: '已领取双倍金币' });
     plan.controls.push({ ...plan.controls[0], stateId: 'claimed', interactive: false });
   }, { stack: 'cocos', type: 'SCENE' });
@@ -195,6 +201,10 @@ test('游戏主稿只对当前可点的激励入口强调收益感、挽回感�
     const { target, promptInstructions } = await call('read_workshop_image_request', { requestId });
     assert.equal(target.stateId, stateId);
     assert.deepEqual(target.controlSpecs, brief.controlSpecs.filter(spec => spec.stateId === stateId));
+    assert.match(promptInstructions, /玩法焦点、关键轮廓和低干扰区域.*按材质控制反光，克制常驻高光.*可变文字、独立运动/);
+    assert.doesNotMatch(promptInstructions, /同屏信息|避免层层套卡/);
+    assert.equal(promptInstructions.includes('只读状态保留清晰读数'), stateId !== 'ready');
+    assert.equal(promptInstructions.includes('等价选项保持同级'), stateId === 'ready');
     // 倍率文案从权益数值推导，核对实际可见原文，避免把表现提示写入控件。
     assert.deepEqual(target.controlSpecs.flatMap(spec => controlCopy(spec, []).visibleText), stateId === 'loading' ? ['提交中'] : ['x2']);
     if (stateId === 'ready') {
@@ -207,6 +217,19 @@ test('游戏主稿只对当前可点的激励入口强调收益感、挽回感�
   }
 });
 
+/** 切换代表态时只看当前控件，应用只读反馈不借用其他状态的交互。 */
+test('应用主稿使用当态控件，等待态只交付只读反馈', async t => {
+  const { repo, workPath, call, run } = await workshopFixture(t, {}, coinPlan);
+  const binding = { repo, workItem: workPath };
+  await seedBrief(run, 'page', 'loading');
+  assert.match(inspect(binding).next.join(' '), /同屏信息.*实际提示词/);
+  const { imageGeneration } = await call('read_workshop_images');
+  const { requestId } = await call('request_workshop_image', { revision: imageGeneration.revision, targetId: imageGeneration.targets[0].id });
+  const { promptInstructions } = await call('read_workshop_image_request', { requestId });
+  assert.match(promptInstructions, /同屏信息.*只读状态保留清晰读数/);
+  assert.doesNotMatch(promptInstructions, /收益感|等价选项保持同级/);
+});
+
 /** 在真实 V1 冻结、工坊制图、交稿及打开审阅的连续路径上校验同一份控件约定。 */
 test('工坊按状态派发控件，主稿与差异稿分别核对，未独立出图也不能借用主稿', async t => {
   const { repo, workPath, work, call, run } = await workshopFixture(t, {}, coinPlan);
@@ -217,6 +240,9 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   const { target, promptInstructions } = await call('read_workshop_image_request', { requestId: request.requestId });
   assert.deepEqual(target.controlSpecs, [brief.controlSpecs[0]]);
   assert.match(promptInstructions, /controlSpecs.*stateControls/);
+  assert.match(promptInstructions, /同屏信息.*避免层层套卡/);
+  assert.doesNotMatch(promptInstructions, /只读状态保留清晰读数/);
+  assert.doesNotMatch(promptInstructions, /玩法焦点、关键轮廓|可变文字、独立运动/);
   assert.doesNotMatch(promptInstructions, /收益感|挽回感|操作吸引力/);
   assert.doesNotMatch(JSON.stringify(target.controlSpecs), /账本|提交中|本局结算号/);
   /** 交稿中的每个独立状态分别携带自己的真实提示词和清单。 */
@@ -293,7 +319,9 @@ test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿
   const rejection = await callStage5ReviewTool(repo, 'submit_stage5_review', {
     token: card.token, decision: 'REJECTED', feedback: '只改提交中的画面',
   });
-  const rejected = inspect(binding).metadata.visualTarget;
+  const returned = inspect(binding);
+  const rejected = returned.metadata.visualTarget;
+  assert.match(returned.next.join(' '), /定位受阻步骤/);
   assert.equal(rejected.feedback, '只改提交中的画面');
   assert.equal(rejected.next, 'master');
   await assert.rejects(run('layout', {}), /已退回/);
@@ -302,6 +330,7 @@ test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿
   const previous = { projectPath, workItemPath, requestId: id, claimId: randomUUID() };
   const claim = await callWorkshopContinuation('claim_workshop_continuation', previous);
   assert.match(claim.instruction, /评估.*整卡送审/);
+  assert.match(claim.instruction, /定位受阻步骤/);
   source.variants[0].imageRef = await image('revised');
   const revised = await run('master', source);
   assert.equal(revised.masterRef.sha256, master.masterRef.sha256);
@@ -392,6 +421,7 @@ test('工坊按唯一简报出稿，旧任务和错误尺寸拒绝回填，拆�
   assert.deepEqual(asset.target.region.bounds, bounds);
   assert.deepEqual(asset.target.production, production);
   assert.match(asset.promptInstructions, /禁止仅凭文字/);
+  assert.doesNotMatch(asset.promptInstructions, /同屏信息|避免层层套卡|定位受阻步骤/);
   const path = await put(repo, 'art/' + asset.requestId + '.png', syntheticDesignPng('paper', 256, 384));
   await call('record_workshop_image', { requestId: asset.requestId, path, status: 'completed' });
   const assetRef = await frozenReview(repo, path);

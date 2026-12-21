@@ -615,6 +615,31 @@ test('回退消息绑定自己的回执，重开后的待审和附件不能跟�
   assert.equal(api.hasAttachments(), true);
 });
 
+test('平台待办重发重新核对请求，不能借用另一个尚未投递的决定', async () => {
+  const { api } = await client();
+  const decision = { ...continuation(), requestId: 'decision', message: '原卡决定' };
+  const platform = { ...continuation(), requestId: 'platform', message: '继续检查平台 SDK' };
+  const original = '工坊阶段 8 平台接入请求。请用参数 {"requestId":"sdk"} 调用 read_platform_release_request';
+  const sent = [];
+  /** 模拟重连后的宿主，仅允许发送平台登记返回的安全正文。 */
+  async function raw(method, params) {
+    if (method === 'ui/message') { sent.push(params.content[0].text); return {}; }
+    if (params.name === 'prepare_workshop_continuation') {
+      assert.equal(params.arguments.editorId, 'project');
+      assert.equal(params.arguments.message, original);
+      return { structuredContent: platform };
+    }
+    const record = params.arguments.requestId === 'platform' ? platform : decision;
+    return { structuredContent: params.name === 'begin_workshop_continuation_delivery'
+      ? { ...record, status: 'delivering', canSend: true, deliveryId: 'send-' + record.requestId }
+      : { ...record, status: 'waiting' } };
+  }
+  api.open({ editorSession: 'project', workshopContinuation: decision }, raw);
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: original }] });
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  assert.deepEqual(sent, [platform.message, decision.message]);
+});
+
 test('返修单独投递服务端指令，不替换另一张卡已登记的待发决定', async () => {
   const { api } = await client();
   const decision = { ...continuation(), requestId: 'decision', message: '原卡决定' };

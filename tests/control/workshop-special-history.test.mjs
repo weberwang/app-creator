@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
-import { callV2SketchReviewTool } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
+import { callV2SketchReviewTool, reopenV2SketchReview } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
+import { bindReviewQuality, qualityAction } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
 import { createFixture, prepareFormalVisualFixture, putFoundationDataFixture, putJson, readWork } from './controller-fixture.mjs';
 
 /** 每次测试使用独立的本机令牌目录，不依赖实际插件数据和上一次测试的历史。 */
@@ -150,6 +151,14 @@ test('单状态草图可从免审退回，改稿后新轮次的确认不会覆�
   await putJson(repo, planPath, { ...plan, designSummary: '报名页修订稿',
     sketches: [...plan.sketches, { ...plan.sketches[0], id: 'loading', state: '提交中' }] });
   const revised = await show();
+  await bindReviewQuality(revised, { items: [{ id: 'form', label: '表单结构', rubric: 'ui',
+    criteria: Array.from({ length: 5 }, () => ({ score: 1, reason: '待补表单说明' })) }] });
+  const snapshot = reopenV2SketchReview(repo, workPath);
+  await bindReviewQuality(snapshot);
+  assert.equal(snapshot.quality.score, 5);
+  const change = await qualityAction({ scope: { token: snapshot.token }, snapshot }, {
+    action: 'optimize', token: snapshot.token, key: snapshot.qualityKey, ids: ['form'], target: 8 });
+  assert.ok(change.structuredContent.message.includes(revised.historyId));
   const accepted = await callV2SketchReviewTool(repo, 'submit_production_sketch_review', { token: revised.token, decision: 'APPROVED' });
   assert.equal(Object.hasOwn(accepted, 'historyId'), false);
   assert.equal((await show()).historyId, revised.historyId);

@@ -6,6 +6,7 @@ import { foundationDataPaths } from './foundation-data.mjs';
 import { fileIdentityKey, readJson, repoPath } from './io.mjs';
 import { reviewLocation } from './project-review-storage.mjs';
 import { historyDigest } from './workshop-history-store.mjs';
+import { outputQualityTargets } from './workshop-output-quality.mjs';
 
 /** 仅发现控制器默认目录下的直接工作项，不进入链接和隐藏文件。 */
 function findWorkItems(repo, warnings) {
@@ -57,7 +58,7 @@ export function workshopStageFiles(repo, selectedPath, warnings = []) {
 export function workshopReviewTargets(repo, files) {
   const targets = new Map();
   /** 审阅材料目录可能存在图片、旧决定和临时文件，只有正式槽位变化才影响版本。 */
-  function include(path, slots = false) {
+  function include(path, slots = false, rebind = false) {
     if (typeof path !== 'string' || !path || targets.has(path)) return;
     try {
       const target = repoPath(repo, path, '审阅状态');
@@ -65,13 +66,18 @@ export function workshopReviewTargets(repo, files) {
       const name = slots ? undefined : directories.pop();
       const matches = slots ? (file) => /^[a-f0-9]{64}\.json$/.test(file)
         : (file) => process.platform === 'win32' ? file.toLowerCase() === name.toLowerCase() : file === name;
-      targets.set(path, { ...target, directories, name, matches });
+      targets.set(path, { ...target, directories, name, matches, rebind });
     } catch { /* 越界、链接或失效路径不参与监听，不能阻塞同项目其他工作项。 */ }
   }
   for (const [path, { work }] of files) {
     if (!work) continue;
     // 自定义实体请求等不一定改写工作项，但正常送审、回写和重置都会更新该工作项的历史索引。
-    include(`.workflow-control/review-history/${historyDigest(work.projectId)}/indexes/${historyDigest([path, work.workItemId])}.json`);
+    const dir = `.workflow-control/review-history/${historyDigest(work.projectId)}`;
+    include(`${dir}/indexes/${historyDigest([path, work.workItemId])}.json`);
+    // 换稿可能改变来源清单，评分记录更新后需重挂监听，来源本身只触发刷新。
+    const [output, ...sources] = outputQualityTargets({ repo, dir, workItemPath: path, work });
+    include(output, false, true);
+    for (const source of sources) include(source);
     if (typeof work.evidenceRoot !== 'string' || !work.evidenceRoot) continue;
     if (work.workItemType === 'PROJECT' || work.workItemType === 'FOUNDATION') {
       let key;

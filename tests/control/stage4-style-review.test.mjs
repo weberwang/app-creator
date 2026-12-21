@@ -38,6 +38,10 @@ test('仅为准备方案的标准客户端提示全局视觉推荐，应用首�
   const next = (changes) => response({ status: 'PASS', work: { ...work, stack: 'flutter', ...changes } }).next.join(' ');
   assert.doesNotMatch(next({}), /初始配色|已选配色/);
   assert.match(next({}), /stage4_app_style_review.*三张代表页草图.*global-style-sketches.*global-character-design/);
+  assert.match(next({}), /app-task-design.*同屏信息.*常用入口.*结果反馈/);
+  const direct = next({ visual: { designSource: { kind: 'figma-direct' } } });
+  assert.match(direct, /Figma.*app-task-design.*可编辑节点/);
+  assert.doesNotMatch(direct, /三张代表页草图|实际提示词/);
   for (const changes of [{ stack: 'nodejs' }, { workflowMode: 'light' }, { globalState: 'REVIEW' }, { visual: { designSource: { kind: 'figma-direct' } } }]) {
     assert.doesNotMatch(next(changes), /stage4_app_style_review/);
   }
@@ -145,6 +149,26 @@ async function fixture(t, stack = 'phaser', designMethod) {
   };
 }
 
+/** 跨会话的制图任务只有单张请求，用户选定的画法不能只留在上游文件中。 */
+test('游戏自定义画法逐张传入草图指令，界面稿提示保留同一份任务清单', async (t) => {
+  const { repo, workItemPath, proposalPath, proposal, put, submit, card } = await fixture(t, 'phaser', 'host-tool');
+  const customDirection = '粗颗粒陶土与低饱和蓝绿。';
+  await put(proposalPath, { ...proposal, recommendedId: 'custom', customDirection });
+  await submit(await card(), { decision: 'APPROVED', selectedId: 'custom', selectionDetails: { customDirection } });
+  const scope = { projectPath: repo, workItemPath, stageId: 'foundation-engineering' };
+  const { imageGeneration } = await callAppWorkshopTool('read_app_workshop_stage', scope);
+  let revision = imageGeneration.revision;
+  assert.equal(imageGeneration.targets.length, 3);
+  for (const { id } of imageGeneration.targets) {
+    const request = await callAppWorkshopTool('request_workshop_image', { ...scope, revision, targetId: id });
+    revision = request.imageGeneration.revision;
+    const { promptInstructions } = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: request.requestId });
+    assert.ok(promptInstructions.includes(customDirection));
+    assert.doesNotMatch(promptInstructions, /承载方式|界面策略|undefined/);
+    assert.match(promptInstructions, /生成前约束.*界面稿必须提供 generationInputs.*generation-prompt\.mjs --task.*-GenerationTaskPath/);
+  }
+});
+
 test('三张全局风格草图独立生成和回填，重做失败仍保留各自上一版', async (t) => {
   const { repo, workItemPath, card, submit } = await fixture(t, 'phaser', 'host-tool');
   const scope = { projectPath: repo, workItemPath, stageId: 'foundation-engineering' };
@@ -177,10 +201,13 @@ test('三张全局风格草图独立生成和回填，重做失败仍保留各�
       assert.ok(text.includes(dimension), dimension);
     }
     assert.ok(text.includes(`只生成草图 ${'ABC'[index]}`));
+    assert.match(text, /已确认视觉风格 pixel-art/);
     assert.match(text, /(?:复用|沿用|读取|使用|记录).{0,25}视觉 brief/u);
     assert.match(text, /三(?:个|种|组).{0,12}(?:方向|方案|组合)/u);
     assert.doesNotMatch(text, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);
     assert.match(text, /低细节/u);
+    assert.match(text, /玩法焦点、关键轮廓和低干扰区域.*实际提示词.*目标显示尺寸/);
+    assert.doesNotMatch(text, /可变文字、独立运动|跨页不变特征|同屏信息/);
   }
   assert.equal(request.target.sources.length, 2);
   await assert.rejects(call('record_workshop_image', { requestId: generation.requestId, status: 'completed', path: 'old.png' }), /请求 ID/u);
@@ -495,7 +522,8 @@ test('App 仅确认推荐风格和界面策略，三张完整代表页独立出�
       '同一核心任务', '完整代表页', '主要操作一致', '构图、配色、光影和氛围', '视觉 brief', `只生成${label}`, '遵守指定文案和布局']) {
       assert.ok(promptInstructions.includes(phrase), phrase);
     }
-    assert.doesNotMatch(promptInstructions, /剪影|简化占位|玩法状态|低细节/u);
+    assert.doesNotMatch(promptInstructions, /剪影|简化占位|玩法状态|低细节|玩法焦点/u);
+    assert.match(promptInstructions, /同屏信息.*实际提示词.*数值与单位.*避免层层套卡.*状态不只靠颜色/);
   }
   assert.equal(new Set(requestIds).size, 3);
   // 单独重开 B，A 和 C 仍能使用首次签发的请求。

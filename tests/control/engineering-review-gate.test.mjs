@@ -14,19 +14,24 @@ import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { createFixture, frozenReview, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 
 /** 隔离工作项和用户决定，使用真实的证据送审路径建立每轮审阅。 */
-async function fixture(t, integration = false) {
+async function fixture(t, integration) {
   const context = await createFixture();
   const { repo } = context;
   const oldTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  const directory = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+  process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'continuations');
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   t.after(async () => {
+    if (directory === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+    else process.env.WORKSHOP_CONTINUATION_STATE_DIR = directory;
     if (oldTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
     else process.env.STAGE5_REVIEW_TOKENS_DIR = oldTokens;
     await rm(repo, { recursive: true, force: true });
   });
+  const final = integration === 'final';
   if (integration) {
     const created = await initializeWork({ repo, args: {
-      id: 'cross', stack: 'flutter', type: 'INTEGRATION', 'integration-purpose': 'feature', objective: '跨模块实测',
+      id: 'cross', stack: 'flutter', type: 'INTEGRATION', 'integration-purpose': integration, objective: '跨模块实测',
     } });
     context.workPath = created.metadata.workItemPath;
   }
@@ -39,7 +44,7 @@ async function fixture(t, integration = false) {
     const path = await put(repo, `check/${reviewId}.txt`, version);
     const manifestPath = await putJson(repo, `check/${reviewId}.json`, {
       schemaVersion: '1.0', workItemId: work.workItemId, mode: 'all', reviewId, title: '核对完整流程 ' + version,
-      stage: integration ? '6' : '4', kind: integration ? 'cross-module-review' : 'foundation-review',
+      stage: final ? '7' : integration ? '6' : '4', kind: final ? 'final-acceptance' : integration ? 'cross-module-review' : 'foundation-review',
       items: [{ id: 'input', title: '操作入口', artifacts: [await frozenReview(repo, path)] }],
     });
     return callStage5ReviewTool(repo, 'show_workflow_evidence_review', { workItemPath: context.workPath, manifestPath });
@@ -114,12 +119,6 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
 test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和过期证据不能跨阶段', async (t) => {
   const context = await fixture(t);
   const { repo, workPath, send, submit } = context;
-  const directory = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
-  process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'continuations');
-  t.after(() => {
-    if (directory === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
-    else process.env.WORKSHOP_CONTINUATION_STATE_DIR = directory;
-  });
   /** 使用真实工程卡的提交结果领取续作，保留原工作项身份。 */
   async function decide(decision) {
     const card = await send(decision);
@@ -148,8 +147,38 @@ test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和过
   assert.equal((await receive()).structuredContent.continuationReceipt.requestId, approved.requestId);
 });
 
+for (const [stage, purpose] of [['6', 'feature'], ['7', 'final']]) {
+  test(`阶段 ${stage} 确认后可以交接下一批，禁止原卡、过期版本和返修串批`, async (t) => {
+    const { repo, workPath, send, submit } = await fixture(t, purpose);
+    /** 用实际提交决定领取交接，避免直接制造账本状态。 */
+    async function decide(card, decision) {
+      const result = await submit(card.token, decision);
+      const output = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: result });
+      const { requestId } = output.structuredContent.workshopContinuation;
+      const claimId = randomUUID();
+      await callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId });
+      return { requestId, claimId, workItemPath: workPath };
+    }
+    /** 按真实批次和版本登记打开回执。 */
+    const receive = (previous, card) => attachWorkshopContinuationReceipt(repo, 'show_workflow_evidence_review', {}, previous,
+      { _meta: { ui: { resourceUri: 'ui://test/integration' } }, structuredContent: card });
+    const first = await send('首批', 'first');
+    const approved = await decide(first, 'APPROVED');
+    const old = await send('第二批', 'second');
+    const current = await send('第二批更新', 'second');
+    await assert.rejects(receive(approved, first), /尚未核实下一张/);
+    await assert.rejects(receive(approved, old), /下一张审阅卡已变化/);
+    const next = await receive(approved, current);
+    assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', next.structuredContent.continuationReceipt)).status, 'opened');
+    const rejected = await decide(current, 'REJECTED');
+    await assert.rejects(receive(rejected, await send('第三批', 'third')), /返修审阅卡/);
+    const revised = await receive(rejected, await send('第二批返修', 'second'));
+    assert.equal(revised.structuredContent.continuationReceipt.requestId, rejected.requestId);
+  });
+}
+
 test('集成不强制创建审阅，前一证据轮次已退回的历史决定不影响新轮次', async (t) => {
-  const { repo, workPath, send, submit } = await fixture(t, true);
+  const { repo, workPath, send, submit } = await fixture(t, 'feature');
   const work = loadWork(repo, workPath);
   assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
   const card = await send('修正前');
@@ -160,7 +189,7 @@ test('集成不强制创建审阅，前一证据轮次已退回的历史决定�
 });
 
 test('附件换稿或清单消失时剔除旧会话和焦点，保留同类的其他批次及其重连入口', async (t) => {
-  const { repo, workPath, send } = await fixture(t, true);
+  const { repo, workPath, send } = await fixture(t, 'feature');
   const index = createReviewIndex();
   const dashboard = readAppWorkshop(repo, { workItemPath: workPath });
   const owner = { snapshot: dashboard, scope: { view: 'project-workshop.html', projectPath: repo } };
@@ -184,7 +213,7 @@ test('附件换稿或清单消失时剔除旧会话和焦点，保留同类的�
 });
 
 test('阶段 4 和 6 重连后按实际批次重开，服务端已有决定优先于旧窗口', async (t) => {
-  for (const integration of [false, true]) {
+  for (const integration of [undefined, 'feature']) {
     const { repo, workPath, send, submit } = await fixture(t, integration);
     const work = await readWork(repo, workPath);
     work.globalState = 'VALIDATING';

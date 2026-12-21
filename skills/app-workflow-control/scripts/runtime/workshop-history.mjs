@@ -62,6 +62,12 @@ export async function recordWorkshopHistory(repo, input) {
         || (kind === 'monetization' && snapshot.languageOptions && decision === 'APPROVED')) {
         row.initialBody = row.body;
         row.body = await freezeHistory(scope, id, snapshot);
+        // 用户选定的路线和语言可能改变了原始方案，不能沿用预选稿的评分。
+        if (row.body !== row.initialBody) {
+          delete row.quality;
+          delete row.qualityBody;
+          delete row.qualityRef;
+        }
       }
     } else {
       const body = await freezeHistory(scope, id, snapshot);
@@ -132,7 +138,10 @@ function matchHistory(scope, stage, records, rows) {
   const path = scope.workItemPath;
   return records.map((record) => {
     const match = rows.find((item) => item.current && sameReview(item, stage, record));
-    return { ...record, historyId: match?.id ?? historyDigest([scope.key, path, stage, record.id, record.decision, record.reviewPath]) };
+    const current = match?.quality && match.qualityBody === match.body && !record.sourceChanged
+      && (record.reviewVersion == null || match.revision === historyDigest(record.reviewVersion));
+    return { ...record, ...(current && { quality: match.quality }),
+      historyId: match?.id ?? historyDigest([scope.key, path, stage, record.id, record.decision, record.reviewPath]) };
   });
 }
 
@@ -201,6 +210,6 @@ export async function readWorkshopHistory(args) {
   }
   const matches = entries.filter((row) => (!stageId || row.stageId === stageId) && (!status || row.status === status))
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  const records = matches.slice(offset, offset + limit).map(({ events, content, body, signature, family, revision, ...summary }) => summary);
+  const records = matches.slice(offset, offset + limit).map(({ events, content, body, signature, family, revision, qualityRef, qualityBody, ...summary }) => summary);
   return { total: matches.length, records };
 }

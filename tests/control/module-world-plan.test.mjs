@@ -5,10 +5,81 @@ import { visualResearchFixture } from './visual-research-fixture.mjs';
 import test from 'node:test';
 import { advanceVisual, initializeWork, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { putJson, readWork } from './controller-fixture.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { bindReviewQuality, qualityAction, takeWorkshopQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
+import { validateProductionData } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { createWorld3DFixture } from './world3d-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
-import { prepareWorld3DStage, runWorld3DEngineering } from './world3d-completed-fixture.mjs';
+import { prepareWorld3DStage, prepareWorld3DValidation, runWorld3DEngineering } from './world3d-completed-fixture.mjs';
+
+test('原生三维场景逐阶段拦截环境缺项，V4 只收本轮截图，评分与审阅决定分离', async t => {
+  const context = await prepareWorld3DStage(t, 'V3');
+  const { repo, workPath, fixture: f, work } = context;
+  const plan = f.read(work.visual.modulePlanRef);
+  const data = f.read(work.productionGroupsRef);
+  delete data.environmentPlan;
+  assert.throws(() => validateProductionData(repo, work, plan, data), /environmentPlan/);
+  const current = await prepareWorld3DValidation(context, 'V3');
+  const evidence = f.read(current.evidenceRef);
+  const runtime = evidence.items.find(item => item.category === 'module-runtime');
+  const report = f.read(runtime);
+  /** 实际推进前故意去掉环境输出，避免只验证独立函数。 */
+  const advance = () => advanceVisual({ repo, workItem: workPath, to: 'V4' });
+  f.write(runtime.path, { ...report, environmentRef: undefined });
+  await assert.rejects(advance(), /environmentRef/);
+  f.write(runtime.path, report);
+  const capture = evidence.items.find(row => ['runtime-capture', 'world-capture'].includes(row.category));
+  const original = readFileSync(join(repo, capture.path));
+  f.write(capture.path, '错误的文本附件');
+  await assert.rejects(advance(), /审阅图片/);
+  f.write(capture.path, original);
+  await advance();
+  const accepted = await readWork(repo, workPath);
+  const evidenceRef = f.identity(accepted.evidenceRef.path);
+  const item = { id: 'scene', title: '三维入口', artifacts: [evidenceRef] };
+  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V4', mode: 'all', title: '正式场景',
+    kind: 'runtime-acceptance', reviewId: 'world', evidenceRef, productionGroupsRef: work.productionGroupsRef, items: [item] };
+  const old = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
+  t.after(() => {
+    if (old === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = old;
+  });
+  /** 用真实送审入口检查图片和版本，使用隔离项目中的合成图片。 */
+  const show = () => callStage5ReviewTool(repo, 'show_stage5_review', {
+    workItemPath: workPath, manifestPath: f.write('reviews/environment.json', manifest).path,
+  });
+  await assert.rejects(async () => show(), /代表机位截图/);
+  item.image = f.identity(capture.path);
+  const quality = { items: [{ id: 'main', rubric: 'fidelity', label: '还原',
+    criteria: Array.from({ length: 5 }, () => ({ score: 1, reason: '合成记录' })) }] };
+  const request = { projectPath: repo, workItemPath: workPath, review: 'stage5_review', quality };
+  const full = Array.from({ length: 64 }, (_, index) => ({ ...quality.items[0], id: 'obj' + index }));
+  assert.throws(() => takeWorkshopQuality({ ...request, quality: { items: full } }), /maxItems/);
+  const { input } = takeWorkshopQuality(request);
+  const panel = await show();
+  assert.match(panel.items[0].description, /三维环境验收.*14 毫秒.*阴影接地/);
+  await bindReviewQuality(panel, input);
+  const environment = panel.quality.items.find(row => row.rubric === 'world3dEnvironment');
+  assert.equal(environment.score, null);
+  const criteria = environment.criteria.map(({ label, ...rest }) => rest);
+  criteria[6] = { method: 'measured', score: 2, reason: '合成档位达标', evidence: report.environmentRef.path };
+  await bindReviewQuality(panel, { items: [{ id: environment.id, label: environment.label, rubric: environment.rubric, criteria }] });
+  const session = { snapshot: panel, scope: { token: panel.token } };
+  const ratings = Array.from({ length: 6 }, (_, index) => ({ index, score: 1, reason: '模拟人工测试' }));
+  await qualityAction(session, { token: panel.token, action: 'rate', key: panel.qualityKey, id: environment.id, ratings });
+  assert.equal(panel.quality.items[1].score, 5.75);
+  const update = await qualityAction(session, { token: panel.token, action: 'optimize', key: panel.qualityKey,
+    target: 9, ids: [environment.id] });
+  assert.match(update.structuredContent.message, /world3dEnvironment.*阴影与接地/);
+  const reopened = await show();
+  await bindReviewQuality(reopened);
+  assert.equal(reopened.quality.items[1].score, 5.75);
+  assert.equal(reopened.decision, 'PENDING');
+});
 
 test('低风险三维模块沿用全局方向与 V1 空间方案，V2 无需灰模但须交接关卡装配', async (t) => {
   const f = createWorld3DFixture(t, { spatialRisk: 'low' });

@@ -7,6 +7,7 @@ import { workshopReviewText } from '../../skills/app-workflow-control/scripts/ru
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { acceptFirstLevel, prepareFirstLevel, showLevelPlan } from './accepted-first-level-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
 
 /** 在真实首关归档后登记两个并列增量，验证集中审批仍然产生独立、可消费的单项决定。 */
@@ -39,6 +40,7 @@ async function openDelivery(t, together = false) {
     work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
     work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'spec/' + batchId + '.json', {
       schemaVersion: '1.0', workItemId: work.workItemId,
+      productionAnalysis: productionAnalysisFixture('load'),
       entries: [{ kind: 'function', id: 'load', command: 'node --version', requirementId: 'fixture-requirement-1' }],
     }));
     await putJson(repo, path, work);

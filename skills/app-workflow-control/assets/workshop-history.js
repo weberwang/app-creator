@@ -274,7 +274,10 @@
           const row = element('article', undefined, 'history-row');
           const view = action('回看', () => open(record.id));
           view.setAttribute('aria-label', '回看' + record.title + '，' + timestamp(record.createdAt));
-          row.append(heading(record), view);
+          const title = heading(record);
+          const score = globalThis.WorkshopQuality?.compact(record.quality);
+          if (score) title.append(element('p', '质量评分 · ' + score, 'workshop-muted'));
+          row.append(title, view);
           body.append(row);
         }
         if (offset || total > records.length) {
@@ -377,7 +380,14 @@
         notice.textContent = '只读回看';
         const detail = element('article', undefined, 'history-detail workshop-review-surface');
         const { visual, text } = historyEvidence(record);
-        detail.append(heading(record), visual);
+        detail.append(heading(record));
+        // 只读归档保留当时的评分，重置、换稿和失效都不改变原记录。
+        if (record.quality && globalThis.WorkshopQuality) {
+          const rating = element('div');
+          globalThis.WorkshopQuality.render(rating, record.quality, { readOnly: true });
+          detail.append(rating);
+        }
+        detail.append(visual);
         if (Array.isArray(record.assets) && record.assets.length) renderAssets(detail, record, seq, visual);
         appendDecision(detail, record);
         renderContent(detail, record, text);

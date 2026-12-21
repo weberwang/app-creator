@@ -15,6 +15,14 @@ export function persistentModulePhase(work) {
   if (['V1', 'V2', 'V3'].includes(phase)) return phase;
 }
 
+/** 只为阶段 5 的正式视觉工作项提供字体指引，返修时可独立引用，不改变推进或送审权限。 */
+export function moduleFontInstruction(work) {
+  if (work.stageId !== 'scene-production' || !work.visual || work.visual.designIntent === 'proposal'
+    || ['BLOCKED', 'COMPLETE'].includes(work.globalState)) return '';
+  return '涉及可见文字时，须按工坊字体规范 skills/app-asset-workflow/references/font-production.md#阶段交接 '
+    + '复用已确认的文字样式，按本栈规则绑定字体或文字图片，从正式节点核对实际资源、缺字、回退和排版。';
+}
+
 /** 控制器与工坊续作沿用同一提醒，恢复时以当前阶段为准，不重复索取已生效的确认。 */
 export function persistentModuleInstruction(work) {
   const phase = persistentModulePhase(work);
@@ -28,7 +36,7 @@ export function persistentModuleInstruction(work) {
       + (design ? 'V2.1 新稿须先整批人工确认，' : '') + '随后连续推进至 V4 人工验收。',
     V2: (design ? '新设计稿须停在 V2.1 等待整批人工确认。已确认后' : '') + '按组生产并接续 V3 实现与验证，不逐组索取确认。',
     V3: '持续实现、验证、修复并复验，进入 V4 后停止自主推进，等待人工验收。',
-  })[phase];
+  })[phase] + moduleFontInstruction(work);
 }
 
 /** 轻量任务必须是单个本地工程工作项，保留完整的范围门、质量门和真实执行证据。 */

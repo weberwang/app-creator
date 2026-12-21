@@ -246,6 +246,11 @@ function parseCommandArgs(argv) {
 /** 失败时保留可知的真实进度，避免为输出尾行再发起一次状态查询。 */
 function commandError(error, argv) {
   const detail = { status: 'BLOCKED', stage: null, changed: false, blocking: [error.message], next: [], metadata: { code: error.code ?? 'UNEXPECTED_ERROR' } };
+  // 只把复算通过的位移交给执行方，控制器不代改工程、验收记录或用户已确认的设计。
+  if (error.layoutRepair) {
+    detail.metadata.layoutRepair = error.layoutRepair;
+    detail.next.push('按 layoutRepair 调整实际图文布局，重新采集并复验。不要重置审阅或改写实测证据。');
+  }
   try {
     if (!Object.hasOwn(OPTIONS, argv[0])) return detail;
     const args = parseCommandArgs(argv.slice(1));

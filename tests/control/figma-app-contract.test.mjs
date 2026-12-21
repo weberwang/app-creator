@@ -12,7 +12,9 @@ import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raste
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { attachFlutterDesignFixture } from './flutter-design-fixture.mjs';
 import { assertDesignControls } from '../../skills/app-workflow-control/scripts/runtime/control-design.mjs';
-import { checkDesign } from '../../skills/app-workflow-control/scripts/runtime/target-design.mjs';
+import { checkDesign, issueDesignBrief } from '../../skills/app-workflow-control/scripts/runtime/target-design.mjs';
+import { newStepDirectory, recordTargetStep } from '../../skills/app-workflow-control/scripts/runtime/target-records.mjs';
+import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
 
 /** 全部远端和批准事实均为本地测试替身，不创建实际设计或代表真实视觉通过。 */
 function fixture(t, stack = 'flutter', stage = 'V2') {
@@ -199,6 +201,31 @@ test('多方向图片在重建前可选择，视觉差异仍需人工判断', (t
   duplicate.imageRef = f.doc.referenceTarget;
   record.candidates[1].path = duplicate.imageRef.path; record.candidates[1].visualSourceRef = write(f.repo, 'duplicate-source.json', duplicate);
   assert.throws(() => validateFigmaBaseline(f.repo, f.work, record), /完全相同的图片/);
+});
+
+/** 直接设计独立使用已确认的节点基线，恢复签发过的简报时不再要求生图。 */
+test('直接 Figma 在 V2 续做时交付节点导出图', async t => {
+  const f = fixture(t);
+  const { repo, work, snapshot, doc } = f;
+  work.visual.designSource = { kind: 'figma-direct', userMessageRef: 'test-only://direct', scope: '当前页面' };
+  const review = write(repo, 'direct-review.json', { decision: 'APPROVED', userMessageRef: 'test-only://selection',
+    figmaDesignRef: doc.figmaDesignRef, targetRef: snapshot.previewRef.path, targetSha256: snapshot.previewRef.sha256 });
+  const record = { ...baseline(f, 1), selectionReviewRef: review,
+    candidates: [{ candidateId: 'direction-a', path: snapshot.previewRef.path, figmaSnapshotRef: doc.figmaDesignRef }] };
+  validateFigmaBaseline(repo, work, record);
+  Object.assign(work, { evidenceRoot: 'evidence', revision: 1, stageId: 'scene-production', globalState: 'PROPOSAL',
+    globalVisualBaselineRef: write(repo, 'direct-baseline.json', record), modulePlanDecisionRef: null });
+  const plan = { entries: [{ kind: 'state', id: 'ready' }] };
+  work.visual.modulePlanRef = write(repo, 'plan.json', plan);
+  work.visual.functionBaselineRef = null;
+  const directory = newStepDirectory(work);
+  const result = await issueDesignBrief(repo, work, plan, { mode: 'new', scope: 'page', stateId: 'ready',
+    viewport: snapshot.viewport, safeArea: { x: 0, y: 0, ...snapshot.viewport }, composition: '表单', constraints: '标签可见' }, directory);
+  work.visual.targetProgressRef = await recordTargetStep(repo, work, directory, 'brief', null, result);
+  work.revision++;
+  const direct = response({ status: 'PASS', repo, work }).next.join(' ');
+  assert.match(direct, /Figma 节点.*实际节点导出图/);
+  assert.doesNotMatch(direct, /写进实际提示词/);
 });
 
 test('直接 Figma 多方向保留真实圆角及描边差异，重复预览不能凑数', (t) => {

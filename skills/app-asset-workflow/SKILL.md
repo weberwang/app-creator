@@ -7,7 +7,7 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 
 按[公共执行协议](../app-creator-workflow/references/professional-execution.md)执行。查[文案](../app-domain-toolkit/references/ui-copy-principles.md)与[字体](references/font-production.md)，Unity、Cocos、Roblox 遵循[编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md)。
 
-按[方向与生产前提](references/task-details.md#方向与生产前提)选择路线。游戏阶段 4 按[全局美术设定流程](references/game-art-direction.md#stage-4-art-flow)选稿并按需修改。生成前核对来源、视角、尺寸、目标状态、系列样本与工具授权。`technical_artist` 见[岗位](references/roles/technical_artist.md)和[交接](references/game-technical-art.md)。
+按[生产前提](references/task-details.md#方向与生产前提)选路线。游戏阶段 4 按[全局美术设定](references/game-art-direction.md#stage-4-art-flow)选稿和修订。生图与返修先读[生图规范](references/image-generation.md)，核对来源、视角、尺寸、状态、样本与授权。`technical_artist` 见[岗位](references/roles/technical_artist.md)和[交接](references/game-technical-art.md)。
 
 ## 生产闭环
 
@@ -17,7 +17,7 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 3. **明确资产角色**：游戏图片视觉目标按[多张场景设计稿](references/multi-image-scene-design.md)按组提取结构和布局；3D 世界模型按已确认场景与[生产交接](../app-domain-toolkit/references/game-design-exploration.md#production-handoff)记录制作和替换规格，游戏 UI 保持原有设计、拆解与布局规则。非游戏 App 从 V2 已选 Figma 节点提取原生结构、素材、消费者和状态规格，信息明确时不再机械绘图或重复确认。交互元素不能烘成背景。
    涉及关卡和批量内容时查[内容范围与装配](references/task-details.md#内容范围与装配)。
 
-4. **按风险安排接入验证**：V2 内按[代表性接入与分批协作](#代表性接入与分批协作)处理适用样本。3D 世界低风险批次正常制作与导入，高风险批次先验证首件或复用有效证据，再扩展依赖批次。素材选用直接生图时，遵守适用的 image_generator 委派和工具规则，工具缺失时记录阻塞并按该路线恢复。素材选用 SVG 路线时，按[SVG 还原规范](../app-domain-toolkit/references/svg-single-image-reconstruction.md)完成矢量源和离线转换。付费生成、购买素材或发布不因工具可用而自动授权。
+4. V2 按[代表性接入与分批协作](#代表性接入与分批协作)验证。3D 世界低风险批次正常制作与导入，高风险批次先验证首件或复用有效证据，再扩展依赖批次。生图遵守适用的 image_generator 委派和工具规则，工具缺失时记录阻塞并按原路线恢复。SVG 按[还原规范](../app-domain-toolkit/references/svg-single-image-reconstruction.md)完成矢量源和离线转换。付费生成、购买素材或发布不因工具可用而自动授权。
 5. 执行[制作返修与原生导入](references/task-details.md#制作返修与原生导入)，按同一规格返修，重验受影响的消费者。V3 核对实际消费和布局，V4 三图对照验收。
 
 ## 代表性接入与分批协作

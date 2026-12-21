@@ -516,6 +516,8 @@
         if (sending) {
           // 决定落盘常早于附件和消息送达。交接成功后才消费积压通知，发送失败仍允许原卡重试。
           const delivered = !result?.error && !result?.isError && (method !== 'workshop/deliver' || Boolean(result?.state));
+          // 普通对话消息也会经过此处，只有真实的审阅交接才需要定位下一项。
+          const reviewed = current.submitted || current.awaitingDelivery;
           current.delivered = delivered;
           if (delivered) {
             current.awaitingDelivery = false;
@@ -524,7 +526,7 @@
           settle(current, delivered);
           if (delivered && active === current) {
             onSettled?.();
-            onReviewed?.();
+            onReviewed?.(reviewed ? current.context?.reviewId : undefined);
           }
         }
         if (submitting) {
@@ -539,9 +541,11 @@
             current.awaitingDelivery = true;
             current.timer = window.setTimeout?.(() => settle(current, false), 30000);
           } else {
-            if (current.submitted) void setEditing(current, false);
+            // 无需发送交接消息的终态决定可直接刷新。发送失败和附件准备期间保留原卡。
+            current.reviewFinished = current.submitted && !result?.isError && !current.awaitingDelivery;
+            if (current.reviewFinished) void setEditing(current, false);
             settle(current, !result?.isError);
-            if (current.submitted && active === current) onReviewed?.();
+            if (current.reviewFinished && active === current) onReviewed?.(current.context?.reviewId);
           }
         }
       } catch (error) {
@@ -588,7 +592,8 @@
       blocksRefresh(update) {
         if (!active) return false;
         if (active.busy) return true;
-        if (active.delivered || (update?.focusReviewId && initialized && !active.editing)) return false;
+        if (active.delivered || (active.reviewFinished && update?.reviewed)
+          || (update?.focusReviewId && initialized && !active.editing)) return false;
         const change = update?.reviewChange;
         if (change && change.workItemPath === active.snapshot.workItemPath && change.reviewVersion === active.snapshot.reviewVersion) {
           // 聊天只关闭同一轮未改动的旧预览。占用通知与签署交错时保留输入供查看，禁止旧稿再次提交。

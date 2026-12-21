@@ -8,7 +8,8 @@ import { initializeWork, loadWork, transitionWork } from '../../skills/app-workf
 import { assertEngineeringReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, prepareWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
@@ -54,6 +55,12 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   const sdkResponse = await attachWorkshopContinuation('request_platform_release_action', { ...context, action: 'check-sdk' }, { structuredContent: sdk });
   const { requestId, message } = sdkResponse.structuredContent.workshopContinuation;
   assert.match(message, /检查平台 SDK/u);
+  // 重开总览时从后端待办恢复同一交接，不重复创建 SDK 任务，回填后不再接受原文。
+  const originalMessage = (await current()).requests.find(({ id }) => id === sdk.requestId).message;
+  const session = { snapshot: await call('show_app_workshop'), scope: { view: 'project-workshop.html', projectPath: repo } };
+  const retry = await prepareWorkshopContinuation(session, originalMessage, allowWorkshopEditorHandoff);
+  assert.equal(retry.requestId, requestId);
+  assert.doesNotMatch(retry.message, /read_platform_release_request|projectPath/);
   assert.doesNotMatch(message, /\.workflow-control|projectPath|\.json/u);
   await assert.rejects(access(join(repo, '.workflow-control', 'workshop-continuations', 'inputs')), { code: 'ENOENT' });
   const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId: randomUUID() });
@@ -65,10 +72,17 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   await call('record_platform_release_action', { platformId, requestId: sdk.requestId, status: 'completed',
     sdks: state.sdks.map(({ id, required }) => ({ id, enabled: Boolean(required), evidencePath: 'sdk.txt' })) });
   const preparation = (await showPreparationResult()).structuredContent;
+  await assert.rejects(prepareWorkshopContinuation(session, originalMessage, allowWorkshopEditorHandoff), /尚不能登记/);
   assert.deepEqual(preparation.editorSelection, { stageId: 'release', platformId, platformRequestId: sdk.requestId });
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', preparation.continuationReceipt)).status, 'opened');
   state = await current();
-  const pending = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'export', mode: 'debug' });
+  // 平台标签可从模块总览打开。任务属于原模块，实际候选必须交给同项目的 RELEASE 工作项。
+  const modulePath = (await initializeWork({ repo, args: { id: 'home', type: 'PAGE', stack: 'flutter', objective: '首页' } })).metadata.workItemPath;
+  const exportArgs = { projectPath: repo, workItemPath: modulePath, platformId, revision: state.revision, action: 'export', mode: 'debug' };
+  const pending = await call('request_platform_release_action', exportArgs);
+  const exported = await attachWorkshopContinuation('request_platform_release_action', exportArgs, { structuredContent: pending });
+  const fromExport = { requestId: exported.structuredContent.workshopContinuation.requestId, workItemPath: modulePath, claimId: randomUUID() };
+  await callWorkshopContinuation('claim_workshop_continuation', { projectPath: repo, ...fromExport });
   const work = { ...await readWork(repo, workItemPath), globalState: 'PROPOSAL' };
   work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
   await putJson(repo, workItemPath, work);
@@ -84,7 +98,7 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   await runEngineeringStage({ repo, workPath: workItemPath }, 'release', { beforePassed: async () => {
     await save();
     await assert.rejects(show(), /已完成导出/u);
-    await call('record_platform_release_action', { platformId, requestId: pending.requestId, status: 'completed',
+    await call('record_platform_release_action', { workItemPath: modulePath, platformId, requestId: pending.requestId, status: 'completed',
       path: 'dist/candidate.zip', evidencePath: 'build.txt' });
     manifest.items[0].artifacts = [output];
     await save();
@@ -92,6 +106,17 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
     manifest.items[0].artifacts = [output, evidence];
     await save();
     const first = await show();
+    /** 实际导出只能关联自身候选，不能借用准备任务的交接。 */
+    const receive = (source) => attachWorkshopContinuationReceipt(repo, 'show_workflow_evidence_review', {}, source,
+      { _meta: { ui: { resourceUri: 'ui://test/candidate' } }, structuredContent: first });
+    const otherArgs = { ...exportArgs, workItemPath, revision: (await current()).revision };
+    const other = await call('request_platform_release_action', otherArgs);
+    const otherOutput = await attachWorkshopContinuation('request_platform_release_action', otherArgs, { structuredContent: other });
+    const otherClaim = { requestId: otherOutput.structuredContent.workshopContinuation.requestId, workItemPath, claimId: randomUUID() };
+    await callWorkshopContinuation('claim_workshop_continuation', { projectPath: repo, ...otherClaim });
+    await assert.rejects(receive(otherClaim), /尚未核实下一张/);
+    const received = await receive(fromExport);
+    assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', received.structuredContent.continuationReceipt)).status, 'opened');
     await callStage5ReviewTool(repo, 'submit_stage5_review', { token: first.token, decision: 'REJECTED', feedback: '请修订候选' });
     await assert.rejects(transitionWork({ repo, workItem: workItemPath, to: 'PASSED', args: {} }), /平台候选.*已退回/u);
     assert.equal(loadWork(repo, workItemPath).globalState, 'VALIDATING');
@@ -121,14 +146,20 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   const extra = await call('read_app_workshop_stage', { stageId: 'release' });
   assert.equal(extra.reviews.find(({ batchId }) => batchId === 'extra')?.decision, 'PENDING');
   await assert.rejects(transitionWork({ repo, workItem: workItemPath, to: 'COMPLETE', args: {} }), /待用户确认/u);
-  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  const approved = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  const handoff = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: approved });
+  const previous = { workItemPath, requestId: handoff.structuredContent.workshopContinuation.requestId, claimId: randomUUID() };
+  await callWorkshopContinuation('claim_workshop_continuation', { projectPath: repo, ...previous });
   assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)));
   // 复用本地模拟产物另送一批，聊天批准只能解除该批审阅，不能改变平台操作或工作项授权。
   manifestPath = 'review/chat.json';
   manifest.reviewId = 'chat';
   manifest.title = '聊天核对本地候选';
   await save();
-  await show();
+  // 同一发布工作项可连续交接不同候选，打开下一批不会代替用户批准。
+  const next = await attachWorkshopContinuationReceipt(repo, 'show_workflow_evidence_review', {}, previous,
+    { _meta: { ui: { resourceUri: 'ui://test/candidate' } }, structuredContent: await show() });
+  assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', next.structuredContent.continuationReceipt)).status, 'opened');
   const before = await current();
   const original = await readWork(repo, workItemPath);
   assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workItemPath)), /待用户确认/u);

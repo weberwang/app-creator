@@ -4,9 +4,9 @@
 
 ## 工坊卡片生成与回填
 
-把请求的 `promptInstructions` 落实到实际提示词。无论使用本机 Codex、宿主工具还是交付提示词，都先按[生图文案约束](style-and-production.md#生图文案约束)确定图形表达和必要文字。采用结构化输入时原样保留准备器的文案约束段。
+把请求的 `promptInstructions` 落实到实际提示词。无论使用本机 Codex、宿主工具还是交付提示词，都先按[生图文案约束](style-and-production.md#生图文案约束)确定图形表达和必要文字。游戏、应用和设备界面稿必须准备 `generationInputs` 并运行校验，其他稿件按需使用。保留准备器输出的完整文案约束段。实际生图和编辑遵守宿主委派规则，要求委派时将已确认的风格、任务清单、原图及附件顺序一并交给 `image_generator`。
 
-在工坊阶段预览的「生成图片」区，对已符合出稿门禁的游戏风格草图、App 代表稿、V2 状态效果稿或 V2 直接生图素材，点击对应条目生成。处理时先用 `read_workshop_image_request` 读取当前目标、制作路线、冻结依据及上一版路径。阶段 4 的游戏草图和 App 代表页先统一构思，再分别生成。无论先点哪张，都复用同一风格确认记录对应的 A、B、C 构思。单图只传该稿的画面描述，按各自目标保存和回填。返修时沿用所选图的编号和用户反馈，保留其他稿。V2 使用正式单图约定的参考图、区域、尺寸及实际生成记录。
+在工坊阶段预览的「生成图片」区，对已符合出稿门禁的游戏风格草图、App 代表稿、V2 状态效果稿或 V2 直接生图素材，点击对应条目生成。处理时先用 `read_workshop`（`query` 传 `read_workshop_image_request`，请求参数平铺）读取当前目标、制作路线、冻结依据及上一版路径。阶段 4 的游戏草图和 App 代表页先统一构思，再分别生成。无论先点哪张，都复用同一风格确认记录对应的 A、B、C 构思。单图只传该稿的画面描述，按各自目标保存和回填。返修时沿用所选图的编号和用户反馈，保留其他稿。V2 使用正式单图约定的参考图、区域、尺寸及实际生成记录。
 
 V2.1 按[视觉生产合同](../../app-workflow-control/references/visual-target.md)选取 V1 代表状态，从 `target.styleBaselineRef` 提取全局风格、配色与角色规范。使用实际关卡配置、空间比例、目标视口和安全区，呈现全部可见元素。全局场景图或代表页不得作为模块构图输入。已有草图可补充约束，不能代替完整高保真主稿。V2.2 从本轮已确认的完整稿推理布局。
 
@@ -44,11 +44,12 @@ V2 出稿前[核对四个问题](../../app-creator-workflow/references/workflow.
 pwsh.exe -NoProfile -File <脚本的绝对路径> -CheckOnly
 ```
 
-调用时用 `-Prompt` 直接传入完整提示词，无需单独创建提示词文件。输出使用当前任务的真实路径。在 PowerShell 会话中直接调用脚本可向 `-ReferencePath` 传多个文件，顺序与提示词中的编号一致。纯文生图可省略 `-ReferencePath`。
+调用时用 `-Prompt` 直接传入完整提示词，无需单独创建提示词文件。下例为界面稿，`$taskPath` 指向通过 `generation-prompt.mjs --task` 校验的同一份任务 JSON，缺失时先补齐。只有未使用结构化输入的非界面稿可省略 `GenerationTaskPath`。输出使用当前任务的真实路径。在 PowerShell 会话中直接调用脚本可向 `-ReferencePath` 传多个文件，顺序与提示词中的编号一致。纯文生图可省略 `-ReferencePath`。
 
 ```powershell
 $arguments = @{
     Prompt = $promptText
+    GenerationTaskPath = $taskPath
     OutputPath = $workflowOutputPath
     ReferencePath = $referenceFiles
 }

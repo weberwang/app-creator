@@ -129,6 +129,10 @@ export function createWorkshopLocalEditor({ readResource, callTool, allowHandoff
       const { role, content, _workshopFeedbackOnly } = payload.params ?? {};
       const blocks = handoffContent(content);
       const text = blocks[0].text;
+      // 改进仅能转发本会话刚生成的完整原文，不能夹带附件或冒用审批续作。
+      if (role === 'user' && blocks.length === 1 && text && text === session.scope.qualityMessage) {
+        return queueHandoff(session.handoffOwner ?? session, blocks, JSON.stringify(['quality', text]), undefined, true);
+      }
       const feedbackOnly = _workshopFeedbackOnly === true && session.snapshot.feedbackOnly === true;
       // 连续清空同一张卡的两次通知可能同文。只从本会话取回对应凭据，不采信客户端提交的正文或路径。
       const boundId = payload.params?.workshopContinuation?.requestId;

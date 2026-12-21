@@ -68,11 +68,13 @@ style recipe 至少约定：
 
 游戏场景提示词基于已有信息链写明当前可操作目标、场景线索、真实状态、反馈和必要文字，位置交互按[空间归属与状态](interface-intent.md#信息的空间归属与状态)写明承载面、朝向、空间关联、触发范围及当前显隐状态。灰模中的调试标注不进入画面；内部网格、地块和分区仅在玩法需要时可视化，不为展示全部内容挤压实际玩家视角。代表瞬间和动态交接分开，避免声称单图证明动作。
 
-第 4 阶段代表稿与第 5 阶段 V2 游戏界面图可用[UI 生图核对项](game-art-direction.md#ui-生图核对项)检查实际提示词。发送前按[游戏界面构图](game-art-direction.md#gameplay-visual-composition)和[生图文案约束](#生图文案约束)核对玩法焦点、控件归属和可见文字。出图后请用户在目标显示尺寸下查看玩法焦点、操作层次和界面与场景的关联，按具体反馈定向修订。V2 游戏场景及界面效果图同时应用[玩家视角与广告示意](#player-view-generation)。
+应用代表页与模块新稿按[任务与信息密度](interface-intent.md#app-task-design)把可见决定写进实际提示词。有 `generationInputs` 时复用 `sections`。例如将“方便核对账目”落实为“日期按组排列，名称与金额同排，金额按小数点对齐，退款同时保留文字标记”。只用当前状态已有的数据和文案。交互过程、异常恢复和核对问题留在方案中。已确认稿的还原不重新设计。
+
+第 4 阶段游戏代表稿与 V2 游戏整屏稿按[玩法与画面主次](game-art-direction.md#game-art-readability)把当帧适用的决定写进实际提示词。有 `generationInputs` 时复用 `sections`，把“突出主体”具体化为“小船用浅色宽轮廓，船前水面平静，亮点集中在泊位缺口”。避免把审查问题或制作说明写成画面文字。发送前按[UI 生图核对项](game-art-direction.md#ui-生图核对项)和[生图文案约束](#生图文案约束)核对控件归属和可见文字。V2 游戏场景及界面效果图同时应用[玩家视角与广告示意](#player-view-generation)。已确认目标的单件还原只取相应区域和材质规则，不重新分配整屏焦点。
 
 发送前把涉及用途、当前状态和已确认决定的要求写成可见结果。调研过程、选择理由、其他方案和实现说明留在原有 brief 或制作记录中。核对是否引入未确认的功能或布局约束，排除项聚焦本图确实需要避免的画面内容。正式界面或可运行对象仍交付原生来源。单图只表达一个明确瞬间，动态与其他状态在原有设计交接中说明。
 
-[图标控件出稿](#icon-copy-check)必须在已有 `asset-task.json` 或 App 效果图来源的 `generationInputs` 中记录结构化准备数据，其他稿件按需使用。用 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <已有 JSON 路径>`（维护本仓库时去掉 `.agents/` 前缀）在标准输出准备提示词和客观问题；该命令不写文件、不调用生图、不登记发送或视觉通过。`artifact` 含 `kind`、`purpose`；`mode` 为 `explore`、`edit` 或 `reproduce`；`sections` 每项含稳定 `id`、`origin`（`fact` 或 `decision`）、真正要发送的 `text`，以及可选追溯 `basis`。声明 `generationInputs` 时必须提供 `requiredVisibleText` 字符串数组，无字图传 `[]`。适用时使用 `references`（每项含 `id`、`role`、`purpose`、`ref`，参考图作用进入提示词，来源标识仅用于追溯）、`preserve`、`allowedChanges`、`avoid` 与 `output`（`format`、`transparentBackground`、`width`、`height`、`aspectRatio`）。`references` 按实际附件调用顺序编号；原图和风格图分别说明作用，实际图片仍须作为附件单独传入，编号不是要画进图片的标签。编辑/还原的原图以 `role: source-target`、局部图以 `source-detail`、风格参考以 `style` 或 `style-anchor` 标示；编辑同时明确保持和允许变化的部分。按实际任务选择字段，不为填表虚构内容；无图、用户提供及复用素材不必准备新提示词。
+游戏、应用和设备的[界面稿](#icon-copy-check)必须在已有 `asset-task.json` 或 App 效果图来源的 `generationInputs` 中记录结构化准备数据，其他稿件按需使用。用 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <已有 JSON 路径>`（维护本仓库时去掉 `.agents/` 前缀）在标准输出准备提示词和客观问题；该命令不写文件、不调用生图、不登记发送或视觉通过。`artifact` 含 `kind`、`purpose`；`mode` 为 `explore`、`edit` 或 `reproduce`；`sections` 每项含稳定 `id`、`origin`（`fact` 或 `decision`）、真正要发送的 `text`，以及可选追溯 `basis`。声明 `generationInputs` 时必须提供 `requiredVisibleText` 字符串数组，无字图传 `[]`。适用时使用 `references`（每项含 `id`、`role`、`purpose`、`ref`，参考图作用进入提示词，来源标识仅用于追溯）、`preserve`、`allowedChanges`、`avoid` 与 `output`（`format`、`transparentBackground`、`width`、`height`、`aspectRatio`）。`references` 按实际附件调用顺序编号；原图和风格图分别说明作用，实际图片仍须作为附件单独传入，编号不是要画进图片的标签。编辑/还原的原图以 `role: source-target`、局部图以 `source-detail`、风格参考以 `style` 或 `style-anchor` 标示；编辑同时明确保持和允许变化的部分。按实际任务选择字段，不为填表虚构内容；无图、用户提供及复用素材不必准备新提示词。
 
 `sections.text` 只登记定稿后实际要求发送、且需要逐字核对的内容。探索备选、未确认的视觉描述和模板核对项留在原有 brief，同一要求集中写一次。准备器的 `output` 用于需要在提示词中表达的输出条件，通过工具参数设置的条件按实际调用与产物记录。
 

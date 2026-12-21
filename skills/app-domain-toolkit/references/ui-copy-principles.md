@@ -42,6 +42,7 @@
 
 - `semantic` 说明动作、对象和适用数值。先按上述五问从语义推导 `presentation`。跨语言的图标键可用 `context` 补充本地已表达的短语，如金币图标与领取区已表达 `["金币","领取"]`。状态动效已经说明的含义也放在此处。仅把当前确实可见、可理解的线索计入上下文。
 - `presentation.icons` 按顺序列图标含义或项目图标键，`visibleText` 按出现次数列唯一允许绘制的原文，无图或无字分别传 `[]`。动态数值用 `{value}` 绑定同一数据源，点位的数值只读[业务权益](../../app-workflow-control/references/monetization-placements.md)。`stateFeedback` 说明实际反馈，例如 `press`、`loading`、`progress`，静态为 `none`。加载动画或进度条能独立表意时无需额外标签。
+- 图文组合已确定方向时，按[紧凑控件几何检查](../../app-ui-layout/references/target-layout.md#compact-geometry)在 `presentation.arrangement` 声明 `icon-top`、`icon-bottom`、`icon-left` 或 `icon-right`。排版要求仅作构图依据，不能成为画面文字。删去图标或文字时同步删除方向与空槽。
 - 已明确数值用途时，V1 可省略 `visibleText` 由简报生成模板。余额 `balance` 和计数 `count` 用 `{value}`，领取增量 `claim` 用 `+{value}`，库存 `inventory` 用 `×{value}`。显式空数组不会回填。多语言的首选格式及必要单位按项目规格确定。
 - `accessibleName` 独立说明动作、对象、必要条件和结果。生图和工程只按 `presentation` 构建画面。禁止从功能说明、策划描述、内部名称、文案键、读屏名或审查依据自动补字。文案和读屏可分别本地化。
 - 同屏同一信息组（如标题和正文、相邻说明）用相同 `semantic.group`，按真实意图填写动作和对象。跨模块复用同一表达的控件用同一 `semantic.sharedKey`，按语言、用途和状态区分变体，动态值使用模板。例外只作用于登记的位置。

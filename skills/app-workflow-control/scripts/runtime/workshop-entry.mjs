@@ -5,6 +5,8 @@ import { reviewNodes } from './workshop-review-dependencies.mjs';
 import { readJson } from './io.mjs';
 import { STAGES } from './constants.mjs';
 import { VERSION_REVIEW } from './game-content-status.mjs';
+import { qualitySchema } from './workshop-scoring.mjs';
+import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overview.mjs';
 
 const SHOW = 'show_app_workshop';
 
@@ -25,6 +27,9 @@ export function workshopCatalog(tools) {
         ? { type: 'string', enum: [...new Set(choices.flatMap((item) => item.enum))] } : { type: 'string' };
     }
   }
+  properties.quality = qualitySchema;
+  properties.qualitySources = { type: 'array', items: { type: 'string', maxLength: 1024 }, minItems: 1, maxItems: 64,
+    description: '仅无 review 的产出评分使用。传 workItemPath 和本轮产出文件的项目相对路径。' };
   properties.review = { type: 'string', enum: routes.map(({ name }) => name.slice(5)),
     description: '省略时查看总览。送审时选择用途，并在同一层填写对应材料。' };
   const description = routes.map(({ name, inputSchema }) =>
@@ -71,6 +76,7 @@ export function createReviewIndex() {
   /** 本地会话只提供打开凭据。材料或轮次失效后，不能用缓存快照补回已消失的审阅。 */
   function decorate(dashboard, focusReviewId) {
     const reviewEntries = [];
+    const graded = new Map();
     const warnings = [...dashboard.warnings];
     const sessions = new Map();
     for (const { project, projectId, entry, session } of rows.values()) {
@@ -87,7 +93,7 @@ export function createReviewIndex() {
       const decision = value.finalizedAt ? 'APPROVED' : chooseReference ? 'PENDING' : value.decision || 'PENDING';
       const local = { ...entry, decision, ...(value.historyId && { historyId: value.historyId }),
         ...(chooseReference && { kind: 'local-reference' }), openable: decision === 'PENDING' && Boolean(session.scope.token) };
-      if (!item) reviewEntries.push(local);
+      if (!item) reviewEntries.push({ ...local, ...(value.quality && { quality: qualitySummary(value.quality) }) });
       else {
         if (!sessions.has(item.path)) sessions.set(item.path, []);
         sessions.get(item.path).push(local);
@@ -104,6 +110,8 @@ export function createReviewIndex() {
       try {
         const work = readJson(dashboard.project.path, item.path, '工作项');
         const records = listWorkshopCardReviews(dashboard.project.path, item.path, work, item.stageId, item.visualStage, item.staleStageIds);
+        if (!graded.has(item.stageId)) graded.set(item.stageId, []);
+        graded.get(item.stageId).push(...records);
         // 参考来源选择没有决定槽，正式画法或新草图出现后不再沿用旧选择器。
         for (const entry of local) {
           const snapshot = rows.get(entry.id).session.snapshot;
@@ -119,7 +127,8 @@ export function createReviewIndex() {
             if (candidate.kind === 'display-plan') return value.reviewVersion === work.visual?.displayPlanDraftRevision;
             return record.reviewVersion == null || record.reviewVersion === value.reviewVersion;
           });
-          if (entry) reviewEntries.push({ ...entry, ...(record.reviewVersion && { reviewVersion: record.reviewVersion }) });
+          if (entry) reviewEntries.push({ ...entry, ...(record.quality && { quality: record.quality }),
+            ...(record.reviewVersion && { reviewVersion: record.reviewVersion }) });
           else if (item.pendingDesignReview && record.kind === 'formal-design' && record.batchId === 'visual-target'
               && record.decision === 'PENDING' && record.reviewVersion) {
             // 入口绑定当前代次，换稿后旧总览不能打开同一槽里的新版。
@@ -128,14 +137,19 @@ export function createReviewIndex() {
           } else if (!module && record.decision !== 'APPROVED') {
             const { id, title, kind, decision, openable, historyId, batchId, reviewVersion } = record;
             reviewEntries.push({ id, historyId, stageId: item.stageId, workItemPath: item.path, title, kind, decision, openable,
-              ...(batchId && { batchId }), ...(reviewVersion && { reviewVersion }) });
+              ...(record.quality && { quality: record.quality }), ...(batchId && { batchId }), ...(reviewVersion && { reviewVersion }) });
           }
         }
       } catch (error) {
         warnings.push('无法恢复「' + item.title + '」的审阅入口：' + error.message);
       }
     }
-    return { ...dashboard, warnings, reviewEntries, ...(reviewEntries.some((row) => row.id === focusReviewId) && { focusReviewId }) };
+    // 总览沿用已经核验的审阅，不为计算分数额外扫描未打开的模块。
+    const stages = dashboard.stages.map((stage) => {
+      const quality = summarizeReviewQuality(graded.get(stage.id) ?? []);
+      return quality ? { ...stage, quality } : stage;
+    });
+    return { ...dashboard, stages, warnings, reviewEntries, ...(reviewEntries.some((row) => row.id === focusReviewId) && { focusReviewId }) };
   }
   /** 已替换的入口及跨项目访问一律拒绝，旧的模块记录由原有重开逻辑核对。 */
   function lookup(owner, dashboard, workItemPath, reviewId) {

@@ -1,5 +1,13 @@
 [
   {
+    "id": "standalone-score-to-target",
+    "kind": "direct",
+    "stacks": ["nodejs"],
+    "evidence": "用户提供了三份独立的接口说明和一份对标样例，无需访问服务或修改工程。",
+    "prompt": "用 $app-score-to-target 给这三份说明分别打分，告诉我离 8 分各差什么，先不要改。",
+    "expected": {"stack": null, "mode": "direct", "primary": "app-score-to-target", "required": [], "excluded": ["app-creator-workflow", "app-workflow-control", "app-quality-review"]}
+  },
+  {
     "id": "phaser-module-experience",
     "kind": "near-miss",
     "stacks": ["phaser"],

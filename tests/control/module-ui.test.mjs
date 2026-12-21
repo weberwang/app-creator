@@ -7,10 +7,13 @@ import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/
 import { workshopUIPlan } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-preview-summary.mjs';
 import { groupChangeScope } from '../../skills/app-workflow-control/scripts/runtime/change-groups.mjs';
 import { assertUIObservations, assertUIPlan, assertUIProduction, uiGuidance } from '../../skills/app-workflow-control/scripts/runtime/module-ui.mjs';
+import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
+import { continuationInstruction } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs';
 import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { advanceVisual, assessChange, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { moduleDecision } from './module-phase-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { setup } from './stage5-review-fixture.mjs';
 
 /** 方案片段与生产分组模板使用同一组元素和输入目标。 */
@@ -29,6 +32,29 @@ function cart(id = 'confirm', source = 'orders') {
       templates: [{ collection: '/lines', templateId: 'order-line', itemKey: 'lineId' }],
     } };
 }
+
+/** 从控制器和工坊续作两个入口验证，避免规则只在独立参考资料中可见。 */
+test('显示层在方案、交接和实现阶段区分编辑器制作与按需实例化', () => {
+  const base = { workItemType: 'DISPLAY_LAYER', stageId: 'scene-production', globalState: 'IMPLEMENTING', workflowMode: 'standard' };
+  /** 模拟接手不同进度的工作项，只读取执行者实际收到的提示。 */
+  function guide(stack, stage, changes = {}) {
+    return response({ status: 'PASS', work: { ...base, stack, visual: { stage }, ...changes } }).next.join(' ');
+  }
+  for (const stack of ['unity', 'cocos', 'roblox']) {
+    assert.match(guide(stack, 'V1', { globalState: 'PROPOSAL' }), /固定节点.*动态部分的依据/);
+    assert.match(guide(stack, 'V2'), /模板内部层级与宿主挂载点/);
+    assert.match(guide(stack, 'V3'), /禁止运行时逐个拼装固定控件.*保存并重开回读.*editorSources/);
+    assert.doesNotMatch(guide(stack, 'V4'), /editorSources/);
+    assert.doesNotMatch(guide(stack, 'V3', { visual: undefined, moduleStage: 'V3', workItemType: 'MODULE' }), /editor-display-authoring/);
+  }
+  assert.doesNotMatch(guide('phaser', 'V3'), /editorSources/);
+  assert.doesNotMatch(guide('flutter', 'V3', { visual: { stage: 'V3', designIntent: 'proposal' } }), /editor-display-authoring/);
+  const record = { stage: 'V2', kind: 'formal-design', reviewId: 'visual-target' };
+  const entry = { node: 'scene-production/V2/formal-design', source: {}, intent: 'advance' };
+  const work = { ...base, stack: 'unity', visual: { stage: 'V2' } };
+  assert.match(continuationInstruction(entry, work, record), /按需实例化模板/);
+  assert.doesNotMatch(continuationInstruction({ ...entry, intent: 'revise' }, work, record), /按需实例化模板/);
+});
 
 test('平台惯例按设备选择，可记录真实例外，静态展示和非视觉服务无额外要求', () => {
   const plan = pagePlan();
@@ -63,6 +89,8 @@ test('平台惯例按设备选择，可记录真实例外，静态展示和非�
 test('工坊送审前发现输入方案错误，避免批准后再为同一方案返工', async t => {
   const { repo, work, workPath, manifest, call, save } = await setup(t);
   const plan = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, ...pagePlan() };
+  plan.entries.push({ kind: 'function', id: 'select' });
+  plan.productionAnalysis = productionAnalysisFixture('select');
   const item = manifest.items[0];
   /** 送审时将原有设计图与本轮编辑的方案重新绑定。 */
   async function preview() {

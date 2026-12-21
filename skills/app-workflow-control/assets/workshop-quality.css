@@ -1,0 +1,79 @@
+/* 同一评分区可嵌入独立审阅卡、项目总览和历史记录。 */
+.workshop-quality {
+  --quality-line: color-mix(in srgb, CanvasText 16%, Canvas);
+  --quality-muted: color-mix(in srgb, CanvasText 72%, Canvas);
+  margin-block: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--quality-line);
+  border-radius: 9px;
+  color: CanvasText;
+  background: Canvas;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}
+.workshop-quality [hidden] { display: none !important; }
+.workshop-quality .quality-summary { padding-block-start: 8px; }
+.workshop-quality .quality-summary:last-child { padding-block-end: 8px; }
+.workshop-quality summary { cursor: pointer; padding-block: 8px; font-weight: 600; }
+.workshop-quality :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+.workshop-quality .quality-score,
+.workshop-quality .quality-note { margin-inline-start: 8px; color: var(--quality-muted); }
+.workshop-quality .quality-score[data-grade="卓越"] { color: light-dark(#08634c, #77e8c6); }
+.workshop-quality .quality-score[data-grade="优秀"] { color: light-dark(#326927, #ade397); }
+.workshop-quality .quality-score[data-grade="良好"] { color: light-dark(#2358a2, #93c4ff); }
+.workshop-quality .quality-score[data-grade="尚可"] { color: light-dark(#765900, #ecd27a); }
+.workshop-quality .quality-score[data-grade="待改进"] { color: light-dark(#934707, #ffb978); }
+.workshop-quality .quality-score[data-grade="较差"] { color: light-dark(#ae3139, #ffa2a8); }
+.workshop-quality .quality-loss {
+  display: block;
+  color: var(--quality-muted);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workshop-quality .quality-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  border-block-start: 1px solid var(--quality-line);
+}
+.workshop-quality .quality-item > :is(details, div) { flex: 1; min-width: 0; }
+.workshop-quality .quality-item > div { padding-block: 8px; }
+.workshop-quality .quality-item input[type="checkbox"] { width: 18px; height: 18px; margin: 10px 0; }
+.workshop-quality .quality-criterion { padding-block: 6px; white-space: pre-wrap; }
+.workshop-quality .quality-criterion > div.quality-note { margin: 0; }
+.workshop-quality .quality-tip { border-inline-start: 2px solid Highlight; padding-inline-start: 8px; margin-block: 6px; }
+.workshop-quality .quality-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block: 6px;
+}
+.workshop-quality .quality-controls :is(input, select, button) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--quality-line);
+  border-radius: 7px;
+  color: CanvasText;
+  background: Canvas;
+  font: inherit;
+}
+.workshop-quality input[type="number"] { width: 6rem; }
+.workshop-quality input[type="text"] { flex: 1 1 12rem; }
+.workshop-quality button { cursor: pointer; }
+.workshop-quality button:hover:not(:disabled) { border-color: Highlight; }
+.workshop-quality button:disabled { cursor: wait; opacity: .55; }
+.workshop-quality .quality-status:empty { display: none; }
+@media (pointer: coarse), (max-width: 520px) {
+  .workshop-quality .quality-controls :is(input, select, button) { min-height: 44px; font-size: 1rem; }
+  .workshop-quality summary { padding-block: 11px; }
+}

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 
 /** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
 export async function setup(t, { type = 'PAGE', stack, designRoute } = {}) {
@@ -20,7 +21,7 @@ export async function setup(t, { type = 'PAGE', stack, designRoute } = {}) {
   });
   // init 建立工作项后尚在接收状态，卡片测试从送审所处的方案状态开始。
   const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
-  const plan = await frozenReview(repo, await putJson(repo, 'approval/feature.json', { purpose: '模块功能方案' }));
+  const plan = await frozenReview(repo, await putJson(repo, 'approval/feature.json', moduleCardPlanFixture('submit', '模块功能方案')));
   if (work.visual || work.moduleStage) (work.visual ?? work).modulePlanRef = plan;
   await putJson(repo, workPath, work);
   const manifestPath = 'approval/input.json';

@@ -10,6 +10,7 @@ import { slotPath } from '../../skills/app-workflow-control/scripts/runtime/stag
 import { advanceVisual, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 /** 隔离项目和令牌，所有决定都由真实卡片生成。 */
@@ -113,6 +114,7 @@ test('非视觉 V1 退回阻止生产，V4 退回或追加待审版本阻止通�
   const work = loadWork(repo, workItem);
   work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'cards/plan-source.json', {
     schemaVersion: '1.0', workItemId: work.workItemId,
+    productionAnalysis: productionAnalysisFixture('feature'),
     entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command: 'node --version' }],
   }));
   await putJson(repo, workItem, work);

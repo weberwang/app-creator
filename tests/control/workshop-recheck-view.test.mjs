@@ -51,6 +51,7 @@ async function mount({ reviews = [], recheckNotice, previous = [], entry, respon
       open(data, id) { opened.push(data); draftIds.push(id); },
     }) };
   const context = createContext({ window, document: { getElementById: get, createElement: element } });
+  runInContext(await readFile(new URL('workshop-progress-actions.js', assets), 'utf8'), context);
   for (const file of ['workshop-stage-overview.html', 'app-workshop.html']) {
     const source = await readFile(new URL(file, assets), 'utf8');
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
@@ -81,7 +82,7 @@ test('重新审阅保留历史入口，不自动打开旧会话，点击才以�
   assert.deepEqual(history.map(([id, owner, origin]) => [id, owner, origin.label]), [['original', '@project', '返回阶段详情']]);
   assert.equal(history[0][2].button, summary.button('回看记录'));
   assert.equal(calls.length, 1);
-  summary.button('重新审阅').click();
+  summary.button('立即处理').click();
   await settle();
   assert.deepEqual(calls.slice(1), [{ name: 'open_workshop_inline_review', projectPath: 'D:/项目', editorId: 'editor',
     workItemPath: '@project', reviewId: record.id, recheckKey: recheck.key }]);
@@ -114,10 +115,10 @@ test('返回阶段先告知影响，可取消，确认后才透传校验值，�
 test('工具拒绝过期重审请求时显示错误并恢复按钮', async () => {
   const { summary, status, opened } = await mount({ reviews: [{ ...record, recheck }],
     respond: () => { throw new Error('阶段已变化，请刷新工坊。'); } });
-  summary.button('重新审阅').click();
+  summary.button('立即处理').click();
   await settle();
   assert.equal(status.textContent, '阶段已变化，请刷新工坊。');
-  assert.equal(summary.button('重新审阅').disabled, false);
+  assert.equal(summary.button('立即处理').disabled, false);
   assert.deepEqual(opened, []);
 });
 
@@ -156,4 +157,52 @@ test('阶段没有记录时仍显示上游提示和可用跳转入口', async ()
   assert.match(card.textContent, /需求范围/);
   assert.equal(calls[1].stageId, upstream);
   assert.equal(summary.hidden, true);
+});
+
+/** 前置目标由服务端指定，不能借同名或过期入口换到其他工作项。 */
+test('同阶段直接打开可处理的前置槽，不打开依赖它的审阅', async () => {
+  const first = { ...record, id: 'first', title: '盈利模式', decision: 'PENDING', openable: true };
+  const blocked = { ...record, recheck: { message: '请先确认盈利模式。', upstreamReviewId: first.id } };
+  const { summary, calls } = await mount({ reviews: [blocked, first], respond: () => ({ html: '前置卡' }) });
+  assert.match(summary.textContent, /研发流程 → 范围 → 盈利模式 → 立即处理/);
+  summary.button('立即处理').click();
+  await settle();
+  assert.deepEqual(calls.slice(1).map((call) => [call.workItemPath, call.reviewId]), [['@project', 'first']]);
+});
+
+/** 上游仅有阶段标识时，点击后重新读取，只有唯一且无需回退的目标允许直达。 */
+test('上游唯一待办可直达，多项分别办理，回退仍需用户确认', async () => {
+  const recheckNotice = { message: '先确认立项。', upstreamStageId: upstream };
+  const first = { ...record, id: 'original', title: '原始构想', recheck };
+  const second = { ...first, id: 'alternative', title: '补充构想', recheck: { ...recheck, key: 'c'.repeat(64) } };
+  for (const previous of [[first], [first, second], [{ ...first, recheck: { ...recheck, returnRequired: true } }]]) {
+    const { summary, calls } = await mount({ recheckNotice, previous, respond: () => ({ html: '目标卡' }) });
+    assert.match(summary.textContent, /研发流程 → 立项/);
+    summary.button('前往上游阶段').click();
+    await settle();
+    if (previous.length === 2) {
+      assert.equal(calls.length, 2);
+      assert.match(summary.textContent, /原始构想.*立即处理.*补充构想.*立即处理/);
+      summary.children[0].children[1].button('立即处理').click();
+      await settle();
+      assert.equal(calls[2].reviewId, second.id);
+      assert.equal(calls[2].recheckKey, second.recheck.key);
+    } else if (previous[0].recheck.returnRequired) {
+      summary.button('重新审阅').click();
+      assert.ok(summary.button('确认返回并审阅'));
+      assert.equal(calls.length, 2);
+    } else {
+      assert.equal(calls[2].reviewId, first.id);
+      assert.equal(calls[2].recheckKey, recheck.key);
+      assert.ok(summary.button('立即处理'));
+    }
+  }
+});
+
+test('前置槽已经失效时，不能因其他候选唯一就打开无关卡片', async () => {
+  const { summary, calls } = await mount({ recheckNotice: { message: '先确认立项。', upstreamStageId: upstream,
+    upstreamReviewId: 'lost' }, previous: [{ ...record, id: 'unrelated', recheck }] });
+  summary.button('前往上游阶段').click();
+  await settle();
+  assert.deepEqual(calls.map(({ name }) => name), ['read_app_workshop_stage', 'read_app_workshop_stage']);
 });

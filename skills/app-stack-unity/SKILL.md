@@ -9,6 +9,8 @@ description: 在已选用 Unity 的游戏或交互项目中制定与实现 Unity
 
 从零游戏在阶段 3 使用[固定工程与显示树模板](templates/game-architecture.json)，并按[统一模板流程](../app-creator-workflow/references/game-architecture.md)实施和验收。
 
+规划、导入或移动资源时遵循[特殊目录与资源归属](../unity-development-workflow/references/project-structure.md#unity-特殊目录与资源归属)。默认用序列化引用。只有明确由 `Resources` API 按键加载的资产才进入 `Assets/**/Resources/`，按[加载交接合同](../unity-development-workflow/references/resource-loading-and-frame-handoff.md#加载方式与实际路径)核对全项目键冲突。已有 Addressables 资源沿用原分组。
+
 已选 CrazyGames、微信／抖音小游戏、Google Play 或 App Store 时，按[渠道接入](../app-release/references/channel-platform-integration.md)核实当前 Unity 版本对应的 Web、小游戏适配或原生构建路线，再接入所选平台能力；Editor 或普通 WebGL 可运行不证明渠道通过。
 
 大场景和多状态流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)安排，维持同一正式 Scene、Prefab 和资源身份；共享编辑器源保持单写者并在每批保存、回读。

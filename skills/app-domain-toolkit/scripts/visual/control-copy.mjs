@@ -141,10 +141,26 @@ function checkInformation(spec, icons, values, allowed, label, issues) {
   }
 }
 
+/** 图标相对文字的位置。生图只消费排版指令，不能把字段值作为画面文案。 */
+export const controlArrangements = Object.freeze({
+  'icon-top': '图标在上，文字在下，水平中心对齐',
+  'icon-bottom': '文字在上，图标在下，水平中心对齐',
+  'icon-left': '图标在左，文字在右，垂直中心对齐',
+  'icon-right': '文字在左，图标在右，垂直中心对齐',
+});
+
 /** 只在同屏同一信息组中合并同义说明，互斥状态、不同对象和仅数值相同的控件互不影响。 */
 export function checkControlGroup(specs, issues) {
   const seen = new Map();
+  const directions = new Map();
   for (const spec of specs) {
+    // 无方向的纯文字按钮可与图文按钮等大。未声明的图文方向到拆解时按实测边界复核。
+    const direction = spec?.presentation?.arrangement;
+    if (spec?.compactGroup && direction !== undefined) {
+      const key = JSON.stringify([spec.stateId, spec.compactGroup]);
+      if (directions.has(key) && directions.get(key) !== direction) issues.push('同组控件 ' + spec.compactGroup + ' 图文排列方向不一致');
+      directions.set(key, direction);
+    }
     const { group, action, object, value, requiredText } = spec?.semantic ?? {};
     if (!meaningful(group)) continue;
     const { label, visibleText } = controlCopy(spec, []);
@@ -221,6 +237,11 @@ export function controlCopy(spec, issues) {
   } else visibleText = supplied.map(text => formatCopy(text, source));
   const ad = condition === 'ad';
   const allowed = validCopyException(exception, ad) && meaningful(exception?.text) && visibleText.includes(exception.text);
+  const arrangement = presentation?.arrangement;
+  if (arrangement !== undefined && (typeof arrangement !== 'string' || !Object.hasOwn(controlArrangements, arrangement)
+      || !icons.length || !visibleText.length)) {
+    issues.push(label + ' 的 presentation.arrangement 仅用于图文组合，须选 icon-top、icon-bottom、icon-left 或 icon-right');
+  }
   checkInformation(spec ?? {}, icons, visibleText, allowed, label, issues);
   const name = formatCopy(accessibleName, source);
   if (visibleText.some(hasDraftMarker)) issues.push(label + ' 的 visibleText 须使用正式方案文案');

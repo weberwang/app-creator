@@ -3,6 +3,7 @@ import { readFile, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { advanceVisual, completeUnit, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
@@ -37,6 +38,7 @@ async function planningFixture(t, type) {
   if (type === 'MODULE') {
     work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'docs/feature.json', {
       schemaVersion: '1.0', workItemId: work.workItemId,
+      productionAnalysis: productionAnalysisFixture('feature'),
       entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command: 'node --version' }],
     }));
     await putJson(repo, workItem, work);

@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { continuationInstruction } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { applyWorkshopReviewReset, listWorkshopReviewResults, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { continuationCards } from './workshop-continuation-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 
 /** 审阅令牌全部写入当前测试项目，避免与已运行插件共享状态。 */
 async function fixture(t, type, stack) {
@@ -52,7 +54,7 @@ async function reviewBatches(t) {
   async function moduleCard(reviewId) {
     const { item } = await createModuleDiagramFixture(repo, 'proposal/' + reviewId);
     const work = await readWork(repo, workPath);
-    work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'proposal/plan.json', { purpose: '模块方案' }));
+    work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'proposal/plan.json', moduleCardPlanFixture('submit', '模块方案')));
     item.artifacts.push(work.visual.modulePlanRef);
     await putJson(repo, workPath, work);
     const manifestPath = await putJson(repo, 'proposal/' + reviewId + '.json', {
@@ -89,6 +91,22 @@ test('旧批准被重置、换版或附件失效后不能领取，其他活动�
   const claim = await callWorkshopContinuation('claim_workshop_continuation', independent);
   assert.equal(claim.claimed, true);
   assert.match(claim.instruction, /V1 使用 Codex 持续模式.*人工确认后才能进入 V2.*核对 source/);
+  assert.match(claim.instruction, /工坊字体规范/);
+});
+
+/** 专项重开和 V4 退修不能借字体检查自动推进或跨阶段执行。 */
+test('工坊退修沿用字体规范，确认归档和其他阶段重置不触发', () => {
+  const work = { stageId: 'scene-production', stack: 'unity', workItemType: 'SCENE', visual: { stage: 'V4' } };
+  const review = { node: 'scene-production/V4/runtime-acceptance', source: {}, intent: 'revise' };
+  assert.match(continuationInstruction(review, work, {}), /工坊字体规范/);
+  assert.doesNotMatch(continuationInstruction({ ...review, intent: 'advance' }, work, {}), /工坊字体规范/);
+  for (const action of ['module-repair', 'stage-reset', 'review-reset']) {
+    const entry = { intent: 'task', payload: { action } };
+    const instruction = continuationInstruction(entry, work);
+    assert.match(instruction, /重新送审.*工坊字体规范/);
+    assert.doesNotMatch(instruction, /持续模式/);
+    assert.doesNotMatch(continuationInstruction(entry, { ...work, stageId: 'foundation-engineering' }), /工坊字体规范/);
+  }
 });
 
 test('领取后重置原批准，原凭据不能续领，也不能用其他卡签发回执', async (t) => {

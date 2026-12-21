@@ -10,7 +10,9 @@
 
 第 4 阶段冻结全局基线，V1 确认业务方案，按风险使用[功能原型](../../app-creator-workflow/references/readable-functional-prototype.md#core-experience-first)，V2.1 由用户整卡确认完整模块稿，再提取布局、复用现有组件并接入资源，V3 实现并验证，V4 由用户确认实际体验。
 
-按[非游戏出稿重点](../../app-asset-workflow/references/interface-intent.md#design-planning-focus)从实际用户任务选择代表页、规划模块状态和完成路径。沿用[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)与[能力和动作语义](../../app-asset-workflow/references/interface-intent.md#capability-semantics)，核实现有、拟新增及待验证能力，把信息层级、关键取舍和输入约束转为实际生图输入，并注明有待验证的估计。
+按[非游戏出稿重点](../../app-asset-workflow/references/interface-intent.md#design-planning-focus)从实际用户任务选择代表页、规划模块状态和完成路径。沿用[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)与[能力和动作语义](../../app-asset-workflow/references/interface-intent.md#capability-semantics)，核实现有、拟新增及待验证能力，并注明有待验证的估计。
+
+新设计按[任务与信息密度](../../app-asset-workflow/references/interface-intent.md#app-task-design)确定同屏内容、常用入口与状态反馈。图片路线把可见取舍转为实际生图输入。直接设计在真实节点中复用文字样式、自动布局与组件变体，用长内容、窄屏和适用的错误状态核对换行、重排及操作位置。已确认稿的忠实重建只核对原目标和适配规则，不借机更换容器或重排层级。
 
 设计探索与忠实还原是不同任务。生成新效果图时探索视觉。第 4 阶段选稿后，提取全局样式和品牌约束。用户明确要求还原现有界面时以其指定来源为准，不能把探索默认执行成旧页面换色。信息足够时自主拟定首卡推荐方案。不增加无关功能、虚构数据、装饰面板或营销文案，不将某个项目的视觉答案套用到所有 App。
 

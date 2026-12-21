@@ -41,8 +41,22 @@ export const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flu
 export const GAME_STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'roblox']);
 /** 可使用应用视觉方向卡的技术栈，设备项目只在有界面时启用。 */
 export const APP_STYLE_STACKS = Object.freeze(['flutter', 'expo', 'esp32', 'taro']);
+/** 定调与模块设计都从当前任务决定密度，不把代表页布局推广到所有页面。 */
+export const APP_TASK_RULE = '按 skills/app-asset-workflow/references/interface-intent.md#app-task-design 结合平台和任务频率，确定同屏信息、常用入口与结果反馈。';
+/** 仅用于新制应用整屏图，避免将流程说明画入当态或改变已确认的拆件。 */
+export const APP_FRAME_RULE = '把当前任务的同屏信息、分组和状态线索写进实际提示词。阅读保证行宽和节奏，比较对齐数值与单位，录入保留标签与就近反馈，设备区分读数与设置值。只采用本页适用的取舍。'
+  + '按内容关系使用列表、分隔或独立卡片，避免层层套卡和装饰挤占常用入口。复用品牌字阶、图标和功能色，状态不只靠颜色区分。';
+/** 应用返修按反馈中的操作步骤定位，避免套用游戏构图检查。 */
+export const APP_ART_REPAIR_RULE = '仅在反馈范围内定位受阻步骤，核对入口、同屏信息、操作反馈与恢复路径。保留必要条件和已确认的其他布局，不默认加卡片或删信息。';
 /** 画法推荐、出稿和模块实现共用同一限制，工具类应用不继承游戏界面风格。 */
 export const GAME_STYLE_RULE = '游戏 App 禁用 SaaS 风格。按题材、玩法和玩家视线设计大厅、HUD、弹窗与结算，避免套用管理后台、指标卡片矩阵和通用仪表盘。';
+/** 游戏草图和模块整屏稿共用观看条件，单件还原不重新决定整屏构图。 */
+export const GAME_FOCUS_RULE = '把本帧的玩法焦点、关键轮廓和低干扰区域写进实际提示词。按目标显示尺寸组织明暗和疏密，背景装饰避开操作路径、危险信号和读数。';
+/** 正式画面沿用项目特征，避免把拆件说明或其他状态直接画进效果图。 */
+export const GAME_FRAME_RULE = GAME_FOCUS_RULE
+  + '沿用项目的形状、功能色和光源，按材质控制反光，克制常驻高光。可操作对象与装饰要易于区分。为可变文字、独立运动和遮挡后的背景留出空间，不画分层说明。';
+/** 只用于游戏设计返修，保持用户限定范围，不改变已冻结素材的还原目标。 */
+export const GAME_ART_REPAIR_RULE = '美术返修限于反馈范围。先查构图、比例、轮廓和遮挡，再查明度、配色和材质，不默认增加装饰、高光或特效。';
 /** 限制正式美术的来源，不改变运行时装配、原生文字和交互行为。 */
 export const ART_SOURCE_RULE = '程序仅可绘制均匀纯色基础填充。渐变、纹理、图标、装饰轮廓、描边和光影等须复用或制作正式美术资源，固定组合可一起制作，不得用色块拼画。';
 /** 审阅续作和从工作项恢复时都要先看全部状态，不能只按主稿当前可见内容切图。 */

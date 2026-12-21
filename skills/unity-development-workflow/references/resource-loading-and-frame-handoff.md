@@ -9,10 +9,14 @@
 | loading.mode | 声明与实际核对 |
 | --- | --- |
 | SERIALIZED | 使用序列化引用，不声明 key，资源不能因方便被放入 Resources。具体消费者引用仍按装配合同回读。 |
-| RESOURCES | 仅显式动态加载需求采用；声明无扩展名的相对 key，实际路径必须位于唯一 Resources 目录下，项目内同 key 主资源只能有一个。 |
+| RESOURCES | 仅用于按路径动态加载。每个文件路径恰好经过一层 `Resources/`。项目可有多个这样的目录，所有目录共用键空间，同一键只允许一个主资源。 |
 | ADDRESSABLES | 声明显式 key，读取项目现有 Addressables entry 的地址和分组；没有包、配置或 entry 时不得认定通过，不自动安装或配置。 |
 
-移动、重命名、改加载方式后由资源所有者经 AssetDatabase 操作，保留真实 GUID，并同步总表、动态 key 和全部消费合同；不只更新文档中的路径。检查器只读，不自动搬目录。嵌套 Resources 与跨目录重名须先修复。
+例如启动代码按键读取 `Assets/Game/Resources/Bootstrap/Defaults.json`，总表写 `"loading": {"mode":"RESOURCES","key":"Bootstrap/Defaults"}`，调用 `Resources.Load<TextAsset>("Bootstrap/Defaults")`。按 [Unity 加载 API](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Resources.Load.html)使用正斜杠，省略根目录和扩展名。运行时查询不区分大小写，登记与回读仍须保留文件的实际大小写。另一目录下的 `Assets/DLC/Resources/bootstrap/defaults.bytes` 也会造成键冲突。禁止嵌套 `Resources` 或依靠类型差异规避项目的唯一键检查。
+
+固定场景中的 Prefab 放在 `Assets/Prefabs/`，仅由其引用的材质、贴图等留在 `Assets/Art/Runtime/` 等普通目录。按 [Unity Resources 构建规则](https://docs.unity3d.com/6000.0/Documentation/Manual/LoadingResourcesatRuntime.html)，运行时 Resources 中未引用的资产也会进入 Player。仅在确有按键加载需求时创建该目录，不放候选稿、测试文件、生成报告或整套关卡资源。需要独立下载或内容更新时评估现有分包方案，避免同一资产在 Resources 和分包内重复交付。
+
+移动、重命名、改加载方式时由资源所有者经 AssetDatabase 操作，保留真实 GUID，同步总表、动态键和所有消费者。检查器只读，不自动搬目录。导入后核对 `resourcesKey`、`resourcesMatches` 中唯一匹配的路径和 GUID。运行时验证类型、缺键返回空值的处理、场景退出后的引用清理及重入，按实际构建报告核对包体。
 
 总表仍可按 YAML 维护；文件 CLI 只读取 JSON。使用现有项目工具导出总表当前内容的 JSON 执行快照，或以 JSON 语法维护该 YAML 文件；快照不得作为另一份长期总表，不手抄部分字段替代当前来源。
 

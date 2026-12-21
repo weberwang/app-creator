@@ -40,13 +40,15 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## V1 确认方案
 
+标准模块送审前先填写[V0 生产分析](content-production.md#v0-生产分析卡)。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。V0 单独展示和检查，不改变 V1–V4 的推进顺序。
+
 草案完成后、首次送审前，结合六轮反查做一次[内部自检](../../app-domain-toolkit/references/module-design/design-completeness.md#送审前自检)。将必要修正和验收结果写回原方案，再去重送审。可选优化与本批承诺分开，不增加用户确认步骤。
 
 每个模块在确定显示需求和接口前，依据本版已确认的盈利模式[设计触发点和盈利功能点](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)。在原 `module-plan` 卡说明取舍。适用时把触发事件、资格与抑制条件、操作、收益及回退写入功能与状态条目，沿 `requirementId` 关联验收，核对同一场景下触发与不触发的结果。只有间接影响时标明依赖和回归范围，无合适机会时保留正常路径。
 
 所有可见模块执行[最小充分信息表达](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)，按状态用 `controls` 连接同名要素、`semantic`、`presentation` 和独立 `accessibleName`。启用点位时按[点位和控件模板](monetization-placements.md)在同一方案填 `placements`，沿用产品决定中的渠道和接入状态。无界面服务只交接调用、资格、结果、恢复及用例。无商业化不新增商业入口。
 
-先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。
+先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries,productionAnalysis}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。
 
 执行者先按[阶段 5 模块方案拆解](../../app-creator-workflow/references/workflow.md#module-composition)明确当前对象及变体的组成。将确定的复用方式、可替换部分和例外写入相关条目的 `description`，将可观察的组合结果写入 `acceptance`，跨模块前置归入 `dependencies`。制作时共用模型或部件只影响资源交接；涉及运行时机制同时生效及裁决时，才写入下述 `rules.combinations`。送审前完成[语义去重与增量确认](../../app-creator-workflow/references/workflow.md#v1-review-deduplication)，同步合并后的引用，完整方案继续通过现有覆盖和冻结检查。
 
@@ -233,9 +235,19 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 ## 实现、验收与返工
 
+涉及可见文字时，按[工坊字体规范](../../app-asset-workflow/references/font-production.md#阶段交接)从 V2 冻结节点逐项核对正式组件、字体资源和样式。新增文案、切换语言和共享组件返修均须覆盖受影响状态。文字能显示但字体与确认稿不符时，仍须修复并复验。
+
 每个控件在下述同一份组观察中回读全部 `visibleText`、图标、`stateFeedback`、读屏和布局。按[控件与跨页联测](monetization-placements.md)和[实际运行观察](placement-observations.md)补 `controls`、`placementRuns`。V4 用户确认信息简洁、无歧义并检查适用的观看或支付条件、读屏、主操作和误触，机器检查不代替人工验收。
 
 **V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path,sha256}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
+
+<a id="editor-sources"></a>
+
+**编辑器来源。** 按[编辑器优先](../../app-domain-toolkit/references/editor-display-authoring.md#编辑器优先)装配。Unity、Cocos Creator、Roblox 在每个 `ui`、`hud` 组的每条状态观察中填写非空 `editorSources` 数组。每项对应一个实际消费的正式源，沿用本行独立输出保留原生回读依据。
+
+- `sourceRef` 使用正式文件的项目相对路径和本次保存后的 SHA-256。Unity 使用场景、Prefab 或 UXML，Creator 使用 Scene 或 Prefab，Roblox 使用正式 Place 快照。业务脚本不能替代正式源。
+- `savedNodes` 列出退出运行后重开源文件读到的节点路径。`runtimeOrigins` 逐项填写实际消费的节点或实例在该源中的稳定 `path`。控件还要填写 `controlId`，覆盖本组本状态的全部 `controls[].id`。列表为空时回读固定容器，有条目时另核对条目模板。只记录空宿主不能证明弹窗内部已保存。
+- 例如暂停弹窗来自 `Pause.prefab`，编辑器回读 `["Pause/Title","Pause/Resume","Pause/Settings"]`。当前状态仅显示标题和继续按钮，运行来源填 `[{"path":"Pause/Title","controlId":"title"},{"path":"Pause/Resume","controlId":"resume"}]`。从实例回溯到的节点缺失时，修正正式源和消费路径，重新保存并采集。机器核对文件身份和记录一致性，不能替代编辑器实测与人工视觉验收。
 
 **V4 审阅与定稿。** 正式二维对照主稿、真实素材组合和实际运行画面。展示正式体验入口、已实现范围、验证结果、检查要点和未验证项。绑定当前生产分组与运行证据，提交[审阅卡](stage5-review-cards.md#用户决定与现有门禁)。截图、录屏由用户检查。普通反馈先按[修改前评估](change-impact.md)核对分组、布局约束、宿主与消费者，确定联动和复验后再执行 `revise-module`。实施问题回 V3，布局、资源和配置等生产变化回 V2，保留已确认 V1 及无关组。局部返修保留组标识，需增删组时通过 RETURN 回到 V2。更新本轮证据并重新送审，旧决定不能放行新候选。实质需求变化通过 `RETURN` 回 V1，全局方向变化回阶段 4。外部写入、付费、真机、签名、上传和发布仍需单独授权。
 

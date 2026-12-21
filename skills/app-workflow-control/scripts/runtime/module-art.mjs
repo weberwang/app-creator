@@ -1,4 +1,4 @@
-import { ART_SOURCE_RULE, GAME_STACKS, GAME_STYLE_RULE } from './constants.mjs';
+import { APP_ART_REPAIR_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ART_SOURCE_RULE, GAME_ART_REPAIR_RULE, GAME_STACKS, GAME_STYLE_RULE } from './constants.mjs';
 import { DISPLAY_KINDS } from './change-groups.mjs';
 import { WorkflowError } from './io.mjs';
 import { requireText } from './validation.mjs';
@@ -78,14 +78,39 @@ export function assertArtObservations(work, plan, observations) {
   }
 }
 
+/** 退回和续办按同一产品类型定位设计偏差，不在确认后的拆件步骤调用。 */
+export function artRepairGuidance(stack) {
+  if (GAME_STACKS.includes(stack)) return GAME_ART_REPAIR_RULE;
+  return APP_STYLE_STACKS.includes(stack) ? APP_ART_REPAIR_RULE : '';
+}
+
 /** 只在正式显示模块下发美术任务，数据扩关、无界面服务无需创建视觉资料。 */
 export function moduleArtGuidance(work, phase) {
-  if (!work.visual || !['V1', 'V2', 'V3'].includes(phase)) return;
+  if (!work.visual) return;
   const game = GAME_STACKS.includes(work.stack);
+  const app = APP_STYLE_STACKS.includes(work.stack) && work.visual.designIntent !== 'proposal';
+  // V4 只给人工查看要点，不能在待验收时再次派发制作任务。
+  if (phase === 'V4' && app) {
+    return '请用户按目标显示尺寸完成一次常用任务，确认能否找到入口、读全关键信息、判断结果，适用时能否从中断处继续。';
+  }
+  if (phase === 'V4' && game && work.visual.designIntent !== 'proposal') {
+    return '请用户按目标显示尺寸判断第一眼看见什么、哪里可操作、状态能否区分。适用时结合连续操作片段检查遮挡、反馈叠加与收尾。';
+  }
+  if (!['V1', 'V2', 'V3'].includes(phase)) return;
   const step = {
     V1: '区分纯色底、原生文字与需交付的美术素材。替换时先核对布局、尺寸、位置和热区。',
     V2: '按 skills/app-workflow-control/references/version-visual-gate.md#module-art 在每个 ui、hud、world 组登记 art 和导入依据。' + (game ? '分组文件顶层填 gameStyle。' : ''),
     V3: '从实际消费者回读纯色色值及素材路径和摘要，在 observations[].art 覆盖已登记的目标，视觉结果交用户验收。',
   }[phase];
-  return (game ? GAME_STYLE_RULE : '') + ART_SOURCE_RULE + step;
+  if (!game && !app) return ART_SOURCE_RULE + step;
+  const art = game ? {
+    V1: '从核心动作确定各状态的视线落点、可操作线索及危险出现时的优先级。',
+    V2: '按 skills/app-asset-workflow/references/game-art-direction.md#game-art-readability 核对最小显示尺寸的关键轮廓、背景留白、跨页风格和可独立还原的变化部分。',
+    V3: '按实际镜头与视口核对裁切和遮挡。区分常态、普通反馈和关键事件，按需提供连发与中断恢复片段供用户检查。',
+  }[phase] : {
+    V1: APP_TASK_RULE + '按实际业务区分空内容、等待、权限受限、失败与恢复，保留必要条件和后果。',
+    V2: '跨页复用字阶、功能色、图标和控件变体。已确认稿只核对还原与适配，不重排层级。',
+    V3: '在获准环境按任务检查适用的长内容、窄屏、字号放大、键盘遮挡、焦点顺序、报错后输入保留和重试结果。',
+  }[phase];
+  return (game ? GAME_STYLE_RULE : '') + ART_SOURCE_RULE + step + art;
 }

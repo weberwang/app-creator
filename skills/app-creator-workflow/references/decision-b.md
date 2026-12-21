@@ -10,7 +10,7 @@
 
 **核对** 阶段 1 确认构想，再按项目类型进入 GDD 或 PRD。
 
-给出一个能看出价值的具体场景。例如说明用户何时提交、希望得到什么结果，比只罗列页面名称更便于判断首版范围。 参见[立项审阅](../../app-workflow-control/references/game-project-stages.md#stage-1-concept-review)。
+选一个具体场景，对照同类玩法或现有做法，说明目标玩家或用户在哪一步获得了什么新体验或实际好处。找出最可能推翻构想的假设，说明它若不成立，哪项核心价值就无法兑现。参见[立项审阅](../../app-workflow-control/references/game-project-stages.md#stage-1-concept-review)。
 
 <a id="decision-b02"></a>
 
@@ -20,7 +20,7 @@
 
 **核对** 走查记录为 CLOSED 仍需核对问题、答案和答复来源，不能把立项批准当作走查回答。
 
-已有决定仍有效时沿用。若目标人群改变，检查原操作假设、平台和首版内容是否仍适用。未决问题影响立项时，暂不推进后续阶段。 参见[立项审阅](../../app-workflow-control/references/game-project-stages.md#stage-1-concept-review)。
+沿用有效决定。若目标人群改变，复核关键假设、平台和首版范围。走查仍有未决问题时暂停推进。用户确认方向不等于假设成立，注明已有依据的来源，将待验证的假设带入阶段 2。参见[立项审阅](../../app-workflow-control/references/game-project-stages.md#stage-1-concept-review)。
 
 <a id="decision-b03"></a>
 
@@ -52,7 +52,7 @@
 
 **核对** 说明玩家何时愿意再玩、下一轮有哪些实际决策或变化，以及相应的时间负担。
 
-用同一份 GDD 的正式章节送审，保留各组批准。区分预计规模和明确的最低交付数量。若设计声称解锁会改变玩法，写清何时解锁、改变哪个选择，以及如何在下一轮观察结果。参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)。
+用同一份 GDD 的正式章节送审，保留各组批准。区分预计规模和明确的最低交付数量。将立项假设对应到具体需求，在「试玩证据与验收」写清试玩路径、预期结果和反例。例如，首局解锁绳索后，下一局可改走悬崖捷径。若只亮起图标、仍只能走原路，就未兑现改变路线的承诺。参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)。
 
 <a id="decision-b06"></a>
 
@@ -62,7 +62,7 @@
 
 **核对** 按玩法覆盖关键失败、退出和局间变化。原型只证明实际试玩的路径，正式工程另验。
 
-在说明中给出可复现的操作路径，必要逻辑与素材内联。若承诺下一局保留解锁结果，进入下一局验证。用本轮卡片确认的目标引用登记原型。 参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)。
+内联必要逻辑与素材，按说明中的可复现路径核对立项假设。承诺局间变化时进入下一局验证。记录实际观察，注明哪些判断还需在正式试玩中复核。用本轮卡片确认的目标引用登记原型。参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)。
 
 <a id="decision-b07"></a>
 
@@ -72,7 +72,7 @@
 
 **核对** 指出哪个用户在哪一步获得什么价值，以及如何观察验证。以当前 PRD 的最后一项决定推进技术方案。
 
-例如缩短资料提交时间，要说明减少了哪次重复填写、哪些输入仍须用户确认，以及如何复查提交结果。非游戏流程不要求游戏循环原型。 参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)。
+将立项假设对应到 PRD 的具体需求，说明成功表现、反例和取证路径。例如用户提交失败后可以直接重试，若仍要重填已确认的资料，就没有减少重复操作。尚无证据时，写清后续从哪个实际入口验证。非游戏流程不要求游戏循环原型。参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)。
 
 <a id="decision-b08"></a>
 

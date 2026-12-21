@@ -8,7 +8,7 @@
 
 **判定** 核对 Assets、ProjectSettings/ProjectVersion.txt、关联编辑器与实际启动场景。按目标平台回读场景、预制体和文本绑定。
 
-**核对** 游戏选一个设计方向。桌面窗口可调大小时，按选定方向核对视口，不假定固定宽高比。
+**核对** 游戏选一个设计方向。桌面窗口可调大小时，按选定方向核对视口，不假定固定宽高比。序列化引用放普通目录。仅按键加载时使用 `Resources/`，跨目录核对键唯一性。
 
 仅拿到导出的资源目录时，先定位引用它的工程。检查关键预制体是否从正式场景实例化、语言切换是否仍引用同一文案键。 参见[技术栈证据](task-routing.md#stack-evidence)和[客户端初始化](workflow.md#client-initialization)。
 
@@ -18,7 +18,7 @@
 
 **判定** 核对 Creator 工程配置、编辑器版本、资源库和启动场景，沿组件脚本追到节点及序列化资源引用。
 
-**核对** 游戏保持一个设计方向。Web 入口按宿主能力提供方向提示或限制并检查适配。
+**核对** 游戏保持一个设计方向。Web 入口按宿主能力提供方向提示或限制并检查适配。仅由 `resources.load` 或 `resources.loadDir` 寻址的资源进入 `assets/resources/`，普通 UUID 引用与 Asset Bundle 各用原目录。
 
 资源文件存在时仍需核对目标场景实际引用。切换场景后检查订阅与资源释放，避免把编辑器中的对象误作运行实例。 参见[技术栈证据](task-routing.md#stack-evidence)和[客户端初始化](workflow.md#client-initialization)。
 

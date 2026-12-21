@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import YAML from 'yaml';
 import { installSkills, STACKS } from '../packages/installer/install-project-skills.mjs';
 
 /** 检查仓库自有控制器代码及实际领域入口均随单栈安装，不伪称来自外部源。 */
@@ -19,6 +20,12 @@ for (const stack of STACKS) test(`${stack} 单栈安装保留功能集成及对�
     'app-experience-review/agents/openai.yaml',
     'app-diagnosing-bugs/SKILL.md',
     'app-diagnosing-bugs/agents/openai.yaml',
+    'app-score-to-target/SKILL.md',
+    'app-score-to-target/agents/openai.yaml',
+    'app-score-to-target/templates/scorecard.md',
+    'app-score-to-target/references/rubrics.json',
+    'app-score-to-target/references/workshop.md',
+    'app-score-to-target/LICENSE',
     'app-creator-workflow/references/module-entity-review.md',
     'app-workflow-control/SKILL.md',
     'app-workflow-control/assets/entity-review-panel.html',
@@ -62,6 +69,9 @@ for (const stack of STACKS) test(`${stack} 单栈安装保留功能集成及对�
       ? ['unity-domain-contracts/scripts/unity-contract-validation.mjs', 'unity-domain-contracts/scripts/runtime/visible-contract.mjs']
       : [`${stack}-domain-contracts/scripts/scene-reconstruction-contract.mjs`, `${stack}-domain-contracts/scripts/visual-confirmation-authority.mjs`, `${web[stack]}-game-asset-integration/scripts/validate_visual_manifest.mjs`];
   for (const relative of [...shared, ...native]) assert.ok(existsSync(join(skills, ...relative.split('/'))), `${stack} 缺少 ${relative}`);
+  // 检查安装后的调用策略，避免公共分发让普通任务自动启用评分。
+  const scoring = YAML.parse(readFileSync(join(skills, 'app-score-to-target', 'agents', 'openai.yaml'), 'utf8'));
+  assert.equal(scoring.policy?.allow_implicit_invocation, false);
   // 公共技能的文档在各栈会分别安装，检查其直接引用，防止源仓中其他栈的文件掩盖断链。
   for (const name of ['app-experience-review', 'app-diagnosing-bugs']) {
     const entry = join(skills, name, 'SKILL.md');

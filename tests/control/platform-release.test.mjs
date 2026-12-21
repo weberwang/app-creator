@@ -326,6 +326,14 @@ test('检查 SDK 与导出均绑定真实证据和当前平台资料', async (t)
   state = await current(call, platformId);
   assert.equal(state.requests.find(({ id }) => id === exportRequest.requestId).output, 'dist/candidate.zip');
   assert.deepEqual(await readFile(join(repo, 'dist/candidate.zip')), archive);
+  // 普通候选同样绑定导出时的输入。仅修改配置时旧文件仍在，不能据此继续提供候选位置。
+  await call('save_platform_release', { platformId, revision: state.revision, section: 'field', mode: 'debug',
+    itemId: 'output-directory', value: 'new-dist' });
+  state = await current(call, platformId);
+  const previous = state.requests.find(({ id }) => id === exportRequest.requestId);
+  assert.equal(previous.status, 'stale');
+  assert.equal(previous.output, undefined);
+  assert.equal(state.requests.find(({ id }) => id === retry.requestId).status, 'completed');
 });
 
 test('材料更新后不能把旧请求结果回填到新版本', async (t) => {

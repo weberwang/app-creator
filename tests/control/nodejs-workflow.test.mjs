@@ -1,13 +1,14 @@
 /** 验证服务端模块和最终集成通过实际控制器状态迁移完成，无需视觉记录。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { attachWorkshopContinuation, callWorkshopContinuation, canAdvance } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { rebindUpstream } from '../../skills/app-workflow-control/scripts/runtime/upstream-rebinding.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { coverageMappings } from './integration-coverage-fixture.mjs';
@@ -119,9 +120,31 @@ test('Node.js 无视觉 MODULE 和最终集成通过完整状态闭环', async (
     { category: 'tests', status: 'PASS', path: casePath },
   ]);
   await move(repo, workPath, 'VALIDATING');
+  // 阶段 6 未单独开卡时，用真实冻结范围校验阶段 5 的来源，不能借用其他工作项或退回决定。
+  const target = loadWork(repo, workPath);
+  /** 单独验证锁内取到有效决定后的路由，模块执行与最终范围均走正式控制器。 */
+  function followsModule(kind, path = modulePath, intent = 'advance') {
+    const entry = { node: 'scene-production/V4/' + kind, workItemPath: path, intent };
+    const sourceDecision = { stage: 'V4', kind, decision: intent === 'advance' ? 'APPROVED' : 'REJECTED',
+      workItemId: moduleWork.workItemId, slotKey: 'module-review' };
+    return canAdvance(entry, 'global-integration-validation//final-acceptance', false, target, repo, moduleWork,
+      { sourceDecision, receipt: { reviewId: 'sum', reviewVersion: 'current' } });
+  }
+  assert.equal(followsModule('runtime-acceptance'), true);
+  assert.equal(followsModule('version-scope'), true);
+  assert.equal(followsModule('runtime-acceptance', 'another.json'), false);
+  assert.equal(followsModule('runtime-acceptance', modulePath, 'revise'), false);
+  assert.equal(followsModule('module-plan'), false);
+  put(repo, scopePath, { ...scope, cases: [] });
+  assert.throws(() => followsModule('runtime-acceptance'), /最终集成范围内容已变化/);
+  put(repo, scopePath, scope);
   const oldTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  const oldState = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+  process.env.WORKSHOP_CONTINUATION_STATE_DIR = join(repo, 'continuations');
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   t.after(() => {
+    if (oldState === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR;
+    else process.env.WORKSHOP_CONTINUATION_STATE_DIR = oldState;
     if (oldTokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
     else process.env.STAGE5_REVIEW_TOKENS_DIR = oldTokens;
   });
@@ -131,7 +154,7 @@ test('Node.js 无视觉 MODULE 和最终集成通过完整状态闭环', async (
     put(repo, manifestPath, { schemaVersion: '1.0', workItemId: work.workItemId, stage: '7', kind: 'final-acceptance',
       mode: 'all', reviewId, title, items: [{ id: 'result', title: '组合结果', artifacts: [identity(repo, resultPath)] }] });
     const { token } = await callStage5ReviewTool(repo, 'show_workflow_evidence_review', { workItemPath: workPath, manifestPath });
-    await callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision, ...(decision === 'REJECTED' && { feedback: '请复核' }) });
+    return callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision, ...(decision === 'REJECTED' && { feedback: '请复核' }) });
   }
   await review('sum', '首次验收', 'REJECTED');
   await assert.rejects(move(repo, workPath, 'PASSED'), /首次验收.*已退回/);
@@ -141,8 +164,16 @@ test('Node.js 无视觉 MODULE 和最终集成通过完整状态闭环', async (
   await review('extra', '追加验收', 'REJECTED');
   await assert.rejects(move(repo, workPath, 'COMPLETE'), /追加验收.*已退回/);
   assert.equal(inspectWork(repo, loadWork(repo, workPath), { strict: true }).status, 'BLOCKED');
-  await review('extra', '追加复核', 'APPROVED');
+  const approved = await review('extra', '追加复核', 'APPROVED');
+  const handoff = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: approved });
+  const claim = { projectPath: repo, workItemPath: workPath, requestId: handoff.structuredContent.workshopContinuation.requestId, claimId: randomUUID() };
+  await callWorkshopContinuation('claim_workshop_continuation', claim);
+  // 本轮止于整体验收，没有下一张卡的打开回执。控制器完成归档后才允许结束交接。
+  const finish = () => callWorkshopContinuation('record_workshop_continuation', { ...claim, status: 'completed' });
+  await assert.rejects(finish(), /尚未核实/);
   await move(repo, workPath, 'COMPLETE');
+  assert.equal((await finish()).status, 'completed');
+  assert.equal((await finish()).status, 'completed');
   const completed = loadWork(repo, workPath);
   assert.equal(completed.globalState, 'COMPLETE');
   assert.equal(completed.visual, undefined);

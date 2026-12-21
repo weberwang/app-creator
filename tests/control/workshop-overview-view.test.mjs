@@ -30,11 +30,13 @@ async function createView(callTool, snapshot, inlineFactory, clipboard, sendMess
   const context = createContext({ window, URL, document: { getElementById: get, createElement: element } });
   runInContext(await readFile(new URL('workshop-history.js', assetRoot), 'utf8'), context);
   runInContext(await readFile(new URL('workshop-card-actions.js', assetRoot), 'utf8'), context);
+  runInContext(await readFile(new URL('workshop-progress-actions.js', assetRoot), 'utf8'), context);
+  runInContext(await readFile(new URL('workshop-quality.js', assetRoot), 'utf8'), context);
   for (const source of [overview, workshop]) {
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
   context.mountProjectWorkshop({ callTool, sendMessage, projectPath: 'D:/项目', snapshot, rawRequest: async () => ({}) });
-  return { get, wait: () => new Promise((resolve) => setImmediate(resolve)) };
+  return { get, window, wait: () => new Promise((resolve) => setImmediate(resolve)) };
 }
 
 /** 递归读取文本，避免将断言绑定到具体层级与样式。 */
@@ -88,9 +90,117 @@ test('阶段 5 默认列出工作项并将待审和阻塞排在完成项之前',
   assert.equal(cards.length, 3);
   assert.match(textOf(cards[0]), /首页.*V2.*待审阅.*布局审阅/);
   assert.match(textOf(cards[1]), /登录服务.*受阻.*等待接口/);
+  assert.match(textOf(cards[1]), /研发流程 → 阶段 5 模块制作 → 登录服务 → 查看详情 → 按受阻原因处理/);
+  assert.match(textOf(panel.get('workshop-counts')), /受阻 1/);
   assert.match(textOf(cards[2]), /完成页.*V4.*已完成/);
   assert.equal(buttonFor(cards[1], '打开审阅卡'), null);
+  assert.equal(buttonFor(cards[0], 'V0 · 生产分析'), null);
   assert.equal(panel.get('workshop-module-overview-back').hidden, true);
+});
+
+/** 用独立的回读结果模拟分析变更，投递只进入内存，不调用真实宿主。 */
+async function createAnalysisView({ editable = true, localHost = false, status = 'incomplete' } = {}) {
+  const calls = [], messages = [];
+  const snapshot = stageSnapshot();
+  snapshot.current.resetTargets = [{ id: 'V0', label: '错误重置目标' }, { id: 'V1', label: '方案' }];
+  const item = { ...moduleOverview[2], productionAnalysis: { status, coveredCount: 1, functionCount: 2, quality: { score: 8 } } };
+  const analysis = { ...item.productionAnalysis, editable, issues: ['缺少功能 B <script>'], rows: [
+    { functionIds: ['A'], operation: '选择主题', shared: '预览模板', changes: '两套配色', sources: '主题集合',
+      samples: '长标题', dependencies: '切换能力', review: '两张外观图', verification: '恢复与对比度' },
+  ], quality: { sourceVersion: 'source-1', qualityKey: 'key-1', score: 8, items: [
+    { id: 'analysis', label: '功能范围', score: 8, criteria: [{ label: '界限', method: 'ai', score: 1 }] },
+  ] } };
+  if (status === 'missing') {
+    Object.assign(item.productionAnalysis, { coveredCount: 0, quality: undefined });
+    Object.assign(analysis, item.productionAnalysis, { issues: ['尚未分析功能 A 和 B'], rows: [] });
+  }
+  const fresh = { ...analysis, quality: analysis.quality && { ...analysis.quality } };
+  let viewed = false;
+  const panel = await createView(async (name, args) => {
+    calls.push({ name, ...args });
+    if (args.moduleOverview) return { stageId: args.stageId, moduleOverview: [item] };
+    if (args.visualStage !== 'V0') return { ...args, reviews: [{ id: 'plan', title: '正式方案', decision: 'APPROVED', workItemPath: item.workItemPath }] };
+    const productionAnalysis = viewed ? fresh : analysis;
+    viewed = true;
+    return { ...args, productionAnalysis, reviews: [], outputs: [], records: [], summaries: [] };
+  }, snapshot);
+  panel.window.workshopCardClient = { localHost, forward: async (_, message) => { messages.push(message); } };
+  await panel.wait();
+  const content = panel.get('workshop-preview-content');
+  const overview = textOf(content);
+  buttonFor(content, 'V0 · 生产分析').dispatch('click');
+  await panel.wait();
+  return { panel, content, calls, messages, fresh, overview };
+}
+
+test('V0 从概览直达独立分析，保留实际进度，V1 不重复展示分析和专项评分', async () => {
+  const { panel, content, calls, overview } = await createAnalysisView();
+  assert.match(overview, /首页.*V2.*待审阅.*生产分析 · 待补全.*已覆盖 1\/2 项功能.*专项评分 8.0 分/);
+  assert.deepEqual(calls[1], { name: 'read_app_workshop_stage', stageId: 'scene-production', projectPath: 'D:/项目',
+    workItemPath: 'work/pending.json', visualStage: 'V0' });
+  const tabs = panel.get('workshop-visual-tabs');
+  assert.deepEqual(tabs.children.map(node => node.textContent), ['V0 · 生产分析', 'V1', 'V2']);
+  assert.equal(tabs.children[0].attributes.get('aria-selected'), 'true');
+  assert.match(textOf(content), /分析缺口.*缺少功能 B <script>.*生产分析专项评分.*8.0 分.*功能 · A/);
+  assert.match(textOf(content), /选择主题.*预览模板.*两套配色.*主题集合.*长标题.*切换能力.*两张外观图.*恢复与对比度/);
+  assert.equal(panel.get('workshop-stage-state').hidden, true);
+  assert.equal(panel.get('workshop-stage-reset').hidden, true);
+  assert.equal(panel.get('workshop-review-tabs').hidden, true);
+  assert.equal(buttonFor(content, '打开审阅卡'), null);
+  buttonFor(tabs, 'V1').dispatch('click');
+  await panel.wait();
+  assert.match(textOf(content), /正式方案/);
+  assert.doesNotMatch(textOf(content), /生产分析|选择主题|按评分改进/);
+  assert.equal(panel.get('workshop-output-quality').hidden, true);
+  assert.equal(panel.get('workshop-stage-reset').hidden, false);
+  buttonFor(tabs, 'V0 · 生产分析').dispatch('click');
+  await panel.wait();
+  assert.match(textOf(content), /生产分析专项评分/);
+  assert.doesNotMatch(textOf(content), /正式方案/);
+});
+
+test('缺失的 V0 仍可从概览查看缺口，不生成空评分和操作', async () => {
+  const { panel, overview, content } = await createAnalysisView({ status: 'missing' });
+  assert.match(overview, /生产分析 · 未填写 · 已覆盖 0\/2 项功能 · 专项评分 未评分/);
+  assert.match(textOf(panel.get('workshop-preview-status')), /未填写 · 已覆盖 0\/2 项功能/);
+  assert.match(textOf(content), /分析缺口.*尚未分析功能 A 和 B.*未评分/);
+  assert.equal(buttonFor(content, '按评分改进'), null);
+});
+
+test('V0 按评分改进只投递一次，绑定分析稿和专项评分，不触发审批', async () => {
+  const { panel, content, calls, messages } = await createAnalysisView();
+  assert.equal(messages.length, 0);
+  buttonFor(content, '按评分改进').dispatch('click');
+  await panel.wait();
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[2], calls[1]);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0]._workshopFeedbackOnly, true);
+  assert.match(messages[0].content[0].text, /V0 生产分析卡/);
+  const payload = JSON.parse(messages[0].content[0].text.split('\n')[1]);
+  assert.equal(payload.visualStage, 'V0');
+  assert.equal(payload.workItemPath, 'work/pending.json');
+  assert.equal(payload.sourceVersion, 'source-1');
+  assert.equal(payload.qualityKey, 'key-1');
+  assert.deepEqual(payload.items.map(item => item.id), ['analysis']);
+});
+
+test('V0 冻结和只读宿主隐藏改进入口，点击后回读发现冻结或版本变动则停止发送', async () => {
+  for (const options of [{ editable: false }, { localHost: true }]) {
+    const { content, messages } = await createAnalysisView(options);
+    assert.equal(buttonFor(content, '按评分改进'), null);
+    assert.match(textOf(content), /8.0 分/);
+    assert.deepEqual(messages, []);
+  }
+  for (const key of ['editable', 'sourceVersion', 'qualityKey']) {
+    const { panel, content, fresh, messages } = await createAnalysisView();
+    if (key === 'editable') fresh.editable = false;
+    else fresh.quality[key] = 'changed';
+    buttonFor(content, '按评分改进').dispatch('click');
+    await panel.wait();
+    assert.match(textOf(content), /生产分析已变更或冻结/);
+    assert.deepEqual(messages, []);
+  }
 });
 
 /** 每个入口独立挂载，记录登记参数、实际发送内容及剪贴板回退行为。 */
@@ -399,6 +509,98 @@ test('阶段切换后保留统一标题、状态及摘要，并忽略旧概览�
   await panel.wait();
   assert.doesNotMatch(textOf(panel.get('workshop-preview-content')), /布局审阅/);
   assert.match(panel.get('workshop-preview-status').textContent, /暂无审阅记录/);
+});
+
+/** 受阻可能发生在当前阶段，必须使用工作项的真实状态，不能依赖流程栏的 current 标签。 */
+test('当前工程阻断展示全部原因和恢复路径，不拿其他项目的工作项代替', async () => {
+  const stageId = 'foundation-engineering';
+  const current = { path: 'work.json', projectId: 'mine', title: '基础工程', stageId, state: 'BLOCKED', blocking: ['等待接口', '待验证'] };
+  const snapshot = { current, workItems: [current, { ...current, projectId: 'other', blocking: ['其他项目'] }],
+    stages: [{ id: stageId, label: '基础开发', number: 4, status: 'current' }] };
+  const panel = await createView(async () => ({ stageId, reviews: [] }), snapshot);
+  await panel.wait();
+  assert.equal(panel.get('workshop-stage-state').textContent, '受阻');
+  const summary = panel.get('workshop-stage-summary');
+  assert.match(textOf(summary), /等待接口、待验证.*研发流程 → 阶段 4 基础开发 → 基础工程.*继续验证/);
+  assert.doesNotMatch(textOf(summary), /其他项目/);
+  assert.equal(buttonFor(summary, '立即处理'), null);
+});
+
+/** 从下游进度提示直达上游，未请求回退时也不能把其他项目或同名的普通待审误开。 */
+test('进度警告可跳转到项目最早的重审项，材料变化后不会改开其他待办', async () => {
+  for (const stale of [true, false]) {
+    const snapshot = stageSnapshot();
+    const stageId = 'commercial-initiation';
+    const project = { path: 'project.json', projectId: 'p', title: '立项', staleStageIds: [stageId], stageId: 'requirements-scope' };
+    snapshot.workItems.push(project);
+    const row = { id: 'concept', workItemPath: project.path, title: '构想', decision: 'PENDING', openable: true };
+    if (stale) row.recheck = { key: 'original', message: '构想已修改' };
+    const opens = [];
+    const panel = await createView(async (name, args) => {
+      if (args.moduleOverview) return { stageId: args.stageId, moduleOverview };
+      if (name === 'read_app_workshop_stage') return { stageId, reviews: [row] };
+      opens.push(args);
+      return { title: row.title };
+    }, snapshot, () => ({ open() {} }));
+    await panel.wait();
+    buttonFor(panel.get('workshop-warnings'), '前往重新确认').dispatch('click');
+    await panel.wait();
+    assert.equal(panel.get('workshop-preview-title').textContent, '立项');
+    assert.deepEqual(opens.map((args) => [args.workItemPath, args.reviewId, args.recheckKey]),
+      stale ? [['project.json', 'concept', 'original']] : []);
+  }
+});
+
+/** 快捷按钮必须从最新模块详情取得对应会话，不能使用已被替换的送审代次。 */
+test('顶部立即处理进入正确的受阻模块和 V 阶段，换稿后不自动开卡', async () => {
+  for (const same of [true, false]) {
+    const snapshot = stageSnapshot();
+    const work = snapshot.workItems[2];
+    work.visualStage = 'V2';
+    const entry = { id: 'session', workItemPath: work.path, stageId: work.stageId, visualStage: 'V2',
+      title: '登录设计', reviewVersion: 'original', decision: 'PENDING', openable: true };
+    snapshot.reviewEntries = [entry];
+    const opens = [];
+    const panel = await createView(async (name, args) => {
+      if (args.moduleOverview) return { stageId: work.stageId, moduleOverview: moduleOverview.map((item) =>
+        item.workItemPath === work.path ? { ...item, visualStage: 'V2', reviews: [entry] } : item) };
+      if (name === 'read_app_workshop_stage') return { stageId: args.stageId, workItemPath: args.workItemPath,
+        visualStage: args.visualStage, reviews: [{ ...entry, id: 'slot', reviewVersion: same ? 'original' : 'new' }] };
+      opens.push(args);
+      return { title: entry.title };
+    }, snapshot, () => ({ open() {} }));
+    await panel.wait();
+    buttonFor(panel.get('workshop-warnings'), '立即处理').dispatch('click');
+    await panel.wait();
+    assert.deepEqual(opens.map((args) => [args.workItemPath, args.reviewId]), same ? [[work.path, entry.id]] : []);
+    if (!same) assert.match(textOf(panel.get('workshop-stage-summary')), /原审阅已变化/);
+  }
+});
+
+/** 通过子卡的真实回调驱动队列，仅定位新快照中可操作的下一项，不自动打开。 */
+test('提交后刷新并定位下一阶段待办，手动切换时丢弃迟到的定位', async () => {
+  for (const manual of [false, true]) {
+    let reviewed, finish;
+    const stages = ['立项', '方案', '工程'].map((label, i) => ({ id: 'stage' + i, label }));
+    const first = { id: 'first', stageId: stages[0].id, title: '构想', decision: 'PENDING', openable: true };
+    const next = { ...first, id: 'next', stageId: stages[1].id, title: '待确认方案' };
+    const snapshot = { stages, reviewEntries: [first], focusReviewId: first.id };
+    const opened = [];
+    const panel = await createView(async (name, args) => {
+      if (name === 'read_app_workshop_stage') return { stageId: args.stageId, reviews: [] };
+      if (name === 'read_app_workshop') return new Promise((resolve) => { finish = resolve; });
+      opened.push(args.reviewId);
+      return { title: '审阅' };
+    }, snapshot, ({ onReviewed }) => { reviewed = onReviewed; return { open() {} }; });
+    await panel.wait();
+    reviewed(first.id);
+    if (manual) panel.get('workshop-stages').children[2].children[0].dispatch('click');
+    finish({ stages, reviewEntries: [{ ...first, decision: 'APPROVED' }, next] });
+    await panel.wait();
+    assert.equal(panel.get('workshop-preview-title').textContent, manual ? '工程' : '方案');
+    if (!manual) assert.match(textOf(panel.get('workshop-preview-content')), /待确认方案/);
+    assert.deepEqual(opened, ['first']);
+  }
 });
 
 test('工坊按送审身份打开无工作项的立项，返回刷新时不重复打开', async () => {

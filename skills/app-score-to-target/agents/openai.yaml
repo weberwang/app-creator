@@ -1,0 +1,6 @@
+interface:
+  display_name: "逐项评分与改进"
+  short_description: "按十分制逐项评估真实成果，说明差距，并按要求改进到目标分数。"
+  default_prompt: "使用 $app-score-to-target 给指定对象逐项打分，说明各自离 8 分还差什么，先不修改。"
+policy:
+  allow_implicit_invocation: false

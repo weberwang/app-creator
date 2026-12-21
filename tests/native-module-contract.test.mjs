@@ -23,7 +23,8 @@ function fixture(t, stack) {
     writeFileSync(join(repo, path), bytes);
     return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
   }
-  const requirements = loadProfile(repo, stack).evidenceRequirements;
+  const profile = loadProfile(repo, stack);
+  const requirements = profile.evidenceRequirements;
   const identity = { workItemId: 'checkout', stack };
   const work = { ...identity, ...(stack !== 'nodejs' && { visual: { stage: 'V2' } }) };
   const groups = [{ id: 'toolbar', sourceRef: store('component', 'component tree'),
@@ -37,14 +38,17 @@ function fixture(t, stack) {
   const outputs = [...requirements.engineering, ...requirements.visual].map((category) => ({
     category, status: 'PASS', path: store(category, 'measured result').path,
   }));
+  const editorRef = profile.sharedCapabilities.includes('editor-display-authoring')
+    ? store(stack === 'roblox' ? 'sample.rbxlx' : 'sample.prefab', '合成界面源') : null;
   const observations = (states.length ? states : [{}]).map(({ stateId }) => ({
     groupId: 'toolbar', stateId, consumer: 'Submit', action: 'click', result: 'disabled',
+    ...(editorRef && { editorSources: [{ sourceRef: editorRef, savedNodes: ['Toolbar/Submit', 'Toolbar/Reset'], runtimeOrigins: [{ path: 'Toolbar/Submit' }] }] }),
     outputRef: store(outputs.at(-1).path, 'measured result'),
   }));
   /** 在同一批记录内修改观察样本，保留其余真实来源。 */
-  function check(rows, items = outputs, extra = {}, modulePlan) {
+  function check(rows, items = outputs, extra = {}, modulePlan, options) {
     const runtime = store('module.json', { ...identity, productionGroupsRef: work.productionGroupsRef, observations: rows, ...extra });
-    return assertNativeModule(repo, work, 'V3', plan, { items: [...items, { category: 'module-runtime', status: 'PASS', path: runtime.path }] }, modulePlan);
+    return assertNativeModule(repo, work, 'V3', plan, { items: [...items, { category: 'module-runtime', status: 'PASS', path: runtime.path }] }, modulePlan, options);
   }
   return { repo, work, plan, observations, outputs, check, store };
 }
@@ -127,6 +131,41 @@ test('无界面服务同样从 V1 启用范围读取 V3 观察，不要求显示
   assert.doesNotThrow(() => check(observations, undefined, {}, modulePlan));
   assert.throws(() => check(observations), /feed.*V1 已启用点位/);
 });
+
+for (const stack of ['unity', 'cocos', 'roblox']) {
+  /** 只用合成文件核对引用和逐态来源，不把合同通过当作原生编辑器实测。 */
+  test(stack + ' 的界面必须逐态回读正式源，拒绝脚本、未保存节点和过期来源', t => {
+    const { observations, check, store, plan } = fixture(t, stack);
+    const [first, second] = observations;
+    const [source] = second.editorSources;
+    /** 保留第一态的合法观察，避免跨状态借用。 */
+    function verify(editorSources) {
+      check([first, { ...second, editorSources }]);
+    }
+    assert.doesNotThrow(() => check(observations));
+    assert.throws(() => verify(undefined), /waiting.*editorSources/);
+    assert.throws(() => verify([]), /缺少编辑器保存回读/);
+    assert.throws(() => verify([{ ...source, sourceRef: store('build.ts', '造树脚本') }]), /正式场景/);
+    assert.throws(() => verify([{ ...source, savedNodes: [] }]), /savedNodes/);
+    assert.throws(() => verify([{ ...source, runtimeOrigins: [] }]), /runtimeOrigins/);
+    plan.groups[0].kind = 'hud';
+    assert.throws(() => verify([{ ...source, runtimeOrigins: [{ path: 'Toolbar/RuntimeOnly' }] }]), /未在编辑器中保存/);
+    const withControl = [{ ...source, runtimeOrigins: [{ path: 'Toolbar/Submit', controlId: 'submit' }] }];
+    assert.throws(() => verify(withControl), /未观察的控件/);
+    second.controls = [{ id: 'submit', visible: true, visibleText: ['提交'], stateFeedback: 'press', accessibleName: '提交',
+      hitBounds: { x: 10, y: 20, width: 80, height: 40 } }];
+    assert.throws(() => verify([source]), /缺少控件的编辑器来源 submit/);
+    // 来源已匹配时仍需通过原来的 V1 控件登记校验。
+    assert.throws(() => verify(withControl), /未在 V1 controls 登记/);
+    const modulePlan = { controls: [{ id: 'submit', stateId: 'waiting', semantic: { action: 'submit', object: 'form' },
+      presentation: { icons: [], visibleText: ['提交'], stateFeedback: 'press' }, accessibleName: '提交' }] };
+    assert.doesNotThrow(() => check([first, { ...second, editorSources: withControl }], undefined, {}, modulePlan));
+    delete second.controls;
+    store(source.sourceRef.path, '新的界面内容');
+    assert.throws(() => check(observations), /内容已变化/);
+    assert.doesNotThrow(() => check(observations, undefined, {}, undefined, { historical: true }));
+  });
+}
 
 for (const stack of STACKS) {
   test(stack + ' 采用同一修改评估入口，显示模块核对五项，服务端独立判断消费方', t => {

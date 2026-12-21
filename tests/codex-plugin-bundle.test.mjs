@@ -442,7 +442,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.match(projectResource.text, /const projectView = true;/);
   const stageReader = tools.find(({ name }) => name === 'read_app_workshop_stage');
   assert.equal(stageReader.annotations.readOnlyHint, true);
-  assert.deepEqual(stageReader.inputSchema.properties.visualStage.enum, ['V1', 'V2', 'V3', 'V4']);
+  assert.deepEqual(stageReader.inputSchema.properties.visualStage.enum, ['V0', 'V1', 'V2', 'V3', 'V4']);
   const stageResult = replies.find(({ id }) => id === 25).result;
   assert.ok(!stageResult.isError, stageResult.content[0]?.text);
   const { summaries, reviews } = stageResult.structuredContent;

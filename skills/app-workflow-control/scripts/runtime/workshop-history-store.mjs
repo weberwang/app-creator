@@ -111,6 +111,24 @@ export async function freezeHistory(scope, id, snapshot) {
   return hash;
 }
 
+/** 明细按内容寻址，索引只带摘要。评分附件损坏时仍允许查看和处理原审阅。 */
+export function readReviewQuality(scope, row) {
+  if (!row?.qualityRef || row.qualityBody !== row.body || !HASH.test(row.qualityRef)) return;
+  try {
+    const file = stored(scope, scope.dir + '/quality/' + row.qualityRef + '.json', null);
+    if (file?.id === row.id && file.body === row.body && historyDigest(file) === row.qualityRef) return file.quality;
+  } catch { /* 可选评分不可影响原稿的读取。 */ }
+}
+
+/** 必须在索引锁内更新引用，人工补分不改变稿件身份、审阅决定或送审时间。 */
+export async function writeReviewQuality(scope, row, quality) {
+  const file = { id: row.id, body: row.body, quality };
+  const ref = historyDigest(file);
+  await atomicWriteJson(scope.repo, scope.dir + '/quality/' + ref + '.json', file);
+  const { items, ...summary } = quality;
+  Object.assign(row, { qualityRef: ref, qualityBody: row.body, quality: summary });
+}
+
 /** 任何失效材料都明确标记，不用新稿或同名文件补写历史。 */
 export function historyDetail(scope, row, assetId) {
   if (!HASH.test(row.body)) throw new WorkflowError('审阅记录缺少快照');
@@ -119,7 +137,11 @@ export function historyDetail(scope, row, assetId) {
     if (assetId) throw new WorkflowError('审阅快照已变化');
     return { record: { ...row, incomplete: true, notice: '审阅快照缺失或校验失败，仅展示已登记的决定。' } };
   }
-  if (!assetId) return { record: { ...row, ...body } };
+  if (!assetId) {
+    const { qualityRef, qualityBody, quality, ...summary } = row;
+    const detail = readReviewQuality(scope, row);
+    return { record: { ...summary, ...body, ...(detail && { quality: detail, qualityKey: qualityRef }) } };
+  }
   const asset = body.assets?.find((item) => item.id === assetId);
   if (!asset || !HASH.test(assetId) || !MEDIA.test(asset.mimeType)) throw new WorkflowError('资源不属于该审阅');
   const media = stored(scope, scope.dir + '/media/' + assetId + '.json', null);

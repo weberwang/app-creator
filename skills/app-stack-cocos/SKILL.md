@@ -9,6 +9,8 @@ description: 在 Cocos Creator 项目中实现或审查场景、节点、Compone
 
 从零游戏在阶段 3 使用[固定工程与显示树模板](templates/game-architecture.json)，并按[统一模板流程](../app-creator-workflow/references/game-architecture.md)实施和验收。
 
+规划、导入或移动资源时遵循[资源与引用](../cocos-game-architecture/references/project-structure.md#资源与引用)。默认按类型或功能域存放，Scene、Prefab 和组件使用 UUID 引用。仅为明确由 `resources.load` 或 `resources.loadDir` 寻址的资源使用 `assets/resources/`。Asset Bundle 沿用自己的目录和键。
+
 已选 CrazyGames、微信／抖音小游戏、Google Play 或 App Store 时，按[渠道接入](../app-release/references/channel-platform-integration.md)选择当前 Creator 版本的对应平台构建与 SDK；Cocos 使用自身原生导出路线，不默认套用 WebView 包装，编辑器／浏览器结果不代替真实宿主验证。
 
 大场景和多状态流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)安排，沿用同一正式 Scene、Prefab 与 AssetDB 身份；共享编辑器源保持单写者并在每批保存、回读。

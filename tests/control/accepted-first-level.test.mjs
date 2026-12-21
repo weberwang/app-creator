@@ -7,6 +7,7 @@ import { assertVisualTarget } from '../../skills/app-workflow-control/scripts/ru
 import { withProductionDependencyInspection } from '../../skills/app-workflow-control/scripts/runtime/production-dependency-inspector.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { acceptFirstLevel, approveLevelPlan, prepareFirstLevel, showLevelPlan } from './accepted-first-level-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
 test('首关经工坊 V4 验收并归档后，同一正式棋盘可一次追加两关数据', async t => {
   const context = await prepareFirstLevel(t);
@@ -21,6 +22,7 @@ test('首关经工坊 V4 验收并归档后，同一正式棋盘可一次追加�
   next.gateStatus.F0 = next.gateStatus.F1 = 'PASS';
   next.modulePlanRef = await frozenReview(repo, await putJson(repo, 'spec/more-plan.json', {
     schemaVersion: '1.0', workItemId: next.workItemId,
+    productionAnalysis: productionAnalysisFixture('load'),
     entries: [{ kind: 'function', id: 'load', command: 'node --version', requirementId: 'fixture-requirement-1' }],
   }));
   await putJson(repo, nextPath, next);

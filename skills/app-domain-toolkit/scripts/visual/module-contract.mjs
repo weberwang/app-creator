@@ -1,4 +1,4 @@
-import { assertUIObservations } from '../../../app-workflow-control/scripts/runtime/module-ui.mjs';
+import { assertUIObservations, EDITOR_UI_SOURCES } from '../../../app-workflow-control/scripts/runtime/module-ui.mjs';
 import { assertControlObservations } from '../../../app-workflow-control/scripts/runtime/module-placements.mjs';
 import { assertPlacementObservations } from '../../../app-workflow-control/scripts/runtime/placement-observations.mjs';
 import { assetKey, assertArtObservations, assertArtProduction } from '../../../app-workflow-control/scripts/runtime/module-art.mjs';
@@ -9,6 +9,7 @@ import { productionIdentity } from '../../../app-workflow-control/scripts/runtim
 import { assertVisualRestoration } from '../../../app-workflow-control/scripts/runtime/target-comparison.mjs';
 import { loadProfile, requireText } from '../../../app-workflow-control/scripts/runtime/validation.mjs';
 import { getWorkLanguages } from '../../../app-workflow-control/scripts/runtime/work-source.mjs';
+import { assertModuleEnvironment } from '../../../app-workflow-control/scripts/runtime/world3d-environment.mjs';
 
 /** 限定机器报告的来源，不把中间生产记录当成人工决定。 */
 function nativeReport(repo, work, path, label) {
@@ -88,8 +89,53 @@ function checkObservations(repo, plan, report, passPaths) {
   }
 }
 
+/** 逐态核对正式源和运行实例的来源。弹窗实例路径可以变化，回溯到的模板节点必须已保存。 */
+function checkEditorSources(repo, work, plan, observations, historical) {
+  const format = EDITOR_UI_SOURCES[work.stack];
+  if (!format || !work.visual || work.visual.designIntent === 'proposal') return;
+  const ui = new Set(plan.groups.filter(group => ['ui', 'hud'].includes(group.kind)).map(group => group.id));
+  const checked = new Map();
+  for (const row of observations) {
+    if (!ui.has(row.groupId)) continue;
+    const label = `V3 ${row.groupId}/${row.stateId} 的 editorSources`;
+    if (!Array.isArray(row.editorSources) || !row.editorSources.length) {
+      throw new WorkflowError(label + ' 缺少编辑器保存回读，不能只提交运行时创建的界面');
+    }
+    // 控件语义和节点名可以不同，但当态每个实测控件必须能回溯到本组的实际源节点。
+    const controls = new Set(Array.isArray(row.controls) ? row.controls.map(control => control?.id) : []);
+    const missing = new Set(controls);
+    for (const entry of row.editorSources) {
+      const { sourceRef, savedNodes, runtimeOrigins } = entry ?? {};
+      if (typeof sourceRef?.path !== 'string' || !format.test(sourceRef.path)
+          || typeof sourceRef.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceRef.sha256)) {
+        throw new WorkflowError(label + ' 须引用本栈正式场景、模板或界面源文件及摘要');
+      }
+      // 多个状态常共用同一个大型场景。当前候选只读一次，历史记录允许后续批次修改正式源。
+      const key = fileIdentityKey(repo, sourceRef.path);
+      if (!checked.has(key)) {
+        if (!historical) productionIdentity(repo, sourceRef, label);
+        checked.set(key, sourceRef.sha256);
+      } else if (checked.get(key) !== sourceRef.sha256) {
+        throw new WorkflowError(label + ' 同一正式源的摘要不一致');
+      }
+      if (!Array.isArray(savedNodes) || !savedNodes.length || savedNodes.some(path => typeof path !== 'string' || !path.trim() || path !== path.trim())
+          || !Array.isArray(runtimeOrigins) || !runtimeOrigins.length) {
+        throw new WorkflowError(label + ' 须列出保存后回读的 savedNodes 和实际消费的 runtimeOrigins');
+      }
+      const saved = new Set(savedNodes);
+      for (const origin of runtimeOrigins) {
+        if (!saved.has(origin?.path)) throw new WorkflowError(label + ' 运行来源未在编辑器中保存 ' + origin?.path);
+        if (origin.controlId === undefined) continue;
+        if (!controls.has(origin.controlId)) throw new WorkflowError(label + ' 引用了当前状态未观察的控件 ' + origin.controlId);
+        missing.delete(origin.controlId);
+      }
+    }
+    if (missing.size) throw new WorkflowError(label + ' 缺少控件的编辑器来源 ' + [...missing].join('、'));
+  }
+}
+
 /** 统一驱动十栈的生产和运行校验，工程、宿主、受保护动作另由控制器核对。 */
-export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan) {
+export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan, { historical = false } = {}) {
   const requirements = loadProfile(repo, work.stack).evidenceRequirements;
   if (phase === 'V2') {
     assertGameOverlay(work, plan);
@@ -113,6 +159,8 @@ export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan
     passPaths.delete(fileIdentityKey(repo, ref.path));
   }
   checkObservations(repo, plan, report, passPaths);
+  assertModuleEnvironment(repo, work, plan, report, pass, passPaths);
+  checkEditorSources(repo, work, plan, report.observations, historical);
   assertGameOverlayRun(work, plan, report.observations);
   assertArtObservations(work, plan, report.observations);
   assertFeedbackObservations(plan, report.observations, modulePlan);

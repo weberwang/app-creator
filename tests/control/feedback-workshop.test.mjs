@@ -6,6 +6,7 @@ import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/r
 import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { open, panel, sample } from './stage5-review-harness.mjs';
 
 /** 仅登记生产清单，刻意留空运行材料和审批记录。 */
@@ -150,6 +151,7 @@ test('原卡展开区只读显示完整事件，切换条目移除旧内容且�
 async function bindPlan({ repo, work, groups, freeze }) {
   const plan = {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
+    productionAnalysis: productionAnalysisFixture('private-jump'),
     entries: [
       { kind: 'step', id: 'private-land', description: '落地站稳' },
       { kind: 'step', id: 'private-jump', description: '按键起跳' },

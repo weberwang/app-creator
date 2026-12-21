@@ -447,6 +447,7 @@
 
   /** 首份有效卡片快照携带的回执用于确认下一张卡真正打开。 */
   function open(snapshot, rawRequest) {
+    window.workshopQualityActions?.(snapshot, rawRequest);
     if (typeof snapshot?.editorSession === 'string') editorId = snapshot.editorSession;
     if (snapshot?.decisionRef && snapshot.reviewVersion === uncertainReview) uncertainReview = undefined;
     if (snapshot?.workshopContinuation) acceptContinuation(snapshot.workshopContinuation, rawRequest);
@@ -582,8 +583,8 @@
     return { state, result, error };
   }
 
-  /** 回退后原卡可能已经重开。每次操作独立投递，只发该回执的正文，不占用新稿的附件及发送锁。 */
-  async function sendReset(rawRequest, receipt, content) {
+  /** 回退、返修和平台重发各自独立投递，只发该回执的正文，不占用新稿的附件及发送锁。 */
+  async function sendOperation(rawRequest, receipt, content) {
     const target = identity(receipt);
     if (!target || !receipt.message || receipt.message !== content?.[0]?.text) {
       throw new Error('本次操作的通知凭据不完整，请核对发送状态。');
@@ -632,7 +633,19 @@
       return result;
     }
     const { _workshopForwarded, _workshopFeedbackOnly, _workshopReset, ...messageParams } = params;
-    if (_workshopReset) return sendReset(rawRequest, _workshopReset, params.content);
+    if (_workshopReset) return sendOperation(rawRequest, _workshopReset, params.content);
+    const instruction = params?.content?.find?.((item) => item.type === 'text')?.text || '';
+    // 平台重发只有原始待办指令。先由服务端核验任务和当前材料，不能沿用另一条尚未发出的决定。
+    if (!_workshopFeedbackOnly && instruction.includes(' 调用 read_platform_release_request')) {
+      if (!localHost && !editorId) throw new Error('工坊续作尚未绑定，请刷新当前卡片后重试。');
+      const prepared = await callTool(rawRequest, 'prepare_workshop_continuation', {
+        ...(editorId && { editorId }), message: instruction,
+      });
+      const receipt = prepared?.workshopContinuation || prepared;
+      if (!identity(receipt)) throw new Error('平台请求已变化，请刷新当前卡片。');
+      if (continuation?.requestId === receipt.requestId) pendingDelivery = false;
+      return sendOperation(rawRequest, receipt, [{ type: 'text', text: receipt.message }]);
+    }
     if (sending) throw new Error('当前请求正在发送，请等待。');
     sending = true;
     // 仅转发意见时复用发送锁和附件处理，不借用旧决定的续作身份。
@@ -655,7 +668,6 @@
         }
       }
       // 专项动作的内部参数只交给已登记的续作；缺少绑定时不能把路径或令牌直接发进对话。
-      const instruction = original.find((item) => item.type === 'text')?.text || '';
       if (!target && (/^\$app-creator-workshop:/u.test(instruction) || /调用 read_platform_release_request/u.test(instruction))) {
         throw new Error('工坊续作尚未绑定，请刷新当前卡片后重试。');
       }
@@ -699,6 +711,8 @@
   }
 
   window.workshopCardClient = {
+    /** 本地编辑器只能发送获准的交接，阶段概览据此关闭自由消息。 */
+    get localHost() { return localHost; },
     request, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing, setDisconnected,
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
     hasAttachments: () => entries().length > 0,

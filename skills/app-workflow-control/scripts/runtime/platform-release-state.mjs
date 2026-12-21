@@ -156,19 +156,21 @@ function projectPlatform(repo, spec, item, context, budget, strict = false) {
     requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id)) };
 }
 
-/** 已修改输入的待办和已被移走的输出不继续显示为有效。 */
+/** 待办和已完成的构建候选都要核对输入，失效候选不再提供产物位置。 */
 function presentRequest(repo, item, request, context, platformId) {
   const { id, action, itemId, mode, status, output, evidence, detail, basis: original } = request;
-  const signedOutput = action === 'export' && mode === 'release' && status === 'completed'
+  const candidate = action === 'export' && status === 'completed';
+  const signedOutput = candidate && mode === 'release'
     && signedRelease(platform(platformId), item, extname(output?.path ?? '').slice(1).toLowerCase());
-  // 已导出的正式包也必须随检查依据失效，避免旧包仍能从卡片直接复制。
-  const stale = status === 'pending' ? original !== requestBasis(item, request)
-    : (signedOutput && (original !== requestBasis(item, request) || !sdkPrivacyCurrent(repo, item, false)))
-      || Boolean(output && !releaseFileCurrent(repo, output)) || Boolean(evidence && !releaseFileCurrent(repo, evidence));
+  // 生成图片和导出物料本身会回填资料，完成后不能再用原输入判断这些动作是否失效。
+  const stale = ((status === 'pending' || candidate) && original !== requestBasis(item, request))
+    || (signedOutput && !sdkPrivacyCurrent(repo, item, false))
+    || Boolean(output && !releaseFileCurrent(repo, output)) || Boolean(evidence && !releaseFileCurrent(repo, evidence));
   return { id, action, ...(itemId && { itemId }), ...(mode && { mode }), status: stale ? 'stale' : status,
     ...(!stale && status === 'pending' && { message: handoff(repo, context, request, platformId) }),
     ...(!stale && action === EXPORT_MATERIALS && status === 'completed' && platformMaterialsDownloadable(output) && { downloadable: true }),
-    ...(output && { output: output.path }), ...(action === PREFLIGHT && evidence && { evidence: evidence.path }), ...(detail && { detail }) };
+    ...(output && !(candidate && stale) && { output: output.path }),
+    ...(action === PREFLIGHT && evidence && { evidence: evidence.path }), ...(detail && { detail }) };
 }
 
 /** 读取所有平台的实际材料状态，不创建项目文件。 */

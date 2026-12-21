@@ -375,7 +375,7 @@ test('阶段五按模块、V 阶段预览审阅，旧响应和禁止重置原因
   const old = panel.current();
   panel.getNode('workshop-module-tabs').children[1].dispatch('click');
   assert.equal(panel.current().params.arguments.workItemPath, second.path);
-  panel.getNode('workshop-visual-tabs').children[1].dispatch('click');
+  panel.getNode('workshop-visual-tabs').children[2].dispatch('click');
   const request = panel.current();
   assert.equal(request.params.arguments.visualStage, 'V2');
   await panel.deliver({ id: request.id, result: { structuredContent: {

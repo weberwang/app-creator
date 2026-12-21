@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setup } from './stage5-review-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { frozenReview, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
 import { advanceVisual, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { finalizeEntityReview, inspectEntityReview, prepareEntityDeletion, recordEntityDecision, resolveEntityDecision } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
@@ -21,6 +22,7 @@ async function fixture(t, type = 'MODULE') {
   });
   const plan = type === 'PAGE' ? (await prepareFormalVisualFixture(context)).plan : {
     schemaVersion: '1.0', workItemId: context.work.workItemId,
+    productionAnalysis: productionAnalysisFixture('open'),
     entries: [{ kind: 'function', id: 'open', command: 'node --version', requirementId: 'fixture-requirement-1' }],
   };
   delete plan.entityReview;

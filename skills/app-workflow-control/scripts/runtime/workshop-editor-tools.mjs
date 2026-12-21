@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
+import { qualityAction } from './workshop-review-quality.mjs';
 import { STAGE3_REVIEW_VIEW } from './stage3-review-tools.mjs';
 import { platformReleaseContext, readAppWorkshop } from './app-workshop-state.mjs';
 import { allowPlatformReleaseHandoff } from './platform-release-state.mjs';
@@ -47,6 +48,16 @@ export function reviewSubmitTool(uri) {
 
 /** Codex 总览通过应用专用工具加载卡片，并按子会话范围执行审阅操作。 */
 export const workshopEditorTools = [
+  {
+    name: 'rate_workshop_output', title: '补充产出人工评分', description: '只填写当前工作项已登记的待人工评价维度。',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['editorId', 'workItemPath', 'key', 'id', 'ratings'],
+      properties: { editorId: ID, workItemPath: { type: 'string' }, key: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+        id: { type: 'string' }, ratings: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'object',
+          required: ['index', 'score', 'reason'], additionalProperties: false, properties: {
+            index: { type: 'integer', minimum: 0, maximum: 5 }, score: { type: 'number', minimum: 0, maximum: 2 },
+            reason: { type: 'string', maxLength: 500 } } } } } },
+    _meta: { ui: { visibility: ['app'] } },
+  },
   {
     name: 'set_workshop_review_editing', title: '记录审阅窗口编辑状态', description: '仅标记当前审阅窗口是否有未提交输入。',
     inputSchema: {
@@ -102,6 +113,7 @@ function authorizeProject(scope, name, args) {
 /** 浏览器只可调用原卡需要的控制器方法，审阅令牌不能用于打开别的审阅。 */
 export async function callScopedWorkshopEditor(dispatch, name, args, session) {
   const { scope } = session;
+  if (name === 'workshop_quality_action') return qualityAction(session, args);
   if (scope.view === GAME_BALANCE) {
     if (args.token !== scope.token
       || ![PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE, SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL].includes(name)) {

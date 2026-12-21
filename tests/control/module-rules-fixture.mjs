@@ -1,5 +1,25 @@
 import { entityReviewScopeSha256, moduleReviewEntities } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review.mjs';
 
+/** 同批功能共用一条生产分析，覆盖范围由各方案的实际功能标识决定。 */
+export function productionAnalysisFixture(...functionIds) {
+  return [{
+    functionIds,
+    operation: '接收本轮输入并执行对应操作，完成后返回处理结果。',
+    shared: '各入口共用输入校验和结果回传逻辑。',
+    changes: '按功能分别配置触发条件和完成后的状态变化。',
+    sources: '从模块方案的功能条目提取输入与预期结果。',
+    samples: '选取首次触发和连续两次触发作为对照样本。',
+    dependencies: '先确定入口参数和返回值，再接入各功能的处理逻辑。',
+    review: '核对两组样本的输入、处理顺序和结果差异。',
+    verification: '逐项执行功能用例，断言每次有效输入只产生一次结果。',
+  }];
+}
+
+/** 仅验证送审卡绑定时提供一个与设计图对应的功能，省略推进生产所需的其他材料。 */
+export function moduleCardPlanFixture(id, purpose) {
+  return { purpose, entries: [{ kind: 'function', id }], productionAnalysis: productionAnalysisFixture(id) };
+}
+
 /** 为专测其他门禁的合成方案提供匹配当前实体定义的确认夹具。 */
 export function withModuleEntityReview(plan) {
   const { workItemId, objectId } = plan;
@@ -60,6 +80,7 @@ export function withModuleRules(plan, { game = Boolean(plan.levelAssembly) } = {
   return withModuleEntityReview({
     purpose: '验证本轮模块的正式行为和阶段交接。',
     ...plan, entries,
+    productionAnalysis: productionAnalysisFixture(...functionIds),
     // 这些夹具验证流程与视觉交接，业务数据合同由专门用例覆盖。
     dataLayer: plan.dataLayer ?? { records: [], noDataReason: '合成方案只演示视觉和流程交接，未引入业务数据。' },
     rules: {

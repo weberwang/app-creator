@@ -412,6 +412,57 @@ test('已冻结的用户确认文件被篡改后不能继续作为空间依据',
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /内容已变化/);
 });
 
+test('V1 缺少环境目标或帧预算、LAYOUT 省略关闭理由时阻断', (t) => {
+  const f = createWorld3DFixture(t, { spatialRisk: 'low' });
+  const spec = f.read(f.contract.spatialSpecRef);
+  for (const key of ['lighting', 'shadows', 'sky', 'tier', 'frameBudgetMs']) {
+    const environment = { ...spec.environment, [key]: undefined };
+    rebind(f, { ...f.contract, spatialSpecRef: f.write('mutations/goal.json', { ...spec, environment }) });
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V1'), new RegExp('environment.' + key));
+  }
+  attachWorld3DPhase(f, 'LAYOUT');
+  const models = f.read(f.contract.modelSpecRef);
+  delete models.environmentPlan.sky.reason;
+  rebind(f, { ...f.contract, modelSpecRef: f.write('mutations/plan.json', models) });
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'LAYOUT'), /sky.reason/);
+});
+
+test('五栈 V3 可用封闭室内和接触阴影，移除环境输出后均阻断', (t) => {
+  for (const stack of ['unity', 'cocos', 'threejs', 'roblox', 'phaser']) {
+    const f = createWorld3DFixture(t, { stack });
+    attachWorld3DPhase(f, 'V3');
+    /** 从公开入口复验，确保环境检查不只存在于单独的校验函数。 */
+    const verify = () => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f));
+    assert.doesNotThrow(verify, stack);
+    const run = f.read(f.contract.formalRunRef);
+    assert.ok(collectWorld3DReferences(f.repo, f.work).includes(run.environmentRef.path));
+    delete run.environmentRef;
+    rebind(f, { ...f.contract, formalRunRef: f.write(f.contract.formalRunRef.path, run) });
+    assert.throws(verify, /environmentRef/, stack);
+  }
+});
+
+test('V3 回读拒绝跨版本、缺失配置、阴影丢失接收者、未测及超预算', (t) => {
+  const f = createWorld3DFixture(t);
+  attachWorld3DPhase(f, 'V3');
+  const run = f.read(f.contract.formalRunRef);
+  const output = f.read(run.environmentRef);
+  const { settings } = output;
+  for (const [change, error] of [
+    [{ engineSessionId: 'other' }, /运行会话/], [{ basisSha256: 'a'.repeat(64) }, /版本/],
+    [{ status: 'FAIL' }, /未通过/], [{ camera: ' ' }, /机位/],
+    [{ measurement: undefined }, /采样口径/],
+    ...Object.keys(settings).map(key => [{ settings: { ...settings, [key]: undefined } }, new RegExp(key)]),
+    [{ settings: { ...settings, shadows: { ...settings.shadows, receivers: '' } } }, /receivers/],
+    [{ tier: 'other' }, /档位/], [{ frameTimeMs: 0 }, /帧时间/], [{ frameTimeMs: 50 }, /超过/],
+  ]) {
+    const environmentRef = f.write(run.environmentRef.path, { ...output, ...change });
+    const formalRunRef = f.write(f.contract.formalRunRef.path, { ...run, environmentRef });
+    rebind(f, { ...f.contract, formalRunRef });
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), error);
+  }
+});
+
 test('V3 局部返修作废运行与显示确认，保留空间和模型依据', (t) => {
   const f = createWorld3DFixture(t);
   attachWorld3DPhase(f, 'V3');
@@ -420,6 +471,7 @@ test('V3 局部返修作废运行与显示确认，保留空间和模型依据',
   assert.equal(invalidateWorld3DVisual(f.repo, f.work, 'visual:V3', invalidated), 'V3');
   const paths = new Set(invalidated.map((entry) => entry.path));
   assert.ok(paths.has(old.formalRunRef.path));
+  assert.ok(paths.has(f.read(old.formalRunRef).environmentRef.path));
   assert.ok(paths.has(old.displayApprovalRef.path));
   for (const ref of [old.spatialSpecRef, old.blockoutRef, old.spaceApprovalRef, old.modelSpecRef]) {
     assert.equal(paths.has(ref.path), false, ref.path);

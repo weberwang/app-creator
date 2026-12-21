@@ -33,7 +33,7 @@ export function invalidateWorld3DEvidence(repo, work, invalidatedRefs, earliestS
     invalidatedRefs.push({ path, state: earliestStage });
     const record = historicalJson(repo, reference);
     if (!record || typeof record !== 'object') return;
-    for (const name of ['commandEvidenceRef', 'runtimeRef']) mark(record[name]);
+    for (const name of ['commandEvidenceRef', 'runtimeRef', 'environmentRef']) mark(record[name]);
     for (const check of record.checks ?? []) mark(check?.evidenceRef);
   }
   // 推进后可能仍暂挂上一阶段封套；下游返修不能作废模型基线仍引用的上游事实。

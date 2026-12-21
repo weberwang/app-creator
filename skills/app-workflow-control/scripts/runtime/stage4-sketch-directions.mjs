@@ -1,4 +1,4 @@
-import { GAME_STYLE_RULE } from './constants.mjs';
+import { APP_FRAME_RULE, GAME_FOCUS_RULE, GAME_STYLE_RULE } from './constants.mjs';
 
 /** 整组续作和单图请求共用同一轮构思，避免按编号预设美术倾向。 */
 const sketchPlan = '先读取本轮视觉 brief 和生成记录，复用本轮已有构思。首次出图前按 A、B、C 各记一句，再分发单图任务。'
@@ -7,13 +7,13 @@ const sketchPlan = '先读取本轮视觉 brief 和生成记录，复用本轮�
 /** 游戏保留场景和玩法状态，通过画面用色及用光探索不同氛围。 */
 export const sketchComparison = GAME_STYLE_RULE + '保持已确认的画法、代表场景、镜头、主体和玩法状态一致。'
   + '根据题材、世界观、目标受众和体验目标，在用户约束内自主构思三组适合本游戏的方案，配色、光影和氛围组合应明显不同。'
-  + sketchPlan;
+  + GAME_FOCUS_RULE + sketchPlan;
 
 /** 应用三稿固定核心任务，避免用不同页面、状态或操作流程代替视觉方案对比。 */
 export const appSketchComparison = '为同一核心任务独立绘制 A、B、C 三张完整代表页草图，保持页面、数据状态、关键信息和主要操作一致。'
   + '保持已确认的视觉风格、界面策略、核心任务承载方式、角色身份和目标视口一致，遵守用户明确指定的色值、布局等约束。'
   + '根据受众和使用场景构思三组方案，让构图、配色、光影和氛围明显不同，探索控件造型、材质和视觉层级。每张都要看清信息层级、真实文案、控件和反馈状态。'
-  + sketchPlan;
+  + APP_FRAME_RULE + sketchPlan;
 
 /** 初次设计、返修和实施共用同一边界，避免把 SDK 的内部就绪状态画成等待层。 */
 export const silentAdPreparation = '广告在后台静默准备，即使已点击也不显示等待层、进度或按钮加载态，不阻断输入。';

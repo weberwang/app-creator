@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { readModulePlan } from '../../skills/app-workflow-control/scripts/runtime/module-plan.mjs';
-import { withModuleEntityReview } from './module-rules-fixture.mjs';
+import { productionAnalysisFixture, withModuleEntityReview } from './module-rules-fixture.mjs';
 
 /** 创建具备机制裁决、可达状态和循环步骤的方案，直接使用与 V1 推进相同的校验。 */
 function fixture(t) {
@@ -24,6 +24,7 @@ function fixture(t) {
   const plan = {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, dependencies: [],
     purpose: '允许进入一次操作流程并在重试时恢复初始状态。',
+    productionAnalysis: productionAnalysisFixture('action', 'recovery'),
     dataLayer: {
       records: [{
         id: 'session-status', meaning: '本次操作会话的工作状态', identity: '当前操作会话只有一条记录',
@@ -152,6 +153,7 @@ test('可执行的机制、状态、流程和组合规则使用同一合同，�
   for (const f of [fixture(t), gameFixture(t, 'unity'), gameFixture(t, 'phaser')]) {
     assert.deepEqual(f.read(), f.plan);
     f.plan.entries = f.plan.entries.filter((entry) => entry.id !== 'recovery');
+    f.plan.productionAnalysis = productionAnalysisFixture('action');
     f.plan.rules.flows[0].functionIds = ['action'];
     f.plan.rules.flows[0].combinationIds = [];
     f.plan.rules.combinations = [];
@@ -227,6 +229,7 @@ test('遗漏组合裁决、遗漏方案条目和无归属的组合用例均被�
   const f = fixture(t);
   const flow = f.plan.rules.flows[0];
   f.plan.entries.push(f.entry('function', 'save', { trigger: '完成操作', resolution: '更新存档' }));
+  f.plan.productionAnalysis = productionAnalysisFixture('action', 'recovery', 'save');
   assert.throws(f.read, /流程遗漏方案条目.*save/);
   flow.functionIds.push('save');
   assert.throws(f.read, /缺少机制 action 与 save 的组合规则/);
@@ -242,6 +245,7 @@ test('两两裁决不能覆盖实际会共同触发的三项机制', (t) => {
   const f = fixture(t);
   const flow = f.plan.rules.flows[0];
   f.plan.entries.push(f.entry('function', 'save', { trigger: '完成操作', resolution: '更新存档' }));
+  f.plan.productionAnalysis = productionAnalysisFixture('action', 'recovery', 'save');
   flow.functionIds.push('save');
   const first = f.plan.rules.combinations[0];
   f.plan.rules.combinations.push(

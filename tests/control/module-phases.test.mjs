@@ -8,6 +8,7 @@ import { assertGroupDomains, checkGroupCoverage, revisionImpact } from '../../sk
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { approvePlan, moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
 /** 共享导航和两个互斥内容区，按引用组合，不复制整页。 */
 function groupData(sourceRef) {
@@ -54,6 +55,7 @@ for (const type of ['PAGE', 'MODULE']) {
       const work = await readWork(repo, workPath);
       work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
       const path = await putJson(repo, 'module.json', { schemaVersion: '1.0', workItemId: work.workItemId,
+        productionAnalysis: productionAnalysisFixture('submit'),
         entries: [{ kind: 'function', id: 'submit', command: 'node --version', requirementId: 'fixture-requirement-1' }] });
       work.modulePlanRef = await frozenReview(repo, path);
       await putJson(repo, workPath, work);
@@ -150,6 +152,7 @@ test('多步业务只返修指定组，保留共用组和 V1 决定，并重验�
   }));
   work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'plan.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, entries,
+    productionAnalysis: productionAnalysisFixture('flow'),
   }));
   await putJson(repo, workPath, work);
   await approvePlan(repo, workPath);
