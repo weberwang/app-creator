@@ -2,6 +2,7 @@ import { atomicWriteJson, WorkflowError } from './io.mjs';
 import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
 import { isGameProject, planGameProjectReturn } from './game-project.mjs';
 import { currentProductReview } from './product-stage-gates.mjs';
+import { captureProjectBaseline } from './project-baseline-reuse.mjs';
 import { planReturn, commitReturn } from './workflow-return.mjs';
 
 /** 平台导出和准备允许重新验证，实际发布开始后不得回滚外部事实。 */
@@ -36,10 +37,10 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason,
   const targets = resetTargets(work);
   const targetIndex = targets.findIndex(({ id }) => id === targetStage);
   if (targetIndex < 0) throw new WorkflowError('当前工作项不能重置到所选阶段');
-  // 重置定稿会清空本轮执行证据，预览必须同时告知用户实际会重新进入 V3 验证。
+  // 重置定稿会清空本轮执行证据，必须将 V3 验证一起纳入回退范围。
   const affectedStages = targets.slice(targetStage === 'V4' ? targetIndex - 1 : targetIndex).map(({ id }) => id);
   if (isGameProject(work)) {
-    return { nextWork: planGameProjectReturn(work, STAGES.indexOf(targetStage) + 1, reason.trim()), affectedStages };
+    return { nextWork: planGameProjectReturn(repo, work, STAGES.indexOf(targetStage) + 1, reason.trim()), affectedStages };
   }
   if (work.workItemType === 'PROJECT') {
     // 项目卡片以工作项版本区分轮次。追加失效范围，保留原确认记录供追溯。
@@ -51,7 +52,7 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason,
     nextWork.revision += 1;
     nextWork.transitionHistory ??= [];
     nextWork.transitionHistory.push({ from: work.globalState, to: 'INTAKE', revision: nextWork.revision,
-      resetProductStages: affectedStages, reason: reason.trim() });
+      resetProductStages: affectedStages, reason: reason.trim(), baselineBeforeReset: captureProjectBaseline(repo, work) });
     return { nextWork, affectedStages };
   }
   const scope = hud ? 'hud:' + targetStage : work.visual || work.moduleStage ? `visual:${targetStage}` : `stage:${targetStage}`;

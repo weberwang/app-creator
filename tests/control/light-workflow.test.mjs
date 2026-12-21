@@ -5,12 +5,22 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
-import { advanceVisual, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceVisual, canVerifyEngineering, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertWorkflowPolicy } from '../../skills/app-workflow-control/scripts/runtime/task-policy.mjs';
 import { STAGES } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 
 const CLI = resolve('skills/app-workflow-control/scripts/workflow-control.mjs');
+
+test('自动工程复验仅覆盖验证中的非视觉工程任务，不代办操作、验收或发布', () => {
+  const work = { globalState: 'VALIDATING', workItemType: 'FOUNDATION' };
+  assert.equal(canVerifyEngineering(work), true);
+  assert.equal(canVerifyEngineering({ ...work, workItemType: 'INTEGRATION' }), true);
+  for (const change of [{ globalState: 'REVIEW' }, { action: { approval: true } }, { visual: { stage: 'V4' } },
+    { workItemType: 'RELEASE' }, { workItemType: 'MODULE' }, { workItemType: 'PROJECT' }]) {
+    assert.equal(canVerifyEngineering({ ...work, ...change }), false);
+  }
+});
 
 /** 建立独占临时工程，所有本地验证写入均在该目录内。 */
 function temporaryProject(t) {
@@ -205,7 +215,28 @@ test('轻量任务通过plan与record生成关联记录，实际命令结果仍�
   work = read(repo, workPath);
   work.gateStatus.F3 = 'PASS';
   put(repo, workPath, work);
-  for (const state of ['VALIDATING', 'PASSED', 'COMPLETE']) call(repo, 'transition', ['--work-item', workPath, '--to', state]);
+  call(repo, 'transition', ['--work-item', workPath, '--to', 'VALIDATING']);
+  // 修改已登记的日志时，自动复验必须和普通通过入口一样拒绝，不能直接改写状态。
+  const validating = read(repo, workPath);
+  put(repo, logPath, '替换后的命令输出');
+  assert.match(JSON.stringify(call(repo, 'run', ['--work-item', workPath], 2)), /工程验证输入已变化/);
+  assert.deepEqual(read(repo, workPath), validating);
+  put(repo, logPath, executed.stdout);
+  const delivery = readFileSync(join(repo, 'lib/fix.dart'), 'utf8');
+  put(repo, 'lib/fix.dart', '提交验证后被替换的交付文件');
+  assert.match(JSON.stringify(call(repo, 'run', ['--work-item', workPath], 2)), /工程验证输入已变化/);
+  assert.deepEqual(read(repo, workPath), validating);
+  put(repo, 'lib/fix.dart', delivery);
+  assert.equal(call(repo, 'run', ['--work-item', workPath]).changed, true);
+  const passed = read(repo, workPath);
+  assert.equal(passed.globalState, 'PASSED');
+  assert.equal(passed.transitionHistory.at(-1).verificationSource, 'automatic');
+  assert.match(passed.transitionHistory.at(-1).engineeringInputHash, /^[a-f0-9]{64}$/);
+  assert.equal(passed.transitionHistory.at(-1).engineeringInputHash, validating.transitionHistory.at(-1).engineeringInputHash);
+  assert.equal(passed.transitionHistory.at(-1).evidence.path, work.evidenceRef.path);
+  assert.equal(call(repo, 'run', ['--work-item', workPath]).changed, false);
+  assert.deepEqual(read(repo, workPath), passed);
+  call(repo, 'transition', ['--work-item', workPath, '--to', 'COMPLETE']);
   const closed = call(repo, 'status', ['--work-item', workPath]);
   assert.equal(closed.metadata.workflowView.completionKind, 'task-complete');
   assert.equal(read(repo, workPath).globalState, 'COMPLETE');

@@ -1,4 +1,5 @@
 import { inspectStageHistory } from './app-workshop-state.mjs';
+import { reconcileProjectBaseline } from './project-baseline-reuse.mjs';
 import { prepareRecheck } from './workshop-recheck.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
 import { guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
@@ -24,6 +25,7 @@ import { currentProductReview, inspectProductStage, productConceptApprovals } fr
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { checkedLanguageDecision, languagePanel, scopeReviewTitle } from './stage2-languages.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
+import { projectInheritanceSource, planProjectInheritance } from './project-review-inheritance.mjs';
 import { DECISIONS, isProjectDecision, MAX_FEEDBACK_LENGTH, TOKEN } from './project-review-schema.mjs';
 import { canApplyRouteSelection, createRouteDraft, prepareRouteConfirmation, routeReviewPanel, routeSyncScope, updateRouteDraft } from './stage3-route-review.mjs';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
@@ -219,7 +221,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
         ...((item.stage === 3 || item.kind === 'monetization') && record?.selectionDetails && { selectionDetails: record.selectionDetails }),
         ...(slot.decisionRef && { reviewRef: slot.decisionRef, userMessageRef: record.userMessageRef,
-          decisionSource: reviewDecisionSource(record.userMessageRef) }), resettable,
+          decisionSource: reviewDecisionSource(record.userMessageRef),
+          ...(record.inheritedFrom && { approvalSource: 'inherited' }) }), resettable,
         ...(!resettable && { reason: waiting ? '请先重新确认立项构想。' : sourceChanged ? '审阅来源已发生变化。'
           : slot.decisionRef ? '该审阅已进入冻结或其他工作项的依据。' : '当前审阅尚无决定。' }),
         fingerprint: digest(JSON.stringify(slot)) });
@@ -260,7 +263,7 @@ export function assertPlanningStyleReviewFiles(repo, workItemPath, work, evidenc
 }
 
 /** 汇总每份活动表的最终内容，避免同一阶段的多张审阅先后覆盖彼此。 */
-export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, resumed) {
+export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, resumed, selected) {
   const root = projectRoot(repo);
   const workKey = digest(fileIdentityKey(root, repoPath(root, workItemPath).relative));
   const tables = new Map();
@@ -280,6 +283,7 @@ export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, 
     if (!reset) continue;
     const ref = slot.conceptRef ?? slot.reviewRef;
     if (ref?.inline) slot.inlineText = currentInlineText(root, slot, ref);
+    planProjectInheritance(slot, row, selected, resumed ?? work);
     // 预览和确认须计算出相同计划，旧轮次参与摘要使重复重置也不会复活旧令牌。
     slot.generation = digest('review-reset:' + row.fingerprint);
     slot.reviewReset = true;
@@ -294,6 +298,11 @@ export function planProjectSlotWrites(repo, workItemPath, work, rows, affected, 
     }
     delete slot.decisionRef;
   }
+  return projectTableWrites(tables);
+}
+
+/** 重置和继承共用表大小限制，避免整张活动表失去可读性。 */
+function projectTableWrites(tables) {
   return [...tables].map(([path, value]) => {
     if (Buffer.byteLength(JSON.stringify(value, null, 2)) + 1 > 1024 * 1024) throw new WorkflowError('审阅状态超过大小上限');
     return { path, value };
@@ -549,8 +558,7 @@ function storedProjectDecision(root, slot) {
 }
 
 /** 返回与当前轮次及实际工件绑定的用户决定。 */
-function panelState(config, target, slot, token) {
-  const record = storedProjectDecision(target.root, slot);
+function panelState(config, target, slot, token, record = storedProjectDecision(target.root, slot)) {
   const routes = routeReviewPanel(target, slot, record);
   const text = routes?.reviewText ?? target.text;
   const globalFields = target.variant.globalFields;
@@ -580,6 +588,7 @@ function panelState(config, target, slot, token) {
     ...(target.variant.client && details && { selectionDetails: details }),
     ...(reviewRef ? { reviewRef } : {}), ...(selectedId ? { selectedId } : {}) };
   return { ...value, decision, userMessageRef, decisionSource, decisionRef, ...(selectedId ? { selectedId } : {}),
+    ...(record.inheritedFrom && { inheritedFrom: record.inheritedFrom }),
     ...(record.routeSelectionRef && { routeSelectionRef: record.routeSelectionRef }),
     ...(config.stage === 3 && record.deletionPlans?.length ? { deletionPlans: record.deletionPlans } : {}),
     ...(details ? { selectionDetails: details } : {}),
@@ -660,6 +669,7 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     if (phase === 2 && !inspectProductStage(root, work, 3)) {
       throw new WorkflowError('阶段 3 技术方案、技术路线或上游审阅依据不一致，不能冻结');
     }
+    if (phase === 2) reconcileProjectBaseline(root, work);
     await atomicWriteJson(root, source, work);
     return { stageId: work.stageId, state: work.globalState, changed: true,
       ...progressCleanup(root, source, work, projectReviewStage) };
@@ -723,6 +733,11 @@ async function show(config, root, workItemPath, args, signal) {
         }
       }
       signal?.throwIfAborted();
+      // 只在普通送审中尝试继承，用户从重审入口进入时始终展示待审卡。
+      if (!recheck && previous?.inheritanceCandidate) {
+        const record = inheritedProjectDecision(config, target, slot, previous);
+        if (record) return applyProjectInheritance(config, target, slot, args, previous, record, signal);
+      }
       await saveReviewSlot(root, target.location, slot);
       if (recheck?.nextWork) {
         // 工作项写入失败时还原原审阅槽，防止旧决定被半完成的回退遮蔽。
@@ -743,6 +758,44 @@ async function show(config, root, workItemPath, args, signal) {
     const panel = panelState(config, target, slot, token);
     return args.reopenGeneration ? panel : archiveProjectPanel(config, target, slot, panel, true);
   }, { name: config.show, signal });
+}
+
+/** 用原轮次回读真实批准，再按本次文档与路线复核；无效候选退回普通送审。 */
+function inheritedProjectDecision(config, target, slot, previous) {
+  try {
+    const source = projectInheritanceSource(target, previous);
+    if (!source) return;
+    const record = storedProjectDecision(target.root, source);
+    if (record?.decision !== 'APPROVED' || !isDeepStrictEqual(record.selectionDetails, slot.routeDraft?.selectionDetails)) return;
+    panelState(config, target, source, undefined, record);
+    if (config.stage === 3) assertTechnicalRouteApproval(target.root, record, target.text);
+    return { ...record, generation: slot.generation, basis: slot.basis, inheritedFrom: source.decisionRef };
+  } catch { return; }
+}
+
+/** 只替换决定与活动槽，不改写用户已确认的文档。回读期间任一上游变化均回滚本次批量写入。 */
+async function applyProjectInheritance(config, target, slot, args, previous, record, signal) {
+  const { root, location, workItemPath, directory } = target;
+  const tables = new Map();
+  /** 写入前的活动槽和写入后的材料任一变化，都应要求重新核对。 */
+  const changed = () => new WorkflowError('审阅依据已变化，请重新打开卡片');
+  if (!isDeepStrictEqual(previous, readReviewSlot(root, location, tables))) throw changed();
+  const path = `${directory}/decision-${randomUUID()}.json`;
+  slot.decisionRef = { path, sha256: digest(JSON.stringify(record, null, 2) + '\n') };
+  delete slot.inlineText;
+  if (slot.routeDraft) slot.routeDraft.version = record.routeDraftVersion;
+  if (location.key) tables.get(location.path)[location.key] = slot;
+  else tables.set(location.path, slot);
+  const writes = [{ path, value: record }, ...projectTableWrites(tables)];
+  const panel = await commitReviewWrites(root, [{ writes }], () => {
+    signal?.throwIfAborted();
+    const current = loadTarget(config, root, workItemPath, args, true);
+    const saved = readSlot(current);
+    if (saved?.generation !== slot.generation || !sameRef(saved.decisionRef, slot.decisionRef)
+      || !inheritedProjectDecision(config, current, saved, previous)) throw changed();
+    return panelState(config, current, saved);
+  });
+  return archiveProjectPanel(config, target, slot, panel, true);
 }
 
 /** 保存决定和恢复标签都核对令牌绑定的同一轮次及全部源文件。 */

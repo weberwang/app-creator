@@ -1,3 +1,4 @@
+import { captureProjectBaseline, projectBindingHash, reconcileProjectBaseline } from './project-baseline-reuse.mjs';
 import { createHash } from 'node:crypto';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
 import { checkedLanguageDecision } from './stage2-languages.mjs';
@@ -32,7 +33,7 @@ export function isGameProject(work) {
 }
 
 /** 计算游戏项目阶段回退，保留文件与其他工作项的历史记录。 */
-export function planGameProjectReturn(work, returnTo, reason) {
+export function planGameProjectReturn(repo, work, returnTo, reason) {
   const phase = PROJECT_STAGES.indexOf(work.stageId) + 1;
   if (!Number.isInteger(returnTo) || returnTo < 1 || returnTo > phase || !reason?.trim()) {
     throw new WorkflowError('回退须指定当前或更早的游戏阶段和真实原因');
@@ -44,6 +45,11 @@ export function planGameProjectReturn(work, returnTo, reason) {
   delete nextWork.blockedRecord;
   nextWork.revision += 1;
   nextWork.gameReturnReason = reason;
+  if (work.globalState === 'COMPLETE') {
+    // 在旧阶段清单被覆盖前固定比较依据。重审完成前原基线始终不可用。
+    (nextWork.transitionHistory ??= []).push({ from: 'COMPLETE', to: 'RETURN', revision: nextWork.revision,
+      reason, baselineBeforeReset: captureProjectBaseline(repo, work) });
+  }
   return nextWork;
 }
 
@@ -335,7 +341,7 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
     const phase = PROJECT_STAGES.indexOf(work.stageId) + 1;
     const completed = work.globalState === 'COMPLETE';
     if (returnTo !== undefined) {
-      work = bindWorkSource(planGameProjectReturn(work, returnTo, reason), workItem);
+      work = bindWorkSource(planGameProjectReturn(repo, work, returnTo, reason), workItem);
     } else {
       if (completed) throw new WorkflowError('游戏技术方案已完成，变更前请先回退');
       const { inventory } = checkCompletedStages(repo, work, phase - 1);
@@ -353,7 +359,10 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
     if (returnTo === undefined) work.revision += 1;
     const metadata = returnTo !== undefined ? { reason } : {};
     if (returnTo !== undefined) work.gameReturnReason = reason;
-    else if (phase === PROJECT_STAGES.length) delete work.gameReturnReason;
+    else if (phase === PROJECT_STAGES.length) {
+      delete work.gameReturnReason;
+      reconcileProjectBaseline(repo, work);
+    }
     await atomicWriteJson(repo, workItem, work);
     if (returnTo === undefined) Object.assign(metadata, progressCleanup(repo, workItem, work, PROJECT_STAGES[phase - 1]));
     return response({ status: 'PASS', work, changed: true, metadata });
@@ -388,11 +397,6 @@ export function assertSameGameProject(repo, work, source, label) {
   }
 }
 
-/** 产品重新确认也能使旧任务失效，即使技术方案没有改动。 */
-function gameProjectDigest(project) {
-  return digest(JSON.stringify([1, 2, 3].map((phase) => project.gameStageRefs?.[phase]?.sha256)));
-}
-
 /** 判断标准目录中的项目是否管理此后续工作项。 */
 function matchesGameProject(work, item) {
   return isGameProject(item) && item.stack === work.stack && item.projectId === work.projectId;
@@ -411,7 +415,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   const project = matches[0].work;
   if (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE') throw new WorkflowError('阶段 3 技术方案完成后才能绑定游戏工程');
   const { monetizationId, channels, languages, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
-  work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative, sha256: gameProjectDigest(project) };
+  work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative, sha256: projectBindingHash(project, work) };
   if (work.workItemType === 'FOUNDATION' && work.workflowMode === 'light') throw new WorkflowError('从零游戏的阶段 4 基础工程使用标准模式');
   if (work.workItemType === 'SCENE') {
     work.gameMount = mount ?? 'content';
@@ -458,7 +462,7 @@ function currentGameProject(repo, work) {
   const project = readJson(repo, work.gameProjectRef.path, '游戏项目方案');
   if (!matchesGameProject(work, project) ||
       project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE' ||
-      gameProjectDigest(project) !== work.gameProjectRef.sha256) {
+      projectBindingHash(project, work) !== work.gameProjectRef.sha256) {
     throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更，请在重审完成后用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
   const { monetizationId, channels, languages, plan } = checkCompletedStages(repo, project, PROJECT_STAGES.length);

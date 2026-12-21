@@ -443,6 +443,15 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   write(repo, report.nativeSourceRef.path, '已变化的正式宿主');
   assert.throws(() => assertGameProjectReady(repo, scene, verifyFoundation), /SHA-256/);
   write(repo, report.nativeSourceRef.path, '正式宿主');
+  // 同一份架构重新签署后，原基础工程和已送审的场景仍须能通过所有实际证据检查。
+  passed(call('game-stage', ...shared, '--return-to', '3', '--reason', '复核原架构'));
+  assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 3/);
+  const sameArchitecture = await confirmArchitecture();
+  assert.notEqual(sameArchitecture.approval.userMessageRef, renewedDecision.approval.userMessageRef);
+  passed(submit('same-architecture', { ...architecture, approval: sameArchitecture.approval }));
+  const reuse = loadWork(repo, projectPath).transitionHistory.at(-1).baselineReuse;
+  assert.equal(reuse.bindingHash, foundation.gameProjectRef.sha256);
+  assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
   const rolledBack = passed(call('game-stage', ...shared, '--return-to', '2', '--reason', '核心循环变更'));
   assert.equal(rolledBack.metadata.progress, '进度 2·返工中');
   assert.deepEqual(Object.keys(loadWork(repo, projectPath).gameStageRefs), ['1']);

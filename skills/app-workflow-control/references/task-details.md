@@ -29,7 +29,7 @@
 ## 返工和中断恢复
 
 1. 用 `status` 确认工作项和唯一恢复点。工程返工用 `transition --to RETURN --reason <原因> --affected-scope <影响范围>`。游戏 PROJECT 回退用 `game-stage --return-to`，非游戏 PROJECT 用[工坊重置](workshop-stage-reset.md)。仅暂停等待用 `BLOCKED`，解除后沿用同一轮仍有效的审阅。
-2. 已冻结的上游换版时先完成上游重审。仅未冻结计划的 `INTAKE` 或 `RETURN` 工作项可执行 `rebind-upstream`，其余可返工任务先重置。旧版范围文件保留原样，变更生产范围时用新路径传 `--production-scope`，按实际批次同时提供 `--production-batch` 和适用的 `--production-dependencies`。重绑保留原工作项编号，记录前后来源，清除旧批准和质量门，重新从 F0 核对。
+2. 上游换版先完成必要的决定和[联动复核](review-reuse.md)。生产依据仍有效时直接继续。确需重绑时，仅未冻结计划的 `INTAKE` 或 `RETURN` 工作项可执行 `rebind-upstream`，其余可返工任务先重置。旧版范围文件保留原样，变更生产范围时用新路径传 `--production-scope`，按实际批次同时提供 `--production-batch` 和适用的 `--production-dependencies`。重绑保留原工作项编号，记录前后来源，清除旧批准和质量门，重新从 F0 核对。
 3. 按真实复核结果创建独立 JSON 文件，例如 `{"gateAssessments":{"F0":{"status":"PASS","reason":"已核对变更后的接口归属和可写范围"}}}`。仅填写已评估的门，状态可为 `PASS`、`FAIL` 或 `NOT_RUN`。用 `reassess --spec <复核记录路径>` 补交。已有完整新计划时也可直接用新路径执行 `plan`。实施前已确认的阶段 4 设计卡、V1 方案可留在本轮审阅目录，旧执行状态及无关文件不可复用。
 4. 按 `next` 执行 `transition --to <恢复点> --return-resolution <实际解决说明>`。F3 仍需工程执行证据，F4 仍需精确授权。
 

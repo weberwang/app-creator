@@ -472,10 +472,10 @@
         || params.name === 'prepare_workshop_continuation');
       const sending = method === 'workshop/deliver' || method === 'ui/message';
       const writing = method === 'tools/call' && !window.workshopReviewShell?.readOnly(params?.name);
-      // 预览期间保留原窗口及附件，同时拒绝已排队的写入，防止与回退确认交错。
+      // 等待确认期间保留原窗口及附件，同时拒绝已排队的写入，防止与回退确认交错。
       if (panel.inert && (writing || submitting || sending)) {
         current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
-          error: { code: -32603, message: '请先取消上一步审阅的回退预览。' } }, '*');
+          error: { code: -32603, message: '请先完成或取消回退。' } }, '*');
         return;
       }
       if (writing) {

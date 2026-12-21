@@ -8,6 +8,7 @@ import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/
 import { rebindUpstream } from '../../skills/app-workflow-control/scripts/runtime/upstream-rebinding.mjs';
 import { assertProductProjectReady, assertProjectReady, bindProductProject } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
 import { advanceProjectReviewStage } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { projectBindingHash } from '../../skills/app-workflow-control/scripts/runtime/project-baseline-reuse.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
@@ -74,6 +75,24 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   }
   const input = { repo, workItem, reason: '按新技术方案重验模块' };
   const original = loadWork(repo, workItem);
+  // 技术稿原文未变时仍尊重用户发起的重审；新确认完成后不向已绑定模块传播轮次变化。
+  await commitWorkshopReset(repo, workPath, planWorkshopReset(repo, workPath, loadWork(repo, workPath), 'global-baseline', '重新核对技术方案'));
+  assert.throws(() => assertProductProjectReady(repo, original), /尚未完成/);
+  const repeated = await approve(3, callStage3ReviewTool, { architecturePath });
+  assert.notEqual(repeated.userMessageRef, technical.userMessageRef);
+  await advanceProjectReviewStage(repo, { ...scope, decisionRef: repeated.decisionRef });
+  const inherited = loadWork(repo, workPath).transitionHistory.at(-1).baselineReuse;
+  assert.equal(inherited.bindingHash, original.productProjectRef.sha256);
+  assert.notEqual(inherited.approvalHash, inherited.previousApprovalHash);
+  const damaged = loadWork(repo, workPath);
+  damaged.transitionHistory.at(-1).baselineReuse.bindingHash = 'a'.repeat(64);
+  assert.equal(projectBindingHash(damaged), inherited.approvalHash);
+  assert.doesNotThrow(() => assertProductProjectReady(repo, original));
+  assert.deepEqual(loadWork(repo, workItem), original);
+  const consumer = { ...draft };
+  bindProductProject(repo, consumer);
+  assert.deepEqual(consumer.productProjectRef, original.productProjectRef);
+  assert.throws(() => assertProductProjectReady(repo, { ...original, workItemType: 'RELEASE' }), /重新绑定/);
   await assert.rejects(rebindUpstream(input), /未变化/);
   await commitWorkshopReset(repo, workPath, planWorkshopReset(repo, workPath, loadWork(repo, workPath), 'global-baseline', '调整接口'));
   await assert.rejects(rebindUpstream(input), /尚未完成/);

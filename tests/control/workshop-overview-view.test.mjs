@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 
 /** 以可控 DOM 执行真实阶段阅览脚本，并记录所有工具调用。 */
-async function createView(callTool, snapshot, inlineFactory) {
+async function createView(callTool, snapshot, inlineFactory, clipboard, sendMessage) {
   const assetRoot = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
   const [overview, workshop] = await Promise.all([
     readFile(new URL('workshop-stage-overview.html', assetRoot), 'utf8'),
@@ -26,13 +26,14 @@ async function createView(callTool, snapshot, inlineFactory) {
     };
   }
   const get = (id) => nodes.get(id) ?? nodes.set(id, element(id)).get(id);
-  const window = { addEventListener() {}, ...(inlineFactory && { mountWorkshopInlineReview: inlineFactory }) };
+  const window = { addEventListener() {}, navigator: { clipboard }, ...(inlineFactory && { mountWorkshopInlineReview: inlineFactory }) };
   const context = createContext({ window, URL, document: { getElementById: get, createElement: element } });
   runInContext(await readFile(new URL('workshop-history.js', assetRoot), 'utf8'), context);
+  runInContext(await readFile(new URL('workshop-card-actions.js', assetRoot), 'utf8'), context);
   for (const source of [overview, workshop]) {
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
-  context.mountProjectWorkshop({ callTool, projectPath: 'D:/项目', snapshot, rawRequest: async () => ({}) });
+  context.mountProjectWorkshop({ callTool, sendMessage, projectPath: 'D:/项目', snapshot, rawRequest: async () => ({}) });
   return { get, wait: () => new Promise((resolve) => setImmediate(resolve)) };
 }
 
@@ -90,6 +91,178 @@ test('阶段 5 默认列出工作项并将待审和阻塞排在完成项之前',
   assert.match(textOf(cards[2]), /完成页.*V4.*已完成/);
   assert.equal(buttonFor(cards[1], '打开审阅卡'), null);
   assert.equal(panel.get('workshop-module-overview-back').hidden, true);
+});
+
+/** 每个入口独立挂载，记录登记参数、实际发送内容及剪贴板回退行为。 */
+async function createRepairView({ reviews = [], overrides = {}, response = {}, unavailable = false, send, clipboard = true } = {}) {
+  const calls = [], messages = [], copies = [];
+  const snapshot = stageSnapshot();
+  snapshot.current.state = reviews.length ? 'REVIEW' : 'RETURN';
+  const repair = { workItemId: 'home', title: '首页', visualStage: 'V2', repairKey: 'home-repair',
+    ...(!reviews.length && { reason: '调整主色', returnState: 'PROPOSAL' }) };
+  const item = { ...moduleOverview[2], state: snapshot.current.state, repair, reviews, nextStep: '普通阶段说明' };
+  const receipt = { requestId: 'request-home', workItemPath: item.workItemPath, projectPath: 'D:/项目',
+    status: 'registered', message: '服务端登记的返修消息', ...overrides };
+  /** 区分只读请求和返修登记，捕获意外重置或提交。 */
+  async function callTool(name, args) {
+    calls.push({ name, args: { ...args } });
+    if (name === 'read_app_workshop_stage') {
+      return { stageId: args.stageId, ...(args.moduleOverview ? { moduleOverview: [item] } : item) };
+    }
+    if (name === 'prepare_workshop_repair') return {
+      workItemPath: item.workItemPath, repairKey: repair.repairKey, ...(args.batchId && { batchId: args.batchId }),
+      workshopContinuation: receipt, ...response,
+    };
+    throw new Error('非预期工具 ' + name);
+  }
+  /** 保留完整参数以确认前端只转发登记消息与对应回执。 */
+  async function sendMessage(...args) {
+    messages.push(args);
+    await send?.();
+  }
+  const panel = await createView(callTool, snapshot, undefined, clipboard ? {
+    /** 记录复制内容，核对其中没有用户意见或内部路径。 */
+    async writeText(text) { copies.push(text); },
+  } : undefined, unavailable ? undefined : sendMessage);
+  await panel.wait();
+  return { panel, content: panel.get('workshop-preview-content'), calls, messages, copies, receipt };
+}
+
+for (const entry of ['概览', '详情']) {
+  test('无审阅记录的待返修工作项从' + entry + '发送一次登记消息，等待中防双击', async () => {
+    let finish;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    const { panel, content, calls, messages, copies, receipt } = await createRepairView({ send: () => pending });
+    assert.match(textOf(content), /待返修.*调整主色.*修订方案.*重新送审/);
+    assert.doesNotMatch(textOf(content), /普通阶段说明/);
+    if (entry === '详情') {
+      buttonFor(content, '查看详情').dispatch('click');
+      await panel.wait();
+      assert.equal(panel.get('workshop-preview-status').textContent, '待返修');
+      assert.match(textOf(content), /调整主色.*修订方案/);
+    }
+    assert.equal(buttonFor(content, '复制返修指令'), null);
+    const button = buttonFor(content, '发送返修指令');
+    button.dispatch('click');
+    button.dispatch('click');
+    await panel.wait();
+    button.dispatch('click');
+    finish();
+    await panel.wait();
+    assert.deepEqual(calls.map(({ name }) => name), [
+      'read_app_workshop_stage', ...(entry === '详情' ? ['read_app_workshop_stage'] : []), 'prepare_workshop_repair',
+    ]);
+    assert.deepEqual(calls.at(-1).args, { projectPath: 'D:/项目', workItemPath: 'work/pending.json', repairKey: 'home-repair' });
+    assert.deepEqual(messages, [[receipt.message, receipt]]);
+    assert.match(textOf(content), /已提交返修指令/);
+    assert.ok(buttonFor(content, '发送返修指令')?.disabled ?? true);
+    assert.deepEqual(copies, []);
+  });
+}
+
+test('返修消息已送达时不再向对话发送', async () => {
+  const { panel, content, messages } = await createRepairView({ overrides: { status: 'waiting' } });
+  buttonFor(content, '发送返修指令').dispatch('click');
+  await panel.wait();
+  assert.deepEqual(messages, []);
+  assert.match(textOf(content), /已提交返修指令/);
+});
+
+test('另一窗口正在投递返修时不重发，也不提示手动发送', async () => {
+  const { panel, content, messages } = await createRepairView({ overrides: { status: 'delivering' } });
+  buttonFor(content, '发送返修指令').dispatch('click');
+  await panel.wait();
+  assert.deepEqual(messages, []);
+  assert.match(textOf(content), /正在发送/);
+  assert.equal(buttonFor(content, '复制返修指令'), null);
+});
+
+test('返修投递途中进入详情沿用同一个请求，原回执更新当前提示', async () => {
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const { panel, content, messages } = await createRepairView({ send: () => pending });
+  buttonFor(content, '发送返修指令').dispatch('click');
+  buttonFor(content, '查看详情').dispatch('click');
+  await panel.wait();
+  assert.equal(buttonFor(content, '发送返修指令').disabled, true);
+  finish();
+  await panel.wait();
+  assert.equal(messages.length, 1);
+  assert.match(textOf(content), /已提交返修指令/);
+});
+
+test('回执项目、工作项、返修标识或批次错绑时提示刷新，不发送或复制', async () => {
+  for (const options of [
+    { overrides: { projectPath: 'D:/其他项目' } }, { overrides: { workItemPath: 'work/other.json' } },
+    { response: { repairKey: 'other-repair' } }, { response: { batchId: 'other' } },
+  ]) {
+    const { panel, content, messages, calls } = await createRepairView(options);
+    buttonFor(content, '发送返修指令').dispatch('click');
+    await panel.wait();
+    assert.equal(calls.at(-1).name, 'prepare_workshop_repair');
+    assert.deepEqual(messages, []);
+    assert.doesNotMatch(textOf(content), /已提交返修指令/);
+    assert.match(textOf(content), /请刷新工坊/);
+    assert.equal(buttonFor(content, '复制返修指令'), null);
+  }
+});
+
+test('发送不可用时可复制原恢复指令，避免泄露退回意见和内部路径', async () => {
+  const { panel, content, copies } = await createRepairView({ unavailable: true });
+  buttonFor(content, '发送返修指令')?.dispatch('click');
+  await panel.wait();
+  buttonFor(content, '复制返修指令').dispatch('click');
+  await panel.wait();
+  assert.match(textOf(content), /已复制，请粘贴到原 Codex 对话/);
+  assert.equal(copies.length, 1);
+  assert.match(copies[0], /home · V2.*本轮返修意见.*无需重复执行或重置/);
+  assert.doesNotMatch(copies[0], /调整主色|pending.json/);
+});
+
+test('退回意见仅展示一次，切换后按当前批次发送，失败时可手动复制', async () => {
+  const reviews = ['first', 'second'].map((id) => ({ id, title: id, workItemPath: 'work/pending.json',
+    decision: 'REJECTED', batchId: id, feedback: '修订意见' + id }));
+  const { panel, content, calls, messages, receipt } = await createRepairView({
+    reviews, clipboard: false,
+    /** 模拟宿主拒绝发送，确认不会自动重试。 */
+    async send() { throw new Error('宿主拒绝发送'); },
+  });
+  assert.equal(textOf(content).match(/修订意见first/g)?.length, 1);
+  buttonFor(content, '查看详情').dispatch('click');
+  await panel.wait();
+  assert.equal(textOf(content).match(/修订意见first/g)?.length, 1);
+  buttonFor(panel.get('workshop-review-tabs'), 'second').dispatch('click');
+  assert.equal(textOf(content).match(/修订意见second/g)?.length, 1);
+  buttonFor(content, '发送返修指令').dispatch('click');
+  await panel.wait();
+  assert.deepEqual(calls.at(-1), { name: 'prepare_workshop_repair', args: {
+    projectPath: 'D:/项目', workItemPath: 'work/pending.json', repairKey: 'home-repair', batchId: 'second',
+  } });
+  assert.deepEqual(messages, [[receipt.message, receipt]]);
+  assert.match(textOf(content), /失败|未能|无法|拒绝发送|未发送/);
+  buttonFor(content, '复制返修指令').dispatch('click');
+  await panel.wait();
+  assert.match(textOf(content), /请手动复制/);
+  const input = content.children[0].children.find(({ tag }) => tag === 'textarea');
+  assert.ok(input.readOnly);
+  assert.match(input.value, /home · V2 · second/);
+  assert.doesNotMatch(input.value, /修订意见|first/);
+});
+
+test('新稿、受阻、同步、待送审及完成状态不展示返修入口', async () => {
+  const repair = { workItemId: 'home', title: '首页', visualStage: 'V2', reason: '原意见', repairKey: 'home-repair' };
+  const rejected = { id: 'old', title: '旧稿', decision: 'REJECTED' };
+  const current = { ...moduleOverview[2], state: 'RETURN', repair };
+  const items = [
+    ...moduleOverview.slice(0, 2).map((item) => ({ ...item, repair, reviews: [rejected] })),
+    ...[true, false].map((openable) => ({ ...current, reviews: [rejected, { ...current.reviews[0], openable }] })),
+    { ...current, reviews: [{ id: 'selected', title: '同步', decision: 'ROUTES_SELECTED' }] },
+  ];
+  const panel = await createView(async (_, args) => ({ stageId: args.stageId, moduleOverview: items }), stageSnapshot());
+  await panel.wait();
+  const content = panel.get('workshop-preview-content');
+  for (const label of ['待审阅', '待送审', '待同步', '受阻', '已完成']) assert.ok(textOf(content).includes(label));
+  assert.doesNotMatch(textOf(content), /待返修|返修指令|原意见/);
 });
 
 test('工作项详情按需读取，返回后旧的异步响应不能覆盖概览', async () => {

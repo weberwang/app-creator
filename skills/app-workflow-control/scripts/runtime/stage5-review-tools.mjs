@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, previewFields,
+import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, originalManifestRef, previewFields,
   readReferenced, readReviewSlotFiles, registerReviewSlot, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { isTargetReview } from './target-review.mjs';
 import { approvedDecomposition, assertModuleDecision, EVIDENCE_KINDS, EVIDENCE_SELECTIONS, EVIDENCE_STAGES, KINDS, loadManifest, readModelBytes } from './stage5-review-validation.mjs';
@@ -400,6 +400,47 @@ function assertSubmissionReady(repo, work, manifest) {
   assertGameReviewStates(repo, work, manifest, plan?.entries);
 }
 
+/** 运行验收、版本、发布和控制器交稿均有独立的来源身份，继续要求精确路径。 */
+function canReuseManifest(binding) {
+  return ['V1', 'V2', '4', '6', '7'].includes(binding.stage) && !isTargetReview(binding);
+}
+
+/** 清单字节之外，工作项还绑定生产批次、影响评估、上游输入和当前轮次。 */
+function reviewInputHash(work) {
+  return digest(JSON.stringify(work));
+}
+
+/** 展示和查询都回到原清单验签。副本只用于查找，后续令牌和引用仍指向原件。 */
+function resolveManifest(state, allowReuse = true) {
+  const { binding, work } = state;
+  const exact = currentSlot(binding);
+  const requested = { ...state, slot: exact };
+  if (exact || !allowReuse || !canReuseManifest(binding)) return requested;
+  const ref = originalManifestRef(binding);
+  if (!ref) return requested;
+  try {
+    // 总览查询可能跳过附件读取，复用时仍须完整核验原清单、组内附件、图源及上游决定。
+    const original = loadCurrent(binding.repo, { workItemPath: binding.workItemPath, manifestPath: ref.path }, binding.kind);
+    const current = original.binding;
+    if (current.manifestRef.path !== ref.path || current.manifestRef.sha256 !== ref.sha256
+      || slotKey(current) !== slotKey(binding)) return requested;
+    const slot = currentSlot(current);
+    if (!slot || slot.resetStage || slot.invalidInputs?.length || slot.displayedImageHash !== current.displayedImageHash
+      || slot.decompositionDecisionRef?.path !== current.decompositionDecisionRef?.path) return requested;
+    const decision = currentDecision(current, slot);
+    if (decision?.decision !== 'APPROVED' || decision.reviewId !== binding.reviewId || decision.deliverySubmissionId
+      || decision.reviewInputHash !== reviewInputHash(work) || decision.reviewInputHash !== reviewInputHash(original.work)
+      || decision.decompositionDecisionRef?.path !== current.decompositionDecisionRef?.path) return requested;
+    assertSubmissionReady(binding.repo, original.work, original.content.manifest);
+    if (binding.kind === 'module-plan') assertCombinedEntityReceipt(binding.repo, original.content.entityData, decision);
+    return { ...original, slot, manifestRef: current.manifestRef };
+  } catch (error) {
+    // 原件或批准依据失效时，副本走原有新稿流程。新清单自身的校验错误在本函数外抛出。
+    if (!(error instanceof WorkflowError)) throw error;
+    return requested;
+  }
+}
+
 /** 展示时锁定当前版本；切换回旧清单也必须使用新一代令牌。 */
 async function show(repo, args, signal, kind, reopen = false) {
   const root = projectRoot(args.projectPath ?? repo);
@@ -407,16 +448,20 @@ async function show(repo, args, signal, kind, reopen = false) {
   /** 仅显式整组登记时收窄到调用方列出的已验证工作项。 */
   const open = async (requestedPaths) => {
     signal?.throwIfAborted();
-    const { binding, content, work } = loadCurrent(root, { ...args, projectPath: root }, kind);
+    const requested = loadCurrent(root, { ...args, projectPath: root }, kind);
+    const { content, work } = requested;
     if (!reopen) assertSubmissionReady(root, work, content.manifest);
-    if (!kind && EVIDENCE_KINDS.includes(binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
+    if (!kind && EVIDENCE_KINDS.includes(requested.binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
     if (!kind && content.v3) throw new WorkflowError('V2 拆解和布局须通过各自的专用审阅卡片展示');
-    if (!kind && binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V2 正式资产卡片');
+    if (!kind && requested.binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V2 正式资产卡片');
     if (!kind && content.animation) throw new WorkflowError('帧动画须使用 V2 专用审阅卡片');
     if (kind === 'asset-review') await setFormalImageDimensions(root, content);
     if (content.v3?.revised) await assertRevisionCanvas(root, content);
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
-    let slot = currentSlot(binding);
+    // 异步预览准备完成后再读取槽，避免重开过程中漏掉重置。保留已计算好图片尺寸的展示副本。
+    const resolved = resolveManifest(requested, !reopen && !requestedPaths);
+    const { binding } = resolved;
+    let { slot } = resolved;
     // 定位与打开之间可能发生重置，不能换用同名的新一轮或已作废的上游材料。
     if (reopen && (!slot || (args.generation !== undefined && slot.generation !== args.generation)
       || consumesReview(content.manifest, slot.invalidInputs ?? []))) {
@@ -431,7 +476,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     }, requestedPaths);
     signal?.throwIfAborted();
     const token = reopen ? saveMemoryReviewToken({ ...binding, generation: slot.generation }) : saveBinding({ ...binding, generation: slot.generation });
-    const snapshot = { ...panel, token, ...(animation && { animation }) };
+    const snapshot = { ...panel, token, ...(animation && { animation }), ...(resolved.manifestRef && { manifestRef: resolved.manifestRef }) };
     const result = reopen ? snapshot : await archiveDelivery(binding, slot, snapshot, true);
     return delivery ? { ...result, delivery } : result;
   };
@@ -448,10 +493,10 @@ export function reopenStage5Review(repo, args, kind, signal) {
 
 /** 展示状态查询不创建令牌、审阅目录或工作项锁。 */
 function read(repo, args, kind, verifyFiles = true) {
-  const { binding, content } = loadCurrent(repo, args, kind, verifyFiles);
-  const slot = currentSlot(binding);
+  const { binding, content, slot, manifestRef } = resolveManifest(loadCurrent(repo, args, kind, verifyFiles));
   const panel = panelState(binding, content, slot);
-  return content.animation && verifyFiles ? verifyApprovedAnimation(binding, slot, panel) : panel;
+  if (manifestRef) panel.manifestRef = manifestRef;
+  return content.animation && (verifyFiles || manifestRef) ? verifyApprovedAnimation(binding, slot, panel) : panel;
 }
 
 /** 按令牌复核工作项、清单、图像和当前登记代次。 */
@@ -740,6 +785,7 @@ async function prepareSubmission(binding, args, signal, state) {
     workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
     manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
     submittedAt: new Date().toISOString(),
+    ...(args.decision === 'APPROVED' && canReuseManifest(current) && { reviewInputHash: reviewInputHash(work) }),
     ...(content.manifest.confirmVisualBaseline && args.decision === 'APPROVED' && { confirmVisualBaseline: true }),
     ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),
     ...(current.versionAcceptanceRef && { versionAcceptanceRef: current.versionAcceptanceRef }),

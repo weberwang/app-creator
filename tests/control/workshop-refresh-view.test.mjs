@@ -577,11 +577,10 @@ async function previousPanel() {
       if (service.fail) throw new Error('发送失败');
     },
   }, {
-    /** 只接受单卡预览，不允许回退整个阶段。 */
+    /** 核对旧稿时才提供批次号，打开表单不能提前读取。 */
     preview_app_workshop_review_reset(args) {
-      calls.push(['preview', args.workItemPath, args.reviewId]);
-      return { token: 'bound', review: { ...target, batchId: 'shop', historyId: service.historyId }, affectedStages: [{ id: 'V2' }],
-        affectedReviews: [{ ...target, decision: 'APPROVED' }], retainedReviews: [] };
+      calls.push(['preview', args.workItemPath, args.reviewId, args.reason]);
+      return { token: 'bound', review: { ...target, batchId: 'shop', historyId: service.historyId } };
     },
     /** 仅在真实点击确认后切换至重置后的模块轮次。 */
     apply_app_workshop_review_reset(args) {
@@ -656,10 +655,9 @@ test('单卡重置拒绝空白原因，准备失败或凭据不符时保留原�
     await ui.settle();
     assert.deepEqual(calls.splice(0), ['补充方案']);
     assert.match(ui.get('workshop-reset-status').textContent, reply instanceof Error ? /暂时无法读取审阅/ : /审阅已变化/);
-    assert.equal(ui.get('workshop-reset-result').hidden, true);
     assert.equal(reason.value, '补充方案');
     assert.equal(confirm.disabled, false);
-    assert.equal(confirm.hidden, false);
+    assert.ok(!confirm.hidden);
     assert.equal(confirm.textContent, '重置审阅');
     assert.equal(ui.refreshes.length, 0);
   }
@@ -747,8 +745,6 @@ test('填写原因后一次点击即重置并通知 Codex，消息异常或已�
       },
     });
     await ui.settle();
-    assert.equal(ui.get('workshop-reset-preview').hidden, true);
-    assert.equal(ui.get('workshop-reset-result').hidden, true);
     assert.match(ui.get('workshop-reset-status').textContent, /发送给 Codex/u);
     ui.get('workshop-reset-reason').value = '补充同步方案';
     ui.get('workshop-reset-reason').emit('input');
@@ -767,31 +763,36 @@ test('填写原因后一次点击即重置并通知 Codex，消息异常或已�
   }
 });
 
-test('上一步审阅先预览，取消保留原卡草稿，确认后只打开回读的目标批次', async () => {
+test('上一步审阅打开和取消都不请求凭据，保留原卡草稿，确认后只打开回读的目标批次', async () => {
   const ui = await previousPanel();
   const frame = ui.panel.children.at(-1);
   const confirm = ui.get('workshop-reset-confirm');
+  const reason = ui.get('workshop-reset-reason');
   assert.equal(ui.previous.hidden, false);
   assert.match(ui.previous.title, /设计稿/u);
   ui.previous.emit('click');
   await ui.settle();
-  assert.deepEqual(ui.calls, [['preview', 'home.json', 'plan']]);
+  assert.deepEqual(ui.calls, []);
   assert.equal(ui.panel.inert, true);
-  assert.match(ui.get('workshop-reset-target').textContent, /模块 · V2 · 设计稿 · shop/u);
+  assert.equal(ui.get('workshop-reset-target').textContent, '模块 · V2 · 设计稿');
+  assert.match(reason.value, /回到上一步审阅/u);
   assert.equal(confirm.textContent, '确认回退并修改');
   await ui.send('tools/call', { name: 'submit_stage5_review' });
   ui.get('workshop-reset-cancel').emit('click');
   confirm.emit('click');
   assert.equal(ui.panel.inert, false);
   assert.equal(ui.panel.children.at(-1), frame);
-  assert.equal(ui.calls.length, 1);
+  assert.deepEqual(ui.calls, []);
   assert.deepEqual(ui.service.messages, []);
   ui.previous.emit('click');
+  reason.value = ' 调整设计稿 ';
+  reason.emit('input');
   await ui.settle();
+  assert.deepEqual(ui.calls, []);
   confirm.emit('click');
   confirm.emit('click');
   await ui.settle();
-  assert.deepEqual(ui.calls.slice(1), [['preview', 'home.json', 'plan'], ['apply', 'bound', true], ['stage', 'home.json', 'V2']]);
+  assert.deepEqual(ui.calls, [['preview', 'home.json', 'plan', '调整设计稿'], ['apply', 'bound', true], ['stage', 'home.json', 'V2']]);
   assert.deepEqual(ui.opens.map(({ workItemPath, reviewId }) => [workItemPath, reviewId]), [['home.json', 'plan']]);
   assert.deepEqual(ui.service.messages, [[ui.service.request.message, ui.service.request]]);
   assert.equal(ui.previous.hidden, true);
@@ -813,16 +814,16 @@ test('上一步审阅的已确认轮次变化时拒绝继续，材料需重送�
   const ui = await previousPanel();
   ui.service.historyId = 'replaced';
   ui.previous.emit('click');
+  ui.get('workshop-reset-confirm').emit('click');
   await ui.settle();
   assert.match(ui.get('workshop-reset-status').textContent, /上一步审阅已变化/u);
-  ui.get('workshop-reset-confirm').emit('click');
   assert.equal(ui.calls.length, 1);
+  assert.equal(ui.opens.length, 0);
   assert.deepEqual(ui.service.messages, []);
   ui.get('workshop-reset-cancel').emit('click');
   ui.service.historyId = 'approved';
   ui.service.openable = false;
   ui.previous.emit('click');
-  await ui.settle();
   ui.get('workshop-reset-confirm').emit('click');
   await ui.settle();
   assert.equal(ui.opens.length, 0);

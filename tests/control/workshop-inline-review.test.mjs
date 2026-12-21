@@ -348,6 +348,13 @@ test('上一步审阅只用宿主核对过的目标，提交中、已提交和�
   assert.equal(ui.messages.at(-1).params.structuredContent.previousReview, undefined);
   assert.equal(button.hidden, false);
   button.dispatch('click');
+  // 父卡等待回退确认期间，子卡排队的提交不得穿透，也不能让用户去找已移除的预览。
+  ui.view.suspend(true);
+  await ui.send({ id: 9, method: 'tools/call', params: { name: 'submit_stage5_review' } });
+  assert.match(ui.messages.at(-1).error.message, /回退|上一步/);
+  assert.doesNotMatch(ui.messages.at(-1).error.message, /预览/);
+  assert.equal(finish, undefined);
+  ui.view.suspend(false);
   const pending = ui.send({ id: 10, method: 'tools/call', params: { name: 'submit_stage5_review' } });
   assert.equal(button.disabled, true);
   button.dispatch('click');

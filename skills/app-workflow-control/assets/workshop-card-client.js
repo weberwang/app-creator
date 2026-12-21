@@ -624,8 +624,8 @@
       }
       const next = result?.structuredContent?.workshopContinuation
         || result?.structuredContent?.handoff?.workshopContinuation;
-      // 重置消息由操作成功分支显式发送，避免回读旧回执时覆盖当前卡片的待发内容。
-      if (next && !['apply_app_workshop_reset', 'apply_app_workshop_review_reset', 'prepare_workshop_draft_reset'].includes(params?.name)) {
+      // 重置和手动返修各自携带回执，不得覆盖审阅卡正在等待投递的决定。
+      if (next && !['apply_app_workshop_reset', 'apply_app_workshop_review_reset', 'prepare_workshop_draft_reset', 'prepare_workshop_repair'].includes(params?.name)) {
         acceptContinuation(next, rawRequest);
         pendingDelivery = true;
       }

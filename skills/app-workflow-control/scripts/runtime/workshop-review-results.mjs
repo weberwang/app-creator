@@ -21,6 +21,7 @@ function displayReview(row, workItemPath) {
   return {
     id: row.id, workItemPath, title: row.title, decision: row.decision, resettable: row.resettable === true,
     ...(row.decisionSource && { decisionSource: row.decisionSource }),
+    ...(row.approvalSource && { approvalSource: row.approvalSource }),
     ...(row.kind ? { kind: row.kind } : row.phaseId === 'commercial-initiation' ? { kind: 'concept' } : {}), ...(row.visualStage && { visualStage: row.visualStage }),
     ...(row.sourceChanged && { sourceChanged: true }),
     ...(row.reviewId && { batchId: row.reviewId }),
@@ -114,7 +115,8 @@ export function previousWorkshopReview(repo, item, reviewId, snapshot) {
   const candidates = [];
   for (const row of nodes) {
     const target = visual ? row.visualStage : row.phaseId;
-    if (row.id === reviewId || (target !== stage && !targets.has(target)) || resetRestriction(work, row)) continue;
+    // 自动沿用的时间不能改变用户实际点击「上一步审阅」时的顺序。
+    if (row.approvalSource === 'inherited' || row.id === reviewId || (target !== stage && !targets.has(target)) || resetRestriction(work, row)) continue;
     // 按代次重连时入口不是原槽 ID，通用卡的重建快照也可能没有历史 ID。
     if (snapshot.reviewVersion != null && snapshot.reviewVersion === row.reviewVersion) continue;
     const record = decisionHistory(history, row);
@@ -136,7 +138,9 @@ export function previousWorkshopReview(repo, item, reviewId, snapshot) {
     // 两个有效决定时间相同，不能靠文件名或槽遍历顺序替用户选一个。
     if (previous) return;
     const { id, title, phaseId: stageId, visualStage } = row;
-    previous = { at, review: { id, workItemPath, title, stageId, ...(visualStage && { visualStage }), historyId } };
+    // 确认前不再请求影响清单，随开卡结果提供批次以区分同名审阅。
+    previous = { at, review: { id, workItemPath, title, stageId, ...(visualStage && { visualStage }),
+      ...(row.reviewId && { batchId: row.reviewId }), historyId } };
   }
   return previous?.review;
 }

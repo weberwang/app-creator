@@ -289,7 +289,7 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source) {
   const [fromPhase, fromVisual, fromKind] = entry.node.split('/');
   const [toPhase, toVisual, toKind] = candidate.split('/');
   if (entry.payload?.action === 'review-reset') return sameWork && entry.node === candidate;
-  if (entry.payload?.action === 'stage-reset' && (!sameWork || fromPhase !== toPhase)) return false;
+  if (['stage-reset', 'module-repair'].includes(entry.payload?.action) && (!sameWork || fromPhase !== toPhase)) return false;
   if (entry.intent === 'revise') return sameWork && (entry.node === candidate || isDesignRevision(entry, candidate, target));
   if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);
@@ -379,7 +379,7 @@ export async function attachWorkshopContinuationReceipt(repo, name, args, previo
     verifyReceipt: ({ current, entry }) => {
       const latest = sourcePath === targetPath ? current.work : loadWork(root, targetPath);
       if (current.work.projectId !== latest.projectId || current.work.stack !== latest.stack
-        || (entry.payload?.action === 'review-reset' && entry.payload.context.batchId && entry.payload.context.batchId !== candidate.reviewId)
+        || (['review-reset', 'module-repair'].includes(entry.payload?.action) && entry.payload.context.batchId && entry.payload.context.batchId !== candidate.reviewId)
         || (entry.payload?.action === 'stage4-style-source' && value.styleSourceChoice)
         || !canAdvance(entry, node, sourcePath === targetPath, latest, root, current.work)) return false;
       if (entry.intent !== 'revise') assertPendingContinuationTarget({ repo: root, workItemPath: targetPath, work: latest }, candidate);

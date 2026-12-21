@@ -46,6 +46,7 @@
 
   /** 仅展示已核验的来源，缺失时不从当前打开的界面猜测。 */
   function decisionOrigin(record) {
+    if (record.approvalSource === 'inherited') return ' · 沿用原确认';
     return record.decisionSource === 'chat' ? ' · 聊天确认表单' : record.decisionSource === 'panel' ? ' · 工坊卡片' : '';
   }
 

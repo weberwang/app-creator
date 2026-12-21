@@ -13,7 +13,7 @@ import { MAX_VISUAL_MANIFEST, summarizeWorkshopManifest, workshopFeedbackPlan, w
   workshopRevisionImpact, workshopUIPlan } from './app-workshop-preview-summary.mjs';
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
-import { readModuleOverview } from './app-workshop-module-overview.mjs';
+import { moduleRepair, readModuleOverview } from './app-workshop-module-overview.mjs';
 import { visualWorkshopOutputs } from './target-workshop.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
@@ -512,6 +512,11 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   let recheckNotice;
   const reviews = workItems.flatMap(({ work, workItemPath, staleStageIds, waiting }) => {
     const rows = listWorkshopCardReviews(root, workItemPath, work, stageId, visualStage, staleStageIds);
+    // 阶段 5 的详情只读取选中工作项，沿用本轮材料与审阅结果。
+    if (stageId === 'scene-production') {
+      const repair = moduleRepair(current, work, visualStage, rows);
+      if (repair) identity.repair = repair;
+    }
     if (!rows.some((row) => row.recheck)) {
       recheckNotice ??= stageRecheckNotice(work, stageId, staleStageIds, waiting);
     }

@@ -343,9 +343,20 @@ export async function transitionWork(args) {
   return withWorkLock(args.repo, args.workItem, () => transitionWorkLocked(args));
 }
 
+/** 仅推进已有执行结果的工程验证。人工视觉、显式操作和发布仍由原入口处理。 */
+export function canVerifyEngineering(work) {
+  return work.globalState === 'VALIDATING' && !currentModuleStage(work) && !work.visual && !work.action
+    && (['FOUNDATION', 'INTEGRATION'].includes(work.workItemType)
+      || (work.workItemType === 'MODULE' && work.workflowMode === 'light'));
+}
+
 /** 在工作项锁内执行一次状态迁移，恢复锁保护下的证据状态。 */
-async function transitionWorkLocked({ repo, workItem, to, args }) {
+async function transitionWorkLocked({ repo, workItem, to, args, automaticVerification = false }) {
   const work = loadWork(repo, workItem);
+  // run 读取后用户仍可重置。锁内复查资格与工作项版本，不能把原请求用于另一轮验收。
+  if (automaticVerification && (to !== 'PASSED' || !canVerifyEngineering(work) || args.revision !== work.revision)) {
+    throw new WorkflowError('工程验证范围已变化，请重新读取工作项');
+  }
   const proposalCompletion = isDesignProposal(work) && work.visual.stage === 'V2' && ['PROPOSAL', 'REVIEW'].includes(work.globalState) && to === 'COMPLETE';
   // V1 发现共享契约变化时，可定向重开已完成的基础工程，同时保留视觉决定。
   const reopenGlobalData = work.globalState === 'COMPLETE' && to === 'RETURN' && needsFoundationData(work)
@@ -376,11 +387,14 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
     if (to === 'IMPLEMENTING' && !work.globalDataRef) work.globalDataRef = readFoundationData(repo, work, { requireApproved: true }).ref;
     else if (['IMPLEMENTING', 'VALIDATING', 'PASSED', 'COMPLETE'].includes(to)) assertFrozenFoundationData(repo, work);
   }
+  let engineeringInputHash;
   if (to === 'VALIDATING') {
     const { pack } = inspectExecution(repo, work, { requireComplete: true });
     if (work.gateStatus.F3 !== 'PASS') throw new WorkflowError('进入 VALIDATING 前须由执行者提交 F3=PASS');
     validateEvidence(repo, work, { requireEngineering: true, requireVisual: false });
     if (!pack.executionUnits.length) throw new WorkflowError('实施包没有可验证的执行单元');
+    // F3 提交时冻结实际文件。命令输出只要求非空，单靠路径与退出码无法发现同名替换。
+    if (canVerifyEngineering({ ...work, globalState: to })) engineeringInputHash = engineeringFingerprint(repo, work, pack);
   }
   if (to === 'PASSED') {
     // 进入通过态前重验执行快照，不能在 VALIDATING 后替换最终集成范围。
@@ -389,6 +403,13 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
     if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, pack);
     assertReadyToPass(repo, work);
     validateFinalIntegration(repo, work, inspectFunctionSource);
+    if (automaticVerification) {
+      const entry = work.transitionHistory?.at(-1);
+      engineeringInputHash = engineeringFingerprint(repo, work, pack);
+      if (entry?.to !== 'VALIDATING' || entry.engineeringInputHash !== engineeringInputHash) {
+        throw new WorkflowError('工程验证输入已变化或缺少快照，请重新核对交付文件和命令证据');
+      }
+    }
     // 仅在原阶段全部验证通过时保留可变业务源；审批及原始日志仍按原文件核验。
     if (!currentModuleStage(work)) await captureWorld3DFileSnapshots(repo, work);
   }
@@ -438,7 +459,10 @@ async function transitionWorkLocked({ repo, workItem, to, args }) {
   work.globalState = to;
   work.revision += 1;
   work.transitionHistory ??= [];
-  work.transitionHistory.push({ from, to, reason: args.reason ?? args['return-resolution'] ?? null, revision: work.revision, ...resumedReview });
+  work.transitionHistory.push({ from, to, reason: args.reason ?? args['return-resolution'] ?? null, revision: work.revision, ...resumedReview,
+    ...(engineeringInputHash && { engineeringInputHash }),
+    ...(automaticVerification && { operation: 'verify-engineering', verificationSource: 'automatic',
+      evidence: fileDigest(repo, work.evidenceRef.path) }) });
   try {
     validateWork(work, { repo });
     await atomicWriteJson(repo, workItem, work);
@@ -526,9 +550,14 @@ function fileDigest(repo, path) {
   return { path: relative, sha256: createHash('sha256').update(readFileSync(repoPath(repo, relative).absolute)).digest('hex') };
 }
 
-/** 收集本工作项 V1 的真实计划、执行结果、输出及证据文件。 */
-function collectFunctionFiles(repo, work) {
-  const { pack } = inspectExecution(repo, work, { requireComplete: true });
+/** 自动复验核对从提交到放行期间的工程文件和证据清单，沿用已有的执行单元校验结果。 */
+function engineeringFingerprint(repo, work, pack) {
+  const inputs = [fileDigest(repo, work.evidenceRef.path), ...collectFunctionFiles(repo, work, pack)];
+  return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+}
+
+/** 收集本工作项的真实计划、执行结果、输出及证据文件，供 V1 和工程复验共用。 */
+function collectFunctionFiles(repo, work, pack = inspectExecution(repo, work, { requireComplete: true }).pack) {
   const engineering = engineeringEvidence(repo, work);
   const paths = [work.implementationPackageRef.path, `${work.evidenceRoot}/execution-state.json`];
   for (const unit of pack.executionUnits) {

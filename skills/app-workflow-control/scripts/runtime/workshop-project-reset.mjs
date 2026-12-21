@@ -33,7 +33,8 @@ export function planProjectReviewReset(repo, workItemPath, work, rows, selected,
     nextWork = plan.nextWork;
     // 返回已完成的阶段时复用重审入口保留后续稿件，并等待新的上游依据后才允许重新提交。
     nextWork.transitionHistory ??= [];
-    if (nextWork.globalState === 'RETURN') {
+    // 已完成的游戏项目回退时已写入本轮基线，复用该条记录，避免第二条回退遮住原依据。
+    if (nextWork.globalState === 'RETURN' && nextWork.transitionHistory.at(-1)?.revision !== nextWork.revision) {
       nextWork.transitionHistory.push({ from: work.globalState, to: 'RETURN', revision: nextWork.revision, reason });
     }
     const transition = nextWork.transitionHistory.at(-1);
@@ -42,7 +43,7 @@ export function planProjectReviewReset(repo, workItemPath, work, rows, selected,
       || work.gameStageRefs?.[STAGES.indexOf(id) + 1] || rows.some((row) => row.phaseId === id));
   }
   const writes = planProjectSlotWrites(repo, workItemPath, work, rows, new Set(affectedIds),
-    nextWork === work ? undefined : nextWork);
+    nextWork === work ? undefined : nextWork, current);
   return { nextWork, affectedIds, writes };
 }
 

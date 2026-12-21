@@ -7,6 +7,7 @@ import { workshopReviewText } from '../../skills/app-workflow-control/scripts/ru
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { acceptFirstLevel, prepareFirstLevel, showLevelPlan } from './accepted-first-level-fixture.mjs';
+import { withChatMcp } from './workshop-mcp-fixture.mjs';
 
 /** 在真实首关归档后登记两个并列增量，验证集中审批仍然产生独立、可消费的单项决定。 */
 async function openDelivery(t, together = false) {
@@ -94,6 +95,12 @@ test('集中审阅拒绝缺项、冒用和换稿，按成员退修并支持回�
   assert.equal(result.deliveryResults[0].feedback, decisions[0].feedback);
   assert.equal(readStage5Submission(peer.card.token).decision, 'REJECTED');
   assert.deepEqual(readStage5Submission(lead.card.token).deliveryResults, result.deliveryResults);
+  // 重开已决定的主卡时没有待审附项快照，须从原交易中找回仍待处理的退修。
+  await withChatMcp(repo, async call => {
+    const opened = await call('show_app_workshop', { ...lead.args, review: 'stage5_review' });
+    assert.ok(opened.editorSession);
+    assert.equal(opened.approvalSource, undefined);
+  });
   assert.deepEqual((await submit(decisions)).decisionRef, result.decisionRef);
   await assert.rejects(submit([{ key, decision: 'APPROVED' }]), /已有审阅决定/);
   await advanceVisual({ repo, workItem: lead.args.workItemPath, to: 'V2', decision: result.decisionRef.path });
@@ -118,6 +125,18 @@ test('单次集中登记并确认两个关卡工作项，各自的决定均可�
   assert.equal(item.decision, 'APPROVED');
   assert.equal(readStage5Submission(lead.card.token).deliveryResults[0].key, key);
   assert.match(workshopReviewText(result), /north 已确认/);
+  await withChatMcp(repo, async call => {
+    const args = { ...lead.args, review: 'stage5_review' };
+    const approved = await call('show_app_workshop', args);
+    assert.equal(approved.approvalSource, 'inherited');
+    assert.deepEqual(approved.decisionRef, result.decisionRef);
+    // 即使主项材料未改，附项换版后原集中确认也不能代表整组。
+    const source = await readWork(repo, peer.args.manifestPath);
+    await putJson(repo, peer.args.manifestPath, { ...source, title: '调整后的棋盘' });
+    const changed = await call('show_app_workshop', args);
+    assert.ok(changed.editorSession);
+    assert.equal(changed.approvalSource, undefined);
+  });
 });
 
 test('多条长退修意见不会超出续作摘要上限', () => {

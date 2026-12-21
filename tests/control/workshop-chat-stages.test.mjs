@@ -156,6 +156,9 @@ test('阶段 4 聊天退回阻断工程验收，新稿经本人确认后才能�
       const approved = await call('request_workshop_chat_review', updated);
       assert.equal(approved.decision, 'APPROVED');
       assert.equal(approved.decisionSource, 'chat');
+      const inherited = await call('show_app_workshop', { ...scope, review: 'workflow_evidence_review', manifestPath: 'check/entry.json' });
+      assert.equal(inherited.approvalSource, 'inherited');
+      assert.deepEqual(inherited.decisionRef, approved.decisionRef);
     });
   } });
   await put(repo, artifact, '移除重试');
@@ -176,7 +179,7 @@ test('阶段 6 聊天批准与原卡共用决定，阶段 7 最终验收必须�
         items: [{ id: 'flow', title: '正式入口', children: [{ id: 'sync', title: '状态同步' },
           { id: 'failure', title: '失败恢复' }] }] }, 'approval/stage-' + stage + '.json');
       const params = { workItemPath, manifestPath };
-      await panel('show_workflow_evidence_review', params);
+      const original = await panel('show_workflow_evidence_review', params);
       const scope = { projectPath: repo, workItemPath };
       const target = await pending(call, scope, kind);
       // 最终验收连确认表单都不应弹出，夹具会拒绝任何未排队的请求。
@@ -196,7 +199,12 @@ test('阶段 6 聊天批准与原卡共用决定，阶段 7 最终验收必须�
         assert.equal(card.decision, 'PENDING');
         assert.equal(card.decisionRef, undefined);
         assert.deepEqual(await pending(call, scope, kind), target);
+        // 阶段 7 须在原卡签署，签署后才可与其他工程证据一样沿用。
+        await panel('submit_stage5_review', { token: original.token, decision: 'APPROVED' });
       }
+      const inherited = await call('show_app_workshop', { ...scope, manifestPath, review: 'workflow_evidence_review' });
+      assert.equal(inherited.approvalSource, 'inherited');
+      assert.deepEqual(inherited.decisionRef, panel('read_workflow_evidence_review', params).decisionRef);
       assert.equal((await readWork(repo, workItemPath)).globalState, 'VALIDATING');
     }
   });

@@ -145,6 +145,10 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
     assert.equal(result.decision, 'APPROVED');
     assert.equal(result.decisionSource, 'chat');
     assert.deepEqual((await show()).decisionRef, result.decisionRef);
+    // 本地候选已签字也不能经工坊自动沿用成发布授权。
+    const opened = await chat('show_app_workshop', { ...scope, review: 'workflow_evidence_review', manifestPath });
+    assert.ok(opened.editorSession);
+    assert.equal(opened.approvalSource, undefined);
   });
   assert.deepEqual(await current(), before);
   const after = await readWork(repo, workItemPath);

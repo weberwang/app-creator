@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
-import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_STACKS } from './constants.mjs';
+import { APP_STYLE_STACKS, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_STACKS, STAGES } from './constants.mjs';
 import { persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
@@ -13,6 +13,7 @@ import { appSketchComparison, loadingIdeation, silentAdPreparation, sketchCompar
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
 import { isContentDesign, isTargetReview } from './target-review.mjs';
 import { needsVisualTarget } from './target-records.mjs';
+import { verifyModuleRepair } from './app-workshop-module-overview.mjs';
 
 const VERSION = '1.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -27,6 +28,7 @@ const activeSummaries = new Map();
 
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
+  'module-repair': '回读本轮返修原因、审阅意见和指定批次。若仍待返修，从当前进度继续修改、验证并在原工坊重新送审。若已在处理或已有新稿，只报告进度。不得重复重置或代替用户确认。',
   'stage-reset': '先回读重置后的工作项和当前阶段，按重置原因修订受影响内容，在原工坊重新送审。不得重复重置、沿用失效决定、代替用户确认或自动发布。',
   'review-reopen': '已回退到上一步审阅，请等待用户修改并提交。',
   'draft-reset': '已重置当前审阅草稿，请等待用户提交。',
@@ -40,6 +42,7 @@ const ACTION_INSTRUCTIONS = {
   'entity-revision': '按数据实体已保存的请求修改方案并重新送审。',
 };
 const ACTION_FIELDS = {
+  'module-repair': ['repairKey', 'batchId'],
   'stage-reset': ['targetStage', 'revision'],
   'review-reopen': ['reviewId', 'batchId'],
   'draft-reset': ['reviewId'],
@@ -157,7 +160,7 @@ function taskSummary(entry) {
 /** 原审阅卡可能已过期，按领取时的实际模块阶段提示执行方式，不沿用旧卡阶段。 */
 export function continuationInstruction(entry, work, record) {
   // 撤回后只要求修订重审，不能附加持续制作或跨阶段推进的默认指令。
-  if (['review-reset', 'stage-reset'].includes(entry.payload?.action)) return ACTION_INSTRUCTIONS[entry.payload.action];
+  if (['review-reset', 'stage-reset', 'module-repair'].includes(entry.payload?.action)) return ACTION_INSTRUCTIONS[entry.payload.action];
   // 范围还未批准时不附加“持续设计并送审”的默认指令，避免把暂缓作为继续制作处理。
   if (entry.node.endsWith('/content-plan') && (entry.intent !== 'advance' || record?.selectedId !== 'approve')) {
     return continuationAction(entry, work, record);
@@ -322,6 +325,9 @@ function validatePayload(payload) {
     } else if (payload.action.startsWith('stage4-') && (!context.proposalPath || !HASH.test(context.proposalSha256 ?? ''))) throw new WorkflowError('专项续作缺少风格方案');
     if (payload.action === 'stage3-entity-deletion' && !context.token) throw new WorkflowError('专项续作缺少审阅令牌');
     if (payload.action === 'entity-revision' && !context.linkToken) throw new WorkflowError('专项续作缺少实体令牌');
+    if (payload.action === 'module-repair' && (!HASH.test(context.repairKey ?? '') || context.batchId === '')) {
+      throw new WorkflowError('返修续作缺少有效的工作项版本或批次');
+    }
     if (['review-reset', 'review-reopen', 'draft-reset', 'draft-discard'].includes(payload.action)
       && !context.reviewId?.trim()) throw new WorkflowError('重置续作缺少审阅身份');
     if (payload.action === 'stage-reset' && (!context.targetStage || !/^\d+$/u.test(context.revision))) {
@@ -373,6 +379,30 @@ export function readWorkshopContinuationForSource(projectPath, { workItemPath, n
   const key = sourceKey(current, node, intent, reference);
   const entry = loadState(stateDirectory()).requests.find((item) => item.key === key);
   return entry ? present(current, entry) : undefined;
+}
+
+/** 只接受卡片身份，消息正文由服务端生成，不转发原因、附件或用户输入的指令。 */
+export async function prepareWorkshopRepair(root, { workItemPath, repairKey, batchId, ...extra }, signal) {
+  if (Object.keys(extra).length || typeof workItemPath !== 'string' || typeof repairKey !== 'string' || !HASH.test(repairKey)
+    || (batchId !== undefined && (typeof batchId !== 'string' || !batchId.trim()))) throw new WorkflowError('返修参数无效');
+  const current = context(root, workItemPath);
+  const repair = verifyModuleRepair(root, current.workItemPath, current.work, repairKey, batchId);
+  const target = [repair.workItemId, repair.visualStage, batchId].filter(Boolean).join(' · ');
+  // 同一轮概览和详情共享请求，发生实质变化后由新版本生成另一份交接。
+  const workshopContinuation = await registerWorkshopContinuation(root, {
+    workItemPath: current.workItemPath, node: ['scene-production', repair.visualStage || '', 'module-repair'].join('/'),
+    intent: 'task', payload: { action: 'module-repair', context: { repairKey, ...(batchId && { batchId }) } },
+    summary: '请继续返修工作项「' + target + '」，按本轮意见修改、验证并重新送审。若已在处理或已有新稿，请告知进度，无需重复执行。',
+    instruction: ACTION_INSTRUCTIONS['module-repair'],
+  }, signal);
+  return { workItemPath: current.workItemPath, repairKey, ...(batchId && { batchId }), workshopContinuation };
+}
+
+/** 登记后仍可能换稿，投递与首次领取时都核对原批次，已领取后的进度更新不打断同一执行者。 */
+function verifyRepairRequest(current, entry) {
+  if (entry.payload?.action !== 'module-repair') return;
+  const { repairKey, batchId } = entry.payload.context;
+  verifyModuleRepair(current.repo, current.workItemPath, current.work, repairKey, batchId);
 }
 
 /** 仅由可信服务端在保存决定或登记请求后注册，同一来源的重复操作沿用原请求。 */
@@ -460,15 +490,48 @@ async function mutate(projectPath, args, signal, name, change) {
   return initial.source ? withWorkLock(initial.repo, initial.workItemPath, commit, { name, signal }) : commit();
 }
 
-/** 刷新技术方案可能写入最终决定，先拒绝错误的领取凭据。正式切换来源时仍须在锁内复验。 */
-export function checkRouteContinuation(projectPath, workItemPath, previous) {
+/** 联动刷新可能写入产品或技术决定，先拒绝错误的领取凭据。正式切换来源时仍须在锁内复验。 */
+export function checkProjectContinuation(projectPath, workItemPath, previous) {
   const current = context(projectPath, previous.workItemPath);
   const entry = findRequest(loadState(stateDirectory()), previous.requestId);
   validateScope(current, entry);
   if (!UUID.test(previous.claimId ?? '') || entry.claimId !== previous.claimId
-    || (entry.node.endsWith('/technical-plan') && repoPath(current.repo, workItemPath).relative !== current.workItemPath)) {
-    throw new WorkflowError('请使用原路线确认的领取凭据同步方案');
+    || repoPath(current.repo, workItemPath).relative !== current.workItemPath) {
+    throw new WorkflowError('请使用本项目原确认的领取凭据同步方案');
   }
+}
+
+/** 只有本轮已确认的上游决定能接续其联动项。沿用原领取，不把已批卡当作新待审回执。 */
+export function resumeInheritedProject(panel, previous, signal) {
+  return mutate(panel.projectPath, previous, signal, 'resumeInheritedProject', (current, entry) => {
+    if (entry.status !== 'running' || entry.intent !== 'advance' || !entry.source || !UUID.test(previous.claimId ?? '')
+      || entry.claimId !== previous.claimId || current.workItemPath !== panel.workItemPath
+      || current.work.workItemType !== 'PROJECT') throw new WorkflowError('请使用本次上游确认的领取凭据');
+    verifySource(current, entry.source, entry);
+    const node = [current.work.stageId, '', panel.reviewKind].join('/');
+    const { record, reference } = verifySource(current, panel.decisionRef, { ...entry, node, source: panel.decisionRef });
+    if (!record.inheritedFrom || ![2, 3].includes(record.stage) || STAGES[record.stage - 1] !== current.work.stageId) {
+      throw new WorkflowError('交接目标不是本轮联动确认');
+    }
+    /** 分组可并行核对，定稿和技术方案须沿真实决定引用回查原领取来源。 */
+    function dependsOnSource(ref, depth) {
+      if (!ref || depth > 3) return false;
+      if (ref.path === entry.source.path && ref.sha256 === entry.source.sha256) return true;
+      const { basis, workItemId, decision } = verifySource(current, ref).record;
+      if (workItemId !== current.work.workItemId || decision !== 'APPROVED') return false;
+      return [basis?.prdDecisionRef, basis?.gddDecisionRef, basis?.monetizationRef, ...Object.values(basis?.sectionDecisions ?? {})]
+        .some(parent => dependsOnSource(parent, depth + 1));
+    }
+    if (!dependsOnSource(reference, 0)) throw new WorkflowError('联动确认未引用本次领取的上游决定');
+    // 同阶段保留原领取来源以便接续其他分组。只有进入技术方案后才切换来源，供阶段 4 继续使用。
+    if (record.stage === 3) {
+      entry.source = reference;
+      entry.node = node;
+      entry.key = sourceKey(current, node, entry.intent, reference);
+      activeSummaries.delete(entry.id);
+    }
+    return { instruction: continuationInstruction({ ...entry, node }, current.work, record) };
+  });
 }
 
 /** 路线同步沿用原领取者和编号。落盘后即使响应丢失，重试也只能绑定同一份最终决定。 */
@@ -494,6 +557,7 @@ export function resumeRouteContinuation(panel, previous, signal) {
 export function beginWorkshopContinuationDelivery(projectPath, args, signal) {
   return mutate(projectPath, args, signal, 'beginWorkshopContinuationDelivery', (current, entry) => {
     if (!['registered', 'blocked'].includes(entry.status)) return { canSend: false };
+    verifyRepairRequest(current, entry);
     if (entry.source) verifySource(current, entry.source, entry);
     // 明确阻断后的用户重试开启新一轮领取，但沿用原请求身份防止重复执行。
     if (entry.claimId) (entry.revokedClaims ??= []).push(entry.claimId);
@@ -572,6 +636,7 @@ export function claimWorkshopContinuation(projectPath, args, signal) {
     }
     const resume = entry.status === 'running' && args.claimId === entry.claimId;
     if (!resume && !['registered', 'delivering', 'delivery-unknown', 'waiting'].includes(entry.status)) return { claimed: false };
+    if (!resume) verifyRepairRequest(current, entry);
     // 同阶段可以多次重置，较早的消息即使迟到也不能把旧原因应用到新一轮。
     if (!resume && entry.payload?.action === 'stage-reset' && entry.payload.context.revision !== String(current.work.revision)) {
       throw new WorkflowError('工作项已换版，请核对最新的阶段重置记录');

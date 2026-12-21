@@ -216,8 +216,8 @@ export async function registerReviewSlot(binding, content) {
   return value;
 }
 
-/** 仅当记录绑定当前工作项和清单时才显示已有决定。 */
-export function currentSlot(binding) {
+/** 只在当前工作项的同轮、同类、同批次槽内查找，不扫描历史决定。 */
+function registeredSlot(binding) {
   const target = repoPath(binding.repo, slotPath(binding), '审阅状态');
   if (!existsSync(target.absolute)) return null;
   const slot = readJson(binding.repo, target.relative, '审阅状态');
@@ -225,6 +225,22 @@ export function currentSlot(binding) {
     || typeof slot.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(slot.generation)) {
     throw new WorkflowError('阶段 5 审阅状态格式或身份无效');
   }
+  return slot;
+}
+
+/** 只提供待复核的原清单位置，副本不能直接用作决定、令牌或放行依据。 */
+export function originalManifestRef(binding) {
+  const slot = registeredSlot(binding);
+  if (!slot?.decisionRef || slot.resetStage || slot.invalidInputs?.length
+    || slot.reviewStage !== binding.stage || slot.reviewKind !== binding.kind || slot.reviewId !== binding.reviewId
+    || slot.manifestRef?.path === binding.manifestRef.path || slot.manifestRef?.sha256 !== binding.manifestRef.sha256) return;
+  return slot.manifestRef;
+}
+
+/** 仅当记录绑定当前工作项和清单时才显示已有决定。 */
+export function currentSlot(binding) {
+  const slot = registeredSlot(binding);
+  if (!slot) return null;
   // 同一审阅号再次验收时，旧运行冻结记录即使使用了相同附件也不能复用。
   if (binding.moduleRunRef && (slot.moduleRunRef?.path !== binding.moduleRunRef.path || slot.moduleRunRef?.sha256 !== binding.moduleRunRef.sha256)) return null;
   if (binding.versionAcceptanceRef && (slot.versionAcceptanceRef?.path !== binding.versionAcceptanceRef.path

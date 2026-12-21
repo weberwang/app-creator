@@ -615,6 +615,29 @@ test('回退消息绑定自己的回执，重开后的待审和附件不能跟�
   assert.equal(api.hasAttachments(), true);
 });
 
+test('返修单独投递服务端指令，不替换另一张卡已登记的待发决定', async () => {
+  const { api } = await client();
+  const decision = { ...continuation(), requestId: 'decision', message: '原卡决定' };
+  const repair = { ...continuation(), requestId: 'repair', message: '本轮返修' };
+  const sent = [];
+  /** 用两份独立回执复现先提交审阅、再发送返修、最后投递审阅的顺序。 */
+  async function raw(method, params) {
+    if (method === 'ui/message') { sent.push(params.content[0].text); return {}; }
+    if (params.name === 'submit_stage5_review') return { structuredContent: { workshopContinuation: decision } };
+    if (params.name === 'prepare_workshop_repair') return { structuredContent: { workshopContinuation: repair } };
+    const record = params.arguments.requestId === 'repair' ? repair : decision;
+    if (params.name === 'begin_workshop_continuation_delivery') {
+      return { structuredContent: { ...record, status: 'delivering', canSend: true, deliveryId: 'send-' + record.requestId } };
+    }
+    return { structuredContent: { ...record, status: 'waiting' } };
+  }
+  await api.request(raw, 'tools/call', { name: 'submit_stage5_review' });
+  await api.request(raw, 'tools/call', { name: 'prepare_workshop_repair' });
+  await api.request(raw, 'ui/message', { role: 'user', _workshopReset: repair, content: [{ type: 'text', text: repair.message }] });
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  assert.deepEqual(sent, ['本轮返修', '原卡决定']);
+});
+
 test('前一条消息仍在等待宿主时，新一次草稿通知不串用请求或被吞掉', async () => {
   const { api } = await client();
   const received = [];

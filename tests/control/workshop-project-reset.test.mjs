@@ -4,6 +4,8 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
+import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { advanceGameStage } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { listProjectWorkshopReviewResults, advanceProjectReviewStage } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { inspectProductStage } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
@@ -32,11 +34,19 @@ async function fixture(t, stack = 'flutter', type = 'PROJECT') {
   const scope = { workItemPath: workPath };
   /** 读取持久化后的投影，检查旧决定是否真的失效。 */
   const rows = () => listProjectWorkshopReviewResults(repo, workPath, loadWork(repo, workPath));
-  /** 用真实卡片创建审阅，并核对需要重新审阅时不会沿用旧决定。 */
-  async function approve(stage, fields, choice = {}) {
+  /** 重新送审等价的下游材料时核对原确认来源，其他情形必须实际提交。 */
+  async function approve(stage, fields, choice = {}, inherited) {
     const tool = [callStage1ConceptReviewTool, callStage2ReviewTool, callStage3ReviewTool, callStage4StyleReviewTool][stage - 1];
     const name = ['stage1_concept_review', 'stage2_review', 'stage3_review', 'stage4_style_review'][stage - 1];
     const card = await tool(repo, 'show_' + name, { ...scope, ...fields });
+    if (inherited) {
+      assert.equal(card.decision, 'APPROVED');
+      assert.equal(card.token, undefined);
+      assert.equal(card.userMessageRef, inherited.userMessageRef);
+      assert.deepEqual(card.inheritedFrom, inherited.cardDecisionRef);
+      assert.notDeepEqual(card.decisionRef, inherited.cardDecisionRef);
+      return card;
+    }
     assert.equal(card.decision, 'PENDING');
     return tool(repo, 'submit_' + name, { token: card.token, decision: 'APPROVED', ...choice });
   }
@@ -152,6 +162,77 @@ test('独立编辑器只允许项目卡为同项目的工作项登记草稿操�
     assert.throws(() => callAppWorkshopTool(tool, { ...args, ...change }), /草稿操作/);
   }
   assert.throws(() => callAppWorkshopTool(tool, { ...args, workItemPath: '../outside.json' }), /工作项路径/);
+});
+
+/** 用正式回退生成本轮返修身份，避免测试自行拼装服务端校验依据。 */
+async function withModuleRepair(t, run) {
+  const { repo, workPath, scope } = await fixture(t, 'flutter', 'PAGE');
+  const plan = planWorkshopReset(repo, workPath, loadWork(repo, workPath), 'V1', '调整模块布局');
+  await withWorkLock(repo, workPath, () => commitWorkshopReset(repo, workPath, plan));
+  assert.equal(loadWork(repo, workPath).globalState, 'RETURN');
+  await withChatMcp(repo, async (call) => {
+    const target = { projectPath: repo, ...scope };
+    const { moduleOverview } = await call('read_app_workshop_stage', {
+      ...target, stageId: 'scene-production', moduleOverview: true,
+    });
+    const { repairKey } = moduleOverview.find(item => item.workItemPath === workPath).repair;
+    assert.match(repairKey, /^[a-f0-9]{64}$/u);
+    await run(call, target, { ...target, repairKey });
+  });
+}
+
+test('阶段 5 返修只登记本轮请求，重复点击不会重复投递，原会话可领取并重新送审', async (t) => {
+  const tool = 'prepare_workshop_repair';
+  assert.deepEqual(appWorkshopTools.find(item => item.name === tool)._meta.ui.visibility, ['app']);
+  await withModuleRepair(t, async (call, target, args) => {
+    const file = join(target.projectPath, target.workItemPath);
+    const original = await readFile(file);
+    // 保留合法格式，只改动摘要首位，确保拒绝来自真实的轮次校验。
+    const forged = (args.repairKey.startsWith('0') ? '1' : '0') + args.repairKey.slice(1);
+    await call(tool, { ...args, repairKey: forged }, /返修|失效/u);
+    await call(tool, { ...args, batchId: 'unknown-batch' }, /批次|返修/u);
+    const snapshot = await call('read_app_workshop', target);
+    const session = { scope: workshopEditorScope(PROJECT_WORKSHOP_UI.resourceUri, snapshot), snapshot };
+    /** 让独立编辑器完成授权后再调用真实服务，跨项目操作不得到达登记入口。 */
+    const edit = (input, owner = session) => callScopedWorkshopEditor(async (name, params) => ({
+      structuredContent: await call(name, params),
+    }), tool, input, owner);
+    await assert.rejects(edit({ ...args, projectPath: join(target.projectPath, 'other') }), /范围/u);
+    await assert.rejects(edit(args, { ...session, snapshot: { ...snapshot, current: { projectId: 'other' } } }), /范围/u);
+    const { structuredContent: result } = await edit(args);
+    assert.equal(result.workItemPath, target.workItemPath);
+    const request = result.workshopContinuation;
+    assert.equal(request.status, 'registered');
+    assert.match(request.message, /返修/u);
+    assert.equal((await call(tool, args)).workshopContinuation.requestId, request.requestId);
+    assert.deepEqual(await readFile(file), original);
+    const id = { ...target, requestId: request.requestId };
+    const { canSend, deliveryId } = await call('begin_workshop_continuation_delivery', id);
+    assert.equal(canSend, true);
+    await call('finish_workshop_continuation_delivery', { ...id, deliveryId, result: 'sent' });
+    const { workshopContinuation: replay } = await call(tool, args);
+    assert.equal(replay.requestId, request.requestId);
+    assert.equal(replay.status, 'waiting');
+    assert.equal((await call('begin_workshop_continuation_delivery', id)).canSend, false);
+    const claim = await call('claim_workshop_continuation', { requestId: request.requestId, claimId: randomUUID() });
+    assert.equal(claim.claimed, true);
+    assert.equal(claim.workItemPath, target.workItemPath);
+    assert.equal(claim.payload.action, 'module-repair');
+    assert.equal(claim.payload.context.repairKey, args.repairKey);
+    assert.match(claim.instruction, /重新送审/u);
+  });
+});
+
+test('工作项已恢复时，旧返修消息不能再次启动返修', async (t) => {
+  await withModuleRepair(t, async (call, { projectPath, workItemPath }, args) => {
+    const { workshopContinuation: { requestId } } = await call('prepare_workshop_repair', args);
+    // 保留历史退回记录，模拟另一会话先完成恢复，再收到迟到的领取请求。
+    const work = loadWork(projectPath, workItemPath);
+    work.globalState = work.returnRecord.returnState;
+    work.returnRecord.resolvedAt = new Date().toISOString();
+    await putJson(projectPath, workItemPath, work);
+    await call('claim_workshop_continuation', { requestId, claimId: randomUUID() }, /返修|失效/u);
+  });
 });
 
 test('单卡重置仅交接一次，Codex 可按原工作项领取并重新送审', async (t) => {
@@ -277,9 +358,9 @@ test('项目完成后仅重置所选 PRD 分组、定稿和技术方案，保留
   await assert.rejects(advance(oldFinal), /当前轮次/);
   await assert.rejects(approve(2, final), /前置分组/);
   await approve(2, section);
-  await advance(await approve(2, final));
+  await advance(await approve(2, final, {}, oldFinal.approval));
   await assert.rejects(advance(oldTechnical), /当前轮次/);
-  await advance(await approve(3, technical));
+  await advance(await approve(3, technical, {}, oldTechnical.approval));
   assert.equal(loadWork(repo, workPath).globalState, 'COMPLETE');
   const back = await reset('technical-plan', ['technical-plan']);
   assert.equal(inspectProductStage(repo, back, 2), true);
@@ -305,8 +386,9 @@ test('回退游戏 GDD 分组只联动定稿、试玩和后续待审方案，旧
   assert.deepEqual(Object.keys(work.gameStageRefs), ['1']);
   assert.deepEqual(rows().find((row) => row.kind === 'gdd-positioning').reviewRef, gddReviews['gdd-positioning'].cardDecisionRef);
   await assert.rejects(gameStage(2, spec), /重新确认/);
-  for (const kind of ['gdd-game-loop', 'gdd-release-scope']) gddReviews[kind] = (await approve(2, { kind, briefPath })).approval;
-  await gameStage(2, { ...spec, approval: (await approve(2, loop)).approval });
+  gddReviews['gdd-game-loop'] = (await approve(2, { kind: 'gdd-game-loop', briefPath })).approval;
+  gddReviews['gdd-release-scope'] = (await approve(2, { kind: 'gdd-release-scope', briefPath }, {}, gddReviews['gdd-release-scope'])).approval;
+  await gameStage(2, { ...spec, approval: (await approve(2, loop, {}, spec.approval)).approval });
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: previous.token, decision: 'APPROVED' }), /已变化/);
   await approve(3, technical);
 });

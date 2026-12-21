@@ -49,7 +49,9 @@ export async function recordWorkshopHistory(repo, input) {
     const changes = input.changes ?? snapshot.changes;
     // 重试可能来自另一个入口，始终使用实际决定的来源；归档不保留消息引用和提交令牌。
     const decisionSource = input.decisionSource ?? snapshot.decisionSource;
-    const details = { feedback, selectedId, changes, decisionSource };
+    // 继承沿用原签署渠道，另记本次来源，不在历史摘要中公开决定文件路径。
+    const source = decision === 'APPROVED' && snapshot.inheritedFrom ? { approvalSource: 'inherited' } : {};
+    const details = { feedback, selectedId, changes, decisionSource, ...source };
     const signature = historyDigest([decision, feedback, selectedId, changes]);
     if (row) {
       // 纯展示不能将已退回、已封存或重置的记录倒退成待办。
@@ -74,7 +76,7 @@ export async function recordWorkshopHistory(repo, input) {
       rows.unshift(row);
     }
     append(row, decision, at, details);
-    Object.assign(row, { decision, decisionSource, feedback, selectedId, signature });
+    Object.assign(row, { decision, decisionSource, feedback, selectedId, signature, ...source });
     return true;
   });
   return id;
@@ -163,7 +165,7 @@ async function availableRecords(scope, archived, indexes, filter) {
         }
         archived.push({ id: record.historyId, stageId, visualStage: record.visualStage, kind: record.kind,
           workItemPath: item.path, workItemTitle: item.title, title: record.title, decision: record.decision,
-          decisionSource: record.decisionSource,
+          decisionSource: record.decisionSource, approvalSource: record.approvalSource,
           status: record.sourceChanged ? 'STALE' : record.decision, current: true, feedback: record.feedback, selectedId: record.selectedId,
           incomplete: true, notice: '此记录没有独立快照，仅展示可核验的审阅信息。',
           content: { summary: record.summary, reviewPath: record.reviewPath }, events: [], assets: [] });

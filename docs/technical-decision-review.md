@@ -311,7 +311,7 @@
 | N02 | 判定返工门禁失效 | 修正 | F 编号取决于恢复状态与影响域。视觉 V1、V2、HUD V2、功能或具体页面场景等分支重算 F2–F4，不能只看工程层级。 | [查看判定](../skills/app-creator-workflow/references/decision-n.md#decision-n02) · [返工](../skills/app-workflow-control/scripts/runtime/workflow-return.mjs) invalidateReturnGates |
 | N03 | 恢复受阻或返工 | 补充 | BLOCKED 按原状态恢复，RETURN 检查影响范围、返修原因与新证据根。阶段重置另有入口。 | [查看判定](../skills/app-creator-workflow/references/decision-n.md#decision-n03) · [返工](../skills/app-workflow-control/scripts/runtime/workflow-return.mjs) |
 | N04 | 局部对象发生变化 | 保留 | 保留证据前核对实际依赖和资产版本。 | [查看判定](../skills/app-creator-workflow/references/decision-n.md#decision-n04) · [三维生命周期](../skills/app-workflow-control/scripts/runtime/world3d-lifecycle.mjs) invalidateWorld3DVisual |
-| N05 | 重置审阅或阶段 | 补充 | 单张审阅填写原因后直接重置，整个阶段仍需预览影响并确认。 | [查看判定](../skills/app-creator-workflow/references/decision-n.md#decision-n05) |
+| N05 | 重置审阅或阶段 | 补充 | 单张审阅和整个阶段均在填写原因后直接确认重置。 | [查看判定](../skills/app-creator-workflow/references/decision-n.md#decision-n05) |
 
 <a id="audit-o"></a>
 

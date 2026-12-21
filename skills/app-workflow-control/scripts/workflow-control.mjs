@@ -6,7 +6,7 @@ import { GAME_STACKS, GATES, STACKS, TRANSITIONS, VISUAL_STAGES } from './runtim
 import { repoPath, WorkflowError } from './runtime/io.mjs';
 import { recoverWorkLock } from './runtime/work-lock.mjs';
 import { loadProfile, requireOneOf, requireText } from './runtime/validation.mjs';
-import { assessChange, reviseModule, advanceVisual, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, response, transitionWork } from './runtime/workflow.mjs';
+import { assessChange, reviseModule, advanceVisual, canVerifyEngineering, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, response, transitionWork } from './runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from './runtime/records.mjs';
 import { reuseVisualReviews } from './runtime/visual-reuse.mjs';
 import { workflowMode } from './runtime/task-policy.mjs';
@@ -141,11 +141,15 @@ export async function main(argv = process.argv.slice(2)) {
   throw new WorkflowError(`未实现的命令：${command}`);
 }
 
-/** 依次推进无需人工交接的早期安全状态，并在 REVIEW 停止。 */
+/** 推进无需人工交接的早期状态，或按已提交的本轮工程证据复验，不执行工程命令或发布。 */
 async function runSafe({ repo, workItem }) {
   requireText(workItem, '--work-item');
   let work = loadWork(repo, workItem);
   if (work.workItemType === 'PROJECT') return inspect({ repo, workItem, check: false });
+  if (canVerifyEngineering(work)) {
+    // 复用正常通过入口，自动复验同样受待审卡、F0–F3、冻结输入及集成范围约束。
+    return transitionWork({ repo, workItem, to: 'PASSED', args: { revision: work.revision }, automaticVerification: true });
+  }
   if (['IMPLEMENTING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING'].includes(work.globalState)) {
     const checked = inspect({ repo, workItem });
     if (checked.status === 'BLOCKED') return checked;

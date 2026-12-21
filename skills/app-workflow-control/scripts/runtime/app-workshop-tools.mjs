@@ -10,6 +10,7 @@ import { localPendingReview } from './workshop-entry.mjs';
 export { watchWorkshopStages } from './workshop-file-events.mjs';
 export { readWorkshopStageStamp } from './app-workshop-state.mjs';
 import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
+import { prepareWorkshopRepair } from './workshop-continuation.mjs';
 import { readJson, WorkflowError } from './io.mjs';
 import { STAGE1_CONCEPT_REVIEW_UI } from './stage1-concept-review-tools.mjs';
 import { STAGE2_REVIEW_UI } from './stage2-review-tools.mjs';
@@ -36,6 +37,7 @@ const APPLY_RESET = 'apply_app_workshop_reset';
 const PREVIEW_REVIEW_RESET = 'preview_app_workshop_review_reset';
 const APPLY_REVIEW_RESET = 'apply_app_workshop_review_reset';
 const PREPARE_DRAFT_RESET = 'prepare_workshop_draft_reset';
+const PREPARE_REPAIR = 'prepare_workshop_repair';
 // 项目卡可携带送审入口、项目审阅槽或模块审阅槽，均由服务端摘要生成。
 const DRAFT_REVIEW_ID = /^(?:round:|project:)?[a-f0-9]{64}$/;
 const DRAFT_OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -110,8 +112,8 @@ export const appWorkshopTools = [
   },
   {
     name: PREVIEW_REVIEW_RESET,
-    title: '预览重置指定审阅',
-    description: '按当前审阅的真实依赖预览需重新确认的下游审阅和工作项，保留历史及无关决定。',
+    title: '核对审阅重置范围',
+    description: '用户确认后按真实依赖核对审阅和工作项，签发本次重置凭据。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'workItemPath', 'reviewId', 'reason'], additionalProperties: false,
       properties: {
@@ -125,13 +127,25 @@ export const appWorkshopTools = [
   {
     name: APPLY_REVIEW_RESET,
     title: '确认重置指定审阅',
-    description: '只提交当前预览所绑定的一张审阅卡，原记录作为历史保留。',
+    description: '只提交本次凭据绑定的一张审阅卡，原记录作为历史保留。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'token'], additionalProperties: false,
       properties: { projectPath: projectPathInput, token: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
         reopenOnly: { type: 'boolean', description: '回退到上一步审阅并重开原卡供用户修改，仍通知 Codex，等待用户提交，不自动返工。' } },
     },
     annotations: { destructiveHint: true, idempotentHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: PREPARE_REPAIR,
+    title: '登记返修指令',
+    description: '仅由项目工坊在用户点击发送时核对当前返修范围，为本轮工作项和批次登记一次续作。',
+    inputSchema: {
+      type: 'object', required: ['projectPath', 'workItemPath', 'repairKey'], additionalProperties: false,
+      properties: { projectPath: projectPathInput, workItemPath: workItemPathInput,
+        repairKey: { type: 'string', pattern: '^[a-f0-9]{64}$' }, batchId: { type: 'string', minLength: 1 } },
+    },
+    annotations: { destructiveHint: false, idempotentHint: true },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
@@ -151,8 +165,8 @@ export const appWorkshopTools = [
   },
   {
     name: PREVIEW_RESET,
-    title: '预览任务阶段重置',
-    description: '只读列出目标阶段、失效范围和清理清单，返回本卡片本次确认的令牌。',
+    title: '核对阶段重置范围',
+    description: '用户确认后只读核对目标阶段、失效范围和清理清单，签发本次重置凭据。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'workItemPath', 'targetStage', 'reason'], additionalProperties: false,
       properties: {
@@ -167,7 +181,7 @@ export const appWorkshopTools = [
   {
     name: APPLY_RESET,
     title: '确认任务阶段重置',
-    description: '由工坊卡片提交明确确认。只执行当前有效预览的阶段和精确文件清单。',
+    description: '由工坊卡片提交明确确认。只执行本次凭据绑定的阶段和精确文件清单。',
     inputSchema: {
       type: 'object', required: ['projectPath', 'token'], additionalProperties: false,
       properties: { projectPath: projectPathInput, token: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
@@ -397,5 +411,6 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal)
   if (name === PREVIEW_REVIEW_RESET) return previewWorkshopReviewReset(root, args);
   if (name === APPLY_REVIEW_RESET) return applyWorkshopReviewReset(root, args.token, signal, args.reopenOnly === true);
   if (name === PREPARE_DRAFT_RESET) return prepareDraftReset(root, args);
+  if (name === PREPARE_REPAIR) return prepareWorkshopRepair(root, args, signal);
   return readAppWorkshop(root, args);
 }

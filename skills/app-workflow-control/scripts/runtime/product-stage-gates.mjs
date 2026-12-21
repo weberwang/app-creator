@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { projectBindingHash } from './project-baseline-reuse.mjs';
 import { lstatSync, readFileSync } from 'node:fs';
 import { projectWorkItems, registeredProjects } from './project-presence.mjs';
 import { bindMonetizationSource, bindWorkSource } from './work-source.mjs';
@@ -148,14 +149,6 @@ function productProjects(repo, work) {
   return projects;
 }
 
-/** 阶段决定和 Grilling 决定共同标识产品基线，状态变化不会覆盖原始引用。 */
-function productDigest(project) {
-  const first = currentProductReview(project, STAGES[0]);
-  const basis = STAGES.slice(0, 3).map((stage) => currentProductReview(project, stage)?.projectReviewRef ?? null);
-  return createHash('sha256').update(JSON.stringify([basis, first?.grillingRef ?? null,
-    first?.grillingAfterUserMessageRef ?? null])).digest('hex');
-}
-
 /** 绑定之前和使用时均复核已完成项目的真实材料。 */
 function assertCurrentProject(repo, project) {
   const cache = new Map();
@@ -174,7 +167,7 @@ export function bindProductProject(repo, work) {
   const found = productProjects(repo, work)[0];
   if (!found) return;
   const { monetizationId, channels, languages } = assertCurrentProject(repo, found.project);
-  work.productProjectRef = { path: found.path, sha256: productDigest(found.project) };
+  work.productProjectRef = { path: found.path, sha256: projectBindingHash(found.project, work) };
   bindMonetizationSource(work.productProjectRef, monetizationId, channels, languages);
 }
 
@@ -190,7 +183,7 @@ export function assertProductProjectReady(repo, work) {
   const { monetizationId, channels, languages } = assertCurrentProject(repo, found.project);
   const ref = work.productProjectRef;
   if (!ref?.path || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, found.path)
-    || ref.sha256 !== productDigest(found.project)) {
+    || ref.sha256 !== projectBindingHash(found.project, work)) {
     throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
   bindMonetizationSource(ref, monetizationId, channels, languages);

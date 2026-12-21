@@ -325,9 +325,10 @@ test('切换审阅后填写原因即可重置选中卡，通过原卡发送一�
   const node = (id) => panel.getNode('workshop-reset-' + id);
   assert.equal(node('panel').hidden, false);
   assert.equal(node('target').textContent, '布局审阅');
-  assert.doesNotMatch(panel.text, /id="workshop-reset-(?:workflow|engineering|item)"/);
-  assert.equal(node('preview').hidden, true);
-  assert.equal(node('result').hidden, true);
+  // 模拟 DOM 会按 id 补节点，只检查实际重置表单的 HTML，避免误判变更登记的预览按钮。
+  const resetForm = panel.text.match(/<section id="workshop-reset-panel"[\s\S]*?<\/section>/u)?.[0] ?? '';
+  assert.match(resetForm, /<button id="workshop-reset-confirm"/);
+  assert.doesNotMatch(resetForm, /预览影响|id="workshop-reset-(?:workflow|engineering|item|preview|result|diagram|stages|reviews|file-summary|files|warnings)"/);
   assert.equal(node('confirm').hidden, false);
   assert.equal(node('confirm').textContent, '重置审阅');
   node('reason').value = ' 重新决定布局 ';
@@ -340,7 +341,6 @@ test('切换审阅后填写原因即可重置选中卡，通过原卡发送一�
   });
   assert.equal(node('confirm').disabled, true);
   await reply({ token: 'preview-layout', review: { id: 'layout', workItemPath: current.path }, affectedStages: [{ id: 'V2' }] });
-  assert.equal(node('result').hidden, true);
   const apply = panel.current();
   assert.equal(apply.params.name, 'apply_app_workshop_review_reset');
   assert.equal(apply.params.arguments.token, 'preview-layout');
@@ -933,7 +933,7 @@ test('手动封存空模块后交接，重开已封存卡片不重复交接', as
   assert.equal(reopened.requests.filter(({ method }) => method === 'ui/message').length, 0);
 });
 
-test('同阶段确认重置只提交一次，收起旧预览，保留成功回执并刷新实际目标', async () => {
+test('阶段重置一次确认即签发并使用令牌，保留成功回执并刷新实际目标', async () => {
   const panel = await createPanel(PROJECT_WORKSHOP_UI.resourceUri);
   const stageId = 'requirements-scope';
   const current = { path: 'work/foundation.json', projectId: 'p', stageId: 'foundation-engineering', title: '工程' };
@@ -949,21 +949,24 @@ test('同阶段确认重置只提交一次，收起旧预览，保留成功回�
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   panel.getNode('workshop-stages').children[0].children[0].dispatch('click');
   await reply({ stageId, reviews: [], outputs: [] });
+  const before = panel.requests.length;
   panel.getNode('workshop-stage-reset').dispatch('click');
   node('reason').value = '重新规划';
-  node('preview').dispatch('click');
+  node('reason').dispatch('input');
+  assert.equal(panel.requests.length, before);
+  assert.equal(node('confirm').textContent, '确认重置');
+  node('confirm').dispatch('click');
   assert.equal(panel.current().params.name, 'preview_app_workshop_reset');
   assert.equal(panel.current().params.arguments.workItemPath, target.path);
-  await reply({ target: stageId, token: 'stage-preview', affectedStages: [{ id: stageId }], files: [], warnings: [] });
-  assert.equal(node('confirm').hidden, false);
-  node('confirm').dispatch('click');
+  assert.equal(node('confirm').disabled, true);
+  await reply({ target: stageId, token: 'stage-preview' });
+  assert.equal(panel.current().params.arguments.token, 'stage-preview');
   assert.equal(node('confirm').disabled, true);
   assert.match(node('confirm').textContent, /正在执行/);
   node('confirm').dispatch('click');
   assert.equal(panel.requests.filter(({ params }) => params?.name === 'apply_app_workshop_reset').length, 1);
   await reply({ reset: true, targetStage: stageId, revision: 5, removed: [], warnings: ['工程交付已保留'] });
   assert.equal(node('panel').hidden, true);
-  assert.equal(node('result').hidden, true);
   assert.equal(node('reason').value, '');
   assert.equal(panel.current().params.name, 'read_app_workshop');
   assert.equal(panel.current().params.arguments.workItemPath, target.path);
@@ -974,8 +977,8 @@ test('同阶段确认重置只提交一次，收起旧预览，保留成功回�
   assert.match(node('status').textContent, /已重置.*阶段 2.*版本 5.*未移出文件.*工程交付已保留/);
   assert.equal(node('status').focused, true);
   panel.getNode('workshop-stage-reset').dispatch('click');
-  assert.equal(node('confirm').hidden, true);
-  assert.equal(node('status').textContent, '');
+  assert.equal(node('confirm').textContent, '确认重置');
+  assert.doesNotMatch(node('status').textContent, /已重置|预览/);
 });
 
 test('Codex 原卡合并首次读取和焦点事件，答复后没有后台请求或取消消息', async () => {

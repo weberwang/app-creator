@@ -22,7 +22,7 @@
     target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
-  /** 返回详情、回退已签发的决定和清空本地输入各自独立，回退只由宿主发起预览。 */
+  /** 返回详情、回退已签发的决定和清空本地输入各自独立，回退只由宿主发起确认。 */
   function navigation(back, reset, onPrevious) {
     const bar = node('nav', 'workshop-review-bar');
     bar.setAttribute('aria-label', '审阅导航');

@@ -153,7 +153,7 @@ test('同名批次按实际确认时间回退，重连和重置后重新核对�
     target = opened.previousReview;
     assert.match(target?.id ?? '', /^[a-f0-9]{64}$/);
     assert.deepEqual(target, { id: target.id, workItemPath, title: '显示需求', stageId: 'scene-production',
-      visualStage: 'V1', historyId: first.historyId });
+      visualStage: 'V1', batchId: 'first', historyId: first.historyId });
   });
   // 换连接后原来的子会话已失效，按同一代次从工作项重建，不应缓存第一次开卡的目标。
   await withChatMcp(repo, async (call) => {

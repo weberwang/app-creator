@@ -72,14 +72,15 @@ test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重�
   assert.equal(stageButton.disabled, false);
   assert.equal(get('workshop-reset-panel').hidden, false);
   assert.equal(get('workshop-reset-title').textContent, '重置阶段');
-  assert.equal(get('workshop-reset-confirm').hidden, true);
+  assert.equal(get('workshop-reset-confirm').hidden, false);
+  assert.equal(get('workshop-reset-confirm').textContent, '确认重置');
   get('workshop-review-tabs').children[1].listeners.get('click')();
   assert.equal(get('workshop-preview-content').children[0].children[0].children[0].textContent, '交付物');
   assert.equal(resetAction(get('workshop-preview-content')).textContent, '重置此审阅');
   assert.equal(get('workshop-design-outputs').children.length, 1);
 });
 
-test('阶段 4 从单卡切到阶段重置后可预览跨模块影响，重新预览清除过期明细', async () => {
+test('阶段 4 从单卡切到阶段重置，取消或原因空白不提交，确认时只使用最新的清理选项', async () => {
   const { get, mount, wait } = await createProjectView({});
   const work = { projectId: 'p', path: 'foundation.json', stageId: 'foundation-engineering', title: '基础工程',
     resetTargets: [{ id: 'foundation-engineering', label: '阶段 4' }] };
@@ -90,22 +91,14 @@ test('阶段 4 从单卡切到阶段重置后可预览跨模块影响，重新�
   }));
   reviews.push({ id: 'blocked', title: '未开放的审阅', decision: 'APPROVED', workItemPath: work.path,
     resettable: false, resetReason: '尚未核实下游引用。' });
-  const downstream = Array.from({ length: 6 }, (_, index) => ({
-    id: 'card-' + index, title: '正式稿', workItemPath: 'w/' + index, workItemId: '场景' + index, stage: 'V2', decision: 'APPROVED',
-  }));
-  let previews = 0;
-  /** 第二轮只影响所选卡，不能沿用上次的关联节点。 */
+  const calls = [];
+  /** 只返回执行所需的凭据，点击确认后无需任何清单即可继续。 */
   async function callTool(name, args) {
     if (name === 'read_app_workshop_stage') return { stageId: work.stageId, reviews };
-    assert.equal(name, 'preview_app_workshop_reset');
-    assert.equal(args.targetStage, work.stageId);
-    assert.equal(args.workItemPath, work.path);
-    const source = { ...reviews[2], stage: work.stageId, workItemId: '全局' };
-    return { token: 'preview-' + ++previews, target: work.stageId, affectedStages: [{ id: 'V2', label: 'V2 设计与生产' }],
-      files: [{ path: 'reviews/layout.json', action: 'keep' }],
-      affectedReviews: previews === 1 ? [source, ...downstream] : [source],
-      retainedReviews: previews === 1 ? [{ ...downstream[0], workItemId: '未关联场景', title: '<i>正式稿</i>' }] : [],
-      warnings: ['保留工程文件'] };
+    if (name === 'read_app_workshop') return snapshot;
+    calls.push([name, { ...args }]);
+    if (name === 'preview_app_workshop_reset') return { token: 'stage-token', target: work.stageId };
+    return { reset: true, targetStage: work.stageId };
   }
   mount({ callTool, projectPath: 'project', snapshot });
   await wait();
@@ -115,38 +108,88 @@ test('阶段 4 从单卡切到阶段重置后可预览跨模块影响，重新�
     tabs.children[index].listeners.get('click')();
     assert.equal(resetAction(card).textContent, '重置此审阅');
   }
-  resetAction(card).listeners.get('click')();
-  /** 单卡和阶段重置共用表单，切换后应恢复阶段预览按钮。 */
+  /** 单卡和阶段重置共用表单，切换目标时清空之前填写的原因和清理选项。 */
   const node = (id) => get('workshop-reset-' + id);
-  assert.equal(node('preview').hidden, true);
-  assert.equal(node('confirm').hidden, false);
-  get('workshop-stage-reset').listeners.get('click')();
-  assert.equal(node('preview').hidden, false);
-  assert.equal(node('confirm').hidden, true);
+  resetAction(card).listeners.get('click')();
+  assert.equal(node('confirm').textContent, '重置审阅');
+  assert.equal(node('options').hidden, true);
+  node('reason').value = '只修改单卡';
+  const openStage = get('workshop-stage-reset').listeners.get('click');
+  const confirm = node('confirm').listeners.get('click');
+  openStage();
+  assert.equal(node('reason').value, '');
+  assert.equal(node('options').hidden, false);
+  assert.equal(node('confirm').textContent, '确认重置');
   node('reason').value = '修改方向';
-  node('preview').listeners.get('click')();
-  await wait();
-  assert.equal(node('confirm').hidden, false);
-  assert.equal(node('result').hidden, false);
-  assert.equal(node('stages').children[0].textContent, 'V2 设计与生产');
-  assert.match(node('files').children[0].textContent, /reviews\/layout\.json/);
-  const [affected, kept] = node('reviews').children;
-  assert.equal(affected.open, false);
-  assert.equal(affected.children[0].textContent, '将重置的审阅（7 项）');
-  assert.match(affected.children[1].children[0].textContent, /全局 · 基础工程/);
-  assert.match(affected.children[1].children[6].textContent, /场景5 · V2 · 正式稿（已确认）/);
-  assert.equal(kept.open, true);
-  assert.match(kept.children[0].textContent, /保留的审阅（1 项）/);
-  assert.equal(kept.children[1].children[0].textContent, '未关联场景 · V2 · <i>正式稿</i>（已确认）');
-  assert.equal(node('warnings').children[0].textContent, '保留工程文件');
-  node('preview').listeners.get('click')();
-  await wait();
-  assert.equal(node('reviews').children.length, 1);
-  assert.equal(node('reviews').children[0].children[1].children.length, 1);
+  node('reason').listeners.get('input')();
+  const workflow = node('workflow-files'), engineering = node('engineering-files');
+  workflow.checked = true;
+  workflow.listeners.get('change')();
+  assert.equal(node('confirm').textContent, '确认重置并清理');
+  node('cancel').listeners.get('click')();
+  confirm();
+  assert.equal(node('panel').hidden, true);
   tabs.children[3].listeners.get('click')();
-  assert.equal(node('confirm').hidden, true);
   assert.equal(card.children[0].children.at(-1).textContent, '尚未核实下游引用。');
   assert.equal(resetAction(card), undefined);
+  openStage();
+  assert.equal(workflow.checked, false);
+  assert.equal(node('confirm').textContent, '确认重置');
+  node('reason').value = '   ';
+  confirm();
+  await wait();
+  assert.match(node('status').textContent, /填写重置原因/);
+  node('reason').value = ' 重新确定工程方向 ';
+  node('reason').listeners.get('input')();
+  engineering.checked = true;
+  engineering.listeners.get('change')();
+  assert.equal(node('confirm').textContent, '确认重置并清理');
+  await wait();
+  assert.deepEqual(calls, []);
+  confirm();
+  confirm();
+  await wait();
+  assert.deepEqual(calls, [
+    ['preview_app_workshop_reset', { projectPath: 'project', workItemPath: work.path, targetStage: work.stageId,
+      reason: '重新确定工程方向', deleteWorkflowFiles: false, deleteEngineeringFiles: true }],
+    ['apply_app_workshop_reset', { projectPath: 'project', token: 'stage-token' }],
+  ]);
+  assert.equal(node('panel').hidden, true);
+});
+
+test('阶段重置核对失败不执行，不自动切换工作项或丢失已填原因', async () => {
+  const { get, mount, wait } = await createProjectView({});
+  const stageId = 'foundation-engineering';
+  const work = { id: 'foundation', projectId: 'p', path: 'foundation.json', stageId, resetTargets: [{ id: stageId, label: '阶段 4' }] };
+  const snapshot = { current: work, workItems: [work], stages: [{ id: stageId, label: '基础工程' }] };
+  const calls = [];
+  let reply;
+  /** 对同一个目标返回不同的过期凭据，记录所有后续工具调用。 */
+  async function callTool(name, args) {
+    if (name === 'read_app_workshop_stage') return { stageId, reviews: [] };
+    calls.push([name, args.workItemPath, args.targetStage]);
+    return reply;
+  }
+  mount({ callTool, projectPath: 'project', snapshot });
+  await wait();
+  get('workshop-stage-reset').listeners.get('click')();
+  const reason = get('workshop-reset-reason'), confirm = get('workshop-reset-confirm');
+  reason.value = '重新规划';
+  reason.listeners.get('input')();
+  for (reply of [
+    { target: stageId, workItemId: work.id },
+    { token: 'wrong-stage', target: 'other', workItemId: work.id },
+    { token: 'wrong-item', target: stageId, workItemId: 'other' },
+    { token: 'missing-item', target: stageId },
+  ]) {
+    confirm.listeners.get('click')();
+    await wait();
+    assert.deepEqual(calls.splice(0), [['preview_app_workshop_reset', work.path, stageId]]);
+    assert.doesNotMatch(get('workshop-reset-status').textContent, /预览/);
+    assert.equal(reason.value, '重新规划');
+    assert.equal(confirm.disabled, false);
+    assert.equal(confirm.textContent, '确认重置');
+  }
 });
 
 test('阶段重置确认后只交接一次当前工作项的消息，拒绝错阶段、错归属和未成功的结果', async () => {
@@ -158,7 +201,7 @@ test('阶段重置确认后只交接一次当前工作项的消息，拒绝错�
     const messages = [], reads = [];
     const request = { requestId: mode, message: '已重置阶段。', status: 'registered',
       workItemPath: mode === 'wrong-owner' ? 'other.json' : work.path };
-    /** 预览、确认和重新读取分别模拟，不写项目文件。 */
+    /** 分别模拟凭据签发、执行和重新读取，不写项目文件。 */
     async function callTool(name, args) {
       if (name === 'read_app_workshop_stage') return { stageId, reviews: [] };
       if (name === 'read_app_workshop') {
@@ -178,8 +221,7 @@ test('阶段重置确认后只交接一次当前工作项的消息，拒绝错�
     await wait();
     get('workshop-stage-reset').listeners.get('click')();
     get('workshop-reset-reason').value = '重新规划';
-    get('workshop-reset-preview').listeners.get('click')();
-    await wait();
+    get('workshop-reset-reason').listeners.get('input')();
     assert.deepEqual(messages, []);
     const confirm = get('workshop-reset-confirm').listeners.get('click');
     confirm();
@@ -188,6 +230,46 @@ test('阶段重置确认后只交接一次当前工作项的消息，拒绝错�
     assert.deepEqual(messages, ['sent', 'failed'].includes(mode) ? [[request.message, request]] : []);
     assert.deepEqual(reads, ['wrong-stage', 'not-reset'].includes(mode) ? [] : [work.path]);
     if (mode === 'failed') assert.match(get('workshop-reset-status').textContent, /已重置.*无需再次重置/u);
+  }
+});
+
+test('阶段 5 编辑器直接确认所选 V 阶段，仅重置 V4 时提示回到 V3', async () => {
+  for (const visualStage of ['V1', 'V4']) {
+    const { get, mount, wait } = await createProjectView({});
+    // 模块当前进度固定在 V4，重置 V1 时不得跟随模块最新进度。
+    const work = { id: 'home', projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '模块',
+      visualStage: 'V4', resetTargets: [{ id: 'V1', label: 'V1' }, { id: 'V4', label: 'V4' }] };
+    const snapshot = { current: work, selection: 'selected', workItems: [work],
+      editorSelection: { stageId: work.stageId, workItemPath: work.path, visualStage, resetMode: 'stage', resetWorkItemPath: work.path },
+      stages: [{ id: work.stageId, number: 5, label: '模块实现' }] };
+    const calls = [];
+    /** 允许开卡读取模块详情，只有确认后才能核对并使用阶段凭据。 */
+    async function callTool(name, args) {
+      if (name === 'read_app_workshop_stage') return { ...args, reviews: [], outputs: [] };
+      if (name === 'read_app_workshop') return snapshot;
+      if (name === 'preview_app_workshop_reset') {
+        calls.push([name, args.workItemPath, args.targetStage]);
+        return { token: 'stage-token', target: visualStage, workItemId: work.id };
+      }
+      calls.push([name, args.token]);
+      return { reset: true, targetStage: visualStage };
+    }
+    mount({ callTool, snapshot, projectPath: 'project' });
+    await wait();
+    assert.equal(get('workshop-reset-panel').hidden, false);
+    const confirm = get('workshop-reset-confirm');
+    assert.equal(confirm.textContent, '确认重置');
+    const status = get('workshop-reset-status');
+    assert.equal(status.textContent.includes('V3'), visualStage === 'V4');
+    const reason = get('workshop-reset-reason');
+    reason.value = '重新检查模块';
+    reason.listeners.get('input')();
+    assert.equal(status.textContent.includes('V3'), visualStage === 'V4');
+    assert.deepEqual(calls, []);
+    confirm.listeners.get('click')();
+    await wait();
+    assert.deepEqual(calls, [['preview_app_workshop_reset', work.path, visualStage], ['apply_app_workshop_reset', 'stage-token']]);
+    assert.equal(get('workshop-reset-panel').hidden, true);
   }
 });
 
