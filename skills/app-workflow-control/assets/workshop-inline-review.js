@@ -23,23 +23,27 @@
   }
 
   /** 每次外部事件最多读取一次版本。空闲不保留请求、轮询或延时任务。 */
-  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect, current }) {
+  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, restartPlugin, queue, reconnect, current }) {
     const editorId = snapshot.editorSession;
     let revision = snapshot.refreshRevision;
     if (!Number.isSafeInteger(revision)) return;
     const status = document.getElementById('workshop-connection');
     const button = document.getElementById('workshop-reconnect');
-    let stopped = false, offline = false, manual = false;
+    let stopped = false, offline = false, manual = false, restartRequested = false;
     let reading, announced = 0;
     let interrupted;
 
-    /** 断线后保留当前视图。只有用户明确点击重新连接才探测宿主。 */
+    /** 断线后保留当前视图，重复到达的失败不能覆盖已发出的开关请求。 */
     function disconnect(error, failedProbe = false) {
-      if (stopped || (!failedProbe && !connectionLost(error))) return;
+      if (stopped || (!failedProbe && (offline || !connectionLost(error)))) return;
       offline = true;
       window.workshopCardActions?.setDisconnected?.(true);
-      status.textContent = failedProbe ? '重新连接失败，请先在 Codex 中重建插件连接，再点击「重新连接」。'
-        : '工坊连接已中断，当前页面和未提交的内容已保留。';
+      const canRestart = restartPlugin && !restartRequested;
+      button.textContent = canRestart ? '关闭再启用插件' : '检查连接';
+      status.textContent = failedProbe
+        ? '工坊仍未连接。请在 Codex 的「插件」中确认「App 制作工坊」已重新启用，再点「检查连接」。'
+        : '工坊连接已中断，当前页面和未提交的内容已保留。'
+          + (canRestart ? '点击按钮将向当前 Codex 聊天发送关闭再启用工坊插件的请求。' : '');
       status.hidden = button.hidden = false;
     }
 
@@ -72,7 +76,7 @@
         if (!Number.isSafeInteger(update.revision) || update.revision < revision) throw new Error('工坊版本无法核对，请刷新。');
         if (offline && !probe) return;
         if (probe) {
-          offline = false;
+          offline = restartRequested = false;
           window.workshopCardActions?.setDisconnected?.(false);
         }
         status.hidden = button.hidden = true;
@@ -131,15 +135,29 @@
       announced = Math.max(announced, receipt.refreshRevision);
     }
 
-    /** 切回窗口时只读一次；隐藏和断线期间不发请求。 */
-    function activate() { void request(); }
+    /** 用户发起开关操作后，切回原卡只核对一次连接，不重复切换插件。 */
+    function activate() {
+      if (!button.disabled) void request(false, offline && restartRequested);
+    }
 
-    /** 失败时不再重试，由用户修复宿主连接后再次操作。 */
+    /** 聊天送达不代表插件已恢复。超时也可能已送达，后续只允许检查，避免重复开关。 */
     async function recover() {
-      if (!offline || reading || button.disabled) return;
+      if (stopped || !offline || reading || button.disabled || !root.isConnected) return;
       button.disabled = true;
-      try { await request(false, true); }
-      finally { button.disabled = false; }
+      try {
+        if (!restartPlugin || restartRequested) return await request(false, true);
+        restartRequested = true;
+        status.textContent = '正在请求 Codex 关闭再启用工坊插件…';
+        try {
+          await restartPlugin();
+          if (stopped || !root.isConnected) return;
+          status.textContent = '已发送请求。请等 Codex 处理后回到原卡检查连接。';
+        } catch {
+          if (stopped || !root.isConnected) return;
+          status.textContent = '未能确认请求送达。请在 Codex 的「插件」中关闭再启用「App 制作工坊」，然后检查连接。';
+        }
+        button.textContent = '检查连接';
+      } finally { button.disabled = false; }
     }
 
     document.addEventListener('visibilitychange', activate);

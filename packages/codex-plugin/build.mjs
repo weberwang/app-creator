@@ -30,15 +30,16 @@ function buildModelViewer(stage) {
   });
 }
 
-/** 打包项目与全局初始化入口，使已安装的插件可以直接读取 TOML。 */
-function buildAgentInitializer(config, stage) {
-  const entry = join(config, 'init-project-agents.mjs');
-  assertOrdinaryPath(entry);
+/** 两个独立命令都从安装目录运行，内置 TOML 解析器，不依赖用户项目。 */
+function buildPluginCommands(config, stage) {
+  const entries = ['init-project-agents.mjs', 'restart-workshop.mjs'].map(name => join(config, name));
+  for (const entry of entries) assertOrdinaryPath(entry);
   const nodeDependencies = join(ROOT, 'node_modules');
   const license = readFileSync(join(nodeDependencies, 'smol-toml', 'LICENSE'), 'utf8');
   buildSync({
-    entryPoints: [entry],
-    outfile: join(stage, 'init-project-agents.mjs'),
+    entryPoints: entries,
+    outdir: stage,
+    outExtension: { '.js': '.mjs' },
     nodePaths: [nodeDependencies],
     bundle: true,
     platform: 'node',
@@ -207,7 +208,7 @@ export function buildCodexPlugin({ root = ROOT, installRuntime } = {}) {
     copySourceTree(join(config, 'assets'), join(stage, 'assets'));
     // 初始化入口与角色模板随 Codex 包分发，安装范围由用户选择。
     copySourceTree(join(config, 'agents'), join(stage, 'agents'));
-    buildAgentInitializer(config, stage);
+    buildPluginCommands(config, stage);
     stageWorkshopRuntime(stage, join(projectRoot, 'skills'), installRuntime);
     copySourceTree(join(config, 'skills'), join(stage, 'skills'));
   });

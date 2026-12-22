@@ -59,7 +59,7 @@ function createFixture(t) {
     recursive: true,
     filter: (path) => !/[\\/]node_modules$/.test(path),
   });
-  for (const file of ['plugin.json', 'mcp.json', 'init-project-agents.mjs']) {
+  for (const file of ['plugin.json', 'mcp.json', 'init-project-agents.mjs', 'restart-workshop.mjs']) {
     cpSync(join(root, 'packages', 'codex-plugin', file), join(source, 'packages', 'codex-plugin', file));
   }
   for (const directory of ['agents', 'assets', 'skills']) {
@@ -135,6 +135,17 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
       assert.ok(readFileSync(skillPath, 'utf8').includes(name), `${skill} 未接入专用角色 ${name}`);
     }
   }
+  // 只对隔离的 Codex 配置运行成品，验证脚本无须通过已经断线的 MCP 执行。
+  const home = join(source, 'isolated-codex');
+  mkdirSync(home);
+  const disabled = '[plugins."app-creator-workshop@app-creator"]\nenabled = false\n';
+  writeFileSync(join(home, 'config.toml'), disabled);
+  const restart = spawnSync(process.execPath, [join(output, 'restart-workshop.mjs')], {
+    cwd: project, encoding: 'utf8', env: { ...process.env, CODEX_HOME: home },
+  });
+  assert.equal(restart.status, 0, restart.stderr);
+  assert.equal(readFileSync(join(home, 'config.toml'), 'utf8'), disabled.replace('false', 'true'));
+
   /** 从构建成品运行显式初始化命令，避免测试误用仓库源码中的模板。 */
   function initProjectAgents(target, env = process.env) {
     return spawnSync(process.execPath, [join(output, 'init-project-agents.mjs'), '--project', target], {
