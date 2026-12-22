@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { DISPLAY_CHECKS } from './change-display.mjs';
 import { DISPLAY_KINDS, groupChangeScope, groupSourcePaths } from './change-groups.mjs';
 import { changeFileIdentity, engineeringScope, relatedChanges } from './change-peers.mjs';
-import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
+import { fileIdentityKey, pathMatch, repoPath, WorkflowError } from './io.mjs';
+import { inspectExecution } from './execution-state.mjs';
+import { moduleChangeRoute, sharedConsumers } from './module-change-policy.mjs';
 
 /** 只接受已理解的字段，避免把拼错的依赖或显示结论当成无需处理。 */
 export function checkImpactFields(value, allowed, label) {
@@ -36,7 +38,7 @@ function synchronizations(spec) {
 
 /** 只读推导本次调整的可见影响；工作项、分组、实际文件或关联工作项变化后先前判断即过期。 */
 export function buildChangeScope(repo, workItem, work, spec, data) {
-  checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment'], '修改计划');
+  checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment', 'changes'], '修改计划');
   if (typeof spec.reason !== 'string' || !spec.reason.trim()) throw new WorkflowError('须说明修改原因 reason');
   if (spec.scope !== undefined && !['production', 'implementation'].includes(spec.scope)) throw new WorkflowError('修订范围 scope 无效');
   const paths = uniquePaths(repo, spec.paths ?? [], '待改路径');
@@ -45,6 +47,8 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   const bySource = (data?.groups ?? []).filter(group =>
     groupSourcePaths(group).some(path => sources.has(fileIdentityKey(repo, path)))).map(group => group.id);
   const direct = spec.groupIds === undefined ? bySource : impactList(spec.groupIds, '直接修改组', true);
+  const route = moduleChangeRoute(work, spec, direct);
+  const consumers = sharedConsumers(repo, workItem, work, route?.rows);
   const related = new Set(impactList(spec.relatedGroupIds ?? [], '补充关联组'));
   for (const id of bySource) if (!direct.includes(id)) related.add(id);
   if (!direct.length && related.size) throw new WorkflowError('声明关联组前须指定直接修改组');
@@ -59,14 +63,24 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   }
   const keys = new Set(sources.keys());
   const engineering = engineeringScope(repo, work, keys);
+  // 正在实现的单元内纠偏可继续执行。已交付、尚未激活或越出原计划的文件仍须重新规划。
+  if (route?.phase === 'V3' && route.action === 'return' && work.globalState === 'IMPLEMENTING'
+      && !direct.length && route.rows.every(row => row.kind === 'fix')) {
+    const { pack, state, activeBatch } = inspectExecution(repo, work);
+    const pending = pack.executionUnits.filter((unit, i) => activeBatch.includes(unit.unitId) && state.units[i].status === 'PENDING');
+    if ([...keys].every(key => pending.some(unit => unit.paths.some(pattern => pathMatch(key, fileIdentityKey(repo, pattern)))))) {
+      route.action = 'merge';
+    }
+  }
   const external = spec.assessment?.relatedWorkItems ?? [];
   if (!Array.isArray(external)) throw new WorkflowError('assessment.relatedWorkItems 必须是数组');
   const modifying = external.filter(row => row?.action === 'modify').map(row => row.workItemPath);
-  const relatedWorkItems = relatedChanges(repo, workItem, work, keys, declared, modifying);
+  const relatedWorkItems = relatedChanges(repo, workItem, work, keys, [...declared, ...consumers], modifying);
   const displayRequired = Boolean(work.visual || ['DISPLAY_LAYER', 'PAGE', 'SCENE'].includes(work.workItemType)
     || scope.groups.some(group => DISPLAY_KINDS.has(group.kind)) || engineering.displayUnit
     || relatedWorkItems.some(row => row.objectId || ['DISPLAY_LAYER', 'PAGE', 'SCENE'].includes(row.workItemType)));
   const preview = {
+    ...(route && { route }),
     ...scope, ...engineering, relatedWorkItems, displayRequired,
     ...(displayRequired && { displayChecks: DISPLAY_CHECKS }),
     ...(work.visual?.hostId && { hostId: work.visual.hostId }),

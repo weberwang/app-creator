@@ -10,6 +10,13 @@ function review(kind, snapshot = {}, proposal = {}) {
     { title: '本轮方案', kind, intent: 'approve', ...proposal });
 }
 
+test('模块增量的聊天确认列出差异，用户材料不能伪造表单换行', () => {
+  const { form } = review('module-plan', { moduleChangeSummary: { groups: [
+    { title: '待确认', items: [{ object: '失败弹窗', before: '重试', after: '重试\n或跳关' }] },
+  ] } });
+  assert.match(form.message, /待确认「失败弹窗」重试 → 重试 或跳关/);
+});
+
 test('普通审阅只接受本轮表单明确勾选，不向宿主下发令牌、原始 HTML 或决定参数', () => {
   const { form, submission } = review('concept', { conceptText: '支持地图寻路', reviewBodyHtml: '<p>html</p>' },
     { stageId: 'commercial-initiation' });

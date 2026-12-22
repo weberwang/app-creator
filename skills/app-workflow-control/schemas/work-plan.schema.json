@@ -23,6 +23,21 @@
           "type": {"enum": ["SHARED", "MODULE", "SCENE", "PAGE", "DISPLAY_LAYER", "INTEGRATION", "RELEASE"]},
           "parallelGroup": {"type": "string", "minLength": 1},
           "dependsOn": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "foundationChanges": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["path", "replacement", "reason"],
+              "properties": {
+                "path": {"type": "string", "minLength": 1, "pattern": "^[^*]+$"},
+                "replacement": {"type": ["string", "null"], "minLength": 1, "pattern": "^[^*]+$"},
+                "reason": {"type": "string", "minLength": 1},
+                "removalRef": {"$ref": "#/$defs/frozenRef"}
+              },
+              "if": {"properties": {"replacement": {"type": "null"}}},
+              "then": {"required": ["removalRef"]},
+              "else": {"not": {"required": ["removalRef"]}}
+            }
+          },
           "sampleRole": {"enum": ["sample", "batch"]},
           "sampleScopeIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
           "sampleBasisRef": {"$ref": "#/$defs/frozenRef"},

@@ -1,10 +1,13 @@
 import { productionIdentity } from './production-scope.mjs';
 import { assertLevelRelease } from './level-production.mjs';
 import { buildChangeScope } from './change-scope.mjs';
+import { confirmRevisionImpact } from './change-assessment.mjs';
+import { acceptChanges, registerChanges } from './module-change-history.mjs';
+import { changeInstruction } from './module-change-policy.mjs';
 import { currentModuleStage, modulePlan, readProduction, reviseModuleLocked } from './module-production.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { response } from './responses.mjs';
-import { enterReturn } from './workflow-return.mjs';
+import { commitReturn, enterReturn, planReturn } from './workflow-return.mjs';
 import { progressCleanup } from './workflow-cleanup.mjs';
 export { inferReturnState } from './workflow-return.mjs';
 export { response } from './responses.mjs';
@@ -21,7 +24,7 @@ import { withWorld3DModelReuse } from './world3d-model-reuse.mjs';
 import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { createExecutionPlanSnapshot, expectedActiveBatch } from './execution-batches.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { assertWorkflowPolicy } from './task-policy.mjs';
+import { assertWorkflowPolicy, moduleChangeBoundary, persistentModulePhase, workflowMode } from './task-policy.mjs';
 import { assertReleaseTransition, releaseIdentity } from './release-policy.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { assertStageReviews } from './engineering-review-gate.mjs';
@@ -29,6 +32,7 @@ import { assertPlanningReviews } from './planning-review-files.mjs';
 import { validateFeatureDependencies } from './feature-dependencies.mjs';
 import { engineeringEvidence } from './function-evidence.mjs';
 import { freezeDeletionBaseline } from './deletion-baseline.mjs';
+import { withFoundationSubmission } from './foundation-evolution.mjs';
 import { inspectExecution, validateExecutionState } from './execution-state.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
 import { isWorld3D } from './world3d-contract.mjs';
@@ -292,7 +296,8 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
 
 /** 按结果中的 unitId 提交当前批次成员，整批通过后才开放下一批。 */
 export async function completeUnit(args) {
-  return withWorkLock(args.repo, args.workItem, () => completeUnitLocked(args));
+  return withWorkLock(args.repo, args.workItem, () => withFoundationSubmission(args.repo, args.workItem, { resultPath: args.resultPath },
+    () => completeUnitLocked(args)));
 }
 
 /** 在工作项锁内提交并回滚失败的双文件状态写入。 */
@@ -326,6 +331,14 @@ async function completeUnitLocked({ repo, workItem, resultPath }) {
   work.revision += 1;
   await atomicWriteJson(repo, statePath, state);
   try {
+    // 返工会轮换实施包，保留已完成接管的来源和原始结果，避免下一轮误判为基础工程文件丢失。
+    if (unit.foundationChanges?.length) {
+      const path = work.evidenceRoot + '/foundation-change-' + work.revision + '.json';
+      const files = [work.implementationPackageRef.path, unit.resultPath, ...result.commandOutputs.map(output => output.outputFile)];
+      await atomicWriteJson(repo, path, { work, unitId: unit.unitId, files: files.map(file => fileDigest(repo, file)) });
+      (work.transitionHistory ??= []).push({ from: work.globalState, to: work.globalState, revision: work.revision,
+        foundationChangeRef: fileDigest(repo, path) });
+    }
     await atomicWriteJson(repo, workItem, work);
   } catch (error) {
     try {
@@ -463,6 +476,7 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
     ...(engineeringInputHash && { engineeringInputHash }),
     ...(automaticVerification && { operation: 'verify-engineering', verificationSource: 'automatic',
       evidence: fileDigest(repo, work.evidenceRef.path) }) });
+  if (to === 'PASSED' && currentModuleStage(work) === 'V4') acceptChanges(work);
   try {
     validateWork(work, { repo });
     await atomicWriteJson(repo, workItem, work);
@@ -666,31 +680,75 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
     ...progressCleanup(repo, workItem, work, from) } });
 }
 
-/** 所有工作项都能在实际修改前预览依赖。读取已有清单，既不写入锁也不推进阶段。 */
-export function assessChange({ repo, workItem, spec }) {
-  const work = loadWork(repo, workItem);
-  const plan = readJson(repo, spec, '修改计划');
+/** 预览和锁内登记使用同一份分组来源，避免返工过程中漏掉先前的使用方。 */
+function changeGroups(repo, work) {
   // 刚退到 V2 时新分组还未交接，仍能从原清单追查受影响的邻组和消费者。
   const previous = work.moduleRevision?.previousGroupsRef;
   const current = work.visual?.stage === 'V2' && work.visual.targetProgressRef
     ? readTargetSteps(repo, work).assets?.result.groupsRef : undefined;
-  const data = work.productionGroupsRef ? readProduction(repo, work).data
+  return work.productionGroupsRef ? readProduction(repo, work).data
     : previous || current ? readTargetJson(repo, previous ?? current, '修改前生产分组') : undefined;
-  const impact = buildChangeScope(repo, workItem, work, plan, data);
+}
+
+/** 所有工作项都能在实际修改前预览依赖。读取已有清单，既不写入锁也不推进阶段。 */
+export function assessChange({ repo, workItem, spec }) {
+  const work = loadWork(repo, workItem);
+  const plan = readJson(repo, spec, '修改计划');
+  const impact = buildChangeScope(repo, workItem, work, plan, changeGroups(repo, work));
   const next = ['核对关联组、使用方和未登记依赖，区分同步修改与保持复验，写清判断依据。'];
   if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入和适配是否需要调整。');
-  next.push(currentModuleStage(work) === 'V4' && work.globalState === 'VALIDATING'
-    ? '在同一计划填入 assessment 后执行 revise-module，联动范围扩大先重算。'
-    : '把评估结论写入当前任务约定或 systemCoverage.impact，再实施修改。');
+  if (impact.route) return response({ repo, work, status: 'PASS', metadata: { impact }, next: [...next, changeInstruction(impact.route)] });
+  const phase = currentModuleStage(work);
+  if (work.stageId === 'scene-production' && phase && workflowMode(work) === 'standard' && !isDesignProposal(work)) {
+    // V1–V3 正常推进时由持续模式提示相同边界，避免在同一响应重复输出。
+    if (!persistentModulePhase(work)) next.push(moduleChangeBoundary);
+    // 仅凭新增文件或共享路径无法判断业务语义。给出本模块的最早受影响环节，不推定需要重置项目。
+    next.push('填入 changes 区分模块 V1 决定、V2 设计与 V3 实现。私有字段和约束内细化沿用方案，只重审改变的决定，保留必要验收。');
+  }
+  if (phase === 'V4' && work.globalState === 'VALIDATING') {
+    // revise-module 只能修改已有组，新增内容或组不能强行借用旧组的局部返修入口。
+    if (impact.directGroupIds.length) {
+      next.push('仅修改现有组且业务方案不变时，在同一计划核对 scope、填入 assessment 后执行 revise-module，联动范围扩大先重算。');
+    }
+    next.push('修改模块方案或增删生产组时，仅对当前模块按实际影响 RETURN 到 V1 或 V2。');
+  } else next.push('把评估结论写入当前任务约定或 systemCoverage.impact，再实施修改。');
   return response({ repo, work, status: 'PASS', metadata: { impact }, next });
 }
 
-/** 意见按组登记，不允许用局部修订替换已批准的业务范围。 */
+/** 按最早受影响的环节合并登记，一次写入全部差异，绝不在此重置项目或代签确认。 */
+async function applyModuleChanges(repo, workItem, work, plan) {
+  const data = changeGroups(repo, work);
+  const confirmed = confirmRevisionImpact(repo, workItem, work, plan, data);
+  const { preview, impact } = confirmed;
+  const { action, phase, scope } = preview.route;
+  const from = work.globalState;
+  if (['RETURN', 'BLOCKED', 'COMPLETE'].includes(from)) throw new WorkflowError('须先恢复当前工作项或开启新批次');
+  if (action === 'revise') {
+    await reviseModuleLocked(repo, workItem, work, { ...plan, scope }, { ...confirmed, data });
+    return response({ repo, work, changed: true, status: 'PASS', metadata: { impact, route: preview.route } });
+  }
+  if (action === 'return' && !TRANSITIONS[from]?.includes('RETURN')) throw new WorkflowError('当前进度不能进入模块返工');
+  const reset = action === 'return' && planReturn({ repo, workItem, work, from,
+    args: { reason: plan.reason, 'affected-scope': phase } });
+  const next = reset ? reset.nextWork : bindWorkSource(structuredClone(work), workItem);
+  if (!reset) next.revision += 1;
+  const archive = work.evidenceRoot + '/module-change-' + next.revision + '.json';
+  await atomicWriteJson(repo, archive, { work, preview, impact });
+  (next.transitionHistory ??= []).push({ from, to: next.globalState, revision: next.revision, reason: plan.reason });
+  registerChanges(next, preview, fileDigest(repo, archive));
+  await commitReturn(repo, workItem, reset || { nextWork: next });
+  return response({ repo, work: next, changed: true, status: 'PASS', metadata: { impact, route: preview.route,
+    ...(reset && { returnState: reset.returnState, invalidatedRefs: reset.invalidatedRefs }) } });
+}
+
+/** 结构化差异统一分流，单纯已有组的返修继续遵守原生产边界。 */
 export async function reviseModule({ repo, workItem, spec }) {
   return withWorkLock(repo, workItem, async () => {
     const work = loadWork(repo, workItem);
     assertLevelRelease(repo, work);
-    const impact = await reviseModuleLocked(repo, workItem, work, readJson(repo, spec, '修订计划'));
+    const plan = readJson(repo, spec, '修订计划');
+    if (plan.changes !== undefined) return applyModuleChanges(repo, workItem, work, plan);
+    const impact = await reviseModuleLocked(repo, workItem, work, plan);
     return response({ repo, work, changed: true, status: 'PASS', metadata: { impact } });
   });
 }

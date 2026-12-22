@@ -137,6 +137,13 @@ function visualFoundationPath(repo, work) {
 /** 只核对模块实际使用的已冻结实体，允许其他共享实体独立演进。 */
 export function assertModuleGlobalData(repo, work, plan) {
   const source = plan.dataLayer?.globalData;
+  // 扩展沿用原实体的身份、所有者和恢复规则，不能用差异说明代替真实的阶段 4 引用。
+  for (const row of work.moduleChanges ?? []) {
+    if (row.kind !== 'shared-add' || !['pending', 'effective'].includes(row.status)) continue;
+    if (!Array.isArray(source?.records) || !source.records.some(record => record?.id === row.entityId)) {
+      throw new WorkflowError('共享扩展必须引用原冻结实体 ' + row.entityId, 'GLOBAL_DATA_REQUIRED');
+    }
+  }
   if (source === undefined) return;
   if (!source || typeof source.foundationWorkItemPath !== 'string' || !source.foundationWorkItemPath.trim()
     || !Array.isArray(source.records) || !source.records.length) {

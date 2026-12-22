@@ -4,6 +4,7 @@ export { pathMatch } from './io.mjs';
 import { pathMatch, repoPath, fileIdentityKey, stackProfileLocation, WorkflowError } from './io.mjs';
 import { assertWorkflowPolicy } from './task-policy.mjs';
 import { readRevisionImpact } from './change-assessment.mjs';
+import { validateModuleChanges } from './module-change-history.mjs';
 import { readBoundProductionScope } from './production-scope.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
 import { validateWorldHudShape } from './world3d-hud.mjs';
@@ -14,7 +15,7 @@ const WORK_FIELDS = new Set([
   'globalState', 'objective', 'allowedPaths', 'forbiddenPaths', 'gateStatus', 'revision',
   'implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'foundationVisualRef', 'foundationDesignPreviewRef', 'globalDataRef',
   'foundationStyleReviewRoot', 'reviewStageRoots',
-  'moduleStage', 'modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'productionGroupsRef', 'moduleRevision', 'moduleRunRef',
+  'moduleStage', 'modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'productionGroupsRef', 'moduleRevision', 'moduleRunRef', 'moduleChanges',
   'grillingRef', 'visual', 'visualBaselineRequired', 'evidenceRoot', 'action',
   'returnRecord', 'blockedRecord', 'invalidatedRefs', 'transitionHistory', 'category',
   'workflowMode', 'releaseIntent', 'planningRef', 'integrationPurpose', 'integrationScopeRef', 'integrationEvidenceRef',
@@ -284,6 +285,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     if (typeof work.evidenceRoot !== 'string') throw new WorkflowError('Work Item.evidenceRoot 必须绑定当前证据目录');
     repoPath(repo, work.evidenceRoot, 'Work Item.evidenceRoot');
     readRevisionImpact(repo, work);
+    validateModuleChanges(repo, work);
     if (work.visual?.reuse) repoPath(repo, work.visual.reuse.sourceWorkItemRef.path, '视觉复用来源');
   }
   if (work.action && typeof work.action !== 'object') throw new WorkflowError('Work Item.action 必须为对象');

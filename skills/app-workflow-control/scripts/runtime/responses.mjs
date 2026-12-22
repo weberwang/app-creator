@@ -228,9 +228,12 @@ export function response({ status, work = null, changed = false, blocking = [], 
       V2: (target ? '新设计稿和必要差异图由用户整批确认，局部修改复用仍有效的确认稿。确认后推理父级、双轴停靠与适配，再' : '')
         + '按组整理 UI、HUD、游戏内容和业务能力，按依赖复用结构、局部变体及素材，无需逐组确认。',
       V3: '从正式入口逐态验证 V1 的操作、转换与恢复，记录各组的运行证据，修复后复验。',
-      V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。收到修改意见先 assess-change，核对联动后用 revise-module 局部修改，最终显示与体验由用户确认。',
+      V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。修改意见合并到 changes，先 assess-change。局部修改用 revise-module 按组返修，其他变更按评估结果处理。最终显示与体验由用户确认。',
     }[phase];
-    if (prompt && !contentOnly && !pendingDesign) composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
+    // 已评估的变更由具体分流结果指引，避免再次要求评估或把新增组送入已有组返修。
+    if (prompt && !contentOnly && !pendingDesign && !(phase === 'V4' && metadata.impact)) {
+      composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
+    }
     if (target?.next === 'brief' && visual?.modulePlanRef && !visual.moduleDesignRef) {
       if (isGame) composition.push('阶段 4 全局稿仅作美术参考。按全部适用要素独立设计玩法稿，明确程序化生成规则。首次制作提交一套原创推荐视觉设计，等待人工确认。'
         + '在 composition 写清当态焦点与低干扰区域，在 constraints 说明最小辨识特征、遮挡边界和独立变化部分。');
@@ -300,6 +303,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(analysis && { productionAnalysis: analysis }),
       ...(content?.pending && { contentProductionBlocked: true }),
       ...(work?.moduleRevision && { moduleRevision: work.moduleRevision }),
+      ...(work?.moduleChanges && { pendingChanges: work.moduleChanges.filter(row => row.status === 'pending') }),
       ...(target && { visualTarget: target }),
       workflowView: work ? {
         phaseId: work.stageId, phaseLabel: isGame

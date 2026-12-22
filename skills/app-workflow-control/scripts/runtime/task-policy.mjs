@@ -23,6 +23,10 @@ export function moduleFontInstruction(work) {
     + '复用已确认的文字样式，按本栈规则绑定字体或文字图片，从正式节点核对实际资源、缺字、回退和排版。';
 }
 
+/** 先按决定归属划分变更，防止把模块新增细节回填到已签署的上游材料。 */
+export const moduleChangeBoundary = '模块内新增或修改留在阶段 5，沿用阶段 1–4 的有效决定，不回写冻结原稿。'
+  + '用 assess-change 的 changes 合并评估，L0 修复和 L1 细化保留方案，L2 集中确认模块差异，只有 L3 上游冲突才复核相关决定。';
+
 /** 控制器与工坊续作沿用同一提醒，恢复时以当前阶段为准，不重复索取已生效的确认。 */
 export function persistentModuleInstruction(work) {
   const phase = persistentModulePhase(work);
@@ -31,7 +35,7 @@ export function persistentModuleInstruction(work) {
   // 仅交付设计提案的任务在 V2 结束，不能按正式模块要求自动进入工程实现。
   if (work.visual?.designIntent === 'proposal') return start + '按设计提案范围推进，交付 V2 后停止。';
   const design = needsVisualTarget(work);
-  return start + ({
+  return start + moduleChangeBoundary + ({
     V1: '持续设计并送审，核对所有适用的人工确认后才能进入 V2。'
       + (design ? 'V2.1 新稿须先整批人工确认，' : '') + '随后连续推进至 V4 人工验收。',
     V2: (design ? '新设计稿须停在 V2.1 等待整批人工确认。已确认后' : '') + '按组生产并接续 V3 实现与验证，不逐组索取确认。',

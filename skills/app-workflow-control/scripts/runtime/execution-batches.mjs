@@ -66,6 +66,8 @@ export function createExecutionPlanSnapshot(pack, { repo } = {}) {
       acceptanceCommands: [...unit.acceptanceCommands],
       parallelGroup: unit.parallelGroup ?? null,
       dependsOn: unit.dependsOn === undefined ? [] : [...unit.dependsOn],
+      // 更名和移除必须在启动时冻结，不能在文件消失后补写声明。
+      ...(unit.foundationChanges !== undefined ? { foundationChanges: structuredClone(unit.foundationChanges) } : {}),
       // 显式样本关系是冻结执行计划的一部分，不能启动后删除或替换。
       ...(unit.sampleRole !== undefined ? {
         sampleRole: unit.sampleRole,

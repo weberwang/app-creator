@@ -5,6 +5,7 @@ import { EVIDENCE_STAGES, isCurrentReviewBatch, KINDS } from './stage5-review-va
 import { getWorkSource } from './work-source.mjs';
 import { STAGES } from './constants.mjs';
 import { VERSION_REVIEW } from './game-content-status.mjs';
+import { moduleChangeHash } from './module-change-history.mjs';
 
 /** 同一阶段可以分批送审，逐槽核对当前决定。只读活动槽，带随机后缀的历史决定不参与放行。 */
 export function assertStageReviews(repo, work, stage, applicableKinds) {
@@ -28,6 +29,8 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
     }
     // 本版收尾决定约束最终集成，不能因用户继续扩展或退回清单撤销已经通过的 V4。
     if (binding.kind === VERSION_REVIEW || binding.stage !== stage || (applicableKinds && !applicableKinds.has(binding.kind))) continue;
+    // 审阅槽只记录当时的差异，仍须由当前工作项独立计算本轮适用范围。
+    binding.moduleChangeHash = moduleChangeHash(work, binding.kind);
     const manifest = JSON.parse(read(repo, slot.manifestRef, '工程审阅清单', 1024 * 1024).bytes);
     if (manifest?.kind !== binding.kind || manifest.workItemId !== work.workItemId || manifest.stage !== stage
       || manifest.reviewId !== binding.reviewId) throw new WorkflowError('工程审阅清单与本轮送审范围不一致');

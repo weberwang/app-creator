@@ -7,16 +7,16 @@ import { validateIntegrationScope } from './final-integration.mjs';
 import { assertSampleResult } from './production-samples.mjs';
 
 /** 校验当前有序执行计划，返回尚未闭合的首个单元。 */
-export function inspectExecution(repo, work, { requireComplete = false, historical = false } = {}) {
+export function inspectExecution(repo, work, { requireComplete = false, historical = false, foundationReuse = false } = {}) {
   const pack = loadPackage(repo, work);
   const statePath = `${work.evidenceRoot}/execution-state.json`;
   const state = readJson(repo, statePath, 'Execution State');
-  const activeBatch = validateExecutionState(repo, work, pack, state, { requireComplete, historical });
+  const activeBatch = validateExecutionState(repo, work, pack, state, { requireComplete, historical, foundationReuse });
   return { pack, state, activeBatch };
 }
 
 /** 校验运行时状态、冻结计划、当前批次和全部已通过单元的真实结果。 */
-export function validateExecutionState(repo, work, pack, state, { requireComplete = false, historical = false } = {}) {
+export function validateExecutionState(repo, work, pack, state, { requireComplete = false, historical = false, foundationReuse = false } = {}) {
   if (state.schemaVersion !== VERSION || state.workItemId !== work.workItemId || state.stack !== work.stack || state.implementationPackageRef !== work.implementationPackageRef.path) {
     throw new WorkflowError('Execution State 未绑定当前工作项和实施包');
   }
@@ -55,7 +55,7 @@ export function validateExecutionState(repo, work, pack, state, { requireComplet
     if (resultState.status === 'PASS') {
       const resultPath = requireFile(repo, unit.resultPath, '执行单元结果');
       const result = readJson(repo, resultPath, 'Execution Unit Result');
-      validateUnitResult(repo, work, pack, unit, result, { historical });
+      validateUnitResult(repo, work, pack, unit, result, { historical, foundationReuse });
       assertSampleResult(repo, work, unit, result, resultState);
     }
   }

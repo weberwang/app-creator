@@ -445,6 +445,9 @@ test('共享清单重新冻结后，只失效发生变化的实体引用', async
   const initial = await freezeSharedFixture(repo, workPath, [player, settings]);
   const module = { projectId: initial.foundation.projectId, stack: initial.foundation.stack };
   const plan = { dataLayer: { records: [], globalData: { foundationWorkItemPath: workPath, records: [initial.records[0]] } } };
+  const extension = { ...module, moduleChanges: [{ kind: 'shared-add', entityId: initial.records[0].id, status: 'pending' }] };
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, extension, plan));
+  assert.throws(() => assertModuleGlobalData(repo, extension, { dataLayer: { records: [] } }), /共享扩展必须引用原冻结实体/);
   await transitionWork({ repo, workItem: workPath, to: 'RETURN',
     args: { reason: '调整共享设置', 'affected-scope': 'global-data' } });
   assert.doesNotThrow(() => assertModuleGlobalData(repo, module, { dataLayer: { records: [] } }));

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { workshopModuleChanges } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-preview-summary.mjs';
 import { workshopResourceUri } from '../../skills/app-workflow-control/scripts/runtime/workshop-ui.mjs';
 
 /** 模拟正文节点的替换与移动，检查图和原文在渲染后是否仍分别可读。 */
@@ -136,6 +137,54 @@ test('同名短卡采用实际阶段和当前项生成结构图', async () => {
   });
   assert.equal(get('item-visual').hidden, false);
   assert.match(get('item-visual').textContent, /V4.*查看首关/u);
+  assert.equal(get('module-changes').hidden, true);
+});
+
+test('差异按纯文本在卡头展示一次，原方案可展开，附件、原图和必选题仍能操作', async () => {
+  const change = { status: 'pending', level: 'L2', object: '剩余次数 < 3', before: '仅提示',
+    after: '<img src=x onerror=alert(1)> & [重试](https://example.invalid)', reason: '减少中断',
+    consumers: ['结算页'], verification: ['检查重复点击'] };
+  const moduleChangeSummary = workshopModuleChanges({ moduleChanges: [change] }, 'V1');
+  const { get, messages } = await open('stage5-review.html', {
+    title: '结算方案', stage: 'V1', kind: 'module-plan', mode: 'all', moduleChangeSummary,
+    items: [{ id: 'module-design-diagram', title: '方案图', description: '完整说明', hasImage: true,
+      artifacts: [{ ...ref, html: '<p>附件保留</p>' }] }, { id: 'other', title: '操作栏', description: '选择提示方式' }],
+    choiceGroups: [{ id: 'notice', title: '提示方式', multiple: false,
+      options: [{ id: 'inline', label: '行内提示' }, { id: 'dialog', label: '弹窗' }] }],
+  });
+  const header = get('module-changes');
+  assert.equal(header.hidden, false);
+  assert.ok(header.textContent.includes(change.after));
+  assert.match(header.textContent, /待确认.*剩余次数 < 3.*原决定.*仅提示.*本轮调整.*结算页.*复验范围.*检查重复点击/u);
+  assert.equal(get('item-description').firstElementChild.tagName, 'details');
+  assert.match(get('item-description').textContent, /展开完整方案说明.*完整说明/u);
+  assert.match(get('artifacts').textContent, /附件保留/u);
+  assert.equal(messages.at(-1).params.name, 'read_stage5_review_image');
+  assert.equal(get('choice-groups').hidden, false);
+  assert.equal(get('approve').disabled, true);
+  const option = get('choice-groups').firstElementChild.children[1].firstElementChild;
+  option.checked = true;
+  option.dispatch('change');
+  assert.equal(get('approve').disabled, false);
+  get('item-nav').children[1].dispatch('click');
+  assert.equal(option.checked, true);
+  assert.equal(header.textContent.split('本轮差异').length, 2);
+  assert.doesNotMatch(get('item-description').textContent, /待确认|本轮差异/u);
+  assert.ok(!messages.some(message => message.params?.name === 'submit_stage5_review'));
+});
+
+test('集中审阅按成员展示差异，附项的自动同步不增加确认入口', async () => {
+  const base = { stage: 'V1', kind: 'module-plan', mode: 'all', title: '关卡方案', items: [{ id: 'plan', title: '关卡', description: '关卡说明' }] };
+  const moduleChangeSummary = workshopModuleChanges({ moduleChanges: [{ level: 'L1', status: 'pending',
+    object: '第二关', before: '旧地图', after: '新地图', consumers: [], verification: ['检查出口'] }] }, 'V1');
+  const { get } = await open('stage5-review.html', {
+    ...base, delivery: { batchId: 'a', batchIds: ['a', 'b'], levelIds: ['one'], representativeLevels: [],
+      peers: [{ ...base, key: 'other', batchId: 'b', levelIds: ['two'], decision: 'PENDING', moduleChangeSummary }] },
+  });
+  assert.equal(get('module-changes').hidden, true);
+  assert.match(get('delivery-peers').textContent, /自动同步.*第二关.*新地图.*检查出口.*展开完整方案说明/u);
+  assert.doesNotMatch(get('delivery-peers').textContent, /待确认/u);
+  assert.equal(get('approve').textContent, '一次提交 2 项');
 });
 
 test('实体卡跟随当前实体重绘，空清单仍展示已走查的实际数据流', async () => {

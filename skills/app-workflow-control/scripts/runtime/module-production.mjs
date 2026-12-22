@@ -1,5 +1,6 @@
 import { assertRetainedSources, assertRevisionGroups, retainedSources } from './change-boundary.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
+import { registerChanges } from './module-change-history.mjs';
 import { changeFileIdentity } from './change-peers.mjs';
 import { checkLayoutPeers } from './change-groups.mjs';
 export { revisionImpact } from './change-groups.mjs';
@@ -12,7 +13,7 @@ import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { levelDataSources } from './level-production.mjs';
 import { readModulePlan, samePlanRef } from './module-plan.mjs';
-import { requireOneOf, requireText } from './validation.mjs';
+import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertNativeModule } from '../../../app-domain-toolkit/scripts/visual/module-contract.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
@@ -191,12 +192,13 @@ export function verifyModuleRun(repo, work, manifest, options) {
 }
 
 /** 在工作项锁内开启局部修订。归档旧执行轮次，保留原决定和反馈供再次审阅。 */
-export async function reviseModuleLocked(repo, workItem, work, spec) {
+export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) {
   if (currentModuleStage(work) !== 'V4' || work.globalState !== 'VALIDATING') throw new WorkflowError('仅 V4 待审阅时可发起局部修改');
   requireOneOf(spec?.scope, ['implementation', 'production'], '修订范围');
   requireText(spec.reason, '修改意见');
-  const { data } = readProduction(repo, work);
-  const { impact, preview } = confirmRevisionImpact(repo, workItem, work, spec, data);
+  const data = confirmed?.data ?? readProduction(repo, work).data;
+  const { impact, preview } = confirmed ?? confirmRevisionImpact(repo, workItem, work, spec, data);
+  if (preview.route && preview.route.action !== 'revise') throw new WorkflowError('局部修订不能代替模块方案或上游决定');
   const stage = spec.scope === 'production' ? 'V2' : 'V3';
   const revision = work.revision + 1;
   const archive = work.evidenceRoot + '/revision-' + revision + '.json';
@@ -235,6 +237,8 @@ export async function reviseModuleLocked(repo, workItem, work, spec) {
   work.globalState = 'PROPOSAL';
   work.revision = revision;
   (work.transitionHistory ??= []).push({ from: 'VALIDATING/V4', to: 'PROPOSAL/' + stage, revision });
+  if (preview.route) registerChanges(work, preview, work.moduleRevision.archiveRef);
+  validateWork(work, { repo });
   await atomicWriteJson(repo, workItem, work);
   return impact;
 }

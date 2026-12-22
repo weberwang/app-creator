@@ -19,6 +19,30 @@ function brief(value, limit = MAX_TEXT) {
   return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
 }
 
+/** 从已校验的工作项投影本轮未结变更。登记后版本仍会推进，是否待处理由状态决定。 */
+export function workshopModuleChanges(work, stage) {
+  if (!Array.isArray(work.moduleChanges)) return;
+  const decisions = [];
+  const sync = [];
+  const reasons = new Set();
+  const verification = new Set();
+  for (const row of work.moduleChanges) {
+    if (row?.status !== 'pending' || !['L0', 'L1', 'L2'].includes(row.level)) continue;
+    const { object, before, after, reason, consumers } = row;
+    // 只传审阅所需的文字，不把来源路径、内部编号或版本记录带进卡片。
+    const items = row.level === 'L2' ? decisions : sync;
+    items.push({ object, before, after, consumers });
+    if (reason) reasons.add(reason);
+    for (const check of row.verification) verification.add(check);
+  }
+  if (!decisions.length && !sync.length) return;
+  const groups = [];
+  // 方案只在 V1 决定一次，设计稿和最终验收保留上下文，不再发起方案确认。
+  if (decisions.length) groups.push({ title: stage === 'V1' ? '待确认' : '方案变更', items: decisions });
+  if (sync.length) groups.push({ title: '自动同步', items: sync });
+  return { title: '本轮差异', groups, reasons: [...reasons], verification: [...verification] };
+}
+
 /** 概览和详情只投影当前批次的计划，不将计划数量归入运行证据或审阅结果。 */
 export function workshopLevelPlan(repo, work) {
   if (!work.productionScopeRef) return '';

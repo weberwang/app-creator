@@ -66,6 +66,7 @@
       <p id="stage" class="meta"></p>
       <h1 id="title">工作流审阅</h1>
       <div id="delivery-scope" hidden></div>
+      <section id="module-changes" class="workshop-module-changes" hidden></section>
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
       <section id="comparison" hidden aria-labelledby="comparison-title">
         <h2 id="comparison-title">画面对照</h2>
@@ -189,11 +190,7 @@
     let busy = false;
     let handoffSent = false;
     let handoffFailed = false;
-    let comparison;
-    let designReview;
-    let deliveryReview;
-    let imageQueue;
-
+    let comparison, designReview, deliveryReview, imageQueue;
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
       const result = await request('tools/call', { name, arguments: args });
@@ -470,7 +467,8 @@
         }
       });
       renderItemVisual(item);
-      window.workshopReviewVisual?.compact(elements.description, '查看审阅说明', { diagram: elements.itemVisual });
+      const delta = snapshot.moduleChangeSummary && snapshot.kind === 'module-plan' && item === snapshot.items[0];
+      window.workshopReviewVisual?.compact(elements.description, delta ? '展开完整方案说明' : '查看审阅说明', { diagram: elements.itemVisual, force: delta });
       elements.selectionLabel.hidden = snapshot.mode !== 'select-one';
       elements.selection.checked = item.id === selectedItemId;
       elements.imageFrame.hidden = true;
@@ -743,6 +741,7 @@
         designReview = { valid, failed: new Map(), active: 0, queue: valid ? [...next.items] : [] };
       }
       window.workshopCardClient?.open(next, rawRequest);
+      window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), next);
       selectedItemId = next.selectedId || null;
       elements.title.textContent = next.title || '工作流审阅';
       elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
@@ -827,6 +826,7 @@
             ? { selectedId: selectedItemId } : {}),
         });
         window.workshopCardClient?.open(snapshot, rawRequest);
+        window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), snapshot);
         saved = true;
       } catch (error) {
         elements.notice.textContent = error.message;

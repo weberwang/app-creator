@@ -6,6 +6,7 @@ import { repoPath, WorkflowError } from './runtime/io.mjs';
 import { pathMatch } from './runtime/validation.mjs';
 import { inspectWork, loadWork } from './runtime/workflow.mjs';
 import { assertRunnableCommand } from './runtime/runnable-command.mjs';
+import { withFoundationSubmission } from './runtime/foundation-evolution.mjs';
 
 /** 显式运行当前批次冻结命令，并将原始输出与退出码写入不可覆盖的采集文件。 */
 function captureCommand(args) {
@@ -15,9 +16,12 @@ function captureCommand(args) {
   const repo = resolve(args[1]);
   const work = loadWork(repo, args[3]);
   if (work.globalState !== 'IMPLEMENTING') throw new WorkflowError('只能采集 IMPLEMENTING 阶段的命令');
-  const inspection = inspectWork(repo, work);
-  if (inspection.blocking.length || !inspection.activeBatch?.includes(args[5])) throw new WorkflowError('执行单元不在有效的活动批次');
-  const pack = loadPackage(repo, work);
+  // 采集发生在登记之前，只有当前活动批次可使用其已冻结的更名或移除声明。
+  const pack = withFoundationSubmission(repo, args[3], { unitId: args[5] }, () => {
+    const inspection = inspectWork(repo, work);
+    if (inspection.blocking.length || !inspection.activeBatch?.includes(args[5])) throw new WorkflowError('执行单元不在有效的活动批次');
+    return loadPackage(repo, work);
+  });
   const unit = pack.executionUnits.find((item) => item.unitId === args[5]);
   const index = Number(args[7]);
   if (!unit || !Number.isSafeInteger(index) || index < 1 || index > unit.acceptanceCommands.length) throw new WorkflowError('无效的命令序号');

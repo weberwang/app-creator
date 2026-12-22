@@ -28,9 +28,10 @@ import { assertEntityReviewIdentity } from './module-entity-review.mjs';
 import { assertPlanningStyleReviewFiles } from './project-review-card.mjs';
 import { FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-storage.mjs';
 import { assertPlanningReviewFiles } from './planning-review-files.mjs';
+import { withFoundationSubmission } from './foundation-evolution.mjs';
 
 const PLAN_FIELDS = new Set(['executionUnits', 'gateAssessments', 'systemCoverage']);
-const PLAN_UNIT_FIELDS = new Set(['unitId', 'owner', 'paths', 'acceptanceCommands', 'type', 'parallelGroup', 'dependsOn', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
+const PLAN_UNIT_FIELDS = new Set(['unitId', 'owner', 'paths', 'acceptanceCommands', 'type', 'parallelGroup', 'dependsOn', 'foundationChanges', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
 const REPORT_FIELDS = new Set(['files', 'deletedFiles', 'commandOutputs', 'evidence', 'hostId', 'layerType', 'sampleEvidenceRef']);
 const REPORT_COMMAND_FIELDS = new Set(['commandIndex', 'exitCode', 'outputFile']);
 const REPORT_EVIDENCE_FIELDS = new Set(['category', 'path', 'targetId']);
@@ -105,6 +106,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
       acceptanceCommands: [...entry.acceptanceCommands],
       ...(entry.parallelGroup !== undefined ? { parallelGroup: entry.parallelGroup } : {}),
       ...(entry.dependsOn !== undefined ? { dependsOn: [...entry.dependsOn] } : {}),
+      ...(entry.foundationChanges !== undefined ? { foundationChanges: structuredClone(entry.foundationChanges) } : {}),
       ...(entry.sampleRole !== undefined ? { sampleRole: entry.sampleRole, sampleScopeIds: [...entry.sampleScopeIds], sampleBasisRef: { ...entry.sampleBasisRef }, ...(entry.sampleDecisionRequired !== undefined ? { sampleDecisionRequired: entry.sampleDecisionRequired } : {}) } : {}),
     };
     return unit;
@@ -179,7 +181,8 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
 
 /** 根据当前活动批次的真实材料生成单元结果并合并证据清单。 */
 export async function recordWorkResult({ repo, workItem, unitId, reportPath }) {
-  return withWorkLock(repo, workItem, () => recordWorkResultLocked({ repo, workItem, unitId, reportPath }));
+  return withWorkLock(repo, workItem, () => withFoundationSubmission(repo, workItem, { unitId },
+    () => recordWorkResultLocked({ repo, workItem, unitId, reportPath })));
 }
 
 /** 在锁内校验执行事实、暂存结果和清单，并最后提交 Work Item 修订。 */

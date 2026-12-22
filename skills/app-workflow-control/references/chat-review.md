@@ -18,6 +18,8 @@
 
 ## 已确认后从聊天改稿
 
+阶段 5 的新内容先按[模块变更归属](change-impact.md#module-change)检查与原决定是否冲突。用当前模块的 `workItemPath` 查询。未改变原决定的细化留在本批，不能因为用户说“新增”或“修改”就撤回项目卡。仅改变模块决定时，在该模块内执行下列步骤。
+
 1. **先查后改**。写正文、清单、图稿或实现前，按下节查询并传 `purpose: "revise"`。即使工作已推进或另有待审稿，也要从 `reviews` 定位受影响的原阶段和批次。只恢复已确认行为的修复、按已选路线同步正文及不改变决定的讨论不触发撤回。
 2. **确认影响**。对标有 `revisionIntent: "revise"` 的原决定，用最新的 `targetId` 请求 `request_workshop_chat_review`，传 `intent: "revise"` 和用户的修改要求 `feedback`。收到 `reset` 才修改。取消时保留原稿和决定。已换稿按 `canRecheck` 或阶段重置处理，不强行撤回失效版本。
 3. **主动送回新稿**。`reset` 仅表示撤回。按 `resubmit` 核对工作项、阶段、类别和批次，沿用原入口与批次标识。内联稿传完整新正文，文件稿更新正文和引用，清单同步重算摘要。已有卡调用 `refresh_app_workshop`，当前对话没有卡用 `show_app_workshop`，传对应的 `review` 和新材料，不带已失效的 `previousReview`。无直接入口的冻结记录按原阶段重新准备材料。

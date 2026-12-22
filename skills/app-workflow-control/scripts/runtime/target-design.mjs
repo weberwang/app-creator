@@ -44,7 +44,20 @@ function checkBrief(repo, work, plan, brief, { historical = false } = {}) {
   if (brief.levelRef && !historical) productionIdentity(repo, brief.levelRef, 'V2.1 关卡输入');
 }
 
-/** 只允许本轮已评估的局部返修，或同一项目、对象及视觉方向下已真正验收的模板。 */
+/** 本模块只改变行为或非显示分组时，核实本轮 RETURN 之前的视觉原件，不能跳过中间轮次找旧稿。 */
+function unchangedDesignSource(repo, work) {
+  const root = work.returnRecord?.evidenceRoot;
+  const event = work.transitionHistory?.findLast(row => row.to === 'RETURN');
+  if (!root || !event?.moduleChangeRef || event.moduleChangeRef.path !== root + '/module-change-' + event.revision + '.json') return;
+  const archive = readTargetJson(repo, event.moduleChangeRef, '模块增量归档');
+  const before = archive.work;
+  if (before.workItemId !== work.workItemId || before.evidenceRoot !== root || !before.productionGroupsRef
+    || archive.preview?.route?.action !== 'return' || archive.impact?.assessment?.display?.adjust?.length !== 0
+    || work.moduleChanges?.some(row => row.status === 'pending' && row.kind === 'design')) return;
+  return before;
+}
+
+/** 原稿通过来源、几何和卡槽复核后才能沿用，任何新设计图仍须重新送审。 */
 function reuseSource(repo, work, spec) {
   let before;
   if (spec.sourceWorkItem) {
@@ -52,10 +65,12 @@ function reuseSource(repo, work, spec) {
     before = bindWorkSource(readJson(repo, file, '已验收母稿工作项'), file);
     if (before.globalState !== 'COMPLETE' || before.visual?.stage !== 'V4') throw new WorkflowError('跨工作项复用必须引用已验收的完整模块');
     assertModuleDecision(repo, before, 'V4', 'runtime-acceptance', before.moduleAcceptanceRef);
-  } else {
-    if (work.moduleRevision?.scope !== 'production') throw new WorkflowError('首次制作缺少已验收原稿，须选择 new');
+  } else if (work.moduleRevision?.scope === 'production') {
     before = readTargetJson(repo, work.moduleRevision.archiveRef, '修改影响归档').work;
     requireEqual(before.productionGroupsRef, work.moduleRevision.previousGroupsRef, '已评估的原稿');
+  } else {
+    before = unchangedDesignSource(repo, work);
+    if (!before) throw new WorkflowError('首次制作缺少已验收原稿，须选择 new');
   }
   if (before.projectId !== work.projectId || before.stack !== work.stack || before.visual?.objectId !== work.visual.objectId
       || before.visual.designRoute !== work.visual.designRoute || before.visual.hostId !== work.visual.hostId

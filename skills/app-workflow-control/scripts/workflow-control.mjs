@@ -15,6 +15,8 @@ import { rebindUpstream } from './runtime/upstream-rebinding.mjs';
 import { advanceGameStage, gameArchitectureTemplate } from './runtime/game-project.mjs';
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 import { visualTarget } from './runtime/target-command.mjs';
+import { currentRequirements } from './runtime/current-requirements.mjs';
+import { verifyFoundation } from './runtime/artifacts.mjs';
 
 /** CLI 每个命令允许的参数，用于尽早拒绝拼错和越权操作。 */
 const OPTIONS = Object.freeze({
@@ -23,6 +25,7 @@ const OPTIONS = Object.freeze({
   status: ['repo', 'work-item', 'progress'], check: ['repo', 'work-item'], run: ['repo', 'work-item'],
   'recover-lock': ['repo', 'work-item', 'lock-id'],
   'assess-change': ['repo', 'work-item', 'spec'],
+  'current-requirements': ['repo', 'work-item'],
   'revise-module': ['repo', 'work-item', 'spec'],
   'visual-target': ['repo', 'work-item', 'step', 'spec', 'groups', 'dry-run'],
   transition: ['decision', 'repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
@@ -121,6 +124,7 @@ export async function main(argv = process.argv.slice(2)) {
     requireText(args.to, '--to');
     return output(await transitionWork({ repo, workItem: args['work-item'], to: args.to, args }));
   }
+  if (command === 'current-requirements') return output(currentRequirements(repo, args['work-item'], loadWork, verifyFoundation));
   if (command === 'assess-change') {
     requireText(args.spec, '--spec');
     return output(assessChange({ repo, workItem: args['work-item'], spec: args.spec }));

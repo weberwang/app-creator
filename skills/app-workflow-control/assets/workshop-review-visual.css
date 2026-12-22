@@ -185,3 +185,11 @@
 .workshop-detail-content { min-width: 0; overflow-x: auto; padding-block: .25rem; }
 .workshop-detail-content > :first-child { margin-top: 0; }
 .workshop-detail-content > :last-child { margin-bottom: 0; }
+
+/* 差异先于原稿展示，长对象名和多行条件在窄卡内换行。 */
+.workshop-module-changes { margin-block: .75rem; overflow-wrap: anywhere; }
+.workshop-module-changes h3 { font-size: .95rem; margin: .65rem 0 .25rem; color: var(--review-accent); }
+.workshop-module-changes ul { padding-inline-start: 1.25rem; margin: 0; }
+.workshop-module-changes li + li { margin-top: .4rem; }
+.workshop-module-changes p { margin: .15rem 0; white-space: pre-wrap; }
+.workshop-module-changes .meta { color: var(--review-muted); font-size: .9rem; }

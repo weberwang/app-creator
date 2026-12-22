@@ -67,7 +67,13 @@ export function freezeDeletionBaseline(repo, pack, state) {
   for (const unitId of state.activeBatch) {
     if (Object.hasOwn(state.deletionBaselines, unitId)) continue;
     const unit = pack.executionUnits.find((item) => item.unitId === unitId);
-    state.deletionBaselines[unitId] = snapshotFiles(repo, unit.paths);
+    const baseline = snapshotFiles(repo, unit.paths);
+    // 先确认每个待接管文件仍真实存在，避免把实施前已经丢失的文件推迟到登记时才发现。
+    for (const change of unit.foundationChanges ?? []) {
+      const source = baseline.find((entry) => entry.path === change.path);
+      if (!source || source.links !== 1) throw new WorkflowError(`基础文件缺少独立的实施前存在性基线：${change.path}`);
+    }
+    state.deletionBaselines[unitId] = baseline;
   }
 }
 
@@ -123,6 +129,11 @@ export function validateDeletedFiles(repo, work, pack, unit, deleted, profile, p
       // 仅接受同一单元明确交付、单链接且未经过链接路径的真实更名。
       const renamed = ownedAliases.length === 1 && ownedAliases[0].links === 1 && deliveredSet.has(key(ownedAliases[0].path));
       if (!renamed) throw new WorkflowError(`删除文件仍存在硬链接别名：${normalized}`);
+      // 基础文件不能一边申报移除或替换为 A，一边实际将其更名为 B。
+      const change = unit.foundationChanges?.find((item) => key(item.path) === pathKey);
+      if (change && (!change.replacement || key(change.replacement) !== key(ownedAliases[0].path))) {
+        throw new WorkflowError(`基础文件真实更名与已声明的替代交付不一致：${normalized}`);
+      }
       assertNoLinks(repo, ownedAliases[0].path);
     }
     for (const otherId of batch?.unitIds ?? []) {

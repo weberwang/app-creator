@@ -64,10 +64,14 @@ function display(value) {
 /** 说明本次决定的完整范围，长文明确标为节选，图片、令牌和原始 HTML 不进入表单。 */
 function reviewSummary(snapshot, kind) {
   const items = snapshot.items ?? [];
+  // 聊天确认与原卡展示同一批增量，避免只看到未改动的总图标题。
+  const changes = snapshot.moduleChangeSummary?.groups.flatMap(group => group.items.map(item =>
+    display(group.title) + '「' + display(item.object) + '」' + display(item.before) + ' → ' + display(item.after))) ?? [];
   // 收尾卡的首项说明由服务端按当前生产范围生成，单看自定义标题无法分辨已完成的批次。
   const body = display(kind === 'version-scope' ? items[0]?.description
     : snapshot.conceptText ?? snapshot.reviewText ?? snapshot.designSummary ?? snapshot.reason);
   return [
+    ...changes,
     body && `材料节选「${body.slice(0, 360)}${body.length > 360 ? '…' : ''}」`,
     items.length && `本轮共 ${items.length} 项「${items.map(item => display(item.title)).join('、')}」`,
     '本表单只列摘要，请先核对工坊中的完整材料。',

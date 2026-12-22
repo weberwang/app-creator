@@ -136,8 +136,8 @@ export async function attachWorkshopReviewTabs(value, context) {
   if (!tabs.length && !['global-style', 'technical-plan'].includes(value.reviewKind)) return value;
   // 资产卡的标签意见跟随本次对话，切换标签只须保留在当前卡片内存。
   if (value.kind === 'asset-review') return { ...value, tabReview: { token: value.token, edits: [], transient: true } };
-  // 草图编号与历史入口均为展示信息，断线恢复时可能不携带，不能改变原稿绑定。
-  const { token, sketchLabels, historyId, ...snapshot } = value;
+  // 草图编号、历史入口与本轮差异均为展示信息，不改变逐项意见的原稿绑定。
+  const { token, sketchLabels, historyId, moduleChangeSummary, ...snapshot } = value;
   // 技术路线选择会实时更新预览，稳定的轮次已绑定所有源文件，切换方案不应重置同卡的章节或实体草稿。
   const identity = value.reviewKind === 'technical-plan' && value.technicalRoutes?.length
     ? { projectPath: value.projectPath, workItemPath: value.workItemPath, reviewVersion: value.reviewVersion,

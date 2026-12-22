@@ -145,4 +145,4 @@ V1 模块实际使用共享实体时，在 `dataLayer.globalData` 指定已完�
 
 本模块未使用全局实体时省略 `globalData`。按 [D09 模块私有实体归属](../../app-creator-workflow/references/workflow.md#module-entity-ownership)将新增、实质变化和同一工作项中仍适用的已登记模块定义保留在 `dataLayer.records`，并按 [V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)处理。模块对共享字段记录实际读取、计算和交接，权威定义留在全局清单。仅调整模块内部实现且共享契约未变时，沿用有效的全局引用。
 
-若 V1 发现共享字段、所有者或恢复规则需要调整，回阶段 4 更新并重新冻结。只有引用了发生变化的实体的模块需要更新该引用并复核验收。清单目录、排版和其他实体的变更不影响当前实体摘要。
+若现有约定允许增加可选字段，且原消费者、权威来源及恢复规则继续成立，按[模块增量](change-impact.md#module-change)登记 `shared-add`，引用原实体并验证相关消费者。若需删除字段、改变含义、所有者或恢复规则，按 `global-data` 回阶段 4 更新并重新冻结。只有引用了发生变化的实体的模块需要更新该引用并复核验收。清单目录、排版和其他实体的变更不影响当前实体摘要。

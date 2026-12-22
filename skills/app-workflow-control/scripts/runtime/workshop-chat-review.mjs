@@ -28,7 +28,7 @@ export const chatReviewTools = [{
   annotations: { readOnlyHint: true },
   inputSchema: { type: 'object', required: ['projectPath'], additionalProperties: false,
     properties: { ...destination, purpose: { type: 'string', enum: ['inspect', 'revise', 'continue', 'pause', 'skip'],
-      description: '明确改稿用 revise，包含用户未提及撤回或重审的修改要求。讨论用 inspect。' } } },
+      description: '改变已确认决定用 revise，按原工作项定位。模块内补充先用 inspect 核对本模块，不默认撤回阶段 1–4。' } } },
 }, {
   name: 'request_workshop_chat_review', title: '在聊天中请求用户审阅',
   description: '用户明确要求确认、修改、撤回或核对换稿时先查 read_workshop_chat。修改已确认内容须在动笔前用已决定的 targetId 请求 revise 并传 feedback，改完重新送审。' +

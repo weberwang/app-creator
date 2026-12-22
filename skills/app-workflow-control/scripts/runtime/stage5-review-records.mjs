@@ -3,6 +3,7 @@ import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, 
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { drawioContentHash, drawioSources } from './drawio-preview.mjs';
 import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
+import { moduleChangeHash } from './module-change-history.mjs';
 
 // 卡片展示和正式验收共用同一摘要格式。
 export const HASH = /^[a-f0-9]{64}$/;
@@ -189,7 +190,9 @@ export function renewedReviewFields(binding, { manifest, previewSources }) {
 
 /** 从清单和工作项创建用于登记或校验的固定身份。 */
 export function bindingFor(repo, workItemPath, work, ref, manifest) {
+  const changeHash = moduleChangeHash(work, manifest.kind);
   return { schemaVersion: '1.0', repo, workItemPath, workItemId: work.workItemId,
+    ...(changeHash && { moduleChangeHash: changeHash }),
     displayedImageHash: displayedImageHash(manifest),
     ...(manifest.stage === 'V4' && { moduleRunRef: work.moduleRunRef }),
     // 归档后另行收尾的批准只适用于本次实际验收，不能跟随返工后的新决定自动生效。
@@ -202,6 +205,7 @@ export function bindingFor(repo, workItemPath, work, ref, manifest) {
 export function reviewSlotWrite(binding, content) {
   const slot = { schemaVersion: '1.0', slotKey: slotKey(binding), generation: randomUUID(), manifestRef: binding.manifestRef,
     ...renewedReviewFields(binding, content),
+    ...(binding.moduleChangeHash && { moduleChangeHash: binding.moduleChangeHash }),
     ...(binding.moduleRunRef && { moduleRunRef: binding.moduleRunRef }),
     ...(binding.versionAcceptanceRef && { versionAcceptanceRef: binding.versionAcceptanceRef }),
     reviewStage: binding.stage, reviewKind: binding.kind, reviewId: binding.reviewId,
@@ -231,7 +235,7 @@ export function registeredSlot(binding) {
 /** 只提供待复核的原清单位置，副本不能直接用作决定、令牌或放行依据。 */
 export function originalManifestRef(binding) {
   const slot = registeredSlot(binding);
-  if (!slot?.decisionRef || slot.resetStage || slot.invalidInputs?.length
+  if (!slot?.decisionRef || slot.moduleChangeHash !== binding.moduleChangeHash || slot.resetStage || slot.invalidInputs?.length
     || slot.reviewStage !== binding.stage || slot.reviewKind !== binding.kind || slot.reviewId !== binding.reviewId
     || slot.manifestRef?.path === binding.manifestRef.path || slot.manifestRef?.sha256 !== binding.manifestRef.sha256) return;
   return slot.manifestRef;
@@ -240,7 +244,7 @@ export function originalManifestRef(binding) {
 /** 仅当记录绑定当前工作项和清单时才显示已有决定。 */
 export function currentSlot(binding) {
   const slot = registeredSlot(binding);
-  if (!slot) return null;
+  if (!slot || slot.moduleChangeHash !== binding.moduleChangeHash) return null;
   // 同一审阅号再次验收时，旧运行冻结记录即使使用了相同附件也不能复用。
   if (binding.moduleRunRef && (slot.moduleRunRef?.path !== binding.moduleRunRef.path || slot.moduleRunRef?.sha256 !== binding.moduleRunRef.sha256)) return null;
   if (binding.versionAcceptanceRef && (slot.versionAcceptanceRef?.path !== binding.versionAcceptanceRef.path
@@ -257,6 +261,7 @@ export function currentDecision(binding, slot) {
   let record;
   try { record = JSON.parse(file.bytes); } catch { throw new WorkflowError('阶段 5 用户决定格式无效'); }
   if (record.schemaVersion !== '1.0' || record.slotKey !== slot.slotKey || record.generation !== slot.generation
+    || record.moduleChangeHash !== binding.moduleChangeHash
     || record.workItemId !== binding.workItemId || record.stage !== binding.stage || record.kind !== binding.kind
     || record.manifestRef?.path !== binding.manifestRef.path || record.manifestRef?.sha256 !== binding.manifestRef.sha256
     || record.moduleRunRef?.path !== slot.moduleRunRef?.path || record.moduleRunRef?.sha256 !== slot.moduleRunRef?.sha256

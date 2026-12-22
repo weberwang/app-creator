@@ -24,6 +24,7 @@ function pendingSlot(repo, row) {
     .replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
   return { path, value: { schemaVersion: old.schemaVersion, slotKey: old.slotKey, generation, manifestRef: old.manifestRef,
     ...previewFields(old),
+    ...(old.moduleChangeHash && { moduleChangeHash: old.moduleChangeHash }),
     ...(old.moduleRunRef && { moduleRunRef: old.moduleRunRef }),
     reviewStage: old.reviewStage, reviewKind: row.kind, reviewId: row.reviewId, resetStage: row.visualStage ?? String(STAGES.indexOf(row.phaseId) + 1),
     ...(old.invalidInputs?.length && { invalidInputs: old.invalidInputs }),

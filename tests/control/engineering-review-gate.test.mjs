@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createReviewIndex } from '../../skills/app-workflow-control/scripts/runtime/workshop-entry.mjs';
 import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { assertEngineeringReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
+import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { foundationNext } from '../../skills/app-workflow-control/scripts/runtime/foundation-handoff.mjs';
 import { initializeWork, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
@@ -87,6 +88,33 @@ test('标准服务端基础工程交给非视觉模块，独立轻量修复和�
   assert.match(foundationNext(work), /非视觉 MODULE/);
   assert.equal(foundationNext({ ...work, workflowMode: 'light' }), undefined);
   assert.equal(foundationNext({ ...work, globalState: 'RETURN' }), undefined);
+});
+
+/** 普通实现可在原路径演进，但未经声明的更名和失效证据都会阻断复验。 */
+test('基础工程下游复验拒绝无依据的更名，仍复核原审批与执行证据', async (t) => {
+  const context = await fixture(t);
+  const { repo, workPath: workItem, send, submit } = context;
+  await runEngineeringStage(context, 'foundation');
+  const original = join(repo, 'lib/sample.dart');
+  const renamed = join(repo, 'lib/module.dart');
+  await rename(original, renamed);
+  await assert.rejects(transitionWork({ repo, workItem, to: 'COMPLETE', args: {} }), /交付文件/);
+  await rename(renamed, original);
+  const review = await send('验收范围');
+  await submit(review.token, 'APPROVED');
+  await transitionWork({ repo, workItem, to: 'COMPLETE', args: {} });
+  const source = loadWork(repo, workItem);
+  await put(repo, 'lib/sample.dart', '模块补全原路径业务实现');
+  assert.doesNotThrow(() => verifyFoundation(repo, source));
+  await rename(original, renamed);
+  assert.throws(() => verifyFoundation(repo, source), /交付文件不存在/);
+  assert.equal(inspect({ repo, workItem, check: true }).status, 'BLOCKED');
+  await rename(renamed, original);
+  await put(repo, 'check/flow.txt', '改动原确认');
+  assert.throws(() => verifyFoundation(repo, source), /产物内容已变化/);
+  await put(repo, 'check/flow.txt', '验收范围');
+  await rm(join(repo, source.evidenceRoot, 'execution-state.json'));
+  assert.throws(() => verifyFoundation(repo, source), /execution-state|Execution State/);
 });
 
 test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复创建模块或绕过失效证据', async (t) => {

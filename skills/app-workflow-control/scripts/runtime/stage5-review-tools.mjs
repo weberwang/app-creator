@@ -29,6 +29,7 @@ import { verifyPreviewSources } from './review-preview-sources.mjs';
 import { readV4Media } from './v4-media-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
+import { workshopModuleChanges } from './app-workshop-preview-summary.mjs';
 import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import { assertGameReviewStates } from './game-visible-states.mjs';
 import { assertFeedbackPlan } from './module-feedback.mjs';
@@ -224,6 +225,7 @@ function panelState(binding, content, slot, token) {
     projectPath: binding.repo, workItemPath: binding.workItemPath,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
+    ...(!decision && content.moduleChangeSummary && { moduleChangeSummary: content.moduleChangeSummary }),
     ...(content.choices && { choiceGroups: content.choices.groups }), ...(choiceAnswers && { choiceAnswers }),
     ...(content.appArt && { appArt: true }),
     ...(content.manifest.kind === 'global-style-sketches' && { hasCharacters: content.manifest.hasCharacters }),
@@ -337,6 +339,10 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
     content.appArt = !GAME_STACKS.includes(work.stack);
   }
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
+  // 只在三个模块审阅节点汇总一次，拆解和素材等专项卡沿用其各自的正文。
+  if (['module-plan', 'formal-design', 'runtime-acceptance'].includes(binding.kind)) {
+    content.moduleChangeSummary = workshopModuleChanges(work, binding.stage);
+  }
   if (binding.kind === 'module-plan' && verifyFiles) {
     // 只有确实展示过的实体才能随模块批准。令牌同时绑定原材料，防止草稿开卡后补绑实体。
     content.entityData = combinedEntityPlan(root, work, content.items[0].artifacts);
@@ -660,9 +666,9 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
         || (Object.hasOwn(EVIDENCE_STAGES, record.stage)
           ? !EVIDENCE_STAGES[record.stage].kinds.includes(record.kind)
           : !KINDS[record.stage]?.includes(record.kind))) continue;
-      const binding = { repo: root, workItemPath: canonicalWorkItem, workItemId: work.workItemId,
-        evidenceRoot, stage: record.stage, kind: record.kind, reviewId: record.reviewId,
-        manifestRef: slot.manifestRef, decompositionDecisionRef: slot.decompositionDecisionRef };
+      const binding = { ...bindingFor(root, canonicalWorkItem, work, slot.manifestRef, record),
+        decompositionDecisionRef: slot.decompositionDecisionRef };
+      if (slot.moduleChangeHash !== binding.moduleChangeHash) continue;
       if (record.stage === 'V4' && (slot.moduleRunRef?.path !== work.moduleRunRef?.path
         || slot.moduleRunRef?.sha256 !== work.moduleRunRef?.sha256)) continue;
       if (record.kind === 'version-scope' && (!work.moduleAcceptanceRef || slot.versionAcceptanceRef?.path !== work.moduleAcceptanceRef.path
@@ -729,6 +735,7 @@ export async function resetGenericWorkshopReview(repo, workItemPath, work, row) 
   await atomicWriteJson(repo, path, { schemaVersion: old.schemaVersion, slotKey: old.slotKey,
     generation: randomUUID(), manifestRef: old.manifestRef,
     ...previewFields(old),
+    ...(old.moduleChangeHash && { moduleChangeHash: old.moduleChangeHash }),
     ...(old.moduleRunRef && { moduleRunRef: old.moduleRunRef }),
     ...(old.versionAcceptanceRef && { versionAcceptanceRef: old.versionAcceptanceRef }),
     reviewStage: old.reviewStage, reviewKind: old.reviewKind, reviewId: old.reviewId, resetStage: old.reviewStage,
@@ -796,6 +803,7 @@ async function prepareSubmission(binding, args, signal, state) {
   const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
     workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
     manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
+    ...(current.moduleChangeHash && { moduleChangeHash: current.moduleChangeHash }),
     ...(choiceAnswers && { choiceAnswers, userText: summary }),
     submittedAt: new Date().toISOString(),
     ...(args.decision === 'APPROVED' && canReuseManifest(current) && { reviewInputHash: reviewInputHash(work) }),

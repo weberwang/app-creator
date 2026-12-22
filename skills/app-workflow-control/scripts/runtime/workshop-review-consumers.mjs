@@ -9,7 +9,7 @@ import { loadWork } from './workflow.mjs';
 import { affectedNodes, nodeRefs, reviewNodes } from './workshop-review-dependencies.mjs';
 
 /** 历史和失效记录只用于追溯，不能把它们变成下一轮的输入。 */
-const HISTORY = new Set(['transitionHistory', 'invalidatedRefs', 'returnRecord', 'blockedRecord', 'history', 'archive', 'moduleRevision']);
+const HISTORY = new Set(['transitionHistory', 'invalidatedRefs', 'returnRecord', 'blockedRecord', 'history', 'archive', 'moduleRevision', 'moduleChanges']);
 /** 依赖按首次实际使用的环节归属，不能将全局画风的变化扩大到模块功能。 */
 const VISUAL_INPUTS = new Map([
   ['V1', ['gameProjectRef', 'productProjectRef', 'productionDependencies', 'functionDependencies',

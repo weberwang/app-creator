@@ -141,6 +141,8 @@ test('显示层改动可从 CLI 只读识别宿主和同宿主层，忽略无关
   assert.deepEqual(impact.relatedWorkItems.map(item => item.relations), [['host'], ['same-host']]);
   assert.deepEqual(impact.files, [{ path: 'lib/dialog.dart', sha256: null }]);
   assert.match(result.next.join(' '), /宿主.*尺寸.*位置/);
+  assert.equal(result.next.join(' ').match(/沿用阶段 1–4/gu)?.length, 1);
+  assert.match(result.next.join(' '), /模块 V1.*V2.*V3/);
 });
 
 test('普通模块可按工程路径预览执行单元和跨模块消费关系，尚未建立生产分组也可使用', async t => {
@@ -318,6 +320,12 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   const before = await readWork(repo, workPath);
   const old = await moduleDecision(repo, workPath, 'V4', '按钮文案变长');
   const change = { scope: 'production', reason: '增加确认按钮文案', groupIds: ['button'] };
+  // 新增文件还没有生产组，只提示本模块内的处理入口，不撤回已确认的项目依据。
+  const addition = await putJson(repo, 'addition.json', { reason: '补充模块异常分支', paths: ['lib/new-state.dart'] });
+  const preview = assessChange({ ...binding, spec: addition });
+  assert.match(preview.next.join(' '), /沿用阶段 1–4.*当前模块.*V1 或 V2/);
+  assert.doesNotMatch(preview.next.join(' '), /revise-module/);
+  assert.deepEqual(await readWork(repo, workPath), before);
   const spec = await putJson(repo, 'change.json', change);
   const wrongStage = { ...change, scope: 'implementation' };
   const early = await putJson(repo, 'implementation-change.json', wrongStage);
@@ -326,6 +334,7 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   await putJson(repo, early, wrongStage);
   await assert.rejects(reviseModule({ ...binding, spec: early }), /production/);
   const proposal = assessChange({ ...binding, spec });
+  assert.match(proposal.next.join(' '), /revise-module/);
   assert.deepEqual(proposal.metadata.impact.groupIds, ['dialog', 'button', 'header']);
   change.assessment = { basisSha256: proposal.metadata.impact.basisSha256, display: display('layout', 'size', 'position'),
     decisions: [{ action: 'modify', groupIds: ['dialog'], reason: '按钮换行需要撑高对话框并下移底栏' }] };

@@ -4,6 +4,7 @@ import { isGameProject, planGameProjectReturn } from './game-project.mjs';
 import { currentProductReview } from './product-stage-gates.mjs';
 import { captureProjectBaseline } from './project-baseline-reuse.mjs';
 import { planReturn, commitReturn } from './workflow-return.mjs';
+import { reopenChanges } from './module-change-history.mjs';
 
 /** 平台导出和准备允许重新验证，实际发布开始后不得回滚外部事实。 */
 export function releaseResetBlocked(work) {
@@ -58,6 +59,7 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason,
   const scope = hud ? 'hud:' + targetStage : work.visual || work.moduleStage ? `visual:${targetStage}` : `stage:${targetStage}`;
   const plan = planReturn({ repo, workItem: workItemPath, work, from: work.globalState,
     args: { reason: reason.trim(), 'affected-scope': scope } });
+  reopenChanges(plan.nextWork, work);
   return { ...plan, affectedStages };
 }
 

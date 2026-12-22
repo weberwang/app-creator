@@ -115,6 +115,9 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     if (item.description || item.descriptionHtml) {
       const text = make('div', 'description');
       renderWorkshopReviewMarkdown(text, item.descriptionHtml, item.description || '');
+      if (row.peer.moduleChangeSummary && row.peer.kind === 'module-plan' && item === row.peer.items[0]) {
+        window.workshopReviewVisual?.compact(text, '展开完整方案说明', { force: true });
+      }
       root.append(text);
     }
     if (item.feedbackPlan) {
@@ -140,6 +143,12 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     const row = { peer, field, status, pending: new Set(),
       valid: (panel.stage !== 'V2' || validDesign(peer)) && (!peer.comparison || peer.comparison.views.length === 3) };
     root.append(make('h2', '', peer.title), make('p', 'meta', heading(peer)));
+    // 同批成员拥有各自的意见和变更范围，不能把附项的差异并入主项。
+    if (peer.moduleChangeSummary && window.workshopReviewVisual?.moduleChanges) {
+      row.summary = make('section', 'workshop-module-changes');
+      window.workshopReviewVisual.moduleChanges(row.summary, peer);
+      root.append(row.summary);
+    }
     if (peer.comparison) {
       root.append(make('h3', '', '画面对照 · ' + peer.comparison.stateId));
       for (const view of peer.comparison.views) {
@@ -213,6 +222,7 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       elements.feedbackLabel.textContent = delivery.batchId + ' · ' + elements.feedbackLabel.textContent;
       let rejected = Number(complete ? snapshot.decision === 'REJECTED' : needsRevision);
       for (const row of rows) {
+        if (row.summary) row.summary.hidden = complete;
         if (complete) row.field.value = snapshot.deliveryResults.find(item => item.key === row.peer.key).feedback ?? '';
         const revise = Boolean(row.field.value.trim());
         if (revise) rejected++;

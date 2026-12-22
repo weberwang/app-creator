@@ -3,8 +3,34 @@ import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { workshopModuleChanges } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-preview-summary.mjs';
 import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
+
+test('模块差异只汇总本轮待处理记录，方案先于自动同步，后续审阅不再要求确认方案', () => {
+  // 只测试展示投影，不将模拟的变更写入项目或用它们提交决定。
+  const base = { revision: 3, status: 'pending', level: 'L2', phase: 'V1', source: 'private/original.json',
+    object: '失败弹窗', before: '只能重试', after: '允许跳关', reason: '缩短重复操作', consumers: ['关卡结算'], verification: ['验证失败后重试'] };
+  const inactive = ['rejected', 'superseded', 'effective'].map(status => ({ ...base, status, object: '旧弹窗' }));
+  inactive.push({ ...base, level: 'L3', object: '上游广告承诺' });
+  assert.equal(workshopModuleChanges({}, 'V1'), undefined);
+  assert.equal(workshopModuleChanges({ moduleChanges: inactive }, 'V1'), undefined);
+  const work = { revision: 9, moduleChanges: [
+    ...inactive, { ...base, level: 'L0', phase: 'V3', object: '输入修复' }, base,
+    { ...base, level: 'L1', phase: 'V2', object: '操作栏', verification: ['检查窄屏'] },
+  ] };
+  const summary = workshopModuleChanges(work, 'V1');
+  assert.deepEqual(summary.groups.map(group => group.title), ['待确认', '自动同步']);
+  assert.deepEqual(summary.groups[0].items, [{ object: '失败弹窗', before: '只能重试', after: '允许跳关', consumers: ['关卡结算'] }]);
+  assert.deepEqual(summary.groups[1].items.map(row => row.object), ['输入修复', '操作栏']);
+  assert.deepEqual(summary.reasons, ['缩短重复操作']);
+  assert.deepEqual(summary.verification, ['验证失败后重试', '检查窄屏']);
+  assert.doesNotMatch(JSON.stringify(summary), /private|旧弹窗|上游广告承诺/u);
+  for (const stage of ['V2', 'V4']) {
+    assert.deepEqual(workshopModuleChanges(work, stage).groups.map(group => group.title), ['方案变更', '自动同步']);
+  }
+  assert.deepEqual(workshopModuleChanges({ moduleChanges: [work.moduleChanges.at(-1)] }, 'V1').groups.map(group => group.title), ['自动同步']);
+});
 
 /** 合成一轮冻结归档，旧分组即使被生产返工撤回也应能用于辨认修改对象。 */
 async function revisionFixture(t, type = 'PAGE') {

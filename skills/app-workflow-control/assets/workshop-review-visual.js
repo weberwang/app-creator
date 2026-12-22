@@ -282,5 +282,32 @@
     root.append(disclosure('查看全部事件与反馈', [list]));
   }
 
-  window.workshopReviewVisual = { render, compact, sourceText, feedback };
+  /** 每个工作项只在卡头展示一次。保留原决定中的比较符和特殊字符，不按 Markdown 或 HTML 解释。 */
+  function moduleChanges(root, panel) {
+    root.replaceChildren();
+    const summary = panel.decision === 'PENDING' && panel.moduleChangeSummary;
+    root.hidden = !summary?.groups?.length;
+    if (root.hidden) return;
+    root.append(node('h2', '', summary.title));
+    for (const reason of summary.reasons) root.append(node('p', 'meta', '原因 · ' + reason));
+    for (const group of summary.groups) {
+      const list = node('ul', 'workshop-summary-list');
+      for (const change of group.items) {
+        const row = node('li', '');
+        row.append(node('strong', '', change.object),
+          node('p', '', '原决定 · ' + change.before),
+          node('p', '', '本轮调整 · ' + change.after));
+        if (change.consumers.length) row.append(node('p', 'meta', '影响范围 · ' + change.consumers.join('、')));
+        list.append(row);
+      }
+      root.append(node('h3', '', group.title), list);
+    }
+    if (summary.verification.length) {
+      const checks = node('ul', 'workshop-summary-list');
+      for (const check of summary.verification) checks.append(node('li', '', check));
+      root.append(node('h3', '', '复验范围'), checks);
+    }
+  }
+
+  window.workshopReviewVisual = { render, compact, sourceText, feedback, moduleChanges };
 })();

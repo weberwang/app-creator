@@ -33,8 +33,9 @@ import { validateRobloxEngineeringEvidence } from './roblox-domain-check.mjs';
 import { assertProductionDependencies, validateProductionPackage, validateProductionScope } from './production-scope.mjs';
 import { validateProductionBatchEvidence } from './production-coverage.mjs';
 import { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
-import { inspectExecution } from './execution-state.mjs';
-import { assertFoundationDesignPack } from './module-stages.mjs';
+import { inspectExecution, validateExecutionState } from './execution-state.mjs';
+import { assertFoundationDesignPack, assertModuleRuntime } from './module-stages.mjs';
+import { assertFoundationChangePlan, assertFoundationChangeResult, assertFoundationSuccessor } from './foundation-evolution.mjs';
 import { assertFoundationVisual } from './foundation-visual.mjs';
 import { assertFrozenFoundationData, foundationDataPaths } from './foundation-data.mjs';
 import { getWorkSource } from './work-source.mjs';
@@ -58,7 +59,7 @@ export { hasPreciseApproval } from './approval.mjs';
 export { bindWorkSource } from './work-source.mjs';
 
 const PACKAGE_FIELDS = new Set(['schemaVersion', 'workItemId', 'stack', 'workItemType', 'visualStage', 'executionUnits', 'productionScopeRef', 'productionBatchId', 'productionDependencies', 'systemCoverage']);
-const UNIT_FIELDS = new Set(['unitId', 'sequence', 'type', 'owner', 'paths', 'resultPath', 'acceptanceCommands', 'parallelGroup', 'dependsOn', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
+const UNIT_FIELDS = new Set(['unitId', 'sequence', 'type', 'owner', 'paths', 'resultPath', 'acceptanceCommands', 'parallelGroup', 'dependsOn', 'foundationChanges', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
 
 /** 跨栈美术检查记录的固定维度，便于直接比较候选和实装资源。 */
 export const ART_QUALITY_DIMENSIONS = Object.freeze([
@@ -70,8 +71,16 @@ const ANTI_AI_DIMENSIONS = Object.freeze([
   'ui-specificity', 'product-character', 'edge-quality', 'integration-cohesion',
 ]);
 
+/** 接管单元的历史运行记录会再次读取同一实施包，仅在同步核对该对象时复用。 */
+const successorPackages = new WeakMap();
+
 /** 要求项目引用存在且与当前工作栈、实施包绑定。 */
 export function loadPackage(repo, work) {
+  return successorPackages.get(work) ?? readBoundPackage(repo, work, true);
+}
+
+/** 回查基础文件去向时只复核接管单元所属的计划，避免经该单元的生产前批再次回查自身。 */
+function readBoundPackage(repo, work, inspectDependencies) {
   if (!work.implementationPackageRef?.path) throw new WorkflowError('尚未绑定 implementationPackageRef');
   const pack = readJson(repo, work.implementationPackageRef.path, 'Implementation Package');
   assertAllowedFields(pack, PACKAGE_FIELDS, 'Implementation Package');
@@ -80,7 +89,7 @@ export function loadPackage(repo, work) {
   }
   if (work.visual && pack.visualStage !== executionStage(work)) throw new WorkflowError('Implementation Package.visualStage 与当前视觉阶段不匹配');
   validateProductionPackage(repo, work, pack);
-  assertProductionDependencies(repo, work, inspectProductionDependencySource);
+  if (inspectDependencies) assertProductionDependencies(repo, work, inspectProductionDependencySource);
   if (!Array.isArray(pack.executionUnits) || !pack.executionUnits.length) throw new WorkflowError('Implementation Package.executionUnits 不能为空');
   const profile = loadProfile(repo, work.stack);
   const seen = new Set();
@@ -108,6 +117,7 @@ export function loadPackage(repo, work) {
   buildExecutionBatches(pack.executionUnits, { repo });
   // 所有实施入口共用检查，手写实施包也不能跳过系统识别与设计覆盖。
   assertSystemCoverageBindings(repo, work, pack);
+  assertFoundationChangePlan(repo, work, pack);
   if (['V3', 'V4'].includes(currentModuleStage(work))) {
     // 在开始实施前就发现漏项，此后仍验证同一实施包中的真实执行结果。
     assertModuleRuntimeCoverage(modulePlan(repo, work), pack);
@@ -179,6 +189,12 @@ export function collectWorkReferencePaths(work, repo) {
   }
   collect(work.moduleRevision?.archiveRef);
   collect(work.moduleRevision?.previousGroupsRef);
+  // 增量和接管记录跨执行轮次复用，后续结果不得占用这些历史证据的路径。
+  for (const event of work.transitionHistory ?? []) {
+    collect(event?.moduleChangeRef);
+    collect(event?.moduleChangeAcceptanceRef);
+    collect(event?.foundationChangeRef);
+  }
   for (const reference of Object.values(work.visual?.reviews ?? {})) collect(reference);
   if (repo) paths.push(
     ...collectVisualResearchPaths(repo, work.globalVisualBaselineRef),
@@ -252,7 +268,7 @@ function pathsOverlap(left, right) {
 }
 
 /** 校验候选工作项的执行单元结果、命令输出及证据归属。 */
-export function validateUnitResult(repo, work, pack, unit, result, { historical = false } = {}) {
+export function validateUnitResult(repo, work, pack, unit, result, { historical = false, foundationReuse = false } = {}) {
   if (!result || result.schemaVersion !== VERSION || result.status !== 'PASS') throw new WorkflowError('执行结果必须绑定 schemaVersion 1.0 且真实状态 PASS');
   for (const [field, expected] of Object.entries({
     workItemId: work.workItemId, stack: work.stack,
@@ -265,15 +281,24 @@ export function validateUnitResult(repo, work, pack, unit, result, { historical 
   const protectedPaths = [getWorkSource(work), ...collectReservedWorkPaths(work, repo), ...pack.executionUnits.map((item) => item.resultPath)].filter(Boolean);
   /** 按操作系统路径语义比较控制记录和交付文件。 */
   const key = (path) => { const relative = repoPath(repo, path).relative; return process.platform === 'win32' ? relative.toLowerCase() : relative; };
-  const protectedSet = new Set(historical ? protectedPaths.map(key) : []);
+  // 基础工程只有下游复验入口可核查接管记录，通用 historical 不免除交付。
+  const foundation = work.workItemType === 'FOUNDATION';
+  const history = historical && !foundation;
+  const reuse = foundation && foundationReuse && work.globalState === 'COMPLETE';
+  const protectedSet = new Set(history || reuse ? protectedPaths.map(key) : []);
   result.files.forEach((path) => {
     const normalized = assertOwnedPath(repo, work, profile, path);
     if (!unit.paths.some((owned) => pathMatch(normalized, owned))) throw new WorkflowError(`执行结果越过单元 ${unit.unitId} 的文件所有权：${normalized}`, 'UNIT_PATH_OUT_OF_SCOPE');
     // 历史业务交付可由后批更名或删除；记录和证据仍按原路径验证。
-    if ((!historical || protectedSet.has(key(normalized)) || pathMatch(key(normalized), `${key(work.evidenceRoot)}/**`)) &&
-        !(historical && isWorld3D(work) && hasWorld3DFileSnapshotPath(repo, normalized, work))) requireFile(repo, path, '执行结果中报告的交付文件');
+    const reserved = protectedSet.has(key(normalized)) || pathMatch(key(normalized), `${key(work.evidenceRoot)}/**`);
+    if (history && (!reserved || (isWorld3D(work) && hasWorld3DFileSnapshotPath(repo, normalized, work)))) return;
+    if (reuse && !reserved && !existsSync(repoPath(repo, normalized).absolute)) {
+      return assertFoundationSuccessor(repo, work, unit, normalized, inspectFoundationSuccessor);
+    }
+    requireFile(repo, path, '执行结果中报告的交付文件');
   });
-  validateDeletedFiles(repo, work, pack, unit, result.deletedFiles ?? [], profile, protectedPaths, { historical, deliveredFiles: result.files });
+  assertFoundationChangeResult(repo, work, unit, result, protectedPaths);
+  validateDeletedFiles(repo, work, pack, unit, result.deletedFiles ?? [], profile, protectedPaths, { historical: history && !unit.foundationChanges, deliveredFiles: result.files });
   if (!Array.isArray(result.commandOutputs) || result.commandOutputs.length !== unit.acceptanceCommands.length) {
     throw new WorkflowError('验收命令实际输出必须与声明命令一一对应');
   }
@@ -566,11 +591,29 @@ export function assertTransitionInputs(repo, work, to, inspectFunctionSource) {
   return to;
 }
 
+/** 复核接管方冻结计划、活动批次、原始验收记录及已签署的运行证据。 */
+function inspectFoundationSuccessor(repo, work) {
+  const pack = readBoundPackage(repo, work, false);
+  const state = readJson(repo, `${work.evidenceRoot}/execution-state.json`, '接管单元执行状态');
+  const implementing = work.globalState === 'IMPLEMENTING';
+  validateExecutionState(repo, work, pack, state, { requireComplete: !implementing, historical: true });
+  assertGates(work, implementing ? ['F0', 'F1', 'F2'] : ['F0', 'F1', 'F2', 'F3']);
+  if (!implementing) {
+    // 生产前批也会复验基础工程。仅沿本次反查的单一对象复用已验证的包，避免形成循环。
+    successorPackages.set(work, pack);
+    try {
+      validateEvidence(repo, work, { requireEngineering: true, requireVisual: work.visual?.stage === 'V4' });
+      assertModuleRuntime(repo, work, { historical: true });
+    } finally { successorPackages.delete(work); }
+  }
+  return { pack, state };
+}
+
 /** 已完成基础工程仍须保有有效的执行记录与通过证据。 */
 export function verifyFoundation(repo, work) {
   assertProductProjectReady(repo, work);
   assertFoundationVisual(repo, work, { validateGlobalBaseline });
-  const { pack } = inspectExecution(repo, work, { requireComplete: true });
+  const { pack } = inspectExecution(repo, work, { requireComplete: true, foundationReuse: true });
   assertFoundationDesignPack(repo, work, pack);
   assertReadyToPass(repo, work);
 }

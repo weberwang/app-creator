@@ -8,7 +8,7 @@
 
 - 按 [D02 已有实体复用](workflow.md#entity-reuse)核对实际操作。直接复用时，在原功能规则和验收中说明读取来源、允许的写入入口与异常恢复结果。只读展示不取得写入权。相同定义应用于不同账号或区服时，验证切换后不会读到上一对象的数据。
 - 按 [D12 模块引用全局实体](../../app-workflow-control/references/foundation-data.md#module-global-data)核对 `dataLayer.globalData` 的来源和逐项摘要。没有共享依赖时省略该字段。送审前从功能反查漏报，再从每条引用反查实际用途，排除多报和换名重复定义。
-- 按 [D03 属性与独立实体](workflow.md#entity-field-boundary)检查新增信息。归入模块属性时更新所属实体的 `fields`，在关联验收中核对写入前后的结果和适用的恢复场景。涉及共享字段变更时回阶段 4 更新并重新冻结，再刷新受影响的引用。
+- 按 [D03 属性与独立实体](workflow.md#entity-field-boundary)检查新增信息。未冻结的模块方案更新所属实体的 `fields`。已确认后按[模块变更归属](../../app-workflow-control/references/change-impact.md#module-change)登记私有字段或允许的共享扩展，复验读写与恢复。确实改变共享契约时回阶段 4 重新冻结并刷新受影响的引用。
 - 按 [D04 派生数据与历史快照](workflow.md#derived-data-snapshot)核对计算结果。派生值在规则或绑定中说明来源与刷新条件，仍须引用实际使用的全局实体。若需历史回看，在对应验收中写明输入或规则变更后应复现的结果，以及重算或读取快照的依据。
 - 按 [D05 临时交互与业务状态](workflow.md#interaction-state-ownership)核对关闭、重开和中断。临时表现写在显示状态或交互规则中。需要恢复时，在关联流程中明确保存范围、恢复来源和清理条件。涉及异步提交时，验收覆盖适用的迟到回执与重复操作。
 - 首次设计或反馈要求新增实体时，按 [D06 独立实体成立条件](workflow.md#independent-entity)核对具体操作和已有方案的缺口。确定新增后，在 `identity` 说明如何区分业务实例，在 `owner` 指明权威所有者，用 `verification` 的 `kind` 和 `id` 引用能验证该操作的已登记条目。字段齐全不能代替必要性判断。
