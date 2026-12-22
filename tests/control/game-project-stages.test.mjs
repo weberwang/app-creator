@@ -53,7 +53,7 @@ function passed(result) {
   return JSON.parse(result.stdout);
 }
 
-/** 确认产品定位后选用非推荐视角，并从卡片调整显示范围，区分候选草案与签署值。 */
+/** 主视角和辅助视角分别改参数，保留一项未被勾选的推荐，验证下游只接收用户实际选择。 */
 async function approveMiningCamera(repo, workItemPath, briefPath) {
   const positioning = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'gdd-positioning', briefPath });
   await callStage2ReviewTool(repo, 'submit_stage2_review', { token: positioning.token, decision: 'APPROVED' });
@@ -63,14 +63,17 @@ async function approveMiningCamera(repo, workItemPath, briefPath) {
       cost: '需制作跳跃动作', settings: { ...settings, 运动: '横向跳跃', 朝向与镜像: '左右翻转' }, images: { 主图: 'docs/side.png' } },
     { id: 'top', view: '正俯视', label: '俯视矿区', benefit: '可观察各方向矿石', risk: '缺少落差提示', controls: '八向移动',
       cost: '需制作转向动画', settings, images: { 主图: 'docs/top.png' } },
+    { id: 'map', view: '等距', label: '矿道总览', benefit: '便于规划返程', risk: '边缘目标较小', controls: '拖动查看矿道',
+      cost: '需绘制回程标记', settings: { ...settings, 镜头移动: '拖动' }, images: { 主图: 'docs/map.png' } },
   ];
   for (const { label, images } of candidates) writeFileSync(join(repo, images.主图), syntheticDesignPng(label, 640, 360));
   const cameraRef = write(repo, 'docs/camera.json', {
-    dimension: '2d', scene: '矿车抵达矿脉入口', recommendedId: 'side', reason: '首个矿区侧重高低落差', candidates,
+    dimension: '2d', scene: '矿车抵达矿脉入口', recommendedIds: ['side', 'map'], reason: '侧视强调落差，总览便于规划路线', candidates,
   });
   const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'game-camera', briefPath: cameraRef.path });
   return callStage2ReviewTool(repo, 'submit_stage2_review', {
-    token: card.token, decision: 'APPROVED', selectedId: 'top', selectionDetails: { settings: { ...settings, 显示范围: '周围八格' } },
+    token: card.token, decision: 'APPROVED', selectedId: 'top', selectionDetails: { settings: { ...settings, 显示范围: '周围八格' },
+      additionalViews: [{ id: 'map', settings: { ...candidates[2].settings, 显示范围: '整条矿道' } }] },
   });
 }
 
@@ -193,6 +196,12 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   forgedLoop.basis.cameraDecisionRef = write(repo, reviews + '/forged-camera.json', alteredCamera);
   forged.gddReviews['gdd-game-loop'].cardDecisionRef = write(repo, reviews + '/forged-loop.json', forgedLoop);
   assert.match(submit('wrong-positioning', forged).stderr, /游戏视角.*产品方案/);
+  // 主视角和签署原文不变时，单独篡改辅助视角的最终参数也不能通过。
+  const forgedViews = structuredClone(cameraDecision);
+  forgedViews.selectionDetails.additionalViews[0].settings.显示范围 = '整座矿山';
+  forgedLoop.basis.cameraDecisionRef = write(repo, reviews + '/forged-views.json', forgedViews);
+  forged.gddReviews['gdd-game-loop'].cardDecisionRef = write(repo, reviews + '/forged-loop.json', forgedLoop);
+  assert.match(submit('wrong-extra-view', forged).stderr, /游戏视角.*实际确认/);
   // 按状态提示显式解除等待后，前面已确认的所有分组仍须属于同一审阅轮次。
   passed(call('transition', ...shared, '--to', 'INTAKE', '--return-resolution', '原试玩稿已经确认'));
   const existingLoop = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
@@ -208,6 +217,12 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   }));
   assert.match(technicalStage.metadata.progress, /^进度 3·/);
   assert.equal(technicalStage.metadata.gameCamera.settings.显示范围, '周围八格');
+  const [extra] = technicalStage.metadata.gameCamera.additionalViews;
+  assert.equal(technicalStage.metadata.gameCamera.additionalViews.length, 1);
+  assert.equal(extra.id, 'map');
+  assert.equal(extra.view, '等距');
+  assert.equal(extra.controls, '拖动查看矿道');
+  assert.equal(extra.settings.显示范围, '整条矿道');
   assert.match(technicalStage.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
   assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
 
@@ -377,7 +392,10 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   await callStage4StyleReviewTool(repo, 'submit_stage4_style_review', { token: style.token, decision: 'APPROVED', selectedId: 'pixel-art' });
   const { targets } = resolveWorkshopImageTargets(repo, scope);
   assert.equal(targets.length, 3);
-  for (const target of targets) assert.match(target.promptFocus, /正俯视.*周围八格/);
+  for (const target of targets) {
+    assert.match(target.promptFocus, /正俯视.*周围八格.*等距.*整条矿道/);
+    assert.doesNotMatch(target.promptFocus, /侧视采矿|左右移动和跳跃/);
+  }
   // 连未选中的候选也参与签署。失效时不能从上一次检查的缓存继续读取摘要。
   const sidePath = join(repo, 'docs/side.png');
   const side = readFileSync(sidePath);

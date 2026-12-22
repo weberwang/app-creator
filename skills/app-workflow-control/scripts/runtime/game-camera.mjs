@@ -8,6 +8,8 @@ const planarViews = ['侧视', '正俯视', '四分之三', '等距', '固定正
 const spatialViews = ['第一人称', '第三人称', '越肩', '俯视', '斜俯视', '等距', '固定', '自由'];
 const planarKeys = ['运动', '朝向与镜像', '镜头移动'];
 const spatialKeys = ['投影', '镜头行为', '角度与距离', '操作权限'];
+/** 送审和提交共用候选标识约束，避免提交描述接受不可能出现在清单中的 ID。 */
+const candidateId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 /** 同一候选按用途冻结图件，清单中对象键的书写顺序不影响展示顺序。 */
 const imageLabels = ['主图', '朝向', '遮挡', '缩放', '切换'];
 const imageTypes = new Map([['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.webp', 'image/webp']]);
@@ -130,9 +132,9 @@ function imageReader(root) {
   };
 }
 
-/** 已有明确指定依据的单项允许零张图；数量和次序由调用方与原始清单比对。 */
+/** 每项至少有一张主图，具体数量和次序由调用方与原始清单比对。 */
 export function assertCameraRefs(root, refs) {
-  if (!Array.isArray(refs) || refs.length > 4 * imageLabels.length) throw new WorkflowError('视角图引用列表无效');
+  if (!Array.isArray(refs) || refs.length < 2 || refs.length > 4 * imageLabels.length) throw new WorkflowError('视角图引用列表无效');
   const read = imageReader(root);
   for (const ref of refs) {
     fields(ref, ['path', 'sha256'], '视角图引用');
@@ -163,8 +165,8 @@ function settingsFor(value, dimension, view, original) {
 }
 
 /** 修改参数可能让原有简单方案需要新图，确认时依然要核对实际展示过的用途。 */
-function checkEvidence({ label, view, settings }, labels, specified) {
-  const required = specified ? [] : ['主图'];
+function checkEvidence({ label, view, settings }, labels) {
+  const required = ['主图'];
   if (!['无', '无遮挡'].includes(settings.遮挡) && !settings.遮挡.includes('不影响操作')) required.push('遮挡');
   if (settings.缩放 && !['无', '不缩放', '禁用', '关闭', '固定'].includes(settings.缩放)) required.push('缩放');
   const switches = settings.切换 && !['无', '不切换', '禁用', '关闭', '固定'].includes(settings.切换);
@@ -178,10 +180,10 @@ function checkEvidence({ label, view, settings }, labels, specified) {
 }
 
 /** 每组图片只对应同一候选，列表上只声明一次场景，防止不同候选偷偷改用其他玩法状态。 */
-function readCandidate(item, dimension, specified, used, read, refs, preview) {
+function readCandidate(item, dimension, used, read, refs, preview) {
   fields(item, ['id', 'label', 'view', 'benefit', 'risk', 'controls', 'cost', 'settings', 'images'], '游戏视角候选');
   const { id, images = {} } = item;
-  if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(id) || used.ids.has(id)) {
+  if (typeof id !== 'string' || !candidateId.test(id) || used.ids.has(id)) {
     throw new WorkflowError('游戏视角候选 ID 无效或重复');
   }
   const label = detail(item.label, '视角方案名');
@@ -203,7 +205,7 @@ function readCandidate(item, dimension, specified, used, read, refs, preview) {
     controls: detail(item.controls, '操作方式'), cost: detail(item.cost, '实现成本'), settings,
   };
   fields(images, imageLabels, '视角图片');
-  checkEvidence(candidate, Object.keys(images), specified);
+  checkEvidence(candidate, Object.keys(images));
   candidate.images = imageLabels.filter(name => Object.hasOwn(images, name)).map(name => {
     const { bytes, type, ref } = read(images[name]);
     refs.push(ref);
@@ -219,27 +221,54 @@ export function readGameCamera(root, text, { preview = true } = {}) {
   let source;
   try { source = JSON.parse(text.replace(/^\uFEFF/u, '')); }
   catch { throw new WorkflowError('游戏视角清单须为有效 JSON'); }
-  fields(source, ['dimension', 'scene', 'recommendedId', 'reason', 'specified', 'candidates'], '游戏视角清单');
-  const { dimension, recommendedId } = source;
+  fields(source, ['dimension', 'scene', 'recommendedIds', 'reason', 'specified', 'candidates'], '游戏视角清单');
+  const { dimension, recommendedIds } = source;
   if (!['2d', '3d', 'hybrid'].includes(dimension)) throw new WorkflowError('游戏视角维度须为 2d、3d 或 hybrid');
   const scene = detail(source.scene, '共同场景和玩法状态');
   const reason = detail(source.reason, '视角推荐理由');
   const specified = source.specified === undefined ? undefined : detail(source.specified, '用户指定依据');
-  if (!Array.isArray(source.candidates) || (specified ? source.candidates.length !== 1
-    : source.candidates.length < 2 || source.candidates.length > 4)) {
-    throw new WorkflowError('游戏视角须提供 2 至 4 个候选，用户已有明确指定依据时只提供 1 个');
+  if (!Array.isArray(source.candidates) || source.candidates.length < 2 || source.candidates.length > 4) {
+    throw new WorkflowError('游戏视角须提供 2 至 4 个候选');
+  }
+  if (!Array.isArray(recommendedIds) || recommendedIds.length < 2) {
+    throw new WorkflowError('请至少推荐两个游戏视角，补充第二项推荐');
+  }
+  if (new Set(recommendedIds).size !== recommendedIds.length) {
+    throw new WorkflowError('推荐视角不能重复');
   }
   const used = { ids: new Set(), labels: new Set(), plans: new Set() };
   const cameraRefs = [];
   const read = imageReader(root);
-  const candidates = source.candidates.map(item => readCandidate(item, dimension, specified, used, read, cameraRefs, preview));
-  const choice = candidates.find(({ id }) => id === recommendedId);
-  if (!choice) throw new WorkflowError('推荐视角不在本轮候选中');
-  const camera = { dimension, scene, recommendedId, reason, ...(specified && { specified }), candidates };
+  const candidates = source.candidates.map(item => readCandidate(item, dimension, used, read, cameraRefs, preview));
+  // 按清单中的推荐顺序呈现，推荐顺序不决定用户选中的主视角。
+  const recommendations = recommendedIds.map(id => {
+    const choice = candidates.find(item => item.id === id);
+    if (!choice) throw new WorkflowError('推荐视角不在本轮候选中');
+    return '「' + choice.label + '」（' + choice.view + '）';
+  });
+  const camera = { dimension, scene, recommendedIds, reason, ...(specified && { specified }), candidates };
   const options = candidates.map(({ id, label }) => ({ id, label }));
   const reviewText = '共同场景：' + scene + '\n\n' + (specified ? '用户指定：' + specified + '\n\n' : '')
-    + '推荐「' + choice.label + '」（' + choice.view + '）。' + reason;
+    + '推荐' + recommendations.join('、') + '。' + reason;
   return { reviewText, options, camera, cameraRefs };
+}
+
+/** 主视角和附加视角均提交完整参数，具体键名取决于所选候选。 */
+const settingsSchema = {
+  type: 'object', minProperties: 1, maxProperties: 20,
+  additionalProperties: { type: 'string', minLength: 1, maxLength: 500 },
+};
+
+/** 逐项绑定各自的参数和专图，防止借用其他候选的图件通过校验。 */
+function confirmedSettings(value, camera, choice) {
+  const settings = settingsFor(value, camera.dimension, choice.view, choice.settings);
+  checkEvidence({ ...choice, settings }, choice.images.map(image => image.label));
+  return settings;
+}
+
+/** 描述只采纳最终提交的参数，按清单中的原键顺序列出。 */
+function describeSettings(settings) {
+  return Object.entries(settings).map(([name, value]) => name + '：' + value).join('，');
 }
 
 /** 提交只允许选中候选和调整该项展示的参数，视角与图片均从本轮材料恢复。 */
@@ -247,11 +276,17 @@ export const cameraSelection = {
   schema: {
     type: 'object', additionalProperties: false, required: ['settings'],
     properties: {
-      settings: { type: 'object', minProperties: 1, maxProperties: 20,
-        additionalProperties: { type: 'string', minLength: 1, maxLength: 500 } },
+      settings: settingsSchema,
+      additionalViews: {
+        type: 'array', minItems: 1, maxItems: 3, uniqueItems: true,
+        items: {
+          type: 'object', additionalProperties: false, required: ['id', 'settings'],
+          properties: { id: { type: 'string', pattern: candidateId.source }, settings: settingsSchema },
+        },
+      },
     },
   },
-  /** 默认只沿用用户实际选中的参数，不能用推荐项替代用户选择。 */
+  /** 主视角必须显式选择，附加视角按送审次序恢复，确保不同勾选顺序得到相同凭据。 */
   normalize(value, { variant, decision, selectedId }) {
     const camera = variant.camera;
     if (decision !== 'APPROVED' || !camera) {
@@ -260,13 +295,31 @@ export const cameraSelection = {
     }
     const choice = camera.candidates.find(({ id }) => id === selectedId);
     if (!choice) throw new WorkflowError('请选择本轮有效的游戏视角');
-    if (value !== undefined) fields(value, ['settings'], '视角决定');
-    const settings = settingsFor(value === undefined ? choice.settings : value.settings, camera.dimension, choice.view, choice.settings);
-    checkEvidence({ ...choice, settings }, choice.images.map(image => image.label), camera.specified);
-    return { settings };
+    fields(value, ['settings', 'additionalViews'], '视角决定');
+    const settings = confirmedSettings(value.settings, camera, choice);
+    if (value.additionalViews === undefined) return { settings };
+    if (!Array.isArray(value.additionalViews) || !value.additionalViews.length || value.additionalViews.length > 3) {
+      throw new WorkflowError('附加视角须提供 1 至 3 项，仅选主视角时请省略');
+    }
+    const submitted = new Map();
+    for (const item of value.additionalViews) {
+      fields(item, ['id', 'settings'], '附加视角');
+      if (item.id === selectedId || submitted.has(item.id)) throw new WorkflowError('附加视角不能与主视角或其他已选视角重复');
+      submitted.set(item.id, item.settings);
+    }
+    const additionalViews = camera.candidates.filter(item => submitted.has(item.id)).map(item => ({
+      id: item.id, settings: confirmedSettings(submitted.get(item.id), camera, item),
+    }));
+    if (additionalViews.length !== submitted.size) throw new WorkflowError('附加视角不在本轮候选中');
+    return { settings, additionalViews };
   },
   /** 确认凭据使用校验过的最终参数，供阶段推进时逐项复核。 */
-  describe({ settings }) {
-    return Object.entries(settings).map(([name, value]) => name + '：' + value).join('，');
+  describe({ settings, additionalViews = [] }, camera) {
+    const lines = [describeSettings(settings)];
+    for (const item of additionalViews) {
+      const choice = camera.candidates.find(candidate => candidate.id === item.id);
+      lines.push('附加视角：' + choice.label + '（' + choice.view + '）', describeSettings(item.settings));
+    }
+    return lines.join('\n');
   },
 };

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -112,8 +113,10 @@ test('当前阶段直接重审保持工作项不变，并在提交时再次核�
   assert.ok((await review(2, 'monetization')).recheck?.key);
 });
 
-test('完成后盈利说明变化，重审原 PRD、原型和技术方案即可恢复，旧决定可回看且不能再次放行', async (t) => {
-  const { repo, workItemPath, scope, review, reopen, approve } = await project(t);
+/** 通过正式审阅和推进流程冻结非游戏项目，保留原确认用于核对沿用来源。 */
+async function completedProject(t) {
+  const fixture = await project(t);
+  const { repo, workItemPath, scope, approve } = fixture;
   const business = await put(repo, 'business.md', '下载前一次付费。');
   await approveMonetization(repo, workItemPath, business, 'paid-download');
   await put(repo, 'flow.drawio', '<mxfile><diagram>流程</diagram></mxfile>');
@@ -121,21 +124,44 @@ test('完成后盈利说明变化，重审原 PRD、原型和技术方案即可�
   const diagram = '\n\n[审阅图源文件](flow.drawio)\n[审阅图预览](flow.png)';
   const chapters = prdSections.map(([kind, title]) => '## ' + title + '\n\n具体方案。' + (kind === 'prd-user-journey' ? diagram
     : kind === 'prd-release-scope' ? '\n\n' + scopeFixture('paid-download') : ''));
-  const briefPath = await put(repo, 'requirements.md', [...chapters, '## 用户问题与产品价值\n\n处理待办。'].join('\n\n'));
+  const brief = [...chapters, '## 用户问题与产品价值\n\n处理待办。'].join('\n\n');
+  const briefPath = await put(repo, 'requirements.md', brief);
   const prototypePath = await put(repo, 'prototype.html', prototypeHtml);
+  const approvals = {};
+  /** 沿用必须已经落盘，只读查询不能代替自动恢复触发送审。 */
+  function readGroup(kind) {
+    return callStage2ReviewTool(repo, 'read_stage2_review', { ...scope, kind, briefPath,
+      ...(kind === groups.at(-1) && { prototypePath }) });
+  }
   for (const kind of groups) {
     const final = kind === groups.at(-1);
     const card = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind, briefPath, ...(final && { prototypePath }) });
-    const { decisionRef } = await approve(2, card);
-    if (final) await advanceProjectReviewStage(repo, { workItemPath, decisionRef });
+    approvals[kind] = await approve(2, card);
+    if (final) await advanceProjectReviewStage(repo, { workItemPath, decisionRef: approvals[kind].decisionRef });
   }
   const architecturePath = await put(repo, 'architecture.md', '接口与状态。' + diagram);
   const technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   const original = await approve(3, technical);
   await advanceProjectReviewStage(repo, { workItemPath, decisionRef: original.decisionRef });
   assert.equal((await readWork(repo, workItemPath)).globalState, 'COMPLETE');
+  return { ...fixture, business, brief, briefPath, architecturePath, approvals, readGroup, original };
+}
 
-  // 唯一的内容变化发生在上游，后续材料按原路径重审。
+/** 沿用会生成绑定新依据的决定，但不能伪造新的用户确认。 */
+function assertInherited(current, previous) {
+  assert.equal(current.decision, 'APPROVED');
+  assert.equal(current.token, undefined);
+  assert.ok(previous.userMessageRef);
+  assert.equal(current.userMessageRef, previous.userMessageRef);
+  assert.deepEqual(current.inheritedFrom, previous.decisionRef);
+  assert.notDeepEqual(current.decisionRef, previous.decisionRef);
+}
+
+test('完成后只改盈利说明，模式和语言不变时自动沿用 PRD、原型及技术方案，旧决定不能再次放行', async (t) => {
+  const { repo, workItemPath, scope, review, reopen, approve, business, architecturePath, approvals, readGroup, original }
+    = await completedProject(t);
+
+  // 唯一的内容变化发生在上游，后续材料均未改动。
   await put(repo, business, '首次下载时付费，以后免费更新。');
   const blocked = await review(3, 'technical-plan');
   assert.equal(blocked.recheck.upstreamStageId, stages[1]);
@@ -150,31 +176,68 @@ test('完成后盈利说明变化，重审原 PRD、原型和技术方案即可�
   assert.equal(readAppWorkshop(repo, { workItemPath }).stages[2].status, 'stale');
   assert.equal((await review(3, 'technical-plan')).recheck.upstreamStageId, stages[1]);
   assert.equal((await review(2, groups[0])).recheck.upstreamReviewId, stale.id);
-  await approve(2, renewed, 'paid-download');
+  const choice = await approve(2, renewed, 'paid-download');
   const { record } = await readWorkshopHistory({ ...scope, recordId: stale.historyId });
   assert.equal(record.decision, 'APPROVED');
   assert.equal(record.current, false);
   assert.equal(record.content.reviewText, '下载前一次付费。');
   assert.deepEqual(record.content.selectionDetails, chineseOnly);
+  await assert.rejects(advanceProjectReviewStage(repo, { workItemPath, decisionRef: approvals[groups[2]].decisionRef }), WorkflowError);
+  const sections = {};
   for (const kind of groups) {
-    const row = await review(2, kind);
-    assert.ok(row.recheck?.key, '应允许重新审阅 ' + kind);
-    const card = await reopen(row);
-    const { decisionRef } = await approve(2, card);
-    if (kind !== groups.at(-1)) continue;
-    assert.equal(card.prototypeRef.path, prototypePath);
-    await advanceProjectReviewStage(repo, { workItemPath, decisionRef });
+    const card = await readGroup(kind);
+    assertInherited(card, approvals[kind]);
+    const saved = await readWork(repo, card.decisionRef.path);
+    assert.deepEqual(saved.basis.monetizationRef, choice.decisionRef);
+    if (kind === groups.at(-1)) {
+      assert.deepEqual(card.prototypeRef, approvals[kind].prototypeRef);
+      assert.deepEqual(saved.basis.sectionDecisions, sections);
+    }
+    sections[kind] = card.decisionRef;
   }
+  const decisionRef = sections[groups[2]];
+  await advanceProjectReviewStage(repo, { workItemPath, decisionRef });
   assert.equal(readAppWorkshop(repo, { workItemPath }).stages[2].status, 'current');
-  const ready = await review(3, 'technical-plan');
-  assert.ok(ready.recheck?.key);
   await assert.rejects(advanceProjectReviewStage(repo, { workItemPath, decisionRef: original.decisionRef }), WorkflowError);
-  const card = await reopen(ready);
-  assert.deepEqual(card.reviewRef, technical.reviewRef);
-  const replacement = await approve(3, card);
-  assert.notDeepEqual(replacement.decisionRef, original.decisionRef);
+  const replacement = await callStage3ReviewTool(repo, 'read_stage3_review', { ...scope, architecturePath });
+  assertInherited(replacement, original);
+  assert.deepEqual(replacement.reviewRef, original.reviewRef);
+  assert.deepEqual((await readWork(repo, replacement.decisionRef.path)).basis.prdDecisionRef, decisionRef);
   await advanceProjectReviewStage(repo, { workItemPath, decisionRef: replacement.decisionRef });
   const completed = await readWork(repo, workItemPath);
   assert.equal(completed.globalState, 'COMPLETE');
   assert.equal(inspectProductStage(repo, completed, 3), true);
 });
+
+for (const changeFinal of [false, true]) {
+  test(changeFinal ? '定位和验收同时变化时，定稿仍须人工确认' : '只改 PRD 定位时，未变的流程和定稿免审并绑定新全文', async (t) => {
+    const { repo, brief, briefPath, review, reopen, approve, approvals, readGroup } = await completedProject(t);
+    const [position, journey, final] = groups;
+    let updated = brief.replace('处理待办。', '按优先级处理待办。');
+    if (changeFinal) updated = updated.replace('## 验证证据与验收\n\n具体方案。', '## 验证证据与验收\n\n验证优先级排序。');
+    await put(repo, briefPath, updated);
+    const card = await reopen(await review(2, position));
+    assert.match(card.reviewText, /按优先级处理待办/);
+    const confirmed = await approve(2, card);
+    assert.notEqual(confirmed.userMessageRef, approvals[position].userMessageRef);
+    const unchanged = await readGroup(journey);
+    assert.equal(unchanged.decision, 'APPROVED');
+    assert.equal(unchanged.userMessageRef, approvals[journey].userMessageRef);
+    let frozen;
+    if (changeFinal) {
+      const pending = await reopen(await review(2, final));
+      assert.match(pending.reviewText, /验证优先级排序/);
+      frozen = await approve(2, pending);
+      assert.notEqual(frozen.userMessageRef, approvals[final].userMessageRef);
+      assert.equal(frozen.inheritedFrom, undefined);
+    } else {
+      frozen = await readGroup(final);
+      assertInherited(frozen, approvals[final]);
+    }
+    // 定稿只展示末组章节，但签署的文件摘要和前置决定必须覆盖本轮完整 PRD。
+    const saved = await readWork(repo, frozen.decisionRef.path);
+    assert.deepEqual(saved.reviewRef, { path: briefPath, sha256: createHash('sha256').update(updated).digest('hex') });
+    assert.deepEqual(saved.targetRef, approvals[final].prototypeRef);
+    assert.deepEqual(saved.basis.sectionDecisions, { [position]: confirmed.decisionRef, [journey]: unchanged.decisionRef });
+  });
+}

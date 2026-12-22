@@ -283,7 +283,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(projectDraft ? [projectDraft] : []),
       ...(isGame && drafting && work.stageId === 'requirements-scope'
         ? ['产品定位确认后按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。'] : []),
-      ...(gameCamera ? ['沿用 metadata.gameCamera 中的视角、操作和实际确认参数。技术方案、画风、V0 资产范围和 V1–V4 机位与可读性验证保持一致。实质变化先复核受影响的视角决定。'] : []),
+      ...(gameCamera ? ['沿用 metadata.gameCamera 的主视角与 additionalViews 中所有已选视角的操作和实签参数。技术方案、画风、V0 资产范围和 V1–V4 机位与可读性验证保持一致，逐项核对切换与恢复。实质变化先复核受影响的视角决定。'] : []),
       ...(analysis?.instruction ? [analysis.instruction] : []),
       ...(foundationDraft && styleGuide ? [styleGuide] : []),
       ...(loadingStep ? [loadingStep] : []),

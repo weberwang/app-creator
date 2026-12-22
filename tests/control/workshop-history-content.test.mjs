@@ -1,4 +1,5 @@
-import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
+import { readWorkshopHistory, recordWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
+import { bindReviewQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
@@ -41,6 +42,99 @@ test('项目历史保留原文、选项、原型源码和图表，丢弃令牌�
   const changed = await freezeReviewContent('', snapshot, digest);
   assert.deepEqual(changed.assets, []);
   assert.match(changed.content.unavailable[0], /模块关系图.*无法核验/u);
+});
+
+test('选择题按真实答案归档，原稿评分只在材料与决定一致时沿用', async t => {
+  const { repo, workPath } = await createFixture({ type: 'PROJECT' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const scope = { projectPath: repo, workItemPath: workPath };
+  const input = { workItemPath: workPath, kind: 'concept', version: 'first' };
+  const choiceGroups = [{ id: 'q1', title: '路线', multiple: false,
+    options: [{ id: 'o1', label: '直达', recommended: true }, { id: 'o2', label: '沿海' }] },
+  { id: 'q2', title: '交通', multiple: true, options: [{ id: 'o1', label: '船' }, { id: 'o2', label: '火车' }] }];
+  const snapshot = { conceptText: '规划海岸旅行', choiceGroups, decision: 'PENDING' };
+  const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }, { groupId: 'q2', optionIds: ['o1', 'o2'] }];
+  const approved = { ...snapshot, decision: 'APPROVED', choiceAnswers };
+  const criteria = [2, 1, 2, 1, 1].map(score => ({ score, reason: '需要具体路线' }));
+  const quality = { items: [{ id: 'trip', label: '旅行构想', rubric: 'concept', criteria }] };
+  /** 走公开历史读取入口，确保当前稿和已封存稿都能独立回看。 */
+  const read = async recordId => (await readWorkshopHistory({ ...scope, recordId })).record;
+  const id = await recordWorkshopHistory(repo, { ...input, snapshot });
+  const panel = { ...scope, historyId: id };
+  await bindReviewQuality(panel, quality);
+  assert.equal(panel.quality.score, 7);
+  assert.deepEqual((await read(id)).content, { conceptText: snapshot.conceptText, choiceGroups });
+  const submitted = { ...input, snapshot: approved, changes: choiceAnswers };
+  assert.equal(await recordWorkshopHistory(repo, submitted), id);
+  assert.equal(await recordWorkshopHistory(repo, submitted), id);
+  const record = await read(id);
+  assert.deepEqual(record.content.choiceGroups, choiceGroups);
+  assert.deepEqual(record.content.choiceAnswers, choiceAnswers);
+  assert.deepEqual(record.events.map(event => event.changes), [undefined, choiceAnswers]);
+  assert.deepEqual(record.quality, panel.quality);
+  const inherited = { ...submitted, version: 'second', inheritedVersion: input.version,
+    snapshot: { ...approved, inheritedFrom: { path: '敏感来源' } } };
+  const second = await read(await recordWorkshopHistory(repo, inherited));
+  assert.deepEqual(second.quality, panel.quality);
+  assert.deepEqual(second.content.choiceAnswers, choiceAnswers);
+  assert.doesNotMatch(JSON.stringify(second), /敏感来源/);
+  const changed = [{ groupId: 'q1', optionIds: ['o1'] }, choiceAnswers[1]];
+  const third = await read(await recordWorkshopHistory(repo, { ...inherited, version: 'third', inheritedVersion: 'second',
+    snapshot: { ...inherited.snapshot, choiceAnswers: changed }, changes: changed }));
+  assert.equal(third.quality, undefined);
+  assert.deepEqual((await read(id)).content.choiceAnswers, choiceAnswers);
+  // 即使上层错误复用了代次，也不能把首稿评分授予换过题目的方案。
+  const historyId = await recordWorkshopHistory(repo, { ...input, version: 'fourth', snapshot });
+  await bindReviewQuality({ ...scope, historyId }, quality);
+  await recordWorkshopHistory(repo, { ...submitted, version: 'fourth', snapshot: { ...approved,
+    choiceGroups: [{ ...choiceGroups[0], title: '回程路线' }, choiceGroups[1]] } });
+  assert.equal((await read(historyId)).quality, undefined);
+});
+
+test('镜头回看分开保存推荐和主次选择，只有所有已选参数未修改时才保留评分', async t => {
+  const { repo, workPath } = await createFixture({ type: 'PROJECT' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const scope = { projectPath: repo, workItemPath: workPath };
+  const side = { id: 'side', label: '侧面', settings: { 运动: '向右', 显示范围: '六格' }, images: [] };
+  const top = { id: 'top', label: '上方', settings: { 显示范围: '九格' }, images: [] };
+  const free = { id: 'free', label: '自由', settings: { 显示范围: '全场', 访问密钥: '敏感值', 备注: 'D:/敏感目录' }, images: [] };
+  const camera = { recommendedIds: ['top', 'side'], candidates: [side, top, free], specified: '需要观察矿区' };
+  const snapshot = { reviewKind: 'game-camera', camera };
+  const quality = { items: camera.candidates.map(({ id, label }) => ({ id, label, rubric: 'gameCamera',
+    criteria: [1, 2, 2, 2, 2].map(score => ({ score, reason: '核对矿区可见范围' })) })) };
+  /** 按实际送审顺序先给候选评分，再提交一次选择并回读这一轮的冻结结果。 */
+  async function choose(version, main, extra, approvedCamera = camera) {
+    const input = { workItemPath: workPath, kind: 'game-camera', version };
+    const historyId = await recordWorkshopHistory(repo, { ...input, snapshot });
+    await bindReviewQuality({ ...scope, historyId, camera }, quality);
+    const selectionDetails = { settings: main.settings,
+      ...(extra.length && { additionalViews: extra.map(({ id, settings }) => ({ id, settings })) }) };
+    await recordWorkshopHistory(repo, { ...input, changes: selectionDetails, snapshot: {
+      ...snapshot, camera: approvedCamera, decision: 'APPROVED', selectedId: main.id, selectionDetails,
+    } });
+    return (await readWorkshopHistory({ ...scope, recordId: historyId })).record;
+  }
+  const single = await choose('single', side, []);
+  assert.equal(single.quality.score, 8.5);
+  assert.ok(!Object.hasOwn(single.content.selectionDetails, 'additionalViews'));
+  const multiple = await choose('multiple', free, [side, top]);
+  assert.equal(multiple.selectedId, 'free');
+  assert.deepEqual(multiple.content.camera.recommendedIds, ['top', 'side']);
+  assert.deepEqual(multiple.content.selectionDetails.additionalViews.map(view => view.id), ['side', 'top']);
+  assert.equal(multiple.quality.score, 8.5);
+  const switched = await choose('switched', top, [side, free]);
+  assert.equal(switched.quality.score, 8.5);
+  assert.doesNotMatch(JSON.stringify(switched), /敏感/);
+  const changed = await choose('extra-edit', top, [side, { ...free, settings: { ...free.settings, 显示范围: '半场' } }]);
+  assert.equal(changed.quality, undefined);
+  assert.deepEqual(changed.content.selectionDetails.additionalViews[1], { id: 'free', settings: [{ name: '显示范围', value: '半场' }] });
+  assert.deepEqual(changed.events.at(-1).changes, { settings: top.settings,
+    additionalViews: [{ id: side.id, settings: side.settings }, { id: free.id, settings: { 显示范围: '半场' } }] });
+  assert.doesNotMatch(JSON.stringify(changed), /敏感/);
+  const primary = await choose('main-edit', { ...top, settings: { 显示范围: '八格' } }, [side]);
+  assert.equal(primary.quality, undefined);
+  assert.deepEqual(primary.content.selectionDetails.settings, [{ name: '显示范围', value: '八格' }]);
+  assert.equal((await choose('replaced', side, [free], { ...camera, recommendedIds: ['free'] })).quality, undefined);
 });
 
 test('实体、V2 草图与 V2 布局保留属性、标记及坐标，任意清单引用无权触发文件读取', async () => {

@@ -172,7 +172,10 @@ export function continuationInstruction(entry, work, record) {
   // V4 退回时尚未切回实施阶段，单独提示返修要求，正常验收不触发制作。
   const guidance = work.visual?.stage === 'V4' && entry.intent === 'revise'
     ? moduleFontInstruction(work) : persistentModuleInstruction(work);
-  return guidance + continuationAction(entry, work, record);
+  // 真实选择已写进本轮确认原文，后续设计不能退回到送审前的推荐选项。
+  const choices = record?.choiceAnswers?.length && record.decision === 'APPROVED'
+    ? '先读取 source 的 userText 与 choiceAnswers，按已确认的各项选择继续，不再重复提问。' : '';
+  return guidance + choices + continuationAction(entry, work, record);
 }
 
 /** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
@@ -242,11 +245,11 @@ function continuationAction(entry, work, record) {
         + `将确认的盈利和语言选择直接同步到后续方案，保留原推荐稿和决定，不重复送审选择卡。按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
     }
     if (entry.intent === 'advance' && kind === 'gdd-positioning') {
-      return '读取已确认的「体验表达」。仅明确写有固定平面豁免及理由时直接进入核心玩法。其余按 skills/app-workflow-control/references/game-camera.md 生成 2D、3D 或混合视角候选和必要示意图，已有有效决定则沿用，否则用 stage2_review 的 game-camera 送审。';
+      return '读取已确认的「体验表达」。仅明确写有固定平面豁免及理由时直接进入核心玩法。其余按 skills/app-workflow-control/references/game-camera.md 准备 2 至 4 个同场景带图候选，recommendedIds 至少推荐两个并说明各自用途。已有有效决定则沿用，否则用 stage2_review 的 game-camera 送审，允许多选和指定主视角。';
     }
     if (kind === 'game-camera') {
       return entry.intent === 'advance'
-        ? '按本轮 source 的 selectedId 和 selectionDetails.settings 记录已确认视角及参数，写入 GDD 核心规则与状态，不改已确认的定位分组。按此视角送审 gdd-game-loop 并制作后续原型。'
+        ? '以本轮 source 的 selectedId 和 selectionDetails.settings 为主视角，逐项采用 selectionDetails.additionalViews 的已选视角及参数。多选时写清各项用途、触发、输入映射与恢复，未选的推荐不纳入。写入 GDD 核心规则与状态，不改已确认的定位分组。送审 gdd-game-loop 并在原型中逐项验证。'
         : '按用户意见只修订受影响的视角及必要示意图，保持共同场景和候选 ID，按 gameCamera 复评后刷新 game-camera 原卡。';
     }
     if (advanceFoundation && kind === 'foundation-review') {
@@ -537,16 +540,20 @@ export function resumeInheritedProject(panel, previous, signal) {
     verifySource(current, entry.source, entry);
     const node = [current.work.stageId, '', panel.reviewKind].join('/');
     const { record, reference } = verifySource(current, panel.decisionRef, { ...entry, node, source: panel.decisionRef });
-    if (!record.inheritedFrom || ![2, 3].includes(record.stage) || STAGES[record.stage - 1] !== current.work.stageId) {
+    if (!record.inheritedFrom || ![1, 2, 3].includes(record.stage) || STAGES[record.stage - 1] !== current.work.stageId) {
       throw new WorkflowError('交接目标不是本轮联动确认');
     }
     /** 分组可并行核对，定稿和技术方案须沿真实决定引用回查原领取来源。 */
     function dependsOnSource(ref, depth) {
-      if (!ref || depth > 5) return false;
+      if (!ref || depth > 8) return false;
       if (ref.path === entry.source.path && ref.sha256 === entry.source.sha256) return true;
       const { basis, workItemId, decision } = verifySource(current, ref).record;
       if (workItemId !== current.work.workItemId || decision !== 'APPROVED') return false;
-      return [basis?.prdDecisionRef, basis?.gddDecisionRef, basis?.monetizationRef, basis?.positioningRef,
+      // 游戏技术方案绑定阶段规格摘要，经已验签的阶段记录追溯到本轮试玩和产品分组。
+      const product = current.work.gameStageRefs?.[2];
+      const playtest = product && basis?.productStageSha256 === product.sha256
+        ? verifySource(current, product).record.approval?.cardDecisionRef : undefined;
+      return [playtest, basis?.initialDecisionRef, basis?.prdDecisionRef, basis?.gddDecisionRef, basis?.monetizationRef, basis?.positioningRef,
         basis?.cameraDecisionRef, ...Object.values(basis?.sectionDecisions ?? {})]
         .some(parent => dependsOnSource(parent, depth + 1));
     }

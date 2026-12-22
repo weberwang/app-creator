@@ -1,0 +1,8 @@
+.option-card { display: flex; align-items: center; gap: 6px; border: 1px solid GrayText; border-radius: 6px; padding: 10px; min-width: 0; }
+#choice-groups fieldset { min-width: 0; margin: 14px 0; padding: 0; border: 0; }
+#choice-groups legend { max-width: 100%; font-weight: 650; margin-bottom: 6px; }
+#choice-groups .option-card { margin: 0 0 6px; min-height: 44px; font-weight: 400; border-color: var(--review-edge); border-radius: 8px; }
+#choice-groups label:has(input:enabled) { cursor: pointer; }
+#choice-groups label:has(input:checked) { border-color: var(--review-accent); background: var(--review-soft); }
+#choice-groups label:has(input:focus-visible) { outline: 2px solid var(--review-accent); outline-offset: 2px; }
+#choice-groups small { margin-inline-start: auto; white-space: nowrap; color: var(--review-muted); }

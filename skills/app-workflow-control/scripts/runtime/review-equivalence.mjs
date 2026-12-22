@@ -80,10 +80,34 @@ function documentText(repo, path) {
   return readFileSync(file.absolute, 'utf8');
 }
 
-/** 核对联动重审的全部上下文，已核准内容相同才允许更换决定引用。 */
-export function equivalentDecisionBasis(repo, previousBasis, nextBasis) {
-  try {
-    const { basis } = reviewFacts(repo);
-    return isDeepStrictEqual(basis(previousBasis), basis(nextBasis));
-  } catch { return false; }
+/** 节点沿用只比较该卡展示的材料。新旧上游决定都要能验签，旧稿文件允许已被用户修改。 */
+export function sameReviewMaterials(target, previousBasis) {
+  const { root, variant, projectId, workItemId, stack } = target;
+  const read = createReviewReader();
+  /** 原稿变更和原票遗失不同。前者重新绑定当前决定，后者缺少可追溯的批准来源。 */
+  function parent(ref, kind) {
+    const record = JSON.parse(read(root, ref, '联动审阅依据', 1024 * 1024).bytes);
+    if (record.schemaVersion !== VERSION || record.projectId !== projectId || record.workItemId !== workItemId
+      || record.stack !== stack || record.decision !== 'APPROVED' || record.kind !== kind
+      || record.stage !== (kind ? 2 : 1) || !record.generation || !isReviewDecisionIdentity(record)) {
+      throw new WorkflowError('无法核对联动审阅依据');
+    }
+    // 同一盈利说明可改写，实际签署的模式和语言属于产品分组的适用范围。
+    return kind === 'monetization' ? [record.selectedId, record.selectionDetails] : kind;
+  }
+  /** 仅替换已知的上游签署身份。图件、参数、路线、实体、架构模板等本项输入全部保留。 */
+  function local(basis) {
+    const result = { ...basis };
+    const sources = { initialDecisionRef: undefined, monetizationRef: 'monetization', prdDecisionRef: 'prd-release-scope',
+      gddDecisionRef: 'gdd-release-scope', positioningRef: 'gdd-positioning', cameraDecisionRef: 'game-camera' };
+    for (const [key, kind] of Object.entries(sources)) {
+      if (Object.hasOwn(result, key)) result[key] = parent(result[key], kind);
+    }
+    if (result.sectionDecisions) result.sectionDecisions = Object.fromEntries(Object.entries(result.sectionDecisions)
+      .map(([kind, ref]) => [kind, parent(ref, kind)]));
+    // 游戏技术方案的产品记录由阶段门完整复核，旧记录允许随需求修订被同路径覆盖。
+    if (variant.kind === 'technical-plan' && /^[a-f0-9]{64}$/.test(result.productStageSha256)) result.productStageSha256 = true;
+    return result;
+  }
+  return isDeepStrictEqual(local(previousBasis), local(variant.basis));
 }

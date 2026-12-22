@@ -12,7 +12,6 @@ import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/work
 import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { listWorkshopCardReviews } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { assertProductProjectReady, bindProductProject } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
-import { reviewRecheck } from '../../skills/app-workflow-control/scripts/runtime/workshop-recheck.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { put, putJson, readWork } from './controller-fixture.mjs';
 import { chineseOnly, prototypeHtml } from './stage2-gdd-fixture.mjs';
@@ -70,12 +69,16 @@ test('盈利模式和语言不变时，两个分组、定稿和技术路线沿�
   assert.equal((await claimWorkshopContinuation(repo, previousReview)).claimed, true);
   /** 模拟真实交接。复用当前领取凭据，不能把已批准的下游当作另一张待审卡。 */
   async function continueWith(fields) {
+    // 在用户确认上游的写操作内已恢复原稿。错误领取凭据不能更换这次真实决定。
+    const active = rows().find(row => row.kind === (fields.kind ?? 'technical-plan'));
+    assert.equal(active.currentDecision, true);
+    assert.equal(active.approvalSource, 'inherited');
     await withWorkshopMcp(repo, async raw => {
       const args = { projectPath: repo, ...scope, ...fields, previousReview };
       const wrong = await raw('show_app_workshop', { ...args, previousReview: { ...previousReview, claimId: randomUUID() } });
       assert.equal(wrong.isError, true);
       assert.match(wrong.content[0].text, /领取凭据/);
-      assert.ok(!rows().find(row => row.kind === (fields.kind ?? 'technical-plan'))?.currentDecision);
+      assert.deepEqual(rows().find(row => row.kind === active.kind).reviewRef, active.reviewRef);
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await raw('show_app_workshop', args);
         assert.ok(!result.isError, result.content[0].text);
@@ -140,9 +143,8 @@ test('仅语言变化也会阻止正文未变的产品分组继承', async t => 
 
 for (const change of ['正文变化', '新增原型', '原依据缺失', '原批准缺失', '显式重审']) {
   test(change + '时同轮下游定稿必须重新确认', async t => {
-    const { repo, workPath, reset, confirm, show, original, rows } = await project(t);
+    const { repo, reset, confirm, show, original } = await project(t);
     await reset('prd-positioning');
-    await confirm('prd-positioning');
     const kind = 'prd-release-scope';
     const fields = {};
     if (change === '正文变化') {
@@ -152,13 +154,8 @@ for (const change of ['正文变化', '新增原型', '原依据缺失', '原批
     if (change === '新增原型') fields.prototypePath = await put(repo, 'prototype.html', prototypeHtml);
     if (change === '原依据缺失') await rm(join(repo, original['prd-positioning'].reviewRef.path));
     if (change === '原批准缺失') await rm(join(repo, original[kind].reviewRef.path));
-    if (change === '显式重审') {
-      const siblings = rows().filter(row => row.phaseId === 'requirements-scope');
-      const selected = siblings.find(row => row.kind === kind);
-      const { key } = reviewRecheck(repo, loadWork(repo, workPath), workPath, selected, siblings);
-      assert.ok(key);
-      fields.recheck = { id: selected.id, key };
-    }
+    await confirm('prd-positioning');
+    if (change === '显式重审') await reset(kind);
     const pending = await show(kind, fields);
     assert.equal(pending.decision, 'PENDING');
     assert.ok(pending.token);

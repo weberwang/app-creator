@@ -14,7 +14,9 @@ import { existingWorkshopReviewTabs, withWorkshopTabSubmission } from './worksho
 const REVIEW_TYPES = ['SCENE', 'MODULE', 'PAGE', 'DISPLAY_LAYER'];
 
 /** 只有同一增量中的整卡方案、正式稿或运行验收可以集中展示。末批收尾仍须单独核齐正式归档。 */
-function eligible(manifest) {
+function eligible({ manifest, choices }) {
+  // 集中卡只收逐项通过或退回。含独立取舍的方案留在原卡，不能由批量确认跳过问题。
+  if (choices) return false;
   if (manifest.mode !== 'all' || manifest.closeVersion) return false;
   return (manifest.stage === 'V1' && manifest.kind === 'module-plan')
     || (manifest.stage === 'V2' && manifest.kind === 'formal-design' && manifest.reviewId === 'visual-target')
@@ -55,7 +57,7 @@ export function openDeliveryReview(repo, args, api, open) {
     const main = api.load(repo, args);
     const plan = deliveryForWork(repo, main.work, { includeReviewGroups: true });
     const { stage, kind } = main.binding;
-    if (!plan || !eligible(main.content.manifest)) throw new WorkflowError('集中送审须绑定同一 reviewGroup 或关卡交付计划，并使用同阶段整卡');
+    if (!plan || !eligible(main.content)) throw new WorkflowError('集中送审须绑定同一 reviewGroup 或关卡交付计划，并使用同阶段整卡，含选择题的方案须单独送审');
     const registered = new Set(projectWorkItems(repo, main.work, REVIEW_TYPES).map(row => row.path));
     const batches = new Set();
     const writes = [];
@@ -63,7 +65,7 @@ export function openDeliveryReview(repo, args, api, open) {
       const { work, binding, content } = item === args ? main : api.load(repo, item, kind);
       if (!registered.has(binding.workItemPath) || !sameDelivery(repo, main.work, work, stage)
         || binding.kind !== kind || isContentDesign(content.manifest) !== isContentDesign(main.content.manifest)
-        || !eligible(content.manifest) || !plan.batchIds.includes(work.productionBatchId)
+        || !eligible(content) || !plan.batchIds.includes(work.productionBatchId)
         || batches.has(work.productionBatchId)) throw new WorkflowError('集中送审须属于同一交付范围，且每个生产批次只有一个待审工作项');
       batches.add(work.productionBatchId);
       api.ready(repo, work, content.manifest);
@@ -78,7 +80,7 @@ export function openDeliveryReview(repo, args, api, open) {
 /** 从本项目登记的活动槽读取成员，提交时不接受客户端指定工作项或清单路径。 */
 export function deliveryPanel(root, api, requestedPaths) {
   const { binding, content, work, slot } = root;
-  if (!work.productionScopeRef || slot.decisionRef || !eligible(content.manifest)) return;
+  if (!work.productionScopeRef || slot.decisionRef || !eligible(content)) return;
   const { repo, stage, kind } = binding;
   const plan = deliveryForWork(repo, work, { includeReviewGroups: true });
   if (!plan) return;
@@ -100,7 +102,7 @@ export function deliveryPanel(root, api, requestedPaths) {
         try {
           const peer = api.load(repo, { workItemPath: path, manifestPath: row.manifestRef.path }, kind);
           const active = currentSlot(peer.binding);
-          if (!active || active.generation !== row.reviewVersion || active.decisionRef || !eligible(peer.content.manifest)
+          if (!active || active.generation !== row.reviewVersion || active.decisionRef || !eligible(peer.content)
             || isContentDesign(peer.content.manifest) !== isContentDesign(content.manifest)
             || consumesReview(peer.content.manifest, active.invalidInputs ?? [])) continue;
           api.ready(repo, peer.work, peer.content.manifest);
@@ -143,7 +145,7 @@ function boundMember(root, entry, read) {
   const { work } = state;
   if (work.productionBatchId !== entry.batchId || !sameContentRef(root.repo, work.productionScopeRef, root.delivery.scope)
     || entry.binding.repo !== root.repo || state.current.kind !== root.kind || state.current.stage !== root.stage
-    || !eligible(state.content.manifest) || (work.visual?.stage ?? work.moduleStage) !== root.stage
+    || !eligible(state.content) || (work.visual?.stage ?? work.moduleStage) !== root.stage
     || ['BLOCKED', 'RETURN', 'COMPLETE', 'PASSED'].includes(work.globalState)) {
     throw new WorkflowError('交付范围或审阅阶段已变化，请重新打开卡片');
   }

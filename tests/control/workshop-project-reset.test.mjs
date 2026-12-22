@@ -419,19 +419,19 @@ test('重置关键决定继续沿用立项构想，重新确认前不可复用�
   const grilling = await projectGrillingFixture(repo, workPath, concept);
   await advance(concept, grilling);
   const mode = { kind: 'monetization', briefText: '一次付费' };
-  await approve(2, mode, { selectedId: 'paid-download', selectionDetails: chineseOnly });
+  const originalMode = await approve(2, mode, { selectedId: 'paid-download', selectionDetails: chineseOnly });
   await reset('critical-decisions', ['critical-decisions', 'monetization']);
   assert.deepEqual(rows()[0].reviewRef, concept.decisionRef);
   await assert.rejects(advance(concept, grilling), /关键决定/);
-  await approve(1, critical);
+  const renewedCritical = await approve(1, critical);
   await advance(concept, grilling);
-  await approve(2, mode, { selectedId: 'none', selectionDetails: chineseOnly });
+  await approve(2, mode, {}, originalMode.approval);
   await reset(undefined, [undefined, 'critical-decisions', 'monetization']);
   await assert.rejects(advance(concept, grilling), /当前轮次/);
   assert.equal(rows().find((row) => row.kind === 'critical-decisions').pendingSource, undefined);
   await assert.rejects(approve(1, critical), /先重新确认立项构想/);
   const replaced = await approve(1, { conceptText: '活动清单' });
-  await approve(1, critical);
+  await approve(1, critical, {}, renewedCritical.approval);
   await advance(replaced, await projectGrillingFixture(repo, workPath, replaced));
 });
 

@@ -28,12 +28,12 @@ const planar = { 运动: '横向跑跳', 朝向与镜像: '朝移动方向，左
 const spatial = { 投影: '透视', 镜头行为: '跟随角色', 角度与距离: '俯角 20°，距离 3 米', 操作权限: '右摇杆旋转' };
 const transitions = { 切换: '进入地道时切换', 恢复: '离开地道时恢复之前的镜头方向' };
 
-/** 两个方案共用场景，各自说明操作和代价，推荐第二项以区分显式选择。 */
+/** 两个方案共用场景，推荐顺序与原候选次序相反。 */
 function manifest() {
   const settings = { ...planar, 显示范围: '角色前方 8 格', 遮挡: '无' };
   const shared = { benefit: '能预判路线', risk: '分叉处易错过奖励', controls: '方向键移动，空格跳跃', cost: '增加镜头边界碰撞' };
   return {
-    dimension: '2d', scene: '玩家经过桥头，前方出现移动平台', recommendedId: 'top', reason: '更容易判断分叉方向',
+    dimension: '2d', scene: '玩家经过桥头，前方出现移动平台', recommendedIds: ['top', 'side'], reason: '分别便于判断分叉方向和起跳位置',
     candidates: [
       { ...shared, id: 'side', label: '横向跟随', view: '侧视', settings, images: { 主图: 'side.png' } },
       { ...shared, id: 'top', label: '上方观察', view: '正俯视', settings: { ...settings, 运动: '四向移动' }, images: { 主图: 'top.png' } },
@@ -41,12 +41,20 @@ function manifest() {
   };
 }
 
-/** 明确指定时允许复用文字依据，只有需要解释特殊行为时补对应图件。 */
+/** 即使已有指定说明，也按当前维度提供另一套可独立选择的镜头和主图。 */
 function specifiedView(dimension, view, settings) {
   const data = manifest();
-  const candidate = { ...data.candidates[0], view, settings: { 显示范围: '整张棋盘', 遮挡: '无遮挡', ...settings } };
-  delete candidate.images;
-  return { ...data, dimension, recommendedId: candidate.id, specified: '用户明确要求使用' + view, candidates: [candidate] };
+  const [first, second] = data.candidates;
+  Object.assign(first, { label: '全场观察', view, settings: { 显示范围: '整张棋盘', 遮挡: '无遮挡', ...settings } });
+  if (dimension === '3d') {
+    second.view = '俯视';
+    second.settings = { ...spatial, 显示范围: '角色周围 10 米', 遮挡: '无' };
+  } else if (dimension === 'hybrid') {
+    second.view = '正俯视+越肩';
+    Object.assign(second.settings, spatial, transitions);
+    second.images.切换 = 'top-switch.png';
+  }
+  return { ...data, dimension, specified: '用户明确要求使用' + view };
 }
 
 test('读取候选与预览，摘要只绑定图片路径和实际字节，换图立即失效', t => {
@@ -55,7 +63,8 @@ test('读取候选与预览，摘要只绑定图片路径和实际字节，换�
   const card = read(data);
   assert.deepEqual(card.options, [{ id: 'side', label: '横向跟随' }, { id: 'top', label: '上方观察' }]);
   assert.equal(card.camera.dimension, '2d');
-  assert.equal(card.camera.recommendedId, 'top');
+  assert.deepEqual(card.camera.recommendedIds, ['top', 'side']);
+  assert.match(card.reviewText, /推荐「上方观察」（正俯视）、「横向跟随」（侧视）/);
   assert.ok(card.reviewText.includes(data.scene) && card.reviewText.includes(data.reason));
   assert.deepEqual(card.cameraRefs, refs);
   const frozen = readGameCamera(root, JSON.stringify(data), { preview: false });
@@ -91,8 +100,11 @@ test('清单拒绝多余评分、场景覆盖、空泛描述、重复方案与�
   for (const [change, pattern] of [
     [{ quality: {} }, /字段/], [{ dimension: '2.5d' }, /维度/], [{ reason: 'TBD' }, /推荐理由/],
     [{ scene: '   ' }, /场景/], [{ candidates: [first] }, /候选/], [{ specified: '待确认' }, /依据/],
-    [{ specified: '用户指定正俯视' }, /只提供/], [{ candidates: Array(5).fill(first) }, /候选/],
-    [{ recommendedId: 'none' }, /推荐视角/],
+    [{ specified: '用户指定侧视', candidates: [first] }, /候选/], [{ candidates: Array(5).fill(first) }, /候选/],
+    [{ recommendedId: 'top' }, /字段/], [{ recommendedIds: undefined }, /至少推荐/],
+    [{ recommendedIds: 'top' }, /至少推荐/], [{ recommendedIds: [] }, /至少推荐/], [{ recommendedIds: ['top'] }, /第二项/],
+    [{ recommendedIds: ['top', 'top'] }, /重复/], [{ recommendedIds: ['side', 'none'] }, /推荐视角/],
+    [{ recommendedIds: ['top', 1] }, /推荐视角/],
   ]) assert.throws(() => read({ ...data, ...change }), pattern);
   for (const [change, pattern] of [
     [{ id: 'side' }, /重复/], [{ id: 'a b' }, /ID/], [{ id: 1 }, /ID/], [{ label: first.label }, /重复/],
@@ -105,8 +117,8 @@ test('清单拒绝多余评分、场景覆盖、空泛描述、重复方案与�
   ]) assert.throws(() => read({ ...data, candidates: [first, { ...second, ...change }] }), pattern);
 });
 
-test('用户指定可只沿用文字依据，固定平面可简写，其他视角各自需要对应参数', t => {
-  const { root, read } = setup(t);
+test('用户指定仍需多个候选和主图，固定平面可简写，其他视角各自需要对应参数', t => {
+  const { root, read, refs } = setup(t);
   for (const [dimension, settings, modes] of [
     ['2d', planar, ['侧视', '正俯视', '四分之三', '等距', '自定义（纸面斜视）']],
     ['3d', spatial, ['第一人称', '第三人称', '越肩', '俯视', '斜俯视', '等距', '固定', '自由', '自定义（战术轨道）']],
@@ -115,9 +127,11 @@ test('用户指定可只沿用文字依据，固定平面可简写，其他视�
       const data = specifiedView(dimension, view, settings);
       const card = read(data);
       assert.equal(card.camera.specified, data.specified);
-      assert.deepEqual(card.camera.candidates[0].images, []);
-      assert.deepEqual(card.cameraRefs, []);
+      assert.ok(card.reviewText.includes(data.specified));
+      assert.deepEqual(card.cameraRefs, refs);
       assertCameraRefs(root, card.cameraRefs);
+      delete data.candidates[0].images;
+      assert.throws(() => read(data), /缺少主图/);
     }
     for (const key of Object.keys(settings)) {
       const data = specifiedView(dimension, modes[0], settings);
@@ -132,7 +146,9 @@ test('用户指定可只沿用文字依据，固定平面可简写，其他视�
 });
 
 test('跨维度与同维度组合都需要明确切换、恢复规则与专图', t => {
-  const { read } = setup(t);
+  const { read, put } = setup(t);
+  put('top-switch.png');
+  put('side-switch.png');
   for (const [dimension, settings, view] of [
     ['hybrid', { ...planar, ...spatial }, '侧视+第三人称'], ['2d', planar, '侧视+正俯视'], ['3d', spatial, '越肩+自由'],
   ]) {
@@ -143,8 +159,8 @@ test('跨维度与同维度组合都需要明确切换、恢复规则与专图',
     assert.throws(() => read(data), /恢复/);
     Object.assign(item.settings, transitions);
     assert.throws(() => read(data), /缺少切换图/);
-    item.images = { 切换: 'side.png' };
-    assert.equal(read(data).camera.candidates[0].images[0].label, '切换');
+    item.images.切换 = 'side-switch.png';
+    assert.deepEqual(read(data).camera.candidates[0].images.map(image => image.label), ['主图', '切换']);
     item.settings.恢复 = '无';
     assert.throws(() => read(data), /恢复/);
     Object.assign(item.settings, { 切换: '关闭', 恢复: '无' });
@@ -203,10 +219,10 @@ test('拒绝项目外引用、伪图、相同内容、失效摘要与超大文�
     assert.throws(() => assertCameraRefs(root, [{ ...refs[0], path }, refs[1]]), { name: 'WorkflowError' }, path);
   }
   for (const ref of [{ path: 'side.png' }, { ...refs[0], src: 'fake' }, { ...refs[0], sha256: 'bad' }]) {
-    assert.throws(() => assertCameraRefs(root, [ref]), /字段|SHA-256/);
+    assert.throws(() => assertCameraRefs(root, [ref, refs[1]]), /字段|SHA-256/);
   }
   assert.throws(() => assertCameraRefs(root, [refs[0], refs[0]]), /重复/);
-  assert.throws(() => assertCameraRefs(root, null), /引用列表/);
+  for (const invalid of [null, [], [refs[0]]]) assert.throws(() => assertCameraRefs(root, invalid), /引用列表/);
 });
 
 test('每张图未超限也必须符合整张卡的传输预算', async t => {
@@ -233,16 +249,15 @@ test('只确认显式选择的原键参数，支持全量编辑并拒绝退回�
   const variant = read(data);
   const ctx = { decision: 'APPROVED', variant, selectedId: 'side' };
   const { normalize, describe } = cameraSelection;
-  assert.deepEqual(normalize(undefined, ctx), { settings });
+  assert.deepEqual(normalize({ settings }, ctx), { settings });
   const edited = { ...settings, 显示范围: '角色前方 12 格' };
   const changed = normalize({ settings: Object.fromEntries(Object.entries(edited).reverse()) }, ctx);
   assert.deepEqual(changed, { settings: edited });
-  assert.equal(describe(changed), describe({ settings: edited }));
-  assert.match(describe(changed), /角色前方 12 格/);
+  assert.equal(describe(changed, variant.camera), Object.entries(edited).map(([key, value]) => key + '：' + value).join('，'));
   assert.deepEqual(variant.camera.candidates[0].settings, settings);
   for (const selectedId of ['missing', undefined]) assert.throws(() => normalize(undefined, { ...ctx, selectedId }), /请选择/);
   for (const invalid of [
-    null, {}, { settings, view: '正俯视' }, { settings: { ...edited, 视角: '正俯视' } }, { settings: { 运动: '跑跳' } },
+    undefined, null, {}, { settings, view: '正俯视' }, { settings: { ...edited, 视角: '正俯视' } }, { settings: { 运动: '跑跳' } },
     ...[null, 0, '  ', '待定', 'x'.repeat(501)].map(value => ({ settings: { ...settings, 防晕动: value } })),
   ]) assert.throws(() => normalize(invalid, ctx), { name: 'WorkflowError' });
   for (const [change, pattern] of [
@@ -252,4 +267,57 @@ test('只确认显式选择的原键参数，支持全量编辑并拒绝退回�
   assert.equal(normalize(undefined, reject), undefined);
   assert.throws(() => normalize({ settings }, reject), /不接受/);
   assert.throws(() => normalize(undefined, { ...reject, selectedId: 'side' }), /不接受/);
+});
+
+test('多选可用非推荐项作主视角，附加视角按候选顺序记录各自确认的参数', t => {
+  const { read, put } = setup(t);
+  const data = manifest();
+  const [side, top] = data.candidates;
+  const fixed = { ...side, id: 'fixed', label: '全场观察', view: '固定正面', images: { 主图: put('fixed.png').path },
+    settings: { 镜头移动: '固定', 显示范围: '整张棋盘', 遮挡: '无' } };
+  const iso = { ...top, id: 'iso', label: '斜向跟随', view: '等距', images: { 主图: put('iso.png').path } };
+  data.candidates.push(fixed, iso);
+  const variant = read(data);
+  assert.doesNotMatch(variant.reviewText, /全场观察|斜向跟随/);
+  const ctx = { decision: 'APPROVED', variant, selectedId: fixed.id };
+  const settings = { ...fixed.settings, 显示范围: '整座桥' };
+  const sideView = { id: side.id, settings: { ...side.settings, 显示范围: '前方 9 格' } };
+  const topView = { id: top.id, settings: { ...top.settings, 显示范围: '周围 5 格' } };
+  const isoView = { id: iso.id, settings: { ...iso.settings, 显示范围: '全图一半' } };
+  const { normalize, describe } = cameraSelection;
+  const details = normalize({ settings, additionalViews: [isoView, topView, sideView] }, ctx);
+  assert.deepEqual(details, { settings, additionalViews: [sideView, topView, isoView] });
+  assert.deepEqual(normalize(details, ctx), details);
+  assert.equal(describe(details, variant.camera), [
+    describe({ settings }, variant.camera),
+    '附加视角：横向跟随（侧视）', describe(sideView, variant.camera),
+    '附加视角：上方观察（正俯视）', describe(topView, variant.camera),
+    '附加视角：斜向跟随（等距）', describe(isoView, variant.camera),
+  ].join('\n'));
+  const subset = normalize({ settings, additionalViews: [isoView] }, ctx);
+  assert.deepEqual(subset, { settings, additionalViews: [isoView] });
+  assert.doesNotMatch(describe(subset, variant.camera), /横向跟随|上方观察/);
+});
+
+test('附加视角拒绝伪造、重复、漏填、跨项借用专图与退回夹带', t => {
+  const { read, put } = setup(t);
+  const data = manifest();
+  const [side, top] = data.candidates;
+  side.images.遮挡 = put('side-cover.png').path;
+  side.settings.遮挡 = '桥柱挡住角色时淡出';
+  top.settings.防晕动 = '禁用抖动';
+  const variant = read(data);
+  const ctx = { decision: 'APPROVED', variant, selectedId: side.id };
+  const settings = side.settings;
+  const extra = { id: top.id, settings: top.settings };
+  const { normalize } = cameraSelection;
+  for (const additionalViews of [
+    null, {}, [], [null], [extra, { ...extra, settings: { ...top.settings, 防晕动: '关闭摇晃' } }],
+    [{ id: side.id, settings }], [{ ...extra, id: 'missing' }], [{ settings }], [{ id: top.id }],
+    [{ ...extra, view: '侧视' }], [{ ...extra, settings }], [{ ...extra, settings: { ...top.settings, 防晕动: '待定' } }],
+  ]) assert.throws(() => normalize({ settings, additionalViews }, ctx), { name: 'WorkflowError' });
+  const edited = { ...extra, settings: { ...top.settings, 遮挡: side.settings.遮挡 } };
+  assert.throws(() => normalize({ settings, additionalViews: [edited] }, ctx), /上方观察.*缺少遮挡图/);
+  assert.throws(() => normalize({ additionalViews: [extra] }, ctx), /视角参数/);
+  assert.throws(() => normalize({ settings, additionalViews: [extra] }, { ...ctx, decision: 'REJECTED' }), /不接受/);
 });

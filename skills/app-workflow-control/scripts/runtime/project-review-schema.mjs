@@ -1,3 +1,5 @@
+import { choiceAnswersSchema } from './project-review-choices.mjs';
+
 /** 工具声明与提交校验使用同一令牌格式，避免初始化声明时依赖工作流执行入口。 */
 export const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 /** 卡片可持久化的用户决定。 */
@@ -24,7 +26,7 @@ export function projectReviewTools({ show, read, submit, ui, title, description,
     },
   };
   return [
-    { name: show, title: `展示${title}`, description,
+    { name: show, title: `展示${title}`, description: description + ' 正文有多个备选项时，用“### 单选：问题”或“### 多选：问题”接逐行短横线列表。推荐项末尾写“（推荐）”。已有专用选择控件时使用原控件。',
       inputSchema: beforeProposal ? { ...targetSchema, required: ['workItemPath'] } : targetSchema, _meta: { ui } },
     { name: read, title: `读取${title}结果`, description: '读取当前卡片的用户决定，确认时返回可用于 game-stage 的 approval。',
       inputSchema: targetSchema, annotations: { readOnlyHint: true } },
@@ -35,6 +37,7 @@ export function projectReviewTools({ show, read, submit, ui, title, description,
           token: { type: 'string', pattern: TOKEN.source },
           decision: { type: 'string', enum: DECISIONS },
           feedback: { type: 'string', maxLength: MAX_FEEDBACK_LENGTH },
+          choiceAnswers: choiceAnswersSchema,
           ...(options ? { selectedId: { type: 'string',
             ...(Array.isArray(options) ? { enum: options.map(({ id }) => id) } : {}) } } : {}),
           ...(selectionDetails ? { selectionDetails: selectionDetails.schema, ...selectionDetails.submitFields } : {}),

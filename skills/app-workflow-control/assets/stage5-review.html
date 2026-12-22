@@ -124,6 +124,7 @@
         <ul id="artifacts" class="artifacts"></ul>
         <div id="tab-actions"></div>
       </section>
+      <section id="choice-groups" aria-label="本稿选择题" hidden></section>
       <label id="feedback-label" for="feedback">修改说明</label>
       <div id="delivery-marks" hidden></div>
       <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
@@ -133,13 +134,17 @@
           <p id="status" class="meta" role="status"></p>
           <p id="notice" class="notice" role="status" aria-live="polite"></p>
         </div>
-        <div class="actions"><button id="approve" class="workshop-review-primary" type="button">确认审阅</button></div>
+        <div class="actions">
+          <button id="choice-jump" type="button" aria-controls="choice-groups" hidden></button>
+          <button id="approve" class="workshop-review-primary" type="button">确认审阅</button>
+        </div>
       </footer>
     </article>
   </main>
   <!-- WORKSHOP_REVIEW_TABS -->
   <!-- STAGE4_ART_PROGRESS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
+  <!-- PROJECT_REVIEW_CHOICES -->
   <script>
     'use strict';
 
@@ -196,6 +201,7 @@
       return result.structuredContent;
     }
     const tabs = createWorkshopReviewTabs({ list: elements.itemNav, panel: document.getElementById('item-panel'), onSelect: activate });
+    const choiceReview = window.createProjectReviewChoices?.(renderStatus, { stage5: true });
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: renderTabActions,
       renderDescription: renderChildDescription });
 
@@ -360,6 +366,7 @@
       renderStage4ArtProgress(document.getElementById('stage4-art-progress'), artPhase, snapshot.decision, snapshot.hasCharacters, snapshot.appArt);
       const selectedItem = snapshot.items.find(({ id }) => id === selectedItemId);
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
+      const missingChoices = choiceReview?.sync(snapshot, busy || complete, needsRevision);
       const mustSelect = !complete && !needsRevision && snapshot.mode === 'select-one' && !selectedItem;
       elements.status.textContent = busy ? (complete ? '正在发送给 Codex…' : '正在提交审阅…')
         : snapshot.decision === 'APPROVED' ? '审阅已确认。'
@@ -386,10 +393,11 @@
           : snapshot.closeVersion ? (needsRevision ? '提交修改意见' : '验收并确认本版范围')
           : snapshot.kind === 'version-scope' ? (needsRevision ? '提交修改意见' : '确认本版交付范围')
           : snapshot.kind === 'content-plan' ? (needsRevision ? '退回调整范围' : selectedItem?.title || '确认批次选择')
+          : snapshot.choiceGroups && needsRevision ? '提交修改意见'
           : snapshot.kind === 'runtime-acceptance' ? (needsRevision ? '提交修改意见' : '确认完成') : '确认审阅';
       // 读取失败时仍可提出修改，避免误将缺失的对照图当作已经看过。
       elements.approve.disabled = busy || (complete ? handoffSent
-        : tabEdits.pending() || mustSelect || (!needsRevision && !visualsReady()));
+        : tabEdits.pending() || mustSelect || missingChoices || (!needsRevision && !visualsReady()));
       if (comparison) comparison.setReadOnly(busy || complete);
       elements.approve.hidden = complete && handoffSent;
       if (complete) elements.approve.setAttribute('data-workshop-handoff', '');
@@ -720,6 +728,7 @@
       const validItems = Array.isArray(next?.items) && next.items.length > 0
         && next.items.every((item) => typeof item?.id === 'string' && typeof item?.title === 'string');
       if (result?.isError || typeof next?.token !== 'string' || !validItems
+        || ((next.choiceGroups !== undefined || next.choiceAnswers !== undefined) && !choiceReview?.valid(next))
         || (next.delivery && !window.validStage5Delivery?.(next))
         || !['all', 'select-one'].includes(next.mode) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)) {
         elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取审阅内容，请重新打开。';
@@ -762,6 +771,7 @@
         || (next.feedback ?? '') !== (input.feedback ?? '').trim() || next.selectedId !== input.selectedId
         || ['projectPath', 'workItemPath', 'stage', 'kind', 'reviewId', 'reviewVersion'].some((key) => next[key] !== snapshot[key])) return false;
       if (deliveryReview && !deliveryReview.matches(next, input.deliveryDecisions)) return false;
+      if (choiceReview && !choiceReview.matches(snapshot, next, input.choiceAnswers)) return false;
       if (next.feedbackOnly) return snapshot.kind === 'asset-review' && input.decision === 'REJECTED';
       if (!next.decisionRef?.path) return false;
       const target = next.workshopContinuation;
@@ -797,7 +807,8 @@
       const feedback = [tabEdits.feedback(), elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
       // 草图返修保留用户选择的底稿，仍需在原卡确认修订结果。
       const decision = feedback ? 'REJECTED' : 'APPROVED';
-      if (decision === 'APPROVED' && !visualsReady()) return;
+      const choiceAnswers = decision === 'APPROVED' ? choiceReview?.answers() : undefined;
+      if (decision === 'APPROVED' && (!visualsReady() || choiceAnswers?.some(({ optionIds }) => !optionIds.length))) return;
       if (decision === 'APPROVED' && snapshot.mode === 'select-one' && !selectedItemId) {
         elements.notice.textContent = '请先选择一项。';
         elements.notice.classList.toggle('error', true);
@@ -810,7 +821,7 @@
       renderTabActions();
       try {
         snapshot = await submitOnce({
-          decision, ...(feedback ? { feedback } : {}),
+          decision, ...(feedback ? { feedback } : {}), ...(choiceAnswers && { choiceAnswers }),
           ...deliveryReview?.submission(),
           ...((decision === 'APPROVED' || snapshot.kind === 'global-style-sketches') && selectedItemId
             ? { selectedId: selectedItemId } : {}),

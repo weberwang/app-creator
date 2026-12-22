@@ -34,6 +34,8 @@ function cardReason(snapshot, kind, revise) {
     return '已有删除或结构化修改草稿，请回原卡核对影响并提交。';
   }
   if (snapshot.decision !== 'PENDING') return '审阅已变化，请刷新工坊并打开当前待审卡。';
+  // 聊天表单无法表达逐题单选和多选，不能把整卡勾选当作用户接受推荐。
+  if (!revise && snapshot.choiceGroups?.length) return '请回原卡逐题选择后再确认。';
   if (['core-loop', 'runtime-acceptance', 'final-acceptance'].includes(kind) || snapshot.prototypeRef
     || snapshot.prototypeHtml || snapshot.closeVersion || snapshot.comparison) {
     return revise ? undefined : '请在原卡核对实际原型、运行结果或验收证据后确认。';

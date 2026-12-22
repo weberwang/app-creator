@@ -29,6 +29,21 @@ test('普通审阅只接受本轮表单明确勾选，不向宿主下发令牌�
   assert.throws(() => review('concept', {}, { feedback: '删除步骤' }), /同时批准/);
 });
 
+test('有选择题时聊天确认须回原卡，退回只携带文字意见', () => {
+  const choiceGroups = [{ id: 'q1', title: '路线', multiple: false,
+    options: [{ id: 'o1', label: '直达', recommended: true }, { id: 'o2', label: '沿海' }] }];
+  for (const kind of ['concept', 'prd-positioning', 'technical-plan']) {
+    const approval = review(kind, { choiceGroups });
+    assert.match(approval.cardRequired, /原卡.*选择/);
+    assert.equal(approval.form, undefined);
+    assert.equal(approval.submission, undefined);
+    const { submission } = review(kind, { choiceGroups }, { intent: 'revise' });
+    const answer = { confirm: true, feedback: '补充中转方案' };
+    assert.deepEqual(submission(answer), { decision: 'REJECTED', feedback: answer.feedback });
+    assert.throws(() => submission({ ...answer, choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }] }), /字段/);
+  }
+});
+
 test('返工只采用宿主实际提交的反馈，模型预填空缺、伪造决定和删除凭据均不能提交', () => {
   const { form, submission } = review('critical-decisions', {}, { intent: 'revise', feedback: '初稿建议' });
   assert.match(form.message, /退回修改/);

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync } from 'node:fs';
-import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 
 /** 工程审阅门与工坊共用此目录，存储常量独立于卡片初始化顺序。 */
 export const FOUNDATION_STYLE_REVIEW_DIRECTORY = 'stage4-style-reviews';
@@ -49,4 +49,39 @@ export function checkedInlineText(ref, text) {
     throw new WorkflowError('审阅正文与已登记的摘要不符');
   }
   return text;
+}
+
+/** 一次遍历核对本轮所有可重置决定，只保留命中的路径，不缓存其他工作项的正文。 */
+export function consumedDecisions(repo, workItemPath, paths) {
+  const used = new Set();
+  if (!paths.size) return used;
+  try {
+    const directory = repoPath(repo, '.workflow-control/work-items').absolute;
+    if (!existsSync(directory)) return used;
+    const info = lstatSync(directory);
+    if (!info.isDirectory() || info.isSymbolicLink()) return paths;
+    const files = readdirSync(directory);
+    if (files.length > 1000) return paths;
+    const owner = fileIdentityKey(repo, workItemPath);
+    for (const name of files) {
+      if (!name.endsWith('.json')) continue;
+      const path = `.workflow-control/work-items/${name}`;
+      if (fileIdentityKey(repo, path) === owner) continue;
+      const file = repoPath(repo, path).absolute;
+      const stat = lstatSync(file);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 2 * 1024 * 1024) return paths;
+      const text = readFileSync(file, 'utf8');
+      const item = JSON.parse(text);
+      // 项目级依赖冻结所有决定，单条引用只影响对应的审阅。
+      if (item?.gameProjectRef?.path === workItemPath) return paths;
+      for (const decisionPath of paths) {
+        if (!used.has(decisionPath) && (text.includes(decisionPath) || item?.foundationVisualRef?.path === decisionPath)) used.add(decisionPath);
+      }
+      if (used.size === paths.size) break;
+    }
+  } catch {
+    // 目录或任一工作项无法安全核实，不能把未查明的引用当作可重置。
+    return paths;
+  }
+  return used;
 }

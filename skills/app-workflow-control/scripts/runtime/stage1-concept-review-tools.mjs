@@ -61,6 +61,7 @@ const config = {
 
 /** 注册阶段 1 展示、读取和用户提交工具。 */
 export const stage1ConceptReviewTools = projectReviewTools(config);
+export { config as stage1ReviewConfig };
 
 /** 只允许从原立项卡恢复本轮结果。 */
 export function readStage1Submission(token) {

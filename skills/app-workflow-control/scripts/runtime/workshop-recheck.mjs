@@ -20,7 +20,7 @@ function upstreamBlock(work, stageId, staleStageIds) {
   return { upstreamStageId: first, message: '请先重新确认「' + STAGE_LABELS[first] + '」，再审阅本阶段。' };
 }
 
-/** 分组定稿和试玩都必须先有本轮依据。沿用未变化的盈利选择，其他分组按新轮次逐一确认。 */
+/** 优先定位真正改动的前置卡。返回冻结阶段时未变的前置批准可在锁内恢复。 */
 function dependencyBlock(row, siblings, returning) {
   const dependencies = [];
   if (Object.hasOwn(PRODUCT_REVIEW_TITLES, row.kind)) {
@@ -35,7 +35,8 @@ function dependencyBlock(row, siblings, returning) {
   }
   for (const kind of dependencies) {
     const prior = siblings.find((item) => item.kind === kind);
-    const valid = kind === 'monetization' ? (returning ? !prior?.sourceChanged : prior?.monetizationCurrent)
+    const valid = returning ? !prior?.sourceChanged && (!prior?.productPath || !row.productPath || prior.productPath === row.productPath)
+      : kind === 'monetization' ? prior?.monetizationCurrent
       : kind === 'game-camera' ? prior?.currentDecision
       : prior?.productCurrent && (kind === GDD_FINAL_REVIEW || row.kind === 'game-camera' || prior.productPath === row.productPath);
     if (valid && prior?.decision === 'APPROVED') continue;
@@ -58,7 +59,12 @@ export function reviewRecheck(root, work, path, row, siblings, staleStageIds = [
   }
   if (!returning && !current) return;
   if (row.recheckSource.unavailable) return { message: '审阅材料缺失或无法读取，请补齐材料后刷新，或修改后重新送审。' };
-  // 已冻结的分组没有活动轮次，回到产品阶段后必须先建立本轮的前置确认。
+  // 其他章节改动时不为原样的同级分组提供重复重审入口。
+  if (returning && row.decision === 'APPROVED' && !row.recheckSource.materialChanged
+    && siblings.some(item => item.recheckSource?.materialChanged)) {
+    const changed = siblings.find(item => item.recheckSource?.materialChanged);
+    return { message: '请先确认「' + changed.title + '」，未变内容将沿用原确认。', upstreamReviewId: changed.id };
+  }
   const dependency = dependencyBlock(row, siblings, returning);
   if (dependency) return dependency;
   if (returning && row.kind === 'monetization' && !row.sourceChanged && row.decision === 'APPROVED') return;
@@ -109,5 +115,5 @@ export function prepareRecheck(root, path, work, { id, key }, list, show) {
   // 刚进入、尚未送审的下一阶段没有旧决定，不能把它标成「需重新确认」。
   transition.resetProductStages = affectedStages.filter((stage) =>
     stale.includes(stage) || rows.some((item) => item.phaseId === stage));
-  return { args, nextWork };
+  return { args, nextWork, rows };
 }

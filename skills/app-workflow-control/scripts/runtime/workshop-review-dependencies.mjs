@@ -63,7 +63,7 @@ export function hudOnly(row) {
 }
 
 /** 必须整体重新确认的组合由实际工作流定义，同级素材、帧动画和独立目标不互相撤销。 */
-function follows(upstream, row, manifest) {
+export function follows(upstream, row, manifest) {
   if (upstream.phaseId !== row.phaseId) return false;
   const refs = nodeRefs(upstream);
   if (consumesReview(row.decompositionDecisionRef, refs) || consumesReview(manifest, refs)) return true;

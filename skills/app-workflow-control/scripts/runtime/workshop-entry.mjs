@@ -31,7 +31,7 @@ export function workshopCatalog(tools) {
   properties.qualitySources = { type: 'array', items: { type: 'string', maxLength: 1024 }, minItems: 1, maxItems: 64,
     description: '仅无 review 的产出评分使用。传 workItemPath 和本轮产出文件的项目相对路径。' };
   properties.review = { type: 'string', enum: routes.map(({ name }) => name.slice(5)),
-    description: '省略时查看总览。送审时选择用途，并在同一层填写对应材料。' };
+    description: '省略时查看总览。送审时选择用途，并在同一层填写对应材料。阶段 1–3 普通正文和 V1 方案的条目说明有多个备选项时，写“### 单选：问题”或“### 多选：问题”，下接逐行短横线列表。专用选稿使用原选择控件。' };
   const description = routes.map(({ name, inputSchema }) =>
     name.slice(5) + '（' + (inputSchema.required || []).join('、') + '）').join('，');
   // 刷新工具不绑定 UI 资源，避免宿主仅凭工具声明再挂载一个空工坊。

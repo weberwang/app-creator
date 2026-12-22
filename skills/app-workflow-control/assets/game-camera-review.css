@@ -1,4 +1,4 @@
-/* 宽卡并排比较，窄卡和用户指定的单个视角都能按图像原比例铺满可用宽度。 */
+/* 宽卡并排比较，窄卡逐项展示，图片按原比例铺满可用宽度。 */
 #game-camera { margin-block: 14px; }
 #game-camera p { margin: 6px 0; }
 .camera-intro { margin-block-end: 12px; }
@@ -23,6 +23,19 @@
 .camera-choice strong { flex: 1 1 5rem; }
 .camera-recommended { padding: 1px 7px; border-radius: 6px; font-size: .8rem; color: HighlightText; background: Highlight; }
 .camera-score { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: .9rem; }
+.camera-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; min-height: 36px; }
+.camera-role { font-size: .9rem; color: var(--review-accent); }
+.camera-promote {
+  cursor: pointer;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: .9rem;
+  color: CanvasText;
+  background: Canvas;
+  border: 1px solid var(--review-edge);
+  border-radius: 8px;
+}
+.camera-promote:hover:enabled { border-color: var(--review-accent); }
 .camera-view, .camera-hint, .camera-option dt, .camera-option details p { color: var(--review-muted); font-size: .9rem; }
 .camera-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 10px; }
 .camera-thumbnail { min-width: 0; padding: 0; background: var(--review-soft); border: 0; overflow: hidden; cursor: zoom-in; }

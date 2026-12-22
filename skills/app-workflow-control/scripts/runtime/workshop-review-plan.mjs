@@ -11,7 +11,8 @@ import { readTargetSteps, requireEqual } from './target-records.mjs';
 import { planWorkshopReset, releaseResetBlocked } from './workshop-reset-state.mjs';
 import { planProjectReviewReset, planStyleReviewReset } from './workshop-project-reset.mjs';
 import { findReviewConsumers, isReviewFrozen } from './workshop-review-consumers.mjs';
-import { affectedNodes, describeNode, hudOnly, nodeRefs, resetRestriction, reviewNodes } from './workshop-review-dependencies.mjs';
+import { affectedNodes, describeNode, follows, hudOnly, nodeRefs, resetRestriction, reviewNodes } from './workshop-review-dependencies.mjs';
+import { inheritanceSources, planManifestInheritance } from './stage5-review-inheritance.mjs';
 
 /** 只给已核实的活动槽换代。保留原决定文件供历史回看，清除旧导出和临时选择。 */
 function pendingSlot(repo, row) {
@@ -233,14 +234,24 @@ function collectReviewReset(repo, input) {
     prepareWrites(repo, item, input);
     items.push(item);
   }
-  const withdrawn = items.flatMap((item) => item.affected.flatMap(nodeRefs));
+  const affected = items.flatMap((item) => item.affected);
+  const withdrawn = affected.flatMap(nodeRefs);
+  const sources = inheritanceSources(repo, items, selected);
   for (const item of items) {
+    const local = new Set(item.affected);
     // 旧决定文件保留供回看，但不能再作为另一张卡的放行凭据。
     for (const { value } of item.writes) {
       if (!value.resetStage || !value.slotKey) continue;
       const manifest = JSON.parse(readReferenced(repo, value.manifestRef, '受影响的清单', 1024 * 1024).bytes);
       const inputs = withdrawn.filter((ref) => consumesReview(manifest, [ref]));
       if (inputs.length) value.invalidInputs = [...(value.invalidInputs ?? []), ...inputs];
+      const row = item.affected.find((entry) => entry.id === value.slotKey);
+      if (row !== selected && sources.has(row)) {
+        // 同工作项沿用级联规则，跨工作项只认清单中实际消费的已撤回决定。
+        const parents = affected.filter((parent) => parent !== row && (local.has(parent)
+          ? follows(parent, row, manifest) : consumesReview(manifest, nodeRefs(parent))));
+        planManifestInheritance(value, manifest, sources, row, parents);
+      }
     }
     if (item.next === item.work) continue;
     validateWork(item.next, { repo });

@@ -3,6 +3,47 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { panel, open, sample } from './stage5-review-harness.mjs';
 
+test('V1 方案和显示需求共享整稿选择，跨标签保留，回执一致才锁定，退回不夹带选项', async () => {
+  for (const kind of ['module-plan', 'display-requirements']) {
+    const ui = await panel(undefined, true);
+    const state = sample({ stage: 'V1', mode: 'all', kind, items: [{ id: 'a', title: '入口' }, { id: 'b', title: '内容' }],
+      choiceGroups: [{ id: 'q1', title: '展示方式', multiple: false, options: [
+        { id: 'o1', label: '卡片', recommended: true }, { id: 'o2', label: '列表' },
+      ] }] });
+    await open(ui, state);
+    const approve = ui.getNode('approve');
+    const root = ui.getNode('choice-groups');
+    assert.equal(approve.disabled, true);
+    assert.equal(ui.getNode('selection-label').hidden, true);
+    const input = root.children[0].children[2].children[0];
+    assert.equal(input.type, 'radio');
+    input.checked = true;
+    input.dispatch('change');
+    ui.getNode('item-nav').children[1].dispatch('click');
+    assert.equal(approve.disabled, false);
+    approve.dispatch('click');
+    const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }];
+    assert.deepEqual(structuredClone(ui.current().params.arguments.choiceAnswers), choiceAnswers);
+    const saved = { ...state, decision: 'APPROVED', choiceAnswers, decisionRef: { path: 'approval.json' } };
+    await ui.deliver({ id: ui.current().id, result: { structuredContent: { ...saved,
+      choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }] } } });
+    assert.match(ui.getNode('notice').textContent, /无法核实/u);
+    assert.equal(input.disabled, false);
+    approve.dispatch('click');
+    await ui.deliver({ id: ui.current().id, result: { structuredContent: saved } });
+    assert.equal(root.children[0].children[2].children[0].disabled, true);
+    assert.equal(root.children[0].children[2].children[0].checked, true);
+    const revise = await panel(undefined, true);
+    await open(revise, state);
+    revise.getNode('feedback').value = '请增加紧凑模式';
+    revise.getNode('feedback').dispatch('input');
+    assert.equal(revise.getNode('approve').disabled, false);
+    revise.getNode('approve').dispatch('click');
+    assert.equal(revise.current().params.arguments.decision, 'REJECTED');
+    assert.equal(Object.hasOwn(revise.current().params.arguments, 'choiceAnswers'), false);
+  }
+});
+
 test('加载审阅按当前视图展示本稿动作、项目来源、取舍与备选，其他审阅不显示创意区', async () => {
   const ui = await panel();
   await open(ui, sample({ stage: '4', kind: 'loading-design', mode: 'all',

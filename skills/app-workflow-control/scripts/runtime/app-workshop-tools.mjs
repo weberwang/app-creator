@@ -227,6 +227,14 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
     const markup = await readFile(new URL('../../assets/workshop-review-markdown.html', import.meta.url), 'utf8');
     content.text = content.text.replace(markdownMarker, () => markup);
   }
+  const choicesMarker = '<!-- PROJECT_REVIEW_CHOICES -->';
+  if (content.text.includes(choicesMarker)) {
+    const [style, script] = await Promise.all([
+      readFile(new URL('../../assets/project-review-choices.css', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/project-review-choices.js', import.meta.url), 'utf8'),
+    ]);
+    content.text = content.text.replace(choicesMarker, () => `<style>${style}</style><script>${script}</script>`);
+  }
   const artProgressMarker = '<!-- STAGE4_ART_PROGRESS -->';
   if (content.text.includes(artProgressMarker)) {
     const progress = await readFile(new URL('../../assets/stage4-art-progress.html', import.meta.url), 'utf8');

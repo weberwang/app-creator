@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import { STAGES } from './constants.mjs';
+import { cameraHistorySelection } from './workshop-history-content.mjs';
 import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
 import { WorkflowError, readJson } from './io.mjs';
 import { historyScope, historyIndexes, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES,
@@ -24,6 +26,31 @@ function append(row, status, at, details = {}) {
   row.events.push({ status, at, ...details });
 }
 
+/** 镜头评分覆盖全部候选，主次调整不影响分数，但任一已选视角改动参数都需要复评。 */
+function sameCameraSettings({ camera, selectionDetails }, selectedId) {
+  if (!camera || !selectionDetails?.settings) return false;
+  const selected = [{ id: selectedId, settings: selectionDetails.settings }, ...(selectionDetails.additionalViews ?? [])];
+  return selected.every(({ id, settings }) => {
+    const candidate = camera.candidates.find(item => item.id === id);
+    return candidate && isDeepStrictEqual(candidate.settings, settings);
+  });
+}
+
+/** 只剔除用户答案再比对首稿摘要，正文、候选或附件变化后不能重用原评分。 */
+function sameChoiceMaterial(scope, row) {
+  const { record: { content, assets } } = historyDetail(scope, row);
+  if (!content) return false;
+  const material = { ...content };
+  if (row.kind === 'game-camera') {
+    delete material.selectedId;
+    delete material.selectionDetails;
+  } else {
+    if (!content.choiceAnswers?.length) return false;
+    delete material.choiceAnswers;
+  }
+  return historyDigest({ id: row.id, content: material, assets }) === row.initialBody;
+}
+
 /** 各业务入口在原工作项锁内调用。首次快照永久保留，重复查询同一轮不产生新审阅。 */
 export async function recordWorkshopHistory(repo, input) {
   const { workItemPath, kind, title, visualStage, version, snapshot, batchId } = input;
@@ -33,6 +60,7 @@ export async function recordWorkshopHistory(repo, input) {
   const stageId = input.stageId ?? work.stageId;
   const family = historyDigest([scope.key, scope.workItemPath, work.workItemId, stageId, visualStage, kind, batchId]);
   const revision = historyDigest(version);
+  const camera = kind === 'game-camera';
   let id;
   const decision = input.decision ?? snapshot.decision ?? 'PENDING';
   if (!['APPROVED', 'REJECTED', 'PENDING', 'NOT_REQUIRED'].includes(decision)
@@ -47,29 +75,30 @@ export async function recordWorkshopHistory(repo, input) {
     const at = new Date().toISOString();
     const feedback = input.feedback ?? snapshot.feedback;
     const selectedId = input.selectedId ?? snapshot.selectedId;
-    const changes = input.changes ?? snapshot.changes;
+    const changes = camera ? snapshot.selectionDetails : input.changes ?? snapshot.changes;
     // 重试可能来自另一个入口，始终使用实际决定的来源；归档不保留消息引用和提交令牌。
     const decisionSource = input.decisionSource ?? snapshot.decisionSource;
     // 继承沿用原签署渠道，另记本次来源，不在历史摘要中公开决定文件路径。
     const source = decision === 'APPROVED' && snapshot.inheritedFrom ? { approvalSource: 'inherited' } : {};
-    const details = { feedback, selectedId, changes, decisionSource, ...source };
+    // 事件只写入脱敏参数，签名仍须区分提交时的全部参数和附加视角。
+    const details = { feedback, selectedId, decisionSource, ...source,
+      changes: camera ? cameraHistorySelection(changes, { asEvent: true }) : changes };
     const signature = historyDigest([decision, feedback, selectedId, changes]);
     if (row) {
       // 纯展示不能将已退回、已封存或重置的记录倒退成待办。
       if (row.signature === signature || row.status === 'RESET' || row.status === 'SUPERSEDED'
         || (input.viewOnly && row.events.length)) return false;
       // 初次快照可能只有推荐预选。保留首稿摘要，详情改用同轮实际所见的确认稿和用户选择。
-      if ((kind === 'technical-plan' && snapshot.technicalRoutes?.length && decision !== 'PENDING')
+      const answered = decision === 'APPROVED' && snapshot.choiceAnswers?.length;
+      if (answered || (kind === 'technical-plan' && snapshot.technicalRoutes?.length && decision !== 'PENDING')
         || (kind === 'monetization' && snapshot.languageOptions && decision === 'APPROVED')
-        || (kind === 'game-camera' && decision === 'APPROVED')) {
-        const candidateScores = kind === 'game-camera' && readReviewQuality(scope, row);
-        row.initialBody = row.body;
+        || (camera && decision === 'APPROVED')) {
+        const candidateScores = (answered || camera) && readReviewQuality(scope, row);
+        if (!camera || !row.initialBody) row.initialBody = row.body;
         row.body = await freezeHistory(scope, id, snapshot);
-        // 只选方案时可重绑原候选分数；修改了镜头参数就不能沿用预选稿的评分。
-        const selected = snapshot.camera?.candidates.find(candidate => candidate.id === selectedId);
-        const sameSettings = selected && JSON.stringify(selected.settings) === JSON.stringify(snapshot.selectionDetails?.settings);
-        if (sameSettings && candidateScores) await writeReviewQuality(scope, row, candidateScores);
-        else if (row.body !== row.initialBody) {
+        if (candidateScores && (!camera || sameCameraSettings(snapshot, selectedId)) && sameChoiceMaterial(scope, row)) {
+          await writeReviewQuality(scope, row, candidateScores);
+        } else if (camera || row.body !== row.initialBody) {
           delete row.quality;
           delete row.qualityBody;
           delete row.qualityRef;
@@ -85,6 +114,12 @@ export async function recordWorkshopHistory(repo, input) {
       row = { id, family, revision, body, stageId, visualStage, kind, batchId, workItemPath: scope.workItemPath,
         workItemTitle: work.objective, title: title || snapshot.title || work.objective,
         createdAt: at, current: true, events: [] };
+      // 仅从服务端刚核验的同稿、同一选择继承分数，不跨过退回或换稿查找更早的高分。
+      if (source.approvalSource && input.inheritedVersion && latest?.decision === 'APPROVED'
+        && latest.revision === historyDigest(input.inheritedVersion) && latest.signature === signature) {
+        const prior = readReviewQuality(scope, latest);
+        if (prior) await writeReviewQuality(scope, row, prior);
+      }
       rows.unshift(row);
     }
     append(row, decision, at, details);

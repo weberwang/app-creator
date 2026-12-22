@@ -1,4 +1,5 @@
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { checkedReviewChoices, choiceAnswersSchema } from './project-review-choices.mjs';
 import { deliveryImageBinding, deliveryPanel, deliveryReceipts, openDeliveryReview, submitDelivery } from './delivery-review.mjs';
 import { currentReviewDecisionSource, guardExistingChatDecision, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { workshopResourceUri } from './workshop-ui.mjs';
@@ -11,6 +12,7 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } f
 import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, originalManifestRef, previewFields,
   readReferenced, readReviewSlotFiles, registerReviewSlot, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { isTargetReview } from './target-review.mjs';
+import { inheritManifest, reviewInputHash } from './stage5-review-inheritance.mjs';
 import { approvedDecomposition, assertModuleDecision, EVIDENCE_KINDS, EVIDENCE_SELECTIONS, EVIDENCE_STAGES, KINDS, loadManifest, readModelBytes } from './stage5-review-validation.mjs';
 import { verifyFoundation } from './artifacts.mjs';
 import { assertProjectReady } from './product-stage-gates.mjs';
@@ -141,6 +143,7 @@ export const stage5ReviewTools = [
       type: 'object', properties: {
         token: { type: 'string', pattern: TOKEN.source }, decision: { enum: ['APPROVED', 'REJECTED'], type: 'string' },
         feedback: { type: 'string', maxLength: 4000 }, selectedId: { type: 'string' },
+        choiceAnswers: choiceAnswersSchema,
         deliveryDecisions: { type: 'array', items: { type: 'object', required: ['key', 'decision'], additionalProperties: false,
           properties: { key: { type: 'string', pattern: '^[a-f0-9]{64}$' },
             decision: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, feedback: { type: 'string', maxLength: 4000 } } } },
@@ -208,6 +211,7 @@ function projectRoot(path) {
 /** 返回审阅项投影和真实决定，令牌仅供对应卡片使用。 */
 function panelState(binding, content, slot, token) {
   const decision = currentDecision(binding, slot);
+  const { choiceAnswers } = checkedReviewChoices(content.choices, decision?.decision, decision?.choiceAnswers);
   // 完整回读和幂等重试与阶段推进复用同一校验，避免展示已失效的实体确认。
   if (decision?.decision === 'APPROVED' && Object.hasOwn(content, 'entityData')) {
     assertCombinedEntityReceipt(binding.repo, content.entityData, decision);
@@ -220,6 +224,7 @@ function panelState(binding, content, slot, token) {
     projectPath: binding.repo, workItemPath: binding.workItemPath,
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
+    ...(content.choices && { choiceGroups: content.choices.groups }), ...(choiceAnswers && { choiceAnswers }),
     ...(content.appArt && { appArt: true }),
     ...(content.manifest.kind === 'global-style-sketches' && { hasCharacters: content.manifest.hasCharacters }),
     ...(content.manifest.kind === 'global-character-design' && { hasCharacters: true }),
@@ -236,6 +241,7 @@ function panelState(binding, content, slot, token) {
     ...(decision?.changes?.length ? { changes: decision.changes } : {}),
     ...(slot?.exported ? { exported: slot.exported } : {}),
     ...(decision?.exportRef ? { exportRef: decision.exportRef } : {}),
+    ...(decision?.inheritedFrom && { inheritedFrom: decision.inheritedFrom, manifestRef: binding.manifestRef }),
     ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef,
       decisionSource: reviewDecisionSource(decision.userMessageRef) }) };
 }
@@ -363,11 +369,11 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
 }
 
 /** 每个批次仅首次送审冻结材料，决定和纯文字返修追加到当前版本。 */
-async function archiveDelivery(binding, slot, panel, viewOnly = false) {
+async function archiveDelivery(binding, slot, panel, viewOnly = false, inheritedVersion) {
   const historyId = await recordWorkshopHistory(binding.repo, {
     workItemPath: binding.workItemPath, kind: binding.kind, title: panel.title, batchId: binding.reviewId,
     visualStage: /^V[1-4]$/.test(binding.stage) ? binding.stage : undefined,
-    version: slot.generation, snapshot: panel, viewOnly, changes: panel.changes ?? panel.exported?.edits,
+    version: slot.generation, snapshot: panel, viewOnly, inheritedVersion, changes: panel.choiceAnswers ?? panel.changes ?? panel.exported?.edits,
   });
   return viewOnly ? { ...panel, historyId } : panel;
 }
@@ -405,11 +411,6 @@ function assertSubmissionReady(repo, work, manifest) {
 /** 运行验收、版本、发布和控制器交稿均有独立的来源身份，继续要求精确路径。 */
 function canReuseManifest(binding) {
   return ['V1', 'V2', '4', '6', '7'].includes(binding.stage) && !isTargetReview(binding);
-}
-
-/** 清单字节之外，工作项还绑定生产批次、影响评估、上游输入和当前轮次。 */
-function reviewInputHash(work) {
-  return digest(JSON.stringify(work));
 }
 
 /** 展示和查询都回到原清单验签。副本只用于查找，后续令牌和引用仍指向原件。 */
@@ -469,6 +470,12 @@ async function show(repo, args, signal, kind, reopen = false) {
       || consumesReview(content.manifest, slot.invalidInputs ?? []))) {
       throw new WorkflowError('审阅已变化，请刷新工坊');
     }
+    // 查询、重开和集中提交都不得触发继承。新清单还须读取原槽，核对是否仅换了上游决定。
+    let inherited;
+    if (!reopen && !requestedPaths && canReuseManifest(binding) && (!slot || slot.inheritanceCandidate)) {
+      inherited = await inheritManifest(requested, { load: loadCurrent, ready: assertSubmissionReady }, signal);
+      if (inherited) slot = inherited.slot;
+    }
     if (!slot) slot = await registerReviewSlot(binding, content);
     const panel = panelState(binding, content, slot);
     if (animation) await verifyApprovedAnimation(binding, slot, panel);
@@ -479,7 +486,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     signal?.throwIfAborted();
     const token = reopen ? saveMemoryReviewToken({ ...binding, generation: slot.generation }) : saveBinding({ ...binding, generation: slot.generation });
     const snapshot = { ...panel, token, ...(animation && { animation }), ...(resolved.manifestRef && { manifestRef: resolved.manifestRef }) };
-    const result = reopen ? snapshot : await archiveDelivery(binding, slot, snapshot, true);
+    const result = reopen ? snapshot : await archiveDelivery(binding, slot, snapshot, true, inherited?.inheritedVersion);
     return delivery ? { ...result, delivery } : result;
   };
   if (!reopen && args.deliveryManifests !== undefined) {
@@ -676,6 +683,7 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
         ...(decision?.feedback && { feedback: decision.feedback }),
         ...(decision?.selectedId && { selectedId: decision.selectedId }),
         ...(record.items && { items: record.items }),
+        ...(decision?.inheritedFrom && { approvalSource: 'inherited' }),
         ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef,
           decisionSource: reviewDecisionSource(decision.userMessageRef) }),
         manifestRef: slot.manifestRef, workItemPath: canonicalWorkItem, evidenceRoot,
@@ -735,6 +743,7 @@ async function prepareSubmission(binding, args, signal, state) {
   const feedback = args.feedback?.trim();
   signal?.throwIfAborted();
   const { current, content, slot, work } = state;
+  const { choiceAnswers, summary } = checkedReviewChoices(content.choices, args.decision, args.choiceAnswers);
   if (args.decision === 'APPROVED' && consumesReview(content.manifest, slot.invalidInputs ?? [])) {
     throw new WorkflowError('清单仍引用已重置的上游决定，请先更新依据再送审');
   }
@@ -772,6 +781,7 @@ async function prepareSubmission(binding, args, signal, state) {
     guardExistingChatDecision();
     if (existing.decision !== args.decision || (existing.feedback ?? '') !== (feedback ?? '')
       || (existing.selectedId ?? '') !== (selectedId ?? '')
+      || JSON.stringify(existing.choiceAnswers) !== JSON.stringify(choiceAnswers)
       || existing.exportRef?.sha256 !== exportRef?.sha256
       || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本', 'REVIEW_DECIDED');
     return { panel: panelState(current, content, slot, args.token) };
@@ -786,6 +796,7 @@ async function prepareSubmission(binding, args, signal, state) {
   const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
     workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
     manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
+    ...(choiceAnswers && { choiceAnswers, userText: summary }),
     submittedAt: new Date().toISOString(),
     ...(args.decision === 'APPROVED' && canReuseManifest(current) && { reviewInputHash: reviewInputHash(work) }),
     ...(content.manifest.confirmVisualBaseline && args.decision === 'APPROVED' && { confirmVisualBaseline: true }),
@@ -818,6 +829,11 @@ async function submit(args, signal) {
     const state = boundState(binding);
     const { current, content, slot, work } = state;
     const { path, record, panel } = await prepareSubmission(binding, args, signal, state);
+    // 人工退修（包括不写决定的纯文字反馈）终止这次候选，不能在上游确认后自动覆盖用户的新意见。
+    if (slot.inheritanceCandidate && (record || panel?.feedbackOnly)) {
+      delete slot.inheritanceCandidate;
+      if (panel?.feedbackOnly) await atomicWriteJson(current.repo, slotPath(current), slot);
+    }
     if (panel) return archiveDelivery(current, slot, panel);
     await atomicWriteJson(current.repo, path, record);
     signal?.throwIfAborted();

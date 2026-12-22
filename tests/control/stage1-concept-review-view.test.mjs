@@ -6,6 +6,75 @@ import { panel, sample, open } from './project-review-view-harness.mjs';
 import { readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { renderWorkshopMarkdown } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-markdown.mjs';
 
+/** 两组题可复用候选编号，推荐项只作提示。 */
+const choiceGroups = [
+  { id: 'q1', title: '选择题材', multiple: false, options: [{ id: 'o1', label: '森林', recommended: true }, { id: 'o2', label: '海岛' }] },
+  { id: 'q2', title: '选择玩法', multiple: true, options: [{ id: 'o1', label: '探索' }, { id: 'o2', label: '建造' }] },
+];
+
+test('整稿选择题不预选，跨标签保留，按原序提交，校验回执后锁定回显', async () => {
+  const instance = await panel('ui://app-workshop/v4/stage2-review.html');
+  const review = sample({ reviewKind: 'requirements', reviewText: '题材与玩法', reviewRef: sample().conceptRef, choiceGroups,
+    items: ['题材', '玩法'].map((title) => ({ title, id: title, description: title })) });
+  await open(instance, review);
+  const root = instance.getNode('choice-groups');
+  const [single, multi] = root.children;
+  const approve = instance.getNode('approve');
+  assert.match(single.firstChild.textContent, /题材.*单选/u);
+  assert.match(multi.firstChild.textContent, /玩法.*多选/u);
+  assert.equal(single.children[1].children[2].textContent, '推荐');
+  assert.equal(single.children[1].firstChild.checked, false);
+  assert.equal(single.children[2].firstChild.type, 'radio');
+  assert.equal(multi.children[1].firstChild.type, 'checkbox');
+  /** 触发原生标签选择后的变更事件。 */
+  function pick(input) { input.checked = true; input.dispatch('change'); }
+  pick(single.children[2].firstChild);
+  instance.getNode('section-navigation').firstChild.children[1].dispatch('click');
+  assert.equal(approve.disabled, true);
+  assert.match(instance.getNode('choice-jump').textContent, /1 题/u);
+  let focused = false;
+  multi.children[1].firstChild.focus = () => { focused = true; };
+  instance.getNode('choice-jump').dispatch('click');
+  assert.equal(focused, true);
+  pick(multi.children[2].firstChild);
+  pick(multi.children[1].firstChild);
+  assert.equal(approve.disabled, false);
+  const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }, { groupId: 'q2', optionIds: ['o1', 'o2'] }];
+  const saved = { ...review, decision: 'APPROVED', decisionRef: { path: 'ok.json' }, choiceAnswers };
+  for (const mismatch of [{ choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }, choiceAnswers[1]] },
+    { choiceGroups: [{ ...choiceGroups[0], title: '换题' }, choiceGroups[1]] }]) {
+    approve.dispatch('click');
+    assert.deepEqual(structuredClone(instance.current().params.arguments.choiceAnswers), choiceAnswers);
+    await instance.deliver({ id: instance.current().id, result: { structuredContent: { ...saved, ...mismatch } } });
+    assert.match(instance.getNode('notice').textContent, /无法读取/u);
+    assert.equal(approve.disabled, false);
+  }
+  approve.dispatch('click');
+  await instance.deliver({ id: instance.current().id, result: { structuredContent: saved } });
+  assert.equal(instance.current().method, 'ui/message');
+  assert.equal(root.firstChild.children[2].firstChild.checked, true);
+  assert.equal(root.firstChild.children[2].firstChild.disabled, true);
+});
+
+test('纯选择题换稿清空旧选择，填写修改意见可跳过必答，退回不带答案', async () => {
+  const instance = await panel();
+  const review = sample({ choiceGroups, reviewOverview: '', reviewBodyHtml: '' });
+  await open(instance, review);
+  assert.equal(instance.getNode('concept').hidden, true);
+  assert.equal(instance.getNode('plan-visual').hidden, true);
+  const root = instance.getNode('choice-groups');
+  root.firstChild.children[1].firstChild.checked = true;
+  instance.updateEditor({ ...review, reviewVersion: 'new' });
+  assert.equal(root.firstChild.children[1].firstChild.checked, false);
+  root.firstChild.children[1].firstChild.checked = true;
+  const feedback = instance.getNode('feedback');
+  feedback.value = '补充备选题材';
+  feedback.dispatch('input');
+  assert.equal(instance.getNode('approve').disabled, false);
+  instance.getNode('approve').dispatch('click');
+  assert.equal(instance.current().params.arguments.decision, 'REJECTED');
+  assert.equal(Object.hasOwn(instance.current().params.arguments, 'choiceAnswers'), false);
+});
 
 test('PRD 末组附原型时先实际打开交互页面才能通过', async () => {
   const instance = await panel();

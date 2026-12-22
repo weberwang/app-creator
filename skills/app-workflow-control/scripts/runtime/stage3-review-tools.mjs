@@ -109,6 +109,7 @@ function globalReviewId(item, ids) {
 
 /** 注册阶段 3 展示、只读查询及卡片提交工具。 */
 export const stage3ReviewTools = [...projectReviewTools(config), routeDraftTool];
+export { config as stage3ReviewConfig };
 
 /** 通过技术方案卡原有令牌读取可操作的实体，并复核方案与草案版本。 */
 export function readPendingStage3Review(token) {

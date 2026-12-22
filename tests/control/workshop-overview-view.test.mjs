@@ -766,6 +766,31 @@ test('历史按需查询，区分同名轮次、单项状态与原决定，重�
   assert.equal(calls.at(-1).stageId, undefined);
 });
 
+/** 打开已重置的原始记录，验证普通选择题与视角决定都只读展示。 */
+async function historyChoiceText(content, selectedId) {
+  const record = { ...historyRecord('choices', 'RESET', 'APPROVED'), content, selectedId };
+  const snapshot = stageSnapshot(), { get, window } = await createView(async () => ({ moduleOverview: [] }), snapshot);
+  const history = get('history-test');
+  await window.mountWorkshopHistory({ root: history, snapshot, callTool: async () => ({ record }) }).open(record.id);
+  for (const tag of ['input', 'script', 'img']) assert.equal(historyNodes(history, tag).length, 0);
+  return textOf(history);
+}
+test('只读回看逐题显示实际选择，推荐项不代选，题目与选项仅作文本', async () => {
+  const text = await historyChoiceText({ choiceGroups: [{ id: 'q1', title: '<script>路线</script>', multiple: true, options: [
+    { id: 'o1', label: '直达', recommended: true }, { id: 'o2', label: '<img>沿海' }, { id: 'o3', label: '山区' },
+  ] }], choiceAnswers: [{ groupId: 'q1', optionIds: ['o2', 'o3'] }] });
+  assert.match(text, /<script>路线<\/script>.*多选.*候选 直达（推荐）.*已选 <img>沿海.*已选 山区/);
+});
+test('视角回看区分多项推荐和实际确认的主次视角及参数', async () => {
+  const camera = { recommendedIds: ['side', 'top'], candidates: [
+    { id: 'side', label: '<img>侧面' }, { id: 'top', label: '俯视' }, { id: 'free', label: '自由' }] };
+  const selectionDetails = { settings: [{ name: '范围', value: '半场' }],
+    additionalViews: [{ id: 'side', settings: [{ name: '范围', value: '八格' }] }] };
+  const text = await historyChoiceText({ reviewKind: 'game-camera', camera, selectionDetails }, 'free');
+  assert.match(text, /推荐视角 · <img>侧面、俯视.*已选主视角 · 自由.*范围 · 半场.*已选附加视角 · <img>侧面.*范围 · 八格/);
+  assert.doesNotMatch(text, /已选(主|附加)视角 · 俯视/);
+});
+
 test('已完成模块可直达只读归档，首图按记录打开，原型只显示源码，其他媒体按需读取且拒绝外链', async () => {
   const calls = [];
   const record = { ...historyRecord('edition1', 'APPROVED'), selectedId: 'dark', feedback: '保留深色主题',

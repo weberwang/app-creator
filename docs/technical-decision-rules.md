@@ -67,7 +67,7 @@
 | B01 | 判 | [从零立项](../skills/app-creator-workflow/references/decision-b.md#decision-b01) | 游戏构想说明玩家、题材、核心行动及预期体验。非游戏构想说明目标用户、使用情境、要解决的问题和范围边界。 | 阶段 1 确认构想，再按项目类型进入 GDD 或 PRD。 |
 | B02 | 审 | [立项确认与关键决定](../skills/app-creator-workflow/references/decision-b.md#decision-b02) | 游戏和非游戏在立项确认后，集中核对会影响方案的关键决定。引用真实答复关闭走查，构想实质变化时将修订稿与关键决定同卡确认。没有新决定或修订时不再送审。 | 走查记录为 CLOSED 仍需核对问题、答案和答复来源，不能把立项批准当作走查回答。 |
 | B03 | 审 | [确认首版盈利模式](../skills/app-creator-workflow/references/decision-b.md#decision-b03) | 游戏与非游戏均在收敛首版范围前，由用户单选内购、付费下载、广告、混合或本版暂无商业化。写入当前 GDD 或 PRD。 | 本版不变现仍须有对应决定。已明确的模式不自动授权接入 SDK 或真实交易。 |
-| B04 | 验 | [盈利决定变化](../skills/app-creator-workflow/references/decision-b.md#decision-b04) | 先核对本轮盈利决定的引用与摘要。依据变化后，游戏重新确认三组 GDD 及 HTML 试玩，非游戏重新确认三组 PRD。 | 局部修订可保留未受影响且依据仍有效的决定。旧原型批准不能覆盖新依据。 |
+| B04 | 验 | [盈利决定变化](../skills/app-creator-workflow/references/decision-b.md#decision-b04) | 核对本轮盈利模式、语言和适用范围。逐项比较 GDD、HTML 试玩或 PRD，内容和适用范围未变时沿用原确认。 | 局部修订可保留未受影响且依据仍有效的决定。旧原型批准不能覆盖新依据。 |
 | B05 | 审 | [游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b05) | 依次确认「产品方案」「核心玩法与流程」「版本范围、成长与验收」。末组用四个标签核对内容与进程、持续游玩设计、首版范围与产品决定、试玩证据与验收，收集各章意见后一次提交。 | 说明玩家何时愿意再玩、下一轮有哪些实际决策或变化，以及相应的时间负担。 |
 | B06 | 审 | [游戏循环原型定稿](../skills/app-creator-workflow/references/decision-b.md#decision-b06) | 在 GDD 定稿后，最后送审自包含 HTML 原型。用户实际操作入口、行动、判定、反馈、结算与适用的继续或重开。 | 按玩法覆盖关键失败、退出和局间变化。原型只证明实际试玩的路径，正式工程另验。 |
 | B07 | 审 | [非游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b07) | 依次审阅「产品方案」「用户流程与功能设计」「交付范围与验收」。用户问题与产品价值随产品方案确认，可在末组附上交互原型。 | 指出哪个用户在哪一步获得什么价值，以及如何观察验证。以当前 PRD 的最后一项决定推进技术方案。 |

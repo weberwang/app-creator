@@ -22,7 +22,6 @@
     #prototype-frame { width: 100%; min-height: 540px; margin-top: 10px; border: 1px solid GrayText; background: white; }
     .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
     .option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-    .option-card { display: flex; align-items: center; gap: 6px; border: 1px solid GrayText; border-radius: 6px; padding: 10px; min-width: 0; }
     #default-language { max-width: 100%; font: inherit; color: CanvasText; background: Canvas; padding: 5px 8px; border: 1px solid GrayText; border-radius: 4px; }
 
     .review-grid-description { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -92,6 +91,7 @@
         <label><input id="allow-language-switch" type="checkbox"> 在设置中允许用户手动切换语言（需选择至少两种语言）</label>
         <p id="language-required" class="notice" role="status" hidden>请至少选择一种界面语言。</p>
       </fieldset>
+      <section id="choice-groups" aria-label="本稿选择题" hidden></section>
       <div id="feedback-editor">
         <div class="actions" id="camera-actions" hidden>
           <button type="button" id="camera-regenerate">重新生成候选</button>
@@ -108,6 +108,7 @@
         </div>
         <div class="actions">
           <button id="refresh-deletions" type="button" hidden>刷新删除计划</button>
+          <button id="choice-jump" type="button" aria-controls="choice-groups" hidden></button>
           <button id="approve" class="workshop-review-primary" type="button">确认审阅</button>
         </div>
       </footer>
@@ -116,6 +117,7 @@
   <!-- WORKSHOP_REVIEW_TABS -->
   <!-- WORKSHOP_ENTITY_FIELDS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
+  <!-- PROJECT_REVIEW_CHOICES -->
   <!-- GAME_CAMERA_REVIEW -->
   <script>
     'use strict';
@@ -163,6 +165,7 @@
     const globalFieldDrafts = new Map();
     const globalEditingFields = new Map();
     let globalEntityForReview;
+    const choiceReview = window.createProjectReviewChoices(syncReviewButton);
     const tabEdits = createWorkshopReviewTabEdits({
       root: elements.sectionGroups, callTool: callTabTool, onChange: render, renderDescription: renderPlanBody,
     });
@@ -293,13 +296,6 @@
       return ['monetization', 'core-loop', 'requirements'].includes(kind) || Object.hasOwn(productReviewLabels, kind);
     }
 
-    /** 可选模式与语言由服务端定义，重复身份无法可靠回显。 */
-    function validOptions(options) {
-      return Array.isArray(options) && options.length > 0
-        && options.every((item) => typeof item?.id === 'string' && item.id && typeof item.label === 'string' && item.label)
-        && new Set(options.map((item) => item.id)).size === options.length;
-    }
-
     /** 已完成的决定可重新打开，待审阅时必须有提交令牌。 */
     function validSnapshot(value) {
       if (!value || typeof value.title !== 'string' || (value.technicalRoutes && value.reviewKind !== 'technical-plan')
@@ -307,7 +303,7 @@
           && !(value.decision === 'ROUTES_SELECTED' && value.reviewKind === 'technical-plan' && value.technicalRoutes?.length))
         || (value.decision === 'PENDING' && typeof value.token !== 'string')
         || (value.decision !== 'PENDING' && typeof value.decisionRef?.path !== 'string')
-        || (value.reviewDiagram !== undefined && !validDiagram(value.reviewDiagram))) return false;
+        || (value.reviewDiagram !== undefined && !validDiagram(value.reviewDiagram)) || !choiceReview.valid(value)) return false;
       if (!value.reviewKind) return typeof value.conceptText === 'string' && validRef(value.conceptRef);
       if (!isStage2Review(value.reviewKind) && !['technical-plan', 'critical-decisions'].includes(value.reviewKind)
         || typeof value.reviewText !== 'string' || !validRef(value.reviewRef)) return false;
@@ -356,7 +352,9 @@
         elements.diagramSource.textContent = '';
       }
       // 游戏视角的摘要由场景和推荐理由生成，已在对比区逐项展示。
-      const overview = snapshot.reviewKind === 'game-camera' ? '' : snapshot.items?.length ? snapshot.reviewOverview || ''
+      // 只有选择题的文稿摘要可以为空，不可回退到含选项的原文。
+      const overview = snapshot.reviewKind === 'game-camera' ? ''
+        : snapshot.items?.length || snapshot.choiceGroups ? snapshot.reviewOverview || ''
         : snapshot.reviewKind ? snapshot.reviewText : snapshot.conceptText;
       renderWorkshopReviewMarkdown(elements.concept, overview ? snapshot.reviewBodyHtml : undefined, overview);
       elements.concept.hidden = !overview;
@@ -386,7 +384,7 @@
         : technicalPlan && snapshot.templateVersion ? `架构模板版本：${snapshot.templateVersion}` : '';
       elements.prototypePlayer.hidden = !hasPrototype(snapshot);
       elements.prototypeFrame.title = coreLoop ? 'HTML 游戏原型' : 'HTML 交互原型';
-      renderSections(busy || complete);
+      renderSections(busy || complete, overview);
       if (overview) window.workshopReviewVisual?.compact(elements.concept, '查看方案原文',
         { force: Boolean(snapshot.items?.length), diagram: elements.planVisual });
       elements.feedbackEditor.hidden = complete;
@@ -425,9 +423,12 @@
       const complete = snapshot.decision !== 'PENDING';
       elements.approve.textContent = complete ? '重试通知' : '确认审阅';
       const camera = snapshot.reviewKind === 'game-camera' && !complete;
+      const rejecting = Boolean(snapshot.choiceGroups && !complete && reviewFeedback());
+      const missingChoices = choiceReview.sync(snapshot, busy || complete, rejecting);
+      if (rejecting) elements.approve.textContent = '提交修改意见';
       if (camera) elements.approve.textContent = reviewFeedback() ? '提交修改意见' : '确认游戏视角';
       elements.approve.hidden = complete && handoffSent;
-      elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
+      elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits() || missingChoices
         || (routeReview && routeReview.incomplete())
         || (camera && !reviewFeedback() && !cameraReview.selection())
         || (snapshot.reviewKind === 'monetization' && (!selectedId || languageSelection?.languages.length === 0) && !reviewFeedback())
@@ -441,7 +442,7 @@
     }
 
     /** 真实标题逐层组织标签，最末层的并列章节按网格审阅。 */
-    function renderSections(disabled) {
+    function renderSections(disabled, overview) {
       const roots = snapshot.items || [];
       const rows = [];
       const groups = [];
@@ -480,12 +481,13 @@
       // 正式图件优先。没有原图时，仅用当前章节、下级条目或整卡文稿绘图，切换章节立即同步。
       // 视角以同场景实图对比，避免通用流程图把互斥的候选误画成前后步骤。
       elements.planVisual.hidden = snapshot.reviewKind === 'game-camera'
+        || Boolean(snapshot.choiceGroups && !activePlanSection && !overview)
         || Boolean(snapshot.reviewDiagram && !diagramFailed) || !window.workshopReviewVisual;
       if (!elements.planVisual.hidden) {
         window.workshopReviewVisual.render(elements.planVisual, {
           title: activePlanSection?.title || snapshot.title, showTitle: Boolean(activePlanSection),
           kind: snapshot.reviewKind,
-          text: activePlanSection ? activePlanSection.description : snapshot.reviewText ?? snapshot.conceptText,
+          text: activePlanSection ? activePlanSection.description : overview,
           items: activePlanSection ? children : snapshot.options?.map(({ label }) => label),
         });
         if (elements.planVisual.hidden) {
@@ -699,22 +701,14 @@
 
     /** 整张标签可点击，盈利模式单选，界面语言多选。 */
     function createOptionCard(item, name) {
-      const label = document.createElement('label');
-      label.className = 'option-card';
-      const input = document.createElement('input');
-      input.name = name;
-      input.value = item.id;
+      const label = createReviewOption(item, name, name === 'languages' ? 'checkbox' : 'radio');
+      const input = label.firstChild;
       if (name === 'languages') {
-        input.type = 'checkbox';
         input.checked = languageSelection.languages.includes(item.id);
         input.addEventListener('change', () => { updateLanguages(); render(); });
       } else {
-        input.type = 'radio';
         input.addEventListener('change', () => { selectedId = item.id; render(); });
       }
-      const text = document.createElement('span');
-      text.textContent = item.label;
-      label.append(input, text);
       return label;
     }
 
@@ -762,6 +756,8 @@
       const feedback = reviewFeedback();
       if (feedback.length > 4000) return showGlobalNotice('修改说明合计不能超过 4000 字。', true);
       const decision = feedback ? 'REJECTED' : 'APPROVED';
+      const choiceAnswers = decision === 'APPROVED' ? choiceReview.answers() : undefined;
+      if (choiceAnswers?.some(({ optionIds }) => !optionIds.length)) return showGlobalNotice('请完成所有选择题。', true);
       const camera = snapshot.reviewKind === 'game-camera';
       const cameraChoice = camera && decision === 'APPROVED' ? cameraReview.selection() : undefined;
       if (camera && decision === 'APPROVED' && !cameraChoice) {
@@ -801,6 +797,7 @@
               ? 'submit_stage2_review' : 'submit_stage1_concept_review',
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
             ...cameraChoice,
+            ...(choiceAnswers && { choiceAnswers }),
             ...(hasRoutes && { routeDraftVersion: snapshot.routeDraftVersion, selectionDetails: snapshot.selectionDetails }),
             ...(decision === 'APPROVED' && languageSelection && { selectionDetails: languageSelection }),
             ...(decision === 'APPROVED' && snapshot.reviewKind === 'monetization' ? { selectedId } : {}) },
@@ -833,6 +830,7 @@
           : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
         const matchesFeedback = (next?.feedback ?? '') === feedback.trim();
         if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== expected
+          || !choiceReview.matches(snapshot, next, choiceAnswers)
           || !sameDiagram(next.reviewDiagram, snapshot.reviewDiagram)
           || !matchesRound || !matchesTarget || !matchesFeedback) {
           throw new Error('服务返回的审阅结果无法读取。');

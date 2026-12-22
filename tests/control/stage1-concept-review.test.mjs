@@ -59,6 +59,80 @@ test('内联立项重开、改稿及关键决定隔离，过期卡不能覆盖�
   await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: later.token, decision: 'APPROVED' }), /立项构想/);
 });
 
+test('关键决定仅识别实际问题，普通清单、引用和代码示例不产生必答项', async (t) => {
+  const { repo, workItemPath, conceptText } = await fixture(t);
+  const initial = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptText });
+  await callStage1ConceptReviewTool(repo, SUBMIT, { token: initial.token, decision: 'APPROVED' });
+  const args = { workItemPath, kind: 'critical-decisions', conceptText: [
+    '## 关键决定', '### 开发任务', '- 启动', '- 结算', '', '> ### 多选：说明', '> - 火星', '> - 月球', '',
+    '~~~md', '### 单选：示例', '- 左', '- 右', '~~~', '', '### 出发地点（二选一）', '1. 港口', '2. 车站',
+  ].join('\n') };
+  const card = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, args);
+  assert.deepEqual(card.choiceGroups.map(row => row.title), ['出发地点']);
+  assert.equal(card.choiceGroups[0].multiple, false);
+  assert.match(card.reviewOverview, /开发任务/);
+  const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }];
+  const approved = await callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED', choiceAnswers });
+  assert.match(approved.approval.userText, /出发地点：车站/);
+  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED',
+    choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }] }), /已有审阅决定/);
+  const invalid = { ...args, conceptText: '### 单选：目的地\n- 月球\n- 月球（推荐）' };
+  await assert.rejects(callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, invalid), /重名/);
+  assert.deepEqual(callStage1ConceptReviewTool(repo, READ, args).choiceAnswers, choiceAnswers);
+});
+
+test('构想同卡单选和多选必须逐组作答，推荐不代选，确认按原稿顺序回读', async (t) => {
+  const { repo, workItemPath, conceptText } = await fixture(t);
+  const target = { workItemPath, conceptText: [
+    conceptText, '### 单选：撤离方式', '- 手动返航（推荐）', '- 自动返航', '',
+    '### 多选：随船装备', '- 探测器', '- 机械臂（推荐）', '- 储矿箱',
+  ].join('\n') };
+  const card = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, target);
+  assert.deepEqual(card.choiceGroups, [
+    { id: 'q1', title: '撤离方式', multiple: false, options: [
+      { id: 'o1', label: '手动返航', recommended: true }, { id: 'o2', label: '自动返航' },
+    ] },
+    { id: 'q2', title: '随船装备', multiple: true, options: [
+      { id: 'o1', label: '探测器' }, { id: 'o2', label: '机械臂', recommended: true }, { id: 'o3', label: '储矿箱' },
+    ] },
+  ]);
+  assert.doesNotMatch(card.reviewBodyHtml, /撤离方式|随船装备|手动返航|探测器/);
+  assert.equal(card.choiceAnswers, undefined);
+  const single = { groupId: 'q1', optionIds: ['o2'] };
+  const multi = { groupId: 'q2', optionIds: ['o1', 'o3'] };
+  const approval = { token: card.token, decision: 'APPROVED' };
+  // 不合法的选择不能消费令牌，也不能让有推荐项的未答问题自动通过。
+  for (const choiceAnswers of [undefined, [multi], [single], [single, { ...multi, optionIds: ['o4'] }],
+    [{ ...single, optionIds: ['o1', 'o2'] }, multi], [single, multi, { ...single, groupId: 'q3' }]]) {
+    await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { ...approval, choiceAnswers }));
+  }
+  const done = await callStage1ConceptReviewTool(repo, SUBMIT, {
+    ...approval, choiceAnswers: [{ ...multi, optionIds: ['o3', 'o1'] }, single],
+  });
+  assert.deepEqual(done.choiceAnswers, [single, multi]);
+  assert.match(done.approval.userText, /自动返航.*探测器.*储矿箱/su);
+  assert.doesNotMatch(done.approval.userText, /手动返航|机械臂/);
+  const restored = callStage1ConceptReviewTool(repo, READ, { workItemPath });
+  assert.deepEqual(restored.choiceAnswers, [single, multi]);
+  assert.deepEqual(restored.approval, done.approval);
+});
+
+test('构想换稿后相同选项编号不能沿用旧令牌，退回只记录修改意见', async (t) => {
+  const { repo, workItemPath, conceptText } = await fixture(t);
+  const target = { workItemPath, conceptText: conceptText + '\n### 单选：出发点\n- 母舰\n- 基地' };
+  const first = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, target);
+  const revised = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, {
+    ...target, conceptText: target.conceptText.replace('母舰', '前哨站'),
+  });
+  const choiceAnswers = [{ groupId: 'q1', optionIds: ['o1'] }];
+  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: first.token, decision: 'APPROVED', choiceAnswers }));
+  const rejection = { token: revised.token, decision: 'REJECTED', feedback: '补充两地的航程差异' };
+  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { ...rejection, choiceAnswers }));
+  const rejected = await callStage1ConceptReviewTool(repo, SUBMIT, rejection);
+  assert.equal(rejected.feedback, rejection.feedback);
+  assert.equal(rejected.choiceAnswers, undefined);
+});
+
 test('展示真实构想，拒绝后保留意见，修订后只允许新卡片确认', async (t) => {
   const { repo, workItemPath, conceptPath, conceptText } = await fixture(t);
   const target = { workItemPath, conceptPath };

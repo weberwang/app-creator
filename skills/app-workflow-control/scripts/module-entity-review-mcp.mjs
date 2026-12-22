@@ -846,7 +846,7 @@ async function callChatTool(name, inputArgs, signal, meta) {
   const panel = value.structuredContent;
   if (unified && !value.isError && panel?.historyId) await bindReviewQuality(panel, grading?.input);
   // 只沿用各送审入口核验过的当前决定。联动确认和路线同步单独验证领取来源，普通交接仍须真实待审卡。
-  const inherited = [SHOW_STAGE2_REVIEW, SHOW_STAGE3_REVIEW].includes(name) && panel?.inheritedFrom;
+  const inherited = [SHOW_STAGE1_CONCEPT_REVIEW, SHOW_STAGE2_REVIEW, SHOW_STAGE3_REVIEW].includes(name) && panel?.inheritedFrom;
   const synced = name === SHOW_STAGE3_REVIEW && panel?.routeSelectionRef;
   if (unified && !options.reopen && !value.isError && (!previousReview || synced || inherited)
     && panel?.decision === 'APPROVED' && panel.decisionRef && !panel.feedbackOnly
@@ -859,7 +859,8 @@ async function callChatTool(name, inputArgs, signal, meta) {
     refreshRegistry.notify(callAppWorkshopTool('read_app_workshop', { projectPath, workItemPath }));
     return result({ reused: true, approvalSource: 'inherited', projectPath, workItemPath, decision, decisionRef,
       decisionSource, reviewRef, approval, manifestRef, reviewId, historyId, selectedId, userMessageRef, exportRef,
-      entityReview, routeSelectionRef, ...(panel.inheritedFrom && { inheritedFrom: panel.inheritedFrom }),
+      entityReview, routeSelectionRef, ...(panel.choiceAnswers && { choiceAnswers: panel.choiceAnswers }),
+      ...(panel.inheritedFrom && { inheritedFrom: panel.inheritedFrom }),
       ...(next && { requestId: next.requestId, instruction: next.instruction }) }, '已沿用确认结果，无需再次审阅。');
   }
   const linked = previousReview ? await attachWorkshopContinuationReceipt(repo, name, args, previousReview, value, signal)

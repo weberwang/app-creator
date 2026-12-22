@@ -1,6 +1,6 @@
 'use strict';
 
-/** 阶段 2 的视角单选与参数草稿只在当前卡片内生效，确认和退回由共用页提交。 */
+/** 阶段 2 的主视角、多选状态与参数草稿只在当前卡片内生效，确认和退回由共用页提交。 */
 function createGameCameraReview({ onChange, regenerate }) {
   const root = document.getElementById('game-camera');
   const actions = document.getElementById('camera-actions');
@@ -30,29 +30,65 @@ function createGameCameraReview({ onChange, regenerate }) {
         && hasText(text) && text.length <= maxLength);
   }
 
-  /** 只允许自包含的位图，避免历史快照发出外部请求或嵌入活动文档。 */
+  /** 历史记录须按候选原序保存其他视角，不能重复主视角或借用别项的参数。 */
+  function validSelection(candidates, id, details) {
+    const primary = candidates.find(item => item.id === id);
+    if (!primary || !validSettings(details?.settings, primary.settings)
+      || !Object.keys(details).every(key => ['settings', 'additionalViews'].includes(key))) return false;
+    const extra = details.additionalViews;
+    if (extra === undefined) return true;
+    if (!Array.isArray(extra) || !extra.length || extra.length >= candidates.length) return false;
+    let previous = -1;
+    return extra.every(view => {
+      const index = candidates.findIndex(item => item.id === view?.id);
+      if (index <= previous || view.id === id || Object.keys(view).length !== 2
+        || !validSettings(view.settings, candidates[index].settings)) return false;
+      previous = index;
+      return true;
+    });
+  }
+
+  /** 指定依据仅供说明。每项都须有主图，且只允许自包含的位图。 */
   function valid({ camera, options, decision, selectedId, selectionDetails }) {
     if (!camera || !Object.hasOwn(dimensions, camera.dimension) || !hasText(camera.scene) || !hasText(camera.reason)
       || !Array.isArray(camera.candidates) || camera.candidates.length !== options.length
-      || !options.some(({ id }) => id === camera.recommendedId)) return false;
+      || options.length < 2 || options.length > 4
+      || !Array.isArray(camera.recommendedIds) || camera.recommendedIds.length < 2
+      || new Set(camera.recommendedIds).size !== camera.recommendedIds.length
+      || !camera.recommendedIds.every(id => options.some(option => option.id === id))) return false;
     if (!camera.candidates.every((item, index) => item?.id === options[index].id && item.label === options[index].label
       && [item.view, item.benefit, item.risk, item.controls, item.cost].every(hasText) && validSettings(item.settings)
-      && Array.isArray(item.images) && (item.images.length || hasText(camera.specified))
+      && Array.isArray(item.images) && item.images.some(image => image?.label === '主图')
       && item.images.every(image => hasText(image?.label) && typeof image.src === 'string'
         && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/u.test(image.src)))) return false;
     if (decision !== 'APPROVED') return selectedId === undefined && selectionDetails === undefined;
-    const selected = camera.candidates.find(item => item.id === selectedId);
-    return Boolean(selected && validSettings(selectionDetails?.settings, selected.settings));
+    return validSelection(camera.candidates, selectedId, selectionDetails);
+  }
+
+  /** 服务端可以调整参数的键顺序，但不能改变用户填写的内容。 */
+  function sameSettings(submitted, returned) {
+    return Object.entries(submitted).every(([key, text]) => returned?.[key] === text);
+  }
+
+  /** 主次身份、候选顺序和每个输入值都必须与提交一致。 */
+  function matchesChoice(next, choice) {
+    const submitted = choice.selectionDetails;
+    const returned = next.selectionDetails;
+    if (next.selectedId !== choice.selectedId || !sameSettings(submitted.settings, returned?.settings)) return false;
+    const extra = submitted.additionalViews ?? [];
+    const received = returned.additionalViews ?? [];
+    return extra.length === received.length && extra.every((view, index) =>
+      view.id === received[index]?.id && sameSettings(view.settings, received[index].settings));
   }
 
   /** 核对送审材料和实际提交值，图片直接比较原字符串，避免序列化多份大图。 */
   function matches(next, choice) {
     const { camera } = current;
     const other = next.camera;
-    if (!other || !['dimension', 'scene', 'specified', 'reason', 'recommendedId'].every(key => camera[key] === other[key])
+    if (!other || !['dimension', 'scene', 'specified', 'reason'].every(key => camera[key] === other[key])
+      || JSON.stringify(camera.recommendedIds) !== JSON.stringify(other.recommendedIds)
       || other.candidates?.length !== camera.candidates.length) return false;
-    if (choice && (next.selectedId !== choice.selectedId || !Object.entries(choice.selectionDetails.settings)
-      .every(([key, text]) => next.selectionDetails?.settings?.[key] === text))) return false;
+    if (choice && !matchesChoice(next, choice)) return false;
     return camera.candidates.every((item, index) => {
       const result = other.candidates[index];
       return result && ['id', 'label', 'view', 'benefit', 'controls', 'risk', 'cost'].every(key => item[key] === result[key])
@@ -84,7 +120,7 @@ function createGameCameraReview({ onChange, regenerate }) {
     };
   }
 
-  /** 放大按钮与单选控件相互独立，看图不会改变选择。 */
+  /** 放大按钮与勾选控件相互独立，看图不会改变选择。 */
   function thumbnail(item, { label, src }, zoom) {
     const button = element('button', 'camera-thumbnail');
     const title = item.label + ' · ' + label;
@@ -108,34 +144,47 @@ function createGameCameraReview({ onChange, regenerate }) {
   function createRow(item, zoom) {
     const card = element('article', 'camera-option');
     const label = element('label', 'camera-choice');
-    const radio = element('input');
-    radio.type = 'radio';
-    radio.name = 'game-camera';
-    radio.value = item.id;
-    radio.addEventListener('change', () => {
-      if (radio.disabled) return;
+    const approved = current.selectedId === item.id ? current.selectionDetails
+      : current.selectionDetails?.additionalViews?.find(view => view.id === item.id);
+    const checkbox = element('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'game-camera';
+    checkbox.value = item.id;
+    checkbox.checked = Boolean(approved);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.disabled) return;
+      // 首次勾选确定主视角。仅在取消主视角时按候选原序递补，允许全部取消。
+      if (!selectedId || selectedId === item.id) selectedId = rows.find(row => row.checkbox.checked)?.id;
+      sync(false);
+      onChange();
+    });
+    label.append(checkbox, element('strong', '', item.label));
+    if (current.camera.recommendedIds.includes(item.id)) label.append(element('span', 'camera-recommended', '推荐'));
+    const score = current.quality?.items?.find(record => record.id === item.id)?.score;
+    if (Number.isFinite(score)) label.append(element('span', 'camera-score', score.toFixed(1) + ' 分'));
+    const role = element('strong', 'camera-role');
+    const promote = element('button', 'camera-promote', '设为主视角');
+    promote.type = 'button';
+    promote.setAttribute('aria-label', '将「' + item.label + '」设为主视角');
+    promote.addEventListener('click', () => {
+      if (promote.disabled || !checkbox.checked) return;
       selectedId = item.id;
       sync(false);
       onChange();
     });
-    label.append(radio, element('strong', '', item.label));
-    if (item.id === current.camera.recommendedId) label.append(element('span', 'camera-recommended', '推荐'));
-    const score = current.quality?.items?.find(record => record.id === item.id)?.score;
-    if (Number.isFinite(score)) label.append(element('span', 'camera-score', score.toFixed(1) + ' 分'));
-    card.append(label);
+    const controls = element('div', 'camera-controls');
+    controls.append(role, promote);
+    card.append(label, controls);
     if (item.view !== item.label) card.append(element('div', 'camera-view', item.view));
-    if (item.images.length) {
-      const images = element('div', 'camera-images');
-      images.append(...item.images.map(image => thumbnail(item, image, zoom)));
-      card.append(images);
-    }
+    const images = element('div', 'camera-images');
+    images.append(...item.images.map(image => thumbnail(item, image, zoom)));
+    card.append(images);
     const facts = element('dl');
     for (const [name, text] of [['优势', item.benefit], ['操作', item.controls], ['风险', item.risk], ['成本', item.cost]]) {
       facts.append(element('dt', '', name), element('dd', '', text));
     }
     const details = element('details');
     details.append(element('summary', '', '高级参数'));
-    const approved = current.decision === 'APPROVED' && current.selectedId === item.id;
     if (approved) details.open = true;
     if (current.decision === 'PENDING') {
       details.append(element('p', '', '每项必填，最多 500 字。新增遮挡、缩放或切换时，请先提交修改意见补充对应示意图。'));
@@ -146,7 +195,7 @@ function createGameCameraReview({ onChange, regenerate }) {
       input.maxLength = maxLength;
       input.required = true;
       input.rows = 2;
-      input.value = approved ? current.selectionDetails.settings[key] : text;
+      input.value = approved ? approved.settings[key] : text;
       input.addEventListener('input', () => {
         updateHint();
         onChange();
@@ -156,33 +205,43 @@ function createGameCameraReview({ onChange, regenerate }) {
       return [key, input];
     });
     card.append(facts, details);
-    return { id: item.id, label: item.label, card, radio, details, fields };
+    return { id: item.id, label: item.label, card, checkbox, controls, role, promote, details, fields };
   }
 
-  /** 仅从已选候选的原始参数名组装提交值，推荐项和唯一候选也必须手动选中。 */
+  /** 只读取勾选项，按候选原序收集其他视角。任一已选项缺少参数都不能批准。 */
   function selection() {
-    const row = rows.find(item => item.id === selectedId);
-    if (!row) return;
-    const settings = Object.fromEntries(row.fields.map(([key, input]) => [key, input.value.trim()]));
-    if (validSettings(settings)) return { selectedId, selectionDetails: { settings } };
+    let settings;
+    const additionalViews = [];
+    for (const row of rows) {
+      if (!row.checkbox.checked) continue;
+      const values = Object.fromEntries(row.fields.map(([key, input]) => [key, input.value.trim()]));
+      if (!validSettings(values)) return;
+      if (row.id === selectedId) settings = values;
+      else additionalViews.push({ id: row.id, settings: values });
+    }
+    if (settings) return { selectedId, selectionDetails: { settings, ...(additionalViews.length && { additionalViews }) } };
   }
 
   /** 折叠参数后仍提示缺项，避免用户无法判断不能确认的原因。 */
   function updateHint() {
-    const selected = rows.find(item => item.id === selectedId);
+    const selected = rows.filter(row => row.checkbox.checked);
+    const primary = selected.find(row => row.id === selectedId);
     hint.hidden = current.decision !== 'PENDING';
-    hint.textContent = !selected ? '请选择一个视角，选中后可展开高级参数。'
-      : selection() ? '已选择「' + selected.label + '」。' : '请展开高级参数，确保每项填写 1 至 500 字。';
+    hint.textContent = !primary ? '请至少选择一个视角。'
+      : '已选 ' + selected.length + ' 个视角，主视角为「' + primary.label + '」。'
+        + (selection() ? '' : '请展开已选视角的高级参数，确保每项填写 1 至 500 字。');
   }
 
   /** 只锁定能改变结果的控件，历史卡仍可放大图片和查看参数。 */
   function sync(disabled) {
     refresh.disabled = disabled;
-    for (const { id, radio, details, fields } of rows) {
-      radio.checked = id === selectedId;
-      radio.disabled = disabled;
-      details.hidden = !radio.checked;
-      for (const [, input] of fields) input.disabled = disabled || !radio.checked;
+    for (const { id, checkbox, controls, role, promote, details, fields } of rows) {
+      checkbox.disabled = disabled;
+      controls.hidden = details.hidden = !checkbox.checked;
+      role.textContent = id === selectedId ? '主视角' : '辅助视角';
+      promote.hidden = !checkbox.checked || id === selectedId || current.decision !== 'PENDING';
+      promote.disabled = disabled || promote.hidden;
+      for (const [, input] of fields) input.disabled = disabled || !checkbox.checked;
     }
     updateHint();
   }
@@ -199,11 +258,14 @@ function createGameCameraReview({ onChange, regenerate }) {
       const intro = element('div', 'camera-intro');
       intro.append(element('strong', '', dimensions[camera.dimension] + ' · ' + camera.scene));
       if (camera.specified) intro.append(element('p', '', '用户指定依据：' + camera.specified));
-      const recommended = camera.candidates.find(item => item.id === camera.recommendedId);
-      intro.append(element('p', '', '推荐「' + recommended.label + '」的理由：' + camera.reason));
+      const recommended = camera.recommendedIds.map(id => camera.candidates.find(item => item.id === id).label);
+      intro.append(element('p', '', '推荐「' + recommended.join('」、「') + '」的理由：' + camera.reason));
+      if (current.decision === 'PENDING') {
+        intro.append(element('p', '', '可多选。第一个勾选的视角为主视角，之后可将其他已选视角设为主视角。'));
+      }
       const grid = element('div', 'camera-grid');
-      grid.setAttribute('role', 'radiogroup');
-      grid.setAttribute('aria-label', '游戏视角候选');
+      grid.setAttribute('role', 'group');
+      grid.setAttribute('aria-label', '游戏视角候选（可多选）');
       const zoom = createZoom();
       hint = element('p', 'camera-hint');
       hint.setAttribute('role', 'status');

@@ -217,7 +217,7 @@ export async function registerReviewSlot(binding, content) {
 }
 
 /** 只在当前工作项的同轮、同类、同批次槽内查找，不扫描历史决定。 */
-function registeredSlot(binding) {
+export function registeredSlot(binding) {
   const target = repoPath(binding.repo, slotPath(binding), '审阅状态');
   if (!existsSync(target.absolute)) return null;
   const slot = readJson(binding.repo, target.relative, '审阅状态');

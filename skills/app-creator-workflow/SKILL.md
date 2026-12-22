@@ -24,7 +24,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 说明交付物与验收入口，按对象选[任务主责](references/task-routing.md#task-ownership)。新增独立产物或验证才协作。只读相关章节。续作核对停点、版本、消费者和约束，默认[联动修复并复用审阅](../app-workflow-control/references/review-reuse.md)。
 
-- **工坊**。回复不开卡。[改已确认内容](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`），确认影响后改稿重审。每轮首次用一次 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。`projectPath` 传绝对路径，送审加 `review` 和平铺材料。[图示优先，产出附评分](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
+- **工坊**。回复不开卡。[改已确认内容](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`），确认影响后重审。每轮首开用一次 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。`projectPath` 传绝对路径，送审加 `review` 和平铺材料。[图示优先，附评分，卡内点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
 - **独立素材任务**。压缩指定图片用[通用图片压缩](../app-image-optimization/SKILL.md)，按现成规格核对 PNG 用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。需要接入时再查目标技术栈和消费者。静态 GLB 明确要求减面或生成 LOD 时读取已安装的 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。用户确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)后，V2.1 用户整卡确认二维新稿再拆解生产，V3 还原验证，V4 对照定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
 - **游戏默认设计**。阶段 1–4 和 V1、V2 无具体要求时，按[游戏设计默认推荐规则](references/workflow.md#game-recommended-design)推荐一套方案。

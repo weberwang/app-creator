@@ -72,8 +72,9 @@
   }
 
   /** 选择和文字意见既可来自整条记录，也可来自某一步事件。 */
-  function appendDecision(node, record) {
-    if (record.selectedId) node.append(element('p', '已选 ' + record.selectedId));
+  function appendDecision(node, record, camera) {
+    // 镜头正文单独列出全组选择，事件中的 selectedId 只代表主视角。
+    if (record.selectedId && !record.content?.camera) node.append(element('p', (camera ? '主视角 ' : '已选 ') + record.selectedId));
     if (record.feedback) {
       const text = element('div', record.feedback, 'history-text');
       window.workshopReviewVisual?.compact(text, '查看审阅意见');
@@ -81,7 +82,45 @@
     }
     if (Array.isArray(record.changes?.languages)) {
       node.append(element('p', languageSummary(record.changes)));
-    } else if (record.changes) node.append(disclosure(record.changes.technicalRoutes ? '查看技术路线选择' : '查看修改项', record.changes));
+    } else if (record.changes) {
+      const title = record.changes.technicalRoutes ? '查看技术路线选择' : record.changes[0]?.optionIds ? '查看选择记录' : '查看修改项';
+      node.append(disclosure(title, record.changes));
+    }
+  }
+
+  /** 推荐项只解释送审依据，主次和参数均以该轮实际确认的内容为准。 */
+  function appendCamera(container, record) {
+    const { camera, selectionDetails } = record.content;
+    const candidates = new Map(camera.candidates.map(item => [item.id, item]));
+    const recommended = (camera.recommendedIds ?? []).map(id => candidates.get(id)?.label || id);
+    if (recommended.length) container.append(element('p', '推荐视角 · ' + recommended.join('、'), 'history-text'));
+    if (record.decision !== 'APPROVED' || !record.selectedId || !selectionDetails) return;
+    const views = [{ id: record.selectedId, settings: selectionDetails.settings }, ...(selectionDetails.additionalViews ?? [])];
+    for (const { id, settings } of views) {
+      const candidate = candidates.get(id);
+      if (!candidate) continue;
+      const title = id === record.selectedId ? '已选主视角' : '已选附加视角';
+      container.append(element('h4', [title, candidate.label || id, candidate.view].filter(Boolean).join(' · ')));
+      for (const { name, value } of settings) {
+        container.append(element('p', name + ' · ' + value, 'history-text'));
+      }
+    }
+  }
+
+  /** 按归档的题目和选项顺序展示，推荐标记不能替代用户实际提交的答案。 */
+  function appendChoices(container, record) {
+    const { choiceGroups, choiceAnswers } = record.content;
+    if (!choiceGroups?.length) return;
+    const answers = new Map((record.decision === 'APPROVED' ? choiceAnswers ?? [] : [])
+      .map(({ groupId, optionIds }) => [groupId, new Set(optionIds)]));
+    for (const group of choiceGroups) {
+      container.append(element('h4', group.title + (group.multiple ? ' · 多选' : ' · 单选')));
+      const selected = answers.get(group.id);
+      for (const option of group.options) {
+        const prefix = selected?.has(option.id) ? '已选 ' : '候选 ';
+        container.append(element('p', prefix + (option.label || option.id) + (option.recommended ? '（推荐）' : ''), 'history-text'));
+      }
+    }
   }
 
   /** 仅用本轮归档的选项解读决定，不能用新稿解释旧版本的同名目标。 */
@@ -148,15 +187,9 @@
       container.append(element('p', record.notice || '原始材料未完整归档，仅展示可核实的记录。', 'workshop-muted'));
     }
     if (!content) return;
+    appendChoices(container, record);
     appendTechnicalRoutes(container, record);
-    if (content.reviewKind === 'game-camera' && content.camera) {
-      // 历史只读签署时的配置，选项换名或后续重做时仍展示原决定。
-      const chosen = content.camera.candidates.find(item => item.id === record.selectedId);
-      if (chosen) container.append(element('h4', '已选视角 · ' + chosen.label));
-      for (const { name, value } of content.selectionDetails?.settings ?? []) {
-        container.append(element('p', name + ' · ' + value, 'history-text'));
-      }
-    }
+    if (content.reviewKind === 'game-camera' && content.camera) appendCamera(container, record);
     if (content.reviewKind === 'monetization' && content.selectionDetails?.languages) {
       // 用当时的候选名称解释已确认的语言，不能拿新版本的预选代替历史决定。
       container.append(element('p', languageSummary(content.selectionDetails, content.languageOptions)));
@@ -404,7 +437,7 @@
           for (const event of record.events) {
             const item = element('li');
             item.append(element('span', timestamp(event.at) + ' · ' + (stateLabels[event.status] || '状态未登记') + decisionOrigin(event)));
-            appendDecision(item, event);
+            appendDecision(item, event, record.content?.camera);
             events.append(item);
           }
           const timeline = element('div');

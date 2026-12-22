@@ -6,7 +6,7 @@ import { imageType } from './stage5-review-records.mjs';
 const ROOT_FIELDS = new Set([
   'title', 'stage', 'stageLabel', 'kind', 'mode', 'reviewKind', 'reviewLabel', 'conceptText', 'reviewText',
   'prototypeHtml', 'options', 'reviewOverview', 'items', 'templateVersion', 'globalEntities', 'deletionPlans',
-  'technicalRoutes', 'routeSyncRequired', 'languageOptions', 'languageDefaults',
+  'technicalRoutes', 'routeSyncRequired', 'languageOptions', 'languageDefaults', 'choiceGroups', 'choiceAnswers',
   'scopeName', 'reviewScope', 'entity', 'entities', 'entityRemoved', 'checkedFlows', 'noDataReason',
   'styleSourceChoice', 'presets', 'onlineStyles', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPresentationId',
@@ -21,7 +21,7 @@ const DETAIL_FIELDS = new Set([
   'feature', 'replacement', 'owner', 'verification', 'consumers', 'lifecycle', 'persistence', 'identity', 'access',
   'styleId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
   'technicalRoutes', 'targetId', 'optionId', 'customText', 'note', 'recommendedId', 'recommendationReason', 'affectedSections',
-  'languages', 'defaultLanguage', 'allowLanguageSwitch',
+  'languages', 'defaultLanguage', 'allowLanguageSwitch', 'multiple', 'recommended', 'optionIds',
   'options', 'advantages', 'disadvantages', 'impact', 'production', 'performance', 'maintenance', 'experience',
   'components', 'views', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',
@@ -79,6 +79,24 @@ function project(value, depth = 0) {
   return result;
 }
 
+/** 把自定义镜头参数转为名称和值，复用实体属性的敏感字段和本机路径过滤。 */
+function cameraParameters(settings, asObject = false) {
+  const entries = project(Object.entries(settings).map(([name, value]) => ({ name, value })))
+    .filter(item => item.value !== undefined);
+  // 事件沿用决定的参数对象，正文则按原始顺序显示名称和值。
+  return asObject ? Object.fromEntries(entries.map(({ name, value }) => [name, value])) : entries;
+}
+
+/** 正文和状态事件使用相同的只读投影，避免附加视角或事件携带未过滤的原始参数。 */
+export function cameraHistorySelection(selection, { asEvent = false } = {}) {
+  if (!selection?.settings) return;
+  const result = { settings: cameraParameters(selection.settings, asEvent) };
+  if (selection.additionalViews?.length) {
+    result.additionalViews = selection.additionalViews.map(({ id, settings }) => ({ id, settings: cameraParameters(settings, asEvent) }));
+  }
+  return result;
+}
+
 /** 摘要和签名必须来自同一份卡内图件，不能因原文件已更新而展示新图。 */
 function diagramImage(diagram) {
   const bytes = Buffer.from(diagram.previewData, 'base64');
@@ -130,15 +148,13 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
     assets.push({ id, title, mimeType: file.mimeType });
   }
   if (snapshot.reviewKind === 'game-camera' && snapshot.camera) {
-    const { dimension, scene, recommendedId, reason, specified, candidates } = snapshot.camera;
-    // 仅存已展示的候选与图片。参数以名称和值归档，沿用历史审阅的敏感字段过滤规则。
-    const parameters = settings => project(Object.entries(settings).map(([name, value]) => ({ name, value })));
-    content.camera = { dimension, scene: project(scene), recommendedId, reason: project(reason), specified: project(specified),
+    const { dimension, scene, recommendedIds, reason, specified, candidates } = snapshot.camera;
+    content.camera = { dimension, scene: project(scene), recommendedIds: project(recommendedIds), reason: project(reason), specified: project(specified),
       candidates: candidates.map(({ id, label, view, benefit, risk, controls, cost, settings }) => ({
         id, label: project(label), view: project(view), benefit: project(benefit), risk: project(risk),
-        controls: project(controls), cost: project(cost), settings: parameters(settings),
+        controls: project(controls), cost: project(cost), settings: cameraParameters(settings),
       })) };
-    if (snapshot.selectionDetails?.settings) content.selectionDetails = { settings: parameters(snapshot.selectionDetails.settings) };
+    if (snapshot.selectionDetails) content.selectionDetails = cameraHistorySelection(snapshot.selectionDetails);
     for (const candidate of candidates) {
       for (const image of candidate.images) {
         await freeze((project(candidate.label) || candidate.id) + ' · ' + image.label, () => {

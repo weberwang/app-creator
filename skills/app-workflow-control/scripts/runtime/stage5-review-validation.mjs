@@ -1,4 +1,5 @@
 import { GAME_STACKS } from './constants.mjs';
+import { moduleReviewChoices } from './project-review-choices.mjs';
 import { MAX_VISUAL_MANIFEST, workshopFeedbackPlan, workshopLevelPlan, workshopRevisionImpact, workshopUIPlan } from './app-workshop-preview-summary.mjs';
 import { assertLevelRelease, getLevelPlan } from './level-production.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
@@ -293,6 +294,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
       item.image, ...(item.artifacts ?? []), ...(item.children ?? []).flatMap((child) => child.artifacts ?? []),
     ]));
   }
+  const choices = !reader && moduleReviewChoices(manifest, items);
   if (manifest.kind === 'module-plan') assertPlanCard(repo, work, manifest, items[0], verifyFiles, reader, historical);
   // V2 首次开卡时分组可能尚未冻结。只在当前卡的展示副本补充已有的正式分组。
   if (!reader && !historical && manifest.kind === 'formal-design') {
@@ -325,7 +327,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   if (manifest.kind === 'asset-review' && manifest.mode !== 'all') throw new WorkflowError('正式资产须整批逐项审阅');
   if (animation && manifest.mode !== 'all') throw new WorkflowError('一张帧动画卡片编辑并确认一个完整动作');
   if (animation && animation.target !== work.stack) throw new WorkflowError('帧动画适配器须匹配当前工作项的目标引擎');
-  return { manifest, items, v3, animation, previewSources: collectPreviewSources(manifest) };
+  return { manifest, items, v3, animation, ...(choices && { choices }), previewSources: collectPreviewSources(manifest) };
 }
 
 /** 组和网格项共用唯一标识，意见回写时可直接定位条目。 */

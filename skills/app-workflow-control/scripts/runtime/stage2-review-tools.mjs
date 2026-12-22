@@ -1,4 +1,5 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
+import { digest } from './stage5-review-records.mjs';
 import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults,
@@ -26,7 +27,7 @@ const config = {
     languageDefaults: { ...languageSchema, description: '仅客户端 monetization 卡可带入项目语言和手动切换选项。按设备语言初始化，新项目默认英语 en，手动切换默认关闭，须经用户确认。' },
     briefText: { type: 'string', description: '盈利或试玩说明优先直接传 Markdown 正文，与 briefPath 二选一。GDD／PRD 必须使用实际文档路径。' },
     kind: { type: 'string', enum: ['monetization', 'game-camera', 'core-loop', ...Object.keys(PRODUCT_REVIEW_TITLES)], description: '盈利模式、游戏视角、核心循环试玩或 GDD／PRD 分组。' },
-    briefPath: { type: 'string', description: 'game-camera 提供 references/game-camera.md 规定的 JSON 清单相对路径。其余为说明或同一份 UTF-8 Markdown 产品文档。' },
+    briefPath: { type: 'string', description: 'game-camera 提供 references/game-camera.md 规定的 JSON 清单相对路径，含 2 至 4 个带图候选和至少两个 recommendedIds，供用户多选并指定主视角。其余为说明或同一份 UTF-8 Markdown 产品文档。' },
     prototypePath: { type: 'string', description: '游戏核心循环试玩必填，非游戏 prd-release-scope 可选。传入可操作的单文件 HTML 原型的项目相对路径。' },
   },
   required: ['kind'],
@@ -40,8 +41,8 @@ const config = {
       return (context.variant.camera ? cameraSelection : languageSelection).normalize(value, context);
     },
     /** 用户确认文本由规范化后的实际选择生成。 */
-    describe(details) {
-      return (details.settings ? cameraSelection : languageSelection).describe(details);
+    describe(details, camera) {
+      return camera ? cameraSelection.describe(details, camera) : languageSelection.describe(details);
     },
   },
   fileField: 'briefPath',
@@ -113,9 +114,10 @@ const config = {
     if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档的前置分组确认');
     // 依据已签署的模式检查实际末组，不把推荐稿或早期分组的占位内容当成已定方案。
     productMonetizationScope(kind, text, choice.selectedId);
-    return { basis: { sectionDecisions, ...(monetizationRef && { monetizationRef }) } };
+    // 文件引用仍冻结全文，单独签署卡片所展示的末组章节，供其他分组换稿后逐项复核。
+    return { basis: { sectionDecisions, monetizationRef, sectionSha256: digest(text) } };
   },
-  /** 卡片展示实际说明，以及适用的单选选项或原型引用。 */
+  /** 按卡片类别展示本轮候选及其参数、语言选项或原型。 */
   present: ({ text, ref, variant, prototypeRef, prototypeHtml }) => ({
     reviewKind: variant.kind, reviewText: text, reviewRef: ref,
     ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, variant.kind) ? { reviewLabel: variant.label } : {}),
@@ -128,6 +130,7 @@ const config = {
 
 /** 注册阶段 2 展示、读取和用户提交工具。 */
 export const stage2ReviewTools = projectReviewTools(config);
+export { config as stage2ReviewConfig };
 
 /** 根据原卡凭据核对产品决定、原型及语言选择。 */
 export function readStage2Submission(token) {

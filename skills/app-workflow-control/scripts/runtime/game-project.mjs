@@ -179,12 +179,18 @@ function checkGameCamera(repo, work, text, positioningRef, cameraDecisionRef) {
   // 镜头参数可以在卡片上修改，不能把推荐方案的默认值当作用户确认值。
   const details = cameraSelection.normalize(record.selectionDetails, { variant: { camera }, decision, selectedId });
   if (!candidate || !option || !isDeepStrictEqual(details, record.selectionDetails)
-    || record.userText !== [`确认游戏视角：${option.label}`, cameraSelection.describe(details)].filter(Boolean).join('\n')) {
+    || record.userText !== [`确认游戏视角：${option.label}`, cameraSelection.describe(details, camera)].filter(Boolean).join('\n')) {
     throw new WorkflowError('游戏视角未绑定用户实际确认的候选和镜头参数');
   }
   const { dimension, scene } = camera;
   const { label, view, controls } = candidate;
-  return { record, summary: { dimension, scene, selectedId, label, view, controls, settings: details.settings, cameraDecisionRef } };
+  // 主视角用于默认机位。其他模式仅从本轮已勾选的候选恢复，不能把推荐项自动加入制作范围。
+  const additionalViews = details.additionalViews?.map(({ id, settings }) => {
+    const item = camera.candidates.find(candidate => candidate.id === id);
+    return { id, label: item.label, view: item.view, controls: item.controls, settings };
+  });
+  return { record, summary: { dimension, scene, selectedId, label, view, controls, settings: details.settings,
+    ...(additionalViews && { additionalViews }), cameraDecisionRef } };
 }
 
 /** 技术方案审阅和阶段提交均以冻结的阶段 2 产品定义为准。 */
@@ -422,6 +428,11 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
       reconcileProjectBaseline(repo, work);
     }
     await atomicWriteJson(repo, workItem, work);
+    if (returnTo === undefined && phase < 3 && work.transitionHistory?.some(row => row.recheckStage)) {
+      // 原卡复核在工作项锁内完成，正常创建和整阶段撤回都不会自动恢复批准。
+      const { reconcileReviewStage } = await import('./project-review-card.mjs');
+      await reconcileReviewStage(repo, workItem, work, undefined);
+    }
     if (returnTo === undefined) Object.assign(metadata, progressCleanup(repo, workItem, work, PROJECT_STAGES[phase - 1]));
     return response({ status: 'PASS', work, changed: true, metadata });
   });

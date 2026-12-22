@@ -26,13 +26,13 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 正式计划填[系统与模块覆盖](../app-creator-workflow/references/system-module-coverage.md)。最终集成按 `integrationScopeRef.systemCoverageMappings` 核对来源系统、前批次和本轮用例。分批按[生产范围](../app-domain-toolkit/references/incremental-production.md#按需绑定机器范围)填[范围模板](templates/production-scope.json)。首关全场景 V4 人工验收归档后[按工作量分批扩关](references/level-batches.md)。
 - `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
 - 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
-- [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再完成 Grilling。修订稿与关键决定同卡确认。
+- [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再做 Grilling。修订稿与关键决定同卡确认。
 - [阶段 2](references/game-project-stages.md#stage-2-product-review) `stage2_review` 确认盈利模式。客户端同卡选语言、回退语种及切换开关，`approval.selectionDetails` 写入项目配置。三组确认 GDD/PRD，末组核对渠道，游戏试玩 HTML。V1 定点位。
 - [阶段 3](references/game-project-stages.md#stage-3-technical-plan-review) 用 `stage3_review` 送审技术方案与模块规划。多条路线按目标生成 `technicalRoutes` 同卡选择。`ROUTES_SELECTED` 时同步受影响章节，校验一致后自动 `APPROVED`，仅新问题再问。仅 `APPROVED` 可冻结。游戏附模板版本和内容扩展规划。
 - 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
 - 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。
 - 已登记 PROJECT 的正式模块在同版阶段 4 完成后送审 V1。可见对象初始化前确定生产范围，传入 `--production-scope` 和 `--production-batch`。最终集成仅传总范围。Node.js 沿用冻结交付清单。
-- 各阶段已送审批次均须当前决定有效且通过。阶段 4、6、7 用[工坊审阅卡片](references/stage5-review-cards.md)的 `review: "workflow_evidence_review"` 分组展示工程证据，读取整卡决定后验收。
+- 各批次均须有效批准，备选项用[卡内选择](references/stage5-review-cards.md)。阶段 4、6、7 用 `review: "workflow_evidence_review"` 分组展示工程证据，读取整卡决定后验收。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
 - [单卡或阶段重置](references/workshop-stage-reset.md)填写原因后直接确认，仅将勾选并核实的文件移入恢复目录。推进后可清理无引用的失效决定、作废快照和已登记的过期临时稿，保留历史、工程文件和在用材料。
 - 已明确归属的文件按[工作项文件版本恢复](references/work-item-changes.md)记录版本或撤回指定改动。先冻结文件、预览冲突，再处理选定文件和中断恢复。

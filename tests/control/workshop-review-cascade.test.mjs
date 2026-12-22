@@ -176,6 +176,38 @@ test('未冻结跨模块决定只重置直接消费卡，旧历史和同一输�
   assert.deepEqual(visible(), ['sibling', 'used']);
 });
 
+test('跨模块更新决定引用时同一选择可沿用，改选后即使接入稿不变也需确认', async (t) => {
+  const { repo, workPath, create, preview } = await setup(t);
+  const target = await create('target', 'PAGE');
+  for (const path of [workPath, target]) {
+    await putJson(repo, path, { ...await readWork(repo, path), globalState: 'PROPOSAL' });
+  }
+  /** 使用同一份候选清单，单独改变用户实际选项。 */
+  async function select(selectedId) {
+    const manifestPath = await putJson(repo, 'options.json', { schemaVersion: '1.0', workItemId: loadWork(repo, workPath).workItemId, stage: 'V1',
+      kind: 'display-requirements', reviewId: 'options', mode: 'select-one', title: '取舍',
+      items: [{ id: 'a', title: '目录' }, { id: 'b', title: '卡片' }] });
+    const { token, decision } = await callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: workPath, manifestPath });
+    assert.equal(decision, 'PENDING');
+    return (await callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision: 'APPROVED', selectedId })).decisionRef;
+  }
+  /** 仅替换上游引用，不改变本模块批次和正文。 */
+  async function open(ref) {
+    const manifestPath = await putJson(repo, 'use.json', { schemaVersion: '1.0', workItemId: loadWork(repo, target).workItemId, stage: 'V1',
+      kind: 'display-requirements', reviewId: 'target', mode: 'all', title: '消费方',
+      items: [{ id: 'main', title: '接入', artifacts: [ref] }] });
+    return callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: target, manifestPath });
+  }
+  const { token } = await open(await select('a'));
+  const original = await callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision: 'APPROVED' });
+  await applyWorkshopReviewReset(repo, (await preview('V1')).token);
+  const inherited = await open(await select('a'));
+  assert.equal(inherited.decision, 'APPROVED');
+  assert.deepEqual(inherited.inheritedFrom, original.decisionRef);
+  await applyWorkshopReviewReset(repo, (await preview('V1')).token);
+  assert.equal((await open(await select('b'))).decision, 'PENDING');
+});
+
 test('V2 通过已确认输出逐步传到 UV、贴图和接入，同名输入不牵连独立资产', async (t) => {
   const { repo, work, workPath } = await setup(t);
   work.visual.stage = 'V2';
@@ -195,7 +227,7 @@ test('V2 通过已确认输出逐步传到 UV、贴图和接入，同名输入�
   const mesh = await asset('barrel', 'raw');
   const uv = await asset('barrel', 'uv', mesh);
   const pbr = await asset('barrel', 'pbr', uv);
-  await asset('barrel', 'import', pbr, 'integration-review');
+  const integration = await asset('barrel', 'import', pbr, 'integration-review');
   const tree = await asset('tree', 'tree-model');
   await asset('tree', 'tree-import', tree, 'integration-review');
   /** 始终从磁盘重读当前工作项，以观察重置后仍有效的生产材料。 */
@@ -205,6 +237,26 @@ test('V2 通过已确认输出逐步传到 UV、贴图和接入，同名输入�
   assert.deepEqual(impact.affectedReviews.map((row) => row.title).sort(), ['import', 'pbr', 'raw', 'uv']);
   await applyWorkshopReviewReset(repo, impact.token);
   assert.deepEqual(list().filter((row) => row.decision === 'APPROVED').map((row) => row.title).sort(), ['tree-import', 'tree-model']);
+  // 同一资产的网格重新通过后，只有更新为当前决定的后续清单才可沿用；每一步仍须有本轮决定。
+  let current = await asset('barrel', 'raw');
+  assert.notDeepEqual(current, mesh);
+  for (const [id, original] of [['uv', uv], ['pbr', pbr], ['import', integration]]) {
+    const args = { workItemPath: workPath, manifestPath: id + '.json' };
+    const tool = id === 'import' ? 'show_stage5_review' : 'show_production_asset_review';
+    const stale = await callStage5ReviewTool(repo, tool, args);
+    assert.equal(stale.decision, 'PENDING');
+    await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', { token: stale.token, decision: 'APPROVED' }), /已重置的上游决定/);
+    const manifest = await readWork(repo, args.manifestPath);
+    manifest.items[0].artifacts[1] = current;
+    await putJson(repo, args.manifestPath, manifest);
+    const inherited = await callStage5ReviewTool(repo, tool, args);
+    assert.equal(inherited.decision, 'APPROVED', id);
+    assert.deepEqual(inherited.inheritedFrom, original);
+    assert.equal(inherited.userMessageRef, (await readWork(repo, original.path)).userMessageRef);
+    current = inherited.decisionRef;
+    assert.notDeepEqual(current, original);
+  }
+  assert.doesNotThrow(() => assertStageReviews(repo, loadWork(repo, workPath), 'V2'));
 });
 
 test('阶段 4、6、7 验收按批次单独撤销，重新确认前不能复用旧通过结果', async (t) => {
