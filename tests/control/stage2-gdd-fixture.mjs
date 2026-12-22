@@ -60,7 +60,8 @@ export function scopeFixture(mode = 'none') {
 /** 构造包含全部必要章节的产品定义。 */
 export function gddText(changed = '', mode = 'none') {
   return ['# 产品定义', ...gddSections.flatMap(([kind, title]) => [
-    '', `## ${title}`, kind === 'gdd-rules' && changed ? changed : `${title}的具体方案。`,
+    '', `## ${title}`, ...(title === '体验表达' ? ['视角豁免：固定平面｜仅点击固定采矿面板，无场景移动。'] : []),
+    kind === 'gdd-rules' && changed ? changed : `${title}的具体方案。`,
     ...(title === '首版范围与产品决定' ? ['', scopeFixture(mode)] : []),
     ...(kind === 'gdd-progression' ? ['', '| 内容类别 | 本版规模 | 解锁条件 |', '| --- | --- | --- |', '| 矿区 | 至少2 | 首个默认开放，采矿后解锁第二个 |'] : []),
   ])].join('\n');

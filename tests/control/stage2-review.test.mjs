@@ -15,6 +15,10 @@ import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/
 import { approveGdd, approveMonetization, chineseOnly, gddGroups, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
+import { bindReviewQuality, takeWorkshopQuality, qualityAction } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
+import { planProjectReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-project-reset.mjs';
 
 /** 在隔离项目通过阶段 1，生成真实可校验的阶段 2 工件。 */
 async function fixture(t, mode = 'none') {
@@ -75,6 +79,104 @@ async function fixture(t, mode = 'none') {
     submit: (card, args) => callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, ...args }),
   };
 }
+
+/** 同一矿区使用两张独立的合成图验证候选、操作与图片版本的联合绑定。 */
+async function cameraFixture(t) {
+  const context = await fixture(t);
+  const { repo, put, workItemPath, card, submit, productRef, monetization } = context;
+  await approveMonetization(repo, workItemPath, monetization.briefPath);
+  const text = gddText().replace(/视角豁免：[^\n]+/, '矿工沿轨道移动，发现矿石并返回入口。');
+  await put(productRef.path, text);
+  const target = { kind: 'game-camera', briefPath: 'docs/camera.json' };
+  const positioning = { kind: 'gdd-positioning', briefPath: productRef.path };
+  const gameLoop = { kind: 'gdd-game-loop', briefPath: productRef.path };
+  const candidates = ['side', 'above'].map((id, index) => ({
+    id, label: index ? '从上方识别矿脉' : '侧面观察落点', view: index ? '正俯视' : '侧视',
+    benefit: '矿车与目标都在本屏内', risk: '边缘会裁掉后续路线', controls: '按方向键移动矿车', cost: '复用矿车图块',
+    settings: { 运动: '沿轨道', 朝向与镜像: '左右镜像', 镜头移动: '跟随矿车', 显示范围: '前方六格', 遮挡: '无' },
+    images: { 主图: 'docs/' + id + '.png' },
+  }));
+  for (const item of candidates) await writeFile(join(repo, item.images.主图), syntheticDesignPng(item.id, 5, 4));
+  const source = { dimension: '2d', scene: '矿区收集再返回', recommendedId: 'above', reason: '便于判断返回方向', candidates };
+  await put(target.briefPath, source);
+  await assert.rejects(card(target), /先确认.*产品方案/);
+  await submit(await card(positioning), { decision: 'APPROVED' });
+  return { ...context, target, gameLoop, candidates, source, text };
+}
+
+test('游戏视角先确认再送玩法，退回和过期图片不能放行，参数和示意图写入历史', async t => {
+  const { repo, workItemPath, target, gameLoop, candidates, card, submit } = await cameraFixture(t);
+  await assert.rejects(card(gameLoop), /游戏视角/);
+  const first = await card(target);
+  assert.equal(first.camera.dimension, '2d');
+  assert.ok(!first.reviewText.includes('"candidates"'));
+  assert.equal(first.selectedId, undefined);
+  await assert.rejects(submit(first, { decision: 'APPROVED' }), /视角/);
+  await assert.rejects(submit(first, { decision: 'APPROVED', selectedId: 'fake' }), /视角/);
+  await submit(first, { decision: 'REJECTED', feedback: '重新生成侧面图' });
+  await assert.rejects(card(gameLoop), /游戏视角/);
+  const path = join(repo, candidates[0].images.主图);
+  await writeFile(path, syntheticDesignPng('revision', 6, 4));
+  const next = await card(target);
+  assert.notEqual(next.reviewVersion, first.reviewVersion);
+  const settings = { ...candidates[0].settings, 显示范围: '前方八格' };
+  const done = await submit(next, { decision: 'APPROVED', selectedId: 'side', selectionDetails: { settings } });
+  assert.equal(done.approval.selectedId, 'side');
+  assert.deepEqual(done.approval.selectionDetails, { settings });
+  assert.deepEqual(card(target, 'read_stage2_review').approval, done.approval);
+  const { record } = await readWorkshopHistory({ projectPath: repo, workItemPath, recordId: next.historyId });
+  assert.equal(record.assets.length, 2);
+  assert.ok(record.content.selectionDetails.settings.some(row => row.name === '显示范围' && row.value === '前方八格'));
+  assert.doesNotMatch(JSON.stringify(record.content), /base64,|docs\/side.png/);
+  const loop = await card(gameLoop);
+  await writeFile(path, syntheticDesignPng('another', 7, 4));
+  await assert.rejects(submit(loop, { decision: 'APPROVED' }), /游戏视角/);
+  const rows = listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath));
+  assert.equal(rows.find(row => row.kind === 'game-camera').sourceChanged, true);
+  assert.equal(rows.find(row => row.kind === 'gdd-game-loop').sourceChanged, true);
+  assert.equal(rows.find(row => row.kind === 'gdd-positioning').productCurrent, true);
+  const changed = rows.find(row => row.kind === 'game-camera').recheckSource;
+  assert.equal(changed.unavailable, false);
+  await writeFile(path, syntheticDesignPng('new version', 7, 4));
+  /** 每次重新投影都应使用当前文件，避免用旧摘要判断后续修订。 */
+  const revised = () => listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath))
+    .find(row => row.kind === 'game-camera').recheckSource;
+  assert.notDeepEqual(revised().currentRefs, changed.currentRefs);
+  await writeFile(path, '图像损坏');
+  assert.equal(revised().unavailable, true);
+});
+
+test('视角评分与候选一一对应，快捷改进不代签，重置只影响视角和下游', async t => {
+  const { repo, workItemPath, card, submit, target, candidates, gameLoop, productRef, core } = await cameraFixture(t);
+  const items = candidates.map(({ id, label }) => ({ id, label, rubric: 'gameCamera',
+    criteria: [1, 2, 2, 2, 2].map(score => ({ score, reason: '核对矿车行进时的可见范围' })) }));
+  const params = { projectPath: repo, workItemPath, review: 'stage2_review', ...target, quality: { items } };
+  assert.throws(() => takeWorkshopQuality({ ...params, quality: { items: items.slice(1) } }), /逐个对应/);
+  const panel = await card(target);
+  await bindReviewQuality(panel, takeWorkshopQuality(params).input);
+  assert.equal(panel.quality.score, 8.5);
+  const session = { snapshot: panel, scope: { token: panel.token } };
+  const request = { action: 'optimize', token: panel.token, key: panel.qualityKey, target: 9, ids: ['side'] };
+  assert.match((await qualityAction(session, request)).structuredContent.message, /game-camera/);
+  assert.equal(card(target, 'read_stage2_review').decision, 'PENDING');
+  await submit(panel, { decision: 'APPROVED', selectedId: 'side' });
+  await assert.rejects(qualityAction(session, request), /变化/);
+  const { record } = await readWorkshopHistory({ projectPath: repo, workItemPath, recordId: panel.historyId });
+  assert.equal(record.quality.score, 8.5);
+  await submit(await card(gameLoop), { decision: 'APPROVED' });
+  await submit(await card({ kind: 'gdd-release-scope', briefPath: productRef.path }), { decision: 'APPROVED' });
+  await submit(await card(core), { decision: 'APPROVED' });
+  const work = loadWork(repo, workItemPath);
+  const rows = listProjectWorkshopReviewResults(repo, workItemPath, work);
+  const camera = rows.find(row => row.kind === 'game-camera');
+  const { affectedIds } = planProjectReviewReset(repo, workItemPath, work, rows, camera, '修改主视角');
+  assert.deepEqual(rows.filter(row => affectedIds.includes(row.id)).map(row => row.kind),
+    ['game-camera', 'gdd-game-loop', 'gdd-release-scope', 'core-loop']);
+  const position = rows.find(row => row.kind === 'gdd-positioning');
+  const reset = planProjectReviewReset(repo, workItemPath, work, rows, position, '调整目标玩家');
+  assert.deepEqual(rows.filter(row => reset.affectedIds.includes(row.id)).map(row => row.kind),
+    ['gdd-positioning', 'game-camera', 'gdd-game-loop', 'gdd-release-scope', 'core-loop']);
+});
 
 /** 每次换稿都使用相同的推荐模式，确保设计只来自用户的实际选择。 */
 test('盈利卡回读和续作只确定本版边界，具体盈利点留到模块 V1，退回和换稿不沿用旧方案', async (t) => {
@@ -440,7 +542,7 @@ test('分组确认及版本范围、成长与验收复审绑定当前产品文�
   await assert.rejects(advance(2, spec));
   await assert.rejects(card(target('gdd-release-scope')));
   // 同一组中的次要章节也必须存在、唯一且有正文，不能只展示主章节后确认。
-  for (const invalid of [gddText().replace('## 体验表达', '## 新标题'), gddText().replace('体验表达的具体方案。', ''),
+  for (const invalid of [gddText().replace('## 体验表达', '## 新标题'), gddText().replace(/视角豁免：[^\n]+\n体验表达的具体方案。/, ''),
     gddText() + '\n## 体验表达\n重复正文']) {
     await put(productRef.path, invalid);
     assert.throws(() => card(target('gdd-positioning'), 'read_stage2_review'), /体验表达/);

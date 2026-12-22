@@ -1,7 +1,8 @@
 import { STAGES } from './constants.mjs';
 import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
 import { WorkflowError, readJson } from './io.mjs';
-import { historyScope, historyIndexes, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES } from './workshop-history-store.mjs';
+import { historyScope, historyIndexes, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES,
+  readReviewQuality, writeReviewQuality } from './workshop-history-store.mjs';
 
 const READ = 'read_workshop_history';
 const key = { type: 'string', pattern: '^[a-f0-9]{64}$' };
@@ -59,11 +60,16 @@ export async function recordWorkshopHistory(repo, input) {
         || (input.viewOnly && row.events.length)) return false;
       // 初次快照可能只有推荐预选。保留首稿摘要，详情改用同轮实际所见的确认稿和用户选择。
       if ((kind === 'technical-plan' && snapshot.technicalRoutes?.length && decision !== 'PENDING')
-        || (kind === 'monetization' && snapshot.languageOptions && decision === 'APPROVED')) {
+        || (kind === 'monetization' && snapshot.languageOptions && decision === 'APPROVED')
+        || (kind === 'game-camera' && decision === 'APPROVED')) {
+        const candidateScores = kind === 'game-camera' && readReviewQuality(scope, row);
         row.initialBody = row.body;
         row.body = await freezeHistory(scope, id, snapshot);
-        // 用户选定的路线和语言可能改变了原始方案，不能沿用预选稿的评分。
-        if (row.body !== row.initialBody) {
+        // 只选方案时可重绑原候选分数；修改了镜头参数就不能沿用预选稿的评分。
+        const selected = snapshot.camera?.candidates.find(candidate => candidate.id === selectedId);
+        const sameSettings = selected && JSON.stringify(selected.settings) === JSON.stringify(snapshot.selectionDetails?.settings);
+        if (sameSettings && candidateScores) await writeReviewQuality(scope, row, candidateScores);
+        else if (row.body !== row.initialBody) {
           delete row.quality;
           delete row.qualityBody;
           delete row.qualityRef;

@@ -43,7 +43,7 @@ export function assertProducedAfter(repo, request, product, label) {
 }
 
 /** 验证单帧 PNG 的区块边界和校验码。只处理文件结构，不对截图解码、评分或推断画面内容。 */
-function validPngStructure(bytes) {
+export function validPngStructure(bytes) {
   if (imageType(bytes) !== 'image/png' || bytes.length < 57 || bytes.readUInt32BE(8) !== 13
       || bytes.toString('ascii', 12, 16) !== 'IHDR') return false;
   const crc = zlib.crc32 ?? portableCrc32;

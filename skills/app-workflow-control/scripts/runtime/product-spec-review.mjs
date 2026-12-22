@@ -74,6 +74,17 @@ function sectionTexts(kind, text, titles) {
   });
 }
 
+/** 只有定位卡明确展示的固定平面说明可免除相机选择。只接纳正文首行，避免示例、引用和代码块意外豁免。 */
+export function gameCameraExemption(text) {
+  const [section] = sectionTexts('gdd-positioning', text, ['体验表达']);
+  const first = section.split(/\r?\n/).slice(1).find(line => line.trim());
+  const reason = first?.match(/^视角豁免：固定平面｜(.+)$/u)?.[1].trim();
+  if (first?.startsWith('视角豁免') && (!reason || /^(?:无|待定|暂无|不适用|[-—]+)$/u.test(reason))) {
+    throw new WorkflowError('固定平面游戏请在「体验表达」正文首行写明「视角豁免：固定平面｜具体原因」');
+  }
+  return reason;
+}
+
 /** 新送审始终按分组摘要绑定各章边界，末组绑定全文字节。 */
 export function productReviewSource(kind, text, ref) {
   const titles = reviewGroups[kind][1];

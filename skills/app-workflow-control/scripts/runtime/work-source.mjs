@@ -2,6 +2,20 @@
 const sources = new WeakMap();
 // 以本次加载的基线引用为键。重新加载或更换基线后须再次核验，工作项文件不保存选择副本。
 const monetizationBySource = new WeakMap();
+// 项目本身尚无 gameProjectRef，阶段 3 与后续生产都只读取本轮已核验的视角。
+const cameraBySource = new WeakMap();
+
+/** 重新校验前清空旧值，避免依据失效后仍把上次选择交给下游。 */
+export function bindGameCameraSource(work, camera) {
+  const source = work.gameProjectRef ?? work;
+  if (camera) cameraBySource.set(source, camera);
+  else cameraBySource.delete(source);
+}
+
+/** 只提供用户签署的镜头参数，固定平面豁免和独立增量都不推断视角。 */
+export function getWorkGameCamera(work) {
+  return cameraBySource.get(work?.gameProjectRef ?? work);
+}
 
 /** 复用阶段校验中读取的盈利决定与界面语言，避免模块初始化和状态查询重复打开产品文档。 */
 export function bindMonetizationSource(reference, selectedId, channels, languages) {

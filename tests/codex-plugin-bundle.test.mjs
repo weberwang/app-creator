@@ -405,7 +405,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const languageDefaults = projectWorkshop.inputSchema.properties.languageDefaults;
   assert.deepEqual(languageDefaults.required, ['languages', 'defaultLanguage']);
   const languageChoice = tools.find(({ name }) => name === 'submit_stage2_review').inputSchema.properties.selectionDetails;
-  assert.deepEqual(languageChoice.properties, languageDefaults.properties);
+  assert.deepEqual(languageChoice.oneOf[0].properties, languageDefaults.properties);
+  assert.ok(languageChoice.oneOf[1].properties.settings);
   assert.match(handshake.instructions, /show_app_workshop/);
   for (const name of ['submit_v1_entity_panel', 'submit_production_sketch_review', 'submit_stage5_review', 'read_stage5_review_image',
     'read_stage5_review_model', 'read_production_animation_frame', 'export_production_animation_atlas', 'submit_stage2_review',
@@ -414,7 +415,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   }
   const [stage3View] = replies.find(({ id }) => id === 12).result.contents;
   assert.equal(stage3View.uri, 'ui://app-workshop/v4/stage3-review-entities.html');
-  assert.match(stage3View.text, /renderWorkshopReviewMarkdown\(elements\.concept, snapshot\.reviewBodyHtml, overview\)/u);
+  assert.match(stage3View.text, /renderWorkshopReviewMarkdown\(elements\.concept, overview \? snapshot\.reviewBodyHtml : undefined, overview\)/u);
+  assert.doesNotMatch(stage3View.text, /function createGameCameraReview/);
   assert.match(stage3View.text, /<table aria-label="数据属性">[\s\S]*?<tbody id="fields">/u);
   assert.match(stage3View.text, /id="section-groups"[\s\S]*?id="section-items"[\s\S]*?id="feedback"/u);
   assert.match(stage3View.text, /id="approve"[^>]* type="button">确认审阅<\/button>/u);
@@ -480,6 +482,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.equal(stage2Resource.uri, 'ui://app-workshop/v4/stage2-review.html');
   assert.equal(stage2Resource.mimeType, resource.mimeType);
   assert.match(stage2Resource.text, /submit_stage2_review/);
+  assert.match(stage2Resource.text, /function createGameCameraReview\(/);
+  assert.doesNotMatch(stage2Resource.text, /<!-- GAME_CAMERA_REVIEW -->/);
   assert.match(stage2Resource.text, /id="language-list"[\s\S]*id="default-language"/);
   const [v3Resource] = replies.find(({ id }) => id === 11).result.contents;
   assert.equal(v3Resource.mimeType, resource.mimeType);

@@ -129,6 +129,25 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
     const id = await storeAsset(file.bytes, file.mimeType);
     assets.push({ id, title, mimeType: file.mimeType });
   }
+  if (snapshot.reviewKind === 'game-camera' && snapshot.camera) {
+    const { dimension, scene, recommendedId, reason, specified, candidates } = snapshot.camera;
+    // 仅存已展示的候选与图片。参数以名称和值归档，沿用历史审阅的敏感字段过滤规则。
+    const parameters = settings => project(Object.entries(settings).map(([name, value]) => ({ name, value })));
+    content.camera = { dimension, scene: project(scene), recommendedId, reason: project(reason), specified: project(specified),
+      candidates: candidates.map(({ id, label, view, benefit, risk, controls, cost, settings }) => ({
+        id, label: project(label), view: project(view), benefit: project(benefit), risk: project(risk),
+        controls: project(controls), cost: project(cost), settings: parameters(settings),
+      })) };
+    if (snapshot.selectionDetails?.settings) content.selectionDetails = { settings: parameters(snapshot.selectionDetails.settings) };
+    for (const candidate of candidates) {
+      for (const image of candidate.images) {
+        await freeze((project(candidate.label) || candidate.id) + ' · ' + image.label, () => {
+          const bytes = Buffer.from(image.src.slice(image.src.indexOf(',') + 1), 'base64');
+          return { bytes, mimeType: imageType(bytes) };
+        });
+      }
+    }
+  }
   if (snapshot.reviewDiagram) {
     const title = project(snapshot.reviewDiagram.title) || '审阅图件';
     content.reviewDiagram = { title };

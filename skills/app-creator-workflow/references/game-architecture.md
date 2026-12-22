@@ -2,6 +2,8 @@
 
 <a id="stage-3-technical-plan"></a>
 
+按[阶段 2 游戏视角决定](../../app-workflow-control/references/game-camera.md)读取用户实际选择和调整后的参数。2D 技术方案交代可见格数、输入到地块的映射、图层排序、镜像和地图边界。3D 技术方案交代投影、跟随目标、角度、距离、遮挡与镜头碰撞。混合模式说明切换与恢复条件。只有实质改变观察关系和操作方式才回到视角卡复核。
+
 ## 阶段 3 制作技术方案
 
 Unity 项目先按 [UniTask 必备依赖检查](../../app-stack-unity/references/engineering.md#unity-async)核实安装情况，在技术方案中列明版本、引用方和验证方式。尚未安装时立即提醒用户补装，保留该依赖及异步契约。

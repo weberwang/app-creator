@@ -89,3 +89,51 @@ export function workshopMarkdownTables(text) {
   }
   return tables;
 }
+
+/** 从真实 Markdown 标题生成审阅层级，代码围栏中的井号仍属于正文。 */
+export function markdownReviewSections(text, globalFields, digest) {
+  const root = { children: [], lines: [] };
+  const stack = [{ level: 0, node: root }];
+  let fence;
+  for (const line of text.split(/\r?\n/)) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = undefined;
+      stack.at(-1).node.lines.push(line);
+      continue;
+    }
+    const heading = !fence && line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/);
+    if (!heading) {
+      stack.at(-1).node.lines.push(line);
+      continue;
+    }
+    const level = heading[1].length;
+    while (stack.at(-1).level >= level) stack.pop();
+    const parent = stack.at(-1).node;
+    const title = heading[2].trim();
+    const id = `section-${digest(`${parent.id ?? 'root'}\n${title}\n${parent.children.length}`).slice(0, 20)}`;
+    const node = { id, title, heading: line, lines: [], children: [] };
+    parent.children.push(node);
+    stack.push({ level, node });
+  }
+  // 唯一文档标题作为外层说明，章节从其真实下级标题开始展示。
+  let container = root;
+  const overview = [...root.lines];
+  if (root.children.length === 1 && root.children[0].children.length) {
+    container = root.children[0];
+    overview.push(container.heading, ...container.lines);
+  }
+  if (container.children.length < 2 && !container.children[0]?.children.length) return undefined;
+  const renderMarkdown = createWorkshopMarkdownRenderer(text);
+  // 保留原文和章节标识供版本校验，显示内容统一使用经过工坊解析的 Markdown。
+  const project = (node) => {
+    const description = node.lines.join('\n').trim();
+    return { id: node.id, title: workshopMarkdownLabel(node.title), description, descriptionHtml: renderMarkdown(description),
+      // 属性面板跟随引用清单的实际章节，方案表格和其他章节仍按原层级展示。
+      ...(globalFields && description.includes(globalFields.linkText) && { globalEntities: globalFields.entities }),
+      ...(node.children.length ? { children: node.children.map(project) } : {}) };
+  };
+  const reviewOverview = overview.join('\n').trim();
+  return { items: container.children.map(project), reviewOverview, reviewBodyHtml: renderMarkdown(reviewOverview) };
+}

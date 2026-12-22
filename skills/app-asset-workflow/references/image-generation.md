@@ -2,6 +2,8 @@
 
 适用于阶段 4 全局风格草图、角色设定、App 代表稿、V2 模块稿及这些图稿的修订。按[生成前约束](style-and-production.md#生成前约束)编写实际提示词。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，确认代表稿后再生成适用的角色设定图。
 
+阶段 2 的[游戏视角示意图](../../app-workflow-control/references/game-camera.md)也遵循下文的文案、委派与原图保存要求。对比时始终复用同一场景、任务和画面比例，按候选改变观察方式。把主图及必要的遮挡、缩放、切换对照图写入视角清单，随 `game-camera` 送审。此处无需阶段 4 的风格决定或出图请求。阶段 4 与 V2 出图时读取已确认视角，保持构图和交互尺度一致。
+
 ## 工坊卡片生成与回填
 
 把请求的 `promptInstructions` 落实到实际提示词。无论使用本机 Codex、宿主工具还是交付提示词，都先按[生图文案约束](style-and-production.md#生图文案约束)确定图形表达和必要文字。游戏、应用和设备界面稿必须准备 `generationInputs` 并运行校验，其他稿件按需使用。保留准备器输出的完整文案约束段。实际生图和编辑遵守宿主委派规则，要求委派时将已确认的风格、任务清单、原图及附件顺序一并交给 `image_generator`。

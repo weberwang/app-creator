@@ -124,7 +124,7 @@ function visibleTabs(value) {
   // 首卡只接收整份推荐的修改意见，不为风格或色板生成可单独编辑的标签。
   if (value.reviewKind === 'global-style') return [];
   // 盈利模式由工作流固定定义，只允许单选。方案正文中的章节仍能单独提交意见。
-  const options = value.reviewKind === 'monetization' ? [] : peers(value.options, 'label');
+  const options = ['monetization', 'game-camera'].includes(value.reviewKind) ? [] : peers(value.options, 'label');
   return [...options, ...peers(value.items, 'title'), ...globalFields(value.globalEntities)];
 }
 

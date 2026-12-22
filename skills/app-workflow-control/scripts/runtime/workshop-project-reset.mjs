@@ -14,6 +14,10 @@ function dependsOnReview(row, selected) {
   if (stage === 0) return !selected.kind && row.kind === 'critical-decisions';
   if (stage !== 1) return false;
   if (selected.kind === 'monetization') return true;
+  // 视角位于定位和玩法之间。调整镜头不撤销产品定位与盈利选择。
+  if (selected.kind === 'gdd-positioning' && !selected.cameraExemption
+    && ['game-camera', 'gdd-game-loop'].includes(row.kind)) return true;
+  if (selected.kind === 'game-camera') return ['gdd-game-loop', GDD_FINAL_REVIEW, 'core-loop'].includes(row.kind);
   // 核心循环依赖 GDD 定稿，定稿又引用全部前置分组的真实决定。
   const final = row.kind === 'core-loop' ? GDD_FINAL_REVIEW : row.kind;
   return final === selected.kind || Object.hasOwn(productFinalSections(final) ?? {}, selected.kind);

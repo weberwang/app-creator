@@ -17,9 +17,10 @@ import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
 import { progressCleanup } from './workflow-cleanup.mjs';
-import { createWorkshopMarkdownRenderer, renderWorkshopMarkdown, workshopMarkdownLabel } from './app-workshop-markdown.mjs';
+import { markdownReviewSections, renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
-import { GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
+import { gameCameraExemption, GDD_FINAL_REVIEW, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
+import { readGameCamera } from './game-camera.mjs';
 import { assertProjectReviewDiagram, readProjectReviewDiagram } from './project-review-diagram.mjs';
 import { currentProductReview, inspectProductStage, productConceptApprovals } from './product-stage-gates.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
@@ -40,7 +41,11 @@ const PROJECT_REVIEW_SLOTS = [
   { stage: 1, directory: 'stage1-concept-reviews', prefix: '', title: '立项构想', kind: undefined },
   { stage: 1, directory: 'stage1-concept-reviews', prefix: 'critical-decisions-', title: '立项关键决定', kind: 'critical-decisions' },
   { stage: 2, directory: 'stage2-reviews', prefix: 'monetization-', kind: 'monetization' },
-  ...Object.entries(PRODUCT_REVIEW_TITLES).map(([kind, title]) => ({ stage: 2, directory: 'stage2-reviews', prefix: `${kind}-`, title, kind })),
+  // 投影按前置顺序构造，视角只在游戏定位与玩法分组之间参与核验。
+  ...Object.entries(PRODUCT_REVIEW_TITLES).flatMap(([kind, title]) => [
+    { stage: 2, directory: 'stage2-reviews', prefix: `${kind}-`, title, kind },
+    ...(kind === 'gdd-positioning' ? [{ stage: 2, directory: 'stage2-reviews', prefix: 'game-camera-', title: '游戏视角', kind: 'game-camera' }] : []),
+  ]),
   { stage: 2, directory: 'stage2-reviews', prefix: 'core-loop-', title: '核心循环试玩', kind: 'core-loop' },
   { stage: 3, directory: 'stage3-reviews', prefix: 'technical-plan-', title: '技术方案', kind: 'technical-plan' },
   { stage: 4, directory: FOUNDATION_STYLE_REVIEW_DIRECTORY, prefix: 'global-style-', title: '全局视觉方向', kind: 'global-style' },
@@ -113,6 +118,9 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
   const documents = new Map();
   for (const item of PROJECT_REVIEW_SLOTS) {
     if ((item.stage === 4) !== (work.workItemType === 'FOUNDATION')) continue;
+    // 产品改为固定平面并明确豁免后，旧视角只保留历史，避免重新出现不可操作的待审项。
+    if (item.kind === 'game-camera' && results.some(row => row.kind === 'gdd-positioning'
+      && row.cameraExemption && !row.sourceChanged && row.decision === 'APPROVED')) continue;
     const location = reviewLocation(`${evidenceRoot}/${item.directory}`, workKey, item.stage, item.kind);
     const path = location.path + (location.key ? '#' + location.key : '');
     try {
@@ -150,6 +158,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
       let sourceChanged = false;
       let unavailable = false;
       let technicalText;
+      let cameraExemption;
       const currentRefs = [];
       for (const ref of [slot.conceptRef, slot.reviewRef, slot.prototypeRef, slot.basis?.globalDataDraftRef, slot.basis?.technicalRoutesRef].filter(Boolean)) {
         try {
@@ -158,9 +167,17 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
             continue;
           }
           // 附带的 HTML 原型独立按文件摘要校验，不参与文档章节提取。
-          const current = readReviewSource(root, ref.path, '审阅来源', ref === slot.prototypeRef ? undefined : item.kind, false, documents);
+          const camera = item.kind === 'game-camera' && ref === slot.reviewRef;
+          const current = readReviewSource(root, ref.path, '审阅来源', ref === slot.prototypeRef ? undefined : item.kind, camera, documents);
           currentRefs.push(current.ref);
+          if (camera) {
+            // 重新读取当前清单，让连续换图也能使旧重审按钮失效，并区分可重审和缺图。
+            const { cameraRefs } = readGameCamera(root, current.text, { preview: false });
+            currentRefs.push(cameraRefs);
+            if (!isDeepStrictEqual(slot.basis?.cameraRefs, cameraRefs)) sourceChanged = true;
+          }
           if (!sameRef(current.ref, ref)) sourceChanged = true;
+          else if (item.kind === 'gdd-positioning') cameraExemption = gameCameraExemption(current.text);
           else if (item.stage === 3 && ref === slot.reviewRef && record?.decision === 'APPROVED') technicalText = current.bytes.toString('utf8');
         } catch { unavailable = sourceChanged = true; }
       }
@@ -180,6 +197,15 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         } catch { unavailable = true; }
       }
       const materialChanged = sourceChanged;
+      const positioning = results.find(row => row.kind === 'gdd-positioning');
+      if (active && item.kind === 'game-camera' && (!positioning?.productCurrent || positioning.cameraExemption
+        || positioning.decision !== 'APPROVED' || !sameRef(slot.basis?.positioningRef, positioning.reviewRef))) sourceChanged = true;
+      if (active && item.kind === 'gdd-game-loop') {
+        const camera = results.find(row => row.kind === 'game-camera' && row.currentDecision && row.decision === 'APPROVED');
+        if (!positioning?.productCurrent || positioning.decision !== 'APPROVED' || positioning.productPath !== slot.reviewRef?.path
+          || (positioning.cameraExemption ? slot.basis?.cameraDecisionRef
+            : !camera || !sameRef(slot.basis?.cameraDecisionRef, camera.reviewRef))) sourceChanged = true;
+      }
       if (priorRound && !retainChoice) sourceChanged = true;
       if (active && Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind)) {
         // 盈利选择与章节一起冻结，不能把上一版章节带入新方案。
@@ -219,7 +245,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
-        ...((item.stage === 3 || item.kind === 'monetization') && record?.selectionDetails && { selectionDetails: record.selectionDetails }),
+        ...(cameraExemption && { cameraExemption }),
+        ...((item.stage === 3 || item.kind === 'monetization' || item.kind === 'game-camera') && record?.selectionDetails && { selectionDetails: record.selectionDetails }),
         ...(slot.decisionRef && { reviewRef: slot.decisionRef, userMessageRef: record.userMessageRef,
           decisionSource: reviewDecisionSource(record.userMessageRef),
           ...(record.inheritedFrom && { approvalSource: 'inherited' }) }), resettable,
@@ -431,7 +458,7 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
   if (diagram) variant.basis = { ...variant.basis, reviewDiagram: diagram.refs };
   const prototype = variant.prototype ? readPlaytestHtml(root, args.prototypePath) : undefined;
   const revision = config.reviewRevision?.(work) ?? projectReviewRevision(work);
-  return { root, workItemPath, title: work.objective, text, ref, prototypeRef: prototype?.ref, prototypeHtml: prototype?.html, variant, refField: config.refField,
+  return { root, workItemPath, title: work.objective, text: variant.reviewText ?? text, ref, prototypeRef: prototype?.ref, prototypeHtml: prototype?.html, variant, refField: config.refField,
     workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory, reviewDiagram: diagram?.preview,
     location, drawioHash: diagram?.drawioHash, previousRoot: work.returnRecord?.evidenceRoot };
 }
@@ -492,54 +519,6 @@ function readSelectionDetails(config, variant, source) {
   return config.selectionDetails?.normalize(selectionDetails, { decision, selectedId, variant });
 }
 
-/** 从真实 Markdown 标题生成审阅层级，代码围栏中的井号仍属于正文。 */
-function markdownReviewSections(text, globalFields) {
-  const root = { children: [], lines: [] };
-  const stack = [{ level: 0, node: root }];
-  let fence;
-  for (const line of text.split(/\r?\n/)) {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (marker) {
-      if (!fence) fence = marker[1];
-      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = undefined;
-      stack.at(-1).node.lines.push(line);
-      continue;
-    }
-    const heading = !fence && line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/);
-    if (!heading) {
-      stack.at(-1).node.lines.push(line);
-      continue;
-    }
-    const level = heading[1].length;
-    while (stack.at(-1).level >= level) stack.pop();
-    const parent = stack.at(-1).node;
-    const title = heading[2].trim();
-    const id = `section-${digest(`${parent.id ?? 'root'}\n${title}\n${parent.children.length}`).slice(0, 20)}`;
-    const node = { id, title, heading: line, lines: [], children: [] };
-    parent.children.push(node);
-    stack.push({ level, node });
-  }
-  // 唯一文档标题作为外层说明，章节从其真实下级标题开始展示。
-  let container = root;
-  const overview = [...root.lines];
-  if (root.children.length === 1 && root.children[0].children.length) {
-    container = root.children[0];
-    overview.push(container.heading, ...container.lines);
-  }
-  if (container.children.length < 2 && !container.children[0]?.children.length) return undefined;
-  const renderMarkdown = createWorkshopMarkdownRenderer(text);
-  // 保留原文和章节标识供版本校验，显示内容统一使用经过工坊解析的 Markdown。
-  const project = (node) => {
-    const description = node.lines.join('\n').trim();
-    return { id: node.id, title: workshopMarkdownLabel(node.title), description, descriptionHtml: renderMarkdown(description),
-      // 属性面板跟随引用清单的实际章节，方案表格和其他章节仍按原层级展示。
-      ...(globalFields && description.includes(globalFields.linkText) && { globalEntities: globalFields.entities }),
-      ...(node.children.length ? { children: node.children.map(project) } : {}) };
-  };
-  const reviewOverview = overview.join('\n').trim();
-  return { items: container.children.map(project), reviewOverview, reviewBodyHtml: renderMarkdown(reviewOverview) };
-}
-
 /** 读取决定时按真实字节复核摘要。换稿迁移选择不能信任活动槽中没有凭据的批准声明。 */
 function storedProjectDecision(root, slot) {
   if (!slot?.decisionRef) return;
@@ -562,7 +541,7 @@ function panelState(config, target, slot, token, record = storedProjectDecision(
   const routes = routeReviewPanel(target, slot, record);
   const text = routes?.reviewText ?? target.text;
   const globalFields = target.variant.globalFields;
-  const sections = markdownReviewSections(text, globalFields);
+  const sections = markdownReviewSections(text, globalFields, digest);
   const reviewOverview = sections?.reviewOverview ?? text;
   const overviewEntities = globalFields && reviewOverview.includes(globalFields.linkText) ? globalFields.entities : undefined;
   const value = { title: target.title, ...config.present(target), ...routes, ...sections,
@@ -766,7 +745,7 @@ function inheritedProjectDecision(config, target, slot, previous) {
     const source = projectInheritanceSource(target, previous);
     if (!source) return;
     const record = storedProjectDecision(target.root, source);
-    if (record?.decision !== 'APPROVED' || !isDeepStrictEqual(record.selectionDetails, slot.routeDraft?.selectionDetails)) return;
+    if (record?.decision !== 'APPROVED' || (!target.variant.camera && !isDeepStrictEqual(record.selectionDetails, slot.routeDraft?.selectionDetails))) return;
     panelState(config, target, source, undefined, record);
     if (config.stage === 3) assertTechnicalRouteApproval(target.root, record, target.text);
     return { ...record, generation: slot.generation, basis: slot.basis, inheritedFrom: source.decisionRef };

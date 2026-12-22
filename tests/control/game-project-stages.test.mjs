@@ -11,6 +11,7 @@ import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { getWorkGameCamera } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
@@ -25,6 +26,9 @@ import { withModuleRules } from './module-rules-fixture.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { visualResearchFixture } from './visual-research-fixture.mjs';
+import { callStage4StyleReviewTool, SHOW_STAGE4_STYLE_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
+import { resolveWorkshopImageTargets } from '../../skills/app-workflow-control/scripts/runtime/workshop-image-targets.mjs';
 
 const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
 
@@ -49,17 +53,40 @@ function passed(result) {
   return JSON.parse(result.stdout);
 }
 
+/** 确认产品定位后选用非推荐视角，并从卡片调整显示范围，区分候选草案与签署值。 */
+async function approveMiningCamera(repo, workItemPath, briefPath) {
+  const positioning = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'gdd-positioning', briefPath });
+  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: positioning.token, decision: 'APPROVED' });
+  const settings = { 运动: '平面八向', 朝向与镜像: '按移动方向旋转', 镜头移动: '跟随矿车', 显示范围: '周围十格', 遮挡: '无' };
+  const candidates = [
+    { id: 'side', view: '侧视', label: '侧视采矿', benefit: '便于判断落差', risk: '难判断纵深', controls: '左右移动和跳跃',
+      cost: '需制作跳跃动作', settings: { ...settings, 运动: '横向跳跃', 朝向与镜像: '左右翻转' }, images: { 主图: 'docs/side.png' } },
+    { id: 'top', view: '正俯视', label: '俯视矿区', benefit: '可观察各方向矿石', risk: '缺少落差提示', controls: '八向移动',
+      cost: '需制作转向动画', settings, images: { 主图: 'docs/top.png' } },
+  ];
+  for (const { label, images } of candidates) writeFileSync(join(repo, images.主图), syntheticDesignPng(label, 640, 360));
+  const cameraRef = write(repo, 'docs/camera.json', {
+    dimension: '2d', scene: '矿车抵达矿脉入口', recommendedId: 'side', reason: '首个矿区侧重高低落差', candidates,
+  });
+  const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'game-camera', briefPath: cameraRef.path });
+  return callStage2ReviewTool(repo, 'submit_stage2_review', {
+    token: card.token, decision: 'APPROVED', selectedId: 'top', selectionDetails: { settings: { ...settings, 显示范围: '周围八格' } },
+  });
+}
+
 test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并持续有效', async (t) => {
   const { repo, call } = fixture(t);
   const previousTokens = process.env.STAGE3_REVIEW_TOKENS_DIR;
   const previousStage1 = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
   const previousStage2Tokens = process.env.STAGE2_REVIEW_TOKENS_DIR;
+  const previousStage4Tokens = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
   const previousStage5Tokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
   const reviewTabs = join(repo, 'review-tabs');
   process.env.STAGE3_REVIEW_TOKENS_DIR = join(repo, 'tokens');
   process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(repo, 'stage1-tokens');
   process.env.STAGE2_REVIEW_TOKENS_DIR = join(repo, 'stage2-tokens');
+  process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = join(repo, 'stage4-tokens');
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'stage5-tokens');
   process.env.WORKSHOP_REVIEW_TABS_DIR = reviewTabs;
   t.after(() => {
@@ -69,6 +96,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     else process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = previousStage1;
     if (previousStage2Tokens === undefined) delete process.env.STAGE2_REVIEW_TOKENS_DIR;
     else process.env.STAGE2_REVIEW_TOKENS_DIR = previousStage2Tokens;
+    if (previousStage4Tokens === undefined) delete process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
+    else process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR = previousStage4Tokens;
     if (previousStage5Tokens === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
     else process.env.STAGE5_REVIEW_TOKENS_DIR = previousStage5Tokens;
     if (previousTabs === undefined) delete process.env.WORKSHOP_REVIEW_TABS_DIR;
@@ -118,7 +147,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const flowPreviewBytes = syntheticDesignPng('游戏循环', 6, 6);
   write(repo, flowSource, flowSourceText);
   writeFileSync(join(repo, flowPreview), flowPreviewBytes);
-  const productWithDiagram = gddText().replace('完整游戏循环的具体方案。', [
+  const productWithDiagram = gddText().replace(/^视角豁免：.*$/mu, '驾驶矿车探索矿区。').replace('完整游戏循环的具体方案。', [
     '完整游戏循环的具体方案。', '', '[审阅图源文件](../plans/game-loop.drawio)', '[审阅图预览](../plans/game-loop.png)',
   ].join('\n'));
   const definition = {
@@ -126,6 +155,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     prototypeRef, gameLoop: { start: '进场', action: '采矿', resolution: '容量判定', feedback: '背包计数', result: '返航', next: '再玩一次' },
   };
   definition.monetizationReview = await approveMonetization(repo, projectPath, write(repo, 'docs/monetization.md', '本版暂无商业化').path);
+  const camera = await approveMiningCamera(repo, projectPath, definition.productRef.path);
   const gameLoopCard = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
     workItemPath: projectPath, kind: 'gdd-game-loop', briefPath: definition.productRef.path,
   });
@@ -136,6 +166,9 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   write(repo, flowSource, flowSourceText);
   definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
   const gameLoopDecision = JSON.parse(readFileSync(join(repo, definition.gddReviews['gdd-game-loop'].cardDecisionRef.path), 'utf8'));
+  assert.deepEqual(gameLoopDecision.basis.cameraDecisionRef, camera.decisionRef);
+  const cameraDecision = JSON.parse(readFileSync(join(repo, camera.decisionRef.path), 'utf8'));
+  assert.deepEqual(cameraDecision.basis.positioningRef, definition.gddReviews['gdd-positioning'].cardDecisionRef);
   assert.deepEqual(gameLoopDecision.basis.reviewDiagram.sourceRef, gameLoopCard.reviewDiagram.sourceRef);
   assert.deepEqual(gameLoopDecision.basis.reviewDiagram.previewRef, gameLoopCard.reviewDiagram.previewRef);
   const unapproved = submit('no-approval', definition);
@@ -148,6 +181,18 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
   });
   const approvedLoop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pendingLoop.token, decision: 'APPROVED' });
+  // 即使替换整个玩法组决定并重算摘要，也不允许跳过视角或拼入另一轮的定位。
+  const forged = structuredClone(definition);
+  const forgedLoop = structuredClone(gameLoopDecision);
+  delete forgedLoop.basis.cameraDecisionRef;
+  const reviews = `${root}/stage2-reviews`;
+  forged.gddReviews['gdd-game-loop'].cardDecisionRef = write(repo, reviews + '/forged-loop.json', forgedLoop);
+  assert.match(submit('skip-camera', forged).stderr, /游戏视角.*卡片决定/);
+  const alteredCamera = structuredClone(cameraDecision);
+  alteredCamera.basis.positioningRef = definition.monetizationReview.cardDecisionRef;
+  forgedLoop.basis.cameraDecisionRef = write(repo, reviews + '/forged-camera.json', alteredCamera);
+  forged.gddReviews['gdd-game-loop'].cardDecisionRef = write(repo, reviews + '/forged-loop.json', forgedLoop);
+  assert.match(submit('wrong-positioning', forged).stderr, /游戏视角.*产品方案/);
   // 按状态提示显式解除等待后，前面已确认的所有分组仍须属于同一审阅轮次。
   passed(call('transition', ...shared, '--to', 'INTAKE', '--return-resolution', '原试玩稿已经确认'));
   const existingLoop = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
@@ -162,6 +207,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     ...definition, approval: approvedLoop.approval,
   }));
   assert.match(technicalStage.metadata.progress, /^进度 3·/);
+  assert.equal(technicalStage.metadata.gameCamera.settings.显示范围, '周围八格');
   assert.match(technicalStage.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
   assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
 
@@ -308,10 +354,38 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(compactProgress.stdout.trim(), '进度 3·已完成');
 
   write(repo, '.workflow-control/work-items/unrelated-broken.json', '{');
-  const created = passed(call('init', '--stack', 'phaser', '--type', 'FOUNDATION', '--id', 'foundation', '--objective', '架构回读'));
+  const created = passed(call('init', '--stack', 'phaser', '--type', 'FOUNDATION', '--id', 'foundation', '--objective', '架构回读',
+    '--design-image-method', 'prompt-handoff'));
+  assert.deepEqual(created.metadata.gameCamera, technicalStage.metadata.gameCamera);
   assert.ok(created.next.some((step) => step.includes('只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合')));
   const foundation = loadWork(repo, created.metadata.workItemPath);
   assert.equal(foundation.gameProjectRef.path, projectPath);
+  assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
+  assert.equal(getWorkGameCamera(foundation).selectedId, 'top');
+  assert.equal(getWorkGameCamera(foundation).settings.显示范围, '周围八格');
+  assert.deepEqual(getWorkGameCamera(foundation).cameraDecisionRef, camera.decisionRef);
+  // 重新打开工作项制作草图时仍应拿到实际确认的参数，不能沿用推荐视角或调整前的值。
+  const styleProposal = write(repo, 'docs/mining-style.json', {
+    schemaVersion: '1.0', workItemId: foundation.workItemId, projectId: foundation.projectId, stack: foundation.stack,
+    visualResearchRef: visualResearchFixture(repo, foundation.projectId, foundation.stack),
+    recommendedId: 'pixel-art', reason: '用像素块区分矿石和轨道。',
+  });
+  const scope = { workItemPath: created.metadata.workItemPath, stageId: foundation.stageId };
+  const style = await callStage4StyleReviewTool(repo, SHOW_STAGE4_STYLE_REVIEW, {
+    workItemPath: scope.workItemPath, proposalPath: styleProposal.path,
+  });
+  await callStage4StyleReviewTool(repo, 'submit_stage4_style_review', { token: style.token, decision: 'APPROVED', selectedId: 'pixel-art' });
+  const { targets } = resolveWorkshopImageTargets(repo, scope);
+  assert.equal(targets.length, 3);
+  for (const target of targets) assert.match(target.promptFocus, /正俯视.*周围八格/);
+  // 连未选中的候选也参与签署。失效时不能从上一次检查的缓存继续读取摘要。
+  const sidePath = join(repo, 'docs/side.png');
+  const side = readFileSync(sidePath);
+  writeFileSync(sidePath, syntheticDesignPng('修改的侧视', 640, 360));
+  assert.throws(() => assertGameProjectReady(repo, foundation), /游戏视角.*图片/);
+  assert.throws(() => resolveWorkshopImageTargets(repo, scope), /游戏视角.*图片/);
+  assert.equal(getWorkGameCamera(foundation), undefined);
+  writeFileSync(sidePath, side);
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
   const report = {
     schemaVersion: '1.0', workItemId: 'foundation', stack: 'phaser', templateVersion: template.templateVersion,
@@ -343,8 +417,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   }
   write(repo, path, { ...report, layers: report.layers.map((layer) => ({ ...layer, nativePath: layer.nativePath.replace('UI/', 'WrongHost/') })) });
   assert.throws(() => assertGameArchitectureStructure(repo, foundation, manifest), /缺少.*挂载点/);
-  const sceneArgs = ['--stack', 'phaser', '--type', 'SCENE', '--id', 'level', '--objective', '采矿场景',
-    '--design-image-method', 'prompt-handoff'];
+  const sceneArgs = ['--stack', 'phaser', '--type', 'SCENE', '--id', 'level', '--objective', '采矿场景'];
   assert.match(call('init', ...sceneArgs).stderr, /生产总范围/);
   const scopePath = write(repo, 'docs/production.json', {
     schemaVersion: '1.0', scopeId: 'first', projectId: base.projectId, stack: base.stack,
@@ -452,6 +525,19 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const reuse = loadWork(repo, projectPath).transitionHistory.at(-1).baselineReuse;
   assert.equal(reuse.bindingHash, foundation.gameProjectRef.sha256);
   assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
+  // 视角、定位和玩法组原稿重签后，生产依据不变，摘要应指向新的真实决定。
+  passed(call('game-stage', ...shared, '--return-to', '2', '--reason', '复核相同视角与产品方案'));
+  const sameCamera = await approveMiningCamera(repo, projectPath, definition.productRef.path);
+  assert.notDeepEqual(sameCamera.decisionRef, camera.decisionRef);
+  definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
+  const sameLoop = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
+    workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
+  });
+  const samePlaytest = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: sameLoop.token, decision: 'APPROVED' });
+  passed(submit('same-product', { ...definition, approval: samePlaytest.approval }));
+  passed(submit('same-camera-architecture', { ...architecture, approval: (await confirmArchitecture()).approval }));
+  assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
+  assert.deepEqual(getWorkGameCamera(foundation).cameraDecisionRef, sameCamera.decisionRef);
   const rolledBack = passed(call('game-stage', ...shared, '--return-to', '2', '--reason', '核心循环变更'));
   assert.equal(rolledBack.metadata.progress, '进度 2·返工中');
   assert.deepEqual(Object.keys(loadWork(repo, projectPath).gameStageRefs), ['1']);
@@ -474,6 +560,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     ...approval, targetRef: definition.prototypeRef, userMessageRef: 'user:loop', userText: '核心循环通过',
   } }).stderr, /试玩.*卡片决定/);
   const briefPath = write(repo, 'docs/loop-v2.md', '修改后的核心循环说明').path;
+  await approveMiningCamera(repo, projectPath, definition.productRef.path);
   definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
   const loopCard = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath: projectPath, kind: 'core-loop', briefPath, prototypePath: changedPrototype.path });
   const loop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: loopCard.token, decision: 'APPROVED' });

@@ -14,6 +14,7 @@ const textReviews = new Set([
 
 /** 这些审阅允许提交文字返工，批准必须回到能查看原件或完成实际操作的入口。 */
 const materialReviews = new Set([
+  'game-camera',
   'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design', 'blockout',
   'display-plan', 'formal-design', 'decomposition', 'layout', 'model-breakdown', 'asset-review',
 ]);

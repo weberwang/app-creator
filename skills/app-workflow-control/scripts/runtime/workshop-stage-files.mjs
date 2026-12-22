@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { TRANSITIONS, VERSION, VISUAL_STAGES, WORK_ITEM_TYPES, WORK_STAGES } from './constants.mjs';
 import { foundationDataPaths } from './foundation-data.mjs';
 import { fileIdentityKey, readJson, repoPath } from './io.mjs';
-import { reviewLocation } from './project-review-storage.mjs';
+import { readReviewSlot, reviewLocation } from './project-review-storage.mjs';
 import { historyDigest } from './workshop-history-store.mjs';
 import { outputQualityTargets } from './workshop-output-quality.mjs';
 
@@ -85,7 +85,14 @@ export function workshopReviewTargets(repo, files) {
       catch { continue; } // 正在替换的目录不能影响其他工作项。
       if (work.workItemType === 'PROJECT') {
         include(reviewLocation(`${work.evidenceRoot}/stage1-concept-reviews`, key, 1).path);
-        include(reviewLocation(`${work.evidenceRoot}/stage2-reviews`, key, 2).path);
+        const camera = reviewLocation(`${work.evidenceRoot}/stage2-reviews`, key, 2, 'game-camera');
+        include(camera.path, false, true);
+        // 设计稿或示意图可独立更新。换稿时重新订阅本轮引用，旧图不能继续显示有效评分。
+        try {
+          const slot = readReviewSlot(repo, camera);
+          include(slot?.reviewRef?.path);
+          for (const image of slot?.basis?.cameraRefs ?? []) include(image.path);
+        } catch { /* 损坏活动表由审阅读取端报告，继续监听活动表本身。 */ }
         include(reviewLocation(`${work.evidenceRoot}/stage3-reviews`, key, 3, 'technical-plan').path);
       } else {
         const root = work.foundationStyleReviewRoot || work.evidenceRoot;

@@ -5,7 +5,9 @@ import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, lis
   productSectionDecisionRefs, projectReviewTools, readProjectReviewSubmission } from './project-review-card.mjs';
 import { isGameProject } from './game-project.mjs';
 import { languageSchema, languageSelection, scopeReviewTitle } from './stage2-languages.mjs';
-import { PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, monetizationDesignInstruction, productFinalSections, productMonetizationScope } from './product-spec-review.mjs';
+import { cameraSelection, readGameCamera } from './game-camera.mjs';
+import { gameCameraExemption, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, monetizationDesignInstruction,
+  productFinalSections, productMonetizationScope } from './product-spec-review.mjs';
 
 /** 阶段 2 工具入口及卡片资源。 */
 export const SHOW_STAGE2_REVIEW = 'show_stage2_review';
@@ -15,7 +17,7 @@ export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-revie
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '先确认本版盈利模式和体验边界，客户端同卡选择支持语言、设备未匹配时的默认语言和是否允许在设置中切换，再分三组确认 GDD 或 PRD。游戏统一确认版本范围、成长与验收后试玩 HTML，非游戏可在交付范围与验收组附交互原型。具体盈利点在阶段 5 V1 按模块设计。',
+  description: '先确认盈利和界面语言，再分三组确认 GDD 或 PRD。游戏在产品定位后、核心玩法前用 game-camera 送审 2D 或 3D 视角 JSON，明确豁免的固定平面除外。游戏定稿后试玩 HTML，非游戏末组可附原型。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -23,14 +25,25 @@ const config = {
   fields: {
     languageDefaults: { ...languageSchema, description: '仅客户端 monetization 卡可带入项目语言和手动切换选项。按设备语言初始化，新项目默认英语 en，手动切换默认关闭，须经用户确认。' },
     briefText: { type: 'string', description: '盈利或试玩说明优先直接传 Markdown 正文，与 briefPath 二选一。GDD／PRD 必须使用实际文档路径。' },
-    kind: { type: 'string', enum: ['monetization', 'core-loop', ...Object.keys(PRODUCT_REVIEW_TITLES)], description: '盈利模式、核心循环试玩，或与 GDD／PRD 章节相对应的审阅类别。' },
-    briefPath: { type: 'string', description: '试玩或盈利说明的项目相对路径。分组确认时传入同一份 UTF-8 Markdown 产品文档路径。' },
+    kind: { type: 'string', enum: ['monetization', 'game-camera', 'core-loop', ...Object.keys(PRODUCT_REVIEW_TITLES)], description: '盈利模式、游戏视角、核心循环试玩或 GDD／PRD 分组。' },
+    briefPath: { type: 'string', description: 'game-camera 提供 references/game-camera.md 规定的 JSON 清单相对路径。其余为说明或同一份 UTF-8 Markdown 产品文档。' },
     prototypePath: { type: 'string', description: '游戏核心循环试玩必填，非游戏 prd-release-scope 可选。传入可操作的单文件 HTML 原型的项目相对路径。' },
   },
   required: ['kind'],
   textField: 'briefText',
-  options: STAGE2_MONETIZATION_OPTIONS,
-  selectionDetails: languageSelection,
+  // 相机选项按清单动态生成，具体 ID 在提交和回读时按本轮候选核验。
+  options: true,
+  selectionDetails: {
+    schema: { oneOf: [languageSchema, cameraSelection.schema] },
+    /** 只允许当前卡片对应的设置，不能跨卡回填。 */
+    normalize(value, context) {
+      return (context.variant.camera ? cameraSelection : languageSelection).normalize(value, context);
+    },
+    /** 用户确认文本由规范化后的实际选择生成。 */
+    describe(details) {
+      return (details.settings ? cameraSelection : languageSelection).describe(details);
+    },
+  },
   fileField: 'briefPath',
   refField: 'reviewRef',
   directory: 'stage2-reviews',
@@ -39,7 +52,7 @@ const config = {
   acceptsWork: acceptsProjectReview,
   stageError: '当前工作项不处于产品定义阶段',
   /** 防止盈利选项和原型证据混到同一份确认记录。 */
-  variant({ kind, prototypePath, languageDefaults }, { work }) {
+  variant({ kind, prototypePath, languageDefaults, briefPath }, { work }) {
     const game = isGameProject(work);
     const client = kind === 'monetization' && work.stack !== 'nodejs';
     if (!client && languageDefaults !== undefined) throw new WorkflowError('当前审阅不接受界面语言预选');
@@ -53,6 +66,10 @@ const config = {
         client, staleScope: '审阅稿件、语言预选或轮次' };
     }
     if (!game) throw new WorkflowError('非游戏项目须先确认盈利模式，再按 PRD 实际章节送审');
+    if (kind === 'game-camera') {
+      if (prototypePath !== undefined || !briefPath) throw new WorkflowError('游戏视角须用 briefPath 提供候选 JSON 清单');
+      return { kind, label: '游戏视角', optionLabel: '游戏视角', client: true, staleScope: '视角方案、对比图或产品定位' };
+    }
     if (kind === 'core-loop' && typeof prototypePath === 'string' && prototypePath.trim()) {
       return { kind, label: '完整游戏循环试玩', confirmText: '确认完整游戏循环试玩', prototype: true, staleScope: '原型或轮次' };
     }
@@ -65,6 +82,23 @@ const config = {
     const results = listProjectWorkshopReviewResults(root, workItemPath, work);
     const choice = results.find((row) => row.kind === 'monetization' && row.monetizationCurrent);
     const monetizationRef = choice?.reviewRef;
+    if (kind === 'gdd-positioning') gameCameraExemption(text);
+    if (kind === 'game-camera' || kind === 'gdd-game-loop') {
+      const position = results.find(row => row.kind === 'gdd-positioning' && row.productCurrent && row.decision === 'APPROVED');
+      if (!position || (kind === 'gdd-game-loop' && position.productPath !== ref.path)) {
+        throw new WorkflowError('请先确认同一份 GDD 的产品方案和体验表达');
+      }
+      if (kind === 'game-camera') {
+        if (position.cameraExemption) throw new WorkflowError('定位已确认固定平面豁免，如需选择游戏视角请先修订体验表达');
+        const { cameraRefs, ...panel } = readGameCamera(root, text);
+        return { ...panel, basis: { positioningRef: position.reviewRef, cameraRefs } };
+      }
+      if (!position.cameraExemption) {
+        const camera = results.find(row => row.kind === 'game-camera' && row.currentDecision && row.decision === 'APPROVED');
+        if (!camera) throw new WorkflowError('请先在阶段 2 → 游戏视角（game-camera）确认当前视角，再审阅核心玩法与流程');
+        return { basis: { monetizationRef, cameraDecisionRef: camera.reviewRef } };
+      }
+    }
     if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind)) {
       // 每一章绑定实际选择，盈利方案改变后旧章节无法拼装成新定稿。
       if (!monetizationRef) throw new WorkflowError(`请先确认当前盈利模式，再审阅 ${kind.startsWith('gdd-') ? 'GDD' : 'PRD'}`);
@@ -86,6 +120,7 @@ const config = {
     reviewKind: variant.kind, reviewText: text, reviewRef: ref,
     ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, variant.kind) ? { reviewLabel: variant.label } : {}),
     ...(variant.options ? { options: variant.options } : {}),
+    ...(variant.camera && { camera: variant.camera }),
     ...(variant.client && { reviewLabel: variant.label, languageOptions: variant.languageOptions, languageDefaults: variant.languageDefaults }),
     ...(prototypeRef ? { prototypeRef, prototypeHtml } : {}),
   }),

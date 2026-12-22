@@ -20,7 +20,7 @@ const criterionSchema = {
     reason: shortText(500),
     method: { type: 'string', enum: ['ai', 'measured', 'human'], default: 'ai' },
     evidence: { ...shortText(500), description: '实测给分须引本轮测量记录。人工维度传 human 和 null，留给用户在卡内填写。' },
-    weight: { type: 'number', exclusiveMinimum: 0, description: '普通量表默认等权，world3dEnvironment 按固定权重计算，可省略此字段。' },
+    weight: { type: 'number', exclusiveMinimum: 0, description: '普通量表默认等权，gameCamera 和 world3dEnvironment 按固定权重计算，可省略此字段。' },
   },
 };
 

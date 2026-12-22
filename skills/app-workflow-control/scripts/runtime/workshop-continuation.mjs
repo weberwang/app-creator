@@ -241,6 +241,14 @@ function continuationAction(entry, work, record) {
       return monetizationDesignInstruction(record?.selectedId, record?.selectionDetails)
         + `将确认的盈利和语言选择直接同步到后续方案，保留原推荐稿和决定，不重复送审选择卡。按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
     }
+    if (entry.intent === 'advance' && kind === 'gdd-positioning') {
+      return '读取已确认的「体验表达」。仅明确写有固定平面豁免及理由时直接进入核心玩法。其余按 skills/app-workflow-control/references/game-camera.md 生成 2D、3D 或混合视角候选和必要示意图，已有有效决定则沿用，否则用 stage2_review 的 game-camera 送审。';
+    }
+    if (kind === 'game-camera') {
+      return entry.intent === 'advance'
+        ? '按本轮 source 的 selectedId 和 selectionDetails.settings 记录已确认视角及参数，写入 GDD 核心规则与状态，不改已确认的定位分组。按此视角送审 gdd-game-loop 并制作后续原型。'
+        : '按用户意见只修订受影响的视角及必要示意图，保持共同场景和候选 ID，按 gameCamera 复评后刷新 game-camera 原卡。';
+    }
     if (advanceFoundation && kind === 'foundation-review') {
       return '核对 source 对应的 foundation-review 决定、当前清单和附件。' + foundationContinuation(work);
     }
@@ -534,11 +542,12 @@ export function resumeInheritedProject(panel, previous, signal) {
     }
     /** 分组可并行核对，定稿和技术方案须沿真实决定引用回查原领取来源。 */
     function dependsOnSource(ref, depth) {
-      if (!ref || depth > 3) return false;
+      if (!ref || depth > 5) return false;
       if (ref.path === entry.source.path && ref.sha256 === entry.source.sha256) return true;
       const { basis, workItemId, decision } = verifySource(current, ref).record;
       if (workItemId !== current.work.workItemId || decision !== 'APPROVED') return false;
-      return [basis?.prdDecisionRef, basis?.gddDecisionRef, basis?.monetizationRef, ...Object.values(basis?.sectionDecisions ?? {})]
+      return [basis?.prdDecisionRef, basis?.gddDecisionRef, basis?.monetizationRef, basis?.positioningRef,
+        basis?.cameraDecisionRef, ...Object.values(basis?.sectionDecisions ?? {})]
         .some(parent => dependsOnSource(parent, depth + 1));
     }
     if (!dependsOnSource(reference, 0)) throw new WorkflowError('联动确认未引用本次领取的上游决定');

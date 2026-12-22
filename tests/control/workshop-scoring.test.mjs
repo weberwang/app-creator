@@ -33,10 +33,10 @@ test('刷新同稿只补实测缺口，人工分和原权重保持不变', () =>
   assert.equal(filled.items[0].criteria[2].score, 1);
 });
 
-test('工坊声明与技能共用 18 张五维量表和一张七维环境量表，各维度均提供 0、1、2 分描述', () => {
+test('工坊声明与技能共用 19 张五维量表和一张七维环境量表，各维度均提供 0、1、2 分描述', () => {
   const rubrics = JSON.parse(readFileSync(new URL('../../skills/app-score-to-target/references/rubrics.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(rubrics).sort(), [
-    'concept', 'product', 'gameplay', 'productionAnalysis', 'architecture', 'data', 'ui', 'art', 'model', 'animation',
+    'concept', 'product', 'gameplay', 'gameCamera', 'productionAnalysis', 'architecture', 'data', 'ui', 'art', 'model', 'animation',
     'vfx', 'audio', 'level', 'world3dEnvironment', 'engineering', 'fidelity', 'integration', 'overall', 'platform',
   ].sort());
   assert.doesNotMatch(JSON.stringify(qualitySchema), /"\$ref"/);

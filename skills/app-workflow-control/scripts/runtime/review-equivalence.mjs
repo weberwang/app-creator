@@ -3,13 +3,14 @@ import { createReviewReader, digest } from './stage5-review-records.mjs';
 import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 import { checkedInlineText } from './project-review-storage.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
+import { assertCameraRefs } from './game-camera.mjs';
 import { PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
 import { lstatSync, readFileSync } from 'node:fs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { VERSION } from './constants.mjs';
 
 /** 只解析项目审阅中已声明的决定引用。未知字段保留原值，不能凭名称猜测其含义。 */
-const dependencies = ['monetizationRef', 'prdDecisionRef', 'gddDecisionRef', 'initialDecisionRef'];
+const dependencies = ['monetizationRef', 'prdDecisionRef', 'gddDecisionRef', 'initialDecisionRef', 'positioningRef', 'cameraDecisionRef'];
 
 /** 比较仅在一次操作中缓存已核验的文件，阶段切换后重新读取。 */
 export function reviewFacts(repo, productStageSha256) {
@@ -26,6 +27,7 @@ export function reviewFacts(repo, productStageSha256) {
     if (record.reviewRef?.inline) checkedInlineText(record.reviewRef, record.inlineText);
     else if (record.reviewRef) read(repo, record.reviewRef, '审阅依据', 32 * 1024 * 1024);
     assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
+    if (kind === 'game-camera') assertCameraRefs(repo, record.basis?.cameraRefs);
     for (const ref of [record.basis?.technicalRoutesRef, record.basis?.globalDataDraftRef]) {
       if (ref) read(repo, ref, '技术依据', 32 * 1024 * 1024);
     }

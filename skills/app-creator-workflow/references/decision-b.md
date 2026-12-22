@@ -62,6 +62,8 @@
 
 **核对** 按玩法覆盖关键失败、退出和局间变化。原型只证明实际试玩的路径，正式工程另验。
 
+按定位通过后、玩法组送审前确认的[游戏视角](../../app-workflow-control/references/game-camera.md)，在原型中验证移动、遮挡和适用的模式切换。原型无法还原的镜头行为须记录限制。固定平面豁免以定位决定为准。
+
 内联必要逻辑与素材，按说明中的可复现路径核对立项假设。承诺局间变化时进入下一局验证。记录实际观察，注明哪些判断还需在正式试玩中复核。用本轮卡片确认的目标引用登记原型。参见[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)。
 
 <a id="decision-b07"></a>

@@ -6,7 +6,7 @@ import { targetReviewProgress } from './target-review.mjs';
 import { APP_FRAME_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_FRAME_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
-import { getWorkMonetization, getWorkSource } from './work-source.mjs';
+import { getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
@@ -144,6 +144,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const persistent = status === 'PASS' && !pendingBatch && persistentModuleInstruction(work);
   const task = pendingBatch ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
+  const gameCamera = isGame && getWorkGameCamera(work);
   const isApp = APP_STYLE_STACKS.includes(work?.stack);
   const direct = work?.visual?.designSource?.kind === 'figma-direct';
   // 只在方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
@@ -280,6 +281,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),
       ...(projectDraft ? [projectDraft] : []),
+      ...(isGame && drafting && work.stageId === 'requirements-scope'
+        ? ['产品定位确认后按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。'] : []),
+      ...(gameCamera ? ['沿用 metadata.gameCamera 中的视角、操作和实际确认参数。技术方案、画风、V0 资产范围和 V1–V4 机位与可读性验证保持一致。实质变化先复核受影响的视角决定。'] : []),
       ...(analysis?.instruction ? [analysis.instruction] : []),
       ...(foundationDraft && styleGuide ? [styleGuide] : []),
       ...(loadingStep ? [loadingStep] : []),
@@ -290,6 +294,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
         ...composition, ...(!pendingDesign && target?.decision !== 'REJECTED' ? next : []),
     ],
     metadata: {
+      ...(gameCamera && { gameCamera }),
       ...(uniTask && { uniTask }),
       ...(content?.progress && { contentProgress: content.progress }),
       ...(analysis && { productionAnalysis: analysis }),

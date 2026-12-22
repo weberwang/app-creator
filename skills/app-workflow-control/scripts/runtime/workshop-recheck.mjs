@@ -27,12 +27,19 @@ function dependencyBlock(row, siblings, returning) {
     dependencies.push('monetization', ...Object.keys(productFinalSections(row.kind) ?? {}));
   }
   if (row.kind === 'core-loop') dependencies.push(GDD_FINAL_REVIEW);
+  if (row.kind === 'game-camera' || row.kind === 'gdd-game-loop') {
+    dependencies.push('gdd-positioning');
+    if (row.kind === 'gdd-game-loop' && !siblings.find(item => item.kind === 'gdd-positioning')?.cameraExemption) {
+      dependencies.push('game-camera');
+    }
+  }
   for (const kind of dependencies) {
     const prior = siblings.find((item) => item.kind === kind);
     const valid = kind === 'monetization' ? (returning ? !prior?.sourceChanged : prior?.monetizationCurrent)
-      : prior?.productCurrent && (kind === GDD_FINAL_REVIEW || prior.productPath === row.productPath);
+      : kind === 'game-camera' ? prior?.currentDecision
+      : prior?.productCurrent && (kind === GDD_FINAL_REVIEW || row.kind === 'game-camera' || prior.productPath === row.productPath);
     if (valid && prior?.decision === 'APPROVED') continue;
-    const title = prior?.title ?? PRODUCT_REVIEW_TITLES[kind] ?? '盈利模式';
+    const title = prior?.title ?? PRODUCT_REVIEW_TITLES[kind] ?? (kind === 'game-camera' ? '游戏视角' : '盈利模式');
     return { message: '请先确认「' + title + '」，再审阅本项。', ...(prior && { upstreamReviewId: prior.id }) };
   }
 }

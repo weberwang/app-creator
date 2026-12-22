@@ -78,6 +78,7 @@
           </div>
         </section>
       </section>
+      <section id="game-camera" aria-label="选择游戏视角" hidden></section>
       <fieldset id="options" hidden>
         <legend>选择本版盈利模式</legend>
         <div id="option-list" class="option-grid" aria-label="盈利模式"></div>
@@ -92,6 +93,9 @@
         <p id="language-required" class="notice" role="status" hidden>请至少选择一种界面语言。</p>
       </fieldset>
       <div id="feedback-editor">
+        <div class="actions" id="camera-actions" hidden>
+          <button type="button" id="camera-regenerate">重新生成候选</button>
+        </div>
         <label for="feedback" id="feedback-label">修改说明</label>
         <textarea id="feedback" data-workshop-attachments maxlength="4000" placeholder="用自然语言描述需要调整的内容"></textarea>
       </div>
@@ -112,6 +116,7 @@
   <!-- WORKSHOP_REVIEW_TABS -->
   <!-- WORKSHOP_ENTITY_FIELDS -->
   <!-- WORKSHOP_REVIEW_MARKDOWN -->
+  <!-- GAME_CAMERA_REVIEW -->
   <script>
     'use strict';
 
@@ -169,6 +174,21 @@
       onSelect(id) { activeGlobalEntity = id; render(); },
     });
     const globalEntityReview = createWorkshopEntityReview(submitGlobalEntityAction, { deletionPlans: true });
+    // 只有阶段 2 注入视角控件。重新生成沿用整卡退回流程，允许用户先补充意见再提交。
+    const cameraReview = typeof createGameCameraReview === 'function' && createGameCameraReview({
+      onChange: syncReviewButton,
+      /** 保留用户已写的修改要求，重复点击不叠加相同指令。 */
+      regenerate() {
+        const request = '请重新生成游戏视角候选并送审。';
+        const feedback = elements.feedback;
+        if (!feedback.value.startsWith(request)) {
+          feedback.value = request + (feedback.value.trim() ? '\n' + feedback.value : '');
+        }
+        capturePlanNote();
+        syncReviewButton();
+        feedback.focus?.();
+      },
+    });
     // 阶段 1、2 不装载路线分片。预览只更新当前方案内容，保留编辑器会话和独立的实体草稿。
     const routeReview = typeof createStage3RouteReview === 'function' && createStage3RouteReview({
       callTool: callTabTool, onChange: syncReviewButton, showNotice: showGlobalNotice,
@@ -255,6 +275,7 @@
 
     // 分组标题与服务端的审阅类型保持一致，原始章节在卡片内分别展示。
     const productReviewLabels = {
+      'game-camera': '游戏视角',
       'gdd-positioning': '产品方案', 'gdd-game-loop': '核心玩法与流程',
       'gdd-release-scope': '版本范围、成长与验收',
       'prd-positioning': '产品方案', 'prd-user-journey': '用户流程与功能设计',
@@ -299,6 +320,7 @@
           || typeof value.templateVersion === 'string' && Boolean(value.templateVersion.trim())
             && /^[a-f0-9]{64}$/.test(value.templateSha256 ?? '');
       }
+      if (value.reviewKind === 'game-camera') return validOptions(value.options) && cameraReview && cameraReview.valid(value);
       if (value.reviewKind !== 'monetization') return true;
       if (!validOptions(value.options) || (value.decision === 'APPROVED' && !value.options.some((item) => item.id === value.selectedId))) return false;
       if (value.languageOptions === undefined) return value.selectionDetails === undefined && value.languageDefaults === undefined;
@@ -333,9 +355,10 @@
         elements.diagramImage.removeAttribute('src');
         elements.diagramSource.textContent = '';
       }
-      const overview = snapshot.items?.length ? snapshot.reviewOverview || ''
+      // 游戏视角的摘要由场景和推荐理由生成，已在对比区逐项展示。
+      const overview = snapshot.reviewKind === 'game-camera' ? '' : snapshot.items?.length ? snapshot.reviewOverview || ''
         : snapshot.reviewKind ? snapshot.reviewText : snapshot.conceptText;
-      renderWorkshopReviewMarkdown(elements.concept, snapshot.reviewBodyHtml, overview);
+      renderWorkshopReviewMarkdown(elements.concept, overview ? snapshot.reviewBodyHtml : undefined, overview);
       elements.concept.hidden = !overview;
       const monetization = snapshot.reviewKind === 'monetization';
       const modeLabel = snapshot.reviewLabel || (languageSelection ? '盈利模式与界面语言' : '盈利模式');
@@ -349,6 +372,7 @@
         : monetization ? `阶段 2 › ${modeLabel}` : coreLoop ? '阶段 2 › 核心循环'
           : productLabel ? `阶段 2 › ${productLabel}` : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? `阶段 1 › ${criticalLabel}` : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
+      if (cameraReview) cameraReview.render(snapshot, busy || complete);
       // 退回只保存意见，隐藏尚未确认的语言草稿，避免与重新打开时的预选值混淆。
       elements.languages.hidden = !languageSelection || snapshot.decision === 'REJECTED';
       elements.languages.disabled = busy || complete;
@@ -368,6 +392,7 @@
       elements.feedbackEditor.hidden = complete;
       elements.feedback.disabled = busy || complete;
       elements.feedbackLabel.textContent = activePlanSection ? `${activePlanSection.title}的修改说明` : '修改说明';
+      if (snapshot.reviewKind === 'game-camera') elements.feedbackLabel.textContent = '修改说明（填写后将退回本轮候选）';
       elements.feedback.value = planNotes.get(activePlanSection?.id)?.value || '';
       elements.submittedFeedback.textContent = complete ? snapshot.feedback || '' : '';
       elements.submittedFeedback.hidden = !elements.submittedFeedback.textContent;
@@ -399,9 +424,12 @@
     function syncReviewButton() {
       const complete = snapshot.decision !== 'PENDING';
       elements.approve.textContent = complete ? '重试通知' : '确认审阅';
+      const camera = snapshot.reviewKind === 'game-camera' && !complete;
+      if (camera) elements.approve.textContent = reviewFeedback() ? '提交修改意见' : '确认游戏视角';
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits()
         || (routeReview && routeReview.incomplete())
+        || (camera && !reviewFeedback() && !cameraReview.selection())
         || (snapshot.reviewKind === 'monetization' && (!selectedId || languageSelection?.languages.length === 0) && !reviewFeedback())
         || (hasPrototype(snapshot) && !prototypeOpened && !reviewFeedback()));
       elements.refreshDeletions.hidden = complete || !stage3Deletions().length;
@@ -450,7 +478,9 @@
       // 文本修改框跟随当前可见方案，数据章节也能提交文字意见。
       activePlanSection = groups.at(-1);
       // 正式图件优先。没有原图时，仅用当前章节、下级条目或整卡文稿绘图，切换章节立即同步。
-      elements.planVisual.hidden = Boolean(snapshot.reviewDiagram && !diagramFailed) || !window.workshopReviewVisual;
+      // 视角以同场景实图对比，避免通用流程图把互斥的候选误画成前后步骤。
+      elements.planVisual.hidden = snapshot.reviewKind === 'game-camera'
+        || Boolean(snapshot.reviewDiagram && !diagramFailed) || !window.workshopReviewVisual;
       if (!elements.planVisual.hidden) {
         window.workshopReviewVisual.render(elements.planVisual, {
           title: activePlanSection?.title || snapshot.title, showTitle: Boolean(activePlanSection),
@@ -654,7 +684,8 @@
       const receiptAttempt = window.workshopCardClient?.open(next, rawRequest);
       if (next.decision !== 'PENDING') planNotes.clear();
       selectedId = next.selectedId || null;
-      elements.optionList.replaceChildren(...(next.options || []).map((item) => createOptionCard(item, 'monetization')));
+      elements.optionList.replaceChildren(...(next.reviewKind === 'monetization' ? next.options : [])
+        .map((item) => createOptionCard(item, 'monetization')));
       languageSelection = next.reviewKind === 'monetization' && next.languageOptions
         ? next.decision === 'APPROVED' ? next.selectionDetails : next.languageDefaults
         : undefined;
@@ -731,6 +762,11 @@
       const feedback = reviewFeedback();
       if (feedback.length > 4000) return showGlobalNotice('修改说明合计不能超过 4000 字。', true);
       const decision = feedback ? 'REJECTED' : 'APPROVED';
+      const camera = snapshot.reviewKind === 'game-camera';
+      const cameraChoice = camera && decision === 'APPROVED' ? cameraReview.selection() : undefined;
+      if (camera && decision === 'APPROVED' && !cameraChoice) {
+        return showGlobalNotice('请选择游戏视角并填写完整的高级参数。', true);
+      }
       if (decision === 'APPROVED' && hasPrototype(snapshot) && !prototypeOpened) {
         return showGlobalNotice('请先打开 HTML 原型并实际操作。', true);
       }
@@ -764,6 +800,7 @@
             : isStage2Review(snapshot.reviewKind)
               ? 'submit_stage2_review' : 'submit_stage1_concept_review',
           arguments: { token: snapshot.token, decision, ...(feedback ? { feedback } : {}),
+            ...cameraChoice,
             ...(hasRoutes && { routeDraftVersion: snapshot.routeDraftVersion, selectionDetails: snapshot.selectionDetails }),
             ...(decision === 'APPROVED' && languageSelection && { selectionDetails: languageSelection }),
             ...(decision === 'APPROVED' && snapshot.reviewKind === 'monetization' ? { selectedId } : {}) },
@@ -778,6 +815,7 @@
         const matchesTarget = snapshot.reviewKind
           ? sameRef(next?.reviewRef, expectedRef)
             && next.reviewText === snapshot.reviewText
+            && (!camera || cameraReview.matches(next, cameraChoice))
             && (hasRoutes ? routeReview.matches(next) : !next.technicalRoutes?.length)
             && (next && hasPrototype(next) === hasPrototype(snapshot))
             && (!hasPrototype(snapshot) || sameRef(next.prototypeRef, snapshot.prototypeRef)

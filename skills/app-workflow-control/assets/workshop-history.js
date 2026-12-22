@@ -149,6 +149,14 @@
     }
     if (!content) return;
     appendTechnicalRoutes(container, record);
+    if (content.reviewKind === 'game-camera' && content.camera) {
+      // 历史只读签署时的配置，选项换名或后续重做时仍展示原决定。
+      const chosen = content.camera.candidates.find(item => item.id === record.selectedId);
+      if (chosen) container.append(element('h4', '已选视角 · ' + chosen.label));
+      for (const { name, value } of content.selectionDetails?.settings ?? []) {
+        container.append(element('p', name + ' · ' + value, 'history-text'));
+      }
+    }
     if (content.reviewKind === 'monetization' && content.selectionDetails?.languages) {
       // 用当时的候选名称解释已确认的语言，不能拿新版本的预选代替历史决定。
       container.append(element('p', languageSummary(content.selectionDetails, content.languageOptions)));

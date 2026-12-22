@@ -1,12 +1,32 @@
-import { WorkflowError } from './io.mjs';
+import { readReference, WorkflowError } from './io.mjs';
 import { normalizeQuality, inputWithRatings, supplementQuality } from './workshop-scoring.mjs';
 import { changeHistory, historyDigest, historyRows, historyScope, readReviewQuality, writeReviewQuality } from './workshop-history-store.mjs';
+
+/** 候选可以调换展示顺序，但逐项评分必须与实际 ID 和名称一一对应。 */
+function checkCameraScores(items, candidates) {
+  if (!Array.isArray(candidates) || items.length !== candidates.length || items.some(item =>
+    item.rubric !== 'gameCamera' || !candidates.some(option => option?.id === item.id
+      && typeof option.label === 'string' && option.label.trim() === item.label))) {
+    throw new WorkflowError('游戏视角评分须按 gameCamera 量表逐个对应本轮候选的 id 和 label');
+  }
+}
 
 /** 评分独立于业务提交，先校验再分流，避免错误输入创建待审稿或伪造人工确认。 */
 export function takeWorkshopQuality(params) {
   if (!params || (!Object.hasOwn(params, 'quality') && !Object.hasOwn(params, 'qualitySources'))) return;
   const { quality: input, qualitySources: sources, ...args } = params;
   const normalized = normalizeQuality(input);
+  // 写活动表之前先核对清单；展示后还要用锁内读取的实际候选核对一次。
+  if (args.review === 'stage2_review' && args.kind === 'game-camera') {
+    const file = readReference(args.projectPath ?? process.cwd(), args.briefPath, new Set(), 64 * 1024);
+    if (!file) throw new WorkflowError('游戏视角评分须提供可读取的候选清单');
+    let source;
+    try { source = JSON.parse(file.bytes.toString('utf8').replace(/^\uFEFF/u, '')); }
+    catch { throw new WorkflowError('游戏视角清单须为有效 JSON'); }
+    checkCameraScores(normalized.items, source?.candidates);
+  } else if (normalized.items.some(item => item.rubric === 'gameCamera')) {
+    throw new WorkflowError('gameCamera 专项评分仅用于阶段 2 游戏视角卡');
+  }
   // V0 评分随模块方案冻结，不能再写入其他阶段或审阅卡的均分。
   if (normalized.items.some(item => item.rubric === 'productionAnalysis')) {
     throw new WorkflowError('V0 专项评分请写入模块方案的 productionAnalysisQuality');
@@ -73,6 +93,7 @@ export async function bindReviewQuality(panel, input) {
     const write = input && row.status === 'PENDING' && (quality ? supplementQuality(quality, input) : input);
     if (write) {
       quality = normalizeQuality(write, priorQuality(scope, rows, row));
+      if (row.kind === 'game-camera') checkCameraScores(quality.items, panel.camera?.candidates);
       await writeReviewQuality(scope, row, quality);
     }
     if (quality) Object.assign(panel, { historyId: row.id, quality, qualityKey: row.qualityRef });

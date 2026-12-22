@@ -290,7 +290,14 @@ async function readWorkshopView(uri) {
     // 只有技术方案卡需要路线控件，前两阶段复用正文与提交机制，不携带路线脚本。
     const routes = uri === STAGE3_REVIEW_UI.resourceUri
       ? await readFile(new URL('../../assets/stage3-technical-routes.html', import.meta.url), 'utf8') : '';
-    const text = shell.replace('<!-- STAGE3_TECHNICAL_ROUTES -->', () => routes);
+    // 游戏视角属于阶段 2，其他阶段共用页面但不加载图片与相机参数控件。
+    const camera = uri === STAGE2_REVIEW_UI.resourceUri ? await Promise.all([
+      readFile(new URL('../../assets/game-camera-review.css', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/game-camera-review.js', import.meta.url), 'utf8'),
+    ]) : undefined;
+    const text = shell.replace('<!-- STAGE3_TECHNICAL_ROUTES -->', () => routes)
+      .replace('<!-- GAME_CAMERA_REVIEW -->', () => camera
+        ? '<style>' + camera[0] + '</style><script>' + camera[1].replace(/<\/script/gi, '<\\/script') + '</script>' : '');
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === STAGE5_REVIEW_UI.resourceUri) {
