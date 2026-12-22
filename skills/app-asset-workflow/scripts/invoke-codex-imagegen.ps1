@@ -113,14 +113,12 @@ if ($CheckOnly) {
 
 $promptText = $Prompt
 if (-not $promptText.Trim()) { throw '图稿提示词不能为空。' }
-# 仅在涉及广告或明确提供任务时加载共用检查器，避免普通素材额外启动进程。
-if ($GenerationTaskPath -or $promptText -match '广告|廣告|\bad\b') {
-    $checker = Join-Path $PSScriptRoot '../../app-domain-toolkit/scripts/visual/generation-prompt.mjs'
-    $checkArgs = @($checker, '--check-stdin')
-    if ($GenerationTaskPath) { $checkArgs += @('--task', (Resolve-Path -LiteralPath $GenerationTaskPath).ProviderPath) }
-    $promptText | & node @checkArgs
-    if ($LASTEXITCODE -ne 0) { throw '图标文案检查未通过，未发送生图请求。' }
-}
+# “场记板配看视频跳关”没有广告关键词。所有实际请求都交给同一个检查器判断。
+$checker = Join-Path $PSScriptRoot '../../app-domain-toolkit/scripts/visual/generation-prompt.mjs'
+$checkArgs = @($checker, '--check-stdin')
+if ($GenerationTaskPath) { $checkArgs += @('--task', (Resolve-Path -LiteralPath $GenerationTaskPath).ProviderPath) }
+$promptText | & node @checkArgs
+if ($LASTEXITCODE -ne 0) { throw '图标文案检查未通过，未发送生图请求。' }
 $destination = [IO.Path]::GetFullPath($OutputPath, (Get-Location).ProviderPath)
 if ([IO.Path]::GetExtension($destination) -ine '.png') { throw '工作流交付路径必须指定 PNG 文件名。' }
 if (Test-Path -LiteralPath $destination) { throw "交付文件已存在，请选择工作流允许的新候选或新版本路径。$destination" }

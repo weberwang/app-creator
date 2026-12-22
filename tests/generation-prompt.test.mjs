@@ -177,6 +177,76 @@ test('有据例外只作用于已登记的控件和原文，不能更改业务�
   assert.match(prepareGenerationPrompt(input).issues.join(), /controlSpecs 控件.*缺失/);
 });
 
+/** 保留真实绘制指令中的颜色、图形细节与字数，防止只匹配紧邻按钮的短标签。 */
+const skipButtonInstruction = '第二个钴蓝按钮配白色带播放三角的小电影场记板图标和「看视频跳关」五个字。';
+
+/** 观看条件与跳关动作的组合需要核对，普通视频回放和独立说明不触发。 */
+test('直接提示词区分激励按钮、回放和说明', () => {
+  assert.equal(needsAdCopyCheck(skipButtonInstruction), true);
+  assert.equal(needsAdCopyCheck('失败弹窗包含重玩，看视频跳关，选关三个按钮'), true);
+  assert.equal(needsAdCopyCheck('蓝色按钮「看 完 视 频 跳 过 本 关」。'), true);
+  assert.equal(needsAdCopyCheck('Button with a clapperboard: Watch a video to skip'), true);
+  assert.equal(needsAdCopyCheck('普通播放键按钮用于观看视频回放。'), false);
+  assert.equal(needsAdCopyCheck('跳关按钮配场记板图标，不要显示「看视频跳关」。'), false);
+  assert.equal(needsAdCopyCheck('独立说明文字「看视频跳关将消耗流量」。'), false);
+});
+
+/** 控件声明和制图段同时写错时，不能因两边一致就放行。 */
+test('跳关按钮分别核对交互条件与独立读屏名', () => {
+  const input = rewardInput('跳关');
+  input.stateId = 'failed';
+  const spec = { id: 'reward', stateId: input.stateId, condition: 'ad', accessibleName: '跳关',
+    semantic: { action: 'skip', object: 'level' },
+    presentation: { icons: ['观看广告'], visibleText: ['跳关'], stateFeedback: 'press' } };
+  input.controlSpecs = [spec];
+  const [section] = input.sections;
+  section.accessibleName = spec.accessibleName;
+  assert.match(prepareGenerationPrompt(input).issues.join(), /accessibleName.*广告条件/);
+  section.accessibleName = spec.accessibleName = '观看激励广告，跳过本关';
+  assert.deepEqual(prepareGenerationPrompt(input).issues, []);
+  spec.condition = 'ordinary';
+  spec.presentation.icons = [section.iconMeaning = '普通播放键'];
+  section.text = '按钮旁绘制普通播放键。';
+  input.requiredVisibleText = spec.presentation.visibleText = ['看视频跳关'];
+  assert.match(prepareGenerationPrompt(input).issues.join(), /按钮文字混入观看条件/);
+});
+
+/** 清单中的文字与图形分开登记，不能只扫描自然语言里的相邻词。 */
+test('未声明广告条件的按钮也核对观看前缀和逐项例外', () => {
+  for (const iconMeaning of ['电影场记板', '普通播放键']) {
+    const input = rewardInput('看视频跳关');
+    Object.assign(input.sections[0], { text: '第二个按钮内图标与文字并排。', iconMeaning });
+    assert.ok(prepareGenerationPrompt(input).issues.length > 0, iconMeaning);
+  }
+  const input = rewardInput('跳关');
+  input.sections[0].text = '跳关按钮内激励广告图标紧邻动作。';
+  input.requiredVisibleText.push('看视频跳关将消耗流量');
+  input.sections.push({ id: 'notice', origin: 'fact', text: '独立的流量提示。', visibleTextIndexes: [1] });
+  assert.deepEqual(prepareGenerationPrompt(input).issues, []);
+  input.requiredVisibleText[0] = '看视频跳关';
+  for (const [reason, basis] of [['user', '用户第 3 条指定跳关按钮原文'], ['platform', '测试平台第 2 条要求跳关按钮显示原文']]) {
+    input.sections[0].iconCopyExceptions = [{ index: 0, text: '看视频跳关', reason, basis }];
+    const { prompt, issues } = prepareGenerationPrompt(input);
+    assert.deepEqual(issues, []);
+    assert.deepEqual(validateGenerationPromptProjection(input, prompt), []);
+  }
+});
+
+/** 保持清单和投影必需片段完整，单独检验其他位置追加的错误绘制要求。 */
+test('背景、允许变化和实际发送的补充指令均不能另加观看前缀', () => {
+  const background = sample();
+  background.sections[0].text = skipButtonInstruction;
+  assert.ok(prepareGenerationPrompt(background).issues.length > 0);
+  const change = sample();
+  change.allowedChanges.push(skipButtonInstruction);
+  assert.ok(prepareGenerationPrompt(change).issues.length > 0);
+  const input = sample();
+  const { prompt, issues } = prepareGenerationPrompt(input);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(validateGenerationPromptProjection(input, prompt), []);
+  assert.ok(validateGenerationPromptProjection(input, skipButtonInstruction + '\n' + prompt).length > 0);
+});
+
 /** 负面示例不能触发误报，也不能让其他实际绘字要求跳过检查。 */
 test('直接提示词区别禁画说明和实际观看文案', () => {
   const negative = '激励广告图标紧邻 x3，不要显示「看广告」。';
@@ -362,7 +432,8 @@ test('编辑和还原有真实来源及保持边界，编辑还需要允许变�
   assert.equal(issues, '');
 });
 
-test('CLI 读取现有任务并只输出准备结果', (t) => {
+/** 复用准备阶段的实际输出，确保交稿时另行核对读数。 */
+test('CLI 只读准备任务并检查交稿文字', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'prompt-cli-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const path = join(repo, 'task.json');
@@ -372,6 +443,16 @@ test('CLI 读取现有任务并只输出准备结果', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(JSON.parse(result.stdout).prompt, /准备材料/);
   assert.equal(readFileSync(path, 'utf8'), initial);
+  const record = { generationInputs: sample(), prompt: JSON.parse(result.stdout).prompt };
+  for (const [observedVisibleText, accepted] of [
+    [['准备材料'], true], [['准备材料', '额外文字'], false], [['准备材料了'], false], [[], false], [undefined, false],
+  ]) {
+    writeFileSync(path, JSON.stringify({ ...record, observedVisibleText }));
+    const checked = spawnSync(process.execPath, ['skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs', '--check-result', path], { encoding: 'utf8', windowsHide: true });
+    assert.ifError(checked.error);
+    assert.equal(checked.status === 0, accepted,
+      JSON.stringify({ observedVisibleText, stdout: checked.stdout, stderr: checked.stderr }));
+  }
   const conflict = sample();
   conflict.output = { format: 'JPEG', transparentBackground: true };
   const conflictTask = JSON.stringify({ generationInputs: conflict, prompt: '' });

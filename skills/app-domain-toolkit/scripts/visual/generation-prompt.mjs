@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { adAction, checkPromptControls, controlArrangements, hasDraftMarker, meaningful, repeatsIcon, validCopyException } from './control-copy.mjs';
+import { adAction, checkPromptControls, controlArrangements, hasDraftMarker, meaningful, repeatsIcon, rewardedAction, validCopyException } from './control-copy.mjs';
 
 /** 方向紧随所属控件，防止相邻按钮互换排法后仍被判断成提示词完整。 */
 function sectionInstruction(inputs, section) {
@@ -33,9 +33,20 @@ function positiveInstructions(text) {
   return text.replace(/(?:不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许|不)\s*(?:显示|绘制|画|写上|写|添加|另加|标注|加上?|使用|放置)[^，。！？；,\n]*/gu, '');
 }
 
-/** 未附结构化清单时，图标与观看文案同时出现须先说明归属，不能推断整页都在复述。 */
+/** 独立预览可能只描述图形和动作，没有广告点位或正式的控件清单。 */
+const buttonContext = /按钮|按鈕|按键|入口|场记板|場記板|\b(?:button|cta|clapperboard)s?\b/iu;
+
+/** 只在同一句内判断，避免借用其他段的按钮。 */
+function hasRewardButtonInstruction(text) {
+  return positiveInstructions(text).split(/[。！？；;\n]/u).some(sentence =>
+    buttonContext.test(sentence) && rewardedAction(sentence));
+}
+
+/** 直接调用也核对激励按钮，不能只靠是否出现“广告图标”四个字决定是否检查。 */
 export function needsAdCopyCheck(prompt) {
-  if (typeof prompt !== 'string' || !hasAdIcon(prompt)) return false;
+  if (typeof prompt !== 'string') return false;
+  if (hasRewardButtonInstruction(prompt)) return true;
+  if (!hasAdIcon(prompt)) return false;
   // 只剔除明确禁止绘制的短语；同一段后面的正向指令仍需检查。
   const visible = prompt.replace(/(?:不|不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许)\s*(?:显示|绘制|写上|写|添加|另加|标注|加上?)\s*(?:文字|标签|文案)?[：:]?\s*(?:[「“『"‘']([^」”』"’'\n]+)[」”』"’']|(?:观看|看)(?:广告|视频))/gu, '');
   return hasAdIcon(visible) && (adAction(visible) || /[「“『"‘']\s*(?:广告|廣告|ads?)\s*[」”』"’']/iu.test(visible));
@@ -53,6 +64,11 @@ function checkIconCopy(inputs, issues, prompt) {
     const { id, text, iconMeaning, visibleTextIndexes, iconCopyExceptions = [] } = section;
     const spec = planned.get(id);
     const ad = spec?.condition === 'ad' || hasAdIcon(text) || hasAdIcon(iconMeaning) || /^(?:看广告|观看广告|激励广告|广告|廣告|ads?)$/iu.test(iconMeaning);
+    // 无 V1 的预览也按控件下标检查。普通播放键与场记板不能替代激励广告标识。
+    if (!ad && !spec && (buttonContext.test(text) || iconMeaning !== undefined)
+      && Array.isArray(visibleTextIndexes) && visibleTextIndexes.some(index => rewardedAction(values[index]))) {
+      issues.push('控件 ' + id + ' 的观看条件须用激励广告图标表达，按钮只保留动作或收益');
+    }
     adPresent ||= ad;
     if (iconMeaning === undefined && visibleTextIndexes === undefined && section.iconCopyExceptions === undefined) continue;
     // 同屏的业务说明也可单独声明文字归属，不与图标按钮共用同一次出现。
@@ -88,9 +104,9 @@ function checkIconCopy(inputs, issues, prompt) {
       }
     }
   }
-  if (adPresent) values.forEach((value, index) => {
-    if (meaningful(value) && adAction(value) && !used.has(index)) {
-      issues.push('广告图标与观看文案同时出现，requiredVisibleText[' + index + '] 须用 visibleTextIndexes 标明归属，删除重复文案或逐项说明依据');
+  values.forEach((value, index) => {
+    if (!used.has(index) && meaningful(value) && ((adPresent && adAction(value)) || rewardedAction(value))) {
+      issues.push('观看文案 requiredVisibleText[' + index + '] 须用 visibleTextIndexes 标明归属，删除重复文案或逐项说明依据');
     }
   });
 }
@@ -114,6 +130,8 @@ export function checkObservedText(inputs, actual, issues) {
 
 /** 仅检查明确的绘字指令，普通场景描述、位置说明与视觉语义留给人工审阅。 */
 function checkCopyInstructions(body, values, issues) {
+  // 只检查绘制说明，已登记的例外原文由末尾清单按控件下标唯一提供。
+  if (hasRewardButtonInstruction(body)) issues.push('按钮绘制说明混入观看条件，请用激励广告图标配动作或收益，指定原文仅在对应清单项登记');
   if (/准确文字[：:]|画面无文字，不加标签、占位字或伪文字。/.test(body)) issues.push('请只在末尾声明一次画面文案清单');
   for (const match of body.matchAll(/(?:显示|绘制|写上|加上|添加|另加|加文字|文字为|文案为|标注)\s*(?:文字|标签|文案)?[：:]?\s*[「“『"]([^」”』"\n]+)[」”』"]/gu)) {
     // 排除“不要显示……”等负面示例，避免把禁画要求当作新增文案。
@@ -377,26 +395,37 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
   return [...new Set(issues)];
 }
 
+/** 生图前与独立预览交付前共用实际请求校验。只剥离工坊自带的全局一致性段。 */
+async function checkRequest(inputs, prompt) {
+  const { GLOBAL_VISUAL_CONSISTENCY_PROMPT: suffix } = await import('./global-visual-consistency-contract.mjs');
+  const body = typeof prompt === 'string' && prompt.trimEnd().endsWith(suffix) ? prompt.trimEnd().slice(0, -suffix.length) : prompt;
+  return validateGenerationPromptProjection(inputs, body);
+}
+
 /** 从既有任务或来源 JSON 准备文本；只向标准输出返回结果，不写入记录。 */
 async function main(args) {
   // 直接生图入口在发起调用前核对实际文本，依据留在任务文件中，绝不附到画面提示词。
   if (args[0] === '--check-stdin') {
     const prompt = readFileSync(0, 'utf8');
     if (args.length === 1) {
-      if (needsAdCopyCheck(prompt)) throw new Error('广告图标与观看文案同时出现，请删除重复说明或用 -GenerationTaskPath 提供含 generationInputs 的任务核对文字归属');
+      if (needsAdCopyCheck(prompt)) throw new Error('激励入口含观看文案，请用广告图标配动作或收益，或用 -GenerationTaskPath 提供含 generationInputs 的任务核对文字归属');
       return;
     }
     if (args.length !== 3 || args[1] !== '--task') throw new Error('用法：--check-stdin [--task <任务 JSON>]');
     const { generationInputs } = JSON.parse(readFileSync(resolve(args[2]), 'utf8'));
-    // 与游戏生成记录共用固定全局段，不能把任意尾注都当成批准的文案。
-    const { GLOBAL_VISUAL_CONSISTENCY_PROMPT: suffix } = await import('./global-visual-consistency-contract.mjs');
-    const body = prompt.trimEnd().endsWith(suffix) ? prompt.trimEnd().slice(0, -suffix.length) : prompt;
-    const issues = validateGenerationPromptProjection(generationInputs, body);
+    const issues = await checkRequest(generationInputs, prompt);
     if (issues.length) throw new Error(issues.join('；'));
     return;
   }
-  if (args.length !== 2 || args[0] !== '--task') throw new Error('用法：node generation-prompt.mjs --task <已有任务或来源 JSON>');
+  if (args.length !== 2 || !['--task', '--check-result'].includes(args[0])) throw new Error('用法：node generation-prompt.mjs --task 或 --check-result <任务 JSON>');
   const record = JSON.parse(readFileSync(resolve(args[1]), 'utf8'));
+  // 聊天预览没有正式交稿控制器，也须独立核对实际读数，不能从期望清单自动回填。
+  if (args[0] === '--check-result') {
+    const issues = await checkRequest(record.generationInputs, record.prompt);
+    checkObservedText(record.generationInputs, record.observedVisibleText, issues);
+    if (issues.length) throw new Error(issues.join('；'));
+    return;
+  }
   const result = prepareGenerationPrompt(record.generationInputs);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   if (result.issues.length) process.exitCode = 1;

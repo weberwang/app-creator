@@ -133,6 +133,7 @@ export function readWorkshopImageRequest(repo, args) {
       + '发送前列明允许绘制的原文、数值、位置和次数。没有文案时明确要求画面无文字。'
       + '游戏、应用和设备界面稿必须提供 generationInputs。全部界面控件按 skills/app-asset-workflow/references/style-and-production.md#icon-copy-check 逐项绑定 visibleTextIndexes 和适用的 iconMeaning。'
       + '先运行 generation-prompt.mjs --task 校验界面稿，通过后使用完整提示词。使用 invoke-codex-imagegen.ps1 时用 -GenerationTaskPath 传同一任务文件。'
+      + '独立预览和委派返修同样检查。功能说明不能直接当成按钮原文。激励广告图标旁只写动作或收益，读屏名另记观看条件。'
       + '出图和送审前检查冗余、歧义及清单外文字，例外逐项附依据。' };
 }
 

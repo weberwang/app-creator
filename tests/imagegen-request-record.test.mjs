@@ -69,11 +69,14 @@ function sha256(bytes) {
 test('直接调用拒绝重复广告说明，修正清单后允许发送', { skip: process.platform !== 'win32' }, async () => {
   const fixture = await setup();
   try {
-    fixture.prompt = '广告图标旁显示「看广告」';
-    const rejected = run(fixture);
-    assert.notEqual(rejected.status, 0);
-    assert.match(rejected.stderr, /GenerationTaskPath/u);
-    await assert.rejects(readFile(fixture.destination), { code: 'ENOENT' });
+    // 第二种表述没有“广告”一词，也必须在生成前拦截。
+    for (const prompt of ['广告图标旁显示「看广告」', '蓝色按钮配电影场记板图标和「看视频跳关」五个字']) {
+      fixture.prompt = prompt;
+      const rejected = run(fixture);
+      assert.notEqual(rejected.status, 0);
+      assert.match(rejected.stderr, /GenerationTaskPath/u);
+      await assert.rejects(readFile(fixture.destination), { code: 'ENOENT' });
+    }
     const generationInputs = { artifact: { kind: '弹窗', purpose: '展示奖励' }, mode: 'explore',
       sections: [{ id: 'bonus', origin: 'decision', text: '奖励按钮使用广告图标。', iconMeaning: '观看广告', visibleTextIndexes: [0] }],
       requiredVisibleText: ['x3'] };

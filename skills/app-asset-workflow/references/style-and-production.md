@@ -102,6 +102,10 @@ style recipe 至少约定：
 
 **界面控件出稿检查。** 游戏、应用、设备界面稿必须使用上文的 `generationInputs`，其他稿件按需使用。发送前运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，有问题先改清单和描述再出稿。用 `invoke-codex-imagegen.ps1` 发送此类稿件时传 `-GenerationTaskPath <同一任务 JSON>`。游戏与应用生成记录保留这份输入。原生界面直接核对正式组件的可见标签和读屏属性。
 
+聊天预览、概念稿、独立单图和局部返修同样执行。没有正式简报时可用临时任务，按当前状态填写按钮的 `controlSpecs`。例如用户列举「重玩、看视频跳关、选关」是在说明功能。中间按钮用 `condition: "ad"`、专用激励广告图标和 `visibleText: ["跳关"]`，读屏名为「观看激励广告，跳过本关」。只有用户明确指定该处逐字原文或平台强制时才登记例外。不要把需求原句写入背景、参考说明、允许变化或委派指令。
+
+使用宿主工具或委派生图时，传递校验通过的完整提示词和有序参考图。若调整实际发送稿，先将原文通过标准输入交给同一脚本的 `--check-stdin --task <任务 JSON>` 复核。没有正式交稿控制器的预览，在同一任务记录实际 `prompt` 和从生成原图独立读取的 `observedVisibleText`，运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --check-result <任务 JSON>`。缺少读数、错字、多字、漏字或检查失败时先返修再交付。禁止用预期清单替代实际读数。此检查不代表人工视觉验收。
+
 每个控件（含纯文字与只读信息）单独占一条 `sections`。从 `presentation` 取图形、状态和允许的文字。用 `iconMeaning` 写图标含义（单图标用字符串，多图标按顺序用数组，无图标省略），用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如清单为 `["+20","x3","下一关"]` 时，奖励按钮一项写成
 
 ```json

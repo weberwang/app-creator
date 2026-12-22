@@ -27,14 +27,29 @@ export function hasDraftMarker(value) {
   return marker.test(text) || description.test(text) || tag.test(text);
 }
 
+/** 中文去空格后匹配，英文保留词界。入口检查和图文去重共用同一组观看动词。 */
+const watchChinese = /(?:看|观看|觀看|觀賞|播放)(?:完|一段|一次|完整|激励|激勵)*(?:广告|廣告|视频|視頻|影片)/u;
+const watchEnglish = /\bwatch\s*(?:an?\s*)?(?:rewarded\s*)?(?:ads?|videos?)\b/iu;
+
 /** 只识别明确的观看动作，不把广告不可用、隐私说明等独立状态当作按钮副本。 */
 export function adAction(value) {
   const text = value.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '').trim();
   const label = text.replace(/\s+/gu, '');
-  // 中英文分别识别，保留英文词界，避免 “Watch video to …” 去空格后漏检。
-  return /(?:看|观看|觀看|觀賞|播放)(?:完|一段|一次|完整|激励|激勵)*(?:广告|廣告|视频|視頻|影片)/u.test(label)
-    || /^(?:广告|廣告|ads?)$/iu.test(label)
-    || /\bwatch\s*(?:an?\s*)?(?:rewarded\s*)?(?:ads?|videos?)\b/iu.test(text);
+  return watchChinese.test(label) || /^(?:广告|廣告|ads?)$/iu.test(label) || watchEnglish.test(text);
+}
+
+/** 观看和所得动作必须相连，不能将两处独立的视频说明拼成一项奖励。 */
+const rewardChinese = new RegExp(watchChinese.source
+  + /(?:后|後|即可|可|来|來|以|免费|免費|立即|并|並|再|换取|換取|[,:·])*/u.source
+  + /(?:跳[过過]?(?:本|此|这|這)?[关關]|复活|復活|继续挑战|续命|重试|换款|換款|解[锁鎖]|领取|領取|获得|獲得|翻倍|双倍|加速|[+×x]\d)/u.source, 'iu');
+const rewardEnglish = new RegExp(watchEnglish.source
+  + /\s+(?:(?:to|and|for)\s+)?(?:skip|revive|retry|unlock|claim|get|double|earn|continue)\b/u.source, 'iu');
+
+/** 识别把观看条件和所得动作拼在一起的入口，不把播放回放、流量提醒等正文当成奖励。 */
+export function rewardedAction(value) {
+  if (!meaningful(value)) return false;
+  const text = value.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '');
+  return rewardChinese.test(text.replace(/\s+/gu, '')) || rewardEnglish.test(text);
 }
 
 /** 仅用于表意比对。保留原始画面文字与读屏文案，避免影响本地化格式。 */
@@ -213,7 +228,7 @@ export function controlCopy(spec, issues) {
     issues.push(label + ' 无广告条件，不能使用广告标识');
   }
   // 读屏不依赖图标。只检查能明确判断的中文名称，不要求其他语种夹入中文。
-  if (condition === 'ad' && /领取|观看|增加|复活|解锁|批处理/u.test(accessibleName) && !/(?:广告|廣告|\bads?\b)/iu.test(accessibleName)) {
+  if (condition === 'ad' && /领取|观看|增加|复活|解锁|批处理|跳[过過]?(?:本|此)?[关關]/u.test(accessibleName) && !isAdIcon(accessibleName)) {
     issues.push(label + ' 的中文 accessibleName 须说明广告条件');
   }
   const { operation, value } = benefit ?? {};
@@ -236,6 +251,10 @@ export function controlCopy(spec, issues) {
     issues.push(label + ' 须在 visibleText 列出可见原文，无文字时传 []');
   } else visibleText = supplied.map(text => formatCopy(text, source));
   const ad = condition === 'ad';
+  // 预览稿可能把场记板标成普通播放键。先核对交互条件，不能靠省略广告字段跳过检查。
+  if (!ad && spec?.interactive !== false && visibleText.some(rewardedAction)) {
+    issues.push(label + ' 的按钮文字混入观看条件，请声明 condition 为 ad，用激励广告图标配动作或收益');
+  }
   const allowed = validCopyException(exception, ad) && meaningful(exception?.text) && visibleText.includes(exception.text);
   const arrangement = presentation?.arrangement;
   if (arrangement !== undefined && (typeof arrangement !== 'string' || !Object.hasOwn(controlArrangements, arrangement)
