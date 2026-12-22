@@ -44,6 +44,16 @@
   }
   #app-workshop .workshop-notice { color: var(--workshop-muted); font-size: .875rem; margin-top: 8px; overflow-wrap: anywhere; }
   #app-workshop .workshop-notice.is-error { color: #bb4351; }
+  #workshop-restart-command {
+    display: block;
+    margin: 8px 0;
+    padding: 10px;
+    border-radius: 7px;
+    background: var(--workshop-soft);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
   #app-workshop .workshop-preview {
     border: 1px solid var(--workshop-line);
     border-radius: 12px;
@@ -345,7 +355,7 @@
   }
 
   /** 两种宿主共用同一个待刷新位置，自动通知不覆盖用户主动送审时指定的入口。 */
-  function createWorkshopUpdates({ root, snapshot, projectPath, callTool, restartPlugin, refresh, busy, reconnect, current, elements }) {
+  function createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, reconnect, current, elements }) {
     let pending, listener;
 
     /** 返回子卡、手动刷新和被动更新共用同一次读取。 */
@@ -390,7 +400,7 @@
     root.addEventListener('focusout', settled);
     root.addEventListener('toggle', settled, true);
     const queue = { take, flush, notify, settled };
-    listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, restartPlugin, queue, reconnect, current });
+    listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, queue, reconnect, current });
     /** 从版本查询开始反馈。不能提前禁用按钮，否则刷新队列会把本次点击判为读取中。 */
     async function manual() {
       if (listener?.blocked() || elements.refresh.disabled) return;

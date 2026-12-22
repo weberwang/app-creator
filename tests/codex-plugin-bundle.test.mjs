@@ -51,7 +51,8 @@ function createFixture(t) {
     assert.ok(temp.startsWith(join(tempRoot, 'app-creator-codex-plugin-')));
     rmSync(temp, { recursive: true, force: true });
   });
-  const source = join(temp, 'source');
+  // 覆盖终端单引号、路径空格及 HTML 实体转义。
+  const source = join(temp, "App's & source");
   const project = join(temp, 'game project');
   mkdirSync(join(source, 'packages', 'codex-plugin'), { recursive: true });
   mkdirSync(project);
@@ -135,17 +136,6 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
       assert.ok(readFileSync(skillPath, 'utf8').includes(name), `${skill} 未接入专用角色 ${name}`);
     }
   }
-  // 只对隔离的 Codex 配置运行成品，验证脚本无须通过已经断线的 MCP 执行。
-  const home = join(source, 'isolated-codex');
-  mkdirSync(home);
-  const disabled = '[plugins."app-creator-workshop@app-creator"]\nenabled = false\n';
-  writeFileSync(join(home, 'config.toml'), disabled);
-  const restart = spawnSync(process.execPath, [join(output, 'restart-workshop.mjs')], {
-    cwd: project, encoding: 'utf8', env: { ...process.env, CODEX_HOME: home },
-  });
-  assert.equal(restart.status, 0, restart.stderr);
-  assert.equal(readFileSync(join(home, 'config.toml'), 'utf8'), disabled.replace('false', 'true'));
-
   /** 从构建成品运行显式初始化命令，避免测试误用仓库源码中的模板。 */
   function initProjectAgents(target, env = process.env) {
     return spawnSync(process.execPath, [join(output, 'init-project-agents.mjs'), '--project', target], {
@@ -399,6 +389,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     assert.match(view.text, /class="workshop-review-surface"/u, view.uri);
     assert.equal((view.text.match(/window\.workshopReviewVisual = /gu) || []).length, 1, view.uri);
     assert.equal(view.text.includes('window.workshopReviewShell = '), view.uri.endsWith('/project-workshop.html'), view.uri);
+    assert.equal(view.text.includes('restart-workshop.mjs'), view.uri.endsWith('/project-workshop.html'), view.uri);
     assert.doesNotMatch(view.text, /<script\b[^>]*\bsrc\s*=/iu, view.uri);
     assert.doesNotMatch(view.text, /open_workshop_editor|open_workshop_pending_review|http:\/\/127\.0\.0\.1/, view.uri);
   }
@@ -453,6 +444,26 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   const [projectResource] = replies.find(({ id }) => id === 17).result.contents;
   assert.equal(projectResource.uri, projectWorkshop._meta.ui.resourceUri);
   assert.match(projectResource.text, /const projectView = true;/);
+  // 从已退出的 MCP 返回的卡片中取出命令。只在路径和内容完全匹配时才在临时用户目录运行。
+  const encoded = projectResource.text.match(/<code id="workshop-restart-command" hidden>([^<]+)<\/code>/u)?.[1];
+  assert.ok(encoded?.includes('&amp; source'));
+  const command = encoded.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+  const windows = process.platform === 'win32';
+  const paths = [process.execPath, join(output, 'restart-workshop.mjs')];
+  const expected = paths.map(path => "'" + path.replaceAll("'", windows ? "''" : "'\\''") + "'").join(' ');
+  assert.equal(command, (windows ? '& ' : '') + expected);
+  const home = join(source, 'isolated-codex');
+  mkdirSync(home);
+  const enabled = '[plugins."app-creator-workshop@app-creator"]\nenabled = true\n';
+  writeFileSync(join(home, 'config.toml'), enabled);
+  const restart = spawnSync(windows ? 'pwsh.exe' : '/bin/sh',
+    windows ? ['-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command], {
+      cwd: project, encoding: 'utf8', env: { ...process.env, CODEX_HOME: home, HOME: home, USERPROFILE: home },
+    });
+  assert.ifError(restart.error);
+  assert.equal(restart.status, 0, restart.stderr);
+  assert.match(restart.stdout, /已先关闭再启用/);
+  assert.equal(readFileSync(join(home, 'config.toml'), 'utf8'), enabled);
   const stageReader = tools.find(({ name }) => name === 'read_app_workshop_stage');
   assert.equal(stageReader.annotations.readOnlyHint, true);
   assert.deepEqual(stageReader.inputSchema.properties.visualStage.enum, ['V0', 'V1', 'V2', 'V3', 'V4']);

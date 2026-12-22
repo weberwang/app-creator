@@ -4,8 +4,10 @@
     <h1>App 制作工坊</h1>
     <button id="workshop-refresh" type="button">刷新</button>
   </div>
-  <button id="workshop-reconnect" type="button" hidden>关闭再启用插件</button>
   <p id="workshop-connection" class="workshop-notice" role="status" hidden></p>
+  <code id="workshop-restart-command" hidden><!-- WORKSHOP_RESTART_COMMAND --></code>
+  <button id="workshop-copy-restart" type="button" hidden>复制重启命令</button>
+  <button id="workshop-reconnect" type="button" hidden>检查连接</button>
   <p id="workshop-notice" class="workshop-notice" role="status" aria-live="polite"></p>
   <section class="workshop-section" aria-labelledby="workshop-flow-title">
     <div class="workshop-flow-heading">
@@ -84,7 +86,7 @@
 <!-- WORKSHOP_IMAGE_GENERATION -->
 <script>
   /** 使用宿主提供的快照和编辑器入口挂载项目工坊。 */
-  function mountProjectWorkshop({ callTool: invoke, rawRequest, projectPath, snapshot, sendMessage, restartPlugin, onPlatformResultOpened }) {
+  function mountProjectWorkshop({ callTool: invoke, rawRequest, projectPath, snapshot, sendMessage, onPlatformResultOpened }) {
     const root = document.getElementById('app-workshop');
     /** 断线期间只允许读取刷新版本，确认插件恢复前保留原视图。 */
     async function callTool(name, args) {
@@ -968,7 +970,7 @@
     const busy = (update) => ((resetBusy || resetTarget) && '完成或取消重置后自动刷新。')
       || ((inlineReview?.blocksRefresh?.(update) ?? inlineReview?.active) && '已保留当前审阅，返回阶段详情后自动刷新。')
       || ((openingVersion !== -1 || elements.refresh.disabled) && '当前操作完成后自动刷新。');
-    updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, restartPlugin, refresh, busy, elements, current: () => currentData,
+    updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, elements, current: () => currentData,
       reconnect: (focus) => inlineReview?.reconnect?.(focus, openPendingReview, busy) });
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
     const initialSelection = snapshot.editorSelection;

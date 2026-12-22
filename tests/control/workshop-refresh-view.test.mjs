@@ -6,7 +6,7 @@ import test from 'node:test';
 import { projectPanel } from './workshop-card-client-fixture.mjs';
 
 const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
-const scripts = await Promise.all(['workshop-review-shell.js', 'workshop-inline-review.js', 'workshop-progress-actions.js']
+const scripts = await Promise.all(['workshop-card-actions.js', 'workshop-review-shell.js', 'workshop-inline-review.js', 'workshop-progress-actions.js']
   .map((file) => readFile(new URL(file, assets), 'utf8')));
 const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
@@ -34,7 +34,9 @@ function mount(initial = {}, host = {}, tools = {}) {
   /** 所有脚本共享同一组工坊控件。 */
   const get = (id) => nodes.get(id) ?? nodes.set(id, element()).get(id);
   const document = { ...element(), getElementById: get, createElement: element };
-  const window = { ...element(), crypto: webcrypto, workshopCardClient: { open(value) { receipts.push(value.continuationReceipt); } },
+  // 模拟宿主加载卡片时静态注入的命令，与项目快照及聊天通道无关。
+  get('workshop-restart-command').textContent = "& 'C:/Program Files/node.exe' 'D:/工坊/restart-workshop.mjs'";
+  const window = { ...element(), crypto: webcrypto, workshopCardClient: { setDisconnected() {}, open(value) { receipts.push(value.continuationReceipt); } },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); }, setInterval, clearInterval };
   const context = createContext({ window, document, setTimeout, clearTimeout, setInterval, clearInterval, mountPlatformRelease() {} });
   for (const script of scripts) runInContext(script, context);
@@ -379,12 +381,8 @@ test('只处理发给本卡的新版本，读取期间多次送审只追加一�
   assert.deepEqual(ui.refreshes, ['first', 'latest']);
 });
 
-test('提交断线后保留原草稿，开关请求失败时允许手动检查，不重复发请求或提交', async () => {
-  let restarts = 0;
-  const ui = mount({}, {
-    /** 模拟宿主拒绝聊天消息，不能据此丢弃用户输入。 */
-    async restartPlugin() { restarts++; throw new Error('未送达'); },
-  });
+test('提交断线后保留原草稿，无法写剪贴板时保留可手选的命令，检查连接不重放提交', async () => {
+  const ui = mount();
   ui.reads[0].resolve({ revision: 0, changed: false });
   await ui.settle();
   ui.view.open({ html: '意见', snapshot: { editorSession: 'child' } }, 'draft');
@@ -402,12 +400,11 @@ test('提交断线后保留原草稿，开关请求失败时允许手动检查�
   ui.get('workshop-refresh').emit('click');
   ui.updates.notice({ refreshEditorId: 'editor', refreshRevision: 1 });
   assert.equal(ui.reads.length, 1);
-  button.emit('click');
-  button.emit('click');
-  await ui.settle();
-  assert.equal(restarts, 1);
+  await ui.get('workshop-copy-restart').emit('click');
+  assert.equal(ui.get('workshop-restart-command').hidden, false);
+  assert.match(ui.get('workshop-connection').textContent, /手动复制.*PowerShell/);
   assert.equal(ui.reads.length, 1);
-  assert.match(ui.get('workshop-connection').textContent, /未能确认请求送达/);
+  button.emit('click');
   button.emit('click');
   assert.equal(ui.reads.length, 2);
   ui.reads[1].reject(new Error('Transport closed'));
@@ -418,7 +415,8 @@ test('提交断线后保留原草稿，开关请求失败时允许手动检查�
   await ui.settle();
   assert.equal(button.hidden, true);
   assert.equal(ui.reads.length, 3);
-  assert.equal(restarts, 1);
+  assert.equal(ui.get('workshop-restart-command').hidden, true);
+  assert.equal(ui.get('workshop-copy-restart').hidden, true);
   assert.equal(ui.view.active, true);
   assert.equal(ui.get('workshop-preview').next.children.at(-1), frame);
   assert.deepEqual(calls, ['submit_stage5_review']);
@@ -903,7 +901,7 @@ test('重置表单打开时不覆盖输入，取消后无需定时检查即可�
   assert.equal(ui.refreshes.length, 1);
 });
 
-test('父窗口断线后只允许顶层按钮请求关闭再启用，核对连接后原卡继续接收送审', async () => {
+test('断线后复制本机重启命令不发聊天或工具请求，手动核对连接后原卡继续接收送审', async () => {
   let ui, raw;
   const panel = await projectPanel(host => {
     raw = host.rawRequest;
@@ -919,27 +917,21 @@ test('父窗口断线后只允许顶层按钮请求关闭再启用，核对连�
   await assert.rejects(raw('ui/message', { name: 'read_workshop_refresh' }), /恢复插件连接/);
   ui.window.emit('focus');
   assert.equal(panel.requests.at(-1), first);
-  const button = ui.get('workshop-reconnect');
-  assert.equal(button.textContent, '关闭再启用插件');
-  const sending = button.emit('click');
-  button.emit('click');
-  const restart = panel.requests.at(-1);
-  assert.equal(restart.id, first.id + 1);
-  assert.equal(restart.method, 'ui/message');
-  assert.equal(restart.params.role, 'user');
-  assert.equal(restart.params.content.length, 1);
-  assert.match(restart.params.content[0].text, /关闭再启用.*app-creator-workshop@app-creator.*restart-workshop\.mjs/);
-  assert.doesNotMatch(restart.params.content[0].text, /D:\/项目|original/);
-  panel.deliver({ id: restart.id, result: {} });
-  await sending;
+  const copied = [];
+  ui.window.navigator = { clipboard: { async writeText(value) { copied.push(value); } } };
+  const copy = ui.get('workshop-copy-restart');
+  assert.equal(copy.hidden, false);
+  await Promise.all([copy.emit('click'), copy.emit('click')]);
+  assert.deepEqual(copied, ["& 'C:/Program Files/node.exe' 'D:/工坊/restart-workshop.mjs'"]);
+  assert.match(ui.get('workshop-connection').textContent, /已复制.*PowerShell/);
   assert.equal(ui.updates.blocked(), true);
-  assert.equal(button.textContent, '检查连接');
-  assert.equal(panel.requests.at(-1), restart);
   ui.window.emit('focus');
   ui.document.emit('visibilitychange');
+  assert.equal(panel.requests.at(-1), first);
+  ui.get('workshop-reconnect').emit('click');
   const probe = panel.requests.at(-1);
   assert.equal(probe.params.name, 'read_workshop_refresh');
-  assert.equal(probe.id, restart.id + 1);
+  assert.equal(probe.id, first.id + 1);
   panel.deliver({ id: probe.id, result: { structuredContent: { revision: 0, changed: false } } });
   await ui.settle();
   assert.equal(panel.requests.at(-1), probe);
@@ -947,6 +939,22 @@ test('父窗口断线后只允许顶层按钮请求关闭再启用，核对连�
   panel.result({ reused: true, refreshEditorId: 'original', refreshRevision: 1 });
   assert.equal(panel.requests.at(-1).id, probe.id + 1);
   assert.equal(panel.requests.at(-1).params.name, 'read_workshop_refresh');
+});
+
+test('工坊版本查询完全无响应时也能离线取得重启命令', async () => {
+  let ui;
+  const panel = await projectPanel(host => {
+    ui = mount(host.snapshot, host);
+    return ui.updates;
+  });
+  await panel.ready();
+  panel.result({ project: { path: 'D:/项目' }, stages: [], workItems: [], editorSession: 'original', refreshRevision: 0 });
+  const probe = panel.requests.at(-1);
+  panel.expire();
+  await ui.settle();
+  assert.equal(ui.updates.blocked(), true);
+  assert.equal(ui.get('workshop-restart-command').hidden, false);
+  assert.equal(panel.requests.at(-1), probe);
 });
 
 test('复用回执先于初始化答复到达时保留原卡提示，后续完整快照只挂载一次', async () => {

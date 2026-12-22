@@ -125,27 +125,14 @@
       if (projectEvents?.blocked?.() && !(method === 'tools/call' && params?.name === 'read_workshop_refresh')) {
         return Promise.reject(new Error('工坊连接已中断，请先恢复插件连接。'));
       }
-      return hostRequest(method, params, onTimeout);
-    }
-
-    /** 仅由工坊顶层按钮请求宿主切换插件。断线时不能依赖 MCP，也不能夹带草稿、附件或旧回执。 */
-    async function restartPlugin() {
-      const text = '请先关闭再启用「App 制作工坊」插件（app-creator-workshop@app-creator）。'
-        + '请用 Node.js 运行当前已安装的该插件根目录下的 restart-workshop.mjs，不传参数，不使用项目中的同名脚本。'
-        + '若宿主未应用配置，请在 Codex 插件设置中关闭再启用该插件。不要卸载、重开工坊或重发审阅。'
-        + '请报告实际结果并提醒我回原卡检查连接。';
-      const result = await hostRequest('ui/message', { role: 'user', content: [{ type: 'text', text }] });
-      if (result?.isError || result?.error) throw new Error('未能通知 Codex。');
-    }
-
-    /** 宿主消息与工具调用共用请求编号和超时清理，子卡仅能访问受断线保护的入口。 */
-    function hostRequest(method, params, onTimeout) {
       const id = ++nextId;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
           if (!pendingCalls.delete(id)) return;
           onTimeout?.(id);
-          reject(new Error('操作超时，请刷新后重试。'));
+          // 只有只读探测超时才进入断线恢复。提交超时仍需先核对原回执，不能推断写入失败。
+          const checking = method === 'tools/call' && params?.name === 'read_workshop_refresh';
+          reject(new Error(checking ? '工坊连接暂不可用，检查超时。' : '操作超时，请刷新后重试。'));
         }, method === 'tools/call' ? 60000 : 30000);
         pendingCalls.set(id, { resolve, reject, timeout });
         try { send({ id, method, params }); }
@@ -524,8 +511,7 @@
       const openReceipt = () => window.workshopCardClient?.open(snapshot, rawRequest);
       if (!snapshot.editorSelection?.platformRequestId) openReceipt();
       elements.connection.hidden = true;
-      projectEvents = mountProjectWorkshop({ callTool, rawRequest, projectPath, snapshot, onPlatformResultOpened: openReceipt,
-        restartPlugin: window.workshopCardClient?.localHost ? undefined : restartPlugin, sendMessage: async (text, reset) => {
+      projectEvents = mountProjectWorkshop({ callTool, rawRequest, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text, reset) => {
         // 阶段 8 只发送后端生成的请求引用，签名密码由本机构建环境提供。
         if (!window.workshopCardClient
           && (/^\$app-creator-workshop:/u.test(text) || /调用 read_platform_release_request/u.test(text))) {

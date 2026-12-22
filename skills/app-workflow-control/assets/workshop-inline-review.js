@@ -23,28 +23,49 @@
   }
 
   /** 每次外部事件最多读取一次版本。空闲不保留请求、轮询或延时任务。 */
-  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, restartPlugin, queue, reconnect, current }) {
+  window.watchWorkshopRefresh = function watchWorkshopRefresh({ root, snapshot, projectPath, callTool, queue, reconnect, current }) {
     const editorId = snapshot.editorSession;
     let revision = snapshot.refreshRevision;
     if (!Number.isSafeInteger(revision)) return;
     const status = document.getElementById('workshop-connection');
     const button = document.getElementById('workshop-reconnect');
-    let stopped = false, offline = false, manual = false, restartRequested = false;
+    const command = document.getElementById('workshop-restart-command');
+    const copy = document.getElementById('workshop-copy-restart');
+    const restart = command.textContent || '';
+    const terminal = restart.startsWith('& ') ? 'PowerShell' : '终端';
+    let stopped = false, offline = false, manual = false;
     let reading, announced = 0;
     let interrupted;
 
-    /** 断线后保留当前视图，重复到达的失败不能覆盖已发出的开关请求。 */
+    /** 命令在载入卡片时就已准备好，断线后展示和复制均不访问宿主。 */
     function disconnect(error, failedProbe = false) {
       if (stopped || (!failedProbe && (offline || !connectionLost(error)))) return;
       offline = true;
       window.workshopCardActions?.setDisconnected?.(true);
-      const canRestart = restartPlugin && !restartRequested;
-      button.textContent = canRestart ? '关闭再启用插件' : '检查连接';
+      command.hidden = copy.hidden = !restart;
       status.textContent = failedProbe
         ? '工坊仍未连接。请在 Codex 的「插件」中确认「App 制作工坊」已重新启用，再点「检查连接」。'
         : '工坊连接已中断，当前页面和未提交的内容已保留。'
-          + (canRestart ? '点击按钮将向当前 Codex 聊天发送关闭再启用工坊插件的请求。' : '');
+          + (restart ? `请在本机 ${terminal} 运行下方命令，关闭再启用工坊插件，然后点击「检查连接」。`
+            : '请在 Codex 的「插件」中关闭再启用「App 制作工坊」，然后点击「检查连接」。');
       status.hidden = button.hidden = false;
+    }
+
+    /** 复制受限时保留可手选的完整命令，复制成功也不代表插件已经恢复。 */
+    async function copyCommand() {
+      if (stopped || !offline || !restart || copy.disabled) return;
+      copy.disabled = true;
+      try {
+        await copyWorkshopText(restart);
+        if (offline && !stopped && !reading) status.textContent = `命令已复制。请在本机 ${terminal} 运行，再点击「检查连接」。`;
+      } catch {
+        if (offline && !stopped && !reading) status.textContent = `请手动复制下方命令，在本机 ${terminal} 运行后点击「检查连接」。`;
+      } finally { copy.disabled = false; }
+    }
+
+    /** 检查通过或原卡退役后，不再保留可点击的重启入口。 */
+    function hideRecovery() {
+      button.hidden = status.hidden = copy.hidden = command.hidden = true;
     }
 
     /** 旧卡退役或卸载后，迟到的结果不能刷新新窗口。 */
@@ -55,7 +76,8 @@
       window.removeEventListener('focus', activate);
       window.removeEventListener('pagehide', stop);
       button.removeEventListener('click', recover);
-      button.hidden = status.hidden = true;
+      copy.removeEventListener('click', copyCommand);
+      hideRecovery();
     }
 
     /** 一次查询只消费当前版本。重新连接后按原工作项和代次恢复，绝不代交决定。 */
@@ -76,10 +98,10 @@
         if (!Number.isSafeInteger(update.revision) || update.revision < revision) throw new Error('工坊版本无法核对，请刷新。');
         if (offline && !probe) return;
         if (probe) {
-          offline = restartRequested = false;
+          offline = false;
           window.workshopCardActions?.setDisconnected?.(false);
         }
-        status.hidden = button.hidden = true;
+        hideRecovery();
         const changed = update.revision > revision;
         // 宿主重启会重建序号，单纯的恢复标记不能挤掉尚未成功打开的送审位置。
         const next = changed && !(update.reconnected && interrupted && !update.focusReviewId) ? update : interrupted;
@@ -135,35 +157,22 @@
       announced = Math.max(announced, receipt.refreshRevision);
     }
 
-    /** 用户发起开关操作后，切回原卡只核对一次连接，不重复切换插件。 */
-    function activate() {
-      if (!button.disabled) void request(false, offline && restartRequested);
-    }
+    /** 断线期间切到终端或返回卡片都不自动访问断开的通道。 */
+    function activate() { void request(); }
 
-    /** 聊天送达不代表插件已恢复。超时也可能已送达，后续只允许检查，避免重复开关。 */
+    /** 只在用户明确检查时发起一次只读探测，不重放断线前的操作。 */
     async function recover() {
       if (stopped || !offline || reading || button.disabled || !root.isConnected) return;
       button.disabled = true;
-      try {
-        if (!restartPlugin || restartRequested) return await request(false, true);
-        restartRequested = true;
-        status.textContent = '正在请求 Codex 关闭再启用工坊插件…';
-        try {
-          await restartPlugin();
-          if (stopped || !root.isConnected) return;
-          status.textContent = '已发送请求。请等 Codex 处理后回到原卡检查连接。';
-        } catch {
-          if (stopped || !root.isConnected) return;
-          status.textContent = '未能确认请求送达。请在 Codex 的「插件」中关闭再启用「App 制作工坊」，然后检查连接。';
-        }
-        button.textContent = '检查连接';
-      } finally { button.disabled = false; }
+      try { await request(false, true); }
+      finally { button.disabled = false; }
     }
 
     document.addEventListener('visibilitychange', activate);
     window.addEventListener('focus', activate);
     window.addEventListener('pagehide', stop, { once: true });
     button.addEventListener('click', recover);
+    copy.addEventListener('click', copyCommand);
     activate();
     return { request, notice, disconnect, blocked: () => stopped || offline };
   };

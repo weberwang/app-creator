@@ -5,6 +5,7 @@ import { workshopResourceUri, ENTITY_FILE_URI, ENTITY_FILE_EXTENSION } from './w
 import { readFile } from 'node:fs/promises';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { localPendingReview } from './workshop-entry.mjs';
 export { watchWorkshopStages } from './workshop-file-events.mjs';
@@ -211,6 +212,20 @@ export const appWorkshopResources = [
   { uri: GAME_BALANCE_UI.resourceUri, name: '游戏数值工作台', mimeType: MIME_TYPE },
 ];
 
+/** 在连接正常时生成本机终端命令。路径只取自当前进程和插件包，绝不使用项目或审阅输入。 */
+function restartCommandHtml() {
+  const script = fileURLToPath(new URL('../../../../restart-workshop.mjs', import.meta.url));
+  const windows = process.platform === 'win32';
+  const paths = [process.execPath, script];
+  // PowerShell 也把弯引号当作定界符。拒绝有歧义的路径，避免复制出额外指令。
+  if (!statSync(script, { throwIfNoEntry: false })?.isFile()
+    || paths.some(path => /[\u0000-\u001f\u007f\u2028\u2029]/u.test(path) || (windows && /[‘’‚‛]/u.test(path)))) return '';
+  /** 单引号屏蔽变量和命令替换，路径本身的单引号按目标终端规则转义。 */
+  const quote = path => "'" + path.replaceAll("'", windows ? "''" : "'\\''") + "'";
+  const command = (windows ? '& ' : '') + paths.map(quote).join(' ');
+  return command.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 /** 资源地址指定项目或审阅视图，文件标签和项目工具使用各自的宿主通知。 */
 export async function readAppWorkshopResource(uri, { codexPreview = false, sharedCardClient = codexPreview } = {}) {
   const result = await readWorkshopView(uri);
@@ -263,6 +278,7 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
   }
   if (codexPreview && uri === PROJECT_WORKSHOP_UI.resourceUri) {
     const navigation = await readFile(new URL('../../assets/workshop-inline-review.js', import.meta.url), 'utf8');
+    content.text = content.text.replace('<!-- WORKSHOP_RESTART_COMMAND -->', restartCommandHtml);
     content.text = content.text.replace('</head>', () => `<script>${navigation}</script></head>`);
   }
   return result;

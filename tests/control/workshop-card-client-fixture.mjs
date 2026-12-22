@@ -23,9 +23,14 @@ export async function projectPanel(mountView) {
   // 只记录协议发送，所有应答均由用例显式发回。
   const parent = { postMessage(message) { requests.push(message); } };
   const connection = { hidden: false };
+  const timers = new Set();
   let receive;
   const window = {
-    parent, setTimeout() {}, clearTimeout() {},
+    parent,
+    /** 让用例显式触发无响应请求的超时，无须等待真实计时器。 */
+    setTimeout(callback) { timers.add(callback); return callback; },
+    /** 已收到应答的请求不再触发超时。 */
+    clearTimeout(callback) { timers.delete(callback); },
     addEventListener(type, handler) { if (type === 'message') receive = handler; },
     workshopCardClient: {
       request(raw, ...args) { return raw(...args); },
@@ -43,6 +48,13 @@ export async function projectPanel(mountView) {
   function deliver(data) { receive({ source: parent, data: { jsonrpc: '2.0', ...data } }); }
   return {
     connection, mounts, receipts, requests, notices, deliver,
+    /** 仅触发已经挂起的请求，避免消费后续新建的检查。 */
+    expire() {
+      for (const callback of [...timers]) {
+        timers.delete(callback);
+        callback();
+      }
+    },
     /** 模拟宿主异步完成初始化。 */
     async ready() {
       deliver({ id: requests[0].id, result: {} });
