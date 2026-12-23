@@ -61,6 +61,9 @@ test('阶段 4 全局视觉之后分别交接共享等待层和跳转加载进�
     assert.match(next({ stack }), /广告在后台静默准备.*不显示等待层.*不阻断输入/u);
     assert.match(next({ stack }), /脑暴至少两种.*真实事件.*推荐一组.*分别出设计稿/u);
     assert.match(next({ stack, globalState: 'IMPLEMENTING' }), /designRefs/u);
+    for (const globalState of ['PROPOSAL', 'IMPLEMENTING', 'VALIDATING']) {
+      assert.match(next({ stack, globalState }), /全屏跳转加载必须透明无背景.*Logo.*禁用底色.*遮罩.*拦截输入/u);
+    }
     assert.match(next({ stack, globalState: 'VALIDATING' }), /进度来源.*跳转优先、两者互斥.*准备期间无显示状态.*实际展示时不被遮挡/u);
   }
   assert.match(next({ foundationVisualRef: null, globalVisualBaselineRef: { path: 'baseline.json' } }), /场景内等待层/u);

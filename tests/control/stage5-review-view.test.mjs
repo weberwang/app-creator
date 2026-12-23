@@ -56,12 +56,14 @@ test('加载审阅按当前视图展示本稿动作、项目来源、取舍与�
   assert.equal(card.hidden, false);
   assert.equal(card.children[0].textContent, '本稿 · 出航');
   assert.equal(card.children[1].textContent, '罗盘轻摆');
+  assert.doesNotMatch(ui.getNode('visual-checks').textContent, /透明无背景/u);
   const comparison = card.children[2].children;
   assert.equal(comparison[1].textContent, '送信航线');
   assert.equal(comparison[2].textContent, '航线可展示连续下载进度');
   assert.equal(comparison[4].textContent, '信纸掀角');
   ui.getNode('item-nav').children[1].dispatch('click');
   assert.equal(card.children[1].textContent, '按进度航行');
+  assert.match(ui.getNode('visual-checks').textContent, /透明无背景.*Logo/u);
   assert.equal(card.children[2].children[4].textContent, '逐步折船');
   const other = await panel();
   await open(other);

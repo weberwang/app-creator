@@ -10,3 +10,10 @@ export function syntheticDesignPng(label = 'fixture', width = 390, height = 844)
   }
   return encodePngRgba(width, height, pixels);
 }
+
+/** 构造透明通道边界测试数据。前景单独控制，便于区分空稿、遮罩和内部镂空。 */
+export function loadingAlphaFixture(edge = 0, center = 255) {
+  const pixels = Buffer.alloc(6 * 6 * 4);
+  for (let i = 0; i < 36; i++) pixels[i * 4 + 3] = i === 14 ? center : edge;
+  return encodePngRgba(6, 6, pixels);
+}

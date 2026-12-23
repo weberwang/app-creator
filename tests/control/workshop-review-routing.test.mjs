@@ -15,7 +15,7 @@ import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWork
 import { continuationInstruction } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs';
 import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork, projectGrillingFixture } from './controller-fixture.mjs';
-import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { loadingAlphaFixture, syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 审阅令牌全部写入当前测试项目，避免与已运行插件共享状态。 */
 async function fixture(t, type, stack) {
@@ -197,7 +197,7 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   const work = await readWork(repo, workPath);
   await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
   /** 仅生成文件身份夹具，不作视觉判断。 */
-  const image = async (id) => frozenReview(repo, await put(repo, 'proposal/' + id + '.png', syntheticDesignPng(id, 6, 6)));
+  const image = async (id) => frozenReview(repo, await put(repo, 'proposal/' + id + '.png', id === 'progress' ? loadingAlphaFixture() : syntheticDesignPng(id, 6, 6)));
   const args = { workItemPath: workPath, manifestPath: 'proposal/loading.json' };
   const base = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '4', mode: 'all',
     kind: 'global-visual-baseline', reviewId: 'visual', title: '全局视觉', items: [{ id: 'direction', title: '方向', image: await image('direction') }] };
@@ -225,6 +225,11 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   await assert.rejects(show({ mode: 'select-one' }), /整批确认/u);
   await assert.rejects(show({ items: items.slice(0, 1) }), /不适用原因/u);
   await assert.rejects(show({ items: [items[0], { ...items[1], image: items[0].image }] }), /独立设计图/u);
+  // 仅校验合成文件的透明通道，不对项目截图做视觉判断。场景内等待层仍能用完整宿主稿。
+  for (const [name, edge, center] of [['实底', 255, 255], ['蒙层', 80, 255], ['镂空', 255, 0], ['空白', 0, 0]]) {
+    const ref = await frozenReview(repo, await put(repo, 'proposal/' + name + '.png', loadingAlphaFixture(edge, center)));
+    await assert.rejects(show({ items: [items[0], { ...items[1], image: ref }] }), /透明无背景/u);
+  }
   await assert.rejects(show({ loadingIdeas: loadingIdeas.slice(0, 1) }), /至少两种/u);
   await assert.rejects(show({ recommendationReason: ' ' }), /推荐理由/u);
   await assert.rejects(show({ loadingIdeas: [loadingIdeas[0], { ...loadingIdeas[1], source: '' }] }), /项目内容来源/u);
@@ -388,6 +393,7 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   for (const step of [baseline, revision, loading]) {
     assert.match(step.instruction, /广告在后台静默准备.*不显示等待层.*按钮加载态/u);
   }
+  for (const step of [baseline, revision, loading]) assert.match(step.instruction, /跳转加载必须透明无背景.*Logo.*拦截输入/u);
   assert.match(loading.instruction, /阶段 4 实现统一加载服务/u);
   assert.match(loading.instruction, game ? /COMPLETE.*自动进入阶段 5.*SCENE.*完整局内循环/u : /COMPLETE.*自动进入阶段 5.*PAGE/u);
   assert.doesNotMatch(revision.instruction, /自动进入阶段 5/u);

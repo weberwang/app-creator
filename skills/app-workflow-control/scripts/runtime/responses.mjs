@@ -9,7 +9,7 @@ import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { explorationInstruction, requirementExploration } from './requirement-exploration.mjs';
 import { getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
-import { loadingIdeation } from './stage4-sketch-directions.mjs';
+import { loadingIdeation, navigationForeground } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
 import { productionAnalysis } from './content-production.mjs';
@@ -101,7 +101,7 @@ function foundationLoadingStep(work) {
       + loadingIdeation + '两者分别出设计稿，按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 同批送审。用户确认后在阶段 4 实现，将适用稿件和确认依据纳入 designRefs。';
   }
   if (work.globalState === 'VALIDATING') {
-    return guide + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥和失败恢复。有广告时核对准备期间无显示状态、不阻断输入，实际展示时不被遮挡。运行及人工显示未验项单独交接。';
+    return guide + navigationForeground + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥和失败恢复。有广告时核对准备期间无显示状态、不阻断输入，实际展示时不被遮挡。运行及人工显示未验项单独交接。';
   }
 }
 

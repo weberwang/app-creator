@@ -75,7 +75,7 @@
 <!-- native-source:taro-feedback:start -->
 ## mode-taro-feedback
 
-按[资源与视觉流程分流](../../app-feedback/references/interaction-feedback.md#资源与视觉流程分流)设计加载、可操作、成功、失败和恢复状态。导航切换、返回、重复提交、网络中断和重新进入按实际目标端验证；按页面生命周期清理定时器、订阅和可取消请求。
+按[资源与视觉流程分流](../../app-feedback/references/interaction-feedback.md#资源与视觉流程分流)设计加载、可操作、成功、失败和恢复状态。项目内跳转进度页透明无背景，全屏仅用于布局和输入隔离，保留旧画面至目标可显示，不以截图作背景。导航切换、返回、重复提交、网络中断和重新进入按实际目标端验证；按页面生命周期清理定时器、订阅和可取消请求。
 
 提示和动画不能遮盖当前任务。触觉、音频及原生提示只在目标宿主支持且需求明确时接入；用户人工确认视觉及手感。
 <!-- native-source:taro-feedback:end -->

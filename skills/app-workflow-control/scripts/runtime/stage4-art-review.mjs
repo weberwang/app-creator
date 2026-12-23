@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { WorkflowError } from './io.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { bindingFor, currentDecision, currentSlot, imageType, readReferenced } from './stage5-review-records.mjs';
@@ -84,6 +86,26 @@ function validateLoadingIdeas({ loadingIdeas, recommendationReason, items }) {
   }
 }
 
+/** 同份审阅会在打开、确认和工程交接时多次校验，只缓存已解码通过的内容摘要。 */
+const verifiedOverlays = new Set();
+
+/** 全屏跳转单独送透明前景，场景内等待层继续允许在宿主画面上展示。 */
+function validateNavigationImage(repo, ref) {
+  const { bytes } = readReferenced(repo, ref, '全屏跳转加载稿', 15 * 1024 * 1024);
+  if (verifiedOverlays.has(ref.sha256)) return;
+  imageType(bytes);
+  const decoder = fileURLToPath(new URL('./flutter-image-inspection.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [decoder, '--loading-alpha'], {
+    input: bytes, encoding: 'utf8', windowsHide: true, timeout: 30000,
+  });
+  if (result.status !== 0 || result.error) throw new WorkflowError('全屏跳转加载稿解码失败，请检查原图和图片解码环境');
+  if (!JSON.parse(result.stdout).valid) {
+    throw new WorkflowError('全屏跳转加载稿必须透明无背景。请导出含可见前景和透明边缘的图片，可保留 Logo、图标或进度动效，不要铺底或加遮罩。');
+  }
+  if (verifiedOverlays.size >= 64) verifiedOverlays.delete(verifiedOverlays.values().next().value);
+  verifiedOverlays.add(ref.sha256);
+}
+
 /** 加载显示是两个不同的使用场景，不能选一张替代另一张或沿用失效的全局方向。 */
 function validateLoadingDesign(repo, workItemPath, work, manifest) {
   if (work.stack === 'nodejs' || work.workflowMode === 'light') throw new WorkflowError('加载设计仅适用于标准客户端基础工程');
@@ -127,6 +149,8 @@ function validateLoadingDesign(repo, workItemPath, work, manifest) {
     throw new WorkflowError('场景内等待层与跳转加载进度页须分项提供独立设计图及项目分析，整批确认；缺一项时须说明不适用原因');
   }
   validateLoadingIdeas(manifest);
+  const navigation = items.find(item => item.id === 'navigation-progress');
+  if (navigation) validateNavigationImage(repo, navigation.image);
 }
 
 /** 阶段 4 将整批实际图片和当前上游人工决定绑定到同一工作项。 */

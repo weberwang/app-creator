@@ -127,7 +127,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的基线决定（路径与摘要）。[合并确认](stage4-style-review.md#选稿与基线确认)时引用带 `confirmVisualBaseline: true` 的无角色草图决定或首批角色决定，单独确认时引用 `global-visual-baseline` 决定。两项均填写标题、实际稿件 `image` 和针对项目的 `description`。
 
 - `scene-wait` 展示当前场景中共用等待层，说明哪些资源、异步弹窗及前台远程请求会触发，如何退出。广告准备不触发等待层，也不计入跳转进度。
-- `navigation-progress` 展示独立全屏进度页，说明跳转目标、可度量进度或不定进度、失败恢复。
+- `navigation-progress` 只提交透明无背景的跳转前景稿，建议使用透明 PNG。可用局部图片、Logo、动效、进度及必要的文字。不要铺底色、背景图、渐变、遮罩或模糊，也不要把宿主截图或透明棋盘格画进图里。全屏范围用于布局与输入隔离，说明跳转目标、进度来源和失败恢复。送审时核对文件有可见内容且各帧边缘存在全透明区域。是否确实无背景、前景是否清晰由用户确认。
 
 出稿前[结合项目内容脑暴](../../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)至少两种动作或叙事不同的创意。清单顶层的 `loadingIdeas` 按推荐顺序记录名称、具体内容来源和各适用视图的表现，`recommendationReason` 说明项目条件如何影响选择。只为首项出稿，卡片按当前视图展示本稿动作，展开可看来源、取舍和备选。以下为清单片段，分析文字不入画。
 
@@ -138,13 +138,13 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
       "name": "沿航线送信",
       "source": "群岛邮差的航海图和下一关的灯塔码头",
       "scene-wait": "罗盘指针小幅摆动，结束即收起",
-      "navigation-progress": "纸船按地图包下载进度驶向码头，场景就绪才点亮灯塔"
+      "navigation-progress": "透明画布上的纸船沿短航线随下载进度前进，场景就绪才点亮灯塔图标"
     },
     {
       "name": "折信成船",
       "source": "玩家出航前折纸船的操作",
       "scene-wait": "信纸一角掀起再落下",
-      "navigation-progress": "地图、角色和音频分组就绪时逐步折出船身，入场时落水"
+      "navigation-progress": "透明画布上的信纸随资源分组就绪逐步折成船，入场时收起"
     }
   ],
   "recommendationReason": "地图包有连续进度，资源分组回调顺序不固定。沿航线送信更容易看出还剩多远，也能接上码头开场。"
